@@ -1,8 +1,8 @@
 <!-- 键区渲染器：按布局 JSON 画键，宽度按 u 计(1u = 键距 − 间隙)，所有键同色；1u 按最宽一行和行数在插槽里放得下的最大值算。
-     语言包带键帽时字母键中间印它的字，左上角拉丁字母，右上角 Shift 的字；语言键按开着的语言包数：两种时印「甲/乙」(当前的加深)，按一下换另一种；多于两种时印当前的简称，打开语言面板；只有一种时不能按；模式键印各模式的字(当前的加深)，按一下换下一个模式，只有一种模式时不能按。
+     语言包带键帽时字母键中间印它的字，左上角拉丁字母，右上角 Shift 的字；语言键按开着的语言包数：两种时印「甲/乙」(当前的加深)，多于两种时印当前的简称，只有一种时不能按；按下交给按键渲染服务(ctx.keys.langKey：换语言或开语言面板)；模式键印各模式的字(当前的加深)，按一下换下一个模式，只有一种模式时不能按。
      text 键直接插入文字(两个都是字母时跟字母一样受 Caps 影响)；Shift 按一次管一个字，450 毫秒内连按两次锁定(箭头变实心)；Caps 只影响字母；repeat 的键按住连发 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { KeyboardAction } from '@konkon-lab/foxpanel-sdk';
 import { layoutWidth, type KeyDef, type LayoutDef } from './layout.ts';
 import { useCtx, useWords } from '../../_shared/vue.ts';
@@ -62,18 +62,6 @@ const langPair = computed(() => kb.packs.length === 2);
 const langKeys = computed(() => kb.packs.map(p => ({ id: p.id, short: p.short, lang: p.lang, cur: p.id === pack.value.id })));
 const langSmall = computed(() => langKeys.value.reduce((n, l) => n + l.short.length, 0) > PAIR_SMALL_OVER);
 
-// 开着的语言不多于两种时收起语言面板
-watch(() => kb.packs.length, n => { if (n <= 2) ui.langOpen = false; });
-
-function langKey(): void {
-  if (kb.packs.length > 2) {
-    ui.langOpen = !ui.langOpen;
-    return;
-  }
-  const other = kb.packs.find(p => p.id !== pack.value.id);
-  if (other) act({ kind: 'lang', lang: other.id });
-}
-
 function nextMode(): void {
   const { modes } = pack.value;
   const next = modes[(modes.findIndex(m => m.id === mode.value.id) + 1) % modes.length]!;
@@ -118,7 +106,6 @@ function press(k: KeyDef): void {
     case 'caps': ui.caps = !ui.caps; return;
     case 'pgup': return ctx.kb.page(-1);
     case 'pgdn': return ctx.kb.page(1);
-    case 'lang': return langKey();
     case 'mode': return nextMode();
   }
   if (k.text) act({ kind: 'text', text: textOf(k.text) });
@@ -134,8 +121,13 @@ function release(): void {
   clearTimeout(delay);
   clearInterval(every);
 }
-function down(k: KeyDef): void {
+// key = 按下的那个键的元素
+function down(k: KeyDef, key: EventTarget | null): void {
   release();
+  if (k.fn === 'lang') {
+    if (key instanceof HTMLElement) ctx.keys.langKey(key);
+    return;
+  }
   press(k);
   if (!k.repeat) return;
   delay = setTimeout(() => { every = setInterval(() => press(k), REPEAT_EVERY_MS); }, REPEAT_DELAY_MS);
@@ -158,7 +150,7 @@ onBeforeUnmount(() => document.removeEventListener('mouseup', release));
         :aria-label="ariaLabel(k)"
         :aria-pressed="k.fn === 'shift' ? shifted : k.fn === 'caps' ? ui.caps : undefined"
         :aria-expanded="k.fn === 'lang' && kb.packs.length > 2 ? ui.langOpen : undefined"
-        :data-fn="k.fn" @mousedown="down(k)"
+        :data-fn="k.fn" @mousedown="down(k, $event.currentTarget)"
       >
         <template v-if="cap(k)">
           <span class="latin">{{ k.letter }}</span><span v-if="cap(k)?.[1]" class="alt">{{ cap(k)?.[1] }}</span>

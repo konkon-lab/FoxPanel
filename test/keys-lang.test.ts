@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { langKeyAction } from '../components/keys/src/lang-key.ts';
+
+// 语言键按下做什么(按键渲染服务的 langKey)：按布局 JSON 画的键盘和自己画键的布局组件都走它。
+
+const SRC = path.resolve(import.meta.dirname, '..', 'components', 'keys', 'src');
+const packs = (...ids: string[]): { id: string }[] => ids.map(id => ({ id }));
+
+test('语言键：开着两种语言时换成另一种；多于两种时开语言面板，开着的再按是关；只有一种或没有时不做', () => {
+  assert.deepEqual(langKeyAction(packs('a.zh', 'a.en'), 'a.zh', false), { kind: 'switch', lang: 'a.en' });
+  assert.deepEqual(langKeyAction(packs('a.zh', 'a.en'), 'a.en', false), { kind: 'switch', lang: 'a.zh' });
+  assert.deepEqual(langKeyAction(packs('a.zh', 'a.en', 'a.t9'), 'a.t9', false), { kind: 'panel', open: true });
+  assert.deepEqual(langKeyAction(packs('a.zh', 'a.en', 'a.t9'), 'a.t9', true), { kind: 'panel', open: false });
+  assert.deepEqual([langKeyAction(packs('a.zh'), 'a.zh', false), langKeyAction([], '', false)], [null, null]);
+  // 当前语言不在开着的里面(刚被关掉)：两种时换到第一种
+  assert.deepEqual(langKeyAction(packs('a.zh', 'a.en'), 'a.gone', false), { kind: 'switch', lang: 'a.zh' });
+});
+
+test('语言键和语言面板只有服务里的一份：键区组件不自己换语言、不自己开面板，按下交给 ctx.keys.langKey；面板整页一个，从按下的那个键上方弹出', () => {
+  const keys = fs.readFileSync(path.join(SRC, 'Keys.vue'), 'utf8');
+  assert.match(keys, /if \(k\.fn === 'lang'\) \{\s+if \(key instanceof HTMLElement\) ctx\.keys\.langKey\(key\);\s+return;\s+\}/);
+  assert.match(keys, /@mousedown="down\(k, \$event\.currentTarget\)"/);
+  assert.doesNotMatch(keys, /ui\.langOpen = |kind: 'lang', lang: other/);
+  const page = fs.readFileSync(path.join(SRC, 'page.ts'), 'utf8');
+  assert.match(page, /inject: \['kb', 'overlay', 'i18n'\]/);
+  assert.match(page, /ctx\.provide\('keys', \{ mount, langKey \}\);/);
+  assert.match(page, /const action = langKeyAction\(ctx\.kb\.state\.packs, ctx\.kb\.pack\.id, ui\.langOpen\);/);
+  // 画键区的 mount 不开弹层：几个布局同时挂着时面板也只有一个
+  const mount = /function mount\([\s\S]*?\n\}\n/.exec(page)?.[0] ?? assert.fail('page.ts 里没有 mount');
+  assert.doesNotMatch(mount, /overlayWhile|LangPicker/);
+  assert.equal([...page.matchAll(/overlayWhile\(/g)].length, 1);
+});
