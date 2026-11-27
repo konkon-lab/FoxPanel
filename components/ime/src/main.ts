@@ -13,7 +13,7 @@ import { IDLE_KEY } from '../../_shared/keyboard.ts';
 import { isObject } from '../../_shared/util.ts';
 import { GET, LANGS, MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
 import { ImeClient } from './client.ts';
-import { PINYIN_SCHEMA } from './imepack.ts';
+import { layoutOf, PINYIN_SCHEMA, type Lang, type LayoutOffer } from './imepack.ts';
 import { KeyboardService } from './keyboard.ts';
 import { LangFiles, writeIfChanged } from './langs.ts';
 import { keyboardCalls } from './served.ts';
@@ -59,11 +59,13 @@ export default {
 
     // 应用信息里键盘用到的几项：界面语言、输出组件、有没有听写；语言组件另外记在 allPacks / packs
     let info: Pick<AppInfo, 'locale' | 'outputs' | 'canDictate'> = ctx.app.info;
-    let allPacks: ImePack[] = [];   // 已装且能用的语言
-    let packs: ImePack[] = [];      // 其中开着的，按语言面板顺序
+    let allPacks: Lang[] = [];      // 已装且能用的语言
+    let packs: ImePack[] = [];      // 其中开着的、定了键盘布局的，按语言面板顺序
     let installedSig = '';
-    // 语言组件有变：已装的变了才同步进 rime 用户目录(返回用户目录有没有变，变了要重新部署)；开关和顺序只重排 packs
-    const useLangs = (installed: readonly { dir: string; manifest: Manifest }[], active: readonly string[]): boolean => {
+    const unlaid = new Set<string>();   // 没有键盘布局、已经记过日志的语言
+    // 语言组件有变：已装的变了才同步进 rime 用户目录(返回用户目录有没有变，变了要重新部署)；开关、顺序、在用的布局只重排 packs。
+    // 开着的语言各配上它在清单 requires 里写的键盘布局(layouts = 在用的布局组件)；没写的不加载，记一行错误
+    const useLangs = (installed: readonly { dir: string; manifest: Manifest }[], active: readonly string[], layouts: readonly LayoutOffer[]): boolean => {
       const sig = JSON.stringify(installed);
       let changed = false;
       if (sig !== installedSig) {
@@ -71,7 +73,17 @@ export default {
         ({ packs: allPacks, changed } = files.apply(installed, log));
         announce();
       }
-      packs = active.flatMap(id => allPacks.filter(p => p.id === id));
+      const requires = new Map(installed.map(c => [c.manifest.id, c.manifest.requires ?? []]));
+      packs = active.flatMap(id => allPacks.filter(p => p.id === id)).flatMap((p): ImePack[] => {
+        const layout = layoutOf(requires.get(p.id) ?? [], layouts);
+        if (layout !== null) {
+          unlaid.delete(p.id);
+          return [{ ...p, layout }];
+        }
+        if (!unlaid.has(p.id)) log(`${p.id} skipped: no keyboard layout in requires`, 'error');
+        unlaid.add(p.id);
+        return [];
+      });
       return changed;
     };
 
@@ -125,17 +137,18 @@ export default {
     // 远程服务 keyboard：键盘面板里的部件和别的组件读状态、发操作；听写结果只收接了听写的输入源发来的
     const serving = ctx.relay.serve('keyboard', keyboardCalls(kb, () => ctx.app.info.inputs));
 
-    // 应用信息：键盘用到的几项(界面语言、输出组件、有没有听写、语言组件)变了才跟上，别的组件的开关和顺序不管
+    // 应用信息：键盘用到的几项(界面语言、输出组件、有没有听写、语言组件、在用的布局组件)变了才跟上，别的组件的开关和顺序不管
     let infoSig = '';
     const useInfo = (next: AppInfo): void => {
       const langs = next.components.filter(c => c.kind === 'lang');
       const installed = langs.map(c => ({ dir: c.dir, manifest: c.manifest }));
       const active = langs.filter(c => c.active).map(c => c.id);
-      const sig = JSON.stringify([next.locale, next.outputs, next.canDictate, installed, active]);
+      const layouts = next.components.filter(c => c.kind === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.manifest.provides ?? [] }));
+      const sig = JSON.stringify([next.locale, next.outputs, next.canDictate, installed, active, layouts]);
       if (sig === infoSig) return;
       infoSig = sig;
       info = next;
-      const redeploy = useLangs(installed, active);
+      const redeploy = useLangs(installed, active, layouts);
       // 语言列表有了才定当前语言：rime 没启动时启动它(启动时部署，不用另外重新部署)
       if (hasRime && kb.engineState === 'off') void kb.start();
       else if (redeploy) void kb.redeploy();

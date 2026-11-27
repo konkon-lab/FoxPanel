@@ -66,7 +66,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | 主窗口 | `window` 组件的 `page`，其他类别组件的 `window` |
 | 输入法组件 | 语言组件：从应用信息(`ctx.app.info.components`)里读已装的目录和清单、在用的顺序 |
 
-只加载「在用」的组件：没被关掉；只能开一个的类别(`candidates`、`textfield`、`layout`、`skin`、`translator`)取组件顺序最前的那个；`requires` 里的每个服务都有在用的组件在 `provides` 里声明(提供者自己因为缺服务不算在用时，要它的组件也不算)。各运行环境拿到的列表里每个组件带什么，见 [组件管理](component-manager.md#开着的组件)。
+只加载「在用」的组件：没被关掉；只能开一个的类别(`candidates`、`textfield`、`skin`、`translator`)取组件顺序最前的那个；`requires` 里的每个服务都有在用的组件在 `provides` 里声明(提供者自己因为缺服务不算在用时，要它的组件也不算)。各运行环境拿到的列表里每个组件带什么，见 [组件管理](component-manager.md#开着的组件)。
 
 组件内核是 [Cordis](https://github.com/cordiverse/cordis)(锁定 `cordis@4.0.0-rc.12`)：每个运行环境有一个根 `Context`，每个加载的组件是 `root.extend({ 这个组件自己的服务 }).plugin(入口, 设置)` 得到的一个 fiber，卸载 = `fiber.dispose()`，组件登记的监听和服务随之清理。宿主给组件的服务见 [SDK](sdk.md)，从零写一个组件见 [写一个组件](develop.md)。
 
@@ -181,6 +181,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | 服务 | 提供者 | 在哪里 | 谁在用 |
 |---|---|---|---|
 | `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `requires: ["keys"]`，宿主把它包成等 `keys` 的插件) |
+| `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的取组件顺序最前的 | 预装的四种语言(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
 | `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮(`requires`，在页面里 `inject: ['kb']`)；听写(`uses`，在组件进程里 `ctx.relay.use('keyboard')`) |
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、听写(可选)，见 [OSC 服务](osc.md) |

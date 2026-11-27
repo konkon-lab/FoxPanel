@@ -49,6 +49,15 @@ test('经典外壳的模板：带 data-slot 的元素和清单声明的插槽一
   assert.doesNotMatch(vue, /ctx\.shell|ctx\.kb/);
 });
 
+test('经典外壳的键区：插槽里有几个布局时显示面板里说的那个(没说、说的不在时第一个)，别的藏起来', () => {
+  const vue = read('src', 'Shell.vue');
+  assert.match(vue, /const layouts = computed\(\(\) => ctx\.panel\.parts\('layout'\)\);/);
+  assert.match(vue, /const id = activePage\(layouts\.value\.map\(p => p\.id\), ctx\.panel\.selected\('layout'\) \?\? ''\);\s+return layouts\.value\.find\(p => p\.id === id\);/);
+  assert.match(vue, /for \(const p of layouts\.value\) p\.el\.hidden = p !== layout\.value;/);
+  // 选哪个和侧栏页的页签是同一个规则
+  assert.deepEqual([activePage(['a.d68', 'a.nine'], ''), activePage(['a.d68', 'a.nine'], 'a.nine'), activePage(['a.d68', 'a.nine'], 'a.gone')], ['a.d68', 'a.nine', 'a.d68']);
+});
+
 test('经典外壳的缺件提示：三个插槽、五种界面语言都有文字，互不相同', () => {
   assert.deepEqual([...REQUIRED], ['candidates', 'textfield', 'layout']);
   const all = LOCALES.flatMap(lang => REQUIRED.map(slot => TEXT[lang][slot]));

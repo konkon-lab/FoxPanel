@@ -1,6 +1,7 @@
 <!-- 经典外壳(1400×490)：候选栏、输入框，下面是键区 + 右侧面板(当前侧栏页 + 竖排侧栏：上面页签，下面侧栏按钮)。
      插槽是带 data-slot 的元素，宿主把部件挂进去；下半部分标 data-region="body"，展开候选盖在它上面。
-     候选栏、输入框、键区的插槽里没有部件时放一条缺件提示 -->
+     候选栏、输入框、键区的插槽里没有部件时放一条缺件提示。
+     键区的插槽里可以有几个布局：显示面板里说的那个(ctx.panel.selected，没说时第一个)，别的藏起来 -->
 <script setup lang="ts">
 import { computed, reactive, ref, watchEffect } from 'vue';
 import { useCtx, useWords } from '../../_shared/vue.ts';
@@ -10,6 +11,16 @@ import { TEXT, type RequiredSlot } from './words.ts';
 const ctx = useCtx();
 const t = useWords(TEXT);
 const missing = (slot: RequiredSlot): boolean => ctx.panel.parts(slot).length === 0;
+
+// 键区：显示面板里说的那个布局，别的藏起来
+const layouts = computed(() => ctx.panel.parts('layout'));
+const layout = computed(() => {
+  const id = activePage(layouts.value.map(p => p.id), ctx.panel.selected('layout') ?? '');
+  return layouts.value.find(p => p.id === id);
+});
+watchEffect(() => {
+  for (const p of layouts.value) p.el.hidden = p !== layout.value;
+});
 
 // 侧栏页：页签选中哪一页就显示哪一页，别的页藏起来
 const pages = computed(() => ctx.panel.parts('sidepage'));

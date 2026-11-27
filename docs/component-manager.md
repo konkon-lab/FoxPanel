@@ -109,7 +109,7 @@
 `ComponentStore.active` 按三步选出开着的组件，各运行环境只加载这些：
 
 1. 不在 `off` 里的组件，按 `order` 排。
-2. 只能开一个的类别(`candidates`、`textfield`、`layout`、`skin`、`translator`)只留排在最前的一个。
+2. 只能开一个的类别(`candidates`、`textfield`、`skin`、`translator`)只留排在最前的一个。
 3. 清单写了 `requires` 的，每个服务名都要有留下来的组件在 `provides` 里声明，否则这个组件不算开着。第 3 步反复做到没有组件再被去掉：提供者自己因为缺服务被去掉时，要它的组件也去掉(关掉输入法组件时，要 `keyboard` 的按键渲染不算开着，要 `keys` 的布局也不算)。清单的 `uses` 不参与。
 
 各运行环境拿到的列表：

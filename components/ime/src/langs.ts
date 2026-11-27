@@ -3,9 +3,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ImeDef, ImePack, MainContext, Manifest } from '@konkon-lab/foxpanel-sdk';
+import type { ImeDef, MainContext, Manifest } from '@konkon-lab/foxpanel-sdk';
 import { errorText, isObject } from '../../_shared/util.ts';
-import { nameOf, parseIme, schemasOf } from './imepack.ts';
+import { nameOf, parseIme, schemasOf, type Lang } from './imepack.ts';
 
 export interface LangDirs {
   user: string;     // rime 用户目录
@@ -59,8 +59,8 @@ export class LangFiles {
   }
 
   // 已装的语言组件对上 rime 用户目录：ime 字段不对、文件检查不过的跳过并记日志，其余的文件同步进去，方案写进 schema_list。
-  // 返回能用的输入语言，和用户目录有没有变(变了要重新部署)
-  apply(installed: readonly { dir: string; manifest: Manifest }[], log: MainContext['log']): { packs: ImePack[]; changed: boolean } {
+  // 返回能用的输入语言(用哪个键盘布局由调用方按在用的布局组件定)，和用户目录有没有变(变了要重新部署)
+  apply(installed: readonly { dir: string; manifest: Manifest }[], log: MainContext['log']): { packs: Lang[]; changed: boolean } {
     const skip = (id: string, e: unknown): void => log(`${id} skipped: ${errorText(e)}`, 'error');
     const parsed = installed.flatMap(({ dir, manifest }): LangComponent[] => {
       try {
@@ -80,7 +80,7 @@ export class LangFiles {
       }
     });
     const synced = this.sync(usable);
-    const packs = usable.map(({ manifest: m, ime }): ImePack => ({ ...ime, id: m.id, name: m.name }));
+    const packs = usable.map(({ manifest: m, ime }): Lang => ({ ...ime, id: m.id, name: m.name }));
     const listed = this.writeSchemaList(packs);
     return { packs, changed: synced || listed };
   }
@@ -162,7 +162,7 @@ export class LangFiles {
   }
 
   // 用户目录的 default.custom.yaml：全部已装语言的方案；返回是否改了
-  writeSchemaList(packs: readonly ImePack[]): boolean {
+  writeSchemaList(packs: readonly Lang[]): boolean {
     const ids = [...new Set(packs.flatMap(schemasOf))];
     return writeIfChanged(path.join(this.dirs.user, 'default.custom.yaml'), `patch:\n  schema_list:\n${ids.map(id => `    - schema: ${id}\n`).join('')}`);
   }

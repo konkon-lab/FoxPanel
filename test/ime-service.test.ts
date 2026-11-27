@@ -89,7 +89,7 @@ class FakeIme implements ImePort {
   }
 }
 
-const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id });
+const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys' });
 const ZH = pack('zh', { schema: 'clover', modes: [{ id: 'simp', label: '简', switches: { s2t: false } }, { id: 'trad', label: '繁', switches: { s2t: true } }] });
 const EN = pack('en', { schema: 'easy_en', latin: true, modes: [{ id: 'word', label: 'w' }, { id: 'letter', label: 'l', direct: true }] });
 const JA = pack('ja', {

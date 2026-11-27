@@ -151,8 +151,9 @@ test('预装组件的面板：关掉输入法后键盘面板还在，插槽里�
   // 面板目录不变；主窗口的组件、输出和服务不受影响
   assert.deepEqual(store.panelInfos(off).map(p => p.id), [KEYBOARD_PANEL]);
   const active = new Set(store.active(off).map(c => c.manifest.id));
-  for (const id of ['yanuo.window-shell', 'yanuo.window-components', 'yanuo.osc', 'yanuo.chatbox', 'yanuo.lang-zh']) assert.ok(active.has(id), id);
-  for (const id of ['yanuo.candidates', 'yanuo.textfield', 'yanuo.keys', 'yanuo.layout-d68', 'yanuo.side-quick', 'yanuo.button-paste']) assert.ok(!active.has(id), id);
+  for (const id of ['yanuo.window-shell', 'yanuo.window-components', 'yanuo.osc', 'yanuo.chatbox']) assert.ok(active.has(id), id);
+  // 布局跟着按键渲染一起不在用，依赖布局的语言也不算在用
+  for (const id of ['yanuo.candidates', 'yanuo.textfield', 'yanuo.keys', 'yanuo.layout-d68', 'yanuo.lang-zh', 'yanuo.side-quick', 'yanuo.button-paste']) assert.ok(!active.has(id), id);
 
   // 输入法开着、要它的部件都关掉：面板里没有人要 keyboard，输入法的页面部分不进面板
   const parts = store.panelPlans(on).flatMap(p => [...Object.values(p.parts).flat(), ...p.services]).map(c => c.id);

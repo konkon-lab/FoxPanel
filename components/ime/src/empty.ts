@@ -3,7 +3,7 @@
 import type { ImePack, KeyboardState } from '@konkon-lab/foxpanel-sdk';
 
 // 占位的语言包：没有名字，一个没有名字的模式
-const NO_PACK: ImePack = { id: '', name: '', short: '', lang: 'und', engine: 'rime', schema: '', enter: 'raw', latin: false, modes: [{ id: '', label: '' }] };
+const NO_PACK: ImePack = { id: '', name: '', short: '', lang: 'und', engine: 'rime', schema: '', enter: 'raw', latin: false, layout: '', modes: [{ id: '', label: '' }] };
 
 // 没就绪，什么都没有
 export const EMPTY_KEYBOARD: KeyboardState = {

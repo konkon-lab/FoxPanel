@@ -207,7 +207,26 @@ test('存储库、问题反馈、设置项说明', () => {
   assert.equal(bad.errors.length, 2);
 });
 
-test('服务组件：要声明 provides，别的类别不能声明；requires 是服务名数组；window 入口给 window 以外的类别', () => {
+test('布局组件：要在 provides 里写布局名(语言组件在 requires 里写它)；可以同时开多个', () => {
+  const layout = { id: 'yanuo.nine', kind: 'layout', name: 'n', version: '1.0.0', author: 'y', license: 'MIT', page: 'page.js' };
+  const none = parseManifest(layout);
+  assert.ok(!none.ok && none.errors.some(e => e.startsWith('layout 组件要在 provides 里写布局名')));
+  assert.ok(!parseManifest({ ...layout, provides: [] }).ok);
+  const ok = parseManifest({ ...layout, provides: ['t9-keys'] });
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.manifest.provides, ['t9-keys']);
+  // 只有布局文件的布局一样要写
+  assert.ok(!parseManifest({ ...layout, page: undefined, layout: 'layout.json', requires: ['keys'] }).ok);
+  assert.ok(parseManifest({ ...layout, page: undefined, layout: 'layout.json', requires: ['keys'], provides: ['full-keys'] }).ok);
+  // 语言组件在 requires 里写布局名
+  const lang = parseManifest({ ...layout, id: 'yanuo.zh', kind: 'lang', page: undefined, ime: { schema: 'clover' }, requires: ['full-keys'] });
+  assert.ok(lang.ok);
+  assert.deepEqual(lang.manifest.requires, ['full-keys']);
+  assert.ok(!SINGLE_KINDS.has('layout'));
+  assert.deepEqual([...SINGLE_KINDS].sort(), ['candidates', 'skin', 'textfield', 'translator']);
+});
+
+test('服务组件：要声明 provides，服务、主窗口、布局以外的类别不能声明；requires 是服务名数组；window 入口给 window 以外的类别', () => {
   const svc = { id: 'yanuo.cloud', kind: 'service', name: 'c', version: '1.0.0', author: 'y', license: 'MIT' };
   assert.ok(!parseManifest(svc).ok);
   const ok = parseManifest({ ...svc, provides: ['cloud', 'cloud'] });
