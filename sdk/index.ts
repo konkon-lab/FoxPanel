@@ -104,7 +104,7 @@ export interface PanelView {
   // 清单写附着在手上的一开始锁着
   anchor: PanelAnchor;
   glance: boolean;                 // 抬手才显示：附着在手上时只在正面朝向眼睛时显示；附着在别处时不起作用
-  meters: number;                  // 实际宽度(米)，在 minMeters 和 maxMeters 之间
+  meters: number;                  // 宽度(米)，在 minMeters 和 maxMeters 之间：页面是清单里的宽度时的，页面改了自己的宽度的，显示出来的等比变
   minMeters: number;               // 能缩放到的宽度范围(米)，清单里声明的
   maxMeters: number;
   quick: 0 | 1 | 2;                // 显示方的设置里指向它的快捷位，0 = 没有
@@ -169,6 +169,15 @@ export interface SlotService {
   // 在 el 里渲染，返回卸载函数(调用 render 返回的清理函数并清空 el)；放在 ctx.effect 里，组件卸载时自动调用：
   // ctx.effect(() => ctx.slot.mount(el => { ...; return () => {...} }))
   mount(render: (el: HTMLElement) => (() => void) | void): () => void;
+  // 报这个部件想要的大小(CSS 像素，只写要的那一项；null = 不要求)。根组件在 ctx.panel.parts 里看得到，理不理、怎么排由它定；
+  // 不占插槽的组件(服务的页面部分、根组件)调了不起作用
+  prefer(size: PartSize | null): void;
+}
+
+// 部件想要的大小(CSS 像素)
+export interface PartSize {
+  width?: number;
+  height?: number;
 }
 
 export interface OverlayOptions {
@@ -198,13 +207,18 @@ export interface PanelPart {
   readonly name: string;     // 按界面语言取好的名字(响应式)
   readonly icon?: string;    // 图标地址(svg)
   readonly el: HTMLElement;  // 宿主放进插槽元素里的那个元素；根组件可以改它的 hidden(比如只显示选中的侧栏页)
+  readonly preferred: PartSize | null;   // 这个部件报的想要的大小(响应式)；没报是 null
 }
 
 // 面板页面里组件的 ctx.panel：这一页是哪块面板、外观、显示状态、各插槽里的部件
 export interface PanelPageService {
   readonly id: string;                           // 面板 id
-  readonly width: number;                        // 页面宽高(CSS 像素)
+  readonly width: number;                        // 页面宽高(CSS 像素，响应式)：清单里的，或 resize 改成的
   readonly height: number;
+  // 改这一页的宽高(CSS 像素；不写的那一项用清单里的值，都不写 = 回到清单的宽高)。宿主取整并夹在面板宽高的范围里，
+  // 纹理像素超过上限的不改；改成后 width / height 跟着变，显示方把面板的宽度(米)按页面宽度等比缩放。
+  // 页面重载后宽高照旧，页面关掉再开时回到清单里的值
+  resize(width?: number, height?: number): void;
   readonly dark: boolean;                        // 深色(响应式)
   setDark(on: boolean): void;                    // 全部面板一起变
   // 显示方让这一页画着(响应式)；false 时页面不出帧。留在空间里的面板等于正被显示；附着在头显或手上的面板该显示而

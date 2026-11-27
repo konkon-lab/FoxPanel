@@ -233,7 +233,7 @@ export interface PanelInfo {
   id: string;
   name: Text;
   icon?: string;                     // 图标地址(svg)
-  width: number;                     // 页面宽高(CSS 像素)
+  width: number;                     // 清单里的页面宽高(CSS 像素)；页面可以自己改宽高，这一刻的经页面的尺寸通知给显示方
   height: number;
   scale: number;                     // 纹理倍数：纹理像素 = 页面像素 × scale
   fps: number;                       // 帧率上限
@@ -365,6 +365,7 @@ export const PAGE_IPC = {
   setDark: 'page:dark',
   visibleEvent: 'page:visible-event',
   hide: 'page:hide',
+  resize: 'page:resize',
   storageCall: IPC.storageCall,
   busSend: IPC.busSend,
   busListen: IPC.busListen,
@@ -375,6 +376,12 @@ export const PAGE_IPC = {
   relayEvent: IPC.relayEvent,
 } as const;
 
+// 页面的宽高(CSS 像素)
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
 // 面板页面和媒体页面的 window.fox(dist/preload-page.cjs)
 export interface PageApi {
   plan(): Promise<PanelPlan | MediaPlan>;               // 这一页要加载的东西
@@ -383,6 +390,8 @@ export interface PageApi {
   setDark(on: boolean): void;                           // 全部面板一起换深色 / 浅色；只有面板页面能调
   onVisible(fn: (on: boolean) => void): void;           // 这块面板正被显示(false 时页面不出帧)；登记时按当前的值调一次
   hide(): void;                                         // 请显示方收起这块面板；只有面板页面能调，没有显示方时无效
+  // 改这一页的宽高(CSS 像素，null = 清单里的值)，返回改成的宽高；只有面板页面能调
+  resize(width: number | null, height: number | null): Promise<PageSize>;
   storageCall(id: string, call: StorageOp): Promise<unknown>;   // 组件的数据；id 要是这一页加载的组件
   busSend(channel: string, data: unknown): void;        // 频道要以这一页某个组件的 id 加「/」开头
   busListen(channel: string, on: boolean): void;        // 登记 / 取消登记一个频道(这一页某个组件的频道，或核心的 core/ 频道)；登记了的才送到这一页

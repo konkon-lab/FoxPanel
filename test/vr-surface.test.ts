@@ -138,7 +138,7 @@ function surfaceRig(t: TestContext, shown = true, everyFrame = true) {
   const gpu = new FakeGpu(0n, calls);
   const page = new Page(gpu);
   const logs: string[] = [];
-  const surface = new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, everyFrame }, page, text => { logs.push(text); });
+  const surface = new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, fullWidth: 1400, everyFrame }, page, text => { logs.push(text); });
   const overlay = vr.find('test:panel');
   assert.ok(overlay);
   if (shown) surface.setShown(true);
@@ -164,10 +164,10 @@ test('悬浮窗口：进度查询建不出来时销毁刚建的悬浮窗口，�
   const vr = new FakeVr();
   const gpu = new FakeGpu();
   gpu.fail('createQuery', '设备没了');
-  assert.throws(() => new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, everyFrame: true }, null, () => undefined), /设备没了/);
+  assert.throws(() => new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, fullWidth: 1400, everyFrame: true }, null, () => undefined), /设备没了/);
   assert.equal(vr.find('test:panel')?.destroyed, true);
   vr.fail('overlay', '建不出来');
-  assert.throws(() => new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, everyFrame: true }, null, () => undefined), /建不出来/);
+  assert.throws(() => new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, fullWidth: 1400, everyFrame: true }, null, () => undefined), /建不出来/);
 });
 
 test('帧：复制到常驻纹理，完成后每个显示帧交给 SteamVR；隔 30 毫秒同一帧再复制一次，然后还给宿主', t => {
@@ -248,9 +248,43 @@ test('帧：尺寸变了就重建常驻纹理，纹理的像素跟着变', t => 
   assert.equal(old.released, true);
   assert.deepEqual([fresh.width, fresh.height, fresh.frames], [1000, 500, [1002n]]);
   assert.deepEqual(logs, ['纹理 1400×700', '纹理 1000×500']);
-  assert.deepEqual(submit(), ['done', 'release', 'setTexture']);
+  // 新纹理交给 SteamVR 之前实际宽度不变；交的时候按「纹理的宽 ÷ 清单的纹理宽」改，宽度(布局里记的那个)不变
+  assert.deepEqual([surface.meters, surface.span, overlay.meters], [0.8, 0.8, 0.8]);
+  assert.deepEqual(submit(), ['done', 'release', 'setWidth', 'setTexture']);
   assert.equal(overlay.texture, fresh);
   assert.deepEqual(surface.size, { width: 1000, height: 500 });   // 求交按纹理的尺寸换算
+  assert.deepEqual([surface.meters, surface.span, overlay.meters], [0.8, 0.8 * (1000 / 1400), 0.8 * (1000 / 1400)]);
+});
+
+test('实际宽度：缩放改的是宽度，实际宽度按纹理的比例跟着变；清单的纹理宽变了也跟着；一样的不重复告诉 SteamVR', t => {
+  const { calls, page, surface, overlay, submit } = surfaceRig(t);
+  page.send(1, 700, 350);
+  submit();
+  submit();
+  assert.deepEqual([surface.span, overlay.meters], [0.4, 0.4]);
+  const widths = (): number => calls.filter(c => c.name === 'setWidth').length;
+  const before = widths();
+  surface.setMeters(1);
+  assert.deepEqual([surface.meters, surface.span, overlay.meters, widths() - before], [1, 0.5, 0.5, 1]);
+  surface.setMeters(1);
+  surface.setFullWidth(1400);
+  assert.equal(widths() - before, 1);
+  surface.setFullWidth(700);
+  assert.deepEqual([surface.span, overlay.meters, widths() - before], [1, 1, 2]);
+});
+
+test('实际宽度：还没交过纹理时按页面报的宽算；页面没报、没有页面、清单的纹理宽是 0 时就是宽度', () => {
+  const gpu = new FakeGpu();
+  const vr = new FakeVr();
+  const page = new Page(gpu, 'a.kb', 0, 0);
+  const surface = new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, fullWidth: 1400, everyFrame: true }, page, () => undefined);
+  assert.deepEqual([surface.span, vr.find('test:panel')?.meters], [0.8, 0.8]);
+  page.width = 700;
+  surface.setMeters(0.8);
+  assert.deepEqual([surface.span, vr.find('test:panel')?.meters], [0.4, 0.4]);
+  const bare = new Surface(vr, gpu, { key: 'test:bare', name: 'Bare', meters: 0.6, fullWidth: 1400, everyFrame: true }, null, () => undefined);
+  const flat = new Surface(vr, gpu, { key: 'test:flat', name: 'Flat', meters: 0.6, fullWidth: 0, everyFrame: true }, page, () => undefined);
+  assert.deepEqual([bare.span, flat.span], [0.6, 0.6]);
 });
 
 test('帧：复制出错时这一帧还给宿主，错误抛给调用方', t => {
@@ -458,7 +492,7 @@ test('销毁之后页面才交来的帧(页面还开着，只是停画)关掉句
   page.drop(2);
   assert.equal(gpu.closed.length, 3);
   // 同一个页面交给新的悬浮窗口：帧走新的那个
-  const next = new Surface(new FakeVr(), gpu, { key: 'test:next', name: 'Next', meters: 0.8, everyFrame: true }, page, () => undefined);
+  const next = new Surface(new FakeVr(), gpu, { key: 'test:next', name: 'Next', meters: 0.8, fullWidth: 1400, everyFrame: true }, page, () => undefined);
   next.setShown(true);
   page.send(4);
   assert.deepEqual([page.released, gpu.closed.length], [[1, 2, 3], 3]);
@@ -516,7 +550,7 @@ test('没有页面时不收帧，纹理的像素是 0；页面后到就收它的
   const clock = fakeClock(t);
   const vr = new FakeVr();
   const gpu = new FakeGpu();
-  const surface = new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, everyFrame: true }, null, () => undefined);
+  const surface = new Surface(vr, gpu, { key: 'test:panel', name: 'Test', meters: 0.8, fullWidth: 1400, everyFrame: true }, null, () => undefined);
   surface.setShown(true);
   assert.deepEqual(surface.size, { width: 0, height: 0 });
   surface.submit();

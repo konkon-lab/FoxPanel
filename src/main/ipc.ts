@@ -71,6 +71,7 @@ export const POLICY: Record<Channel, readonly SenderKind[]> = {
   setDark: PANEL,
   visibleEvent: NONE,
   hide: PANEL,
+  resize: PANEL,
 };
 
 // 第一个参数是组件 id 的通道：媒体页面、面板页面只能填自己加载的组件

@@ -1,10 +1,12 @@
 <!-- 经典外壳(1400×490)：候选栏、输入框，下面是键区 + 右侧面板(当前侧栏页 + 竖排侧栏：上面页签，下面侧栏按钮)。
      插槽是带 data-slot 的元素，宿主把部件挂进去；下半部分标 data-region="body"，展开候选盖在它上面。
      候选栏、输入框、键区的插槽里没有部件时放一条缺件提示。
-     键区的插槽里可以有几个布局：显示面板里说的那个(ctx.panel.selected，没说时第一个)，别的藏起来 -->
+     键区的插槽里可以有几个布局：显示面板里说的那个(ctx.panel.selected，没说时第一个)，别的藏起来。
+     显示的那个布局报了想要的宽度时，键区的插槽就这么宽，整块面板的宽度跟着变(候选栏、输入框、右侧面板的大小不变) -->
 <script setup lang="ts">
 import { computed, reactive, ref, watchEffect } from 'vue';
 import { useCtx, useWords } from '../../_shared/vue.ts';
+import { FRAME_STYLE, panelWidth } from './frame.ts';
 import { activePage } from './tabs.ts';
 import { TEXT, type RequiredSlot } from './words.ts';
 
@@ -21,6 +23,9 @@ const layout = computed(() => {
 watchEffect(() => {
   for (const p of layouts.value) p.el.hidden = p !== layout.value;
 });
+// 它想要的宽度(像素)；没报时键区占满余下的宽度，面板是清单里的宽度
+const layoutWidth = computed(() => layout.value?.preferred?.width);
+watchEffect(() => ctx.panel.resize(layoutWidth.value === undefined ? undefined : panelWidth(layoutWidth.value)));
 
 // 侧栏页：页签选中哪一页就显示哪一页，别的页藏起来
 const pages = computed(() => ctx.panel.parts('sidepage'));
@@ -43,7 +48,7 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :style="FRAME_STYLE">
     <div data-slot="candidates" class="candidates">
       <div v-if="missing('candidates')" class="fox-notice">{{ t.candidates }}</div>
     </div>
@@ -51,7 +56,7 @@ watchEffect(() => {
       <div v-if="missing('textfield')" class="fox-notice">{{ t.textfield }}</div>
     </div>
     <div class="bottom" data-region="body">
-      <div data-slot="layout" class="layout">
+      <div data-slot="layout" class="layout" :style="layoutWidth === undefined ? undefined : { flex: '0 0 auto', width: `${layoutWidth}px` }">
         <div v-if="missing('layout')" class="fox-notice">{{ t.layout }}</div>
       </div>
       <div class="side">
@@ -80,10 +85,10 @@ watchEffect(() => {
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  padding: 16px;
+  padding: var(--shell-pad);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--shell-gap);
   border-radius: 6px;
   background: var(--panel);
 }
@@ -102,7 +107,7 @@ watchEffect(() => {
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 10px;
+  gap: var(--shell-gap);
 }
 .layout {
   flex: 1;
@@ -110,7 +115,7 @@ watchEffect(() => {
   display: flex;
 }
 .side {
-  width: 340px;
+  width: var(--shell-side);
   flex: 0 0 auto;
   display: flex;
   gap: 8px;

@@ -311,6 +311,31 @@ test('布局里的宽度和位置变了，悬浮窗口跟上：改宽度、重�
   rig.session.stop();
 });
 
+test('页面改窄了：新尺寸的帧交给 SteamVR 时悬浮窗口的实际宽度按纹理的比例变；布局和状态里的宽度不变，改宽度改的还是布局里的那个', t => {
+  const rig = shown(t, { list: [KB] });
+  const overlay = rig.panel();
+  const kb = rig.page('a.kb');
+  kb.send(1);
+  rig.frame(3);
+  assert.equal(overlay.meters, 0.8);
+  // 页面的宽度从 1400 改成 700：宿主先报新的纹理像素，新尺寸的帧随后到
+  kb.width = 700;
+  rig.frame();
+  assert.equal(overlay.meters, 0.8);
+  kb.send(2, 700, 700);
+  rig.frame(3);
+  assert.deepEqual([overlay.meters, rig.panels.panels[0]?.meters], [0.4, 0.8]);
+  void rig.remote.set(WHO, 'a.kb', { meters: 1.2 });
+  rig.frame();
+  assert.deepEqual([overlay.meters, rig.panels.panels[0]?.meters], [0.6, 1.2]);
+  // 页面回到清单的宽度
+  kb.width = 1400;
+  kb.send(3, 1400, 700);
+  rig.frame(3);
+  assert.equal(overlay.meters, 1.2);
+  rig.session.stop();
+});
+
 test('存着的布局：连上后照它显示——位置和宽度是上次的，不重新放到面前', t => {
   const pose = at(0.1, 1.2, -0.6);
   const rig = connected(t, { list: [KB], layout: readLayout({ locked: false, panels: { 'a.kb': { open: true, pinned: false, locked: false, meters: 1.1, pose } } }) });

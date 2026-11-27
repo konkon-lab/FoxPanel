@@ -34,10 +34,10 @@ interface Panel extends PanelShape {
 }
 // 甲：中心在 (0, 1.3, -1)，宽 0.8 米、800×400 像素；乙：在甲右边 1 米，宽 0.4 米、400×400 像素。都留在空间里，抓取延迟 0.15 秒
 const first = (): Panel => ({
-  id: 'a.one', pose: at(0, 1.3, -1), meters: 0.8, minMeters: 0.4, maxMeters: 1.6, aspect: 0.5, movable: true, anchor: 'world', grabDelay: 0.15, width: 800, height: 400,
+  id: 'a.one', pose: at(0, 1.3, -1), meters: 0.8, span: 0.8, minMeters: 0.4, maxMeters: 1.6, aspect: 0.5, movable: true, anchor: 'world', grabDelay: 0.15, width: 800, height: 400,
 });
 const second = (): Panel => ({
-  id: 'a.two', pose: at(1, 1.3, -1), meters: 0.4, minMeters: 0.1, maxMeters: 2, aspect: 1, movable: true, anchor: 'world', grabDelay: 0.15, width: 400, height: 400,
+  id: 'a.two', pose: at(1, 1.3, -1), meters: 0.4, span: 0.4, minMeters: 0.1, maxMeters: 2, aspect: 1, movable: true, anchor: 'world', grabDelay: 0.15, width: 400, height: 400,
 });
 // 手在面板前 0.5 米，正对着世界里的 (x, y)
 const hand = (x: number, y: number): Mat34 => at(x, y, -0.5);
@@ -709,7 +709,7 @@ test('状态不可变：一帧算出新的状态，给进去的那份不动', ()
 
 // 丙：附着在左手上的小面板，在甲的位置，宽 0.2 米、200×100 像素，抓取延迟 0.4 秒
 const worn = (): Panel => ({
-  id: 'a.worn', pose: at(0, 1.3, -1), meters: 0.2, minMeters: 0.1, maxMeters: 0.6, aspect: 0.5, movable: true, anchor: 'left', grabDelay: 0.4, width: 200, height: 100,
+  id: 'a.worn', pose: at(0, 1.3, -1), meters: 0.2, span: 0.2, minMeters: 0.1, maxMeters: 0.6, aspect: 0.5, movable: true, anchor: 'left', grabDelay: 0.4, width: 200, height: 100,
 });
 
 test('哪只手够得着：附着在一只手上的面板这只手够不着，另一只手够得着；附着在头显上的、留在空间里的两只手都够得着', () => {

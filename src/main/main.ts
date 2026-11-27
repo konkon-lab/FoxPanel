@@ -26,7 +26,7 @@ import { LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
 import { isComponentId, isWebUrl, textOf } from '../shared/manifest.ts';
 import {
   IPC, PAGE_IPC, type ComponentResult, type DirListing, type InitPayload, type Locale, type Log, type MediaPlan, type PageLook,
-  type PanelPlan, type Settings, type SysStats,
+  type PageSize, type PanelPlan, type Settings, type SysStats,
 } from '../shared/types.ts';
 import { errorText, isObject, matchLocale } from '../shared/util.ts';
 
@@ -323,6 +323,12 @@ function registerIpc(): void {
   ipc.on(PAGE_IPC.hide, POLICY.hide, e => {
     const info = senders.get(e.sender.id);
     if (info?.kind === 'panel') relay.tell('panels', 'open', [info.panel, false], { component: info.panel, where: 'panel' });
+  });
+  // 面板页面改自己的宽高
+  ipc.handle(PAGE_IPC.resize, POLICY.resize, (e, width, height): PageSize => {
+    const size = panels.resize(e.sender.id, width, height);
+    if (!size) throw new Error('这一页不是面板页面');
+    return size;
   });
   ipc.handle(IPC.init, POLICY.init, (): InitPayload => ({ settings, version: app.getVersion(), dataDir: dataDir() }));
   ipc.handle(IPC.language, POLICY.language, (_e, lang) => {

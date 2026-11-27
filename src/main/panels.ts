@@ -1,11 +1,12 @@
 // 面板页面：核心按面板 id 持有页面(一块面板一页)，显示方组件所在的进程来开。离屏方式下每一帧把 GPU 共享纹理的 NT 句柄
 // 复制进收帧的进程交给它，它用完放掉(pnRelease)后核心才放掉这一帧；窗口方式下页面是一个普通窗口。
 // 收帧的进程退出或显示方停用时页面停画并保留一段时间，期间再来开的接回原页面。
+// 页面的宽高一开始是清单里的，页面可以自己改(resize)：窗口跟着改大小，收帧方得到新的纹理像素。
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
 import { PANEL_MODES, type PanelInput, type PanelMode, type PanelPageState, type PanelRequest, type ToProcess } from '../shared/host-protocol.ts';
-import type { Text } from '../shared/manifest.ts';
-import { PAGE_IPC, type Log, type PanelInfo, type PanelPlan } from '../shared/types.ts';
+import { PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
+import { PAGE_IPC, type Log, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
 import { errorText, isObject } from '../shared/util.ts';
 
 export const HELD_MAX = 4;             // 核心替一页最多压着几帧(超过时放掉最早的并通知收帧方，免得页面没有纹理可画)
@@ -113,6 +114,7 @@ interface Page {
   win: PageWindow;
   mode: PanelMode;
   info: PanelInfo;
+  size: PageSize;                      // 页面这一刻的宽高(CSS 像素)：清单里的，或页面自己改成的
   plan: PanelPlan;
   sig: string;                         // 计划(JSON)：变了就重载这一页
   build: string;                       // 建窗口时定下的部分(见 buildOf)：变了要重建窗口
@@ -125,7 +127,7 @@ interface Page {
   detail: string;                      // 出错的原因
   cancelLinger: (() => void) | null;   // 保留期的计时
   sizeWarned: boolean;                 // 被系统改大小的警告写过了
-  trimW: number;                       // 离屏窗口比登记的页面尺寸少设多少像素(见 fit)
+  trimW: number;                       // 离屏窗口比页面的宽高少设多少像素(见 fit)
   trimH: number;
   fits: number;                        // 为了对上尺寸改过几次窗口大小
   fitSeen: string;                     // 上一次比对过的帧的像素(宽x高)
@@ -136,6 +138,17 @@ const sameReceiver = (a: Receiver, b: Receiver): boolean => a.host === b.host &&
 
 const isMode = (v: unknown): v is PanelMode => (PANEL_MODES as readonly unknown[]).includes(v);
 const isCoord = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+// 页面要改成的宽高(CSS 像素；null = 清单里的值)：取整，夹在面板页面宽高的范围里。不是数、纹理像素超过上限时为 null
+export function pageSize(info: PanelInfo, width: unknown, height: unknown): PageSize | null {
+  const side = (v: unknown, declared: number): number | null => {
+    if (v === null) return declared;
+    return isCoord(v) ? Math.min(PANEL_SIDE_MAX, Math.max(PANEL_SIDE_MIN, Math.round(v))) : null;
+  };
+  const w = side(width, info.width);
+  const h = side(height, info.height);
+  return w === null || h === null || w * h * info.scale * info.scale > PANEL_TEXELS_MAX ? null : { width: w, height: h };
+}
 
 // 建窗口时定下、之后改不了的部分：离屏窗口的纹理倍数、出不出声
 const buildOf = (spec: PanelSpec, mode: PanelMode): string => `${mode === 'frames' ? spec.info.scale : 1} ${spec.plan.sound}`;
@@ -193,10 +206,20 @@ export class PanelPages {
     return this.failures;
   }
 
-  // 一个页面(webContents 的 id)要加载的计划；不是面板页面时为 null
+  // 一个页面(webContents 的 id)要加载的计划，宽高是这一页这一刻的；不是面板页面时为 null
   planOf(page: number): PanelPlan | null {
-    for (const p of this.pages.values()) if (p.win.id === page) return { ...p.plan, preview: p.mode === 'window' };
+    for (const p of this.pages.values()) if (p.win.id === page) return { ...p.plan, size: p.size, preview: p.mode === 'window' };
     return null;
+  }
+
+  // 面板页面改自己的宽高(见 pageSize)：改得了的窗口跟着改大小、告诉收帧方。返回这一页现在的宽高；
+  // page(webContents 的 id)不是面板页面时为 null
+  resize(page: number, width: unknown, height: unknown): PageSize | null {
+    const found = [...this.pages.values()].find(p => p.win.id === page);
+    if (!found) return null;
+    const size = pageSize(found.info, width, height);
+    if (size) this.setSize(found, size);
+    return found.size;
   }
 
   // 给全部面板页面发一条 IPC
@@ -268,8 +291,8 @@ export class PanelPages {
     this.attach(page, { host, component });
   }
 
-  // 建一块面板的窗口并加载面板宿主页；建不了或登记不了时写日志并返回 null
-  private create(spec: PanelSpec, mode: PanelMode): Page | null {
+  // 建一块面板的窗口并加载面板宿主页，页面的宽高是 size(不给就是清单里的)；建不了或登记不了时写日志并返回 null
+  private create(spec: PanelSpec, mode: PanelMode, size: PageSize = { width: spec.info.width, height: spec.info.height }): Page | null {
     const { info, plan } = spec;
     const id = info.id;
     const token = {};
@@ -285,7 +308,7 @@ export class PanelPages {
     };
     let win: PageWindow;
     try {
-      win = this.deps.createWindow({ id, name: info.name, mode, width: info.width, height: info.height, scale, sound: plan.sound }, {
+      win = this.deps.createWindow({ id, name: info.name, mode, ...size, scale, sound: plan.sound }, {
         paint: frame => {
           const p = mine();
           if (p) this.frame(p, frame);
@@ -318,14 +341,14 @@ export class PanelPages {
       return null;
     }
     const page: Page = {
-      id, token, win, mode, info, plan, sig: JSON.stringify(plan), build: buildOf(spec, mode), scale,
+      id, token, win, mode, info, size, plan, sig: JSON.stringify(plan), build: buildOf(spec, mode), scale,
       frames: new Map(), seq: 0, receiver: null, painting: false, state: 'loading', detail: '', cancelLinger: null, sizeWarned: false,
       trimW: 0, trimH: 0, fits: 0, fitSeen: '',
     };
     this.pages.set(id, page);
     // 窗口建好时内容区会和要的差出来(比桌面大的被系统夹小；屏幕缩放不是整数倍时普通窗口差一两个像素，可能比页面小)：
     // 加载之前按页面尺寸再设一次
-    win.setContentSize(info.width, info.height);
+    win.setContentSize(size.width, size.height);
     if (mode === 'frames') win.setFrameRate(info.fps);
     win.loadURL(`fox://${id}.panel/panel.html`);
     return page;
@@ -345,7 +368,7 @@ export class PanelPages {
   }
 
   private postSize(page: Page): void {
-    const { width, height } = page.info;
+    const { width, height } = page.size;
     const to = page.receiver;
     to?.host.post({ t: 'pnSize', component: to.component, id: page.id, width: Math.round(width * page.scale), height: Math.round(height * page.scale) });
   }
@@ -443,7 +466,7 @@ export class PanelPages {
     receiver.host.post({ t: 'pnFrame', component: receiver.component, id: page.id, seq, handle: handle.toString(), width, height });
   }
 
-  // 离屏页面画出的大小(帧的像素 ÷ 纹理倍数)比登记的页面尺寸多或少几个像素时，把窗口设小或设大这么多，让画出的正好是登记的尺寸。
+  // 离屏页面画出的大小(帧的像素 ÷ 纹理倍数)比页面的宽高多或少几个像素时，把窗口设小或设大这么多，让画出的正好是页面的宽高。
   // 屏幕缩放不是整数倍时会差出来：窗口的大小按屏幕像素取整，换回页面像素时又往上取整。
   // 同一个大小的帧只比对一次，一页最多改 FIT_TRIES 次；差得多的(窗口被系统夹小了)不归这里
   private fit(page: Page, coded: { width: number; height: number }): void {
@@ -451,20 +474,28 @@ export class PanelPages {
     const seen = `${coded.width}x${coded.height}`;
     if (seen === page.fitSeen) return;
     page.fitSeen = seen;
-    const overW = Math.round(coded.width / page.scale) - page.info.width;
-    const overH = Math.round(coded.height / page.scale) - page.info.height;
+    const overW = Math.round(coded.width / page.scale) - page.size.width;
+    const overH = Math.round(coded.height / page.scale) - page.size.height;
     if ((!overW && !overH) || Math.abs(overW) > SIZE_SLACK || Math.abs(overH) > SIZE_SLACK || page.fits >= FIT_TRIES) return;
     page.fits++;
     page.trimW += overW;
     page.trimH += overH;
-    page.win.setContentSize(page.info.width - page.trimW, page.info.height - page.trimH);
+    page.win.setContentSize(page.size.width - page.trimW, page.size.height - page.trimH);
   }
 
-  // 离屏窗口被系统改了大小(多屏缩放比例不同时)：改回登记的尺寸；同一页的警告只写一次
+  // 页面的宽高变了：窗口跟着改大小(对尺寸的微调重新来)，告诉收帧方；和现在一样时不做
+  private setSize(page: Page, size: PageSize): void {
+    if (size.width === page.size.width && size.height === page.size.height) return;
+    Object.assign(page, { size, trimW: 0, trimH: 0, fits: 0, fitSeen: '' });
+    page.win.setContentSize(size.width, size.height);
+    this.postSize(page);
+  }
+
+  // 离屏窗口被系统改了大小(多屏缩放比例不同时)：改回页面的宽高；同一页的警告只写一次
   private keepSize(page: Page): void {
     if (page.mode !== 'frames') return;
     const [w = 0, h = 0] = page.win.getContentSize();
-    const { width, height } = page.info;
+    const { width, height } = page.size;
     if (Math.abs(w - width) <= SIZE_SLACK && Math.abs(h - height) <= SIZE_SLACK) return;
     page.win.setContentSize(width - page.trimW, height - page.trimH);
     if (page.sizeWarned) return;
@@ -520,18 +551,20 @@ export class PanelPages {
     this.deps.closeHandle(proc.handle);
   }
 
-  // 重建一页的窗口(建窗口时定下的部分变了)：收帧方和画不画照旧。在保留期里的页面(没有收帧方)只销毁，再来开时按新的建
+  // 重建一页的窗口(建窗口时定下的部分变了)：收帧方和画不画照旧，页面改过的宽高在新的纹理倍数下还放得下、清单里的宽高没变时也照旧。
+  // 在保留期里的页面(没有收帧方)只销毁，再来开时按新的建
   private rebuild(page: Page, spec: PanelSpec): void {
     const { receiver, painting, mode } = page;
     this.destroy(page);
     if (!receiver) return;
-    const next = this.create(spec, mode);
+    const declared = page.info.width === spec.info.width && page.info.height === spec.info.height;
+    const next = this.create(spec, mode, (declared && pageSize(spec.info, page.size.width, page.size.height)) || undefined);
     if (!next) return void receiver.host.post({ t: 'pnState', component: receiver.component, id: page.id, state: 'failed', detail: 'cannot open the page' });
     this.attach(next, receiver);
     if (!painting) this.paint(next, false);
   }
 
-  // 组件变了：面板不在目录里的页面销毁并通知收帧方；计划变了的只重载那一页；页面尺寸变了的改窗口大小并告诉收帧方；
+  // 组件变了：面板不在目录里的页面销毁并通知收帧方；计划变了的只重载那一页；清单里的页面宽高变了的回到清单的宽高；
   // 纹理倍数或出不出声变了的重建窗口。面板目录变了时通知出去
   sync(list: readonly PanelSpec[]): void {
     this.specs = new Map(list.map(s => [s.info.id, s]));
@@ -547,11 +580,7 @@ export class PanelPages {
       }
       const old = page.info;
       page.info = spec.info;
-      if (old.width !== spec.info.width || old.height !== spec.info.height) {
-        Object.assign(page, { trimW: 0, trimH: 0, fits: 0, fitSeen: '' });
-        page.win.setContentSize(spec.info.width, spec.info.height);
-        this.postSize(page);
-      }
+      if (old.width !== spec.info.width || old.height !== spec.info.height) this.setSize(page, { width: spec.info.width, height: spec.info.height });
       if (old.fps !== spec.info.fps && page.mode === 'frames') page.win.setFrameRate(spec.info.fps);
       const sig = JSON.stringify(spec.plan);
       if (sig === page.sig) continue;

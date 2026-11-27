@@ -1,7 +1,7 @@
 // 面板页面和媒体页面的 preload：只把 PageApi 挂到 window.fox 上，组件管理、应用设置、窗口控制等接口这两种页面拿不到。
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { PAGE_IPC, type MediaPlan, type PageApi, type PageLook, type PanelPlan } from '../shared/types.ts';
+import { PAGE_IPC, type MediaPlan, type PageApi, type PageLook, type PageSize, type PanelPlan } from '../shared/types.ts';
 import { visibleState } from './visible.ts';
 
 // 这块面板是不是正被显示：宿主每次变了都发来
@@ -15,6 +15,7 @@ const fox: PageApi = {
   setDark: on => ipcRenderer.send(PAGE_IPC.setDark, on),
   onVisible: fn => visible.watch(fn),
   hide: () => ipcRenderer.send(PAGE_IPC.hide),
+  resize: (width, height) => ipcRenderer.invoke(PAGE_IPC.resize, width, height) as Promise<PageSize>,
   storageCall: (id, call) => ipcRenderer.invoke(PAGE_IPC.storageCall, id, call) as Promise<unknown>,
   busSend: (channel, data) => ipcRenderer.send(PAGE_IPC.busSend, channel, data),
   busListen: (channel, on) => ipcRenderer.send(PAGE_IPC.busListen, channel, on),

@@ -130,12 +130,13 @@ declare module '@konkon-lab/foxpanel-sdk' {
 | 成员 | 说明 |
 |---|---|
 | `id` | 面板 id(就是根组件的组件 id) |
-| `width` / `height` | 页面宽高(CSS 像素)，清单 `panel` 里写的 |
+| `width` / `height` | 页面宽高(CSS 像素，响应式)：一开始是清单 `panel` 里写的，`resize` 改过后是改成的 |
+| `resize(width?, height?)` | 改这一页的宽高(CSS 像素)；不写的那一项用清单里的值，都不写就回到清单的宽高。宿主取整、夹在 64–4096 之间，纹理像素(宽 × 高 × 纹理倍数²)超过上限的不改；改成后 `width` / `height` 跟着变，页面的根元素跟着变大小。显示方得到新的纹理像素，面板的宽度(米)按页面宽度等比变，面板上的东西一样大。页面重载后宽高照旧，页面关掉再开时回到清单的宽高，所以根组件每次加载都按当时的内容调一次 |
 | `dark` | 深色(响应式)。全部面板共用一个开关 |
 | `setDark(on)` | 换深色 / 浅色：全部面板一起变，存进应用设置 |
 | `visible` | 显示方让这一页画着(响应式)；为假时页面不出帧，用它停掉定时器和动画。留在空间里的面板等于正被显示；附着在头显或手柄上的面板该显示而设备不在、没抬手时也是真(这一刻在不在显示看远程服务 `panels` 的 `visible`) |
 | `preview` | 页面显示在普通窗口里(开发用的显示方)，不是在 VR 里 |
-| `parts(slot)` | 这个插槽里的部件，按组件顺序：`{ id, kind, name, icon?, el }`。列表在根组件加载之前就定好，只有 `name` 跟界面语言变(响应式)；字段只读，`el` 是宿主放进插槽元素里的那个元素，根组件可以改它的 `hidden` |
+| `parts(slot)` | 这个插槽里的部件，按组件顺序：`{ id, kind, name, icon?, el, preferred }`。列表在根组件加载之前就定好，`name` 跟界面语言变、`preferred` 跟部件报的变(都是响应式)；字段只读，`el` 是宿主放进插槽元素里的那个元素，根组件可以改它的 `hidden`；`preferred` 是这个部件用 `ctx.slot.prefer` 报的想要的大小(`{ width?, height? }`，没报是 `null`) |
 | `select(slot, id)` / `selected(slot)` | 说这个插槽这一刻用哪个部件(组件 id，`null` 是不指定) / 读它(响应式，没说过是 `null`)。这一页的组件都能说，后说的算；显示哪个由根组件定。输入法组件的页面部分按当前语言说键区 `layout` 用哪个布局 |
 | `hide()` | 请显示方收起这块面板；没有显示方时无效。按总开关显示面板时它一起回来；它的组件关掉再打开时也重新出现 |
 
@@ -165,8 +166,9 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 |---|---|
 | `el` | 宿主给这个组件的元素：面板的根组件拿到整个页面的根元素，部件拿到所在插槽里属于自己的子元素 |
 | `mount(render)` | 在 `el` 里渲染，返回卸载函数；写成 `ctx.effect(() => ctx.slot.mount(el => { …; return 清理函数 }))` |
+| `prefer(size)` | 报这个部件想要的大小：`{ width?, height? }`(CSS 像素，只写要的那一项)，`null` 是不要求。宽高要是有限的正数(取整)，别的不算。根组件在 `ctx.panel.parts` 里看得到，理不理、怎么排由它定；不占插槽的组件调了不起作用 |
 
-插槽大小不固定，按 `el` 的大小自己排(`ResizeObserver`)。
+插槽大小不固定，按 `el` 的大小自己排(`ResizeObserver`)。宽高比固定的部件可以量出一边、把另一边报给根组件：经典外壳按键区部件报的宽度定键区插槽的宽度，整块面板跟着变窄变宽(见 [面板页面](panel-page.md#经典外壳))。
 
 ### ctx.overlay
 
@@ -292,7 +294,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 | 成员 | 说明 |
 |---|---|
-| `list` | 面板目录：在用的组件声明的面板(`PanelInfo`)，按组件顺序。每项有 `id`、`name`、`icon`、页面宽高 `width` / `height`、`scale`、`fps`、`meters` / `minMeters` / `maxMeters`、`anchor`、`spawn`、`glance`、`keep`，都来自清单 |
+| `list` | 面板目录：在用的组件声明的面板(`PanelInfo`)，按组件顺序。每项有 `id`、`name`、`icon`、清单里的页面宽高 `width` / `height`(页面自己改了宽高的，这一刻的纹理像素看它的 `PanelFeed`)、`scale`、`fps`、`meters` / `minMeters` / `maxMeters`、`anchor`、`spawn`、`glance`、`keep`，都来自清单 |
 | `watch(fn)` | 目录变了回调(登记时不调)，返回取消函数 |
 | `open(id, mode?)` | 开一块面板的页面，返回页面的把手(`PanelFeed`)。`mode` 是 `'frames'`(默认：离屏渲染，一帧一帧交来)或 `'window'`(普通窗口)。不是生效的显示方、没有这块面板、页面已经有 12 个时，把手的状态变成 `failed`(显示方等着时不要开) |
 
@@ -300,7 +302,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 | 成员 | 说明 |
 |---|---|
-| `id`、`width` / `height`、`state` | 面板 id；纹理像素(窗口方式下是页面像素)，宿主告诉之前是 0；页面的状态 |
+| `id`、`width` / `height`、`state` | 面板 id；纹理像素(窗口方式下是页面像素)，宿主告诉之前是 0，页面改了自己的宽高时跟着变；页面的状态 |
 | `onFrame(fn)` | 收帧：`{ seq, handle, width, height }`。`handle` 是复制进本进程的 GPU 共享纹理的 NT 句柄(`bigint`)，宽高是这一帧纹理的实际像素(可能比 `width` / `height` 多几个像素，建纹理以帧为准)。用完自己关掉句柄并调 `release(seq)`；没登记帧回调时宿主发来的帧由组件进程关掉句柄并还回去 |
 | `onDrop(fn)` | 宿主已经放掉这一帧(它替一页最多压着 4 帧，再来一帧时放掉最早的)：不能再用，关掉句柄，不用 `release` |
 | `onSize(fn)`、`onState(fn)` | 纹理大小变了；页面的状态变了：`loading`、`ready`、`failed`(加载失败、页面的进程退出、开不了，`detail` 是原因)、`gone`(面板不在目录里了、窗口被关、被别的显示方接走) |
@@ -341,7 +343,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | `locked` | 锁定：不能抓、不能缩放，点击照常 |
 | `anchor` | 附着在哪：`world` 留在空间里，`head` 跟着头显，`left` / `right` 跟着左手 / 右手的手柄。面板第一次出现时取清单的 `panel.anchor`，清单写附着在手上的一开始锁着 |
 | `glance` | 抬手才显示：附着在手上时只在正面朝向眼睛时显示；附着在别处时不起作用。第一次出现时取清单的 `panel.glance` |
-| `meters`、`minMeters`、`maxMeters` | 实际宽度(米)，和清单里能缩放到的范围 |
+| `meters`、`minMeters`、`maxMeters` | 宽度(米)，和清单里能缩放到的范围。说的都是页面是清单里的宽度时的：页面改了自己的宽度的，显示出来的宽度等比变 |
 | `quick` | 显示方的设置里指向它的快捷位：`1`、`2`，`0` = 没有 |
 | `error?` | 出错停用的原因。出错的面板算关着，再打开、总开关显示面板、显示方重新连上时重试 |
 
