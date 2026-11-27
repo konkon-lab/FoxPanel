@@ -109,6 +109,8 @@ async function start(plan: PanelPlan): Promise<void> {
       return { id: component.id, kind: component.kind, get name() { return i18nService.text(component.name); }, ...(component.icon ? { icon: component.icon } : {}), el };
     });
   }
+  // 各插槽这一刻用哪个部件：这一页的组件说(ctx.panel.select)，根组件读了决定显示哪个
+  const selected = reactive<Record<string, string | null>>({});
   const panelService: PanelPageService = {
     id: plan.id,
     width: plan.size.width,
@@ -118,6 +120,8 @@ async function start(plan: PanelPlan): Promise<void> {
     get visible() { return visible.value; },
     preview: plan.preview,
     parts: slot => parts[slot] ?? [],
+    select: (slot, id) => { selected[slot] = typeof id === 'string' ? id : null; },
+    selected: slot => selected[slot] ?? null,
     hide: () => fox.hide(),
   };
 

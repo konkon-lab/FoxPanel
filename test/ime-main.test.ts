@@ -43,6 +43,13 @@ function other(id: string, kind: 'output' | 'window', on = true): AppInfo['compo
   return { id, kind, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on };
 }
 
+// 一个在用(或关着)的布局组件：provides 是它提供的布局名
+function layout(id: string, provides: string[], active = true): AppInfo['components'][number] {
+  const manifest = manifestOf({ id, kind: 'layout', name: id, provides, page: 'page.js' });
+  return { id, kind: 'layout', name: manifest.name, dir: `/components/${id}`, manifest, on: active, active };
+}
+const KEYS = layout('test.keys', ['full-keys']);   // 语言默认依赖的全键盘布局
+
 // 假的宿主：程序目录里只有三个空的内置方案、没有 rime.dll；数据、总线、应用信息都记在内存里
 class Host {
   readonly root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-ime-main-'));
@@ -131,21 +138,24 @@ class Host {
     await ime.apply(ctx as unknown as MainContext);
   }
 
-  // 一个语言组件：files = 它 rime/ 里的文件
-  lang(id: string, imeField: object, files: Record<string, string> = {}): Lang {
+  // 一个语言组件：files = 它 rime/ 里的文件，requires = 清单里依赖的服务(默认是全键盘布局)
+  lang(id: string, imeField: object, files: Record<string, string> = {}, requires: string[] = ['full-keys']): Lang {
     const dir = path.join(this.root, 'langs', id);
     fs.mkdirSync(path.join(dir, 'rime'), { recursive: true });
     for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, 'rime', name), text);
-    return { dir, manifest: manifestOf({ id, kind: 'lang', name: id, ime: imeField }) };
+    return { dir, manifest: manifestOf({ id, kind: 'lang', name: id, ime: imeField, ...(requires.length ? { requires } : {}) }) };
   }
 
-  // 一份应用信息：installed = 已装的语言(按组件顺序)，active = 其中开着的(默认全开)；more 里的 components 是别的组件，排在语言后面
+  // 一份应用信息：installed = 已装的语言(按组件顺序)，active = 其中开着的(默认全开)；more 里的 components 是别的组件，排在语言后面，
+  // 里面没有布局组件时带上全键盘布局 KEYS
   make(installed: Lang[], active = installed.map(l => l.manifest.id), more: Partial<AppInfo> = {}): AppInfo {
     const row = (l: Lang): AppInfo['components'][number] => {
       const on = active.includes(l.manifest.id);
       return { id: l.manifest.id, kind: 'lang', name: l.manifest.name, dir: l.dir, manifest: l.manifest, on, active: on };
     };
-    return { version: '1.0.0', packaged: false, locale: 'zh-Hans', outputs: [], inputs: [], canDictate: false, ...more, components: [...installed.map(row), ...more.components ?? []] };
+    const others = more.components ?? [];
+    const layouts = others.some(c => c.kind === 'layout') ? [] : [KEYS];
+    return { version: '1.0.0', packaged: false, locale: 'zh-Hans', outputs: [], inputs: [], canDictate: false, ...more, components: [...installed.map(row), ...others, ...layouts] };
   }
 
   // 应用信息变了：换成新的一份并通知组件
@@ -318,6 +328,51 @@ test('输入法组件：方案文件不在的语言跳过并记日志', async t 
   assert.deepEqual(h.langsSent.at(-1)?.langs.map(x => x.id), ['test.zh']);
   assert.equal(h.schemaList, schemaList('clover'));
   assert.ok(h.logs.includes('test.broken skipped: 没有 nowhere.schema.yaml'));
+});
+
+test('输入法组件：每种语言用清单 requires 里写的键盘布局——同名的取组件顺序最前的在用的那个；布局开关了、顺序变了跟着换', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  const nine = h.lang('test.nine', { schema: 'clover' }, {}, ['osc', 't9-keys']);
+  const layouts = (): [string, string][] => h.last.packs.map(p => [p.id, p.layout]);
+  h.appInfo = h.make([l.zh, nine, l.ko], undefined, { components: [other('a.osc', 'output'), KEYS, layout('test.nine-keys', ['t9-keys']), layout('test.wide', ['full-keys'])] });
+  await h.start();
+  await settle();
+  assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.keys']]);
+  assert.equal(h.last.pack.layout, 'test.keys');
+  await h.act({ kind: 'lang', lang: 'test.nine' });
+  assert.deepEqual([h.last.pack.id, h.last.pack.layout], ['test.nine', 'test.nine-keys']);
+  // 另一个全键盘排到前面：依赖全键盘的语言换成它
+  await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys']), KEYS, layout('test.nine-keys', ['t9-keys'])] });
+  assert.deepEqual(layouts(), [['test.zh', 'test.wide'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.wide']]);
+  // 排在前面的关了：用后面那个
+  await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys'], false), KEYS, layout('test.nine-keys', ['t9-keys'])] });
+  assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.keys']]);
+  assert.deepEqual(h.logs.filter(line => line.includes('skipped')), []);
+});
+
+test('输入法组件：清单 requires 里没有在用的键盘布局的语言不加载，记一行错误(同一种语言只记一次)；布局回来了语言跟着回来', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  const bare = h.lang('test.bare', { schema: 'clover' }, {}, []);
+  const other9 = h.lang('test.nine', { schema: 'clover' }, {}, ['t9-keys']);
+  const skipped = (): string[] => h.logs.filter(line => line.includes('no keyboard layout'));
+  h.appInfo = h.make([l.zh, bare, other9]);
+  await h.start();
+  await settle();
+  assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
+  assert.deepEqual(skipped(), ['test.bare skipped: no keyboard layout in requires', 'test.nine skipped: no keyboard layout in requires']);
+  // 没装语言的方案照样进用户目录、照样报给主窗口：只是不出现在键盘上
+  assert.deepEqual(h.langsSent.at(-1)?.langs.map(x => x.id), ['test.zh', 'test.bare', 'test.nine']);
+  // 别的应用信息变了：不重复记
+  await h.info([l.zh, bare, other9], undefined, { locale: 'ja' });
+  assert.equal(skipped().length, 2);
+  // 九宫格的布局开了：依赖它的语言回来；全键盘的布局都没了：依赖它的语言不在了
+  await h.info([l.zh, bare, other9], undefined, { components: [KEYS, layout('test.nine-keys', ['t9-keys'])] });
+  assert.deepEqual(h.last.packs.map(p => [p.id, p.layout]), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys']]);
+  await h.info([l.zh, bare, other9], undefined, { components: [layout('test.keys', ['full-keys'], false), layout('test.nine-keys', ['t9-keys'])] });
+  assert.deepEqual(h.last.packs.map(p => p.id), ['test.nine']);
+  assert.deepEqual(skipped().slice(2), ['test.zh skipped: no keyboard layout in requires']);
 });
 
 test('输入法组件：读存下来的设置和搜狗词条数；主窗口要语言信息、改模式、导入搜狗词库', async t => {

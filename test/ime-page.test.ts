@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isReactive, watch } from 'vue';
+import { isReactive, nextTick, watch } from 'vue';
 import type { KbService, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import imePage from '../components/ime/src/page.ts';
@@ -12,6 +12,7 @@ type HostContext = Pick<PageContext, 'relay' | 'overlay' | 'i18n'> & {
   provide(name: string, value: unknown): void;
   effect(fn: () => () => void): void;
   emit(name: string, ...args: unknown[]): void;
+  panel: Pick<PageContext['panel'], 'select'>;
 };
 
 // 假的面板页面：远程服务是页面宿主的那一份，接在假的 window.fox 上；push 像宿主那样推一份状态(每次都是新对象)
@@ -22,6 +23,7 @@ interface Rig {
   events: unknown[][];                     // 页面部分发的事件(名字和参数)
   failures: string[];
   veils: string[];                         // 弹层的开和关(「open 选项」「close」)
+  selects: [string, string | null][];      // 告诉面板的「这个插槽用哪个部件」，按说的先后
   push(state: KeyboardState | null): void;
   load(): KbService;                       // 加载页面部分，返回它提供的 kb
 }
@@ -32,6 +34,7 @@ function rig(): Rig {
   const events: unknown[][] = [];
   const failures: string[] = [];
   const veils: string[] = [];
+  const selects: Rig['selects'] = [];
   const listeners: ((name: string, state: unknown) => void)[] = [];
   const provided = new Map<string, unknown>();
   const fox: RelayApi = {
@@ -58,9 +61,10 @@ function rig(): Rig {
     provide: (name, value) => { provided.set(name, value); },
     effect: fn => { fn(); },
     emit: (name, ...args) => { events.push([name, ...args]); },
+    panel: { select: (slot, id) => { selects.push([slot, id]); } },
   };
   return {
-    ctx, used, called, events, failures, veils,
+    ctx, used, called, events, failures, veils, selects,
     push: state => { for (const fn of listeners) fn('keyboard', structuredClone(state)); },
     load: () => {
       imePage.apply(ctx as unknown as PageContext);
@@ -233,4 +237,20 @@ test('输入法的页面部分：同一次按下里再来的退格、方向键�
     if (had) Object.defineProperty(globalThis, 'document', had);
     else Reflect.deleteProperty(globalThis, 'document');
   }
+});
+
+test('输入法的页面部分：把当前语言的键盘布局告诉面板(layout 插槽用哪个部件)；语言换了、布局换了才再说，没有布局时说 null', async () => {
+  const r = rig();
+  r.load();
+  assert.deepEqual(r.selects, [['layout', null]]);
+  r.push(keyboard({ pack: { ...EN, layout: 'a.keys' } }));
+  await nextTick();
+  r.push(keyboard({ pack: { ...EN, layout: 'a.keys' }, text: 'hi' }));
+  await nextTick();
+  assert.deepEqual(r.selects.slice(1), [['layout', 'a.keys']]);
+  r.push(keyboard({ pack: { ...EN, id: 'test.nine', layout: 'a.nine' } }));
+  await nextTick();
+  r.push(null);
+  await nextTick();
+  assert.deepEqual(r.selects.slice(2), [['layout', 'a.nine'], ['layout', null]]);
 });

@@ -37,6 +37,9 @@ export interface ImeDef {
 export interface ImePack extends ImeDef {
   id: string;
   name: Labels;
+  // 这种语言用的键盘布局：布局组件的 id。语言组件在清单的 requires 里写布局名，提供这个名字的在用的布局组件里组件顺序最前的那个；
+  // 一种语言都没有时(直接打字母)是空串
+  layout: string;
 }
 
 export interface KeyboardSettings {

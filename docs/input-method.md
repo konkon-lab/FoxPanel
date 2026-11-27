@@ -147,6 +147,8 @@ rime 跑在组件进程里的一个工作线程(`worker.ts`)，独占 librime �
 | 其余 | 交给 rime：方案用模式的 `schema`，没写用语言的；选方案后设模式的 `switches` |
 | 模式写了 `output` | 交给 rime，但不出候选，上屏的是输入串(假名) |
 
+每种语言在清单的 `requires` 里写它用的键盘布局的名字(预装的四种都是全键盘 `full-keys`)。输入法从应用信息里看在用的布局组件各提供什么名字(`imepack.ts` 的 `layoutOf`)：提供这个名字的布局里组件顺序最前的那个，就是这种语言的布局，记在语言包的 `layout`(布局组件的 id)上；一个都对不上的语言不进语言列表，记一行错误 `<id> skipped: no keyboard layout in requires`(同一种语言只记一次)。输入法的页面部分(`page.ts`)把当前语言的 `layout` 告诉面板(`ctx.panel.select('layout', id)`)，外壳照它显示键区；所以切语言时键区跟着换，布局组件自己不用知道语言。
+
 预装的四种语言：
 
 | 组件 | 方案 | 模式 |

@@ -3,9 +3,10 @@
   "kind": "lang",
   "name": "小鹤双拼",
   "description": { "zh-Hans": "小鹤双拼，词库用四叶草拼音的；输入串显示全拼", "en": "Xiaohe double pinyin, using the Clover dictionary" },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "yanuo",
   "license": "LGPL-3.0-only",
+  "requires": ["full-keys"],
   "ime": {
     "short": "鹤",
     "lang": "zh-Hans",

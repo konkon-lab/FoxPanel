@@ -302,8 +302,8 @@ test('数据组件：布局 JSON 读进来给有 layout 插槽的面板，不是
     fs.writeFileSync(path.join(dir, id, 'component.json'), JSON.stringify({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', ...extra }));
     for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, id, f), text);
   };
-  data('t.ru', { kind: 'layout', layout: 'layout.json' }, { 'layout.json': JSON.stringify({ rows: [[{ id: 'a', text: ['й', 'Й'] }]] }) });
-  data('t.bad', { kind: 'layout', layout: 'layout.json' }, { 'layout.json': '{ rows: ' });
+  data('t.ru', { kind: 'layout', provides: ['full-keys'], layout: 'layout.json' }, { 'layout.json': JSON.stringify({ rows: [[{ id: 'a', text: ['й', 'Й'] }]] }) });
+  data('t.bad', { kind: 'layout', provides: ['full-keys'], layout: 'layout.json' }, { 'layout.json': '{ rows: ' });
   data('t.skin', { kind: 'skin', skin: 'skin.css' }, { 'skin.css': '' });
   data('t.zh', { kind: 'lang', ime: { schema: 'clover' } });
   data('t.en', { kind: 'lang', ime: { schema: 'easy_en' } });
@@ -315,7 +315,7 @@ test('数据组件：布局 JSON 读进来给有 layout 插槽的面板，不是
   assert.match(store.panelPlans(s)[0]?.skin ?? '', /^fox:\/\/component\/t\.skin\/skin\.css\?t=\d+$/);
   s = applyPatch(s, { kind: 'none', of: 'skin' }, store.all);
   assert.equal(store.panelPlans(s)[0]?.skin, null);
-  assert.ok(store.active(applyPatch(s, { kind: 'none', of: 'layout' }, store.all)).every(c => c.manifest.kind !== 'layout'));
+  assert.ok(store.active(applyPatch(s, { kind: 'on', id: 't.ru', on: false }, store.all)).every(c => c.manifest.kind !== 'layout'));
   s = applyPatch(s, { kind: 'on', id: 't.zh', on: false }, store.all);
   s = applyPatch(s, { kind: 'on', id: 't.en', on: false }, store.all);
   assert.ok(s.off.includes('t.zh') && s.off.includes('t.en'));
@@ -398,7 +398,7 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   const dir = path.join(root, 'installed');
   component(dir, 'a.ime', { kind: 'service', provides: ['keyboard'] });
   component(dir, 'a.keys', { kind: 'service', provides: ['keys'], requires: ['keyboard'] });
-  component(dir, 'a.d68', { kind: 'layout', requires: ['keys'] });
+  component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'], requires: ['keys'] });
   component(dir, 'a.deep', { requires: ['d68-extra'] });
   component(dir, 'a.extra', { kind: 'service', provides: ['d68-extra'], requires: ['keys', 'keyboard'] });
   component(dir, 'a.shell', { kind: 'panel', page: undefined, panel: { page: 'page.js', width: 100, height: 64, slots: ['layout', 'sidepage'] } });
@@ -457,7 +457,7 @@ test('一页够得着的远程服务：这一页加载的组件清单 requires �
   const dir = path.join(root, 'installed');
   component(dir, 'a.ime', { kind: 'service', provides: ['keyboard'] });
   component(dir, 'a.keys', { kind: 'service', provides: ['keys'], requires: ['keyboard'] });
-  component(dir, 'a.d68', { kind: 'layout', requires: ['keys'] });
+  component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'], requires: ['keys'] });
   component(dir, 'a.side', { uses: ['keyboard', 'panels'] });
   component(dir, 'a.plain', {});
   component(dir, 'a.asr', { kind: 'input', page: 'page.js', main: 'page.js', uses: ['keyboard'], requires: ['keys'] });
@@ -606,6 +606,33 @@ test('面板的计划：根是 panel.page，地址带入口文件的修改时间
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺序；语言要的布局名没有在用的布局提供时，这种语言不算在用', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  panelComponent(dir, 'a.kb', { slots: ['layout'] });
+  component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'] });
+  component(dir, 'a.wide', { kind: 'layout', provides: ['full-keys'] });
+  component(dir, 'a.nine', { kind: 'layout', provides: ['t9-keys'] });
+  component(dir, 'a.zh', { kind: 'lang', page: undefined, ime: { schema: 'clover' }, requires: ['full-keys'] });
+  component(dir, 'a.t9', { kind: 'lang', page: undefined, ime: { schema: 't9' }, requires: ['t9-keys'] });
+  store.scan([]);
+  const ids = (s: ComponentSettings): string[] => store.active(s).map(c => c.manifest.id);
+  const parts = (s: ComponentSettings): string[] => (store.panelPlans(s)[0]?.parts['layout'] ?? []).map(c => c.id);
+  const all = { ...EMPTY, order: ['a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9'] };
+  assert.deepEqual([parts(all), ids(all)], [['a.nine', 'a.d68', 'a.wide'], ['a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9']]);
+  // 九宫格的布局关了：依赖它的语言不算在用，别的不动
+  const noNine = applyPatch(all, { kind: 'on', id: 'a.nine', on: false }, store.all);
+  assert.deepEqual([parts(noNine), ids(noNine)], [['a.d68', 'a.wide'], ['a.kb', 'a.d68', 'a.wide', 'a.zh']]);
+  // 全键盘的布局关掉一个还有一个：语言还在用；两个都关了才不算
+  const oneFull = applyPatch(all, { kind: 'on', id: 'a.d68', on: false }, store.all);
+  assert.deepEqual(ids(oneFull), ['a.kb', 'a.nine', 'a.wide', 'a.zh', 'a.t9']);
+  const noFull = applyPatch(oneFull, { kind: 'on', id: 'a.wide', on: false }, store.all);
+  assert.deepEqual([parts(noFull), ids(noFull)], [['a.nine'], ['a.kb', 'a.nine', 'a.t9']]);
+  // 布局不是单选的类别：不能「选用」、不能「都不用」
+  assert.throws(() => applyPatch(all, { kind: 'use', id: 'a.wide' }, store.all));
+  assert.throws(() => applyPatch(all, { kind: 'none', of: 'layout' }, store.all));
+});
+
 test('面板的计划：各插槽里是开着的、类别等于插槽名的部件，按组件顺序；只有布局 JSON 的键盘布局带上 JSON；不是部件类别的插槽名不拉组件', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
@@ -615,7 +642,7 @@ test('面板的计划：各插槽里是开着的、类别等于插槽名的部�
   component(dir, 'a.numpad', { icon: 'n.svg' });
   component(dir, 'a.off');
   component(dir, 'a.text', { kind: 'textfield' });
-  component(dir, 'a.d68', { kind: 'layout', layout: 'layout.json', page: undefined });
+  component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'], layout: 'layout.json', page: undefined });
   fs.writeFileSync(path.join(dir, 'a.d68', 'layout.json'), JSON.stringify({ rows: 5 }));
   component(dir, 'a.svc', { kind: 'service', provides: ['wrist'] });
   for (const id of ['a.cand', 'a.quick', 'a.numpad']) touch(path.join(dir, id, 'page.js'), 1000);
@@ -671,7 +698,7 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   panelComponent(dir, 'a.kb', { slots: ['layout', 'sidepage'] }, { uses: ['panels'] });
   panelComponent(dir, 'a.clock');
   panelComponent(dir, 'a.notes', {}, { requires: ['notes'] });
-  component(dir, 'a.d68', { kind: 'layout', requires: ['keys'] });
+  component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'], requires: ['keys'] });
   component(dir, 'a.side', { requires: ['keyboard'], uses: ['usage'] });
   // 有页面入口的服务：按键渲染要 keyboard；输入法(页面部分)自己再要一个只有主进程代码的服务
   component(dir, 'a.keys', { kind: 'service', provides: ['keys'], requires: ['keyboard'] });

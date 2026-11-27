@@ -212,6 +212,10 @@ export interface PanelPageService {
   readonly visible: boolean;
   readonly preview: boolean;                     // 显示在普通窗口里
   parts(slot: string): readonly PanelPart[];     // 这个插槽里的部件，按组件顺序；根组件用它画页签、判断缺件
+  // 说这个插槽这一刻用哪个部件(组件 id；null = 不指定)。这一页的组件都能说，后说的算；显示哪个由根组件定
+  // (输入法组件的页面部分按当前语言说键区 layout 用哪个布局)
+  select(slot: string, id: string | null): void;
+  selected(slot: string): string | null;         // 这个插槽这一刻说的是哪个部件(响应式)；没说过是 null
   // 请显示方收起这块面板(关掉它，位置和大小留着)；没有显示方时无效。按总开关显示面板时它一起回来
   hide(): void;
 }

@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ImeDef, ImePack } from '@konkon-lab/foxpanel-sdk';
-import { currentPack, FALLBACK_PACK, modeOf, parseIme, schemasOf } from '../components/ime/src/imepack.ts';
+import { currentPack, FALLBACK_PACK, layoutOf, modeOf, parseIme, schemasOf, type Lang } from '../components/ime/src/imepack.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 import { LangFiles, writeIfChanged } from '../components/ime/src/langs.ts';
 import { jamoOf } from '../components/ime/src/hangul.ts';
 
-const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id });
+const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys' });
 
 test('当前语言：不在开着的里时回到第一个，一个都没有时用直接打字母；模式不认识时用第一个', () => {
   const ja = pack('yanuo.lang-ja', { schema: 'jaroomaji', modes: [{ id: 'kanji', key: '漢', label: '漢字' }, { id: 'hiragana', key: 'あ', label: 'ひらがな' }] });
@@ -112,7 +112,7 @@ test('语言文件：装上的进用户目录，schema_list 跟着变，卸掉�
     assert.equal(lf.sync([zh, demo]), true);
     assert.equal(fs.readFileSync(path.join(dirs.user, 'lua', 'demo.lua'), 'utf8'), 'c');
     assert.equal(lf.sync([zh, demo]), false);
-    const packs: ImePack[] = [zh, demo].map(c => ({ ...c.ime, id: c.manifest.id, name: c.manifest.name }));
+    const packs: Lang[] = [zh, demo].map(c => ({ ...c.ime, id: c.manifest.id, name: c.manifest.name }));
     assert.equal(lf.writeSchemaList(packs), true);
     assert.equal(lf.writeSchemaList(packs), false);
     assert.match(fs.readFileSync(path.join(dirs.user, 'default.custom.yaml'), 'utf8'), /- schema: clover\n {4}- schema: demo\n/);
@@ -180,4 +180,15 @@ test('writeIfChanged：内容一样时不写，修改时间不变', () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('语言用的键盘布局：requires 里的名字由哪个布局提供就是哪个，几个都提供时取排在前面的；一个都不提供时是 null', () => {
+  const layouts = [{ id: 'a.wide', provides: ['full-keys'] }, { id: 'a.d68', provides: ['full-keys', 'legacy'] }, { id: 'a.nine', provides: ['t9-keys'] }];
+  assert.equal(layoutOf(['full-keys'], layouts), 'a.wide');
+  assert.equal(layoutOf(['osc', 't9-keys'], layouts), 'a.nine');
+  assert.equal(layoutOf(['legacy'], layouts), 'a.d68');
+  // 写了两个布局名：取排在前面的布局
+  assert.equal(layoutOf(['t9-keys', 'legacy'], layouts), 'a.d68');
+  assert.deepEqual([layoutOf([], layouts), layoutOf(['keyboard'], layouts), layoutOf(['full-keys'], [])], [null, null, null]);
+  assert.equal(FALLBACK_PACK.layout, '');
 });

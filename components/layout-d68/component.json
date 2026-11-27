@@ -8,9 +8,12 @@
     "en": "D68 keyboard",
     "ko": "D68 키보드"
   },
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "yanuo",
   "license": "MIT",
+  "provides": [
+    "full-keys"
+  ],
   "requires": [
     "keys"
   ],

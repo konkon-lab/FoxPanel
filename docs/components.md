@@ -27,6 +27,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "version": "1.0.0",
   "author": "yanuo",
   "license": "MIT",
+  "provides": ["full-keys"],
   "requires": ["keys"],
   "layout": "layout.json"
 }
@@ -52,7 +53,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `config` | | 设置，Schema 声明(见下)，组件页按它生成表单 |
 | `enabled` | | `false` = 装上时先关着(比如要先填 API Key 的)，默认 `true` |
 | `repository` `bugs` | | 存储库、问题反馈的网址(http / https)，组件详情里显示成按钮 |
-| `provides` | | 提供的服务名(小写字母、数字和 `-`)；只有 `service`、`window` 组件能写，`service` 组件必须写。见「服务」 |
+| `provides` | | 提供的服务名(小写字母、数字和 `-`)；只有 `service`、`window`、`layout` 组件能写，`service`、`layout` 组件必须写(布局写的是给语言依赖的布局名)。见「服务」 |
 | `requires` | | 必须有的服务名；没有在用的组件提供时这个组件不加载，主进程组件的 `ctx.config` 里会并进服务组件的设置和 secret(自己的同名项优先) |
 | `uses` | | 会用、但没有也能工作的远程服务名；任何类别都能写，不影响这个组件加不加载。页面里的组件写了才够得着这个远程服务 |
 | `usage` | | 记用量的组件：`{ "currency": "CNY", "units": { "chars": "字符", "calls": "句" } }`，主窗口按它显示用量和费用(`calls` 是宿主自动记的次数) |
@@ -67,7 +68,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `panel` | 面板：一块 VR 里的网页面，入口是面板的根组件 | `panel` | 多个；各有各的页面 |
 | `candidates` | 候选栏 | `page` | 一个，也可以都不用 |
 | `textfield` | 输入框 | `page` | 一个，也可以都不用 |
-| `layout` | 键盘布局 | `page` 或 `layout` | 一个，也可以都不用 |
+| `layout` | 键盘布局 | `page` 或 `layout`，`provides` | 多个；键区显示当前语言用的那个 |
 | `sidepage` | 侧栏页 | `page` | 多个，可排序 |
 | `sidebutton` | 侧栏按钮 | `page` | 多个，可排序 |
 | `skin` | 皮肤 | `skin` | 一个，也可以都不用 |
@@ -80,6 +81,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 - `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 是部件类别：类别名就是插槽名，挂进清单 `panel.slots` 里写了这个名字的面板。一个插槽名在几块在用的面板里都写了时，这类部件只装进组件顺序最前的那一块。
 - 只有布局 JSON(没有 `page`)的布局组件由按键渲染组件来画，清单要写 `"requires": ["keys"]`。
+- **布局和语言**：布局组件在 `provides` 里写一个布局名，说的是它是哪一类键盘——预装的 D68 是全键盘 `full-keys`。语言组件在 `requires` 里写它用的那一类。布局可以同时开几个：键区显示当前语言要的那个，切语言时跟着换；同一个名字有几个布局在用时，取组件顺序最前的(想换一个全键盘，就把它排到前面，或者关掉别的)。语言要的布局名没有在用的布局提供时，这种语言不算在用、不出现在语言列表里；`requires` 里一个布局名都没写的语言不加载，输入法在运行日志里记一行错误。
 - 把面板显示出来的显示方是 `service` 组件：`provides` 里写 `panels`，见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)。
 
 ### 面板
@@ -136,7 +138,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - `uses`：只是声明会用，没有提供者时照常加载，代码里按服务不在的情况处理(远程服务的状态是 `null`)。
 - 面板页面、媒体页面里的组件只够得着清单 `requires`、`uses` 里写了的远程服务，按整页算：这一页的组件里有一个写了某个名字，这一页的组件就都够得着它。主进程组件用远程服务不受清单限制，写上是为了说明依赖、让关掉提供者时的表现对得上。
 
-预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、三个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`；听写组件写 `uses: ["keyboard"]`(没有输入法时照常工作)；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`。
+预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、三个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，四种语言写 `requires: ["full-keys"]`；听写组件写 `uses: ["keyboard"]`(没有输入法时照常工作)；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`。
 
 带代码的组件(有 `panel` / `page` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。
 
@@ -263,6 +265,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "version": "1.0.0",
   "author": "yanuo",
   "license": "LGPL-3.0-only",
+  "requires": ["full-keys"],
   "ime": {
     "short": "鹤",
     "lang": "zh-Hans",
@@ -275,7 +278,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 }
 ```
 
-rime 方案文件放组件包的 `rime/` 文件夹(可以有子文件夹，如 `lua/`)。方案可以用内置词库(四叶草拼音、OpenCC 等)，只带方案文件。
+清单的 `requires` 里写这种语言用的键盘布局的名字(全键盘是 `full-keys`)，见上面「布局和语言」。rime 方案文件放组件包的 `rime/` 文件夹(可以有子文件夹，如 `lua/`)。方案可以用内置词库(四叶草拼音、OpenCC 等)，只带方案文件。
 
 `ime` 的字段：
 

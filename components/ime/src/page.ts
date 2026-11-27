@@ -1,7 +1,7 @@
 // 输入法组件的页面部分(跑在键盘面板的页面里)：提供 kb 服务。输入状态读远程服务 keyboard(本组件的主进程部分发布)，操作发给它；
 // 输入法没部署好(或它的进程没起来)时盖住整页。
 
-import { reactive, toRaw } from 'vue';
+import { reactive, toRaw, watch } from 'vue';
 import type { KbService, KeyboardAction, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import { EMPTY_KEYBOARD } from './empty.ts';
@@ -54,6 +54,8 @@ export default {
       setOutput: (id, on) => remote.tell('act', { kind: 'output', id, on }),
     };
     ctx.provide('kb', kb);
+    // 键区用当前语言的布局：告诉面板 layout 插槽这一刻用哪个部件
+    ctx.effect(() => watch(() => state.pack.layout, layout => ctx.panel.select('layout', layout || null), { immediate: true }));
     // 没部署好期间开着一层提示，点不到下面的键
     ctx.effect(() => deployingVeil(ctx, () => !state.ready));
   },

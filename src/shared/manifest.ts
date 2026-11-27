@@ -13,7 +13,7 @@ export type ComponentKind = typeof COMPONENT_KINDS[number];
 export const isComponentKind = (v: unknown): v is ComponentKind => (COMPONENT_KINDS as readonly unknown[]).includes(v);
 
 // 同时只能开一个的类别(也可以都不用)；其余可以开多个
-export const SINGLE_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'layout', 'skin', 'translator']);
+export const SINGLE_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'skin', 'translator']);
 
 // 页面代码跑在媒体页面(隐藏窗口，没有插槽)里的类别
 export const MEDIA_KINDS: ReadonlySet<ComponentKind> = new Set(['output', 'input', 'translator']);
@@ -78,7 +78,7 @@ export interface Manifest {
   enabled: boolean;                               // 装上时开着；false = 先关着，在组件页打开
   usage?: UsageDecl;                              // 记用量的组件：币种和用量单位
   dashboard?: DashboardCard;                      // 仪表盘上的快捷设置卡
-  provides?: string[];                            // 服务组件提供的服务名
+  provides?: string[];                            // 提供的服务名；布局组件写的是给语言组件依赖的布局名
   requires?: string[];                            // 要用的服务名；没有开着的服务组件提供时不加载
   uses?: string[];                                // 会用的远程服务名：没有提供者也照常加载，页面里的组件写了才够得着
 }
@@ -258,7 +258,8 @@ export function parseManifest(raw: unknown): ManifestResult {
   const requires = parseServices(raw['requires'], 'requires', errors);
   const uses = parseServices(raw['uses'], 'uses', errors);
   if (kind === 'service' && !provides?.length) errors.push('service 组件要声明 provides');
-  if (kind !== 'service' && kind !== 'window' && provides !== undefined) errors.push('只有 service、window 组件能声明 provides');
+  if (kind === 'layout' && !provides?.length) errors.push('layout 组件要在 provides 里写布局名(语言组件在 requires 里写它来用这个布局)');
+  if (kind !== 'service' && kind !== 'window' && kind !== 'layout' && provides !== undefined) errors.push('只有 service、window、layout 组件能声明 provides');
   if (repository !== undefined && !isWebUrl(repository)) errors.push('repository 要是 http / https 地址');
   if (bugs !== undefined && !isWebUrl(bugs)) errors.push('bugs 要是 http / https 地址');
   if (enabled !== undefined && typeof enabled !== 'boolean') errors.push('enabled 要是 true / false');
