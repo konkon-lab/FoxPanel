@@ -1,0 +1,388 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { nextTick, reactive } from 'vue';
+import { parseIme, schemasOf } from '../components/ime/src/imepack.ts';
+import { parseManifest, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
+
+// 九宫格示例(examples/lang-t9、examples/layout-t9)：语言的 ime 字段和它带的 rime 文件；布局的清单和页面代码
+// (用假的元素和假的上下文跑：每个键发什么、数字页、语言键和模式键、退格连发、报给根组件的宽度、卸载)；页面的字母键和方案的字母分组对得上。
+
+const EXAMPLES = path.resolve(import.meta.dirname, '..', 'examples');
+const LANG = path.join(EXAMPLES, 'lang-t9');
+const LAYOUT = path.join(EXAMPLES, 'layout-t9');
+const SCHEMA = 't9_pinyin';
+
+function manifestIn(dir: string): Manifest {
+  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
+  if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);
+  return r.manifest;
+}
+
+const schemaText = (): string => fs.readFileSync(path.join(LANG, 'rime', `${SCHEMA}.schema.yaml`), 'utf8');
+
+// ---- 页面代码用到的那一点元素接口 ----
+
+type Child = FakeElement | string;
+
+class FakeElement {
+  readonly tag: string;
+  className = '';
+  type = '';
+  innerHTML = '';
+  hidden = false;
+  disabled = false;
+  clientHeight = 0;
+  ariaLabel: string | null = null;
+  ariaPressed: string | null = null;
+  readonly style: Record<string, string> = {};
+  private parent: FakeElement | null = null;
+  private nodes: Child[] = [];
+  private readonly listeners = new Map<string, (() => void)[]>();
+
+  constructor(tag: string) {
+    this.tag = tag;
+  }
+
+  get children(): FakeElement[] {
+    return this.nodes.filter((n): n is FakeElement => typeof n !== 'string');
+  }
+
+  get textContent(): string {
+    return this.nodes.map(n => (typeof n === 'string' ? n : n.textContent)).join('');
+  }
+
+  set textContent(text: string) {
+    this.nodes = text ? [text] : [];
+  }
+
+  append(...nodes: Child[]): void {
+    for (const n of nodes) {
+      if (typeof n !== 'string') n.parent = this;
+      this.nodes.push(n);
+    }
+  }
+
+  replaceChildren(...nodes: Child[]): void {
+    this.nodes = [];
+    this.append(...nodes);
+  }
+
+  remove(): void {
+    if (this.parent) this.parent.nodes = this.parent.nodes.filter(n => n !== this);
+    this.parent = null;
+  }
+
+  addEventListener(type: string, fn: () => void): void {
+    this.listeners.set(type, [...this.listeners.get(type) ?? [], fn]);
+  }
+
+  fire(type: string): void {
+    for (const fn of this.listeners.get(type) ?? []) fn();
+  }
+
+  // 自己下面的全部元素(先自己的孩子，再往下)
+  all(): FakeElement[] {
+    return this.children.flatMap(c => [c, ...c.all()]);
+  }
+}
+
+// 假的 document：建元素，记着挂在它上面的监听
+class FakeDocument {
+  readonly listeners = new Map<string, Set<() => void>>();
+
+  createElement(tag: string): FakeElement {
+    return new FakeElement(tag);
+  }
+
+  addEventListener(type: string, fn: () => void): void {
+    this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(fn));
+  }
+
+  removeEventListener(type: string, fn: () => void): void {
+    this.listeners.get(type)?.delete(fn);
+  }
+
+  fire(type: string): void {
+    for (const fn of this.listeners.get(type) ?? []) fn();
+  }
+}
+
+// 假的 ResizeObserver：记下盯着的元素，测试调 fire 当作它们的大小变了
+class FakeResizeObserver {
+  static readonly all = new Set<FakeResizeObserver>();
+  private readonly fn: () => void;
+  private watching = 0;
+
+  constructor(fn: () => void) {
+    this.fn = fn;
+    FakeResizeObserver.all.add(this);
+  }
+
+  observe(): void {
+    this.watching++;
+  }
+
+  disconnect(): void {
+    FakeResizeObserver.all.delete(this);
+  }
+
+  static fire(): void {
+    for (const o of FakeResizeObserver.all) if (o.watching) o.fn();
+  }
+}
+
+// ---- 假的上下文 ----
+
+interface FakeMode { id: string; key?: string; label: Text }
+interface FakePack { id: string; short: string; modes: FakeMode[] }
+type Action = { kind: string } & Record<string, unknown>;
+
+interface Plugin {
+  name: string;
+  inject: string[];
+  apply(ctx: unknown): void;
+}
+
+const PINYIN: FakePack = { id: 'yanuo.lang-zh', short: '拼', modes: [{ id: 'simplified', label: '简体' }, { id: 'traditional', label: '繁体' }] };
+const T9: FakePack = { id: 'yanuo.lang-t9', short: '九', modes: [{ id: 'simplified', key: '简', label: '简体' }, { id: 'traditional', key: '繁', label: '繁体' }] };
+const ENGLISH: FakePack = { id: 'yanuo.lang-en', short: 'EN', modes: [{ id: 'word', label: 'Word' }] };
+
+interface Board {
+  doc: FakeDocument;
+  slot: FakeElement;
+  acts: Action[];
+  preferred: ({ width?: number; height?: number } | null)[];   // 报给根组件的大小，按报的先后
+  langKeys: FakeElement[];                    // 交给按键渲染服务的语言键(ctx.keys.langKey)，按先后
+  state: { packs: FakePack[]; composition: string };
+  current: { lang: string; mode: string };
+  key(className: string): FakeElement;        // 类名里有这一个词的那个键
+  main(): FakeElement[];                      // 中间九个键
+  punct(): FakeElement[];                     // 左边一列的标点
+  press(e: FakeElement): Action[];            // 按一下，返回这一下发出的操作
+  dispose(): void;
+}
+
+async function mountBoard(packs: FakePack[], lang: string): Promise<Board> {
+  const mod = await import(pathToFileURL(path.join(LAYOUT, 'page.js')).href) as { default: Plugin };
+  const doc = new FakeDocument();
+  Object.assign(globalThis, { document: doc, ResizeObserver: FakeResizeObserver });
+  const slot = new FakeElement('div');
+  const acts: Action[] = [];
+  const preferred: Board['preferred'] = [];
+  const langKeys: FakeElement[] = [];
+  const state = reactive({ packs, composition: '' });
+  const current = reactive({ lang, mode: '' });
+  const pack = (): FakePack => state.packs.find(p => p.id === current.lang) ?? state.packs[0] ?? assert.fail('没有语言');
+  const kb = {
+    state,
+    get pack() { return pack(); },
+    get mode() { return pack().modes.find(m => m.id === current.mode) ?? pack().modes[0]!; },
+    // 切换语言和模式的操作照着改当前的语言和模式，别的只记下来
+    act(a: Action) {
+      acts.push(a);
+      if (a.kind !== 'lang') return;
+      if (a['lang'] !== current.lang) current.mode = '';
+      current.lang = String(a['lang']);
+      if (typeof a['mode'] === 'string') current.mode = a['mode'];
+    },
+  };
+  const disposers: (() => void)[] = [];
+  mod.default.apply({
+    kb,
+    keys: { langKey: (key: FakeElement) => { langKeys.push(key); } },
+    i18n: { text: (t: Text) => textOf(t, 'zh-Hans') },
+    effect: (fn: () => () => void) => { disposers.push(fn()); },
+    slot: {
+      el: slot,
+      prefer: (size: { width?: number; height?: number } | null) => { preferred.push(size); },
+      mount: (render: (el: FakeElement) => (() => void) | void) => {
+        const cleanup = render(slot);
+        return () => cleanup?.();
+      },
+    },
+  });
+  const buttons = (): FakeElement[] => slot.all().filter(e => e.tag === 'button');
+  return {
+    doc, slot, acts, preferred, langKeys, state, current,
+    key: className => buttons().find(b => b.className.split(' ').includes(className)) ?? assert.fail(`没有 ${className}`),
+    main: () => buttons().filter(b => b.className.split(' ').includes('t9-letter')),
+    punct: () => slot.all().find(e => e.className === 't9-punct')?.children ?? assert.fail('没有标点列'),
+    press: e => {
+      const before = acts.length;
+      e.fire('mousedown');
+      doc.fire('mouseup');
+      return acts.slice(before);
+    },
+    dispose: () => { for (const fn of disposers.splice(0)) fn(); },
+  };
+}
+
+// 中间九个键上的字(不含右上角的数字)
+const labels = (b: Board): string[] => b.main().map(k => k.children[0]?.textContent ?? '');
+
+test('九宫格拼音的清单：lang 类别，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 过滤器都在', () => {
+  const m = manifestIn(LANG);
+  assert.deepEqual([m.id, m.kind, m.page, m.main], ['yanuo.lang-t9', 'lang', undefined, undefined]);
+  const ime = parseIme(m.ime, m.name);
+  assert.deepEqual([ime.engine, ime.schema, ime.enter, ime.latin, ime.short, ime.lang], ['rime', SCHEMA, 'rime', false, '九', 'zh-Hans']);
+  assert.deepEqual(ime.modes.map(mode => [mode.id, mode.key, mode.switches]), [
+    ['simplified', '简', { zh_simp_s2t: false }],
+    ['traditional', '繁', { zh_simp_s2t: true }],
+  ]);
+  assert.deepEqual(schemasOf(ime), [SCHEMA]);
+  const text = schemaText();
+  assert.match(text, new RegExp(`^  schema_id: ${SCHEMA}$`, 'm'));
+  assert.match(text, /^  dictionary: clover$/m);
+  const lua = /^ {4}- lua_filter@\*(\w+)$/m.exec(text)?.[1] ?? assert.fail('方案里没有 Lua 过滤器');
+  assert.ok(fs.existsSync(path.join(LANG, 'rime', 'lua', `${lua}.lua`)), lua);
+});
+
+test('九宫格键盘的清单：layout 类别，只有页面入口、没有布局文件，提供布局名 t9-keys，要 keyboard 和 keys 服务；插件要 kb、i18n 和 keys', async () => {
+  const m = manifestIn(LAYOUT);
+  assert.deepEqual([m.id, m.kind, m.page, m.layout, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, ['t9-keys'], ['keyboard', 'keys']]);
+  // 九宫格拼音依赖的就是它提供的布局名
+  assert.deepEqual(manifestIn(LANG).requires, m.provides);
+  assert.ok(fs.existsSync(path.join(LAYOUT, 'page.js')));
+  const b = await mountBoard([PINYIN, T9], T9.id);
+  const mod = await import(pathToFileURL(path.join(LAYOUT, 'page.js')).href) as { default: Plugin };
+  assert.deepEqual([mod.default.name, mod.default.inject], ['yanuo.layout-t9', ['kb', 'i18n', 'keys']]);
+  b.dispose();
+});
+
+test('九宫格的键：中间九个是分词和八组字母、右上角印 1–9，各发那一组的第一个字母；标点和 0 直接插入；空格、回车、退格发键位', async () => {
+  const b = await mountBoard([PINYIN, T9], T9.id);
+  assert.equal(b.slot.all().filter(e => e.tag === 'button').length, 21);
+  assert.deepEqual(labels(b), ['分词', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']);
+  assert.deepEqual(b.main().map(k => k.children[1]?.textContent), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+  // 字母键放在第 1–3 行、第 2–4 列
+  assert.deepEqual(b.main().map(k => k.style['gridArea']), ['1 / 2', '1 / 3', '1 / 4', '2 / 2', '2 / 3', '2 / 4', '3 / 2', '3 / 3', '3 / 4']);
+  const [sep, ...letters] = b.main();
+  assert.deepEqual(letters.flatMap(k => b.press(k)), ['KeyA', 'KeyD', 'KeyG', 'KeyJ', 'KeyM', 'KeyP', 'KeyT', 'KeyW'].map(code => ({ kind: 'key', code, shift: false })));
+  // 分词键和重输键：没在输入时不发，输入中发 Quote、Delete
+  assert.ok(sep);
+  assert.deepEqual([...b.press(sep), ...b.press(b.key('t9-reset'))], []);
+  b.state.composition = 'ni';
+  assert.deepEqual([...b.press(sep), ...b.press(b.key('t9-reset'))], [{ kind: 'key', code: 'Quote', shift: false }, { kind: 'key', code: 'Delete', shift: false }]);
+  assert.deepEqual(b.punct().map(k => k.textContent), ['，', '。', '？', '！']);
+  assert.deepEqual(b.punct().flatMap(k => b.press(k)), ['，', '。', '？', '！'].map(text => ({ kind: 'text', text })));
+  assert.deepEqual(b.press(b.key('t9-zero')), [{ kind: 'text', text: '0' }]);
+  assert.deepEqual(
+    ['t9-space', 't9-enter', 't9-back'].flatMap(name => b.press(b.key(name))),
+    ['Space', 'Enter', 'Backspace'].map(code => ({ kind: 'key', code, shift: false })),
+  );
+  // 图标键有读屏名字
+  assert.deepEqual(['t9-back', 't9-space', 't9-enter'].map(name => b.key(name).ariaLabel), ['退格', '空格', '回车']);
+  b.dispose();
+});
+
+test('九宫格的数字页：按 123 后中间九个键印 1–9、直接插入数字，开关键印「返回」；再按一下回到字母', async () => {
+  const b = await mountBoard([PINYIN, T9], T9.id);
+  const page = b.key('t9-page');
+  assert.deepEqual([page.textContent, page.ariaPressed], ['123', 'false']);
+  assert.deepEqual(b.press(page), []);
+  assert.deepEqual([page.textContent, page.ariaPressed, page.className.split(' ').includes('on')], ['返回', 'true', true]);
+  assert.deepEqual(labels(b), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+  assert.ok(b.main().every(k => k.children[1]?.hidden === true));
+  assert.deepEqual(b.main().flatMap(k => b.press(k)), ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(text => ({ kind: 'text', text })));
+  b.press(page);
+  assert.deepEqual([page.textContent, labels(b)[1], b.main()[1]?.children[1]?.hidden], ['123', 'ABC', false]);
+  assert.deepEqual(b.press(b.main()[1] ?? assert.fail('没有 ABC 键')), [{ kind: 'key', code: 'KeyA', shift: false }]);
+  b.dispose();
+});
+
+test('九宫格的语言键和模式键：语言键按下交给按键渲染服务(换语言或开语言面板)，两种语言时印「甲/乙」、当前的加深，多于两种只印当前的加小三角；模式键按一下换下一种；只有一种语言或一种模式时不能按', async () => {
+  const b = await mountBoard([PINYIN, T9], T9.id);
+  const lang = b.key('t9-lang');
+  const mode = b.key('t9-mode');
+  // 键上的字和加深的那一个
+  const shown = (k: FakeElement): [string, string[]] => [k.textContent, k.all().filter(e => e.className === 'cur').map(e => e.textContent)];
+  assert.deepEqual([shown(lang), lang.disabled, shown(mode), mode.disabled], [['拼/九', ['九']], false, ['简/繁', ['简']], false]);
+  assert.deepEqual(b.press(mode), [{ kind: 'lang', lang: T9.id, mode: 'traditional' }]);
+  await nextTick();
+  assert.deepEqual(shown(mode), ['简/繁', ['繁']]);
+  // 语言键自己不发操作：交给服务，带着它自己的元素(语言面板从它上方弹出)
+  assert.deepEqual([b.press(lang), b.langKeys], [[], [lang]]);
+  b.current.lang = PINYIN.id;
+  b.current.mode = '';
+  await nextTick();
+  // 拼音的模式没写 key：取名字的第一个字
+  assert.deepEqual([shown(lang), shown(mode)], [['拼/九', ['拼']], ['简/繁', ['简']]]);
+  b.state.packs = [PINYIN, T9, ENGLISH];
+  b.current.lang = ENGLISH.id;
+  await nextTick();
+  assert.deepEqual([shown(lang), lang.disabled, shown(mode), mode.disabled], [['EN▴', ['EN']], false, ['W', ['W']], true]);
+  assert.deepEqual([b.press(mode), b.press(lang), b.langKeys.length], [[], [], 2]);
+  b.state.packs = [T9];
+  b.current.lang = T9.id;
+  await nextTick();
+  assert.deepEqual([shown(lang), lang.disabled], [['九', ['九']], true]);
+  b.dispose();
+});
+
+test('九宫格的退格按住连发，松开停；卸载后键区清掉、document 上不留监听、连发停下', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const b = await mountBoard([PINYIN, T9], T9.id);
+  const back = b.key('t9-back');
+  back.fire('mousedown');
+  assert.equal(b.acts.length, 1);
+  t.mock.timers.tick(419);
+  assert.equal(b.acts.length, 1);
+  t.mock.timers.tick(1);
+  t.mock.timers.tick(55 * 3);
+  assert.equal(b.acts.length, 4);
+  assert.ok(b.acts.every(a => a.kind === 'key' && a['code'] === 'Backspace'));
+  b.doc.fire('mouseup');
+  t.mock.timers.tick(1000);
+  assert.equal(b.acts.length, 4);
+
+  back.fire('mousedown');
+  t.mock.timers.tick(420);
+  t.mock.timers.tick(55);
+  assert.equal(b.acts.length, 6);
+  b.dispose();
+  assert.deepEqual([b.slot.children.length, b.doc.listeners.get('mouseup')?.size], [0, 0]);
+  t.mock.timers.tick(1000);
+  assert.equal(b.acts.length, 6);
+});
+
+test('九宫格报给根组件的宽度：插槽的高度 × 1.67(往上取整)，高度变了重新报，还量不到高度时不报；卸载时收回', async () => {
+  const b = await mountBoard([PINYIN, T9], T9.id);
+  const root = b.slot.children[0] ?? assert.fail('没有键区');
+  FakeResizeObserver.fire();
+  assert.deepEqual(b.preferred, []);
+  root.clientHeight = 330;
+  FakeResizeObserver.fire();
+  root.clientHeight = 400;
+  FakeResizeObserver.fire();
+  assert.deepEqual(b.preferred, [{ width: 552 }, { width: 668 }]);
+  b.dispose();
+  assert.deepEqual([b.preferred.at(-1), FakeResizeObserver.all.size], [null, 0]);
+});
+
+test('九宫格的键和方案对得上：方案的字母表是八个字母键发的字母，拼写规则把每个字母换成印着它的那个键发的字母；方案把输入中的回车、Delete 当作上屏首选、丢掉输入串', async () => {
+  const text = schemaText();
+  const b = await mountBoard([PINYIN, T9], T9.id);
+  const [, ...keys] = b.main();
+  // [发的字母, 键上印的那一组字母(小写)]
+  const letters = keys.map((k): [string, string] => {
+    const code = String(b.press(k)[0]?.['code']);
+    return [code.replace(/^Key/, '').toLowerCase(), (k.children[0]?.textContent ?? '').toLowerCase()];
+  });
+  b.dispose();
+  assert.deepEqual(letters.map(([, group]) => group), ['abc', 'def', 'ghi', 'jkl', 'mno', 'pqrs', 'tuv', 'wxyz']);
+  for (const [sent, group] of letters) assert.equal(sent, group[0]);
+  const alphabet = /^ {2}alphabet: ([a-z]+)$/m.exec(text)?.[1] ?? assert.fail('方案里没有字母表');
+  assert.deepEqual([...alphabet].sort(), letters.map(([sent]) => sent).sort());
+  const xlit = /^ {4}- xlit\/([a-z]+)\/([a-z]+)\/$/m.exec(text) ?? assert.fail('方案里没有换字母的规则');
+  const [, from = '', to = ''] = xlit;
+  assert.equal(from, 'abcdefghijklmnopqrstuvwxyz');
+  assert.equal(to.length, from.length);
+  for (const [sent, group] of letters) {
+    for (const c of group) assert.equal(to[from.indexOf(c)], sent, c);
+  }
+  assert.match(text, /^ {2}delimiter: " '"$/m);
+  assert.match(text, /^editor:\n {2}bindings:\n {4}Return: confirm\n {4}Delete: cancel$/m);
+});
