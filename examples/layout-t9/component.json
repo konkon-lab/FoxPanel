@@ -1,0 +1,26 @@
+{
+  "id": "yanuo.layout-t9",
+  "kind": "layout",
+  "name": {
+    "zh-Hans": "九宫格键盘",
+    "zh-Hant": "九宮格鍵盤",
+    "ja": "9キーキーボード",
+    "en": "Nine-key keyboard",
+    "ko": "9키 키보드"
+  },
+  "description": {
+    "zh-Hans": "三行三列的大字母键，每个键管三四个字母，带标点列和数字页；配九宫格拼音使用",
+    "en": "A 3×3 grid of large letter keys, three or four letters each, with a punctuation column and a digit page; use it with nine-key pinyin"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "provides": [
+    "t9-keys"
+  ],
+  "requires": [
+    "keyboard",
+    "keys"
+  ],
+  "page": "page.js"
+}

@@ -1,0 +1,267 @@
+// 九宫格键盘：自己画键的布局组件。中间三行三列是分词键和八个字母键，左边一列四个标点，右边一列退格、重输、0，
+// 最下面一行是语言键、数字页的开关、空格、模式键、回车。配色用面板公共的 .card 和 .key(和全键盘一样，跟着皮肤和深色)。
+// 键区的宽高比是固定的：按插槽的高度算出宽度报给根组件(ctx.slot.prefer)，根组件不理时在插槽里居中。
+// 纯 JS，不用构建。
+
+import { watchEffect } from 'vue';
+
+const REPEAT_DELAY_MS = 420;   // 退格按住这么久开始连发
+const REPEAT_EVERY_MS = 55;    // 连发的间隔
+const BOARD_WIDTH = 167;       // 键区的宽(高是 100 时)
+
+// 中间九个键：[键上的字, 右上角的数字, 发给输入法的键位]
+const MAIN = [
+  ['分词', '1', 'Quote'], ['ABC', '2', 'KeyA'], ['DEF', '3', 'KeyD'],
+  ['GHI', '4', 'KeyG'], ['JKL', '5', 'KeyJ'], ['MNO', '6', 'KeyM'],
+  ['PQRS', '7', 'KeyP'], ['TUV', '8', 'KeyT'], ['WXYZ', '9', 'KeyW'],
+];
+// 左边一列的标点：直接插入
+const PUNCT = ['，', '。', '？', '！'];
+
+// 读屏名字
+const TEXT = {
+  back: { 'zh-Hans': '退格', 'zh-Hant': '退格', ja: 'バックスペース', en: 'Backspace', ko: '백스페이스' },
+  space: { 'zh-Hans': '空格', 'zh-Hant': '空格', ja: 'スペース', en: 'Space', ko: '스페이스' },
+  enter: { 'zh-Hans': '回车', 'zh-Hant': 'Enter', ja: 'Enter', en: 'Enter', ko: 'Enter' },
+  lang: { 'zh-Hans': '切换语言', 'zh-Hant': '切換語言', ja: '言語を切り替え', en: 'Switch language', ko: '언어 전환' },
+  mode: { 'zh-Hans': '切换模式', 'zh-Hant': '切換模式', ja: 'モードを切り替え', en: 'Switch mode', ko: '모드 전환' },
+};
+
+const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7z"/><path d="m12 9 6 6m0-6-6 6"/></svg>';
+const ENTER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="m9 11-4 4 4 4"/></svg>';
+
+// --u = 键区高度的 1%：键区宽 BOARD_WIDTH、高 100，在插槽里取放得下的最大值；字号按它算。
+// 底色、边框、圆角、按下的样子都来自公共的 .card 和 .key，这里只管排布和字
+const CSS = `
+.t9 {
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.t9 .t9-board {
+  --u: min(1cqh, calc(100cqw / ${BOARD_WIDTH}));
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: calc(var(--u) * ${BOARD_WIDTH});
+  height: calc(var(--u) * 100);
+  padding: 10px;
+  display: grid;
+  grid-template-columns: 190fr 247fr 247fr 247fr 190fr;
+  grid-template-rows: repeat(4, 1fr);
+  gap: var(--gap);
+}
+.t9 .t9-key {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--u) * 6.4);
+  font-weight: 500;
+  line-height: 1;
+}
+.t9 .t9-key:disabled {
+  opacity: 0.45;
+}
+.t9 .t9-key.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.t9 .t9-digit {
+  position: absolute;
+  top: calc(var(--u) * 1.4);
+  right: calc(var(--u) * 2);
+  font-size: calc(var(--u) * 3.4);
+  font-weight: 400;
+  color: var(--sub);
+}
+.t9 .t9-key svg {
+  width: calc(var(--u) * 8.5);
+  height: calc(var(--u) * 8.5);
+}
+.t9 .t9-punct {
+  grid-area: 1 / 1 / span 3 / auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.t9 .t9-punct .t9-key {
+  flex: 1;
+}
+.t9 .t9-bottom {
+  grid-area: 4 / 1 / auto / -1;
+  min-width: 0;
+  display: flex;
+  gap: var(--gap);
+}
+.t9 .t9-bottom .t9-key {
+  flex: 190 1 0;
+}
+.t9 .t9-bottom .t9-page,
+.t9 .t9-bottom .t9-mode {
+  flex-grow: 183;
+}
+.t9 .t9-bottom .t9-space {
+  flex-grow: 378;
+}
+.t9 .t9-pair {
+  font-size: calc(var(--u) * 5.2);
+  color: var(--sub);
+}
+.t9 .t9-pair b {
+  font-weight: 500;
+}
+.t9 .t9-pair b.cur {
+  color: var(--text);
+  font-weight: 600;
+}
+.t9 .t9-lang small {
+  margin-left: calc(var(--u) * 0.8);
+  font-size: calc(var(--u) * 4);
+}
+`;
+
+function make(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+export default {
+  name: 'yanuo.layout-t9',
+  inject: ['kb', 'i18n', 'keys'],
+  apply(ctx) {
+    const kb = ctx.kb;
+    const act = a => kb.act(a);
+    const typeKey = code => act({ kind: 'key', code, shift: false });
+    const insert = text => act({ kind: 'text', text });
+
+    ctx.effect(() => ctx.slot.mount(el => {
+      // 按住连发：按下时做一次，按住超过 REPEAT_DELAY_MS 后每 REPEAT_EVERY_MS 再做一次，松开或移出键区时停
+      let delay;
+      let every;
+      const release = () => {
+        clearTimeout(delay);
+        clearInterval(every);
+      };
+      const hold = press => {
+        release();
+        press();
+        delay = setTimeout(() => { every = setInterval(press, REPEAT_EVERY_MS); }, REPEAT_DELAY_MS);
+      };
+      // 一个键：公共的 key 类给底色、圆角和按下的样子
+      const key = (className, press, text) => {
+        const b = make('button', `key t9-key ${className}`, text);
+        b.type = 'button';
+        b.addEventListener('mousedown', press);
+        return b;
+      };
+      // 放到键区的第几行、第几列(从 1 数)
+      const at = (e, row, column) => {
+        e.style.gridArea = `${row} / ${column}`;
+        return e;
+      };
+
+      const root = make('div', 't9');
+      const board = make('div', 't9-board card');
+      const style = make('style', '', CSS);
+
+      // 数字页开着时中间九个键是 1–9，直接插入
+      let digits = false;
+      // 分词键只在输入中有用：没在输入时不发
+      const pressMain = code => { if (code !== 'Quote' || kb.state.composition) typeKey(code); };
+      const main = MAIN.map(([label, digit, code], i) => {
+        const b = at(key('t9-letter', () => (digits ? insert(digit) : pressMain(code))), Math.floor(i / 3) + 1, i % 3 + 2);
+        b.append(make('span', 't9-label', label), make('span', 't9-digit', digit));
+        return b;
+      });
+      const drawMain = () => {
+        MAIN.forEach(([label, digit], i) => {
+          const [text, corner] = main[i].children;
+          text.textContent = digits ? digit : label;
+          corner.hidden = digits;
+        });
+        page.textContent = digits ? '返回' : '123';
+        page.className = `key t9-key t9-page${digits ? ' on' : ''}`;
+        page.ariaPressed = String(digits);
+      };
+
+      const punct = make('div', 't9-punct');
+      for (const mark of PUNCT) punct.append(key('t9-mark', () => insert(mark), mark));
+
+      const back = at(key('t9-back', () => hold(() => typeKey('Backspace'))), 1, 5);
+      back.innerHTML = BACK_ICON;
+      // 重输：丢掉输入串(方案把输入中的 Delete 当作取消)；没在输入时不发
+      const reset = at(key('t9-reset', () => { if (kb.state.composition) typeKey('Delete'); }, '重输'), 2, 5);
+      const zero = at(key('t9-zero', () => insert('0'), '0'), 3, 5);
+
+      // 语言键和全键盘的一个行为(按键渲染服务)：两种语言时换成另一种，多于两种时从它上方弹出语言面板
+      const lang = key('t9-lang', () => ctx.keys.langKey(lang));
+      const page = key('t9-page', () => {
+        digits = !digits;
+        drawMain();
+      });
+      const space = key('t9-space', () => typeKey('Space'));
+      const mode = key('t9-mode', () => {
+        const { modes } = kb.pack;
+        const next = modes[(modes.findIndex(m => m.id === kb.mode.id) + 1) % modes.length];
+        if (next && next.id !== kb.mode.id) act({ kind: 'lang', lang: kb.pack.id, mode: next.id });
+      });
+      const enter = key('t9-enter', () => typeKey('Enter'));
+      enter.innerHTML = ENTER_ICON;
+      const bottom = make('div', 't9-bottom');
+      bottom.append(lang, page, space, mode, enter);
+
+      board.append(punct, ...main, back, reset, zero, bottom);
+      root.append(style, board);
+      el.append(root);
+      drawMain();
+      board.addEventListener('mouseleave', release);
+      document.addEventListener('mouseup', release);
+
+      // 想要的宽度：插槽的高度 × 宽高比，高度变了重新报
+      const sizer = new ResizeObserver(() => {
+        if (root.clientHeight > 0) ctx.slot.prefer({ width: Math.ceil(root.clientHeight * BOARD_WIDTH / 100) });
+      });
+      sizer.observe(root);
+
+      // 一串用 / 隔开的字，当前的那个加深
+      const pair = items => {
+        const box = make('span', 't9-pair');
+        items.forEach(([text, current], i) => {
+          if (i) box.append('/');
+          box.append(make('b', current ? 'cur' : '', text));
+        });
+        return box;
+      };
+      // 语言键、模式键上的字跟着开着的语言、当前语言和模式；只有一种时不能按。语言多于两种时只印当前的简称，后面带一个向上的小三角
+      const stop = watchEffect(() => {
+        const { packs } = kb.state;
+        const current = kb.pack;
+        const shown = packs.length === 2 ? packs : [current];
+        lang.replaceChildren(pair(shown.map(p => [p.short, p.id === current.id])), ...(packs.length > 2 ? [make('small', '', '▴')] : []));
+        lang.disabled = packs.length < 2;
+        mode.replaceChildren(pair(current.modes.map(m => [m.key ?? [...ctx.i18n.text(m.label)][0] ?? '', m.id === kb.mode.id])));
+        mode.disabled = current.modes.length < 2;
+        back.ariaLabel = ctx.i18n.text(TEXT.back);
+        space.ariaLabel = ctx.i18n.text(TEXT.space);
+        enter.ariaLabel = ctx.i18n.text(TEXT.enter);
+        lang.ariaLabel = ctx.i18n.text(TEXT.lang);
+        mode.ariaLabel = ctx.i18n.text(TEXT.mode);
+      });
+
+      return () => {
+        stop();
+        sizer.disconnect();
+        ctx.slot.prefer(null);
+        release();
+        document.removeEventListener('mouseup', release);
+        root.remove();
+      };
+    }));
+  },
+};

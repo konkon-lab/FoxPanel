@@ -158,7 +158,7 @@ rime 跑在组件进程里的一个工作线程(`worker.ts`)，独占 librime �
 | `components/lang-ja` ローマ字 | `jaroomaji`，`enter: rime` | 漢字、ひらがな(`output: composition`)、カタカナ(`output: katakana`) |
 | `components/lang-ko` 두벌식 | `engine: hangul` | 한글、한자(模式 id `hanja`) |
 
-自带方案文件的示例在 `examples/lang-xiaohe/`(小鹤双拼，词库用内置的四叶草拼音)。
+自带方案文件的示例在 `examples/lang-xiaohe/`(小鹤双拼，词库用内置的四叶草拼音)和 `examples/lang-t9/`(九宫格拼音：拼写规则把每个字母换成它所在那个键的第一个字母，`rime/lua/` 里的 Lua 过滤器把输入串显示成首选的拼音，输入中的回车交给方案上屏首选、Delete 丢掉输入串；清单写 `requires: ["t9-keys"]`，用的是 `examples/layout-t9/` 的九宫格布局)。
 
 ## 按键处理
 

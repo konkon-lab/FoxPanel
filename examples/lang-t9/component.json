@@ -1,0 +1,20 @@
+{
+  "id": "yanuo.lang-t9",
+  "kind": "lang",
+  "name": "九宫格拼音",
+  "description": { "zh-Hans": "九宫格拼音，词库用四叶草拼音的；输入串显示首选的拼音。配九宫格键盘布局使用", "en": "Nine-key pinyin using the Clover dictionary; use it with the nine-key layout" },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "requires": ["t9-keys"],
+  "ime": {
+    "short": "九",
+    "lang": "zh-Hans",
+    "schema": "t9_pinyin",
+    "enter": "rime",
+    "modes": [
+      { "id": "simplified", "key": "简", "switches": { "zh_simp_s2t": false }, "label": { "zh-Hans": "简体", "zh-Hant": "簡體", "ja": "簡体", "en": "Simplified", "ko": "간체" } },
+      { "id": "traditional", "key": "繁", "switches": { "zh_simp_s2t": true }, "lang": "zh-Hant", "label": { "zh-Hans": "繁体", "zh-Hant": "繁體", "ja": "繁体", "en": "Traditional", "ko": "번체" } }
+    ]
+  }
+}
