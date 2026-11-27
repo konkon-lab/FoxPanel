@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, parseInput, planIds, toInputEvents,
+  HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, pageSize, parseInput, planIds, toInputEvents,
   type PageEvents, type PageInputEvent, type PageWindow, type PanelHost, type PanelSpec, type PanelWindowSpec, type SharedFrame,
 } from '../src/main/panels.ts';
 import type { PanelMode, PanelRequest, ToProcess } from '../src/shared/host-protocol.ts';
@@ -286,8 +286,8 @@ test('开离屏页面：按清单的尺寸、倍数、出不出声建窗口，�
     { t: 'pnState', component: DISPLAY, id: 'a.kb', state: 'loading' },
   ]);
   assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, true]]);
-  // 页面取计划：是这块面板的，不是窗口方式
-  assert.deepEqual(r.pages.planOf(win.id), planOf('a.kb', { sound: true, remotes: ['keyboard'] }));
+  // 页面取计划：是这块面板的，宽高是这一页的，不是窗口方式
+  assert.deepEqual(r.pages.planOf(win.id), planOf('a.kb', { size: { width: 1400, height: 490 }, sound: true, remotes: ['keyboard'] }));
   assert.equal(r.pages.planOf(999), null);
   assert.deepEqual([r.logs, r.timers.length, r.dropped], [[], 0, []]);
 });
@@ -1044,6 +1044,93 @@ test('离屏页面的尺寸在清单里改了：按新的尺寸设窗口，之�
   assert.deepEqual(win.take(), ['setContentSize 1000x350', 'reload']);
   win.events.paint(frameOf(2n, 'frame', 1001, 350));
   assert.deepEqual(win.take(), ['setContentSize 999x350']);
+});
+
+test('页面要改成的宽高：null 是清单里的值，数取整并夹在 64–4096；不是数、少给了一项、纹理像素超过上限的不改', () => {
+  const info = infoOf('a.kb', { width: 1400, height: 490, scale: 1.5 });
+  assert.deepEqual(pageSize(info, null, null), { width: 1400, height: 490 });
+  assert.deepEqual(pageSize(info, 932.6, null), { width: 933, height: 490 });
+  assert.deepEqual(pageSize(info, 10, 9000), { width: 64, height: 4096 });
+  assert.deepEqual([pageSize(info, '900', null), pageSize(info, NaN, 490), pageSize(info, Infinity, 490), pageSize(info, 900, undefined)], [null, null, null, null]);
+  // 1.5 倍下 1900×1000 是 4 275 000 个纹理像素，超过上限；1 倍下放得下
+  assert.equal(pageSize(info, 1900, 1000), null);
+  assert.deepEqual(pageSize({ ...info, scale: 1 }, 1900, 1000), { width: 1900, height: 1000 });
+});
+
+test('页面改自己的宽高：窗口改大小，收帧方得到新的纹理像素，计划里的宽高跟着变；一样的不做，改不了的不动；别的页面调不了', () => {
+  const r = rig([specOf('a.kb', { width: 1400, height: 490, scale: 1.5 }), specOf('a.clock')]);
+  const host = displayHost();
+  const win = r.open(host, 'a.kb');
+  const clock = r.open(host, 'a.clock');
+  for (const w of [win, clock]) w.take();
+  host.take();
+  assert.deepEqual(r.pages.resize(win.id, 933, null), { width: 933, height: 490 });
+  assert.deepEqual(win.take(), ['setContentSize 933x490']);
+  assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 1400, height: 735 }]);
+  assert.deepEqual(r.pages.planOf(win.id)?.size, { width: 933, height: 490 });
+  // 一样的不做；改不了的回现在的宽高
+  assert.deepEqual([r.pages.resize(win.id, 933.2, 490), r.pages.resize(win.id, 'wide', null), r.pages.resize(win.id, 4000, 4000)], [
+    { width: 933, height: 490 }, { width: 933, height: 490 }, { width: 933, height: 490 },
+  ]);
+  assert.deepEqual([win.take(), host.take()], [[], []]);
+  // 回到清单的宽高
+  assert.deepEqual(r.pages.resize(win.id, null, null), { width: 1400, height: 490 });
+  assert.deepEqual(win.take(), ['setContentSize 1400x490']);
+  assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 2100, height: 735 }]);
+  // 别的面板的页面不受影响；不是面板页面的调不了；面板目录里还是清单的宽高，没有再通知
+  assert.deepEqual([clock.take(), r.pages.planOf(clock.id)?.size, r.pages.resize(999, 500, 300)], [[], { width: 480, height: 200 }, null]);
+  assert.deepEqual([r.lists, r.pages.list.find(p => p.id === 'a.kb')?.width], [[['a.kb', 'a.clock']], 1400]);
+});
+
+test('页面改过的宽高：离屏窗口对尺寸、被系统改大小后改回都按它；页面重载、换收帧方时照旧；页面销毁后再开回到清单的宽高', () => {
+  const r = rig([specOf('a.kb', { width: 1400, height: 490 })]);
+  const host = displayHost();
+  const win = r.open(host, 'a.kb');
+  r.pages.resize(win.id, 933, 490);
+  win.take();
+  // 画出来多一个像素：按改后的宽高设小
+  win.events.paint(frameOf(1n, 'frame', 934, 490));
+  assert.deepEqual(win.take(), ['setContentSize 932x490']);
+  win.size = [1400, 490];
+  win.events.resized();
+  assert.deepEqual(win.take(), ['setContentSize 932x490']);
+  // 计划变了：重载，宽高照旧
+  r.pages.sync([specOf('a.kb', { width: 1400, height: 490 }, { remotes: ['keyboard'] })]);
+  assert.deepEqual([win.take(), r.pages.planOf(win.id)?.size], [['reload'], { width: 933, height: 490 }]);
+  // 换一个进程来开：接走原页面，报的是改后的纹理像素
+  const other = displayHost(5);
+  assert.equal(r.open(other, 'a.kb'), win);
+  assert.deepEqual(other.take()[0], { t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 933, height: 490 });
+  // 关掉再开：新窗口是清单的宽高
+  r.say(other, { t: 'pnClose', component: DISPLAY, id: 'a.kb', linger: false });
+  const fresh = r.open(other, 'a.kb');
+  assert.deepEqual([win.destroyed, fresh.spec.width, fresh.spec.height, r.pages.planOf(fresh.id)?.size], [true, 1400, 490, { width: 1400, height: 490 }]);
+});
+
+test('页面改过的宽高：清单里的宽高变了回到清单的；重建窗口(纹理倍数变了)时放得下的照旧、放不下的回到清单的', () => {
+  const r = rig([specOf('a.kb', { width: 1400, height: 490 })]);
+  const host = displayHost();
+  const win = r.open(host, 'a.kb');
+  r.pages.resize(win.id, 1900, 1000);
+  win.take();
+  host.take();
+  // 倍数 1 → 1.5：1900×1000 超过纹理像素的上限，新窗口是清单的宽高
+  r.pages.sync([specOf('a.kb', { width: 1400, height: 490, scale: 1.5 })]);
+  const second = r.windows.at(-1);
+  assert.ok(second && second !== win);
+  assert.deepEqual([second.spec.width, second.spec.height, second.spec.scale], [1400, 490, 1.5]);
+  // 改窄后倍数 1.5 → 2：放得下，新窗口照改后的宽高建，收帧方得到的是它的纹理像素
+  r.pages.resize(second.id, 933, null);
+  host.take();
+  r.pages.sync([specOf('a.kb', { width: 1400, height: 490, scale: 2 })]);
+  const third = r.windows.at(-1);
+  assert.ok(third && third !== second);
+  assert.deepEqual([third.spec.width, third.spec.height, r.pages.planOf(third.id)?.size], [933, 490, { width: 933, height: 490 }]);
+  assert.deepEqual(host.take()[0], { t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 1866, height: 980 });
+  third.take();
+  // 清单里的宽高变了：回到清单的(计划跟着变，页面重载)
+  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2 }, { size: { width: 1000, height: 350 } })]);
+  assert.deepEqual([third.take(), r.pages.planOf(third.id)?.size], [['setContentSize 1000x350', 'reload'], { width: 1000, height: 350 }]);
 });
 
 test('窗口被关掉(窗口方式下用户关的)：页面拿掉并注销，收帧方得到 gone；窗口不另外销毁', () => {

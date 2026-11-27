@@ -65,7 +65,7 @@ const GRANTED: Record<string, readonly Name[]> = {
     'winMinimize', 'winMaximize', 'winClose', 'closeAnswer', 'closeHandler',
     'dirList', 'dirMake', 'openDataDir', 'openExternal', 'logList',
   ],
-  'panel': ['setDark', 'hide'],
+  'panel': ['setDark', 'hide', 'resize'],
   'media,panel': ['plan', 'look', 'relayUse', 'relayCall', 'busListen'],
   'window,media,panel': ['storageCall', 'busSend', 'logWrite'],
 };
@@ -376,7 +376,7 @@ test('窄 preload：window.fox 上只有 PageApi 的接口，没有组件管理�
   const body = /const fox: PageApi = \{([\s\S]*?)\n\};/.exec(source)?.[1] ?? assert.fail('page.ts 里没有 fox 对象');
   const keys = [...body.matchAll(/^ {2}(\w+):/gm)].flatMap(m => (m[1] ? [m[1]] : []));
   assert.deepEqual(keys.sort(), [
-    'busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onVisible', 'plan', 'relayCall', 'relayUse', 'setDark', 'storageCall',
+    'busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'storageCall',
   ]);
   assert.match(source, /contextBridge\.exposeInMainWorld\('fox', fox\);/);
   assert.equal([...source.matchAll(/exposeInMainWorld/g)].length, 1);

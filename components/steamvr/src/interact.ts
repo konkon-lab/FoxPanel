@@ -20,7 +20,8 @@ const otherHand = (h: HandIndex): HandIndex => (h === 0 ? 1 : 0);
 export interface PanelShape {
   id: string;
   pose: Mat34;          // 在面板空间里的姿态
-  meters: number;       // 这一刻的宽度(米)
+  meters: number;       // 这一刻的宽度(米)：页面是清单里的宽度时的，缩放改的是它
+  span: number;         // 这一刻的实际宽度(米)：页面改了宽度时和 meters 不同；求交、圆点用它
   minMeters: number;    // 能缩放到的宽度范围(米)
   maxMeters: number;
   aspect: number;       // 高 / 宽
@@ -155,7 +156,7 @@ export function pointerEvents(state: State, frame: Frame): { hands: [Pointing, P
           send(target, { kind: 'down', x: spot.x, y: spot.y });
         }
       }
-      if (hit?.front) dot = dotPose(shape.pose, hit.inside ? hit.point : clampToQuad(hit.point, shape.pose, shape.meters, shape.aspect));
+      if (hit?.front) dot = dotPose(shape.pose, hit.inside ? hit.point : clampToQuad(hit.point, shape.pose, shape.span, shape.aspect));
     }
     commands.push({ kind: 'dot', hand: h, pose: dot });
     if (press !== null && !hand.click.down) {

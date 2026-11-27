@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextTick, ref, watchEffect } from 'vue';
-import { FAILED_CLASS, markFailed, mountParts, noSlotText, placeParts, type MarkElement, type PartMount } from '../src/panel/parts.ts';
+import { FAILED_CLASS, markFailed, mountParts, noSlotText, partSize, placeParts, type MarkElement, type PartMount } from '../src/panel/parts.ts';
 import { WAIT_LOG_MS } from '../src/shared/component-services.ts';
 import type { PageComponent } from '../src/shared/types.ts';
 
@@ -169,4 +169,11 @@ test('加载失败的标记：界面语言换了，标记上的名字跟着换�
   await nextTick();
   assert.deepEqual([one.children.map(m => m.textContent), two.children.map(m => m.textContent)], [['⚠ Phrases'], ['⚠ Clock']]);
   assert.deepEqual([one.children.length, one.children[0]?.className], [1, FAILED_CLASS]);
+});
+
+test('部件报的想要的大小：宽高是有限的正数才留、取整，只写一项的只留那一项；不是对象、一项都不剩时是 null', () => {
+  assert.deepEqual(partSize({ width: 551.2 }), { width: 551 });
+  assert.deepEqual(partSize({ width: 600, height: 329.5 }), { width: 600, height: 330 });
+  assert.deepEqual(partSize({ width: -5, height: 200, depth: 3 }), { height: 200 });
+  for (const raw of [null, undefined, 600, 'wide', [], {}, { width: 0 }, { width: NaN, height: Infinity }, { width: '600' }]) assert.equal(partSize(raw), null);
 });

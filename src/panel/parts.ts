@@ -4,6 +4,16 @@
 
 import { WAIT_LOG_MS } from '../shared/component-services.ts';
 import type { PageComponent } from '../shared/types.ts';
+import { isObject } from '../shared/util.ts';
+
+// 部件报的想要的大小(ctx.slot.prefer)收窄：宽高是有限的正数才留(取整)，一项都不剩时为 null
+export function partSize(raw: unknown): { width?: number; height?: number } | null {
+  const side = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined);
+  const width = isObject(raw) ? side(raw['width']) : undefined;
+  const height = isObject(raw) ? side(raw['height']) : undefined;
+  if (width === undefined && height === undefined) return null;
+  return { ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) };
+}
 
 // 部件的元素里用到的部分：它所在的元素(没放进去时为 null)
 export interface PartElement {

@@ -1,5 +1,6 @@
 // 一块面板的悬浮窗口：宿主离屏渲染这块面板的页面，每一帧把共享纹理的句柄交过来；复制到常驻纹理后交给 SteamVR。
 // 姿态、宽度、显示着没有都记在这里，变了才告诉 SteamVR；不显示时不留帧、不交纹理。
+// 宽度(米)说的是页面是清单里的宽度时的；页面改了自己的宽高、纹理变窄变宽时，实际宽度(span)等比变，面板上的东西一样大。
 // 纹理每个显示帧都交一次，或者(everyFrame 为假)只在纹理里的内容变了、悬浮窗口刚显示出来时交。
 // 位置有两种：面板空间里的绝对位置，或者跟着一个设备(交给 SteamVR 带着走，这里另外记着算出来的面板空间里的姿态)。
 // 待命(standby)的悬浮窗口不显示也照常收帧、复制，画面变了就交给 SteamVR：显示出来时已经是最新的画面。
@@ -25,7 +26,8 @@ export function overlayKey(id: string): string {
 export interface SurfaceSpec {
   key: string;         // 悬浮窗口在 SteamVR 里的键
   name: string;        // 悬浮窗口的名字
-  meters: number;      // 宽度(米)
+  meters: number;      // 宽度(米)：页面是清单里的宽度时的
+  fullWidth: number;   // 清单里的页面宽度对应的纹理宽度(像素)
   everyFrame: boolean; // 纹理每个显示帧都交给 SteamVR；为假时只在画面变了、悬浮窗口刚显示出来时交
 }
 
@@ -41,6 +43,7 @@ export class Surface {
   private texture: unknown = null;
   private texW = 0;                 // 常驻纹理的宽高(像素)
   private texH = 0;
+  private drawnW = 0;               // 交给 SteamVR 的那张纹理的宽(像素)；还没交过是 0
   private filled = false;           // 纹理里已经有完整的一帧
   private fresh = false;            // 纹理里有还没交给 SteamVR 的内容
   private readonly everyFrame: boolean;
@@ -50,7 +53,9 @@ export class Surface {
   private copying: unknown = null;  // GPU 复制中的源纹理
   private shown = false;            // 悬浮窗口显示着
   private waiting = false;          // 待命：不显示也收帧、复制、交纹理
-  private width: number;            // 宽度(米)
+  private width: number;            // 宽度(米)：页面是清单里的宽度时的
+  private fullWidth: number;        // 清单里的页面宽度对应的纹理宽度(像素)
+  private sent: number;             // 告诉过 SteamVR 的实际宽度(米)
   private placed: Mat34 | null = null;   // 在面板空间里的姿态；还没放过时为 null
   // 交给 SteamVR 带着走时跟着的设备(设备序号)和相对它的变换；位置是绝对的、还没放过时为 null
   private riding: { device: number; relative: Mat34 } | null = null;
@@ -61,6 +66,8 @@ export class Surface {
     this.gpu = gpu;
     this.log = log;
     this.width = spec.meters;
+    this.fullWidth = spec.fullWidth;
+    this.sent = spec.meters;
     this.everyFrame = spec.everyFrame;
     this.handle = vr.overlay(spec.key, spec.name);
     try {
@@ -176,6 +183,8 @@ export class Surface {
       throw e;
     }
     if (!this.filled || !this.texture || this.copying || !((this.everyFrame && this.shown) || this.fresh)) return;
+    this.drawnW = this.texW;
+    this.syncSpan();
     this.vr.setTexture(this.handle, this.texture);
     this.fresh = false;
   }
@@ -229,15 +238,34 @@ export class Surface {
     this.placed = world;
   }
 
-  // 宽度(米)
+  // 宽度(米)：页面是清单里的宽度时的
   get meters(): number {
     return this.width;
   }
 
   setMeters(m: number): void {
-    if (this.width === m) return;
-    this.vr.setWidth(this.handle, m);
     this.width = m;
+    this.syncSpan();
+  }
+
+  // 清单里的页面宽度对应的纹理宽度(像素)
+  setFullWidth(pixels: number): void {
+    this.fullWidth = pixels;
+    this.syncSpan();
+  }
+
+  // 实际宽度(米)：宽度乘「交给 SteamVR 的纹理的宽 ÷ 清单的纹理宽」；还没交过纹理时用页面报的宽，都没有时就是宽度
+  get span(): number {
+    const pixels = this.drawnW || (this.feed?.width ?? 0);
+    return pixels > 0 && this.fullWidth > 0 ? this.width * (pixels / this.fullWidth) : this.width;
+  }
+
+  // 实际宽度变了才告诉 SteamVR
+  private syncSpan(): void {
+    const span = this.span;
+    if (span === this.sent) return;
+    this.vr.setWidth(this.handle, span);
+    this.sent = span;
   }
 
   // 纹理的像素：常驻纹理的，还没有纹理时用页面报的；都没有时是 0

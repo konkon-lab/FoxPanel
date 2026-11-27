@@ -33,6 +33,9 @@ export type Mounts = Readonly<Record<Mount, { device: number; pose: Mat34 } | nu
 // 一个设备都不在
 const NO_MOUNTS: Mounts = { head: null, left: null, right: null };
 
+// 清单里的页面宽度对应的纹理宽度(像素)：和宿主报页面尺寸时的算法一样
+const fullWidthOf = (info: PanelInfo): number => Math.round(info.width * info.scale);
+
 // 这一帧显示着的一块面板：交互用的形状，加求交用的悬浮窗口句柄和纹理像素
 export interface StageShape extends PanelShape {
   handle: Handle;
@@ -240,7 +243,7 @@ export class Stage {
           budget--;
           slot.sized = metersOf(board.layout, info);
           slot.surface = new Surface(vr, gpu, {
-            key: overlayKey(info.id), name: `FoxPanel ${info.id}`, meters: slot.sized, everyFrame: this.deps.everyFrame,
+            key: overlayKey(info.id), name: `FoxPanel ${info.id}`, meters: slot.sized, fullWidth: fullWidthOf(info), everyFrame: this.deps.everyFrame,
           }, slot.feed, text => this.deps.log(`vr: ${info.id} ${text}`));
         }
         const shape = anchor === 'world' ? this.show(slot, slot.surface, info, head, list, shown) : this.showOn(slot, slot.surface, info, anchor, riding);
@@ -282,21 +285,26 @@ export class Stage {
     const { width, height } = surface.size;
     if (!surface.pose) return null;
     return {
-      id: info.id, pose: surface.pose, meters: surface.meters, minMeters: info.minMeters, maxMeters: info.maxMeters,
+      id: info.id, pose: surface.pose, meters: surface.meters, span: surface.span, minMeters: info.minMeters, maxMeters: info.maxMeters,
       aspect: width > 0 ? height / width : 0, movable: movable(board.layout, info.id), anchor,
       grabDelay: grabDelayOf(board.layout, board.settings.options, info.id), handle: surface.handle, width, height,
     };
   }
 
-  // 一块该显示的附着的面板：宽度跟上布局(没显示着时也照布局的宽度，缩放到一半被隐藏的不留着半截的宽度)，
+  // 悬浮窗口的宽度跟上布局和清单：没显示着时也照布局的宽度(缩放到一半被隐藏的不留着半截的宽度)
+  private size(slot: Slot, surface: Surface, info: PanelInfo): void {
+    surface.setFullWidth(fullWidthOf(info));
+    const meters = metersOf(this.deps.board.layout, info);
+    if (meters === slot.sized && slot.visible) return;
+    surface.setMeters(meters);
+    slot.sized = meters;
+  }
+
+  // 一块该显示的附着的面板：宽度跟上布局，
   // 悬浮窗口待命、页面画着；world 是它这一帧在面板空间里的姿态，
   // 为 null(设备不在、没抬手)时隐藏，否则跟上设备并显示出来。返回它这一帧的形状，没在显示时为 null
   private showOn(slot: Slot, surface: Surface, info: PanelInfo, anchor: Mount, world: Mat34 | null): StageShape | null {
-    const meters = metersOf(this.deps.board.layout, info);
-    if (meters !== slot.sized || !slot.visible) {
-      surface.setMeters(meters);
-      slot.sized = meters;
-    }
+    this.size(slot, surface, info);
     surface.setStandby(true);
     slot.standby = true;
     this.paint(slot, true);
@@ -321,11 +329,7 @@ export class Stage {
     const { board } = this.deps;
     surface.setStandby(false);
     slot.standby = false;
-    const meters = metersOf(board.layout, info);
-    if (meters !== slot.sized || !slot.visible) {
-      surface.setMeters(meters);
-      slot.sized = meters;
-    }
+    this.size(slot, surface, info);
     let pose = recordOf(board.layout, info.id)?.pose ?? null;
     if (pose !== slot.placed || !slot.visible) {
       if (slot.visible ? pose === null : needsArrange(board.settings.options.recenter, pose, head)) {

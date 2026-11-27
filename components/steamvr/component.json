@@ -15,7 +15,7 @@
     "en": "Shows panels as overlays in SteamVR: point and click with controllers, grip to move, both hands to scale, a button to stow and restore",
     "ko": "SteamVR에서 패널을 오버레이로 표시: 컨트롤러로 가리켜 클릭, 잡아서 이동, 양손으로 크기 조절, 버튼으로 넣기와 복원"
   },
-  "version": "1.0.14",
+  "version": "1.0.15",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

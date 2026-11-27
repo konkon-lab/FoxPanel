@@ -245,7 +245,7 @@ export class Session {
     const { check, native } = this.deps.hit;
     const hits = shapes.map(s => {
       if (!reaches(hand, s)) return null;
-      return native && s.anchor === 'world' ? nativeHit(vr, s, source, dir) : rayQuad(source, dir, s.pose, s.meters, s.width, s.height);
+      return native && s.anchor === 'world' ? nativeHit(vr, s, source, dir) : rayQuad(source, dir, s.pose, s.span, s.width, s.height);
     });
     const aim: HandAim = { tip, hits };
     if (check && !native) this.check(vr, shapes, aim, source, dir, now);

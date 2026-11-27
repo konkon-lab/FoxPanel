@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { FRAME_STYLE, GAP, PAD, panelWidth, SIDE } from '../components/shell-classic/src/frame.ts';
 import { activePage } from '../components/shell-classic/src/tabs.ts';
 import { REQUIRED, TEXT } from '../components/shell-classic/src/words.ts';
 import { parseManifest, PART_KINDS } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
 
-// 经典外壳：键盘面板的根组件。清单、模板里的插槽、缺件提示、页签。
+// 经典外壳：键盘面板的根组件。清单、模板里的插槽、缺件提示、页签、面板的宽度跟着键区。
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'shell-classic');
 const read = (...parts: string[]): string => fs.readFileSync(path.join(DIR, ...parts), 'utf8');
@@ -56,6 +57,23 @@ test('经典外壳的键区：插槽里有几个布局时显示面板里说的�
   assert.match(vue, /for \(const p of layouts\.value\) p\.el\.hidden = p !== layout\.value;/);
   // 选哪个和侧栏页的页签是同一个规则
   assert.deepEqual([activePage(['a.d68', 'a.nine'], ''), activePage(['a.d68', 'a.nine'], 'a.nine'), activePage(['a.d68', 'a.nine'], 'a.gone')], ['a.d68', 'a.nine', 'a.d68']);
+});
+
+test('经典外壳的宽度：显示着的布局报了宽度时，键区的插槽就这么宽、面板的宽度是它加上留白、间隔和右侧面板；没报时回到清单的宽度', () => {
+  const manifest = JSON.parse(read('component.json')) as { panel: { width: number } };
+  // 清单的宽度下键区占 1018 像素
+  assert.deepEqual([PAD, GAP, SIDE, panelWidth(1018), panelWidth(552)], [16, 10, 340, manifest.panel.width, 934]);
+  assert.deepEqual(FRAME_STYLE, { '--shell-pad': '16px', '--shell-gap': '10px', '--shell-side': '340px' });
+  const vue = read('src', 'Shell.vue');
+  assert.match(vue, /const layoutWidth = computed\(\(\) => layout\.value\?\.preferred\?\.width\);/);
+  assert.match(vue, /watchEffect\(\(\) => ctx\.panel\.resize\(layoutWidth\.value === undefined \? undefined : panelWidth\(layoutWidth\.value\)\)\);/);
+  assert.match(vue, /<div class="shell" :style="FRAME_STYLE">/);
+  assert.match(vue, /<div data-slot="layout" class="layout" :style="layoutWidth === undefined \? undefined : \{ flex: '0 0 auto', width: `\$\{layoutWidth\}px` \}">/);
+  // 样式里的留白、间隔、右侧面板的宽都用变量，不另写数
+  const style = /<style scoped>([\s\S]*)<\/style>/.exec(vue)?.[1] ?? assert.fail('Shell.vue 里没有样式');
+  assert.match(style, /\.shell \{[^}]*padding: var\(--shell-pad\);[^}]*gap: var\(--shell-gap\);/);
+  assert.match(style, /\.bottom \{[^}]*gap: var\(--shell-gap\);/);
+  assert.match(style, /\.side \{\s*width: var\(--shell-side\);/);
 });
 
 test('经典外壳的缺件提示：三个插槽、五种界面语言都有文字，互不相同', () => {

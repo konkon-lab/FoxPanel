@@ -1,15 +1,16 @@
 // 面板页面宿主：一块面板一页。向宿主取这一页的计划和外观，建 Cordis 根上下文和宿主服务(i18n、overlay)，
 // 加载服务组件的页面部分、根组件(铺满整页)，把各插槽的部件挂进根组件里带 data-slot 的元素(元素出现了才挂)；弹层容器在根组件之上。
 // 能滚动的区域按住拖动就滚(drag-scroll.ts)。计划变了由宿主让整页重载；深色和界面语言变了只换外观，不重载。
+// 部件可以报自己想要的大小(ctx.slot.prefer)，根组件看了决定要不要改这一页的宽高(ctx.panel.resize)。
 
 import { Context, type Plugin } from 'cordis';
-import { reactive, ref, watchEffect } from 'vue';
-import type { I18nService, OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, SlotService } from '@konkon-lab/foxpanel-sdk';
+import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
+import type { I18nService, OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize, SlotService } from '@konkon-lab/foxpanel-sdk';
 import { textOf } from '../shared/manifest.ts';
 import type { PageComponent, PageLook, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
-import { markFailed, mountParts, type PartMount } from './parts.ts';
+import { markFailed, mountParts, partSize, type PartMount } from './parts.ts';
 import { fox, loadPlugin, watchWaiting } from './services.ts';
 import './style.css';
 
@@ -53,9 +54,13 @@ const overlayService: OverlayService = {
   },
 };
 
-function slotService(el: HTMLElement): SlotService {
+// preferred = 这个部件报的大小记在哪(不占插槽的组件没有，报了也不记)
+function slotService(el: HTMLElement, preferred?: ShallowRef<PartSize | null>): SlotService {
   return {
     el,
+    prefer(size) {
+      if (preferred) preferred.value = partSize(size);
+    },
     mount(render) {
       const cleanup = render(el);
       return () => {
@@ -90,8 +95,15 @@ async function start(plan: PanelPlan): Promise<void> {
     link.href = plan.skin;
     document.head.append(link);
   }
-  rootEl.style.width = `${plan.size.width}px`;
-  rootEl.style.height = `${plan.size.height}px`;
+  // 这一页的宽高：根元素跟着它；要改时请宿主改，宿主回的是改成的宽高
+  const size = reactive({ ...plan.size });
+  watchEffect(() => {
+    rootEl.style.width = `${size.width}px`;
+    rootEl.style.height = `${size.height}px`;
+  });
+  const resize = (width?: number, height?: number): void => {
+    void fox.resize(width ?? null, height ?? null).then(next => { Object.assign(size, next); });
+  };
   // 显示在普通窗口里时页面底下垫棋盘格，看得出哪里是透明的
   document.documentElement.classList.toggle('fox-preview', plan.preview);
   if (plan.sound) installClick();
@@ -100,21 +112,28 @@ async function start(plan: PanelPlan): Promise<void> {
   // 各插槽的部件和它们的元素：根组件加载之前就建好，根组件一开始就看得到有哪些部件
   const parts: Record<string, PanelPart[]> = {};
   const mounts: PartMount<HTMLElement>[] = [];
+  const preferred = new Map<HTMLElement, ShallowRef<PartSize | null>>();
   for (const [slot, list] of Object.entries(plan.parts)) {
     parts[slot] = list.map(component => {
       const el = document.createElement('div');
       el.className = `fox-part fox-${component.kind}`;
       el.dataset['component'] = component.id;
       mounts.push({ slot, el, component, loaded: false });
-      return { id: component.id, kind: component.kind, get name() { return i18nService.text(component.name); }, ...(component.icon ? { icon: component.icon } : {}), el };
+      const wants = shallowRef<PartSize | null>(null);
+      preferred.set(el, wants);
+      return {
+        id: component.id, kind: component.kind, get name() { return i18nService.text(component.name); }, ...(component.icon ? { icon: component.icon } : {}), el,
+        get preferred() { return wants.value; },
+      };
     });
   }
   // 各插槽这一刻用哪个部件：这一页的组件说(ctx.panel.select)，根组件读了决定显示哪个
   const selected = reactive<Record<string, string | null>>({});
   const panelService: PanelPageService = {
     id: plan.id,
-    width: plan.size.width,
-    height: plan.size.height,
+    get width() { return size.width; },
+    get height() { return size.height; },
+    resize,
     get dark() { return look.dark; },
     setDark: on => fox.setDark(on === true),
     get visible() { return visible.value; },
@@ -130,7 +149,7 @@ async function start(plan: PanelPlan): Promise<void> {
   root.provide('overlay', overlayService);
   // 加载一个组件，el 是它的元素(ctx.slot)；失败时在 el 里放标记
   const load = (c: PageComponent, el: HTMLElement): Promise<void> => (
-    loadPlugin(root, c, { slot: slotService(el), panel: panelService }, 'layout' in c ? layoutPlugin(c.id, c.layout) : undefined).catch(() => failed(el, c))
+    loadPlugin(root, c, { slot: slotService(el, preferred.get(el)), panel: panelService }, 'layout' in c ? layoutPlugin(c.id, c.layout) : undefined).catch(() => failed(el, c))
   );
   // 服务组件的页面部分：不占插槽，排在根组件和部件前面加载(别的组件用 inject 等它们)
   for (const c of plan.services) void load(c, document.createElement('div'));
