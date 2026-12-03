@@ -163,7 +163,9 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | `components/layout-d68` | `layout` | D68 布局，只有 `layout.json`(五行)，`requires: ["keys"]` |
 | `components/side-quick` | `sidepage` | 快捷设置 |
 | `components/side-numpad` | `sidepage` | 小键盘 |
+| `components/layout-t9` | `layout` | 九宫格键盘：没有布局文件，页面代码 `src/page.ts` 自己画键，`provides: ["t9-keys"]`，`requires: ["keyboard", "keys"]` |
 | `components/side-symbols` | `sidepage` | 特殊符号 |
+| `components/side-phrases` | `sidepage` | 常用语，带设置 |
 | `components/button-paste` | `sidebutton` | 粘贴 |
 | `components/button-theme` | `sidebutton` | 日夜切换 |
 
@@ -268,10 +270,19 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | 快捷设置 | 三个开关：输入状态展示(`showTyping`)、自动送出(`autoSend`)、PIN 消息(`pinMessage`)，各发一个 `settings` 操作；「发送到」列出装着的发送目标，点一下开关它的组件(一个都没装时不显示)；底部是「清除聊天气泡」(`clearOutputs`) |
 | 小键盘 | 数字和 `=` `/` `*` `-` `+` `.` 直接插入(`text`)；Enter 发回车键 |
 | 特殊符号 | 30 个聊天常用符号，点一下插入 |
+| 常用语 | 设置 `phrases`(表格，每行一句)里的各句各一个按钮，点一下插入(`text`)；设置 `send` 开着时接着发送(`send`)。这一列能滚动，按钮在 click 时才插入 |
 | 粘贴 | 发 `paste` |
 | 日夜切换 | 读 `ctx.panel.dark`，按一下调 `ctx.panel.setDark`：全部面板一起换深色 / 浅色。它不用 `kb`，输入法关着时也在 |
 
-各项设置的作用见 [输入法](input-method.md) 的「键盘设置」。带设置的侧栏页示例在 `examples/side-phrases/`。
+各项设置的作用见 [输入法](input-method.md) 的「键盘设置」。
+
+九宫格键盘(`components/layout-t9`)的键区：
+
+- 中间三行三列是分词键和八个字母键，右上角印数字；字母键发这一组的第一个字母(`ABC` 发 `KeyA`，`DEF` 发 `KeyD`……)，分词键只在输入中才发。
+- 左边一列是「，。？！」，直接插入；右边一列是退格(按住连发)、重输(输入中发 Delete，丢掉没打完的输入串)、0。
+- 最下面一行：语言键、`123`(数字页的开关：开着时中间九个键是 1–9，直接插入)、空格、模式键、回车。语言键按下交给按键渲染服务(`ctx.keys.langKey`)，和全键盘上的一个行为。
+- 键区是公共的 `.card`，每个键是公共的 `.key`，底色、圆角、按下的样子跟着皮肤和深色；页面代码只管排布和字。
+- 键区的宽高比是固定的(宽 167、高 100)：按插槽的高度算出宽度，用 `ctx.slot.prefer` 报给外壳，键盘面板收到正好放下它的宽度。键位在 `src/page.ts` 开头的 `MAIN`(中间九个键)和 `PUNCT`(标点列)。
 
 ## 媒体页面
 

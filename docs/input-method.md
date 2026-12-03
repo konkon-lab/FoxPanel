@@ -149,9 +149,9 @@ rime 跑在组件进程里的一个工作线程(`worker.ts`)，独占 librime �
 | 其余 | 交给 rime：方案用模式的 `schema`，没写用语言的；选方案后设模式的 `switches` |
 | 模式写了 `output` | 交给 rime，但不出候选，上屏的是输入串(假名) |
 
-每种语言在清单的 `requires` 里写它用的键盘布局的名字(预装的四种都是全键盘 `full-keys`)。输入法从应用信息里看在用的布局组件各提供什么名字(`imepack.ts` 的 `layoutOf`)：提供这个名字的布局里组件顺序最前的那个，就是这种语言的布局，记在语言包的 `layout`(布局组件的 id)上；一个都对不上的语言不进语言列表，记一行错误 `<id> skipped: no keyboard layout in requires`(同一种语言只记一次)。输入法的页面部分(`page.ts`)把当前语言的 `layout` 告诉面板(`ctx.panel.select('layout', id)`)，外壳照它显示键区；所以切语言时键区跟着换，布局组件自己不用知道语言。
+每种语言在清单的 `requires` 里写它用的键盘布局的名字(预装的拼音、英文、日文、韩文是全键盘 `full-keys`，九宫格拼音是 `t9-keys`)。输入法从应用信息里看在用的布局组件各提供什么名字(`imepack.ts` 的 `layoutOf`)：提供这个名字的布局里组件顺序最前的那个，就是这种语言的布局，记在语言包的 `layout`(布局组件的 id)上；一个都对不上的语言不进语言列表，记一行错误 `<id> skipped: no keyboard layout in requires`(同一种语言只记一次)。输入法的页面部分(`page.ts`)把当前语言的 `layout` 告诉面板(`ctx.panel.select('layout', id)`)，外壳照它显示键区；所以切语言时键区跟着换，布局组件自己不用知道语言。
 
-预装的四种语言：
+预装的五种语言：
 
 | 组件 | 方案 | 模式 |
 |---|---|---|
@@ -159,8 +159,16 @@ rime 跑在组件进程里的一个工作线程(`worker.ts`)，独占 librime �
 | `components/lang-en` English | `easy_en`，`latin` | 单词、字母(`direct`) |
 | `components/lang-ja` ローマ字 | `jaroomaji`，`enter: rime` | 漢字、ひらがな(`output: composition`)、カタカナ(`output: katakana`) |
 | `components/lang-ko` 두벌식 | `engine: hangul` | 한글、한자(模式 id `hanja`) |
+| `components/lang-t9` 九宫格拼音 | `t9_pinyin`，`enter: rime` | 简体、繁体(开关 `zh_simp_s2t`) |
 
-自带方案文件的示例在 `examples/lang-xiaohe/`(小鹤双拼，词库用内置的四叶草拼音)和 `examples/lang-t9/`(九宫格拼音：拼写规则把每个字母换成它所在那个键的第一个字母，`rime/lua/` 里的 Lua 过滤器把输入串显示成首选的拼音，输入中的回车交给方案上屏首选、Delete 丢掉输入串；清单写 `requires: ["t9-keys"]`，用的是 `examples/layout-t9/` 的九宫格布局)。
+九宫格拼音自带方案文件 `rime/t9_pinyin.schema.yaml` 和 Lua 过滤器 `rime/lua/t9_pinyin.lua`，词库用内置的四叶草拼音，用户词库和拼音是同一个：
+
+- 八个字母键各管三四个字母(`abc` `def` `ghi` `jkl` `mno` `pqrs` `tuv` `wxyz`)，按下发这一组的第一个字母。方案的拼写规则把全拼的每个字母换成它那一组的第一个字母，所以按 `mg gam` 出「你好」；只打声母也出词。
+- 输入串显示首选的拼音(`ni hao`)：方案让候选的注释带读音，Lua 过滤器按它把每个音节按下的键换成读音里对应的字母。
+- 输入中：空格、回车上屏首选(回车交给方案)；`'` 分开音节(`xi'an`)；Delete 丢掉输入串；`,` `.` `?` `!` 上屏首选，后面跟全角的标点。
+- 清单写 `requires: ["t9-keys"]`，用的是 `components/layout-t9` 的九宫格键盘；字母的分组在方案 `speller/algebra` 的最后一条 `xlit` 和 `speller/alphabet` 里，要和九宫格键盘的字母键发的键位对得上(`test/t9.test.ts` 检查)。
+
+自带方案文件的示例在 `examples/lang-xiaohe/`(小鹤双拼，词库用内置的四叶草拼音)。
 
 ## 按键处理
 

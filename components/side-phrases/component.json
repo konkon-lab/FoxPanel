@@ -9,8 +9,11 @@
     "ko": "자주 쓰는 말"
   },
   "description": {
-    "zh-Hans": "点击即可插入一条常用语；可在组件设置中编辑",
-    "en": "Tap to insert a saved phrase; edit them in the component settings"
+    "zh-Hans": "点击即可插入一条常用语，可在组件设置中编辑",
+    "zh-Hant": "點擊即可插入一則常用語，可在元件設定中編輯",
+    "ja": "タップして定型文を挿入します。コンポーネントの設定で編集できます",
+    "en": "Tap to insert a saved phrase; edit them in the component settings",
+    "ko": "눌러서 자주 쓰는 말을 입력합니다. 컴포넌트 설정에서 편집할 수 있습니다"
   },
   "version": "1.1.1",
   "author": "yanuo",
@@ -33,7 +36,10 @@
               "meta": {
                 "description": {
                   "zh-Hans": "文字",
-                  "en": "Text"
+                  "zh-Hant": "文字",
+                  "ja": "テキスト",
+                  "en": "Text",
+                  "ko": "텍스트"
                 }
               }
             }
@@ -74,7 +80,10 @@
         "meta": {
           "description": {
             "zh-Hans": "插入后直接发送",
-            "en": "Send right away"
+            "zh-Hant": "插入後直接傳送",
+            "ja": "挿入後すぐに送信",
+            "en": "Send right after inserting",
+            "ko": "입력 후 바로 전송"
           },
           "default": false
         }

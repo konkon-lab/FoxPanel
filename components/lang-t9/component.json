@@ -2,7 +2,7 @@
   "id": "yanuo.lang-t9",
   "kind": "lang",
   "name": "九宫格拼音",
-  "description": { "zh-Hans": "九宫格拼音，词库用四叶草拼音的；输入串显示首选的拼音。配九宫格键盘布局使用", "en": "Nine-key pinyin using the Clover dictionary; use it with the nine-key layout" },
+  "description": { "zh-Hans": "九宫格拼音语言包，配合九宫格键盘使用", "zh-Hant": "九宮格拼音語言包，搭配九宮格鍵盤使用", "ja": "9キーピンイン入力の言語パック。9キーキーボードと併せて使用します", "en": "Nine-key pinyin language pack; used with the nine-key keyboard", "ko": "9키 병음 입력 언어 팩. 9키 키보드와 함께 사용합니다" },
   "version": "1.0.0",
   "author": "yanuo",
   "license": "MIT",

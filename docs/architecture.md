@@ -39,9 +39,9 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 | 分组 | 预装组件 | 做什么 |
 |---|---|---|
-| basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局 |
-| sidebar | `side-quick`、`side-numpad`、`side-symbols`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号)和侧栏按钮(粘贴、日夜切换) |
-| lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko` | 拼音、英文、日文、韩文 |
+| basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68`、`layout-t9` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局、九宫格键盘 |
+| sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
+| lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9` | 拼音、英文、日文、韩文、九宫格拼音 |
 | service | `ime`、`steamvr`、`osc`、`usage`、`aliyun`、`deepseek`、`telemetry` | 输入法和键盘流程、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、百炼密钥、DeepSeek 密钥、在线统计(见 [在线统计](telemetry.md)) |
 | output | `chatbox`、`tts`、`asr`、`mt`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek` | VRChat 聊天框，语音合成、语音输入、翻译，百炼和 DeepSeek 的合成服务、识别服务、翻译服务 |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
@@ -200,7 +200,8 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | 服务 | 提供者 | 在哪里 | 谁在用 |
 |---|---|---|---|
 | `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `requires: ["keys"]`，宿主把它包成等 `keys` 的插件) |
-| `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的取组件顺序最前的 | 预装的四种语言(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
+| `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的取组件顺序最前的 | 预装的拼音、英文、日文、韩文四种语言(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
+| `t9-keys` | `yanuo.layout-t9` | 没有服务对象：布局名(九宫格)。页面代码自己画键 | 预装的九宫格拼音(`requires`) |
 | `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮(`requires`，在页面里 `inject: ['kb']`)；语音输入(`uses`，在组件进程里 `ctx.relay.use('keyboard')`) |
 | `output` | `yanuo.chatbox`、`yanuo.tts` | 远程服务：发送目标，登记了的同时都在用 | 输入法组件(`uses`，`ctx.relay.every('output')`) |
 | `dictation` | `yanuo.asr` | 远程服务：语音输入，组件顺序最前的在用的那个生效；语音输入组件在选中的识别服务接上时才登记 | 输入法组件(`uses`) |

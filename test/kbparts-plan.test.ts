@@ -70,7 +70,8 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
     assert.ok(m.requires?.includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
   }
   assert.deepEqual(using.sort(), [
-    'yanuo.button-paste', 'yanuo.candidates', 'yanuo.keys', 'yanuo.side-numpad', 'yanuo.side-quick', 'yanuo.side-symbols', 'yanuo.textfield',
+    'yanuo.button-paste', 'yanuo.candidates', 'yanuo.keys', 'yanuo.layout-t9', 'yanuo.side-numpad', 'yanuo.side-phrases', 'yanuo.side-quick', 'yanuo.side-symbols',
+    'yanuo.textfield',
   ]);
   const theme = manifestIn(preinstalled.get('yanuo.button-theme') ?? assert.fail('预装列表里没有日夜切换'));
   assert.deepEqual([theme.requires, theme.uses], [undefined, undefined]);
@@ -86,7 +87,6 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
     if (!fs.existsSync(path.join(dir, 'component.json')) || !usesKb(dir)) continue;
     assert.ok(manifestIn(dir).requires?.includes('keyboard'), `示例 ${name} 用了 kb，清单里没有 requires keyboard`);
   }
-  assert.ok(usesKb(path.join(ROOT, 'examples', 'side-phrases')));
 });
 
 test('键盘面板里的组件：只有布局 JSON 的布局经按键渲染用 kb，清单要 keys，keys 要 keyboard', () => {
@@ -120,11 +120,11 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   assert.deepEqual(Object.fromEntries(Object.entries(plan.parts).map(([slot, list]) => [slot, list.map(c => c.id)])), {
     candidates: ['yanuo.candidates'],
     textfield: ['yanuo.textfield'],
-    layout: ['yanuo.layout-d68'],
-    sidepage: ['yanuo.side-quick', 'yanuo.side-numpad', 'yanuo.side-symbols'],
+    layout: ['yanuo.layout-d68', 'yanuo.layout-t9'],
+    sidepage: ['yanuo.side-quick', 'yanuo.side-numpad', 'yanuo.side-symbols', 'yanuo.side-phrases'],
     sidebutton: ['yanuo.button-paste', 'yanuo.button-theme'],
   });
-  // 部件的类别就是插槽名；预装的键盘布局只有布局 JSON，别的部件都有入口
+  // 部件的类别就是插槽名；预装的 D68 只有布局 JSON，别的部件(九宫格键盘自己画键)都有入口
   for (const [slot, list] of Object.entries(plan.parts)) {
     for (const c of list) {
       assert.equal(c.kind, slot, c.id);

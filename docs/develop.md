@@ -52,7 +52,7 @@ PowerShell 和 cmd 里设的变量在这个终端里一直有效：要真的进 
 - 清单写错时组件出现在组件页的「加载失败」分组里，带上原因。
 - 面板的页面加载失败或它的进程崩了，原因显示在组件页这个组件上；插件在等的服务一直没有时，5 秒后运行日志里有一行 `waiting for service: <服务名>`。
 
-写 TypeScript 的话，装上类型包：`npm i -D @konkon-lab/foxpanel-sdk cordis@4.0.0-rc.12`(写主窗口组件再加 `vue`)；也可以用源码 `npm run build:sdk` 生成的 `release/sdk/`，见 [SDK](sdk.md#类型)。纯 JS 也完全可以，例子里的 `side-phrases`、`output-discord` 就是。
+写 TypeScript 的话，装上类型包：`npm i -D @konkon-lab/foxpanel-sdk cordis@4.0.0-rc.12`(写主窗口组件再加 `vue`)；也可以用源码 `npm run build:sdk` 生成的 `release/sdk/`，见 [SDK](sdk.md#类型)。纯 JS 也完全可以，例子里的 `panel-clock`、`output-discord` 就是。
 
 ## 一、数据组件：一套皮肤
 
@@ -200,7 +200,7 @@ export default {
 - 用宿主的 `.card`、`.key`、`.icon-btn` 类和颜色变量，换皮肤会跟着变。
 - 要用 Vue 直接 `import { createApp } from 'vue'`(宿主共享)；别的框架或库自己打包进 `page.js`。
 - `config` 是设置的当前值，用户在组件页改了设置，键盘面板重载，插件重新拿到新值。
-- 带设置的侧栏页示例在 [`examples/side-phrases/`](../examples/side-phrases)。
+- 带设置的侧栏页可以看预装的常用语 [`components/side-phrases/`](../components/side-phrases)(页面代码 `src/page.ts` 是 TypeScript，构建成清单里写的 `page.js`)。
 
 ## 四、主进程组件：一个发送目标
 

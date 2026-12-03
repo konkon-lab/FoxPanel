@@ -7,12 +7,13 @@ import { nextTick, reactive } from 'vue';
 import { parseIme, schemasOf } from '../components/ime/src/imepack.ts';
 import { parseManifest, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
 
-// 九宫格示例(examples/lang-t9、examples/layout-t9)：语言的 ime 字段和它带的 rime 文件；布局的清单和页面代码
+// 九宫格(components/lang-t9、components/layout-t9)：语言的 ime 字段和它带的 rime 文件；布局的清单和页面代码
 // (用假的元素和假的上下文跑：每个键发什么、数字页、语言键和模式键、退格连发、报给根组件的宽度、卸载)；页面的字母键和方案的字母分组对得上。
 
-const EXAMPLES = path.resolve(import.meta.dirname, '..', 'examples');
-const LANG = path.join(EXAMPLES, 'lang-t9');
-const LAYOUT = path.join(EXAMPLES, 'layout-t9');
+const COMPONENTS = path.resolve(import.meta.dirname, '..', 'components');
+const LANG = path.join(COMPONENTS, 'lang-t9');
+const LAYOUT = path.join(COMPONENTS, 'layout-t9');
+const PAGE = path.join(LAYOUT, 'src', 'page.ts');   // 布局的页面代码(构建成清单里写的 page.js)
 const SCHEMA = 't9_pinyin';
 
 function manifestIn(dir: string): Manifest {
@@ -166,7 +167,7 @@ interface Board {
 }
 
 async function mountBoard(packs: FakePack[], lang: string): Promise<Board> {
-  const mod = await import(pathToFileURL(path.join(LAYOUT, 'page.js')).href) as { default: Plugin };
+  const mod = await import(pathToFileURL(PAGE).href) as { default: Plugin };
   const doc = new FakeDocument();
   Object.assign(globalThis, { document: doc, ResizeObserver: FakeResizeObserver });
   const slot = new FakeElement('div');
@@ -245,9 +246,9 @@ test('九宫格键盘的清单：layout 类别，只有页面入口、没有布�
   assert.deepEqual([m.id, m.kind, m.page, m.layout, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, ['t9-keys'], ['keyboard', 'keys']]);
   // 九宫格拼音依赖的就是它提供的布局名
   assert.deepEqual(manifestIn(LANG).requires, m.provides);
-  assert.ok(fs.existsSync(path.join(LAYOUT, 'page.js')));
+  assert.ok(fs.existsSync(PAGE));
   const b = await mountBoard([PINYIN, T9], T9.id);
-  const mod = await import(pathToFileURL(path.join(LAYOUT, 'page.js')).href) as { default: Plugin };
+  const mod = await import(pathToFileURL(PAGE).href) as { default: Plugin };
   assert.deepEqual([mod.default.name, mod.default.inject], ['yanuo.layout-t9', ['kb', 'i18n', 'keys']]);
   b.dispose();
 });

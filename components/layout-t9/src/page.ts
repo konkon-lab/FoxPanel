@@ -1,16 +1,16 @@
 // 九宫格键盘：自己画键的布局组件。中间三行三列是分词键和八个字母键，左边一列四个标点，右边一列退格、重输、0，
 // 最下面一行是语言键、数字页的开关、空格、模式键、回车。配色用面板公共的 .card 和 .key(和全键盘一样，跟着皮肤和深色)。
 // 键区的宽高比是固定的：按插槽的高度算出宽度报给根组件(ctx.slot.prefer)，根组件不理时在插槽里居中。
-// 纯 JS，不用构建。
 
 import { watchEffect } from 'vue';
+import type { KeyboardAction, KeyCode, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
 
 const REPEAT_DELAY_MS = 420;   // 退格按住这么久开始连发
 const REPEAT_EVERY_MS = 55;    // 连发的间隔
 const BOARD_WIDTH = 167;       // 键区的宽(高是 100 时)
 
 // 中间九个键：[键上的字, 右上角的数字, 发给输入法的键位]
-const MAIN = [
+const MAIN: readonly (readonly [label: string, digit: string, code: KeyCode])[] = [
   ['分词', '1', 'Quote'], ['ABC', '2', 'KeyA'], ['DEF', '3', 'KeyD'],
   ['GHI', '4', 'KeyG'], ['JKL', '5', 'KeyJ'], ['MNO', '6', 'KeyM'],
   ['PQRS', '7', 'KeyP'], ['TUV', '8', 'KeyT'], ['WXYZ', '9', 'KeyW'],
@@ -25,7 +25,7 @@ const TEXT = {
   enter: { 'zh-Hans': '回车', 'zh-Hant': 'Enter', ja: 'Enter', en: 'Enter', ko: 'Enter' },
   lang: { 'zh-Hans': '切换语言', 'zh-Hant': '切換語言', ja: '言語を切り替え', en: 'Switch language', ko: '언어 전환' },
   mode: { 'zh-Hans': '切换模式', 'zh-Hant': '切換模式', ja: 'モードを切り替え', en: 'Switch mode', ko: '모드 전환' },
-};
+} satisfies Record<string, Text>;
 
 const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7z"/><path d="m12 9 6 6m0-6-6 6"/></svg>';
 const ENTER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="m9 11-4 4 4 4"/></svg>';
@@ -124,7 +124,8 @@ const CSS = `
 }
 `;
 
-function make(tag, className, text) {
+// 建一个元素：类名和文字可以不给
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (className) e.className = className;
   if (text !== undefined) e.textContent = text;
@@ -134,34 +135,34 @@ function make(tag, className, text) {
 export default {
   name: 'yanuo.layout-t9',
   inject: ['kb', 'i18n', 'keys'],
-  apply(ctx) {
+  apply(ctx: PageContext) {
     const kb = ctx.kb;
-    const act = a => kb.act(a);
-    const typeKey = code => act({ kind: 'key', code, shift: false });
-    const insert = text => act({ kind: 'text', text });
+    const act = (a: KeyboardAction): void => kb.act(a);
+    const typeKey = (code: KeyCode): void => act({ kind: 'key', code, shift: false });
+    const insert = (text: string): void => act({ kind: 'text', text });
 
     ctx.effect(() => ctx.slot.mount(el => {
       // 按住连发：按下时做一次，按住超过 REPEAT_DELAY_MS 后每 REPEAT_EVERY_MS 再做一次，松开或移出键区时停
-      let delay;
-      let every;
-      const release = () => {
+      let delay: ReturnType<typeof setTimeout> | undefined;
+      let every: ReturnType<typeof setInterval> | undefined;
+      const release = (): void => {
         clearTimeout(delay);
         clearInterval(every);
       };
-      const hold = press => {
+      const hold = (press: () => void): void => {
         release();
         press();
         delay = setTimeout(() => { every = setInterval(press, REPEAT_EVERY_MS); }, REPEAT_DELAY_MS);
       };
       // 一个键：公共的 key 类给底色、圆角和按下的样子
-      const key = (className, press, text) => {
+      const key = (className: string, press: () => void, text?: string): HTMLButtonElement => {
         const b = make('button', `key t9-key ${className}`, text);
         b.type = 'button';
         b.addEventListener('mousedown', press);
         return b;
       };
       // 放到键区的第几行、第几列(从 1 数)
-      const at = (e, row, column) => {
+      const at = <E extends HTMLElement>(e: E, row: number, column: number): E => {
         e.style.gridArea = `${row} / ${column}`;
         return e;
       };
@@ -173,18 +174,20 @@ export default {
       // 数字页开着时中间九个键是 1–9，直接插入
       let digits = false;
       // 分词键只在输入中有用：没在输入时不发
-      const pressMain = code => { if (code !== 'Quote' || kb.state.composition) typeKey(code); };
+      const pressMain = (code: KeyCode): void => { if (code !== 'Quote' || kb.state.composition) typeKey(code); };
+      // 中间九个键：键、键上的字、右上角的数字
       const main = MAIN.map(([label, digit, code], i) => {
-        const b = at(key('t9-letter', () => (digits ? insert(digit) : pressMain(code))), Math.floor(i / 3) + 1, i % 3 + 2);
-        b.append(make('span', 't9-label', label), make('span', 't9-digit', digit));
-        return b;
+        const button = at(key('t9-letter', () => (digits ? insert(digit) : pressMain(code))), Math.floor(i / 3) + 1, i % 3 + 2);
+        const text = make('span', 't9-label', label);
+        const corner = make('span', 't9-digit', digit);
+        button.append(text, corner);
+        return { button, text, corner, label, digit };
       });
-      const drawMain = () => {
-        MAIN.forEach(([label, digit], i) => {
-          const [text, corner] = main[i].children;
-          text.textContent = digits ? digit : label;
-          corner.hidden = digits;
-        });
+      const drawMain = (): void => {
+        for (const k of main) {
+          k.text.textContent = digits ? k.digit : k.label;
+          k.corner.hidden = digits;
+        }
         page.textContent = digits ? '返回' : '123';
         page.className = `key t9-key t9-page${digits ? ' on' : ''}`;
         page.ariaPressed = String(digits);
@@ -200,7 +203,7 @@ export default {
       const zero = at(key('t9-zero', () => insert('0'), '0'), 3, 5);
 
       // 语言键和全键盘的一个行为(按键渲染服务)：两种语言时换成另一种，多于两种时从它上方弹出语言面板
-      const lang = key('t9-lang', () => ctx.keys.langKey(lang));
+      const lang: HTMLButtonElement = key('t9-lang', () => ctx.keys.langKey(lang));
       const page = key('t9-page', () => {
         digits = !digits;
         drawMain();
@@ -216,7 +219,7 @@ export default {
       const bottom = make('div', 't9-bottom');
       bottom.append(lang, page, space, mode, enter);
 
-      board.append(punct, ...main, back, reset, zero, bottom);
+      board.append(punct, ...main.map(k => k.button), back, reset, zero, bottom);
       root.append(style, board);
       el.append(root);
       drawMain();
@@ -230,7 +233,7 @@ export default {
       sizer.observe(root);
 
       // 一串用 / 隔开的字，当前的那个加深
-      const pair = items => {
+      const pair = (items: readonly (readonly [text: string, current: boolean])[]): HTMLSpanElement => {
         const box = make('span', 't9-pair');
         items.forEach(([text, current], i) => {
           if (i) box.append('/');
@@ -243,9 +246,9 @@ export default {
         const { packs } = kb.state;
         const current = kb.pack;
         const shown = packs.length === 2 ? packs : [current];
-        lang.replaceChildren(pair(shown.map(p => [p.short, p.id === current.id])), ...(packs.length > 2 ? [make('small', '', '▴')] : []));
+        lang.replaceChildren(pair(shown.map(p => [p.short, p.id === current.id] as const)), ...(packs.length > 2 ? [make('small', '', '▴')] : []));
         lang.disabled = packs.length < 2;
-        mode.replaceChildren(pair(current.modes.map(m => [m.key ?? [...ctx.i18n.text(m.label)][0] ?? '', m.id === kb.mode.id])));
+        mode.replaceChildren(pair(current.modes.map(m => [m.key ?? [...ctx.i18n.text(m.label)][0] ?? '', m.id === kb.mode.id] as const)));
         mode.disabled = current.modes.length < 2;
         back.ariaLabel = ctx.i18n.text(TEXT.back);
         space.ariaLabel = ctx.i18n.text(TEXT.space);
