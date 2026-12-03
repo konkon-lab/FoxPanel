@@ -15,7 +15,7 @@
     "en": "Alibaba Cloud Bailian CosyVoice: reads the translation aloud when sending, played on the selected device",
     "ko": "Alibaba Cloud Bailian CosyVoice: 보낼 때 번역문을 읽어 주고 선택한 장치로 재생합니다"
   },
-  "version": "1.7.7",
+  "version": "1.7.8",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
@@ -23,6 +23,9 @@
   "page": "page.js",
   "requires": [
     "aliyun"
+  ],
+  "uses": [
+    "usage"
   ],
   "config": {
     "type": "object",

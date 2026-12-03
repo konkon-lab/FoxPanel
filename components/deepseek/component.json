@@ -1,0 +1,38 @@
+{
+  "id": "yanuo.deepseek",
+  "kind": "service",
+  "name": "DeepSeek",
+  "description": {
+    "zh-Hans": "本服务提供 DeepSeek 密钥封装能力",
+    "zh-Hant": "本服務提供 DeepSeek 金鑰封裝能力",
+    "ja": "他のコンポーネントに DeepSeek のキーを提供するサービス",
+    "en": "Wraps the DeepSeek key for other components",
+    "ko": "다른 컴포넌트에 DeepSeek 키를 제공하는 서비스"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "provides": [
+    "deepseek"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "apiKey": {
+        "type": "string",
+        "meta": {
+          "description": "API Key",
+          "hint": {
+            "zh-Hans": "DeepSeek 开放平台连接密钥",
+            "zh-Hant": "DeepSeek 開放平台連線金鑰",
+            "ja": "DeepSeek プラットフォームの接続キー",
+            "en": "Key for connecting to the DeepSeek platform",
+            "ko": "DeepSeek 플랫폼 연결 키"
+          },
+          "role": "secret",
+          "share": "deepseek"
+        }
+      }
+    }
+  }
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import type { ComponentRow, UsageBook, UsageTotal } from '@konkon-lab/foxpanel-sdk';
 import { locale, store, textOf } from './window-a-stub.ts';
-import { ledger, today } from '../components/aliyun/src/state.ts';
+import { ledger, today } from '../components/usage/src/state.ts';
 import { amount, money } from '../src/renderer/money.ts';
 import type { Locale } from '../src/shared/types.ts';
 
@@ -21,7 +21,7 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const load = () => import('../components/aliyun/src/cost.ts');
+const load = () => import('../components/usage/src/cost.ts');
 
 const total = (amount: Record<string, number>, calls: number, cost: number | null): UsageTotal => ({ amount, calls, cost });
 

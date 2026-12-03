@@ -2,7 +2,8 @@
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
-import { bailianAccount, NO_KEY, recordUsage } from '../../_bailian/account.ts';
+import { recordUsage } from '../../_shared/usage.ts';
+import { bailianAccount, NO_KEY } from '../../_bailian/account.ts';
 import { ttsCost } from '../../_bailian/pricing.ts';
 import { modelFor, synthesize, TTS_MAX_CHARS, type CustomVoice } from '../../_bailian/tts.ts';
 import { PLAY } from './channels.ts';

@@ -1,0 +1,175 @@
+{
+  "id": "yanuo.mt-deepseek",
+  "kind": "translator",
+  "name": {
+    "zh-Hans": "翻译(DeepSeek)",
+    "zh-Hant": "翻譯(DeepSeek)",
+    "ja": "翻訳(DeepSeek)",
+    "en": "Translation (DeepSeek)",
+    "ko": "번역(DeepSeek)"
+  },
+  "description": {
+    "zh-Hans": "DeepSeek 对话模型：发送前翻译为目标语言",
+    "zh-Hant": "DeepSeek 對話模型：傳送前翻譯為目標語言",
+    "ja": "DeepSeek チャットモデル：送信前に翻訳先の言語へ翻訳します",
+    "en": "DeepSeek chat models: translates into the target language before sending",
+    "ko": "DeepSeek 채팅 모델: 보내기 전에 대상 언어로 번역합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "requires": [
+    "deepseek"
+  ],
+  "uses": [
+    "usage"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "model": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "deepseek-flash",
+            "meta": {
+              "description": "deepseek-flash"
+            }
+          },
+          {
+            "type": "const",
+            "value": "deepseek-v4-pro",
+            "meta": {
+              "description": "deepseek-v4-pro"
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "翻译模型",
+            "zh-Hant": "翻譯模型",
+            "ja": "モデル",
+            "en": "Model",
+            "ko": "모델"
+          },
+          "default": "deepseek-flash",
+          "custom": true
+        }
+      },
+      "target": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "Japanese",
+            "meta": {
+              "description": "日语"
+            }
+          },
+          {
+            "type": "const",
+            "value": "English",
+            "meta": {
+              "description": "英语"
+            }
+          },
+          {
+            "type": "const",
+            "value": "Chinese",
+            "meta": {
+              "description": "中文"
+            }
+          },
+          {
+            "type": "const",
+            "value": "Korean",
+            "meta": {
+              "description": "韩语"
+            }
+          },
+          {
+            "type": "const",
+            "value": "Traditional Chinese",
+            "meta": {
+              "description": "繁体中文"
+            }
+          },
+          {
+            "type": "const",
+            "value": "Cantonese",
+            "meta": {
+              "description": "粤语"
+            }
+          },
+          {
+            "type": "const",
+            "value": "French",
+            "meta": {
+              "description": "法语"
+            }
+          },
+          {
+            "type": "const",
+            "value": "German",
+            "meta": {
+              "description": "德语"
+            }
+          },
+          {
+            "type": "const",
+            "value": "Spanish",
+            "meta": {
+              "description": "西班牙语"
+            }
+          },
+          {
+            "type": "const",
+            "value": "Russian",
+            "meta": {
+              "description": "俄语"
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "目标语言",
+            "zh-Hant": "目標語言",
+            "ja": "翻訳先",
+            "en": "Translate to",
+            "ko": "번역할 언어"
+          },
+          "default": "Japanese"
+        }
+      }
+    }
+  },
+  "usage": {
+    "currency": "CNY",
+    "units": {
+      "input": {
+        "zh-Hans": "输入 Token",
+        "zh-Hant": "輸入 Token",
+        "ja": "入力トークン",
+        "en": "input tokens",
+        "ko": "입력 토큰"
+      },
+      "output": {
+        "zh-Hans": "输出 Token",
+        "zh-Hant": "輸出 Token",
+        "ja": "出力トークン",
+        "en": "output tokens",
+        "ko": "출력 토큰"
+      },
+      "calls": {
+        "zh-Hans": "句",
+        "zh-Hant": "句",
+        "ja": "文",
+        "en": "sentences",
+        "ko": "문장"
+      }
+    }
+  }
+}

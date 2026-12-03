@@ -23,14 +23,19 @@
     "yanuo.ime",
     "yanuo.steamvr",
     "yanuo.osc",
+    "yanuo.usage",
     "yanuo.aliyun",
+    "yanuo.deepseek",
     "yanuo.telemetry"
   ] },
   { "group": "output", "ids": [
     "yanuo.chatbox",
     "yanuo.tts-bailian",
     "yanuo.asr-bailian",
-    "yanuo.mt-bailian"
+    "yanuo.mt-bailian",
+    "yanuo.tts-deepseek",
+    "yanuo.asr-deepseek",
+    "yanuo.mt-deepseek"
   ] },
   { "group": "console", "ids": [
     "yanuo.window-shell",

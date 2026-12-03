@@ -27,7 +27,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 | 部分 | 内容 | 源码 |
 |---|---|---|
-| 加载器 | 扫描和校验清单、预装同步、安装和卸载、开发文件夹监视；开关、顺序、按 `provides` / `requires` 解析依赖；把组件装进组件进程、面板页面、媒体页面、主窗口这几种运行环境，组件变了重载、进程崩了重启 | `src/main/components/`、`src/shared/manifest.ts` |
+| 加载器 | 扫描和校验清单、把预装组件装进组件项目、安装和卸载、开发文件夹监视；开关、顺序、按 `provides` / `requires` 解析依赖；把组件装进组件进程、面板页面、媒体页面、主窗口这几种运行环境，组件变了重载、进程崩了重启 | `src/main/components/`、`src/shared/manifest.ts` |
 | 配置的存取 | 读写 `config.json`；组件的设置按清单的 Schema 补默认值、校验、夹在范围内 | `src/main/settings.ts`、`src/main/components/settings.ts`、`src/shared/schema.ts` |
 | 安全边界 | 见「安全边界」 | `src/main/senders.ts`、`src/main/ipc.ts` |
 | 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给显示方)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts` |
@@ -35,15 +35,15 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 核心里没有输入法、没有键盘的页面、状态和操作、没有面板的摆放和布局、没有 OpenVR、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收(约定的类型在 `sdk/keyboard.ts`，核心的源码不引用它)；远程服务的状态和参数、布局 JSON、清单的 `ime` 字段这些内容核心只转交，格式由对应的组件校验。
 
-其余都是组件。预装的组件放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`；它们和别的组件用同一套接口，同样能关、能卸载。
+其余都是组件。预装组件源码放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`。它们各是一个 npm 包(`@konkon-lab/foxpanel-component-<文件夹名>`)，安装包里带一份，启动时装进数据文件夹的组件项目，之后和从市场装的包一样能关、能卸载、能在依赖管理页单独换版本(见 [组件管理](component-manager.md#预装组件))。
 
 | 分组 | 预装组件 | 做什么 |
 |---|---|---|
 | basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局 |
 | sidebar | `side-quick`、`side-numpad`、`side-symbols`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号)和侧栏按钮(粘贴、日夜切换) |
 | lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko` | 拼音、英文、日文、韩文 |
-| service | `ime`、`steamvr`、`osc`、`aliyun`、`telemetry` | 输入法和键盘流程、显示方(SteamVR 悬浮面板)、OSC 收发、百炼密钥和用量账本、在线统计(见 [在线统计](telemetry.md)) |
-| output | `chatbox`、`tts-bailian`、`asr-bailian`、`mt-bailian` | VRChat 聊天框、语音合成、听写、翻译 |
+| service | `ime`、`steamvr`、`osc`、`usage`、`aliyun`、`deepseek`、`telemetry` | 输入法和键盘流程、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、百炼密钥、DeepSeek 密钥、在线统计(见 [在线统计](telemetry.md)) |
+| output | `chatbox`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek` | VRChat 聊天框，百炼和 DeepSeek 的语音合成、听写、翻译 |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
 
 ## 组件的类别和形式
@@ -106,7 +106,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 2. 读 `config.json`(`src/main/settings.ts`)。设置了以管理员身份运行而这一份没有管理员权限时，以管理员身份另起一份并退出；用户拒绝 UAC 时以普通权限继续。
 3. 主题跟设置，给会话装上限制(权限白名单、取消下载)。
 4. 建好面板页面、组件管理、远程服务、应用信息、组件进程、更新这几部分并互相接上。
-5. 组件管理启动：同步预装组件、准备组件项目、扫描组件目录；按在用的组件算出面板目录。
+5. 组件管理启动：把预装组件装进组件项目(从源码运行时不装，直接读构建产物)、准备组件项目、扫描组件目录；按在用的组件算出面板目录。
 6. 注册 `fox://` 协议的处理，按当前的组件起组件进程和媒体页面。
 7. 注册 IPC，开主窗口。
 8. 每 2 秒把 CPU、内存和组件上报的状态栏项推给主窗口；开着自动检查更新时 10 秒后检查一次。
@@ -172,7 +172,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr-bailian/pcm`。
 - **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
 - **组件只从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)拿核心的东西**，不引用 `src/` 下的源码。
-- **`components/_shared/` 只放不懂业务的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具；百炼三个组件共用的接口代码在 `components/_bailian/`。它们在打包时内联进各组件。
+- **`components/_shared/` 只放不懂业务的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的播放和麦克风采集；百炼三个组件共用的接口代码在 `components/_bailian/`，DeepSeek 三个组件的在 `components/_deepseek/`。它们在打包时内联进各组件。
 
 Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进程、每个页面各有自己的根上下文)。跨运行环境用别的组件的功能走远程服务(`ctx.relay`)或核心的登记表(输出、听写、翻译)；同一个组件的几部分之间走自己的总线频道。同一块面板里的根组件、部件和服务组件的页面部分在同一个根上下文里，互相能 `inject`；不同面板的页面之间只能走远程服务。
 
@@ -186,7 +186,8 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、听写(可选)，见 [OSC 服务](osc.md) |
 | `aliyun` | `yanuo.aliyun` | 没有服务对象：设置和密钥并进使用方的 `ctx.config` | 百炼三个组件(`requires`) |
-| `usage` | `yanuo.aliyun` | 共用的组件进程(记账)、主窗口(账本) | 百炼三个组件记用量(`ctx.get('usage')`，没有提供者时不记)；组件详情的用量一节和仪表盘的费用卡片由阿里云组件自己放进插槽 |
+| `deepseek` | `yanuo.deepseek` | 没有服务对象：密钥并进使用方的 `ctx.config` | DeepSeek 三个组件(`requires`) |
+| `usage` | `yanuo.usage` | 共用的组件进程(记账)、主窗口(账本) | 百炼和 DeepSeek 的六个组件记用量(清单 `uses`，代码里 `ctx.get('usage')`，没有提供者时不记)；组件详情的用量一节和仪表盘的费用卡片由用量组件自己放进插槽 |
 | `telemetry` | `yanuo.telemetry` | 没有服务对象：组件自己按间隔发在线记录 | 没有 |
 | `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`) |
 | `settings` | `yanuo.window-settings` | 主窗口 | 往设置页登记配置的组件 |
@@ -222,11 +223,11 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | 路径 | 内容 | 谁写 |
 |---|---|---|
 | `config.json` | `{ "settings": { language, components, app, panels } }`：界面语言、组件的顺序、开关、设置和分组、应用设置、面板外观(`panels.dark`)。整份经临时文件替换保存；读不了时留一份 `config.json.bad` 并用默认设置 | 核心，`src/main/settings.ts` |
-| `components/` | 组件目录 `<id>/`；同时是 yarn 项目，从 npm 装的组件在 `node_modules/` | 核心，见 [组件管理](component-manager.md)、[组件市场](market.md) |
+| `components/` | 组件项目(yarn)：组件包(预装组件、从市场装的)在 `node_modules/`，zip 装的组件在 `<id>/` | 核心，见 [组件管理](component-manager.md)、[组件市场](market.md) |
 | `component-data/<id>.json` | 组件自己的数据(`ctx.storage`)。SteamVR 组件的面板布局在它的 `layout` 键里 | 核心 |
 | `secrets.json` | 加密的密钥 | 核心 |
 | `rime/` | rime 用户目录 | 输入法组件，见 [输入法](input-method.md) |
-| `usage.json` | 用量账本 | 阿里云组件，见 [用量和费用](usage.md) |
+| `usage.json` | 用量账本 | 用量组件，见 [用量和费用](usage.md) |
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 
 随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`resources/vr`(SteamVR 应用清单、按键绑定、指针贴图)。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
@@ -254,7 +255,7 @@ src/
 │   ├─ updater.ts        检查和安装更新
 │   ├─ dev.ts            只在这次运行加载的组件文件夹(开发用的显示方)
 │   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、
-│                        组件数据(storage)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts)、
+│                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts)、
 │                        npm 组件(yarn、market)
 ├─ component-host/     组件进程(入口 main.ts；owned.ts 记组件占用的东西；handles.ts 关掉没有组件收的面板帧的句柄)
 ├─ yarn-host/          跑 yarn 的进程
@@ -266,11 +267,12 @@ sdk/                   组件 SDK 的类型(@konkon-lab/foxpanel-sdk)：index.ts
 components/            预装组件
 ├─ preinstalled.json     预装列表、默认顺序、默认分组
 ├─ <名字>/               component.json，src/page.ts、window.ts、main.ts、worker.ts(各入口)
-├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄
-└─ _bailian/             百炼三个组件共用的代码
+├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的播放和麦克风采集
+├─ _bailian/             百炼三个组件共用的代码
+└─ _deepseek/            DeepSeek 三个组件共用的代码
 dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)，不进预装列表和安装包
 examples/              示例组件
-scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的版本检查
+scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
 resources/             程序图标、SteamVR 的清单和绑定
 vendor/                随程序带的输入法引擎和词库、OpenVR、yarn
 test/                  单元测试(node:test)

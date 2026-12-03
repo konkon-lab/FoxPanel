@@ -55,7 +55,7 @@ export default { name: 'me.user', inject: ['clock'], apply(ctx) { ctx.log(String
 ctx.inject(['osc'], sub => { sub.effect(() => sub.osc.on('/avatar/parameters/MuteSelf', v => { … })); });
 ```
 
-没有代码的服务组件(如阿里云)只提供设置：设置并进用它的组件的 `ctx.config`。
+没有代码的服务组件(如阿里云、DeepSeek)只提供设置：设置并进用它的组件的 `ctx.config`。
 
 服务对象只在提供它的那个运行环境里能 `inject`：共用的组件进程、每个独立的组件进程(`"process": "own"`)、每块面板的页面、媒体页面、主窗口各有自己的 Cordis 根上下文。面板页面里只加载这块面板的根组件、它插槽里的部件，和这些组件 `requires` 的服务里有 `page` 入口的提供者。独立进程里的组件 `inject` 不到共用进程里的服务(如 `osc`)。跨运行环境用别的组件的功能走远程服务(下一节)，或宿主的登记表(输出、听写、翻译)；同一个组件的几部分之间用 `ctx.bus`。
 
@@ -255,9 +255,9 @@ ctx.output.register({
 ctx.translator.register(async text => (await myApi(text)).translation);
 ```
 
-### ctx.usage(预装的阿里云组件提供)
+### ctx.usage(预装的用量组件提供)
 
-阿里云组件没开时没有这个服务，写 `ctx.get('usage')?.add(...)`。`add({ item, amount, cost? })`：记一笔用量(调用 AI 服务这类按量计费的组件用)。`item` 一般是模型名；`amount` 是各用量的数，单位在清单的 `usage.units` 里声明；`cost` 是这一笔的费用，按组件自己的价格表算，不知道价格时不写。阿里云组件按天、按项汇总(每笔自动加一次 `calls`)，自己往组件详情放「用量」一节(今天、最近 7 天、本月)、往仪表盘放费用卡片；账本的类型 `UsageBook` 在 SDK，主窗口组件要读账本时 `inject` 主窗口的 `usage` 服务。
+用量组件没开时没有这个服务，清单写 `uses: ["usage"]`，代码里写 `ctx.get('usage')?.add(...)`。`add({ item, amount, cost? })`：记一笔用量(调用 AI 服务这类按量计费的组件用)。`item` 一般是模型名；`amount` 是各用量的数，单位在清单的 `usage.units` 里声明；`cost` 是这一笔的费用，按组件自己的价格表算，不知道价格时不写。用量组件按天、按项汇总(每笔自动加一次 `calls`)，自己往组件详情放「用量」一节(今天、最近 7 天、本月)、往仪表盘放费用卡片；账本的类型 `UsageBook` 在 SDK，主窗口组件要读账本时 `inject` 主窗口的 `usage` 服务。
 
 ```js
 const { mp3, characters } = await synthesize(text);

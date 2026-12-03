@@ -15,7 +15,7 @@
     "en": "Alibaba Cloud Bailian Fun-ASR real-time recognition",
     "ko": "Alibaba Cloud Bailian Fun-ASR 실시간 인식"
   },
-  "version": "1.6.6",
+  "version": "1.6.7",
   "author": "yanuo",
   "license": "MIT",
   "main": "main.js",
@@ -24,7 +24,8 @@
     "aliyun"
   ],
   "uses": [
-    "keyboard"
+    "keyboard",
+    "usage"
   ],
   "config": {
     "type": "object",

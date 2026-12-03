@@ -2,7 +2,7 @@
 
 import crypto from 'node:crypto';
 import { isObject } from '../_shared/util.ts';
-import { ASR_FRAME_MS, ASR_SAMPLE_RATE } from './pcm.ts';
+import { ASR_FRAME_MS, ASR_SAMPLE_RATE } from '../_shared/pcm.ts';
 
 const RECONNECT_MS = 1000;                  // 断线后隔多久重连(毫秒)
 const MAX_FAILS = 5;                        // 连续未进入 task-started 达到此次数后放弃

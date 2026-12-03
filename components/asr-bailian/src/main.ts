@@ -3,21 +3,15 @@
 // 识别结果、听写结束、发送经远程服务 keyboard 交给输入法组件，是否在听写从它的状态里读。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
-import { bailianAccount, NO_KEY, recordUsage } from '../../_bailian/account.ts';
+import { followMute } from '../../_shared/follow-mute.ts';
+import { ASR_BYTES_PER_SEC, frameBytes } from '../../_shared/pcm.ts';
+import { recordUsage } from '../../_shared/usage.ts';
+import { bailianAccount, NO_KEY } from '../../_bailian/account.ts';
 import { AsrStream } from '../../_bailian/asr.ts';
-import { ASR_BYTES_PER_SEC } from '../../_bailian/pcm.ts';
 import { asrCost } from '../../_bailian/pricing.ts';
 import { MIC, MIC_ERROR, PCM } from './channels.ts';
 
-const MUTE = '/avatar/parameters/MuteSelf';   // VRChat 的静音状态(OSC 地址)：true / 1 = 静音
-const FLUSH_SEC = 10;                         // 识别时长累计到这么多秒记一次用量
-
-// 总线送来的一帧 → 字节；视图只取它自己的那一段。不是二进制数据时为 null
-function frameBytes(data: unknown): Uint8Array<ArrayBuffer> | null {
-  if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer);
-  return null;
-}
+const FLUSH_SEC = 10;   // 识别时长累计到这么多秒记一次用量
 
 export default {
   name: 'yanuo.asr-bailian',
@@ -93,16 +87,7 @@ export default {
       end();
     });
 
-    // 跟随 VRChat 静音键：有 osc 服务时才开；取消静音开始听写，静音停止(和按听写按钮一样)。键盘没有状态时不动
-    if (c['followMute'] !== false) {
-      ctx.inject(['osc'], inner => {
-        const sub = inner as MainContext;
-        sub.effect(() => sub.osc.on(MUTE, value => {
-          const muted = value === true || value === 1;
-          if (muted === kb.state?.dictating) kb.tell('act', { kind: 'dictate' });
-        }));
-      });
-    }
+    if (c['followMute'] !== false) followMute(ctx, kb);
     ctx.effect(() => halt);
   },
 };

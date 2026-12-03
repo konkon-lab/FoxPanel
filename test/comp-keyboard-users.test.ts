@@ -71,14 +71,16 @@ test('主进程组件：都不用上下文上的 kb 和 keyboard；用远程服�
     assert.ok(m.requires?.includes('keyboard') || m.uses?.includes('keyboard'), `${m.id} 用了远程服务 keyboard，清单的 requires 和 uses 里都没有它`);
   }
   assert.ok(checked >= 9);
-  assert.deepEqual(remote.sort(), ['yanuo.asr-bailian']);
+  assert.deepEqual(remote.sort(), ['yanuo.asr-bailian', 'yanuo.asr-deepseek']);
   assert.deepEqual(serving, [IME]);
 });
 
 test('主进程组件：听写没有输入法也能工作，清单写的是 uses，不是 requires；SteamVR 组件不用 keyboard，清单里两样都不写', () => {
-  const asr = manifestIn(path.join(ROOT, 'components', 'asr-bailian'));
-  assert.deepEqual(asr.uses, ['keyboard']);
-  assert.ok(!asr.requires?.includes('keyboard'));
+  for (const name of ['asr-bailian', 'asr-deepseek']) {
+    const asr = manifestIn(path.join(ROOT, 'components', name));
+    assert.deepEqual(asr.uses, ['keyboard', 'usage'], name);
+    assert.ok(!asr.requires?.includes('keyboard'), name);
+  }
   const vr = manifestIn(path.join(ROOT, 'components', 'steamvr'));
   assert.deepEqual([vr.uses, vr.requires, vr.provides], [undefined, undefined, ['panels']]);
 });

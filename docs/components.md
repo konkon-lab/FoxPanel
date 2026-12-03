@@ -55,7 +55,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `repository` `bugs` | | 存储库、问题反馈的网址(http / https)，组件详情里显示成按钮 |
 | `provides` | | 提供的服务名(小写字母、数字和 `-`)；只有 `service`、`window`、`layout` 组件能写，`service`、`layout` 组件必须写(布局写的是给语言依赖的布局名)。见「服务」 |
 | `requires` | | 必须有的服务名；没有在用的组件提供时这个组件不加载，主进程组件的 `ctx.config` 里会并进服务组件的设置和 secret(自己的同名项优先) |
-| `uses` | | 会用、但没有也能工作的远程服务名；任何类别都能写，不影响这个组件加不加载。页面里的组件写了才够得着这个远程服务 |
+| `uses` | | 会用、但没有也能工作的服务名；任何类别都能写，不影响这个组件加不加载。页面里的组件写了才够得着这个名字的远程服务 |
 | `usage` | | 记用量的组件：`{ "currency": "CNY", "units": { "chars": "字符", "calls": "句" } }`，主窗口按它显示用量和费用(`calls` 是宿主自动记的次数) |
 | `dashboard` | | 仪表盘上的快捷设置卡：`{ "title": 文案, "keys": [config 里的键], "area": "left" / "right", "order": 数字, "toggle": 开关说明, "link": true, "grow": true }`。组件关着时也显示(`toggle` 在标题旁放组件开关，`link` 放「前往设置」)，`grow` 撑满所在列的剩余高度；和插槽 `dashboard` 里的卡片按 `order` 一起排 |
 
@@ -77,7 +77,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `input` | 输入源 | `main` | 多个 |
 | `translator` | 翻译：发送前把原文翻成译文 | `main` | 一个，也可以都不用 |
 | `window` | 主窗口页面：侧栏入口和一整页(见 [主窗口](main-window.md)) | `page` | 多个，按顺序排 |
-| `service` | 服务：给声明 `requires` 的组件用。可以只有设置(比如阿里云的 API Key 和地址)；也可以带代码，用 `ctx.provide` 提供服务对象：`main` 在组件进程(如 OSC、用量)，`page` 在用到它的面板页面(如按键渲染)，`window` 在主窗口 | `provides` | 多个 |
+| `service` | 服务：给声明 `requires` 的组件用。可以只有设置(比如阿里云的 API Key 和地址、DeepSeek 的 API Key)；也可以带代码，用 `ctx.provide` 提供服务对象：`main` 在组件进程(如 OSC、用量)，`page` 在用到它的面板页面(如按键渲染)，`window` 在主窗口 | `provides` | 多个 |
 
 - `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 是部件类别：类别名就是插槽名，挂进清单 `panel.slots` 里写了这个名字的面板。一个插槽名在几块在用的面板里都写了时，这类部件只装进组件顺序最前的那一块。
 - 只有布局 JSON(没有 `page`)的布局组件由按键渲染组件来画，清单要写 `"requires": ["keys"]`。
@@ -135,10 +135,10 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 - `provides`：这个组件提供的服务。带代码的在同一个运行环境里用 `ctx.provide` 给出服务对象，跨进程、跨页面用的在主进程代码里用 `ctx.relay.serve` 登记成远程服务(见 [SDK](sdk.md#远程服务ctxrelay))。同名的远程服务有几个提供者在用时，组件顺序最前的那个生效。
 - `requires`：没有在用的提供者时，这个组件整个不算在用，哪个运行环境都不加载它。这一条沿着提供者传下去：提供者自己因为缺服务不算在用时，要它的组件也不算。组件页的详情里列出每个必需的服务有没有在用的提供者。
-- `uses`：只是声明会用，没有提供者时照常加载，代码里按服务不在的情况处理(远程服务的状态是 `null`)。
+- `uses`：只是声明会用，没有提供者时照常加载，代码里按服务不在的情况处理(远程服务的状态是 `null`，同一个运行环境里的服务用 `ctx.get(名字)` 拿到的是 `undefined`)。
 - 面板页面、媒体页面里的组件只够得着清单 `requires`、`uses` 里写了的远程服务，按整页算：这一页的组件里有一个写了某个名字，这一页的组件就都够得着它。主进程组件用远程服务不受清单限制，写上是为了说明依赖、让关掉提供者时的表现对得上。
 
-预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、三个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，四种语言写 `requires: ["full-keys"]`；听写组件写 `uses: ["keyboard"]`(没有输入法时照常工作)；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`。
+预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、三个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，四种语言写 `requires: ["full-keys"]`；听写组件写 `uses: ["keyboard"]`(没有输入法时照常工作)；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；百炼和 DeepSeek 的语音合成、听写、翻译写 `uses: ["usage"]`(用量组件关着时不记用量)。
 
 带代码的组件(有 `panel` / `page` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。
 
@@ -322,7 +322,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 ## 存放位置
 
-- 组件：`%APPDATA%\FoxPanel\components\<id>\`；从 npm 装的在 `components\node_modules\<包名>\`(见 [组件市场](market.md))
+- 组件：预装组件和从市场装的在 `%APPDATA%\FoxPanel\components\node_modules\<包名>\`(见 [组件市场](market.md))；zip 装的在 `components\<id>\`
 - 设置：`%APPDATA%\FoxPanel\config.json`(读不了、不是 JSON 或内容不是对象时按默认设置启动，原文件另存一份 `config.json.bad`)；secret：`secrets.json`(加密)
 - 面板页面自己存的东西(localStorage、IndexedDB)：每块面板一个源，互不相通；要跟组件走的数据放 `ctx.storage`
 - 语言的 rime 文件：`%APPDATA%\FoxPanel\rime\data\`
