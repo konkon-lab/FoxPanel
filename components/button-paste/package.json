@@ -1,0 +1,9 @@
+{
+  "name": "@konkon-lab/foxpanel-component-button-paste",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/konkon-lab/FoxPanel.git",
+    "directory": "components/button-paste"
+  }
+}

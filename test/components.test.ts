@@ -9,7 +9,7 @@ import { applyPatch, checkValue, readComponents, readPreinstalled } from '../src
 import type { ComponentSettings } from '../src/shared/types.ts';
 import type { SettingDef } from '../src/shared/manifest.ts';
 
-const EMPTY: ComponentSettings = { order: [], off: [], config: {}, removed: [], dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+const EMPTY: ComponentSettings = { order: [], off: [], config: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
 // 设置项的简写 { key, type, label, … } → config 里的 Schema 节点
 type Field = { key: string; type: string; label: string; [k: string]: unknown };
@@ -57,20 +57,13 @@ function setup(): { root: string; pre: string; store: ComponentStore; logs: stri
   return { root, pre, store, logs };
 }
 
-test('预装：首次复制并按清单顺序返回；版本不变不重复复制，版本更新时覆盖', () => {
+test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组照写的顺序，id 不合格的分组不要', () => {
   const { root, pre, store } = setup();
-  component(pre, 'yanuo.b');
-  component(pre, 'yanuo.a');
+  fs.mkdirSync(pre, { recursive: true });
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['yanuo.b', 'yanuo.a']));
-  assert.deepEqual(store.syncPreinstalled([]), ['yanuo.b', 'yanuo.a']);
-  assert.deepEqual(store.syncPreinstalled([]), []);
-  // 分组写法：顶层的 id 和分组里的 id 都算预装，分组照写的顺序
+  assert.deepEqual(store.preinstalledIds(), ['yanuo.b', 'yanuo.a']);
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.b'] }, 'yanuo.a', { group: 'BAD!', ids: [] }]));
   assert.deepEqual(readPreinstalled(pre), { ids: ['yanuo.b', 'yanuo.a'], groups: [{ id: 'basic', name: 'basic', ids: ['yanuo.b'] }] });
-  component(pre, 'yanuo.a', { version: '1.1.0' });
-  assert.deepEqual(store.syncPreinstalled([]), []);
-  store.scan([]);
-  assert.equal(store.all.find(c => c.manifest.id === 'yanuo.a')?.manifest.version, '1.1.0');
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -203,18 +196,6 @@ test('带代码：page / window / main 入口或包里的 Lua 脚本；只有主
   const ok = store.stage(zip(path.join(src, 'test.win'), path.join(root, 'w2.zip')));
   assert.ok(ok.ok && ok.code);
   store.discard();
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('卸载过的预装组件同步时不装回', () => {
-  const { root, pre, store } = setup();
-  component(pre, 'yanuo.a');
-  component(pre, 'yanuo.b');
-  fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['yanuo.a', 'yanuo.b']));
-  store.syncPreinstalled([]);
-  store.scan([]);
-  store.remove('yanuo.a');
-  assert.deepEqual(store.syncPreinstalled(['yanuo.a']), []);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -517,7 +498,7 @@ test('配置文件里的组件设置：缺的项用默认值，格式不对的�
     market: { registry: 'https://registry.npmmirror.com', scripts: true },
   });
   // 各项在配置文件里的顺序
-  assert.deepEqual(Object.keys(s), ['order', 'off', 'config', 'removed', 'dev', 'devMode', 'groups', 'folded', 'names', 'market']);
+  assert.deepEqual(Object.keys(s), ['order', 'off', 'config', 'dev', 'devMode', 'groups', 'folded', 'names', 'market']);
   fs.rmSync(pre, { recursive: true, force: true });
 });
 

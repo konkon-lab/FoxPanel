@@ -1,0 +1,9 @@
+{
+  "name": "@konkon-lab/foxpanel-component-side-numpad",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/konkon-lab/FoxPanel.git",
+    "directory": "components/side-numpad"
+  }
+}

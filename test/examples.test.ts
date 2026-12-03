@@ -22,7 +22,7 @@ const CLOCK = path.join(EXAMPLES, 'panel-clock');
 const CLOCK_ID = 'yanuo.panel-clock';
 const WRIST = path.join(EXAMPLES, 'panel-wrist');
 const WRIST_ID = 'yanuo.panel-wrist';
-const EMPTY: ComponentSettings = { order: [], off: [], config: {}, removed: [], dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+const EMPTY: ComponentSettings = { order: [], off: [], config: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
 const folders = fs.readdirSync(EXAMPLES, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(EXAMPLES, e.name));
 

@@ -1,0 +1,9 @@
+{
+  "name": "@konkon-lab/foxpanel-component-window-deps",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/konkon-lab/FoxPanel.git",
+    "directory": "components/window-deps"
+  }
+}

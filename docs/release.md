@@ -9,8 +9,8 @@
 | `npm run build` | `scripts/build.ts` | `dist/` |
 | `npm start` | 先 `npm run build`，再 `electron .` | |
 | `npm run vendor:rime` | `scripts/vendor-rime.ts` | `vendor/rime/` |
-| `npm run pack` | `npm run build`，预装组件的版本检查，再 `electron-builder --win --x64 --publish never` | `release/FoxPanel-Setup-<版本>.exe`、`.exe.blockmap`、`release/win-unpacked/` |
-| `npm run check:preinstalled [-- --record]` | `scripts/preinstalled-check.ts`，见「预装组件的版本检查」 | 加 `--record` 时写 `components/released.json` |
+| `npm run pack` | `npm run build`，再 `electron-builder --win --x64 --publish never` | `release/FoxPanel-Setup-<版本>.exe`、`.exe.blockmap`、`release/win-unpacked/` |
+| `npm run publish:components` | `npm run build`，再 `scripts/publish-components.ts`，见「预装组件发到 npm」 | `release/components/<包名>-<版本>.tgz`，并发布到 npm |
 | `npm run pack:component` | `scripts/pack-component.ts` | `release/components/` 下的 `.zip` 或 `.tgz` |
 | `npm run build:sdk` | `scripts/build-sdk.ts` | `release/sdk/` |
 | `npm run check` | `typecheck`(vue-tsc)、`lint`(ESLint)、`test`(node:test) | |
@@ -68,7 +68,9 @@
 | `src/worker.ts` | `worker.js` | esbuild，Node ESM；`koffi` 不打进去 |
 | `src/` 以外的文件 | 原样复制 | `component.json`、布局、皮肤、语言数据等 |
 
-`preinstalled.json` 也复制到 `dist/components/`。程序启动时把这里的组件同步进数据文件夹，见 [组件管理](component-manager.md)。预装组件改了内容要升 `component.json` 的版本号，已装的才会在启动时更新。
+每个预装组件的构建产物里还有一份 npm 包的 `package.json`：包名取组件文件夹里那份 `package.json` 写的(`@konkon-lab/foxpanel-component-<名字>`)，其余字段按清单生成(`scripts/pack-component.ts` 的 `packageOf`，见 [组件市场](market.md#打包时生成的-packagejson))。
+
+`preinstalled.json` 也复制到 `dist/components/`。打包后的程序启动时把这里的组件装进数据文件夹的组件项目，见 [组件管理](component-manager.md#预装组件)。预装组件改了内容要升 `component.json` 的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。
 
 ### 图标
 
@@ -171,16 +173,9 @@ npm 包的许可证全文：
 - 数据文件夹 `%APPDATA%\FoxPanel` 不删，重新安装后接着用。
 - SteamVR 里登记的应用清单不动(见 [SteamVR 悬浮面板](steamvr.md#连接))。
 
-### 预装组件的版本检查
+### 预装组件的版本号
 
-已装的预装组件只在预装的版本号更高时更新(见 [组件管理](component-manager.md#预装组件))，所以内容变了的预装组件要升 `component.json` 的 `version`。`components/_shared/`、`components/_bailian/` 的代码是内联进各组件的，改了它们，用到的组件都算内容变了。
-
-`scripts/preinstalled-check.ts` 在构建之后做这个检查(`npm run pack` 里带着，也可以单独 `npm run check:preinstalled`)：
-
-- 给 `dist/components/<id>/` 下每个组件的全部文件算一个 sha256(文件按相对路径排序，路径和内容都算)。
-- 和发布记录 `components/released.json`(`{ app: 程序版本, components: { <id>: { version, hash } } }`)比：内容变了而版本号和记录里的一样、或版本号比记录里的低，就报错，退出码 1；记录之后加进预装列表的、预装列表里已经没有的只打印一行说明。
-- 还没有发布记录时直接通过。
-- `npm run check:preinstalled -- --record` 把这次构建记成发布记录，发布时和版本号的改动一起提交。
+预装组件改了内容要升 `component.json` 的 `version`：已装的只在程序带的版本号更高时更新(见 [组件管理](component-manager.md#预装组件))，npm 上同一个版本号也发不了第二次。`components/_shared/`、`components/_bailian/`、`components/_deepseek/` 的代码是内联进各组件的，改了它们，用到的组件都算内容变了。内容变了而版本号没升的由发布脚本和 npm 上的那个版本比出来，见「预装组件发到 npm」。
 
 同样的源码和 `package-lock.json` 构建出的预装组件是一样的；升级了打进组件的依赖，或换了 esbuild、Vite 的版本后，产物会变，这些组件同样要升版本号。
 
@@ -280,15 +275,15 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 
 1. 工作区干净。正式版在 `master` 上；测试版可以在任何分支上。
 2. 定版本号：`npm version <版本> --no-git-tag-version`。写更新日志：正式版必须有 `changelog/<版本>.md`；测试版可以写 `changelog/<版本>.md`，不写时用正式版本号的那份(见下面第 7 步)。
-3. 内容变了的预装组件升各自 `component.json` 的 `version`(见「预装组件的版本检查」)。
+3. 内容变了的预装组件升各自 `component.json` 的 `version`。`node scripts/publish-components.ts --dry-run`(先构建)列出哪些版本还没在 npm 上、哪些内容变了而版本号没升(见「预装组件发到 npm」)。
 4. 本地先跑一遍：`npm run vendor:rime`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
-5. 只有正式版：`npm run check:preinstalled -- --record`，把版本号、预装组件的版本号和 `components/released.json` 的改动一起提交。测试版不记，免得测试版的组件版本被当成已发布。
+5. 把版本号、更新日志、预装组件的版本号的改动一起提交。
 6. 打 tag `v<版本>`(和 `package.json` 的 `version` 一致)，推送提交和 tag。
 7. 发版工作流的第一步 `prepare`(核对，不打包)：
    - tag 和 `package.json` 的版本不一致就停下。
    - 正式版的 tag 指向的提交不在 `master` 上就停下。
    - 发布说明(`scripts/release-notes.ts`)：取 `changelog/<版本>.md`；正式版没有这个文件就停下；测试版没有时取正式版本号的文件(`0.2.0-beta.1` 取 `0.2.0.md`)，前面注明是测试版，也没有时写「暂无更新日志」。
-8. 第二步 `release`：正式版在 GitHub 的 `production` 环境里等审批，在 Actions 页面批准后才往下走；测试版用 `testing` 环境，不等。接着下载输入法引擎和词库、`npm run check`、`npm run pack`，发布说明末尾附安装包的 SHA256，建 release：
+8. 第二步 `release`：正式版在 GitHub 的 `production` 环境里等审批，在 Actions 页面批准后才往下走；测试版用 `testing` 环境，不等。接着下载输入法引擎和词库、`npm run check`，仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时把还没发布的预装组件发到 npm(见「预装组件发到 npm」)，然后 `npm run pack`，发布说明末尾附安装包的 SHA256，建 release：
    - 上传 `FoxPanel-Setup-<版本>.exe`、`.blockmap` 和 `release/` 里的更新信息文件。`build.generateUpdatesFilesForAllChannels` 开着，再补齐 `latest.yml` 和 `beta.yml` 两个，开没开「接收测试版」的程序都能在这个 release 里找到自己要的那个。更新信息文件里记着安装包的 sha512，安装包重新打过要一起换；少了它，已装的程序检查更新时得到的是失败。
    - 测试版标成预发布、不标最新；正式版标成最新。
 
@@ -306,6 +301,24 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 | 第一个版本号 | `npm version`。`pack:component --npm` 写进组件包的宿主版本范围是 `^<程序版本>`：版本是 `0.x` 时这个范围只含同一个次版本号(`^0.1.0` 不含 `0.2.0`)，程序升次版本号后，照旧版本打的 npm 组件包在市场里装不上，要作者重新打包；`1.0.0` 起范围是整个主版本号。规则在 `src/shared/version.ts`，说明在 [组件市场](market.md) |
 | SDK 类型包什么时候开始发 npm | 包已经准备好。要发时：npm 上建好组织 `konkon-lab`，按「SDK 类型包」一节手动发第一次并登记可信发布，再把仓库变量 `PUBLISH_SDK` 设成 `true`；之后每次发版都会一起发 |
 | 安装包签不签名 | 签：在 `build.win` 里配证书后重新打包。不签：[使用说明](guide.md#安装)写明下载和运行时 Windows 的提示怎么继续，发布说明附安装包的 SHA256 |
+
+### 预装组件发到 npm
+
+安装包里带的每个预装组件的版本都要在 npm 上有：组件项目里按精确版本写着它们，yarn 取不到时用户在市场里装不了别的包、也换不了版本。
+
+`scripts/publish-components.ts`(`npm run publish:components` 先构建再跑它)：
+
+- 读 `dist/components/` 下每个预装组件的包名和版本，到 `https://registry.npmjs.org` 查这个版本有没有。
+- 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它是按程序版本生成的)。不一样就是内容变了而版本号没升，报出来，以退出码 1 结束。
+- 还没有的打成 `release/components/<包名>-<版本>.tgz`，`npm publish --access public`。
+- 发布完向镜像仓库(`registry.npmmirror.com`，程序默认的组件来源)请求同步刚发布的包，镜像里才取得到新版本；请求不成功只打印出来，不算发布失败。
+- `--dry-run` 只列出还没发布的和内容变了没升版本号的；`--check` 只检查，有其中任何一种就以退出码 1 结束；`--sync` 只向镜像请求同步全部预装组件的包。
+
+仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时，发版工作流在打包之前跑 `npm run publish:components`：有发布失败的、内容变了而版本号没升的就停下，不打包。用 npm 的可信发布(OIDC)，不用令牌，做法和 SDK 类型包一样：
+
+- 可信发布要在包已经存在后才能登记，所以每个包的第一个版本要手动发：本地 `npm login` 后 `npm run publish:components`。
+- 然后在每个包的 Settings → Trusted publishing 里登记 GitHub Actions：组织 `konkon-lab`、仓库 `FoxPanel`、工作流文件 `release.yml`，环境留空，允许 npm publish。新加一个预装组件时也要这样做一遍。
+- 变量不是 `true` 时工作流不发布、不比对，由发版的人自己保证。
 
 ## 冒烟检查
 

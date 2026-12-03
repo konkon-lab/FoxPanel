@@ -6,7 +6,8 @@
 
 | 文件 | 内容 |
 |---|---|
-| `src/main/components/store.ts` | 组件目录 `ComponentStore`：预装同步、扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
+| `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
+| `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包装进组件项目 |
 | `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并 |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
@@ -26,9 +27,10 @@
 |---|---|
 | `config.json` | 全部设置：`{ "settings": { "language", "components", "app", "panels" } }`，组件管理用 `components` |
 | `secrets.json` | 加密后的 secret |
-| `components/<id>/` | 装着的组件，文件夹名就是 id |
+| `components/<id>/` | 装 zip 得到的组件，文件夹名就是 id |
 | `components/.staging/` | 解开、等确认的 zip |
-| `components/package.json`、`yarn.lock`、`.yarnrc.yml`、`.yarn/`、`node_modules/` | 组件项目：从 npm 装的组件在 `node_modules/<包名>/` |
+| `components/package.json`、`yarn.lock`、`.yarnrc.yml`、`.yarn/`、`node_modules/` | 组件项目：组件包(预装组件、从市场装的)在 `node_modules/<包名>/` |
+| `components/preinstalled-versions.json` | 每个预装组件上次是按哪个版本装的(包名 → 版本) |
 | `component-data/<id>.json` | 组件数据(`ctx.storage`) |
 
 `config.json` 整份保存：写到 `config.json.tmp` 后替换原文件，替换不了时直接写原文件。读不了时的处理见 [组件格式](components.md) 的「存放位置」。
@@ -37,11 +39,12 @@
 
 | 来源 | 位置 | 怎么来的 |
 |---|---|---|
-| 文件夹 | `components/<id>/` | 预装同步、装 zip |
-| npm 包 | `components/node_modules/<包名>/` | 组件项目 `package.json` 的 `dependencies` 里列的包 |
+| 文件夹 | `components/<id>/` | 装 zip |
+| 构建产物 | 程序目录的 `dist/components/<id>/` | 只在从源码运行时：预装组件不装进组件项目，直接读这里 |
+| npm 包 | `components/node_modules/<包名>/` | 组件项目 `package.json` 的 `dependencies` 里列的包：预装组件、从市场装的 |
 | 开发文件夹 | 任意位置，登记在设置的 `dev` 里 | 开发者模式下「从文件夹加载」 |
 
-同一个 id 在几个来源里都有时，用开发文件夹的，其次 npm 包，最后是文件夹。三种来源的组件走同一套开关、顺序、设置。
+同一个 id 在几个来源里都有时，用开发文件夹的，其次 npm 包，再其次构建产物，最后是文件夹。各种来源的组件走同一套开关、顺序、设置。
 
 扫描(`ComponentStore.scan`)：
 
@@ -54,7 +57,7 @@
 
 ## 预装组件
 
-预装组件构建在 `dist/components/<id>/`，列表是 `dist/components/preinstalled.json`(源文件 `components/preinstalled.json`)：
+随程序带的一组组件。每个都是一个 npm 包(`@konkon-lab/foxpanel-component-<名字>`，id 是 `yanuo.<名字>`)，构建在 `dist/components/<id>/`，里面有 `component.json`、入口文件和 npm 包的 `package.json`。列表是 `dist/components/preinstalled.json`(源文件 `components/preinstalled.json`)：
 
 ```json
 [
@@ -65,25 +68,38 @@
 
 顶层的每一项是一个组件 id，或一个分组 `{ group, ids }`。全部 id 的先后是默认顺序；分组是首次启动(配置里还没有 `groups`)时的分组，分组的 id 和名字都取 `group`。
 
-启动时逐个同步进组件目录(`syncPreinstalled`)：
+打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
 
-| 组件目录里 | 处理 |
-|---|---|
-| 没有，id 不在 `removed` 里 | 复制进来；`order` 里没有这个 id 时排到最后，其中清单写了 `enabled: false` 的先关着 |
-| 没有，id 在 `removed` 里 | 跳过 |
-| 有，预装的版本更高 | 删掉旧文件夹，复制新的 |
-| 有，但清单读不了或不合格 | 删掉旧文件夹，复制新的 |
-| 有，版本和预装的相同或更高 | 不动 |
+`components/preinstalled-versions.json` 记着每个包上次是按哪个版本装的。逐个包看：
 
-版本只比 `x.y.z` 三段，预发布后缀不算。预装包自己的清单不合格、或 id 和文件夹名不一致时，记一行错误日志并跳过。
+| 记录里 | 依赖清单里 | 处理 |
+|---|---|---|
+| 没有这个包 | 没有 | 装上，记下版本；`order` 里没有这个 id 时排到最后，其中清单写了 `enabled: false` 的先关着。组件目录里同 id 的文件夹删掉(预装组件只以包的形式装着) |
+| 没有这个包 | 有，装着的版本比程序带的旧 | 换成程序带的，记下版本 |
+| 没有这个包 | 有，装着的版本不比程序带的旧 | 不动，记下版本 |
+| 有，版本不比程序带的旧 | | 不动 |
+| 有，程序带的版本更新 | 没有(用户卸掉了) | 不装回来，记下版本 |
+| 有，程序带的版本更新 | 有，装着的版本比程序带的旧 | 换成程序带的，记下版本 |
+| 有，程序带的版本更新 | 有，装着的版本不比程序带的旧 | 不动，记下版本 |
 
-同步之后预装组件和别的组件没有区别。预装组件卸载时 id 记进 `removed`，启动同步不会把它装回来；之后同 id 的组件再装上时从 `removed` 里拿掉。已装的预装组件只在预装的版本号更高时更新。
+版本只比 `x.y.z` 三段，预发布后缀不算。程序带的那一份清单不合格、id 和文件夹名不一致、没有合格的 `package.json`、两处版本不一样时，记一行错误日志并跳过。
 
-程序升级到新版本后的同步：
+所以：
 
-- 组件的设置(`config.json`)、密钥(`secrets.json`)、组件数据(`component-data/<id>.json`)、rime 用户目录都在组件文件夹外面，覆盖组件文件夹时不受影响；用户自己放进 `components/<id>/` 里的文件随旧文件夹一起删掉。
-- 内容变了而版本号没升的预装组件，已装的那份不更新。打安装包之前 `scripts/preinstalled-check.ts` 把构建出的预装组件和上一次发布时的记录比对，有这种组件就报错，见 [打包和更新](release.md#预装组件的版本检查)。
-- 新版本的预装列表里没有的组件留在组件目录里，照常加载；要拿掉得用户自己卸载。
+- 用户卸掉的预装组件不会被装回来；用户换成旧版本的，程序带的版本不变时一直留着。
+- 程序升级后，带的版本比上次装的新的预装组件自动更新，别的不动。
+- 组件的设置(`config.json`)、密钥(`secrets.json`)、组件数据(`component-data/<id>.json`)、rime 用户目录都在包的文件夹外面，换包的文件夹时不受影响。
+- 新版本的列表里没有的组件留在组件项目里，照常加载；要拿掉得用户自己卸载。
+
+装进去的版本要在 npm 上有：组件项目里按精确版本写着它们，以后在市场装别的包、换版本时 yarn 要从仓库取到这些版本。发版流程在打包之前发布还没发布的版本，见 [打包和更新](release.md#预装组件发到-npm)。
+
+### 从源码运行
+
+未打包的程序(`npm start`)不把预装组件装进组件项目，直接读 `dist/components/<id>/`：重新构建后的改动下次启动就生效，不用升版本号、不用发布。这时：
+
+- 它们不在组件项目的依赖清单里，列表里没有包名，依赖管理页只显示当前版本。
+- 卸载不了(报「从源码运行时，随程序带的组件不能卸载」)；开关、顺序、设置照常。
+- 从市场装上同 id 的包后用包里的那一份，卸掉后回到构建产物。
 
 ## 组件设置
 
@@ -94,7 +110,6 @@
 | `order` | `string[]` | 全部组件的顺序(组件 id)；没排进来的排在最后，按 id 排 |
 | `off` | `string[]` | 关着的组件 |
 | `config` | `{ 组件 id: { 设置键: 值 } }` | 各组件保存的设置值，不含 secret |
-| `removed` | `string[]` | 卸载过的预装组件 |
 | `dev` | `string[]` | 登记的开发文件夹(绝对路径) |
 | `devMode` | `boolean` | 开发者模式 |
 | `groups` | `{ id, name, ids }[]` | 组件页的分组：数组顺序是分组的顺序，`ids` 是成员的顺序；不在分组里的组件在顶层 |
@@ -207,7 +222,7 @@
 
 装上之后：
 
-- 顺序里没有这个 id 的排到最后，顺序里有的位置不变；id 从 `removed` 里拿掉。
+- 顺序里没有这个 id 的排到最后，顺序里有的位置不变。
 - 安装时还没有这个 id 的组件：类别是只能开一个的、或清单写了 `enabled: false` 时先关着，其他的装上就开着。
 - 安装时这个 id 的组件装着(升级)：开关不变，设置、secret、数据都保留。
 
@@ -219,11 +234,12 @@
 
 | 来源 | 处理 |
 |---|---|
-| npm 包 | 从组件项目里卸掉这个包 |
+| npm 包 | 删掉 `node_modules` 里这个包的文件夹，从组件项目的 `dependencies` 里拿掉；不跑 yarn，不联网 |
+| 构建产物(从源码运行) | 卸载不了，报错 |
 | 开发文件夹 | 只取消登记，不删文件夹，设置保留 |
 | 文件夹 | 删掉 `components/<id>/` |
 
-npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id；预装组件的 id 记进 `removed`。`names` 里的显示名、`groups` 里的成员 id 不动。开发文件夹取消登记时什么都不删。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据留给它。
+npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。开发文件夹取消登记时什么都不删。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据留给它。
 
 无法加载的文件夹用 `components:remove-broken` 移除：npm 包卸掉，开发文件夹取消登记，组件目录里的文件夹删掉。
 

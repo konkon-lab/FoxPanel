@@ -14,7 +14,7 @@ import type { ComponentSettings } from '../src/shared/types.ts';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PRE = path.join(ROOT, 'components');
 const IME = 'yanuo.ime';
-const EMPTY: ComponentSettings = { order: [], off: [], config: {}, removed: [], dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+const EMPTY: ComponentSettings = { order: [], off: [], config: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
 // 组件源码里用了页面的 kb 服务：读 ctx.kb，或在 inject 里写了 'kb'
 const USES_KB = /\bctx\.kb\b|'kb'/;

@@ -1,0 +1,9 @@
+{
+  "name": "@konkon-lab/foxpanel-component-shell-classic",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/konkon-lab/FoxPanel.git",
+    "directory": "components/shell-classic"
+  }
+}

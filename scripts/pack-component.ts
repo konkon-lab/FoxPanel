@@ -16,10 +16,10 @@ const root = path.join(import.meta.dirname, '..');
 const out = path.join(root, 'release', 'components');
 const examples = path.join(root, 'examples');
 // 文件夹里不进包的：源码、依赖、作者自己的 package.json(npm 包里的那份由 packageOf 生成)
-const SKIP: ReadonlySet<string> = new Set(['src', 'node_modules', 'package.json']);
+export const SKIP: ReadonlySet<string> = new Set(['src', 'node_modules', 'package.json']);
 
 // 组件文件夹里 package.json 的内容(作者可以自己写包名、依赖、存储库)；没有时为空
-function ownPackage(dir: string): Record<string, unknown> {
+export function ownPackage(dir: string): Record<string, unknown> {
   const file = path.join(dir, 'package.json');
   if (!fs.existsSync(file)) return {};
   const raw: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));

@@ -21,7 +21,7 @@ export function readComponents(raw: unknown, preinstalledDir: string): Component
   return {
     order: ids(o['order']), off: ids(o['off']),
     config: Object.fromEntries(entries(o['config']).filter((e): e is [string, Record<string, unknown>] => isObject(e[1]))),
-    removed: ids(o['removed']), dev: ids(o['dev']), devMode: o['devMode'] === true,
+    dev: ids(o['dev']), devMode: o['devMode'] === true,
     groups: o['groups'] === undefined ? readPreinstalled(preinstalledDir).groups : readGroups(o['groups']), folded: ids(o['folded']),
     names: Object.fromEntries(entries(o['names']).filter((e): e is [string, string] => typeof e[1] === 'string')),
     market: readMarket(o['market']),

@@ -1,6 +1,7 @@
-// 组件目录：userData/components/<id>/。预装组件启动时同步进来，之后和别的组件一样处理(能卸载)；
-// 这个目录同时是组件项目，从 npm 装的组件在 node_modules/<包名>/(见 yarn.ts)，同 id 时 npm 装的优先；
-// 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。按设置里的开关和顺序给出各种页面和组件进程要加载的组件。
+// 组件目录：userData/components/。它是一个组件项目，组件是 node_modules/<包名>/ 里的 npm 包(见 yarn.ts)：
+// 预装组件(见 preinstalled.ts)和从市场装的都在这里；装 zip 得到的组件在 <id>/ 文件夹里，同 id 时 npm 包优先；
+// 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。从源码运行时预装组件不装进来，直接读构建产物。
+// 按设置里的开关和顺序给出各种页面和组件进程要加载的组件。
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,7 +10,6 @@ import { isComponentId, MEDIA_KINDS, parseManifest, PART_KINDS, SINGLE_KINDS, ty
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
-import { compareVersions } from '../../shared/version.ts';
 import type { HostsComponent } from './hosts.ts';
 import { configOf, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
 
@@ -19,7 +19,8 @@ export interface Installed {
   dev: boolean;
   code: boolean;         // 带代码(见 hasCode)
   extra?: true;          // 只在这次运行加载的(见 ComponentStoreDeps.extra)
-  npm?: string;          // 从 npm 装的：包名
+  npm?: string;          // npm 包：包名
+  workspace?: true;      // 直接读的构建产物(见 ComponentStoreDeps.workspace)
   layout?: unknown;      // 读好的布局 JSON(格式由按键渲染校验)
 }
 
@@ -36,7 +37,8 @@ export interface MainComponent extends HostsComponent {
 
 export interface ComponentStoreDeps {
   dir: string;           // 组件目录
-  preinstalled: string;  // 预装组件(构建产物)，含 preinstalled.json 列出的顺序
+  preinstalled: string;  // 预装组件(构建产物，每个一个 <id>/ 文件夹)，含 preinstalled.json 列出的顺序和分组
+  workspace?: boolean;   // 从源码运行：预装组件不装进组件项目，直接读 preinstalled 下的文件夹，构建后的改动下次启动就生效
   // 只在这次运行加载的组件文件夹(开发用的显示方)：不放进组件目录，一直开着、排在全部组件前面，不出现在组件列表和应用信息里
   extra?: readonly string[];
   log: Log;
@@ -161,35 +163,12 @@ export class ComponentStore {
     return { ok: true, item };
   }
 
-  // 预装列表(按默认顺序)
+  // 预装组件的 id(按默认顺序)
   preinstalledIds(): string[] {
     return readPreinstalled(this.deps.preinstalled).ids;
   }
 
-  // 预装组件：组件目录里没有(且没被卸载过)，或预装的版本更新时复制进来；返回新装上的 id(按预装顺序)
-  syncPreinstalled(removed: readonly string[]): string[] {
-    const added: string[] = [];
-    for (const id of this.preinstalledIds()) {
-      const src = path.join(this.deps.preinstalled, id);
-      const from = ComponentStore.read(src);
-      if (!from.ok || from.manifest.id !== id) {
-        this.deps.log('preinstalled manifest is invalid', 'error', id);
-        continue;
-      }
-      const dest = path.join(this.deps.dir, id);
-      const fresh = !fs.existsSync(dest);
-      if (fresh && removed.includes(id)) continue;
-      const cur = ComponentStore.read(dest);
-      if (!fresh && cur.ok && compareVersions(from.manifest.version, cur.manifest.version) <= 0) continue;
-      fs.rmSync(dest, { recursive: true, force: true });
-      fs.cpSync(src, dest, { recursive: true });
-      if (fresh) added.push(id);
-      this.deps.log(`${fresh ? 'installed' : 'updated to'} ${from.manifest.version}`, 'info', id);
-    }
-    return added;
-  }
-
-  // 扫描组件目录和开发文件夹；组件目录里文件夹名要和 id 一致
+  // 扫描组件目录、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。同一个 id 后读到的盖住先读到的
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
     const byId = new Map<string, Installed>();
     const bad: BrokenComponent[] = [];
@@ -200,6 +179,13 @@ export class ComponentStore {
       if (!r.ok) bad.push({ folder: dir, name, errors: r.errors, dev: false });
       else if (r.item.manifest.id !== name) bad.push({ folder: dir, name, errors: [`文件夹名和 id ${r.item.manifest.id} 不一致`], dev: false });
       else byId.set(name, r.item);
+    }
+    if (this.deps.workspace) {
+      for (const id of this.preinstalledIds()) {
+        const r = ComponentStore.load(path.join(this.deps.preinstalled, id), false);
+        if (r.ok && r.item.manifest.id === id) byId.set(id, { ...r.item, workspace: true });
+        else this.deps.log(`${id} cannot load: ${r.ok ? 'folder name and id differ' : r.errors.join('; ')}`, 'error');
+      }
     }
     for (const pkg of Object.keys(npm)) {
       const dir = path.join(this.deps.dir, NODE_MODULES, ...pkg.split('/'));

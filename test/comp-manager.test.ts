@@ -25,7 +25,7 @@ const config = (share?: string): object => ({
 
 const PACKAGE = 'foxpanel-component-x';
 
-// 假的 yarn：add 往 package.json 写依赖并把 manifest 放进 node_modules/<包名>，remove 反过来；下一轮事件循环以退出码 0 退出
+// 假的 yarn：add 往 package.json 写依赖并把 manifest 放进 node_modules/<包名>；下一轮事件循环以退出码 0 退出
 function fakeYarn(id: string, manifest: Record<string, unknown>): typeof electron.fork {
   return (_file, args, opts) => {
     const p = new FakeProcess();
@@ -33,14 +33,10 @@ function fakeYarn(id: string, manifest: Record<string, unknown>): typeof electro
     const [, cmd, arg = ''] = args;
     const file = path.join(cwd, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(file, 'utf8')) as { dependencies: Record<string, string> };
-    if (cmd === 'add') {
-      const at = arg.lastIndexOf('@');
-      pkg.dependencies[arg.slice(0, at)] = arg.slice(at + 1);
-      writeComponent(path.join(cwd, 'node_modules'), id, manifest, arg.slice(0, at));
-    } else {
-      delete pkg.dependencies[arg];
-      fs.rmSync(path.join(cwd, 'node_modules', arg), { recursive: true, force: true });
-    }
+    assert.equal(cmd, 'add');
+    const at = arg.lastIndexOf('@');
+    pkg.dependencies[arg.slice(0, at)] = arg.slice(at + 1);
+    writeComponent(path.join(cwd, 'node_modules'), id, manifest, arg.slice(0, at));
     fs.writeFileSync(file, JSON.stringify(pkg));
     setImmediate(() => p.emit('exit', 0));
     return p;
@@ -67,8 +63,9 @@ interface Rig {
   list(): Promise<ComponentList>;
 }
 
-// 一套临时数据文件夹上的组件管理；prepare 在启动前往组件目录(dir)和预装目录(pre)里放东西；extra 是只在这次运行加载的组件文件夹
-function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () => undefined, extra: string[] = []): Rig {
+// 一套临时数据文件夹上的组件管理；prepare 在启动前往组件目录(dir)和预装组件的目录(pre)里放东西；
+// extra 是只在这次运行加载的组件文件夹；workspace = 从源码运行(预装组件直接读 pre)
+function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () => undefined, extra: string[] = [], workspace = false): Rig {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-'));
   const pre = path.join(root, 'pre');
   const dir = path.join(root, 'data', 'components');
@@ -84,7 +81,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   // 主窗口只用到这两个成员
   const win = { isDestroyed: () => false, webContents: { send: (channel: string, data: unknown) => sent.push([channel, data]) } } as unknown as BrowserWindow;
   const manager = new ComponentManager({
-    userData: path.join(root, 'data'), preinstalled: pre, extra, yarn: 'yarn.cjs', yarnHost: 'yarn-host.cjs', version: '0.1.0',
+    userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', yarnHost: 'yarn-host.cjs', version: '0.1.0',
     get: () => settings, save: s => { settings = s; }, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     host: () => ({ status: 'idle', errors: hostErrors, outputs: [], inputs: [], translator: false, restart: () => undefined }),
     window: () => win, pageErrors: () => pageErrors, log: () => undefined,
@@ -316,19 +313,21 @@ test('改磁盘的操作失败：重新扫描并发布，列表和磁盘一致',
   assert.equal(r.changed.length, 2);
   assert.deepEqual(await ids(), ['test.npm']);
 
-  // yarn 删了包里的文件后以非 0 退出码结束：这一行从列表里消失，包列进 broken
-  electron.fork = (_file, _args, opts) => {
+  // 卸 npm 包时包的文件夹删不掉(文件被占用)：报错，包还在依赖清单里，这一行还在
+  const busy = t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY: resource busy or locked'); });
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: false, error: 'EBUSY: resource busy or locked' });
+  busy.mock.restore();
+  assert.equal(r.scans(), 4);
+  assert.equal(r.changed.length, 3);
+  assert.deepEqual(await ids(), ['test.npm']);
+  assert.deepEqual(r.manager.yarn.dependencies(), { [PACKAGE]: '1.0.0' });
+  assert.deepEqual((await r.list()).broken.map(b => b.name).sort(), ['test.bad']);
+  // 装包时 yarn 以非 0 退出码结束
+  electron.fork = () => {
     const p = new FakeProcess();
-    fs.rmSync(path.join(opts.cwd ?? '', 'node_modules', PACKAGE), { recursive: true, force: true });
     setImmediate(() => p.emit('exit', 1));
     return p;
   };
-  assert.equal((await invoke(IPC.compRemove, 'test.npm') as { ok: boolean }).ok, false);
-  assert.equal(r.scans(), 4);
-  assert.equal(r.changed.length, 3);
-  assert.deepEqual(await ids(), []);
-  assert.deepEqual((await r.list()).broken.map(b => b.name).sort(), [PACKAGE, 'test.bad']);
-  // 装包时 yarn 失败
   t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.new')))));
   assert.equal((await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }) as { ok: boolean }).ok, false);
   assert.equal(r.scans(), 5);
@@ -424,16 +423,47 @@ test('主窗口的页面组件计划：变了才推给主窗口', async t => {
   assert.equal(r.changed.length, 3);
 });
 
-test('启动时新同步进来的预装组件排到顺序最后；清单写了 enabled: false 的关着', t => {
+// 随程序带的两个预装组件：test.on，和清单写了不开的 test.held；各带一份 npm 包的 package.json
+function writePreinstalled(pre: string): void {
+  writeComponent(pre, 'test.on');
+  writeComponent(pre, 'test.held', { enabled: false });
+  for (const id of ['test.on', 'test.held']) {
+    fs.writeFileSync(path.join(pre, id, 'package.json'), JSON.stringify({ name: `foxpanel-component-${id.replace('.', '-')}`, version: '1.0.0' }));
+  }
+  fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.held']));
+}
+
+test('启动时预装组件装进组件项目，新装上的排到顺序最后，清单写了 enabled: false 的关着；卸掉的下次启动不装回来', async t => {
   const r = rig(t, (dir, pre) => {
     writeComponent(dir, 'test.old');
-    writeComponent(pre, 'test.on');
-    writeComponent(pre, 'test.held', { enabled: false });
-    fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.held']));
+    writePreinstalled(pre);
   });
   r.manager.start();
   assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
   assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['test.on', 'test.old']);
+  assert.deepEqual(r.manager.yarn.dependencies(), { 'foxpanel-component-test-held': '1.0.0', 'foxpanel-component-test-on': '1.0.0' });
+  assert.equal(r.manager.store.get('test.on')?.npm, 'foxpanel-component-test-on');
+  assert.equal(r.manager.store.get('test.on')?.dir, path.join(r.dir, 'node_modules', 'foxpanel-component-test-on'));
+  // 卸掉一个预装组件：不跑 yarn；再启动一次不装回来
+  electron.fork = () => { throw new Error('卸包不该跑 yarn'); };
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.on'), { ok: true });
+  assert.deepEqual(r.manager.yarn.dependencies(), { 'foxpanel-component-test-held': '1.0.0' });
+  assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.on']]);
+  r.manager.start();
+  assert.equal(r.manager.store.get('test.on'), undefined);
+  assert.deepEqual(r.settings().order, ['test.held']);
+});
+
+test('从源码运行：预装组件不装进组件项目，直接读构建产物，顺序和开关照常；卸载不了', async t => {
+  const r = rig(t, (_dir, pre) => writePreinstalled(pre), [], true);
+  r.manager.start();
+  assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
+  assert.deepEqual(r.manager.yarn.dependencies(), {});
+  const on = r.manager.store.get('test.on');
+  assert.deepEqual([on?.workspace, on?.npm, on?.dir], [true, undefined, path.join(r.root, 'pre', 'test.on')]);
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.on'), { ok: false, error: '从源码运行时，随程序带的组件不能卸载' });
+  assert.ok(r.manager.store.get('test.on'));
+  assert.deepEqual(r.bus, []);
 });
 
 test('组件进程状态变了：同一轮里的多次只推一次列表；停了之后不推', async t => {

@@ -1,0 +1,104 @@
+// 发布预装组件的脚本(scripts/publish-components.ts)：读构建产物、和仓库比出还没发布的和内容变了没升版本号的、让镜像同步。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { bundled, contentHash, review, syncMirror, type Published } from '../scripts/publish-components.ts';
+
+const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.')[1] ?? id}`;
+
+// 一个包的内容：<dir>/<id>/ 里有 package.json(包名、版本，more 是别的字段)、page.js 和子文件夹里的一个文件
+function bundle(dir: string, id: string, version: string, code = `// ${id}`, more: Record<string, unknown> = {}): string {
+  const at = path.join(dir, id);
+  fs.mkdirSync(path.join(at, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name: pkgName(id), version, ...more }));
+  fs.writeFileSync(path.join(at, 'page.js'), code);
+  fs.writeFileSync(path.join(at, 'data', 'a.txt'), 'a');
+  return at;
+}
+
+const temp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-publish-'));
+
+test('读出构建产物里每个预装组件的包名和版本(按预装列表的顺序)；没有 package.json 的报出来', () => {
+  const dir = temp();
+  bundle(dir, 'yanuo.a', '1.0.0');
+  bundle(dir, 'yanuo.b', '1.2.0');
+  bundle(dir, 'yanuo.c', '2.0.0');
+  fs.writeFileSync(path.join(dir, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.b', 'yanuo.a'] }, 'yanuo.c']));
+  assert.deepEqual(bundled(dir).map(b => [b.id, b.dir, b.name, b.version]), [
+    ['yanuo.b', path.join(dir, 'yanuo.b'), pkgName('yanuo.b'), '1.2.0'],
+    ['yanuo.a', path.join(dir, 'yanuo.a'), pkgName('yanuo.a'), '1.0.0'],
+    ['yanuo.c', path.join(dir, 'yanuo.c'), pkgName('yanuo.c'), '2.0.0'],
+  ]);
+  fs.rmSync(path.join(dir, 'yanuo.c', 'package.json'));
+  assert.throws(() => bundled(dir), /yanuo\.c/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('包内容的校验值：最外层的 package.json 不算，别的文件的路径和内容都算', () => {
+  const dir = temp();
+  const a = bundle(dir, 'yanuo.a', '1.0.0');
+  const hash = contentHash(a);
+  // 按程序版本生成的 package.json 变了，校验值不变
+  fs.writeFileSync(path.join(a, 'package.json'), JSON.stringify({ name: pkgName('yanuo.a'), version: '1.0.0', peerDependencies: { sdk: '^9.9.9' } }));
+  assert.equal(contentHash(a), hash);
+  // 子文件夹里的 package.json 算
+  fs.writeFileSync(path.join(a, 'data', 'package.json'), '{}');
+  const withNested = contentHash(a);
+  assert.notEqual(withNested, hash);
+  fs.rmSync(path.join(a, 'data', 'package.json'));
+  // 内容变了、多了文件、文件换了名字都变
+  fs.writeFileSync(path.join(a, 'page.js'), '// changed');
+  assert.notEqual(contentHash(a), hash);
+  fs.writeFileSync(path.join(a, 'page.js'), '// yanuo.a');
+  assert.equal(contentHash(a), hash);
+  fs.renameSync(path.join(a, 'data', 'a.txt'), path.join(a, 'data', 'b.txt'));
+  assert.notEqual(contentHash(a), hash);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('和仓库比：没有这个包、没有这个版本的算还没发布；有这个版本而内容不一样的算内容变了没升版本号', async () => {
+  const dir = temp();
+  const built = path.join(dir, 'built');
+  const remote = path.join(dir, 'remote');
+  for (const [id, version] of [['yanuo.same', '1.0.0'], ['yanuo.changed', '1.0.0'], ['yanuo.newer', '1.1.0'], ['yanuo.unknown', '1.0.0']] as const) bundle(built, id, version);
+  fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(['yanuo.same', 'yanuo.changed', 'yanuo.newer', 'yanuo.unknown']));
+  // 仓库里的：same 的内容一样(package.json 的别的字段不一样)，changed 的入口文件不一样，newer 只有旧版本，unknown 没有这个包
+  const same = bundle(remote, 'yanuo.same', '1.0.0', '// yanuo.same', { peerDependencies: { sdk: '^0.0.1' } });
+  const changed = bundle(remote, 'yanuo.changed', '1.0.0', '// published earlier');
+  const versions: Record<string, Published> = {
+    [pkgName('yanuo.same')]: { '0.9.0': 'old', '1.0.0': same },
+    [pkgName('yanuo.changed')]: { '1.0.0': changed },
+    [pkgName('yanuo.newer')]: { '1.0.0': 'old' },
+  };
+  const unpacked: string[] = [];
+  const r = await review(bundled(built), {
+    versions: name => Promise.resolve(versions[name] ?? {}),
+    unpack: url => {
+      unpacked.push(url);
+      return Promise.resolve(url);
+    },
+  });
+  assert.deepEqual([r.missing.map(b => b.id), r.changed.map(b => b.id)], [['yanuo.newer', 'yanuo.unknown'], ['yanuo.changed']]);
+  // 只下载要比的那个版本
+  assert.deepEqual(unpacked, [same, changed]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('让镜像同步：每个包发一个请求；状态码不是 2xx、请求出错的报出来', async () => {
+  const asked: string[] = [];
+  const failed = await syncMirror(['@test/a', '@test/b', '@test/c'], url => {
+    asked.push(url);
+    return url.includes('/b/') ? Promise.resolve(500) : url.includes('/c/') ? Promise.reject(new Error('offline')) : Promise.resolve(201);
+  });
+  assert.deepEqual(asked.map(u => u.split('/-/package/')[1]), ['@test/a/syncs', '@test/b/syncs', '@test/c/syncs']);
+  assert.deepEqual(failed, ['@test/b', '@test/c']);
+});
+
+test('package.json 的命令：打安装包不跑要联网的检查，发布预装组件的命令先构建', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+  assert.equal(pkg.scripts['pack'], 'npm run build && electron-builder --win --x64 --publish never');
+  assert.equal(pkg.scripts['publish:components'], 'npm run build && node scripts/publish-components.ts');
+  assert.equal(pkg.scripts['check:preinstalled'], undefined);
+});

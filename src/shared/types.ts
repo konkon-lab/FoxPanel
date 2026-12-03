@@ -9,13 +9,12 @@ export const LOCALES = ['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'] as const;
 export type Locale = typeof LOCALES[number];
 export type LanguageSetting = 'system' | Locale;
 
-// 组件：顺序(装上的先后，可调)、关掉的、各组件的设置、卸载过的预装组件、开发者模式加载的文件夹、
+// 组件：顺序(装上的先后，可调)、关掉的、各组件的设置、开发者模式加载的文件夹、
 // 自建分组、折叠的分组、改过的显示名、组件市场
 export interface ComponentSettings {
   order: string[];
   off: string[];
   config: Record<string, Record<string, unknown>>;
-  removed: string[];
   dev: string[];
   devMode: boolean;
   groups: ComponentGroup[];

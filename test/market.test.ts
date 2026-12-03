@@ -52,9 +52,16 @@ test('yarn：写项目文件，排队跑，失败时 package.json 和 yarn.lock 
   const logs: string[] = [];
   // 测试里用 node 子进程代替程序里的 utilityProcess
   const fork: YarnFork = (script, args, o) => spawn(process.execPath, [script, ...args], { cwd: o.cwd, env: o.env, windowsHide: true });
-  const yarn = new Yarn({ dir, yarn: yarnFile, fork, registry: () => 'https://example.com', scripts: () => false, log: t => logs.push(t) });
+  let trusted: string[] = [];
+  const yarn = new Yarn({ dir, yarn: yarnFile, fork, registry: () => 'https://example.com', scripts: () => false, trusted: () => trusted, log: t => logs.push(t) });
   yarn.prepare();
   assert.match(fs.readFileSync(path.join(dir, '.yarnrc.yml'), 'utf8'), /enableScripts: false[\s\S]*npmRegistryServer: "https:\/\/example.com"/);
+  // 没有预装组件时不写免限制的名单；有时逐个列出包名
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.yarnrc.yml'), 'utf8'), /npmPreapprovedPackages/);
+  trusted = ['@test/foxpanel-component-a', 'foxpanel-component-b'];
+  yarn.prepare();
+  assert.match(fs.readFileSync(path.join(dir, '.yarnrc.yml'), 'utf8'), /npmPreapprovedPackages:\n {2}- "@test\/foxpanel-component-a"\n {2}- "foxpanel-component-b"\n/);
+  trusted = [];
   await Promise.all([yarn.run(['add', 'foxpanel-component-a@1.0.0']), yarn.run(['add', 'foxpanel-component-b@2.0.0'])]);
   assert.deepEqual(yarn.dependencies(), { 'foxpanel-component-a': '1.0.0', 'foxpanel-component-b': '2.0.0' });
   await assert.rejects(yarn.run(['fail']), /boom/);
