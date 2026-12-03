@@ -54,12 +54,14 @@ interface Rig {
   dir: string;                       // 组件目录
   manager: InstanceType<typeof ComponentManager>;
   settings(): ComponentSettings;
+  saves(): number;                   // 保存过几次设置
   scans(): number;                   // 扫描过几次
   changed: number[];                 // 每通知宿主一次「组件变了」记一项
   sent: [string, unknown][];         // 发给主窗口的消息
   bus: [string, unknown][];
   hostErrors: Map<string, string>;   // 组件进程里加载出错的组件(测试里可以改)
   pageErrors: Map<string, string>;   // 面板页面出错的组件(测试里可以改)
+  standby: Map<string, string[]>;    // 登记了远程服务、正待命的组件(测试里可以改)
   list(): Promise<ComponentList>;
 }
 
@@ -73,17 +75,23 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   fs.mkdirSync(dir, { recursive: true });
   prepare(dir, pre);
   let settings = readComponents(undefined, pre);
+  let saves = 0;
   const changed: number[] = [];
   const sent: [string, unknown][] = [];
   const bus: [string, unknown][] = [];
   const hostErrors = new Map<string, string>();
   const pageErrors = new Map<string, string>();
+  const standby = new Map<string, string[]>();
   // 主窗口只用到这两个成员
   const win = { isDestroyed: () => false, webContents: { send: (channel: string, data: unknown) => sent.push([channel, data]) } } as unknown as BrowserWindow;
   const manager = new ComponentManager({
     userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', yarnHost: 'yarn-host.cjs', version: '0.1.0',
-    get: () => settings, save: s => { settings = s; }, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
-    host: () => ({ status: 'idle', errors: hostErrors, outputs: [], inputs: [], translator: false, restart: () => undefined }),
+    get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
+    save: s => {
+      settings = s;
+      saves++;
+    },
+    host: () => ({ status: 'idle', errors: hostErrors, restart: () => undefined }), standby: () => standby,
     window: () => win, pageErrors: () => pageErrors, log: () => undefined,
   });
   let scans = 0;
@@ -98,7 +106,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
     manager.stop();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return { root, dir, manager, settings: () => settings, scans: () => scans, changed, sent, bus, hostErrors, pageErrors, list: () => invoke(IPC.compList) as Promise<ComponentList> };
+  return { root, dir, manager, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, hostErrors, pageErrors, standby, list: () => invoke(IPC.compList) as Promise<ComponentList> };
 }
 
 const listEvents = (r: Rig): number => r.sent.filter(([channel]) => channel === IPC.compListEvent).length;
@@ -489,7 +497,7 @@ test('组件进程状态变了：同一轮里的多次只推一次列表；停�
 test('主进程组件的设置带上 secret：几个组件共用的 secret 一次加载只解密一次', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.cloud', { kind: 'service', page: undefined, provides: ['cloud'], config: config('cloud') });
-    for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, { kind: 'output', page: undefined, main: 'main.js', requires: ['cloud'] });
+    for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] });
   });
   r.manager.start();
   assert.deepEqual(await invoke(IPC.compSecret, 'test.cloud', 'apiKey', 'sk-abcdefgh'), { ok: true });
@@ -561,6 +569,128 @@ test('正在提供的功能：开着且声明了面板的组件有 panel；键�
   assert.deepEqual(features, {
     'test.both': ['panel'], 'test.kb': ['panel'], 'test.needy': undefined, 'test.off': undefined, 'test.side': ['sidepage'],
   });
+});
+
+test('列表里的待命一栏：登记了远程服务、正待命的组件带上那些服务名，别的组件没有这一栏', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.a');
+    writeComponent(dir, 'test.b');
+  });
+  r.manager.start();
+  const standby = async (): Promise<Record<string, string[] | undefined>> => Object.fromEntries((await r.list()).rows.map(row => [row.id, row.standby]));
+  assert.deepEqual(await standby(), { 'test.a': undefined, 'test.b': undefined });
+  r.standby.set('test.b', ['dictation', 'translation']);
+  r.standby.set('test.a', []);
+  assert.deepEqual(await standby(), { 'test.a': undefined, 'test.b': ['dictation', 'translation'] });
+  assert.ok((await r.list()).rows.every(row => row.id === 'test.b' || !('standby' in row)));
+  r.standby.clear();
+  assert.deepEqual(await standby(), { 'test.a': undefined, 'test.b': undefined });
+});
+
+// 只有主进程入口的服务组件的清单
+const serviceOf = (provides: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ kind: 'service', page: undefined, main: 'main.js', provides: [provides], ...more });
+
+// 设置的 Schema：选用 synth 服务的 provider 设置项和一个数字
+const pickConfig = {
+  type: 'object',
+  dict: {
+    provider: { type: 'string', meta: { description: 'p', role: 'provider', service: 'synth' } },
+    n: { type: 'number', meta: { description: 'n', default: 1 } },
+  },
+};
+
+test('主窗口发来的改动连带打开依赖：打开、选用一个组件，或它开着时保存 provider 设置项，同一次保存里打开它依赖的组件；主进程组件要的开关只动那一个', async t => {
+  const ids = ['test.cand', 'test.cloud', 'test.ime', 'test.synth', 'test.synth-b', 'test.tts'];
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.tts', serviceOf('output', { config: pickConfig }));
+    writeComponent(dir, 'test.synth', serviceOf('synth', { requires: ['cloud'] }));
+    writeComponent(dir, 'test.synth-b', serviceOf('synth'));
+    writeComponent(dir, 'test.cloud', serviceOf('cloud'));
+    writeComponent(dir, 'test.cand', { kind: 'candidates', requires: ['keyboard'] });
+    writeComponent(dir, 'test.ime', serviceOf('keyboard'));
+  });
+  r.manager.start();
+  for (const id of ids) r.manager.apply({ kind: 'on', id, on: false });
+  const off = (): string[] => [...r.settings().off].sort();
+  // 除了这几个都关着
+  const allBut = (...open: string[]): string[] => ids.filter(id => !open.includes(id));
+  const set = (patch: ComponentPatch): Promise<unknown> => invoke(IPC.compSet, patch);
+  assert.deepEqual(off(), ids);
+
+  // 设置的主人关着时保存选用的组件：只存值
+  assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.synth' } }), { ok: true });
+  assert.deepEqual([r.settings().config['test.tts'], off()], [{ provider: 'test.synth' }, ids]);
+  // 主进程组件要的开关：只动那一个，它选用的组件、必需的服务不打开
+  r.manager.apply({ kind: 'on', id: 'test.tts', on: true });
+  assert.deepEqual(off(), allBut('test.tts'));
+  r.manager.apply({ kind: 'on', id: 'test.tts', on: false });
+  // 主窗口打开它：选用的组件和那个组件必需的服务一起打开，只保存一次、发布一次
+  const [saves, published] = [r.saves(), r.changed.length];
+  assert.deepEqual(await set({ kind: 'on', id: 'test.tts', on: true }), { ok: true });
+  assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud'));
+  assert.deepEqual([r.saves(), r.changed.length], [saves + 1, published + 1]);
+  // 它开着时换一家：新选的打开，前一家还开着
+  assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.synth-b' } }), { ok: true });
+  assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud', 'test.synth-b'));
+  // 保存的设置里没有 provider 设置项时不连带，有时连带
+  r.manager.apply({ kind: 'on', id: 'test.synth-b', on: false });
+  assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { n: 2 } }), { ok: true });
+  assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud'));
+  assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { n: 3, provider: 'test.synth-b' } }), { ok: true });
+  assert.deepEqual([r.settings().config['test.tts'], off()], [{ provider: 'test.synth-b', n: 3 }, allBut('test.tts', 'test.synth', 'test.cloud', 'test.synth-b')]);
+  // 选用只能开一个的类别里的组件：它必需的服务一起打开
+  assert.deepEqual(await set({ kind: 'use', id: 'test.cand' }), { ok: true });
+  assert.deepEqual(off(), []);
+  // 关掉一个组件不带上别的；不合格的改动不动设置
+  assert.deepEqual(await set({ kind: 'on', id: 'test.cloud', on: false }), { ok: true });
+  assert.deepEqual(off(), ['test.cloud']);
+  const before = r.settings();
+  assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.cloud' } }), { ok: false, error: '设置的值不对：provider' });
+  assert.equal(r.settings(), before);
+});
+
+test('主窗口打开一个组件：它必需的服务有只在这次运行加载的组件提供时，装着的同名提供者不打开', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-extra-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const extra = writeComponent(root, 'dev.display', serviceOf('panels'));
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.pan', { requires: ['panels'] });
+    writeComponent(dir, 'test.vr', serviceOf('panels'));
+  }, [extra]);
+  r.manager.start();
+  for (const id of ['test.pan', 'test.vr']) r.manager.apply({ kind: 'on', id, on: false });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.pan', on: true }), { ok: true });
+  assert.deepEqual(r.settings().off, ['test.vr']);
+  assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['dev.display', 'test.pan']);
+});
+
+test('卸载一个组件(文件夹里的、npm 包)：别的组件里选中它的 provider 设置项清空，列表里按没选；别的设置不动', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.tts', serviceOf('output', { config: pickConfig }));
+    writeComponent(dir, 'test.other', serviceOf('output', { config: pickConfig }));
+    writeComponent(dir, 'test.synth', serviceOf('synth'));
+    writeComponent(path.join(dir, 'node_modules'), 'test.npm', serviceOf('synth'), PACKAGE);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '1.0.0' } }));
+  });
+  r.manager.start();
+  electron.fork = () => { throw new Error('卸包不该跑 yarn'); };
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.tts', values: { provider: 'test.synth', n: 5 } }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.other', values: { provider: 'test.npm' } }), { ok: true });
+  // 各组件保存的 provider 值和列表里选中的组件
+  const picked = async (): Promise<Record<string, unknown>> => Object.fromEntries((await r.list()).rows.flatMap(row => (
+    row.picks ? [[row.id, [row.config['provider'], row.picks[0]?.id]]] : []
+  )));
+  assert.deepEqual(await picked(), { 'test.other': ['test.npm', 'test.npm'], 'test.tts': ['test.synth', 'test.synth'] });
+
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.synth'), { ok: true });
+  assert.deepEqual(r.settings().config, { 'test.tts': { provider: '', n: 5 }, 'test.other': { provider: 'test.npm' } });
+  assert.deepEqual(await picked(), { 'test.other': ['test.npm', 'test.npm'], 'test.tts': ['', null] });
+
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: true });
+  assert.deepEqual(r.settings().config, { 'test.tts': { provider: '', n: 5 }, 'test.other': { provider: '' } });
+  assert.deepEqual(await picked(), { 'test.other': ['', null], 'test.tts': ['', null] });
+  assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.synth'], [BUS_COMPONENT_REMOVED, 'test.npm']]);
 });
 
 test('只在这次运行加载的组件：不在列表里，卸载不了，组件进程照常加载它', async t => {

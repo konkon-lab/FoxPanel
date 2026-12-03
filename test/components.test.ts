@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ComponentStore, hasCode, insideDir, TAR } from '../src/main/components/store.ts';
-import { applyPatch, checkValue, readComponents, readPreinstalled } from '../src/main/components/settings.ts';
-import type { ComponentSettings } from '../src/shared/types.ts';
+import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponent } from '../src/main/components/settings.ts';
+import type { ComponentPatch, ComponentSettings } from '../src/shared/types.ts';
 import type { SettingDef } from '../src/shared/manifest.ts';
 
 const EMPTY: ComponentSettings = { order: [], off: [], config: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
@@ -22,6 +22,7 @@ function node(f: Field): object {
     case 'number': return { type: 'number', meta };
     case 'text': return { type: 'string', meta };
     case 'secret': return { type: 'string', meta: { ...meta, role: 'secret' } };
+    case 'provider': return { type: 'string', meta: { ...meta, role: 'provider' } };
     case 'select': {
       const { options, ...m } = meta;
       return { type: 'union', list: (options as Opt[]).map(o => ({ type: 'const', value: o.value, meta: { description: o.label } })), meta: m };
@@ -49,11 +50,12 @@ function component(root: string, id: string, extra: Record<string, unknown> = {}
   fs.writeFileSync(path.join(dir, 'page.js'), `// ${id}`);
 }
 
-function setup(): { root: string; pre: string; store: ComponentStore; logs: string[] } {
+// extra = 只在这次运行加载的组件文件夹(相对 root)
+function setup(extra: string[] = []): { root: string; pre: string; store: ComponentStore; logs: string[] } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-comp-'));
   const pre = path.join(root, 'pre');
   const logs: string[] = [];
-  const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t) });
+  const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t), extra: extra.map(x => path.join(root, x)) });
   return { root, pre, store, logs };
 }
 
@@ -303,10 +305,10 @@ test('数据组件：布局 JSON 读进来给有 layout 插槽的面板，不是
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('翻译组件：可以都不用；共用 secret 存在 share 下；新设置项的值检查', async () => {
+test('只能开一个的类别：可以都不用；共用 secret 存在 share 下；新设置项的值检查', async () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
-  component(dir, 't.mt', { kind: 'translator', page: undefined, main: 'main.js', fields: [
+  component(dir, 't.mt', { kind: 'candidates', main: 'main.js', fields: [
     { key: 'apiKey', type: 'secret', label: 'k', share: 'bailian' },
     { key: 'model', type: 'select', label: 'm', default: 'a', custom: true, options: [{ value: 'a', label: 'a' }] },
     { key: 'rows', type: 'list', label: 'r', fields: [{ key: 'id', label: 'id' }], default: [] },
@@ -323,7 +325,7 @@ test('翻译组件：可以都不用；共用 secret 存在 share 下；新设�
   const ports: SettingDef = { key: 'p', label: 'p', type: 'tags', item: 'number', default: [], min: 1, max: 65535 };
   assert.deepEqual(checkValue(ports, [9000, 9000, 0, '9001', 70000, 9002]), [9000, 9002]);
   assert.equal(checkValue(ports, 'x'), undefined);
-  s = applyPatch(s, { kind: 'none', of: 'translator' }, store.all);
+  s = applyPatch(s, { kind: 'none', of: 'candidates' }, store.all);
   assert.equal(store.mainComponents(s).length, 0);
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -360,7 +362,7 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
     kind: 'service', page: undefined, provides: ['cloud'],
     fields: [{ key: 'apiKey', type: 'secret', label: 'k', share: 'cloud' }, { key: 'domain', type: 'text', label: 'd', default: 'a.com' }, { key: 'x', type: 'text', label: 'x', default: 'svc' }],
   });
-  component(dir, 'yanuo.out', { kind: 'output', page: undefined, main: 'page.js', requires: ['cloud'], fields: [{ key: 'x', type: 'text', label: 'x', default: 'own' }] });
+  component(dir, 'yanuo.out', { kind: 'service', page: undefined, main: 'page.js', provides: ['output'], requires: ['cloud'], fields: [{ key: 'x', type: 'text', label: 'x', default: 'own' }] });
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, order: ['yanuo.cloud', 'yanuo.out'] };
   assert.deepEqual(store.active(s).map(c => c.manifest.id), ['yanuo.cloud', 'yanuo.out']);
@@ -371,6 +373,174 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
   s = { ...s, off: ['yanuo.cloud'] };
   assert.deepEqual(store.active(s).map(c => c.manifest.id), []);
   assert.equal(store.rows(s, () => false).find(r => r.id === 'yanuo.out')?.requires?.[0]?.on, false);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+// 选用 service 这个服务的 provider 设置项
+const pickField = (service: string): Field => ({ key: 'provider', type: 'provider', label: 'p', service });
+// 只有主进程入口的服务组件
+const serviceOf = (provides: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ kind: 'service', page: undefined, main: 'page.js', provides: [provides], ...more });
+
+test('选用组件的设置项(provider)：只收装着的、提供那个服务的别的组件；保存只存值，开关不动；列表里带上选用的是谁、在不在用', () => {
+  const { root, store } = setup(['dev/dev.synth']);
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.tts', serviceOf('output', { fields: [pickField('synth')] }));
+  component(dir, 'a.synth', serviceOf('synth', { requires: ['cloud'] }));
+  component(dir, 'b.synth', serviceOf('synth'));
+  // 提供这个服务、自己又带这个服务的 provider 设置项
+  component(dir, 'c.synth', serviceOf('synth', { fields: [pickField('synth')] }));
+  component(dir, 'a.cloud', serviceOf('cloud'));
+  component(dir, 'a.other', serviceOf('other'));
+  component(path.join(root, 'dev'), 'dev.synth', serviceOf('synth'));
+  store.scan([]);
+  const picksOf = (x: ComponentSettings, id = 'a.tts'): unknown => store.rows(x, () => false).find(r => r.id === id)?.picks;
+  const off = ['a.synth', 'b.synth', 'c.synth', 'a.cloud', 'a.other'];
+  let s: ComponentSettings = { ...EMPTY, order: ['a.tts', ...off], off };
+  // 没选：列表里有这一条，选中的组件是 null
+  assert.deepEqual(picksOf(s), [{ name: 'synth', id: null, on: false }]);
+  // 不提供这个服务的、没装的、只在这次运行加载的组件和不是字符串的值不收
+  const pick = (value: unknown, id = 'a.tts'): ComponentSettings => applyPatch(s, { kind: 'configs', id, values: { provider: value } }, store.all);
+  for (const bad of ['a.other', 'x.none', 'dev.synth', 5]) assert.throws(() => pick(bad), /设置的值不对：provider/, String(bad));
+  // 自己不收，别的提供者照收
+  assert.throws(() => pick('c.synth', 'c.synth'), /设置的值不对：provider/);
+  assert.deepEqual(pick('a.synth', 'c.synth').config['c.synth'], { provider: 'a.synth' });
+  // 选中 a.synth：只存值，它和它必需的服务关着就还关着
+  s = pick('a.synth');
+  assert.deepEqual([s.config['a.tts'], s.off], [{ provider: 'a.synth' }, off]);
+  assert.deepEqual(picksOf(s), [{ name: 'synth', id: 'a.synth', on: false }]);
+  assert.deepEqual(picksOf({ ...s, off: ['a.cloud'] }), [{ name: 'synth', id: 'a.synth', on: false }]);
+  assert.deepEqual(picksOf({ ...s, off: [] }), [{ name: 'synth', id: 'a.synth', on: true }]);
+  // 配置文件里存着不能选的组件(自己、只在这次运行加载的、不提供这个服务的、没装的)：列表里按没选
+  for (const [owner, value] of [['c.synth', 'c.synth'], ['a.tts', 'dev.synth'], ['a.tts', 'a.other'], ['a.tts', 'x.none']] as const) {
+    assert.deepEqual(picksOf({ ...s, off: [], config: { [owner]: { provider: value } } }, owner), [{ name: 'synth', id: null, on: false }], `${owner} → ${value}`);
+  }
+  // 改回不选
+  s = pick('');
+  assert.deepEqual([s.config['a.tts'], s.off, picksOf(s)], [{ provider: '' }, off, [{ name: 'synth', id: null, on: false }]]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('开关、选用的改动只动写的那一个组件：它必需的服务、它选用的组件关着的不打开', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.user', { requires: ['cloud'], fields: [pickField('synth')] });
+  component(dir, 'a.cand', { kind: 'candidates', requires: ['cloud'] });
+  component(dir, 'a.cloud', serviceOf('cloud'));
+  component(dir, 'a.synth', serviceOf('synth'));
+  store.scan([]);
+  const all = ['a.user', 'a.cand', 'a.cloud', 'a.synth'];
+  const s: ComponentSettings = { ...EMPTY, order: all, off: all, config: { 'a.user': { provider: 'a.synth' } } };
+  assert.deepEqual(applyPatch(s, { kind: 'on', id: 'a.user', on: true }, store.all).off, ['a.cand', 'a.cloud', 'a.synth']);
+  assert.deepEqual(applyPatch(s, { kind: 'use', id: 'a.cand' }, store.all).off, ['a.user', 'a.cloud', 'a.synth']);
+  assert.deepEqual(applyPatch({ ...s, off: [] }, { kind: 'on', id: 'a.cloud', on: false }, store.all).off, ['a.cloud']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('打开一个组件依赖的组件：必需的服务的提供者和保存着的选用的组件，逐层往下；这个组件自己关着时什么都不动', () => {
+  const { root, store } = setup(['dev/dev.display']);
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.user', { requires: ['cloud'], fields: [pickField('synth')] });
+  component(dir, 'a.cloud', serviceOf('cloud', { requires: ['net'] }));
+  component(dir, 'b.cloud', serviceOf('cloud'));
+  component(dir, 'a.net', serviceOf('net'));
+  component(dir, 'a.synth', serviceOf('synth', { requires: ['key'] }));
+  component(dir, 'b.synth', serviceOf('synth', { fields: [pickField('voice')] }));
+  component(dir, 'a.key', serviceOf('key'));
+  component(dir, 'a.voice', serviceOf('voice'));
+  // 互相要对方提供的服务
+  component(dir, 'a.x', serviceOf('x', { requires: ['y'] }));
+  component(dir, 'a.y', serviceOf('y', { requires: ['x'] }));
+  // 要的服务没有组件提供
+  component(dir, 'a.lone', { requires: ['nothing'] });
+  // 只在这次运行加载的显示方和装着的显示方提供同一个服务
+  component(dir, 'a.pan', { requires: ['panels'] });
+  component(dir, 'a.vr', serviceOf('panels'));
+  component(path.join(root, 'dev'), 'dev.display', serviceOf('panels', { requires: ['net'] }));
+  store.scan([]);
+  const order = ['a.user', 'a.cloud', 'b.cloud', 'a.net', 'a.synth', 'b.synth', 'a.key', 'a.voice', 'a.x', 'a.y', 'a.lone', 'a.pan', 'a.vr'];
+  // 只有 id 开着、别的都关着时，打开它依赖的组件之后被打开的那些
+  const opened = (id: string, config: ComponentSettings['config'] = {}, all = store.loaded): string[] => {
+    const off = order.filter(x => x !== id);
+    const left = openDependencies({ ...EMPTY, order, off, config }, id, all).off;
+    return off.filter(x => !left.includes(x));
+  };
+  // 必需的服务：同名的提供者都关着时打开组件顺序最前的那个，再往下带上它必需的
+  assert.deepEqual(opened('a.user'), ['a.cloud', 'a.net']);
+  // 已有开着的提供者(排在后面的也算)：不打开别的，设置原样返回
+  const settled: ComponentSettings = { ...EMPTY, order, off: order.filter(x => x !== 'a.user' && x !== 'b.cloud') };
+  assert.equal(openDependencies(settled, 'a.user', store.loaded), settled);
+  // 保存着的选用的组件和它必需的；选用的组件自己选用的也带上
+  assert.deepEqual(opened('a.user', { 'a.user': { provider: 'a.synth' } }), ['a.cloud', 'a.net', 'a.synth', 'a.key']);
+  assert.deepEqual(opened('a.user', { 'a.user': { provider: 'b.synth' }, 'b.synth': { provider: 'a.voice' } }), ['a.cloud', 'a.net', 'b.synth', 'a.voice']);
+  // 存着的值不是能选的组件(不提供这个服务的、没装的、自己)：不算依赖
+  for (const value of ['a.key', 'x.none', 'a.user']) assert.deepEqual(opened('a.user', { 'a.user': { provider: value } }), ['a.cloud', 'a.net'], value);
+  // 成环的依赖各打开一次
+  assert.deepEqual(opened('a.x'), ['a.y']);
+  // 要的服务没有组件提供：没有要打开的
+  assert.deepEqual(opened('a.lone'), []);
+  // 这个组件自己关着、没装：设置原样返回
+  const closed: ComponentSettings = { ...EMPTY, order, off: order, config: { 'a.user': { provider: 'a.synth' } } };
+  assert.equal(openDependencies(closed, 'a.user', store.loaded), closed);
+  assert.equal(openDependencies(closed, 'x.none', store.loaded), closed);
+  // 只在这次运行加载的提供者一直算开着：装着的同名提供者不打开，它必需的服务照样打开，设置里它的开关不动
+  assert.deepEqual(opened('a.pan'), ['a.net']);
+  const withDev: ComponentSettings = { ...EMPTY, order, off: ['dev.display', 'a.vr', 'a.net'] };
+  assert.deepEqual(openDependencies(withDev, 'a.pan', store.loaded).off, ['dev.display', 'a.vr']);
+  // 没有它时打开装着的那个
+  assert.deepEqual(opened('a.pan', {}, store.all), ['a.vr']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('主窗口的改动要连带打开谁的依赖：打开、选用的组件，保存了 provider 设置项的组件；别的改动没有', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.user', { fields: [pickField('synth'), { key: 'n', type: 'number', label: 'n', default: 1 }] });
+  component(dir, 'a.cand', { kind: 'candidates' });
+  store.scan([]);
+  const owner = (patch: ComponentPatch): string | null => dependencyOwner(patch, store.all);
+  assert.equal(owner({ kind: 'on', id: 'a.user', on: true }), 'a.user');
+  assert.equal(owner({ kind: 'on', id: 'a.user', on: false }), null);
+  assert.equal(owner({ kind: 'use', id: 'a.cand' }), 'a.cand');
+  assert.equal(owner({ kind: 'configs', id: 'a.user', values: { n: 2, provider: '' } }), 'a.user');
+  assert.equal(owner({ kind: 'configs', id: 'a.user', values: { n: 2 } }), null);
+  assert.equal(owner({ kind: 'configs', id: 'a.cand', values: { provider: 'a.user' } }), null);
+  assert.equal(owner({ kind: 'configs', id: 'x.none', values: { provider: 'a.user' } }), null);
+  const others: ComponentPatch[] = [
+    { kind: 'order', ids: ['a.user'] }, { kind: 'none', of: 'candidates' }, { kind: 'name', id: 'a.user', name: 'x' },
+    { kind: 'devMode', on: true }, { kind: 'fold', key: 'u:g', folded: true }, { kind: 'groups', groups: [] }, { kind: 'market', market: EMPTY.market },
+  ];
+  for (const patch of others) assert.equal(owner(patch), null, patch.kind);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('卸掉一个组件之后的设置：它的设置、顺序和开关去掉；别的组件里选中它的 provider 设置项清成空串，别的值不动', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.tts', serviceOf('output', { fields: [pickField('synth'), { key: 'n', type: 'number', label: 'n', default: 1 }] }));
+  component(dir, 'b.tts', serviceOf('output', { fields: [pickField('synth')] }));
+  component(dir, 'a.plain', serviceOf('plain', { fields: [{ key: 'provider', type: 'text', label: 'p', default: '' }] }));
+  component(dir, 'b.synth', serviceOf('synth'));
+  store.scan([]);
+  const s: ComponentSettings = {
+    ...EMPTY, order: ['a.tts', 'a.synth', 'b.tts', 'b.synth'], off: ['a.synth', 'b.synth'],
+    config: {
+      'a.tts': { provider: 'a.synth', n: 3 }, 'b.tts': { provider: 'b.synth' }, 'a.synth': { voice: 'x' },
+      // 同名的键不是 provider 设置项、组件没装：不动
+      'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' },
+    },
+  };
+  const next = withoutComponent(s, 'a.synth', store.all);
+  assert.deepEqual(next, {
+    ...s, order: ['a.tts', 'b.tts', 'b.synth'], off: ['b.synth'],
+    config: { 'a.tts': { provider: '', n: 3 }, 'b.tts': { provider: 'b.synth' }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
+  });
+  assert.deepEqual(s.config['a.tts'], { provider: 'a.synth', n: 3 });
+  // 配置文件里叫 __proto__ 的键照样是自己的一项，不变成新对象的原型
+  const odd = { ...s, config: JSON.parse('{"__proto__":{"a.tts":{"n":9}},"b.tts":{"provider":"b.synth"}}') as ComponentSettings['config'] };
+  const kept = withoutComponent(odd, 'a.synth', store.all);
+  assert.deepEqual(Object.keys(kept.config), ['__proto__', 'b.tts']);
+  assert.equal(kept.config['a.tts'], undefined);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -441,16 +611,16 @@ test('一页够得着的远程服务：这一页加载的组件清单 requires �
   component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'], requires: ['keys'] });
   component(dir, 'a.side', { uses: ['keyboard', 'panels'] });
   component(dir, 'a.plain', {});
-  component(dir, 'a.asr', { kind: 'input', page: 'page.js', main: 'page.js', uses: ['keyboard'], requires: ['keys'] });
+  component(dir, 'a.asr', { kind: 'service', page: undefined, media: 'page.js', main: 'page.js', provides: ['dictation'], uses: ['keyboard'], requires: ['keys'] });
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain', 'a.asr'] };
   // 一页加载的组件各自写的名字，重复的只留一个；没写的组件不带来名字
   const page = ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain'];
   assert.deepEqual(store.remotesOf(page), ['keyboard', 'keys', 'panels']);
   assert.deepEqual([store.remotesOf(['a.plain']), store.remotesOf([]), store.remotesOf(['a.none'])], [[], [], []]);
-  // 媒体页面按自己加载的组件(页面代码和它们要的服务的页面部分)算，不带上别的页面的
+  // 媒体页面按自己加载的组件(清单写了 media 入口的)算，不带上别的页面的
   const media = store.mediaPlan(s);
-  assert.deepEqual([media.components.map(c => c.id), media.services.map(c => c.id), media.remotes], [['a.asr'], ['a.ime', 'a.keys'], ['keys', 'keyboard']]);
+  assert.deepEqual([media.components.map(c => c.id), media.remotes], [['a.asr'], ['keys', 'keyboard']]);
   // uses 里的服务没有提供者：组件照常开着(requires 的没有时才不算)
   assert.ok(store.active(s).some(c => c.manifest.id === 'a.side'));
   const off = { ...s, off: ['a.ime'] };
@@ -463,7 +633,7 @@ test('一页够得着的远程服务：这一页加载的组件清单 requires �
 test('应用信息里的组件：装着的全部，按设置顺序，带目录、清单、开关和是否正在用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
-  component(dir, 'a.out', { kind: 'output', page: undefined, main: 'page.js', requires: ['cloud'] });
+  component(dir, 'a.out', { kind: 'service', page: undefined, main: 'page.js', provides: ['output'], requires: ['cloud'] });
   component(dir, 'a.cloud', { kind: 'service', page: undefined, provides: ['cloud'] });
   component(dir, 'a.zh', { kind: 'lang', page: undefined, ime: { short: '中' } });
   component(dir, 'a.skin', { kind: 'skin', page: undefined, skin: 'page.js' });
@@ -473,7 +643,7 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
   const list = store.appComponents(s);
   assert.deepEqual(list.map(c => [c.id, c.kind, c.on, c.active]), [
     ['a.zh', 'lang', true, true],
-    ['a.out', 'output', true, false],       // 要的服务关着
+    ['a.out', 'service', true, false],      // 要的服务关着
     ['b.skin', 'skin', true, true],
     ['a.skin', 'skin', true, false],        // 只能开一个的类别里排在后面
     ['a.cloud', 'service', false, false],
@@ -714,31 +884,33 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('媒体页面的计划：输出、输入源、翻译组件的页面代码，和它们要用的服务里有页面入口的提供者；够得着的远程服务按这些组件算', () => {
+test('媒体页面的计划：开着的组件里清单写了 media 入口的，按组件顺序，哪个类别都算；够得着的远程服务按这些组件算', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
-  component(dir, 'a.tts', { kind: 'output', main: 'main.js', requires: ['cloud'] });
-  component(dir, 'a.asr', { kind: 'input', main: 'main.js', uses: ['keyboard'] });
-  component(dir, 'a.chat', { kind: 'output', main: 'main.js', page: undefined, requires: ['osc'] });
-  component(dir, 'a.cloud', { kind: 'service', provides: ['cloud'], requires: ['audio'], main: 'main.js', page: undefined });
-  component(dir, 'a.audio', { kind: 'service', provides: ['audio'], uses: ['usage'] });
-  component(dir, 'a.osc', { kind: 'service', provides: ['osc'] });
-  component(dir, 'a.side');
+  component(dir, 'a.tts', { kind: 'service', page: undefined, main: 'main.js', media: 'media.js', provides: ['output'], requires: ['cloud'] });
+  component(dir, 'a.asr', { kind: 'service', page: undefined, main: 'main.js', media: 'media.js', provides: ['dictation'], uses: ['keyboard'] });
+  // 没有 media 入口的不进媒体页面，它的 page 也不算
+  component(dir, 'a.chat', { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['osc'] });
+  component(dir, 'a.cloud', { kind: 'service', provides: ['cloud'], uses: ['usage'], main: 'main.js' });
+  component(dir, 'a.osc', { kind: 'service', page: undefined, provides: ['osc'] });
+  component(dir, 'a.side', { media: 'media.js', uses: ['panels'] });
   for (const id of ['a.tts', 'a.asr', 'a.chat', 'a.cloud']) fs.writeFileSync(path.join(dir, id, 'main.js'), '');
-  for (const id of ['a.tts', 'a.asr', 'a.audio']) touch(path.join(dir, id, 'page.js'), 7);
+  for (const id of ['a.tts', 'a.asr', 'a.side']) {
+    fs.writeFileSync(path.join(dir, id, 'media.js'), '');
+    touch(path.join(dir, id, 'media.js'), 7);
+  }
   store.scan([]);
-  const s = { ...EMPTY, order: ['a.tts', 'a.asr'] };
+  const s = { ...EMPTY, order: ['a.side', 'a.tts', 'a.asr'] };
   assert.deepEqual(store.mediaPlan(s), {
     kind: 'media',
     components: [
-      { id: 'a.tts', kind: 'output', name: 'a.tts', config: {}, url: 'fox://component/a.tts/page.js?t=7000' },
-      { id: 'a.asr', kind: 'input', name: 'a.asr', config: {}, url: 'fox://component/a.asr/page.js?t=7000' },
+      { id: 'a.side', kind: 'sidepage', name: 'a.side', config: {}, url: 'fox://component/a.side/media.js?t=7000' },
+      { id: 'a.tts', kind: 'service', name: 'a.tts', config: {}, url: 'fox://component/a.tts/media.js?t=7000' },
+      { id: 'a.asr', kind: 'service', name: 'a.asr', config: {}, url: 'fox://component/a.asr/media.js?t=7000' },
     ],
-    // 没有页面代码的输出要的服务(osc)不进媒体页面
-    services: [{ id: 'a.audio', kind: 'service', name: 'a.audio', config: {}, url: 'fox://component/a.audio/page.js?t=7000' }],
-    remotes: ['cloud', 'keyboard', 'usage'],
+    remotes: ['panels', 'cloud', 'keyboard'],
   });
-  assert.deepEqual(store.mediaPlan({ ...s, off: ['a.tts', 'a.asr'] }), { kind: 'media', components: [], services: [], remotes: [] });
+  assert.deepEqual(store.mediaPlan({ ...s, off: ['a.side', 'a.tts', 'a.asr'] }), { kind: 'media', components: [], remotes: [] });
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -760,6 +932,24 @@ test('带代码和安装：只有面板入口的组件算带代码；panel.page 
   const missing = store.stage(zip);
   assert.ok(!missing.ok && 'error' in missing);
   assert.match(missing.error, /panel\.page 指向的 panel\.js 不在包里/);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('带代码和安装：只有媒体页面入口的组件算带代码；media 指的文件要在包里', () => {
+  const { root, store } = setup();
+  const src = path.join(root, 'src');
+  component(src, 'a.voice', { kind: 'skin', page: undefined, skin: 'skin.css', media: 'media.js' });
+  fs.writeFileSync(path.join(src, 'a.voice', 'skin.css'), '');
+  const manifest = ComponentStore.read(path.join(src, 'a.voice'));
+  assert.ok(manifest.ok);
+  assert.deepEqual([manifest.manifest.page, manifest.manifest.media, hasCode(manifest.manifest, path.join(src, 'a.voice'))], [undefined, 'media.js', true]);
+  const missing = store.stage(zip(path.join(src, 'a.voice'), path.join(root, 'voice.zip')));
+  assert.ok(!missing.ok && 'error' in missing);
+  assert.match(missing.error, /^media 指向的 media\.js 不在包里$/);
+  fs.writeFileSync(path.join(src, 'a.voice', 'media.js'), '');
+  const ok = store.stage(zip(path.join(src, 'a.voice'), path.join(root, 'voice2.zip')));
+  assert.ok(ok.ok && ok.code);
+  store.discard();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -788,6 +978,7 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   assert.deepEqual(store.providers('panels', { ...s, off: ['dev.display', 'a.vr'] }), ['dev.display']);
   // 用户看得到的地方都没有它
   assert.deepEqual(store.all.map(c => c.manifest.id).sort(), ['a.side', 'a.vr']);
+  assert.deepEqual(store.loaded.map(c => c.manifest.id).sort(), ['a.side', 'a.vr', 'dev.display']);
   assert.deepEqual(store.rows(s, () => false).map(r => r.id), ['a.vr', 'a.side']);
   assert.deepEqual(store.appComponents(s).map(c => c.id), ['a.vr', 'a.side']);
   assert.deepEqual(applyPatch(s, { kind: 'order', ids: ['a.side', 'a.vr'] }, store.all).order, ['a.side', 'a.vr']);

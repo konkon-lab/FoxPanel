@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ComponentStore } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
-import { applyPatch, parsePatch, secretKey, type SecretDef } from './settings.ts';
+import { applyPatch, dependencyOwner, openDependencies, parsePatch, secretKey, withoutComponent, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
 import { Yarn } from './yarn.ts';
 import { Market } from './market.ts';
@@ -36,28 +36,18 @@ export interface ManagerDeps {
   save(s: ComponentSettings): void;       // 保存设置
   changed(): void;                        // 组件或设置变了：面板页面、媒体页面、远程服务、应用信息、组件进程要跟着更新
   bus(channel: string, data: unknown): void;   // 核心的通知发到组件总线(组件进程、各页面)
-  // 组件进程：状态、加载出错的组件、注册了的发送目标和听写、有没有翻译
-  host(): { status: HostStatus; errors: ReadonlyMap<string, string>; outputs: readonly { id: string }[]; inputs: readonly string[]; translator: boolean; restart(): void };
+  // 组件进程：状态、加载出错的组件
+  host(): { status: HostStatus; errors: ReadonlyMap<string, string>; restart(): void };
+  standby(): ReadonlyMap<string, readonly string[]>;    // 登记了远程服务、正待命的组件：组件 id → 服务名
   window(): BrowserWindow | null;
   pageErrors?(): ReadonlyMap<string, string>;   // 面板页面出错的组件：组件 id → 原因(列表里显示在这个组件上)
   log: Log;
 }
 
-// 组件进程里注册了的功能(发送目标和听写的组件 id、有没有翻译)和面板目录里的面板 id
-interface Registered {
-  outputs: ReadonlySet<string>;
-  inputs: ReadonlySet<string>;
-  translator: boolean;
-  panels: ReadonlySet<string>;
-}
-
-// 组件正在提供的功能：主进程组件看组件进程里实际注册了什么，声明了面板的看它在不在面板目录里，键盘上的组件看是否正在用
-function featuresOf(r: ComponentRow, registered: Registered): ComponentFeature[] {
+// 组件正在提供的功能：声明了面板的看它在不在面板目录(panels，面板 id)里，键盘上的组件看是否正在用
+function featuresOf(r: ComponentRow, panels: ReadonlySet<string>): ComponentFeature[] {
   const out: ComponentFeature[] = [];
-  if (registered.outputs.has(r.id)) out.push('output');
-  if (registered.inputs.has(r.id)) out.push('dictation');
-  if (r.kind === 'translator' && r.active && registered.translator) out.push('translation');
-  if (registered.panels.has(r.id)) out.push('panel');
+  if (panels.has(r.id)) out.push('panel');
   const own = KEYBOARD_FEATURES.find(f => f === r.kind);
   if (r.active && own) out.push(own);
   return out;
@@ -154,16 +144,16 @@ export class ComponentManager {
     // 组件进程一侧各项每读一次都从各进程汇总一遍，这里各读一次
     const errors = host.errors;
     const pageErrors = this.deps.pageErrors?.();
-    const registered: Registered = {
-      outputs: new Set(host.outputs.map(o => o.id)), inputs: new Set(host.inputs), translator: host.translator,
-      panels: new Set(this.store.panelInfos(s).map(p => p.id)),
-    };
+    const panels = new Set(this.store.panelInfos(s).map(p => p.id));
+    const standby = this.deps.standby();
     const rows = this.store.rows(s, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
     for (const r of rows) {
       const error = errors.get(r.id) ?? pageErrors?.get(r.id);
       if (error) r.error = error;
-      const features = featuresOf(r, registered);
+      const features = featuresOf(r, panels);
       if (features.length) r.features = features;
+      const waiting = standby.get(r.id);
+      if (waiting?.length) r.standby = [...waiting];
     }
     return { rows, broken: [...this.store.broken], devMode: s.devMode, host: host.status };
   }
@@ -196,7 +186,7 @@ export class ComponentManager {
     }, RELOAD_MS);
   }
 
-  // 组件进程的状态变了：列表推给主窗口；同一轮事件循环里的多次合成一次
+  // 组件进程的状态、面板页面出错的组件、待命的远程服务登记变了：列表推给主窗口；同一轮事件循环里的多次合成一次
   hostChanged(): void {
     this.listTimer ??= setImmediate(() => this.pushList());
   }
@@ -225,9 +215,22 @@ export class ComponentManager {
     }));
   }
 
-  // 应用一个改动(主进程组件要的开关输出组件也走这里)；不合格时抛出异常
+  // 应用一个改动(主进程组件要的开关一个组件走这里)：只动改动里写的那个组件；不合格时抛出异常
   apply(patch: ComponentPatch): void {
-    this.deps.save(applyPatch(this.deps.get(), patch, this.store.all));
+    this.commit(patch, applyPatch(this.deps.get(), patch, this.store.all));
+  }
+
+  // 主窗口发来的改动：打开、选用一个组件，或保存了它的 provider 设置项时，同一次保存里把它依赖的组件里关着的打开
+  // (见 openDependencies)；不合格时抛出异常
+  private change(patch: ComponentPatch): void {
+    const s = applyPatch(this.deps.get(), patch, this.store.all);
+    const owner = dependencyOwner(patch, this.store.all);
+    this.commit(patch, owner === null ? s : openDependencies(s, owner, this.store.loaded));
+  }
+
+  // 保存一个改动得到的设置并发布
+  private commit(patch: ComponentPatch, s: ComponentSettings): void {
+    this.deps.save(s);
     // 开发者模式的开关决定读不读开发文件夹；别的改动不影响磁盘上要读哪些组件
     if (patch.kind === 'devMode') this.rescan();
     this.publish();
@@ -273,14 +276,11 @@ export class ComponentManager {
     this.publish();
   }
 
-  // 卸掉一个组件(已重新扫描)之后：删它的设置、secret、数据和顺序；经总线通知各组件
+  // 卸掉一个组件(已重新扫描)之后：删它的设置、secret、数据和顺序，别的组件里选中它的 provider 设置项清空；经总线通知各组件
   private forget(id: string): void {
-    const s = this.deps.get();
-    const config = { ...s.config };
-    delete config[id];
     this.secrets.removeAll(id);
     this.storage.removeAll(id);
-    this.deps.save({ ...s, config, order: s.order.filter(x => x !== id), off: s.off.filter(x => x !== id) });
+    this.deps.save(withoutComponent(this.deps.get(), id, this.store.all));
     this.publish();
     this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }
@@ -441,7 +441,7 @@ export class ComponentManager {
     ipc.handle(IPC.compInstall, POLICY.compInstall, (_e, confirm) => attempt(() => this.confirmInstall(confirm === true)));
     ipc.handle(IPC.compRemove, POLICY.compRemove, (_e, id) => (typeof id === 'string' ? attempt(() => this.remove(id)) : badArgs));
     ipc.handle(IPC.compRemoveBroken, POLICY.compRemoveBroken, (_e, folder) => (typeof folder === 'string' ? attempt(() => this.removeBroken(folder)) : badArgs));
-    ipc.handle(IPC.compSet, POLICY.compSet, (_e, patch) => attempt(() => this.apply(parsePatch(patch))));
+    ipc.handle(IPC.compSet, POLICY.compSet, (_e, patch) => attempt(() => this.change(parsePatch(patch))));
     ipc.handle(IPC.compSecret, POLICY.compSecret, (_e, id, key, value) => (
       typeof id === 'string' && typeof key === 'string' && typeof value === 'string' ? attempt(() => this.setSecret(id, key, value)) : badArgs
     ));

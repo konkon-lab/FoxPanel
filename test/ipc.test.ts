@@ -409,15 +409,15 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const adopted = functionSource(main, 'adoptPage');
   assert.match(adopted, /const plan = kind === 'media' \? mediaPlan\(\) : null;/);
   assert.match(adopted, /\badopt\(senders, wc, kind, plan \? mediaIds\(plan\) : \[\], plan\?\.remotes \?\? \[\]\);/);
-  assert.match(main, /const mediaIds = \(plan: MediaPlan\): string\[\] => \[\.\.\.plan\.components, \.\.\.plan\.services\]\.map\(c => c\.id\);/);
-  // 页面重新加载或销毁时清掉它登记的总线频道
+  assert.match(main, /const mediaIds = \(plan: MediaPlan\): string\[\] => plan\.components\.map\(c => c\.id\);/);
+  // 页面重新加载或销毁时清掉它登记的总线频道；销毁时让远程服务的通道重新数订阅
   assert.match(adopted, /wc\.on\('did-start-navigation', details => \{\n    if \(details\.isMainFrame && !details\.isSameDocument\) pageBus\.drop\(id\);/);
-  assert.match(adopted, /wc\.once\('destroyed', \(\) => pageBus\.drop\(id\)\);/);
+  assert.match(adopted, /wc\.once\('destroyed', \(\) => \{\n    pageBus\.drop\(id\);\n    relay\.pagesChanged\(\);\n  \}\);/);
   // 面板页面：用窄 preload 建窗口，登记成面板页面(带面板 id、计划里的组件 id 和远程服务)，窗口没了时注销；只有生效的显示方能开
   const panelDeps = functionSource(main, 'newPanels');
   assert.match(panelDeps, /createWindow: \(spec, events\) => createPanelWindow\(spec, PAGE_PRELOAD, /);
   assert.match(panelDeps, /adopt: \(page, plan\) => senders\.addPanel\(page, plan\.id, planIds\(plan\), plan\.remotes\),/);
-  assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);/);
+  assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);\n\s+relay\.pagesChanged\(\);\n\s+\},/);
   assert.match(panelDeps, /restarted: page => pageBus\.drop\(page\),/);
   assert.match(panelDeps, /display: \(\) => components\.store\.providers\('panels', settings\.components\)\[0\],/);
   // 句柄复制用适配文件里的 kernel32 调用；保留期用真的计时(返回取消函数)；面板目录变了推给组件进程，出错的页面变了让组件列表重发
@@ -442,10 +442,12 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   // 开发用的显示方：未打包的程序带环境变量 FOXPANEL_PANELS=1 启动时才当作这次运行的组件加载(判断在 src/main/dev.ts)
   assert.match(functionSource(main, 'newComponents'), /extra: devComponents\(process\.env, app\.isPackaged, DEV_DISPLAY\),/);
   assert.match(main, /const DEV_DISPLAY = path\.join\(DIST, 'dev', 'display-desktop'\);/);
-  // 组件进程：退出时撤掉它提供的远程服务，登记变了时重新推应用信息；它发来的远程服务消息和通用请求各交给对应的部分
+  // 组件进程：退出时撤掉它提供的远程服务，状态变了时只让组件列表重发(应用信息里没有组件进程报上来的东西)；
+  // 它发来的远程服务消息和通用请求各交给对应的部分
   const hostDeps = functionSource(main, 'newHost');
   assert.match(hostDeps, /gone: h => \{\n\s+relay\.hostGone\(h\);\n\s+panels\.hostGone\(h\);/);
-  assert.match(hostDeps, /changed: \(\) => \{\n\s+appBridge\.refresh\(\);/);
+  assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
+  assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
   for (const line of ['info: () => appBridge.info(),', 'relay: (m, h) => relay.message(m, h),', 'request: (m, h) => appBridge.message(m, h),', 'panels: (m, h) => panels.message(m, h),', 'panelList: () => panels.list,']) assert.ok(hostDeps.includes(line), line);
   // 界面语言变了：应用信息、面板页面和媒体页面的外观跟上
   assert.match(main, /ipc\.handle\(IPC\.language, POLICY\.language, \(_e, lang\) => \{[^}]*?\n    appBridge\.refresh\(\);\n    pushLook\(\);/);
@@ -460,7 +462,12 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(main, /if \(info\?\.kind === 'panel'\) relay\.tell\('panels', 'open', \[info\.panel, false\], \{ component: info\.panel, where: 'panel' \}\);/);
   // 远程服务的状态只发给登记着的页面，页面一侧的通道由 ServiceRelay 经 ipc 注册
   assert.match(main, /relay\.registerIpc\(ipc\);/);
-  assert.match(functionSource(main, 'newRelay'), /\bsenders,\n/);
+  const relayDeps = functionSource(main, 'newRelay');
+  assert.match(relayDeps, /\bsenders,\n/);
+  // 发给页面的状态带上生效提供方的组件 id；登记、生效的提供方、订阅变了时组件列表重发，列表里待命的登记问远程服务的通道
+  assert.match(relayDeps, /toPage: \(id, name, state, provider\) => \{\n\s+const wc = webContents\.fromId\(id\);\n\s+if \(wc && !wc\.isDestroyed\(\)\) wc\.send\(IPC\.relayEvent, name, state, provider\);/);
+  assert.match(relayDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
+  assert.match(functionSource(main, 'newComponents'), /\n    standby: \(\) => relay\.standby\(\),\n/);
   // 会话的限制在开任何窗口之前装上
   const boot = functionSource(main, 'boot');
   const limit = boot.indexOf('limitPermissions(session.defaultSession, senders);');

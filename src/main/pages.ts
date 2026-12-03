@@ -1,4 +1,4 @@
-// 媒体页面的窗口：隐藏，跑输出、输入源、翻译组件的页面代码(播放、麦克风)。页面在沙箱里，只有窄 preload(PageApi)。
+// 媒体页面的窗口：隐藏，跑清单写了 media 入口的组件的那份代码(播放、麦克风)。页面在沙箱里，只有窄 preload(PageApi)。
 
 import { BrowserWindow } from 'electron';
 import type { MediaPlan } from '../shared/types.ts';

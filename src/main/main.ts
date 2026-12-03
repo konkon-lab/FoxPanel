@@ -102,14 +102,14 @@ const uiLocale = (): Locale => (settings.language === 'system' ? matchLocale(app
 // 面板页面和媒体页面的外观和界面语言
 const pageLook = (): PageLook => ({ dark: settings.panels.dark, locale: uiLocale() });
 
-// 媒体页面的计划：页面代码和它们要用的服务
+// 媒体页面的计划：清单写了 media 入口的组件和它们够得着的远程服务
 const mediaPlan = (): MediaPlan => components.store.mediaPlan(settings.components);
 
 // 媒体页面的计划里的组件 id
-const mediaIds = (plan: MediaPlan): string[] => [...plan.components, ...plan.services].map(c => c.id);
+const mediaIds = (plan: MediaPlan): string[] => plan.components.map(c => c.id);
 
 // 主窗口或媒体页面的窗口建好(加载地址之前)：登记它是哪种页面(媒体页面带上它加载的组件 id 和够得着的远程服务)，加上页面限制；
-// 页面重新加载或销毁时清掉它登记的总线频道
+// 页面重新加载或销毁时清掉它登记的总线频道，销毁时它订阅的远程服务也不算了
 function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
   const plan = kind === 'media' ? mediaPlan() : null;
   adopt(senders, wc, kind, plan ? mediaIds(plan) : [], plan?.remotes ?? []);
@@ -117,7 +117,10 @@ function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
   wc.on('did-start-navigation', details => {
     if (details.isMainFrame && !details.isSameDocument) pageBus.drop(id);
   });
-  wc.once('destroyed', () => pageBus.drop(id));
+  wc.once('destroyed', () => {
+    pageBus.drop(id);
+    relay.pagesChanged();
+  });
 }
 
 // 面板目录和各块面板的页面要加载的东西
@@ -154,6 +157,7 @@ function newPanels(): PanelPages {
     dropped: page => {
       senders.remove(page);
       pageBus.drop(page);
+      relay.pagesChanged();
     },
     restarted: page => pageBus.drop(page),
     openProcess, duplicate, closeHandle,
@@ -167,20 +171,22 @@ function newPanels(): PanelPages {
   });
 }
 
-// 远程服务：提供方按清单的 provides 和组件顺序认，状态发给订阅了的组件进程和页面
+// 远程服务：提供方按清单的 provides 和组件顺序认，状态和生效的提供方发给订阅了的组件进程和页面；
+// 登记、生效的提供方、有没有人订阅变了时组件列表跟着推一次(列表里有待命的登记)
 function newRelay(): ServiceRelay {
   return new ServiceRelay({
     providers: name => components.store.providers(name, settings.components),
+    changed: () => components.hostChanged(),
     senders,
-    toPage: (id, name, state) => {
+    toPage: (id, name, state, provider) => {
       const wc = webContents.fromId(id);
-      if (wc && !wc.isDestroyed()) wc.send(IPC.relayEvent, name, state);
+      if (wc && !wc.isDestroyed()) wc.send(IPC.relayEvent, name, state, provider);
     },
     log,
   });
 }
 
-// 应用信息：程序版本、界面语言、装着的组件、输出和听写的登记情况，推给全部组件进程；组件要的发送、听写、翻译、开关输出组件、剪贴板也经它
+// 应用信息：程序版本、界面语言、装着的组件，推给全部组件进程；组件要的开关一个组件、剪贴板也经它
 function newAppBridge(): AppBridge {
   return new AppBridge({
     hosts: () => host,
@@ -217,6 +223,7 @@ function newComponents(): ComponentManager {
       busToPages(channel, data);
     },
     host: () => host,
+    standby: () => relay.standby(),
     window: () => mainWindow.window,
     pageErrors: () => panels.errors,
   });
@@ -233,7 +240,7 @@ function componentsChanged(): void {
   void loadHost();
 }
 
-// 组件进程：主进程组件(输出、输入源、服务)跑在这里；它发的总线消息转给各页面，面板页面、远程服务的消息和通用请求交给对应的部分
+// 组件进程：主进程组件跑在这里；它发的总线消息转给各页面，面板页面、远程服务的消息和通用请求交给对应的部分
 function newHost(): ComponentHosts {
   return new ComponentHosts({
     file: path.join(DIST, 'component-host.js'),
@@ -246,10 +253,7 @@ function newHost(): ComponentHosts {
     log,
     appDir: path.join(DIST, '..'),
     bus: busToPages,
-    changed: () => {
-      appBridge.refresh();
-      components.hostChanged();
-    },
+    changed: () => components.hostChanged(),
     logs: () => logs.list,
     gone: h => {
       relay.hostGone(h);

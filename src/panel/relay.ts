@@ -1,5 +1,6 @@
-// 面板页面和媒体页面里的远程服务(ctx.relay)：只能用，不能提供。每个名字向宿主订阅一次，这一页的组件共用；
-// 状态是 Vue 响应式的，宿主推来新状态时只给内容变了的字段赋值，内容没变的字段不触发依赖它的计算和渲染。
+// 面板页面和媒体页面里的远程服务(ctx.relay)：只能用生效的那个提供方，不能提供、不能订阅全部提供方，取把手时的选项不看。
+// 每个名字向宿主订阅一次，这一页的组件共用；状态和生效的提供方是 Vue 响应式的，宿主推来新状态时只给内容变了的字段赋值，
+// 内容没变的字段不触发依赖它的计算和渲染。
 
 import { reactive, shallowRef, toRaw } from 'vue';
 import type { RelayService } from '@konkon-lab/foxpanel-sdk';
@@ -36,15 +37,17 @@ function patch(target: Record<string, unknown>, next: Record<string, unknown>): 
 
 // failed：订阅或不等结果的调用被宿主拒绝、状态回调抛出异常时调，what 是当时在做的事
 export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) => void): RelayService {
-  const remotes = new Map<string, { core: RemoteCore; apply(state: unknown): void }>();   // 服务名 → 这一页订阅了的远程服务
-  fox.onRelay((name, state) => remotes.get(name)?.apply(state));
+  const remotes = new Map<string, { core: RemoteCore; apply(state: unknown, provider: unknown): void }>();   // 服务名 → 这一页订阅了的远程服务
+  fox.onRelay((name, state, provider) => remotes.get(name)?.apply(state, provider));
 
   const use = (name: string): RemoteCore => {
     const had = remotes.get(name);
     if (had) return had.core;
     const box = shallowRef<unknown>(null);   // 状态；是对象时放的是 reactive 对象
+    const who = shallowRef<string | null>(null);   // 生效的提供方的组件 id；没有时为 null
     const watchers = new Set<{ fn: (state: unknown) => void }>();
-    const apply = (next: unknown): void => {
+    const apply = (next: unknown, provider: unknown): void => {
+      who.value = typeof provider === 'string' ? provider : null;
       const current = box.value;
       if (isObject(current) && isObject(next)) patch(current, next);
       else box.value = isObject(next) ? reactive(next) : next ?? null;
@@ -58,6 +61,7 @@ export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) =>
     };
     const core: RemoteCore = {
       state: () => box.value,
+      provider: () => who.value,
       watch(fn) {
         const w = { fn };
         watchers.add(w);
@@ -73,5 +77,7 @@ export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) =>
 
   return relayOver(use, () => {
     throw new Error('页面里的组件不能提供远程服务');
+  }, () => {
+    throw new Error('页面里的组件只能用生效的那个提供方');
   });
 }

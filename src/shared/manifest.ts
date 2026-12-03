@@ -7,16 +7,13 @@ import { isObject } from './util.ts';
 export { defaultConfig, isVisible, type ConfigSection, type SettingDef, type Text } from './schema.ts';
 
 export const COMPONENT_KINDS = [
-  'panel', 'candidates', 'textfield', 'layout', 'sidepage', 'sidebutton', 'skin', 'lang', 'output', 'input', 'translator', 'service', 'window',
+  'panel', 'candidates', 'textfield', 'layout', 'sidepage', 'sidebutton', 'skin', 'lang', 'service', 'window',
 ] as const;
 export type ComponentKind = typeof COMPONENT_KINDS[number];
 export const isComponentKind = (v: unknown): v is ComponentKind => (COMPONENT_KINDS as readonly unknown[]).includes(v);
 
 // 同时只能开一个的类别(也可以都不用)；其余可以开多个
-export const SINGLE_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'skin', 'translator']);
-
-// 页面代码跑在媒体页面(隐藏窗口，没有插槽)里的类别
-export const MEDIA_KINDS: ReadonlySet<ComponentKind> = new Set(['output', 'input', 'translator']);
+export const SINGLE_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'skin']);
 
 // 挂进面板插槽的类别：插槽名等于类别名
 export const PART_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton']);
@@ -64,7 +61,8 @@ export interface Manifest {
   description?: Text;
   repository?: string;                            // 存储库地址(http / https)
   bugs?: string;                                  // 问题反馈地址(http / https)
-  page?: string;                                  // 页面入口(ES 模块)，组件包内的相对路径；window 组件跑在主窗口，输出、输入源、翻译跑在媒体页面，其他跑在面板页面
+  page?: string;                                  // 页面入口(ES 模块)，组件包内的相对路径；window 组件跑在主窗口，其他跑在面板页面
+  media?: string;                                 // 媒体页面入口：跑在隐藏的媒体页面里(播放声音、用麦克风)
   panel?: PanelDecl;                              // 提供的面板(panel 组件必须写，别的类别也能写)
   window?: string;                                // 主窗口入口(window 组件用 page)：给主窗口提供服务、往插槽放内容
   main?: string;                                  // 主进程入口
@@ -107,7 +105,7 @@ export const isComponentId = (v: unknown): v is string => typeof v === 'string' 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const CURRENCY = /^[A-Z]{3}$/;   // 币种代码
 // 清单里写组件包内相对路径的字段
-const PATH_KEYS = ['page', 'window', 'main', 'icon', 'layout', 'skin'] as const;
+const PATH_KEYS = ['page', 'media', 'window', 'main', 'icon', 'layout', 'skin'] as const;
 
 // 网页地址：只认 http / https
 export function isWebUrl(u: unknown): u is string {
@@ -282,7 +280,6 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (kind === 'layout' && !has('page') && !has('layout')) errors.push('layout 组件要有 page 入口或 layout 布局文件');
   if (kind === 'skin' && !has('skin')) errors.push('skin 组件要有 skin 样式文件');
   if (kind === 'lang' && !isObject(raw['ime'])) errors.push('lang 组件要有 ime 对象');
-  if ((kind === 'output' || kind === 'input' || kind === 'translator') && !has('main')) errors.push(`${kind} 组件要有 main 入口`);
   const panel = parsePanel(raw['panel'], kind, errors, has('page'));
 
   const { settings, sections } = parseConfig(raw['config'], errors);
@@ -298,6 +295,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (requires?.length) manifest.requires = requires;
   if (uses?.length) manifest.uses = uses;
   if (paths.page !== undefined) manifest.page = paths.page;
+  if (paths.media !== undefined) manifest.media = paths.media;
   if (paths.window !== undefined) manifest.window = paths.window;
   if (paths.main !== undefined) manifest.main = paths.main;
   if (proc === 'own') manifest.process = 'own';

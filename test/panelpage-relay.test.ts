@@ -5,15 +5,15 @@ import type { Caller, KeyboardState, RelayService } from '@konkon-lab/foxpanel-s
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 
-// 假的 window.fox：记下订阅和调用；push 像宿主那样推一份状态(每次都是新对象)
+// 假的 window.fox：记下订阅和调用；push 像宿主那样推一份状态(每次都是新对象)和生效提供方的组件 id
 interface Rig {
   relay: RelayService;
   used: [string, boolean][];
-  called: [string, string, unknown[], boolean][];
+  called: unknown[][];                              // 交给宿主的调用，连同传进来的全部参数
   failures: string[];                               // 交给 failed 的(「在做的事: 错误」)
   refuse: Set<string>;                              // 宿主拒绝的服务名
   answer: (method: string) => unknown;              // 等结果的调用的结果
-  push(name: string, state: unknown): void;
+  push(name: string, state: unknown, provider?: unknown): void;   // provider 不写时：状态不是 null 就是 a.ime，否则 null
 }
 
 function rig(): Rig {
@@ -21,19 +21,22 @@ function rig(): Rig {
   const called: Rig['called'] = [];
   const failures: string[] = [];
   const refuse = new Set<string>();
-  const listeners: ((name: string, state: unknown) => void)[] = [];
+  const listeners: Parameters<RelayApi['onRelay']>[0][] = [];
   const r: Rig = {
     relay: undefined as unknown as RelayService, used, called, failures, refuse,
     answer: method => `done ${method}`,
-    push: (name, state) => { for (const fn of listeners) fn(name, structuredClone(state)); },
+    push: (name, state, provider = state === null || state === undefined ? null : 'a.ime') => {
+      for (const fn of listeners) fn(name, structuredClone(state), provider as string | null);
+    },
   };
   const fox: RelayApi = {
     relayUse: (name, on) => {
       used.push([name, on]);
       return refuse.has(name) ? Promise.reject(new Error(`不允许调用 relay:use`)) : Promise.resolve();
     },
-    relayCall: (name, method, args, wait) => {
-      called.push([name, method, args, wait]);
+    relayCall: (...all) => {
+      const [name, method, , wait] = all;
+      called.push(all);
       if (refuse.has(name)) return Promise.reject(new Error(`不允许调用 relay:call`));
       return Promise.resolve(wait ? r.answer(method) : undefined);
     },
@@ -156,11 +159,52 @@ test('页面的远程服务：call 等宿主回结果，tell 不等、按发出�
   assert.equal(refused.state, null);
 });
 
-test('页面的远程服务：页面里的组件不能提供', () => {
+test('页面的远程服务：页面里的组件不能提供，也不能订阅全部提供方', () => {
   const r = rig();
   const impl = { act: (_c: Caller) => undefined, insert: (_c: Caller) => undefined, dictated: (_c: Caller) => undefined, dictationEnded: (_c: Caller) => undefined };
   assert.throws(() => r.relay.serve('keyboard', impl), /页面里的组件不能提供远程服务/);
+  assert.throws(() => r.relay.every('output'), /页面里的组件只能用生效的那个提供方/);
+  assert.throws(() => r.relay.every('output', { waitMs: 30_000 }), /页面里的组件只能用生效的那个提供方/);
   assert.deepEqual([r.used, r.called], [[], []]);
+});
+
+test('页面的远程服务：生效的提供方是响应式的，宿主推来时跟着换；状态回调叫的时候读到的已经是新的；不是字符串的当没有', async () => {
+  const r = rig();
+  const remote = r.relay.use('keyboard');
+  const seen: (string | null)[] = [];
+  const atWatch: string[] = [];
+  watchEffect(() => { seen.push(remote.provider); });
+  remote.watch(s => atWatch.push(`${s === null ? 'null' : 'state'} by ${remote.provider}`));
+  // 状态还是 null、提供方有了；状态到了、提供方没变：依赖提供方的不重算
+  r.push('keyboard', null, 'a.ime');
+  await tick();
+  r.push('keyboard', keyboard({ text: 'x' }), 'a.ime');
+  await tick();
+  assert.deepEqual(seen, [null, 'a.ime']);
+  // 换了提供方(状态内容没变)、没有提供方了、发来的不是字符串
+  r.push('keyboard', keyboard({ text: 'x' }), 'b.ime');
+  await tick();
+  r.push('keyboard', null, null);
+  await tick();
+  r.push('keyboard', keyboard(), 'a.ime');
+  await tick();
+  r.push('keyboard', keyboard(), 7);
+  await tick();
+  assert.deepEqual(seen, [null, 'a.ime', 'b.ime', null, 'a.ime', null]);
+  assert.deepEqual(atWatch, ['null by a.ime', 'state by a.ime', 'state by b.ime', 'null by null', 'state by a.ime', 'state by null']);
+  // 这一页的组件共用：另一个组件取到的把手读到同一个；没订阅的名字的不动它
+  r.push('keyboard', keyboard(), 'b.ime');
+  r.push('panels', {}, 'a.vr');
+  assert.deepEqual([remote.provider, r.relay.use('keyboard').provider], ['b.ime', 'b.ime']);
+});
+
+test('页面的远程服务：取把手时给的选项不看，交给宿主的调用里没有等待时间', async () => {
+  const r = rig();
+  const remote = r.relay.use('keyboard', { waitMs: 45_000 });
+  assert.equal(await remote.call('insert', 'y'), 'done insert');
+  remote.tell('insert', 'x');
+  assert.deepEqual(r.called, [['keyboard', 'insert', ['y'], true], ['keyboard', 'insert', ['x'], false]]);
+  assert.deepEqual(r.used, [['keyboard', true]]);
 });
 
 // 类型：约定好的服务按 RemoteMap 检查方法名和参数
@@ -171,6 +215,14 @@ export function typed(relay: RelayService): void {
   void kb.call('insert', 'x').then((r: void) => r);
   const ready: boolean | undefined = kb.state?.ready;
   void ready;
+  const provider: string | null = kb.provider;
+  void provider;
+  // @ts-expect-error 生效的提供方只读
+  kb.provider = 'a.ime';
+  relay.use('keyboard', { waitMs: 30_000 });
+  void relay.every('output', { waitMs: 30_000 }).call('a.out', 'send', { text: '', spoken: '', notify: true });
+  // @ts-expect-error 没有这个选项
+  relay.use('keyboard', { wait: 30_000 });
   // @ts-expect-error 没有这个服务
   relay.use('nope');
   // @ts-expect-error 没有这个方法

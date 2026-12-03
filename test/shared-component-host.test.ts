@@ -38,14 +38,13 @@ function seen(match: (m: FromProcess) => boolean, from: number): Promise<number>
   });
 }
 
-// 测试用的组件：做了什么都写进日志(加载时带上 import 地址里的修改时间)；设置里 input 为 true 的注册听写、监听总线的 ch 频道
+// 测试用的组件：做了什么都写进日志(加载时带上 import 地址里的修改时间)；设置里 listen 为 true 的监听总线的 ch 频道
 const PLUGIN = `const stamp = new URL(import.meta.url).searchParams.get('t');
 export default {
   name: 'probe',
   apply(ctx) {
     ctx.log('load ' + stamp);
-    if (ctx.config.input !== true) return;
-    ctx.input.register({ start: () => ctx.log('start'), stop: () => ctx.log('stop') });
+    if (ctx.config.listen !== true) return;
     ctx.bus.on('ch', data => ctx.log('bus ' + data));
   },
 };
@@ -54,9 +53,9 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-component-host-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 for (const name of ['a', 'b', 'end']) fs.writeFileSync(path.join(dir, `${name}.mjs`), PLUGIN);
 
-// 一个输入源组件：id 为 t.<名字>，入口是临时目录里的 <名字>.mjs
+// 一个监听总线的组件：id 为 t.<名字>，入口是临时目录里的 <名字>.mjs
 const comp = (name: string, config: Record<string, unknown> = {}, mtime = 1): HostComponent => (
-  { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime, config: { input: true, ...config } }
+  { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime, config: { listen: true, ...config } }
 );
 
 // 垫在列表最后的组件：每次的设置都不同，所以每次都重载；它加载完，列表里别的组件都已处理完
@@ -67,31 +66,24 @@ let round = 0;
 const lines = (list: readonly FromProcess[]): string[] => list.flatMap(m => m.t === 'log' && m.id !== END ? [`${m.id} ${m.text}`] : []);
 
 interface Settled {
-  inputs: string[];   // 列表处理完后上报的输入源
   loaded: string[];   // 加载了的组件(不含 END)
   logs: string[];     // 期间的日志行
 }
 
-// 发一条带组件列表的消息，等组件进程把列表处理完(末尾那次 outputs 上报)
+// 发一条带组件列表的消息，等组件进程把列表处理完(排在最后的 END 加载完)
 async function settle(m: Extract<ToProcess, { components: HostComponent[] }>): Promise<Settled> {
   const from = posted.length;
   send({ ...m, components: [...m.components, { id: END, file: path.join(dir, 'end.mjs'), mtime: 0, config: { round: ++round } }] });
   const end = await seen(x => x.t === 'loaded' && x.id === END, from);
-  const last = await seen(x => x.t === 'outputs', end + 1);
-  const during = posted.slice(from, last + 1);
+  const during = posted.slice(from, end + 1);
   const loads = during.filter(x => x.t === 'loaded');
   assert.deepEqual(loads.filter(x => x.error !== undefined), []);
-  const final = posted[last];
-  return {
-    inputs: final?.t === 'outputs' ? final.inputs : [],
-    loaded: loads.map(x => x.id).filter(id => id !== END),
-    logs: lines(during),
-  };
+  return { loaded: loads.map(x => x.id).filter(id => id !== END), logs: lines(during) };
 }
 
 const apply = (components: HostComponent[]): Promise<Settled> => settle({ t: 'apply', components });
 
-// 全部卸载后按 list 加载：输入源的注册次序和 list 一致
+// 全部卸载后按 list 加载
 async function start(list: HostComponent[]): Promise<Settled> {
   await apply([]);
   return apply(list);
@@ -104,14 +96,8 @@ function logsOf(run: () => void): string[] {
   return lines(posted.slice(from));
 }
 
-// 开始听写后停止
-const dictate = (): string[] => logsOf(() => {
-  send({ t: 'dictate', on: true });
-  send({ t: 'dictate', on: false });
-});
-
 // 进程启动时宿主带来的应用信息
-const BOOT_INFO: AppInfo = { version: '1.2.3', packaged: true, locale: 'ja', components: [], outputs: [{ id: 't.out', name: 'Out', on: true, live: false, typing: false }], inputs: [], canDictate: false };
+const BOOT_INFO: AppInfo = { version: '1.2.3', packaged: true, locale: 'ja', components: [] };
 
 // 进程启动时宿主带来的面板目录
 const panelInfo = (id: string): PanelInfo => ({
@@ -122,21 +108,11 @@ const BOOT_PANELS = [panelInfo('a.clock')];
 
 await settle({ t: 'load', components: [], info: BOOT_INFO, panels: BOOT_PANELS, shared: {}, dataDir: dir, appDir: dir });
 
-test('听写交给组件顺序最前的输入源：它重载之后仍然交给它', async () => {
+test('只有设置变了：重载那一个组件，别的不动；列表顺序换了不重载', async () => {
   await start([comp('a'), comp('b')]);
-  assert.deepEqual(dictate(), ['t.a start', 't.a stop']);
   const r = await apply([comp('a', { n: 1 }), comp('b')]);
   assert.deepEqual(r.loaded, ['t.a']);
-  assert.deepEqual(r.inputs, ['t.a', 't.b']);
-  assert.deepEqual(dictate(), ['t.a start', 't.a stop']);
-});
-
-test('上报的 inputs 按组件顺序：调换列表顺序后跟着换，听写交给排到最前的', async () => {
-  assert.deepEqual((await start([comp('a'), comp('b')])).inputs, ['t.a', 't.b']);
-  const r = await apply([comp('b'), comp('a')]);
-  assert.deepEqual(r.loaded, []);
-  assert.deepEqual(r.inputs, ['t.b', 't.a']);
-  assert.deepEqual(dictate(), ['t.b start', 't.b stop']);
+  assert.deepEqual((await apply([comp('b'), comp('a', { n: 1 })])).loaded, []);
 });
 
 test('只有入口文件的修改时间变了：重载那一个组件，别的不动', async () => {
@@ -164,15 +140,18 @@ function recordCloses(t: TestContext): { handle: bigint; at: number }[] {
   return closes;
 }
 
-// ---- 远程服务、应用信息、登记表的使用侧 ----
+// ---- 远程服务、应用信息 ----
 
-// 用或提供远程服务的组件。设置的 use 是要用的服务名：状态变了写日志；总线的 rv 频道点到自己的 id 时照做(读状态、tell、call)。
+// 用或提供远程服务的组件。设置的 use 是要用的服务名：状态变了写日志(who 为 true 时带上当时读到的生效提供方)；
+// every 是要用全部提供方的服务名；wait 是取这两个把手时给的 waitMs。总线的 rv 频道点到自己的 id 时照做
+// (读状态、读生效的提供方、tell、call、带着 options 再取一次把手)。
 // serve 是要提供的服务名：收到的调用写日志，登记生效没有变了写日志；总线的 rv 频道点到自己时发布状态、撤掉、再登记一次、
 // 读把手上的生效没有、取消生效没有的回调
 const RV_PLUGIN = `export default {
   name: 'rv-probe',
   apply(ctx) {
-    const { use, serve } = ctx.config;
+    const { use, serve, every, wait, who } = ctx.config;
+    const given = wait === undefined ? undefined : { waitMs: wait };
     const impl = tag => ({
       echo: (caller, ...args) => { ctx.log(tag + 'echo ' + JSON.stringify(caller) + ' ' + JSON.stringify(args)); return args; },
       later: async (caller, text) => 'late ' + text,
@@ -185,10 +164,17 @@ const RV_PLUGIN = `export default {
     let handle = serve ? ctx.relay.serve(serve, impl('')) : null;
     const unwatch = handle?.watch(on => ctx.log('active ' + on));
     let old = null;
-    const remote = use ? ctx.relay.use(use) : null;
-    remote?.watch(s => ctx.log('watch ' + JSON.stringify(s)));
+    const remote = use ? ctx.relay.use(use, given) : null;
+    remote?.watch(s => ctx.log('watch ' + JSON.stringify(s) + (who ? ' by ' + remote.provider : '')));
+    const all = every ? ctx.relay.every(every, given) : null;
+    all?.watch(list => ctx.log('every ' + JSON.stringify(list)));
     ctx.bus.on('rv', d => {
       if (d.who !== ctx.id) return;
+      if (d.op === 'provider') ctx.log('provider ' + ctx.relay.use(use).provider);
+      if (d.op === 'wait') d.every ? ctx.relay.every(every, d.options) : ctx.relay.use(use, d.options);
+      if (d.op === 'list') ctx.log('list ' + JSON.stringify(ctx.relay.every(every).list));
+      if (d.op === 'tellTo') all.tell(d.to, d.method, ...d.args);
+      if (d.op === 'callTo') all.call(d.to, d.method, ...d.args).then(v => ctx.log('result ' + JSON.stringify(v)), e => ctx.log('failed ' + e.message));
       if (d.op === 'state') ctx.log('state ' + JSON.stringify(ctx.relay.use(use).state));
       if (d.op === 'tell') remote.tell(d.method, ...d.args);
       if (d.op === 'call') remote.call(d.method, ...d.args).then(v => ctx.log('result ' + JSON.stringify(v)), e => ctx.log('failed ' + e.message));
@@ -205,11 +191,11 @@ const RV_PLUGIN = `export default {
 `;
 for (const name of ['rv-a', 'rv-b', 'rv-c']) fs.writeFileSync(path.join(dir, `${name}.mjs`), RV_PLUGIN);
 
-// 读应用信息、调登记表使用侧的组件：总线的 app 频道点到自己的 id 时照做，结果写日志
+// 读应用信息、开关组件、读写剪贴板的组件：总线的 app 频道点到自己的 id 时照做，结果写日志
 const APP_PLUGIN = `export default {
   name: 'app-probe',
   apply(ctx) {
-    ctx.log('info ' + ctx.app.info.locale + ' ' + ctx.app.info.outputs.map(o => o.id).join(','));
+    ctx.log('info ' + ctx.app.info.locale + ' ' + ctx.app.info.version);
     ctx.app.watch(info => ctx.log('watch ' + info.locale + ' ' + (ctx.app.info === info)));
     const done = what => v => ctx.log(what + ' ' + JSON.stringify(v));
     const failed = what => e => ctx.log(what + ' failed ' + e.message);
@@ -217,11 +203,6 @@ const APP_PLUGIN = `export default {
       setOn: () => ctx.app.setOn('t.out', false),
       clipWrite: () => ctx.app.clipboard.write('copied'),
       clipRead: () => ctx.app.clipboard.read().then(done('clip'), failed('clip')),
-      send: () => ctx.output.send({ text: 'hi', spoken: 'salut', notify: true }, true).then(done('sent'), failed('sent')),
-      typing: () => ctx.output.typing(true),
-      clear: () => ctx.output.clear(),
-      dictate: () => { ctx.input.dictate(true); ctx.input.dictate(false); },
-      translate: () => ctx.translator.translate('hi').then(done('translated'), failed('translated')),
     };
     ctx.bus.on('app', d => { if (d.who === ctx.id) ops[d.op](); });
   },
@@ -250,17 +231,17 @@ test('远程服务(使用侧)：本进程第一个用的组件订阅一次，最
   // 状态还没到时为 null
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'state')), ['t.rv-a state null']);
   // 状态到了：用这个名字的组件都叫一遍，读到的是最新的；别的名字的不叫
-  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: { text: 'a' } })), ['t.rv-a watch {"text":"a"}', 't.rv-b watch {"text":"a"}']);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: { text: 'a' }, provider: 'x.ime' })), ['t.rv-a watch {"text":"a"}', 't.rv-b watch {"text":"a"}']);
   assert.deepEqual(logsOf(() => rv('t.rv-b', 'state')), ['t.rv-b state {"text":"a"}']);
-  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'clock', state: '12:00' })), ['t.rv-c watch "12:00"']);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'clock', state: '12:00', provider: 'x.clock' })), ['t.rv-c watch "12:00"']);
   // 提供方没了：状态是 null；没人用的名字的状态丢掉
-  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: null })), ['t.rv-a watch null', 't.rv-b watch null']);
-  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'panels', state: {} })), []);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: null, provider: null })), ['t.rv-a watch null', 't.rv-b watch null']);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'panels', state: {}, provider: 'x.vr' })), []);
   // 卸载一个：还有组件在用，不退订；它的回调不叫
   at = posted.length;
   await apply([rvComp('rv-b', { use: 'keyboard' }), rvComp('rv-c', { use: 'clock' })]);
   assert.deepEqual(rvPosted(at), []);
-  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: 1 })), ['t.rv-b watch 1']);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: 1, provider: 'x.ime' })), ['t.rv-b watch 1']);
   // 最后一个也卸载：退订；之后再有组件用，重新订阅，状态从 null 起
   at = posted.length;
   await apply([rvComp('rv-c', { use: 'clock' })]);
@@ -304,6 +285,100 @@ test('远程服务(使用侧)：tell 不带 req、按发出的先后发给宿主
   send({ t: 'reply', req: blank, value: null, error: '' });
   await tick();
   assert.deepEqual(lines(posted.slice(at)), ['t.rv-a failed 请求失败']);
+});
+
+test('远程服务(使用侧)：宿主发来的生效提供方记在把手上，叫状态回调时读到的已经是新的；状态没变、提供方换了也叫；不是字符串的当没有', async () => {
+  await start([rvComp('rv-a', { use: 'keyboard', who: true })]);
+  // 宿主还没发来时为 null
+  assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider null']);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: null, provider: 'x.ime' })), ['t.rv-a watch null by x.ime']);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: { text: 'a' }, provider: 'x.ime' })), ['t.rv-a watch {"text":"a"} by x.ime']);
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: { text: 'a' }, provider: 'y.ime' })), ['t.rv-a watch {"text":"a"} by y.ime']);
+  assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider y.ime']);
+  // 别的名字的不动它
+  send({ t: 'rvState', name: 'clock', state: 1, provider: 'x.clock' });
+  assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider y.ime']);
+  // 没有提供方了、发来的不是字符串：null
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: null, provider: null })), ['t.rv-a watch null by null']);
+  send({ t: 'rvState', name: 'keyboard', state: 1, provider: 'x.ime' });
+  assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: 1, provider: 7 as unknown as string })), ['t.rv-a watch 1 by null']);
+  // 组件重载后重新订阅：从 null 起
+  send({ t: 'rvState', name: 'keyboard', state: 1, provider: 'x.ime' });
+  await apply([rvComp('rv-a', { use: 'keyboard', who: true, n: 1 })]);
+  assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider null']);
+});
+
+test('远程服务(使用侧)：取把手时给的 waitMs 带在这个把手的等结果的调用里，没给的不带；再取一次时后给的生效，没给或给的不是数时沿用；use 和 every 的把手各记各的', async () => {
+  await start([rvComp('rv-a', { use: 'keyboard', every: 'clock', wait: 45_000 }), rvComp('rv-b', { use: 'keyboard', every: 'clock' })]);
+  // run 期间发出的调用：发它的组件、指定的提供方、等不等结果、带的 wait(没带为 none)
+  const callsOf = (run: () => void): unknown[][] => {
+    const at = posted.length;
+    run();
+    return rvPosted(at).flatMap(m => (m.t === 'rvCall' ? [[m.component, m.to ?? '', m.req === undefined ? 'tell' : 'call', 'wait' in m ? m.wait : 'none']] : []));
+  };
+  const each = (who: string): void => {
+    rv(who, 'call', { method: 'insert', args: [] });
+    rv(who, 'tell', { method: 'insert', args: [] });
+    rv(who, 'callTo', { to: 'x.one', method: 'send', args: [] });
+    rv(who, 'tellTo', { to: 'x.one', method: 'send', args: [] });
+  };
+  // 给了的：等结果的带上，不等结果的不带
+  assert.deepEqual(callsOf(() => each('t.rv-a')), [
+    ['t.rv-a', '', 'call', 45_000], ['t.rv-a', '', 'tell', 'none'], ['t.rv-a', 'x.one', 'call', 45_000], ['t.rv-a', 'x.one', 'tell', 'none'],
+  ]);
+  // 同一个进程里没给的组件：都不带
+  assert.deepEqual(callsOf(() => each('t.rv-b')), [
+    ['t.rv-b', '', 'call', 'none'], ['t.rv-b', '', 'tell', 'none'], ['t.rv-b', 'x.one', 'call', 'none'], ['t.rv-b', 'x.one', 'tell', 'none'],
+  ]);
+  // 再取一次 use 的把手并给 30 秒：先前取的那个把手发的调用也按它；every 的把手不变
+  rv('t.rv-a', 'wait', { options: { waitMs: 30_000 } });
+  assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), [30_000, 'none', 45_000, 'none']);
+  // 再取时没给、给的不是数：沿用
+  rv('t.rv-a', 'wait', {});
+  rv('t.rv-a', 'wait', { options: {} });
+  rv('t.rv-a', 'wait', { options: { waitMs: '5' } });
+  assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), [30_000, 'none', 45_000, 'none']);
+  // every 的把手再取一次：只换它的；头一次取时没给的组件，再取时给了也生效
+  rv('t.rv-a', 'wait', { every: true, options: { waitMs: 20_000 } });
+  rv('t.rv-b', 'wait', { options: { waitMs: 60_000 } });
+  assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), [30_000, 'none', 20_000, 'none']);
+  assert.deepEqual(callsOf(() => each('t.rv-b')).map(c => c[3]), [60_000, 'none', 'none', 'none']);
+  // 组件重载后是新的把手：设置里没给就不带
+  await apply([rvComp('rv-a', { use: 'keyboard', every: 'clock' }), rvComp('rv-b', { use: 'keyboard', every: 'clock' })]);
+  assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), ['none', 'none', 'none', 'none']);
+});
+
+test('远程服务(全部提供方)：本进程第一个用的组件订阅一次，最后一个不用了才退订；名单到了叫每个组件的回调；调用带上指定的组件', async () => {
+  await apply([]);
+  let at = posted.length;
+  await apply([rvComp('rv-a', { every: 'clock' }), rvComp('rv-b', { every: 'clock' })]);
+  assert.deepEqual(rvPosted(at), [{ t: 'rvEvery', name: 'clock', on: true }]);
+  // 名单还没到时是空的
+  assert.deepEqual(logsOf(() => rv('t.rv-a', 'list')), ['t.rv-a list []']);
+  const list = [{ component: 'x.one', state: { live: true } }, { component: 'x.two', state: null }];
+  const text = JSON.stringify(list);
+  assert.deepEqual(logsOf(() => send({ t: 'rvList', name: 'clock', list })), [`t.rv-a every ${text}`, `t.rv-b every ${text}`]);
+  assert.deepEqual(logsOf(() => rv('t.rv-b', 'list')), [`t.rv-b list ${text}`]);
+  // 没人用的名字的名单丢掉
+  assert.deepEqual(logsOf(() => send({ t: 'rvList', name: 'keyboard', list })), []);
+  at = posted.length;
+  rv('t.rv-a', 'tellTo', { to: 'x.one', method: 'send', args: ['hi'] });
+  rv('t.rv-b', 'callTo', { to: 'x.two', method: 'send', args: [] });
+  const calls = rvPosted(at).flatMap(m => (m.t === 'rvCall' ? [m] : []));
+  assert.deepEqual(calls[0], { t: 'rvCall', component: 't.rv-a', name: 'clock', to: 'x.one', method: 'send', args: ['hi'] });
+  assert.deepEqual(calls[1], { t: 'rvCall', component: 't.rv-b', name: 'clock', to: 'x.two', method: 'send', args: [], req: calls[1]?.req });
+  at = posted.length;
+  send({ t: 'reply', req: calls[1]?.req ?? -1, value: ['x.two'] });
+  await tick();
+  assert.deepEqual(lines(posted.slice(at)), ['t.rv-b result ["x.two"]']);
+  // 卸载一个：还有组件在用，不退订；最后一个也卸载才退订
+  at = posted.length;
+  await apply([rvComp('rv-b', { every: 'clock' })]);
+  assert.deepEqual(rvPosted(at), []);
+  assert.deepEqual(logsOf(() => send({ t: 'rvList', name: 'clock', list: [] })), ['t.rv-b every []']);
+  at = posted.length;
+  await apply([]);
+  assert.deepEqual(rvPosted(at), [{ t: 'rvEvery', name: 'clock', on: false }]);
 });
 
 test('远程服务(提供侧)：登记、发布、撤掉都带上组件 id；宿主转来的调用交给实现，第一个参数是调用者；结果和错误回给宿主', async t => {
@@ -459,42 +534,29 @@ test('远程服务(提供侧)：宿主说的生效没有记在把手上，变了
 
 test('应用信息：组件读到最新的一份，变了叫回调；卸载的组件不叫', async () => {
   const first = await start([appComp('app-a'), appComp('app-b')]);
-  assert.deepEqual(first.logs, ['t.app-a info ja t.out', 't.app-b info ja t.out']);
-  const next: AppInfo = { ...BOOT_INFO, locale: 'en', outputs: [] };
+  assert.deepEqual(first.logs, ['t.app-a info ja 1.2.3', 't.app-b info ja 1.2.3']);
+  const next: AppInfo = { ...BOOT_INFO, locale: 'en', version: '1.2.4' };
   assert.deepEqual(logsOf(() => send({ t: 'info', info: next })), ['t.app-a watch en true', 't.app-b watch en true']);
   const r = await apply([appComp('app-b', { n: 1 })]);
   // 重载的组件读到的是最新的；卸载的那个的回调不叫，重载的只叫一次
-  assert.deepEqual(r.logs, ['t.app-b info en ']);
+  assert.deepEqual(r.logs, ['t.app-b info en 1.2.4']);
   assert.deepEqual(logsOf(() => send({ t: 'info', info: { ...next, locale: 'ko' } })), ['t.app-b watch ko true']);
 });
 
-test('开关组件、剪贴板、登记表的使用侧：发给宿主的消息；带 req 的等宿主回', async () => {
+test('开关组件、剪贴板：发给宿主的消息，开关组件的带上发它的组件 id；带 req 的等宿主回', async () => {
   await start([appComp('app-a')]);
   let at = posted.length;
-  for (const op of ['setOn', 'clipWrite', 'typing', 'clear', 'dictate']) app('t.app-a', op);
-  assert.deepEqual(posted.slice(at), [
-    { t: 'setOn', id: 't.out', on: false },
-    { t: 'clipWrite', text: 'copied' },
-    { t: 'outTyping', on: true },
-    { t: 'outClear' },
-    { t: 'inDictate', on: true }, { t: 'inDictate', on: false },
-  ]);
+  for (const op of ['setOn', 'clipWrite']) app('t.app-a', op);
+  assert.deepEqual(posted.slice(at), [{ t: 'setOn', component: 't.app-a', id: 't.out', on: false }, { t: 'clipWrite', text: 'copied' }]);
   at = posted.length;
-  for (const op of ['send', 'translate', 'clipRead']) app('t.app-a', op);
+  app('t.app-a', 'clipRead');
   const asked = posted.slice(at);
   const reqs = asked.map(m => ('req' in m ? m.req : undefined));
-  assert.deepEqual(asked, [
-    { t: 'outSend', req: reqs[0], payload: { text: 'hi', spoken: 'salut', notify: true }, live: true },
-    { t: 'trAsk', req: reqs[1], text: 'hi' },
-    { t: 'clipRead', req: reqs[2] },
-  ]);
-  assert.equal(new Set(reqs).size, 3);
+  assert.deepEqual(asked, [{ t: 'clipRead', req: reqs[0] }]);
   at = posted.length;
-  send({ t: 'reply', req: reqs[0] ?? -1, value: ['t.out'] });
-  send({ t: 'reply', req: reqs[1] ?? -1, value: null, error: '翻译超时' });
-  send({ t: 'reply', req: reqs[2] ?? -1, value: 'pasted' });
+  send({ t: 'reply', req: reqs[0] ?? -1, value: 'pasted' });
   await tick();
-  assert.deepEqual(lines(posted.slice(at)), ['t.app-a sent ["t.out"]', 't.app-a translated failed 翻译超时', 't.app-a clip "pasted"']);
+  assert.deepEqual(lines(posted.slice(at)), ['t.app-a clip "pasted"']);
 });
 
 // ---- 面板目录和面板页面(ctx.panels) ----

@@ -1,0 +1,27 @@
+// 语音识别的约定(预装的语音输入组件 yanuo.asr 定)：远程服务 recognizer，由做语音识别的组件实现。
+// 实现的组件清单写 provides: ["recognizer"]，主进程代码里用 ctx.relay.serve 登记并发布状态(发布了才算接上，还没出过结果时各项是 0、空串、false)。
+// 语音输入组件管麦克风、跟随静音键、说完自动发送，把采到的音频一帧帧送给用户选的那一家；识别结果写在那一家发布的状态里：每出一条结果发布一次。
+// 音频是 16 kHz 单声道 16 位 PCM(小端)，一帧 100 毫秒。同一时间只有语音输入组件一个使用方。宿主只转发，不看内容。
+// 只收主进程组件发的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现要丢掉。
+//
+// 一次识别(编号 session)先后是三种情形：
+//   收音频：begin 之后。这时又来一个 begin，这一次算取消。
+//   等结果：end 之后。它的音频到此为止；它的结果照常以它自己的编号发布(整段识别的结果这时才出)，后面开始的各次不影响它。
+//   作废：cancel 过。它的结果从此不发布。
+
+// 远程服务 recognizer 的状态
+export interface RecognizerState {
+  seq: number;       // 识别结果的序号：每出一条加 1，还没出过时为 0；一次登记里只增不减，换一次识别不归零
+  session: number;   // 第 seq 条结果是哪一次识别的(begin 给的编号)；还没出过时为 0
+  text: string;      // 那条结果的文字；空的结果不要发布：说完的空结果语音输入组件不用，没说完的空结果会清掉输入框里显示着的半句
+  final: boolean;    // true = 说完的一句；false = 这一句到目前的内容，后面的结果会替换它
+  failed: number;    // 识别方自己停下、或没法开始的最近那一次的编号(连不上服务、没填密钥)；没有时为 0
+}
+
+// 远程服务 recognizer 能调的方法。session 是这一次识别的编号(正整数，后一次比前一次大)
+export interface RecognizerCalls {
+  begin(session: number): void;                    // 开始一次识别
+  audio(session: number, pcm: Uint8Array): void;   // 这一次的一帧音频；编号不是最近 begin 的那一次时丢掉
+  end(session: number): void;                      // 说完了，音频到此为止；停下之后才出结果的实现这时把结果出完
+  cancel(session: number): void;                   // 这一次和它之前的都不要了：它们的结果从此不发布
+}
