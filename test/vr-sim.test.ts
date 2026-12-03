@@ -8,7 +8,7 @@ import { readLayout } from '../components/_shared/panels/layout.ts';
 import { FakeGpu, type FakeGpuObject } from '../components/steamvr/src/fake.ts';
 import { arrange, IDENTITY, ray, uvToPixel } from '../components/steamvr/src/geometry.ts';
 import { aimPose, createSim, encodePng, loadSim, parseScript, SIM_ENV, squareHit, type SimPanel, type SimResult, type SimScript } from '../components/steamvr/src/sim.ts';
-import { at, CLOCK, DEVICE, KB, Rig, settingsWith, turned, WRIST, type RigOptions } from './vr-helpers.ts';
+import { at, CLOCK, DEVICE, KB, Rig, settingsWith, TIPS, turned, WRIST, type RigOptions } from './vr-helpers.ts';
 
 const DIR = path.resolve('sim-dir');
 
@@ -240,7 +240,7 @@ test('模拟模式：连上 → 总开关 → 两块面板都显示 → 分别�
   [0.3, 0.1, 0].forEach((d, i) => assert.ok(Math.abs((moved[i * 4 + 3] ?? NaN) - clock[i * 4 + 3]! - d) < 1e-4, `${moved.join(',')}`));
   assert.deepEqual(panels[0]?.overlay?.pose, arrange(at(0, 1.6, 0), 'low', []));
   assert.deepEqual(logs, [`vr sim finished: ${OUT}`]);
-  assert.deepEqual(rig.logs, ['steamvr connected', 'vr: a.kb 纹理 1400×700', 'vr: a.clock 纹理 400×200']);
+  assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS, 'vr: a.kb 纹理 1400×700', 'vr: a.clock 纹理 400×200']);
   // 跑完之后照常连着，结果只写一次
   run(500);
   assert.equal(readbacks.length, 2);

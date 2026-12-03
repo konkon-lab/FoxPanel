@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { approach, arrange, axis, dotPose, facing, IDENTITY, invert, mul, position, uvToPixel, withinReach, type Mat34 } from '../components/steamvr/src/geometry.ts';
-import { needTip, nextDotShown } from '../components/steamvr/src/pointer.ts';
+import { needTip, nextDotShown, tipNote } from '../components/steamvr/src/pointer.ts';
 
 const near = (a: readonly number[], b: readonly number[], eps = 1e-6): void =>
   a.forEach((v, i) => assert.ok(Math.abs(v - (b[i] ?? NaN)) < eps, `${a.map(x => x.toFixed(4)).join(',')} ≠ ${b.join(',')}`));
@@ -141,6 +141,17 @@ test('指尖：取不到时满 1 秒才重取，取到后停下', () => {
   assert.equal(hand.hasTip(), true);
   for (const now of [7011, 8000, 20000]) hand.frame(3, now, false);
   assert.deepEqual(hand.fetched, [5000, 6000, 7000]);
+});
+
+test('指尖：取到了记模型名；模型里没有指尖、读不到模型名各记一行错误', () => {
+  const mat = IDENTITY;
+  assert.deepEqual(tipNote('left', { model: 'some_controller', mat }), { text: 'vr: left controller model some_controller', level: undefined });
+  assert.deepEqual(tipNote('right', { model: 'some_controller', mat: null }), {
+    text: 'vr: right controller model some_controller has no tip, this hand cannot point', level: 'error',
+  });
+  assert.deepEqual(tipNote('left', { model: '', mat: null }), {
+    text: 'vr: left controller has no render model name, this hand cannot point', level: 'error',
+  });
 });
 
 test('指尖：设备序号变了立即取，序号无效时不重取', () => {

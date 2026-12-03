@@ -11,7 +11,7 @@ import { D3D } from './d3d.ts';
 import { distance, mul, ray, rayQuad, uvToPixel, type Mat34, type QuadHit, type Vec3 } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, OpenVR, ROLE_LEFT, ROLE_RIGHT, steamVrRunning } from './openvr.ts';
-import { needTip, nextDotShown } from './pointer.ts';
+import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
 import { APP_KEY } from './surface.ts';
 
@@ -43,11 +43,13 @@ export interface SessionDeps {
 }
 
 interface Hand {
+  name: 'left' | 'right';
   role: number;
   source: Handle;
   device: number;
   tip: Mat34 | null;                 // 手柄坐标系里的指尖
   tipAt: number;                     // 最近一次取指尖的时间(ms)
+  tipNoted: string;                  // 最近一次为取指尖的结果记的那行日志；同一行不重复记
   dot: Handle;
   dotShown: boolean;                 // 圆点正显示着
 }
@@ -163,7 +165,7 @@ export class Session {
     const err = vr.setImage(dot, this.deps.pointerImage);
     if (err !== 0) this.deps.log(`pointer texture failed: ${err}`, 'warn');
     const source = vr.handle('source', `/user/hand/${name}`);
-    return { role, source, device: -1, tip: null, tipAt: 0, dot, dotShown: false };
+    return { name, role, source, device: -1, tip: null, tipAt: 0, tipNoted: '', dot, dotShown: false };
   }
 
   // 放掉这次连接的全部资源(面板的页面留着停画：按着的扳机替它补抬起，指着的发移出)；本来就没连着时返回 false
@@ -229,12 +231,21 @@ export class Session {
     const valid = device >= 1 && device < MAX_DEVICES;
     if (needTip(h.device, device, valid, h.tip !== null, now, h.tipAt)) {
       h.device = device;
-      h.tip = valid ? vr.tip(device, h.source) : null;
+      h.tip = valid ? this.findTip(vr, h, device) : null;
       h.tipAt = now;
     }
     const p = valid ? pose(device) : null;
     const mount = p?.valid ? { device, pose: p.mat } : null;
     return { tip: mount && h.tip ? mul(mount.pose, h.tip) : null, mount };
+  }
+
+  // 取一只手的指尖，结果记一行日志(模型名；取不到时是错误)，和这只手上一次记的那行一样时不记
+  private findTip(vr: Vr, h: Hand, device: number): Mat34 | null {
+    const tip = vr.tip(device, h.source);
+    const { text, level } = tipNote(h.name, tip);
+    if (text !== h.tipNoted) this.deps.log(text, level);
+    h.tipNoted = text;
+    return tip.mat;
   }
 
   // 一只手的指尖的射线对每块显示着的面板求交；附着在这只手上的面板不算。

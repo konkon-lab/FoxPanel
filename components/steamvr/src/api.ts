@@ -27,6 +27,12 @@ export interface Button {
   changed: boolean;
 }
 
+// 一只手柄的模型和模型里的指尖
+export interface Tip {
+  model: string;      // 手柄模型的名字；读不到时为空串
+  mat: Mat34 | null;  // 指尖相对手柄的变换；取不到时为 null
+}
+
 export interface Vr {
   // 结束这次会话
   shutdown(): void;
@@ -78,8 +84,8 @@ export interface Vr {
   activate(set: Handle, priority: number): void;
   // 数字动作在某个输入源(手)上的状态
   button(action: Handle, device: Handle): Button;
-  // 手柄模型里指尖相对手柄的变换；取不到时为 null
-  tip(index: number, source: Handle): Mat34 | null;
+  // 设备 index 的手柄模型名和模型里指尖相对手柄的变换
+  tip(index: number, source: Handle): Tip;
 
   // ---------- 应用登记 ----------
 

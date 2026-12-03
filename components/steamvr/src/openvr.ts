@@ -14,7 +14,7 @@ import {
 import { loadLib, proto, PTR_SIZE, struct } from './ffi.ts';
 import { isObject } from '../../_shared/util.ts';
 import { applyDir, applyPoint, distance, IDENTITY, invert, isRigid, levelBetween, mul, position, type Mat34, type Vec3 } from './geometry.ts';
-import type { ConnectOptions, Handle, Pose, Vr } from './api.ts';
+import type { ConnectOptions, Handle, Pose, Tip, Vr } from './api.ts';
 
 // ---------- 结构体(按 openvr_capi.h，Windows 下自然对齐)；函数原型里按名字引用 ----------
 
@@ -526,13 +526,13 @@ export class OpenVR implements Vr {
     return { down: d['bState'] === true, changed: d['bChanged'] === true };
   }
 
-  // 手柄模型 "tip" 组件相对手柄的变换；无法获取时返回 null
-  tip(index: number, source: Handle): Mat34 | null {
+  // 设备的模型名和模型里 "tip" 组件相对手柄的变换；读不到模型名时不取组件
+  tip(index: number, source: Handle): Tip {
     const model = this.renderModelName(index);
-    if (!model) return null;
+    if (!model) return { model, mat: null };
     const out: Record<string, unknown> = {};
-    if (!this.component(model, 'tip', source, { bScrollWheelVisible: false }, out)) return null;
-    return ((out['mTrackingToComponentLocal'] as { m: number[] }).m) as Mat34;
+    if (!this.component(model, 'tip', source, { bScrollWheelVisible: false }, out)) return { model, mat: null };
+    return { model, mat: ((out['mTrackingToComponentLocal'] as { m: number[] }).m) as Mat34 };
   }
 
   // ---------- 应用注册 ----------
