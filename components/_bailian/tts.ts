@@ -3,6 +3,7 @@
 import { isObject } from '../_shared/util.ts';
 
 const STALL_MS = 15000;            // 超过此时间(毫秒)未收到数据视为超时
+const TOTAL_MS = 40000;            // 一次合成从发出请求起最多这么久(毫秒)，比语音合成组件等的 45 秒短
 const MP3_SAMPLE_RATE = 24000;     // 合成的 mp3 的采样率(Hz)
 export const TTS_MAX_CHARS = 500;  // 一句最多合成的字数
 
@@ -91,8 +92,10 @@ export function modelFor(s: { model: string; voice: string; customVoices: readon
 export async function synthesize(apiKey: string, req: TtsRequest): Promise<{ mp3: Buffer; characters: number }> {
   const ctrl = new AbortController();
   let stalled = false;
+  let overdue = false;
   const arm = (): NodeJS.Timeout => setTimeout(() => { stalled = true; ctrl.abort(); }, STALL_MS);
   let timer = arm();
+  const whole = setTimeout(() => { overdue = true; ctrl.abort(); }, TOTAL_MS);
   // 收到数据时重新计时
   const touch = (): void => {
     clearTimeout(timer);
@@ -140,9 +143,11 @@ export async function synthesize(apiKey: string, req: TtsRequest): Promise<{ mp3
     if (!done) throw new Error('合成未正常结束');
     return { mp3: Buffer.concat(chunks), characters: characters || [...req.text].length };
   } catch (e) {
+    if (overdue) throw new Error(`合成超时：${TOTAL_MS / 1000} 秒未完成`);
     if (stalled) throw new Error(`合成超时：${STALL_MS / 1000} 秒未收到数据`);
     throw e;
   } finally {
     clearTimeout(timer);
+    clearTimeout(whole);
   }
 }
