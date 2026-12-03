@@ -8,7 +8,7 @@
 2. 主窗口 → 设置 → 常规，打开「开发者模式」；再到 组件 页，点「安装组件」→「从文件夹加载」，选这个文件夹。
 3. 之后改文件夹里的文件，大约 0.3 秒后自动生效，不用重新安装：
    - 清单、布局 JSON 改了：用到它的那块面板重载。
-   - 面板的入口(`panel.page`)、部件和服务的页面入口(`page`)、皮肤 css 保存了：用到它的那块面板(输出、输入源、翻译的 `page` 是媒体页面)自己重载。入口 `import` 的别的文件、图标保存后不触发，再保存一次入口文件。
+   - 面板的入口(`panel.page`)、部件和服务的页面入口(`page`)、皮肤 css 保存了：用到它的那块面板(`media` 入口保存了是媒体页面)自己重载。入口 `import` 的别的文件、图标保存后不触发，再保存一次入口文件。
    - 主进程入口文件(`main`)改了：这个组件在组件进程里重新加载。
    - 主窗口入口(`window`，`window` 组件的 `page`)改了：主窗口不会自己重载，在主窗口里按 `Ctrl+R`，或把组件关掉再打开。
 4. 组件详情里有「开发中，从文件夹加载」的提示；移除它只去掉登记，不删文件夹。
@@ -202,19 +202,20 @@ export default {
 - `config` 是设置的当前值，用户在组件页改了设置，键盘面板重载，插件重新拿到新值。
 - 带设置的侧栏页示例在 [`examples/side-phrases/`](../examples/side-phrases)。
 
-## 四、主进程组件：一个输出
+## 四、主进程组件：一个发送目标
 
-主进程代码跑在组件进程里(Node，能用 `fetch`、`fs`、网络……)。下面把每次发送的内容追加写进一个文件：
+主进程代码跑在组件进程里(Node，能用 `fetch`、`fs`、网络……)。下面把每次发送的内容追加写进一个文件。发送目标是输入法组件定的远程服务 `output`：清单的 `provides` 里写上它，代码里登记并发布状态：
 
 ```json
 {
   "id": "me.log-output",
-  "kind": "output",
+  "kind": "service",
   "name": "写进文件",
   "version": "1.0.0",
   "author": "me",
   "license": "MIT",
   "main": "main.js",
+  "provides": ["output"],
   "config": {
     "type": "object",
     "dict": {
@@ -231,16 +232,27 @@ import fs from 'node:fs';
 export default {
   name: 'me.log-output',
   apply(ctx, config) {
-    ctx.output.register({
-      send({ text }) {
-        if (text) fs.appendFileSync(config.file, `${new Date().toISOString()} ${text}\n`);
+    // 方法的第一个参数是调用者，后面是别的组件发来的参数，自己检查。
+    // 发送目标只收主进程组件(输入法组件)发的调用：键盘面板的页面也够得着 output，页面发的丢掉
+    const serving = ctx.relay.serve('output', {
+      send(caller, p) {
+        if (caller.where !== 'process') return;
+        if (typeof p?.text === 'string' && p.text) fs.appendFileSync(config.file, `${new Date().toISOString()} ${p.text}\n`);
       },
     });
+    // 发布了状态才算接上：不收自动送出和 PIN 的实时内容，不显示「正在输入」，不能清除
+    serving.publish({ live: false, typing: false, clear: false });
   },
 };
 ```
 
-开着这个组件后，快捷设置的「发送到」里多一项「写进文件」。输入源(`kind: input`，往输入框送字、接管听写按钮)和翻译(`kind: translator`)也是主进程组件，见 sdk.md。
+开着这个组件后，快捷设置的「发送到」里多一项「写进文件」。语音输入(`provides: ["dictation"]`)和翻译(`provides: ["translation"]`)也是这样登记的主进程组件，见 [sdk.md](sdk.md#输入法组件定的三个接口)；预装的语音输入、翻译组件已经实现了这两个接口，自己再提供同名的要让用户停用它们或把自己排到前面。
+
+只想接一家新的云服务或本地模型时不用实现上面三个接口：给预装的语音合成、语音输入、翻译组件做合成服务、识别服务、翻译服务，清单写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]`，装上后出现在那个组件「合成服务」「识别服务」「翻译服务」的下拉里，用户选中了才收到调用。约定和能直接抄的骨架见 [sdk.md](sdk.md#语音合成组件定的接口synthesizer) 的三节(合成服务、[翻译服务](sdk.md#翻译组件定的接口translator)、[识别服务](sdk.md#语音输入组件定的接口recognizer))。
+
+这类组件装上就开着：翻译在同名的提供者里排最前时马上生效，发送的文字就会交给它。要联网、要计费、要先填密钥的写 `"enabled": false`，装上时先关着。
+
+自己的组件要让用户在几个实现里选一个时，在清单的 `config` 里放一个选用组件的设置项(`"role": "provider"`，`"service": "<服务名>"`)，代码里用 `ctx.relay.every('<服务名>')` 只调 `ctx.config` 里选中的那个组件(见 [组件格式](components.md#设置config))。
 
 主进程组件要读键盘状态、往输入框送字时用远程服务 `keyboard`(预装的输入法组件提供)，清单写 `"uses": ["keyboard"]`：
 
@@ -252,7 +264,7 @@ ctx.effect(() => kb.watch(state => { … }));     // 输入状态变了；输入
 
 自己的组件要给别的进程、页面里的组件用时，也可以提供远程服务(`ctx.relay.serve`)，见 [sdk.md](sdk.md#远程服务ctxrelay)。
 
-主进程组件要播放声音、用麦克风时，再写一个 `page` 入口：它跑在隐藏的媒体页面里，两边用 `ctx.bus` 发消息，频道名以组件 id 加 `/` 开头(页面里发别的频道送不出去，别的组件的频道也收不到)。预装的语音合成和听写就是这样(源码在仓库 `components/tts-bailian`、`components/asr-bailian`，播放和麦克风采集在 `components/_shared/media/`)。
+主进程组件要播放声音、用麦克风时，再写一个 `media` 入口：它跑在隐藏的媒体页面里，两边用 `ctx.bus` 发消息，频道名以组件 id 加 `/` 开头(页面里发别的频道送不出去，别的组件的频道也收不到)。预装的语音合成和语音输入就是这样(源码在仓库 `components/tts`、`components/asr`；播放在 `components/tts/src/media.ts`，麦克风采集在 `components/_shared/media/mic.ts`)。
 
 ## 打包和发布
 
@@ -277,5 +289,5 @@ npm publish release\components\foxpanel-component-me-hello-1.0.0.tgz
 
 - `id` 用「作者.名字」，以后升级保持不变；改了内容要提高 `version`，同 id 再装一次就是升级。
 - 写上 `license`，附 `LICENSE` 文件。
-- 带代码(有 `panel`、`page`、`window` 或 `main` 入口，或包里带 `.lua`)的组件，安装时会提示能运行任意程序。要先填 key 才能用的组件写 `"enabled": false`，装上时先关着。
+- 带代码(有 `panel`、`page`、`media`、`window` 或 `main` 入口，或包里带 `.lua`)的组件，安装时会提示能运行任意程序。要先填 key 才能用的组件写 `"enabled": false`，装上时先关着。
 - 要别人填的密钥用 `string` 加 `role: "secret"` 的设置，系统凭据加密保存；几个组件共用一个 key 时写同一个 `share`。

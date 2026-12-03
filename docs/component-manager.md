@@ -8,7 +8,7 @@
 |---|---|
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包装进组件项目 |
-| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并 |
+| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后清掉选中它的设置项 |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
@@ -124,7 +124,7 @@
 `ComponentStore.active` 按三步选出开着的组件，各运行环境只加载这些：
 
 1. 不在 `off` 里的组件，按 `order` 排。
-2. 只能开一个的类别(`candidates`、`textfield`、`skin`、`translator`)只留排在最前的一个。
+2. 只能开一个的类别(`candidates`、`textfield`、`skin`)只留排在最前的一个。
 3. 清单写了 `requires` 的，每个服务名都要有留下来的组件在 `provides` 里声明，否则这个组件不算开着。第 3 步反复做到没有组件再被去掉：提供者自己因为缺服务被去掉时，要它的组件也去掉(关掉输入法组件时，要 `keyboard` 的按键渲染不算开着，要 `keys` 的布局也不算)。清单的 `uses` 不参与。
 
 各运行环境拿到的列表：
@@ -133,7 +133,7 @@
 |---|---|---|
 | 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是类别等于这个名字的部件组件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton`；有 `page` 入口的，或没有 `page` 但有布局 JSON 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者(`window` 组件不算) | 每个组件 `id`、`kind`、`name`、`icon`、`config`，加上入口地址 `url` 或布局内容 `layout`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound` |
 | 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(含 secret) |
-| 媒体页面(计划 `MediaPlan`，`mediaPlan`) | `output`、`input`、`translator` 里有 `page` 入口的，加上它们要用的服务里有 `page` 入口的提供者 | `id`、`kind`、`name`、`config`、`url`；计划里另有 `remotes` |
+| 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的，不分类别 | `id`、`kind`、`name`、`config`、`url`；计划里另有 `remotes` |
 | 主窗口 | `window` 组件的 `page` 入口；其他组件的 `window` 入口 | `id`、`kind`、`name`、`config`、`url` |
 
 - 面板目录(`panelInfos`)：开着的组件里清单写了 `panel` 的，按组件顺序，每项是清单 `panel` 里摆放和尺寸的那些值；推给全部组件进程(见 [组件进程](component-process.md#面板页面))。
@@ -150,11 +150,11 @@
 
 | `kind` | 字段 | 作用 |
 |---|---|---|
-| `on` | `id`、`on` | 开关一个组件 |
-| `use` | `id` | 选用(只能开一个的类别)：打开它，并排到同类其他组件前面 |
+| `on` | `id`、`on` | 开关一个组件；打开时连带打开它依赖的组件(见下) |
+| `use` | `id` | 选用(只能开一个的类别)：打开它，并排到同类其他组件前面；连带打开它依赖的组件 |
 | `none` | `of` | 这一类都不用(只能开一个的类别)：同类的全部关掉 |
 | `order` | `ids` | 一组组件的新顺序：按这个顺序填进它们在总顺序里占的位置，别的组件位置不变 |
-| `configs` | `id`、`values` | 保存一项或几项设置 |
+| `configs` | `id`、`values` | 保存一项或几项设置；`values` 里有选用组件的设置项(`provider`)、这个组件又开着时，连带打开它依赖的组件 |
 | `devMode` | `on` | 开关开发者模式 |
 | `market` | `market` | 组件市场的仓库地址和安装脚本开关 |
 | `groups` | `groups` | 分组整个换掉 |
@@ -163,7 +163,14 @@
 
 `parsePatch` 按 `kind` 检查各字段的类型，多余的字段丢掉；`applyPatch` 归并进设置。`kind` 不认识、字段类型不对、组件不存在、设置项不存在或值不合格时整个改动不生效，返回 `{ ok: false, error }`。
 
-键盘上「发送到」的开关不走 `components:set`：它是键盘操作 `output`，输入法组件收到后调 `ctx.app.setOn`，核心归并成同样的 `on` 改动(见 [组件进程](component-process.md#应用信息和通用请求))。这条路只开关装着的输出组件，`id` 是别的组件时核心不处理。
+**连带打开依赖**(`settings.ts` 的 `dependencyOwner`、`openDependencies`)。只有主窗口经 `components:set` 发来的这三种改动连带，并且只在那个组件自己开着时：`on` 打开、`use` 选用之后它是开着的；`configs` 保存 `provider` 设置项时它关着就只存值，之后在主窗口打开它时再连带。改动归并之后，在同一次保存里把依赖里关着的组件打开：
+
+- 一个组件的依赖 = 清单 `requires` 里每个服务名的提供者，加上它保存着的每个 `provider` 设置项选中的组件；这些组件的依赖也算，逐层往下。
+- `requires` 的一个名字有几个提供者时，取开着的里面组件顺序最前的；一个都没开时取顺序最前的那个打开。名字没有提供者时不动。
+- 只在这次运行加载的组件(开发用的显示方，见「发布改动」)算开着的提供者，它的开关不动。
+- 只开不关：关掉一个组件、换了选中的组件时，连带打开过的组件都留着开。
+
+键盘上「发送到」的开关不走 `components:set`：它是键盘操作 `output`，输入法组件收到后调 `ctx.app.setOn`，核心归并成一个 `on` 改动(`ComponentManager.apply`，见 [组件进程](component-process.md#应用信息和通用请求))。这条路只动目标一个组件的开关，不连带打开它依赖的组件。输入法组件只对装着的发送目标(清单 `provides` 里有 `output` 的组件)这样做；核心只让一个组件开关提供了它清单 `requires`、`uses` 里写的服务的组件，`id` 是别的组件时不处理。
 
 设置值按设置项的类型检查(`checkValue`)：
 
@@ -173,6 +180,7 @@
 | 数字 | 有限的数，夹在 `min` / `max` 内 |
 | 下拉 | 选项里的字符串；写了 `custom` 或 `optionsFrom` 的收任意字符串 |
 | 文字、音频设备、目录 | 字符串 |
+| 选用组件(`provider`) | 空字符串(不选)，或一个能选的组件的 id(`isPick`)：装着的(只在这次运行加载的不算)、清单 `provides` 里有这一项的 `service`、不是这个组件自己。别的值整个改动不生效 |
 | 表格 | 数组：每行只留声明的字段，不是字符串的格子记成空字符串 |
 | 标签列表 | 数组：只留类型对的项(数字要在 `min` / `max` 内，文字不能为空)，重复的只留一个 |
 | secret | 不经这里改，见「密钥」 |
@@ -190,7 +198,7 @@
 | 页面的登记 | 面板页面、媒体页面能用的组件 id 和够得着的远程服务名跟上新的计划 |
 | 面板目录 | 变了推给全部组件进程 |
 | 远程服务 | 每个名字重新认生效的提供方(开关、顺序变了时换人) |
-| 应用信息 | 装着的组件、输出组件的开关有变化时，全部组件进程拿到新的一份 |
+| 应用信息 | 装着的组件、它们的开关有变化时，全部组件进程拿到新的一份 |
 | 组件进程 | 按新的列表加载：只卸载、加载、重载变了的组件，见 [组件进程](component-process.md) |
 | 媒体页面 | 计划变了就整页重载；没有要跑页面代码的组件时关掉 |
 
@@ -199,15 +207,17 @@
 | 字段 | 内容 |
 |---|---|
 | `on` / `active` | 开关 / 是否算开着(见「开着的组件」) |
-| `code` | 带代码：有 `page`、`panel`、`window`、`main` 入口，或包里有 `.lua` |
+| `code` | 带代码：有 `page`、`media`、`panel`、`window`、`main` 入口，或包里有 `.lua` |
 | `dev` / `npm` | 来自开发文件夹 / 来自 npm 包(包名) |
 | `config` | 设置值，已补默认值 |
 | `secrets` / `secretHints` | 各 secret 是否已设置 / 预览 |
 | `requires` | 要用的每个服务：服务名、提供它的组件 id(有开着的提供者时指它)、提供者是否开着(这里的「开着」同 `active`) |
 | `error` | 主进程代码加载出错的原因；没有时是它的面板页面出错的原因(加载失败、页面的进程退出) |
-| `features` | 正在提供的功能：组件进程里实际登记了的 `output`、`dictation`、`translation`，在面板目录里的 `panel`，和键盘上正在用的 `candidates`、`textfield`、`layout`、`skin`、`sidepage`、`sidebutton`、`lang` |
+| `picks` | 选用的组件，清单里每个 `provider` 设置项一条：服务名、选中的组件 id(没选、保存的值不是能选的组件时为 `null`)、它是否开着(同 `active`) |
+| `standby` | 待命的远程服务名：这个组件登记了、没生效，同名的提供者里排最前的那个登记着在生效，并且有组件进程或页面用 `use` 订阅着这个名字(取自远程服务的通道 `ServiceRelay.standby`，详情里标成待命)。排最前的没登记上时后面的不算待命；只被 `every` 用的名字(`output`、`synthesizer`、`recognizer`、`translator`)没有待命 |
+| `features` | 正在提供的功能：在面板目录里的 `panel`，和键盘上正在用的 `candidates`、`textfield`、`layout`、`skin`、`sidepage`、`sidebutton`、`lang` |
 
-组件进程的状态、登记的输出和听写、加载错误、面板页面的错误变化时，列表重新推给主窗口；同一轮事件循环里的多次变化只推一次。
+组件进程的状态、加载错误、面板页面的错误变化时，远程服务的登记、生效的提供方、有没有人订阅变化时(待命跟着变)，列表重新推给主窗口(`ComponentManager.hostChanged`)；同一轮事件循环里的多次变化只推一次。
 
 只在这次运行加载的组件(`ComponentManager` 的 `extra`：未打包的程序带 `FOXPANEL_PANELS=1` 启动时的开发用显示方 `dist/dev/display-desktop`，由 `src/main/dev.ts` 给出)不在这份列表里，也不在应用信息、市场、依赖管理里；它排在全部组件前面、关不掉、卸载被拒绝，不写进设置。
 
@@ -216,7 +226,7 @@
 ### 装 zip
 
 1. `components:pick`：选一个 `.zip`，用 Windows 自带的 `tar.exe` 解到 `components/.staging/`。
-2. `component.json` 要在最外层，或在唯一的子文件夹里。校验清单；`page`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`layout` 指向的文件要是 JSON。
+2. `component.json` 要在最外层，或在唯一的子文件夹里。校验清单；`page`、`media`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`layout` 指向的文件要是 JSON。
 3. 返回预览(`ComponentPreview`)：清单、是否带代码、已装的同 id 文件夹组件的版本。不合格时返回错误并清掉 `.staging`。
 4. `components:install`：参数为 `true` 时删掉同 id 的旧文件夹，把解开的内容复制成 `components/<id>/`；为 `false` 时放弃。两种情况都清掉 `.staging`。
 
@@ -239,7 +249,7 @@
 | 开发文件夹 | 只取消登记，不删文件夹，设置保留 |
 | 文件夹 | 删掉 `components/<id>/` |
 
-npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。开发文件夹取消登记时什么都不删。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据留给它。
+npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。别的组件里选中它的 `provider` 设置项清成空字符串(`withoutComponent`，按各组件清单里的设置项找)。开发文件夹取消登记时什么都不删，选中它的 `provider` 值也留着(`picks` 里按没选算)；主窗口里那一项的下拉按未选择显示(`components/_shared/window/comp-fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，保存着的值不动，同一个 id 再登记上时又选着它。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据留给它。
 
 无法加载的文件夹用 `components:remove-broken` 移除：npm 包卸掉，开发文件夹取消登记，组件目录里的文件夹删掉。
 

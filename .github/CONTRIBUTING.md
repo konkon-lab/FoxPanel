@@ -63,7 +63,7 @@ npm start
 
 - 全部用 ES 模块(`import` / `export`)。
 - 源码一律 TypeScript，严格模式；只用可擦除语法，不用 enum、namespace、构造参数属性。
-- 禁止 `any`。外部输入(IPC 参数、进程消息、远程调用的参数、OSC 值、配置文件、组件清单)用 `unknown` 接收再收窄，收窄用的小函数在 `src/shared/util.ts`。
+- 禁止 `any`。外部输入(IPC 参数、进程消息、远程调用的参数和结果、别的组件发布的状态、OSC 值、配置文件、组件清单)用 `unknown` 接收再收窄，收窄用的小函数在 `src/shared/util.ts`。
 - 相对导入写完整的 `.ts` 扩展名。
 - promise 必须 `await`、`.catch()`，或用 `void` 标明不关心结果。
 - 主进程、preload、页面共用的类型和 IPC 通道名只在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条。
@@ -77,6 +77,7 @@ npm start
 - 中文，简短，说明下面的函数或代码块具体做什么、常量的含义和单位。
 - 只写代码做什么，不写它是怎么一步步写成的。
 - 用到的依赖和许可证来源写在 [OPEN_SOURCE_LICENSES.md](../OPEN_SOURCE_LICENSES.md)。
+- 用麦克风说话输入文字的功能统一叫「语音输入」，实现它的组件叫「识别服务」；注释、文档、界面文案、提交信息里都用这个叫法。
 
 ### 提交
 
@@ -95,7 +96,7 @@ feat/fix/ui：简短标题
 
 ## 更新日志
 
-每个版本一个文件：[`changelog/<版本>.md`](../changelog)，如 `changelog/0.1.0.md`。
+每个版本一个文件：[`changelog/<版本>.md`](../changelog)，如 `changelog/0.2.0.md`。
 
 - 文件里直接写这个版本的变化，不用再写版本号和日期标题。
 - 按 `## 新增`、`## 变更`、`## 修复`、`## 移除` 分组，没有的组不写。

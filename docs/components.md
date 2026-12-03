@@ -1,6 +1,6 @@
 # 组件格式
 
-FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、侧栏页、侧栏按钮)、皮肤、语言、输出、服务都是组件。预装的组件和别人做的组件没有区别：都在主窗口 组件 页里装、开关、排序、改设置、卸载。
+FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、侧栏页、侧栏按钮)、皮肤、语言、服务(发送目标、语音输入、翻译、语音合成都是服务)都是组件。预装的组件和别人做的组件没有区别：都在主窗口 组件 页里装、开关、排序、改设置、卸载。
 
 ## 组件包
 
@@ -42,7 +42,8 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `author` `license` | 是 | |
 | `description` | | 说明，写法同 `name` |
 | `icon` | | 图标 svg(侧栏页的页签、组件页里显示)，用 `currentColor` 画线条 |
-| `page` | | 页面入口(ES 模块，见「代码」)；`window` 组件跑在主窗口，输出、输入源、翻译组件跑在媒体页面，部件和服务组件跑在面板页面。`panel` 组件不写它(入口写在 `panel.page`) |
+| `page` | | 页面入口(ES 模块，见「代码」)；`window` 组件跑在主窗口，部件和服务组件跑在面板页面。`panel` 组件不写它(入口写在 `panel.page`) |
+| `media` | | 媒体页面入口(ES 模块)：跑在隐藏的媒体页面里，能播放音频、打开麦克风；哪个类别都能写 |
 | `panel` | | 提供一块面板，见「面板」；`panel` 组件必须写，别的类别也能写 |
 | `window` | | 主窗口入口(`window` 组件写在 `page`)：给主窗口组件提供服务、往主窗口的插槽放内容(仪表盘卡片、组件详情里的一节) |
 | `main` | | 主进程入口(ES 模块，跑在组件进程里) |
@@ -73,9 +74,6 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `sidebutton` | 侧栏按钮 | `page` | 多个，可排序 |
 | `skin` | 皮肤 | `skin` | 一个，也可以都不用 |
 | `lang` | 语言 | `ime` | 多个，可排序；可以全关(全关时直接打字母) |
-| `output` | 输出(「发送到」) | `main` | 多个；可以全关 |
-| `input` | 输入源 | `main` | 多个 |
-| `translator` | 翻译：发送前把原文翻成译文 | `main` | 一个，也可以都不用 |
 | `window` | 主窗口页面：侧栏入口和一整页(见 [主窗口](main-window.md)) | `page` | 多个，按顺序排 |
 | `service` | 服务：给声明 `requires` 的组件用。可以只有设置(比如阿里云的 API Key 和地址、DeepSeek 的 API Key)；也可以带代码，用 `ctx.provide` 提供服务对象：`main` 在组件进程(如 OSC、用量)，`page` 在用到它的面板页面(如按键渲染)，`window` 在主窗口 | `provides` | 多个 |
 
@@ -133,14 +131,14 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 `provides`、`requires`、`uses` 都是服务名数组，重复的只留一个。
 
-- `provides`：这个组件提供的服务。带代码的在同一个运行环境里用 `ctx.provide` 给出服务对象，跨进程、跨页面用的在主进程代码里用 `ctx.relay.serve` 登记成远程服务(见 [SDK](sdk.md#远程服务ctxrelay))。同名的远程服务有几个提供者在用时，组件顺序最前的那个生效。
+- `provides`：这个组件提供的服务。带代码的在同一个运行环境里用 `ctx.provide` 给出服务对象，跨进程、跨页面用的在主进程代码里用 `ctx.relay.serve` 登记成远程服务(见 [SDK](sdk.md#远程服务ctxrelay))。同名的远程服务有几个提供者在用时，组件顺序最前的那个生效，其余的登记着等着；几个提供者同时都要用的接口，由定接口的组件用 `ctx.relay.every` 读全部提供方的名单、指定组件调用(排在后面的只有这样才调得到)。别的组件定的接口也写在这里：发送目标写 `output`，语音输入写 `dictation`，翻译写 `translation`(输入法组件定的，见 [SDK](sdk.md#输入法组件定的三个接口))，合成服务写 `synthesizer`(语音合成组件定的，见 [SDK](sdk.md#语音合成组件定的接口synthesizer))，识别服务写 `recognizer`(语音输入组件定的，见 [SDK](sdk.md#语音输入组件定的接口recognizer))，翻译服务写 `translator`(翻译组件定的，见 [SDK](sdk.md#翻译组件定的接口translator))。
 - `requires`：没有在用的提供者时，这个组件整个不算在用，哪个运行环境都不加载它。这一条沿着提供者传下去：提供者自己因为缺服务不算在用时，要它的组件也不算。组件页的详情里列出每个必需的服务有没有在用的提供者。
 - `uses`：只是声明会用，没有提供者时照常加载，代码里按服务不在的情况处理(远程服务的状态是 `null`，同一个运行环境里的服务用 `ctx.get(名字)` 拿到的是 `undefined`)。
 - 面板页面、媒体页面里的组件只够得着清单 `requires`、`uses` 里写了的远程服务，按整页算：这一页的组件里有一个写了某个名字，这一页的组件就都够得着它。主进程组件用远程服务不受清单限制，写上是为了说明依赖、让关掉提供者时的表现对得上。
 
-预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、三个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，四种语言写 `requires: ["full-keys"]`；听写组件写 `uses: ["keyboard"]`(没有输入法时照常工作)；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；百炼和 DeepSeek 的语音合成、听写、翻译写 `uses: ["usage"]`(用量组件关着时不记用量)。
+预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、三个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，四种语言写 `requires: ["full-keys"]`；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；语音合成组件写 `provides: ["output"]`、`uses: ["synthesizer"]`，语音输入组件写 `provides: ["dictation"]`、`uses: ["recognizer", "keyboard", "osc"]`(没有输入法时照常加载)，翻译组件写 `provides: ["translation"]`、`uses: ["translator"]`(合成服务、识别服务、翻译服务是在设置里选的，不写进 `requires`)；百炼和 DeepSeek 的合成服务、识别服务、翻译服务写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]` 和 `uses: ["usage"]`(用量组件关着时不记用量)。
 
-带代码的组件(有 `panel` / `page` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。
+带代码的组件(有 `panel` / `page` / `media` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。
 
 ### 设置(config)
 
@@ -183,6 +181,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `string` | 文字框 | `default` |
 | `string` + `role: "secret"` | 密钥：系统凭据加密保存，主窗口只显示前 4 位和后 2 位(预览只在内存里)，明文只交给主进程组件 | `share`：同一个名字的 secret 只存一份，几个组件共用，卸载时不删 |
 | `string` + `role: "audioOutput"` / `"audioInput"` | 音频设备下拉，值是 deviceId，空 = 系统默认 | |
+| `string` + `role: "provider"` | 选用一个组件：下拉里是装着的、清单 `provides` 里有 `service` 那个服务的组件(不列这个组件自己)，值是组件 id，空 = 没选；默认是空，写了 `default` 也不用。选中的组件算这个组件的依赖：这个组件开着时在主窗口保存这一项，选中的组件连同它必需的服务在同一次保存里启用；关着时只存值，之后在主窗口打开它时一起启用。换了选中的组件，前一个不自动关；选中的组件被卸载时值清成空。组件详情的提示条、依赖图都按选中的组件画(规则见 [组件管理](component-manager.md#改动)) | `service`(必填，服务名) |
 | `string` + `role: "directory"` | 「目录：名字」按钮，点开在数据文件夹里选文件夹(不用系统资源管理器)；值是相对数据文件夹的路径，`/` 分隔 | `default` |
 | `union`(成员都是 `const`) | 下拉，只收 `list` 里的值；`const` 的 `meta.description` 是选项名 | `default`；`custom: true` 也能直接输入别的值；`optionsFrom: { setting, value, label, sub? }` 选项另外取自一个表格的各行：`setting` 是那个表格设置的键，`value` / `label` 是当选项值和选项名的列，`sub`(可选)是显示成选项旁小字的列(那一格留空时小字显示「自动」) |
 | `union` + `role: "radio"` | 分段按钮 | 同上 |
@@ -312,13 +311,13 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 ## 代码
 
-`panel.page`(面板的根组件)、`page`(页面)和 `main`(主进程)入口都是 ES 模块，默认导出一个 Cordis 插件。宿主给的服务、事件、操作见 [sdk.md](sdk.md)。
+`panel.page`(面板的根组件)、`page`(页面)、`media`(媒体页面)和 `main`(主进程)入口都是 ES 模块，默认导出一个 Cordis 插件。宿主给的服务、事件、操作见 [sdk.md](sdk.md)。
 
 - 面板的根组件铺满整页，用 `data-slot="<插槽名>"` 标出插槽(名字要写在清单的 `panel.slots` 里)，用 `data-region="<名字>"` 标出给弹层盖的区域。经典外壳的插槽是 `candidates` / `textfield` / `layout` / `sidepage` / `sidebutton`，主体区域是 `body`。
 - 根组件用 `ctx.panel.parts(插槽名)` 知道插槽里有哪些部件(画页签、显示缺件提示)。
-- 输出组件(`kind: output`)用 `ctx.output.register` 注册；输入源(`kind: input`)用 `ctx.relay.use('keyboard').tell('insert', 文字)` 送字，或用 `ctx.input.register` 接管听写按钮；翻译组件(`kind: translator`)用 `ctx.translator.register`。
+- 发送目标、语音输入、翻译和合成服务、识别服务、翻译服务是 `service` 组件：清单的 `provides` 里写 `output`、`dictation`、`translation`、`synthesizer`、`recognizer`、`translator`，主进程代码里用 `ctx.relay.serve` 登记并发布状态，只收主进程组件发来的调用；只往输入框送字的用 `ctx.relay.use('keyboard').tell('insert', 文字)`。
 - 面板页面里用输入状态的组件(候选栏、输入框、侧栏页、侧栏按钮、带 `page` 的布局)在清单写 `requires: ["keyboard"]`，在插件写 `inject: ['kb']`。
-- 输出、输入源、翻译组件也可以带 `page` 入口：它跑在**媒体页面**(隐藏窗口，能播放音频、打开麦克风，没有插槽)，和自己的 `main` 部分用 `ctx.bus` 通信。
+- 要播放音频、打开麦克风的组件再写一个 `media` 入口：它跑在**媒体页面**(隐藏窗口，没有插槽)，和自己的 `main` 部分用 `ctx.bus` 通信。
 
 ## 存放位置
 

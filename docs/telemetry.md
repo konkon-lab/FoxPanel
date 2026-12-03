@@ -22,7 +22,7 @@
 ## 一条记录
 
 ```json
-[{ "v": 1, "device": "bb140a2a…3b9f", "session": "6f1efcb6-a509-43dc-8fbd-328548cc9090", "app": "0.1.0-beta.2" }]
+[{ "v": 1, "device": "bb140a2a…3b9f", "session": "6f1efcb6-a509-43dc-8fbd-328548cc9090", "app": "0.2.0-beta.1" }]
 ```
 
 | 字段 | 内容 |
