@@ -15,7 +15,7 @@
     "en": "Runtime logs of the host and components",
     "ko": "호스트와 컴포넌트 실행 로그"
   },
-  "version": "1.5.11",
+  "version": "1.5.12",
   "author": "yanuo",
   "license": "MIT",
   "page": "page.js",

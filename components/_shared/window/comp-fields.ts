@@ -1,7 +1,7 @@
-// 组件设置的控件数据：下拉选项(清单里的 + 取自 list 设置的各行)、音频设备列表，改一项设置；组件详情、设置页和仪表盘共用。
+// 组件设置的控件数据：下拉选项(清单里的 + 取自 list 设置的各行)、音频设备列表、能选用的组件，改一项设置；组件详情、设置页和仪表盘共用。
 
 import { ref } from 'vue';
-import { fox, locale, textOf } from '@konkon-lab/foxpanel-window';
+import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import type { DropOption } from './drop-option.ts';
@@ -47,10 +47,23 @@ export function deviceOptions(kind: 'audioOutput' | 'audioInput'): DropOption[] 
   return [{ value: '', label: t('comp.systemDefault') }, ...list.map(x => ({ value: x.deviceId, label: x.label || x.deviceId.slice(0, 8) }))];
 }
 
-// 一个设置项的下拉选项(下拉或音频设备)
-export function optionsOf(d: SettingDef, config: Record<string, unknown>): DropOption[] {
+// 选用组件的选项：装着的、清单 provides 里有这个服务的组件，按组件顺序，不列 owner(设置项属于的组件)自己；空值 = 未选择
+export function providerOptions(service: string, owner: string): DropOption[] {
+  const rows = store.comps.rows.filter(r => r.id !== owner && r.provides?.includes(service));
+  return [{ value: '', label: t('comp.unpicked') }, ...rows.map(r => ({ value: r.id, label: store.settings.components.names[r.id] || textOf(r.name, locale.value) }))];
+}
+
+// 一个设置项的下拉选项(下拉、音频设备或选用的组件)；config、owner = 设置项属于的组件的全部设置和 id
+export function optionsOf(d: SettingDef, config: Record<string, unknown>, owner: string): DropOption[] {
   if (d.type === 'audioOutput' || d.type === 'audioInput') return deviceOptions(d.type);
+  if (d.type === 'provider') return providerOptions(d.service, owner);
   return selectOptions(d, config);
+}
+
+// 下拉里显示的值：选用的组件不在选项里(没装着、不再提供这个服务)时按未选择显示，别的设置项原样
+export function shownValue(d: SettingDef, value: unknown, options: readonly DropOption[]): string {
+  const text = String(value ?? '');
+  return d.type === 'provider' && !options.some(o => o.value === text) ? '' : text;
 }
 
 // 改组件的一项设置

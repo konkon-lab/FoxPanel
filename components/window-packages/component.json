@@ -15,7 +15,7 @@
     "en": "Versions, sources and dependencies of all components",
     "ko": "모든 컴포넌트의 버전·출처·의존"
   },
-  "version": "1.2.9",
+  "version": "1.2.10",
   "author": "yanuo",
   "license": "MIT",
   "requires": [

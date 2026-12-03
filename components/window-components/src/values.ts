@@ -1,7 +1,10 @@
-// 组件页里不依赖界面的函数：深拷贝设置的值、把设置的改动记进草稿、把列表里的一项挪到另一项旁边、读标签输入框里的字。
+// 组件页里不依赖界面的函数：深拷贝和比较设置的值、把设置的改动记进草稿、把列表里的一项挪到另一项旁边、读标签输入框里的字。
 
 // 深拷贝一个能存成 JSON 的值(store 里的是响应式代理，不能用 structuredClone)
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+// 两个设置的值存成 JSON 是否一样
+export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 // 一项设置的改动：owner 是这项设置属于的组件，secret = 这一项是 secret
 export interface DraftChange {
