@@ -35,7 +35,7 @@ function rig(): Rig {
   const failures: string[] = [];
   const veils: string[] = [];
   const selects: Rig['selects'] = [];
-  const listeners: ((name: string, state: unknown) => void)[] = [];
+  const listeners: Parameters<RelayApi['onRelay']>[0][] = [];
   const provided = new Map<string, unknown>();
   const fox: RelayApi = {
     relayUse: (name, on) => {
@@ -65,7 +65,7 @@ function rig(): Rig {
   };
   return {
     ctx, used, called, events, failures, veils, selects,
-    push: state => { for (const fn of listeners) fn('keyboard', structuredClone(state)); },
+    push: state => { for (const fn of listeners) fn('keyboard', structuredClone(state), state ? 'yanuo.ime' : null); },
     load: () => {
       imePage.apply(ctx as unknown as PageContext);
       return (provided.get('kb') ?? assert.fail('页面部分没有提供 kb')) as KbService;

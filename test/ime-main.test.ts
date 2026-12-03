@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppInfo, Caller, KeyboardCalls, KeyboardState, MainContext, Manifest, OutputPayload, Served } from '@konkon-lab/foxpanel-sdk';
+import type {
+  AppInfo, Caller, DictationCalls, DictationState, KeyboardCalls, KeyboardState, MainContext, Manifest, OutputCalls, OutputPayload, OutputState, Provided,
+  Remote, RemoteEvery, Served, TranslationCalls, TranslationState,
+} from '@konkon-lab/foxpanel-sdk';
 import { GET, LANGS, MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
@@ -16,10 +19,7 @@ interface Lang {
 
 // 输入法组件用到的那部分宿主
 type HostContext = Pick<MainContext, 'appDir' | 'dataDir' | 'log' | 'storage' | 'bus' | 'app'> & {
-  relay: Pick<MainContext['relay'], 'serve'>;
-  output: Pick<MainContext['output'], 'send' | 'typing' | 'clear'>;
-  input: Pick<MainContext['input'], 'dictate'>;
-  translator: Pick<MainContext['translator'], 'translate'>;
+  relay: Pick<MainContext['relay'], 'serve' | 'every' | 'use'>;
   effect(fn: () => () => void): void;
 };
 
@@ -37,10 +37,10 @@ function manifestOf(raw: Record<string, unknown>): Manifest {
   return r.manifest;
 }
 
-// 应用信息里一个不是语言的组件
-function other(id: string, kind: 'output' | 'window', on = true): AppInfo['components'][number] {
-  const manifest = manifestOf({ id, kind, name: id, ...(kind === 'output' ? { main: 'main.js' } : { page: 'page.js' }) });
-  return { id, kind, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on };
+// 应用信息里一个不是语言的组件：发送目标(provides 里有 output)、语音输入(provides 里有 dictation)或主窗口页面
+function other(id: string, what: 'output' | 'dictation' | 'window', on = true): AppInfo['components'][number] {
+  const manifest = manifestOf(what === 'window' ? { id, kind: 'window', name: id, page: 'page.js' } : { id, kind: 'service', name: id, main: 'main.js', provides: [what] });
+  return { id, kind: manifest.kind, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on };
 }
 
 // 一个在用(或关着)的布局组件：provides 是它提供的布局名
@@ -58,11 +58,21 @@ class Host {
   readonly sent: { channel: string; data: unknown }[] = [];   // 组件发到总线上的
   readonly states: KeyboardState[] = [];      // 经远程服务 keyboard 发布的状态
   readonly servedNames: string[] = [];        // 组件登记成提供方的远程服务名
-  readonly done: string[] = [];               // 组件经宿主的通用接口做的事
-  appInfo: AppInfo = { version: '1.0.0', packaged: false, locale: 'zh-Hans', components: [], outputs: [], inputs: [], canDictate: false };   // 组件读到的应用信息
+  readonly done: string[] = [];               // 组件经远程服务 output、dictation、translation 和 ctx.app 做的事
+  appInfo: AppInfo = { version: '1.0.0', packaged: false, locale: 'zh-Hans', components: [] };   // 组件读到的应用信息
   clipboard: () => Promise<string> = () => Promise.resolve('');
+  // 远程服务 translation 的提供方(交回来的东西不一定是文字)；null = 没有
+  translation: ((text: string) => Promise<unknown>) | null = text => {
+    this.done.push(`translate ${text}`);
+    return Promise.resolve(`<${text}>`);
+  };
+  dictationState: DictationState | null = null;     // 远程服务 dictation 的状态；null = 没有提供方、或它还没发布
+  dictationProvider: string | null = null;          // 远程服务 dictation 生效的提供方；null = 没有
+  private outputList: Provided<OutputState>[] = []; // 远程服务 output 登记了的提供方
   private calls: Served<KeyboardCalls> | null = null;
   private readonly watchers = new Set<(info: AppInfo) => void>();
+  private readonly outputWatchers = new Set<(list: readonly Provided<OutputState>[]) => void>();
+  private readonly dictationWatchers = new Set<(state: DictationState | null) => void>();
   private readonly handlers = new Map<string, ((data: unknown) => void)[]>();
   private readonly disposers: (() => void)[] = [];
 
@@ -79,6 +89,39 @@ class Host {
   // 启动组件
   async start(): Promise<void> {
     const current = (): AppInfo => this.appInfo;
+    const outputs: RemoteEvery<OutputState, OutputCalls> = {
+      list: [],
+      watch: fn => {
+        this.outputWatchers.add(fn);
+        return () => { this.outputWatchers.delete(fn); };
+      },
+      call: () => assert.fail('发送目标只收不等结果的调用'),
+      tell: (component, method, ...args) => {
+        const [p] = args as [OutputPayload | boolean | undefined];
+        this.done.push(typeof p === 'object' ? `send ${component} ${p.text}|${p.spoken}|${p.notify}` : `${method} ${component}${p === undefined ? '' : ` ${p}`}`);
+      },
+    };
+    Object.defineProperty(outputs, 'list', { get: () => this.outputList });
+    const dictation: Remote<DictationState, DictationCalls> = {
+      state: null,
+      provider: null,
+      watch: fn => {
+        this.dictationWatchers.add(fn);
+        return () => { this.dictationWatchers.delete(fn); };
+      },
+      call: () => assert.fail('语音输入只收不等结果的调用'),
+      tell: ((method: string) => { this.done.push(`dictation ${method}`); }) as Remote<DictationState, DictationCalls>['tell'],
+    };
+    Object.defineProperty(dictation, 'state', { get: () => this.dictationState });
+    Object.defineProperty(dictation, 'provider', { get: () => this.dictationProvider });
+    const translation: Remote<TranslationState, TranslationCalls> = {
+      state: null,
+      provider: null,
+      watch: () => () => undefined,
+      call: (_method, text) => (this.translation ?? assert.fail('没有翻译的提供方时不该调'))(text) as Promise<never>,
+      tell: () => assert.fail('翻译只收等结果的调用'),
+    };
+    Object.defineProperty(translation, 'state', { get: () => (this.translation ? {} : null) });
     const ctx: HostContext = {
       appDir: path.join(this.root, 'app'),
       dataDir: path.join(this.root, 'data'),
@@ -108,6 +151,8 @@ class Host {
           this.calls = impl as Served<KeyboardCalls>;
           return { active: true, watch: () => () => undefined, publish: s => { this.states.push(s as KeyboardState); }, close: () => undefined };
         },
+        every: name => (name === 'output' ? outputs : assert.fail(`every ${name}`)) as never,
+        use: name => (name === 'dictation' ? dictation : name === 'translation' ? translation : assert.fail(`use ${name}`)) as never,
       },
       app: {
         get info() { return current(); },
@@ -117,21 +162,6 @@ class Host {
         },
         setOn: (id, on) => { this.done.push(`setOn ${id} ${on}`); },
         clipboard: { read: () => this.clipboard(), write: text => { this.done.push(`copy ${text}`); } },
-      },
-      output: {
-        send: (p: OutputPayload, live) => {
-          this.done.push(`send ${p.text}|${p.spoken}|${p.notify}|${live}`);
-          return Promise.resolve([]);
-        },
-        typing: on => { this.done.push(`typing ${on}`); },
-        clear: () => { this.done.push('clear'); },
-      },
-      input: { dictate: on => { this.done.push(`dictate ${on}`); } },
-      translator: {
-        translate: text => {
-          this.done.push(`translate ${text}`);
-          return Promise.resolve(`<${text}>`);
-        },
       },
       effect: fn => { this.disposers.push(fn()); },
     };
@@ -155,7 +185,7 @@ class Host {
     };
     const others = more.components ?? [];
     const layouts = others.some(c => c.kind === 'layout') ? [] : [KEYS];
-    return { version: '1.0.0', packaged: false, locale: 'zh-Hans', outputs: [], inputs: [], canDictate: false, ...more, components: [...installed.map(row), ...others, ...layouts] };
+    return { version: '1.0.0', packaged: false, locale: 'zh-Hans', ...more, components: [...installed.map(row), ...others, ...layouts] };
   }
 
   // 应用信息变了：换成新的一份并通知组件
@@ -163,6 +193,31 @@ class Host {
     this.appInfo = this.make(installed, active, more);
     for (const fn of [...this.watchers]) fn(this.appInfo);
     await settle();
+  }
+
+  // 远程服务 output 登记了的提供方变了：每项是组件 id 和它能做的事(没写的都不能)
+  async outputs(list: [string, Partial<OutputState>][]): Promise<void> {
+    await this.rawOutputs(list.map(([component, can]) => [component, { live: false, typing: false, clear: false, ...can }]));
+  }
+
+  // 同上，状态照给的原样放进名单：别的组件发布的东西不一定合约定
+  async rawOutputs(list: [string, unknown][]): Promise<void> {
+    this.outputList = list.map(([component, state]) => ({ component, state: state as OutputState | null }));
+    for (const fn of [...this.outputWatchers]) fn(this.outputList);
+    await settle();
+  }
+
+  // 宿主发来远程服务 dictation 的状态和生效的提供方：provider = 它的组件 id(null = 没有)，published = 它发布过状态
+  async dictation(provider: string | null, published = true): Promise<void> {
+    this.dictationProvider = provider;
+    this.dictationState = provider !== null && published ? {} : null;
+    for (const fn of [...this.dictationWatchers]) fn(this.dictationState);
+    await settle();
+  }
+
+  // 卸载组件：它登记的清理都跑一遍
+  unload(): void {
+    for (const dispose of this.disposers.splice(0)) dispose();
   }
 
   // 组件给远程服务 keyboard 登记的实现
@@ -225,15 +280,17 @@ test('输入法组件：没有 rime.dll 时记一条错误，内置方案的补�
   assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogouWords: 0 }]);
 });
 
-test('输入法组件：启动时就按当时的应用信息定语言、界面语言、输出和听写，不等它变', async t => {
+test('输入法组件：启动时就按当时的应用信息和远程服务的状态定语言、界面语言、发送目标和语音输入，不等它们变', async t => {
   const h = new Host(t);
   const l = langs(h);
-  h.appInfo = h.make([l.zh, l.en], ['test.en'], { locale: 'ko', canDictate: true, outputs: [{ id: 'a.out', name: 'Out', on: false, live: true, typing: true }] });
+  h.appInfo = h.make([l.zh, l.en], ['test.en'], { locale: 'ko', components: [other('a.out', 'output', false)] });
+  h.dictationState = {};
+  h.dictationProvider = 'a.asr';
   await h.start();
   await settle();
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.en']);
   assert.deepEqual([h.last.lang, h.last.uiLang, h.last.canDictate], ['test.en', 'ko', true]);
-  assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'Out', on: false }]);
+  assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'a.out', on: false }]);
   assert.equal(h.schemaList, schemaList('clover', 'easy_en'));
   assert.deepEqual(h.langsSent.map(x => x.langs.map(p => p.id)), [['test.zh', 'test.en']]);
 });
@@ -244,13 +301,14 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
   await h.start();
   const told0 = h.langsSent.length;
 
-  await h.info([l.zh, l.en, l.ja, l.ko, l.own], undefined, { locale: 'ja', canDictate: true, outputs: [{ id: 'a.out', name: 'Out', on: true, live: true, typing: false }] });
+  await h.dictation('a.asr');
+  await h.info([l.zh, l.en, l.ja, l.ko, l.own], undefined, { locale: 'ja', components: [other('a.out', 'output')] });
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh', 'test.en', 'test.ja', 'test.ko', 'test.own']);
   assert.equal(h.last.lang, 'test.zh');
   assert.equal(h.last.ready, false);
   assert.equal(h.last.uiLang, 'ja');
   assert.equal(h.last.canDictate, true);
-  assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'Out', on: true }]);
+  assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'a.out', on: true }]);
   assert.equal(h.schemaList, schemaList('clover', 'easy_en', 'jaroomaji', 'own'));
   assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml', 'own.dict.yaml', 'own.schema.yaml']);
   assert.deepEqual(h.langsSent.slice(told0), [{
@@ -265,8 +323,9 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
     sogouWords: 0,
   }]);
 
-  // 界面语言、输出、听写变了，语言没变：发布新状态，不重新通知主窗口
+  // 界面语言、发送目标、语音输入变了，语言没变：发布新状态，不重新通知主窗口
   const pushed = h.states.length;
+  await h.dictation(null);
   await h.info([l.zh, l.en, l.ja, l.ko, l.own]);
   assert.ok(h.states.length > pushed);
   assert.deepEqual([h.last.uiLang, h.last.canDictate, h.last.outputs], ['zh-Hans', false, []]);
@@ -298,24 +357,30 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
   assert.deepEqual(h.langsSent.at(-1)?.langs.map(x => x.id), ['test.zh', 'test.en', 'test.ko']);
 });
 
-test('输入法组件：应用信息里和键盘无关的变化(别的组件装卸、开关，接了听写的是哪个输入源)不发布新状态', async t => {
+test('输入法组件：应用信息里和键盘无关的变化(别的组件装卸、开关)不发布新状态；发送目标的组件开关变了才发布', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
-  await h.info([l.zh, l.en], undefined, { canDictate: true, inputs: ['a.asr'] });
+  const asr = other('a.asr', 'dictation');
+  await h.info([l.zh, l.en], undefined, { components: [asr] });
   const pushed = h.states.length;
   const told = h.langsSent.length;
   // 同样的内容再来一份
-  await h.info([l.zh, l.en], undefined, { canDictate: true, inputs: ['a.asr'] });
-  // 多了一个主窗口页面组件，再把它关掉；换了一个输入源
-  await h.info([l.zh, l.en], undefined, { canDictate: true, inputs: ['a.asr'], components: [other('a.win', 'window')] });
-  await h.info([l.zh, l.en], undefined, { canDictate: true, inputs: ['a.asr'], components: [other('a.win', 'window', false)] });
-  await h.info([l.zh, l.en], undefined, { canDictate: true, inputs: ['b.asr'] });
+  await h.info([l.zh, l.en], undefined, { components: [asr] });
+  // 多了一个主窗口页面组件，再把它关掉
+  await h.info([l.zh, l.en], undefined, { components: [asr, other('a.win', 'window')] });
+  await h.info([l.zh, l.en], undefined, { components: [asr, other('a.win', 'window', false)] });
+  // 语音输入组件关了：有没有语音输入、谁生效从远程服务 dictation 读，不看应用信息
+  await h.info([l.zh, l.en], undefined, { components: [other('a.asr', 'dictation', false)] });
   assert.deepEqual([h.states.length, h.langsSent.length], [pushed, told]);
-  // 输出组件的开关变了：发布
-  await h.info([l.zh, l.en], undefined, { canDictate: true, inputs: ['b.asr'], outputs: [{ id: 'a.out', name: 'Out', on: false, live: false, typing: false }] });
+  // 多了一个关着的发送目标：发布
+  await h.info([l.zh, l.en], undefined, { components: [asr, other('a.out', 'output', false)] });
   assert.ok(h.states.length > pushed);
-  assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'Out', on: false }]);
+  assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'a.out', on: false }]);
+  // 发送目标登记了、能做的事变了：发布
+  const before = h.states.length;
+  await h.outputs([['a.out', { live: true }]]);
+  assert.ok(h.states.length > before);
 });
 
 test('输入法组件：方案文件不在的语言跳过并记日志', async t => {
@@ -444,33 +509,42 @@ test('输入法组件：登记成远程服务 keyboard 的提供方，每次的�
   assert.equal(h.last.uiLang, 'en');
 });
 
-test('输入法组件：发送、「正在输入」、清除、翻译、开关听写、开关输出、剪贴板走宿主的通用接口', async t => {
+test('输入法组件：发送、「正在输入」、清除发给远程服务 output 里做得了的提供方，翻译和开关语音输入走 translation、dictation；开关发送目标、剪贴板走 ctx.app', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
-  await h.info([l.en], undefined, {
-    canDictate: true, inputs: ['a.asr'], components: [other('a.out', 'output'), other('a.win', 'window')],
-    outputs: [{ id: 'a.out', name: 'Out', on: true, live: true, typing: true }],
-  });
+  await h.info([l.en], undefined, { components: [other('a.out', 'output'), other('b.out', 'output'), other('a.asr', 'dictation'), other('a.win', 'window')] });
+  await h.outputs([['a.out', { live: true, typing: true, clear: true }], ['b.out', {}]]);
+  await h.dictation('a.asr');
   await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
   h.done.length = 0;
 
-  // 打字：让输出显示「正在输入」；发送：译文由翻译给，发给开着的输出
+  // 打字：让能显示的发送目标显示「正在输入」；发送：译文由翻译给，每个发送目标都收
   await h.act({ kind: 'key', code: 'KeyH', shift: false });
   await h.act({ kind: 'send' });
   await settle();
-  assert.deepEqual(h.done, ['typing true', 'translate h', 'send h|<h>|true|false']);
+  assert.deepEqual(h.done, ['typing a.out true', 'translate h', 'send a.out h|<h>|true', 'send b.out h|<h>|true']);
   assert.equal(h.last.text, '');
 
+  // 清除只发给能清除的；语音输入按钮交给语音输入的提供方
   h.done.length = 0;
   await h.act({ kind: 'clearOutputs' });
   await h.act({ kind: 'dictate' });
   await h.act({ kind: 'dictate' });
-  assert.deepEqual(h.done, ['clear', 'dictate true', 'dictate false']);
+  assert.deepEqual(h.done, ['clear a.out', 'dictation start', 'dictation stop']);
 
-  // 开关输出：只对应用信息里装着的输出组件做，别的组件和没装的 id 不做
+  // 没有翻译的提供方：译文就是原文
+  h.done.length = 0;
+  h.translation = null;
+  await h.act({ kind: 'key', code: 'KeyI', shift: false });
+  await h.act({ kind: 'send' });
+  await settle();
+  assert.deepEqual(h.done.filter(d => d.startsWith('send')), ['send a.out i|i|true', 'send b.out i|i|true']);
+
+  // 开关发送目标：只对应用信息里装着的发送目标做，别的组件和没装的 id 不做
   h.done.length = 0;
   await h.act({ kind: 'output', id: 'a.out', on: false });
+  await h.act({ kind: 'output', id: 'a.asr', on: false });
   await h.act({ kind: 'output', id: 'a.win', on: false });
   await h.act({ kind: 'output', id: 'test.en', on: false });
   await h.act({ kind: 'output', id: 'x.none', on: true });
@@ -505,18 +579,22 @@ test('输入法组件：远程服务的 act 和 insert 收窄后交给键盘流�
   assert.equal(h.states.length, pushed);
 });
 
-test('输入法组件：远程服务的听写结果和听写结束只收接了听写的输入源发的', async t => {
+test('输入法组件：远程服务的识别结果和语音输入结束只收生效的语音输入提供方(远程服务 dictation 给的那个)发的；提供方没了时正在语音输入的算停了', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
-  await h.info([l.en], undefined, { canDictate: true, inputs: ['a.asr'] });
+  // 应用信息里排在前面的是 b.asr，通道说生效的是 a.asr：以通道说的为准
+  await h.info([l.en], undefined, { components: [other('b.asr', 'dictation'), other('a.asr', 'dictation')] });
+  await h.dictation('a.asr');
   await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
   await h.act({ kind: 'dictate' });
   assert.equal(h.last.dictating, true);
 
-  // 别的组件、键盘面板的页面、没带组件 id 的：都不收
+  // 别的组件、没生效的语音输入提供者、键盘面板的页面、媒体页面：都不收
   const pushed = h.states.length;
   h.remote().dictated(from('a.other'), 'no', true);
+  h.remote().dictated(from('b.asr'), 'no', true);
+  h.remote().dictationEnded(from('b.asr'));
   h.remote().dictated(PAGE, 'no', true);
   h.remote().dictated({ component: 'a.asr', where: 'media' }, 'no', true);
   h.remote().dictationEnded(from('a.other'));
@@ -525,7 +603,7 @@ test('输入法组件：远程服务的听写结果和听写结束只收接了�
   assert.equal(h.states.length, pushed);
   assert.equal(h.last.dictating, true);
 
-  // 输入源发的：没说完的只显示，说完的插入；文字不是字符串的丢掉，final 不是 true 的按没说完算
+  // 生效的提供方发的：没说完的只显示，说完的插入；文字不是字符串的丢掉，final 不是 true 的按没说完算
   h.remote().dictated(from('a.asr'), 'hel', false);
   await settle();
   assert.deepEqual([h.last.dictation, h.last.text], ['hel', '']);
@@ -540,13 +618,181 @@ test('输入法组件：远程服务的听写结果和听写结束只收接了�
   await settle();
   assert.deepEqual([h.last.dictation, h.last.text], ['', 'hello']);
 
-  // 输入源不在名单里了：它发的听写结束不收；回到名单后收
-  await h.info([l.en], undefined, { canDictate: true, inputs: ['b.asr'] });
-  h.remote().dictationEnded(from('a.asr'));
-  await settle();
-  assert.equal(h.last.dictating, true);
-  await h.info([l.en], undefined, { canDictate: true, inputs: ['a.asr'] });
+  // 它发的语音输入结束：收
   h.remote().dictationEnded(from('a.asr'));
   await settle();
   assert.equal(h.last.dictating, false);
+
+  // 语音输入的提供方没了：正在语音输入的算停了，键盘上没有语音输入；之后它发的也不收
+  await h.act({ kind: 'dictate' });
+  assert.equal(h.last.dictating, true);
+  await h.dictation(null);
+  assert.deepEqual([h.last.dictating, h.last.canDictate], [false, false]);
+  const after = h.states.length;
+  h.remote().dictated(from('a.asr'), 'late', true);
+  h.remote().dictated({ component: '', where: 'media' }, 'late', true);
+  await settle();
+  assert.equal(h.states.length, after);
+});
+
+test('输入法组件：生效的语音输入提供方换了才把正在语音输入的算停了，同一个提供方再发布状态不算；换了之后只收新的那个发的', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  await h.start();
+  await h.info([l.en]);
+  await h.dictation('a.asr');
+  await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
+  await h.act({ kind: 'dictate' });
+  assert.equal(h.last.dictating, true);
+
+  // 同一个提供方又发布了一次：还在语音输入，它的结果照收
+  await h.dictation('a.asr');
+  await h.dictation('a.asr');
+  assert.deepEqual([h.last.dictating, h.last.canDictate], [true, true]);
+  h.remote().dictated(from('a.asr'), 'one', true);
+  await settle();
+  assert.equal(h.last.text, 'one');
+
+  // 换成另一个提供方(两边的状态都不是 null)：算停了；前一个发的不收，新的那个发的收
+  await h.dictation('b.asr');
+  assert.deepEqual([h.last.dictating, h.last.canDictate], [false, true]);
+  await h.act({ kind: 'dictate' });
+  h.remote().dictated(from('a.asr'), 'no', true);
+  h.remote().dictationEnded(from('a.asr'));
+  await settle();
+  assert.deepEqual([h.last.dictating, h.last.text], [true, 'one']);
+  h.remote().dictated(from('b.asr'), 'two', true);
+  await settle();
+  assert.equal(h.last.text, 'onetwo');
+
+  // 新的提供方登记上了还没发布(状态是 null，提供方换了)：算停了，键盘上没有语音输入；它随后发布状态不算停了
+  await h.dictation('c.asr', false);
+  assert.deepEqual([h.last.dictating, h.last.canDictate], [false, false]);
+  await h.dictation('c.asr');
+  await h.act({ kind: 'dictate' });
+  await h.dictation('c.asr');
+  assert.deepEqual([h.last.dictating, h.last.canDictate], [true, true]);
+});
+
+test('输入法组件：卸载时正在语音输入就让它的提供方停下', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  await h.start();
+  await h.info([l.en]);
+  await h.dictation('a.asr');
+  await h.act({ kind: 'dictate' });
+  h.done.length = 0;
+  h.unload();
+  assert.deepEqual(h.done, ['dictation stop']);
+
+  const idle = new Host(t);
+  await idle.start();
+  await idle.dictation('a.asr');
+  idle.done.length = 0;
+  idle.unload();
+  assert.deepEqual(idle.done, []);
+});
+
+test('输入法组件：发送目标发布的状态收窄后才用——没发布的、不是对象的不算接上，三项只认 true；打字、发送、清除都不出错', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  await h.start();
+  await h.info([l.en]);
+  await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
+  // 登记了还没发布(null)、发布了 undefined、数字、字符串、数组；值不是 true 的项；只有 clear 是 true 的
+  await h.rawOutputs([
+    ['a.null', null], ['a.undef', undefined], ['a.num', 5], ['a.text', 'live'], ['a.list', [true]],
+    ['b.loose', { live: 'yes', typing: 1, clear: {} }],
+    ['c.clear', { clear: true }],
+  ]);
+  h.done.length = 0;
+  await h.act({ kind: 'key', code: 'KeyH', shift: false });
+  await h.act({ kind: 'send' });
+  await settle();
+  await h.act({ kind: 'clearOutputs' });
+  // 状态是对象的两个收到发送；「正在输入」谁都不显示；清除只发给 clear 是 true 的
+  assert.deepEqual(h.done, ['translate h', 'send b.loose h|<h>|true', 'send c.clear h|<h>|true', 'clear c.clear']);
+  assert.deepEqual(h.logs.filter(line => /fail|error/i.test(line)), []);
+
+  // 一个接上的都没有：发送哪里都不去，输入框照常清空
+  await h.rawOutputs([['a.null', null], ['a.undef', undefined]]);
+  h.done.length = 0;
+  await h.act({ kind: 'key', code: 'KeyI', shift: false });
+  await h.act({ kind: 'send' });
+  await settle();
+  assert.deepEqual(h.done, ['translate i']);
+  assert.equal(h.last.text, '');
+});
+
+test('输入法组件：自动送出和 PIN 的实时内容只发给收实时内容(live)的发送目标；一个都没有时不发', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const h = new Host(t);
+  const l = langs(h);
+  await h.start();
+  await h.info([l.en]);
+  await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
+  await h.outputs([['a.out', { live: true }], ['b.out', {}], ['c.out', { live: true }]]);
+  await h.act({ kind: 'settings', patch: { showTyping: false, autoSend: true } });
+  h.done.length = 0;
+
+  // 自动送出：文字停下 1.5 秒后只发给 a.out、c.out
+  await h.act({ kind: 'key', code: 'KeyH', shift: false });
+  t.mock.timers.tick(1500);
+  await settle();
+  assert.deepEqual(h.done, ['translate h', 'send a.out h|<h>|true', 'send c.out h|<h>|true']);
+
+  // PIN：开启时马上发一次，同样只发给收实时内容的
+  h.done.length = 0;
+  await h.act({ kind: 'settings', patch: { autoSend: false, pinMessage: true } });
+  await settle();
+  assert.deepEqual(h.done, ['translate h', 'send a.out h|<h>|false', 'send c.out h|<h>|false']);
+
+  // 手动发送：三个都收
+  h.done.length = 0;
+  await h.act({ kind: 'send' });
+  await settle();
+  assert.deepEqual(h.done.filter(d => d.startsWith('send')), ['send a.out h|<h>|true', 'send b.out h|<h>|true', 'send c.out h|<h>|true']);
+
+  // 没有收实时内容的发送目标：到了时间也不发
+  await h.outputs([['b.out', {}]]);
+  h.done.length = 0;
+  t.mock.timers.tick(2000);
+  await settle();
+  await h.act({ kind: 'settings', patch: { autoSend: true } });
+  await h.act({ kind: 'key', code: 'KeyI', shift: false });
+  t.mock.timers.tick(4000);
+  await settle();
+  assert.deepEqual(h.done, []);
+});
+
+test('输入法组件：翻译的提供方交回来的不是文字、调用失败时用原文发送，记一行警告', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  await h.start();
+  await h.info([l.en]);
+  await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
+  await h.outputs([['a.out', {}]]);
+  const sends = (): string[] => h.done.filter(d => d.startsWith('send'));
+  const failures = (): string[] => h.logs.filter(line => line.startsWith('translate failed'));
+  const send = async (code: 'KeyA' | 'KeyB' | 'KeyC' | 'KeyD'): Promise<void> => {
+    await h.act({ kind: 'key', code, shift: false });
+    await h.act({ kind: 'send' });
+    await settle();
+  };
+
+  h.translation = () => Promise.resolve(undefined);
+  await send('KeyA');
+  h.translation = () => Promise.resolve({ translation: 'A' });
+  await send('KeyB');
+  h.translation = () => Promise.resolve(5);
+  await send('KeyC');
+  h.translation = () => Promise.reject(new Error('调用 translation.translate 超时'));
+  await send('KeyD');
+  assert.deepEqual(sends(), ['send a.out a|a|true', 'send a.out b|b|true', 'send a.out c|c|true', 'send a.out d|d|true']);
+  assert.deepEqual(failures(), [
+    'translate failed: translation returned something other than text',
+    'translate failed: translation returned something other than text',
+    'translate failed: translation returned something other than text',
+    'translate failed: 调用 translation.translate 超时',
+  ]);
 });

@@ -9,7 +9,7 @@ const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
 
 interface Rig {
   box: Outbox;
-  env: { text: string; settings: KeyboardSettings; live: boolean; canType: boolean; translate: (text: string) => Promise<string>; refused: string | null };   // refused 有值时输出按这个原因失败
+  env: { text: string; settings: KeyboardSettings; live: boolean; canType: boolean; translate: (text: string) => Promise<string> };
   sent: { payload: OutputPayload; live: boolean }[];
   typing: boolean[];
   logs: string[];
@@ -18,17 +18,14 @@ interface Rig {
 // 定时器换成假的；默认有收实时内容、能显示「正在输入」的输出
 function rig(t: TestContext, settings: Partial<KeyboardSettings> = {}): Rig {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const env: Rig['env'] = { text: '', settings: { ...DEFAULT_KEYBOARD, ...settings }, live: true, canType: true, translate: text => Promise.resolve(text), refused: null };
+  const env: Rig['env'] = { text: '', settings: { ...DEFAULT_KEYBOARD, ...settings }, live: true, canType: true, translate: text => Promise.resolve(text) };
   const sent: Rig['sent'] = [];
   const typing: boolean[] = [];
   const logs: string[] = [];
   const box = new Outbox({
     settings: () => env.settings,
     text: () => env.text,
-    output: (payload, live) => {
-      sent.push({ payload, live });
-      return env.refused === null ? Promise.resolve([]) : Promise.reject(new Error(env.refused));
-    },
+    output: (payload, live) => { sent.push({ payload, live }); },
     hasLive: () => env.live,
     hasTyping: () => env.canType,
     typing: on => { typing.push(on); },
@@ -257,7 +254,7 @@ test('发送：发给全部开着的输出，带译文；翻译失败用原文�
   assert.deepEqual(r.logs, ['translate failed: no key']);
 });
 
-test('翻译失败且错误没有文字：照原文发出去；输出交不出去时只记一行警告', async t => {
+test('翻译失败且错误没有文字：照原文发出去；发送和实时内容交给输出后不等结果、不另记日志', async t => {
   const r = rig(t);
   r.env.translate = () => Promise.reject(new Error(''));
   r.box.send('hi');
@@ -266,7 +263,6 @@ test('翻译失败且错误没有文字：照原文发出去；输出交不出�
   assert.deepEqual(r.logs, ['translate failed: ']);
 
   r.env.translate = text => Promise.resolve(text);
-  r.env.refused = '参数不对';
   r.box.send('one');
   await flush();
   setText(r, 'live');
@@ -274,6 +270,6 @@ test('翻译失败且错误没有文字：照原文发出去；输出交不出�
   r.box.settingsChanged({ pinMessage: true }, r.box.showsTyping);
   await flush();
   assert.deepEqual(r.sent.slice(1).map(s => [s.payload.text, s.live]), [['one', false], ['live', true]]);
-  assert.deepEqual(r.logs.slice(1), ['send failed: 参数不对', 'send failed: 参数不对']);
+  assert.equal(r.logs.length, 1);
   r.box.stop();
 });

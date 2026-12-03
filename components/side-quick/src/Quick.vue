@@ -1,4 +1,4 @@
-<!-- 快捷设置：三个开关、发送到(装着的输出组件，点一下开关)、清除聊天气泡 -->
+<!-- 快捷设置：三个开关、发送到(装着的发送目标，点一下开关它的组件)、清除聊天气泡 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { KeyboardSettings } from '@konkon-lab/foxpanel-sdk';
@@ -18,7 +18,7 @@ function set(patch: Partial<KeyboardSettings>): void {
   ctx.kb.act({ kind: 'settings', patch });
 }
 
-// 发送到：装着的输出组件，可以一个都没有
+// 发送到：装着的发送目标，可以一个都没有
 const outputs = computed(() => ctx.kb.state.outputs);
 </script>
 

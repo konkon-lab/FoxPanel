@@ -15,11 +15,16 @@
     "en": "Core of the input method",
     "ko": "입력기의 핵심 컴포넌트"
   },
-  "version": "1.0.15",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
     "keyboard"
+  ],
+  "uses": [
+    "output",
+    "dictation",
+    "translation"
   ],
   "main": "main.js",
   "page": "page.js",
