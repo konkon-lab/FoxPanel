@@ -1,6 +1,6 @@
 {
   "id": "yanuo.asr-deepseek",
-  "kind": "input",
+  "kind": "service",
   "name": {
     "zh-Hans": "语音输入(DeepSeek)",
     "zh-Hant": "語音輸入(DeepSeek)",
@@ -9,69 +9,26 @@
     "ko": "음성 입력(DeepSeek)"
   },
   "description": {
-    "zh-Hans": "DeepSeek 语音识别：停止后整段识别，语种自动判断",
-    "zh-Hant": "DeepSeek 語音辨識：停止後整段辨識，語種自動判斷",
-    "ja": "DeepSeek 音声認識：停止後に録音全体を認識し、言語は自動判定します",
-    "en": "DeepSeek speech recognition: transcribes the whole recording after you stop, with automatic language detection",
-    "ko": "DeepSeek 음성 인식: 중지한 뒤 녹음 전체를 인식하며 언어는 자동으로 판별합니다"
+    "zh-Hans": "DeepSeek 识别服务，停止后整段识别、语种自动判断，由「语音输入」选用",
+    "zh-Hant": "DeepSeek 辨識服務，停止後整段辨識、語種自動判斷，由「語音輸入」選用",
+    "ja": "DeepSeek の認識サービス。停止後に録音全体を認識し、言語は自動判定します。「音声入力」で選択して使用します",
+    "en": "DeepSeek recognition, transcribes the whole recording after you stop with automatic language detection; used when chosen in Voice input",
+    "ko": "DeepSeek 인식 서비스. 중지한 뒤 녹음 전체를 인식하며 언어는 자동으로 판별합니다. 「음성 입력」에서 선택해 사용합니다"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
-  "page": "page.js",
+  "provides": [
+    "recognizer"
+  ],
   "requires": [
     "deepseek"
   ],
   "uses": [
-    "keyboard",
     "usage"
   ],
-  "config": {
-    "type": "object",
-    "dict": {
-      "micDevice": {
-        "type": "string",
-        "meta": {
-          "description": {
-            "zh-Hans": "麦克风",
-            "zh-Hant": "麥克風",
-            "ja": "マイク",
-            "en": "Microphone",
-            "ko": "마이크"
-          },
-          "role": "audioInput"
-        }
-      },
-      "followMute": {
-        "type": "boolean",
-        "meta": {
-          "description": {
-            "zh-Hans": "跟随 VRChat 静音键",
-            "zh-Hant": "跟隨 VRChat 靜音鍵",
-            "ja": "VRChat のミュートに連動",
-            "en": "Follow VRChat mute",
-            "ko": "VRChat 음소거에 연동"
-          },
-          "default": true
-        }
-      },
-      "sendAfter": {
-        "type": "boolean",
-        "meta": {
-          "description": {
-            "zh-Hans": "识别完成后自动发送",
-            "zh-Hant": "辨識完成後自動傳送",
-            "ja": "認識が終わったら送信",
-            "en": "Send after recognition",
-            "ko": "인식이 끝나면 바로 전송"
-          },
-          "default": false
-        }
-      }
-    }
-  },
   "usage": {
     "currency": "CNY",
     "units": {

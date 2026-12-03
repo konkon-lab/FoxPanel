@@ -1,8 +1,8 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
-import micPlugin from '../components/asr-bailian/src/page.ts';
-import { MIC, MIC_ERROR, PCM } from '../components/asr-bailian/src/channels.ts';
+import micPlugin from '../components/asr/src/media.ts';
+import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
 
 // 假的麦克风和音频接口：记下打开过的设备流和音频上下文，getUserMedia 由测试放行
 interface Media {
@@ -69,8 +69,9 @@ function fakeMedia(t: TestContext): Media {
   return media;
 }
 
-// 听写组件的媒体页部分接在假的上下文上
-function mountMic(config: Record<string, unknown> = {}): { mic(on: boolean): void; bus: [string, unknown][]; logs: string[]; dispose(): void } {
+// 语音输入组件的媒体页部分接在假的上下文上：mic 像主进程部分那样往开关麦克风的频道发(也能发不合约定的值)；
+// 加载时往总线发的记在 loaded 里，之后发的记在 bus 里
+function mountMic(config: Record<string, unknown> = {}): { mic(on: unknown): void; loaded: [string, unknown][]; bus: [string, unknown][]; logs: string[]; dispose(): void } {
   const listeners: [string, (data: unknown) => void][] = [];
   const bus: [string, unknown][] = [];
   const logs: string[] = [];
@@ -87,11 +88,39 @@ function mountMic(config: Record<string, unknown> = {}): { mic(on: boolean): voi
   micPlugin.apply(ctx as unknown as PageContext);
   return {
     mic: on => { for (const [c, fn] of listeners) if (c === MIC) fn(on); },
+    loaded: bus.splice(0),
     bus,
     logs,
     dispose: () => { for (const d of disposers) d(); },
   };
 }
+
+test('语音输入的总线频道都在本组件名下', () => {
+  assert.deepEqual([micPlugin.name, MIC, PCM, MIC_ERROR, READY], ['yanuo.asr', 'yanuo.asr/mic', 'yanuo.asr/pcm', 'yanuo.asr/error', 'yanuo.asr/ready']);
+});
+
+test('媒体页部分加载好时往主进程报一次，不开麦克风', async t => {
+  const media = fakeMedia(t);
+  const page = mountMic();
+  await settle();
+  assert.deepEqual([page.loaded, page.bus, media.constraints], [[[READY, undefined]], [], []]);
+});
+
+test('麦克风：只有 true 才开，别的值(数字、文字、对象)都按关处理', async t => {
+  const media = fakeMedia(t);
+  const page = mountMic();
+  for (const loose of [1, 'yes', 'true', 'smoke-direct', {}, [true], null, undefined]) page.mic(loose);
+  await settle();
+  assert.deepEqual([media.constraints, page.bus, page.logs], [[], [], []]);
+
+  // 开着时来的也是关
+  page.mic(true);
+  await media.grant();
+  assert.deepEqual(media.streams, [{ stopped: false }]);
+  page.mic('yes');
+  await settle();
+  assert.deepEqual([media.streams, media.audios.map(a => a.closed)], [[{ stopped: true }], [true]]);
+});
 
 test('麦克风：按 16 kHz 单声道打开，采到的帧发回主进程；关掉时停设备、关音频上下文', async t => {
   const media = fakeMedia(t);

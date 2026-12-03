@@ -1,0 +1,104 @@
+{
+  "id": "yanuo.asr",
+  "kind": "service",
+  "name": {
+    "zh-Hans": "语音输入",
+    "zh-Hant": "語音輸入",
+    "ja": "音声入力",
+    "en": "Voice input",
+    "ko": "음성 입력"
+  },
+  "description": {
+    "zh-Hans": "用麦克风说话输入文字；识别由所选的识别服务完成",
+    "zh-Hant": "用麥克風說話輸入文字；辨識由所選的辨識服務完成",
+    "ja": "マイクで話して文字を入力します。認識は選択した認識サービスが行います",
+    "en": "Speak into the microphone to enter text; recognition is done by the chosen provider",
+    "ko": "마이크로 말해 글자를 입력합니다. 인식은 선택한 인식 서비스가 수행합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "media": "media.js",
+  "provides": [
+    "dictation"
+  ],
+  "uses": [
+    "recognizer",
+    "keyboard",
+    "osc"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "provider": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "识别服务",
+            "zh-Hant": "辨識服務",
+            "ja": "認識サービス",
+            "en": "Recognition provider",
+            "ko": "인식 서비스"
+          },
+          "hint": {
+            "zh-Hans": "语音由所选组件识别",
+            "zh-Hant": "語音由所選元件辨識",
+            "ja": "選択したコンポーネントが音声を認識します",
+            "en": "The selected component recognizes the speech",
+            "ko": "선택한 컴포넌트가 음성을 인식합니다"
+          },
+          "role": "provider",
+          "service": "recognizer"
+        }
+      },
+      "micDevice": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "麦克风",
+            "zh-Hant": "麥克風",
+            "ja": "マイク",
+            "en": "Microphone",
+            "ko": "마이크"
+          },
+          "role": "audioInput"
+        }
+      },
+      "followMute": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "跟随 VRChat 静音键",
+            "zh-Hant": "跟隨 VRChat 靜音鍵",
+            "ja": "VRChat のミュートに連動",
+            "en": "Follow VRChat mute",
+            "ko": "VRChat 음소거에 연동"
+          },
+          "default": true
+        }
+      },
+      "autoSend": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "说完自动发送",
+            "zh-Hant": "說完自動傳送",
+            "ja": "話し終えたら送信",
+            "en": "Send when finished",
+            "ko": "말이 끝나면 전송"
+          },
+          "hint": {
+            "zh-Hans": "每识别完一句自动发送；停止后才识别的服务在识别完成后发送",
+            "zh-Hant": "每辨識完一句自動傳送；停止後才辨識的服務在辨識完成後傳送",
+            "ja": "一文を認識するたびに自動で送信します。停止後に認識するサービスでは、認識の完了後に送信します",
+            "en": "Sends automatically after each recognized sentence; providers that recognize after you stop send once recognition completes",
+            "ko": "한 문장을 인식할 때마다 자동으로 전송합니다. 중지한 뒤에 인식하는 서비스는 인식이 끝난 뒤 전송합니다"
+          },
+          "default": false
+        }
+      }
+    }
+  }
+}

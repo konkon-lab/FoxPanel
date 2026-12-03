@@ -1,30 +1,32 @@
 {
   "id": "yanuo.asr-bailian",
-  "kind": "input",
+  "kind": "service",
   "name": {
-    "zh-Hans": "语音输入",
-    "zh-Hant": "語音輸入",
-    "ja": "音声入力",
-    "en": "Voice input",
-    "ko": "음성 입력"
+    "zh-Hans": "语音输入(百炼)",
+    "zh-Hant": "語音輸入(百煉)",
+    "ja": "音声入力(Bailian)",
+    "en": "Voice input (Bailian)",
+    "ko": "음성 입력(Bailian)"
   },
   "description": {
-    "zh-Hans": "阿里云百炼 Fun-ASR 实时识别",
-    "zh-Hant": "阿里雲百煉 Fun-ASR 即時辨識",
-    "ja": "Alibaba Cloud Bailian Fun-ASR リアルタイム認識",
-    "en": "Alibaba Cloud Bailian Fun-ASR real-time recognition",
-    "ko": "Alibaba Cloud Bailian Fun-ASR 실시간 인식"
+    "zh-Hans": "阿里云百炼 Fun-ASR 实时识别服务，由「语音输入」选用",
+    "zh-Hant": "阿里雲百煉 Fun-ASR 即時辨識服務，由「語音輸入」選用",
+    "ja": "Alibaba Cloud Bailian Fun-ASR のリアルタイム認識サービス。「音声入力」で選択して使用します",
+    "en": "Alibaba Cloud Bailian Fun-ASR real-time recognition, used when chosen in Voice input",
+    "ko": "Alibaba Cloud Bailian Fun-ASR 실시간 인식 서비스. 「음성 입력」에서 선택해 사용합니다"
   },
-  "version": "1.6.7",
+  "version": "1.7.0",
   "author": "yanuo",
   "license": "MIT",
+  "enabled": false,
   "main": "main.js",
-  "page": "page.js",
+  "provides": [
+    "recognizer"
+  ],
   "requires": [
     "aliyun"
   ],
   "uses": [
-    "keyboard",
     "usage"
   ],
   "config": {
@@ -60,21 +62,39 @@
             "type": "const",
             "value": "zh",
             "meta": {
-              "description": "中文"
+              "description": {
+                "zh-Hans": "中文",
+                "zh-Hant": "中文",
+                "ja": "中国語",
+                "en": "Chinese",
+                "ko": "중국어"
+              }
             }
           },
           {
             "type": "const",
             "value": "en",
             "meta": {
-              "description": "英语"
+              "description": {
+                "zh-Hans": "英语",
+                "zh-Hant": "英語",
+                "ja": "英語",
+                "en": "English",
+                "ko": "영어"
+              }
             }
           },
           {
             "type": "const",
             "value": "ja",
             "meta": {
-              "description": "日语"
+              "description": {
+                "zh-Hans": "日语",
+                "zh-Hant": "日語",
+                "ja": "日本語",
+                "en": "Japanese",
+                "ko": "일본어"
+              }
             }
           }
         ],
@@ -87,45 +107,6 @@
             "ko": "언어"
           },
           "default": "zh"
-        }
-      },
-      "micDevice": {
-        "type": "string",
-        "meta": {
-          "description": {
-            "zh-Hans": "麦克风",
-            "zh-Hant": "麥克風",
-            "ja": "マイク",
-            "en": "Microphone",
-            "ko": "마이크"
-          },
-          "role": "audioInput"
-        }
-      },
-      "followMute": {
-        "type": "boolean",
-        "meta": {
-          "description": {
-            "zh-Hans": "跟随 VRChat 静音键",
-            "zh-Hant": "跟隨 VRChat 靜音鍵",
-            "ja": "VRChat のミュートに連動",
-            "en": "Follow VRChat mute",
-            "ko": "VRChat 음소거에 연동"
-          },
-          "default": true
-        }
-      },
-      "sendEach": {
-        "type": "boolean",
-        "meta": {
-          "description": {
-            "zh-Hans": "每句结束后自动发送",
-            "zh-Hant": "每句結束後自動傳送",
-            "ja": "一文ごとに送信",
-            "en": "Send each sentence",
-            "ko": "문장마다 바로 전송"
-          },
-          "default": false
         }
       }
     }

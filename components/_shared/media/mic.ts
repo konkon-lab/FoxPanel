@@ -1,4 +1,4 @@
-// 媒体页面里的麦克风采集(听写组件的媒体页部分用)：按主进程部分的指示开关麦克风，转成 16 kHz 单声道 16 位 PCM，每 100 毫秒一帧发回去。
+// 媒体页面里的麦克风采集(语音输入组件的媒体页部分用)：按主进程部分的指示开关麦克风，转成 16 kHz 单声道 16 位 PCM，每 100 毫秒一帧发回去。
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { ASR_FRAME_MS, ASR_SAMPLE_RATE } from '../pcm.ts';
