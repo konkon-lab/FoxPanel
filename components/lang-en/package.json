@@ -1,0 +1,9 @@
+{
+  "name": "@konkon-lab/foxpanel-component-lang-en",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/konkon-lab/FoxPanel.git",
+    "directory": "components/lang-en"
+  }
+}

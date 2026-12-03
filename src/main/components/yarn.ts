@@ -1,4 +1,4 @@
-// 组件项目(数据文件夹的 components/，见 docs/market.md)：package.json 的 dependencies 是从 npm 装的组件。
+// 组件项目(数据文件夹的 components/，见 docs/market.md)：package.json 的 dependencies 是装着的组件包(预装组件和从市场装的)。
 // 在 Node 子进程里跑自带的 yarn.cjs(程序里是 Electron 的 utilityProcess)；一次只跑一个任务，失败时 package.json 和 yarn.lock 回到跑之前。
 
 import fs from 'node:fs';
@@ -17,6 +17,7 @@ export interface YarnDeps {
   yarn: string;                   // yarn.cjs 的路径
   fork: YarnFork;                 // 起 Node 子进程跑脚本
   registry(): string;             // 下载组件的仓库地址
+  trusted?(): string[];           // 不受 yarn 的「发布不满一天的版本不装」限制的包名(预装组件)
   scripts(): boolean;             // 是否执行包里的安装脚本
   log: Log;
 }
@@ -42,6 +43,11 @@ function httpHost(registry: string): string[] {
   }
 }
 
+// .yarnrc.yml 里的 npmPreapprovedPackages：这些包不受 yarn 的版本发布时间限制
+function preapproved(names: readonly string[]): string[] {
+  return names.length ? ['npmPreapprovedPackages:', ...names.map(n => `  - ${JSON.stringify(n)}`)] : [];
+}
+
 export class Yarn {
   private readonly deps: YarnDeps;
   private queue: Promise<unknown> = Promise.resolve();
@@ -62,13 +68,18 @@ export class Yarn {
     }
   }
 
+  // 写项目的 package.json
+  private write(dependencies: Record<string, string>): void {
+    // type: module：组件文件夹里的入口文件是 ES 模块
+    const pkg = { name: PROJECT, private: true, type: 'module', dependencies };
+    fs.writeFileSync(path.join(this.deps.dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+  }
+
   // 写项目文件：package.json(保留 dependencies)、.yarnrc.yml(仓库、安装脚本开关、缓存放在项目里)、空的 yarn.lock
   prepare(): void {
     const dir = this.deps.dir;
     fs.mkdirSync(dir, { recursive: true });
-    // type: module：组件文件夹里的入口文件是 ES 模块
-    const pkg = { name: PROJECT, private: true, type: 'module', dependencies: this.dependencies() };
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+    this.write(this.dependencies());
     const rc = [
       'nodeLinker: node-modules',
       `enableScripts: ${this.deps.scripts()}`,
@@ -82,6 +93,8 @@ export class Yarn {
       '    level: discard',
       '  - code: YN0086',
       '    level: discard',
+      // 预装组件刚发布的版本也能取到：新版本的程序带着当天发布的组件，yarn 要解析到它们才能装别的包
+      ...preapproved(this.deps.trusted?.() ?? []),
       `npmRegistryServer: ${JSON.stringify(this.deps.registry())}`,
       ...httpHost(this.deps.registry()),
       '',
@@ -89,6 +102,20 @@ export class Yarn {
     fs.writeFileSync(path.join(dir, '.yarnrc.yml'), rc);
     const lock = path.join(dir, 'yarn.lock');
     if (!fs.existsSync(lock)) fs.writeFileSync(lock, '');
+  }
+
+  // 卸掉一个包，不跑 yarn(不联网)：删掉 node_modules 里它的文件夹，从 dependencies 里拿掉(文件夹删不掉时依赖清单不动)；
+  // 和别的任务排在一个队里。yarn.lock 里它的那一条到下一次跑 yarn 时清掉
+  drop(name: string): Promise<void> {
+    const next = this.queue.then(() => {
+      fs.rmSync(path.join(this.deps.dir, 'node_modules', ...name.split('/')), { recursive: true, force: true });
+      const dependencies = this.dependencies();
+      delete dependencies[name];
+      this.write(dependencies);
+      this.deps.log(`removed ${name}`, 'info', SOURCE);
+    });
+    this.queue = next.catch(() => undefined);
+    return next;
   }
 
   // 排队跑一条 yarn 命令；失败时抛出带最后几行输出的错误

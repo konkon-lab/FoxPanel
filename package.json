@@ -21,7 +21,7 @@
     "vendor:rime": "node scripts/vendor-rime.ts",
     "prestart": "npm run build",
     "start": "electron .",
-    "pack": "npm run build && node scripts/preinstalled-check.ts && electron-builder --win --x64 --publish never",
+    "pack": "npm run build && electron-builder --win --x64 --publish never",
     "typecheck": "vue-tsc --noEmit --pretty false",
     "lint": "eslint src components dev sdk test scripts .githooks vite.config.ts",
     "test": "node --test \"test/**/*.test.ts\"",
@@ -29,7 +29,7 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "smoke": "npm run build && node scripts/smoke.ts",
     "pack:component": "node scripts/pack-component.ts",
-    "check:preinstalled": "node scripts/preinstalled-check.ts",
+    "publish:components": "npm run build && node scripts/publish-components.ts",
     "build:sdk": "node scripts/build-sdk.ts"
   },
   "dependencies": {

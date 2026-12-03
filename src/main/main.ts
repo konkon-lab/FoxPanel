@@ -33,7 +33,7 @@ import { errorText, isObject, matchLocale } from '../shared/util.ts';
 const DIST = import.meta.dirname;                  // 打包产物的目录(dist/)
 const PRELOAD = path.join(DIST, 'preload.cjs');
 const PAGE_PRELOAD = path.join(DIST, 'preload-page.cjs');   // 面板页面和媒体页面的窄 preload(只有 PageApi)
-const PRE_DIR = path.join(DIST, 'components');     // 预装组件和预装列表所在的目录
+const PRE_DIR = path.join(DIST, 'components');     // 预装组件和预装组件列表所在的目录
 const HOST_DIR = path.join(DIST, 'host');          // 页面宿主(面板宿主页、媒体页面、主窗口)的目录
 // 开发用的显示方(把每块打开的面板显示成普通窗口)：未打包的程序带环境变量 FOXPANEL_PANELS=1 启动时加载，只在这次运行有效
 const DEV_DISPLAY = path.join(DIST, 'dev', 'display-desktop');
@@ -202,7 +202,7 @@ function newAppBridge(): AppBridge {
 // 组件管理：设置存进配置文件并推给主窗口；核心的通知发到组件进程和各页面
 function newComponents(): ComponentManager {
   return new ComponentManager({
-    userData: dataDir(), preinstalled: PRE_DIR, log,
+    userData: dataDir(), preinstalled: PRE_DIR, workspace: !app.isPackaged, log,
     extra: devComponents(process.env, app.isPackaged, DEV_DISPLAY),
     yarn: path.join(app.getAppPath(), 'vendor', 'yarn', 'yarn.cjs'), yarnHost: path.join(DIST, 'yarn-host.cjs'), version: app.getVersion(),
     get: () => settings.components,

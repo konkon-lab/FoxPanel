@@ -2,7 +2,7 @@
 // 主进程、组件进程(ESM)、yarn-host 和两个 preload(CJS，沙箱仅支持 CJS；preload.cjs 给主窗口，preload-page.cjs 给面板页面和媒体页面)用 esbuild；主窗口(Vue)用 Vite；
 // 面板宿主页和媒体页面(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
 // 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/panel.ts 打成 panel.js、src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
-// src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制；
+// src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制，package.json 换成 npm 包用的那一份(scripts/pack-component.ts 的 packageOf)；
 // 开发用的组件 dev/<名字> → dist/dev/<名字>/，打法和预装组件一样(不进预装列表，安装包不带)；
 // 程序图标由 resources/icon.png 缩到 dist/icons(scripts/icons.ts，icon-gen)；
 // 打进产物的 npm 包的许可证全文收成 dist/THIRD_PARTY_LICENSES.txt(scripts/licenses.ts)。
@@ -18,6 +18,9 @@ import { LIB_DIR, PANEL_LIBS, WINDOW_LIBS, type LibName } from '../src/shared/li
 import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts';
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, type BundleMeta } from './licenses.ts';
+import { ownPackage, packageOf, SKIP } from './pack-component.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+import { hasCode } from '../src/main/components/store.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.join(root, 'dist');
@@ -31,6 +34,8 @@ const HOST_SHARED = ['cordis', 'koffi'];   // 组件进程里指向宿主那份�
 const COMPONENT_JOBS = 4;                   // 同时打包的预装组件数
 const LICENSES_FILE = 'THIRD_PARTY_LICENSES.txt';   // 打进产物的 npm 包的许可证全文，在 dist/ 下
 const COPIED_PACKAGES = ['node_modules/vue'];        // 文件原样复制进 dist/ 的包(不经打包，metafile 里没有)
+// 程序版本：预装组件的包要的宿主版本按它写
+const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
 
 // 进安装包的各个 esbuild 产物的 metafile：收许可证时按它找出打进去的 npm 包
 const metas: BundleMeta[] = [];
@@ -107,6 +112,16 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
     has('worker') && bundle({ ...componentCode, entryPoints: [entry('worker')], outfile: path.join(dest, 'worker.js'), external: ['koffi'] }),
   ]);
   fs.cpSync(dir, dest, { recursive: true, filter: f => path.relative(dir, f).split(path.sep)[0] !== 'src' });
+  if (shipped) writePackage(dir, dest);
+}
+
+// 预装组件的构建产物里放 npm 包的 package.json：包名取组件文件夹里那一份写的，其余按清单生成
+function writePackage(dir: string, dest: string): void {
+  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dest, 'component.json'), 'utf8')));
+  if (!r.ok) throw new Error(`${dir}：${r.errors.join('；')}`);
+  const files = fs.readdirSync(dest).filter(f => !SKIP.has(f)).sort();
+  const pkg = packageOf(ownPackage(dir), r.manifest, files, hasCode(r.manifest, dest, files), APP_VERSION);
+  fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 }
 
 // 预装组件：components/preinstalled.json 里列的每个都打包

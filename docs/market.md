@@ -75,11 +75,12 @@ components/
 ├─ .yarnrc.yml      yarn 的配置
 ├─ yarn.lock
 ├─ .yarn/           yarn 的缓存(cache/)和全局文件夹(global/)
-├─ node_modules/    从 npm 装的组件和它们的依赖
-└─ yanuo.ime/ …     预装的、zip 装的组件(每个一个文件夹)
+├─ node_modules/    组件包(预装组件、从市场装的)和它们的依赖
+├─ preinstalled-versions.json    每个预装组件上次是按哪个版本装的
+└─ a.clock/ …       zip 装的组件(每个一个文件夹)
 ```
 
-- `package.json` 的 `dependencies` 就是从 npm 装的组件(包名 → 版本范围)。
+- `package.json` 的 `dependencies` 就是装着的组件包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。
 - 程序启动时和每次跑 yarn 之前都重写 `package.json`(只保留 `dependencies`)和 `.yarnrc.yml`，没有 `yarn.lock` 时建一个空的。这几个文件只经界面改。
 
 `.yarnrc.yml` 的内容：
@@ -92,6 +93,7 @@ components/
 | `enableGlobalCache` | `false` | 缓存放在项目里 |
 | `cacheFolder` `globalFolder` | `./.yarn/cache`、`./.yarn/global` | |
 | `logFilters` | 丢掉 `YN0002`、`YN0086` | 不报宿主 SDK 没装(组件项目里不装 `@konkon-lab/foxpanel-sdk`，版本范围由程序在装之前检查) |
+| `npmPreapprovedPackages` | 装过的预装组件的包名(`preinstalled-versions.json` 里记着的) | yarn 默认不装发布不满一天的版本；预装组件的版本随程序带着、可能是当天发布的，列在这里不受这条限制。没有预装组件时不写 |
 | `npmRegistryServer` | 设置里的「组件来源」 | |
 | `unsafeHttpWhitelist` | 仓库的主机名 | 只在仓库是 `http://` 地址时写 |
 
@@ -129,12 +131,14 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 1. 包名不合规则的直接拒绝。
 2. 从设置里的仓库读这个版本的信息，下面任何一条不满足就报错、不装：`foxpanel` 字段合格；程序版本在 `@konkon-lab/foxpanel-sdk` 的范围里；这个版本发布满一天。
 3. 跑 `yarn add <包名>@<版本>`。
-4. 重新扫描。包里的 `component.json` 不合格，或它的 `id` 和 `foxpanel.id` 不一致时，跑 `yarn remove <包名>` 并报错。
+4. 重新扫描。包里的 `component.json` 不合格，或它的 `id` 和 `foxpanel.id` 不一致时，卸掉这个包并报错。
 5. 组件排到顺序最后。之前没有这个 id 的组件时，只能开一个的类别(候选栏、皮肤等)和清单写了 `"enabled": false` 的先关着。
 
-卸载(`npmRemove`)：跑 `yarn remove <包名>`，重新扫描。这个 id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹)时，设置和数据留给它。
+卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 里拿掉(`Yarn.drop`；文件夹删不掉时依赖清单不动)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清掉。这个 id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹)时，设置和数据留给它。
 
-组件页里卸载一个 npm 装的组件、移除一个不能加载的 npm 包，走的也是 `yarn remove`。
+组件页里卸载一个 npm 包的组件、移除一个不能加载的 npm 包，走的也是这一条。
+
+跑 yarn(装上、换版本)时它要取到依赖清单里的每一个包：预装组件的版本都发布在 npm 上，第一次跑时 yarn 把它们下载进缓存。
 
 装完、卸完后只重新加载变了的组件，程序不重启，见 [组件管理](component-manager.md)和 [组件进程](component-process.md)。
 
@@ -195,7 +199,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 - 搜索：显示名、包名、发布者、简介里有这段字，不分大小写。排序：按下载量、按更新时间、按名称。
 - 列表上方一行写着组件数和下载用的仓库主机名；读不到列表时显示错误。
 - 卡片：名字、已安装 / 可更新标记、发布者、版本(可更新时是「已装版本 → 最新版本」)、更新时间(多久以前)、简介(`foxpanel.description`，没有时用包的简介)、类别、纯数据标记、月下载量。
-- 状态按 npm 包算：从这个包装上的才算已安装，版本和最新版不同就是可更新。预装的或 zip 装的同 id 组件算未安装，从市场装上后以 npm 的为准。
+- 状态按 npm 包算：这个包装着才算已安装，版本和最新版不同就是可更新；预装组件也是装着的包。zip 装的、从源码运行时直接读构建产物的同 id 组件算未安装，从市场装上后以 npm 的为准。
 - 按钮：未安装是「安装」，可更新是「更新」，已安装是「打开」(跳到组件详情)。
 
 点「安装」或「更新」先读包的信息，弹确认框：名字和版本、包名、许可证、发布者、要替换的已装版本。下面的提醒只显示最前面符合的一条：

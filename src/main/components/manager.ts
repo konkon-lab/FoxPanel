@@ -1,4 +1,4 @@
-// 组件管理：组件目录 + secret + 开发文件夹监视 + 从 npm 装组件(yarn.ts、market.ts)，处理主窗口的组件 IPC。
+// 组件管理：组件目录 + 预装组件(preinstalled.ts) + secret + 开发文件夹监视 + 从 npm 装组件(yarn.ts、market.ts)，处理主窗口的组件 IPC。
 // 改动保存后发布：新列表推给主窗口，再通知宿主(面板页面、媒体页面、远程服务、应用信息、组件进程跟着更新)。
 // 只有磁盘上要读的组件会变的操作(安装、卸载、npm、开发文件夹的增减和改动、开发者模式开关)重新扫描组件目录。
 
@@ -6,6 +6,7 @@ import { dialog, safeStorage, shell, utilityProcess, type BrowserWindow } from '
 import fs from 'node:fs';
 import path from 'node:path';
 import { ComponentStore } from './store.ts';
+import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, parsePatch, secretKey, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
 import { Yarn } from './yarn.ts';
@@ -25,7 +26,8 @@ const KEYBOARD_FEATURES: readonly ComponentFeature[] = ['candidates', 'textfield
 
 export interface ManagerDeps {
   userData: string;
-  preinstalled: string;
+  preinstalled: string;                   // 预装组件(构建产物)
+  workspace?: boolean;                    // 从源码运行：预装组件不装进组件项目，直接读构建产物
   extra?: readonly string[];              // 只在这次运行加载的组件文件夹(开发用的显示方)
   yarn: string;                           // 自带的 yarn.cjs
   yarnHost: string;                       // 在 utilityProcess 里跑 yarn.cjs 的入口(dist/yarn-host.cjs)
@@ -96,12 +98,16 @@ export class ComponentManager {
 
   constructor(deps: ManagerDeps) {
     this.deps = deps;
-    this.store = new ComponentStore({ dir: path.join(deps.userData, 'components'), preinstalled: deps.preinstalled, log: deps.log, ...(deps.extra ? { extra: deps.extra } : {}) });
+    this.store = new ComponentStore({
+      dir: path.join(deps.userData, 'components'), preinstalled: deps.preinstalled, log: deps.log,
+      ...(deps.workspace ? { workspace: true } : {}), ...(deps.extra ? { extra: deps.extra } : {}),
+    });
     this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'));
     this.yarn = new Yarn({
       dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log,
       fork: (script, args, o) => utilityProcess.fork(deps.yarnHost, [script, ...args], { cwd: o.cwd, env: o.env, stdio: 'pipe', serviceName: 'FoxPanel yarn' }),
       registry: () => deps.get().market.registry, scripts: () => deps.get().market.scripts,
+      trusted: () => preinstalledPackages(path.join(deps.userData, 'components')),
     });
     this.market = new Market(() => deps.get().market.registry, deps.version);
     this.secrets = new SecretStore(path.join(deps.userData, 'secrets.json'), {
@@ -113,12 +119,17 @@ export class ComponentManager {
     });
   }
 
-  // 预装组件同步进来(新装上的排到最后)，扫描，开始监视开发文件夹
+  // 预装组件装进组件项目(从源码运行时不装，直接读构建产物)，扫描，开始监视开发文件夹；顺序里还没有的预装组件排到最后
   start(): void {
     const s = this.deps.get();
-    const added = this.store.syncPreinstalled(s.removed).filter(id => !s.order.includes(id));
+    const ids = this.store.preinstalledIds();
+    // 可能要排进顺序的：这次新装上的；从源码运行时是全部预装组件
+    const candidates = this.deps.workspace
+      ? ids
+      : installPreinstalled({ bundled: this.deps.preinstalled, ids, dir: path.join(this.deps.userData, 'components'), log: this.deps.log });
     this.yarn.prepare();
     this.rescan();
+    const added = candidates.filter(id => !s.order.includes(id) && this.store.get(id));
     // 新装上的预装组件：清单写了 enabled: false 的先关着
     const off = added.filter(id => this.store.get(id)?.manifest.enabled === false);
     if (added.length) this.deps.save({ ...s, order: [...s.order, ...added], off: [...s.off, ...off.filter(id => !s.off.includes(id))] });
@@ -251,29 +262,25 @@ export class ComponentManager {
     }
   }
 
-  // 装上一个组件(已重新扫描)之后：排到最后、从 removed 里拿掉；新装的只能开一个的类别或清单写了不开的先关着
+  // 装上一个组件(已重新扫描)之后：排到最后；新装的只能开一个的类别或清单写了不开的先关着
   private installed(m: Manifest, fresh: boolean): void {
     const s = this.deps.get();
     const hold = fresh && (!m.enabled || SINGLE_KINDS.has(m.kind));
     this.deps.save({
-      ...s, order: s.order.includes(m.id) ? s.order : [...s.order, m.id], removed: s.removed.filter(x => x !== m.id),
+      ...s, order: s.order.includes(m.id) ? s.order : [...s.order, m.id],
       off: hold && !s.off.includes(m.id) ? [...s.off, m.id] : s.off,
     });
     this.publish();
   }
 
-  // 卸掉一个组件(已重新扫描)之后：删它的设置、secret、数据和顺序，预装的记进 removed；经总线通知各组件
+  // 卸掉一个组件(已重新扫描)之后：删它的设置、secret、数据和顺序；经总线通知各组件
   private forget(id: string): void {
     const s = this.deps.get();
     const config = { ...s.config };
     delete config[id];
-    const preinstalled = this.store.preinstalledIds().includes(id);
     this.secrets.removeAll(id);
     this.storage.removeAll(id);
-    this.deps.save({
-      ...s, config, order: s.order.filter(x => x !== id), off: s.off.filter(x => x !== id),
-      removed: preinstalled && !s.removed.includes(id) ? [...s.removed, id] : s.removed,
-    });
+    this.deps.save({ ...s, config, order: s.order.filter(x => x !== id), off: s.off.filter(x => x !== id) });
     this.publish();
     this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }
@@ -304,7 +311,7 @@ export class ComponentManager {
     const c = this.store.all.find(x => x.npm === name);
     if (!c || c.manifest.id !== want.id) {
       const broken = this.store.broken.find(b => b.name === name);
-      await this.yarn.run(['remove', name]).catch(() => undefined);
+      await this.yarn.drop(name).catch(() => undefined);
       this.refresh();
       throw new Error(c ? `包里组件的 id ${c.manifest.id} 和 package.json 写的 ${want.id} 不一致` : `包里的 component.json 不合格：${broken?.errors.join('；') ?? ''}`);
     }
@@ -312,10 +319,10 @@ export class ComponentManager {
     this.installed(c.manifest, fresh);
   }
 
-  // 卸掉包；同 id 的文件夹组件还装着(之前被这个包盖住)时，设置和数据留给它
+  // 卸掉包(不跑 yarn，不联网)；同 id 的文件夹组件还装着(之前被这个包盖住)时，设置和数据留给它
   private async npmRemove(name: string): Promise<void> {
     const id = this.store.all.find(x => x.npm === name)?.manifest.id;
-    await this.onDisk(() => this.yarn.run(['remove', name]));
+    await this.onDisk(() => this.yarn.drop(name));
     this.deps.log(`uninstalled ${name}`, 'info', id);
     this.rescan();
     if (id && !this.store.get(id)) this.forget(id);
@@ -349,9 +356,10 @@ export class ComponentManager {
     this.installed(m, fresh);
   }
 
-  // 卸载：npm 装的卸包；开发中的只取消登记；其余删组件目录里的文件夹
+  // 卸载：npm 包卸包；开发中的只取消登记；其余删组件目录里的文件夹。从源码运行时直接读的预装组件卸不了
   private async remove(id: string): Promise<void> {
     const c = this.store.get(id);
+    if (c?.workspace) throw new Error('从源码运行时，随程序带的组件不能卸载');
     if (c?.npm) return this.npm({ op: 'remove', name: c.npm });
     if (c?.dev) {
       this.dropDev(c.dir);

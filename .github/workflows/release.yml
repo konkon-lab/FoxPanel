@@ -1,8 +1,9 @@
 # 推送 v<版本> 的 tag 时发版。版本号带 - 的(如 v0.2.0-beta.1)是测试版，不带的是正式版。
 # 测试版：发成预发布，开了「接收测试版」的程序才会收到；任何分支上的提交都能发，不用审批。
 # 正式版：tag 指向的提交必须在 master 上，必须有 changelog/<版本>.md，在 production 环境里等审批通过后才打包发布。
-# 仓库变量 PUBLISH_SDK 是 true 时，同时把组件 SDK 类型包发到 npm(正式版标 latest，测试版标 beta)；
-# 用 npm 的可信发布(OIDC)认证，不用令牌，包的设置里要登记本仓库的 release.yml(环境留空，允许 npm publish)。
+# 仓库变量 PUBLISH_COMPONENTS 是 true 时，打包之前把预装组件里还没发布的版本发到 npm；有发布失败的、内容变了而版本号没升的就停下；
+# 仓库变量 PUBLISH_SDK 是 true 时，同时把组件 SDK 类型包发到 npm(正式版标 latest，测试版标 beta)。
+# 两处都用 npm 的可信发布(OIDC)认证，不用令牌，每个包的设置里要登记本仓库的 release.yml(环境留空，允许 npm publish)。
 name: Release
 
 on:
@@ -75,6 +76,11 @@ jobs:
       - run: npm ci
       - run: npm run vendor:rime
       - run: npm run check
+      - name: 发预装组件到 npm
+        if: vars.PUBLISH_COMPONENTS == 'true'
+        run: |
+          npm --version
+          npm run publish:components
       - run: npm run pack
       - name: 每个更新通道都有更新信息文件
         # 正式版的程序找 latest.yml，测试版的程序找 beta.yml；两个都传，开没开「接收测试版」都能找到
