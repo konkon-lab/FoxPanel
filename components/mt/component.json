@@ -1,0 +1,222 @@
+{
+  "id": "yanuo.mt",
+  "kind": "service",
+  "name": {
+    "zh-Hans": "翻译",
+    "zh-Hant": "翻譯",
+    "ja": "翻訳",
+    "en": "Translation",
+    "ko": "번역"
+  },
+  "description": {
+    "zh-Hans": "发送前翻译为目标语言；翻译由所选的翻译服务完成",
+    "zh-Hant": "傳送前翻譯為目標語言；翻譯由所選的翻譯服務完成",
+    "ja": "送信前に翻訳先の言語へ翻訳します。翻訳は選択した翻訳サービスが行います",
+    "en": "Translates into the target language before sending; translation is done by the chosen provider",
+    "ko": "보내기 전에 대상 언어로 번역합니다. 번역은 선택한 번역 서비스가 수행합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "provides": [
+    "translation"
+  ],
+  "uses": [
+    "translator"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "provider": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "翻译服务",
+            "zh-Hant": "翻譯服務",
+            "ja": "翻訳サービス",
+            "en": "Translation provider",
+            "ko": "번역 서비스"
+          },
+          "hint": {
+            "zh-Hans": "文字由所选组件翻译",
+            "zh-Hant": "文字由所選元件翻譯",
+            "ja": "選択したコンポーネントがテキストを翻訳します",
+            "en": "The selected component translates the text",
+            "ko": "선택한 컴포넌트가 텍스트를 번역합니다"
+          },
+          "role": "provider",
+          "service": "translator"
+        }
+      },
+      "target": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "ja",
+            "meta": {
+              "description": {
+                "zh-Hans": "日语",
+                "zh-Hant": "日語",
+                "ja": "日本語",
+                "en": "Japanese",
+                "ko": "일본어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "en",
+            "meta": {
+              "description": {
+                "zh-Hans": "英语",
+                "zh-Hant": "英語",
+                "ja": "英語",
+                "en": "English",
+                "ko": "영어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "zh-Hans",
+            "meta": {
+              "description": {
+                "zh-Hans": "简体中文",
+                "zh-Hant": "簡體中文",
+                "ja": "中国語(簡体字)",
+                "en": "Chinese (Simplified)",
+                "ko": "중국어(간체)"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "zh-Hant",
+            "meta": {
+              "description": {
+                "zh-Hans": "繁体中文",
+                "zh-Hant": "繁體中文",
+                "ja": "中国語(繁体字)",
+                "en": "Chinese (Traditional)",
+                "ko": "중국어(번체)"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "ko",
+            "meta": {
+              "description": {
+                "zh-Hans": "韩语",
+                "zh-Hant": "韓語",
+                "ja": "韓国語",
+                "en": "Korean",
+                "ko": "한국어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "yue",
+            "meta": {
+              "description": {
+                "zh-Hans": "粤语",
+                "zh-Hant": "粵語",
+                "ja": "広東語",
+                "en": "Cantonese",
+                "ko": "광둥어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "fr",
+            "meta": {
+              "description": {
+                "zh-Hans": "法语",
+                "zh-Hant": "法語",
+                "ja": "フランス語",
+                "en": "French",
+                "ko": "프랑스어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "de",
+            "meta": {
+              "description": {
+                "zh-Hans": "德语",
+                "zh-Hant": "德語",
+                "ja": "ドイツ語",
+                "en": "German",
+                "ko": "독일어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "es",
+            "meta": {
+              "description": {
+                "zh-Hans": "西班牙语",
+                "zh-Hant": "西班牙語",
+                "ja": "スペイン語",
+                "en": "Spanish",
+                "ko": "스페인어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "ru",
+            "meta": {
+              "description": {
+                "zh-Hans": "俄语",
+                "zh-Hant": "俄語",
+                "ja": "ロシア語",
+                "en": "Russian",
+                "ko": "러시아어"
+              }
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "目标语言",
+            "zh-Hant": "目標語言",
+            "ja": "翻訳先",
+            "en": "Translate to",
+            "ko": "번역할 언어"
+          },
+          "default": "ja"
+        }
+      }
+    }
+  },
+  "dashboard": {
+    "title": {
+      "zh-Hans": "翻译",
+      "zh-Hant": "翻譯",
+      "ja": "翻訳",
+      "en": "Translation",
+      "ko": "번역"
+    },
+    "keys": [
+      "provider",
+      "target"
+    ],
+    "area": "right",
+    "order": 10,
+    "toggle": {
+      "zh-Hans": "朗读前翻译",
+      "zh-Hant": "朗讀前翻譯",
+      "ja": "読み上げ前に翻訳",
+      "en": "Translate before speaking",
+      "ko": "읽기 전에 번역"
+    }
+  }
+}

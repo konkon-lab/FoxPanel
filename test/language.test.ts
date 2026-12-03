@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { englishName } from '../components/_shared/language.ts';
+
+test('语言标签的英文名：翻译组件给的十个目标语言各有英文名，简体中文是 Chinese；标签的大小写不论', () => {
+  const names = ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko', 'yue', 'fr', 'de', 'es', 'ru'].map(englishName);
+  assert.deepEqual(names, ['Japanese', 'English', 'Chinese', 'Traditional Chinese', 'Korean', 'Cantonese', 'French', 'German', 'Spanish', 'Russian']);
+  assert.equal(englishName('ZH-hans'), 'Chinese');
+});
+
+test('语言标签的英文名：写法不合法的标签、认不出的语言为 null', () => {
+  for (const tag of ['', 'ja_JP', 'ja JP', ' ja', 'Japanese', 'xx']) assert.equal(englishName(tag), null, JSON.stringify(tag));
+});
