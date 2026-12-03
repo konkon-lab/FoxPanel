@@ -1,0 +1,128 @@
+{
+  "id": "yanuo.tts",
+  "kind": "service",
+  "name": {
+    "zh-Hans": "语音合成",
+    "zh-Hant": "語音合成",
+    "ja": "音声合成",
+    "en": "Text to speech",
+    "ko": "음성 합성"
+  },
+  "description": {
+    "zh-Hans": "发送时朗读译文，播放到选定设备；合成由所选的合成服务完成",
+    "zh-Hant": "傳送時朗讀譯文，播放到選定的裝置；合成由所選的合成服務完成",
+    "ja": "送信時に訳文を読み上げ、選択したデバイスで再生します。合成は選択した合成サービスが行います",
+    "en": "Reads the translation aloud when sending and plays it on the selected device; synthesis is done by the chosen provider",
+    "ko": "보낼 때 번역문을 읽어 주고 선택한 장치로 재생합니다. 합성은 선택한 합성 서비스가 수행합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "media": "media.js",
+  "provides": [
+    "output"
+  ],
+  "uses": [
+    "synthesizer"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "provider": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "合成服务",
+            "zh-Hant": "合成服務",
+            "ja": "合成サービス",
+            "en": "Synthesis provider",
+            "ko": "합성 서비스"
+          },
+          "hint": {
+            "zh-Hans": "语音由所选组件合成",
+            "zh-Hant": "語音由所選元件合成",
+            "ja": "選択したコンポーネントが音声を合成します",
+            "en": "The selected component synthesizes the speech",
+            "ko": "선택한 컴포넌트가 음성을 합성합니다"
+          },
+          "role": "provider",
+          "service": "synthesizer"
+        }
+      },
+      "outputDevice": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "播放设备",
+            "zh-Hant": "播放裝置",
+            "ja": "再生先",
+            "en": "Playback device",
+            "ko": "재생 장치"
+          },
+          "hint": {
+            "zh-Hans": "声音输出设备",
+            "zh-Hant": "聲音輸出裝置",
+            "ja": "音声の出力デバイス",
+            "en": "Audio output device",
+            "ko": "소리 출력 장치"
+          },
+          "role": "audioOutput"
+        }
+      },
+      "monitor": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "本地监听",
+            "zh-Hant": "本機監聽",
+            "ja": "ローカルで聞く",
+            "en": "Monitor locally",
+            "ko": "로컬 모니터"
+          },
+          "hint": {
+            "zh-Hans": "同时在监听设备上播放",
+            "zh-Hant": "同時在監聽裝置上播放",
+            "ja": "モニター先でも同時に再生します",
+            "en": "Also plays on the monitor device",
+            "ko": "모니터 장치에서도 동시에 재생합니다"
+          },
+          "default": true
+        }
+      },
+      "monitorDevice": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "监听设备",
+            "zh-Hant": "監聽裝置",
+            "ja": "モニター先",
+            "en": "Monitor device",
+            "ko": "모니터 장치"
+          },
+          "role": "audioOutput"
+        }
+      }
+    }
+  },
+  "dashboard": {
+    "title": {
+      "zh-Hans": "语音",
+      "zh-Hant": "語音",
+      "ja": "音声",
+      "en": "Voice",
+      "ko": "음성"
+    },
+    "keys": [
+      "provider",
+      "outputDevice",
+      "monitor",
+      "monitorDevice"
+    ],
+    "area": "right",
+    "order": 20,
+    "link": true,
+    "grow": true
+  }
+}

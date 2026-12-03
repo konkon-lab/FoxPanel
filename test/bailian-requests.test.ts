@@ -52,6 +52,40 @@ test('合成：接口没给计费字符时按字数；被拒绝、出错、没�
   await assert.rejects(synthesize('sk-test', req), /音色 longhua_v3 不能用于 cosyvoice-v3-flash/);
 });
 
+test('合成：数据一直在来、整次超过 40 秒时中断请求并抛出', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let feed: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let aborted = false;
+  t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit = {}) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        feed = c;
+        init.signal?.addEventListener('abort', () => {
+          aborted = true;
+          c.error(new Error('aborted'));
+        });
+      },
+    });
+    return Promise.resolve(new Response(body, { status: 200 }));
+  });
+  const settle = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
+  const failed = assert.rejects(
+    synthesize('sk-test', { url: TTS_URL, model: 'cosyvoice-v3-flash', voice: 'longhua_v3', text: '你好' }),
+    /合成超时：40 秒未完成/,
+  );
+  const chunk = new TextEncoder().encode('data:{"output":{"audio":{"data":"QUJD"}}}\n\n');
+  // 每 10 秒来一块：两块之间没到 15 秒，不算没收到数据
+  for (let i = 0; i < 4; i++) {
+    await settle();
+    assert.equal(aborted, false);
+    feed?.enqueue(chunk);
+    await settle();
+    t.mock.timers.tick(10_000);
+  }
+  await failed;
+  assert.equal(aborted, true);
+});
+
 test('翻译请求：地址、请求头、请求体；返回译文和 Token 用量', async t => {
   const sent = fakeFetch(t, 200, '{"choices":[{"message":{"content":"こんにちは"}}],"usage":{"prompt_tokens":12,"completion_tokens":7}}');
   const out = await translate('sk-test', { url: MT_URL, model: 'qwen-mt-flash', target: 'Japanese', text: '你好' });

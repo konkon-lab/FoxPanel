@@ -1,26 +1,28 @@
 {
   "id": "yanuo.tts-bailian",
-  "kind": "output",
+  "kind": "service",
   "name": {
-    "zh-Hans": "语音合成",
-    "zh-Hant": "語音合成",
-    "ja": "音声合成",
-    "en": "Text to speech",
-    "ko": "음성 합성"
+    "zh-Hans": "语音合成(百炼)",
+    "zh-Hant": "語音合成(百煉)",
+    "ja": "音声合成(Bailian)",
+    "en": "Text to speech (Bailian)",
+    "ko": "음성 합성(Bailian)"
   },
   "description": {
-    "zh-Hans": "阿里云百炼 CosyVoice：发送时朗读译文，播放到选定设备",
-    "zh-Hant": "阿里雲百煉 CosyVoice：傳送時朗讀譯文，播放到選定的裝置",
-    "ja": "Alibaba Cloud Bailian CosyVoice：送信時に訳文を読み上げ、選択したデバイスで再生します",
-    "en": "Alibaba Cloud Bailian CosyVoice: reads the translation aloud when sending, played on the selected device",
-    "ko": "Alibaba Cloud Bailian CosyVoice: 보낼 때 번역문을 읽어 주고 선택한 장치로 재생합니다"
+    "zh-Hans": "阿里云百炼 CosyVoice 合成服务，由「语音合成」选用",
+    "zh-Hant": "阿里雲百煉 CosyVoice 合成服務，由「語音合成」選用",
+    "ja": "Alibaba Cloud Bailian CosyVoice の合成サービス。「音声合成」で選択して使用します",
+    "en": "Alibaba Cloud Bailian CosyVoice synthesis, used when chosen in Text to speech",
+    "ko": "Alibaba Cloud Bailian CosyVoice 합성 서비스. 「음성 합성」에서 선택해 사용합니다"
   },
-  "version": "1.7.8",
+  "version": "1.9.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
-  "page": "page.js",
+  "provides": [
+    "synthesizer"
+  ],
   "requires": [
     "aliyun"
   ],
@@ -303,59 +305,6 @@
           },
           "default": []
         }
-      },
-      "outputDevice": {
-        "type": "string",
-        "meta": {
-          "description": {
-            "zh-Hans": "播放设备",
-            "zh-Hant": "播放裝置",
-            "ja": "再生先",
-            "en": "Playback device",
-            "ko": "재생 장치"
-          },
-          "hint": {
-            "zh-Hans": "声音输出设备",
-            "zh-Hant": "聲音輸出裝置",
-            "ja": "音声の出力デバイス",
-            "en": "Audio output device",
-            "ko": "소리 출력 장치"
-          },
-          "role": "audioOutput"
-        }
-      },
-      "monitor": {
-        "type": "boolean",
-        "meta": {
-          "description": {
-            "zh-Hans": "本地监听",
-            "zh-Hant": "本機監聽",
-            "ja": "ローカルで聞く",
-            "en": "Monitor locally",
-            "ko": "로컬 모니터"
-          },
-          "hint": {
-            "zh-Hans": "同时在监听设备上播放",
-            "zh-Hant": "同時在監聽裝置上播放",
-            "ja": "モニター先でも同時に再生します",
-            "en": "Also plays on the monitor device",
-            "ko": "모니터 장치에서도 동시에 재생합니다"
-          },
-          "default": true
-        }
-      },
-      "monitorDevice": {
-        "type": "string",
-        "meta": {
-          "description": {
-            "zh-Hans": "监听设备",
-            "zh-Hant": "監聽裝置",
-            "ja": "モニター先",
-            "en": "Monitor device",
-            "ko": "모니터 장치"
-          },
-          "role": "audioOutput"
-        }
       }
     }
   },
@@ -377,24 +326,5 @@
         "ko": "문장"
       }
     }
-  },
-  "dashboard": {
-    "title": {
-      "zh-Hans": "语音",
-      "zh-Hant": "語音",
-      "ja": "音声",
-      "en": "Voice",
-      "ko": "음성"
-    },
-    "keys": [
-      "voice",
-      "outputDevice",
-      "monitor",
-      "monitorDevice"
-    ],
-    "area": "right",
-    "order": 20,
-    "link": true,
-    "grow": true
   }
 }
