@@ -4,7 +4,7 @@
 
 - **页面代码**跑在面板页面里(浏览器环境)，拿到 `PageContext`：面板的根组件(清单的 `panel.page`)铺满这块面板的页面，部件和服务组件的 `page` 跑在用到它们的那块面板的页面里。每块面板一页，各有自己的 Cordis 根上下文。
 - **主进程代码**(`main`)跑在组件进程里(Node，完整权限)，拿到 `MainContext`。主进程组件默认共用一个进程(清单写 `"process": "own"` 的单独一个)；某个组件变了只卸载、重新加载它(和依赖它服务的组件)，进程不重启，所以停用时要放掉自己开的原生资源，koffi 的命名类型重新加载时已经在了，先用 `koffi.type(名字)` 取；崩溃后 1 秒自动重启，1 分钟内连崩 3 次停下。细节见 [组件进程](component-process.md)。
-- 输出、输入源、翻译组件的页面代码跑在**媒体页面**(隐藏窗口)：能播放音频(`setSinkId` 选设备)、打开麦克风，没有插槽和弹层，用 `ctx.bus` 和 `main` 部分通信；要加载的组件或它们的设置变了时整页重载(见 [面板页面](panel-page.md#媒体页面))。
+- 清单写了 `media` 入口的组件，那份代码跑在**媒体页面**(隐藏窗口)：能播放音频(`setSinkId` 选设备)、打开麦克风，没有插槽和弹层，用 `ctx.bus` 和 `main` 部分通信；要加载的组件或它们的设置变了时整页重载(见 [面板页面](panel-page.md#媒体页面))。
 - 面板页面、媒体页面、主窗口里的代码拿不到浏览器权限：剪贴板、HID、串口、USB、蓝牙都拒绝，麦克风只有媒体页面能开(主窗口只能查看音频设备名)；不能跳到别的地址、开新窗口、嵌 webview、下载文件。面板页面和媒体页面还不能联网(取不了外面的地址，不能嵌 `iframe`、开 worker)，要联网的事放在 `main` 部分。键盘面板里粘贴和复制用 `ctx.kb.act` 的 `paste` / `copy`(对着输入框)；打开网址只有主窗口组件能做(`@konkon-lab/foxpanel-window` 的 `fox.openExternal`，只认 http / https)。见 [总体结构](architecture.md#安全边界)。
 
 清单、布局、皮肤、语言的格式见 [components.md](components.md)。
@@ -39,7 +39,7 @@ export default {
 
 - 宿主共享 `vue`(页面)和 `cordis`(两边)：直接 `import { ref } from 'vue'`、`import { Context } from 'cordis'`。别的依赖自己打包进入口。
 - `config` 和 `ctx.config` 是组件的设置(已补默认值)；页面拿不到 secret，主进程能拿到解密后的 secret。
-- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可有可无的用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`output`、`input`、`translator`、`status`、`logs`、`log` 是给每个组件单独的，直接用。
+- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可有可无的用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`status`、`logs`、`log` 是给每个组件单独的，直接用。
 - 插件 `inject` 里的服务一直没有时，组件不启动；加载 5 秒后还在等的，运行日志里每个服务记一行 `waiting for service: <服务名>`(来源是这个组件)。等服务的组件不挡住后面的组件。
 
 ## 提供和使用服务
@@ -57,7 +57,7 @@ ctx.inject(['osc'], sub => { sub.effect(() => sub.osc.on('/avatar/parameters/Mut
 
 没有代码的服务组件(如阿里云、DeepSeek)只提供设置：设置并进用它的组件的 `ctx.config`。
 
-服务对象只在提供它的那个运行环境里能 `inject`：共用的组件进程、每个独立的组件进程(`"process": "own"`)、每块面板的页面、媒体页面、主窗口各有自己的 Cordis 根上下文。面板页面里只加载这块面板的根组件、它插槽里的部件，和这些组件 `requires` 的服务里有 `page` 入口的提供者。独立进程里的组件 `inject` 不到共用进程里的服务(如 `osc`)。跨运行环境用别的组件的功能走远程服务(下一节)，或宿主的登记表(输出、听写、翻译)；同一个组件的几部分之间用 `ctx.bus`。
+服务对象只在提供它的那个运行环境里能 `inject`：共用的组件进程、每个独立的组件进程(`"process": "own"`)、每块面板的页面、媒体页面、主窗口各有自己的 Cordis 根上下文。面板页面里只加载这块面板的根组件、它插槽里的部件，和这些组件 `requires` 的服务里有 `page` 入口的提供者。独立进程里的组件 `inject` 不到共用进程里的服务(如 `osc`)。跨运行环境用别的组件的功能走远程服务(下一节)；同一个组件的几部分之间用 `ctx.bus`。
 
 ## 远程服务(ctx.relay)
 
@@ -76,28 +76,42 @@ serving.watch(active => { … });          // 生效没有变了回调(登记时
 // 使用(主进程组件直接用；页面里的组件清单 requires 或 uses 里要有 "clock")
 const clock = ctx.relay.use('clock');
 clock.state;                             // 最新的状态；没有提供者、或它还没发布过时为 null
-clock.watch(state => { … });             // 状态变了回调(登记时不调)，返回取消函数
+clock.provider;                          // 生效的提供方的组件 id；没有时为 null
+clock.watch(state => { … });             // 状态到了、生效的提供方换了回调(登记时不调)，返回取消函数
 clock.tell('set', 3600);                 // 不等结果
-const t = await clock.call('now');       // 等结果
+const t = await clock.call('now');       // 等结果，默认最多等 15 秒
+// 用全部提供方(只有主进程组件能用)：同一个名字由几个组件各自实现，都要用，或者要指定其中一个
+const all = ctx.relay.every('clock', { waitMs: 30000 });   // 这个把手发的 call 最多等 30 秒
+all.list;                                // [{ component, state }]，登记了的提供方，按组件顺序
+all.watch(list => { … });                // 名单或哪个提供方的状态变了回调(登记时不调)
+all.tell('a.clock', 'set', 3600);        // 指定组件，不等结果
+await all.call('a.clock', 'now');        // 指定组件，等结果
 ```
 
 | 成员 | 说明 |
 |---|---|
-| `use(name)` | 用一个远程服务，返回 `{ state, watch, call, tell }`。同一个组件对同一个名字多次 `use` 拿到的是同一个；组件卸载时自动退订 |
-| `state` | 最新的状态。刚 `use` 时是 `null`，宿主随即补发当前的一份；没有生效的提供者时也是 `null`。页面里是 Vue 响应式的，新状态只给内容变了的字段赋值 |
-| `watch(fn)` | 每次状态到了回调，登记时不调 |
-| `call(method, ...args)` | 等结果。方法名或参数不合格、没有提供者、提供方没有这个方法或出错、提供方停了、15 秒没回时失败 |
+| `use(name, options?)` | 用生效的那个提供方，返回 `{ state, provider, watch, call, tell }`。同一个组件对同一个名字多次 `use` 拿到的是同一个；组件卸载时自动退订。`options` 见下面的 `waitMs` |
+| `state` | 最新的状态。刚 `use` 时是 `null`，宿主随即补发当前的一份；没有生效的提供者、它还没发布过时也是 `null`。页面里是 Vue 响应式的，新状态只给内容变了的字段赋值 |
+| `provider` | 生效的提供方的组件 id，没有生效的提供方时是 `null`；刚 `use` 时是 `null`，和状态一起补发。页面里是 Vue 响应式的 |
+| `watch(fn)` | 生效的提供方每次发布状态、生效的提供方换了(含登记上还没发布、没了)时回调，参数是状态，登记时不调。回调里读 `provider` 已经是新的；同一个提供方再发布一次也会回调，要分辨提供方换没换，自己记着上一次的 `provider` 来比。每次发布各回调一次，按发布的先后，内容和上一份一样的也回调 |
+| `call(method, ...args)` | 等结果。方法名或参数不合格、没有提供者、提供方没有这个方法或出错、提供方停了、生效的提供方换了、等够了时间(默认 15 秒)没回时失败 |
 | `tell(method, ...args)` | 不等结果，交给宿主就返回。同一个组件进程或页面发的按发出的先后送到提供方；交不出去时丢掉 |
+| `every(name, options?)` | 只有主进程组件能调(页面里调会抛出异常)：用这个名字的全部提供方，返回 `{ list, watch, call, tell }`。`list` 是登记了的提供方 `{ component, state }[]`，按组件顺序，刚调时是空的；没发布过状态的那一项 `state` 是 `null`。`call`、`tell` 的第一个参数是组件 id，不在名单里时等结果的失败、不等结果的丢掉。排在后面(没生效)的提供方只有这样才调得到 |
+| `every` 的 `watch(fn)` | 名单变了(提供方增减、顺序变了)、哪个提供方发布了状态时回调，参数是名单，登记时不调。名单里的提供方每次发布各回调一次，按发布的先后，内容和上一份一样的也回调；别的提供方发布、顺序变了时，没动的那几项原样再给一次，所以按状态里的内容分辨是不是新的(比如带一个只增的序号) |
+| `every` 的 `call` | 指定给一个提供方的等结果的调用，在这些时候失败：那个提供方撤掉登记或再登记了一次、它的组件关了或它的进程停了、本组件所在的进程不订阅全部提供方了、等够了时间没回。生效的提供方换了不影响它 |
+| `options.waitMs` | 这个把手发的 `call` 等多久(毫秒)。只在主进程组件里起作用：宿主夹在 15 秒到 60 秒之间，不写是 15 秒；页面里的组件给了也不看，页面发的调用都等 15 秒。同一个组件对同一个名字再取一次把手时，后一次给的对这个名字起作用，没给时沿用之前的；`use` 和 `every` 的把手各记各的。提供方在超时之后才回的结果丢掉，运行日志里记一行警告(来源是提供方) |
 | `serve(name, impl)` | 只有主进程组件能调：登记成提供方，返回把手 `{ active, watch(fn), publish(state), close() }`，组件卸载时自动撤掉。`impl` 是一个普通对象，方法是它自己的属性 |
-| 把手的 `active` | 这个登记生效着：调用交给它，它发布的状态订阅方看得到。同名的提供者里排在后面等着时、宿主还没告诉时(刚登记)、撤掉之后是假 |
+| 把手的 `active` | 这个登记生效着：本组件是同名的提供者(开着、清单 `provides` 里有这个名字的组件)里组件顺序最前的那个。生效的登记发布的状态 `use` 的订阅方看得到，没指定提供方的调用都交给它；别的组件用没用 `every` 订阅不影响它。等着时(排在后面)、宿主还没告诉时(刚登记)、撤掉之后是假；等着的登记只收得到用 `every` 的组件指定给它的调用 |
 | 把手的 `watch(fn)` | 生效没有变了回调，登记时不调：刚登记时 `active` 是假，宿主告诉它生效了才回调一次。返回取消函数，撤掉或组件卸载时自动取消 |
-| 把手的 `publish(state)`、`close()` | 发布状态(整份)：发给订阅了的组件进程和页面；等着的时候发布的，生效时订阅方收到最近的一份。`close()` 撤掉登记 |
+| 把手的 `publish(state)`、`close()` | 发布状态(整份)：生效时发给 `use` 的订阅方，等着的时候发布的，生效时订阅方收到最近的一份；用 `every` 的组件在名单里随时看得到。发到订阅方的每次发布，订阅方的 `watch` 各回调一次，按发布的先后；宿主不合并、不比较内容，连着发布几次就回调几次。`close()` 撤掉登记 |
 
-- **谁能提供**：清单 `provides` 里有这个名字、在用的主进程组件。同名的提供者有几个时，组件顺序最前的那个生效，其余的登记着等它停了才接上；自己生效没有从把手上看(`active`、`watch`)，等着的提供方收不到调用，该省的事(连设备、开页面)等生效了再做。
+- **谁能提供**：清单 `provides` 里有这个名字、在用的主进程组件。同名的提供者有几个时，组件顺序最前的那个生效，其余的登记着等着：排最前的关了、停用了、顺序换了才接上；它开着但没登记上(加载出错、还没加载完、它的进程停着)时不顶上，这个名字没有提供方。自己生效没有从把手上看(`active`、`watch`)；只用生效的那个提供方的接口(互斥的，比如显示方)，等着的提供方该省的事(连设备、开页面)等生效了再做。同一个组件没撤就对同一个名字再 `serve` 一次时，前一次的把手不起作用，状态从 `null` 起。
 - **谁能用**：主进程组件都能用(清单里写 `uses` 或 `requires` 说明依赖)；页面里的组件只够得着这一页的组件在清单 `requires`、`uses` 里写了的名字，别的名字宿主拒绝。`requires` 是没有在用的提供者时这个组件不加载，`uses` 是没有也照常加载。
-- **调用者**(`Caller`)：`{ component, where }`。主进程组件发的 `where` 是 `'process'`、`component` 是宿主核对过的组件 id；面板页面发的 `where` 是 `'panel'`、`component` 是面板 id(一页里的根组件和部件分不开)；媒体页面发的 `where` 是 `'media'`、`component` 是空串。提供方按它决定收不收。
+- **调用者**(`Caller`)：`{ component, where }`。主进程组件发的 `where` 是 `'process'`、`component` 是宿主核对过的组件 id；面板页面发的 `where` 是 `'panel'`、`component` 是面板 id(一页里的根组件和部件分不开)；媒体页面发的 `where` 是 `'media'`、`component` 是空串。提供方按它决定收不收：页面够得着一个名字，只说明它发的调用送得到提供方，做不做由提供方定。
 - **方法名和参数**：方法名由字母、数字、下划线、`$` 组成，不以数字开头，最长 64 个字符。参数是普通数据(普通对象、数组、基本类型、BigInt、二进制缓冲和它的视图)，存成 JSON 不超过 64 KB(二进制按字节数算)；带 Map、Set、Error 之类的对象或循环引用的调用宿主不转。
-- **类型**：约定好的远程服务登记在 `RemoteMap` 里，`use` / `serve` 按名字给出状态和方法的类型。自己的服务用声明合并加进去：
+- **结果**：等结果的调用的返回值按结构化克隆原样交回，宿主不看内容、不设大小上限(合成服务把整段音频当结果交回)。结果是别的组件给的，使用方按 `unknown` 收窄后再用。
+- **待命**：一个登记没生效、同名的提供者里排最前的那个登记着在生效、并且有组件进程或页面用 `use` 订阅着这个名字时，组件页在它的详情里标成待命。排最前的没登记上时后面的不算待命；只被 `every` 用的名字没有待命。
+- **类型**：约定好的远程服务登记在 `RemoteMap` 里，`use` / `every` / `serve` 按名字给出状态和方法的类型。自己的服务用声明合并加进去：
 
 ```ts
 declare module '@konkon-lab/foxpanel-sdk' {
@@ -105,7 +119,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 }
 ```
 
-预装的输入法组件提供 `keyboard`(状态 `KeyboardState`，方法 `KeyboardCalls`)，见「键盘(远程服务 keyboard)」；显示方提供 `panels`(状态 `PanelsState`，方法 `PanelsCalls`)，见「显示方」。消息和各种失败的细节见 [组件进程](component-process.md#远程服务)。
+预装的输入法组件提供 `keyboard`(状态 `KeyboardState`，方法 `KeyboardCalls`)，见「键盘(远程服务 keyboard)」；它定的 `output`、`dictation`、`translation` 由别的组件提供，见「输入法组件定的三个接口」；预装的语音合成组件定的 `synthesizer`(状态 `SynthesizerState`，方法 `SynthesizerCalls`)由合成服务提供，见「语音合成组件定的接口」；预装的翻译组件定的 `translator`(状态 `TranslatorState`，方法 `TranslatorCalls`)由翻译服务提供，预装的语音输入组件定的 `recognizer`(状态 `RecognizerState`，方法 `RecognizerCalls`)由识别服务提供，见「翻译组件定的接口」「语音输入组件定的接口」；显示方提供 `panels`(状态 `PanelsState`，方法 `PanelsCalls`)，见「显示方」。消息和各种失败的细节见 [组件进程](component-process.md#远程服务)。
 
 ## 主窗口页面组件(WindowContext)
 
@@ -154,11 +168,11 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | `pack` / `mode` | 当前语言和模式(输入法组件算好放在状态里)。语言包的 `layout` 是这种语言用的键盘布局(布局组件的 id) |
 | `act(action)` | 发操作(见「操作」)；交给宿主就返回，同一页发的按先后送到 |
 | `page(dir)` | 候选翻页：发 `kb/page` 事件给候选栏，`dir` 为 `-1` / `1` |
-| `setOutput(id, on)` | 开关一个输出组件(「发送到」)，可以全关 |
+| `setOutput(id, on)` | 开关一个发送目标的组件(「发送到」)，可以全关 |
 
 ### ctx.relay
 
-页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 或 `uses` 里。
+页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 或 `uses` 里；`every`、`serve` 调了会抛出异常，`use` 的 `options` 不看。页面够得着的名字里，`output`、`dictation`、`translation`、`synthesizer`、`recognizer`、`translator` 的提供方不收页面发的调用：发送、语音输入走 `ctx.kb.act`。
 
 ### ctx.slot
 
@@ -188,7 +202,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 
 ### ctx.relay
 
-`use` 和 `serve`，见「远程服务」。
+`use`、`every` 和 `serve`，见「远程服务」。
 
 ### 键盘(远程服务 keyboard)
 
@@ -197,11 +211,11 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | 用法 | 说明 |
 |---|---|
 | `kb.state` | 最新的输入状态(见「输入状态」)；输入法组件关着或它的进程没在跑时为 `null` |
-| `kb.watch(fn)` | 状态变了回调 |
+| `kb.watch(fn)` | 状态到了回调；输入法组件关了、它的进程停了时参数是 `null` |
 | `kb.tell('act', action)` | 发操作(见「操作」) |
-| `kb.tell('insert', text)` | 在光标处插入 |
-| `kb.tell('dictated', text, final)` | 听写结果：`final = false` 只显示在光标处，`true` 插入。只收用 `ctx.input.register` 接了听写的输入源组件发的，别的组件和页面发的被丢掉 |
-| `kb.tell('dictationEnded')` | 听写在别处停了。同样只收接了听写的输入源组件发的 |
+| `kb.tell('insert', text)` | 在光标处插入；输入中的拼写上屏后再插入 |
+| `kb.tell('dictated', text, final)` | 识别结果：`final = false` 只显示在光标处(空的清掉显示着的半句)，`true` 插入。只收生效的 `dictation` 提供方发的，别的组件和页面发的被丢掉；只在语音输入中(状态的 `dictating` 为真)才收 |
+| `kb.tell('dictationEnded')` | 语音输入在别处停了。同样只收生效的 `dictation` 提供方发的 |
 
 ```js
 const kb = ctx.relay.use('keyboard');
@@ -209,7 +223,7 @@ kb.tell('insert', '你好');
 if (kb.state?.dictating) kb.tell('act', { kind: 'dictate' });
 ```
 
-状态、操作、语言包、键盘设置的类型(`KeyboardState`、`KeyboardAction`、`KeyboardCalls`、`ImePack`、`KeyboardSettings` 等)和页面的 `KbService` 是输入法组件的约定，在 `sdk/keyboard.ts`，都从 `@konkon-lab/foxpanel-sdk` 导入。
+状态、操作、语言包、键盘设置的类型(`KeyboardState`、`KeyboardAction`、`KeyboardCalls`、`ImePack`、`KeyboardSettings` 等)、页面的 `KbService` 和「输入法组件定的三个接口」的类型是输入法组件的约定，在 `sdk/keyboard.ts`，都从 `@konkon-lab/foxpanel-sdk` 导入。
 
 ### ctx.app
 
@@ -217,42 +231,241 @@ if (kb.state?.dictating) kb.tell('act', { kind: 'dictate' });
 
 | 成员 | 说明 |
 |---|---|
-| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`kind`、`name`、`dir`、`manifest`、`on` 开关开着、`active` 在用)；`outputs` 装着的输出组件(`id`、`name`、`on`、`live` 收不收实时内容、`typing` 能不能显示「正在输入」)；`inputs` 接了听写的输入源组件 id；`canDictate` 有没有输入源接了听写 |
+| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`kind`、`name`、`dir`、`manifest`、`on` 开关开着、`active` 在用) |
 | `watch(fn)` | 应用信息变了回调(登记时不调)，返回取消函数 |
-| `setOn(id, on)` | 开关一个装着的输出组件(和组件页的开关是同一个改动)；别的组件不归这里开关，传了不处理 |
+| `setOn(id, on)` | 开关一个装着的组件：只能开关清单 `provides` 里有本组件清单 `requires`、`uses` 里写的服务名的组件，别的不归这里开关，传了不处理。只动这一个组件的开关：打开时它必需的服务、它在设置里选用的组件关着的话照旧关着(主窗口的组件页打开一个组件时才连带打开这些)。把这个能力转给页面的组件要自己收窄 `id`(输入法组件只认装着的发送目标) |
 | `clipboard.read()` / `clipboard.write(text)` | 系统剪贴板的文字；读不了时得到空串 |
 
-### ctx.output
+### 输入法组件定的三个接口
 
-`register(output)`：把这个组件注册成输出。类别是 `output`、开着、并且注册了的组件才收到发送；快捷设置里的「发送到」就是开关它们。
+发送目标、语音输入、翻译是预装的输入法组件定的三个远程服务，由别的组件实现：清单的 `kind` 是 `service`，`provides` 里写接口名，主进程代码里 `ctx.relay.serve` 登记并发布状态(发布了才算接上)。输入法组件关着时没有谁来调它们。
+
+预装的实现：聊天框(`yanuo.chatbox`)和语音合成(`yanuo.tts`)是发送目标，语音输入(`yanuo.asr`)实现 `dictation`，翻译(`yanuo.mt`)实现 `translation`。后三个自己不合成、不识别、不翻译，各定了一个接口交给选用的组件做(见后面三节)：只想接一家新的合成、识别、翻译服务时实现那三个接口，不用实现这里的三个。
+
+| 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
+|---|---|---|---|
+| `output` 发送目标 | 登记了的都收(输入法组件用 `every`)；快捷设置里的「发送到」开关的是这些组件 | `OutputState`：`live` 也收自动送出和 PIN 的实时内容，`typing` 能显示「正在输入」，`clear` 能清除显示的内容。输入法组件只认值是 `true` 的项；没发布、发布的不是对象的不算接上，什么都不发给它 | `send({ text, spoken, notify })`：`text` 原文，`spoken` 译文(没翻译时等于原文)，`notify` 提示音；`typing(on)`、`clear()` 只在状态里对应的项为真时被调。都是不等结果的调用 |
+| `dictation` 语音输入 | 组件顺序最前的那个生效，其余的等着；排最前的开着但没登记上时没有语音输入 | 空对象 | `start()` 语音输入按钮按下，`stop()` 再按一次(没在语音输入时也可能被调)。识别结果用 `ctx.relay.use('keyboard').tell('dictated', text, final)` 送回，不是按钮停下的用 `tell('dictationEnded')` 告诉；这两个调用输入法组件只收生效的提供方发的，`dictated` 还只在语音输入中才收。说完的一句也可以用 `tell('insert', text)` 交：停下之后才出的、键盘刚停下时出的那一句用 `dictated` 交会被丢掉，`insert` 照收(预装的语音输入组件说完的一句都用 `insert` 交：语音输入中出的那一句前面先发 `dictated('', false)` 清掉显示着的半句，停下之后才出的只 `insert`)。登记变成等着时、远程服务 `keyboard` 的状态变成 `null`(输入法组件关了、停了)时自己停下 |
+| `translation` 翻译 | 组件顺序最前的那个生效，其余的等着 | 空对象 | `translate(text)` 返回译文(可以是 Promise)。发送、自动送出、PIN 前输入法组件先调它；出错、超过 15 秒、返回的不是字符串时这一句用原文，输入法组件的日志里记 `translate failed: …`。发送目标拿到的 `spoken` 就是译文 |
+
+- **只收主进程组件发的调用。**这三个接口的方法只该由输入法组件来调。键盘面板的页面也够得着这三个名字(输入法组件的清单 `uses` 里写着)，页面发来的调用送得到提供方，所以实现要自己看调用者：`caller.where` 不是 `'process'` 的，`send`、`typing`、`clear`、`start`、`stop` 丢掉，`translate` 抛出异常(按失败回)。
+- **生效的语音输入的提供方换了**(含没了)时，输入法组件把正在进行的语音输入算作停了；同一个提供方再发布一次状态不算。输入法组件重载时如果正在语音输入，会调一次 `stop`；它关了、它的进程停了时发不出 `stop`，所以 `dictation` 的实现要订阅远程服务 `keyboard`，状态变成 `null` 时自己停下。
+- 键盘状态的 `outputs` 是装着的发送目标(清单 `provides` 里有 `output` 的组件)，和登记没登记无关：组件开着但没登记(或没发布状态)时照样列在「发送到」里，发送到不了它。
+- **和预装的「语音输入」「翻译」同名。**`dictation`、`translation` 各只有组件顺序最前的那个提供者生效。预装的语音输入、翻译组件开着但没选服务、或选中的那一家没接上时不登记，这时它排在前面的话后面的同名提供者不顶上。自己提供 `dictation` 或 `translation` 的组件，要让用户停用「语音输入」/「翻译」，或者把自己排到它前面。
 
 ```js
-ctx.output.register({
-  send({ text, spoken, notify }) { … },   // text 原文，spoken 译文(没翻译时等于原文)，notify 提示音；可以返回 Promise
-  live: true,                              // 也收自动送出和 PIN 的实时内容(默认 false)
-  typing(on) { … },                        // 可选：「正在输入」
-  clear() { … },                           // 可选：快捷设置里的「清除聊天气泡」
+const fromProcess = caller => caller.where === 'process';
+
+// 发送目标(清单 provides: ["output"])
+const serving = ctx.relay.serve('output', {
+  send(caller, p) { if (fromProcess(caller)) { … } },   // p 是别的组件发来的，自己检查；可以返回 Promise
+  typing(caller, on) { if (fromProcess(caller)) { … } },
+  clear(caller) { if (fromProcess(caller)) { … } },
 });
+serving.publish({ live: true, typing: true, clear: true });
+
+// 翻译(清单 provides: ["translation"])
+ctx.relay.serve('translation', {
+  async translate(caller, text) {
+    if (!fromProcess(caller)) throw new Error('只收主进程组件的调用');
+    return (await myApi(String(text))).translation;   // 要返回字符串
+  },
+}).publish({});
 ```
 
-发送空文字表示清空显示(VRChat 聊天框就是这样)；朗读之类的输出自己忽略空文字。
+发送空文字表示清空显示(VRChat 聊天框就是这样)；朗读之类的发送目标自己忽略空文字。只往输入框里送字的组件不用登记成语音输入，直接 `ctx.relay.use('keyboard').tell('insert', text)`。类型是 `OutputPayload`、`OutputState`、`OutputCalls`、`DictationCalls`、`TranslationCalls`。
 
-使用侧(任何主进程组件都能调，预装的输入法组件发送时用的就是它们)：`send(payload, live)` 把一句(`{ text, spoken, notify }`)发给在用的输出，`live` 为真时只发给收实时内容的，返回收到的组件 id；`typing(on)` 让能显示的输出显示或收起「正在输入」；`clear()` 清除各输出显示的内容。
+### 语音合成组件定的接口(synthesizer)
 
-### ctx.input
+预装的语音合成组件(`yanuo.tts`)是一个发送目标，它自己不合成：合成交给实现远程服务 `synthesizer` 的组件(合成服务)，播放、播放设备和本地监听归它。约定的类型(`SynthesizerState`、`SynthesizerCalls`、`SynthesizedAudio`)在 `sdk/speech.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
 
-`register({ start, stop })`：接管输入框的听写按钮(`kind: input`)。按下调 `start`，再按调 `stop`；有多个时用排在最前的。识别结果用 `ctx.relay.use('keyboard').tell('dictated', text, final)` 送回，自己结束时 `tell('dictationEnded')`。只往输入框里送字的输入源不用注册，直接 `tell('insert', text)`。
+| 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
+|---|---|---|---|
+| `synthesizer` 合成服务 | 可以同时开着几个；语音合成组件用 `every` 只调它的设置「合成服务」(`provider`)里选中的那一家，没选中的不收调用 | 空对象，发布了才算接上 | `synthesize(text)`：把一句文字合成音频，返回 `{ audio: Uint8Array, mime }`(`audio` 是整段音频文件的内容，`mime` 如 `audio/mpeg`、`audio/wav`；可以是 Promise)，出错时抛出异常。等结果的调用 |
 
-使用侧：`dictate(on)` 开、关听写，交给接了听写的输入源里组件顺序最前的那个。
-
-### ctx.translator
-
-`register(fn)`：翻译组件(`kind: translator`)注册翻译函数，`fn(text)` 返回译文(可以是 Promise)。发送、自动送出、PIN 前输入法组件先让它翻译，出错或超过 15 秒就用原文。输出组件拿到的 `spoken` 就是译文。
-
-使用侧：`translate(text)` 交给登记了的翻译组件，返回译文；没有翻译组件时原样返回，出错或超时时失败。
+- 清单的 `kind` 是 `service`，`provides` 里写 `synthesizer`；装上后出现在语音合成组件「合成服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 语音合成组件等一次合成最多 45 秒；返回的不是 `{ audio: Uint8Array, mime: 字符串 }` 时这一句不播放。句子的长度上限、计费由合成服务自己管。
+- 和上面三个接口一样只收主进程组件发的调用：`caller.where` 不是 `'process'` 的，`synthesize` 抛出异常。
+- 选中的合成服务登记并发布了状态，语音合成组件才登记成发送目标；它撤掉登记(组件关了、重载)时语音合成组件跟着撤掉，接上了再登记。
+- 不要看把手的 `active`：语音合成组件指定选中的那一家来调，登记生效没有只表示它在同名的提供者里是不是排最前，和选没选中无关。
 
 ```js
-ctx.translator.register(async text => (await myApi(text)).translation);
+// 合成服务(清单 provides: ["synthesizer"])
+ctx.relay.serve('synthesizer', {
+  async synthesize(caller, text) {
+    if (caller.where !== 'process') throw new Error('只收主进程组件的调用');
+    if (typeof text !== 'string') throw new Error('参数不对');
+    const mp3 = await myTts(text);                       // ArrayBuffer
+    return { audio: new Uint8Array(mp3), mime: 'audio/mpeg' };
+  },
+}).publish({});
+```
+
+### 翻译组件定的接口(translator)
+
+预装的翻译组件(`yanuo.mt`)是翻译(远程服务 `translation`)，它自己不翻译：翻译交给实现远程服务 `translator` 的组件(翻译服务)，目标语言、最近译文的缓存归它。约定的类型(`TranslatorState`、`TranslatorCalls`)在 `sdk/translation.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
+
+| 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
+|---|---|---|---|
+| `translator` 翻译服务 | 可以同时开着几个；翻译组件用 `every` 只调它的设置「翻译服务」(`provider`)里选中的那一家，没选中的不收调用 | 空对象，发布了才算接上 | `translate(text, target)`：把一句文字翻译成 `target`，返回译文(字符串，可以是 Promise)，出错、不会这个目标语言时抛出异常。等结果的调用 |
+
+- 清单的 `kind` 是 `service`，`provides` 里写 `translator`；装上后出现在翻译组件「翻译服务」的下拉里。要先填密钥的写 `enabled: false`。
+- `target` 是规范写法的 BCP 47 语言标签，预装的翻译组件给的是 `ja`、`en`、`zh-Hans`、`zh-Hant`、`ko`、`yue`、`fr`、`de`、`es`、`ru` 之一。源语言由实现自己认。
+- 要在 10 秒内回来：翻译组件等一句最多 12 秒，到时按失败算。返回的去掉首尾空白后不是非空文字也按失败算。失败的这一句用原文发送。
+- 缓存归翻译组件：最近 50 句的译文它记着，同一句不会再来；翻译服务撤掉登记(组件关了、重载)时它把缓存清空。实现不用自己缓存；计费由翻译服务自己管。
+- 只收主进程组件发的调用：`caller.where` 不是 `'process'` 的，`translate` 抛出异常。
+- 选中的翻译服务登记并发布了状态，翻译组件才登记成翻译；它撤掉登记时翻译组件跟着撤掉，接上了再登记。不要看把手的 `active`，理由和合成服务一样。
+
+```js
+// 翻译服务(清单 provides: ["translator"])
+ctx.relay.serve('translator', {
+  async translate(caller, text, target) {
+    if (caller.where !== 'process') throw new Error('只收主进程组件的调用');
+    if (typeof text !== 'string' || typeof target !== 'string') throw new Error('参数不对');
+    const language = myLanguages[target];                // 语言标签 → 自己的接口认的写法
+    if (!language) throw new Error(`unknown target language: ${target}`);
+    return await myApi(text, language);                  // 要返回非空的字符串，10 秒内
+  },
+}).publish({});
+```
+
+### 语音输入组件定的接口(recognizer)
+
+预装的语音输入组件(`yanuo.asr`)实现远程服务 `dictation`，它自己不识别：识别交给实现远程服务 `recognizer` 的组件(识别服务)，麦克风、跟随静音键、说完自动发送归它。它把采到的音频一帧帧送给选中的那一家；识别结果不是调用的返回值，写在那一家发布的状态里，每出一条结果发布一次。约定的类型(`RecognizerState`、`RecognizerCalls`)在 `sdk/dictation.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
+
+音频是 16 kHz 单声道 16 位 PCM(小端)，一帧 100 毫秒(3200 字节)。同一时间只有语音输入组件一个使用方；可以同时开着几个识别服务，它用 `every` 只调设置「识别服务」(`provider`)里选中的那一家。
+
+方法(第一个参数是调用者，下面不写；都是不等结果的调用)。`session` 是这一次识别的编号：正整数，后一次比前一次大。
+
+| 方法 | 说明 |
+|---|---|
+| `begin(session)` | 开始一次识别。上一次还在收音频(没 `end` 过)时，上一次算取消 |
+| `audio(session, pcm)` | 这一次的一帧音频(`Uint8Array`)。编号不是最近 `begin` 的那一次、那一次已经 `end` 了的，丢掉 |
+| `end(session)` | 说完了，音频到此为止。停下之后才出结果的实现这时把结果出完 |
+| `cancel(session)` | 这一次和它之前的都不要了：它们的结果从此不发布 |
+
+状态 `RecognizerState`(登记后先发布一份才算接上：还没出过结果时各项是 `0`、空串、`false`)：
+
+| 字段 | 说明 |
+|---|---|
+| `seq` | 识别结果的序号：每出一条加 1，还没出过时为 0。一次登记里只增不减，换一次识别不归零 |
+| `session` | 第 `seq` 条结果是哪一次识别的(`begin` 给的编号)；还没出过时为 0 |
+| `text` | 那条结果的文字。空的结果不要发布：说完的空结果语音输入组件不用，没说完的空结果会清掉输入框里显示着的半句 |
+| `final` | `true` = 说完的一句；`false` = 这一句到目前的内容，后面的结果会替换它 |
+| `failed` | 识别方自己停下、或没法开始的最近那一次的编号(连不上服务、没填密钥)；没有时为 0 |
+
+一次识别先后是三种情形：
+
+| 情形 | 从什么时候起 | 音频 | 结果 |
+|---|---|---|---|
+| 收音频 | `begin` 之后 | 收 | 照常发布 |
+| 等结果 | `end` 之后 | 到此为止 | 照常以它自己的编号发布(整段识别的结果这时才出)；后面开始的各次不影响它 |
+| 作废 | `cancel` 过，或没 `end` 就来了下一个 `begin` | 丢掉 | 从此不发布 |
+
+- 清单的 `kind` 是 `service`，`provides` 里写 `recognizer`；装上后出现在语音输入组件「识别服务」的下拉里。要先填密钥的写 `enabled: false`。
+- **只收主进程组件发的调用。**媒体页面也够得着这个名字(语音输入组件有媒体页部分，它的清单 `uses` 里写着)，所以 `caller.where` 不是 `'process'` 的调用丢掉。编号不是正的安全整数的也丢掉。
+- **结果怎么用由语音输入组件定**：当前这一次、还在语音输入时出的结果，没说完的显示在输入框光标处，说完的清掉显示着的半句后插入；已经 `end` 的那一次只用说完的一句，直接插入。边说边出字的实现两种都发布；整段识别的实现只发布说完的一句(`final` 为 `true`)，一般在 `end` 之后才出，录音分段送出的(预装的 DeepSeek 识别服务满 100 秒送一段)前面几段在 `end` 之前就发布，按当前这一次说完的一句用。
+- **序号只增。**语音输入组件按 `seq` 去重：名单在别的提供方发布、顺序变了时会把同一份状态再给它一次；`seq` 不比它记着的大的状态不用。发布 `failed` 时别的字段保持，`seq` 不动。
+- **自己停了要说。**连不上服务、没填密钥、识别中途放弃时，把状态的 `failed` 写成这一次的编号并发布：语音输入组件关麦克风、让键盘结束语音输入。不发布的话麦克风一直开着。
+- **重的资源在第一次 `begin` 时再加载。**开着但没被选中的识别服务收不到调用，本地模型、长连接这类不要在登记时就加载。
+- **不要看把手的 `active`。**语音输入组件指定选中的那一家来调，登记生效没有只表示它在同名的提供者里是不是排最前，和选没选中无关；等着的登记照样收得到选中它的调用。
+- 选中的识别服务登记并发布了状态，语音输入组件才登记成 `dictation` 的提供方；它撤掉登记(组件关了、重载)时语音输入组件关麦克风、跟着撤掉，接上了再登记。句子怎么断、计费由识别服务自己管。
+
+骨架：把一次次识别分开、按约定发布状态的部分两种实现一样，不同的只是标着「流式」「整段」的几行，留下自己用的那一种。
+
+```js
+// 识别服务(清单 provides: ["recognizer"])
+export default {
+  name: 'me.recognizer',
+  apply(ctx) {
+    let state = { seq: 0, session: 0, text: '', final: false, failed: 0 };
+    let recording = null;   // 收音频的那一次(begin 过、还没 end)，同时最多一个：{ session, over, frames, stream }
+    let latest = 0;         // 最近一次 begin 的编号
+    let dropped = 0;        // cancel 划的线：编号不大于它的各次作废
+
+    // 调用里的编号：页面发的、不是正的安全整数的为 null
+    const sessionOf = (caller, raw) => (caller.where === 'process' && Number.isSafeInteger(raw) && raw > 0 ? raw : null);
+    // 这一次作废了：结果不发布
+    const dead = run => run.over || run.session <= dropped;
+
+    // 出了一条结果：作废的、空白的不发布；序号每条加 1，换一次识别不归零
+    const result = (run, text, final) => {
+      if (dead(run) || typeof text !== 'string' || !text.trim()) return;
+      state = { ...state, seq: state.seq + 1, session: run.session, text, final };
+      serving.publish(state);
+    };
+    // 没法开始、自己停了的那一次的编号写进状态，别的字段保持
+    const fail = session => {
+      state = { ...state, failed: session };
+      serving.publish(state);
+    };
+    // 这一次自己停了：音频和结果到此为止
+    const gaveUp = run => {
+      if (dead(run)) return;
+      run.over = true;
+      if (recording === run) recording = null;
+      fail(run.session);
+    };
+    // 这一次作废：放掉它占着的东西
+    const discard = run => {
+      run.over = true;
+      if (recording === run) recording = null;
+      run.frames = [];           // 整段：丢掉攒着的音频
+      run.stream?.close();       // 流式：断开
+    };
+
+    const serving = ctx.relay.serve('recognizer', {
+      begin(caller, raw) {
+        const session = sessionOf(caller, raw);
+        if (session === null) return;
+        if (recording) discard(recording);            // 没 end 就来了下一次：前一次算取消；已经 end 的各次不动
+        if (session <= dropped) return fail(session); // 编号在作废的范围里：没法开始
+        latest = session;
+        const run = { session, over: false, frames: [], stream: null };
+        recording = run;
+        // 流式：连上识别服务(重的资源这时才加载)，它出的每条结果交给 result，连不上、放弃时调 gaveUp
+        try {
+          run.stream = myStream({
+            text: (text, final) => result(run, text, final),
+            gaveUp: () => gaveUp(run),
+          });
+        } catch (e) {
+          ctx.log(`cannot start recognizing: ${e}`, 'error');
+          gaveUp(run);                                // 建连接时抛了异常：同样按没法开始发布 failed
+        }
+        // 没法开始(没填密钥)：不连接，直接 gaveUp(run)
+      },
+      audio(caller, raw, pcm) {
+        const run = recording;
+        if (!run || run.session !== sessionOf(caller, raw)) return;   // 不是收音频的那一次：丢掉
+        if (!(pcm instanceof Uint8Array)) return;
+        run.stream?.push(pcm);                        // 流式：转给识别服务
+        run.frames.push(pcm);                         // 整段：攒着
+      },
+      end(caller, raw) {
+        const run = recording;
+        if (!run || run.session !== sessionOf(caller, raw)) return;
+        recording = null;                             // 这一次变成等结果：之后出的结果照常以它的编号发布
+        run.stream?.finish();                         // 流式：告诉识别服务说完了，最后一句出来后断开
+        // 整段：这时才识别，结果作为说完的一句发布；要按录的先后出结果就把请求排成一队
+        const frames = run.frames;
+        run.frames = [];
+        myRecognize(frames).then(
+          text => result(run, text, true),
+          e => ctx.log(`recognize: ${e}`, 'warn'),
+        );
+      },
+      cancel(caller, raw) {
+        const session = sessionOf(caller, raw);
+        if (session === null) return;
+        dropped = Math.max(dropped, Math.min(session, latest));   // 这一次和它之前的都作废；比最近一次还大的编号夹住
+        if (recording && recording.session <= dropped) discard(recording);
+      },
+    });
+    serving.publish(state);                           // 发布了才算接上
+    ctx.effect(() => () => { if (recording) discard(recording); });   // 组件卸载：收音频的那一次不要了
+  },
+};
 ```
 
 ### ctx.usage(预装的用量组件提供)
@@ -372,7 +585,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 ### ctx.log(text, level?)
 
-写进运行日志(主窗口「日志」页和组件详情里能看到；日志组件开着时写进它设置的目录)，来源是组件 id。页面组件和主进程组件都有；面板页面和媒体页面里宿主只收这一页加载的组件写的行。`level` 是 `info`(默认)、`warn`、`error`。预装组件的写法是英文小写短句，比如 `sent: 你好`、`synthesized 4 chars in 0.6s`。
+写进运行日志(主窗口「日志」页和组件详情里能看到；日志组件开着时写进它设置的目录)，来源是组件 id。页面组件和主进程组件都有；面板页面和媒体页面里宿主只收这一页加载的组件写的行。`level` 是 `info`(默认)、`warn`、`error`。预装组件的写法是英文小写短句，比如 `sent: 你好`、`translated 4 chars to Japanese`。
 
 ## 两边都有
 
@@ -434,8 +647,8 @@ ctx.on('kb/change', state => { … });
 | `composition` `compositionCaret` | 没上屏的输入串和其中的光标 |
 | `candidates` | 候选 `{ index, text }[]` |
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序) |
-| `dictating` `dictation` `canDictate` | 听写中、听写的半句、有没有输入源接了听写 |
-| `outputs` | 装着的输出组件 `{ id, name, on }[]` |
+| `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入接上了没有(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
+| `outputs` | 装着的发送目标(清单 `provides` 里有 `output` 的组件) `{ id, name, on }[]`，`on` 是组件的开关；和它登记没登记无关 |
 | `settings` | 键盘设置(正在输入、自动送出、PIN、当前语言、各语言的模式)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度归显示方 |
 | `uiLang` | 界面语言(页面组件的文案用 `ctx.i18n.locale`) |
 
@@ -451,33 +664,35 @@ ctx.on('kb/change', state => { … });
 | `caret` | `position` | 放光标 |
 | `range` | `start`, `end` | 选中一段 |
 | `paste` / `copy` / `clear` | | 粘贴、复制、清空输入框 |
-| `send` | | 发送给开着的输出 |
-| `dictate` | | 开 / 关听写 |
-| `clearOutputs` | | 清除各输出显示的内容 |
-| `output` | `id`, `on` | 开关输出组件；`id` 不是装着的输出组件时不处理 |
+| `send` | | 发送给各发送目标 |
+| `dictate` | | 开 / 关语音输入 |
+| `clearOutputs` | | 清除各发送目标显示的内容 |
+| `output` | `id`, `on` | 开关一个发送目标的组件；`id` 不是装着的发送目标时不处理 |
 | `lang` | `lang`, `mode?` | 切换语言(和模式) |
 | `settings` | `patch` | 改键盘设置 |
 
 格式不对的操作(`kind` 不认识、字段类型不对)被输入法组件丢弃；`settings` 的补丁里格式不对的项被忽略。
 
-输入框空着(没有文字、没有在拼的输入串、没有听写中的字)时按退格或方向键，在输入框里无事可做，输入法组件往总线频道 `yanuo.ime/idle-key` 发 `{ key, repeat }`(`IdleKeyNotice`，`key` 是 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown` 之一)。主进程组件用 `ctx.bus.on('yanuo.ime/idle-key', data => …)` 收，据此在自己那边删字、移动；总线是公共的，收到的数据要自己收窄。从有字按住删到空的那一次不发，松开再按才发。
+输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按退格或方向键，在输入框里无事可做，输入法组件往总线频道 `yanuo.ime/idle-key` 发 `{ key, repeat }`(`IdleKeyNotice`，`key` 是 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown` 之一)。主进程组件用 `ctx.bus.on('yanuo.ime/idle-key', data => …)` 收，据此在自己那边删字、移动；总线是公共的，收到的数据要自己收窄。从有字按住删到空的那一次不发，松开再按才发。
 
 ## 例子
 
-一个把发送内容记下来的输出(主进程)：
+一个把发送内容记下来的发送目标(主进程；清单 `kind: service`、`provides: ["output"]`)：
 
 ```js
 export default {
   name: 'me.history',
   apply(ctx) {
-    ctx.output.register({
-      async send({ text }) {
-        if (!text) return;
+    const serving = ctx.relay.serve('output', {
+      async send(caller, p) {
+        if (caller.where !== 'process') return;           // 只收主进程组件发的
+        if (typeof p?.text !== 'string' || !p.text) return;
         const list = (await ctx.storage.get('lines')) ?? [];
-        await ctx.storage.set('lines', [text, ...list].slice(0, 100));
+        await ctx.storage.set('lines', [p.text, ...list].slice(0, 100));
         ctx.bus.send('me.history/changed');
       },
     });
+    serving.publish({ live: false, typing: false, clear: false });
   },
 };
 ```

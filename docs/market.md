@@ -38,7 +38,7 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 | `kind` | 是 | 类别 |
 | `name` | 是 | 名字，字符串或按界面语言的对象 |
 | `description` | | 简介，写法同 `name` |
-| `code` | | `true` = 带代码(有 `page` / `window` / `main` 入口，或包里有 `.lua`) |
+| `code` | | `true` = 带代码(有 `page` / `media` / `window` / `main` 入口，或包里有 `.lua`) |
 | `provides` `requires` | | 提供、要用的服务名 |
 
 代码文件要是构建好的：

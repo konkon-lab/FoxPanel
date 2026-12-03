@@ -1,13 +1,13 @@
 # OSC 服务
 
-和 VRChat 之间的 OSC 收发由预装服务组件 `yanuo.osc` 做：它提供 `osc` 服务，别的主进程组件用这个服务订阅 VRChat 发来的地址、往 VRChat 发消息。这篇讲发送、接收、OSCQuery、转发、状态栏，以及用它发消息的聊天框输出。
+和 VRChat 之间的 OSC 收发由预装服务组件 `yanuo.osc` 做：它提供 `osc` 服务，别的主进程组件用这个服务订阅 VRChat 发来的地址、往 VRChat 发消息。这篇讲发送、接收、OSCQuery、转发、状态栏，以及用它发消息的聊天框(一个发送目标)。
 
 ## 组成
 
 | 组件 | 类别 | 位置 | 做什么 |
 |---|---|---|---|
 | `yanuo.osc` | `service`，`provides: ["osc"]` | `components/osc/` | 收发、OSCQuery、转发、状态栏的 OSC 一项 |
-| `yanuo.chatbox` | `output`，`requires: ["osc"]` | `components/chatbox/` | 把发送的文字发到 VRChat 聊天框 |
+| `yanuo.chatbox` | `service`，`provides: ["output"]`，`requires: ["osc"]` | `components/chatbox/` | 把发送的文字发到 VRChat 聊天框 |
 
 OSC 组件的源码：
 
@@ -119,9 +119,9 @@ HTTP 的回答：
 
 运行日志里的行：`receiver on oscquery <端口>` / `receiver on fixed port <端口>`、`receiver stopped`、`cannot start receiver: <原因>`。
 
-## 聊天框输出
+## 聊天框
 
-`components/chatbox/src/main.ts` 用 `ctx.output.register` 登记成一个输出(输出的登记和「发送到」见 [组件进程](component-process.md)，什么时候发送、自动送出和 PIN 见 [输入法](input-method.md))，声明 `live: true`，所以也收自动送出和 PIN 的实时内容。
+`components/chatbox/src/main.ts` 登记成一个发送目标(远程服务 `output`，约定见 [SDK](sdk.md#输入法组件定的三个接口)；什么时候发送、自动送出和 PIN 见 [输入法](input-method.md))，状态里 `live` 为真，所以也收自动送出和 PIN 的实时内容。它只收主进程组件(输入法组件)发来的调用，页面发的丢掉。
 
 | 回调 | OSC 消息 | 说明 |
 |---|---|---|
@@ -140,7 +140,7 @@ VRChat 要在动作菜单 → 选项 → OSC 里启用 OSC 才会收。
 
 ## 别的用法
 
-预装的听写组件用 `ctx.inject(['osc'], …)` 订阅 `/avatar/parameters/MuteSelf`，跟随 VRChat 的静音键开关听写，见 [语音合成、听写、翻译](voice.md)。
+预装的语音输入组件用 `ctx.inject(['osc'], …)` 订阅 `/avatar/parameters/MuteSelf`，跟随 VRChat 的静音键开始和停止语音输入，见 [语音合成、语音输入、翻译](voice.md)。
 
 ## 测试
 
