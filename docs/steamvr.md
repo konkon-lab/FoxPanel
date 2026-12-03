@@ -23,7 +23,7 @@
 | `components/steamvr/src/surface.ts` | `Surface`：一块面板的悬浮窗口。帧的复制和提交；姿态(面板空间里的绝对位置，或跟着一个设备)、宽度、显示着没有记在 JS 里，变了才调原生；待命时不显示也收帧、复制；悬浮窗口的键(`overlayKey`) |
 | `components/steamvr/src/interact.ts` | 手柄和面板的交互：`step(上一帧的状态, 这一帧的输入, 间隔)` 给出新的状态和要做的事(指点事件、圆点、面板的姿态和宽度、记进布局的位置和宽度、开关面板)。每块面板带着自己的附着对象和抓取延迟；哪只手够得着哪块面板(`reaches`)。纯函数 |
 | `components/steamvr/src/geometry.ts` | 3×4 矩阵运算，射线和面板求交(`rayQuad`、`nearestHit`)，摆放(`arrange`、`needsArrange`)，附着(`relativeTo`、`anchorPose`、默认的相对位置 `anchorDefault`、抬手才显示的判断 `glanceShown`)，松手摆正(`settlePose`)，平滑，圆点的位置。纯函数；附着和抬手才显示的距离、角度在文件顶部，其余的初值在各节开头 |
-| `components/steamvr/src/pointer.ts` | 指针的两个逐帧判断：要不要取指尖、圆点的显示状态 |
+| `components/steamvr/src/pointer.ts` | 指针的逐帧判断：要不要取指尖、取指尖的结果记成哪一行日志、圆点的显示状态 |
 | `components/steamvr/src/sim.ts` | 模拟模式：按脚本给头和手的姿态、指尖、按键，跑完把每块面板的纹理读回存成 PNG，记下各块悬浮窗口最后放在哪、什么时候显示和隐藏 |
 | `components/steamvr/src/api.ts` | 组件用到的原生能力的接口：`Vr`(悬浮窗口的绝对位置 `place` 和跟着设备 `placeOn`、姿态、输入、应用登记)、`Gpu`(共享纹理复制到常驻纹理)，建一次连接用的 `VrBackend` 和连接时给的选项 `ConnectOptions`，显卡设备丢了的错误 `GpuLost` |
 | `components/steamvr/src/openvr.ts` | `OpenVR`：`Vr` 的原生实现，OpenVR C 接口的绑定，只封装用到的方法。手写的函数原型集中在 `PROTOS`(函数表里的方法)和 `ENTRY_PROTOS`(DLL 的入口函数)，头文件里的常量都导出；构造函数收五个接口的函数表(`VrTables`)和连接时的选项，`OpenVR.connect()` 传的是原生的函数表；面板空间和 SteamVR 的站立空间、原始空间之间的换算都在这里(见「面板空间」) |
@@ -253,6 +253,7 @@ SteamVR 里用到的悬浮窗口键：
 ### 指尖和求交
 
 - **指尖**：手柄模型里名叫 `tip` 的部件相对手柄的变换(`IVRRenderModels::GetComponentStateForDevicePath`)，乘上手柄的姿态得到指尖在世界里的位置。手柄的设备序号变了就重新取；取不到时每 1 秒重试。没有设备、姿态无效、取不到指尖的手不算指着任何面板。附着在手上的面板跟的是手柄的姿态，不是指尖的。
+- **指尖的日志**：每次取指尖记一行，和这只手上一次记的那行一样时不记(重试、同一只手柄关了又开都不重复)。取到了是 `vr: left controller model <模型名>`；模型里没有 `tip` 部件是错误 `vr: left controller model <模型名> has no tip, this hand cannot point`；读不到模型名是错误 `vr: left controller has no render model name, this hand cannot point`。右手是 `right`。
 - **射线**：从指尖出发，沿指尖的 −Z 方向。
 - **求交在 JS 里算**(`rayQuad`)：悬浮窗口是以变换原点为中心的矩形，宽沿 +X，高 = 宽 × 纹理的高 / 宽、沿 +Y，正面朝 +Z。宽是悬浮窗口的实际宽度(页面改了宽度时和布局里的宽度不同)。给出落点的纹理像素(原点在左上角；交点在面板外时夹到最近的边上)、在不在面板里、是不是从正面打过来、交点、距离。一只手指着的是从正面打在面板里的那些里最近的一块(`nearestHit`)。附着在一只手上的面板不吃这只手的射线(`reaches`)：没有事件、没有圆点、不挡游戏按键，另一只手照常指和点；附着在头显上的面板两只手都能指。宽高用常驻纹理的，还没有纹理时用页面报的。SteamVR 自己的求交(`ComputeOverlayIntersection`)把命中区域按边长等于宽度的正方形算、不分正反面、`v` 自下而上，竖长的面板上下两端点不到，所以不用它当主路径。
 - 两条退路(组件的设置)：`hitTest: native` 整体改用 SteamVR 的求交(结果经 `uvToPixel` 换成同样的落点，落在面板的矩形外不算)；`hitCheck` 打开时每帧对指着的那块另外问一次 SteamVR，两种算法的落点差 2 像素以上记一行警告(`hit check <面板 id>: js x,y native x,y`)，一秒最多一行。两条退路都只管留在空间里的面板，附着的面板一律用这里算出的姿态求交。
@@ -409,7 +410,7 @@ SteamVR 里用到的悬浮窗口键：
 | `test/panel-layout.test.ts`、`test/panel-calls.test.ts` | 共用的布局状态机和显示方设置的收窄；远程调用的收窄和作用到布局上 |
 | `test/vr-surface.test.ts` | `FakeVr`、`FakeGpu` 本身；`Surface` 的帧的复制和提交、换页面、销毁之后才到的帧、变了才调原生、跟着设备、待命；悬浮窗口的键；显卡出错码的分类 |
 | `test/vr-stage.test.ts` | 面板表：一帧里各个调用的次序、一帧最多建或销毁一个、停画和 60 秒、摆放、重连后照表重建、键被占着、单块出错隔离和歇 1 秒、出错停用不进存盘、显卡设备丢了、上限；附着的面板：默认位置、两种跟随方式、设备不在、抬手才显示和它的回差、换附着对象、没在显示时页面照常画 |
-| `test/vr-session.test.ts` | 连接、探测、每帧循环、总开关和快捷位键、指、点、抓、缩放、锁、挡游戏按键、圆点、求交的两条退路、断开；附着的面板：同手的射线、抓取延迟、抓着挪和松手记相对变换、附着的设备动了面板不跟着晃、双手缩放手上的面板 |
+| `test/vr-session.test.ts` | 连接、探测、每帧循环、总开关和快捷位键、指、点、抓、缩放、锁、挡游戏按键、圆点、取指尖的日志、求交的两条退路、断开；附着的面板：同手的射线、抓取延迟、抓着挪和松手记相对变换、附着的设备动了面板不跟着晃、双手缩放手上的面板 |
 | `test/vr-main.test.ts` | 组件入口的装配(`mount`)，用假的 `Vr`、`Gpu` 和假的 `ctx`：布局读回来才登记、登记生效着才连接、变回等着时断开并关掉页面、设置(含 `followSpace` 交给连接方式)、重新加载时接着用留下的布局、远程服务 `panels`、发布和存盘、面板目录变了、组件卸载完、断开和再连上 |
 | `test/vrosc-vr-probe.test.ts` | 探测：用原生的连接方式和一个不存在的 DLL，连不上时同一个错误只记一次 |
 | `test/vr-sim.test.ts` | 模拟模式：脚本的收窄、求交、指着一点时手的姿态、PNG 编码、跑脚本 |

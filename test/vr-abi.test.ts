@@ -577,7 +577,7 @@ test('包装：刷新率、显卡、指尖用的属性号和纹理类型；读�
     buf.write(model);
     return model.length + 1;
   });
-  assert.equal(vr.tip(2, 9), null);
+  assert.deepEqual(vr.tip(2, 9), { model, mat: null });
   const [nameCall, componentCall] = taken();
   assert.deepEqual([nameCall?.[0], nameCall?.[1], nameCall?.[2], nameCall?.[4], nameCall?.[5]], [
     'IVRSystem.GetStringTrackedDeviceProperty', 2, enumValues.get('ETrackedDeviceProperty_Prop_RenderModelName_String'), 1024, [0],
@@ -588,11 +588,11 @@ test('包装：刷新率、显卡、指尖用的属性号和纹理类型；读�
     out['mTrackingToComponentLocal'] = { m: POSE };
     return true;
   });
-  assert.equal(vr.tip(2, 9), POSE);
+  assert.deepEqual(vr.tip(2, 9), { model, mat: POSE });
   // 读不到模型名时不取组件
   answers.set('IVRSystem.GetStringTrackedDeviceProperty', 0);
   taken();
-  assert.equal(vr.tip(2, 9), null);
+  assert.deepEqual(vr.tip(2, 9), { model: '', mat: null });
   assert.deepEqual(taken().map(c => c[0]), ['IVRSystem.GetStringTrackedDeviceProperty']);
 });
 

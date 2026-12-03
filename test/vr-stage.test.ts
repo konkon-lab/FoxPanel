@@ -4,9 +4,10 @@ import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { readLayout, type Layout, type PanelRecord, type StoredLayout } from '../components/_shared/panels/layout.ts';
 import { arrange, position, type Mat34 } from '../components/steamvr/src/geometry.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
+import { FAKE_MODEL } from '../components/steamvr/src/fake.ts';
 import { overlayKey } from '../components/steamvr/src/surface.ts';
 import {
-  ACTION, at, BLOCK, CLOCK, connected, DEVICE, HEAD, HUD, info, KB, near, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, turned, WRIST,
+  ACTION, at, BLOCK, CLOCK, connected, DEVICE, HEAD, HUD, info, KB, near, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, TIPS, turned, WRIST,
 } from './vr-helpers.ts';
 
 const WHO: Caller = { component: 'a.other', where: 'process' };
@@ -468,7 +469,7 @@ test('一块面板建纹理失败不影响另一块：出错后歇 1 秒再试�
   rig.gpu.fail('createTexture', '显存不够');
   clock.send(1);
   rig.frame();
-  assert.deepEqual(rig.logs.slice(1), ['vr: a.clock 纹理 400×200', 'warn: panel a.clock: 显存不够']);
+  assert.deepEqual(rig.logs.slice(1), [...TIPS, 'vr: a.clock 纹理 400×200', 'warn: panel a.clock: 显存不够']);
   assert.deepEqual(clock.released, [1]);                    // 出错的帧还给宿主
   assert.deepEqual([rig.session.connected, rig.panel('a.clock').visible, rig.panel('a.kb').visible], [true, true, true]);
   rig.gpu.fail('createTexture', null);
@@ -481,10 +482,10 @@ test('一块面板建纹理失败不影响另一块：出错后歇 1 秒再试�
   clock.send(2);
   rig.aim('left', 'a.clock', 200, 100);
   rig.frame(SECOND - 3);
-  assert.deepEqual([rig.logs.length, clock.released, rig.dot('left').visible], [4, [1], false]);
+  assert.deepEqual([rig.logs.length, clock.released, rig.dot('left').visible], [6, [1], false]);
   rig.away('left');
   rig.frame();                                              // 歇满 1 秒：第 2 次
-  assert.deepEqual([rig.logs.slice(4), clock.released], [['vr: a.clock 纹理 400×200', 'warn: panel a.clock: 显存不够'], [1, 2]]);
+  assert.deepEqual([rig.logs.slice(6), clock.released], [['vr: a.clock 纹理 400×200', 'warn: panel a.clock: 显存不够'], [1, 2]]);
   clock.send(3);
   rig.frame(SECOND);                                        // 第 3 次：停用
   rig.gpu.fail('createTexture', null);
@@ -698,7 +699,7 @@ test('页面没了(被别的显示方接走)：这块面板算关着，悬浮窗
   assert.deepEqual([first.closed, rig.panel().destroyed], [true, false]);
   rig.frame(3);
   assert.deepEqual([rig.panel().destroyed, rig.views(), rig.panels.panels[0]?.error], [true, ['a.kb false false'], undefined]);
-  assert.deepEqual(rig.logs, ['steamvr connected']);
+  assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS]);
   rig.frame(SECOND);
   assert.equal(rig.opened.length, 1);
   rig.tap('quick1');
@@ -816,12 +817,12 @@ test('附着在手上的面板，手柄不在(没开、姿态无效)：悬浮窗
   // 这只手没有设备了
   rig.vr.setRole(ROLE_LEFT, null);
   assert.deepEqual(framed(rig), ['hide']);
-  // 左手换成 5 号设备：重新取指尖，告诉 SteamVR 跟 5 号
+  // 左手换成 5 号设备：重新取指尖(5 号的模型里没有，记一行错误)，告诉 SteamVR 跟 5 号
   rig.vr.setRole(ROLE_LEFT, 5);
   rig.vr.setPose(5, hand);
   assert.deepEqual(framed(rig), ['tip', 'placeOn', 'show']);
   assert.deepEqual([rig.args('placeOn').at(-1)?.[1], o.device, rig.views()], [5, 5, ['a.wrist true true']]);
-  assert.deepEqual([page.paints, rig.logs], [[false, true], ['steamvr connected']]);
+  assert.deepEqual([page.paints, rig.logs], [[false, true], ['steamvr connected', ...TIPS, `error: vr: left controller model ${FAKE_MODEL} has no tip, this hand cannot point`]]);
   rig.session.stop();
 });
 

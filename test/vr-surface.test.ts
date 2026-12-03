@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { GpuLost } from '../components/steamvr/src/api.ts';
 import { check, deviceLost } from '../components/steamvr/src/d3d.ts';
-import { FakeGpu, FakeVr, type Call } from '../components/steamvr/src/fake.ts';
+import { FAKE_MODEL, FakeGpu, FakeVr, type Call } from '../components/steamvr/src/fake.ts';
 import { IDENTITY } from '../components/steamvr/src/geometry.ts';
 import { ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
 import { APP_KEY, overlayKey, Surface } from '../components/steamvr/src/surface.ts';
@@ -60,7 +60,11 @@ test('假 Vr：悬浮窗口的状态、姿态、事件；每次调用都记下�
   assert.deepEqual(pose(3), { valid: true, mat: at(0, 1, 0) });
   assert.deepEqual(pose(4), { valid: false, mat: IDENTITY });
   assert.equal(vr.poses()(3).valid, false);
-  assert.equal(vr.tip(3, 0), null);
+  assert.deepEqual(vr.tip(3, 0), { model: FAKE_MODEL, mat: null });
+  vr.setTip(3, at(0, 0, 0.1));
+  assert.deepEqual(vr.tip(3, 0), { model: FAKE_MODEL, mat: at(0, 0, 0.1) });
+  vr.setModel(3, '');                                                        // 读不到模型名：指尖也没有
+  assert.deepEqual(vr.tip(3, 0), { model: '', mat: null });
   vr.emit(700);
   assert.deepEqual(vr.events(), [700]);
   assert.deepEqual(vr.events(), []);

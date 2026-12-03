@@ -2,11 +2,12 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { readLayout, recordOf, type Layout, type PanelRecord } from '../components/_shared/panels/layout.ts';
+import { FAKE_MODEL } from '../components/steamvr/src/fake.ts';
 import { axis, dotPose, position } from '../components/steamvr/src/geometry.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
 import { squareHit } from '../components/steamvr/src/sim.ts';
 import {
-  ACTION, APP, at, BLOCK, CLOCK, connected, DEVICE, DOT, HUD, K, KB, LEFT, near, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, turned, WRIST,
+  ACTION, APP, at, BLOCK, CLOCK, connected, DEVICE, DOT, HUD, K, KB, LEFT, near, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, TIPS, turned, WRIST,
   type RigOptions, type Side,
 } from './vr-helpers.ts';
 
@@ -91,7 +92,7 @@ test('探测：SteamVR 没在运行时不连，每 5 秒查一次；连着时不
   assert.equal(rig.session.connected, true);
   rig.wait(PROBE * 3);
   assert.equal(rig.connects, 1);
-  assert.deepEqual(rig.logs, ['steamvr connected']);
+  assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS]);
   rig.session.stop();
 });
 
@@ -332,22 +333,51 @@ test('指：一块面板只听先指上来的那只手——另一只手指上�
   rig.session.stop();
 });
 
-test('指：取不到指尖时不算指着，满 1 秒重取', t => {
+test('指：取不到指尖时不算指着，满 1 秒重取；模型里没有指尖记一行错误，重取还是没有不重复记，取到了记模型名', t => {
   const rig = new Rig(t, { list: [KB] });
   rig.prepare = vr => { vr.setTip(DEVICE.left, null); };
   rig.session.start();
   rig.tap('toggle');
   rig.aim('left', 'a.kb', 350, 210);
   const tips = (): number => rig.args('tip').filter(a => a[0] === DEVICE.left).length;
+  const missing = `error: vr: left controller model ${FAKE_MODEL} has no tip, this hand cannot point`;
   rig.frame(98);                                   // 第一帧取过一次，离那时 990 毫秒
   assert.equal(tips(), 1);
   assert.deepEqual(rig.page().events, []);
+  assert.deepEqual(rig.logs, ['steamvr connected', missing, TIPS[1]]);
+  rig.frame();                                     // 满 1 秒：重取，还是没有
+  rig.frame(99);
+  assert.equal(tips(), 2);
+  assert.deepEqual([rig.page().events, rig.dot('left').visible, rig.logs.length], [[], false, 3]);
   rig.vr.setTip(DEVICE.left, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
-  rig.frame();                                     // 满 1 秒
-  assert.equal(tips(), 2);
+  rig.frame();                                     // 又满 1 秒
+  assert.equal(tips(), 3);
   assert.deepEqual(rig.page().events, ['move 350,210']);
+  assert.deepEqual(rig.logs.slice(3), [TIPS[0]]);
   rig.frame(200);
-  assert.equal(tips(), 2);
+  assert.equal(tips(), 3);
+  // 这只手柄没了又回来：重新取指尖，日志和上一次的一样，不再记
+  rig.vr.setRole(ROLE_LEFT, null);
+  rig.frame();
+  rig.vr.setRole(ROLE_LEFT, DEVICE.left);
+  rig.frame();
+  assert.deepEqual([tips(), rig.logs.length], [4, 4]);
+  rig.session.stop();
+});
+
+test('指：读不到手柄的模型名时记一行错误，这只手不算指着；读到以后照常', t => {
+  const rig = new Rig(t, { list: [KB] });
+  rig.prepare = vr => { vr.setModel(DEVICE.left, ''); };
+  rig.session.start();
+  rig.tap('toggle');
+  rig.aim('left', 'a.kb', 350, 210);
+  rig.frame(150);
+  assert.deepEqual([rig.page().events, rig.dot('left').visible], [[], false]);
+  assert.deepEqual(rig.logs, ['steamvr connected', 'error: vr: left controller has no render model name, this hand cannot point', TIPS[1]]);
+  rig.vr.setModel(DEVICE.left, 'other_controller');
+  rig.frame(100);
+  assert.deepEqual([rig.page().events.at(-1), rig.dot('left').visible], ['move 350,210', true]);
+  assert.deepEqual(rig.logs.slice(3), ['vr: left controller model other_controller']);
   rig.session.stop();
 });
 
@@ -760,7 +790,7 @@ test('画面：页面交来的帧贴到这块面板的悬浮窗口上', t => {
   assert.ok(first && second);
   assert.deepEqual([rig.panel('a.kb').texture, rig.panel('a.clock').texture], [first, second]);
   assert.deepEqual([first.frames, [first.width, first.height], second.frames, [second.width, second.height]], [[1001n], [1400, 700], [2001n], [400, 200]]);
-  assert.deepEqual(rig.logs, ['steamvr connected', 'vr: a.kb 纹理 1400×700', 'vr: a.clock 纹理 400×200']);
+  assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS, 'vr: a.kb 纹理 1400×700', 'vr: a.clock 纹理 400×200']);
   rig.session.stop();
 });
 
@@ -820,19 +850,19 @@ test('核对求交：打开时指着的那块面板另外问一次 SteamVR，落
   rig.aim('left', 'a.kb', 350, 210);
   rig.frame(3);
   assert.equal(rig.args('intersect').length, 3);   // 每帧一次，只问指着的那只手
-  assert.deepEqual(rig.logs, ['steamvr connected']);
+  assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS]);
   skew = 1 / 1400;                                 // 差 1 像素：不记
   rig.frame();
-  assert.deepEqual(rig.logs, ['steamvr connected']);
+  assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS]);
   skew = 2 / 1400;
   rig.frame(50);
-  assert.deepEqual(rig.logs.slice(1), ['warn: hit check a.kb: js 350,210 native 352,210']);
+  assert.deepEqual(rig.logs.slice(3), ['warn: hit check a.kb: js 350,210 native 352,210']);
   rig.frame(60);                                   // 过了一秒再记一行
-  assert.equal(rig.logs.length, 3);
+  assert.equal(rig.logs.length, 5);
   skew = 0;
   lift = 1 / 1400;                                 // 上下差 1 像素(v 按边长等于宽度的正方形算)：不记
   rig.wait(1000);
-  assert.equal(rig.logs.length, 3);
+  assert.equal(rig.logs.length, 5);
   lift = 5 / 1400;                                 // v 大 5 像素：落点高 5 像素
   rig.wait(1000);
   assert.equal(rig.logs.at(-1), 'warn: hit check a.kb: js 350,210 native 350,205');
@@ -892,7 +922,7 @@ test('断开：取姿态、更新动作集、读按键出错时记错误日志�
     const rig = keyboard(t);
     rig.vr.fail(method, '读不到');
     rig.frame();
-    assert.deepEqual(rig.logs, ['steamvr connected', 'error: vr: 读不到', 'steamvr disconnected'], method);
+    assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS, 'error: vr: 读不到', 'steamvr disconnected'], method);
     assert.deepEqual([rig.session.connected, rig.vr.closed, rig.gpu.disposed, rig.changed], [false, true, true, 2], method);
     assert.deepEqual([rig.page().painting, rig.page().closed], [false, false], method);
     rig.session.stop();
@@ -906,7 +936,7 @@ test('停止：断开并停掉探测', t => {
   const rig = keyboard(t);
   rig.session.stop();
   assert.equal(rig.session.connected, false);
-  assert.deepEqual(rig.logs, ['steamvr connected', 'steamvr disconnected']);
+  assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS, 'steamvr disconnected']);
   assert.equal(rig.vr.closed, true);
   assert.deepEqual(rig.gpu.live(), []);
   rig.wait(PROBE * 3);
@@ -1269,7 +1299,7 @@ test('求交改用 SteamVR 的、核对求交都只管留在空间里的面板�
     rig.frame(2);
     rig.aim('right', 'a.hud', 100, 50);
     rig.frame(3);
-    assert.deepEqual([rig.page('a.hud').events.at(-1), rig.args('intersect').length, rig.logs], ['move 100,50', 0, ['steamvr connected']], JSON.stringify(hit));
+    assert.deepEqual([rig.page('a.hud').events.at(-1), rig.args('intersect').length, rig.logs], ['move 100,50', 0, ['steamvr connected', ...TIPS]], JSON.stringify(hit));
     rig.session.stop();
     t.mock.restoreAll();
     t.mock.timers.reset();

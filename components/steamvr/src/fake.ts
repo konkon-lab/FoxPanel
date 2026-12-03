@@ -1,7 +1,7 @@
 // 不碰原生库的 Vr 和 Gpu：每一次调用都记下来，悬浮窗口、纹理的状态放在内存里；
 // 头和手的姿态、按键、求交结果、哪个方法出错由外面给。
 
-import { GpuLost, type Button, type Gpu, type Handle, type Hit, type Pose, type Vr } from './api.ts';
+import { GpuLost, type Button, type Gpu, type Handle, type Hit, type Pose, type Tip, type Vr } from './api.ts';
 import { IDENTITY, mul, type Mat34 } from './geometry.ts';
 
 // 一次调用：哪个对象、方法名、参数
@@ -43,6 +43,7 @@ class Recorder<T> {
 
 const NO_DEVICE = 0xffffffff;   // k_unTrackedDeviceIndexInvalid：这只手没有设备
 const DEFAULT_METERS = 1;       // 悬浮窗口没设过宽度时的宽度(米)
+export const FAKE_MODEL = 'fake_controller';   // 没设过模型名的设备的模型名
 
 // 一个悬浮窗口的状态
 export interface FakeOverlay {
@@ -85,6 +86,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
   private readonly stale = new Set<number>();             // 姿态无效但矩阵留着的设备
   private readonly roles = new Map<number, number>();     // 哪只手 → 设备序号
   private readonly tips = new Map<number, Mat34>();       // 设备序号 → 指尖相对手柄的变换
+  private readonly models = new Map<number, string>();    // 设备序号 → 模型名；没设过的是 FAKE_MODEL
   private readonly wanted = new Map<string, boolean>();   // 「动作名 输入源名」→ 按没按着
   private readonly latched = new Map<string, Button>();   // 最近一次 activate 时各按键的状态
   private queue: number[] = [];                           // 待取的事件类型
@@ -118,6 +120,11 @@ export class FakeVr extends Recorder<Vr> implements Vr {
   setTip(device: number, mat: Mat34 | null): void {
     if (mat) this.tips.set(device, mat);
     else this.tips.delete(device);
+  }
+
+  // 设备的模型名；空串 = 读不到
+  setModel(device: number, name: string): void {
+    this.models.set(device, name);
   }
 
   // 动作 action 在输入源 source 上按下或松开(都写路径，如 '/actions/main/in/OverlayGrab'、'/user/hand/left')；下一次 activate 起生效
@@ -296,9 +303,10 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     return b ? { ...b } : { down: false, changed: false };
   }
 
-  tip(index: number, source: Handle): Mat34 | null {
+  tip(index: number, source: Handle): Tip {
     this.note('tip', index, source);
-    return this.tips.get(index) ?? null;
+    const model = this.models.get(index) ?? FAKE_MODEL;
+    return { model, mat: model ? this.tips.get(index) ?? null : null };
   }
 
   register(manifest: string, key: string): void {

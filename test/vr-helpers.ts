@@ -6,7 +6,7 @@ import type { PanelFeed, PanelFrame, PanelInfo, PanelInput, PanelPageState, Pane
 import { DEFAULT_SETTINGS, emptyLayout, type DisplaySettings, type Layout } from '../components/_shared/panels/layout.ts';
 import type { VrBackend } from '../components/steamvr/src/api.ts';
 import { Control } from '../components/steamvr/src/control.ts';
-import { FakeGpu, FakeVr, type Call, type FakeGpuObject, type FakeOverlay } from '../components/steamvr/src/fake.ts';
+import { FAKE_MODEL, FakeGpu, FakeVr, type Call, type FakeGpuObject, type FakeOverlay } from '../components/steamvr/src/fake.ts';
 import { IDENTITY, type Mat34 } from '../components/steamvr/src/geometry.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../components/steamvr/src/openvr.ts';
 import { Session, type HitSettings } from '../components/steamvr/src/session.ts';
@@ -152,6 +152,8 @@ export const ACTION = {
 export const SOURCE = { left: '/user/hand/left', right: '/user/hand/right' } as const;
 export const DEVICE = { left: 1, right: 2 } as const;                 // 两只手的设备序号
 export const ROLE = { left: ROLE_LEFT, right: ROLE_RIGHT } as const;
+// 两只手第一次取到指尖时各记的一行日志
+export const TIPS = [`vr: left controller model ${FAKE_MODEL}`, `vr: right controller model ${FAKE_MODEL}`] as const;
 export const TICK = 10;                       // 刷新率 100 Hz 时一帧的毫秒数
 export const PROBE = 5000;                    // 探测的间隔(ms)
 export const BLOCK = 0x01ffffff;              // 挡住手柄按键时的输入优先级
