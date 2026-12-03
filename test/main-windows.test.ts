@@ -220,9 +220,9 @@ test('主窗口：为安装更新放行之后，关闭方式是询问或托盘�
   assert.deepEqual([r.win.destroyed, r.win.hidden, r.closed.count, FakeTray.count], [true, false, 1, 0]);
 });
 
-const comp = (id: string): CodeComponent => ({ id, kind: 'output', name: id, config: {}, url: `fox://component/${id}/page.js` });
-// 媒体页面的计划：页面代码和它们要用的服务
-const plan = (components: CodeComponent[], services: CodeComponent[] = [], remotes: string[] = []): MediaPlan => ({ kind: 'media', components, services, remotes });
+const comp = (id: string): CodeComponent => ({ id, kind: 'service', name: id, config: {}, url: `fox://component/${id}/media.js` });
+// 媒体页面的计划
+const plan = (components: CodeComponent[], remotes: string[] = []): MediaPlan => ({ kind: 'media', components, remotes });
 
 test('媒体页面：有组件才开(沙箱、窄 preload)，建好后在加载页面之前交给 opened；计划变了重载同一个窗口，不重新登记', () => {
   const wins = fresh();
@@ -236,17 +236,16 @@ test('媒体页面：有组件才开(沙箱、窄 preload)，建好后在加载�
     webPreferences: { preload: 'preload-page.cjs', sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false },
   });
   assert.equal(media.webContents?.id, 101);
-  // 计划没变不动；组件、服务、够得着的远程服务变了都重载
+  // 计划没变不动；组件、够得着的远程服务变了都重载
   media.sync(plan([comp('a.tts')]));
   media.sync(plan([comp('a.tts'), comp('a.asr')]));
-  media.sync(plan([comp('a.tts'), comp('a.asr')], [comp('a.cloud')]));
-  media.sync(plan([comp('a.tts'), comp('a.asr')], [comp('a.cloud')], ['keyboard']));
-  assert.deepEqual(steps.slice(3), ['1 reload', '1 reload', '1 reload']);
-  // 没有要跑页面代码的组件了关掉(只剩服务也关)；又有了开新的窗口，再交给 opened 一次
-  media.sync(plan([], [comp('a.cloud')]));
-  assert.deepEqual([steps.slice(6), media.webContents], [['1 destroyed'], null]);
+  media.sync(plan([comp('a.tts'), comp('a.asr')], ['keyboard']));
+  assert.deepEqual(steps.slice(3), ['1 reload', '1 reload']);
+  // 没有要跑页面代码的组件了关掉；又有了开新的窗口，再交给 opened 一次
+  media.sync(plan([], ['keyboard']));
+  assert.deepEqual([steps.slice(5), media.webContents], [['1 destroyed'], null]);
   media.sync(plan([comp('a.asr')]));
-  assert.deepEqual(steps.slice(7), ['2 new', 'opened 102', `2 load ${MEDIA_URL}`]);
+  assert.deepEqual(steps.slice(6), ['2 new', 'opened 102', `2 load ${MEDIA_URL}`]);
   media.stop();
   assert.equal(wins[1]?.destroyed, true);
 });

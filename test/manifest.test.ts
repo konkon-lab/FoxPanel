@@ -18,10 +18,15 @@ test('缺字段、id 格式、kind 不对都报错', () => {
   assert.equal(r.errors.length, 4);
 });
 
-test('页面类组件缺 page，输出组件缺 main', () => {
+test('页面类组件缺 page；media 入口哪个类别都能写，要是组件包内的相对路径；没有 output、input、translator 这三个类别', () => {
   assert.ok(!parseManifest({ ...base, page: undefined }).ok);
-  assert.ok(!parseManifest({ ...base, kind: 'output', page: undefined }).ok);
-  assert.ok(parseManifest({ ...base, kind: 'output', page: undefined, main: 'main.js' }).ok);
+  const r = parseManifest({ ...base, kind: 'service', page: undefined, main: 'main.js', media: 'media.js', provides: ['output'] });
+  assert.ok(r.ok);
+  assert.equal(r.manifest.media, 'media.js');
+  assert.ok(parseManifest({ ...base, media: 'media.js' }).ok);
+  assert.ok(!('media' in (parseManifest(base) as { manifest: object }).manifest));
+  assert.ok(!parseManifest({ ...base, media: '../media.js' }).ok);
+  for (const kind of ['output', 'input', 'translator']) assert.ok(!parseManifest({ ...base, kind, page: undefined, main: 'main.js' }).ok, kind);
 });
 
 test('没有 shell 这个类别；清单里写的 shell 字段不进清单', () => {
@@ -92,6 +97,22 @@ test('文案按界面语言取，缺的回退', () => {
   assert.equal(textOf('Numpad', 'ko'), 'Numpad');
 });
 
+test('config：选用组件的设置项是 string 加 role: provider，要写 service(服务名)；默认值是空串', () => {
+  const pick = (meta: object): object => section({ provider: { type: 'string', meta: { description: '合成服务', role: 'provider', ...meta } } });
+  const r = parseManifest({ ...base, config: pick({ service: 'synthesizer' }) });
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+  assert.deepEqual(r.manifest.settings, [{ key: 'provider', label: '合成服务', type: 'provider', service: 'synthesizer', default: '' }]);
+  assert.deepEqual(defaultConfig(r.manifest.settings), { provider: '' });
+  // meta.default 写了也不用，和音频设备一样：默认值还是空串
+  const preset = parseManifest({ ...base, config: pick({ service: 'synthesizer', default: 'yanuo.synth' }) });
+  assert.ok(preset.ok, JSON.stringify(!preset.ok && preset.errors));
+  assert.deepEqual(defaultConfig(preset.manifest.settings), { provider: '' });
+  for (const meta of [{}, { service: 5 }, { service: 'Bad Name' }, { service: '' }]) {
+    const x = parseManifest({ ...base, config: pick(meta) });
+    assert.deepEqual(x.ok ? [] : x.errors, ['config.dict.provider 的 role: provider 要有 service(服务名，只用小写字母、数字和 -)'], JSON.stringify(meta));
+  }
+});
+
 test('config：下拉可自填、选项取自表格、表格、音频设备、共用 secret', () => {
   const dict = {
     voice: { type: 'union', list: options('a'), meta: { description: '音色', default: 'my-own', custom: true, optionsFrom: { setting: 'voices', value: 'id', label: 'name' } } },
@@ -100,7 +121,7 @@ test('config：下拉可自填、选项取自表格、表格、音频设备、�
     mic: { type: 'string', meta: { description: '麦克风', role: 'audioInput' } },
     apiKey: { type: 'string', meta: { description: 'Key', role: 'secret', share: 'aliyun-bailian' } },
   };
-  const r = parseManifest({ ...base, kind: 'output', page: undefined, main: 'main.js', config: section(dict) });
+  const r = parseManifest({ ...base, kind: 'service', page: undefined, main: 'main.js', provides: ['output'], config: section(dict) });
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(defaultConfig(r.manifest.settings), { voice: 'my-own', voices: [{ name: 'x', id: 'y' }], out: '', mic: '' });
   const bad = (field: object): void => assert.ok(!parseManifest({ ...base, config: section({ ...dict, f: field }) }).ok, JSON.stringify(field));
@@ -141,7 +162,7 @@ test('config：报错写明位置，一个设置项只报第一处', () => {
   assert.deepEqual(errorsOf({ '1a': { type: 'boolean' } }), ['config.dict.1a 的键要是字母开头的标识符']);
   assert.deepEqual(errorsOf({ a: { type: 'color', meta: { description: 'a' } } }), ['config.dict.a.type 要是 boolean / number / string / union / array']);
   assert.deepEqual(errorsOf({ a: { type: 'number', meta: { description: 'a', default: 1, max: '9' } } }), ['config.dict.a.meta.max 要是数字']);
-  assert.deepEqual(errorsOf({ a: { type: 'string', meta: { description: 'a', role: 'password' } } }), ['config.dict.a.meta.role 要是 secret / audioOutput / audioInput / directory']);
+  assert.deepEqual(errorsOf({ a: { type: 'string', meta: { description: 'a', role: 'password' } } }), ['config.dict.a.meta.role 要是 secret / audioOutput / audioInput / directory / provider']);
   assert.deepEqual(errorsOf({ a: { type: 'string', meta: { description: 'a', role: 'directory' } } }), ['config.dict.a.meta.default 要是字符串']);
   assert.deepEqual(errorsOf({ a: { type: 'union', list: [{ type: 'const', value: 1 }], meta: { description: 'a', default: 'x' } } }), ['config.dict.a.list 每项要是 { type: "const", value: 字符串 }']);
   assert.deepEqual(errorsOf({ a: { type: 'array', meta: { description: 'a' } } }), ['config.dict.a.inner 缺少']);
@@ -182,11 +203,6 @@ test('config：分段按钮(union role radio)和滑块(number role slider，要�
   bad({ ...dict.theme, meta: { ...dict.theme.meta, role: 'tabs' } });
 });
 
-test('翻译类别：要有 main', () => {
-  assert.ok(!parseManifest({ ...base, kind: 'translator', page: undefined }).ok);
-  assert.ok(parseManifest({ ...base, kind: 'translator', page: undefined, main: 'main.js' }).ok);
-});
-
 test('仪表盘卡片：keys 要是 config 里的键；area 默认 left，order 默认 0', () => {
   const cfg = { type: 'object', dict: { target: { type: 'string', meta: { description: '目标', default: 'ja' } } } };
   const ok = parseManifest({ ...base, config: cfg, dashboard: { title: '翻译', keys: ['target'], toggle: '朗读前翻译' } });
@@ -223,7 +239,7 @@ test('布局组件：要在 provides 里写布局名(语言组件在 requires �
   assert.ok(lang.ok);
   assert.deepEqual(lang.manifest.requires, ['full-keys']);
   assert.ok(!SINGLE_KINDS.has('layout'));
-  assert.deepEqual([...SINGLE_KINDS].sort(), ['candidates', 'skin', 'textfield', 'translator']);
+  assert.deepEqual([...SINGLE_KINDS].sort(), ['candidates', 'skin', 'textfield']);
 });
 
 test('服务组件：要声明 provides，服务、主窗口、布局以外的类别不能声明；requires 是服务名数组；window 入口给 window 以外的类别', () => {
@@ -255,7 +271,7 @@ test('uses：会用的远程服务名数组，哪个类别都能写；重复的�
   const r = parseManifest({ ...base, uses: ['keyboard', 'panels', 'keyboard'] });
   assert.ok(r.ok);
   assert.deepEqual([r.manifest.uses, r.manifest.requires], [['keyboard', 'panels'], undefined]);
-  const both = parseManifest({ ...base, kind: 'input', page: undefined, main: 'main.js', requires: ['usage'], uses: ['keyboard', 'usage'] });
+  const both = parseManifest({ ...base, kind: 'service', page: undefined, main: 'main.js', provides: ['dictation'], requires: ['usage'], uses: ['keyboard', 'usage'] });
   assert.ok(both.ok);
   assert.deepEqual([both.manifest.requires, both.manifest.uses], [['usage'], ['keyboard', 'usage']]);
   const none = parseManifest({ ...base, uses: [] });

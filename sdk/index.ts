@@ -4,19 +4,29 @@
 // 服务组件用 ctx.provide(名字, 对象) 提供服务，名字写进清单的 provides；用它的组件在清单写 requires、在插件写 inject。
 // 跨进程、跨页面用的服务走远程服务(ctx.relay)：提供方是主进程组件，名字同样写进清单的 provides；
 // 页面里的组件要用，清单的 requires(必须有)或 uses(没有也能工作)里要有这个名字。
-// 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面里的 kb 服务)在 keyboard.ts，这里一并导出。
+// 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面里的 kb 服务，和它定的 output、dictation、translation 三个远程服务)在 keyboard.ts，语音合成组件定的 synthesizer 在 speech.ts，
+// 翻译组件定的 translator 在 translation.ts，语音输入组件定的 recognizer 在 dictation.ts，这里一并导出。
 
 import type { Context } from 'cordis';
-import type { KbEvents, KbService, KeyboardCalls, KeyboardState } from './keyboard.ts';
+import type { RecognizerCalls, RecognizerState } from './dictation.ts';
+import type {
+  DictationCalls, DictationState, KbEvents, KbService, KeyboardCalls, KeyboardState, OutputCalls, OutputState, TranslationCalls, TranslationState,
+} from './keyboard.ts';
+import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
+import type { TranslatorCalls, TranslatorState } from './translation.ts';
 import type { ComponentKind, Manifest, PanelAnchor, SettingDef, Text } from '../src/shared/manifest.ts';
 import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem } from '../src/shared/types.ts';
-import type { AppInfo, OutputPayload, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+import type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 
 export type {
-  CandidateItem, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls, KeyboardSettings, KeyboardState, KeyCode, Labels, PackMode, UiLang,
+  CandidateItem, DictationCalls, DictationState, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls, KeyboardSettings, KeyboardState, KeyCode, Labels,
+  OutputCalls, OutputPayload, OutputState, PackMode, TranslationCalls, TranslationState, UiLang,
 } from './keyboard.ts';
+export type { SynthesizedAudio, SynthesizerCalls, SynthesizerState } from './speech.ts';
+export type { TranslatorCalls, TranslatorState } from './translation.ts';
+export type { RecognizerCalls, RecognizerState } from './dictation.ts';
 export type { Text } from '../src/shared/manifest.ts';
-export type { AppInfo, OutputPayload, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Caller, CloseAction, ComponentFeature, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPackage, MarketSettings, NpmOp, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
 export type { ComponentKind, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelSpawn, SettingDef } from '../src/shared/manifest.ts';
@@ -45,6 +55,12 @@ export interface BusService {
 export interface RemoteMap {
   keyboard: { state: KeyboardState; calls: KeyboardCalls };
   panels: { state: PanelsState; calls: PanelsCalls };
+  output: { state: OutputState; calls: OutputCalls };
+  dictation: { state: DictationState; calls: DictationCalls };
+  translation: { state: TranslationState; calls: TranslationCalls };
+  synthesizer: { state: SynthesizerState; calls: SynthesizerCalls };
+  translator: { state: TranslatorState; calls: TranslatorCalls };
+  recognizer: { state: RecognizerState; calls: RecognizerCalls };
 }
 
 // 一个方法的参数和结果(结果是 promise 时取它给出的值)
@@ -53,14 +69,35 @@ type CallResult<F> = F extends (...args: never[]) => infer R ? Awaited<R> : neve
 
 // 用一个远程服务：读它的状态、调它的方法。S 是状态，M 是方法表。
 // 方法名由字母、数字、下划线、$ 组成，不以数字开头，最长 64 个字符；参数是普通数据(普通对象、数组、基本类型、BigInt、二进制缓冲和它的视图)，
-// 存成 JSON 不超过 64 KB(二进制按字节数算)。不合格的调用宿主不转给提供方
+// 存成 JSON 不超过 64 KB(二进制按字节数算)。不合格的调用宿主不转给提供方。结果按结构化克隆原样交回，宿主不看内容、不限大小
 export interface Remote<S, M> {
   readonly state: Readonly<S> | null;             // 没有提供者、或它还没发布过时为 null；页面里是响应式的(Vue)
-  watch(fn: (state: Readonly<S> | null) => void): () => void;   // 状态变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  // 等结果：方法名或参数不合格、没有提供者、方法不存在、提供方出错或停了、15 秒没回时失败
+  readonly provider: string | null;               // 生效的提供方的组件 id，没有生效的提供方时为 null；页面里是响应式的(Vue)
+  // 生效的提供方发布了状态、或生效的提供方换了时回调(登记时不调)：每次发布各回调一次，按发布的先后，内容和上一份一样的也回调。
+  // 返回取消函数，组件卸载时自动取消
+  watch(fn: (state: Readonly<S> | null) => void): () => void;
+  // 等结果：方法名或参数不合格、没有提供者、方法不存在、提供方出错或停了、生效的提供方换了、等够了时间(默认 15 秒，见 RemoteOptions)没回时失败
   call<K extends keyof M>(method: K, ...args: CallArgs<M[K]>): Promise<CallResult<M[K]>>;
   // 不等结果：交给宿主就返回，同一个组件进程或页面发的按先后送到提供方；交不出去(没有提供者、方法名或参数不合格)时丢掉
   tell<K extends keyof M>(method: K, ...args: CallArgs<M[K]>): void;
+}
+
+// 远程服务的一个提供方：组件 id 和它发布的状态(还没发布过时为 null)
+export interface Provided<S> {
+  readonly component: string;
+  readonly state: Readonly<S> | null;
+}
+
+// 用一个远程服务的全部提供方(同一个名字由几个组件各自实现、同时都在用的服务)：读名单和各自的状态，指定组件调它的方法；
+// 排在后面(没生效)的提供方只有这样才调得到。方法名和参数的要求同 Remote；component 不在名单里时等结果的调用失败、不等结果的丢掉。
+// 等结果的调用在那个提供方撤掉登记或再登记、它的组件关了或停了、等够了时间没回时失败；生效的提供方换了不影响它
+export interface RemoteEvery<S, M> {
+  readonly list: readonly Provided<S>[];          // 登记了的提供方，按组件顺序；宿主告诉之前是空的
+  // 名单变了、或哪个提供方发布了状态时回调(登记时不调)：每次发布各回调一次，按发布的先后，内容和上一份一样的也回调；
+  // 别的提供方发布时同一份状态会跟着名单再来一次。返回取消函数，组件卸载时自动取消
+  watch(fn: (list: readonly Provided<S>[]) => void): () => void;
+  call<K extends keyof M>(component: string, method: K, ...args: CallArgs<M[K]>): Promise<CallResult<M[K]>>;
+  tell<K extends keyof M>(component: string, method: K, ...args: CallArgs<M[K]>): void;
 }
 
 // 提供方的实现：一个普通对象，方法是它自己的属性；第一个参数是宿主填的调用者，其余参数按 unknown 收、自己收窄
@@ -68,17 +105,31 @@ export type Served<M> = { [K in keyof M]: (caller: Caller, ...args: unknown[]) =
 
 // 提供方手里的把手
 export interface Serving<S> {
-  // 这个登记生效着：调用交给它，它发布的状态订阅方看得到。同名的提供者里排在后面等着时、宿主还没告诉时、撤掉之后为 false
+  // 这个登记生效着：本组件是同名的提供者(开着、清单 provides 里有这个名字的组件)里组件顺序最前的那个。
+  // 生效的登记发布的状态 use 的订阅方看得到，没指定提供方的调用都交给它；别的组件用没用 every 订阅不影响它。
+  // 等着时(排在后面)、宿主还没告诉时、撤掉之后为 false；等着的登记只收得到用 every 的组件指定给它的调用
   readonly active: boolean;
   watch(fn: (active: boolean) => void): () => void;   // 生效没有变了回调(登记时不调)；返回取消函数，撤掉或组件卸载时自动取消
-  publish(state: S): void;                        // 发布状态(整份)：发给订阅了的组件进程和页面；等着的时候发布的，生效时订阅方收到最近的一份
+  // 发布状态(整份)：生效时发给 use 的订阅方，等着的时候发布的在生效时订阅方收到最近的一份；用 every 的组件在名单里随时看得到。
+  // 发到订阅方的每次发布，订阅方的 watch 各回调一次，按发布的先后；宿主不合并、不比较内容
+  publish(state: S): void;
   close(): void;                                  // 撤掉；组件卸载时自动撤掉
 }
 
+// 取一个远程服务的把手时的选项
+export interface RemoteOptions {
+  // 这个把手发的等结果的调用(call)等多久(毫秒)：宿主夹在 15 秒到 60 秒之间，不写时 15 秒
+  waitMs?: number;
+}
+
 export interface RelayService {
-  use<N extends keyof RemoteMap>(name: N): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调，清单的 provides 里要有 name。同名的提供者有几个开着时，组件顺序最前的那个生效，其余的等它停了才接上；
-  // 自己生效没有从返回的把手上看(active、watch)
+  // 用生效的那个提供方。options 只在主进程组件里起作用，页面里的组件给了也不看(页面发的调用都等 15 秒)。
+  // 同一个组件对同一个名字再取一次时，后一次给的 waitMs 对这个名字起作用，没给时沿用之前给的
+  use<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
+  // 只有主进程组件能调(页面里调会抛出异常)：这个名字的全部提供方。options 同 use，和 use 的把手各记各的
+  every<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): RemoteEvery<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
+  // 只有主进程组件能调，清单的 provides 里要有 name。同名的提供者有几个开着时，组件顺序最前的那个生效，其余的等着：
+  // 排最前的那个关了、停用了、顺序换了才接上，它开着但没登记(加载出错、还没加载完)时不顶上。自己生效没有从返回的把手上看(active、watch)
   serve<N extends keyof RemoteMap>(name: N, impl: Served<RemoteMap[N]['calls']>): Serving<RemoteMap[N]['state']>;
 }
 
@@ -238,7 +289,7 @@ export interface PanelPageService {
   hide(): void;
 }
 
-// 媒体页面里的组件(输出、输入源、翻译的页面部分)只有 id、config、storage、bus、log、relay
+// 媒体页面里的组件(清单写了 media 入口的)只有 id、config、storage、bus、log、relay
 export interface PageServices {
   id: string;                // 本组件 id
   panel: PanelPageService;
@@ -258,43 +309,12 @@ export type PageContext = Context & PageServices;
 
 // ---------- 主进程组件 ----------
 
-export interface Output {
-  send(p: OutputPayload): void | Promise<void>; // 发送
-  live?: boolean;                               // 也收自动送出和 PIN 的实时内容
-  typing?(on: boolean): void;                   // 「正在输入」
-  clear?(): void;                               // 清除显示的内容
-}
-
-export interface OutputService {
-  register(output: Output): void;               // 组件卸载时自动注销
-  send(p: OutputPayload, live: boolean): Promise<string[]>;   // 发给开着的输出(live = 只发给收实时内容的)，返回收到的组件 id
-  typing(on: boolean): void;                    // 让能显示的输出显示 / 收起「正在输入」
-  clear(): void;                                // 清除各输出显示的内容
-}
-
-export interface Input {
-  start(): void;                                // 听写按钮按下
-  stop(): void;                                 // 再按一次
-}
-
-export interface InputService {
-  register(input: Input): void;                 // 接管听写按钮；组件卸载时自动注销
-  dictate(on: boolean): void;                   // 开 / 关听写：交给组件顺序最前的输入源
-}
-
-// 翻译：返回译文；出错时抛出异常(宿主用原文)
-export type Translator = (text: string) => string | Promise<string>;
-
-export interface TranslatorService {
-  register(translator: Translator): void;       // 翻译组件(kind: translator)注册
-  translate(text: string): Promise<string>;     // 交给翻译组件；没有时原样返回，出错时抛出异常
-}
-
 // 应用信息和对应用的操作
 export interface AppService {
   readonly info: AppInfo;                       // 最新的一份
   watch(fn: (info: AppInfo) => void): () => void;   // 变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  setOn(id: string, on: boolean): void;         // 开关一个装着的输出组件(和组件页的开关是同一个改动)；别的组件不归这里开关
+  // 开关一个装着的组件：只动这一个，它必需的服务、它选用的组件不连带打开。只能开关提供了本组件清单 requires、uses 里写的服务的组件，别的不归这里开关
+  setOn(id: string, on: boolean): void;
   clipboard: { read(): Promise<string>; write(text: string): void };   // 系统剪贴板的文字；读不了时为空串
 }
 
@@ -377,9 +397,6 @@ export interface MainServices {
   panels: PanelsHostService;
   relay: RelayService;
   app: AppService;
-  output: OutputService;
-  input: InputService;
-  translator: TranslatorService;
   usage: UsageService;                          // 组件提供，见上
   status: StatusService;
   logs: LogsService;

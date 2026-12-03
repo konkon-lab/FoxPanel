@@ -94,11 +94,14 @@ export interface ComponentRow {
   bugs?: string;
   provides?: string[];                      // 服务组件提供的服务
   requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
+  picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
+  // 待命的远程服务名：这个组件登记了、没生效，同名的提供者里排最前的那个登记着在生效，并且有组件进程或页面订阅着这个名字的状态(use)
+  standby?: string[];
   features?: ComponentFeature[];            // 正在提供的功能(按运行状态)
 }
 
-// 组件正在提供的功能：发送目标、听写、翻译、一块面板，或者键盘上的一块(侧栏页、输入法语言等)
-export type ComponentFeature = 'output' | 'dictation' | 'translation' | 'panel' | 'candidates' | 'textfield' | 'layout' | 'skin' | 'sidepage' | 'sidebutton' | 'lang';
+// 组件正在提供的功能：一块面板，或者键盘上的一块(侧栏页、输入法语言等)
+export type ComponentFeature = 'panel' | 'candidates' | 'textfield' | 'layout' | 'skin' | 'sidepage' | 'sidebutton' | 'lang';
 
 // 清单有误、不能加载的组件文件夹
 export interface BrokenComponent {
@@ -259,11 +262,10 @@ export interface PanelPlan {
   preview: boolean;                  // 页面显示在普通窗口里
 }
 
-// 媒体页面要加载的东西：输出、输入源、翻译组件的页面代码，和它们要用的服务里有页面入口的提供者
+// 媒体页面要加载的东西：清单写了 media 入口的组件的那份代码
 export interface MediaPlan {
   kind: 'media';
   components: CodeComponent[];
-  services: CodeComponent[];
   remotes: string[];                 // 这一页够得着的远程服务名
 }
 
@@ -397,7 +399,8 @@ export interface PageApi {
   onBus(fn: (channel: string, data: unknown) => void): void;
   logWrite(source: string, text: string, level?: LogLevel): void;   // source 要是这一页加载的组件
   relayUse(name: string, on: boolean): Promise<void>;   // 订阅 / 退订一个远程服务的状态；当前状态和之后的变化都经 onRelay 送来
-  onRelay(fn: (name: string, state: unknown) => void): void;   // state 为 null = 没有提供者
+  // state 是生效的提供方的状态(没有提供方、它还没发布过时 null)，provider 是它的组件 id(没有生效的提供方时 null)
+  onRelay(fn: (name: string, state: unknown, provider: string | null) => void): void;
   // 调远程服务的一个方法。wait 为 true 时等结果；false 时交给核心就返回
   relayCall(name: string, method: string, args: unknown[], wait: boolean): Promise<unknown>;
 }

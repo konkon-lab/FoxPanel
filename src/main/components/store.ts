@@ -6,12 +6,12 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isComponentId, MEDIA_KINDS, parseManifest, PART_KINDS, SINGLE_KINDS, type ComponentKind, type Manifest } from '../../shared/manifest.ts';
+import { isComponentId, parseManifest, PART_KINDS, SINGLE_KINDS, type ComponentKind, type Manifest } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
 import type { HostsComponent } from './hosts.ts';
-import { configOf, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
+import { configOf, isPick, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
 
 export interface Installed {
   dir: string;
@@ -77,9 +77,9 @@ function hasLua(dir: string, only?: readonly string[]): boolean {
   return false;
 }
 
-// 带代码：有页面入口、面板入口、主窗口入口、主进程入口，或包里有 Lua 脚本；only = 包里只有最外层的这些文件和文件夹(打包脚本用)
+// 带代码：有页面入口、媒体页面入口、面板入口、主窗口入口、主进程入口，或包里有 Lua 脚本；only = 包里只有最外层的这些文件和文件夹(打包脚本用)
 export const hasCode = (m: Manifest, dir: string, only?: readonly string[]): boolean =>
-  m.page !== undefined || m.panel !== undefined || m.window !== undefined || m.main !== undefined || hasLua(dir, only);
+  m.page !== undefined || m.media !== undefined || m.panel !== undefined || m.window !== undefined || m.main !== undefined || hasLua(dir, only);
 
 // 页面要加载的一个组件里和入口无关的部分
 const pageEntry = (m: Manifest, s: ComponentSettings): Pick<CodeComponent, 'id' | 'kind' | 'name' | 'config'> =>
@@ -113,6 +113,11 @@ export class ComponentStore {
   // 装着的组件(不含只在这次运行加载的)
   get all(): readonly Installed[] {
     return this.list.filter(c => !c.extra);
+  }
+
+  // 装着的组件，加上只在这次运行加载的
+  get loaded(): readonly Installed[] {
+    return this.list;
   }
 
   // 按设置顺序排；只在这次运行加载的排在最前
@@ -242,6 +247,18 @@ export class ComponentStore {
     });
   }
 
+  // 一个组件选用的组件：清单里每个 provider 设置项一条，服务名、选中的组件 id(没选、值不是能选的组件(见 isPick)时为 null)、
+  // 它是否在用；config = 这个组件的设置，active = 在用的组件 id
+  private picks(m: Manifest, config: Readonly<Record<string, unknown>>, active: ReadonlySet<string>): { name: string; id: string | null; on: boolean }[] {
+    return m.settings.flatMap(d => {
+      if (d.type !== 'provider') return [];
+      const id = String(config[d.key] ?? '');
+      const c = this.byId.get(id);
+      const chosen = c !== undefined && isPick(c, d.service, m.id);
+      return [{ name: d.service, id: chosen ? id : null, on: chosen && active.has(id) }];
+    });
+  }
+
   // 远程服务 name 的提供者：开着的组件里清单 provides 有这个名字的，按设置顺序；排最前的那个生效
   providers(name: string, s: ComponentSettings): string[] {
     return this.active(s).filter(c => c.manifest.provides?.includes(name)).map(c => c.manifest.id);
@@ -358,13 +375,10 @@ export class ComponentStore {
     });
   }
 
-  // 媒体页面要加载的东西：开着的输出、输入源、翻译组件里有 page 入口的，和它们要用的服务里有页面入口的提供者
+  // 媒体页面要加载的东西：开着的组件里有 media 入口的，按组件顺序
   mediaPlan(s: ComponentSettings): MediaPlan {
-    const active = this.active(s);
-    const users = active.filter(c => MEDIA_KINDS.has(c.manifest.kind) && c.manifest.page !== undefined);
-    const components = users.flatMap(c => (c.manifest.page ? [codeEntry(c, c.manifest.page, s)] : []));
-    const services = this.pageServices(users, active, s);
-    return { kind: 'media', components, services, remotes: this.remotesOf([...components, ...services].map(c => c.id)) };
+    const components = this.active(s).flatMap(c => (c.manifest.media ? [codeEntry(c, c.manifest.media, s)] : []));
+    return { kind: 'media', components, remotes: this.remotesOf(components.map(c => c.id)) };
   }
 
   // 主窗口要加载的代码：开着的 window 组件的 page，其他组件的 window 入口(提供服务、往主窗口的插槽放内容)
@@ -396,6 +410,8 @@ export class ComponentStore {
       if (m.bugs) row.bugs = m.bugs;
       if (m.provides) row.provides = m.provides;
       if (m.requires) row.requires = this.services(m, s, active);
+      const picks = this.picks(m, row.config, active);
+      if (picks.length) row.picks = picks;
       return row;
     });
   }
@@ -422,7 +438,7 @@ export class ComponentStore {
       const r = ComponentStore.load(root, false);
       if (!r.ok) throw new Error(r.errors.join('；'));
       const m = r.item.manifest;
-      for (const [k, p] of [['page', m.page], ['panel.page', m.panel?.page], ['window', m.window], ['main', m.main], ['icon', m.icon], ['skin', m.skin]] as const) {
+      for (const [k, p] of [['page', m.page], ['media', m.media], ['panel.page', m.panel?.page], ['window', m.window], ['main', m.main], ['icon', m.icon], ['skin', m.skin]] as const) {
         if (p !== undefined && !fs.existsSync(path.join(root, p))) throw new Error(`${k} 指向的 ${p} 不在包里`);
       }
       const old = ComponentStore.read(path.join(this.deps.dir, m.id));

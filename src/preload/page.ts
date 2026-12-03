@@ -22,7 +22,7 @@ const fox: PageApi = {
   onBus: fn => { ipcRenderer.on(PAGE_IPC.busEvent, (_e, channel: string, data: unknown) => fn(channel, data)); },
   logWrite: (source, text, level) => ipcRenderer.send(PAGE_IPC.logWrite, source, text, level),
   relayUse: (name, on) => ipcRenderer.invoke(PAGE_IPC.relayUse, name, on) as Promise<void>,
-  onRelay: fn => { ipcRenderer.on(PAGE_IPC.relayEvent, (_e, name: string, state: unknown) => fn(name, state)); },
+  onRelay: fn => { ipcRenderer.on(PAGE_IPC.relayEvent, (_e, name: string, state: unknown, provider: string | null) => fn(name, state, provider)); },
   relayCall: (name, method, args, wait) => ipcRenderer.invoke(PAGE_IPC.relayCall, name, method, args, wait) as Promise<unknown>,
 };
 

@@ -4,12 +4,9 @@
 import { Context, type Fiber, type Plugin } from 'cordis';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import type {
-  AppService, Input, InputService, LogEntry, LogsService, Output, OutputService, PanelFeed, PanelFrame, PanelsHostService,
-  RelayService, Serving, StatusService, Translator, TranslatorService,
-} from '@konkon-lab/foxpanel-sdk';
-import { createBus, relayOver, storageOver, WAIT_LOG_MS, waitingFor, waitingText, type RemoteCore } from '../shared/component-services.ts';
-import type { AppInfo, FromProcess, HostComponent, PanelPageState, ToProcess } from '../shared/host-protocol.ts';
+import type { AppService, LogEntry, LogsService, PanelFeed, PanelFrame, PanelsHostService, RelayService, RemoteOptions, Serving, StatusService } from '@konkon-lab/foxpanel-sdk';
+import { createBus, relayOver, storageOver, WAIT_LOG_MS, waitingFor, waitingText, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
+import type { AppInfo, FromProcess, HostComponent, PanelPageState, RelayProvider, ToProcess } from '../shared/host-protocol.ts';
 import { LOG_KEEP, type Caller, type PanelInfo } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 import { handles } from './handles.ts';
@@ -18,17 +15,12 @@ import { Owned } from './owned.ts';
 const port = process.parentPort;
 const post = (m: FromProcess): void => port.postMessage(m);
 
-let appInfo: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', components: [], outputs: [], inputs: [], canDictate: false };   // 宿主推来的应用信息(load 消息到之前是空的)
+let appInfo: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', components: [] };   // 宿主推来的应用信息(load 消息到之前是空的)
 const appListeners = new Set<{ id: string; fn: (info: AppInfo) => void }>();   // 应用信息变了要叫的回调，id 是登记它的组件
 let panelList: readonly PanelInfo[] = [];   // 宿主推来的面板目录
 const panelListeners = new Set<{ id: string; fn: (list: readonly PanelInfo[]) => void }>();   // 面板目录变了要叫的回调，id 是登记它的组件
 let dataDir = '';
 let appDir = '';
-let order: string[] = [];                    // 组件列表里的 id，按组件顺序
-const outputs = new Map<string, Output>();   // 组件 id → 注册的输出
-const inputs = new Map<string, Input>();     // 组件 id → 注册的听写
-let dictating: { id: string; input: Input } | null = null;   // 正在听写的输入源
-let translator: { id: string; fn: Translator } | null = null;
 const logLines: LogEntry[] = [];   // 宿主转来的日志行(最近 LOG_KEEP 行)，留着补发给新监听
 const logListeners = new Set<(line: LogEntry) => void>();
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();   // 等宿主回复的请求
@@ -49,16 +41,6 @@ function guard(id: string, what: string, fn: () => unknown): void {
   } catch (e) {
     logError(id, what, e);
   }
-}
-
-// 把注册的输出、听写(按组件顺序)、翻译告诉宿主
-function announce(): void {
-  post({
-    t: 'outputs',
-    outputs: [...outputs].map(([id, o]) => ({ id, live: o.live === true, typing: typeof o.typing === 'function' })),
-    inputs: order.filter(id => inputs.has(id)),
-    translator: translator !== null,
-  });
 }
 
 // 发一条要宿主回复(reply)的消息
@@ -84,43 +66,7 @@ function shareModules(shared: Record<string, string>): void {
 
 // 以下是各组件自己的服务：id 是组件 id，owner 记下卸载时要放掉的东西
 
-// 输出：登记自己；发送、「正在输入」、清除经宿主交给登记了输出的各进程
-const outputFor = (id: string, owner: Owned): OutputService => ({
-  register(o) {
-    outputs.set(id, o);
-    owner.add(() => { if (outputs.get(id) === o) outputs.delete(id); });
-    announce();
-  },
-  send: (payload, live) => ask(req => ({ t: 'outSend', req, payload, live: live === true })) as Promise<string[]>,
-  typing: on => post({ t: 'outTyping', on: on === true }),
-  clear: () => post({ t: 'outClear' }),
-});
-
-// 听写：登记自己；开关听写经宿主交给组件顺序最前的输入源
-const inputFor = (id: string, owner: Owned): InputService => ({
-  register(i) {
-    inputs.set(id, i);
-    owner.add(() => {
-      if (inputs.get(id) === i) inputs.delete(id);
-      if (dictating?.input === i) dictating = null;
-    });
-    announce();
-  },
-  dictate: on => post({ t: 'inDictate', on: on === true }),
-});
-
-// 翻译：登记自己；翻译一句经宿主交给登记了的翻译组件
-const translatorFor = (id: string, owner: Owned): TranslatorService => ({
-  register(fn) {
-    const mine = { id, fn };
-    translator = mine;
-    owner.add(() => { if (translator === mine) translator = null; });
-    announce();
-  },
-  translate: text => ask(req => ({ t: 'trAsk', req, text: String(text) })) as Promise<string>,
-});
-
-// 应用信息和对应用的操作：开关输出组件、系统剪贴板
+// 应用信息和对应用的操作：开关一个组件(能开关哪些由宿主定)、系统剪贴板
 const appFor = (id: string, owner: Owned): AppService => ({
   get info() { return appInfo; },
   watch(fn) {
@@ -128,21 +74,31 @@ const appFor = (id: string, owner: Owned): AppService => ({
     appListeners.add(mine);
     return owner.add(() => appListeners.delete(mine));
   },
-  setOn: (target, on) => post({ t: 'setOn', id: String(target), on: on === true }),
+  setOn: (target, on) => post({ t: 'setOn', component: id, id: String(target), on: on === true }),
   clipboard: {
     read: () => ask(req => ({ t: 'clipRead', req })) as Promise<string>,
     write: text => post({ t: 'clipWrite', text: String(text) }),
   },
 });
 
-// 远程服务(使用侧)：本进程订阅了的一个名字。state 是宿主发来的最新状态，watchers 是状态变了要叫的回调(id 是登记它的组件)，
-// users 是在用它的组件数
+// 远程服务(使用侧)：本进程订阅了的一个名字。state 是宿主发来的最新状态，provider 是宿主发来的生效提供方的组件 id(没有时 null)，
+// watchers 是宿主发来这两样时要叫的回调(id 是登记它的组件)，users 是在用它的组件数
 interface RemoteEntry {
   state: unknown;
+  provider: string | null;
   watchers: Set<{ id: string; fn: (state: unknown) => void }>;
   users: number;
 }
 const remotes = new Map<string, RemoteEntry>();
+
+// 远程服务(使用侧)：本进程订阅了全部提供方的一个名字。list 是宿主发来的最新名单，watchers 是名单变了要叫的回调(id 是登记它的组件)，
+// users 是在用它的组件数
+interface EveryEntry {
+  list: readonly RelayProvider[];
+  watchers: Set<{ id: string; fn: (list: readonly RelayProvider[]) => void }>;
+  users: number;
+}
+const everies = new Map<string, EveryEntry>();
 
 // 远程服务(提供侧)：本进程里组件的一个登记。impl 是实现，active 是宿主说的生效没有(没说之前为假)，
 // watchers 是生效没有变了要叫的回调
@@ -160,7 +116,7 @@ const servedKey = (name: string, id: string): string => `${name}\n${id}`;
 function subscribe(name: string): RemoteEntry {
   let entry = remotes.get(name);
   if (!entry) {
-    remotes.set(name, entry = { state: null, watchers: new Set(), users: 0 });
+    remotes.set(name, entry = { state: null, provider: null, watchers: new Set(), users: 0 });
     post({ t: 'rvUse', name, on: true });
   }
   entry.users++;
@@ -174,30 +130,100 @@ function unsubscribe(name: string, entry: RemoteEntry): void {
   post({ t: 'rvUse', name, on: false });
 }
 
-// 组件的 ctx.relay：use 读状态、发调用(调用带上组件 id，宿主核对后填成调用者)；serve 登记成提供方，
-// 把手上读得到这个登记生效没有
+// 一个组件开始用 name 的全部提供方：本进程第一个用的向宿主订阅
+function subscribeEvery(name: string): EveryEntry {
+  let entry = everies.get(name);
+  if (!entry) {
+    everies.set(name, entry = { list: [], watchers: new Set(), users: 0 });
+    post({ t: 'rvEvery', name, on: true });
+  }
+  entry.users++;
+  return entry;
+}
+
+// 一个组件不用 name 的全部提供方了：本进程没有别的组件在用时向宿主退订
+function unsubscribeEvery(name: string, entry: EveryEntry): void {
+  if (--entry.users > 0) return;
+  if (everies.get(name) === entry) everies.delete(name);
+  post({ t: 'rvEvery', name, on: false });
+}
+
+// 一个组件对一个名字的把手：core 是内核，wait 是组件取把手时给的等待时间(毫秒；没给过为 undefined，宿主按默认的等)
+interface Held<T> {
+  core: T;
+  wait: number | undefined;
+}
+
+// 取把手时给的等待时间：waitMs 是数时记进把手，别的不动
+function keepWait(held: Held<unknown>, options: RemoteOptions | undefined): void {
+  const ms: unknown = options?.waitMs;
+  if (typeof ms === 'number') held.wait = ms;
+}
+
+// 等结果的调用里带的等待时间：把手上没有时不带
+const waitOf = (held: Held<unknown>): { wait?: number } => (held.wait === undefined ? {} : { wait: held.wait });
+
+// 组件的 ctx.relay：use 读状态和生效的提供方、发调用(调用带上组件 id，宿主核对后填成调用者)；every 读全部提供方的名单、指定组件发调用；
+// serve 登记成提供方，把手上读得到这个登记生效没有。同一个组件对同一个名字再 use、every 一次，用的是同一个内核
 function relayFor(id: string, owner: Owned): RelayService {
-  const mine = new Map<string, RemoteCore>();   // 这个组件用着的远程服务
-  const use = (name: string): RemoteCore => {
+  const mine = new Map<string, Held<RemoteCore>>();   // 这个组件用着的远程服务
+  const mineEvery = new Map<string, Held<EveryCore>>();   // 这个组件用着全部提供方的远程服务
+  const every = (name: string, options?: RemoteOptions): EveryCore => {
+    const had = mineEvery.get(name);
+    if (had) {
+      keepWait(had, options);
+      return had.core;
+    }
+    const entry = subscribeEvery(name);
+    owner.add(() => {
+      mineEvery.delete(name);
+      unsubscribeEvery(name, entry);
+    });
+    const held: Held<EveryCore> = {
+      wait: undefined,
+      core: {
+        list: () => entry.list,
+        watch(fn) {
+          const w = { id, fn };
+          entry.watchers.add(w);
+          return owner.add(() => entry.watchers.delete(w));
+        },
+        call: (to, method, args) => ask(req => ({ t: 'rvCall', component: id, req, name, to, method, args, ...waitOf(held) })),
+        tell: (to, method, args) => post({ t: 'rvCall', component: id, name, to, method, args }),
+      },
+    };
+    keepWait(held, options);
+    mineEvery.set(name, held);
+    return held.core;
+  };
+  const use = (name: string, options?: RemoteOptions): RemoteCore => {
     const had = mine.get(name);
-    if (had) return had;
+    if (had) {
+      keepWait(had, options);
+      return had.core;
+    }
     const entry = subscribe(name);
     owner.add(() => {
       mine.delete(name);
       unsubscribe(name, entry);
     });
-    const core: RemoteCore = {
-      state: () => entry.state,
-      watch(fn) {
-        const w = { id, fn };
-        entry.watchers.add(w);
-        return owner.add(() => entry.watchers.delete(w));
+    const held: Held<RemoteCore> = {
+      wait: undefined,
+      core: {
+        state: () => entry.state,
+        provider: () => entry.provider,
+        watch(fn) {
+          const w = { id, fn };
+          entry.watchers.add(w);
+          return owner.add(() => entry.watchers.delete(w));
+        },
+        call: (method, args) => ask(req => ({ t: 'rvCall', component: id, req, name, method, args, ...waitOf(held) })),
+        tell: (method, args) => post({ t: 'rvCall', component: id, name, method, args }),
       },
-      call: (method, args) => ask(req => ({ t: 'rvCall', component: id, req, name, method, args })),
-      tell: (method, args) => post({ t: 'rvCall', component: id, name, method, args }),
     };
-    mine.set(name, core);
-    return core;
+    keepWait(held, options);
+    mine.set(name, held);
+    return held.core;
   };
   const serve = (name: string, impl: Readonly<Record<string, unknown>>): Serving<unknown> => {
     const key = servedKey(name, id);
@@ -220,7 +246,7 @@ function relayFor(id: string, owner: Owned): RelayService {
       close,
     };
   };
-  return relayOver(use, serve);
+  return relayOver(use, serve, every);
 }
 
 const TELL_LOG_MS = 10_000;                       // 不等结果的调用出错，同一个组件的同一个服务最少隔这么久记一行日志(毫秒)
@@ -387,9 +413,6 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     log,
     storage: storageOver(call => ask(req => ({ t: 'storage', id: c.id, req, call }))),
     bus: mine.bus,
-    output: outputFor(c.id, owned),
-    input: inputFor(c.id, owned),
-    translator: translatorFor(c.id, owned),
     status: statusFor(c.id, owned),
     logs: logsFor(owned),
     panels: panelsFor(c.id, owned),
@@ -430,34 +453,15 @@ async function unload(id: string): Promise<void> {
 
 // 按新的组件列表：变了的和去掉的卸载，新的和变了的按列表顺序加载
 async function sync(list: readonly HostComponent[]): Promise<void> {
-  order = list.map(c => c.id);
   const next = new Map(list.map(c => [c.id, { c, sig: JSON.stringify(c) }] as const));
   for (const [id, entry] of [...loaded]) if (next.get(id)?.sig !== entry.sig) await unload(id);
   for (const { c, sig } of next.values()) if (!loaded.has(c.id)) await load(c, sig);
-  announce();
 }
 
 // 组件列表的改动一个接一个做
 let syncing = Promise.resolve();
 function apply(list: readonly HostComponent[]): void {
   syncing = syncing.then(() => sync(list)).catch((e: unknown) => logError('', 'apply', e));
-}
-
-// 听写：开始时交给组件顺序最前的输入源，停止时交给开始的那个
-function dictate(on: boolean): void {
-  if (!on) {
-    const d = dictating;
-    dictating = null;
-    if (d) guard(d.id, 'dictate', () => d.input.stop());
-    return;
-  }
-  for (const id of order) {
-    const input = inputs.get(id);
-    if (!input) continue;
-    dictating = { id, input };
-    guard(id, 'dictate', () => input.start());
-    return;
-  }
 }
 
 port.on('message', ({ data }: { data: ToProcess }) => {
@@ -473,32 +477,9 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     case 'apply':
       apply(data.components);
       return;
-    case 'send':
-      for (const id of data.to) {
-        const o = outputs.get(id);
-        if (o) guard(id, 'send', () => o.send(data.payload));
-      }
-      return;
-    case 'typing':
-      for (const [id, o] of outputs) if (o.typing) guard(id, 'typing', () => o.typing?.(data.on));
-      return;
-    case 'clear':
-      for (const [id, o] of outputs) if (o.clear) guard(id, 'clear', () => o.clear?.());
-      return;
-    case 'dictate':
-      dictate(data.on);
-      return;
     case 'bus':
       bus.deliver(data.channel, data.data);
       return;
-    case 'translate': {
-      const t = translator;
-      if (!t) return post({ t: 'translated', req: data.req, text: data.text });
-      Promise.resolve().then(() => t.fn(data.text))
-        .then(text => post({ t: 'translated', req: data.req, text: String(text) }))
-        .catch((e: unknown) => post({ t: 'translated', req: data.req, error: errorText(e) }));
-      return;
-    }
     case 'logs':
       receiveLogs(data.lines);
       return;
@@ -544,7 +525,15 @@ port.on('message', ({ data }: { data: ToProcess }) => {
       const entry = remotes.get(data.name);
       if (!entry) return;
       entry.state = data.state ?? null;
+      entry.provider = typeof data.provider === 'string' ? data.provider : null;
       for (const w of [...entry.watchers]) guard(w.id, `relay ${data.name}`, () => w.fn(entry.state));
+      return;
+    }
+    case 'rvList': {
+      const entry = everies.get(data.name);
+      if (!entry) return;
+      entry.list = data.list;
+      for (const w of [...entry.watchers]) guard(w.id, `relay ${data.name}`, () => w.fn(entry.list));
       return;
     }
     case 'rvActive': {

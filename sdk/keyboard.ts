@@ -1,5 +1,6 @@
 // 键盘的约定(预装的输入法组件 yanuo.ime 提供)：远程服务 keyboard 发布的状态和设置、能调的方法、语言包、操作，
-// 和它的页面部分提供的 kb 服务。宿主只转发，不看内容。
+// 和它的页面部分提供的 kb 服务；还有输入法组件定的、由别的组件实现的三个远程服务：output(发送目标)、dictation(语音输入)、translation(翻译)。
+// 宿主只转发，不看内容。
 
 import type { Text } from '../src/shared/manifest.ts';
 import type { Locale } from '../src/shared/types.ts';
@@ -70,10 +71,10 @@ export interface KeyboardState {
   composition: string;         // 输入串(拼音、假名、韩文)，空 = 不在输入中
   compositionCaret: number;    // 输入串里的光标位置(UTF-16)
   candidates: CandidateItem[];
-  dictating: boolean;          // 听写中
-  dictation: string;           // 听写中还没说完的一句
-  canDictate: boolean;         // 有输入源组件接了听写
-  outputs: { id: string; name: Labels; on: boolean }[];   // 装着的输出组件(发送到)，按顺序
+  dictating: boolean;          // 语音输入中
+  dictation: string;           // 语音输入中还没说完的一句
+  canDictate: boolean;         // 语音输入接上了(远程服务 dictation 有提供方)
+  outputs: { id: string; name: Labels; on: boolean }[];   // 装着的发送目标(清单 provides 里有 output 的组件)，按顺序
   settings: KeyboardSettings;
 }
 
@@ -95,9 +96,9 @@ export type KeyboardAction =
   | { kind: 'copy' }
   | { kind: 'clear' }
   | { kind: 'send' }
-  | { kind: 'dictate' }                               // 开 / 关听写
-  | { kind: 'clearOutputs' }                         // 清除各输出上显示的内容(聊天气泡)
-  | { kind: 'output'; id: string; on: boolean }      // 开关一个输出组件
+  | { kind: 'dictate' }                               // 开 / 关语音输入
+  | { kind: 'clearOutputs' }                         // 清除各发送目标上显示的内容(聊天气泡)
+  | { kind: 'output'; id: string; on: boolean }      // 开关一个发送目标的组件
   | { kind: 'lang'; lang: string; mode?: string }    // 切换语言，可同时指定模式
   | { kind: 'settings'; patch: Partial<KeyboardSettings> };
 
@@ -105,14 +106,14 @@ export type KeyboardAction =
 export interface KeyboardCalls {
   act(a: KeyboardAction): void;                   // 按键等操作
   insert(text: string): void;                     // 在光标处插入
-  dictated(text: string, final: boolean): void;   // 听写结果：final = false 只显示，true 插入；只收接了听写的输入源组件发的
-  dictationEnded(): void;                         // 听写在别处停了；只收接了听写的输入源组件发的
+  dictated(text: string, final: boolean): void;   // 识别结果：final = false 只显示，true 插入；只收生效的 dictation 提供方发的
+  dictationEnded(): void;                         // 语音输入在别处停了；只收生效的 dictation 提供方发的
 }
 
 // 输入框空着时在框里无事可做的键：退格和四个方向键
 export type IdleKey = 'Backspace' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
-// 输入法组件往总线频道 yanuo.ime/idle-key 发的通知：输入框空着(没有文字、没有在拼的输入串、没有听写中的字)时按了这些键，
+// 输入法组件往总线频道 yanuo.ime/idle-key 发的通知：输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按了这些键，
 // 别的组件据此在自己那边删字、移动。repeat = 按住连发的；从有字按住删到空的那一次不发，松开再按才发
 export interface IdleKeyNotice {
   key: IdleKey;
@@ -126,11 +127,55 @@ export interface KbService {
   readonly mode: PackMode;                   // 当前语言的模式
   act(a: KeyboardAction): void;
   page(dir: -1 | 1): void;                   // 候选翻页：发出 kb/page，由候选栏处理
-  setOutput(id: string, on: boolean): void;  // 开关一个输出组件(「发送到」)
+  setOutput(id: string, on: boolean): void;  // 开关一个发送目标的组件(「发送到」)
 }
 
 // 输入法组件的页面部分在页面的上下文里发的事件
 export interface KbEvents {
   'kb/change'(state: Readonly<KeyboardState>): void;   // 输入状态变了
   'kb/page'(dir: -1 | 1): void;                        // 候选翻页
+}
+
+// ---------- 输入法组件定的接口：由别的组件实现，输入法组件来用 ----------
+// 实现的组件清单写 provides: ["output"] 等，主进程代码里用 ctx.relay.serve 登记并发布状态(发布了才算接上)。
+// output 可以同时有几个，输入法组件用 ctx.relay.every 都用上；dictation、translation 同名的提供者里组件顺序最前的那个生效。
+// 三个接口都只收主进程组件发的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现要丢掉，translate 按失败回
+
+// 发送的一句
+export interface OutputPayload {
+  text: string;      // 原文
+  spoken: string;    // 译文(没翻译时等于原文)
+  notify: boolean;   // 提示音(VRChat 聊天框)
+}
+
+// 远程服务 output 的状态：这个发送目标能做什么。输入法组件只认值是 true 的项；没发布、发布的不是对象的不算接上，什么都不发给它
+export interface OutputState {
+  live: boolean;     // 也收自动送出和 PIN 的实时内容
+  typing: boolean;   // 能显示「正在输入」
+  clear: boolean;    // 能清除显示的内容
+}
+
+// 远程服务 output 能调的方法
+export interface OutputCalls {
+  send(p: OutputPayload): void;   // 发送
+  typing(on: boolean): void;      // 显示 / 收起「正在输入」；状态里 typing 为 true 的才会被调
+  clear(): void;                  // 清除显示的内容；状态里 clear 为 true 的才会被调
+}
+
+// 远程服务 dictation 的状态：没有内容，发布了就表示语音输入接上了
+export type DictationState = Record<string, never>;
+
+// 远程服务 dictation 能调的方法。识别结果用远程服务 keyboard 的 dictated / insert 交回去，不是按钮停下的用 dictationEnded 告诉。
+// 输入法组件关了、停了时发不出 stop：实现要订阅远程服务 keyboard，它的状态变成 null 时自己停下
+export interface DictationCalls {
+  start(): void;   // 语音输入按钮按下
+  stop(): void;    // 再按一次
+}
+
+// 远程服务 translation 的状态：没有内容，发布了就表示翻译接上了
+export type TranslationState = Record<string, never>;
+
+// 远程服务 translation 能调的方法
+export interface TranslationCalls {
+  translate(text: string): string;   // 返回译文；出错时调用失败，返回的不是文字也按失败算(输入法组件用原文)
 }

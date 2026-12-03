@@ -38,6 +38,7 @@ export type SettingDef =
   | SettingBase & { type: 'tags'; item: 'number' | 'string'; default: (number | string)[]; min?: number; max?: number }   // 数字或文字的列表
   | SettingBase & { type: 'audioOutput' | 'audioInput'; default: '' }                                          // 音频设备 deviceId，空 = 系统默认
   | SettingBase & { type: 'directory'; default: string }                                                     // 数据文件夹里的一个文件夹(相对路径，/ 分隔)
+  | SettingBase & { type: 'provider'; service: string; default: '' }   // 选用一个提供 service 这个服务的组件：值是另一个装着的组件的 id，空 = 没选
   | SettingBase & { type: 'secret'; share?: string };   // share：同名的 secret 几个组件共用一份
 
 // 一节设置：title 没有时第一节叫「基础设置」
@@ -111,7 +112,7 @@ function readNumber(base: SettingBase, meta: Node, at: string, errors: string[])
   return readLimits(out, meta, ['min', 'max', 'step'], at, errors) ? out : null;
 }
 
-// string：文字框；role 为 secret / audioOutput / audioInput / directory 时是密钥、音频设备、文件夹
+// string：文字框；role 为 secret / audioOutput / audioInput / directory / provider 时是密钥、音频设备、文件夹、选用的组件
 function readString(base: SettingBase, meta: Node, at: string, errors: string[]): SettingDef | null {
   const role = meta['role'];
   if (role === 'secret') {
@@ -120,8 +121,13 @@ function readString(base: SettingBase, meta: Node, at: string, errors: string[])
     if (typeof share !== 'string' || !SLUG.test(share)) return fail(errors, `${at}.meta.share 只用小写字母、数字和 -`);
     return { ...base, type: 'secret', share };
   }
+  if (role === 'provider') {
+    const service = meta['service'];
+    if (typeof service !== 'string' || !SLUG.test(service)) return fail(errors, `${at} 的 role: provider 要有 service(服务名，只用小写字母、数字和 -)`);
+    return { ...base, type: 'provider', service, default: '' };
+  }
   if (role === 'audioOutput' || role === 'audioInput') return { ...base, type: role, default: '' };
-  if (role !== undefined && role !== 'directory') return fail(errors, `${at}.meta.role 要是 secret / audioOutput / audioInput / directory`);
+  if (role !== undefined && role !== 'directory') return fail(errors, `${at}.meta.role 要是 secret / audioOutput / audioInput / directory / provider`);
   const def = meta['default'];
   if (typeof def !== 'string') return fail(errors, `${at}.meta.default 要是字符串`);
   return { ...base, type: role === 'directory' ? 'directory' : 'text', default: def };

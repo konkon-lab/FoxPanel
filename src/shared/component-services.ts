@@ -2,8 +2,8 @@
 // 组件进程、面板页面、媒体页面、主窗口共用。
 
 import type { Context, Fiber } from 'cordis';
-import type { BusService, RelayService, Serving, StorageService } from '@konkon-lab/foxpanel-sdk';
-import type { StorageOp } from './host-protocol.ts';
+import type { BusService, RelayService, RemoteOptions, Serving, StorageService } from '@konkon-lab/foxpanel-sdk';
+import type { RelayProvider, StorageOp } from './host-protocol.ts';
 
 // 组件自己的数据：每次读写交给 call(组件进程发消息给宿主，页面走 IPC)
 export function storageOver(call: (op: StorageOp) => Promise<unknown>): StorageService {
@@ -89,21 +89,42 @@ export function createBus(
 // 一个远程服务在使用侧的内核：各运行环境自己订阅状态、发调用(组件进程发消息给宿主，页面走 IPC)
 export interface RemoteCore {
   state(): unknown;                                         // 最新的状态；没有提供者时为 null
-  watch(fn: (state: unknown) => void): () => void;          // 状态变了回调；返回取消函数
+  provider(): string | null;                                // 生效的提供方的组件 id；没有时为 null
+  watch(fn: (state: unknown) => void): () => void;          // 宿主发来状态和生效的提供方时回调；返回取消函数
   call(method: string, args: unknown[]): Promise<unknown>;  // 等结果
   tell(method: string, args: unknown[]): void;              // 不等结果
 }
 
-// 组件的 ctx.relay：use 取这个名字的内核，serve 登记提供方
+// 一个远程服务的全部提供方在使用侧的内核
+export interface EveryCore {
+  list(): readonly RelayProvider[];                                            // 登记了的提供方和各自的状态，按组件顺序
+  watch(fn: (list: readonly RelayProvider[]) => void): () => void;             // 名单或哪个提供方的状态变了回调；返回取消函数
+  call(component: string, method: string, args: unknown[]): Promise<unknown>;  // 交给这个组件的登记，等结果
+  tell(component: string, method: string, args: unknown[]): void;              // 不等结果
+}
+
+// 组件的 ctx.relay：use 取这个名字的内核，every 取这个名字全部提供方的内核，serve 登记提供方；
+// 取把手时的选项原样交给 use、every，用不用由各运行环境定
 export function relayOver(
-  use: (name: string) => RemoteCore,
+  use: (name: string, options?: RemoteOptions) => RemoteCore,
   serve: (name: string, impl: Readonly<Record<string, unknown>>) => Serving<unknown>,
+  every: (name: string, options?: RemoteOptions) => EveryCore,
 ): RelayService {
   return {
-    use(name) {
-      const core = use(name);
+    every(name, options) {
+      const core = every(name, options);
+      return {
+        get list() { return core.list() as never; },
+        watch: fn => core.watch(fn as (list: readonly RelayProvider[]) => void),
+        call: (component, method, ...args) => core.call(String(component), String(method), args as unknown[]) as Promise<never>,
+        tell: (component, method, ...args) => core.tell(String(component), String(method), args as unknown[]),
+      };
+    },
+    use(name, options) {
+      const core = use(name, options);
       return {
         get state() { return core.state() as never; },
+        get provider() { return core.provider(); },
         watch: fn => core.watch(fn as (state: unknown) => void),
         call: (method, ...args) => core.call(String(method), args as unknown[]) as Promise<never>,
         tell: (method, ...args) => core.tell(String(method), args as unknown[]),

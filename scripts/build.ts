@@ -1,7 +1,7 @@
 // 构建到 dist/：
 // 主进程、组件进程(ESM)、yarn-host 和两个 preload(CJS，沙箱仅支持 CJS；preload.cjs 给主窗口，preload-page.cjs 给面板页面和媒体页面)用 esbuild；主窗口(Vue)用 Vite；
 // 面板宿主页和媒体页面(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
-// 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/panel.ts 打成 panel.js、src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
+// 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/media.ts 打成 media.js、src/panel.ts 打成 panel.js、src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
 // src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制，package.json 换成 npm 包用的那一份(scripts/pack-component.ts 的 packageOf)；
 // 开发用的组件 dev/<名字> → dist/dev/<名字>/，打法和预装组件一样(不进预装列表，安装包不带)；
 // 程序图标由 resources/icon.png 缩到 dist/icons(scripts/icons.ts，icon-gen)；
@@ -102,8 +102,10 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
   // 打进 main.js 的 CommonJS 依赖要用 require：ESM 里补一个
   const banner = { js: "import { createRequire as __foxRequire } from 'node:module'; const require = __foxRequire(import.meta.url);" };
   await Promise.all([
-    // window 组件的 page 跑在主窗口，其他类别的跑在面板页面或媒体页面
+    // window 组件的 page 跑在主窗口，其他类别的跑在面板页面
     has('page') && buildPageCode(entry('page'), dest, 'page', kind === 'window' ? WINDOW_SHARED : PANEL_SHARED),
+    // 媒体页面里的那份代码
+    has('media') && buildPageCode(entry('media'), dest, 'media', PANEL_SHARED),
     // 面板的根组件
     has('panel') && buildPageCode(entry('panel'), dest, 'panel', PANEL_SHARED),
     has('window') && buildPageCode(entry('window'), dest, 'window', WINDOW_SHARED),

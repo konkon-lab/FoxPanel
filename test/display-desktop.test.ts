@@ -83,6 +83,7 @@ function rig(t: TestContext, list: PanelInfo[], config: Record<string, unknown> 
     },
     relay: {
       use: () => assert.fail('显示方不用别的远程服务'),
+      every: () => assert.fail('显示方不用别的远程服务'),
       serve: (name, impl) => {
         assert.equal(name, 'panels');
         calls = impl as Served<PanelsCalls>;
