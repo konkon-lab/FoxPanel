@@ -1,0 +1,357 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { effectScope, nextTick, reactive } from 'vue';
+import {
+  chosenDirty, chosenPatches, chosenRows, chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, syncChosen, useChosen,
+  type Chosen, type ChosenDrafts,
+} from '../components/window-components/src/chosen.ts';
+import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+
+const provider = (key: string, service: string): SettingDef => ({ key, type: 'provider', label: key, service, default: '' });
+const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({ id, settings: [], config: {}, ...more }) as ComponentRow;
+
+// 语音合成 tts 有主用、备用两个合成服务的设置项和一个翻译的设置项；a、b 提供合成，both 两种都提供，mt 只提供翻译
+const tts = (): ComponentRow => row('tts', {
+  provides: ['synth'],
+  settings: [provider('main', 'synth'), provider('backup', 'synth'), provider('mt', 'translation'), { key: 'volume', type: 'number', label: '音量', default: 1 }],
+});
+const rows = (): ComponentRow[] => [
+  tts(),
+  row('a', { provides: ['synth'], config: { speed: 1, voice: 'x', list: [{ id: '1' }] } }),
+  row('b', { provides: ['synth'], config: { speed: 2 } }),
+  row('both', { provides: ['synth', 'translation'], config: { model: 'm' } }),
+  row('mt', { provides: ['translation'], config: {} }),
+];
+const ids = (list: readonly ComponentRow[]): string[] => list.map(r => r.id);
+const find = (list: readonly ComponentRow[], id: string): ComponentRow => list.find(r => r.id === id) ?? assert.fail(`没有 ${id}`);
+
+test('选用的组件：按设置项的顺序，各设置项只认提供它那个服务的、装着的组件', () => {
+  const all = rows();
+  const owner = find(all, 'tts');
+  assert.deepEqual(ids(chosenRows(owner, { main: 'b', backup: 'a', mt: 'mt' }, all)), ['b', 'a', 'mt']);
+  assert.deepEqual(ids(chosenRows(owner, { main: '', backup: 'a' }, all)), ['a']);
+  // 没装的、不提供这个服务的、值不是字符串的、别的类型的设置项都不算
+  assert.deepEqual(ids(chosenRows(owner, { main: 'gone', backup: 'mt', mt: 'a', volume: 'b' }, all)), []);
+  assert.deepEqual(ids(chosenRows(owner, { main: 7, backup: null, mt: ['mt'] }, all)), []);
+  assert.deepEqual(ids(chosenRows(owner, {}, all)), []);
+});
+
+test('选用的组件：几个设置项选了同一个组件时只出一次，不算这个组件自己', () => {
+  const all = rows();
+  const owner = find(all, 'tts');
+  assert.deepEqual(ids(chosenRows(owner, { main: 'a', backup: 'a' }, all)), ['a']);
+  assert.deepEqual(ids(chosenRows(owner, { main: 'both', backup: 'b', mt: 'both' }, all)), ['both', 'b']);
+  // tts 自己也提供 synth
+  assert.deepEqual(ids(chosenRows(owner, { main: 'tts', backup: 'a' }, all)), ['a']);
+});
+
+test('草稿的建立：选中的组件各取一份，和保存着的设置互不相干', () => {
+  const all = rows();
+  const drafts: ChosenDrafts = {};
+  syncChosen(drafts, [find(all, 'a')], all);
+  assert.deepEqual(drafts, { a: { draft: { speed: 1, voice: 'x', list: [{ id: '1' }] }, saved: { speed: 1, voice: 'x', list: [{ id: '1' }] } } });
+  assert.notEqual(drafts['a']?.draft, find(all, 'a').config);
+  assert.notEqual(drafts['a']?.draft['list'], find(all, 'a').config['list']);
+  assert.deepEqual(chosenDirty(drafts, find(all, 'a')), []);
+  assert.deepEqual(chosenDirty(drafts, find(all, 'b')), []);
+  assert.deepEqual(chosenPatches(drafts, all), []);
+
+  // 已有的草稿再对一遍不重取
+  const had = drafts['a'];
+  assert.ok(had);
+  had.draft['speed'] = 1.5;
+  syncChosen(drafts, [find(all, 'a'), find(all, 'b')], all);
+  assert.equal(drafts['a']?.draft['speed'], 1.5);
+  assert.deepEqual(Object.keys(drafts), ['a', 'b']);
+  assert.deepEqual(chosenDirty(drafts, find(all, 'a')), ['speed']);
+});
+
+test('草稿的跟随：设置在别处改了时没改过的项跟着变，改过的留着', () => {
+  const all = rows();
+  const a = find(all, 'a');
+  const drafts: ChosenDrafts = {};
+  syncChosen(drafts, [a], all);
+  const had = drafts['a'];
+  assert.ok(had);
+  had.draft['speed'] = 1.5;
+
+  a.config = { speed: 3, voice: 'y', list: [{ id: '2' }], extra: true };
+  syncChosen(drafts, [a], all);
+  assert.deepEqual(had.draft, { speed: 1.5, voice: 'y', list: [{ id: '2' }], extra: true });
+  assert.deepEqual(had.saved, a.config);
+  assert.notEqual(had.saved, a.config);
+  assert.deepEqual(chosenDirty(drafts, a), ['speed']);
+
+  // 别处保存的值和草稿里的一样时：这一项不算改动，之后接着跟
+  a.config = { ...a.config, speed: 1.5 };
+  syncChosen(drafts, [a], all);
+  assert.deepEqual(chosenDirty(drafts, a), []);
+  a.config = { ...a.config, speed: 4 };
+  syncChosen(drafts, [a], all);
+  assert.equal(had.draft['speed'], 4);
+});
+
+test('下拉换走的组件：草稿留着、接着跟随，它的改动仍然算没保存并被提交', () => {
+  const all = rows();
+  const owner = find(all, 'tts');
+  const a = find(all, 'a');
+  const b = find(all, 'b');
+  const drafts: ChosenDrafts = {};
+  const draft: Record<string, unknown> = { main: 'a' };
+  syncChosen(drafts, chosenRows(owner, draft, all), all);
+  const hadA = drafts['a'];
+  assert.ok(hadA);
+  hadA.draft['speed'] = 1.5;
+
+  // 下拉从 a 换成 b
+  draft['main'] = 'b';
+  syncChosen(drafts, chosenRows(owner, draft, all), all);
+  assert.deepEqual(Object.keys(drafts), ['a', 'b']);
+  assert.deepEqual(chosenDirty(drafts, a), ['speed']);
+  assert.deepEqual(chosenPatches(drafts, all), [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
+
+  // a 的设置在别处改了：没改过的项照样跟着变
+  a.config = { ...a.config, voice: 'z' };
+  syncChosen(drafts, chosenRows(owner, draft, all), all);
+  assert.equal(hadA.draft['voice'], 'z');
+  assert.equal(hadA.draft['speed'], 1.5);
+
+  // b 也改了：两个组件各一条，按取草稿的先后
+  const hadB = drafts['b'];
+  assert.ok(hadB);
+  hadB.draft['speed'] = 0.5;
+  assert.deepEqual(chosenPatches(drafts, all), [
+    { kind: 'configs', id: 'a', values: { speed: 1.5 } },
+    { kind: 'configs', id: 'b', values: { speed: 0.5 } },
+  ]);
+
+  // 下拉换回「未选择」：改动还在
+  draft['main'] = '';
+  syncChosen(drafts, chosenRows(owner, draft, all), all);
+  assert.deepEqual(chosenPatches(drafts, all).map(p => p.id), ['a', 'b']);
+  assert.equal(b.config['speed'], 2);
+});
+
+test('有草稿的组件卸载了：草稿不留，也不提交', () => {
+  const all = rows();
+  const drafts: ChosenDrafts = {};
+  syncChosen(drafts, [find(all, 'a'), find(all, 'b')], all);
+  const hadA = drafts['a'];
+  assert.ok(hadA);
+  hadA.draft['speed'] = 9;
+  const left = all.filter(r => r.id !== 'a');
+  assert.deepEqual(chosenPatches(drafts, left), []);
+  syncChosen(drafts, [find(left, 'b')], left);
+  assert.deepEqual(Object.keys(drafts), ['b']);
+});
+
+test('要提交的改动：一个组件一条，只带改了的键；改回原值的不提交', () => {
+  const all = rows();
+  const a = find(all, 'a');
+  const drafts: ChosenDrafts = {};
+  // 两个设置项选了同一个组件：一份草稿
+  syncChosen(drafts, chosenRows(find(all, 'tts'), { main: 'a', backup: 'a' }, all), all);
+  assert.deepEqual(Object.keys(drafts), ['a']);
+  const had = drafts['a'];
+  assert.ok(had);
+  had.draft['voice'] = 'y';
+  had.draft['list'] = [{ id: '1' }, { id: '2' }];
+  assert.deepEqual(chosenDirty(drafts, a), ['voice', 'list']);
+  assert.deepEqual(chosenPatches(drafts, all), [{ kind: 'configs', id: 'a', values: { voice: 'y', list: [{ id: '1' }, { id: '2' }] } }]);
+  had.draft['voice'] = 'x';
+  had.draft['list'] = [{ id: '1' }];
+  assert.deepEqual(chosenPatches(drafts, all), []);
+});
+
+test('保存的顺序：secret 逐个，本组件的设置一次，再是选用的组件', () => {
+  const chosen = [{ kind: 'configs' as const, id: 'a', values: { speed: 1.5 } }, { kind: 'configs' as const, id: 'b', values: { speed: 0.5 } }];
+  assert.deepEqual(saveSteps('tts', { apiKey: '  sk-1 ', token: '' }, { main: 'b', volume: 0.5 }, chosen), [
+    { kind: 'secret', id: 'tts', key: 'apiKey', value: 'sk-1' },
+    { kind: 'secret', id: 'tts', key: 'token', value: '' },
+    { kind: 'configs', id: 'tts', values: { main: 'b', volume: 0.5 } },
+    { kind: 'configs', id: 'a', values: { speed: 1.5 } },
+    { kind: 'configs', id: 'b', values: { speed: 0.5 } },
+  ]);
+  // 本组件没有改动时没有它那一步
+  assert.deepEqual(saveSteps('tts', {}, {}, chosen), chosen);
+  assert.deepEqual(saveSteps('tts', { apiKey: 'k' }, {}, []), [{ kind: 'secret', id: 'tts', key: 'apiKey', value: 'k' }]);
+  assert.deepEqual(saveSteps('tts', {}, {}, []), []);
+});
+
+test('保存着的选用关系：服务名和组件都一样的只留一条，选中的组件各一行', () => {
+  const all = rows();
+  const picks = [
+    { name: 'synth', id: 'a', on: true },
+    { name: 'synth', id: 'a', on: true },
+    { name: 'synth', id: null, on: false },
+    { name: 'translation', id: 'both', on: false },
+    { name: 'synth', id: 'both', on: false },
+    { name: 'synth', id: null, on: false },
+    { name: 'synth', id: 'extra', on: true },
+  ];
+  const distinct = distinctPicks(picks);
+  assert.deepEqual(distinct.map(pickKey), ['synth:a', 'synth:', 'translation:both', 'synth:both', 'synth:extra']);
+  assert.equal(new Set(distinct.map(pickKey)).size, distinct.length);
+  assert.equal(distinct[0], picks[0]);
+  // both 被两个服务选中只算一行；不在组件列表里的 extra 没有行
+  assert.deepEqual(ids(pickedRows(distinct, all)), ['a', 'both']);
+  assert.deepEqual(pickedRows([], all), []);
+  assert.deepEqual(distinctPicks([]), []);
+});
+
+test('保存着的选用关系都就绪：每一条都选了、选中的在用、没有加载出错才算；有一条不是就不算，一条都没有时算', () => {
+  // 列表里的一条选用关系：服务名、选中的组件、它在用没有
+  const pick = (name: string, id: string | null, on: boolean): NonNullable<ComponentRow['picks']>[number] => ({ name, id, on });
+  const on = pick('synth', 'a', true);
+  const all = rows();
+  assert.equal(picksReady([], all), true);
+  assert.equal(picksReady([on], all), true);
+  assert.equal(picksReady([on, pick('translation', 'mt', true)], all), true);
+  // 没选
+  assert.equal(picksReady([pick('synth', null, false)], all), false);
+  assert.equal(picksReady([on, pick('translation', null, false)], all), false);
+  // 选了，选中的没在用(关着、它必需的服务没有)
+  assert.equal(picksReady([pick('synth', 'a', false)], all), false);
+  assert.equal(picksReady([pick('synth', 'b', false), on], all), false);
+  // 选中的开着，但它的主进程部分加载出错
+  const broken = all.map(r => (r.id === 'a' ? { ...r, error: 'boom' } : r));
+  assert.deepEqual([pickLoaded(on, all), pickLoaded(on, broken), pickLoaded(pick('synth', 'b', true), broken)], [true, false, true]);
+  assert.equal(picksReady([on], broken), false);
+  assert.equal(picksReady([pick('synth', 'b', true), on], broken), false);
+  // 不重复的各条里有一条没就绪也不算
+  assert.equal(picksReady(distinctPicks([on, on, pick('synth', null, false)]), all), false);
+  assert.equal(picksReady(distinctPicks([on, on]), all), true);
+});
+
+test('清单 provides 里各服务名的提示：没在用、待命、提供了三种；选用关系没有都就绪时「提供了」的不出，另两种照出', () => {
+  const service = (more: Partial<ComponentRow>): ComponentRow => row('s', { provides: ['output', 'extra'], ...more });
+  const provided = (name: string) => ({ name, text: 'cp.providesService', tone: 'ok' });
+  const will = (name: string) => ({ name, text: 'cp.willProvide', tone: 'info' });
+  const standby = (name: string) => ({ name, text: 'cp.standby', tone: 'info' });
+  assert.deepEqual(serviceNotices(service({ active: true }), true), [provided('output'), provided('extra')]);
+  assert.deepEqual(serviceNotices(service({ active: true }), false), []);
+  assert.deepEqual(serviceNotices(service({ active: false }), true), [will('output'), will('extra')]);
+  assert.deepEqual(serviceNotices(service({ active: false }), false), [will('output'), will('extra')]);
+  assert.deepEqual(serviceNotices(service({ active: true, standby: ['extra'] }), true), [provided('output'), standby('extra')]);
+  assert.deepEqual(serviceNotices(service({ active: true, standby: ['extra'] }), false), [standby('extra')]);
+  assert.deepEqual(serviceNotices(row('plain', { active: true }), true), []);
+});
+
+test('选用的组件的各节：列密钥以外、说要列的设置项，一项都不列的组件没有这一节', () => {
+  const speed: SettingDef = { key: 'speed', type: 'number', label: '语速', default: 1 };
+  const voice: SettingDef = { key: 'voice', type: 'text', label: '音色', default: '' };
+  const key: SettingDef = { key: 'apiKey', type: 'secret', label: '密钥' };
+  const a = row('a', { settings: [key, speed, voice] });
+  const bare = row('bare');
+  const locked = row('locked', { settings: [key] });
+  const b = row('b', { settings: [voice] });
+  const all = [a, bare, locked, b];
+
+  const every = chosenSections(all, () => true);
+  assert.deepEqual(every.map(s => [s.row.id, s.defs.map(d => d.key)]), [['a', ['speed', 'voice']], ['b', ['voice']]]);
+  assert.equal(every[0]?.row, a);
+
+  // 说要列哪些按组件和设置项问；一项都没剩下的组件也没有这一节
+  const asked: string[] = [];
+  const some = chosenSections(all, (r, d) => {
+    asked.push(`${r.id}.${d.key}`);
+    return d.key !== 'voice';
+  });
+  assert.deepEqual(some.map(s => [s.row.id, s.defs.map(d => d.key)]), [['a', ['speed']]]);
+  assert.deepEqual(asked, ['a.speed', 'a.voice', 'b.voice']);
+
+  assert.deepEqual(chosenSections(all, () => false), []);
+  assert.deepEqual(chosenSections([], () => true), []);
+});
+
+// 详情页的那一块：组件列表、正在显示的 tts 和它的草稿都是响应式的；测试结束时停掉监听
+function page(t: TestContext, draftValues: Record<string, unknown>): { all: ComponentRow[]; draft: Record<string, unknown>; chosen: Chosen } {
+  const all = reactive(rows());
+  const draft = reactive<Record<string, unknown>>(draftValues);
+  const scope = effectScope();
+  t.after(() => scope.stop());
+  const chosen = scope.run(() => useChosen(() => find(all, 'tts'), draft, () => all)) ?? assert.fail('没有建出来');
+  return { all, draft, chosen };
+}
+
+test('useChosen：选中的组件各一节，值取自草稿；改了的项算没保存', async t => {
+  const { all, draft, chosen } = page(t, { main: 'a', backup: 'a' });
+  const a = find(all, 'a');
+  assert.deepEqual(ids(chosen.rows.value), ['a']);
+  assert.deepEqual(chosen.valuesOf(a), a.config);
+  assert.notEqual(chosen.valuesOf(a), a.config);
+  assert.equal(chosen.changes.value.length, 0);
+
+  chosen.set(a, 'speed', 1.5);
+  assert.equal(chosen.valuesOf(a)['speed'], 1.5);
+  assert.equal(a.config['speed'], 1);
+  assert.deepEqual(chosen.dirtyOf(a), ['speed']);
+  assert.deepEqual(chosen.changes.value, [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
+
+  // 没选中过的组件没有草稿：显示保存着的设置，改它不收
+  const b = find(all, 'b');
+  chosen.set(b, 'speed', 9);
+  assert.equal(chosen.valuesOf(b), b.config);
+  assert.deepEqual(chosen.dirtyOf(b), []);
+  assert.equal(b.config['speed'], 2);
+
+  // 另一个设置项选了 b：多一节
+  draft['backup'] = 'b';
+  await nextTick();
+  assert.deepEqual(ids(chosen.rows.value), ['a', 'b']);
+  chosen.set(b, 'speed', 0.5);
+  assert.deepEqual(chosen.changes.value.map(p => p.id), ['a', 'b']);
+});
+
+test('useChosen：下拉换走后前一个组件的改动仍然算没保存并被提交，它的设置在别处改了照样跟随', async t => {
+  const { all, draft, chosen } = page(t, { main: 'a' });
+  const a = find(all, 'a');
+  chosen.set(a, 'speed', 1.5);
+
+  draft['main'] = 'b';
+  await nextTick();
+  assert.deepEqual(ids(chosen.rows.value), ['b']);
+  assert.deepEqual(chosen.changes.value, [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
+  chosen.set(find(all, 'b'), 'speed', 0.5);
+  assert.deepEqual(chosen.changes.value, [
+    { kind: 'configs', id: 'a', values: { speed: 1.5 } },
+    { kind: 'configs', id: 'b', values: { speed: 0.5 } },
+  ]);
+
+  // 下拉换到「未选择」：两个组件的改动都还在
+  draft['main'] = '';
+  await nextTick();
+  assert.deepEqual(chosen.rows.value, []);
+  assert.deepEqual(chosen.changes.value.map(p => p.id), ['a', 'b']);
+
+  // 换走的 a 的设置在别处改了
+  a.config['voice'] = 'z';
+  await nextTick();
+  assert.equal(chosen.valuesOf(a)['voice'], 'z');
+  assert.equal(chosen.valuesOf(a)['speed'], 1.5);
+  // 别处保存了和草稿一样的值：a 没有要提交的改动
+  a.config['speed'] = 1.5;
+  await nextTick();
+  assert.deepEqual(chosen.changes.value.map(p => p.id), ['b']);
+});
+
+test('useChosen：有草稿的组件卸载了，它的改动不提交；reset 丢掉全部草稿、按选中着的重新取', async t => {
+  const { all, draft, chosen } = page(t, { main: 'a', backup: 'b' });
+  chosen.set(find(all, 'a'), 'speed', 1.5);
+  chosen.set(find(all, 'b'), 'speed', 0.5);
+  draft['main'] = '';
+  await nextTick();
+  assert.deepEqual(chosen.changes.value.map(p => p.id), ['a', 'b']);
+
+  all.splice(all.findIndex(r => r.id === 'a'), 1);
+  await nextTick();
+  assert.deepEqual(chosen.changes.value.map(p => p.id), ['b']);
+
+  const b = find(all, 'b');
+  chosen.reset();
+  assert.equal(chosen.changes.value.length, 0);
+  assert.deepEqual(chosen.valuesOf(b), b.config);
+  assert.notEqual(chosen.valuesOf(b), b.config);
+  chosen.set(b, 'speed', 3);
+  assert.deepEqual(chosen.changes.value, [{ kind: 'configs', id: 'b', values: { speed: 3 } }]);
+});

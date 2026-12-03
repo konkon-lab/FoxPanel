@@ -15,7 +15,7 @@
     "en": "Search, install and update components from npm",
     "ko": "npm에서 컴포넌트를 검색·설치·업데이트"
   },
-  "version": "1.0.10",
+  "version": "1.0.11",
   "author": "yanuo",
   "license": "MIT",
   "page": "page.js",

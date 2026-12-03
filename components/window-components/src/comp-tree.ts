@@ -34,6 +34,12 @@ const foldedInTree = ref<Record<string, boolean>>({});
 // 组件显示的名字：重命名过的优先
 export const nameOf = (r: ComponentRow): string => store.settings.components.names[r.id] ?? textOf(r.name, locale.value);
 
+// 一个组件 id 显示的名字；组件列表里没有这个组件时显示 id
+export function nameOfId(id: string): string {
+  const r = store.comps.rows.find(x => x.id === id);
+  return r ? nameOf(r) : id;
+}
+
 // 分组(不过滤)
 export const tree = computed<TreeGroup[]>(() => {
   const s = store.settings.components;

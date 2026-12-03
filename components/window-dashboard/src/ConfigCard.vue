@@ -24,7 +24,7 @@ const setOn = (on: boolean): void => void fox.compSet({ kind: 'on', id: props.id
     <div v-for="d in fields" :key="d.key" class="form-row">
       <span>{{ textOf(d.label, locale) }}</span>
       <setting-control
-        :def="d" :value="row.config[d.key]" :config="row.config" :width="200" custom drop-only
+        :owner="id" :def="d" :value="row.config[d.key]" :config="row.config" :width="200" custom drop-only
         @update="(v: boolean | number | string) => setConfig(id, d.key, v)"
       />
     </div>

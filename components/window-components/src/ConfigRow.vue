@@ -73,7 +73,7 @@ function onMenu(key: string): void {
         @set="(v: string) => emit('set', v)" @error="(text: string) => secretError = text"
       />
       <button v-else-if="def.type === 'list'" type="button" class="add" @click="addRow"><plus :size="14" />{{ t('comp.addRow') }}</button>
-      <setting-control v-else :def="def" :value="value" :config="draft" :width="240" custom @update="(v: boolean | number | string) => emit('set', v)" />
+      <setting-control v-else :owner="row.id" :def="def" :value="value" :config="draft" :width="240" custom @update="(v: boolean | number | string) => emit('set', v)" />
     </div>
     <n-dropdown trigger="click" :options="menu" placement="bottom-end" @select="onMenu">
       <row-button :title="t('cp.more', { name: label })"><ellipsis :size="16" /></row-button>

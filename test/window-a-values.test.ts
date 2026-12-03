@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clone, dropsAfter, moveNear, readTag, writeDraft, type DraftChange } from '../components/window-components/src/values.ts';
+import { clone, dropsAfter, moveNear, readTag, same, writeDraft, type DraftChange } from '../components/window-components/src/values.ts';
 import { hasProtected, isProtected } from '../components/_shared/window/protect.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 
@@ -12,6 +12,17 @@ test('clone：深拷贝，改副本不动原值', () => {
   assert.notEqual(copy.a[1], from.a[1]);
   assert.equal(clone('文字'), '文字');
   assert.equal(clone(null), null);
+});
+
+test('same：按存成 JSON 的样子比，不看是不是同一个对象', () => {
+  const list = [{ id: '1', name: '甲' }];
+  assert.equal(same(list, clone(list)), true);
+  assert.equal(same(list, [{ id: '1', name: '乙' }]), false);
+  assert.equal(same(list, []), false);
+  assert.equal(same(1, 1), true);
+  assert.equal(same(1, '1'), false);
+  assert.equal(same('', undefined), false);
+  assert.equal(same(undefined, undefined), true);
 });
 
 test('writeDraft：只收正在显示的组件的改动', () => {

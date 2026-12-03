@@ -1,38 +1,51 @@
-<!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条；
-     设置各节(改在草稿里，保存设置时一起提交)；别的组件放进来的节(插槽 component-details) -->
+<!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条(加载出错、必需的服务、
+     选用的组件、依赖链上没填的密钥、提供的服务等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，都改在草稿里，保存设置时一起提交；
+     别的组件放进来的节(插槽 component-details) -->
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
+import { NButton } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
 import { fox, isVisible, locale, nav, openComponent, openPage, SINGLE_KINDS, store, textOf, windows } from '@konkon-lab/foxpanel-window';
-import type { ComponentFeature, ComponentRow } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentFeature, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { nameOf } from './comp-tree.ts';
+import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, useChosen } from './chosen.ts';
+import { nameOf, nameOfId } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { patch, run } from './ops.ts';
 import { inSettings } from './settings.ts';
-import { clone, writeDraft } from './values.ts';
+import { clone, same, writeDraft } from './values.ts';
 import ConfigRow from './ConfigRow.vue';
 import PaneView from './PaneView.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
+import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
 import { isProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ row: ComponentRow }>();
 
+const rowOf = (id: string | null): ComponentRow | undefined => store.comps.rows.find(r => r.id === id);
+
 // 草稿：组件换了或保存后重新取
 const draft = reactive<Record<string, unknown>>({});
 // secret 的草稿：输入了新值(空字符串 = 清除)才有
 const secretDraft = reactive<Record<string, string>>({});
+// 选用的组件(清单的 provider 设置项)：chosen 按草稿里那些设置项的值，下拉一换，下面它的那一节跟着换，同一个组件只有一节；
+// 它们各自设置的草稿(chosenDraft)和本组件的草稿一起保存，下拉换走了的组件的草稿也留着，chosenChanges 是各草稿里要提交的改动
+const {
+  rows: chosen, changes: chosenChanges, valuesOf: chosenDraft, dirtyOf: chosenDirty, set: setChosen, reset: resetChosen,
+} = useChosen(() => props.row, draft, () => store.comps.rows);
 function resetDraft(): void {
   for (const k of Object.keys(draft)) delete draft[k];
   for (const k of Object.keys(secretDraft)) delete secretDraft[k];
   Object.assign(draft, clone(props.row.config));
+  resetChosen();
 }
 watch(() => props.row.id, resetDraft, { immediate: true });
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const configDirty = computed(() => Object.keys(draft).filter(k => !same(draft[k], props.row.config[k])));
 const dirtyKeys = computed(() => [...configDirty.value, ...Object.keys(secretDraft)]);
+// 有没保存的改动：本组件的，或选用的组件的
+const unsaved = computed(() => dirtyKeys.value.length > 0 || chosenChanges.value.length > 0);
 const isSecret = (key: string): boolean => props.row.settings.some(d => d.key === key && d.type === 'secret');
 // 改草稿里的一项；owner 不是正在显示的组件时不收(换组件时，上一个组件的滑块在卸载前还会交一次值)
 function setDraft(owner: string, key: string, v: unknown): void {
@@ -43,14 +56,15 @@ watch(() => props.row.config, c => {
   for (const [k, v] of Object.entries(c)) if (!configDirty.value.includes(k)) draft[k] = clone(v);
 }, { deep: true });
 
-// 保存：secret 逐个加密保存，其余设置一次提交
+// 保存：secret 逐个加密保存，其余设置一次提交，再提交有改动的选用组件各自的设置；有一步没成就停下，草稿留着
 async function save(): Promise<void> {
-  if (!dirtyKeys.value.length) return;
-  for (const [key, value] of Object.entries(secretDraft)) {
-    if (!await run(fox.compSecret(props.row.id, key, value.trim()))) return;
-  }
+  if (!unsaved.value) return;
   const values = Object.fromEntries(configDirty.value.map(k => [k, draft[k]]));
-  if (!configDirty.value.length || await patch({ kind: 'configs', id: props.row.id, values })) resetDraft();
+  for (const step of saveSteps(props.row.id, secretDraft, values, chosenChanges.value)) {
+    const ok = step.kind === 'secret' ? await run(fox.compSecret(step.id, step.key, step.value)) : await patch(step);
+    if (!ok) return;
+  }
+  resetDraft();
 }
 
 // 启用 / 停用：单选类别没在用时是「选用」，在用时「停用」就是这一类都不用；保护名单里的不能停用、不能卸载
@@ -70,7 +84,7 @@ const renaming = ref(false);
 const removing = ref(false);
 const actions = computed<HeadAction[]>(() => [
   power.value,
-  { title: dirtyKeys.value.length ? `${t('cp.save')}(${t('cp.unsaved')})` : t('cp.save'), icon: Check, disabled: !dirtyKeys.value.length, run: () => void save() },
+  { title: unsaved.value ? `${t('cp.save')}(${t('cp.unsaved')})` : t('cp.save'), icon: Check, disabled: !unsaved.value, run: () => void save() },
   { title: t('cp.rename'), icon: Pencil, run: () => { renaming.value = true; } },
   { title: props.row.dev ? t('comp.removeDev') : t('comp.uninstall'), icon: Trash2, disabled: locked.value, run: () => { removing.value = true; } },
 ]);
@@ -85,6 +99,35 @@ const open = (url: string): void => void fox.openExternal(url);
 // 别的组件放进详情页的内容(插槽 component-details)：order 小于 0 的在设置各节前面，其余在后面
 const slotsBefore = computed(() => windows.slots.filter(x => x.type === 'component-details' && x.order < 0));
 const slotsAfter = computed(() => windows.slots.filter(x => x.type === 'component-details' && x.order >= 0));
+
+// 保存着的选用关系(提示条按它画)：没选的在提示条里说一句，选了的写它的名字；服务名和组件都一样的只说一次
+const picks = computed(() => distinctPicks(props.row.picks ?? []));
+// 保存着的选用关系里选中的组件各一行
+const picked = computed(() => pickedRows(picks.value, store.comps.rows));
+// 选用的组件必需的服务里没加载的
+const pickedMissing = computed(() => picked.value.flatMap(r => (r.requires ?? []).filter(s => !s.on).map(service => ({ of: r, service }))));
+// 依赖链上还没填的密钥：这个组件必需的服务、选用的组件、选用的组件必需的服务，各自没填的密钥一条
+const missingSecrets = computed(() => {
+  const owners = new Map<string, ComponentRow>();
+  const add = (id: string | null): void => {
+    const r = rowOf(id);
+    if (r) owners.set(r.id, r);
+  };
+  for (const s of props.row.requires ?? []) add(s.id);
+  for (const r of picked.value) {
+    add(r.id);
+    for (const s of r.requires ?? []) add(s.id);
+  }
+  return [...owners.values()].flatMap(owner => owner.settings.filter(d => d.type === 'secret' && !owner.secrets[d.key]).map(def => ({ owner, def })));
+});
+// 选用的组件各一节，列它的设置里密钥以外、显示条件满足、不在设置页改的；一项都不列的组件没有这一节
+const chosenParts = computed(() => chosenSections(chosen.value, (r, d) => isVisible(d, chosenDraft(r)) && !inSettings(r.id, d)));
+const labelOf = (d: SettingDef): string => textOf(d.label, locale.value);
+
+// 一条选用关系选中的组件加载着没有
+const loaded = (p: { id: string | null; on: boolean }): boolean => pickLoaded(p, store.comps.rows);
+// 清单 provides 里各服务名的提示：保存着的选用关系没有都就绪时(没选、选中的没加载，各有自己的提示)，「提供了」的那条不画
+const services = computed(() => serviceNotices(props.row, picksReady(picks.value, store.comps.rows)));
 
 // 组件正在提供的功能的说明
 const featureText = (f: ComponentFeature): string => t(`cp.feature.${f}`);
@@ -108,7 +151,7 @@ const ownPages = computed(() => windows.pages.filter(p => p.owner === props.row.
 const hostDown = computed(() => store.comps.host === 'crashed' && props.row.code);
 const hasNotices = computed(() => {
   const r = props.row;
-  return Boolean(r.error || r.dev || hostDown.value || r.requires?.length || r.provides?.length || r.features?.length || ownPages.value.length);
+  return Boolean(r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || r.features?.length || ownPages.value.length);
 });
 </script>
 
@@ -131,7 +174,20 @@ const hasNotices = computed(() => {
           <span>{{ t('cp.requires') }}<button v-if="s.id" type="button" class="link" @click="openComponent(s.id)">{{ s.name }}</button><template v-else>{{ s.name }}</template> {{ s.on ? t('cp.loaded') : t('cp.notLoaded') }}</span>
         </notice>
       </template>
-      <notice v-for="name in row.provides ?? []" :key="name" :tone="row.active ? 'ok' : 'info'">{{ t(row.active ? 'cp.providesService' : 'cp.willProvide', { name }) }}</notice>
+      <template v-for="p in picks" :key="`pick:${pickKey(p)}`">
+        <notice v-if="p.id" :tone="loaded(p) ? 'ok' : 'warn'">
+          <span>{{ t('cp.picked', { name: p.name }) }}<button type="button" class="link" @click="openComponent(p.id)">{{ nameOfId(p.id) }}</button> {{ loaded(p) ? t('cp.loaded') : t('cp.notLoaded') }}</span>
+        </notice>
+        <notice v-else tone="warn">{{ t('cp.unpicked', { name: p.name }) }}</notice>
+      </template>
+      <notice v-for="x in pickedMissing" :key="`need:${x.of.id}:${x.service.name}`" tone="warn">
+        <span>{{ t('cp.pickedRequires', { name: nameOf(x.of) }) }}<button v-if="x.service.id" type="button" class="link" @click="openComponent(x.service.id)">{{ x.service.name }}</button><template v-else>{{ x.service.name }}</template> {{ t('cp.notLoaded') }}</span>
+      </notice>
+      <notice v-for="x in missingSecrets" :key="`secret:${x.owner.id}:${x.def.key}`" tone="warn">
+        <span>{{ t('cp.needSecret', { name: nameOf(x.owner), key: labelOf(x.def) }) }}</span>
+        <button type="button" class="link" @click="openComponent(x.owner.id)">{{ t('cp.fill') }}</button>
+      </notice>
+      <notice v-for="s in services" :key="s.name" :tone="s.tone">{{ t(s.text, { name: s.name }) }}</notice>
       <notice v-for="f in row.features ?? []" :key="f" tone="ok">{{ featureText(f) }}</notice>
       <notice v-for="p in ownPages" :key="p.id" tone="ok">
         <span>{{ t('cp.providesPage') }}<button type="button" class="link" @click="openPage(p.id)">{{ textOf(p.title, locale) }}</button></span>
@@ -149,6 +205,16 @@ const hasNotices = computed(() => {
         v-for="d in sec.defs" :key="`${row.id}:${d.key}`" :row="row" :def="d" :draft="draft" :secret="secretDraft[d.key]"
         :dirty="dirtyKeys.includes(d.key)" @set="(v: unknown) => setDraft(sec.owner, d.key, v)"
       />
+    </detail-section>
+
+    <detail-section v-for="{ row: r, defs } in chosenParts" :key="`chosen:${r.id}`" :title="nameOf(r)" legend="CONFIG">
+      <config-row
+        v-for="d in defs" :key="`${r.id}:${d.key}`" :row="r" :def="d" :draft="chosenDraft(r)"
+        :dirty="chosenDirty(r).includes(d.key)" @set="(v: unknown) => setChosen(r, d.key, v)"
+      />
+      <detail-row :title="t('cp.allSettings')" inset>
+        <n-button @click="openComponent(r.id)">{{ t('cp.open') }}</n-button>
+      </detail-row>
     </detail-section>
 
     <component :is="x.component" v-for="(x, i) in slotsAfter" :id="row.id" :key="`after:${i}`" />

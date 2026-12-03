@@ -15,7 +15,7 @@
     "en": "How components and services connect",
     "ko": "컴포넌트와 서비스 관계도"
   },
-  "version": "1.4.7",
+  "version": "1.4.8",
   "author": "yanuo",
   "license": "MIT",
   "requires": [

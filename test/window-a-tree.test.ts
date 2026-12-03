@@ -7,7 +7,7 @@ const tree = await import('../components/window-components/src/comp-tree.ts');
 const { lastError, patch, run } = await import('../components/window-components/src/ops.ts');
 
 const row = (id: string, kind: ComponentKind): ComponentRow => ({ id, kind, name: id.toUpperCase(), on: true, active: true }) as ComponentRow;
-const ROWS = [row('a', 'output'), row('b', 'output'), row('c', 'skin'), row('d', 'output'), row('e', 'sidepage'), row('f', 'sidepage')];
+const ROWS = [row('a', 'service'), row('b', 'service'), row('c', 'skin'), row('d', 'service'), row('e', 'sidepage'), row('f', 'sidepage')];
 const find = (id: string): ComponentRow => ROWS.find(r => r.id === id) ?? row(id, 'skin');
 
 // 分组甲里有 a、b、一个没装的 gone、c；分组乙里有 d，默认折叠；e、f 在顶层；b 重命名过
@@ -43,6 +43,16 @@ test('组件树：分组按设置的顺序，没装的成员跳过，不在分�
   assert.equal(tree.findGroup(tree.BROKEN_KEY), undefined);
   assert.equal(tree.nameOf(find('a')), 'A');
   assert.equal(tree.nameOf(find('b')), '改名');
+});
+
+test('按 id 取显示的名字：组件列表里没有的显示 id', () => {
+  reset();
+  assert.equal(tree.nameOfId('a'), 'A');
+  assert.equal(tree.nameOfId('b'), '改名');
+  assert.equal(tree.nameOfId('yanuo.extra'), 'yanuo.extra');
+  // 重命名过、但列表里没有的组件也显示 id
+  store.settings.components.names = { gone: '留着的名字' };
+  assert.equal(tree.nameOfId('gone'), 'gone');
 });
 
 test('搜索：按名字和 id 过滤并展开，分组名匹配的分组留着', () => {

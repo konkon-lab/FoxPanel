@@ -1,4 +1,4 @@
-<!-- 依赖图：只画正在运行的组件。力导向布局，宿主 → 分组 → 组件是实线，服务组件 → 用它的组件是虚线；
+<!-- 依赖图：只画正在运行的组件。力导向布局，宿主 → 分组 → 组件是实线，提供服务的组件 → 必需或选用它的组件是虚线(同一对组件一条)；
      提供服务的节点中间画「+」，分组和宿主是空心圆环。名字用组件 id 和 Group [分组]。节点可以拖动，点击不跳转；
      悬停节点高亮它往上的整条链，悬停连线高亮这条线，其余淡掉；提示框跟着鼠标 -->
 <script setup lang="ts">
@@ -7,6 +7,7 @@ import { t } from './i18n.ts';
 import { comps } from '../../_shared/window/components-service.ts';
 import PageHead from '../../_shared/window/PageHead.vue';
 import { Simulation, type SimLink, type SimNode } from './force.ts';
+import { serviceLinks } from './links.ts';
 
 // 组件管理的分组树
 const tree = computed(() => comps.value?.tree ?? []);
@@ -65,12 +66,11 @@ function build(): void {
       ls.push({ source: gn, target: cn, weight: 1, type: 'solid' });
     }
   }
-  for (const r of running.flatMap(g => g.rows)) {
-    for (const s of r.requires ?? []) {
-      const p = s.id ? byId.get(s.id) : undefined;
-      const c = byId.get(r.id);
-      if (p && c) ls.push({ source: p, target: c, weight: 0.2, type: 'dashed' });
-    }
+  // 提供服务的组件 → 必需或选用它的组件，同一对组件一条线
+  for (const l of serviceLinks(running.flatMap(g => g.rows))) {
+    const p = byId.get(l.from);
+    const c = byId.get(l.to);
+    if (p && c) ls.push({ source: p, target: c, weight: 0.2, type: 'dashed' });
   }
   nodes.value = ns;
   links.value = ls;

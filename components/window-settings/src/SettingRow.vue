@@ -29,7 +29,7 @@ const saveText = (): void => {
 <template>
   <setting-line :label="label" :desc="desc">
     <setting-control
-      v-if="def.type === 'toggle' || def.type === 'select' || def.type === 'number'" :def="def" :value="value" :config="row.config" :width="180"
+      v-if="def.type === 'toggle' || def.type === 'select' || def.type === 'number'" :owner="row.id" :def="def" :value="value" :config="row.config" :width="180"
       @update="set"
     />
     <n-input v-else-if="def.type === 'text'" v-model:value="text" class="text" :aria-label="label" @blur="saveText" @keydown.enter="saveText" />
