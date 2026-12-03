@@ -79,7 +79,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 - `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 是部件类别：类别名就是插槽名，挂进清单 `panel.slots` 里写了这个名字的面板。一个插槽名在几块在用的面板里都写了时，这类部件只装进组件顺序最前的那一块。
 - 只有布局 JSON(没有 `page`)的布局组件由按键渲染组件来画，清单要写 `"requires": ["keys"]`。
-- **布局和语言**：布局组件在 `provides` 里写一个布局名，说的是它是哪一类键盘——预装的 D68 是全键盘 `full-keys`，示例的九宫格是 `t9-keys`。语言组件在 `requires` 里写它用的那一类。布局可以同时开几个：键区显示当前语言要的那个，切语言时跟着换；同一个名字有几个布局在用时，取组件顺序最前的(想换一个全键盘，就把它排到前面，或者关掉别的)。语言要的布局名没有在用的布局提供时，这种语言不算在用、不出现在语言列表里；`requires` 里一个布局名都没写的语言不加载，输入法在运行日志里记一行错误。
+- **布局和语言**：布局组件在 `provides` 里写一个布局名，说的是它是哪一类键盘——预装的 D68 是全键盘 `full-keys`，预装的九宫格键盘是 `t9-keys`。语言组件在 `requires` 里写它用的那一类。布局可以同时开几个：键区显示当前语言要的那个，切语言时跟着换；同一个名字有几个布局在用时，取组件顺序最前的(想换一个全键盘，就把它排到前面，或者关掉别的)。语言要的布局名没有在用的布局提供时，这种语言不算在用、不出现在语言列表里；`requires` 里一个布局名都没写的语言不加载，输入法在运行日志里记一行错误。
 - 把面板显示出来的显示方是 `service` 组件：`provides` 里写 `panels`，见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)。
 
 ### 面板
@@ -136,7 +136,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - `uses`：只是声明会用，没有提供者时照常加载，代码里按服务不在的情况处理(远程服务的状态是 `null`，同一个运行环境里的服务用 `ctx.get(名字)` 拿到的是 `undefined`)。
 - 面板页面、媒体页面里的组件只够得着清单 `requires`、`uses` 里写了的远程服务，按整页算：这一页的组件里有一个写了某个名字，这一页的组件就都够得着它。主进程组件用远程服务不受清单限制，写上是为了说明依赖、让关掉提供者时的表现对得上。
 
-预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、三个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，四种语言写 `requires: ["full-keys"]`；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；语音合成组件写 `provides: ["output"]`、`uses: ["synthesizer"]`，语音输入组件写 `provides: ["dictation"]`、`uses: ["recognizer", "keyboard", "osc"]`(没有输入法时照常加载)，翻译组件写 `provides: ["translation"]`、`uses: ["translator"]`(合成服务、识别服务、翻译服务是在设置里选的，不写进 `requires`)；百炼和 DeepSeek 的合成服务、识别服务、翻译服务写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]` 和 `uses: ["usage"]`(用量组件关着时不记用量)。
+预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、四个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，拼音、英文、日文、韩文四种语言写 `requires: ["full-keys"]`；九宫格键盘写 `requires: ["keyboard", "keys"]`、`provides: ["t9-keys"]`，九宫格拼音写 `requires: ["t9-keys"]`；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；语音合成组件写 `provides: ["output"]`、`uses: ["synthesizer"]`，语音输入组件写 `provides: ["dictation"]`、`uses: ["recognizer", "keyboard", "osc"]`(没有输入法时照常加载)，翻译组件写 `provides: ["translation"]`、`uses: ["translator"]`(合成服务、识别服务、翻译服务是在设置里选的，不写进 `requires`)；百炼和 DeepSeek 的合成服务、识别服务、翻译服务写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]` 和 `uses: ["usage"]`(用量组件关着时不记用量)。
 
 带代码的组件(有 `panel` / `page` / `media` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。
 
@@ -231,7 +231,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `repeat` | 按住连发 |
 | `spacer` | 空位，只占宽度 |
 
-布局组件也可以不用布局文件：清单写 `page`、不写 `layout`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: ["keyboard"]`)，键的大小、颜色、分页都自己定；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板跟着变窄变宽。示例 [`examples/layout-t9/`](../examples/layout-t9) 是这样做的九宫格(`provides: ["t9-keys"]`)，语言示例 [`examples/lang-t9/`](../examples/lang-t9)(九宫格拼音，`requires: ["t9-keys"]`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
+布局组件也可以不用布局文件：清单写 `page`、不写 `layout`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: ["keyboard"]`)，键的大小、颜色、分页都自己定；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板跟着变窄变宽。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: ["t9-keys"]`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
 
 ## 皮肤
 

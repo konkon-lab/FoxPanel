@@ -4,7 +4,7 @@
 // 打开语音输入再保存它的识别服务(媒体页面这时才有，选中的识别服务连带打开，键盘状态里语音输入接上；留着开到这次启动快结束时才改回去)、
 // 打开语音合成再保存它的合成服务(选中的合成服务和它必需的组件连带打开，媒体页面的计划和键盘的发送目标名单跟着变)、
 // 打开翻译再保存它的翻译服务(选中的翻译服务连带打开，translation 生效的提供方是翻译组件)；
-// 数据文件夹里预先放了两个示例组件(时钟面板装在组件目录里、先关着，常用语侧栏页在一个开发文件夹里)：打开时钟面板(它有自己的窗口)，
+// 数据文件夹里预先放了时钟面板示例(装在组件目录里、先关着)和一个只给这里检查用的侧栏页(带一项设置，在一个开发文件夹里)：打开时钟面板(它有自己的窗口)，
 // 查两块面板和主窗口的 localStorage 互不相通，改设置、保存开发文件夹里的文件时只有用到它的那块面板重载，
 // 点时钟面板上的收起按钮它的窗口隐藏，关掉时钟的组件只有它的窗口消失；
 // 数据文件夹里还放了三块只给这里检查用的面板(先关着，同时显示的上限设成 4)：打开它们，经远程服务 panels 开关面板、整组收起和恢复、
@@ -53,7 +53,7 @@ const CLOCK_URL = `${CLOCK_ORIGIN}/panel.html`;
 const WRIST_ID = 'yanuo.panel-wrist';            // 手腕时钟示例：附着在左手上、抬手才显示的小面板，不是预装的
 const WRIST_URL = `fox://${WRIST_ID}.panel/panel.html`;
 const PROBE_ID = 'smoke.probe';               // 只给这里检查用的面板：清单 requires panels，页面里有一块能滚动的区域和一个按钮
-const PHRASES_ID = 'yanuo.side-phrases';         // 常用语示例：键盘面板里的一个侧栏页，带设置
+const NOTE_ID = 'smoke.side-note';            // 只给这里检查用的侧栏页：键盘面板里的一个部件，带一项设置 send，放在开发文件夹里
 const MANAGER_ID = 'yanuo.window-components';    // 组件页：开发者模式是它的一项设置，它加载时把这一项交给宿主
 // 启动后要等到的两个页面；媒体页面要有带 media 入口的组件开着才有，预装的都关着
 const STARTUP_URLS = [WINDOW_URL, KEYBOARD_URL];
@@ -538,7 +538,7 @@ export function summary(steps: readonly Step[]): { line: string; code: number } 
 interface Running {
   child: ChildProcess;
   dir: string;         // 临时数据文件夹
-  devFolder: string;   // 常用语示例所在的开发文件夹(在临时数据文件夹里)
+  devFolder: string;   // 检查用的侧栏页所在的开发文件夹(在临时数据文件夹里)
   port: number;        // 调试端口；程序还没报出来时为 0
   tail: string[];      // 程序输出的最后几行
   gone: string | null; // 程序退出或没启动起来的说明；还在跑为 null
@@ -588,6 +588,28 @@ const FILL_PAGE = (id: string): string => `export default {
 };
 `;
 
+// 检查用的侧栏页的清单：要 keyboard 服务，有一项开关设置 send
+const NOTE_MANIFEST = {
+  id: NOTE_ID, kind: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT',
+  requires: ['keyboard'], page: 'page.js', icon: 'icon.svg',
+  config: { type: 'object', dict: { send: { type: 'boolean', meta: { description: 'Send', default: false } } } },
+};
+const NOTE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5z"/></svg>';
+// 检查用的侧栏页的页面：一张卡片
+const NOTE_PAGE = `export default {
+  name: '${NOTE_ID}',
+  inject: ['kb'],
+  apply(ctx) {
+    ctx.effect(() => ctx.slot.mount(el => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      el.append(card);
+      return () => card.remove();
+    }));
+  },
+};
+`;
+
 export interface SeedPanel {
   id: string;
   manifest: Record<string, unknown>;   // component.json 的内容
@@ -610,8 +632,8 @@ export function seedPanels(): SeedPanel[] {
   ];
 }
 
-// 往数据文件夹里放两个示例组件和三块检查用的面板，返回常用语所在的开发文件夹：时钟面板和检查用的面板放进组件目录(和装上的组件一样)，
-// 设置里都先关着；常用语侧栏页复制到一个开发文件夹，设置里开着开发者模式(宿主的和组件页的那一项)并登记这个文件夹；
+// 往数据文件夹里放时钟面板示例、三块检查用的面板和检查用的侧栏页，返回侧栏页所在的开发文件夹：时钟面板和检查用的面板放进组件目录(和装上的组件一样)，
+// 设置里都先关着；检查用的侧栏页写进一个开发文件夹，设置里开着开发者模式(宿主的和组件页的那一项)并登记这个文件夹；
 // 开发用的显示方的设置是 displayConfig()。时钟的组件包里另放一个网页(查联网时试着把它嵌进面板页面)
 function seedExamples(dir: string): string {
   fs.cpSync(path.join(ROOT, 'examples', 'panel-clock'), path.join(dir, 'components', CLOCK_ID), { recursive: true });
@@ -627,8 +649,11 @@ const port = new URLSearchParams(location.search).get('port');
 fetch('http://127.0.0.1:' + port + '/frame-fetch', { mode: 'no-cors' }).then(() => parent.postMessage('frame fetched', '*'), () => parent.postMessage('frame fetch refused', '*'));
 try { new WebSocket('ws://127.0.0.1:' + port + '/frame-socket'); } catch { parent.postMessage('frame socket refused', '*'); }
 </script>`);
-  const devFolder = path.join(dir, 'dev', 'side-phrases');
-  fs.cpSync(path.join(ROOT, 'examples', 'side-phrases'), devFolder, { recursive: true });
+  const devFolder = path.join(dir, 'dev', 'side-note');
+  fs.mkdirSync(devFolder, { recursive: true });
+  fs.writeFileSync(path.join(devFolder, 'component.json'), JSON.stringify(NOTE_MANIFEST));
+  fs.writeFileSync(path.join(devFolder, 'icon.svg'), NOTE_ICON);
+  fs.writeFileSync(path.join(devFolder, 'page.js'), NOTE_PAGE);
   const components = {
     devMode: true, dev: [devFolder], off: [CLOCK_ID, PROBE_ID, ...FILL_IDS],
     config: { [MANAGER_ID]: { devMode: true }, [DEV_DISPLAY]: displayConfig() },
@@ -637,7 +662,7 @@ try { new WebSocket('ws://127.0.0.1:' + port + '/frame-socket'); } catch { paren
   return devFolder;
 }
 
-// 启动之前往数据文件夹里放东西，给出这次启动带的环境变量和常用语所在的开发文件夹(没放时为空串)
+// 启动之前往数据文件夹里放东西，给出这次启动带的环境变量和检查用的侧栏页所在的开发文件夹(没放时为空串)
 type Prepare = (dir: string) => { env: Record<string, string>; devFolder: string };
 
 // 窗口方式：开发用的显示方把面板开成普通窗口；数据文件夹里预先放示例组件
@@ -1901,7 +1926,7 @@ async function storesApart(pages: Pages): Promise<string> {
   return `${list.map(({ page }, i) => `${page.name} ${origins[i] ?? ''}`).join('，')}，localStorage 互不相通`;
 }
 
-// 改常用语侧栏页(键盘面板里的一个部件)的一项设置：只有键盘面板重载，重载后计划里是新的值、照常画出键区，时钟面板不动。
+// 改检查用的侧栏页(键盘面板里的一个部件)的一项设置：只有键盘面板重载，重载后计划里是新的值、照常画出键区，时钟面板不动。
 // 改时钟的设置(显示秒)：只有时钟面板重载并带上秒，键盘面板不动。两项最后都改回去
 async function settingReloads(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb } = pages;
@@ -1910,19 +1935,19 @@ async function settingReloads(app: Running, pages: Pages): Promise<string> {
     const refused = await win.run(setConfig, id, values);
     if (refused !== null) throw new Error(`${id} 的设置改不了：${refused}`);
   };
-  const send = (await kb.run(plannedEntry, PHRASES_ID))?.config['send'];
-  if (typeof send !== 'boolean') throw new Error(`键盘面板的计划里没有 ${PHRASES_ID} 的设置`);
+  const send = (await kb.run(plannedEntry, NOTE_ID))?.config['send'];
+  if (typeof send !== 'boolean') throw new Error(`键盘面板的计划里没有 ${NOTE_ID} 的设置`);
   await kb.run(markPage);
   await clock.run(markPage);
-  await set(PHRASES_ID, { send: !send });
+  await set(NOTE_ID, { send: !send });
   try {
-    await keyboardReloaded(app, kb, `键盘面板重载，计划里 ${PHRASES_ID} 的设置是新的值`, PHRASES_ID, e => e.config['send'] === !send);
+    await keyboardReloaded(app, kb, `键盘面板重载，计划里 ${NOTE_ID} 的设置是新的值`, NOTE_ID, e => e.config['send'] === !send);
   } finally {
     await kb.run(markPage).catch(() => undefined);
-    await set(PHRASES_ID, { send });
+    await set(NOTE_ID, { send });
   }
-  await keyboardReloaded(app, kb, `键盘面板再重载，${PHRASES_ID} 的设置改回去`, PHRASES_ID, e => e.config['send'] === send);
-  if (!await clock.run(isMarked)) throw new Error(`改 ${PHRASES_ID} 的设置时时钟面板的页面重载了`);
+  await keyboardReloaded(app, kb, `键盘面板再重载，${NOTE_ID} 的设置改回去`, NOTE_ID, e => e.config['send'] === send);
+  if (!await clock.run(isMarked)) throw new Error(`改 ${NOTE_ID} 的设置时时钟面板的页面重载了`);
 
   if (CLOCK_SECONDS.test((await clock.run(clockView)).time)) throw new Error('时钟面板一开始就带秒');
   await kb.run(markPage);
@@ -1936,21 +1961,21 @@ async function settingReloads(app: Running, pages: Pages): Promise<string> {
   }
   await until(app, '时钟面板再重载，不带秒', STEP_MS, () => clock.run(clockView), v => clockDrawn(v) && !CLOCK_SECONDS.test(v.time));
   if (!await kb.run(isMarked)) throw new Error('改时钟的设置时键盘面板的页面重载了');
-  return `改 ${PHRASES_ID} 的设置键盘面板重载两次，时钟面板没有重载；改 ${CLOCK_ID} 的设置时钟面板重载(带秒时 ${shown})，键盘面板没有重载`;
+  return `改 ${NOTE_ID} 的设置键盘面板重载两次，时钟面板没有重载；改 ${CLOCK_ID} 的设置时钟面板重载(带秒时 ${shown})，键盘面板没有重载`;
 }
 
-// 开发文件夹里常用语的入口文件保存一次(末尾加一行注释)：键盘面板自己重载，计划里它的入口地址换了(地址带文件的修改时间)，
+// 开发文件夹里检查用的侧栏页的入口文件保存一次(末尾加一行注释)：键盘面板自己重载，计划里它的入口地址换了(地址带文件的修改时间)，
 // 部件照常挂着；时钟面板不动
 async function devSaveReloads(app: Running, pages: Pages): Promise<string> {
   const { keyboard: kb } = pages;
   const clock = clockPage(pages);
-  const before = await kb.run(plannedEntry, PHRASES_ID);
-  if (!before?.url) throw new Error(`键盘面板的计划里没有 ${PHRASES_ID} 的入口`);
+  const before = await kb.run(plannedEntry, NOTE_ID);
+  if (!before?.url) throw new Error(`键盘面板的计划里没有 ${NOTE_ID} 的入口`);
   await kb.run(markPage);
   await clock.run(markPage);
   fs.appendFileSync(path.join(app.devFolder, 'page.js'), '\n// smoke\n');
-  const { view, entry } = await keyboardReloaded(app, kb, `键盘面板重载，计划里 ${PHRASES_ID} 的入口地址换了`, PHRASES_ID, e => e.url !== '' && e.url !== before.url);
-  if (!view.parts.includes(PHRASES_ID)) throw new Error(`重载后外壳里没有挂着 ${PHRASES_ID}：${view.parts.join('、')}`);
+  const { view, entry } = await keyboardReloaded(app, kb, `键盘面板重载，计划里 ${NOTE_ID} 的入口地址换了`, NOTE_ID, e => e.url !== '' && e.url !== before.url);
+  if (!view.parts.includes(NOTE_ID)) throw new Error(`重载后外壳里没有挂着 ${NOTE_ID}：${view.parts.join('、')}`);
   if (!await clock.run(isMarked)) throw new Error('保存开发文件夹里的文件时时钟面板的页面重载了');
   const tail = (url: string): string => url.slice(url.lastIndexOf('/') + 1);
   return `${tail(before.url)} → ${tail(entry.url)}，键盘面板重载，时钟面板没有重载`;
