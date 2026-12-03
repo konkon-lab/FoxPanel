@@ -10,10 +10,10 @@ export interface KeyboardEntry {
   dictationEnded(): void;
 }
 
-// inputs = 接了听写的输入源组件 id。格式不对的操作和文字丢掉；
-// 听写结果和听写结束只收接了听写的主进程组件发来的，页面和别的组件发的丢掉
-export function keyboardCalls(kb: KeyboardEntry, inputs: () => readonly string[]): Served<KeyboardCalls> {
-  const fromInput = (caller: Caller): boolean => caller.where === 'process' && inputs().includes(caller.component);
+// dictation = 生效的语音输入提供方的组件 id(没有时为 null)。格式不对的操作和文字丢掉；
+// 识别结果和语音输入结束只收它发来的，页面和别的组件发的丢掉
+export function keyboardCalls(kb: KeyboardEntry, dictation: () => string | null): Served<KeyboardCalls> {
+  const fromInput = (caller: Caller): boolean => caller.where === 'process' && caller.component === dictation();
   return {
     act(_caller, a) {
       const action = parseAction(a);

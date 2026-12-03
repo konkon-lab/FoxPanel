@@ -1,16 +1,19 @@
 {
   "id": "yanuo.output-discord",
-  "kind": "output",
+  "kind": "service",
   "name": "Discord",
   "description": {
     "zh-Hans": "发送时通过 Webhook 将文字发送到 Discord 频道",
     "en": "Posts sent text to a Discord channel via webhook"
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
+  "provides": [
+    "output"
+  ],
   "config": {
     "type": "object",
     "dict": {

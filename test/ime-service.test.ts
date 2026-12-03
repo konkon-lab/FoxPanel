@@ -111,9 +111,9 @@ class Rig {
   readonly sent: { payload: OutputPayload; live: boolean }[] = [];
   readonly logs: string[] = [];
   readonly clipboard = { text: '', delayMs: 0, broken: false };
-  readonly dictation = { can: true, on: false };
+  readonly dictation = { can: true, on: false, told: [] as boolean[] };   // told = 发给语音输入的提供方的开和关，按先后
   live = false;                // 有收实时内容的输出
-  outputs: KeyboardState['outputs'] = [];   // 装着的输出组件
+  outputs: KeyboardState['outputs'] = [];   // 装着的发送目标
   readonly switched: [string, boolean][] = [];   // 开关过的组件
   readonly idle: [string, boolean][] = [];   // 空着时的退格、← → 通知
   cleared = 0;                 // 清除各输出显示内容的次数
@@ -126,10 +126,7 @@ class Rig {
       settings: () => this.settings,
       save: patch => { this.settings = normalizeKeyboard(patch, this.settings); },
       sogouImported: () => undefined,
-      output: (payload, live) => {
-        this.sent.push({ payload, live });
-        return Promise.resolve([]);
-      },
+      output: (payload, live) => { this.sent.push({ payload, live }); },
       hasLive: () => this.live,
       hasTyping: () => false,
       typing: () => undefined,
@@ -138,7 +135,10 @@ class Rig {
       setOutput: (id, on) => { this.switched.push([id, on]); },
       outputs: () => this.outputs,
       translate: text => Promise.resolve(text),
-      dictate: on => { this.dictation.on = on; },
+      dictate: on => {
+        this.dictation.on = on;
+        this.dictation.told.push(on);
+      },
       canDictate: () => this.dictation.can,
       clipboard: {
         read: async () => {
@@ -559,7 +559,7 @@ test('切换语言和模式：关着的语言不能切；同一语言换模式�
   r.kb.stop();
 });
 
-test('听写：开着时没说完的一句只显示，说完的插入；别处停了跟着结束；没有输入源时开不了', async () => {
+test('语音输入：开着时没说完的一句只显示，说完的插入；别处停了跟着结束；语音输入没接上时开不了', async () => {
   const r = await ready('zh');
   r.kb.dictated('忽略', true);
   await r.kb.act({ kind: 'dictate' });
@@ -582,6 +582,27 @@ test('听写：开着时没说完的一句只显示，说完的插入；别处�
   r.kb.stop();
 });
 
+test('语音输入：键盘服务停下(组件卸载)时正在语音输入就让它的提供方停下；没在语音输入时不发', async () => {
+  const idle = await ready('zh');
+  idle.kb.stop();
+  assert.deepEqual(idle.dictation.told, []);
+
+  // 在别处停了的不算正在语音输入
+  const ended = await ready('zh');
+  await ended.kb.act({ kind: 'dictate' });
+  ended.kb.dictationEnded();
+  await ended.settle();
+  ended.kb.stop();
+  assert.deepEqual(ended.dictation.told, [true]);
+
+  const r = await ready('zh');
+  await r.kb.act({ kind: 'dictate' });
+  assert.equal(r.last.dictating, true);
+  r.kb.stop();
+  assert.deepEqual(r.dictation.told, [true, false]);
+  assert.ok(r.ime.stopped);
+});
+
 test('复制、选区、清空', async () => {
   const r = await ready('zh');
   await r.kb.act({ kind: 'text', text: 'hello' });
@@ -598,7 +619,7 @@ test('复制、选区、清空', async () => {
   r.kb.stop();
 });
 
-test('开关输出：只开关装着的输出组件(关着的也算)，别的 id 不做；清除各输出显示的内容照转', async () => {
+test('开关发送目标：只开关装着的发送目标(关着的也算)，别的 id 不做；清除各发送目标显示的内容照转', async () => {
   const r = await ready('zh');
   r.outputs = [{ id: 'a.out', name: 'A', on: true }, { id: 'b.out', name: 'B', on: false }];
   r.kb.refresh();
@@ -607,13 +628,13 @@ test('开关输出：只开关装着的输出组件(关着的也算)，别的 id
   await r.kb.act({ kind: 'output', id: 'a.out', on: false });
   await r.kb.act({ kind: 'output', id: 'b.out', on: true });
   assert.deepEqual(r.switched, [['a.out', false], ['b.out', true]]);
-  // 输入法自己、窗口组件、没装的组件、空串：都不是输出组件
+  // 输入法自己、窗口组件、没装的组件、空串：都不是发送目标
   for (const id of ['yanuo.ime', 'yanuo.window-shell', 'x.none', '']) {
     await r.kb.act({ kind: 'output', id, on: false });
     await r.kb.act({ kind: 'output', id, on: true });
   }
   assert.equal(r.switched.length, 2);
-  // 输出组件卸掉之后它的 id 也不做
+  // 发送目标卸掉之后它的 id 也不做
   r.outputs = [];
   await r.kb.act({ kind: 'output', id: 'a.out', on: true });
   assert.equal(r.switched.length, 2);

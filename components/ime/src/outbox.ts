@@ -1,5 +1,5 @@
-// 键盘的输出：把输入框的文字发给开着的输出组件(发送)；自动送出和 PIN 只发给收实时内容(live)的输出；
-// 发之前按翻译设置翻译；打字时让输出显示「正在输入」。
+// 键盘的输出：把输入框的文字发给各发送目标(发送)；自动送出和 PIN 只发给收实时内容(live)的发送目标；
+// 发之前按翻译设置翻译；打字时让能显示的发送目标显示「正在输入」。
 
 import type { KeyboardSettings, MainContext, OutputPayload } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
@@ -14,9 +14,9 @@ const PIN_REFRESH_MS = 2000;
 export interface OutboxDeps {
   settings(): KeyboardSettings;
   text(): string;                                 // 输入框当前的文字
-  output(p: OutputPayload, live: boolean): Promise<string[]>;   // 发给开着的输出组件，live = 只发收实时内容的；返回收到的组件 id
-  hasLive(): boolean;                             // 有收实时内容的输出
-  hasTyping(): boolean;                           // 有显示「正在输入」的输出
+  output(p: OutputPayload, live: boolean): void;  // 发给各发送目标，不等结果；live = 只发收实时内容的
+  hasLive(): boolean;                             // 有收实时内容的发送目标
+  hasTyping(): boolean;                           // 有能显示「正在输入」的发送目标
   typing(on: boolean): void;
   translate(text: string): Promise<string>;       // 按翻译设置翻译(关闭时原样返回)，失败时抛出异常
   log: MainContext['log'];
@@ -41,7 +41,7 @@ export class Outbox {
     clearInterval(this.pinTimer);
   }
 
-  // 「正在输入」：开了提示且有输出能显示
+  // 「正在输入」：开了提示且有发送目标能显示
   get showsTyping(): boolean {
     return this.deps.settings().showTyping && this.deps.hasTyping();
   }
@@ -76,17 +76,12 @@ export class Outbox {
     if (patch.pinMessage !== undefined) this.updatePin();
   }
 
-  // 发送给开着的输出(空文字 = 清空聊天框这类显示)
+  // 发给各发送目标(空文字 = 清空聊天框这类显示)
   send(raw: string): void {
-    void this.render(raw).then(({ text, spoken }) => this.deliver({ text, spoken, notify: true }, false));
+    void this.render(raw).then(({ text, spoken }) => this.deps.output({ text, spoken, notify: true }, false));
   }
 
-  // 交给输出；交不出去时记一行警告
-  private deliver(payload: OutputPayload, live: boolean): void {
-    this.deps.output(payload, live).catch((e: unknown) => this.deps.log(`send failed: ${errorText(e)}`, 'warn'));
-  }
-
-  // 开了自动送出且有收实时内容的输出
+  // 开了自动送出且有收实时内容的发送目标
   private get autoSends(): boolean {
     return this.deps.settings().autoSend && this.deps.hasLive();
   }
@@ -112,10 +107,10 @@ export class Outbox {
       if (raw === this.lastAutoSent) return;
       this.lastAutoSent = raw;
     }
-    this.deliver({ text, spoken, notify: auto }, true);
+    this.deps.output({ text, spoken, notify: auto }, true);
   }
 
-  // PIN：开启时马上显示一次，之后定时重发；输入框为空或没有收实时内容的输出时不发
+  // PIN：开启时马上显示一次，之后定时重发；输入框为空或没有收实时内容的发送目标时不发
   private updatePin(): void {
     clearInterval(this.pinTimer);
     this.pinTimer = undefined;

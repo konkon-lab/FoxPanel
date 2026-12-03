@@ -36,13 +36,13 @@ export type EngineState = 'off' | 'starting' | 'ready' | 'failed';
 export interface KeyboardDeps extends Omit<OutboxDeps, 'text'> {
   save(patch: Partial<KeyboardSettings>): void;
   sogouImported(count: number): void;             // 搜狗词库导入完成，count = 条数
-  clearOutputs(): void;                           // 清除各输出显示的内容
+  clearOutputs(): void;                           // 清除各发送目标显示的内容
   idleKey(key: IdleKey, repeat: boolean): void;   // 输入框空着时按了退格或方向键；repeat = 按住连发的
   setOutput(id: string, on: boolean): void;       // 开关一个组件；只拿 outputs() 里的 id 调
-  outputs(): KeyboardState['outputs'];            // 装着的输出组件
-  dictate(on: boolean): void;                     // 开关听写
+  outputs(): KeyboardState['outputs'];            // 装着的发送目标
+  dictate(on: boolean): void;                     // 开关语音输入
   clipboard: { read(): Promise<string>; write(text: string): void };
-  canDictate(): boolean;                          // 有输入源接了听写
+  canDictate(): boolean;                          // 语音输入接上了
   broadcast(state: KeyboardState): void;
   ime: ImePort;                                   // 输入法工作线程
   rimePaths: RimePaths;
@@ -133,7 +133,9 @@ export class KeyboardService {
     });
   }
 
+  // 组件卸载时：正在语音输入就让它的提供方停下，停掉计时器和工作线程
   stop(): void {
+    if (this.dictating) this.deps.dictate(false);
     this.outbox.stop();
     this.ime.stop();
   }
@@ -174,7 +176,7 @@ export class KeyboardService {
     this.deps.broadcast(this.snapshot());
   }
 
-  // 语言开关、顺序、界面语言、输出变了：重新定当前语言(关掉了就用第一个开着的)，把新状态推出去
+  // 语言开关、顺序、界面语言、发送目标、语音输入变了：重新定当前语言(关掉了就用第一个开着的)，把新状态推出去
   refresh(): void {
     this.background(() => this.useCurrent());
   }
@@ -393,7 +395,7 @@ export class KeyboardService {
         this.deps.clearOutputs();
         return;
       case 'output':
-        // 只开关装着的输出组件：页面发来的 id 是别的组件或不存在时不做
+        // 只开关装着的发送目标：页面发来的 id 是别的组件或不存在时不做
         if (this.deps.outputs().some(o => o.id === a.id)) this.deps.setOutput(a.id, a.on);
         return;
       case 'lang': return this.setLang(a.lang, a.mode);
@@ -518,9 +520,9 @@ export class KeyboardService {
     else this.emit();
   }
 
-  // ---------- 听写 ----------
+  // ---------- 语音输入 ----------
 
-  // 听写结果：没说完的一句只显示，说完的插入到光标处
+  // 识别结果：没说完的一句只显示，说完的插入到光标处
   dictated(text: string, final: boolean): void {
     this.background(() => {
       if (!this.dictating) return;
@@ -536,7 +538,7 @@ export class KeyboardService {
     });
   }
 
-  // 麦克风或识别在别处停了：听写跟着结束
+  // 麦克风或识别在别处停了：语音输入跟着结束
   dictationEnded(): void {
     this.background(() => {
       if (!this.dictating) return;
