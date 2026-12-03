@@ -252,7 +252,7 @@ ctx.effect(() => kb.watch(state => { … }));     // 输入状态变了；输入
 
 自己的组件要给别的进程、页面里的组件用时，也可以提供远程服务(`ctx.relay.serve`)，见 [sdk.md](sdk.md#远程服务ctxrelay)。
 
-主进程组件要播放声音、用麦克风时，再写一个 `page` 入口：它跑在隐藏的媒体页面里，两边用 `ctx.bus` 发消息，频道名以组件 id 加 `/` 开头(页面里发别的频道送不出去，别的组件的频道也收不到)。预装的语音合成和听写就是这样(源码在仓库 `components/tts-bailian`、`components/asr-bailian`)。
+主进程组件要播放声音、用麦克风时，再写一个 `page` 入口：它跑在隐藏的媒体页面里，两边用 `ctx.bus` 发消息，频道名以组件 id 加 `/` 开头(页面里发别的频道送不出去，别的组件的频道也收不到)。预装的语音合成和听写就是这样(源码在仓库 `components/tts-bailian`、`components/asr-bailian`，播放和麦克风采集在 `components/_shared/media/`)。
 
 ## 打包和发布
 

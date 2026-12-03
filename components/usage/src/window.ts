@@ -1,4 +1,4 @@
-// 阿里云组件的主窗口部分(用量)：收主进程推来的账本，提供 usage 服务(响应式账本)；往组件详情放「用量」一节，往仪表盘放今日费用、
+// 用量组件的主窗口部分：收主进程推来的账本，提供 usage 服务(响应式账本)；往组件详情放「用量」一节，往仪表盘放今日费用、
 // 近 14 天、本月费用三张卡片。
 
 import type { WindowContext, WindowUsageService } from '@konkon-lab/foxpanel-sdk';
@@ -16,7 +16,7 @@ import CostMonth from './CostMonth.vue';
 const DAY_CHECK_MS = 60_000;   // 隔多久看一次日期变没变(毫秒)
 
 export default {
-  name: 'yanuo.aliyun',
+  name: 'yanuo.usage',
   apply(ctx: WindowContext) {
     defineAll(ctx, ...messages);
     ctx.bus.on(BOOK, book => {

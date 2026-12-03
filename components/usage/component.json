@@ -1,0 +1,26 @@
+{
+  "id": "yanuo.usage",
+  "kind": "service",
+  "name": {
+    "zh-Hans": "用量",
+    "zh-Hant": "用量",
+    "ja": "使用量",
+    "en": "Usage",
+    "ko": "사용량"
+  },
+  "description": {
+    "zh-Hans": "本服务汇总按量计费组件的用量与费用",
+    "zh-Hant": "本服務彙總按量計費元件的用量與費用",
+    "ja": "従量課金コンポーネントの使用量と料金を集計するサービス",
+    "en": "Totals the usage and cost of pay-as-you-go components",
+    "ko": "종량제 구성 요소의 사용량과 요금을 집계하는 서비스"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "provides": [
+    "usage"
+  ],
+  "window": "window.js",
+  "main": "main.js"
+}

@@ -1,31 +1,32 @@
 # 用量和费用
 
-按量计费的组件(语音合成、听写、翻译)每调用一次记一笔用量和费用，预装的阿里云组件 `yanuo.aliyun` 把它们按天汇总成账本，在组件详情和仪表盘上显示。这篇讲记账的规则、账本文件、价格表、汇总和显示。
+按量计费的组件(语音合成、听写、翻译)每调用一次记一笔用量和费用，预装的用量组件 `yanuo.usage` 把它们按天汇总成账本，在组件详情和仪表盘上显示。这篇讲记账的规则、账本文件、价格表、汇总和显示。
 
 ## 组成
 
-用量不在核心里，全部在阿里云组件 `components/aliyun`：清单 `provides: ["aliyun", "usage"]`，有主进程入口和主窗口入口。这个组件关着时没有 `usage` 服务，记账和显示都没有。
+用量不在核心里，全部在用量组件 `components/usage`：清单 `kind: service`、`provides: ["usage"]`，有主进程入口和主窗口入口。这个组件关着时没有 `usage` 服务，记账和显示都没有。
 
 | 部分 | 文件 | 做什么 |
 |---|---|---|
-| 主进程部分 | `components/aliyun/src/main.ts` | 提供 `usage` 服务(记一笔)；把账本推给主窗口；组件卸载后删掉它的用量 |
-| 账本文件 | `components/aliyun/src/meter.ts` | 读写 `usage.json`，按天累计，裁剪旧日子 |
-| 账本计算 | `components/aliyun/src/book.ts` | 日期、累计的合并、按组件和天汇总、读进来的账本的校验 |
-| 主窗口部分 | `components/aliyun/src/window.ts` | 收账本，提供主窗口的 `usage` 服务，往组件详情和仪表盘放内容 |
-| 费用数据 | `components/aliyun/src/cost.ts`、`components/aliyun/src/ticks.ts` | 今天、昨天、近 14 天、本月的费用，一个组件的主要用量，柱形图刻度 |
-| 界面 | `components/aliyun/src/` 下的 `UsageSection.vue`、`CostToday.vue`、`CostBars.vue`、`CostMonth.vue` | 「用量」一节和三张费用卡片 |
-| 频道 | `components/aliyun/src/channels.ts` | 两部分之间的总线频道名 |
+| 主进程部分 | `components/usage/src/main.ts` | 提供 `usage` 服务(记一笔)；把账本推给主窗口；组件卸载后删掉它的用量 |
+| 账本文件 | `components/usage/src/meter.ts` | 读写 `usage.json`，按天累计，裁剪旧日子 |
+| 账本计算 | `components/usage/src/book.ts` | 日期、累计的合并、按组件和天汇总、读进来的账本的校验 |
+| 主窗口部分 | `components/usage/src/window.ts` | 收账本，提供主窗口的 `usage` 服务，往组件详情和仪表盘放内容 |
+| 费用数据 | `components/usage/src/cost.ts`、`components/usage/src/ticks.ts` | 今天、昨天、近 14 天、本月的费用，一个组件的主要用量，柱形图刻度 |
+| 界面 | `components/usage/src/` 下的 `UsageSection.vue`、`CostToday.vue`、`CostBars.vue`、`CostMonth.vue` | 「用量」一节和三张费用卡片 |
+| 频道 | `components/usage/src/channels.ts` | 两部分之间的总线频道名 |
 
-单价和计费函数跟着记账的组件走，百炼三个组件的在 `components/_bailian/pricing.ts`。单元测试在 `test/usage.test.ts`、`test/usage-service.test.ts`、`test/bailian-cost.test.ts`。
+单价和计费函数跟着记账的组件走：百炼三个组件的在 `components/_bailian/pricing.ts`，DeepSeek 三个组件的在 `components/_deepseek/pricing.ts`。单元测试在 `test/usage.test.ts`、`test/usage-service.test.ts`、`test/usage-cost.test.ts`。
 
 ## 声明和记账
 
 记用量的组件做两件事：
 
 - 清单写 `usage`：币种(三个大写字母)和各用量的单位名，格式见 [组件格式](components.md)。主窗口按它显示；没声明的组件记了账也不显示「用量」一节。
-- 主进程代码里每用一次记一笔：`ctx.get('usage')?.add({ item, amount, cost })`，接口见 [SDK](sdk.md)。`usage` 服务在共用的组件进程里；清单写了 `"process": "own"` 的组件拿不到它(见 [SDK](sdk.md) 的「提供和使用服务」)。
+- 清单写 `uses: ["usage"]`：说明会用这个服务，用量组件关着时照常加载。
+- 主进程代码里每用一次记一笔：`ctx.get('usage')?.add({ item, amount, cost })`，接口见 [SDK](sdk.md)；预装组件用 `components/_shared/usage.ts` 的 `recordUsage`。`usage` 服务在共用的组件进程里；清单写了 `"process": "own"` 的组件拿不到它(见 [SDK](sdk.md) 的「提供和使用服务」)。
 
-`usage` 服务按调用方的组件上下文认出是哪个组件，记到它的 id 下。一笔的校验(`components/aliyun/src/meter.ts`)：
+`usage` 服务按调用方的组件上下文认出是哪个组件，记到它的 id 下。一笔的校验(`components/usage/src/meter.ts`)：
 
 | 字段 | 规则 |
 |---|---|
@@ -56,12 +57,12 @@
 - 累计的 `cost` 为 `null` 表示这一项有用量但不知道价格。
 - 账本变化后 3 秒写盘，这期间的变化一起写；组件停用时马上写一次。写失败时留到下一次写盘。
 - 写盘时最多留 400 个日子，超出的删掉最早的。只数有记录的日子，不是自然日。
-- 卸载一个组件后，核心在总线频道 `core/component-removed` 上发它的 id，阿里云组件删掉它在所有日子里的用量并马上写盘。
+- 卸载一个组件后，核心在总线频道 `core/component-removed` 上发它的 id，用量组件删掉它在所有日子里的用量并马上写盘。
 - 读文件和主窗口收账本时都做校验(`parseBook`)：日期格式不对的、不是对象的、`calls` 不是有限数字的、`cost` 既不是有限数字也不是 `null` 的项丢掉，`amount` 里不是有限数字的键丢掉。文件不存在或读不出来时从空账本开始。
 
 ## 合并和汇总
 
-`components/aliyun/src/book.ts`：
+`components/usage/src/book.ts`：
 
 | 函数 | 规则 |
 |---|---|
@@ -88,27 +89,42 @@
 
 表里没有的模型(`qwen-mt-lite`、`qwen-mt-turbo`、手填的模型名)只记用量，不算费用。接入域名填别的站点时也按这张表算，所以界面上写明费用是估算、以服务商账单为准。
 
-## 三个百炼组件记什么
+`components/_deepseek/pricing.ts`，DeepSeek 的标价，人民币；限时折扣不算：
+
+| 组件 | 模型 | 单价 |
+|---|---|---|
+| 翻译 | `deepseek-flash` | 高峰时段：命中缓存的输入 0.04、没命中的输入 2、输出 8 元 / 百万 Token |
+| | `deepseek-v4-pro` | 高峰时段：命中缓存的输入 0.3、没命中的输入 9、输出 27 元 / 百万 Token |
+| 语音合成 | | 3 元 / 万计费字符(汉字算 2 个，其余算 1 个) |
+| 听写 | | 0.78 元 / 小时，按一次请求的音频时长，不足 1 秒按 1 秒 |
+
+- 对话模型的空闲时段是高峰时段的半价。高峰时段按请求发出的时刻判断(`isPeak`)：北京时间周一到周五的 9–12 点、14–18 点。法定节假日全天算空闲，这里认不出来，照工作日算。
+- 手填的对话模型名只记用量，不算费用。
+
+## 各组件记什么
 
 | 组件 | `item` | `amount` | 什么时候记 | `usage.units` |
 |---|---|---|---|---|
 | 语音合成 `yanuo.tts-bailian` | 合成用的模型 | `chars`：计费字符(接口返回的，没返回时按字数) | 每合成成功一句 | `chars` 字符、`calls` 句 |
 | 听写 `yanuo.asr-bailian` | 识别模型 | `seconds`：发给服务端的音频时长(字节数 ÷ 32000) | 累计满 10 秒记一笔，停止听写时记余下的 | `seconds` 秒、`calls` 次 |
 | 翻译 `yanuo.mt-bailian` | 翻译模型 | `input`、`output`：响应里的输入、输出 Token | 每次请求成功(命中缓存的不记) | `input` 输入 Token、`output` 输出 Token、`calls` 句 |
+| 语音合成 `yanuo.tts-deepseek` | `tts` | `chars`：计费字符(按文字算，汉字算 2 个) | 每合成成功一句 | `chars` 字符、`calls` 句 |
+| 听写 `yanuo.asr-deepseek` | `asr` | `seconds`：接口报的音频时长，向上取整到秒 | 每识别成功一段 | `seconds` 秒、`calls` 次 |
+| 翻译 `yanuo.mt-deepseek` | 对话模型 | `input`、`output`：响应里的输入(命中和没命中缓存的合计)、输出 Token | 每次请求成功(命中译文缓存的不记) | `input` 输入 Token、`output` 输出 Token、`calls` 句 |
 
-三个组件的币种都是 `CNY`。各自的流程见 [语音合成、听写、翻译](voice.md)。
+各组件的币种都是 `CNY`。各自的流程见 [语音合成、听写、翻译](voice.md)。
 
 ## 账本到主窗口
 
-主进程部分和主窗口部分经总线往来(`components/aliyun/src/channels.ts`)：
+主进程部分和主窗口部分经总线往来(`components/usage/src/channels.ts`)：
 
 | 频道 | 方向 | 数据 |
 |---|---|---|
-| `yanuo.aliyun/usage-book` | 主进程 → 主窗口 | 整本账 |
-| `yanuo.aliyun/usage-get` | 主窗口 → 主进程 | 要一份账本 |
+| `yanuo.usage/book` | 主进程 → 主窗口 | 整本账 |
+| `yanuo.usage/get` | 主窗口 → 主进程 | 要一份账本 |
 
 - 主进程部分加载时推一次；之后账本每次变化后 1 秒推一次，这 1 秒里的变化并成一次。
-- 主窗口部分加载时要一份，收到的账本经校验后放进响应式的 `ledger.book`(`components/aliyun/src/state.ts`)。
+- 主窗口部分加载时要一份，收到的账本经校验后放进响应式的 `ledger.book`(`components/usage/src/state.ts`)。
 - 主窗口部分用 `ctx.provide('usage', …)` 提供主窗口的 `usage` 服务，别的主窗口组件 `inject: ['usage']` 后读 `ctx.usage.book`。
 - 「今天」按本机日期算，每 60 秒比对一次，日期变了卡片跟着重算。
 
@@ -118,7 +134,7 @@
 
 ### 组件详情的「用量」一节
 
-`components/aliyun/src/UsageSection.vue`，放在组件页详情的插槽 `component-details`(`order: 0`，排在设置各节后面)。清单声明了 `usage` 的组件才显示。
+`components/usage/src/UsageSection.vue`，放在组件页详情的插槽 `component-details`(`order: 0`，排在设置各节后面)。清单声明了 `usage` 的组件才显示。
 
 三格：今天、最近 7 天、本月(1 号到今天)。每格两个数：
 
@@ -129,7 +145,7 @@
 
 ### 仪表盘的费用卡片
 
-三张卡片经插槽 `dashboard` 放进仪表盘(仪表盘怎么排卡片见 [主窗口](main-window.md))。数据都来自 `components/aliyun/src/cost.ts` 的 `cost`，卡片文件在 `components/aliyun/src/`：
+三张卡片经插槽 `dashboard` 放进仪表盘(仪表盘怎么排卡片见 [主窗口](main-window.md))。数据都来自 `components/usage/src/cost.ts` 的 `cost`，卡片文件在 `components/usage/src/`：
 
 | 卡片 | 文件 | 位置 | 内容 |
 |---|---|---|---|

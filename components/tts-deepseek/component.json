@@ -1,0 +1,143 @@
+{
+  "id": "yanuo.tts-deepseek",
+  "kind": "output",
+  "name": {
+    "zh-Hans": "语音合成(DeepSeek)",
+    "zh-Hant": "語音合成(DeepSeek)",
+    "ja": "音声合成(DeepSeek)",
+    "en": "Text to speech (DeepSeek)",
+    "ko": "음성 합성(DeepSeek)"
+  },
+  "description": {
+    "zh-Hans": "DeepSeek 语音合成：发送时朗读译文，播放到选定设备",
+    "zh-Hant": "DeepSeek 語音合成：傳送時朗讀譯文，播放到選定的裝置",
+    "ja": "DeepSeek 音声合成：送信時に訳文を読み上げ、選択したデバイスで再生します",
+    "en": "DeepSeek text to speech: reads the translation aloud when sending, played on the selected device",
+    "ko": "DeepSeek 음성 합성: 보낼 때 번역문을 읽어 주고 선택한 장치로 재생합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "page": "page.js",
+  "requires": [
+    "deepseek"
+  ],
+  "uses": [
+    "usage"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "voice": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "stella",
+            "meta": {
+              "description": "海星 · 女声"
+            }
+          },
+          {
+            "type": "const",
+            "value": "tide",
+            "meta": {
+              "description": "暗潮 · 男声"
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "音色",
+            "zh-Hant": "音色",
+            "ja": "声",
+            "en": "Voice",
+            "ko": "음색"
+          },
+          "hint": {
+            "zh-Hans": "朗读时使用的声音",
+            "zh-Hant": "朗讀時使用的聲音",
+            "ja": "読み上げに使う声",
+            "en": "The voice used for reading aloud",
+            "ko": "읽을 때 쓰는 목소리"
+          },
+          "default": "stella"
+        }
+      },
+      "outputDevice": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "播放设备",
+            "zh-Hant": "播放裝置",
+            "ja": "再生先",
+            "en": "Playback device",
+            "ko": "재생 장치"
+          },
+          "hint": {
+            "zh-Hans": "声音输出设备",
+            "zh-Hant": "聲音輸出裝置",
+            "ja": "音声の出力デバイス",
+            "en": "Audio output device",
+            "ko": "소리 출력 장치"
+          },
+          "role": "audioOutput"
+        }
+      },
+      "monitor": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "本地监听",
+            "zh-Hant": "本機監聽",
+            "ja": "ローカルで聞く",
+            "en": "Monitor locally",
+            "ko": "로컬 모니터"
+          },
+          "hint": {
+            "zh-Hans": "同时在监听设备上播放",
+            "zh-Hant": "同時在監聽裝置上播放",
+            "ja": "モニター先でも同時に再生します",
+            "en": "Also plays on the monitor device",
+            "ko": "모니터 장치에서도 동시에 재생합니다"
+          },
+          "default": true
+        }
+      },
+      "monitorDevice": {
+        "type": "string",
+        "meta": {
+          "description": {
+            "zh-Hans": "监听设备",
+            "zh-Hant": "監聽裝置",
+            "ja": "モニター先",
+            "en": "Monitor device",
+            "ko": "모니터 장치"
+          },
+          "role": "audioOutput"
+        }
+      }
+    }
+  },
+  "usage": {
+    "currency": "CNY",
+    "units": {
+      "chars": {
+        "zh-Hans": "字符",
+        "zh-Hant": "字符",
+        "ja": "文字",
+        "en": "chars",
+        "ko": "자"
+      },
+      "calls": {
+        "zh-Hans": "句",
+        "zh-Hant": "句",
+        "ja": "文",
+        "en": "sentences",
+        "ko": "문장"
+      }
+    }
+  }
+}

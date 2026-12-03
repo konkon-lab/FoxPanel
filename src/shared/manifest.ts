@@ -80,7 +80,7 @@ export interface Manifest {
   dashboard?: DashboardCard;                      // 仪表盘上的快捷设置卡
   provides?: string[];                            // 提供的服务名；布局组件写的是给语言组件依赖的布局名
   requires?: string[];                            // 要用的服务名；没有开着的服务组件提供时不加载
-  uses?: string[];                                // 会用的远程服务名：没有提供者也照常加载，页面里的组件写了才够得着
+  uses?: string[];                                // 会用的服务名：没有提供者也照常加载，页面里的组件写了才够得着这个名字的远程服务
 }
 
 // 仪表盘上的快捷设置卡：组件关着时也显示(开关在卡片上)

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dayCosts, lastDays, parseBook, summarize } from '../components/aliyun/src/book.ts';
-import { UsageMeter } from '../components/aliyun/src/meter.ts';
-import { tickStep } from '../components/aliyun/src/ticks.ts';
+import { dayCosts, lastDays, parseBook, summarize } from '../components/usage/src/book.ts';
+import { UsageMeter } from '../components/usage/src/meter.ts';
+import { tickStep } from '../components/usage/src/ticks.ts';
 import { money } from '../src/renderer/money.ts';
 
 test('用量：按天、组件、项累计，次数自增；有一笔不知道价格就整项不算钱；坏数据忽略', () => {

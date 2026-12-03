@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Context, type Plugin } from 'cordis';
-import usagePlugin from '../components/aliyun/src/main.ts';
-import { BOOK, REMOVED } from '../components/aliyun/src/channels.ts';
+import usagePlugin from '../components/usage/src/main.ts';
+import { BOOK, REMOVED } from '../components/usage/src/channels.ts';
 import { BUS_COMPONENT_REMOVED } from '../src/shared/types.ts';
 import type { UsageBook } from '@konkon-lab/foxpanel-sdk';
 
@@ -19,7 +19,7 @@ test('用量服务：按调用方组件 id 记账，账本经总线推出；核�
     on: (channel: string, fn: (data: unknown) => void): (() => void) => { listeners.set(channel, fn); return () => listeners.delete(channel); },
   };
   const root = new Context();
-  const fiber = await root.extend({ id: 'yanuo.aliyun', dataDir: dir, bus }).plugin(usagePlugin as Plugin);
+  const fiber = await root.extend({ id: 'yanuo.usage', dataDir: dir, bus }).plugin(usagePlugin as Plugin);
   const caller = (id: string): Plugin => ({
     name: id,
     inject: ['usage'],

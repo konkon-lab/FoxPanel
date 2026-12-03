@@ -15,13 +15,16 @@
     "en": "Alibaba Cloud Bailian Qwen-MT: translates into the target language before sending",
     "ko": "Alibaba Cloud Bailian Qwen-MT: 보내기 전에 대상 언어로 번역합니다"
   },
-  "version": "1.6.6",
+  "version": "1.6.7",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
   "requires": [
     "aliyun"
+  ],
+  "uses": [
+    "usage"
   ],
   "config": {
     "type": "object",

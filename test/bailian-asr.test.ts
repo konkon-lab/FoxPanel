@@ -158,6 +158,7 @@ function mountAsr(config: Record<string, unknown>): {
   deliver(channel: string, data: unknown): void;
   osc(address: string, value: unknown): void;
   state: { dictating: boolean } | null;
+  inputs: string[];
   bus: [string, unknown][];
   usage: unknown[];
   logs: string[];
@@ -178,6 +179,7 @@ function mountAsr(config: Record<string, unknown>): {
   const effect = (fn: () => () => void): void => { disposers.push(fn()); };
   const mounted = {
     state: null as { dictating: boolean } | null,
+    inputs: ['yanuo.asr-bailian'],   // 接了听写的输入源，按组件顺序
     deliver: (channel: string, data: unknown) => { for (const [c, fn] of listeners) if (c === channel) fn(data); },
     osc: (address: string, value: unknown) => { for (const [a, fn] of oscListeners) if (a === address) fn(value); },
     bus,
@@ -189,7 +191,9 @@ function mountAsr(config: Record<string, unknown>): {
     dispose: () => { for (const d of disposers) d(); },
   };
   const ctx = {
+    id: 'yanuo.asr-bailian',
     config,
+    app: { get info() { return { inputs: mounted.inputs }; } },
     bus: {
       send: (channel: string, data?: unknown) => { bus.push([channel, data]); },
       on: (channel: string, fn: (data: unknown) => void) => { listeners.push([channel, fn]); return () => undefined; },
@@ -315,7 +319,7 @@ test('听写：识别结果和每句发送按先后经远程服务 keyboard 发�
   plain.dispose();
 });
 
-test('听写：跟随 VRChat 静音键，取消静音时没在听写就开，静音时在听写就停；键盘没有状态时不动', t => {
+test('听写：跟随 VRChat 静音键，取消静音时没在听写就开，静音时在听写就停；键盘没有状态、听写按钮交给的是别的输入源时不动', t => {
   useFakes(t);
   const MUTE = '/avatar/parameters/MuteSelf';
   const toggle = ['act', { kind: 'dictate' }];
@@ -324,6 +328,10 @@ test('听写：跟随 VRChat 静音键，取消静音时没在听写就开，静
   assert.deepEqual(asr.tells, []);
 
   asr.state = { dictating: false };
+  asr.inputs = ['other.asr', 'yanuo.asr-bailian'];
+  asr.osc(MUTE, false);
+  assert.deepEqual(asr.tells, []);
+  asr.inputs = ['yanuo.asr-bailian', 'other.asr'];
   asr.osc(MUTE, true);
   asr.osc('/avatar/parameters/Other', false);
   assert.deepEqual(asr.tells, []);

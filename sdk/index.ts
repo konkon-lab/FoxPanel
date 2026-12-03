@@ -315,8 +315,8 @@ export interface UsageEntry {
 // 用量账本：日期(YYYY-MM-DD) → 组件 id → 项(item) → 累计
 export type UsageBook = Record<string, Record<string, Record<string, UsageTotal>>>;
 
-// 用量(预装的 yanuo.aliyun 提供)：记一笔，按天、按项汇总，主窗口在组件详情里显示；用量单位和币种写在清单的 usage 里。
-// 阿里云组件没开时没有这个服务，记用量的组件用 ctx.get('usage')?.add(...)
+// 用量(预装的 yanuo.usage 提供)：记一笔，按天、按项汇总，主窗口在组件详情里显示；用量单位和币种写在清单的 usage 里。
+// 用量组件没开时没有这个服务，记用量的组件在清单写 uses: ["usage"]，用 ctx.get('usage')?.add(...)
 export interface UsageService {
   add(entry: UsageEntry): void;
 }
@@ -470,7 +470,7 @@ export interface WindowSettingsService {
   edits(owner: string, def: SettingDef): boolean;   // 这个配置项登记到了设置页并在那里改
 }
 
-// 主窗口里的用量账本(预装的 yanuo.aliyun 提供，要 inject)：响应式
+// 主窗口里的用量账本(预装的 yanuo.usage 提供，要 inject)：响应式
 export interface WindowUsageService {
   readonly book: UsageBook;
 }
