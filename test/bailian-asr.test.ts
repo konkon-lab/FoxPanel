@@ -1,11 +1,12 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import fs from 'node:fs';
+import path from 'node:path';
 import { AsrStream } from '../components/_bailian/asr.ts';
 import asrPlugin from '../components/asr-bailian/src/main.ts';
-import { MIC, MIC_ERROR, PCM } from '../components/asr-bailian/src/channels.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
-const FRAME_BYTES = 3200;   // 100 毫秒的 16 kHz 单声道 16 位 PCM
 const RECONNECT_MS = 1000;
 const OPTS = { url: 'wss://dashscope.aliyuncs.com/api-ws/v1/inference', model: 'fun-asr-realtime', language: 'zh' };
 
@@ -69,6 +70,8 @@ function useFakes(t: TestContext): void {
 
 const last = (): FakeSocket => FakeSocket.all.at(-1)!;
 const frame = (): Uint8Array<ArrayBuffer> => new Uint8Array(FRAME_BYTES);
+// 服务端发来的一条识别结果
+const sentence = (text: string, end: boolean): { data: string } => ({ data: JSON.stringify({ header: { event: 'result-generated' }, payload: { output: { sentence: { text, sentence_end: end } } } }) });
 
 // 连不上：每个连接都没到 task-started 就断开，直到放弃；返回一共建过几个连接
 function failEveryConnection(t: TestContext): number {
@@ -112,7 +115,7 @@ test('识别连接：地址、请求头和 run-task 指令；task-started 之前
 
   asr.push(frame());
   assert.equal(sent, 51 * FRAME_BYTES);
-  ws.emit('message', { data: '{"header":{"event":"result-generated"},"payload":{"output":{"sentence":{"text":"你好。","sentence_end":true}}}}' });
+  ws.emit('message', sentence('你好。', true));
   assert.deepEqual(texts, [['你好。', true]]);
 
   asr.stop();
@@ -152,200 +155,245 @@ test('识别连接：断线隔 1 秒重连，重连后接着发；连续 5 次�
   assert.equal(sent, 2 * FRAME_BYTES);
 });
 
-// 听写组件的主进程部分接在假的上下文上；发给远程服务 keyboard 的调用记在 tells 里，keyboard 的状态由 state 给
-function mountAsr(config: Record<string, unknown>): {
-  input: { start(): void; stop(): void };
-  deliver(channel: string, data: unknown): void;
-  osc(address: string, value: unknown): void;
-  state: { dictating: boolean } | null;
-  inputs: string[];
-  bus: [string, unknown][];
-  usage: unknown[];
-  logs: string[];
-  tells: unknown[][];
-  used: string[];
-  ended(): number;
-  dispose(): void;
-} {
-  const listeners: [string, (data: unknown) => void][] = [];
-  const oscListeners: [string, (value: unknown) => void][] = [];
-  const bus: [string, unknown][] = [];
-  const usage: unknown[] = [];
-  const logs: string[] = [];
-  const tells: unknown[][] = [];
-  const used: string[] = [];
-  const disposers: (() => void)[] = [];
-  let input: { start(): void; stop(): void } | undefined;
-  const effect = (fn: () => () => void): void => { disposers.push(fn()); };
-  const mounted = {
-    state: null as { dictating: boolean } | null,
-    inputs: ['yanuo.asr-bailian'],   // 接了听写的输入源，按组件顺序
-    deliver: (channel: string, data: unknown) => { for (const [c, fn] of listeners) if (c === channel) fn(data); },
-    osc: (address: string, value: unknown) => { for (const [a, fn] of oscListeners) if (a === address) fn(value); },
-    bus,
-    usage,
-    logs,
-    tells,
-    used,
-    ended: () => tells.filter(c => c[0] === 'dictationEnded').length,
-    dispose: () => { for (const d of disposers) d(); },
-  };
-  const ctx = {
-    id: 'yanuo.asr-bailian',
-    config,
-    app: { get info() { return { inputs: mounted.inputs }; } },
-    bus: {
-      send: (channel: string, data?: unknown) => { bus.push([channel, data]); },
-      on: (channel: string, fn: (data: unknown) => void) => { listeners.push([channel, fn]); return () => undefined; },
-    },
-    relay: {
-      use: (name: string) => {
-        used.push(name);
-        return {
-          get state() { return mounted.state; },
-          tell: (...call: unknown[]) => { tells.push(call); },
-          call: () => assert.fail('听写组件不等键盘的结果'),
-          watch: () => assert.fail('听写组件不监听键盘状态'),
-        };
-      },
-    },
-    input: { register: (i: { start(): void; stop(): void }) => { input = i; } },
-    log: (text: string) => { logs.push(text); },
-    get: (name: string) => (name === 'usage' ? { add: (e: unknown) => { usage.push(e); } } : undefined),
-    effect,
-    // 跟随静音键的那一段要 osc：给它一个带 osc 的子上下文
-    inject: (names: string[], fn: (inner: unknown) => void) => {
-      assert.deepEqual(names, ['osc']);
-      assert.notEqual(config['followMute'], false, '没开跟随静音，不该要 osc');
-      fn({
-        effect,
-        osc: {
-          on: (address: string, f: (value: unknown) => void) => {
-            const entry: [string, (value: unknown) => void] = [address, f];
-            oscListeners.push(entry);
-            return () => { oscListeners.splice(oscListeners.indexOf(entry), 1); };
-          },
-        },
-      });
-    },
-  };
-  assert.equal('inject' in asrPlugin, false);
-  asrPlugin.apply(ctx as unknown as MainContext);
-  assert.ok(input);
-  return Object.assign(mounted, { input });
-}
-
-const CONFIG = { apiKey: 'sk-test', domain: '', model: 'fun-asr-realtime', language: 'zh', sendEach: false, followMute: false };
-
-test('听写用量：只按发给百炼的音频记；连不上时一秒都不记', t => {
+test('识别连接：断线后等着重连时停下，到时不连', t => {
   useFakes(t);
-  const asr = mountAsr(CONFIG);
-  asr.input.start();
-  assert.deepEqual(asr.bus, [[MIC, true]]);
-  for (let i = 0; i < 20; i++) asr.deliver(PCM, new ArrayBuffer(FRAME_BYTES));
-  assert.equal(failEveryConnection(t), 5);
-  assert.equal(asr.ended(), 1);
-  assert.deepEqual(asr.bus, [[MIC, true], [MIC, false]]);
-  assert.deepEqual(asr.usage, []);
-  asr.deliver(PCM, new ArrayBuffer(FRAME_BYTES));
-  asr.input.stop();
-  assert.deepEqual(asr.usage, []);
+  const asr = new AsrStream({ text: () => undefined, sent: () => undefined, gaveUp: () => assert.fail('不该放弃'), error: m => assert.fail(m) });
+  asr.start('sk-test', OPTS);
+  last().begin();
+  last().close();
+  asr.stop();
+  t.mock.timers.tick(RECONNECT_MS);
+  assert.equal(FakeSocket.all.length, 1);
 });
 
-test('听写用量：停下时记一次，累计满 10 秒也记一次；缓存里补发的帧算在内', t => {
+test('识别连接：只认当前连接的消息——停下之后、再开始之后、断线重连之后，之前的连接迟到的结果、task-started、task-failed 都丢掉', t => {
   useFakes(t);
-  const asr = mountAsr(CONFIG);
-  asr.input.start();
+  let sent = 0;
+  const texts: [string, boolean][] = [];
+  const errors: string[] = [];
+  const asr = new AsrStream({ text: (text, final) => texts.push([text, final]), sent: n => { sent += n; }, gaveUp: () => assert.fail('不该放弃'), error: m => errors.push(m) });
+  const started = { data: '{"header":{"event":"task-started"}}' };
+  const failed = { data: '{"header":{"event":"task-failed","error_message":"late"}}' };
+
+  asr.start('sk-test', OPTS);
+  const first = last();
+  first.begin();
+  asr.stop();
+  first.emit('message', sentence('停下之后才到的', true));
+  first.emit('message', failed);
+  assert.deepEqual([texts, errors], [[], []]);
+
+  // 再开始：新连接还没到 task-started，之前那条连接的 task-started 不让缓存的音频发出去
+  asr.start('sk-test', OPTS);
+  const second = last();
+  asr.push(frame());
+  first.emit('message', started);
+  first.emit('message', sentence('上一次的', true));
+  assert.deepEqual([sent, first.audioBytes, second.audioBytes, texts], [0, 0, 0, []]);
+  second.begin();
+  second.emit('message', sentence('这一次的', true));
+  assert.deepEqual([sent, second.audioBytes, texts], [FRAME_BYTES, FRAME_BYTES, [['这一次的', true]]]);
+
+  // 断线重连：断掉的那条连接迟到的不认，新连接的照常
+  second.close();
+  t.mock.timers.tick(RECONNECT_MS);
+  const third = last();
+  assert.notEqual(third, second);
+  second.emit('message', sentence('断线之前的', true));
+  second.emit('message', failed);
+  third.begin();
+  third.emit('message', sentence('重连之后的', false));
+  assert.deepEqual([texts.slice(1), errors, third.readyState], [[['重连之后的', false]], [], FakeSocket.OPEN]);
+  asr.stop();
+});
+
+// ---------- 组件 ----------
+
+const CONFIG = { apiKey: 'sk-test', domain: '', model: 'fun-asr-realtime', language: 'zh' };
+const EMPTY = { seq: 0, session: 0, text: '', final: false, failed: 0 };
+
+test('百炼识别服务的清单：提供 recognizer，由语音输入选用；设置只有模型和识别语言，识别语言的三项各有五种语言的说明；没有媒体页部分，装上时关着', () => {
+  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'asr-bailian', 'component.json'), 'utf8'));
+  const r = parseManifest(raw);
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+  const m = r.manifest;
+  assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-bailian', false, 'main.js', undefined, undefined]);
+  assert.deepEqual([m.provides, m.requires, m.uses], [['recognizer'], ['aliyun'], ['usage']]);
+  assert.deepEqual(m.settings.map(d => d.key), ['model', 'language']);
+  const language = m.settings.find(d => d.key === 'language');
+  assert.ok(language?.type === 'select');
+  assert.deepEqual([language.default, language.options.map(o => o.value)], ['zh', ['zh', 'en', 'ja']]);
+  for (const o of language.options) assert.deepEqual(typeof o.label === 'object' && Object.keys(o.label).sort(), ['en', 'ja', 'ko', 'zh-Hans', 'zh-Hant'], o.value);
+});
+
+test('百炼识别服务：登记成 recognizer；每次识别连一条连接，半句和整句按到的先后以这一次的编号发布', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, CONFIG);
+  assert.deepEqual([asr.states, FakeSocket.all.length], [[EMPTY], 0]);
+  asr.begin(1);
+  const first = last();
+  assert.deepEqual([first.url, first.init], [OPTS.url, { headers: { Authorization: 'Bearer sk-test' } }]);
+  first.begin();
+  asr.audio(1);
+  first.emit('message', sentence('你', false));
+  first.emit('message', sentence('你好。', true));
+  assert.deepEqual(asr.results(), [[1, 1, '你', false], [2, 1, '你好。', true]]);
+  assert.deepEqual(asr.logs, ['recognized 0.1s of audio']);
+
+  // 说完了：断开，之后这条连接迟到的结果不发布
+  asr.end(1);
+  assert.equal(first.readyState, 3);
+  first.emit('message', sentence('断开之后才到的', true));
+  assert.equal(asr.results().length, 2);
+
+  // 下一次是新的连接，结果记在它自己的编号上
+  asr.begin(2);
+  const second = last();
+  assert.equal(FakeSocket.all.length, 2);
+  second.begin();
+  first.emit('message', sentence('上一次迟到的', true));
+  second.emit('message', sentence('再见。', true));
+  assert.deepEqual(asr.results().slice(2), [[3, 2, '再见。', true]]);
+  asr.dispose();
+  assert.equal(second.readyState, 3);
+});
+
+test('百炼识别服务：接入域名、模型、识别语言照设置交给连接；价格表里没有的模型只记时长', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, { ...CONFIG, domain: 'dashscope-intl.aliyuncs.com', model: 'my-asr', language: 'ja' });
+  asr.begin(1);
+  const ws = last();
+  assert.equal(ws.url, 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference');
+  ws.begin();
+  const runTask = JSON.parse(ws.sent[0] as string) as { payload: { model: unknown; parameters: { language_hints: unknown } } };
+  assert.deepEqual([runTask.payload.model, runTask.payload.parameters.language_hints], ['my-asr', ['ja']]);
+  for (let i = 0; i < 10; i++) asr.audio(1);
+  asr.end(1);
+  assert.deepEqual(asr.usage, [{ item: 'my-asr', amount: { seconds: 1 } }]);
+});
+
+test('百炼识别服务：断线后等着重连时说完了，这一次到时不连；下一次只有它自己的那条连接', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, CONFIG);
+  asr.begin(1);
+  const first = last();
+  first.begin();
+  for (let i = 0; i < 3; i++) asr.audio(1);
+  first.close();
+  asr.end(1);
+  asr.begin(2);
+  const second = last();
+  assert.equal(FakeSocket.all.length, 2);
+  t.mock.timers.tick(RECONNECT_MS);
+  assert.deepEqual([FakeSocket.all.length, last() === second], [2, true]);
+  second.begin();
+  second.emit('message', sentence('第二次的', true));
+  assert.deepEqual(asr.results(), [[1, 2, '第二次的', true]]);
+  asr.end(2);
+});
+
+test('百炼识别服务的用量：发过音频之后断线、连不上到放弃——放弃时把已发出的时长记进用量并发布 failed', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, CONFIG);
+  asr.begin(1);
+  last().begin();
+  for (let i = 0; i < 20; i++) asr.audio(1);
+  assert.deepEqual(asr.usage, []);
+  // 开着的那条断开，后面 5 条都没连上
+  assert.equal(failEveryConnection(t), 1 + 5);
+  assert.deepEqual(asr.usage, [{ item: 'fun-asr-realtime', amount: { seconds: 2 }, cost: 2 * 0.00033 }]);
+  assert.equal(asr.failed(), 1);
+  // 之后说完、卸载都不补记
+  asr.audio(1);
+  asr.end(1);
+  asr.dispose();
+  assert.equal(asr.usage.length, 1);
+});
+
+test('百炼识别服务的用量：只按发给百炼的音频记；连不上时一秒都不记，发布 failed', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, CONFIG);
+  asr.begin(1);
+  for (let i = 0; i < 20; i++) asr.audio(1);
+  assert.equal(failEveryConnection(t), 5);
+  assert.deepEqual(asr.states, [EMPTY, { ...EMPTY, failed: 1 }]);
+  assert.deepEqual(asr.logs, ['warn recognize: 识别连接连续失败，已停止(请检查 API Key 和网络)']);
+  assert.deepEqual(asr.usage, []);
+  asr.audio(1);
+  asr.end(1);
+  assert.deepEqual([asr.usage, FakeSocket.all.length], [[], 5]);
+
+  // 下一次照常
+  asr.begin(2);
+  last().begin();
+  asr.audio(2);
+  assert.equal(last().audioBytes, FRAME_BYTES);
+  asr.end(2);
+});
+
+test('百炼识别服务的用量：说完时记一次，累计满 10 秒也记一次，各次识别累计；缓存里补发的帧算在内；取消、卸载时也记余下的', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, CONFIG);
+  asr.begin(1);
   // 1 秒的音频在 task-started 之前到，随后补发
-  for (let i = 0; i < 10; i++) asr.deliver(PCM, new ArrayBuffer(FRAME_BYTES));
+  for (let i = 0; i < 10; i++) asr.audio(1);
   last().begin();
   assert.equal(last().audioBytes, 10 * FRAME_BYTES);
   // 视图只算它自己的那一段
-  asr.deliver(PCM, new Uint8Array(new ArrayBuffer(FRAME_BYTES * 3), FRAME_BYTES, FRAME_BYTES));
-  asr.deliver(PCM, 'not audio');
+  asr.audio(1, new Uint8Array(new ArrayBuffer(FRAME_BYTES * 3), FRAME_BYTES, FRAME_BYTES));
+  asr.audio(1, 'not audio');
   assert.equal(last().audioBytes, 11 * FRAME_BYTES);
   assert.deepEqual(asr.usage, []);
-  asr.input.stop();
+  asr.end(1);
+  assert.equal(last().readyState, 3);
   assert.deepEqual(JSON.parse(JSON.stringify(asr.usage)), [{ item: 'fun-asr-realtime', amount: { seconds: 1.1 }, cost: 1.1 * 0.00033 }]);
-  asr.deliver(PCM, new ArrayBuffer(FRAME_BYTES));
+  asr.audio(1);
   assert.equal(asr.usage.length, 1);
 
-  asr.input.start();
+  asr.begin(2);
   last().begin();
-  for (let i = 0; i < 105; i++) asr.deliver(PCM, new ArrayBuffer(FRAME_BYTES));
-  assert.deepEqual(asr.usage[1], { item: 'fun-asr-realtime', amount: { seconds: 10 }, cost: 10 * 0.00033 });
-  asr.dispose();
-  assert.deepEqual(asr.usage[2], { item: 'fun-asr-realtime', amount: { seconds: 0.5 }, cost: 0.5 * 0.00033 });
-  assert.equal(asr.ended(), 0);
-});
-
-test('听写：没填密钥不开麦克风；麦克风打不开时停下并告诉键盘', t => {
-  useFakes(t);
-  const noKey = mountAsr({ ...CONFIG, apiKey: '' });
-  noKey.input.start();
-  assert.deepEqual(noKey.bus, []);
-  assert.equal(noKey.ended(), 1);
-  assert.deepEqual(noKey.logs, ['bailian api key not set']);
-  assert.equal(FakeSocket.all.length, 0);
-
-  const asr = mountAsr(CONFIG);
-  asr.input.start();
-  asr.deliver(MIC_ERROR, 'Permission denied');
-  assert.equal(asr.ended(), 1);
-  assert.deepEqual(asr.bus, [[MIC, true], [MIC, false]]);
+  for (let i = 0; i < 60; i++) asr.audio(2);
+  asr.cancel(2);
   assert.equal(last().readyState, 3);
-  asr.deliver(MIC_ERROR, 'again');
-  assert.equal(asr.ended(), 1);
-});
+  assert.deepEqual(asr.usage[1], { item: 'fun-asr-realtime', amount: { seconds: 6 }, cost: 6 * 0.00033 });
 
-test('听写：识别结果和每句发送按先后经远程服务 keyboard 发，没开每句发送时只发结果', t => {
-  useFakes(t);
-  const sentence = (text: string, end: boolean): { data: string } => ({ data: JSON.stringify({ header: { event: 'result-generated' }, payload: { output: { sentence: { text, sentence_end: end } } } }) });
-  const each = mountAsr({ ...CONFIG, sendEach: true });
-  assert.deepEqual(each.used, ['keyboard']);
-  each.input.start();
+  asr.begin(3);
   last().begin();
-  last().emit('message', sentence('你', false));
-  last().emit('message', sentence('你好。', true));
-  assert.deepEqual(each.tells, [['dictated', '你', false], ['dictated', '你好。', true], ['act', { kind: 'send' }]]);
-  each.input.stop();
-  assert.equal(each.ended(), 0);
-
-  const plain = mountAsr(CONFIG);
-  plain.input.start();
-  last().begin();
-  last().emit('message', sentence('再见。', true));
-  assert.deepEqual(plain.tells, [['dictated', '再见。', true]]);
-  plain.dispose();
-});
-
-test('听写：跟随 VRChat 静音键，取消静音时没在听写就开，静音时在听写就停；键盘没有状态、听写按钮交给的是别的输入源时不动', t => {
-  useFakes(t);
-  const MUTE = '/avatar/parameters/MuteSelf';
-  const toggle = ['act', { kind: 'dictate' }];
-  const asr = mountAsr({ ...CONFIG, followMute: true });
-  asr.osc(MUTE, false);
-  assert.deepEqual(asr.tells, []);
-
-  asr.state = { dictating: false };
-  asr.inputs = ['other.asr', 'yanuo.asr-bailian'];
-  asr.osc(MUTE, false);
-  assert.deepEqual(asr.tells, []);
-  asr.inputs = ['yanuo.asr-bailian', 'other.asr'];
-  asr.osc(MUTE, true);
-  asr.osc('/avatar/parameters/Other', false);
-  assert.deepEqual(asr.tells, []);
-  asr.osc(MUTE, false);
-  assert.deepEqual(asr.tells, [toggle]);
-
-  asr.state = { dictating: true };
-  asr.osc(MUTE, 0);
-  assert.deepEqual(asr.tells, [toggle]);
-  asr.osc(MUTE, 1);
-  asr.osc(MUTE, true);
-  assert.deepEqual(asr.tells, [toggle, toggle, toggle]);
-
+  for (let i = 0; i < 105; i++) asr.audio(3);
+  assert.deepEqual(asr.usage[2], { item: 'fun-asr-realtime', amount: { seconds: 10 }, cost: 10 * 0.00033 });
   asr.dispose();
-  asr.osc(MUTE, true);
-  assert.deepEqual(asr.tells, [toggle, toggle, toggle]);
+  assert.equal(last().readyState, 3);
+  assert.deepEqual(asr.usage[3], { item: 'fun-asr-realtime', amount: { seconds: 0.5 }, cost: 0.5 * 0.00033 });
+  assert.equal(asr.failed(), 0);
+});
+
+test('百炼识别服务：没 end 就开始下一次，前一次的连接断开、时长记进用量，它迟到的结果不发布', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, CONFIG);
+  asr.begin(1);
+  const first = last();
+  first.begin();
+  for (let i = 0; i < 10; i++) asr.audio(1);
+  asr.begin(2);
+  assert.equal(first.readyState, 3);
+  assert.deepEqual(asr.usage, [{ item: 'fun-asr-realtime', amount: { seconds: 1 }, cost: 0.00033 }]);
+  first.emit('message', sentence('前一次的', true));
+  last().begin();
+  last().emit('message', sentence('这一次的', true));
+  assert.deepEqual(asr.results(), [[1, 2, '这一次的', true]]);
+  asr.cancel(2);
+});
+
+test('百炼识别服务：没填密钥时不连，记错误并发布 failed', t => {
+  useFakes(t);
+  const noKey = mountRecognizer(asrPlugin, { ...CONFIG, apiKey: '' });
+  assert.deepEqual(noKey.states, [EMPTY]);
+  noKey.begin(1);
+  noKey.audio(1);
+  noKey.end(1);
+  noKey.begin(2);
+  assert.deepEqual(noKey.states.slice(1), [{ ...EMPTY, failed: 1 }, { ...EMPTY, failed: 2 }]);
+  assert.deepEqual(noKey.logs, ['error bailian api key not set', 'error bailian api key not set']);
+  assert.deepEqual([FakeSocket.all.length, noKey.usage], [0, []]);
+  noKey.dispose();
 });

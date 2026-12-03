@@ -143,7 +143,9 @@ export class AsrStream {
     ws.addEventListener('close', () => this.onClose(ws));
   }
 
+  // 只认当前连接的消息：停下时断开的连接迟到的消息丢掉
   private onMessage(ws: WebSocket, raw: string): void {
+    if (this.ws !== ws) return;
     const ev = parseAsrMessage(raw);
     if (ev.kind === 'started') {
       this.started = true;
