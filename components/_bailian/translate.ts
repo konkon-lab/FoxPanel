@@ -2,7 +2,7 @@
 
 import { isObject } from '../_shared/util.ts';
 
-const TIMEOUT_MS = 15000;   // 一次翻译请求最多等这么久(毫秒)
+const TIMEOUT_MS = 10000;   // 一次翻译请求最多等这么久(毫秒)
 
 export interface TranslateRequest {
   url: string;

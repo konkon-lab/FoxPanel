@@ -3,7 +3,7 @@
 import { isObject } from '../_shared/util.ts';
 import { CHAT_URL } from './account.ts';
 
-const TIMEOUT_MS = 15000;   // 一次翻译请求最多等这么久(毫秒)
+const TIMEOUT_MS = 10000;   // 一次翻译请求最多等这么久(毫秒)
 const MAX_TOKENS = 1024;    // 译文最多这么多 Token
 
 export interface TranslateRequest {
