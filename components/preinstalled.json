@@ -30,6 +30,9 @@
   ] },
   { "group": "output", "ids": [
     "yanuo.chatbox",
+    "yanuo.tts",
+    "yanuo.asr",
+    "yanuo.mt",
     "yanuo.tts-bailian",
     "yanuo.asr-bailian",
     "yanuo.mt-bailian",
