@@ -20,7 +20,8 @@
     "yanuo.lang-en",
     "yanuo.lang-ja",
     "yanuo.lang-ko",
-    "yanuo.lang-t9"
+    "yanuo.lang-t9",
+    "yanuo.lang-xiaohe"
   ] },
   { "group": "service", "ids": [
     "yanuo.ime",

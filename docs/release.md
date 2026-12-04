@@ -97,7 +97,7 @@
 ## 许可证
 
 - FoxPanel 自己的代码是 MIT：全文在根目录的 `LICENSE`，`package.json` 的 `license` 写 `MIT`；`LICENSE` 经 `build.files` 进安装包，安装后在安装目录的 `resources/app/` 下。
-- 预装组件、开发用的显示方、示例的清单和 SDK 类型包写的也是 MIT(小鹤双拼示例带着 LGPL-3.0 的拼写规则，清单写 `LGPL-3.0-only`)。
+- 预装组件、开发用的显示方、示例的清单和 SDK 类型包写的也是 MIT。预装的小鹤双拼(`components/lang-xiaohe`)例外：方案文件带着 LGPL-3.0 的拼写规则，清单写 `LGPL-3.0-only`，许可证全文是组件文件夹里的 `LICENSE`，随组件包分发。
 - 第三方文件各按各的许可证，见 `OPEN_SOURCE_LICENSES.md` 和下面一节。
 - 官方的 `rime.dll` 带着 GPL-3.0 的 librime-octagram：MIT 和它相容，再分发整个安装包时还要满足 GPL-3.0 的条件。换许可证时要保持和 GPL-3.0 相容，或换一份不带这个插件的 `rime.dll`(`scripts/vendor-rime.ts` 的 `SOURCES`)。
 
