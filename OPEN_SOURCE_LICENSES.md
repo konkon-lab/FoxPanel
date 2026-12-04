@@ -35,6 +35,6 @@
 | JMdict / KANJIDIC2 | CC BY-SA 4.0 | https://www.edrdg.org/ |
 | rime-easy-en | LGPL-3.0 | https://github.com/BlindingDark/rime-easy-en |
 | libhangul | BSD-3-Clause | https://github.com/libhangul/libhangul |
-| rime-double-pinyin(只在示例 `examples/lang-xiaohe` 里) | LGPL-3.0 | https://github.com/rime/rime-double-pinyin |
+| rime-double-pinyin | LGPL-3.0 | https://github.com/rime/rime-double-pinyin |
 
 输入法引擎 `rime.dll` 带着 GPL-3.0 的 librime-octagram，再分发整个安装包时还要满足 GPL-3.0 的条件。
