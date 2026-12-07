@@ -20,7 +20,7 @@ export function parseAction(raw: unknown): KeyboardAction | null {
     case 'select': return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? { kind, index } : null;
     case 'caret': return isPosition(position) ? { kind, position } : null;
     case 'range': return isPosition(start) && isPosition(end) ? { kind, start, end } : null;
-    case 'paste': case 'copy': case 'clear': case 'send': case 'dictate': case 'clearOutputs': return { kind };
+    case 'paste': case 'copy': case 'clear': case 'hidden': case 'send': case 'dictate': case 'clearOutputs': return { kind };
     case 'output': return typeof id === 'string' && typeof on === 'boolean' ? { kind, id, on } : null;
     case 'lang':
       if (typeof lang !== 'string' || (mode !== undefined && typeof mode !== 'string')) return null;

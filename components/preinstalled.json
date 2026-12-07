@@ -25,6 +25,7 @@
   ] },
   { "group": "service", "ids": [
     "yanuo.ime",
+    "yanuo.windows-ime",
     "yanuo.steamvr",
     "yanuo.osc",
     "yanuo.usage",

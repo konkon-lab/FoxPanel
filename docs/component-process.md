@@ -27,7 +27,7 @@
 | 共用进程 | 清单没写 `process` 的全部主进程组件 | `FoxPanel 组件` |
 | 独立进程 | 清单写了 `"process": "own"` 的组件，每个一个 | `FoxPanel <组件 id>` |
 
-- 预装组件里输入法(`yanuo.ime`)和 SteamVR(`yanuo.steamvr`)是独立进程。
+- 预装组件里输入法(`yanuo.ime`)、Windows 输入法(`yanuo.windows-ime`)和 SteamVR(`yanuo.steamvr`)是独立进程。
 - 一个进程没有要跑的组件时不启动；跑着的进程里组件全停用了就停掉。
 - 独立进程的组件停用或卸载时，它的进程停掉。
 - Cordis 的服务只在同一个进程里能 `inject`。跨进程的往来走远程服务(`ctx.relay`)，或同一个组件自己的总线频道。

@@ -4,13 +4,13 @@
 // 服务组件用 ctx.provide(名字, 对象) 提供服务，名字写进清单的 provides；用它的组件在清单写 requires、在插件写 inject。
 // 跨进程、跨页面用的服务走远程服务(ctx.relay)：提供方是主进程组件，名字同样写进清单的 provides；
 // 页面里的组件要用，清单的 requires(必须有)或 uses(没有也能工作)里要有这个名字。
-// 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面里的 kb 服务，和它定的 output、dictation、translation 三个远程服务)在 keyboard.ts，语音合成组件定的 synthesizer 在 speech.ts，
+// 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面里的 kb 服务，和它定的 output、dictation、translation、keyboard-engine 四个远程服务)在 keyboard.ts，语音合成组件定的 synthesizer 在 speech.ts，
 // 翻译组件定的 translator 在 translation.ts，语音输入组件定的 recognizer 在 dictation.ts，这里一并导出。
 
 import type { Context } from 'cordis';
 import type { RecognizerCalls, RecognizerState } from './dictation.ts';
 import type {
-  DictationCalls, DictationState, KbEvents, KbService, KeyboardCalls, KeyboardState, OutputCalls, OutputState, TranslationCalls, TranslationState,
+  DictationCalls, DictationState, KbEvents, KbService, KeyboardCalls, KeyboardEngineCalls, KeyboardEngineState, KeyboardState, OutputCalls, OutputState, TranslationCalls, TranslationState,
 } from './keyboard.ts';
 import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
 import type { TranslatorCalls, TranslatorState } from './translation.ts';
@@ -19,8 +19,9 @@ import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, Statu
 import type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 
 export type {
-  CandidateItem, DictationCalls, DictationState, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls, KeyboardSettings, KeyboardState, KeyCode, Labels,
-  OutputCalls, OutputPayload, OutputState, PackMode, TranslationCalls, TranslationState, UiLang,
+  CandidateItem, CandidateSlice, DictationCalls, DictationState, ExternalDef, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls,
+  KeyboardEngineCalls, KeyboardEngineInput, KeyboardEngineResult, KeyboardEngineState, KeyboardEngineUpdate, KeyboardSettings, KeyboardState, KeyCode, Labels,
+  OutputCalls, OutputPayload, OutputState, PackFace, PackMode, TranslationCalls, TranslationState, UiLang,
 } from './keyboard.ts';
 export type { SynthesizedAudio, SynthesizerCalls, SynthesizerState } from './speech.ts';
 export type { TranslatorCalls, TranslatorState } from './translation.ts';
@@ -54,6 +55,7 @@ export interface BusService {
 // declare module '@konkon-lab/foxpanel-sdk' { interface RemoteMap { 名字: { state: …; calls: … } } }
 export interface RemoteMap {
   keyboard: { state: KeyboardState; calls: KeyboardCalls };
+  'keyboard-engine': { state: KeyboardEngineState; calls: KeyboardEngineCalls };
   panels: { state: PanelsState; calls: PanelsCalls };
   output: { state: OutputState; calls: OutputCalls };
   dictation: { state: DictationState; calls: DictationCalls };

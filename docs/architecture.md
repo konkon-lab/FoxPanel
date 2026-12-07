@@ -42,7 +42,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68`、`layout-t9` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局、九宫格键盘 |
 | sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
-| service | `ime`、`steamvr`、`osc`、`usage`、`aliyun`、`deepseek`、`telemetry` | 输入法和键盘流程、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、百炼密钥、DeepSeek 密钥、在线统计(见 [在线统计](telemetry.md)) |
+| service | `ime`、`windows-ime`、`steamvr`、`osc`、`usage`、`aliyun`、`deepseek`、`telemetry` | 输入法和键盘流程、Windows 输入法(外接输入引擎，装上时关着)、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、百炼密钥、DeepSeek 密钥、在线统计(见 [在线统计](telemetry.md)) |
 | output | `chatbox`、`tts`、`asr`、`mt`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek` | VRChat 聊天框，语音合成、语音输入、翻译，百炼和 DeepSeek 的合成服务、识别服务、翻译服务 |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
 
@@ -94,7 +94,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 主进程(dist/main.js)
 ├─ 组件进程(utilityProcess，dist/component-host.js)
 │   ├─ 共用进程：没写 process 的主进程组件都在这一个里
-│   └─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、SteamVR)
+│   └─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR)
 ├─ yarn 进程(utilityProcess，dist/yarn-host.cjs)：从 npm 装、卸组件时才有
 ├─ 主窗口          fox://host/window/index.html
 ├─ 面板页面        fox://<面板 id>.panel/panel.html(每块开着的面板一页；离屏窗口)
@@ -169,7 +169,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 - 主进程组件还能用 `ctx.relay.every(名字)` 订阅这个名字的全部提供方：拿到登记了的提供方和各自的状态，按组件 id 指定调用哪一个。排在后面(没生效)的登记只有这样才调得到，并且只有自己订阅着的那个进程发的指定调用到得了它；别的组件订阅不订阅，都不改变哪个登记生效。
 - 页面只够得着这一页的组件在清单 `requires`、`uses` 里写了的名字，只能用生效的那个提供方；主窗口不接远程服务。
 
-预装的输入法组件提供 `keyboard`：发布键盘状态(`KeyboardState`)，收按键等操作、插入文字、识别结果。键盘上的部件经输入法组件的页面部分提供的 `kb` 服务用它，语音输入组件在自己的进程里直接用，见 [输入法](input-method.md)。发送目标、语音输入、翻译是输入法组件定的三个远程服务 `output`、`dictation`、`translation`：发送目标它用 `every` 全部用上，语音输入和翻译各用生效的那个；合成服务 `synthesizer`、识别服务 `recognizer`、翻译服务 `translator` 分别是语音合成、语音输入、翻译三个组件定的，它们用 `every` 只调设置里选中的那一家。这六个接口的提供方都只收主进程组件发的调用，页面发的不做，见 [语音合成、语音输入、翻译](voice.md)。显示方提供 `panels`：发布每块面板打开没有、显示没有、常显、锁、宽度(`PanelsState`)，收打开、关掉、整组收起、到面前、改宽度和锁等调用(见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))；面板页面的 `ctx.panel.hide()` 由核心替它调这个服务。消息的格式和各种失败见 [组件进程](component-process.md#远程服务)。
+预装的输入法组件提供 `keyboard`：发布键盘状态(`KeyboardState`)，收按键等操作、插入文字、识别结果。键盘上的部件经输入法组件的页面部分提供的 `kb` 服务用它，语音输入组件在自己的进程里直接用，见 [输入法](input-method.md)。发送目标、语音输入、翻译是输入法组件定的三个远程服务 `output`、`dictation`、`translation`：发送目标它用 `every` 全部用上，语音输入和翻译各用生效的那个；外接输入引擎 `keyboard-engine` 也是它定的，生效的提供方给键盘添上自己的输入语言(预装的 Windows 输入法组件)；合成服务 `synthesizer`、识别服务 `recognizer`、翻译服务 `translator` 分别是语音合成、语音输入、翻译三个组件定的，它们用 `every` 只调设置里选中的那一家。这七个接口的提供方都只收主进程组件发的调用，页面发的不做，见 [语音合成、语音输入、翻译](voice.md)。显示方提供 `panels`：发布每块面板打开没有、显示没有、常显、锁、宽度(`PanelsState`)，收打开、关掉、整组收起、到面前、改宽度和锁等调用(见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))；面板页面的 `ctx.panel.hide()` 由核心替它调这个服务。消息的格式和各种失败见 [组件进程](component-process.md#远程服务)。
 
 **应用信息和通用请求**(`ctx.app`，`src/main/app.ts`)。核心把程序版本、是不是安装包里的程序、界面语言、装着的全部组件(开关、在不在用、清单)合成一份 `AppInfo`，变了就推给全部组件进程。主进程组件要核心做的事也经它：开关一个组件(只能开关提供了自己清单 `requires`、`uses` 里写的服务的组件)、读写系统剪贴板。
 
@@ -191,7 +191,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
 - **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
 - **组件只从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)拿核心的东西**，不引用 `src/` 下的源码。
-- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的帮手——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用定接口的那个组件)，`chosen.ts` 让定接口的组件跟着选用的那一家登记和撤掉；百炼三个组件共用的接口代码在 `components/_bailian/`，DeepSeek 三个组件的在 `components/_deepseek/`。它们在打包时内联进各组件。
+- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的帮手——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用定接口的那个组件)，`chosen.ts` 让定接口的组件跟着选用的那一家登记和撤掉；百炼三个组件共用的接口代码在 `components/_bailian/`，DeepSeek 三个组件的在 `components/_deepseek/`。它们在打包时内联进各组件。
 
 Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进程、每个页面各有自己的根上下文)。跨运行环境用别的组件的功能走远程服务(`ctx.relay`)；同一个组件的几部分之间走自己的总线频道。同一块面板里的根组件、部件和服务组件的页面部分在同一个根上下文里，互相能 `inject`；不同面板的页面之间只能走远程服务。
 
@@ -200,10 +200,11 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | 服务 | 提供者 | 在哪里 | 谁在用 |
 |---|---|---|---|
 | `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `requires: ["keys"]`，宿主把它包成等 `keys` 的插件) |
-| `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的取组件顺序最前的 | 预装的拼音、英文、日文、韩文、小鹤双拼五种语言(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
+| `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的取组件顺序最前的 | 预装的拼音、英文、日文、韩文、小鹤双拼五种语言和 Windows 输入法组件(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
 | `t9-keys` | `yanuo.layout-t9` | 没有服务对象：布局名(九宫格)。页面代码自己画键 | 预装的九宫格拼音(`requires`) |
 | `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮(`requires`，在页面里 `inject: ['kb']`)；语音输入(`uses`，在组件进程里 `ctx.relay.use('keyboard')`) |
 | `output` | `yanuo.chatbox`、`yanuo.tts` | 远程服务：发送目标，登记了的同时都在用 | 输入法组件(`uses`，`ctx.relay.every('output')`) |
+| `keyboard-engine` | `yanuo.windows-ime` | 远程服务：外接输入引擎，组件顺序最前的那个生效 | 输入法组件(`uses`，`ctx.relay.use('keyboard-engine')`) |
 | `dictation` | `yanuo.asr` | 远程服务：语音输入，组件顺序最前的在用的那个生效；语音输入组件在选中的识别服务接上时才登记 | 输入法组件(`uses`) |
 | `translation` | `yanuo.mt` | 远程服务：翻译，组件顺序最前的在用的那个生效；翻译组件在选中的翻译服务接上时才登记 | 输入法组件(`uses`) |
 | `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(`uses`，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
@@ -296,7 +297,7 @@ components/            预装组件
 ├─ preinstalled.json     预装列表、默认顺序、默认分组
 ├─ <名字>/               component.json，src/page.ts、media.ts、window.ts、main.ts、worker.ts(各入口)
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
-│                        ime-services.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译和合成服务、识别服务、翻译服务这几个接口的提供侧，
+│                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧，
 │                        chosen.ts 跟着选用的那一家登记和撤掉
 ├─ _bailian/             百炼三个组件共用的代码
 └─ _deepseek/            DeepSeek 三个组件共用的代码

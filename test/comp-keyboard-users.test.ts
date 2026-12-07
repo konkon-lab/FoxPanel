@@ -71,7 +71,7 @@ test('主进程组件：都不用上下文上的 kb 和 keyboard；用远程服�
     assert.ok(m.requires?.includes('keyboard') || m.uses?.includes('keyboard'), `${m.id} 用了远程服务 keyboard，清单的 requires 和 uses 里都没有它`);
   }
   assert.ok(checked >= 9);
-  assert.deepEqual(remote.sort(), ['yanuo.asr']);
+  assert.deepEqual(remote.sort(), ['yanuo.asr', 'yanuo.windows-ime']);
   assert.deepEqual(serving, [IME]);
 });
 

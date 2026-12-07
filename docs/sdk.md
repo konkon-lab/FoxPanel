@@ -119,7 +119,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 }
 ```
 
-预装的输入法组件提供 `keyboard`(状态 `KeyboardState`，方法 `KeyboardCalls`)，见「键盘(远程服务 keyboard)」；它定的 `output`、`dictation`、`translation` 由别的组件提供，见「输入法组件定的三个接口」；预装的语音合成组件定的 `synthesizer`(状态 `SynthesizerState`，方法 `SynthesizerCalls`)由合成服务提供，见「语音合成组件定的接口」；预装的翻译组件定的 `translator`(状态 `TranslatorState`，方法 `TranslatorCalls`)由翻译服务提供，预装的语音输入组件定的 `recognizer`(状态 `RecognizerState`，方法 `RecognizerCalls`)由识别服务提供，见「翻译组件定的接口」「语音输入组件定的接口」；显示方提供 `panels`(状态 `PanelsState`，方法 `PanelsCalls`)，见「显示方」。消息和各种失败的细节见 [组件进程](component-process.md#远程服务)。
+预装的输入法组件提供 `keyboard`(状态 `KeyboardState`，方法 `KeyboardCalls`)，见「键盘(远程服务 keyboard)」；它定的 `output`、`dictation`、`translation` 由别的组件提供，见「输入法组件定的三个接口」，它定的 `keyboard-engine`(状态 `KeyboardEngineState`，方法 `KeyboardEngineCalls`)见「外接输入引擎(远程服务 keyboard-engine)」；预装的语音合成组件定的 `synthesizer`(状态 `SynthesizerState`，方法 `SynthesizerCalls`)由合成服务提供，见「语音合成组件定的接口」；预装的翻译组件定的 `translator`(状态 `TranslatorState`，方法 `TranslatorCalls`)由翻译服务提供，预装的语音输入组件定的 `recognizer`(状态 `RecognizerState`，方法 `RecognizerCalls`)由识别服务提供，见「翻译组件定的接口」「语音输入组件定的接口」；显示方提供 `panels`(状态 `PanelsState`，方法 `PanelsCalls`)，见「显示方」。消息和各种失败的细节见 [组件进程](component-process.md#远程服务)。
 
 ## 主窗口页面组件(WindowContext)
 
@@ -168,11 +168,12 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | `pack` / `mode` | 当前语言和模式(输入法组件算好放在状态里)。语言包的 `layout` 是这种语言用的键盘布局(布局组件的 id) |
 | `act(action)` | 发操作(见「操作」)；交给宿主就返回，同一页发的按先后送到 |
 | `page(dir)` | 候选翻页：发 `kb/page` 事件给候选栏，`dir` 为 `-1` / `1` |
+| `candidateSlice(after, limit?)` | 续取候选(Promise)：状态里的 `candidatesNext` 不是 `null` 时候选没给全，把它当 `after` 传，回 `{ items, next }`，`next` 是再往后取时传的位置，`null` 是取完了。`limit` 不写是 200，上限 200。候选已经换了一批时回空的一段 |
 | `setOutput(id, on)` | 开关一个发送目标的组件(「发送到」)，可以全关 |
 
 ### ctx.relay
 
-页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 或 `uses` 里；`every`、`serve` 调了会抛出异常，`use` 的 `options` 不看。页面够得着的名字里，`output`、`dictation`、`translation`、`synthesizer`、`recognizer`、`translator` 的提供方不收页面发的调用：发送、语音输入走 `ctx.kb.act`。
+页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 或 `uses` 里；`every`、`serve` 调了会抛出异常，`use` 的 `options` 不看。页面够得着的名字里，`output`、`dictation`、`translation`、`keyboard-engine`、`synthesizer`、`recognizer`、`translator` 的提供方不收页面发的调用：发送、语音输入、按键走 `ctx.kb.act`。
 
 ### ctx.slot
 
@@ -216,6 +217,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | `kb.tell('insert', text)` | 在光标处插入；输入中的拼写上屏后再插入 |
 | `kb.tell('dictated', text, final)` | 识别结果：`final = false` 只显示在光标处(空的清掉显示着的半句)，`true` 插入。只收生效的 `dictation` 提供方发的，别的组件和页面发的被丢掉；只在语音输入中(状态的 `dictating` 为真)才收 |
 | `kb.tell('dictationEnded')` | 语音输入在别处停了。同样只收生效的 `dictation` 提供方发的 |
+| `kb.call('candidateSlice', after, limit?)` | 续取候选(等结果)：状态的 `candidatesNext` 不是 `null` 时把它当 `after` 传，回 `{ items, next }`；`limit` 不写是 200，上限 200，参数不对时调用失败 |
 
 ```js
 const kb = ctx.relay.use('keyboard');
@@ -223,7 +225,63 @@ kb.tell('insert', '你好');
 if (kb.state?.dictating) kb.tell('act', { kind: 'dictate' });
 ```
 
-状态、操作、语言包、键盘设置的类型(`KeyboardState`、`KeyboardAction`、`KeyboardCalls`、`ImePack`、`KeyboardSettings` 等)、页面的 `KbService` 和「输入法组件定的三个接口」的类型是输入法组件的约定，在 `sdk/keyboard.ts`，都从 `@konkon-lab/foxpanel-sdk` 导入。
+状态、操作、语言包、键盘设置的类型(`KeyboardState`、`KeyboardAction`、`KeyboardCalls`、`ImePack`、`KeyboardSettings` 等)、页面的 `KbService`、「输入法组件定的三个接口」和外接输入引擎的类型是输入法组件的约定，在 `sdk/keyboard.ts`，都从 `@konkon-lab/foxpanel-sdk` 导入。
+
+### 外接输入引擎(远程服务 keyboard-engine)
+
+外接输入引擎也是预装的输入法组件定的远程服务(「输入法组件定的三个接口」之外的第四个)：实现它的组件给键盘提供自己的输入语言，这些语言的按键、输入串和候选都由它管(预装的 `yanuo.windows-ime` 把 Windows 的输入法接进来)。清单的 `kind` 是 `service`，`provides` 里写 `keyboard-engine`，`requires` 里写它的语言用的键盘布局名(如 `full-keys`)；主进程代码里登记并发布状态。同名的提供者里组件顺序最前的那个生效，输入法组件只用它。
+
+**状态**(`KeyboardEngineState`)：
+
+| 字段 | 说明 |
+|---|---|
+| `inputs` | 提供的语言 `{ id, name, short, lang }[]`，按语言面板上的顺序。`id` 是小写字母、数字、`-`、`_`(1–32 个字符)，`name` 是语言面板上的名字，`short` 是语言键上的字，`lang` 是文字语言(BCP 47)。键盘上这种语言的 id 是「组件 id:`id`」。格式不对、`id` 重复的不列出；清单 `requires` 里没有在用的键盘布局时都不列出 |
+| `update` | 不是哪次调用引起的变化(引擎自己换了候选、上屏了文字、结束了会话)：一份输入状态加上 `input`(它属于哪种语言)；还没有时是 `null`。输入法组件刚看到一个提供方时，它状态里已有的那一份只记序号、不用 |
+
+**方法**(`KeyboardEngineCalls`，第一个参数是调用者，下面不写；`input` 是键盘当前语言在引擎里的 `id`)：
+
+| 方法 | 说明 |
+|---|---|
+| `key(input, code)` | 一个键(键位同 `KeyboardEvent.code`)。回输入状态，`handled` 为假的可打字的键由输入法组件照原样插入 |
+| `select(input, index)` | 选候选，`index` 是候选的标识。已经不是当前这批候选里的不选，回当前的输入状态 |
+| `candidateSlice(input, after, limit)` | 从 `after` 这个位置往后续取最多 `limit` 个候选，回 `{ items, next }`。候选已经换了一批时回空的一段，新的一批经 `update` 给 |
+| `cancel(input)` | 丢弃没打完的输入 |
+| `reset()` | 键盘不用这个引擎了(换了语言、面板收起)：结束会话，放掉占着的东西 |
+
+除 `candidateSlice` 外都回一份输入状态(`KeyboardEngineResult`)：
+
+| 字段 | 说明 |
+|---|---|
+| `revision` | 只增的序号，调用的结果和 `update` 共用。输入法组件按语言记着用过的最后一份，不比它新的丢掉；提供方没了、重新登记之后从头记，所以每次登记可以从 1 数起 |
+| `handled` | `key`：引擎处理了这个键 |
+| `composition` `compositionCaret` | 输入串和其中的光标(UTF-16) |
+| `candidates` | 候选的开头一段 `{ index, text }[]`，最多 200 个；`index` 由引擎定，一次组字里不重复 |
+| `next` | 候选没给全时往后续取传的位置；`null` 是给全了 |
+| `commit` | 这次上屏的文字，没有是空串 |
+
+- 输入法组件自己处理的键不到引擎：Tab、Shift 打出的字符、不在输入中的数字和空格直接插入，不在输入中的编辑键对着输入框；输入中的数字键选显示着的第几个候选(换成 `select`)，那一位没有候选时照常用 `key` 交给引擎。`key` 不带 Shift。
+- **结束输入靠空格**：发送、Tab、插入文字、Shift 打出的字符之前，输入法组件要把没打完的输入上屏，做法是给引擎发 `key(input, 'Space')`，最多 8 次，到没有没打完的输入、引擎不处理或还给着候选时停。所以引擎的空格要把第一个候选(或输入串)上屏；空格另有含义的引擎，结束输入时没打完的那一段留在引擎里。
+- 和「输入法组件定的三个接口」一样只收主进程组件发的调用：`caller.where` 不是 `'process'` 的按失败回。出错时调用失败(抛出异常)，输入法组件记一行日志，这个键不生效。
+- 输入法组件关了、它的进程停了时发不出 `reset`：实现要订阅远程服务 `keyboard`，状态变成 `null` 时自己结束会话；登记变成等着时也结束。
+- 预装组件用 `components/_shared/keyboard-engine.ts` 的 `serveKeyboardEngine(ctx, 实现)` 登记：调用者、参数的收窄和等着时的 `reset` 都在里面，实现只写五个方法，状态用返回的把手发布。
+
+```js
+// 页面发来的调用按失败回；参数是别的组件发来的，自己检查
+const only = caller => { if (caller.where !== 'process') throw new Error('只收主进程组件的调用'); };
+let revision = 0;
+const result = (state, handled = true) => ({ revision: ++revision, handled, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '', ...state });
+
+const serving = ctx.relay.serve('keyboard-engine', {
+  key(caller, input, code) { only(caller); return result({ composition: …, compositionCaret: …, candidates: […] }); },
+  select(caller, input, index) { only(caller); return result({ commit: … }); },
+  candidateSlice(caller, input, after, limit) { only(caller); return { items: […], next: null }; },
+  cancel(caller, input) { only(caller); return result({}); },
+  reset(caller) { only(caller); return result({}); },
+});
+serving.publish({ inputs: [{ id: 'mine', name: '我的输入法', short: '我', lang: 'zh-Hans' }], update: null });
+serving.watch(active => { if (!active) { /* 结束会话 */ } });
+ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结束会话 */ } }));
+```
 
 ### ctx.app
 
@@ -642,11 +700,12 @@ ctx.on('kb/change', state => { … });
 
 | 字段 | 说明 |
 |---|---|
-| `ready` | 输入法部署好了 |
+| `ready` | 当前语言的输入引擎能用(rime 的语言：部署好了) |
 | `text` `caret` `selStart` `selEnd` | 输入框文字、光标、选区(UTF-16 位置) |
 | `composition` `compositionCaret` | 没上屏的输入串和其中的光标 |
-| `candidates` | 候选 `{ index, text }[]` |
-| `lang` `packs` | 当前语言 id、开着的语言(按顺序) |
+| `candidates` | 候选 `{ index, text }[]`；`index` 是选它时交回去的标识 |
+| `candidatesNext` | 候选没给全时，往后续取(`candidateSlice`)传的位置；`null` 是给全了(内置的语言都是 `null`) |
+| `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
 | `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入接上了没有(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
 | `outputs` | 装着的发送目标(清单 `provides` 里有 `output` 的组件) `{ id, name, on }[]`，`on` 是组件的开关；和它登记没登记无关 |
 | `settings` | 键盘设置(正在输入、自动送出、PIN、当前语言、各语言的模式)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度归显示方 |
@@ -664,6 +723,7 @@ ctx.on('kb/change', state => { … });
 | `caret` | `position` | 放光标 |
 | `range` | `start`, `end` | 选中一段 |
 | `paste` / `copy` / `clear` | | 粘贴、复制、清空输入框 |
+| `hidden` | | 键盘面板收起了(页面里的 `kb` 服务自己发)：当前语言的输入引擎放掉占着的东西 |
 | `send` | | 发送给各发送目标 |
 | `dictate` | | 开 / 关语音输入 |
 | `clearOutputs` | | 清除各发送目标显示的内容 |

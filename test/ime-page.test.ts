@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isReactive, nextTick, watch } from 'vue';
+import { isReactive, nextTick, reactive, watch } from 'vue';
 import type { KbService, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import imePage from '../components/ime/src/page.ts';
@@ -12,7 +12,7 @@ type HostContext = Pick<PageContext, 'relay' | 'overlay' | 'i18n'> & {
   provide(name: string, value: unknown): void;
   effect(fn: () => () => void): void;
   emit(name: string, ...args: unknown[]): void;
-  panel: Pick<PageContext['panel'], 'select'>;
+  panel: Pick<PageContext['panel'], 'select'> & { visible: boolean };
 };
 
 // 假的面板页面：远程服务是页面宿主的那一份，接在假的 window.fox 上；push 像宿主那样推一份状态(每次都是新对象)
@@ -26,6 +26,7 @@ interface Rig {
   selects: [string, string | null][];      // 告诉面板的「这个插槽用哪个部件」，按说的先后
   push(state: KeyboardState | null): void;
   load(): KbService;                       // 加载页面部分，返回它提供的 kb
+  unload(): void;                          // 卸载页面部分
 }
 
 function rig(): Rig {
@@ -37,6 +38,7 @@ function rig(): Rig {
   const selects: Rig['selects'] = [];
   const listeners: Parameters<RelayApi['onRelay']>[0][] = [];
   const provided = new Map<string, unknown>();
+  const disposers: (() => void)[] = [];
   const fox: RelayApi = {
     relayUse: (name, on) => {
       used.push([name, on]);
@@ -59,9 +61,9 @@ function rig(): Rig {
     },
     i18n: { locale: 'zh-Hans', text: t => (typeof t === 'string' ? t : '') },
     provide: (name, value) => { provided.set(name, value); },
-    effect: fn => { fn(); },
+    effect: fn => { disposers.push(fn()); },
     emit: (name, ...args) => { events.push([name, ...args]); },
-    panel: { select: (slot, id) => { selects.push([slot, id]); } },
+    panel: reactive({ select: (slot: string, id: string | null) => { selects.push([slot, id]); }, visible: true }),
   };
   return {
     ctx, used, called, events, failures, veils, selects,
@@ -70,6 +72,7 @@ function rig(): Rig {
       imePage.apply(ctx as unknown as PageContext);
       return (provided.get('kb') ?? assert.fail('页面部分没有提供 kb')) as KbService;
     },
+    unload: () => { for (const dispose of disposers.splice(0).reverse()) dispose(); },
   };
 }
 
@@ -253,4 +256,21 @@ test('输入法的页面部分：把当前语言的键盘布局告诉面板(layo
   r.push(null);
   await nextTick();
   assert.deepEqual(r.selects.slice(2), [['layout', 'a.nine'], ['layout', null]]);
+});
+
+test('输入法的页面部分：面板收起、页面部分卸载时告诉输入法；续取候选等宿主的结果，格式不对的当作取完', async () => {
+  const r = rig();
+  const kb = r.load();
+  r.ctx.panel.visible = false;
+  await nextTick();
+  assert.deepEqual(r.called, [['keyboard', 'act', [{ kind: 'hidden' }], false]]);
+  r.ctx.panel.visible = true;
+  await nextTick();
+  assert.equal(r.called.length, 1);
+  assert.deepEqual(await kb.candidateSlice(3), { items: [], next: null });
+  assert.deepEqual(r.called.at(-1), ['keyboard', 'candidateSlice', [3, 200], true]);
+  await kb.candidateSlice(3, 12);
+  assert.deepEqual(r.called.at(-1), ['keyboard', 'candidateSlice', [3, 12], true]);
+  r.unload();
+  assert.deepEqual(r.called.at(-1), ['keyboard', 'act', [{ kind: 'hidden' }], false]);
 });

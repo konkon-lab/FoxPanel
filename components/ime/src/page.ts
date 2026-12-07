@@ -4,7 +4,10 @@
 import { reactive, toRaw, watch } from 'vue';
 import type { KbService, KeyboardAction, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { isIdleKey } from '../../_shared/keyboard.ts';
+import { MAX_SLICE } from '../../_shared/keyboard-engine.ts';
 import { EMPTY_KEYBOARD } from './empty.ts';
+import { NO_MORE } from './engine.ts';
+import { readSlice } from './external.ts';
 import { deployingVeil } from './veil.ts';
 
 export default {
@@ -50,12 +53,17 @@ export default {
       get mode() { return state.mode; },
       // 交给宿主就返回，不等输入法处理完；同一页发的操作按先后送到
       act: a => remote.tell('act', mark(a)),
+      candidateSlice: async (after, limit = MAX_SLICE) => readSlice(await remote.call('candidateSlice', after, limit)) ?? NO_MORE,
       page: dir => { ctx.emit('kb/page', dir); },
       setOutput: (id, on) => remote.tell('act', { kind: 'output', id, on }),
     };
     ctx.provide('kb', kb);
     // 键区用当前语言的布局：告诉面板 layout 插槽这一刻用哪个部件
     ctx.effect(() => watch(() => state.pack.layout, layout => ctx.panel.select('layout', layout || null), { immediate: true }));
+    // 面板收起了、这一页卸载时告诉输入法：输入引擎放掉占着的东西
+    const hidden = (): void => kb.act({ kind: 'hidden' });
+    ctx.effect(() => watch(() => ctx.panel.visible, visible => { if (!visible) hidden(); }));
+    ctx.effect(() => hidden);
     // 没部署好期间开着一层提示，点不到下面的键
     ctx.effect(() => deployingVeil(ctx, () => !state.ready));
   },
