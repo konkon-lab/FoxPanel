@@ -119,7 +119,7 @@ registerHooks({
 // panel-window.ts 导入 electron 和 koffi：在假模块装好之后加载
 const { closeHandle, createPanelWindow, duplicate, openProcess } = await import('../src/main/panel-window.ts');
 
-const specOf = (over: Partial<PanelWindowSpec> = {}): PanelWindowSpec => ({ id: 'a.kb', name: 'Keyboard', mode: 'frames', width: 1400, height: 490, scale: 1.5, sound: true, ...over });
+const specOf = (over: Partial<PanelWindowSpec> = {}): PanelWindowSpec => ({ id: 'a.kb', name: 'Keyboard', mode: 'frames', width: 1400, height: 490, scale: 1.5, sound: true, focusable: true, ...over });
 
 // 记下窗口报来的事
 function recorder(): { seen: string[]; events: PageEvents } {
@@ -165,9 +165,9 @@ test('离屏方式：隐藏、无边框、透明的窗口，画面是共享纹�
 
 test('窗口方式：普通窗口先不显示，带标题、不能改大小，不开离屏；不出声的静音', () => {
   built.length = 0;
-  createPanelWindow(specOf({ mode: 'window', scale: 1, sound: false }), 'preload-page.cjs', '键盘', recorder().events);
+  createPanelWindow(specOf({ mode: 'window', scale: 1, sound: false, focusable: false }), 'preload-page.cjs', '键盘', recorder().events);
   assert.deepEqual(built.map(w => w.options), [{
-    show: false, width: 1400, height: 490, useContentSize: true, title: '键盘', autoHideMenuBar: true, resizable: false,
+    show: false, width: 1400, height: 490, useContentSize: true, title: '键盘', autoHideMenuBar: true, resizable: false, focusable: false,
     webPreferences: { preload: 'preload-page.cjs', sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false },
   }]);
   assert.deepEqual(built[0]?.webContents.calls, ['setAudioMuted true']);

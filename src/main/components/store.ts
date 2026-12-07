@@ -372,7 +372,7 @@ export class ComponentStore {
         kind: 'panel', id: c.manifest.id, size: { width: panel.width, height: panel.height },
         root: codeEntry(c, panel.page, s), parts, services,
         remotes: this.remotesOf([...users.map(x => x.manifest.id), ...services.map(x => x.id)]),
-        skin: skinUrl, sound: panel.sound, preview: false,
+        skin: skinUrl, sound: panel.sound, focusable: panel.focusable, preview: false,
       }];
     });
   }

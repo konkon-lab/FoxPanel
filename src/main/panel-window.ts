@@ -57,7 +57,7 @@ export function createPanelWindow(spec: PanelWindowSpec, preload: string, title:
   const offscreen = spec.mode === 'frames';
   const win = new BrowserWindow({
     show: false, width: spec.width, height: spec.height, useContentSize: true,
-    ...(offscreen ? { frame: false, transparent: true } : { title, autoHideMenuBar: true, resizable: false }),
+    ...(offscreen ? { frame: false, transparent: true } : { title, autoHideMenuBar: true, resizable: false, focusable: spec.focusable }),
     webPreferences: {
       preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false,
       ...(offscreen ? { offscreen: { useSharedTexture: true, deviceScaleFactor: spec.scale } } : {}),
