@@ -2,18 +2,19 @@
      选用的组件、依赖链上没填的密钥、提供的服务等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，都改在草稿里，保存设置时一起提交；
      别的组件放进来的节(插槽 component-details) -->
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
-import { NButton } from 'naive-ui';
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
+import { NButton, NModal } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
-import { fox, isVisible, locale, nav, openComponent, openPage, SINGLE_KINDS, store, textOf, windows } from '@konkon-lab/foxpanel-window';
+import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openPage, SINGLE_KINDS, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentFeature, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, useChosen } from './chosen.ts';
 import { nameOf, nameOfId } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
-import { patch, run } from './ops.ts';
+import { lastError, patch, run } from './ops.ts';
 import { inSettings } from './settings.ts';
 import { clone, same, writeDraft } from './values.ts';
+import { errorText } from '../../_shared/util.ts';
 import ConfigRow from './ConfigRow.vue';
 import PaneView from './PaneView.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
@@ -56,16 +57,45 @@ watch(() => props.row.config, c => {
   for (const [k, v] of Object.entries(c)) if (!configDirty.value.includes(k)) draft[k] = clone(v);
 }, { deep: true });
 
-// 保存：secret 逐个加密保存，其余设置一次提交，再提交有改动的选用组件各自的设置；有一步没成就停下，草稿留着
-async function save(): Promise<void> {
-  if (!unsaved.value) return;
+// 保存：密钥逐个加密保存，其余设置和选用组件的设置各自提交；失败时保留还没保存的改动。
+async function saveDraft(): Promise<boolean> {
   const values = Object.fromEntries(configDirty.value.map(k => [k, draft[k]]));
-  for (const step of saveSteps(props.row.id, secretDraft, values, chosenChanges.value)) {
-    const ok = step.kind === 'secret' ? await run(fox.compSecret(step.id, step.key, step.value)) : await patch(step);
-    if (!ok) return;
+  try {
+    for (const step of saveSteps(props.row.id, secretDraft, values, chosenChanges.value)) {
+      const ok = step.kind === 'secret' ? await run(fox.compSecret(step.id, step.key, step.value)) : await patch(step);
+      if (!ok) return false;
+      if (step.kind === 'secret') delete secretDraft[step.key];
+    }
+    resetDraft();
+    return true;
+  } catch (e) {
+    lastError.value = errorText(e);
+    return false;
   }
-  resetDraft();
 }
+
+const saving = shallowRef<Promise<boolean> | null>(null);
+function save(): Promise<boolean> {
+  return saving.value ??= saveDraft().finally(() => { saving.value = null; });
+}
+
+// 暂存第一次跳转；取消保留草稿，保存成功或放弃才继续。
+const pendingLeave = shallowRef<(() => void) | null>(null);
+function finishLeave(leave: boolean): void {
+  const proceed = pendingLeave.value;
+  pendingLeave.value = null;
+  if (leave) proceed?.();
+}
+async function saveAndLeave(): Promise<void> {
+  finishLeave(await save());
+}
+onBeforeUnmount(beforeNavigate((next, proceed) => {
+  if (next.page === 'components' && next.component === props.row.id) return proceed();
+  if (pendingLeave.value) return;
+  if (!unsaved.value && !saving.value) return proceed();
+  pendingLeave.value = proceed;
+  if (saving.value) void saveAndLeave();
+}));
 
 // 启用 / 停用：单选类别没在用时是「选用」，在用时「停用」就是这一类都不用；保护名单里的不能停用、不能卸载
 const single = computed(() => SINGLE_KINDS.has(props.row.kind));
@@ -84,14 +114,18 @@ const renaming = ref(false);
 const removing = ref(false);
 const actions = computed<HeadAction[]>(() => [
   power.value,
-  { title: unsaved.value ? `${t('cp.save')}(${t('cp.unsaved')})` : t('cp.save'), icon: Check, disabled: !unsaved.value, run: () => void save() },
+  { title: unsaved.value ? `${t('cp.save')}(${t('cp.unsaved')})` : t('cp.save'), icon: Check, disabled: !unsaved.value || !!saving.value, run: () => void save() },
   { title: t('cp.rename'), icon: Pencil, run: () => { renaming.value = true; } },
   { title: props.row.dev ? t('comp.removeDev') : t('comp.uninstall'), icon: Trash2, disabled: locked.value, run: () => { removing.value = true; } },
 ]);
 const rename = (name: string): void => void patch({ kind: 'name', id: props.row.id, name });
 // 卸载(开发中的只移除文件夹登记)；没成时留在这一页，错误显示在右栏上方
 async function remove(): Promise<void> {
-  if (await run(fox.compRemove(props.row.id))) nav.component = null;
+  const id = props.row.id;
+  if (await run(fox.compRemove(id)) && nav.component === id) {
+    resetDraft();
+    nav.component = null;
+  }
 }
 
 const open = (url: string): void => void fox.openExternal(url);
@@ -156,7 +190,7 @@ const hasNotices = computed(() => {
 </script>
 
 <template>
-  <pane-view :title="`${nameOf(row)} [${row.id}]`" :actions="actions">
+  <pane-view :title="`${nameOf(row)} [${row.id}]`" :actions="actions" :busy="!!saving">
     <div class="links">
       <span class="chip">{{ t('cp.currentVersion', { v: row.version }) }}</span>
       <button v-if="row.repository" type="button" class="chip link" @click="open(row.repository)">{{ t('cp.repository') }}</button>
@@ -220,6 +254,17 @@ const hasNotices = computed(() => {
     <component :is="x.component" v-for="(x, i) in slotsAfter" :id="row.id" :key="`after:${i}`" />
 
     <template #dialogs>
+      <n-modal :show="pendingLeave !== null" :close-on-esc="!saving" :mask-closable="!saving" @update:show="(v: boolean) => !v && finishLeave(false)">
+        <div class="leave-dialog" role="dialog" aria-modal="true" aria-labelledby="component-leave-title" aria-describedby="component-leave-description">
+          <h2 id="component-leave-title">{{ t('cp.leaveTitle') }}</h2>
+          <p id="component-leave-description">{{ t('cp.leaveBody', { name: nameOf(row) }) }}</p>
+          <footer>
+            <n-button quaternary :disabled="!!saving" @click="finishLeave(false)">{{ t('cp.stay') }}</n-button>
+            <n-button type="error" secondary :disabled="!!saving" @click="finishLeave(true)">{{ t('cp.discard') }}</n-button>
+            <n-button type="primary" :loading="!!saving" :disabled="!!saving" @click="saveAndLeave">{{ t('cp.saveAndLeave') }}</n-button>
+          </footer>
+        </div>
+      </n-modal>
       <ask-dialog v-model:show="renaming" :title="t('cp.rename')" :body="t('cp.renameDesc')" :input="store.settings.components.names[row.id] ?? ''" :ok="t('cp.apply')" @ok="rename" />
       <ask-dialog
         v-model:show="removing" :title="row.dev ? t('comp.removeDevOk', { name: nameOf(row) }) : t('comp.uninstallOk', { name: nameOf(row) })"
@@ -259,5 +304,30 @@ const hasNotices = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.leave-dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.18);
+}
+.leave-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.leave-dialog p {
+  margin: 0 0 16px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.leave-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>

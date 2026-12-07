@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { ChevronRight, Search } from '@lucide/vue';
-import { nav, store } from '@konkon-lab/foxpanel-window';
+import { nav, openComponent, openGroup, store } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { BROKEN_KEY, dropOn, moveGroup, moveTo, nameOf, query, resetFolded, root, ROOT_KEY, setFolded, visibleRoot, visibleTree, type TreeGroup, type TreeRows } from './comp-tree.ts';
@@ -17,15 +17,6 @@ const over = ref<string | null>(null);            // 拖到上面的分组 key �
 const after = ref(false);                         // 拖分组时落在目标标题的下半(放到它后面)
 
 resetFolded();
-
-function pickGroup(key: string): void {
-  nav.group = key;
-  nav.component = null;
-}
-function pickRow(id: string): void {
-  nav.component = id;
-  nav.group = null;
-}
 
 // 开始拖分组：拖动的图是整个分组(标题和下面的组件)
 function startGroup(g: TreeGroup, e: DragEvent): void {
@@ -94,7 +85,7 @@ const led = (r: ComponentRow): string => (r.error ? 'err' : r.active ? 'ok' : 'i
           class="group" role="treeitem" tabindex="0" draggable="true"
           :class="{ on: nav.group === g.key, inner: over === g.key && dragging !== null && !g.rows.some(r => r.id === dragging) }"
           :aria-expanded="!g.folded" :aria-current="nav.group === g.key ? 'page' : undefined"
-          @click="pickGroup(g.key)" @keydown.enter="pickGroup(g.key)"
+          @click="openGroup(g.key)" @keydown.enter="openGroup(g.key)"
           @dragstart="startGroup(g, $event)" @dragend="draggingGroup = over = null"
           @dragover.prevent.stop="overGroup(g, $event)" @dragleave="over = null" @drop.prevent.stop="dropGroup(g)"
         >
@@ -110,7 +101,7 @@ const led = (r: ComponentRow): string => (r.error ? 'err' : r.active ? 'ok' : 'i
           <div
             v-for="r in g.rows" :key="r.id" class="node" :class="[{ on: nav.component === r.id, off: !r.on, drag: dragging === r.id }, rowLine(r, g)]"
             role="treeitem" tabindex="0" draggable="true" :aria-current="nav.component === r.id ? 'page' : undefined"
-            @click="pickRow(r.id)" @keydown.enter="pickRow(r.id)"
+            @click="openComponent(r.id)" @keydown.enter="openComponent(r.id)"
             @dragstart.stop="dragging = r.id" @dragend="dragging = over = null"
             @dragover.prevent.stop="over = r.id" @drop.prevent.stop="dropRow(r, g)"
           >
@@ -122,7 +113,7 @@ const led = (r: ComponentRow): string => (r.error ? 'err' : r.active ? 'ok' : 'i
       <div
         v-for="r in visibleRoot" :key="r.id" class="node top" :class="[{ on: nav.component === r.id, off: !r.on, drag: dragging === r.id }, rowLine(r, root)]"
         role="treeitem" tabindex="0" draggable="true" :aria-current="nav.component === r.id ? 'page' : undefined"
-        @click="pickRow(r.id)" @keydown.enter="pickRow(r.id)"
+        @click="openComponent(r.id)" @keydown.enter="openComponent(r.id)"
         @dragstart.stop="dragging = r.id" @dragend="dragging = over = null"
         @dragover.prevent.stop="over = r.id" @drop.prevent.stop="dropRow(r, root)"
       >
@@ -130,7 +121,7 @@ const led = (r: ComponentRow): string => (r.error ? 'err' : r.active ? 'ok' : 'i
         <span class="led" :class="led(r)" aria-hidden="true" />
       </div>
       <div v-if="store.comps.broken.length" role="group" :aria-label="t('cp.group.broken')">
-        <div class="group" :class="{ on: nav.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="pickGroup(BROKEN_KEY)" @keydown.enter="pickGroup(BROKEN_KEY)">
+        <div class="group" :class="{ on: nav.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="openGroup(BROKEN_KEY)" @keydown.enter="openGroup(BROKEN_KEY)">
           <span class="caret static" aria-hidden="true" />
           <span class="title">{{ t('cp.groupTitle', { name: t('cp.group.broken') }) }}</span>
         </div>
