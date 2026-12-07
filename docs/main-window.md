@@ -107,7 +107,7 @@
 | `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、清单有误的 `broken`、`devMode`、组件进程状态 `host`)、`update`(更新状态)、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
 | `fox` | 主进程接口(`FoxApi`) |
 | `t`、`locale` | 取文案、当前界面语言 |
-| `nav`、`openPage`、`openComponent`、`openGroup` | 跳转 |
+| `nav`、`openPage`、`openComponent`、`openGroup`、`beforeNavigate` | 跳转与离开检查 |
 | `windows` | 登记表：`pages`、`slots`、`settings` |
 | `money`、`amount` | 金额(不到 1 元显示 4 位小数，否则 2 位)和用量数字(带千分位)的显示 |
 | `componentName` | 组件按界面语言的名字 |
@@ -158,6 +158,7 @@
 | `openPage(id)` | 切到一个页面 |
 | `openComponent(id)` | 切到 `components` 页并选中这个组件 |
 | `openGroup(key)` | 切到 `components` 页并选中这个分组 |
+| `beforeNavigate((next, proceed) => …)` | 登记当前详情的离开检查，调用 `proceed()` 才继续跳转；返回撤销登记的函数 |
 
 `nav.page` 指的页面没有登记时，外壳显示登记表里的第一个页面。
 
@@ -267,6 +268,8 @@
 - 插槽 `component-details` 里其余的内容。
 
 设置的一行是左边名字和说明、右边控件、最右「⋯」菜单。改动先记在草稿里，改过的行左边有一条强调色竖条，点「保存设置」一起提交，顺序是(`saveSteps`)：密钥逐个加密保存，本组件其余的改动一次提交，再是各个选用的组件的改动(每个组件一次)；有一步没成就停在那里，草稿留着。别处改了同一个组件的设置时(比如仪表盘的快捷设置卡)，没动过的项跟着变。
+
+有未保存的改动时，切到别的页面、组件或分组会弹出确认。「保存并离开」在保存成功后跳转，保存失败时留在详情并显示原因；「放弃修改」直接跳转；「留在当前页」或按 Esc 会保留草稿。
 
 | 设置类型 | 控件 |
 |---|---|

@@ -3,13 +3,13 @@
 import HeadBar from './HeadBar.vue';
 import type { HeadAction } from './head-action.ts';
 
-defineProps<{ title: string; actions: readonly HeadAction[] }>();
+defineProps<{ title: string; actions: readonly HeadAction[]; busy?: boolean }>();
 </script>
 
 <template>
   <div class="view">
     <head-bar :title="title" :actions="actions" />
-    <main class="page">
+    <main class="page" :inert="busy">
       <div class="wrap"><slot /></div>
     </main>
     <slot name="dialogs" />
