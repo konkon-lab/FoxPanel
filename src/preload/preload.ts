@@ -46,6 +46,7 @@ const fox: FoxApi = {
   },
   closeAnswer: action => ipcRenderer.send(IPC.closeAnswer, action),
   setApp: patch => ipcRenderer.invoke(IPC.setApp, patch) as Promise<void>,
+  graphics: () => ipcRenderer.invoke(IPC.graphics) as ReturnType<FoxApi['graphics']>,
   openDataDir: (rel?: string) => ipcRenderer.invoke(IPC.openDataDir, rel ?? '') as Promise<void>,
   onStats: fn => { ipcRenderer.on(IPC.statsEvent, (_e, s: SysStats) => fn(s)); },
 };

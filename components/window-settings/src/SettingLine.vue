@@ -1,11 +1,11 @@
 <!-- 设置页一行的外框：左边名字和说明(没有说明时只有名字)，右边是默认插槽里的控件，下面一条细线 -->
 <script setup lang="ts">
-defineProps<{ label: string; desc?: string }>();
+defineProps<{ label: string; desc?: string; labelId?: string }>();
 </script>
 
 <template>
   <div class="row">
-    <span class="label"><b>{{ label }}</b><small v-if="desc">{{ desc }}</small></span>
+    <span class="label"><b :id="labelId">{{ label }}</b><small v-if="desc">{{ desc }}</small></span>
     <slot />
   </div>
 </template>

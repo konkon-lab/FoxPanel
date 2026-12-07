@@ -58,7 +58,7 @@ function rig(): Rig {
 const GRANTED: Record<string, readonly Name[]> = {
   '': ['settingsEvent', 'compListEvent', 'busEvent', 'updateEvent', 'windowPlanEvent', 'logEvent', 'closeAsk', 'statsEvent', 'relayEvent', 'lookEvent', 'visibleEvent'],
   'window': [
-    'init', 'language', 'setApp',
+    'init', 'language', 'setApp', 'graphics',
     'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm',
     'marketSearch', 'marketInfo', 'windowPlan',
     'updateState', 'updateCheck', 'updateInstall',

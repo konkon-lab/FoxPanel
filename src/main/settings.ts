@@ -17,6 +17,11 @@ export const isLanguage = (v: unknown): v is LanguageSetting => v === 'system' |
 // v 在名单里就用它，否则用 fallback
 const oneOf = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => list.find(x => x === v) ?? fallback;
 
+// 显卡选择：只接受预设模式或设备标识，不接受命令行参数和临时 LUID
+export function readGpu(v: unknown): string {
+  return typeof v === 'string' && (v === 'system' || v === 'high-performance' || /^gpu:[a-f0-9]{64}$/.test(v)) ? v : DEFAULT_APP.gpu;
+}
+
 // 应用设置：缩放限制在范围内
 export function readApp(v: unknown): AppSettings {
   const o = isObject(v) ? v : {};
@@ -29,6 +34,7 @@ export function readApp(v: unknown): AppSettings {
     closeAction: oneOf(CLOSE_ACTIONS, o['closeAction'], DEFAULT_APP.closeAction),
     admin: flag('admin'),
     theme: oneOf(THEME_MODES, o['theme'], DEFAULT_APP.theme),
+    gpu: readGpu(o['gpu']),
     zoom: typeof zoom === 'number' && Number.isFinite(zoom) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) : DEFAULT_APP.zoom,
     autoCheck: flag('autoCheck'), autoDownload: flag('autoDownload'), prerelease: flag('prerelease'), navCollapsed: flag('navCollapsed'),
   };
