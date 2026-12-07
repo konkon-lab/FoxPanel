@@ -8,6 +8,8 @@ import { AppBridge } from './app.ts';
 import { dataPath, listDirs, makeDir } from './datadir.ts';
 import { devComponents } from './dev.ts';
 import { appUsage, isElevated, relaunchElevated } from './desktop.ts';
+import { Graphics } from './graphics.ts';
+import { listGraphicsAdapters } from './graphics-native.ts';
 import { createIpc, POLICY } from './ipc.ts';
 import { LogBook } from './logs.ts';
 import { PageBus } from './page-bus.ts';
@@ -82,6 +84,7 @@ const pageBus = new PageBus({
 
 // boot() 读出设置、assemble() 建好下面这几个之后，才开始有 IPC、窗口和定时器用到它们
 let settings: Settings;
+let graphics: Graphics | null = null;
 let relay: ServiceRelay;
 let appBridge: AppBridge;
 let panels: PanelPages;
@@ -352,11 +355,15 @@ function registerIpc(): void {
   ipc.on(IPC.closeHandler, POLICY.closeHandler, e => mainWindow.closeHandledBy(e.sender.id));
   ipc.handle(IPC.setApp, POLICY.setApp, (_e, patch) => {
     const old = settings.app;
-    settings.app = readApp({ ...old, ...(isObject(patch) ? patch : {}) });
-    saveConfig();
+    const next = readApp({ ...old, ...(isObject(patch) ? patch : {}) });
+    saveSettings(configFile(), { ...settings, app: next });
+    settings.app = next;
     mainWindow.send(IPC.settingsEvent, settings);
     if (settings.app.theme !== old.theme || settings.app.zoom !== old.zoom) mainWindow.applyLook();
     updater.configure(settings.app);
+  });
+  ipc.handle(IPC.graphics, POLICY.graphics, () => graphics?.read() ?? {
+    adapters: [], selected: settings.app.gpu, applied: 'system', preferred: '', error: '',
   });
   ipc.handle(IPC.openExternal, POLICY.openExternal, async (_e, url) => {
     if (isWebUrl(url)) await shell.openExternal(url);
@@ -407,9 +414,10 @@ function logComponents(): void {
 }
 
 async function boot(): Promise<void> {
+  settings = loadSettings(configFile(), PRE_DIR, log);
+  if (process.platform === 'win32') graphics = new Graphics(settings.app.gpu, { list: listGraphicsAdapters, commandLine: app.commandLine, log });
   installCrashLog();
   await app.whenReady();
-  settings = loadSettings(configFile(), PRE_DIR, log);
   if (await relaunchedAsAdmin()) {
     app.exit(0);
     return;

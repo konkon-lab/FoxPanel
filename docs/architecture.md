@@ -30,7 +30,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | 加载器 | 扫描和校验清单、把预装组件装进组件项目、安装和卸载、开发文件夹监视；开关、顺序、按 `provides` / `requires` 解析依赖，在主窗口打开一个组件时连带打开它依赖的组件；把组件装进组件进程、面板页面、媒体页面、主窗口这几种运行环境，组件变了重载、进程崩了重启 | `src/main/components/`、`src/shared/manifest.ts` |
 | 配置的存取 | 读写 `config.json`；组件的设置按清单的 Schema 补默认值、校验、夹在范围内 | `src/main/settings.ts`、`src/main/components/settings.ts`、`src/shared/schema.ts` |
 | 安全边界 | 见「安全边界」 | `src/main/senders.ts`、`src/main/ipc.ts` |
-| 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给显示方)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts` |
+| 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给显示方)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证、页面渲染用哪块显卡。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts`、`graphics.ts` |
 | 公共底座 | 每个运行环境的 Cordis 根上下文和宿主服务；运行环境之间的总线、组件数据、远程服务的通道；应用信息和主进程组件的通用请求(开关一个组件、剪贴板)；运行日志的内存缓冲和分发；界面语言和面板外观；共享库；崩溃转储 | `src/main/relay.ts`、`app.ts`、`page-bus.ts`、`logs.ts`、`src/shared/component-services.ts` |
 
 核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OpenVR、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是语音合成、语音输入、翻译三个组件各定的远程服务(约定在 `sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)；远程服务的状态和参数、布局 JSON、清单的 `ime` 字段这些内容核心只转交，格式由对应的组件校验。
@@ -278,6 +278,8 @@ src/
 │   ├─ logs.ts           运行日志的内存缓冲
 │   ├─ datadir.ts        数据文件夹的目录浏览
 │   ├─ desktop.ts        托盘、管理员权限、CPU 和内存、Windows 安全验证
+│   ├─ graphics.ts       页面渲染的显卡选择：保存的设备标识对到当次的 LUID，设置启动参数
+│   ├─ graphics-native.ts  经 DXGI 枚举硬件显卡的适配
 │   ├─ updater.ts        检查和安装更新
 │   ├─ dev.ts            只在这次运行加载的组件文件夹(开发用的显示方)
 │   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、

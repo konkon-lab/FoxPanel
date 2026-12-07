@@ -60,6 +60,7 @@ export const POLICY: Record<Channel, readonly SenderKind[]> = {
   closeAnswer: WINDOW,
   closeHandler: WINDOW,
   setApp: WINDOW,
+  graphics: WINDOW,
   openDataDir: WINDOW,
   statsEvent: NONE,
   relayUse: PAGES,

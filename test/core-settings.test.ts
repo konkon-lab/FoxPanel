@@ -13,7 +13,7 @@ test('应用设置：缺的项用默认值，名单外的值、类型不对的�
   assert.deepEqual(readApp(null), DEFAULT_APP);
   assert.deepEqual(readApp([{ admin: true }]), DEFAULT_APP);
   assert.deepEqual(readApp({ closeAction: 'tray', admin: true, theme: 'dark', zoom: 1.25, autoCheck: false, autoDownload: false, prerelease: false, navCollapsed: false }),
-    { closeAction: 'tray', admin: true, theme: 'dark', zoom: 1.25, autoCheck: false, autoDownload: false, prerelease: false, navCollapsed: false });
+    { closeAction: 'tray', admin: true, theme: 'dark', zoom: 1.25, gpu: 'high-performance', autoCheck: false, autoDownload: false, prerelease: false, navCollapsed: false });
   assert.deepEqual(readApp({ closeAction: 'hide', theme: 5, admin: 'yes', prerelease: 0 }), DEFAULT_APP);
   assert.equal(DEFAULT_APP.prerelease, true);
   assert.equal(readApp({ zoom: 9 }).zoom, 1.5);
@@ -56,7 +56,7 @@ test('配置文件：没有文件时用默认设置且不报；保存后读回�
     assert.equal(logged.length, 0);
     assert.equal(first.language, 'system');
     first.language = 'en';
-    first.app = { ...first.app, zoom: 1.2, closeAction: 'quit' };
+    first.app = { ...first.app, zoom: 1.2, closeAction: 'quit', gpu: `gpu:${'a'.repeat(64)}` };
     first.components.order = ['yanuo.keys'];
     saveSettings(file, first);
     assert.deepEqual(fs.readdirSync(dir), ['config.json']);

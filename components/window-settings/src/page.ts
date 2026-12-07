@@ -10,6 +10,7 @@ import { messages } from './i18n.ts';
 import own from './locales.ts';
 import SettingsPage from './SettingsPage.vue';
 import DataDir from './DataDir.vue';
+import GraphicsRow from './GraphicsRow.vue';
 import UpdateRow from './UpdateRow.vue';
 import CloseDialog from './CloseDialog.vue';
 import UpdateDialog from './UpdateDialog.vue';
@@ -36,6 +37,7 @@ export default {
     ctx.provide('settings', service);
     ctx.window.page({ id: 'settings', title: textFrom(own, 'settings.title'), icon: Settings, component: SettingsPage, order: 100 });
     ctx.window.settings({ ...GENERAL, keys: ['language', 'closeAction', 'admin'] });
+    ctx.window.settings({ id: 'graphics', title: textFrom(own, 'graphics.title'), order: 5, keys: [], component: GraphicsRow });
     ctx.window.settings({ ...LOOK, keys: ['theme', 'zoom'] });
     ctx.window.settings({ ...ABOUT, keys: ['autoCheck', 'autoDownload', 'prerelease'], component: UpdateRow });
     ctx.window.settings({ ...ABOUT, order: ABOUT.order + 1, keys: [], component: DataDir });

@@ -154,19 +154,43 @@ export type CloseAction = typeof CLOSE_ACTIONS[number];
 export const THEME_MODES = ['light', 'dark', 'system'] as const;
 export type ThemeMode = typeof THEME_MODES[number];
 
-// 主窗口：关闭时的操作、管理员权限、主题、缩放、更新、侧栏收起
+// 显卡：id 是设备的持久标识，luid 只用于本次 Windows 启动
+export interface GraphicsAdapter {
+  id: string;
+  name: string;
+  luid: string;
+}
+
+// 本次设备枚举：部分设备无法读取时保留其余设备，首选设备无法识别时 preferred 为空
+export interface GraphicsCatalog {
+  adapters: GraphicsAdapter[];
+  preferred: string;
+  error: string;
+}
+
+// 显卡设置页：可用设备、启动时的选择和实际应用的选择
+export interface GraphicsState {
+  adapters: Pick<GraphicsAdapter, 'id' | 'name'>[];
+  selected: string;
+  applied: string;
+  preferred: string;
+  error: string;
+}
+
+// 主窗口：关闭时的操作、管理员权限、主题、缩放、页面渲染的显卡、更新、侧栏收起
 export interface AppSettings {
   closeAction: CloseAction;
   admin: boolean;          // 启动时请求管理员权限
   theme: ThemeMode;
   zoom: number;            // 主窗口缩放 0.5–1.5
+  gpu: string;             // high-performance、system 或显卡的持久标识
   autoCheck: boolean;      // 启动时检查更新
   autoDownload: boolean;   // 发现新版本时在后台下载
   prerelease: boolean;     // 也接收测试版
   navCollapsed: boolean;   // 侧栏只显示图标
 }
 
-export const DEFAULT_APP: AppSettings = { closeAction: 'ask', admin: false, theme: 'system', zoom: 1, autoCheck: true, autoDownload: true, prerelease: true, navCollapsed: true };
+export const DEFAULT_APP: AppSettings = { closeAction: 'ask', admin: false, theme: 'system', zoom: 1, gpu: 'high-performance', autoCheck: true, autoDownload: true, prerelease: true, navCollapsed: true };
 
 // 面板的外观：全部面板共用深色 / 浅色
 export interface PanelSettings {
@@ -352,6 +376,7 @@ export const IPC = {
   closeAnswer: 'win:close-answer',
   closeHandler: 'win:close-handler',
   setApp: 'app:set',
+  graphics: 'app:graphics',
   openDataDir: 'app:open-data-dir',
   statsEvent: 'app:stats-event',
   relayUse: 'relay:use',
@@ -447,6 +472,7 @@ export interface FoxApi {
   onCloseAsk(fn: () => void): void;                   // 关闭方式为每次询问时点了关闭；有组件接了才会问
   closeAnswer(action: CloseAction | null): void;     // null = 取消
   setApp(patch: Partial<AppSettings>): Promise<void>;
+  graphics(): Promise<GraphicsState>;
   openDataDir(rel?: string): Promise<void>;           // 打开数据文件夹或其中的路径(/ 分隔)
   onStats(fn: (s: SysStats) => void): void;
 }
