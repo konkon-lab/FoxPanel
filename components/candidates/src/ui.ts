@@ -1,22 +1,22 @@
-// 候选栏的分页状态：候选栏一行、展开后一页各放得下几个，从第几个开始。
+// 候选栏和展开的候选共用的：展开开关、字形用的输入语言、数一行(一页)放得下几个。
 
 import type { KeyboardState } from '@konkon-lab/foxpanel-sdk';
 import { reactive } from 'vue';
+import { CandidateBook, type ReadCandidates } from './book.ts';
 
 export const ui = reactive({
-  barStart: 0,         // 候选栏从第几个候选开始显示
-  barFit: 0,           // 候选栏一行放得下几个
   expanded: false,     // 候选展开
-  moreStart: 0,        // 展开时这一页的第一个
-  moreFit: 0,          // 展开时一页放得下几个
 });
 
 // 输入语言(模式自己的优先，如繁体)：候选栏和展开的候选把它写进自己元素的 lang，字形跟着它
 export const inputLang = (kb: Pick<KeyboardState, 'mode' | 'pack'>): string => kb.mode.lang ?? kb.pack.lang;
 
-// 候选栏一行放得下几个由这几项决定，哪一项变了都要重量：候选、起点、字体(跟输入语言和界面语言)
-export const barMeasureKey = (kb: Pick<KeyboardState, 'candidates' | 'mode' | 'pack' | 'uiLang'>): readonly unknown[] =>
-  [kb.candidates, ui.barStart, inputLang(kb), kb.uiLang];
+// 候选的字体跟输入语言和界面语言：哪个变了，一行、一页放得下几个都要重量
+export const fontKey = (kb: Pick<KeyboardState, 'mode' | 'pack' | 'uiLang'>): string => `${inputLang(kb)} ${kb.uiLang}`;
+
+// 键盘状态里这一批候选的目录；只读状态里候选的两项，别的项变了不重建
+export const bookOf = (kb: Pick<KeyboardState, 'candidates' | 'candidatesNext'>, read: ReadCandidates): CandidateBook =>
+  new CandidateBook(kb.candidates, kb.candidatesNext, read);
 
 // el 的子元素排成一行(x)或一页(y)，从头数完整放得下几个
 export function countFit(el: HTMLElement, axis: 'x' | 'y'): number {
@@ -28,17 +28,4 @@ export function countFit(el: HTMLElement, axis: 'x' | 'y'): number {
     n++;
   }
   return n;
-}
-
-// 候选翻页：展开时翻整页，否则翻候选栏
-export function pageCandidates(total: number, dir: -1 | 1): void {
-  if (ui.expanded) {
-    const step = Math.max(1, ui.moreFit);
-    ui.moreStart = Math.min(Math.max(0, ui.moreStart + dir * step), Math.max(0, total - 1));
-  } else {
-    const step = Math.max(1, ui.barFit);
-    const next = ui.barStart + dir * step;
-    if (next >= 0 && next < total) ui.barStart = next;
-    else if (dir < 0) ui.barStart = 0;
-  }
 }

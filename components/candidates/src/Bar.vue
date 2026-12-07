@@ -1,11 +1,14 @@
 <!-- 候选栏：一行放得下的候选，第一个高亮；右边的按钮展开 / 收起全部候选。字形跟输入语言(lang) -->
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useCtx, useWords } from '../../_shared/vue.ts';
 import { TEXT } from './words.ts';
 import KbIcon from '../../_shared/Icon.vue';
-import { barMeasureKey, countFit, inputLang, ui } from './ui.ts';
+import type { CandidateBook } from './book.ts';
+import { countFit, fontKey, inputLang, ui } from './ui.ts';
 
+// currentBook = 这一刻的候选目录
+const props = defineProps<{ currentBook: () => CandidateBook }>();
 const ctx = useCtx();
 const kb = ctx.kb.state;
 const t = useWords(TEXT);
@@ -13,22 +16,35 @@ const t = useWords(TEXT);
 const row = ref<HTMLElement | null>(null);
 // 一行最多放得下这么多，多的不渲染
 const BAR_MAX = 40;
-const shown = computed(() => kb.candidates.slice(ui.barStart, ui.barStart + BAR_MAX));
-const more = computed(() => ui.barStart > 0 || kb.candidates.length > ui.barStart + ui.barFit);
+const book = computed(props.currentBook);
+const shown = computed(() => book.value.items.slice(book.value.row.start, book.value.row.start + BAR_MAX));
+const more = computed(() => book.value.row.turned || book.value.hasNext(book.value.row));
 
-// 量一下这一行完整放得下几个，放不下的隐藏(不显示被截断的半个)；候选、起点、字体(跟输入语言和界面语言)变了都量
-async function measure(): Promise<void> {
-  await nextTick();
-  if (row.value) ui.barFit = countFit(row.value, 'x');
+// 量一下这一行完整放得下几个，放不下的隐藏(不显示被截断的半个)；这一行的候选、字体(跟输入语言和界面语言)变了都量。
+// 这一行没排满、后面还有没取的候选时续取
+function measure(): void {
+  if (!row.value) return;
+  const fit = countFit(row.value, 'x');
+  book.value.row.fit = fit;
+  if (fit === shown.value.length && fit < BAR_MAX) void book.value.extend(BAR_MAX - fit);
 }
-watch(() => barMeasureKey(kb), () => void measure(), { immediate: true });
+watch([shown, () => fontKey(kb)], measure, { flush: 'post' });
+const resize = new ResizeObserver(measure);
+onMounted(() => {
+  resize.observe(row.value!);
+  document.fonts.addEventListener('loadingdone', measure);
+});
+onBeforeUnmount(() => {
+  resize.disconnect();
+  document.fonts.removeEventListener('loadingdone', measure);
+});
 </script>
 
 <template>
   <div class="bar card" :lang="inputLang(kb)">
     <div ref="row" class="row">
       <button
-        v-for="(c, i) in shown" :key="c.index" type="button" class="cand" :class="{ first: ui.barStart === 0 && i === 0, hidden: i >= ui.barFit }"
+        v-for="(c, i) in shown" :key="c.index" type="button" class="cand" :class="{ first: !book.row.turned && i === 0, hidden: i >= book.row.fit }"
         @mousedown="ctx.kb.act({ kind: 'select', index: c.index })"
       >{{ c.text }}</button>
     </div>
@@ -52,6 +68,7 @@ watch(() => barMeasureKey(kb), () => void measure(), { immediate: true });
   padding: 0 6px;
 }
 .row {
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 40px;
