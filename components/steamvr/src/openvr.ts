@@ -60,6 +60,7 @@ export const OVERLAY_KEY_IN_USE = 17;        // EVROverlayError：悬浮窗口�
 const DEFAULT_HZ = 90;                // 读不到头显刷新率时用的值(Hz)
 const EVENTS_MAX = 64;                // 一帧最多取的事件数
 const MODEL_NAME_BYTES = 1024;        // 读设备模型名的缓冲大小(字节)
+const RGBA_BYTES = 4;                 // 交给 SetOverlayRaw 的图像每像素的字节数
 
 interface RawPose { mDeviceToAbsoluteTracking: { m: number[] }; bPoseIsValid: boolean; bDeviceIsConnected: boolean }
 
@@ -83,7 +84,7 @@ export const PROTOS = {
     HideOverlay: 'int __stdcall vrHideOverlay(uint64 h)',
     SetOverlayWidthInMeters: 'int __stdcall vrSetWidth(uint64 h, float w)',
     SetOverlaySortOrder: 'int __stdcall vrSetSortOrder(uint64 h, uint32 order)',
-    SetOverlayFromFile: 'int __stdcall vrSetFromFile(uint64 h, const char *path)',
+    SetOverlayRaw: 'int __stdcall vrSetRaw(uint64 h, void *pixels, uint32 width, uint32 height, uint32 bytesPerPixel)',
     SetOverlayTexture: 'int __stdcall vrSetTexture(uint64 h, const Texture_t *tex)',
     SetOverlayTransformAbsolute: 'int __stdcall vrSetTransform(uint64 h, int origin, const HmdMatrix34_t *m)',
     SetOverlayTransformTrackedDeviceRelative: 'int __stdcall vrSetTransformRelative(uint64 h, uint32 device, const HmdMatrix34_t *m)',
@@ -228,7 +229,7 @@ function makeOverlay(t: VrTables['overlay']) {
     hide: t.fn<[Handle], number>('HideOverlay'),
     width: t.fn<[Handle, number], number>('SetOverlayWidthInMeters'),
     sortOrder: t.fn<[Handle, number], number>('SetOverlaySortOrder'),
-    fromFile: t.fn<[Handle, string], number>('SetOverlayFromFile'),
+    raw: t.fn<[Handle, Uint8Array, number, number, number], number>('SetOverlayRaw'),
     texture: t.fn<[Handle, object], number>('SetOverlayTexture'),
     setTransform: t.fn<[Handle, number, object], number>('SetOverlayTransformAbsolute'),
     setTransformRelative: t.fn<[Handle, number, object], number>('SetOverlayTransformTrackedDeviceRelative'),
@@ -467,8 +468,8 @@ export class OpenVR implements Vr {
   hide(h: Handle): boolean { return this.ov.hide(h) === 0; }
   setWidth(h: Handle, meters: number): void { this.ov.width(h, meters); }
   setSortOrder(h: Handle, order: number): void { this.ov.sortOrder(h, order); }
-  // 贴一张图片(绝对路径，png 等)；返回错误码，0 = 成功
-  setImage(h: Handle, file: string): number { return this.ov.fromFile(h, file); }
+  // 贴一张 RGBA 图像(像素直接交给 SteamVR)；返回错误码，0 = 成功
+  setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number { return this.ov.raw(h, rgba, width, height, RGBA_BYTES); }
   setTexture(h: Handle, d3dTexture: unknown): void { this.ov.texture(h, { handle: d3dTexture, eType: TEXTURE_DIRECTX, eColorSpace: 0 }); }
 
   // 悬浮窗口放在面板空间里的 mat；跟着游玩空间时记下来，基准定了、换了时照它重新放

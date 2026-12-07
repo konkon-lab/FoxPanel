@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { approach, arrange, axis, dotPose, facing, IDENTITY, invert, mul, position, uvToPixel, withinReach, type Mat34 } from '../components/steamvr/src/geometry.ts';
+import { decodePng } from '../components/steamvr/src/png.ts';
 import { needTip, nextDotShown, tipNote } from '../components/steamvr/src/pointer.ts';
+import { encodePng } from '../components/steamvr/src/sim.ts';
 
 const near = (a: readonly number[], b: readonly number[], eps = 1e-6): void =>
   a.forEach((v, i) => assert.ok(Math.abs(v - (b[i] ?? NaN)) < eps, `${a.map(x => x.toFixed(4)).join(',')} ≠ ${b.join(',')}`));
@@ -179,10 +182,61 @@ test('指尖：needTip 的各个分支', () => {
   assert.equal(needTip(0, 0, false, false, 99999, 0), false);    // 序号无效
 });
 
-test('指针贴图：生成好的 128×128 RGBA PNG', () => {
-  const png = fs.readFileSync(new URL('../resources/vr/pointer.png', import.meta.url));
-  assert.equal(png.subarray(1, 4).toString('ascii'), 'PNG');
-  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]], [128, 128, 8, 6]);
+test('指针圆点的图像：随程序带的 pointer.png 解出 128 × 128 的 RGBA 像素，白色实心圆加 #4f5bd5 描边，圆外透明', () => {
+  const { width, height, rgba } = decodePng(fs.readFileSync(new URL('../resources/vr/pointer.png', import.meta.url)));
+  assert.deepEqual([width, height, rgba.length], [128, 128, 128 * 128 * 4]);
+  const at = (x: number, y: number): number[] => [...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+  assert.deepEqual(at(64, 64), [255, 255, 255, 255]);   // 圆心
+  assert.deepEqual(at(64, 6), [79, 91, 213, 255]);      // 描边里
+  assert.deepEqual(at(121, 64), [79, 91, 213, 255]);
+  assert.deepEqual([at(0, 0)[3], at(127, 127)[3]], [0, 0]);   // 四角在圆外
+});
+
+// 拼一个 PNG：header 是 IHDR 的 13 个字节，rows 是各行(每行前带过滤类型)压缩前的数据，extra 是放在像素数据前面的块(类型和数据)
+function pngOf(header: number[], rows: number[], extra: [string, number[]][] = []): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const frame = Buffer.alloc(8 + body.length);
+    frame.writeUInt32BE(data.length, 0);
+    body.copy(frame, 4);
+    frame.writeUInt32BE(zlib.crc32(body), 4 + body.length);
+    return frame;
+  };
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', Buffer.from(header)),
+    ...extra.map(([type, data]) => chunk(type, Buffer.from(data))),
+    chunk('IDAT', zlib.deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+// IHDR：宽、高(都不到 256)、位深、颜色类型、隔行
+const ihdr = (width: number, height: number, depth = 8, color = 6, interlace = 0): number[] => [0, 0, 0, width, 0, 0, 0, height, depth, color, 0, 0, interlace];
+
+test('PNG 解码：RGBA、RGB、灰度、调色板、16 位的图像都解成 8 位的 RGBA', () => {
+  const rgbaOf = (png: Buffer): number[] => [...decodePng(png).rgba];
+  // 2 × 1 的 RGBA：像素原样
+  assert.deepEqual(decodePng(pngOf(ihdr(2, 1), [0, 10, 20, 30, 255, 200, 100, 50, 128])), { width: 2, height: 1, rgba: Uint8Array.from([10, 20, 30, 255, 200, 100, 50, 128]) });
+  // 第二行按「减上面」过滤
+  assert.deepEqual(rgbaOf(pngOf(ihdr(1, 2), [0, 10, 20, 30, 40, 2, 1, 2, 3, 4])), [10, 20, 30, 40, 11, 22, 33, 44]);
+  // RGB、灰度：透明度都是 255
+  assert.deepEqual(rgbaOf(pngOf(ihdr(2, 1, 8, 2), [0, 1, 2, 3, 4, 5, 6])), [1, 2, 3, 255, 4, 5, 6, 255]);
+  assert.deepEqual(rgbaOf(pngOf(ihdr(2, 1, 8, 0), [0, 0, 200])), [0, 0, 0, 255, 200, 200, 200, 255]);
+  // 调色板：颜色取 PLTE 块的，透明度取 tRNS 块的(没写的是 255)
+  assert.deepEqual(rgbaOf(pngOf(ihdr(2, 1, 8, 3), [0, 0, 1], [['PLTE', [255, 0, 0, 0, 0, 255]], ['tRNS', [128]]])), [255, 0, 0, 128, 0, 0, 255, 255]);
+  // 16 位：每个通道缩成 8 位
+  assert.deepEqual(rgbaOf(pngOf(ihdr(1, 1, 16), [0, 0xff, 0xff, 0x80, 0x00, 0x00, 0x00, 0xff, 0xff])), [255, 128, 0, 255]);
+});
+
+test('PNG 解码：不是 PNG、文件不完整时抛出错误', () => {
+  for (const bad of [Buffer.alloc(64, 7), Buffer.from('not an image'), new Uint8Array(0)]) assert.throws(() => decodePng(bad), /^Error: not a PNG file$/);
+  // 文件断在像素数据里、少了最后的 IEND
+  const whole = pngOf(ihdr(1, 1), [0, 1, 2, 3, 4]);
+  for (const cut of [8, 40, whole.length - 12]) assert.throws(() => decodePng(whole.subarray(0, cut)), Error, `${cut} 字节`);
+});
+
+test('PNG 解码：模拟模式存的 PNG 解回来和存进去的像素一样', () => {
+  // 存进去的是 BGRA(预乘透明度)：不透明的蓝、不透明的红
+  const png = encodePng(2, 1, Buffer.from([255, 0, 0, 255, 0, 0, 255, 255]));
+  assert.deepEqual(decodePng(png), { width: 2, height: 1, rgba: Uint8Array.from([0, 0, 255, 255, 255, 0, 0, 255]) });
 });
 
 test('程序的描述：package.json 说的是组件平台，给 SteamVR 看的应用清单说的是面板平台；应用键、启动方式、动作清单不变', () => {

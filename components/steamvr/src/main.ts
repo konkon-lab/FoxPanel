@@ -6,6 +6,7 @@
 // openvr_api.dll 在程序目录的 vendor/openvr；SteamVR 应用清单(按源码目录写的和按安装目录写的各一份)、按键绑定、指针贴图在程序目录的 resources/vr。
 // 带环境变量 FOXPANEL_VR_SIM 启动时不连 SteamVR，跑模拟脚本(见 sim.ts)。
 
+import fs from 'node:fs';
 import path from 'node:path';
 import type { MainContext, PanelFeed, Text } from '@konkon-lab/foxpanel-sdk';
 import { readLayout, readSettings, type Layout } from '../../_shared/panels/layout.ts';
@@ -13,6 +14,7 @@ import { errorText, isObject } from '../../_shared/util.ts';
 import type { VrBackend } from './api.ts';
 import { Control, LAYOUT_KEY } from './control.ts';
 import { useOpenVrDll } from './openvr.ts';
+import { decodePng, type Bitmap } from './png.ts';
 import { Session, type HitSettings } from './session.ts';
 import { loadSim, SIM_ENV } from './sim.ts';
 import { Stage } from './stage.ts';
@@ -52,8 +54,19 @@ export function appManifestName(appDir: string, exe: string): string {
   return inside ? 'manifest.vrmanifest' : 'manifest.packed.vrmanifest';
 }
 
+// 指针圆点的图像：读 PNG 文件 file 并解码。读不了、解不出时记一行错误，返回 null
+export function readPointer(file: string, read: (file: string) => Uint8Array, log: MainContext['log']): Bitmap | null {
+  try {
+    return decodePng(read(file));
+  } catch (e) {
+    log(`pointer image failed: ${errorText(e)}`, 'error');
+    return null;
+  }
+}
+
 export interface MountOptions {
   exe?: string;                             // 程序的可执行文件，不给时是这个进程的
+  read?: (file: string) => Uint8Array;      // 读一个文件的全部字节，不给时用 fs.readFileSync
   backend?: VrBackend;                      // 探测和建连接的方式，不给时用原生的
   tap?: (feed: PanelFeed) => PanelFeed;     // 面板的页面过它一遍再用(模拟模式记指点事件)
   carry?: Carry;                            // 组件停用时布局留在哪，不给时留在这个模块里
@@ -66,6 +79,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   const carry = options.carry ?? CARRY;
   const tap = options.tap ?? (feed => feed);
   const log: MainContext['log'] = (text, level) => ctx.log(text, level);
+  const pointer = readPointer(path.join(res, 'pointer.png'), options.read ?? (file => fs.readFileSync(file)), log);
   // 状态栏：连上绿、没连灰；连着时名字后面是显示着的面板数。和上一次报的一样时不报
   let reported: number | null = null;   // 上一次报的面板数；没连着是 -1，还没报过是 null
   const report = (connected: boolean, shown: number): void => {
@@ -100,7 +114,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       changed: () => board.link(),
       actionManifest: path.join(res, 'actions.json'),
       appManifest: path.join(res, appManifestName(ctx.appDir, options.exe ?? process.execPath)),
-      pointerImage: path.join(res, 'pointer.png'),
+      pointer,
     }, options.backend);
     control = board;
     session = live;

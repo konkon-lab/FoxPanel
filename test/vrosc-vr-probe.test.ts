@@ -32,7 +32,7 @@ test('探测 SteamVR：一直连不上时同一个错误只记一次，状态不
     changed: () => { changed++; },
     actionManifest: '',
     appManifest: '',
-    pointerImage: '',
+    pointer: null,
   });
   vr.start();
   assert.equal(logs.length, 1);

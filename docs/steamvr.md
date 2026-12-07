@@ -16,7 +16,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `components/steamvr/src/main.ts` | 入口(`mount`)：设好 DLL 和资源的路径，读回布局，把下面几样接起来，上报状态栏；远程服务 `panels` 的登记生效着才让会话开始连，变回等着时断开并收掉全部面板；组件设置里只有这个组件读的几项的收窄(`readFollow`、`readHit`、`readEveryFrame`、`readAttach`)；带环境变量 `FOXPANEL_VR_SIM` 时用模拟的连接方式 |
+| `components/steamvr/src/main.ts` | 入口(`mount`)：设好 DLL 和资源的路径，读指针圆点的图像(`readPointer`)，读回布局，把下面几样接起来，上报状态栏；远程服务 `panels` 的登记生效着才让会话开始连，变回等着时断开并收掉全部面板；组件设置里只有这个组件读的几项的收窄(`readFollow`、`readHit`、`readEveryFrame`、`readAttach`)；带环境变量 `FOXPANEL_VR_SIM` 时用模拟的连接方式 |
 | `components/steamvr/src/control.ts` | `Control`：布局的持有者和远程服务 `panels` 的实现。命令作用到布局上，发布状态(连着时一帧合成一次)，布局变了以后隔 500 毫秒存进组件数据；记着该显示而这一刻没在显示的面板(`conceal`)；登记生效没有从这里看(`active`、`watch`) |
 | `components/steamvr/src/session.ts` | `Session`：和 SteamVR 的一次连接。探测、连接、释放，动作句柄，两只手的指尖和圆点，每帧循环；头显和两只手柄这一帧的姿态交给面板表。探测和建连接的方式(`VrBackend`)可以从构造函数传入，不传时用 `openvr_api.dll` 和 D3D11 |
 | `components/steamvr/src/stage.ts` | `Stage`：面板表，开过页面的面板各一条(页面的把手、悬浮窗口、出过的错)，比连接活得久。每帧照布局建和销毁悬浮窗口、显示和隐藏、对宽度和位置(`reconcile`)；附着的面板每帧接上设备的姿态算出面板空间里的姿态，设备不在、没抬手时隐藏着待命；执行交互算出的指令，逐块交纹理；`clear` 把悬浮窗口和页面全部收掉 |
@@ -24,6 +24,7 @@
 | `components/steamvr/src/interact.ts` | 手柄和面板的交互：`step(上一帧的状态, 这一帧的输入, 间隔)` 给出新的状态和要做的事(指点事件、圆点、面板的姿态和宽度、记进布局的位置和宽度、开关面板)。每块面板带着自己的附着对象和抓取延迟；哪只手够得着哪块面板(`reaches`)。纯函数 |
 | `components/steamvr/src/geometry.ts` | 3×4 矩阵运算，射线和面板求交(`rayQuad`、`nearestHit`)，摆放(`arrange`、`needsArrange`)，附着(`relativeTo`、`anchorPose`、默认的相对位置 `anchorDefault`、抬手才显示的判断 `glanceShown`)，松手摆正(`settlePose`)，平滑，圆点的位置。纯函数；附着和抬手才显示的距离、角度在文件顶部，其余的初值在各节开头 |
 | `components/steamvr/src/pointer.ts` | 指针的逐帧判断：要不要取指尖、取指尖的结果记成哪一行日志、圆点的显示状态 |
+| `components/steamvr/src/png.ts` | PNG 解码(`decodePng`)：用 pngjs 把一张 PNG 解成 8 位的 RGBA 像素，不是 PNG、文件不完整时抛出带原因的错误 |
 | `components/steamvr/src/sim.ts` | 模拟模式：按脚本给头和手的姿态、指尖、按键，跑完把每块面板的纹理读回存成 PNG，记下各块悬浮窗口最后放在哪、什么时候显示和隐藏 |
 | `components/steamvr/src/api.ts` | 组件用到的原生能力的接口：`Vr`(悬浮窗口的绝对位置 `place` 和跟着设备 `placeOn`、姿态、输入、应用登记)、`Gpu`(共享纹理复制到常驻纹理)，建一次连接用的 `VrBackend` 和连接时给的选项 `ConnectOptions`，显卡设备丢了的错误 `GpuLost` |
 | `components/steamvr/src/openvr.ts` | `OpenVR`：`Vr` 的原生实现，OpenVR C 接口的绑定，只封装用到的方法。手写的函数原型集中在 `PROTOS`(函数表里的方法)和 `ENTRY_PROTOS`(DLL 的入口函数)，头文件里的常量都导出；构造函数收五个接口的函数表(`VrTables`)和连接时的选项，`OpenVR.connect()` 传的是原生的函数表；面板空间和 SteamVR 的站立空间、原始空间之间的换算都在这里(见「面板空间」) |
@@ -115,7 +116,7 @@
 - 在头显所在的显卡上建 D3D11 设备(显卡的 LUID 来自 `IVRSystem::GetOutputDevice`；取不到时用默认显卡)。
 - 应用键 `yanuo.foxpanel` 没在 SteamVR 里登记过时，登记应用清单并设为随 SteamVR 启动。清单有两份，启动命令是相对清单文件写的：源码运行(可执行文件在程序目录里的 `node_modules` 下)登记 `resources/vr/manifest.vrmanifest`，安装版(可执行文件在程序目录外面)登记 `resources/vr/manifest.packed.vrmanifest`(`appManifestName`，在 `src/main.ts`)。登记失败只记一条警告。应用键登记过就不动它：登记时的位置和这次运行的不一样时(换过安装目录，或源码版和安装版都在这台机器上跑过)，SteamVR 里留的是登记时的那个位置。
 - 设置动作清单 `resources/vr/actions.json`，取动作集和五个动作的句柄。
-- 给左右手各建一个指针圆点。
+- 给左右手各建一个指针圆点，把圆点图像的像素交给 SteamVR。
 - 开每帧循环：频率是头显刷新率，限制在 30–144 Hz(读不到刷新率时按 90 Hz)。
 
 面板的悬浮窗口不在连接时建：每帧循环照布局建(见下)。出错停用的面板在连上时清掉原因重试。
@@ -257,7 +258,7 @@ SteamVR 里用到的悬浮窗口键：
 - **射线**：从指尖出发，沿指尖的 −Z 方向。
 - **求交在 JS 里算**(`rayQuad`)：悬浮窗口是以变换原点为中心的矩形，宽沿 +X，高 = 宽 × 纹理的高 / 宽、沿 +Y，正面朝 +Z。宽是悬浮窗口的实际宽度(页面改了宽度时和布局里的宽度不同)。给出落点的纹理像素(原点在左上角；交点在面板外时夹到最近的边上)、在不在面板里、是不是从正面打过来、交点、距离。一只手指着的是从正面打在面板里的那些里最近的一块(`nearestHit`)。附着在一只手上的面板不吃这只手的射线(`reaches`)：没有事件、没有圆点、不挡游戏按键，另一只手照常指和点；附着在头显上的面板两只手都能指。宽高用常驻纹理的，还没有纹理时用页面报的。SteamVR 自己的求交(`ComputeOverlayIntersection`)把命中区域按边长等于宽度的正方形算、不分正反面、`v` 自下而上，竖长的面板上下两端点不到，所以不用它当主路径。
 - 两条退路(组件的设置)：`hitTest: native` 整体改用 SteamVR 的求交(结果经 `uvToPixel` 换成同样的落点，落在面板的矩形外不算)；`hitCheck` 打开时每帧对指着的那块另外问一次 SteamVR，两种算法的落点差 2 像素以上记一行警告(`hit check <面板 id>: js x,y native x,y`)，一秒最多一行。两条退路都只管留在空间里的面板，附着的面板一律用这里算出的姿态求交。
-- **圆点**：直径 6 毫米的悬浮窗口，贴图是 `resources/vr/pointer.png`(128 × 128，白色实心圆加 `#4f5bd5` 描边，由 `scripts/gen-pointer.ts` 画出)。放在落点沿面板正面抬起 2 毫米处，和面板同朝向，排序(10)在面板(0)之上。指着面板的正面时显示，移开时隐藏；显示状态变了才告诉 SteamVR，没成功的下一帧重试。
+- **圆点**：直径 6 毫米的悬浮窗口，图像是 `resources/vr/pointer.png`(128 × 128，白色实心圆加 `#4f5bd5` 描边，由 `scripts/gen-pointer.ts` 画出)。组件加载时自己读这个文件、解码成 RGBA 像素(`png.ts` 的 `decodePng`，用 pngjs 解)，连接时经 `SetOverlayRaw` 把像素直接交给 SteamVR，两只手用同一份；文件的路径不交给 SteamVR，安装路径里有中文也一样。读不到文件、解不出来时记一行错误 `pointer image failed: <原因>`，圆点不贴图，指和点照常；交像素返回的错误码不是 0 时记一行 `pointer texture failed: <错误码>`。放在落点沿面板正面抬起 2 毫米处，和面板同朝向，排序(10)在面板(0)之上。指着面板的正面时显示，移开时隐藏；显示状态变了才告诉 SteamVR，没成功的下一帧重试。
 
 ### 指和点
 
@@ -373,7 +374,7 @@ SteamVR 里用到的悬浮窗口键：
 | `manifest.packed.vrmanifest` | 安装版登记的应用清单：和上一份只差启动命令，按安装目录写(`../../../../FoxPanel.exe`，从 `resources/app/resources/vr/` 指到安装目录最外层的程序，不带参数)。两份的其余内容一样、这个相对位置对得上，由 `test/vr-main.test.ts` 检查 |
 | `actions.json` | 动作清单：动作集 `/actions/main`(`usage: leftright`)、六个动作、三份默认绑定、动作名的 `zh_cn` / `en_us` 文案 |
 | `bindings_knuckles.json`、`bindings_oculus_touch.json`、`bindings_vive_controller.json` | Index、Quest(Touch)、Vive 手柄的默认绑定，`app_key` 都是 `yanuo.foxpanel` |
-| `pointer.png` | 指针圆点的贴图 |
+| `pointer.png` | 指针圆点的贴图：组件读它、解码后把像素交给 SteamVR |
 
 应用键 `yanuo.foxpanel` 在组件代码(`surface.ts` 的 `APP_KEY`)、应用清单、三份绑定文件里是同一个；它也是悬浮窗口键的前缀。
 
@@ -404,7 +405,7 @@ SteamVR 里用到的悬浮窗口键：
 
 | 文件 | 内容 |
 |---|---|
-| `test/vr.test.ts` | 矩阵运算、平滑、落点换算、指针的逐帧判断、指针贴图 |
+| `test/vr.test.ts` | 矩阵运算、平滑、落点换算、指针的逐帧判断、指针贴图、PNG 解码 |
 | `test/vr-geometry.test.ts` | 射线和面板求交、选最近的一块、摆放和错开、要不要放回面前、松手摆正、附着的换算、附着的默认位置、抬手才显示的回差、变换作用在点和方向上、刚体变换的判断、两个坐标系之间的变换 |
 | `test/vr-interact.test.ts` | `interact.step`：指、驱动手和换手、按住滑出边缘、抓取延迟(各块面板各算各的)、两只手各抓一块、缩放的起止和夹取、锁、挡按键的条件、总开关和快捷位键、断开时的收尾；附着在手上的面板这只手够不着、松手不摆正、自己手上的面板加进双手缩放 |
 | `test/panel-layout.test.ts`、`test/panel-calls.test.ts` | 共用的布局状态机和显示方设置的收窄；远程调用的收窄和作用到布局上 |

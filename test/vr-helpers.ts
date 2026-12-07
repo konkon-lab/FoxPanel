@@ -9,6 +9,7 @@ import { Control } from '../components/steamvr/src/control.ts';
 import { FAKE_MODEL, FakeGpu, FakeVr, type Call, type FakeGpuObject, type FakeOverlay } from '../components/steamvr/src/fake.ts';
 import { IDENTITY, type Mat34 } from '../components/steamvr/src/geometry.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../components/steamvr/src/openvr.ts';
+import type { Bitmap } from '../components/steamvr/src/png.ts';
 import { Session, type HitSettings } from '../components/steamvr/src/session.ts';
 import { aimPose } from '../components/steamvr/src/sim.ts';
 import { Stage } from '../components/steamvr/src/stage.ts';
@@ -162,6 +163,8 @@ export const HEAD = at(0, 1.6, 0);
 export const LEFT = turned(-0.2, 1.2, 0.3);
 export const RIGHT = turned(0.2, 1.2, 0.3);
 export const K = 1 - Math.exp(-0.25);         // 抓着面板时一帧(10 毫秒)靠近目标的比例：时间常数 0.04 秒
+// 测试里指针圆点的图像：2 × 2，四个像素各不相同
+export const POINTER: Bitmap = { width: 2, height: 2, rgba: Uint8Array.from({ length: 16 }, (_, i) => i * 16) };
 
 // 测试里显示方的设置：默认值，1 号快捷位指向键盘
 export const SETTINGS: DisplaySettings = { ...DEFAULT_SETTINGS, quick: ['a.kb', null] };
@@ -180,6 +183,7 @@ export interface RigOptions {
   layout?: Layout;              // 一开始的布局，默认是空的、总开关收起着
   backend?: VrBackend;          // 探测和建连接的方式，默认是这里的假 SteamVR 和假显卡
   tap?: (feed: PanelFeed) => PanelFeed;   // 开出来的页面过它一遍再给面板表
+  pointer?: Bitmap | null;      // 指针圆点的图像，默认是 POINTER；null = 没有
 }
 
 // 一套假的 SteamVR、显卡、面板页面和组件数据，上面接好布局(Control)、面板表(Stage)、会话(Session)
@@ -256,7 +260,7 @@ export class Rig {
       },
       actionManifest: 'res/actions.json',
       appManifest: 'res/manifest.vrmanifest',
-      pointerImage: 'res/pointer.png',
+      pointer: options.pointer === undefined ? POINTER : options.pointer,
     }, options.backend ?? {
       running: () => this.running,
       connect: () => {

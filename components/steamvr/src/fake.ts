@@ -55,7 +55,7 @@ export interface FakeOverlay {
   sort: number;         // 排序
   pose: Mat34;          // 最近一次放它时给的矩阵：面板空间里的姿态，跟着设备时是相对那个设备的变换
   device: number | null;   // 跟着哪个设备(设备序号)；null = 位置是面板空间里的
-  image: string;        // 贴的图片的路径，没贴过是空串
+  image: { width: number; height: number; rgba: Uint8Array } | null;   // 贴的图像，没贴过是 null
   texture: unknown;     // 贴的纹理，没贴过是 null
   destroyed: boolean;
 }
@@ -64,7 +64,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
   luid = 0n;                // outputLuid 的返回值
   hz = 90;                  // refreshRate 的返回值(Hz)
   manifestError = 0;        // setManifest 的返回值
-  imageError = 0;           // setImage 的返回值
+  imageError = 0;           // setPixels 的返回值
   priority = 0;             // 最近一次 activate 给的优先级
   closed = false;           // shutdown 调过
   // intersect 的结果：悬浮窗口、射线的起点和方向 → 落点
@@ -204,7 +204,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
       return o.handle;
     }
     const o: FakeOverlay = {
-      handle: this.next++, key, name, visible: false, meters: DEFAULT_METERS, sort: 0, pose: IDENTITY, device: null, image: '', texture: null, destroyed: false,
+      handle: this.next++, key, name, visible: false, meters: DEFAULT_METERS, sort: 0, pose: IDENTITY, device: null, image: null, texture: null, destroyed: false,
     };
     this.live.set(o.handle, o);
     this.overlays.push(o);
@@ -239,10 +239,10 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     if (o) o.sort = order;
   }
 
-  setImage(h: Handle, file: string): number {
-    this.note('setImage', h, file);
+  setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number {
+    this.note('setPixels', h, rgba, width, height);
     const o = this.live.get(h);
-    if (o && this.imageError === 0) o.image = file;
+    if (o && this.imageError === 0) o.image = { width, height, rgba };
     return this.imageError;
   }
 

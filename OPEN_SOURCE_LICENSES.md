@@ -11,6 +11,7 @@
 | node-osc | Apache-2.0 | https://github.com/MylesBorins/node-osc |
 | bonjour-service | MIT | https://github.com/onlxltd/bonjour-service |
 | electron-updater | MIT | https://github.com/electron-userland/electron-builder |
+| pngjs | MIT | https://github.com/pngjs/pngjs |
 | Yarn 4.18.1 | BSD-2-Clause | https://github.com/yarnpkg/berry |
 | OpenVR | BSD-3-Clause | https://github.com/ValveSoftware/openvr |
 | librime 1.17.0 | BSD-3-Clause | https://github.com/rime/librime |

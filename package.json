@@ -37,11 +37,13 @@
     "cordis": "4.0.0-rc.12",
     "electron-updater": "6.8.12",
     "koffi": "3.3.4",
-    "node-osc": "11.7.1"
+    "node-osc": "11.7.1",
+    "pngjs": "7.0.0"
   },
   "devDependencies": {
     "@lucide/vue": "1.62.0",
     "@types/node": "24.19.2",
+    "@types/pngjs": "6.0.5",
     "@vitejs/plugin-vue": "6.0.10",
     "electron": "45.0.0",
     "electron-builder": "26.18.1",
