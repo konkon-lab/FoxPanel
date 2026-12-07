@@ -8,7 +8,7 @@ import { HANGUL_KEYS } from './hangul.ts';
 export const PINYIN_SCHEMA = 'clover';
 
 // 一种装着的语言：用哪个键盘布局还没定(看这一刻在用的布局组件)
-export type Lang = Omit<ImePack, 'layout'>;
+export type Lang = ImeDef & Pick<ImePack, 'id' | 'name'>;
 
 // 在用的一个布局组件和它提供的布局名
 export interface LayoutOffer {

@@ -1,0 +1,41 @@
+// 输入引擎：一种语言的输入串和候选由它管。三种：rime(engine-rime.ts)、内置韩文(engine-hangul.ts)、
+// 外接输入引擎(engine-external.ts)。键盘流程(keyboard.ts)按当前语言的 engine 选一个，引擎的方法都在它的操作队列里执行。
+
+import type { CandidateItem, CandidateSlice, ImePack, KeyCode, MainContext, PackMode } from '@konkon-lab/foxpanel-sdk';
+import type { KeyMeaning } from './keys.ts';
+
+// 键盘流程给引擎用的部分
+export interface EngineHost {
+  readonly pack: ImePack;                          // 当前语言
+  readonly mode: PackMode;                         // 当前语言的模式
+  readonly composition: string;                    // 显示着的输入串
+  readonly candidates: readonly CandidateItem[];   // 显示着的候选
+  readonly composing: boolean;                     // 有没打完的输入
+  // 换掉显示的输入串和候选，不推状态；next = 候选没给全时往后续取的位置
+  show(composition: string, caret: number, candidates: CandidateItem[], next?: number | null): void;
+  insert(text: string, emit?: boolean): void;      // 文字插入输入框；emit 为 false 时不推状态
+  editKey(code: KeyCode): Promise<void> | void;    // 输入框里的编辑键
+  emit(): void;                                    // 推状态
+  log: MainContext['log'];
+}
+
+export interface InputEngine {
+  readonly ready: boolean;                         // 能用
+  use(): Promise<void> | void;                     // 当前语言是它的：定了当前语言和模式之后调(换语言、换模式、刷新)
+  // 一个键(Tab 除外)；m = 可打字的键打出的字符，功能键为 null
+  key(code: KeyCode, shift: boolean, m: KeyMeaning | null): Promise<void> | void;
+  select(index: number): Promise<void> | void;     // 选候选
+  commit(): Promise<void> | void;                  // 结束输入：没打完的上屏
+  discard(): Promise<void> | void;                 // 丢弃没打完的输入
+  release(): Promise<void> | void;                 // 键盘这一刻不用它(面板收起了、换了语言)：放掉占着的东西
+  more(after: number, limit: number): Promise<CandidateSlice> | CandidateSlice;   // 从 after 往后续取候选
+}
+
+// 结束输入时最多按几次空格：第一次上屏第一个候选，之后每次上屏一段没有候选的输入
+export const COMMIT_SPACES = 8;
+
+// 数字键选第几个候选(从 0 数)：1–9 是前九个，0 是第十个
+export const candidateIndex = (digit: string): number => (Number(digit) || 10) - 1;
+
+// 候选都在状态里的引擎续取到的：空的一段
+export const NO_MORE: CandidateSlice = { items: [], next: null };

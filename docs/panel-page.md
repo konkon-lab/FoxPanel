@@ -186,8 +186,9 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - `kb.state` 始终是同一个响应式对象。输入法组件开着、但它的进程没在跑(在重启)或 rime 在部署时内容是空状态或 `ready` 为假：输入法的页面部分(`components/ime/src/veil.ts`)用弹层盖住整页，显示「输入法部署中…」(文字跟界面语言，在 `components/ime/src/words.ts`)；盖着时点不到下面的键。
 - `ctx.kb.act` 交给宿主就返回，不等输入法处理完；同一页发的操作按先后送到。
 - `ctx.kb.page(dir)` 不出页面：发 `kb/page` 事件，候选栏收到后翻页。
+- `ctx.kb.candidateSlice(after, limit?)` 往后续取候选(状态里的 `candidatesNext` 不是 `null` 时候选没给全)，等输入法的结果。
 - `ctx.kb.setOutput(id, on)` 等于发 `{ kind: 'output', id, on }`。
-- 输入法组件的清单 `uses` 里写着 `output`、`dictation`、`translation`，它的页面部分在这一页里，所以这一页的组件也够得着这三个名字。它们的提供方只收主进程组件发的调用：页面直接调发送、语音输入、翻译不起作用，要发送、开始或停止语音输入走 `ctx.kb.act`。
+- 输入法组件的清单 `uses` 里写着 `output`、`dictation`、`translation`、`keyboard-engine`，它的页面部分在这一页里，所以这一页的组件也够得着这四个名字。它们的提供方只收主进程组件发的调用：页面直接调发送、语音输入、翻译、外接输入引擎不起作用，要发送、开始或停止语音输入、按键、选候选走 `ctx.kb.act`。
 - 输入语言的字形：候选栏、展开的候选、输入框各自把输入语言(当前模式的 `lang`，模式没写时用语言的 `lang`)写在自己元素的 `lang` 上。候选栏和输入框在 `#root` 里，只在输入语言是日文、韩文时换字体；展开的候选在弹层里，四种语言都按输入语言选字体(繁体模式用繁体字体)。
 
 状态的字段、操作的种类见 [SDK](sdk.md)，类型在 `sdk/keyboard.ts`；输入法组件怎么处理每个操作见 [输入法](input-method.md)。

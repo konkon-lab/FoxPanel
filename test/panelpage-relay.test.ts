@@ -161,7 +161,10 @@ test('页面的远程服务：call 等宿主回结果，tell 不等、按发出�
 
 test('页面的远程服务：页面里的组件不能提供，也不能订阅全部提供方', () => {
   const r = rig();
-  const impl = { act: (_c: Caller) => undefined, insert: (_c: Caller) => undefined, dictated: (_c: Caller) => undefined, dictationEnded: (_c: Caller) => undefined };
+  const impl = {
+    candidateSlice: (_c: Caller) => undefined, act: (_c: Caller) => undefined, insert: (_c: Caller) => undefined,
+    dictated: (_c: Caller) => undefined, dictationEnded: (_c: Caller) => undefined,
+  };
   assert.throws(() => r.relay.serve('keyboard', impl), /页面里的组件不能提供远程服务/);
   assert.throws(() => r.relay.every('output'), /页面里的组件只能用生效的那个提供方/);
   assert.throws(() => r.relay.every('output', { waitMs: 30_000 }), /页面里的组件只能用生效的那个提供方/);
@@ -232,6 +235,7 @@ export function typed(relay: RelayService): void {
   // @ts-expect-error 少了参数
   kb.tell('dictated', 'text');
   const serving = relay.serve('keyboard', {
+    candidateSlice: () => undefined,
     act: (caller: Caller, a: unknown) => void [caller, a],
     insert: () => undefined,
     dictated: () => undefined,

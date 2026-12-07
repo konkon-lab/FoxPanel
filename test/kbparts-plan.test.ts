@@ -58,7 +58,7 @@ function install(t: { after(fn: () => void): void }): ComponentStore {
 
 const KEYBOARD_PANEL = 'yanuo.shell-classic';
 
-test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires keyboard；日夜切换不用 kb；输入法提供 keyboard，会用 output、dictation、translation', () => {
+test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires keyboard；日夜切换不用 kb；输入法提供 keyboard', () => {
   assert.ok(preinstalled.size > 0);
   const using: string[] = [];
   for (const [id, dir] of preinstalled) {
@@ -76,9 +76,9 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   const theme = manifestIn(preinstalled.get('yanuo.button-theme') ?? assert.fail('预装列表里没有日夜切换'));
   assert.deepEqual([theme.requires, theme.uses], [undefined, undefined]);
 
-  // 输入法的页面部分由面板的服务带进来，清单不用写自己用自己提供的服务；uses 里是它定的、由别的组件实现的三个远程服务
+  // 输入法的页面部分由面板的服务带进来；uses 里是由别的组件实现的远程服务
   const ime = manifestIn(preinstalled.get(IME) ?? assert.fail('预装列表里没有输入法组件'));
-  assert.deepEqual([ime.provides, ime.requires, ime.uses, ime.page], [['keyboard'], undefined, ['output', 'dictation', 'translation'], 'page.js']);
+  assert.deepEqual([ime.provides, ime.requires, ime.uses, ime.page], [['keyboard'], undefined, ['output', 'dictation', 'translation', 'keyboard-engine'], 'page.js']);
   assert.ok(fs.existsSync(path.join(preinstalled.get(IME) ?? '', 'src', 'page.ts')));
 
   // 示例组件
@@ -133,8 +133,8 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   }
   assert.deepEqual(plan.services.map(c => c.id), ['yanuo.keys', IME]);
   for (const c of plan.services) assert.match(c.url, /\/page\.js\?t=\d+$/, c.id);
-  // 够得着的远程服务按这一页的组件清单写的算：输入法的清单里还有它定的三个(给它的主进程部分用；页面发的调用这三个的提供侧不收)
-  assert.deepEqual([...plan.remotes].sort(), ['dictation', 'keyboard', 'keys', 'output', 'translation']);
+  // 够得着的远程服务按这一页的组件清单写的算，给输入法主进程用的服务由提供方检查调用者
+  assert.deepEqual([...plan.remotes].sort(), ['dictation', 'keyboard', 'keyboard-engine', 'keys', 'output', 'translation']);
 });
 
 test('预装组件的面板：关掉输入法后键盘面板还在，插槽里只剩不用 kb 的部件，不带服务，够不着 keyboard', t => {

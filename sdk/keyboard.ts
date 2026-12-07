@@ -1,5 +1,6 @@
 // 键盘的约定(预装的输入法组件 yanuo.ime 提供)：远程服务 keyboard 发布的状态和设置、能调的方法、语言包、操作，
-// 和它的页面部分提供的 kb 服务；还有输入法组件定的、由别的组件实现的三个远程服务：output(发送目标)、dictation(语音输入)、translation(翻译)。
+// 和它的页面部分提供的 kb 服务；还有输入法组件定的、由别的组件实现的四个远程服务：output(发送目标)、dictation(语音输入)、translation(翻译)、
+// keyboard-engine(外接输入引擎)。
 // 宿主只转发，不看内容。
 
 import type { Text } from '../src/shared/manifest.ts';
@@ -22,43 +23,59 @@ export interface PackMode {
   lang?: string;                       // 这个模式的文字语言(选字体)，默认用语言的
 }
 
-// 清单 ime 字段的内容
-export interface ImeDef {
+// 一种语言在键盘上的样子
+export interface PackFace {
   short: string;              // 语言键上的字
   lang: string;               // 文字语言(BCP 47)，选字体用
-  engine: 'rime' | 'hangul';  // hangul = 内置韩文拼字
-  schema: string;             // rime 方案；hangul 为空
   modes: PackMode[];          // 至少一个
-  enter: 'raw' | 'rime';      // 输入中按回车：上屏字母 / 交给 rime
-  latin: boolean;             // 拼音文字：大写字母也进输入串，空格、数字、符号先上屏再原样插入
   keycaps?: Record<string, readonly [string, string?]>;   // 字母键上印的字 [平时, Shift]
 }
 
-// 一种输入语言：id 是语言组件的 id
-export interface ImePack extends ImeDef {
-  id: string;
-  name: Labels;
-  // 这种语言用的键盘布局：布局组件的 id。语言组件在清单的 requires 里写布局名，提供这个名字的在用的布局组件里组件顺序最前的那个；
-  // 一种语言都没有时(直接打字母)是空串
-  layout: string;
+// 清单 ime 字段的内容
+export interface ImeDef extends PackFace {
+  engine: 'rime' | 'hangul';  // hangul = 内置韩文拼字
+  schema: string;             // rime 方案；hangul 为空
+  enter: 'raw' | 'rime';      // 输入中按回车：上屏字母 / 交给 rime
+  latin: boolean;             // 拼音文字：大写字母也进输入串，空格、数字、符号先上屏再原样插入
 }
+
+// 外接输入引擎(远程服务 keyboard-engine)的一种语言：输入串和候选都由引擎给
+export interface ExternalDef extends PackFace {
+  engine: 'external';
+}
+
+// 一种输入语言
+export type ImePack = (ImeDef | ExternalDef) & {
+  id: string;                 // 语言组件的 id；外接输入引擎的语言是「提供方的组件 id:引擎里的语言 id」
+  name: Labels;
+  // 这种语言用的键盘布局：布局组件的 id。清单的 requires 里写布局名(语言组件、外接输入引擎的提供方都一样)，
+  // 提供这个名字的在用的布局组件里组件顺序最前的那个；一种语言都没有时(直接打字母)是空串
+  layout: string;
+};
 
 export interface KeyboardSettings {
   showTyping: boolean;          // 打字时让 VRChat 显示输入中
   autoSend: boolean;            // 停笔后自动发到聊天框
   pinMessage: boolean;          // 定时重发输入框文字，使其在 VRChat 中保持显示
-  lang: string;                 // 当前语言(语言组件 id)
-  modes: Record<string, string>;   // 各语言当前的模式(键是语言组件 id)
+  lang: string;                 // 当前语言(ImePack 的 id)
+  modes: Record<string, string>;   // 各语言当前的模式(键是 ImePack 的 id)
 }
 
+// 一个候选：index 是选它时交回去的标识
 export interface CandidateItem {
   index: number;
   text: string;
 }
 
+// 续取到的一段候选
+export interface CandidateSlice {
+  items: CandidateItem[];
+  next: number | null;   // 再往后续取时传的位置；null = 取完了
+}
+
 // 远程服务 keyboard 的状态
 export interface KeyboardState {
-  ready: boolean;              // 输入法已部署好
+  ready: boolean;              // 当前语言的输入引擎能用(rime 的语言：已部署好)
   lang: string;                // 当前语言包
   uiLang: UiLang;
   packs: ImePack[];            // 开着的语言包，按面板顺序
@@ -68,9 +85,10 @@ export interface KeyboardState {
   caret: number;               // 光标位置(UTF-16)
   selStart: number;            // 选区 [selStart, selEnd)，无选区时两者相等
   selEnd: number;
-  composition: string;         // 输入串(拼音、假名、韩文)，空 = 不在输入中
+  composition: string;         // 输入串(拼音、假名、韩文)；没有输入串、也没有候选 = 不在输入中
   compositionCaret: number;    // 输入串里的光标位置(UTF-16)
   candidates: CandidateItem[];
+  candidatesNext: number | null;   // 候选没给全时，往后续取(candidateSlice)传的位置；null = 给全了
   dictating: boolean;          // 语音输入中
   dictation: string;           // 语音输入中还没说完的一句
   canDictate: boolean;         // 语音输入接上了(远程服务 dictation 有提供方)
@@ -95,6 +113,7 @@ export type KeyboardAction =
   | { kind: 'paste' }
   | { kind: 'copy' }
   | { kind: 'clear' }
+  | { kind: 'hidden' }                                // 键盘面板收起了(页面里的 kb 服务自己发)
   | { kind: 'send' }
   | { kind: 'dictate' }                               // 开 / 关语音输入
   | { kind: 'clearOutputs' }                         // 清除各发送目标上显示的内容(聊天气泡)
@@ -104,6 +123,8 @@ export type KeyboardAction =
 
 // 远程服务 keyboard 能调的方法
 export interface KeyboardCalls {
+  // 从 after 这个位置往后续取候选，最多 limit 个(不写是 200，上限 200)；候选已经换了一批时是空的一段
+  candidateSlice(after: number, limit?: number): CandidateSlice;
   act(a: KeyboardAction): void;                   // 按键等操作
   insert(text: string): void;                     // 在光标处插入
   dictated(text: string, final: boolean): void;   // 识别结果：final = false 只显示，true 插入；只收生效的 dictation 提供方发的
@@ -126,6 +147,7 @@ export interface KbService {
   readonly pack: ImePack;                    // 当前语言
   readonly mode: PackMode;                   // 当前语言的模式
   act(a: KeyboardAction): void;
+  candidateSlice(after: number, limit?: number): Promise<CandidateSlice>;   // 续取候选，见 KeyboardCalls
   page(dir: -1 | 1): void;                   // 候选翻页：发出 kb/page，由候选栏处理
   setOutput(id: string, on: boolean): void;  // 开关一个发送目标的组件(「发送到」)
 }
@@ -138,8 +160,8 @@ export interface KbEvents {
 
 // ---------- 输入法组件定的接口：由别的组件实现，输入法组件来用 ----------
 // 实现的组件清单写 provides: ["output"] 等，主进程代码里用 ctx.relay.serve 登记并发布状态(发布了才算接上)。
-// output 可以同时有几个，输入法组件用 ctx.relay.every 都用上；dictation、translation 同名的提供者里组件顺序最前的那个生效。
-// 三个接口都只收主进程组件发的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现要丢掉，translate 按失败回
+// output 可以同时有几个，输入法组件用 ctx.relay.every 都用上；dictation、translation、keyboard-engine 同名的提供者里组件顺序最前的那个生效。
+// 四个接口都只收主进程组件发的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现要丢掉，等结果的调用按失败回
 
 // 发送的一句
 export interface OutputPayload {
@@ -178,4 +200,46 @@ export type TranslationState = Record<string, never>;
 // 远程服务 translation 能调的方法
 export interface TranslationCalls {
   translate(text: string): string;   // 返回译文；出错时调用失败，返回的不是文字也按失败算(输入法组件用原文)
+}
+
+// 外接输入引擎提供的一种语言，列在键盘的语言面板上
+export interface KeyboardEngineInput {
+  id: string;      // 引擎里的语言 id：小写字母、数字、- 和 _，1–32 个字符
+  name: string;    // 语言面板上的名字
+  short: string;   // 语言键上的字
+  lang: string;    // 文字语言(BCP 47)，选字体用
+}
+
+// 引擎处理完一次操作后的输入状态
+export interface KeyboardEngineResult {
+  revision: number;            // 只增的序号：调用的结果和状态里的 update 共用，输入法组件只用比上一份新的；提供方每次登记可以从 1 数起
+  handled: boolean;            // key：引擎处理了这个键；没处理的可打字的键由输入法组件原样插入
+  composition: string;         // 输入串
+  compositionCaret: number;    // 输入串里的光标位置(UTF-16)
+  candidates: CandidateItem[]; // 候选的开头一段；index 由引擎定，一次组字里不重复
+  next: number | null;         // 候选没给全时，往后续取(candidateSlice)传的位置；null = 给全了
+  commit: string;              // 这次上屏的文字，没有是空串
+}
+
+// 引擎自己发生的变化(不是哪次调用的结果)：input = 它属于哪种语言
+export interface KeyboardEngineUpdate extends KeyboardEngineResult {
+  input: string;
+}
+
+// 远程服务 keyboard-engine 的状态
+export interface KeyboardEngineState {
+  inputs: KeyboardEngineInput[];         // 这个引擎提供的语言，按语言面板上的顺序
+  update: KeyboardEngineUpdate | null;   // 最近一次自己发生的变化；还没有时是 null。输入法组件刚看到这个提供方时已有的那一份不用
+}
+
+// 远程服务 keyboard-engine 能调的方法。input = 键盘当前语言在引擎里的 id；出错时调用失败
+export interface KeyboardEngineCalls {
+  // 一个键，不带 Shift(Shift 打出的字符输入法组件自己插入)。输入法组件结束输入(发送、Tab、插入文字之前)时发 Space，最多 8 次：
+  // 引擎的空格要把第一个候选上屏
+  key(input: string, code: KeyCode): KeyboardEngineResult;
+  select(input: string, index: number): KeyboardEngineResult;    // 选候选；index 已经不是当前这批候选里的时不选，回当前的输入状态
+  // 从 after 这个位置往后续取候选，最多 limit 个；候选已经换了一批时回空的一段，新的一批经状态里的 update 给
+  candidateSlice(input: string, after: number, limit: number): CandidateSlice;
+  cancel(input: string): KeyboardEngineResult;                   // 丢弃没打完的输入
+  reset(): KeyboardEngineResult;                                 // 键盘不用这个引擎了(换了语言、面板收起)：结束会话，放掉占着的东西
 }

@@ -50,6 +50,12 @@ function layout(id: string, provides: string[], active = true): AppInfo['compone
 }
 const KEYS = layout('test.keys', ['full-keys']);   // 语言默认依赖的全键盘布局
 
+// 一个外接输入引擎的组件：requires 是它清单里依赖的服务
+function engineOf(id: string, requires: string[]): AppInfo['components'][number] {
+  const manifest = manifestOf({ id, kind: 'service', name: id, main: 'main.js', provides: ['keyboard-engine'], requires });
+  return { id, kind: 'service', name: manifest.name, dir: `/components/${id}`, manifest, on: true, active: true };
+}
+
 // 假的宿主：程序目录里只有三个空的内置方案、没有 rime.dll；数据、总线、应用信息都记在内存里
 class Host {
   readonly root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-ime-main-'));
@@ -68,6 +74,11 @@ class Host {
   };
   dictationState: DictationState | null = null;     // 远程服务 dictation 的状态；null = 没有提供方、或它还没发布
   dictationProvider: string | null = null;          // 远程服务 dictation 生效的提供方；null = 没有
+  engineState: unknown = null;                      // 远程服务 keyboard-engine 的状态(别的组件发布的，不一定合约定)
+  engineProvider: string | null = null;             // 远程服务 keyboard-engine 生效的提供方；null = 没有
+  engineReply: unknown = null;                      // 外接输入引擎的提供方回的东西
+  readonly engineCalls: unknown[][] = [];           // 交给它的调用：方法名和参数
+  private readonly engineWatchers = new Set<(state: unknown) => void>();
   private outputList: Provided<OutputState>[] = []; // 远程服务 output 登记了的提供方
   private calls: Served<KeyboardCalls> | null = null;
   private readonly watchers = new Set<(info: AppInfo) => void>();
@@ -122,6 +133,19 @@ class Host {
       tell: () => assert.fail('翻译只收等结果的调用'),
     };
     Object.defineProperty(translation, 'state', { get: () => (this.translation ? {} : null) });
+    const engine = {
+      watch: (fn: (state: unknown) => void) => {
+        this.engineWatchers.add(fn);
+        return () => { this.engineWatchers.delete(fn); };
+      },
+      call: (method: string, ...args: unknown[]) => {
+        this.engineCalls.push([method, ...args]);
+        return Promise.resolve(this.engineReply);
+      },
+      tell: () => assert.fail('外接输入引擎只收等结果的调用'),
+    };
+    Object.defineProperty(engine, 'state', { get: () => this.engineState });
+    Object.defineProperty(engine, 'provider', { get: () => this.engineProvider });
     const ctx: HostContext = {
       appDir: path.join(this.root, 'app'),
       dataDir: path.join(this.root, 'data'),
@@ -152,7 +176,8 @@ class Host {
           return { active: true, watch: () => () => undefined, publish: s => { this.states.push(s as KeyboardState); }, close: () => undefined };
         },
         every: name => (name === 'output' ? outputs : assert.fail(`every ${name}`)) as never,
-        use: name => (name === 'dictation' ? dictation : name === 'translation' ? translation : assert.fail(`use ${name}`)) as never,
+        use: name => (name === 'dictation' ? dictation : name === 'translation' ? translation : name === 'keyboard-engine' ? engine
+          : assert.fail(`use ${name}`)) as never,
       },
       app: {
         get info() { return current(); },
@@ -212,6 +237,14 @@ class Host {
     this.dictationProvider = provider;
     this.dictationState = provider !== null && published ? {} : null;
     for (const fn of [...this.dictationWatchers]) fn(this.dictationState);
+    await settle();
+  }
+
+  // 宿主发来远程服务 keyboard-engine 的状态和生效的提供方(null = 没有)
+  async engine(provider: string | null, state: unknown = null): Promise<void> {
+    this.engineProvider = provider;
+    this.engineState = state;
+    for (const fn of [...this.engineWatchers]) fn(state);
     await settle();
   }
 
@@ -438,6 +471,130 @@ test('输入法组件：清单 requires 里没有在用的键盘布局的语言�
   await h.info([l.zh, bare, other9], undefined, { components: [layout('test.keys', ['full-keys'], false), layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.nine']);
   assert.deepEqual(skipped().slice(2), ['test.zh skipped: no keyboard layout in requires']);
+});
+
+test('输入法组件：外接输入引擎生效的提供方给的语言排在语言组件的后面，键盘布局照它清单 requires 里的布局名；按键、续取带着它那边的语言 id 交给它，它自己发生的变化照用', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
+  h.appInfo = h.make([l.zh], undefined, { components: [engineOf('a.engine', ['osc', 'full-keys']), KEYS] });
+  await h.start();
+  await settle();
+  assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
+  // 格式不对的语言、id 重复的语言不要
+  await h.engine('a.engine', { inputs: [...inputs, { id: 'Bad Id', name: 'x', short: 'x', lang: 'en' }, 5, { ...inputs[0], name: '重复' }], update: null });
+  assert.deepEqual(h.last.packs.map(p => [p.id, p.engine, p.layout]), [['test.zh', 'rime', 'test.keys'], ['a.engine:pinyin', 'external', 'test.keys']]);
+  assert.deepEqual(h.last.packs[1], {
+    id: 'a.engine:pinyin', engine: 'external', name: '外接拼音', short: '外', lang: 'zh-Hans', layout: 'test.keys', modes: [{ id: 'default', label: '外接拼音' }],
+  });
+  // 同一份语言再发布：不推新状态
+  const count = h.states.length;
+  await h.engine('a.engine', { inputs, update: null });
+  assert.equal(h.states.length, count);
+
+  await h.act({ kind: 'lang', lang: 'a.engine:pinyin' });
+  h.engineReply = { revision: 1, handled: true, composition: 'n', compositionCaret: 1, candidates: [{ index: 4, text: '你' }], next: 4, commit: '' };
+  await h.act({ kind: 'key', code: 'KeyN', shift: false });
+  assert.deepEqual(h.engineCalls.at(-1), ['key', 'pinyin', 'KeyN']);
+  assert.deepEqual([h.last.ready, h.last.composition, h.last.candidates, h.last.candidatesNext], [true, 'n', [{ index: 4, text: '你' }], 4]);
+  h.engineReply = { items: [{ index: 5, text: '泥' }], next: null };
+  assert.deepEqual(await h.remote().candidateSlice(PAGE, 4, 30), { items: [{ index: 5, text: '泥' }], next: null });
+  assert.deepEqual(h.engineCalls.at(-1), ['candidateSlice', 'pinyin', 4, 30]);
+  assert.throws(() => h.remote().candidateSlice(PAGE, -1, 30), /参数不对/);
+  // 它自己发生的变化：是当前语言的才用，别的语言的、格式不对的不用
+  const update = { revision: 2, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '你' };
+  await h.engine('a.engine', { inputs, update: { ...update, input: 'other', revision: 3 } });
+  await h.engine('a.engine', { inputs, update: { ...update, revision: 'x', input: 'pinyin' } });
+  assert.equal(h.last.text, '');
+  await h.engine('a.engine', { inputs, update: { ...update, input: 'pinyin' } });
+  assert.deepEqual([h.last.text, h.last.composition], ['你', '']);
+  // 面板收起、换语言：让它结束会话
+  h.engineReply = { ...update, revision: 9, commit: '' };
+  await h.act({ kind: 'hidden' });
+  assert.deepEqual(h.engineCalls.at(-1), ['reset']);
+  const calls = h.engineCalls.length;
+  await h.act({ kind: 'lang', lang: 'test.zh' });
+  assert.deepEqual(h.engineCalls.slice(calls), [['reset']]);
+  assert.deepEqual([h.last.lang, h.last.text], ['test.zh', '你']);
+});
+
+test('输入法组件：外接输入引擎的组件清单 requires 里没有在用的键盘布局时它的语言不列出，记一行错误；提供方没了语言跟着没了，当前语言回到第一个开着的', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }, { id: 'kana', name: '外接假名', short: 'あ', lang: 'ja' }];
+  const skipped = (): string[] => h.logs.filter(line => line.includes('no keyboard layout'));
+  h.appInfo = h.make([l.zh], undefined, { components: [engineOf('a.engine', ['t9-keys']), KEYS] });
+  h.engineProvider = 'a.engine';
+  h.engineState = { inputs, update: null };
+  await h.start();
+  await settle();
+  assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
+  await h.engine('a.engine', { inputs, update: null });
+  assert.deepEqual(skipped(), ['a.engine skipped: no keyboard layout in requires']);
+  // 它要的布局开了：两种语言都列出，各用那个布局
+  await h.info([l.zh], undefined, { components: [engineOf('a.engine', ['t9-keys']), KEYS, layout('test.nine-keys', ['t9-keys'])] });
+  assert.deepEqual(h.last.packs.map(p => [p.id, p.layout]), [['test.zh', 'test.keys'], ['a.engine:pinyin', 'test.nine-keys'], ['a.engine:kana', 'test.nine-keys']]);
+  await h.act({ kind: 'lang', lang: 'a.engine:kana' });
+  assert.equal(h.last.lang, 'a.engine:kana');
+  // 提供方没了
+  const calls = h.engineCalls.length;
+  await h.engine(null);
+  assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.ready], [['test.zh'], 'test.zh', false]);
+  assert.equal(h.engineCalls.length, calls);
+  // 状态不是对象的提供方：没有语言，也不报布局的错
+  await h.engine('a.engine', 'nonsense');
+  assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
+  assert.equal(skipped().length, 1);
+});
+
+test('输入法组件：外接输入引擎没有布局时的错误同一个提供方只记一次，它发布的语言来回变也一样；清单 requires 是空的同样不列出', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
+  const skipped = (): string[] => h.logs.filter(line => line.includes('no keyboard layout'));
+  h.appInfo = h.make([l.zh], undefined, { components: [engineOf('a.engine', []), KEYS] });
+  await h.start();
+  await settle();
+  await h.engine('a.engine', { inputs, update: null });
+  await h.engine('a.engine', { inputs: [], update: null });
+  await h.engine('a.engine', { inputs, update: null });
+  assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
+  assert.deepEqual(skipped(), ['a.engine skipped: no keyboard layout in requires']);
+  // 清单里写上了布局名：列出；用着的布局关掉：语言跟着没了，再记一次
+  await h.info([l.zh], undefined, { components: [engineOf('a.engine', ['full-keys']), KEYS] });
+  assert.deepEqual(h.last.packs.map(p => [p.id, p.layout]), [['test.zh', 'test.keys'], ['a.engine:pinyin', 'test.keys']]);
+  await h.info([l.zh], undefined, { components: [engineOf('a.engine', ['full-keys']), layout('test.keys', ['full-keys'], false), layout('test.wide', ['full-keys'])] });
+  assert.deepEqual(h.last.packs.map(p => [p.id, p.layout]), [['test.zh', 'test.wide'], ['a.engine:pinyin', 'test.wide']]);
+  await h.info([l.zh], undefined, { components: [engineOf('a.engine', ['full-keys']), layout('test.keys', ['t9-keys'])] });
+  assert.deepEqual(h.last.packs.map(p => p.id), []);
+  assert.equal(skipped().filter(line => line.startsWith('a.engine')).length, 2);
+});
+
+test('输入法组件：刚看到外接输入引擎的提供方时，它状态里已有的那份变化不用；提供方重新登记后结果的序号从头数', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
+  const result = (revision: number, patch: object = {}): object => (
+    { revision, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '', ...patch });
+  h.appInfo = h.make([l.zh], undefined, { components: [engineOf('a.engine', ['full-keys']), KEYS] });
+  await h.start();
+  await settle();
+  await h.engine('a.engine', { inputs, update: null });
+  await h.act({ kind: 'lang', lang: 'a.engine:pinyin' });
+  h.engineReply = result(500, { composition: 'ni', compositionCaret: 2 });
+  await h.act({ kind: 'key', code: 'KeyN', shift: false });
+  assert.equal(h.last.composition, 'ni');
+  // 提供方没了又回来，状态里带着一份之前的变化：当前语言回到它，那份变化不用
+  await h.engine(null);
+  assert.equal(h.last.lang, 'test.zh');
+  await h.engine('a.engine', { inputs, update: { ...result(3, { commit: '旧' }), input: 'pinyin' } });
+  assert.deepEqual([h.last.lang, h.last.text], ['a.engine:pinyin', '']);
+  // 序号从头数：比 500 小的结果照用，比刚看到的那份新的变化照用
+  h.engineReply = result(4, { composition: 'n', compositionCaret: 1 });
+  await h.act({ kind: 'key', code: 'KeyN', shift: false });
+  assert.equal(h.last.composition, 'n');
+  await h.engine('a.engine', { inputs, update: { ...result(5, { commit: '新' }), input: 'pinyin' } });
+  assert.deepEqual([h.last.text, h.last.composition], ['新', '']);
 });
 
 test('输入法组件：读存下来的设置和搜狗词条数；主窗口要语言信息、改模式、导入搜狗词库', async t => {

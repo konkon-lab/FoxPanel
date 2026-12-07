@@ -64,10 +64,11 @@ test('选用组件的设置项：语音合成、语音输入、翻译各有一�
 
 test('输入法会用的服务：清单 uses 里的每个名字，预装组件里都有组件提供', () => {
   const ime = manifests.find(m => m.id === IME) ?? assert.fail('预装列表里没有输入法组件');
-  assert.deepEqual(ime.uses, ['output', 'dictation', 'translation']);
+  assert.deepEqual(ime.uses, ['output', 'dictation', 'translation', 'keyboard-engine']);
   assert.deepEqual(Object.fromEntries((ime.uses ?? []).map(name => [name, providersOf(name, IME).sort()])), {
     output: ['yanuo.chatbox', 'yanuo.tts'],
     dictation: ['yanuo.asr'],
     translation: ['yanuo.mt'],
+    'keyboard-engine': ['yanuo.windows-ime'],
   });
 });
