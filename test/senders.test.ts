@@ -113,20 +113,44 @@ test('远程服务：媒体页面和面板页面只能用登记时给的名字�
   assert.deepEqual([ids(s.get(2)), remotes(s.get(2)), uses(2, 'usage')], [['a.asr'], [], false]);
 });
 
-test('权限：申请只给媒体页面的 media；查询给媒体页面和主窗口的 media；别的都不给', () => {
+// 缺失、空值、错误字段、未知媒体类型和稀疏列表都不能取得权限
+const INVALID_MEDIA_REQUESTS: readonly unknown[] = [
+  undefined, null, false, 'audio', [], {}, { mediaType: 'audio' },
+  { mediaTypes: null }, { mediaTypes: 'audio' }, { mediaTypes: [] },
+  { mediaTypes: ['unknown'] }, { mediaTypes: ['audio', 'unknown'] }, { mediaTypes: ['video', 1] },
+  { mediaTypes: [undefined] }, { mediaTypes: new Array<unknown>(1) },
+];
+const INVALID_MEDIA_CHECKS: readonly unknown[] = [
+  undefined, null, false, 'audio', [], {}, { mediaTypes: ['audio'] },
+  { mediaType: undefined }, { mediaType: null }, { mediaType: '' }, { mediaType: 'unknown' },
+  { mediaType: ['audio'] }, { mediaType: 1 },
+];
+
+test('权限：麦克风和摄像头分别授权，采集只给媒体页面，设备查询给媒体页面和主窗口', () => {
   const window: SenderInfo = { kind: 'window' };
   const media: SenderInfo = { kind: 'media', ids: new Set(), remotes: new Set() };
   const panel: SenderInfo = { kind: 'panel', panel: 'a.shell', ids: new Set(), remotes: new Set() };
   const all = [window, media, panel, undefined];
-  assert.deepEqual(all.map(i => mayRequest(i, 'media')), [false, true, false, false]);
-  assert.deepEqual(all.map(i => mayCheck(i, 'media')), [true, true, false, false]);
+  for (const mediaTypes of [['audio'], ['video'], ['audio', 'video'], ['video', 'audio']]) {
+    assert.deepEqual(all.map(i => mayRequest(i, 'media', { mediaTypes })), [false, true, false, false], mediaTypes.join(','));
+  }
+  for (const mediaType of ['audio', 'video']) {
+    assert.deepEqual(all.map(i => mayCheck(i, 'media', { mediaType })), [true, true, false, false], mediaType);
+  }
+  for (const details of INVALID_MEDIA_REQUESTS) {
+    assert.deepEqual(all.map(i => mayRequest(i, 'media', details)), [false, false, false, false], String(JSON.stringify(details)));
+  }
+  for (const details of INVALID_MEDIA_CHECKS) {
+    assert.deepEqual(all.map(i => mayCheck(i, 'media', details)), [false, false, false, false], String(JSON.stringify(details)));
+  }
   const others = [
     'clipboard-read', 'clipboard-sanitized-write', 'speaker-selection', 'hid', 'serial', 'usb', 'geolocation', 'notifications',
     'fullscreen', 'pointerLock', 'openExternal', 'display-capture', 'midi', 'midiSysex', 'fileSystem', 'unknown',
   ];
   for (const p of others) {
-    assert.deepEqual(all.map(i => mayRequest(i, p)), [false, false, false, false], p);
-    assert.deepEqual(all.map(i => mayCheck(i, p)), [false, false, false, false], p);
+    assert.deepEqual(all.map(i => mayRequest(i, p, { mediaTypes: ['audio', 'video'] })), [false, false, false, false], p);
+    assert.deepEqual(all.map(i => mayCheck(i, p, { mediaType: 'audio' })), [false, false, false, false], p);
+    assert.deepEqual(all.map(i => mayCheck(i, p, { mediaType: 'video' })), [false, false, false, false], p);
   }
 });
 
@@ -245,16 +269,16 @@ const missing = (): never => {
 
 // 假的会话：记下三个权限处理函数和 will-download 的监听(没装上的调用时抛出)
 class FakeSession {
-  request: (wc: Asker, permission: string, done: (granted: boolean) => void) => void = missing;
-  check: (wc: Asker, permission: string) => boolean = missing;
+  request: (wc: Asker, permission: string, done: (granted: boolean) => void, details: unknown) => void = missing;
+  check: (wc: Asker, permission: string, requestingOrigin: string, details: unknown) => boolean = missing;
   device: () => boolean = missing;
   download: (e: Stop) => void = missing;
 
-  setPermissionRequestHandler(fn: (wc: Asker, permission: string, done: (granted: boolean) => void) => void): void {
+  setPermissionRequestHandler(fn: (wc: Asker, permission: string, done: (granted: boolean) => void, details: unknown) => void): void {
     this.request = fn;
   }
 
-  setPermissionCheckHandler(fn: (wc: Asker, permission: string) => boolean): void {
+  setPermissionCheckHandler(fn: (wc: Asker, permission: string, requestingOrigin: string, details: unknown) => boolean): void {
     this.check = fn;
   }
 
@@ -268,7 +292,7 @@ class FakeSession {
   }
 }
 
-test('会话的限制：权限按发起的窗口是哪种页面给，设备一律不给，下载一律取消', () => {
+test('会话的限制：按页面身份和回调传入的音视频类型授权，设备一律不给，下载一律取消', () => {
   const s = new Senders();
   s.add(1, 'window');
   s.add(2, 'media', ['a.asr']);
@@ -278,22 +302,36 @@ test('会话的限制：权限按发起的窗口是哪种页面给，设备一�
   const { request, check, device, download } = ses;
   // 主窗口、媒体页面、面板页面、没登记的窗口、不是窗口发起的
   const askers: Asker[] = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 9 }, null];
-  const requested = (permission: string): boolean[] => askers.map(wc => {
+  const requested = (permission: string, details: unknown): boolean[] => askers.map(wc => {
     const answers: boolean[] = [];
-    request(wc, permission, granted => answers.push(granted));
+    request(wc, permission, granted => answers.push(granted), details);
     assert.equal(answers.length, 1);
     return answers[0] === true;
   });
-  assert.deepEqual(requested('media'), [false, true, false, false, false]);
-  assert.deepEqual(askers.map(wc => check(wc, 'media')), [true, true, false, false, false]);
+  const checked = (permission: string, details: unknown): boolean[] => askers.map(wc => check(wc, permission, 'fox://host', details));
+  for (const mediaTypes of [['audio'], ['video'], ['audio', 'video'], ['video', 'audio']]) {
+    assert.deepEqual(requested('media', { mediaTypes }), [false, true, false, false, false], mediaTypes.join(','));
+  }
+  for (const mediaType of ['audio', 'video']) {
+    assert.deepEqual(checked('media', { mediaType }), [true, true, false, false, false], mediaType);
+  }
+  for (const details of INVALID_MEDIA_REQUESTS) {
+    assert.deepEqual(requested('media', details), [false, false, false, false, false], String(JSON.stringify(details)));
+  }
+  for (const details of INVALID_MEDIA_CHECKS) {
+    assert.deepEqual(checked('media', details), [false, false, false, false, false], String(JSON.stringify(details)));
+  }
   for (const p of ['clipboard-read', 'clipboard-sanitized-write', 'hid', 'serial', 'usb', 'notifications', 'display-capture']) {
-    assert.deepEqual(requested(p), [false, false, false, false, false], p);
-    assert.deepEqual(askers.map(wc => check(wc, p)), [false, false, false, false, false], p);
+    assert.deepEqual(requested(p, { mediaTypes: ['audio', 'video'] }), [false, false, false, false, false], p);
+    assert.deepEqual(checked(p, { mediaType: 'audio' }), [false, false, false, false, false], p);
+    assert.deepEqual(checked(p, { mediaType: 'video' }), [false, false, false, false, false], p);
   }
   assert.equal(device(), false);
   // 窗口注销后它的 media 也不给
   s.remove(2);
-  assert.deepEqual([requested('media')[1], check({ id: 2 }, 'media')], [false, false]);
+  for (const mediaType of ['audio', 'video']) {
+    assert.deepEqual([requested('media', { mediaTypes: [mediaType] })[1], check({ id: 2 }, 'media', 'fox://host', { mediaType })], [false, false]);
+  }
   let stopped = 0;
   download({ preventDefault: () => { stopped++; } });
   assert.equal(stopped, 1);
@@ -343,13 +381,18 @@ test('面板页面：计划变了重新登记这一页，别的面板和媒体�
 test('面板页面：什么权限都申请不到、查不到', () => {
   const panel: SenderInfo = { kind: 'panel', panel: 'a.clock', ids: new Set(['a.clock']), remotes: new Set() };
   for (const p of ['media', 'clipboard-read', 'clipboard-sanitized-write', 'hid', 'serial', 'usb', 'notifications', 'display-capture', 'fullscreen', 'pointerLock']) {
-    assert.deepEqual([mayRequest(panel, p), mayCheck(panel, p)], [false, false], p);
+    for (const mediaType of ['audio', 'video']) {
+      assert.deepEqual([mayRequest(panel, p, { mediaTypes: [mediaType] }), mayCheck(panel, p, { mediaType })], [false, false], p);
+    }
   }
   const s = new Senders();
   s.addPanel(10, 'a.clock', ['a.clock'], []);
   const ses = new FakeSession();
   limitPermissions(ses, s);
   const answers: boolean[] = [];
-  ses.request({ id: 10 }, 'media', granted => answers.push(granted));
-  assert.deepEqual([answers, ses.check({ id: 10 }, 'media'), ses.device()], [[false], false, false]);
+  ses.request({ id: 10 }, 'media', granted => answers.push(granted), { mediaTypes: ['audio', 'video'] });
+  for (const mediaType of ['audio', 'video']) {
+    assert.equal(ses.check({ id: 10 }, 'media', 'fox://a.clock.panel', { mediaType }), false);
+  }
+  assert.deepEqual([answers, ses.device()], [[false], false]);
 });

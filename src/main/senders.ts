@@ -2,9 +2,17 @@
 // 它的页面限制(不能去别的地址、子框架不能加载地址、不能开新窗口、WebRTC 不发 UDP 包)、会话的限制(权限白名单、不能下载)。
 // 只有数据和函数，不导入 electron。
 
+import { isObject } from '../shared/util.ts';
+
 // 页面的类别：主窗口、媒体页面、面板页面(离屏的和普通窗口里的)
 export const SENDER_KINDS = ['window', 'media', 'panel'] as const;
 export type SenderKind = typeof SENDER_KINDS[number];
+
+// 麦克风(audio)和摄像头(video)各自的权限：request 允许采集，check 允许查询设备信息
+const MEDIA_PERMISSIONS: Record<'audio' | 'video', { request: readonly SenderKind[]; check: readonly SenderKind[] }> = {
+  audio: { request: ['media'], check: ['media', 'window'] },
+  video: { request: ['media'], check: ['media', 'window'] },
+};
 
 // 一个窗口是谁；ids 是这一页加载的组件 id，remotes 是这些组件够得着的远程服务名(清单 requires 和 uses 里的)；panel 是面板 id
 export type SenderInfo =
@@ -70,14 +78,24 @@ export function usesRemote(info: SenderInfo, name: unknown): boolean {
   return info.kind !== 'window' && typeof name === 'string' && info.remotes.has(name);
 }
 
-// 页面申请一项权限给不给：只给媒体页面的 media(麦克风)
-export function mayRequest(info: SenderInfo | undefined, permission: string): boolean {
-  return permission === 'media' && info?.kind === 'media';
+// 一种媒体的权限：麦克风和摄像头分别查表，未登记的页面和不认识的媒体类型都拒绝
+function allowsMedia(info: SenderInfo | undefined, type: unknown, action: 'request' | 'check'): boolean {
+  if (!info || (type !== 'audio' && type !== 'video')) return false;
+  return MEDIA_PERMISSIONS[type][action].includes(info.kind);
 }
 
-// 页面查一项权限有没有：媒体页面的 media；主窗口的 media(申请不到，只用来看音频设备的名字)
-export function mayCheck(info: SenderInfo | undefined, permission: string): boolean {
-  return permission === 'media' && (info?.kind === 'media' || info?.kind === 'window');
+// 页面申请采集：mediaTypes 里的每一种都要获准；没有媒体类型时拒绝
+export function mayRequest(info: SenderInfo | undefined, permission: string, details?: unknown): boolean {
+  if (permission !== 'media' || !isObject(details)) return false;
+  const types: unknown = details['mediaTypes'];
+  if (!Array.isArray(types) || types.length === 0) return false;
+  for (const type of types) if (!allowsMedia(info, type, 'request')) return false;
+  return true;
+}
+
+// 页面查询权限：按 mediaType 区分麦克风和摄像头；主窗口只查设备信息，不能采集
+export function mayCheck(info: SenderInfo | undefined, permission: string, details?: unknown): boolean {
+  return permission === 'media' && isObject(details) && allowsMedia(info, details['mediaType'], 'check');
 }
 
 interface Stoppable {
@@ -135,18 +153,18 @@ type Asker = { readonly id: number } | null;
 
 // 会话里用到的成员
 export interface Limitable {
-  setPermissionRequestHandler(fn: (wc: Asker, permission: string, done: (granted: boolean) => void) => void): void;
-  setPermissionCheckHandler(fn: (wc: Asker, permission: string) => boolean): void;
+  setPermissionRequestHandler(fn: (wc: Asker, permission: string, done: (granted: boolean) => void, details: unknown) => void): void;
+  setPermissionCheckHandler(fn: (wc: Asker, permission: string, requestingOrigin: string, details: unknown) => boolean): void;
   setDevicePermissionHandler(fn: () => boolean): void;
   on(event: 'will-download', fn: (e: Stoppable) => void): unknown;
 }
 
-// 会话的限制。权限按白名单给，默认拒绝：麦克风只给媒体页面；主窗口可以查看音频设备名(设置里选设备用)，不能打开；
+// 会话的限制。麦克风、摄像头分别按白名单给：只允许媒体页面采集；主窗口可以查询设备信息，不能采集；
 // HID、串口、USB 设备都不给(蓝牙在各窗口的页面限制里拒绝)。页面发起的下载一律取消
 export function limitPermissions(ses: Limitable, senders: Senders): void {
   const who = (wc: Asker): SenderInfo | undefined => (wc ? senders.get(wc.id) : undefined);
-  ses.setPermissionRequestHandler((wc, permission, done) => done(mayRequest(who(wc), permission)));
-  ses.setPermissionCheckHandler((wc, permission) => mayCheck(who(wc), permission));
+  ses.setPermissionRequestHandler((wc, permission, done, details) => done(mayRequest(who(wc), permission, details)));
+  ses.setPermissionCheckHandler((wc, permission, _origin, details) => mayCheck(who(wc), permission, details));
   ses.setDevicePermissionHandler(() => false);
   ses.on('will-download', e => e.preventDefault());
 }
