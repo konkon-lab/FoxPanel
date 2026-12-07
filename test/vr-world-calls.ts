@@ -10,9 +10,10 @@ import { connected, PROBE, shifted } from './vr-helpers.ts';
 const WHO: Caller = { component: 'a.other', where: 'process' };
 const DIGITS = 9;   // 调用参数里的小数留这么多位
 
-// 一个参数写成文字：小数留 DIGITS 位，句柄一类的大整数带 n，显卡的对象写成「种类#编号」
+// 一个参数写成文字：小数留 DIGITS 位，句柄一类的大整数带 n，一段字节写成「bytes(长度)」，显卡的对象写成「种类#编号」
 function show(value: unknown): string {
   if (typeof value === 'number') return Number.isInteger(value) ? String(value) : value.toFixed(DIGITS);
+  if (value instanceof Uint8Array) return `bytes(${value.length})`;
   if (typeof value === 'bigint') return `${value}n`;
   if (typeof value === 'string') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${(value as unknown[]).map(show).join(' ')}]`;

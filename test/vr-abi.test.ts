@@ -443,14 +443,15 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
   vr.destroy(77);
   vr.setWidth(77, 0.8);
   vr.setSortOrder(77, 10);
-  assert.equal(vr.setImage(77, 'C:/dot.png'), 0);
+  const pixels = new Uint8Array(2 * 3 * 4);
+  assert.equal(vr.setPixels(77, pixels, 2, 3), 0);
   const texture = {};
   vr.setTexture(77, texture);
   vr.place(77, POSE);
   vr.placeOn(77, 3, POSE);
   assert.deepEqual(taken(), [
     ['IVROverlay.ShowOverlay', 77], ['IVROverlay.HideOverlay', 77], ['IVROverlay.DestroyOverlay', 77],
-    ['IVROverlay.SetOverlayWidthInMeters', 77, 0.8], ['IVROverlay.SetOverlaySortOrder', 77, 10], ['IVROverlay.SetOverlayFromFile', 77, 'C:/dot.png'],
+    ['IVROverlay.SetOverlayWidthInMeters', 77, 0.8], ['IVROverlay.SetOverlaySortOrder', 77, 10], ['IVROverlay.SetOverlayRaw', 77, pixels, 2, 3, 4],
     ['IVROverlay.SetOverlayTexture', 77, { handle: texture, eType: DIRECTX, eColorSpace: enumValues.get('EColorSpace_ColorSpace_Auto') }],
     ['IVROverlay.SetOverlayTransformAbsolute', 77, STANDING, { m: POSE }],
     ['IVROverlay.SetOverlayTransformTrackedDeviceRelative', 77, 3, { m: POSE }],
@@ -459,9 +460,9 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
   // 返回非 0 的错误码：显示、隐藏算没成功，贴图把错误码交回去
   answers.set('IVROverlay.ShowOverlay', 10);
   answers.set('IVROverlay.HideOverlay', 10);
-  answers.set('IVROverlay.SetOverlayFromFile', 25);
-  assert.deepEqual([vr.show(77), vr.hide(77), vr.setImage(77, 'x')], [false, false, 25]);
-  assert.deepEqual(taken().map(c => c[0]), ['IVROverlay.ShowOverlay', 'IVROverlay.HideOverlay', 'IVROverlay.SetOverlayFromFile']);
+  answers.set('IVROverlay.SetOverlayRaw', 24);
+  assert.deepEqual([vr.show(77), vr.hide(77), vr.setPixels(77, pixels, 2, 3)], [false, false, 24]);
+  assert.deepEqual(taken().map(c => c[0]), ['IVROverlay.ShowOverlay', 'IVROverlay.HideOverlay', 'IVROverlay.SetOverlayRaw']);
 
   assert.equal(vr.intersect(77, [0, 1, 0], [0, 0, -1]), null);
   assert.deepEqual(taken(), [['IVROverlay.ComputeOverlayIntersection', 77, { vSource: { v: [0, 1, 0] }, vDirection: { v: [0, 0, -1] }, eOrigin: STANDING }, {}]]);

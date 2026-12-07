@@ -11,6 +11,7 @@ import { D3D } from './d3d.ts';
 import { distance, mul, ray, rayQuad, uvToPixel, type Mat34, type QuadHit, type Vec3 } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, OpenVR, ROLE_LEFT, ROLE_RIGHT, steamVrRunning } from './openvr.ts';
+import type { Bitmap } from './png.ts';
 import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
 import { APP_KEY } from './surface.ts';
@@ -39,7 +40,7 @@ export interface SessionDeps {
   changed(): void;                 // 连接状态变了
   actionManifest: string;          // 动作清单(actions.json)的路径
   appManifest: string;             // SteamVR 应用清单的路径
-  pointerImage: string;            // 指针圆点的贴图(png)
+  pointer: Bitmap | null;          // 指针圆点的图像；null = 没有，圆点不贴图
 }
 
 interface Hand {
@@ -157,12 +158,13 @@ export class Session {
     this.deps.changed();
   }
 
-  // 一只手：输入源句柄和它的指针圆点(贴着指针图片的悬浮窗口)
+  // 一只手：输入源句柄和它的指针圆点(贴着圆点图像的悬浮窗口；图像的像素直接交给 SteamVR)
   private hand(vr: Vr, role: number, name: 'left' | 'right'): Hand {
     const dot = vr.overlay(`${APP_KEY}:pointer.${name}`, `FoxPanel pointer ${name}`);
     vr.setWidth(dot, DOT_METERS);
     vr.setSortOrder(dot, DOT_SORT);
-    const err = vr.setImage(dot, this.deps.pointerImage);
+    const { pointer } = this.deps;
+    const err = pointer ? vr.setPixels(dot, pointer.rgba, pointer.width, pointer.height) : 0;
     if (err !== 0) this.deps.log(`pointer texture failed: ${err}`, 'warn');
     const source = vr.handle('source', `/user/hand/${name}`);
     return { name, role, source, device: -1, tip: null, tipAt: 0, tipNoted: '', dot, dotShown: false };

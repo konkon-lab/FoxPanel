@@ -13,6 +13,8 @@ import { overlayKey } from '../components/steamvr/src/surface.ts';
 import { ACTION, at, BLOCK, CLOCK, DEVICE, DOT, HEAD, HUD, info, KB, LEFT, near, Page, PROBE, RIGHT, ROLE, SOURCE, TICK, type Side } from './vr-helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+// 随程序带的圆点图像
+const POINTER_PNG = fs.readFileSync(path.join(ROOT, 'resources', 'vr', 'pointer.png'));
 const WHO: Caller = { component: 'a.list', where: 'panel' };
 // 组件的设置：默认值，1 号快捷位指向键盘
 const CONFIG = { quick1: 'a.kb', quick2: '', limit: 8, recenter: 'away', blockInput: true, grabDelay: '0.15', stretch: true, snap: true, hitTest: 'js', hitCheck: false };
@@ -35,6 +37,8 @@ class Rig {
   config: Record<string, unknown> = CONFIG;
   stored: unknown = null;                  // 组件数据里的布局
   readError: string | null = null;         // 读组件数据时的错误
+  readonly files: string[] = [];           // 组件读过的文件
+  pointerFile: Uint8Array | null = POINTER_PNG;   // 圆点图像文件的内容；null = 读不到
   running = true;                          // SteamVR 在不在运行
   connects = 0;
   readonly follows: boolean[] = [];        // 每次连接时给的「面板空间跟着游玩空间」
@@ -115,6 +119,11 @@ class Rig {
     mount(ctx as unknown as MainContext, {
       carry: this.carry,
       exe: this.exe,
+      read: file => {
+        this.files.push(file);
+        if (this.pointerFile === null) throw new Error('读不到文件');
+        return this.pointerFile;
+      },
       backend: {
         running: () => this.running,
         connect: options => {
@@ -306,7 +315,9 @@ test('SteamVR 组件：布局读回来才登记远程服务 panels、开始连�
   const res = (name: string): string => path.join('app', 'resources', 'vr', name);
   assert.deepEqual(rig.args('register'), [[res('manifest.vrmanifest'), 'yanuo.foxpanel']]);
   assert.deepEqual(rig.args('setManifest'), [[res('actions.json')]]);
-  assert.deepEqual(rig.args('setImage').map(a => a[1]), [res('pointer.png'), res('pointer.png')]);
+  // 圆点的图像：读程序目录里的 pointer.png，解出来的像素交给两个圆点
+  assert.deepEqual(rig.files, [res('pointer.png')]);
+  assert.deepEqual(rig.args('setPixels').map(a => [(a[1] as Uint8Array).length, a[2], a[3]]), [[128 * 128 * 4, 128, 128], [128 * 128 * 4, 128, 128]]);
   assert.deepEqual([rig.panels.display, rig.panels.connected, rig.panels.stowed, rig.views()], ['SteamVR', true, true, ['a.kb true false', 'a.clock true false']]);
 
   rig.tap();
@@ -317,6 +328,20 @@ test('SteamVR 组件：布局读回来才登记远程服务 panels、开始连�
   assert.equal(rig.vr.closed, true);
   assert.deepEqual(rig.status.at(-1), { led: 'idle', label: 'STEAMVR' });
   assert.deepEqual(rig.pages.map(p => [p.painting, p.closed]), [[false, false], [false, false]]);   // 卸载时页面不关：宿主放开页面并保留一段时间
+});
+
+test('SteamVR 组件：圆点的图像读不到、解不出时记一行错误，圆点不贴图，照样连上', async t => {
+  const missing = await mounted(t, r => { r.pointerFile = null; });
+  assert.deepEqual(missing.logs, ['error: pointer image failed: 读不到文件', 'steamvr connected']);
+  assert.deepEqual([missing.args('setPixels'), missing.connects, missing.args('overlay').length], [[], 1, 2]);
+  missing.unmount();
+  t.mock.restoreAll();
+  t.mock.timers.reset();
+
+  const broken = await mounted(t, r => { r.pointerFile = Buffer.alloc(64, 7); });   // 不是 PNG
+  assert.deepEqual(broken.logs, ['error: pointer image failed: not a PNG file', 'steamvr connected']);
+  assert.deepEqual([broken.args('setPixels'), broken.connects], [[], 1]);
+  broken.unmount();
 });
 
 test('SteamVR 组件：存着的布局照用——全局锁、常显、位置和宽度；读不出来时记一行警告，按空的布局开始', async t => {

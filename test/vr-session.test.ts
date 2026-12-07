@@ -7,7 +7,7 @@ import { axis, dotPose, position } from '../components/steamvr/src/geometry.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
 import { squareHit } from '../components/steamvr/src/sim.ts';
 import {
-  ACTION, APP, at, BLOCK, CLOCK, connected, DEVICE, DOT, HUD, K, KB, LEFT, near, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, TIPS, turned, WRIST,
+  ACTION, APP, at, BLOCK, CLOCK, connected, DEVICE, DOT, HUD, K, KB, LEFT, near, POINTER, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, TIPS, turned, WRIST,
   type RigOptions, type Side,
 } from './vr-helpers.ts';
 
@@ -24,8 +24,8 @@ test('连接：建设备、登记应用、取句柄、两个圆点的次序和�
   const rig = connected(t);
   assert.deepEqual(rig.names(0), [
     'outputLuid', 'register', 'setManifest', 'handle', 'handle', 'handle', 'handle', 'handle', 'handle',
-    'overlay', 'setWidth', 'setSortOrder', 'setImage', 'handle',
-    'overlay', 'setWidth', 'setSortOrder', 'setImage', 'handle',
+    'overlay', 'setWidth', 'setSortOrder', 'setPixels', 'handle',
+    'overlay', 'setWidth', 'setSortOrder', 'setPixels', 'handle',
     'refreshRate',
   ]);
   assert.equal(rig.gpu.luid, 0x1234n);
@@ -36,9 +36,10 @@ test('连接：建设备、登记应用、取句柄、两个圆点的次序和�
     ['source', SOURCE.left], ['source', SOURCE.right],
   ]);
   assert.deepEqual(rig.args('overlay'), [[DOT.left, 'FoxPanel pointer left'], [DOT.right, 'FoxPanel pointer right']]);
+  // 圆点的图像：像素直接交给 SteamVR
   for (const side of ['left', 'right'] as const) {
     const dot = rig.dot(side);
-    assert.deepEqual([dot.meters, dot.sort, dot.image, dot.visible], [0.006, 10, 'res/pointer.png', false]);
+    assert.deepEqual([dot.meters, dot.sort, dot.image, dot.visible], [0.006, 10, POINTER, false]);
   }
   assert.deepEqual([rig.pages.length, rig.logs, rig.changed, rig.session.connected], [0, ['steamvr connected'], 1, true]);
   assert.deepEqual([rig.panels.connected, rig.status], [true, ['idle', 'ok 0']]);
@@ -58,6 +59,15 @@ test('连接：登记应用、动作清单、圆点贴图出错只记日志，�
     'warn: pointer texture failed: 9', 'warn: pointer texture failed: 9', 'steamvr connected',
   ]);
   assert.equal(rig.session.connected, true);
+  rig.session.stop();
+});
+
+test('连接：没有圆点的图像时两个圆点照样建，不交像素，照样连上', t => {
+  const rig = new Rig(t, { pointer: null });
+  rig.session.start();
+  assert.deepEqual(rig.args('overlay'), [[DOT.left, 'FoxPanel pointer left'], [DOT.right, 'FoxPanel pointer right']]);
+  assert.deepEqual([rig.args('setPixels'), rig.dot('left').image, rig.dot('right').image], [[], null, null]);
+  assert.deepEqual([rig.logs, rig.session.connected], [['steamvr connected'], true]);
   rig.session.stop();
 });
 

@@ -63,8 +63,8 @@ export interface Vr {
   setWidth(h: Handle, meters: number): void;
   // 排序，大的画在上面
   setSortOrder(h: Handle, order: number): void;
-  // 贴一张图片(绝对路径)；返回错误码，0 = 成功
-  setImage(h: Handle, file: string): number;
+  // 贴一张 width × height 的图像：rgba 是像素(每像素 4 字节，自上而下逐行)；返回错误码，0 = 成功
+  setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number;
   // 贴一张 Gpu 的纹理
   setTexture(h: Handle, texture: unknown): void;
   // 悬浮窗口在面板空间里的位置
