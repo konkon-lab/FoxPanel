@@ -308,15 +308,15 @@ export class ComponentManager {
     const fresh = !this.store.get(want.id);
     await this.onDisk(() => this.yarn.run(['add', `${name}@${info.version}`]));
     this.rescan();
-    const c = this.store.all.find(x => x.npm === name);
-    if (!c || c.manifest.id !== want.id) {
-      const broken = this.store.broken.find(b => b.name === name);
+    // 安装校验读包本身；运行中的同 id 组件可能来自构建产物或开发文件夹
+    const loaded = ComponentStore.load(path.join(this.deps.userData, 'components', 'node_modules', ...name.split('/')), false);
+    if (!loaded.ok || loaded.item.manifest.id !== want.id) {
       await this.yarn.drop(name).catch(() => undefined);
       this.refresh();
-      throw new Error(c ? `包里组件的 id ${c.manifest.id} 和 package.json 写的 ${want.id} 不一致` : `包里的 component.json 不合格：${broken?.errors.join('；') ?? ''}`);
+      throw new Error(loaded.ok ? `包里组件的 id ${loaded.item.manifest.id} 和 package.json 写的 ${want.id} 不一致` : `包里的 component.json 不合格：${loaded.errors.join('；')}`);
     }
     this.deps.log(`installed ${name}@${info.version}`, 'info', want.id);
-    this.installed(c.manifest, fresh);
+    this.installed(loaded.item.manifest, fresh);
   }
 
   // 卸掉包(不跑 yarn，不联网)；同 id 的文件夹组件还装着(之前被这个包盖住)时，设置和数据留给它

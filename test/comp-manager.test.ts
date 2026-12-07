@@ -374,6 +374,31 @@ test('npm 装上、卸载都重新扫描；参数不对的不执行', async t =>
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.npm']]);
 });
 
+test('从源码运行：同 id 的 npm 包能安装和卸载，构建产物生效且设置和数据保留', async t => {
+  const r = rig(t, (_dir, pre) => {
+    writeComponent(pre, 'test.npm', { config: config() });
+    fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.npm']));
+  }, [], true);
+  r.manager.start();
+  electron.fork = fakeYarn('test.npm', { config: config() });
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
+  await invoke(IPC.compSet, { kind: 'configs', id: 'test.npm', values: { n: 7 } });
+  await invoke(IPC.compSecret, 'test.npm', 'apiKey', 'sk-1');
+  await invoke(IPC.storageCall, 'test.npm', { op: 'set', key: 'k', value: 1 });
+  assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }), { ok: true });
+  assert.equal(r.manager.store.get('test.npm')?.workspace, true);
+  assert.equal(r.manager.store.get('test.npm')?.npm, undefined);
+  assert.deepEqual(r.manager.yarn.dependencies(), { [PACKAGE]: '1.0.0' });
+  assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', PACKAGE, 'component.json')), true);
+  assert.deepEqual(await invoke(IPC.compNpm, { op: 'remove', name: PACKAGE }), { ok: true });
+  assert.equal(r.manager.store.get('test.npm')?.workspace, true);
+  assert.equal(r.settings().config['test.npm']?.['n'], 7);
+  assert.equal(r.manager.secrets.has('test.npm', 'apiKey'), true);
+  assert.equal(await invoke(IPC.storageCall, 'test.npm', { op: 'get', key: 'k' }), 1);
+  assert.deepEqual(r.bus, []);
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: false, error: '从源码运行时，随程序带的组件不能卸载' });
+});
+
 test('npm 装完发现包里组件的 id 和 package.json 写的不一致：卸掉并报错', async t => {
   const r = rig(t);
   r.manager.start();
