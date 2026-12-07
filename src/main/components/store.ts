@@ -1,6 +1,6 @@
 // 组件目录：userData/components/。它是一个组件项目，组件是 node_modules/<包名>/ 里的 npm 包(见 yarn.ts)：
 // 预装组件(见 preinstalled.ts)和从市场装的都在这里；装 zip 得到的组件在 <id>/ 文件夹里，同 id 时 npm 包优先；
-// 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。从源码运行时预装组件不装进来，直接读构建产物。
+// 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。从源码运行时预装组件直接读构建产物，优先于已安装的 npm 包。
 // 按设置里的开关和顺序给出各种页面和组件进程要加载的组件。
 
 import { execFileSync } from 'node:child_process';
@@ -173,7 +173,8 @@ export class ComponentStore {
     return readPreinstalled(this.deps.preinstalled).ids;
   }
 
-  // 扫描组件目录、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。同一个 id 后读到的盖住先读到的
+  // 扫描组件目录、预装的构建产物(从源码运行时)、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。
+  // 同一个 id 后读到的盖住先读到的，只有构建产物不被 npm 包盖住
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
     const byId = new Map<string, Installed>();
     const bad: BrokenComponent[] = [];
@@ -195,8 +196,9 @@ export class ComponentStore {
     for (const pkg of Object.keys(npm)) {
       const dir = path.join(this.deps.dir, NODE_MODULES, ...pkg.split('/'));
       const r = ComponentStore.load(dir, false);
-      if (r.ok) byId.set(r.item.manifest.id, { ...r.item, npm: pkg });
-      else bad.push({ folder: dir, name: pkg, errors: r.errors, dev: false });
+      if (r.ok) {
+        if (!byId.get(r.item.manifest.id)?.workspace) byId.set(r.item.manifest.id, { ...r.item, npm: pkg });
+      } else bad.push({ folder: dir, name: pkg, errors: r.errors, dev: false });
     }
     for (const dir of devDirs) {
       const r = ComponentStore.load(dir, true);
