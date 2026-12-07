@@ -114,7 +114,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   const plans = store.panelPlans(on);
   assert.equal(plans.length, 1);
   const plan = plans[0] ?? assert.fail('没有键盘面板的计划');
-  assert.deepEqual([plan.kind, plan.id, plan.size, plan.sound, plan.skin], ['panel', KEYBOARD_PANEL, { width: 1400, height: 490 }, true, null]);
+  assert.deepEqual([plan.kind, plan.id, plan.size, plan.sound, plan.focusable, plan.skin], ['panel', KEYBOARD_PANEL, { width: 1400, height: 490 }, true, false, null]);
   assert.deepEqual([plan.root.id, plan.root.kind], [KEYBOARD_PANEL, 'panel']);
   assert.match(plan.root.url, /^fox:\/\/component\/yanuo\.shell-classic\/panel\.js\?t=\d+$/);
   assert.deepEqual(Object.fromEntries(Object.entries(plan.parts).map(([slot, list]) => [slot, list.map(c => c.id)])), {

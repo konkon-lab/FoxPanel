@@ -45,6 +45,7 @@ export interface PanelDecl {
   glance: boolean;            // 附着在手上时只在正面朝向眼睛时显示
   keep: boolean;              // 收起后页面不关
   sound: boolean;            // 页面出声(按键音)
+  focusable: boolean;         // 桌面窗口可以取得键盘焦点
   slots: string[];            // 根组件有哪些插槽(名字)
 }
 
@@ -201,13 +202,14 @@ export function parsePanel(raw: unknown, kind: ComponentKind | undefined, errors
   const glance = flag('glance', anchor === 'left' || anchor === 'right');
   const keep = flag('keep', false);
   const sound = flag('sound', false);
+  const focusable = flag('focusable', true);
   const slots = given('slots') ? raw['slots'] : [];
   const slotted = Array.isArray(slots) && slots.every(isServiceName);
   if (!slotted) bad('panel.slots 要是插槽名数组(小写字母、数字和 -)');
 
   if (!isInnerPath(page) || !fits || !fpsOk || !ranged || !anchor || !spawn || !slotted) return undefined;
-  if (glance === undefined || keep === undefined || sound === undefined) return undefined;
-  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, slots: [...new Set(slots)] };
+  if (glance === undefined || keep === undefined || sound === undefined || focusable === undefined) return undefined;
+  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: [...new Set(slots)] };
 }
 
 // dashboard：仪表盘卡片，keys 要是 config 里的设置项；格式不对时为 null

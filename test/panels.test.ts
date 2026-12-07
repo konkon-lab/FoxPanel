@@ -97,7 +97,7 @@ const infoOf = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
 const planOf = (id: string, over: Partial<PanelPlan> = {}): PanelPlan => ({
   kind: 'panel', id, size: { width: 480, height: 200 },
   root: { id, kind: 'panel', name: id, config: {}, url: `fox://component/${id}/panel.js?t=1` },
-  parts: {}, services: [], remotes: [], skin: null, sound: false, preview: false, ...over,
+  parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, preview: false, ...over,
 });
 
 const specOf = (id: string, info: Partial<PanelInfo> = {}, plan: Partial<PanelPlan> = {}): PanelSpec => ({ info: infoOf(id, info), plan: planOf(id, plan) });
@@ -274,7 +274,7 @@ test('开离屏页面：按清单的尺寸、倍数、出不出声建窗口，�
   const r = rig([specOf('a.kb', { width: 1400, height: 490, scale: 1.5, fps: 60, name: { en: 'Keyboard' } }, { sound: true, remotes: ['keyboard'] })]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
-  assert.deepEqual(win.spec, { id: 'a.kb', name: { en: 'Keyboard' }, mode: 'frames', width: 1400, height: 490, scale: 1.5, sound: true });
+  assert.deepEqual(win.spec, { id: 'a.kb', name: { en: 'Keyboard' }, mode: 'frames', width: 1400, height: 490, scale: 1.5, sound: true, focusable: true });
   assert.deepEqual(r.adopted, [[win.id, 'a.kb', ['a.kb']]]);
   assert.deepEqual(r.trail, [`adopt ${win.id}: `]);   // 登记时窗口还什么都没做
   assert.deepEqual(win.take(), [
@@ -626,7 +626,7 @@ test('换显示方式：离屏的页面改用窗口方式开时销毁重建；�
   const win = r.open(host, 'a.clock', 'window');
   assert.notEqual(win, offscreen);
   assert.deepEqual([offscreen.destroyed, held.released, r.dropped], [true, 1, [offscreen.id]]);
-  assert.deepEqual(win.spec, { id: 'a.clock', name: 'a.clock', mode: 'window', width: 480, height: 200, scale: 1, sound: false });
+  assert.deepEqual(win.spec, { id: 'a.clock', name: 'a.clock', mode: 'window', width: 480, height: 200, scale: 1, sound: false, focusable: true });
   assert.deepEqual(win.take(), ['setContentSize 480x200', 'loadURL fox://a.clock.panel/panel.html', 'show']);
   // 同一个进程换显示方式：不给它发 gone
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'loading' }]);
@@ -883,6 +883,24 @@ test('组件变了：页面尺寸变了改窗口大小并告诉收帧方；帧�
   // 出不出声
   r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 1, fps: 30 }, { size: { width: 1000, height: 350 }, sound: true })]);
   assert.deepEqual([rebuilt.destroyed, r.windows.length, r.windows.at(-1)?.spec.sound], [true, 3, true]);
+});
+
+test('组件变了：能不能取得焦点变了，窗口方式的页面重建窗口、新窗口按新的建，离屏方式的页面只重载', () => {
+  const r = rig([specOf('a.kb'), specOf('a.clock')]);
+  const host = displayHost();
+  const win = r.open(host, 'a.kb', 'window');
+  const offscreen = r.open(host, 'a.clock');
+  assert.deepEqual([win.spec.focusable, offscreen.spec.focusable], [true, true]);
+  win.take();
+  offscreen.take();
+  r.pages.sync([specOf('a.kb', {}, { focusable: false }), specOf('a.clock', {}, { focusable: false })]);
+  const rebuilt = r.windows.at(-1);
+  assert.ok(rebuilt && rebuilt !== win && rebuilt !== offscreen);
+  assert.deepEqual([win.destroyed, rebuilt.spec.id, rebuilt.spec.mode, rebuilt.spec.focusable], [true, 'a.kb', 'window', false]);
+  assert.deepEqual([offscreen.destroyed, offscreen.take(), r.windows.length], [false, ['reload'], 3]);
+  // 变回去：窗口方式的再重建一次
+  r.pages.sync([specOf('a.kb'), specOf('a.clock', {}, { focusable: false })]);
+  assert.deepEqual([rebuilt.destroyed, r.windows.at(-1)?.spec.focusable, r.windows.length, offscreen.take()], [true, true, 4, []]);
 });
 
 test('组件变了：保留期里的页面要重建时只销毁，不建新窗口(没有人收帧的离屏窗口不空画)；显示方再来开时按新的清单建', () => {

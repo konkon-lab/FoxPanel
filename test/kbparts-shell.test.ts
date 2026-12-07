@@ -20,7 +20,7 @@ test('经典外壳的清单：panel 类别，入口在 panel.page，声明五个
   assert.deepEqual([m.id, m.kind, m.page, m.requires, m.uses, m.provides], ['yanuo.shell-classic', 'panel', undefined, undefined, undefined, undefined]);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 1400, height: 490, scale: 1, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6,
-    anchor: 'world', spawn: 'low', glance: false, keep: true, sound: true,
+    anchor: 'world', spawn: 'low', glance: false, keep: true, sound: true, focusable: false,
     slots: ['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton'],
   });
   // 插槽名都是部件的类别名

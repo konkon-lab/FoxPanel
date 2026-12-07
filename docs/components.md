@@ -98,6 +98,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "spawn": "front",              // 第一次出现的位置：front(正前方) / low(前下方) / side(右前方)
   "glance": false,               // 抬手才显示：附着在手上时只在正面朝向眼睛时显示；anchor 是 left / right 时默认 true
   "keep": false,                 // 收起后页面不关(页面里的状态留着)
+  "focusable": true,             // 桌面窗口可取得键盘焦点，设为 false 时仍可用鼠标操作
   "sound": false,                // 页面出声：按钮按下有按键音；false 时页面静音
   "slots": []                    // 根组件有哪些插槽(名字)；默认没有，不加载任何部件
 }
@@ -117,10 +118,10 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `panel.fps 要是 1–60 的整数` | |
 | `panel.minMeters ≤ panel.meters ≤ panel.maxMeters，都在 0.05–3 米` | 没写 `minMeters`、`maxMeters` 时范围是 0.1–2 米；默认宽度在这之外时范围放到默认宽度(`meters: 0.08` 不用另写 `minMeters`) |
 | `panel.anchor 只能是 world / head / left / right`、`panel.spawn 只能是 front / low / side` | |
-| `panel.glance 要是 true / false`(`keep`、`sound` 同) | |
+| `panel.glance 要是 true / false`(`keep`、`sound`、`focusable` 同) | |
 | `panel.slots 要是插槽名数组(小写字母、数字和 -)` | 重复的只留一个 |
 
-- 这些项哪些生效由显示方定：`width`、`height`、`scale`、`fps`、`sound`、`slots` 由核心用在页面上；摆放的几项(`meters`、`minMeters`、`maxMeters`、`anchor`、`spawn`、`glance`、`keep`)是给显示方的，显示方不支持的就不起作用：预装的 SteamVR 组件这几项都用(见 [SteamVR 悬浮面板](steamvr.md#附着的面板))，开发用的显示方只把它们记进布局。
+- 核心按 `width`、`height`、`scale`、`fps`、`sound`、`slots` 创建页面。`focusable` 控制桌面窗口能否取得键盘焦点。摆放选项 `meters`、`minMeters`、`maxMeters`、`anchor`、`spawn`、`glance`、`keep` 由显示方处理。预装的 SteamVR 组件支持这些摆放选项，开发用的显示方把它们记进布局。见 [SteamVR 悬浮面板](steamvr.md#附着的面板)。
 - `anchor`、`glance` 是面板第一次进显示方的布局时的取值，之后以布局里记的为准(经远程服务 `panels` 的 `set` 改，`reset` 回清单的值)。`head` 的面板跟着头显走，`left` / `right` 的跟着那只手的手柄走、一开始锁着、那只手的射线点不到它(用另一只手指和点)；`glance` 为真时手垂着不显示，面板的正面转向眼睛才显示。附着的面板没摆过时在设备上的默认位置：头显前方 0.45 米、下方 0.25 米；手柄靠手腕、朝手背的一侧。手上的面板要小：宽度 0.3 米以内，页面也小、字要大(示例 [`examples/panel-wrist/`](../examples/panel-wrist))。
 - 面板进面板目录时(组件装上、打开)就算打开，跟着显示方的总开关一起显示；想让一块面板不出现，就在组件页关掉它的组件。面板用自己的收起按钮(`ctx.panel.hide()`)收起后，按总开关显示面板时一起回来；它的组件关掉再打开时也重新出现。清单里没有控制「装上后先不显示」的项。
 - 面板里没有原生的下拉框、右键菜单和键盘焦点，VR 里只有指着点和按住拖；页面不能联网(放在组件的 `main` 部分)。见 [写一个组件](develop.md#二写一块面板)。

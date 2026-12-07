@@ -38,6 +38,7 @@
 | `remotes` | 这一页够得着的远程服务名：这一页各组件清单 `requires`、`uses` 写了的名字合在一起 |
 | `skin` | 在用的皮肤 css 地址；没有皮肤时为 `null` |
 | `sound` | 页面出不出声(清单的 `panel.sound`)；为真时宿主装按键音 |
+| `focusable` | 桌面窗口能否取得键盘焦点。经典外壳设为 `false`，点键帽时焦点留在原来的窗口 |
 | `preview` | 页面显示在普通窗口里 |
 
 - 每个组件带 `id`、`kind`、`name`、`icon`(地址)、`config`(已补默认值，不含 secret)，和入口地址 `url`(`fox://component/<id>/<入口>?t=<入口文件的修改时间>`)或布局 JSON 的内容 `layout`。
@@ -201,7 +202,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
   "panel": {
     "page": "panel.js", "width": 1400, "height": 490, "fps": 60,
     "meters": 0.8, "minMeters": 0.4, "maxMeters": 1.6,
-    "spawn": "low", "keep": true, "sound": true,
+    "spawn": "low", "keep": true, "sound": true, "focusable": false,
     "slots": ["candidates", "textfield", "layout", "sidepage", "sidebutton"]
   }
 }

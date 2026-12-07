@@ -305,7 +305,7 @@ test('panel：三项必填，其余用默认值；panel 组件的入口只写在
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(r.manifest.panel, {
     page: 'panel.js', width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, slots: [],
+    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [],
   });
   assert.equal(r.manifest.page, undefined);
   assert.deepEqual(panelErrors(undefined), ['panel 组件要有 panel 字段']);
@@ -317,7 +317,7 @@ test('panel：三项必填，其余用默认值；panel 组件的入口只写在
 test('panel：写全的清单原样读出来，不认识的键不带出来；插槽名重复的只留一个；附着在手上时 glance 默认开', () => {
   const full = {
     page: 'dist/panel.js', width: 1400, height: 490, scale: 2, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6,
-    anchor: 'head', spawn: 'low', glance: true, keep: true, sound: true,
+    anchor: 'head', spawn: 'low', glance: true, keep: true, sound: true, focusable: false,
     slots: ['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton', 'layout'],
   };
   const r = parseManifest({ ...panelBase, panel: { ...full, unknown: 1, open: true, listed: 'no' } });
@@ -371,7 +371,7 @@ test('panel：scale 只能是 1、1.5、2；fps 要是 1–60 的整数；anchor
   for (const anchor of ['hand', 'World', '', 0, null]) assert.deepEqual(panelErrors({ ...panelMin, anchor }), ['panel.anchor 只能是 world / head / left / right'], String(anchor));
   for (const spawn of ['front', 'low', 'side']) assert.deepEqual(panelErrors({ ...panelMin, spawn }), []);
   for (const spawn of ['back', 'Front', 1, null]) assert.deepEqual(panelErrors({ ...panelMin, spawn }), ['panel.spawn 只能是 front / low / side'], String(spawn));
-  for (const key of ['glance', 'keep', 'sound']) {
+  for (const key of ['glance', 'keep', 'sound', 'focusable']) {
     assert.deepEqual(panelErrors({ ...panelMin, [key]: true }), []);
     assert.deepEqual(panelErrors({ ...panelMin, [key]: false }), []);
     for (const v of ['true', 1, null, 'yes']) assert.deepEqual(panelErrors({ ...panelMin, [key]: v }), [`panel.${key} 要是 true / false`], `${key} ${String(v)}`);

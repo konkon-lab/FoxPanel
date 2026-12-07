@@ -33,7 +33,7 @@ export type PageInputEvent =
   | { type: 'mouseWheel'; x: number; y: number; deltaX: number; deltaY: number }
   | { type: 'mouseLeave'; x: number; y: number };
 
-// 要建的一个面板窗口：页面宽高(CSS 像素)、纹理倍数(窗口方式下是 1)、出不出声
+// 要建的一个面板窗口：页面宽高(CSS 像素)、纹理倍数(窗口方式下是 1)、出不出声、窗口方式下能不能取得焦点
 export interface PanelWindowSpec {
   id: string;        // 面板 id
   name: Text;        // 面板的名字(窗口方式下作窗口标题)
@@ -42,6 +42,7 @@ export interface PanelWindowSpec {
   height: number;
   scale: number;
   sound: boolean;
+  focusable: boolean;
 }
 
 // 面板窗口发生的事
@@ -150,8 +151,8 @@ export function pageSize(info: PanelInfo, width: unknown, height: unknown): Page
   return w === null || h === null || w * h * info.scale * info.scale > PANEL_TEXELS_MAX ? null : { width: w, height: h };
 }
 
-// 建窗口时定下、之后改不了的部分：离屏窗口的纹理倍数、出不出声
-const buildOf = (spec: PanelSpec, mode: PanelMode): string => `${mode === 'frames' ? spec.info.scale : 1} ${spec.plan.sound}`;
+// 建窗口时定下、变了要重建窗口的部分：离屏方式的纹理倍数、窗口方式下能不能取得焦点、出不出声
+const buildOf = (spec: PanelSpec, mode: PanelMode): string => `${mode === 'frames' ? spec.info.scale : spec.plan.focusable} ${spec.plan.sound}`;
 
 // 一块面板的页面加载的全部组件 id：根组件、各插槽的部件、服务
 export function planIds(plan: PanelPlan): string[] {
@@ -308,7 +309,7 @@ export class PanelPages {
     };
     let win: PageWindow;
     try {
-      win = this.deps.createWindow({ id, name: info.name, mode, ...size, scale, sound: plan.sound }, {
+      win = this.deps.createWindow({ id, name: info.name, mode, ...size, scale, sound: plan.sound, focusable: plan.focusable }, {
         paint: frame => {
           const p = mine();
           if (p) this.frame(p, frame);
@@ -565,7 +566,7 @@ export class PanelPages {
   }
 
   // 组件变了：面板不在目录里的页面销毁并通知收帧方；计划变了的只重载那一页；清单里的页面宽高变了的回到清单的宽高；
-  // 纹理倍数或出不出声变了的重建窗口。面板目录变了时通知出去
+  // 纹理倍数(离屏方式)、能不能取得焦点(窗口方式)或出不出声变了的重建窗口。面板目录变了时通知出去
   sync(list: readonly PanelSpec[]): void {
     this.specs = new Map(list.map(s => [s.info.id, s]));
     for (const page of [...this.pages.values()]) {

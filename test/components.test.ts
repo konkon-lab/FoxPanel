@@ -743,7 +743,7 @@ test('面板的计划：根是 panel.page，地址带入口文件的修改时间
   assert.deepEqual(store.panelPlans(s), [{
     kind: 'panel', id: 'a.clock', size: { width: 480, height: 200 },
     root: { id: 'a.clock', kind: 'panel', name: 'a.clock', icon: 'fox://component/a.clock/icon.svg', config: { h24: false }, url: 'fox://component/a.clock/panel.js?t=1700000' },
-    parts: {}, services: [], remotes: [], skin: 'fox://component/a.skin/skin.css?t=1800000', sound: true, preview: false,
+    parts: {}, services: [], remotes: [], skin: 'fox://component/a.skin/skin.css?t=1800000', sound: true, focusable: true, preview: false,
   }]);
   // 入口文件变了：地址跟着变，整份计划(页面的重载签名)就不一样
   const before = JSON.stringify(store.panelPlans(s));
