@@ -35,15 +35,22 @@ const overlayService: OverlayService = {
     const layer = document.createElement('div');
     layer.className = 'fox-layer';
     const area = options.cover ? rootEl.querySelector<HTMLElement>(`[data-region="${options.cover}"]`) : null;
+    let observer: ResizeObserver | undefined;
     if (area) {
-      const r = area.getBoundingClientRect();
-      Object.assign(layer.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      const place = (): void => {
+        const r = area.getBoundingClientRect();
+        Object.assign(layer.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      };
+      place();
+      observer = new ResizeObserver(place);
+      observer.observe(area);
     }
     let cleanup: (() => void) | void;
     let closed = false;
     const close = (): void => {
       if (closed) return;
       closed = true;
+      observer?.disconnect();
       cleanup?.();
       layer.remove();
     };
