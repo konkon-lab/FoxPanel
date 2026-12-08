@@ -1,30 +1,38 @@
-// TSF 输入上下文：在一个屏幕外的窗口里激活一种输入法，按键直接交给 TSF 的按键管理器，
+// TSF 输入上下文：在一个屏幕外的窗口里激活一种输入法，按键当成真实的按键发给占着前台的这个窗口(keystroke.ts)，
 // 输入串和上屏文字从输入法写进文档的结果里读，候选从输入法交出的候选列表里读(输入法不画自己的候选窗)。
 
 import koffi from 'koffi';
 import type { CandidateItem } from '@konkon-lab/foxpanel-sdk';
-import { apartment, check, ComCallbacks, guid, instance, method, query, release, type Pointer } from './com.ts';
-import type { SystemProfile } from './methods.ts';
-import { InputWindow, keyData } from './input-window.ts';
+import { apartment, check, ComCallbacks, guid, guidText, instance, method, query, release, type Pointer } from './com.ts';
+import { strike, type KeyEvent } from './keystroke.ts';
+import type { SystemInput, SystemProfile } from './methods.ts';
+import { InputWindow, modifierHeld } from './input-window.ts';
 
 const THREAD = guid('529a9e6b-6587-4f23-ab9e-9c7d683e3c50');
 const THREAD_EX = guid('3e90ade3-7594-4cb0-bb58-69628f5f458c');
-const KEYSTROKES = guid('aa80e7f0-2021-11d2-93e0-0060b067b86e');
+const KEY_TRACE = guid('1cd4c13b-1c36-4191-a70a-7f3e611f367d');
 const PROFILES = guid('33c53a50-f456-4884-b049-85fd643ecfed');
 const PROFILE_MANAGER = guid('71c6e74c-0f28-11d8-a82a-00065b84435c');
+const INPUT_PROFILES = guid('1f02b6c5-7842-4ee6-8a0b-9a24183a95ca');
 const KEYBOARD_TIP = guid('34745c63-b2f0-4784-8b67-5e12c8701a31');
 const SOURCE = guid('4ea48a35-60ae-446f-8fd6-e6a8d82459f7');
 const UI_MANAGER = guid('ea1ea135-19df-11d7-a6d2-00065b84435c');
 const UI_SINK = guid('ea1ea136-19df-11d7-a6d2-00065b84435c');
 const CANDIDATES = guid('ea1ea138-19df-11d7-a6d2-00065b84435c');
 const COMPARTMENT_MANAGER = guid('7dcf57ac-18ad-438b-824d-979bffb74b7c');
+const CONVERSION_MODE = guid('ccf05dd8-4a87-11d7-a6e2-00065b84435c');
 const TRANSITORY = guid('8be347f5-c7a0-11d7-b408-00065b84435c');
 const TRANSITORY_SINK = guid('a615096f-1c57-4813-8a15-55ee6e5a839c');
 const OWNER = guid('aa80e80c-2021-11d2-93e0-0060b067b86e');
 const COMPOSITION_SINK = guid('5f20aa40-b57a-4f34-96ab-3576f377cc79');
 const RANGE_ACP = guid('057a6296-029b-4154-b79a-0d461d4ea94c');
 const FREE_BSTR = koffi.load('oleaut32.dll').func('void SysFreeString(void *value)');
+const LOCALE_NAME = koffi.load('kernel32.dll').func('int LCIDToLocaleName(uint32_t locale, void *name, int size, uint32_t flags)');
 const E_NOTIMPL = -2147467263;
+const PROFILE_BYTES = 88;        // TF_INPUTPROCESSORPROFILE 的大小，Windows x64
+const PROFILES_MAX = 512;        // 枚举输入法档案最多读多少个
+const LOCALE_CHARS = 85;         // 区域名最多多少个 UTF-16 字符(LOCALE_NAME_MAX_LENGTH)
+const READY_WAIT_MS = 150;       // 取得焦点后等输入法接上这个上下文，最多等多久(毫秒)
 
 // 输入法这一刻的状态：candidates 是它当前这一页的候选(index 是页内序号)，commit 是上次读之后上屏的文字
 export interface InputSnapshot {
@@ -34,18 +42,52 @@ export interface InputSnapshot {
   commit: string;
 }
 
-// 这种输入法能用：用户在 Windows 里启用着它，并且它把候选交给程序(不自己画候选窗)
-export function profileUsable(profile: SystemProfile): boolean {
+// 语言标识所属的区域名(如 zh-CN)；系统不认识时是空串
+function localeOf(language: number): string {
+  const name = Buffer.alloc(LOCALE_CHARS * 2);
+  const chars = LOCALE_NAME(language, name, LOCALE_CHARS, 0) as number;
+  return chars > 0 ? name.toString('utf16le', 0, (chars - 1) * 2) : '';
+}
+
+// 系统里能用的输入法，按系统给的顺序：用户在 Windows 里启用着的键盘输入法，并且它把候选交给程序(不自己画候选窗)。
+// 名字是系统登记的那个；名字或区域名取不到的不要
+export function usableInputs(): SystemInput[] {
   const uninit = apartment();
   let manager = 0n;
+  let names = 0n;
+  let list = 0n;
   try {
     manager = instance(PROFILES, PROFILE_MANAGER);
-    const data = Buffer.alloc(88); // TF_INPUTPROCESSORPROFILE，Windows x64
-    const code = method(manager, 5, ['uint32_t', 'uint16_t', 'void *', 'void *', 'void *', 'void *'],
-      1, profile.language, guid(profile.service), guid(profile.profile), null, data);
-    // dwCaps 的 TF_IPP_CAPS_UIELEMENTENABLED，dwFlags 的 TF_IPP_FLAG_ENABLED
-    return code === 0 && (data.readUInt32LE(64) & 4) !== 0 && (data.readUInt32LE(80) & 2) !== 0;
+    names = query(manager, INPUT_PROFILES);
+    if (!names) throw new Error('TSF 缺少 COM 接口 ITfInputProcessorProfiles');
+    const out = Buffer.alloc(8);
+    check(method(manager, 6, ['uint16_t', 'void *'], 0, out), 'ITfInputProcessorProfileMgr::EnumProfiles');
+    list = out.readBigUInt64LE();
+    const inputs: SystemInput[] = [];
+    const item = Buffer.alloc(PROFILE_BYTES);
+    const fetched = Buffer.alloc(4);
+    for (let i = 0; i < PROFILES_MAX; i++) {
+      if (method(list, 4, ['uint32_t', 'void *', 'void *'], 1, item, fetched) !== 0 || fetched.readUInt32LE() !== 1) break;
+      // dwProfileType 为 TF_PROFILETYPE_INPUTPROCESSOR，catid 是键盘类，dwCaps 有 TF_IPP_CAPS_UIELEMENTENABLED，dwFlags 有 TF_IPP_FLAG_ENABLED
+      const usable = item.readUInt32LE(0) === 1 && item.subarray(40, 56).equals(KEYBOARD_TIP)
+        && (item.readUInt32LE(64) & 4) !== 0 && (item.readUInt32LE(80) & 2) !== 0;
+      if (!usable) continue;
+      const language = item.readUInt16LE(4);
+      const service = item.subarray(8, 24);
+      const profile = item.subarray(24, 40);
+      const text = Buffer.alloc(8);
+      if (method(names, 12, ['void *', 'uint16_t', 'void *', 'void *'], service, language, profile, text) !== 0) continue;
+      const bstr = text.readBigUInt64LE();
+      if (!bstr) continue;
+      let name = '';
+      try { name = koffi.decode.string16(bstr).trim(); } finally { FREE_BSTR(bstr); }
+      const locale = localeOf(language);
+      if (name && locale) inputs.push({ profile: { language, service: guidText(service), profile: guidText(profile) }, name, locale });
+    }
+    return inputs;
   } finally {
+    release(list);
+    release(names);
     release(manager);
     uninit();
   }
@@ -138,10 +180,12 @@ export class TsfInput {
   private readonly owner = new ComCallbacks();
   private readonly ui = new ComCallbacks();
   private readonly result = new ComCallbacks();
+  private readonly trace = new ComCallbacks();
   private readonly window: InputWindow;
   private readonly thread: Pointer;
   private readonly document: Pointer;
-  private readonly keys: Pointer;
+  private readonly mode: Pointer;             // 线程的转换模式(compartment)
+  private readonly events: KeyEvent[] = [];   // 发出的键经过的各处，press 等的时候取走
   private readonly language: number;   // 输入法档案：语言标识、文本服务的 CLSID、档案的 GUID
   private readonly service: Buffer;
   private readonly profile: Buffer;
@@ -152,19 +196,20 @@ export class TsfInput {
 
   constructor(profile: SystemProfile) {
     const uninit = apartment();
-    this.shutdown.push(() => { this.owner.close(); this.ui.close(); this.result.close(); });
+    this.shutdown.push(() => { this.owner.close(); this.ui.close(); this.result.close(); this.trace.close(); });
     this.shutdown.push(uninit);
     try {
       const window = this.window = new InputWindow();
       this.shutdown.push(() => window.close());
       const thread = this.thread = this.keep(instance(THREAD, THREAD_EX));
       this.installUi(thread);
+      this.installTrace(thread);
       const client = Buffer.alloc(4);
       check(method(thread, 14, ['void *', 'uint32_t'], client, 4), 'ITfThreadMgrEx::ActivateEx');
       this.shutdown.push(() => { method(thread, 4, []); });
       const document = this.document = this.keep(pointer(thread, 5, [], [], 'ITfThreadMgr::CreateDocumentMgr'));
       this.installDocument(document, client.readUInt32LE());
-      this.keys = this.require(thread, KEYSTROKES);
+      this.mode = this.keep(pointer(this.require(thread, COMPARTMENT_MANAGER), 3, ['void *'], [CONVERSION_MODE], 'ITfCompartmentMgr::GetCompartment'));
       this.language = profile.language;
       this.service = guid(profile.service);
       this.profile = guid(profile.profile);
@@ -239,6 +284,20 @@ export class TsfInput {
     this.shutdown.push(() => this.unadvise(entry));
   }
 
+  // 按键跟踪：这个线程取出一个键时 TSF 在输入法处理之前报一次按下、一次抬起
+  private installTrace(thread: Pointer): void {
+    const seen = (up: boolean) => (_self: Pointer, key: Pointer): number => {
+      this.events.push({ at: 'input', up, key: Number(key) });
+      return 0;
+    };
+    const sink = this.trace.interface(KEY_TRACE, [
+      [['uintptr_t', 'intptr_t'], seen(false)],
+      [['uintptr_t', 'intptr_t'], seen(true)],
+    ]);
+    const entry = this.advise(this.require(thread, SOURCE), KEY_TRACE, sink);
+    this.shutdown.push(() => this.unadvise(entry));
+  }
+
   private installDocument(document: Pointer, client: number): void {
     const rect = Buffer.alloc(16);
     rect.writeInt32LE(1, 8);
@@ -301,7 +360,7 @@ export class TsfInput {
   }
 
   private get chosenProfile(): boolean {
-    const data = Buffer.alloc(88);
+    const data = Buffer.alloc(PROFILE_BYTES);
     if (method(this.profiles, 10, ['void *', 'void *'], KEYBOARD_TIP, data) !== 0) return false;
     return data.subarray(8, 24).equals(this.service) && data.subarray(24, 40).equals(this.profile);
   }
@@ -322,22 +381,34 @@ export class TsfInput {
     release(previous.readBigUInt64LE());
     check(method(this.thread, 8, ['void *'], this.document), 'ITfThreadMgr::SetFocus');
     if (!this.chosenProfile) throw new Error('Windows 未激活所选输入法');
+    this.settle();
     return true;
   }
 
-  press(key: number): boolean {
-    if (!this.focused) return false;
-    let handled = false;
-    for (const up of [false, true]) {
-      const types = ['uintptr_t', 'intptr_t', 'void *'];
-      const eaten = Buffer.alloc(4);
-      const args = [key, keyData(key, up), eaten];
-      check(method(this.keys, up ? 7 : 6, types, ...args), 'ITfKeystrokeMgr::TestKey');
-      if (!eaten.readInt32LE()) continue;
-      check(method(this.keys, up ? 9 : 8, types, ...args), 'ITfKeystrokeMgr::Key');
-      if (!up) handled = eaten.readInt32LE() !== 0;
+  // 等输入法接上这个上下文：逻辑在进程外的输入法是过一会儿才接上的，接上时把转换模式写进线程，在那之前到的键它不吃。
+  // 不写这个值的输入法等满 READY_WAIT_MS
+  private settle(): void {
+    const value = Buffer.alloc(24); // VARIANT
+    for (const from = performance.now(); performance.now() - from < READY_WAIT_MS; this.window.wait(5)) {
+      this.window.pump();
+      if (method(this.mode, 4, ['void *'], value) === 0 && value.readUInt16LE() !== 0) return;
     }
-    return handled;
+  }
+
+  // 按一个键(虚拟键码)：输入法吃了为 true。键是真实的按键，返回时输入法已经处理完；没法确定它到了输入法时抛出
+  press(key: number): boolean {
+    this.events.length = 0;
+    return strike({
+      focused: () => this.focused,
+      held: modifierHeld,
+      send: (code, serial) => this.window.send(code, serial),
+      wait: ms => {
+        this.window.wait(ms);
+        this.window.pump(message => this.events.push({ at: 'window', ...message }));
+        return this.events.splice(0);
+      },
+      now: () => performance.now(),
+    }, key);
   }
 
   read(): InputSnapshot {
@@ -345,14 +416,19 @@ export class TsfInput {
     this.owner.check();
     this.ui.check();
     this.result.check();
+    this.trace.check();
     const snapshot = { ...this.data };
     this.data.commit = '';
     return snapshot;
   }
 
+  // 清掉输入法里的输入串：占着前台时按 Esc
   cancel(): void {
-    if (this.focused && (this.data.composition || this.data.candidates.length)) this.press(0x1b);
-    this.data = this.empty();
+    try {
+      if (this.focused && (this.data.composition || this.data.candidates.length)) this.press(0x1b);
+    } finally {
+      this.data = this.empty();
+    }
   }
 
   reset(): void {

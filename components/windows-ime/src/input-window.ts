@@ -19,9 +19,26 @@ const peek = user.func('int PeekMessageW(void *message, void *window, uint32_t m
 const translate = user.func('int TranslateMessage(const void *message)');
 const dispatch = user.func('intptr_t DispatchMessageW(const void *message)');
 const scanCode = user.func('uint32_t MapVirtualKeyW(uint32_t key, uint32_t mapType)');
+const waitInput = user.func('uint32_t MsgWaitForMultipleObjects(uint32_t count, void *handles, int all, uint32_t ms, uint32_t mask)');
+const extraInfo = user.func('intptr_t GetMessageExtraInfo()');
 const INPUT_BYTES = 40;
 const FOCUS_RETRY_MS = 1000; // 前台请求失败后再次尝试 Alt 的最短间隔(毫秒)
+const MODIFIERS = [0x10, 0x11, 0x12, 0x5b, 0x5c];   // Shift、Ctrl、Alt、左右 Win 的虚拟键码
+// 键盘上和小键盘重码的键：Page Up / Page Down、End、Home、方向键、Insert、Delete，发的时候要带扩展键标志
+const EXTENDED = new Set([0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2d, 0x2e]);
 let denied: { window: Pointer; until: number } | undefined;
+
+// 到了窗口的一条键盘消息：serial 是发这个键时带的序号，不是这里发的键为 0
+export interface KeyMessage {
+  up: boolean;
+  key: number;      // 虚拟键码
+  serial: number;
+}
+
+// 实体键盘的 Shift、Ctrl、Alt、Win 有按着的
+export function modifierHeld(): boolean {
+  return MODIFIERS.some(key => ((keyState(key) as number) & 0x8000) !== 0);
+}
 
 export const clickState: ClickState = {
   foreground: () => foreground() as Pointer | null,
@@ -94,20 +111,41 @@ export class InputWindow {
     if (previous && foreground() === this.handle && validWindow(previous)) setForeground(previous);
   }
 
-  pump(): void {
+  // 处理这个线程收到的窗口消息；其中的键盘消息(按下、抬起)交给 seen
+  pump(seen?: (message: KeyMessage) => void): void {
     for (let i = 0; i < 64 && peek(this.message, null, 0, 0, 1); i++) {
+      const id = this.message.readUInt32LE(8);
+      // WM_KEYDOWN、WM_KEYUP、WM_SYSKEYDOWN、WM_SYSKEYUP
+      if (seen && (id === 0x100 || id === 0x101 || id === 0x104 || id === 0x105)) {
+        seen({ up: (id & 1) === 1, key: Number(this.message.readBigUInt64LE(16)), serial: Number(extraInfo() as number | bigint) });
+      }
       translate(this.message);
       dispatch(this.message);
     }
+  }
+
+  // 等这个线程有新的消息，最多 ms 毫秒
+  wait(ms: number): void {
+    waitInput(0, null, 0, Math.max(0, Math.ceil(ms)), 0x04ff); // QS_ALLINPUT
+  }
+
+  // 往系统的输入队列里发一个键的按下和抬起，带上序号；返回进了队列的事件数(都进了是 2)。
+  // 键到哪个窗口由系统按那一刻的前台定
+  send(key: number, serial: number): number {
+    const inputs = Buffer.alloc(INPUT_BYTES * 2);
+    const flags = EXTENDED.has(key) ? 1 : 0; // KEYEVENTF_EXTENDEDKEY
+    for (const offset of [0, INPUT_BYTES]) {
+      inputs.writeUInt32LE(1, offset); // INPUT_KEYBOARD
+      inputs.writeUInt16LE(key, offset + 8);
+      inputs.writeUInt16LE(scanCode(key, 0) as number, offset + 10);
+      inputs.writeUInt32LE(flags | (offset ? 2 : 0), offset + 12); // KEYEVENTF_KEYUP
+      inputs.writeBigUInt64LE(BigInt(serial), offset + 24);
+    }
+    return sendInput(2, inputs, INPUT_BYTES) as number;
   }
 
   close(): void {
     this.restore();
     destroy(this.handle);
   }
-}
-
-export function keyData(key: number, up: boolean): number {
-  const scan = scanCode(key, 4) as number;
-  return (1 | ((scan & 0xff) << 16) | (scan > 0xff ? 1 << 24 : 0) | (up ? 0xc0000000 : 0)) >>> 0;
 }

@@ -1,14 +1,39 @@
 {
   "id": "yanuo.windows-ime",
   "name": { "zh-Hans": "Windows 输入法", "zh-Hant": "Windows 輸入法", "ja": "Windows 入力方式", "en": "Windows input method", "ko": "Windows 입력기" },
-  "description": { "zh-Hans": "在键盘面板使用 Windows 中已安装的输入法", "zh-Hant": "在鍵盤面板使用 Windows 中已安裝的輸入法", "ja": "キーボードパネルでインストール済みの Windows IME を使います", "en": "Use an installed Windows input method on the keyboard panel", "ko": "키보드 패널에서 설치된 Windows 입력기를 사용합니다" },
+  "description": { "zh-Hans": "在键盘面板使用 Windows 中已启用的输入法", "zh-Hant": "在鍵盤面板使用 Windows 中已啟用的輸入法", "ja": "キーボードパネルで Windows の有効な IME を使います", "en": "Use the input methods enabled in Windows on the keyboard panel", "ko": "키보드 패널에서 Windows에 사용 설정된 입력기를 사용합니다" },
   "author": "yanuo",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "license": "MIT",
   "enabled": false,
   "process": "own",
   "provides": ["keyboard-engine"],
   "requires": ["full-keys"],
   "uses": ["keyboard"],
-  "main": "main.js"
+  "main": "main.js",
+  "config": {
+    "type": "object",
+    "dict": {
+      "unlisted": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "列出未经验证的输入法",
+            "zh-Hant": "列出未經驗證的輸入法",
+            "ja": "未検証の IME も表示",
+            "en": "List unverified input methods",
+            "ko": "검증되지 않은 입력기도 표시"
+          },
+          "hint": {
+            "zh-Hans": "已验证的输入法：搜狗拼音、微软拼音。其余输入法按通用键位处理(数字键选词，Page Up / Page Down 翻页)，不保证可用",
+            "zh-Hant": "已驗證的輸入法：搜狗拼音、微軟拼音。其餘輸入法按通用鍵位處理(數字鍵選字，Page Up / Page Down 翻頁)，不保證可用",
+            "ja": "検証済みの IME：Sogou ピンイン、Microsoft ピンイン。その他の IME は汎用のキー割り当て(数字キーで候補選択、Page Up / Page Down でページ送り)で動作し、動作は保証されません",
+            "en": "Verified input methods: Sogou Pinyin, Microsoft Pinyin. Others use generic keys (number keys select a candidate, Page Up / Page Down turn pages) and are not guaranteed to work",
+            "ko": "검증된 입력기: Sogou 병음, Microsoft 병음. 그 밖의 입력기는 일반 키 배치(숫자 키로 후보 선택, Page Up / Page Down으로 페이지 넘김)로 동작하며 동작을 보장하지 않습니다"
+          },
+          "default": false
+        }
+      }
+    }
+  }
 }

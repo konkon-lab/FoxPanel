@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { CandidateSlice } from '@konkon-lab/foxpanel-sdk';
 import { candidateRange } from '../components/_shared/keyboard-engine.ts';
 import { CandidatePages } from '../components/windows-ime/src/candidates.ts';
-import { METHODS } from '../components/windows-ime/src/methods.ts';
+import { GENERIC, langOf, resolveMethods, VERIFIED, type SystemInput } from '../components/windows-ime/src/methods.ts';
 import type { InputSnapshot } from '../components/windows-ime/src/tsf.ts';
 
 // 一批四页，Page Up / Page Down 翻页，页内第 n 个候选按 49 + n 这个键
@@ -159,14 +159,53 @@ test('续取候选的参数：个数可以不写，超过上限的按上限；�
   for (const after of [-1, 1.5, undefined, null, '1']) assert.equal(candidateRange(after, 1), null);
 });
 
-test('输入法表：id 不重复、合语言 id 的写法，档案是 GUID，选词键和翻页键都有', () => {
-  assert.equal(new Set(METHODS.map(m => m.id)).size, METHODS.length);
+// 系统里的一种输入法
+const systemInput = (name: string, locale: string, language: number, service: string, profile: string): SystemInput => ({ name, locale, profile: { language, service, profile } });
+const SOGOU = systemInput('搜狗拼音输入法', 'zh-CN', 0x0804, 'E7EA138E-69F8-11D7-A6EA-00065B844310', 'e7ea138f-69f8-11d7-a6ea-00065b844311');
+const MS_PINYIN = systemInput('微软拼音', 'zh-CN', 0x0804, '81d4e9c9-1d3b-41bc-9e6c-4b40bf79e35e', 'fa550b04-5ad7-411f-a5ac-ca038ec515d7');
+const MS_JA = systemInput('微软输入法', 'ja-JP', 0x0411, '03b5835f-f03c-411b-9ce2-aa23e1171e36', 'a76c93d9-5523-4e90-aafa-4db112f9ac76');
+const MS_KO = systemInput('微软输入法', 'ko-KR', 0x0412, 'a028ae76-01b1-46c2-99c4-acd9858ae02f', 'b5fe1f02-d5f2-4445-9c03-c568f23c99a1');
+const INPUT_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+test('名单：id 不重复、合语言 id 的写法，档案是 GUID；写了的键位是完整的', () => {
+  assert.equal(new Set(VERIFIED.map(v => v.id)).size, VERIFIED.length);
   const guid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-  for (const m of METHODS) {
-    assert.match(m.id, /^[a-z0-9][a-z0-9_-]{0,31}$/);
-    assert.ok(m.name && m.short && m.lang);
-    assert.match(m.profile.service, guid);
-    assert.match(m.profile.profile, guid);
-    assert.ok(m.pagesPerBatch >= 1 && m.selectKeys.length > 0 && m.pageKeys.length === 2);
+  for (const v of VERIFIED) {
+    assert.match(v.id, INPUT_ID);
+    assert.match(v.service, guid);
+    assert.match(v.profile, guid);
+    assert.ok(v.pagesPerBatch === undefined || v.pagesPerBatch >= 1);
+    assert.ok(v.selectKeys === undefined || v.selectKeys.length > 0);
   }
+  assert.ok(GENERIC.pagesPerBatch === 1 && GENERIC.selectKeys.length === 10 && GENERIC.pageKeys.length === 2);
+});
+
+test('系统里的输入法列给键盘：名单里的用名单的 id 和键位，名单外的用通用键位；名字用系统的，语言键上的字取名字的第一个字', () => {
+  const methods = resolveMethods([SOGOU, MS_PINYIN, MS_JA], true);
+  assert.deepEqual(methods.map(m => [m.verified ? m.id : 'hash', m.name, m.short, m.lang, m.verified, m.pagesPerBatch]), [
+    ['sogou', '搜狗拼音输入法', '搜', 'zh-Hans', true, 4],
+    ['mspinyin', '微软拼音', '微', 'zh-Hans', true, 1],
+    ['hash', '微软输入法', '微', 'ja-JP', false, 1],
+  ]);
+  const [sogou, pinyin, japanese] = methods;
+  assert.ok(sogou && pinyin && japanese);
+  // 名单里没写的键位用通用的；档案原样带着(大小写不同也对得上名单)
+  assert.deepEqual([sogou.selectKeys, sogou.pageKeys, pinyin.selectKeys, japanese.selectKeys, japanese.pageKeys],
+    [GENERIC.selectKeys, GENERIC.pageKeys, GENERIC.selectKeys, GENERIC.selectKeys, GENERIC.pageKeys]);
+  assert.equal(sogou.profile, SOGOU.profile);
+  // 名单外的语言 id：合写法，同一种输入法每次一样，不同的输入法不一样
+  assert.match(japanese.id, INPUT_ID);
+  assert.equal(japanese.id.length, 32);
+  assert.equal(resolveMethods([MS_JA], true)[0]?.id, japanese.id);
+  assert.notEqual(resolveMethods([MS_KO], true)[0]?.id, japanese.id);
+});
+
+test('系统里的输入法列给键盘：设置关掉时只留名单里的；重名的带上区域名，文字语言按区域名定；重复的、没有名字的不要', () => {
+  assert.deepEqual(resolveMethods([MS_PINYIN, SOGOU, MS_JA], false).map(m => m.id), ['mspinyin', 'sogou']);
+  assert.deepEqual(resolveMethods([MS_KO, MS_JA], false), []);
+  assert.deepEqual(resolveMethods([MS_JA, SOGOU, MS_KO], true).map(m => [m.name, m.lang, m.short]), [
+    ['微软输入法 (ja-JP)', 'ja-JP', '微'], ['搜狗拼音输入法', 'zh-Hans', '搜'], ['微软输入法 (ko-KR)', 'ko-KR', '微'],
+  ]);
+  assert.deepEqual(resolveMethods([SOGOU, SOGOU, { ...MS_PINYIN, name: '' }], true).map(m => m.id), ['sogou']);
+  assert.deepEqual(['zh-CN', 'zh-SG', 'zh-TW', 'zh-HK', 'zh-MO', 'ja-JP', 'en-US'].map(langOf), ['zh-Hans', 'zh-Hans', 'zh-Hant', 'zh-Hant', 'zh-Hant', 'ja-JP', 'en-US']);
 });
