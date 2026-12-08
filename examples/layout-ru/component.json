@@ -1,6 +1,7 @@
 {
   "id": "yanuo.layout-ru",
   "kind": "layout",
+  "slot": "layout",
   "name": {
     "zh-Hans": "俄文键盘",
     "zh-Hant": "俄文鍵盤",

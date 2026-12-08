@@ -216,8 +216,8 @@ export interface PanelsCalls {
 // ---------- 页面组件 ----------
 
 // 组件自己的元素：面板的根组件拿到整个页面的根元素，部件拿到所在插槽里属于自己的子元素。
-// 插槽是根组件页面里带 data-slot 的元素，名字写在清单的 panel.slots 里；类别等于插槽名的部件组件(candidates / textfield / layout /
-// sidepage / sidebutton)由宿主挂进去。带 data-region 的元素是给弹层盖的区域
+// 插槽是根组件页面里带 data-slot 的元素，名字写在清单的 panel.slots 里；清单 slot 写了这个名字的部件组件
+// 由宿主挂进去(panel.slots 里写了 single 的插槽只挂选用的那一个)。带 data-region 的元素是给弹层盖的区域
 export interface SlotService {
   readonly el: HTMLElement;
   // 在 el 里渲染，返回卸载函数(调用 render 返回的清理函数并清空 el)；放在 ctx.effect 里，组件卸载时自动调用：

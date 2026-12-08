@@ -1,6 +1,7 @@
 {
   "id": "yanuo.side-phrases",
   "kind": "sidepage",
+  "slot": "sidepage",
   "name": {
     "zh-Hans": "常用语",
     "zh-Hant": "常用語",

@@ -1,6 +1,7 @@
 {
   "id": "yanuo.layout-d68",
   "kind": "layout",
+  "slot": "layout",
   "name": {
     "zh-Hans": "D68 键盘",
     "zh-Hant": "D68 鍵盤",

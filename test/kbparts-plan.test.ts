@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { parseManifest, PART_KINDS, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 import type { ComponentSettings } from '../src/shared/types.ts';
 
 // 用仓库里预装组件和示例组件的清单查：键盘面板里用 kb 的组件，清单里都写了要远程服务 keyboard(kb 由输入法组件的页面部分提供)；
@@ -64,7 +64,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   for (const [id, dir] of preinstalled) {
     const m = manifestIn(dir);
     // 面板页面加载的是各部件和服务组件的页面代码；输入法自己是提供 kb 的
-    if ((!PART_KINDS.has(m.kind) && m.kind !== 'service' && m.kind !== 'panel') || (!m.page && !m.panel) || id === IME) continue;
+    if ((m.slot === undefined && m.kind !== 'service' && m.kind !== 'panel') || (!m.page && !m.panel) || id === IME) continue;
     if (!usesKb(path.join(dir, 'src'))) continue;
     using.push(id);
     assert.ok(m.requires?.includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
@@ -124,7 +124,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
     sidepage: ['yanuo.side-quick', 'yanuo.side-numpad', 'yanuo.side-symbols', 'yanuo.side-phrases'],
     sidebutton: ['yanuo.button-paste', 'yanuo.button-theme'],
   });
-  // 部件的类别就是插槽名；预装的 D68 没有页面代码，带着数据、由 keys 画，别的部件(九宫格键盘自己画键)都有入口
+  // 预装的部件类别和它挂进的插槽同名；预装的 D68 没有页面代码，带着数据、由 keys 画，别的部件(九宫格键盘自己画键)都有入口
   for (const [slot, list] of Object.entries(plan.parts)) {
     for (const c of list) {
       assert.equal(c.kind, slot, c.id);

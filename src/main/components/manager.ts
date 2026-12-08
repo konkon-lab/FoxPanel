@@ -14,7 +14,7 @@ import { Market } from './market.ts';
 import { PACKAGE_NAME } from '../../shared/market.ts';
 import { SecretStore } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
-import { SINGLE_KINDS, type Manifest } from '../../shared/manifest.ts';
+import type { Manifest } from '../../shared/manifest.ts';
 import { verifyUser } from '../desktop.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
 import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentFeature, type ComponentRow, type Log, type SecretReveal, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentSettings, type HostStatus, type NpmOp } from '../../shared/types.ts';
@@ -277,7 +277,7 @@ export class ComponentManager {
   // 装上一个组件(已重新扫描)之后：排到最后；新装的只能开一个的类别或清单写了不开的先关着
   private installed(m: Manifest, fresh: boolean): void {
     const s = this.deps.get();
-    const hold = fresh && (!m.enabled || SINGLE_KINDS.has(m.kind));
+    const hold = fresh && (!m.enabled || this.store.singleOf(m) !== null);
     this.deps.save({
       ...s, order: s.order.includes(m.id) ? s.order : [...s.order, m.id],
       off: hold && !s.off.includes(m.id) ? [...s.off, m.id] : s.off,

@@ -242,7 +242,7 @@ export default {
       const langs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
       const installed = langs.map(c => ({ dir: c.dir, manifest: c.manifest }));
       const active = langs.filter(c => c.active).map(c => c.id);
-      const offers = next.components.filter(c => c.kind === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.manifest.provides ?? [] }));
+      const offers = next.components.filter(c => c.manifest.slot === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.manifest.provides ?? [] }));
       const targets = outputsIn(next.components).map(c => [c.id, c.name, c.on]);
       const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine')).map(c => [c.id, c.manifest.requires ?? []] as const);
       const sig = JSON.stringify([next.locale, targets, installed, active, offers, engines]);

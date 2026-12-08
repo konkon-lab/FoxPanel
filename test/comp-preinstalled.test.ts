@@ -13,7 +13,7 @@ const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.'
 function bundle(dir: string, id: string, version = '1.0.0', pkg: Record<string, unknown> = {}): void {
   const at = path.join(dir, id);
   fs.mkdirSync(at, { recursive: true });
-  fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify({ id, kind: 'sidepage', name: id, version, author: 'test', license: 'MIT', page: 'page.js' }));
+  fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify({ id, kind: 'sidepage', slot: 'sidepage', name: id, version, author: 'test', license: 'MIT', page: 'page.js' }));
   fs.writeFileSync(path.join(at, 'page.js'), `// ${id} ${version}`);
   fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name: pkgName(id), version, ...pkg }));
 }

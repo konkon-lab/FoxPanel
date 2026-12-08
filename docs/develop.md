@@ -152,16 +152,17 @@ export default {
 - **VR 里只有指、点、按住拖**：没有右键、没有滚轮、没有键盘焦点、没有原生的下拉框，要弹出来的东西用 `ctx.overlay.open` 画(插件写 `inject: ['overlay']`)。内容比区域大时把区域的 `overflow` 设成 `auto`：宿主让它能按住拖动来滚(见 [面板页面](panel-page.md#拖动滚动))；放在能滚动的区域里的按钮监听 `click`，不要监听 `mousedown`(拖动过的那一次按下宿主只拦得住 `click`)。要用键盘面板的输入框：清单写 `uses: ["keyboard"]`，用 `ctx.relay.use('keyboard')` 读输入状态、往输入框插字(`tell('insert', 文字)`)。
 - **只够得着声明了的东西**：别的组件的数据、总线频道读写不了；远程服务要在清单的 `requires` 或 `uses` 里写了才能用。
 
-想让面板里能挂别人的部件，在清单的 `panel.slots` 里写插槽名，在根组件画的内容里放 `data-slot="<插槽名>"` 的元素，用 `ctx.panel.parts(插槽名)` 知道挂了哪些(见 [面板页面](panel-page.md#插槽和部件))。预装的键盘面板就是这样的一块面板，源码在 `components/shell-classic`。
+想让面板里能挂别人的部件，在清单的 `panel.slots` 里写插槽名(`"slots": { "widgets": {} }`，名字自己起；只放一个部件的插槽写 `{ "single": true }`)，在根组件画的内容里放 `data-slot="<插槽名>"` 的元素，用 `ctx.panel.parts(插槽名)` 知道挂了哪些(见 [面板页面](panel-page.md#插槽和部件))。预装的键盘面板就是这样的一块面板，源码在 `components/shell-classic`。
 
 ## 三、面板里的部件：一个侧栏页
 
-部件的页面代码跑在它所在的那块面板的页面里。下面这个侧栏页挂进键盘面板的 `sidepage` 插槽。入口同样是默认导出 Cordis 插件的 ES 模块。
+部件的页面代码跑在它所在的那块面板的页面里，挂进哪个插槽由清单的 `slot` 写。下面这个侧栏页挂进键盘面板的 `sidepage` 插槽。入口同样是默认导出 Cordis 插件的 ES 模块。
 
 ```json
 {
   "id": "me.hello",
   "kind": "sidepage",
+  "slot": "sidepage",
   "name": "Hello",
   "version": "1.0.0",
   "author": "me",

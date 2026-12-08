@@ -45,7 +45,7 @@ function other(id: string, what: 'output' | 'dictation' | 'window', on = true): 
 
 // 一个在用(或关着)的布局组件：provides 是它提供的布局名
 function layout(id: string, provides: string[], active = true): AppInfo['components'][number] {
-  const manifest = manifestOf({ id, kind: 'layout', name: id, provides, page: 'page.js' });
+  const manifest = manifestOf({ id, kind: 'layout', slot: 'layout', name: id, provides, page: 'page.js' });
   return { id, kind: 'layout', name: manifest.name, dir: `/components/${id}`, manifest, on: active, active };
 }
 const KEYS = layout('test.keys', ['full-keys']);   // 语言默认依赖的全键盘布局
@@ -447,6 +447,11 @@ test('输入法组件：每种语言用清单 requires 里写的键盘布局—�
   // 排在前面的关了：用后面那个
   await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys'], false), KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.keys']]);
+  // 布局组件 = 清单 slot 是 layout 的：挂进别的插槽的 layout 类别组件不算，挂进 layout 插槽的服务组件算
+  const elsewhere = { ...layout('test.wide', ['full-keys']), manifest: manifestOf({ id: 'test.wide', kind: 'layout', slot: 'widgets', name: 'test.wide', provides: ['full-keys'], page: 'page.js' }) };
+  const drawn = manifestOf({ id: 'test.drawn', kind: 'service', slot: 'layout', name: 'test.drawn', provides: ['t9-keys'], page: 'page.js' });
+  await h.info([l.zh, nine, l.ko], undefined, { components: [elsewhere, KEYS, { ...layout('test.drawn', ['t9-keys']), kind: 'service', manifest: drawn }] });
+  assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.drawn'], ['test.ko', 'test.keys']]);
   assert.deepEqual(h.logs.filter(line => line.includes('skipped')), []);
 });
 

@@ -22,6 +22,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 {
   "id": "yanuo.layout-ru",
   "kind": "layout",
+  "slot": "layout",
   "name": { "zh-Hans": "俄文键盘", "en": "Russian keyboard" },
   "description": { "zh-Hans": "ЙЦУКЕН 布局" },
   "version": "1.0.0",
@@ -43,13 +44,14 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `author` `license` | 是 | |
 | `description` | | 说明，写法同 `name` |
 | `icon` | | 图标 svg(侧栏页的页签、组件页里显示)，用 `currentColor` 画线条 |
-| `page` | | 面板页面里的代码的入口(ES 模块，见「代码」)：部件和服务组件的页面部分。`panel` 组件不写它(入口写在 `panel.page`)，主窗口里的代码写在 `window` |
+| `page` | | 面板页面里的代码的入口(ES 模块，见「代码」)：部件和服务组件的页面部分，要和 `slot` 一起写(部件)，或清单有 `provides`(在面板页面里提供服务)。`panel` 组件不写它(入口写在 `panel.page`)，主窗口里的代码写在 `window` |
 | `media` | | 媒体页面入口(ES 模块)：跑在隐藏的媒体页面里，能播放音频、打开麦克风或摄像头；哪个类别都能写 |
 | `panel` | | 提供一块面板，见「面板」；`panel` 组件必须写，别的类别也能写 |
 | `window` | | 主窗口入口(ES 模块)，哪个类别都能写：登记主窗口的页面、给主窗口组件提供服务、往主窗口的插槽放内容(仪表盘卡片、组件详情里的一节) |
 | `main` | | 主进程入口(ES 模块，跑在组件进程里) |
 | `process` | | `main` 跑在哪个组件进程：`"own"` = 自己一个进程，不和别的组件共用；别的名字(小写字母、数字和 `-`)= 写了同一个名字的组件共用一个进程，互相能 `inject` 对方的服务对象；没写 = 共用的那个进程。要和 `main` 一起写(见 [组件进程](component-process.md)) |
-| `data` | | 没有页面代码的部件的数据(JSON 文件)，交给 `renderer` 写的服务来画；要和 `renderer` 一起写，不和 `page` 一起写。键盘布局的布局 JSON 写在这里 |
+| `slot` | | 部件挂进的插槽名(小写字母、数字和 `-`)：面板清单 `panel.slots` 里起的名字，和类别无关。写了的组件要有 `page` 或 `data`；`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 组件必须写 |
+| `data` | | 没有页面代码的部件的数据(JSON 文件)，交给 `renderer` 写的服务来画；要和 `slot`、`renderer` 一起写，不和 `page` 一起写。键盘布局的布局 JSON 写在这里 |
 | `renderer` | | 画 `data` 的服务名，要是清单 `requires` 里写了的；面板页面等这个服务，调它的 `mount(部件的上下文, 数据)`。预装的按键渲染是 `keys` |
 | `skin` | | 皮肤 css |
 | `contributes` | | 给服务的数据：`{ "<服务名>": 数据 }`，键是服务名(小写字母、数字和 `-`)。核心只转交，数据的格式由提供那个服务的组件校验。写在这里的服务名和 `requires` 里的一样算必需的：没有在用的组件提供时这个组件不加载。`lang` 组件必须写，语言的数据写在 `keyboard` 下(见「语言」；不合格的语言在输入法组件的日志里报出并跳过) |
@@ -69,18 +71,20 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | kind | 是什么 | 要有 | 同时开 |
 |---|---|---|---|
 | `panel` | 面板：一块 VR 里的网页面，入口是面板的根组件 | `panel` | 多个；各有各的页面 |
-| `candidates` | 候选栏 | `page` | 一个，也可以都不用 |
-| `textfield` | 输入框 | `page` | 一个，也可以都不用 |
-| `layout` | 键盘布局 | `page`，或 `data` 加 `renderer`；`provides` | 多个；键区显示当前语言用的那个 |
-| `sidepage` | 侧栏页 | `page` | 多个，可排序 |
-| `sidebutton` | 侧栏按钮 | `page` | 多个，可排序 |
-| `skin` | 皮肤 | `skin` | 一个，也可以都不用 |
+| `candidates` | 候选栏 | `slot`；`page`，或 `data` 加 `renderer` | 键盘面板的 `candidates` 插槽只放一个：选用的那一个，也可以都不用 |
+| `textfield` | 输入框 | `slot`；`page`，或 `data` 加 `renderer` | 键盘面板的 `textfield` 插槽只放一个：选用的那一个，也可以都不用 |
+| `layout` | 键盘布局 | `slot`；`page`，或 `data` 加 `renderer`；`provides` | 多个；键区显示当前语言用的那个 |
+| `sidepage` | 侧栏页 | `slot`；`page`，或 `data` 加 `renderer` | 多个，可排序 |
+| `sidebutton` | 侧栏按钮 | `slot`；`page`，或 `data` 加 `renderer` | 多个，可排序 |
+| `skin` | 皮肤 | `skin` | 选用的那一个，也可以都不用 |
 | `lang` | 语言 | `contributes` | 多个，可排序；可以全关(全关时直接打字母) |
 | `window` | 主窗口页面：侧栏入口和一整页(见 [主窗口](main-window.md)) | `window` | 多个，按顺序排 |
 | `service` | 服务：给声明 `requires` 的组件用。可以只有设置，在设置项上写 `expose` 交给使用方(比如阿里云的 API Key 和地址、DeepSeek 的 API Key)；也可以带代码，用 `ctx.provide` 提供服务对象：`main` 在组件进程(如 OSC、用量)，`page` 在用到它的面板页面(如按键渲染)，`window` 在主窗口 | `provides` | 多个 |
 
-- `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 是部件类别：类别名就是插槽名，挂进清单 `panel.slots` 里写了这个名字的面板。一个插槽名在几块在用的面板里都写了时，这类部件只装进组件顺序最前的那一块。
-- 没有页面代码的部件在清单里写 `data`(数据文件)和 `renderer`(画它的服务名，`requires` 里也要写)。只有布局 JSON 的布局组件由按键渲染组件来画：`"data": "layout.json"`、`"renderer": "keys"`、`"requires": ["keys"]`。校验报的错：`data 和 renderer 要一起写`；`data 是没有页面代码的部件的数据，不和 page 一起写`；`renderer 要是清单 requires 里写了的服务名`；`layout 组件要有 page 入口或 data 数据文件`。
+- `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 是部件类别，清单要写 `slot`：部件挂进清单 `panel.slots` 里写了这个插槽名的面板，和类别无关(预装的部件写的都是和类别同名的插槽，面板自己起名的插槽也一样能挂部件)。一个插槽名在几块在用的面板里都写了时，这类部件只装进组件顺序最前的那一块。
+- 同类里只用一个的组件是皮肤(清单有 `skin`)和挂进单选插槽的部件(面板在 `panel.slots` 里给那个插槽写了 `single`)：有选用记录时只有记录里的那个在用，它关着时这一类没有在用的；没有记录时开着的恰好一个就是它，不止一个时都不在用。和组件顺序无关(见 [组件管理](component-manager.md#开着的组件))。
+- 没有页面代码的部件在清单里写 `data`(数据文件)和 `renderer`(画它的服务名，`requires` 里也要写)。只有布局 JSON 的布局组件由按键渲染组件来画：`"data": "layout.json"`、`"renderer": "keys"`、`"requires": ["keys"]`。校验报的错：`data 和 renderer 要一起写`；`data 是没有页面代码的部件的数据，不和 page 一起写`；`renderer 要是清单 requires 里写了的服务名`。
+- `slot` 校验报的错：`slot 要是插槽名(小写字母、数字和 -)`；`<kind> 组件要写 slot`(五个部件类别)；`写了 slot 的组件要有 page 入口或 data 数据文件`；`data 要和 slot 一起写`；`page 要和 slot 一起写(部件)，或清单有 provides(面板页面里提供服务)`(`window` 组件写 `page` 报的是它自己的那一条)。
 - `contributes` 里写了的服务名和 `requires` 一样算必需的：组件列表的「必需服务」一栏、主窗口打开组件时连带打开的依赖都按两处合起来算。键不是服务名、或整个不是对象时报 `contributes 要是 { 服务名: 数据 }`；`lang` 组件没写时报 `lang 组件要有 contributes`。
 - **布局和语言**：布局组件在 `provides` 里写一个布局名，说的是它是哪一类键盘——预装的 D68 是全键盘 `full-keys`，预装的九宫格键盘是 `t9-keys`。语言组件在 `requires` 里写它用的那一类；外接输入引擎的组件(清单 `provides` 里有 `keyboard-engine`)也一样，它给的语言都用那一类。布局可以同时开几个：键区显示当前语言要的那个，切语言时跟着换；同一个名字有几个布局在用时，取组件顺序最前的(想换一个全键盘，就把它排到前面，或者关掉别的)。语言要的布局名没有在用的布局提供时，这种语言不算在用、不出现在语言列表里；语言的数据写在 `contributes` 的 `keyboard` 下，提供 `keyboard` 的输入法组件关着时语言组件同样不算在用；`requires` 里一个布局名都没写的语言不加载，输入法在运行日志里记一行错误。
 - 把面板显示出来的显示方是 `service` 组件：`provides` 里写 `panels`，见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)。
@@ -103,7 +107,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "keep": false,                 // 收起后页面不关(页面里的状态留着)
   "focusable": true,             // 桌面窗口可取得键盘焦点，设为 false 时仍可用鼠标操作
   "sound": false,                // 页面出声：按钮按下有按键音；false 时页面静音
-  "slots": []                    // 根组件有哪些插槽(名字)；默认没有，不加载任何部件
+  "slots": { "items": {}, "title": { "single": true } }   // 根组件有哪些插槽：{ 插槽名: {} }，只放一个部件的写 { "single": true }；默认没有，不加载任何部件
 }
 ```
 
@@ -122,7 +126,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `panel.minMeters ≤ panel.meters ≤ panel.maxMeters，都在 0.05–3 米` | 没写 `minMeters`、`maxMeters` 时范围是 0.1–2 米；默认宽度在这之外时范围放到默认宽度(`meters: 0.08` 不用另写 `minMeters`) |
 | `panel.anchor 只能是 world / head / left / right`、`panel.spawn 只能是 front / low / side` | |
 | `panel.glance 要是 true / false`(`keep`、`sound`、`focusable` 同) | |
-| `panel.slots 要是插槽名数组(小写字母、数字和 -)` | 重复的只留一个 |
+| `panel.slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，只放一个部件的插槽写 { "single": true }` | 值是对象，里面只认 `single`，只能写 `true` |
 
 - 核心按 `width`、`height`、`scale`、`fps`、`sound`、`slots` 创建页面。`focusable` 控制桌面窗口能否取得键盘焦点。摆放选项 `meters`、`minMeters`、`maxMeters`、`anchor`、`spawn`、`glance`、`keep` 由显示方处理。预装的 SteamVR 组件支持这些摆放选项，开发用的显示方把它们记进布局。见 [SteamVR 悬浮面板](steamvr.md#附着的面板)。
 - `anchor`、`glance` 是面板第一次进显示方的布局时的取值，之后以布局里记的为准(经远程服务 `panels` 的 `set` 改，`reset` 回清单的值)。`head` 的面板跟着头显走，`left` / `right` 的跟着那只手的手柄走、一开始锁着、那只手的射线点不到它(用另一只手指和点)；`glance` 为真时手垂着不显示，面板的正面转向眼睛才显示。附着的面板没摆过时在设备上的默认位置：头显前方 0.45 米、下方 0.25 米；手柄靠手腕、朝手背的一侧。手上的面板要小：宽度 0.3 米以内，页面也小、字要大(示例 [`examples/panel-wrist/`](../examples/panel-wrist))。

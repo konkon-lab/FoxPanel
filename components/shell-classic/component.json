@@ -17,6 +17,12 @@
     "keep": true,
     "sound": true,
     "focusable": false,
-    "slots": ["candidates", "textfield", "layout", "sidepage", "sidebutton"]
+    "slots": {
+      "candidates": { "single": true },
+      "textfield": { "single": true },
+      "layout": {},
+      "sidepage": {},
+      "sidebutton": {}
+    }
   }
 }

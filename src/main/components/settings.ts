@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultConfig, isComponentKind, needsOf, SINGLE_KINDS, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { defaultConfig, isComponentKind, needsOf, singleKey, singleSlots, SKIN_KEY, slotKey, type Manifest, type SettingDef } from '../../shared/manifest.ts';
 import { DEFAULT_MARKET, type ComponentGroup, type ComponentPatch, type ComponentSettings, type MarketSettings } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import type { Installed } from './store.ts';
@@ -270,20 +270,18 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       return { ...s, off: patch.on ? off : [...off, patch.id] };
     }
     case 'use': {
-      // 单选类别：开着，并排到同类其他组件前面
-      const c = find(patch.id);
-      if (!SINGLE_KINDS.has(c.manifest.kind)) throw new Error('这个类别可以同时开多个');
-      const same = new Set(all.filter(x => x.manifest.kind === c.manifest.kind).map(x => x.manifest.id));
-      const order = withAll(s.order, all).filter(x => x !== patch.id);
-      const at = order.findIndex(x => same.has(x));
-      order.splice(at < 0 ? order.length : at, 0, patch.id);
-      return { ...s, order, off: s.off.filter(x => x !== patch.id) };
+      // 同类里只用一个的组件(皮肤、单选插槽的部件)：记成选用的并打开
+      const key = singleKey(find(patch.id).manifest, singleSlots(all.map(x => x.manifest)));
+      if (key === null) throw new Error('这个组件可以和同类的同时开着');
+      return { ...s, chosen: chosenWith(s, key, patch.id), off: s.off.filter(x => x !== patch.id) };
     }
     case 'none': {
-      // 这一类都不用(只能开一个的类别)
-      if (!SINGLE_KINDS.has(patch.of)) throw new Error('这个类别可以单独开关');
-      const ids = all.filter(x => x.manifest.kind === patch.of).map(x => x.manifest.id);
-      return { ...s, off: [...s.off.filter(x => !ids.includes(x)), ...ids] };
+      // 这一类都不用：皮肤，或名字等于这个类别的单选插槽的部件，都关掉并去掉选用记录
+      const single = singleSlots(all.map(x => x.manifest));
+      const key = patch.of === 'skin' ? SKIN_KEY : single.has(patch.of) ? slotKey(patch.of) : null;
+      if (key === null) throw new Error('这个类别可以单独开关');
+      const ids = all.filter(x => singleKey(x.manifest, single) === key).map(x => x.manifest.id);
+      return { ...s, chosen: chosenWith(s, key, ''), off: [...s.off.filter(x => !ids.includes(x)), ...ids] };
     }
     case 'order': {
       // 同类组件的新顺序：按顺序填进这些组件在总顺序里占的位置
