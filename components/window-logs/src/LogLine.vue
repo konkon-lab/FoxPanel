@@ -18,7 +18,7 @@ function stamp(time: number): string {
   const d = new Date(time);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
-// 来源显示 id 的后半段(yanuo.tts-bailian → tts-bailian)，宿主是 host
+// 来源显示 id 的后半段(作者.名字 → 名字)，宿主是 host
 const short = (source: string): string => source.split('.').pop() || 'host';
 const gotoText = computed(() => t('log.goto', { name: short(props.line.source) }));
 

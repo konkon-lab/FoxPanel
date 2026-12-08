@@ -40,6 +40,11 @@ test('预装列表：components/ 下带清单的文件夹都在列表里，列�
   assert.deepEqual(listed.filter((id, i) => listed.indexOf(id) !== i), [], '预装列表里重复的 id');
 });
 
+test('预装列表的默认顺序：语言组件里拼音排最前(没选过语言时用第一个开着的)', () => {
+  const byId = new Map([...folders.values()].map(m => [m.id, m]));
+  assert.equal(listed.find(id => byId.get(id)?.kind === 'lang'), 'yanuo.lang-zh');
+});
+
 test('预装组件必需的服务：清单 requires 里的每个名字，预装组件里都有别的组件提供', () => {
   let checked = 0;
   for (const m of manifests) {

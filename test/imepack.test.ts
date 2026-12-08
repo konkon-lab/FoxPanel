@@ -11,12 +11,14 @@ import { jamoOf } from '../components/ime/src/hangul.ts';
 
 const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys' });
 
-test('当前语言：不在开着的里时回到第一个，一个都没有时用直接打字母；模式不认识时用第一个', () => {
+test('当前语言：没选过、不在开着的里时用第一个，一个都没有时用直接打字母；模式不认识时用第一个', () => {
   const ja = pack('yanuo.lang-ja', { schema: 'jaroomaji', modes: [{ id: 'kanji', key: '漢', label: '漢字' }, { id: 'hiragana', key: 'あ', label: 'ひらがな' }] });
   const en = pack('yanuo.lang-en', { schema: 'easy_en' });
+  assert.equal(currentPack([ja, en], '').id, ja.id);
   assert.equal(currentPack([ja, en], 'yanuo.lang-zh').id, ja.id);
   assert.equal(currentPack([ja, en], en.id).id, en.id);
   assert.equal(currentPack([], 'x'), FALLBACK_PACK);
+  assert.equal(currentPack([], ''), FALLBACK_PACK);
   assert.equal(modeOf(ja, { [ja.id]: 'hiragana' }).id, 'hiragana');
   assert.equal(modeOf(ja, { [ja.id]: 'hangul' }).id, 'kanji');
 });

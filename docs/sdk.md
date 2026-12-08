@@ -708,7 +708,7 @@ ctx.on('kb/change', state => { … });
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
 | `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入接上了没有(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
 | `outputs` | 装着的发送目标(清单 `provides` 里有 `output` 的组件) `{ id, name, on }[]`，`on` 是组件的开关；和它登记没登记无关 |
-| `settings` | 键盘设置(正在输入、自动送出、PIN、当前语言、各语言的模式)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度归显示方 |
+| `settings` | 键盘设置(正在输入、自动送出、PIN、选中的语言、各语言的模式；没选过语言时 `settings.lang` 是空串，当前语言读 `lang`)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度归显示方 |
 | `uiLang` | 界面语言(页面组件的文案用 `ctx.i18n.locale`) |
 
 ## 操作

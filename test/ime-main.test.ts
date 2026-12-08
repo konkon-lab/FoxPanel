@@ -323,6 +323,7 @@ test('输入法组件：启动时就按当时的应用信息和远程服务的�
   await settle();
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.en']);
   assert.deepEqual([h.last.lang, h.last.uiLang, h.last.canDictate], ['test.en', 'ko', true]);
+  assert.equal(h.last.settings.lang, '');
   assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'a.out', on: false }]);
   assert.equal(h.schemaList, schemaList('clover', 'easy_en'));
   assert.deepEqual(h.langsSent.map(x => x.langs.map(p => p.id)), [['test.zh', 'test.en']]);

@@ -298,11 +298,10 @@ test('开发用的显示方：同时显示的上限和快捷位来自组件的�
   assert.deepEqual([r.steps, r.shown()], [['a.one hide', 'a.five open window'], ['a.two', 'a.three', 'a.four', 'a.five']]);
   // 快捷位指向排在上限之后的面板：它占一个位置
   assert.deepEqual(rig(t, ids.map(id => panel(id)), { limit: 4, quick1: 'a.five' }).shown(), ['a.one', 'a.two', 'a.three', 'a.five']);
-  // 设置里的上限夹在 4–12；不写时是 8，1 号快捷位是预装的键盘面板
+  // 设置里的上限夹在 4–12；不写时是 8
   assert.equal(rig(t, [KB], { limit: 1 }).last().limit, 4);
   assert.equal(rig(t, [KB], { limit: 99 }).last().limit, 12);
-  const plain = rig(t, [panel('yanuo.shell-classic'), KB]);
-  assert.deepEqual([plain.last().limit, plain.last().panels.map(p => p.quick)], [8, [1, 0]]);
+  assert.equal(rig(t, [KB]).last().limit, 8);
 });
 
 test('开发用的显示方：面板目录变了跟着变——新来的面板都打开；不在目录里的关掉页面', t => {

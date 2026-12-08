@@ -71,6 +71,7 @@ npm start
 - 主进程、preload、页面共用的类型和 IPC 通道名只在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条。
 - 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里。
 - 核心里不放某一种组件专属的代码，功能由组件提供；预装组件和别的组件用同一套接口。
+- 组件的源码和清单里不写别的组件的 id，核心的源码和 `components/_shared/` 里不写任何组件的 id；确实要写的地方登记在 `test/component-ids.test.ts` 的 `ALLOWED` 里。
 - 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。
 - API key 等密钥只用 safeStorage 加密保存，不写明文、不提交。
 - 麦克风(`audio`)和摄像头(`video`)权限分别判定；只有媒体页面能采集，主窗口只能查询设备信息，媒体类型缺失或不认识时拒绝。

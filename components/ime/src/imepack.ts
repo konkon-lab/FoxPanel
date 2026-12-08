@@ -33,7 +33,7 @@ export function modeOf(pack: ImePack, modes: Readonly<Record<string, string>>): 
   return pack.modes.find(m => m.id === id) ?? pack.modes[0]!;
 }
 
-// 当前语言：没有或关掉时用第一个开着的
+// 当前语言：没选过(空串)、没装或关掉时用第一个开着的
 export function currentPack(on: readonly ImePack[], lang: string): ImePack {
   return on.find(p => p.id === lang) ?? on[0] ?? FALLBACK_PACK;
 }
