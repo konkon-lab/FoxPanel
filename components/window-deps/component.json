@@ -1,6 +1,5 @@
 {
   "id": "yanuo.window-deps",
-  "kind": "window",
   "name": {
     "zh-Hans": "依赖图",
     "zh-Hant": "相依性圖",
@@ -15,7 +14,7 @@
     "en": "How components and services connect",
     "ko": "컴포넌트와 서비스 관계도"
   },
-  "version": "1.4.8",
+  "version": "1.4.9",
   "author": "yanuo",
   "license": "MIT",
   "requires": [

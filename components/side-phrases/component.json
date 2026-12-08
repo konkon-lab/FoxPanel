@@ -1,6 +1,5 @@
 {
   "id": "yanuo.side-phrases",
-  "kind": "sidepage",
   "slot": "sidepage",
   "name": {
     "zh-Hans": "常用语",
@@ -16,7 +15,7 @@
     "en": "Tap to insert a saved phrase; edit them in the component settings",
     "ko": "눌러서 자주 쓰는 말을 입력합니다. 컴포넌트 설정에서 편집할 수 있습니다"
   },
-  "version": "1.1.1",
+  "version": "1.1.2",
   "author": "yanuo",
   "license": "MIT",
   "requires": [

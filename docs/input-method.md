@@ -4,7 +4,7 @@
 
 ## 结构
 
-清单：`kind: service`，`provides: ["keyboard"]`，`"process": "own"`(主进程代码单独一个组件进程，见 [组件进程](component-process.md))，入口有 `main`(组件进程)、`page`(键盘面板的页面里提供 `kb` 服务、盖部署提示)和 `window`(主窗口里的一小部分)。它的页面部分用自己提供的远程服务 `keyboard`，清单不用为此写 `uses`：页面部分只在有部件 `requires` 了 `keyboard` 的面板里加载，那一页已经够得着它(见 [组件格式](components.md#服务))。
+清单：`provides: ["keyboard"]`，`accepts` 里把别的组件在 `contributes` 里给 `keyboard` 的数据叫「语言」，`"process": "own"`(主进程代码单独一个组件进程，见 [组件进程](component-process.md))，入口有 `main`(组件进程)、`page`(键盘面板的页面里提供 `kb` 服务、盖部署提示)和 `window`(主窗口里的一小部分)。它的页面部分用自己提供的远程服务 `keyboard`，清单不用为此写 `uses`：页面部分只在有部件 `requires` 了 `keyboard` 的面板里加载，那一页已经够得着它(见 [组件格式](components.md#服务))。
 
 ```
 键盘上的部件 ── ctx.kb.act ──▶ 页面部分 page.ts ── tell('act') ──▶ 核心的远程服务通道 ──▶ served.ts 收窄 ──▶ 键盘服务 keyboard.ts
@@ -183,7 +183,7 @@ rime 有四个状态：没启动、部署中、能用、初始化失败。当前
 
 ## 语言组件
 
-语言是 `kind: lang` 的组件，语言的数据写在清单 `contributes` 的 `keyboard` 下，它和 `rime/` 文件夹的写法见 [组件格式](components.md)。核心不看这些内容；输入法组件从应用信息(`ctx.app.info.components`)里读已装的语言组件(清单 `contributes` 里有 `keyboard` 的组件，不看类别；目录和清单)和在用的顺序。`contributes` 里的服务名算必需的，输入法组件关着时语言组件不算在用。
+语言是只给 `keyboard` 服务数据的组件，语言的数据写在清单 `contributes` 的 `keyboard` 下，它和 `rime/` 文件夹的写法见 [组件格式](components.md)。核心不看这些内容；输入法组件从应用信息(`ctx.app.info.components`)里读已装的语言组件(清单 `contributes` 里有 `keyboard` 的组件；目录和清单)和在用的顺序。`contributes` 里的服务名算必需的，输入法组件关着时语言组件不算在用。
 
 已装的语言组件(开没开都算)有变时，`langs.ts` 把它们对上 rime 用户目录：
 

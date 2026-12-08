@@ -1,6 +1,5 @@
 {
   "id": "yanuo.panel-clock",
-  "kind": "panel",
   "name": {
     "zh-Hans": "时钟",
     "zh-Hant": "時鐘",

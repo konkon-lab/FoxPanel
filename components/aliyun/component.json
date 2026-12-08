@@ -1,6 +1,5 @@
 {
   "id": "yanuo.aliyun",
-  "kind": "service",
   "name": {
     "zh-Hans": "阿里云",
     "zh-Hant": "阿里雲",

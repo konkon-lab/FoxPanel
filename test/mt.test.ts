@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import mtPlugin from '../components/mt/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 
 const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -93,7 +93,7 @@ test('翻译的清单：选用哪个翻译服务是一个 provider 设置项，�
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.kind, m.version, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', '1.0.0', false, 'main.js', undefined, undefined]);
+  assert.deepEqual([m.id, shapeOf(m).form, m.version, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', '1.0.1', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires, m.uses], [['translation'], undefined, ['translator']]);
   assert.deepEqual(m.settings.map(d => d.key), ['provider', 'target']);
   const provider = m.settings.find(d => d.key === 'provider');

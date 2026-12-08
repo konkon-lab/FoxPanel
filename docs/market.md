@@ -35,7 +35,8 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 | 键 | 必填 | 说明 |
 |---|---|---|
 | `id` | 是 | 组件 id，要和包里 `component.json` 的 `id` 一致 |
-| `kind` | 是 | 类别 |
+| `form` | 是 | 形式：`panel`、`part`、`skin`、`data`、`window`、`service` 之一，由清单的字段定(见 [组件格式](components.md#形式)) |
+| `of` | | 部件挂进的插槽名、数据给的服务名；别的形式没有 |
 | `name` | 是 | 名字，字符串或按界面语言的对象 |
 | `description` | | 简介，写法同 `name` |
 | `code` | | `true` = 带代码(有 `page` / `media` / `window` / `main` 入口，或包里有 `.lua`) |
@@ -192,7 +193,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 
 ## 市场页
 
-预装的主窗口页面组件 `components/window-market`(`kind: window`，页面 id `market`，侧栏里排在「组件」和「依赖管理」之间)。
+预装的主窗口页面组件 `components/window-market`(页面 id `market`，侧栏里排在「组件」和「依赖管理」之间)。
 
 - 标题行：刷新(不用缓存重新读列表)。
 - 左栏筛选：类别、状态(未安装 / 已安装 / 可更新)、纯数据(不带代码)，每项后面是搜索之后的数量。

@@ -1,6 +1,5 @@
 {
   "id": "yanuo.window-components",
-  "kind": "window",
   "name": {
     "zh-Hans": "组件管理",
     "zh-Hant": "元件管理",
@@ -15,7 +14,7 @@
     "en": "Group, toggle and configure components",
     "ko": "컴포넌트 그룹·켜고 끄기·설정"
   },
-  "version": "1.10.2",
+  "version": "1.10.3",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

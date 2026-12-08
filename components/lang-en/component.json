@@ -1,9 +1,8 @@
 {
   "id": "yanuo.lang-en",
-  "kind": "lang",
   "name": "English",
   "description": { "zh-Hans": "英文输入法语言包", "zh-Hant": "英文輸入法語言包", "ja": "英語入力の言語パック", "en": "English input language pack", "ko": "영어 입력 언어 팩" },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "yanuo",
   "license": "MIT",
   "requires": ["full-keys"],

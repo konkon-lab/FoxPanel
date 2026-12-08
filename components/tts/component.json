@@ -1,6 +1,5 @@
 {
   "id": "yanuo.tts",
-  "kind": "service",
   "name": {
     "zh-Hans": "语音合成",
     "zh-Hant": "語音合成",
@@ -15,7 +14,7 @@
     "en": "Reads the translation aloud when sending and plays it on the selected device; synthesis is done by the chosen provider",
     "ko": "보낼 때 번역문을 읽어 주고 선택한 장치로 재생합니다. 합성은 선택한 합성 서비스가 수행합니다"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

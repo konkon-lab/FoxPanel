@@ -1,6 +1,5 @@
 {
   "id": "yanuo.mt",
-  "kind": "service",
   "name": {
     "zh-Hans": "翻译",
     "zh-Hant": "翻譯",
@@ -15,7 +14,7 @@
     "en": "Translates into the target language before sending; translation is done by the chosen provider",
     "ko": "보내기 전에 대상 언어로 번역합니다. 번역은 선택한 번역 서비스가 수행합니다"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

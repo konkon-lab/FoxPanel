@@ -23,7 +23,7 @@ Object.assign(globalThis, { window: { fox } });
 const { loadPlugin, reportWaiting } = await import('../src/panel/services.ts');
 const { Context } = await import('cordis');
 
-const comp = (id: string): CodeComponent => ({ id, kind: 'sidepage', name: id, config: {}, url: `fox://component/${id}/page.js` });
+const comp = (id: string): CodeComponent => ({ id, name: id, config: {}, url: `fox://component/${id}/page.js` });
 const take = (): unknown[][] => calls.splice(0);
 
 test('页面里的总线：组件监听的频道向宿主登记一次，宿主送来的消息交给监听；组件发的消息本页直接送达并交给宿主', async () => {

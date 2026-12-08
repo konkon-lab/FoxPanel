@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { locale, store } from './window-a-stub.ts';
-import { COMPONENT_KINDS } from '../src/shared/manifest.ts';
+import { COMPONENT_FORMS } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 
-const { kindName, textFrom } = await import('../components/_shared/window/i18n.ts');
+const { formName, formNameIn, formText, textFrom } = await import('../components/_shared/window/i18n.ts');
 const { default: shared } = await import('../components/_shared/window/locales.ts');
 const { optionsOf, providerOptions, selectOptions, shownValue } = await import('../components/_shared/window/comp-fields.ts');
 
@@ -16,11 +16,48 @@ test('textFrom：一条文案在各语言下的文字', () => {
   assert.equal(typeof text === 'object' && text['zh-Hans'], '取消');
 });
 
-test('kindName：每个类别在每种语言的共用文案里都有名字', () => {
-  assert.equal(kindName('skin'), 'comp.kind.skin');
-  for (const kind of COMPONENT_KINDS) {
-    for (const lang of LOCALES) assert.ok(shared[lang][`comp.kind.${kind}`], `${lang} 缺 comp.kind.${kind}`);
+test('formText：每种形式在每种语言的共用文案里都有叫法', () => {
+  assert.equal(formText('skin'), 'comp.form.skin');
+  for (const form of COMPONENT_FORMS) {
+    for (const lang of LOCALES) assert.ok(shared[lang][`comp.form.${form}`], `${lang} 缺 comp.form.${form}`);
   }
+  assert.deepEqual(Object.keys(shared['zh-Hans']).filter(k => k.startsWith('comp.form.')).sort(), COMPONENT_FORMS.map(f => `comp.form.${f}`).sort());
+  assert.deepEqual([shared['zh-Hans']['comp.form.part'], shared['zh-Hant']['comp.form.part'], shared.ja['comp.form.part'], shared.en['comp.form.part'], shared.ko['comp.form.part']],
+    ['部件', '部件', 'パーツ', 'Part', '부품']);
+  assert.deepEqual([shared['zh-Hans']['comp.form.data'], shared['zh-Hant']['comp.form.data'], shared.ja['comp.form.data'], shared.en['comp.form.data'], shared.ko['comp.form.data']],
+    ['数据', '資料', 'データ', 'Data', '데이터']);
+});
+
+test('类别的名字：起了名字的按界面语言取那个名字', () => {
+  locale.value = 'zh-Hans';
+  assert.equal(formName({ form: 'part', of: 'side', label: { 'zh-Hans': '侧栏页', en: 'Side pages' } }), '侧栏页');
+  assert.equal(formName({ form: 'data', of: 'keyboard', label: '语言' }), '语言');
+  locale.value = 'en';
+  assert.equal(formName({ form: 'part', of: 'side', label: { 'zh-Hans': '侧栏页', en: 'Side pages' } }), 'Side pages');
+  locale.value = 'zh-Hans';
+});
+
+test('类别的名字：没起名字的是形式的固定叫法，部件和数据后面带 of', () => {
+  for (const form of ['panel', 'skin', 'window', 'service'] as const) assert.equal(formName({ form }), `comp.form.${form}`);
+  assert.equal(formName({ form: 'part', of: 'widgets' }), 'comp.form.part · widgets');
+  assert.equal(formName({ form: 'data', of: 'keyboard' }), 'comp.form.data · keyboard');
+  assert.equal(formName({ form: 'part' }), 'comp.form.part');
+  assert.equal(formName({ form: 'service', of: 'keyboard' }), 'comp.form.service');
+});
+
+test('只知道形式时的类别名：组件列表里形式和 of 都相同的一行起了名字时用它的，找不到时是固定叫法', () => {
+  const shaped = (id: string, more: Partial<ComponentRow>): ComponentRow => ({ id, name: id, ...more }) as ComponentRow;
+  const rows = [
+    shaped('a', { form: 'part', of: 'side' }),
+    shaped('b', { form: 'part', of: 'side', label: '侧栏页' }),
+    shaped('c', { form: 'data', of: 'side', label: '别的数据' }),
+    shaped('d', { form: 'skin' }),
+  ];
+  assert.equal(formNameIn({ form: 'part', of: 'side' }, rows), '侧栏页');
+  assert.equal(formNameIn({ form: 'data', of: 'side' }, rows), '别的数据');
+  assert.equal(formNameIn({ form: 'part', of: 'top' }, rows), 'comp.form.part · top');
+  assert.equal(formNameIn({ form: 'skin' }, rows), 'comp.form.skin');
+  assert.equal(formNameIn({ form: 'part', of: 'side' }, []), 'comp.form.part · side');
 });
 
 type SelectDef = Extract<SettingDef, { type: 'select' }>;

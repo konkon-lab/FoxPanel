@@ -220,7 +220,7 @@ test('主窗口：为安装更新放行之后，关闭方式是询问或托盘�
   assert.deepEqual([r.win.destroyed, r.win.hidden, r.closed.count, FakeTray.count], [true, false, 1, 0]);
 });
 
-const comp = (id: string): CodeComponent => ({ id, kind: 'service', name: id, config: {}, url: `fox://component/${id}/media.js` });
+const comp = (id: string): CodeComponent => ({ id, name: id, config: {}, url: `fox://component/${id}/media.js` });
 // 媒体页面的计划
 const plan = (components: CodeComponent[], remotes: string[] = []): MediaPlan => ({ kind: 'media', components, remotes });
 

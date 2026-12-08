@@ -111,11 +111,11 @@
 | `windows` | 登记表：`pages`、`slots`、`settings` |
 | `money`、`amount` | 金额(不到 1 元显示 4 位小数，否则 2 位)和用量数字(带千分位)的显示 |
 | `componentName` | 组件按界面语言的名字 |
-| `textOf`、`isVisible`、`SINGLE_KINDS`、`defineMessages` | 多语言文字取值、配置项的显示条件、只能开一个的类别、定义文案表 |
+| `textOf`、`isVisible`、`shapeOf`、`defineMessages` | 多语言文字取值、配置项的显示条件、由清单定组件的形式、定义文案表 |
 
 ### 加载组件
 
-主进程给主窗口一份加载列表(`fox.windowPlan()`，`src/main/components/store.ts` 的 `windowComponents`)：按组件顺序列出开着的组件里要在主窗口跑的入口(清单的 `window`)。每项有 `id`、`kind`、`name`、`config`(已补默认值，不含 secret)和入口地址 `fox://component/<id>/…`。
+主进程给主窗口一份加载列表(`fox.windowPlan()`，`src/main/components/store.ts` 的 `windowComponents`)：按组件顺序列出开着的组件里要在主窗口跑的入口(清单的 `window`)。每项有 `id`、`name`、`config`(已补默认值，不含 secret)和入口地址 `fox://component/<id>/…`。
 
 `windows.ts` 对每一项：
 

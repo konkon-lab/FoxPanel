@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isComponentId, needsOf, parseManifest, singleKey, singleSlots, type ComponentKind, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { isComponentId, needsOf, parseManifest, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
@@ -95,8 +95,8 @@ export const hasCode = (m: Manifest, dir: string, only?: readonly string[]): boo
 type Picks = (m: Manifest) => Record<string, string>;
 
 // 页面要加载的一个组件里和入口无关的部分
-const pageEntry = (m: Manifest, s: ComponentSettings, picks: Picks): Pick<CodeComponent, 'id' | 'kind' | 'name' | 'config'> =>
-  ({ id: m.id, kind: m.kind, name: m.name, config: { ...configOf(m, s), ...picks(m) } });
+const pageEntry = (m: Manifest, s: ComponentSettings, picks: Picks): Pick<CodeComponent, 'id' | 'name' | 'config'> =>
+  ({ id: m.id, name: m.name, config: { ...configOf(m, s), ...picks(m) } });
 
 // 组件里一个入口文件的地址，带文件的修改时间(毫秒)：文件变了地址跟着变
 const entryUrl = (c: Installed, file: string): string => `${componentUrl(c.manifest.id, file)}?t=${Math.trunc(mtimeOf(path.join(c.dir, file)))}`;
@@ -391,13 +391,20 @@ export class ComponentStore {
   appComponents(s: ComponentSettings): AppInfo['components'] {
     const active = new Set(this.active(s).map(c => c.manifest.id));
     return sortByOrder(this.all, s.order).map(({ dir, manifest: m }) => (
-      { id: m.id, kind: m.kind, name: m.name, dir, manifest: m, on: !s.off.includes(m.id), active: active.has(m.id) }
+      { id: m.id, name: m.name, dir, manifest: m, on: !s.off.includes(m.id), active: active.has(m.id) }
     ));
   }
 
-  // 已装的某一类组件，按设置顺序
-  ofKind(kind: ComponentKind, s: ComponentSettings): Installed[] {
-    return sortByOrder(this.all.filter(c => c.manifest.kind === kind), s.order);
+  // 部件挂进的插槽、数据给的服务的名字：开这个扩展点的组件起的(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
+  // 几个组件都起了时取设置顺序最前的；没人起名时为 undefined
+  private labelOf(shape: ComponentShape, s: ComponentSettings): Text | undefined {
+    const { form, of } = shape;
+    if (of === undefined) return undefined;
+    for (const { manifest: m } of sortByOrder(this.all, s.order)) {
+      const text = form === 'part' ? m.panel?.names[of] : form === 'data' ? m.accepts?.[of] : undefined;
+      if (text !== undefined) return text;
+    }
+    return undefined;
   }
 
   // 组件进程要加载的组件：开着的、有 main 入口的(设置不含 secret，由调用方填)；mtime 是入口文件的修改时间。
@@ -504,10 +511,14 @@ export class ComponentStore {
   rows(s: ComponentSettings, secretSet: (id: string, key: string) => boolean, secretHint: (id: string, key: string) => string = () => ''): ComponentRow[] {
     const list = this.active(s);
     const active = new Set(list.map(c => c.manifest.id));
+    const singles = singleSlots(this.list.map(c => c.manifest));
     return sortByOrder(this.all, s.order).map(({ dir, manifest: m, dev, npm, code }) => {
       const secrets = secretsOf(m.id, m.settings);
+      const shape = shapeOf(m);
+      const label = this.labelOf(shape, s);
+      const single = singleKey(m, singles);
       const row: ComponentRow = {
-        id: m.id, kind: m.kind, name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
+        id: m.id, ...shape, ...(label === undefined ? {} : { label }), ...(single === null ? {} : { single }), name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
         active: active.has(m.id), on: !s.off.includes(m.id), code, dev,
         settings: m.settings, sections: m.sections, config: { ...configOf(m, s), ...this.pickValues(m, s, list) },
         secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
@@ -521,6 +532,12 @@ export class ComponentStore {
       if (m.repository) row.repository = m.repository;
       if (m.bugs) row.bugs = m.bugs;
       if (m.provides) row.provides = m.provides;
+      if (m.provides?.length) {
+        row.serves = m.provides.map(name => ({
+          name, serving: this.serving(name, s, list)?.manifest.id === m.id,
+          rivals: list.filter(c => c.manifest.id !== m.id && c.manifest.provides?.includes(name)).length,
+        }));
+      }
       if (m.requires) row.requires = this.services(m, s, list);
       const picks = this.picks(m, row.config, active);
       if (picks.length) row.picks = picks;

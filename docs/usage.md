@@ -4,7 +4,7 @@
 
 ## 组成
 
-用量不在核心里，全部在用量组件 `components/usage`：清单 `kind: service`、`provides: ["usage"]`，有主进程入口和主窗口入口。这个组件关着时没有 `usage` 服务，记账和显示都没有。
+用量不在核心里，全部在用量组件 `components/usage`：清单 `provides: ["usage"]`，有主进程入口和主窗口入口。这个组件关着时没有 `usage` 服务，记账和显示都没有。
 
 | 部分 | 文件 | 做什么 |
 |---|---|---|

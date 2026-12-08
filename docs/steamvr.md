@@ -6,7 +6,7 @@
 
 | 部分 | 位置 | 做什么 |
 |---|---|---|
-| SteamVR 组件 | `components/steamvr/` | `kind: service`，提供 `panels`，`process: own`(独占一个组件进程，见 [组件进程](component-process.md))。连接、面板、指针、手柄、状态栏都在这里 |
+| SteamVR 组件 | `components/steamvr/` | 清单 `provides: ["panels"]`，`process: own`(独占一个组件进程，见 [组件进程](component-process.md))。连接、面板、指针、手柄、状态栏都在这里 |
 | 面板页面 | `src/main/panels.ts` | 核心在 Electron 主进程里离屏渲染面板页面，把每一帧的共享纹理交给显示方；组件经 `ctx.panels` 用它(接口见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)) |
 | 面板布局 | `components/_shared/panels/layout.ts`、`calls.ts` | 各显示方共用：布局的状态机(每块面板打开没有、常显、锁、宽度、附着在哪、抬手才显示、位置，总开关收起的那一组，同时显示的上限，出错停用)，显示方设置的收窄，合成远程服务 `panels` 的状态；`calls.ts` 把远程调用的参数收窄成命令再作用到布局上。全是纯函数 |
 | OpenVR 库 | `vendor/openvr/openvr_api.dll` | 组件用 koffi 调它的 C 接口，路径由 `ctx.appDir` 拼出 |

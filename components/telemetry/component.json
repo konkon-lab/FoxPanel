@@ -1,6 +1,5 @@
 {
   "id": "yanuo.telemetry",
-  "kind": "service",
   "name": {
     "zh-Hans": "在线统计",
     "zh-Hant": "線上統計",
@@ -15,7 +14,7 @@
     "en": "Sends a periodic online record while running, used to count online and active users",
     "ko": "실행 중 온라인 기록을 주기적으로 전송하여 온라인 및 활성 사용자 수를 집계합니다"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

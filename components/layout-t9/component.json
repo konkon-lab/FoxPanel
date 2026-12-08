@@ -1,6 +1,5 @@
 {
   "id": "yanuo.layout-t9",
-  "kind": "layout",
   "slot": "layout",
   "name": {
     "zh-Hans": "九宫格键盘",
@@ -16,7 +15,7 @@
     "en": "A 3×3 grid of letter keys with three or four letters each, a punctuation column and a digit page; used with nine-key pinyin",
     "ko": "3×3 문자 키로, 키마다 3~4개의 문자가 배정되며 문장 부호 열과 숫자 페이지가 있습니다. 9키 병음과 함께 사용합니다"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

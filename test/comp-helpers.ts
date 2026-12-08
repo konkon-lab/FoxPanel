@@ -110,11 +110,11 @@ registerHooks({
   resolve: (specifier, context, nextResolve) => (specifier === 'electron' ? { url: STUB, shortCircuit: true } : nextResolve(specifier, context)),
 });
 
-// 写一个组件文件夹 root/<folder>：清单(默认是带 page 入口、挂进 sidepage 插槽的侧栏页；extra 写了别的类别时不带 slot)和入口文件
+// 写一个组件文件夹 root/<folder>：清单(默认是带 page 入口、挂进 sidepage 插槽的侧栏页；extra 写了 slot、provides 或 page 是 undefined 时不带默认的 slot)和入口文件
 export function writeComponent(root: string, id: string, extra: Record<string, unknown> = {}, folder = id): string {
   const dir = path.join(root, folder);
-  const slot = extra['kind'] === undefined ? { slot: 'sidepage' } : {};
-  const manifest: Record<string, unknown> = { id, kind: 'sidepage', ...slot, name: id, version: '1.0.0', author: 'test', license: 'MIT', page: 'page.js', ...extra };
+  const slot = 'slot' in extra || 'provides' in extra || ('page' in extra && extra['page'] === undefined) ? {} : { slot: 'sidepage' };
+  const manifest: Record<string, unknown> = { id, ...slot, name: id, version: '1.0.0', author: 'test', license: 'MIT', page: 'page.js', ...extra };
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'component.json'), JSON.stringify(manifest));
   for (const k of ['page', 'main', 'window']) {

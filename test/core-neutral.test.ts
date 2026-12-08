@@ -40,16 +40,16 @@ test('键盘的约定：核心的源码不引用 sdk/keyboard.ts，也不出现�
   assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'shared', 'keyboard.ts')));
 });
 
-// 核心的源码里不该有的：发送目标、语音输入、翻译的类别、登记表、专用进程消息的标识符；写成字符串的服务名和类别名(单引号、双引号、反引号)；
+// 核心的源码里不该有的：组件类别的名单和类型；发送目标、语音输入、翻译的登记表、专用进程消息的标识符；写成字符串的这几个服务名(单引号、双引号、反引号)；
 // 注释里这几样的说法。单独的「输出」「输入」是别处的正常用词(进程的输出、指点输入)，不查
-const GONE = /\b(?:MEDIA_KINDS|OutputService|InputService|TranslatorService|OutputInfo|activeOutputs|outSend|outTyping|outClear|inDictate|trAsk|canDictate)\b|['"`](?:output|input|translator|dictation|translation)['"`]|输出组件|输入源|语音输入|翻译/;
+const GONE = /\b(?:COMPONENT_KINDS|ComponentKind|isComponentKind|SINGLE_KINDS|MEDIA_KINDS|OutputService|InputService|TranslatorService|OutputInfo|activeOutputs|outSend|outTyping|outClear|inDictate|trAsk|canDictate)\b|['"`](?:output|input|translator|dictation|translation)['"`]|输出组件|输入源|语音输入|翻译/;
 
-test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心的源码里没有它们的类别、登记表和专用的进程消息，注释里也不提', () => {
+test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心的源码里没有组件类别的名单，没有它们的登记表和专用的进程消息，注释里也不提', () => {
   for (const name of ['OutputPayload', 'OutputState', 'OutputCalls', 'DictationState', 'DictationCalls', 'TranslationState', 'TranslationCalls']) {
     assert.ok(names.includes(name), name);
   }
   // 查得出的写法：三种引号、标识符、注释
-  for (const hit of ["kind === 'output'", 'uses: ["dictation"]', 'use(`translation`)', 'const list: OutputInfo[] = [];', 'info.canDictate', '// 注册的输出 / 语音输入 / 翻译', '// 输入源的页面代码', '// 开着的输出组件']) {
+  for (const hit of ["kind === 'output'", 'uses: ["dictation"]', 'use(`translation`)', 'const list: OutputInfo[] = [];', 'info.canDictate', 'kind: ComponentKind;', 'SINGLE_KINDS.has(kind)', '// 注册的输出 / 语音输入 / 翻译', '// 输入源的页面代码', '// 开着的输出组件']) {
     assert.match(hit, GONE);
   }
   // 不算的写法：别的标识符里的 Input / Output、进程的输出、输入法、名字只是以它们开头的字符串
@@ -60,7 +60,7 @@ test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心�
     assert.equal(GONE.exec(fs.readFileSync(file, 'utf8'))?.[0], undefined, path.relative(ROOT, file));
   }
   const sdk = fs.readFileSync(path.join(ROOT, 'sdk', 'index.ts'), 'utf8');
-  assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator)\b/);
+  assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator|ComponentKind)\b/);
 });
 
 test('键盘的约定：@konkon-lab/foxpanel-sdk 把 sdk/keyboard.ts 导出的类型都带出来', () => {

@@ -1,6 +1,5 @@
 {
   "id": "yanuo.window-dashboard",
-  "kind": "window",
   "name": {
     "zh-Hans": "仪表盘",
     "zh-Hant": "儀表板",
@@ -15,7 +14,7 @@
     "en": "Costs, translation and voice at a glance",
     "ko": "비용·번역·음성 대시보드"
   },
-  "version": "1.2.10",
+  "version": "1.2.11",
   "author": "yanuo",
   "license": "MIT",
   "window": "window.js"

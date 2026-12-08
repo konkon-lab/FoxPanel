@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createPlanRunner, type PlanRunner } from '../src/renderer/plan.ts';
 import type { CodeComponent } from '../src/shared/types.ts';
 
-const comp = (id: string, config: Record<string, unknown> = {}, url = `fox://component/${id}/window.js`): CodeComponent => ({ id, kind: 'window', name: id, config, url });
+const comp = (id: string, config: Record<string, unknown> = {}, url = `fox://component/${id}/window.js`): CodeComponent => ({ id, name: id, config, url });
 const tick = (): Promise<void> => new Promise(r => setTimeout(r, 0));
 
 // 记下加载、卸载的次序；hold 里的组件加载到一半停住，等 gate 里它的函数被调用才加载完

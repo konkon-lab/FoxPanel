@@ -1,9 +1,8 @@
 {
   "id": "yanuo.lang-xiaohe",
-  "kind": "lang",
   "name": "小鹤双拼",
   "description": { "zh-Hans": "小鹤双拼语言包，词库使用四叶草拼音", "zh-Hant": "小鶴雙拼語言包，詞庫使用四葉草拼音", "ja": "小鶴双拼(ダブルピンイン)入力の言語パック。辞書は四葉草ピンインを使用します", "en": "Xiaohe double pinyin language pack, using the Clover pinyin dictionary", "ko": "샤오허 쌍병음 입력 언어 팩. 사전은 Clover 병음을 사용합니다" },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "yanuo",
   "license": "LGPL-3.0-only",
   "requires": ["full-keys"],

@@ -14,7 +14,7 @@ import type {
 } from './keyboard.ts';
 import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
 import type { TranslatorCalls, TranslatorState } from './translation.ts';
-import type { ComponentKind, Manifest, PanelAnchor, SettingDef, Text } from '../src/shared/manifest.ts';
+import type { Manifest, PanelAnchor, SettingDef, Text } from '../src/shared/manifest.ts';
 import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem } from '../src/shared/types.ts';
 import type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 
@@ -28,9 +28,9 @@ export type { TranslatorCalls, TranslatorState } from './translation.ts';
 export type { RecognizerCalls, RecognizerState } from './dictation.ts';
 export type { Text } from '../src/shared/manifest.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
-export type { Caller, CloseAction, ComponentFeature, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPackage, MarketSettings, NpmOp, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
+export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPackage, MarketSettings, NpmOp, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
-export type { ComponentKind, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelSpawn, SettingDef } from '../src/shared/manifest.ts';
+export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelSpawn, SettingDef } from '../src/shared/manifest.ts';
 export type { Messages } from '../src/shared/messages.ts';
 
 // ---------- 两边都有 ----------
@@ -261,7 +261,7 @@ export interface KeysService {
 // 面板里的一个部件：挂在根组件插槽里的组件和它的元素
 export interface PanelPart {
   readonly id: string;
-  readonly kind: ComponentKind;
+  readonly slot: string;     // 它挂进的插槽名；宿主给它的元素带类名 fox-part 和 fox-<插槽名>
   readonly name: string;     // 按界面语言取好的名字(响应式)
   readonly icon?: string;    // 图标地址(svg)
   readonly el: HTMLElement;  // 宿主放进插槽元素里的那个元素；根组件可以改它的 hidden(比如只显示选中的侧栏页)

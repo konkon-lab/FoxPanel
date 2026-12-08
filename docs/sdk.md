@@ -44,7 +44,7 @@ export default {
 
 ## 提供和使用服务
 
-服务组件(`kind: service`)可以带主进程代码，用 Cordis 的 `ctx.provide(名字, 对象)` 提供服务，名字写进清单的 `provides`。用它的组件在清单写 `requires`(没有开着的提供者时不加载)，在插件写 `inject`；Cordis 等服务出现后才调 `apply`。
+服务组件(清单 `provides` 里写了服务名的组件)可以带主进程代码，用 Cordis 的 `ctx.provide(名字, 对象)` 提供服务，名字写进清单的 `provides`。用它的组件在清单写 `requires`(没有开着的提供者时不加载)，在插件写 `inject`；Cordis 等服务出现后才调 `apply`。
 
 ```js
 // 提供
@@ -149,7 +149,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 ## 主窗口页面组件(WindowContext)
 
-主窗口组件(`kind: window` 的 `page` 入口，别的类别的 `window` 入口)拿到 `WindowContext`：`id`、`config`(不含 secret)、`log`、`bus`、`window`、`i18n`，没有 `ctx.storage`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
+主窗口里的代码(清单的 `window` 入口，哪种组件都能写)拿到 `WindowContext`：`id`、`config`(不含 secret)、`log`、`bus`、`window`、`i18n`，没有 `ctx.storage`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
 
 `ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`component-details` 组件详情里的一节、`app` 整个窗口上的内容、`layout` 铺满窗口的外壳、`dashboard` 仪表盘上的一张卡片(`area` 写 `left` / `right` 选列，不写是左列))；`ctx.window.settings({ id, title, order?, keys?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
 
@@ -157,7 +157,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 预装主窗口组件提供的服务(要 `inject`，或清单写 `requires`)：`components`(组件管理：分组树 `tree`、显示名 `nameOf`、安装菜单和流程 `installMenu` / `install` / `pending` / `confirm`、最近的错误 `error`)；`settings`(设置页：三节 `sections.general` / `look` / `about`，`edits(组件 id, 配置项)` 判断这一项是否在设置页改)；`usage`(用量账本 `book`)。
 
-组件只从 `@konkon-lab/foxpanel-sdk` 拿类型(组件行 `ComponentRow`、清单 `Manifest`、配置项 `SettingDef`、文案表 `Messages` 等)，从 `@konkon-lab/foxpanel-window` 拿宿主的数据和函数(`store`、`fox`、`t`、`textOf`、`isVisible`、`SINGLE_KINDS`、`defineMessages` 等)，不引用程序的源码。
+组件只从 `@konkon-lab/foxpanel-sdk` 拿类型(组件行 `ComponentRow`、清单 `Manifest`、配置项 `SettingDef`、文案表 `Messages` 等)，从 `@konkon-lab/foxpanel-window` 拿宿主的数据和函数(`store`、`fox`、`t`、`textOf`、`isVisible`、`shapeOf`、`defineMessages` 等)，不引用程序的源码。
 
 ## 页面组件(PageContext)
 
@@ -176,7 +176,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 | `setDark(on)` | 换深色 / 浅色：全部面板一起变，存进应用设置 |
 | `visible` | 显示方让这一页画着(响应式)；为假时页面不出帧，用它停掉定时器和动画。留在空间里的面板等于正被显示；附着在头显或手柄上的面板该显示而设备不在、没抬手时也是真(这一刻在不在显示看远程服务 `panels` 的 `visible`) |
 | `preview` | 页面显示在普通窗口里(开发用的显示方)，不是在 VR 里 |
-| `parts(slot)` | 这个插槽里的部件，按组件顺序：`{ id, kind, name, icon?, el, preferred }`。列表在根组件加载之前就定好，`name` 跟界面语言变、`preferred` 跟部件报的变(都是响应式)；字段只读，`el` 是宿主放进插槽元素里的那个元素，根组件可以改它的 `hidden`；`preferred` 是这个部件用 `ctx.slot.prefer` 报的想要的大小(`{ width?, height? }`，没报是 `null`) |
+| `parts(slot)` | 这个插槽里的部件，按组件顺序：`{ id, slot, name, icon?, el, preferred }`(`slot` 是它挂进的插槽名，宿主给它的元素带类名 `fox-part` 和 `fox-<插槽名>`)。列表在根组件加载之前就定好，`name` 跟界面语言变、`preferred` 跟部件报的变(都是响应式)；字段只读，`el` 是宿主放进插槽元素里的那个元素，根组件可以改它的 `hidden`；`preferred` 是这个部件用 `ctx.slot.prefer` 报的想要的大小(`{ width?, height? }`，没报是 `null`) |
 | `select(slot, id)` / `selected(slot)` | 说这个插槽这一刻用哪个部件(组件 id，`null` 是不指定) / 读它(响应式，没说过是 `null`)。这一页的组件都能说，后说的算；显示哪个由根组件定。输入法组件的页面部分按当前语言说键区 `layout` 用哪个布局 |
 | `hide()` | 请显示方收起这块面板；没有显示方时无效。按总开关显示面板时它一起回来；它的组件关掉再打开时也重新出现 |
 
@@ -255,7 +255,7 @@ if (kb.state?.dictating) kb.tell('act', { kind: 'dictate' });
 
 ### 外接输入引擎(远程服务 keyboard-engine)
 
-外接输入引擎也是预装的输入法组件定的远程服务(「输入法组件定的三个接口」之外的第四个)：实现它的组件给键盘提供自己的输入语言，这些语言的按键、输入串和候选都由它管(预装的 `yanuo.windows-ime` 把 Windows 的输入法接进来)。清单的 `kind` 是 `service`，`provides` 里写 `keyboard-engine`，`requires` 里写它的语言用的键盘布局名(如 `full-keys`)；主进程代码里登记并发布状态。同名的提供者里选用的那个生效，输入法组件只用它。
+外接输入引擎也是预装的输入法组件定的远程服务(「输入法组件定的三个接口」之外的第四个)：实现它的组件给键盘提供自己的输入语言，这些语言的按键、输入串和候选都由它管(预装的 `yanuo.windows-ime` 把 Windows 的输入法接进来)。清单的 `provides` 里写 `keyboard-engine`，`requires` 里写它的语言用的键盘布局名(如 `full-keys`)；主进程代码里登记并发布状态。同名的提供者里选用的那个生效，输入法组件只用它。
 
 **状态**(`KeyboardEngineState`)：
 
@@ -315,14 +315,14 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 
 | 成员 | 说明 |
 |---|---|
-| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`kind`、`name`、`dir`、`manifest`、`on` 开关开着、`active` 在用) |
+| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest`、`on` 开关开着、`active` 在用；组件是什么看它的清单写了哪些字段) |
 | `watch(fn)` | 应用信息变了回调(登记时不调)，返回取消函数 |
 | `setOn(id, on)` | 开关一个装着的组件：只能开关清单 `provides` 里有本组件清单 `requires`、`uses` 里写的服务名的组件，别的不归这里开关，传了不处理。只动这一个组件的开关：打开时它必需的服务、它在设置里选用的组件关着的话照旧关着(主窗口的组件页打开一个组件时才连带打开这些)。把这个能力转给页面的组件要自己收窄 `id`(输入法组件只认装着的发送目标) |
 | `clipboard.read()` / `clipboard.write(text)` | 系统剪贴板的文字；读不了时得到空串 |
 
 ### 输入法组件定的三个接口
 
-发送目标、语音输入、翻译是预装的输入法组件定的三个远程服务，由别的组件实现：清单的 `kind` 是 `service`，`provides` 里写接口名，主进程代码里 `ctx.relay.serve` 登记并发布状态(发布了才算接上)。输入法组件关着时没有谁来调它们。
+发送目标、语音输入、翻译是预装的输入法组件定的三个远程服务，由别的组件实现：清单的 `provides` 里写接口名，主进程代码里 `ctx.relay.serve` 登记并发布状态(发布了才算接上)。输入法组件关着时没有谁来调它们。
 
 预装的实现：聊天框(`yanuo.chatbox`)和语音合成(`yanuo.tts`)是发送目标，语音输入(`yanuo.asr`)实现 `dictation`，翻译(`yanuo.mt`)实现 `translation`。后三个自己不合成、不识别、不翻译，各定了一个接口交给选用的组件做(见后面三节)：只想接一家新的合成、识别、翻译服务时实现那三个接口，不用实现这里的三个。
 
@@ -367,7 +367,7 @@ ctx.relay.serve('translation', {
 |---|---|---|---|
 | `synthesizer` 合成服务 | 可以同时开着几个；语音合成组件用 `every` 只调它的设置「合成服务」(`provider`)里选中的那一家，没选中的不收调用 | 空对象，发布了才算接上 | `synthesize(text)`：把一句文字合成音频，返回 `{ audio: Uint8Array, mime }`(`audio` 是整段音频文件的内容，`mime` 如 `audio/mpeg`、`audio/wav`；可以是 Promise)，出错时抛出异常。等结果的调用 |
 
-- 清单的 `kind` 是 `service`，`provides` 里写 `synthesizer`；装上后出现在语音合成组件「合成服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 清单的 `provides` 里写 `synthesizer`；装上后出现在语音合成组件「合成服务」的下拉里。要先填密钥的写 `enabled: false`。
 - 密钥只有这个组件用时写成自己的 `role: "secret"` 设置项，读 `ctx.config`；放在另一个服务组件里、几个组件一起用时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(那个组件要在密钥上写 `expose`，见「读别的组件交出的设置」)。
 - 语音合成组件等一次合成最多 45 秒；返回的不是 `{ audio: Uint8Array, mime: 字符串 }` 时这一句不播放。句子的长度上限、计费由合成服务自己管。
 - 和上面三个接口一样只收主进程组件发的调用：`caller.where` 不是 `'process'` 的，`synthesize` 抛出异常。
@@ -394,7 +394,7 @@ ctx.relay.serve('synthesizer', {
 |---|---|---|---|
 | `translator` 翻译服务 | 可以同时开着几个；翻译组件用 `every` 只调它的设置「翻译服务」(`provider`)里选中的那一家，没选中的不收调用 | 空对象，发布了才算接上 | `translate(text, target)`：把一句文字翻译成 `target`，返回译文(字符串，可以是 Promise)，出错、不会这个目标语言时抛出异常。等结果的调用 |
 
-- 清单的 `kind` 是 `service`，`provides` 里写 `translator`；装上后出现在翻译组件「翻译服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 清单的 `provides` 里写 `translator`；装上后出现在翻译组件「翻译服务」的下拉里。要先填密钥的写 `enabled: false`。
 - 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
 - `target` 是规范写法的 BCP 47 语言标签，预装的翻译组件给的是 `ja`、`en`、`zh-Hans`、`zh-Hant`、`ko`、`yue`、`fr`、`de`、`es`、`ru` 之一。源语言由实现自己认。
 - 要在 10 秒内回来：翻译组件等一句最多 12 秒，到时按失败算。返回的去掉首尾空白后不是非空文字也按失败算。失败的这一句用原文发送。
@@ -448,7 +448,7 @@ ctx.relay.serve('translator', {
 | 等结果 | `end` 之后 | 到此为止 | 照常以它自己的编号发布(整段识别的结果这时才出)；后面开始的各次不影响它 |
 | 作废 | `cancel` 过，或没 `end` 就来了下一个 `begin` | 丢掉 | 从此不发布 |
 
-- 清单的 `kind` 是 `service`，`provides` 里写 `recognizer`；装上后出现在语音输入组件「识别服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 清单的 `provides` 里写 `recognizer`；装上后出现在语音输入组件「识别服务」的下拉里。要先填密钥的写 `enabled: false`。
 - 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
 - **只收主进程组件发的调用。**媒体页面也够得着这个名字(语音输入组件有媒体页部分，它的清单 `uses` 里写着)，所以 `caller.where` 不是 `'process'` 的调用丢掉。编号不是正的安全整数的也丢掉。
 - **结果怎么用由语音输入组件定**：当前这一次、还在语音输入时出的结果，没说完的显示在输入框光标处，说完的清掉显示着的半句后插入；已经 `end` 的那一次只用说完的一句，直接插入。边说边出字的实现两种都发布；整段识别的实现只发布说完的一句(`final` 为 `true`)，一般在 `end` 之后才出，录音分段送出的(预装的 DeepSeek 识别服务满 100 秒送一段)前面几段在 `end` 之前就发布，按当前这一次说完的一句用。
@@ -588,7 +588,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 ### 显示方：ctx.panels 和远程服务 panels
 
-显示方是把面板页面显示出来并处理交互的主进程组件(`kind: service`，清单 `provides` 里写 `panels`)。它做两件事：用 `ctx.panels` 让宿主开面板页面、收帧、发指点事件；用 `ctx.relay.serve('panels', …)` 发布每块面板的状态、接收开关面板的调用。预装的是 SteamVR 组件；同名的提供者有几个在用时选用的那个生效，只有它开得了面板页面。显示方从 `serve` 返回的把手上看自己生效没有(`active`、`watch`)：等着的时候不开页面、不显示面板，生效了照布局显示，变回等着时把开着的页面都关掉。
+显示方是把面板页面显示出来并处理交互的主进程组件(清单 `provides` 里写 `panels`)。它做两件事：用 `ctx.panels` 让宿主开面板页面、收帧、发指点事件；用 `ctx.relay.serve('panels', …)` 发布每块面板的状态、接收开关面板的调用。预装的是 SteamVR 组件；同名的提供者有几个在用时选用的那个生效，只有它开得了面板页面。显示方从 `serve` 返回的把手上看自己生效没有(`active`、`watch`)：等着的时候不开页面、不显示面板，生效了照布局显示，变回等着时把开着的页面都关掉。
 
 `ctx.panels`(每个主进程组件都有，不是显示方也能读目录)：
 
@@ -770,7 +770,7 @@ ctx.on('kb/change', state => { … });
 
 ## 例子
 
-一个把发送内容记下来的发送目标(主进程；清单 `kind: service`、`provides: ["output"]`)：
+一个把发送内容记下来的发送目标(主进程；清单 `main` 入口、`provides: ["output"]`)：
 
 ```js
 export default {

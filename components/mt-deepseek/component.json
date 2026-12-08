@@ -1,6 +1,5 @@
 {
   "id": "yanuo.mt-deepseek",
-  "kind": "service",
   "name": {
     "zh-Hans": "翻译(DeepSeek)",
     "zh-Hant": "翻譯(DeepSeek)",

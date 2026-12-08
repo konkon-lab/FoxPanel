@@ -68,7 +68,7 @@ test('contributes.keyboard：hangul 引擎没写 keycaps 时键帽印两套式�
   assert.deepEqual(parseIme(r.manifest.contributes?.['keyboard'], r.manifest.name).keycaps, caps);
 });
 
-test('contributes.keyboard：不对的地方报出原因；lang 组件没写 contributes 时清单不合格', () => {
+test('contributes.keyboard：不对的地方报出原因；清单的校验不看它的内容', () => {
   const bad = (raw: unknown, re: RegExp): void => assert.throws(() => parseIme(raw, 'x'), re);
   bad({}, /schema/);
   bad({ schema: 'a b' }, /方案名/);
@@ -77,8 +77,9 @@ test('contributes.keyboard：不对的地方报出原因；lang 组件没写 con
   bad({ schema: 's', modes: [{ id: 'm', label: 'a' }, { id: 'm', label: 'b' }] }, /重复/);
   bad({ schema: 's', modes: [{ id: 'm', label: 'a', output: 'x' }] }, /output/);
   bad({ schema: 's', keycaps: { A: ['a'] } }, /keycaps/);
-  const r = parseManifest({ id: 'a.b', kind: 'lang', name: 'x', version: '1.0.0', author: 'a', license: 'MIT' });
-  assert.ok(!r.ok && r.errors.includes('lang 组件要有 contributes'));
+  const r = parseManifest({ id: 'a.b', name: 'x', version: '1.0.0', author: 'a', license: 'MIT', contributes: { keyboard: { schema: 'a b' } } });
+  assert.ok(r.ok);
+  assert.throws(() => parseIme(r.manifest.contributes?.['keyboard'], r.manifest.name), /方案名/);
 });
 
 // 在临时目录里做一个语言组件；ime = 清单里的 contributes.keyboard
@@ -89,7 +90,7 @@ function lang(root: string, id: string, schema: string, files: Record<string, st
     fs.writeFileSync(path.join(dir, 'rime', f), text);
   }
   fs.mkdirSync(dir, { recursive: true });
-  const r = parseManifest({ id, kind: 'lang', name: id, version: '1.0.0', author: 'a', license: 'MIT', contributes: { keyboard: ime } });
+  const r = parseManifest({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', contributes: { keyboard: ime } });
   assert.ok(r.ok);
   return { dir, manifest: r.manifest, ime: parseIme({ schema }, id) };
 }

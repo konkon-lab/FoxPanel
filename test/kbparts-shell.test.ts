@@ -5,7 +5,8 @@ import path from 'node:path';
 import { FRAME_STYLE, GAP, PAD, panelWidth, SIDE } from '../components/shell-classic/src/frame.ts';
 import { activePage } from '../components/shell-classic/src/tabs.ts';
 import { REQUIRED, TEXT } from '../components/shell-classic/src/words.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
+import { isObject } from '../src/shared/util.ts';
 import { LOCALES } from '../src/shared/types.ts';
 
 // 经典外壳：键盘面板的根组件。清单、模板里的插槽、缺件提示、页签、面板的宽度跟着键区。
@@ -13,12 +14,16 @@ import { LOCALES } from '../src/shared/types.ts';
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'shell-classic');
 const read = (...parts: string[]): string => fs.readFileSync(path.join(DIR, ...parts), 'utf8');
 
-test('经典外壳的清单：panel 类别，入口在 panel.page，声明五个插槽；不写 requires(输入法关着时面板还在)', () => {
+test('经典外壳的清单：形式是面板，入口在 panel.page，声明五个插槽，各起了五种语言的名字；不写 requires(输入法关着时面板还在)', () => {
   const r = parseManifest(JSON.parse(read('component.json')));
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.kind, m.page, m.requires, m.uses, m.provides], ['yanuo.shell-classic', 'panel', undefined, undefined, undefined, undefined]);
-  assert.deepEqual(m.panel, {
+  assert.deepEqual([m.id, shapeOf(m), m.page, m.requires, m.uses, m.provides], ['yanuo.shell-classic', { form: 'panel' }, undefined, undefined, undefined, undefined]);
+  const { names, ...panel } = m.panel ?? assert.fail('没有 panel');
+  assert.deepEqual(Object.keys(names), panel.slots);
+  for (const [slot, name] of Object.entries(names)) assert.deepEqual(Object.keys(isObject(name) ? name : {}), [...LOCALES], slot);
+  assert.deepEqual([names['candidates'], names['layout']].map(name => (isObject(name) ? name['zh-Hans'] : name)), ['候选栏', '键盘布局']);
+  assert.deepEqual(panel, {
     page: 'panel.js', width: 1400, height: 490, scale: 1, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6,
     anchor: 'world', spawn: 'low', glance: false, keep: true, sound: true, focusable: false,
     slots: ['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton'],
@@ -101,5 +106,5 @@ test('日夜切换按钮：读面板的深色、调 ctx.panel.setDark，不用 k
   assert.match(fs.readFileSync(path.join(dir, 'src', 'page.ts'), 'utf8'), /slotPlugin\('yanuo\.button-theme', Theme, \['i18n'\]\)/);
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
   if (!r.ok) assert.fail(r.errors.join('；'));
-  assert.deepEqual([r.manifest.kind, r.manifest.requires], ['sidebutton', undefined]);
+  assert.deepEqual([r.manifest.slot, r.manifest.requires], ['sidebutton', undefined]);
 });

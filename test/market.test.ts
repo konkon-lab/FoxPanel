@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KEYWORD, PACKAGE_NAME, parseSummary, SDK_PACKAGE } from '../src/shared/market.ts';
+import { KEYWORD, PACKAGE_NAME, parseSummary, SDK_PACKAGE, summaryOf } from '../src/shared/market.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
 import { packageOf } from '../scripts/pack-component.ts';
@@ -21,12 +21,34 @@ test('组件包名：foxpanel-component- 开头，可以带作用域', () => {
   assert.ok(!PACKAGE_NAME.test('../foxpanel-component-x'));
 });
 
-test('foxpanel 字段：id、类别、名字必填，带代码默认否，多余的丢掉', () => {
-  assert.deepEqual(parseSummary({ id: 'a.b', kind: 'sidepage', name: { 'zh-Hans': '你好' }, provides: 'x', extra: 1 }),
-    { id: 'a.b', kind: 'sidepage', name: { 'zh-Hans': '你好' }, code: false });
-  assert.equal(parseSummary({ id: 'ab', kind: 'sidepage', name: 'x' }), null);
-  assert.equal(parseSummary({ id: 'a.b', kind: 'nope', name: 'x' }), null);
+test('foxpanel 字段：id、形式、名字必填，of 是文字时带上，带代码默认否，多余的丢掉', () => {
+  assert.deepEqual(parseSummary({ id: 'a.b', form: 'part', of: 'sidepage', name: { 'zh-Hans': '你好' }, provides: 'x', extra: 1 }),
+    { id: 'a.b', form: 'part', of: 'sidepage', name: { 'zh-Hans': '你好' }, code: false });
+  assert.deepEqual(parseSummary({ id: 'a.b', form: 'skin', of: 5, name: 'x', code: true }), { id: 'a.b', form: 'skin', name: 'x', code: true });
+  assert.equal(parseSummary({ id: 'ab', form: 'part', name: 'x' }), null);
+  for (const form of ['nope', 'sidepage', 5, undefined]) assert.equal(parseSummary({ id: 'a.b', form, name: 'x' }), null, String(form));
+  assert.equal(parseSummary({ id: 'a.b', kind: 'sidepage', name: 'x' }), null);
   assert.equal(parseSummary(null), null);
+});
+
+test('foxpanel 字段由清单生成：形式和 of 照 shapeOf，带上说明、provides、requires；读回来是同一份', () => {
+  const base = { name: 'x', version: '1.0.0', author: 'a', license: 'MIT' };
+  const cases: [Record<string, unknown>, Record<string, unknown>][] = [
+    [{ id: 'a.side', slot: 'sidepage', page: 'page.js', requires: ['keyboard'] }, { form: 'part', of: 'sidepage', requires: ['keyboard'] }],
+    [{ id: 'a.zh', contributes: { keyboard: {} }, requires: ['full-keys'] }, { form: 'data', of: 'keyboard', requires: ['full-keys'] }],
+    [{ id: 'a.clock', panel: { page: 'panel.js', width: 480, height: 200 } }, { form: 'panel' }],
+    [{ id: 'a.warm', skin: 'skin.css', description: '暖色' }, { form: 'skin', description: '暖色' }],
+    [{ id: 'a.win', window: 'window.js' }, { form: 'window' }],
+    [{ id: 'a.out', main: 'main.js', provides: ['output'] }, { form: 'service', provides: ['output'] }],
+  ];
+  for (const [fields, more] of cases) {
+    const r = parseManifest({ ...base, ...fields });
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+    const summary = summaryOf(r.manifest, true);
+    assert.deepEqual(summary, { id: r.manifest.id, name: 'x', code: true, ...more });
+    assert.ok(!('kind' in summary));
+    assert.deepEqual(parseSummary(JSON.parse(JSON.stringify(summary))), summary);
+  }
 });
 
 test('市场设置：仓库只认 http(s)，安装脚本默认关', () => {
@@ -109,7 +131,7 @@ test('市场：发布不满一天的版本不列，默认取能装的最新版�
   const doc = {
     name: 'foxpanel-component-a', 'dist-tags': { latest: '1.1.0' },
     time: { '1.0.0': new Date(now - 3 * 86_400_000).toISOString(), '1.1.0': new Date(now - 3_600_000).toISOString() },
-    versions: Object.fromEntries(['1.0.0', '1.1.0'].map(v => [v, { version: v, license: 'MIT', foxpanel: { id: 'a.b', kind: 'skin', name: 'A' }, peerDependencies: { '@konkon-lab/foxpanel-sdk': '^0.1.0' } }])),
+    versions: Object.fromEntries(['1.0.0', '1.1.0'].map(v => [v, { version: v, license: 'MIT', foxpanel: { id: 'a.b', form: 'skin', name: 'A' }, peerDependencies: { '@konkon-lab/foxpanel-sdk': '^0.1.0' } }])),
   };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
   const market = new Market(() => 'https://example.com', '0.1.5');
@@ -127,8 +149,8 @@ test('市场：按关键词搜索，只列包名合规则、最新版带 foxpane
       { package: { name: 'foxpanel-component-b', version: '1.0.0' } },
       { package: { name: 'other-package', version: '1.0.0' } },
     ] },
-    '/foxpanel-component-a/1.0.0': { foxpanel: { id: 'a.b', kind: 'skin', name: 'A' } },
-    '/foxpanel-component-b/1.0.0': { component: { id: 'a.c', kind: 'skin', name: 'B' } },
+    '/foxpanel-component-a/1.0.0': { foxpanel: { id: 'a.b', form: 'skin', name: 'A' } },
+    '/foxpanel-component-b/1.0.0': { component: { id: 'a.c', form: 'skin', name: 'B' } },
   };
   const urls: URL[] = [];
   t.mock.method(globalThis, 'fetch', async (input: string) => {
@@ -142,11 +164,11 @@ test('市场：按关键词搜索，只列包名合规则、最新版带 foxpane
   assert.ok(urls[0]?.search.includes('keywords%3Afoxpanel-component'));
   assert.deepEqual(urls.slice(1).map(u => u.pathname).sort(), ['/foxpanel-component-a/1.0.0', '/foxpanel-component-b/1.0.0']);
   assert.deepEqual(items.map(i => [i.name, i.publisher, i.downloads, i.component]),
-    [['foxpanel-component-a', 'yanuo', 5, { id: 'a.b', kind: 'skin', name: 'A', code: false }]]);
+    [['foxpanel-component-a', 'yanuo', 5, { id: 'a.b', form: 'skin', name: 'A', code: false }]]);
 });
 
 test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxpanel 字段，市场读得出来', async t => {
-  const r = parseManifest({ id: 'yanuo.skin-warm', kind: 'skin', name: { 'zh-Hans': '暖色', en: 'Warm' }, version: '1.2.0', author: 'yanuo', license: 'MIT', skin: 'skin.css' });
+  const r = parseManifest({ id: 'yanuo.skin-warm', name: { 'zh-Hans': '暖色', en: 'Warm' }, version: '1.2.0', author: 'yanuo', license: 'MIT', skin: 'skin.css' });
   assert.ok(r.ok);
   const files = ['component.json', 'skin.css'];
   const pkg = packageOf({}, r.manifest, files, false, '0.1.5');
@@ -155,7 +177,7 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   assert.deepEqual([pkg['version'], pkg['type'], pkg['description'], pkg['files']], ['1.2.0', 'module', '暖色', files]);
   assert.deepEqual(pkg['keywords'], [KEYWORD]);
   assert.deepEqual(pkg['peerDependencies'], { [SDK_PACKAGE]: '^0.1.5' });
-  assert.deepEqual(parseSummary(pkg['foxpanel']), { id: 'yanuo.skin-warm', kind: 'skin', name: { 'zh-Hans': '暖色', en: 'Warm' }, code: false });
+  assert.deepEqual(parseSummary(pkg['foxpanel']), { id: 'yanuo.skin-warm', form: 'skin', name: { 'zh-Hans': '暖色', en: 'Warm' }, code: false });
 
   // 作者自己的 package.json 为底：包名、关键词、依赖留着，private、devDependencies、scripts 不进包
   const own = { name: '@yanuo/foxpanel-component-warm', private: true, keywords: ['skin', KEYWORD], peerDependencies: { vue: '^3.5.0' }, devDependencies: { vite: '^7.0.0' }, scripts: { build: 'vite build' } };

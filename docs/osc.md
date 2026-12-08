@@ -4,10 +4,10 @@
 
 ## 组成
 
-| 组件 | 类别 | 位置 | 做什么 |
+| 组件 | 清单 | 位置 | 做什么 |
 |---|---|---|---|
-| `yanuo.osc` | `service`，`provides: ["osc"]` | `components/osc/` | 收发、OSCQuery、转发、状态栏的 OSC 一项 |
-| `yanuo.chatbox` | `service`，`provides: ["output"]`，`requires: ["osc"]` | `components/chatbox/` | 把发送的文字发到 VRChat 聊天框 |
+| `yanuo.osc` | `provides: ["osc"]` | `components/osc/` | 收发、OSCQuery、转发、状态栏的 OSC 一项 |
+| `yanuo.chatbox` | `provides: ["output"]`，`requires: ["osc"]` | `components/chatbox/` | 把发送的文字发到 VRChat 聊天框 |
 
 OSC 组件的源码：
 

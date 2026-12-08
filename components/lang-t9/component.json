@@ -1,9 +1,8 @@
 {
   "id": "yanuo.lang-t9",
-  "kind": "lang",
   "name": "九宫格拼音",
   "description": { "zh-Hans": "九宫格拼音语言包，配合九宫格键盘使用", "zh-Hant": "九宮格拼音語言包，搭配九宮格鍵盤使用", "ja": "9キーピンイン入力の言語パック。9キーキーボードと併せて使用します", "en": "Nine-key pinyin language pack; used with the nine-key keyboard", "ko": "9키 병음 입력 언어 팩. 9키 키보드와 함께 사용합니다" },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "requires": ["t9-keys"],

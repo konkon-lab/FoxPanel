@@ -2,16 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AppBridge, type AppBridgeDeps } from '../src/main/app.ts';
 import type { AppInfo, AppRequest } from '../src/shared/host-protocol.ts';
-import { parseManifest, type ComponentKind } from '../src/shared/manifest.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
 import type { Locale } from '../src/shared/types.ts';
 
-// 应用信息里的一个组件：清单是按最少的字段校验出来的，more 是另外写的字段(provides、requires、uses 等)
-function comp(id: string, kind: ComponentKind, more: Record<string, unknown> = {}, on = true, active = on): AppInfo['components'][number] {
-  const extra = kind === 'lang' ? { contributes: { keyboard: {} } } : kind === 'service' ? { main: 'main.js' } : kind === 'window' ? { window: 'window.js' } : { page: 'page.js', slot: kind };
-  const r = parseManifest({ id, kind, name: { en: id }, version: '1.0.0', author: 'test', license: 'MIT', ...extra, ...more });
+// 应用信息里的一个组件：清单是按最少的字段校验出来的，fields 是它自己的字段(入口、slot、provides、requires、uses、contributes 等)
+function comp(id: string, fields: Record<string, unknown>, on = true, active = on): AppInfo['components'][number] {
+  const r = parseManifest({ id, name: { en: id }, version: '1.0.0', author: 'test', license: 'MIT', ...fields });
   assert.ok(r.ok, id);
-  return { id, kind, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active };
+  return { id, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active };
 }
+// 只有主进程入口、提供 provides 这些服务的组件的字段
+const service = (provides: string[], more: Record<string, unknown> = {}): Record<string, unknown> => ({ main: 'main.js', provides, ...more });
 
 interface Rig {
   bridge: AppBridge;
@@ -31,13 +32,13 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
   const state: Rig['state'] = {
     locale: 'zh-Hans',
     components: [
-      comp('a.shell', 'sidepage'),
-      comp('a.ime', 'service', { provides: ['keyboard'], uses: ['output', 'dictation'] }),
-      comp('a.out', 'service', { provides: ['output'] }),
-      comp('b.out', 'service', { provides: ['output'] }, false),
-      comp('a.mic', 'service', { provides: ['dictation'], uses: ['keyboard'] }),
-      comp('a.osc', 'service', { provides: ['osc'] }),
-      comp('a.zh', 'lang'),
+      comp('a.shell', { slot: 'sidepage', page: 'page.js' }),
+      comp('a.ime', service(['keyboard'], { uses: ['output', 'dictation'] })),
+      comp('a.out', service(['output'])),
+      comp('b.out', service(['output']), false),
+      comp('a.mic', service(['dictation'], { uses: ['keyboard'] })),
+      comp('a.osc', service(['osc'])),
+      comp('a.zh', { contributes: { keyboard: {} } }),
     ],
     runs: ['a.ime', 'a.mic'],
   };
@@ -77,8 +78,9 @@ test('应用信息：程序版本、是不是安装包里的程序、界面语�
   assert.equal(info.locale, 'zh-Hans');
   assert.deepEqual(info.components, r.state.components);
   // 组件带着目录和清单：语言组件的 contributes 原样在清单里
-  const lang = info.components.find(c => c.kind === 'lang');
+  const lang = info.components.find(c => c.manifest.contributes !== undefined);
   assert.deepEqual([lang?.dir, lang?.manifest.contributes, lang?.active], ['/components/a.zh', { keyboard: {} }, true]);
+  assert.deepEqual(Object.keys(lang ?? {}).sort(), ['active', 'dir', 'id', 'manifest', 'name', 'on']);
 });
 
 test('应用信息：变了才推给组件进程，内容没变不推', () => {
@@ -98,7 +100,7 @@ test('应用信息：变了才推给组件进程，内容没变不推', () => {
 
 test('通用请求：开关的只能是提供了发请求的组件清单 requires、uses 里写的服务的组件(关着的、没在用的也算)，别的和没装的 id 不做', () => {
   const r = rig();
-  r.state.components = [...r.state.components, comp('a.win', 'window'), comp('c.out', 'service', { provides: ['output'] }, true, false)];
+  r.state.components = [...r.state.components, comp('a.win', { window: 'window.js' }), comp('c.out', service(['output']), true, false)];
   // 页面部件、自己、语言、提供别的服务的、主窗口页面、没装的组件、空串
   for (const id of ['a.shell', 'a.ime', 'a.zh', 'a.osc', 'a.win', 'x.none', '']) {
     r.ask({ t: 'setOn', component: 'a.ime', id, on: false });
@@ -117,7 +119,7 @@ test('通用请求：开关的只能是提供了发请求的组件清单 require
   r.ask({ t: 'setOn', component: 'a.ime', id: 'b.out', on: false });
   assert.equal(r.done.length, 4);
   // 服务名只写在 requires 里的请求方同样算：能开关提供它的，开关不了别的
-  r.state.components = [...r.state.components, comp('a.chat', 'service', { provides: ['output'], requires: ['osc'] })];
+  r.state.components = [...r.state.components, comp('a.chat', service(['output'], { requires: ['osc'] }))];
   r.state.runs = [...r.state.runs, 'a.chat'];
   r.ask({ t: 'setOn', component: 'a.chat', id: 'a.out', on: false });
   r.ask({ t: 'setOn', component: 'a.chat', id: 'a.osc', on: false });
@@ -128,8 +130,8 @@ test('通用请求：打开一个组件只交给组件管理开关那一个，�
   const r = rig();
   r.state.components = [
     ...r.state.components.filter(c => c.id !== 'a.osc'),
-    comp('a.osc', 'service', { provides: ['osc'] }, false),
-    comp('a.chat', 'service', { provides: ['output'], requires: ['osc'] }, false),
+    comp('a.osc', service(['osc']), false),
+    comp('a.chat', service(['output'], { requires: ['osc'] }), false),
   ];
   r.ask({ t: 'setOn', component: 'a.ime', id: 'a.chat', on: true });
   assert.deepEqual(r.done, ['setOn a.chat true']);

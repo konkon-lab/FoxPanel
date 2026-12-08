@@ -4,7 +4,7 @@
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
 import { FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
-import { fox, nav, openComponent, SINGLE_KINDS, store } from '@konkon-lab/foxpanel-window';
+import { fox, nav, openComponent, store } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { BROKEN_KEY, dropOn, findGroup, nameOf, newGroup, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
@@ -15,6 +15,7 @@ import AskDialog from '../../_shared/window/AskDialog.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
+import { formName } from '../../_shared/window/i18n.ts';
 import { hasProtected, isProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ groupKey: string }>();
@@ -25,7 +26,7 @@ const node = computed(() => findGroup(props.groupKey));
 const title = computed(() => t('cp.groupTitle', { name: broken.value ? t('cp.group.broken') : node.value?.title ?? '' }));
 
 // 能在这里停用的成员：开着的、不是单选类别的
-const running = computed(() => (node.value?.rows ?? []).filter(r => r.on && !SINGLE_KINDS.has(r.kind)));
+const running = computed(() => (node.value?.rows ?? []).filter(r => r.on && r.single === undefined));
 async function disableAll(): Promise<void> {
   for (const r of running.value) await patch({ kind: 'on', id: r.id, on: false });
 }
@@ -63,7 +64,7 @@ function saveName(): void {
 
 // 组件开关：单选类别只能选用
 function setOn(r: ComponentRow, on: boolean): void {
-  if (SINGLE_KINDS.has(r.kind)) {
+  if (r.single !== undefined) {
     if (on) void patch({ kind: 'use', id: r.id });
     return;
   }
@@ -116,8 +117,8 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
               <button type="button" class="who" @click="openComponent(r.id)">
                 <b>{{ nameOf(r) }}</b> <span class="meta">{{ r.id }}</span>
               </button>
-              <span class="legend">{{ r.kind.toUpperCase() }}</span>
-              <n-switch :value="SINGLE_KINDS.has(r.kind) ? r.active : r.on" :disabled="isProtected(r.id)" :aria-label="nameOf(r)" @update:value="(v: boolean) => setOn(r, v)" />
+              <span class="legend">{{ formName(r) }}</span>
+              <n-switch :value="r.single !== undefined ? r.active : r.on" :disabled="isProtected(r.id)" :aria-label="nameOf(r)" @update:value="(v: boolean) => setOn(r, v)" />
             </div>
           </div>
           <p v-else class="meta empty">{{ t('cp.groupEmpty') }}</p>

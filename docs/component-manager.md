@@ -132,10 +132,10 @@
 
 | 运行环境 | 取哪些组件 | 每个组件给什么 |
 |---|---|---|
-| 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是清单 `slot` 等于这个名字的组件(和类别无关；有 `page` 入口的，或没有 `page` 但清单写了 `data` 和 `renderer` 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者(`window` 组件不算) | 每个组件 `id`、`kind`、`name`、`icon`、`config`，加上入口地址 `url`，或数据文件的内容 `data` 和画它的服务名 `renderer`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
+| 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是清单 `slot` 等于这个名字的组件(有 `page` 入口的，或没有 `page` 但清单写了 `data` 和 `renderer` 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者 | 每个组件 `id`、`name`、`icon`、`config`，加上入口地址 `url`，或数据文件的内容 `data` 和画它的服务名 `renderer`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
 | 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(自己的设置，含 secret)、`exposed`(清单 `requires` 的服务交出的设置) |
-| 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的，不分类别 | `id`、`kind`、`name`、`config`、`url`；计划里另有 `remotes` |
-| 主窗口 | 清单的 `window` 入口 | `id`、`kind`、`name`、`config`、`url` |
+| 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的 | `id`、`name`、`config`、`url`；计划里另有 `remotes` |
+| 主窗口 | 清单的 `window` 入口 | `id`、`name`、`config`、`url` |
 
 - 面板目录(`panelInfos`)：开着的组件里清单写了 `panel` 的，按组件顺序，每项是清单 `panel` 里摆放和尺寸的那些值；推给全部组件进程(见 [组件进程](component-process.md#面板页面))。
 - 一个插槽名在几块开着的面板里都声明了时，这类部件只进组件顺序最前的那一块，其余面板的这个插槽是空的。
@@ -157,7 +157,7 @@
 |---|---|---|
 | `on` | `id`、`on` | 开关一个组件；打开时连带打开它依赖的组件(见下) |
 | `use` | `id` | 选用(皮肤、单选插槽的部件)：记进选用记录(`skin:`、`slot:<插槽名>`)并打开它，组件顺序不动；连带打开它依赖的组件。别的组件报「这个组件可以和同类的同时开着」 |
-| `none` | `of` | 这一类都不用：`of` 是类别名，`skin`(皮肤)，或和一个单选插槽同名的类别(键盘面板的 `candidates`、`textfield`，指挂进这个插槽的部件)；这一类的全部关掉，选用记录去掉。别的报「这个类别可以单独开关」 |
+| `none` | `key` | 这一类都不用：`key` 是这一类在选用记录里的键，`skin:`(皮肤)或 `slot:<插槽名>`(挂进一个单选插槽的部件，键盘面板的是 `slot:candidates`、`slot:textfield`)；这一类的全部关掉，选用记录去掉。没有这一类组件时报「没有这一类组件」 |
 | `order` | `ids` | 一组组件的新顺序：按这个顺序填进它们在总顺序里占的位置，别的组件位置不变 |
 | `configs` | `id`、`values` | 保存一项或几项设置；选用组件的设置项(`provider`)的值记进那个服务的选用记录(空字符串是去掉记录)，不存进 `config`；`values` 里有这种设置项、这个组件又开着时，连带打开它依赖的组件 |
 | `choose` | `service`、`id` | 选用一个服务的提供者：`id` 要是装着的、清单 `provides` 里有这个服务的组件(只在这次运行加载的不算)，记进选用记录并打开它，连带打开它依赖的组件；`id` 是空字符串时去掉这个服务的选用记录 |
@@ -212,6 +212,9 @@
 
 | 字段 | 内容 |
 |---|---|
+| `form` / `of` | 形式(`panel`、`part`、`skin`、`data`、`window`、`service`，由清单的字段定，`shapeOf`，见 [组件格式](components.md#形式))；`of` 是部件挂进的插槽名、数据给的服务名，别的形式没有 |
+| `label` | 部件的插槽、数据的名字：面板清单 `panel.slots` 里给那个插槽写的 `name`、提供那个服务的组件清单 `accepts` 里写的名字，几个组件都起了时取组件顺序最前的；没人起名时没有这一栏 |
+| `single` | 同类里只用一个的组件(皮肤、单选插槽的部件)在选用记录里的键(`skin:`、`slot:<插槽名>`)；别的组件没有这一栏 |
 | `on` / `active` | 开关 / 是否算开着(见「开着的组件」) |
 | `code` | 带代码：有 `page`、`media`、`panel`、`window`、`main` 入口，或包里有 `.lua` |
 | `dev` / `npm` | 来自开发文件夹 / 来自 npm 包(包名) |
@@ -221,7 +224,8 @@
 | `error` | 主进程代码加载出错的原因；没有时是它的面板页面出错的原因(加载失败、页面的进程退出) |
 | `picks` | 选用的组件，清单里每个 `provider` 设置项一条：服务名、选用的组件 id(这一项的值，是空字符串时为 `null`)、它是否开着(同 `active`) |
 | `standby` | 待命的远程服务名：这个组件登记了、没生效，这个名字有别的登记在生效，并且有组件进程或页面用 `use` 订阅着这个名字(取自远程服务的通道 `ServiceRelay.standby`，详情里标成待命)。生效的提供者没登记上时别的登记不算待命；只被 `every` 用的名字(`output`、`synthesizer`、`recognizer`、`translator`)没有待命 |
-| `features` | 正在提供的功能：在面板目录里的 `panel`，和键盘上正在用的 `candidates`、`textfield`、`layout`、`skin`、`sidepage`、`sidebutton`、`lang` |
+| `serves` | 提供的每个服务(清单 `provides` 里的)：服务名 `name`、本组件是不是它生效的提供者 `serving`、在用的别的提供者有几个 `rivals`(有别的提供者而没有一个生效时要用户选用) |
+| `features` | 正在提供的功能，值是形式名：面板在面板目录里的有 `panel`；形式是 `part`、`skin`、`data` 并且在用的有它的形式 |
 
 组件进程的状态、加载错误、面板页面的错误变化时，远程服务的登记、生效的提供方、有没有人订阅变化时(待命跟着变)，列表重新推给主窗口(`ComponentManager.hostChanged`)；同一轮事件循环里的多次变化只推一次。
 

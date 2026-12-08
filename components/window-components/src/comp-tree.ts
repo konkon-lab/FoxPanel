@@ -135,17 +135,20 @@ export function moveTo(id: string, key: string, before?: string): void {
   void saveGroups(groups);
 }
 
-// 同类组件的顺序(键盘上的顺序)：把 id 挪到 target 旁边
-function reorderKind(id: string, target: string): void {
+// 两个组件同类：形式和 of 都相同
+const alike = (a: ComponentRow, b: ComponentRow): boolean => a.form === b.form && a.of === b.of;
+
+// 同类组件的显示次序：把 id 挪到 target 旁边
+function reorderAlike(id: string, target: string): void {
   const rows = store.comps.rows;
   const from = rows.find(r => r.id === id);
   const to = rows.find(r => r.id === target);
-  if (!from || !to || from.kind !== to.kind || id === target) return;
-  const same = rows.filter(r => r.kind === from.kind).map(r => r.id);
+  if (!from || !to || !alike(from, to) || id === target) return;
+  const same = rows.filter(r => alike(r, from)).map(r => r.id);
   void patch({ kind: 'order', ids: moveNear(same, id, target) });
 }
 
-// 拖到一个组件上(key = 它所在的那一段)：同一个分组里调成员顺序，同类的还调键盘上的顺序；跨分组(含顶层)时移过去
+// 拖到一个组件上(key = 它所在的那一段)：同一个分组里调成员顺序，同类的还调显示次序；跨分组(含顶层)时移过去
 export function dropOn(id: string, target: ComponentRow, key: string): void {
   const from = tree.value.find(g => g.rows.some(r => r.id === id));
   if ((from?.key ?? ROOT_KEY) !== key) return moveTo(id, key, target.id);
@@ -153,5 +156,5 @@ export function dropOn(id: string, target: ComponentRow, key: string): void {
     const ids = moveNear(from.group.ids, id, target.id);
     void saveGroups(store.settings.components.groups.map(g => (g.id === from.group.id ? { ...g, ids } : g)));
   }
-  reorderKind(id, target.id);
+  reorderAlike(id, target.id);
 }

@@ -6,9 +6,9 @@ import { computed, onMounted, ref } from 'vue';
 import { NButton, NModal, NSelect } from 'naive-ui';
 import { Download, Puzzle, RefreshCcw, Search } from '@lucide/vue';
 import { fox, locale, openComponent, store, textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentKind, ComponentRow, MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentForm, ComponentRow, MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { kindName } from '../../_shared/window/i18n.ts';
+import { formNameIn, formText } from '../../_shared/window/i18n.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
 
@@ -22,6 +22,7 @@ interface Card {
   item: MarketItem;
   name: string;                          // 显示名
   desc: string;                          // 简介：清单里的，没有时用包的
+  category: string;                      // 类别名：已装的同类组件起了名字时用那个名字
   installed: ComponentRow | undefined;   // 已装的同 id 组件(npm 装的、预装的或 zip 装的)
   state: State;
 }
@@ -32,7 +33,7 @@ const items = ref<MarketItem[]>([]);
 const loading = ref(false);     // 正在读列表
 const failed = ref('');         // 读列表的错误
 const query = ref('');
-const kind = ref<ComponentKind | ''>('');
+const form = ref<ComponentForm | ''>('');
 const state = ref<State | ''>('');
 const dataOnly = ref(false);
 const sort = ref<'downloads' | 'date' | 'name'>('downloads');
@@ -65,6 +66,7 @@ const cards = computed<Card[]>(() => items.value.map(item => {
     item, installed,
     name: nameOf(item),
     desc: item.component.description ? textOf(item.component.description, locale.value) : item.description,
+    category: formNameIn(item.component, store.comps.rows),
     state: !npm ? 'notInstalled' : npm.version === item.version ? 'installed' : 'updatable',
   };
 }));
@@ -75,10 +77,10 @@ const searched = computed(() => {
   return q ? cards.value.filter(c => [c.name, c.item.name, c.item.publisher, c.desc].some(s => s.toLowerCase().includes(q))) : cards.value;
 });
 // 左栏的筛选项和数量(按搜索之后的结果数)
-const kindCounts = computed(() => {
-  const n = new Map<ComponentKind, number>();
-  for (const c of searched.value) n.set(c.item.component.kind, (n.get(c.item.component.kind) ?? 0) + 1);
-  return [...n].map(([k, count]) => ({ kind: k, count }));
+const formCounts = computed(() => {
+  const n = new Map<ComponentForm, number>();
+  for (const c of searched.value) n.set(c.item.component.form, (n.get(c.item.component.form) ?? 0) + 1);
+  return [...n].map(([f, count]) => ({ form: f, count }));
 });
 const stateCounts = computed(() => {
   const n: Record<State, number> = { notInstalled: 0, installed: 0, updatable: 0 };
@@ -88,7 +90,7 @@ const stateCounts = computed(() => {
 const dataCount = computed(() => searched.value.filter(c => !c.item.component.code).length);
 
 const shown = computed(() => {
-  const list = searched.value.filter(c => (!kind.value || c.item.component.kind === kind.value)
+  const list = searched.value.filter(c => (!form.value || c.item.component.form === form.value)
     && (!state.value || c.state === state.value) && (!dataOnly.value || !c.item.component.code));
   if (sort.value === 'date') return [...list].sort((a, b) => b.item.date.localeCompare(a.item.date));
   if (sort.value === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name, locale.value));
@@ -151,9 +153,9 @@ async function install(): Promise<void> {
     <main class="page">
       <aside class="filter" :aria-label="t('mk.filters')">
         <h2>{{ t('mk.category') }}</h2>
-        <button type="button" class="f" :aria-pressed="kind === ''" @click="kind = ''">{{ t('mk.all') }}<small>{{ searched.length }}</small></button>
-        <button v-for="k in kindCounts" :key="k.kind" type="button" class="f" :aria-pressed="kind === k.kind" @click="kind = kind === k.kind ? '' : k.kind">
-          {{ kindName(k.kind) }}<small>{{ k.count }}</small>
+        <button type="button" class="f" :aria-pressed="form === ''" @click="form = ''">{{ t('mk.all') }}<small>{{ searched.length }}</small></button>
+        <button v-for="k in formCounts" :key="k.form" type="button" class="f" :aria-pressed="form === k.form" @click="form = form === k.form ? '' : k.form">
+          {{ formText(k.form) }}<small>{{ k.count }}</small>
         </button>
         <h2>{{ t('mk.status') }}</h2>
         <button v-for="st in STATES" :key="st" type="button" class="f" :aria-pressed="state === st" @click="state = state === st ? '' : st">
@@ -178,7 +180,7 @@ async function install(): Promise<void> {
         <p v-if="error" class="error" @click="error = ''">{{ error }}</p>
 
         <div v-if="shown.length" class="grid">
-          <article v-for="{ item, name, desc, installed, state: st } in shown" :key="item.name" class="card">
+          <article v-for="{ item, name, desc, category, installed, state: st } in shown" :key="item.name" class="card">
             <div class="top">
               <span class="icon" aria-hidden="true"><puzzle :size="20" /></span>
               <div class="who">
@@ -193,7 +195,7 @@ async function install(): Promise<void> {
             <p class="desc">{{ desc }}</p>
             <div class="foot">
               <span class="tags">
-                <span class="tag">{{ kindName(item.component.kind) }}</span>
+                <span class="tag">{{ category }}</span>
                 <span v-if="!item.component.code" class="tag data">{{ t('mk.dataOnly') }}</span>
                 <span class="dl"><download :size="12" aria-hidden="true" />{{ t('mk.perMonth', { n: count(item.downloads) }) }}</span>
               </span>

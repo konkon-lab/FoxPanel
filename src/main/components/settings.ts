@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultConfig, isComponentKind, needsOf, singleKey, singleSlots, SKIN_KEY, slotKey, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { defaultConfig, needsOf, singleKey, singleSlots, type Manifest, type SettingDef } from '../../shared/manifest.ts';
 import { DEFAULT_MARKET, type ComponentGroup, type ComponentPatch, type ComponentSettings, type MarketSettings } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import type { Installed } from './store.ts';
@@ -247,11 +247,7 @@ export function parsePatch(raw: unknown): ComponentPatch {
       return { kind: 'groups', groups: readGroups(o['groups']) };
     case 'fold': return { kind: 'fold', key: str('key'), folded: bool('folded') };
     case 'name': return { kind: 'name', id: str('id'), name: str('name') };
-    case 'none': {
-      const of = o['of'];
-      if (!isComponentKind(of)) throw bad();
-      return { kind: 'none', of };
-    }
+    case 'none': return { kind: 'none', key: str('key') };
     default: throw bad();
   }
 }
@@ -276,12 +272,11 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       return { ...s, chosen: chosenWith(s, key, patch.id), off: s.off.filter(x => x !== patch.id) };
     }
     case 'none': {
-      // 这一类都不用：皮肤，或名字等于这个类别的单选插槽的部件，都关掉并去掉选用记录
+      // 这一类都不用(皮肤、一个单选插槽的部件)：都关掉并去掉选用记录
       const single = singleSlots(all.map(x => x.manifest));
-      const key = patch.of === 'skin' ? SKIN_KEY : single.has(patch.of) ? slotKey(patch.of) : null;
-      if (key === null) throw new Error('这个类别可以单独开关');
-      const ids = all.filter(x => singleKey(x.manifest, single) === key).map(x => x.manifest.id);
-      return { ...s, chosen: chosenWith(s, key, ''), off: [...s.off.filter(x => !ids.includes(x)), ...ids] };
+      const ids = all.filter(x => singleKey(x.manifest, single) === patch.key).map(x => x.manifest.id);
+      if (!ids.length) throw new Error('没有这一类组件');
+      return { ...s, chosen: chosenWith(s, patch.key, ''), off: [...s.off.filter(x => !ids.includes(x)), ...ids] };
     }
     case 'order': {
       // 同类组件的新顺序：按顺序填进这些组件在总顺序里占的位置

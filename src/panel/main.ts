@@ -131,13 +131,13 @@ async function start(plan: PanelPlan): Promise<void> {
   for (const [slot, list] of Object.entries(plan.parts)) {
     parts[slot] = list.map(component => {
       const el = document.createElement('div');
-      el.className = `fox-part fox-${component.kind}`;
+      el.className = `fox-part fox-${slot}`;
       el.dataset['component'] = component.id;
       mounts.push({ slot, el, component, loaded: false });
       const wants = shallowRef<PartSize | null>(null);
       preferred.set(el, wants);
       return {
-        id: component.id, kind: component.kind, get name() { return i18nService.text(component.name); }, ...(component.icon ? { icon: component.icon } : {}), el,
+        id: component.id, slot, get name() { return i18nService.text(component.name); }, ...(component.icon ? { icon: component.icon } : {}), el,
         get preferred() { return wants.value; },
       };
     });

@@ -1,6 +1,6 @@
 // npm 上的组件包(docs/market.md)：包名、关键词、package.json 的 foxpanel 字段(市场用的摘要)。
 
-import { isComponentId, isComponentKind, type ComponentKind, type Manifest } from './manifest.ts';
+import { COMPONENT_FORMS, isComponentId, shapeOf, type ComponentForm, type Manifest } from './manifest.ts';
 import { isText, type Text } from './schema.ts';
 import { isObject } from './util.ts';
 
@@ -12,7 +12,8 @@ export const PACKAGE_NAME = /^(@[a-z0-9][a-z0-9._~-]*\/)?foxpanel-component-[a-z
 // package.json 的 foxpanel 字段
 export interface MarketSummary {
   id: string;
-  kind: ComponentKind;
+  form: ComponentForm;      // 组件的形式(见 shapeOf)
+  of?: string;              // 部件挂进的插槽名、数据给的服务名
   name: Text;
   description?: Text;
   code: boolean;            // 带代码
@@ -21,13 +22,15 @@ export interface MarketSummary {
 }
 
 const strings = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every(x => typeof x === 'string') ? v as string[] : undefined);
+const isForm = (v: unknown): v is ComponentForm => (COMPONENT_FORMS as readonly unknown[]).includes(v);
 
 // 读 foxpanel 字段；不合格时为 null
 export function parseSummary(o: unknown): MarketSummary | null {
   if (!isObject(o)) return null;
-  const kind = o['kind'];
-  if (!isComponentId(o['id']) || !isComponentKind(kind) || !isText(o['name'])) return null;
-  const out: MarketSummary = { id: o['id'], kind, name: o['name'], code: o['code'] === true };
+  const form = o['form'];
+  if (!isComponentId(o['id']) || !isForm(form) || !isText(o['name'])) return null;
+  const out: MarketSummary = { id: o['id'], form, name: o['name'], code: o['code'] === true };
+  if (typeof o['of'] === 'string') out.of = o['of'];
   if (isText(o['description'])) out.description = o['description'];
   const provides = strings(o['provides']);
   const requires = strings(o['requires']);
@@ -38,7 +41,7 @@ export function parseSummary(o: unknown): MarketSummary | null {
 
 // 由清单生成 foxpanel 字段(打包脚本用)
 export function summaryOf(m: Manifest, code: boolean): MarketSummary {
-  const out: MarketSummary = { id: m.id, kind: m.kind, name: m.name, code };
+  const out: MarketSummary = { id: m.id, ...shapeOf(m), name: m.name, code };
   if (m.description !== undefined) out.description = m.description;
   if (m.provides) out.provides = m.provides;
   if (m.requires) out.requires = m.requires;

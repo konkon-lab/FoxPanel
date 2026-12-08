@@ -1,6 +1,5 @@
 {
   "id": "yanuo.keys",
-  "kind": "service",
   "name": {
     "zh-Hans": "按键渲染",
     "zh-Hant": "按鍵繪製",
@@ -15,7 +14,7 @@
     "en": "Shows keys and the language panel from layout files",
     "ko": "레이아웃 파일로 키와 언어 패널을 표시"
   },
-  "version": "1.0.12",
+  "version": "1.0.13",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

@@ -14,15 +14,13 @@ import { Market } from './market.ts';
 import { PACKAGE_NAME } from '../../shared/market.ts';
 import { SecretStore } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
-import type { Manifest } from '../../shared/manifest.ts';
+import type { ComponentForm, Manifest } from '../../shared/manifest.ts';
 import { verifyUser } from '../desktop.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
-import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentFeature, type ComponentRow, type Log, type SecretReveal, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentSettings, type HostStatus, type NpmOp } from '../../shared/types.ts';
+import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentRow, type Log, type SecretReveal, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentSettings, type HostStatus, type NpmOp } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 
 const RELOAD_MS = 300;   // 开发文件夹改动后等这么久再重载(毫秒；合并连续的保存)
-// 类别名就是功能名的类别：这类组件在键盘上用着时算正在提供这项功能
-const KEYBOARD_FEATURES: readonly ComponentFeature[] = ['candidates', 'textfield', 'layout', 'skin', 'sidepage', 'sidebutton', 'lang'];
 
 export interface ManagerDeps {
   userData: string;
@@ -44,12 +42,11 @@ export interface ManagerDeps {
   log: Log;
 }
 
-// 组件正在提供的功能：声明了面板的看它在不在面板目录(panels，面板 id)里，键盘上的组件看是否正在用
-function featuresOf(r: ComponentRow, panels: ReadonlySet<string>): ComponentFeature[] {
-  const out: ComponentFeature[] = [];
+// 组件正在提供的功能：声明了面板的看它在不在面板目录(panels，面板 id)里；部件、皮肤、给服务数据的组件看是否在用
+function featuresOf(r: ComponentRow, panels: ReadonlySet<string>): ComponentForm[] {
+  const out: ComponentForm[] = [];
   if (panels.has(r.id)) out.push('panel');
-  const own = KEYBOARD_FEATURES.find(f => f === r.kind);
-  if (r.active && own) out.push(own);
+  if (r.active && (r.form === 'part' || r.form === 'skin' || r.form === 'data')) out.push(r.form);
   return out;
 }
 
