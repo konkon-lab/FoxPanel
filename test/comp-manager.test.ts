@@ -680,9 +680,9 @@ test('主窗口发来的改动连带打开依赖：打开、选用一个组件�
   const set = (patch: ComponentPatch): Promise<unknown> => invoke(IPC.compSet, patch);
   assert.deepEqual(off(), ids);
 
-  // 设置的主人关着时保存选用的组件：只存值
+  // 设置的主人关着时保存选用的组件：只记选用的提供者
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.synth' } }), { ok: true });
-  assert.deepEqual([r.settings().config['test.tts'], off()], [{ provider: 'test.synth' }, ids]);
+  assert.deepEqual([r.settings().chosen, off()], [{ synth: 'test.synth' }, ids]);
   // 主进程组件要的开关：只动那一个，它选用的组件、必需的服务不打开
   r.manager.apply({ kind: 'on', id: 'test.tts', on: true });
   assert.deepEqual(off(), allBut('test.tts'));
@@ -700,7 +700,7 @@ test('主窗口发来的改动连带打开依赖：打开、选用一个组件�
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { n: 2 } }), { ok: true });
   assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud'));
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { n: 3, provider: 'test.synth-b' } }), { ok: true });
-  assert.deepEqual([r.settings().config['test.tts'], off()], [{ provider: 'test.synth-b', n: 3 }, allBut('test.tts', 'test.synth', 'test.cloud', 'test.synth-b')]);
+  assert.deepEqual([r.settings().chosen, r.settings().config['test.tts'], off()], [{ synth: 'test.synth-b' }, { n: 3 }, allBut('test.tts', 'test.synth', 'test.cloud', 'test.synth-b')]);
   // 选用只能开一个的类别里的组件：它必需的服务一起打开
   assert.deepEqual(await set({ kind: 'use', id: 'test.cand' }), { ok: true });
   assert.deepEqual(off(), []);
@@ -727,7 +727,24 @@ test('主窗口打开一个组件：它必需的服务有只在这次运行加�
   assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['dev.display', 'test.pan']);
 });
 
-test('卸载一个组件(文件夹里的、npm 包)：别的组件里选中它的 provider 设置项清空，列表里按没选；别的设置不动', async t => {
+test('一个服务在用的提供者从一个变成几个：保存这次改动时把原来那个记成选用的', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.a', serviceOf('synth'));
+    writeComponent(dir, 'test.b', serviceOf('synth'));
+  });
+  r.manager.start();
+  // 两个都在用、没有记录：关掉一个不记
+  r.manager.apply({ kind: 'on', id: 'test.b', on: false });
+  assert.deepEqual(r.settings().chosen, {});
+  // 再打开：原来唯一在用的那个记成选用的
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.b', on: true }), { ok: true });
+  assert.deepEqual([r.settings().chosen, r.settings().off], [{ synth: 'test.a' }, []]);
+  // 选用另一个
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'synth', id: 'test.b' }), { ok: true });
+  assert.deepEqual(r.settings().chosen, { synth: 'test.b' });
+});
+
+test('卸载一个组件(文件夹里的、npm 包)：选用它的记录去掉，列表里是剩下的唯一提供者、一个都不剩时按没选；别的设置不动', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.tts', serviceOf('output', { config: pickConfig }));
     writeComponent(dir, 'test.other', serviceOf('output', { config: pickConfig }));
@@ -737,20 +754,22 @@ test('卸载一个组件(文件夹里的、npm 包)：别的组件里选中它�
   });
   r.manager.start();
   electron.fork = () => { throw new Error('卸包不该跑 yarn'); };
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.tts', values: { provider: 'test.synth', n: 5 } }), { ok: true });
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.other', values: { provider: 'test.npm' } }), { ok: true });
-  // 各组件保存的 provider 值和列表里选中的组件
+  // 各组件的 provider 设置项的值和列表里选中的组件；一个服务选用的提供者只有一个，有这个设置项的组件看到的都是它
   const picked = async (): Promise<Record<string, unknown>> => Object.fromEntries((await r.list()).rows.flatMap(row => (
     row.picks ? [[row.id, [row.config['provider'], row.picks[0]?.id]]] : []
   )));
-  assert.deepEqual(await picked(), { 'test.other': ['test.npm', 'test.npm'], 'test.tts': ['test.synth', 'test.synth'] });
+  // 两个提供者都在用、没有选用记录：按没选
+  assert.deepEqual(await picked(), { 'test.other': ['', null], 'test.tts': ['', null] });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.tts', values: { provider: 'test.synth', n: 5 } }), { ok: true });
+  assert.deepEqual([r.settings().chosen, r.settings().config], [{ synth: 'test.synth' }, { 'test.tts': { n: 5 } }]);
+  assert.deepEqual(await picked(), { 'test.other': ['test.synth', 'test.synth'], 'test.tts': ['test.synth', 'test.synth'] });
 
   assert.deepEqual(await invoke(IPC.compRemove, 'test.synth'), { ok: true });
-  assert.deepEqual(r.settings().config, { 'test.tts': { provider: '', n: 5 }, 'test.other': { provider: 'test.npm' } });
-  assert.deepEqual(await picked(), { 'test.other': ['test.npm', 'test.npm'], 'test.tts': ['', null] });
+  assert.deepEqual([r.settings().chosen, r.settings().config], [{}, { 'test.tts': { n: 5 } }]);
+  assert.deepEqual(await picked(), { 'test.other': ['test.npm', 'test.npm'], 'test.tts': ['test.npm', 'test.npm'] });
 
   assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: true });
-  assert.deepEqual(r.settings().config, { 'test.tts': { provider: '', n: 5 }, 'test.other': { provider: '' } });
+  assert.deepEqual([r.settings().chosen, r.settings().config], [{}, { 'test.tts': { n: 5 } }]);
   assert.deepEqual(await picked(), { 'test.other': ['', null], 'test.tts': ['', null] });
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.synth'], [BUS_COMPONENT_REMOVED, 'test.npm']]);
 });

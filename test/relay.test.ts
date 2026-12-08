@@ -67,6 +67,8 @@ function rig(): Rig {
   const log = (text: string, level = 'info', source = ''): void => { logs.push(`${level} ${source}: ${text}`); };
   const relay = new ServiceRelay({
     providers: name => order.filter(id => provides[id]?.includes(name)),
+    // 这个台架里生效的提供者取顺序最前的那个
+    serving: name => order.find(id => provides[id]?.includes(name)),
     senders, log, now: () => clock.now,
     changed: () => { changes++; },
     toPage: (id, name, state, provider) => {

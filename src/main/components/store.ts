@@ -91,17 +91,20 @@ function hasLua(dir: string, only?: readonly string[]): boolean {
 export const hasCode = (m: Manifest, dir: string, only?: readonly string[]): boolean =>
   m.page !== undefined || m.media !== undefined || m.panel !== undefined || m.window !== undefined || m.main !== undefined || hasLua(dir, only);
 
+// 一个组件的 provider 设置项的值(见 ComponentStore.pickValues)
+type Picks = (m: Manifest) => Record<string, string>;
+
 // 页面要加载的一个组件里和入口无关的部分
-const pageEntry = (m: Manifest, s: ComponentSettings): Pick<CodeComponent, 'id' | 'kind' | 'name' | 'config'> =>
-  ({ id: m.id, kind: m.kind, name: m.name, config: configOf(m, s) });
+const pageEntry = (m: Manifest, s: ComponentSettings, picks: Picks): Pick<CodeComponent, 'id' | 'kind' | 'name' | 'config'> =>
+  ({ id: m.id, kind: m.kind, name: m.name, config: { ...configOf(m, s), ...picks(m) } });
 
 // 组件里一个入口文件的地址，带文件的修改时间(毫秒)：文件变了地址跟着变
 const entryUrl = (c: Installed, file: string): string => `${componentUrl(c.manifest.id, file)}?t=${Math.trunc(mtimeOf(path.join(c.dir, file)))}`;
 
 // 面板页面、媒体页面要加载的一个带入口的组件
-function codeEntry(c: Installed, file: string, s: ComponentSettings): CodeComponent {
+function codeEntry(c: Installed, file: string, s: ComponentSettings, picks: Picks): CodeComponent {
   const m = c.manifest;
-  return { ...pageEntry(m, s), ...(m.icon ? { icon: componentUrl(m.id, m.icon) } : {}), url: entryUrl(c, file) };
+  return { ...pageEntry(m, s, picks), ...(m.icon ? { icon: componentUrl(m.id, m.icon) } : {}), url: entryUrl(c, file) };
 }
 
 // 组件 id 的设置项 defs 里的 secret
@@ -251,26 +254,75 @@ export class ComponentStore {
     }
   }
 
-  // 服务 name 生效的提供者：在用的组件(active，按设置顺序)里清单 provides 有这个名字的第一个；没有时为 null。
-  // 交出设置的、带进面板页面的、组件页里显示的提供者都取这一个
-  private serving(name: string, active: readonly Installed[]): Installed | null {
-    return active.find(c => c.manifest.provides?.includes(name)) ?? null;
+  // 服务 name 生效的提供者(active = 在用的组件)：只在这次运行加载的提供者；否则是选用记录里的那个，它不在用时没有；
+  // 没有记录时，在用的提供者恰好一个就是它，不止一个时没有。没有时为 null。
+  // 交出设置的、带进面板页面的、远程服务生效的、组件页里显示的提供者都取这一个
+  private serving(name: string, s: ComponentSettings, active: readonly Installed[]): Installed | null {
+    const providers = active.filter(c => c.manifest.provides?.includes(name));
+    const extra = providers.find(c => c.extra);
+    if (extra) return extra;
+    const id = s.chosen[name];
+    if (id !== undefined) return providers.find(c => c.manifest.id === id) ?? null;
+    return providers.length === 1 ? providers[0] ?? null : null;
   }
 
-  // 组件页里显示的提供某个服务的组件：生效的那个；没有生效的时取开着的、再取装着的，按设置顺序。active = 在用的组件
+  // 服务 name 生效的提供者的组件 id；没有时为 undefined
+  servingId(name: string, s: ComponentSettings): string | undefined {
+    return this.serving(name, s, this.active(s))?.manifest.id;
+  }
+
+  // 没有选用记录、在用的提供者恰好一个的服务名 → 那个提供者(不算只在这次运行加载的)
+  sole(s: ComponentSettings): Map<string, string> {
+    const active = this.active(s).filter(c => !c.extra);
+    const out = new Map<string, string>();
+    for (const name of new Set(active.flatMap(c => c.manifest.provides ?? []))) {
+      if (s.chosen[name] !== undefined) continue;
+      const providers = active.filter(c => c.manifest.provides?.includes(name));
+      if (providers.length === 1 && providers[0]) out.set(name, providers[0].manifest.id);
+    }
+    return out;
+  }
+
+  // before 是改动之前 sole 给的：其中的服务名在用的提供者多出来了、仍没有选用记录时，把原来那个记成选用的。没有要记的时给回 s
+  kept(before: ReadonlyMap<string, string>, s: ComponentSettings): ComponentSettings {
+    const active = this.active(s).filter(c => !c.extra);
+    const added: Record<string, string> = {};
+    for (const [name, id] of before) {
+      if (s.chosen[name] !== undefined) continue;
+      const providers = active.filter(c => c.manifest.provides?.includes(name));
+      if (providers.length > 1 && providers.some(c => c.manifest.id === id)) added[name] = id;
+    }
+    return Object.keys(added).length ? { ...s, chosen: { ...s.chosen, ...added } } : s;
+  }
+
+  // 组件页里显示的提供某个服务的组件：生效的那个；没有生效的时取选用记录里的、再取开着的、再取装着的，按设置顺序。active = 在用的组件
   private provider(name: string, s: ComponentSettings, active: readonly Installed[]): Installed | null {
-    const serving = this.serving(name, active);
+    const serving = this.serving(name, s, active);
     if (serving) return serving;
     const all = this.sorted(this.list.filter(c => c.manifest.provides?.includes(name)), s.order);
-    return all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
+    return all.find(c => c.manifest.id === s.chosen[name]) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
   }
 
-  // 一个组件要用的服务：服务名、提供它的组件 id、它是否在用；active = 在用的组件
+  // 一个组件要用的服务：服务名、提供它的组件 id、它是否生效着；active = 在用的组件
   private services(m: Manifest, s: ComponentSettings, active: readonly Installed[]): { name: string; id: string | null; on: boolean }[] {
     return (m.requires ?? []).map(name => {
       const p = this.provider(name, s, active);
-      return { name, id: p?.manifest.id ?? null, on: p !== null && active.includes(p) };
+      return { name, id: p?.manifest.id ?? null, on: p !== null && this.serving(name, s, active) === p };
     });
+  }
+
+  // 按这份设置和在用的组件给出各组件的 provider 设置项的值
+  private picksIn(s: ComponentSettings, active: readonly Installed[]): Picks {
+    return m => this.pickValues(m, s, active);
+  }
+
+  // 组件的 provider 设置项的值：那个服务选用记录里的组件(装着、能选的，见 isPick)；没有记录时是生效的提供者；都没有时是空串
+  private pickValues(m: Manifest, s: ComponentSettings, active: readonly Installed[]): Record<string, string> {
+    return Object.fromEntries(m.settings.flatMap(d => {
+      if (d.type !== 'provider') return [];
+      const p = this.byId.get(s.chosen[d.service] ?? '') ?? this.serving(d.service, s, active);
+      return [[d.key, p && isPick(p, d.service, m.id) ? p.manifest.id : '']];
+    }));
   }
 
   // 一个组件选用的组件：清单里每个 provider 设置项一条，服务名、选中的组件 id(没选、值不是能选的组件(见 isPick)时为 null)、
@@ -285,7 +337,7 @@ export class ComponentStore {
     });
   }
 
-  // 远程服务 name 的提供者：开着的组件里清单 provides 有这个名字的，按设置顺序；排最前的那个生效
+  // 远程服务 name 的全部提供者：在用的组件里清单 provides 有这个名字的，按设置顺序
   providers(name: string, s: ComponentSettings): string[] {
     return this.active(s).filter(c => c.manifest.provides?.includes(name)).map(c => c.manifest.id);
   }
@@ -322,12 +374,12 @@ export class ComponentStore {
       const file = path.join(dir, m.main);
       const exposed: Record<string, SettingsPart> = {};
       for (const name of m.requires ?? []) {
-        const p = this.serving(name, list)?.manifest;
-        if (!p) throw new Error(`${m.id} 要的服务 ${name} 没有在用的提供者`);
-        const defs = p.settings.filter(d => d.expose);
-        if (defs.length) exposed[name] = partOf(p, s, defs);
+        const p = this.serving(name, s, list)?.manifest;
+        const defs = p?.settings.filter(d => d.expose) ?? [];
+        if (p && defs.length) exposed[name] = partOf(p, s, defs);
       }
-      return [{ id: m.id, file, mtime: mtimeOf(file), own: m.process === 'own', ...partOf(m, s, m.settings), exposed }];
+      const own = partOf(m, s, m.settings);
+      return [{ id: m.id, file, mtime: mtimeOf(file), own: m.process === 'own', config: { ...own.config, ...this.pickValues(m, s, list) }, secrets: own.secrets, exposed }];
     });
   }
 
@@ -340,12 +392,13 @@ export class ComponentStore {
     for (let name = names.shift(); name !== undefined; name = names.shift()) {
       if (seen.has(name)) continue;
       seen.add(name);
-      const p = this.serving(name, active);
+      const p = this.serving(name, s, active);
       if (!p) continue;
       found.add(p);
       names.push(...p.manifest.requires ?? []);
     }
-    return active.flatMap(c => (found.has(c) && c.manifest.page !== undefined && c.manifest.kind !== 'window' ? [codeEntry(c, c.manifest.page, s)] : []));
+    const picks = this.picksIn(s, active);
+    return active.flatMap(c => (found.has(c) && c.manifest.page !== undefined && c.manifest.kind !== 'window' ? [codeEntry(c, c.manifest.page, s, picks)] : []));
   }
 
   // 面板目录：开着的组件声明的面板，按组件顺序
@@ -364,6 +417,7 @@ export class ComponentStore {
   // (有页面入口的，或只有布局 JSON 的键盘布局)，一个插槽名只归组件顺序最前的那块面板，别的面板的这个插槽是空的
   panelPlans(s: ComponentSettings): PanelPlan[] {
     const active = this.active(s);
+    const picks = this.picksIn(s, active);
     const skin = active.find(c => c.manifest.kind === 'skin');
     const skinUrl = skin?.manifest.skin ? entryUrl(skin, skin.manifest.skin) : null;
     const claimed = new Set<string>();
@@ -379,17 +433,17 @@ export class ComponentStore {
           if (x.manifest.kind !== slot || !PART_KINDS.has(x.manifest.kind)) return [];
           if (x.manifest.page) {
             users.push(x);
-            return [codeEntry(x, x.manifest.page, s)];
+            return [codeEntry(x, x.manifest.page, s, picks)];
           }
           if (x.layout === undefined) return [];
           users.push(x);
-          return [{ ...pageEntry(x.manifest, s), ...(x.manifest.icon ? { icon: componentUrl(x.manifest.id, x.manifest.icon) } : {}), layout: x.layout }];
+          return [{ ...pageEntry(x.manifest, s, picks), ...(x.manifest.icon ? { icon: componentUrl(x.manifest.id, x.manifest.icon) } : {}), layout: x.layout }];
         });
       }
       const services = this.pageServices(users, active, s);
       return [{
         kind: 'panel', id: c.manifest.id, size: { width: panel.width, height: panel.height },
-        root: codeEntry(c, panel.page, s), parts, services,
+        root: codeEntry(c, panel.page, s, picks), parts, services,
         remotes: this.remotesOf([...users.map(x => x.manifest.id), ...services.map(x => x.id)]),
         skin: skinUrl, sound: panel.sound, focusable: panel.focusable, preview: false,
       }];
@@ -398,15 +452,19 @@ export class ComponentStore {
 
   // 媒体页面要加载的东西：开着的组件里有 media 入口的，按组件顺序
   mediaPlan(s: ComponentSettings): MediaPlan {
-    const components = this.active(s).flatMap(c => (c.manifest.media ? [codeEntry(c, c.manifest.media, s)] : []));
+    const active = this.active(s);
+    const picks = this.picksIn(s, active);
+    const components = active.flatMap(c => (c.manifest.media ? [codeEntry(c, c.manifest.media, s, picks)] : []));
     return { kind: 'media', components, remotes: this.remotesOf(components.map(c => c.id)) };
   }
 
   // 主窗口要加载的代码：开着的 window 组件的 page，其他组件的 window 入口(提供服务、往主窗口的插槽放内容)
   windowComponents(s: ComponentSettings): CodeComponent[] {
-    return this.active(s).flatMap(({ manifest: m }) => {
+    const active = this.active(s);
+    const picks = this.picksIn(s, active);
+    return active.flatMap(({ manifest: m }) => {
       const entry = m.kind === 'window' ? m.page : m.window;
-      return entry ? [{ ...pageEntry(m, s), url: componentUrl(m.id, entry) }] : [];
+      return entry ? [{ ...pageEntry(m, s, picks), url: componentUrl(m.id, entry) }] : [];
     });
   }
 
@@ -419,7 +477,7 @@ export class ComponentStore {
       const row: ComponentRow = {
         id: m.id, kind: m.kind, name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
         active: active.has(m.id), on: !s.off.includes(m.id), code, dev,
-        settings: m.settings, sections: m.sections, config: configOf(m, s),
+        settings: m.settings, sections: m.sections, config: { ...configOf(m, s), ...this.pickValues(m, s, list) },
         secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
         secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
       };

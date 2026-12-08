@@ -107,7 +107,7 @@ export type Served<M> = { [K in keyof M]: (caller: Caller, ...args: unknown[]) =
 
 // 提供方手里的把手
 export interface Serving<S> {
-  // 这个登记生效着：本组件是同名的提供者(开着、清单 provides 里有这个名字的组件)里组件顺序最前的那个。
+  // 这个登记生效着：本组件是这个名字选用的提供者；没有选用记录时，同名的提供者(在用、清单 provides 里有这个名字的组件)只有它一个。
   // 生效的登记发布的状态 use 的订阅方看得到，没指定提供方的调用都交给它；别的组件用没用 every 订阅不影响它。
   // 等着时(排在后面)、宿主还没告诉时、撤掉之后为 false；等着的登记只收得到用 every 的组件指定给它的调用
   readonly active: boolean;
@@ -130,8 +130,9 @@ export interface RelayService {
   use<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
   // 只有主进程组件能调(页面里调会抛出异常)：这个名字的全部提供方。options 同 use，和 use 的把手各记各的
   every<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): RemoteEvery<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调，清单的 provides 里要有 name。同名的提供者有几个开着时，组件顺序最前的那个生效，其余的等着：
-  // 排最前的那个关了、停用了、顺序换了才接上，它开着但没登记(加载出错、还没加载完)时不顶上。自己生效没有从返回的把手上看(active、watch)
+  // 只有主进程组件能调，清单的 provides 里要有 name。同名的提供者有几个在用时，选用的那个生效，其余的等着：
+  // 用户选用了别的才换；选用的那个关着、没登记(加载出错、还没加载完)时别的不顶上，没有选用记录而在用的不止一个时都不生效。
+  // 自己生效没有从返回的把手上看(active、watch)
   serve<N extends keyof RemoteMap>(name: N, impl: Served<RemoteMap[N]['calls']>): Serving<RemoteMap[N]['state']>;
 }
 
@@ -389,7 +390,7 @@ export interface PanelFeed {
 export interface PanelsHostService {
   readonly list: readonly PanelInfo[];          // 面板目录：开着的组件声明的面板，按组件顺序
   watch(fn: (list: readonly PanelInfo[]) => void): () => void;   // 目录变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  // 开一块面板的页面：只有当前生效的显示方(清单 provides 里有 panels、组件顺序最前的开着的那个)能开，别的组件开了页面状态是 failed；
+  // 开一块面板的页面：只有当前生效的显示方(清单 provides 里有 panels 的组件里选用的那个)能开，别的组件开了页面状态是 failed；
   // 显示方从 ctx.relay.serve('panels', …) 返回的把手上看自己生效没有(active、watch)，等着的时候不开页面。
   // frames = 离屏渲染并交帧，window = 普通窗口；同一块面板全程序只有一页。组件停用时自动放开，页面由宿主留一段时间
   open(id: string, mode?: PanelMode): PanelFeed;

@@ -9,7 +9,7 @@ import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponen
 import type { ComponentPatch, ComponentSettings } from '../src/shared/types.ts';
 import type { SettingDef } from '../src/shared/manifest.ts';
 
-const EMPTY: ComponentSettings = { order: [], off: [], config: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
 // 设置项的简写 { key, type, label, … } → config 里的 Schema 节点
 type Field = { key: string; type: string; label: string; [k: string]: unknown };
@@ -405,7 +405,7 @@ const pickField = (service: string): Field => ({ key: 'provider', type: 'provide
 const serviceOf = (provides: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
   ({ kind: 'service', page: undefined, main: 'page.js', provides: [provides], ...more });
 
-test('选用组件的设置项(provider)：只收装着的、提供那个服务的别的组件；保存只存值，开关不动；列表里带上选用的是谁、在不在用', () => {
+test('选用组件的设置项(provider)：只收装着的、提供那个服务的别的组件；保存时记成那个服务选用的提供者，开关不动；列表里带上选用的是谁、在不在用', () => {
   const { root, store } = setup(['dev/dev.synth']);
   const dir = path.join(root, 'installed');
   component(dir, 'a.tts', serviceOf('output', { fields: [pickField('synth')] }));
@@ -427,20 +427,22 @@ test('选用组件的设置项(provider)：只收装着的、提供那个服务�
   for (const bad of ['a.other', 'x.none', 'dev.synth', 5]) assert.throws(() => pick(bad), /设置的值不对：provider/, String(bad));
   // 自己不收，别的提供者照收
   assert.throws(() => pick('c.synth', 'c.synth'), /设置的值不对：provider/);
-  assert.deepEqual(pick('a.synth', 'c.synth').config['c.synth'], { provider: 'a.synth' });
-  // 选中 a.synth：只存值，它和它必需的服务关着就还关着
+  assert.deepEqual(pick('a.synth', 'c.synth').chosen, { synth: 'a.synth' });
+  // 选中 a.synth：只记选用的提供者，组件的设置里不存；它和它必需的服务关着就还关着
   s = pick('a.synth');
-  assert.deepEqual([s.config['a.tts'], s.off], [{ provider: 'a.synth' }, off]);
+  assert.deepEqual([s.chosen, s.config['a.tts'], s.off], [{ synth: 'a.synth' }, {}, off]);
   assert.deepEqual(picksOf(s), [{ name: 'synth', id: 'a.synth', on: false }]);
   assert.deepEqual(picksOf({ ...s, off: ['a.cloud'] }), [{ name: 'synth', id: 'a.synth', on: false }]);
   assert.deepEqual(picksOf({ ...s, off: [] }), [{ name: 'synth', id: 'a.synth', on: true }]);
-  // 配置文件里存着不能选的组件(自己、只在这次运行加载的、不提供这个服务的、没装的)：列表里按没选
+  // 选用记录里是不能选的组件(自己、只在这次运行加载的、不提供这个服务的、没装的)：列表里按没选
   for (const [owner, value] of [['c.synth', 'c.synth'], ['a.tts', 'dev.synth'], ['a.tts', 'a.other'], ['a.tts', 'x.none']] as const) {
-    assert.deepEqual(picksOf({ ...s, off: [], config: { [owner]: { provider: value } } }, owner), [{ name: 'synth', id: null, on: false }], `${owner} → ${value}`);
+    assert.deepEqual(picksOf({ ...s, off: [], chosen: { synth: value } }, owner), [{ name: 'synth', id: null, on: false }], `${owner} → ${value}`);
   }
-  // 改回不选
+  // 组件的设置里存着的 provider 值不算
+  assert.deepEqual(picksOf({ ...s, chosen: {}, config: { 'a.tts': { provider: 'b.synth' } } }), [{ name: 'synth', id: null, on: false }]);
+  // 改回不选：选用记录去掉
   s = pick('');
-  assert.deepEqual([s.config['a.tts'], s.off, picksOf(s)], [{ provider: '' }, off, [{ name: 'synth', id: null, on: false }]]);
+  assert.deepEqual([s.chosen, s.off, picksOf(s)], [{}, off, [{ name: 'synth', id: null, on: false }]]);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -483,27 +485,31 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   store.scan([]);
   const order = ['a.user', 'a.cloud', 'b.cloud', 'a.net', 'a.synth', 'b.synth', 'a.key', 'a.voice', 'a.x', 'a.y', 'a.lone', 'a.pan', 'a.vr'];
   // 只有 id 开着、别的都关着时，打开它依赖的组件之后被打开的那些
-  const opened = (id: string, config: ComponentSettings['config'] = {}, all = store.loaded): string[] => {
+  const opened = (id: string, chosen: ComponentSettings['chosen'] = {}, all = store.loaded): string[] => {
     const off = order.filter(x => x !== id);
-    const left = openDependencies({ ...EMPTY, order, off, config }, id, all).off;
+    const left = openDependencies({ ...EMPTY, order, off, chosen }, id, all).off;
     return off.filter(x => !left.includes(x));
   };
-  // 必需的服务：同名的提供者都关着时打开组件顺序最前的那个，再往下带上它必需的
-  assert.deepEqual(opened('a.user'), ['a.cloud', 'a.net']);
+  // 必需的服务：同名的提供者都关着、装着不止一个、没有选用记录时一个都不打开
+  assert.deepEqual(opened('a.user'), []);
+  // 有选用记录时打开选用的那个，再往下带上它必需的
+  const CLOUD = { cloud: 'a.cloud' };
+  assert.deepEqual(opened('a.user', CLOUD), ['a.cloud', 'a.net']);
+  assert.deepEqual(opened('a.user', { cloud: 'b.cloud' }), ['b.cloud']);
   // 已有开着的提供者(排在后面的也算)：不打开别的，设置原样返回
   const settled: ComponentSettings = { ...EMPTY, order, off: order.filter(x => x !== 'a.user' && x !== 'b.cloud') };
   assert.equal(openDependencies(settled, 'a.user', store.loaded), settled);
-  // 保存着的选用的组件和它必需的；选用的组件自己选用的也带上
-  assert.deepEqual(opened('a.user', { 'a.user': { provider: 'a.synth' } }), ['a.cloud', 'a.net', 'a.synth', 'a.key']);
-  assert.deepEqual(opened('a.user', { 'a.user': { provider: 'b.synth' }, 'b.synth': { provider: 'a.voice' } }), ['a.cloud', 'a.net', 'b.synth', 'a.voice']);
-  // 存着的值不是能选的组件(不提供这个服务的、没装的、自己)：不算依赖
-  for (const value of ['a.key', 'x.none', 'a.user']) assert.deepEqual(opened('a.user', { 'a.user': { provider: value } }), ['a.cloud', 'a.net'], value);
+  // provider 设置项的服务选用的组件和它必需的；选用的组件自己的 provider 设置项选用的也带上
+  assert.deepEqual(opened('a.user', { ...CLOUD, synth: 'a.synth' }), ['a.cloud', 'a.net', 'a.synth', 'a.key']);
+  assert.deepEqual(opened('a.user', { ...CLOUD, synth: 'b.synth', voice: 'a.voice' }), ['a.cloud', 'a.net', 'b.synth', 'a.voice']);
+  // 选用记录里不是能选的组件(不提供这个服务的、没装的、自己)：不算依赖
+  for (const value of ['a.key', 'x.none', 'a.user']) assert.deepEqual(opened('a.user', { ...CLOUD, synth: value }), ['a.cloud', 'a.net'], value);
   // 成环的依赖各打开一次
   assert.deepEqual(opened('a.x'), ['a.y']);
   // 要的服务没有组件提供：没有要打开的
   assert.deepEqual(opened('a.lone'), []);
   // 这个组件自己关着、没装：设置原样返回
-  const closed: ComponentSettings = { ...EMPTY, order, off: order, config: { 'a.user': { provider: 'a.synth' } } };
+  const closed: ComponentSettings = { ...EMPTY, order, off: order, chosen: { synth: 'a.synth' } };
   assert.equal(openDependencies(closed, 'a.user', store.loaded), closed);
   assert.equal(openDependencies(closed, 'x.none', store.loaded), closed);
   // 只在这次运行加载的提供者一直算开着：装着的同名提供者不打开，它必需的服务照样打开，设置里它的开关不动
@@ -512,6 +518,39 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   assert.deepEqual(openDependencies(withDev, 'a.pan', store.loaded).off, ['dev.display', 'a.vr']);
   // 没有它时打开装着的那个
   assert.deepEqual(opened('a.pan', {}, store.all), ['a.vr']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('一个服务生效的提供者：有选用记录时只认它，没有时在用的恰好一个才算；原来唯一的提供者在多出一个时记成选用的', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.synth', serviceOf('synth'));
+  component(dir, 'b.synth', serviceOf('synth'));
+  component(dir, 'a.other', serviceOf('other'));
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, order: ['b.synth', 'a.synth', 'a.other'], off: ['b.synth'] };
+  // 没有记录：在用的恰好一个就是它；不止一个时没有，和组件顺序无关
+  assert.equal(store.servingId('synth', s), 'a.synth');
+  assert.equal(store.servingId('synth', { ...s, off: [] }), undefined);
+  assert.equal(store.servingId('none', s), undefined);
+  // 选用：记下并打开它；记的那个不在用时没有，不换成别的
+  const picked = applyPatch(s, { kind: 'choose', service: 'synth', id: 'b.synth' }, store.all);
+  assert.deepEqual([picked.chosen, picked.off], [{ synth: 'b.synth' }, []]);
+  assert.equal(store.servingId('synth', picked), 'b.synth');
+  assert.equal(store.servingId('synth', { ...picked, off: ['b.synth'] }), undefined);
+  // 不提供这个服务的、没装的不收；空串去掉记录
+  for (const id of ['a.other', 'x.none']) assert.throws(() => applyPatch(s, { kind: 'choose', service: 'synth', id }, store.all), /这个组件不提供这个服务/, id);
+  assert.deepEqual(applyPatch(picked, { kind: 'choose', service: 'synth', id: '' }, store.all).chosen, {});
+  // 没有记录、在用的提供者恰好一个的服务名
+  const before = store.sole(s);
+  assert.deepEqual([...before], [['synth', 'a.synth'], ['other', 'a.other']]);
+  assert.deepEqual([...store.sole({ ...s, off: [] })], [['other', 'a.other']]);
+  assert.deepEqual([...store.sole({ ...s, chosen: { synth: 'a.synth' } })], [['other', 'a.other']]);
+  // 多出一个在用的提供者：原来那个记成选用的
+  assert.deepEqual(store.kept(before, { ...s, off: [] }).chosen, { synth: 'a.synth' });
+  // 没多出来、已有记录、原来那个关了：不记，设置原样给回
+  const same = [s, { ...s, off: [], chosen: { synth: 'b.synth' } }, { ...s, off: ['a.synth'] }];
+  for (const x of same) assert.equal(store.kept(before, x), x);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -537,7 +576,7 @@ test('主窗口的改动要连带打开谁的依赖：打开、选用的组件�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('卸掉一个组件之后的设置：它的设置、顺序和开关去掉；别的组件里选中它的 provider 设置项清成空串，别的值不动', () => {
+test('卸掉一个组件之后的设置：它的设置、顺序、开关和选用它的记录去掉，别的不动', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.tts', serviceOf('output', { fields: [pickField('synth'), { key: 'n', type: 'number', label: 'n', default: 1 }] }));
@@ -547,21 +586,20 @@ test('卸掉一个组件之后的设置：它的设置、顺序和开关去掉�
   store.scan([]);
   const s: ComponentSettings = {
     ...EMPTY, order: ['a.tts', 'a.synth', 'b.tts', 'b.synth'], off: ['a.synth', 'b.synth'],
-    config: {
-      'a.tts': { provider: 'a.synth', n: 3 }, 'b.tts': { provider: 'b.synth' }, 'a.synth': { voice: 'x' },
-      // 同名的键不是 provider 设置项、组件没装：不动
-      'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' },
-    },
+    // 设置里值等于它的 id 的项不是选用记录：不动
+    config: { 'a.tts': { n: 3 }, 'a.synth': { voice: 'x' }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
+    chosen: { synth: 'a.synth', voice: 'a.synth', other: 'b.synth' },
   };
-  const next = withoutComponent(s, 'a.synth', store.all);
+  const next = withoutComponent(s, 'a.synth');
   assert.deepEqual(next, {
     ...s, order: ['a.tts', 'b.tts', 'b.synth'], off: ['b.synth'],
-    config: { 'a.tts': { provider: '', n: 3 }, 'b.tts': { provider: 'b.synth' }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
+    config: { 'a.tts': { n: 3 }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
+    chosen: { other: 'b.synth' },
   });
-  assert.deepEqual(s.config['a.tts'], { provider: 'a.synth', n: 3 });
+  assert.deepEqual([s.config['a.synth'], s.chosen['synth']], [{ voice: 'x' }, 'a.synth']);
   // 配置文件里叫 __proto__ 的键照样是自己的一项，不变成新对象的原型
-  const odd = { ...s, config: JSON.parse('{"__proto__":{"a.tts":{"n":9}},"b.tts":{"provider":"b.synth"}}') as ComponentSettings['config'] };
-  const kept = withoutComponent(odd, 'a.synth', store.all);
+  const odd = { ...s, config: JSON.parse('{"__proto__":{"a.tts":{"n":9}},"b.tts":{"n":1}}') as ComponentSettings['config'] };
+  const kept = withoutComponent(odd, 'a.synth');
   assert.deepEqual(Object.keys(kept.config), ['__proto__', 'b.tts']);
   assert.equal(kept.config['a.tts'], undefined);
   fs.rmSync(root, { recursive: true, force: true });
@@ -624,7 +662,7 @@ test('交出的设置：requires 几个服务时各在各的服务名下，同�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('交出的设置：同名的提供者只取在用的组件里顺序最前的那个，它没写 expose 时排在后面的写了也不给；组件列表里必需服务一栏指的是同一个组件', () => {
+test('交出的设置：同名的提供者只取选用的那个，它没写 expose 时别的写了也不给；没有选用记录时在用的恰好一个才取；组件列表里必需服务一栏指的是同一个组件', () => {
   // 往组件目录里放：三个同名的提供者(a.cloud 没写 expose，c.cloud 还要 net 服务)和用它的 a.out
   const fill = (dir: string): void => {
     component(dir, 'a.cloud', serviceOf('cloud', { fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.cloud' }] }));
@@ -639,17 +677,21 @@ test('交出的设置：同名的提供者只取在用的组件里顺序最前�
   const { root, store } = setup();
   fill(path.join(root, 'installed'));
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'b.cloud', 'c.cloud', 'a.net', 'a.out'] };
-  // 排最前的没写 expose：排在后面的两个写了也不给
+  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'b.cloud', 'c.cloud', 'a.net', 'a.out'], chosen: { cloud: 'a.cloud' } };
+  // 选用的没写 expose：别的两个写了也不给
   assert.deepEqual(seen(store, s), [[{ name: 'cloud', id: 'a.cloud', on: true }], {}]);
-  // 顺序换了、排最前的关了：换成那时排最前的
-  assert.deepEqual(seen(store, { ...s, order: ['b.cloud', 'a.cloud', 'c.cloud', 'a.net', 'a.out'] }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
-  assert.deepEqual(seen(store, { ...s, off: ['a.cloud'] }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
-  // 排最前的缺服务不算在用：轮到后面那个；它要的服务开着时是它
-  const third = { ...s, order: ['c.cloud', 'a.cloud', 'b.cloud', 'a.net', 'a.out'] };
+  // 选用另一个：和组件顺序无关
+  assert.deepEqual(seen(store, { ...s, chosen: { cloud: 'b.cloud' } }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
+  // 选用的关了：这个服务没有生效的提供者，不换成别的
+  assert.deepEqual(seen(store, { ...s, off: ['a.cloud'] }), [[{ name: 'cloud', id: 'a.cloud', on: false }], {}]);
+  // 选用的缺服务不算在用时也一样；它要的服务开着时是它
+  const third = { ...s, chosen: { cloud: 'c.cloud' } };
   assert.deepEqual(seen(store, third), [[{ name: 'cloud', id: 'c.cloud', on: true }], { cloud: partFrom('c.cloud') }]);
-  assert.deepEqual(seen(store, { ...third, off: ['a.net'] }), [[{ name: 'cloud', id: 'a.cloud', on: true }], {}]);
-  assert.deepEqual(seen(store, { ...third, off: ['a.net', 'a.cloud'] }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
+  assert.deepEqual(seen(store, { ...third, off: ['a.net'] }), [[{ name: 'cloud', id: 'c.cloud', on: false }], {}]);
+  // 没有选用记录：在用的提供者不止一个时没有生效的，恰好一个时是它
+  const none = { ...s, chosen: {} };
+  assert.deepEqual(seen(store, none), [[{ name: 'cloud', id: 'a.cloud', on: false }], {}]);
+  assert.deepEqual(seen(store, { ...none, off: ['a.cloud', 'c.cloud'] }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
   // 提供者都关着：a.out 不在用，不进组件进程
   assert.deepEqual(seen(store, { ...s, off: ['a.cloud', 'b.cloud', 'c.cloud'] }), [[{ name: 'cloud', id: 'a.cloud', on: false }], undefined]);
   fs.rmSync(root, { recursive: true, force: true });
@@ -802,7 +844,10 @@ test('配置文件里的组件设置：缺的项用默认值，格式不对的�
     market: { registry: 'https://registry.npmmirror.com', scripts: true },
   });
   // 各项在配置文件里的顺序
-  assert.deepEqual(Object.keys(s), ['order', 'off', 'config', 'dev', 'devMode', 'groups', 'folded', 'names', 'market']);
+  assert.deepEqual(Object.keys(s), ['order', 'off', 'config', 'chosen', 'dev', 'devMode', 'groups', 'folded', 'names', 'market']);
+  // 选用记录：只留值是非空字符串的
+  assert.deepEqual(readComponents({ chosen: { synth: 'a.synth', bad: 5, empty: '', none: null } }, pre).chosen, { synth: 'a.synth' });
+  assert.deepEqual(readComponents({ chosen: ['a.synth'] }, pre).chosen, {});
   fs.rmSync(pre, { recursive: true, force: true });
 });
 
@@ -990,13 +1035,13 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   component(dir, 'a.ime', { kind: 'service', provides: ['keyboard'], requires: ['dict'], uses: ['clock'], main: 'main.js' });
   component(dir, 'a.dict', { kind: 'service', provides: ['dict'], requires: ['deep'], main: 'main.js', page: undefined });
   component(dir, 'a.deep', { kind: 'service', provides: ['deep'] });
-  // 这一页用不到的服务、主窗口组件提供的服务(它的 page 是主窗口入口)、排在后面的同名提供者
+  // 这一页用不到的服务、主窗口组件提供的服务(它的 page 是主窗口入口)、没选用的同名提供者
   component(dir, 'a.unused', { kind: 'service', provides: ['unused'] });
   component(dir, 'a.win', { kind: 'window', provides: ['notes'] });
   component(dir, 'a.keys2', { kind: 'service', provides: ['keys'] });
   for (const id of ['a.keys', 'a.ime', 'a.deep']) touch(path.join(dir, id, 'page.js'), 5);
   store.scan([]);
-  const s = { ...EMPTY, order: ['a.kb', 'a.clock', 'a.notes', 'a.deep', 'a.keys', 'a.ime'] };
+  const s = { ...EMPTY, order: ['a.kb', 'a.clock', 'a.notes', 'a.deep', 'a.keys', 'a.ime'], chosen: { keys: 'a.keys' } };
   const [kb, clock, notes] = store.panelPlans(s);
   assert.deepEqual(kb?.services, [
     { id: 'a.deep', kind: 'service', name: 'a.deep', config: {}, url: 'fox://component/a.deep/page.js?t=5000' },
@@ -1009,12 +1054,15 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   assert.deepEqual([clock?.services, clock?.remotes], [[], []]);
   // 提供者是主窗口组件：不加载它的 page；服务名照样够得着(写在 requires 里)
   assert.deepEqual([notes?.services, notes?.remotes], [[], ['notes']]);
-  // 提供者关了(连同排在后面的同名提供者)：要它的部件不算开着，它带来的服务也没了
+  // 提供者关了(连同另一个同名提供者)：要它的部件不算开着，它带来的服务也没了
   const noIme = store.panelPlans({ ...s, off: ['a.ime', 'a.keys2'] })[0];
   assert.deepEqual([noIme?.parts, noIme?.services, noIme?.remotes], [{ layout: [], sidepage: [] }, [], ['panels']]);
-  // 排最前的提供者关了：用后面那个
-  const other = store.panelPlans({ ...s, off: ['a.keys'] })[0];
+  // 选用另一个同名的提供者：带进来的是它
+  const other = store.panelPlans({ ...s, chosen: { keys: 'a.keys2' } })[0];
   assert.deepEqual(other?.services.map(c => c.id), ['a.deep', 'a.ime', 'a.keys2']);
+  // 选用的提供者关了：不换成别的；没有选用记录、在用的不止一个时也没有
+  assert.deepEqual(store.panelPlans({ ...s, off: ['a.keys'] })[0]?.services.map(c => c.id), ['a.deep', 'a.ime']);
+  assert.deepEqual(store.panelPlans({ ...s, chosen: {} })[0]?.services.map(c => c.id), ['a.deep', 'a.ime']);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

@@ -15,6 +15,7 @@ export interface ComponentSettings {
   order: string[];
   off: string[];
   config: Record<string, Record<string, unknown>>;
+  chosen: Record<string, string>;   // 服务名 → 选用的提供者(组件 id)
   dev: string[];
   devMode: boolean;
   groups: ComponentGroup[];
@@ -142,6 +143,7 @@ export type ComponentPatch =
   | { kind: 'use'; id: string }                                   // 单选类别：选用
   | { kind: 'order'; ids: string[] }                              // 同类组件的新顺序
   | { kind: 'configs'; id: string; values: Record<string, unknown> }   // 保存一项或几项设置
+  | { kind: 'choose'; service: string; id: string }               // 选用一个服务的提供者；id 为空串 = 不选
   | { kind: 'devMode'; on: boolean }
   | { kind: 'market'; market: MarketSettings }
   | { kind: 'groups'; groups: ComponentGroup[] }                  // 自建分组整个换掉

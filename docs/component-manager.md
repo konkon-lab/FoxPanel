@@ -8,7 +8,7 @@
 |---|---|
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包装进组件项目 |
-| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后清掉选中它的设置项 |
+| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录 |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
@@ -109,7 +109,8 @@
 |---|---|---|
 | `order` | `string[]` | 全部组件的顺序(组件 id)；没排进来的排在最后，按 id 排 |
 | `off` | `string[]` | 关着的组件 |
-| `config` | `{ 组件 id: { 设置键: 值 } }` | 各组件保存的设置值，不含 secret |
+| `config` | `{ 组件 id: { 设置键: 值 } }` | 各组件保存的设置值，不含 secret 和选用组件的设置项(`provider`) |
+| `chosen` | `{ 服务名: 组件 id }` | 选用记录：各服务选用的提供者。写进去的时候：改动 `choose`、保存选用组件的设置项(`provider`)；一次改动或安装让一个服务名开着的提供者从一个变成几个时，把那一个记成选用的；卸载被选用的组件时去掉 |
 | `dev` | `string[]` | 登记的开发文件夹(绝对路径) |
 | `devMode` | `boolean` | 开发者模式 |
 | `groups` | `{ id, name, ids }[]` | 组件页的分组：数组顺序是分组的顺序，`ids` 是成员的顺序；不在分组里的组件在顶层 |
@@ -141,9 +142,11 @@
 - 入口地址、图标、皮肤都是 `fox://component/<id>/<包内路径>`。面板页面和媒体页面的入口、皮肤的地址后面带 `?t=<文件的修改时间>`：文件保存了，计划就变了。主窗口的入口地址不带。
 - `config` 是清单的默认值叠上保存的值，只认清单里声明的项；保存的值类型不对时用默认值。页面拿到的不含 secret。
 - 组件进程里的 `config` 只有组件自己的设置，secret 解密后填进去。
-- 组件进程里的 `exposed`(`ComponentStore.mainComponents`)是「服务名 → 设置」：清单 `requires` 的每个服务名下，是这个服务生效的提供者(开着的组件里组件顺序最前、清单 `provides` 有这个名字的那个)在设置项上写了 `expose` 的那几项，值是已补默认值的当前值，secret 解密后填进去(没设置的是空字符串)。提供者一项都没写 `expose` 的服务名不在里面；清单 `uses` 的服务不给；页面拿到的列表里没有这一份。同一个 secret 在一次取列表里只解密一次(`ComponentManager.mainComponents`)。
+- 选用组件的设置项(`provider`)的值取自选用记录(`ComponentStore.pickValues`)：那个服务选用的组件(装着、能选的，见 `isPick`)，没有记录时是生效的提供者，都没有时是空字符串；页面、组件进程、组件页拿到的 `config` 里这一项都是这个值，所以一个服务选用的提供者全程序只有一个。
+- 组件进程里的 `exposed`(`ComponentStore.mainComponents`)是「服务名 → 设置」：清单 `requires` 的每个服务名下，是这个服务生效的提供者(见下面「服务生效的提供者」一条)在设置项上写了 `expose` 的那几项，值是已补默认值的当前值，secret 解密后填进去(没设置的是空字符串)。提供者一项都没写 `expose` 的服务名不在里面；清单 `uses` 的服务不给；页面拿到的列表里没有这一份。同一个 secret 在一次取列表里只解密一次(`ComponentManager.mainComponents`)。
 - 提供者交出的设置变了，使用方的这一条跟着变，在组件进程里重载；提供者没写 `expose` 的设置变了，使用方的这一条不变、不重载(见 [组件进程](component-process.md#重载))。
-- 远程服务的提供者(`ComponentStore.providers`)：开着的组件里清单 `provides` 有这个名字的，按组件顺序，排最前的那个生效。一个页面够得着的远程服务(`remotesOf`)：这一页加载的组件清单 `requires`、`uses` 里的名字合在一起；每块面板的页面和媒体页面各算各的，随计划换。
+- 服务生效的提供者(`ComponentStore.servingId`)：有选用记录(`chosen`)的服务名只认记录里的那个组件，它不算开着时这个服务名没有生效的提供者，别的同名提供者不顶上；没有记录时，开着的组件里清单 `provides` 有这个名字的恰好一个就是它，不止一个时没有生效的。只在这次运行加载的组件(开发用的显示方)对它提供的名字直接生效，不写进选用记录。交出设置的、带进面板页面的服务提供者、远程服务生效的提供方、生效的显示方取的都是这一个。
+- 远程服务的全部提供者(`ComponentStore.providers`)：开着的组件里清单 `provides` 有这个名字的，按组件顺序，不看选用记录。一个页面够得着的远程服务(`remotesOf`)：这一页加载的组件清单 `requires`、`uses` 里的名字合在一起；每块面板的页面和媒体页面各算各的，随计划换。
 - 应用信息里的组件一栏(`appComponents`)：装着的全部组件，按组件顺序，带开关和是否开着，推给全部组件进程(见 [组件进程](component-process.md#应用信息和通用请求))。
 
 ## 改动
@@ -156,7 +159,8 @@
 | `use` | `id` | 选用(只能开一个的类别)：打开它，并排到同类其他组件前面；连带打开它依赖的组件 |
 | `none` | `of` | 这一类都不用(只能开一个的类别)：同类的全部关掉 |
 | `order` | `ids` | 一组组件的新顺序：按这个顺序填进它们在总顺序里占的位置，别的组件位置不变 |
-| `configs` | `id`、`values` | 保存一项或几项设置；`values` 里有选用组件的设置项(`provider`)、这个组件又开着时，连带打开它依赖的组件 |
+| `configs` | `id`、`values` | 保存一项或几项设置；选用组件的设置项(`provider`)的值记进那个服务的选用记录(空字符串是去掉记录)，不存进 `config`；`values` 里有这种设置项、这个组件又开着时，连带打开它依赖的组件 |
+| `choose` | `service`、`id` | 选用一个服务的提供者：`id` 要是装着的、清单 `provides` 里有这个服务的组件(只在这次运行加载的不算)，记进选用记录并打开它，连带打开它依赖的组件；`id` 是空字符串时去掉这个服务的选用记录 |
 | `devMode` | `on` | 开关开发者模式 |
 | `market` | `market` | 组件市场的仓库地址和安装脚本开关 |
 | `groups` | `groups` | 分组整个换掉 |
@@ -165,10 +169,10 @@
 
 `parsePatch` 按 `kind` 检查各字段的类型，多余的字段丢掉；`applyPatch` 归并进设置。`kind` 不认识、字段类型不对、组件不存在、设置项不存在或值不合格时整个改动不生效，返回 `{ ok: false, error }`。
 
-**连带打开依赖**(`settings.ts` 的 `dependencyOwner`、`openDependencies`)。只有主窗口经 `components:set` 发来的这三种改动连带，并且只在那个组件自己开着时：`on` 打开、`use` 选用之后它是开着的；`configs` 保存 `provider` 设置项时它关着就只存值，之后在主窗口打开它时再连带。改动归并之后，在同一次保存里把依赖里关着的组件打开：
+**连带打开依赖**(`settings.ts` 的 `dependencyOwner`、`openDependencies`)。只有主窗口经 `components:set` 发来的这四种改动连带，并且只在那个组件自己开着时：`on` 打开、`use` 选用、`choose` 选用成提供者之后它是开着的；`configs` 保存 `provider` 设置项时它关着就只记选用记录，之后在主窗口打开它时再连带。改动归并之后，在同一次保存里把依赖里关着的组件打开：
 
-- 一个组件的依赖 = 清单 `requires` 里每个服务名的提供者，加上它保存着的每个 `provider` 设置项选中的组件；这些组件的依赖也算，逐层往下。
-- `requires` 的一个名字有几个提供者时，取开着的里面组件顺序最前的；一个都没开时取顺序最前的那个打开。名字没有提供者时不动。
+- 一个组件的依赖 = 清单 `requires` 里每个服务名的提供者，加上它每个 `provider` 设置项的服务选用的组件(选用记录里的)；这些组件的依赖也算，逐层往下。
+- `requires` 的一个名字有选用记录时，提供者取选用的那个；没有记录时，有开着的提供者就不打开别的，一个都没开而装着的恰好一个时打开它，装着不止一个时一个都不打开。名字没有提供者时不动。
 - 只在这次运行加载的组件(开发用的显示方，见「发布改动」)算开着的提供者，它的开关不动。
 - 只开不关：关掉一个组件、换了选中的组件时，连带打开过的组件都留着开。
 
@@ -213,10 +217,10 @@
 | `dev` / `npm` | 来自开发文件夹 / 来自 npm 包(包名) |
 | `config` | 设置值，已补默认值 |
 | `secrets` / `secretHints` | 各 secret 是否已设置 / 预览 |
-| `requires` | 要用的每个服务：服务名、提供它的组件 id(有开着的提供者时指它)、提供者是否开着(这里的「开着」同 `active`) |
+| `requires` | 要用的每个服务：服务名、提供它的组件 id(生效的提供者；没有生效的时依次取选用记录里的、开着的、装着的，按组件顺序)、它是否生效着 |
 | `error` | 主进程代码加载出错的原因；没有时是它的面板页面出错的原因(加载失败、页面的进程退出) |
-| `picks` | 选用的组件，清单里每个 `provider` 设置项一条：服务名、选中的组件 id(没选、保存的值不是能选的组件时为 `null`)、它是否开着(同 `active`) |
-| `standby` | 待命的远程服务名：这个组件登记了、没生效，同名的提供者里排最前的那个登记着在生效，并且有组件进程或页面用 `use` 订阅着这个名字(取自远程服务的通道 `ServiceRelay.standby`，详情里标成待命)。排最前的没登记上时后面的不算待命；只被 `every` 用的名字(`output`、`synthesizer`、`recognizer`、`translator`)没有待命 |
+| `picks` | 选用的组件，清单里每个 `provider` 设置项一条：服务名、选用的组件 id(这一项的值，是空字符串时为 `null`)、它是否开着(同 `active`) |
+| `standby` | 待命的远程服务名：这个组件登记了、没生效，这个名字有别的登记在生效，并且有组件进程或页面用 `use` 订阅着这个名字(取自远程服务的通道 `ServiceRelay.standby`，详情里标成待命)。生效的提供者没登记上时别的登记不算待命；只被 `every` 用的名字(`output`、`synthesizer`、`recognizer`、`translator`)没有待命 |
 | `features` | 正在提供的功能：在面板目录里的 `panel`，和键盘上正在用的 `candidates`、`textfield`、`layout`、`skin`、`sidepage`、`sidebutton`、`lang` |
 
 组件进程的状态、加载错误、面板页面的错误变化时，远程服务的登记、生效的提供方、有没有人订阅变化时(待命跟着变)，列表重新推给主窗口(`ComponentManager.hostChanged`)；同一轮事件循环里的多次变化只推一次。
@@ -251,7 +255,7 @@
 | 开发文件夹 | 只取消登记，不删文件夹，设置保留 |
 | 文件夹 | 删掉 `components/<id>/` |
 
-npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。别的组件里选中它的 `provider` 设置项清成空字符串(`withoutComponent`，按各组件清单里的设置项找)。开发文件夹取消登记时什么都不删，选中它的 `provider` 值也留着(`picks` 里按没选算)；主窗口里那一项的下拉按未选择显示(`components/_shared/window/comp-fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，保存着的值不动，同一个 id 再登记上时又选着它。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据留给它。
+npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。选用记录里选用它的那几条去掉(`withoutComponent`)，别的组件的 `provider` 设置项的值跟着变。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里按没选算)；主窗口里那一项的下拉按未选择显示(`components/_shared/window/comp-fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时又选用着它。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据留给它。
 
 无法加载的文件夹用 `components:remove-broken` 移除：npm 包卸掉，开发文件夹取消登记，组件目录里的文件夹删掉。
 

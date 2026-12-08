@@ -1,5 +1,5 @@
 // 远程服务的通道：一个主进程组件登记成某个名字的提供方，发布一份状态、接收调用；别的组件进程和页面订阅状态、发调用。
-// 使用方有两种用法：只用生效的那个提供方(同名提供者里组件顺序最前的)，或订阅全部提供方、指定组件发调用(只有组件进程能这样用)。
+// 使用方有两种用法：只用生效的那个提供方(同名提供者里选用的那个，由 deps.serving 给)，或订阅全部提供方、指定组件发调用(只有组件进程能这样用)。
 // 核心不看状态和参数的内容，只管哪个提供方生效、谁订阅了、调用是谁发的；每个登记生效没有也告诉提供方自己。
 
 import { POLICY, type Ipc } from './ipc.ts';
@@ -22,7 +22,8 @@ export interface RelayHost {
 }
 
 export interface RelayDeps {
-  providers(name: string): readonly string[];                 // 开着的组件里清单 provides 有这个名字的，按组件顺序；排最前的那个生效
+  providers(name: string): readonly string[];                 // 在用的组件里清单 provides 有这个名字的，按组件顺序
+  serving(name: string): string | undefined;                  // 这个名字生效的提供者(组件 id)；没有时为 undefined
   senders: Senders;                                           // 各页面够得着哪些远程服务
   // 把状态和生效提供方的组件 id(没有时 null)发给一个页面(webContents 的 id)
   toPage(id: number, name: string, state: unknown, provider: string | null): void;
@@ -121,12 +122,12 @@ export class ServiceRelay {
     if (this.recount()) this.deps.changed();
   }
 
-  // 认 name 生效的提供方：登记了的里面，组件是同名提供者里排最前的那个；它没登记时这个名字没有提供方。
+  // 认 name 生效的提供方：登记了的里面，组件是 deps.serving 给的那个；它没登记时这个名字没有提供方。
   // 交不到提供方的等结果的调用按失败回；状态或生效的提供方变了就发给订阅方；各个登记生效没有告诉它所在的进程；
   // 全部提供方的名单(组件 id)变了、或 relist 为真时，名单发给订阅了全部提供方的进程。
   // 返回生效的提供方或名单变了没有
   private settle(name: string, relist = false): boolean {
-    const first = this.deps.providers(name)[0];
+    const first = this.deps.serving(name);
     const old = this.serving.get(name);
     const next = this.registered.get(name)?.find(p => p.component === first);
     if (next) this.serving.set(name, next);
@@ -162,7 +163,7 @@ export class ServiceRelay {
     }
   }
 
-  // name 的每个登记生效没有(是不是同名提供者里排最前的那个)，和上次告诉它的不一样时发给它所在的进程(只发给那一个进程)；
+  // name 的每个登记生效没有，和上次告诉它的不一样时发给它所在的进程(只发给那一个进程)；
   // 变成等着的排在变成生效的前面发
   private announce(name: string): void {
     const serving = this.serving.get(name);
@@ -210,7 +211,7 @@ export class ServiceRelay {
   }
 
   // 待命的登记：组件 id → 服务名。一个登记算待命：它在全部提供方里、没生效，这个名字有别的登记在生效，
-  // 并且有组件进程或页面订阅着这个名字的状态。只被订阅全部提供方的名字、排最前的没登记的名字，都没有待命的
+  // 并且有组件进程或页面订阅着这个名字的状态。只被订阅全部提供方的名字、没有登记在生效的名字，都没有待命的
   standby(): Map<string, string[]> {
     const out = new Map<string, string[]>();
     for (const name of this.registered.keys()) {
@@ -264,7 +265,7 @@ export class ServiceRelay {
   }
 
   // 登记提供方：组件要在这个进程里、开着、清单 provides 里有这个名字，否则不登记并写警告。
-  // 同名提供者里它不是排最前的那个时等着；登记上了就把生效没有告诉它一次。
+  // 它不是这个名字生效的提供者时等着；登记上了就把生效没有告诉它一次。
   // 这个组件对这个名字已有登记时换成新的(状态从 null 起)，全部提供方的名单重发一次
   private serve(component: string, name: string, host: RelayHost): void {
     const all = this.deps.providers(name);
