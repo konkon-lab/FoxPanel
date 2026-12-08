@@ -18,5 +18,5 @@
   "version": "1.0.8",
   "author": "yanuo",
   "license": "MIT",
-  "page": "page.js"
+  "window": "window.js"
 }

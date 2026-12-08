@@ -72,7 +72,7 @@
 
 ## 显示
 
-日志组件的主窗口部分(`components/window-logs/src/page.ts`)登记一个页面和组件详情里的一节，两处都只显示不低于记录等级的行。主窗口的登记方式见 [主窗口](main-window.md)。
+日志组件的主窗口部分(`components/window-logs/src/window.ts`)登记一个页面和组件详情里的一节，两处都只显示不低于记录等级的行。主窗口的登记方式见 [主窗口](main-window.md)。
 
 **日志页**(页面 `logs`，`components/window-logs/src/LogsPage.vue`)：标题行下面一个深色日志框铺满，列出内存里的全部行。
 

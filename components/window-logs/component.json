@@ -18,7 +18,7 @@
   "version": "1.5.12",
   "author": "yanuo",
   "license": "MIT",
-  "page": "page.js",
+  "window": "window.js",
   "main": "main.js",
   "config": {
     "type": "object",

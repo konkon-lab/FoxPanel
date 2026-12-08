@@ -440,11 +440,11 @@ test('卸掉盖在同 id 文件夹组件上面的 npm 包：设置、secret、�
 
 test('主窗口的页面组件计划：变了才推给主窗口', async t => {
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.win', { kind: 'window', config: config() });
+    writeComponent(dir, 'test.win', { kind: 'window', page: undefined, window: 'window.js', config: config() });
     writeComponent(dir, 'test.a');
   });
   r.manager.start();
-  const page = { id: 'test.win', kind: 'window', name: 'test.win', url: 'fox://component/test.win/page.js' };
+  const page = { id: 'test.win', kind: 'window', name: 'test.win', url: 'fox://component/test.win/window.js' };
   assert.deepEqual(await invoke(IPC.windowPlan), [{ ...page, config: { n: 1 } }]);
   // 普通组件的开关不影响主窗口要加载的组件
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.a', on: false }), { ok: true });
@@ -523,7 +523,7 @@ test('主进程组件的设置：提供者交出的设置连同解密后的 secr
   const out = { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] };
   const r = rig(t, dir => {
     writeComponent(dir, 'test.cloud', { kind: 'service', page: undefined, provides: ['cloud'], config: config('cloud', true) });
-    for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, out);
+    for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, { ...out, process: 'outs' });
     // 自己的 secret 和提供者的存在同一个 share 下
     writeComponent(dir, 'test.out-c', { ...out, config: config('cloud') });
   });
@@ -538,8 +538,9 @@ test('主进程组件的设置：提供者交出的设置连同解密后的 secr
     ['test.out-c', { n: 1, apiKey: 'sk-abcdefgh' }, cloud],
   ]);
   assert.equal(electron.decrypts, 1);
-  // 交给组件进程的条目里只有这几栏
-  for (const c of list) assert.deepEqual(Object.keys(c).sort(), ['config', 'exposed', 'file', 'id', 'mtime', 'own'], c.id);
+  // 条目里只有这几栏；写了同一个进程名的 group 相同，没写 process 的是空串
+  for (const c of list) assert.deepEqual(Object.keys(c).sort(), ['config', 'exposed', 'file', 'group', 'id', 'mtime'], c.id);
+  assert.deepEqual(list.map(c => c.group), ['outs', 'outs', '']);
 });
 
 test('主进程组件的设置：自己的设置项和提供者交出的 secret 同名时各是各的值；提供者没写 expose 的服务不在 exposed 里，它的 secret 不解密', async t => {

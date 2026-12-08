@@ -21,7 +21,7 @@
   "provides": [
     "components"
   ],
-  "page": "page.js",
+  "window": "window.js",
   "config": {
     "type": "object",
     "dict": {

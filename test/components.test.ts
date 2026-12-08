@@ -370,7 +370,7 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
     ],
   });
   component(dir, 'yanuo.out', {
-    kind: 'service', page: undefined, main: 'page.js', provides: ['output'], requires: ['cloud'],
+    kind: 'service', page: undefined, main: 'page.js', process: 'own', provides: ['output'], requires: ['cloud'],
     fields: [{ key: 'x', type: 'text', label: 'x', default: 'own' }, { key: 'apiKey', type: 'secret', label: 'k' }],
   });
   store.scan([]);
@@ -378,6 +378,8 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
   assert.deepEqual(store.active(s).map(c => c.manifest.id), ['yanuo.cloud', 'yanuo.out']);
   assert.deepEqual(store.mainComponents(s).map(c => c.id), ['yanuo.out']);
   const [main] = store.mainComponents(s);
+  // process 是 own：所在进程的键是组件 id
+  assert.equal(main?.group, 'yanuo.out');
   // 自己的：同名的键是自己的值，secret 的位置是自己的
   assert.deepEqual(main?.config, { x: 'own' });
   assert.deepEqual(main?.secrets, [{ key: 'apiKey', at: ['yanuo.out', 'apiKey'] }]);
@@ -1035,9 +1037,9 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   component(dir, 'a.ime', { kind: 'service', provides: ['keyboard'], requires: ['dict'], uses: ['clock'], main: 'main.js' });
   component(dir, 'a.dict', { kind: 'service', provides: ['dict'], requires: ['deep'], main: 'main.js', page: undefined });
   component(dir, 'a.deep', { kind: 'service', provides: ['deep'] });
-  // 这一页用不到的服务、主窗口组件提供的服务(它的 page 是主窗口入口)、没选用的同名提供者
+  // 这一页用不到的服务、主窗口组件提供的服务(只有 window 入口)、没选用的同名提供者
   component(dir, 'a.unused', { kind: 'service', provides: ['unused'] });
-  component(dir, 'a.win', { kind: 'window', provides: ['notes'] });
+  component(dir, 'a.win', { kind: 'window', page: undefined, window: 'window.js', provides: ['notes'] });
   component(dir, 'a.keys2', { kind: 'service', provides: ['keys'] });
   for (const id of ['a.keys', 'a.ime', 'a.deep']) touch(path.join(dir, id, 'page.js'), 5);
   store.scan([]);
@@ -1052,8 +1054,10 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   assert.deepEqual([...(kb?.remotes ?? [])].sort(), ['clock', 'dict', 'keyboard', 'keys', 'panels', 'usage']);
   // 什么都不要的面板：没有服务，够不着任何远程服务
   assert.deepEqual([clock?.services, clock?.remotes], [[], []]);
-  // 提供者是主窗口组件：不加载它的 page；服务名照样够得着(写在 requires 里)
+  // 提供者是主窗口组件：没有页面入口，不带进面板页面；服务名照样够得着(写在 requires 里)
   assert.deepEqual([notes?.services, notes?.remotes], [[], ['notes']]);
+  // 主窗口要加载的只看 window 入口：有页面入口的服务不算
+  assert.deepEqual(store.windowComponents(s).map(c => [c.id, c.url]), [['a.win', 'fox://component/a.win/window.js']]);
   // 提供者关了(连同另一个同名提供者)：要它的部件不算开着，它带来的服务也没了
   const noIme = store.panelPlans({ ...s, off: ['a.ime', 'a.keys2'] })[0];
   assert.deepEqual([noIme?.parts, noIme?.services, noIme?.remotes], [{ layout: [], sidepage: [] }, [], ['panels']]);

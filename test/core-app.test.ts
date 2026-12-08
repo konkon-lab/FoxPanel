@@ -7,7 +7,7 @@ import type { Locale } from '../src/shared/types.ts';
 
 // 应用信息里的一个组件：清单是按最少的字段校验出来的，more 是另外写的字段(provides、requires、uses 等)
 function comp(id: string, kind: ComponentKind, more: Record<string, unknown> = {}, on = true, active = on): AppInfo['components'][number] {
-  const extra = kind === 'lang' ? { ime: {} } : kind === 'service' ? { main: 'main.js' } : { page: 'page.js' };
+  const extra = kind === 'lang' ? { ime: {} } : kind === 'service' ? { main: 'main.js' } : kind === 'window' ? { window: 'window.js' } : { page: 'page.js' };
   const r = parseManifest({ id, kind, name: { en: id }, version: '1.0.0', author: 'test', license: 'MIT', ...extra, ...more });
   assert.ok(r.ok, id);
   return { id, kind, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active };

@@ -39,7 +39,7 @@ function manifestOf(raw: Record<string, unknown>): Manifest {
 
 // 应用信息里一个不是语言的组件：发送目标(provides 里有 output)、语音输入(provides 里有 dictation)或主窗口页面
 function other(id: string, what: 'output' | 'dictation' | 'window', on = true): AppInfo['components'][number] {
-  const manifest = manifestOf(what === 'window' ? { id, kind: 'window', name: id, page: 'page.js' } : { id, kind: 'service', name: id, main: 'main.js', provides: [what] });
+  const manifest = manifestOf(what === 'window' ? { id, kind: 'window', name: id, window: 'window.js' } : { id, kind: 'service', name: id, main: 'main.js', provides: [what] });
   return { id, kind: manifest.kind, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on };
 }
 

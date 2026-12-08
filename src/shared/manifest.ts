@@ -50,7 +50,13 @@ export interface PanelDecl {
 }
 
 // 必须有 page 入口的类别(layout 也可以用布局 JSON)
-const NEEDS_PAGE: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'sidepage', 'sidebutton', 'window']);
+const NEEDS_PAGE: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'sidepage', 'sidebutton']);
+
+// 清单最外层认的字段
+const FIELDS: ReadonlySet<string> = new Set([
+  'id', 'kind', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled',
+  'page', 'media', 'panel', 'window', 'main', 'process', 'layout', 'skin', 'ime', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
+]);
 
 export interface Manifest {
   id: string;
@@ -62,12 +68,12 @@ export interface Manifest {
   description?: Text;
   repository?: string;                            // 存储库地址(http / https)
   bugs?: string;                                  // 问题反馈地址(http / https)
-  page?: string;                                  // 页面入口(ES 模块)，组件包内的相对路径；window 组件跑在主窗口，其他跑在面板页面
+  page?: string;                                  // 面板页面里的代码的入口(ES 模块)，组件包内的相对路径
   media?: string;                                 // 媒体页面入口：跑在隐藏的媒体页面里(播放声音、用麦克风)
   panel?: PanelDecl;                              // 提供的面板(panel 组件必须写，别的类别也能写)
-  window?: string;                                // 主窗口入口(window 组件用 page)：给主窗口提供服务、往插槽放内容
+  window?: string;                                // 主窗口入口：登记页面、给主窗口提供服务、往插槽放内容
   main?: string;                                  // 主进程入口
-  process?: 'own';                                // own：main 跑在自己的进程里(别的组件变了不重启它，崩了只重启它)
+  process?: string;                               // main 跑在哪个进程：own = 自己一个进程；别的名字 = 写了同一个名字的组件共用一个进程；没写 = 共用的那个进程
   icon?: string;                                  // 图标(svg)，组件包内的相对路径
   layout?: string;                                // 布局 JSON，组件包内的相对路径
   skin?: string;                                  // 皮肤 css，组件包内的相对路径
@@ -244,6 +250,7 @@ export function parseManifest(raw: unknown): ManifestResult {
     return placeholder;
   };
   const has = (key: string): boolean => raw[key] !== undefined;
+  for (const key of Object.keys(raw)) if (!FIELDS.has(key)) errors.push(`不认识的字段 ${key}`);
 
   const id = isComponentId(raw['id']) ? raw['id'] : bad('id 要写成「作者.名字」，只用小写字母、数字和 -', '');
   const kind = isComponentKind(raw['kind']) ? raw['kind'] : bad(`kind 要是 ${COMPONENT_KINDS.join(' / ')}`, undefined);
@@ -266,9 +273,10 @@ export function parseManifest(raw: unknown): ManifestResult {
   const usage = parseUsage(raw['usage'], errors);
 
   // 入口和文件
-  if (has('window') && kind === 'window') errors.push('window 组件的主窗口入口写在 page');
+  if (kind === 'window' && has('page')) errors.push('page 是面板页面里的代码，主窗口里的代码写在 window');
+  if (kind === 'window' && !has('window')) errors.push('window 组件要有 window 入口');
   const proc = raw['process'];
-  if (proc !== undefined && proc !== 'own') errors.push('process 只能是 own');
+  if (proc !== undefined && !isServiceName(proc)) errors.push('process 要是 own 或进程名(小写字母、数字和 -)');
   if (proc !== undefined && !has('main')) errors.push('process 要和 main 入口一起用');
   const paths: Partial<Record<typeof PATH_KEYS[number], string>> = {};
   for (const key of PATH_KEYS) {
@@ -302,7 +310,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (paths.media !== undefined) manifest.media = paths.media;
   if (paths.window !== undefined) manifest.window = paths.window;
   if (paths.main !== undefined) manifest.main = paths.main;
-  if (proc === 'own') manifest.process = 'own';
+  if (isServiceName(proc)) manifest.process = proc;
   if (paths.icon !== undefined) manifest.icon = paths.icon;
   if (panel) manifest.panel = panel;
   if (paths.layout !== undefined) manifest.layout = paths.layout;

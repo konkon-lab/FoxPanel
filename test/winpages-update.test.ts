@@ -90,6 +90,6 @@ test('新版本弹窗：用到的文案五种语言都有；弹窗登记在整�
   assert.match(dialog, /fox\.openExternal\(store\.update\.url\)/);
   assert.match(dialog, /promptButtonOf\(store\.update\.state\)/);
   assert.doesNotMatch(dialog, /v-html|innerHTML/);
-  const page = fs.readFileSync(path.resolve(import.meta.dirname, '../components/window-settings/src/page.ts'), 'utf8');
-  assert.match(page, /ctx\.window\.slot\(\{ type: 'app', component: UpdateDialog \}\);/);
+  const entry = fs.readFileSync(path.resolve(import.meta.dirname, '../components/window-settings/src/window.ts'), 'utf8');
+  assert.match(entry, /ctx\.window\.slot\(\{ type: 'app', component: UpdateDialog \}\);/);
 });
