@@ -9,8 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AppInfo, IdleKeyNotice, ImePack, KeyboardEngineState, KeyboardSettings, MainContext, Manifest, OutputState } from '@konkon-lab/foxpanel-sdk';
-import { IDLE_KEY } from '../../_shared/keyboard.ts';
+import type { AppInfo, ImePack, KeyboardEngineState, KeyboardSettings, MainContext, Manifest, OutputState } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 import { GET, LANGS, MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
 import { ImeClient } from './client.ts';
@@ -87,7 +86,7 @@ export default {
     let enginePacks: ImePack[] = [];   // 外接输入引擎生效的提供方给的语言(定了键盘布局才有)，排在语言组件的后面
     const engineInputs = new Map<string, string>();   // enginePacks 里的语言 id → 提供方那边的语言 id
     let engineSig = '';
-    let layouts: LayoutOffer[] = [];   // 在用的布局组件，按组件顺序
+    let layouts: LayoutOffer[] = [];   // 在用的布局组件和各自生效着提供的布局名
     let engineRequires = new Map<string, readonly string[]>();   // 装着的外接输入引擎组件 → 清单 requires
     let installedSig = '';
     const unlaid = new Set<string>();   // 没有键盘布局、已经记过日志的语言和外接输入引擎
@@ -173,7 +172,6 @@ export default {
       hasTyping: () => outputsWith(state => state.typing).length > 0,
       typing: on => { for (const id of outputsWith(state => state.typing)) outputs.tell(id, 'typing', on); },
       clearOutputs: () => { for (const id of outputsWith(state => state.clear)) outputs.tell(id, 'clear'); },
-      idleKey: (key, repeat) => ctx.bus.send(IDLE_KEY, { key, repeat } satisfies IdleKeyNotice),
       setOutput: (id, on) => ctx.app.setOn(id, on),
       outputs: () => outputsIn(info.components).map(({ id, name, on }) => ({ id, name, on })),
       // 没有翻译的提供方时原样返回；提供方交回来的不是文字时按失败算
@@ -242,7 +240,7 @@ export default {
       const langs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
       const installed = langs.map(c => ({ dir: c.dir, manifest: c.manifest }));
       const active = langs.filter(c => c.active).map(c => c.id);
-      const offers = next.components.filter(c => c.manifest.slot === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.manifest.provides ?? [] }));
+      const offers = next.components.filter(c => c.manifest.slot === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.serves }));
       const targets = outputsIn(next.components).map(c => [c.id, c.name, c.on]);
       const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine')).map(c => [c.id, c.manifest.requires ?? []] as const);
       const sig = JSON.stringify([next.locale, targets, installed, active, offers, engines]);

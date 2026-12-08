@@ -23,8 +23,9 @@ export interface AppInfo {
   version: string;                                                                       // 程序版本
   packaged: boolean;                                                                     // 是安装包里的程序，不是从源码启动的
   locale: Locale;                                                                        // 界面语言
-  // 装着的全部组件，按组件顺序；on = 开关开着，active = 正在用(开着、单选类别里排最前、要的服务都有)
-  components: { id: string; name: Text; dir: string; manifest: Manifest; on: boolean; active: boolean }[];
+  // 装着的全部组件，按组件顺序；on = 开关开着，active = 正在用(开着、必需的服务都有，皮肤和单选插槽的部件还要是选用的那个)，
+  // serves = 清单 provides 里它是生效的提供者的那些服务名
+  components: { id: string; name: Text; dir: string; manifest: Manifest; on: boolean; active: boolean; serves: string[] }[];
 }
 
 // 主进程组件要宿主做的事(带 req 的要回 reply)：开关一个组件、读写系统剪贴板

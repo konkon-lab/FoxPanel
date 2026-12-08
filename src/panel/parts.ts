@@ -15,6 +15,9 @@ export function partSize(raw: unknown): { width?: number; height?: number } | nu
   return { ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) };
 }
 
+// 部件的元素的类名：fox-part 和 fox-<插槽名>(皮肤按它们选部件)
+export const partClass = (slot: string): string => `fox-part fox-${slot}`;
+
 // 部件的元素里用到的部分：它所在的元素(没放进去时为 null)
 export interface PartElement {
   readonly parentElement: unknown;

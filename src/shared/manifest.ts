@@ -30,9 +30,10 @@ export function shapeOf(m: Pick<Manifest, 'panel' | 'slot' | 'skin' | 'contribut
   return { form: 'service' };
 }
 
-// 选用记录里的键：单选插槽选用的部件、选用的皮肤(服务名不含冒号，不会和它们相同)
+// 选用记录里的键：单选插槽选用的部件、选用的皮肤、同名的插槽归哪块面板(服务名不含冒号，不会和它们相同)
 export const slotKey = (slot: string): string => `slot:${slot}`;
 export const SKIN_KEY = 'skin:';
+export const ownerKey = (slot: string): string => `panel:${slot}`;
 
 // 只放一个部件的插槽名：这些面板的清单里写了 single 的
 export const singleSlots = (panels: readonly Pick<Manifest, 'panel'>[]): Set<string> => new Set(panels.flatMap(m => m.panel?.single ?? []));

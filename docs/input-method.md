@@ -121,7 +121,7 @@
 
 远程服务 `keyboard-engine` 是输入法组件定的接口(约定在 `sdk/keyboard.ts`，见 [组件 SDK](sdk.md#外接输入引擎远程服务-keyboard-engine))：实现它的组件把自己能提供的语言发布在状态里，输入法组件用生效的那个提供方。
 
-- **语言列表**(`main.ts` 的 `useEngine`)：提供方发布的每种语言在键盘上各是一种语言，排在语言组件的后面，id 是「提供方的组件 id:它那边的语言 id」。键盘布局和语言组件一样配：照提供方清单 `requires` 里写的布局名，取在用的布局组件里组件顺序最前的那个；一个都没有时这些语言不列出，往日志记一行 `<组件 id> skipped: no keyboard layout in requires`。状态收窄后才用(`external.ts`)：格式不对、id 重复的语言不要。
+- **语言列表**(`main.ts` 的 `useEngine`)：提供方发布的每种语言在键盘上各是一种语言，排在语言组件的后面，id 是「提供方的组件 id:它那边的语言 id」。键盘布局和语言组件一样配：照提供方清单 `requires` 里写的布局名，取生效着提供这个名字的布局组件；一个都没有时这些语言不列出，往日志记一行 `<组件 id> skipped: no keyboard layout in requires`。状态收窄后才用(`external.ts`)：格式不对、id 重复的语言不要。
 - **按键**(`engine-external.ts`)：Shift 打出的字符、不在输入中的数字和空格直接插入，不在输入中的编辑键对着输入框；其余的键交给提供方(`key`)，它不处理的可打字的键照原样插入。输入中的数字键选显示着的第几个候选(`select`，传候选的标识)，那一位没有候选时照常交给提供方。
 - **结束输入**：发送、Tab、插入文字、Shift 打出的字符之前要把没打完的输入上屏，做法是给提供方按空格，最多 8 次，到没有没打完的输入、它不处理或还给着候选时停(和 rime 的语言一样)。提供方的空格要把第一个候选上屏。
 - **结果**：每次调用回一份输入状态(输入串、候选的开头一段、续取的位置、上屏的文字)。不是哪次调用引起的变化(提供方自己换了候选、上屏了文字、结束了会话)写在它状态的 `update` 里，是当前语言的才用。两条路共用一个只增的序号 `revision`，不比用过的新的丢掉；序号按语言记，换语言不清零。提供方换了(含没了、重新登记)时序号从头记；刚看到一个提供方时，它状态里已有的那份 `update` 是之前留下的，只记序号不用(`main.ts` 的 `engineFrom`、`engine-external.ts` 的 `restart`)。
@@ -209,7 +209,7 @@ rime 有四个状态：没启动、部署中、能用、初始化失败。当前
 | 其余 | 交给 rime：方案用模式的 `schema`，没写用语言的；选方案后设模式的 `switches` |
 | 模式写了 `output` | 交给 rime，但不出候选，上屏的是输入串(假名) |
 
-每种语言在清单的 `requires` 里写它用的键盘布局的名字(预装的拼音、英文、日文、韩文、小鹤双拼是全键盘 `full-keys`，九宫格拼音是 `t9-keys`)。输入法从应用信息里看在用的布局组件各提供什么名字(`imepack.ts` 的 `layoutOf`)：提供这个名字的布局里组件顺序最前的那个，就是这种语言的布局，记在语言包的 `layout`(布局组件的 id)上；一个都对不上的语言不进语言列表，记一行错误 `<id> skipped: no keyboard layout in requires`(同一种语言只记一次)。输入法的页面部分(`page.ts`)把当前语言的 `layout` 告诉面板(`ctx.panel.select('layout', id)`)，外壳照它显示键区；所以切语言时键区跟着换，布局组件自己不用知道语言。
+每种语言在清单的 `requires` 里写它用的键盘布局的名字(预装的拼音、英文、日文、韩文、小鹤双拼是全键盘 `full-keys`，九宫格拼音是 `t9-keys`)。输入法从应用信息里看在用的布局组件各生效着提供什么名字(组件的 `serves` 一栏；`imepack.ts` 的 `layoutOf`)：生效着提供这个名字的那个布局(同名的布局开着几个时是选用的那个，没选用时没有)，就是这种语言的布局，记在语言包的 `layout`(布局组件的 id)上；一个都对不上的语言不进语言列表，记一行错误 `<id> skipped: no keyboard layout in requires`(同一种语言只记一次)。输入法的页面部分(`page.ts`)把当前语言的 `layout` 告诉面板(`ctx.panel.select('layout', id)`)，外壳照它显示键区；所以切语言时键区跟着换，布局组件自己不用知道语言。
 
 预装的六种语言：
 
@@ -242,7 +242,7 @@ Tab 在哪种语言下都一样：输入中的内容先上屏，再插入四个�
 | 键 | 作用 |
 |---|---|
 | Backspace / Delete | 有选区时删选区，否则删前 / 后一个字素 |
-| 输入框空着时的 Backspace、←、→、↑、↓ | 往总线发 `yanuo.ime/idle-key`，别的组件据此在它那边删字、移动。按住退格从有字删到空就不再发，松开再按才发。是不是按住连发的看操作的 `repeat`：页面部分在同一次按下里再来的退格、方向键上标 `repeat: true` |
+| 输入框空着时的 Backspace、←、→、↑、↓ | 记进键盘状态的 `idleKey`(`{ seq, key, repeat }`，SDK 的 `IdleKeyNotice`；`seq` 每按一次加 1，从 1 起，一次都没按过是 `null`)并推一次状态，别的组件看到序号变了就在它那边删字、移动(用法见 [SDK](sdk.md#输入框空着时的按键))。按住退格从有字删到空的不记，松开再按才记。是哪几个键的判断(`isIdleKey`)在 `components/_shared/keyboard.ts`。是不是按住连发的看操作的 `repeat`：页面部分在同一次按下里再来的退格、方向键上标 `repeat: true` |
 | Enter | 发送 |
 | ← / → | 移动一个字素；有选区时收到选区对应的一端 |
 | ↑、Home / ↓ | 光标到开头 / 末尾 |
@@ -354,8 +354,6 @@ Tab 在哪种语言下都一样：输入中的内容先上屏，再插入四个�
 | `yanuo.ime/mode` | 主窗口 → 组件进程 | `{ id: 语言组件 id, mode: 模式 id }` |
 | `yanuo.ime/sogou` | 主窗口 → 组件进程 | 导入搜狗词库 |
 | `yanuo.ime/sogou-done` | 组件进程 → 主窗口 | `{ ok: true, count }` 或 `{ ok: false, error }` |
-| `yanuo.ime/idle-key` | 组件进程 → 别的组件 | `{ key, repeat }`(SDK 的 `IdleKeyNotice`)：输入框空着时按了 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown`，`repeat` = 按住连发的。频道名和数据的收窄(`IDLE_KEY`、`parseIdleKey`)在 `components/_shared/keyboard.ts` |
-
 ### 搜狗词库导入
 
 把本机搜狗拼音的用户词库导入四叶草拼音的 rime 用户词库(`sogou.ts`、`keyboard.ts` 的 `importSogou`)：

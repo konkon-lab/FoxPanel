@@ -10,7 +10,7 @@ import { textOf } from '../shared/manifest.ts';
 import type { PageComponent, PageLook, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
-import { markFailed, mountParts, partSize, type PartMount } from './parts.ts';
+import { markFailed, mountParts, partClass, partSize, type PartMount } from './parts.ts';
 import { fox, loadPlugin, watchWaiting } from './services.ts';
 import './style.css';
 
@@ -131,7 +131,7 @@ async function start(plan: PanelPlan): Promise<void> {
   for (const [slot, list] of Object.entries(plan.parts)) {
     parts[slot] = list.map(component => {
       const el = document.createElement('div');
-      el.className = `fox-part fox-${slot}`;
+      el.className = partClass(slot);
       el.dataset['component'] = component.id;
       mounts.push({ slot, el, component, loaded: false });
       const wants = shallowRef<PartSize | null>(null);

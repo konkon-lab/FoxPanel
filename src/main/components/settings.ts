@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultConfig, needsOf, singleKey, singleSlots, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { defaultConfig, needsOf, ownerKey, singleKey, singleSlots, type Manifest, type SettingDef } from '../../shared/manifest.ts';
 import { DEFAULT_MARKET, type ComponentGroup, type ComponentPatch, type ComponentSettings, type MarketSettings } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import type { Installed } from './store.ts';
@@ -303,8 +303,10 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       return { ...s, chosen, config: { ...s.config, [patch.id]: next } };
     }
     case 'choose': {
-      // 选用的要是装着的、清单 provides 里有这个服务的组件(不含只在这次运行加载的)
-      if (patch.id && !all.some(x => x.manifest.id === patch.id && !x.extra && x.manifest.provides?.includes(patch.service))) throw new Error('这个组件不提供这个服务');
+      // 选用的要是装着的(不含只在这次运行加载的)：服务名下是清单 provides 里有它的组件；
+      // 「panel:<插槽名>」(同名的插槽归哪块面板)下是清单 panel.slots 里有这个插槽的面板
+      const fits = (m: Manifest): boolean => m.provides?.includes(patch.service) === true || m.panel?.slots.some(slot => ownerKey(slot) === patch.service) === true;
+      if (patch.id && !all.some(x => x.manifest.id === patch.id && !x.extra && fits(x.manifest))) throw new Error('这个组件不提供这个服务');
       return { ...s, chosen: chosenWith(s, patch.service, patch.id), off: s.off.filter(x => x !== patch.id) };
     }
     case 'devMode':

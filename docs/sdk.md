@@ -315,7 +315,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 
 | 成员 | 说明 |
 |---|---|
-| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest`、`on` 开关开着、`active` 在用；组件是什么看它的清单写了哪些字段) |
+| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest`、`on` 开关开着、`active` 在用、`serves` 清单 `provides` 里它生效着提供的服务名；组件是什么看它的清单写了哪些字段) |
 | `watch(fn)` | 应用信息变了回调(登记时不调)，返回取消函数 |
 | `setOn(id, on)` | 开关一个装着的组件：只能开关清单 `provides` 里有本组件清单 `requires`、`uses` 里写的服务名的组件，别的不归这里开关，传了不处理。只动这一个组件的开关：打开时它必需的服务、它在设置里选用的组件关着的话照旧关着(主窗口的组件页打开一个组件时才连带打开这些)。把这个能力转给页面的组件要自己收窄 `id`(输入法组件只认装着的发送目标) |
 | `clipboard.read()` / `clipboard.write(text)` | 系统剪贴板的文字；读不了时得到空串 |
@@ -740,6 +740,7 @@ ctx.on('kb/change', state => { … });
 | `candidatesNext` | 候选没给全时，往后续取(`candidateSlice`)传的位置；`null` 是给全了(内置的语言都是 `null`) |
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
 | `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入接上了没有(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
+| `idleKey` | 输入框空着时最近一次按下的退格或方向键 `{ seq, key, repeat }`(`IdleKeyNotice`)，一次都没按过是 `null`；用法见[输入框空着时的按键](#输入框空着时的按键) |
 | `outputs` | 装着的发送目标(清单 `provides` 里有 `output` 的组件) `{ id, name, on }[]`，`on` 是组件的开关；和它登记没登记无关 |
 | `settings` | 键盘设置(正在输入、自动送出、PIN、选中的语言、各语言的模式；没选过语言时 `settings.lang` 是空串，当前语言读 `lang`)。深色不在这里：页面里读 `ctx.panel.dark`；键盘面板的宽度归显示方 |
 | `uiLang` | 界面语言(页面组件的文案用 `ctx.i18n.locale`) |
@@ -766,7 +767,26 @@ ctx.on('kb/change', state => { … });
 
 格式不对的操作(`kind` 不认识、字段类型不对)被输入法组件丢弃；`settings` 的补丁里格式不对的项被忽略。
 
-输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按退格或方向键，在输入框里无事可做，输入法组件往总线频道 `yanuo.ime/idle-key` 发 `{ key, repeat }`(`IdleKeyNotice`，`key` 是 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown` 之一)。主进程组件用 `ctx.bus.on('yanuo.ime/idle-key', data => …)` 收，据此在自己那边删字、移动；总线是公共的，收到的数据要自己收窄。从有字按住删到空的那一次不发，松开再按才发。
+### 输入框空着时的按键
+
+输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按退格或方向键，在输入框里无事可做。输入法组件把最近一次这样的按键写在键盘状态的 `idleKey` 里：`{ seq, key, repeat }`(`IdleKeyNotice`)，`key` 是 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown` 之一，`repeat` 为真 = 按住连发的，`seq` 每按一次加 1(从 1 起)，一次都没按过时整栏是 `null`。从有字按住删到空的那一次不算，松开再按才算。
+
+别的组件订阅远程服务 `keyboard` 的状态(清单写 `uses: ["keyboard"]`)，`idleKey.seq` 变了就在自己那边删字、移动。记着用过的最后一个序号；第一眼看到的那一份(订阅时已有的，或状态从 `null` 回来后的第一份)只记序号不用：
+
+```js
+const kb = ctx.relay.use('keyboard');
+let seen = kb.state !== null;             // 看到过状态
+let last = kb.state?.idleKey?.seq ?? 0;   // 用过的最后一个序号
+kb.watch(state => {
+  const idle = state?.idleKey ?? null;
+  const fresh = seen && idle !== null && idle.seq !== last;
+  seen = state !== null;
+  last = idle?.seq ?? 0;
+  if (fresh) press(idle.key, idle.repeat);   // 在自己那边删字、移动
+});
+```
+
+状态每次发布都回调，同一个序号会看到多次，按序号去重。输入法组件的进程重启后序号从 1 起，状态先变成 `null`，上面的写法从头记。
 
 ## 例子
 

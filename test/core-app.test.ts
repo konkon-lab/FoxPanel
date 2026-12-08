@@ -9,7 +9,7 @@ import type { Locale } from '../src/shared/types.ts';
 function comp(id: string, fields: Record<string, unknown>, on = true, active = on): AppInfo['components'][number] {
   const r = parseManifest({ id, name: { en: id }, version: '1.0.0', author: 'test', license: 'MIT', ...fields });
   assert.ok(r.ok, id);
-  return { id, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active };
+  return { id, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active, serves: active ? r.manifest.provides ?? [] : [] };
 }
 // 只有主进程入口、提供 provides 这些服务的组件的字段
 const service = (provides: string[], more: Record<string, unknown> = {}): Record<string, unknown> => ({ main: 'main.js', provides, ...more });
@@ -80,7 +80,7 @@ test('应用信息：程序版本、是不是安装包里的程序、界面语�
   // 组件带着目录和清单：语言组件的 contributes 原样在清单里
   const lang = info.components.find(c => c.manifest.contributes !== undefined);
   assert.deepEqual([lang?.dir, lang?.manifest.contributes, lang?.active], ['/components/a.zh', { keyboard: {} }, true]);
-  assert.deepEqual(Object.keys(lang ?? {}).sort(), ['active', 'dir', 'id', 'manifest', 'name', 'on']);
+  assert.deepEqual(Object.keys(lang ?? {}).sort(), ['active', 'dir', 'id', 'manifest', 'name', 'on', 'serves']);
 });
 
 test('应用信息：变了才推给组件进程，内容没变不推', () => {

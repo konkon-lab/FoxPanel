@@ -144,6 +144,22 @@ test('输入法的页面部分：只有内容变了的字段触发依赖', () =>
   for (const stop of stops) stop();
 });
 
+test('输入法的页面部分：状态里的 idleKey 跟着远程服务，序号变了才触发依赖，提供者没了是 null', () => {
+  const r = rig();
+  const kb = r.load();
+  assert.equal(kb.state.idleKey, null);
+  r.push(keyboard());
+  const seen: (number | null)[] = [];
+  const stop = watch(() => kb.state.idleKey, v => seen.push(v?.seq ?? null), { flush: 'sync' });
+  r.push(keyboard({ idleKey: { seq: 1, key: 'Backspace', repeat: false } }));
+  r.push(keyboard({ idleKey: { seq: 1, key: 'Backspace', repeat: false }, text: 'a' }));
+  r.push(keyboard({ idleKey: { seq: 2, key: 'Backspace', repeat: true } }));
+  assert.deepEqual([seen, kb.state.idleKey], [[1, 2], { seq: 2, key: 'Backspace', repeat: true }]);
+  r.push(null);
+  assert.deepEqual([seen, kb.state.idleKey], [[1, 2, null], null]);
+  stop();
+});
+
 test('输入法的页面部分：这一页已经有键盘状态时，加载完就是它', () => {
   const r = rig();
   // 页面里别的代码用着同一个远程服务，状态已经到了

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ImePack, KeyboardSettings, KeyboardState, KeyCode, OutputPayload } from '@konkon-lab/foxpanel-sdk';
+import type { IdleKeyNotice, ImePack, KeyboardSettings, KeyboardState, KeyCode, OutputPayload } from '@konkon-lab/foxpanel-sdk';
 import type { ImePort } from '../components/ime/src/client.ts';
 import { parseIme } from '../components/ime/src/imepack.ts';
 import type { EngineCall } from '../components/ime/src/engine-external.ts';
@@ -119,7 +119,6 @@ class Rig {
   live = false;                // 有收实时内容的输出
   outputs: KeyboardState['outputs'] = [];   // 装着的发送目标
   readonly switched: [string, boolean][] = [];   // 开关过的组件
-  readonly idle: [string, boolean][] = [];   // 空着时的退格、← → 通知
   cleared = 0;                 // 清除各输出显示内容的次数
   readonly kb: KeyboardService;
   readonly states: KeyboardState[] = [];   // 推出去的状态
@@ -135,7 +134,6 @@ class Rig {
       hasTyping: () => false,
       typing: () => undefined,
       clearOutputs: () => { this.cleared++; },
-      idleKey: (key, repeat) => { this.idle.push([key, repeat]); },
       setOutput: (id, on) => { this.switched.push([id, on]); },
       outputs: () => this.outputs,
       translate: text => Promise.resolve(text),
@@ -166,6 +164,13 @@ class Rig {
   // 最近一次推出去的状态
   get last(): KeyboardState {
     return this.states.at(-1) ?? assert.fail('没有推过状态');
+  }
+
+  // 推出去的状态里 idleKey 一栏出现过的各份，按先后；同一个序号只算一份
+  get idle(): IdleKeyNotice[] {
+    const seen: IdleKeyNotice[] = [];
+    for (const { idleKey } of this.states) if (idleKey && idleKey.seq !== seen.at(-1)?.seq) seen.push(idleKey);
+    return seen;
   }
 
   key(code: KeyCode, shift = false): Promise<void> {
@@ -849,31 +854,61 @@ test('setMode：前面的操作没做完时连改两种语言的模式，两个�
   r.kb.stop();
 });
 
-test('退格：输入框空着才通知，按住时从有字删到空就停，松开再按才通知', async t => {
+test('退格：输入框空着才记进状态的 idleKey，按住时从有字删到空不记，松开再按才记，序号每次加 1', async t => {
   const r = new Rig('en', { en: 'letter' });
   t.after(() => r.kb.stop());
   await r.kb.start();
   const back = (repeat: boolean): Promise<void> => r.kb.act({ kind: 'key', code: 'Backspace', shift: false, repeat });
+  assert.equal(r.last.idleKey, null);
   await r.kb.act({ kind: 'text', text: '你好' });
   await back(false);
   for (let i = 0; i < 4; i++) await back(true);
-  assert.deepEqual(r.idle, []);
+  assert.deepEqual([r.last.text, r.last.idleKey], ['', null]);
   await back(false);
+  assert.deepEqual(r.last.idleKey, { seq: 1, key: 'Backspace', repeat: false });
   await back(true);
-  assert.deepEqual(r.idle, [['Backspace', false], ['Backspace', true]]);
+  assert.deepEqual(r.last.idleKey, { seq: 2, key: 'Backspace', repeat: true });
+  assert.deepEqual(r.idle, [{ seq: 1, key: 'Backspace', repeat: false }, { seq: 2, key: 'Backspace', repeat: true }]);
 });
 
-test('退格：在拼的输入串不算空，删输入串时不通知', async t => {
+test('退格：在拼的输入串不算空，删输入串时 idleKey 不动', async t => {
   const r = new Rig('zh');
   t.after(() => r.kb.stop());
   await r.kb.start();
   await r.kb.act({ kind: 'key', code: 'KeyN', shift: false });
   await r.kb.act({ kind: 'key', code: 'Backspace', shift: false });
   await r.kb.act({ kind: 'key', code: 'Backspace', shift: false, repeat: true });
-  assert.deepEqual(r.idle, []);
+  assert.deepEqual([r.last.idleKey, r.idle], [null, []]);
 });
 
-test('方向键：输入框空着才通知，有字时只动输入框的光标', async t => {
+test('语音输入中还没说完的一句不算空，这时的退格 idleKey 不动', async t => {
+  const r = new Rig('en', { en: 'letter' });
+  t.after(() => r.kb.stop());
+  await r.kb.start();
+  await r.key('Backspace');
+  await r.kb.act({ kind: 'dictate' });
+  r.kb.dictated('你', false);
+  await r.key('Backspace');
+  assert.deepEqual([r.last.dictation, r.last.idleKey], ['你', { seq: 1, key: 'Backspace', repeat: false }]);
+});
+
+test('输入框空着时的按键：外接输入引擎没回结果也推一次带着 idleKey 的状态，别的键和操作不动序号', async t => {
+  const r = new Rig(EXT.id);
+  r.packs = [EXT];
+  t.after(() => r.kb.stop());
+  await r.kb.start();
+  const before = r.states.length;
+  await r.key('ArrowLeft');
+  assert.ok(r.states.length > before);
+  assert.deepEqual(r.last.idleKey, { seq: 1, key: 'ArrowLeft', repeat: false });
+  await r.key('Delete');
+  await r.key('Enter');
+  await r.kb.act({ kind: 'caret', position: 0 });
+  await r.kb.act({ kind: 'clear' });
+  assert.deepEqual(r.idle, [{ seq: 1, key: 'ArrowLeft', repeat: false }]);
+});
+
+test('方向键：输入框空着才记进 idleKey，有字时只动输入框的光标', async t => {
   const r = new Rig('en', { en: 'letter' });
   t.after(() => r.kb.stop());
   await r.kb.start();
@@ -892,5 +927,7 @@ test('方向键：输入框空着才通知，有字时只动输入框的光标',
   await key('ArrowUp');
   await key('ArrowDown');
   await key('Home');
-  assert.deepEqual(r.idle, [['ArrowLeft', false], ['ArrowLeft', true], ['ArrowRight', false], ['ArrowUp', false], ['ArrowDown', false]]);
+  assert.deepEqual(r.idle.map(({ seq, key, repeat }) => [seq, key, repeat]), [
+    [1, 'ArrowLeft', false], [2, 'ArrowLeft', true], [3, 'ArrowRight', false], [4, 'ArrowUp', false], [5, 'ArrowDown', false],
+  ]);
 });

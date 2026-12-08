@@ -249,7 +249,7 @@ export interface I18nService {
   text(t: Text): string;     // 按界面语言取文案
 }
 
-// 按键渲染(预装的 yanuo.keys 提供，要 inject；清单写 requires: ["keys"])
+// 按键渲染(预装的按键渲染组件提供，要 inject；清单写 requires: ["keys"])
 export interface KeysService {
   // 把布局 JSON 画进布局组件 part 的插槽，返回卸载函数；layout = 布局组件的 JSON，由按键渲染校验
   mount(part: PageContext, layout: unknown): () => void;
@@ -338,13 +338,13 @@ export interface UsageEntry {
 // 用量账本：日期(YYYY-MM-DD) → 组件 id → 项(item) → 累计
 export type UsageBook = Record<string, Record<string, Record<string, UsageTotal>>>;
 
-// 用量(预装的 yanuo.usage 提供)：记一笔，按天、按项汇总，主窗口在组件详情里显示；用量单位和币种写在清单的 usage 里。
+// 用量(预装的用量组件提供)：记一笔，按天、按项汇总，主窗口在组件详情里显示；用量单位和币种写在清单的 usage 里。
 // 用量组件没开时没有这个服务，记用量的组件在清单写 uses: ["usage"]，用 ctx.get('usage')?.add(...)
 export interface UsageService {
   add(entry: UsageEntry): void;
 }
 
-// OSC(预装的 yanuo.osc 提供)：订阅 VRChat 发来的地址、发往 VRChat
+// OSC(预装的 OSC 组件提供)：订阅 VRChat 发来的地址、发往 VRChat
 export type OscArg = number | boolean | string;
 export interface OscService {
   on(address: string, fn: (...args: OscArg[]) => void): () => void;   // 返回取消函数
@@ -461,7 +461,7 @@ export interface WindowI18nService {
   define(locale: Locale, messages: Record<string, string>): void;
 }
 
-// 组件管理(预装的 yanuo.window-components 提供，要 inject)：组件树、显示名、安装流程和最近的错误，都是响应式的
+// 组件管理(预装的组件页提供，要 inject)：组件树、显示名、安装流程和最近的错误，都是响应式的
 export interface ComponentTreeGroup {
   key: string;
   title: string;
@@ -482,7 +482,7 @@ export interface WindowComponentsService {
   confirm(ok: boolean): Promise<void>;            // 确认或取消
 }
 
-// 设置页(预装的 yanuo.window-settings 提供，要 inject)：节和配置项在不在设置页改
+// 设置页(预装的设置页组件提供，要 inject)：节和配置项在不在设置页改
 export interface SettingsSection {
   id: string;
   title: Text;
@@ -493,7 +493,7 @@ export interface WindowSettingsService {
   edits(owner: string, def: SettingDef): boolean;   // 这个配置项登记到了设置页并在那里改
 }
 
-// 主窗口里的用量账本(预装的 yanuo.usage 提供，要 inject)：响应式
+// 主窗口里的用量账本(预装的用量组件提供，要 inject)：响应式
 export interface WindowUsageService {
   readonly book: UsageBook;
 }
