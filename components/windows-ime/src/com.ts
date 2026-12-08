@@ -20,6 +20,16 @@ export function guid(value: string): Buffer {
   return bytes;
 }
 
+// 内存里的 16 个字节 → GUID 的文字写法(小写)
+export function guidText(bytes: Uint8Array): string {
+  const b = Buffer.from(bytes);
+  b.subarray(0, 4).reverse();
+  b.subarray(4, 6).reverse();
+  b.subarray(6, 8).reverse();
+  const hex = b.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 // HRESULT 是失败时抛出，带上是哪个调用
 export function check(code: number, action: string): void {
   if (code < 0) throw new Error(`${action} (0x${(code >>> 0).toString(16)})`);
