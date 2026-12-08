@@ -1,6 +1,5 @@
 {
   "id": "yanuo.deepseek",
-  "kind": "service",
   "name": "DeepSeek",
   "description": {
     "zh-Hans": "本服务提供 DeepSeek 密钥封装能力",

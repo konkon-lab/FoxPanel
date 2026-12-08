@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { nextTick, reactive, ref } from 'vue';
 import { pack } from '../scripts/pack-component.ts';
 import { ComponentStore, TAR } from '../src/main/components/store.ts';
-import { parseManifest, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
+import { parseManifest, shapeOf, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
 import { parseSummary } from '../src/shared/market.ts';
 import { LOCALES, type ComponentSettings, type Locale } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
@@ -66,15 +66,19 @@ test('示例组件：都能打成 zip 和 npm 包；时钟面板的包里有清�
   assert.ok(isObject(pkg));
   assert.deepEqual([pkg['name'], pkg['version'], pkg['type']], ['foxpanel-component-yanuo-panel-clock', '1.0.0', 'module']);
   const summary = parseSummary(pkg['foxpanel']);
-  assert.deepEqual([summary?.id, summary?.kind, summary?.code], [CLOCK_ID, 'panel', true]);
+  assert.deepEqual([summary?.id, summary?.form, summary?.of, summary?.code], [CLOCK_ID, 'panel', undefined, true]);
+  // 俄文布局的包摘要：部件，带着它挂进的插槽名
+  const ru: unknown = JSON.parse(execFileSync(TAR, ['-xOf', pack(path.join(path.dirname(CLOCK), 'layout-ru'), true, out), 'package/package.json'], { encoding: 'utf8' }));
+  const layout = parseSummary(isObject(ru) ? ru['foxpanel'] : undefined);
+  assert.deepEqual([layout?.id, layout?.form, layout?.of], ['yanuo.layout-ru', 'part', 'layout']);
 });
 
-test('时钟面板的清单：panel 类别，只写了入口、页面宽高和默认宽度，别的用默认值；不要任何服务；两项开关设置', () => {
+test('时钟面板的清单：形式是面板，只写了入口、页面宽高和默认宽度，别的用默认值；不要任何服务；两项开关设置', () => {
   const m = manifestIn(CLOCK);
-  assert.deepEqual([m.id, m.kind, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [CLOCK_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
+  assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [CLOCK_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 480, height: 200, scale: 1, fps: 30, meters: 0.3, minMeters: 0.1, maxMeters: 2,
-    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [], single: [],
+    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [], single: [], names: {},
   });
   assert.deepEqual(m.settings.map(d => [d.key, d.type, 'default' in d ? d.default : undefined]), [['hour24', 'toggle', true], ['seconds', 'toggle', false]]);
   // 名字和设置项的说明五种界面语言都有
@@ -101,7 +105,7 @@ test('时钟面板打成的 zip 装得上：面板目录里有它(不是预装�
   );
   const plan = store.panelPlans({ ...EMPTY, config: { [CLOCK_ID]: { seconds: true } } })[0] ?? assert.fail('没有时钟面板的计划');
   assert.deepEqual([plan.id, plan.size, plan.parts, plan.services, plan.remotes, plan.sound], [CLOCK_ID, { width: 480, height: 200 }, {}, [], [], false]);
-  assert.deepEqual([plan.root.id, plan.root.kind, plan.root.config], [CLOCK_ID, 'panel', { hour24: true, seconds: true }]);
+  assert.deepEqual([plan.root.id, plan.root.config], [CLOCK_ID, { hour24: true, seconds: true }]);
   assert.match(plan.root.url, /^fox:\/\/component\/yanuo\.panel-clock\/panel\.js\?t=\d+$/);
 });
 
@@ -299,12 +303,12 @@ test('时钟面板没在显示时停表，重新显示出来马上画；收起�
 
 // ---- 手腕时钟 ----
 
-test('手腕时钟的清单：panel 类别，附着在左手上、抬手才显示，页面 240×120、宽 0.12 米，别的用默认值；不要任何服务；一项开关设置', () => {
+test('手腕时钟的清单：形式是面板，附着在左手上、抬手才显示，页面 240×120、宽 0.12 米，别的用默认值；不要任何服务；一项开关设置', () => {
   const m = manifestIn(WRIST);
-  assert.deepEqual([m.id, m.kind, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [WRIST_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
+  assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [WRIST_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 240, height: 120, scale: 1, fps: 30, meters: 0.12, minMeters: 0.1, maxMeters: 2,
-    anchor: 'left', spawn: 'front', glance: true, keep: false, sound: false, focusable: true, slots: [], single: [],
+    anchor: 'left', spawn: 'front', glance: true, keep: false, sound: false, focusable: true, slots: [], single: [], names: {},
   });
   assert.deepEqual(m.settings.map(d => [d.key, d.type, 'default' in d ? d.default : undefined]), [['hour24', 'toggle', true]]);
   for (const text of [m.name, ...m.settings.map(d => d.label)]) {
@@ -325,7 +329,7 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   const pkg: unknown = JSON.parse(execFileSync(TAR, ['-xOf', tgz, 'package/package.json'], { encoding: 'utf8' }));
   assert.ok(isObject(pkg));
   const summary = parseSummary(pkg['foxpanel']);
-  assert.deepEqual([summary?.id, summary?.kind, summary?.code], [WRIST_ID, 'panel', true]);
+  assert.deepEqual([summary?.id, summary?.form, summary?.code], [WRIST_ID, 'panel', true]);
 
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
   const preview = store.stage(zip);

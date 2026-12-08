@@ -1,5 +1,6 @@
 // 组件详情里选用的组件(清单的 provider 设置项选中的那些)，不带界面：草稿里选中了哪些、哪些有自己的一节(chosenSections)、
-// 它们各自设置的草稿(useChosen 持有)、保存着的选用关系里不重复的各条和它们都就绪没有(picksReady)、保存设置时要做的各步。
+// 它们各自设置的草稿(useChosen 持有)、保存着的选用关系里不重复的各条和它们都就绪没有(picksReady)、保存设置时要做的各步；
+// 以及组件自己提供的各服务的提示(serviceNotices)。
 
 import { computed, reactive, watch, type ComputedRef } from 'vue';
 import type { ComponentPatch, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
@@ -145,18 +146,32 @@ export function picksReady(picks: readonly { id: string | null; on: boolean }[],
   return picks.every(p => pickLoaded(p, rows));
 }
 
-// 清单 provides 里一个服务名的提示：文案和色调
+// 选用一个服务的提供者的改动
+export type ChoosePatch = Extract<ComponentPatch, { kind: 'choose' }>;
+
+// 清单 provides 里一个服务名的提示：文案和色调；choose 是提示行尾「选用」按钮发的改动，没有时不带按钮
 export interface ServiceNotice {
   name: string;
-  text: 'cp.willProvide' | 'cp.standby' | 'cp.providesService';
-  tone: 'ok' | 'info';
+  text: 'cp.willProvide' | 'cp.standby' | 'cp.providesService' | 'cp.notChosen' | 'cp.noneChosen';
+  tone: 'ok' | 'info' | 'warn';
+  choose?: ChoosePatch;
 }
 
-// 一个组件清单 provides 里各服务名的提示：组件没在用是「启用后将会提供」，登记了但同名的提供者里排在前面的那个在提供是「待命」，
-// 别的是「提供了」。ready = 它保存着的选用关系都就绪；没有都就绪时(各有自己的提示)「提供了」的那条不出
-export function serviceNotices(row: Pick<ComponentRow, 'active' | 'provides' | 'standby'>, ready: boolean): ServiceNotice[] {
+// 一个组件清单 provides 里各服务名的提示：组件没在用是「启用后将会提供」；在用而生效的不是它时，
+// 是「当前选用的不是此组件」(rows(组件列表)里别的组件也都没生效时用警告的色调，还有别的在用的提供者时写「尚未选用」)，带选用它的改动；
+// 登记了但同名的提供者里排在前面的那个在提供是「待命」，别的是「提供了」。
+// ready = 它保存着的选用关系都就绪；没有都就绪时(各有自己的提示)「提供了」的那条不出
+export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provides' | 'standby' | 'serves'>, ready: boolean, rows: readonly ComponentRow[]): ServiceNotice[] {
   return (row.provides ?? []).flatMap((name): ServiceNotice[] => {
     if (!row.active) return [{ name, text: 'cp.willProvide', tone: 'info' }];
+    const own = row.serves?.find(s => s.name === name);
+    if (own && !own.serving) {
+      // 没有别的在用的提供者而它没生效：选用记录里是一个没在用的组件
+      const choose: ChoosePatch = { kind: 'choose', service: name, id: row.id };
+      const served = rows.some(r => r.id !== row.id && r.serves?.some(s => s.name === name && s.serving));
+      if (served) return [{ name, text: 'cp.notChosen', tone: 'info', choose }];
+      return [{ name, text: own.rivals > 0 ? 'cp.noneChosen' : 'cp.notChosen', tone: 'warn', choose }];
+    }
     if (row.standby?.includes(name)) return [{ name, text: 'cp.standby', tone: 'info' }];
     return ready ? [{ name, text: 'cp.providesService', tone: 'ok' }] : [];
   });

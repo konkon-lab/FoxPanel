@@ -1,6 +1,5 @@
 {
   "id": "yanuo.ime",
-  "kind": "service",
   "name": {
     "zh-Hans": "输入法",
     "zh-Hant": "輸入法",
@@ -21,6 +20,15 @@
   "provides": [
     "keyboard"
   ],
+  "accepts": {
+    "keyboard": {
+      "zh-Hans": "语言",
+      "zh-Hant": "語言",
+      "ja": "言語",
+      "en": "Languages",
+      "ko": "언어"
+    }
+  },
   "uses": [
     "output",
     "dictation",

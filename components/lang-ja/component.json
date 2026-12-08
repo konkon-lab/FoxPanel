@@ -1,9 +1,8 @@
 {
   "id": "yanuo.lang-ja",
-  "kind": "lang",
   "name": "ローマ字",
   "description": { "zh-Hans": "日文输入法语言包", "zh-Hant": "日文輸入法語言包", "ja": "日本語入力の言語パック", "en": "Japanese input language pack", "ko": "일본어 입력 언어 팩" },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "yanuo",
   "license": "MIT",
   "requires": ["full-keys"],

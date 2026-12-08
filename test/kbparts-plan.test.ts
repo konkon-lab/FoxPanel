@@ -6,7 +6,8 @@ import path from 'node:path';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
-import type { ComponentSettings } from '../src/shared/types.ts';
+import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
+import { isObject } from '../src/shared/util.ts';
 
 // 用仓库里预装组件和示例组件的清单查：键盘面板里用 kb 的组件，清单里都写了要远程服务 keyboard(kb 由输入法组件的页面部分提供)；
 // 键盘面板的计划：根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分；关掉输入法后这些部件不进面板。
@@ -64,7 +65,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   for (const [id, dir] of preinstalled) {
     const m = manifestIn(dir);
     // 面板页面加载的是各部件和服务组件的页面代码；输入法自己是提供 kb 的
-    if ((m.slot === undefined && m.kind !== 'service' && m.kind !== 'panel') || (!m.page && !m.panel) || id === IME) continue;
+    if ((!m.page && !m.panel) || id === IME) continue;
     if (!usesKb(path.join(dir, 'src'))) continue;
     using.push(id);
     assert.ok(m.requires?.includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
@@ -93,7 +94,7 @@ test('键盘面板里的组件：没有页面代码的布局把数据交给按�
   const layouts = [...preinstalled.values(), ...fs.readdirSync(path.join(ROOT, 'examples')).map(n => path.join(ROOT, 'examples', n))]
     .filter(dir => fs.existsSync(path.join(dir, 'component.json')))
     .map(manifestIn)
-    .filter(m => m.kind === 'layout' && !m.page);
+    .filter(m => m.slot === 'layout' && !m.page);
   assert.ok(layouts.length > 0);
   for (const m of layouts) assert.deepEqual([m.data, m.renderer, m.requires?.includes('keys')], ['layout.json', 'keys', true], m.id);
   const keys = [...preinstalled.values()].map(manifestIn).filter(m => m.provides?.includes('keys'));
@@ -115,7 +116,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   assert.equal(plans.length, 1);
   const plan = plans[0] ?? assert.fail('没有键盘面板的计划');
   assert.deepEqual([plan.kind, plan.id, plan.size, plan.sound, plan.focusable, plan.skin], ['panel', KEYBOARD_PANEL, { width: 1400, height: 490 }, true, false, null]);
-  assert.deepEqual([plan.root.id, plan.root.kind], [KEYBOARD_PANEL, 'panel']);
+  assert.equal(plan.root.id, KEYBOARD_PANEL);
   assert.match(plan.root.url, /^fox:\/\/component\/yanuo\.shell-classic\/panel\.js\?t=\d+$/);
   assert.deepEqual(Object.fromEntries(Object.entries(plan.parts).map(([slot, list]) => [slot, list.map(c => c.id)])), {
     candidates: ['yanuo.candidates'],
@@ -124,10 +125,9 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
     sidepage: ['yanuo.side-quick', 'yanuo.side-numpad', 'yanuo.side-symbols', 'yanuo.side-phrases'],
     sidebutton: ['yanuo.button-paste', 'yanuo.button-theme'],
   });
-  // 预装的部件类别和它挂进的插槽同名；预装的 D68 没有页面代码，带着数据、由 keys 画，别的部件(九宫格键盘自己画键)都有入口
-  for (const [slot, list] of Object.entries(plan.parts)) {
+  // 预装的 D68 没有页面代码，带着数据、由 keys 画，别的部件(九宫格键盘自己画键)都有入口
+  for (const list of Object.values(plan.parts)) {
     for (const c of list) {
-      assert.equal(c.kind, slot, c.id);
       assert.equal('data' in c, c.id === 'yanuo.layout-d68', c.id);
       assert.equal('url' in c, c.id !== 'yanuo.layout-d68', c.id);
       if ('data' in c) assert.equal(c.renderer, 'keys');
@@ -137,6 +137,12 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   for (const c of plan.services) assert.match(c.url, /\/page\.js\?t=\d+$/, c.id);
   // 够得着的远程服务按这一页的组件清单写的算，给输入法主进程用的服务由提供方检查调用者
   assert.deepEqual([...plan.remotes].sort(), ['dictation', 'keyboard', 'keyboard-engine', 'keys', 'output', 'translation']);
+  // 组件列表里：各部件带着经典外壳给插槽起的名字，语言带着输入法给这种数据起的名字，五种语言都有
+  const rows = store.rows(on, () => false);
+  const named = rows.filter(r => r.form === 'part' || r.form === 'data');
+  assert.deepEqual([...new Set(named.map(r => `${r.form} ${r.of ?? ''}`))].sort(), ['data keyboard', 'part candidates', 'part layout', 'part sidebutton', 'part sidepage', 'part textfield']);
+  for (const r of named) assert.deepEqual(Object.keys(isObject(r.label) ? r.label : {}).sort(), [...LOCALES].sort(), r.id);
+  assert.deepEqual(rows.filter(r => r.single !== undefined).map(r => [r.id, r.single]), [['yanuo.candidates', 'slot:candidates'], ['yanuo.textfield', 'slot:textfield']]);
 });
 
 test('预装组件的面板：关掉输入法后键盘面板还在，插槽里只剩不用 kb 的部件，不带服务，够不着 keyboard', t => {

@@ -5,8 +5,8 @@
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
-import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openPage, SINGLE_KINDS, store, textOf, windows } from '@konkon-lab/foxpanel-window';
-import type { ComponentFeature, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
+import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, useChosen } from './chosen.ts';
 import { nameOf, nameOfId } from './comp-tree.ts';
@@ -21,6 +21,7 @@ import AskDialog from '../../_shared/window/AskDialog.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
+import { formName } from '../../_shared/window/i18n.ts';
 import { isProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ row: ComponentRow }>();
@@ -98,13 +99,12 @@ onBeforeUnmount(beforeNavigate((next, proceed) => {
 }));
 
 // 启用 / 停用：单选类别没在用时是「选用」，在用时「停用」就是这一类都不用；保护名单里的不能停用、不能卸载
-const single = computed(() => SINGLE_KINDS.has(props.row.kind));
 const locked = computed(() => isProtected(props.row.id));
 const power = computed<HeadAction>(() => {
-  const { id, kind, active, on } = props.row;
+  const { id, single, active, on } = props.row;
   const stop = { title: t('cp.disable'), icon: Square, disabled: locked.value };
-  if (single.value) {
-    if (active) return { ...stop, run: () => void patch({ kind: 'none', of: kind }) };
+  if (single !== undefined) {
+    if (active) return { ...stop, run: () => void patch({ kind: 'none', key: single }) };
     return { title: t('cp.select'), icon: Play, run: () => void patch({ kind: 'use', id }) };
   }
   if (on) return { ...stop, run: () => void patch({ kind: 'on', id, on: false }) };
@@ -160,11 +160,12 @@ const labelOf = (d: SettingDef): string => textOf(d.label, locale.value);
 
 // 一条选用关系选中的组件加载着没有
 const loaded = (p: { id: string | null; on: boolean }): boolean => pickLoaded(p, store.comps.rows);
-// 清单 provides 里各服务名的提示：保存着的选用关系没有都就绪时(没选、选中的没加载，各有自己的提示)，「提供了」的那条不画
-const services = computed(() => serviceNotices(props.row, picksReady(picks.value, store.comps.rows)));
+// 清单 provides 里各服务名的提示：保存着的选用关系没有都就绪时(没选、选中的没加载，各有自己的提示)，「提供了」的那条不画；
+// 服务有几个提供者、生效的不是这个组件时，提示带一个「选用」按钮
+const services = computed(() => serviceNotices(props.row, picksReady(picks.value, store.comps.rows), store.comps.rows));
 
-// 组件正在提供的功能的说明
-const featureText = (f: ComponentFeature): string => t(`cp.feature.${f}`);
+// 组件正在提供的功能的说明：面板有自己的一句，部件、皮肤、数据写类别的名字
+const featureText = (f: ComponentForm): string => (f === 'panel' ? t('cp.feature.panel') : t('cp.feature.named', { name: formName(props.row) }));
 
 // 设置分节：节标题没写时叫「基础设置」；只显示条件满足的设置项，在设置页改的项不显示。
 // 一节什么都没有时不显示。owner = 这些设置项属于哪个组件
@@ -221,7 +222,13 @@ const hasNotices = computed(() => {
         <span>{{ t('cp.needSecret', { name: nameOf(x.owner), key: labelOf(x.def) }) }}</span>
         <button type="button" class="link" @click="openComponent(x.owner.id)">{{ t('cp.fill') }}</button>
       </notice>
-      <notice v-for="s in services" :key="s.name" :tone="s.tone">{{ t(s.text, { name: s.name }) }}</notice>
+      <template v-for="s in services" :key="s.name">
+        <notice v-if="s.choose" :tone="s.tone">
+          <span>{{ t(s.text, { name: s.name }) }}</span>
+          <button type="button" class="link" @click="patch(s.choose)">{{ t('cp.select') }}</button>
+        </notice>
+        <notice v-else :tone="s.tone">{{ t(s.text, { name: s.name }) }}</notice>
+      </template>
       <notice v-for="f in row.features ?? []" :key="f" tone="ok">{{ featureText(f) }}</notice>
       <notice v-for="p in ownPages" :key="p.id" tone="ok">
         <span>{{ t('cp.providesPage') }}<button type="button" class="link" @click="openPage(p.id)">{{ textOf(p.title, locale) }}</button></span>

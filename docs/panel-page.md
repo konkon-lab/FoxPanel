@@ -16,7 +16,7 @@
 |---|---|
 | `#root`(类 `fox-panel fox-theme`) | 根组件的元素，宽高是这一页的宽高：计划里的，根组件改了(`ctx.panel.resize`)就跟着变 |
 | `#overlay`(类 `fox-theme`) | 弹层容器：固定铺满页面，盖在根组件之上，自己不接鼠标 |
-| `.fox-part.fox-<类别>`(带 `data-component="<id>"`) | 宿主给每个部件建的元素，放进根组件里对应的插槽元素 |
+| `.fox-part.fox-<插槽名>`(带 `data-component="<id>"`) | 宿主给每个部件建的元素，放进根组件里对应的插槽元素 |
 | `.fox-layer` | 弹层的一层 |
 | `.fox-notice`、`.fox-notice.fox-failed` | 提示框；后一种是组件加载失败时宿主放的标记 |
 | `html.fox-preview` | 页面显示在普通窗口里：页面底下垫棋盘格，看得出哪里是透明的 |
@@ -41,7 +41,7 @@
 | `focusable` | 桌面窗口能否取得键盘焦点。经典外壳设为 `false`，点键帽时焦点留在原来的窗口 |
 | `preview` | 页面显示在普通窗口里 |
 
-- 每个组件带 `id`、`kind`、`name`、`icon`(地址)、`config`(已补默认值，不含 secret)，和入口地址 `url`(`fox://component/<id>/<入口>?t=<入口文件的修改时间>`)或数据文件的内容 `data` 加画它的服务名 `renderer`。
+- 每个组件带 `id`、`name`、`icon`(地址)、`config`(已补默认值，不含 secret)，和入口地址 `url`(`fox://component/<id>/<入口>?t=<入口文件的修改时间>`)或数据文件的内容 `data` 加画它的服务名 `renderer`。
 - 一个插槽名在几块在用的面板里都声明了时，这类部件只装进组件顺序最前的那一块，其余面板的这个插槽是空的。
 - 计划(整份 JSON)变了，核心让这一页重载；别的面板的页面不动。组件的开关、顺序、设置、皮肤都在计划里；入口和皮肤的地址带文件的修改时间，所以开发文件夹里保存入口文件或皮肤 css 之后，用到它的那块面板自己重载(入口 `import` 的别的文件、图标保存后不触发)。
 
@@ -109,10 +109,10 @@ VR 里手柄只有左键，没有滚轮。宿主给每个面板页面都装了�
 
 ## 插槽和部件
 
-根组件在自己画的内容里用 `data-slot` 属性标出插槽，插槽名写在清单的 `panel.slots` 里。核心只把名字当插槽名：在用的、清单 `slot` 写了这个名字的组件装进这个插槽，和类别无关。`panel.slots` 是 `{ "<插槽名>": {} }`，只放一个部件的插槽写 `{ "single": true }`：这种插槽里只有选用的那一个部件(见 [组件管理](component-manager.md#开着的组件))。
+根组件在自己画的内容里用 `data-slot` 属性标出插槽，插槽名写在清单的 `panel.slots` 里。核心只把名字当插槽名：在用的、清单 `slot` 写了这个名字的组件装进这个插槽。`panel.slots` 是 `{ "<插槽名>": {} }`，只放一个部件的插槽写 `"single": true`：这种插槽里只有选用的那一个部件(见 [组件管理](component-manager.md#开着的组件))；`"name"` 是给插槽起的名字(一个字符串，或按界面语言写)，界面上当挂进它的部件的类别。
 
-- 每个部件在插槽里有自己的元素 `<div class="fox-part fox-<类别>" data-component="<id>">`，填满插槽(侧栏按钮按内容大小)，就是它的 `ctx.slot.el`。
-- `ctx.panel.parts(插槽名)` 给出这个插槽里的部件(`id`、`kind`、`name`、`icon`、`el`)，按组件顺序；列表是固定的，只有 `name` 跟界面语言变。根组件用它画页签、判断缺件，可以改部件元素的 `hidden`(比如只显示选中的那一页)。
+- 每个部件在插槽里有自己的元素 `<div class="fox-part fox-<插槽名>" data-component="<id>">`，填满插槽(侧栏按钮按内容大小)，就是它的 `ctx.slot.el`。
+- `ctx.panel.parts(插槽名)` 给出这个插槽里的部件(`id`、`slot`、`name`、`icon`、`el`)，按组件顺序；列表是固定的，只有 `name` 跟界面语言变。根组件用它画页签、判断缺件，可以改部件元素的 `hidden`(比如只显示选中的那一页)。
 - 清单的 `panel.slots` 里没写的插槽名，写这个名字的部件不进这块面板；写了而根组件里没有对应元素的，部件不加载并记一行日志。
 - `ctx.slot.mount(render)` 返回的卸载函数先调 `render` 返回的清理函数，再清空元素。
 
@@ -148,19 +148,19 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 ## 皮肤
 
-皮肤(`kind: skin`)只有一个 css 文件，没有代码。宿主把它的 `<link>` 加在公共样式之后，所以皮肤里同名的变量和规则盖过公共样式；css 里的图片、字体用相对路径，从 `fox://component/<id>/` 取。同时只有一个皮肤生效，它进每一块面板的页面；没有皮肤时就是公共样式的颜色。示例在 `examples/skin-warm/`。
+皮肤(清单写了 `skin` 的组件)只有一个 css 文件，没有代码。宿主把它的 `<link>` 加在公共样式之后，所以皮肤里同名的变量和规则盖过公共样式；css 里的图片、字体用相对路径，从 `fox://component/<id>/` 取。同时只有一个皮肤生效，它进每一块面板的页面；没有皮肤时就是公共样式的颜色。示例在 `examples/skin-warm/`。
 
 ## 键盘面板
 
 键盘是预装的一块面板：根组件是经典外壳，候选栏、输入框、键区、侧栏页、侧栏按钮是挂进它插槽的部件，输入状态来自输入法组件。
 
-| 组件 | 类别 | 内容 |
+| 组件 | 形式(部件写挂进的插槽) | 内容 |
 |---|---|---|
-| `components/shell-classic` | `panel` | 经典外壳：键盘面板的根组件，1400 × 490，五个插槽 |
+| `components/shell-classic` | 面板 | 经典外壳：键盘面板的根组件，1400 × 490，五个插槽 |
 | `components/candidates` | `candidates` | 候选栏，可展开 |
 | `components/textfield` | `textfield` | 输入框和清空、复制、语音输入、发送按钮 |
-| `components/keys` | `service` | 按键渲染：提供 `keys` 服务，按布局 JSON 画键区和语言面板 |
-| `components/ime`(页面部分) | `service` | 输入法组件在面板页面里的部分：提供 `kb` 服务，输入法没部署好时盖一层提示；不占插槽 |
+| `components/keys` | 服务 | 按键渲染：提供 `keys` 服务，按布局 JSON 画键区和语言面板 |
+| `components/ime`(页面部分) | 服务 | 输入法组件在面板页面里的部分：提供 `kb` 服务，输入法没部署好时盖一层提示；不占插槽 |
 | `components/layout-d68` | `layout` | D68 布局，只有 `layout.json`(五行)，清单写 `data: "layout.json"`、`renderer: "keys"`、`requires: ["keys"]` |
 | `components/side-quick` | `sidepage` | 快捷设置 |
 | `components/side-numpad` | `sidepage` | 小键盘 |
@@ -199,18 +199,23 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 ```json
 {
-  "id": "yanuo.shell-classic", "kind": "panel",
+  "id": "yanuo.shell-classic",
   "panel": {
     "page": "panel.js", "width": 1400, "height": 490, "fps": 60,
     "meters": 0.8, "minMeters": 0.4, "maxMeters": 1.6,
     "spawn": "low", "keep": true, "sound": true, "focusable": false,
     "slots": {
-      "candidates": { "single": true }, "textfield": { "single": true },
-      "layout": {}, "sidepage": {}, "sidebutton": {}
+      "candidates": { "single": true, "name": { "zh-Hans": "候选栏", "en": "Candidate bar" } },
+      "textfield": { "single": true, "name": { "zh-Hans": "输入框", "en": "Text field" } },
+      "layout": { "name": { "zh-Hans": "键盘布局", "en": "Keyboard layout" } },
+      "sidepage": { "name": { "zh-Hans": "侧栏页", "en": "Side pages" } },
+      "sidebutton": { "name": { "zh-Hans": "侧栏按钮", "en": "Side buttons" } }
     }
   }
 }
 ```
+
+五个插槽的 `name` 各写了五种界面语言(上面只列两种)，组件列表里挂进这些插槽的部件按它显示类别。
 
 画面(`src/Shell.vue`)从上到下：
 
@@ -294,7 +299,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 媒体页面(`fox://host/media.html`，`src/panel/media.ts`)是一个不显示的窗口，用来跑组件的 `media` 入口：播放声音的、用麦克风的组件(预装的语音合成、语音输入)各有一个。Node 的组件进程不能播放音频和打开麦克风，这些事放在浏览器环境里做。
 
-- 计划(`MediaPlan`，`src/main/components/store.ts` 的 `mediaPlan`)：在用的组件里清单写了 `media` 入口的，不分类别，按组件顺序加载。一个加载失败(已记进运行日志)不影响后面的。
+- 计划(`MediaPlan`，`src/main/components/store.ts` 的 `mediaPlan`)：在用的组件里清单写了 `media` 入口的，按组件顺序加载。一个加载失败(已记进运行日志)不影响后面的。
 - 和面板页面用同一份窄 preload 和 `src/panel/services.ts`：每个组件有 `id`、`config`、`storage`、`bus`、`log`、`relay`。根上下文上没有全局服务：没有插槽、弹层、`i18n`、`panel`。组件的页面部分和自己的主进程部分用 `ctx.bus` 通信。
 - 生命周期(`src/main/pages.ts` 的 `MediaPage`)：有要加载的组件时才开窗口，一个都没有时关掉；计划(含各组件的设置)变了就重载页面。重载是整页的：别的组件的设置变了，这一页里每个组件的媒体页部分都重新加载，开着的麦克风、正在播放的声音随之停下，主进程部分不知道；要接着做的组件让媒体页部分加载好时经总线报一次，由主进程部分把该开的开上(预装的语音输入组件这样做)。面板页面重载、有没有显示方都不影响它。窗口关掉了后台节流，隐藏着也照常跑定时器和音频。
 - 麦克风(`audio`)和摄像头(`video`)的权限分别判定，只允许这个窗口采集；同时申请两者时逐项检查。主窗口只能查询设备信息(设置里选设备用)，面板页面查不到也申请不到。`media` 请求和查询必须带明确的媒体类型，其余权限对哪个页面都一律拒绝(`src/main/senders.ts` 的 `limitPermissions`)。

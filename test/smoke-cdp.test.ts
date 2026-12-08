@@ -14,7 +14,7 @@ import {
   Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,
   simWheels, stepLines, summary, wristPoses,
 } from '../scripts/smoke.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 import { sortByOrder } from '../src/main/components/settings.ts';
 import type { LogEntry } from '../src/shared/types.ts';
 
@@ -307,7 +307,7 @@ test('检查用的面板组件：三块都是合格的面板清单，只有一�
     if (!r.ok) assert.fail(r.errors.join('；'));
     return r.manifest;
   });
-  assert.deepEqual(manifests.map(m => [m.id, m.kind, m.requires, m.uses, m.panel?.page]), [
+  assert.deepEqual(manifests.map(m => [m.id, shapeOf(m).form, m.requires, m.uses, m.panel?.page]), [
     ['smoke.probe', 'panel', ['panels'], undefined, 'panel.js'],
     ['zsmoke.fill-a', 'panel', undefined, undefined, 'panel.js'],
     ['zsmoke.fill-b', 'panel', undefined, undefined, 'panel.js'],
@@ -316,7 +316,7 @@ test('检查用的面板组件：三块都是合格的面板清单，只有一�
   // 页面是一个默认导出插件的模块，名字是组件 id
   for (const seed of seeds) assert.match(seed.page, new RegExp(`^export default \\{\\n  name: '${seed.id}',`));
   // 没排进设置里的顺序的组件按 id 排：同时显示的上限是 4 时，键盘之后是检查用的那块、时钟、第一块凑数的，第二块凑数的排在上限之后
-  const clock = parseManifest({ id: 'yanuo.panel-clock', kind: 'panel', name: 'Clock', version: '1.0.0', author: 'a', license: 'MIT', panel: { page: 'panel.js', width: 480, height: 200 } });
+  const clock = parseManifest({ id: 'yanuo.panel-clock', name: 'Clock', version: '1.0.0', author: 'a', license: 'MIT', panel: { page: 'panel.js', width: 480, height: 200 } });
   if (!clock.ok) assert.fail(clock.errors.join('；'));
   const sorted = sortByOrder([clock.manifest, ...manifests].reverse().map(manifest => ({ manifest })), []);
   assert.deepEqual(sorted.map(c => c.manifest.id), ['smoke.probe', 'yanuo.panel-clock', 'zsmoke.fill-a', 'zsmoke.fill-b']);

@@ -7,7 +7,7 @@ import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
 import asrPlugin from '../components/asr/src/main.ts';
 import { readState, Results, type Now, type Step } from '../components/asr/src/results.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 
 const FRAME_BYTES = 3200;   // 100 毫秒的 16 kHz 单声道 16 位 PCM
 const LOADED_AT = 1000;     // 测试里组件加载时的毫秒时间：第一次识别的编号是它加 1
@@ -31,7 +31,7 @@ test('语音输入的清单：选用哪个识别服务是一个 provider 设置�
   const autoSend = m.settings.find(d => d.key === 'autoSend');
   assert.deepEqual([followMute?.type, followMute?.type === 'toggle' && followMute.default], ['toggle', true]);
   assert.deepEqual([autoSend?.type, autoSend?.type === 'toggle' && autoSend.default], ['toggle', false]);
-  assert.deepEqual([m.id, m.kind, m.enabled, m.main, m.media, m.window], ['yanuo.asr', 'service', false, 'main.js', 'media.js', undefined]);
+  assert.deepEqual([m.id, shapeOf(m).form, m.enabled, m.main, m.media, m.window], ['yanuo.asr', 'service', false, 'main.js', 'media.js', undefined]);
   assert.deepEqual([m.provides, m.requires, m.uses], [['dictation'], undefined, ['recognizer', 'keyboard', 'osc']]);
 });
 

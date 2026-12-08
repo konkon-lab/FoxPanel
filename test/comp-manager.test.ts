@@ -46,7 +46,7 @@ function fakeYarn(id: string, manifest: Record<string, unknown>): typeof electro
 // 仓库里 PACKAGE 的包信息(发布满一天)
 const registryDoc = (id: string): object => ({
   name: PACKAGE, 'dist-tags': { latest: '1.0.0' }, time: { '1.0.0': new Date(Date.now() - 3 * 86_400_000).toISOString() },
-  versions: { '1.0.0': { version: '1.0.0', license: 'MIT', foxpanel: { id, kind: 'sidepage', name: 'X' } } },
+  versions: { '1.0.0': { version: '1.0.0', license: 'MIT', foxpanel: { id, form: 'part', of: 'sidepage', name: 'X' } } },
 });
 
 interface Rig {
@@ -132,7 +132,10 @@ test('启动扫描一次；secret 解密完只把列表推给主窗口', async t
 });
 
 test('改设置、存 secret 不重新扫描，照样发布；格式不对的改动不动设置', async t => {
-  const r = rig(t, dir => writeComponent(dir, 'test.a', { config: config() }));
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.a', { config: config() });
+    fs.writeFileSync(path.join(writeComponent(dir, 'test.skin', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
+  });
   r.manager.start();
   const quiet: ComponentPatch[] = [
     { kind: 'fold', key: 'u:g', folded: true },
@@ -143,7 +146,7 @@ test('改设置、存 secret 不重新扫描，照样发布；格式不对的改
     { kind: 'order', ids: ['test.a'] },
     { kind: 'groups', groups: [{ id: 'g', name: '组', ids: ['test.a'] }] },
     { kind: 'market', market: { registry: 'https://example.com', scripts: false } },
-    { kind: 'none', of: 'skin' },
+    { kind: 'none', key: 'skin:' },
   ];
   for (const patch of quiet) assert.deepEqual(await invoke(IPC.compSet, patch), { ok: true }, patch.kind);
   assert.deepEqual(await invoke(IPC.compSecret, 'test.a', 'apiKey', 'sk-abcdefgh'), { ok: true });
@@ -202,7 +205,7 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
 });
 
 test('开发文件夹里面板的入口文件保存后：监视触发、通知宿主组件变了，这块面板的计划(页面的重载签名)跟着换，别的面板的计划不变', async t => {
-  const panel = { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } };
+  const panel = { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } };
   const r = rig(t, dir => {
     fs.writeFileSync(path.join(writeComponent(dir, 'test.kb', panel), 'panel.js'), '// kb');
   });
@@ -440,11 +443,11 @@ test('卸掉盖在同 id 文件夹组件上面的 npm 包：设置、secret、�
 
 test('主窗口的页面组件计划：变了才推给主窗口', async t => {
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.win', { kind: 'window', page: undefined, window: 'window.js', config: config() });
+    writeComponent(dir, 'test.win', { page: undefined, window: 'window.js', config: config() });
     writeComponent(dir, 'test.a');
   });
   r.manager.start();
-  const page = { id: 'test.win', kind: 'window', name: 'test.win', url: 'fox://component/test.win/window.js' };
+  const page = { id: 'test.win', name: 'test.win', url: 'fox://component/test.win/window.js' };
   assert.deepEqual(await invoke(IPC.windowPlan), [{ ...page, config: { n: 1 } }]);
   // 普通组件的开关不影响主窗口要加载的组件
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.a', on: false }), { ok: true });
@@ -520,9 +523,9 @@ test('组件进程状态变了：同一轮里的多次只推一次列表；停�
 });
 
 test('主进程组件的设置：提供者交出的设置连同解密后的 secret 在 exposed 里那个服务名下，config 里只有自己的；同一个 secret 一次加载只解密一次', async t => {
-  const out = { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] };
+  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] };
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.cloud', { kind: 'service', page: undefined, provides: ['cloud'], config: config('cloud', true) });
+    writeComponent(dir, 'test.cloud', { page: undefined, provides: ['cloud'], config: config('cloud', true) });
     for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, { ...out, process: 'outs' });
     // 自己的 secret 和提供者的存在同一个 share 下
     writeComponent(dir, 'test.out-c', { ...out, config: config('cloud') });
@@ -544,12 +547,12 @@ test('主进程组件的设置：提供者交出的设置连同解密后的 secr
 });
 
 test('主进程组件的设置：自己的设置项和提供者交出的 secret 同名时各是各的值；提供者没写 expose 的服务不在 exposed 里，它的 secret 不解密', async t => {
-  const out = { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud', 'vault'] };
+  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud', 'vault'] };
   // 自己的 apiKey 是普通的文字设置
   const plain = { type: 'object', dict: { apiKey: { type: 'string', meta: { description: 'k', default: 'plain-text' } } } };
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.cloud', { kind: 'service', page: undefined, provides: ['cloud'], config: config(undefined, true) });
-    writeComponent(dir, 'test.vault', { kind: 'service', page: undefined, provides: ['vault'], config: config('vault') });
+    writeComponent(dir, 'test.cloud', { page: undefined, provides: ['cloud'], config: config(undefined, true) });
+    writeComponent(dir, 'test.vault', { page: undefined, provides: ['vault'], config: config('vault') });
     writeComponent(dir, 'test.out-text', { ...out, config: plain });
     // 自己的 apiKey 也是 secret，存在自己名下
     writeComponent(dir, 'test.out-secret', { ...out, config: config() });
@@ -575,7 +578,7 @@ test('主进程组件的设置：自己的设置项和提供者交出的 secret 
 
 test('列表里的错误：组件进程里加载出错的和面板页面出错的都显示在那个组件上，两样都有时用加载的错误', async t => {
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.clock', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
+    writeComponent(dir, 'test.clock', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.both', { main: 'main.js', panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.fine');
   });
@@ -590,15 +593,15 @@ test('列表里的错误：组件进程里加载出错的和面板页面出错�
   r.pageErrors.clear();
   r.hostErrors.clear();
   assert.deepEqual(await errors(), { 'test.both': undefined, 'test.clock': undefined, 'test.fine': undefined });
-  // 面板组件算带代码，类别是 panel
+  // 面板组件算带代码，形式是 panel
   const clock = (await r.list()).rows.find(row => row.id === 'test.clock');
-  assert.deepEqual([clock?.kind, clock?.code, clock?.on, clock?.active], ['panel', true, true, true]);
+  assert.deepEqual([clock?.form, clock?.code, clock?.on, clock?.active], ['panel', true, true, true]);
 });
 
 test('面板页面发来的调用：组件管理的通道都不处理；组件数据只能用这一页计划里的组件 id', async t => {
   const PANEL = 31;
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.clock', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
+    writeComponent(dir, 'test.clock', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.b');
   });
   r.manager.start();
@@ -618,20 +621,29 @@ test('面板页面发来的调用：组件管理的通道都不处理；组件�
   assert.equal(await invoke(IPC.storageCall, 'test.b', { op: 'get', key: 'k' }), null);
 });
 
-test('正在提供的功能：开着且声明了面板的组件有 panel；键盘上的部件是它的类别；关着的、要的服务没开的没有', async t => {
+test('正在提供的功能：开着且声明了面板的组件有 panel；在用的部件、皮肤、数据是它的形式；服务、关着的、要的服务没开的没有', async t => {
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.kb', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { sidepage: {} } } });
-    writeComponent(dir, 'test.both', { kind: 'service', page: undefined, main: 'main.js', provides: ['clock'], panel: { page: 'panel.js', width: 480, height: 200 } });
+    writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { sidepage: {} } } });
+    writeComponent(dir, 'test.both', { page: undefined, main: 'main.js', provides: ['clock'], panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.side');
     writeComponent(dir, 'test.needy', { requires: ['cloud'] });
-    writeComponent(dir, 'test.off', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
+    writeComponent(dir, 'test.off', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
+    fs.writeFileSync(path.join(writeComponent(dir, 'test.skin', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
+    writeComponent(dir, 'test.zone', { page: undefined, contributes: { clock: { zone: 'UTC' } } });
+    writeComponent(dir, 'test.lost', { page: undefined, contributes: { cloud: {} } });
+    writeComponent(dir, 'test.tool', { slot: 'sidepage', panel: { page: 'panel.js', width: 480, height: 200 } });
+    writeComponent(dir, 'test.svc', { page: undefined, main: 'main.js', provides: ['notes'] });
   });
   r.manager.start();
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.off', on: false }), { ok: true });
   const features = Object.fromEntries((await r.list()).rows.map(row => [row.id, row.features]));
   assert.deepEqual(features, {
-    'test.both': ['panel'], 'test.kb': ['panel'], 'test.needy': undefined, 'test.off': undefined, 'test.side': ['sidepage'],
+    'test.both': ['panel'], 'test.kb': ['panel'], 'test.needy': undefined, 'test.off': undefined, 'test.side': ['part'],
+    'test.skin': ['skin'], 'test.zone': ['data'], 'test.lost': undefined, 'test.tool': ['panel'], 'test.svc': undefined,
   });
+  // 都不用皮肤之后没有这一栏
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', key: 'skin:' }), { ok: true });
+  assert.ok(!('features' in ((await r.list()).rows.find(row => row.id === 'test.skin') ?? assert.fail('test.skin'))));
 });
 
 test('列表里的待命一栏：登记了远程服务、正待命的组件带上那些服务名，别的组件没有这一栏', async t => {
@@ -652,7 +664,7 @@ test('列表里的待命一栏：登记了远程服务、正待命的组件带�
 
 // 只有主进程入口的服务组件的清单
 const serviceOf = (provides: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
-  ({ kind: 'service', page: undefined, main: 'main.js', provides: [provides], ...more });
+  ({ page: undefined, main: 'main.js', provides: [provides], ...more });
 
 // 设置的 Schema：选用 synth 服务的 provider 设置项和一个数字
 const pickConfig = {
@@ -670,10 +682,10 @@ test('主窗口发来的改动连带打开依赖：打开、选用一个组件�
     writeComponent(dir, 'test.synth', serviceOf('synth', { requires: ['cloud'] }));
     writeComponent(dir, 'test.synth-b', serviceOf('synth'));
     writeComponent(dir, 'test.cloud', serviceOf('cloud'));
-    writeComponent(dir, 'test.cand', { kind: 'candidates', slot: 'candidates', requires: ['keyboard'] });
+    writeComponent(dir, 'test.cand', { slot: 'candidates', requires: ['keyboard'] });
     writeComponent(dir, 'test.ime', serviceOf('keyboard'));
     // 候选栏的插槽只放一个部件的面板，一直开着
-    writeComponent(dir, 'test.kb', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true } } } });
+    writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true } } } });
   });
   r.manager.start();
   for (const id of ids) r.manager.apply({ kind: 'on', id, on: false });
@@ -734,7 +746,7 @@ test('主窗口打开一个组件：它必需的服务有只在这次运行加�
 
 test('装上皮肤、单选插槽的部件：先关着；可以和同类同时开着的部件装上就开着', async t => {
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.kb', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true }, sidepage: {} } } });
+    writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true }, sidepage: {} } } });
   });
   r.manager.start();
   const install = async (id: string, extra: Record<string, unknown> = {}): Promise<void> => {
@@ -746,15 +758,18 @@ test('装上皮肤、单选插槽的部件：先关着；可以和同类同时�
     assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true, id);
     assert.deepEqual(await invoke(IPC.compInstall, true), { ok: true }, id);
   };
-  await install('test.cand', { kind: 'candidates', slot: 'candidates' });
-  await install('test.skin', { kind: 'skin', page: undefined, skin: 'skin.css' });
+  await install('test.cand', { slot: 'candidates' });
+  await install('test.skin', { page: undefined, skin: 'skin.css' });
   await install('test.side');
   assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand', 'test.skin'], {}]);
   // 选用之后在用；都不用时关掉并去掉记录
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'use', id: 'test.skin' }), { ok: true });
   assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand'], { 'skin:': 'test.skin' }]);
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', of: 'skin' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', key: 'skin:' }), { ok: true });
   assert.deepEqual([[...r.settings().off].sort(), r.settings().chosen], [['test.cand', 'test.skin'], {}]);
+  // 键不是装着的皮肤、单选插槽的：改动不收，设置不动
+  for (const key of ['slot:sidepage', 'skin']) assert.equal((await invoke(IPC.compSet, { kind: 'none', key }) as { ok: boolean }).ok, false, key);
+  assert.deepEqual([...r.settings().off].sort(), ['test.cand', 'test.skin']);
 });
 
 test('一个服务在用的提供者从一个变成几个：保存这次改动时把原来那个记成选用的', async t => {
@@ -807,7 +822,7 @@ test('卸载一个组件(文件夹里的、npm 包)：选用它的记录去掉�
 test('只在这次运行加载的组件：不在列表里，卸载不了，组件进程照常加载它', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-extra-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const extra = writeComponent(root, 'dev.display', { kind: 'service', page: undefined, main: 'main.js', provides: ['panels'] });
+  const extra = writeComponent(root, 'dev.display', { page: undefined, main: 'main.js', provides: ['panels'] });
   const r = rig(t, dir => writeComponent(dir, 'test.a'), [extra]);
   r.manager.start();
   assert.deepEqual((await r.list()).rows.map(row => row.id), ['test.a']);

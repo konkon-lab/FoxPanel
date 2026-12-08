@@ -6,17 +6,29 @@ import { isObject } from './util.ts';
 
 export { defaultConfig, isVisible, type ConfigSection, type SettingDef, type Text } from './schema.ts';
 
-export const COMPONENT_KINDS = [
-  'panel', 'candidates', 'textfield', 'layout', 'sidepage', 'sidebutton', 'skin', 'lang', 'service', 'window',
-] as const;
-export type ComponentKind = typeof COMPONENT_KINDS[number];
-export const isComponentKind = (v: unknown): v is ComponentKind => (COMPONENT_KINDS as readonly unknown[]).includes(v);
+// 组件的形式，界面上当类别显示，由清单写了哪些字段定：面板、挂进插槽的部件、皮肤、只给某个服务数据的、主窗口页面、服务
+export const COMPONENT_FORMS = ['panel', 'part', 'skin', 'data', 'window', 'service'] as const;
+export type ComponentForm = typeof COMPONENT_FORMS[number];
 
-// 主窗口里按「只用一个」显示的类别(哪些组件同类里只用一个由 singleKey 定)
-export const SINGLE_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'skin']);
+// 组件的形式；of 是部件挂进的插槽名、数据给的服务名
+export interface ComponentShape {
+  form: ComponentForm;
+  of?: string;
+}
 
-// 部件的类别：清单要写 slot
-const PART_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton']);
+// 由清单的字段定形式：写了 panel 的是面板，写了 slot 的是部件，写了 skin 的是皮肤；没有代码也不提供服务、只在 contributes 里给数据的算数据；
+// 有主窗口入口、并且不提供服务或没有别的代码入口的算主窗口页面；其余算服务
+export function shapeOf(m: Pick<Manifest, 'panel' | 'slot' | 'skin' | 'contributes' | 'window' | 'main' | 'page' | 'media' | 'provides'>): ComponentShape {
+  if (m.panel) return { form: 'panel' };
+  if (m.slot !== undefined) return { form: 'part', of: m.slot };
+  if (m.skin !== undefined) return { form: 'skin' };
+  const coded = m.main !== undefined || m.page !== undefined || m.media !== undefined;
+  const provides = (m.provides?.length ?? 0) > 0;
+  const given = Object.keys(m.contributes ?? {})[0];
+  if (given !== undefined && !coded && !provides && m.window === undefined) return { form: 'data', of: given };
+  if (m.window !== undefined && (!provides || !coded)) return { form: 'window' };
+  return { form: 'service' };
+}
 
 // 选用记录里的键：单选插槽选用的部件、选用的皮肤(服务名不含冒号，不会和它们相同)
 export const slotKey = (slot: string): string => `slot:${slot}`;
@@ -61,11 +73,12 @@ export interface PanelDecl {
   focusable: boolean;         // 桌面窗口可以取得键盘焦点
   slots: string[];            // 根组件有哪些插槽(名字)
   single: string[];           // slots 里只放一个部件的那些插槽(清单里写 { "single": true })
+  names: Record<string, Text>;   // 起了名字的插槽：插槽名 → 名字(界面上当挂进它的部件的类别)
 }
 
 // 清单最外层认的字段
 const FIELDS: ReadonlySet<string> = new Set([
-  'id', 'kind', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled',
+  'id', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
   'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
 ]);
 
@@ -74,7 +87,6 @@ export const needsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[]
 
 export interface Manifest {
   id: string;
-  kind: ComponentKind;
   name: Text;
   version: string;
   author: string;
@@ -94,6 +106,7 @@ export interface Manifest {
   renderer?: string;                              // 画 data 的服务名(清单 requires 里有)
   skin?: string;                                  // 皮肤 css，组件包内的相对路径
   contributes?: Record<string, unknown>;          // 给服务的数据：服务名 → 数据(格式由提供那个服务的组件校验)；这些服务名和 requires 一样算必需的
+  accepts?: Record<string, Text>;                 // 别的组件在 contributes 里给本组件提供的服务的数据叫什么：服务名 → 名字(界面上当那些组件的类别)
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
   enabled: boolean;                               // 装上时开着；false = 先关着，在组件页打开
@@ -182,14 +195,9 @@ function parseUsage(raw: unknown, errors: string[]): UsageDecl | undefined {
   return undefined;
 }
 
-// panel：组件提供的面板。没写时为 undefined(panel 组件没写是错)；写了的值不合格一律记错误，不替它换成合格的值。
-// panel 组件的入口写在 panel.page，hasPage = 清单另外写了顶层的 page
-export function parsePanel(raw: unknown, kind: ComponentKind | undefined, errors: string[], hasPage = false): PanelDecl | undefined {
-  if (kind === 'panel' && hasPage) errors.push('panel 组件的入口写在 panel.page，不写 page');
-  if (raw === undefined) {
-    if (kind === 'panel') errors.push('panel 组件要有 panel 字段');
-    return undefined;
-  }
+// panel：组件提供的面板。没写时为 undefined；写了的值不合格一律记错误，不替它换成合格的值
+export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefined {
+  if (raw === undefined) return undefined;
   if (!isObject(raw)) {
     errors.push('panel 要是对象');
     return undefined;
@@ -225,17 +233,23 @@ export function parsePanel(raw: unknown, kind: ComponentKind | undefined, errors
   const keep = flag('keep', false);
   const sound = flag('sound', false);
   const focusable = flag('focusable', true);
-  // 插槽：{ 名字: {} }，只放一个部件的写 { "single": true }
+  // 插槽：{ 插槽名: {} }，只放一个部件的写 "single": true，"name" 是给它起的名字
   const slots = given('slots') ? raw['slots'] : {};
-  const isSlot = (d: unknown): d is Record<string, unknown> => isObject(d) && Object.keys(d).every(k => k === 'single') && (d['single'] === undefined || d['single'] === true);
+  const isSlot = (d: unknown): d is Record<string, unknown> => isObject(d) && Object.keys(d).every(k => k === 'single' || k === 'name')
+    && (d['single'] === undefined || d['single'] === true) && (d['name'] === undefined || isText(d['name']));
   const slotted = isObject(slots) && Object.entries(slots).every(([name, d]) => isServiceName(name) && isSlot(d));
-  if (!slotted) bad('panel.slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，只放一个部件的插槽写 { "single": true }');
+  if (!slotted) bad('panel.slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，里面只认 "single": true(只放一个部件)和 "name"(插槽的名字)');
 
   if (!isInnerPath(page) || !fits || !fpsOk || !ranged || !anchor || !spawn || !slotted) return undefined;
   if (glance === undefined || keep === undefined || sound === undefined || focusable === undefined) return undefined;
-  const names = Object.keys(slots);
-  const single = names.filter(name => isObject(slots[name]) && slots[name]['single'] === true);
-  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: names, single };
+  const list = Object.keys(slots);
+  const single = list.filter(slot => isObject(slots[slot]) && slots[slot]['single'] === true);
+  const names: Record<string, Text> = {};
+  for (const slot of list) {
+    const d = slots[slot];
+    if (isObject(d) && isText(d['name'])) names[slot] = d['name'];
+  }
+  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: list, single, names };
 }
 
 // dashboard：仪表盘卡片，keys 要是 config 里的设置项；格式不对时为 null
@@ -273,7 +287,6 @@ export function parseManifest(raw: unknown): ManifestResult {
   for (const key of Object.keys(raw)) if (!FIELDS.has(key)) errors.push(`不认识的字段 ${key}`);
 
   const id = isComponentId(raw['id']) ? raw['id'] : bad('id 要写成「作者.名字」，只用小写字母、数字和 -', '');
-  const kind = isComponentKind(raw['kind']) ? raw['kind'] : bad(`kind 要是 ${COMPONENT_KINDS.join(' / ')}`, undefined);
   const name = isText(raw['name']) ? raw['name'] : bad('name 缺少或格式不对', '');
   const version = typeof raw['version'] === 'string' && SEMVER.test(raw['version']) ? raw['version'] : bad('version 要是 x.y.z', '');
   const author = typeof raw['author'] === 'string' && raw['author'] ? raw['author'] : bad('author 缺少', '');
@@ -284,17 +297,12 @@ export function parseManifest(raw: unknown): ManifestResult {
   const provides = parseServices(raw['provides'], 'provides', errors);
   const requires = parseServices(raw['requires'], 'requires', errors);
   const uses = parseServices(raw['uses'], 'uses', errors);
-  if (kind === 'service' && !provides?.length) errors.push('service 组件要声明 provides');
-  if (kind === 'layout' && !provides?.length) errors.push('layout 组件要在 provides 里写布局名(语言组件在 requires 里写它来用这个布局)');
-  if (kind !== 'service' && kind !== 'window' && kind !== 'layout' && provides !== undefined) errors.push('只有 service、window、layout 组件能声明 provides');
   if (repository !== undefined && !isWebUrl(repository)) errors.push('repository 要是 http / https 地址');
   if (bugs !== undefined && !isWebUrl(bugs)) errors.push('bugs 要是 http / https 地址');
   if (enabled !== undefined && typeof enabled !== 'boolean') errors.push('enabled 要是 true / false');
   const usage = parseUsage(raw['usage'], errors);
 
   // 入口和文件
-  if (kind === 'window' && has('page')) errors.push('page 是面板页面里的代码，主窗口里的代码写在 window');
-  if (kind === 'window' && !has('window')) errors.push('window 组件要有 window 入口');
   const proc = raw['process'];
   if (proc !== undefined && !isServiceName(proc)) errors.push('process 要是 own 或进程名(小写字母、数字和 -)');
   if (proc !== undefined && !has('main')) errors.push('process 要和 main 入口一起用');
@@ -309,12 +317,10 @@ export function parseManifest(raw: unknown): ManifestResult {
   // 部件：slot 是它挂进的插槽，要有页面代码或数据；面板页面里的代码要么是部件，要么提供服务
   const slot = raw['slot'];
   if (slot !== undefined && !isServiceName(slot)) errors.push('slot 要是插槽名(小写字母、数字和 -)');
-  if (kind && PART_KINDS.has(kind) && slot === undefined) errors.push(`${kind} 组件要写 slot`);
   if (slot !== undefined && !has('page') && !has('data')) errors.push('写了 slot 的组件要有 page 入口或 data 数据文件');
   if (slot === undefined && has('data')) errors.push('data 要和 slot 一起写');
   if (slot !== undefined && has('skin')) errors.push('皮肤不挂进插槽，skin 和 slot 不一起写');
-  if (slot === undefined && has('page') && kind !== 'window' && !provides?.length) errors.push('page 要和 slot 一起写(部件)，或清单有 provides(面板页面里提供服务)');
-  if (kind === 'skin' && !has('skin')) errors.push('skin 组件要有 skin 样式文件');
+  if (slot === undefined && has('page') && !provides?.length) errors.push('page 是面板页面里的代码：要和 slot 一起写(部件)，或清单有 provides(面板页面里提供服务)；主窗口里的代码写在 window');
   // 没有页面代码的部件：数据交给 requires 里的一个服务来画
   const renderer = raw['renderer'];
   if (has('data') !== has('renderer')) errors.push('data 和 renderer 要一起写');
@@ -322,17 +328,23 @@ export function parseManifest(raw: unknown): ManifestResult {
   else if (renderer !== undefined && !(isServiceName(renderer) && requires?.includes(renderer))) errors.push('renderer 要是清单 requires 里写了的服务名');
   const contributes = raw['contributes'];
   if (contributes !== undefined && !(isObject(contributes) && Object.keys(contributes).every(isServiceName))) errors.push('contributes 要是 { 服务名: 数据 }');
-  if (kind === 'lang' && contributes === undefined) errors.push('lang 组件要有 contributes');
-  const panel = parsePanel(raw['panel'], kind, errors, has('page'));
+  // 别的组件给本组件提供的服务的数据叫什么
+  const accepts = raw['accepts'];
+  const named = isObject(accepts) && Object.entries(accepts).every(([service, text]) => provides?.includes(service) === true && isText(text));
+  if (accepts !== undefined && !named) errors.push('accepts 要是 { 服务名: 名字 }，服务名要在清单的 provides 里');
+  const panel = parsePanel(raw['panel'], errors);
+  // 清单要有点什么：面板、部件、皮肤、给服务的数据、代码入口、提供的服务或设置
+  const CONTENT = ['panel', 'slot', 'skin', 'contributes', 'page', 'media', 'window', 'main', 'provides', 'config'];
+  if (!CONTENT.some(has)) errors.push(`清单里没有内容：${CONTENT.join('、')} 至少写一样`);
 
   const { settings, sections } = parseConfig(raw['config'], errors);
   const exposed = settings.find(d => d.expose);
   if (exposed && !provides?.length) errors.push(`config 里的 ${exposed.key} 写了 expose，清单要有 provides`);
   const dashboard = parseDashboard(raw['dashboard'], settings, errors);
-  // kind 不合格时上面已经记了错误，这里再判一次只为收窄类型
-  if (errors.length || !kind) return { ok: false, errors };
+  if (errors.length) return { ok: false, errors };
 
-  const manifest: Manifest = { id, kind, name, version, author, license, settings, sections, enabled: enabled !== false };
+  const manifest: Manifest = { id, name, version, author, license, settings, sections, enabled: enabled !== false };
+  if (isObject(accepts) && named) manifest.accepts = accepts as Record<string, Text>;
   if (isText(description)) manifest.description = description;
   if (isWebUrl(repository)) manifest.repository = repository;
   if (isWebUrl(bugs)) manifest.bugs = bugs;

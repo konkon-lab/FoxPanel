@@ -1,6 +1,5 @@
 {
   "id": "yanuo.usage",
-  "kind": "service",
   "name": {
     "zh-Hans": "用量",
     "zh-Hant": "用量",
@@ -15,7 +14,7 @@
     "en": "Totals the usage and cost of pay-as-you-go components",
     "ko": "종량제 구성 요소의 사용량과 요금을 집계하는 서비스"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

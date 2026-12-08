@@ -96,7 +96,7 @@ const infoOf = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
 
 const planOf = (id: string, over: Partial<PanelPlan> = {}): PanelPlan => ({
   kind: 'panel', id, size: { width: 480, height: 200 },
-  root: { id, kind: 'panel', name: id, config: {}, url: `fox://component/${id}/panel.js?t=1` },
+  root: { id, name: id, config: {}, url: `fox://component/${id}/panel.js?t=1` },
   parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, preview: false, ...over,
 });
 
@@ -216,8 +216,8 @@ test('指点事件的收窄：种类不认识、坐标不是有限的数、滚�
 });
 
 test('一页加载的组件 id：根组件、各插槽的部件、服务，重复的只算一次', () => {
-  const part = (id: string): PanelPlan['root'] => ({ id, kind: 'sidepage', name: id, config: {}, url: `fox://component/${id}/page.js` });
-  const plan = planOf('a.kb', { parts: { sidepage: [part('a.one'), part('a.two')], layout: [{ id: 'a.d68', kind: 'layout', name: 'd68', config: {}, data: {}, renderer: 'keys' }], empty: [] }, services: [part('a.ime'), part('a.kb')] });
+  const part = (id: string): PanelPlan['root'] => ({ id, name: id, config: {}, url: `fox://component/${id}/page.js` });
+  const plan = planOf('a.kb', { parts: { sidepage: [part('a.one'), part('a.two')], layout: [{ id: 'a.d68', name: 'd68', config: {}, data: {}, renderer: 'keys' }], empty: [] }, services: [part('a.ime'), part('a.kb')] });
   assert.deepEqual(planIds(plan), ['a.kb', 'a.one', 'a.two', 'a.d68', 'a.ime']);
   assert.deepEqual(planIds(planOf('a.clock')), ['a.clock']);
 });
@@ -813,7 +813,7 @@ test('组件变了：计划变了的只重载那一页并换成新计划的登�
   r.pages.sync([specOf('a.clock'), specOf('a.notes')]);
   assert.deepEqual([clock.take(), notes.take(), host.take(), r.adopted], [[], [], [], []]);
   // 一块面板的入口文件变了(地址里的修改时间)、多了一个服务
-  const service = { id: 'a.ime', kind: 'service' as const, name: 'ime', config: {}, url: 'fox://component/a.ime/page.js?t=1' };
+  const service = { id: 'a.ime', name: 'ime', config: {}, url: 'fox://component/a.ime/page.js?t=1' };
   const next = specOf('a.notes', {}, { root: { ...b.plan.root, url: 'fox://component/a.notes/panel.js?t=2' }, services: [service], remotes: ['keyboard'] });
   r.pages.sync([a, next]);
   assert.deepEqual([clock.take(), notes.take()], [[], ['reload']]);
@@ -826,7 +826,7 @@ test('组件变了：计划变了的只重载那一页并换成新计划的登�
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.notes', state: 'ready' }]);
   assert.deepEqual(r.restarted, [notes.id]);
   // 只有设置变了的部件所在的那一页重载
-  const part = { id: 'a.side', kind: 'sidepage' as const, name: 'side', config: { n: 1 }, url: 'fox://component/a.side/page.js?t=1' };
+  const part = { id: 'a.side', name: 'side', config: { n: 1 }, url: 'fox://component/a.side/page.js?t=1' };
   r.pages.sync([specOf('a.clock', {}, { parts: { sidepage: [part] } }), next]);
   assert.deepEqual([clock.take(), notes.take()], [['reload'], []]);
   r.pages.sync([specOf('a.clock', {}, { parts: { sidepage: [{ ...part, config: { n: 2 } }] } }), next]);

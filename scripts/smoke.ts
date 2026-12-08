@@ -590,7 +590,7 @@ const FILL_PAGE = (id: string): string => `export default {
 
 // 检查用的侧栏页的清单：要 keyboard 服务，有一项开关设置 send
 const NOTE_MANIFEST = {
-  id: NOTE_ID, kind: 'sidepage', slot: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT',
+  id: NOTE_ID, slot: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT',
   requires: ['keyboard'], page: 'page.js', icon: 'icon.svg',
   config: { type: 'object', dict: { send: { type: 'boolean', meta: { description: 'Send', default: false } } } },
 };
@@ -622,7 +622,7 @@ export const displayConfig = (): Record<string, unknown> => ({ limit: PANELS_LIM
 // 只给这里检查用的三块面板：一块在清单里写了 requires panels(它的页面够得着远程服务 panels)，两块凑数的什么服务都不要
 export function seedPanels(): SeedPanel[] {
   const manifest = (id: string, name: string, requires: string[]): Record<string, unknown> => ({
-    id, kind: 'panel', name, version: '1.0.0', author: 'smoke', license: 'MIT',
+    id, name, version: '1.0.0', author: 'smoke', license: 'MIT',
     ...(requires.length ? { requires } : {}),
     panel: { page: 'panel.js', width: 320, height: 240 },
   });

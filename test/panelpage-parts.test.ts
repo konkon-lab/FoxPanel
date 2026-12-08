@@ -16,7 +16,7 @@ class El {
   }
 }
 
-const part = (id: string): PageComponent => ({ id, kind: 'sidepage', name: id, config: {}, url: `fox://component/${id}/page.js` });
+const part = (id: string): PageComponent => ({ id, name: id, config: {}, url: `fox://component/${id}/page.js` });
 const mountOf = (slot: string, id: string): PartMount<El> => ({ slot, el: new El(), component: part(id), loaded: false });
 
 // 假的根组件：slots 是已经有的插槽元素；change() 像根组件的内容变了那样叫一遍盯着的回调

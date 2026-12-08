@@ -2,9 +2,9 @@
      默认浮在右栏上方居中，多一行「类别 · 作者 · 许可证」(组件页)；sticky 时贴在滚动区域顶上、不占高度(依赖管理页) -->
 <script setup lang="ts">
 import { NButton } from 'naive-ui';
-import { locale, textOf } from '@konkon-lab/foxpanel-window';
+import { locale, shapeOf, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { PendingInstall } from '@konkon-lab/foxpanel-sdk';
-import { kindName, t } from './i18n.ts';
+import { formNameIn, t } from './i18n.ts';
 
 defineProps<{ pending: PendingInstall | null; error: string; sticky?: boolean }>();
 const emit = defineEmits<{ confirm: [ok: boolean]; dismiss: [] }>();
@@ -14,7 +14,7 @@ const emit = defineEmits<{ confirm: [ok: boolean]; dismiss: [] }>();
   <div v-if="pending || error" class="float" :class="{ sticky }">
     <div v-if="pending" class="confirm">
       <b>{{ t('comp.installTitle', { name: textOf(pending.manifest.name, locale), version: pending.manifest.version }) }}</b>
-      <span v-if="!sticky" class="meta">{{ [kindName(pending.manifest.kind), pending.manifest.author, pending.manifest.license].join(' · ') }}</span>
+      <span v-if="!sticky" class="meta">{{ [formNameIn(shapeOf(pending.manifest), store.comps.rows), pending.manifest.author, pending.manifest.license].join(' · ') }}</span>
       <span v-if="pending.replaces !== null" class="meta">{{ t('comp.replaces', { version: pending.replaces }) }}</span>
       <p v-if="pending.code" class="warn">{{ t('comp.codeWarn') }}</p>
       <span class="buttons">

@@ -4,7 +4,7 @@
 
 ## 组成
 
-组件在 `components/telemetry`，类别 `service`(清单 `provides: ["telemetry"]`，没有服务对象)，有主进程入口和主窗口入口，跑在共用的组件进程里。
+组件在 `components/telemetry`，形式是服务(清单 `provides: ["telemetry"]`，没有服务对象)，有主进程入口和主窗口入口，跑在共用的组件进程里。
 
 | 部分 | 文件 | 做什么 |
 |---|---|---|

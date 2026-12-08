@@ -65,7 +65,6 @@ hello-skin/
 ```json
 {
   "id": "me.hello-skin",
-  "kind": "skin",
   "name": "Hello 皮肤",
   "version": "1.0.0",
   "author": "me",
@@ -79,7 +78,7 @@ hello-skin/
 .fox-theme.dark { --panel: #0b1220; --key: #1e293b; --accent: #60a5fa; }
 ```
 
-加载后在组件页打开它的详情，点「选用」。键盘布局(清单写 `data` 和 `renderer`，数据是 `layout.json`)、语言(清单写 `contributes`，带 rime 方案)也都是这样不写代码的，格式见 components.md。
+清单里没有类别字段：写了 `skin` 的组件就是皮肤(组件是什么由清单写了哪些字段定，见 [组件格式](components.md#形式))。加载后在组件页打开它的详情，点「选用」。键盘布局(清单写 `slot`、`data` 和 `renderer`，数据是 `layout.json`)、语言(清单写 `contributes`，带 rime 方案)也都是这样不写代码的，格式见 components.md。
 
 ## 二、写一块面板
 
@@ -95,7 +94,6 @@ clock/
 ```json
 {
   "id": "me.clock",
-  "kind": "panel",
   "name": { "zh-Hans": "时钟", "en": "Clock" },
   "version": "1.0.0",
   "author": "me",
@@ -152,7 +150,7 @@ export default {
 - **VR 里只有指、点、按住拖**：没有右键、没有滚轮、没有键盘焦点、没有原生的下拉框，要弹出来的东西用 `ctx.overlay.open` 画(插件写 `inject: ['overlay']`)。内容比区域大时把区域的 `overflow` 设成 `auto`：宿主让它能按住拖动来滚(见 [面板页面](panel-page.md#拖动滚动))；放在能滚动的区域里的按钮监听 `click`，不要监听 `mousedown`(拖动过的那一次按下宿主只拦得住 `click`)。要用键盘面板的输入框：清单写 `uses: ["keyboard"]`，用 `ctx.relay.use('keyboard')` 读输入状态、往输入框插字(`tell('insert', 文字)`)。
 - **只够得着声明了的东西**：别的组件的数据、总线频道读写不了；远程服务要在清单的 `requires` 或 `uses` 里写了才能用。
 
-想让面板里能挂别人的部件，在清单的 `panel.slots` 里写插槽名(`"slots": { "widgets": {} }`，名字自己起；只放一个部件的插槽写 `{ "single": true }`)，在根组件画的内容里放 `data-slot="<插槽名>"` 的元素，用 `ctx.panel.parts(插槽名)` 知道挂了哪些(见 [面板页面](panel-page.md#插槽和部件))。预装的键盘面板就是这样的一块面板，源码在 `components/shell-classic`。
+想让面板里能挂别人的部件，在清单的 `panel.slots` 里写插槽名(`"slots": { "widgets": { "name": "小部件" } }`，插槽名自己起；`name` 是给插槽起的名字，界面上当挂进它的部件的类别；只放一个部件的插槽另写 `"single": true`)，在根组件画的内容里放 `data-slot="<插槽名>"` 的元素，用 `ctx.panel.parts(插槽名)` 知道挂了哪些(见 [面板页面](panel-page.md#插槽和部件))。预装的键盘面板就是这样的一块面板，源码在 `components/shell-classic`。
 
 ## 三、面板里的部件：一个侧栏页
 
@@ -161,7 +159,6 @@ export default {
 ```json
 {
   "id": "me.hello",
-  "kind": "sidepage",
   "slot": "sidepage",
   "name": "Hello",
   "version": "1.0.0",
@@ -210,7 +207,6 @@ export default {
 ```json
 {
   "id": "me.log-output",
-  "kind": "service",
   "name": "写进文件",
   "version": "1.0.0",
   "author": "me",
@@ -282,7 +278,7 @@ npm run pack:component -- --npm D:\my-components\hello
 npm publish release\components\foxpanel-component-me-hello-1.0.0.tgz
 ```
 
-`--npm` 打成 npm 包：包名默认是 `foxpanel-component-<作者>-<名字>`，想用别的(比如 `@me/foxpanel-component-hello`)就在组件文件夹里放一个 `package.json` 写 `name`，主进程代码要用的 npm 依赖也写在它的 `dependencies` 里。打包时自动生成其余字段：版本(和清单一样)、关键词 `foxpanel-component`(市场靠它搜到)、`peerDependencies` 里的 `@konkon-lab/foxpanel-sdk`(宿主版本范围)、`foxpanel` 字段(市场显示用的 id、类别、名字、简介、是否带代码)。
+`--npm` 打成 npm 包：包名默认是 `foxpanel-component-<作者>-<名字>`，想用别的(比如 `@me/foxpanel-component-hello`)就在组件文件夹里放一个 `package.json` 写 `name`，主进程代码要用的 npm 依赖也写在它的 `dependencies` 里。打包时自动生成其余字段：版本(和清单一样)、关键词 `foxpanel-component`(市场靠它搜到)、`peerDependencies` 里的 `@konkon-lab/foxpanel-sdk`(宿主版本范围)、`foxpanel` 字段(市场显示用的 id、形式、名字、简介、是否带代码)。
 
 - 包里的文件要是构建好的：页面代码(面板页面、媒体页面)只能 `import` 宿主共享的 `vue`、`cordis`；主窗口代码另外能用 `naive-ui`、`@lucide/vue`、`@konkon-lab/foxpanel-window`。别的依赖打进文件；主进程代码可以 `import` 包的 `dependencies`。
 - 用户那边默认不执行安装脚本(`postinstall` 等)，要编译原生模块的依赖装不上；用自带预编译文件的库(比如 koffi)。

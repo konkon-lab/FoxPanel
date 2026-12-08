@@ -176,7 +176,7 @@
 | 语音输入(百炼) | `yanuo.asr-bailian` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频用 Fun-ASR 实时识别，半句和整句边说边出 |
 | 翻译(百炼) | `yanuo.mt-bailian` | `translator` | `main` | 关着 | 翻译服务：把一句文字用 Qwen-MT 翻译成目标语言 |
 
-三个都是 `service` 组件，只有主进程入口，跑在组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，选中了才收得到调用。清单都写 `requires: ["aliyun"]`：阿里云组件(`yanuo.aliyun`)关着或没装时它们不加载。三个组件都不往仪表盘放卡片。
+三个都是服务组件，只有主进程入口，跑在组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，选中了才收得到调用。清单都写 `requires: ["aliyun"]`：阿里云组件(`yanuo.aliyun`)关着或没装时它们不加载。三个组件都不往仪表盘放卡片。
 
 接口代码三个组件共用，放在 `components/_bailian/`，打包时内联进各组件：
 

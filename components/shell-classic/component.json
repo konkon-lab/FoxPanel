@@ -1,8 +1,7 @@
 {
   "id": "yanuo.shell-classic",
-  "kind": "panel",
   "name": { "zh-Hans": "经典外壳", "zh-Hant": "經典外殼", "ja": "クラシック", "en": "Classic", "ko": "클래식" },
-  "version": "1.0.5",
+  "version": "1.0.6",
   "author": "yanuo",
   "license": "MIT",
   "panel": {
@@ -18,11 +17,11 @@
     "sound": true,
     "focusable": false,
     "slots": {
-      "candidates": { "single": true },
-      "textfield": { "single": true },
-      "layout": {},
-      "sidepage": {},
-      "sidebutton": {}
+      "candidates": { "single": true, "name": { "zh-Hans": "候选栏", "zh-Hant": "候選欄", "ja": "候補バー", "en": "Candidate bar", "ko": "후보 막대" } },
+      "textfield": { "single": true, "name": { "zh-Hans": "输入框", "zh-Hant": "輸入框", "ja": "入力欄", "en": "Text field", "ko": "입력란" } },
+      "layout": { "name": { "zh-Hans": "键盘布局", "zh-Hant": "鍵盤配置", "ja": "キー配列", "en": "Keyboard layout", "ko": "키 배열" } },
+      "sidepage": { "name": { "zh-Hans": "侧栏页", "zh-Hant": "側欄頁", "ja": "サイドページ", "en": "Side pages", "ko": "사이드 페이지" } },
+      "sidebutton": { "name": { "zh-Hans": "侧栏按钮", "zh-Hant": "側欄按鈕", "ja": "サイドボタン", "en": "Side buttons", "ko": "사이드 버튼" } }
     }
   }
 }

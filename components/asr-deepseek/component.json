@@ -1,6 +1,5 @@
 {
   "id": "yanuo.asr-deepseek",
-  "kind": "service",
   "name": {
     "zh-Hans": "语音输入(DeepSeek)",
     "zh-Hant": "語音輸入(DeepSeek)",

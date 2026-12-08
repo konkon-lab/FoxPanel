@@ -155,7 +155,7 @@
 | `version` | 程序版本 |
 | `packaged` | 是安装包里的程序；从源码启动时为假 |
 | `locale` | 界面语言 |
-| `components` | 装着的全部组件，按组件顺序：`id`、`kind`、`name`、`dir`(文件夹)、`manifest`(清单)、`on`(开关开着)、`active`(在用) |
+| `components` | 装着的全部组件，按组件顺序：`id`、`name`、`dir`(文件夹)、`manifest`(清单)、`on`(开关开着)、`active`(在用) |
 
 组件要核心做的事(`AppRequest`)，带 `req` 的核心用 `reply` 回：
 

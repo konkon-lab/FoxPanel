@@ -1,6 +1,5 @@
 {
   "id": "yanuo.layout-d68",
-  "kind": "layout",
   "slot": "layout",
   "name": {
     "zh-Hans": "D68 键盘",
@@ -9,7 +8,7 @@
     "en": "D68 keyboard",
     "ko": "D68 키보드"
   },
-  "version": "1.2.2",
+  "version": "1.2.3",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

@@ -1,6 +1,5 @@
 {
   "id": "yanuo.asr",
-  "kind": "service",
   "name": {
     "zh-Hans": "语音输入",
     "zh-Hant": "語音輸入",
@@ -15,7 +14,7 @@
     "en": "Speak into the microphone to enter text; recognition is done by the chosen provider",
     "ko": "마이크로 말해 글자를 입력합니다. 인식은 선택한 인식 서비스가 수행합니다"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

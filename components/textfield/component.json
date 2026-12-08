@@ -1,9 +1,8 @@
 {
   "id": "yanuo.textfield",
-  "kind": "textfield",
   "slot": "textfield",
   "name": { "zh-Hans": "输入框", "zh-Hant": "輸入框", "ja": "入力欄", "en": "Text field", "ko": "입력란" },
-  "version": "1.1.9",
+  "version": "1.1.10",
   "author": "yanuo",
   "license": "MIT",
   "requires": ["keyboard"],

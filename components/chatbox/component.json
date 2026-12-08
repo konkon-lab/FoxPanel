@@ -1,6 +1,5 @@
 {
   "id": "yanuo.chatbox",
-  "kind": "service",
   "name": {
     "zh-Hans": "聊天框",
     "zh-Hant": "聊天框",
@@ -15,7 +14,7 @@
     "en": "Sends to the VRChat chatbox over OSC, shown as “original (translation)”",
     "ko": "OSC로 VRChat 채팅창에 보내고 「원문(번역문)」 형식으로 표시합니다"
   },
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "yanuo",
   "license": "MIT",
   "main": "main.js",

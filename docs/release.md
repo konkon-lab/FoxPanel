@@ -61,7 +61,7 @@
 
 | 源文件 | 产物 | 打包方式 |
 |---|---|---|
-| `src/page.ts` | `page.js` | Vite 库模式，ES 模块，压缩；样式由入口脚本插进 `<style>`。共享库留给 import map：`window` 类别的按主窗口的那张表，其他类别的按面板页面的 |
+| `src/page.ts` | `page.js` | Vite 库模式，ES 模块，压缩；样式由入口脚本插进 `<style>`。共享库留给 import map，按面板页面的那张表 |
 | `src/media.ts` | `media.js` | 媒体页面里的那份代码，打法同上，共享库按面板页面的那张表 |
 | `src/panel.ts` | `panel.js` | 同上，面板的根组件；共享库按面板页面的那张表 |
 | `src/window.ts` | `window.js` | 同上，共享库按主窗口的那张表 |

@@ -10,11 +10,12 @@ import { createRenderer, h, markRaw, reactive, ref, shallowRef, type Component }
 import { compileScript, parse } from 'vue/compiler-sfc';
 import type { WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../components/_shared/window/components-service.ts';
+import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { ComponentRow, Locale, LogEntry } from '../src/shared/types.ts';
 
 // 组件从 @konkon-lab/foxpanel-window 拿的东西：t 返回「语言 键 各参数」，openComponent 只记下要去的组件
-export { defineMessages };
+export { defineMessages, textIn as textOf };
 export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string, params: Readonly<Record<string, string | number>> = {}): string => [locale.value, key, ...Object.values(params)].join(' ');
 export const store = reactive({ comps: { rows: [] as ComponentRow[] } });

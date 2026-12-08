@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { patches, reply, store } from './window-a-stub.ts';
-import type { ComponentKind, ComponentRow } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentForm, ComponentRow } from '@konkon-lab/foxpanel-sdk';
 
 const tree = await import('../components/window-components/src/comp-tree.ts');
 const { lastError, patch, run } = await import('../components/window-components/src/ops.ts');
 
-const row = (id: string, kind: ComponentKind): ComponentRow => ({ id, kind, name: id.toUpperCase(), on: true, active: true }) as ComponentRow;
-const ROWS = [row('a', 'service'), row('b', 'service'), row('c', 'skin'), row('d', 'service'), row('e', 'sidepage'), row('f', 'sidepage')];
+const row = (id: string, form: ComponentForm, of?: string): ComponentRow => ({ id, form, ...(of === undefined ? {} : { of }), name: id.toUpperCase(), on: true, active: true }) as ComponentRow;
+// a、b、d 是服务，c 是皮肤；e、f 是挂进 side 的部件，g 是挂进 top 的部件，h 是给 side 数据的
+const ROWS = [row('a', 'service'), row('b', 'service'), row('c', 'skin'), row('d', 'service'), row('e', 'part', 'side'), row('f', 'part', 'side'), row('g', 'part', 'top'), row('h', 'data', 'side')];
 const find = (id: string): ComponentRow => ROWS.find(r => r.id === id) ?? row(id, 'skin');
 
-// 分组甲里有 a、b、一个没装的 gone、c；分组乙里有 d，默认折叠；e、f 在顶层；b 重命名过
+// 分组甲里有 a、b、一个没装的 gone、c；分组乙里有 d，默认折叠；e、f、g、h 在顶层；b 重命名过
 function reset(): void {
   store.comps.rows = [...ROWS];
   store.settings.components.groups = [{ id: 'g1', name: '甲', ids: ['a', 'b', 'gone', 'c'] }, { id: 'g2', name: '乙', ids: ['d'] }];
@@ -37,7 +38,7 @@ test('组件树：分组按设置的顺序，没装的成员跳过，不在分�
     ['u:g2', '乙', ['d'], true, true],
   ]);
   assert.equal(tree.root.value.key, tree.ROOT_KEY);
-  assert.deepEqual(ids(tree.root.value.rows), ['e', 'f']);
+  assert.deepEqual(ids(tree.root.value.rows), ['e', 'f', 'g', 'h']);
   assert.equal(tree.groupKey('g1'), 'u:g1');
   assert.equal(tree.findGroup('u:g2')?.group.id, 'g2');
   assert.equal(tree.findGroup(tree.BROKEN_KEY), undefined);
@@ -80,7 +81,7 @@ test('折叠：树里展开收起不保存，默认折叠保存并带着树一�
   assert.deepEqual(patches, [{ kind: 'fold', key: 'u:g1', folded: true }]);
 });
 
-test('拖到同一分组的组件上：调成员顺序，同类的还调键盘上的顺序', () => {
+test('拖到同一分组的组件上：调成员顺序，同类的还调显示次序', () => {
   reset();
   tree.dropOn('a', find('c'), 'u:g1');
   assert.deepEqual(savedGroups(), { g1: ['b', 'gone', 'c', 'a'], g2: ['d'] });
@@ -110,6 +111,22 @@ test('拖到别的分组或顶层的组件上：移过去排在它前面；顶�
   reset();
   tree.dropOn('e', find('f'), tree.ROOT_KEY);
   assert.deepEqual(patches, [{ kind: 'order', ids: ['f', 'e'] }]);
+});
+
+test('同类：形式和 of 都相同才调显示次序', () => {
+  // 都是部件、挂进的插槽不同
+  reset();
+  tree.dropOn('e', find('g'), tree.ROOT_KEY);
+  assert.deepEqual(patches, []);
+  // of 相同、形式不同
+  reset();
+  tree.dropOn('e', find('h'), tree.ROOT_KEY);
+  assert.deepEqual(patches, []);
+  // 没有 of 的形式只比形式
+  reset();
+  store.settings.components.groups = [];
+  tree.dropOn('d', find('a'), tree.ROOT_KEY);
+  assert.deepEqual(patches, [{ kind: 'order', ids: ['d', 'a', 'b'] }]);
 });
 
 test('移进分组、移到顶层、分组换位置', () => {

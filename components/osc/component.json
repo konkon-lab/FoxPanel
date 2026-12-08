@@ -1,6 +1,5 @@
 {
   "id": "yanuo.osc",
-  "kind": "service",
   "name": {
     "zh-Hans": "OSC",
     "zh-Hant": "OSC",
@@ -15,7 +14,7 @@
     "en": "OSC bridge to VRChat",
     "ko": "VRChat과의 OSC 브리지"
   },
-  "version": "1.2.6",
+  "version": "1.2.7",
   "author": "yanuo",
   "license": "MIT",
   "main": "main.js",

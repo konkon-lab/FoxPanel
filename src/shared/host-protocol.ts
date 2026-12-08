@@ -1,7 +1,7 @@
 // 宿主(主进程)和组件进程之间的消息。
 
 import type { Caller, LogEntry, LogLevel, Locale, PanelInfo } from './types.ts';
-import type { ComponentKind, Manifest, Text } from './manifest.ts';
+import type { Manifest, Text } from './manifest.ts';
 
 // 要在组件进程里加载的组件
 export interface HostComponent {
@@ -24,7 +24,7 @@ export interface AppInfo {
   packaged: boolean;                                                                     // 是安装包里的程序，不是从源码启动的
   locale: Locale;                                                                        // 界面语言
   // 装着的全部组件，按组件顺序；on = 开关开着，active = 正在用(开着、单选类别里排最前、要的服务都有)
-  components: { id: string; kind: ComponentKind; name: Text; dir: string; manifest: Manifest; on: boolean; active: boolean }[];
+  components: { id: string; name: Text; dir: string; manifest: Manifest; on: boolean; active: boolean }[];
 }
 
 // 主进程组件要宿主做的事(带 req 的要回 reply)：开关一个组件、读写系统剪贴板

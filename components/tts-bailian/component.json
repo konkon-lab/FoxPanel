@@ -1,6 +1,5 @@
 {
   "id": "yanuo.tts-bailian",
-  "kind": "service",
   "name": {
     "zh-Hans": "语音合成(百炼)",
     "zh-Hant": "語音合成(百煉)",

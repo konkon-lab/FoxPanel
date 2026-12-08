@@ -17,7 +17,8 @@ test('改动收窄：合格的原样通过，多余的字段丢掉；groups、ma
     { kind: 'groups', groups: [{ id: 'g', name: '组', ids: ['a.b'] }] },
     { kind: 'fold', key: 'u:g', folded: true },
     { kind: 'name', id: 'a.b', name: '' },
-    { kind: 'none', of: 'skin' },
+    { kind: 'none', key: 'skin:' },
+    { kind: 'none', key: 'slot:candidates' },
   ];
   for (const p of ok) assert.deepEqual(parsePatch(p), p);
   assert.deepEqual(parsePatch({ kind: 'on', id: 'a.b', on: true, extra: 1 }), { kind: 'on', id: 'a.b', on: true });
@@ -34,7 +35,7 @@ test('改动收窄：不是对象、kind 不认识、字段类型不对的都拒
     { kind: 'devMode', on: 1 }, { kind: 'devMode' },
     { kind: 'market' }, { kind: 'market', market: 'https://example.com' }, { kind: 'groups', groups: {} },
     { kind: 'fold', key: {}, folded: true }, { kind: 'fold', key: 'u:g', folded: 'yes' },
-    { kind: 'name', id: 'a.b' }, { kind: 'none', of: 'nope' }, { kind: 'none' },
+    { kind: 'name', id: 'a.b' }, { kind: 'none', of: 'skin' }, { kind: 'none', key: 5 }, { kind: 'none' },
   ];
   for (const p of bad) assert.throws(() => parsePatch(p), /格式不对/, JSON.stringify(p));
 });

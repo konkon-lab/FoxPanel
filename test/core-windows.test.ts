@@ -39,7 +39,7 @@ const logs: string[] = [];
 let reloads = 0;                                             // 整页重新加载的次数
 let pushPlan: (plan: CodeComponent[]) => void = () => undefined;
 const config = { a: 0, s: 0 };                               // x.a、x.s 的设置里的 n
-const comp = (id: string, url: string, cfg: Record<string, unknown> = {}): CodeComponent => ({ id, kind: 'window', name: id, config: cfg, url });
+const comp = (id: string, url: string, cfg: Record<string, unknown> = {}): CodeComponent => ({ id, name: id, config: cfg, url });
 const plan = (): CodeComponent[] => [comp('x.a', A, { n: config.a }), comp('x.b', B), comp('x.c', C), comp('x.s', S, { n: config.s })];
 
 Object.assign(globalThis, {

@@ -1,7 +1,7 @@
 // 主进程、preload、页面共用的类型和 IPC 通道名。
 
 import type { StorageOp } from './host-protocol.ts';
-import type { ComponentKind, ConfigSection, DashboardCard, Manifest, PanelAnchor, PanelSpawn, SettingDef, Text, UsageDecl } from './manifest.ts';
+import type { ComponentForm, ConfigSection, DashboardCard, Manifest, PanelAnchor, PanelSpawn, SettingDef, Text, UsageDecl } from './manifest.ts';
 import type { MarketSummary } from './market.ts';
 
 // 界面语言
@@ -70,7 +70,10 @@ export interface ComponentGroup {
 // 组件管理里的一行
 export interface ComponentRow {
   id: string;
-  kind: ComponentKind;
+  form: ComponentForm;                      // 形式(界面上当类别)：由清单的字段定，见 shapeOf
+  of?: string;                              // 部件挂进的插槽名、数据给的服务名
+  label?: Text;                             // 那个插槽、那种数据的名字(由开这个扩展点的组件起)；没起名时没有
+  single?: string;                          // 同类里只用一个的组件(皮肤、单选插槽的部件)：它在选用记录里的键
   name: Text;
   version: string;
   author: string;
@@ -78,7 +81,7 @@ export interface ComponentRow {
   description?: Text;
   icon?: string;                            // fox:// 地址
   folder: string;
-  active: boolean;                          // 正在用：开着、单选类别里排最前、要的服务都有
+  active: boolean;                          // 正在用：开着、必需的服务都有；皮肤和单选插槽的部件还要是选用的那个
   on: boolean;                              // 开关
   code: boolean;                            // 带代码：page / window / main 入口，或包里有 Lua 脚本
   dev: boolean;                             // 开发者模式从文件夹加载的
@@ -93,16 +96,16 @@ export interface ComponentRow {
   dashboard?: DashboardCard;                // 仪表盘上的快捷设置卡
   repository?: string;
   bugs?: string;
-  provides?: string[];                      // 服务组件提供的服务
+  provides?: string[];                      // 提供的服务
+  // 提供的每个服务：serving = 本组件是它生效的提供者；rivals = 在用的别的提供者有几个(有而没有一个生效时要用户选用)
+  serves?: { name: string; serving: boolean; rivals: number }[];
   requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
   picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
   // 待命的远程服务名：这个组件登记了、没生效，同名的提供者里排最前的那个登记着在生效，并且有组件进程或页面订阅着这个名字的状态(use)
   standby?: string[];
-  features?: ComponentFeature[];            // 正在提供的功能(按运行状态)
+  // 正在提供的功能(按运行状态)：panel = 它的面板在面板目录里；part / skin / data = 它是这种形式并且在用
+  features?: ComponentForm[];
 }
-
-// 组件正在提供的功能：一块面板，或者键盘上的一块(侧栏页、输入法语言等)
-export type ComponentFeature = 'panel' | 'candidates' | 'textfield' | 'layout' | 'skin' | 'sidepage' | 'sidebutton' | 'lang';
 
 // 清单有误、不能加载的组件文件夹
 export interface BrokenComponent {
@@ -149,7 +152,7 @@ export type ComponentPatch =
   | { kind: 'groups'; groups: ComponentGroup[] }                  // 自建分组整个换掉
   | { kind: 'fold'; key: string; folded: boolean }
   | { kind: 'name'; id: string; name: string }                    // 空字符串 = 用清单里的名字
-  | { kind: 'none'; of: ComponentKind };                         // 这一类都不用(皮肤)
+  | { kind: 'none'; key: string };                               // 这一类都不用：key 是皮肤、单选插槽在选用记录里的键
 
 export const CLOSE_ACTIONS = ['ask', 'tray', 'quit'] as const;
 export type CloseAction = typeof CLOSE_ACTIONS[number];
@@ -244,7 +247,6 @@ export interface SysStats {
 // 页面要加载的组件：各种页面都有的字段
 interface PageBase {
   id: string;
-  kind: ComponentKind;
   name: Text;
   icon?: string;
   config: Record<string, unknown>;   // 设置(已补默认值)

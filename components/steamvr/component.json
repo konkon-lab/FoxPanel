@@ -1,6 +1,5 @@
 {
   "id": "yanuo.steamvr",
-  "kind": "service",
   "name": {
     "zh-Hans": "SteamVR",
     "zh-Hant": "SteamVR",

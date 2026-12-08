@@ -1,6 +1,5 @@
 {
   "id": "yanuo.output-discord",
-  "kind": "service",
   "name": "Discord",
   "description": {
     "zh-Hans": "发送时通过 Webhook 将文字发送到 Discord 频道",

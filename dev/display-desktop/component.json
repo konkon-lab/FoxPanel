@@ -1,6 +1,5 @@
 {
   "id": "yanuo.display-desktop",
-  "kind": "service",
   "name": {
     "zh-Hans": "桌面显示",
     "zh-Hant": "桌面顯示",

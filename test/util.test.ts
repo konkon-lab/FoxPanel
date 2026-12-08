@@ -1,18 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPONENT_KINDS, isComponentId, isComponentKind } from '../src/shared/manifest.ts';
+import { isComponentId } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
 import { errorText, isLocale, isObject, matchLocale } from '../src/shared/util.ts';
 
-test('收窄：对象不含数组和 null；界面语言、组件类别、组件 id 只认名单里的', () => {
+test('收窄：对象不含数组和 null；界面语言只认名单里的，组件 id 要是「作者.名字」', () => {
   assert.ok(isObject({}));
   assert.ok(!isObject([]));
   assert.ok(!isObject(null));
   assert.ok(LOCALES.every(isLocale));
   assert.ok(!isLocale('system'));
   assert.ok(!isLocale(1));
-  assert.ok(COMPONENT_KINDS.every(isComponentKind));
-  assert.ok(!isComponentKind('nope'));
   assert.ok(isComponentId('yanuo.window-logs'));
   assert.ok(!isComponentId('yanuo'));
   assert.ok(!isComponentId('Yanuo.x'));
