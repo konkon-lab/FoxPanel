@@ -355,20 +355,43 @@ test('分组和名字：自建分组去重、一个组件只在一个分组；�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('服务：要的服务没有开着的提供者时不加载；主进程组件拿到服务的设置和 secret，自己的同名项优先', () => {
+test('服务：要的服务没有开着的提供者时不加载；主进程组件的 config、secrets 只有自己的设置，提供者写了 expose 的设置项在 exposed 里那个服务名下', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'yanuo.cloud', {
     kind: 'service', page: undefined, provides: ['cloud'],
-    fields: [{ key: 'apiKey', type: 'secret', label: 'k', share: 'cloud' }, { key: 'domain', type: 'text', label: 'd', default: 'a.com' }, { key: 'x', type: 'text', label: 'x', default: 'svc' }],
+    fields: [
+      { key: 'apiKey', type: 'secret', label: 'k', share: 'cloud', expose: true },
+      { key: 'token', type: 'secret', label: 't', expose: true },
+      { key: 'domain', type: 'text', label: 'd', default: 'a.com', expose: true },
+      { key: 'x', type: 'text', label: 'x', default: 'svc', expose: true },
+      { key: 'inner', type: 'text', label: 'i', default: 'kept' },
+      { key: 'pin', type: 'secret', label: 'p' },
+    ],
   });
-  component(dir, 'yanuo.out', { kind: 'service', page: undefined, main: 'page.js', provides: ['output'], requires: ['cloud'], fields: [{ key: 'x', type: 'text', label: 'x', default: 'own' }] });
+  component(dir, 'yanuo.out', {
+    kind: 'service', page: undefined, main: 'page.js', provides: ['output'], requires: ['cloud'],
+    fields: [{ key: 'x', type: 'text', label: 'x', default: 'own' }, { key: 'apiKey', type: 'secret', label: 'k' }],
+  });
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, order: ['yanuo.cloud', 'yanuo.out'] };
   assert.deepEqual(store.active(s).map(c => c.manifest.id), ['yanuo.cloud', 'yanuo.out']);
+  assert.deepEqual(store.mainComponents(s).map(c => c.id), ['yanuo.out']);
   const [main] = store.mainComponents(s);
-  assert.deepEqual(main?.config, { domain: 'a.com', x: 'own' });
-  assert.deepEqual(main?.secrets, [{ key: 'apiKey', at: ['share:cloud', 'value'] }]);
+  // 自己的：同名的键是自己的值，secret 的位置是自己的
+  assert.deepEqual(main?.config, { x: 'own' });
+  assert.deepEqual(main?.secrets, [{ key: 'apiKey', at: ['yanuo.out', 'apiKey'] }]);
+  // 提供者的：普通项在 config，secret 在 secrets(共用的在 share 下)，没写 expose 的 inner、pin 不在
+  assert.deepEqual(main?.exposed, {
+    cloud: {
+      config: { domain: 'a.com', x: 'svc' },
+      secrets: [{ key: 'apiKey', at: ['share:cloud', 'value'] }, { key: 'token', at: ['yanuo.cloud', 'token'] }],
+    },
+  });
+  // 两边保存的值各在各的那一份里
+  const saved = { ...s, config: { 'yanuo.cloud': { domain: 'b.com', inner: 'changed' }, 'yanuo.out': { x: 'mine' } } };
+  const [again] = store.mainComponents(saved);
+  assert.deepEqual([again?.config, again?.exposed['cloud']?.config], [{ x: 'mine' }, { domain: 'b.com', x: 'svc' }]);
   assert.deepEqual(store.rows(s, () => false).find(r => r.id === 'yanuo.out')?.requires, [{ name: 'cloud', id: 'yanuo.cloud', on: true }]);
   s = { ...s, off: ['yanuo.cloud'] };
   assert.deepEqual(store.active(s).map(c => c.manifest.id), []);
@@ -541,6 +564,117 @@ test('卸掉一个组件之后的设置：它的设置、顺序和开关去掉�
   const kept = withoutComponent(odd, 'a.synth', store.all);
   assert.deepEqual(Object.keys(kept.config), ['__proto__', 'b.tts']);
   assert.equal(kept.config['a.tts'], undefined);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+// 交出设置的服务组件：from(文字，默认值是它自己的 id)和 apiKey(secret)都写了 expose
+const exposing = (id: string, provides: string, more: Record<string, unknown> = {}): Record<string, unknown> => serviceOf(provides, {
+  fields: [{ key: 'from', type: 'text', label: 'f', default: id, expose: true }, { key: 'apiKey', type: 'secret', label: 'k', expose: true }],
+  ...more,
+});
+// exposing(id, …) 交出的那一份
+const partFrom = (id: string): object => ({ config: { from: id }, secrets: [{ key: 'apiKey', at: [id, 'apiKey'] }] });
+// 组件进程要加载的组件里的一个
+const mainOf = (store: ComponentStore, s: ComponentSettings, id: string): ReturnType<ComponentStore['mainComponents']>[number] | undefined =>
+  store.mainComponents(s).find(c => c.id === id);
+
+test('交出的设置：提供者一项都没写 expose 或没有设置项时，exposed 里没有这个服务名；没写 requires 的组件的 exposed 是空的', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.cloud', serviceOf('cloud', { fields: [{ key: 'domain', type: 'text', label: 'd', default: 'a.com' }, { key: 'apiKey', type: 'secret', label: 'k', share: 'cloud' }] }));
+  component(dir, 'a.bare', serviceOf('bare'));
+  component(dir, 'a.out', serviceOf('output', { requires: ['cloud', 'bare'] }));
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.bare', 'a.out'] };
+  assert.deepEqual(store.mainComponents(s).map(c => [c.id, c.config, c.secrets, c.exposed]), [
+    ['a.cloud', { domain: 'a.com' }, [{ key: 'apiKey', at: ['share:cloud', 'value'] }], {}],
+    ['a.bare', {}, [], {}],
+    ['a.out', {}, [], {}],
+  ]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('交出的设置：requires 几个服务时各在各的服务名下，同名的键互不相干；一个组件提供两个服务名时两个名字下各有一份', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.cloud', exposing('a.cloud', 'cloud'));
+  component(dir, 'a.key', serviceOf('key', {
+    fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.key', expose: true }, { key: 'apiKey', type: 'secret', label: 'k', share: 'key-pool', expose: true }],
+  }));
+  component(dir, 'a.twin', serviceOf('left', { provides: ['left', 'right'], fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.twin', expose: true }] }));
+  component(dir, 'a.out', serviceOf('output', {
+    requires: ['key', 'cloud', 'left', 'right'],
+    fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.out' }, { key: 'apiKey', type: 'secret', label: 'k' }],
+  }));
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.key', 'a.twin', 'a.out'] };
+  const out = mainOf(store, s, 'a.out');
+  assert.deepEqual([out?.config, out?.secrets], [{ from: 'a.out' }, [{ key: 'apiKey', at: ['a.out', 'apiKey'] }]]);
+  assert.deepEqual(out?.exposed, {
+    key: { config: { from: 'a.key' }, secrets: [{ key: 'apiKey', at: ['share:key-pool', 'value'] }] },
+    cloud: partFrom('a.cloud'),
+    left: { config: { from: 'a.twin' }, secrets: [] },
+    right: { config: { from: 'a.twin' }, secrets: [] },
+  });
+  // 一个提供者保存的值只进它自己的服务名下
+  const saved = mainOf(store, { ...s, config: { 'a.cloud': { from: 'saved' } } }, 'a.out');
+  assert.deepEqual([saved?.config['from'], saved?.exposed['cloud']?.config['from'], saved?.exposed['key']?.config['from']], ['a.out', 'saved', 'a.key']);
+  // 提供者自己的 exposed 里没有自己交出的
+  assert.deepEqual(mainOf(store, s, 'a.cloud')?.exposed, {});
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('交出的设置：同名的提供者只取在用的组件里顺序最前的那个，它没写 expose 时排在后面的写了也不给；组件列表里必需服务一栏指的是同一个组件', () => {
+  // 往组件目录里放：三个同名的提供者(a.cloud 没写 expose，c.cloud 还要 net 服务)和用它的 a.out
+  const fill = (dir: string): void => {
+    component(dir, 'a.cloud', serviceOf('cloud', { fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.cloud' }] }));
+    component(dir, 'b.cloud', exposing('b.cloud', 'cloud'));
+    component(dir, 'c.cloud', exposing('c.cloud', 'cloud', { requires: ['net'] }));
+    component(dir, 'a.net', serviceOf('net'));
+    component(dir, 'a.out', serviceOf('output', { requires: ['cloud'] }));
+  };
+  // [必需服务一栏, a.out 拿到的 exposed(a.out 不在用时是 undefined)]
+  const seen = (store: ComponentStore, x: ComponentSettings): unknown[] =>
+    [store.rows(x, () => false).find(r => r.id === 'a.out')?.requires, mainOf(store, x, 'a.out')?.exposed];
+  const { root, store } = setup();
+  fill(path.join(root, 'installed'));
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'b.cloud', 'c.cloud', 'a.net', 'a.out'] };
+  // 排最前的没写 expose：排在后面的两个写了也不给
+  assert.deepEqual(seen(store, s), [[{ name: 'cloud', id: 'a.cloud', on: true }], {}]);
+  // 顺序换了、排最前的关了：换成那时排最前的
+  assert.deepEqual(seen(store, { ...s, order: ['b.cloud', 'a.cloud', 'c.cloud', 'a.net', 'a.out'] }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
+  assert.deepEqual(seen(store, { ...s, off: ['a.cloud'] }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
+  // 排最前的缺服务不算在用：轮到后面那个；它要的服务开着时是它
+  const third = { ...s, order: ['c.cloud', 'a.cloud', 'b.cloud', 'a.net', 'a.out'] };
+  assert.deepEqual(seen(store, third), [[{ name: 'cloud', id: 'c.cloud', on: true }], { cloud: partFrom('c.cloud') }]);
+  assert.deepEqual(seen(store, { ...third, off: ['a.net'] }), [[{ name: 'cloud', id: 'a.cloud', on: true }], {}]);
+  assert.deepEqual(seen(store, { ...third, off: ['a.net', 'a.cloud'] }), [[{ name: 'cloud', id: 'b.cloud', on: true }], { cloud: partFrom('b.cloud') }]);
+  // 提供者都关着：a.out 不在用，不进组件进程
+  assert.deepEqual(seen(store, { ...s, off: ['a.cloud', 'b.cloud', 'c.cloud'] }), [[{ name: 'cloud', id: 'a.cloud', on: false }], undefined]);
+  fs.rmSync(root, { recursive: true, force: true });
+
+  // 只在这次运行加载的提供者排在全部组件前面：必需服务一栏和交出设置的都是它
+  const dev = setup(['dev/dev.cloud']);
+  fill(path.join(dev.root, 'installed'));
+  component(path.join(dev.root, 'dev'), 'dev.cloud', exposing('dev.cloud', 'cloud'));
+  dev.store.scan([]);
+  assert.deepEqual(seen(dev.store, s), [[{ name: 'cloud', id: 'dev.cloud', on: true }], { cloud: partFrom('dev.cloud') }]);
+  assert.deepEqual(seen(dev.store, { ...s, off: ['a.cloud', 'b.cloud', 'c.cloud', 'dev.cloud'] }), [[{ name: 'cloud', id: 'dev.cloud', on: true }], { cloud: partFrom('dev.cloud') }]);
+  fs.rmSync(dev.root, { recursive: true, force: true });
+});
+
+test('交出的设置：只给清单 requires 里的服务，uses 里的不给', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.cloud', exposing('a.cloud', 'cloud'));
+  component(dir, 'a.key', exposing('a.key', 'key'));
+  component(dir, 'a.out', serviceOf('output', { requires: ['key'], uses: ['cloud'] }));
+  component(dir, 'b.out', serviceOf('output', { uses: ['cloud', 'key'] }));
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.key', 'a.out', 'b.out'] };
+  assert.deepEqual(mainOf(store, s, 'a.out')?.exposed, { key: partFrom('a.key') });
+  assert.deepEqual(mainOf(store, s, 'b.out')?.exposed, {});
   fs.rmSync(root, { recursive: true, force: true });
 });
 

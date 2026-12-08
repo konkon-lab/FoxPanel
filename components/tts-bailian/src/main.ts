@@ -11,7 +11,7 @@ export default {
   name: 'yanuo.tts-bailian',
   apply(ctx: MainContext) {
     const c = ctx.config;
-    const { key, urls } = bailianAccount(c);
+    const { key, urls } = bailianAccount(ctx);
     const url = urls.tts;
     const voice = String(c['voice']);
     const model = modelFor({ model: String(c['model']), voice, customVoices: (c['customVoices'] ?? []) as CustomVoice[] });

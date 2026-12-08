@@ -9,7 +9,7 @@
     "en": "Wraps the DeepSeek key for other components",
     "ko": "다른 컴포넌트에 DeepSeek 키를 제공하는 서비스"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
@@ -30,7 +30,8 @@
             "ko": "DeepSeek 플랫폼 연결 키"
           },
           "role": "secret",
-          "share": "deepseek"
+          "share": "deepseek",
+          "expose": true
         }
       }
     }

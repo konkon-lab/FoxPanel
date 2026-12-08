@@ -15,7 +15,7 @@
     "en": "Alibaba Cloud Bailian CosyVoice synthesis, used when chosen in Text to speech",
     "ko": "Alibaba Cloud Bailian CosyVoice 합성 서비스. 「음성 합성」에서 선택해 사용합니다"
   },
-  "version": "1.9.0",
+  "version": "1.10.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

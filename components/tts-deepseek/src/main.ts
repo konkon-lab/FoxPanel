@@ -12,7 +12,7 @@ const ITEM = 'tts';   // 用量里的项名(接口没有模型可选)
 export default {
   name: 'yanuo.tts-deepseek',
   apply(ctx: MainContext) {
-    const key = deepseekKey(ctx.config);
+    const key = deepseekKey(ctx);
     const voice = String(ctx.config['voice']);
 
     serveSynthesizer(ctx, async (text): Promise<SynthesizedAudio> => {

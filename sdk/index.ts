@@ -406,7 +406,10 @@ export interface MainServices {
   storage: StorageService;
   bus: BusService;
   id: string;                                   // 本组件 id
-  config: Record<string, unknown>;              // 设置，含解密后的 secret
+  config: Record<string, unknown>;              // 本组件的设置，含解密后的 secret
+  // 清单 requires 的服务交出的设置：服务名 → 提供它的组件在设置项上写了 expose 的那些项(secret 是解密后的，没填是空串)；
+  // 提供者一项都没写的服务名不在里面，uses 的服务不给
+  exposed: { readonly [service: string]: Readonly<Record<string, unknown>> | undefined };
   dataDir: string;                              // 数据文件夹(绝对路径)
   appDir: string;                               // 程序目录(随程序带的 vendor 等)
   log(text: string, level?: LogLevel): void;    // 写进运行日志；级别默认 info

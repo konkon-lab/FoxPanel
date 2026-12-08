@@ -13,7 +13,7 @@ import type { PanelInfo } from '../src/shared/types.ts';
 // host.ts 导入 electron：在假接口装好之后加载
 const { ComponentHosts } = await import('../src/main/components/hosts.ts');
 
-const comp = (id: string, own = false): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, own });
+const comp = (id: string, own = false): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, own });
 const say = (p: FakeProcess | undefined, m: FromProcess): void => void p?.emit('message', m);
 const kinds = (p: FakeProcess | undefined): unknown[] => (p?.sent ?? []).map(m => (m as { t: string }).t);
 
@@ -25,6 +25,7 @@ interface Rig {
   relay: [RelayRequest, ComponentHost][];     // deps.relay 收到的消息和发它的进程
   requests: [AppRequest, ComponentHost][];    // deps.request 收到的消息和发它的进程
   panels: [PanelRequest, ComponentHost][];    // deps.panels 收到的消息和发它的进程
+  logged: string[];               // 运行日志里的行：「级别 来源 内容」
 }
 
 // 进程启动时带给它的应用信息
@@ -46,8 +47,10 @@ function rig(t: TestContext): Rig {
   const relay: Rig['relay'] = [];
   const requests: Rig['requests'] = [];
   const panels: Rig['panels'] = [];
+  const logged: string[] = [];
   const hosts = new ComponentHosts({
-    file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir), log: () => undefined,
+    file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
+    log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
     logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
     bus: (channel, data) => bus.push([channel, data]), changed: () => { changed++; }, gone: h => gone.push(h),
     info: () => INFO, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
@@ -56,7 +59,7 @@ function rig(t: TestContext): Rig {
     hosts.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, changed: () => changed, gone, bus, relay, requests, panels };
+  return { hosts, changed: () => changed, gone, bus, relay, requests, panels, logged };
 }
 
 test('分进程：共用进程和 process: own 的各一个；计划里没有的独立进程停掉并通知，它上报的状态栏项不算在内', t => {
@@ -91,6 +94,7 @@ test('崩溃：清掉进程上报的状态栏项，1 秒后重启；1 分钟内�
   say(first, { t: 'status', id: 'a.x', item: { text: 'ok' } });
   say(first, { t: 'loaded', id: 'a.x', error: 'boom' });
   assert.equal(r.hosts.errors.get('a.x'), 'boom');
+  assert.deepEqual(r.logged, ['error a.x load failed: boom']);
   first?.emit('exit', 1);
   assert.deepEqual([r.hosts.status, [...r.hosts.items], r.gone.length], ['restarting', [], 1]);
   assert.equal(r.hosts.errors.get('a.x'), 'boom');

@@ -408,6 +408,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
   const ctx = root.extend({
     id: c.id,
     config: c.config,
+    exposed: c.exposed,
     dataDir,
     appDir,
     log,

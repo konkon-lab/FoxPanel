@@ -182,7 +182,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `account.ts` | 从设置里取密钥和接口地址 |
+| `account.ts` | 从 `aliyun` 服务交出的设置里取密钥和接口地址(`bailianAccount(ctx)`) |
 | `endpoints.ts` | 接入域名 → 合成、识别、翻译的接口地址 |
 | `tts.ts` | CosyVoice 流式合成(SSE 分事件、帧解析、自定义音色选模型) |
 | `asr.ts` | Fun-ASR 实时识别(WebSocket 会话、消息解析、断线重连) |
@@ -194,6 +194,7 @@
 | 文件 | 内容 |
 |---|---|
 | `chosen.ts` | 跟着选用的那一家登记和撤掉(`followChosen`)，语音合成、语音输入、翻译三个组件用 |
+| `exposed.ts` | 读清单 `requires` 的服务交出的设置(`exposedText`)，读不到时抛出；百炼和 DeepSeek 的六个组件取密钥用 |
 | `ime-services.ts` | 登记成发送目标、语音输入、翻译(远程服务 `output`、`dictation`、`translation`)：发布状态，只收主进程组件发的调用，收窄后交给组件自己的实现 |
 | `speech.ts` | 登记成合成服务(远程服务 `synthesizer`，`serveSynthesizer`)：发布状态，只收主进程组件发的调用，文字收窄后交给组件自己的合成函数 |
 | `recognition.ts` | 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)：把一次次识别分开，收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态 |
@@ -208,12 +209,12 @@
 
 ## 密钥和接口地址
 
-密钥和域名是阿里云组件的设置(`components/aliyun/component.json`)，核心把它们并进三个组件主进程部分的 `ctx.config`(规则见 [组件管理](component-manager.md))。
+密钥和域名是阿里云组件的设置(`components/aliyun/component.json`)，两项都写了 `expose`。三个组件的清单 `requires` 了它提供的 `aliyun` 服务，主进程部分从 `ctx.exposed.aliyun` 读这两项(`components/_bailian/account.ts` 的 `bailianAccount`；规则见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))；它们自己的 `ctx.config` 里只有各自的设置。`aliyun` 服务生效的提供者没交出这两项时(换成了别的组件来提供、它没写 `expose`)三个组件加载失败，运行日志里是 `load failed: service "aliyun" exposes no settings`(一项都没交出)或 `load failed: service "aliyun" does not expose "apiKey"`(没有这一项)。在阿里云组件里改了密钥或域名，三个组件里在用的重新加载。
 
 | 设置 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `apiKey` | 密钥，`share: "aliyun-bailian"` | 空 | 百炼 API Key |
-| `domain` | 文字 | `dashscope.aliyuncs.com` | 接入域名 |
+| `apiKey` | 密钥，`share: "aliyun-bailian"`，`expose` | 空 | 百炼 API Key |
+| `domain` | 文字，`expose` | `dashscope.aliyuncs.com` | 接入域名 |
 
 域名取用前去掉首尾空白、协议头和路径并转小写，空的用默认域名。三个接口地址：
 
@@ -304,13 +305,13 @@
 | 语音输入(DeepSeek) | `yanuo.asr-deepseek` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频攒着，说完时整段识别，文字作为说完的一句交回去 |
 | 翻译(DeepSeek) | `yanuo.mt-deepseek` | `translator` | `main` | 关着 | 翻译服务：把一句文字用对话模型翻译成目标语言 |
 
-三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)关着或没装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`)，核心把它并进三个组件主进程部分的 `ctx.config`。请求都带 `Authorization: Bearer <密钥>`；没填密钥时照样登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
+三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)关着或没装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/_deepseek/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；没填密钥时照样登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
 
 接口代码在 `components/_deepseek/`，打包时内联进各组件：
 
 | 文件 | 内容 |
 |---|---|
-| `account.ts` | 三个接口地址；从设置里取密钥 |
+| `account.ts` | 三个接口地址；从 `deepseek` 服务交出的设置里取密钥(`deepseekKey(ctx)`) |
 | `translate.ts` | 对话接口当翻译用(系统提示、请求体、取译文、取 Token 用量) |
 | `tts.ts` | 整段合成 |
 | `asr.ts` | 整段识别 |
@@ -366,7 +367,7 @@
 播放音频和打开麦克风要在浏览器环境里做，所以语音合成组件和语音输入组件各有一个 `media` 入口，跑在媒体页面：一个不显示的窗口，专门跑各组件的 `media` 入口。合成服务、识别服务、翻译服务没有媒体页部分。窗口什么时候开和重载、麦克风权限、页面里有哪些服务见 [面板页面](panel-page.md#媒体页面)，和这些组件有关的几点：
 
 - 页面部分和主进程部分只经 `ctx.bus` 往来：合成好的音频(百炼的是 mp3，DeepSeek 的是 WAV)从语音合成组件的主进程部分发到页面，PCM 帧从页面发到语音输入组件的主进程部分，都由核心转发。这些频道以各自的组件 id 开头，只有媒体页面(加载了这个组件)登记得了、收得到；面板页面登记不了别的组件的频道，听不到麦克风的音频和合成的语音。
-- 页面部分拿到的 `ctx.config` 只有组件自己的设置，不含密钥和阿里云、DeepSeek 组件的设置。
+- 页面部分拿到的 `ctx.config` 只有组件自己的设置，不含密钥；阿里云、DeepSeek 组件交出的设置只到主进程部分的 `ctx.exposed`，页面部分没有这个成员。
 - 改了语音合成组件或语音输入组件的设置、开关了它们时页面重载，正在播放的声音和开着的麦克风随之停下；在语音输入时(改的是语音合成组件的设置、开关的是它)，语音输入组件的媒体页部分重新加载好之后麦克风由主进程部分开上，语音输入接着进行。改合成服务、识别服务的设置页面不重载，面板页面重载(换皮肤、换布局)也不影响它。
 - 窗口不显示时播放和采集照常进行；SteamVR 没开时也在。
 

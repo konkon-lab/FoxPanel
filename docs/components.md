@@ -55,7 +55,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `enabled` | | `false` = 装上时先关着(比如要先填 API Key 的)，默认 `true` |
 | `repository` `bugs` | | 存储库、问题反馈的网址(http / https)，组件详情里显示成按钮 |
 | `provides` | | 提供的服务名(小写字母、数字和 `-`)；只有 `service`、`window`、`layout` 组件能写，`service`、`layout` 组件必须写(布局写的是给语言依赖的布局名)。见「服务」 |
-| `requires` | | 必须有的服务名；没有在用的组件提供时这个组件不加载，主进程组件的 `ctx.config` 里会并进服务组件的设置和 secret(自己的同名项优先) |
+| `requires` | | 必须有的服务名；没有在用的组件提供时这个组件不加载。提供者在设置项上写了 `expose` 的那些项，主进程组件按 `ctx.exposed["<服务名>"]` 读(见「交出设置和共用密钥」) |
 | `uses` | | 会用、但没有也能工作的服务名；任何类别都能写，不影响这个组件加不加载。页面里的组件写了才够得着这个名字的远程服务 |
 | `usage` | | 记用量的组件：`{ "currency": "CNY", "units": { "chars": "字符", "calls": "句" } }`，主窗口按它显示用量和费用(`calls` 是宿主自动记的次数) |
 | `dashboard` | | 仪表盘上的快捷设置卡：`{ "title": 文案, "keys": [config 里的键], "area": "left" / "right", "order": 数字, "toggle": 开关说明, "link": true, "grow": true }`。组件关着时也显示(`toggle` 在标题旁放组件开关，`link` 放「前往设置」)，`grow` 撑满所在列的剩余高度；和插槽 `dashboard` 里的卡片按 `order` 一起排 |
@@ -75,7 +75,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `skin` | 皮肤 | `skin` | 一个，也可以都不用 |
 | `lang` | 语言 | `ime` | 多个，可排序；可以全关(全关时直接打字母) |
 | `window` | 主窗口页面：侧栏入口和一整页(见 [主窗口](main-window.md)) | `page` | 多个，按顺序排 |
-| `service` | 服务：给声明 `requires` 的组件用。可以只有设置(比如阿里云的 API Key 和地址、DeepSeek 的 API Key)；也可以带代码，用 `ctx.provide` 提供服务对象：`main` 在组件进程(如 OSC、用量)，`page` 在用到它的面板页面(如按键渲染)，`window` 在主窗口 | `provides` | 多个 |
+| `service` | 服务：给声明 `requires` 的组件用。可以只有设置，在设置项上写 `expose` 交给使用方(比如阿里云的 API Key 和地址、DeepSeek 的 API Key)；也可以带代码，用 `ctx.provide` 提供服务对象：`main` 在组件进程(如 OSC、用量)，`page` 在用到它的面板页面(如按键渲染)，`window` 在主窗口 | `provides` | 多个 |
 
 - `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 是部件类别：类别名就是插槽名，挂进清单 `panel.slots` 里写了这个名字的面板。一个插槽名在几块在用的面板里都写了时，这类部件只装进组件顺序最前的那一块。
 - 只有布局 JSON(没有 `page`)的布局组件由按键渲染组件来画，清单要写 `"requires": ["keys"]`。
@@ -137,7 +137,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - `uses`：只是声明会用，没有提供者时照常加载，代码里按服务不在的情况处理(远程服务的状态是 `null`，同一个运行环境里的服务用 `ctx.get(名字)` 拿到的是 `undefined`)。
 - 面板页面、媒体页面里的组件只够得着清单 `requires`、`uses` 里写了的远程服务，按整页算：这一页的组件里有一个写了某个名字，这一页的组件就都够得着它。主进程组件用远程服务不受清单限制，写上是为了说明依赖、让关掉提供者时的表现对得上。
 
-预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、四个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，拼音、英文、日文、韩文、小鹤双拼五种语言写 `requires: ["full-keys"]`，Windows 输入法组件写 `provides: ["keyboard-engine"]`、`requires: ["full-keys"]`；九宫格键盘写 `requires: ["keyboard", "keys"]`、`provides: ["t9-keys"]`，九宫格拼音写 `requires: ["t9-keys"]`；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；语音合成组件写 `provides: ["output"]`、`uses: ["synthesizer"]`，语音输入组件写 `provides: ["dictation"]`、`uses: ["recognizer", "keyboard", "osc"]`(没有输入法时照常加载)，翻译组件写 `provides: ["translation"]`、`uses: ["translator"]`(合成服务、识别服务、翻译服务是在设置里选的，不写进 `requires`)；百炼和 DeepSeek 的合成服务、识别服务、翻译服务写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]` 和 `uses: ["usage"]`(用量组件关着时不记用量)。
+预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、四个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空着的位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，拼音、英文、日文、韩文、小鹤双拼五种语言写 `requires: ["full-keys"]`，Windows 输入法组件写 `provides: ["keyboard-engine"]`、`requires: ["full-keys"]`；九宫格键盘写 `requires: ["keyboard", "keys"]`、`provides: ["t9-keys"]`，九宫格拼音写 `requires: ["t9-keys"]`；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；语音合成组件写 `provides: ["output"]`、`uses: ["synthesizer"]`，语音输入组件写 `provides: ["dictation"]`、`uses: ["recognizer", "keyboard", "osc"]`(没有输入法时照常加载)，翻译组件写 `provides: ["translation"]`、`uses: ["translator"]`(合成服务、识别服务、翻译服务是在设置里选的，不写进 `requires`)；百炼和 DeepSeek 的合成服务、识别服务、翻译服务写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]` 和 `uses: ["usage"]`(用量组件关着时不记用量)，百炼的三个另写 `requires: ["aliyun"]`，DeepSeek 的三个另写 `requires: ["deepseek"]`；阿里云组件写 `provides: ["aliyun"]`，API Key 和接入域名两项设置写 `expose`，DeepSeek 组件写 `provides: ["deepseek"]`，API Key 一项写 `expose`(见「交出设置和共用密钥」)。
 
 带代码的组件(有 `panel` / `page` / `media` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。
 
@@ -180,7 +180,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `number` | 步进器(− 数字 +)，按 `step` 加减，按 `min` / `max` 夹住 | `default`、`min`、`max`、`step` |
 | `number` + `role: "slider"` | 滑块，要写 `min` 和 `max` | 同上 |
 | `string` | 文字框 | `default` |
-| `string` + `role: "secret"` | 密钥：系统凭据加密保存，主窗口只显示前 4 位和后 2 位(预览只在内存里)，明文只交给主进程组件 | `share`：同一个名字的 secret 只存一份，几个组件共用，卸载时不删 |
+| `string` + `role: "secret"` | 密钥：系统凭据加密保存，主窗口只显示前 4 位和后 2 位(预览只在内存里)，明文只交给主进程组件 | `share`：密钥存在哪。几个清单各自声明的 secret 写了同一个名字时存的是同一份，各自读到这一份，卸载时不删；没声明它的组件读不读得到由 `expose` 定(见「交出设置和共用密钥」) |
 | `string` + `role: "audioOutput"` / `"audioInput"` | 音频设备下拉，值是 deviceId，空 = 系统默认 | |
 | `string` + `role: "provider"` | 选用一个组件：下拉里是装着的、清单 `provides` 里有 `service` 那个服务的组件(不列这个组件自己)，值是组件 id，空 = 没选；默认是空，写了 `default` 也不用。选中的组件算这个组件的依赖：这个组件开着时在主窗口保存这一项，选中的组件连同它必需的服务在同一次保存里启用；关着时只存值，之后在主窗口打开它时一起启用。换了选中的组件，前一个不自动关；选中的组件被卸载时值清成空。组件详情的提示条、依赖图都按选中的组件画(规则见 [组件管理](component-manager.md#改动)) | `service`(必填，服务名) |
 | `string` + `role: "directory"` | 「目录：名字」按钮，点开在数据文件夹里选文件夹(不用系统资源管理器)；值是相对数据文件夹的路径，`/` 分隔 | `default` |
@@ -193,10 +193,41 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 - `description`：名字，必填；`hint`：名字下面的一行说明。写法都可以是字符串或按语言分的对象。
 - `visible: { 设置键: 值 或 [值…] }`：这些设置等于这些值时才显示(只影响显示，值照样保存)。
+- `expose: true`：把这一项交给清单 `requires` 里写了本组件所提供服务的主进程组件读，哪种设置项都能写(见「交出设置和共用密钥」)。只能写 `true`，写别的值报错 `<位置>.meta.expose 只能写 true`；有设置项写了它而清单没有 `provides` 时报错 `config 里的 <键> 写了 expose，清单要有 provides`。
 
 没有设置的组件不写 `config`，组件页不显示设置这一节。
 
 - 页面组件在 `ctx.config` 里拿到设置(已补默认值，不含 secret)。
+- 主进程组件的 `ctx.config` 只有组件自己的设置(已补默认值，含解密后的 secret)。
+
+### 交出设置和共用密钥
+
+`expose` 和 `share` 管的是两件事：
+
+| | `expose` | `share` |
+|---|---|---|
+| 管什么 | 谁读得到：把本组件的一项设置交给别的组件 | 存在哪：几个清单各自声明的密钥存成一份 |
+| 写在哪 | 任何设置项的 `meta`，清单要有 `provides` | `role: "secret"` 的设置项的 `meta`，值是一个名字(小写字母、数字和 `-`) |
+| 谁读得到 | 清单 `requires` 里写了本组件所提供服务的主进程组件，按 `ctx.exposed["<服务名>"]` 读 | 声明它的每个组件的主进程部分，各自在自己的 `ctx.config` 里读 |
+| 没写时 | 这一项只有本组件读得到 | 密钥按「组件 id / 设置键」单独存，卸载这个组件时删掉 |
+
+- 交出的项里密钥是解密后的明文，没填时是空字符串；别的项是已补默认值的当前值。
+- 只交给主进程组件：页面里的组件、清单只写了 `uses` 的组件拿不到。同一个服务名有几个提供者在用时，只认生效的那个(组件顺序最前的)。读法和各种情形见 [SDK](sdk.md#读别的组件交出的设置ctxexposed)。
+- `share` 不把设置交给别的组件：没在自己的清单里声明这个密钥的组件读不到它。
+
+做一个把密钥给别的组件用的服务组件，用 `expose`：清单写 `provides`，密钥那一项写 `"role": "secret"` 和 `"expose": true`；用它的组件在清单写 `requires`。预装的阿里云组件(`provides: ["aliyun"]`)的两项设置是这样写的，DeepSeek 组件(`provides: ["deepseek"]`)的 `apiKey` 同样：
+
+```json
+"config": {
+  "type": "object",
+  "dict": {
+    "apiKey": { "type": "string", "meta": { "description": "API Key", "role": "secret", "share": "aliyun-bailian", "expose": true } },
+    "domain": { "type": "string", "meta": { "description": "接入域名", "default": "dashscope.aliyuncs.com", "expose": true } }
+  }
+}
+```
+
+示例里的 `share` 只决定密钥存在哪(卸载组件后密钥留着)，交给使用方靠的是 `expose`；做这样的服务组件不必写 `share`。百炼的三个组件清单写 `requires: ["aliyun"]`，主进程代码里读 `ctx.exposed.aliyun` 的 `apiKey`、`domain`。
 
 ## 键盘布局 JSON
 

@@ -5,7 +5,7 @@
 import { dialog, safeStorage, shell, utilityProcess, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ComponentStore } from './store.ts';
+import { ComponentStore, type SettingsPart } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, dependencyOwner, openDependencies, parsePatch, secretKey, withoutComponent, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
@@ -199,7 +199,7 @@ export class ComponentManager {
     if (w && !w.isDestroyed()) w.webContents.send(IPC.compListEvent, this.list());
   }
 
-  // 主进程组件要加载的列表：设置里带上解密后的 secret(几个组件共用的 secret 只解密一次)
+  // 主进程组件要加载的列表：自己的设置和 requires 的服务交出的设置里都带上解密后的 secret(同一个 secret 只解密一次)
   async mainComponents(): Promise<HostsComponent[]> {
     const decrypted = new Map<string, Promise<string>>();
     const secret = (at: [string, string]): Promise<string> => {
@@ -208,10 +208,15 @@ export class ComponentManager {
       if (!v) decrypted.set(k, v = this.secrets.get(...at));
       return v;
     };
-    return Promise.all(this.store.mainComponents(this.deps.get()).map(async ({ config, secrets, ...c }) => {
-      const out = { ...config };
-      for (const { key, at } of secrets) out[key] = await secret(at);
-      return { ...c, config: out };
+    const fill = async (part: SettingsPart): Promise<Record<string, unknown>> => {
+      const out = { ...part.config };
+      for (const { key, at } of part.secrets) out[key] = await secret(at);
+      return out;
+    };
+    return Promise.all(this.store.mainComponents(this.deps.get()).map(async c => {
+      const exposed: Record<string, Record<string, unknown>> = {};
+      for (const [name, part] of Object.entries(c.exposed)) exposed[name] = await fill(part);
+      return { id: c.id, file: c.file, mtime: c.mtime, own: c.own, config: await fill(c), exposed };
     }));
   }
 

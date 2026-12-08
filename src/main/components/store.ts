@@ -6,11 +6,10 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isComponentId, parseManifest, PART_KINDS, SINGLE_KINDS, type ComponentKind, type Manifest } from '../../shared/manifest.ts';
+import { isComponentId, parseManifest, PART_KINDS, SINGLE_KINDS, type ComponentKind, type Manifest, type SettingDef } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
-import type { HostsComponent } from './hosts.ts';
 import { configOf, isPick, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
 
 export interface Installed {
@@ -30,9 +29,20 @@ export interface SecretRef {
   at: [string, string];
 }
 
-// 组件进程要加载的一个组件；config 不含 secret，secrets 列出要填进 config 的
-export interface MainComponent extends HostsComponent {
+// 一份设置：config 不含 secret，secrets 列出要填进 config 的
+export interface SettingsPart {
+  config: Record<string, unknown>;
   secrets: SecretRef[];
+}
+
+// 组件进程要加载的一个组件：config、secrets 是它自己的设置，
+// exposed 是清单 requires 的服务交出的设置(服务名 → 那一份；生效的提供者一项都没写 expose 的服务名不在里面)
+export interface MainComponent extends SettingsPart {
+  id: string;
+  file: string;      // main 入口的绝对路径
+  mtime: number;     // 入口文件的修改时间(毫秒)，读不到时 0
+  own: boolean;      // 独立进程
+  exposed: Record<string, SettingsPart>;
 }
 
 export interface ComponentStoreDeps {
@@ -94,9 +104,15 @@ function codeEntry(c: Installed, file: string, s: ComponentSettings): CodeCompon
   return { ...pageEntry(m, s), ...(m.icon ? { icon: componentUrl(m.id, m.icon) } : {}), url: entryUrl(c, file) };
 }
 
-// 清单里的 secret 设置项
-const secretsOf = (m: Manifest): SecretRef[] =>
-  m.settings.flatMap(d => (d.type === 'secret' ? [{ key: d.key, at: secretKey(m.id, d) }] : []));
+// 组件 id 的设置项 defs 里的 secret
+const secretsOf = (id: string, defs: readonly SettingDef[]): SecretRef[] =>
+  defs.flatMap(d => (d.type === 'secret' ? [{ key: d.key, at: secretKey(id, d) }] : []));
+
+// 组件的设置里 defs 这几项
+function partOf(m: Manifest, s: ComponentSettings, defs: readonly SettingDef[]): SettingsPart {
+  const all = configOf(m, s);
+  return { config: Object.fromEntries(defs.flatMap(d => (d.type === 'secret' ? [] : [[d.key, all[d.key]]]))), secrets: secretsOf(m.id, defs) };
+}
 
 export class ComponentStore {
   private readonly deps: ComponentStoreDeps;
@@ -235,17 +251,25 @@ export class ComponentStore {
     }
   }
 
-  // 提供某个服务的组件：在用的优先，其次开着的，按设置顺序；active = 在用的组件 id
-  private provider(name: string, s: ComponentSettings, active: ReadonlySet<string>): Installed | null {
-    const all = this.sorted(this.list.filter(c => c.manifest.provides?.includes(name)), s.order);
-    return all.find(c => active.has(c.manifest.id)) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
+  // 服务 name 生效的提供者：在用的组件(active，按设置顺序)里清单 provides 有这个名字的第一个；没有时为 null。
+  // 交出设置的、带进面板页面的、组件页里显示的提供者都取这一个
+  private serving(name: string, active: readonly Installed[]): Installed | null {
+    return active.find(c => c.manifest.provides?.includes(name)) ?? null;
   }
 
-  // 一个组件要用的服务：服务名、提供它的组件 id、它是否在用；active = 在用的组件 id
-  private services(m: Manifest, s: ComponentSettings, active: ReadonlySet<string>): { name: string; id: string | null; on: boolean }[] {
+  // 组件页里显示的提供某个服务的组件：生效的那个；没有生效的时取开着的、再取装着的，按设置顺序。active = 在用的组件
+  private provider(name: string, s: ComponentSettings, active: readonly Installed[]): Installed | null {
+    const serving = this.serving(name, active);
+    if (serving) return serving;
+    const all = this.sorted(this.list.filter(c => c.manifest.provides?.includes(name)), s.order);
+    return all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
+  }
+
+  // 一个组件要用的服务：服务名、提供它的组件 id、它是否在用；active = 在用的组件
+  private services(m: Manifest, s: ComponentSettings, active: readonly Installed[]): { name: string; id: string | null; on: boolean }[] {
     return (m.requires ?? []).map(name => {
       const p = this.provider(name, s, active);
-      return { name, id: p?.manifest.id ?? null, on: p !== null && active.has(p.manifest.id) };
+      return { name, id: p?.manifest.id ?? null, on: p !== null && active.includes(p) };
     });
   }
 
@@ -290,29 +314,25 @@ export class ComponentStore {
   }
 
   // 组件进程要加载的组件：开着的、有 main 入口的(设置不含 secret，由调用方填)；mtime 是入口文件的修改时间。
-  // 要用的服务的设置和 secret 并进来，组件自己的同名项优先
+  // exposed：清单 requires 的每个服务名下，生效的提供者写了 expose 的设置项；它一项都没写时没有这个服务名
   mainComponents(s: ComponentSettings): MainComponent[] {
     const list = this.active(s);
-    const active = new Set(list.map(c => c.manifest.id));
     return list.flatMap(({ dir, manifest: m }): MainComponent[] => {
       if (!m.main) return [];
       const file = path.join(dir, m.main);
-      const config: Record<string, unknown> = {};
-      const secrets: SecretRef[] = [];
+      const exposed: Record<string, SettingsPart> = {};
       for (const name of m.requires ?? []) {
-        const p = this.provider(name, s, active)?.manifest;
-        if (!p) continue;
-        Object.assign(config, configOf(p, s));
-        secrets.push(...secretsOf(p));
+        const p = this.serving(name, list)?.manifest;
+        if (!p) throw new Error(`${m.id} 要的服务 ${name} 没有在用的提供者`);
+        const defs = p.settings.filter(d => d.expose);
+        if (defs.length) exposed[name] = partOf(p, s, defs);
       }
-      Object.assign(config, configOf(m, s));
-      secrets.push(...secretsOf(m));
-      return [{ id: m.id, file, mtime: mtimeOf(file), own: m.process === 'own', config, secrets }];
+      return [{ id: m.id, file, mtime: mtimeOf(file), own: m.process === 'own', ...partOf(m, s, m.settings), exposed }];
     });
   }
 
   // 这些组件要用的服务，沿提供者的 requires 逐层取，其中有页面入口的提供者，按组件顺序。
-  // 每个服务名取开着的组件里排最前的提供者；主窗口组件的 page 是主窗口入口，不算
+  // 每个服务名取生效的提供者；主窗口组件的 page 是主窗口入口，不算
   private pageServices(users: readonly Installed[], active: readonly Installed[], s: ComponentSettings): CodeComponent[] {
     const names = users.flatMap(c => c.manifest.requires ?? []);
     const seen = new Set<string>();
@@ -320,8 +340,7 @@ export class ComponentStore {
     for (let name = names.shift(); name !== undefined; name = names.shift()) {
       if (seen.has(name)) continue;
       seen.add(name);
-      const wanted = name;
-      const p = active.find(c => c.manifest.provides?.includes(wanted));
+      const p = this.serving(name, active);
       if (!p) continue;
       found.add(p);
       names.push(...p.manifest.requires ?? []);
@@ -393,9 +412,10 @@ export class ComponentStore {
 
   // 组件管理里的列表，按设置顺序
   rows(s: ComponentSettings, secretSet: (id: string, key: string) => boolean, secretHint: (id: string, key: string) => string = () => ''): ComponentRow[] {
-    const active = new Set(this.active(s).map(c => c.manifest.id));
+    const list = this.active(s);
+    const active = new Set(list.map(c => c.manifest.id));
     return sortByOrder(this.all, s.order).map(({ dir, manifest: m, dev, npm, code }) => {
-      const secrets = secretsOf(m);
+      const secrets = secretsOf(m.id, m.settings);
       const row: ComponentRow = {
         id: m.id, kind: m.kind, name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
         active: active.has(m.id), on: !s.off.includes(m.id), code, dev,
@@ -411,7 +431,7 @@ export class ComponentStore {
       if (m.repository) row.repository = m.repository;
       if (m.bugs) row.bugs = m.bugs;
       if (m.provides) row.provides = m.provides;
-      if (m.requires) row.requires = this.services(m, s, active);
+      if (m.requires) row.requires = this.services(m, s, list);
       const picks = this.picks(m, row.config, active);
       if (picks.length) row.picks = picks;
       return row;

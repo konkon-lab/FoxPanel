@@ -132,6 +132,59 @@ test('config：下拉可自填、选项取自表格、表格、音频设备、�
   bad({ type: 'string', meta: { description: 'k', role: 'secret', share: 'Bad Name' } });
 });
 
+test('config：meta.expose 只能写 true，普通设置项和带 share 的 secret 都能写，带进设置项里；没写的设置项没有这一栏', () => {
+  const service = { ...base, kind: 'service', page: undefined, main: 'main.js', provides: ['cloud'] };
+  const dict = {
+    apiKey: { type: 'string', meta: { description: 'Key', role: 'secret', share: 'cloud-key', expose: true } },
+    token: { type: 'string', meta: { description: 'Token', role: 'secret', expose: true } },
+    domain: { type: 'string', meta: { description: '域名', default: 'a.com', expose: true } },
+    retry: { type: 'number', meta: { description: '重试', default: 2, expose: true } },
+    note: { type: 'string', meta: { description: '备注', default: '' } },
+    own: { type: 'string', meta: { description: 'Own', role: 'secret', share: 'own-key' } },
+  };
+  const r = parseManifest({ ...service, config: section(dict) });
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+  assert.deepEqual(r.manifest.settings, [
+    { key: 'apiKey', label: 'Key', type: 'secret', share: 'cloud-key', expose: true },
+    { key: 'token', label: 'Token', type: 'secret', expose: true },
+    { key: 'domain', label: '域名', type: 'text', default: 'a.com', expose: true },
+    { key: 'retry', label: '重试', type: 'number', default: 2, expose: true },
+    { key: 'note', label: '备注', type: 'text', default: '' },
+    { key: 'own', label: 'Own', type: 'secret', share: 'own-key' },
+  ]);
+  assert.deepEqual(r.manifest.settings.filter(d => 'expose' in d).map(d => d.key), ['apiKey', 'token', 'domain', 'retry']);
+  // secret 没有默认值，写不写 expose 都一样
+  assert.deepEqual(defaultConfig(r.manifest.settings), { domain: 'a.com', retry: 2, note: '' });
+  for (const expose of [false, 'true', [true], 1, null]) {
+    const x = parseManifest({ ...service, config: section({ ...dict, domain: { type: 'string', meta: { description: '域名', default: 'a.com', expose } } }) });
+    assert.deepEqual(x.ok ? [] : x.errors, ['config.dict.domain.meta.expose 只能写 true'], JSON.stringify(expose));
+    const secret = parseManifest({ ...service, config: section({ apiKey: { type: 'string', meta: { description: 'Key', role: 'secret', share: 'cloud-key', expose } } }) });
+    assert.deepEqual(secret.ok ? [] : secret.errors, ['config.dict.apiKey.meta.expose 只能写 true'], JSON.stringify(expose));
+  }
+});
+
+test('config：有设置项写了 expose 的清单要有 provides，报错里写第一个这样的键；没有设置项写 expose 时不要求', () => {
+  const dict = {
+    note: { type: 'string', meta: { description: '备注', default: '' } },
+    domain: { type: 'string', meta: { description: '域名', default: 'a.com', expose: true } },
+    apiKey: { type: 'string', meta: { description: 'Key', role: 'secret', share: 'cloud-key', expose: true } },
+  };
+  const errorsOf = (more: Record<string, unknown>, fields: object = dict): string[] => {
+    const r = parseManifest({ ...base, ...more, config: section(fields) });
+    return r.ok ? [] : r.errors;
+  };
+  const missing = 'config 里的 domain 写了 expose，清单要有 provides';
+  // 侧栏页不能声明 provides，主窗口组件没写 provides
+  assert.deepEqual(errorsOf({}), [missing]);
+  assert.deepEqual(errorsOf({ id: 'yanuo.window-x', kind: 'window' }), [missing]);
+  assert.deepEqual(errorsOf({}, { apiKey: dict.apiKey }), ['config 里的 apiKey 写了 expose，清单要有 provides']);
+  // 服务组件的 provides 是空数组时两条都报
+  assert.deepEqual(errorsOf({ kind: 'service', page: undefined, main: 'main.js', provides: [] }), ['service 组件要声明 provides', missing]);
+  assert.deepEqual(errorsOf({ id: 'yanuo.window-x', kind: 'window', provides: ['cloud'] }), []);
+  assert.deepEqual(errorsOf({ kind: 'service', page: undefined, main: 'main.js', provides: ['cloud'] }), []);
+  assert.deepEqual(errorsOf({}, { note: dict.note }), []);
+});
+
 test('config：optionsFrom 的 sub(选项旁的小字取自表格的哪一列)可以不写，写了要是标识符', () => {
   const rows = { type: 'array', inner: { type: 'object', dict: { name: { type: 'string', meta: { description: '名字' } }, id: { type: 'string', meta: { description: 'ID' } }, model: { type: 'string', meta: { description: '模型' } } } }, meta: { description: '自定义' } };
   const parse = (optionsFrom: object): ReturnType<typeof parseManifest> => parseManifest({

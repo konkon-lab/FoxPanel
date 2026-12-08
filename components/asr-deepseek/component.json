@@ -15,7 +15,7 @@
     "en": "DeepSeek recognition, transcribes the whole recording after you stop with automatic language detection; used when chosen in Voice input",
     "ko": "DeepSeek 인식 서비스. 중지한 뒤 녹음 전체를 인식하며 언어는 자동으로 판별합니다. 「음성 입력」에서 선택해 사용합니다"
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

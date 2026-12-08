@@ -15,7 +15,7 @@
     "en": "Alibaba Cloud Bailian Qwen-MT translation, used when chosen in Translation",
     "ko": "Alibaba Cloud Bailian Qwen-MT 번역 서비스. 「번역」에서 선택해 사용합니다"
   },
-  "version": "1.7.0",
+  "version": "1.8.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
