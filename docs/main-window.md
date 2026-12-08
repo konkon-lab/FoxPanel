@@ -49,7 +49,7 @@
 | `zoom` | `1` | 主窗口缩放，夹在 0.5–1.5 |
 | `autoCheck` | `true` | 启动时检查更新 |
 | `autoDownload` | `true` | 发现新版本时在后台下载 |
-| `beta` | `false` | 也接收测试版 |
+| `prerelease` | `true` | 也接收测试版 |
 | `navCollapsed` | `true` | 侧栏只显示图标 |
 
 宿主只保存这些值并用在自己的事上；改它们的界面在设置组件和外壳组件里，经 `fox.setApp(改动)`、`fox.setLanguage(语言)` 交给宿主。`fox.setApp` 把改动并进去、校验(`src/main/settings.ts` 的 `readApp`)、存盘、把新设置推给主窗口，主题或缩放变了立即生效。更新相关的三项见 [打包和更新](release.md)。

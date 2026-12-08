@@ -101,7 +101,7 @@ test('检查：状态跟 electron-updater 的事件走；下载中和已下载�
   const r = await rig(t);
   assert.equal(auto.logger, null);
   assert.equal(auto.autoInstallOnAppQuit, false);
-  r.updater.configure({ ...DEFAULT_APP, autoDownload: true, beta: true });
+  r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: true });
   assert.deepEqual([auto.autoDownload, auto.allowPrerelease], [true, true]);
   await r.updater.check(false);
   assert.deepEqual(calls, ['check']);
@@ -119,7 +119,7 @@ test('检查：状态跟 electron-updater 的事件走；下载中和已下载�
 
 test('有新版本没下载时用户点按钮：开始下载时状态已经是下载中；自动检查不下载', async t => {
   const r = await rig(t);
-  r.updater.configure({ ...DEFAULT_APP, autoDownload: false, beta: false });
+  r.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0' });
   assert.deepEqual(r.updater.state, { state: 'available', version: '1.2.0' });
   // 不是用户点的：再检查一次
@@ -137,7 +137,7 @@ test('有新版本没下载时用户点按钮：开始下载时状态已经是�
 
 test('下载失败：没发 error 事件的也给失败状态，记成 warn；之后能再检查', async t => {
   const r = await rig(t);
-  r.updater.configure({ ...DEFAULT_APP, autoDownload: false, beta: false });
+  r.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0' });
   auto.download = () => Promise.reject(new Error('sha512 mismatch'));
   await r.updater.check(true);
@@ -161,7 +161,7 @@ test('安装：下好了才装；程序退出之前先通知放行(关闭询问�
 
 test('发布说明：有新版本时收成条目带在状态里，下载中、下好了一直带着；没有发布说明时状态里没有这一项', async t => {
   const r = await rig(t);
-  r.updater.configure({ ...DEFAULT_APP, autoDownload: true, beta: false });
+  r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
   const releaseNotes = '<h2>新增</h2>\n<ul>\n<li>一项 <code>改动</code></li>\n</ul>\n<p>安装包 SHA256：<code>35d78b7dc2d69daafee5c2dac611f2b689aef5c805d8d25c453694bf92f7a48e</code></p>';
   const notes = [{ kind: 'heading', text: '新增' }, { kind: 'item', text: '一项 改动' }];
   auto.emit('update-available', { version: '1.2.0', releaseNotes });
@@ -173,7 +173,7 @@ test('发布说明：有新版本时收成条目带在状态里，下载中、�
 
   // 没开后台下载：有新版本时带着，用户点了下载以后还带着
   const manual = await rig(t);
-  manual.updater.configure({ ...DEFAULT_APP, autoDownload: false, beta: false });
+  manual.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0', releaseNotes });
   assert.deepEqual(manual.updater.state, { state: 'available', version: '1.2.0', notes });
   await manual.updater.check(true);
@@ -182,7 +182,7 @@ test('发布说明：有新版本时收成条目带在状态里，下载中、�
   // 没有发布说明、发布说明是空的
   for (const info of [{ version: '1.2.0' }, { version: '1.2.0', releaseNotes: null }, { version: '1.2.0', releaseNotes: '' }]) {
     const bare = await rig(t);
-    bare.updater.configure({ ...DEFAULT_APP, autoDownload: false, beta: false });
+    bare.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
     auto.emit('update-available', info);
     assert.deepEqual(bare.updater.state, { state: 'available', version: '1.2.0' });
     auto.emit('update-downloaded', { version: '1.2.0' });
@@ -192,7 +192,7 @@ test('发布说明：有新版本时收成条目带在状态里，下载中、�
 
 test('发布日期和发布页：有新版本时带在状态里，下载中、下好了一直带着；更新源不是 GitHub 时没有发布页', async t => {
   const r = await rig(t, true, true, 'owner: konkon-lab\nrepo: FoxPanel\nprovider: github\n');
-  r.updater.configure({ ...DEFAULT_APP, autoDownload: true, beta: false });
+  r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
   const more = { date: '2026-11-24', url: 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0' };
   auto.emit('update-available', { version: '1.2.0', releaseDate: new Date(2026, 10, 24, 12).toISOString() });
   assert.deepEqual(r.updater.state, { state: 'downloading', version: '1.2.0', percent: 0, ...more });
@@ -202,7 +202,7 @@ test('发布日期和发布页：有新版本时带在状态里，下载中、�
   assert.deepEqual(r.updater.state, { state: 'downloaded', version: '1.2.0', ...more });
 
   const generic = await rig(t);
-  generic.updater.configure({ ...DEFAULT_APP, autoDownload: false, beta: false });
+  generic.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0', releaseDate: 'soon' });
   assert.deepEqual(generic.updater.state, { state: 'available', version: '1.2.0' });
 });

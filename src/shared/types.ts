@@ -162,11 +162,11 @@ export interface AppSettings {
   zoom: number;            // 主窗口缩放 0.5–1.5
   autoCheck: boolean;      // 启动时检查更新
   autoDownload: boolean;   // 发现新版本时在后台下载
-  beta: boolean;           // 也接收测试版
+  prerelease: boolean;     // 也接收测试版
   navCollapsed: boolean;   // 侧栏只显示图标
 }
 
-export const DEFAULT_APP: AppSettings = { closeAction: 'ask', admin: false, theme: 'system', zoom: 1, autoCheck: true, autoDownload: true, beta: false, navCollapsed: true };
+export const DEFAULT_APP: AppSettings = { closeAction: 'ask', admin: false, theme: 'system', zoom: 1, autoCheck: true, autoDownload: true, prerelease: true, navCollapsed: true };
 
 // 面板的外观：全部面板共用深色 / 浅色
 export interface PanelSettings {

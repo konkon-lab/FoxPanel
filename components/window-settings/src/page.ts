@@ -37,7 +37,7 @@ export default {
     ctx.window.page({ id: 'settings', title: textFrom(own, 'settings.title'), icon: Settings, component: SettingsPage, order: 100 });
     ctx.window.settings({ ...GENERAL, keys: ['language', 'closeAction', 'admin'] });
     ctx.window.settings({ ...LOOK, keys: ['theme', 'zoom'] });
-    ctx.window.settings({ ...ABOUT, keys: ['autoCheck', 'autoDownload', 'beta'], component: UpdateRow });
+    ctx.window.settings({ ...ABOUT, keys: ['autoCheck', 'autoDownload', 'prerelease'], component: UpdateRow });
     ctx.window.settings({ ...ABOUT, order: ABOUT.order + 1, keys: [], component: DataDir });
     ctx.window.slot({ type: 'app', component: CloseDialog });
     ctx.window.slot({ type: 'app', component: UpdateDialog });
@@ -56,7 +56,7 @@ export default {
       zoom: typeof c['zoom'] === 'number' ? c['zoom'] : 1,
       autoCheck: c['autoCheck'] !== false,
       autoDownload: c['autoDownload'] !== false,
-      beta: c['beta'] === true,
+      prerelease: c['prerelease'] !== false,
     };
     const app = store.settings.app;
     if ((Object.keys(want) as (keyof typeof want)[]).some(k => want[k] !== app[k])) void fox.setApp(want);
