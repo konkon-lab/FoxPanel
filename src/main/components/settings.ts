@@ -22,6 +22,7 @@ export function readComponents(raw: unknown, preinstalledDir: string): Component
   return {
     order: ids(o['order']), off: ids(o['off']),
     config: Object.fromEntries(entries(o['config']).filter((e): e is [string, Record<string, unknown>] => isObject(e[1]))),
+    chosen: Object.fromEntries(entries(o['chosen']).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== '')),
     dev: ids(o['dev']), devMode: o['devMode'] === true,
     groups: o['groups'] === undefined ? readPreinstalled(preinstalledDir).groups : readGroups(o['groups']), folded: ids(o['folded']),
     names: Object.fromEntries(entries(o['names']).filter((e): e is [string, string] => typeof e[1] === 'string')),
@@ -98,12 +99,13 @@ function withAll(order: readonly string[], all: readonly Installed[]): string[] 
   return out;
 }
 
-// 组件的设置：默认值上叠保存的值(只认清单里有的非 secret 项)
+// 组件的设置：默认值上叠保存的值(只认清单里有的非 secret 项)。provider 设置项的值不存在这里，留着默认的空串，
+// 由组件目录填成那个服务生效的提供者(见 ComponentStore)
 export function configOf(m: Manifest, s: ComponentSettings): Record<string, unknown> {
   const saved = s.config[m.id] ?? {};
   const out = defaultConfig(m.settings);
   for (const d of m.settings) {
-    if (d.type === 'secret' || !(d.key in saved)) continue;
+    if (d.type === 'secret' || d.type === 'provider' || !(d.key in saved)) continue;
     const v = checkValue(d, saved[d.key]);
     if (v !== undefined) out[d.key] = v;
   }
@@ -147,29 +149,28 @@ export function isPick(c: Installed, service: string, owner: string): boolean {
 }
 
 // 组件 id 开着时，把它依赖的组件里关着的打开，返回新设置；它关着、没装或没有要打开的时原样返回。
-// 依赖 = 清单 requires 里每个名字的提供者(开着的里面组件顺序最前的，一个都没开时取顺序最前的)，加上保存着的每个 provider
-// 设置项选中的组件，逐层往下。all 里只在这次运行加载的组件排在最前、一直算开着，它的开关不动
+// 依赖 = 清单 requires 里每个名字的提供者(选用的那个；没有选用记录时，有开着的就不动，一个都没开而装着的只有一个时取它)，
+// 加上每个 provider 设置项的服务选用的组件，逐层往下。all 里只在这次运行加载的组件一直算开着，它的开关不动
 export function openDependencies(s: ComponentSettings, id: string, all: readonly Installed[]): ComponentSettings {
   const closed = new Set(s.off);
   const before = closed.size;
   const isOpen = (c: Installed): boolean => c.extra === true || !closed.has(c.manifest.id);
   const owner = all.find(c => c.manifest.id === id);
   if (!owner || !isOpen(owner)) return s;
-  const sorted = [...all.filter(c => c.extra), ...sortByOrder(all.filter(c => !c.extra), s.order)];
   const seen = new Set<string>();
   const visit = (c: Installed): void => {
     if (seen.has(c.manifest.id)) return;
     seen.add(c.manifest.id);
     if (!c.extra) closed.delete(c.manifest.id);
     for (const name of c.manifest.requires ?? []) {
-      const providers = sorted.filter(x => x.manifest.provides?.includes(name));
-      const p = providers.find(isOpen) ?? providers[0];
+      const providers = all.filter(x => x.manifest.provides?.includes(name));
+      const chosen = providers.find(x => x.manifest.id === s.chosen[name]);
+      const p = chosen ?? (providers.some(isOpen) ? providers.find(isOpen) : providers.length === 1 ? providers[0] : undefined);
       if (p) visit(p);
     }
-    const config = configOf(c.manifest, s);
     for (const d of c.manifest.settings) {
       if (d.type !== 'provider') continue;
-      const p = all.find(x => x.manifest.id === config[d.key] && isPick(x, d.service, c.manifest.id));
+      const p = all.find(x => x.manifest.id === s.chosen[d.service] && isPick(x, d.service, c.manifest.id));
       if (p) visit(p);
     }
   };
@@ -183,6 +184,7 @@ export function dependencyOwner(patch: ComponentPatch, all: readonly Installed[]
   switch (patch.kind) {
     case 'on': return patch.on ? patch.id : null;
     case 'use': return patch.id;
+    case 'choose': return patch.id || null;
     case 'configs': {
       const settings = all.find(c => c.manifest.id === patch.id)?.manifest.settings ?? [];
       return settings.some(d => d.type === 'provider' && Object.hasOwn(patch.values, d.key)) ? patch.id : null;
@@ -191,14 +193,20 @@ export function dependencyOwner(patch: ComponentPatch, all: readonly Installed[]
   }
 }
 
-// 卸掉组件 id 之后的设置：它的设置、顺序和开关去掉；装着的组件(all)里选中它的 provider 设置项清成空串
-export function withoutComponent(s: ComponentSettings, id: string, all: readonly Installed[]): ComponentSettings {
-  const config = Object.fromEntries(Object.entries(s.config).filter(([owner]) => owner !== id).map(([owner, values]) => {
-    const settings = all.find(c => c.manifest.id === owner)?.manifest.settings ?? [];
-    const cleared = settings.filter(d => d.type === 'provider' && values[d.key] === id).map(d => [d.key, ''] as const);
-    return [owner, cleared.length ? { ...values, ...Object.fromEntries(cleared) } : values];
-  }));
-  return { ...s, config, order: s.order.filter(x => x !== id), off: s.off.filter(x => x !== id) };
+// 卸掉组件 id 之后的设置：它的设置、顺序、开关和选用它的记录去掉
+export function withoutComponent(s: ComponentSettings, id: string): ComponentSettings {
+  return {
+    ...s,
+    config: Object.fromEntries(Object.entries(s.config).filter(([owner]) => owner !== id)),
+    chosen: Object.fromEntries(Object.entries(s.chosen).filter(([, chosen]) => chosen !== id)),
+    order: s.order.filter(x => x !== id), off: s.off.filter(x => x !== id),
+  };
+}
+
+// 选用服务 service 的提供者 id 之后的选用记录；id 为空串时去掉这个服务的记录
+function chosenWith(s: ComponentSettings, service: string, id: string): Record<string, string> {
+  const { [service]: _, ...rest } = s.chosen;
+  return id ? { ...rest, [service]: id } : rest;
 }
 
 // 页面发来的改动(IPC 参数)：按 kind 检查各字段的类型，多余的字段丢掉；kind 不认识或字段类型不对时抛出异常。
@@ -229,6 +237,7 @@ export function parsePatch(raw: unknown): ComponentPatch {
       if (!isObject(values)) throw bad();
       return { kind: 'configs', id: str('id'), values };
     }
+    case 'choose': return { kind: 'choose', service: str('service'), id: str('id') };
     case 'devMode': return { kind: 'devMode', on: bool('on') };
     case 'market':
       if (!isObject(o['market'])) throw bad();
@@ -285,18 +294,25 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       return { ...s, order: order.map(x => (set.has(x) ? ids[i++]! : x)) };
     }
     case 'configs': {
-      // 选用组件的设置项(provider)：值要是能选的组件(见 isPick)的 id，空 = 不选
+      // 选用组件的设置项(provider)：值要是能选的组件(见 isPick)的 id，空 = 不选；它记成那个服务选用的提供者，不存在组件的设置里
       const settings = find(patch.id).manifest.settings;
       const next = { ...s.config[patch.id] };
+      let chosen = s.chosen;
       for (const [key, value] of Object.entries(patch.values)) {
         const def = settings.find(d => d.key === key);
         if (!def || def.type === 'secret') throw new Error(`没有这个设置项：${key}`);
         const v = checkValue(def, value);
         if (v === undefined) throw new Error(`设置的值不对：${key}`);
-        if (def.type === 'provider' && v !== '' && !all.some(x => x.manifest.id === v && isPick(x, def.service, patch.id))) throw new Error(`设置的值不对：${key}`);
-        next[key] = v;
+        if (def.type !== 'provider') next[key] = v;
+        else if (v !== '' && !all.some(x => x.manifest.id === v && isPick(x, def.service, patch.id))) throw new Error(`设置的值不对：${key}`);
+        else chosen = chosenWith({ ...s, chosen }, def.service, String(v));
       }
-      return { ...s, config: { ...s.config, [patch.id]: next } };
+      return { ...s, chosen, config: { ...s.config, [patch.id]: next } };
+    }
+    case 'choose': {
+      // 选用的要是装着的、清单 provides 里有这个服务的组件(不含只在这次运行加载的)
+      if (patch.id && !all.some(x => x.manifest.id === patch.id && !x.extra && x.manifest.provides?.includes(patch.service))) throw new Error('这个组件不提供这个服务');
+      return { ...s, chosen: chosenWith(s, patch.service, patch.id), off: s.off.filter(x => x !== patch.id) };
     }
     case 'devMode':
       return { ...s, devMode: patch.on };

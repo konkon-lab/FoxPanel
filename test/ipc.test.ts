@@ -419,7 +419,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(panelDeps, /adopt: \(page, plan\) => senders\.addPanel\(page, plan\.id, planIds\(plan\), plan\.remotes\),/);
   assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);\n\s+relay\.pagesChanged\(\);\n\s+\},/);
   assert.match(panelDeps, /restarted: page => pageBus\.drop\(page\),/);
-  assert.match(panelDeps, /display: \(\) => components\.store\.providers\('panels', settings\.components\)\[0\],/);
+  assert.match(panelDeps, /display: \(\) => components\.store\.servingId\('panels', settings\.components\),/);
   // 句柄复制用适配文件里的 kernel32 调用；保留期用真的计时(返回取消函数)；面板目录变了推给组件进程，出错的页面变了让组件列表重发
   assert.match(panelDeps, /\n    openProcess, duplicate, closeHandle,\n/);
   assert.match(main, /import \{ closeHandle, createPanelWindow, duplicate, openProcess \} from '\.\/panel-window\.ts';/);

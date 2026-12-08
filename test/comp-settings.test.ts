@@ -4,7 +4,7 @@ import { applyPatch, parsePatch, sortByOrder } from '../src/main/components/sett
 import type { ComponentPatch, ComponentSettings } from '../src/shared/types.ts';
 import type { Manifest } from '../src/shared/manifest.ts';
 
-const EMPTY: ComponentSettings = { order: [], off: [], config: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
 test('改动收窄：合格的原样通过，多余的字段丢掉；groups、market 的内容一起收窄', () => {
   const ok: ComponentPatch[] = [

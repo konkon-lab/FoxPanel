@@ -161,7 +161,11 @@ export class ComponentManager {
   // 重新扫描(开发文件夹只在开发者模式下读)，重新监视
   private rescan(): void {
     const s = this.deps.get();
+    const sole = this.store.sole(s);
     this.store.scan(s.devMode ? s.dev : [], this.yarn.dependencies());
+    // 装上了同名的提供者：原来唯一的那个记成选用的
+    const kept = this.store.kept(sole, s);
+    if (kept !== s) this.deps.save(kept);
     this.unwatch();
     if (!s.devMode) return;
     for (const dir of s.dev) {
@@ -233,9 +237,9 @@ export class ComponentManager {
     this.commit(patch, owner === null ? s : openDependencies(s, owner, this.store.loaded));
   }
 
-  // 保存一个改动得到的设置并发布
+  // 保存一个改动得到的设置并发布；改动让一个服务名在用的提供者从一个变成几个时，原来那个记成选用的
   private commit(patch: ComponentPatch, s: ComponentSettings): void {
-    this.deps.save(s);
+    this.deps.save(this.store.kept(this.store.sole(this.deps.get()), s));
     // 开发者模式的开关决定读不读开发文件夹；别的改动不影响磁盘上要读哪些组件
     if (patch.kind === 'devMode') this.rescan();
     this.publish();
@@ -285,7 +289,7 @@ export class ComponentManager {
   private forget(id: string): void {
     this.secrets.removeAll(id);
     this.storage.removeAll(id);
-    this.deps.save(withoutComponent(this.deps.get(), id, this.store.all));
+    this.deps.save(withoutComponent(this.deps.get(), id));
     this.publish();
     this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }

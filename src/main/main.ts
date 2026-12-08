@@ -154,7 +154,7 @@ function pushLook(): void {
 // 面板页面：只有生效的显示方所在的进程能开；页面登记成面板页面，带上它的计划里的组件 id 和远程服务
 function newPanels(): PanelPages {
   return new PanelPages({
-    display: () => components.store.providers('panels', settings.components)[0],
+    display: () => components.store.servingId('panels', settings.components),
     createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, uiLocale()), events),
     adopt: (page, plan) => senders.addPanel(page, plan.id, planIds(plan), plan.remotes),
     dropped: page => {
@@ -179,6 +179,7 @@ function newPanels(): PanelPages {
 function newRelay(): ServiceRelay {
   return new ServiceRelay({
     providers: name => components.store.providers(name, settings.components),
+    serving: name => components.store.servingId(name, settings.components),
     changed: () => components.hostChanged(),
     senders,
     toPage: (id, name, state, provider) => {
