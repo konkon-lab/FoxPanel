@@ -29,7 +29,8 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "license": "MIT",
   "provides": ["full-keys"],
   "requires": ["keys"],
-  "layout": "layout.json"
+  "data": "layout.json",
+  "renderer": "keys"
 }
 ```
 
@@ -48,9 +49,10 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `window` | | 主窗口入口(ES 模块)，哪个类别都能写：登记主窗口的页面、给主窗口组件提供服务、往主窗口的插槽放内容(仪表盘卡片、组件详情里的一节) |
 | `main` | | 主进程入口(ES 模块，跑在组件进程里) |
 | `process` | | `main` 跑在哪个组件进程：`"own"` = 自己一个进程，不和别的组件共用；别的名字(小写字母、数字和 `-`)= 写了同一个名字的组件共用一个进程，互相能 `inject` 对方的服务对象；没写 = 共用的那个进程。要和 `main` 一起写(见 [组件进程](component-process.md)) |
-| `layout` | | 布局 JSON |
+| `data` | | 没有页面代码的部件的数据(JSON 文件)，交给 `renderer` 写的服务来画；要和 `renderer` 一起写，不和 `page` 一起写。键盘布局的布局 JSON 写在这里 |
+| `renderer` | | 画 `data` 的服务名，要是清单 `requires` 里写了的；面板页面等这个服务，调它的 `mount(部件的上下文, 数据)`。预装的按键渲染是 `keys` |
 | `skin` | | 皮肤 css |
-| `ime` | | 语言(格式由输入法组件校验，不合格的语言在它的日志里报出并跳过) |
+| `contributes` | | 给服务的数据：`{ "<服务名>": 数据 }`，键是服务名(小写字母、数字和 `-`)。核心只转交，数据的格式由提供那个服务的组件校验。写在这里的服务名和 `requires` 里的一样算必需的：没有在用的组件提供时这个组件不加载。`lang` 组件必须写，语言的数据写在 `keyboard` 下(见「语言」；不合格的语言在输入法组件的日志里报出并跳过) |
 | `config` | | 设置，Schema 声明(见下)，组件页按它生成表单 |
 | `enabled` | | `false` = 装上时先关着(比如要先填 API Key 的)，默认 `true` |
 | `repository` `bugs` | | 存储库、问题反馈的网址(http / https)，组件详情里显示成按钮 |
@@ -69,17 +71,18 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `panel` | 面板：一块 VR 里的网页面，入口是面板的根组件 | `panel` | 多个；各有各的页面 |
 | `candidates` | 候选栏 | `page` | 一个，也可以都不用 |
 | `textfield` | 输入框 | `page` | 一个，也可以都不用 |
-| `layout` | 键盘布局 | `page` 或 `layout`，`provides` | 多个；键区显示当前语言用的那个 |
+| `layout` | 键盘布局 | `page`，或 `data` 加 `renderer`；`provides` | 多个；键区显示当前语言用的那个 |
 | `sidepage` | 侧栏页 | `page` | 多个，可排序 |
 | `sidebutton` | 侧栏按钮 | `page` | 多个，可排序 |
 | `skin` | 皮肤 | `skin` | 一个，也可以都不用 |
-| `lang` | 语言 | `ime` | 多个，可排序；可以全关(全关时直接打字母) |
+| `lang` | 语言 | `contributes` | 多个，可排序；可以全关(全关时直接打字母) |
 | `window` | 主窗口页面：侧栏入口和一整页(见 [主窗口](main-window.md)) | `window` | 多个，按顺序排 |
 | `service` | 服务：给声明 `requires` 的组件用。可以只有设置，在设置项上写 `expose` 交给使用方(比如阿里云的 API Key 和地址、DeepSeek 的 API Key)；也可以带代码，用 `ctx.provide` 提供服务对象：`main` 在组件进程(如 OSC、用量)，`page` 在用到它的面板页面(如按键渲染)，`window` 在主窗口 | `provides` | 多个 |
 
 - `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 是部件类别：类别名就是插槽名，挂进清单 `panel.slots` 里写了这个名字的面板。一个插槽名在几块在用的面板里都写了时，这类部件只装进组件顺序最前的那一块。
-- 只有布局 JSON(没有 `page`)的布局组件由按键渲染组件来画，清单要写 `"requires": ["keys"]`。
-- **布局和语言**：布局组件在 `provides` 里写一个布局名，说的是它是哪一类键盘——预装的 D68 是全键盘 `full-keys`，预装的九宫格键盘是 `t9-keys`。语言组件在 `requires` 里写它用的那一类；外接输入引擎的组件(清单 `provides` 里有 `keyboard-engine`)也一样，它给的语言都用那一类。布局可以同时开几个：键区显示当前语言要的那个，切语言时跟着换；同一个名字有几个布局在用时，取组件顺序最前的(想换一个全键盘，就把它排到前面，或者关掉别的)。语言要的布局名没有在用的布局提供时，这种语言不算在用、不出现在语言列表里；`requires` 里一个布局名都没写的语言不加载，输入法在运行日志里记一行错误。
+- 没有页面代码的部件在清单里写 `data`(数据文件)和 `renderer`(画它的服务名，`requires` 里也要写)。只有布局 JSON 的布局组件由按键渲染组件来画：`"data": "layout.json"`、`"renderer": "keys"`、`"requires": ["keys"]`。校验报的错：`data 和 renderer 要一起写`；`data 是没有页面代码的部件的数据，不和 page 一起写`；`renderer 要是清单 requires 里写了的服务名`；`layout 组件要有 page 入口或 data 数据文件`。
+- `contributes` 里写了的服务名和 `requires` 一样算必需的：组件列表的「必需服务」一栏、主窗口打开组件时连带打开的依赖都按两处合起来算。键不是服务名、或整个不是对象时报 `contributes 要是 { 服务名: 数据 }`；`lang` 组件没写时报 `lang 组件要有 contributes`。
+- **布局和语言**：布局组件在 `provides` 里写一个布局名，说的是它是哪一类键盘——预装的 D68 是全键盘 `full-keys`，预装的九宫格键盘是 `t9-keys`。语言组件在 `requires` 里写它用的那一类；外接输入引擎的组件(清单 `provides` 里有 `keyboard-engine`)也一样，它给的语言都用那一类。布局可以同时开几个：键区显示当前语言要的那个，切语言时跟着换；同一个名字有几个布局在用时，取组件顺序最前的(想换一个全键盘，就把它排到前面，或者关掉别的)。语言要的布局名没有在用的布局提供时，这种语言不算在用、不出现在语言列表里；语言的数据写在 `contributes` 的 `keyboard` 下，提供 `keyboard` 的输入法组件关着时语言组件同样不算在用；`requires` 里一个布局名都没写的语言不加载，输入法在运行日志里记一行错误。
 - 把面板显示出来的显示方是 `service` 组件：`provides` 里写 `panels`，见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)。
 
 ### 面板
@@ -263,7 +266,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `repeat` | 按住连发 |
 | `spacer` | 空位，只占宽度 |
 
-布局组件也可以不用布局文件：清单写 `page`、不写 `layout`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: ["keyboard"]`)，键的大小、颜色、分页都自己定；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板跟着变窄变宽。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: ["t9-keys"]`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
+布局组件也可以不用布局文件：清单写 `page`、不写 `data` 和 `renderer`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: ["keyboard"]`)，键的大小、颜色、分页都自己定；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板跟着变窄变宽。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: ["t9-keys"]`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
 
 ## 皮肤
 
@@ -299,21 +302,23 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "author": "yanuo",
   "license": "LGPL-3.0-only",
   "requires": ["full-keys"],
-  "ime": {
-    "short": "鹤",
-    "lang": "zh-Hans",
-    "schema": "xiaohe",
-    "modes": [
-      { "id": "simplified", "key": "简", "switches": { "zh_simp_s2t": false }, "label": { "zh-Hans": "简体", "en": "Simplified" } },
-      { "id": "traditional", "key": "繁", "switches": { "zh_simp_s2t": true }, "lang": "zh-Hant", "label": { "zh-Hans": "繁体", "en": "Traditional" } }
-    ]
+  "contributes": {
+    "keyboard": {
+      "short": "鹤",
+      "lang": "zh-Hans",
+      "schema": "xiaohe",
+      "modes": [
+        { "id": "simplified", "key": "简", "switches": { "zh_simp_s2t": false }, "label": { "zh-Hans": "简体", "en": "Simplified" } },
+        { "id": "traditional", "key": "繁", "switches": { "zh_simp_s2t": true }, "lang": "zh-Hant", "label": { "zh-Hans": "繁体", "en": "Traditional" } }
+      ]
+    }
   }
 }
 ```
 
-清单的 `requires` 里写这种语言用的键盘布局的名字(全键盘是 `full-keys`)，见上面「布局和语言」。rime 方案文件放组件包的 `rime/` 文件夹(可以有子文件夹，如 `lua/`)。方案可以用内置词库(四叶草拼音、OpenCC 等)，只带方案文件。
+语言的数据写在清单 `contributes` 的 `keyboard` 下，交给提供 `keyboard` 服务的输入法组件；输入法组件把清单 `contributes` 里有 `keyboard` 的组件当语言组件。清单的 `requires` 里写这种语言用的键盘布局的名字(全键盘是 `full-keys`)，见上面「布局和语言」。rime 方案文件放组件包的 `rime/` 文件夹(可以有子文件夹，如 `lua/`)。方案可以用内置词库(四叶草拼音、OpenCC 等)，只带方案文件。
 
-`ime` 的字段：
+`contributes.keyboard` 的字段：
 
 | 字段 | 说明 |
 |---|---|

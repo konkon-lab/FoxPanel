@@ -7,15 +7,17 @@
   "author": "yanuo",
   "license": "MIT",
   "requires": ["full-keys"],
-  "ime": {
-    "short": "ロ",
-    "lang": "ja",
-    "schema": "jaroomaji",
-    "enter": "rime",
-    "modes": [
-      { "id": "kanji", "key": "漢", "label": { "zh-Hans": "汉字", "zh-Hant": "漢字", "ja": "漢字変換", "en": "Kanji", "ko": "한자 변환" } },
-      { "id": "hiragana", "key": "あ", "output": "composition", "label": { "zh-Hans": "平假名", "zh-Hant": "平假名", "ja": "ひらがな", "en": "Hiragana", "ko": "히라가나" } },
-      { "id": "katakana", "key": "ア", "output": "katakana", "label": { "zh-Hans": "片假名", "zh-Hant": "片假名", "ja": "カタカナ", "en": "Katakana", "ko": "가타카나" } }
-    ]
+  "contributes": {
+    "keyboard": {
+      "short": "ロ",
+      "lang": "ja",
+      "schema": "jaroomaji",
+      "enter": "rime",
+      "modes": [
+        { "id": "kanji", "key": "漢", "label": { "zh-Hans": "汉字", "zh-Hant": "漢字", "ja": "漢字変換", "en": "Kanji", "ko": "한자 변환" } },
+        { "id": "hiragana", "key": "あ", "output": "composition", "label": { "zh-Hans": "平假名", "zh-Hant": "平假名", "ja": "ひらがな", "en": "Hiragana", "ko": "히라가나" } },
+        { "id": "katakana", "key": "ア", "output": "katakana", "label": { "zh-Hans": "片假名", "zh-Hant": "片假名", "ja": "カタカナ", "en": "Katakana", "ko": "가타카나" } }
+      ]
+    }
   }
 }

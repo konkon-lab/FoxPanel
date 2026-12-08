@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isComponentId, parseManifest, PART_KINDS, SINGLE_KINDS, type ComponentKind, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { isComponentId, needsOf, parseManifest, PART_KINDS, SINGLE_KINDS, type ComponentKind, type Manifest, type SettingDef } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
@@ -20,7 +20,7 @@ export interface Installed {
   extra?: true;          // 只在这次运行加载的(见 ComponentStoreDeps.extra)
   npm?: string;          // npm 包：包名
   workspace?: true;      // 直接读的构建产物(见 ComponentStoreDeps.workspace)
-  layout?: unknown;      // 读好的布局 JSON(格式由按键渲染校验)
+  data?: unknown;        // 读好的数据文件(清单的 data；格式由画它的服务校验)
 }
 
 // 一个 secret 设置项：设置的 key 和它在 SecretStore 里的位置
@@ -164,7 +164,7 @@ export class ComponentStore {
     return parseManifest(raw);
   }
 
-  // 读一个组件：清单 + 布局 JSON(只要是 JSON)；不合格或文件夹读不了时返回错误
+  // 读一个组件：清单 + 清单 data 指的数据文件(只要是 JSON)；不合格或文件夹读不了时返回错误
   static load(dir: string, dev: boolean): { ok: true; item: Installed } | { ok: false; errors: string[] } {
     const r = ComponentStore.read(dir);
     if (!r.ok) return r;
@@ -175,14 +175,14 @@ export class ComponentStore {
       return { ok: false, errors: [`读不了组件文件夹：${errorText(e)}`] };
     }
     const item: Installed = { dir, manifest: r.manifest, dev, code };
-    if (r.manifest.layout) {
+    if (r.manifest.data) {
       let raw: unknown;
       try {
-        raw = JSON.parse(fs.readFileSync(path.join(dir, r.manifest.layout), 'utf8'));
+        raw = JSON.parse(fs.readFileSync(path.join(dir, r.manifest.data), 'utf8'));
       } catch (e) {
-        return { ok: false, errors: [`读不了 ${r.manifest.layout}：${errorText(e)}`] };
+        return { ok: false, errors: [`读不了 ${r.manifest.data}：${errorText(e)}`] };
       }
-      item.layout = raw;
+      item.data = raw;
     }
     return { ok: true, item };
   }
@@ -248,7 +248,7 @@ export class ComponentStore {
     });
     for (;;) {
       const provided = new Set(list.flatMap(c => c.manifest.provides ?? []));
-      const kept = list.filter(c => (c.manifest.requires ?? []).every(x => provided.has(x)));
+      const kept = list.filter(c => needsOf(c.manifest).every(x => provided.has(x)));
       if (kept.length === list.length) return kept;
       list = kept;
     }
@@ -305,7 +305,7 @@ export class ComponentStore {
 
   // 一个组件要用的服务：服务名、提供它的组件 id、它是否生效着；active = 在用的组件
   private services(m: Manifest, s: ComponentSettings, active: readonly Installed[]): { name: string; id: string | null; on: boolean }[] {
-    return (m.requires ?? []).map(name => {
+    return needsOf(m).map(name => {
       const p = this.provider(name, s, active);
       return { name, id: p?.manifest.id ?? null, on: p !== null && this.serving(name, s, active) === p };
     });
@@ -386,7 +386,7 @@ export class ComponentStore {
   // 这些组件要用的服务，沿提供者的 requires 逐层取，其中有页面入口的提供者，按组件顺序。
   // 每个服务名取生效的提供者
   private pageServices(users: readonly Installed[], active: readonly Installed[], s: ComponentSettings): CodeComponent[] {
-    const names = users.flatMap(c => c.manifest.requires ?? []);
+    const names = users.flatMap(c => needsOf(c.manifest));
     const seen = new Set<string>();
     const found = new Set<Installed>();
     for (let name = names.shift(); name !== undefined; name = names.shift()) {
@@ -395,7 +395,7 @@ export class ComponentStore {
       const p = this.serving(name, s, active);
       if (!p) continue;
       found.add(p);
-      names.push(...p.manifest.requires ?? []);
+      names.push(...needsOf(p.manifest));
     }
     const picks = this.picksIn(s, active);
     return active.flatMap(c => (found.has(c) && c.manifest.page !== undefined ? [codeEntry(c, c.manifest.page, s, picks)] : []));
@@ -414,7 +414,7 @@ export class ComponentStore {
   }
 
   // 各块面板的页面要加载的东西，按组件顺序。根 = 清单的 panel.page；各插槽的部件 = 开着的、类别等于插槽名的部件组件
-  // (有页面入口的，或只有布局 JSON 的键盘布局)，一个插槽名只归组件顺序最前的那块面板，别的面板的这个插槽是空的
+  // (有页面入口的，或只有数据、交给一个服务来画的)，一个插槽名只归组件顺序最前的那块面板，别的面板的这个插槽是空的
   panelPlans(s: ComponentSettings): PanelPlan[] {
     const active = this.active(s);
     const picks = this.picksIn(s, active);
@@ -435,9 +435,9 @@ export class ComponentStore {
             users.push(x);
             return [codeEntry(x, x.manifest.page, s, picks)];
           }
-          if (x.layout === undefined) return [];
+          if (x.data === undefined || x.manifest.renderer === undefined) return [];
           users.push(x);
-          return [{ ...pageEntry(x.manifest, s, picks), ...(x.manifest.icon ? { icon: componentUrl(x.manifest.id, x.manifest.icon) } : {}), layout: x.layout }];
+          return [{ ...pageEntry(x.manifest, s, picks), ...(x.manifest.icon ? { icon: componentUrl(x.manifest.id, x.manifest.icon) } : {}), data: x.data, renderer: x.manifest.renderer }];
         });
       }
       const services = this.pageServices(users, active, s);

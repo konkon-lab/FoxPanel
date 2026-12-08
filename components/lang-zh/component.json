@@ -7,13 +7,15 @@
   "author": "yanuo",
   "license": "MIT",
   "requires": ["full-keys"],
-  "ime": {
-    "short": "拼",
-    "lang": "zh-Hans",
-    "schema": "clover",
-    "modes": [
-      { "id": "simplified", "switches": { "zh_simp_s2t": false }, "label": { "zh-Hans": "简体", "zh-Hant": "簡體", "ja": "簡体", "en": "Simplified", "ko": "간체" } },
-      { "id": "traditional", "switches": { "zh_simp_s2t": true }, "lang": "zh-Hant", "label": { "zh-Hans": "繁体", "zh-Hant": "繁體", "ja": "繁体", "en": "Traditional", "ko": "번체" } }
-    ]
+  "contributes": {
+    "keyboard": {
+      "short": "拼",
+      "lang": "zh-Hans",
+      "schema": "clover",
+      "modes": [
+        { "id": "simplified", "switches": { "zh_simp_s2t": false }, "label": { "zh-Hans": "简体", "zh-Hant": "簡體", "ja": "簡体", "en": "Simplified", "ko": "간체" } },
+        { "id": "traditional", "switches": { "zh_simp_s2t": true }, "lang": "zh-Hant", "label": { "zh-Hans": "繁体", "zh-Hant": "繁體", "ja": "繁体", "en": "Traditional", "ko": "번체" } }
+      ]
+    }
   }
 }

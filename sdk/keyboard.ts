@@ -31,7 +31,7 @@ export interface PackFace {
   keycaps?: Record<string, readonly [string, string?]>;   // 字母键上印的字 [平时, Shift]
 }
 
-// 清单 ime 字段的内容
+// 语言组件清单里 contributes.keyboard 的内容
 export interface ImeDef extends PackFace {
   engine: 'rime' | 'hangul';  // hangul = 内置韩文拼字
   schema: string;             // rime 方案；hangul 为空

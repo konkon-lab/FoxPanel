@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultConfig, isComponentKind, SINGLE_KINDS, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { defaultConfig, isComponentKind, needsOf, SINGLE_KINDS, type Manifest, type SettingDef } from '../../shared/manifest.ts';
 import { DEFAULT_MARKET, type ComponentGroup, type ComponentPatch, type ComponentSettings, type MarketSettings } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import type { Installed } from './store.ts';
@@ -162,7 +162,7 @@ export function openDependencies(s: ComponentSettings, id: string, all: readonly
     if (seen.has(c.manifest.id)) return;
     seen.add(c.manifest.id);
     if (!c.extra) closed.delete(c.manifest.id);
-    for (const name of c.manifest.requires ?? []) {
+    for (const name of needsOf(c.manifest)) {
       const providers = all.filter(x => x.manifest.provides?.includes(name));
       const chosen = providers.find(x => x.manifest.id === s.chosen[name]);
       const p = chosen ?? (providers.some(isOpen) ? providers.find(isOpen) : providers.length === 1 ? providers[0] : undefined);

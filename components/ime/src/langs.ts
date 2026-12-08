@@ -16,7 +16,7 @@ export interface LangDirs {
 export interface LangComponent {
   dir: string;
   manifest: Manifest;
-  ime: ImeDef;      // 校验过的 ime 字段
+  ime: ImeDef;      // 校验过的 contributes.keyboard
 }
 
 // 用户目录里程序自己写的文件
@@ -58,13 +58,13 @@ export class LangFiles {
     this.reserved = new Set([...reserved, ...RESERVED].map(f => f.toLowerCase()));
   }
 
-  // 已装的语言组件对上 rime 用户目录：ime 字段不对、文件检查不过的跳过并记日志，其余的文件同步进去，方案写进 schema_list。
+  // 已装的语言组件对上 rime 用户目录：contributes.keyboard 不对、文件检查不过的跳过并记日志，其余的文件同步进去，方案写进 schema_list。
   // 返回能用的输入语言(用哪个键盘布局由调用方按在用的布局组件定)，和用户目录有没有变(变了要重新部署)
   apply(installed: readonly { dir: string; manifest: Manifest }[], log: MainContext['log']): { packs: Lang[]; changed: boolean } {
     const skip = (id: string, e: unknown): void => log(`${id} skipped: ${errorText(e)}`, 'error');
     const parsed = installed.flatMap(({ dir, manifest }): LangComponent[] => {
       try {
-        return [{ dir, manifest, ime: parseIme(manifest.ime, manifest.name) }];
+        return [{ dir, manifest, ime: parseIme(manifest.contributes?.['keyboard'], manifest.name) }];
       } catch (e) {
         skip(manifest.id, e);
         return [];

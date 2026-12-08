@@ -23,7 +23,7 @@ test('当前语言：没选过、不在开着的里时用第一个，一个都�
   assert.equal(modeOf(ja, { [ja.id]: 'hangul' }).id, 'kanji');
 });
 
-test('ime 字段：缺省值、模式和键帽、韩文不要方案、用到的方案', () => {
+test('contributes.keyboard：缺省值、模式和键帽、韩文不要方案、用到的方案', () => {
   const p = parseIme({
     schema: 'jyut6ping3', lang: 'yue',
     modes: [{ id: 'trad', label: { 'zh-Hant': '繁體', en: 'Traditional' }, switches: { simplification: false } }, { id: 'jp', label: 'jp', schema: 'jyutping_jp' }],
@@ -41,7 +41,7 @@ test('ime 字段：缺省值、模式和键帽、韩文不要方案、用到的�
   assert.deepEqual(schemasOf(ko), []);
 });
 
-test('ime 字段：组件名有几种语言时 short 取简体中文(没有取第一个)的第一个字，默认模式的名字跟着组件名', () => {
+test('contributes.keyboard：组件名有几种语言时 short 取简体中文(没有取第一个)的第一个字，默认模式的名字跟着组件名', () => {
   const zh = parseIme({ schema: 's' }, { 'zh-Hans': '粤语', en: 'Cantonese' });
   assert.equal(zh.short, '粤');
   assert.deepEqual(zh.modes, [{ id: 'default', label: { 'zh-Hans': '粤语', en: 'Cantonese' } }]);
@@ -50,7 +50,7 @@ test('ime 字段：组件名有几种语言时 short 取简体中文(没有取�
   assert.deepEqual(ru.modes, [{ id: 'default', label: { en: 'Russian' } }]);
 });
 
-test('ime 字段：hangul 引擎没写 keycaps 时键帽印两套式字母，写了用写的', () => {
+test('contributes.keyboard：hangul 引擎没写 keycaps 时键帽印两套式字母，写了用写的', () => {
   const ko = parseIme({ engine: 'hangul' }, '두벌식');
   const caps = ko.keycaps ?? {};
   assert.equal(Object.keys(caps).join(''), 'qwertyuiopasdfghjklzxcvbnm');
@@ -65,10 +65,10 @@ test('ime 字段：hangul 引擎没写 keycaps 时键帽印两套式字母，写
   // 预装的韩文语言组件靠这个默认值
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'lang-ko', 'component.json'), 'utf8')));
   assert.ok(r.ok);
-  assert.deepEqual(parseIme(r.manifest.ime, r.manifest.name).keycaps, caps);
+  assert.deepEqual(parseIme(r.manifest.contributes?.['keyboard'], r.manifest.name).keycaps, caps);
 });
 
-test('ime 字段：不对的地方报出原因', () => {
+test('contributes.keyboard：不对的地方报出原因；lang 组件没写 contributes 时清单不合格', () => {
   const bad = (raw: unknown, re: RegExp): void => assert.throws(() => parseIme(raw, 'x'), re);
   bad({}, /schema/);
   bad({ schema: 'a b' }, /方案名/);
@@ -78,10 +78,10 @@ test('ime 字段：不对的地方报出原因', () => {
   bad({ schema: 's', modes: [{ id: 'm', label: 'a', output: 'x' }] }, /output/);
   bad({ schema: 's', keycaps: { A: ['a'] } }, /keycaps/);
   const r = parseManifest({ id: 'a.b', kind: 'lang', name: 'x', version: '1.0.0', author: 'a', license: 'MIT' });
-  assert.ok(!r.ok && r.errors.some(e => e.includes('ime')));
+  assert.ok(!r.ok && r.errors.includes('lang 组件要有 contributes'));
 });
 
-// 在临时目录里做一个语言组件；ime = 清单里的 ime 字段
+// 在临时目录里做一个语言组件；ime = 清单里的 contributes.keyboard
 function lang(root: string, id: string, schema: string, files: Record<string, string>, ime: object = { schema }): { dir: string; manifest: Manifest; ime: ImeDef } {
   const dir = path.join(root, id);
   for (const [f, text] of Object.entries(files)) {
@@ -89,7 +89,7 @@ function lang(root: string, id: string, schema: string, files: Record<string, st
     fs.writeFileSync(path.join(dir, 'rime', f), text);
   }
   fs.mkdirSync(dir, { recursive: true });
-  const r = parseManifest({ id, kind: 'lang', name: id, version: '1.0.0', author: 'a', license: 'MIT', ime });
+  const r = parseManifest({ id, kind: 'lang', name: id, version: '1.0.0', author: 'a', license: 'MIT', contributes: { keyboard: ime } });
   assert.ok(r.ok);
   return { dir, manifest: r.manifest, ime: parseIme({ schema }, id) };
 }
@@ -134,7 +134,7 @@ test('语言文件：装上的进用户目录，schema_list 跟着变，卸掉�
   }
 });
 
-test('语言文件：apply 跳过 ime 不对、缺方案的组件并记日志，其余的同步进用户目录；没变化时返回没变', () => {
+test('语言文件：apply 跳过 contributes.keyboard 不对、缺方案的组件并记日志，其余的同步进用户目录；没变化时返回没变', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-lang-'));
   try {
     const dirs = langDirs(root);

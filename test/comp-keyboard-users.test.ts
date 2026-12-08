@@ -10,8 +10,8 @@ import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const IME = 'yanuo.ime';
 
-// 上下文上的 kb(ctx.kb、inject 里的 'kb')和 keyboard(ctx.keyboard)
-const ROOT_KEYBOARD = /\.kb\b|\.keyboard\b|'kb'/;
+// 上下文上的 kb(ctx.kb、inject 里的 'kb')和 keyboard(ctx.keyboard)；清单的 contributes.keyboard 是给服务的数据，不算
+const ROOT_KEYBOARD = /\.kb\b|(?<!\bcontributes)\.keyboard\b|'kb'/;
 // 用远程服务 keyboard
 const REMOTE_KEYBOARD = /\.use\(\s*'keyboard'\s*\)/;
 // 提供远程服务 keyboard

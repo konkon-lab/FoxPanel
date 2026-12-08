@@ -1,5 +1,5 @@
 <!-- 键区渲染器：按布局 JSON 画键，宽度按 u 计(1u = 键距 − 间隙)，所有键同色；1u 按最宽一行和行数在插槽里放得下的最大值算。
-     语言包带键帽时字母键中间印它的字，左上角拉丁字母，右上角 Shift 的字；语言键按开着的语言包数：两种时印「甲/乙」(当前的加深)，多于两种时印当前的简称，只有一种时不能按；按下交给按键渲染服务(ctx.keys.langKey：换语言或开语言面板)；模式键印各模式的字(当前的加深)，按一下换下一个模式，只有一种模式时不能按。
+     语言包带键帽时字母键中间印它的字，左上角拉丁字母，右上角 Shift 的字；语言键按开着的语言包数：两种时印「甲/乙」(当前的加深)，多于两种时印当前的简称，只有一种时不能按；按下交给属性 langKey(按键渲染服务的 langKey：换语言或开语言面板)；模式键印各模式的字(当前的加深)，按一下换下一个模式，只有一种模式时不能按。
      text 键直接插入文字(两个都是字母时跟字母一样受 Caps 影响)；Shift 按一次管一个字，450 毫秒内连按两次锁定(箭头变实心)；Caps 只影响字母；repeat 的键按住连发 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -10,7 +10,7 @@ import { TEXT } from './words.ts';
 import KbIcon from '../../_shared/Icon.vue';
 import { ui } from './ui.ts';
 
-const props = defineProps<{ layout: LayoutDef }>();
+const props = defineProps<{ layout: LayoutDef; langKey: (key: HTMLElement) => void }>();
 const ctx = useCtx();
 const kb = ctx.kb.state;
 const pack = computed(() => ctx.kb.pack);
@@ -125,7 +125,7 @@ function release(): void {
 function down(k: KeyDef, key: EventTarget | null): void {
   release();
   if (k.fn === 'lang') {
-    if (key instanceof HTMLElement) ctx.keys.langKey(key);
+    if (key instanceof HTMLElement) props.langKey(key);
     return;
   }
   press(k);

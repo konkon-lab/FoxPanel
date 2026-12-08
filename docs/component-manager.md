@@ -49,7 +49,7 @@
 扫描(`ComponentStore.scan`)：
 
 - `components/` 下名字以 `.` 开头的、`node_modules`、不是文件夹的都跳过；其余每个文件夹读 `component.json`，文件夹名要和清单的 id 一致。
-- 清单里写了 `layout` 的，把布局文件按 JSON 读进来(内容由按键渲染组件检查)。
+- 清单里写了 `data` 的，把数据文件按 JSON 读进来(内容由清单 `renderer` 写的那个服务检查，布局 JSON 是按键渲染组件)。
 - 开发文件夹只在开发者模式开着时读。
 - 不合格的记进「无法加载」列表(`BrokenComponent`：文件夹、名字、错误、是不是开发文件夹)，并写一行错误日志。
 
@@ -126,13 +126,13 @@
 
 1. 不在 `off` 里的组件，按 `order` 排。
 2. 只能开一个的类别(`candidates`、`textfield`、`skin`)只留排在最前的一个。
-3. 清单写了 `requires` 的，每个服务名都要有留下来的组件在 `provides` 里声明，否则这个组件不算开着。第 3 步反复做到没有组件再被去掉：提供者自己因为缺服务被去掉时，要它的组件也去掉(关掉输入法组件时，要 `keyboard` 的按键渲染不算开着，要 `keys` 的布局也不算)。清单的 `uses` 不参与。
+3. 必需的服务名是清单 `requires` 里的加上 `contributes` 的键(`src/shared/manifest.ts` 的 `needsOf`)，每个都要有留下来的组件在 `provides` 里声明，否则这个组件不算开着。第 3 步反复做到没有组件再被去掉：提供者自己因为缺服务被去掉时，要它的组件也去掉(关掉输入法组件时，要 `keyboard` 的按键渲染不算开着，要 `keys` 的布局也不算，在 `contributes` 里给 `keyboard` 写了数据的语言组件也不算)。清单的 `uses` 不参与。
 
 各运行环境拿到的列表：
 
 | 运行环境 | 取哪些组件 | 每个组件给什么 |
 |---|---|---|
-| 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是类别等于这个名字的部件组件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton`；有 `page` 入口的，或没有 `page` 但有布局 JSON 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者(`window` 组件不算) | 每个组件 `id`、`kind`、`name`、`icon`、`config`，加上入口地址 `url` 或布局内容 `layout`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
+| 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是类别等于这个名字的部件组件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton`；有 `page` 入口的，或没有 `page` 但清单写了 `data` 和 `renderer` 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者(`window` 组件不算) | 每个组件 `id`、`kind`、`name`、`icon`、`config`，加上入口地址 `url`，或数据文件的内容 `data` 和画它的服务名 `renderer`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
 | 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(自己的设置，含 secret)、`exposed`(清单 `requires` 的服务交出的设置) |
 | 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的，不分类别 | `id`、`kind`、`name`、`config`、`url`；计划里另有 `remotes` |
 | 主窗口 | 清单的 `window` 入口 | `id`、`kind`、`name`、`config`、`url` |
@@ -171,7 +171,7 @@
 
 **连带打开依赖**(`settings.ts` 的 `dependencyOwner`、`openDependencies`)。只有主窗口经 `components:set` 发来的这四种改动连带，并且只在那个组件自己开着时：`on` 打开、`use` 选用、`choose` 选用成提供者之后它是开着的；`configs` 保存 `provider` 设置项时它关着就只记选用记录，之后在主窗口打开它时再连带。改动归并之后，在同一次保存里把依赖里关着的组件打开：
 
-- 一个组件的依赖 = 清单 `requires` 里每个服务名的提供者，加上它每个 `provider` 设置项的服务选用的组件(选用记录里的)；这些组件的依赖也算，逐层往下。
+- 一个组件的依赖 = 清单 `requires` 和 `contributes` 里每个服务名的提供者，加上它每个 `provider` 设置项的服务选用的组件(选用记录里的)；这些组件的依赖也算，逐层往下。
 - `requires` 的一个名字有选用记录时，提供者取选用的那个；没有记录时，有开着的提供者就不打开别的，一个都没开而装着的恰好一个时打开它，装着不止一个时一个都不打开。名字没有提供者时不动。
 - 只在这次运行加载的组件(开发用的显示方，见「发布改动」)算开着的提供者，它的开关不动。
 - 只开不关：关掉一个组件、换了选中的组件时，连带打开过的组件都留着开。
@@ -217,7 +217,7 @@
 | `dev` / `npm` | 来自开发文件夹 / 来自 npm 包(包名) |
 | `config` | 设置值，已补默认值 |
 | `secrets` / `secretHints` | 各 secret 是否已设置 / 预览 |
-| `requires` | 要用的每个服务：服务名、提供它的组件 id(生效的提供者；没有生效的时依次取选用记录里的、开着的、装着的，按组件顺序)、它是否生效着 |
+| `requires` | 要用的每个服务(清单 `requires` 里的和 `contributes` 里写了的)：服务名、提供它的组件 id(生效的提供者；没有生效的时依次取选用记录里的、开着的、装着的，按组件顺序)、它是否生效着 |
 | `error` | 主进程代码加载出错的原因；没有时是它的面板页面出错的原因(加载失败、页面的进程退出) |
 | `picks` | 选用的组件，清单里每个 `provider` 设置项一条：服务名、选用的组件 id(这一项的值，是空字符串时为 `null`)、它是否开着(同 `active`) |
 | `standby` | 待命的远程服务名：这个组件登记了、没生效，这个名字有别的登记在生效，并且有组件进程或页面用 `use` 订阅着这个名字(取自远程服务的通道 `ServiceRelay.standby`，详情里标成待命)。生效的提供者没登记上时别的登记不算待命；只被 `every` 用的名字(`output`、`synthesizer`、`recognizer`、`translator`)没有待命 |
@@ -232,7 +232,7 @@
 ### 装 zip
 
 1. `components:pick`：选一个 `.zip`，用 Windows 自带的 `tar.exe` 解到 `components/.staging/`。
-2. `component.json` 要在最外层，或在唯一的子文件夹里。校验清单；`page`、`media`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`layout` 指向的文件要是 JSON。
+2. `component.json` 要在最外层，或在唯一的子文件夹里。校验清单；`page`、`media`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`data` 指向的文件要是 JSON。
 3. 返回预览(`ComponentPreview`)：清单、是否带代码、已装的同 id 文件夹组件的版本。不合格时返回错误并清掉 `.staging`。
 4. `components:install`：参数为 `true` 时删掉同 id 的旧文件夹，把解开的内容复制成 `components/<id>/`；为 `false` 时放弃。两种情况都清掉 `.staging`。
 

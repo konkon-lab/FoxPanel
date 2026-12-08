@@ -1,4 +1,4 @@
-// 输入语言：语言组件(kind: lang)清单里 ime 字段的校验，当前语言和模式，用到的 rime 方案。
+// 输入语言：语言组件清单里给 keyboard 服务的数据(contributes.keyboard)的校验，当前语言和模式，用到的 rime 方案。
 
 import type { ImeDef, ImePack, Labels, PackMode, Text, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
@@ -70,23 +70,23 @@ function schemaId(s: string): string {
   return s;
 }
 
-// 检查清单的 ime 字段(方案文件在不在由 langs.ts 查)；name = 组件名，用来补 short 和默认模式。不对时抛出带原因的 Error
+// 检查清单的 contributes.keyboard(方案文件在不在由 langs.ts 查)；name = 组件名，用来补 short 和默认模式。不对时抛出带原因的 Error
 export function parseIme(raw: unknown, name: Text): ImeDef {
-  const at = 'ime.';
-  if (!isObject(raw)) throw new Error('ime 要是对象');
+  const at = 'contributes.keyboard.';
+  if (!isObject(raw)) throw new Error('contributes.keyboard 要是对象');
   const engine = opt(raw, 'engine', at) ?? 'rime';
-  if (engine !== 'rime' && engine !== 'hangul') throw new Error('ime.engine 只能是 rime 或 hangul');
+  if (engine !== 'rime' && engine !== 'hangul') throw new Error('contributes.keyboard.engine 只能是 rime 或 hangul');
   const schema = engine === 'rime' ? schemaId(str(raw, 'schema', at)) : '';
   const short = (opt(raw, 'short', at) ?? [...nameOf(name)][0] ?? '').trim();
-  if (!short || [...short].length > 4) throw new Error('ime.short 要有 1–4 个字');
+  if (!short || [...short].length > 4) throw new Error('contributes.keyboard.short 要有 1–4 个字');
   const modesRaw = raw['modes'] ?? [];
-  if (!Array.isArray(modesRaw)) throw new Error('ime.modes 要是列表');
+  if (!Array.isArray(modesRaw)) throw new Error('contributes.keyboard.modes 要是列表');
   const modes = modesRaw.map((m: unknown, i) => parseMode(m, i));
-  if (new Set(modes.map(m => m.id)).size !== modes.length) throw new Error('ime.modes 里有重复的 id');
+  if (new Set(modes.map(m => m.id)).size !== modes.length) throw new Error('contributes.keyboard.modes 里有重复的 id');
   const enter = opt(raw, 'enter', at) ?? 'raw';
-  if (enter !== 'raw' && enter !== 'rime') throw new Error('ime.enter 只能是 raw 或 rime');
+  if (enter !== 'raw' && enter !== 'rime') throw new Error('contributes.keyboard.enter 只能是 raw 或 rime');
   const latin = raw['latin'] ?? false;
-  if (typeof latin !== 'boolean') throw new Error('ime.latin 要是 true / false');
+  if (typeof latin !== 'boolean') throw new Error('contributes.keyboard.latin 要是 true / false');
   const def: ImeDef = {
     short, schema, enter, latin, engine, lang: opt(raw, 'lang', at) ?? 'und',
     modes: modes.length ? modes : [{ id: 'default', label: name }],
@@ -97,7 +97,7 @@ export function parseIme(raw: unknown, name: Text): ImeDef {
 }
 
 function parseMode(m: unknown, i: number): PackMode {
-  const at = `ime.modes 第 ${i + 1} 个`;
+  const at = `contributes.keyboard.modes 第 ${i + 1} 个`;
   if (!isObject(m)) throw new Error(`${at}不是对象`);
   const id = str(m, 'id', at);
   if (!MODE_ID.test(id)) throw new Error(`${at}的 id 不对`);
@@ -142,11 +142,11 @@ function parseLabels(l: unknown, at: string): Labels {
 }
 
 function parseKeycaps(k: unknown): Record<string, readonly [string, string?]> {
-  if (!isObject(k)) throw new Error('ime.keycaps 要是 字母: [平时, Shift]');
+  if (!isObject(k)) throw new Error('contributes.keyboard.keycaps 要是 字母: [平时, Shift]');
   const out: Record<string, readonly [string, string?]> = {};
   for (const [letter, v] of Object.entries(k)) {
     const ok = /^[a-z]$/.test(letter) && Array.isArray(v) && v.length >= 1 && v.length <= 2 && v.every(x => typeof x === 'string' && x);
-    if (!ok) throw new Error(`ime.keycaps 的 ${letter} 不对`);
+    if (!ok) throw new Error(`contributes.keyboard.keycaps 的 ${letter} 不对`);
     const [a, b] = v as string[];
     out[letter] = b ? [a!, b] : [a!];
   }
