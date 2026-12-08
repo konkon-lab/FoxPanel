@@ -36,11 +36,11 @@ function manifestIn(dir: string): Manifest {
 const entries = (file: string): string[] => execFileSync(TAR, ['-tf', file], { encoding: 'utf8' })
   .split(/\r?\n/).map(line => line.trim().replace(/\/$/, '')).filter(Boolean);
 
-test('示例组件：清单都合格，写到的入口、图标、皮肤、布局文件都在，各有说明和许可证', () => {
+test('示例组件：清单都合格，写到的入口、图标、皮肤、数据文件都在，各有说明和许可证', () => {
   assert.deepEqual(folders.map(d => path.basename(d)).sort(), ['layout-ru', 'output-discord', 'panel-clock', 'panel-wrist', 'skin-warm']);
   for (const dir of folders) {
     const m = manifestIn(dir);
-    for (const file of [m.page, m.panel?.page, m.window, m.main, m.icon, m.skin, m.layout, 'README.md', 'LICENSE']) {
+    for (const file of [m.page, m.panel?.page, m.window, m.main, m.icon, m.skin, m.data, 'README.md', 'LICENSE']) {
       if (file !== undefined) assert.ok(fs.existsSync(path.join(dir, file)), `${m.id} 没有 ${file}`);
     }
   }

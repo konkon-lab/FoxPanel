@@ -33,7 +33,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给显示方)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证、页面渲染用哪块显卡。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts`、`graphics.ts` |
 | 公共底座 | 每个运行环境的 Cordis 根上下文和宿主服务；运行环境之间的总线、组件数据、远程服务的通道；应用信息和主进程组件的通用请求(开关一个组件、剪贴板)；运行日志的内存缓冲和分发；界面语言和面板外观；共享库；崩溃转储 | `src/main/relay.ts`、`app.ts`、`page-bus.ts`、`logs.ts`、`src/shared/component-services.ts` |
 
-核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OpenVR、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是语音合成、语音输入、翻译三个组件各定的远程服务(约定在 `sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)；远程服务的状态和参数、布局 JSON、清单的 `ime` 字段这些内容核心只转交，格式由对应的组件校验。
+核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OpenVR、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是语音合成、语音输入、翻译三个组件各定的远程服务(约定在 `sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)；远程服务的状态和参数、清单 `data` 指的数据文件(布局 JSON)、清单 `contributes` 里给各服务的数据这些内容核心只转交，格式由对应的组件校验。
 
 其余都是组件。预装组件源码放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`。它们各是一个 npm 包(`@konkon-lab/foxpanel-component-<文件夹名>`)，安装包里带一份，启动时装进数据文件夹的组件项目，之后和从市场装的包一样能关、能卸载、能在依赖管理页单独换版本(见 [组件管理](component-manager.md#预装组件))。
 
@@ -70,7 +70,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 | 形式 | 清单字段 | 内容 | 怎么生效 |
 |---|---|---|---|
-| 纯数据 | `layout`、`skin`、`ime` | 布局 JSON、皮肤 css、语言(模式、rime 方案和词库) | 不运行代码：布局 JSON 交给按键渲染，皮肤 css 由面板页面加载，语言交给输入法组件 |
+| 纯数据 | `data` 加 `renderer`、`skin`、`contributes` | 没有页面代码的部件的数据(布局 JSON)、皮肤 css、给服务的数据(语言：模式、rime 方案和词库) | 不运行代码：`data` 的数据交给 `renderer` 写的服务画(布局 JSON 交给按键渲染)，皮肤 css 由面板页面加载，`contributes` 里的数据交给提供那个服务的组件(语言交给输入法组件) |
 | 页面代码 | `panel.page`、`page`、`media`、`window` | ES 模块，默认导出 Cordis 插件 | 跑在面板页面、媒体页面或主窗口里(浏览器环境) |
 | 主进程代码 | `main` | ES 模块，默认导出 Cordis 插件 | 跑在组件进程里(Node，完整权限) |
 
@@ -78,7 +78,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 | 运行环境 | 加载 |
 |---|---|
-| 面板页面(每块面板一页) | 这块面板的根组件(`panel.page`)；清单 `panel.slots` 里各插槽的部件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 组件的 `page`，没有 `page` 的布局组件的布局 JSON)；它们要用的服务组件的 `page`；在用的皮肤的 css |
+| 面板页面(每块面板一页) | 这块面板的根组件(`panel.page`)；清单 `panel.slots` 里各插槽的部件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 组件的 `page`，没有 `page` 的部件是清单 `data` 的数据和画它的服务名 `renderer`)；它们要用的服务组件的 `page`；在用的皮肤的 css |
 | 媒体页面 | 清单写了 `media` 入口的组件的那份代码，不分类别 |
 | 组件进程 | 有 `main` 的组件，不分类别 |
 | 主窗口 | 清单写了 `window` 入口的组件的那份代码，不分类别 |
@@ -201,7 +201,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 
 | 服务 | 提供者 | 在哪里 | 谁在用 |
 |---|---|---|---|
-| `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `requires: ["keys"]`，宿主把它包成等 `keys` 的插件) |
+| `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `renderer: "keys"`、`requires: ["keys"]`，宿主把它包成等 `keys` 的插件、把数据交给 `keys.mount`) |
 | `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的取组件顺序最前的 | 预装的拼音、英文、日文、韩文、小鹤双拼五种语言和 Windows 输入法组件(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
 | `t9-keys` | `yanuo.layout-t9` | 没有服务对象：布局名(九宫格)。页面代码自己画键 | 预装的九宫格拼音(`requires`) |
 | `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮(`requires`，在页面里 `inject: ['kb']`)；语音输入(`uses`，在组件进程里 `ctx.relay.use('keyboard')`) |

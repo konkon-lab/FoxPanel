@@ -253,8 +253,8 @@ interface PageBase {
 // 页面(面板页面、媒体页面、主窗口)要加载的一个带入口的组件：url 是入口 fox://component/<id>/…
 export type CodeComponent = PageBase & { url: string };
 
-// 面板页面要加载的一个组件：带入口的，或只有布局 JSON 的键盘布局(格式由按键渲染校验)
-export type PageComponent = CodeComponent | (PageBase & { layout: unknown });
+// 面板页面要加载的一个组件：带入口的，或没有页面代码的部件(data 是它的数据，交给 renderer 这个服务来画)
+export type PageComponent = CodeComponent | (PageBase & { data: unknown; renderer: string });
 
 // 面板目录的一项：开着的组件声明的一块面板(面板 id 就是组件 id)
 export interface PanelInfo {

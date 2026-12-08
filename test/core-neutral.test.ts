@@ -70,7 +70,7 @@ test('键盘的约定：@konkon-lab/foxpanel-sdk 把 sdk/keyboard.ts 导出的�
   assert.deepEqual(exported, [...names].sort());
 });
 
-test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，没有部署提示和缺件提示的文字；没有 src/keyboard 这个目录', () => {
+test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，不出现 keys、kb，没有部署提示和缺件提示的文字；没有页面代码的部件交给清单 renderer 写的服务画；没有 src/keyboard 这个目录', () => {
   const dir = path.join(ROOT, 'src', 'panel');
   const files = fs.readdirSync(dir);
   assert.deepEqual([...files].sort(), ['click.ts', 'drag-scroll.ts', 'main.ts', 'media.html', 'media.ts', 'panel.html', 'parts.ts', 'relay.ts', 'services.ts', 'style.css']);
@@ -78,6 +78,8 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
   for (const name of files) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
     assert.doesNotMatch(text, /'keyboard'|\.ready\b|darkMode|deploying|uiLang|\.kb\b|kb-theme|sidebuttons/, name);
+    // 宿主里没有按键渲染和键盘这两个服务的名字
+    assert.doesNotMatch(text, /['"`](?:keys|kb)['"`]|\bctx\.keys\b|\bkb\b/, name);
     // 宿主没有按界面语言分的文案表
     assert.doesNotMatch(text, /'zh-Hant'\s*:|\bja\s*:\s*[{'"]/, name);
   }
@@ -86,6 +88,12 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
   assert.match(host, /const plan = await fox\.plan\(\);/);
   assert.match(host, /Object\.assign\(look, await fox\.look\(\)\);/);
   assert.match(host, /el\.classList\.toggle\('dark', look\.dark\);/);
+  // 没有页面代码的部件：只等计划里 renderer 写的那一个服务，把数据交给它的 mount；服务没有 mount 时抛出
+  assert.match(host, /'data' in c \? dataPlugin\(c\.id, c\.renderer, c\.data\) : undefined/);
+  const plugin = /function dataPlugin\([\s\S]*?\n\}\n/.exec(host)?.[0] ?? assert.fail('main.ts 里没有 dataPlugin');
+  assert.match(plugin, /inject: \[renderer\],/);
+  assert.match(plugin, /if \(typeof mount !== 'function'\) throw new Error\(`service "\$\{renderer\}" cannot render data`\);/);
+  assert.match(plugin, /ctx\.effect\(\(\) => mount\.call\(service, ctx, data\)\);/);
   // 根元素和弹层的类名
   const html = fs.readFileSync(path.join(dir, 'panel.html'), 'utf8');
   assert.match(html, /<div id="root" class="fox-panel fox-theme"><\/div>\s*<div id="overlay" class="fox-theme"><\/div>/);

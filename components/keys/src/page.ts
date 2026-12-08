@@ -13,12 +13,12 @@ import LangPicker from './LangPicker.vue';
 
 const PICKER_GAP_PX = 8;   // 语言面板底边到语言键上沿的距离(像素)
 
-// 在布局组件的上下文里画键区，返回卸载函数
-function mount(ctx: PageContext, raw: unknown): () => void {
+// 把键区画进布局组件 part 的插槽，返回卸载函数；键区里的键盘状态、文案取自本组件的上下文 own，langKey 是语言键按下时做的事
+function mount(own: PageContext, langKey: (key: HTMLElement) => void, part: PageContext, raw: unknown): () => void {
   const r = parseLayout(raw);
   if (!r.ok) {
-    ctx.log(`layout is invalid: ${r.errors.join('; ')}`, 'error');
-    return ctx.slot.mount(el => {
+    part.log(`layout is invalid: ${r.errors.join('; ')}`, 'error');
+    return part.slot.mount(el => {
       const p = document.createElement('p');
       p.className = 'fox-notice';
       p.textContent = r.errors[0] ?? '';
@@ -27,7 +27,7 @@ function mount(ctx: PageContext, raw: unknown): () => void {
     });
   }
   const layout = r.layout;
-  return ctx.slot.mount(el => mountVue(ctx, el, Keys, { layout }));
+  return part.slot.mount(el => mountVue(own, el, Keys, { layout, langKey }));
 }
 
 export default {
@@ -49,6 +49,6 @@ export default {
       pressed = key;
       ui.langOpen = action.open;
     };
-    ctx.provide('keys', { mount, langKey });
+    ctx.provide('keys', { mount: (part: PageContext, raw: unknown) => mount(ctx, langKey, part, raw), langKey });
   },
 };

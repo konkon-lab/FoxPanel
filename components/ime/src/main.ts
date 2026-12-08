@@ -239,7 +239,7 @@ export default {
     // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)变了才跟上，别的组件的开关和顺序不管
     let infoSig = '';
     const useInfo = (next: AppInfo): void => {
-      const langs = next.components.filter(c => c.kind === 'lang');
+      const langs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
       const installed = langs.map(c => ({ dir: c.dir, manifest: c.manifest }));
       const active = langs.filter(c => c.active).map(c => c.id);
       const offers = next.components.filter(c => c.kind === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.manifest.provides ?? [] }));

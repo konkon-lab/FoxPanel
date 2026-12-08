@@ -79,7 +79,7 @@ hello-skin/
 .fox-theme.dark { --panel: #0b1220; --key: #1e293b; --accent: #60a5fa; }
 ```
 
-加载后在组件页打开它的详情，点「选用」。键盘布局(`layout.json`)、语言(rime 方案)也都是这样不写代码的，格式见 components.md。
+加载后在组件页打开它的详情，点「选用」。键盘布局(清单写 `data` 和 `renderer`，数据是 `layout.json`)、语言(清单写 `contributes`，带 rime 方案)也都是这样不写代码的，格式见 components.md。
 
 ## 二、写一块面板
 

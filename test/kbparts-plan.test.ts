@@ -39,7 +39,7 @@ function manifestIn(dir: string): Manifest {
 // 预装组件：id → 源码文件夹
 const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, path.join(PRE, id.split('.')[1] ?? id)] as const));
 
-// 把预装组件的清单(和布局 JSON)放进一个临时的组件目录，扫描出来
+// 把预装组件的清单(和清单 data 写的数据文件)放进一个临时的组件目录，扫描出来
 function install(t: { after(fn: () => void): void }): ComponentStore {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-parts-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -47,8 +47,8 @@ function install(t: { after(fn: () => void): void }): ComponentStore {
     const dest = path.join(root, 'installed', id);
     fs.mkdirSync(dest, { recursive: true });
     fs.copyFileSync(path.join(src, 'component.json'), path.join(dest, 'component.json'));
-    const layout = manifestIn(src).layout;
-    if (layout) fs.copyFileSync(path.join(src, layout), path.join(dest, layout));
+    const data = manifestIn(src).data;
+    if (data) fs.copyFileSync(path.join(src, data), path.join(dest, data));
   }
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: PRE, log: () => undefined });
   store.scan([]);
@@ -89,13 +89,13 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   }
 });
 
-test('键盘面板里的组件：只有布局 JSON 的布局经按键渲染用 kb，清单要 keys，keys 要 keyboard', () => {
+test('键盘面板里的组件：没有页面代码的布局把数据交给按键渲染画(renderer 是 keys)，清单要 keys，keys 要 keyboard', () => {
   const layouts = [...preinstalled.values(), ...fs.readdirSync(path.join(ROOT, 'examples')).map(n => path.join(ROOT, 'examples', n))]
     .filter(dir => fs.existsSync(path.join(dir, 'component.json')))
     .map(manifestIn)
     .filter(m => m.kind === 'layout' && !m.page);
   assert.ok(layouts.length > 0);
-  for (const m of layouts) assert.ok(m.requires?.includes('keys'), m.id);
+  for (const m of layouts) assert.deepEqual([m.data, m.renderer, m.requires?.includes('keys')], ['layout.json', 'keys', true], m.id);
   const keys = [...preinstalled.values()].map(manifestIn).filter(m => m.provides?.includes('keys'));
   assert.deepEqual(keys.map(m => m.requires), [['keyboard']]);
 });
@@ -124,11 +124,13 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
     sidepage: ['yanuo.side-quick', 'yanuo.side-numpad', 'yanuo.side-symbols', 'yanuo.side-phrases'],
     sidebutton: ['yanuo.button-paste', 'yanuo.button-theme'],
   });
-  // 部件的类别就是插槽名；预装的 D68 只有布局 JSON，别的部件(九宫格键盘自己画键)都有入口
+  // 部件的类别就是插槽名；预装的 D68 没有页面代码，带着数据、由 keys 画，别的部件(九宫格键盘自己画键)都有入口
   for (const [slot, list] of Object.entries(plan.parts)) {
     for (const c of list) {
       assert.equal(c.kind, slot, c.id);
-      assert.equal('layout' in c, c.id === 'yanuo.layout-d68', c.id);
+      assert.equal('data' in c, c.id === 'yanuo.layout-d68', c.id);
+      assert.equal('url' in c, c.id !== 'yanuo.layout-d68', c.id);
+      if ('data' in c) assert.equal(c.renderer, 'keys');
     }
   }
   assert.deepEqual(plan.services.map(c => c.id), ['yanuo.keys', IME]);

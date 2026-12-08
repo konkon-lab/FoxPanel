@@ -33,7 +33,7 @@
 |---|---|
 | `id`、`size` | 面板 id；这一页这一刻的宽高(CSS 像素)：清单 `panel` 里写的，或页面自己改成的(页面重载时照旧) |
 | `root` | 根组件：清单的 `panel.page`，铺满整页 |
-| `parts` | 插槽名 → 这个插槽里的部件，按组件顺序。插槽名来自清单的 `panel.slots`；部件是在用的、类别等于插槽名的组件(有 `page` 入口的，或只有布局 JSON 的布局组件) |
+| `parts` | 插槽名 → 这个插槽里的部件，按组件顺序。插槽名来自清单的 `panel.slots`；部件是在用的、类别等于插槽名的组件(有 `page` 入口的，或没有页面代码、清单写了 `data` 和 `renderer` 的部件，如只有布局 JSON 的布局组件) |
 | `services` | 根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者，按组件顺序 |
 | `remotes` | 这一页够得着的远程服务名：这一页各组件清单 `requires`、`uses` 写了的名字合在一起 |
 | `skin` | 在用的皮肤 css 地址；没有皮肤时为 `null` |
@@ -41,7 +41,7 @@
 | `focusable` | 桌面窗口能否取得键盘焦点。经典外壳设为 `false`，点键帽时焦点留在原来的窗口 |
 | `preview` | 页面显示在普通窗口里 |
 
-- 每个组件带 `id`、`kind`、`name`、`icon`(地址)、`config`(已补默认值，不含 secret)，和入口地址 `url`(`fox://component/<id>/<入口>?t=<入口文件的修改时间>`)或布局 JSON 的内容 `layout`。
+- 每个组件带 `id`、`kind`、`name`、`icon`(地址)、`config`(已补默认值，不含 secret)，和入口地址 `url`(`fox://component/<id>/<入口>?t=<入口文件的修改时间>`)或数据文件的内容 `data` 加画它的服务名 `renderer`。
 - 一个插槽名在几块在用的面板里都声明了时，这类部件只装进组件顺序最前的那一块，其余面板的这个插槽是空的。
 - 计划(整份 JSON)变了，核心让这一页重载；别的面板的页面不动。组件的开关、顺序、设置、皮肤都在计划里；入口和皮肤的地址带文件的修改时间，所以开发文件夹里保存入口文件或皮肤 css 之后，用到它的那块面板自己重载(入口 `import` 的别的文件、图标保存后不触发)。
 
@@ -65,7 +65,7 @@
 
 加载一个组件(`src/panel/services.ts` 的 `loadPlugin`)：从根上下文分出带 `id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel` 的子上下文，`import()` 入口取默认导出，`ctx.plugin(入口, config)`。入口没有默认导出、导入或启动出错时：取消它登记的总线监听，往运行日志记一行 `page load failed: …`，在它的元素里放 `.fox-notice.fox-failed`(「⚠ 组件名」)；别的组件照常加载。宿主自己没有别的文字。
 
-只有布局 JSON 的布局组件没有入口，宿主替它生成一个插件：`inject` 写 `keys`、`kb`、`overlay`、`i18n`，启动时调 `ctx.keys.mount(ctx, layout)`，由按键渲染服务来画(见下面「按键渲染」)。
+没有页面代码的部件(清单写了 `data` 和 `renderer`)没有入口，宿主替它生成一个插件：`inject` 只写清单 `renderer` 的那个服务名，启动时调这个服务的 `mount(部件的上下文, 数据)`，由它来画；服务没有 `mount` 时抛出 `service "<名>" cannot render data`，按加载出错处理。宿主不认识是哪个服务：只有布局 JSON 的布局组件写的是 `keys`，由按键渲染服务来画(见下面「按键渲染」)。
 
 两种等不到的情况各往运行日志记一行 warn(来源是那个组件，5 秒后查一次)：
 
@@ -161,7 +161,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | `components/textfield` | `textfield` | 输入框和清空、复制、语音输入、发送按钮 |
 | `components/keys` | `service` | 按键渲染：提供 `keys` 服务，按布局 JSON 画键区和语言面板 |
 | `components/ime`(页面部分) | `service` | 输入法组件在面板页面里的部分：提供 `kb` 服务，输入法没部署好时盖一层提示；不占插槽 |
-| `components/layout-d68` | `layout` | D68 布局，只有 `layout.json`(五行)，`requires: ["keys"]` |
+| `components/layout-d68` | `layout` | D68 布局，只有 `layout.json`(五行)，清单写 `data: "layout.json"`、`renderer: "keys"`、`requires: ["keys"]` |
 | `components/side-quick` | `sidepage` | 快捷设置 |
 | `components/side-numpad` | `sidepage` | 小键盘 |
 | `components/layout-t9` | `layout` | 九宫格键盘：没有布局文件，页面代码 `src/page.ts` 自己画键，`provides: ["t9-keys"]`，`requires: ["keyboard", "keys"]` |
@@ -241,7 +241,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 ### 按键渲染
 
-`components/keys` 是服务组件，页面代码提供 `keys` 服务，两个方法：`mount(ctx, layout)` 在调用它的布局组件的上下文里校验布局 JSON、画进那个组件的插槽，返回卸载函数；`langKey(key)` 是语言键按下时做的事(见下面的语言键)，`key` 是按下的那个键的元素。布局组件在清单里写 `requires: ["keys"]`，按键渲染没开时布局组件不生效，键区的位置显示「缺少键盘布局组件」。
+`components/keys` 是服务组件，页面代码提供 `keys` 服务，两个方法：`mount(part, raw)` 校验布局 JSON(`raw`)、画进部件 `part` 的插槽，返回卸载函数——键区用按键渲染组件自己的上下文画(键盘状态、文案)，部件的上下文只用它的 `slot` 和 `log`，语言键的处理经属性 `langKey` 传给键区组件 `Keys.vue`；`langKey(key)` 是语言键按下时做的事(见下面的语言键)，`key` 是按下的那个键的元素。只有布局 JSON 的布局组件在清单里写 `data`、`renderer: "keys"` 和 `requires: ["keys"]`，按键渲染没开时布局组件不生效，键区的位置显示「缺少键盘布局组件」。
 
 布局 JSON 的格式和限制见 [组件格式](components.md)，校验在 `components/keys/src/layout.ts`。不合格时往运行日志记 `layout is invalid: …`，插槽里显示第一条原因。
 

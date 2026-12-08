@@ -198,7 +198,7 @@ class Host {
     const dir = path.join(this.root, 'langs', id);
     fs.mkdirSync(path.join(dir, 'rime'), { recursive: true });
     for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, 'rime', name), text);
-    return { dir, manifest: manifestOf({ id, kind: 'lang', name: id, ime: imeField, ...(requires.length ? { requires } : {}) }) };
+    return { dir, manifest: manifestOf({ id, kind: 'lang', name: id, contributes: { keyboard: imeField }, ...(requires.length ? { requires } : {}) }) };
   }
 
   // 一份应用信息：installed = 已装的语言(按组件顺序)，active = 其中开着的(默认全开)；more 里的 components 是别的组件，排在语言后面，

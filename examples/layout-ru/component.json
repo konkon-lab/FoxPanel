@@ -21,5 +21,6 @@
   "requires": [
     "keys"
   ],
-  "layout": "layout.json"
+  "data": "layout.json",
+  "renderer": "keys"
 }

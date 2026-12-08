@@ -83,13 +83,21 @@ function failed(el: HTMLElement, c: PageComponent): void {
   markFailed(el, () => i18nService.text(c.name), { create: () => document.createElement('div'), follow: fn => { watchEffect(fn); } });
 }
 
-// 只有布局 JSON 的布局组件：等按键渲染服务(keys)，交给它画
-function layoutPlugin(id: string, layout: unknown): Plugin {
+// 画数据的服务：把一份数据画进部件的插槽，返回卸载函数
+interface Renderer {
+  mount(ctx: PageContext, data: unknown): () => void;
+}
+
+// 没有页面代码的部件：等清单写的 renderer 这个服务，把数据交给它画
+function dataPlugin(id: string, renderer: string, data: unknown): Plugin {
   return {
     name: id,
-    inject: ['keys', 'kb', 'overlay', 'i18n'],
+    inject: [renderer],
     apply(ctx: PageContext) {
-      ctx.effect(() => ctx.keys.mount(ctx, layout));
+      const service = (ctx as unknown as Record<string, Partial<Renderer> | undefined>)[renderer];
+      const mount = service?.mount;
+      if (typeof mount !== 'function') throw new Error(`service "${renderer}" cannot render data`);
+      ctx.effect(() => mount.call(service, ctx, data));
     },
   };
 }
@@ -156,7 +164,7 @@ async function start(plan: PanelPlan): Promise<void> {
   root.provide('overlay', overlayService);
   // 加载一个组件，el 是它的元素(ctx.slot)；失败时在 el 里放标记
   const load = (c: PageComponent, el: HTMLElement): Promise<void> => (
-    loadPlugin(root, c, { slot: slotService(el, preferred.get(el)), panel: panelService }, 'layout' in c ? layoutPlugin(c.id, c.layout) : undefined).catch(() => failed(el, c))
+    loadPlugin(root, c, { slot: slotService(el, preferred.get(el)), panel: panelService }, 'data' in c ? dataPlugin(c.id, c.renderer, c.data) : undefined).catch(() => failed(el, c))
   );
   // 服务组件的页面部分：不占插槽，排在根组件和部件前面加载(别的组件用 inject 等它们)
   for (const c of plan.services) void load(c, document.createElement('div'));

@@ -7,7 +7,7 @@ import { nextTick, reactive } from 'vue';
 import { parseIme, schemasOf } from '../components/ime/src/imepack.ts';
 import { parseManifest, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
 
-// 九宫格(components/lang-t9、components/layout-t9)：语言的 ime 字段和它带的 rime 文件；布局的清单和页面代码
+// 九宫格(components/lang-t9、components/layout-t9)：语言清单的 contributes.keyboard 和它带的 rime 文件；布局的清单和页面代码
 // (用假的元素和假的上下文跑：每个键发什么、数字页、语言键和模式键、退格连发、报给根组件的宽度、卸载)；页面的字母键和方案的字母分组对得上。
 
 const COMPONENTS = path.resolve(import.meta.dirname, '..', 'components');
@@ -227,7 +227,7 @@ const labels = (b: Board): string[] => b.main().map(k => k.children[0]?.textCont
 test('九宫格拼音的清单：lang 类别，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 过滤器都在', () => {
   const m = manifestIn(LANG);
   assert.deepEqual([m.id, m.kind, m.page, m.main], ['yanuo.lang-t9', 'lang', undefined, undefined]);
-  const ime = parseIme(m.ime, m.name);
+  const ime = parseIme(m.contributes?.['keyboard'], m.name);
   assert.deepEqual([ime.engine, ime.schema, ime.enter, ime.latin, ime.short, ime.lang], ['rime', SCHEMA, 'rime', false, '九', 'zh-Hans']);
   assert.deepEqual(ime.modes.map(mode => [mode.id, mode.key, mode.switches]), [
     ['simplified', '简', { zh_simp_s2t: false }],
@@ -241,9 +241,9 @@ test('九宫格拼音的清单：lang 类别，方案 t9_pinyin，回车交给�
   assert.ok(fs.existsSync(path.join(LANG, 'rime', 'lua', `${lua}.lua`)), lua);
 });
 
-test('九宫格键盘的清单：layout 类别，只有页面入口、没有布局文件，提供布局名 t9-keys，要 keyboard 和 keys 服务；插件要 kb、i18n 和 keys', async () => {
+test('九宫格键盘的清单：layout 类别，只有页面入口、没有数据文件，提供布局名 t9-keys，要 keyboard 和 keys 服务；插件要 kb、i18n 和 keys', async () => {
   const m = manifestIn(LAYOUT);
-  assert.deepEqual([m.id, m.kind, m.page, m.layout, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, ['t9-keys'], ['keyboard', 'keys']]);
+  assert.deepEqual([m.id, m.kind, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, ['t9-keys'], ['keyboard', 'keys']]);
   // 九宫格拼音依赖的就是它提供的布局名
   assert.deepEqual(manifestIn(LANG).requires, m.provides);
   assert.ok(fs.existsSync(PAGE));

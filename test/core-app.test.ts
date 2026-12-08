@@ -7,7 +7,7 @@ import type { Locale } from '../src/shared/types.ts';
 
 // 应用信息里的一个组件：清单是按最少的字段校验出来的，more 是另外写的字段(provides、requires、uses 等)
 function comp(id: string, kind: ComponentKind, more: Record<string, unknown> = {}, on = true, active = on): AppInfo['components'][number] {
-  const extra = kind === 'lang' ? { ime: {} } : kind === 'service' ? { main: 'main.js' } : kind === 'window' ? { window: 'window.js' } : { page: 'page.js' };
+  const extra = kind === 'lang' ? { contributes: { keyboard: {} } } : kind === 'service' ? { main: 'main.js' } : kind === 'window' ? { window: 'window.js' } : { page: 'page.js' };
   const r = parseManifest({ id, kind, name: { en: id }, version: '1.0.0', author: 'test', license: 'MIT', ...extra, ...more });
   assert.ok(r.ok, id);
   return { id, kind, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active };
@@ -76,9 +76,9 @@ test('应用信息：程序版本、是不是安装包里的程序、界面语�
   assert.deepEqual([info.version, info.packaged], ['1.2.3', true]);
   assert.equal(info.locale, 'zh-Hans');
   assert.deepEqual(info.components, r.state.components);
-  // 组件带着目录和清单：语言组件的 ime 字段原样在清单里
+  // 组件带着目录和清单：语言组件的 contributes 原样在清单里
   const lang = info.components.find(c => c.kind === 'lang');
-  assert.deepEqual([lang?.dir, lang?.manifest.ime, lang?.active], ['/components/a.zh', {}, true]);
+  assert.deepEqual([lang?.dir, lang?.manifest.contributes, lang?.active], ['/components/a.zh', { keyboard: {} }, true]);
 });
 
 test('应用信息：变了才推给组件进程，内容没变不推', () => {

@@ -34,7 +34,7 @@
 | `keys.ts` | 键位 → 字符(标准美式键盘的平时 / Shift 两个字符) |
 | `actions.ts` | 把收到的操作收窄成 `KeyboardAction` |
 | `settings.ts` | 键盘设置的默认值和校验 |
-| `imepack.ts` | 清单 `ime` 字段的校验，当前语言和模式 |
+| `imepack.ts` | 清单 `contributes.keyboard` 的校验，当前语言和模式 |
 | `langs.ts` | 语言组件的 rime 文件同步进用户目录 |
 | `client.ts`、`worker.ts`、`protocol.ts`、`rime.ts`、`koffi.ts` | rime 工作线程：调用端、线程入口、消息、librime 绑定 |
 | `hangul.ts`、`korean.ts`、`hanja.ts` | 韩文两套式拼字、韩文输入、韩文汉字词库 |
@@ -183,11 +183,11 @@ rime 有四个状态：没启动、部署中、能用、初始化失败。当前
 
 ## 语言组件
 
-语言是 `kind: lang` 的组件，清单的 `ime` 字段和 `rime/` 文件夹的写法见 [组件格式](components.md)。核心不看这些内容；输入法组件从应用信息(`ctx.app.info.components`)里读已装的语言组件(目录和清单)和在用的顺序。
+语言是 `kind: lang` 的组件，语言的数据写在清单 `contributes` 的 `keyboard` 下，它和 `rime/` 文件夹的写法见 [组件格式](components.md)。核心不看这些内容；输入法组件从应用信息(`ctx.app.info.components`)里读已装的语言组件(清单 `contributes` 里有 `keyboard` 的组件，不看类别；目录和清单)和在用的顺序。`contributes` 里的服务名算必需的，输入法组件关着时语言组件不算在用。
 
 已装的语言组件(开没开都算)有变时，`langs.ts` 把它们对上 rime 用户目录：
 
-1. 校验 `ime` 字段(`imepack.ts` 的 `parseIme`)，补上默认值：`short` 取名字的第一个字，`lang` 为 `und`，没写 `modes` 时是一个叫 `default` 的模式，`engine` 为 `hangul` 又没写 `keycaps` 时用两套式的键位。
+1. 校验清单的 `contributes.keyboard`(`imepack.ts` 的 `parseIme`)，补上默认值：`short` 取名字的第一个字，`lang` 为 `und`，没写 `modes` 时是一个叫 `default` 的模式，`engine` 为 `hangul` 又没写 `keycaps` 时用两套式的键位。
 2. 检查文件：用到的每个方案，`<方案>.schema.yaml` 要在组件的 `rime/` 或内置数据里；`rime/` 里的文件不能和程序自己的文件(上表四个，加 `default.yaml`、`installation.yaml`、`user.yaml`)、内置数据里的文件、别的语言的文件同名(不分大小写)；`rime/` 里不能有链接。
 3. 没通过的语言跳过，运行日志里记 `<id> skipped: 原因`。
 4. 通过的语言：`rime/` 里新的、内容变了的文件复制进用户目录，文件清单记进 `rime/lang-files.json`；清单里有、已装语言里没有的文件删掉，空出来的文件夹一起删。

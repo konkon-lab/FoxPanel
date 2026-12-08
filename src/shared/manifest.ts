@@ -49,14 +49,17 @@ export interface PanelDecl {
   slots: string[];            // 根组件有哪些插槽(名字)
 }
 
-// 必须有 page 入口的类别(layout 也可以用布局 JSON)
+// 必须有 page 入口的类别(layout 也可以只有 data)
 const NEEDS_PAGE: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'sidepage', 'sidebutton']);
 
 // 清单最外层认的字段
 const FIELDS: ReadonlySet<string> = new Set([
   'id', 'kind', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled',
-  'page', 'media', 'panel', 'window', 'main', 'process', 'layout', 'skin', 'ime', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
+  'page', 'media', 'panel', 'window', 'main', 'process', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
 ]);
+
+// 组件必需的服务名：清单 requires 里的，加上 contributes 里给了数据的
+export const needsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[] => [...new Set([...m.requires ?? [], ...Object.keys(m.contributes ?? {})])];
 
 export interface Manifest {
   id: string;
@@ -75,9 +78,10 @@ export interface Manifest {
   main?: string;                                  // 主进程入口
   process?: string;                               // main 跑在哪个进程：own = 自己一个进程；别的名字 = 写了同一个名字的组件共用一个进程；没写 = 共用的那个进程
   icon?: string;                                  // 图标(svg)，组件包内的相对路径
-  layout?: string;                                // 布局 JSON，组件包内的相对路径
+  data?: string;                                  // 没有页面代码的部件的数据(JSON)，组件包内的相对路径；由 renderer 这个服务来画
+  renderer?: string;                              // 画 data 的服务名(清单 requires 里有)
   skin?: string;                                  // 皮肤 css，组件包内的相对路径
-  ime?: unknown;                                  // 语言(格式由输入法组件校验)
+  contributes?: Record<string, unknown>;          // 给服务的数据：服务名 → 数据(格式由提供那个服务的组件校验)；这些服务名和 requires 一样算必需的
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
   enabled: boolean;                               // 装上时开着；false = 先关着，在组件页打开
@@ -112,7 +116,7 @@ export const isComponentId = (v: unknown): v is string => typeof v === 'string' 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const CURRENCY = /^[A-Z]{3}$/;   // 币种代码
 // 清单里写组件包内相对路径的字段
-const PATH_KEYS = ['page', 'media', 'window', 'main', 'icon', 'layout', 'skin'] as const;
+const PATH_KEYS = ['page', 'media', 'window', 'main', 'icon', 'data', 'skin'] as const;
 
 // 网页地址：只认 http / https
 export function isWebUrl(u: unknown): u is string {
@@ -287,9 +291,16 @@ export function parseManifest(raw: unknown): ManifestResult {
 
   // 各类别必须有的东西
   if (kind && NEEDS_PAGE.has(kind) && !has('page')) errors.push(`${kind} 组件要有 page 入口`);
-  if (kind === 'layout' && !has('page') && !has('layout')) errors.push('layout 组件要有 page 入口或 layout 布局文件');
+  if (kind === 'layout' && !has('page') && !has('data')) errors.push('layout 组件要有 page 入口或 data 数据文件');
   if (kind === 'skin' && !has('skin')) errors.push('skin 组件要有 skin 样式文件');
-  if (kind === 'lang' && !isObject(raw['ime'])) errors.push('lang 组件要有 ime 对象');
+  // 没有页面代码的部件：数据交给 requires 里的一个服务来画
+  const renderer = raw['renderer'];
+  if (has('data') !== has('renderer')) errors.push('data 和 renderer 要一起写');
+  else if (has('data') && has('page')) errors.push('data 是没有页面代码的部件的数据，不和 page 一起写');
+  else if (renderer !== undefined && !(isServiceName(renderer) && requires?.includes(renderer))) errors.push('renderer 要是清单 requires 里写了的服务名');
+  const contributes = raw['contributes'];
+  if (contributes !== undefined && !(isObject(contributes) && Object.keys(contributes).every(isServiceName))) errors.push('contributes 要是 { 服务名: 数据 }');
+  if (kind === 'lang' && contributes === undefined) errors.push('lang 组件要有 contributes');
   const panel = parsePanel(raw['panel'], kind, errors, has('page'));
 
   const { settings, sections } = parseConfig(raw['config'], errors);
@@ -313,9 +324,9 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (isServiceName(proc)) manifest.process = proc;
   if (paths.icon !== undefined) manifest.icon = paths.icon;
   if (panel) manifest.panel = panel;
-  if (paths.layout !== undefined) manifest.layout = paths.layout;
+  if (paths.data !== undefined && isServiceName(renderer)) Object.assign(manifest, { data: paths.data, renderer });
   if (paths.skin !== undefined) manifest.skin = paths.skin;
-  if (kind === 'lang') manifest.ime = raw['ime'];
+  if (isObject(contributes)) manifest.contributes = contributes;
   if (usage) manifest.usage = usage;
   if (dashboard) manifest.dashboard = dashboard;
   return { ok: true, manifest };

@@ -277,7 +277,7 @@ test('改动：选用单选类别、同类排序、设置值校验和夹紧', ()
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('数据组件：布局 JSON 读进来给有 layout 插槽的面板，不是 JSON 的列进 broken；皮肤地址；语言可以全关；皮肤可以都不用', () => {
+test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插槽的面板，不是 JSON 的列进 broken；皮肤地址；语言可以全关；皮肤可以都不用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   const data = (id: string, extra: Record<string, unknown>, files: Record<string, string> = {}): void => {
@@ -285,16 +285,22 @@ test('数据组件：布局 JSON 读进来给有 layout 插槽的面板，不是
     fs.writeFileSync(path.join(dir, id, 'component.json'), JSON.stringify({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', ...extra }));
     for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, id, f), text);
   };
-  data('t.ru', { kind: 'layout', provides: ['full-keys'], layout: 'layout.json' }, { 'layout.json': JSON.stringify({ rows: [[{ id: 'a', text: ['й', 'Й'] }]] }) });
-  data('t.bad', { kind: 'layout', provides: ['full-keys'], layout: 'layout.json' }, { 'layout.json': '{ rows: ' });
+  const keys = { kind: 'layout', provides: ['full-keys'], requires: ['keys'], data: 'layout.json', renderer: 'keys' };
+  data('t.ru', keys, { 'layout.json': JSON.stringify({ rows: [[{ id: 'a', text: ['й', 'Й'] }]] }) });
+  data('t.bad', keys, { 'layout.json': '{ rows: ' });
+  data('t.keys', { kind: 'service', provides: ['keys'] });
+  data('t.ime', { kind: 'service', provides: ['keyboard'] });
   data('t.skin', { kind: 'skin', skin: 'skin.css' }, { 'skin.css': '' });
-  data('t.zh', { kind: 'lang', ime: { schema: 'clover' } });
-  data('t.en', { kind: 'lang', ime: { schema: 'easy_en' } });
+  data('t.zh', { kind: 'lang', contributes: { keyboard: { schema: 'clover' } } });
+  data('t.en', { kind: 'lang', contributes: { keyboard: { schema: 'easy_en' } } });
   data('t.kb', { kind: 'panel', panel: { page: 'panel.js', width: 100, height: 100, slots: ['layout'] } }, { 'panel.js': '' });
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY };
-  assert.deepEqual(store.panelPlans(s)[0]?.parts, { layout: [{ id: 't.ru', kind: 'layout', name: 't.ru', config: {}, layout: { rows: [[{ id: 'a', text: ['й', 'Й'] }]] } }] });
+  assert.deepEqual(store.panelPlans(s)[0]?.parts, { layout: [{ id: 't.ru', kind: 'layout', name: 't.ru', config: {}, data: { rows: [[{ id: 'a', text: ['й', 'Й'] }]] }, renderer: 'keys' }] });
+  assert.deepEqual(store.all.find(c => c.manifest.id === 't.ru')?.data, { rows: [[{ id: 'a', text: ['й', 'Й'] }]] });
   assert.equal(store.broken[0]?.name, 't.bad');
+  // 画数据的服务没有在用的提供者：这个部件不算在用，不进面板
+  assert.deepEqual(store.panelPlans(applyPatch(s, { kind: 'on', id: 't.keys', on: false }, store.all))[0]?.parts, { layout: [] });
   assert.match(store.panelPlans(s)[0]?.skin ?? '', /^fox:\/\/component\/t\.skin\/skin\.css\?t=\d+$/);
   s = applyPatch(s, { kind: 'none', of: 'skin' }, store.all);
   assert.equal(store.panelPlans(s)[0]?.skin, null);
@@ -484,8 +490,10 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   component(dir, 'a.pan', { requires: ['panels'] });
   component(dir, 'a.vr', serviceOf('panels'));
   component(path.join(root, 'dev'), 'dev.display', serviceOf('panels', { requires: ['net'] }));
+  // 清单 contributes 里给了数据的服务
+  component(dir, 'a.zh', { kind: 'lang', page: undefined, contributes: { net: {} } });
   store.scan([]);
-  const order = ['a.user', 'a.cloud', 'b.cloud', 'a.net', 'a.synth', 'b.synth', 'a.key', 'a.voice', 'a.x', 'a.y', 'a.lone', 'a.pan', 'a.vr'];
+  const order = ['a.user', 'a.cloud', 'b.cloud', 'a.net', 'a.synth', 'b.synth', 'a.key', 'a.voice', 'a.x', 'a.y', 'a.lone', 'a.pan', 'a.vr', 'a.zh'];
   // 只有 id 开着、别的都关着时，打开它依赖的组件之后被打开的那些
   const opened = (id: string, chosen: ComponentSettings['chosen'] = {}, all = store.loaded): string[] => {
     const off = order.filter(x => x !== id);
@@ -510,6 +518,8 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   assert.deepEqual(opened('a.x'), ['a.y']);
   // 要的服务没有组件提供：没有要打开的
   assert.deepEqual(opened('a.lone'), []);
+  // contributes 里的服务名和 requires 里的一样算必需的
+  assert.deepEqual(opened('a.zh'), ['a.net']);
   // 这个组件自己关着、没装：设置原样返回
   const closed: ComponentSettings = { ...EMPTY, order, off: order, chosen: { synth: 'a.synth' } };
   assert.equal(openDependencies(closed, 'a.user', store.loaded), closed);
@@ -722,7 +732,7 @@ test('交出的设置：只给清单 requires 里的服务，uses 里的不给',
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('服务：提供者自己缺服务不算在用时，要它的组件也不算；必需服务一栏按提供者在不在用', () => {
+test('服务：提供者自己缺服务不算在用时，要它的组件也不算；清单 contributes 里的服务名一样算必需的；必需服务一栏按提供者在不在用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.ime', { kind: 'service', provides: ['keyboard'] });
@@ -732,12 +742,15 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   component(dir, 'a.extra', { kind: 'service', provides: ['d68-extra'], requires: ['keys', 'keyboard'] });
   component(dir, 'a.shell', { kind: 'panel', page: undefined, panel: { page: 'page.js', width: 100, height: 64, slots: ['layout', 'sidepage'] } });
   component(dir, 'a.self', { kind: 'service', provides: ['self'], requires: ['self'] });
+  component(dir, 'a.zh', { kind: 'lang', page: undefined, contributes: { keyboard: { short: '中' } }, requires: ['self'] });
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.d68', 'a.deep', 'a.extra', 'a.keys', 'a.ime', 'a.shell', 'a.self'] };
+  const s: ComponentSettings = { ...EMPTY, order: ['a.d68', 'a.deep', 'a.extra', 'a.keys', 'a.ime', 'a.shell', 'a.self', 'a.zh'] };
   const ids = (x: ComponentSettings): string[] => store.active(x).map(c => c.manifest.id);
   const needs = (x: ComponentSettings, id: string): unknown => store.rows(x, () => false).find(r => r.id === id)?.requires;
   assert.deepEqual(ids(s), s.order);
   assert.deepEqual(needs(s, 'a.d68'), [{ name: 'keys', id: 'a.keys', on: true }]);
+  // 必需服务一栏：requires 里的在前，contributes 里的跟在后面
+  assert.deepEqual(needs(s, 'a.zh'), [{ name: 'self', id: 'a.self', on: true }, { name: 'keyboard', id: 'a.ime', on: true }]);
 
   // 关掉最底下的提供者：一层层要它的都不算，和它无关的照常；面板还在，插槽里没有部件，也不带服务
   const off = { ...s, off: ['a.ime'] };
@@ -746,10 +759,12 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   assert.deepEqual(needs(off, 'a.keys'), [{ name: 'keyboard', id: 'a.ime', on: false }]);
   assert.deepEqual(needs(off, 'a.d68'), [{ name: 'keys', id: 'a.keys', on: false }]);
   assert.deepEqual(needs(off, 'a.deep'), [{ name: 'd68-extra', id: 'a.extra', on: false }]);
+  // contributes 里的服务没有在用的提供者：requires 的都有也不算在用
+  assert.deepEqual(needs(off, 'a.zh'), [{ name: 'self', id: 'a.self', on: true }, { name: 'keyboard', id: 'a.ime', on: false }]);
 
   // 中间一层关掉：下面的提供者还在用，上面要它的不算
   const mid = { ...s, off: ['a.keys'] };
-  assert.deepEqual(ids(mid), ['a.ime', 'a.shell', 'a.self']);
+  assert.deepEqual(ids(mid), ['a.ime', 'a.shell', 'a.self', 'a.zh']);
   assert.deepEqual(store.providers('keys', mid), []);
   assert.deepEqual(store.providers('keyboard', mid), ['a.ime']);
 
@@ -813,11 +828,12 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
   const dir = path.join(root, 'installed');
   component(dir, 'a.out', { kind: 'service', page: undefined, main: 'page.js', provides: ['output'], requires: ['cloud'] });
   component(dir, 'a.cloud', { kind: 'service', page: undefined, provides: ['cloud'] });
-  component(dir, 'a.zh', { kind: 'lang', page: undefined, ime: { short: '中' } });
+  component(dir, 'a.zh', { kind: 'lang', page: undefined, contributes: { keyboard: { short: '中' } } });
+  component(dir, 'a.ime', { kind: 'service', page: undefined, provides: ['keyboard'] });
   component(dir, 'a.skin', { kind: 'skin', page: undefined, skin: 'page.js' });
   component(dir, 'b.skin', { kind: 'skin', page: undefined, skin: 'page.js' });
   store.scan([]);
-  const s: ComponentSettings = { ...EMPTY, order: ['a.zh', 'a.out', 'b.skin', 'a.skin', 'a.cloud'], off: ['a.cloud'] };
+  const s: ComponentSettings = { ...EMPTY, order: ['a.zh', 'a.out', 'b.skin', 'a.skin', 'a.cloud', 'a.ime'], off: ['a.cloud'] };
   const list = store.appComponents(s);
   assert.deepEqual(list.map(c => [c.id, c.kind, c.on, c.active]), [
     ['a.zh', 'lang', true, true],
@@ -825,9 +841,10 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
     ['b.skin', 'skin', true, true],
     ['a.skin', 'skin', true, false],        // 只能开一个的类别里排在后面
     ['a.cloud', 'service', false, false],
+    ['a.ime', 'service', true, true],
   ]);
   const zh = list[0];
-  assert.deepEqual([zh?.dir, zh?.name, zh?.manifest.ime, zh?.manifest.id], [path.join(dir, 'a.zh'), 'a.zh', { short: '中' }, 'a.zh']);
+  assert.deepEqual([zh?.dir, zh?.name, zh?.manifest.contributes, zh?.manifest.id], [path.join(dir, 'a.zh'), 'a.zh', { keyboard: { short: '中' } }, 'a.zh']);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -938,34 +955,38 @@ test('面板的计划：根是 panel.page，地址带入口文件的修改时间
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺序；语言要的布局名没有在用的布局提供时，这种语言不算在用', () => {
+test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺序；语言要的布局名没有在用的布局提供、contributes 里的服务没有在用的提供者时，这种语言不算在用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   panelComponent(dir, 'a.kb', { slots: ['layout'] });
   component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'] });
   component(dir, 'a.wide', { kind: 'layout', provides: ['full-keys'] });
   component(dir, 'a.nine', { kind: 'layout', provides: ['t9-keys'] });
-  component(dir, 'a.zh', { kind: 'lang', page: undefined, ime: { schema: 'clover' }, requires: ['full-keys'] });
-  component(dir, 'a.t9', { kind: 'lang', page: undefined, ime: { schema: 't9' }, requires: ['t9-keys'] });
+  component(dir, 'a.ime', { kind: 'service', page: undefined, provides: ['keyboard'] });
+  component(dir, 'a.zh', { kind: 'lang', page: undefined, contributes: { keyboard: { schema: 'clover' } }, requires: ['full-keys'] });
+  component(dir, 'a.t9', { kind: 'lang', page: undefined, contributes: { keyboard: { schema: 't9' } }, requires: ['t9-keys'] });
   store.scan([]);
   const ids = (s: ComponentSettings): string[] => store.active(s).map(c => c.manifest.id);
   const parts = (s: ComponentSettings): string[] => (store.panelPlans(s)[0]?.parts['layout'] ?? []).map(c => c.id);
-  const all = { ...EMPTY, order: ['a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9'] };
-  assert.deepEqual([parts(all), ids(all)], [['a.nine', 'a.d68', 'a.wide'], ['a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9']]);
+  const all = { ...EMPTY, order: ['a.ime', 'a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9'] };
+  assert.deepEqual([parts(all), ids(all)], [['a.nine', 'a.d68', 'a.wide'], ['a.ime', 'a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9']]);
   // 九宫格的布局关了：依赖它的语言不算在用，别的不动
   const noNine = applyPatch(all, { kind: 'on', id: 'a.nine', on: false }, store.all);
-  assert.deepEqual([parts(noNine), ids(noNine)], [['a.d68', 'a.wide'], ['a.kb', 'a.d68', 'a.wide', 'a.zh']]);
+  assert.deepEqual([parts(noNine), ids(noNine)], [['a.d68', 'a.wide'], ['a.ime', 'a.kb', 'a.d68', 'a.wide', 'a.zh']]);
   // 全键盘的布局关掉一个还有一个：语言还在用；两个都关了才不算
   const oneFull = applyPatch(all, { kind: 'on', id: 'a.d68', on: false }, store.all);
-  assert.deepEqual(ids(oneFull), ['a.kb', 'a.nine', 'a.wide', 'a.zh', 'a.t9']);
+  assert.deepEqual(ids(oneFull), ['a.ime', 'a.kb', 'a.nine', 'a.wide', 'a.zh', 'a.t9']);
   const noFull = applyPatch(oneFull, { kind: 'on', id: 'a.wide', on: false }, store.all);
-  assert.deepEqual([parts(noFull), ids(noFull)], [['a.nine'], ['a.kb', 'a.nine', 'a.t9']]);
+  assert.deepEqual([parts(noFull), ids(noFull)], [['a.nine'], ['a.ime', 'a.kb', 'a.nine', 'a.t9']]);
+  // 语言给了数据的那个服务关了：布局都在，语言也不算在用
+  const noIme = applyPatch(all, { kind: 'on', id: 'a.ime', on: false }, store.all);
+  assert.deepEqual([parts(noIme), ids(noIme)], [['a.nine', 'a.d68', 'a.wide'], ['a.kb', 'a.nine', 'a.d68', 'a.wide']]);
   // 布局不是单选的类别：不能「选用」、不能「都不用」
   assert.throws(() => applyPatch(all, { kind: 'use', id: 'a.wide' }, store.all));
   assert.throws(() => applyPatch(all, { kind: 'none', of: 'layout' }, store.all));
 });
 
-test('面板的计划：各插槽里是开着的、类别等于插槽名的部件，按组件顺序；只有布局 JSON 的键盘布局带上 JSON；不是部件类别的插槽名不拉组件', () => {
+test('面板的计划：各插槽里是开着的、类别等于插槽名的部件，按组件顺序；没有页面代码的部件带上数据和画它的服务名；不是部件类别的插槽名不拉组件', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   panelComponent(dir, 'a.kb', { slots: ['candidates', 'sidepage', 'layout', 'service', 'wrist'] });
@@ -974,8 +995,9 @@ test('面板的计划：各插槽里是开着的、类别等于插槽名的部�
   component(dir, 'a.numpad', { icon: 'n.svg' });
   component(dir, 'a.off');
   component(dir, 'a.text', { kind: 'textfield' });
-  component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'], layout: 'layout.json', page: undefined });
+  component(dir, 'a.d68', { kind: 'layout', provides: ['full-keys'], requires: ['keys'], data: 'layout.json', renderer: 'keys', page: undefined });
   fs.writeFileSync(path.join(dir, 'a.d68', 'layout.json'), JSON.stringify({ rows: 5 }));
+  component(dir, 'a.keys', { kind: 'service', provides: ['keys'] });
   component(dir, 'a.svc', { kind: 'service', provides: ['wrist'] });
   for (const id of ['a.cand', 'a.quick', 'a.numpad']) touch(path.join(dir, id, 'page.js'), 1000);
   store.scan([]);
@@ -988,7 +1010,9 @@ test('面板的计划：各插槽里是开着的、类别等于插槽名的部�
     { id: 'a.numpad', kind: 'sidepage', name: 'a.numpad', icon: 'fox://component/a.numpad/n.svg', config: {}, url: 'fox://component/a.numpad/page.js?t=1000000' },
     { id: 'a.quick', kind: 'sidepage', name: 'a.quick', config: {}, url: 'fox://component/a.quick/page.js?t=1000000' },
   ]);
-  assert.deepEqual(plan?.parts['layout'], [{ id: 'a.d68', kind: 'layout', name: 'a.d68', config: {}, layout: { rows: 5 } }]);
+  assert.deepEqual(plan?.parts['layout'], [{ id: 'a.d68', kind: 'layout', name: 'a.d68', config: {}, data: { rows: 5 }, renderer: 'keys' }]);
+  // 画数据的服务的页面部分跟着进这一页
+  assert.deepEqual(plan?.services.map(c => c.id), ['a.keys']);
   // 输入框的类别没有对应的插槽：不进这块面板；服务组件不是部件
   assert.deepEqual([plan?.parts['service'], plan?.parts['wrist']], [[], []]);
   assert.ok(!JSON.stringify(plan).includes('a.text'));

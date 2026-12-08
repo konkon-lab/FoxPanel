@@ -217,7 +217,7 @@ test('指点事件的收窄：种类不认识、坐标不是有限的数、滚�
 
 test('一页加载的组件 id：根组件、各插槽的部件、服务，重复的只算一次', () => {
   const part = (id: string): PanelPlan['root'] => ({ id, kind: 'sidepage', name: id, config: {}, url: `fox://component/${id}/page.js` });
-  const plan = planOf('a.kb', { parts: { sidepage: [part('a.one'), part('a.two')], layout: [{ id: 'a.d68', kind: 'layout', name: 'd68', config: {}, layout: {} }], empty: [] }, services: [part('a.ime'), part('a.kb')] });
+  const plan = planOf('a.kb', { parts: { sidepage: [part('a.one'), part('a.two')], layout: [{ id: 'a.d68', kind: 'layout', name: 'd68', config: {}, data: {}, renderer: 'keys' }], empty: [] }, services: [part('a.ime'), part('a.kb')] });
   assert.deepEqual(planIds(plan), ['a.kb', 'a.one', 'a.two', 'a.d68', 'a.ime']);
   assert.deepEqual(planIds(planOf('a.clock')), ['a.clock']);
 });
