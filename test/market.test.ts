@@ -31,6 +31,16 @@ test('foxpanel 字段：id、形式、名字必填，of 是文字时带上，带
   assert.equal(parseSummary(null), null);
 });
 
+test('foxpanel 字段的 of：部件和数据要带合格的插槽名、服务名，别的形式不带', () => {
+  const base = { id: 'a.b', name: 'n', code: false };
+  assert.equal(parseSummary({ ...base, form: 'part', of: 'sidepage' })?.of, 'sidepage');
+  assert.equal(parseSummary({ ...base, form: 'data', of: 'keyboard' })?.of, 'keyboard');
+  for (const slot of [undefined, '', 'Bad Name', 'a.b', 5]) assert.equal(parseSummary({ ...base, form: 'part', of: slot }), null, String(slot));
+  assert.equal(parseSummary({ ...base, form: 'data' }), null);
+  assert.equal(parseSummary({ ...base, form: 'skin', of: 'sidepage' }), null);
+  assert.deepEqual(parseSummary({ ...base, form: 'skin' }), { ...base, form: 'skin' });
+});
+
 test('foxpanel 字段由清单生成：形式和 of 照 shapeOf，带上说明、provides、requires；读回来是同一份', () => {
   const base = { name: 'x', version: '1.0.0', author: 'a', license: 'MIT' };
   const cases: [Record<string, unknown>, Record<string, unknown>][] = [

@@ -1,4 +1,4 @@
-// 键盘的约定(预装的输入法组件 yanuo.ime 提供)：远程服务 keyboard 发布的状态和设置、能调的方法、语言包、操作，
+// 键盘的约定(预装的输入法组件提供)：远程服务 keyboard 发布的状态和设置、能调的方法、语言包、操作，
 // 和它的页面部分提供的 kb 服务；还有输入法组件定的、由别的组件实现的四个远程服务：output(发送目标)、dictation(语音输入)、translation(翻译)、
 // keyboard-engine(外接输入引擎)。
 // 宿主只转发，不看内容。
@@ -91,7 +91,8 @@ export interface KeyboardState {
   candidatesNext: number | null;   // 候选没给全时，往后续取(candidateSlice)传的位置；null = 给全了
   dictating: boolean;          // 语音输入中
   dictation: string;           // 语音输入中还没说完的一句
-  canDictate: boolean;         // 语音输入接上了(远程服务 dictation 有提供方)
+  idleKey: IdleKeyNotice | null;   // 输入框空着时最近一次按下的退格或方向键；一次都没按过是 null
+  canDictate: boolean;        // 语音输入接上了(远程服务 dictation 有提供方)
   outputs: { id: string; name: Labels; on: boolean }[];   // 装着的发送目标(清单 provides 里有 output 的组件)，按顺序
   settings: KeyboardSettings;
 }
@@ -134,9 +135,11 @@ export interface KeyboardCalls {
 // 输入框空着时在框里无事可做的键：退格和四个方向键
 export type IdleKey = 'Backspace' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
-// 输入法组件往总线频道 yanuo.ime/idle-key 发的通知：输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按了这些键，
-// 别的组件据此在自己那边删字、移动。repeat = 按住连发的；从有字按住删到空的那一次不发，松开再按才发
+// 键盘状态里的一栏(KeyboardState.idleKey)：输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时最近一次按下的这种键，
+// 别的组件据此在自己那边删字、移动。seq 每按一次加 1(从 1 起)：使用方记着用过的最后一个序号，序号变了才处理，
+// 第一眼看到的那一份只记序号不用。repeat = 按住连发的；从有字按住删到空的那一次不算，松开再按才算
 export interface IdleKeyNotice {
+  seq: number;
   key: IdleKey;
   repeat: boolean;
 }

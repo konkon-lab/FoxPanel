@@ -10,13 +10,13 @@ export const PINYIN_SCHEMA = 'clover';
 // 一种装着的语言：用哪个键盘布局还没定(看这一刻在用的布局组件)
 export type Lang = ImeDef & Pick<ImePack, 'id' | 'name'>;
 
-// 在用的一个布局组件和它提供的布局名
+// 在用的一个布局组件和它生效着提供的布局名(同一个布局名只有选用的那个提供者生效)
 export interface LayoutOffer {
   id: string;
   provides: readonly string[];
 }
 
-// 一种语言用的键盘布局：清单 requires 里的名字由哪个在用的布局组件提供(layouts 按组件顺序，取最前的)；一个都没有时为 null
+// 一种语言用的键盘布局：清单 requires 里的名字由哪个布局组件生效着提供；一个都没有时为 null
 export function layoutOf(requires: readonly string[], layouts: readonly LayoutOffer[]): string | null {
   return layouts.find(l => l.provides.some(name => requires.includes(name)))?.id ?? null;
 }

@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isComponentId, needsOf, parseManifest, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
+import { isComponentId, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
@@ -271,15 +271,34 @@ export class ComponentStore {
   }
 
   // 在用的组件，按设置顺序：开着、必需的服务都有在用的提供者；皮肤和单选插槽的部件只算选用的那一个
-  // (同一类里有只在这次运行加载的组件时是它)
+  // (同一类里有只在这次运行加载的组件时是它)。
+  // 有选用记录的类里不是记录里那个的不算，它们一去掉、必需的服务没了的也不算，这样反复到不变；
+  // 剩下的没有记录的类里还不止一个时都不算
   active(s: ComponentSettings): Installed[] {
-    const open = this.open(s);
-    const dropped = new Set<Installed>();
-    for (const [key, group] of this.singles(open)) {
-      const one = group.find(c => c.extra) ?? ComponentStore.picked(s, key, group.filter(c => !c.extra));
-      for (const c of group) if (c !== one) dropped.add(c);
+    let list = this.open(s);
+    for (;;) {
+      const out = new Set<Installed>();
+      for (const [key, group] of this.singles(list)) {
+        const one = group.find(c => c.extra) ?? (s.chosen[key] === undefined ? undefined : group.find(c => c.manifest.id === s.chosen[key]) ?? null);
+        if (one !== undefined) for (const c of group) if (c !== one) out.add(c);
+      }
+      if (!out.size) break;
+      list = ComponentStore.supplied(list.filter(c => !out.has(c)));
     }
-    return dropped.size ? ComponentStore.supplied(open.filter(c => !dropped.has(c))) : open;
+    const rivals = [...this.singles(list).values()].filter(group => group.length > 1).flat();
+    return rivals.length ? ComponentStore.supplied(list.filter(c => !rivals.includes(c))) : list;
+  }
+
+  // 各插槽归哪块面板：active 里清单 panel.slots 写了这个插槽名的面板里选用的那块(只在这次运行加载的优先；
+  // 没有记录时恰好一块才归它)；没有归属的插槽不在里面
+  private owners(s: ComponentSettings, active: readonly Installed[]): Map<string, Installed> {
+    const out = new Map<string, Installed>();
+    for (const slot of new Set(active.flatMap(c => c.manifest.panel?.slots ?? []))) {
+      const panels = active.filter(c => c.manifest.panel?.slots.includes(slot));
+      const owner = panels.find(c => c.extra) ?? ComponentStore.picked(s, ownerKey(slot), panels.filter(c => !c.extra));
+      if (owner) out.set(slot, owner);
+    }
+    return out;
   }
 
   // 服务 name 生效的提供者(active = 在用的组件)：只在这次运行加载的提供者；否则是选用记录里的那个，它不在用时没有；
@@ -301,6 +320,9 @@ export class ComponentStore {
     const active = this.active(s).filter(c => !c.extra);
     for (const name of new Set(active.flatMap(c => c.manifest.provides ?? []))) out.set(name, active.filter(c => c.manifest.provides?.includes(name)));
     for (const [key, group] of this.singles(this.open(s))) out.set(key, group.filter(c => !c.extra));
+    for (const slot of new Set(active.flatMap(c => c.manifest.panel?.slots ?? []))) {
+      out.set(ownerKey(slot), active.filter(c => c.manifest.panel?.slots.includes(slot)));
+    }
     return out;
   }
 
@@ -377,22 +399,24 @@ export class ComponentStore {
     return this.active(s).filter(c => c.manifest.provides?.includes(name)).map(c => c.manifest.id);
   }
 
-  // 这些组件够得着的远程服务名：各自清单 requires 和 uses 里的名字合在一起
+  // 这些组件够得着的远程服务名：各自清单 requires、contributes 和 uses 里的名字合在一起
   remotesOf(ids: Iterable<string>): string[] {
     const names = new Set<string>();
     for (const id of ids) {
       const m = this.byId.get(id)?.manifest;
-      for (const name of [...m?.requires ?? [], ...m?.uses ?? []]) names.add(name);
+      for (const name of [...m ? needsOf(m) : [], ...m?.uses ?? []]) names.add(name);
     }
     return [...names];
   }
 
   // 应用信息里的组件一栏：装着的全部组件，按设置顺序
   appComponents(s: ComponentSettings): AppInfo['components'] {
-    const active = new Set(this.active(s).map(c => c.manifest.id));
-    return sortByOrder(this.all, s.order).map(({ dir, manifest: m }) => (
-      { id: m.id, name: m.name, dir, manifest: m, on: !s.off.includes(m.id), active: active.has(m.id) }
-    ));
+    const list = this.active(s);
+    const active = new Set(list.map(c => c.manifest.id));
+    return sortByOrder(this.all, s.order).map(({ dir, manifest: m }) => ({
+      id: m.id, name: m.name, dir, manifest: m, on: !s.off.includes(m.id), active: active.has(m.id),
+      serves: (m.provides ?? []).filter(name => this.serving(name, s, list)?.manifest.id === m.id),
+    }));
   }
 
   // 部件挂进的插槽、数据给的服务的名字：开这个扩展点的组件起的(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
@@ -408,14 +432,14 @@ export class ComponentStore {
   }
 
   // 组件进程要加载的组件：开着的、有 main 入口的(设置不含 secret，由调用方填)；mtime 是入口文件的修改时间。
-  // exposed：清单 requires 的每个服务名下，生效的提供者写了 expose 的设置项；它一项都没写时没有这个服务名
+  // exposed：必需的每个服务名(清单 requires 和 contributes 里的)下，生效的提供者写了 expose 的设置项；它一项都没写时没有这个服务名
   mainComponents(s: ComponentSettings): MainComponent[] {
     const list = this.active(s);
     return list.flatMap(({ dir, manifest: m }): MainComponent[] => {
       if (!m.main) return [];
       const file = path.join(dir, m.main);
       const exposed: Record<string, SettingsPart> = {};
-      for (const name of m.requires ?? []) {
+      for (const name of needsOf(m)) {
         const p = this.serving(name, s, list)?.manifest;
         const defs = p?.settings.filter(d => d.expose) ?? [];
         if (p && defs.length) exposed[name] = partOf(p, s, defs);
@@ -456,22 +480,20 @@ export class ComponentStore {
   }
 
   // 各块面板的页面要加载的东西，按组件顺序。根 = 清单的 panel.page；各插槽的部件 = 在用的、清单 slot 等于插槽名的组件
-  // (有页面入口的，或只有数据、交给一个服务来画的)，一个插槽名只归组件顺序最前的那块面板，别的面板的这个插槽是空的
+  // (有页面入口的，或只有数据、交给一个服务来画的)，几块面板写了同一个插槽名时只归选用的那块(见 owners)，别的面板的这个插槽是空的
   panelPlans(s: ComponentSettings): PanelPlan[] {
     const active = this.active(s);
     const picks = this.picksIn(s, active);
     const skin = active.find(c => c.manifest.skin !== undefined);
     const skinUrl = skin?.manifest.skin ? entryUrl(skin, skin.manifest.skin) : null;
-    const claimed = new Set<string>();
+    const owners = this.owners(s, active);
     return active.flatMap((c): PanelPlan[] => {
       const panel = c.manifest.panel;
       if (!panel) return [];
       const users = [c];
       const parts: Record<string, PageComponent[]> = {};
       for (const slot of panel.slots) {
-        const mine = !claimed.has(slot);
-        claimed.add(slot);
-        parts[slot] = (mine ? active : []).flatMap((x): PageComponent[] => {
+        parts[slot] = (owners.get(slot) === c ? active : []).flatMap((x): PageComponent[] => {
           if (x.manifest.slot !== slot) return [];
           if (x.manifest.page) {
             users.push(x);

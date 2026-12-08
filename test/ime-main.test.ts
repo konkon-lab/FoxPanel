@@ -40,20 +40,20 @@ function manifestOf(raw: Record<string, unknown>): Manifest {
 // 应用信息里一个不是语言的组件：发送目标(provides 里有 output)、语音输入(provides 里有 dictation)或主窗口页面
 function other(id: string, what: 'output' | 'dictation' | 'window', on = true): AppInfo['components'][number] {
   const manifest = manifestOf(what === 'window' ? { id, name: id, window: 'window.js' } : { id, name: id, main: 'main.js', provides: [what] });
-  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on };
+  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on, serves: on ? manifest.provides ?? [] : [] };
 }
 
-// 一个在用(或关着)的布局组件：provides 是它提供的布局名
-function layout(id: string, provides: string[], active = true): AppInfo['components'][number] {
+// 一个在用(或关着)的布局组件：provides 是它提供的布局名，serves 是其中它生效着提供的(没给时在用的都生效)
+function layout(id: string, provides: string[], active = true, serves = active ? provides : []): AppInfo['components'][number] {
   const manifest = manifestOf({ id, slot: 'layout', name: id, provides, page: 'page.js' });
-  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: active, active };
+  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: active, active, serves };
 }
 const KEYS = layout('test.keys', ['full-keys']);   // 语言默认依赖的全键盘布局
 
 // 一个外接输入引擎的组件：requires 是它清单里依赖的服务
 function engineOf(id: string, requires: string[]): AppInfo['components'][number] {
   const manifest = manifestOf({ id, name: id, main: 'main.js', provides: ['keyboard-engine'], requires });
-  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: true, active: true };
+  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: true, active: true, serves: manifest.provides ?? [] };
 }
 
 // 假的宿主：程序目录里只有三个空的内置方案、没有 rime.dll；数据、总线、应用信息都记在内存里
@@ -206,7 +206,7 @@ class Host {
   make(installed: Lang[], active = installed.map(l => l.manifest.id), more: Partial<AppInfo> = {}): AppInfo {
     const row = (l: Lang): AppInfo['components'][number] => {
       const on = active.includes(l.manifest.id);
-      return { id: l.manifest.id, name: l.manifest.name, dir: l.dir, manifest: l.manifest, on, active: on };
+      return { id: l.manifest.id, name: l.manifest.name, dir: l.dir, manifest: l.manifest, on, active: on, serves: [] };
     };
     const others = more.components ?? [];
     const layouts = others.some(c => c.manifest.slot === 'layout') ? [] : [KEYS];
@@ -670,6 +670,23 @@ test('输入法组件：登记成远程服务 keyboard 的提供方，每次的�
   assert.equal(h.states.length, pushed + 1);
   assert.equal(h.last.text, 'a');
   assert.equal(h.last.uiLang, 'en');
+});
+
+test('输入法组件：输入框空着时按的退格、方向键写在发布的状态的 idleKey 里，不往总线发', async t => {
+  const h = new Host(t);
+  const l = langs(h);
+  await h.start();
+  await h.info([l.zh, l.en]);
+  assert.equal(h.last.idleKey, null);
+  const sent = h.sent.length;
+  await h.act({ kind: 'key', code: 'Backspace', shift: false });
+  assert.deepEqual(h.last.idleKey, { seq: 1, key: 'Backspace', repeat: false });
+  await h.act({ kind: 'key', code: 'ArrowLeft', shift: false, repeat: true });
+  assert.deepEqual(h.last.idleKey, { seq: 2, key: 'ArrowLeft', repeat: true });
+  await h.act({ kind: 'text', text: 'a' });
+  await h.act({ kind: 'key', code: 'ArrowLeft', shift: false });
+  assert.deepEqual([h.last.caret, h.last.idleKey], [0, { seq: 2, key: 'ArrowLeft', repeat: true }]);
+  assert.equal(h.sent.length, sent);
 });
 
 test('输入法组件：发送、「正在输入」、清除发给远程服务 output 里做得了的提供方，翻译和开关语音输入走 translation、dictation；开关发送目标、剪贴板走 ctx.app', async t => {

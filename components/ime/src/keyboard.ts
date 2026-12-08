@@ -3,7 +3,7 @@
 // 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、部署前后的切换)
 // 排成一队依次执行：一个键要等引擎回来才有结果，下一个键得在那之后看状态。私有方法和引擎的方法都在队里执行，不能再调这些入口等同一队(会卡死)。
 
-import type { CandidateItem, CandidateSlice, IdleKey, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import type { SogouImport } from './channels.ts';
@@ -30,7 +30,6 @@ export interface KeyboardDeps extends Omit<OutboxDeps, 'text'> {
   save(patch: Partial<KeyboardSettings>): void;
   sogouImported(count: number): void;             // 搜狗词库导入完成，count = 条数
   clearOutputs(): void;                           // 清除各发送目标显示的内容
-  idleKey(key: IdleKey, repeat: boolean): void;   // 输入框空着时按了退格或方向键；repeat = 按住连发的
   setOutput(id: string, on: boolean): void;       // 开关一个组件；只拿 outputs() 里的 id 调
   outputs(): KeyboardState['outputs'];            // 装着的发送目标
   dictate(on: boolean): void;                     // 开关语音输入
@@ -61,6 +60,7 @@ export class KeyboardService {
   private dictating = false;
   private dictation = '';
   private heldOutside = false;                // 这一次按住的退格或方向键 是从输入框空着时开始的
+  private idleKey: IdleKeyNotice | null = null;   // 输入框空着时最近一次按下的退格或方向键
   private ops: Promise<unknown> = Promise.resolve();       // 操作队列的末尾
   private deploys: Promise<void> = Promise.resolve();      // 部署(初始化、重新部署)队列的末尾
 
@@ -157,7 +157,7 @@ export class KeyboardService {
       ready: this.active.ready, lang: this.lang, uiLang: this.deps.uiLang(), packs: [...this.deps.packs()], pack: this.pack, mode: this.mode,
       text: this.buf.text, caret: this.buf.caret, selStart: this.buf.selStart, selEnd: this.buf.selEnd,
       composition: this.composition, compositionCaret: this.compositionCaret, candidates: this.candidates, candidatesNext: this.candidatesNext,
-      dictating: this.dictating, dictation: this.dictation,
+      dictating: this.dictating, dictation: this.dictation, idleKey: this.idleKey,
       canDictate: this.deps.canDictate(), outputs: this.deps.outputs(),
       settings: this.deps.settings(),
     };
@@ -338,11 +338,13 @@ export class KeyboardService {
     this.emit();
   }
 
-  // 输入框空着时的退格、方向键 通知出去。按下时还有字的，这一次按住删空了也不通知
+  // 输入框空着时的退格、方向键 记进状态(序号加 1)并推一次。按下时还有字的，这一次按住删空了也不记
   private idlePressed(key: IdleKey, repeat: boolean): void {
     const empty = !this.buf.text && !this.composing && !this.dictation;
     if (!repeat || !empty) this.heldOutside = empty;
-    if (empty && this.heldOutside) this.deps.idleKey(key, repeat);
+    if (!empty || !this.heldOutside) return;
+    this.idleKey = { seq: (this.idleKey?.seq ?? 0) + 1, key, repeat };
+    this.emit();
   }
 
   // 一个键：Tab 是四个空格，输入中的内容上屏后插入；别的交给当前语言的引擎

@@ -634,13 +634,14 @@ test('皮肤和单选插槽的部件：没有选用记录、开着的恰好一�
   });
   const side = rows.find(r => r.id === 'a.side') ?? assert.fail('a.side');
   assert.ok(!('label' in side) && !('single' in side) && !('kind' in side));
-  // 键是 slot:<插槽名> 和 skin:；不是单选的插槽没有键
+  // 键是 slot:<插槽名> 和 skin:；不是单选的插槽没有键。插槽归哪块面板的键(panel:<插槽名>)另算，只有一块面板写时就是它
   const before = store.sole(s);
-  assert.deepEqual(Object.fromEntries(before), { 'slot:candidates': 'a.cand', 'skin:': 'a.skin' });
+  const owned = { 'panel:candidates': 'a.kb', 'panel:sidepage': 'a.kb' };
+  assert.deepEqual(Object.fromEntries(before), { 'slot:candidates': 'a.cand', 'skin:': 'a.skin', ...owned });
   assert.deepEqual(single(s), ['a.cand', 'a.skin']);
   // 开着的不止一个、已有选用记录：没有唯一的那个
-  assert.deepEqual([...store.sole({ ...s, off: [] })], []);
-  assert.deepEqual(Object.fromEntries(store.sole({ ...s, chosen: { 'slot:candidates': 'a.cand' } })), { 'skin:': 'a.skin' });
+  assert.deepEqual(Object.fromEntries(store.sole({ ...s, off: [] })), owned);
+  assert.deepEqual(Object.fromEntries(store.sole({ ...s, chosen: { 'slot:candidates': 'a.cand' } })), { 'skin:': 'a.skin', ...owned });
   // 多出一个开着的：唯一的那个记成选用的，在用的还是它
   const more = store.kept(before, { ...s, off: [] });
   assert.deepEqual(more.chosen, { 'slot:candidates': 'a.cand', 'skin:': 'a.skin' });
@@ -807,6 +808,38 @@ test('交出的设置：同名的提供者只取选用的那个，它没写 expo
   fs.rmSync(dev.root, { recursive: true, force: true });
 });
 
+test('contributes 里的服务名和 requires 的一样：提供者交出的设置给它，页面够得着这个名字的远程服务', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.cloud', exposing('a.cloud', 'cloud'));
+  component(dir, 'a.giver', { page: undefined, main: 'page.js', contributes: { cloud: { x: 1 } } });
+  store.scan([]);
+  assert.deepEqual(mainOf(store, EMPTY, 'a.giver')?.exposed, { cloud: partFrom('a.cloud') });
+  assert.deepEqual(store.remotesOf(['a.giver']), ['cloud']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('单选的类里不是选用的那个不算在用：靠它提供服务的组件跟着不算，同一类里剩下的恰好一个时就是它', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  panelComponent(dir, 'a.kb', { slots: { candidates: { single: true } } });
+  // 两个皮肤，其中一个还提供 paint 服务；两个候选栏，其中一个要 paint
+  component(dir, 'a.skin', { page: undefined, skin: 'page.js' });
+  component(dir, 'b.skin', { page: undefined, skin: 'page.js', provides: ['paint'] });
+  component(dir, 'a.cand', { slot: 'candidates', requires: ['paint'] });
+  component(dir, 'b.cand', { slot: 'candidates' });
+  store.scan([]);
+  const used = (chosen: ComponentSettings['chosen']): string[] => store.active({ ...EMPTY, chosen }).map(c => c.manifest.id).sort();
+  // 选用的皮肤不提供 paint：要它的候选栏不算，剩下的那个候选栏是唯一的
+  assert.deepEqual(used({ 'skin:': 'a.skin' }), ['a.kb', 'a.skin', 'b.cand']);
+  // 选用提供 paint 的皮肤：两个候选栏都能用、没有选用记录，都不算
+  assert.deepEqual(used({ 'skin:': 'b.skin' }), ['a.kb', 'b.skin']);
+  assert.deepEqual(used({ 'skin:': 'b.skin', 'slot:candidates': 'a.cand' }), ['a.cand', 'a.kb', 'b.skin']);
+  // 皮肤也没有选用记录：两类都不止一个，都不算
+  assert.deepEqual(used({}), ['a.kb']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('交出的设置：只给清单 requires 里的服务，uses 里的不给', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
@@ -933,7 +966,7 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
     ['a.ime', true, true],
   ]);
   const zh = list[0];
-  assert.deepEqual(Object.keys(zh ?? {}).sort(), ['active', 'dir', 'id', 'manifest', 'name', 'on']);
+  assert.deepEqual(Object.keys(zh ?? {}).sort(), ['active', 'dir', 'id', 'manifest', 'name', 'on', 'serves']);
   assert.deepEqual([zh?.dir, zh?.name, zh?.manifest.contributes, zh?.manifest.id], [path.join(dir, 'a.zh'), 'a.zh', { keyboard: { short: '中' } }, 'a.zh']);
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -1129,7 +1162,7 @@ test('面板的计划：各插槽里是在用的、清单 slot 等于插槽名�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('面板的计划：一个插槽名只归组件顺序最前的那块面板，后面的面板这个插槽是空的', () => {
+test('面板的计划：几块面板写了同一个插槽名时只归选用的那块，别的面板这个插槽是空的；没选用时都空着', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   panelComponent(dir, 'a.kb1', { slots: { sidepage: {}, candidates: {} } });
@@ -1141,20 +1174,30 @@ test('面板的计划：一个插槽名只归组件顺序最前的那块面板�
   const ids = (s: ComponentSettings): Record<string, Record<string, string[]>> => Object.fromEntries(store.panelPlans(s).map(p => (
     [p.id, Object.fromEntries(Object.entries(p.parts).map(([slot, list]) => [slot, list.map(c => c.id)]))]
   )));
-  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'] }), {
+  const first = { 'panel:candidates': 'a.kb1', 'panel:sidepage': 'a.kb1' };
+  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first }), {
     'a.kb1': { sidepage: ['a.side'], candidates: ['a.cand'] },
     'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] },
   });
-  // 顺序反过来：排到前面的那块拿到部件
-  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb2', 'a.kb1'] }), {
-    'a.kb2': { candidates: ['a.cand'], sidepage: ['a.side'], sidebutton: ['a.button'] },
-    'a.kb1': { sidepage: [], candidates: [] },
+  // 和组件顺序无关；各个插槽各选各的
+  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb2', 'a.kb1'], chosen: { 'panel:candidates': 'a.kb1', 'panel:sidepage': 'a.kb2' } }), {
+    'a.kb2': { candidates: [], sidepage: ['a.side'], sidebutton: ['a.button'] },
+    'a.kb1': { sidepage: [], candidates: ['a.cand'] },
   });
-  // 前面那块关了：部件归剩下的那块
+  // 没有选用记录、两块都在用：这两个插槽都空着；只有一块写的插槽照常
+  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'] }), {
+    'a.kb1': { sidepage: [], candidates: [] },
+    'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] },
+  });
+  // 只剩一块在用：归它；选用的那块关了时不换成别的
   assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'] }), { 'a.kb2': { candidates: ['a.cand'], sidepage: ['a.side'], sidebutton: ['a.button'] } });
-  // 部件只进一块面板：后面那块的登记里没有它
-  const second = store.panelPlans({ ...EMPTY, order: ['a.kb1', 'a.kb2'] })[1];
+  assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'], chosen: first }), { 'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] } });
+  // 部件只进一块面板：另一块的登记里没有它
+  const second = store.panelPlans({ ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first })[1];
   assert.ok(second && !JSON.stringify(second).includes('a.side'));
+  // 选用：只收写了这个插槽的面板
+  assert.deepEqual(applyPatch(EMPTY, { kind: 'choose', service: 'panel:sidepage', id: 'a.kb2' }, store.all).chosen, { 'panel:sidepage': 'a.kb2' });
+  assert.throws(() => applyPatch(EMPTY, { kind: 'choose', service: 'panel:sidebutton', id: 'a.kb1' }, store.all), /这个组件不提供这个服务/);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

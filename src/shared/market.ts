@@ -1,7 +1,7 @@
 // npm 上的组件包(docs/market.md)：包名、关键词、package.json 的 foxpanel 字段(市场用的摘要)。
 
 import { COMPONENT_FORMS, isComponentId, shapeOf, type ComponentForm, type Manifest } from './manifest.ts';
-import { isText, type Text } from './schema.ts';
+import { isText, SLUG, type Text } from './schema.ts';
 import { isObject } from './util.ts';
 
 export const KEYWORD = 'foxpanel-component';
@@ -29,8 +29,12 @@ export function parseSummary(o: unknown): MarketSummary | null {
   if (!isObject(o)) return null;
   const form = o['form'];
   if (!isComponentId(o['id']) || !isForm(form) || !isText(o['name'])) return null;
+  // 部件和数据要带 of(插槽名、服务名)，别的形式没有这一栏
+  const of = o['of'];
+  const named = form === 'part' || form === 'data';
+  if (named !== (typeof of === 'string' && SLUG.test(of))) return null;
   const out: MarketSummary = { id: o['id'], form, name: o['name'], code: o['code'] === true };
-  if (typeof o['of'] === 'string') out.of = o['of'];
+  if (named && typeof of === 'string') out.of = of;
   if (isText(o['description'])) out.description = o['description'];
   const provides = strings(o['provides']);
   const requires = strings(o['requires']);
