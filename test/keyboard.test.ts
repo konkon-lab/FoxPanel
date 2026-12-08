@@ -62,7 +62,8 @@ test('设置：语言、模式格式不对时丢掉', () => {
   assert.deepEqual(normalizeKeyboard({ ...DEFAULT_KEYBOARD, modes: undefined }).modes, {});
 });
 
-test('设置：存下来的不是对象时用默认值，缺的项、类型不对的项用默认值，多余的项丢掉', () => {
+test('设置：存下来的不是对象时用默认值，缺的项、类型不对的项用默认值，多余的项丢掉；默认没选语言', () => {
+  assert.equal(DEFAULT_KEYBOARD.lang, '');
   assert.deepEqual(normalizeKeyboard(null), DEFAULT_KEYBOARD);
   assert.deepEqual(normalizeKeyboard('x'), DEFAULT_KEYBOARD);
   // 深色不是键盘的设置(归核心的面板外观)：存着的 darkMode 和别的多余的项一样丢掉

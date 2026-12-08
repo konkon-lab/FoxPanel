@@ -9,7 +9,7 @@ import { parseIme } from '../components/ime/src/imepack.ts';
 import type { EngineCall } from '../components/ime/src/engine-external.ts';
 import { KeyboardService } from '../components/ime/src/keyboard.ts';
 import type { ImeRequest, ImeResult } from '../components/ime/src/protocol.ts';
-import { DEFAULT_KEYBOARD, normalizeKeyboard } from '../components/ime/src/settings.ts';
+import { normalizeKeyboard } from '../components/ime/src/settings.ts';
 
 // 假的 rime：字母进输入串；候选是 [输入串]、[输入串]2、一个 emoji；空格上屏第一个候选；
 // 逗号和输入中的符号由它处理(上屏全角逗号)，别的符号不处理
@@ -345,7 +345,7 @@ async function until(cond: () => boolean): Promise<void> {
   }
 }
 
-test('启动：按设置选方案和开关，就绪后推状态；DEFAULT 之外的语言照设置', async () => {
+test('启动：按设置选方案和开关，就绪后推状态', async () => {
   const r = await ready('zh', { zh: 'trad' });
   assert.deepEqual(r.ime.kinds, ['init', 'schema']);
   assert.equal(r.ime.schema, 'clover');
@@ -357,7 +357,6 @@ test('启动：按设置选方案和开关，就绪后推状态；DEFAULT 之外
   assert.equal(s.mode.id, 'trad');
   assert.deepEqual(s.packs.map(p => p.id), ['zh', 'en', 'ja', 'ko']);
   assert.ok(r.logs.includes('ime ready'));
-  assert.notEqual(DEFAULT_KEYBOARD.lang, 'zh');
   r.kb.stop();
   assert.ok(r.ime.stopped);
 });

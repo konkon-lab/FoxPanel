@@ -201,7 +201,7 @@ test('总开关：目录里有关着的面板就算有面板藏着，有没有�
 });
 
 test('总开关和同时显示的上限：关着的面板打开后，显示哪几块照目录的顺序和上限；排在上限之后的算打开着、没在显示，再按整组收起', () => {
-  const four: DisplaySettings = { ...DEFAULT_SETTINGS, limit: 4, quick: [null, null] };
+  const four: DisplaySettings = { ...DEFAULT_SETTINGS, limit: 4 };
   const ids = ['a.p1', 'a.p2', 'a.p3', 'a.p4', 'a.p5', 'a.p6'];
   const list = ids.map(id => panel(id));
   const layout = withCatalog(emptyLayout(false), list);
@@ -578,9 +578,9 @@ test('存盘的那一份只有全局锁和各块的记录，读回来是同样�
   assert.deepEqual(shown(toggleAll(ready)), ALL);
 });
 
-test('显示方的设置：坏的项用默认值；上限取整并夹在 4–12；抓取延迟认数字和写成字符串的；快捷位空串是空位', () => {
+test('显示方的设置：坏的项用默认值；上限取整并夹在 4–12；抓取延迟认数字和写成字符串的；快捷位不是合格的面板 id 时是空位', () => {
   assert.deepEqual(DEFAULT_SETTINGS, {
-    options: { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' }, limit: 8, quick: ['yanuo.shell-classic', null],
+    options: { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' }, limit: 8, quick: [null, null],
   });
   assert.equal(DEFAULT_SETTINGS.options, DEFAULT_OPTIONS);
   for (const raw of [undefined, null, 5, 'x', [], {}]) assert.deepEqual(readSettings(raw), DEFAULT_SETTINGS, JSON.stringify(raw));
@@ -595,10 +595,10 @@ test('显示方的设置：坏的项用默认值；上限取整并夹在 4–12�
   assert.deepEqual(['never', 'away', 'always', 'sometimes', 1, null].map(recenter), ['never', 'away', 'always', 'away', 'away', 'away']);
   const limit = (value: unknown): number => readSettings({ limit: value }).limit;
   assert.deepEqual([4, 12, 3, 0, -1, 13, 100, 6.4, 6.5, '6', NaN, Infinity, null].map(limit), [4, 12, 4, 4, 4, 12, 12, 6, 7, 8, 8, 8, 8]);
-  // 快捷位：空串、不合格的 id 是空位；不是字符串时用默认值
+  // 快捷位：空串、不合格的 id、不是字符串的都是空位
   assert.deepEqual(readSettings({ quick1: '', quick2: '' }).quick, [null, null]);
   assert.deepEqual(readSettings({ quick1: 'Bad Id', quick2: 'a.kb' }).quick, [null, 'a.kb']);
-  assert.deepEqual(readSettings({ quick1: 5, quick2: 5 }).quick, ['yanuo.shell-classic', null]);
+  assert.deepEqual(readSettings({ quick1: 5, quick2: 5 }).quick, [null, null]);
 });
 
 test('发布的状态：按目录的顺序一块一项，带实际宽度、清单的范围、快捷位；open 算上被总开关收起着的，visible 是这一刻在显示；出错的带原因', () => {

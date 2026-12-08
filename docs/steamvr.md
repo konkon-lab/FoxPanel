@@ -350,7 +350,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `textureSubmit` | `always` | 画面交给 SteamVR 的方式：`always` 每个显示帧都交 / `changed` 画面变了才交 |
 | `attach` | `native` | 附着的面板怎么跟着设备：`native` 交给 SteamVR 带着走 / `js` 每帧自己算位置 |
 
-`followSpace` 和后四项(排查用的)只有这个组件读，`followSpace` 只有写了 `false` 才算关；其余八项由共用的 `readSettings` 收窄(坏的值用默认值)，也出现在远程服务 `panels` 的状态里(`options`、`limit`、每块面板的 `quick`)。
+`followSpace` 和后四项(排查用的)只有这个组件读，`followSpace` 只有写了 `false` 才算关；其余八项由共用的 `readSettings` 收窄(坏的值用默认值；快捷位不是合格的面板 id 时是空位)，也出现在远程服务 `panels` 的状态里(`options`、`limit`、每块面板的 `quick`)。
 
 ## 远程服务 panels
 

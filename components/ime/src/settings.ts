@@ -3,8 +3,9 @@
 import type { KeyboardSettings } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 
+// lang 为空串 = 没选过语言，当前语言取第一个开着的
 export const DEFAULT_KEYBOARD: KeyboardSettings = {
-  showTyping: true, autoSend: false, pinMessage: false, lang: 'yanuo.lang-zh', modes: {},
+  showTyping: true, autoSend: false, pinMessage: false, lang: '', modes: {},
 };
 
 const SWITCHES = ['showTyping', 'autoSend', 'pinMessage'] as const;

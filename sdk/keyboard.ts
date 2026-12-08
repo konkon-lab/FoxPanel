@@ -57,7 +57,7 @@ export interface KeyboardSettings {
   showTyping: boolean;          // 打字时让 VRChat 显示输入中
   autoSend: boolean;            // 停笔后自动发到聊天框
   pinMessage: boolean;          // 定时重发输入框文字，使其在 VRChat 中保持显示
-  lang: string;                 // 当前语言(ImePack 的 id)
+  lang: string;                 // 选中的语言(ImePack 的 id)；空串 = 没选过，用第一个开着的；当前语言读 KeyboardState.lang
   modes: Record<string, string>;   // 各语言当前的模式(键是 ImePack 的 id)
 }
 

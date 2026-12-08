@@ -616,8 +616,8 @@ export interface SeedPanel {
   page: string;                        // panel.js 的内容
 }
 
-// 窗口方式里开发用的显示方的设置：同时显示的上限是 PANELS_LIMIT；快捷位不写，用默认值(1 号指向键盘面板，2 号空着)
-export const displayConfig = (): Record<string, unknown> => ({ limit: PANELS_LIMIT });
+// 窗口方式里开发用的显示方的设置：同时显示的上限是 PANELS_LIMIT，1 号快捷位指向键盘面板，2 号空着
+export const displayConfig = (): Record<string, unknown> => ({ limit: PANELS_LIMIT, quick1: KEYBOARD_PANEL });
 
 // 只给这里检查用的三块面板：一块在清单里写了 requires panels(它的页面够得着远程服务 panels)，两块凑数的什么服务都不要
 export function seedPanels(): SeedPanel[] {

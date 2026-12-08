@@ -23,9 +23,6 @@ export const isAnchor = (v: unknown): v is PanelAnchor => (ANCHORS as readonly u
 // 附着在手上
 export const isHand = (anchor: PanelAnchor): anchor is 'left' | 'right' => anchor === 'left' || anchor === 'right';
 
-// 预装的键盘面板的 id：1 号快捷位默认指向它
-export const KEYBOARD_PANEL = 'yanuo.shell-classic';
-
 // 抓取延迟能选的值(秒)、恢复时的摆放能选的值
 const GRAB_DELAYS = [0, 0.15, 0.4] as const;
 const RECENTERS = ['never', 'away', 'always'] as const;
@@ -49,8 +46,8 @@ export interface DisplaySettings {
 // 显示方的选项的默认值
 export const DEFAULT_OPTIONS: DisplayOptions = { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' };
 
-// 设置的默认值：1 号快捷位是预装的键盘面板，2 号空着
-export const DEFAULT_SETTINGS: DisplaySettings = { options: DEFAULT_OPTIONS, limit: DISPLAY_LIMIT, quick: [KEYBOARD_PANEL, null] };
+// 没写设置时的值：两个快捷位都是空位(显示方的快捷位默认指向哪块面板写在它的清单里)
+export const DEFAULT_SETTINGS: DisplaySettings = { options: DEFAULT_OPTIONS, limit: DISPLAY_LIMIT, quick: [null, null] };
 
 // 同时显示的上限：取整并夹在能调的范围里；不是有限数时为 undefined
 function readLimit(raw: unknown): number | undefined {
@@ -58,12 +55,12 @@ function readLimit(raw: unknown): number | undefined {
   return Math.min(DISPLAY_LIMIT_MAX, Math.max(DISPLAY_LIMIT_MIN, Math.round(raw)));
 }
 
-// 一个快捷位的设置：面板 id；空串或不合格的 id 是空位；不是字符串时用 fallback
-const readQuick = (raw: unknown, fallback: string | null): string | null => (typeof raw !== 'string' ? fallback : isPanelId(raw) ? raw : null);
+// 一个快捷位的设置：合格的面板 id；别的值(空串、不合格的 id、不是字符串)是空位
+const readQuick = (raw: unknown): string | null => (isPanelId(raw) ? raw : null);
 
 // 显示方组件的设置(ctx.config) → DisplaySettings，坏的项用默认值。认这些键：
 // blockInput、stretch、snap(布尔)，grabDelay(0 / 0.15 / 0.4，数字或写成字符串)，recenter(never / away / always)，
-// limit(数字)，quick1、quick2(面板 id，空串 = 空位)
+// limit(数字)，quick1、quick2(面板 id，别的值 = 空位)
 export function readSettings(raw: unknown): DisplaySettings {
   const config = isObject(raw) ? raw : {};
   const flag = (key: 'blockInput' | 'stretch' | 'snap'): boolean => {
@@ -80,7 +77,7 @@ export function readSettings(raw: unknown): DisplaySettings {
       recenter: RECENTERS.find(v => v === config['recenter']) ?? DEFAULT_OPTIONS.recenter,
     },
     limit: readLimit(config['limit']) ?? DISPLAY_LIMIT,
-    quick: [readQuick(config['quick1'], DEFAULT_SETTINGS.quick[0]), readQuick(config['quick2'], DEFAULT_SETTINGS.quick[1])],
+    quick: [readQuick(config['quick1']), readQuick(config['quick2'])],
   };
 }
 
