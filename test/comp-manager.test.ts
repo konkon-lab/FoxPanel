@@ -14,12 +14,12 @@ import { BUS_COMPONENT_REMOVED, IPC, type ComponentList, type ComponentPatch, ty
 // manager.ts 导入 electron：在假接口装好之后加载
 const { ComponentManager } = await import('../src/main/components/manager.ts');
 
-// 设置的 Schema：一个数字、一个 secret(share 有值时是共用的)
-const config = (share?: string): object => ({
+// 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
+const config = (share?: string, expose = false): object => ({
   type: 'object',
   dict: {
-    n: { type: 'number', meta: { description: 'n', default: 1 } },
-    apiKey: { type: 'string', meta: { description: 'k', role: 'secret', ...(share ? { share } : {}) } },
+    n: { type: 'number', meta: { description: 'n', default: 1, ...(expose ? { expose: true } : {}) } },
+    apiKey: { type: 'string', meta: { description: 'k', role: 'secret', ...(share ? { share } : {}), ...(expose ? { expose: true } : {}) } },
   },
 });
 
@@ -519,20 +519,57 @@ test('组件进程状态变了：同一轮里的多次只推一次列表；停�
   assert.equal(listEvents(r), 3);
 });
 
-test('主进程组件的设置带上 secret：几个组件共用的 secret 一次加载只解密一次', async t => {
+test('主进程组件的设置：提供者交出的设置连同解密后的 secret 在 exposed 里那个服务名下，config 里只有自己的；同一个 secret 一次加载只解密一次', async t => {
+  const out = { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] };
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.cloud', { kind: 'service', page: undefined, provides: ['cloud'], config: config('cloud') });
-    for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] });
+    writeComponent(dir, 'test.cloud', { kind: 'service', page: undefined, provides: ['cloud'], config: config('cloud', true) });
+    for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, out);
+    // 自己的 secret 和提供者的存在同一个 share 下
+    writeComponent(dir, 'test.out-c', { ...out, config: config('cloud') });
   });
   r.manager.start();
   assert.deepEqual(await invoke(IPC.compSecret, 'test.cloud', 'apiKey', 'sk-abcdefgh'), { ok: true });
   electron.decrypts = 0;
   const list = await r.manager.mainComponents();
-  assert.deepEqual(list.map(c => [c.id, c.config]), [
-    ['test.out-a', { n: 1, apiKey: 'sk-abcdefgh' }],
-    ['test.out-b', { n: 1, apiKey: 'sk-abcdefgh' }],
+  const cloud = { cloud: { n: 1, apiKey: 'sk-abcdefgh' } };
+  assert.deepEqual(list.map(c => [c.id, c.config, c.exposed]), [
+    ['test.out-a', {}, cloud],
+    ['test.out-b', {}, cloud],
+    ['test.out-c', { n: 1, apiKey: 'sk-abcdefgh' }, cloud],
   ]);
   assert.equal(electron.decrypts, 1);
+  // 交给组件进程的条目里只有这几栏
+  for (const c of list) assert.deepEqual(Object.keys(c).sort(), ['config', 'exposed', 'file', 'id', 'mtime', 'own'], c.id);
+});
+
+test('主进程组件的设置：自己的设置项和提供者交出的 secret 同名时各是各的值；提供者没写 expose 的服务不在 exposed 里，它的 secret 不解密', async t => {
+  const out = { kind: 'service', page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud', 'vault'] };
+  // 自己的 apiKey 是普通的文字设置
+  const plain = { type: 'object', dict: { apiKey: { type: 'string', meta: { description: 'k', default: 'plain-text' } } } };
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.cloud', { kind: 'service', page: undefined, provides: ['cloud'], config: config(undefined, true) });
+    writeComponent(dir, 'test.vault', { kind: 'service', page: undefined, provides: ['vault'], config: config('vault') });
+    writeComponent(dir, 'test.out-text', { ...out, config: plain });
+    // 自己的 apiKey 也是 secret，存在自己名下
+    writeComponent(dir, 'test.out-secret', { ...out, config: config() });
+  });
+  r.manager.start();
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.cloud', 'apiKey', 'sk-cloud'), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.vault', 'apiKey', 'sk-vault'), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.out-secret', 'apiKey', 'sk-own'), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.out-secret', values: { n: 7 } }), { ok: true });
+  electron.decrypts = 0;
+  const list = await r.manager.mainComponents();
+  const cloud = { cloud: { n: 1, apiKey: 'sk-cloud' } };
+  assert.deepEqual(list.map(c => [c.id, c.config, c.exposed]), [
+    ['test.out-secret', { n: 7, apiKey: 'sk-own' }, cloud],
+    ['test.out-text', { apiKey: 'plain-text' }, cloud],
+  ]);
+  // 解密的只有 test.cloud 交出的和 test.out-secret 自己的
+  assert.equal(electron.decrypts, 2);
+  // 提供者的 secret 没填：交出的是空串
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.cloud', 'apiKey', ''), { ok: true });
+  assert.deepEqual((await r.manager.mainComponents()).map(c => c.exposed), [{ cloud: { n: 1, apiKey: '' } }, { cloud: { n: 1, apiKey: '' } }]);
 });
 
 test('列表里的错误：组件进程里加载出错的和面板页面出错的都显示在那个组件上，两样都有时用加载的错误', async t => {

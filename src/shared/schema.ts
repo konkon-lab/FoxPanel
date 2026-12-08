@@ -14,6 +14,7 @@ interface SettingBase {
   label: Text;                                  // 名字(meta.description)
   description?: Text;                           // 名字下面的一行说明(meta.hint)
   visible?: Record<string, SettingValue[]>;     // 这些设置等于这些值时才显示
+  expose?: true;                                // 这一项给清单 requires 里写了本组件所提供服务的主进程组件读(meta.expose)
 }
 
 // 下拉的选项另外取自一个 list 设置的各行：value / label / sub 是那个表格里的列，sub 那一列显示成选项旁的小字
@@ -207,7 +208,7 @@ function readVisible(visible: unknown): Record<string, SettingValue[]> | null {
   return out;
 }
 
-// 一个设置项：各种节点都有的 meta(名字、说明、显示条件)在这里读，其余按节点类型分给上面的函数
+// 一个设置项：各种节点都有的 meta(名字、说明、显示条件、是否交给使用方)在这里读，其余按节点类型分给上面的函数
 function readField(key: string, node: unknown, at: string, errors: string[]): SettingDef | null {
   if (!KEY.test(key)) return fail(errors, `${at} 的键要是字母开头的标识符`);
   if (!isObject(node)) return fail(errors, `${at} 不是对象`);
@@ -224,6 +225,10 @@ function readField(key: string, node: unknown, at: string, errors: string[]): Se
     const visible = readVisible(meta['visible']);
     if (!visible) errors.push(`${at}.meta.visible 要是 { 设置键: 值或值的数组 }`);
     else base.visible = visible;
+  }
+  if (meta['expose'] !== undefined) {
+    if (meta['expose'] !== true) errors.push(`${at}.meta.expose 只能写 true`);
+    else base.expose = true;
   }
   switch (node['type']) {
     case 'boolean': return readBoolean(base, meta, at, errors);

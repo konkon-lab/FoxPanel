@@ -188,10 +188,11 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 每个组件只认识核心的 API 和它在清单里声明的服务，不认识别的组件的 id、总线频道、源码和数据格式。卸掉或换掉一个组件时，用到它的地方要么照常工作(同一个服务有另一个提供者)，要么那一块不显示。组件 id 这一条由 `test/component-ids.test.ts` 检查：组件的源码和清单里只出现自己的 id，核心的源码和共用的代码里一个都没有，确实要写的地方逐条登记在它的 `ALLOWED` 里。
 
 - **要用别的组件的功能就声明服务。**提供方在清单写 `provides`，在代码里 `ctx.provide(名字, 对象)`(同一个运行环境里用)或 `ctx.relay.serve(名字, 实现)`(跨运行环境用)；使用方在清单写 `requires`(没有在用的提供者时不加载)或 `uses`(没有也照常加载)，在插件写 `inject`、可有可无的服务用 `ctx.inject`，远程服务用 `ctx.relay.use`(几个提供方都要用、或者要指定其中一个时用 `ctx.relay.every`)。服务的接口类型在 `sdk/`。
+- **要读别的组件的设置也经服务。**一个组件的设置只有它自己读得到；提供方在要交出的设置项上写 `expose`(清单要有 `provides`)，使用方在清单 `requires` 那个服务名，主进程代码里读 `ctx.exposed["<服务名>"]`，拿到的只有写了 `expose` 的那几项(见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))。
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。例外是输入法组件的 `yanuo.ime/idle-key`：它是发给别的组件收的通知(见 [输入法](input-method.md))。
 - **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
 - **组件只从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)拿核心的东西**，不引用 `src/` 下的源码。
-- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的帮手——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用定接口的那个组件)，`chosen.ts` 让定接口的组件跟着选用的那一家登记和撤掉；百炼三个组件共用的接口代码在 `components/_bailian/`，DeepSeek 三个组件的在 `components/_deepseek/`。它们在打包时内联进各组件。
+- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的帮手——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用定接口的那个组件)，`chosen.ts` 让定接口的组件跟着选用的那一家登记和撤掉，`exposed.ts` 读别的组件交出的设置；百炼三个组件共用的接口代码在 `components/_bailian/`，DeepSeek 三个组件的在 `components/_deepseek/`。它们在打包时内联进各组件。
 
 Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进程、每个页面各有自己的根上下文)。跨运行环境用别的组件的功能走远程服务(`ctx.relay`)；同一个组件的几部分之间走自己的总线频道。同一块面板里的根组件、部件和服务组件的页面部分在同一个根上下文里，互相能 `inject`；不同面板的页面之间只能走远程服务。
 
@@ -212,8 +213,8 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家 |
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、语音输入(可选)，见 [OSC 服务](osc.md) |
-| `aliyun` | `yanuo.aliyun` | 没有服务对象：设置和密钥并进使用方的 `ctx.config` | 百炼三个组件(`requires`) |
-| `deepseek` | `yanuo.deepseek` | 没有服务对象：密钥并进使用方的 `ctx.config` | DeepSeek 三个组件(`requires`) |
+| `aliyun` | `yanuo.aliyun` | 没有服务对象：密钥和接入域名两项设置写了 `expose`，使用方在 `ctx.exposed.aliyun` 里读 | 百炼三个组件(`requires`) |
+| `deepseek` | `yanuo.deepseek` | 没有服务对象：密钥这一项设置写了 `expose`，使用方在 `ctx.exposed.deepseek` 里读 | DeepSeek 三个组件(`requires`) |
 | `usage` | `yanuo.usage` | 共用的组件进程(记账)、主窗口(账本) | 百炼和 DeepSeek 的六个组件记用量(清单 `uses`，代码里 `ctx.get('usage')`，没有提供者时不记)；组件详情的用量一节和仪表盘的费用卡片由用量组件自己放进插槽 |
 | `telemetry` | `yanuo.telemetry` | 没有服务对象：组件自己按间隔发在线记录 | 没有 |
 | `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`) |
@@ -221,7 +222,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 
 ## 安全边界
 
-- **密钥**：清单里 `role: "secret"` 的设置用系统凭据(Electron safeStorage)加密后存 `secrets.json`，不进 `config.json`；主窗口只拿到前 4 位和后 2 位的预览，看明文要过 Windows 安全验证；明文只在主进程解密后交给主进程组件(`src/main/components/secrets.ts`)。
+- **密钥**：清单里 `role: "secret"` 的设置用系统凭据(Electron safeStorage)加密后存 `secrets.json`，不进 `config.json`；主窗口只拿到前 4 位和后 2 位的预览，看明文要过 Windows 安全验证；明文只在主进程解密后交给主进程组件(`src/main/components/secrets.ts`)：声明它的那个组件，和它写了 `expose` 时清单 `requires` 了那个组件所提供服务的组件。
 - **页面的身份**：主窗口、媒体页面、面板页面(离屏的和普通窗口里的)在窗口建好、加载地址之前登记是哪一种，面板页面记着它是哪块面板，媒体页面和面板页面还记着这一页加载的组件 id 和这些组件够得着的远程服务名，计划变了跟着换；窗口销毁时注销(`src/main/senders.ts` 的 `Senders`、`adopt`)。下面的 IPC、权限、组件 id、总线频道、远程服务的限制都按它判断，没登记的窗口什么都调不了。
 - **窄 preload**：面板页面和媒体页面的 `window.fox` 上只有 `PageApi` 的接口，组件管理、应用设置、更新、目录、市场、窗口控制的接口这两种页面上根本没有(`src/preload/page.ts`)。
 - **每块面板一个源**：面板页面的主机名是 `<面板 id>.panel`，各块面板和主窗口的 localStorage、IndexedDB 互不相通。页面的地址只能是核心拼的宿主页，组件不能给地址。

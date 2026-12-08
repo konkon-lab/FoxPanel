@@ -18,7 +18,7 @@ const MIN_SEC = 0.3;        // 不到这么多秒的录音不送
 export default {
   name: 'yanuo.asr-deepseek',
   apply(ctx: MainContext) {
-    const key = deepseekKey(ctx.config);
+    const key = deepseekKey(ctx);
     let queue = Promise.resolve();   // 识别排队，一次一段，各次识别共用
 
     // 识别一段，文字交给它所属的那一次

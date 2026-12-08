@@ -285,6 +285,8 @@ export function parseManifest(raw: unknown): ManifestResult {
   const panel = parsePanel(raw['panel'], kind, errors, has('page'));
 
   const { settings, sections } = parseConfig(raw['config'], errors);
+  const exposed = settings.find(d => d.expose);
+  if (exposed && !provides?.length) errors.push(`config 里的 ${exposed.key} 写了 expose，清单要有 provides`);
   const dashboard = parseDashboard(raw['dashboard'], settings, errors);
   // kind 不合格时上面已经记了错误，这里再判一次只为收窄类型
   if (errors.length || !kind) return { ok: false, errors };

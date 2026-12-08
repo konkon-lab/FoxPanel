@@ -38,8 +38,8 @@ export default {
 ```
 
 - 宿主共享 `vue`(页面)和 `cordis`(两边)：直接 `import { ref } from 'vue'`、`import { Context } from 'cordis'`。别的依赖自己打包进入口。
-- `config` 和 `ctx.config` 是组件的设置(已补默认值)；页面拿不到 secret，主进程能拿到解密后的 secret。
-- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可有可无的用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`status`、`logs`、`log` 是给每个组件单独的，直接用。
+- `config` 和 `ctx.config` 是组件自己的设置(已补默认值)；页面拿不到 secret，主进程能拿到解密后的 secret。别的组件交出的设置在主进程组件的 `ctx.exposed` 里(见「读别的组件交出的设置」)。
+- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可有可无的用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`exposed`(只有主进程组件有)、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`status`、`logs`、`log` 是给每个组件单独的，直接用。
 - 插件 `inject` 里的服务一直没有时，组件不启动；加载 5 秒后还在等的，运行日志里每个服务记一行 `waiting for service: <服务名>`(来源是这个组件)。等服务的组件不挡住后面的组件。
 
 ## 提供和使用服务
@@ -55,9 +55,35 @@ export default { name: 'me.user', inject: ['clock'], apply(ctx) { ctx.log(String
 ctx.inject(['osc'], sub => { sub.effect(() => sub.osc.on('/avatar/parameters/MuteSelf', v => { … })); });
 ```
 
-没有代码的服务组件(如阿里云、DeepSeek)只提供设置：设置并进用它的组件的 `ctx.config`。
-
 服务对象只在提供它的那个运行环境里能 `inject`：共用的组件进程、每个独立的组件进程(`"process": "own"`)、每块面板的页面、媒体页面、主窗口各有自己的 Cordis 根上下文。面板页面里只加载这块面板的根组件、它插槽里的部件，和这些组件 `requires` 的服务里有 `page` 入口的提供者。独立进程里的组件 `inject` 不到共用进程里的服务(如 `osc`)。跨运行环境用别的组件的功能走远程服务(下一节)；同一个组件的几部分之间用 `ctx.bus`。
+
+### 读别的组件交出的设置(ctx.exposed)
+
+服务组件可以没有代码、只有设置(如预装的阿里云、DeepSeek 组件，各管一个密钥)。一个组件的设置只有它自己读得到；要把其中几项交给用它的组件，两边各写一处：
+
+- **提供方**在那几项设置的 `meta` 里写 `"expose": true`，清单 `provides` 里写服务名(格式见 [组件格式](components.md#交出设置和共用密钥))。
+- **使用方**在清单 `requires` 里写这个服务名，主进程代码里按 `ctx.exposed["<服务名>"]["<设置键>"]` 读。
+
+```js
+// 使用方(清单 requires: ["my-cloud"])；提供 my-cloud 的组件在 apiKey 这一项上写了 "expose": true
+const apiKey = ctx.exposed['my-cloud']?.apiKey;
+if (typeof apiKey !== 'string') throw new Error('service "my-cloud" does not expose "apiKey"');
+// apiKey 是解密后的明文；用户还没填时是空串
+```
+
+| 情形 | `ctx.exposed` 里 |
+|---|---|
+| 提供者没在用(没装、关着、它自己缺必需的服务) | 使用方不加载(`requires` 的规则)，谈不上读 |
+| 提供者一项设置都没写 `expose` | 没有这个服务名，`ctx.exposed["<服务名>"]` 是 `undefined` |
+| 提供者写了 `expose` 的项 | 都在 `ctx.exposed["<服务名>"]` 里：密钥是解密后的明文，别的项是已补默认值的当前值；没写的项不在 |
+| 写了 `expose` 的密钥没填、解密不了 | 那一项是空串 |
+| 同一个服务名有几个提供者在用 | 只有生效的那个(组件顺序最前的)交出的项，排在后面的不看 |
+| 清单里只写了 `uses` 的服务 | 不给，没有这个服务名 |
+| 面板页面、媒体页面、主窗口里的组件 | `ctx` 上没有 `exposed` 这个成员；要用这些值的事放在 `main` 部分 |
+
+- 交出的内容由别的组件的清单定，类型是 `unknown`，自己收窄。读不到要用的项时抛出异常：组件加载失败，原因显示在组件页、记进运行日志(`load failed: …`)；不要换成默认值接着跑。
+- `ctx.exposed` 在组件加载时定下，之后不变。提供者交出的设置改了，或生效的提供者换成另一个、交出的内容不一样时，使用方卸载后重新加载，拿到新的一份；提供者没写 `expose` 的设置改了，使用方不重载。
+- 类型是 `MainContext` 的 `exposed`。预装组件用 `components/_shared/exposed.ts` 的 `exposedText(ctx, 服务名, 设置键)` 读文字项。
 
 ## 远程服务(ctx.relay)
 
@@ -342,6 +368,7 @@ ctx.relay.serve('translation', {
 | `synthesizer` 合成服务 | 可以同时开着几个；语音合成组件用 `every` 只调它的设置「合成服务」(`provider`)里选中的那一家，没选中的不收调用 | 空对象，发布了才算接上 | `synthesize(text)`：把一句文字合成音频，返回 `{ audio: Uint8Array, mime }`(`audio` 是整段音频文件的内容，`mime` 如 `audio/mpeg`、`audio/wav`；可以是 Promise)，出错时抛出异常。等结果的调用 |
 
 - 清单的 `kind` 是 `service`，`provides` 里写 `synthesizer`；装上后出现在语音合成组件「合成服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 密钥只有这个组件用时写成自己的 `role: "secret"` 设置项，读 `ctx.config`；放在另一个服务组件里、几个组件一起用时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(那个组件要在密钥上写 `expose`，见「读别的组件交出的设置」)。
 - 语音合成组件等一次合成最多 45 秒；返回的不是 `{ audio: Uint8Array, mime: 字符串 }` 时这一句不播放。句子的长度上限、计费由合成服务自己管。
 - 和上面三个接口一样只收主进程组件发的调用：`caller.where` 不是 `'process'` 的，`synthesize` 抛出异常。
 - 选中的合成服务登记并发布了状态，语音合成组件才登记成发送目标；它撤掉登记(组件关了、重载)时语音合成组件跟着撤掉，接上了再登记。
@@ -368,6 +395,7 @@ ctx.relay.serve('synthesizer', {
 | `translator` 翻译服务 | 可以同时开着几个；翻译组件用 `every` 只调它的设置「翻译服务」(`provider`)里选中的那一家，没选中的不收调用 | 空对象，发布了才算接上 | `translate(text, target)`：把一句文字翻译成 `target`，返回译文(字符串，可以是 Promise)，出错、不会这个目标语言时抛出异常。等结果的调用 |
 
 - 清单的 `kind` 是 `service`，`provides` 里写 `translator`；装上后出现在翻译组件「翻译服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
 - `target` 是规范写法的 BCP 47 语言标签，预装的翻译组件给的是 `ja`、`en`、`zh-Hans`、`zh-Hant`、`ko`、`yue`、`fr`、`de`、`es`、`ru` 之一。源语言由实现自己认。
 - 要在 10 秒内回来：翻译组件等一句最多 12 秒，到时按失败算。返回的去掉首尾空白后不是非空文字也按失败算。失败的这一句用原文发送。
 - 缓存归翻译组件：最近 50 句的译文它记着，同一句不会再来；翻译服务撤掉登记(组件关了、重载)时它把缓存清空。实现不用自己缓存；计费由翻译服务自己管。
@@ -421,6 +449,7 @@ ctx.relay.serve('translator', {
 | 作废 | `cancel` 过，或没 `end` 就来了下一个 `begin` | 丢掉 | 从此不发布 |
 
 - 清单的 `kind` 是 `service`，`provides` 里写 `recognizer`；装上后出现在语音输入组件「识别服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
 - **只收主进程组件发的调用。**媒体页面也够得着这个名字(语音输入组件有媒体页部分，它的清单 `uses` 里写着)，所以 `caller.where` 不是 `'process'` 的调用丢掉。编号不是正的安全整数的也丢掉。
 - **结果怎么用由语音输入组件定**：当前这一次、还在语音输入时出的结果，没说完的显示在输入框光标处，说完的清掉显示着的半句后插入；已经 `end` 的那一次只用说完的一句，直接插入。边说边出字的实现两种都发布；整段识别的实现只发布说完的一句(`final` 为 `true`)，一般在 `end` 之后才出，录音分段送出的(预装的 DeepSeek 识别服务满 100 秒送一段)前面几段在 `end` 之前就发布，按当前这一次说完的一句用。
 - **序号只增。**语音输入组件按 `seq` 去重：名单在别的提供方发布、顺序变了时会把同一份状态再给它一次；`seq` 不比它记着的大的状态不用。发布 `failed` 时别的字段保持，`seq` 不动。
@@ -632,6 +661,10 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 - 提供方按 `unknown` 收参数、自己收窄：参数不对、目录里没有这块面板的调用不做任何事。
 - 预装的 SteamVR 组件和开发用的显示方用的是同一个布局状态机(`components/_shared/panels/layout.ts`)和同一份调用的收窄(`calls.ts`)，都是纯函数；SteamVR 组件在连着时把一帧里的调用合成一次，下一帧见效(见 [SteamVR 悬浮面板](steamvr.md))。附着和抬手才显示只有 SteamVR 组件做出效果；开发用的显示方照样记进布局、出现在状态里、`set` 能改，窗口不跟着变。
 - 页面里的 `ctx.panel.hide()` 就是宿主替它调 `open(这块面板的 id, false)`，调用者是 `{ component: 面板 id, where: 'panel' }`。这样收起的面板，按总开关显示面板时一起回来。要读面板状态、开关别的面板的组件在清单写 `uses: ["panels"]`，用 `ctx.relay.use('panels')`。
+
+### ctx.exposed
+
+清单 `requires` 的服务交出的设置：`{ 服务名: { 设置键: 值 } }`，只读，值按 `unknown` 收窄。只有主进程组件有，见「读别的组件交出的设置」。
 
 ### ctx.appDir
 

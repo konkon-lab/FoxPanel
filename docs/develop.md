@@ -290,4 +290,5 @@ npm publish release\components\foxpanel-component-me-hello-1.0.0.tgz
 - `id` 用「作者.名字」，以后升级保持不变；改了内容要提高 `version`，同 id 再装一次就是升级。
 - 写上 `license`，附 `LICENSE` 文件。
 - 带代码(有 `panel`、`page`、`media`、`window` 或 `main` 入口，或包里带 `.lua`)的组件，安装时会提示能运行任意程序。要先填 key 才能用的组件写 `"enabled": false`，装上时先关着。
-- 要别人填的密钥用 `string` 加 `role: "secret"` 的设置，系统凭据加密保存；几个组件共用一个 key 时写同一个 `share`。
+- 要别人填的密钥用 `string` 加 `role: "secret"` 的设置，系统凭据加密保存，主进程代码在 `ctx.config` 里读。
+- 几个组件用同一个 key 时，做一个只有设置的服务组件来放它：清单写 `provides: ["<服务名>"]`，密钥那一项另写 `"expose": true`；用它的组件清单写 `requires: ["<服务名>"]`，主进程代码按 `ctx.exposed["<服务名>"]` 读、读不到时抛出，用户只在那个服务组件里填一次(见 [组件格式](components.md#交出设置和共用密钥)、[sdk.md](sdk.md#读别的组件交出的设置ctxexposed))。`share` 管的是另一件事：几个清单各自声明了密钥、写同一个 `share` 名字时，它们存的是同一份，各读各的 `ctx.config`。

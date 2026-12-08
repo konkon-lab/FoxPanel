@@ -67,6 +67,30 @@ test('选用组件的设置项：语音合成、语音输入、翻译各有一�
   });
 });
 
+test('交出设置的服务：aliyun 的提供者交出 apiKey、domain，deepseek 的交出 apiKey；requires 这两个服务的预装组件都有 main 入口', () => {
+  // 清单里写了 expose 的设置项的键
+  const exposedKeys = (m: Manifest): string[] => m.settings.filter(d => d.expose).map(d => d.key);
+  const services = { aliyun: ['apiKey', 'domain'], deepseek: ['apiKey'] };
+  const users: Record<string, string[]> = {};
+  for (const [name, keys] of Object.entries(services)) {
+    const [id, ...rest] = providersOf(name);
+    assert.deepEqual([id, rest], [`yanuo.${name}`, []], `${name} 的提供者`);
+    const provider = manifests.find(m => m.id === id) ?? assert.fail(`预装列表里没有 ${name} 的提供者`);
+    assert.deepEqual(exposedKeys(provider), keys, `${provider.id} 交出的设置项`);
+    // 密钥是 secret，交出的是解密后的值
+    assert.equal(provider.settings.find(d => d.key === 'apiKey')?.type, 'secret', `${provider.id} 的 apiKey`);
+    const using = manifests.filter(m => m.requires?.includes(name));
+    users[name] = using.map(m => m.id).sort();
+    for (const m of using) assert.ok(m.main, `${m.id} requires ${name}，要有 main 入口才读得到交出的设置`);
+  }
+  assert.deepEqual(users, {
+    aliyun: ['yanuo.asr-bailian', 'yanuo.mt-bailian', 'yanuo.tts-bailian'],
+    deepseek: ['yanuo.asr-deepseek', 'yanuo.mt-deepseek', 'yanuo.tts-deepseek'],
+  });
+  // 别的预装组件没有设置项写 expose
+  assert.deepEqual(manifests.filter(m => exposedKeys(m).length).map(m => m.id).sort(), ['yanuo.aliyun', 'yanuo.deepseek']);
+});
+
 test('输入法会用的服务：清单 uses 里的每个名字，预装组件里都有组件提供', () => {
   const ime = manifests.find(m => m.id === IME) ?? assert.fail('预装列表里没有输入法组件');
   assert.deepEqual(ime.uses, ['output', 'dictation', 'translation', 'keyboard-engine']);

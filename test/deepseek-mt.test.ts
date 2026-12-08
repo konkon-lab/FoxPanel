@@ -16,6 +16,7 @@ const COST = (64 * 0.04 + 16 * 2 + 7 * 8) / 1e6;   // deepseek-flash 在高峰�
 
 interface Sent {
   url: string;
+  auth: string | null;   // 请求头 Authorization
   body: unknown;
 }
 
@@ -23,7 +24,7 @@ interface Sent {
 function fakeFetch(t: TestContext, reply: () => { status: number; body: string }): Sent[] {
   const sent: Sent[] = [];
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit = {}) => {
-    sent.push({ url, body: init.body });
+    sent.push({ url, auth: new Headers(init.headers).get('Authorization'), body: init.body });
     const { status, body } = reply();
     return Promise.resolve(new Response(body, { status }));
   });
@@ -33,9 +34,16 @@ function fakeFetch(t: TestContext, reply: () => { status: number; body: string }
 // 请求体里的系统提示
 const promptOf = (sent: Sent): unknown => (JSON.parse(String(sent.body)) as { messages?: { content?: unknown }[] }).messages?.[0]?.content;
 
+type Exposed = Record<string, Record<string, unknown>>;
+
+// 组件自己的设置
+const CONFIG = { model: 'deepseek-flash' };
+// 清单 requires 的 deepseek 服务交出的设置：密钥
+const EXPOSED: Exposed = { deepseek: { apiKey: 'sk-test' } };
+
 // DeepSeek 翻译服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
 // translate 像宿主那样把一次调用交给它登记的实现
-function mount(config: Record<string, unknown>) {
+function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
   const m = {
     served: [] as [string, unknown][],
@@ -48,6 +56,7 @@ function mount(config: Record<string, unknown>) {
   mtPlugin.apply({
     id: 'yanuo.mt-deepseek',
     config,
+    exposed,
     relay: {
       serve: (name: string, served: typeof impl) => {
         impl = served;
@@ -59,8 +68,6 @@ function mount(config: Record<string, unknown>) {
   } as unknown as MainContext);
   return m;
 }
-
-const CONFIG = { apiKey: 'sk-test', model: 'deepseek-flash' };
 
 test('DeepSeek 翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片', () => {
   const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'mt-deepseek', 'component.json'), 'utf8'));
@@ -82,8 +89,10 @@ test('DeepSeek 翻译服务：登记成 translator，系统提示里的目标语
   const mt = mount(CONFIG);
   assert.deepEqual(mt.served, [['translator', {}]]);
   assert.equal(await mt.translate('你好', 'ja'), 'こんにちは');
+  // 密钥是 deepseek 服务交出的那一个
   assert.deepEqual(sent, [{
     url: CHAT_URL,
+    auth: 'Bearer sk-test',
     body: JSON.stringify({
       model: 'deepseek-flash',
       messages: [{ role: 'system', content: systemPrompt('Japanese') }, { role: 'user', content: '你好' }],
@@ -136,10 +145,19 @@ test('DeepSeek 翻译服务：认不出的目标语言、不是文字的参数�
   await assert.rejects(mt.translate('你好', 'ja', { component: '', where: 'media' }), /只收主进程组件的调用/);
   assert.deepEqual([sent.length, mt.usage, mt.logs], [0, [], []]);
 
-  const noKey = mount({ ...CONFIG, apiKey: '' });
+  // 没填的密钥交出来是空串：照常登记，调用时才失败
+  const noKey = mount(CONFIG, { deepseek: { apiKey: '' } });
   assert.deepEqual(noKey.served, [['translator', {}]]);
   await assert.rejects(noKey.translate('你好', 'ja'), /deepseek api key not set/);
   assert.deepEqual([sent.length, noKey.usage, noKey.logs], [0, [], ['error deepseek api key not set']]);
+});
+
+test('DeepSeek 翻译服务：deepseek 服务没交出设置、交出的设置里没有 apiKey 时加载失败', () => {
+  assert.throws(() => mount(CONFIG, {}), { message: 'service "deepseek" exposes no settings' });
+  // 别的服务交出的、组件自己设置里的同名项都不算
+  assert.throws(() => mount({ ...CONFIG, apiKey: 'sk-test' }, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'service "deepseek" exposes no settings' });
+  assert.throws(() => mount(CONFIG, { deepseek: {} }), { message: 'service "deepseek" does not expose "apiKey"' });
+  assert.throws(() => mount(CONFIG, { deepseek: { apiKey: 5 } }), { message: 'service "deepseek" does not expose "apiKey"' });
 });
 
 test('DeepSeek 翻译服务：接口拒绝、没有译文时调用失败并记一行，不记用量', async t => {

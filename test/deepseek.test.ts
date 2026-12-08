@@ -136,8 +136,31 @@ test('DeepSeek 识别请求：整段录音包成 16 kHz 的 WAV 放在表单的 
   assert.deepEqual(parseRecognition('{"text":""}'), { text: '', durationMs: 0 });
 });
 
-// 组件的主进程部分接在假的上下文上：它登记的远程服务(output、synthesizer)的实现和发布的状态，总线上发的，记的用量，日志
-function mount(plugin: { apply(ctx: MainContext): void }, config: Record<string, unknown>) {
+type Exposed = Record<string, Record<string, unknown>>;
+
+// 清单 requires 的 deepseek 服务交出的设置：密钥；NO_KEY 是没填的(空串)
+const EXPOSED: Exposed = { deepseek: { apiKey: 'sk-test' } };
+const NO_KEY: Exposed = { deepseek: { apiKey: '' } };
+
+// 读一份预装组件的清单
+const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', name, 'component.json'), 'utf8'));
+
+test('DeepSeek 组件的清单：提供 deepseek，密钥写了 expose；三个 DeepSeek 组件的清单 requires 里写着 deepseek，自己的设置里没有密钥', () => {
+  const r = parseManifest(readManifest('deepseek'));
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+  assert.deepEqual(r.manifest.provides, ['deepseek']);
+  assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true]]);
+  for (const name of ['tts-deepseek', 'asr-deepseek', 'mt-deepseek']) {
+    const user = parseManifest(readManifest(name));
+    assert.ok(user.ok, name);
+    assert.deepEqual(user.manifest.requires, ['deepseek'], name);
+    assert.deepEqual(user.manifest.settings.filter(d => d.key === 'apiKey' || d.expose), [], name);
+  }
+});
+
+// 组件的主进程部分接在假的上下文上：它登记的远程服务(output、synthesizer)的实现和发布的状态，总线上发的，记的用量，日志；
+// config 是组件自己的设置，exposed 是清单 requires 的服务交出的设置
+function mount(plugin: { apply(ctx: MainContext): void }, config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   const listeners: [string, (data: unknown) => void][] = [];
   const disposers: (() => void)[] = [];
   const caller = { component: 'yanuo.ime', where: 'process' };
@@ -154,6 +177,7 @@ function mount(plugin: { apply(ctx: MainContext): void }, config: Record<string,
   const ctx = {
     id: 'yanuo.test',
     config,
+    exposed,
     bus: {
       send: (channel: string, data?: unknown) => { m.bus.push([channel, data]); },
       on: (channel: string, fn: (data: unknown) => void) => { listeners.push([channel, fn]); return () => undefined; },
@@ -177,10 +201,12 @@ function mount(plugin: { apply(ctx: MainContext): void }, config: Record<string,
 test('DeepSeek 合成服务：登记成 synthesizer，把一句文字合成 WAV 交回去，按计费字符记用量；接口拒绝、超过字数、不是文字、没填密钥时调用失败', async t => {
   let status = 200;
   const sent = fakeFetch(t, () => ({ status, body: status === 200 ? new Uint8Array(4) : 'busy' }));
-  const tts = mount(ttsPlugin, { apiKey: 'sk-test', voice: 'stella' });
+  const tts = mount(ttsPlugin, { voice: 'stella' });
   assert.deepEqual(tts.served, [['synthesizer', {}]]);
   const out = await tts.synth?.('hi 你');
   assert.equal(sent[0]!.body, '{"text":"hi 你","voice_id":"stella","format":"pcm"}');
+  // 密钥是 deepseek 服务交出的那一个
+  assert.deepEqual(sent[0]!.headers, { Authorization: 'Bearer sk-test', 'Content-Type': 'application/json' });
   assert.deepEqual([out?.mime, out?.audio.byteLength], ['audio/wav', 48]);
   assert.deepEqual(tts.usage, [{ item: 'tts', amount: { chars: 5 }, cost: 5 * 3 / 10000 }]);
 
@@ -192,29 +218,39 @@ test('DeepSeek 合成服务：登记成 synthesizer，把一句文字合成 WAV 
   // 合成的结果不经总线，直接回给调用方
   assert.deepEqual(tts.bus, []);
 
-  const noKey = mount(ttsPlugin, { apiKey: '', voice: 'stella' });
+  // 没填的密钥交出来是空串：照常登记，调用时才失败
+  const noKey = mount(ttsPlugin, { voice: 'stella' }, NO_KEY);
+  assert.deepEqual(noKey.served, [['synthesizer', {}]]);
   await assert.rejects(async () => noKey.synth?.('a'), /deepseek api key not set/);
+  assert.equal(sent.length, 2);
 });
 
-const ASR_CONFIG = { apiKey: 'sk-test' };
+test('DeepSeek 合成服务：deepseek 服务没交出设置、交出的设置里没有 apiKey 时加载失败', () => {
+  assert.throws(() => mount(ttsPlugin, { voice: 'stella' }, {}), { message: 'service "deepseek" exposes no settings' });
+  // 别的服务交出的、组件自己设置里的同名项都不算
+  assert.throws(() => mount(ttsPlugin, { apiKey: 'sk-test', voice: 'stella' }, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'service "deepseek" exposes no settings' });
+  assert.throws(() => mount(ttsPlugin, { voice: 'stella' }, { deepseek: {} }), { message: 'service "deepseek" does not expose "apiKey"' });
+  assert.throws(() => mount(ttsPlugin, { voice: 'stella' }, { deepseek: { apiKey: 5 } }), { message: 'service "deepseek" does not expose "apiKey"' });
+});
+
 const NO_RESULT = { seq: 0, session: 0, text: '', final: false, failed: 0 };
 // 识别请求里那段录音的字节数(不算 WAV 头)
 const recorded = (request: Sent | undefined): number => ((request?.body as FormData).get('file') as File).size - 44;
 
 test('DeepSeek 识别服务的清单：提供 recognizer，由语音输入选用；没有设置、没有媒体页部分，装上时关着', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'asr-deepseek', 'component.json'), 'utf8'));
+  const raw = readManifest('asr-deepseek');
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-deepseek', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires, m.uses], [['recognizer'], ['deepseek'], ['usage']]);
-  // 设置里只有 deepseek 组件并进来的，自己没有
+  // 清单里没有 config：密钥读 deepseek 服务交出的
   assert.equal('config' in (raw as object), false);
 });
 
 test('DeepSeek 识别服务：登记成 recognizer；说完时整段送去识别，文字作为说完的一句发布，按接口报的时长记用量；太短的不送', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: '{"text":" 你好。 ","duration_ms":1200}' }));
-  const asr = mountRecognizer(asrPlugin, ASR_CONFIG);
+  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
   assert.deepEqual(asr.states, [NO_RESULT]);
   asr.audio(1);
   asr.begin(1);
@@ -227,6 +263,8 @@ test('DeepSeek 识别服务：登记成 recognizer；说完时整段送去识别
   asr.audio(1);
   await settle();
   assert.deepEqual([sent.length, recorded(sent[0])], [1, 12 * FRAME_BYTES]);
+  // 密钥是 deepseek 服务交出的那一个
+  assert.deepEqual(sent[0]?.headers, { Authorization: 'Bearer sk-test' });
   assert.deepEqual(asr.results(), [[1, 1, ' 你好。 ', true]]);
   assert.deepEqual(asr.usage, [{ item: 'asr', amount: { seconds: 2 }, cost: 2 * 0.78 / 3600 }]);
   assert.deepEqual(asr.logs, ['recognized 1.2s of audio']);
@@ -241,7 +279,7 @@ test('DeepSeek 识别服务：登记成 recognizer；说完时整段送去识别
 test('DeepSeek 识别服务：录满 100 秒先送一段接着录；空的结果不发布；识别出错记日志，后面的照常', async t => {
   let reply = { status: 200, body: '{"text":"第一段","duration_ms":100000}' };
   const sent = fakeFetch(t, () => reply);
-  const asr = mountRecognizer(asrPlugin, ASR_CONFIG);
+  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 1000; i++) asr.audio(1, new Uint8Array(new ArrayBuffer(FRAME_BYTES * 2), FRAME_BYTES, FRAME_BYTES));
   await settle();
@@ -273,7 +311,7 @@ test('DeepSeek 识别服务：录满 100 秒先送一段接着录；空的结果
 test('DeepSeek 识别服务：接口没报时长、报的是 0 时不记用量，文字照常发布', async t => {
   let body = '{"text":"没报时长的"}';
   const sent = fakeFetch(t, () => ({ status: 200, body }));
-  const asr = mountRecognizer(asrPlugin, ASR_CONFIG);
+  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 5; i++) asr.audio(1);
   asr.end(1);
@@ -298,7 +336,7 @@ test('DeepSeek 识别服务：end 后马上 begin，下一次不影响上一段�
     waiting.shift()?.(JSON.stringify({ text, duration_ms: 1000 }));
     await settle();
   };
-  const asr = mountRecognizer(asrPlugin, ASR_CONFIG);
+  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 10; i++) asr.audio(1);
   asr.end(1);
@@ -326,7 +364,7 @@ test('DeepSeek 识别服务：end 后马上 begin，下一次不影响上一段�
 
 test('DeepSeek 识别服务：取消时丢掉攒着的录音；已经送去识别的那一段照常记用量，结果不发布；组件卸载时也丢掉攒着的', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: '{"text":"你好","duration_ms":1000}' }));
-  const asr = mountRecognizer(asrPlugin, ASR_CONFIG);
+  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 10; i++) asr.audio(1);
   asr.cancel(1);
@@ -350,13 +388,22 @@ test('DeepSeek 识别服务：取消时丢掉攒着的录音；已经送去识�
   assert.equal(sent.length, 1);
 });
 
-test('DeepSeek 识别服务：没填密钥时不录、不发请求，记错误并发布 failed', async t => {
+test('DeepSeek 识别服务：没填密钥(交出来是空串)时照常登记，不录、不发请求，记错误并发布 failed', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: '{"text":"x","duration_ms":1000}' }));
-  const noKey = mountRecognizer(asrPlugin, { apiKey: '' });
+  const noKey = mountRecognizer(asrPlugin, {}, NO_KEY);
+  assert.deepEqual(noKey.states, [NO_RESULT]);
   noKey.begin(1);
   for (let i = 0; i < 10; i++) noKey.audio(1);
   noKey.end(1);
   await settle();
   assert.deepEqual(noKey.states, [NO_RESULT, { ...NO_RESULT, failed: 1 }]);
   assert.deepEqual([noKey.logs, sent.length], [['error deepseek api key not set'], 0]);
+});
+
+test('DeepSeek 识别服务：deepseek 服务没交出设置、交出的设置里没有 apiKey 时加载失败', () => {
+  assert.throws(() => mountRecognizer(asrPlugin), { message: 'service "deepseek" exposes no settings' });
+  // 别的服务交出的、组件自己设置里的同名项都不算
+  assert.throws(() => mountRecognizer(asrPlugin, { apiKey: 'sk-test' }, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'service "deepseek" exposes no settings' });
+  assert.throws(() => mountRecognizer(asrPlugin, {}, { deepseek: {} }), { message: 'service "deepseek" does not expose "apiKey"' });
+  assert.throws(() => mountRecognizer(asrPlugin, {}, { deepseek: { apiKey: null } }), { message: 'service "deepseek" does not expose "apiKey"' });
 });

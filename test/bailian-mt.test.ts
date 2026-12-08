@@ -13,6 +13,7 @@ const COST = (12 * 0.7 + 7 * 1.95) / 1e6;   // qwen-mt-flash 的一次 REPLY
 
 interface Sent {
   url: string;
+  auth: string | null;   // 请求头 Authorization
   body: unknown;
 }
 
@@ -20,7 +21,7 @@ interface Sent {
 function fakeFetch(t: TestContext, reply: () => { status: number; body: string }): Sent[] {
   const sent: Sent[] = [];
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit = {}) => {
-    sent.push({ url, body: init.body });
+    sent.push({ url, auth: new Headers(init.headers).get('Authorization'), body: init.body });
     const { status, body } = reply();
     return Promise.resolve(new Response(body, { status }));
   });
@@ -30,9 +31,19 @@ function fakeFetch(t: TestContext, reply: () => { status: number; body: string }
 // 请求体里的目标语言
 const targetOf = (sent: Sent): unknown => (JSON.parse(String(sent.body)) as { translation_options?: { target_lang?: unknown } }).translation_options?.target_lang;
 
+type Exposed = Record<string, Record<string, unknown>>;
+
+// 组件自己的设置
+const CONFIG = { model: 'qwen-mt-flash' };
+// 清单 requires 的 aliyun 服务交出的设置：密钥和接入域名
+const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: '' } };
+
+// 读一份预装组件的清单
+const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', name, 'component.json'), 'utf8'));
+
 // 百炼翻译服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
 // translate 像宿主那样把一次调用交给它登记的实现
-function mount(config: Record<string, unknown>) {
+function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
   const m = {
     served: [] as [string, unknown][],
@@ -45,6 +56,7 @@ function mount(config: Record<string, unknown>) {
   mtPlugin.apply({
     id: 'yanuo.mt-bailian',
     config,
+    exposed,
     relay: {
       serve: (name: string, served: typeof impl) => {
         impl = served;
@@ -57,16 +69,26 @@ function mount(config: Record<string, unknown>) {
   return m;
 }
 
-const CONFIG = { apiKey: 'sk-test', domain: '', model: 'qwen-mt-flash' };
-
 test('百炼翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片；名字带(百炼)', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'mt-bailian', 'component.json'), 'utf8'));
-  const r = parseManifest(raw);
+  const r = parseManifest(readManifest('mt-bailian'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.provides, m.requires, m.uses, m.enabled], [['translator'], ['aliyun'], ['usage'], false]);
   assert.deepEqual([m.settings.map(d => d.key), m.dashboard], [['model'], undefined]);
   assert.deepEqual(m.name, { 'zh-Hans': '翻译(百炼)', 'zh-Hant': '翻譯(百煉)', ja: '翻訳(Bailian)', en: 'Translation (Bailian)', ko: '번역(Bailian)' });
+});
+
+test('阿里云组件的清单：提供 aliyun，密钥和接入域名写了 expose；三个百炼组件的清单 requires 里写着 aliyun，自己的设置里没有这两项', () => {
+  const r = parseManifest(readManifest('aliyun'));
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+  assert.deepEqual(r.manifest.provides, ['aliyun']);
+  assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true], ['domain', 'text', true]]);
+  for (const name of ['tts-bailian', 'asr-bailian', 'mt-bailian']) {
+    const user = parseManifest(readManifest(name));
+    assert.ok(user.ok, name);
+    assert.deepEqual(user.manifest.requires, ['aliyun'], name);
+    assert.deepEqual(user.manifest.settings.filter(d => d.key === 'apiKey' || d.key === 'domain' || d.expose), [], name);
+  }
 });
 
 test('百炼翻译服务：登记成 translator，请求里的目标语言是标签对应的英文名，译文交回去，按输入、输出 Token 记用量；一次请求最多等 10 秒', async t => {
@@ -79,8 +101,10 @@ test('百炼翻译服务：登记成 translator，请求里的目标语言是标
   const mt = mount(CONFIG);
   assert.deepEqual(mt.served, [['translator', {}]]);
   assert.equal(await mt.translate('你好', 'ja'), 'こんにちは');
+  // 密钥是 aliyun 服务交出的那一个
   assert.deepEqual(sent, [{
     url: MT_URL,
+    auth: 'Bearer sk-test',
     body: '{"model":"qwen-mt-flash","messages":[{"role":"user","content":"你好"}],"translation_options":{"source_lang":"auto","target_lang":"Japanese"}}',
   }]);
   assert.deepEqual(mt.usage, [{ item: 'qwen-mt-flash', amount: { input: 12, output: 7 }, cost: COST }]);
@@ -95,11 +119,11 @@ test('百炼翻译服务：登记成 translator，请求里的目标语言是标
   assert.equal(mt.usage.length, 5);
 });
 
-test('百炼翻译服务：价格表里没有的模型不算钱；接入域名照设置', async t => {
+test('百炼翻译服务：价格表里没有的模型不算钱；接入域名照 aliyun 服务交出的设置', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
-  const mt = mount({ ...CONFIG, domain: 'dashscope-intl.aliyuncs.com', model: 'my-model' });
+  const mt = mount({ ...CONFIG, model: 'my-model' }, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
   await mt.translate('你好', 'en');
-  assert.equal(sent[0]?.url, 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions');
+  assert.deepEqual([sent[0]?.url, sent[0]?.auth], ['https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', 'Bearer sk-other']);
   assert.deepEqual(mt.usage, [{ item: 'my-model', amount: { input: 12, output: 7 } }]);
 });
 
@@ -116,10 +140,23 @@ test('百炼翻译服务：认不出的目标语言、不是文字的参数、�
   await assert.rejects(mt.translate('你好', 'ja', { component: '', where: 'media' }), /只收主进程组件的调用/);
   assert.deepEqual([sent.length, mt.usage, mt.logs], [0, [], []]);
 
-  const noKey = mount({ ...CONFIG, apiKey: '' });
+  // 没填的密钥交出来是空串：照常登记，调用时才失败
+  const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: '' } });
   assert.deepEqual(noKey.served, [['translator', {}]]);
   await assert.rejects(noKey.translate('你好', 'ja'), /bailian api key not set/);
   assert.deepEqual([sent.length, noKey.usage, noKey.logs], [0, [], ['error bailian api key not set']]);
+});
+
+test('百炼翻译服务：aliyun 服务没交出设置时加载失败', () => {
+  assert.throws(() => mount(CONFIG, {}), { message: 'service "aliyun" exposes no settings' });
+  // 别的服务交出的、组件自己设置里的同名项都不算
+  assert.throws(() => mount({ ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
+});
+
+test('百炼翻译服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字时加载失败', () => {
+  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
+  assert.throws(() => mount(CONFIG, { aliyun: { domain: '' } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  assert.throws(() => mount(CONFIG, { aliyun: { apiKey: 'sk-test', domain: null } }), { message: 'service "aliyun" does not expose "domain"' });
 });
 
 test('百炼翻译服务：接口拒绝、没有译文时调用失败并记一行，不记用量', async t => {

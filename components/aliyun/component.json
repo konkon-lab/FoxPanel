@@ -15,7 +15,7 @@
     "en": "Wraps the Alibaba Cloud key for other components",
     "ko": "다른 컴포넌트에 Alibaba Cloud 키를 제공하는 서비스"
   },
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
@@ -36,7 +36,8 @@
             "ko": "Bailian 서비스 연결 키"
           },
           "role": "secret",
-          "share": "aliyun-bailian"
+          "share": "aliyun-bailian",
+          "expose": true
         }
       },
       "domain": {
@@ -56,7 +57,8 @@
             "en": "Dedicated endpoint for the Bailian service",
             "ko": "Bailian 서비스 전용 접속 주소"
           },
-          "default": "dashscope.aliyuncs.com"
+          "default": "dashscope.aliyuncs.com",
+          "expose": true
         }
       }
     }

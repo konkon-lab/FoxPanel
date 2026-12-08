@@ -8,7 +8,9 @@ export interface HostComponent {
   id: string;
   file: string;                       // main 入口的绝对路径
   mtime: number;                      // 入口文件的修改时间(毫秒)，读不到时 0
-  config: Record<string, unknown>;    // 设置，含解密后的 secret
+  config: Record<string, unknown>;    // 本组件的设置，含解密后的 secret
+  // 清单 requires 的服务交出的设置：服务名 → 设置项(含解密后的 secret)；提供者一项都没交出的服务名不在里面
+  exposed: Record<string, Record<string, unknown>>;
 }
 
 export type StorageOp =

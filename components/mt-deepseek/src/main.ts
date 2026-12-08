@@ -12,7 +12,7 @@ import { translate } from '../../_deepseek/translate.ts';
 export default {
   name: 'yanuo.mt-deepseek',
   apply(ctx: MainContext) {
-    const key = deepseekKey(ctx.config);
+    const key = deepseekKey(ctx);
     const model = String(ctx.config['model']);
 
     // tag 是目标语言的标签，请求里写它的英文名

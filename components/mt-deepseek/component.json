@@ -15,7 +15,7 @@
     "en": "DeepSeek chat model translation, used when chosen in Translation",
     "ko": "DeepSeek 채팅 모델의 번역 서비스. 「번역」에서 선택해 사용합니다"
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

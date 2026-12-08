@@ -12,7 +12,7 @@ import { translate } from '../../_bailian/translate.ts';
 export default {
   name: 'yanuo.mt-bailian',
   apply(ctx: MainContext) {
-    const { key, urls } = bailianAccount(ctx.config);
+    const { key, urls } = bailianAccount(ctx);
     const url = urls.mt;
     const model = String(ctx.config['model']);
 

@@ -55,7 +55,7 @@ for (const name of ['a', 'b', 'end']) fs.writeFileSync(path.join(dir, `${name}.m
 
 // 一个监听总线的组件：id 为 t.<名字>，入口是临时目录里的 <名字>.mjs
 const comp = (name: string, config: Record<string, unknown> = {}, mtime = 1): HostComponent => (
-  { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime, config: { listen: true, ...config } }
+  { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime, config: { listen: true, ...config }, exposed: {} }
 );
 
 // 垫在列表最后的组件：每次的设置都不同，所以每次都重载；它加载完，列表里别的组件都已处理完
@@ -70,12 +70,17 @@ interface Settled {
   logs: string[];     // 期间的日志行
 }
 
-// 发一条带组件列表的消息，等组件进程把列表处理完(排在最后的 END 加载完)
-async function settle(m: Extract<ToProcess, { components: HostComponent[] }>): Promise<Settled> {
+// 发一条带组件列表的消息，等组件进程把列表处理完(排在最后的 END 加载完)，给出这期间进程发的消息
+async function exchange(m: Extract<ToProcess, { components: HostComponent[] }>): Promise<FromProcess[]> {
   const from = posted.length;
-  send({ ...m, components: [...m.components, { id: END, file: path.join(dir, 'end.mjs'), mtime: 0, config: { round: ++round } }] });
+  send({ ...m, components: [...m.components, { id: END, file: path.join(dir, 'end.mjs'), mtime: 0, config: { round: ++round }, exposed: {} }] });
   const end = await seen(x => x.t === 'loaded' && x.id === END, from);
-  const during = posted.slice(from, end + 1);
+  return posted.slice(from, end + 1);
+}
+
+// 发一条带组件列表的消息并等它处理完；组件都要加载成功
+async function settle(m: Extract<ToProcess, { components: HostComponent[] }>): Promise<Settled> {
+  const during = await exchange(m);
   const loads = during.filter(x => x.t === 'loaded');
   assert.deepEqual(loads.filter(x => x.error !== undefined), []);
   return { loaded: loads.map(x => x.id).filter(id => id !== END), logs: lines(during) };
@@ -129,6 +134,60 @@ test('总线：卸载的组件收不到之后的消息，重载的只收一次',
   const r = await apply([comp('b', { n: 1 })]);
   assert.deepEqual(r.loaded, ['t.b']);
   assert.deepEqual(logsOf(() => send({ t: 'bus', channel: 'ch', data: 'y' })), ['t.b bus y']);
+});
+
+// 把读到的 ctx.exposed、apply 收到的设置、ctx.config 写进日志的组件
+const EXPOSED_PLUGIN = `export default {
+  name: 'exposed-probe',
+  apply(ctx, config) {
+    ctx.log('exposed ' + JSON.stringify(ctx.exposed));
+    ctx.log('config ' + JSON.stringify(config) + ' ' + JSON.stringify(ctx.config));
+  },
+};
+`;
+fs.writeFileSync(path.join(dir, 'exposed.mjs'), EXPOSED_PLUGIN);
+// 条目里带 exposed 的组件：自己的设置是 { n: 1 }
+const exposedComp = (exposed: HostComponent['exposed']): HostComponent => ({ id: 't.exposed', file: path.join(dir, 'exposed.mjs'), mtime: 1, config: { n: 1 }, exposed });
+
+test('服务交出的设置：组件在 ctx.exposed 读到条目里的 exposed，apply 收到的设置和 ctx.config 里只有自己的；只有 exposed 变了时重载这一个组件', async () => {
+  const cloud = { cloud: { apiKey: 'sk-1', domain: 'a.com' } };
+  const first = await start([exposedComp(cloud), comp('a')]);
+  assert.deepEqual(first.logs, ['t.exposed exposed {"cloud":{"apiKey":"sk-1","domain":"a.com"}}', 't.exposed config {"n":1} {"n":1}', 't.a load 1']);
+  // 内容一样的另一份：不重载
+  assert.deepEqual((await apply([exposedComp(structuredClone(cloud)), comp('a')])).loaded, []);
+  // 一项的值变了
+  const changed = await apply([exposedComp({ cloud: { apiKey: 'sk-2', domain: 'a.com' } }), comp('a')]);
+  assert.deepEqual([changed.loaded, changed.logs], [['t.exposed'], ['t.exposed exposed {"cloud":{"apiKey":"sk-2","domain":"a.com"}}', 't.exposed config {"n":1} {"n":1}']]);
+  // 多了一个服务名
+  const more = await apply([exposedComp({ cloud: { apiKey: 'sk-2', domain: 'a.com' }, key: { apiKey: '' } }), comp('a')]);
+  assert.deepEqual([more.loaded, more.logs[0]], [['t.exposed'], 't.exposed exposed {"cloud":{"apiKey":"sk-2","domain":"a.com"},"key":{"apiKey":""}}']);
+  // 一个服务名都没有：读到空对象
+  const none = await apply([exposedComp({}), comp('a')]);
+  assert.deepEqual([none.loaded, none.logs], [['t.exposed'], ['t.exposed exposed {}', 't.exposed config {"n":1} {"n":1}']]);
+});
+
+// 读不到 cloud 服务交出的设置就抛出的组件；读到时把密钥写进日志
+const NEED_PLUGIN = `export default {
+  name: 'need-probe',
+  apply(ctx) {
+    if (!ctx.exposed.cloud) throw new Error('service "cloud" exposes no settings');
+    ctx.log('key ' + ctx.exposed.cloud.apiKey);
+  },
+};
+`;
+fs.writeFileSync(path.join(dir, 'need.mjs'), NEED_PLUGIN);
+const needComp = (exposed: HostComponent['exposed']): HostComponent => ({ id: 't.need', file: path.join(dir, 'need.mjs'), mtime: 1, config: {}, exposed });
+
+test('服务交出的设置：同一个进程里的组件各读各的；读不到就抛出的组件加载失败并带上原因，别的组件照常加载，交出之后重载成功', async () => {
+  await apply([]);
+  const cloud = { cloud: { apiKey: 'sk-1' } };
+  const during = await exchange({ t: 'apply', components: [needComp({}), exposedComp(cloud), comp('a')] });
+  const loads = during.flatMap(x => (x.t === 'loaded' && x.id !== END ? [[x.id, x.error]] : []));
+  assert.deepEqual(loads, [['t.need', 'service "cloud" exposes no settings'], ['t.exposed', undefined], ['t.a', undefined]]);
+  assert.deepEqual(lines(during), ['t.exposed exposed {"cloud":{"apiKey":"sk-1"}}', 't.exposed config {"n":1} {"n":1}', 't.a load 1']);
+  // 条目里有了 cloud 的那一份：只重载这一个，读到的是自己条目里的，不是旁边那个组件的
+  const fixed = await apply([needComp({ cloud: { apiKey: 'sk-9' } }), exposedComp(cloud), comp('a')]);
+  assert.deepEqual([fixed.loaded, fixed.logs], [['t.need'], ['t.need key sk-9']]);
 });
 
 // 把关句柄换成记录用的函数：每次记下句柄和当时已经发出的消息条数
@@ -211,8 +270,8 @@ const APP_PLUGIN = `export default {
 for (const name of ['app-a', 'app-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), APP_PLUGIN);
 
 // 一个用远程服务的组件：id 为 t.<名字>
-const rvComp = (name: string, config: Record<string, unknown>): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config });
-const appComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config });
+const rvComp = (name: string, config: Record<string, unknown>): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
+const appComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
 
 // 第 from 条起组件进程发出的远程服务消息
 const rvPosted = (from: number): FromProcess[] => posted.slice(from).filter(m => m.t.startsWith('rv'));
@@ -593,7 +652,7 @@ const PN_PLUGIN = `export default {
 `;
 for (const name of ['pn-a', 'pn-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), PN_PLUGIN);
 
-const pnComp = (name: string, open: [string, string?][], frames = true): HostComponent => ({ id: `t.pn-${name}`, file: path.join(dir, `pn-${name}.mjs`), mtime: 1, config: { open, frames } });
+const pnComp = (name: string, open: [string, string?][], frames = true): HostComponent => ({ id: `t.pn-${name}`, file: path.join(dir, `pn-${name}.mjs`), mtime: 1, config: { open, frames }, exposed: {} });
 // 第 from 条起组件进程发出的面板页面消息
 const pnPosted = (from: number): FromProcess[] => posted.slice(from).filter(m => m.t.startsWith('pn'));
 // 经总线让一个组件对它开的面板页面做一件事
@@ -823,8 +882,8 @@ const PROVIDE_PLUGIN = `export default {
 `;
 fs.writeFileSync(path.join(dir, 'wait.mjs'), WAIT_PLUGIN);
 fs.writeFileSync(path.join(dir, 'provide.mjs'), PROVIDE_PLUGIN);
-const waitComp: HostComponent = { id: 't.wait', file: path.join(dir, 'wait.mjs'), mtime: 1, config: {} };
-const provideComp = (name: string): HostComponent => ({ id: `t.${name}`, file: path.join(dir, 'provide.mjs'), mtime: 1, config: { name } });
+const waitComp: HostComponent = { id: 't.wait', file: path.join(dir, 'wait.mjs'), mtime: 1, config: {}, exposed: {} };
+const provideComp = (name: string): HostComponent => ({ id: `t.${name}`, file: path.join(dir, 'provide.mjs'), mtime: 1, config: { name }, exposed: {} });
 const WAIT_MS = 5000;   // 组件加载之后过这么久还在等服务才记日志(毫秒)
 
 // 让排着的 promise 接力做完：最多等 turns 轮事件循环，done() 为真就停

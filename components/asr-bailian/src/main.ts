@@ -15,7 +15,7 @@ export default {
   name: 'yanuo.asr-bailian',
   apply(ctx: MainContext) {
     const c = ctx.config;
-    const { key, urls } = bailianAccount(c);
+    const { key, urls } = bailianAccount(ctx);
     const opts = { url: urls.asr, model: String(c['model']), language: String(c['language']) };
     let bytes = 0;   // 发给百炼、还没记进用量的音频字节，各次识别累计
 

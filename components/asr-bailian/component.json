@@ -15,7 +15,7 @@
     "en": "Alibaba Cloud Bailian Fun-ASR real-time recognition, used when chosen in Voice input",
     "ko": "Alibaba Cloud Bailian Fun-ASR 실시간 인식 서비스. 「음성 입력」에서 선택해 사용합니다"
   },
-  "version": "1.7.0",
+  "version": "1.8.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

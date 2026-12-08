@@ -132,7 +132,7 @@
 | 运行环境 | 取哪些组件 | 每个组件给什么 |
 |---|---|---|
 | 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是类别等于这个名字的部件组件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton`；有 `page` 入口的，或没有 `page` 但有布局 JSON 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者(`window` 组件不算) | 每个组件 `id`、`kind`、`name`、`icon`、`config`，加上入口地址 `url` 或布局内容 `layout`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
-| 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(含 secret) |
+| 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(自己的设置，含 secret)、`exposed`(清单 `requires` 的服务交出的设置) |
 | 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的，不分类别 | `id`、`kind`、`name`、`config`、`url`；计划里另有 `remotes` |
 | 主窗口 | `window` 组件的 `page` 入口；其他组件的 `window` 入口 | `id`、`kind`、`name`、`config`、`url` |
 
@@ -140,7 +140,9 @@
 - 一个插槽名在几块开着的面板里都声明了时，这类部件只进组件顺序最前的那一块，其余面板的这个插槽是空的。
 - 入口地址、图标、皮肤都是 `fox://component/<id>/<包内路径>`。面板页面和媒体页面的入口、皮肤的地址后面带 `?t=<文件的修改时间>`：文件保存了，计划就变了。主窗口的入口地址不带。
 - `config` 是清单的默认值叠上保存的值，只认清单里声明的项；保存的值类型不对时用默认值。页面拿到的不含 secret。
-- 组件进程里的 `config` 另外并进 `requires` 的各个服务组件的设置和 secret(同一个服务有几个提供者时取开着的、顺序最前的)，组件自己的同名项优先；secret 解密后填进去，几个组件共用的 secret 一次只解密一次。
+- 组件进程里的 `config` 只有组件自己的设置，secret 解密后填进去。
+- 组件进程里的 `exposed`(`ComponentStore.mainComponents`)是「服务名 → 设置」：清单 `requires` 的每个服务名下，是这个服务生效的提供者(开着的组件里组件顺序最前、清单 `provides` 有这个名字的那个)在设置项上写了 `expose` 的那几项，值是已补默认值的当前值，secret 解密后填进去(没设置的是空字符串)。提供者一项都没写 `expose` 的服务名不在里面；清单 `uses` 的服务不给；页面拿到的列表里没有这一份。同一个 secret 在一次取列表里只解密一次(`ComponentManager.mainComponents`)。
+- 提供者交出的设置变了，使用方的这一条跟着变，在组件进程里重载；提供者没写 `expose` 的设置变了，使用方的这一条不变、不重载(见 [组件进程](component-process.md#重载))。
 - 远程服务的提供者(`ComponentStore.providers`)：开着的组件里清单 `provides` 有这个名字的，按组件顺序，排最前的那个生效。一个页面够得着的远程服务(`remotesOf`)：这一页加载的组件清单 `requires`、`uses` 里的名字合在一起；每块面板的页面和媒体页面各算各的，随计划换。
 - 应用信息里的组件一栏(`appComponents`)：装着的全部组件，按组件顺序，带开关和是否开着，推给全部组件进程(见 [组件进程](component-process.md#应用信息和通用请求))。
 
@@ -269,11 +271,11 @@ npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删
 
 | 项 | 规则 |
 |---|---|
-| 键 | `<组件 id>/<设置键>`；写了 `share` 的是 `share:<名字>/value`，几个组件共用一份 |
+| 键 | `<组件 id>/<设置键>`；写了 `share` 的是 `share:<名字>/value`，几个清单各自声明的 secret 写了同一个名字时存的是同一份。`share` 只定存在哪，声明了同名 `share` 的组件各自读到这一份；没声明它的组件读不读得到由设置项的 `expose` 定 |
 | 值 | 明文经 Electron `safeStorage`(Windows 上是 DPAPI)加密后的 base64 |
 | 保存 | `components:secret`，值为空字符串时清除。系统加密不可用时不保存并报错 |
 | 预览 | 前 4 位 + `••••••` + 后 2 位，6 位及以下的全部遮住。预览只在内存里：启动时解密一遍算出来，算完把列表重新推给主窗口 |
-| 明文 | 只在主进程解密，填进主进程组件的 `ctx.config`。页面拿到的 `config` 里没有 secret |
+| 明文 | 只在主进程解密，填进声明它的主进程组件的 `ctx.config`；写了 `expose` 的另外填进清单 `requires` 了它所在组件提供的服务的主进程组件的 `ctx.exposed`(见「开着的组件」)。页面拿到的 `config` 里没有 secret |
 | 显示明文 | `components:secret-reveal`：通过 Windows 安全验证(Windows Hello 的 PIN、指纹、面部)后才返回；没通过时返回原因代码(`VerifyError`) |
 | 解密失败 | 换了系统用户、文件复制到别的电脑时解不开，按没有设置处理(空字符串) |
 | 卸载 | 删掉 `<组件 id>/` 开头的全部键 |
