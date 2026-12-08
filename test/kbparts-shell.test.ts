@@ -5,7 +5,7 @@ import path from 'node:path';
 import { FRAME_STYLE, GAP, PAD, panelWidth, SIDE } from '../components/shell-classic/src/frame.ts';
 import { activePage } from '../components/shell-classic/src/tabs.ts';
 import { REQUIRED, TEXT } from '../components/shell-classic/src/words.ts';
-import { parseManifest, PART_KINDS } from '../src/shared/manifest.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
 
 // 经典外壳：键盘面板的根组件。清单、模板里的插槽、缺件提示、页签、面板的宽度跟着键区。
@@ -22,9 +22,9 @@ test('经典外壳的清单：panel 类别，入口在 panel.page，声明五个
     page: 'panel.js', width: 1400, height: 490, scale: 1, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6,
     anchor: 'world', spawn: 'low', glance: false, keep: true, sound: true, focusable: false,
     slots: ['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton'],
+    // 候选栏和输入框的插槽只放一个部件
+    single: ['candidates', 'textfield'],
   });
-  // 插槽名都是部件的类别名
-  for (const slot of m.panel?.slots ?? []) assert.ok((PART_KINDS as ReadonlySet<string>).has(slot), slot);
   // 入口的源码是 src/panel.ts(打包成 panel.js)
   assert.ok(fs.existsSync(path.join(DIR, 'src', 'panel.ts')));
   assert.ok(!fs.existsSync(path.join(DIR, 'src', 'page.ts')));
@@ -34,7 +34,7 @@ test('经典外壳的模板：带 data-slot 的元素和清单声明的插槽一
   const vue = read('src', 'Shell.vue');
   const template = /<template>([\s\S]*)<\/template>/.exec(vue)?.[1] ?? assert.fail('Shell.vue 里没有模板');
   const slots = [...template.matchAll(/data-slot="([\w-]+)"/g)].map(m => m[1]);
-  const declared = (JSON.parse(read('component.json')) as { panel: { slots: string[] } }).panel.slots;
+  const declared = Object.keys((JSON.parse(read('component.json')) as { panel: { slots: Record<string, unknown> } }).panel.slots);
   assert.deepEqual([...slots].sort(), [...declared].sort());
   assert.equal(new Set(slots).size, slots.length);
   // 缺件提示直接放在插槽元素里，没有部件时才有

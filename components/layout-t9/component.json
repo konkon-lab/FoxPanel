@@ -1,6 +1,7 @@
 {
   "id": "yanuo.layout-t9",
   "kind": "layout",
+  "slot": "layout",
   "name": {
     "zh-Hans": "九宫格键盘",
     "zh-Hant": "九宮格鍵盤",

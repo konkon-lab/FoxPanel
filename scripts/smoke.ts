@@ -590,7 +590,7 @@ const FILL_PAGE = (id: string): string => `export default {
 
 // 检查用的侧栏页的清单：要 keyboard 服务，有一项开关设置 send
 const NOTE_MANIFEST = {
-  id: NOTE_ID, kind: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT',
+  id: NOTE_ID, kind: 'sidepage', slot: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT',
   requires: ['keyboard'], page: 'page.js', icon: 'icon.svg',
   config: { type: 'object', dict: { send: { type: 'boolean', meta: { description: 'Send', default: false } } } },
 };

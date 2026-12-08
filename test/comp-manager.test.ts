@@ -620,7 +620,7 @@ test('面板页面发来的调用：组件管理的通道都不处理；组件�
 
 test('正在提供的功能：开着且声明了面板的组件有 panel；键盘上的部件是它的类别；关着的、要的服务没开的没有', async t => {
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.kb', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: ['sidepage'] } });
+    writeComponent(dir, 'test.kb', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { sidepage: {} } } });
     writeComponent(dir, 'test.both', { kind: 'service', page: undefined, main: 'main.js', provides: ['clock'], panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.side');
     writeComponent(dir, 'test.needy', { requires: ['cloud'] });
@@ -670,8 +670,10 @@ test('主窗口发来的改动连带打开依赖：打开、选用一个组件�
     writeComponent(dir, 'test.synth', serviceOf('synth', { requires: ['cloud'] }));
     writeComponent(dir, 'test.synth-b', serviceOf('synth'));
     writeComponent(dir, 'test.cloud', serviceOf('cloud'));
-    writeComponent(dir, 'test.cand', { kind: 'candidates', requires: ['keyboard'] });
+    writeComponent(dir, 'test.cand', { kind: 'candidates', slot: 'candidates', requires: ['keyboard'] });
     writeComponent(dir, 'test.ime', serviceOf('keyboard'));
+    // 候选栏的插槽只放一个部件的面板，一直开着
+    writeComponent(dir, 'test.kb', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true } } } });
   });
   r.manager.start();
   for (const id of ids) r.manager.apply({ kind: 'on', id, on: false });
@@ -702,9 +704,11 @@ test('主窗口发来的改动连带打开依赖：打开、选用一个组件�
   assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud'));
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { n: 3, provider: 'test.synth-b' } }), { ok: true });
   assert.deepEqual([r.settings().chosen, r.settings().config['test.tts'], off()], [{ synth: 'test.synth-b' }, { n: 3 }, allBut('test.tts', 'test.synth', 'test.cloud', 'test.synth-b')]);
-  // 选用只能开一个的类别里的组件：它必需的服务一起打开
+  // 选用单选插槽的部件：记进选用记录，它必需的服务一起打开
   assert.deepEqual(await set({ kind: 'use', id: 'test.cand' }), { ok: true });
-  assert.deepEqual(off(), []);
+  assert.deepEqual([r.settings().chosen, off()], [{ synth: 'test.synth-b', 'slot:candidates': 'test.cand' }, []]);
+  // 可以和同类同时开着的组件不能选用
+  assert.deepEqual(await set({ kind: 'use', id: 'test.tts' }), { ok: false, error: '这个组件可以和同类的同时开着' });
   // 关掉一个组件不带上别的；不合格的改动不动设置
   assert.deepEqual(await set({ kind: 'on', id: 'test.cloud', on: false }), { ok: true });
   assert.deepEqual(off(), ['test.cloud']);
@@ -726,6 +730,31 @@ test('主窗口打开一个组件：它必需的服务有只在这次运行加�
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.pan', on: true }), { ok: true });
   assert.deepEqual(r.settings().off, ['test.vr']);
   assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['dev.display', 'test.pan']);
+});
+
+test('装上皮肤、单选插槽的部件：先关着；可以和同类同时开着的部件装上就开着', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.kb', { kind: 'panel', page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true }, sidepage: {} } } });
+  });
+  r.manager.start();
+  const install = async (id: string, extra: Record<string, unknown> = {}): Promise<void> => {
+    const src = writeComponent(path.join(r.root, 'src'), id, extra);
+    fs.writeFileSync(path.join(src, 'skin.css'), '');
+    const zip = path.join(r.root, `${id}.zip`);
+    execFileSync(TAR, ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
+    electron.picked = { canceled: false, filePaths: [zip] };
+    assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true, id);
+    assert.deepEqual(await invoke(IPC.compInstall, true), { ok: true }, id);
+  };
+  await install('test.cand', { kind: 'candidates', slot: 'candidates' });
+  await install('test.skin', { kind: 'skin', page: undefined, skin: 'skin.css' });
+  await install('test.side');
+  assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand', 'test.skin'], {}]);
+  // 选用之后在用；都不用时关掉并去掉记录
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'use', id: 'test.skin' }), { ok: true });
+  assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand'], { 'skin:': 'test.skin' }]);
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', of: 'skin' }), { ok: true });
+  assert.deepEqual([[...r.settings().off].sort(), r.settings().chosen], [['test.cand', 'test.skin'], {}]);
 });
 
 test('一个服务在用的提供者从一个变成几个：保存这次改动时把原来那个记成选用的', async t => {

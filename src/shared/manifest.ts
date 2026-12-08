@@ -12,11 +12,24 @@ export const COMPONENT_KINDS = [
 export type ComponentKind = typeof COMPONENT_KINDS[number];
 export const isComponentKind = (v: unknown): v is ComponentKind => (COMPONENT_KINDS as readonly unknown[]).includes(v);
 
-// 同时只能开一个的类别(也可以都不用)；其余可以开多个
+// 主窗口里按「只用一个」显示的类别(哪些组件同类里只用一个由 singleKey 定)
 export const SINGLE_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'skin']);
 
-// 挂进面板插槽的类别：插槽名等于类别名
-export const PART_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton']);
+// 部件的类别：清单要写 slot
+const PART_KINDS: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton']);
+
+// 选用记录里的键：单选插槽选用的部件、选用的皮肤(服务名不含冒号，不会和它们相同)
+export const slotKey = (slot: string): string => `slot:${slot}`;
+export const SKIN_KEY = 'skin:';
+
+// 只放一个部件的插槽名：这些面板的清单里写了 single 的
+export const singleSlots = (panels: readonly Pick<Manifest, 'panel'>[]): Set<string> => new Set(panels.flatMap(m => m.panel?.single ?? []));
+
+// 同类里只用一个的组件在选用记录里的键：皮肤，或挂进单选插槽的部件；别的组件为 null
+export function singleKey(m: Pick<Manifest, 'skin' | 'slot'>, single: ReadonlySet<string>): string | null {
+  if (m.skin !== undefined) return SKIN_KEY;
+  return m.slot !== undefined && single.has(m.slot) ? slotKey(m.slot) : null;
+}
 
 // 面板第一次出现时附着在哪：留在空间里、跟头、跟左手、跟右手
 export const PANEL_ANCHORS = ['world', 'head', 'left', 'right'] as const;
@@ -47,15 +60,13 @@ export interface PanelDecl {
   sound: boolean;            // 页面出声(按键音)
   focusable: boolean;         // 桌面窗口可以取得键盘焦点
   slots: string[];            // 根组件有哪些插槽(名字)
+  single: string[];           // slots 里只放一个部件的那些插槽(清单里写 { "single": true })
 }
-
-// 必须有 page 入口的类别(layout 也可以只有 data)
-const NEEDS_PAGE: ReadonlySet<ComponentKind> = new Set(['candidates', 'textfield', 'sidepage', 'sidebutton']);
 
 // 清单最外层认的字段
 const FIELDS: ReadonlySet<string> = new Set([
   'id', 'kind', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled',
-  'page', 'media', 'panel', 'window', 'main', 'process', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
+  'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
 ]);
 
 // 组件必需的服务名：清单 requires 里的，加上 contributes 里给了数据的
@@ -78,6 +89,7 @@ export interface Manifest {
   main?: string;                                  // 主进程入口
   process?: string;                               // main 跑在哪个进程：own = 自己一个进程；别的名字 = 写了同一个名字的组件共用一个进程；没写 = 共用的那个进程
   icon?: string;                                  // 图标(svg)，组件包内的相对路径
+  slot?: string;                                  // 部件：挂进面板清单 panel.slots 里这个名字的插槽，要有 page 或 data
   data?: string;                                  // 没有页面代码的部件的数据(JSON)，组件包内的相对路径；由 renderer 这个服务来画
   renderer?: string;                              // 画 data 的服务名(清单 requires 里有)
   skin?: string;                                  // 皮肤 css，组件包内的相对路径
@@ -213,13 +225,17 @@ export function parsePanel(raw: unknown, kind: ComponentKind | undefined, errors
   const keep = flag('keep', false);
   const sound = flag('sound', false);
   const focusable = flag('focusable', true);
-  const slots = given('slots') ? raw['slots'] : [];
-  const slotted = Array.isArray(slots) && slots.every(isServiceName);
-  if (!slotted) bad('panel.slots 要是插槽名数组(小写字母、数字和 -)');
+  // 插槽：{ 名字: {} }，只放一个部件的写 { "single": true }
+  const slots = given('slots') ? raw['slots'] : {};
+  const isSlot = (d: unknown): d is Record<string, unknown> => isObject(d) && Object.keys(d).every(k => k === 'single') && (d['single'] === undefined || d['single'] === true);
+  const slotted = isObject(slots) && Object.entries(slots).every(([name, d]) => isServiceName(name) && isSlot(d));
+  if (!slotted) bad('panel.slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，只放一个部件的插槽写 { "single": true }');
 
   if (!isInnerPath(page) || !fits || !fpsOk || !ranged || !anchor || !spawn || !slotted) return undefined;
   if (glance === undefined || keep === undefined || sound === undefined || focusable === undefined) return undefined;
-  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: [...new Set(slots)] };
+  const names = Object.keys(slots);
+  const single = names.filter(name => isObject(slots[name]) && slots[name]['single'] === true);
+  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: names, single };
 }
 
 // dashboard：仪表盘卡片，keys 要是 config 里的设置项；格式不对时为 null
@@ -290,8 +306,14 @@ export function parseManifest(raw: unknown): ManifestResult {
   }
 
   // 各类别必须有的东西
-  if (kind && NEEDS_PAGE.has(kind) && !has('page')) errors.push(`${kind} 组件要有 page 入口`);
-  if (kind === 'layout' && !has('page') && !has('data')) errors.push('layout 组件要有 page 入口或 data 数据文件');
+  // 部件：slot 是它挂进的插槽，要有页面代码或数据；面板页面里的代码要么是部件，要么提供服务
+  const slot = raw['slot'];
+  if (slot !== undefined && !isServiceName(slot)) errors.push('slot 要是插槽名(小写字母、数字和 -)');
+  if (kind && PART_KINDS.has(kind) && slot === undefined) errors.push(`${kind} 组件要写 slot`);
+  if (slot !== undefined && !has('page') && !has('data')) errors.push('写了 slot 的组件要有 page 入口或 data 数据文件');
+  if (slot === undefined && has('data')) errors.push('data 要和 slot 一起写');
+  if (slot !== undefined && has('skin')) errors.push('皮肤不挂进插槽，skin 和 slot 不一起写');
+  if (slot === undefined && has('page') && kind !== 'window' && !provides?.length) errors.push('page 要和 slot 一起写(部件)，或清单有 provides(面板页面里提供服务)');
   if (kind === 'skin' && !has('skin')) errors.push('skin 组件要有 skin 样式文件');
   // 没有页面代码的部件：数据交给 requires 里的一个服务来画
   const renderer = raw['renderer'];
@@ -324,6 +346,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (isServiceName(proc)) manifest.process = proc;
   if (paths.icon !== undefined) manifest.icon = paths.icon;
   if (panel) manifest.panel = panel;
+  if (isServiceName(slot)) manifest.slot = slot;
   if (paths.data !== undefined && isServiceName(renderer)) Object.assign(manifest, { data: paths.data, renderer });
   if (paths.skin !== undefined) manifest.skin = paths.skin;
   if (isObject(contributes)) manifest.contributes = contributes;

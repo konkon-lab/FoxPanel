@@ -10,7 +10,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | 面板目录 | 在用的组件声明的全部面板(名字、图标、像素尺寸、默认宽度等)，纯数据 | 核心从清单算，推给主进程组件(`ctx.panels.list`) |
 | 面板页面 | 核心为一块面板开的页面，地址 `fox://<面板 id>.panel/panel.html`，加载面板页面宿主 | 核心(`src/main/panels.ts`、`src/panel/`) |
 | 根组件 | 铺满面板页面的那个组件，入口是清单的 `panel.page` | 组件 |
-| 部件 | 挂进根组件插槽(`data-slot`)的组件：类别名等于插槽名的 `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` | 组件；核心只把名字当插槽名 |
+| 部件 | 挂进根组件插槽(`data-slot`)的组件：清单 `slot` 写了那个插槽名的组件，和类别无关(键盘面板的插槽是 `candidates`、`textfield`、`layout`、`sidepage`、`sidebutton`) | 组件；核心只把名字当插槽名 |
 | 显示方 | 把面板页面显示出来并处理交互的主进程组件，提供远程服务 `panels`：每块面板开没开、在哪(留在空间里，或附着在头显、手柄上)、多宽、锁没锁都归它(它的布局，存在它自己的组件数据里)；同时显示几块、快捷位指向哪块面板、手柄上的选项是它自己的设置。同名的提供者里只有一个生效(选用的那个；没有选用记录时，在用的恰好一个就是它)，其余的等着：不开页面、不显示。预装一个：SteamVR | 组件 |
 | 面板外观 | 深色 / 浅色，全部面板共用一个开关 | 核心设置 `panels.dark` |
 
@@ -78,13 +78,13 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 | 运行环境 | 加载 |
 |---|---|
-| 面板页面(每块面板一页) | 这块面板的根组件(`panel.page`)；清单 `panel.slots` 里各插槽的部件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 组件的 `page`，没有 `page` 的部件是清单 `data` 的数据和画它的服务名 `renderer`)；它们要用的服务组件的 `page`；在用的皮肤的 css |
+| 面板页面(每块面板一页) | 这块面板的根组件(`panel.page`)；清单 `panel.slots` 里各插槽的部件(清单 `slot` 写了这个插槽名的组件的 `page`，没有 `page` 的部件是清单 `data` 的数据和画它的服务名 `renderer`)；它们要用的服务组件的 `page`；在用的皮肤的 css |
 | 媒体页面 | 清单写了 `media` 入口的组件的那份代码，不分类别 |
 | 组件进程 | 有 `main` 的组件，不分类别 |
 | 主窗口 | 清单写了 `window` 入口的组件的那份代码，不分类别 |
 | 输入法组件 | 语言组件：从应用信息(`ctx.app.info.components`)里读已装的目录和清单、在用的顺序 |
 
-只加载「在用」的组件：没被关掉；只能开一个的类别(`candidates`、`textfield`、`skin`)取组件顺序最前的那个；`requires` 里的每个服务都有在用的组件在 `provides` 里声明(提供者自己因为缺服务不算在用时，要它的组件也不算)。各运行环境拿到的列表里每个组件带什么，见 [组件管理](component-manager.md#开着的组件)。
+只加载「在用」的组件：没被关掉；皮肤和挂进单选插槽(面板清单 `panel.slots` 里写了 `single` 的)的部件只算选用的那一个(有选用记录时是记录里的那个；没有记录时开着的恰好一个就是它，不止一个时都不算；和组件顺序无关)；`requires` 里的每个服务都有在用的组件在 `provides` 里声明(提供者自己因为缺服务不算在用时，要它的组件也不算)。各运行环境拿到的列表里每个组件带什么，见 [组件管理](component-manager.md#开着的组件)。
 
 组件内核是 [Cordis](https://github.com/cordiverse/cordis)(锁定 `cordis@4.0.0-rc.12`)：每个运行环境有一个根 `Context`，每个加载的组件是 `root.extend({ 这个组件自己的服务 }).plugin(入口, 设置)` 得到的一个 fiber，卸载 = `fiber.dispose()`，组件登记的监听和服务随之清理。宿主给组件的服务见 [SDK](sdk.md)，从零写一个组件见 [写一个组件](develop.md)。
 

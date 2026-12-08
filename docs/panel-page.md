@@ -33,7 +33,7 @@
 |---|---|
 | `id`、`size` | 面板 id；这一页这一刻的宽高(CSS 像素)：清单 `panel` 里写的，或页面自己改成的(页面重载时照旧) |
 | `root` | 根组件：清单的 `panel.page`，铺满整页 |
-| `parts` | 插槽名 → 这个插槽里的部件，按组件顺序。插槽名来自清单的 `panel.slots`；部件是在用的、类别等于插槽名的组件(有 `page` 入口的，或没有页面代码、清单写了 `data` 和 `renderer` 的部件，如只有布局 JSON 的布局组件) |
+| `parts` | 插槽名 → 这个插槽里的部件，按组件顺序。插槽名来自清单的 `panel.slots`；部件是在用的、清单 `slot` 等于插槽名的组件(有 `page` 入口的，或没有页面代码、清单写了 `data` 和 `renderer` 的部件，如只有布局 JSON 的布局组件) |
 | `services` | 根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者，按组件顺序 |
 | `remotes` | 这一页够得着的远程服务名：这一页各组件清单 `requires`、`uses` 写了的名字合在一起 |
 | `skin` | 在用的皮肤 css 地址；没有皮肤时为 `null` |
@@ -109,11 +109,11 @@ VR 里手柄只有左键，没有滚轮。宿主给每个面板页面都装了�
 
 ## 插槽和部件
 
-根组件在自己画的内容里用 `data-slot` 属性标出插槽，插槽名写在清单的 `panel.slots` 里。核心只把名字当插槽名：类别等于插槽名的部件组件装进这个插槽。
+根组件在自己画的内容里用 `data-slot` 属性标出插槽，插槽名写在清单的 `panel.slots` 里。核心只把名字当插槽名：在用的、清单 `slot` 写了这个名字的组件装进这个插槽，和类别无关。`panel.slots` 是 `{ "<插槽名>": {} }`，只放一个部件的插槽写 `{ "single": true }`：这种插槽里只有选用的那一个部件(见 [组件管理](component-manager.md#开着的组件))。
 
 - 每个部件在插槽里有自己的元素 `<div class="fox-part fox-<类别>" data-component="<id>">`，填满插槽(侧栏按钮按内容大小)，就是它的 `ctx.slot.el`。
 - `ctx.panel.parts(插槽名)` 给出这个插槽里的部件(`id`、`kind`、`name`、`icon`、`el`)，按组件顺序；列表是固定的，只有 `name` 跟界面语言变。根组件用它画页签、判断缺件，可以改部件元素的 `hidden`(比如只显示选中的那一页)。
-- 清单的 `panel.slots` 里没写的插槽名，这类部件不进这块面板；写了而根组件里没有对应元素的，部件不加载并记一行日志。
+- 清单的 `panel.slots` 里没写的插槽名，写这个名字的部件不进这块面板；写了而根组件里没有对应元素的，部件不加载并记一行日志。
 - `ctx.slot.mount(render)` 返回的卸载函数先调 `render` 返回的清理函数，再清空元素。
 
 ## 弹层
@@ -204,7 +204,10 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
     "page": "panel.js", "width": 1400, "height": 490, "fps": 60,
     "meters": 0.8, "minMeters": 0.4, "maxMeters": 1.6,
     "spawn": "low", "keep": true, "sound": true, "focusable": false,
-    "slots": ["candidates", "textfield", "layout", "sidepage", "sidebutton"]
+    "slots": {
+      "candidates": { "single": true }, "textfield": { "single": true },
+      "layout": {}, "sidepage": {}, "sidebutton": {}
+    }
   }
 }
 ```
