@@ -255,7 +255,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 - 点「重启并安装」：electron-updater 启动安装程序，退出之前发 `before-quit-for-update`，主窗口收到后这次关闭不询问、不关到托盘(`MainWindow.allowQuit`)，程序照常收尾退出。安装程序没启动起来时不退出，状态变成 `error`。
 - 每次换状态都推给主窗口(`update:event`)，主窗口也可以主动取(`update:state`)。状态写一行运行日志，检查中和下载进度不写，失败记成 `warn`。
 
-和更新有关的应用设置有三项，在设置页改：`autoCheck`(自动检查更新，启动时检查)、`autoDownload`(后台下载更新，发现新版本就下载)、`beta`(接收测试版，也检查预发布版本)。后两项改了立刻生效；默认值见 [主窗口](main-window.md#应用设置)。
+和更新有关的应用设置有三项，在设置页改：`autoCheck`(自动检查更新，启动时检查)、`autoDownload`(后台下载更新，发现新版本就下载)、`prerelease`(接收测试版，也检查预发布版本，默认开着)。后两项改了立刻生效；默认值见 [主窗口](main-window.md#应用设置)。
 
 设置页的版本一行(`components/window-settings/src/UpdateRow.vue`)显示程序版本、更新状态和一个按钮：下好了是「重启并安装」，有新版本没下载是「下载更新」，其余是「检查更新」。`dev` 显示「开发版不检查更新」，`unconfigured` 显示「这个版本不带自动更新」，这两种状态下按钮点不了；`error` 显示「更新失败」，原因在鼠标悬停的提示和运行日志里。状态怎么对到文案和按钮在 `components/window-settings/src/update-view.ts`。设置页的其余部分见 [主窗口](main-window.md)。
 
@@ -270,7 +270,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 | | 版本号和 tag | GitHub release | 谁会收到更新 |
 |---|---|---|---|
 | 正式版 | `0.2.0`，tag `v0.2.0` | 正式版，标成最新 | 所有人 |
-| 测试版 | `0.2.0-beta.1`、`0.2.0-beta.2`…，tag `v0.2.0-beta.1` | 预发布 | 设置里开了「接收测试版」的人(`allowPrerelease`) |
+| 测试版 | `0.2.0-beta.1`、`0.2.0-beta.2`…，tag `v0.2.0-beta.1` | 预发布 | 设置里「接收测试版」开着的人(默认开着；`allowPrerelease`) |
 
 打 tag、推送由人来做；推送 `v<版本>` 的 tag 后，发版工作流 `.github/workflows/release.yml` 打包、建 release、上传。
 

@@ -54,7 +54,7 @@ export class Updater {
   // 后台下载、测试版跟设置走
   configure(s: AppSettings): void {
     autoUpdater.autoDownload = s.autoDownload;
-    autoUpdater.allowPrerelease = s.beta;
+    autoUpdater.allowPrerelease = s.prerelease;
   }
 
   // 换状态：写一行日志(检查中、下载进度不写)，推给主窗口

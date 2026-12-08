@@ -12,9 +12,10 @@ test('应用设置：缺的项用默认值，名单外的值、类型不对的�
   assert.deepEqual(readApp(undefined), DEFAULT_APP);
   assert.deepEqual(readApp(null), DEFAULT_APP);
   assert.deepEqual(readApp([{ admin: true }]), DEFAULT_APP);
-  assert.deepEqual(readApp({ closeAction: 'tray', admin: true, theme: 'dark', zoom: 1.25, autoCheck: false, autoDownload: false, beta: true, navCollapsed: false }),
-    { closeAction: 'tray', admin: true, theme: 'dark', zoom: 1.25, autoCheck: false, autoDownload: false, beta: true, navCollapsed: false });
-  assert.deepEqual(readApp({ closeAction: 'hide', theme: 5, admin: 'yes', beta: 1 }), DEFAULT_APP);
+  assert.deepEqual(readApp({ closeAction: 'tray', admin: true, theme: 'dark', zoom: 1.25, autoCheck: false, autoDownload: false, prerelease: false, navCollapsed: false }),
+    { closeAction: 'tray', admin: true, theme: 'dark', zoom: 1.25, autoCheck: false, autoDownload: false, prerelease: false, navCollapsed: false });
+  assert.deepEqual(readApp({ closeAction: 'hide', theme: 5, admin: 'yes', prerelease: 0 }), DEFAULT_APP);
+  assert.equal(DEFAULT_APP.prerelease, true);
   assert.equal(readApp({ zoom: 9 }).zoom, 1.5);
   assert.equal(readApp({ zoom: 0.1 }).zoom, 0.5);
   for (const zoom of ['1.2', Number.NaN, Number.POSITIVE_INFINITY, null]) assert.equal(readApp({ zoom }).zoom, DEFAULT_APP.zoom, String(zoom));

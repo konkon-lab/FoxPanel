@@ -30,7 +30,7 @@ export function readApp(v: unknown): AppSettings {
     admin: flag('admin'),
     theme: oneOf(THEME_MODES, o['theme'], DEFAULT_APP.theme),
     zoom: typeof zoom === 'number' && Number.isFinite(zoom) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) : DEFAULT_APP.zoom,
-    autoCheck: flag('autoCheck'), autoDownload: flag('autoDownload'), beta: flag('beta'), navCollapsed: flag('navCollapsed'),
+    autoCheck: flag('autoCheck'), autoDownload: flag('autoDownload'), prerelease: flag('prerelease'), navCollapsed: flag('navCollapsed'),
   };
 }
 
