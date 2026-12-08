@@ -1,4 +1,4 @@
-// 本组件的 t；文案在 page.ts 里注册。
+// 本组件的 t；文案在 window.ts 里注册。
 import { typedT } from '../../_shared/window/i18n.ts';
 import own from './locales.ts';
 

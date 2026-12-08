@@ -220,7 +220,7 @@ export class ComponentManager {
     return Promise.all(this.store.mainComponents(this.deps.get()).map(async c => {
       const exposed: Record<string, Record<string, unknown>> = {};
       for (const [name, part] of Object.entries(c.exposed)) exposed[name] = await fill(part);
-      return { id: c.id, file: c.file, mtime: c.mtime, own: c.own, config: await fill(c), exposed };
+      return { id: c.id, file: c.file, mtime: c.mtime, group: c.group, config: await fill(c), exposed };
     }));
   }
 

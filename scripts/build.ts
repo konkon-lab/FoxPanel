@@ -98,12 +98,11 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
   const bundle = shipped ? bundleCode : build;
   const entry = (name: string): string => path.join(dir, 'src', `${name}.ts`);
   const has = (name: string): boolean => fs.existsSync(entry(name));
-  const { kind } = JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')) as { kind?: unknown };
   // 打进 main.js 的 CommonJS 依赖要用 require：ESM 里补一个
   const banner = { js: "import { createRequire as __foxRequire } from 'node:module'; const require = __foxRequire(import.meta.url);" };
   await Promise.all([
-    // window 组件的 page 跑在主窗口，其他类别的跑在面板页面
-    has('page') && buildPageCode(entry('page'), dest, 'page', kind === 'window' ? WINDOW_SHARED : PANEL_SHARED),
+    // 面板页面里的那份代码
+    has('page') && buildPageCode(entry('page'), dest, 'page', PANEL_SHARED),
     // 媒体页面里的那份代码
     has('media') && buildPageCode(entry('media'), dest, 'media', PANEL_SHARED),
     // 面板的根组件

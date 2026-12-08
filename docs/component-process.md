@@ -26,6 +26,7 @@
 |---|---|---|
 | 共用进程 | 清单没写 `process` 的全部主进程组件 | `FoxPanel 组件` |
 | 独立进程 | 清单写了 `"process": "own"` 的组件，每个一个 | `FoxPanel <组件 id>` |
+| 具名进程 | 清单的 `process` 写了同一个进程名的组件，每个名字一个；里面的组件在同一个 Cordis 根上下文里，服务对象互相能 `inject` | `FoxPanel <进程名>` |
 
 - 预装组件里输入法(`yanuo.ime`)、Windows 输入法(`yanuo.windows-ime`)和 SteamVR(`yanuo.steamvr`)是独立进程。
 - 一个进程没有要跑的组件时不启动；跑着的进程里组件全停用了就停掉。

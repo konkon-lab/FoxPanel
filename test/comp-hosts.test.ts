@@ -13,7 +13,8 @@ import type { PanelInfo } from '../src/shared/types.ts';
 // host.ts 导入 electron：在假接口装好之后加载
 const { ComponentHosts } = await import('../src/main/components/hosts.ts');
 
-const comp = (id: string, own = false): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, own });
+// 一个主进程组件；own 为真时自己一个进程，group 给了时在那个名字的进程里
+const comp = (id: string, own = false, group = own ? id : ''): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, group });
 const say = (p: FakeProcess | undefined, m: FromProcess): void => void p?.emit('message', m);
 const kinds = (p: FakeProcess | undefined): unknown[] => (p?.sent ?? []).map(m => (m as { t: string }).t);
 
@@ -62,7 +63,7 @@ function rig(t: TestContext): Rig {
   return { hosts, changed: () => changed, gone, bus, relay, requests, panels, logged };
 }
 
-test('分进程：共用进程和 process: own 的各一个；计划里没有的独立进程停掉并通知，它上报的状态栏项不算在内', t => {
+test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划里没有的独立进程停掉并通知，它上报的状态栏项不算在内', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
@@ -83,6 +84,12 @@ test('分进程：共用进程和 process: own 的各一个；计划里没有的
   assert.deepEqual([electron.forked.length, r.hosts.status, r.gone.length], [2, 'running', 1]);
   // 计划没变：不通知
   r.hosts.load([comp('a.x')]);
+  assert.equal(r.changed(), before + 1);
+  // 写了同一个进程名的两个组件在同一个进程里，交给进程的条目里没有 group
+  r.hosts.load([comp('a.x'), comp('a.one', false, 'voice'), comp('a.two', false, 'voice')]);
+  assert.equal(electron.forked.length, 3);
+  const loaded = electron.forked[2]?.sent[0] as { t: string; components: Record<string, unknown>[] } | undefined;
+  assert.deepEqual([loaded?.t, loaded?.components.map(c => [c['id'], 'group' in c])], ['load', [['a.one', false], ['a.two', false]]]);
   assert.equal(r.changed(), before + 1);
 });
 

@@ -41,7 +41,7 @@ export interface MainComponent extends SettingsPart {
   id: string;
   file: string;      // main 入口的绝对路径
   mtime: number;     // 入口文件的修改时间(毫秒)，读不到时 0
-  own: boolean;      // 独立进程
+  group: string;     // 所在进程的键：空串 = 共用的那个进程，清单写 process: "own" 的是组件 id，写了进程名的是那个名字
   exposed: Record<string, SettingsPart>;
 }
 
@@ -379,12 +379,12 @@ export class ComponentStore {
         if (p && defs.length) exposed[name] = partOf(p, s, defs);
       }
       const own = partOf(m, s, m.settings);
-      return [{ id: m.id, file, mtime: mtimeOf(file), own: m.process === 'own', config: { ...own.config, ...this.pickValues(m, s, list) }, secrets: own.secrets, exposed }];
+      return [{ id: m.id, file, mtime: mtimeOf(file), group: m.process === 'own' ? m.id : m.process ?? '', config: { ...own.config, ...this.pickValues(m, s, list) }, secrets: own.secrets, exposed }];
     });
   }
 
   // 这些组件要用的服务，沿提供者的 requires 逐层取，其中有页面入口的提供者，按组件顺序。
-  // 每个服务名取生效的提供者；主窗口组件的 page 是主窗口入口，不算
+  // 每个服务名取生效的提供者
   private pageServices(users: readonly Installed[], active: readonly Installed[], s: ComponentSettings): CodeComponent[] {
     const names = users.flatMap(c => c.manifest.requires ?? []);
     const seen = new Set<string>();
@@ -398,7 +398,7 @@ export class ComponentStore {
       names.push(...p.manifest.requires ?? []);
     }
     const picks = this.picksIn(s, active);
-    return active.flatMap(c => (found.has(c) && c.manifest.page !== undefined && c.manifest.kind !== 'window' ? [codeEntry(c, c.manifest.page, s, picks)] : []));
+    return active.flatMap(c => (found.has(c) && c.manifest.page !== undefined ? [codeEntry(c, c.manifest.page, s, picks)] : []));
   }
 
   // 面板目录：开着的组件声明的面板，按组件顺序
@@ -458,14 +458,11 @@ export class ComponentStore {
     return { kind: 'media', components, remotes: this.remotesOf(components.map(c => c.id)) };
   }
 
-  // 主窗口要加载的代码：开着的 window 组件的 page，其他组件的 window 入口(提供服务、往主窗口的插槽放内容)
+  // 主窗口要加载的代码：在用的组件的 window 入口(登记页面、提供服务、往主窗口的插槽放内容)
   windowComponents(s: ComponentSettings): CodeComponent[] {
     const active = this.active(s);
     const picks = this.picksIn(s, active);
-    return active.flatMap(({ manifest: m }) => {
-      const entry = m.kind === 'window' ? m.page : m.window;
-      return entry ? [{ ...pageEntry(m, s, picks), url: componentUrl(m.id, entry) }] : [];
-    });
+    return active.flatMap(({ manifest: m }) => (m.window ? [{ ...pageEntry(m, s, picks), url: componentUrl(m.id, m.window) }] : []));
   }
 
   // 组件管理里的列表，按设置顺序

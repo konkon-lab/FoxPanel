@@ -29,16 +29,23 @@ test('页面类组件缺 page；media 入口哪个类别都能写，要是组件
   for (const kind of ['output', 'input', 'translator']) assert.ok(!parseManifest({ ...base, kind, page: undefined, main: 'main.js' }).ok, kind);
 });
 
-test('没有 shell 这个类别；清单里写的 shell 字段不进清单', () => {
-  const r = parseManifest({ ...base, kind: 'shell', shell: { width: 1400, height: 490 } });
+test('没有 shell 这个类别；清单最外层不认识的字段各报一条', () => {
+  const r = parseManifest({ ...base, kind: 'shell' });
   assert.ok(!r.ok);
   assert.equal(r.errors.length, 1);
   assert.match(r.errors[0] ?? '', /^kind 要是 panel \/ candidates \/ /);
   assert.ok(!COMPONENT_KINDS.some(kind => String(kind) === 'shell'));
   assert.ok(!SINGLE_KINDS.has('panel'));
-  const stray = parseManifest({ ...base, shell: { width: 1400, height: 490 } });
-  assert.ok(stray.ok);
-  assert.ok(!('shell' in stray.manifest));
+  const stray = parseManifest({ ...base, shell: { width: 1400, height: 490 }, own: true });
+  assert.deepEqual(stray.ok ? [] : stray.errors, ['不认识的字段 shell', '不认识的字段 own']);
+  // 认的字段写错了值时报的是各自的错
+  const known = [
+    'id', 'kind', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled',
+    'page', 'media', 'panel', 'window', 'main', 'process', 'layout', 'skin', 'ime', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
+  ];
+  const all = parseManifest(Object.fromEntries(known.map(key => [key, 0])));
+  assert.ok(!all.ok);
+  assert.deepEqual(all.errors.filter(e => e.startsWith('不认识的字段')), []);
 });
 
 test('入口和图标路径不能越出组件包', () => {
@@ -174,13 +181,14 @@ test('config：有设置项写了 expose 的清单要有 provides，报错里写
     return r.ok ? [] : r.errors;
   };
   const missing = 'config 里的 domain 写了 expose，清单要有 provides';
+  const win = { id: 'yanuo.window-x', kind: 'window', page: undefined, window: 'window.js' };
   // 侧栏页不能声明 provides，主窗口组件没写 provides
   assert.deepEqual(errorsOf({}), [missing]);
-  assert.deepEqual(errorsOf({ id: 'yanuo.window-x', kind: 'window' }), [missing]);
+  assert.deepEqual(errorsOf(win), [missing]);
   assert.deepEqual(errorsOf({}, { apiKey: dict.apiKey }), ['config 里的 apiKey 写了 expose，清单要有 provides']);
   // 服务组件的 provides 是空数组时两条都报
   assert.deepEqual(errorsOf({ kind: 'service', page: undefined, main: 'main.js', provides: [] }), ['service 组件要声明 provides', missing]);
-  assert.deepEqual(errorsOf({ id: 'yanuo.window-x', kind: 'window', provides: ['cloud'] }), []);
+  assert.deepEqual(errorsOf({ ...win, provides: ['cloud'] }), []);
   assert.deepEqual(errorsOf({ kind: 'service', page: undefined, main: 'main.js', provides: ['cloud'] }), []);
   assert.deepEqual(errorsOf({}, { note: dict.note }), []);
 });
@@ -295,7 +303,7 @@ test('布局组件：要在 provides 里写布局名(语言组件在 requires �
   assert.deepEqual([...SINGLE_KINDS].sort(), ['candidates', 'skin', 'textfield']);
 });
 
-test('服务组件：要声明 provides，服务、主窗口、布局以外的类别不能声明；requires 是服务名数组；window 入口给 window 以外的类别', () => {
+test('服务组件：要声明 provides，服务、主窗口、布局以外的类别不能声明；requires 是服务名数组；window 入口哪个类别都能写；process 是 own 或进程名', () => {
   const svc = { id: 'yanuo.cloud', kind: 'service', name: 'c', version: '1.0.0', author: 'y', license: 'MIT' };
   assert.ok(!parseManifest(svc).ok);
   const ok = parseManifest({ ...svc, provides: ['cloud', 'cloud'] });
@@ -303,18 +311,26 @@ test('服务组件：要声明 provides，服务、主窗口、布局以外的�
   assert.deepEqual(ok.manifest.provides, ['cloud']);
   assert.ok(!parseManifest({ ...base, provides: ['x'] }).ok);
   assert.ok(!parseManifest({ ...base, requires: ['Bad Name'] }).ok);
-  // 主窗口入口：window 组件写在 page，其他类别都能写 window
+  // 主窗口入口：哪个类别都写在 window，page 是面板页面里的代码
   const both = parseManifest({ ...svc, provides: ['cloud'], page: 'page.js', window: 'window.js' });
   assert.ok(both.ok && both.manifest.page === 'page.js' && both.manifest.window === 'window.js');
   const out = parseManifest({ ...base, window: 'window.js' });
   assert.ok(out.ok && out.manifest.window === 'window.js');
-  assert.ok(!parseManifest({ id: 'yanuo.window-x', kind: 'window', name: 'x', version: '1.0.0', author: 'y', license: 'MIT', page: 'page.js', window: 'w.js' }).ok);
   assert.ok(!parseManifest({ ...svc, provides: ['cloud'], window: '../x.js' }).ok);
-  // 独立进程：要和 main 一起用，只能写 own
-  const own = parseManifest({ ...svc, provides: ['cloud'], main: 'main.js', process: 'own' });
-  assert.ok(own.ok && own.manifest.process === 'own');
-  assert.ok(!parseManifest({ ...svc, provides: ['cloud'], process: 'own' }).ok);
-  assert.ok(!parseManifest({ ...svc, provides: ['cloud'], main: 'main.js', process: 'shared' }).ok);
+  // 进程：要和 main 一起用，写 own 或进程名
+  const errorsOf = (more: Record<string, unknown>): string[] => {
+    const x = parseManifest({ ...svc, provides: ['cloud'], ...more });
+    return x.ok ? [] : x.errors;
+  };
+  for (const name of ['own', 'voice', 'voice-2']) {
+    const x = parseManifest({ ...svc, provides: ['cloud'], main: 'main.js', process: name });
+    assert.ok(x.ok && x.manifest.process === name, name);
+  }
+  assert.ok(!('process' in (parseManifest({ ...svc, provides: ['cloud'], main: 'main.js' }) as { manifest: object }).manifest));
+  assert.deepEqual(errorsOf({ process: 'own' }), ['process 要和 main 入口一起用']);
+  for (const bad of ['Voice', 'my voice', 'a.b', '', true, 5, ['own'], null]) {
+    assert.deepEqual(errorsOf({ main: 'main.js', process: bad }), ['process 要是 own 或进程名(小写字母、数字和 -)'], JSON.stringify(bad));
+  }
   const r = parseManifest({ ...base, requires: ['cloud'] });
   assert.ok(r.ok);
   assert.deepEqual(r.manifest.requires, ['cloud']);
@@ -336,10 +352,18 @@ test('uses：会用的远程服务名数组，哪个类别都能写；重复的�
   }
 });
 
-test('主窗口页面组件：要有 page 入口', () => {
+test('主窗口页面组件：要有 window 入口，写了 page 报错', () => {
   const win = { id: 'yanuo.window-x', kind: 'window', name: 'x', version: '1.0.0', author: 'y', license: 'MIT' };
-  assert.ok(!parseManifest(win).ok);
-  assert.ok(parseManifest({ ...win, page: 'page.js' }).ok);
+  const errorsOf = (more: Record<string, unknown>): string[] => {
+    const r = parseManifest({ ...win, ...more });
+    return r.ok ? [] : r.errors;
+  };
+  const paged = 'page 是面板页面里的代码，主窗口里的代码写在 window';
+  const ok = parseManifest({ ...win, window: 'window.js' });
+  assert.ok(ok.ok && ok.manifest.window === 'window.js' && ok.manifest.page === undefined);
+  assert.deepEqual(errorsOf({}), ['window 组件要有 window 入口']);
+  assert.deepEqual(errorsOf({ page: 'page.js' }), [paged, 'window 组件要有 window 入口']);
+  assert.deepEqual(errorsOf({ page: 'page.js', window: 'window.js' }), [paged]);
 });
 
 // ---- panel 字段 ----

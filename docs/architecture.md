@@ -81,7 +81,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | 面板页面(每块面板一页) | 这块面板的根组件(`panel.page`)；清单 `panel.slots` 里各插槽的部件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton` 组件的 `page`，没有 `page` 的布局组件的布局 JSON)；它们要用的服务组件的 `page`；在用的皮肤的 css |
 | 媒体页面 | 清单写了 `media` 入口的组件的那份代码，不分类别 |
 | 组件进程 | 有 `main` 的组件，不分类别 |
-| 主窗口 | `window` 组件的 `page`，其他类别组件的 `window` |
+| 主窗口 | 清单写了 `window` 入口的组件的那份代码，不分类别 |
 | 输入法组件 | 语言组件：从应用信息(`ctx.app.info.components`)里读已装的目录和清单、在用的顺序 |
 
 只加载「在用」的组件：没被关掉；只能开一个的类别(`candidates`、`textfield`、`skin`)取组件顺序最前的那个；`requires` 里的每个服务都有在用的组件在 `provides` 里声明(提供者自己因为缺服务不算在用时，要它的组件也不算)。各运行环境拿到的列表里每个组件带什么，见 [组件管理](component-manager.md#开着的组件)。
@@ -94,7 +94,8 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 主进程(dist/main.js)
 ├─ 组件进程(utilityProcess，dist/component-host.js)
 │   ├─ 共用进程：没写 process 的主进程组件都在这一个里
-│   └─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR)
+│   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR)
+│   └─ 具名进程：清单的 process 写了同一个进程名的组件共用一个
 ├─ yarn 进程(utilityProcess，dist/yarn-host.cjs)：从 npm 装、卸组件时才有
 ├─ 主窗口          fox://host/window/index.html
 ├─ 面板页面        fox://<面板 id>.panel/panel.html(每块开着的面板一页；离屏窗口)

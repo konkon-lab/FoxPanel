@@ -135,7 +135,7 @@
 | 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是类别等于这个名字的部件组件(`candidates`、`textfield`、`layout`、`sidepage`、`sidebutton`；有 `page` 入口的，或没有 `page` 但有布局 JSON 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者(`window` 组件不算) | 每个组件 `id`、`kind`、`name`、`icon`、`config`，加上入口地址 `url` 或布局内容 `layout`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
 | 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(自己的设置，含 secret)、`exposed`(清单 `requires` 的服务交出的设置) |
 | 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的，不分类别 | `id`、`kind`、`name`、`config`、`url`；计划里另有 `remotes` |
-| 主窗口 | `window` 组件的 `page` 入口；其他组件的 `window` 入口 | `id`、`kind`、`name`、`config`、`url` |
+| 主窗口 | 清单的 `window` 入口 | `id`、`kind`、`name`、`config`、`url` |
 
 - 面板目录(`panelInfos`)：开着的组件里清单写了 `panel` 的，按组件顺序，每项是清单 `panel` 里摆放和尺寸的那些值；推给全部组件进程(见 [组件进程](component-process.md#面板页面))。
 - 一个插槽名在几块开着的面板里都声明了时，这类部件只进组件顺序最前的那一块，其余面板的这个插槽是空的。
@@ -266,7 +266,7 @@ npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删
 - `devMode` 开着时读 `dev` 里登记的文件夹；关着时不读，登记保留。
 - `components:dev-add`：选一个文件夹，清单合格才登记，排到顺序最后。
 - 每个开发文件夹用 `fs.watch` 递归监视。文件有改动时等 300 毫秒(连续的保存合成一次)，扫描并发布(见「发布改动」)：清单、布局 JSON、面板和页面的入口文件、皮肤 css 保存后，用到它的那块面板(或媒体页面)的计划变了，这一页重载；主进程入口文件的修改时间变了的组件在组件进程里重载。
-- 入口以外的文件(入口 `import` 的别的模块、图标)保存后计划不变，页面不重载；主窗口的入口地址里没有修改时间，改了主窗口入口(`window`，`window` 组件的 `page`)主窗口不会自己重载，要手动重载或把组件关掉再打开(见 [写一个组件](develop.md))；主进程组件只看入口文件的修改时间(见 [组件进程](component-process.md#重载))。
+- 入口以外的文件(入口 `import` 的别的模块、图标)保存后计划不变，页面不重载；主窗口的入口地址里没有修改时间，改了主窗口入口(`window`)主窗口不会自己重载，要手动重载或把组件关掉再打开(见 [写一个组件](develop.md))；主进程组件只看入口文件的修改时间(见 [组件进程](component-process.md#重载))。
 - 监视不了的文件夹记一行警告日志。
 
 ## 密钥
