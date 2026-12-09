@@ -1,7 +1,7 @@
 // OSC 编解码：用 node-osc 的 encode / decode，结果收窄成本组件用的消息格式；bundle 展开成消息列表。
 
 import { decode, encode } from 'node-osc';
-import type { OscArg } from '@konkon-lab/foxpanel-sdk';
+import type { OscArg, OscSendArg } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 
 export interface OscMessage {
@@ -33,7 +33,8 @@ export function decodePacket(buf: Buffer): OscMessage[] {
   return flatten(decode(buf) as unknown);
 }
 
-// 一条消息：字符串、布尔、整数(int32)、小数(float32)
-export function encodeMessage(address: string, args: OscArg[]): Buffer {
-  return encode({ oscType: 'message', address, args });
+// 一条消息：字符串、布尔、数字；写明类型的数字按类型编码，不写明的整数编成 int32、其余编成 float32
+export function encodeMessage(address: string, args: OscSendArg[]): Buffer {
+  const out = args.map(a => (typeof a === 'object' ? { type: a.type === 'float' ? 'float' : 'integer', value: a.value } : a));
+  return encode({ oscType: 'message', address, args: out });
 }

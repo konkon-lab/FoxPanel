@@ -567,7 +567,7 @@ ctx.get('usage')?.add({ item: model, amount: { chars: characters }, cost: charac
 ### ctx.osc(预装的 OSC 组件提供，要 inject)
 
 - `on(address, fn)`：接收 VRChat 发来的 OSC，返回取消函数。有订阅时 OSC 组件才开接收(OSCQuery：随机端口 + mDNS，VRChat 自动找到，不占 9001；也可以在它的设置里改成固定端口)。回调里抛出的异常记进运行日志，不影响别的订阅；接收开不起来(比如固定端口被占)时每 10 秒重试。
-- `send(address, args)`：发往 VRChat(OSC 组件设置里的发送端口)。
+- `send(address, args)`：发往 VRChat(OSC 组件设置里的发送端口)。数字默认整数编成 int、其余编成 float，要固定类型时写 `{ type: 'float' | 'int', value }`(1.3.0 起)。
 
 ```js
 ctx.effect(() => ctx.osc.on('/avatar/parameters/MuteSelf', muted => { … }));

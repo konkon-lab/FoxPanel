@@ -45,6 +45,12 @@ test('编码：聊天框消息(中文字符串 + 两个布尔)能被解码回来
   assert.deepEqual(decodePacket(encodeMessage('/a', [3, 0.5]))[0], { address: '/a', args: [3, 0.5] });
 });
 
+test('写明类型的数字：float 的整数值编成 f，int 编成 i', () => {
+  const buf = encodeMessage('/input/Vertical', [{ type: 'float', value: 0 }, { type: 'float', value: 1 }, { type: 'int', value: 1 }, 2]);
+  assert.ok(buf.includes(pad(',ffii')));
+  assert.deepEqual(decodePacket(buf)[0], { address: '/input/Vertical', args: [0, 1, 1, 2] });
+});
+
 test('包开头的地址：不解码就能读出，和解码结果一致', () => {
   assert.equal(packetAddress(floatMsg('/avatar/parameters/MuteSelf', 1)), '/avatar/parameters/MuteSelf');
   const named = encodeMessage('/avatar/parameters/耳朵', [true]);

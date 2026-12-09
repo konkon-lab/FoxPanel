@@ -346,9 +346,12 @@ export interface UsageService {
 
 // OSC(预装的 OSC 组件提供)：订阅 VRChat 发来的地址、发往 VRChat
 export type OscArg = number | boolean | string;
+// 发送时写明类型的数字：float 编成 float32，int 编成 int32；不写明的数字整数编成 int32、其余编成 float32
+export interface OscNumber { type: 'float' | 'int'; value: number }
+export type OscSendArg = OscArg | OscNumber;
 export interface OscService {
   on(address: string, fn: (...args: OscArg[]) => void): () => void;   // 返回取消函数
-  send(address: string, args: OscArg[]): void;
+  send(address: string, args: OscSendArg[]): void;
 }
 
 // 状态栏里本组件的一项：null = 去掉；组件停用时自动去掉
