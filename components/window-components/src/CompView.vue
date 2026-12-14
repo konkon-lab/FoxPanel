@@ -5,24 +5,28 @@
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
-import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
+import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openGroup, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, useChosen } from './chosen.ts';
-import { nameOf, nameOfId } from './comp-tree.ts';
+import { chosenNameOfId, nameOf, packName, packRows } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
-import { lastError, patch, run } from './ops.ts';
+import { lastError, patch, removePack, run } from './ops.ts';
 import { inSettings } from './settings.ts';
 import { clone, same, writeDraft } from './values.ts';
 import { errorText } from '../../_shared/util.ts';
 import ConfigRow from './ConfigRow.vue';
+import MemberRow from './MemberRow.vue';
+import PackFacts from './PackFacts.vue';
+import PackRemove from './PackRemove.vue';
 import PaneView from './PaneView.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
 import { formName } from '../../_shared/window/i18n.ts';
-import { isProtected } from '../../_shared/window/protect.ts';
+import { chosenName, packKey, packOf } from '../../_shared/window/packs.ts';
+import { hasProtected, isProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ row: ComponentRow }>();
 
@@ -110,19 +114,44 @@ const power = computed<HeadAction>(() => {
   if (on) return { ...stop, run: () => void patch({ kind: 'on', id, on: false }) };
   return { title: t('cp.enable'), icon: Play, run: () => void patch({ kind: 'on', id, on: true }) };
 });
+// 这个组件属于的组合包、包里装着的组件；主组件的详情多一节「组合包」列出子组件
+const pack = computed(() => packOf(props.row, store.comps.packs));
+const packMembers = computed(() => (pack.value ? packRows(pack.value) : []));
+const isMain = computed(() => pack.value?.main === props.row.id);
+const packChildren = computed(() => packMembers.value.filter(r => r.id !== pack.value?.main));
+// 子组件顶上的提示：属于哪个组合包，和去主组件(没有主组件时去组合包页)的链接
+const packNote = computed(() => {
+  const p = pack.value;
+  if (!p || isMain.value) return null;
+  const name = packName(p);
+  const main = p.main;
+  if (main === null) {
+    return { text: t('cp.pack.memberOf', { name, n: packMembers.value.length - 1 }), link: t('cp.pack.view'), open: () => openGroup(packKey(p.name)) };
+  }
+  const others = packChildren.value.length - 1;
+  return { text: others > 0 ? t('cp.pack.childOf', { name, n: others }) : t('cp.pack.childOnly', { name }), link: t('cp.pack.viewMain'), open: () => openComponent(main) };
+});
+
 const renaming = ref(false);
 const removing = ref(false);
+// 卸载按钮上的字：组合包里的组件是卸载整个包
+const removeTitle = computed(() => {
+  if (pack.value) return t(props.row.dev ? 'cp.pack.removeDev' : 'cp.pack.uninstall');
+  return props.row.dev ? t('comp.removeDev') : t('comp.uninstall');
+});
 const actions = computed<HeadAction[]>(() => [
   power.value,
   { title: unsaved.value ? `${t('cp.save')}(${t('cp.unsaved')})` : t('cp.save'), icon: Check, disabled: !unsaved.value || !!saving.value, run: () => void save() },
   { title: t('cp.rename'), icon: Pencil, run: () => { renaming.value = true; } },
-  { title: props.row.dev ? t('comp.removeDev') : t('comp.uninstall'), icon: Trash2, disabled: locked.value, run: () => { removing.value = true; } },
+  { title: removeTitle.value, icon: Trash2, disabled: locked.value || hasProtected(packMembers.value), run: () => { removing.value = true; } },
 ]);
 const rename = (name: string): void => void patch({ kind: 'name', id: props.row.id, name });
-// 卸载(开发中的只移除文件夹登记)；没成时留在这一页，错误显示在右栏上方
+// 卸载(开发中的只移除文件夹登记；组合包里的组件连同整个包)；没成时留在这一页，错误显示在右栏上方
 async function remove(): Promise<void> {
-  const id = props.row.id;
-  if (await run(fox.compRemove(id)) && nav.component === id) {
+  const p = pack.value;
+  const gone = p ? p.ids : [props.row.id];
+  const ok = p ? await removePack(p) : await run(fox.compRemove(props.row.id));
+  if (ok && nav.component !== null && gone.includes(nav.component)) {
     resetDraft();
     nav.component = null;
   }
@@ -186,7 +215,7 @@ const ownPages = computed(() => windows.pages.filter(p => p.owner === props.row.
 const hostDown = computed(() => store.comps.host === 'crashed' && props.row.code);
 const hasNotices = computed(() => {
   const r = props.row;
-  return Boolean(r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || r.features?.length || ownPages.value.length);
+  return Boolean(packNote.value || r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || r.features?.length || ownPages.value.length);
 });
 </script>
 
@@ -199,6 +228,10 @@ const hasNotices = computed(() => {
     </div>
 
     <div v-if="hasNotices" class="notices">
+      <notice v-if="packNote" tone="info">
+        <span>{{ packNote.text }}</span>
+        <button type="button" class="link" @click="packNote.open()">{{ packNote.link }}</button>
+      </notice>
       <notice v-if="row.error" tone="error"><span :title="row.error">{{ t('cp.loadFailed') }}</span></notice>
       <notice v-if="hostDown" tone="warn">
         <span>{{ t('comp.hostCrashed') }}</span>
@@ -211,12 +244,12 @@ const hasNotices = computed(() => {
       </template>
       <template v-for="p in picks" :key="`pick:${pickKey(p)}`">
         <notice v-if="p.id" :tone="loaded(p) ? 'ok' : 'warn'">
-          <span>{{ t('cp.picked', { name: p.name }) }}<button type="button" class="link" @click="openComponent(p.id)">{{ nameOfId(p.id) }}</button> {{ loaded(p) ? t('cp.loaded') : t('cp.notLoaded') }}</span>
+          <span>{{ t('cp.picked', { name: p.name }) }}<button type="button" class="link" @click="openComponent(p.id)">{{ chosenNameOfId(p.id) }}</button> {{ loaded(p) ? t('cp.loaded') : t('cp.notLoaded') }}</span>
         </notice>
         <notice v-else tone="warn">{{ t('cp.unpicked', { name: p.name }) }}</notice>
       </template>
       <notice v-for="x in pickedMissing" :key="`need:${x.of.id}:${x.service.name}`" tone="warn">
-        <span>{{ t('cp.pickedRequires', { name: nameOf(x.of) }) }}<button v-if="x.service.id" type="button" class="link" @click="openComponent(x.service.id)">{{ x.service.name }}</button><template v-else>{{ x.service.name }}</template> {{ t('cp.notLoaded') }}</span>
+        <span>{{ t('cp.pickedRequires', { name: chosenName(x.of) }) }}<button v-if="x.service.id" type="button" class="link" @click="openComponent(x.service.id)">{{ x.service.name }}</button><template v-else>{{ x.service.name }}</template> {{ t('cp.notLoaded') }}</span>
       </notice>
       <notice v-for="x in missingSecrets" :key="`secret:${x.owner.id}:${x.def.key}`" tone="warn">
         <span>{{ t('cp.needSecret', { name: nameOf(x.owner), key: labelOf(x.def) }) }}</span>
@@ -248,7 +281,7 @@ const hasNotices = computed(() => {
       />
     </detail-section>
 
-    <detail-section v-for="{ row: r, defs } in chosenParts" :key="`chosen:${r.id}`" :title="nameOf(r)" legend="CONFIG">
+    <detail-section v-for="{ row: r, defs } in chosenParts" :key="`chosen:${r.id}`" :title="chosenName(r)" legend="CONFIG">
       <config-row
         v-for="d in defs" :key="`${r.id}:${d.key}`" :row="r" :def="d" :draft="chosenDraft(r)"
         :dirty="chosenDirty(r).includes(d.key)" @set="(v: unknown) => setChosen(r, d.key, v)"
@@ -259,6 +292,16 @@ const hasNotices = computed(() => {
     </detail-section>
 
     <component :is="x.component" v-for="(x, i) in slotsAfter" :id="row.id" :key="`after:${i}`" />
+
+    <detail-section v-if="pack && isMain" :title="t('cp.pack.title')" legend="PACK" tight>
+      <template #body>
+        <pack-facts :pack="pack" />
+        <h3 class="sub">{{ t('cp.pack.children') }} <span class="meta">{{ packChildren.length }}</span></h3>
+        <div class="list">
+          <member-row v-for="r in packChildren" :key="r.id" :row="r" />
+        </div>
+      </template>
+    </detail-section>
 
     <template #dialogs>
       <n-modal :show="pendingLeave !== null" :close-on-esc="!saving" :mask-closable="!saving" @update:show="(v: boolean) => !v && finishLeave(false)">
@@ -273,8 +316,9 @@ const hasNotices = computed(() => {
         </div>
       </n-modal>
       <ask-dialog v-model:show="renaming" :title="t('cp.rename')" :body="t('cp.renameDesc')" :input="store.settings.components.names[row.id] ?? ''" :ok="t('cp.apply')" @ok="rename" />
+      <pack-remove v-if="pack" v-model:show="removing" :pack="pack" @ok="remove" />
       <ask-dialog
-        v-model:show="removing" :title="row.dev ? t('comp.removeDevOk', { name: nameOf(row) }) : t('comp.uninstallOk', { name: nameOf(row) })"
+        v-else v-model:show="removing" :title="row.dev ? t('comp.removeDevOk', { name: nameOf(row) }) : t('comp.uninstallOk', { name: nameOf(row) })"
         :body="row.dev ? t('comp.removeDevConfirm', { name: nameOf(row) }) : t('comp.uninstallConfirm', { name: nameOf(row) })"
         :ok="row.dev ? t('comp.removeDev') : t('comp.uninstall')" danger @ok="remove"
       />
@@ -311,6 +355,20 @@ const hasNotices = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.sub {
+  margin: 16px 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.sub .meta {
+  font-weight: 400;
+}
+.list {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 .leave-dialog {
   width: min(440px, calc(100% - 32px));

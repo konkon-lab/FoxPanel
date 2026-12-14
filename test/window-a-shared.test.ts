@@ -8,6 +8,7 @@ import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 const { formName, formNameIn, formText, textFrom } = await import('../components/_shared/window/i18n.ts');
 const { default: shared } = await import('../components/_shared/window/locales.ts');
 const { optionsOf, providerOptions, selectOptions, shownValue } = await import('../components/_shared/window/comp-fields.ts');
+const { chosenName, chosenNameIn, listedName, listedNameIn, listedNameOfId, mainOf, ownName, packKey, packLead, packOf } = await import('../components/_shared/window/packs.ts');
 
 test('textFrom：一条文案在各语言下的文字', () => {
   const text = textFrom(shared, 'comp.cancel');
@@ -105,6 +106,7 @@ function providers(): void {
     row('yanuo.mt', '翻译', ['translation']),
     row('yanuo.a', { 'zh-Hans': '合成甲', en: 'Synth A' }, ['synthesizer', 'extra']),
   ];
+  store.comps.packs = [];
   store.settings.components.names = { 'yanuo.b': '改名的乙' };
   locale.value = 'zh-Hans';
 }
@@ -141,4 +143,65 @@ test('下拉里显示的值：选用的组件不在选项里时按未选择显�
   assert.equal(shownValue(def, undefined, options), '');
   const model: SettingDef = { key: 'voice', type: 'select', label: '音色', default: 'a', options: [{ value: 'a', label: '甲' }] };
   assert.equal(shownValue(model, 'custom-voice', optionsOf(model, {}, 'yanuo.tts')), 'custom-voice');
+});
+
+// 组合包「甲」：主组件 p.main(重命名成「甲家」)，子组件 p.tts、p.asr；组合包「乙」没有主组件，成员 q.tts；solo 不属于组合包
+function packed(): void {
+  const row = (id: string, name: string, pack?: string): ComponentRow => ({ id, name, provides: ['synthesizer'], ...(pack ? { pack } : {}) }) as ComponentRow;
+  store.comps.rows = [row('p.main', '账号', 'pack-a'), row('p.tts', '语音合成', 'pack-a'), row('p.asr', '语音输入', 'pack-a'), row('q.tts', '语音合成', 'pack-b'), row('solo', '单个')];
+  store.comps.packs = [
+    { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'p.main', ids: ['p.main', 'p.tts', 'p.asr'] },
+    { name: 'pack-b', title: '包乙', version: '1.0.0', main: null, ids: ['q.tts'] },
+  ];
+  store.settings.components.names = { 'p.main': '甲家', 'p.asr': '听' };
+  locale.value = 'zh-Hans';
+}
+const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? ({ id, name: id } as ComponentRow);
+
+test('组合包的规则：领头的组件、组件属于的包、组件页里那一层的 key', () => {
+  packed();
+  const [a, b] = store.comps.packs;
+  assert.ok(a && b);
+  assert.equal(packLead(a), 'p.main');
+  assert.equal(packLead(b), 'q.tts');
+  assert.equal(packLead({ ...b, ids: [] }), undefined);
+  assert.equal(packOf(rowOf('p.tts'), store.comps.packs)?.name, 'pack-a');
+  assert.equal(packOf(rowOf('solo'), store.comps.packs), undefined);
+  assert.equal(packOf({ pack: 'gone' }, store.comps.packs), undefined);
+  assert.equal(packKey('pack-a'), 'p:pack-a');
+});
+
+test('名字：被选用的地方子组件显示主组件的名字，平铺列出时是「主组件的名字 · 自己的名字」；别的组件都是自己的名字', () => {
+  packed();
+  assert.deepEqual(['p.main', 'p.tts', 'p.asr', 'q.tts', 'solo'].map(id => ownName(rowOf(id))), ['甲家', '语音合成', '听', '语音合成', '单个']);
+  assert.deepEqual(['p.main', 'p.tts', 'p.asr', 'q.tts', 'solo'].map(id => chosenName(rowOf(id))), ['甲家', '甲家', '甲家', '语音合成', '单个']);
+  assert.deepEqual(['p.main', 'p.tts', 'p.asr', 'q.tts', 'solo'].map(id => listedName(rowOf(id))), ['甲家', '甲家 · 语音合成', '甲家 · 听', '语音合成', '单个']);
+  assert.equal(listedNameOfId('p.tts'), '甲家 · 语音合成');
+  assert.equal(listedNameOfId('nobody'), 'nobody');
+  // 主组件没装着(被别的来源盖住时包里没有主组件)：子组件显示自己的名字
+  store.comps.rows = store.comps.rows.filter(r => r.id !== 'p.main');
+  assert.equal(chosenName(rowOf('p.tts')), '语音合成');
+  assert.equal(listedName(rowOf('p.tts')), '语音合成');
+  // 不看 store 的写法：按给的组件列表、组合包、重命名表和语言
+  const src = { rows: [rowOf('p.tts'), { id: 'm', name: { 'zh-Hans': '主', en: 'Main' } } as ComponentRow], packs: [{ name: 'pack-a', title: '包', version: '1.0.0', main: 'm', ids: ['m', 'p.tts'] }], names: {}, locale: 'en' as const };
+  assert.equal(chosenNameIn(rowOf('p.tts'), src), 'Main');
+  assert.equal(listedNameIn(rowOf('p.tts'), src), 'Main · 语音合成');
+  assert.equal(mainOf(rowOf('p.tts'), src)?.id, 'm');
+  assert.equal(mainOf(src.rows[1]!, src), undefined);
+});
+
+test('选用组件的选项：组合包的子组件显示主组件的名字，值仍是子组件的 id；这样重名的几项带上自己的名字', () => {
+  packed();
+  store.comps.rows = store.comps.rows.map(r => (r.id === 'p.asr' ? { ...r, provides: ['recognizer'] } : r));
+  assert.deepEqual(providerOptions('synthesizer', 'yanuo.tts'), [
+    { value: '', label: 'comp.unpicked' },
+    { value: 'p.main', label: '甲家' },
+    { value: 'p.tts', label: '甲家 · 语音合成' },
+    { value: 'q.tts', label: '语音合成' },
+    { value: 'solo', label: '单个' },
+  ]);
+  assert.deepEqual(providerOptions('recognizer', 'yanuo.asr'), [{ value: '', label: 'comp.unpicked' }, { value: 'p.asr', label: '甲家' }]);
+  // 主组件自己不提供这个服务时，子组件只显示主组件的名字
+  store.comps.rows = store.comps.rows.map(r => (r.id === 'p.main' ? { ...r, provides: [] } : r));
+  assert.deepEqual(providerOptions('synthesizer', 'yanuo.tts').map(o => o.label), ['comp.unpicked', '甲家', '语音合成', '单个']);
 });

@@ -1,0 +1,141 @@
+// 市场页卡片的数据(纯函数)：一个包算成一张卡片(显示名、简介、类别、成员表、状态、「打开」去哪)，
+// 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的成员。
+
+import { textOf } from '@konkon-lab/foxpanel-window';
+import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import { formNameIn } from '../../_shared/window/i18n.ts';
+import { packKey } from '../../_shared/window/packs.ts';
+
+// 状态：没从 npm 装过这个包算未安装(本地装的同 id 组件会被 npm 装的替换)
+export type State = 'notInstalled' | 'installed' | 'updatable';
+export const STATES: readonly State[] = ['notInstalled', 'installed', 'updatable'];
+
+// 左栏的类别：组件的各种形式，和「组合包」
+export type Category = ComponentForm | 'pack';
+
+export const MEMBERS_SHOWN = 5;   // 卡片的成员表最多几行；成员更多时最后一行写「另有 N 个」
+
+// 组合包里的一个组件
+export interface Member {
+  id: string;
+  name: string;
+  category: string;   // 形式的名字
+  code: boolean;      // 带程序
+  main: boolean;      // 主组件
+}
+
+// 「打开」去哪：组件的详情，或组合包页(group 是它的 key)
+export type Target = { component: string } | { group: string };
+
+// 一张卡片：市场里的包和按它算好的显示内容
+export interface Card {
+  item: MarketItem;
+  pack: boolean;                         // 是组合包
+  name: string;                          // 显示名：组合包是包名
+  desc: string;                          // 简介：清单里的，没有时用 npm 包的
+  category: string;                      // 单组件包的类别名(已装的同类组件起了名字时用那个名字)；组合包为空
+  forms: ComponentForm[];                // 包里各组件的形式，不重复
+  members: Member[];                     // 组合包的全部成员；单组件包为空
+  listed: Member[];                      // 卡片上列出的成员
+  more: number;                          // 没列出的成员个数
+  dataOnly: boolean;                     // 纯数据：包里的组件都不带程序
+  installed: ComponentRow | undefined;   // 已装的同 id 组件；组合包是主组件，主组件没装着时是第一个装着的成员
+  open: Target | null;                   // 没装着时为 null
+  state: State;
+}
+
+// 算卡片要看的东西：组件列表、装着的组合包和界面语言
+export interface CardSource {
+  rows: readonly ComponentRow[];
+  packs: readonly PackInfo[];
+  locale: Locale;
+}
+
+// 组合包的成员表
+export function membersOf(pack: MarketPack, src: CardSource): Member[] {
+  return pack.components.map(c => ({
+    id: c.id, name: textOf(c.name, src.locale), category: formNameIn(c, src.rows), code: c.code, main: c.id === pack.main,
+  }));
+}
+
+// 卡片上列出的成员：不超过 MEMBERS_SHOWN 个时全列，更多时列前 MEMBERS_SHOWN - 1 个
+export function listedMembers(members: readonly Member[]): { listed: Member[]; more: number } {
+  const listed = members.length > MEMBERS_SHOWN ? members.slice(0, MEMBERS_SHOWN - 1) : [...members];
+  return { listed, more: members.length - listed.length };
+}
+
+const stateOf = (installed: string | undefined, latest: string): State => (installed === undefined ? 'notInstalled' : installed === latest ? 'installed' : 'updatable');
+const distinct = <T>(list: readonly T[]): T[] => [...new Set(list)];
+
+function packCard(item: MarketItem, pack: MarketPack, src: CardSource): Card {
+  const members = membersOf(pack, src);
+  const ids = members.map(m => m.id);
+  const rows = src.rows.filter(r => ids.includes(r.id));
+  const installed = rows.find(r => r.id === pack.main) ?? rows[0];
+  const info = src.packs.find(p => p.name === item.name);
+  const lead = info ? info.main ?? null : installed?.id ?? null;
+  return {
+    item, pack: true, members, ...listedMembers(members), installed,
+    name: textOf(pack.name, src.locale),
+    desc: pack.description ? textOf(pack.description, src.locale) : item.description,
+    category: '',
+    forms: distinct(pack.components.map(c => c.form)),
+    dataOnly: pack.components.every(c => !c.code),
+    open: lead !== null ? { component: lead } : info ? { group: packKey(info.name) } : null,
+    state: stateOf(src.rows.find(r => r.npm === item.name)?.version, item.version),
+  };
+}
+
+function singleCard(item: MarketItem, c: MarketSummary, src: CardSource): Card {
+  const installed = src.rows.find(r => r.id === c.id);
+  return {
+    item, pack: false, members: [], listed: [], more: 0, installed,
+    name: textOf(c.name, src.locale),
+    desc: c.description ? textOf(c.description, src.locale) : item.description,
+    category: formNameIn(c, src.rows),
+    forms: [c.form],
+    dataOnly: !c.code,
+    open: installed ? { component: c.id } : null,
+    state: stateOf(installed?.npm === item.name ? installed.version : undefined, item.version),
+  };
+}
+
+export const cardOf = (item: MarketItem, src: CardSource): Card => (item.pack ? packCard(item, item.pack, src) : singleCard(item, item.component, src));
+
+// 搜索：显示名、包名、发布者、简介、成员的名字里有这段字(不分大小写)；q 已经是小写
+export function found(c: Card, q: string): boolean {
+  return [c.name, c.item.name, c.item.publisher, c.desc, ...c.members.map(m => m.name)].some(s => s.toLowerCase().includes(q));
+}
+
+// 一张卡片算进哪些类别：包里各组件的形式；组合包还算「组合包」
+export const categoriesOf = (c: Card): Category[] => (c.pack ? [...c.forms, 'pack'] : c.forms);
+
+// 左栏各类别的数量：形式按出现的先后，「组合包」在最后
+export function categoryCounts(cards: readonly Card[]): { key: Category; count: number }[] {
+  const n = new Map<Category, number>();
+  for (const c of cards) for (const k of categoriesOf(c)) n.set(k, (n.get(k) ?? 0) + 1);
+  const packs = n.get('pack');
+  n.delete('pack');
+  return [...[...n].map(([key, count]) => ({ key, count })), ...(packs === undefined ? [] : [{ key: 'pack' as const, count: packs }])];
+}
+
+// 左栏的筛选：类别(空 = 全部)、状态(空 = 全部)、只看纯数据
+export interface Filter {
+  category: Category | '';
+  state: State | '';
+  dataOnly: boolean;
+}
+export function shownBy(c: Card, f: Filter): boolean {
+  return (!f.category || categoriesOf(c).includes(f.category)) && (!f.state || c.state === f.state) && (!f.dataOnly || c.dataOnly);
+}
+
+// 装组合包 name 时和已装组件重复的成员：同 id 的组件由别的 npm 包提供，或是本地装的(不是开发文件夹、不属于同名的组合包)
+export function conflictsOf(name: string, ids: readonly string[], rows: readonly ComponentRow[]): ComponentRow[] {
+  return rows.filter(r => ids.includes(r.id) && (r.npm !== undefined ? r.npm !== name : !r.dev && r.pack !== name));
+}
+
+// 这个包已装的版本(确认框里「替换已装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件；没有时为 null
+export function replacedVersion(item: MarketItem, rows: readonly ComponentRow[]): string | null {
+  const row = item.pack ? rows.find(r => r.npm === item.name) : rows.find(r => r.id === item.component.id);
+  return row?.version ?? null;
+}

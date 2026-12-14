@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import { reactive, ref } from 'vue';
 import { textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
-import type { ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, Locale } from '../src/shared/types.ts';
+import type { ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, Locale, PackInfo } from '../src/shared/types.ts';
 
 export { defineMessages, textOf };
 
@@ -11,16 +11,21 @@ export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string): string => key;
 
 export const store = reactive({
-  comps: { rows: [] as ComponentRow[] },
+  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[] },
   settings: { components: { groups: [] as ComponentGroup[], folded: [] as string[], names: {} as Record<string, string> } },
 });
 
-// fox.compSet 收到的改动，和它下一次的答复
+// fox.compSet 收到的改动、fox.compRemove 收到的组件 id，和它们下一次的答复
 export const patches: ComponentPatch[] = [];
+export const removed: string[] = [];
 export const reply: { next: ComponentResult } = { next: { ok: true } };
 export const fox = {
   compSet(patch: ComponentPatch): Promise<ComponentResult> {
     patches.push(patch);
+    return Promise.resolve(reply.next);
+  },
+  compRemove(id: string): Promise<ComponentResult> {
+    removed.push(id);
     return Promise.resolve(reply.next);
   },
 };

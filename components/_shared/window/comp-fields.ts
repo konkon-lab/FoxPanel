@@ -5,6 +5,7 @@ import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import type { DropOption } from './drop-option.ts';
+import { chosenName, listedName } from './packs.ts';
 
 // 选项标签「名字 · 说明」分成名字和小字
 function split(label: string): { label: string; sub?: string } {
@@ -47,10 +48,16 @@ export function deviceOptions(kind: 'audioOutput' | 'audioInput'): DropOption[] 
   return [{ value: '', label: t('comp.systemDefault') }, ...list.map(x => ({ value: x.deviceId, label: x.label || x.deviceId.slice(0, 8) }))];
 }
 
-// 选用组件的选项：装着的、清单 provides 里有这个服务的组件，按组件顺序，不列 owner(设置项属于的组件)自己；空值 = 未选择
+// 选用组件的选项：装着的、清单 provides 里有这个服务的组件，按组件顺序，不列 owner(设置项属于的组件)自己；空值 = 未选择。
+// 组合包的子组件显示主组件的名字；这样显示出来有重名的几项各显示「主组件的名字 · 自己的名字」
 export function providerOptions(service: string, owner: string): DropOption[] {
   const rows = store.comps.rows.filter(r => r.id !== owner && r.provides?.includes(service));
-  return [{ value: '', label: t('comp.unpicked') }, ...rows.map(r => ({ value: r.id, label: store.settings.components.names[r.id] || textOf(r.name, locale.value) }))];
+  const labels = rows.map(chosenName);
+  const repeated = (label: string): boolean => labels.indexOf(label) !== labels.lastIndexOf(label);
+  return [{ value: '', label: t('comp.unpicked') }, ...rows.map((r, i) => {
+    const label = labels[i] ?? '';
+    return { value: r.id, label: repeated(label) ? listedName(r) : label };
+  })];
 }
 
 // 一个设置项的下拉选项(下拉、音频设备或选用的组件)；config、owner = 设置项属于的组件的全部设置和 id

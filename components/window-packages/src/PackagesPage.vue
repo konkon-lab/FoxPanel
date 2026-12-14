@@ -1,15 +1,16 @@
 <!-- 依赖管理：标题行(全部更新、应用更改、手动添加、刷新)；通栏表格 组件 / 本地版本 / 目标版本 / 操作。
+     一个组合包一行(包名和组件数)，换版本、移除都是整个包一次。
      从 npm 装的组件能选仓库里的版本(新的在前)，全部更新换到各自的最新版；
      目标版本改了或选「移除」后这一行标成改过，点「修改」或「应用更改」生效；开发文件夹里的组件不能在这里改，保护名单里的组件没有「移除」 -->
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { NButton, NDropdown, NSelect } from 'naive-ui';
 import { Check, Plus, RefreshCcw, Rocket } from '@lucide/vue';
-import { fox, locale, openComponent, store } from '@konkon-lab/foxpanel-window';
+import { fox, locale, openComponent, openGroup, store, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
-import { REMOVE, targetValues } from './targets.ts';
+import { entriesOf, REMOVE, targetValues, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
@@ -26,50 +27,65 @@ const lastError = computed({
   set: (v: string) => { if (comps.value) comps.value.error = v; },
 });
 
-const rows = computed(() => [...store.comps.rows].sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale.value)));
+// 一行显示的名字：组合包是包名
+function titleOf(e: Entry): string {
+  const only = e.rows[0];
+  return e.pack ? textOf(e.pack.title, locale.value) : only ? nameOf(only) : e.key;
+}
+// 点名字：打开组件的详情；组合包打开主组件，没有主组件时打开组合包页
+function open(e: Entry): void {
+  const id = e.pack ? e.pack.main : e.key;
+  if (id === null) openGroup(e.key);
+  else openComponent(id);
+}
 
-// npm 装的组件在仓库里的版本(新的在前)：包名 → 版本
+const rows = computed(() => entriesOf(store.comps.rows, store.comps.packs).sort((a, b) => titleOf(a).localeCompare(titleOf(b), locale.value)));
+
+// npm 装的包在仓库里的版本(新的在前)：包名 → 版本
 const versions = reactive<Record<string, string[]>>({});
 async function loadVersions(): Promise<void> {
-  await Promise.all(store.comps.rows.flatMap(r => (r.npm ? [r.npm] : [])).map(async name => {
+  await Promise.all([...new Set(store.comps.rows.flatMap(r => (r.npm ? [r.npm] : [])))].map(async name => {
     const res = await fox.marketInfo(name);
     if (res.ok) versions[name] = res.pkg.versions;
   }));
 }
 onMounted(() => void loadVersions());
-const latestOf = (r: ComponentRow): string | null => (r.npm ? versions[r.npm]?.[0] ?? null : null);
-const outdated = (r: ComponentRow): boolean => {
-  const latest = latestOf(r);
-  return latest !== null && latest !== r.version;
+const latestOf = (e: Entry): string | null => (e.npm ? versions[e.npm]?.[0] ?? null : null);
+const outdated = (e: Entry): boolean => {
+  const latest = latestOf(e);
+  return latest !== null && latest !== e.version;
 };
 
 // 每行的目标：当前版本、仓库里的别的版本，或移除
 const target = reactive<Record<string, string>>({});
-const targetOf = (r: ComponentRow): string => target[r.id] ?? r.version;
-const changed = (r: ComponentRow): boolean => targetOf(r) !== r.version;
-const options = (r: ComponentRow): { value: string; label: string }[] => targetValues(r, versions)
-  .map(v => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === r.version ? t('pk.current', { v }) : v }));
+const targetOf = (e: Entry): string => target[e.key] ?? e.version;
+const changed = (e: Entry): boolean => targetOf(e) !== e.version;
+const options = (e: Entry): { value: string; label: string }[] => targetValues(e, versions)
+  .map(v => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : v }));
 const changes = computed(() => rows.value.filter(changed));
 const updatable = computed(() => rows.value.filter(outdated));
 
-// 改过的行：换版本直接装；有移除的先确认
-const confirming = ref<ComponentRow[]>([]);
+// 改过的行：换版本直接装；有移除的先确认(组合包写出它里面的全部组件)
+const confirming = ref<Entry[]>([]);
 const showConfirm = computed({ get: () => confirming.value.length > 0, set: v => { if (!v) confirming.value = []; } });
-const removing = computed(() => confirming.value.filter(r => targetOf(r) === REMOVE));
-const confirmBody = computed(() => t('pk.removeConfirm', { list: removing.value.map(nameOf).join('、') }));
+const removing = computed(() => confirming.value.filter(e => targetOf(e) === REMOVE));
+const removedName = (e: Entry): string => (e.pack ? t('pk.packList', { name: titleOf(e), list: e.rows.map(nameOf).join(t('pk.comma')) }) : titleOf(e));
+const confirmBody = computed(() => t('pk.removeConfirm', { list: removing.value.map(removedName).join(t('pk.comma')) }));
 const busy = ref(false);
-function apply(list: ComponentRow[]): void {
+function apply(list: Entry[]): void {
   if (!list.length) return;
-  if (list.some(r => targetOf(r) === REMOVE)) confirming.value = list;
+  if (list.some(e => targetOf(e) === REMOVE)) confirming.value = list;
   else void run(list);
 }
-async function run(list: readonly ComponentRow[]): Promise<void> {
+// 一行只发一次：组合包的卸载对它的一个组件发，整个包一起卸
+async function run(list: readonly Entry[]): Promise<void> {
   busy.value = true;
-  for (const r of list) {
-    const to = targetOf(r);
-    const res = to === REMOVE ? await fox.compRemove(r.id) : r.npm ? await fox.compNpm({ op: 'add', name: r.npm, version: to }) : { ok: true as const };
+  for (const e of list) {
+    const to = targetOf(e);
+    const id = e.ids[0];
+    const res = to === REMOVE && id !== undefined ? await fox.compRemove(id) : e.npm && to !== REMOVE ? await fox.compNpm({ op: 'add', name: e.npm, version: to }) : { ok: true as const };
     if (!res.ok) lastError.value = res.error;
-    delete target[r.id];
+    delete target[e.key];
   }
   busy.value = false;
 }
@@ -80,7 +96,7 @@ async function confirmApply(): Promise<void> {
 }
 // 全部更新：npm 装的换到最新版
 function updateAll(): void {
-  for (const r of updatable.value) target[r.id] = latestOf(r) ?? r.version;
+  for (const e of updatable.value) target[e.key] = latestOf(e) ?? e.version;
   void run(updatable.value);
 }
 
@@ -108,26 +124,27 @@ async function refresh(): Promise<void> {
         <colgroup><col><col style="width: 18%"><col style="width: 24%"><col style="width: 14%"></colgroup>
         <thead><tr><th>{{ t('pk.component') }}</th><th>{{ t('pk.version') }}</th><th>{{ t('pk.target') }}</th><th>{{ t('pk.actions') }}</th></tr></thead>
         <tbody>
-          <tr v-for="r in rows" :key="r.id" class="pkg">
+          <tr v-for="e in rows" :key="e.key" class="pkg">
             <td>
-              <button type="button" class="name" @click="openComponent(r.id)">{{ nameOf(r) }}</button>
-              <span class="id">{{ r.id }}</span>
+              <button type="button" class="name" @click="open(e)">{{ titleOf(e) }}</button>
+              <span v-if="e.pack" class="count">{{ t('pk.packCount', { n: e.rows.length }) }}</span>
+              <span class="id">{{ e.pack ? e.pack.name : e.key }}</span>
             </td>
             <td class="mono">
-              {{ r.version }}<template v-if="r.dev"> ({{ t('pk.devFolder') }})</template>
-              <span v-else-if="outdated(r)" class="new"> ({{ t('pk.outdated') }})</span>
-              <span v-else-if="latestOf(r)" class="dim"> ({{ t('pk.latest') }})</span>
+              {{ e.version }}<template v-if="e.dev"> ({{ t('pk.devFolder') }})</template>
+              <span v-else-if="outdated(e)" class="new"> ({{ t('pk.outdated') }})</span>
+              <span v-else-if="latestOf(e)" class="dim"> ({{ t('pk.latest') }})</span>
             </td>
             <td>
-              <span v-if="r.dev" class="dim">—</span>
+              <span v-if="e.dev" class="dim">—</span>
               <n-select
-                v-else class="sel mono" :class="{ changed: changed(r) }" size="small" :value="targetOf(r)" :options="options(r)"
-                :aria-label="t('pk.targetOf', { name: nameOf(r) })" @update:value="(v: string) => (target[r.id] = v)"
+                v-else class="sel mono" :class="{ changed: changed(e) }" size="small" :value="targetOf(e)" :options="options(e)"
+                :aria-label="t('pk.targetOf', { name: titleOf(e) })" @update:value="(v: string) => (target[e.key] = v)"
               />
             </td>
             <td>
-              <span v-if="r.dev" class="dim">—</span>
-              <n-button v-else size="small" :disabled="busy || !changed(r)" @click="apply([r])">{{ t('pk.modify') }}</n-button>
+              <span v-if="e.dev" class="dim">—</span>
+              <n-button v-else size="small" :disabled="busy || !changed(e)" @click="apply([e])">{{ t('pk.modify') }}</n-button>
             </td>
           </tr>
         </tbody>
@@ -193,6 +210,13 @@ td:first-child {
 }
 .name:hover {
   color: var(--accent);
+}
+.count {
+  margin-left: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--hover-bg);
+  font-size: 12px;
 }
 .id {
   margin-left: 6px;

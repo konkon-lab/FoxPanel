@@ -1,7 +1,8 @@
 // 仪表盘费用卡片和「用量」一节的数据：从账本按组件算今天、昨天、近 RECENT_DAYS 天和本月的费用，一个组件的主要用量。
 
 import { computed } from 'vue';
-import { amount, componentName, locale, money, store, textOf } from '@konkon-lab/foxpanel-window';
+import { amount, locale, money, store, textOf } from '@konkon-lab/foxpanel-window';
+import { listedNameOfId } from '../../_shared/window/packs.ts';
 import { dayCosts, lastDays, monthDays, summarize } from './book.ts';
 import { ledger, today } from './state.ts';
 
@@ -33,7 +34,7 @@ export const cost = computed(() => {
   const spenders = new Set<string>();
   for (const by of costs.values()) for (const [id, v] of Object.entries(by)) if (v > 0) spenders.add(id);
   const series: Series[] = [...spenders].sort((a, b) => (monthBy[b] ?? 0) - (monthBy[a] ?? 0))
-    .map((id, i) => ({ id, name: componentName(id, locale.value), color: COLORS[i % COLORS.length] ?? '#7a8290' }));
+    .map((id, i) => ({ id, name: listedNameOfId(id), color: COLORS[i % COLORS.length] ?? '#7a8290' }));
 
   let running = 0;
   const cumulative = month.map(day => (running += totalOf(day)));

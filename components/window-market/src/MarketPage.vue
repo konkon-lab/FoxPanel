@@ -1,31 +1,22 @@
-<!-- 市场页：标题行(刷新)；左栏按类别、状态(未安装 / 已安装 / 可更新)、纯数据筛选，带数量；右边搜索、排序和组件卡片
+<!-- 市场页：标题行(刷新)；左栏按类别(各种形式和组合包)、状态(未安装 / 已安装 / 可更新)、纯数据筛选，带数量；右边搜索、排序和卡片
      (名字和已安装 / 可更新标记、作者、版本、更新时间、简介、类别、纯数据、月下载量；按钮是安装、更新或打开)。
-     装之前弹确认框(许可证、发布者、替换的版本、带程序的提醒、宿主版本不合时装不上) -->
+     组合包一张卡片：包名、包的简介、成员表(组件名和形式，主组件标出来)、「组合包 · N 个组件」。
+     装之前弹确认框(许可证、发布者、替换的版本、组合包的各组件、带程序的提醒、宿主版本不合或成员和已装组件重复时装不上) -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NModal, NSelect } from 'naive-ui';
-import { Download, Puzzle, RefreshCcw, Search } from '@lucide/vue';
-import { fox, locale, openComponent, store, textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentForm, ComponentRow, MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
+import { Download, Package, Puzzle, RefreshCcw, Search } from '@lucide/vue';
+import { fox, locale, openComponent, openGroup, store, textOf } from '@konkon-lab/foxpanel-window';
+import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { formNameIn, formText } from '../../_shared/window/i18n.ts';
+import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type Category, type State, type Target } from './cards.ts';
+import { formText } from '../../_shared/window/i18n.ts';
+import { listedName } from '../../_shared/window/packs.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
 
-// 状态：没从 npm 装过这个包算未安装(本地装的同 id 组件会被 npm 装的替换)
-type State = 'notInstalled' | 'installed' | 'updatable';
-const STATES: readonly State[] = ['notInstalled', 'installed', 'updatable'];
 const stateName = (st: State): string => t(`mk.state.${st}`);
-
-// 一张卡片：市场里的包和按它算好的显示内容
-interface Card {
-  item: MarketItem;
-  name: string;                          // 显示名
-  desc: string;                          // 简介：清单里的，没有时用包的
-  category: string;                      // 类别名：已装的同类组件起了名字时用那个名字
-  installed: ComponentRow | undefined;   // 已装的同 id 组件(npm 装的、预装的或 zip 装的)
-  state: State;
-}
+const categoryName = (k: Category): string => (k === 'pack' ? t('mk.pack') : formText(k));
 
 const DAY_MS = 86_400_000;   // 一天的毫秒数
 
@@ -33,7 +24,7 @@ const items = ref<MarketItem[]>([]);
 const loading = ref(false);     // 正在读列表
 const failed = ref('');         // 读列表的错误
 const query = ref('');
-const form = ref<ComponentForm | ''>('');
+const form = ref<Category | ''>('');
 const state = ref<State | ''>('');
 const dataOnly = ref(false);
 const sort = ref<'downloads' | 'date' | 'name'>('downloads');
@@ -50,48 +41,35 @@ async function load(refresh: boolean): Promise<void> {
 }
 onMounted(() => void load(false));
 
-const nameOf = (i: MarketItem): string => textOf(i.component.name, locale.value);
 const sorts = computed(() => [
   { value: 'downloads', label: t('mk.sortDownloads') },
   { value: 'date', label: t('mk.sortDate') },
   { value: 'name', label: t('mk.sortName') },
 ]);
 
-// 全部卡片：已装的组件按 id 查
-const installedById = computed(() => new Map(store.comps.rows.map(r => [r.id, r])));
-const cards = computed<Card[]>(() => items.value.map(item => {
-  const installed = installedById.value.get(item.component.id);
-  const npm = installed?.npm === item.name ? installed : undefined;
-  return {
-    item, installed,
-    name: nameOf(item),
-    desc: item.component.description ? textOf(item.component.description, locale.value) : item.description,
-    category: formNameIn(item.component, store.comps.rows),
-    state: !npm ? 'notInstalled' : npm.version === item.version ? 'installed' : 'updatable',
-  };
-}));
+// 全部卡片
+const cards = computed<Card[]>(() => {
+  const src = { rows: store.comps.rows, packs: store.comps.packs, locale: locale.value };
+  return items.value.map(item => cardOf(item, src));
+});
 
-// 搜索：显示名、包名、发布者、简介里有这段字(不分大小写)
+// 搜索：显示名、包名、发布者、简介、组合包里组件的名字里有这段字(不分大小写)
 const searched = computed(() => {
   const q = query.value.trim().toLowerCase();
-  return q ? cards.value.filter(c => [c.name, c.item.name, c.item.publisher, c.desc].some(s => s.toLowerCase().includes(q))) : cards.value;
+  return q ? cards.value.filter(c => found(c, q)) : cards.value;
 });
-// 左栏的筛选项和数量(按搜索之后的结果数)
-const formCounts = computed(() => {
-  const n = new Map<ComponentForm, number>();
-  for (const c of searched.value) n.set(c.item.component.form, (n.get(c.item.component.form) ?? 0) + 1);
-  return [...n].map(([f, count]) => ({ form: f, count }));
-});
+// 左栏的筛选项和数量(按搜索之后的结果数)；组合包既算「组合包」也算它含的各种形式
+const formCounts = computed(() => categoryCounts(searched.value));
 const stateCounts = computed(() => {
   const n: Record<State, number> = { notInstalled: 0, installed: 0, updatable: 0 };
   for (const c of searched.value) n[c.state]++;
   return n;
 });
-const dataCount = computed(() => searched.value.filter(c => !c.item.component.code).length);
+const dataCount = computed(() => searched.value.filter(c => c.dataOnly).length);
 
 const shown = computed(() => {
-  const list = searched.value.filter(c => (!form.value || c.item.component.form === form.value)
-    && (!state.value || c.state === state.value) && (!dataOnly.value || !c.item.component.code));
+  const filter = { category: form.value, state: state.value, dataOnly: dataOnly.value };
+  const list = searched.value.filter(c => shownBy(c, filter));
   if (sort.value === 'date') return [...list].sort((a, b) => b.item.date.localeCompare(a.item.date));
   if (sort.value === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name, locale.value));
   return list;
@@ -132,7 +110,38 @@ async function ask(i: MarketItem): Promise<void> {
     show.value = true;
   } else error.value = r.error;
 }
-const replaces = computed(() => (confirming.value ? installedById.value.get(confirming.value.item.component.id)?.version ?? null : null));
+const replaces = computed(() => (confirming.value ? replacedVersion(confirming.value.item, store.comps.rows) : null));
+// 确认框的标题：组合包用包名
+const confirmName = computed(() => {
+  const c = confirming.value;
+  if (!c) return '';
+  const pack = c.pkg.pack ?? c.item.pack;
+  return textOf(pack ? pack.name : c.item.component.name, locale.value);
+});
+// 确认框里组合包的各组件(按要装的这个版本)；单组件包为空
+const members = computed(() => {
+  const pack = confirming.value?.pkg.pack;
+  return pack ? membersOf(pack, { rows: store.comps.rows, packs: store.comps.packs, locale: locale.value }) : [];
+});
+const codeMembers = computed(() => members.value.filter(m => m.code).length);
+// 组合包里和已装组件重复的成员：有的话装不上
+const conflicts = computed(() => (confirming.value ? conflictsOf(confirming.value.item.name, members.value.map(m => m.id), store.comps.rows) : []));
+// 这个版本的内容不合格：单组件包没有合格的摘要；组合包的包名下没有合格的组合包摘要
+const invalid = computed(() => {
+  const c = confirming.value;
+  return !!c && (!c.pkg.component || (c.item.pack !== undefined && !c.pkg.pack));
+});
+const blocked = computed(() => {
+  const c = confirming.value;
+  return !c || invalid.value || !c.pkg.compatible || c.pkg.readyAt !== undefined || conflicts.value.length > 0;
+});
+
+function go(to: Target | null): void {
+  if (!to) return;
+  if ('component' in to) openComponent(to.component);
+  else openGroup(to.group);
+}
+
 async function install(): Promise<void> {
   const c = confirming.value;
   if (!c) return;
@@ -154,8 +163,8 @@ async function install(): Promise<void> {
       <aside class="filter" :aria-label="t('mk.filters')">
         <h2>{{ t('mk.category') }}</h2>
         <button type="button" class="f" :aria-pressed="form === ''" @click="form = ''">{{ t('mk.all') }}<small>{{ searched.length }}</small></button>
-        <button v-for="k in formCounts" :key="k.form" type="button" class="f" :aria-pressed="form === k.form" @click="form = form === k.form ? '' : k.form">
-          {{ formText(k.form) }}<small>{{ k.count }}</small>
+        <button v-for="k in formCounts" :key="k.key" type="button" class="f" :aria-pressed="form === k.key" @click="form = form === k.key ? '' : k.key">
+          {{ categoryName(k.key) }}<small>{{ k.count }}</small>
         </button>
         <h2>{{ t('mk.status') }}</h2>
         <button v-for="st in STATES" :key="st" type="button" class="f" :aria-pressed="state === st" @click="state = state === st ? '' : st">
@@ -180,12 +189,12 @@ async function install(): Promise<void> {
         <p v-if="error" class="error" @click="error = ''">{{ error }}</p>
 
         <div v-if="shown.length" class="grid">
-          <article v-for="{ item, name, desc, category, installed, state: st } in shown" :key="item.name" class="card">
+          <article v-for="{ item, pack, name, desc, category, members: all, listed, more, dataOnly: plain, installed, open, state: st } in shown" :key="item.name" class="card">
             <div class="top">
-              <span class="icon" aria-hidden="true"><puzzle :size="20" /></span>
+              <span class="icon" aria-hidden="true"><package v-if="pack" :size="20" /><puzzle v-else :size="20" /></span>
               <div class="who">
                 <h2>
-                  <button v-if="installed" type="button" class="name" @click="openComponent(item.component.id)">{{ name }}</button>
+                  <button v-if="open" type="button" class="name" @click="go(open)">{{ name }}</button>
                   <template v-else>{{ name }}</template>
                   <span v-if="st !== 'notInstalled'" class="mark" :class="st">{{ stateName(st) }}</span>
                 </h2>
@@ -193,14 +202,21 @@ async function install(): Promise<void> {
               </div>
             </div>
             <p class="desc">{{ desc }}</p>
+            <ul v-if="pack" class="members" :aria-label="t('mk.packTag', { n: all.length })">
+              <li v-for="m in listed" :key="m.id">
+                <span class="mname">{{ m.name }}<small v-if="m.main" class="main">{{ t('mk.packMain') }}</small></span>
+                <span class="mform">{{ m.category }}</span>
+              </li>
+              <li v-if="more" class="rest">{{ t('mk.packMore', { n: more }) }}</li>
+            </ul>
             <div class="foot">
               <span class="tags">
-                <span class="tag">{{ category }}</span>
-                <span v-if="!item.component.code" class="tag data">{{ t('mk.dataOnly') }}</span>
+                <span class="tag">{{ pack ? t('mk.packTag', { n: all.length }) : category }}</span>
+                <span v-if="plain" class="tag data">{{ t('mk.dataOnly') }}</span>
                 <span class="dl"><download :size="12" aria-hidden="true" />{{ t('mk.perMonth', { n: count(item.downloads) }) }}</span>
               </span>
               <n-button v-if="working === item.name" size="small" loading disabled>{{ t('mk.working') }}</n-button>
-              <n-button v-else-if="st === 'installed'" size="small" @click="openComponent(item.component.id)">{{ t('mk.open') }}</n-button>
+              <n-button v-else-if="st === 'installed'" size="small" @click="go(open)">{{ t('mk.open') }}</n-button>
               <n-button v-else-if="st === 'updatable'" size="small" type="primary" :disabled="working !== null" @click="ask(item)">{{ t('mk.updateShort') }}</n-button>
               <n-button v-else size="small" type="primary" :disabled="working !== null" @click="ask(item)">{{ t('mk.install') }}</n-button>
             </div>
@@ -211,17 +227,28 @@ async function install(): Promise<void> {
     </main>
 
     <n-modal v-model:show="show" @after-leave="confirming = null">
-      <section v-if="confirming" class="dialog" role="dialog" :aria-label="t('mk.confirmTitle', { name: nameOf(confirming.item), version: confirming.pkg.version })">
-        <h2>{{ t('mk.confirmTitle', { name: nameOf(confirming.item), version: confirming.pkg.version }) }}</h2>
+      <section v-if="confirming" class="dialog" role="dialog" :aria-label="t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version })">
+        <h2>{{ t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version }) }}</h2>
         <p class="meta">{{ t('mk.from', { pkg: confirming.item.name, license: confirming.pkg.license || '—', who: confirming.item.publisher || '—' }) }}</p>
         <p v-if="replaces !== null" class="meta">{{ t('mk.replaces', { version: replaces }) }}</p>
-        <p v-if="!confirming.pkg.component" class="warn">{{ t('mk.notComponent') }}</p>
+        <template v-if="members.length">
+          <p class="meta">{{ t('mk.packMembers', { n: members.length }) }}</p>
+          <ul class="members">
+            <li v-for="m in members" :key="m.id">
+              <span class="mname">{{ m.name }}<small v-if="m.main" class="main">{{ t('mk.packMain') }}</small></span>
+              <span class="mform">{{ m.category }}</span>
+            </li>
+          </ul>
+        </template>
+        <p v-if="invalid" class="warn">{{ t(confirming.item.pack ? 'mk.packBroken' : 'mk.notComponent') }}</p>
+        <p v-else-if="conflicts.length" class="warn">{{ t('mk.packConflict', { list: conflicts.map(r => `${listedName(r)} [${r.id}]`).join(t('mk.comma')) }) }}</p>
         <p v-else-if="!confirming.pkg.compatible" class="warn">{{ t('mk.incompatible', { range: confirming.pkg.sdk ?? '' }) }}</p>
         <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
-        <p v-else-if="confirming.pkg.component.code" class="warn">{{ t('mk.codeWarn') }}</p>
+        <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>
+        <p v-else-if="!members.length && confirming.pkg.component?.code" class="warn">{{ t('mk.codeWarn') }}</p>
         <footer>
           <n-button quaternary @click="show = false">{{ t('mk.cancel') }}</n-button>
-          <n-button type="primary" :disabled="!confirming.pkg.compatible || confirming.pkg.readyAt !== undefined" @click="install">{{ t('mk.install') }}</n-button>
+          <n-button type="primary" :disabled="blocked" @click="install">{{ t('mk.install') }}</n-button>
         </footer>
       </section>
     </n-modal>
@@ -440,6 +467,46 @@ async function install(): Promise<void> {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+/* 组合包的成员表：每行组件名和形式 */
+.members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+.members li {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+}
+.members li + li {
+  border-top: 1px solid var(--line);
+}
+.mname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.main {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 11px;
+}
+.mform,
+.rest {
+  flex: none;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 .foot {
   display: flex;

@@ -1,4 +1,4 @@
-<!-- 组件页：左边分组树，右边选中的组件或分组；安装确认和出错提示浮在右栏上方 -->
+<!-- 组件页：左边分组树，右边选中的组件、组合包(没有主组件的)或分组；安装确认和出错提示浮在右栏上方 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { nav, store } from '@konkon-lab/foxpanel-window';
@@ -9,6 +9,8 @@ import CompTree from './CompTree.vue';
 import CompView from './CompView.vue';
 import GroupView from './GroupView.vue';
 import HeadBar from './HeadBar.vue';
+import PackView from './PackView.vue';
+import { findPack } from './comp-tree.ts';
 import InstallFloat from '../../_shared/window/InstallFloat.vue';
 
 const row = computed(() => store.comps.rows.find(r => r.id === nav.component) ?? null);
@@ -20,6 +22,7 @@ const row = computed(() => store.comps.rows.find(r => r.id === nav.component) ??
     <div class="right">
       <install-float :pending="pending" :error="lastError" @confirm="(ok: boolean) => void confirmInstall(ok)" @dismiss="lastError = ''" />
       <comp-view v-if="row" :row="row" />
+      <pack-view v-else-if="nav.group && findPack(nav.group)" :pack-key="nav.group" />
       <group-view v-else-if="nav.group" :group-key="nav.group" />
       <div v-else class="view">
         <head-bar :title="t('comp.title')" :actions="[]" />

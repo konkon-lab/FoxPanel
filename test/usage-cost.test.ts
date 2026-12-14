@@ -5,14 +5,9 @@ import type { ComponentRow, UsageBook, UsageTotal } from '@konkon-lab/foxpanel-s
 import { locale, store, textOf } from './window-a-stub.ts';
 import { ledger, today } from '../components/usage/src/state.ts';
 import { amount, money } from '../src/renderer/money.ts';
-import type { Locale } from '../src/shared/types.ts';
 
-// cost.ts 从 @konkon-lab/foxpanel-window 取的东西：store、locale、textOf 是 window-a-stub.ts 的，金额和用量数字是宿主的实现，组件名照宿主的规则(没有这个组件时是 id)
+// cost.ts 从 @konkon-lab/foxpanel-window 取的东西：store、locale、textOf 是 window-a-stub.ts 的，金额和用量数字是宿主的实现
 export { amount, locale, money, store, textOf };
-export const componentName = (id: string, lang: Locale): string => {
-  const row = store.comps.rows.find(r => r.id === id);
-  return row ? textOf(row.name, lang) : id;
-};
 
 // 之后加载的模块里的 @konkon-lab/foxpanel-window 解析到本文件(排在 window-a-stub.ts 的钩子前面)；cost.ts 在各条测试里用 import() 加载
 registerHooks({

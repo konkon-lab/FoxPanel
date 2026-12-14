@@ -3,20 +3,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
-import { FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
-import { fox, nav, openComponent, store } from '@konkon-lab/foxpanel-window';
+import { ChevronRight, FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
+import { fox, nav, openGroup, store } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { BROKEN_KEY, dropOn, findGroup, nameOf, newGroup, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
+import { BROKEN_KEY, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { patch, run } from './ops.ts';
+import { itemLead, type PackNode } from './pack-tree.ts';
+import MemberRow from './MemberRow.vue';
 import PaneView from './PaneView.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
-import { formName } from '../../_shared/window/i18n.ts';
-import { hasProtected, isProtected } from '../../_shared/window/protect.ts';
+import { packKey } from '../../_shared/window/packs.ts';
+import { hasProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ groupKey: string }>();
 
@@ -62,21 +64,19 @@ function saveName(): void {
   else name.value = g.name;
 }
 
-// 组件开关：单选类别只能选用
-function setOn(r: ComponentRow, on: boolean): void {
-  if (r.single !== undefined) {
-    if (on) void patch({ kind: 'use', id: r.id });
-    return;
-  }
-  void patch({ kind: 'on', id: r.id, on });
-}
-
+// 正在拖的那一项领头的组件 id；放到一个组件上时调顺序(组合包整个一起挪，落在包里的组件上按落在这个包上算)
 const dragging = ref<string | null>(null);
-function drop(target: ComponentRow): void {
+function drop(target: ComponentRow | undefined): void {
   const id = dragging.value;
   dragging.value = null;
-  if (id && id !== target.id) dropOn(id, target, props.groupKey);
+  if (id && target && id !== target.id) dropOn(id, target, props.groupKey);
 }
+
+// 列表里收起着的组合包(包的标识 → 是否收起，不保存)
+const closed = ref<Record<string, boolean>>({});
+const foldText = (p: PackNode): string => t(closed.value[p.info.name] ? 'cp.unfold' : 'cp.fold', { name: packTitle(p) });
+// 组合包标题行上的标签：有主组件时数子组件，否则数全部组件
+const tagOf = (p: PackNode): string => t(p.main ? 'cp.pack.tagChildren' : 'cp.pack.tagMembers', { n: p.rows.length });
 
 // 移除一个加载失败的文件夹；没成时错误显示在右栏上方
 const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(folder));
@@ -108,18 +108,34 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
       <detail-section :title="t('cp.groupMembers')" :legend="node.rows.length" tight>
         <template #body>
           <p class="meta">{{ t('cp.groupMembersDesc') }}</p>
-          <div v-if="node.rows.length" class="list">
-            <div
-              v-for="r in node.rows" :key="r.id" class="member" :class="{ drag: dragging === r.id }" draggable="true"
-              @dragstart="dragging = r.id" @dragend="dragging = null" @dragover.prevent @drop.prevent="drop(r)"
-            >
-              <grip-vertical class="grip" :size="16" :aria-label="t('cp.dragHint')" />
-              <button type="button" class="who" @click="openComponent(r.id)">
-                <b>{{ nameOf(r) }}</b> <span class="meta">{{ r.id }}</span>
-              </button>
-              <span class="legend">{{ formName(r) }}</span>
-              <n-switch :value="r.single !== undefined ? r.active : r.on" :disabled="isProtected(r.id)" :aria-label="nameOf(r)" @update:value="(v: boolean) => setOn(r, v)" />
-            </div>
+          <div v-if="node.items.length" class="list">
+            <template v-for="it in node.items" :key="itemLead(it)">
+              <member-row
+                v-if="it.kind === 'row'" :row="it.row" :class="{ drag: dragging === it.row.id }" draggable="true"
+                @dragstart="dragging = it.row.id" @dragend="dragging = null" @dragover.prevent @drop.prevent="drop(it.row)"
+              >
+                <template #lead><grip-vertical class="grip" :size="16" :aria-label="t('cp.dragHint')" /></template>
+              </member-row>
+              <div v-else class="pack" :class="{ drag: dragging === itemLead(it) }" @dragover.prevent @drop.prevent="drop(it.pack.all[0])">
+                <member-row
+                  :row="it.pack.main ?? undefined" :title="packName(it.pack.info)" :sub="it.pack.info.name" :tag="tagOf(it.pack)" draggable="true"
+                  @dragstart="dragging = itemLead(it)" @dragend="dragging = null" @open="openGroup(packKey(it.pack.info.name))"
+                >
+                  <template #lead>
+                    <grip-vertical class="grip" :size="16" :aria-label="t('cp.dragHint')" />
+                    <button
+                      type="button" class="caret" :class="{ open: !closed[it.pack.info.name] }" :title="foldText(it.pack)" :aria-label="foldText(it.pack)"
+                      :aria-expanded="!closed[it.pack.info.name]" @click="closed[it.pack.info.name] = !closed[it.pack.info.name]"
+                    >
+                      <chevron-right :size="14" />
+                    </button>
+                  </template>
+                </member-row>
+                <template v-if="!closed[it.pack.info.name]">
+                  <member-row v-for="r in it.pack.rows" :key="r.id" :row="r" child draggable="false" />
+                </template>
+              </div>
+            </template>
           </div>
           <p v-else class="meta empty">{{ t('cp.groupEmpty') }}</p>
         </template>
@@ -137,60 +153,45 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
 .grow {
   flex: 1;
 }
-/* 成员行里的类别标记 */
-.legend {
-  font-family: Consolas, monospace;
-  font-size: 10px;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  color: var(--text-secondary);
-}
 .name {
   width: 240px;
 }
 .list {
   margin-top: 12px;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
 }
-.member {
-  height: 52px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 16px 0 8px;
-}
-.member + .member {
-  border-top: 1px solid var(--line);
-}
-.member:hover {
-  background: var(--hover-bg);
-}
-.member.drag {
+.drag {
   opacity: 0.5;
 }
 .grip {
+  margin-left: -8px;
   color: #a3a7ae;
   cursor: grab;
   flex: none;
 }
-.who {
-  flex: 1;
-  min-width: 0;
+.caret {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  margin: 0 -6px;
   padding: 0;
   border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  border-radius: 4px;
+  background: transparent;
+  color: #a8abb2;
   cursor: pointer;
+  transition: transform 0.15s;
 }
-.who b {
-  font-weight: 600;
+.caret:hover {
+  color: var(--text);
+}
+.caret.open {
+  transform: rotate(90deg);
 }
 .empty {
   margin-top: 12px;
