@@ -28,7 +28,7 @@ export type { TranslatorCalls, TranslatorState } from './translation.ts';
 export type { RecognizerCalls, RecognizerState } from './dictation.ts';
 export type { Text } from '../src/shared/manifest.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
-export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPackage, MarketSettings, NpmOp, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
+export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
 export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelSpawn, SettingDef } from '../src/shared/manifest.ts';
 export type { Messages } from '../src/shared/messages.ts';

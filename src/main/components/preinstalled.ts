@@ -1,15 +1,17 @@
-// 预装组件：随程序带着的一组组件包(dist/components/<id>/，每个都是一个 npm 包的内容)。程序启动时把它们装进组件项目：
-// 复制到 node_modules/<包名>/，在 package.json 的 dependencies 里写上精确版本，之后和从市场装的包一样换版本、卸载。
-// preinstalled-versions.json 记着每个包上次是按哪个版本装的：没记过的是新的预装组件，装上；记着的只在程序带的版本比记的新时更新；
+// 预装组件：随程序带着的一组包(单个组件的 dist/components/<id>/，组合包的 dist/packs/<包文件夹>/，每个都是一个 npm 包的内容)。
+// 程序启动时把它们装进组件项目：复制到 node_modules/<包名>/，在 package.json 的 dependencies 里写上精确版本，
+// 之后和从市场装的包一样换版本、卸载。
+// preinstalled-versions.json 记着每个包上次是按哪个版本装的：没记过的是新的预装包，装上；记着的只在程序带的版本比记的新时更新；
 // 用户卸掉的、自己换过版本的不动。
+// 装上一个组合包时，组件项目里别的包提供了它里面的组件的，那些包拿掉(组件的设置和数据都不动)。
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACKAGE_NAME } from '../../shared/market.ts';
+import { isPackageName, isPackName } from '../../shared/market.ts';
 import type { Log } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
-import { ComponentStore } from './store.ts';
+import { ComponentStore, packDirs } from './store.ts';
 
 const RECORD = 'preinstalled-versions.json';        // 组件项目里记「上次按哪个版本装的」的文件：包名 → 版本
 const PACKAGE_JSON = 'package.json';   // 组件项目和每个包里都有的 package.json
@@ -17,9 +19,20 @@ const NODE_MODULES = 'node_modules';   // 组件项目里放包的文件夹
 
 export interface PreinstalledDeps {
   bundled: string;                 // 程序带的预装组件所在的目录(每个预装组件一个文件夹，文件夹名是组件 id)
+  packs?: string;                  // 程序带的组合包所在的目录(每个包一个文件夹)
   ids: readonly string[];          // 预装组件的 id，按默认顺序
   dir: string;                     // 组件项目(数据文件夹的 components/)
   log: Log;
+}
+
+// 程序带的一个包：单个组件，或一个组合包
+interface Unit {
+  src: string;
+  label: string;        // 日志里的来源：组件 id，组合包是文件夹名
+  name: string;         // 包名
+  version: string;
+  ids: string[];        // 包里各组件的 id
+  pack: boolean;
 }
 
 // 一个 JSON 文件里的「字符串 → 字符串」表；读不了、不是对象时为空
@@ -34,63 +47,98 @@ function readMap(file: string, key?: string): Record<string, string> {
   }
 }
 
-// 组件项目里装过的预装组件的包名(preinstalled-versions.json 里记着的)
+// 组件项目里装过的预装包的包名(preinstalled-versions.json 里记着的)
 export function preinstalledPackages(dir: string): string[] {
   return Object.keys(readMap(path.join(dir, RECORD)));
 }
 
-// 一个包文件夹里 package.json 写的包名和版本；读不了、包名不合规则时为 null
+// 一个包文件夹里 package.json 写的包名和版本；读不了、包名不合规则(不是组件包也不是组合包的)时为 null
 export function readPackage(dir: string): { name: string; version: string } | null {
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(path.join(dir, PACKAGE_JSON), 'utf8'));
     if (!isObject(raw)) return null;
     const { name, version } = raw;
-    return typeof name === 'string' && PACKAGE_NAME.test(name) && typeof version === 'string' ? { name, version } : null;
+    return isPackageName(name) && typeof version === 'string' ? { name, version } : null;
   } catch {
     return null;
   }
 }
 
-// 把预装组件装进组件项目；返回这次新装上的组件 id(按默认顺序)
+// 程序带的包：组合包(按文件夹名)在前，再是不在组合包里的预装组件(按默认顺序)；不合格的跳过并记错误日志。
+// 组合包要 pack.json 和里面每个组件都合格、包名是组合包的、package.json 的版本等于 pack.json 的；
+// 单个组件要清单合格、文件夹名等于 id、包名是组件包的、package.json 的版本等于清单的
+function bundledUnits(deps: PreinstalledDeps): Unit[] {
+  const units: Unit[] = [];
+  const packed = new Set<string>();
+  for (const src of packDirs(deps.packs)) {
+    const label = path.basename(src);
+    const content = ComponentStore.loadPackage(src, false);
+    const pkg = readPackage(src);
+    if (!content.ok || !content.pack || !pkg || !isPackName(pkg.name) || pkg.version !== content.pack.manifest.version) {
+      deps.log('bundled package is invalid', 'error', label);
+      continue;
+    }
+    const ids = content.items.map(item => item.manifest.id);
+    for (const id of ids) packed.add(id);
+    units.push({ src, label, ...pkg, ids, pack: true });
+  }
+  for (const id of deps.ids) {
+    if (packed.has(id)) continue;
+    const src = path.join(deps.bundled, id);
+    const manifest = ComponentStore.read(src);
+    const pkg = readPackage(src);
+    if (!manifest.ok || manifest.manifest.id !== id || !pkg || isPackName(pkg.name) || pkg.version !== manifest.manifest.version) {
+      deps.log('bundled package is invalid', 'error', id);
+      continue;
+    }
+    units.push({ src, label: id, ...pkg, ids: [id], pack: false });
+  }
+  return units;
+}
+
+// 把预装的包装进组件项目；返回这次新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
 export function installPreinstalled(deps: PreinstalledDeps): string[] {
   const modules = path.join(deps.dir, NODE_MODULES);
   const recordFile = path.join(deps.dir, RECORD);
   const projectFile = path.join(deps.dir, PACKAGE_JSON);
   const record = readMap(recordFile);
   const wanted = readMap(projectFile, 'dependencies');
+  const folderOf = (name: string): string => path.join(modules, ...name.split('/'));
   const added: string[] = [];
   let changed = false;
-  for (const id of deps.ids) {
-    const src = path.join(deps.bundled, id);
-    const manifest = ComponentStore.read(src);
-    const pkg = readPackage(src);
-    if (!manifest.ok || manifest.manifest.id !== id || !pkg || pkg.version !== manifest.manifest.version) {
-      deps.log('bundled package is invalid', 'error', id);
-      continue;
-    }
-    const dest = path.join(modules, ...pkg.name.split('/'));
-    const recorded = record[pkg.name];
+  for (const unit of bundledUnits(deps)) {
+    const dest = folderOf(unit.name);
+    const recorded = record[unit.name];
     const fresh = recorded === undefined;
-    if (!fresh && compareVersions(pkg.version, recorded) <= 0) continue;
-    const listed = Object.hasOwn(wanted, pkg.name);
+    if (!fresh && compareVersions(unit.version, recorded) <= 0) continue;
+    const listed = Object.hasOwn(wanted, unit.name);
     const cur = readPackage(dest);
     try {
       // 组件目录里同 id 的文件夹删掉：预装组件只以包的形式装着，留着它，卸掉包之后它会被当成还装着的组件
-      if (fresh) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
+      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
       // 记着、而依赖清单里没有的是用户卸掉的，不装回来；装着的版本不比程序带的旧时不动
-      const keep = (!fresh && !listed) || (listed && cur !== null && compareVersions(pkg.version, cur.version) <= 0);
+      const keep = (!fresh && !listed) || (listed && cur !== null && compareVersions(unit.version, cur.version) <= 0);
       if (!keep) {
+        // 组合包里的组件在组件项目里由别的包提供着时，那些包从 node_modules 和依赖清单里拿掉
+        for (const other of unit.pack ? Object.keys(wanted) : []) {
+          if (other === unit.name || !ComponentStore.idsIn(folderOf(other)).some(id => unit.ids.includes(id))) continue;
+          fs.rmSync(folderOf(other), { recursive: true, force: true });
+          delete wanted[other];
+          delete record[other];
+          changed = true;
+          deps.log(`${other} replaced by ${unit.name}`, 'info', unit.label);
+        }
         fs.rmSync(dest, { recursive: true, force: true });
-        fs.cpSync(src, dest, { recursive: true });
-        wanted[pkg.name] = pkg.version;
-        if (!listed) added.push(id);
-        deps.log(`${listed ? 'updated to' : 'installed'} ${pkg.version}`, 'info', id);
+        fs.cpSync(unit.src, dest, { recursive: true });
+        wanted[unit.name] = unit.version;
+        if (!listed) added.push(...unit.ids);
+        deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}`, 'info', unit.label);
       }
     } catch (e) {
-      deps.log(`cannot install ${pkg.name}: ${errorText(e)}`, 'error', id);
+      deps.log(`cannot install ${unit.name}: ${errorText(e)}`, 'error', unit.label);
       continue;
     }
-    record[pkg.name] = pkg.version;
+    record[unit.name] = unit.version;
     changed = true;
   }
   // 依赖清单只写 dependencies：项目名等别的字段由 Yarn.prepare 写(组件管理启动时紧接着调)
@@ -99,5 +147,10 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
     fs.writeFileSync(projectFile, JSON.stringify({ dependencies: sorted }, null, 2) + '\n');
     fs.writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
   }
-  return added;
+  // 默认顺序里的位置；不在里面的排最后
+  const rank = (id: string): number => {
+    const at = deps.ids.indexOf(id);
+    return at < 0 ? deps.ids.length : at;
+  };
+  return added.map((id, at) => ({ id, at })).sort((a, b) => rank(a.id) - rank(b.id) || a.at - b.at).map(x => x.id);
 }

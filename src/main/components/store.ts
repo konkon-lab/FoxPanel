@@ -1,6 +1,7 @@
 // 组件目录：userData/components/。它是一个组件项目，组件是 node_modules/<包名>/ 里的 npm 包(见 yarn.ts)：
 // 预装组件(见 preinstalled.ts)和从市场装的都在这里；装 zip 得到的组件在 <id>/ 文件夹里，同 id 时 npm 包优先；
 // 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。从源码运行时预装组件直接读构建产物，优先于已安装的 npm 包。
+// 一个包文件夹是一个组件(根目录有 component.json)，或一个组合包(根目录有 pack.json，各组件在子文件夹里；见 loadPackage)。
 // 按设置里的开关和顺序给出各种页面和组件进程要加载的组件。
 
 import { execFileSync } from 'node:child_process';
@@ -8,8 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isComponentId, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
-import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
-import { errorText } from '../../shared/util.ts';
+import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
+import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PackInfo, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
+import { errorText, isObject } from '../../shared/util.ts';
 import { configOf, isPick, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
 
 export interface Installed {
@@ -20,7 +22,14 @@ export interface Installed {
   extra?: true;          // 只在这次运行加载的(见 ComponentStoreDeps.extra)
   npm?: string;          // npm 包：包名
   workspace?: true;      // 直接读的构建产物(见 ComponentStoreDeps.workspace)
+  pack?: string;         // 属于组合包：包的标识(见 PackInfo.name)；dir 是包文件夹里的子文件夹
   data?: unknown;        // 读好的数据文件(清单的 data；格式由画它的服务校验)
+}
+
+// 一个包文件夹里读到的东西：一个组件，或组合包里的全部组件(按 pack.json 的顺序)
+export interface PackageContent {
+  items: Installed[];
+  pack: { manifest: PackManifest; main: string | null } | null;   // 组合包的 pack.json 和主组件的 id；不是组合包时为 null
 }
 
 // 一个 secret 设置项：设置的 key 和它在 SecretStore 里的位置
@@ -48,7 +57,8 @@ export interface MainComponent extends SettingsPart {
 export interface ComponentStoreDeps {
   dir: string;           // 组件目录
   preinstalled: string;  // 预装组件(构建产物，每个一个 <id>/ 文件夹)，含 preinstalled.json 列出的顺序和分组
-  workspace?: boolean;   // 从源码运行：预装组件不装进组件项目，直接读 preinstalled 下的文件夹，构建后的改动下次启动就生效
+  packs?: string;        // 预装的组合包(构建产物，每个一个文件夹)
+  workspace?: boolean;   // 从源码运行：预装组件不装进组件项目，直接读 preinstalled、packs 下的文件夹，构建后的改动下次启动就生效
   // 只在这次运行加载的组件文件夹(开发用的显示方)：不放进组件目录，一直开着、排在全部组件前面，不出现在组件列表和应用信息里
   extra?: readonly string[];
   log: Log;
@@ -57,6 +67,33 @@ export interface ComponentStoreDeps {
 const MANIFEST = 'component.json';
 const STAGING = '.staging';            // 组件目录下放解开待确认的 zip 的文件夹
 const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件夹
+const NO_PACK_HERE = '暂不支持以 zip 安装组合包';
+
+// 一个 JSON 文件的内容；读不了时为 undefined
+function readJson(file: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+// root 下带 pack.json 的文件夹(组合包)，按文件夹名排；root 没给或读不了时为空
+export function packDirs(root: string | undefined): string[] {
+  if (root === undefined) return [];
+  try {
+    return fs.readdirSync(root).sort().map(name => path.join(root, name)).filter(dir => ComponentStore.isPack(dir));
+  } catch {
+    return [];
+  }
+}
+
+// 从文件夹读的组合包的标识：它 package.json 里的包名，没有时是文件夹名
+function packName(dir: string): string {
+  const pkg = readJson(path.join(dir, 'package.json'));
+  const name = isObject(pkg) ? pkg['name'] : undefined;
+  return typeof name === 'string' && name ? name : path.basename(dir);
+}
 // Windows 自带的 bsdtar：能解 zip(不会解出 .. 和绝对路径)，-a 按扩展名打包
 export const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 
@@ -122,6 +159,9 @@ export class ComponentStore {
   private list: Installed[] = [];
   private byId = new Map<string, Installed>();   // list 按 id 查
   private bad: BrokenComponent[] = [];
+  private packList: PackInfo[] = [];
+  // 组件 id → 组件目录里提供它的来源：npm 包名，文件夹(zip 装的)是空串；被别的来源盖住的也记着
+  private held = new Map<string, string[]>();
   private staged: { root: string; manifest: Manifest } | null = null;
 
   constructor(deps: ComponentStoreDeps) {
@@ -151,6 +191,31 @@ export class ComponentStore {
 
   get broken(): readonly BrokenComponent[] {
     return this.bad;
+  }
+
+  // 装着的组合包；ids 只有列表里算这个包的组件(被别的来源盖住的不在里面)
+  get packs(): readonly PackInfo[] {
+    return this.packList;
+  }
+
+  // ids 里已经由组件目录里的文件夹(zip 装的)或 npm 包 except 以外的包提供的
+  taken(ids: readonly string[], except: string): string[] {
+    return ids.filter(id => this.held.get(id)?.some(source => source !== except));
+  }
+
+  // 文件夹是组合包(根目录有 pack.json)
+  static isPack(dir: string): boolean {
+    return fs.existsSync(path.join(dir, PACK_FILE));
+  }
+
+  // 一个包文件夹里各组件的 id，不校验清单；读不出 id 的不算
+  static idsIn(dir: string): string[] {
+    const pack = readJson(path.join(dir, PACK_FILE));
+    const folders = isObject(pack) && Array.isArray(pack['components']) ? pack['components'].filter((x): x is string => typeof x === 'string') : null;
+    return (folders ? folders.map(folder => insideDir(dir, folder)) : [dir]).flatMap(at => {
+      const manifest = at === null ? undefined : readJson(path.join(at, MANIFEST));
+      return isObject(manifest) && isComponentId(manifest['id']) ? [manifest['id']] : [];
+    });
   }
 
   // 读一个组件文件夹的清单；不合格时返回错误
@@ -187,26 +252,79 @@ export class ComponentStore {
     return { ok: true, item };
   }
 
+  // 读一个包文件夹：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件。
+  // 组合包的 pack.json 或任一个组件不合格(见 packMembers)时整包不合格
+  static loadPackage(dir: string, dev: boolean): ({ ok: true } & PackageContent) | { ok: false; errors: string[] } {
+    if (!ComponentStore.isPack(dir)) {
+      const r = ComponentStore.load(dir, dev);
+      return r.ok ? { ok: true, items: [r.item], pack: null } : r;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(fs.readFileSync(path.join(dir, PACK_FILE), 'utf8'));
+    } catch (e) {
+      return { ok: false, errors: [`读不了 ${PACK_FILE}：${errorText(e)}`] };
+    }
+    const parsed = parsePack(raw);
+    if (!parsed.ok) return { ok: false, errors: parsed.errors.map(e => `${PACK_FILE}：${e}`) };
+    const members = packMembers(parsed.pack, folder => ({
+      manifest: readJson(path.join(dir, folder, MANIFEST)), nested: ComponentStore.isPack(path.join(dir, folder)),
+    }));
+    if (!members.ok) return members;
+    const items: Installed[] = [];
+    const errors: string[] = [];
+    for (const { folder } of members.members) {
+      const r = ComponentStore.load(path.join(dir, folder), dev);
+      if (r.ok) items.push(r.item);
+      else errors.push(...r.errors.map(e => `${folder}：${e}`));
+    }
+    return errors.length ? { ok: false, errors } : { ok: true, items, pack: { manifest: parsed.pack, main: members.main } };
+  }
+
   // 预装组件的 id(按默认顺序)
   preinstalledIds(): string[] {
     return readPreinstalled(this.deps.preinstalled).ids;
   }
 
   // 扫描组件目录、预装的构建产物(从源码运行时)、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。
-  // 同一个 id 后读到的盖住先读到的，只有构建产物不被 npm 包盖住
+  // 同一个 id 后读到的盖住先读到的，只有构建产物不被 npm 包盖住。不合格的组合包里的组件一个都不加载
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
     const byId = new Map<string, Installed>();
     const bad: BrokenComponent[] = [];
+    const held = new Map<string, string[]>();
+    const packs: { name: string; pack: NonNullable<PackageContent['pack']>; items: Installed[] }[] = [];
+    // 一个包文件夹里读到的组件放进表里；name 是组合包的标识，mark 是这个来源的标记
+    const put = (content: PackageContent, name: string, mark: Pick<Installed, 'npm' | 'workspace'>): void => {
+      const items = content.items.map((item): Installed => ({ ...item, ...mark, ...(content.pack ? { pack: name } : {}) }));
+      for (const item of items) {
+        if (mark.npm === undefined || !byId.get(item.manifest.id)?.workspace) byId.set(item.manifest.id, item);
+      }
+      if (content.pack) packs.push({ name, pack: content.pack, items });
+    };
     for (const name of fs.readdirSync(this.deps.dir)) {
       const dir = path.join(this.deps.dir, name);
       if (name.startsWith('.') || name === NODE_MODULES || !fs.statSync(dir).isDirectory()) continue;
-      const r = ComponentStore.load(dir, false);
+      const r: ReturnType<typeof ComponentStore.load> = ComponentStore.isPack(dir) ? { ok: false, errors: [NO_PACK_HERE] } : ComponentStore.load(dir, false);
       if (!r.ok) bad.push({ folder: dir, name, errors: r.errors, dev: false });
       else if (r.item.manifest.id !== name) bad.push({ folder: dir, name, errors: [`文件夹名和 id ${r.item.manifest.id} 不一致`], dev: false });
-      else byId.set(name, r.item);
+      else {
+        byId.set(name, r.item);
+        held.set(name, ['']);
+      }
     }
     if (this.deps.workspace) {
+      const packed = new Set<string>();
+      for (const dir of packDirs(this.deps.packs)) {
+        const r = ComponentStore.loadPackage(dir, false);
+        if (!r.ok) {
+          this.deps.log(`${path.basename(dir)} cannot load: ${r.errors.join('; ')}`, 'error');
+          continue;
+        }
+        put(r, packName(dir), { workspace: true });
+        for (const item of r.items) packed.add(item.manifest.id);
+      }
       for (const id of this.preinstalledIds()) {
+        if (packed.has(id)) continue;
         const r = ComponentStore.load(path.join(this.deps.preinstalled, id), false);
         if (r.ok && r.item.manifest.id === id) byId.set(id, { ...r.item, workspace: true });
         else this.deps.log(`${id} cannot load: ${r.ok ? 'folder name and id differ' : r.errors.join('; ')}`, 'error');
@@ -214,14 +332,17 @@ export class ComponentStore {
     }
     for (const pkg of Object.keys(npm)) {
       const dir = path.join(this.deps.dir, NODE_MODULES, ...pkg.split('/'));
-      const r = ComponentStore.load(dir, false);
-      if (r.ok) {
-        if (!byId.get(r.item.manifest.id)?.workspace) byId.set(r.item.manifest.id, { ...r.item, npm: pkg });
-      } else bad.push({ folder: dir, name: pkg, errors: r.errors, dev: false });
+      const r = ComponentStore.loadPackage(dir, false);
+      if (!r.ok) {
+        bad.push({ folder: dir, name: pkg, errors: r.errors, dev: false });
+        continue;
+      }
+      for (const item of r.items) held.set(item.manifest.id, [...held.get(item.manifest.id) ?? [], pkg]);
+      put(r, pkg, { npm: pkg });
     }
     for (const dir of devDirs) {
-      const r = ComponentStore.load(dir, true);
-      if (r.ok) byId.set(r.item.manifest.id, r.item);
+      const r = ComponentStore.loadPackage(dir, true);
+      if (r.ok) put(r, packName(dir), {});
       else bad.push({ folder: dir, name: path.basename(dir), errors: r.errors, dev: true });
     }
     for (const b of bad) this.deps.log(`${b.name} cannot load: ${b.errors.join('; ')}`, 'error');
@@ -230,9 +351,24 @@ export class ComponentStore {
       if (r.ok) byId.set(r.item.manifest.id, { ...r.item, extra: true });
       else this.deps.log(`${path.basename(dir)} cannot load: ${r.errors.join('; ')}`, 'error');
     }
+    // 各组合包里没被别的来源盖住的组件；同一个标识读到几份时后读到的那份的信息在前、组件并在一起
+    const infos = new Map<string, PackInfo>();
+    for (const { name, pack, items } of packs) {
+      const ids = items.filter(item => byId.get(item.manifest.id) === item).map(item => item.manifest.id);
+      if (!ids.length) continue;
+      const earlier = infos.get(name);
+      const { name: title, description, version, license } = pack.manifest;
+      infos.set(name, {
+        name, title, ...(description === undefined ? {} : { description }), version, ...(license === undefined ? {} : { license }),
+        main: pack.main !== null && ids.includes(pack.main) ? pack.main : earlier?.main ?? null,
+        ids: [...ids, ...earlier?.ids ?? []],
+      });
+    }
     this.list = [...byId.values()];
     this.byId = byId;
     this.bad = bad;
+    this.held = held;
+    this.packList = [...infos.values()];
   }
 
   // list 里必需的服务都有提供者的组件(提供者自己因为缺服务不算时，要它的组件也不算)
@@ -534,7 +670,7 @@ export class ComponentStore {
     const list = this.active(s);
     const active = new Set(list.map(c => c.manifest.id));
     const singles = singleSlots(this.list.map(c => c.manifest));
-    return sortByOrder(this.all, s.order).map(({ dir, manifest: m, dev, npm, code }) => {
+    return sortByOrder(this.all, s.order).map(({ dir, manifest: m, dev, npm, pack, code }) => {
       const secrets = secretsOf(m.id, m.settings);
       const shape = shapeOf(m);
       const label = this.labelOf(shape, s);
@@ -547,6 +683,7 @@ export class ComponentStore {
         secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
       };
       if (npm) row.npm = npm;
+      if (pack !== undefined) row.pack = pack;
       if (m.description !== undefined) row.description = m.description;
       if (m.icon) row.icon = componentUrl(m.id, m.icon);
       if (m.usage) row.usage = m.usage;
@@ -573,7 +710,7 @@ export class ComponentStore {
     return c ? insideDir(c.dir, rel) : null;
   }
 
-  // 解开一个 .zip 并检查，等确认后再安装；component.json 可以在最外层或唯一的子文件夹里
+  // 解开一个 .zip 并检查，等确认后再安装；component.json 可以在最外层或唯一的子文件夹里。组合包不能这样装
   stage(zip: string): ComponentPreview {
     this.discard();
     const tmp = path.join(this.deps.dir, STAGING);
@@ -581,8 +718,10 @@ export class ComponentStore {
       fs.mkdirSync(tmp, { recursive: true });
       execFileSync(TAR, ['-xf', zip, '-C', tmp], { windowsHide: true });
       let root = tmp;
+      if (ComponentStore.isPack(root)) throw new Error(NO_PACK_HERE);
       if (!fs.existsSync(path.join(root, MANIFEST))) {
         const [sub, ...more] = fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory());
+        if (sub && !more.length && ComponentStore.isPack(path.join(root, sub.name))) throw new Error(NO_PACK_HERE);
         if (!sub || more.length || !fs.existsSync(path.join(root, sub.name, MANIFEST))) throw new Error(`包里没有 ${MANIFEST}`);
         root = path.join(root, sub.name);
       }

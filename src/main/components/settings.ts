@@ -1,10 +1,10 @@
 // 组件设置(ComponentSettings)：从配置文件和预装列表读出来并收窄、按清单给出各组件的设置值、把主窗口的改动并进去、
-// 打开一个组件依赖的组件、卸掉一个组件之后清掉它的设置。
+// 打开一个组件依赖的组件、卸掉组件之后清掉它们的设置、按装着的组合包规整分组。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultConfig, needsOf, ownerKey, singleKey, singleSlots, type Manifest, type SettingDef } from '../../shared/manifest.ts';
-import { DEFAULT_MARKET, type ComponentGroup, type ComponentPatch, type ComponentSettings, type MarketSettings } from '../../shared/types.ts';
+import { DEFAULT_MARKET, type ComponentGroup, type ComponentPatch, type ComponentSettings, type MarketSettings, type PackInfo } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import type { Installed } from './store.ts';
 
@@ -76,6 +76,25 @@ export function readGroups(v: unknown): ComponentGroup[] {
     out.push({ id, name, ids });
   }
   return out;
+}
+
+// 组合包里领头的组件：主组件，没有主组件时是包里第一个；包里一个组件都没有时为 undefined
+export const packLead = (p: PackInfo): string | undefined => p.main ?? p.ids[0];
+
+// 分组里组合包的位置以领头的组件为准：包里别的组件紧跟在它后面、按包里的顺序；它不在分组里时别的也都不在。
+// 没有要动的时给回 groups
+export function packedGroups(groups: ComponentGroup[], packs: readonly PackInfo[]): ComponentGroup[] {
+  // 领头的 id → 跟着它的组件
+  const followers = new Map<string, string[]>();
+  for (const p of packs) {
+    const lead = packLead(p);
+    if (lead !== undefined && p.ids.length > 1) followers.set(lead, p.ids.filter(id => id !== lead));
+  }
+  if (!followers.size) return groups;
+  const moved = new Set([...followers.values()].flat());
+  const out = groups.map(g => ({ ...g, ids: g.ids.filter(id => !moved.has(id)).flatMap(id => [id, ...followers.get(id) ?? []]) }));
+  const same = out.every((g, i) => g.ids.length === groups[i]?.ids.length && g.ids.every((id, k) => id === groups[i]?.ids[k]));
+  return same ? groups : out;
 }
 
 // secret 存在哪：共用的放在 share:<名字>/value，否则 <组件id>/<key>
@@ -195,11 +214,17 @@ export function dependencyOwner(patch: ComponentPatch, all: readonly Installed[]
 
 // 卸掉组件 id 之后的设置：它的设置、顺序、开关和选用它的记录去掉
 export function withoutComponent(s: ComponentSettings, id: string): ComponentSettings {
+  return withoutComponents(s, [id]);
+}
+
+// 卸掉几个组件之后的设置：它们的设置、顺序、开关和选用它们的记录去掉
+export function withoutComponents(s: ComponentSettings, ids: readonly string[]): ComponentSettings {
+  const gone = new Set(ids);
   return {
     ...s,
-    config: Object.fromEntries(Object.entries(s.config).filter(([owner]) => owner !== id)),
-    chosen: Object.fromEntries(Object.entries(s.chosen).filter(([, chosen]) => chosen !== id)),
-    order: s.order.filter(x => x !== id), off: s.off.filter(x => x !== id),
+    config: Object.fromEntries(Object.entries(s.config).filter(([owner]) => !gone.has(owner))),
+    chosen: Object.fromEntries(Object.entries(s.chosen).filter(([, chosen]) => !gone.has(chosen))),
+    order: s.order.filter(x => !gone.has(x)), off: s.off.filter(x => !gone.has(x)),
   };
 }
 
@@ -252,8 +277,8 @@ export function parsePatch(raw: unknown): ComponentPatch {
   }
 }
 
-// 一个改动 → 新的组件设置；改动不合格时抛出异常
-export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: readonly Installed[]): ComponentSettings {
+// 一个改动 → 新的组件设置；改动不合格时抛出异常。packs = 装着的组合包(分组的改动按它规整，见 packedGroups)
+export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: readonly Installed[], packs: readonly PackInfo[] = []): ComponentSettings {
   const find = (id: string): Installed => {
     const c = all.find(x => x.manifest.id === id);
     if (!c) throw new Error('没有这个组件');
@@ -314,7 +339,7 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
     case 'market':
       return { ...s, market: readMarket(patch.market) };
     case 'groups':
-      return { ...s, groups: readGroups(patch.groups) };
+      return { ...s, groups: packedGroups(readGroups(patch.groups), packs) };
     case 'fold': {
       const folded = s.folded.filter(k => k !== patch.key);
       return { ...s, folded: patch.folded ? [...folded, patch.key] : folded };

@@ -32,7 +32,15 @@ export interface MarketSettings {
 
 export const DEFAULT_MARKET: MarketSettings = { registry: 'https://registry.npmmirror.com', scripts: false };
 
-// 市场列表里的一个组件包
+// 市场里一个组合包的内容
+export interface MarketPack {
+  name: Text;
+  description?: Text;
+  main: string | null;        // 主组件的 id；没有主组件时为 null
+  components: MarketSummary[];   // 包里各组件的摘要，顺序同 pack.json
+}
+
+// 市场列表里的一个组件包或组合包
 export interface MarketItem {
   name: string;               // npm 包名
   version: string;            // 最新版本
@@ -41,15 +49,18 @@ export interface MarketItem {
   publisher: string;
   downloads: number;          // 最近一个月的下载量
   repository: string;
-  component: MarketSummary;
+  component: MarketSummary;   // 组合包时是主组件的摘要，没有主组件时是包里第一个组件的
+  pack?: MarketPack;          // 组合包
 }
 
-// 一个组件包的详情
+// 一个组件包或组合包的详情
 export interface MarketPackage {
   name: string;
   version: string;            // 这次看的版本
   versions: string[];         // 全部版本，新的在前
-  component: MarketSummary | null;   // 这个版本的 foxpanel 字段；没有或不合格时为 null
+  // 这个版本的 foxpanel 字段；没有或不合格时为 null。组合包时是主组件的摘要，没有主组件时是包里第一个组件的
+  component: MarketSummary | null;
+  pack?: MarketPack;          // 组合包
   license: string;
   readme: string;
   sdk?: string;               // 要的宿主版本范围
@@ -86,6 +97,7 @@ export interface ComponentRow {
   code: boolean;                            // 带代码：page / window / main 入口，或包里有 Lua 脚本
   dev: boolean;                             // 开发者模式从文件夹加载的
   npm?: string;                             // 从 npm 装的：包名
+  pack?: string;                            // 属于组合包：包的标识(PackInfo.name)
   settings: SettingDef[];
   sections: ConfigSection[];                 // 设置的分节
   config: Record<string, unknown>;          // 已补默认值
@@ -118,8 +130,20 @@ export interface BrokenComponent {
 // 组件进程：没有主进程组件 / 在跑 / 退出后等着重启 / 连续崩溃已停下
 export type HostStatus = 'idle' | 'running' | 'restarting' | 'crashed';
 
+// 装着的一个组合包
+export interface PackInfo {
+  name: string;             // 包的标识：npm 包名；从文件夹读的包是它 package.json 里的包名，没有时是文件夹名
+  title: Text;              // pack.json 的 name
+  description?: Text;
+  version: string;
+  license?: string;
+  main: string | null;      // 主组件的 id；没有主组件时为 null
+  ids: string[];            // 包里装着的组件的 id，顺序同 pack.json
+}
+
 export interface ComponentList {
   rows: ComponentRow[];
+  packs: PackInfo[];
   broken: BrokenComponent[];
   devMode: boolean;
   host: HostStatus;

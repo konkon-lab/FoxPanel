@@ -1,7 +1,7 @@
 // 组件市场的数据：列表用 npm 官方的搜索接口(镜像大多不支持搜索)，包信息和版本从设置里的仓库读。结果缓存一会儿。
 
-import { KEYWORD, PACKAGE_NAME, parseSummary, SDK_PACKAGE } from '../../shared/market.ts';
-import type { MarketItem, MarketPackage } from '../../shared/types.ts';
+import { isPackageName, isPackName, KEYWORD, parsePackSummary, parseSummary, SDK_PACKAGE, type MarketSummary } from '../../shared/market.ts';
+import type { MarketItem, MarketPack, MarketPackage } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import { compareVersions, satisfies } from '../../shared/version.ts';
 
@@ -21,6 +21,21 @@ async function getJson(url: string): Promise<unknown> {
   const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json' } });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}：${url}`);
   return r.json();
+}
+
+// 包 name 的 package.json 里 foxpanel 字段写的内容：组件包是一个组件的摘要；组合包是包的内容，
+// component 取主组件的摘要、没有主组件时取第一个组件的。不合格时为 null
+function contentOf(name: string, foxpanel: unknown): { component: MarketSummary; pack?: MarketPack } | null {
+  if (!isPackName(name)) {
+    const component = parseSummary(foxpanel);
+    return component ? { component } : null;
+  }
+  const summary = parsePackSummary(foxpanel);
+  const main = summary?.pack.main ?? null;
+  const component = summary?.components.find(c => c.id === main) ?? summary?.components[0];
+  if (!summary || !component) return null;
+  const { name: title, description } = summary.pack;
+  return { component, pack: { name: title, ...(description === undefined ? {} : { description }), main, components: summary.components } };
 }
 
 // 仓库里包的地址：作用域包的 / 要转义
@@ -43,7 +58,7 @@ export class Market {
     const objects = isObject(raw) && Array.isArray(raw['objects']) ? raw['objects'] : [];
     const found = objects.flatMap(o => {
       const p = isObject(o) && isObject(o['package']) ? o['package'] : null;
-      if (!p || !PACKAGE_NAME.test(str(p['name']))) return [];
+      if (!p || !isPackageName(p['name'])) return [];
       const downloads = isObject(o) && isObject(o['downloads']) && typeof o['downloads']['monthly'] === 'number' ? o['downloads']['monthly'] : 0;
       const publisher = isObject(p['publisher']) ? str(p['publisher']['username']) : '';
       const links = isObject(p['links']) ? p['links'] : {};
@@ -55,8 +70,8 @@ export class Market {
       const batch = await Promise.all(found.slice(i, i + PARALLEL).map(async f => {
         try {
           const latest = await getJson(`${packageUrl(NPM, f.name)}/${f.version}`);
-          const component = isObject(latest) ? parseSummary(latest['foxpanel']) : null;
-          return component ? { ...f, component } : null;
+          const content = isObject(latest) ? contentOf(f.name, latest['foxpanel']) : null;
+          return content ? { ...f, ...content } : null;
         } catch {
           return null;
         }
@@ -70,7 +85,7 @@ export class Market {
 
   // 一个包的信息：能装的版本(发布满一天，新的在前)、指定版本(默认能装的最新版)的摘要、许可证、README、能不能装
   async info(name: string, version?: string): Promise<MarketPackage> {
-    if (!PACKAGE_NAME.test(name)) throw new Error(`不是组件包：${name}`);
+    if (!isPackageName(name)) throw new Error(`不是组件包：${name}`);
     const doc = await getJson(packageUrl(this.registry(), name));
     if (!isObject(doc) || !isObject(doc['versions'])) throw new Error(`仓库里没有 ${name}`);
     const all = doc['versions'];
@@ -83,13 +98,14 @@ export class Market {
     const pick = version ?? (latest && !fresh(latest) ? latest : versions[0]);
     const v = pick ? all[pick] : undefined;
     if (!pick || !isObject(v)) throw new Error(version ? `${name} 没有 ${version} 这个版本` : `${name} 没有可用的版本`);
-    const component = parseSummary(v['foxpanel']);
+    const content = contentOf(name, v['foxpanel']);
     const peers = isObject(v['peerDependencies']) ? v['peerDependencies'] : {};
     const sdk = str(peers[SDK_PACKAGE]);
     const out: MarketPackage = {
-      name, version: pick, versions, component, license: str(v['license']), readme: str(doc['readme']),
-      compatible: component !== null && (!sdk || satisfies(this.sdk, sdk)),
+      name, version: pick, versions, component: content?.component ?? null, license: str(v['license']), readme: str(doc['readme']),
+      compatible: content !== null && (!sdk || satisfies(this.sdk, sdk)),
     };
+    if (content?.pack) out.pack = content.pack;
     if (sdk) out.sdk = sdk;
     if (fresh(pick)) {
       const at = Date.parse(str(times[pick]));
