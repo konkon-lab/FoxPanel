@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
-import { parseRecognition, recognize } from '../components/_deepseek/asr.ts';
-import { asrCost, asrSeconds, chatCost, isPeak, ttsChars, ttsCost } from '../components/_deepseek/pricing.ts';
-import { extractTokens, extractTranslation, systemPrompt, translate } from '../components/_deepseek/translate.ts';
-import { synthesize } from '../components/_deepseek/tts.ts';
-import { wavFile } from '../components/_deepseek/wav.ts';
-import asrPlugin from '../components/asr-deepseek/src/main.ts';
-import ttsPlugin from '../components/tts-deepseek/src/main.ts';
+import { parseRecognition, recognize } from '../components/deepseek/shared/asr.ts';
+import { asrCost, asrSeconds, chatCost, isPeak, ttsChars, ttsCost } from '../components/deepseek/shared/pricing.ts';
+import { extractTokens, extractTranslation, systemPrompt, translate } from '../components/deepseek/shared/translate.ts';
+import { synthesize } from '../components/deepseek/shared/tts.ts';
+import { wavFile } from '../components/deepseek/shared/wav.ts';
+import asrPlugin from '../components/deepseek/asr/src/main.ts';
+import ttsPlugin from '../components/deepseek/tts/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
@@ -142,15 +142,15 @@ type Exposed = Record<string, Record<string, unknown>>;
 const EXPOSED: Exposed = { deepseek: { apiKey: 'sk-test' } };
 const NO_KEY: Exposed = { deepseek: { apiKey: '' } };
 
-// 读一份预装组件的清单
-const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', name, 'component.json'), 'utf8'));
+// 读 DeepSeek 组合包里一个组件的清单；name 是子文件夹名
+const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'deepseek', name, 'component.json'), 'utf8'));
 
 test('DeepSeek 组件的清单：提供 deepseek，密钥写了 expose；三个 DeepSeek 组件的清单 requires 里写着 deepseek，自己的设置里没有密钥', () => {
-  const r = parseManifest(readManifest('deepseek'));
+  const r = parseManifest(readManifest('account'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(r.manifest.provides, ['deepseek']);
   assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true]]);
-  for (const name of ['tts-deepseek', 'asr-deepseek', 'mt-deepseek']) {
+  for (const name of ['tts', 'asr', 'mt']) {
     const user = parseManifest(readManifest(name));
     assert.ok(user.ok, name);
     assert.deepEqual(user.manifest.requires, ['deepseek'], name);
@@ -238,7 +238,7 @@ const NO_RESULT = { seq: 0, session: 0, text: '', final: false, failed: 0 };
 const recorded = (request: Sent | undefined): number => ((request?.body as FormData).get('file') as File).size - 44;
 
 test('DeepSeek 识别服务的清单：提供 recognizer，由语音输入选用；没有设置、没有媒体页部分，装上时关着', () => {
-  const raw = readManifest('asr-deepseek');
+  const raw = readManifest('asr');
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;

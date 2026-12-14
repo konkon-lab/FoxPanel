@@ -303,8 +303,8 @@ components/            预装组件
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
 │                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧，
 │                        chosen.ts 跟着选用的那一家登记和撤掉
-├─ _bailian/             百炼三个组件共用的代码
-└─ _deepseek/            DeepSeek 三个组件共用的代码
+├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
+└─ deepseek/             组合包：account/(DeepSeek)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
 dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)，不进预装列表和安装包
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布

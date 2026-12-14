@@ -1,9 +1,0 @@
-{
-  "name": "@konkon-lab/foxpanel-component-tts-bailian",
-  "type": "module",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/konkon-lab/FoxPanel.git",
-    "directory": "components/tts-bailian"
-  }
-}

@@ -1,0 +1,132 @@
+{
+  "id": "yanuo.asr-bailian",
+  "name": {
+    "zh-Hans": "语音输入",
+    "zh-Hant": "語音輸入",
+    "ja": "音声入力",
+    "en": "Voice input",
+    "ko": "음성 입력"
+  },
+  "description": {
+    "zh-Hans": "阿里云百炼 Fun-ASR 实时识别服务，由「语音输入」组件选用",
+    "zh-Hant": "阿里雲百煉 Fun-ASR 即時辨識服務，由「語音輸入」元件選用",
+    "ja": "Alibaba Cloud Bailian Fun-ASR のリアルタイム認識サービス。「音声入力」コンポーネントで選択して使用します",
+    "en": "Alibaba Cloud Bailian Fun-ASR real-time recognition, used when chosen in the Voice input component",
+    "ko": "Alibaba Cloud Bailian Fun-ASR 실시간 인식 서비스. 「음성 입력」 컴포넌트에서 선택해 사용합니다"
+  },
+  "version": "1.11.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "provides": [
+    "recognizer"
+  ],
+  "requires": [
+    "aliyun"
+  ],
+  "uses": [
+    "usage"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "model": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "fun-asr-realtime",
+            "meta": {
+              "description": "fun-asr-realtime"
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "识别模型",
+            "zh-Hant": "辨識模型",
+            "ja": "モデル",
+            "en": "Model",
+            "ko": "모델"
+          },
+          "default": "fun-asr-realtime",
+          "custom": true
+        }
+      },
+      "language": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "zh",
+            "meta": {
+              "description": {
+                "zh-Hans": "中文",
+                "zh-Hant": "中文",
+                "ja": "中国語",
+                "en": "Chinese",
+                "ko": "중국어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "en",
+            "meta": {
+              "description": {
+                "zh-Hans": "英语",
+                "zh-Hant": "英語",
+                "ja": "英語",
+                "en": "English",
+                "ko": "영어"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "ja",
+            "meta": {
+              "description": {
+                "zh-Hans": "日语",
+                "zh-Hant": "日語",
+                "ja": "日本語",
+                "en": "Japanese",
+                "ko": "일본어"
+              }
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "识别语言",
+            "zh-Hant": "辨識語言",
+            "ja": "言語",
+            "en": "Language",
+            "ko": "언어"
+          },
+          "default": "zh"
+        }
+      }
+    }
+  },
+  "usage": {
+    "currency": "CNY",
+    "units": {
+      "seconds": {
+        "zh-Hans": "秒",
+        "zh-Hant": "秒",
+        "ja": "秒",
+        "en": "seconds",
+        "ko": "초"
+      },
+      "calls": {
+        "zh-Hans": "次",
+        "zh-Hant": "次",
+        "ja": "回",
+        "en": "times",
+        "ko": "회"
+      }
+    }
+  }
+}

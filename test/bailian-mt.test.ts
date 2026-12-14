@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
-import mtPlugin from '../components/mt-bailian/src/main.ts';
+import mtPlugin from '../components/bailian/mt/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 
 const CALLER: Caller = { component: 'yanuo.mt', where: 'process' };
@@ -38,8 +38,8 @@ const CONFIG = { model: 'qwen-mt-flash' };
 // 清单 requires 的 aliyun 服务交出的设置：密钥和接入域名
 const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: '' } };
 
-// 读一份预装组件的清单
-const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', name, 'component.json'), 'utf8'));
+// 读百炼组合包里一个组件的清单；name 是子文件夹名
+const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', name, 'component.json'), 'utf8'));
 
 // 百炼翻译服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
 // translate 像宿主那样把一次调用交给它登记的实现
@@ -69,21 +69,21 @@ function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   return m;
 }
 
-test('百炼翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片；名字带(百炼)', () => {
-  const r = parseManifest(readManifest('mt-bailian'));
+test('百炼翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片；名字和翻译组件的一样', () => {
+  const r = parseManifest(readManifest('mt'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.provides, m.requires, m.uses, m.enabled], [['translator'], ['aliyun'], ['usage'], false]);
   assert.deepEqual([m.settings.map(d => d.key), m.dashboard], [['model'], undefined]);
-  assert.deepEqual(m.name, { 'zh-Hans': '翻译(百炼)', 'zh-Hant': '翻譯(百煉)', ja: '翻訳(Bailian)', en: 'Translation (Bailian)', ko: '번역(Bailian)' });
+  assert.deepEqual(m.name, { 'zh-Hans': '翻译', 'zh-Hant': '翻譯', ja: '翻訳', en: 'Translation', ko: '번역' });
 });
 
 test('阿里云组件的清单：提供 aliyun，密钥和接入域名写了 expose；三个百炼组件的清单 requires 里写着 aliyun，自己的设置里没有这两项', () => {
-  const r = parseManifest(readManifest('aliyun'));
+  const r = parseManifest(readManifest('account'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(r.manifest.provides, ['aliyun']);
   assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true], ['domain', 'text', true]]);
-  for (const name of ['tts-bailian', 'asr-bailian', 'mt-bailian']) {
+  for (const name of ['tts', 'asr', 'mt']) {
     const user = parseManifest(readManifest(name));
     assert.ok(user.ok, name);
     assert.deepEqual(user.manifest.requires, ['aliyun'], name);

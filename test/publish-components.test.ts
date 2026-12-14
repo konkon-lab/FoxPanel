@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bundled, contentHash, review, syncMirror, type Published } from '../scripts/publish-components.ts';
+import { writePack } from './pack-helpers.ts';
 
 const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.')[1] ?? id}`;
 
@@ -26,13 +27,35 @@ test('读出构建产物里每个预装组件的包名和版本(按预装列表�
   bundle(dir, 'yanuo.b', '1.2.0');
   bundle(dir, 'yanuo.c', '2.0.0');
   fs.writeFileSync(path.join(dir, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.b', 'yanuo.a'] }, 'yanuo.c']));
-  assert.deepEqual(bundled(dir).map(b => [b.id, b.dir, b.name, b.version]), [
-    ['yanuo.b', path.join(dir, 'yanuo.b'), pkgName('yanuo.b'), '1.2.0'],
-    ['yanuo.a', path.join(dir, 'yanuo.a'), pkgName('yanuo.a'), '1.0.0'],
-    ['yanuo.c', path.join(dir, 'yanuo.c'), pkgName('yanuo.c'), '2.0.0'],
+  assert.deepEqual(bundled(dir).map(b => [b.ids, b.pack, b.dir, b.name, b.version]), [
+    [['yanuo.b'], false, path.join(dir, 'yanuo.b'), pkgName('yanuo.b'), '1.2.0'],
+    [['yanuo.a'], false, path.join(dir, 'yanuo.a'), pkgName('yanuo.a'), '1.0.0'],
+    [['yanuo.c'], false, path.join(dir, 'yanuo.c'), pkgName('yanuo.c'), '2.0.0'],
   ]);
   fs.rmSync(path.join(dir, 'yanuo.c', 'package.json'));
   assert.throws(() => bundled(dir), /yanuo\.c/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('构建产物里的组合包：包里的几个组件合成一项，排在第一个组件在预装列表里的位置；包的校验值算进各组件的文件', () => {
+  const dir = temp();
+  const components = path.join(dir, 'components');
+  const packs = path.join(dir, 'packs');
+  bundle(components, 'yanuo.a', '1.0.0');
+  bundle(components, 'yanuo.z', '1.0.0');
+  const vendor = writePack(path.join(packs, 'vendor'), { version: '2.1.0', members: ['yanuo.main', 'yanuo.tts'], main: 'yanuo.main', pkg: '@test/foxpanel-pack-vendor' });
+  fs.writeFileSync(path.join(components, 'preinstalled.json'), JSON.stringify(['yanuo.a', 'yanuo.tts', 'yanuo.main', 'yanuo.z']));
+  assert.deepEqual(bundled(components, packs).map(b => [b.ids, b.pack, b.dir, b.name, b.version]), [
+    [['yanuo.a'], false, path.join(components, 'yanuo.a'), pkgName('yanuo.a'), '1.0.0'],
+    [['yanuo.main', 'yanuo.tts'], true, vendor, '@test/foxpanel-pack-vendor', '2.1.0'],
+    [['yanuo.z'], false, path.join(components, 'yanuo.z'), pkgName('yanuo.z'), '1.0.0'],
+  ]);
+  const hash = contentHash(vendor);
+  fs.writeFileSync(path.join(vendor, 'tts', 'page.js'), '// changed');
+  assert.notEqual(contentHash(vendor), hash);
+  // 包名不是组合包和组件包的读不出来
+  fs.writeFileSync(path.join(vendor, 'package.json'), JSON.stringify({ name: 'vendor', version: '2.1.0' }));
+  assert.throws(() => bundled(components, packs), /vendor/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -80,7 +103,7 @@ test('和仓库比：没有这个包、没有这个版本的算还没发布；�
       return Promise.resolve(url);
     },
   });
-  assert.deepEqual([r.missing.map(b => b.id), r.changed.map(b => b.id)], [['yanuo.newer', 'yanuo.unknown'], ['yanuo.changed']]);
+  assert.deepEqual([r.missing.flatMap(b => b.ids), r.changed.flatMap(b => b.ids)], [['yanuo.newer', 'yanuo.unknown'], ['yanuo.changed']]);
   // 只下载要比的那个版本
   assert.deepEqual(unpacked, [same, changed]);
   fs.rmSync(dir, { recursive: true, force: true });

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { modelFor, parseTtsEvent, SseReader } from '../components/_bailian/tts.ts';
-import { parseAsrMessage, runTaskMessage } from '../components/_bailian/asr.ts';
-import { extractTranslation, extractUsage, translateBody } from '../components/_bailian/translate.ts';
-import { bailianUrls, normalizeDomain } from '../components/_bailian/endpoints.ts';
-import { asrCost, mtCost, ttsCost } from '../components/_bailian/pricing.ts';
+import { modelFor, parseTtsEvent, SseReader } from '../components/bailian/shared/tts.ts';
+import { parseAsrMessage, runTaskMessage } from '../components/bailian/shared/asr.ts';
+import { extractTranslation, extractUsage, translateBody } from '../components/bailian/shared/translate.ts';
+import { bailianUrls, normalizeDomain } from '../components/bailian/shared/endpoints.ts';
+import { asrCost, mtCost, ttsCost } from '../components/bailian/shared/pricing.ts';
 
 test('合成 SSE：音频帧、结束帧(可带音频)、错误帧、坏数据', () => {
   assert.deepEqual(parseTtsEvent('{"output":{"audio":{"data":"QUJD"}}}'), [{ kind: 'audio', data: 'QUJD' }]);

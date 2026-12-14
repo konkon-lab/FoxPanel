@@ -1,7 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { synthesize } from '../components/_bailian/tts.ts';
-import { translate } from '../components/_bailian/translate.ts';
+import { synthesize } from '../components/bailian/shared/tts.ts';
+import { translate } from '../components/bailian/shared/translate.ts';
 
 interface Sent {
   url: string;

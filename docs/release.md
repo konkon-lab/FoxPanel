@@ -35,6 +35,7 @@
 | `dist/host/window/` | `src/renderer/` | Vite(`vite.config.ts`) |
 | `dist/host/lib/` | 共享库 | 见下 |
 | `dist/components/<id>/` | `components/<名字>/` | 见下 |
+| `dist/packs/<包文件夹>/` | `components/<包文件夹>/`(根目录有 `pack.json`) | 预装的组合包，见下 |
 | `dist/dev/<名字>/` | `dev/<名字>/` | 开发用的组件(显示方 `display-desktop`)，打法和预装组件一样；不进预装列表，安装包不带 |
 | `dist/icons/` | `resources/icon.png` | `scripts/icons.ts`(icon-gen) |
 | `dist/THIRD_PARTY_LICENSES.txt` | 打进 `dist/` 的 npm 包各自文件夹里的许可证文件 | `scripts/licenses.ts`，见「随程序分发的第三方文件」 |
@@ -72,6 +73,17 @@
 每个预装组件的构建产物里还有一份 npm 包的 `package.json`：包名取组件文件夹里那份 `package.json` 写的(`@konkon-lab/foxpanel-component-<名字>`)，其余字段按清单生成(`scripts/pack-component.ts` 的 `packageOf`，见 [组件市场](market.md#打包时生成的-packagejson))。
 
 `preinstalled.json` 也复制到 `dist/components/`。打包后的程序启动时把这里的组件装进数据文件夹的组件项目，见 [组件管理](component-manager.md#预装组件)。预装组件改了内容要升 `component.json` 的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。
+
+`components/` 下根目录有 `pack.json` 的文件夹是组合包(预装的有 `bailian`、`deepseek`)，预装列表里仍逐个写它里面各组件的 id。它打到 `dist/packs/<包文件夹>/`，整个文件夹是一个 npm 包的内容：
+
+| 源文件 | 产物 | 说明 |
+|---|---|---|
+| `pack.json` 列的每个子文件夹 | 同名的子文件夹 | 一个组件，打法和上表一样；子文件夹里不带 `package.json` |
+| 根目录的文件(`pack.json`、许可证等) | 原样复制 | |
+| 根目录下别的文件夹(`shared/`) | 不带 | 包里各组件共用的源码，已经打进各入口 |
+| 根目录的 `package.json` | 生成的 `package.json` | 包名取它写的(`@konkon-lab/foxpanel-pack-<名字>`)，版本、说明取 `pack.json`，`foxpanel` 字段是组合包的摘要(`packPackageOf`) |
+
+`pack.json` 或包里任一个组件不合格(组件的 `version` 和 `pack.json` 的不一样、id 重复、子文件夹里又是组合包)、包里有组件不在预装列表里时构建报错。
 
 ### 图标
 
@@ -176,7 +188,7 @@ npm 包的许可证全文：
 
 ### 预装组件的版本号
 
-预装组件改了内容要升 `component.json` 的 `version`：已装的只在程序带的版本号更高时更新(见 [组件管理](component-manager.md#预装组件))，npm 上同一个版本号也发不了第二次。`components/_shared/`、`components/_bailian/`、`components/_deepseek/` 的代码是内联进各组件的，改了它们，用到的组件都算内容变了。内容变了而版本号没升的由发布脚本和 npm 上的那个版本比出来，见「预装组件发到 npm」。
+预装组件改了内容要升 `component.json` 的 `version`：已装的只在程序带的版本号更高时更新(见 [组件管理](component-manager.md#预装组件))，npm 上同一个版本号也发不了第二次。`components/_shared/` 的代码是内联进各组件的，改了它，用到的组件都算内容变了。组合包的版本号在 `pack.json`，包里各组件的 `component.json` 要写同一个版本：任一个组件或包里共用的源码(`shared/`)变了，`pack.json` 和各组件的版本一起升。内容变了而版本号没升的由发布脚本和 npm 上的那个版本比出来，见「预装组件发到 npm」。
 
 同样的源码和 `package-lock.json` 构建出的预装组件是一样的；升级了打进组件的依赖，或换了 esbuild、Vite 的版本后，产物会变，这些组件同样要升版本号。
 

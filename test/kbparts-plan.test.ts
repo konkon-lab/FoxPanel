@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { componentSources } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
@@ -38,7 +39,8 @@ function manifestIn(dir: string): Manifest {
 }
 
 // 预装组件：id → 源码文件夹
-const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, path.join(PRE, id.split('.')[1] ?? id)] as const));
+const SOURCES = componentSources(PRE);
+const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, SOURCES.get(id)?.dir ?? assert.fail(`components/ 下没有 ${id}`)] as const));
 
 // 把预装组件的清单(和清单 data 写的数据文件)放进一个临时的组件目录，扫描出来
 function install(t: { after(fn: () => void): void }): ComponentStore {

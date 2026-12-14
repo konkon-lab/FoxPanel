@@ -16,7 +16,7 @@
 | 界面 | `components/usage/src/` 下的 `UsageSection.vue`、`CostToday.vue`、`CostBars.vue`、`CostMonth.vue` | 「用量」一节和三张费用卡片 |
 | 频道 | `components/usage/src/channels.ts` | 两部分之间的总线频道名 |
 
-单价和计费函数跟着记账的组件走：百炼三个组件的在 `components/_bailian/pricing.ts`，DeepSeek 三个组件的在 `components/_deepseek/pricing.ts`。单元测试在 `test/usage.test.ts`、`test/usage-service.test.ts`、`test/usage-cost.test.ts`。
+单价和计费函数跟着记账的组件走：百炼三个组件的在 `components/bailian/shared/pricing.ts`，DeepSeek 三个组件的在 `components/deepseek/shared/pricing.ts`。单元测试在 `test/usage.test.ts`、`test/usage-service.test.ts`、`test/usage-cost.test.ts`。
 
 ## 声明和记账
 
@@ -75,7 +75,7 @@
 
 ## 价格表
 
-`components/_bailian/pricing.ts`，阿里云百炼中国内地的单价，人民币：
+`components/bailian/shared/pricing.ts`，阿里云百炼中国内地的单价，人民币：
 
 | 组件 | 模型 | 单价 |
 |---|---|---|
@@ -89,7 +89,7 @@
 
 表里没有的模型(`qwen-mt-lite`、`qwen-mt-turbo`、手填的模型名)只记用量，不算费用。接入域名填别的站点时也按这张表算，所以界面上写明费用是估算、以服务商账单为准。
 
-`components/_deepseek/pricing.ts`，DeepSeek 的标价，人民币；限时折扣不算：
+`components/deepseek/shared/pricing.ts`，DeepSeek 的标价，人民币；限时折扣不算：
 
 | 组件 | 模型 | 单价 |
 |---|---|---|

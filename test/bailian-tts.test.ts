@@ -1,7 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
-import ttsPlugin from '../components/tts-bailian/src/main.ts';
+import ttsPlugin from '../components/bailian/tts/src/main.ts';
 
 const CALLER: Caller = { component: 'yanuo.tts', where: 'process' };
 const TTS_URL = 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer';

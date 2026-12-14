@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { componentSources } from '../scripts/pack-component.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 
 // 用仓库里预装组件和示例组件的源码查：主进程部分(main 入口和它引用的文件)要键盘的状态和操作时走远程服务 keyboard，
@@ -25,10 +26,8 @@ function manifestIn(dir: string): Manifest {
   return r.manifest;
 }
 
-// 带清单的组件文件夹：components/ 和 examples/ 下面的
-const folders = ['components', 'examples'].flatMap(group => fs.readdirSync(path.join(ROOT, group), { withFileTypes: true })
-  .filter(e => e.isDirectory() && fs.existsSync(path.join(ROOT, group, e.name, 'component.json')))
-  .map(e => path.join(ROOT, group, e.name)));
+// 带清单的组件文件夹：components/ 和 examples/ 下面的，组合包里的各组件也算
+const folders = ['components', 'examples'].flatMap(group => [...componentSources(path.join(ROOT, group)).values()].map(s => s.dir));
 
 // 主进程入口的源码：预装组件是 src/main.ts，示例是清单 main 写的文件；没有主进程部分时为 null
 function mainEntry(dir: string, m: Manifest): string | null {
@@ -78,8 +77,8 @@ test('主进程组件：都不用上下文上的 kb 和 keyboard；用远程服�
 test('主进程组件：语音输入没有输入法也能加载，清单写的是 uses，不是 requires；识别服务不用 keyboard；SteamVR 组件不用 keyboard，清单里两样都不写', () => {
   const asr = manifestIn(path.join(ROOT, 'components', 'asr'));
   assert.deepEqual([asr.uses, asr.requires], [['recognizer', 'keyboard', 'osc'], undefined]);
-  for (const name of ['asr-bailian', 'asr-deepseek']) {
-    const recognizer = manifestIn(path.join(ROOT, 'components', name));
+  for (const name of ['bailian', 'deepseek']) {
+    const recognizer = manifestIn(path.join(ROOT, 'components', name, 'asr'));
     assert.deepEqual(recognizer.uses, ['usage'], name);
     assert.ok(!recognizer.requires?.includes('keyboard'), name);
   }

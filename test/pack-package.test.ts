@@ -1,0 +1,102 @@
+// 组合包的打包(scripts/pack-component.ts)：生成的 package.json、npm 包里带哪些文件、不能打成 zip、按文件夹找出各组件的源文件夹。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { componentSources, pack, packCode, packFiles, packPackageOf, readPack } from '../scripts/pack-component.ts';
+import { TAR } from '../src/main/components/store.ts';
+import { KEYWORD, parsePackSummary, SDK_PACKAGE } from '../src/shared/market.ts';
+import { writePack } from './pack-helpers.ts';
+
+const temp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-packpkg-'));
+
+// 压缩包里的文件(/ 分隔，文件夹不带末尾的 /)
+const entries = (file: string): string[] => execFileSync(TAR, ['-tf', file], { encoding: 'utf8' })
+  .split(/\r?\n/).map(line => line.trim().replace(/\/$/, '')).filter(Boolean);
+
+// 一个组合包的源文件夹：主组件只有设置，另一个组件带页面入口和源码；根目录有许可证和共用的源码
+function source(dir: string, pkg: string | null = '@test/foxpanel-pack-vendor'): string {
+  writePack(dir, {
+    version: '1.2.0', main: 'test.main', pkg,
+    members: [{ id: 'test.main', extra: { page: undefined } }, 'test.tts'],
+    pack: { name: { 'zh-Hans': '厂商', en: 'Vendor' }, description: '一个密钥，两个组件', author: 'test', license: 'MIT' },
+  });
+  fs.writeFileSync(path.join(dir, 'LICENSE'), 'MIT');
+  fs.mkdirSync(path.join(dir, 'shared'));
+  fs.writeFileSync(path.join(dir, 'shared', 'account.ts'), 'export const A = 1;');
+  fs.mkdirSync(path.join(dir, 'tts', 'src'));
+  fs.writeFileSync(path.join(dir, 'tts', 'src', 'page.ts'), 'export default {};');
+  fs.writeFileSync(path.join(dir, 'tts', 'package.json'), '{}');
+  return dir;
+}
+
+test('组合包的 package.json：包名、版本和说明取 pack.json，关键词和 SDK 范围同组件包，foxpanel 字段是组合包的摘要', () => {
+  const root = temp();
+  const dir = source(path.join(root, 'Vendor'));
+  const read = readPack(dir);
+  const files = packFiles(dir, read.pack);
+  assert.deepEqual(files, ['LICENSE', 'main', 'pack.json', 'tts']);
+  const code = packCode(dir, read.members);
+  assert.deepEqual([...code], ['test.tts']);
+  const own = { name: '@test/foxpanel-pack-vendor', private: true, keywords: ['voice'], scripts: { build: 'x' }, repository: { type: 'git', url: 'u' } };
+  const pkg = packPackageOf(own, 'Vendor', read, files, code, '0.3.0');
+  assert.deepEqual([pkg.name, pkg['version'], pkg['type'], pkg['description'], pkg['author'], pkg['license'], pkg['files']],
+    ['@test/foxpanel-pack-vendor', '1.2.0', 'module', '一个密钥，两个组件', 'test', 'MIT', files]);
+  assert.deepEqual(pkg['keywords'], [KEYWORD, 'voice']);
+  assert.deepEqual(pkg['peerDependencies'], { [SDK_PACKAGE]: '^0.3.0' });
+  assert.deepEqual(pkg['repository'], own.repository);
+  for (const k of ['private', 'scripts']) assert.ok(!(k in pkg), k);
+  const summary = parsePackSummary(pkg['foxpanel']);
+  assert.deepEqual(summary?.pack, { name: { 'zh-Hans': '厂商', en: 'Vendor' }, description: '一个密钥，两个组件', main: 'test.main' });
+  assert.deepEqual(summary?.components.map(c => [c.id, c.code]), [['test.main', false], ['test.tts', true]]);
+  // 没写包名时用文件夹名；组件包的包名、别的名字都不行
+  assert.equal(packPackageOf({}, 'Vendor', read, files, code, '0.3.0').name, 'foxpanel-pack-vendor');
+  for (const name of ['foxpanel-component-vendor', 'vendor']) {
+    assert.throws(() => packPackageOf({ name }, 'Vendor', read, files, code, '0.3.0'), /foxpanel-pack-<名字>/, name);
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('组合包打成 npm 包：带 pack.json、根目录的文件和各组件的文件，不带源码、共用的源码和各组件自己的 package.json；不能打成 zip', () => {
+  const root = temp();
+  const dir = source(path.join(root, 'vendor'));
+  assert.throws(() => pack(dir, false, root), /zip/);
+  const file = pack(dir, true, root);
+  assert.equal(path.basename(file), 'test-foxpanel-pack-vendor-1.2.0.tgz');
+  assert.deepEqual(entries(file).filter(e => !['package', 'package/main', 'package/tts'].includes(e)).sort(), [
+    'package/LICENSE', 'package/main/component.json', 'package/pack.json', 'package/package.json', 'package/tts/component.json', 'package/tts/page.js',
+  ]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('组合包打包前的检查：组件的版本和包的不一样、子文件夹里又是组合包时不打包', () => {
+  const root = temp();
+  const dir = source(path.join(root, 'vendor'));
+  const manifest = path.join(dir, 'tts', 'component.json');
+  const good = fs.readFileSync(manifest, 'utf8');
+  fs.writeFileSync(manifest, good.replace('1.2.0', '1.2.1'));
+  assert.throws(() => pack(dir, true, root), /tts：version 1\.2\.1/);
+  fs.writeFileSync(manifest, good);
+  fs.writeFileSync(path.join(dir, 'tts', 'pack.json'), '{}');
+  assert.throws(() => pack(dir, true, root), /tts：组合包里不能再有组合包/);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('按文件夹找各组件的源文件夹：带清单的文件夹是一个组件，组合包里列的各子文件夹各是一个组件；别的文件夹不算', () => {
+  const root = temp();
+  const vendor = source(path.join(root, 'vendor'));
+  fs.mkdirSync(path.join(root, 'solo'));
+  fs.writeFileSync(path.join(root, 'solo', 'component.json'), JSON.stringify({ id: 'test.solo', name: 'Solo', version: '1.0.0', author: 'test', license: 'MIT', skin: 'skin.css' }));
+  fs.mkdirSync(path.join(root, '_shared'));
+  fs.writeFileSync(path.join(root, 'list.json'), '[]');
+  assert.deepEqual([...componentSources(root)].sort(([a], [b]) => a.localeCompare(b)), [
+    ['test.main', { dir: path.join(vendor, 'main'), pack: vendor }],
+    ['test.solo', { dir: path.join(root, 'solo') }],
+    ['test.tts', { dir: path.join(vendor, 'tts'), pack: vendor }],
+  ]);
+  fs.writeFileSync(path.join(root, 'solo', 'component.json'), '{}');
+  assert.throws(() => componentSources(root), /solo/);
+  fs.rmSync(root, { recursive: true, force: true });
+});

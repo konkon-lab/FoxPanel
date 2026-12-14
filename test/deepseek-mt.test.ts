@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
-import { systemPrompt } from '../components/_deepseek/translate.ts';
-import mtPlugin from '../components/mt-deepseek/src/main.ts';
+import { systemPrompt } from '../components/deepseek/shared/translate.ts';
+import mtPlugin from '../components/deepseek/mt/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 
 const CALLER: Caller = { component: 'yanuo.mt', where: 'process' };
@@ -70,7 +70,7 @@ function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
 }
 
 test('DeepSeek 翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'mt-deepseek', 'component.json'), 'utf8'));
+  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'deepseek', 'mt', 'component.json'), 'utf8'));
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;

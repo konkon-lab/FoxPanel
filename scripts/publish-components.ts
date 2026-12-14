@@ -1,4 +1,4 @@
-// 把预装组件发到 npm：dist/components/ 下每个预装组件是一个 npm 包的内容，仓库里还没有这个版本的打成 .tgz 后 npm publish。
+// 把预装组件发到 npm：dist/components/ 下每个预装组件、dist/packs/ 下每个预装的组合包各是一个 npm 包的内容，仓库里还没有这个版本的打成 .tgz 后 npm publish。
 // 安装包里带的每个版本都要先发布：程序在组件项目里按精确版本写着它们，yarn 从仓库取不到时市场装不了、换不了版本。
 // 仓库里已经有这个版本的，拿它的文件和构建产物比：不一样就是内容变了而版本号没升，报错(同一个版本号发不了第二次)。
 // 发布之后让镜像仓库(程序默认用的组件来源)同步这些包，镜像里才取得到新版本。
@@ -14,12 +14,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { readPackage } from '../src/main/components/preinstalled.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { TAR } from '../src/main/components/store.ts';
+import { ComponentStore, packDirs, TAR } from '../src/main/components/store.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 import { pack } from './pack-component.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(root, 'dist', 'components');        // 构建好的预装组件
+const PACKS = path.join(root, 'dist', 'packs');           // 构建好的预装组合包
 const OUT = path.join(root, 'release', 'components');     // 打出的 .tgz
 const REGISTRY = 'https://registry.npmjs.org';
 const MIRROR_SYNC = 'https://registry-direct.npmmirror.com';   // 镜像仓库收同步请求的地址
@@ -27,12 +28,13 @@ const FETCH_TIMEOUT_MS = 20_000;                           // 一次网络请求
 const FLAGS = ['--dry-run', '--check', '--sync'];
 const PACKAGE_JSON = 'package.json';
 
-// 构建产物里的一个预装组件
+// 构建产物里的一个预装的包：一个组件，或一个组合包
 export interface Bundled {
-  id: string;        // 组件 id
+  ids: string[];     // 包里各组件的 id
+  pack: boolean;     // 是组合包
   dir: string;       // 构建产物里它的文件夹
   name: string;      // 包名
-  version: string;   // 包的版本(和清单的一样)
+  version: string;   // 包的版本(和清单、pack.json 的一样)
 }
 
 // 仓库里一个包已有的版本：版本 → 包文件(.tgz)的地址
@@ -44,13 +46,28 @@ export interface Registry {
   unpack(url: string): Promise<string>;          // 下载一个包文件并解开，返回包内容所在的文件夹
 }
 
-// 构建产物里的预装组件(按预装列表的顺序)；哪个读不出包名和版本就抛出异常
-export function bundled(dir: string): Bundled[] {
-  return readPreinstalled(dir).ids.map(id => {
+// 构建产物里预装的包(按预装列表的顺序，组合包排在它第一个组件的位置)：dir 下每个预装组件一个文件夹，packs 下每个组合包一个文件夹；
+// 哪个读不出包名和版本就抛出异常
+export function bundled(dir: string, packs?: string): Bundled[] {
+  const packed = new Map<string, Bundled>();
+  for (const at of packDirs(packs)) {
+    const pkg = readPackage(at);
+    if (!pkg) throw new Error(`${path.basename(at)} 的构建产物里没有合格的 package.json，要先 npm run build`);
+    const b: Bundled = { ids: ComponentStore.idsIn(at), pack: true, dir: at, ...pkg };
+    for (const id of b.ids) packed.set(id, b);
+  }
+  const all = new Set<Bundled>();
+  for (const id of readPreinstalled(dir).ids) {
+    const inPack = packed.get(id);
+    if (inPack) {
+      all.add(inPack);
+      continue;
+    }
     const pkg = readPackage(path.join(dir, id));
     if (!pkg) throw new Error(`${id} 的构建产物里没有合格的 package.json，要先 npm run build`);
-    return { id, dir: path.join(dir, id), ...pkg };
-  });
+    all.add({ ids: [id], pack: false, dir: path.join(dir, id), ...pkg });
+  }
+  return [...all];
 }
 
 // 一个包文件夹的内容的 sha256：全部文件按相对路径(/ 分隔)排序，路径和内容都算进去。
@@ -150,7 +167,7 @@ async function main(args: readonly string[]): Promise<number> {
     console.error(`不认识的参数 ${unknown.join(' ')}\n用法：node scripts/publish-components.ts [--dry-run | --check | --sync]`);
     return 1;
   }
-  const all = bundled(DIR);
+  const all = bundled(DIR, PACKS);
   if (args.includes('--sync')) {
     await sync(all);
     return 0;
@@ -158,7 +175,7 @@ async function main(args: readonly string[]): Promise<number> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-publish-'));
   try {
     const { missing, changed } = await review(all, npmRegistry(tmp));
-    for (const b of changed) console.error(`${b.name} 的内容和 npm 上的 ${b.version} 不一样：升 component.json 的 version`);
+    for (const b of changed) console.error(`${b.name} 的内容和 npm 上的 ${b.version} 不一样：升 ${b.pack ? 'pack.json 和包里各 component.json' : 'component.json'} 的 version`);
     for (const b of missing) console.log(`${b.name}@${b.version} 还没发布`);
     if (!missing.length && !changed.length) console.log('预装组件的版本都已经在 npm 上，内容一致');
     if (args.includes('--dry-run')) return 0;

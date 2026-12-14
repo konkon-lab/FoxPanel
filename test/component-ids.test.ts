@@ -26,13 +26,11 @@ interface Folder {
   owner: string | null;
 }
 
-// 文件夹下的源码和清单：.ts、.vue、.js 和 component.json；不进 node_modules、dist
-function sources(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
-    const file = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === 'node_modules' || e.name === 'dist' ? [] : sources(file);
-    return /\.(ts|vue|js)$/.test(e.name) || e.name === 'component.json' ? [file] : [];
-  });
+// 文件夹下(或就是这个文件)的源码和清单：.ts、.vue、.js、component.json 和 pack.json；不进 node_modules、dist
+function sources(file: string): string[] {
+  const name = path.basename(file);
+  if (fs.statSync(file).isDirectory()) return name === 'node_modules' || name === 'dist' ? [] : fs.readdirSync(file).flatMap(n => sources(path.join(file, n)));
+  return /\.(ts|vue|js)$/.test(name) || name === 'component.json' || name === 'pack.json' ? [file] : [];
 }
 
 // 清单里的组件 id；没有清单时为 null
@@ -43,13 +41,16 @@ function idOf(dir: string): string | null {
   return typeof id === 'string' ? id : null;
 }
 
-// 核心的源码和 SDK，加上 components、dev、examples 下的每个文件夹(没有清单的是共用的代码)
+// 核心的源码和 SDK，加上 components、dev、examples 下的每个文件夹(没有清单的是共用的代码)；
+// 组合包(根目录有 pack.json)里每个带清单的子文件夹各是一个组件，pack.json 和别的子文件夹是共用的代码
 const folders: Folder[] = [
   { dir: path.join(ROOT, 'src'), owner: null },
   { dir: path.join(ROOT, 'sdk'), owner: null },
   ...GROUPS.flatMap(group => fs.readdirSync(path.join(ROOT, group), { withFileTypes: true }).flatMap((e): Folder[] => {
     const dir = path.join(ROOT, group, e.name);
-    return e.isDirectory() ? [{ dir, owner: idOf(dir) }] : [];
+    if (!e.isDirectory()) return [];
+    if (!fs.existsSync(path.join(dir, 'pack.json'))) return [{ dir, owner: idOf(dir) }];
+    return fs.readdirSync(dir).map(name => path.join(dir, name)).map(inner => ({ dir: inner, owner: idOf(inner) }));
   })),
 ];
 const ids = folders.flatMap(f => (f.owner === null ? [] : [f.owner]));

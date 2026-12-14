@@ -49,7 +49,9 @@ test('构建把进安装包的 esbuild 产物都记进 metafile，全部打完�
   assert.equal([...build.matchAll(/(?<![\w.])build\(\{/g)].length, 1);
   assert.match(build, /const result = await build\(\{ \.\.\.options, metafile: true \}\);\n {2}metas\.push\(result\.metafile\);/);
   assert.match(build, /const bundle = shipped \? bundleCode : build;/);
-  assert.match(build, /buildComponent\(path\.join\(src, id\.split\('\.'\)\[1\] \?\? id\), path\.join\(out, id\), true\)/);
+  // 预装的组件和组合包里的组件都按进安装包的打
+  assert.match(build, /await buildComponent\(dir, path\.join\(out, id\), true\);/);
+  assert.match(build, /await buildComponent\(path\.join\(dir, folder\), path\.join\(dest, folder\), true\);/);
   assert.match(build, /const COPIED_PACKAGES = \['node_modules\/vue'\];/);
   assert.match(build, /fs\.writeFileSync\(path\.join\(dist, LICENSES_FILE\), licensesText\(/);
   assert.match(build, /\nwriteImportMap\([^\n]+WINDOW_LIBS\);\nwriteLicenses\(\);\n$/);

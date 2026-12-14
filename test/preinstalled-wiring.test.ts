@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { isPackName } from '../src/shared/market.ts';
 
-// 用仓库里的预装列表和预装组件的清单查：components/ 下带清单的文件夹和预装列表一一对上；
+// 用仓库里的预装列表和预装组件的清单查：components/ 下的组件(含组合包里的)和预装列表一一对上；
 // 清单里必需的服务、选用组件的设置项要的服务、输入法会用的服务，预装组件里都有提供的。
 
 const PRE = path.resolve(import.meta.dirname, '..', 'components');
@@ -17,13 +19,18 @@ function manifestIn(dir: string): Manifest {
   return r.manifest;
 }
 
-// components/ 下带清单的文件夹：文件夹名 → 清单
-const folders = new Map(fs.readdirSync(PRE, { withFileTypes: true })
-  .filter(e => e.isDirectory() && fs.existsSync(path.join(PRE, e.name, 'component.json')))
-  .map(e => [e.name, manifestIn(path.join(PRE, e.name))] as const));
+// components/ 下的组件(带清单的文件夹，和组合包里的各组件)：id → 源文件夹
+const sources = componentSources(PRE);
+// components/ 下的组件：id → 清单
+const folders = new Map([...sources].map(([id, source]) => [id, manifestIn(source.dir)] as const));
+// components/ 下的组合包：包文件夹 → 包里各组件的 id(按 pack.json 的顺序)
+const packs = new Map<string, string[]>();
+for (const [id, source] of sources) {
+  if (source.pack !== undefined) packs.set(source.pack, [...packs.get(source.pack) ?? [], id]);
+}
 
 // 预装列表里的组件 id，按默认顺序
-const listed = readPreinstalled(PRE).ids;
+const { ids: listed, groups } = readPreinstalled(PRE);
 
 // 预装列表里的组件的清单(列表里有、文件夹没有的不在里面)
 const manifests = [...folders.values()].filter(m => listed.includes(m.id));
@@ -31,18 +38,49 @@ const manifests = [...folders.values()].filter(m => listed.includes(m.id));
 // 预装组件里清单 provides 有 name 的，不算 except 这个组件
 const providersOf = (name: string, except = ''): string[] => manifests.filter(m => m.id !== except && m.provides?.includes(name)).map(m => m.id);
 
-test('预装列表：components/ 下带清单的文件夹都在列表里，列表里的 id 都有文件夹，id 不重复', () => {
+test('预装列表：components/ 下的组件都在列表里，列表里的 id 都有文件夹，id 不重复；不在组合包里的文件夹名是 id 的后一段', () => {
   assert.ok(folders.size > 30);
-  for (const [name, m] of folders) assert.equal(m.id, `yanuo.${name}`, `components/${name} 的清单 id`);
-  const ids = [...folders.values()].map(m => m.id);
+  for (const [id, source] of sources) {
+    if (source.pack === undefined) assert.equal(id, `yanuo.${path.basename(source.dir)}`, `${source.dir} 的清单 id`);
+  }
+  const ids = [...folders.keys()];
   assert.deepEqual(ids.filter(id => !listed.includes(id)), [], '带清单的文件夹不在预装列表里');
   assert.deepEqual(listed.filter(id => !ids.includes(id)), [], '预装列表里的 id 没有文件夹');
   assert.deepEqual(listed.filter((id, i) => listed.indexOf(id) !== i), [], '预装列表里重复的 id');
 });
 
+test('预装的组合包：百炼和 DeepSeek 各四个组件，包名是组合包的；包里的组件在预装列表里同一个分组、挨着、照 pack.json 的顺序，主组件排第一', () => {
+  const named = new Map([...packs].map(([dir, ids]) => [path.basename(dir), { dir, ids }] as const));
+  assert.deepEqual(Object.fromEntries([...named].map(([name, p]) => [name, p.ids])), {
+    bailian: ['yanuo.aliyun', 'yanuo.tts-bailian', 'yanuo.asr-bailian', 'yanuo.mt-bailian'],
+    deepseek: ['yanuo.deepseek', 'yanuo.tts-deepseek', 'yanuo.asr-deepseek', 'yanuo.mt-deepseek'],
+  });
+  for (const [name, { dir, ids }] of named) {
+    const source = readPack(dir);
+    const pkg = ownPackage(dir);
+    assert.equal(pkg['name'], `@konkon-lab/foxpanel-pack-${name}`);
+    assert.ok(isPackName(pkg['name']), name);
+    assert.equal(source.members.find(m => m.folder === source.pack.main)?.manifest.id, ids[0], `${name} 的主组件`);
+    const at = listed.indexOf(ids[0] ?? '');
+    assert.deepEqual(listed.slice(at, at + ids.length), ids, `${name} 在预装列表里的位置`);
+    assert.deepEqual(groups.filter(g => g.ids.some(id => ids.includes(id))).map(g => g.ids.filter(id => ids.includes(id))), [ids], `${name} 所在的分组`);
+    // 包里的文件夹：pack.json 列的组件之外只有共用的源码，它里面没有清单
+    const inner = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
+    assert.deepEqual(inner, [...source.pack.components, 'shared'].sort(), name);
+    assert.ok(!fs.existsSync(path.join(dir, 'shared', 'component.json')), name);
+    for (const folder of source.pack.components) assert.ok(!fs.existsSync(path.join(dir, folder, 'package.json')), `${name}/${folder} 不带自己的 package.json`);
+  }
+});
+
+test('组合包里子组件的名字：和语音合成、语音输入、翻译三个组件各语言的名字一样', () => {
+  const nameOf = (id: string): unknown => folders.get(id)?.name ?? assert.fail(id);
+  for (const kind of ['tts', 'asr', 'mt']) {
+    for (const vendor of ['bailian', 'deepseek']) assert.deepEqual(nameOf(`yanuo.${kind}-${vendor}`), nameOf(`yanuo.${kind}`), `${kind}-${vendor}`);
+  }
+});
+
 test('预装列表的默认顺序：语言组件里拼音排最前(没选过语言时用第一个开着的)', () => {
-  const byId = new Map([...folders.values()].map(m => [m.id, m]));
-  assert.equal(listed.find(id => byId.get(id)?.contributes?.['keyboard'] !== undefined), 'yanuo.lang-zh');
+  assert.equal(listed.find(id => folders.get(id)?.contributes?.['keyboard'] !== undefined), 'yanuo.lang-zh');
 });
 
 test('预装组件必需的服务：清单 requires 里的每个名字，预装组件里都有别的组件提供', () => {

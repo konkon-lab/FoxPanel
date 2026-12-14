@@ -178,7 +178,7 @@
 
 三个都是服务组件，只有主进程入口，跑在组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，选中了才收得到调用。清单都写 `requires: ["aliyun"]`：阿里云组件(`yanuo.aliyun`)关着或没装时它们不加载。三个组件都不往仪表盘放卡片。
 
-接口代码三个组件共用，放在 `components/_bailian/`，打包时内联进各组件：
+接口代码三个组件共用，放在 `components/bailian/shared/`，打包时内联进各组件：
 
 | 文件 | 内容 |
 |---|---|
@@ -209,7 +209,7 @@
 
 ## 密钥和接口地址
 
-密钥和域名是阿里云组件的设置(`components/aliyun/component.json`)，两项都写了 `expose`。三个组件的清单 `requires` 了它提供的 `aliyun` 服务，主进程部分从 `ctx.exposed.aliyun` 读这两项(`components/_bailian/account.ts` 的 `bailianAccount`；规则见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))；它们自己的 `ctx.config` 里只有各自的设置。`aliyun` 服务生效的提供者没交出这两项时(换成了别的组件来提供、它没写 `expose`)三个组件加载失败，运行日志里是 `load failed: service "aliyun" exposes no settings`(一项都没交出)或 `load failed: service "aliyun" does not expose "apiKey"`(没有这一项)。在阿里云组件里改了密钥或域名，三个组件里在用的重新加载。
+密钥和域名是阿里云组件的设置(`components/bailian/account/component.json`)，两项都写了 `expose`。三个组件的清单 `requires` 了它提供的 `aliyun` 服务，主进程部分从 `ctx.exposed.aliyun` 读这两项(`components/bailian/shared/account.ts` 的 `bailianAccount`；规则见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))；它们自己的 `ctx.config` 里只有各自的设置。`aliyun` 服务生效的提供者没交出这两项时(换成了别的组件来提供、它没写 `expose`)三个组件加载失败，运行日志里是 `load failed: service "aliyun" exposes no settings`(一项都没交出)或 `load failed: service "aliyun" does not expose "apiKey"`(没有这一项)。在阿里云组件里改了密钥或域名，三个组件里在用的重新加载。
 
 | 设置 | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -246,7 +246,7 @@
 
 ### 流程
 
-`components/tts-bailian/src/main.ts`：
+`components/bailian/tts/src/main.ts`：
 
 1. 登记成合成服务(远程服务 `synthesizer`，`components/_shared/speech.ts` 的 `serveSynthesizer`)并发布状态。语音合成组件选中它时，每句调一次 `synthesize(text)`；页面发来的调用、不是文字的参数按失败回。
 2. 一句超过 500 字(`TTS_MAX_CHARS`)时报错不合成。
@@ -267,7 +267,7 @@
 
 ### 流程
 
-`components/asr-bailian/src/main.ts`：
+`components/bailian/asr/src/main.ts`：
 
 1. 登记成识别服务(远程服务 `recognizer`，`components/_shared/recognition.ts` 的 `serveRecognizer`)并发布状态。语音输入组件选中它时，每次语音输入发 `begin`、一帧帧的 `audio`、`end` 或 `cancel`；页面发来的调用、编号不合格的调用丢掉。
 2. 每次识别(`begin`)开一个识别会话(`AsrStream`)：连上识别地址后发 `run-task` 指令：`format: "pcm"`、`sample_rate: 16000`、`language_hints: [语言]`、`max_sentence_silence: 400`(停顿 400 毫秒算一句结束)、`semantic_punctuation_enabled: false`、`heartbeat: true`。收到 `task-started` 后开始发音频帧；在这之前的帧先缓存，最多 50 帧(5 秒)，超出的丢掉最早的。
@@ -289,7 +289,7 @@
 
 ### 流程
 
-`components/mt-bailian/src/main.ts`：
+`components/bailian/mt/src/main.ts`：
 
 1. 登记成翻译服务(远程服务 `translator`，`components/_shared/translation.ts` 的 `serveTranslator`)并发布状态。翻译组件选中它时，每句(缓存里没有的)调一次 `translate(text, target)`；页面发来的调用、不是文字的参数按失败回。
 2. 目标语言的标签换成英文名(`components/_shared/language.ts` 的 `englishName`：标签先规范写法，`zh-Hans` 是 `Chinese`，别的取 `Intl.DisplayNames` 的英文名，如 `ja` → `Japanese`、`zh-Hant` → `Traditional Chinese`)；写法不合法、认不出的标签按失败回：`unknown target language: <标签>`。
@@ -305,9 +305,9 @@
 | 语音输入(DeepSeek) | `yanuo.asr-deepseek` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频攒着，说完时整段识别，文字作为说完的一句交回去 |
 | 翻译(DeepSeek) | `yanuo.mt-deepseek` | `translator` | `main` | 关着 | 翻译服务：把一句文字用对话模型翻译成目标语言 |
 
-三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)关着或没装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/_deepseek/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；没填密钥时照样登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
+三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)关着或没装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/deepseek/shared/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；没填密钥时照样登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
 
-接口代码在 `components/_deepseek/`，打包时内联进各组件：
+接口代码在 `components/deepseek/shared/`，打包时内联进各组件：
 
 | 文件 | 内容 |
 |---|---|
@@ -330,7 +330,7 @@
 |---|---|---|---|
 | `voice` | 下拉 | `stella` | 音色：`stella` 海星 · 女声、`tide` 暗潮 · 男声 |
 
-`components/tts-deepseek/src/main.ts`：
+`components/deepseek/tts/src/main.ts`：
 
 1. 登记成合成服务(远程服务 `synthesizer`)并发布状态；语音合成组件选中它时每句调一次 `synthesize(text)`。一句超过 500 字(`TTS_MAX_CHARS`)时报错不合成。
 2. 向合成地址发 POST，请求体是 `{ text, voice_id, format: "pcm" }`，响应体是 24000 Hz 单声道 16 位 PCM。一次合成最多等 30 秒。
@@ -343,7 +343,7 @@
 
 没有设置。接口一次收一段完整的录音、返回整段文字，不支持边说边出字；语种由服务端按音频认。麦克风、跟随静音键、说完自动发送是语音输入组件的设置。
 
-`components/asr-deepseek/src/main.ts`：
+`components/deepseek/asr/src/main.ts`：
 
 1. 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)并发布状态。每次识别(`begin`)有自己的一份录音缓冲，送来的 PCM 帧(16000 Hz 单声道 16 位)攒在内存里。
 2. `end`(说完了)时把攒下的这一段送去识别。录音满 100 秒(`SEGMENT_SEC`，接口一段最长 120 秒)时先送出这一段，接着攒下一段。不到 0.3 秒(`MIN_SEC`)的不送。`cancel`(不要了)时丢掉攒着的。
@@ -357,7 +357,7 @@
 |---|---|---|---|
 | `model` | 下拉，可直接输入 | `deepseek-flash` | 选项：`deepseek-flash`、`deepseek-v4-pro` |
 
-`components/mt-deepseek/src/main.ts`，登记、目标语言换英文名、失败时的处理、日志和百炼的翻译服务一样，不同的是请求：
+`components/deepseek/mt/src/main.ts`，登记、目标语言换英文名、失败时的处理、日志和百炼的翻译服务一样，不同的是请求：
 
 - 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`systemPrompt`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出。思考模式关掉。一次请求最多等 10 秒(`TIMEOUT_MS`)。
 - 译文取 `choices[0].message.content`。用量取响应的 `prompt_tokens`、`prompt_cache_hit_tokens`、`completion_tokens`：记进账本的是输入、输出 Token，费用按命中和没命中缓存的输入分开算、按请求发出的时刻分高峰和空闲时段。

@@ -1,0 +1,20 @@
+{
+  "name": "DeepSeek",
+  "description": {
+    "zh-Hans": "DeepSeek 的合成服务、识别服务和翻译服务，共用一个密钥",
+    "zh-Hant": "DeepSeek 的合成服務、辨識服務和翻譯服務，共用一個金鑰",
+    "ja": "DeepSeek の合成・認識・翻訳サービス。1 つのキーを共用します",
+    "en": "DeepSeek synthesis, recognition and translation, sharing one key",
+    "ko": "DeepSeek의 합성, 인식, 번역 서비스. 키 하나를 함께 사용합니다"
+  },
+  "version": "1.4.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "components": [
+    "account",
+    "tts",
+    "asr",
+    "mt"
+  ],
+  "main": "account"
+}

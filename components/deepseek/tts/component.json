@@ -1,0 +1,91 @@
+{
+  "id": "yanuo.tts-deepseek",
+  "name": {
+    "zh-Hans": "语音合成",
+    "zh-Hant": "語音合成",
+    "ja": "音声合成",
+    "en": "Text to speech",
+    "ko": "음성 합성"
+  },
+  "description": {
+    "zh-Hans": "DeepSeek 合成服务，由「语音合成」组件选用",
+    "zh-Hant": "DeepSeek 合成服務，由「語音合成」元件選用",
+    "ja": "DeepSeek の合成サービス。「音声合成」コンポーネントで選択して使用します",
+    "en": "DeepSeek synthesis, used when chosen in the Text to speech component",
+    "ko": "DeepSeek 합성 서비스. 「음성 합성」 컴포넌트에서 선택해 사용합니다"
+  },
+  "version": "1.4.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "provides": [
+    "synthesizer"
+  ],
+  "requires": [
+    "deepseek"
+  ],
+  "uses": [
+    "usage"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "voice": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "stella",
+            "meta": {
+              "description": "海星 · 女声"
+            }
+          },
+          {
+            "type": "const",
+            "value": "tide",
+            "meta": {
+              "description": "暗潮 · 男声"
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "音色",
+            "zh-Hant": "音色",
+            "ja": "声",
+            "en": "Voice",
+            "ko": "음색"
+          },
+          "hint": {
+            "zh-Hans": "朗读时使用的声音",
+            "zh-Hant": "朗讀時使用的聲音",
+            "ja": "読み上げに使う声",
+            "en": "The voice used for reading aloud",
+            "ko": "읽을 때 쓰는 목소리"
+          },
+          "default": "stella"
+        }
+      }
+    }
+  },
+  "usage": {
+    "currency": "CNY",
+    "units": {
+      "chars": {
+        "zh-Hans": "字符",
+        "zh-Hant": "字符",
+        "ja": "文字",
+        "en": "chars",
+        "ko": "자"
+      },
+      "calls": {
+        "zh-Hans": "句",
+        "zh-Hant": "句",
+        "ja": "文",
+        "en": "sentences",
+        "ko": "문장"
+      }
+    }
+  }
+}

@@ -3,6 +3,8 @@
 // 面板宿主页和媒体页面(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
 // 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/media.ts 打成 media.js、src/panel.ts 打成 panel.js、src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
 // src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制，package.json 换成 npm 包用的那一份(scripts/pack-component.ts 的 packageOf)；
+// 预装的组合包 components/<包文件夹>(根目录有 pack.json) → dist/packs/<包文件夹>/：pack.json 列的每个子文件夹按上面的打法打到同名的子文件夹，
+// 根目录的文件原样复制，别的文件夹(各组件共用的源码，已经打进各入口)不带，package.json 是组合包的那一份(packPackageOf)；
 // 开发用的组件 dev/<名字> → dist/dev/<名字>/，打法和预装组件一样(不进预装列表，安装包不带)；
 // 程序图标由 resources/icon.png 缩到 dist/icons(scripts/icons.ts，icon-gen)；
 // 打进产物的 npm 包的许可证全文收成 dist/THIRD_PARTY_LICENSES.txt(scripts/licenses.ts)。
@@ -18,7 +20,7 @@ import { LIB_DIR, PANEL_LIBS, WINDOW_LIBS, type LibName } from '../src/shared/li
 import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts';
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, type BundleMeta } from './licenses.ts';
-import { ownPackage, packageOf, SKIP } from './pack-component.ts';
+import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, SKIP } from './pack-component.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import { hasCode } from '../src/main/components/store.ts';
 
@@ -113,7 +115,22 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
     has('worker') && bundle({ ...componentCode, entryPoints: [entry('worker')], outfile: path.join(dest, 'worker.js'), external: ['koffi'] }),
   ]);
   fs.cpSync(dir, dest, { recursive: true, filter: f => path.relative(dir, f).split(path.sep)[0] !== 'src' });
-  if (shipped) writePackage(dir, dest);
+}
+
+// 一个预装的组合包：pack.json 列的每个组件打到 dest 下同名的子文件夹，根目录的文件原样复制，再写包的 package.json。
+// pack.json 或任一个组件不合格(含组件的版本和包的不一样)时抛出异常
+async function buildPack(dir: string, dest: string): Promise<void> {
+  const { pack } = readPack(dir);
+  for (const folder of pack.components) {
+    await buildComponent(path.join(dir, folder), path.join(dest, folder), true);
+    fs.rmSync(path.join(dest, folder, 'package.json'), { force: true });
+  }
+  for (const file of packFiles(dir, pack)) {
+    if (!pack.components.includes(file)) fs.copyFileSync(path.join(dir, file), path.join(dest, file));
+  }
+  const built = readPack(dest);
+  const pkg = packPackageOf(ownPackage(dir), path.basename(dir), built, packFiles(dest, built.pack), packCode(dest, built.members), APP_VERSION);
+  fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 }
 
 // 预装组件的构建产物里放 npm 包的 package.json：包名取组件文件夹里那一份写的，其余按清单生成
@@ -125,14 +142,34 @@ function writePackage(dir: string, dest: string): void {
   fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 }
 
-// 预装组件：components/preinstalled.json 里列的每个都打包
+// 预装组件：components/preinstalled.json 里列的每个都打包；属于组合包的按包打到 dist/packs/<包文件夹>/，包里的组件要全部在列表里
 async function buildComponents(): Promise<void> {
   const src = path.join(root, 'components');
   const out = path.join(dist, 'components');
   // 预装列表：组件 id 或 { group, ids } 分组
   const list = JSON.parse(fs.readFileSync(path.join(src, 'preinstalled.json'), 'utf8')) as (string | { ids: string[] })[];
   const ids = list.flatMap(x => (typeof x === 'string' ? [x] : x.ids));
-  await eachLimit(ids, COMPONENT_JOBS, id => buildComponent(path.join(src, id.split('.')[1] ?? id), path.join(out, id), true));
+  const sources = componentSources(src);
+  const packs = new Set<string>();
+  const jobs: (() => Promise<void>)[] = [];
+  for (const id of ids) {
+    const source = sources.get(id);
+    if (!source) throw new Error(`预装列表里的 ${id} 在 components/ 下没有`);
+    const { dir, pack } = source;
+    if (pack === undefined) {
+      jobs.push(async () => {
+        await buildComponent(dir, path.join(out, id), true);
+        writePackage(dir, path.join(out, id));
+      });
+    } else if (!packs.has(pack)) {
+      packs.add(pack);
+      jobs.push(() => buildPack(pack, path.join(dist, 'packs', path.basename(pack))));
+    }
+  }
+  for (const [id, source] of sources) {
+    if (source.pack !== undefined && packs.has(source.pack) && !ids.includes(id)) throw new Error(`${source.pack} 里的 ${id} 不在预装列表里`);
+  }
+  await eachLimit(jobs, COMPONENT_JOBS, job => job());
   fs.copyFileSync(path.join(src, 'preinstalled.json'), path.join(out, 'preinstalled.json'));
 }
 

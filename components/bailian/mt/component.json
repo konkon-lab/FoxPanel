@@ -1,0 +1,106 @@
+{
+  "id": "yanuo.mt-bailian",
+  "name": {
+    "zh-Hans": "翻译",
+    "zh-Hant": "翻譯",
+    "ja": "翻訳",
+    "en": "Translation",
+    "ko": "번역"
+  },
+  "description": {
+    "zh-Hans": "阿里云百炼 Qwen-MT 翻译服务，由「翻译」组件选用",
+    "zh-Hant": "阿里雲百煉 Qwen-MT 翻譯服務，由「翻譯」元件選用",
+    "ja": "Alibaba Cloud Bailian Qwen-MT の翻訳サービス。「翻訳」コンポーネントで選択して使用します",
+    "en": "Alibaba Cloud Bailian Qwen-MT translation, used when chosen in the Translation component",
+    "ko": "Alibaba Cloud Bailian Qwen-MT 번역 서비스. 「번역」 컴포넌트에서 선택해 사용합니다"
+  },
+  "version": "1.11.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "provides": [
+    "translator"
+  ],
+  "requires": [
+    "aliyun"
+  ],
+  "uses": [
+    "usage"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "model": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "qwen-mt-flash",
+            "meta": {
+              "description": "qwen-mt-flash"
+            }
+          },
+          {
+            "type": "const",
+            "value": "qwen-mt-plus",
+            "meta": {
+              "description": "qwen-mt-plus"
+            }
+          },
+          {
+            "type": "const",
+            "value": "qwen-mt-lite",
+            "meta": {
+              "description": "qwen-mt-lite"
+            }
+          },
+          {
+            "type": "const",
+            "value": "qwen-mt-turbo",
+            "meta": {
+              "description": "qwen-mt-turbo"
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "翻译模型",
+            "zh-Hant": "翻譯模型",
+            "ja": "モデル",
+            "en": "Model",
+            "ko": "모델"
+          },
+          "default": "qwen-mt-flash",
+          "custom": true
+        }
+      }
+    }
+  },
+  "usage": {
+    "currency": "CNY",
+    "units": {
+      "input": {
+        "zh-Hans": "输入 Token",
+        "zh-Hant": "輸入 Token",
+        "ja": "入力トークン",
+        "en": "input tokens",
+        "ko": "입력 토큰"
+      },
+      "output": {
+        "zh-Hans": "输出 Token",
+        "zh-Hant": "輸出 Token",
+        "ja": "出力トークン",
+        "en": "output tokens",
+        "ko": "출력 토큰"
+      },
+      "calls": {
+        "zh-Hans": "句",
+        "zh-Hant": "句",
+        "ja": "文",
+        "en": "sentences",
+        "ko": "문장"
+      }
+    }
+  }
+}

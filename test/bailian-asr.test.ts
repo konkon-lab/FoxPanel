@@ -2,8 +2,8 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AsrStream } from '../components/_bailian/asr.ts';
-import asrPlugin from '../components/asr-bailian/src/main.ts';
+import { AsrStream } from '../components/bailian/shared/asr.ts';
+import asrPlugin from '../components/bailian/asr/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
@@ -216,7 +216,7 @@ const EXPOSED = { aliyun: { apiKey: 'sk-test', domain: '' } };
 const EMPTY = { seq: 0, session: 0, text: '', final: false, failed: 0 };
 
 test('百炼识别服务的清单：提供 recognizer，由语音输入选用；设置只有模型和识别语言，识别语言的三项各有五种语言的说明；没有媒体页部分，装上时关着', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'asr-bailian', 'component.json'), 'utf8'));
+  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', 'asr', 'component.json'), 'utf8'));
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
