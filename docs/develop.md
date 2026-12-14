@@ -325,7 +325,7 @@ npm publish release\components\foxpanel-pack-somecloud-1.0.0.tgz
 
 - 组合包只能打成 npm 包，不能打成 zip、也不能用 zip 安装。
 - 包名默认是 `foxpanel-pack-<文件夹名的小写>`，想用别的(比如 `@me/foxpanel-pack-somecloud`)在根目录的 `package.json` 里写 `name`；各组件的主进程代码要用的 npm 依赖也写在这一份的 `dependencies` 里。子文件夹里不用放 `package.json`。
-- 用户安装时，包里任何一个组件不合格、或 id 和用户已经装着的组件(别的 npm 包的、zip 装的)重复，整个包装不上。组件已经单独发布过、要合进组合包时，用户得先卸掉原来的包。
+- 用户安装时，包里任何一个组件不合格、或 id 和用户已经装着的组件(别的 npm 包的、zip 装的)重复，整个包装不上。组合包里的组件另有单独发布的组件包时，用户需先卸载那个组件包。
 
 - `id` 用「作者.名字」，以后升级保持不变；改了内容要提高 `version`，同 id 再装一次就是升级。
 - 写上 `license`，附 `LICENSE` 文件。
