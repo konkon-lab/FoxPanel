@@ -139,7 +139,7 @@ export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; err
 
 const ID = /^[a-z0-9-]+\.[a-z0-9-]+$/;
 export const isComponentId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
-const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+export const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const CURRENCY = /^[A-Z]{3}$/;   // 币种代码
 // 清单里写组件包内相对路径的字段
 const PATH_KEYS = ['page', 'media', 'window', 'main', 'icon', 'data', 'skin'] as const;
