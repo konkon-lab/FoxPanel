@@ -37,26 +37,30 @@ export function readMarket(v: unknown): MarketSettings {
   return { registry, scripts: o['scripts'] === true };
 }
 
-// 预装列表 preinstalled.json：顶层是组件 id 或 { group, ids } 分组；
-// ids 是全部预装组件(按默认顺序)，groups 是首次启动时的分组
-export function readPreinstalled(dir: string): { ids: string[]; groups: ComponentGroup[] } {
+// 预装列表 preinstalled.json：顶层是组件 id、{ group, ids } 分组，或 { replaces }(组合包的包名 → 它取代的包的包名)；
+// ids 是全部预装组件(按默认顺序)，groups 是首次启动时的分组，replaces 是各项 replaces 合在一起
+export function readPreinstalled(dir: string): { ids: string[]; groups: ComponentGroup[]; replaces: Record<string, string[]> } {
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(path.join(dir, 'preinstalled.json'), 'utf8'));
   } catch {
-    return { ids: [], groups: [] };
+    return { ids: [], groups: [], replaces: {} };
   }
   const ids: string[] = [];
   const groups: unknown[] = [];
+  const replaces: Record<string, string[]> = {};
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((i): i is string => typeof i === 'string') : []);
   for (const x of Array.isArray(raw) ? raw : []) {
     if (typeof x === 'string') ids.push(x);
-    else if (isObject(x)) {
-      const members = Array.isArray(x['ids']) ? x['ids'].filter((i): i is string => typeof i === 'string') : [];
+    else if (isObject(x) && isObject(x['replaces'])) {
+      for (const [pack, names] of Object.entries(x['replaces'])) replaces[pack] = strings(names);
+    } else if (isObject(x)) {
+      const members = strings(x['ids']);
       ids.push(...members);
       groups.push({ id: x['group'], name: x['group'], ids: members });
     }
   }
-  return { ids, groups: readGroups(groups) };
+  return { ids, groups: readGroups(groups), replaces };
 }
 
 // 自建分组：id 不重复、名字不空，一个组件只在一个分组里

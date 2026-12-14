@@ -60,13 +60,22 @@ function setup(extra: string[] = []): { root: string; pre: string; store: Compon
   return { root, pre, store, logs };
 }
 
-test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组照写的顺序，id 不合格的分组不要', () => {
+test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组照写的顺序，id 不合格的分组不要；replaces 一项不算分组', () => {
   const { root, pre, store } = setup();
   fs.mkdirSync(pre, { recursive: true });
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['yanuo.b', 'yanuo.a']));
   assert.deepEqual(store.preinstalledIds(), ['yanuo.b', 'yanuo.a']);
+  assert.deepEqual(store.preinstalledReplaces(), {});
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.b'] }, 'yanuo.a', { group: 'BAD!', ids: [] }]));
-  assert.deepEqual(readPreinstalled(pre), { ids: ['yanuo.b', 'yanuo.a'], groups: [{ id: 'basic', name: 'basic', ids: ['yanuo.b'] }] });
+  assert.deepEqual(readPreinstalled(pre), { ids: ['yanuo.b', 'yanuo.a'], groups: [{ id: 'basic', name: 'basic', ids: ['yanuo.b'] }], replaces: {} });
+  fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([
+    { group: 'basic', ids: ['yanuo.b'] }, { replaces: { 'foxpanel-pack-x': ['foxpanel-component-a', 5, 'foxpanel-component-b'], 'foxpanel-pack-y': 'no' }, ids: ['yanuo.none'] },
+  ]));
+  assert.deepEqual(readPreinstalled(pre), {
+    ids: ['yanuo.b'], groups: [{ id: 'basic', name: 'basic', ids: ['yanuo.b'] }],
+    replaces: { 'foxpanel-pack-x': ['foxpanel-component-a', 'foxpanel-component-b'], 'foxpanel-pack-y': [] },
+  });
+  assert.deepEqual(store.preinstalledReplaces(), readPreinstalled(pre).replaces);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

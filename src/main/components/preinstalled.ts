@@ -4,6 +4,8 @@
 // preinstalled-versions.json 记着每个包上次是按哪个版本装的：没记过的是新的预装包，装上；记着的只在程序带的版本比记的新时更新；
 // 用户卸掉的、自己换过版本的不动。
 // 装上一个组合包时，组件项目里别的包提供了它里面的组件的，那些包拿掉(组件的设置和数据都不动)。
+// 预装列表的 replaces 写着组合包取代哪些包：那些包都记着、依赖清单里一个都没有(用户都卸掉了)时，组合包不装、只记版本；
+// 处理过组合包之后，它取代的包的记录都删掉。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +23,7 @@ export interface PreinstalledDeps {
   bundled: string;                 // 程序带的预装组件所在的目录(每个预装组件一个文件夹，文件夹名是组件 id)
   packs?: string;                  // 程序带的组合包所在的目录(每个包一个文件夹)
   ids: readonly string[];          // 预装组件的 id，按默认顺序
+  replaces?: Readonly<Record<string, readonly string[]>>;   // 组合包的包名 → 它取代的包的包名(预装列表的 replaces)
   dir: string;                     // 组件项目(数据文件夹的 components/)
   log: Log;
 }
@@ -113,11 +116,15 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
     if (!fresh && compareVersions(unit.version, recorded) <= 0) continue;
     const listed = Object.hasOwn(wanted, unit.name);
     const cur = readPackage(dest);
+    const replaced = unit.pack ? deps.replaces?.[unit.name] ?? [] : [];
+    // 没记过的组合包，它取代的包都记着、依赖清单里一个都没有：那些包是用户卸掉的，组合包按用户卸掉的算
+    const removed = fresh && !listed && replaced.length > 0
+      && replaced.every(name => Object.hasOwn(record, name)) && !replaced.some(name => Object.hasOwn(wanted, name));
     try {
       // 组件目录里同 id 的文件夹删掉：预装组件只以包的形式装着，留着它，卸掉包之后它会被当成还装着的组件
-      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
+      if (fresh && !removed) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
       // 记着、而依赖清单里没有的是用户卸掉的，不装回来；装着的版本不比程序带的旧时不动
-      const keep = (!fresh && !listed) || (listed && cur !== null && compareVersions(unit.version, cur.version) <= 0);
+      const keep = removed || (!fresh && !listed) || (listed && cur !== null && compareVersions(unit.version, cur.version) <= 0);
       if (!keep) {
         // 组合包里的组件在组件项目里由别的包提供着时，那些包从 node_modules 和依赖清单里拿掉
         for (const other of unit.pack ? Object.keys(wanted) : []) {
@@ -139,6 +146,8 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
       continue;
     }
     record[unit.name] = unit.version;
+    // 组合包取代的包的记录由组合包这一条接替
+    for (const name of replaced) delete record[name];
     changed = true;
   }
   // 依赖清单只写 dependencies：项目名等别的字段由 Yarn.prepare 写(组件管理启动时紧接着调)

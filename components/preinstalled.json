@@ -54,5 +54,19 @@
     "yanuo.window-deps",
     "yanuo.window-logs",
     "yanuo.window-settings"
-  ] }
+  ] },
+  { "replaces": {
+    "@konkon-lab/foxpanel-pack-bailian": [
+      "@konkon-lab/foxpanel-component-aliyun",
+      "@konkon-lab/foxpanel-component-tts-bailian",
+      "@konkon-lab/foxpanel-component-asr-bailian",
+      "@konkon-lab/foxpanel-component-mt-bailian"
+    ],
+    "@konkon-lab/foxpanel-pack-deepseek": [
+      "@konkon-lab/foxpanel-component-deepseek",
+      "@konkon-lab/foxpanel-component-tts-deepseek",
+      "@konkon-lab/foxpanel-component-asr-deepseek",
+      "@konkon-lab/foxpanel-component-mt-deepseek"
+    ]
+  } }
 ]

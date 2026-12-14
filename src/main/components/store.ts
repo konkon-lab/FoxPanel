@@ -162,6 +162,7 @@ export class ComponentStore {
   private packList: PackInfo[] = [];
   // 组件 id → 组件目录里提供它的来源：npm 包名，文件夹(zip 装的)是空串；被别的来源盖住的也记着
   private held = new Map<string, string[]>();
+  private npmPacks = new Set<string>();   // 组件项目里是组合包的 npm 包的包名
   private staged: { root: string; manifest: Manifest } | null = null;
 
   constructor(deps: ComponentStoreDeps) {
@@ -201,6 +202,22 @@ export class ComponentStore {
   // ids 里已经由组件目录里的文件夹(zip 装的)或 npm 包 except 以外的包提供的
   taken(ids: readonly string[], except: string): string[] {
     return ids.filter(id => this.held.get(id)?.some(source => source !== except));
+  }
+
+  // ids 里已经由 npm 包 except 以外的 npm 组合包提供的
+  packed(ids: readonly string[], except: string): string[] {
+    return ids.filter(id => this.packOf(id, except) !== undefined);
+  }
+
+  // 提供组件 id 的 npm 组合包(except 以外的)的包名；没有时为 undefined
+  private packOf(id: string, except = ''): string | undefined {
+    return this.held.get(id)?.find(source => source !== except && this.npmPacks.has(source));
+  }
+
+  // 组件 id 由装着的 npm 组合包提供时抛出异常：这样的组件不能再以 zip 装一份
+  private refusePacked(id: string): void {
+    const pack = this.packOf(id);
+    if (pack !== undefined) throw new Error(`${id} 属于已安装的组合包 ${pack}，不能以 zip 安装；需先卸载该组合包`);
   }
 
   // 文件夹是组合包(根目录有 pack.json)
@@ -286,12 +303,18 @@ export class ComponentStore {
     return readPreinstalled(this.deps.preinstalled).ids;
   }
 
+  // 预装的组合包各取代哪些包：组合包的包名 → 包名
+  preinstalledReplaces(): Record<string, string[]> {
+    return readPreinstalled(this.deps.preinstalled).replaces;
+  }
+
   // 扫描组件目录、预装的构建产物(从源码运行时)、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。
   // 同一个 id 后读到的盖住先读到的，只有构建产物不被 npm 包盖住。不合格的组合包里的组件一个都不加载
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
     const byId = new Map<string, Installed>();
     const bad: BrokenComponent[] = [];
     const held = new Map<string, string[]>();
+    const npmPacks = new Set<string>();
     const packs: { name: string; pack: NonNullable<PackageContent['pack']>; items: Installed[] }[] = [];
     // 一个包文件夹里读到的组件放进表里；name 是组合包的标识，mark 是这个来源的标记
     const put = (content: PackageContent, name: string, mark: Pick<Installed, 'npm' | 'workspace'>): void => {
@@ -338,6 +361,7 @@ export class ComponentStore {
         continue;
       }
       for (const item of r.items) held.set(item.manifest.id, [...held.get(item.manifest.id) ?? [], pkg]);
+      if (r.pack) npmPacks.add(pkg);
       put(r, pkg, { npm: pkg });
     }
     for (const dir of devDirs) {
@@ -368,6 +392,7 @@ export class ComponentStore {
     this.byId = byId;
     this.bad = bad;
     this.held = held;
+    this.npmPacks = npmPacks;
     this.packList = [...infos.values()];
   }
 
@@ -710,7 +735,8 @@ export class ComponentStore {
     return c ? insideDir(c.dir, rel) : null;
   }
 
-  // 解开一个 .zip 并检查，等确认后再安装；component.json 可以在最外层或唯一的子文件夹里。组合包不能这样装
+  // 解开一个 .zip 并检查，等确认后再安装；component.json 可以在最外层或唯一的子文件夹里。
+  // 组合包不能这样装；id 属于装着的 npm 组合包的组件也不能
   stage(zip: string): ComponentPreview {
     this.discard();
     const tmp = path.join(this.deps.dir, STAGING);
@@ -728,6 +754,7 @@ export class ComponentStore {
       const r = ComponentStore.load(root, false);
       if (!r.ok) throw new Error(r.errors.join('；'));
       const m = r.item.manifest;
+      this.refusePacked(m.id);
       for (const [k, p] of [['page', m.page], ['media', m.media], ['panel.page', m.panel?.page], ['window', m.window], ['main', m.main], ['icon', m.icon], ['skin', m.skin]] as const) {
         if (p !== undefined && !fs.existsSync(path.join(root, p))) throw new Error(`${k} 指向的 ${p} 不在包里`);
       }
@@ -750,11 +777,12 @@ export class ComponentStore {
     fs.rmSync(path.join(this.deps.dir, STAGING), { recursive: true, force: true });
   }
 
-  // 装上选好的组件：同 id 的旧版本先删掉；返回装上的清单
+  // 装上选好的组件：同 id 的旧版本先删掉；返回装上的清单。id 属于装着的 npm 组合包时不装
   install(): Manifest {
     const s = this.staged;
     if (!s) throw new Error('没有选好的组件');
     try {
+      this.refusePacked(s.manifest.id);
       const dest = path.join(this.deps.dir, s.manifest.id);
       fs.rmSync(dest, { recursive: true, force: true });
       fs.cpSync(s.root, dest, { recursive: true });

@@ -1,7 +1,7 @@
 <!-- 市场页：标题行(刷新)；左栏按类别(各种形式和组合包)、状态(未安装 / 已安装 / 可更新)、纯数据筛选，带数量；右边搜索、排序和卡片
      (名字和已安装 / 可更新标记、作者、版本、更新时间、简介、类别、纯数据、月下载量；按钮是安装、更新或打开)。
      组合包一张卡片：包名、包的简介、成员表(组件名和形式，主组件标出来)、「组合包 · N 个组件」。
-     装之前弹确认框(许可证、发布者、替换的版本、组合包的各组件、带程序的提醒、宿主版本不合或成员和已装组件重复时装不上) -->
+     装之前弹确认框(许可证、发布者、替换的版本、组合包的各组件、带程序的提醒、宿主版本不合、包里的组件和已装组件重复时装不上) -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NModal, NSelect } from 'naive-ui';
@@ -124,8 +124,13 @@ const members = computed(() => {
   return pack ? membersOf(pack, { rows: store.comps.rows, packs: store.comps.packs, locale: locale.value }) : [];
 });
 const codeMembers = computed(() => members.value.filter(m => m.code).length);
-// 组合包里和已装组件重复的成员：有的话装不上
-const conflicts = computed(() => (confirming.value ? conflictsOf(confirming.value.item.name, members.value.map(m => m.id), store.comps.rows) : []));
+// 包里和已装组件重复的组件(组合包的成员；单组件包是属于别的组合包的同 id 组件)：有的话装不上
+const conflicts = computed(() => {
+  const c = confirming.value;
+  if (!c) return [];
+  if (c.pkg.pack) return conflictsOf(c.item.name, members.value.map(m => m.id), store.comps.rows, true);
+  return c.pkg.component ? conflictsOf(c.item.name, [c.pkg.component.id], store.comps.rows, false) : [];
+});
 // 这个版本的内容不合格：单组件包没有合格的摘要；组合包的包名下没有合格的组合包摘要
 const invalid = computed(() => {
   const c = confirming.value;
@@ -241,7 +246,7 @@ async function install(): Promise<void> {
           </ul>
         </template>
         <p v-if="invalid" class="warn">{{ t(confirming.item.pack ? 'mk.packBroken' : 'mk.notComponent') }}</p>
-        <p v-else-if="conflicts.length" class="warn">{{ t('mk.packConflict', { list: conflicts.map(r => `${listedName(r)} [${r.id}]`).join(t('mk.comma')) }) }}</p>
+        <p v-else-if="conflicts.length" class="warn">{{ t(confirming.pkg.pack ? 'mk.packConflict' : 'mk.inPack', { list: conflicts.map(r => `${listedName(r)} [${r.id}]`).join(t('mk.comma')) }) }}</p>
         <p v-else-if="!confirming.pkg.compatible" class="warn">{{ t('mk.incompatible', { range: confirming.pkg.sdk ?? '' }) }}</p>
         <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>

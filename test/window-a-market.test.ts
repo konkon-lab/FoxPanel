@@ -93,14 +93,24 @@ test('市场的类别：组合包算「组合包」，也算它含的各种形�
   assert.deepEqual(cards.filter(c => found(c, 'pack-mixed')).map(c => c.name), ['混合']);
 });
 
+test('安装确认：单组件包的 id 属于从 npm 装的别的组合包时列出来；本地装的、别的单组件包、开发文件夹里的组合包、同一个包换版本不算', () => {
+  const one = 'foxpanel-component-one';
+  assert.deepEqual(conflictsOf(one, ['v.tts'], packRows('1.1.0'), false).map(r => r.id), ['v.tts']);
+  assert.deepEqual(conflictsOf(one, ['v.none'], packRows('1.1.0'), false), []);
+  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts')], false), []);
+  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts', { npm: 'foxpanel-component-old-tts' })], false), []);
+  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts', { npm: one })], false), []);
+  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts', { dev: true, pack: 'dev-pack' })], false), []);
+});
+
 test('安装确认：组合包的成员和已装的别的来源的组件重复时列出来；同一个包换版本、开发文件夹不算', () => {
   const ids = INFO.ids;
-  assert.deepEqual(conflictsOf(PACK.name, ids, packRows('1.1.0')), []);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.tts', { npm: 'foxpanel-component-old-tts' }), row('other')]).map(r => r.id), ['v.tts']);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr')]).map(r => r.id), ['v.asr']);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr', { dev: true })]), []);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr', { pack: PACK.name })]), []);
-  assert.deepEqual(conflictsOf(PACK.name, [], [row('v.asr')]), []);
+  assert.deepEqual(conflictsOf(PACK.name, ids, packRows('1.1.0'), true), []);
+  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.tts', { npm: 'foxpanel-component-old-tts' }), row('other')], true).map(r => r.id), ['v.tts']);
+  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr')], true).map(r => r.id), ['v.asr']);
+  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr', { dev: true })], true), []);
+  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr', { pack: PACK.name })], true), []);
+  assert.deepEqual(conflictsOf(PACK.name, [], [row('v.asr')], true), []);
 
   assert.equal(replacedVersion(PACK, packRows('1.1.0')), '1.1.0');
   assert.equal(replacedVersion(PACK, [row('v.main')]), null);

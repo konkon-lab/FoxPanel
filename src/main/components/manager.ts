@@ -114,7 +114,7 @@ export class ComponentManager {
     // 这次新装上的预装组件；从源码运行时不装
     const installed = this.deps.workspace ? [] : installPreinstalled({
       bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
-      ids, dir: path.join(this.deps.userData, 'components'), log: this.deps.log,
+      ids, replaces: this.store.preinstalledReplaces(), dir: path.join(this.deps.userData, 'components'), log: this.deps.log,
     });
     this.yarn.prepare();
     this.rescan();
@@ -162,11 +162,22 @@ export class ComponentManager {
     return { rows, packs: [...this.store.packs], broken: [...this.store.broken], devMode: s.devMode, host: host.status };
   }
 
-  // 重新扫描(开发文件夹只在开发者模式下读)，重新监视
+  // 重新扫描，规整设置，重新监视
   private rescan(): void {
+    const sole = this.store.sole(this.deps.get());
+    this.read();
+    this.adopt(sole);
+  }
+
+  // 读磁盘上的组件(开发文件夹只在开发者模式下读)；不动设置
+  private read(): void {
     const s = this.deps.get();
-    const sole = this.store.sole(s);
     this.store.scan(s.devMode ? s.dev : [], this.yarn.dependencies());
+  }
+
+  // 按读到的组件规整设置并保存，重新监视开发文件夹；sole 是读之前各个键下唯一的候选(见 ComponentStore.sole)
+  private adopt(sole: ReadonlyMap<string, string>): void {
+    const s = this.deps.get();
     // 装上了同名的提供者：原来唯一的那个记成选用的
     const kept = this.store.kept(sole, s);
     // 分组里组合包的组件跟着领头的那个
@@ -324,8 +335,9 @@ export class ComponentManager {
     return path.join(this.deps.userData, 'components', 'node_modules', ...name.split('/'));
   }
 
-  // 装之前按仓库里的包信息检查；装完用包里的清单再校验，不合格就把整个包卸掉。
-  // 组合包里的组件已经由别的 npm 包或组件目录里的文件夹提供着时不装；换版本后包里没有了的组件按卸载清理
+  // 装之前按仓库里的包信息检查；装完用包里的清单再校验，不合格就把整个包卸掉，设置和装之前一样。
+  // 组合包里的组件已经由别的 npm 包或组件目录里的文件夹提供着时不装，组件包的组件已经由 npm 组合包提供着时也不装；
+  // 换版本后包里没有了的组件按卸载清理
   private async npmAdd(name: string, version: string): Promise<void> {
     const info = await this.market.info(name, version);
     const wants = (info.pack ? info.pack.components : info.component ? [info.component] : []).map(c => c.id);
@@ -333,25 +345,30 @@ export class ComponentManager {
     if (!info.compatible) throw new Error(`${name}@${info.version} 要的宿主版本是 ${info.sdk ?? ''}，这个程序是 ${this.deps.version}`);
     if (info.readyAt !== undefined) throw new Error(`${name}@${info.version} 发布不满一天，${info.readyAt ? new Date(info.readyAt).toLocaleString() : '过一天'} 后才能装`);
     const duplicate = (ids: readonly string[]): string => `${name}@${info.version} 里的 ${ids.join('、')} 和已安装的组件重复`;
-    const taken = info.pack ? this.store.taken(wants, name) : [];
+    const taken = info.pack ? this.store.taken(wants, name) : this.store.packed(wants, name);
     if (taken.length) throw new Error(duplicate(taken));
     const known = new Set(this.store.all.map(c => c.manifest.id));
     const before = info.pack ? this.store.all.filter(c => c.npm === name).map(c => c.manifest.id) : [];
+    const sole = this.store.sole(this.deps.get());
     await this.onDisk(() => this.yarn.run(['add', `${name}@${info.version}`]));
-    this.rescan();
+    // 校验通过之前只读磁盘：设置在校验通过之后才按装上的组件规整
+    this.read();
     // 安装校验读包本身；运行中的同 id 组件可能来自构建产物或开发文件夹
     const loaded = ComponentStore.loadPackage(this.packageDir(name), false);
     const got = loaded.ok ? loaded.items.map(c => c.manifest.id) : [];
-    const again = loaded.ok && loaded.pack ? this.store.taken(got, name) : [];
+    const again = !loaded.ok ? [] : loaded.pack ? this.store.taken(got, name) : this.store.packed(got, name);
     const problem = !loaded.ok ? `包里的${info.pack ? '内容' : ' component.json '}不合格：${loaded.errors.join('；')}`
       : (loaded.pack !== null) !== (info.pack !== undefined) ? `${name} 的包名和包里的内容对不上：只有组合包(foxpanel-pack-)带 pack.json`
         : got.length !== wants.length || got.some(id => !wants.includes(id)) ? `包里组件的 id ${got.join('、')} 和 package.json 写的 ${wants.join('、')} 不一致`
           : again.length ? duplicate(again) : '';
     if (!loaded.ok || problem) {
       await this.yarn.drop(name).catch(() => undefined);
-      this.refresh();
+      this.read();
+      this.adopt(sole);
+      this.publish();
       throw new Error(problem);
     }
+    this.adopt(sole);
     this.deps.log(`installed ${name}@${info.version}`, 'info', info.component?.id);
     this.settle(loaded.items.map(c => c.manifest), id => !known.has(id), before.filter(id => !this.store.get(id)));
   }

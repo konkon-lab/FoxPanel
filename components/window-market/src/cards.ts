@@ -1,5 +1,5 @@
 // 市场页卡片的数据(纯函数)：一个包算成一张卡片(显示名、简介、类别、成员表、状态、「打开」去哪)，
-// 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的成员。
+// 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的组件。
 
 import { textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo } from '@konkon-lab/foxpanel-sdk';
@@ -129,9 +129,15 @@ export function shownBy(c: Card, f: Filter): boolean {
   return (!f.category || categoriesOf(c).includes(f.category)) && (!f.state || c.state === f.state) && (!f.dataOnly || c.dataOnly);
 }
 
-// 装组合包 name 时和已装组件重复的成员：同 id 的组件由别的 npm 包提供，或是本地装的(不是开发文件夹、不属于同名的组合包)
-export function conflictsOf(name: string, ids: readonly string[], rows: readonly ComponentRow[]): ComponentRow[] {
-  return rows.filter(r => ids.includes(r.id) && (r.npm !== undefined ? r.npm !== name : !r.dev && r.pack !== name));
+// 装包 name 时和已装组件重复的组件(ids 是包里各组件的 id)。
+// 组合包(pack 为真)：同 id 的组件由别的 npm 包提供，或是本地装的(不是开发文件夹、不属于同名的组合包)；
+// 单组件包：同 id 的组件属于从 npm 装的别的组合包
+export function conflictsOf(name: string, ids: readonly string[], rows: readonly ComponentRow[], pack: boolean): ComponentRow[] {
+  return rows.filter(r => {
+    if (!ids.includes(r.id)) return false;
+    if (!pack) return r.pack !== undefined && r.npm !== undefined && r.npm !== name;
+    return r.npm !== undefined ? r.npm !== name : !r.dev && r.pack !== name;
+  });
 }
 
 // 这个包已装的版本(确认框里「替换已装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件；没有时为 null
