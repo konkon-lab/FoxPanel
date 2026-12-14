@@ -284,6 +284,49 @@ npm publish release\components\foxpanel-component-me-hello-1.0.0.tgz
 - 用户那边默认不执行安装脚本(`postinstall` 等)，要编译原生模块的依赖装不上；用自带预编译文件的库(比如 koffi)。
 - 发布后几分钟内出现在主窗口的「市场」里，但发布满一天的版本才能装(确认框里写着什么时候之后能装，见 [组件市场](market.md))；装上、更新、卸载在市场页和依赖管理页。
 
+### 几个组件一起发布：组合包
+
+几个组件总是一起用时(比如一家云服务的密钥、合成服务、翻译服务)，放进一个组合包：用户装一次、更新一次，包里的每个组件仍然各有自己的开关和设置。
+
+```
+D:\my-components\somecloud\
+├─ pack.json
+├─ package.json     可选：包名、依赖
+├─ LICENSE
+├─ account\         component.json(只有设置的服务组件，放密钥)
+├─ tts\             component.json、main.js
+├─ mt\              component.json、main.js
+└─ shared\          几个组件共用的源码，不进包
+```
+
+```json
+{
+  "name": "Some Cloud",
+  "version": "1.0.0",
+  "author": "me",
+  "license": "MIT",
+  "components": ["account", "tts", "mt"],
+  "main": "account"
+}
+```
+
+- 每个子文件夹是一个普通的组件，写法和前面四个例子一样，各有自己的 id；`component.json` 的 `version` 都写成和 `pack.json` 一样的，升级时一起改。
+- `main` 是主组件所在的子文件夹：组件页里这个包的标题行就是它，别的组件列在它下面，显示各自清单的 `name`——写成它在包里是什么(「语音合成」「翻译」)即可。别的组件选用子组件的下拉里显示主组件的名字。不写 `main` 时标题行是包的 `name`，组件平级列出。
+- 主组件和子组件之间的关系仍写在清单里：子组件要用主组件的密钥，照上面说的 `provides` / `requires` 加 `expose` 写。停用主组件不会连带停用子组件，子组件这时显示缺必需的服务。
+- 各组件构建好的文件只引用自己子文件夹里的东西；共用的源码(上面的 `shared\`)在构建时打进各自的入口。`pack.json` 的 `components` 没列的文件夹不进包。
+- 组合包里不能再放组合包。`pack.json` 的全部字段见 [组件格式](components.md#组合包的-packjson)。
+
+调试：开发者模式下「从文件夹加载」选包的根目录(有 `pack.json` 的那一层)，包里的组件一起加载；移除时也是整个包一起。
+
+```bash
+npm run pack:component -- --npm D:\my-components\somecloud
+npm publish release\components\foxpanel-pack-somecloud-1.0.0.tgz
+```
+
+- 组合包只能打成 npm 包，不能打成 zip、也不能用 zip 安装。
+- 包名默认是 `foxpanel-pack-<文件夹名的小写>`，想用别的(比如 `@me/foxpanel-pack-somecloud`)在根目录的 `package.json` 里写 `name`；各组件的主进程代码要用的 npm 依赖也写在这一份的 `dependencies` 里。子文件夹里不用放 `package.json`。
+- 用户安装时，包里任何一个组件不合格、或 id 和用户已经装着的组件(别的 npm 包的、zip 装的)重复，整个包装不上。组件已经单独发布过、要合进组合包时，用户得先卸掉原来的包。
+
 - `id` 用「作者.名字」，以后升级保持不变；改了内容要提高 `version`，同 id 再装一次就是升级。
 - 写上 `license`，附 `LICENSE` 文件。
 - 带代码(有 `panel`、`page`、`media`、`window` 或 `main` 入口，或包里带 `.lua`)的组件，安装时会提示能运行任意程序。要先填 key 才能用的组件写 `"enabled": false`，装上时先关着。

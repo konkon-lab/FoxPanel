@@ -12,7 +12,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 └─ LICENSE
 ```
 
-`component.json` 也可以放在 zip 里唯一的子文件夹中(直接压缩一个文件夹的情况)。`npm run pack:component <文件夹>` 先校验清单再打成 `release/components/<id>.zip`。
+`component.json` 也可以放在 zip 里唯一的子文件夹中(直接压缩一个文件夹的情况)。`npm run pack:component <文件夹>` 先校验清单再打成 `release/components/<id>.zip`。几个组件一起发布的组合包见 [组合包的 pack.json](#组合包的-packjson)。
 
 开发时在主窗口 设置 → 常规 打开「开发者模式」，再到 组件 页的「安装组件」菜单里用「从文件夹加载」选组件文件夹；清单、布局 JSON、面板和页面的入口文件、皮肤 css、主进程入口保存后自动生效，主窗口入口要手动重载(见 [写一个组件](develop.md))。
 
@@ -361,9 +361,47 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - 面板页面里用输入状态的组件(候选栏、输入框、侧栏页、侧栏按钮、带 `page` 的布局)在清单写 `requires: ["keyboard"]`，在插件写 `inject: ['kb']`。
 - 要播放音频、打开麦克风的组件再写一个 `media` 入口：它跑在**媒体页面**(隐藏窗口，没有插槽)，和自己的 `main` 部分用 `ctx.bus` 通信。
 
+## 组合包的 pack.json
+
+几个组件可以放在一个组合包里一起发布：整个包一起安装、更新、卸载，包里的每个组件照常单独开关和设置。组合包只能是 npm 包(包名 `foxpanel-pack-<名字>`，见 [组件市场](market.md#组合包))，不能装成 zip。包的根目录有 `pack.json`，每个组件在一个子文件夹里：
+
+```json
+{
+  "name": { "zh-Hans": "某某云", "en": "Some Cloud" },
+  "description": "某某云的合成服务和翻译服务，共用一个密钥",
+  "version": "1.0.0",
+  "author": "me",
+  "license": "MIT",
+  "components": ["account", "tts", "mt"],
+  "main": "account"
+}
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `name` | 是 | 包的名字，字符串或按界面语言的对象 |
+| `description` | | 包的简介，写法同 `name` |
+| `version` | 是 | `x.y.z`；包里每个组件的 `component.json` 要写同一个 `version` |
+| `author` `license` | | 非空字符串 |
+| `components` | 是 | 各组件所在的子文件夹名，不能为空，顺序是界面上显示的顺序。每项是一段文件夹名(字母或数字开头，后面可以有字母、数字、`.`、`_`、`-`)，不分大小写地不重复 |
+| `main` | | 主组件所在的子文件夹名，要是 `components` 里的一项 |
+
+最外层不认识的字段报错。包里的规则(`src/shared/pack.ts`)：
+
+- 每个子文件夹是一个普通的组件，`component.json` 的写法和单独发布时一样；各组件的 id 互不重复。
+- 组合包不能嵌套：子文件夹里不能再有 `pack.json`。
+- `pack.json` 或任何一个组件不合格时整个包不合格，一个组件都不加载。
+
+`main` 决定包在组件页里的样子(见 [主窗口](main-window.md#组合包))：
+
+- 写了 `main`：包的标题行就是主组件(它的名字、状态和开关)，其余组件作为子组件列在下面，显示各自清单里的 `name`。别的组件的设置里选用子组件时，下拉里显示的是主组件的名字。子组件的 `name` 写它在这个包里是什么(如「语音合成」「翻译」)，不用带上包名。
+- 没写 `main`：标题行是包的 `name`，包里的组件平级列在下面。
+
+主组件和子组件之间没有额外的关系：停用主组件不会停用子组件，子组件要主组件提供的服务时照常在清单 `requires` 里写。
+
 ## 存放位置
 
-- 组件：预装组件和从市场装的在 `%APPDATA%\FoxPanel\components\node_modules\<包名>\`(见 [组件市场](market.md))；zip 装的在 `components\<id>\`
+- 组件：预装组件和从市场装的在 `%APPDATA%\FoxPanel\components\node_modules\<包名>\`(组合包里的组件在包文件夹的子文件夹里，见 [组件市场](market.md))；zip 装的在 `components\<id>\`
 - 设置：`%APPDATA%\FoxPanel\config.json`(读不了、不是 JSON 或内容不是对象时按默认设置启动，原文件另存一份 `config.json.bad`)；secret：`secrets.json`(加密)
 - 面板页面自己存的东西(localStorage、IndexedDB)：每块面板一个源，互不相通；要跟组件走的数据放 `ctx.storage`
 - 语言的 rime 文件：`%APPDATA%\FoxPanel\rime\data\`

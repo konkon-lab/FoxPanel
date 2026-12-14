@@ -6,18 +6,21 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 
 | 文件 | 作用 |
 |---|---|
-| `src/shared/market.ts` | 包名、关键词、`package.json` 的 `foxpanel` 字段 |
+| `src/shared/market.ts` | 组件包和组合包的包名、关键词、`package.json` 的 `foxpanel` 字段 |
+| `src/shared/pack.ts` | 组合包的 `pack.json`、包里各组件的检查 |
 | `src/shared/version.ts` | 版本号比较、版本范围检查 |
 | `src/main/components/market.ts` | 读 npm 的搜索结果和包信息 |
 | `src/main/components/yarn.ts` | 写组件项目的文件，排队跑 yarn，失败时还原 |
 | `src/yarn-host/main.ts` | 在 utilityProcess 里跑 `yarn.cjs` 的入口(构建成 `dist/yarn-host.cjs`) |
 | `src/main/components/manager.ts` | npm 操作的 IPC、装之前的检查、装之后的校验 |
-| `src/main/components/store.ts` | 扫描 `node_modules` 里的组件 |
+| `src/main/components/store.ts` | 扫描 `node_modules` 里的组件包和组合包 |
 | `components/window-market` | 市场页、组件来源和安装脚本两项设置 |
 | `components/window-packages` | 依赖管理页(换版本、全部更新) |
 | `vendor/yarn/yarn.cjs` | Yarn 4.18.1 单文件，许可证在同一目录 |
 
 ## 包的格式
+
+npm 包有两种：组件包带一个组件，组合包带几个组件(见下面「组合包」)。
 
 一个组件包就是一个 npm 包，根目录有 `component.json`(格式见 [组件格式](components.md))和它指向的文件。
 
@@ -66,6 +69,47 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 
 `private`、`devDependencies`、`scripts` 不进包。发布由作者自己 `npm publish <生成的 .tgz>`。
 
+### 组合包
+
+组合包是带几个组件的一个 npm 包：整个包一起安装、换版本、卸载，包里的每个组件各有自己的 id，单独开关和设置。
+
+```
+foxpanel-pack-hello/
+├─ pack.json        包的清单
+├─ package.json
+├─ LICENSE
+├─ account/         一个组件：component.json 和它指向的文件
+├─ tts/
+└─ mt/
+```
+
+| 规则 | 说明 |
+|---|---|
+| 包名 | `foxpanel-pack-<名字>` 或 `@作者/foxpanel-pack-<名字>`，名字的写法同组件包 |
+| `keywords` | 含 `foxpanel-component`，和组件包是同一个关键词 |
+| `pack.json` | 在包的根目录，格式见 [组件格式](components.md#组合包的-packjson)；包名是组合包的而根目录没有 `pack.json`，或包名是组件包的而带着 `pack.json` 时装不上 |
+| 包里的组件 | `pack.json` 的 `components` 列的每个子文件夹是一个普通的组件，根目录有 `component.json`；清单的 `version` 要和 `pack.json` 的一样，各组件的 id 互不重复 |
+| 不能嵌套 | 子文件夹里不能再有 `pack.json` |
+| `version` | 和 `pack.json` 的 `version` 一样 |
+| `peerDependencies` `dependencies` | 同组件包；`dependencies` 是包里各组件的主进程代码共用的 |
+| `foxpanel` | 组合包的摘要，见下表 |
+
+`pack.json` 或任何一个组件不满足上面的规则时整个包不合格，包里的组件一个都不加载(`src/shared/pack.ts` 的 `parsePack`、`packMembers`)。各组件构建后的代码不引用别的子文件夹里的文件，共用的源码在构建时打进各自的入口。
+
+组合包的 `foxpanel` 字段(`parsePackSummary`)：
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `pack.name` | 是 | 包的名字，字符串或按界面语言的对象 |
+| `pack.description` | | 包的简介，写法同上 |
+| `pack.main` | | 主组件的 id，要是 `components` 里的一个 |
+| `components` | 是 | 包里每个组件的摘要(组件包 `foxpanel` 字段的那些键)，顺序同 `pack.json`；不能为空，id 不能重复 |
+
+`npm run pack:component -- --npm <组合包文件夹>` 打成 npm 包(组合包不能打成 zip)：
+
+- 进包的是根目录的文件(`pack.json`、许可证等，`package.json` 除外)和 `pack.json` 列的各子文件夹；子文件夹里的 `src`、`node_modules`、`package.json` 不进包；根目录下别的文件夹(放共用源码的)不进包。
+- 生成的 `package.json` 以根目录那份为底，写法和组件包的一样，不同的是：`name` 没写时是 `foxpanel-pack-<文件夹名的小写>`，`version`、`description`、`author`、`license` 取 `pack.json` 的，`foxpanel` 是组合包的摘要(`scripts/pack-component.ts` 的 `packPackageOf`)。
+
 ## 组件项目
 
 数据文件夹的 `components/` 同时是一个 yarn 项目：
@@ -76,12 +120,12 @@ components/
 ├─ .yarnrc.yml      yarn 的配置
 ├─ yarn.lock
 ├─ .yarn/           yarn 的缓存(cache/)和全局文件夹(global/)
-├─ node_modules/    组件包(预装组件、从市场装的)和它们的依赖
-├─ preinstalled-versions.json    每个预装组件上次是按哪个版本装的
+├─ node_modules/    组件包和组合包(预装组件、从市场装的)和它们的依赖
+├─ preinstalled-versions.json    每个预装的包上次是按哪个版本装的
 └─ a.clock/ …       zip 装的组件(每个一个文件夹)
 ```
 
-- `package.json` 的 `dependencies` 就是装着的组件包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。
+- `package.json` 的 `dependencies` 就是装着的组件包和组合包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。
 - 程序启动时和每次跑 yarn 之前都重写 `package.json`(只保留 `dependencies`)和 `.yarnrc.yml`，没有 `yarn.lock` 时建一个空的。这几个文件只经界面改。
 
 `.yarnrc.yml` 的内容：
@@ -98,9 +142,9 @@ components/
 | `npmRegistryServer` | 设置里的「组件来源」 | |
 | `unsafeHttpWhitelist` | 仓库的主机名 | 只在仓库是 `http://` 地址时写 |
 
-扫描组件时(`ComponentStore.scan`)，除了 `components/<id>/` 这些文件夹，还按 `dependencies` 里的每个包名读 `node_modules/<包名>/component.json`。同一个 id 有几处时的优先级：开发文件夹 > 源码运行时的有效构建产物 > npm 包 > 组件目录里的文件夹。`.` 开头的文件夹和 `node_modules` 本身不当组件读。
+扫描组件时(`ComponentStore.scan`)，除了 `components/<id>/` 这些文件夹，还按 `dependencies` 里的每个包名读 `node_modules/<包名>/`(`ComponentStore.loadPackage`)：根目录有 `pack.json` 的是组合包，读出包里的全部组件；否则读 `component.json`，是一个组件。不合格的组合包整个记进「无法加载」列表。同一个 id 有几处时的优先级：开发文件夹 > 源码运行时的有效构建产物 > npm 包 > 组件目录里的文件夹。`.` 开头的文件夹和 `node_modules` 本身不当组件读。
 
-npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(读文件、组件进程加载、开关、顺序、分组、设置、密钥)和文件夹组件一样按 id 处理。
+npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包里的组件另带所属的包(`ComponentRow.pack`，包的信息在 `ComponentList.packs`，见 [组件管理](component-manager.md#组合包))；其余的(读文件、组件进程加载、开关、顺序、设置、密钥)和文件夹组件一样按 id 处理。
 
 ## yarn 任务
 
@@ -129,15 +173,19 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 
 装上或换版本(`ComponentManager.npmAdd`)：
 
-1. 包名不合规则的直接拒绝。
+1. 包名不是组件包也不是组合包的直接拒绝。
 2. 从设置里的仓库读这个版本的信息，下面任何一条不满足就报错、不装：`foxpanel` 字段合格；程序版本在 `@konkon-lab/foxpanel-sdk` 的范围里；这个版本发布满一天。
-3. 跑 `yarn add <包名>@<版本>`。
-4. 重新扫描。包里的 `component.json` 不合格，或它的 `id` 和 `foxpanel.id` 不一致时，卸掉这个包并报错。
-5. 组件排到顺序最后。之前没有这个 id 的组件时，皮肤、单选插槽的部件(键盘面板的候选栏、输入框)和清单写了 `"enabled": false` 的先关着。
+3. 组合包：摘要里任何一个组件的 id 已经由别的 npm 包或组件目录里的文件夹(zip 装的)提供着时报错、不装(`ComponentStore.taken`)。同一个包换版本不算；开发文件夹、只在这次运行加载的组件、源码运行时的构建产物不算，它们照优先级盖住包里的同 id 组件。
+4. 跑 `yarn add <包名>@<版本>`。
+5. 重新扫描，再读一遍包本身。下面任何一条成立时卸掉整个包并报错：包里的内容不合格(组件包的 `component.json`，组合包的 `pack.json` 和每个组件)；包名和内容对不上(只有组合包带 `pack.json`)；包里各组件的 id 和 `foxpanel` 字段写的不一致；组合包按包里的清单再查一遍第 3 条，有重复的。
+6. 装上的组件排到顺序最后。之前没有这个 id 的组件时，皮肤、单选插槽的部件(键盘面板的候选栏、输入框)和清单写了 `"enabled": false` 的先关着。
+7. 组合包换版本后，上一个版本里有、这个版本里没有的组件按卸载清理(见下)。
 
-卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 里拿掉(`Yarn.drop`；文件夹删不掉时依赖清单不动)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清掉。这个 id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹)时，设置和数据留给它。
+一次安装只保存一次设置、发布一次改动，组合包里的组件不逐个触发重载。换版本失败时，之前装着的组件的设置、密钥和顺序都不动。
 
-组件页里卸载一个 npm 包的组件、移除一个不能加载的 npm 包，走的也是这一条。
+卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 里拿掉(`Yarn.drop`；文件夹删不掉时依赖清单不动)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清掉。包里的每个组件，id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹)时，设置和数据留给它。组合包整个卸掉，没有只卸其中一个组件的操作；不合格、扫描不出组件的组合包，卸之前直接读包里的 `pack.json` 和各组件清单取 id(`ComponentStore.idsIn`)，照样清理。
+
+组件页里卸载一个 npm 包的组件(组合包里任何一个组件的卸载都是卸整个包)、移除一个不能加载的 npm 包，走的也是这一条。
 
 跑 yarn(装上、换版本)时它要取到依赖清单里的每一个包：预装组件的版本都发布在 npm 上，第一次跑时 yarn 把它们下载进缓存。
 
@@ -157,8 +205,8 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 ### 列表
 
 1. `GET /-/v1/search?text=keywords:foxpanel-component&size=250`，一次最多 250 个包。
-2. 去掉包名不合规则的。
-3. 逐个读最新版的 `package.json`(`/<包名>/<版本>`，同时 8 个)取 `foxpanel` 字段，没有或不合格的不列。
+2. 去掉包名不是组件包也不是组合包的。
+3. 逐个读最新版的 `package.json`(`/<包名>/<版本>`，同时 8 个)取 `foxpanel` 字段：组件包的按一个组件的摘要读，组合包的按组合包的摘要读；没有或不合格的不列。
 4. 按月下载量从多到少排。
 
 结果在内存里缓存 10 分钟。每一项(`MarketItem`)：
@@ -171,7 +219,8 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 | `publisher` | 发布者的 npm 用户名 |
 | `downloads` | 最近一个月的下载量 |
 | `repository` | 存储库地址 |
-| `component` | `foxpanel` 字段 |
+| `component` | 组件包的 `foxpanel` 字段；组合包是主组件的摘要，没有主组件时是第一个组件的 |
+| `pack` | 只有组合包有(`MarketPack`)：包的名字 `name`、简介 `description`、主组件的 id `main`(没有时为 `null`)、各组件的摘要 `components` |
 
 ### 包的信息
 
@@ -181,7 +230,8 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 |---|---|
 | `versions` | 能装的版本，新的在前：去掉标了 `deprecated` 的和发布不满一天的(没有发布时间的也算不满) |
 | `version` | 这次看的版本：指定的；没指定时是 `latest` 标签的版本，它不满一天时是 `versions` 的第一个 |
-| `component` | 这个版本的 `foxpanel` 字段，没有或不合格时为 `null` |
+| `component` | 这个版本的 `foxpanel` 字段(组合包是主组件的摘要，没有主组件时是第一个组件的)，没有或不合格时为 `null` |
+| `pack` | 这个版本是合格的组合包时才有，内容同列表里的 `pack` |
 | `license` `readme` | 许可证、README |
 | `sdk` | `peerDependencies` 里 `@konkon-lab/foxpanel-sdk` 的范围 |
 | `compatible` | 能装：摘要合格，且没写范围或程序版本在范围里 |
@@ -236,6 +286,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，其余的(�
 - `components:npm` 只接受合规则的包名和仓库版本列表里有的版本，不能用它装 `git:`、`file:`、`http:` 写法的来源。
 - 安装脚本默认不执行。
 - 发布不满一天的版本不装，防止装到账号被盗后发出的版本。
-- 装完用包里的 `component.json` 再校验一遍，不合格或 id 对不上就卸掉。
+- 装完用包里的清单再校验一遍(组合包是 `pack.json` 和每个组件的 `component.json`)，不合格或 id 对不上就把整个包卸掉。
+- 组合包里的组件和已装的组件重复时整个包不装，不会悄悄换掉别的包或 zip 装的同 id 组件。
 - yarn 的缓存和全局文件夹都在组件项目里；遥测关着。
 - 组件项目里不装 `@konkon-lab/foxpanel-sdk`(它只有类型)；组件能用的宿主模块只有「包的格式」里列的共享库。

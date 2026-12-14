@@ -35,15 +35,15 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OpenVR、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是语音合成、语音输入、翻译三个组件各定的远程服务(约定在 `sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)；远程服务的状态和参数、清单 `data` 指的数据文件(布局 JSON)、清单 `contributes` 里给各服务的数据这些内容核心只转交，格式由对应的组件校验。
 
-其余都是组件。预装组件源码放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`。它们各是一个 npm 包(`@konkon-lab/foxpanel-component-<文件夹名>`)，安装包里带一份，启动时装进数据文件夹的组件项目，之后和从市场装的包一样能关、能卸载、能在依赖管理页单独换版本(见 [组件管理](component-manager.md#预装组件))。
+其余都是组件。预装组件源码放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`。它们各是一个 npm 包(`@konkon-lab/foxpanel-component-<文件夹名>`)；百炼和 DeepSeek 的各四个组件是两个组合包(`components/bailian/`、`components/deepseek/`，npm 包 `@konkon-lab/foxpanel-pack-<文件夹名>`，一个包带几个组件、一起安装更新卸载，见 [组件格式](components.md#组合包的-packjson))。这些包安装包里带一份，启动时装进数据文件夹的组件项目，之后和从市场装的包一样能关、能卸载、能在依赖管理页单独换版本(见 [组件管理](component-manager.md#预装组件))。
 
 | 分组 | 预装组件 | 做什么 |
 |---|---|---|
 | basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68`、`layout-t9` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局、九宫格键盘 |
 | sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
-| service | `ime`、`windows-ime`、`steamvr`、`osc`、`usage`、`aliyun`、`deepseek`、`telemetry` | 输入法和键盘流程、Windows 输入法(外接输入引擎，装上时关着)、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、百炼密钥、DeepSeek 密钥、在线统计(见 [在线统计](telemetry.md)) |
-| output | `chatbox`、`tts`、`asr`、`mt`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek` | VRChat 聊天框，语音合成、语音输入、翻译，百炼和 DeepSeek 的合成服务、识别服务、翻译服务 |
+| service | `ime`、`windows-ime`、`steamvr`、`osc`、`usage`、`telemetry` | 输入法和键盘流程、Windows 输入法(外接输入引擎，装上时关着)、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、在线统计(见 [在线统计](telemetry.md)) |
+| output | `chatbox`、`tts`、`asr`、`mt`、`aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek` | VRChat 聊天框，语音合成、语音输入、翻译，百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务) |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
 
 ### 三层
@@ -195,7 +195,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
 - **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
 - **组件只从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)拿核心的东西**，不引用 `src/` 下的源码。
-- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的帮手——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用定接口的那个组件)，`chosen.ts` 让定接口的组件跟着选用的那一家登记和撤掉，`exposed.ts` 读别的组件交出的设置；百炼三个组件共用的接口代码在 `components/_bailian/`，DeepSeek 三个组件的在 `components/_deepseek/`。它们在打包时内联进各组件。
+- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的帮手——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用定接口的那个组件)，`chosen.ts` 让定接口的组件跟着选用的那一家登记和撤掉，`exposed.ts` 读别的组件交出的设置；它们在打包时内联进各组件。组合包里各组件共用的代码放在包文件夹的 `shared/` 下(百炼三个组件的接口代码在 `components/bailian/shared/`，DeepSeek 三个组件的在 `components/deepseek/shared/`)，同样在打包时内联，不进包。
 
 Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进程、每个页面各有自己的根上下文)。跨运行环境用别的组件的功能走远程服务(`ctx.relay`)；同一个组件的几部分之间走自己的总线频道。同一块面板里的根组件、部件和服务组件的页面部分在同一个根上下文里，互相能 `inject`；不同面板的页面之间只能走远程服务。
 

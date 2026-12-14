@@ -210,6 +210,7 @@ npm run pack:component -- --npm <文件夹>…  # npm 包
 | zip(默认) | `<id>.zip` | 上面那些文件，`component.json` 在最外层 |
 | npm 包(`--npm`) | `<包名>-<版本>.tgz`(包名里的 `@` 去掉、`/` 换成 `-`) | 和 `npm pack` 一样的 tar.gz，文件在 `package/` 下，另加生成的 `package.json` |
 
+- 文件夹是组合包(根目录有 `pack.json`)时只能加 `--npm`，不加时报「组合包不能打成 zip」。先校验 `pack.json` 和包里的每个组件；进包的是根目录的文件(`package.json` 除外)和 `pack.json` 列的各子文件夹(各自不带 `src`、`node_modules`、`package.json`)，根目录下别的文件夹不进包；`package.json` 由 `packPackageOf` 生成，文件名是 `<包名>-<pack.json 的版本>.tgz`。
 - 不写文件夹时打包 `examples/` 下的全部组件。
 - 一个文件夹失败不影响其余的，最后以退出码 1 结束。
 - 打包用 Windows 自带的 `tar.exe`，不调用 npm。
@@ -317,12 +318,12 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 
 ### 预装组件发到 npm
 
-安装包里带的每个预装组件的版本都要在 npm 上有：组件项目里按精确版本写着它们，yarn 取不到时用户在市场里装不了别的包、也换不了版本。
+安装包里带的每个预装的包(单个组件的组件包、组合包)的版本都要在 npm 上有：组件项目里按精确版本写着它们，yarn 取不到时用户在市场里装不了别的包、也换不了版本。
 
 `scripts/publish-components.ts`(`npm run publish:components` 先构建再跑它)：
 
-- 读 `dist/components/` 下每个预装组件的包名和版本，到 `https://registry.npmjs.org` 查这个版本有没有。
-- 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它是按程序版本生成的)。不一样就是内容变了而版本号没升，报出来，以退出码 1 结束。
+- 读 `dist/components/` 下每个预装组件、`dist/packs/` 下每个组合包的包名和版本，到 `https://registry.npmjs.org` 查这个版本有没有。一个组合包是一项，排在它第一个组件在预装列表里的位置。
+- 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它是按程序版本生成的)。不一样就是内容变了而版本号没升，报出来(组合包要升 `pack.json` 和包里各 `component.json` 的 `version`)，以退出码 1 结束。
 - 还没有的打成 `release/components/<包名>-<版本>.tgz`，`npm publish --access public`。
 - 发布完向镜像仓库(`registry.npmmirror.com`，程序默认的组件来源)请求同步刚发布的包，镜像里才取得到新版本；请求不成功只打印出来，不算发布失败。
 - `--dry-run` 只列出还没发布的和内容变了没升版本号的；`--check` 只检查，有其中任何一种就以退出码 1 结束；`--sync` 只向镜像请求同步全部预装组件的包。
@@ -330,7 +331,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时，发版工作流在打包之前跑 `npm run publish:components`：有发布失败的、内容变了而版本号没升的就停下，不打包。用 npm 的可信发布(OIDC)，不用令牌，做法和 SDK 类型包一样：
 
 - 可信发布要在包已经存在后才能登记，所以每个包的第一个版本要手动发：本地 `npm login` 后 `npm run publish:components`。
-- 然后在每个包的 Settings → Trusted publishing 里登记 GitHub Actions：组织 `konkon-lab`、仓库 `FoxPanel`、工作流文件 `release.yml`，环境留空，允许 npm publish。新加一个预装组件时也要这样做一遍。
+- 然后在每个包的 Settings → Trusted publishing 里登记 GitHub Actions：组织 `konkon-lab`、仓库 `FoxPanel`、工作流文件 `release.yml`，环境留空，允许 npm publish。新加一个预装组件或组合包时也要这样做一遍。
 - 变量不是 `true` 时工作流不发布、不比对，由发版的人自己保证。
 
 ## 冒烟检查

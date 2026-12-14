@@ -57,7 +57,7 @@ npm start
 
 源码版和安装版用同一个数据文件夹(`%APPDATA%\FoxPanel\`)，同时只能开一个：安装版开着时 `npm start` 只会把它的窗口置顶。如果需要数据分离，请使用：`npm start -- --user-data-dir=<文件夹>`。
 
-源码运行时，预装组件优先使用当前 `dist/components/` 构建产物，数据文件夹里安装的同 id npm 包不覆盖它；开发者模式登记的文件夹仍优先。修改源码后需要完全退出程序再 `npm start`，关到托盘不算退出。
+源码运行时，预装组件优先使用当前 `dist/components/`、`dist/packs/` 构建产物，数据文件夹里安装的同 id npm 包不覆盖它；开发者模式登记的文件夹仍优先。修改源码后需要完全退出程序再 `npm start`，关到托盘不算退出。
 
 ## 代码约定
 
@@ -72,7 +72,9 @@ npm start
 - 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里。
 - 核心里不放某一种组件专属的代码，功能由组件提供；预装组件和别的组件用同一套接口。
 - 组件的源码和清单里不写别的组件的 id，核心的源码和 `components/_shared/` 里不写任何组件的 id；确实要写的地方登记在 `test/component-ids.test.ts` 的 `ALLOWED` 里。
-- 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。
+- 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。改了 `components/_shared/` 里的代码，内联了它的预装组件都要升。
+- 几个组件一起发布的组合包是 `components/<包文件夹>/`：根目录有 `pack.json`(格式见 [组件格式](../docs/components.md#组合包的-packjson))和写包名的 `package.json`(`@konkon-lab/foxpanel-pack-<名字>`)，每个组件一个子文件夹，包内共用的源码放 `shared/`。包里各 `component.json` 的 `version` 和 `pack.json` 的一样，任一个组件或 `shared/` 变了就一起升；`components/preinstalled.json` 里仍逐个写各组件的 id，同一个包的写在同一组里、挨在一起、主组件在前。
+- 组合包的子组件在清单里只写它在包里是什么(如「语音合成」)；主窗口里显示组件名字时用 `components/_shared/window/packs.ts` 的函数(选用处 `chosenName`，平铺列出处 `listedName`)，不自己拼。
 - API key 等密钥只用 safeStorage 加密保存，不写明文、不提交。
 - 麦克风(`audio`)和摄像头(`video`)权限分别判定；只有媒体页面能采集，主窗口只能查询设备信息，媒体类型缺失或不认识时拒绝。
 
@@ -123,8 +125,8 @@ feat/fix/ui：简短标题
 | `npm run test:coverage` | 单元测试并统计覆盖率，结果写到 `coverage/lcov.info`；CI 跑它并传到 Codecov |
 | `npm run smoke [-- --boundary]` | 冒烟检查：用临时数据文件夹把程序真的启动起来操作一轮，加 `--boundary` 多查页面的权限边界 |
 | `npm run pack` | 生成 Windows 安装包 `release/FoxPanel-Setup-<版本>.exe`，只打包不上传 |
-| `npm run publish:components` | 构建，把还没发布的预装组件版本发到 npm；内容变了而版本号没升的报错 |
-| `npm run pack:component [-- --npm] [文件夹…]` | 把组件文件夹打成 zip，加 `--npm` 打成 npm 包；不写文件夹就打包 `examples/` 下全部 |
+| `npm run publish:components` | 构建，把还没发布的预装组件和组合包的版本发到 npm；内容变了而版本号没升的报错 |
+| `npm run pack:component [-- --npm] [文件夹…]` | 把组件文件夹打成 zip，加 `--npm` 打成 npm 包(组合包只能打成 npm 包)；不写文件夹就打包 `examples/` 下全部 |
 | `npm run build:sdk` | 生成组件 SDK 类型包 `release/sdk/` |
 
 打包、发布和冒烟检查的细节见 [docs/release.md](../docs/release.md)。

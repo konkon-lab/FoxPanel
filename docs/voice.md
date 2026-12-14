@@ -52,7 +52,7 @@
 
 | key | 控件 | 默认 | 说明 |
 |---|---|---|---|
-| `provider` | 选用组件(`role: "provider"`，`service: "synthesizer"`) | 空 | 合成服务：下拉里是装着的、清单 `provides` 里有 `synthesizer` 的组件；空 = 没选 |
+| `provider` | 选用组件(`role: "provider"`，`service: "synthesizer"`) | 空 | 合成服务：下拉里是装着的、清单 `provides` 里有 `synthesizer` 的组件(组合包里的子组件显示主组件的名字，预装的两个是「阿里云」「DeepSeek」)；空 = 没选 |
 | `outputDevice` | 音频输出设备 | 系统默认 | 播放到哪个设备 |
 | `monitor` | 开关 | 开 | 本地监听：同时在监听设备上播放一份 |
 | `monitorDevice` | 音频输出设备 | 系统默认 | 监听设备 |
@@ -79,7 +79,7 @@
 
 | key | 控件 | 默认 | 说明 |
 |---|---|---|---|
-| `provider` | 选用组件(`role: "provider"`，`service: "recognizer"`) | 空 | 识别服务：下拉里是装着的、清单 `provides` 里有 `recognizer` 的组件；空 = 没选 |
+| `provider` | 选用组件(`role: "provider"`，`service: "recognizer"`) | 空 | 识别服务：下拉里是装着的、清单 `provides` 里有 `recognizer` 的组件(显示的名字同合成服务)；空 = 没选 |
 | `micDevice` | 音频输入设备 | 系统默认 | 麦克风 |
 | `followMute` | 开关 | 开 | 跟随 VRChat 静音键，见下 |
 | `autoSend` | 开关 | 关 | 说完自动发送：每识别完一句自动发送；停下后才识别的服务在识别完成后发送 |
@@ -149,7 +149,7 @@
 
 | key | 控件 | 默认 | 说明 |
 |---|---|---|---|
-| `provider` | 选用组件(`role: "provider"`，`service: "translator"`) | 空 | 翻译服务：下拉里是装着的、清单 `provides` 里有 `translator` 的组件；空 = 没选 |
+| `provider` | 选用组件(`role: "provider"`，`service: "translator"`) | 空 | 翻译服务：下拉里是装着的、清单 `provides` 里有 `translator` 的组件(显示的名字同合成服务)；空 = 没选 |
 | `target` | 下拉 | `ja` | 目标语言，值是语言标签：`ja` 日语、`en` 英语、`zh-Hans` 简体中文、`zh-Hant` 繁体中文、`ko` 韩语、`yue` 粤语、`fr` 法语、`de` 德语、`es` 西班牙语、`ru` 俄语 |
 
 翻译模型是各家翻译服务自己的设置。清单的 `dashboard` 把 `provider`、`target` 放成仪表盘上的「翻译」卡(右列)，标题旁带组件开关。
@@ -172,9 +172,11 @@
 
 | 组件 | id | 提供 | 入口 | 装上时 | 做什么 |
 |---|---|---|---|---|---|
-| 语音合成(百炼) | `yanuo.tts-bailian` | `synthesizer` | `main` | 关着 | 合成服务：把一句文字用 CosyVoice 合成 mp3 交回去 |
-| 语音输入(百炼) | `yanuo.asr-bailian` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频用 Fun-ASR 实时识别，半句和整句边说边出 |
-| 翻译(百炼) | `yanuo.mt-bailian` | `translator` | `main` | 关着 | 翻译服务：把一句文字用 Qwen-MT 翻译成目标语言 |
+| 语音合成 | `yanuo.tts-bailian` | `synthesizer` | `main` | 关着 | 合成服务：把一句文字用 CosyVoice 合成 mp3 交回去 |
+| 语音输入 | `yanuo.asr-bailian` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频用 Fun-ASR 实时识别，半句和整句边说边出 |
+| 翻译 | `yanuo.mt-bailian` | `translator` | `main` | 关着 | 翻译服务：把一句文字用 Qwen-MT 翻译成目标语言 |
+
+它们和阿里云组件(`yanuo.aliyun`)在同一个组合包里(`components/bailian/`，npm 包 `@konkon-lab/foxpanel-pack-bailian`，子文件夹 `account`、`tts`、`asr`、`mt`)：阿里云组件是主组件，这三个是它下面的子组件，组件页里列在「阿里云」下面，语音合成、语音输入、翻译三个组件选用它们的下拉里显示的是「阿里云」(见 [主窗口](main-window.md#组合包))。四个组件一起安装、更新、卸载，各自单独开关和设置。
 
 三个都是服务组件，只有主进程入口，跑在组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，选中了才收得到调用。清单都写 `requires: ["aliyun"]`：阿里云组件(`yanuo.aliyun`)关着或没装时它们不加载。三个组件都不往仪表盘放卡片。
 
@@ -301,9 +303,11 @@
 
 | 组件 | id | 提供 | 入口 | 装上时 | 做什么 |
 |---|---|---|---|---|---|
-| 语音合成(DeepSeek) | `yanuo.tts-deepseek` | `synthesizer` | `main` | 关着 | 合成服务：把一句文字合成一段 WAV 交回去 |
-| 语音输入(DeepSeek) | `yanuo.asr-deepseek` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频攒着，说完时整段识别，文字作为说完的一句交回去 |
-| 翻译(DeepSeek) | `yanuo.mt-deepseek` | `translator` | `main` | 关着 | 翻译服务：把一句文字用对话模型翻译成目标语言 |
+| 语音合成 | `yanuo.tts-deepseek` | `synthesizer` | `main` | 关着 | 合成服务：把一句文字合成一段 WAV 交回去 |
+| 语音输入 | `yanuo.asr-deepseek` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频攒着，说完时整段识别，文字作为说完的一句交回去 |
+| 翻译 | `yanuo.mt-deepseek` | `translator` | `main` | 关着 | 翻译服务：把一句文字用对话模型翻译成目标语言 |
+
+它们和 DeepSeek 组件(`yanuo.deepseek`)在同一个组合包里(`components/deepseek/`，npm 包 `@konkon-lab/foxpanel-pack-deepseek`)：DeepSeek 组件是主组件，这三个是子组件，下拉里显示的是「DeepSeek」。
 
 三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)关着或没装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/deepseek/shared/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；没填密钥时照样登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
 

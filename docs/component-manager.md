@@ -7,8 +7,8 @@
 | 文件 | 内容 |
 |---|---|
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
-| `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包装进组件项目 |
-| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录 |
+| `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
+| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组里组合包的位置(`packedGroups`) |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
@@ -17,7 +17,8 @@
 | `src/main/settings.ts` | 配置文件 `config.json` 的读写 |
 | `src/main/datadir.ts` | 数据文件夹的目录浏览 |
 | `src/shared/manifest.ts`、`src/shared/schema.ts` | 清单和 `config` 声明的类型、校验 |
-| `src/shared/types.ts` | `ComponentSettings`、`ComponentRow`、`ComponentPatch`、`PanelInfo`、`PanelPlan`、`MediaPlan`、IPC 通道名 |
+| `src/shared/pack.ts` | 组合包的 `pack.json` 和包里各组件的检查 |
+| `src/shared/types.ts` | `ComponentSettings`、`ComponentRow`、`PackInfo`、`ComponentPatch`、`PanelInfo`、`PanelPlan`、`MediaPlan`、IPC 通道名 |
 
 ## 数据文件夹
 
@@ -29,8 +30,8 @@
 | `secrets.json` | 加密后的 secret |
 | `components/<id>/` | 装 zip 得到的组件，文件夹名就是 id |
 | `components/.staging/` | 解开、等确认的 zip |
-| `components/package.json`、`yarn.lock`、`.yarnrc.yml`、`.yarn/`、`node_modules/` | 组件项目：组件包(预装组件、从市场装的)在 `node_modules/<包名>/` |
-| `components/preinstalled-versions.json` | 每个预装组件上次是按哪个版本装的(包名 → 版本) |
+| `components/package.json`、`yarn.lock`、`.yarnrc.yml`、`.yarn/`、`node_modules/` | 组件项目：组件包和组合包(预装组件、从市场装的)在 `node_modules/<包名>/` |
+| `components/preinstalled-versions.json` | 每个预装的包上次是按哪个版本装的(包名 → 版本) |
 | `component-data/<id>.json` | 组件数据(`ctx.storage`) |
 
 `config.json` 整份保存：写到 `config.json.tmp` 后替换原文件，替换不了时直接写原文件。读不了时的处理见 [组件格式](components.md) 的「存放位置」。
@@ -40,24 +41,60 @@
 | 来源 | 位置 | 怎么来的 |
 |---|---|---|
 | 文件夹 | `components/<id>/` | 装 zip |
-| 构建产物 | 程序目录的 `dist/components/<id>/` | 只在从源码运行时：预装组件不装进组件项目，直接读这里 |
+| 构建产物 | 程序目录的 `dist/components/<id>/`、`dist/packs/<包文件夹>/` | 只在从源码运行时：预装组件不装进组件项目，直接读这里 |
 | npm 包 | `components/node_modules/<包名>/` | 组件项目 `package.json` 的 `dependencies` 里列的包：预装组件、从市场装的 |
 | 开发文件夹 | 任意位置，登记在设置的 `dev` 里 | 开发者模式下「从文件夹加载」 |
 
 同一个 id 在几个来源里都有时，用开发文件夹的，其次是源码运行时的构建产物，再其次 npm 包，最后是文件夹。构建产物缺失或清单无效时仍可用已安装的 npm 包。各种来源的组件走同一套开关、顺序、设置。
 
+构建产物、npm 包、开发文件夹这三种来源里，一个包文件夹是一个组件(根目录有 `component.json`)，或一个组合包(根目录有 `pack.json`，见下面「组合包」)；组件目录里的文件夹只能是一个组件。
+
 扫描(`ComponentStore.scan`)：
 
-- `components/` 下名字以 `.` 开头的、`node_modules`、不是文件夹的都跳过；其余每个文件夹读 `component.json`，文件夹名要和清单的 id 一致。
+- `components/` 下名字以 `.` 开头的、`node_modules`、不是文件夹的都跳过；其余每个文件夹读 `component.json`，文件夹名要和清单的 id 一致。带 `pack.json` 的文件夹不加载，记成「暂不支持以 zip 安装组合包」。
+- 包文件夹用 `ComponentStore.loadPackage` 读：组合包的 `pack.json` 或任何一个组件不合格时整个包不合格，里面的组件一个都不加载。
 - 清单里写了 `data` 的，把数据文件按 JSON 读进来(内容由清单 `renderer` 写的那个服务检查，布局 JSON 是按键渲染组件)。
 - 开发文件夹只在开发者模式开着时读。
 - 不合格的记进「无法加载」列表(`BrokenComponent`：文件夹、名字、错误、是不是开发文件夹)，并写一行错误日志。
 
 启动、装 zip、卸载、npm 操作、开发文件夹的增减和文件改动、开发者模式开关时扫描。改磁盘的操作失败时磁盘上可能只变了一部分，也扫描并发布一次。开关、顺序、设置、secret 的改动不扫描。
 
+## 组合包
+
+组合包是带几个组件的一个包(格式见 [组件格式](components.md#组合包的-packjson)、[组件市场](market.md#组合包))。扫描把包里的每个组件各当一个组件：各有自己的 id、开关、设置、密钥和数据，`Installed.pack` 记着它属于哪个包，所在的文件夹是包文件夹里的子文件夹。
+
+装着的组合包在 `ComponentStore.packs`，每个一条 `PackInfo`，随组件列表推给主窗口：
+
+| 字段 | 内容 |
+|---|---|
+| `name` | 包的标识：npm 包是包名；构建产物和开发文件夹是包根目录 `package.json` 的 `name`，没有时是文件夹名 |
+| `title` `description` `version` `license` | `pack.json` 的 `name`、`description`、`version`、`license` |
+| `main` | 主组件的 id；没写 `main`，或主组件被别的来源的同 id 组件盖住时为 `null` |
+| `ids` | 列表里算这个包的组件，按 `pack.json` 的顺序；被别的来源盖住的不在里面，一个都不剩的包不列 |
+
+组件行的 `pack` 等于 `PackInfo.name`，当且仅当它的 id 在这个包的 `ids` 里。同一个标识读到两份时(构建产物和同名的 npm 包)合成一条：名字、简介、版本、许可证取后读到的那一份，`ids` 并在一起。
+
+**分组里的位置**(`settings.ts` 的 `packLead`、`packedGroups`)。包里领头的组件是主组件，没有主组件时是 `ids` 的第一个。组合包的位置以领头的组件在 `groups` 里的位置为准：
+
+- 包里别的组件紧跟在领头的后面，按 `pack.json` 的顺序；领头的不在任何分组里时，别的也都不在分组里。
+- 每次扫描之后、每次 `groups` 改动归并时都这样规整一遍并保存。主窗口发来把一个子组件单独挪到别处的 `groups`，保存下来的仍是它跟在领头后面。
+- `groups` 的格式不变，里面只有组件 id；哪些组件成一层由装着的包定，不写进配置。`order`(全部组件的顺序)不因此改动。
+- 位置只是显示的位置：挪动不改开关和设置；换版本、重启后位置照旧。
+
+**安装、换版本、卸载**都以包为单位：
+
+| 来源 | 装上 | 卸载 |
+|---|---|---|
+| npm 包 | 市场页、依赖管理页，见 [组件市场](market.md#安装换版本卸载)：装之前和装之后各查一遍包里的组件和已装的重不重复，换版本后少掉的组件按卸载清理 | 对包里任何一个组件的 `components:remove` 都卸掉整个包，包里每个组件按下面「卸载」一节清理 |
+| 预装 | 见「预装组件」 | 同 npm 包；从源码运行时卸载不了 |
+| 开发文件夹 | 「从文件夹加载」选包的根目录，包里的组件都排到顺序最后 | 对包里任何一个组件的卸载都是取消登记包的根目录 |
+| zip | 不支持：解开后最外层或唯一的子文件夹里有 `pack.json` 时报「暂不支持以 zip 安装组合包」 | |
+
+一次装上或卸掉一个组合包只保存一次设置、发布一次改动(`ComponentManager.settle`)，卸掉的每个组件各发一条 `core/component-removed`。
+
 ## 预装组件
 
-随程序带的一组组件。每个都是一个 npm 包(`@konkon-lab/foxpanel-component-<名字>`，id 是 `yanuo.<名字>`)，构建在 `dist/components/<id>/`，里面有 `component.json`、入口文件和 npm 包的 `package.json`。列表是 `dist/components/preinstalled.json`(源文件 `components/preinstalled.json`)：
+随程序带的一组组件。每个都在一个 npm 包里：单个组件的包是 `@konkon-lab/foxpanel-component-<名字>`(id 是 `yanuo.<名字>`)，构建在 `dist/components/<id>/`，里面有 `component.json`、入口文件和 npm 包的 `package.json`；组合包是 `@konkon-lab/foxpanel-pack-<名字>`，构建在 `dist/packs/<包文件夹>/`，里面有 `pack.json`、`package.json` 和各组件的子文件夹。列表是 `dist/components/preinstalled.json`(源文件 `components/preinstalled.json`)，组合包里的组件也逐个列在里面：
 
 ```json
 [
@@ -70,11 +107,11 @@
 
 打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
 
-`components/preinstalled-versions.json` 记着每个包上次是按哪个版本装的。逐个包看：
+`components/preinstalled-versions.json` 记着每个包上次是按哪个版本装的。逐个包看(先是各组合包，再是不在组合包里的预装组件；组合包整个包一起复制、记一条)：
 
 | 记录里 | 依赖清单里 | 处理 |
 |---|---|---|
-| 没有这个包 | 没有 | 装上，记下版本；`order` 里没有这个 id 时排到最后，其中清单写了 `enabled: false` 的先关着。组件目录里同 id 的文件夹删掉(预装组件只以包的形式装着) |
+| 没有这个包 | 没有 | 装上，记下版本；包里的组件 `order` 里没有它的 id 时排到最后，其中清单写了 `enabled: false` 的先关着。组件目录里同 id 的文件夹删掉(预装组件只以包的形式装着) |
 | 没有这个包 | 有，装着的版本比程序带的旧 | 换成程序带的，记下版本 |
 | 没有这个包 | 有，装着的版本不比程序带的旧 | 不动，记下版本 |
 | 有，版本不比程序带的旧 | | 不动 |
@@ -82,7 +119,9 @@
 | 有，程序带的版本更新 | 有，装着的版本比程序带的旧 | 换成程序带的，记下版本 |
 | 有，程序带的版本更新 | 有，装着的版本不比程序带的旧 | 不动，记下版本 |
 
-版本只比 `x.y.z` 三段，预发布后缀不算。程序带的那一份清单不合格、id 和文件夹名不一致、没有合格的 `package.json`、两处版本不一样时，记一行错误日志并跳过。
+版本只比 `x.y.z` 三段，预发布后缀不算。程序带的那一份清单不合格、id 和文件夹名不一致、没有合格的 `package.json`、两处版本不一样时，记一行错误日志并跳过；组合包是 `pack.json` 或包里任何一个组件不合格、包名不是组合包的、`package.json` 和 `pack.json` 的版本不一样时跳过。
+
+装上或换上一个预装的组合包时，组件项目里别的 npm 包提供着它里面的组件的，那些包直接从 `node_modules`、依赖清单和 `preinstalled-versions.json` 里拿掉，不按卸载清理：这些 id 的设置、密钥、组件数据、选用记录、顺序和分组里的位置都不动，由组合包里的同 id 组件接着用。之前各是一个组件包的几个组件合进一个组合包后，用户的数据就这样留着。表里「不动」的几种情况(用户卸掉的组合包、装着的版本不比程序带的旧)不复制组合包，别的包也不拿掉。
 
 所以：
 
@@ -95,7 +134,7 @@
 
 ### 从源码运行
 
-未打包的程序(`npm start`)不把预装组件装进组件项目，直接读 `dist/components/<id>/`：重新构建后的改动下次启动就生效，不用升版本号、不用发布。这时：
+未打包的程序(`npm start`)不把预装组件装进组件项目，直接读 `dist/components/<id>/` 和 `dist/packs/` 下的各组合包(预装列表里属于这些组合包的 id 不到 `dist/components/` 找)：重新构建后的改动下次启动就生效，不用升版本号、不用发布。这时：
 
 - 它们不写进组件项目的依赖清单，列表里没有包名，依赖管理页只显示当前构建的版本；之前装着的同 id npm 包保留在数据文件夹里。
 - 卸载不了(报「从源码运行时，随程序带的组件不能卸载」)；开关、顺序、设置照常。
@@ -113,7 +152,7 @@
 | `chosen` | `{ 键: 组件 id }` | 选用记录。键有四种：服务名(这个服务选用的提供者)、`slot:<插槽名>`(单选插槽选用的部件)、`skin:`(选用的皮肤)、`panel:<插槽名>`(几块面板都声明了这个插槽时，部件装进的那一块)。写进去的时候：改动 `choose`、`use`、保存选用组件的设置项(`provider`)；一次改动或安装让一个键下开着的组件(服务的提供者、单选插槽的部件、皮肤、声明同一个插槽的面板)从一个变成几个时，把那一个记成选用的；改动 `none`、卸载被选用的组件时去掉 |
 | `dev` | `string[]` | 登记的开发文件夹(绝对路径) |
 | `devMode` | `boolean` | 开发者模式 |
-| `groups` | `{ id, name, ids }[]` | 组件页的分组：数组顺序是分组的顺序，`ids` 是成员的顺序；不在分组里的组件在顶层 |
+| `groups` | `{ id, name, ids }[]` | 组件页的分组：数组顺序是分组的顺序，`ids` 是成员的顺序；不在分组里的组件在顶层。组合包里的组件跟着领头的那个(见「组合包」) |
 | `folded` | `string[]` | 折叠着的分组，写成 `u:<分组 id>` |
 | `names` | `{ 组件 id: 显示名 }` | 用户起的显示名，没有时用清单的 `name` |
 | `market` | `{ registry, scripts }` | 组件市场：仓库地址(只认 http / https，默认 `https://registry.npmmirror.com`)、是否执行包里的安装脚本(默认 `false`) |
@@ -163,7 +202,7 @@
 | `choose` | `service`、`id` | 选用一个服务的提供者：`id` 要是装着的、清单 `provides` 里有这个服务的组件(只在这次运行加载的不算)，记进选用记录并打开它，连带打开它依赖的组件；`id` 是空字符串时去掉这个服务的选用记录。`service` 写 `panel:<插槽名>` 时选的是这个插槽的部件装进哪块面板，`id` 要是清单 `panel.slots` 里写了这个插槽的面板 |
 | `devMode` | `on` | 开关开发者模式 |
 | `market` | `market` | 组件市场的仓库地址和安装脚本开关 |
-| `groups` | `groups` | 分组整个换掉 |
+| `groups` | `groups` | 分组整个换掉；组合包里的组件规整到领头的那个后面(见「组合包」) |
 | `fold` | `key`、`folded` | 折叠或展开一个分组 |
 | `name` | `id`、`name` | 显示名；空字符串 = 用清单的名字 |
 
@@ -208,7 +247,7 @@
 | 组件进程 | 按新的列表加载：只卸载、加载、重载变了的组件，见 [组件进程](component-process.md) |
 | 媒体页面 | 计划变了就整页重载；没有要跑页面代码的组件时关掉 |
 
-主窗口拿到的列表(`ComponentList`)是全部组件的行、无法加载的文件夹、开发者模式、组件进程的状态。每一行(`ComponentRow`)除清单里的内容外，还有这些算出来的字段：
+主窗口拿到的列表(`ComponentList`)是全部组件的行、装着的组合包(`packs`，见「组合包」)、无法加载的文件夹、开发者模式、组件进程的状态。每一行(`ComponentRow`)除清单里的内容外，还有这些算出来的字段：
 
 | 字段 | 内容 |
 |---|---|
@@ -218,6 +257,7 @@
 | `on` / `active` | 开关 / 是否算开着(见「开着的组件」) |
 | `code` | 带代码：有 `page`、`media`、`panel`、`window`、`main` 入口，或包里有 `.lua` |
 | `dev` / `npm` | 来自开发文件夹 / 来自 npm 包(包名) |
+| `pack` | 属于组合包时是包的标识(`PackInfo.name`)；别的组件没有这一栏 |
 | `config` | 设置值，已补默认值 |
 | `secrets` / `secretHints` | 各 secret 是否已设置 / 预览 |
 | `requires` | 要用的每个服务(清单 `requires` 里的和 `contributes` 里写了的)：服务名、提供它的组件 id(生效的提供者；没有生效的时依次取选用记录里的、开着的、装着的，按组件顺序)、它是否生效着 |
@@ -236,7 +276,7 @@
 ### 装 zip
 
 1. `components:pick`：选一个 `.zip`，用 Windows 自带的 `tar.exe` 解到 `components/.staging/`。
-2. `component.json` 要在最外层，或在唯一的子文件夹里。校验清单；`page`、`media`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`data` 指向的文件要是 JSON。
+2. `component.json` 要在最外层，或在唯一的子文件夹里；那里有 `pack.json` 时报「暂不支持以 zip 安装组合包」。校验清单；`page`、`media`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`data` 指向的文件要是 JSON。
 3. 返回预览(`ComponentPreview`)：清单、是否带代码、已装的同 id 文件夹组件的版本。不合格时返回错误并清掉 `.staging`。
 4. `components:install`：参数为 `true` 时删掉同 id 的旧文件夹，把解开的内容复制成 `components/<id>/`；为 `false` 时放弃。两种情况都清掉 `.staging`。
 
@@ -254,21 +294,21 @@
 
 | 来源 | 处理 |
 |---|---|
-| npm 包 | 删掉 `node_modules` 里这个包的文件夹，从组件项目的 `dependencies` 里拿掉；不跑 yarn，不联网 |
+| npm 包 | 删掉 `node_modules` 里这个包的文件夹，从组件项目的 `dependencies` 里拿掉；不跑 yarn，不联网。组合包里的组件：卸掉整个包，包里的组件一起卸 |
 | 构建产物(从源码运行) | 卸载不了，报错 |
-| 开发文件夹 | 只取消登记，不删文件夹，设置保留 |
+| 开发文件夹 | 只取消登记，不删文件夹，设置保留。组合包里的组件：取消登记包的根目录 |
 | 文件夹 | 删掉 `components/<id>/` |
 
 npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。选用记录里选用它的那几条去掉(`withoutComponent`)，别的组件的 `provider` 设置项的值跟着变。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里按没选算)；主窗口里那一项的下拉按未选择显示(`components/_shared/window/comp-fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时又选用着它。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据留给它。
 
-无法加载的文件夹用 `components:remove-broken` 移除：npm 包卸掉，开发文件夹取消登记，组件目录里的文件夹删掉。
+无法加载的文件夹用 `components:remove-broken` 移除：npm 包卸掉(不合格的组合包按包里 `pack.json` 和各组件清单写的 id 清理)，开发文件夹取消登记，组件目录里的文件夹删掉。
 
 哪些组件不能在界面上停用和卸载由组件页决定，见 [主窗口](main-window.md)。
 
 ## 开发者模式
 
 - `devMode` 开着时读 `dev` 里登记的文件夹；关着时不读，登记保留。
-- `components:dev-add`：选一个文件夹，清单合格才登记，排到顺序最后。
+- `components:dev-add`：选一个文件夹，清单合格才登记，排到顺序最后。选的是组合包的根目录时，`pack.json` 和包里每个组件都合格才登记，包里的组件都排进去。
 - 每个开发文件夹用 `fs.watch` 递归监视。文件有改动时等 300 毫秒(连续的保存合成一次)，扫描并发布(见「发布改动」)：清单、布局 JSON、面板和页面的入口文件、皮肤 css 保存后，用到它的那块面板(或媒体页面)的计划变了，这一页重载；主进程入口文件的修改时间变了的组件在组件进程里重载。
 - 入口以外的文件(入口 `import` 的别的模块、图标)保存后计划不变，页面不重载；主窗口的入口地址里没有修改时间，改了主窗口入口(`window`)主窗口不会自己重载，要手动重载或把组件关掉再打开(见 [写一个组件](develop.md))；主进程组件只看入口文件的修改时间(见 [组件进程](component-process.md#重载))。
 - 监视不了的文件夹记一行警告日志。
@@ -307,7 +347,7 @@ npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删
 |---|---|
 | `fox://host/<路径>` | 页面宿主的构建产物 `dist/host/<路径>`：`media.html`、`window/index.html`、共享库 `lib/` |
 | `fox://<面板 id>.panel/<路径>` | 同一个目录 `dist/host/<路径>`：面板宿主页 `panel.html` 和它用的文件。主机名是「面板 id 加 `.panel`」，`.panel` 前面要是合格的组件 id；每块面板一个主机名，各是一个源 |
-| `fox://component/<id>/<包内路径>` | 这个组件所在的文件夹(开发文件夹、npm 包或 `components/<id>/`)里的文件 |
+| `fox://component/<id>/<包内路径>` | 这个组件所在的文件夹(开发文件夹、npm 包或 `components/<id>/`；组合包里的组件是包里它的那个子文件夹)里的文件 |
 
 - 协议登记为 standard、secure，支持 fetch 和 CORS。
 - 地址的解析是纯函数 `resolveFox`：别的主机名、带用户名的地址、解不了码的路径都不认；`?` 和 `#` 后面的部分不看。
