@@ -5,7 +5,7 @@ import type { ComponentForm, ComponentRow, PackInfo } from '@konkon-lab/foxpanel
 import type { PackNode, TreeItem } from '../components/window-components/src/pack-tree.ts';
 
 const tree = await import('../components/window-components/src/comp-tree.ts');
-const { dropLine } = await import('../components/window-components/src/pack-tree.ts');
+const { dropLine, filterItems, indexPacks, itemLead, moveUnit } = await import('../components/window-components/src/pack-tree.ts');
 const { isOn, lastError, patch, removePack, run, setOn } = await import('../components/window-components/src/ops.ts');
 
 const row = (id: string, form: ComponentForm, of?: string): ComponentRow => ({ id, form, ...(of === undefined ? {} : { of }), name: id.toUpperCase(), on: true, active: true }) as ComponentRow;
@@ -325,6 +325,34 @@ test('搜索命中子组件时连同标题行一起显示；命中主组件或�
   tree.query.value = '';
   tree.resetFolded();
   assert.equal(tree.packFolded(packA()), false);
+});
+
+test('搜索后没有主组件的组合包：领头仍是包的领头，按它能挪动整个包', () => {
+  resetPacks();
+  const index = indexPacks(PACKS, store.comps.rows);
+  const packB = tree.root.value.items.filter(it => it.kind === 'pack');
+  // 只留 q：领头 p 不在留着的成员里
+  const [kept] = filterItems(packB, r => r.id === 'q', () => false);
+  assert.ok(kept?.kind === 'pack');
+  assert.deepEqual(ids(kept.pack.all), ['q']);
+  assert.equal(itemLead(kept), 'p');
+  const groups = store.settings.components.groups;
+  assert.deepEqual(moveUnit(groups, itemLead(kept), 'g2', 'd', index)?.map(g => g.ids), [['a', 'm', 'x', 'y', 'b'], ['p', 'q', 'd']]);
+  // 留着的成员自己不能挪
+  assert.equal(moveUnit(groups, 'q', 'g2', 'd', index), null);
+  // 有主组件的包只留子组件时领头是主组件
+  const [a] = filterItems(tree.findGroup('u:g1')?.items ?? [], r => r.id === 'y', () => false);
+  assert.ok(a?.kind === 'pack');
+  assert.equal(itemLead(a), 'm');
+
+  // 搜索着的树里按领头拖到分组的组件上
+  tree.query.value = 'q';
+  const shown = tree.visibleRoot.value.items[0];
+  assert.ok(shown?.kind === 'pack');
+  assert.equal(itemLead(shown), 'p');
+  tree.dropOn(itemLead(shown), find('b'), 'u:g1');
+  assert.deepEqual(savedGroups(), { g1: ['a', 'm', 'x', 'y', 'p', 'q', 'b'], g2: ['d'] });
+  tree.query.value = '';
 });
 
 test('落点线：同一段里往下拖画在目标后面，其余画在前面，自己那一项上不画', () => {

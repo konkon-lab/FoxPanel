@@ -10,7 +10,7 @@ export interface PackNode {
   info: PackInfo;
   main: ComponentRow | null;   // 主组件那一行(它当标题行)；没有主组件时为 null(标题行是包名)
   rows: ComponentRow[];        // 标题行下面的各行：有主组件时是子组件，否则是全部成员
-  all: ComponentRow[];         // 全部成员，领头的在最前，其余按包里的顺序
+  all: ComponentRow[];         // 全部成员，领头的在最前，其余按包里的顺序；搜索后只有留着的成员，领头的不一定在里面
 }
 
 // 一段里的一项：单个组件，或一个组合包
@@ -66,8 +66,8 @@ export function itemsOf(ids: readonly string[], byId: ReadonlyMap<string, Compon
   return items;
 }
 
-// 一项的领头组件 id
-export const itemLead = (it: TreeItem): string => (it.kind === 'row' ? it.row.id : it.pack.all[0]?.id ?? '');
+// 一项的领头组件 id：组合包取包信息里的领头，和搜索后 all 里留着哪些成员无关
+export const itemLead = (it: TreeItem): string => (it.kind === 'row' ? it.row.id : packLead(it.pack.info) ?? '');
 
 // 各项里的全部组件，平铺
 export const flatRows = (items: readonly TreeItem[]): ComponentRow[] => items.flatMap(it => (it.kind === 'row' ? [it.row] : it.pack.all));

@@ -10,7 +10,7 @@ import { t } from './i18n.ts';
 import { nameOf, packFolded, packTitle, setFolded, type TreeRows } from './comp-tree.ts';
 import { itemLead, type PackNode } from './pack-tree.ts';
 import { dragging, draggingGroup, dropRow, endDrag, lineOf, over } from './tree-drag.ts';
-import { packKey } from '../../_shared/window/packs.ts';
+import { packKey, packLead } from '../../_shared/window/packs.ts';
 
 const props = defineProps<{ seg: TreeRows; top?: boolean }>();
 
@@ -29,11 +29,11 @@ function openPack(p: PackNode): void {
 const packOn = (p: PackNode): boolean => (p.main ? nav.component === p.main.id : nav.group === keyOf(p));
 // 开始拖组合包：拖动的图是整个包(标题行和下面的组件)
 function startPack(p: PackNode, e: DragEvent): void {
-  dragging.value = p.all[0]?.id ?? null;
+  dragging.value = packLead(p.info) ?? null;
   const box = (e.currentTarget as HTMLElement).parentElement;
   if (box && e.dataTransfer) e.dataTransfer.setDragImage(box, e.offsetX, e.offsetY);
 }
-// 放到组合包上：按落在它领头的组件上算
+// 放到组合包上：按落在这个包上算(显示着的任一个成员都代表这个包)
 function dropPack(p: PackNode): void {
   const lead = p.all[0];
   if (lead) dropRow(lead, props.seg);
