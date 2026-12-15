@@ -24,7 +24,7 @@ import { MainWindow } from './window.ts';
 import { ComponentHosts } from './components/hosts.ts';
 import { ComponentManager } from './components/manager.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
-import { LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
+import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
 import { isComponentId, isWebUrl, textOf } from '../shared/manifest.ts';
 import {
   IPC, PAGE_IPC, type CanvasPlan, type ComponentResult, type DirListing, type InitPayload, type Locale, type Log, type MediaPlan, type PageLook,
@@ -250,14 +250,18 @@ function componentsChanged(): void {
   void loadHost();
 }
 
+// 交给组件进程的模块各在哪：模块名 → 文件地址
+function hostLibs(): Record<string, string> {
+  const require = createRequire(import.meta.url);
+  const at = (name: typeof HOST_LIBS[number]): string => (name === 'cordis' ? path.join(DIST, LIB_DIR, PANEL_LIBS.cordis) : require.resolve(name));
+  return Object.fromEntries(HOST_LIBS.map(name => [name, pathToFileURL(at(name)).href]));
+}
+
 // 组件进程：主进程组件跑在这里；它发的总线消息转给各页面，面板页面、远程服务的消息和通用请求交给对应的部分
 function newHost(): ComponentHosts {
   return new ComponentHosts({
     file: path.join(DIST, 'component-host.js'),
-    shared: {
-      cordis: pathToFileURL(path.join(DIST, LIB_DIR, PANEL_LIBS.cordis)).href,
-      koffi: pathToFileURL(createRequire(import.meta.url).resolve('koffi')).href,
-    },
+    shared: hostLibs(),
     dataDir: dataDir(),
     storage: components.storage,
     log,

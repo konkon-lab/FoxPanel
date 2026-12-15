@@ -147,7 +147,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 |---|---|
 | 面板页面、画布页面、媒体页面 | `vue`、`cordis` |
 | 主窗口 | `vue`、`naive-ui`、`@lucide/vue`、`cordis`、`@konkon-lab/foxpanel-window` |
-| 组件进程 | `cordis`、`koffi`(模块解析钩子指到程序自带的那份) |
+| 组件进程 | `cordis`、`koffi`(`src/shared/libs.ts` 的 `HOST_LIBS`；模块解析钩子指到程序自带的那份，工作线程里解析不到，按主线程传来的地址加载) |
 
 `@konkon-lab/foxpanel-window`(`src/renderer/window-api.ts`，导出的名字在 `src/shared/window-api.ts`)是主窗口给组件的宿主数据和函数：`store`、`fox`、`t`、`nav`、`windows` 等。别的依赖由组件自己打进入口文件。
 

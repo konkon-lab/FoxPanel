@@ -67,8 +67,8 @@
 | `src/panel.ts` | `panel.js` | 同上，面板的根组件；共享库按面板页面的那张表 |
 | `src/canvas.ts` | `canvas.js` | 同上，画布页面里的那份代码(主进程代码用 `ctx.canvas.open('canvas.js', …)` 开，清单里不写)；共享库按面板页面的那张表 |
 | `src/window.ts` | `window.js` | 同上，共享库按主窗口的那张表 |
-| `src/main.ts` | `main.js` | esbuild，Node ESM；`cordis`、`koffi` 不打进去(组件进程里指向宿主那份)；开头补一个 `require`，给打进去的 CommonJS 依赖用 |
-| `src/worker.ts` | `worker.js` | esbuild，Node ESM；`koffi` 不打进去 |
+| `src/main.ts` | `main.js` | esbuild，Node ESM；宿主交给组件进程的模块(`src/shared/libs.ts` 的 `HOST_LIBS`：`cordis`、`koffi`)不打进去，组件进程里用宿主那份；开头补一个 `require`，给打进去的 CommonJS 依赖用 |
+| `src/worker.ts` | `worker.js` | esbuild，Node ESM；同一张名单里的模块不打进去 |
 | `src/` 以外的文件 | 原样复制 | `component.json`、布局、皮肤、语言数据等 |
 
 每个预装组件的构建产物里还有一份 npm 包的 `package.json`：包名取组件文件夹里那份 `package.json` 写的(`@konkon-lab/foxpanel-component-<名字>`)，其余字段按清单生成(`scripts/pack-component.ts` 的 `packageOf`，见 [组件市场](market.md#打包时生成的-packagejson))。

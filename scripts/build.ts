@@ -11,13 +11,13 @@
 // 打进产物的 npm 包的许可证全文收成 dist/THIRD_PARTY_LICENSES.txt(scripts/licenses.ts)。
 // 各部分写的目录互不相交，同时进行；import map 和许可证等全部打完后写。
 
-import { build, type BuildOptions } from 'esbuild';
+import { build, type BuildOptions, type Metafile } from 'esbuild';
 import { build as viteBuild, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIB_DIR, PANEL_LIBS, WINDOW_LIBS, type LibName } from '../src/shared/libs.ts';
+import { HOST_LIBS, LIB_DIR, PANEL_LIBS, WINDOW_LIBS, type LibName } from '../src/shared/libs.ts';
 import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts';
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, type BundleMeta } from './licenses.ts';
@@ -34,7 +34,7 @@ const nodeCode: BuildOptions = { ...common, platform: 'node' };
 const componentCode: BuildOptions = { ...nodeCode, sourcemap: false, format: 'esm' };   // 组件的主进程代码(Node ESM)
 const PANEL_SHARED = Object.keys(PANEL_LIBS);   // 面板页面、媒体页面里留给 import map 的共享库
 const WINDOW_SHARED = Object.keys(WINDOW_LIBS);
-const HOST_SHARED = ['cordis', 'koffi'];   // 组件进程里指向宿主那份的模块(地址由 src/main/main.ts 的 newHost 给)，不打进组件的 main.js
+const HOST_SHARED: string[] = [...HOST_LIBS];   // 组件进程里用宿主那份的模块(地址由 src/main/main.ts 给)，不打进组件的 main.js 和 worker.js
 const COMPONENT_JOBS = 4;                   // 同时打包的预装组件数
 const LICENSES_FILE = 'THIRD_PARTY_LICENSES.txt';   // 打进产物的 npm 包的许可证全文，在 dist/ 下
 const COPIED_PACKAGES = ['node_modules/vue'];        // 文件原样复制进 dist/ 的包(不经打包，metafile 里没有)
@@ -44,10 +44,11 @@ const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'),
 // 进安装包的各个 esbuild 产物的 metafile：收许可证时按它找出打进去的 npm 包
 const metas: BundleMeta[] = [];
 
-// esbuild 打包一份进安装包的代码，记下 metafile
-async function bundleCode(options: BuildOptions): Promise<void> {
+// esbuild 打包一份代码，返回它的 metafile；进安装包的(shipped)记下 metafile
+async function bundleCode(options: BuildOptions, shipped = true): Promise<Metafile> {
   const result = await build({ ...options, metafile: true });
-  metas.push(result.metafile);
+  if (shipped) metas.push(result.metafile);
+  return result.metafile;
 }
 
 fs.rmSync(dist, { recursive: true, force: true });
@@ -97,6 +98,15 @@ async function buildPageCode(entry: string, dest: string, name: string, shared: 
   });
 }
 
+// 组件的工作线程。宿主那份模块的地址只在组件进程的主线程里解析得到，工作线程里按名字 import 它们找不到：
+// 这些模块不打进去，产物里留着按名字的 import、require(含它们的子路径)时报错(工作线程按主线程传来的地址加载，类型用 import type)
+async function buildWorker(entry: string, outfile: string, shipped: boolean): Promise<void> {
+  const meta = await bundleCode({ ...componentCode, entryPoints: [entry], outfile, external: HOST_SHARED }, shipped);
+  const left = Object.values(meta.outputs).flatMap(o => o.imports).filter(i => i.external === true).map(i => i.path);
+  const bare = [...new Set(left.filter(p => HOST_SHARED.some(name => p === name || p.startsWith(`${name}/`))))];
+  if (bare.length) throw new Error(`${entry}：工作线程里不能按名字 import ${bare.join('、')}，要按主线程传来的地址加载`);
+}
+
 // 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)；shipped = 进安装包的(打进去的 npm 包要收许可证)
 async function buildComponent(dir: string, dest: string, shipped: boolean): Promise<void> {
   const bundle = shipped ? bundleCode : build;
@@ -116,7 +126,7 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
     has('window') && buildPageCode(entry('window'), dest, 'window', WINDOW_SHARED),
     has('main') && bundle({ ...componentCode, entryPoints: [entry('main')], outfile: path.join(dest, 'main.js'), external: HOST_SHARED, banner }),
     // 主进程代码用的工作线程
-    has('worker') && bundle({ ...componentCode, entryPoints: [entry('worker')], outfile: path.join(dest, 'worker.js'), external: ['koffi'] }),
+    has('worker') && buildWorker(entry('worker'), path.join(dest, 'worker.js'), shipped),
   ]);
   fs.cpSync(dir, dest, { recursive: true, filter: f => path.relative(dir, f).split(path.sep)[0] !== 'src' });
 }
@@ -191,7 +201,7 @@ async function buildDevComponents(): Promise<void> {
 // 共享库文件：Vue 运行时(浏览器 ESM)原样复制；Cordis、Naive UI、Lucide 图标各自连同依赖打成一个文件；
 // @konkon-lab/foxpanel-window 是转接模块，把宿主挂在 globalThis 上的对象转成模块导出
 async function buildSharedLibs(): Promise<void> {
-  const bundle = (name: string, outfile: string): Promise<void> => bundleCode({
+  const bundle = (name: string, outfile: string): Promise<Metafile> => bundleCode({
     ...common, sourcemap: false, platform: 'browser', format: 'esm', minify: true, external: ['vue'], define: { 'process.env.NODE_ENV': '"production"' },
     entryPoints: [name], outfile,
   });

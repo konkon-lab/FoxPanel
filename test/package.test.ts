@@ -47,7 +47,7 @@ test('构建把进安装包的 esbuild 产物都记进 metafile，全部打完�
   const build = read('scripts/build.ts');
   // 进安装包的代码只经 bundleCode 打；直接调 esbuild 的只有 bundleCode 自己和开发用的组件
   assert.equal([...build.matchAll(/(?<![\w.])build\(\{/g)].length, 1);
-  assert.match(build, /const result = await build\(\{ \.\.\.options, metafile: true \}\);\n {2}metas\.push\(result\.metafile\);/);
+  assert.match(build, /const result = await build\(\{ \.\.\.options, metafile: true \}\);\n {2}if \(shipped\) metas\.push\(result\.metafile\);/);
   assert.match(build, /const bundle = shipped \? bundleCode : build;/);
   // 预装的组件和组合包里的组件都按进安装包的打
   assert.match(build, /await buildComponent\(dir, path\.join\(out, id\), true\);/);
