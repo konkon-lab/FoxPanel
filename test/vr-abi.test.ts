@@ -7,11 +7,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import koffi, { type TypeObject } from 'koffi';
 import { OpenVR, type SpaceMemory, type VrTables } from '../components/steamvr/src/openvr.ts';
+import { OpenVrBase } from '../components/_shared/openvr/base.ts';
 import {
   APP_BACKGROUND, APP_OVERLAY, EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK,
   PROP_DISPLAY_FREQUENCY, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX,
 } from '../components/_shared/openvr/structs.ts';
-import { ENTRY_PROTOS, INTERFACES, PROTOS } from '../components/_shared/openvr/protos.ts';
+import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../components/_shared/openvr/protos.ts';
 import { invert, mul, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
@@ -361,7 +362,7 @@ test('原型：带调用约定的声明都在 protos.ts 的 PROTOS 和 ENTRY_PRO
   const convention = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g;
   const listed = Object.values(PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(ENTRY_PROTOS).length;
   assert.equal(protoSource.match(convention)?.length, listed);
-  const others = [structSource, entrySource, wrapSource];
+  const others = [structSource, entrySource, wrapSource, read('../components/_shared/openvr/base.ts')];
   for (const text of others) assert.equal(text.match(convention), null);
 });
 
@@ -1025,4 +1026,79 @@ test('跟着游玩空间：不给基准记在哪时记在模块里，同一个�
   near(fresh.vr.poses()(3).mat, mul(moved, HAND_RAW));
   assert.deepEqual(fresh.logs, ['vr: play space origin from chaperone, universe 7, shifted 0.00 m']);
   quit(fresh);
+});
+
+// ---------- 各悬浮窗口应用共用的包装(components/_shared/openvr) ----------
+
+// 记录调用的假函数表(五个接口都有)：和 wrapped 里的一样，「接口.方法名」和参数记下来，返回 answers 里定的值
+function recorded(): { tables: Tables; answers: Map<string, unknown>; taken(): unknown[][] } {
+  const calls: { name: string; args: unknown[] }[] = [];
+  const answers = new Map<string, unknown>();
+  const table = (iface: string): { fn<A extends unknown[], R>(method: string): (...args: A) => R } => ({
+    fn: <A extends unknown[], R>(method: string) => (...args: A): R => {
+      const name = `${iface}.${method}`;
+      calls.push({ name, args });
+      const answer = answers.get(name);
+      return (typeof answer === 'function' ? (answer as Fake)(...args) : answer ?? 0) as R;
+    },
+  });
+  const tables: Tables = {
+    system: table('IVRSystem'), overlay: table('IVROverlay'), input: table('IVRInput'),
+    applications: table('IVRApplications'), renderModels: table('IVRRenderModels'),
+  };
+  return { tables, answers, taken: () => calls.splice(0).map(c => [c.name, ...c.args]) };
+}
+
+test('包装：基类按给的空间一次取满全部设备的姿态；悬浮窗口按给的空间放；动作集的优先级原样交给 SteamVR', () => {
+  const { tables, answers, taken } = recorded();
+  const vr = new OpenVrBase(tables);
+  const raw = { mDeviceToAbsoluteTracking: { m: POSE }, vVelocity: { v: [0, 0, 0] }, vAngularVelocity: { v: [0, 0, 0] }, eTrackingResult: 200 };
+  const step = size('TrackedDevicePose_t');
+  answers.set('IVRSystem.GetDeviceToAbsoluteTrackingPose', (_origin: unknown, _predict: unknown, buf: unknown) => {
+    koffi.encode(buf, 0, 'TrackedDevicePose_t', { ...raw, bPoseIsValid: true, bDeviceIsConnected: true });
+    koffi.encode(buf, 2 * step, 'TrackedDevicePose_t', { ...raw, bPoseIsValid: true, bDeviceIsConnected: false });
+  });
+  for (const origin of [ORIGIN_STANDING, ORIGIN_RAW]) {
+    const pose = vr.posesIn(origin);
+    const calls = taken();
+    assert.equal(calls.length, 1);
+    assert.deepEqual([calls[0]?.[0], calls[0]?.[1], calls[0]?.[2], calls[0]?.[4]], ['IVRSystem.GetDeviceToAbsoluteTrackingPose', origin, 0, MAX_DEVICES]);
+    assert.deepEqual([pose(HMD_DEVICE).valid, [...pose(HMD_DEVICE).mat]], [true, POSE]);
+    assert.deepEqual([pose(2).valid, pose(1).valid], [false, false]);
+    assert.deepEqual([pose(-1), pose(MAX_DEVICES)], [{ valid: false, mat: UNIT }, { valid: false, mat: UNIT }]);
+  }
+
+  vr.setTransform(77, ORIGIN_RAW, POSE);
+  vr.setTransform(77, ORIGIN_STANDING, UNIT);
+  assert.deepEqual(taken(), [
+    ['IVROverlay.SetOverlayTransformAbsolute', 77, ORIGIN_RAW, { m: POSE }],
+    ['IVROverlay.SetOverlayTransformAbsolute', 77, ORIGIN_STANDING, { m: UNIT }],
+  ]);
+
+  vr.activate(5, PRIORITY_BLOCK);
+  assert.deepEqual(taken(), [[
+    'IVRInput.UpdateActionState', { ulActionSet: 5, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: 0x01ffffff }, size('VRActiveActionSet_t'), 1,
+  ]]);
+
+  // 事件照取，退出事件也只是其中一个类型
+  const queue = [EVENT_QUIT, 1700];
+  answers.set('IVRSystem.PollNextEvent', (ev: Record<string, unknown>) => {
+    const type = queue.shift();
+    if (type === undefined) return false;
+    ev['eventType'] = type;
+    return true;
+  });
+  assert.deepEqual(vr.events(), [EVENT_QUIT, 1700]);
+  assert.deepEqual(taken().map(c => [c[0], c[2]]), Array.from({ length: 3 }, () => ['IVRSystem.PollNextEvent', size('VREvent_t')]));
+
+  // 销毁成了才把键让出来
+  answers.set('IVROverlay.CreateOverlay', (_key: unknown, _name: unknown, out: unknown[]) => {
+    out[0] = 9;
+    return 0;
+  });
+  assert.equal(vr.overlay('app:mark', 'Mark'), 9);
+  vr.destroy(9);
+  answers.set('IVROverlay.CreateOverlay', OVERLAY_KEY_IN_USE);
+  assert.throws(() => vr.overlay('app:mark', 'Mark'), /创建悬浮窗口 app:mark 失败 17/);
+  assert.deepEqual(taken().map(c => c[0]), ['IVROverlay.CreateOverlay', 'IVROverlay.DestroyOverlay', 'IVROverlay.CreateOverlay']);
 });

@@ -7,8 +7,9 @@
 
 import { createHash } from 'node:crypto';
 import type { PanelFeed, PanelFrame } from '@konkon-lab/foxpanel-sdk';
+import type { Handle } from '../../_shared/openvr/base.ts';
 import type { Mat34 } from '../../_shared/openvr/mat.ts';
-import type { Gpu, Handle, Vr } from './api.ts';
+import type { Gpu, Vr } from './api.ts';
 
 export const APP_KEY = 'yanuo.foxpanel';   // 和 resources/vr 里应用清单、三份绑定文件的 app_key 相同；也是悬浮窗口键的前缀
 

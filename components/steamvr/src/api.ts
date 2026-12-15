@@ -3,28 +3,14 @@
 // 面板空间：这里的姿态、位置、射线共用的坐标系，Y 朝上，单位米；原点和朝向由各个实现定(OpenVR 的见 openvr.ts)。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
+import type { Button, Handle, Pose } from '../../_shared/openvr/base.ts';
 import type { Mat34, Vec3 } from '../../_shared/openvr/mat.ts';
-
-// 悬浮窗口、动作、动作集、输入源的句柄(uint64；小的数是 number，大的是 bigint)
-export type Handle = number | bigint;
-
-// 一个设备的姿态
-export interface Pose {
-  valid: boolean;   // 姿态有效且设备连着
-  mat: Mat34;       // 行主序 3×4
-}
 
 // 射线和悬浮窗口的交点：u 从左到右、v 从下到上(v 按边长等于面板宽度的正方形算)，point 是交点在面板空间里的位置
 export interface Hit {
   u: number;
   v: number;
   point: Vec3;
-}
-
-// 数字动作在一只手上的状态：down 是按着，changed 是和上一次更新动作集时不同
-export interface Button {
-  down: boolean;
-  changed: boolean;
 }
 
 // 一只手柄的模型和模型里的指尖

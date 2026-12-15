@@ -2,7 +2,7 @@
 // 算出新的状态和要做的事(发给页面的指点事件、圆点放哪、面板的姿态和宽度、松手后记进布局的位置和宽度、开关面板)。全是纯函数。
 
 import type { DisplayOptions, PanelAnchor, PanelInput } from '@konkon-lab/foxpanel-sdk';
-import type { Button } from './api.ts';
+import type { Button } from '../../_shared/openvr/base.ts';
 import { anchorPose, approach, clampToQuad, dotPose, nearestHit, relativeTo, rigid, settlePose, type QuadHit } from './geometry.ts';
 import { distance, position, type Mat34 } from '../../_shared/openvr/mat.ts';
 
