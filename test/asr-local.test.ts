@@ -1,13 +1,18 @@
-// 本地的识别服务(components/asr-local)：模型表、最近音频的保留、一次识别的流程。引擎用假的，不加载原生库。
+// 本地的识别服务(components/asr-local)：模型表、一次识别的流程、工作线程中的消息接收端、调用端。
+// 引擎和工作线程都用假的，不加载原生库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { NOT_LISTENING, type Hearing } from '../components/_shared/recognition.ts';
+import { connect, type Link } from '../components/asr-local/src/client.ts';
 import type { Engine } from '../components/asr-local/src/engine.ts';
 import { samplesOf, startFlow } from '../components/asr-local/src/flow.ts';
 import { History } from '../components/asr-local/src/history.ts';
 import { allFiles, filesOf, LARGE, LARGE_TOKENIZER, missingFiles, STREAMING, threadsOf, tierOf, VAD, vendorPath, WHOLE } from '../components/asr-local/src/models.ts';
+import type { FromWorker, ToWorker } from '../components/asr-local/src/protocol.ts';
+import { runsOf } from '../components/asr-local/src/runs.ts';
 
 // 假音频的一帧：第一个采样是字的编号(0 = 静音)
 const frame = (code: number): Float32Array => Float32Array.of(code);
@@ -195,4 +200,117 @@ test('每次识别开始时重置引擎：流式识别和断句均重置；结�
   flow.audio(frame(1));
   flow.end();
   assert.deepEqual(calls, ['reset', 'finish', 'reset']);
+});
+
+test('工作线程接收消息：结果附带本次识别的编号；结束、取消处理完成后返回 done；编号非当前识别的消息予以忽略；新的开始视为取消前一次', () => {
+  const posted: FromWorker[] = [];
+  const handle = runsOf(fakeEngine(false).engine, m => { posted.push(m); });
+  const pcm = (code: number): Uint8Array => new Uint8Array(Int16Array.of(code).buffer);
+  // 假引擎把采样值当编号：1/32768 不是整数，此处仅检查消息流转，用静音以外的值即可
+  handle({ kind: 'audio', run: 1, pcm: pcm(1) });
+  assert.deepEqual(posted, []);
+  handle({ kind: 'begin', run: 1 });
+  handle({ kind: 'audio', run: 2, pcm: pcm(1) });
+  handle({ kind: 'end', run: 2 });
+  assert.deepEqual(posted, []);
+  handle({ kind: 'end', run: 1 });
+  assert.deepEqual(posted, [{ kind: 'done', run: 1 }]);
+  handle({ kind: 'end', run: 1 });
+  assert.equal(posted.length, 1);
+  handle({ kind: 'begin', run: 2 });
+  handle({ kind: 'begin', run: 3 });
+  assert.deepEqual(posted.slice(1), [{ kind: 'done', run: 2 }]);
+  handle({ kind: 'cancel', run: 3 });
+  assert.deepEqual(posted.slice(2), [{ kind: 'done', run: 3 }]);
+});
+
+// 假的连接：发给线程的消息记在 sent 里，reply 像线程那样回消息，down 像线程出错
+function fakeLink() {
+  let onMessage: (m: FromWorker) => void = () => undefined;
+  let onDown: (reason: string) => void = () => undefined;
+  const l = {
+    sent: [] as ToWorker[],
+    closed: 0,
+    reply: (m: FromWorker): void => onMessage(m),
+    down: (reason: string): void => onDown(reason),
+    link: {
+      post: m => { l.sent.push(m); },
+      onMessage: fn => { onMessage = fn; },
+      onDown: fn => { onDown = fn; },
+      close: async () => { l.closed++; },
+    } satisfies Link,
+  };
+  return l;
+}
+
+// 记下交回来的结果和失败的 hearing
+function fakeHearing() {
+  const h = { texts: [] as [string, boolean][], failed: 0 };
+  const hearing: Hearing = { text: (text, final) => { h.texts.push([text, final]); }, failed: () => { h.failed++; } };
+  return { h, hearing };
+}
+
+test('调用端：每次识别分配一个编号，音频、结束、取消附带该编号发往线程；线程返回的结果交付对应的识别，结束后到达的结果同样交付', () => {
+  const l = fakeLink();
+  const logs: string[] = [];
+  const port = connect(l.link, (text, level = 'info') => { logs.push(`${level} ${text}`); });
+  l.reply({ kind: 'ready', ms: 1200 });
+  assert.deepEqual(logs, ['info models loaded in 1200 ms']);
+  const a = fakeHearing();
+  const first = port.listen(a.hearing);
+  const pcm = new Uint8Array(4);
+  first.audio(pcm);
+  first.end();
+  const b = fakeHearing();
+  const second = port.listen(b.hearing);
+  assert.deepEqual(l.sent, [{ kind: 'begin', run: 1 }, { kind: 'audio', run: 1, pcm }, { kind: 'end', run: 1 }, { kind: 'begin', run: 2 }]);
+  // 第一次的结果在第二次开始之后才到
+  l.reply({ kind: 'text', run: 1, text: '你好。', final: true });
+  l.reply({ kind: 'done', run: 1 });
+  l.reply({ kind: 'text', run: 1, text: '多的', final: true });
+  l.reply({ kind: 'text', run: 2, text: '在', final: false });
+  assert.deepEqual(a.h.texts, [['你好。', true]]);
+  assert.deepEqual(b.h.texts, [['在', false]]);
+  // 取消后到达的结果不再交付
+  second.cancel();
+  l.reply({ kind: 'text', run: 2, text: '在吗', final: true });
+  assert.deepEqual(b.h.texts, [['在', false]]);
+  assert.deepEqual(l.sent.at(-1), { kind: 'cancel', run: 2 });
+  void port.stop();
+  assert.equal(l.closed, 1);
+});
+
+test('调用端：模型无法加载或线程出错时，尚未输出完结果的各次识别以失败返回并记录一条错误，此后开始的识别同样以失败返回且不再发送消息；主动关闭不视为出错', () => {
+  for (const breakIt of [(l: ReturnType<typeof fakeLink>) => l.reply({ kind: 'broken', error: 'no file' }), (l: ReturnType<typeof fakeLink>) => l.down('boom')]) {
+    const l = fakeLink();
+    const logs: string[] = [];
+    const port = connect(l.link, (text, level = 'info') => { logs.push(`${level} ${text}`); });
+    const a = fakeHearing();
+    const first = port.listen(a.hearing);
+    first.end();
+    const b = fakeHearing();
+    const second = port.listen(b.hearing);
+    breakIt(l);
+    assert.deepEqual([a.h.failed, b.h.failed], [1, 1]);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0] ?? '', /^error (cannot load models: no file|recognition thread stopped: boom)$/);
+    // 线程随后退出：不重复报告
+    l.down('worker exited');
+    assert.equal(logs.length, 1);
+    const sent = l.sent.length;
+    second.audio(new Uint8Array(2));
+    second.end();
+    const c = fakeHearing();
+    assert.equal(port.listen(c.hearing), NOT_LISTENING);
+    assert.equal(c.h.failed, 1);
+    assert.equal(l.sent.length, sent);
+  }
+  const l = fakeLink();
+  const logs: string[] = [];
+  const port = connect(l.link, text => { logs.push(text); });
+  const a = fakeHearing();
+  port.listen(a.hearing);
+  void port.stop();
+  l.down('worker exited');
+  assert.deepEqual([logs, a.h.failed], [[], 0]);
 });
