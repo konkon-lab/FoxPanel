@@ -1,8 +1,8 @@
-// 行并成段(components/screen-translate/src/paragraphs.ts)：不并、预设的三档，同一行和隔行的相邻、文字怎么接、段的次序、竖排。
+// 行并成段(components/screen-translate/src/paragraphs.ts)：不并、预设的三档、自定的一档，同一行和隔行的相邻、文字怎么接、段的次序、竖排。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
-import { MERGES, paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
+import { customThresholds, MERGES, paragraphsOf, PRESETS, SHAPE, type Custom, type Thresholds } from '../components/screen-translate/src/paragraphs.ts';
 
 // 不带旋转的一行：左上角 (x, y)，宽 w、高 h
 const line = (text: string, x: number, y: number, w: number, h: number): Line => ({ text, score: 1, rtl: false, quad: [x, y, x + w, y, x + w, y + h, x, y + h] });
@@ -22,10 +22,10 @@ function tilt(l: Line, degrees: number): Line {
 const rtl = (l: Line): Line => ({ ...l, rtl: true });
 // 不并和预设的三档
 const RULES = { none: null, ...PRESETS };
-const texts = (lines: readonly Line[], rule: keyof typeof RULES): string[] => paragraphsOf(lines, RULES[rule]).map(p => p.text);
+const texts = (lines: readonly Line[], rule: keyof typeof RULES | Thresholds): string[] => paragraphsOf(lines, typeof rule === 'string' ? RULES[rule] : rule).map(p => p.text);
 
-test('能选的四档，预设三档的条件；不并时每行一段，段的框是那一行的外接矩形', () => {
-  assert.deepEqual([...MERGES], ['none', 'narrow', 'standard', 'wide']);
+test('能选的五档，预设三档的条件；不并时每行一段，段的框是那一行的外接矩形', () => {
+  assert.deepEqual([...MERGES], ['none', 'narrow', 'standard', 'wide', 'custom']);
   const shape = { sameRow: 0.5, verticalRatio: 1.5, tilt: 0.26 };
   assert.deepEqual(PRESETS, {
     narrow: { ...shape, lineGap: 0.3, overlap: 0.5, wordGap: 0.5, ratio: 0.7 },
@@ -165,4 +165,56 @@ test('整体旋转一定角度的多行仍予合并；方向相差较大的两�
   const [first, second] = flat;
   assert.ok(first && second);
   assert.deepEqual(texts([first, tilt(second, 30)], 'wide').length, 2);
+});
+
+// 自定的一档：没给的几项是 standard 的
+const custom = (patch: Partial<Custom> = {}): Thresholds => customThresholds({ lineGap: 0.7, sameRow: SHAPE.sameRow, tiltDegrees: 15, verticalRatio: SHAPE.verticalRatio, ...patch });
+
+test('自定的一档：四项用给的，其余的是 standard 的；角度换成正弦', () => {
+  assert.deepEqual(custom({ lineGap: 2, sameRow: 0.8, tiltDegrees: 30, verticalRatio: 2.5 }), {
+    ...PRESETS.standard, lineGap: 2, sameRow: 0.8, verticalRatio: 2.5, tilt: Math.sin(Math.PI / 6),
+  });
+});
+
+test('自定的一档：行距、夹角、同一行的重叠、竖排的比例各自起作用', () => {
+  // 行高 20，中间空 28(1.4 行高)
+  const far = [line('a', 10, 0, 200, 20), line('b', 10, 48, 200, 20)];
+  assert.deepEqual(texts(far, custom()), ['a', 'b']);
+  assert.deepEqual(texts(far, custom({ lineGap: 1.5 })), ['a b']);
+
+  const [first, second] = [line('a', 10, 0, 200, 20), line('b', 10, 24, 200, 20)];
+  const turned = [first, tilt(second, 8)];
+  assert.deepEqual(texts(turned, custom({ lineGap: 3 })).length, 1);
+  assert.deepEqual(texts(turned, custom({ lineGap: 3, tiltDegrees: 5 })).length, 2);
+
+  // 左右两个框上下错开 8，跨方向上重叠 12(0.6 行高)：要的重叠不超过它时在同一行里，按左右接；超过时不在同一行，沿方向又不重叠，不并
+  const shifted = [line('right', 110, 0, 100, 20), line('left', 0, 8, 100, 20)];
+  for (const sameRow of [0.1, 0.3, 0.5, 0.6]) assert.deepEqual(texts(shifted, custom({ sameRow })), ['left right'], `${sameRow}`);
+  assert.deepEqual(texts(shifted, custom({ sameRow: 0.7 })), ['right', 'left']);
+
+  // 高是宽的 2 倍的两列：按竖排时自右而左接，按横排时自左而右
+  const columns = [line('一二', 0, 0, 20, 40), line('三四', 24, 0, 20, 40)];
+  assert.deepEqual(texts(columns, custom()), ['三四一二']);
+  assert.deepEqual(texts(columns, custom({ verticalRatio: 2.5 })), ['一二三四']);
+});
+
+test('自定义档：同行重叠阈值较小时，错开的左右两框仍按左右连接；阈值较大时，间距较小的上下两行仍按上下连接', () => {
+  // 上下错开 6，重叠 14(0.7 行高)
+  const row = [line('left', 0, 6, 50, 20), line('right', 60, 0, 50, 20)];
+  for (const sameRow of [0.1, 0.2, 0.5, 0.7]) assert.deepEqual(texts(row, custom({ sameRow })), ['left right'], `${sameRow}`);
+  // 两行的上边隔 17，重叠 3(0.15 行高)
+  const stacked = [line('first long line of text', 0, 0, 230, 20), line('second line', 0, 17, 110, 20)];
+  for (const sameRow of [0.2, 0.5, 0.9, 1]) assert.deepEqual(texts(stacked, custom({ sameRow })), ['first long line of text second line'], `${sameRow}`);
+  // 行高不同、上边对齐的两个框：矮的整个在高的里面，重叠是它的整个行高
+  const uneven = [line('tall', 0, 0, 100, 30), line('short', 110, 0, 100, 20)];
+  for (const sameRow of [0.1, 0.5, 1]) assert.deepEqual(texts(uneven, custom({ sameRow })), ['tall short'], `${sameRow}`);
+});
+
+test('自定义档：无法合并的两段，同行重叠阈值越大，上边须越对齐才按自左而右排列', () => {
+  // 行高 20，隔得远；右边的高出 6(重叠 0.7 行高)
+  const apart = [line('left', 0, 6, 50, 20), line('right', 300, 0, 50, 20)];
+  for (const sameRow of [0.1, 0.5, 0.65]) assert.deepEqual(texts(apart, custom({ sameRow })), ['left', 'right'], `${sameRow}`);
+  for (const sameRow of [0.75, 1]) assert.deepEqual(texts(apart, custom({ sameRow })), ['right', 'left'], `${sameRow}`);
+  // 上边等高时，阈值设为 1 仍按自左而右排列
+  assert.deepEqual(texts([line('right', 300, 0, 50, 20), line('left', 0, 0, 50, 20)], custom({ sameRow: 1 })), ['left', 'right']);
 });

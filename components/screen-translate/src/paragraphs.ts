@@ -1,15 +1,15 @@
 // 把识别出的各行并成段落：距离相近、字号相近、方向一致的行相连，相连的行合为一段，段内文字按阅读顺序拼接。
 // 一行的「沿」是文字排下去的方向，「跨」是换行的方向：横排的沿是从左到右、跨是从上到下；竖排的沿是从上到下、跨是从右到左。
-// 各档的数值是相对行高(一行在跨方向上的长)的倍数。
+// 各档的数值是相对行高(一行在跨方向上的长)的倍数；自定的一档(custom)的条件来自设置，没给的几项用 standard 的。
 // 排向由框的形状判断；单字行无法据形状判断排向(横排里的「1」「!」又窄又高，竖排里的一个汉字是方的)，
 // 采用可与其相连且排向可判定的行中距离最近者的排向，不存在时按横排。横排和竖排的行不在同一段里。
 // 从右往左写的文字(Line.rtl)：横排的沿是从右到左，同一行里的几段、并排的几段也自右而左排。
 
 import type { Line, Quad } from './ocr-protocol.ts';
 
-// 设置 merge 能选的值：none 不并，narrow / standard / wide 是预设的三档
-export type Merge = 'none' | 'narrow' | 'standard' | 'wide';
-export const MERGES: readonly Merge[] = ['none', 'narrow', 'standard', 'wide'];
+// 设置 merge 能选的值：none 不并，narrow / standard / wide 是预设的三档，custom 的条件由设置给
+export type Merge = 'none' | 'narrow' | 'standard' | 'wide' | 'custom';
+export const MERGES: readonly Merge[] = ['none', 'narrow', 'standard', 'wide', 'custom'];
 
 // 行排向的判定和分行规则
 export interface Shape {
@@ -30,11 +30,30 @@ export interface Thresholds extends Shape {
 export const SHAPE: Shape = { sameRow: 0.5, verticalRatio: 1.5 };
 const MAX_TILT = 0.26;   // 预设的三档里夹角正弦的上限(约 15°)
 
-export const PRESETS: Readonly<Record<Exclude<Merge, 'none'>, Thresholds>> = {
+export const PRESETS: Readonly<Record<Exclude<Merge, 'none' | 'custom'>, Thresholds>> = {
   narrow: { ...SHAPE, lineGap: 0.3, overlap: 0.5, wordGap: 0.5, ratio: 0.7, tilt: MAX_TILT },
   standard: { ...SHAPE, lineGap: 0.7, overlap: 0.3, wordGap: 1, ratio: 0.6, tilt: MAX_TILT },
   wide: { ...SHAPE, lineGap: 1.5, overlap: 0.1, wordGap: 2, ratio: 0.5, tilt: MAX_TILT },
 };
+
+// 自定的一档里由设置给的四项
+export interface Custom {
+  lineGap: number;         // 同 Thresholds.lineGap
+  sameRow: number;         // 同 Shape.sameRow
+  tiltDegrees: number;     // 两行方向夹角超过该度数时不相连(0–90)
+  verticalRatio: number;   // 同 Shape.verticalRatio
+}
+
+// 自定的一档的条件：四项用给的，其余的用 standard 的
+export function customThresholds(custom: Custom): Thresholds {
+  return {
+    ...PRESETS.standard,
+    lineGap: custom.lineGap,
+    sameRow: custom.sameRow,
+    verticalRatio: custom.verticalRatio,
+    tilt: Math.sin(custom.tiltDegrees * Math.PI / 180),
+  };
+}
 
 export interface Paragraph {
   quad: Quad;                 // 各行四个角的外接矩形(不带旋转)，输入图的像素
