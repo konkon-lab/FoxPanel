@@ -73,7 +73,7 @@ test('键盘的约定：@konkon-lab/foxpanel-sdk 把 sdk/keyboard.ts 导出的�
 test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，不出现 keys、kb，没有部署提示和缺件提示的文字；没有页面代码的部件交给清单 renderer 写的服务画；没有 src/keyboard 这个目录', () => {
   const dir = path.join(ROOT, 'src', 'panel');
   const files = fs.readdirSync(dir);
-  assert.deepEqual([...files].sort(), ['click.ts', 'drag-scroll.ts', 'main.ts', 'media.html', 'media.ts', 'panel.html', 'parts.ts', 'relay.ts', 'services.ts', 'style.css']);
+  assert.deepEqual([...files].sort(), ['click.ts', 'drag-scroll.ts', 'look.ts', 'main.ts', 'media.html', 'media.ts', 'panel.html', 'parts.ts', 'relay.ts', 'services.ts', 'slot.ts', 'style.css']);
   assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'keyboard')));
   for (const name of files) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');

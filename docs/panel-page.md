@@ -78,9 +78,9 @@
 
 | 服务 | 范围 | 来源 |
 |---|---|---|
-| `i18n`、`overlay` | 根上下文上的全局服务，组件写进 `inject` | `src/panel/main.ts` |
+| `i18n`、`overlay` | 根上下文上的全局服务，组件写进 `inject` | `i18n` 在 `src/panel/look.ts`，`overlay` 在 `src/panel/main.ts` |
 | `id`、`config`、`storage`、`bus`、`log` | 每个组件一份 | `src/panel/services.ts`、`src/shared/component-services.ts` |
-| `slot` | 每个组件一份：根组件的是 `#root`，部件的是它在插槽里的元素，服务组件的是一个不在页面里的元素 | `src/panel/main.ts` |
+| `slot` | 每个组件一份：根组件的是 `#root`，部件的是它在插槽里的元素，服务组件的是一个不在页面里的元素 | `src/panel/slot.ts` |
 | `panel` | 这一页的组件共用一份：面板 id、页面宽高和改宽高、深色、显示状态、各插槽的部件和这一刻用哪个、收起自己 | `src/panel/main.ts` |
 | `relay` | 远程服务(只能用，不能提供)；这一页的组件共用一份订阅 | `src/panel/relay.ts` |
 | 组件提供的服务(如 `kb`、`keys`) | 服务组件在页面代码里 `ctx.provide`：`kb` 来自输入法组件，`keys` 来自按键渲染 | 各服务组件 |
@@ -313,6 +313,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | 文件 | 内容 |
 |---|---|
 | `src/panel/panel.html`、`main.ts` | 面板页面宿主：取计划和外观、根上下文、根组件、弹层、字体和深色 |
+| `src/panel/look.ts`、`slot.ts` | 页面的外观和 `i18n` 服务，组件自己的元素 `ctx.slot` |
 | `src/panel/parts.ts` | 部件怎么挂进根组件的插槽；组件加载失败时放的标记(`markFailed`) |
 | `src/panel/drag-scroll.ts` | 拖动滚动：判断和计算是纯函数，`watchDrag` 接到鼠标事件上，`installDragScroll` 装到页面的文档上 |
 | `src/panel/services.ts` | 面板页面和媒体页面共用的组件服务和组件加载、等服务的日志 |

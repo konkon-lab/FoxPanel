@@ -5,29 +5,24 @@
 
 import { Context, type Plugin } from 'cordis';
 import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
-import type { I18nService, OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize, SlotService } from '@konkon-lab/foxpanel-sdk';
-import { textOf } from '../shared/manifest.ts';
-import type { PageComponent, PageLook, PanelPlan } from '../shared/types.ts';
+import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '@konkon-lab/foxpanel-sdk';
+import type { PageComponent, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
-import { markFailed, mountParts, partClass, partSize, type PartMount } from './parts.ts';
+import { i18nService, look } from './look.ts';
+import { markFailed, mountParts, partClass, type PartMount } from './parts.ts';
 import { fox, loadPlugin, watchWaiting } from './services.ts';
+import { slotService } from './slot.ts';
 import './style.css';
 
 const rootEl = document.getElementById('root')!;
 const overlayEl = document.getElementById('overlay')!;
 
 // 外观(深色、界面语言)：宿主推来新的就换。回调不返回值：返回值要过 preload 的隔离边界，响应式对象过不去
-const look = reactive<PageLook>({ dark: false, locale: 'zh-Hans' });
 fox.onLook(next => { Object.assign(look, next); });
 // 这块面板是不是正被显示
 const visible = ref(true);
 fox.onVisible(on => { visible.value = on; });
-
-const i18nService: I18nService = {
-  get locale() { return look.locale; },
-  text: t => textOf(t, look.locale),
-};
 
 // 弹层：每次打开建一层，盖住整个页面或根组件里指定的区域
 const overlayService: OverlayService = {
@@ -60,23 +55,6 @@ const overlayService: OverlayService = {
     return close;
   },
 };
-
-// preferred = 这个部件报的大小记在哪(不占插槽的组件没有，报了也不记)
-function slotService(el: HTMLElement, preferred?: ShallowRef<PartSize | null>): SlotService {
-  return {
-    el,
-    prefer(size) {
-      if (preferred) preferred.value = partSize(size);
-    },
-    mount(render) {
-      const cleanup = render(el);
-      return () => {
-        cleanup?.();
-        el.replaceChildren();
-      };
-    },
-  };
-}
 
 // 组件加载失败时在它的元素里放标记
 function failed(el: HTMLElement, c: PageComponent): void {
