@@ -6,10 +6,10 @@
 // 用法：node scripts/vendor-rime.ts
 
 import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fetchVerified, verify } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'rime');
@@ -77,17 +77,6 @@ const JMDICT_NOTICE = [
   '',
 ].join('\n');
 
-// 内容的 sha256(十六进制)
-export function sha256(data: Uint8Array): string {
-  return crypto.createHash('sha256').update(data).digest('hex');
-}
-
-// 下载到的内容和记下的 sha256 对不上时抛出异常
-export function verify(url: string, data: Uint8Array, want: string): void {
-  const got = sha256(data);
-  if (got !== want) throw new Error(`sha256 对不上：${url}\n  记下的 ${want}\n  下载到 ${got}`);
-}
-
 // 下载一个文件；给了 sha256 就核对，对不上不写文件
 async function download(url: string, file: string, want?: string): Promise<void> {
   const res = await fetch(url);
@@ -138,10 +127,10 @@ async function main(): Promise<void> {
     fs.cpSync(path.join(tmp, 'clover'), data, { recursive: true });
 
     for (const [repo, ref, from, to] of FILES) await download(`${RAW}/${repo}/${ref}/${from}`, path.join(out, to));
-    for (const [f, [url, hash]] of Object.entries(LICENSES)) await download(url, path.join(licenses, f), hash);
+    for (const [f, [url, hash]] of Object.entries(LICENSES)) await fetchVerified(url, path.join(licenses, f), hash);
     fs.copyFileSync(path.join(tmp, 'deps', ...DARTS_LICENSE), path.join(licenses, 'darts-clone.txt'));
     const luaHeader = path.join(tmp, 'lua.h');
-    await download(LUA_HEADER[0], luaHeader, LUA_HEADER[1]);
+    await fetchVerified(LUA_HEADER[0], luaHeader, LUA_HEADER[1]);
     fs.writeFileSync(path.join(licenses, 'Lua.txt'), luaLicense(fs.readFileSync(luaHeader, 'utf8')));
     fs.writeFileSync(path.join(licenses, 'JMdict-KANJIDIC2.txt'), JMDICT_NOTICE);
     fs.writeFileSync(path.join(licenses, 'libhangul-hanja.txt'), hanjaLicense(fs.readFileSync(path.join(out, 'hanja.txt'), 'utf8')));

@@ -2,7 +2,11 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hanjaLicense, LICENSES, luaLicense, sha256, SOURCES, verify } from '../scripts/vendor-rime.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fetchVerified, sha256, verify } from '../scripts/fetch-verified.ts';
+import { hanjaLicense, LICENSES, luaLicense, SOURCES } from '../scripts/vendor-rime.ts';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -15,6 +19,26 @@ test('sha256：内容对得上通过；对不上抛出异常，带地址、记�
     const text = String(e);
     return text.includes('https://example.invalid/a') && text.includes(want) && text.includes(sha256(bytes('abd')));
   });
+});
+
+test('取一个小文件：下载到的核对过才写下；已经在、对得上的不再下载；对不上的不写文件', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-fetch-verified-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'licenses', 'a.txt');
+  const want = sha256(bytes('abc'));
+  let asked = 0;
+  const get = (async () => {
+    asked++;
+    return new Response('abc');
+  }) as typeof fetch;
+  assert.equal(await fetchVerified('https://example.invalid/a', file, want, get), true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'abc');
+  assert.equal(await fetchVerified('https://example.invalid/a', file, want, get), false);
+  assert.equal(asked, 1);
+  const other = path.join(dir, 'b.txt');
+  await assert.rejects(fetchVerified('https://example.invalid/b', other, sha256(bytes('abd')), get), /sha256 对不上/);
+  await assert.rejects(fetchVerified('https://example.invalid/b', other, want, (async () => new Response(null, { status: 404 })) as typeof fetch), { message: '下载失败：https://example.invalid/b(http 404)' });
+  assert.equal(fs.existsSync(other), false);
 });
 
 test('发布包和许可证每个地址都记着 sha256', () => {
