@@ -1,6 +1,6 @@
 # 语音合成、语音输入、翻译
 
-发送时朗读、按语音输入按钮说话进输入框、发送前翻译，预装的组件分三部分：语音合成、语音输入、翻译三个组件；它们选用的云服务两套——接阿里云百炼的三个，接 DeepSeek 的三个；在本机运行的服务。这篇讲这些组件的设置、流程和数值，以及它们在媒体页面里怎么播放和用麦克风。先讲三个组件共同的做法，再讲语音合成、语音输入、翻译三个组件，然后是百炼的三个，DeepSeek 的在 [DeepSeek 的三个组件](#deepseek-的三个组件) 一节，本机运行的在 [本地的合成服务](#本地的合成服务)、[本地的识别服务](#本地的识别服务) 两节。
+发送时朗读、按语音输入按钮说话进输入框、发送前翻译，预装的组件分三部分：语音合成、语音输入、翻译三个组件；它们选用的云服务两套——接阿里云百炼的三个，接 DeepSeek 的三个；在本机运行的服务。这篇讲这些组件的设置、流程和数值，以及它们在媒体页面里怎么播放和用麦克风。先讲三个组件共同的做法，再讲语音合成、语音输入、翻译三个组件，然后是百炼的三个，DeepSeek 的在 [DeepSeek 的三个组件](#deepseek-的三个组件) 一节，本机运行的在 [本地的合成服务](#本地的合成服务)、[本地的识别服务](#本地的识别服务)、[本地的翻译服务](#本地的翻译服务) 三节。
 
 ## 三个组件和它们选用的服务
 
@@ -13,7 +13,7 @@
 三样功能都分两层：
 
 - 上面三个组件各实现输入法组件定的一个远程服务(`output`、`dictation`、`translation`，约定见 [SDK](sdk.md#输入法组件定的三个接口))。它们自己不合成、不识别、不翻译：播放和播放设备、麦克风和跟随静音键、目标语言和译文缓存归它们，剩下的交给选用的那一家。
-- 合成服务、识别服务、翻译服务是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三个接口分别由上面三个组件定(清单 `uses` 里写着，约定见 [SDK](sdk.md#语音合成组件定的接口synthesizer))；预装的是百炼和 DeepSeek 各三个，加上本地的合成服务、识别服务，别的组件照约定实现了也能选。同一种服务可以同时开着几个，只有选中的那一家收得到调用。
+- 合成服务、识别服务、翻译服务是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三个接口分别由上面三个组件定(清单 `uses` 里写着，约定见 [SDK](sdk.md#语音合成组件定的接口synthesizer))；预装的是百炼和 DeepSeek 各三个，加上本地的合成服务、识别服务、翻译服务，别的组件照约定实现了也能选。同一种服务可以同时开着几个，只有选中的那一家收得到调用。
 
 ### 选用和开关
 
@@ -143,7 +143,7 @@
 
 ## 翻译组件
 
-翻译组件是翻译(远程服务 `translation`)。目标语言、最近译文的缓存归它，翻译交给选用的翻译服务；预装的两家是 `yanuo.mt-bailian` 和 `yanuo.mt-deepseek`。
+翻译组件是翻译(远程服务 `translation`)。目标语言、最近译文的缓存归它，翻译交给选用的翻译服务；预装的三家是 `yanuo.mt-bailian`、`yanuo.mt-deepseek` 和在本机翻译的 `yanuo.mt-local`。
 
 ### 设置
 
@@ -174,6 +174,7 @@
 
 - `activeTranslator` 给出生效那一家的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的换了一家、它的状态变成 `null` 时缓存清空。
 - 有组件用 `use` 订阅着 `translator` 时，开着但没被选用的翻译服务在组件页标成待命(规则见 [组件进程](component-process.md#远程服务))。
+- 本地的翻译服务按「登记生效着、有开着的组件清单 `uses` 或 `requires` 里写了 `translator`」提前加载模型(`components/_shared/used.ts`)。
 
 ## 百炼的三个组件
 
@@ -211,15 +212,15 @@
 | `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；用生效的那一家(`activeTranslator`)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
 | `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务和本地的合成服务用 |
-| `used.ts` | 登记的远程服务现在有没有人用(登记生效着、有开着的组件清单里写了这个服务名)；本地的合成服务按它提前加载和放掉模型 |
-| `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地的合成服务的时限用 |
+| `used.ts` | 登记的远程服务现在有没有人用(登记生效着、有开着的组件清单里写了这个服务名)；本地的合成服务、翻译服务按它提前加载和放掉模型 |
+| `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地的合成服务、翻译服务的时限用 |
 | `int-setting.ts` | 设置里整数的收窄(线程数) |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
 
-单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的两个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
+单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
 
 ## 密钥和接口地址
 
@@ -401,7 +402,7 @@
 | 合成模型(节省显存) | 说话用的 0.6B 模型、编解码器 | 1.20 GB | 约 1.8 GB |
 | 音色设计模型 | 设计音色的 1.7B 模型、编解码器 | 2.17 GB，已经有合成模型时只需再下 1.90 GB | 约 2.4 GB |
 
-文件名、字节数、sha256 和下载源写在 `src/models.ts`。下载和删除用的是 `components/_shared/` 里的公用代码(`components/_shared/model-library.ts`，见 [模型文件的下载](#模型文件的下载))。两组同时只下一组。换合成模型的大小要另外下载，不自动下。
+文件名、字节数、sha256 和下载源写在 `src/models.ts`。下载和删除用的是和本地的翻译服务同一份代码(`components/_shared/model-library.ts`，见 [模型文件的下载](#模型文件的下载))。两组同时只下一组。换合成模型的大小要另外下载，不自动下。
 
 ### 流程
 
@@ -468,9 +469,41 @@
 3. 线程里一次识别的流程在 `src/flow.ts`：音频转成浮点采样交给流式模型，文字有变化时发半句；即时档在流式模型判断一句说完时发整句，高精度档和最高精度档在断句模型切出一句时发整句(两档只是整句模型不同)。每一句流式模型都用一路新的。`end` 时追加 0.6 秒静音以完成最后几个字的解码，剩下的作为整句发出。
 4. 模型加载不了、线程出错或退出时记一条错误，还没出完结果的各次和之后开始的各次都按失败回。
 
+## 本地的翻译服务
+
+预装组件 `components/mt-local`(`yanuo.mt-local`，本地翻译，装上时关着)在本机翻译，不要密钥、不记用量，模型下载完成后无需联网。主进程部分自己一个进程；主窗口部分往组件详情里放「模型文件」一节(下载、取消、删除)。模型是 Hy-MT3-1.8B 的 IQ4_XS 量化(0.96 GB)，不随程序带，下载到 `<数据文件夹>/mt-local/models/`；运行库 `node-llama-cpp` 是程序的依赖，由宿主交给组件(和 `koffi` 一样)，只用处理器。翻译组件的十种目标语言都支持。
+
+| key | 控件 | 默认 | 说明 |
+|---|---|---|---|
+| `threads` | 数字，1–8 | 4 | 翻译用的线程数 |
+
+| 源文件 | 内容 |
+|---|---|
+| `main.ts` | 登记成翻译服务，收主窗口发来的下载、取消、删除，把状态发给主窗口 |
+| `desk.ts` | 调度：逐句翻译，需要时加载模型，闲置超时后释放；删除模型文件也排在该队列中 |
+| `llama.ts` | 用 `node-llama-cpp` 加载模型、回答一条提示词；接口在 `engine.ts` |
+| `prompt.ts` | 提示词和用语表 |
+| `models.ts` | 模型文件的文件名、字节数、sha256、下载源，线程数的收窄 |
+| `state.ts`、`channels.ts` | 给主窗口的状态的格式，总线频道 |
+| `i18n.ts`、`locales.ts` | 主窗口部分的文案 |
+| `window.ts`、`ModelSection.vue`、`view.ts` | 主窗口部分：「模型文件」一节(共用控件 `components/_shared/window/ModelFiles.vue`)，收到的状态和发出的操作 |
+
+流程：
+
+1. 未下载模型时仍正常登记，每次翻译按失败回，日志里记 `translation failed: the translation model is not downloaded`。发布的状态是 `{ prompt: false }`：调用带来的提示词不看，模型用的是自己的那一条(`prompt.ts`)。
+2. 选中的翻译服务是它、翻译组件开着、模型下载齐全时预先加载(测得约 1–2 秒，占用约 1.3 GB 内存)；不再选中、翻译组件停用时释放。闲置 10 分钟(`IDLE_MS`)同样释放，下一句到来时重新加载。
+3. 一句最多 500 字(`MAX_CHARS`)，从收到到翻译完最多 10 秒(`ANSWER_MS`)，排队和加载模型都算在内：到时这一句立刻按失败回，正在翻译的停下，仍在队列中的句子轮到时不再处理。每句使用新会话，不沿用前一句的内容；取概率最高的字，同一句每次译文一样。
+4. 提示词里的目标语言写中文名。原文里有用语表(`prompt.ts` 的 `TERMS`)里的词(头显、手柄、基站、追踪器、全身追踪)、目标语言是英、日、韩时(标签的大小写和地区不论)，把它的译法写在提示词前面。
+5. 删除模型排在翻译的同一个队里：队列中已有的任务完成后释放模型并删除文件，之后排队的句子轮到时按未下载判定失败。
+6. 组件卸载(改了设置、关掉)时正在翻译的停下，模型释放完毕后卸载才完成：改了设置重新加载的那一次在这之后才加载模型。
+
+模型文件的下载见 [模型文件的下载](#模型文件的下载)。下载时状态栏有一项显示进度。
+
+测得的速度(Core Ultra 9 285K，没开游戏)：十几个字的一句，4 线程约 0.8 秒，2 线程约 1.3 秒。
+
 ## 模型文件的下载
 
-本地的合成服务的模型由用户在组件详情的「模型文件」一节下载，用的是公用的代码：
+本地的合成服务、本地的翻译服务的模型由用户在组件详情的「模型文件」一节下载，两个组件用同一份代码：
 
 | 文件 | 内容 |
 |---|---|

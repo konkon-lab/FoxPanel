@@ -43,7 +43,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
 | service | `ime`、`windows-ime`、`steamvr`、`playspace`、`osc`、`usage`、`telemetry` | 输入法和键盘流程、Windows 输入法(外接输入引擎，装上时关着)、显示方(SteamVR 悬浮面板)、游玩空间(用手柄挪动和旋转游玩空间、切换高度，装上时关着，见 [游玩空间](playspace.md))、OSC 收发、用量账本、在线统计(见 [在线统计](telemetry.md)) |
-| output | `chatbox`、`tts`、`asr`、`mt`、`aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`tts-local`、`asr-local` | VRChat 聊天框，语音合成、语音输入、翻译，百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的合成服务、识别服务 |
+| output | `chatbox`、`tts`、`asr`、`mt`、`aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`tts-local`、`asr-local`、`mt-local` | VRChat 聊天框，语音合成、语音输入、翻译，百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的合成服务、识别服务、翻译服务 |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
 
 ### 三层
@@ -96,7 +96,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 主进程(dist/main.js)
 ├─ 组件进程(utilityProcess，dist/component-host.js)
 │   ├─ 共用进程：没写 process 的主进程组件都在这一个里
-│   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间，本地的识别服务、合成服务)
+│   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间，本地的识别服务、翻译服务、合成服务)
 │   └─ 具名进程：清单的 process 写了同一个进程名的组件共用一个
 ├─ yarn 进程(utilityProcess，dist/yarn-host.cjs)：从 npm 装、卸组件时才有
 ├─ 主窗口          fox://host/window/index.html
@@ -216,7 +216,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `translation` | `yanuo.mt` | 远程服务：翻译，同名的提供者里选用的那个生效；翻译组件在选中的翻译服务接上时才登记 | 输入法组件(`uses`) |
 | `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek`、`yanuo.tts-local` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(`uses`，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
 | `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek`、`yanuo.asr-local` | 远程服务：识别服务，收一帧帧音频(状态里写了不要音频的不收)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(`uses`，`ctx.relay.every('recognizer')`)，只调设置 `provider` 里选中的那一家 |
-| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家 |
+| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek`、`yanuo.mt-local` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家 |
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、语音输入(可选)，见 [OSC 服务](osc.md) |
 | `aliyun` | `yanuo.aliyun` | 没有服务对象：密钥和接入域名两项设置写了 `expose`，使用方在 `ctx.exposed.aliyun` 里读 | 百炼三个组件(`requires`) |
@@ -263,6 +263,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `secrets.json` | 加密的密钥 | 核心 |
 | `rime/` | rime 用户目录 | 输入法组件，见 [输入法](input-method.md) |
 | `tts-local/` | 下载的模型(`models/`)、自己设计的音色(`voices/`)、从参考音频取出的数据(`timbres/`)、已生成但尚未保存的候选音色(`takes/`) | 本地的合成服务，见 [语音](voice.md#本地的合成服务) |
+| `mt-local/` | 下载的模型(`models/`) | 本地的翻译服务，见 [语音](voice.md#本地的翻译服务) |
 | `usage.json` | 用量账本 | 用量组件，见 [用量和费用](usage.md) |
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 
