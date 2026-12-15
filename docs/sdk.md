@@ -393,28 +393,32 @@ ctx.relay.serve('synthesizer', {
 
 | 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
 |---|---|---|---|
-| `translator` 翻译服务 | 可以同时开着几个；翻译组件用 `every` 只调它的设置「翻译服务」(`provider`)里选中的那一家，没选中的不收调用 | 空对象，发布了才算接上 | `translate(text, target)`：把一句文字翻译成 `target`，返回译文(字符串，可以是 Promise)，出错、不会这个目标语言时抛出异常。等结果的调用 |
+| `translator` 翻译服务 | 可以同时开着几个；翻译组件用 `every` 只调它的设置「翻译服务」(`provider`)里选中的那一家；别的组件用 `use` 调生效的那一家 | `TranslatorState`：`{ prompt }`，发布了才算接上。`prompt` 为真 = `translate` 的提示词会用上，为假 = 这一家不看提示词。状态里没有布尔值的 `prompt` 时使用方按没接上算 | `translate(text, target, prompt)`：把一段文字翻译成 `target`，返回译文(字符串，可以是 Promise)，出错、不会这个目标语言时抛出异常。`prompt` 是调用方给的附加要求(纯文字)，空串 = 没有。等结果的调用 |
 
 - 清单的 `provides` 里写 `translator`；装上后出现在翻译组件「翻译服务」的下拉里。要先填密钥的写 `enabled: false`。
+- **谁来调**：翻译组件(每句一次，提示词总是空串)，和用生效的翻译服务的别的主进程组件(状态的 `prompt` 为真时可以带提示词，为假时给空串)。两种调用的参数个数一样。
+- **提示词**：状态的 `prompt` 写这一家用不用得上它，登记时就要发布、之后照实发布。用得上的把它当成对译文的附加要求，自己的固定要求(只输出译文之类)照旧生效；用不上的照没给处理，不报错。长度由调用方管。
 - 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
 - `target` 是规范写法的 BCP 47 语言标签，预装的翻译组件给的是 `ja`、`en`、`zh-Hans`、`zh-Hant`、`ko`、`yue`、`fr`、`de`、`es`、`ru` 之一。源语言由实现自己认。
 - 要在 10 秒内回来：翻译组件等一句最多 12 秒，到时按失败算。返回的去掉首尾空白后不是非空文字也按失败算。失败的这一句用原文发送。
-- 缓存归翻译组件：最近 50 句的译文它记着，同一句不会再来；翻译服务撤掉登记(组件关了、重载)时它把缓存清空。实现不用自己缓存；计费由翻译服务自己管。
+- 缓存归调用方：翻译组件记着最近 50 句的译文，同一句不会再来；翻译服务撤掉登记(组件关了、重载)时它把缓存清空。目标语言、提示词、原文都一样才算同一句。实现不用自己缓存；计费由翻译服务自己管。
 - 只收主进程组件发的调用：`caller.where` 不是 `'process'` 的，`translate` 抛出异常。
 - 选中的翻译服务登记并发布了状态，翻译组件才登记成翻译；它撤掉登记时翻译组件跟着撤掉，接上了再登记。不要看把手的 `active`，理由和合成服务一样。
 
 ```js
 // 翻译服务(清单 provides: ["translator"])
 ctx.relay.serve('translator', {
-  async translate(caller, text, target) {
+  async translate(caller, text, target, prompt) {
     if (caller.where !== 'process') throw new Error('只收主进程组件的调用');
-    if (typeof text !== 'string' || typeof target !== 'string') throw new Error('参数不对');
+    if (typeof text !== 'string' || typeof target !== 'string' || typeof prompt !== 'string') throw new Error('参数不对');
     const language = myLanguages[target];                // 语言标签 → 自己的接口认的写法
     if (!language) throw new Error(`unknown target language: ${target}`);
-    return await myApi(text, language);                  // 要返回非空的字符串，10 秒内
+    return await myApi(text, language, prompt.trim());   // 要返回非空的字符串，10 秒内
   },
-}).publish({});
+}).publish({ prompt: true });                            // 不看提示词的发布 { prompt: false }
 ```
+
+使用侧的共用代码在 `components/_shared/translator-client.ts`：`translatorClient(port, size)` 把一段交给调用方指定的那一家，计时 12 秒(`ANSWER_MS`)、把交回来的收窄成非空文字、按「目标语言、提示词、原文」缓存最近 `size` 条(失败的不留)；`activeTranslator(ctx, size)` 用生效的那一家(`ctx.relay.use('translator')`)，给出它的组件 id `provider`、收窄过的状态 `state` 和 `watch`，生效的换了一家或它的状态变成 `null` 时清空缓存，没有生效的、它的状态不合约定时 `translate` 抛出异常。
 
 ### 语音输入组件定的接口(recognizer)
 

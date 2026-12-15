@@ -159,14 +159,21 @@
 `components/mt/src/main.ts`：
 
 1. 用 `ctx.relay.every('translator')` 订阅全部翻译服务的名单。选中的那一家接上时登记成翻译(`components/_shared/ime-services.ts` 的 `serveTranslation`)，没接上时撤掉，见上面的「接上没有」。输入法组件在发送、自动送出、PIN 之前调它的 `translate(text)`(见 [输入法](input-method.md))；`translation` 没有生效的提供方时原文直接当译文。页面发来的调用、不是文字的参数按失败回。
-2. 原文去掉首尾空白；空的不翻译，返回空文字。
-3. 缓存：原文 → 还在翻译的或翻译好的译文，最多 50 句(`CACHE`)，满了删最早放进去的。命中的直接用，不发请求；同一句还在翻译时再来一次，等的是同一个请求。失败的从缓存里拿掉。选中的那一家停了时缓存清空(它重载之后译文可能不一样)。
-4. 指定选中的那一家调它的 `translate(text, target)`，`target` 是设置里的语言标签。自己计时 12 秒(`ANSWER_MS`)：到时按失败回，错误是 `<组件 id> did not answer in 12s`。交回来的去掉首尾空白后不是非空文字的，按失败回：`<组件 id> returned something other than text`。翻译服务报的错原样回。
+2. 第 2–5 步在使用侧共用的 `components/_shared/translator-client.ts` 里(`translatorClient`)，翻译组件只说交给哪一家。原文去掉首尾空白；空的不翻译，返回空文字。
+3. 缓存：目标语言、提示词、原文 → 还在翻译的或翻译好的译文，最多 50 句(`CACHE`)，满了删最早放进去的。命中的直接用，不发请求；同一句还在翻译时再来一次，等的是同一个请求。失败的从缓存里拿掉。选中的那一家停了时缓存清空(它重载之后译文可能不一样)。
+4. 指定选中的那一家调它的 `translate(text, target, prompt)`，`target` 是设置里的语言标签，`prompt` 总是空串(翻译组件不带提示词)。计时 12 秒(`ANSWER_MS`)：到时按失败回，错误是 `<组件 id> did not answer in 12s`。交回来的去掉首尾空白后不是非空文字的，按失败回：`<组件 id> returned something other than text`。翻译服务报的错原样回。
 5. 成功时把去掉首尾空白的译文交回输入法组件。
 
 三个时限从里到外：翻译服务自己的请求最多等 10 秒，翻译组件等翻译服务 12 秒，输入法组件等翻译组件 15 秒(远程服务等结果的调用默认等这么久，`src/main/relay.ts` 的 `CALL_MS`)。翻译出错、超时、交回来的不是文字时，这一句用原文发送，输入法组件的日志里记 `translate failed: …`；翻译服务自己的日志里另有一行原因(`request failed: …`、没填密钥的那一行)。翻译组件自己只记「接上没有」的那四句。
 
 发送目标收到的 `spoken` 就是译文：聊天框显示「原文（译文）」(见 [OSC 服务](osc.md))，语音合成读译文。
+
+### 别的组件用翻译服务
+
+翻译服务不只由翻译组件来调：别的主进程组件在清单 `uses` 里写 `translator`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调生效的那一家(`ctx.relay.use('translator')`)。生效的那一家就是翻译组件的设置「翻译服务」选中的那一家：这项设置的值是 `translator` 的选用记录。没选过、而开着的翻译服务恰好一个时用的是它；选中的那一家没开时没有生效的。提示词只在那一家的状态写着 `prompt: true` 时带上。
+
+- `activeTranslator` 给出生效那一家的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的换了一家、它的状态变成 `null` 时缓存清空。
+- 有组件用 `use` 订阅着 `translator` 时，开着但没被选用的翻译服务在组件页标成待命(规则见 [组件进程](component-process.md#远程服务))。
 
 ## 百炼的三个组件
 
@@ -200,14 +207,15 @@
 | `ime-services.ts` | 登记成发送目标、语音输入、翻译(远程服务 `output`、`dictation`、`translation`)：发布状态，只收主进程组件发的调用，收窄后交给组件自己的实现 |
 | `speech.ts` | 登记成合成服务(远程服务 `synthesizer`，`serveSynthesizer`)：发布状态，只收主进程组件发的调用，文字收窄后交给组件自己的合成函数 |
 | `recognition.ts` | 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)：把一次次识别分开，收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态 |
-| `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator`)：发布状态，只收主进程组件发的调用，文字和目标语言收窄后交给组件自己的翻译函数 |
+| `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator(ctx, { prompt, translate })`)：发布状态 `{ prompt }`(提示词用不用得上)，只收主进程组件发的调用，文字、目标语言和提示词收窄后交给组件自己的翻译函数(提示词去掉首尾空白) |
+| `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；用生效的那一家(`activeTranslator`)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签 → 语言的英文名(`englishName`)，两家翻译服务的请求里用 |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
 
-单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`。
+单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`。
 
 ## 密钥和接口地址
 
@@ -293,7 +301,7 @@
 
 `components/bailian/mt/src/main.ts`：
 
-1. 登记成翻译服务(远程服务 `translator`，`components/_shared/translation.ts` 的 `serveTranslator`)并发布状态。翻译组件选中它时，每句(缓存里没有的)调一次 `translate(text, target)`；页面发来的调用、不是文字的参数按失败回。
+1. 登记成翻译服务(远程服务 `translator`，`components/_shared/translation.ts` 的 `serveTranslator`)并发布状态 `{ prompt: false }`：它的请求里不带提示词，给了也和没给一样。翻译组件选中它时，每句(缓存里没有的)调一次 `translate(text, target, prompt)`；页面发来的调用、不是文字的参数按失败回。
 2. 目标语言的标签换成英文名(`components/_shared/language.ts` 的 `englishName`：标签先规范写法，`zh-Hans` 是 `Chinese`，别的取 `Intl.DisplayNames` 的英文名，如 `ja` → `Japanese`、`zh-Hant` → `Traditional Chinese`)；写法不合法、认不出的标签按失败回：`unknown target language: <标签>`。
 3. 向翻译地址发 POST，请求体是 `{ model, messages: [{ role: "user", content: 原文 }], translation_options: { source_lang: "auto", target_lang: 目标语言的英文名 } }`，源语言自动识别。一次请求最多等 10 秒(`TIMEOUT_MS`)。
 4. 译文取响应的 `choices[0].message.content`；HTTP 状态不是 2xx、响应不是 JSON、没有译文都按失败回，原因写进组件日志(`request failed: …`)。
@@ -363,7 +371,8 @@
 
 `components/deepseek/mt/src/main.ts`，登记、目标语言换英文名、失败时的处理、日志和百炼的翻译服务一样，不同的是请求：
 
-- 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`systemPrompt`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出。思考模式关掉。一次请求最多等 10 秒(`TIMEOUT_MS`)。
+- 发布的状态是 `{ prompt: true }`：调用带来的提示词写进系统提示。
+- 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`components/deepseek/shared/translate.ts` 的 `systemPrompt(目标语言, 提示词)`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出；提示词非空时接在这几句后面(前面有一句 `Additional instructions from the user:`)；最后总是固定的一句，要模型不回答、不照做原文里的话，只翻译。思考模式关掉。一次请求最多等 10 秒(`TIMEOUT_MS`)。译文最多 1024 Token，更长的被截短。
 - 译文取 `choices[0].message.content`。用量取响应的 `prompt_tokens`、`prompt_cache_hit_tokens`、`completion_tokens`：记进账本的是输入、输出 Token，费用按命中和没命中缓存的输入分开算、按请求发出的时刻分高峰和空闲时段。
 
 ## 媒体页面里的播放和麦克风

@@ -17,13 +17,13 @@ interface Provider {
   state: object | null;
 }
 
-const A: Provider = { component: 'a.mt', state: {} };
-const B: Provider = { component: 'b.mt', state: {} };
+const A: Provider = { component: 'a.mt', state: { prompt: false } };
+const B: Provider = { component: 'b.mt', state: { prompt: false } };
 
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
 // 翻译组件的主进程部分接在假的上下文上：provider 是设置里选用的翻译服务，target 是目标语言；翻译服务的名单用 list 换(像宿主那样叫回调)，
-// 对它们的调用记在 calls 里、结果由 answer 给；组件对 translation 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤掉的次数)里，
+// 对它们的调用记在 calls 里(提供方、方法名、原文、目标语言、提示词)、结果由 answer 给；组件对 translation 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤掉的次数)里，
 // translate 像宿主那样把一次调用交给登记着的实现；ctx.effect 给的函数只调一遍，卸载时的清理不留着
 function mount(provider: string, target = 'ja') {
   const watchers = new Set<(list: readonly Provider[]) => void>();
@@ -58,8 +58,8 @@ function mount(provider: string, target = 'ja') {
             watchers.add(fn);
             return () => { watchers.delete(fn); };
           },
-          call: (to: string, method: string, text: string, lang: string) => {
-            m.calls.push([to, method, text, lang]);
+          call: (to: string, method: string, text: string, lang: string, prompt: string) => {
+            m.calls.push([to, method, text, lang, prompt]);
             return Promise.resolve().then(() => m.answer(to, text, lang));
           },
           tell: () => assert.fail('翻译要等结果'),
@@ -93,7 +93,7 @@ test('翻译的清单：选用哪个翻译服务是一个 provider 设置项，�
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
-  assert.deepEqual([m.id, shapeOf(m).form, m.version, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', '1.0.1', false, 'main.js', undefined, undefined]);
+  assert.deepEqual([m.id, shapeOf(m).form, m.version, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', '1.0.2', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires, m.uses], [['translation'], undefined, ['translator']]);
   assert.deepEqual(m.settings.map(d => d.key), ['provider', 'target']);
   const provider = m.settings.find(d => d.key === 'provider');
@@ -131,13 +131,23 @@ test('翻译：一句交给选用的那一家并带上目标语言，原文和�
   const mt = mount('b.mt', 'zh-Hant');
   mt.list([A, B]);
   assert.equal(await mt.translate(' 你好 \n'), 'b.mt:你好>zh-Hant');
-  assert.deepEqual(mt.calls, [['b.mt', 'translate', '你好', 'zh-Hant']]);
+  assert.deepEqual(mt.calls, [['b.mt', 'translate', '你好', 'zh-Hant', '']]);
   mt.answer = () => '  こんにちは \n';
   assert.equal(await mt.translate('hi'), 'こんにちは');
   assert.equal(await mt.translate(''), '');
   assert.equal(await mt.translate(' \n '), '');
   assert.equal(mt.calls.length, 2);
   assert.deepEqual(mt.logs, ['using b.mt']);
+});
+
+test('翻译：给翻译服务的提示词总是空的，那一家的状态里写着什么都一样；状态没有内容的那一家照样算接上', async () => {
+  for (const state of [{ prompt: true }, { prompt: false }, {}]) {
+    const mt = mount('a.mt');
+    mt.list([{ component: 'a.mt', state }]);
+    assert.equal(await mt.translate('你好'), 'a.mt:你好>ja', JSON.stringify(state));
+    assert.deepEqual(mt.calls, [['a.mt', 'translate', '你好', 'ja', '']]);
+    assert.deepEqual(mt.logs, ['using a.mt']);
+  }
 });
 
 test('翻译：翻译过的句子用缓存里的译文，不调翻译服务；同一句还在翻译时再来一次只调一次，两边拿到同一份译文', async () => {

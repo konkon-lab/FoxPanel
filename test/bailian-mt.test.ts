@@ -42,15 +42,15 @@ const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: '' } };
 const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', name, 'component.json'), 'utf8'));
 
 // 百炼翻译服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
-// translate 像宿主那样把一次调用交给它登记的实现
+// translate 像宿主那样把一次调用交给它登记的实现，prompt 是提示词
 function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
   const m = {
     served: [] as [string, unknown][],
     usage: [] as unknown[],
     logs: [] as string[],
-    translate: (text: unknown, target: unknown, caller: Caller = CALLER): Promise<unknown> => (
-      Promise.resolve().then(() => impl['translate']?.(caller, text, target))
+    translate: (text: unknown, target: unknown, prompt: unknown = '', caller: Caller = CALLER): Promise<unknown> => (
+      Promise.resolve().then(() => impl['translate']?.(caller, text, target, prompt))
     ),
   };
   mtPlugin.apply({
@@ -99,7 +99,7 @@ test('百炼翻译服务：登记成 translator，请求里的目标语言是标
   });
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
   const mt = mount(CONFIG);
-  assert.deepEqual(mt.served, [['translator', {}]]);
+  assert.deepEqual(mt.served, [['translator', { prompt: false }]]);
   assert.equal(await mt.translate('你好', 'ja'), 'こんにちは');
   // 密钥是 aliyun 服务交出的那一个
   assert.deepEqual(sent, [{
@@ -119,6 +119,13 @@ test('百炼翻译服务：登记成 translator，请求里的目标语言是标
   assert.equal(mt.usage.length, 5);
 });
 
+test('百炼翻译服务：不看提示词，给了提示词的请求和没给的一样', async t => {
+  const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
+  const mt = mount(CONFIG);
+  assert.equal(await mt.translate('你好', 'ja', 'be formal'), 'こんにちは');
+  assert.equal(sent[0]?.body, '{"model":"qwen-mt-flash","messages":[{"role":"user","content":"你好"}],"translation_options":{"source_lang":"auto","target_lang":"Japanese"}}');
+});
+
 test('百炼翻译服务：价格表里没有的模型不算钱；接入域名照 aliyun 服务交出的设置', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
   const mt = mount({ ...CONFIG, model: 'my-model' }, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
@@ -136,13 +143,14 @@ test('百炼翻译服务：认不出的目标语言、不是文字的参数、�
   await assert.rejects(mt.translate('你好', ''), /unknown target language: /);
   await assert.rejects(mt.translate(5, 'ja'), /参数不对/);
   await assert.rejects(mt.translate('你好', undefined), /参数不对/);
-  await assert.rejects(mt.translate('你好', 'ja', { component: 'yanuo.shell-classic', where: 'panel' }), /只收主进程组件的调用/);
-  await assert.rejects(mt.translate('你好', 'ja', { component: '', where: 'media' }), /只收主进程组件的调用/);
+  await assert.rejects(mt.translate('你好', 'ja', 5), /参数不对/);
+  await assert.rejects(mt.translate('你好', 'ja', '', { component: 'yanuo.shell-classic', where: 'panel' }), /只收主进程组件的调用/);
+  await assert.rejects(mt.translate('你好', 'ja', '', { component: '', where: 'media' }), /只收主进程组件的调用/);
   assert.deepEqual([sent.length, mt.usage, mt.logs], [0, [], []]);
 
   // 没填的密钥交出来是空串：照常登记，调用时才失败
   const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: '' } });
-  assert.deepEqual(noKey.served, [['translator', {}]]);
+  assert.deepEqual(noKey.served, [['translator', { prompt: false }]]);
   await assert.rejects(noKey.translate('你好', 'ja'), /bailian api key not set/);
   assert.deepEqual([sent.length, noKey.usage, noKey.logs], [0, [], ['error bailian api key not set']]);
 });

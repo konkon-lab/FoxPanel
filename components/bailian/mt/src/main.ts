@@ -1,4 +1,4 @@
-// 百炼的翻译：一个翻译服务(远程服务 translator)。把一句文字用 Qwen-MT 翻译成目标语言交回去；每句按输入、输出 Token 记用量。
+// 百炼的翻译：一个翻译服务(远程服务 translator)。把一句文字用 Qwen-MT 翻译成目标语言交回去；每句按输入、输出 Token 记用量。不看提示词。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { englishName } from '../../../_shared/language.ts';
@@ -17,7 +17,7 @@ export default {
     const model = String(ctx.config['model']);
 
     // tag 是目标语言的标签，请求里写它的英文名
-    serveTranslator(ctx, async (text, tag) => {
+    const translateText = async (text: string, tag: string): Promise<string> => {
       if (!key) {
         ctx.log(NO_KEY, 'error');
         throw new Error(NO_KEY);
@@ -34,6 +34,7 @@ export default {
       ctx.log(`translated ${[...text].length} chars to ${target}`);
       recordUsage(ctx, model, { input: res.input, output: res.output }, mtCost(model, res.input, res.output));
       return res.text;
-    });
+    };
+    serveTranslator(ctx, { prompt: false, translate: translateText });
   },
 };
