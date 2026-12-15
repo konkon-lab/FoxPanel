@@ -3,7 +3,7 @@
 import { isObject } from '../../_shared/util.ts';
 import { ASR_SAMPLE_RATE } from '../../_shared/pcm.ts';
 import { ASR_URL } from './account.ts';
-import { wavFile } from './wav.ts';
+import { wavFile } from '../../_shared/wav.ts';
 
 const TIMEOUT_MS = 60000;         // 一次识别最多等这么久(毫秒)
 export const ASR_MAX_SEC = 120;   // 接口收的一段音频最长这么多秒

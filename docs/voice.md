@@ -210,6 +210,7 @@
 | `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator(ctx, { prompt, translate })`)：发布状态 `{ prompt }`(提示词用不用得上)，只收主进程组件发的调用，文字、目标语言和提示词收窄后交给组件自己的翻译函数(提示词去掉首尾空白) |
 | `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；用生效的那一家(`activeTranslator`)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签 → 语言的英文名(`englishName`)，两家翻译服务的请求里用 |
+| `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务用 |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
@@ -327,7 +328,6 @@
 | `translate.ts` | 对话接口当翻译用(系统提示、请求体、取译文、取 Token 用量) |
 | `tts.ts` | 整段合成 |
 | `asr.ts` | 整段识别 |
-| `wav.ts` | 单声道 16 位 PCM 包成 WAV 文件 |
 | `pricing.ts` | 单价、计费量和高峰时段的判断，见 [用量和费用](usage.md) |
 
 | 用途 | 地址 |

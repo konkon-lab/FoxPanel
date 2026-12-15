@@ -1,7 +1,7 @@
 // DeepSeek 语音合成(整段方式)：一句文字 → 一段 WAV。接口返回 24 kHz 单声道 16 位 PCM，这里包成 WAV。
 
 import { TTS_URL } from './account.ts';
-import { wavFile } from './wav.ts';
+import { wavFile } from '../../_shared/wav.ts';
 
 const TIMEOUT_MS = 30000;        // 一次合成最多等这么久(毫秒)
 const SAMPLE_RATE = 24000;       // 接口返回的 PCM 的采样率(Hz)

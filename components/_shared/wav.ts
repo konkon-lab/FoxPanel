@@ -1,6 +1,6 @@
-// 单声道 16 位 PCM 包成 WAV 文件。
+// 单声道 16 位 PCM 和 WAV 文件：加上文件头，从这种文件里取出 PCM。
 
-const HEADER = 44;   // WAV 文件头的字节数
+const HEADER = 44;   // 只有 fmt 和 data 两块时文件头的字节数
 
 // pcm 前面加上文件头；sampleRate 是采样率(Hz)
 export function wavFile(pcm: Uint8Array, sampleRate: number): Uint8Array<ArrayBuffer> {
@@ -22,4 +22,14 @@ export function wavFile(pcm: Uint8Array, sampleRate: number): Uint8Array<ArrayBu
   v.setUint32(40, pcm.byteLength, true);
   out.set(pcm, HEADER);
   return out;
+}
+
+// wavFile 生成的文件中的 PCM(与输入共享同一块内存)；不是 sampleRate 的单声道 16 位 WAV 时抛出异常
+export function wavPcm(file: Uint8Array, sampleRate: number): Uint8Array {
+  const v = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const tag = (at: number): string => String.fromCharCode(...file.subarray(at, at + 4));
+  if (file.length < HEADER || tag(0) !== 'RIFF' || tag(36) !== 'data' || v.getUint16(22, true) !== 1 || v.getUint32(24, true) !== sampleRate || v.getUint16(34, true) !== 16) {
+    throw new Error(`not a ${sampleRate} Hz mono 16-bit WAV`);
+  }
+  return file.subarray(HEADER, HEADER + Math.min(v.getUint32(40, true), file.length - HEADER));
 }

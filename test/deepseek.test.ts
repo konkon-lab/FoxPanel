@@ -7,7 +7,7 @@ import { parseRecognition, recognize } from '../components/deepseek/shared/asr.t
 import { asrCost, asrSeconds, chatCost, isPeak, ttsChars, ttsCost } from '../components/deepseek/shared/pricing.ts';
 import { extractTokens, extractTranslation, systemPrompt, translate } from '../components/deepseek/shared/translate.ts';
 import { synthesize } from '../components/deepseek/shared/tts.ts';
-import { wavFile } from '../components/deepseek/shared/wav.ts';
+import { wavFile } from '../components/_shared/wav.ts';
 import asrPlugin from '../components/deepseek/asr/src/main.ts';
 import ttsPlugin from '../components/deepseek/tts/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
