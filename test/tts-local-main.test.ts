@@ -1,17 +1,16 @@
-// 本地的合成服务的主进程部分：登记、合成、提前加载、模型文件、音色的选用、停用。引擎、显卡、下载都用假的；音色使用组件自带的预置音色。
+// 本地的合成服务的主进程部分：登记、合成、提前加载、模型文件、音色的设计和选用、停用。引擎、显卡、下载都用假的；音色使用组件自带的预置音色。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
-import { GET, MODELS, STATE, VOICE } from '../components/tts-local/src/channels.ts';
+import { DESIGN, GET, KEEP, MODELS, STATE, VOICE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
 import { folderSetting, idleSetting, localSynthesizer, memoryFault, sizeSetting } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
 import { LowMemory } from '../components/tts-local/src/stage.ts';
 import { readState, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
-import { Voices } from '../components/tts-local/src/voices.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
@@ -275,37 +274,96 @@ test('模型文件：下载的进度和失败的原因在状态里，状态栏�
   assert.deepEqual([full.closes, fs.readdirSync(full.models)], [['base'], []]);
 });
 
-test('音色：选用、改名、删除；选用的音色存着，重新加载后还是它；选用的音色被删除时改用第一个；预置音色不可修改', async t => {
-  const dir = tempDir(t);
-  const id = new Voices(PRESETS, path.join(dir, 'tts-local')).add({ name: '甲', description: '男声', text: '大家好。', samples: SOUND });
-  const m = await mount(t, { dir });
-  const [first] = m.state().voices;
-  assert.ok(first && m.state().voice === first.id);
-  m.tell(VOICE, { action: 'use', id });
+test('设计音色：按描述造三个候选，每个种子不同；候选存着，组件重新加载后还在', async t => {
+  const m = await mount(t);
+  m.tell(DESIGN, { description: '  清亮的女声  ' });
+  await until(() => m.state().takes === 3 && !m.state().designing);
+  const takes = m.said();
+  assert.deepEqual([m.loads, takes.length], [['voicedesign'], 3]);
+  assert.deepEqual([...new Set(takes.map(l => `${String(l.voice)} ${l.language}`))], ['清亮的女声 zh']);
+  assert.equal(new Set(takes.map(l => l.seed)).size, 3);
+
+  // 重新加载(设置变更)后候选仍保留，保存时使用生成候选时的描述
+  await m.dispose();
+  const reloaded = await mount(t, { dir: m.dir });
+  assert.equal(reloaded.state().takes, 3);
+  reloaded.tell(KEEP, { take: 2, name: '另一个' });
+  await until(() => reloaded.state().takes === 0);
+  assert.deepEqual(reloaded.state().voices.filter(v => !v.preset).map(v => [v.name, v.description]), [['另一个', '清亮的女声']]);
+  assert.equal(fs.existsSync(path.join(m.dir, 'tts-local', 'takes')), false);
+});
+
+test('设计音色：保存的音色使用所给名称和描述并立即选用；候选保存后清除', async t => {
+  const m = await mount(t);
+  m.tell(DESIGN, { description: '清亮的女声' });
+  await until(() => m.state().takes === 3 && !m.state().designing);
+  const takes = m.said();
+
+  // 设计后界面语言变更：保存的仍是候选中的示例文本
+  m.info.locale = 'en';
+  // 没有的候选、空的名字不存
+  m.tell(KEEP, { take: 3, name: '小狐' });
+  m.tell(KEEP, { take: 0, name: '  ' });
+  m.tell(KEEP, { take: 1, name: ' 小狐 ' });
+  await until(() => m.state().takes === 0);
+  const own = m.state().voices.filter(v => !v.preset);
+  const id = own[0]?.id ?? '';
+  assert.deepEqual(own.map(v => [v.name, v.description]), [['小狐', '清亮的女声']]);
   await until(() => m.stored.get('voice') === id);
   assert.equal(m.state().voice, id);
-  await m.synth('你好');
-  assert.deepEqual(m.said().at(-1)?.voice, timbreOf('大家好。'));
-  await m.dispose();
 
-  const again = await mount(t, { dir, stored: id });
+  // 使用新音色合成：切换回合成模型，依据保存的参考音频
+  await m.synth('你好');
+  assert.deepEqual([m.loads, m.closes], [['voicedesign', 'base'], ['voicedesign']]);
+  assert.deepEqual(m.said().at(-1)?.voice, timbreOf(takes[0]?.text ?? ''));
+  await m.dispose();
+  // 重新加载后还是它
+  const again = await mount(t, { dir: m.dir, stored: id });
   assert.equal(again.state().voice, id);
-  again.tell(VOICE, { action: 'rename', id, name: '乙' });
-  await until(() => again.state().voices.some(v => v.name === '乙'));
-  again.tell(VOICE, { action: 'rename', id: first.id, name: '乙' });
-  again.tell(VOICE, { action: 'remove', id });
-  await until(() => !again.state().voices.some(v => v.id === id));
-  assert.deepEqual([again.state().voice, again.state().voices[0]?.name], [first.id, first.name]);
+});
+
+test('设计音色：忽略无描述的请求，设计进行中不重复开始；生成失败或模型未下载时原因写入状态', async t => {
+  const m = await mount(t, { have: ['speak'] });
+  m.tell(DESIGN, { description: '   ' });
+  m.tell(DESIGN, { description: 3 });
+  m.tell(DESIGN, { description: '男声' });
+  m.tell(DESIGN, { description: '又一个' });
+  await until(() => m.state().designFault !== null && !m.state().designing);
+  assert.deepEqual([m.state().designFault, m.loads], [{ kind: 'other', text: 'the design models are not downloaded' }, []]);
+  assert.equal(m.logs.filter(l => l.startsWith('error voice design failed')).length, 1);
+  const silent = await mount(t, { say: line => (line.seed === 1 ? SOUND : SILENCE) });
+  silent.tell(DESIGN, { description: '男声' });
+  await until(() => silent.state().designFault !== null);
+  assert.deepEqual([silent.state().designFault, silent.state().takes], [{ kind: 'other', text: 'no sound was produced' }, 0]);
+});
+
+test('音色：选用、改名、删除；选用的音色被删除时改用第一个；预置音色不可修改', async t => {
+  const m = await mount(t);
+  const [first, second] = m.state().voices;
+  assert.ok(first && second && m.state().voice === first.id);
+  m.tell(VOICE, { action: 'use', id: second.id });
+  await until(() => m.state().voice === second.id);
+  m.tell(DESIGN, { description: '男声' });
+  await until(() => m.state().takes === 3 && !m.state().designing);
+  m.tell(KEEP, { take: 0, name: '甲' });
+  await until(() => m.state().voices.some(v => v.name === '甲' && v.id === m.state().voice));
+  const id = m.state().voice;
+  m.tell(VOICE, { action: 'rename', id, name: '乙' });
+  await until(() => m.state().voices.some(v => v.name === '乙'));
+  m.tell(VOICE, { action: 'rename', id: first.id, name: '乙' });
+  m.tell(VOICE, { action: 'remove', id });
+  await until(() => !m.state().voices.some(v => v.id === id));
+  assert.deepEqual([m.state().voice, m.state().voices[0]?.name], [first.id, first.name]);
 });
 
 test('停用：正在进行的合成中止、排队任务取消，均不记为错误；模型释放完毕后清理才完成', async t => {
   const m = await mount(t, { say: line => (line.seed === 1 ? SOUND : sayUntilStopped(line)) });
   const speaking = m.synth('你好');
   await until(() => m.said().length === 1);
-  const queued = m.synth('再见');
+  m.tell(DESIGN, { description: '男声' });
+  await until(() => m.state().designing);
   const done = m.dispose();
   await assert.rejects(speaking, /closing/);
-  await assert.rejects(queued, /closing/);
   assert.deepEqual(m.closes, []);
   await done;
   assert.deepEqual([m.closes, m.loads], [['base'], ['base']]);

@@ -1,26 +1,30 @@
 // 本地的合成服务(主进程部分)：登记成远程服务 synthesizer，由语音合成组件选用；模型经原生库 vendor/tts/qwen.dll 跑在显卡上。
-// 合成时由说话模型依据音色的参考音频发声，因此每句均为同一人声。
-// 同时负责模型文件的下载和删除、音色的选用、改名和删除，状态经总线发给主窗口。
+// 音色由音色设计模型按描述生成参考音频并保存，合成时由说话模型依据该参考音频发声，因此每句均为同一人声。
+// 同时负责模型文件的下载和删除、音色的设计和存取，状态经总线发给主窗口。
 
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { MainContext, StatusItem, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
+import type { Locale, MainContext, StatusItem, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
-import { GET, MODELS, STATE, VOICE } from './channels.ts';
+import { DESIGN, GET, KEEP, MODELS, STATE, VOICE } from './channels.ts';
+import { Design } from './design.ts';
 import type { LoadModel, Timbre } from './engine.ts';
 import { windowsGpu, type Gpu } from './gpu.ts';
 import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
 import { LowMemory, Stage, type Speaker } from './stage.ts';
-import { isPack, PACKS, SIZES, type LocalState, type MemoryFault, type Pack, type Size, type Voice } from './state.ts';
+import {
+  DESCRIPTION_CHARS, isPack, PACKS, SIZES, TAKES,
+  type LocalState, type MemoryFault, type Pack, type Size, type Voice,
+} from './state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
 import { nameOf, Voices } from './voices.ts';
-import { audible, concat, fromWav, toWav } from './wav.ts';
+import { audible, concat, fromWav, level, toWav } from './wav.ts';
 
 const GB = 1024 ** 3;
 const MAX_CHARS = 500;             // 单次合成的最大字数
@@ -41,6 +45,15 @@ const MEMORY: Readonly<Record<Pack, Readonly<Record<Size, number>>>> = {
 // 模型加载后的预热语句：篇幅较长，以便驱动编译各类着色器；亦作为音色设计模型合成时的描述
 const WARM_TEXT = '你好，很高兴认识你，今天天气真不错。';
 const WARM_VOICE = '年轻女性，声音自然。';
+
+// 设计音色时合成的文本：保存后作为该音色的参考音频，按界面语言选择
+const DESIGN_TEXT: Readonly<Record<Locale, string>> = {
+  'zh-Hans': '大家好呀，很高兴认识你们。今天天气特别好，我们一起去看看新的地图，拍几张照片吧。',
+  'zh-Hant': '大家好呀，很高興認識你們。今天天氣特別好，我們一起去看看新的地圖，拍幾張照片吧。',
+  ja: 'みなさん、こんにちは。お会いできてうれしいです。今日はとても天気がいいので、一緒に新しいマップを見に行きましょう。',
+  en: "Hi everyone, it's so nice to meet you. The weather is lovely today, so let's go and check out the new map together.",
+  ko: '여러분 안녕하세요, 만나서 정말 반가워요. 오늘 날씨가 정말 좋으니까 같이 새로운 맵을 보러 가요.',
+};
 
 const STATUS_LABEL = { 'zh-Hans': '本地语音', 'zh-Hant': '本機語音', ja: 'ローカル音声', en: 'Local speech', ko: '로컬 음성' };
 
@@ -66,7 +79,7 @@ export function folderSetting(raw: unknown, data: string): string {
   return chosen;
 }
 
-// 加载出错的原因 → 状态里的写法
+// 加载、设计出错的原因 → 状态里的写法
 export function memoryFault(e: Error | null): MemoryFault | null {
   if (!e) return null;
   return e instanceof LowMemory ? { kind: 'memory', free: e.free, need: e.need } : { kind: 'other', text: e.message };
@@ -145,7 +158,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         return {
           size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
           loading: stage.state.loading, engineFault: memoryFault(stage.state.error), engineFaultPack: stage.state.failed,
-          voices: list, voice: current(list),
+          voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: memoryFault(design.error),
         };
       };
 
@@ -192,6 +205,17 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         await ctx.storage.set(VOICE_KEY, id);
       };
 
+      // 设计音色：以音色设计模型用不同种子合成同一段文本 TAKES 次，有声的结果经响度调整后作为候选
+      const design = new Design({
+        voices, failed, changed,
+        make: (description, text, each) => using('design', async speaker => {
+          for (let i = 0; i < TAKES; i++) {
+            const samples = await speaker.say({ text, language: languageOf(text), voice: description, frames: framesFor(text), seed: crypto.randomInt(2 ** 31) });
+            if (audible(samples)) each(level(samples));
+          }
+        }),
+      });
+
       const onModels = async (v: unknown): Promise<void> => {
         if (!isObject(v)) return;
         const { action, pack } = v;
@@ -199,6 +223,14 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         if (!isPack(pack)) return;
         if (action === 'download' && await library.download(pack)) prepare();
         if (action === 'remove') await stage.vacate(pack, () => library.remove(pack));
+      };
+
+      const onKeep = async (v: unknown): Promise<void> => {
+        const name = isObject(v) ? nameOf(v['name']) : null;
+        const id = isObject(v) && typeof v['take'] === 'number' && name ? design.keep(v['take'], name) : null;
+        if (id === null) return;
+        await pick(id);
+        prepare();
       };
 
       const onVoice = async (v: unknown): Promise<void> => {
@@ -219,6 +251,11 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       };
       ctx.bus.on(GET, changed);
       ctx.bus.on(MODELS, v => tell('models', () => onModels(v)));
+      ctx.bus.on(DESIGN, v => {
+        const description = isObject(v) && typeof v['description'] === 'string' ? [...v['description'].trim()].slice(0, DESCRIPTION_CHARS).join('') : '';
+        if (description) tell('design', () => design.start(description, DESIGN_TEXT[ctx.app.info.locale]));
+      });
+      ctx.bus.on(KEEP, v => tell('saving the voice', () => onKeep(v)));
       ctx.bus.on(VOICE, v => tell('voice', () => onVoice(v)));
 
       // 读取选用的音色；此后服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)；

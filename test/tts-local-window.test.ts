@@ -29,16 +29,16 @@ test('主窗口部分：连接总线时请求当前状态，收到的状态校�
   assert.deepEqual([sent, view.local.value], [[[GET, undefined]], null]);
   const state: LocalState = {
     size: '1.7b', packs: PACKS.map(pack => ({ pack, total: 2, have: 1, ready: false, removable: true })), downloading: 'speak', downloadFault: null, loading: false, engineFault: null, engineFaultPack: null,
-    voices: [{ id: 'a', name: '甲', description: '', preset: true }], voice: 'a',
+    voices: [{ id: 'a', name: '甲', description: '', preset: true }], voice: 'a', designing: false, takes: 0, designFault: null,
   };
   listener(state);
   // 忽略格式不正确的状态：缺项的、某项类型不正确的
   listener({ packs: 'x' });
-  listener({ ...state, voice: 3 });
+  listener({ ...state, takes: '3' });
   listener({ ...state, packs: [{ pack: 'speak', total: 2, have: 1, ready: false }] });
   assert.deepEqual(view.local.value, state);
-  listener({ ...state, engineFault: { kind: 'memory', free: 1, need: 2 } });
-  assert.deepEqual(view.local.value?.engineFault, { kind: 'memory', free: 1, need: 2 });
+  listener({ ...state, designFault: { kind: 'memory', free: 1, need: 2 } });
+  assert.deepEqual(view.local.value?.designFault, { kind: 'memory', free: 1, need: 2 });
   view.send(MODELS, { action: 'cancel' });
   assert.deepEqual(sent.at(-1), [MODELS, { action: 'cancel' }]);
 });

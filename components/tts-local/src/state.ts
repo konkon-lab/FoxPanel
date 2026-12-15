@@ -4,6 +4,9 @@ import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { readDownloadFault, type DownloadFault } from '../../_shared/download-fault.ts';
 import { isObject } from '../../_shared/util.ts';
 
+export const TAKES = 3;                  // 每次设计生成的候选音色数
+export const DESCRIPTION_CHARS = 500;    // 音色描述的最大字数
+
 export type Size = '1.7b' | '0.6b';      // 说话用的模型的大小
 export const SIZES: readonly Size[] = ['1.7b', '0.6b'];
 
@@ -39,6 +42,9 @@ export interface LocalState {
   engineFaultPack: Pack | null;           // 加载不了的是哪一组；没有时为 null
   voices: Voice[];
   voice: string;                          // 选用的音色的 id；一个音色都没有时为空
+  designing: boolean;
+  takes: number;                          // 已生成但未保存的候选音色数
+  designFault: MemoryFault | null;        // 最近一次设计失败的原因
 }
 
 export const isSize = (v: unknown): v is Size => (SIZES as readonly unknown[]).includes(v);
@@ -70,15 +76,15 @@ export function readState(v: unknown): LocalState | null {
   if (!isObject(v) || !isSize(v['size']) || !Array.isArray(v['packs']) || !Array.isArray(v['voices'])) return null;
   const packs = v['packs'].map(readPack);
   const voices = v['voices'].map(readVoice);
-  const { downloading, voice, engineFaultPack } = v;
-  if (packs.includes(null) || voices.includes(null) || typeof voice !== 'string') return null;
+  const { downloading, voice, takes, engineFaultPack } = v;
+  if (packs.includes(null) || voices.includes(null) || typeof voice !== 'string' || !isCount(takes)) return null;
   if (downloading !== null && !isPack(downloading)) return null;
   if (engineFaultPack !== null && !isPack(engineFaultPack)) return null;
-  if (typeof v['loading'] !== 'boolean') return null;
+  if (typeof v['loading'] !== 'boolean' || typeof v['designing'] !== 'boolean') return null;
   return {
     size: v['size'], packs: packs.filter(p => p !== null), voices: voices.filter(x => x !== null),
     downloading, downloadFault: readDownloadFault(v['downloadFault']),
     loading: v['loading'], engineFault: readMemoryFault(v['engineFault']), engineFaultPack,
-    voice,
+    voice, designing: v['designing'], takes, designFault: readMemoryFault(v['designFault']),
   };
 }
