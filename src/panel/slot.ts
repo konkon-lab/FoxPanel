@@ -1,4 +1,4 @@
-// 组件自己的元素(ctx.slot)：在元素里渲染内容，记下部件报的大小。
+// 组件自己的元素(ctx.slot)：面板页面宿主和画布页面宿主共用。
 
 import type { ShallowRef } from 'vue';
 import type { PartSize, SlotService } from '@konkon-lab/foxpanel-sdk';

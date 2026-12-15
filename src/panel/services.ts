@@ -1,4 +1,4 @@
-// 面板页面和媒体页面共用的组件服务和组件加载：日志、组件自己的数据、总线、远程服务。
+// 面板页面、媒体页面、画布页面共用的组件服务和组件加载：日志、组件自己的数据、总线、远程服务。
 
 import type { Context, Fiber, Plugin } from 'cordis';
 import type { StorageService } from '@konkon-lab/foxpanel-sdk';
@@ -7,7 +7,7 @@ import { createBus, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '..
 import type { LogLevel, PageApi, PageComponent } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 
-// 这两种页面的 window.fox 是窄 preload 挂上去的 PageApi
+// 这几种页面的 window.fox 是窄 preload 挂上去的 PageApi
 export const fox = (window as unknown as { fox: PageApi }).fox;
 
 // 组件写日志：进主窗口的运行日志

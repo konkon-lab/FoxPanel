@@ -331,7 +331,7 @@ export interface CanvasPlan {
   remotes: string[];                 // 这一页够得着的远程服务名
 }
 
-// 面板页面和媒体页面的外观和界面语言
+// 面板页面、媒体页面、画布页面的外观和界面语言
 export interface PageLook {
   dark: boolean;
   locale: Locale;
@@ -446,9 +446,9 @@ export interface PageSize {
   height: number;
 }
 
-// 面板页面和媒体页面的 window.fox(dist/preload-page.cjs)
+// 面板页面、媒体页面、画布页面的 window.fox(dist/preload-page.cjs)
 export interface PageApi {
-  plan(): Promise<PanelPlan | MediaPlan>;               // 这一页要加载的东西
+  plan(): Promise<PanelPlan | MediaPlan | CanvasPlan>;  // 这一页要加载的东西
   look(): Promise<PageLook>;
   onLook(fn: (look: PageLook) => void): void;           // 深色或界面语言变了
   setDark(on: boolean): void;                           // 全部面板一起换深色 / 浅色；只有面板页面能调

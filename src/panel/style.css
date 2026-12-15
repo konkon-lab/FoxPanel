@@ -7,6 +7,11 @@ body {
   overflow: hidden;
   user-select: none;
 }
+/* 画布页面的根元素：铺满整页 */
+.fox-canvas {
+  position: fixed;
+  inset: 0;
+}
 /* 显示在普通窗口里时：页面底下垫棋盘格，看得出哪里是透明的 */
 html.fox-preview {
   background: repeating-conic-gradient(#d9dbe0 0% 25%, #f4f5f7 0% 50%) 0 0 / 24px 24px;

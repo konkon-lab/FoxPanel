@@ -969,7 +969,7 @@ function innerSize(): number[] {
 // 这一页的计划里组件 id 的设置和入口地址(只有布局 JSON 的布局组件没有入口，地址为空串)；计划里没有这个组件时为 null
 async function plannedEntry(id: string): Promise<{ config: Record<string, unknown>; url: string } | null> {
   const plan = await (window as unknown as PageWindow).fox.plan();
-  const all = plan.kind === 'panel' ? [plan.root, ...Object.values(plan.parts).flat(), ...plan.services] : plan.components;
+  const all = plan.kind === 'panel' ? [plan.root, ...Object.values(plan.parts).flat(), ...plan.services] : plan.kind === 'media' ? plan.components : [plan.component];
   const c = all.find(x => x.id === id);
   return c ? { config: c.config, url: 'url' in c ? c.url : '' } : null;
 }
@@ -1097,6 +1097,7 @@ async function installedIds(): Promise<string[]> {
 async function planIds(): Promise<{ root: string; parts: string[]; services: string[] }> {
   const plan = await (window as unknown as PageWindow).fox.plan();
   if (plan.kind === 'media') return { root: '', parts: plan.components.map(c => c.id), services: [] };
+  if (plan.kind === 'canvas') return { root: plan.component.id, parts: [], services: [] };
   return { root: plan.root.id, parts: Object.values(plan.parts).flat().map(c => c.id), services: plan.services.map(c => c.id) };
 }
 

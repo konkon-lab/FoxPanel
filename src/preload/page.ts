@@ -1,4 +1,4 @@
-// 面板页面和媒体页面的 preload：只把 PageApi 挂到 window.fox 上，组件管理、应用设置、窗口控制等接口这两种页面拿不到。
+// 面板页面、媒体页面、画布页面的 preload：只把 PageApi 挂到 window.fox 上，组件管理、应用设置、窗口控制等接口这三种页面拿不到。
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { PAGE_IPC, type MediaPlan, type PageApi, type PageLook, type PageSize, type PanelPlan } from '../shared/types.ts';

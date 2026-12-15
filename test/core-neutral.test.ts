@@ -73,7 +73,9 @@ test('键盘的约定：@konkon-lab/foxpanel-sdk 把 sdk/keyboard.ts 导出的�
 test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，不出现 keys、kb，没有部署提示和缺件提示的文字；没有页面代码的部件交给清单 renderer 写的服务画；没有 src/keyboard 这个目录', () => {
   const dir = path.join(ROOT, 'src', 'panel');
   const files = fs.readdirSync(dir);
-  assert.deepEqual([...files].sort(), ['click.ts', 'drag-scroll.ts', 'look.ts', 'main.ts', 'media.html', 'media.ts', 'panel.html', 'parts.ts', 'relay.ts', 'services.ts', 'slot.ts', 'style.css']);
+  assert.deepEqual([...files].sort(), [
+    'canvas.html', 'canvas.ts', 'click.ts', 'drag-scroll.ts', 'look.ts', 'main.ts', 'media.html', 'media.ts', 'panel.html', 'parts.ts', 'relay.ts', 'services.ts', 'slot.ts', 'style.css',
+  ]);
   assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'keyboard')));
   for (const name of files) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
@@ -99,8 +101,23 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
   assert.match(html, /<div id="root" class="fox-panel fox-theme"><\/div>\s*<div id="overlay" class="fox-theme"><\/div>/);
 });
 
-test('面板宿主页和媒体页面的内容安全策略：只放行自己和 fox://，没有外站；不能嵌框架、不能开 worker、不能嵌插件', () => {
-  for (const name of ['panel.html', 'media.html']) {
+test('画布页面宿主：只认 kind 是 canvas 的计划，根上下文只提供 i18n，只加载计划里的那一个入口(它的元素是整页的根元素)；外观来自宿主', () => {
+  const dir = path.join(ROOT, 'src', 'panel');
+  const host = fs.readFileSync(path.join(dir, 'canvas.ts'), 'utf8');
+  assert.match(host, /const plan = await fox\.plan\(\);\nif \(plan\.kind !== 'canvas'\) throw new Error/);
+  assert.match(host, /Object\.assign\(look, await fox\.look\(\)\);/);
+  assert.deepEqual([...host.matchAll(/root\.provide\('([^']+)'/g)].map(m => m[1]), ['i18n']);
+  assert.deepEqual([...host.matchAll(/\bloadPlugin\(([^;]+);/g)].map(m => m[1]), ['root, plan.component, { slot: slotService(rootEl) }).catch(() => undefined)']);
+  assert.doesNotMatch(host, /overlay|installClick|installDragScroll|mountParts|fox\.(?:resize|hide|setDark)\b/);
+  const html = fs.readFileSync(path.join(dir, 'canvas.html'), 'utf8');
+  assert.match(html, /<body>\s*<div id="root" class="fox-canvas fox-theme"><\/div>\s*<script type="module" src="\.\/canvas\.ts"><\/script>\s*<\/body>/);
+  // 根元素铺满整页
+  const css = fs.readFileSync(path.join(dir, 'style.css'), 'utf8');
+  assert.match(css, /\.fox-canvas \{\s*position: fixed;\s*inset: 0;\s*\}/);
+});
+
+test('面板宿主页、媒体页面和画布宿主页的内容安全策略：只放行自己和 fox://，没有外站；不能嵌框架、不能开 worker、不能嵌插件', () => {
+  for (const name of ['panel.html', 'media.html', 'canvas.html']) {
     const html = fs.readFileSync(path.join(ROOT, 'src', 'panel', name), 'utf8');
     const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)?.[1] ?? assert.fail(`${name} 没有内容安全策略`);
     const rules = new Map(csp.split(';').map(r => r.trim().split(/\s+/)).map(([k = '', ...v]) => [k, v.join(' ')]));

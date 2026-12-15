@@ -1,6 +1,6 @@
 // 构建到 dist/：
-// 主进程、组件进程(ESM)、yarn-host 和两个 preload(CJS，沙箱仅支持 CJS；preload.cjs 给主窗口，preload-page.cjs 给面板页面和媒体页面)用 esbuild；主窗口(Vue)用 Vite；
-// 面板宿主页和媒体页面(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
+// 主进程、组件进程(ESM)、yarn-host 和两个 preload(CJS，沙箱仅支持 CJS；preload.cjs 给主窗口，preload-page.cjs 给面板页面、媒体页面和画布页面)用 esbuild；主窗口(Vue)用 Vite；
+// 面板宿主页、媒体页面和画布宿主页(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
 // 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/media.ts 打成 media.js、src/panel.ts 打成 panel.js、src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
 // src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制，package.json 换成 npm 包用的那一份(scripts/pack-component.ts 的 packageOf)；
 // 预装的组合包 components/<包文件夹>(根目录有 pack.json) → dist/packs/<包文件夹>/：pack.json 列的每个子文件夹按上面的打法打到同名的子文件夹，
@@ -245,7 +245,10 @@ await Promise.all([
       target: 'es2023',
       sourcemap: true,
       modulePreload: false,
-      rollupOptions: { input: { panel: path.join(root, 'src/panel/panel.html'), media: path.join(root, 'src/panel/media.html') }, external: PANEL_SHARED },
+      rollupOptions: {
+        input: { panel: path.join(root, 'src/panel/panel.html'), media: path.join(root, 'src/panel/media.html'), canvas: path.join(root, 'src/panel/canvas.html') },
+        external: PANEL_SHARED,
+      },
     },
   }),
   buildIcons(root, dist),
@@ -255,5 +258,6 @@ await Promise.all([
 ]);
 writeImportMap(path.join(dist, 'host', 'panel.html'), PANEL_LIBS);
 writeImportMap(path.join(dist, 'host', 'media.html'), PANEL_LIBS);
+writeImportMap(path.join(dist, 'host', 'canvas.html'), PANEL_LIBS);
 writeImportMap(path.join(dist, 'host', 'window', 'index.html'), WINDOW_LIBS);
 writeLicenses();
