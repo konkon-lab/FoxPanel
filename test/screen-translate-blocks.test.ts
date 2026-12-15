@@ -1,4 +1,4 @@
-// 截图翻译的纯函数：不翻译的段、取色、译文页上的块。
+// 截图翻译的纯函数：不翻译的段、取色、译文页上的块、提示词和状态的收窄。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
@@ -8,7 +8,9 @@ import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts'
 import type { Line, Quad } from '../components/screen-translate/src/ocr-protocol.ts';
 import { contrast, palette as paletteOf, type Chosen } from '../components/screen-translate/src/palette.ts';
 import { paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
+import { cleanPrompt, DEFAULT_PROMPT, PROMPT_CHARS, readPrompt } from '../components/screen-translate/src/prompt.ts';
 import { skipOf } from '../components/screen-translate/src/skip.ts';
+import { IDLE_SHOT, readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultRect, VIEW } from './screen-translate-helpers.ts';
 
 // ---------- 不翻译的段 ----------
@@ -184,4 +186,44 @@ test('颜色：#rrggbb 不区分大小写，忽略前后空白；其他写法为
   assert.deepEqual([rgbOf('#1a2B3c'), rgbOf(' #ffffff ')], [[26, 43, 60], [255, 255, 255]]);
   for (const bad of ['', '#fff', '1a2b3c', '#1a2b3g', '#1a2b3c4d', 'red', 0x1a2b3c, null, undefined]) assert.equal(rgbOf(bad), null, String(bad));
   assert.equal(hexOf([26, 43, 60]), '#1a2b3c');
+});
+
+test('提示词：去除首尾空白，超过 1000 字的截断至 1000 字；非文字或为空时使用默认提示词', () => {
+  assert.equal(PROMPT_CHARS, 1000);
+  assert.equal(cleanPrompt('  be brief \n'), 'be brief');
+  assert.equal([...(cleanPrompt('字'.repeat(1500)) ?? '')].length, 1000);
+  assert.equal([...(cleanPrompt('😀'.repeat(1200)) ?? '')].length, 1000);
+  for (const bad of [undefined, null, 5, '', '   ']) {
+    assert.equal(cleanPrompt(bad), null);
+    assert.equal(readPrompt(bad), DEFAULT_PROMPT);
+  }
+  assert.equal(readPrompt(' keep names '), 'keep names');
+});
+
+// ---------- 频道和状态 ----------
+
+test('状态：合格的原样使用，任一项格式不合格时整份不予采用', () => {
+  const state: Shared = {
+    connected: true,
+    shot: { phase: 'translating', fault: null, items: [
+      { original: 'Hello', translated: '你好', status: 'done', fault: null, detail: null },
+      { original: '123', translated: null, status: 'skipped', fault: null, detail: null },
+      { original: 'World', translated: null, status: 'failed', fault: 'error', detail: 'x did not answer in 12s' },
+    ], original: true },
+    reader: 'standard',
+    packs: [{ pack: 'standard', total: 10, have: 4, ready: false, removable: true }],
+    downloading: 'standard', downloadFault: { kind: 'disk', free: 1, need: 2 }, engineFault: null,
+    prompt: 'p', promptIsDefault: false,
+    translator: { id: 'x.mt', name: { en: 'X' }, prompt: true },
+  };
+  assert.deepEqual(readState(state), state);
+  const idle: Shared = { ...state, shot: IDLE_SHOT, downloading: null, downloadFault: null, engineFault: 'x', translator: { id: null, name: null, prompt: null } };
+  assert.deepEqual(readState(idle), idle);
+  const item = state.shot.items[0];
+  for (const bad of [null, {}, { ...state, connected: 1 }, { ...state, reader: 'latin' }, { ...state, downloading: 'latin' }, { ...state, prompt: null }, { ...state, promptIsDefault: 0 },
+    { ...state, shot: { ...state.shot, phase: 'paused' } }, { ...state, shot: { ...state.shot, original: 'yes' } }, { ...state, shot: { ...state.shot, fault: 'gpu' } }, { ...state, shot: { ...state.shot, items: [{ ...item, status: 'ok' }] } },
+    { ...state, shot: { ...state.shot, items: [{ ...item, translated: 5 }] } }, { ...state, packs: [{ pack: 'standard' }] }, { ...state, translator: { id: 5, name: null, prompt: null } },
+    { ...state, translator: { id: 'x', name: null, prompt: 'yes' } }, { ...state, engineFault: 5 }]) {
+    assert.equal(readState(bad), null, JSON.stringify(bad));
+  }
 });
