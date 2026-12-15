@@ -1,4 +1,4 @@
-// 拿 vendor/openvr/openvr_capi.h 核对手写的 koffi 声明(components/_shared/openvr/structs.ts 的结构体和常量、components/steamvr/src/openvr.ts 的函数原型)：
+// 拿 vendor/openvr/openvr_capi.h 核对 components/_shared/openvr/ 里手写的 koffi 声明(structs.ts 的结构体和常量、protos.ts 的函数原型)：
 // 每个结构体的大小、对齐、字段(名字、偏移、类型)，每条函数原型的调用约定、参数个数、各参数和返回值的基本类型，
 // 以及 fntables.ts 里的方法顺序。按 64 位 Windows 的布局算(头文件里的 #pragma pack 只对 Linux 和 macOS 生效)。
 
@@ -6,23 +6,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import koffi, { type TypeObject } from 'koffi';
-import { ENTRY_PROTOS, OpenVR, PROTOS, type SpaceMemory, type VrTables } from '../components/steamvr/src/openvr.ts';
+import { OpenVR, type SpaceMemory, type VrTables } from '../components/steamvr/src/openvr.ts';
 import {
   APP_BACKGROUND, APP_OVERLAY, EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK,
   PROP_DISPLAY_FREQUENCY, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX,
 } from '../components/_shared/openvr/structs.ts';
+import { ENTRY_PROTOS, INTERFACES, PROTOS } from '../components/_shared/openvr/protos.ts';
 import { invert, mul, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
-} from '../components/steamvr/src/fntables.ts';
+} from '../components/_shared/openvr/fntables.ts';
 import { proto } from '../components/_shared/ffi.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件
 const code = read('../vendor/openvr/openvr_capi.h').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 const structSource = read('../components/_shared/openvr/structs.ts');   // 结构体和常量
-const source = read('../components/steamvr/src/openvr.ts');             // 函数原型和包装
+const protoSource = read('../components/_shared/openvr/protos.ts');     // 函数原型
+const entrySource = read('../components/_shared/openvr/entry.ts');      // DLL 入口
+const wrapSource = read('../components/steamvr/src/openvr.ts');         // 显示方的包装
 
 const POINTER_BYTES = 8;   // 64 位进程里指针的字节数
 
@@ -306,16 +309,27 @@ test('常量：悬浮窗口应用的最高输入优先级和头文件一样', ()
   assert.equal(Number(/k_nActionSetOverlayGlobalPriorityMax = (\d+);/.exec(code)?.[1]), PRIORITY_BLOCK);
 });
 
+test('函数表：能取的接口各自的版本、方法顺序、原型就是 fntables.ts 和 PROTOS 里同一个接口的', () => {
+  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', input: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels' } as const;
+  assert.deepEqual(Object.keys(INTERFACES), Object.keys(pairs));
+  for (const [name, iface] of Object.entries(pairs)) {
+    const spec = INTERFACES[name as keyof typeof pairs];
+    assert.equal(spec.version, TABLES[iface].version, name);
+    assert.equal(spec.methods, TABLES[iface].methods, name);
+    assert.equal(spec.protos, PROTOS[iface], name);
+  }
+});
+
 test('常量：连接时以悬浮窗口应用的类型初始化，探测时以后台应用的类型初始化', () => {
-  assert.match(source, /static connect\(options: ConnectOptions\): OpenVR \{[\s\S]{0,160}?\binit\(err, APP_OVERLAY, null\);/);
-  assert.match(source, /export function steamVrRunning\(\): boolean \{[\s\S]{0,160}?\binit\(err, APP_BACKGROUND, null\);/);
-  assert.equal(source.match(/\binit\(err, /g)?.length, 2);
+  assert.match(entrySource, /export function openTables<[\s\S]{0,200}?\binit\(err, APP_OVERLAY, null\);/);
+  assert.match(entrySource, /export function runtimeRunning\(\): boolean \{[\s\S]{0,160}?\binit\(err, APP_BACKGROUND, null\);/);
+  assert.equal(entrySource.match(/\binit\(err, /g)?.length, 2);
 });
 
 test('接线：连接时的选项交给 OpenVR 的构造函数，会话把连接方式收到的选项原样给 OpenVR.connect；探测到 SteamVR 没在运行时忘掉留着的基准', () => {
-  assert.match(source, /static connect\(options: ConnectOptions\): OpenVR \{[\s\S]*?\n      \}, options\);\n/);
+  assert.match(wrapSource, /static connect\(options: ConnectOptions\): OpenVR \{\n    const tables = openTables\(\['system', 'overlay', 'input', 'applications', 'renderModels'\]\);\n    try \{\n      return new OpenVR\(tables, options\);\n    \} catch \(e\) \{\n      closeOpenVr\(\);\n      throw e;\n    \}\n/);
   assert.match(read('../components/steamvr/src/session.ts'), /\n  connect: options => OpenVR\.connect\(options\),\n/);
-  assert.match(source, /export function steamVrRunning\(\): boolean \{[\s\S]{0,260}?if \(err\[0\] !== 0\) \{\n    forget\(SPACE\);\n    return false;\n  \}/);
+  assert.match(wrapSource, /export function steamVrRunning\(\): boolean \{\n  if \(runtimeRunning\(\)\) return true;\n  forget\(SPACE\);\n  return false;\n\}/);
 });
 
 // structs.ts 里用 struct('名字', …) 定义的全部结构体
@@ -343,9 +357,12 @@ for (const name of STRUCTS) {
   });
 }
 
-test('原型：openvr.ts 里带调用约定的声明都在 PROTOS 和 ENTRY_PROTOS 里', () => {
+test('原型：带调用约定的声明都在 protos.ts 的 PROTOS 和 ENTRY_PROTOS 里，结构体、入口、包装的文件里没有', () => {
+  const convention = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g;
   const listed = Object.values(PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(ENTRY_PROTOS).length;
-  assert.equal(source.match(/\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g)?.length, listed);
+  assert.equal(protoSource.match(convention)?.length, listed);
+  const others = [structSource, entrySource, wrapSource];
+  for (const text of others) assert.equal(text.match(convention), null);
 });
 
 for (const [iface, group] of Object.entries(PROTOS)) {

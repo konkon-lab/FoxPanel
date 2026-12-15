@@ -1,4 +1,4 @@
-// OpenVR C 接口绑定(koffi 调 vendor/openvr/openvr_api.dll)。只封装组件用到的方法。
+// 显示方和 SteamVR 的一次连接：对 OpenVR 函数表的薄封装，只封装组件用到的方法。
 // 面板空间(姿态、悬浮窗口的位置、射线共用的坐标系)有两种：
 // 不跟着游玩空间时就是站立空间，姿态、位置、射线原样交给 SteamVR。
 // 跟着游玩空间时是定下基准那一刻的站立空间：基准 = 那一刻原始空间到站立空间的变换；之后设备的姿态按原始空间取、乘上基准，
@@ -7,14 +7,11 @@
 // 基准在头显的姿态有效的那一帧定下；头显的追踪空间编号换了(原始空间换了一个)时重新定。
 
 import koffi from 'koffi';
-import {
-  IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
-  IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
-} from './fntables.ts';
-import { loadLib, proto, PTR_SIZE } from '../../_shared/ffi.ts';
+import { closeOpenVr, openTables, runtimeRunning } from '../../_shared/openvr/entry.ts';
 import { applyDir, applyPoint, distance, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import type { Tables } from '../../_shared/openvr/protos.ts';
 import {
-  APP_BACKGROUND, APP_OVERLAY, DEFAULT_HZ, EVENTS_MAX, EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY,
+  DEFAULT_HZ, EVENTS_MAX, EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY,
   PROP_RENDER_MODEL, PROP_UNIVERSE_ID, RGBA_BYTES, SIZE, TEXTURE_DIRECTX, TrackedDevicePose, type RawPose,
 } from '../../_shared/openvr/structs.ts';
 import { levelBetween } from './geometry.ts';
@@ -22,119 +19,8 @@ import type { ConnectOptions, Handle, Pose, Tip, Vr } from './api.ts';
 
 const MODEL_NAME_BYTES = 1024;        // 读设备模型名的缓冲大小(字节)
 
-// 手写的函数原型(koffi 声明)：接口 → 函数表里的方法名 → 声明。test/vr-abi.test.ts 拿它们和 openvr_capi.h 核对
-export const PROTOS = {
-  IVRSystem: {
-    GetDeviceToAbsoluteTrackingPose: 'void __stdcall vrGetPoses(int origin, float predict, void *poses, uint32 count)',
-    GetRawZeroPoseToStandingAbsoluteTrackingPose: 'HmdMatrix34_t __stdcall vrRawToStanding()',
-    GetTrackedDeviceIndexForControllerRole: 'uint32 __stdcall vrRoleIndex(int role)',
-    GetStringTrackedDeviceProperty: 'uint32 __stdcall vrStringProp(uint32 dev, int prop, void *buf, uint32 size, _Out_ int *err)',
-    GetFloatTrackedDeviceProperty: 'float __stdcall vrFloatProp(uint32 dev, int prop, _Out_ int *err)',
-    GetUint64TrackedDeviceProperty: 'uint64 __stdcall vrUint64Prop(uint32 dev, int prop, _Out_ int *err)',
-    GetOutputDevice: 'void __stdcall vrOutputDevice(_Out_ uint64 *dev, int type, void *vk)',
-    PollNextEvent: 'bool __stdcall vrPollEvent(_Out_ VREvent_t *ev, uint32 size)',
-  },
-  IVROverlay: {
-    FindOverlay: 'int __stdcall vrFindOverlay(const char *key, _Out_ uint64 *h)',
-    CreateOverlay: 'int __stdcall vrCreateOverlay(const char *key, const char *name, _Out_ uint64 *h)',
-    DestroyOverlay: 'int __stdcall vrDestroyOverlay(uint64 h)',
-    ShowOverlay: 'int __stdcall vrShowOverlay(uint64 h)',
-    HideOverlay: 'int __stdcall vrHideOverlay(uint64 h)',
-    SetOverlayWidthInMeters: 'int __stdcall vrSetWidth(uint64 h, float w)',
-    SetOverlaySortOrder: 'int __stdcall vrSetSortOrder(uint64 h, uint32 order)',
-    SetOverlayRaw: 'int __stdcall vrSetRaw(uint64 h, void *pixels, uint32 width, uint32 height, uint32 bytesPerPixel)',
-    SetOverlayTexture: 'int __stdcall vrSetTexture(uint64 h, const Texture_t *tex)',
-    SetOverlayTransformAbsolute: 'int __stdcall vrSetTransform(uint64 h, int origin, const HmdMatrix34_t *m)',
-    SetOverlayTransformTrackedDeviceRelative: 'int __stdcall vrSetTransformRelative(uint64 h, uint32 device, const HmdMatrix34_t *m)',
-    ComputeOverlayIntersection: 'bool __stdcall vrIntersect(uint64 h, const VROverlayIntersectionParams_t *p, _Out_ VROverlayIntersectionResults_t *r)',
-  },
-  IVRInput: {
-    SetActionManifestPath: 'int __stdcall vrSetManifest(const char *path)',
-    GetActionSetHandle: 'int __stdcall vrActionSet(const char *name, _Out_ uint64 *h)',
-    GetActionHandle: 'int __stdcall vrAction(const char *name, _Out_ uint64 *h)',
-    GetInputSourceHandle: 'int __stdcall vrSource(const char *path, _Out_ uint64 *h)',
-    UpdateActionState: 'int __stdcall vrUpdate(const VRActiveActionSet_t *sets, uint32 size, uint32 count)',
-    GetDigitalActionData: 'int __stdcall vrDigital(uint64 action, _Out_ InputDigitalActionData_t *d, uint32 size, uint64 device)',
-  },
-  IVRApplications: {
-    AddApplicationManifest: 'int __stdcall vrAddManifest(const char *path, bool temp)',
-    IsApplicationInstalled: 'bool __stdcall vrIsInstalled(const char *key)',
-    SetApplicationAutoLaunch: 'int __stdcall vrAutoLaunch(const char *key, bool on)',
-  },
-  IVRRenderModels: {
-    GetComponentStateForDevicePath: 'bool __stdcall vrComponent(const char *model, const char *component, uint64 device, const RenderModel_ControllerMode_State_t *mode, _Out_ RenderModel_ComponentState_t *out)',
-  },
-} as const;
-
-// openvr_api.dll 入口函数的声明(koffi)，键是导出名
-export const ENTRY_PROTOS = {
-  VR_IsRuntimeInstalled: 'bool __cdecl VR_IsRuntimeInstalled()',
-  VR_InitInternal2: 'intptr __cdecl VR_InitInternal2(_Out_ int *err, int type, const char *info)',
-  VR_ShutdownInternal: 'void __cdecl VR_ShutdownInternal()',
-  VR_GetGenericInterface: 'void * __cdecl VR_GetGenericInterface(const char *name, _Out_ int *err)',
-} as const;
-
-// 一个接口的函数表里按方法名取函数
-interface Table<P extends string> {
-  fn<A extends unknown[], R>(name: P): (...args: A) => R;
-}
-
 // OpenVR 用到的五个接口的函数表
-export interface VrTables {
-  system: Table<keyof typeof PROTOS.IVRSystem>;
-  overlay: Table<keyof typeof PROTOS.IVROverlay>;
-  input: Table<keyof typeof PROTOS.IVRInput>;
-  applications: Table<keyof typeof PROTOS.IVRApplications>;
-  renderModels: Table<keyof typeof PROTOS.IVRRenderModels>;
-}
-
-// 原生的函数表：第 i 个方法在偏移 i × PTR_SIZE；protos 是这个接口里手写了原型的方法
-class FnTable<M extends string, P extends M> implements Table<P> {
-  private readonly table: unknown;
-  private readonly methods: readonly M[];
-  private readonly protos: Readonly<Record<P, string>>;
-
-  constructor(table: unknown, methods: readonly M[], protos: Readonly<Record<P, string>>) {
-    this.table = table;
-    this.methods = methods;
-    this.protos = protos;
-  }
-
-  fn<A extends unknown[], R>(name: P): (...args: A) => R {
-    const i = this.methods.indexOf(name);
-    if (i < 0) throw new Error(`OpenVR 函数表中不存在 ${name}`);
-    const ptr = koffi.decode(this.table, i * PTR_SIZE, 'void *') as unknown;
-    const type = proto(this.protos[name]);
-    return (...args: A) => koffi.call(ptr, type, ...args) as R;
-  }
-}
-
-let dllPath = '';
-// openvr_api.dll 的位置(程序目录的 vendor/openvr)；连接前设好
-export function useOpenVrDll(file: string): void {
-  dllPath = file;
-}
-
-// openvr_api.dll 的入口函数
-interface Entry {
-  installed(): boolean;
-  init(err: number[], type: number, info: null): unknown;
-  shutdown(): void;
-  getInterface(name: string, err: number[]): unknown;
-}
-let entry: Entry | null = null;
-// 入口函数在首次用到时绑定
-function api(): Entry {
-  if (entry) return entry;
-  const lib = loadLib(dllPath);
-  entry = {
-    installed: lib.func(ENTRY_PROTOS.VR_IsRuntimeInstalled) as Entry['installed'],
-    init: lib.func(ENTRY_PROTOS.VR_InitInternal2) as Entry['init'],
-    shutdown: lib.func(ENTRY_PROTOS.VR_ShutdownInternal) as Entry['shutdown'],
-    getInterface: lib.func(ENTRY_PROTOS.VR_GetGenericInterface) as Entry['getInterface'],
-  };
-  return entry;
-}
+export type VrTables = Pick<Tables, 'system' | 'overlay' | 'input' | 'applications' | 'renderModels'>;
 
 // 跟着游玩空间时的基准：头显在哪个追踪空间(编号，0 = 不知道)里定下的、原始空间到面板空间的变换
 export interface SpaceMemory {
@@ -151,21 +37,14 @@ function forget(kept: SpaceMemory): void {
   kept.base = null;
 }
 
-// 装了 SteamVR 且 vrserver 正在运行(以后台应用类型尝试初始化，不会启动 SteamVR)；没在运行时忘掉留着的基准
+// 装了 SteamVR 且 vrserver 正在运行；没在运行时忘掉留着的基准
 export function steamVrRunning(): boolean {
-  const { installed, init, shutdown } = api();
-  const err = [0];
-  if (installed()) init(err, APP_BACKGROUND, null);
-  else err[0] = -1;
-  if (err[0] !== 0) {
-    forget(SPACE);
-    return false;
-  }
-  shutdown();
-  return true;
+  if (runtimeRunning()) return true;
+  forget(SPACE);
+  return false;
 }
 
-function makeSystem(t: VrTables['system']) {
+function makeSystem(t: Tables['system']) {
   return {
     poses: t.fn<[number, number, unknown, number], void>('GetDeviceToAbsoluteTrackingPose'),
     rawToStanding: t.fn<[], unknown>('GetRawZeroPoseToStandingAbsoluteTrackingPose'),
@@ -178,7 +57,7 @@ function makeSystem(t: VrTables['system']) {
   };
 }
 
-function makeOverlay(t: VrTables['overlay']) {
+function makeOverlay(t: Tables['overlay']) {
   return {
     find: t.fn<[string, Handle[]], number>('FindOverlay'),
     create: t.fn<[string, string, Handle[]], number>('CreateOverlay'),
@@ -195,7 +74,7 @@ function makeOverlay(t: VrTables['overlay']) {
   };
 }
 
-function makeInput(t: VrTables['input']) {
+function makeInput(t: Tables['input']) {
   return {
     manifest: t.fn<[string], number>('SetActionManifestPath'),
     setHandle: t.fn<[string, Handle[]], number>('GetActionSetHandle'),
@@ -211,28 +90,13 @@ export interface OpenVrOptions extends ConnectOptions {
 }
 
 export class OpenVR implements Vr {
-  // 以悬浮窗口应用身份连接 SteamVR；失败抛出带错误码的 Error，取函数表失败时结束已经做完的初始化
+  // 以悬浮窗口应用身份连接 SteamVR；失败抛出带错误码的 Error，建不出来时结束已经做完的初始化
   static connect(options: ConnectOptions): OpenVR {
-    const { init, shutdown, getInterface } = api();
-    const err = [0];
-    init(err, APP_OVERLAY, null);
-    if (err[0] !== 0) throw new Error(`SteamVR 初始化失败 ${err[0]}`);
-    const table = (version: string): unknown => {
-      const e = [0];
-      const p = getInterface(`FnTable:${version}`, e);
-      if (e[0] !== 0 || !p) throw new Error(`无法获取 ${version}(${e[0]})`);
-      return p;
-    };
+    const tables = openTables(['system', 'overlay', 'input', 'applications', 'renderModels']);
     try {
-      return new OpenVR({
-        system: new FnTable(table(IVRSystem_VERSION), IVRSystem_METHODS, PROTOS.IVRSystem),
-        overlay: new FnTable(table(IVROverlay_VERSION), IVROverlay_METHODS, PROTOS.IVROverlay),
-        input: new FnTable(table(IVRInput_VERSION), IVRInput_METHODS, PROTOS.IVRInput),
-        applications: new FnTable(table(IVRApplications_VERSION), IVRApplications_METHODS, PROTOS.IVRApplications),
-        renderModels: new FnTable(table(IVRRenderModels_VERSION), IVRRenderModels_METHODS, PROTOS.IVRRenderModels),
-      }, options);
+      return new OpenVR(tables, options);
     } catch (e) {
-      shutdown();
+      closeOpenVr();
       throw e;
     }
   }
@@ -276,7 +140,7 @@ export class OpenVR implements Vr {
   shutdown(): void {
     this.owned.clear();
     this.spots.clear();
-    api().shutdown();
+    closeOpenVr();
   }
 
   // ---------- 系统 ----------

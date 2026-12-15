@@ -9,11 +9,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MainContext, PanelFeed, Text } from '@konkon-lab/foxpanel-sdk';
+import { useOpenVrDll } from '../../_shared/openvr/entry.ts';
 import { readLayout, readSettings, type Layout } from '../../_shared/panels/layout.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import type { VrBackend } from './api.ts';
 import { Control, LAYOUT_KEY } from './control.ts';
-import { useOpenVrDll } from './openvr.ts';
 import { decodePng, type Bitmap } from './png.ts';
 import { Session, type HitSettings } from './session.ts';
 import { loadSim, SIM_ENV } from './sim.ts';

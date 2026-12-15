@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { DEFAULT_SETTINGS, emptyLayout } from '../components/_shared/panels/layout.ts';
 import { Control } from '../components/steamvr/src/control.ts';
-import { useOpenVrDll } from '../components/steamvr/src/openvr.ts';
+import { useOpenVrDll } from '../components/_shared/openvr/entry.ts';
 import { Session } from '../components/steamvr/src/session.ts';
 import { Stage } from '../components/steamvr/src/stage.ts';
 
