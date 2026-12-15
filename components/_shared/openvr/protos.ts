@@ -27,6 +27,7 @@ export const PROTOS = {
     HideOverlay: 'int __stdcall vrHideOverlay(uint64 h)',
     SetOverlayWidthInMeters: 'int __stdcall vrSetWidth(uint64 h, float w)',
     SetOverlaySortOrder: 'int __stdcall vrSetSortOrder(uint64 h, uint32 order)',
+    SetOverlayFlag: 'int __stdcall vrSetOverlayFlag(uint64 h, int flag, bool on)',
     SetOverlayRaw: 'int __stdcall vrSetRaw(uint64 h, void *pixels, uint32 width, uint32 height, uint32 bytesPerPixel)',
     SetOverlayTexture: 'int __stdcall vrSetTexture(uint64 h, const Texture_t *tex)',
     SetOverlayTransformAbsolute: 'int __stdcall vrSetTransform(uint64 h, int origin, const HmdMatrix34_t *m)',
@@ -40,11 +41,13 @@ export const PROTOS = {
     GetInputSourceHandle: 'int __stdcall vrSource(const char *path, _Out_ uint64 *h)',
     UpdateActionState: 'int __stdcall vrUpdate(const VRActiveActionSet_t *sets, uint32 size, uint32 count)',
     GetDigitalActionData: 'int __stdcall vrDigital(uint64 action, _Out_ InputDigitalActionData_t *d, uint32 size, uint64 device)',
+    GetAnalogActionData: 'int __stdcall vrAnalog(uint64 action, _Out_ InputAnalogActionData_t *d, uint32 size, uint64 device)',
   },
   IVRApplications: {
     AddApplicationManifest: 'int __stdcall vrAddManifest(const char *path, bool temp)',
     IsApplicationInstalled: 'bool __stdcall vrIsInstalled(const char *key)',
     SetApplicationAutoLaunch: 'int __stdcall vrAutoLaunch(const char *key, bool on)',
+    IdentifyApplication: 'int __stdcall vrIdentifyApplication(uint32 processId, const char *appKey)',
   },
   IVRRenderModels: {
     GetComponentStateForDevicePath: 'bool __stdcall vrComponent(const char *model, const char *component, uint64 device, const RenderModel_ControllerMode_State_t *mode, _Out_ RenderModel_ComponentState_t *out)',

@@ -18,6 +18,9 @@ struct('VROverlayIntersectionResults_t', { vPoint: HmdVector3, vNormal: HmdVecto
 export const DigitalActionData = struct('InputDigitalActionData_t', {
   bActive: 'bool', activeOrigin: 'uint64', bState: 'bool', bChanged: 'bool', fUpdateTime: 'float',
 });
+export const AnalogActionData = struct('InputAnalogActionData_t', {
+  bActive: 'bool', activeOrigin: 'uint64', x: 'float', y: 'float', z: 'float', deltaX: 'float', deltaY: 'float', deltaZ: 'float', fUpdateTime: 'float',
+});
 export const ActiveActionSet = struct('VRActiveActionSet_t', {
   ulActionSet: 'uint64', ulRestrictedToDevice: 'uint64', ulSecondaryActionSet: 'uint64', unPadding: 'uint32', nPriority: 'int32',
 });
@@ -28,7 +31,7 @@ struct('RenderModel_ControllerMode_State_t', { bScrollWheelVisible: 'bool' });
 
 // 结构体的字节数(原生调用要传)
 export const SIZE = {
-  digital: koffi.sizeof(DigitalActionData), actionSet: koffi.sizeof(ActiveActionSet), event: koffi.sizeof(VREvent), pose: koffi.sizeof(TrackedDevicePose),
+  digital: koffi.sizeof(DigitalActionData), analog: koffi.sizeof(AnalogActionData), actionSet: koffi.sizeof(ActiveActionSet), event: koffi.sizeof(VREvent), pose: koffi.sizeof(TrackedDevicePose),
 };
 
 // openvr_capi.h 里的常量
@@ -46,6 +49,7 @@ export const PROP_DISPLAY_FREQUENCY = 2002;  // ETrackedDeviceProperty：头显�
 export const PROP_UNIVERSE_ID = 2004;        // ETrackedDeviceProperty：头显当前的追踪空间编号(uint64)，0 = 没有
 export const TEXTURE_DIRECTX = 0;            // ETextureType：D3D11 纹理
 export const OVERLAY_KEY_IN_USE = 17;        // EVROverlayError：悬浮窗口的键已经有了
+export const FLAG_PREMULTIPLIED = 1 << 21;   // VROverlayFlags：悬浮窗口的纹理是预乘透明度的
 export const PRIORITY_BLOCK = 0x01ffffff;    // k_nActionSetOverlayGlobalPriorityMax：悬浮窗口应用的动作集能用的最高输入优先级
 
 export const DEFAULT_HZ = 90;                // 无法读取头显刷新率时使用的值(Hz)

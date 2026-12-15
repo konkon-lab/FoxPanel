@@ -467,6 +467,7 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
   vr.destroy(77);
   vr.setWidth(77, 0.8);
   vr.setSortOrder(77, 10);
+  vr.setPremultiplied(77);
   const pixels = new Uint8Array(2 * 3 * 4);
   assert.equal(vr.setPixels(77, pixels, 2, 3), 0);
   const texture = {};
@@ -475,7 +476,8 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
   vr.placeOn(77, 3, POSE);
   assert.deepEqual(taken(), [
     ['IVROverlay.ShowOverlay', 77], ['IVROverlay.HideOverlay', 77], ['IVROverlay.DestroyOverlay', 77],
-    ['IVROverlay.SetOverlayWidthInMeters', 77, 0.8], ['IVROverlay.SetOverlaySortOrder', 77, 10], ['IVROverlay.SetOverlayRaw', 77, pixels, 2, 3, 4],
+    ['IVROverlay.SetOverlayWidthInMeters', 77, 0.8], ['IVROverlay.SetOverlaySortOrder', 77, 10],
+    ['IVROverlay.SetOverlayFlag', 77, enumValues.get('VROverlayFlags_IsPremultiplied'), true], ['IVROverlay.SetOverlayRaw', 77, pixels, 2, 3, 4],
     ['IVROverlay.SetOverlayTexture', 77, { handle: texture, eType: DIRECTX, eColorSpace: enumValues.get('EColorSpace_ColorSpace_Auto') }],
     ['IVROverlay.SetOverlayTransformAbsolute', 77, STANDING, { m: POSE }],
     ['IVROverlay.SetOverlayTransformTrackedDeviceRelative', 77, 3, { m: POSE }],
@@ -1101,4 +1103,43 @@ test('包装：基类按给的空间一次取满全部设备的姿态；悬浮�
   answers.set('IVROverlay.CreateOverlay', OVERLAY_KEY_IN_USE);
   assert.throws(() => vr.overlay('app:mark', 'Mark'), /创建悬浮窗口 app:mark 失败 17/);
   assert.deepEqual(taken().map(c => c[0]), ['IVROverlay.CreateOverlay', 'IVROverlay.DestroyOverlay', 'IVROverlay.CreateOverlay']);
+});
+
+test('包装：读一维模拟动作传的是自己结构体的大小，给出 x；返回错误码、没绑按键时是 null', () => {
+  const { tables, answers, taken } = recorded();
+  const vr = new OpenVrBase(tables);
+  const analog = (data: Record<string, unknown>) => (_action: unknown, d: Record<string, unknown>): number => {
+    Object.assign(d, data);
+    return 0;
+  };
+  answers.set('IVRInput.GetAnalogActionData', 7);
+  assert.equal(vr.axis(2, 3), null);
+  assert.deepEqual(taken(), [['IVRInput.GetAnalogActionData', 2, {}, size('InputAnalogActionData_t'), 3]]);
+  answers.set('IVRInput.GetAnalogActionData', analog({ bActive: false, x: 0.5 }));
+  assert.equal(vr.axis(2, 3), null);
+  answers.set('IVRInput.GetAnalogActionData', analog({ bActive: true, x: 0.5, y: 0.1, z: 0.2, deltaX: 0.3 }));
+  assert.equal(vr.axis(2, 3), 0.5);
+  answers.set('IVRInput.GetAnalogActionData', analog({ bActive: true, x: 0 }));
+  assert.equal(vr.axis(2, 3), 0);
+});
+
+test('包装：动作的状态来自哪个按键，数字的和模拟的各读自己的结构体；返回错误码、没绑按键、SteamVR 没给出时是 null', () => {
+  const { tables, answers, taken } = recorded();
+  const vr = new OpenVrBase(tables);
+  const gives = (data: Record<string, unknown>) => (_action: unknown, d: Record<string, unknown>): number => {
+    Object.assign(d, data);
+    return 0;
+  };
+  for (const [kind, fn, struct] of [['digital', 'GetDigitalActionData', 'InputDigitalActionData_t'], ['analog', 'GetAnalogActionData', 'InputAnalogActionData_t']] as const) {
+    answers.set(`IVRInput.${fn}`, 7);
+    assert.equal(vr.origin(kind, 2, 3), null);
+    assert.deepEqual(taken(), [[`IVRInput.${fn}`, 2, {}, size(struct), 3]]);
+    answers.set(`IVRInput.${fn}`, gives({ bActive: false, activeOrigin: 5 }));
+    assert.equal(vr.origin(kind, 2, 3), null);
+    answers.set(`IVRInput.${fn}`, gives({ bActive: true, activeOrigin: 0 }));
+    assert.equal(vr.origin(kind, 2, 3), null);
+    answers.set(`IVRInput.${fn}`, gives({ bActive: true, activeOrigin: 0x2000000000000001n }));
+    assert.equal(vr.origin(kind, 2, 3), 0x2000000000000001n);
+    taken();
+  }
 });

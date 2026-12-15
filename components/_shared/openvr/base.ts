@@ -6,7 +6,7 @@ import { closeOpenVr } from './entry.ts';
 import { IDENTITY, type Mat34 } from './mat.ts';
 import type { Tables } from './protos.ts';
 import {
-  DEFAULT_HZ, EVENTS_MAX, MAX_DEVICES, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY, RGBA_BYTES, SIZE, TEXTURE_DIRECTX, TrackedDevicePose, type RawPose,
+  DEFAULT_HZ, EVENTS_MAX, FLAG_PREMULTIPLIED, MAX_DEVICES, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY, RGBA_BYTES, SIZE, TEXTURE_DIRECTX, TrackedDevicePose, type RawPose,
 } from './structs.ts';
 
 // 悬浮窗口、动作、动作集、输入源的句柄(uint64；小的数是 number，大的是 bigint)
@@ -48,6 +48,7 @@ export function bindOverlay(t: Tables['overlay']) {
     hide: t.fn<[Handle], number>('HideOverlay'),
     width: t.fn<[Handle, number], number>('SetOverlayWidthInMeters'),
     sortOrder: t.fn<[Handle, number], number>('SetOverlaySortOrder'),
+    flag: t.fn<[Handle, number, boolean], number>('SetOverlayFlag'),
     raw: t.fn<[Handle, Uint8Array, number, number, number], number>('SetOverlayRaw'),
     texture: t.fn<[Handle, object], number>('SetOverlayTexture'),
     setTransform: t.fn<[Handle, number, object], number>('SetOverlayTransformAbsolute'),
@@ -65,6 +66,7 @@ export function bindInput(t: Tables['input']) {
     sourceHandle: t.fn<[string, Handle[]], number>('GetInputSourceHandle'),
     update: t.fn<[object, number, number], number>('UpdateActionState'),
     digital: t.fn<[Handle, Record<string, unknown>, number, Handle], number>('GetDigitalActionData'),
+    analog: t.fn<[Handle, Record<string, unknown>, number, Handle], number>('GetAnalogActionData'),
   };
 }
 
@@ -162,6 +164,8 @@ export class OpenVrBase {
   setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number { return this.ov.raw(h, rgba, width, height, RGBA_BYTES); }
   // 贴一张 D3D11 纹理；返回错误码，0 = 成功
   setTexture(h: Handle, d3dTexture: unknown): number { return this.ov.texture(h, { handle: d3dTexture, eType: TEXTURE_DIRECTX, eColorSpace: 0 }); }
+  // 告诉 SteamVR 这个悬浮窗口的纹理是预乘透明度的(页面提交的帧即为此格式)，以免半透明区域变暗
+  setPremultiplied(h: Handle): void { this.ov.flag(h, FLAG_PREMULTIPLIED, true); }
   // 悬浮窗口在 origin 这个空间里的位置
   setTransform(h: Handle, origin: number, mat: Mat34): void { this.ov.setTransform(h, origin, { m: mat }); }
 
@@ -189,5 +193,20 @@ export class OpenVrBase {
     const d: Record<string, unknown> = {};
     if (this.inp.digital(action, d, SIZE.digital, device) !== 0 || !d['bActive']) return { down: false, changed: false };
     return { down: d['bState'] === true, changed: d['bChanged'] === true };
+  }
+
+  // 一维模拟动作(vector1)在某只手上的值；读取失败或该手上未绑定对应按键时为 null
+  axis(action: Handle, device: Handle): number | null {
+    const d: Record<string, unknown> = {};
+    if (this.inp.analog(action, d, SIZE.analog, device) !== 0 || !d['bActive']) return null;
+    return Number(d['x']);
+  }
+
+  // 数字动作(digital)或一维模拟动作(analog)在某只手上的状态来自哪个按键：按键的句柄，同一个按键的一样；读取失败或未知时为 null
+  origin(kind: 'digital' | 'analog', action: Handle, device: Handle): Handle | null {
+    const d: Record<string, unknown> = {};
+    const e = kind === 'digital' ? this.inp.digital(action, d, SIZE.digital, device) : this.inp.analog(action, d, SIZE.analog, device);
+    if (e !== 0 || !d['bActive']) return null;
+    return (d['activeOrigin'] as Handle | undefined) || null;
   }
 }
