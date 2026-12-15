@@ -442,6 +442,9 @@ test('游玩空间：常量和头文件一样', () => {
   assert.equal(enumValues.get('ETrackedControllerRole_TrackedControllerRole_LeftHand'), SPACE.ROLE_LEFT);
   assert.equal(enumValues.get('ETrackedControllerRole_TrackedControllerRole_RightHand'), SPACE.ROLE_RIGHT);
   assert.equal(enumValues.get('EVREventType_VREvent_Quit'), SPACE.EVENT_QUIT);
+  assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneUniverseHasChanged'), SPACE.EVENT_UNIVERSE_CHANGED);
+  assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneRoomSetupCommitted'), SPACE.EVENT_ROOM_SETUP);
+  assert.equal(enumValues.get('EVREventType_VREvent_StandingZeroPoseReset'), SPACE.EVENT_STANDING_RESET);
   assert.equal(enumValues.get('EVRApplicationType_VRApplication_Overlay'), SPACE.APP_OVERLAY);
   assert.equal(enumValues.get('EVRApplicationType_VRApplication_Background'), SPACE.APP_BACKGROUND);
   assert.equal(enumValues.get('ETrackingUniverseOrigin_TrackingUniverseRawAndUncalibrated'), SPACE.ORIGIN_RAW);

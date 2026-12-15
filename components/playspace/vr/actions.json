@@ -1,0 +1,44 @@
+{
+  "version": 2,
+  "minimum_required_version": 1,
+  "default_bindings": [],
+  "actions": [
+    {
+      "name": "/actions/space/in/Drag",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/space/in/SwitchHeight",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/space/in/Reset",
+      "requirement": "optional",
+      "type": "boolean"
+    }
+  ],
+  "action_sets": [
+    {
+      "name": "/actions/space",
+      "usage": "leftright"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "zh_cn",
+      "/actions/space": "FoxPanel 游玩空间",
+      "/actions/space/in/Drag": "拖动游玩空间(双手同时按住时旋转)",
+      "/actions/space/in/SwitchHeight": "切换高度",
+      "/actions/space/in/Reset": "还原游玩空间"
+    },
+    {
+      "language_tag": "en_us",
+      "/actions/space": "FoxPanel Play Space",
+      "/actions/space/in/Drag": "Drag Play Space (both hands to turn)",
+      "/actions/space/in/SwitchHeight": "Switch Height",
+      "/actions/space/in/Reset": "Reset Play Space"
+    }
+  ]
+}

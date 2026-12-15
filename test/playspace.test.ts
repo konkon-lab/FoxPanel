@@ -1,13 +1,15 @@
-// 游玩空间组件(components/playspace)：换算、拖动、高度切换和还原、对假 SteamVR 的调用。不加载 openvr_api.dll。
+// 游玩空间组件(components/playspace)：换算、拖动、高度切换和还原、对假 SteamVR 的调用、连接和断开。不加载 openvr_api.dll。
 
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
-import type { Handle, SpaceVr } from '../components/playspace/src/api.ts';
+import type { Handle, SpaceBackend, SpaceVr } from '../components/playspace/src/api.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
 import { Room, type Frame, type FrameHand } from '../components/playspace/src/room.ts';
+import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/session.ts';
 import { canSave, inReach, sameOrigin, shift, turnAbout, wallsAt, type Quad } from '../components/playspace/src/space.ts';
-import { ROLE_LEFT } from '../components/playspace/src/vr.ts';
+import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, ROLE_LEFT } from '../components/playspace/src/vr.ts';
 
 const DEG = Math.PI / 180;
 
@@ -92,7 +94,7 @@ class FakeSpace implements SpaceVr {
 }
 
 const IDLE_HAND: FrameHand = { index: 0, mat: null, held: false };
-const frame = (over: Partial<Frame> = {}): Frame => ({ universe: 7n, left: IDLE_HAND, right: IDLE_HAND, heightPressed: false, resetPressed: false, ...over });
+const frame = (over: Partial<Frame> = {}): Frame => ({ universe: 7n, configured: false, left: IDLE_HAND, right: IDLE_HAND, heightPressed: false, resetPressed: false, ...over });
 const hand = (index: number, at: Vec3, held = true): FrameHand => ({ index, mat: shift(at), held });
 
 // 一个已经连上假 SteamVR 的 Room
@@ -290,7 +292,7 @@ test('断开：挪过且要保留时写进配置，否则撤销；都关掉预�
     return r;
   };
   const kept = moved(true);
-  assert.deepEqual(kept.vr.taken(), ['setStanding', 'setBounds', 'commit', 'hide']);
+  assert.deepEqual(kept.vr.taken(), ['revert', 'setStanding', 'setBounds', 'commit', 'hide']);
   near(kept.vr.live.origin ?? [], mul(shift([0, -0.5, 0]), ORIGIN));
   near(rawWalls(kept.vr.live.origin ?? IDENTITY, kept.vr.live.walls), rawWalls(ORIGIN, WALLS));
 
@@ -308,8 +310,57 @@ test('断开：挪过且要保留时写进配置，否则撤销；都关掉预�
   refused.room.frame(frame({ heightPressed: true }));
   refused.vr.taken();
   refused.room.detach(true);
-  assert.deepEqual(refused.vr.taken(), ['setStanding', 'setBounds', 'commit', 'revert', 'hide']);
+  assert.deepEqual(refused.vr.taken(), ['revert', 'setStanding', 'setBounds', 'commit', 'revert', 'hide']);
   assert.deepEqual(refused.logs, ['warn: play space offset could not be saved']);
+
+  // 连接期间配置已被更改：不覆盖新配置
+  const changed = rig();
+  changed.room.frame(frame({ heightPressed: true }));
+  const live = { origin: shift([2, 0, 3]), walls: WALLS.slice(0, 1) };
+  changed.vr.live = live;
+  changed.vr.taken();
+  changed.room.detach(true);
+  assert.deepEqual(changed.vr.taken(), ['revert', 'revert', 'hide']);
+  assert.equal(changed.vr.live, live);
+  assert.deepEqual(changed.logs, ['warn: play space configuration changed, offset not saved']);
+});
+
+test('空间配置变化的通知：原点或边界已变化时舍弃偏移，以新配置为起点；未变化时偏移和预览保持', () => {
+  const { vr, room, logs } = rig();
+  room.frame(frame({ heightPressed: true }));
+  vr.taken();
+  // 配置未变化：恢复预览
+  room.frame(frame({ configured: true }));
+  assert.deepEqual(vr.taken(), ['revert', 'setStanding', 'setBounds', 'show']);
+  near(offset(vr), [0, -0.5, 0]);
+  // 读出的是预览中的原点和边界：同样视为未变化
+  vr.live = { ...vr.work };
+  room.frame(frame({ configured: true }));
+  near(offset(vr), [0, -0.5, 0]);
+  assert.deepEqual(logs, []);
+  // 重新居中：编号不变，原点已变化
+  const next = shift([2, 0, 3]);
+  vr.live = { origin: next, walls: WALLS };
+  vr.taken();
+  room.frame(frame({ configured: true }));
+  assert.deepEqual(vr.taken(), ['revert', 'hide']);
+  assert.deepEqual(logs, ['warn: play space configuration changed, offset dropped']);
+  room.frame(frame({ heightPressed: true }));
+  near(position(vr.origin), [2, -0.5, 3]);
+  // 仅边界变化
+  room.frame(frame({ resetPressed: true }));
+  vr.live = { origin: next, walls: WALLS.slice(0, 1) };
+  room.frame(frame({ configured: true }));
+  room.frame(frame({ heightPressed: true }));
+  assert.equal(vr.work.walls.length, 1);
+  // 未移动且配置未变化时不预览
+  const idle = rig();
+  idle.vr.taken();
+  idle.room.frame(frame({ configured: true }));
+  assert.deepEqual(idle.vr.taken(), ['revert']);
+  // 无法读取新的原点
+  idle.vr.live = { origin: null, walls: [] };
+  assert.throws(() => idle.room.frame(frame({ configured: true })), /cannot read the play space origin/);
 });
 
 test('断开：要保留但超过 100 米时撤销并记警告', () => {
@@ -369,4 +420,179 @@ test('追踪空间换了、读不到新的起点：关掉预览，不再接管�
   assert.deepEqual(vr.taken(), ['hide', 'revert']);
   room.detach(true);
   assert.deepEqual(vr.taken(), []);
+});
+
+// ---------- 连接和断开 ----------
+
+const PROBE = 5000;
+const TICK = 12;   // 走过一帧要的毫秒数
+const LEFT = '/user/hand/left';
+const RIGHT = '/user/hand/right';
+
+function sessionRig(t: TestContext, over: { vr?: FakeSpace; keep?: boolean } = {}) {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const vr = over.vr ?? new FakeSpace();
+  const logs: string[] = [];
+  const log = (text: string, level?: string): void => { logs.push(level ? `${level}: ${text}` : text); };
+  const room = new Room({ log }, { height: 0.5 });
+  const host = { running: true, error: '', connects: 0 };
+  const backend: SpaceBackend = {
+    running: () => host.running,
+    connect: () => {
+      if (host.error) throw new Error(host.error);
+      host.connects++;
+      return vr;
+    },
+  };
+  const session = new Session({ log, room, appManifest: 'a', appKey: 'k', actionManifest: 'm', keep: () => over.keep ?? false }, backend);
+  t.after(() => session.stop());
+  return { vr, logs, host, session, room, tick: (ms: number) => t.mock.timers.tick(ms) };
+}
+
+test('连接：没在运行时每 5 秒查一次，同一个错误只记一次，连上后不再查', t => {
+  const { host, logs, session, tick } = sessionRig(t);
+  host.running = false;
+  session.start();
+  assert.equal(session.connected, false);
+  host.running = true;
+  host.error = 'boom';
+  tick(PROBE);
+  tick(PROBE);
+  assert.deepEqual(logs, ['error: vr: boom']);
+  host.error = '';
+  tick(PROBE);
+  assert.equal(session.connected, true);
+  assert.equal(logs.at(-1), 'steamvr connected');
+  tick(PROBE * 3);
+  assert.equal(host.connects, 1);
+});
+
+test('连接：读不到原点时断开并报错，接着探测', t => {
+  const vr = new FakeSpace();
+  vr.live = { origin: null, walls: [] };
+  const { logs, session, tick, host } = sessionRig(t, { vr });
+  session.start();
+  assert.equal(session.connected, false);
+  assert.deepEqual(vr.taken(), ['revert', 'shutdown']);
+  assert.deepEqual(logs, ['error: vr: cannot read the play space origin']);
+  vr.live = { origin: ORIGIN, walls: WALLS };
+  tick(PROBE);
+  assert.equal(session.connected, true);
+  assert.equal(host.connects, 2);
+});
+
+test('每帧：两只手的拖动键、姿态交给 Room；切换高度和还原只认按下的那一帧', t => {
+  const { vr, session, tick } = sessionRig(t);
+  vr.live = { origin: IDENTITY, walls: [] };
+  session.start();
+  vr.devices.set(2, shift([0, 1, 0]));
+  vr.down.add(`${ACTIONS.drag} ${RIGHT}`);
+  tick(TICK);
+  vr.devices.set(2, shift([0.2, 1, 0]));
+  tick(TICK);
+  near(offset(vr, IDENTITY), [0.2, 0, 0]);
+  vr.down.clear();
+  vr.down.add(`${ACTIONS.height} ${LEFT}`);
+  tick(TICK * 4);
+  near(offset(vr, IDENTITY), [0.2, -0.5, 0]);
+  vr.down.clear();
+  tick(TICK);
+  vr.down.add(`${ACTIONS.height} ${RIGHT}`);
+  tick(TICK * 3);
+  near(offset(vr, IDENTITY), [0.2, 0, 0]);
+  assert.equal(vr.preview, true);
+  vr.down.add(`${ACTIONS.reset} ${LEFT}`);
+  tick(TICK);
+  assert.equal(vr.preview, false);
+  assert.equal(vr.origin, IDENTITY);
+});
+
+test('每帧：收到重新居中、房间设置写入的事件后重新读取空间配置；1 秒内的多次通知在间隔结束后合并为一次', t => {
+  const { vr, session, tick, logs } = sessionRig(t);
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  session.start();
+  vr.taken();
+  vr.queue.push(EVENT_STANDING_RESET);
+  tick(TICK);
+  assert.deepEqual(vr.taken(), ['revert']);
+  vr.live = { origin: shift([2, 0, 3]), walls: WALLS };
+  vr.queue.push(EVENT_ROOM_SETUP, EVENT_ROOM_SETUP);
+  tick(TICK);
+  assert.deepEqual(vr.taken(), []);
+  now += 1000;
+  tick(TICK * 3);
+  assert.deepEqual(vr.taken(), ['revert', 'hide']);
+  assert.equal(logs.at(-1), 'warn: play space configuration changed, offset dropped');
+});
+
+test('动作清单：动作集和动作的名称与代码中使用的一致，每种语言均有名称', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../components/playspace/vr/actions.json', import.meta.url), 'utf8')) as {
+    actions: { name: string }[]; action_sets: { name: string }[]; localization: Record<string, string>[];
+  };
+  const names = Object.values<string>(ACTIONS).sort();
+  assert.deepEqual(manifest.actions.map(a => a.name).sort(), names);
+  assert.deepEqual(manifest.action_sets.map(s => s.name), [ACTION_SET]);
+  for (const texts of manifest.localization) assert.deepEqual(Object.keys(texts).sort(), [ACTION_SET, ...names, 'language_tag'].sort());
+});
+
+test('每帧：无法获取动作句柄时仅记录警告，连接保持', t => {
+  const vr = new FakeSpace();
+  vr.noInput = true;
+  const { session, logs, tick } = sessionRig(t, { vr });
+  session.start();
+  assert.deepEqual(logs, ['warn: vr: controller input unavailable: no input', 'steamvr connected']);
+  vr.devices.set(1, shift([0, 1, 0]));
+  tick(TICK * 3);
+  assert.equal(session.connected, true);
+  assert.equal(vr.preview, false);
+});
+
+test('停下：按设置还原或保留，再断开；之后不再探测', t => {
+  const { vr, session, room, logs, tick, host } = sessionRig(t, { keep: true });
+  session.start();
+  room.frame(frame({ heightPressed: true }));
+  vr.taken();
+  session.stop();
+  assert.deepEqual(vr.taken(), ['revert', 'setStanding', 'setBounds', 'commit', 'hide', 'shutdown']);
+  assert.equal(logs.at(-1), 'steamvr disconnected');
+  tick(PROBE * 2);
+  assert.equal(host.connects, 1);
+  assert.deepEqual(vr.taken(), []);
+});
+
+test('SteamVR 退出：不还原也不写配置，直接断开；它再运行时重新连上', t => {
+  const { vr, session, room, tick, host } = sessionRig(t, { keep: true });
+  session.start();
+  room.frame(frame({ heightPressed: true }));
+  vr.taken();
+  vr.queue = [1, EVENT_QUIT];
+  host.running = false;
+  tick(TICK);
+  assert.deepEqual(vr.taken(), ['shutdown']);
+  assert.equal(session.connected, false);
+  host.running = true;
+  tick(PROBE);
+  assert.equal(session.connected, true);
+});
+
+test('一帧里出错：记日志，还原后断开；追踪空间换了又读不到原点时也断开', t => {
+  const { vr, session, room, logs, tick } = sessionRig(t);
+  session.start();
+  room.frame(frame({ heightPressed: true }));
+  vr.taken();
+  vr.broken = 'no poses';
+  tick(TICK);
+  assert.deepEqual(vr.taken(), ['revert', 'hide', 'shutdown']);
+  assert.deepEqual(logs.slice(-2), ['error: vr: no poses', 'steamvr disconnected']);
+  vr.broken = '';
+  tick(PROBE);
+  assert.equal(session.connected, true);
+  vr.universe = 8n;
+  vr.live = { origin: null, walls: [] };
+  vr.taken();
+  tick(TICK);
+  assert.deepEqual(vr.taken(), ['hide', 'revert', 'shutdown']);
+  assert.equal(session.connected, false);
+  assert.ok(logs.includes('error: vr: cannot read the play space origin'));
 });

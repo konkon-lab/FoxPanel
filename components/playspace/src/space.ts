@@ -12,7 +12,8 @@ export interface Start {
 }
 
 const SAME = 1e-6;                  // 两个原点各分量之差均小于此值时视为同一原点
-const REACH = 8000;                 // 原点离原始空间原点的距离上限(米)：单精度浮点数在这以内的间隔不到 1 毫米
+const SLACK = 1e-3;                 // 判断 SteamVR 的空间配置有无变化时各分量允许的误差(米)，大于单精度浮点数在 SAVE_REACH 处的误差
+const REACH = 8000;                // 原点离原始空间原点的距离上限(米)：单精度浮点数在这以内的间隔不到 1 毫米
 export const SAVE_REACH = 100;      // 能写进配置的距离上限(米)
 
 // 平移
@@ -26,7 +27,12 @@ export function turnAbout(angle: number, pivot: Vec3): Mat34 {
   return [c, 0, s, x - c * x - s * z, 0, 1, 0, 0, -s, 0, c, z + s * x - c * z];
 }
 
-export const sameOrigin = (a: Mat34, b: Mat34): boolean => a.every((v, i) => Math.abs(v - (b[i] ?? 0)) <= SAME);
+const close = (a: readonly number[], b: readonly number[], slack: number): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - (b[i] ?? 0)) <= slack);
+
+export const sameOrigin = (a: Mat34, b: Mat34): boolean => close(a, b, SAME);
+
+// 原点和安全边界各分量之差均小于 SLACK：两份配置视为相同
+export const sameStart = (a: Start, b: Start): boolean => close(a.origin, b.origin, SLACK) && close(a.bounds.flat(2), b.bounds.flat(2), SLACK);
 
 // 原点离原始空间的原点有没有超出上限
 export const inReach = (origin: Mat34): boolean => length(position(origin)) <= REACH;
