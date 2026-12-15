@@ -75,3 +75,30 @@ export const IVRRenderModels_METHODS = [
   'GetComponentRenderModelName', 'GetComponentStateForDevicePath', 'GetComponentState', 'RenderModelHasComponent',
   'GetRenderModelThumbnailURL', 'GetRenderModelOriginalPath', 'GetRenderModelErrorNameFromEnum',
 ] as const;
+
+export const IVRChaperoneSetup_VERSION = 'IVRChaperoneSetup_006';
+export const IVRChaperoneSetup_METHODS = [
+  'CommitWorkingCopy', 'RevertWorkingCopy', 'GetWorkingPlayAreaSize', 'GetWorkingPlayAreaRect',
+  'GetWorkingCollisionBoundsInfo', 'GetLiveCollisionBoundsInfo', 'GetWorkingSeatedZeroPoseToRawTrackingPose', 'GetWorkingStandingZeroPoseToRawTrackingPose',
+  'SetWorkingPlayAreaSize', 'SetWorkingCollisionBoundsInfo', 'SetWorkingPerimeter', 'SetWorkingSeatedZeroPoseToRawTrackingPose',
+  'SetWorkingStandingZeroPoseToRawTrackingPose', 'ReloadFromDisk', 'GetLiveSeatedZeroPoseToRawTrackingPose', 'ExportLiveToBuffer',
+  'ImportFromBufferToWorking', 'ShowWorkingSetPreview', 'HideWorkingSetPreview', 'RoomSetupStarting',
+] as const;
+
+export const IVRCompositor_VERSION = 'IVRCompositor_029';
+export const IVRCompositor_METHODS = [
+  'SetTrackingSpace', 'GetTrackingSpace', 'WaitGetPoses', 'GetLastPoses',
+  'GetLastPoseForTrackedDeviceIndex', 'GetSubmitTexture', 'Submit', 'SubmitWithArrayIndex',
+  'ClearLastSubmittedFrame', 'PostPresentHandoff', 'GetFrameTiming', 'GetFrameTimings',
+  'GetFrameTimeRemaining', 'GetCumulativeStats', 'FadeToColor', 'GetCurrentFadeColor',
+  'FadeGrid', 'GetCurrentGridAlpha', 'SetSkyboxOverride', 'ClearSkyboxOverride',
+  'CompositorBringToFront', 'CompositorGoToBack', 'CompositorQuit', 'IsFullscreen',
+  'GetCurrentSceneFocusProcess', 'GetLastFrameRenderer', 'CanRenderScene', 'ShowMirrorWindow',
+  'HideMirrorWindow', 'IsMirrorWindowVisible', 'CompositorDumpImages', 'ShouldAppRenderWithLowResources',
+  'ForceInterleavedReprojectionOn', 'ForceReconnectProcess', 'SuspendRendering', 'GetMirrorTextureD3D11',
+  'ReleaseMirrorTextureD3D11', 'GetMirrorTextureGL', 'ReleaseSharedGLTexture', 'LockGLSharedTextureForAccess',
+  'UnlockGLSharedTextureForAccess', 'GetVulkanInstanceExtensionsRequired', 'GetVulkanDeviceExtensionsRequired', 'SetExplicitTimingMode',
+  'SubmitExplicitTimingData', 'IsMotionSmoothingEnabled', 'IsMotionSmoothingSupported', 'IsCurrentSceneFocusAppLoading',
+  'SetStageOverride_Async', 'ClearStageOverride', 'GetCompositorBenchmarkResults', 'GetLastPosePredictionIDs',
+  'GetPosesForFrame',
+] as const;

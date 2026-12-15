@@ -2,14 +2,16 @@
 // 由 test/vr-abi.test.ts 依据 openvr_capi.h 核对。声明里括号前的名字是整个进程共用的命名类型，各条不重名。
 
 import {
-  IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
-  IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
+  IVRApplications_METHODS, IVRApplications_VERSION, IVRCompositor_METHODS, IVRCompositor_VERSION, IVRInput_METHODS, IVRInput_VERSION,
+  IVROverlay_METHODS, IVROverlay_VERSION, IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
 } from './fntables.ts';
 import type { Table } from './table.ts';
 
 // 接口 → 函数表里的方法名 → 声明
 export const PROTOS = {
   IVRSystem: {
+    GetProjectionRaw: 'void __stdcall vrProjectionRaw(int eye, _Out_ float *left, _Out_ float *right, _Out_ float *top, _Out_ float *bottom)',
+    GetEyeToHeadTransform: 'HmdMatrix34_t __stdcall vrEyeToHead(int eye)',
     GetDeviceToAbsoluteTrackingPose: 'void __stdcall vrGetPoses(int origin, float predict, void *poses, uint32 count)',
     GetRawZeroPoseToStandingAbsoluteTrackingPose: 'HmdMatrix34_t __stdcall vrRawToStanding()',
     GetTrackedDeviceIndexForControllerRole: 'uint32 __stdcall vrRoleIndex(int role)',
@@ -52,6 +54,10 @@ export const PROTOS = {
   IVRRenderModels: {
     GetComponentStateForDevicePath: 'bool __stdcall vrComponent(const char *model, const char *component, uint64 device, const RenderModel_ControllerMode_State_t *mode, _Out_ RenderModel_ComponentState_t *out)',
   },
+  IVRCompositor: {
+    GetMirrorTextureD3D11: 'int __stdcall vrMirrorTexture(int eye, void *device, _Out_ void **view)',
+    ReleaseMirrorTextureD3D11: 'void __stdcall vrReleaseMirrorTexture(void *view)',
+  },
 } as const;
 
 // openvr_api.dll 入口函数的声明，键是导出名
@@ -74,6 +80,7 @@ export const INTERFACES = {
   input: iface(IVRInput_VERSION, IVRInput_METHODS, PROTOS.IVRInput),
   applications: iface(IVRApplications_VERSION, IVRApplications_METHODS, PROTOS.IVRApplications),
   renderModels: iface(IVRRenderModels_VERSION, IVRRenderModels_METHODS, PROTOS.IVRRenderModels),
+  compositor: iface(IVRCompositor_VERSION, IVRCompositor_METHODS, PROTOS.IVRCompositor),
 };
 export type TableName = keyof typeof INTERFACES;
 // 各接口的函数表

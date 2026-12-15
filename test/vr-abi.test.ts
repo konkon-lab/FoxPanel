@@ -8,15 +8,17 @@ import fs from 'node:fs';
 import koffi, { type TypeObject } from 'koffi';
 import { OpenVR, type SpaceMemory, type VrTables } from '../components/steamvr/src/openvr.ts';
 import { OpenVrBase } from '../components/_shared/openvr/base.ts';
+import { EyeSource, MirrorError } from '../components/_shared/openvr/eye.ts';
 import {
-  APP_BACKGROUND, APP_OVERLAY, EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK,
+  APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, EVENT_QUIT, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK,
   PROP_DISPLAY_FREQUENCY, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX,
 } from '../components/_shared/openvr/structs.ts';
 import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../components/_shared/openvr/protos.ts';
 import { invert, mul, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
-  IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
+  IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION, IVRChaperoneSetup_METHODS, IVRChaperoneSetup_VERSION,
+  IVRCompositor_METHODS, IVRCompositor_VERSION,
 } from '../components/_shared/openvr/fntables.ts';
 import { proto } from '../components/_shared/ffi.ts';
 
@@ -263,6 +265,8 @@ const TABLES = {
   IVRInput: { version: IVRInput_VERSION, methods: IVRInput_METHODS },
   IVRApplications: { version: IVRApplications_VERSION, methods: IVRApplications_METHODS },
   IVRRenderModels: { version: IVRRenderModels_VERSION, methods: IVRRenderModels_METHODS },
+  IVRChaperoneSetup: { version: IVRChaperoneSetup_VERSION, methods: IVRChaperoneSetup_METHODS },
+  IVRCompositor: { version: IVRCompositor_VERSION, methods: IVRCompositor_METHODS },
 } as const;
 
 // 头文件里函数表的调用约定(Windows)
@@ -306,12 +310,15 @@ test('常量：设备数上限、头显的设备序号、左右手、退出事�
   assert.equal(enumValues.get('EVROverlayError_VROverlayError_KeyInUse'), OVERLAY_KEY_IN_USE);
 });
 
-test('常量：悬浮窗口应用的最高输入优先级和头文件一样', () => {
+test('常量：左右眼、合成器没有出错的错误码、悬浮窗口应用的最高输入优先级和头文件一样', () => {
+  assert.equal(enumValues.get('EVREye_Eye_Left'), EYE_LEFT);
+  assert.equal(enumValues.get('EVREye_Eye_Right'), EYE_RIGHT);
+  assert.equal(enumValues.get('EVRCompositorError_VRCompositorError_None'), COMPOSITOR_OK);
   assert.equal(Number(/k_nActionSetOverlayGlobalPriorityMax = (\d+);/.exec(code)?.[1]), PRIORITY_BLOCK);
 });
 
 test('函数表：能取的接口各自的版本、方法顺序、原型就是 fntables.ts 和 PROTOS 里同一个接口的', () => {
-  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', input: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels' } as const;
+  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', input: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor' } as const;
   assert.deepEqual(Object.keys(INTERFACES), Object.keys(pairs));
   for (const [name, iface] of Object.entries(pairs)) {
     const spec = INTERFACES[name as keyof typeof pairs];
@@ -362,7 +369,7 @@ test('原型：带调用约定的声明都在 protos.ts 的 PROTOS 和 ENTRY_PRO
   const convention = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g;
   const listed = Object.values(PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(ENTRY_PROTOS).length;
   assert.equal(protoSource.match(convention)?.length, listed);
-  const others = [structSource, entrySource, wrapSource, read('../components/_shared/openvr/base.ts')];
+  const others = [structSource, entrySource, wrapSource, read('../components/_shared/openvr/base.ts'), read('../components/_shared/openvr/eye.ts')];
   for (const text of others) assert.equal(text.match(convention), null);
 });
 
@@ -1032,7 +1039,7 @@ test('跟着游玩空间：不给基准记在哪时记在模块里，同一个�
 
 // ---------- 各悬浮窗口应用共用的包装(components/_shared/openvr) ----------
 
-// 记录调用的假函数表(五个接口都有)：和 wrapped 里的一样，「接口.方法名」和参数记下来，返回 answers 里定的值
+// 记录调用的假函数表(六个接口都有)：和 wrapped 里的一样，「接口.方法名」和参数记下来，返回 answers 里定的值
 function recorded(): { tables: Tables; answers: Map<string, unknown>; taken(): unknown[][] } {
   const calls: { name: string; args: unknown[] }[] = [];
   const answers = new Map<string, unknown>();
@@ -1046,7 +1053,7 @@ function recorded(): { tables: Tables; answers: Map<string, unknown>; taken(): u
   });
   const tables: Tables = {
     system: table('IVRSystem'), overlay: table('IVROverlay'), input: table('IVRInput'),
-    applications: table('IVRApplications'), renderModels: table('IVRRenderModels'),
+    applications: table('IVRApplications'), renderModels: table('IVRRenderModels'), compositor: table('IVRCompositor'),
   };
   return { tables, answers, taken: () => calls.splice(0).map(c => [c.name, ...c.args]) };
 }
@@ -1142,4 +1149,70 @@ test('包装：动作的状态来自哪个按键，数字的和模拟的各读�
     assert.equal(vr.origin(kind, 2, 3), 0x2000000000000001n);
     taken();
   }
+});
+
+test('包装：眼睛的视锥是 GetProjectionRaw 给的四个值，原样不换符号', () => {
+  const { tables, answers, taken } = recorded();
+  const eyes = new EyeSource(tables);
+  answers.set('IVRSystem.GetProjectionRaw', (eye: unknown, left: number[], right: number[], top: number[], bottom: number[]) => {
+    left[0] = eye === EYE_RIGHT ? -0.9 : -1.2;
+    right[0] = eye === EYE_RIGHT ? 1.2 : 0.9;
+    top[0] = -1.1;
+    bottom[0] = 1.05;
+  });
+  assert.deepEqual(eyes.frustum(EYE_RIGHT), { left: -0.9, right: 1.2, top: -1.1, bottom: 1.05 });
+  assert.deepEqual(eyes.frustum(EYE_LEFT), { left: -1.2, right: 0.9, top: -1.1, bottom: 1.05 });
+  assert.deepEqual(taken(), [
+    ['IVRSystem.GetProjectionRaw', 1, [-0.9], [1.2], [-1.1], [1.05]],
+    ['IVRSystem.GetProjectionRaw', 0, [-1.2], [0.9], [-1.1], [1.05]],
+  ]);
+});
+
+test('包装：眼睛相对头显的变换取自 GetEyeToHeadTransform，不是刚体变换时抛出', () => {
+  const { tables, answers, taken } = recorded();
+  const eyes = new EyeSource(tables);
+  const offset: Mat34 = [1, 0, 0, 0.032, 0, 1, 0, 0, 0, 0, 1, -0.015];
+  answers.set('IVRSystem.GetEyeToHeadTransform', { m: new Float32Array(offset) });
+  near(eyes.eyeToHead(EYE_RIGHT), offset);
+  assert.deepEqual(taken().map(c => [c[0], c[1]]), [['IVRSystem.GetEyeToHeadTransform', 1]]);
+  answers.set('IVRSystem.GetEyeToHeadTransform', { m: new Float32Array(12) });
+  assert.throws(() => eyes.eyeToHead(EYE_LEFT), /眼睛 0 相对头显的变换不是刚体变换/);
+  answers.set('IVRSystem.GetEyeToHeadTransform', null);
+  assert.throws(() => eyes.eyeToHead(EYE_LEFT), /不是刚体变换/);
+});
+
+test('包装：眼睛的图像向合成器要、用完还给它；错误码不是 0 或没给出视图时抛出带错误码的 MirrorError', () => {
+  const { tables, answers, taken } = recorded();
+  const eyes = new EyeSource(tables);
+  const device = { device: true };
+  const view = { view: true };
+  answers.set('IVRCompositor.GetMirrorTextureD3D11', (_eye: unknown, _device: unknown, out: unknown[]) => {
+    out[0] = view;
+    return COMPOSITOR_OK;
+  });
+  assert.equal(eyes.mirror(EYE_RIGHT, device), view);
+  eyes.releaseMirror(view);
+  const calls = taken();
+  assert.deepEqual(calls, [['IVRCompositor.GetMirrorTextureD3D11', 1, device, [view]], ['IVRCompositor.ReleaseMirrorTextureD3D11', view]]);
+  assert.equal(calls[0]?.[2], device);
+  assert.equal(calls[1]?.[1], view);
+
+  const failed = (run: () => unknown): MirrorError => {
+    try {
+      run();
+    } catch (e) {
+      assert.ok(e instanceof MirrorError);
+      return e;
+    }
+    throw new Error('没有抛出');
+  };
+  answers.set('IVRCompositor.GetMirrorTextureD3D11', enumValues.get('EVRCompositorError_VRCompositorError_SharedTexturesNotSupported'));
+  const refused = failed(() => eyes.mirror(EYE_LEFT, device));
+  assert.equal(refused.code, 106);
+  assert.match(refused.message, /取眼睛图像失败 106/);
+  // 错误码是 0 却没给出视图
+  answers.set('IVRCompositor.GetMirrorTextureD3D11', COMPOSITOR_OK);
+  assert.equal(failed(() => eyes.mirror(EYE_LEFT, device)).code, 0);
+  // 取不到时没有东西要还
+  assert.deepEqual(taken().map(c => c[0]), ['IVRCompositor.GetMirrorTextureD3D11', 'IVRCompositor.GetMirrorTextureD3D11']);
 });

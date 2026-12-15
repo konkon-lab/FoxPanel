@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const header = fs.readFileSync(path.join(root, 'vendor/openvr/openvr_capi.h'), 'utf8');
-const INTERFACES = ['IVRSystem', 'IVROverlay', 'IVRInput', 'IVRApplications', 'IVRRenderModels'];
+const INTERFACES = ['IVRSystem', 'IVROverlay', 'IVRInput', 'IVRApplications', 'IVRRenderModels', 'IVRChaperoneSetup', 'IVRCompositor'];
 const OUT = 'components/_shared/openvr/fntables.ts';
 
 const out: string[] = [

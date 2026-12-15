@@ -50,7 +50,12 @@ export const PROP_UNIVERSE_ID = 2004;        // ETrackedDeviceProperty：头显�
 export const TEXTURE_DIRECTX = 0;            // ETextureType：D3D11 纹理
 export const OVERLAY_KEY_IN_USE = 17;        // EVROverlayError：悬浮窗口的键已经有了
 export const FLAG_PREMULTIPLIED = 1 << 21;   // VROverlayFlags：悬浮窗口的纹理是预乘透明度的
+export const EYE_LEFT = 0;                   // EVREye：左眼
+export const EYE_RIGHT = 1;                  // EVREye：右眼
+export const COMPOSITOR_OK = 0;              // EVRCompositorError：没有出错
 export const PRIORITY_BLOCK = 0x01ffffff;    // k_nActionSetOverlayGlobalPriorityMax：悬浮窗口应用的动作集能用的最高输入优先级
+
+export type Eye = typeof EYE_LEFT | typeof EYE_RIGHT;
 
 export const DEFAULT_HZ = 90;                // 无法读取头显刷新率时使用的值(Hz)
 export const EVENTS_MAX = 64;                // 一帧最多取的事件数
