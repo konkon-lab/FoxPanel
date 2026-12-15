@@ -1,18 +1,22 @@
-// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV、音色和候选的存取、设计音色。
+// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV、音色和候选的存取、设计音色、合成的调度。
+// 引擎、显卡都用假的，不加载原生库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Design } from '../components/tts-local/src/design.ts';
-import { RATE, type Timbre } from '../components/tts-local/src/engine.ts';
+import { RATE, type Line, type Model, type Timbre } from '../components/tts-local/src/engine.ts';
+import type { Memory } from '../components/tts-local/src/gpu.ts';
 import { CODEC, DESIGNER, packsOf, SOURCES, SPEAKERS } from '../components/tts-local/src/models.ts';
+import { LowMemory, Stage, type StageDeps } from '../components/tts-local/src/stage.ts';
 import { SIZES } from '../components/tts-local/src/state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
 import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
-import { tempDir } from './tts-local-helpers.ts';
+import { sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'tts-local');
+const GB = 1024 ** 3;
 
 test('模型表：每个文件写着字节数和 sha256，文件名互不相同；两组模型都带编解码器；下载源按提交取', () => {
   const all = [CODEC, DESIGNER, ...Object.values(SPEAKERS)];
@@ -214,6 +218,145 @@ test('设计音色：清掉旧候选、存候选时磁盘出错，设计照样�
   open();
   await running;
   assert.deepEqual([voices.takes()?.description, design.count], ['一', 1]);
+});
+
+const SOUND = Float32Array.from({ length: 2400 }, (_, i) => Math.sin(i / 5) / 4);
+const LINE = { text: '你好', language: 'zh', voice: '描述', frames: 40, seed: 1 } as const;
+const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
+// 调度连接模拟引擎和显卡。events 依次记录加载、释放和合成；say 为合成一句时的行为(未提供时直接输出音频)
+function stageWith(over: Partial<StageDeps> & { memory?: () => Memory | null; say?: (line: Line) => Promise<Float32Array> } = {}) {
+  const events: string[] = [];
+  const logs: string[] = [];
+  const { memory, say, ...deps } = over;
+  const stage = new Stage({
+    load: async talker => {
+      events.push(`load ${talker}`);
+      const model: Model = {
+        say: line => {
+          events.push(`say ${line.text}`);
+          return say ? say(line) : Promise.resolve(SOUND);
+        },
+        timbre: () => assert.fail('这里不取音色'),
+        close: async () => { events.push(`close ${talker}`); },
+      };
+      return model;
+    },
+    gpu: { yield: () => true, memory: memory ?? (() => ({ total: 16 * GB, used: 4 * GB })) },
+    plan: pack => ({ talker: pack, codec: 'codec', memory: 3 * GB }),
+    warm: async (_pack, speaker) => { await speaker.say({ ...LINE, text: '热身' }); },
+    log: text => { logs.push(text.replace(/in [\d.]+s$/, 'in Ns')); },
+    changed: () => undefined,
+    ...deps,
+  });
+  return { stage, events, logs };
+}
+
+test('调度：按需加载所需模型组并释放另一组；同一组不重复加载', async () => {
+  const s = stageWith();
+  await s.stage.run('speak', speaker => speaker.say(LINE));
+  assert.deepEqual(s.events, ['load speak', 'say 热身', 'say 你好']);
+  assert.deepEqual(s.stage.state, { pack: 'speak', loading: false, error: null, failed: null });
+  await s.stage.run('speak', speaker => speaker.say(LINE));
+  await s.stage.run('design', speaker => speaker.say(LINE));
+  assert.deepEqual(s.events.slice(3), ['say 你好', 'close speak', 'load design', 'say 热身', 'say 你好']);
+  assert.deepEqual(s.logs, ['speak model ready in Ns', 'design model ready in Ns']);
+  await s.stage.release();
+  assert.deepEqual([s.events.at(-1), s.stage.state.pack], ['close design', null]);
+  await s.stage.close();
+});
+
+test('调度：任务依次执行，单个任务失败不影响后续任务', async () => {
+  const s = stageWith();
+  const order: number[] = [];
+  const jobs = [1, 2, 3].map(n => s.stage.run('speak', async () => {
+    order.push(n);
+    await tick();
+    order.push(-n);
+    if (n === 2) throw new Error('坏了');
+    return n;
+  }));
+  const results = await Promise.allSettled(jobs);
+  assert.deepEqual(order, [1, -1, 2, -2, 3, -3]);
+  assert.deepEqual(results.map(r => r.status), ['fulfilled', 'rejected', 'fulfilled']);
+  await s.stage.close();
+});
+
+test('调度：显存不够、文件不全时不加载，原因留在状态里；读不到显存时照常加载；预热失败时释放模型', async () => {
+  let used = 13 * GB;
+  const s = stageWith({ memory: () => ({ total: 16 * GB, used }) });
+  await assert.rejects(s.stage.run('speak', async () => undefined), LowMemory);
+  assert.deepEqual(s.events, []);
+  const { error } = s.stage.state;
+  assert.ok(error instanceof LowMemory && error.free === 3 * GB && error.need === 3.5 * GB);
+  used = 4 * GB;
+  await s.stage.run('speak', async () => undefined);
+  assert.equal(s.stage.state.error, null);
+  await s.stage.close();
+
+  const blind = stageWith({ memory: () => null });
+  await blind.stage.run('speak', async () => undefined);
+  await blind.stage.close();
+
+  const missing = stageWith({ plan: () => { throw new Error('没下载'); } });
+  await assert.rejects(missing.stage.run('speak', async () => undefined), /没下载/);
+  assert.deepEqual([missing.stage.state.error?.message, missing.stage.state.failed], ['没下载', 'speak']);
+
+  const silent = stageWith({ warm: () => Promise.reject(new Error('没声音')) });
+  await assert.rejects(silent.stage.run('speak', async () => undefined), /没声音/);
+  assert.deepEqual(silent.events, ['load speak', 'close speak']);
+  assert.equal(silent.stage.state.pack, null);
+});
+
+// 合成时持续输出直至 onAudio 要求停止；预热语句直接输出音频。spoken 为正在合成的语句
+function untilStopped() {
+  const spoken: Line[] = [];
+  const say = (l: Line): Promise<Float32Array> => {
+    if (l.text === '热身') return Promise.resolve(SOUND);
+    spoken.push(l);
+    return sayUntilStopped(l);
+  };
+  return { say, spoken };
+}
+
+test('调度：停用时正在进行的合成中止、排队任务取消，模型释放完毕后 close 才返回；之后的任务均被拒绝', async () => {
+  const engine = untilStopped();
+  const s = stageWith({ say: engine.say });
+  const speaking = s.stage.run('speak', speaker => speaker.say(LINE));
+  const queued = s.stage.run('speak', speaker => speaker.say(LINE));
+  while (!engine.spoken.length) await tick();
+  const closing = s.stage.close();
+  await assert.rejects(speaking, /closing/);
+  await assert.rejects(queued, /closing/);
+  assert.notEqual(s.events.at(-1), 'close speak');
+  await closing;
+  assert.deepEqual([s.events.at(-1), engine.spoken.length], ['close speak', 1]);
+  await assert.rejects(s.stage.run('speak', async () => undefined), /closing/);
+});
+
+test('调度：任务超时立即失败，正在进行的合成中止、排队任务轮到时跳过，后续任务正常执行；释放模型组与其后续操作在同一任务中执行', async () => {
+  const engine = untilStopped();
+  const s = stageWith({ say: engine.say });
+  const late = new AbortController();
+  const speaking = s.stage.run('speak', async speaker => {
+    await speaker.say(LINE);
+    return speaker.say(LINE);
+  }, late.signal);
+  const expired = new AbortController();
+  const queued = s.stage.run('design', speaker => speaker.say(LINE), expired.signal);
+  while (!engine.spoken.length) await tick();
+  expired.abort(new Error('too late'));
+  await assert.rejects(queued, /too late/);
+  late.abort(new Error('timed out'));
+  await assert.rejects(speaking, /timed out/);
+  const order: string[] = [];
+  const emptied = s.stage.vacate('speak', async () => { order.push(`${s.events.at(-1)}`); });
+  const other = s.stage.vacate('design', async () => { order.push(`${s.events.at(-1)}`); });
+  await Promise.all([emptied, other]);
+  // 两个超时任务：进行中的仅合成一句即中止，排队任务的模型组未加载
+  assert.deepEqual([engine.spoken.length, s.events.includes('load design'), order], [1, false, ['close speak', 'close speak']]);
+  assert.equal(await s.stage.run('speak', async () => 'next'), 'next');
+  await s.stage.close();
 });
 
 test('预置音色：均有五种语言的名称和描述，参考音频为 4–12 秒、有声、响度一致，并记录示例文本', t => {
