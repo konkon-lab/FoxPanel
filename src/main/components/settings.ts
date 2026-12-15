@@ -1,5 +1,5 @@
 // 组件设置(ComponentSettings)：从配置文件和预装列表读出来并收窄、按清单给出各组件的设置值、把主窗口的改动并进去、
-// 打开一个组件依赖的组件、卸掉组件之后清掉它们的设置、按装着的组合包规整分组。
+// 打开一个组件依赖的组件、卸掉组件之后清掉它们的设置、按装着的组合包规整分组、组合包取代组件包时领头的组件在分组里的位置。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,6 +99,24 @@ export function packedGroups(groups: ComponentGroup[], packs: readonly PackInfo[
   const out = groups.map(g => ({ ...g, ids: g.ids.filter(id => !moved.has(id)).flatMap(id => [id, ...followers.get(id) ?? []]) }));
   const same = out.every((g, i) => g.ids.length === groups[i]?.ids.length && g.ids.every((id, k) => id === groups[i]?.ids[k]));
   return same ? groups : out;
+}
+
+// 组合包领头的组件挪到包里别的组件所在的分组：别的组件里在分组里的都在同一个分组、领头的不在这个分组时，
+// 领头的从所在的分组拿掉，插到这个分组里它们最靠前的那个之前；它们分在几个分组、或都不在分组里时不动。
+// 没有要动的时给回 groups
+export function leadToMembers(groups: ComponentGroup[], packs: readonly PackInfo[]): ComponentGroup[] {
+  let out = groups;
+  for (const p of packs) {
+    const lead = packLead(p);
+    if (lead === undefined) continue;
+    const members = new Set(p.ids.filter(id => id !== lead));
+    const homes = out.filter(g => g.ids.some(id => members.has(id)));
+    const home = homes[0];
+    if (homes.length !== 1 || !home || home.ids.includes(lead)) continue;
+    const at = home.ids.findIndex(id => members.has(id));
+    out = out.map(g => (g === home ? { ...g, ids: [...g.ids.slice(0, at), lead, ...g.ids.slice(at)] } : g.ids.includes(lead) ? { ...g, ids: g.ids.filter(id => id !== lead) } : g));
+  }
+  return out;
 }
 
 // secret 存在哪：共用的放在 share:<名字>/value，否则 <组件id>/<key>

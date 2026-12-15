@@ -99,8 +99,14 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   return units;
 }
 
-// 把预装的包装进组件项目；返回这次新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
-export function installPreinstalled(deps: PreinstalledDeps): string[] {
+// 装一次预装的包的结果
+export interface PreinstallResult {
+  added: string[];      // 新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
+  replaced: string[];   // 装上时拿掉了别的包的组合包的包名
+}
+
+// 把预装的包装进组件项目
+export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
   const modules = path.join(deps.dir, NODE_MODULES);
   const recordFile = path.join(deps.dir, RECORD);
   const projectFile = path.join(deps.dir, PACKAGE_JSON);
@@ -108,6 +114,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
   const wanted = readMap(projectFile, 'dependencies');
   const folderOf = (name: string): string => path.join(modules, ...name.split('/'));
   const added: string[] = [];
+  const replacing: string[] = [];
   let changed = false;
   for (const unit of bundledUnits(deps)) {
     const dest = folderOf(unit.name);
@@ -127,18 +134,21 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
       const keep = removed || (!fresh && !listed) || (listed && cur !== null && compareVersions(unit.version, cur.version) <= 0);
       if (!keep) {
         // 组合包里的组件在组件项目里由别的包提供着时，那些包从 node_modules 和依赖清单里拿掉
+        let dropped = false;
         for (const other of unit.pack ? Object.keys(wanted) : []) {
           if (other === unit.name || !ComponentStore.idsIn(folderOf(other)).some(id => unit.ids.includes(id))) continue;
           fs.rmSync(folderOf(other), { recursive: true, force: true });
           delete wanted[other];
           delete record[other];
           changed = true;
+          dropped = true;
           deps.log(`${other} replaced by ${unit.name}`, 'info', unit.label);
         }
         fs.rmSync(dest, { recursive: true, force: true });
         fs.cpSync(unit.src, dest, { recursive: true });
         wanted[unit.name] = unit.version;
         if (!listed) added.push(...unit.ids);
+        if (dropped) replacing.push(unit.name);
         deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}`, 'info', unit.label);
       }
     } catch (e) {
@@ -161,5 +171,5 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
     const at = deps.ids.indexOf(id);
     return at < 0 ? deps.ids.length : at;
   };
-  return added.map((id, at) => ({ id, at })).sort((a, b) => rank(a.id) - rank(b.id) || a.at - b.at).map(x => x.id);
+  return { added: added.map((id, at) => ({ id, at })).sort((a, b) => rank(a.id) - rank(b.id) || a.at - b.at).map(x => x.id), replaced: replacing };
 }

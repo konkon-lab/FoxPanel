@@ -46,7 +46,7 @@ function rig(): Rig {
   const json = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Record<string, unknown>;
   return {
     root, pre, dir, logs,
-    install: ids => installPreinstalled({ bundled: pre, ids, dir, log: (text, level = 'info', source = '') => { logs.push(`${level} ${source} ${text}`); } }),
+    install: ids => installPreinstalled({ bundled: pre, ids, dir, log: (text, level = 'info', source = '') => { logs.push(`${level} ${source} ${text}`); } }).added,
     deps: () => json('package.json')['dependencies'] as Record<string, string>,
     record: () => json('preinstalled-versions.json') as Record<string, string>,
     installed: id => readPackage(path.join(dir, 'node_modules', ...pkgName(id).split('/')))?.version,

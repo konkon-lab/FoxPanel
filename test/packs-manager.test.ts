@@ -357,7 +357,7 @@ test('分组里的位置：页面把子组件单独挪走时回到领头的后�
   assert.deepEqual((await r.list()).rows.filter(x => x.pack === PACK).map(x => [x.id, x.on]), [['test.main', false], ['test.tts', true], ['test.asr', true]]);
 });
 
-test('预装的组合包取代旧的单组件包：组件的设置、secret、数据、开关、选用记录和顺序都还在，分组里跟着领头的；不发卸载通知', async t => {
+test('预装的组合包取代旧的单组件包：组件的设置、secret、数据、开关、选用记录和顺序都还在，整包在子组件所在的分组；不发卸载通知', async t => {
   const old = (id: string): string => `foxpanel-component-${id.replace('.', '-')}`;
   const r = rig(t, dir => {
     for (const id of ['test.main', 'test.tts']) writeComponent(path.join(dir, 'node_modules'), id, { slot: undefined, provides: [id.split('.')[1]], config }, old(id));
@@ -386,7 +386,7 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
   const s = r.settings();
   assert.deepEqual([s.config, s.chosen, s.names], [before.config, before.chosen, before.names]);
   assert.deepEqual([s.order, s.off], [['test.tts', 'test.main', 'test.asr'], ['test.tts', 'test.asr']]);
-  assert.deepEqual(s.groups, [group('service', IDS), group('output', [])]);
+  assert.deepEqual(s.groups, [group('service', []), group('output', IDS)]);
   assert.equal(r.manager.secrets.has('test.main', 'apiKey'), true);
   assert.equal(await invoke(IPC.storageCall, 'test.tts', { op: 'get', key: 'k' }), 1);
   assert.deepEqual(r.bus, []);
@@ -394,6 +394,83 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
   // 再启动一次什么都不动
   r.manager.start();
   assert.deepEqual(r.settings(), s);
+});
+
+// 上一个版本的程序装着三个单组件包、分组是 groups 的数据文件夹，新版本的程序带着组合包；还没启动
+function upgrading(t: TestContext, groups: ComponentGroup[] | undefined, saved: Record<string, unknown> = {}): Rig {
+  const old = (id: string): string => `foxpanel-component-${id.replace('.', '-')}`;
+  const r = rig(t, dir => {
+    for (const id of IDS) writeComponent(path.join(dir, 'node_modules'), id, { slot: undefined, provides: [id.split('.')[1]] }, old(id));
+    const versions = Object.fromEntries(IDS.map(id => [old(id), '1.0.0']));
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: versions }));
+    fs.writeFileSync(path.join(dir, 'preinstalled-versions.json'), JSON.stringify(versions));
+  }, { order: ['test.tts', 'test.main', 'test.asr'], ...saved, groups });
+  fs.writeFileSync(path.join(r.root, 'pre', 'preinstalled.json'), JSON.stringify([...IDS, { replaces: { [PACK]: IDS.map(old) } }]));
+  writePack(path.join(r.packs, 'x'), { version: '2.0.0', pkg: PACK, main: 'test.main', members: IDS });
+  electron.fork = noYarn;
+  return r;
+}
+
+test('预装的组合包取代旧的单组件包时的分组：主组件挪到子组件所在的分组、排在它们前面，别的设置不动；再启动不变', async t => {
+  const saved = { off: ['test.asr'], config: { 'test.tts': { n: 6 } }, chosen: { tts: 'test.tts' }, names: { 'test.tts': '合成' }, folded: ['output'] };
+  const r = upgrading(t, [group('service', ['x.svc', 'test.main', 'x.osc']), group('output', ['x.chat', 'test.asr', 'test.tts', 'x.last'])], saved);
+  const before = r.settings();
+  r.manager.start();
+  assert.deepEqual(r.manager.yarn.dependencies(), { [PACK]: '2.0.0' });
+  const s = r.settings();
+  assert.deepEqual(s.groups, [group('service', ['x.svc', 'x.osc']), group('output', ['x.chat', ...IDS, 'x.last'])]);
+  assert.deepEqual({ ...s, groups: before.groups }, before);
+  assert.deepEqual((await r.list()).rows.map(x => [x.id, x.pack, x.on]), [['test.tts', PACK, true], ['test.main', PACK, true], ['test.asr', PACK, false]]);
+  r.manager.start();
+  assert.equal(r.settings(), s);
+});
+
+test('预装的组合包取代旧的单组件包时的分组：子组件分在几个分组、都不在分组里时主组件留在原处，主组件不在分组里时进子组件的分组，照常规整', async t => {
+  const cases: [string, ComponentGroup[], ComponentGroup[]][] = [
+    ['分在两个分组', [group('service', ['test.main']), group('output', ['test.tts']), group('extra', ['x.1', 'test.asr'])],
+      [group('service', IDS), group('output', []), group('extra', ['x.1'])]],
+    ['主组件和一个子组件在一起', [group('service', ['test.main', 'test.asr']), group('output', ['x.chat', 'test.tts'])],
+      [group('service', IDS), group('output', ['x.chat'])]],
+    ['都不在分组里', [group('service', ['x.svc', 'test.main']), group('output', ['x.chat'])],
+      [group('service', ['x.svc', ...IDS]), group('output', ['x.chat'])]],
+    ['主组件不在分组里', [group('service', ['x.svc']), group('output', ['x.chat', 'test.tts', 'test.asr'])],
+      [group('service', ['x.svc']), group('output', ['x.chat', ...IDS])]],
+  ];
+  for (const [name, groups, expected] of cases) {
+    await t.test(name, t2 => {
+      const r = upgrading(t2, groups);
+      r.manager.start();
+      assert.deepEqual(r.settings().groups, expected);
+      const s = r.settings();
+      r.manager.start();
+      assert.equal(r.settings(), s);
+    });
+  }
+});
+
+test('预装的组合包取代旧的单组件包之后：整包拖到别的分组，重新启动、程序带的版本升了都留在那里', async t => {
+  const r = upgrading(t, [group('service', ['x.svc', 'test.main']), group('output', ['x.chat', 'test.tts', 'test.asr'])]);
+  r.manager.start();
+  assert.deepEqual(r.settings().groups, [group('service', ['x.svc']), group('output', ['x.chat', ...IDS])]);
+  const back = [group('service', ['x.svc', ...IDS]), group('output', ['x.chat'])];
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'groups', groups: back }), { ok: true });
+  assert.deepEqual(r.settings().groups, back);
+  r.manager.start();
+  assert.deepEqual(r.settings().groups, back);
+  writePack(path.join(r.packs, 'x'), { version: '2.1.0', pkg: PACK, main: 'test.main', members: IDS });
+  r.manager.start();
+  assert.deepEqual([r.manager.yarn.dependencies(), r.settings().groups], [{ [PACK]: '2.1.0' }, back]);
+});
+
+test('首次启动：分组照预装列表，预装的组合包里主组件不挪动', t => {
+  const listed = [{ group: 'service', ids: ['test.main'] }, { group: 'output', ids: ['test.tts', 'test.asr'] }];
+  // 预装列表在读设置之前写好
+  const r = rig(t, dir => fs.writeFileSync(path.join(dir, '..', '..', 'pre', 'preinstalled.json'), JSON.stringify([...listed, { replaces: { [PACK]: ['foxpanel-component-test-main'] } }])), { groups: undefined });
+  writePack(path.join(r.packs, 'x'), { version: '2.0.0', pkg: PACK, main: 'test.main', members: IDS });
+  electron.fork = noYarn;
+  r.manager.start();
+  assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order], [{ [PACK]: '2.0.0' }, IDS]);
+  assert.deepEqual(r.settings().groups, [group('service', IDS), group('output', [])]);
 });
 
 test('预装的组合包取代的旧包(预装列表的 replaces)都被用户卸掉了：启动时不装回来，顺序不动', async t => {
