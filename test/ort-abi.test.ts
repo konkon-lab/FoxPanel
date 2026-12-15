@@ -181,6 +181,7 @@ test('枚举值与头文件一致', () => {
   assert.equal(ORT.ORT_LOGGING_LEVEL_ERROR, enumValue('OrtLoggingLevel', 'ORT_LOGGING_LEVEL_ERROR'));
   assert.equal(ORT.ORT_ENABLE_ALL, enumValue('GraphOptimizationLevel', 'ORT_ENABLE_ALL'));
   assert.equal(ORT.ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, enumValue('ONNXTensorElementDataType', 'ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT'));
+  assert.equal(ORT.ORT_SEQUENTIAL, enumValue('ExecutionMode', 'ORT_SEQUENTIAL'));
   assert.equal(ORT.OrtArenaAllocator, enumValue('OrtAllocatorType', 'OrtArenaAllocator'));
   assert.equal(ORT.OrtMemTypeDefault, enumValue('OrtMemType', 'OrtMemTypeDefault'));
   assert.deepEqual(

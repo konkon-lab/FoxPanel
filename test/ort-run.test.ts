@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { ORT_API_METHODS, ORT_API_VERSION } from '../components/screen-translate/src/ort-api.ts';
-import { BASE_METHODS, ENTRY_PROTO, loadRuntime, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_ENABLE_ALL, ORT_LOGGING_LEVEL_ERROR, PROTOS } from '../components/screen-translate/src/ort.ts';
+import { BASE_METHODS, directmlDll, ENTRY_PROTO, loadRuntime, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_ENABLE_ALL, ORT_LOGGING_LEVEL_ERROR, ORT_SEQUENTIAL, PROTOS } from '../components/screen-translate/src/ort.ts';
 
 const PTR_SIZE = 8;   // 函数表每项的字节数
 
@@ -15,6 +15,8 @@ interface Entry { table: 'base' | 'api'; name: string }
 
 interface Faults {
   noApi?: boolean;                // GetApi 回空指针
+  directml?: string;              // 加载 DirectML.dll 出这个错
+  append?: string;                // SessionOptionsAppendExecutionProvider 出这个错
   session?: string;               // CreateSession 出这个错
   run?: string;                   // Run 出这个错
   inputs?: number;                // 模型的输入个数
@@ -70,6 +72,13 @@ function world(faults: Faults = {}) {
     SetIntraOpNumThreads: (_options, n) => { (seen.threads ??= []).push('intra', n); return null; },
     SetInterOpNumThreads: (_options, n) => { (seen.threads ??= []).push('inter', n); return null; },
     SetSessionGraphOptimizationLevel: (_options, level) => { (seen.threads ??= []).push('level', level); return null; },
+    SetSessionExecutionMode: (_options, mode) => { (seen.threads ??= []).push('mode', mode); return null; },
+    DisableMemPattern: () => { (seen.threads ??= []).push('no pattern'); return null; },
+    SessionOptionsAppendExecutionProvider: (options, name, keys, values, count) => {
+      assert.ok(live.has(options as Handle));
+      (seen.threads ??= []).push(name, keys, values, count);
+      return faults.append === undefined ? null : status(faults.append);
+    },
     CreateSession: (env, path, options, box) => {
       assert.ok(live.has(env as Handle) && live.has(options as Handle));
       seen.path = path;
@@ -116,6 +125,11 @@ function world(faults: Faults = {}) {
 
   const koffi = {
     load(file: string) {
+      if (path.basename(file) === 'DirectML.dll') {
+        assert.equal(file, directmlDll(dll));
+        calls.push('load DirectML');
+        if (faults.directml !== undefined) throw new Error(faults.directml);
+      }
       return {
         func: (decl: string) => {
           assert.equal(decl, ENTRY_PROTO);
@@ -166,7 +180,7 @@ test('运行一次模型：创建的选项、张量、形状信息、名字各�
   assert.equal(runtime.version, '1.24.4');
   assert.deepEqual([w.seen.level, w.seen.api], [ORT_LOGGING_LEVEL_ERROR, ORT_API_VERSION]);
   assert.deepEqual(w.kinds(), ['env', 'memory']);
-  const net = runtime.open('C:/models/det.onnx', 4);
+  const net = runtime.open('C:/models/det.onnx', 4, false);
   assert.deepEqual([w.seen.path, w.seen.threads], ['C:/models/det.onnx', ['intra', 4, 'inter', 1, 'level', ORT_ENABLE_ALL]]);
   assert.deepEqual(w.kinds(), ['env', 'memory', 'session']);
   assert.deepEqual([w.count('ReleaseSessionOptions'), w.count('AllocatorFree')], [1, 2]);
@@ -194,9 +208,9 @@ test('运行库的接口版本不够时抛出', () => {
   assert.throws(() => world({ noApi: true }).open(), new RegExp(`onnxruntime\\.dll is 1\\.24\\.4, API ${ORT_API_VERSION} is needed`));
 });
 
-test('创建会话：仅设置线程数和图优化', () => {
+test('用处理器的会话：仅设置线程数和图优化，不修改执行方式、内存规划和执行提供程序', () => {
   const w = world();
-  w.open().open('det.onnx', 4);
+  w.open().open('det.onnx', 4, false);
   assert.deepEqual(w.calls, [
     'GetVersionString', 'GetApi', 'CreateEnv', 'CreateCpuMemoryInfo', 'GetAllocatorWithDefaultOptions',
     'CreateSessionOptions', 'SetIntraOpNumThreads', 'SetInterOpNumThreads', 'SetSessionGraphOptimizationLevel', 'CreateSession', 'ReleaseSessionOptions',
@@ -204,10 +218,40 @@ test('创建会话：仅设置线程数和图优化', () => {
   ]);
 });
 
+test('用显卡的会话：创建会话前将算子设为顺序执行、关闭内存规划、添加 DirectML，选用高性能显卡', () => {
+  const w = world();
+  const runtime = w.open();
+  const net = runtime.open('det.onnx', 4, true);
+  assert.deepEqual(w.seen.threads, [
+    'intra', 4, 'inter', 1, 'level', ORT_ENABLE_ALL, 'mode', ORT_SEQUENTIAL, 'no pattern',
+    'DML', ['performance_preference', 'device_filter'], ['high_performance', 'gpu'], 2,
+  ]);
+  assert.ok(w.calls.indexOf('SessionOptionsAppendExecutionProvider') < w.calls.indexOf('CreateSession'));
+  assert.deepEqual([...net.run(INPUT).data], [1, 2, 3, 4]);
+  net.close();
+  runtime.close();
+  assert.deepEqual([w.kinds(), w.twice], [[], []]);
+});
+
+test('DirectML 无法加载：抛出加载失败的原因，不添加执行提供程序、不创建会话，释放会话选项', () => {
+  const w = world({ directml: 'Failed to load shared library' });
+  assert.throws(() => w.open().open('det.onnx', 4, true), { message: 'Failed to load shared library' });
+  assert.deepEqual([w.count('load DirectML'), w.count('SessionOptionsAppendExecutionProvider'), w.count('CreateSession')], [1, 0, 0]);
+  assert.deepEqual([w.kinds(), w.twice], [['env', 'memory'], []]);
+});
+
+test('无法添加 DirectML：抛出运行库返回的原因，不创建会话，释放状态和会话选项', () => {
+  const w = world({ append: 'DML execution provider is not supported in this build.' });
+  const runtime = w.open();
+  assert.throws(() => runtime.open('det.onnx', 4, true), { message: 'onnxruntime SessionOptionsAppendExecutionProvider: DML execution provider is not supported in this build. (7)' });
+  assert.equal(w.count('CreateSession'), 0);
+  assert.deepEqual([w.kinds(), w.twice], [['env', 'memory'], []]);
+});
+
 test('会话创建失败：错误包含运行库返回的文字和代码，释放状态和会话选项', () => {
   const w = world({ session: 'Load model failed. File doesn\'t exist' });
   const runtime = w.open();
-  assert.throws(() => runtime.open('missing.onnx', 2), { message: 'onnxruntime CreateSession: Load model failed. File doesn\'t exist (7)' });
+  assert.throws(() => runtime.open('missing.onnx', 2, false), { message: 'onnxruntime CreateSession: Load model failed. File doesn\'t exist (7)' });
   assert.deepEqual(w.calls.slice(-5), ['CreateSession', 'GetErrorMessage', 'GetErrorCode', 'ReleaseStatus', 'ReleaseSessionOptions']);
   assert.deepEqual([w.kinds(), w.twice], [['env', 'memory'], []]);
 });
@@ -215,13 +259,13 @@ test('会话创建失败：错误包含运行库返回的文字和代码，释�
 test('模型并非单输入、单输出：释放会话', () => {
   const w = world({ inputs: 2 });
   const runtime = w.open();
-  assert.throws(() => runtime.open('two.onnx', 2), /two\.onnx has 2 inputs and 1 outputs, one of each is needed/);
+  assert.throws(() => runtime.open('two.onnx', 2, false), /two\.onnx has 2 inputs and 1 outputs, one of each is needed/);
   assert.deepEqual([w.kinds(), w.twice, w.count('ReleaseSession'), w.count('ReleaseSessionOptions')], [['env', 'memory'], [], 1, 1]);
 });
 
 test('Run 出错：释放状态和输入张量，会话可继续使用', () => {
   const w = world({ run: 'Invalid input shape' });
-  const net = w.open().open('det.onnx', 2);
+  const net = w.open().open('det.onnx', 2, false);
   w.calls.length = 0;
   assert.throws(() => net.run(INPUT), { message: 'onnxruntime Run: Invalid input shape (7)' });
   assert.deepEqual(w.calls, ['CreateTensorWithDataAsOrtValue', 'Run', 'GetErrorMessage', 'GetErrorCode', 'ReleaseStatus', 'ReleaseValue']);
@@ -230,7 +274,7 @@ test('Run 出错：释放状态和输入张量，会话可继续使用', () => {
 
 test('输出不是 float32：释放形状信息、输出张量和输入张量', () => {
   const w = world({ outputType: 7 });
-  const net = w.open().open('det.onnx', 2);
+  const net = w.open().open('det.onnx', 2, false);
   w.calls.length = 0;
   assert.throws(() => net.run(INPUT), /the output element type is 7, float32 is needed/);
   assert.deepEqual(w.calls, ['CreateTensorWithDataAsOrtValue', 'Run', 'GetTensorTypeAndShape', 'GetTensorElementType', 'ReleaseTensorTypeAndShapeInfo', 'ReleaseValue', 'ReleaseValue']);
@@ -239,7 +283,7 @@ test('输出不是 float32：释放形状信息、输出张量和输入张量', 
 
 test('输入的个数填不满形状时不建张量；没有元素的输出是空数组', () => {
   const w = world({ output: { dims: [0, 5], data: [] } });
-  const net = w.open().open('rec.onnx', 2);
+  const net = w.open().open('rec.onnx', 2, false);
   w.calls.length = 0;
   assert.throws(() => net.run({ data: new Float32Array(5), dims: [1, 3, 1, 2] }), /5 values do not fill \[1, 3, 1, 2\]/);
   assert.deepEqual(w.calls, []);

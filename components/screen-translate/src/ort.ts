@@ -1,7 +1,8 @@
-// ONNX Runtime 的 C 接口：加载 onnxruntime.dll，取 OrtApi 函数表，建会话，运行单输入、单输出的 float32 模型。
+// ONNX Runtime 的 C 接口：加载 onnxruntime.dll，取 OrtApi 函数表，建用处理器或显卡(DirectML)的会话，运行单输入、单输出的 float32 模型。
 // 函数表里第 i 个函数在偏移 i × PTR_SIZE 处，顺序在 ort-api.ts(由头文件生成)；下面手写的原型由 test/ort-abi.test.ts 对头文件核对。
 // koffi 作参数传入：这个文件在工作线程里用，那里的 koffi 是按主线程给的地址加载的。Run 为同步调用，会阻塞调用线程。
 
+import path from 'node:path';
 import type koffiType from 'koffi';
 import type { LibraryHandle, TypeObject } from 'koffi';
 import { ORT_API_METHODS, ORT_API_VERSION } from './ort-api.ts';
@@ -11,9 +12,16 @@ type Method = (typeof ORT_API_METHODS)[number];
 
 const PTR_SIZE = 8;   // 64 位进程里一个指针的字节数(函数表每项的大小)
 
+// 用显卡时交给运行库的执行提供程序的名字和选项：仅使用显卡，存在多块显卡时使用性能较高者
+export const DIRECTML = 'DML';
+export const DIRECTML_OPTIONS = { performance_preference: 'high_performance', device_filter: 'gpu' } as const;
+// 和运行库放在一起的 DirectML.dll。运行库自己加载它，任何位置均无法加载时整个进程将崩溃，所以建会话前在这里加载一次，加载不了时抛出
+export const directmlDll = (dll: string): string => path.join(path.dirname(dll), 'DirectML.dll');
+
 // 头文件里的枚举值
 export const ORT_LOGGING_LEVEL_ERROR = 3;                   // OrtLoggingLevel：只记错误和更重的(运行库的日志写到标准错误)
 export const ORT_ENABLE_ALL = 99;                           // GraphOptimizationLevel：图优化全开
+export const ORT_SEQUENTIAL = 0;                            // ExecutionMode：算子依次执行
 export const ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT = 1;       // ONNXTensorElementDataType：float32
 export const OrtArenaAllocator = 1;                         // OrtAllocatorType
 export const OrtMemTypeDefault = 0;                         // OrtMemType
@@ -37,6 +45,9 @@ export const PROTOS = {
   SetSessionGraphOptimizationLevel: 'void *__stdcall Ort_SetSessionGraphOptimizationLevel(void *options, int level)',
   SetIntraOpNumThreads: 'void *__stdcall Ort_SetIntraOpNumThreads(void *options, int threads)',
   SetInterOpNumThreads: 'void *__stdcall Ort_SetInterOpNumThreads(void *options, int threads)',
+  SetSessionExecutionMode: 'void *__stdcall Ort_SetSessionExecutionMode(void *options, int mode)',
+  DisableMemPattern: 'void *__stdcall Ort_DisableMemPattern(void *options)',
+  SessionOptionsAppendExecutionProvider: 'void *__stdcall Ort_SessionOptionsAppendExecutionProvider(void *options, const char *name, const char **keys, const char **values, size_t count)',
   SessionGetInputCount: 'void *__stdcall Ort_SessionGetInputCount(void *session, _Out_ size_t *out)',
   SessionGetOutputCount: 'void *__stdcall Ort_SessionGetOutputCount(void *session, _Out_ size_t *out)',
   SessionGetInputName: 'void *__stdcall Ort_SessionGetInputName(void *session, size_t index, void *allocator, _Out_ void **out)',
@@ -76,8 +87,8 @@ export interface Net {
 }
 
 export interface Runtime {
-  version: string;                            // 运行库自己报的版本号
-  open(file: string, threads: number): Net;   // threads：执行单个算子的线程数
+  version: string;                                          // 运行库自己报的版本号
+  open(file: string, threads: number, gpu: boolean): Net;   // threads：处理器执行单个算子的线程数；gpu：在显卡上运行，不可用时抛出
   close(): void;
 }
 
@@ -174,13 +185,21 @@ export function loadRuntime(koffi: Koffi, dll: string): Runtime {
 
   return {
     version,
-    open(file, threads) {
+    open(file, threads, gpu) {
       const options = out('CreateSessionOptions');
       let session: Pointer;
       try {
         ok('SetIntraOpNumThreads', options, threads);
         ok('SetInterOpNumThreads', options, 1);
         ok('SetSessionGraphOptimizationLevel', options, ORT_ENABLE_ALL);
+        // DirectML 要求算子依次执行、不用内存规划
+        if (gpu) {
+          loadLib(koffi, directmlDll(dll));
+          ok('SetSessionExecutionMode', options, ORT_SEQUENTIAL);
+          ok('DisableMemPattern', options);
+          const keys = Object.keys(DIRECTML_OPTIONS);
+          ok('SessionOptionsAppendExecutionProvider', options, DIRECTML, keys, Object.values(DIRECTML_OPTIONS), keys.length);
+        }
         session = out('CreateSession', env, file, options);
       } finally {
         fn('ReleaseSessionOptions')(options);
