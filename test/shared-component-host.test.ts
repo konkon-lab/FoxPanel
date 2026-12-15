@@ -128,6 +128,25 @@ test('只有入口文件的修改时间变了：重载那一个组件，别的�
   assert.deepEqual((await apply([comp('a'), comp('b', {}, 2)])).loaded, []);
 });
 
+test('卸载：清理函数返回的 promise 做完，卸载才算完——重载的那一次在它之后才加载', async () => {
+  // 清理要等一会儿才做完的组件
+  fs.writeFileSync(path.join(dir, 'slow.mjs'), `export default {
+  name: 'slow',
+  apply(ctx) {
+    ctx.log('load ' + ctx.config.n);
+    ctx.effect(() => () => {
+      ctx.log('closing ' + ctx.config.n);
+      return new Promise(resolve => setTimeout(resolve, 30)).then(() => ctx.log('closed ' + ctx.config.n));
+    });
+  },
+};
+`);
+  await start([comp('slow', { n: 1 })]);
+  const r = await apply([comp('slow', { n: 2 })]);
+  assert.deepEqual(r.logs, ['t.slow closing 1', 't.slow closed 1', 't.slow load 2']);
+  assert.deepEqual((await apply([])).logs, ['t.slow closing 2', 't.slow closed 2']);
+});
+
 test('总线：卸载的组件收不到之后的消息，重载的只收一次', async () => {
   await start([comp('a'), comp('b')]);
   assert.deepEqual(logsOf(() => send({ t: 'bus', channel: 'ch', data: 'x' })), ['t.a bus x', 't.b bus x']);
@@ -934,4 +953,106 @@ test('等服务的组件：5 秒内服务有了、或者组件卸载了，都不
   at = posted.length;
   t.mock.timers.tick(WAIT_MS * 2);
   assert.deepEqual(posted.slice(at), []);
+});
+
+// ---- 画布页面(ctx.canvas) ----
+
+// 开画布页面的组件：设置的 open 是要开的 [入口, 宽高倍数帧率]，frames 为 true 的登记帧回调；
+// 收到的大小、状态、放掉的帧、帧都写进日志。总线的 cv 频道点到自己的 id 时照做
+const CV_PLUGIN = `export default {
+  name: 'cv-probe',
+  apply(ctx) {
+    const feeds = ctx.config.open.map(([entry, options]) => {
+      const feed = ctx.canvas.open(entry, options);
+      feed.onSize((w, h) => ctx.log('size ' + feed.id + ' ' + w + 'x' + h + ' feed ' + feed.width + 'x' + feed.height));
+      feed.onState((s, d) => ctx.log('state ' + feed.id + ' ' + s + ' ' + (d ?? '-') + ' feed ' + feed.state));
+      feed.onDrop(seq => ctx.log('drop ' + feed.id + ' #' + seq));
+      if (ctx.config.frames === true) feed.onFrame(f => ctx.log('frame ' + feed.id + ' #' + f.seq + ' ' + f.handle + ' ' + f.width + 'x' + f.height));
+      return feed;
+    });
+    ctx.bus.on('cv', ({ who, op, arg }) => {
+      if (who !== ctx.id) return;
+      for (const feed of feeds) {
+        if (op === 'close') feed.close();
+        if (op === 'release') feed.release(arg);
+        if (op === 'resize') feed.resize(arg[0], arg[1]);
+        if (op === 'paint') feed.setPainting(arg);
+        if (op === 'fps') feed.setFrameRate(arg);
+        if (op === 'id') ctx.log('feed ' + feed.id + ' ' + feed.width + 'x' + feed.height + ' ' + feed.state);
+      }
+    });
+  },
+};
+`;
+for (const name of ['cv-a', 'cv-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), CV_PLUGIN);
+
+const SHEET_SHAPE = { width: 640, height: 360, scale: 1.5, fps: 24 };
+const cvComp = (name: string, open: [string, object][], frames = true): HostComponent => ({ id: `t.cv-${name}`, file: path.join(dir, `cv-${name}.mjs`), mtime: 1, config: { open, frames }, exposed: {} });
+// 经总线让一个组件对它开的画布页面做一件事
+const cv = (who: string, op: string, arg?: unknown): void => send({ t: 'bus', channel: 'cv', data: { who, op, arg } });
+
+test('画布页面：开页面发 pnCanvas(带上组件 id、入口和宽高、倍数、帧率)，把手的 id 是「组件 id/入口」；宿主发来的大小、状态、帧、放掉的帧按组件和页面 id 送到', async t => {
+  const closes = recordCloses(t);
+  const r = await pnStart([cvComp('a', [['canvas.js', SHEET_SHAPE], ['sheets/big.js', { width: 800, height: 600, scale: 1, fps: 60 }]]), cvComp('b', [['canvas.js', SHEET_SHAPE]])]);
+  assert.deepEqual(r.sent, [
+    { t: 'pnCanvas', component: 't.cv-a', entry: 'canvas.js', width: 640, height: 360, scale: 1.5, fps: 24 },
+    { t: 'pnCanvas', component: 't.cv-a', entry: 'sheets/big.js', width: 800, height: 600, scale: 1, fps: 60 },
+    { t: 'pnCanvas', component: 't.cv-b', entry: 'canvas.js', width: 640, height: 360, scale: 1.5, fps: 24 },
+  ]);
+  assert.deepEqual(logsOf(() => cv('t.cv-a', 'id')), ['t.cv-a feed t.cv-a/canvas.js 0x0 loading', 't.cv-a feed t.cv-a/sheets/big.js 0x0 loading']);
+  const at = posted.length;
+  assert.deepEqual(logsOf(() => {
+    send({ t: 'pnSize', component: 't.cv-a', id: 't.cv-a/canvas.js', width: 960, height: 540 });
+    send({ t: 'pnState', component: 't.cv-a', id: 't.cv-a/canvas.js', state: 'ready' });
+    send({ t: 'pnState', component: 't.cv-a', id: 't.cv-a/sheets/big.js', state: 'failed', detail: 'no such entry' });
+    send(pnFrame('t.cv-a', 't.cv-a/canvas.js', 3, '77'));
+    send({ t: 'pnDrop', component: 't.cv-a', id: 't.cv-a/canvas.js', seq: 2 });
+    // 别的组件的页面、不认识的页面：不送
+    send({ t: 'pnSize', component: 't.cv-b', id: 't.cv-a/canvas.js', width: 1, height: 1 });
+    send({ t: 'pnState', component: 't.cv-a', id: 't.cv-a/none.js', state: 'ready' });
+  }), [
+    't.cv-a size t.cv-a/canvas.js 960x540 feed 960x540',
+    't.cv-a state t.cv-a/canvas.js ready - feed ready',
+    't.cv-a state t.cv-a/sheets/big.js failed no such entry feed failed',
+    't.cv-a frame t.cv-a/canvas.js #3 77 960x400',
+    't.cv-a drop t.cv-a/canvas.js #2',
+  ]);
+  assert.deepEqual([pnPosted(at), closes], [[], []]);
+});
+
+test('画布页面：把手上的操作发成对应的消息，resize 发 pnResize；没登记帧回调的帧关掉句柄后回 pnRelease；close 发不保留的 pnClose，之后的操作不发；组件卸载时发保留的 pnClose', async t => {
+  const closes = recordCloses(t);
+  await pnStart([cvComp('a', [['canvas.js', SHEET_SHAPE]], false), cvComp('b', [['canvas.js', SHEET_SHAPE], ['second.js', SHEET_SHAPE]])]);
+  let at = posted.length;
+  cv('t.cv-a', 'resize', [800, 450]);
+  cv('t.cv-a', 'paint', false);
+  cv('t.cv-a', 'fps', 10);
+  cv('t.cv-a', 'release', 4);
+  assert.deepEqual(pnPosted(at), [
+    { t: 'pnResize', component: 't.cv-a', id: 't.cv-a/canvas.js', width: 800, height: 450 },
+    { t: 'pnPaint', component: 't.cv-a', id: 't.cv-a/canvas.js', on: false },
+    { t: 'pnFps', component: 't.cv-a', id: 't.cv-a/canvas.js', fps: 10 },
+    { t: 'pnRelease', component: 't.cv-a', id: 't.cv-a/canvas.js', seq: 4 },
+  ]);
+  // 没登记帧回调：进程关掉句柄并还回去
+  at = posted.length;
+  send(pnFrame('t.cv-a', 't.cv-a/canvas.js', 1, '1234'));
+  assert.deepEqual(closes, [{ handle: 1234n, at }]);
+  assert.deepEqual(pnPosted(at), [{ t: 'pnRelease', component: 't.cv-a', id: 't.cv-a/canvas.js', seq: 1 }]);
+  // 关掉：发一次 pnClose(不保留)，之后把手上的操作都不发，宿主的消息也不再送到
+  at = posted.length;
+  cv('t.cv-a', 'close');
+  cv('t.cv-a', 'close');
+  cv('t.cv-a', 'resize', [900, 500]);
+  cv('t.cv-a', 'release', 1);
+  cv('t.cv-a', 'paint', true);
+  assert.deepEqual(pnPosted(at), [{ t: 'pnClose', component: 't.cv-a', id: 't.cv-a/canvas.js', linger: false }]);
+  assert.deepEqual(logsOf(() => send({ t: 'pnState', component: 't.cv-a', id: 't.cv-a/canvas.js', state: 'gone' })), []);
+  // 卸载：自己关过的不发，还开着的按打开的相反次序放开(页面留在宿主那里)
+  at = posted.length;
+  await apply([]);
+  assert.deepEqual(pnPosted(at), [
+    { t: 'pnClose', component: 't.cv-b', id: 't.cv-b/second.js', linger: true },
+    { t: 'pnClose', component: 't.cv-b', id: 't.cv-b/canvas.js', linger: true },
+  ]);
 });

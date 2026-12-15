@@ -65,6 +65,7 @@
 | `src/page.ts` | `page.js` | Vite 库模式，ES 模块，压缩；样式由入口脚本插进 `<style>`。共享库留给 import map，按面板页面的那张表 |
 | `src/media.ts` | `media.js` | 媒体页面里的那份代码，打法同上，共享库按面板页面的那张表 |
 | `src/panel.ts` | `panel.js` | 同上，面板的根组件；共享库按面板页面的那张表 |
+| `src/canvas.ts` | `canvas.js` | 同上，画布页面里的那份代码(主进程代码用 `ctx.canvas.open('canvas.js', …)` 开，清单里不写)；共享库按面板页面的那张表 |
 | `src/window.ts` | `window.js` | 同上，共享库按主窗口的那张表 |
 | `src/main.ts` | `main.js` | esbuild，Node ESM；`cordis`、`koffi` 不打进去(组件进程里指向宿主那份)；开头补一个 `require`，给打进去的 CommonJS 依赖用 |
 | `src/worker.ts` | `worker.js` | esbuild，Node ESM；`koffi` 不打进去 |

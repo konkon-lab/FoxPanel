@@ -4,9 +4,11 @@
 import { Context, type Fiber, type Plugin } from 'cordis';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import type { AppService, LogEntry, LogsService, PanelFeed, PanelFrame, PanelsHostService, RelayService, RemoteOptions, Serving, StatusService } from '@konkon-lab/foxpanel-sdk';
+import type {
+  AppService, CanvasHostService, LogEntry, LogsService, PanelFeed, PanelFrame, PanelsHostService, RelayService, RemoteOptions, Serving, StatusService,
+} from '@konkon-lab/foxpanel-sdk';
 import { createBus, relayOver, storageOver, WAIT_LOG_MS, waitingFor, waitingText, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
-import type { AppInfo, FromProcess, HostComponent, PanelPageState, RelayProvider, ToProcess } from '../shared/host-protocol.ts';
+import { canvasId, type AppInfo, type FromProcess, type HostComponent, type PanelPageState, type RelayProvider, type ToProcess } from '../shared/host-protocol.ts';
 import { LOG_KEEP, type Caller, type PanelInfo } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 import { handles } from './handles.ts';
@@ -329,7 +331,7 @@ function dropFrame(handle: string, release: () => void): void {
   release();
 }
 
-// 本进程开着的一块面板的页面：开它的组件、组件登记的回调、宿主发来的大小和状态
+// 本进程开着的一页(面板页面或画布页面)：开它的组件、组件登记的回调、宿主发来的大小和状态
 interface FeedEntry {
   owner: string;
   frame: ((f: PanelFrame) => void) | null;
@@ -341,9 +343,47 @@ interface FeedEntry {
   now: PanelPageState;
 }
 
-// 面板页面：本进程里按「开它的组件、面板 id」记(两者里都没有换行)；同一个组件把同一块面板再开一次时宿主的消息都到后开的那个
+// 开着的页面：本进程里按「开它的组件、页面 id」记(组件 id 里没有换行)；同一个组件把同一页再开一次时宿主的消息都到后开的那个
 const feeds = new Map<string, FeedEntry>();
 const feedKey = (component: string, id: string): string => `${component}\n${id}`;
+
+// 组件 comp 开一页：发 first(pnOpen 或 pnCanvas)，给出这一页的把手和 send(这一页还归这个把手时才发的消息)；
+// id 是页面 id(面板 id 或画布页面的 id)
+function openFeed(comp: string, id: string, owner: Owned, first: FromProcess): { feed: PanelFeed; send(m: FromProcess): void } {
+  const key = feedKey(comp, id);
+  const s: FeedEntry = { owner: comp, frame: null, drop: null, size: null, state: null, width: 0, height: 0, now: 'loading' };
+  feeds.set(key, s);
+  post(first);
+  // 这一页还归这个把手时才发
+  const mine = (m: FromProcess): void => { if (feeds.get(key) === s) post(m); };
+  // 关掉：linger = 页面留在宿主那里(组件停用时)
+  const close = (linger: boolean): void => {
+    if (feeds.get(key) !== s) return;
+    feeds.delete(key);
+    post({ t: 'pnClose', component: comp, id, linger });
+  };
+  // 组件卸载时放开；自己关掉之后这一项从占用的东西里拿掉
+  const held = owner.hold(() => close(true));
+  const feed: PanelFeed = {
+    id,
+    get width() { return s.width; },
+    get height() { return s.height; },
+    get state() { return s.now; },
+    onFrame: fn => { s.frame = fn; },
+    onDrop: fn => { s.drop = fn; },
+    onSize: fn => { s.size = fn; },
+    onState: fn => { s.state = fn; },
+    release: seq => mine({ t: 'pnRelease', component: comp, id, seq }),
+    input: event => mine({ t: 'pnInput', component: comp, id, event }),
+    setPainting: on => mine({ t: 'pnPaint', component: comp, id, on: on === true }),
+    setFrameRate: fps => mine({ t: 'pnFps', component: comp, id, fps }),
+    close: () => {
+      close(false);
+      held.forget();
+    },
+  };
+  return { feed, send: mine };
+}
 
 // 组件的 ctx.panels：面板目录，开面板页面(能不能开由宿主按是不是生效的显示方定)
 const panelsFor = (comp: string, owner: Owned): PanelsHostService => ({
@@ -355,39 +395,19 @@ const panelsFor = (comp: string, owner: Owned): PanelsHostService => ({
   },
   open(target, mode = 'frames') {
     const id = String(target);
-    const key = feedKey(comp, id);
-    const s: FeedEntry = { owner: comp, frame: null, drop: null, size: null, state: null, width: 0, height: 0, now: 'loading' };
-    feeds.set(key, s);
-    post({ t: 'pnOpen', component: comp, id, mode });
-    // 这一页还归这个把手时才发
-    const mine = (m: FromProcess): void => { if (feeds.get(key) === s) post(m); };
-    // 关掉：linger = 页面留在宿主那里(组件停用时)
-    const close = (linger: boolean): void => {
-      if (feeds.get(key) !== s) return;
-      feeds.delete(key);
-      post({ t: 'pnClose', component: comp, id, linger });
-    };
-    // 组件卸载时放开；自己关掉之后这一项从占用的东西里拿掉
-    const held = owner.hold(() => close(true));
-    const feed: PanelFeed = {
-      id,
-      get width() { return s.width; },
-      get height() { return s.height; },
-      get state() { return s.now; },
-      onFrame: fn => { s.frame = fn; },
-      onDrop: fn => { s.drop = fn; },
-      onSize: fn => { s.size = fn; },
-      onState: fn => { s.state = fn; },
-      release: seq => mine({ t: 'pnRelease', component: comp, id, seq }),
-      input: event => mine({ t: 'pnInput', component: comp, id, event }),
-      setPainting: on => mine({ t: 'pnPaint', component: comp, id, on: on === true }),
-      setFrameRate: fps => mine({ t: 'pnFps', component: comp, id, fps }),
-      close: () => {
-        close(false);
-        held.forget();
-      },
-    };
-    return feed;
+    return openFeed(comp, id, owner, { t: 'pnOpen', component: comp, id, mode }).feed;
+  },
+});
+
+// 组件的 ctx.canvas：开本组件自己的画布页面(入口和宽高、纹理倍数、帧率合不合格由宿主查)
+const canvasFor = (comp: string, owner: Owned): CanvasHostService => ({
+  open(target, options) {
+    const entry = String(target);
+    const { width, height, scale, fps } = options;
+    const id = canvasId(comp, entry);
+    const { feed, send } = openFeed(comp, id, owner, { t: 'pnCanvas', component: comp, entry, width, height, scale, fps });
+    // 把手上原有的成员(宽高、状态是取值函数)留着，加上改宽高
+    return Object.assign(feed, { resize: (w: number, h: number): void => send({ t: 'pnResize', component: comp, id, width: w, height: h }) });
   },
 });
 
@@ -417,6 +437,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     status: statusFor(c.id, owned),
     logs: logsFor(owned),
     panels: panelsFor(c.id, owned),
+    canvas: canvasFor(c.id, owned),
     relay: relayFor(c.id, owned),
     app: appFor(c.id, owned),
   });

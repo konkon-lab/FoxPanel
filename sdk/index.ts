@@ -1,5 +1,6 @@
 // FoxPanel 组件 SDK：宿主挂在 Cordis 上下文(ctx)上的服务的类型。
-// 组件入口默认导出一个 Cordis 插件；面板页面里的组件(根组件、部件、服务组件的页面部分)的 apply 拿到 PageContext，主进程组件拿到 MainContext。
+// 组件入口默认导出一个 Cordis 插件；面板页面里的组件(根组件、部件、服务组件的页面部分)的 apply 拿到 PageContext，主进程组件拿到 MainContext，
+// 画布页面(主进程组件用 ctx.canvas 开的自己的离屏页面)里的那个入口拿到 CanvasContext。
 // 全局服务(overlay、i18n，以及组件提供的服务如 kb、keys、osc)要在插件的 inject 里声明；其余挂在 ctx 上的直接可用。
 // 服务组件用 ctx.provide(名字, 对象) 提供服务，名字写进清单的 provides；用它的组件在清单写 requires、在插件写 inject。
 // 跨进程、跨页面用的服务走远程服务(ctx.relay)：提供方是主进程组件，名字同样写进清单的 provides；
@@ -14,7 +15,7 @@ import type {
 } from './keyboard.ts';
 import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
 import type { TranslatorCalls, TranslatorState } from './translation.ts';
-import type { Manifest, PanelAnchor, SettingDef, Text } from '../src/shared/manifest.ts';
+import type { Manifest, PanelAnchor, PanelScale, SettingDef, Text } from '../src/shared/manifest.ts';
 import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem } from '../src/shared/types.ts';
 import type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 
@@ -30,7 +31,7 @@ export type { Text } from '../src/shared/manifest.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
-export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelSpawn, SettingDef } from '../src/shared/manifest.ts';
+export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelScale, PanelSpawn, SettingDef } from '../src/shared/manifest.ts';
 export type { Messages } from '../src/shared/messages.ts';
 
 // ---------- 两边都有 ----------
@@ -310,6 +311,10 @@ export interface PageServices {
 
 export type PageContext = Context & PageServices;
 
+// 画布页面里的组件：这一页只跑开它的组件包里的一个入口。slot 的 el 是整页的根元素(透明底，铺满页面)，prefer 不起作用；
+// 没有 panel、overlay，也没有别的组件在面板页面里提供的服务；和自己的主进程部分经 ctx.bus 的「组件 id/…」频道往来
+export type CanvasContext = Context & Pick<PageServices, 'id' | 'config' | 'storage' | 'bus' | 'log' | 'relay' | 'slot' | 'i18n'>;
+
 // ---------- 主进程组件 ----------
 
 // 应用信息和对应用的操作
@@ -372,9 +377,9 @@ export interface PanelFrame {
   height: number;
 }
 
-// 显示方开着的一块面板的页面
+// 组件开着的一页(显示方开的面板页面，或组件自己的画布页面)
 export interface PanelFeed {
-  readonly id: string;                          // 面板 id
+  readonly id: string;                          // 面板 id；画布页面的是「组件 id/入口路径」
   readonly width: number;                       // 纹理像素(窗口方式下是页面像素)；宿主告诉之前是 0
   readonly height: number;
   readonly state: PanelPageState;
@@ -385,8 +390,32 @@ export interface PanelFeed {
   release(seq: number): void;                   // 这一帧用完了
   input(e: PanelInput): void;                   // 指点事件
   setPainting(on: boolean): void;               // 停画 / 恢复(恢复时宿主让页面重画一帧)；窗口方式下是隐藏 / 显示窗口
-  setFrameRate(fps: number): void;              // 不超过面板清单里的帧率上限
+  setFrameRate(fps: number): void;              // 不超过这一页的帧率上限(面板清单里的，或开画布页面时给的)
   close(): void;                                // 关掉页面
+}
+
+// 画布页面的宽高(CSS 像素，64–4096 的整数)、纹理倍数、帧率上限(1–60 的整数)；纹理像素(宽 × 高 × scale²)不超过 4 194 304
+export interface CanvasOptions {
+  width: number;
+  height: number;
+  scale: PanelScale;
+  fps: number;
+}
+
+// 组件自己开着的一张画布页面：成员同 PanelFeed，另能改页面的宽高
+export interface CanvasFeed extends PanelFeed {
+  // 改页面的宽高(CSS 像素，要求同 CanvasOptions)：宽高和现在的不一样时纹理像素跟着变，onSize 得到新的；
+  // 和现在的一样时什么都不做，onSize 不触发；不合格的不改，运行日志里有一行警告
+  resize(width: number, height: number): void;
+}
+
+// 画布页面(ctx.canvas)：主进程组件开一张自己的离屏页面，页面里跑本组件包里 entry 这个入口(包内的相对路径，各段用「/」分开、
+// 不写「.」段；ES 模块，默认导出 Cordis 插件，apply 拿到 CanvasContext)，画出的帧只交给本组件。入口不写在清单里。
+// 同一个入口只有一页，再开一次接回原页面(宽高、帧率照这一次给的；纹理倍数不同时页面重建)；一个组件最多同时有 2 页。
+// options 不合格、包里没有这个入口、页面数到了上限时页面状态是 failed(detail 是原因)。
+// 页面的设置变了时页面重新加载；组件停用时自动放开，页面由宿主留一段时间
+export interface CanvasHostService {
+  open(entry: string, options: CanvasOptions): CanvasFeed;
 }
 
 // 面板目录和面板页面(ctx.panels)
@@ -401,6 +430,7 @@ export interface PanelsHostService {
 
 export interface MainServices {
   panels: PanelsHostService;
+  canvas: CanvasHostService;
   relay: RelayService;
   app: AppService;
   usage: UsageService;                          // 组件提供，见上

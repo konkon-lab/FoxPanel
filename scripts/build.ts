@@ -1,7 +1,8 @@
 // 构建到 dist/：
 // 主进程、组件进程(ESM)、yarn-host 和两个 preload(CJS，沙箱仅支持 CJS；preload.cjs 给主窗口，preload-page.cjs 给面板页面、媒体页面和画布页面)用 esbuild；主窗口(Vue)用 Vite；
 // 面板宿主页、媒体页面和画布宿主页(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
-// 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/media.ts 打成 media.js、src/panel.ts 打成 panel.js、src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
+// 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/media.ts 打成 media.js、src/panel.ts 打成 panel.js、src/canvas.ts 打成 canvas.js、
+// src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
 // src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制，package.json 换成 npm 包用的那一份(scripts/pack-component.ts 的 packageOf)；
 // 预装的组合包 components/<包文件夹>(根目录有 pack.json) → dist/packs/<包文件夹>/：pack.json 列的每个子文件夹按上面的打法打到同名的子文件夹，
 // 根目录的文件原样复制，别的文件夹(各组件共用的源码，已经打进各入口)不带，package.json 是组合包的那一份(packPackageOf)；
@@ -110,6 +111,8 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
     has('media') && buildPageCode(entry('media'), dest, 'media', PANEL_SHARED),
     // 面板的根组件
     has('panel') && buildPageCode(entry('panel'), dest, 'panel', PANEL_SHARED),
+    // 画布页面里的那份代码(主进程代码用 ctx.canvas.open('canvas.js', …) 开)
+    has('canvas') && buildPageCode(entry('canvas'), dest, 'canvas', PANEL_SHARED),
     has('window') && buildPageCode(entry('window'), dest, 'window', WINDOW_SHARED),
     has('main') && bundle({ ...componentCode, entryPoints: [entry('main')], outfile: path.join(dest, 'main.js'), external: HOST_SHARED, banner }),
     // 主进程代码用的工作线程
