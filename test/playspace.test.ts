@@ -1,10 +1,13 @@
-// 游玩空间组件(components/playspace)：换算、拖动、高度切换。不加载 openvr_api.dll。
+// 游玩空间组件(components/playspace)：换算、拖动、高度切换和还原、对假 SteamVR 的调用。不加载 openvr_api.dll。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyPoint, IDENTITY, mul, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import { applyPoint, IDENTITY, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import type { Handle, SpaceVr } from '../components/playspace/src/api.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
+import { Room, type Frame } from '../components/playspace/src/room.ts';
 import { canSave, inReach, sameOrigin, shift, turnAbout, wallsAt, type Quad } from '../components/playspace/src/space.ts';
+import { ROLE_LEFT } from '../components/playspace/src/vr.ts';
 
 const DEG = Math.PI / 180;
 
@@ -21,6 +24,84 @@ const WALLS: Quad[] = [
   [[-1, 0, -1], [-1, 2.5, -1], [1, 2.5, -1], [1, 0, -1]],
   [[1, 0, -1], [1, 2.5, -1], [1, 2.5, 1], [1, 0, 1]],
 ];
+
+// 假的 SteamVR：生效的配置、工作副本、预览；改配置、断开的调用按次序记在 calls 里
+class FakeSpace implements SpaceVr {
+  calls: string[] = [];
+  live: { origin: Mat34 | null; walls: Quad[] } = { origin: ORIGIN, walls: WALLS };   // 生效的配置
+  work: { origin: Mat34 | null; walls: Quad[] } = { origin: null, walls: [] };        // 工作副本
+  preview = false;
+  commits = true;                                  // 提交成不成功
+  universe = 7n;
+  queue: number[] = [];                            // 待取的事件
+  devices = new Map<number, Mat34>();              // 有姿态的设备：序号 → 原始空间里的姿态
+  down = new Set<string>();                        // 按着的键：「动作 输入源」
+  broken = '';                                     // 不是空串时取姿态抛出这个错误
+  noInput = false;                                 // 取句柄时抛出
+  private readonly handles: string[] = [];
+
+  shutdown(): void { this.calls.push('shutdown'); }
+  poses(): (index: number) => { valid: boolean; mat: Mat34 } {
+    if (this.broken) throw new Error(this.broken);
+    return index => ({ valid: this.devices.has(index), mat: this.devices.get(index) ?? IDENTITY });
+  }
+  roleIndex(role: number): number { return role === ROLE_LEFT ? 1 : 2; }
+  universeId(): bigint { return this.universe; }
+  events(): number[] { return this.queue.splice(0); }
+  handle(_kind: string, name: string): Handle {
+    if (this.noInput) throw new Error('no input');
+    return this.handles.push(name) - 1;
+  }
+  activate(): void { /* 动作集一直是最新的 */ }
+  button(action: Handle, device: Handle): boolean {
+    return this.down.has(`${this.handles[Number(action)]} ${this.handles[Number(device)]}`);
+  }
+  revert(): void {
+    this.calls.push('revert');
+    this.work = { ...this.live };
+  }
+  standing(): Mat34 | null { return this.work.origin; }
+  bounds(): Quad[] { return this.work.walls; }
+  setStanding(m: Mat34): void {
+    this.calls.push('setStanding');
+    this.work = { ...this.work, origin: m };
+  }
+  setBounds(quads: readonly Quad[]): void {
+    this.calls.push('setBounds');
+    this.work = { ...this.work, walls: [...quads] };
+  }
+  showPreview(): void {
+    this.calls.push('show');
+    this.preview = true;
+  }
+  hidePreview(): void {
+    this.calls.push('hide');
+    this.preview = false;
+  }
+  commit(): boolean {
+    this.calls.push('commit');
+    if (this.commits) this.live = { ...this.work };
+    return this.commits;
+  }
+  // 取走到这时为止的调用
+  taken(): string[] { return this.calls.splice(0); }
+  get origin(): Mat34 {
+    assert.ok(this.work.origin);
+    return this.work.origin;
+  }
+}
+
+const frame = (over: Partial<Frame> = {}): Frame => ({ heightPressed: false, resetPressed: false, ...over });
+
+// 一个已经连上假 SteamVR 的 Room
+function rig(setup: (vr: FakeSpace) => void = () => undefined, options = { height: 0.5 }) {
+  const vr = new FakeSpace();
+  setup(vr);
+  const logs: string[] = [];
+  const room = new Room({ log: (text, level) => { logs.push(level ? `${level}: ${text}` : text); } }, options);
+  const attached = room.attach(vr);
+  return { vr, room, logs, attached };
+}
 
 // 原始空间里的一面面墙
 const rawWalls = (origin: Mat34, walls: readonly Quad[]): number[] => walls.flatMap(q => q.flatMap(c => applyPoint(origin, c)));
@@ -98,4 +179,93 @@ test('拖动：一帧里有一只手挪了超过 0.5 米时不动', () => {
 test('高度切换：视角升高等于世界下降', () => {
   near(rise(0.5), shift([0, -0.5, 0]));
   near(rise(-0.3), shift([0, 0.3, 0]));
+});
+
+// ---------- Room ----------
+
+test('连上：撤销工作副本后读起点；读不到原点时不接管', () => {
+  const { vr, attached } = rig();
+  assert.equal(attached, true);
+  assert.deepEqual(vr.taken(), ['revert']);
+  const none = rig(v => { v.live = { origin: null, walls: [] }; });
+  assert.equal(none.attached, false);
+  none.room.detach(true);
+  assert.deepEqual(none.vr.taken(), ['revert']);
+});
+
+test('挪动：起点没有安全边界时不设边界', () => {
+  const { vr, room } = rig(v => { v.live = { origin: ORIGIN, walls: [] }; });
+  vr.taken();
+  room.frame(frame({ heightPressed: true }));
+  assert.deepEqual(vr.taken(), ['setStanding', 'show']);
+});
+
+test('高度切换：开着时世界降低设置的高度，再按一次回去；还原时关掉', () => {
+  const { vr, room } = rig(undefined, { height: 0.8 });
+  room.frame(frame({ heightPressed: true }));
+  near(position(vr.origin), [1, -0.6, -2]);
+  assert.equal(vr.preview, true);
+  room.frame(frame({ heightPressed: true }));
+  assert.equal(vr.origin, ORIGIN);
+  assert.equal(vr.preview, false);
+  room.frame(frame({ heightPressed: true }));
+  vr.taken();
+  room.frame(frame({ resetPressed: true }));
+  assert.deepEqual(vr.taken(), ['revert', 'hide']);
+  assert.equal(vr.origin, ORIGIN);
+  // 还原时高度切换关掉：再按是升高
+  room.frame(frame({ heightPressed: true }));
+  near(position(vr.origin), [1, -0.6, -2]);
+});
+
+test('断开：挪过且要保留时写进配置，否则撤销；都关掉预览', () => {
+  const moved = (keep: boolean): ReturnType<typeof rig> => {
+    const r = rig();
+    r.room.frame(frame({ heightPressed: true }));
+    r.vr.taken();
+    r.room.detach(keep);
+    return r;
+  };
+  const kept = moved(true);
+  assert.deepEqual(kept.vr.taken(), ['setStanding', 'setBounds', 'commit', 'hide']);
+  near(kept.vr.live.origin ?? [], mul(shift([0, -0.5, 0]), ORIGIN));
+  near(rawWalls(kept.vr.live.origin ?? IDENTITY, kept.vr.live.walls), rawWalls(ORIGIN, WALLS));
+
+  const dropped = moved(false);
+  assert.deepEqual(dropped.vr.taken(), ['revert', 'hide']);
+  assert.equal(dropped.vr.live.origin, ORIGIN);
+
+  const untouched = rig();
+  untouched.vr.taken();
+  untouched.room.detach(true);
+  assert.deepEqual(untouched.vr.taken(), ['revert', 'hide']);
+
+  // 写不进去：撤销并记警告
+  const refused = rig(v => { v.commits = false; });
+  refused.room.frame(frame({ heightPressed: true }));
+  refused.vr.taken();
+  refused.room.detach(true);
+  assert.deepEqual(refused.vr.taken(), ['setStanding', 'setBounds', 'commit', 'revert', 'hide']);
+  assert.deepEqual(refused.logs, ['warn: play space offset could not be saved']);
+});
+
+test('断开：要保留但超过 100 米时撤销并记警告', () => {
+  const { vr, room, logs } = rig(undefined, { height: 101 });
+  room.frame(frame({ heightPressed: true }));
+  assert.equal(vr.preview, true);
+  vr.taken();
+  room.detach(true);
+  assert.deepEqual(vr.taken(), ['revert', 'hide']);
+  assert.equal(vr.live.origin, ORIGIN);
+  assert.deepEqual(logs, ['warn: play space offset is beyond 100 m, not saved']);
+});
+
+test('SteamVR 退出后：不再调它，按键不起作用', () => {
+  const { vr, room } = rig();
+  room.frame(frame({ heightPressed: true }));
+  vr.taken();
+  room.drop();
+  room.frame(frame({ heightPressed: true, resetPressed: true }));
+  room.detach(true);
+  assert.deepEqual(vr.taken(), []);
 });
