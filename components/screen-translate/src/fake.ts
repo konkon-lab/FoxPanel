@@ -1,15 +1,17 @@
-// 不碰原生库的 SnapVr：每一次调用都记下来，悬浮窗口的状态放在内存里；
-// 头部和手部姿态、按键、视锥及出错的方法由外部指定。
+// 不碰原生库的 SnapVr、SnapGpu 和连接方式：每一次调用都记下来，悬浮窗口、纹理、眼睛图像的状态放在内存里；
+// 头部和手部姿态、按键、视锥、眼睛图像及出错的方法由外部指定。
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
+import type { Box } from '../../_shared/d3d/device.ts';
 import type { Button, Handle, Pose } from '../../_shared/openvr/base.ts';
 import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
 import { IDENTITY, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { EYE_LEFT, EYE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';
-import type { SnapVr } from './api.ts';
+import type { ConnectOptions, EyeImage, SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
 
-// 一次调用：方法名、参数
+// 一次调用：哪个对象、方法名、参数
 export interface SnapCall {
+  on: 'vr' | 'gpu';
   name: string;
   args: readonly unknown[];
 }
@@ -17,9 +19,11 @@ export interface SnapCall {
 // 调用记录，和按方法名设的出错
 class Recorder<T> {
   readonly calls: SnapCall[];
+  private readonly on: SnapCall['on'];
   private readonly failures = new Map<string, string>();
 
-  constructor(calls: SnapCall[]) {
+  constructor(on: SnapCall['on'], calls: SnapCall[]) {
+    this.on = on;
     this.calls = calls;
   }
 
@@ -31,12 +35,12 @@ class Recorder<T> {
 
   // 方法 name 各次调用的参数，按次序
   args(name: keyof T & string): (readonly unknown[])[] {
-    return this.calls.filter(c => c.name === name).map(c => c.args);
+    return this.calls.filter(c => c.on === this.on && c.name === name).map(c => c.args);
   }
 
   // 记录一次调用；该方法被设为出错时抛出异常
   protected note(name: keyof T & string, ...args: unknown[]): void {
-    this.calls.push({ name, args });
+    this.calls.push({ on: this.on, name, args });
     const message = this.failures.get(name);
     if (message !== undefined) throw new Error(message);
   }
@@ -44,6 +48,7 @@ class Recorder<T> {
 
 const NO_DEVICE = 0xffffffff;   // k_unTrackedDeviceIndexInvalid：这只手没有设备
 const DEFAULT_METERS = 1;       // 悬浮窗口没设过宽度时的宽度(米)
+const RGBA_BYTES = 4;           // 一个像素的字节数
 const GRIP_KEY = 900;           // 握把这个按键的句柄
 
 // 一个悬浮窗口的状态
@@ -90,9 +95,9 @@ export class FakeSnapVr extends Recorder<SnapVr> implements SnapVr {
   private readonly bound = new Map<string, Handle | null>();   // 「动作名 输入源名」→ 绑定该动作的按键；不存在的为 GRIP_KEY
   private queue: number[] = [];                           // 待取的事件类型
 
-  // calls：调用记到哪里
+  // calls：调用记到哪里；和 FakeSnapGpu 给同一个数组时两边的调用按发生的次序排在一起
   constructor(calls: SnapCall[] = []) {
-    super(calls);
+    super('vr', calls);
   }
 
   // ---------- 外部指定的输入 ----------
@@ -297,5 +302,206 @@ export class FakeSnapVr extends Recorder<SnapVr> implements SnapVr {
     o.visible = false;
     o.destroyed = true;
     this.live.delete(o.handle);
+  }
+}
+
+// 假的显卡设备丢了时抛出的错误
+export class FakeLost extends Error {}
+
+// 获取的一张眼睛图像：所属眼睛、由其发起的各次读回区域、是否已释放
+export interface FakeEyeImage {
+  eye: Eye;
+  reads: Box[];
+  closed: boolean;
+}
+
+// 一次读回的令牌
+interface FakeRead {
+  image: FakeEyeImage;
+  bitmap: Bitmap;
+}
+
+// SnapGpu 的对象：进度查询、常驻纹理、打开的共享纹理
+export type FakeSnapObject =
+  | { kind: 'query'; id: number; released: boolean }
+  | { kind: 'texture'; id: number; released: boolean; width: number; height: number; frames: bigint[] }   // frames：复制进来的各帧的句柄，按次序
+  | { kind: 'source'; id: number; released: boolean; handle: bigint };
+
+// 测试里的眼睛图像：width × height，像素 (x, y) 的红是 x 的低 8 位、绿是 y 的低 8 位、蓝是 0、不透明
+export function testImage(width: number, height: number): Bitmap {
+  const rgba = new Uint8Array(width * height * RGBA_BYTES);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) rgba.set([x & 0xff, y & 0xff, 0, 0xff], (y * width + x) * RGBA_BYTES);
+  }
+  return { width, height, rgba };
+}
+
+export class FakeSnapGpu extends Recorder<SnapGpu> implements SnapGpu {
+  eye: Bitmap = testImage(200, 200);       // 两只眼睛的图像
+  unready = 0;                             // 此后若干次 openEye 不返回图像
+  busy = false;                            // 为真时提交了的复制和读回一直没完成
+  isLost = false;                          // 为真时模拟设备丢失：获取图像、创建对象、复制、读回、查询进度均抛出 FakeLost
+  disposed = false;
+  readonly images: FakeEyeImage[] = [];    // 获取过的全部眼睛图像(含已释放的)，按获取顺序
+  readonly objects: FakeSnapObject[] = []; // 创建过的全部对象(含已释放的)，按创建顺序
+  readonly closed: bigint[] = [];          // 关掉的共享纹理句柄，按次序
+
+  constructor(calls: SnapCall[] = []) {
+    super('gpu', calls);
+  }
+
+  // 尚未释放的对象
+  live(): FakeSnapObject[] {
+    return this.objects.filter(o => !o.released);
+  }
+
+  // ---------- 眼睛的图像 ----------
+
+  openEye(eye: Eye): EyeImage | null {
+    this.note('openEye', eye);
+    this.working();
+    if (this.unready > 0) {
+      this.unready--;
+      return null;
+    }
+    const source = this.eye;
+    const image: FakeEyeImage = { eye, reads: [], closed: false };
+    this.images.push(image);
+    return {
+      width: source.width,
+      height: source.height,
+      begin: (box: Box): unknown => {
+        this.working();
+        if (image.closed) throw new Error('眼睛图像已释放');
+        const { left, top, right, bottom } = box;
+        const inside = [left, top, right, bottom].every(Number.isInteger) && left >= 0 && top >= 0 && right > left && bottom > top && right <= source.width && bottom <= source.height;
+        if (!inside) throw new Error(`区域 ${left},${top}–${right},${bottom} 不在 ${source.width}×${source.height} 的纹理里`);
+        image.reads.push(box);
+        const width = right - left;
+        const rgba = new Uint8Array(width * (bottom - top) * RGBA_BYTES);
+        for (let y = top; y < bottom; y++) {
+          rgba.set(source.rgba.subarray((y * source.width + left) * RGBA_BYTES, (y * source.width + right) * RGBA_BYTES), (y - top) * width * RGBA_BYTES);
+        }
+        const read: FakeRead = { image, bitmap: { width, height: bottom - top, rgba } };
+        return read;
+      },
+      close: (): void => {
+        if (image.closed) throw new Error('眼睛图像被重复释放');
+        image.closed = true;
+      },
+    };
+  }
+
+  poll(token: unknown): Bitmap | null {
+    this.note('poll', token);
+    this.working();
+    const read = token as FakeRead;
+    if (read.image.closed) throw new Error('眼睛图像已释放');
+    return this.busy ? null : read.bitmap;
+  }
+
+  lost(error: unknown): boolean {
+    return error instanceof FakeLost;
+  }
+
+  // ---------- 页面的帧 ----------
+
+  createQuery(): unknown {
+    this.note('createQuery');
+    this.working();
+    return this.add({ kind: 'query', id: this.objects.length + 1, released: false });
+  }
+
+  createTexture(width: number, height: number): unknown {
+    this.note('createTexture', width, height);
+    this.working();
+    return this.add({ kind: 'texture', id: this.objects.length + 1, released: false, width, height, frames: [] });
+  }
+
+  beginCopy(handle: bigint, dst: unknown, query: unknown): unknown {
+    this.note('beginCopy', handle, dst, query);
+    this.working();
+    if (this.closed.includes(handle)) throw new Error(`共享纹理句柄 ${handle} 已经关掉`);
+    const texture = this.own(dst);
+    if (texture?.kind !== 'texture' || texture.released) throw new Error('复制的目标不是可用的纹理');
+    const q = this.own(query);
+    if (q?.kind !== 'query' || q.released) throw new Error('复制用的不是可用的查询');
+    texture.frames.push(handle);
+    return this.add({ kind: 'source', id: this.objects.length + 1, released: false, handle });
+  }
+
+  done(query: unknown): boolean {
+    this.note('done', query);
+    this.working();
+    return !this.busy;
+  }
+
+  release(obj: unknown): void {
+    this.note('release', obj);
+    if (obj === null || obj === undefined) return;
+    const o = this.own(obj);
+    if (!o) throw new Error('释放的对象不是由本设备创建的');
+    if (o.released) throw new Error(`${o.kind} ${o.id} 被重复释放`);
+    o.released = true;
+  }
+
+  closeHandle(handle: bigint): void {
+    this.note('closeHandle', handle);
+    this.closed.push(handle);
+  }
+
+  dispose(): void {
+    this.note('dispose');
+    this.alive();
+    this.disposed = true;
+  }
+
+  private add(o: FakeSnapObject): FakeSnapObject {
+    this.objects.push(o);
+    return o;
+  }
+
+  // obj 是这里建的对象时取出它
+  private own(obj: unknown): FakeSnapObject | undefined {
+    return this.objects.find(o => o === obj);
+  }
+
+  // 设备释放后再次使用时抛出异常
+  private alive(): void {
+    if (this.disposed) throw new Error('设备已释放');
+  }
+
+  // 获取图像、创建对象、复制、读回、查询进度：设备释放后抛出异常，设备丢失时抛出 FakeLost
+  private working(): void {
+    this.alive();
+    if (this.isLost) throw new FakeLost('显卡设备丢了');
+  }
+}
+
+// 假的连接方式：每次连接各建一个 FakeSnapVr 和 FakeSnapGpu，调用记在同一个数组里
+export class FakeSnapBackend implements SnapBackend {
+  up = true;                                // SteamVR 在不在运行
+  probes = 0;                               // running 的调用次数
+  connectError: string | null = null;       // 连接时抛出的错误
+  hz = 90;                                  // 新连接的头显刷新率(Hz)
+  // 每次连接时对新建的假对象多做的设置
+  prepare: (vr: FakeSnapVr, gpu: FakeSnapGpu) => void = () => {};
+  readonly calls: SnapCall[] = [];          // 各次连接的调用，按发生的次序
+  readonly options: ConnectOptions[] = [];  // 各次连接的选项(含连接失败的)
+  readonly links: { vr: FakeSnapVr; gpu: FakeSnapGpu }[] = [];   // 连上的各次连接
+
+  running(): boolean {
+    this.probes++;
+    return this.up;
+  }
+
+  connect(options: ConnectOptions): SnapLink {
+    this.options.push(options);
+    if (this.connectError !== null) throw new Error(this.connectError);
+    const link = { vr: new FakeSnapVr(this.calls), gpu: new FakeSnapGpu(this.calls) };
+    link.vr.hz = this.hz;
+    this.prepare(link.vr, link.gpu);
+    this.links.push(link);
+    return link;
   }
 }
