@@ -211,6 +211,9 @@
 | `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；用生效的那一家(`activeTranslator`)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签 → 语言的英文名(`englishName`)，两家翻译服务的请求里用 |
 | `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务用 |
+| `used.ts` | 登记的远程服务现在有没有人用(登记生效着、有开着的组件清单里写了这个服务名) |
+| `abortable.ts` | 等一件事的结果，信号先中止时不再等 |
+| `int-setting.ts` | 设置里整数的收窄(线程数) |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
