@@ -1,20 +1,23 @@
 // 本地的合成服务(主进程部分)：登记成远程服务 synthesizer，由语音合成组件选用；模型经原生库 vendor/tts/qwen.dll 跑在显卡上。
 // 合成时由说话模型依据音色的参考音频发声，因此每句均为同一人声。
+// 同时负责模型文件的下载和删除，状态经总线发给主窗口。
 
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MainContext, StatusItem, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
+import { downloadFault } from '../../_shared/download-fault.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
-import { errorText } from '../../_shared/util.ts';
+import { errorText, isObject } from '../../_shared/util.ts';
+import { GET, MODELS, STATE } from './channels.ts';
 import type { LoadModel, Timbre } from './engine.ts';
 import { windowsGpu, type Gpu } from './gpu.ts';
 import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
-import { Stage, type Speaker } from './stage.ts';
-import { SIZES, type Pack, type Size } from './state.ts';
+import { LowMemory, Stage, type Speaker } from './stage.ts';
+import { isPack, PACKS, SIZES, type LocalState, type MemoryFault, type Pack, type Size } from './state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
 import { Voices } from './voices.ts';
 import { audible, concat, fromWav, toWav } from './wav.ts';
@@ -62,6 +65,12 @@ export function folderSetting(raw: unknown, data: string): string {
   return chosen;
 }
 
+// 加载出错的原因 → 状态里的写法
+export function memoryFault(e: Error | null): MemoryFault | null {
+  if (!e) return null;
+  return e instanceof LowMemory ? { kind: 'memory', free: e.free, need: e.need } : { kind: 'other', text: e.message };
+}
+
 // 合成一段；无声时更换随机种子重试一次，仍无声则报错
 async function speakPiece(speaker: Speaker, text: string, language: Language, voice: Timbre): Promise<Float32Array> {
   for (let i = 0; i < 2; i++) {
@@ -98,7 +107,9 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       };
 
       const changed = (): void => {
-        if (!closed) ctx.status.set(status());
+        if (closed) return;
+        ctx.bus.send(STATE, state());
+        ctx.status.set(status());
       };
       // 出错时记录一行日志；组件停用导致的中断不计为错误
       const failed = (what: string, e: unknown): void => {
@@ -126,8 +137,17 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         },
       });
 
-      // 状态栏项：服务被使用时显示模型是否已加载
+      const state = (): LocalState => ({
+        size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
+        loading: stage.state.loading, engineFault: memoryFault(stage.state.error), engineFaultPack: stage.state.failed,
+      });
+
+      // 状态栏项：下载进度；服务被使用时显示模型是否已加载
       const status = (): StatusItem | null => {
+        if (library.downloading) {
+          const { total, have } = library.progress(library.downloading);
+          return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
+        }
         if (!isUsed(ctx, serving, SERVICE)) return null;
         if (stage.state.loading) return { led: 'wait', label: STATUS_LABEL };
         return { led: stage.state.pack === 'speak' ? 'ok' : 'idle', label: STATUS_LABEL };
@@ -153,11 +173,26 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       };
       const serving = serveSynthesizer(ctx, synthesize);
 
-      // 服务被使用且说话模型下载完整时预先加载，避免首句等待；无法加载的原因见日志
+      // 服务被使用且说话模型下载完整时预先加载，避免首句等待；无法加载的原因见状态和日志
       const prepare = (): void => {
         if (!isUsed(ctx, serving, SERVICE) || !library.ready('speak')) return;
         stage.run('speak', async speaker => { await timbreOf(speaker, voice()); }).catch((e: unknown) => failed('cannot load the model', e));
       };
+
+      const onModels = async (v: unknown): Promise<void> => {
+        if (!isObject(v)) return;
+        const { action, pack } = v;
+        if (action === 'cancel') library.cancel();
+        if (!isPack(pack)) return;
+        if (action === 'download' && await library.download(pack)) prepare();
+        if (action === 'remove') await stage.vacate(pack, () => library.remove(pack));
+      };
+
+      const tell = (what: string, run: () => void | Promise<void>): void => {
+        Promise.resolve().then(run).catch((e: unknown) => failed(`${what} failed`, e));
+      };
+      ctx.bus.on(GET, changed);
+      ctx.bus.on(MODELS, v => tell('models', () => onModels(v)));
 
       // 服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)
       followUsed(ctx, serving, SERVICE, used => {
@@ -166,10 +201,17 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         changed();
       });
       changed();
-      // 模型释放后卸载才完成：重新加载时宿主在此之后加载新实例
+      // 继续下载上次卸载时未完成的模型组
+      tell('starting', async () => {
+        if (await library.resume()) prepare();
+      });
+      // 下载结束且模型释放后卸载才完成：重新加载时宿主在此之后加载新实例
       ctx.effect(() => async () => {
         closed = true;
-        await stage.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error'));
+        await Promise.all([
+          library.close(),
+          stage.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error')),
+        ]);
       });
     },
   };

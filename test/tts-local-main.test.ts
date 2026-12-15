@@ -1,14 +1,16 @@
-// 本地的合成服务的主进程部分：登记、合成、提前加载、停用。引擎、显卡都用假的；音色使用组件自带的预置音色。
+// 本地的合成服务的主进程部分：登记、合成、提前加载、模型文件、停用。引擎、显卡、下载都用假的；音色使用组件自带的预置音色。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
+import { GET, MODELS, STATE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
-import { folderSetting, idleSetting, localSynthesizer, sizeSetting } from '../components/tts-local/src/main.ts';
+import { folderSetting, idleSetting, localSynthesizer, memoryFault, sizeSetting } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
-import type { Pack } from '../components/tts-local/src/state.ts';
+import { LowMemory } from '../components/tts-local/src/stage.ts';
+import { readState, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
@@ -43,7 +45,7 @@ interface Options {
 
 const NEVER = new AbortController().signal;
 
-// 组件的主进程部分运行在模拟上下文上，等待其开始跟踪服务是否被使用；记录已加载的模型、合成的语句、提取的音色和日志
+// 组件的主进程部分运行在模拟上下文上，等待其开始跟踪服务是否被使用；记录已加载的模型、合成的语句、提取的音色、总线消息和日志
 async function mount(t: TestContext, o: Options = {}) {
   const dir = o.dir ?? tempDir(t);
   const models = path.join(dir, 'tts-local', 'models');
@@ -52,7 +54,9 @@ async function mount(t: TestContext, o: Options = {}) {
     for (const f of packsOf(sizeSetting(o.config?.['size']))[pack]) placeholder(models, f.name, f.bytes);
   }
   const disposers: (() => unknown)[] = [];
+  const handlers = new Map<string, (data?: unknown) => void>();
   const watchers: { serving: ((on: boolean) => void)[]; app: (() => void)[] } = { serving: [], app: [] };
+  const stored = new Map<string, unknown>();
   const components = [{ active: o.used !== false, manifest: { uses: ['synthesizer'] } }];
   const serving = {
     active: o.active === true,
@@ -67,9 +71,12 @@ async function mount(t: TestContext, o: Options = {}) {
     closes: [] as string[],
     lines: [] as Line[],
     timbres: [] as string[],
+    sent: [] as [string, unknown][],
     logs: [] as string[],
     status: undefined as { led: string; value?: string } | null | undefined,
+    asked: 0,                            // 请求过几次下载
     synth: async (text: unknown): Promise<SynthesizedAudio> => await (synthesize(TTS, text) as Promise<SynthesizedAudio>),
+    tell: (channel: string, data?: unknown): void => { (handlers.get(channel) ?? assert.fail(`没人听 ${channel}`))(data); },
     activate(on: boolean): void {
       serving.active = on;
       for (const fn of watchers.serving) fn(on);
@@ -77,6 +84,13 @@ async function mount(t: TestContext, o: Options = {}) {
     use(on: boolean): void {
       components[0] = { active: on, manifest: { uses: ['synthesizer'] } };
       for (const fn of watchers.app) fn();
+    },
+    // 最近发布的状态；经总线复制和界面侧收窄后内容不变
+    state(): LocalState {
+      const last = m.sent.findLast(([c]) => c === STATE)?.[1];
+      const read = readState(structuredClone(last)) ?? assert.fail('没发过状态');
+      assert.deepEqual(read, last);
+      return read;
     },
     said: (): Line[] => m.lines.filter(l => l.seed !== 1),   // 热身之外说过的话
     // 像宿主那样卸载：等清理做完
@@ -88,6 +102,15 @@ async function mount(t: TestContext, o: Options = {}) {
     dataDir: dir,
     appDir: APP_DIR,
     log: (text: string, level = 'info') => { m.logs.push(level === 'info' ? text.replace(/in [\d.]+s$/, 'in Ns') : `${level} ${text}`); },
+    bus: {
+      send: (channel: string, data?: unknown) => { m.sent.push([channel, data]); },
+      on: (channel: string, fn: (data?: unknown) => void) => { handlers.set(channel, fn); return () => undefined; },
+    },
+    storage: {
+      get: async (key: string) => stored.get(key) ?? null,
+      set: async (key: string, value: unknown) => { stored.set(key, value); },
+      delete: async (key: string) => { stored.delete(key); },
+    },
     status: { set: (item: typeof m.status) => { m.status = item; } },
     app: { info: { locale: 'zh-Hans', components }, watch: (fn: () => void) => { watchers.app.push(fn); return () => undefined; } },
     relay: {
@@ -121,12 +144,16 @@ async function mount(t: TestContext, o: Options = {}) {
       };
     },
     gpu: () => ({ yield: () => true, memory: () => ({ total: 16 * GB, used: (o.vram ?? 4) * GB }) }),
-    fetch: () => assert.fail('这里不下载'),
+    fetch: async () => {
+      m.asked++;
+      return new Response(null, { status: 503 });
+    },
     space: async () => 100 * GB,
     presets: PRESETS,
     deadline: o.deadline ?? (() => NEVER),
   }).apply(ctx as unknown as MainContext);
   await until(() => watchers.app.length > 0);
+  m.tell(GET);
   return m;
 }
 
@@ -164,14 +191,15 @@ test('合成：长文本分段合成后拼接；设置中指定语言时统一�
   await assert.rejects(m.synth('Hallo'), /no sound was produced/);
 });
 
-test('合成：太长的、没有能读的、模型没下载时失败，不加载模型；显存不够时失败', async t => {
+test('合成：太长的、没有能读的、模型没下载时失败，不加载模型；显存不够时失败，原因在状态里', async t => {
   const m = await mount(t, { have: [] });
   await assert.rejects(m.synth('字'.repeat(501)), /at most 500/);
   await assert.rejects(m.synth('😆…'), /nothing to read/);
   await assert.rejects(m.synth('你好'), /the speak models are not downloaded/);
-  assert.deepEqual(m.loads, []);
+  assert.deepEqual([m.loads, m.state().engineFault], [[], null]);
   const full = await mount(t, { vram: 14 });
   await assert.rejects(full.synth('你好'), /not enough GPU memory/);
+  assert.deepEqual(full.state().engineFault, { kind: 'memory', free: 2 * GB, need: 2.9 * GB + GB / 2 });
   assert.deepEqual(full.loads, []);
 });
 
@@ -203,7 +231,8 @@ test('提前加载：选中了它、并且有开着的组件用合成服务时�
   assert.deepEqual([m.loads, m.status], [[], null]);
   m.use(true);
   await until(() => m.status?.led === 'ok');
-  assert.deepEqual(m.loads, ['base']);
+  assert.deepEqual([m.loads, m.state().loading], [['base'], false]);
+  assert.ok(m.sent.some(([c, s]) => c === STATE && (s as LocalState).loading), '加载的时候状态里写着正在加载');
   // 仍在使用时，其他变化不产生影响
   m.use(true);
   m.activate(true);
@@ -217,6 +246,30 @@ test('提前加载：选中了它、并且有开着的组件用合成服务时�
   const bare = await mount(t, { active: true, have: ['design'] });
   await pause();
   assert.deepEqual([bare.loads, bare.logs], [[], []]);
+});
+
+test('模型文件：下载的进度和失败的原因在状态里，状态栏显示百分比；删除前释放已加载的模型组，其他模型组不受影响', async t => {
+  const m = await mount(t, { have: ['design'] });
+  assert.deepEqual(m.state().packs.map(p => [p.pack, p.ready]), [['speak', false], ['design', true]]);
+  m.tell(MODELS, { action: 'download', pack: 'speak' });
+  await until(() => m.state().downloading === 'speak');
+  assert.match(m.status?.value ?? '', /^\d+%$/);
+  await until(() => m.state().downloading === null);
+  assert.equal(m.state().downloadFault?.kind, 'other');
+  const { asked } = m;
+  assert.ok(asked > 0);
+  for (const bad of [null, { action: 'download' }, { action: 'download', pack: 'x' }, { action: 'x', pack: 'speak' }]) m.tell(MODELS, bad);
+  await pause();
+  assert.equal(m.asked, asked);
+
+  const full = await mount(t);
+  await full.synth('你好');
+  full.tell(MODELS, { action: 'remove', pack: 'design' });
+  await until(() => full.state().packs[1]?.ready === false);
+  assert.deepEqual(full.closes, []);
+  full.tell(MODELS, { action: 'remove', pack: 'speak' });
+  await until(() => full.state().packs[0]?.ready === false);
+  assert.deepEqual([full.closes, fs.readdirSync(full.models)], [['base'], []]);
 });
 
 test('停用：正在进行的合成中止、排队任务取消，均不记为错误；模型释放完毕后清理才完成', async t => {
@@ -233,14 +286,18 @@ test('停用：正在进行的合成中止、排队任务取消，均不记为�
   assert.deepEqual(m.logs.filter(l => l.startsWith('error')), []);
 });
 
-test('设置的收窄：不认识的大小按标准，闲置时间不对时按 10 分钟；模型文件夹未填写时使用数据文件夹，非完整路径时加载失败', async t => {
+test('设置和出错原因的收窄：不认识的大小按标准，闲置时间不对时按 10 分钟；模型文件夹未填写时使用数据文件夹，非完整路径时加载失败', async t => {
   assert.deepEqual(['0.6b', '1.7b', 'x', undefined].map(sizeSetting), ['0.6b', '1.7b', '1.7b', '1.7b']);
   assert.deepEqual([0, 5, 120, 121, -1, '5'].map(idleSetting), [0, 300_000, 7_200_000, 600_000, 600_000, 600_000]);
+  assert.deepEqual([null, new LowMemory(1, 2), new Error('x')].map(memoryFault), [null, { kind: 'memory', free: 1, need: 2 }, { kind: 'other', text: 'x' }]);
   const data = tempDir(t);
   assert.deepEqual([undefined, '  ', ` ${data} `].map(raw => folderSetting(raw, data)), [path.join(data, 'models'), path.join(data, 'models'), data]);
   assert.throws(() => folderSetting('models', data), /the model folder has to be a full path: models/);
   await assert.rejects(mount(t, { config: { folder: 'models' } }), /full path/);
+  const m = await mount(t, { config: { size: '0.6b' } });
+  assert.deepEqual([m.state().size, m.state().packs.map(p => p.ready)], ['0.6b', [true, true]]);
+  assert.deepEqual([readState({ ...m.state(), packs: 3 }), readState({ ...m.state(), size: '3b' }), readState(null)], [null, null, null]);
   // 完整路径的文件夹：模型从那里找
   const elsewhere = await mount(t, { config: { folder: tempDir(t) } });
-  await assert.rejects(elsewhere.synth('你好'), /the speak models are not downloaded/);
+  assert.deepEqual(elsewhere.state().packs.map(p => p.have), [0, 0]);
 });
