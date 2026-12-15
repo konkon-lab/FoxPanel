@@ -43,7 +43,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
 | service | `ime`、`windows-ime`、`steamvr`、`playspace`、`osc`、`usage`、`telemetry` | 输入法和键盘流程、Windows 输入法(外接输入引擎，装上时关着)、显示方(SteamVR 悬浮面板)、游玩空间(用手柄挪动和旋转游玩空间、切换高度，装上时关着，见 [游玩空间](playspace.md))、OSC 收发、用量账本、在线统计(见 [在线统计](telemetry.md)) |
-| output | `chatbox`、`tts`、`asr`、`mt`、`aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`asr-local` | VRChat 聊天框，语音合成、语音输入、翻译，百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的识别服务 |
+| output | `chatbox`、`tts`、`asr`、`mt`、`aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`tts-local`、`asr-local` | VRChat 聊天框，语音合成、语音输入、翻译，百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的合成服务、识别服务 |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
 
 ### 三层
@@ -96,7 +96,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 主进程(dist/main.js)
 ├─ 组件进程(utilityProcess，dist/component-host.js)
 │   ├─ 共用进程：没写 process 的主进程组件都在这一个里
-│   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间，本地的识别服务)
+│   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间，本地的识别服务、合成服务)
 │   └─ 具名进程：清单的 process 写了同一个进程名的组件共用一个
 ├─ yarn 进程(utilityProcess，dist/yarn-host.cjs)：从 npm 装、卸组件时才有
 ├─ 主窗口          fox://host/window/index.html
@@ -214,7 +214,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `keyboard-engine` | `yanuo.windows-ime` | 远程服务：外接输入引擎，同名的提供者里选用的那个生效 | 输入法组件(`uses`，`ctx.relay.use('keyboard-engine')`) |
 | `dictation` | `yanuo.asr` | 远程服务：语音输入，同名的提供者里选用的那个生效；语音输入组件在选中的识别服务接上时才登记 | 输入法组件(`uses`) |
 | `translation` | `yanuo.mt` | 远程服务：翻译，同名的提供者里选用的那个生效；翻译组件在选中的翻译服务接上时才登记 | 输入法组件(`uses`) |
-| `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(`uses`，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
+| `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek`、`yanuo.tts-local` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(`uses`，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
 | `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek`、`yanuo.asr-local` | 远程服务：识别服务，收一帧帧音频(状态里写了不要音频的不收)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(`uses`，`ctx.relay.every('recognizer')`)，只调设置 `provider` 里选中的那一家 |
 | `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家 |
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
@@ -262,10 +262,11 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `component-data/<id>.json` | 组件自己的数据(`ctx.storage`)。SteamVR 组件的面板布局在它的 `layout` 键里 | 核心 |
 | `secrets.json` | 加密的密钥 | 核心 |
 | `rime/` | rime 用户目录 | 输入法组件，见 [输入法](input-method.md) |
+| `tts-local/` | 下载的模型(`models/`)、自己设计的音色(`voices/`)、从参考音频取出的数据(`timbres/`)、已生成但尚未保存的候选音色(`takes/`) | 本地的合成服务，见 [语音](voice.md#本地的合成服务) |
 | `usage.json` | 用量账本 | 用量组件，见 [用量和费用](usage.md) |
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 
-随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`resources/vr`(SteamVR 应用清单、按键绑定、指针贴图)。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
+随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`vendor/tts`(本地合成服务的引擎)、`resources/vr`(SteamVR 应用清单、按键绑定、指针贴图)。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
 
 ## 目录结构
 
@@ -316,7 +317,7 @@ dev/                   开发用的组件：display-desktop(把面板显示成�
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
 resources/             程序图标、SteamVR 的清单和绑定
-vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地识别服务的模型
+vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地识别服务的模型、本地合成服务的引擎
 test/                  单元测试(node:test)
 dist/                  构建产物：main.js、component-host.js、preload.cjs、preload-page.cjs、yarn-host.cjs、
                        host/(宿主页面、lib/ 共享库、window/ 主窗口)、components/<id>/、dev/<名字>/、icons/、
