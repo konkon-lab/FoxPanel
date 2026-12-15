@@ -59,6 +59,8 @@ npm start
 
 源码运行时，预装组件优先使用当前 `dist/components/`、`dist/packs/` 构建产物，数据文件夹里安装的同 id npm 包不覆盖它；开发者模式登记的文件夹仍优先。修改源码后需要完全退出程序再 `npm start`，关到托盘不算退出。
 
+本地的识别服务(「本地识别」)要的模型不在仓库里：`npm run vendor:asr` 下载到 `vendor/asr/`(约 1.32 GB，来自 huggingface.co，连不上时换 hf-mirror.com)。不使用该组件时可不下载，启用时日志会提示缺少文件；执行 `npm run pack` 前须下载。
+
 ## 代码约定
 
 ### 代码

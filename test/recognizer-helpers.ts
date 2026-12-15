@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import type { Caller, MainContext, RecognizerState } from '@konkon-lab/foxpanel-sdk';
 
 export const FRAME_BYTES = 3200;   // 100 毫秒的 16 kHz 单声道 16 位 PCM
+export const APP_DIR = path.join(os.tmpdir(), 'foxpanel-test-app');   // 假上下文里的程序目录(不建出来)
 
 // 语音输入组件发来的调用的调用者
 export const ASR: Caller = { component: 'yanuo.asr', where: 'process' };
@@ -40,6 +43,7 @@ export function mountRecognizer(
     id: 'yanuo.test',
     config,
     exposed,
+    appDir: APP_DIR,
     bus: { send: () => assert.fail('识别服务不碰总线'), on: () => assert.fail('识别服务不碰总线') },
     relay: {
       use: () => assert.fail('识别服务不用别的远程服务'),
