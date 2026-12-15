@@ -30,7 +30,7 @@
 | `components/steamvr/src/openvr.ts` | `OpenVR`：`Vr` 的原生实现，在共用的 `OpenVrBase` 之上加面板空间、手柄模型里的指尖、应用登记。构造函数收五个接口的函数表(`VrTables`)和连接时的选项，`OpenVR.connect()` 传的是原生的函数表；面板空间和 SteamVR 的站立空间、原始空间之间的换算都在这里(见「面板空间」) |
 | `components/steamvr/src/fake.ts` | `FakeVr`、`FakeGpu`：不碰原生库的 `Vr` 和 `Gpu`，每次调用都记下来，姿态、按键、求交结果、哪个方法出错由外面给。测试和模拟模式用它 |
 
-和别的组件共用的原生绑定在 `components/_shared/`：
+和别的组件共用的原生绑定在 `components/_shared/`(游玩空间组件用其中的 `ffi.ts`、`openvr/table.ts`、`openvr/fntables.ts`)：
 
 | 文件 | 内容 |
 |---|---|
