@@ -1,9 +1,11 @@
-// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV、音色和候选的存取、设计音色、合成的调度。
-// 引擎、显卡都用假的，不加载原生库。
+// 本地的合成服务(components/tts-local)：清单、模型表、送去合成的文字、WAV、音色和候选的存取、设计音色、合成的调度。
+// 引擎、显卡、下载都用假的，不加载原生库、不联网。主进程部分的接线在 tts-local-main.test.ts。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readPreinstalled } from '../src/main/components/settings.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
 import { Design } from '../components/tts-local/src/design.ts';
 import { RATE, type Line, type Model, type Timbre } from '../components/tts-local/src/engine.ts';
 import type { Memory } from '../components/tts-local/src/gpu.ts';
@@ -15,8 +17,25 @@ import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
 import { sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
-const DIR = path.resolve(import.meta.dirname, '..', 'components', 'tts-local');
+const ROOT = path.resolve(import.meta.dirname, '..');
+const DIR = path.join(ROOT, 'components', 'tts-local');
 const GB = 1024 ** 3;
+
+test('清单：提供 synthesizer、独立进程、安装后默认停用；设置里能选的值和代码认的一样；在预装列表里', () => {
+  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
+  if (!r.ok) assert.fail(r.errors.join('；'));
+  const m = r.manifest;
+  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main], ['yanuo.tts-local', ['synthesizer'], 'own', false, 'main.js']);
+  assert.deepEqual(m.settings.map(d => d.key), ['size']);
+  const options = (key: string): string[] => {
+    const d = m.settings.find(x => x.key === key);
+    return d?.type === 'select' ? d.options.map(o => o.value) : [];
+  };
+  assert.deepEqual(options('size'), [...SIZES]);
+  assert.ok(readPreinstalled(path.join(ROOT, 'components')).ids.includes(m.id));
+  const pkg = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')) as { dependencies?: unknown };
+  assert.equal(pkg.dependencies, undefined);
+});
 
 test('模型表：每个文件写着字节数和 sha256，文件名互不相同；两组模型都带编解码器；下载源按提交取', () => {
   const all = [CODEC, DESIGNER, ...Object.values(SPEAKERS)];

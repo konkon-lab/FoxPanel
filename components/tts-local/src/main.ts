@@ -1,0 +1,158 @@
+// 本地的合成服务(主进程部分)：登记成远程服务 synthesizer，由语音合成组件选用；模型经原生库 vendor/tts/qwen.dll 跑在显卡上。
+// 合成时由说话模型依据音色的参考音频发声，因此每句均为同一人声。
+
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { MainContext, StatusItem, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
+import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
+import { serveSynthesizer } from '../../_shared/speech.ts';
+import { followUsed, isUsed } from '../../_shared/used.ts';
+import { errorText } from '../../_shared/util.ts';
+import type { LoadModel, Timbre } from './engine.ts';
+import { windowsGpu, type Gpu } from './gpu.ts';
+import { modelsOf, packsOf } from './models.ts';
+import { qwen } from './qwen.ts';
+import { Stage, type Speaker } from './stage.ts';
+import { SIZES, type Pack, type Size } from './state.ts';
+import { clean, framesFor, languageOf, pieces, readable, type Language } from './text.ts';
+import { Voices } from './voices.ts';
+import { audible, concat, fromWav, toWav } from './wav.ts';
+
+const GB = 1024 ** 3;
+const MAX_CHARS = 500;             // 单次合成的最大字数
+const SYNTHESIZE_MS = 40_000;      // 单句从接收到合成完成的时限(毫秒)，排队和加载模型都算在内；比语音合成组件等的时间短
+// 各组模型空闲超过此时长后释放(毫秒)
+const IDLE_MS: Readonly<Record<Pack, number>> = { speak: 10 * 60_000, design: 2 * 60_000 };
+const SERVICE = 'synthesizer';
+const ENGINE = ['vendor', 'tts', 'qwen.dll'];   // 引擎在程序目录里的位置
+
+// 各组模型说最长的一段时用的显存(字节)：按实测峰值留有余量取值
+const MEMORY: Readonly<Record<Pack, Readonly<Record<Size, number>>>> = {
+  speak: { '1.7b': 2.9 * GB, '0.6b': 1.9 * GB },
+  design: { '1.7b': 2.5 * GB, '0.6b': 2.5 * GB },
+};
+
+// 模型加载后的预热语句：篇幅较长，以便驱动编译各类着色器；亦作为音色设计模型合成时的描述
+const WARM_TEXT = '你好，很高兴认识你，今天天气真不错。';
+const WARM_VOICE = '年轻女性，声音自然。';
+
+const STATUS_LABEL = { 'zh-Hans': '本地语音', 'zh-Hant': '本機語音', ja: 'ローカル音声', en: 'Local speech', ko: '로컬 음성' };
+
+// 涉及原生库、网络、磁盘空间和时钟的依赖，测试时替换为模拟实现
+export interface Deps {
+  engine(dll: string): LoadModel;
+  gpu(log: (text: string) => void): Gpu;
+  fetch: typeof fetch;
+  space(dir: string): Promise<number>;   // 该文件夹所在磁盘的剩余字节数
+  presets: string;                       // 组件内置音色的文件夹
+  deadline(): AbortSignal;               // 一句合成的时限：从收到这一句算起，到时中止
+}
+
+// 设置里模型的大小；不认识的值为标准大小
+export const sizeSetting = (raw: unknown): Size => SIZES.find(s => s === raw) ?? '1.7b';
+
+// 合成一段；无声时更换随机种子重试一次，仍无声则报错
+async function speakPiece(speaker: Speaker, text: string, language: Language, voice: Timbre): Promise<Float32Array> {
+  for (let i = 0; i < 2; i++) {
+    const samples = await speaker.say({ text, language, voice, frames: framesFor(text), seed: crypto.randomInt(2 ** 31) });
+    if (audible(samples)) return samples;
+  }
+  throw new Error('no sound was produced');
+}
+
+export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainContext): void } {
+  return {
+    name: 'yanuo.tts-local',
+    apply(ctx) {
+      const size = sizeSetting(ctx.config['size']);
+      const data = path.join(ctx.dataDir, 'tts-local');
+      const folder = path.join(data, 'models');
+
+      const voices = new Voices(deps.presets, data);
+      const talker = modelsOf('speak', size).talker.sha256.slice(0, 16);   // 说话模型：提取的音色数据以该模型为键保存
+      let closed = false;
+
+      // 当前音色：取第一个
+      const voice = (): string => voices.list()[0]?.id ?? '';
+
+      // 音色数据；尚未提取时由说话模型从参考音频提取并保存
+      const timbreOf = async (speaker: Speaker, id: string): Promise<Timbre> => {
+        const sample = voices.sample(id);
+        const had = voices.timbre(sample, talker);
+        if (had) return had;
+        const made = await speaker.timbre(fromWav(sample.wav), sample.text);
+        voices.keepTimbre(sample, talker, made);
+        return made;
+      };
+
+      const changed = (): void => {
+        if (!closed) ctx.status.set(status());
+      };
+      const library = new Library({
+        dir: folder, packs: packsOf(size), fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
+      });
+      const stage = new Stage({
+        load: deps.engine(path.join(ctx.appDir, ...ENGINE)),
+        gpu: deps.gpu(text => ctx.log(text, 'warn')),
+        idleMs: pack => IDLE_MS[pack],
+        log: ctx.log, changed,
+        plan(pack) {
+          if (!library.ready(pack)) throw new Error(`the ${pack} models are not downloaded`);
+          const { talker, codec } = modelsOf(pack, size);
+          return { talker: fileAt(folder, talker), codec: fileAt(folder, codec), memory: MEMORY[pack][size] };
+        },
+        async warm(pack, speaker) {
+          const samples = await speaker.say({
+            text: WARM_TEXT, language: 'zh', voice: pack === 'speak' ? await timbreOf(speaker, voice()) : WARM_VOICE, frames: framesFor(WARM_TEXT), seed: 1,
+          });
+          if (!audible(samples)) throw new Error('no audio was produced on this GPU');
+        },
+      });
+
+      // 状态栏项：服务被使用时显示模型是否已加载
+      const status = (): StatusItem | null => {
+        if (!isUsed(ctx, serving, SERVICE)) return null;
+        if (stage.state.loading) return { led: 'wait', label: STATUS_LABEL };
+        return { led: stage.state.pack === 'speak' ? 'ok' : 'idle', label: STATUS_LABEL };
+      };
+
+      // 使用一组模型执行任务；文件未下载完整时不入队并立即失败。until 中止时任务以其原因失败
+      const using = <T>(pack: Pack, job: (speaker: Speaker) => Promise<T>, until?: AbortSignal): Promise<T> => (
+        library.ready(pack) ? stage.run(pack, job, until) : Promise.reject(new Error(`the ${pack} models are not downloaded`))
+      );
+
+      // 合成一句
+      const synthesize = async (raw: string): Promise<SynthesizedAudio> => {
+        if ([...raw].length > MAX_CHARS) throw new Error(`at most ${MAX_CHARS} chars per sentence`);
+        const language = languageOf(raw);
+        const text = clean(raw, language);
+        if (!readable(text)) throw new Error('nothing to read');
+        return using('speak', async speaker => {
+          const timbre = await timbreOf(speaker, voice());
+          const parts: Float32Array[] = [];
+          for (const piece of pieces(text)) parts.push(await speakPiece(speaker, piece, language, timbre));
+          return { audio: toWav(concat(parts)), mime: 'audio/wav' };
+        }, deps.deadline());
+      };
+      const serving = serveSynthesizer(ctx, synthesize);
+
+      followUsed(ctx, serving, SERVICE, changed);
+      changed();
+      // 模型释放后卸载才完成：重新加载时宿主在此之后加载新实例
+      ctx.effect(() => async () => {
+        closed = true;
+        await stage.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error'));
+      });
+    },
+  };
+}
+
+export default localSynthesizer({
+  engine: qwen,
+  gpu: windowsGpu,
+  fetch,
+  space: freeSpace,
+  presets: fileURLToPath(new URL('./voices/', import.meta.url)),
+  deadline: () => AbortSignal.timeout(SYNTHESIZE_MS),
+});

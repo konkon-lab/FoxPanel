@@ -1,0 +1,79 @@
+{
+  "id": "yanuo.tts-local",
+  "name": {
+    "zh-Hans": "本地语音",
+    "zh-Hant": "本機語音",
+    "ja": "ローカル音声",
+    "en": "Local speech",
+    "ko": "로컬 음성"
+  },
+  "description": {
+    "zh-Hans": "在本机显卡上运行的合成服务，无需密钥，由「语音合成」选用",
+    "zh-Hant": "在本機顯示卡上執行的合成服務，無需金鑰，由「語音合成」選用",
+    "ja": "このパソコンの GPU で動作する合成サービス。キーは不要です。「音声合成」で選択して使用します",
+    "en": "Synthesis that runs on this computer's graphics card, with no key needed; used when chosen in Text to speech",
+    "ko": "이 컴퓨터의 그래픽 카드에서 실행되는 합성 서비스. 키가 필요 없으며 「음성 합성」에서 선택해 사용합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "process": "own",
+  "provides": [
+    "synthesizer"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "size": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "1.7b",
+            "meta": {
+              "description": {
+                "zh-Hans": "标准",
+                "zh-Hant": "標準",
+                "ja": "標準",
+                "en": "Standard",
+                "ko": "표준"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "0.6b",
+            "meta": {
+              "description": {
+                "zh-Hans": "节省显存",
+                "zh-Hant": "節省顯示記憶體",
+                "ja": "GPU メモリ節約",
+                "en": "Less GPU memory",
+                "ko": "그래픽 메모리 절약"
+              }
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "合成模型",
+            "zh-Hant": "合成模型",
+            "ja": "合成モデル",
+            "en": "Synthesis model",
+            "ko": "합성 모델"
+          },
+          "hint": {
+            "zh-Hans": "标准：读音更准确，显存占用约 3 GB。节省显存：占用约 2 GB，误读稍多。两者的模型文件不同，更换后需另行下载",
+            "zh-Hant": "標準：讀音更準確，顯示記憶體佔用約 3 GB。節省顯示記憶體：佔用約 2 GB，誤讀稍多。兩者的模型檔案不同，更換後需另行下載",
+            "ja": "標準：読みがより正確で、GPU メモリを約 3 GB 使用します。GPU メモリ節約：約 2 GB で済みますが、読み間違いがやや増えます。モデルファイルは別々のため、変更後に改めてダウンロードが必要です",
+            "en": "Standard: more accurate reading, about 3 GB of GPU memory. Less GPU memory: about 2 GB, with slightly more misreadings. Each has its own model file, so changing this needs another download",
+            "ko": "표준: 더 정확하게 읽으며 그래픽 메모리를 약 3 GB 사용합니다. 그래픽 메모리 절약: 약 2 GB를 사용하며 잘못 읽는 경우가 조금 더 있습니다. 모델 파일이 서로 달라 바꾼 뒤 따로 내려받아야 합니다"
+          },
+          "default": "1.7b"
+        }
+      }
+    }
+  }
+}

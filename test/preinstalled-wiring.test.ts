@@ -100,7 +100,7 @@ test('选用组件的设置项：语音合成、语音输入、翻译各有一�
   for (const p of picks) assert.notDeepEqual(providersOf(p.service, p.owner), [], `${p.owner} 选用的 ${p.service} 没有预装组件提供`);
   assert.deepEqual(Object.fromEntries(picks.map(p => [p.service, providersOf(p.service, p.owner).sort()])), {
     recognizer: ['yanuo.asr-bailian', 'yanuo.asr-deepseek', 'yanuo.asr-local'],
-    synthesizer: ['yanuo.tts-bailian', 'yanuo.tts-deepseek'],
+    synthesizer: ['yanuo.tts-bailian', 'yanuo.tts-deepseek', 'yanuo.tts-local'],
     translator: ['yanuo.mt-bailian', 'yanuo.mt-deepseek'],
   });
 });

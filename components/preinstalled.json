@@ -45,6 +45,7 @@
     "yanuo.tts-deepseek",
     "yanuo.asr-deepseek",
     "yanuo.mt-deepseek",
+    "yanuo.tts-local",
     "yanuo.asr-local"
   ] },
   { "group": "console", "ids": [
