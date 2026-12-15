@@ -414,7 +414,7 @@
 |---|---|
 | `PageHead.vue`、`ActionHead.vue`、`IconAction.vue` | 页面的标题行和标题行里的图标按钮 |
 | `DetailSection.vue`、`DetailRow.vue`、`Notice.vue` | 详情页的一节、一行、提示条 |
-| `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。本地的合成服务用 |
+| `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。本地的合成服务、翻译服务用 |
 | `remote-state.ts` | 主窗口里看组件主进程部分的状态：收它推来的那一份、要一份当前的、发消息给它；各组件的 `view.ts` 用 |
 | `SettingControl.vue`、`DropSelect.vue`、`SegButtons.vue`、`NumStep.vue`、`SliderControl.vue` | 按设置类型画控件：下拉、分段按钮、步进器、滑块。`SettingControl` 的 `owner` 是这个设置项属于的组件 id(选用组件的下拉靠它不列自己) |
 | `comp-fields.ts` | 下拉选项(含选用组件的 `providerOptions`)、音频设备列表、改一项设置 |

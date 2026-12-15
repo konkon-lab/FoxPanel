@@ -1,14 +1,14 @@
 // 本地的翻译服务(主进程部分)：登记成远程服务 translator，由翻译组件选用；模型在处理器上运行。
-// 模型文件放在数据文件夹；未下载时仍进行登记，每次翻译均返回失败。
+// 模型文件由用户在组件详情里下载，放在数据文件夹；未下载时仍进行登记，每次翻译均返回失败。
 
 import path from 'node:path';
-import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { serveTranslator } from '../../_shared/translation.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
-import { errorText } from '../../_shared/util.ts';
-import { GET, STATE } from './channels.ts';
+import { errorText, isObject } from '../../_shared/util.ts';
+import { GET, MODELS, STATE } from './channels.ts';
 import { Desk } from './desk.ts';
 import type { LoadEngine } from './engine.ts';
 import { llamaEngine } from './llama.ts';
@@ -21,6 +21,7 @@ const ANSWER_MS = 10_000;          // 单句从接收到翻译完成的时限(�
 const IDLE_MS = 10 * 60_000;       // 闲置超过此时长后释放模型(毫秒)
 const SERVICE = 'translator';
 const PACK = 'model';              // 唯一的一组模型文件
+const STATUS_LABEL = { 'zh-Hans': '本地翻译', 'zh-Hant': '本機翻譯', ja: 'ローカル翻訳', en: 'Local translation', ko: '로컬 번역' };
 
 // 涉及原生库、网络、磁盘空间和时钟的依赖，测试中替换为模拟实现
 export interface Deps {
@@ -42,6 +43,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       const changed = (): void => {
         if (closed) return;
         ctx.bus.send(STATE, state());
+        ctx.status.set(status());
       };
       const library = new Library({
         dir: folder, packs: { [PACK]: [deps.file] }, fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
@@ -54,6 +56,13 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
         ...library.progress(PACK), downloading: library.downloading !== null,
         downloadFault: downloadFault(library.error), engineFault: desk.error?.message ?? null,
       });
+
+      // 状态栏的一项：下载的进度
+      const status = (): StatusItem | null => {
+        if (!library.downloading) return null;
+        const { total, have } = library.progress(PACK);
+        return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
+      };
 
       const translate = async (text: string, target: string): Promise<string> => {
         const chars = [...text].length;
@@ -87,10 +96,21 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
         else tell('cannot unload the model', () => desk.release());
       });
 
+      // 下载完成且服务被使用时随即加载
+      const fetched = (run: () => Promise<boolean>): void => tell('download', async () => {
+        if (await run()) prepare();
+      });
       ctx.bus.on(GET, changed);
+      ctx.bus.on(MODELS, v => {
+        const action = isObject(v) ? v['action'] : undefined;
+        if (action === 'cancel') library.cancel();
+        if (action === 'download') fetched(() => library.download(PACK));
+        if (action === 'remove') tell('cannot delete the model', () => desk.vacate(() => library.remove(PACK)));
+      });
       changed();
+      fetched(() => library.resume());
 
-      // 模型释放后卸载方告完成：重新加载时宿主待此完成后再加载新实例
+      // 下载结束、模型释放后卸载方告完成：重新加载时宿主待此完成后再加载新实例
       ctx.effect(() => async () => {
         closed = true;
         await Promise.all([
