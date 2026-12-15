@@ -1,12 +1,15 @@
-// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV。
+// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV、音色的存取。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
-import { RATE } from '../components/tts-local/src/engine.ts';
+import { RATE, type Timbre } from '../components/tts-local/src/engine.ts';
 import { CODEC, DESIGNER, packsOf, SOURCES, SPEAKERS } from '../components/tts-local/src/models.ts';
 import { SIZES } from '../components/tts-local/src/state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
+import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
+import { tempDir } from './tts-local-helpers.ts';
 
 test('模型表：每个文件写着字节数和 sha256，文件名互不相同；两组模型都带编解码器；下载源按提交取', () => {
   const all = [CODEC, DESIGNER, ...Object.values(SPEAKERS)];
@@ -83,4 +86,69 @@ test('参考音频的响度：调到一样响，停顿不算在内；放大后�
   spiky[RATE / 2] = 0.5;
   near(level(spiky).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 0.95);
   assert.deepEqual(level(new Float32Array(100)), new Float32Array(100));
+});
+
+// 在临时文件夹中放置一个预置音色
+function presetIn(dir: string, id: string, name: unknown = { 'zh-Hans': '预置', en: 'Preset' }): void {
+  fs.mkdirSync(path.join(dir, id), { recursive: true });
+  fs.writeFileSync(path.join(dir, id, 'voice.json'), JSON.stringify({ name, description: '描述', text: '你好。' }));
+  fs.writeFileSync(path.join(dir, id, 'sample.wav'), toWav(Float32Array.of(0.1, 0.2)));
+}
+
+test('音色：预置音色在前，自定义音色在后；可保存、改名、删除；预置音色不可修改、删除；文件损坏或不完整的不列出', t => {
+  const dir = tempDir(t);
+  const presets = path.join(dir, 'presets');
+  presetIn(presets, 'a');
+  presetIn(presets, 'broken', 3);
+  fs.mkdirSync(path.join(presets, 'empty'));
+  const voices = new Voices(presets, path.join(dir, 'data'));
+  assert.deepEqual(voices.list(), [{ id: 'a', name: { 'zh-Hans': '预置', en: 'Preset' }, description: '描述', preset: true }]);
+  const id = voices.add({ name: '小狐', description: '清亮的女声', text: '大家好。', samples: Float32Array.of(0.5, -0.5) });
+  assert.deepEqual(voices.list().at(-1), { id, name: '小狐', description: '清亮的女声', preset: false });
+  assert.equal(voices.sample(id).text, '大家好。');
+  assert.deepEqual([...fromWav(voices.sample(id).wav)].map(v => Math.round(v * 10) / 10), [0.5, -0.5]);
+  voices.rename(id, '大狐');
+  voices.rename('a', '改不了');
+  voices.rename('../presets/a', '改不了');
+  assert.deepEqual(voices.list().map(v => v.name), [{ 'zh-Hans': '预置', en: 'Preset' }, '大狐']);
+  voices.keepTimbre(voices.sample(id), '0.6b', { speaker: Float32Array.of(1), codes: Int32Array.of(1), frames: 1, codebooks: 1, text: '大家好。' });
+  // 文件损坏的音色无法改名，但可以删除
+  const broken = voices.add({ name: '坏的', description: '', text: '一', samples: Float32Array.of(0.5) });
+  fs.writeFileSync(path.join(dir, 'data', 'voices', broken, 'voice.json'), '{"name":3}');
+  voices.rename(broken, '改不了');
+  assert.equal(fs.readFileSync(path.join(dir, 'data', 'voices', broken, 'voice.json'), 'utf8'), '{"name":3}');
+  voices.remove(broken);
+  voices.remove('a');
+  voices.remove('..');
+  voices.remove(id);
+  assert.deepEqual(voices.list().map(v => v.id), ['a']);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'data', 'timbres')), []);
+  assert.throws(() => voices.sample(id), /no voice/);
+  assert.throws(() => voices.sample('../a'), /no voice/);
+});
+
+test('音色的名字：去除首尾空白，最长 40 字，空名称无效', () => {
+  assert.deepEqual([nameOf(' 小狐 '), nameOf('  '), nameOf(3), [...nameOf('字'.repeat(50)) ?? ''].length], ['小狐', null, null, 40]);
+});
+
+test('从参考音频取出的数据：按音频内容和模型大小各存一份，读得回来；文件损坏或编码个数与帧数不一致时视为不存在', t => {
+  const dir = tempDir(t);
+  const voices = new Voices(path.join(dir, 'none'), dir);
+  const one = { wav: toWav(Float32Array.of(0.1)), text: '一' };
+  const two = { wav: toWav(Float32Array.of(0.2)), text: '二' };
+  const timbre: Timbre = { speaker: Float32Array.of(0.25, -1), codes: Int32Array.of(7, 2047, 0, 1, 2, 3), frames: 3, codebooks: 2, text: '一' };
+  assert.equal(voices.timbre(one, '1.7b'), null);
+  voices.keepTimbre(one, '1.7b', timbre);
+  assert.deepEqual(voices.timbre(one, '1.7b'), timbre);
+  assert.equal(voices.timbre(one, '0.6b'), null);
+  assert.equal(voices.timbre(two, '1.7b'), null);
+  const [file] = fs.readdirSync(path.join(dir, 'timbres')).map(f => path.join(dir, 'timbres', f));
+  assert.ok(file);
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+  for (const bad of [{ frames: 4 }, { frames: 0 }, { frames: 1.5 }, { codebooks: 3 }, { codebooks: undefined }, { speaker: '' }, { codes: 'AAAA' }]) {
+    fs.writeFileSync(file, JSON.stringify({ ...stored, ...bad }));
+    assert.equal(voices.timbre(one, '1.7b'), null, JSON.stringify(bad));
+  }
+  fs.writeFileSync(file, '{"frames":3}');
+  assert.equal(voices.timbre(one, '1.7b'), null);
 });
