@@ -1,11 +1,28 @@
-// 本地的翻译服务(components/mt-local)：提示词、模型文件的下载地址、翻译的调度。模型用假的，不加载原生库。
-import test from 'node:test';
+// 本地的翻译服务(components/mt-local)：提示词、模型文件、翻译的调度、主进程部分。
+// 模型用假的，不加载原生库、不联网。
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
+import { PROCESS_ONLY } from '../components/_shared/ime-services.ts';
 import { languageName } from '../components/_shared/language.ts';
+import type { ModelFile } from '../components/_shared/model-library.ts';
+import { GET, STATE } from '../components/mt-local/src/channels.ts';
 import { Desk, NO_MODEL } from '../components/mt-local/src/desk.ts';
 import type { Engine } from '../components/mt-local/src/engine.ts';
-import { MODEL, SOURCES } from '../components/mt-local/src/models.ts';
+import { localTranslator } from '../components/mt-local/src/main.ts';
+import { MODEL, SOURCES, threadsOf } from '../components/mt-local/src/models.ts';
 import { promptFor } from '../components/mt-local/src/prompt.ts';
+import { readState, type LocalState } from '../components/mt-local/src/state.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+
+const DIR = path.resolve(import.meta.dirname, '..', 'components', 'mt-local');
+const MT: Caller = { component: 'yanuo.mt', where: 'process' };
+const CONTENT = Buffer.from('a small stand-in for the model file');
+const FILE: ModelFile = { name: 'model.gguf', bytes: CONTENT.length, sha256: crypto.createHash('sha256').update(CONTENT).digest('hex'), urls: ['https://models.test/model.gguf'] };
 
 async function until(what: string, ok: () => boolean): Promise<void> {
   for (let i = 0; i < 400; i++) {
@@ -14,6 +31,23 @@ async function until(what: string, ok: () => boolean): Promise<void> {
   }
   assert.fail(`等待超时：${what}`);
 }
+
+function tempDir(t: TestContext): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-local-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('清单：合格，提供 translator，线程数的范围和收窄一样', () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')) as { config: { dict: { threads: { meta: { default: number; min: number; max: number } } } } };
+  const r = parseManifest(raw);
+  if (!r.ok) assert.fail(r.errors.join('；'));
+  assert.deepEqual(r.manifest.provides, ['translator']);
+  assert.deepEqual([r.manifest.enabled, r.manifest.main], [false, 'main.js']);
+  const { default: normal, min, max } = raw.config.dict.threads.meta;
+  assert.deepEqual([threadsOf(min), threadsOf(max), threadsOf(undefined)], [min, max, normal]);
+  for (const bad of [min - 1, max + 1, 2.5, '4', null]) assert.equal(threadsOf(bad), normal);
+});
 
 test('模型文件：每个下载源的地址均固定指定提交', () => {
   assert.match(MODEL.sha256, /^[0-9a-f]{64}$/);
@@ -145,4 +179,149 @@ test('调度：加载失败时记录原因，再次加载成功后清除', async
   await desk.answer('a', never);
   assert.deepEqual([desk.error, changes], [null, 4]);
   await desk.close();
+});
+
+interface Mounted {
+  ready?: boolean;      // 模型文件已经在
+  active?: boolean;     // 选中的翻译服务是它
+  deadline?: () => AbortSignal;    // 一句翻译的时限；不给时永不到
+}
+
+// 开着、清单里写了用翻译服务的组件
+const USER = { id: 'yanuo.mt', active: true, manifest: { uses: ['translator'] } };
+
+// 主进程部分运行于模拟上下文：translate 模拟翻译组件发起调用，send 模拟主窗口发送总线消息，select 切换是否被选用，
+// components 换装着的组件，dispose 像宿主那样卸载、等清理做完；published 是它发布过的状态
+function mount(t: TestContext, o: Mounted = {}) {
+  const dataDir = tempDir(t);
+  const at = path.join(dataDir, 'mt-local', 'models', FILE.name);
+  if (o.ready) {
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.writeFileSync(at, CONTENT);
+  }
+  const model = fakeModel();
+  const on = new Map<string, (v: unknown) => void>();
+  const disposers: (() => unknown)[] = [];
+  let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
+  let follow: (active: boolean) => void = () => undefined;
+  let appChanged: () => void = () => undefined;
+  const info = { components: [USER] };
+  const serving = {
+    active: o.active ?? false,
+    watch: (fn: (active: boolean) => void) => { follow = fn; return () => undefined; },
+    publish: (state: unknown) => { m.published.push(state); },
+    close: () => undefined,
+  };
+  const m = {
+    at, model,
+    published: [] as unknown[],
+    logs: [] as string[],
+    states: [] as LocalState[],
+    translate: (text: unknown, target: unknown = 'ja', prompt: unknown = '', caller: Caller = MT): Promise<unknown> => Promise.resolve().then(() => impl['translate']?.(caller, text, target, prompt)),
+    send: (channel: string, v?: unknown): void => { on.get(channel)?.(v); },
+    select: (active: boolean): void => { serving.active = active; follow(active); },
+    components: (list: typeof info.components): void => { info.components = list; appChanged(); },
+    dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },
+  };
+  const ctx = {
+    id: 'yanuo.mt-local', config: {}, dataDir,
+    storage: { get: () => Promise.resolve(null), set: () => Promise.resolve(), delete: () => Promise.resolve() },
+    app: { info, watch: (fn: () => void) => { appChanged = fn; return () => undefined; } },
+    bus: {
+      on: (channel: string, fn: (v: unknown) => void) => { on.set(channel, fn); },
+      send: (channel: string, v: unknown) => {
+        assert.equal(channel, STATE);
+        m.states.push(readState(structuredClone(v)) ?? assert.fail('状态的格式不对'));
+      },
+    },
+    relay: { serve: (name: string, served: typeof impl) => { assert.equal(name, 'translator'); impl = served; return serving; } },
+    log: (text: string) => { m.logs.push(text); },
+    effect: (make: () => () => unknown) => { disposers.push(make()); },
+  };
+  localTranslator({
+    load: model.load, file: FILE, space: () => Promise.resolve(0), deadline: o.deadline ?? (() => never),
+    fetch: () => Promise.reject(new Error('offline')),
+  }).apply(ctx as unknown as MainContext);
+  t.after(m.dispose);
+  return m;
+}
+
+test('翻译：移除译文首尾空白；过长、目标语言无法识别或由页面发起的调用均返回失败', async t => {
+  const m = mount(t, { ready: true });
+  assert.equal(await m.translate('你好'), '<你好>');
+  await assert.rejects(m.translate('长'.repeat(501)), /at most 500/);
+  await assert.rejects(m.translate('你好', 'not a tag'), /unknown target language/);
+  await assert.rejects(m.translate('你好', 'ja', '', { component: 'yanuo.mt', where: 'panel' } as unknown as Caller), { message: PROCESS_ONLY });
+  assert.equal(m.model.loads, 1);
+});
+
+test('翻译：发布的状态表明不使用提示词；提供提示词时，传给模型的文本不变', async t => {
+  const m = mount(t, { ready: true });
+  assert.deepEqual(m.published, [{ prompt: false }]);
+  assert.equal(await m.translate('你好', 'ja', 'be formal'), '<你好>');
+  assert.equal(await m.translate('你好', 'ja'), '<你好>');
+  const whole = '将以下文本翻译为日语，注意只需要输出翻译后的结果，不要额外解释：\n\n你好';
+  assert.deepEqual(m.model.asked, [whole, whole]);
+});
+
+test('翻译：单句超时返回失败，下一句正常处理', async t => {
+  // 每一句各有一个时限，由测试到点
+  const limits: AbortController[] = [];
+  const m = mount(t, { ready: true, deadline: () => {
+    const limit = new AbortController();
+    limits.push(limit);
+    return limit.signal;
+  } });
+  m.model.hold = true;
+  const late = m.translate('你好');
+  await until('开始翻译', () => m.model.busy === 1);
+  limits[0]?.abort(new Error('too slow'));
+  await assert.rejects(late, /too slow/);
+  m.model.hold = false;
+  assert.equal(await m.translate('再见'), '<再见>');
+  assert.deepEqual([m.model.loads, limits.length], [1, 2]);
+});
+
+test('未下载模型：仍然登记，翻译返回失败，不加载', async t => {
+  const m = mount(t, { active: true });
+  await assert.rejects(m.translate('你好'), /not downloaded/);
+  assert.equal(m.model.loads, 0);
+  assert.deepEqual([m.states.at(-1)?.ready, m.states.at(-1)?.have, m.states.at(-1)?.total], [false, 0, FILE.bytes]);
+});
+
+test('被选用时预先加载，取消选用时释放模型', async t => {
+  const m = mount(t, { ready: true });
+  assert.equal(m.model.loads, 0);
+  m.select(true);
+  await until('加载', () => m.model.loads === 1);
+  m.select(false);
+  await until('释放模型', () => m.model.closes === 1);
+});
+
+test('使用翻译服务的组件停用时释放模型，重新启用时加载', async t => {
+  const m = mount(t, { ready: true, active: true });
+  await until('加载', () => m.model.loads === 1);
+  m.components([{ ...USER, active: false }]);
+  await until('释放模型', () => m.model.closes === 1);
+  m.components([USER]);
+  await until('加载', () => m.model.loads === 2);
+});
+
+test('卸载：模型释放完成后清理才结束', async t => {
+  const m = mount(t, { ready: true, active: true });
+  await until('加载', () => m.model.loads === 1);
+  const done = m.dispose();
+  assert.equal(m.model.closes, 0);
+  await done;
+  assert.equal(m.model.closes, 1);
+});
+
+test('主窗口请求状态时发送当前状态；停用后不再发送', t => {
+  const m = mount(t);
+  const before = m.states.length;
+  m.send(GET);
+  assert.equal(m.states.length, before + 1);
+  void m.dispose();
+  m.send(GET);
+  assert.equal(m.states.length, before + 1);
 });

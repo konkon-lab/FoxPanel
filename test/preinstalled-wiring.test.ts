@@ -94,14 +94,14 @@ test('预装组件必需的服务：清单 requires 里的每个名字，预装�
   assert.ok(checked >= 20);
 });
 
-test('选用组件的设置项：语音合成、语音输入、翻译各有一项，要的服务预装组件里都有组件提供', () => {
+test('选用组件的设置项：语音合成、语音输入、翻译各有一项，要的服务预装组件里各有三家提供', () => {
   const picks = manifests.flatMap(m => m.settings.flatMap(d => (d.type === 'provider' ? [{ owner: m.id, service: d.service }] : [])));
   assert.deepEqual(picks.map(p => `${p.owner} ${p.service}`).sort(), ['yanuo.asr recognizer', 'yanuo.mt translator', 'yanuo.tts synthesizer']);
   for (const p of picks) assert.notDeepEqual(providersOf(p.service, p.owner), [], `${p.owner} 选用的 ${p.service} 没有预装组件提供`);
   assert.deepEqual(Object.fromEntries(picks.map(p => [p.service, providersOf(p.service, p.owner).sort()])), {
     recognizer: ['yanuo.asr-bailian', 'yanuo.asr-deepseek', 'yanuo.asr-local'],
     synthesizer: ['yanuo.tts-bailian', 'yanuo.tts-deepseek', 'yanuo.tts-local'],
-    translator: ['yanuo.mt-bailian', 'yanuo.mt-deepseek'],
+    translator: ['yanuo.mt-bailian', 'yanuo.mt-deepseek', 'yanuo.mt-local'],
   });
 });
 

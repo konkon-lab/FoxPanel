@@ -1,0 +1,105 @@
+// 本地的翻译服务(主进程部分)：登记成远程服务 translator，由翻译组件选用；模型在处理器上运行。
+// 模型文件放在数据文件夹；未下载时仍进行登记，每次翻译均返回失败。
+
+import path from 'node:path';
+import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import { downloadFault } from '../../_shared/download-fault.ts';
+import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
+import { serveTranslator } from '../../_shared/translation.ts';
+import { followUsed, isUsed } from '../../_shared/used.ts';
+import { errorText } from '../../_shared/util.ts';
+import { GET, STATE } from './channels.ts';
+import { Desk } from './desk.ts';
+import type { LoadEngine } from './engine.ts';
+import { llamaEngine } from './llama.ts';
+import { MODEL, threadsOf } from './models.ts';
+import { promptFor } from './prompt.ts';
+import type { LocalState } from './state.ts';
+
+const MAX_CHARS = 500;             // 单次翻译的字数上限
+const ANSWER_MS = 10_000;          // 单句从接收到翻译完成的时限(毫秒)，含排队和加载模型的时间
+const IDLE_MS = 10 * 60_000;       // 闲置超过此时长后释放模型(毫秒)
+const SERVICE = 'translator';
+const PACK = 'model';              // 唯一的一组模型文件
+
+// 涉及原生库、网络、磁盘空间和时钟的依赖，测试中替换为模拟实现
+export interface Deps {
+  load: LoadEngine;
+  file: ModelFile;
+  fetch: typeof fetch;
+  space(dir: string): Promise<number>;   // 该文件夹所在磁盘的剩余字节数
+  deadline(): AbortSignal;               // 一句翻译的时限：从收到这一句算起，到时中止
+}
+
+export function localTranslator(deps: Deps): { name: string; apply(ctx: MainContext): void } {
+  return {
+    name: 'yanuo.mt-local',
+    apply(ctx) {
+      const folder = path.join(ctx.dataDir, 'mt-local', 'models');
+      const threads = threadsOf(ctx.config['threads']);
+      let closed = false;
+
+      const changed = (): void => {
+        if (closed) return;
+        ctx.bus.send(STATE, state());
+      };
+      const library = new Library({
+        dir: folder, packs: { [PACK]: [deps.file] }, fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
+      });
+      const desk = new Desk({
+        ready: () => library.ready(PACK), load: () => deps.load(fileAt(folder, deps.file), threads), idleMs: IDLE_MS, log: ctx.log, changed,
+      });
+
+      const state = (): LocalState => ({
+        ...library.progress(PACK), downloading: library.downloading !== null,
+        downloadFault: downloadFault(library.error), engineFault: desk.error?.message ?? null,
+      });
+
+      const translate = async (text: string, target: string): Promise<string> => {
+        const chars = [...text].length;
+        if (chars > MAX_CHARS) throw new Error(`at most ${MAX_CHARS} chars per sentence`);
+        const prompt = promptFor(text, target);
+        if (prompt === null) throw new Error(`unknown target language: ${target}`);
+        try {
+          const answer = (await desk.answer(prompt, deps.deadline())).trim();
+          ctx.log(`translated ${chars} chars to ${target}`);
+          return answer;
+        } catch (e) {
+          if (!closed) ctx.log(`translation failed: ${errorText(e)}`, 'warn');
+          throw e;
+        }
+      };
+      const serving = serveTranslator(ctx, { prompt: false, translate });
+
+      // 出错时记录一行日志；组件停用时未完成的任务不视为出错
+      const tell = (what: string, run: () => Promise<unknown>): void => {
+        run().catch((e: unknown) => {
+          if (!closed) ctx.log(`${what}: ${errorText(e)}`, 'error');
+        });
+      };
+      // 服务被使用且模型下载完整时预先加载，使首句无需等待
+      const prepare = (): void => {
+        if (isUsed(ctx, serving, SERVICE) && library.ready(PACK)) tell('cannot load the model', () => desk.prepare());
+      };
+      // 由未使用变为使用时加载，由使用变为未使用时释放；闲置释放后不因其他变化重新加载
+      followUsed(ctx, serving, SERVICE, used => {
+        if (used) prepare();
+        else tell('cannot unload the model', () => desk.release());
+      });
+
+      ctx.bus.on(GET, changed);
+      changed();
+
+      // 模型释放后卸载方告完成：重新加载时宿主待此完成后再加载新实例
+      ctx.effect(() => async () => {
+        closed = true;
+        await Promise.all([
+          library.close(),
+          desk.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error')),
+        ]);
+      });
+    },
+  };
+}
+
+export default localTranslator({ load: llamaEngine, file: MODEL, fetch, space: freeSpace, deadline: () => AbortSignal.timeout(ANSWER_MS) });

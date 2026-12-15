@@ -1,0 +1,54 @@
+{
+  "id": "yanuo.mt-local",
+  "name": {
+    "zh-Hans": "本地翻译",
+    "zh-Hant": "本機翻譯",
+    "ja": "ローカル翻訳",
+    "en": "Local translation",
+    "ko": "로컬 번역"
+  },
+  "description": {
+    "zh-Hans": "在本机运行的翻译服务，无需密钥，模型下载后无需联网，由「翻译」选用",
+    "zh-Hant": "在本機執行的翻譯服務，無需金鑰，模型下載後無需連線，由「翻譯」選用",
+    "ja": "このパソコン上で動作する翻訳サービス。キーは不要で、モデルのダウンロード後はネット接続も不要です。「翻訳」で選択して使用します",
+    "en": "Translation that runs on this computer, with no key needed and no network once the model is downloaded; used when chosen in Translation",
+    "ko": "이 컴퓨터에서 실행되는 번역 서비스. 키가 필요 없고 모델을 내려받은 뒤에는 네트워크도 필요 없으며 「번역」에서 선택해 사용합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "process": "own",
+  "provides": [
+    "translator"
+  ],
+  "config": {
+    "type": "object",
+    "dict": {
+      "threads": {
+        "type": "number",
+        "meta": {
+          "description": {
+            "zh-Hans": "翻译线程数",
+            "zh-Hant": "翻譯執行緒數",
+            "ja": "翻訳スレッド数",
+            "en": "Translation threads",
+            "ko": "번역 스레드 수"
+          },
+          "hint": {
+            "zh-Hans": "线程越多翻译越快，占用的处理器也越多",
+            "zh-Hant": "執行緒越多翻譯越快，佔用的處理器也越多",
+            "ja": "スレッドが多いほど翻訳は速くなりますが、CPU の使用も増えます",
+            "en": "More threads translate faster and use more of the processor",
+            "ko": "스레드가 많을수록 번역이 빨라지지만 프로세서를 더 많이 사용합니다"
+          },
+          "default": 4,
+          "min": 1,
+          "max": 8,
+          "step": 1
+        }
+      }
+    }
+  }
+}
