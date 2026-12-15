@@ -1,5 +1,5 @@
-// fox:// 协议：fox://host/<路径> 是页面宿主(dist/host)，fox://<面板 id>.panel/<路径> 也是页面宿主的文件，
-// 每块面板的页面用自己的主机名，各是一个源(localStorage、IndexedDB 互不相通，也和主窗口分开)；
+// fox:// 协议：fox://host/<路径> 是页面宿主(dist/host)，fox://<面板 id>.panel/<路径>、fox://<组件 id>.canvas/<路径> 也是页面宿主的文件，
+// 每块面板的页面、每个组件的画布页面用自己的主机名，各是一个源(localStorage、IndexedDB 互不相通，也和主窗口分开)；
 // fox://component/<id>/<路径> 是组件文件。组件从 fox://component 加载、跨源导入，响应都带 CORS 头；
 // 组件文件的响应另带一条内容安全策略：被当成文档或 worker 加载时只能取 fox:// 的东西，不能联网。
 
@@ -10,6 +10,7 @@ import { insideDir } from './store.ts';
 
 const SCHEME = 'fox';
 const PANEL_SUFFIX = '.panel';   // 面板页面的主机名：面板 id 加这个后缀
+const CANVAS_SUFFIX = '.canvas'; // 画布页面的主机名：开它的组件 id 加这个后缀
 // 组件文件的响应带的内容安全策略(只在文件被当成文档或 worker 加载时起作用，import 的模块、样式、图片不受影响)
 export const COMPONENT_CSP = "default-src fox:; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'";
 
@@ -29,7 +30,9 @@ export function resolveFox(address: string): FoxTarget | null {
   if (url.protocol !== `${SCHEME}:` || url.username || url.password) return null;
   const host = url.host;
   if (host === 'host') return { kind: 'host', rel };
-  if (host.endsWith(PANEL_SUFFIX) && isComponentId(host.slice(0, -PANEL_SUFFIX.length))) return { kind: 'host', rel };
+  for (const suffix of [PANEL_SUFFIX, CANVAS_SUFFIX]) {
+    if (host.endsWith(suffix) && isComponentId(host.slice(0, -suffix.length))) return { kind: 'host', rel };
+  }
   if (host !== 'component') return null;
   const slash = rel.indexOf('/');
   return slash > 0 ? { kind: 'component', id: rel.slice(0, slash), rel: rel.slice(slash + 1) } : null;

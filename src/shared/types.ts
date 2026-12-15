@@ -276,7 +276,7 @@ interface PageBase {
   config: Record<string, unknown>;   // 设置(已补默认值)
 }
 
-// 页面(面板页面、媒体页面、主窗口)要加载的一个带入口的组件：url 是入口 fox://component/<id>/…
+// 页面(面板页面、媒体页面、画布页面、主窗口)要加载的一个带入口的组件：url 是入口 fox://component/<id>/…
 export type CodeComponent = PageBase & { url: string };
 
 // 面板页面要加载的一个组件：带入口的，或没有页面代码的部件(data 是它的数据，交给 renderer 这个服务来画)
@@ -319,6 +319,15 @@ export interface PanelPlan {
 export interface MediaPlan {
   kind: 'media';
   components: CodeComponent[];
+  remotes: string[];                 // 这一页够得着的远程服务名
+}
+
+// 画布页面要加载的东西：主进程组件自己开的离屏页面，只加载这个组件包里的一个入口。
+// 入口地址带入口文件的修改时间(?t=)，文件变了整份计划跟着变
+export interface CanvasPlan {
+  kind: 'canvas';
+  id: string;                        // 开它的组件 id
+  component: CodeComponent;          // 入口 fox://component/<id>/<入口路径>，带这个组件的设置
   remotes: string[];                 // 这一页够得着的远程服务名
 }
 

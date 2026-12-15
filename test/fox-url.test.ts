@@ -92,6 +92,17 @@ test('地址解析：路径里往上走的段解析之后也出不了目录', ()
   assert.equal(inside('fox://host/..%5Csecret.txt'), null);
 });
 
+test('地址解析：主机名是「组件 id.canvas」的也是页面宿主的文件，每个组件的画布页面一个主机名(一个源)，和它的面板、别的组件都不同源', () => {
+  assert.deepEqual(resolveFox('fox://a.b.canvas/canvas.html'), { kind: 'host', rel: 'canvas.html' });
+  assert.deepEqual(resolveFox('fox://me.snap.canvas/lib/vue.js?x#y'), { kind: 'host', rel: 'lib/vue.js' });
+  const origins = ['fox://me.snap.canvas/canvas.html', 'fox://me.snap.panel/panel.html', 'fox://me.notes.canvas/canvas.html', 'fox://host/window/index.html'].map(u => new URL(u).host);
+  assert.equal(new Set(origins).size, 4);
+  // .canvas 前面要是合格的组件 id
+  for (const host of ['canvas', '.canvas', 'bad.canvas', 'a.b.c.canvas', 'A.b.canvas', 'a_b.c.canvas', 'a.b.canvases', 'a.b.canvas.evil', 'host.canvas', 'component.canvas']) {
+    assert.equal(resolveFox(`fox://${host}/canvas.html`), null, host);
+  }
+});
+
 test('处理请求：页面宿主和面板的主机名读同一个目录，组件文件交给调用方对到文件；响应带 CORS 头、不缓存，找不到回 404', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-fox-url-'));
   try {
@@ -116,6 +127,8 @@ test('处理请求：页面宿主和面板的主机名读同一个目录，组�
     assert.deepEqual(await get('fox://host/panel.html'), [200, 'PANEL']);
     assert.deepEqual(await get('fox://me.clock.panel/panel.html'), [200, 'PANEL']);
     assert.deepEqual(await get('fox://me.notes.panel/panel.html?x=1'), [200, 'PANEL']);
+    assert.deepEqual(await get('fox://me.notes.canvas/panel.html'), [200, 'PANEL']);
+    assert.deepEqual(await get('fox://me.notes.canvas/..%2Fsecret.txt'), [404, 'not found']);
     assert.deepEqual(await get('fox://component/a.b/page.js?t=5'), [200, 'PAGE']);
     assert.deepEqual(asked, [['a.b', 'page.js']]);
     const ok = await handler({ url: 'fox://me.clock.panel/panel.html' });

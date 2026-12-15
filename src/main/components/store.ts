@@ -7,10 +7,10 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isComponentId, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
+import { isComponentId, isInnerPath, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
-import type { BrokenComponent, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PackInfo, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
+import type { BrokenComponent, CanvasPlan, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PackInfo, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { configOf, isPick, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
 
@@ -138,7 +138,7 @@ const pageEntry = (m: Manifest, s: ComponentSettings, picks: Picks): Pick<CodeCo
 // 组件里一个入口文件的地址，带文件的修改时间(毫秒)：文件变了地址跟着变
 const entryUrl = (c: Installed, file: string): string => `${componentUrl(c.manifest.id, file)}?t=${Math.trunc(mtimeOf(path.join(c.dir, file)))}`;
 
-// 面板页面、媒体页面要加载的一个带入口的组件
+// 面板页面、媒体页面、画布页面要加载的一个带入口的组件
 function codeEntry(c: Installed, file: string, s: ComponentSettings, picks: Picks): CodeComponent {
   const m = c.manifest;
   return { ...pageEntry(m, s, picks), ...(m.icon ? { icon: componentUrl(m.id, m.icon) } : {}), url: entryUrl(c, file) };
@@ -681,6 +681,17 @@ export class ComponentStore {
     const picks = this.picksIn(s, active);
     const components = active.flatMap(c => (c.manifest.media ? [codeEntry(c, c.manifest.media, s, picks)] : []));
     return { kind: 'media', components, remotes: this.remotesOf(components.map(c => c.id)) };
+  }
+
+  // 一个组件自己开的画布页面要加载的东西：包里 entry 这个入口。组件没在用、没有 main 入口、
+  // entry 不是包内的相对路径或文件不在包里时为 null
+  canvasPlan(id: string, entry: string, s: ComponentSettings): CanvasPlan | null {
+    const active = this.active(s);
+    const c = active.find(x => x.manifest.id === id);
+    if (!c || c.manifest.main === undefined || !isInnerPath(entry)) return null;
+    const file = insideDir(c.dir, entry);
+    if (file === null || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+    return { kind: 'canvas', id, component: codeEntry(c, entry, s, this.picksIn(s, active)), remotes: this.remotesOf([id]) };
   }
 
   // 主窗口要加载的代码：在用的组件的 window 入口(登记页面、提供服务、往主窗口的插槽放内容)

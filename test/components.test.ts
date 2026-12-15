@@ -1359,3 +1359,45 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   assert.equal(store.get('dev.display')?.extra, true);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('画布页面的计划：在用的、有 main 入口的组件给出包里那个入口的地址(带修改时间)、它的设置(不含 secret)和够得着的远程服务；组件关着、没有 main、入口不在包里或不是包内的相对路径时为 null', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.snap', {
+    page: undefined, main: 'main.js', requires: ['cloud'], uses: ['translator', 'panels'], contributes: { notes: {} },
+    fields: [{ key: 'note', type: 'text', label: 'n', default: '' }, { key: 'apiKey', type: 'secret', label: 'k' }, pickField('translator')],
+  });
+  component(dir, 'a.cloud', serviceOf('cloud'));
+  component(dir, 'a.notes', serviceOf('notes'));
+  component(dir, 'a.mt', serviceOf('translator'));
+  // 没有 main 入口的组件开不了画布页面
+  component(dir, 'a.side', {});
+  fs.mkdirSync(path.join(dir, 'a.snap', 'sheets'));
+  for (const f of ['main.js', 'canvas.js', path.join('sheets', 'big.js')]) fs.writeFileSync(path.join(dir, 'a.snap', f), '');
+  fs.writeFileSync(path.join(dir, 'a.side', 'canvas.js'), '');
+  fs.writeFileSync(path.join(dir, 'outside.js'), '');
+  touch(path.join(dir, 'a.snap', 'canvas.js'), 7);
+  touch(path.join(dir, 'a.snap', 'sheets', 'big.js'), 9);
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, config: { 'a.snap': { note: 'hi', apiKey: 'sk-1' } }, chosen: { translator: 'a.mt' } };
+  assert.deepEqual(store.canvasPlan('a.snap', 'canvas.js', s), {
+    kind: 'canvas', id: 'a.snap',
+    component: { id: 'a.snap', name: 'a.snap', config: { note: 'hi', provider: 'a.mt' }, url: 'fox://component/a.snap/canvas.js?t=7000' },
+    remotes: ['cloud', 'notes', 'translator', 'panels'],
+  });
+  // 子文件夹里的入口
+  assert.equal(store.canvasPlan('a.snap', 'sheets/big.js', s)?.component.url, 'fox://component/a.snap/sheets/big.js?t=9000');
+  // 入口文件变了，地址跟着变
+  touch(path.join(dir, 'a.snap', 'canvas.js'), 8);
+  assert.equal(store.canvasPlan('a.snap', 'canvas.js', s)?.component.url, 'fox://component/a.snap/canvas.js?t=8000');
+  // 包里没有的文件、文件夹、出了包的路径、绝对路径
+  for (const entry of ['missing.js', 'sheets', '../outside.js', 'sheets/../../outside.js', path.join(dir, 'a.snap', 'canvas.js'), '/canvas.js', '']) {
+    assert.equal(store.canvasPlan('a.snap', entry, s), null, entry);
+  }
+  // 没有 main 入口的、没装的、关着的、必需的服务没有提供者的
+  assert.equal(store.canvasPlan('a.side', 'canvas.js', s), null);
+  assert.equal(store.canvasPlan('a.none', 'canvas.js', s), null);
+  assert.equal(store.canvasPlan('a.snap', 'canvas.js', { ...s, off: ['a.snap'] }), null);
+  assert.equal(store.canvasPlan('a.snap', 'canvas.js', { ...s, off: ['a.cloud'] }), null);
+  fs.rmSync(root, { recursive: true, force: true });
+});
