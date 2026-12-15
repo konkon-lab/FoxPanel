@@ -1,4 +1,4 @@
-// 构建本地合成服务的引擎的脚本(scripts/vendor-tts.ts)里不联网、不编译的部分：来源均为固定值、补丁的换行、是用什么构建的、产物里带没带本机路径、依赖的 DLL。
+// 构建本地合成服务的引擎的脚本(scripts/vendor-tts.ts)里不联网、不编译的部分：来源均为固定值、补丁的版本记号、是用什么构建的、产物里带没带本机路径、依赖的 DLL。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,9 +25,11 @@ test('来源：源码按完整的提交号取，工具和许可证都记着 sha2
   for (const option of ['-DGGML_VULKAN=ON', '-DGGML_NATIVE=OFF', '-DBUILD_SHARED_LIBS=OFF', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded']) assert.ok(OPTIONS.includes(option), option);
 });
 
-test('补丁：是 git 的格式，换行是 LF', () => {
+test('补丁：引擎版本号中的标记与组件识别的标记一致；换行是 LF', () => {
   const texts = Object.values(PATCHES).map(file => fs.readFileSync(file, 'utf8'));
   for (const text of texts) assert.ok(text.startsWith('diff --git ') && !text.includes('\r'));
+  const wanted = /^const PATCH = '( patch \d+)';/m.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts-local', 'src', 'qwen.ts'), 'utf8'))?.[1];
+  assert.ok(wanted && fs.readFileSync(PATCHES.engine, 'utf8').includes(`(\${GIT_DATE})${wanted}\\"`), String(wanted));
 });
 
 test('用什么构建的：补丁的内容变了就不一样，内容相同时一样', () => {
