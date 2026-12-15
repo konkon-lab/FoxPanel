@@ -22,16 +22,31 @@
 | `components/steamvr/src/stage.ts` | `Stage`：面板表，开过页面的面板各一条(页面的把手、悬浮窗口、出过的错)，比连接活得久。每帧照布局建和销毁悬浮窗口、显示和隐藏、对宽度和位置(`reconcile`)；附着的面板每帧接上设备的姿态算出面板空间里的姿态，设备不在、没抬手时隐藏着待命；执行交互算出的指令，逐块交纹理；`clear` 把悬浮窗口和页面全部收掉 |
 | `components/steamvr/src/surface.ts` | `Surface`：一块面板的悬浮窗口。帧的复制和提交；姿态(面板空间里的绝对位置，或跟着一个设备)、宽度、显示着没有记在 JS 里，变了才调原生；待命时不显示也收帧、复制；悬浮窗口的键(`overlayKey`) |
 | `components/steamvr/src/interact.ts` | 手柄和面板的交互：`step(上一帧的状态, 这一帧的输入, 间隔)` 给出新的状态和要做的事(指点事件、圆点、面板的姿态和宽度、记进布局的位置和宽度、开关面板)。每块面板带着自己的附着对象和抓取延迟；哪只手够得着哪块面板(`reaches`)。纯函数 |
-| `components/steamvr/src/geometry.ts` | 3×4 矩阵运算，射线和面板求交(`rayQuad`、`nearestHit`)，摆放(`arrange`、`needsArrange`)，附着(`relativeTo`、`anchorPose`、默认的相对位置 `anchorDefault`、抬手才显示的判断 `glanceShown`)，松手摆正(`settlePose`)，平滑，圆点的位置。纯函数；附着和抬手才显示的距离、角度在文件顶部，其余的初值在各节开头 |
+| `components/steamvr/src/geometry.ts` | 射线和面板求交(`rayQuad`、`nearestHit`)，摆放(`arrange`、`needsArrange`)，附着(`relativeTo`、`anchorPose`、默认的相对位置 `anchorDefault`、抬手才显示的判断 `glanceShown`)，松手摆正(`settlePose`)，平滑，圆点的位置。纯函数；附着和抬手才显示的距离、角度在文件顶部，其余的初值在各节开头 |
 | `components/steamvr/src/pointer.ts` | 指针的逐帧判断：要不要取指尖、取指尖的结果记成哪一行日志、圆点的显示状态 |
 | `components/steamvr/src/png.ts` | PNG 解码(`decodePng`)：用 pngjs 把一张 PNG 解成 8 位的 RGBA 像素，不是 PNG、文件不完整时抛出带原因的错误 |
 | `components/steamvr/src/sim.ts` | 模拟模式：按脚本给头和手的姿态、指尖、按键，跑完把每块面板的纹理读回存成 PNG，记下各块悬浮窗口最后放在哪、什么时候显示和隐藏 |
-| `components/steamvr/src/api.ts` | 组件用到的原生能力的接口：`Vr`(悬浮窗口的绝对位置 `place` 和跟着设备 `placeOn`、姿态、输入、应用登记)、`Gpu`(共享纹理复制到常驻纹理)，建一次连接用的 `VrBackend` 和连接时给的选项 `ConnectOptions`，显卡设备丢了的错误 `GpuLost` |
-| `components/steamvr/src/openvr.ts` | `OpenVR`：`Vr` 的原生实现，OpenVR C 接口的绑定，只封装用到的方法。手写的函数原型集中在 `PROTOS`(函数表里的方法)和 `ENTRY_PROTOS`(DLL 的入口函数)，头文件里的常量都导出；构造函数收五个接口的函数表(`VrTables`)和连接时的选项，`OpenVR.connect()` 传的是原生的函数表；面板空间和 SteamVR 的站立空间、原始空间之间的换算都在这里(见「面板空间」) |
-| `components/steamvr/src/d3d.ts` | `D3D`：`Gpu` 的原生实现，D3D11 建设备、打开共享纹理、复制到常驻纹理；`readback` 把纹理读回内存，只有模拟模式用 |
+| `components/steamvr/src/api.ts` | 组件用到的原生能力的接口：`Vr`(悬浮窗口的绝对位置 `place` 和跟着设备 `placeOn`、姿态、输入、应用登记)、`Gpu`(共享纹理复制到常驻纹理)，建一次连接用的 `VrBackend` 和连接时给的选项 `ConnectOptions` |
+| `components/steamvr/src/openvr.ts` | `OpenVR`：`Vr` 的原生实现，在共用的 `OpenVrBase` 之上加面板空间、手柄模型里的指尖、应用登记。构造函数收五个接口的函数表(`VrTables`)和连接时的选项，`OpenVR.connect()` 传的是原生的函数表；面板空间和 SteamVR 的站立空间、原始空间之间的换算都在这里(见「面板空间」) |
 | `components/steamvr/src/fake.ts` | `FakeVr`、`FakeGpu`：不碰原生库的 `Vr` 和 `Gpu`，每次调用都记下来，姿态、按键、求交结果、哪个方法出错由外面给。测试和模拟模式用它 |
-| `components/steamvr/src/ffi.ts` | koffi 的公共部分：DLL 句柄、命名类型 |
-| `components/steamvr/src/fntables.ts`、`components/steamvr/src/d3d-vtables.ts` | OpenVR 函数表和 D3D 虚表的方法顺序，由 `scripts/gen-openvr.ts`(读 `vendor/openvr/openvr_capi.h`)和 `scripts/gen-d3d.ts`(读 Windows SDK 头文件)生成 |
+
+和别的组件共用的原生绑定在 `components/_shared/`：
+
+| 文件 | 内容 |
+|---|---|
+| `components/_shared/ffi.ts` | koffi 的公共部分：DLL 句柄、命名类型(调原生库的组件共用) |
+| `components/_shared/openvr/mat.ts` | 3×4 矩阵和三维向量的运算(`mul`、`invert`、`applyPoint`、`applyDir`、`isRigid` 等)，纯函数 |
+| `components/_shared/openvr/structs.ts` | OpenVR C 接口用到的结构体(koffi 命名类型)和头文件里的常量 |
+| `components/_shared/openvr/protos.ts` | 手写的函数原型：`PROTOS`(各接口函数表里的方法)和 `ENTRY_PROTOS`(DLL 的入口函数)，带调用约定的声明只在这个文件里；`INTERFACES` 把接口的版本、方法顺序、原型配在一起 |
+| `components/_shared/openvr/table.ts` | OpenVR 接口的函数表：按方法名取函数 |
+| `components/_shared/openvr/fntables.ts` | 各接口函数表的方法顺序和接口版本，由 `scripts/gen-openvr.ts`(读 `vendor/openvr/openvr_capi.h`)生成 |
+| `components/_shared/openvr/entry.ts` | `openvr_api.dll` 的入口：DLL 的位置(`useOpenVrDll`)、探测 SteamVR 在不在运行(`runtimeRunning`)、以悬浮窗口应用身份初始化并取各接口的函数表(`openTables`)、结束(`closeOpenVr`)。初始化和结束是整个进程的：一个进程里只有一个连接 |
+| `components/_shared/openvr/base.ts` | `OpenVrBase`：一次连接里各悬浮窗口应用都用到的部分——设备姿态(按给的空间取)、事件、刷新率、头显所在的显卡、悬浮窗口的建和销毁、显示和隐藏、宽度、排序、贴纹理和贴像素、预乘透明度的标记、位置，动作清单、动作句柄、动作集、数字动作、一维模拟动作(`axis`)和动作的状态来自哪个按键(`origin`) |
+| `components/_shared/openvr/eye.ts` | `EyeSource`：一只眼睛的视锥(`GetProjectionRaw` 的四个值)、眼睛相对头显的变换、眼睛的图像(合成器的镜像纹理，取不到时抛出带错误码的 `MirrorError`)。显示方不用它 |
+| `components/_shared/d3d/com.ts` | COM 对象按虚表序号的调用、接口 ID、HRESULT 的检查；显卡设备丢了的错误 `GpuLost` |
+| `components/_shared/d3d/device.ts` | `D3D`：`Gpu` 的原生实现，D3D11 建设备、打开共享纹理、复制到常驻纹理；另有把一张纹理里的一块区域读回内存(`beginRead`、`finishRead`，不阻塞，能读的格式在 `READ_FORMATS`)、取着色器资源视图背后的纹理和它的尺寸(`textureOf`、`describe`)，显示方不用；`readback` 把整张纹理读回内存，只有模拟模式用 |
+| `components/_shared/d3d/vtables.ts` | 用到的 COM 接口在虚表里的方法顺序，由 `scripts/gen-d3d.ts`(读 Windows SDK 头文件)生成 |
+| `components/_shared/bitmap.ts` | 位图的类型 `Bitmap`(RGBA，自上而下逐行) |
 
 组件和这几样东西打交道：`ctx.panels`(面板目录、面板页面的画面和指点事件)、远程服务 `panels`(自己提供)、`ctx.storage`(存布局)、`ctx.config`(组件的设置)、`ctx.status`(状态栏)、总线上核心发的 `core/component-removed`。它不用远程服务 `keyboard`：键盘面板在它这里和别的面板一样。面板页面本身见 [面板页面](panel-page.md)。
 
@@ -241,7 +256,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 
 宽度(`SetOverlayWidthInMeters`)、位置(留在空间里的 `SetOverlayTransformAbsolute`，跟着设备的 `SetOverlayTransformTrackedDeviceRelative`)、显示和隐藏只在和记着的值不同的时候调；显示着没有、位置不向 SteamVR 问。
 
-复制的做法(`components/steamvr/src/d3d.ts`)：
+复制的做法(`components/_shared/d3d/device.ts`)：
 
 - 常驻纹理是 BGRA8、和帧同尺寸的 `ID3D11Texture2D`；帧的尺寸变了就重建(新纹理建不出来时不留着放掉的那张和它的尺寸，下一帧重新建)。
 - **实际宽度**(`span`)：布局里记的宽度(米)说的是页面是清单里的宽度时的。页面改了自己的宽高(见 [组件进程](component-process.md#面板页面))、纹理变窄变宽时，告诉 SteamVR 的宽度 = 宽度 × 交给 SteamVR 的那张纹理的宽 ÷ 清单的纹理宽(页面宽 × 纹理倍数，取整)，面板上的东西一样大；新尺寸的纹理交给 SteamVR 的那一刻才改，还没交过纹理时按页面报的宽算。布局、缩放、远程服务 `panels` 的状态里的宽度都还是前一个；求交和圆点用实际宽度。
@@ -251,7 +266,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 
 ### 重新加载
 
-组件在同一个进程里会被卸载再加载(改了它的设置就是这样生效的)。koffi 的命名类型(结构体、函数原型)整个进程共用，`components/steamvr/src/ffi.ts` 定义类型时同名的已经在了就取已有的；加载过的 DLL 句柄按路径留着不放。
+组件在同一个进程里会被卸载再加载(改了它的设置就是这样生效的)。koffi 的命名类型(结构体、函数原型)整个进程共用，`components/_shared/ffi.ts` 定义类型时同名的已经在了就取已有的；加载过的 DLL 句柄按路径留着不放。
 
 ## 手柄
 
@@ -420,11 +435,11 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `test/vrosc-vr-probe.test.ts` | 探测：用原生的连接方式和一个不存在的 DLL，连不上时同一个错误只记一次 |
 | `test/vr-sim.test.ts` | 模拟模式：脚本的收窄、求交、指着一点时手的姿态、PNG 编码、跑脚本 |
 | `test/vr-world-calls.test.ts` | 留在空间里的面板走一遍常用操作(`test/vr-world-calls.ts`)，对 SteamVR 和显卡的每一次调用和 `test/vr-world-calls.json` 逐条一样。有意改了这些调用时带 `FOXPANEL_RECORD_CALLS=1` 跑这个文件重新记一份 |
-| `test/vr-abi.test.ts` | 拿 `vendor/openvr/openvr_capi.h` 核对 `openvr.ts`：结构体的大小、对齐和字段，每条函数原型，导出的常量，`fntables.ts` 的接口版本和方法顺序，`OpenVR` 的每个方法调的是函数表里的哪一项、传什么参数；跟着游玩空间：关着时的调用、基准什么时候定和怎么取、姿态和位置和射线的换算、重新放、追踪空间换了、再连上时接着用。这一部分只有这里用假函数表测，模拟模式和冒烟检查不经过 `OpenVR` |
+| `test/vr-abi.test.ts` | 拿 `vendor/openvr/openvr_capi.h` 核对 `components/_shared/openvr/`：`structs.ts` 的结构体(大小、对齐、字段)和常量，`protos.ts` 的每条函数原型，`fntables.ts` 的接口版本和方法顺序，带调用约定的声明只在 `protos.ts` 里；`OpenVrBase` 和 `OpenVR` 的每个方法调的是函数表里的哪一项、传什么参数；`EyeSource` 的视锥、眼睛相对头显的变换、眼睛的图像；跟着游玩空间：关着时的调用、基准什么时候定和怎么取、姿态和位置和射线的换算、重新放、追踪空间换了、再连上时接着用。这一部分只有这里用假函数表测，模拟模式和冒烟检查不经过 `OpenVR` |
 
 这些测试共用的假对象在 `test/vr-helpers.ts`：假的面板页面，和一套接好的布局、面板表、会话(假的 SteamVR 和显卡，手动走的时钟)。
 
-改了 `openvr.ts` 里的函数原型、结构体、常量，或换了 `openvr_capi.h` 之后，跑 `node --test test/vr-abi.test.ts` 核对。`d3d.ts` 里的 D3D11 / DXGI 声明没有这样的核对。
+改了 `components/_shared/openvr/` 里的函数原型、结构体、常量，或换了 `openvr_capi.h` 之后，跑 `node --test test/vr-abi.test.ts` 核对。`components/_shared/d3d/` 里手写的结构体、虚表的方法顺序、能读回的格式由 `test/d3d-abi.test.ts` 核对；装着 Windows SDK 时它拿 SDK 的头文件逐项比，没装时那两条跳过。
 
 没有 SteamVR 时看面板页面：带 `FOXPANEL_PANELS=1` 启动，开发用的显示方把每块显示着的面板开成普通窗口(见 [写一个组件](develop.md#不用-steamvr-调试面板))。它不经过这个组件(这个组件这时等着)；附着和抬手才显示在窗口上没有效果。
 
