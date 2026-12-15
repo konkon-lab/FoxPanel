@@ -1,9 +1,37 @@
-// 截图翻译的纯函数：取色。
+// 截图翻译的纯函数：不翻译的段、取色。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import { hexOf, rgbOf, withOpacity } from '../components/screen-translate/src/color.ts';
 import { contrast, palette as paletteOf, type Chosen } from '../components/screen-translate/src/palette.ts';
+import { skipOf } from '../components/screen-translate/src/skip.ts';
+
+// ---------- 不翻译的段 ----------
+
+test('不翻译：只有数字、符号、单个字母的算数字和符号；单个汉字、假名、谚文照常翻译', () => {
+  for (const text of ['123', '12:30', '★★★', '+5%', 'A', 'x 3', '']) assert.equal(skipOf(text, 'en'), 'symbols', text);
+  for (const text of ['火', 'あ', '불', 'OK', 'Hp']) assert.equal(skipOf(text, 'en'), null, text);
+});
+
+test('不翻译：目标是日语时带假名的、目标是韩语时谚文占一半以上的、目标是中文和粤语时全是汉字的算已经是目标语言', () => {
+  assert.equal(skipOf('これは東京です', 'ja'), 'same');
+  assert.equal(skipOf('東京', 'ja'), null);
+  assert.equal(skipOf('안녕하세요 VR', 'ko'), 'same');
+  assert.equal(skipOf('VRChat에서', 'ko'), null);
+  for (const target of ['zh-Hans', 'zh-Hant', 'yue', 'ZH-hant']) {
+    assert.equal(skipOf('你好，世界 123', target), 'same', target);
+    assert.equal(skipOf('你好 world', target), null, target);
+    assert.equal(skipOf('東京へ行く', target), null, target);
+  }
+});
+
+test('不翻译：拉丁字母、西里尔字母的原文不论目标语言都照常翻译；别的文字译成别的语言也照常', () => {
+  for (const target of ['en', 'fr', 'de', 'es']) assert.equal(skipOf('Bonjour le monde', target), null, target);
+  assert.equal(skipOf('Привет, мир', 'ru'), null);
+  assert.equal(skipOf('こんにちは', 'zh-Hans'), null);
+  assert.equal(skipOf('你好', 'ja'), null);
+  assert.equal(skipOf('안녕하세요', 'en'), null);
+});
 
 // ---------- 取色 ----------
 
