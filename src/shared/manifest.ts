@@ -71,7 +71,7 @@ export interface PanelDecl {
   glance: boolean;            // 附着在手上时只在正面朝向眼睛时显示
   keep: boolean;              // 收起后页面不关
   sound: boolean;            // 页面出声(按键音)
-  focusable: boolean;         // 桌面窗口可以取得键盘焦点
+  focusable: boolean;         // 桌面窗口可以取得键盘焦点；为假的窗口点它不改变桌面的前台，始终在别的窗口上面、不能最小化
   slots: string[];            // 根组件有哪些插槽(名字)
   single: string[];           // slots 里只放一个部件的那些插槽(清单里写 { "single": true })
   names: Record<string, Text>;   // 起了名字的插槽：插槽名 → 名字(界面上当挂进它的部件的类别)

@@ -755,8 +755,11 @@ async function stop(app: Running): Promise<void> {
 
 // ---- 系统里的窗口 ----
 
+const MOUSE_LAYER = 'Chrome_RenderWidgetHostHWND';   // 页面窗口里接收鼠标消息的子窗口的窗口类
+
 interface User32 {
-  next(parent: null, after: unknown, cls: null, title: null): unknown;   // 下一个顶层窗口；没有了为 null
+  // parent 为 null 时是 after 之后的下一个顶层窗口，否则是 parent 里的子窗口；cls 不是 null 时只要这个窗口类的；没有了为 null
+  next(parent: unknown, after: unknown, cls: string | null, title: null): unknown;
   owner(hwnd: unknown, pid: [number]): number;
   visible(hwnd: unknown): boolean;
   title(hwnd: unknown, text: Buffer, max: number): number;
@@ -775,19 +778,31 @@ function windowsApi(): User32 {
   return user32;
 }
 
-// 一个进程的顶层窗口里，系统说正显示着的那些的标题(问 user32，不经程序自己)。只在 Windows 上能用
-function shownTitles(pid: number): string[] {
+// 一个进程的顶层窗口里，系统说正显示着的那些：句柄和标题(问 user32，不经程序自己)。只在 Windows 上能用
+function shownWindows(pid: number): { hwnd: unknown; title: string }[] {
   const api = windowsApi();
-  const titles: string[] = [];
+  const shown: { hwnd: unknown; title: string }[] = [];
   const text = Buffer.alloc(TITLE_MAX * 2);
   // 顶层窗口最多数这么多个，免得窗口表在变时转不出来
   for (let hwnd = api.next(null, null, null, null), n = 0; hwnd !== null && n < 100_000; hwnd = api.next(null, hwnd, null, null), n++) {
     const owner: [number] = [0];
     api.owner(hwnd, owner);
     if (owner[0] !== pid || !api.visible(hwnd)) continue;
-    titles.push(text.toString('utf16le', 0, api.title(hwnd, text, TITLE_MAX) * 2));
+    shown.push({ hwnd, title: text.toString('utf16le', 0, api.title(hwnd, text, TITLE_MAX) * 2) });
   }
-  return titles;
+  return shown;
+}
+
+const shownTitles = (pid: number): string[] => shownWindows(pid).map(w => w.title);
+
+// 一个进程显示着的顶层窗口里，接收鼠标消息的子窗口没在显示的那些的标题：这样的窗口不取得焦点时，鼠标按下到不了页面。
+// 经调试协议发的鼠标事件不经过系统的窗口，查不出这一点
+function deafTitles(pid: number): string[] {
+  const api = windowsApi();
+  return shownWindows(pid).filter(w => {
+    const layer = api.next(w.hwnd, null, MOUSE_LAYER, null);
+    return layer === null || !api.visible(layer);
+  }).map(w => w.title);
 }
 
 // 每隔 POLL_MS 读一次 read()，ok(值) 为真时返回这个值；读的时候出错算没等到。
@@ -2243,13 +2258,15 @@ async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string
     await expect('整组收起', [], s => s.stowed && all.every(id => viewOf(s, id).open));
     await call('toggleAll');
     await expect('恢复同一组', four, s => !s.stowed);
+    // 隐藏过再显示的面板窗口，接收鼠标消息的子窗口也显示着
+    await until(app, '恢复的面板窗口里接收鼠标消息的子窗口显示着', STEP_MS, () => deafTitles(pid).filter(title => [...titles.values()].includes(title)), deaf => deaf.length === 0);
     await call('set', CLOCK_ID, { pinned: true });
     await call('toggleAll');
     await expect('常显的时钟留着，别的收起', [CLOCK_ID], s => s.stowed && viewOf(s, CLOCK_ID).pinned);
     await call('toggleAll');
     await call('set', CLOCK_ID, { pinned: false });
     await expect('恢复，时钟不常显', four, s => !s.stowed && !viewOf(s, CLOCK_ID).pinned);
-    notes.push('没有面板藏着时 toggleAll 把四块的窗口都隐藏(状态里五块仍算打开)，再调恢复同一组；设成常显的时钟不跟着收起');
+    notes.push('没有面板藏着时 toggleAll 把四块的窗口都隐藏(状态里五块仍算打开)，再调恢复同一组，恢复的窗口里接收鼠标消息的子窗口也显示着；设成常显的时钟不跟着收起');
 
     // 不合格的调用不起作用：面板 id 不是字符串、开关不是布尔、宽度不是数、没有这块面板
     await call('open', 5, false);

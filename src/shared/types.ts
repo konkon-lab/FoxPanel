@@ -311,7 +311,7 @@ export interface PanelPlan {
   remotes: string[];                 // 这一页够得着的远程服务名
   skin: string | null;               // 皮肤 css 地址
   sound: boolean;                    // 页面出声(按键音)
-  focusable: boolean;                // 桌面窗口可以取得键盘焦点
+  focusable: boolean;                // 桌面窗口可以取得键盘焦点；为假的窗口点它不改变桌面的前台，始终在别的窗口上面、不能最小化
   preview: boolean;                  // 页面显示在普通窗口里
 }
 

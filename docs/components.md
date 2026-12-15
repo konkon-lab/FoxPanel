@@ -109,7 +109,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "spawn": "front",              // 第一次出现的位置：front(正前方) / low(前下方) / side(右前方)
   "glance": false,               // 抬手才显示：附着在手上时只在正面朝向眼睛时显示；anchor 是 left / right 时默认 true
   "keep": false,                 // 收起后页面不关(页面里的状态留着)
-  "focusable": true,             // 桌面窗口可取得键盘焦点，设为 false 时仍可用鼠标操作
+  "focusable": true,             // 桌面窗口可取得键盘焦点；设为 false 时点它不改变桌面的前台，窗口始终在别的窗口上面，仍可用鼠标操作
   "sound": false,                // 页面出声：按钮按下有按键音；false 时页面静音
   "slots": { "items": { "name": { "zh-Hans": "条目", "en": "Items" } }, "title": { "single": true } }   // 根组件有哪些插槽：{ 插槽名: {} }，只放一个部件的写 "single": true，"name" 是插槽的名字(写法同清单的 name，界面上当挂进它的部件的类别)；默认没有，不加载任何部件
 }
@@ -130,7 +130,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `panel.glance 要是 true / false`(`keep`、`sound`、`focusable` 同) | |
 | `panel.slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，里面只认 "single": true(只放一个部件)和 "name"(插槽的名字)` | 值是对象，里面只认 `single`(只能写 `true`)和 `name`(一个字符串，或按界面语言写) |
 
-- 核心按 `width`、`height`、`scale`、`fps`、`sound`、`slots` 创建页面。`focusable` 控制桌面窗口能否取得键盘焦点。摆放选项 `meters`、`minMeters`、`maxMeters`、`anchor`、`spawn`、`glance`、`keep` 由显示方处理。预装的 SteamVR 组件支持这些摆放选项，开发用的显示方把它们记进布局。见 [SteamVR 悬浮面板](steamvr.md#附着的面板)。
+- 核心按 `width`、`height`、`scale`、`fps`、`sound`、`slots` 创建页面。`focusable` 控制桌面窗口能否取得键盘焦点：设为 `false` 的窗口点它不改变桌面的前台，始终在别的窗口上面，不能最小化，能拖标题栏挪动、能关闭；适合屏幕键盘这类不该从别的窗口拿走焦点的面板。摆放选项 `meters`、`minMeters`、`maxMeters`、`anchor`、`spawn`、`glance`、`keep` 由显示方处理。预装的 SteamVR 组件支持这些摆放选项，开发用的显示方把它们记进布局。见 [SteamVR 悬浮面板](steamvr.md#附着的面板)。
 - `anchor`、`glance` 是面板第一次进显示方的布局时的取值，之后以布局里记的为准(经远程服务 `panels` 的 `set` 改，`reset` 回清单的值)。`head` 的面板跟着头显走，`left` / `right` 的跟着那只手的手柄走、一开始锁着、那只手的射线点不到它(用另一只手指和点)；`glance` 为真时手垂着不显示，面板的正面转向眼睛才显示。附着的面板没摆过时在设备上的默认位置：头显前方 0.45 米、下方 0.25 米；手柄靠手腕、朝手背的一侧。手上的面板要小：宽度 0.3 米以内，页面也小、字要大(示例 [`examples/panel-wrist/`](../examples/panel-wrist))。
 - 面板进面板目录时(组件装上、打开)就算打开，跟着显示方的总开关一起显示；想让一块面板不出现，就在组件页关掉它的组件。面板用自己的收起按钮(`ctx.panel.hide()`)收起后，按总开关显示面板时一起回来；它的组件关掉再打开时也重新出现。清单里没有控制「装上后先不显示」的项。
 - 面板里没有原生的下拉框、右键菜单和键盘焦点，VR 里只有指着点和按住拖；页面不能联网(放在组件的 `main` 部分)。见 [写一个组件](develop.md#二写一块面板)。

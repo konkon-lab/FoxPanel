@@ -276,7 +276,8 @@ src/
 │   ├─ payload.ts        远程调用的参数和总线消息的大小
 │   ├─ app.ts            应用信息和主进程组件的通用请求
 │   ├─ panels.ts         面板页面：按面板 id 持有页面、把帧交给显示方、保留期
-│   ├─ panel-window.ts   面板窗口和句柄复制的适配(BrowserWindow、kernel32)
+│   ├─ panel-window.ts   面板窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32)
+│   ├─ title-bar.ts      不取得焦点的面板窗口的标题栏(挪窗口、关窗口)
 │   ├─ page-bus.ts       总线在页面一侧的登记和投递
 │   ├─ pages.ts          媒体页面
 │   ├─ settings.ts       config.json

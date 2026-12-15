@@ -35,6 +35,8 @@ class FakeContents extends EventEmitter {
   send(channel: string, ...args: unknown[]): void { this.calls.push(`send ${channel} ${JSON.stringify(args)}`); }
 }
 
+const HWND = 0x51234n;   // 假窗口的系统句柄
+
 // 代替 electron 的 BrowserWindow：记下构造参数和对窗口做的事
 const built: FakeBrowserWindow[] = [];
 class FakeBrowserWindow extends EventEmitter {
@@ -43,6 +45,7 @@ class FakeBrowserWindow extends EventEmitter {
   readonly calls: string[] = [];
   size: number[] = [0, 0];
   destroyed = false;
+  readonly hooks = new Map<number, (wParam: Buffer, lParam: Buffer) => void>();
 
   constructor(options: unknown) {
     super();
@@ -63,16 +66,37 @@ class FakeBrowserWindow extends EventEmitter {
     this.size = [width, height];
   }
   getContentSize(): number[] { return [...this.size]; }
+  removeMenu(): void { this.calls.push('removeMenu'); }
+  hookWindowMessage(message: number, fn: (wParam: Buffer, lParam: Buffer) => void): void { this.hooks.set(message, fn); }
+  getNativeWindowHandle(): Buffer {
+    const handle = Buffer.alloc(8);
+    handle.writeBigUInt64LE(HWND);
+    return handle;
+  }
+  close(): void {
+    this.calls.push('close');
+    this.destroyed = true;
+    this.emit('closed');
+  }
 }
 
 // 代替 koffi 加载的 kernel32：记下每次调用；process = OpenProcess 的返回值(0 = 打不开)，copied = DuplicateHandle 写出的句柄(null = 复制失败)
 const SELF = 0xFFFFFFFFFFFFFFFFn;   // GetCurrentProcess 返回的伪句柄
 const kernel32 = {
   calls: [] as string[],
-  loaded: [] as string[],
   process: 77 as number | bigint,
   copied: 4242 as number | bigint | null,
 };
+// 代替 koffi 加载的 user32：鼠标的位置(物理像素)，左边、右边两个键按着没有，系统里交换了左右键没有；
+// 假窗口的位置(物理像素)和对它调过的 SetWindowPos
+const user32 = {
+  cursor: { x: 0, y: 0 },
+  down: { left: false, right: false },
+  swapped: false,
+  place: [100, 200] as [number, number],
+  moves: [] as string[],
+};
+const loaded: string[] = [];   // koffi 加载过的库，按加载的先后
 function nativeFunc(proto: string): (...args: unknown[]) => unknown {
   if (proto.includes('OpenProcess')) {
     return (...args) => {
@@ -94,6 +118,34 @@ function nativeFunc(proto: string): (...args: unknown[]) => unknown {
       return true;
     };
   }
+  // 虚拟键码 1 是左边的键，2 是右边的键；按着时最高位是 1
+  if (proto.includes('GetAsyncKeyState')) return key => ((key === 1 ? user32.down.left : key === 2 && user32.down.right) ? -0x8000 : 0);
+  // 23 = 交换了左右键没有
+  if (proto.includes('GetSystemMetrics')) return index => (index === 23 && user32.swapped ? 1 : 0);
+  if (proto.includes('GetCursorPos')) {
+    return point => {
+      if (!Buffer.isBuffer(point)) return false;
+      point.writeInt32LE(user32.cursor.x, 0);
+      point.writeInt32LE(user32.cursor.y, 4);
+      return true;
+    };
+  }
+  if (proto.includes('GetWindowRect')) {
+    return (window, rect) => {
+      if (window !== HWND || !Buffer.isBuffer(rect)) return false;
+      rect.writeInt32LE(user32.place[0], 0);
+      rect.writeInt32LE(user32.place[1], 4);
+      return true;
+    };
+  }
+  if (proto.includes('SetWindowPos')) {
+    return (window, ...rest) => {
+      const [, x, y] = rest;
+      user32.moves.push(`${String(window)} ${rest.join(' ')}`);
+      if (typeof x === 'number' && typeof y === 'number') user32.place = [x, y];
+      return true;
+    };
+  }
   return () => SELF;
 }
 
@@ -101,7 +153,7 @@ const KEY = Symbol.for('foxpanel.test.panel-window');
 Object.assign(globalThis, {
   [KEY]: {
     BrowserWindow: FakeBrowserWindow,
-    koffi: { load: (file: string) => { kernel32.loaded.push(file); return { func: nativeFunc }; } },
+    koffi: { load: (file: string) => { loaded.push(file); return { func: nativeFunc }; } },
   },
 });
 const stub = (source: string): string => `data:text/javascript,${encodeURIComponent(`const fake = globalThis[Symbol.for('foxpanel.test.panel-window')];\n${source}`)}`;
@@ -151,6 +203,8 @@ test('离屏方式：隐藏、无边框、透明的窗口，画面是共享纹�
   assert.ok(made);
   assert.equal(win.id, made.webContents.id);
   assert.deepEqual(made.webContents.calls, []);
+  // 离屏窗口不动菜单、不接标题栏
+  assert.deepEqual([made.calls, made.hooks.size], [[], 0]);
   // 页面限制装上了：新窗口一律拒绝，跳到别的地址被拦
   assert.deepEqual(made.webContents.openHandler?.(), { action: 'deny' });
   let prevented = 0;
@@ -163,14 +217,115 @@ test('离屏方式：隐藏、无边框、透明的窗口，画面是共享纹�
   assert.equal(made.webContents.rtcPolicy, 'disable_non_proxied_udp');
 });
 
-test('窗口方式：普通窗口先不显示，带标题、不能改大小，不开离屏；不出声的静音', () => {
+test('窗口方式：普通窗口先不显示，带标题、不带菜单、不能改大小，不开离屏、留着后台节流；不出声的静音', () => {
   built.length = 0;
-  createPanelWindow(specOf({ mode: 'window', scale: 1, sound: false, focusable: false }), 'preload-page.cjs', '键盘', recorder().events);
+  createPanelWindow(specOf({ mode: 'window', scale: 1, sound: false }), 'preload-page.cjs', '时钟', recorder().events);
   assert.deepEqual(built.map(w => w.options), [{
-    show: false, width: 1400, height: 490, useContentSize: true, title: '键盘', autoHideMenuBar: true, resizable: false, focusable: false,
-    webPreferences: { preload: 'preload-page.cjs', sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false },
+    show: false, width: 1400, height: 490, useContentSize: true, title: '时钟', resizable: false,
+    webPreferences: { preload: 'preload-page.cjs', sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
   }]);
+  assert.deepEqual(built[0]?.calls, ['removeMenu']);
+  assert.equal(built[0]?.hooks.size, 0);
   assert.deepEqual(built[0]?.webContents.calls, ['setAudioMuted true']);
+});
+
+// 鼠标按在没激活的窗口上的消息的 lParam：低 16 位是按下的部位，其上 16 位是鼠标消息
+function pressOn(hit: number, message: number): Buffer {
+  const lParam = Buffer.alloc(8);
+  lParam.writeUInt16LE(hit, 0);
+  lParam.writeUInt16LE(message, 2);
+  return lParam;
+}
+
+const HIT_CAPTION = 2;     // 命中的部位：标题
+const HIT_CLOSE = 20;      // 命中的部位：关闭按钮
+const PRIMARY_DOWN = 0x201;   // 鼠标消息：主键按下
+const OTHER_DOWN = 0x204;     // 鼠标消息：另一个键按下
+
+// 建一个不取得焦点的窗口方式的面板窗口，返回假窗口、它接的「鼠标按在没激活的窗口上」的处理函数和记下的事件
+function passiveWindow(): { made: FakeBrowserWindow; press(hit: number, message: number): void; seen: string[] } {
+  built.length = 0;
+  Object.assign(user32, { cursor: { x: 0, y: 0 }, down: { left: false, right: false }, swapped: false, place: [100, 200], moves: [] });
+  const { seen, events } = recorder();
+  createPanelWindow(specOf({ mode: 'window', scale: 1, focusable: false }), 'preload-page.cjs', '键盘', events);
+  const [made] = built;
+  assert.ok(made);
+  const hook = made.hooks.get(0x21);
+  assert.ok(hook);
+  return { made, press: (hit, message) => hook(Buffer.alloc(8), pressOn(hit, message)), seen };
+}
+
+test('窗口方式、不取得焦点：点它不改前台，始终在最前、不能最小化、留着后台节流；只接鼠标按在没激活的窗口上这一条消息', () => {
+  const { made } = passiveWindow();
+  assert.deepEqual(made.options, {
+    show: false, width: 1400, height: 490, useContentSize: true, title: '键盘', resizable: false,
+    focusable: false, alwaysOnTop: true, minimizable: false,
+    webPreferences: { preload: 'preload-page.cjs', sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
+  });
+  assert.deepEqual([made.calls, [...made.hooks.keys()]], [['removeMenu'], [0x21]]);
+});
+
+test('不取得焦点的窗口：主键按住标题时跟着鼠标挪，只改位置；另一个键、别的部位不挪；松开后不再跟', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { made, press } = passiveWindow();
+  user32.down.left = true;
+  user32.cursor = { x: 500, y: 300 };
+  press(1, PRIMARY_DOWN);
+  press(HIT_CAPTION, OTHER_DOWN);
+  user32.cursor = { x: 530, y: 320 };
+  t.mock.timers.tick(48);
+  assert.deepEqual(user32.moves, []);
+  user32.cursor = { x: 500, y: 300 };
+  press(HIT_CAPTION, PRIMARY_DOWN);
+  user32.cursor = { x: 530, y: 320 };
+  t.mock.timers.tick(16);
+  // 选项 21 = 0x15：大小和层叠顺序不动、不激活
+  assert.deepEqual([user32.place, user32.moves], [[130, 220], [`${HWND} 0 130 220 0 0 21`]]);
+  user32.down.left = false;
+  user32.cursor = { x: 900, y: 900 };
+  t.mock.timers.tick(48);
+  assert.deepEqual([user32.place, user32.moves.length, made.calls], [[130, 220], 1, ['removeMenu']]);
+});
+
+test('不取得焦点的窗口：系统里交换了左右键时，按着右边的键算主键按着', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { press } = passiveWindow();
+  user32.swapped = true;
+  user32.down.right = true;
+  user32.cursor = { x: 500, y: 300 };
+  press(HIT_CAPTION, PRIMARY_DOWN);
+  user32.cursor = { x: 510, y: 300 };
+  t.mock.timers.tick(16);
+  assert.deepEqual(user32.place, [110, 200]);
+  // 只按着左边的键：不算，停下
+  user32.down = { left: true, right: false };
+  user32.cursor = { x: 600, y: 300 };
+  t.mock.timers.tick(32);
+  assert.deepEqual([user32.place, user32.moves.length], [[110, 200], 1]);
+});
+
+test('不取得焦点的窗口：主键按下关闭按钮就关；挪动途中窗口关掉，不再挪', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { made, press, seen } = passiveWindow();
+  user32.down.left = true;
+  press(HIT_CLOSE, OTHER_DOWN);
+  assert.deepEqual(made.calls, ['removeMenu']);
+  press(HIT_CAPTION, PRIMARY_DOWN);
+  user32.cursor = { x: 40, y: 0 };
+  t.mock.timers.tick(16);
+  press(HIT_CLOSE, PRIMARY_DOWN);
+  assert.deepEqual([made.calls, seen], [['removeMenu', 'close'], ['closed']]);
+  user32.cursor = { x: 80, y: 0 };
+  t.mock.timers.tick(48);
+  assert.equal(user32.moves.length, 1);
+  // 另一个窗口挪动途中被销毁(不是按关闭按钮)：closed 事件停下挪动
+  const other = passiveWindow();
+  user32.down.left = true;
+  other.press(HIT_CAPTION, PRIMARY_DOWN);
+  other.made.emit('closed');
+  user32.cursor = { x: 300, y: 0 };
+  t.mock.timers.tick(48);
+  assert.deepEqual(user32.moves, []);
 });
 
 test('窗口的事件：出帧、加载完、加载失败(被新的加载打断、子框架的不算)、渲染进程退出、重新加载、改大小、关掉', () => {
@@ -250,5 +405,5 @@ test('句柄：只申请复制句柄的权限打开进程；复制时权限同�
   assert.equal(duplicate(77n, 11n), null);
   kernel32.process = 0;
   assert.equal(openProcess(1), null);
-  assert.deepEqual(kernel32.loaded, ['kernel32.dll']);
+  assert.equal(loaded.filter(file => file === 'kernel32.dll').length, 1);
 });

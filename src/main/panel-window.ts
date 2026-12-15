@@ -1,14 +1,21 @@
-// 面板页面的窗口和句柄复制：把 Electron 的窗口和 kernel32 接成 panels.ts 用的接口，这里不放逻辑。
+// 面板页面的窗口和句柄复制：把 Electron 的窗口、kernel32(复制句柄)和 user32(不取得焦点的窗口的标题栏)接成
+// panels.ts 和 title-bar.ts 用的接口，这里不放逻辑。
 // 页面在沙箱里，只有窄 preload(PageApi)；地址由核心给，页面自己去不了别的地址。
 
 import { BrowserWindow } from 'electron';
 import koffi from 'koffi';
 import type { PageEvents, PageWindow, PanelWindowSpec, SharedFrame } from './panels.ts';
 import { lockDown } from './senders.ts';
+import { titleBar } from './title-bar.ts';
 
 const PROCESS_DUP_HANDLE = 0x40;    // OpenProcess 的权限：可以往这个进程里复制句柄
 const DUPLICATE_SAME_ACCESS = 0x2;  // DuplicateHandle 的选项：新句柄的权限和原句柄相同
 const ERR_ABORTED = -3;             // 加载被新的加载打断(重新加载时)，不算失败
+const WM_MOUSEACTIVATE = 0x21;      // 窗口消息：鼠标按在没激活的窗口上
+const VK_LBUTTON = 1;               // 鼠标左边那个键的虚拟键码
+const VK_RBUTTON = 2;               // 鼠标右边那个键的虚拟键码
+const SM_SWAPBUTTON = 23;           // GetSystemMetrics 的项：系统设置里交换了鼠标左右键没有
+const MOVE_ONLY = 0x15;             // SetWindowPos 的选项 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE：只改位置
 
 // koffi 的 uint64：安全整数范围内是 number，否则是 bigint
 type Handle = number | bigint;
@@ -51,18 +58,81 @@ export function closeHandle(handle: bigint): void {
   kernel().close(handle);
 }
 
-// 建一块面板的窗口：离屏的(画面是 GPU 共享纹理，隐藏、无边框、透明)或普通窗口(先不显示)；title 是普通窗口的标题。
+interface User32 {
+  key: (key: number) => number;
+  metric: (index: number) => number;
+  cursor: (point: Buffer) => boolean;
+  rect: (window: Handle, rect: Buffer) => boolean;
+  place: (window: Handle, after: Handle, x: number, y: number, width: number, height: number, flags: number) => boolean;
+}
+
+// user32：鼠标的位置和按键、窗口的位置。位置都用屏幕的物理像素
+let u32: User32 | null = null;
+function user(): User32 {
+  if (u32) return u32;
+  const lib = koffi.load('user32.dll');
+  u32 = {
+    key: lib.func('int16_t __stdcall GetAsyncKeyState(int key)') as User32['key'],
+    metric: lib.func('int __stdcall GetSystemMetrics(int index)') as User32['metric'],
+    cursor: lib.func('bool __stdcall GetCursorPos(void *point)') as User32['cursor'],
+    rect: lib.func('bool __stdcall GetWindowRect(uint64 window, void *rect)') as User32['rect'],
+    place: lib.func('bool __stdcall SetWindowPos(uint64 window, uint64 after, int x, int y, int width, int height, uint32 flags)') as User32['place'],
+  };
+  return u32;
+}
+
+// 鼠标主键这一刻按着没有。GetAsyncKeyState 看的是实际的左右键，交换了左右键的系统上主键是右边那个
+function primaryDown(): boolean {
+  const u = user();
+  return (u.key(u.metric(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) !== 0;
+}
+
+// 不取得焦点的窗口的标题栏：鼠标按在窗口的边框和标题栏上时，按下的部位和鼠标消息交给 title-bar.ts。
+// 挪窗口用物理像素、只改位置：窗口的大小不经过缩放换算，挪多少次都不变
+function serveTitleBar(win: BrowserWindow): void {
+  const handle = win.getNativeWindowHandle().readBigUInt64LE();
+  const bar = titleBar({
+    cursor() {
+      const point = Buffer.alloc(8);   // POINT
+      return user().cursor(point) ? { x: point.readInt32LE(0), y: point.readInt32LE(4) } : null;
+    },
+    position() {
+      const rect = Buffer.alloc(16);   // RECT
+      return !win.isDestroyed() && user().rect(handle, rect) ? { x: rect.readInt32LE(0), y: rect.readInt32LE(4) } : null;
+    },
+    move: to => { user().place(handle, 0, to.x, to.y, 0, 0, MOVE_ONLY); },
+    close: () => win.close(),
+    primaryDown,
+    every(run, ms) {
+      const timer = setInterval(run, ms);
+      return () => clearInterval(timer);
+    },
+  });
+  // lParam 的低 16 位是按下的部位，其上 16 位是引起它的鼠标消息
+  win.hookWindowMessage(WM_MOUSEACTIVATE, (_wParam, lParam) => bar.pressed(lParam.readUInt16LE(0), lParam.readUInt16LE(2)));
+  win.on('closed', () => bar.stop());
+}
+
+// 建一块面板的窗口：离屏的(画面是 GPU 共享纹理，隐藏、无边框、透明)或普通窗口(先不显示，不带菜单)；title 是普通窗口的标题。
+// 不取得焦点的普通窗口点它不改变桌面的前台，始终在别的窗口上面，不能最小化，标题栏由 serveTitleBar 处理。
+// 后台节流只有离屏窗口建的时候关着(窗口一直隐藏，画着时页面要照常运行)。普通窗口不关：页面的可见状态跟着窗口的
+// 隐藏、显示和被完全遮住变化，隐藏时按浏览器的规则降低计时器频率、暂停渲染；页面里接收鼠标消息的子窗口靠这个状态
+// 在窗口重新显示时恢复，不取得焦点的窗口上鼠标按下要经它才到得了页面。
 // 窗口销毁之后各方法什么都不做
 export function createPanelWindow(spec: PanelWindowSpec, preload: string, title: string, events: PageEvents): PageWindow {
   const offscreen = spec.mode === 'frames';
+  const passive = !offscreen && !spec.focusable;
   const win = new BrowserWindow({
     show: false, width: spec.width, height: spec.height, useContentSize: true,
-    ...(offscreen ? { frame: false, transparent: true } : { title, autoHideMenuBar: true, resizable: false, focusable: spec.focusable }),
+    ...(offscreen ? { frame: false, transparent: true } : { title, resizable: false }),
+    ...(passive ? { focusable: false, alwaysOnTop: true, minimizable: false } : {}),
     webPreferences: {
-      preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false,
-      ...(offscreen ? { offscreen: { useSharedTexture: true, deviceScaleFactor: spec.scale } } : {}),
+      preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false,
+      ...(offscreen ? { backgroundThrottling: false, offscreen: { useSharedTexture: true, deviceScaleFactor: spec.scale } } : {}),
     },
   });
+  if (!offscreen) win.removeMenu();
+  if (passive) serveTitleBar(win);
   const wc = win.webContents;
   const id = wc.id;
   if (!spec.sound) wc.setAudioMuted(true);

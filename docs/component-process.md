@@ -16,7 +16,8 @@
 | `src/main/relay.ts` | `ServiceRelay`：远程服务的通道 |
 | `src/main/app.ts` | `AppBridge`：应用信息和主进程组件的通用请求 |
 | `src/main/panels.ts` | `PanelPages`：面板页面(按面板 id 持有页面、交帧、保留期) |
-| `src/main/panel-window.ts` | 面板窗口和句柄复制的适配(BrowserWindow、kernel32) |
+| `src/main/panel-window.ts` | 面板窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32) |
+| `src/main/title-bar.ts` | 不取得焦点的面板窗口的标题栏：按住标题挪窗口、按关闭按钮关窗口 |
 
 ## 进程
 
@@ -246,7 +247,7 @@
 **开页面**：
 
 - 发起的组件要是当前生效的显示方(远程服务 `panels` 生效的提供者)、并且就在发消息的进程里，否则回 `failed`(`not the active display`)并记一行警告。面板不在目录里回 `failed`(`no such panel`)；同时存在的页面已经有 12 个(`PANEL_PAGES_MAX`，保留期里的也算)回 `failed`(`too many panels`)；窗口建不出来回 `failed`(`cannot open the page`)。
-- 没有这一页时建窗口(`src/main/panel-window.ts`)：离屏方式是隐藏、无边框、透明的离屏窗口(`useSharedTexture`，`deviceScaleFactor` 是清单的纹理倍数，帧率是清单的上限)，窗口方式是不能改大小的普通窗口(标题是面板的名字，能不能取得键盘焦点按清单的 `focusable`)；清单没写 `sound` 的静音。窗口建好、加载地址之前登记为这块面板的页面(带上计划里的组件 id 和远程服务名)，然后加载 `fox://<面板 id>.panel/panel.html`。
+- 没有这一页时建窗口(`src/main/panel-window.ts`)：离屏方式是隐藏、无边框、透明的离屏窗口(`useSharedTexture`，`deviceScaleFactor` 是清单的纹理倍数，帧率是清单的上限)，窗口方式是不能改大小、不带菜单的普通窗口(标题是面板的名字)，不关后台节流：窗口隐藏、最小化或被完全遮住时，页面按浏览器的规则降低计时器频率、暂停渲染(离屏窗口建的时候后台节流关着，停画时打开、画着时关掉)；清单的 `focusable` 为 `false` 时窗口不取得焦点：点它不改变桌面的前台，始终在别的窗口上面，没有最小化按钮。这类窗口上按在标题栏的鼠标按下到不了系统的标题栏处理，由 `src/main/title-bar.ts` 处理：主键按住标题时窗口跟着鼠标挪，主键按下关闭按钮时关窗口。按在页面上的鼠标按下经页面里接收鼠标消息的子窗口到页面，这个子窗口在窗口重新显示时靠页面的可见状态恢复，所以窗口方式不关后台节流。清单没写 `sound` 的静音。窗口建好、加载地址之前登记为这块面板的页面(带上计划里的组件 id 和远程服务名)，然后加载 `fox://<面板 id>.panel/panel.html`。
 - 页面已经在、显示方式相同：接过来——放掉交给前一个收帧方的帧，前一个不是它时告诉前一个 `gone`(`taken over`)，把大小和状态发给新的，开始画并重画一帧。页面里的东西原样留着。
 - 页面已经在但显示方式不同(离屏 ↔ 窗口)、或页面出过错：销毁重建。
 
