@@ -15,15 +15,16 @@ import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
 import { Stage, type Speaker } from './stage.ts';
 import { SIZES, type Pack, type Size } from './state.ts';
-import { clean, framesFor, languageOf, pieces, readable, type Language } from './text.ts';
+import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
 import { Voices } from './voices.ts';
 import { audible, concat, fromWav, toWav } from './wav.ts';
 
 const GB = 1024 ** 3;
 const MAX_CHARS = 500;             // 单次合成的最大字数
 const SYNTHESIZE_MS = 40_000;      // 单句从接收到合成完成的时限(毫秒)，排队和加载模型都算在内；比语音合成组件等的时间短
-// 各组模型空闲超过此时长后释放(毫秒)
-const IDLE_MS: Readonly<Record<Pack, number>> = { speak: 10 * 60_000, design: 2 * 60_000 };
+const DESIGN_IDLE_MS = 2 * 60_000; // 音色设计模型空闲超过此时长后释放(毫秒)；说话模型的空闲时长由设置决定
+const MAX_IDLE_MIN = 120;          // 设置中闲置时长的上限(分钟)
+const DEFAULT_IDLE_MIN = 10;       // 闲置时长超出范围时采用的默认值(分钟)
 const SERVICE = 'synthesizer';
 const ENGINE = ['vendor', 'tts', 'qwen.dll'];   // 引擎在程序目录里的位置
 
@@ -49,8 +50,17 @@ export interface Deps {
   deadline(): AbortSignal;               // 一句合成的时限：从收到这一句算起，到时中止
 }
 
-// 设置里模型的大小；不认识的值为标准大小
+// 设置的收窄
 export const sizeSetting = (raw: unknown): Size => SIZES.find(s => s === raw) ?? '1.7b';
+export const idleSetting = (raw: unknown): number => (typeof raw === 'number' && raw >= 0 && raw <= MAX_IDLE_MIN ? raw : DEFAULT_IDLE_MIN) * 60_000;
+
+// 设置里的模型文件夹：未填写时位于数据文件夹；不是完整路径时抛出异常，组件加载失败
+export function folderSetting(raw: unknown, data: string): string {
+  const chosen = typeof raw === 'string' ? raw.trim() : '';
+  if (!chosen) return path.join(data, 'models');
+  if (!path.isAbsolute(chosen)) throw new Error(`the model folder has to be a full path: ${chosen}`);
+  return chosen;
+}
 
 // 合成一段；无声时更换随机种子重试一次，仍无声则报错
 async function speakPiece(speaker: Speaker, text: string, language: Language, voice: Timbre): Promise<Float32Array> {
@@ -66,8 +76,9 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
     name: 'yanuo.tts-local',
     apply(ctx) {
       const size = sizeSetting(ctx.config['size']);
+      const language = languageSetting(ctx.config['language']);
       const data = path.join(ctx.dataDir, 'tts-local');
-      const folder = path.join(data, 'models');
+      const folder = folderSetting(ctx.config['folder'], data);
 
       const voices = new Voices(deps.presets, data);
       const talker = modelsOf('speak', size).talker.sha256.slice(0, 16);   // 说话模型：提取的音色数据以该模型为键保存
@@ -92,10 +103,11 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const library = new Library({
         dir: folder, packs: packsOf(size), fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
       });
+      const idle = idleSetting(ctx.config['idle']);
       const stage = new Stage({
         load: deps.engine(path.join(ctx.appDir, ...ENGINE)),
         gpu: deps.gpu(text => ctx.log(text, 'warn')),
-        idleMs: pack => IDLE_MS[pack],
+        idleMs: pack => (pack === 'speak' ? idle : DESIGN_IDLE_MS),
         log: ctx.log, changed,
         plan(pack) {
           if (!library.ready(pack)) throw new Error(`the ${pack} models are not downloaded`);
@@ -125,13 +137,13 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       // 合成一句
       const synthesize = async (raw: string): Promise<SynthesizedAudio> => {
         if ([...raw].length > MAX_CHARS) throw new Error(`at most ${MAX_CHARS} chars per sentence`);
-        const language = languageOf(raw);
-        const text = clean(raw, language);
+        const lang = language ?? languageOf(raw);
+        const text = clean(raw, lang);
         if (!readable(text)) throw new Error('nothing to read');
         return using('speak', async speaker => {
           const timbre = await timbreOf(speaker, voice());
           const parts: Float32Array[] = [];
-          for (const piece of pieces(text)) parts.push(await speakPiece(speaker, piece, language, timbre));
+          for (const piece of pieces(text)) parts.push(await speakPiece(speaker, piece, lang, timbre));
           return { audio: toWav(concat(parts)), mime: 'audio/wav' };
         }, deps.deadline());
       };

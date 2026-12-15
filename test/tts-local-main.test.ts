@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
-import { localSynthesizer } from '../components/tts-local/src/main.ts';
+import { folderSetting, idleSetting, localSynthesizer, sizeSetting } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
 import type { Pack } from '../components/tts-local/src/state.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
@@ -31,6 +31,7 @@ async function until(ready: () => boolean): Promise<void> {
 
 interface Options {
   dir?: string;                          // 数据文件夹；不给时新建一个临时的
+  config?: Record<string, unknown>;
   have?: readonly Pack[];                // 已下载完整的模型组，默认全部完整
   active?: boolean;                      // 登记一开始就生效
   used?: boolean;                        // 有开着的组件用合成服务，默认有
@@ -47,7 +48,7 @@ async function mount(t: TestContext, o: Options = {}) {
   const models = path.join(dir, 'tts-local', 'models');
   fs.mkdirSync(models, { recursive: true });
   for (const pack of o.have ?? ['speak', 'design'] as const) {
-    for (const f of packsOf('1.7b')[pack]) placeholder(models, f.name, f.bytes);
+    for (const f of packsOf(sizeSetting(o.config?.['size']))[pack]) placeholder(models, f.name, f.bytes);
   }
   const disposers: (() => unknown)[] = [];
   const watchers: { serving: ((on: boolean) => void)[]; app: (() => void)[] } = { serving: [], app: [] };
@@ -82,7 +83,7 @@ async function mount(t: TestContext, o: Options = {}) {
   };
   const ctx = {
     id: 'yanuo.tts-local',
-    config: {},
+    config: o.config ?? {},
     dataDir: dir,
     appDir: APP_DIR,
     log: (text: string, level = 'info') => { m.logs.push(level === 'info' ? text.replace(/in [\d.]+s$/, 'in Ns') : `${level} ${text}`); },
@@ -146,20 +147,20 @@ test('合成：照着选用的音色说，语言按文字判断，交回 WAV；�
   assert.deepEqual(again.said()[0]?.voice, timbreOf(text));
 });
 
-test('合成：长文本分段合成后拼接；无声时更换种子重试一次，仍无声则失败', async t => {
+test('合成：长文本分段合成后拼接；设置中指定语言时统一使用该语言；无声时更换种子重试一次，仍无声则失败', async t => {
   let quiet = 0;
-  const m = await mount(t, { say: line => (line.seed !== 1 && quiet-- > 0 ? SILENCE : SOUND) });
-  const res = await m.synth('This is a perfectly ordinary sentence with a few words. '.repeat(4));
+  const m = await mount(t, { config: { language: 'de' }, say: line => (line.seed !== 1 && quiet-- > 0 ? SILENCE : SOUND) });
+  const res = await m.synth('Das ist ein ganz normaler Satz mit einigen Wörtern. '.repeat(4));
   const pieces = m.said().length;
   assert.ok(pieces > 1);
   assert.equal(fromWav(res.audio).length, SOUND.length * pieces);
-  assert.deepEqual([...new Set(m.said().map(l => l.language))], ['en']);
+  assert.deepEqual([...new Set(m.said().map(l => l.language))], ['de']);
   quiet = 1;
-  await m.synth('Hello');
+  await m.synth('Hallo');
   assert.equal(m.said().length, pieces + 2);
   assert.notEqual(m.said().at(-1)?.seed, m.said().at(-2)?.seed);
   quiet = 2;
-  await assert.rejects(m.synth('Hello'), /no sound was produced/);
+  await assert.rejects(m.synth('Hallo'), /no sound was produced/);
 });
 
 test('合成：太长的、没有能读的、模型没下载时失败，不加载模型；显存不够时失败', async t => {
@@ -219,4 +220,16 @@ test('停用：正在进行的合成中止、排队任务取消，均不记为�
   await done;
   assert.deepEqual([m.closes, m.loads], [['base'], ['base']]);
   assert.deepEqual(m.logs.filter(l => l.startsWith('error')), []);
+});
+
+test('设置的收窄：不认识的大小按标准，闲置时间不对时按 10 分钟；模型文件夹未填写时使用数据文件夹，非完整路径时加载失败', async t => {
+  assert.deepEqual(['0.6b', '1.7b', 'x', undefined].map(sizeSetting), ['0.6b', '1.7b', '1.7b', '1.7b']);
+  assert.deepEqual([0, 5, 120, 121, -1, '5'].map(idleSetting), [0, 300_000, 7_200_000, 600_000, 600_000, 600_000]);
+  const data = tempDir(t);
+  assert.deepEqual([undefined, '  ', ` ${data} `].map(raw => folderSetting(raw, data)), [path.join(data, 'models'), path.join(data, 'models'), data]);
+  assert.throws(() => folderSetting('models', data), /the model folder has to be a full path: models/);
+  await assert.rejects(mount(t, { config: { folder: 'models' } }), /full path/);
+  // 完整路径的文件夹：模型从那里找
+  const elsewhere = await mount(t, { config: { folder: tempDir(t) } });
+  await assert.rejects(elsewhere.synth('你好'), /the speak models are not downloaded/);
 });

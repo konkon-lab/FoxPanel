@@ -12,7 +12,7 @@ import type { Memory } from '../components/tts-local/src/gpu.ts';
 import { CODEC, DESIGNER, packsOf, SOURCES, SPEAKERS } from '../components/tts-local/src/models.ts';
 import { LowMemory, Stage, type StageDeps } from '../components/tts-local/src/stage.ts';
 import { SIZES } from '../components/tts-local/src/state.ts';
-import { clean, framesFor, languageOf, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
+import { clean, framesFor, languageOf, LANGUAGES, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
 import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
 import { sayUntilStopped, tempDir } from './tts-local-helpers.ts';
@@ -26,12 +26,13 @@ test('清单：提供 synthesizer、独立进程、安装后默认停用；设�
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
   assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main], ['yanuo.tts-local', ['synthesizer'], 'own', false, 'main.js']);
-  assert.deepEqual(m.settings.map(d => d.key), ['size']);
+  assert.deepEqual(m.settings.map(d => d.key), ['size', 'language', 'idle', 'folder']);
   const options = (key: string): string[] => {
     const d = m.settings.find(x => x.key === key);
     return d?.type === 'select' ? d.options.map(o => o.value) : [];
   };
   assert.deepEqual(options('size'), [...SIZES]);
+  assert.deepEqual(options('language'), ['auto', ...LANGUAGES]);
   assert.ok(readPreinstalled(path.join(ROOT, 'components')).ids.includes(m.id));
   const pkg = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')) as { dependencies?: unknown };
   assert.equal(pkg.dependencies, undefined);
