@@ -15,8 +15,8 @@ const FIRST = LOADED_AT + 1;
 const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const MUTE = '/avatar/parameters/MuteSelf';
 
-// 识别服务发布的一份状态
-const st = (seq: number, session: number, text: string, final: boolean, failed = 0) => ({ seq, session, text, final, failed });
+// 要音频的识别服务发布的一份状态
+const st = (seq: number, session: number, text: string, final: boolean, failed = 0) => ({ audio: true, seq, session, text, final, failed });
 const EMPTY = st(0, 0, '', false);
 
 test('语音输入的清单：选用哪个识别服务是一个 provider 设置项，指着 recognizer；跟随静音键默认开、说完自动发送默认关；提供 dictation，带媒体页部分，装上时关着', () => {
@@ -51,16 +51,18 @@ function seen(): Results {
   return r;
 }
 
-test('识别服务的状态收窄：五个字段都对才算；三个数要是非负安全整数', () => {
+test('识别服务的状态收窄：六个字段都对才算；三个数要是非负安全整数', () => {
   assert.deepEqual(readState({ ...st(3, 7, '好', true, 2), more: 1 }), st(3, 7, '好', true, 2));
   assert.deepEqual(readState(EMPTY), EMPTY);
+  assert.deepEqual(readState({ ...EMPTY, audio: false }), { ...EMPTY, audio: false });
   const bad: unknown[] = [
     undefined, null, 'x', 5, [], [st(1, 1, 'a', true)], {},
     { ...st(1, 1, 'a', true), seq: '1' }, { ...st(1, 1, 'a', true), seq: -1 }, { ...st(1, 1, 'a', true), seq: 1.5 },
     { ...st(1, 1, 'a', true), seq: Number.MAX_SAFE_INTEGER + 1 }, { ...st(1, 1, 'a', true), session: null }, { ...st(1, 1, 'a', true), session: -3 },
     { ...st(1, 1, 'a', true), failed: Number.NaN }, { ...st(1, 1, 'a', true), failed: undefined },
     { ...st(1, 1, 'a', true), text: 5 }, { ...st(1, 1, 'a', true), text: null }, { ...st(1, 1, 'a', true), final: 'yes' }, { ...st(1, 1, 'a', true), final: 1 },
-    { seq: 1, session: 1, text: 'a', final: true }, { seq: 1, session: 1, text: 'a', failed: 0 },
+    { audio: true, seq: 1, session: 1, text: 'a', final: true }, { audio: true, seq: 1, session: 1, text: 'a', failed: 0 },
+    { seq: 1, session: 1, text: 'a', final: true, failed: 0 }, { ...st(1, 1, 'a', true), audio: 1 }, { ...st(1, 1, 'a', true), audio: 'no' },
   ];
   for (const raw of bad) assert.equal(readState(raw), null, JSON.stringify(raw));
 });
@@ -396,6 +398,51 @@ test('语音输入：开始发 begin 并开麦克风，再按一次关麦克风�
   assert.deepEqual(asr.calls, [['b.asr', 'begin', FIRST + 1], ['b.asr', 'audio', FIRST + 1, new Uint8Array(FRAME_BYTES)], ['b.asr', 'end', FIRST + 1]]);
   // 按钮的开始、停止不用告诉键盘
   assert.deepEqual([asr.tells, asr.logs], [[], []]);
+});
+
+test('语音输入：选用的那一家不要音频(audio 为假)——不开麦克风、不送帧，begin、end、cancel 和结果照常；媒体页部分报加载好了也不开', t => {
+  const asr = mount(t);
+  const own = { ...EMPTY, audio: false };
+  asr.publish(own);
+  asr.clear();
+
+  asr.start();
+  asr.frame();
+  asr.deliver(READY, undefined);
+  assert.deepEqual([asr.calls, asr.bus], [[['b.asr', 'begin', FIRST]], []]);
+  asr.stop();
+  asr.publish({ ...own, seq: 1, session: FIRST, text: '停下之后的一句', final: true });
+  assert.deepEqual([asr.calls.slice(1), asr.bus, asr.tells], [[['b.asr', 'end', FIRST]], [[MIC, false]], [['insert', '停下之后的一句']]]);
+
+  // 键盘没有状态了：取消这一次
+  asr.clear();
+  asr.start();
+  asr.keyboard(null);
+  assert.deepEqual([asr.calls, asr.bus], [[['b.asr', 'begin', FIRST + 1], ['b.asr', 'cancel', FIRST + 1]], [[MIC, false]]]);
+
+  // 识别方自己停了：告诉键盘语音输入结束
+  asr.keyboard({ dictating: false });
+  asr.clear();
+  asr.start();
+  asr.publish({ ...own, seq: 1, session: FIRST, text: '停下之后的一句', final: true, failed: FIRST + 2 });
+  assert.deepEqual([asr.bus, asr.tells, asr.logs], [[[MIC, false]], [['dictationEnded']], ['warn b.asr stopped recognizing']]);
+
+  // 它改成要音频之后的下一次开麦克风
+  asr.clear();
+  asr.publish({ ...own, audio: true, seq: 1, session: FIRST, text: '停下之后的一句', final: true, failed: FIRST + 2 });
+  asr.start();
+  asr.frame();
+  assert.deepEqual([asr.calls, asr.bus], [[['b.asr', 'begin', FIRST + 3], ['b.asr', 'audio', FIRST + 3, new Uint8Array(FRAME_BYTES)]], [[MIC, true]]]);
+});
+
+test('语音输入：选用的那一家的状态不合约定时来了开始——记一行警告，告诉键盘语音输入结束，不发 begin、不开麦克风', t => {
+  const asr = ready(t);
+  asr.publish({ seq: 0, session: 0, text: '', final: false, failed: 0 });
+  asr.clear();
+  asr.start();
+  asr.frame();
+  assert.deepEqual([asr.tells, asr.calls, asr.bus], [[['dictationEnded']], [], []]);
+  assert.deepEqual(asr.logs, ['warn b.asr: the published state does not follow the recognizer contract']);
 });
 
 test('语音输入：加载时关一次麦克风；媒体页部分报加载好了——在语音输入时把麦克风开上，没在语音输入时不动', t => {

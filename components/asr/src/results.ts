@@ -25,9 +25,9 @@ const count = (v: unknown): v is number => typeof v === 'number' && Number.isSaf
 // 别的组件发布的状态收窄；不合约定的为 null
 export function readState(raw: unknown): RecognizerState | null {
   if (!isObject(raw)) return null;
-  const { seq, session, text, final, failed } = raw;
-  if (!count(seq) || !count(session) || !count(failed) || typeof text !== 'string' || typeof final !== 'boolean') return null;
-  return { seq, session, text, final, failed };
+  const { audio, seq, session, text, final, failed } = raw;
+  if (typeof audio !== 'boolean' || !count(seq) || !count(session) || !count(failed) || typeof text !== 'string' || typeof final !== 'boolean') return null;
+  return { audio, seq, session, text, final, failed };
 }
 
 // 一份份读选用那一家的状态。名单在别的提供方发布、顺序变了时会把同一份状态再给一次，所以记着用到了第几条

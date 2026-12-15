@@ -233,7 +233,7 @@ test('DeepSeek 合成服务：deepseek 服务没交出设置、交出的设置�
   assert.throws(() => mount(ttsPlugin, { voice: 'stella' }, { deepseek: { apiKey: 5 } }), { message: 'service "deepseek" does not expose "apiKey"' });
 });
 
-const NO_RESULT = { seq: 0, session: 0, text: '', final: false, failed: 0 };
+const NO_RESULT = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
 // 识别请求里那段录音的字节数(不算 WAV 头)
 const recorded = (request: Sent | undefined): number => ((request?.body as FormData).get('file') as File).size - 44;
 

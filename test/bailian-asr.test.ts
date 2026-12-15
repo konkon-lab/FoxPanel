@@ -213,7 +213,7 @@ test('识别连接：只认当前连接的消息——停下之后、再开始�
 const CONFIG = { model: 'fun-asr-realtime', language: 'zh' };
 // 清单 requires 的 aliyun 服务交出的设置：密钥和接入域名
 const EXPOSED = { aliyun: { apiKey: 'sk-test', domain: '' } };
-const EMPTY = { seq: 0, session: 0, text: '', final: false, failed: 0 };
+const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
 
 test('百炼识别服务的清单：提供 recognizer，由语音输入选用；设置只有模型和识别语言，识别语言的三项各有五种语言的说明；没有媒体页部分，装上时关着', () => {
   const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', 'asr', 'component.json'), 'utf8'));

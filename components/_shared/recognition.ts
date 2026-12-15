@@ -32,10 +32,10 @@ interface Run {
 // 编号：安全正整数才算，别的为 null
 const sessionOf = (raw: unknown): number | null => (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : null);
 
-// 登记成识别服务：每次识别调一次 listen，它用 hearing 交结果，返回的 Listening 收这一次的音频、说完和取消。
+// 登记成要音频的识别服务(状态的 audio 为真)：每次识别调一次 listen，它用 hearing 交结果，返回的 Listening 收这一次的音频、说完和取消。
 // 页面发的调用、编号不是安全正整数的调用丢掉；组件卸载时取消收音频的那一次
 export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => Listening): Serving<RecognizerState> {
-  let state: RecognizerState = { seq: 0, session: 0, text: '', final: false, failed: 0 };
+  let state: RecognizerState = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
   let recording: Run | null = null;   // 收音频的那一次(begin 过、还没 end)，同时最多一个
   let latest = 0;                     // 最近一次 begin 的编号
   let dropped = 0;                    // 不要了的上限：编号不大于它的结果不发布
@@ -66,7 +66,7 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
   const hearingOf = (run: Run): Hearing => ({
     text(text, final) {
       if (run.over || run.session <= dropped || !text.trim()) return;
-      publish({ seq: state.seq + 1, session: run.session, text, final, failed: state.failed });
+      publish({ ...state, seq: state.seq + 1, session: run.session, text, final });
     },
     failed: () => fail(run),
   });

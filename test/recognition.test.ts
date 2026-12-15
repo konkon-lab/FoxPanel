@@ -6,7 +6,7 @@ import { ASR, FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
 // 不是主进程组件的调用者：键盘面板的页面、媒体页面
 const PAGES: Caller[] = [{ component: 'yanuo.shell-classic', where: 'panel' }, { component: '', where: 'media' }];
-const EMPTY = { seq: 0, session: 0, text: '', final: false, failed: 0 };
+const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
 
 // serveRecognizer 接在假的上下文上，实现是记事的：每次 listen 记成 takes 里的一项(交结果用的 hearing、这一次收到的 audio / end / cancel)；
 // script 在 listen 返回之前拿到 hearing(第二个参数是第几次 listen，从 1 起)，返回 Listening 时用它的
@@ -28,7 +28,7 @@ function rig(script?: (hearing: Hearing, nth: number) => Listening | undefined) 
   return Object.assign(r, { takes, take: (nth: number) => takes[nth - 1]! });
 }
 
-test('识别服务：登记成 recognizer，先发布一份没有结果的状态；begin、audio、end 一轮下来音频交给这一次的实现，结果带着序号和编号发布', () => {
+test('识别服务：登记成 recognizer，先发布一份没有结果、要音频的状态；begin、audio、end 一轮下来音频交给这一次的实现，结果带着序号和编号发布', () => {
   const r = rig();
   assert.deepEqual(r.states, [EMPTY]);
   r.audio(7);
@@ -55,8 +55,8 @@ test('识别服务：登记成 recognizer，先发布一份没有结果的状态
   r.audio(7);
   assert.deepEqual(r.take(1).got, [`audio ${FRAME_BYTES}`, 'audio 100', 'end']);
   assert.deepEqual(r.states.slice(1), [
-    { seq: 1, session: 7, text: '你', final: false, failed: 0 },
-    { seq: 2, session: 7, text: '你好。', final: true, failed: 0 },
+    { audio: true, seq: 1, session: 7, text: '你', final: false, failed: 0 },
+    { audio: true, seq: 2, session: 7, text: '你好。', final: true, failed: 0 },
   ]);
   assert.deepEqual(r.logs, []);
 });
@@ -218,7 +218,7 @@ test('识别服务：begin 的编号不大于不要了的上限时不开始，�
   r.take(1).hearing.text('十', true);
   r.cancel(10);
   r.begin(10);
-  assert.deepEqual([r.takes.length, r.states.at(-1)], [1, { seq: 1, session: 10, text: '十', final: true, failed: 10 }]);
+  assert.deepEqual([r.takes.length, r.states.at(-1)], [1, { audio: true, seq: 1, session: 10, text: '十', final: true, failed: 10 }]);
   r.begin(4);
   assert.deepEqual([r.takes.length, r.failed()], [1, 4]);
   assert.deepEqual(r.logs, [
@@ -268,7 +268,7 @@ test('识别服务：listen 里同步调 failed()——发布 failed，返回的
   idle.begin(2);
   idle.audio(2);
   idle.take(2).hearing.text('第二次', true);
-  assert.deepEqual([idle.take(2).got, idle.states.at(-1)], [[`audio ${FRAME_BYTES}`], { seq: 1, session: 2, text: '第二次', final: true, failed: 1 }]);
+  assert.deepEqual([idle.take(2).got, idle.states.at(-1)], [[`audio ${FRAME_BYTES}`], { audio: true, seq: 1, session: 2, text: '第二次', final: true, failed: 1 }]);
 });
 
 test('识别服务：收音频途中 failed()——状态里别的字段保持，这一次的音频和结果到此为止，实现不被告知取消；等结果时 failed() 也发布', () => {
@@ -279,8 +279,8 @@ test('识别服务：收音频途中 failed()——状态里别的字段保持�
   r.take(1).hearing.failed();
   r.take(1).hearing.failed();
   assert.deepEqual(r.states.slice(1), [
-    { seq: 1, session: 1, text: '半句', final: false, failed: 0 },
-    { seq: 1, session: 1, text: '半句', final: false, failed: 1 },
+    { audio: true, seq: 1, session: 1, text: '半句', final: false, failed: 0 },
+    { audio: true, seq: 1, session: 1, text: '半句', final: false, failed: 1 },
   ]);
   r.audio(1);
   r.end(1);
@@ -292,7 +292,7 @@ test('识别服务：收音频途中 failed()——状态里别的字段保持�
   r.end(2);
   r.take(2).hearing.failed();
   r.take(2).hearing.text('迟到的', true);
-  assert.deepEqual(r.states.at(-1), { seq: 1, session: 1, text: '半句', final: false, failed: 2 });
+  assert.deepEqual(r.states.at(-1), { audio: true, seq: 1, session: 1, text: '半句', final: false, failed: 2 });
   assert.equal(r.states.length, 4);
 });
 

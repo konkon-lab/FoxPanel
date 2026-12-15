@@ -215,7 +215,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `dictation` | `yanuo.asr` | 远程服务：语音输入，同名的提供者里选用的那个生效；语音输入组件在选中的识别服务接上时才登记 | 输入法组件(`uses`) |
 | `translation` | `yanuo.mt` | 远程服务：翻译，同名的提供者里选用的那个生效；翻译组件在选中的翻译服务接上时才登记 | 输入法组件(`uses`) |
 | `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(`uses`，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
-| `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek` | 远程服务：识别服务，收一帧帧音频，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(`uses`，`ctx.relay.every('recognizer')`)，只调设置 `provider` 里选中的那一家 |
+| `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek` | 远程服务：识别服务，收一帧帧音频(状态里写了不要音频的不收)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(`uses`，`ctx.relay.every('recognizer')`)，只调设置 `provider` 里选中的那一家 |
 | `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家 |
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、语音输入(可选)，见 [OSC 服务](osc.md) |
