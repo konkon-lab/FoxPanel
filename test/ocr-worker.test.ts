@@ -1,0 +1,186 @@
+// 识别文字的流程(components/screen-translate/src/ocr-flow.ts)。
+// 模型用假的，不加载原生库。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Bitmap } from '../components/_shared/bitmap.ts';
+import type { Nets } from '../components/screen-translate/src/ocr-engine.ts';
+import { readText } from '../components/screen-translate/src/ocr-flow.ts';
+import { REC_BATCH, REC_HEIGHT } from '../components/screen-translate/src/ocr-image.ts';
+import type { Reader } from '../components/screen-translate/src/ocr-protocol.ts';
+import type { Tensor } from '../components/screen-translate/src/ort.ts';
+import type { Enhance } from '../components/screen-translate/src/settings.ts';
+
+const WIDTH = 320;    // 假位图的宽高：正好是检测模型的输入尺寸，不缩放
+const HEIGHT = 480;
+const DICT = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const CLASSES = DICT.length + 2;
+const STEPS = 3;
+const READER: Reader = { det: 'det.onnx', rec: 'rec.onnx', dict: 'dict.txt', rtl: false };
+const PLAIN: Enhance = { contrast: false, sharpen: false, denoise: false };   // 识别之前不处理位图
+const FAINT = 7;      // 这个编号的行，假的识别模型给的概率不到要的置信度
+const SAMPLE_X = 40;  // 假的识别模型看每行输入里这个位置的蓝色值，认出是第几行
+
+const LEFT = 20;      // 各个横条的左边(像素)
+const BAR = 20;       // 横条的高(像素)
+const PITCH = 50;     // 相邻两个横条上边之间的距离(像素)
+// 各个横条的宽(像素)：长短错开，按宽排的先后和自上而下的先后不一样，一批里长短都有
+const WIDTHS = [280, 60, 200, 100, 240, 80, 160, 120];
+
+// 一张位图：第 i 行文字是一个横条(宽 WIDTHS[i])，里面每个像素的蓝是 i + 1(乘以 20，缩放后仍可识别)
+function sheet(rows: number, width = WIDTH, height = HEIGHT): Bitmap {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < rows; i++) {
+    for (let y = LEFT + i * PITCH; y < LEFT + BAR + i * PITCH; y++) {
+      for (let x = LEFT; x < LEFT + (WIDTHS[i] ?? 0); x++) rgba[(y * width + x) * 4 + 2] = (i + 1) * 20;
+    }
+  }
+  return { width, height, rgba };
+}
+
+// 这个四边形是不是围着第 i 个横条(向外扩了一圈、不带旋转)：四边各在横条外面不到 slack 像素
+function around(quad: readonly number[], i: number, slack: number): boolean {
+  const [x0 = NaN, y0 = NaN, x1 = NaN, y1 = NaN, x2 = NaN, y2 = NaN, x3 = NaN, y3 = NaN] = quad;
+  const [left, top, right, bottom] = [LEFT, LEFT + i * PITCH, LEFT + (WIDTHS[i] ?? 0), LEFT + BAR + i * PITCH];
+  const out = (edge: number, at: number): boolean => at - edge >= 0 && at - edge < slack;
+  return [x0, x3].every(x => out(x, left)) && [x1, x2].every(x => out(right - 1, x)) && [y0, y1].every(y => out(y, top)) && [y2, y3].every(y => out(bottom - 1, y));
+}
+
+// 假模型：检测模型把输入里蓝色不是底色的像素当成文字；识别模型把第 n 行认成字典里的第 n 项(连着 STEPS 步都是它，解码后是一个字)
+function fakeNets(over: { detDims?: readonly number[]; closeError?: string } = {}) {
+  const calls: string[] = [];
+  let missing = '';
+  let broken = '';
+  const nets: Nets = {
+    net(file) {
+      if (file === missing) throw new Error(`cannot open ${file}`);
+      const run = (input: Tensor): Tensor => {
+        calls.push(`run ${file}`);
+        if (file === broken) throw new Error(`device removed in ${file}`);
+        const [count = 0, , height = 0, width = 0] = input.dims;
+        if (file.startsWith('det')) {
+          const data = new Float32Array(height * width);
+          // 第 0 个通道是蓝：底色(0)归一化后是 −0.485 / 0.229
+          for (let i = 0; i < data.length; i++) data[i] = (input.data[i] ?? 0) > -2 ? 0.9 : 0;
+          return { data, dims: over.detDims ?? [1, 1, height, width] };
+        }
+        assert.equal(height, REC_HEIGHT);
+        const data = new Float32Array(count * STEPS * CLASSES);
+        for (let n = 0; n < count; n++) {
+          const blue = ((input.data[n * 3 * height * width + (height / 2) * width + SAMPLE_X] ?? 0) * 0.5 + 0.5) * 255;
+          const row = Math.round(blue / 20);
+          for (let t = 0; t < STEPS; t++) data[(n * STEPS + t) * CLASSES + row] = row === FAINT ? 0.3 : 0.9;
+        }
+        return { data, dims: [count, STEPS, CLASSES] };
+      };
+      return { run, close: () => { calls.push(`close ${file}`); } };
+    },
+    dict(file) {
+      calls.push(`dict ${file}`);
+      return DICT;
+    },
+    unload() { calls.push('unload'); },
+    close() {
+      calls.push('close');
+      if (over.closeError !== undefined) throw new Error(over.closeError);
+    },
+  };
+  return { nets, calls, runs: (file: string): number => calls.filter(c => c === `run ${file}`).length, lose(file: string) { missing = file; }, fail(file: string) { broken = file; } };
+}
+
+const yes = (): Promise<boolean> => Promise.resolve(true);
+
+test('流程：检测出的各行按先后给出文字、四边形、置信度；舍弃置信度不足的行；模型按批运行', async () => {
+  const f = fakeNets();
+  const out = await readText(f.nets, sheet(8), READER, PLAIN, yes) ?? assert.fail('cancelled');
+  assert.deepEqual(out.lines.map(l => l.text), ['a', 'b', 'c', 'd', 'e', 'f', 'h']);
+  assert.ok(out.lines.every(l => Math.abs(l.score - 0.9) < 1e-6));
+  // 各行按宽度排序后分批识别，输出时仍按检测顺序：每行文字对应其所在横条的四边形(原图像素，向外扩展一圈)
+  const rows = [0, 1, 2, 3, 4, 5, 7];
+  for (const [n, l] of out.lines.entries()) assert.ok(around(l.quad, rows[n] ?? -1, 20), `${l.text}: ${l.quad.join(',')}`);
+  assert.ok(out.lines.every(l => !l.rtl));
+  assert.deepEqual([f.runs('det.onnx'), f.runs('rec.onnx')], [1, Math.ceil(8 / REC_BATCH)]);
+  assert.ok(Number.isInteger(out.detMs) && Number.isInteger(out.recMs));
+});
+
+test('流程：位图宽高与检测模型输入尺寸不同时，四边形换算回位图像素坐标；从右往左书写的模型组输出的行带有 rtl', async () => {
+  const f = fakeNets();
+  // 330 × 500 的位图，检测模型的输入是 320 × 512
+  const out = await readText(f.nets, sheet(8, 330, 500), { ...READER, rtl: true }, PLAIN, yes) ?? assert.fail('cancelled');
+  assert.deepEqual(out.lines.map(l => l.text), ['a', 'b', 'c', 'd', 'e', 'f', 'h']);
+  const rows = [0, 1, 2, 3, 4, 5, 7];
+  for (const [n, l] of out.lines.entries()) assert.ok(around(l.quad, rows[n] ?? -1, 22), `${l.text}: ${l.quad.join(',')}`);
+  assert.ok(out.lines.every(l => l.rtl));
+});
+
+test('流程：无文字的图像和空位图返回空数组，不运行识别模型', async () => {
+  const f = fakeNets();
+  assert.deepEqual((await readText(f.nets, sheet(0), READER, PLAIN, yes))?.lines, []);
+  assert.deepEqual([f.runs('det.onnx'), f.runs('rec.onnx')], [1, 0]);
+  assert.deepEqual(await readText(f.nets, { width: 0, height: 0, rgba: new Uint8Array(0) }, READER, PLAIN, yes), { lines: [], detMs: 0, recMs: 0 });
+  assert.equal(f.runs('det.onnx'), 1);
+});
+
+test('流程：检测后和每批识别后各确认一次是否继续；不再继续时返回 null，不执行后续步骤', async () => {
+  const afterDet = fakeNets();
+  assert.equal(await readText(afterDet.nets, sheet(8), READER, PLAIN, () => Promise.resolve(false)), null);
+  assert.deepEqual([afterDet.runs('det.onnx'), afterDet.runs('rec.onnx')], [1, 0]);
+  const afterBatch = fakeNets();
+  let asked = 0;
+  assert.equal(await readText(afterBatch.nets, sheet(8), READER, PLAIN, () => Promise.resolve(++asked < 2)), null);
+  assert.deepEqual([asked, afterBatch.runs('rec.onnx')], [2, 1]);
+  const whole = fakeNets();
+  asked = 0;
+  await readText(whole.nets, sheet(8), READER, PLAIN, () => Promise.resolve(++asked > 0));
+  assert.equal(asked, 1 + Math.ceil(8 / REC_BATCH));
+});
+
+test('流程：已启用的处理在检测之前执行，检测和识别均使用处理后的位图；每段处理之后再确认一次是否继续', async () => {
+  // 横条之外加一个孤立的噪点：检测模型的输入里看得到它，降噪之后没有
+  const noisy = sheet(2);
+  const speck = (HEIGHT - 20) * WIDTH + 200;
+  noisy.rgba[speck * 4 + 2] = 200;
+  const before = noisy.rgba.slice();
+  const seen: { speck: number; bar: number }[] = [];
+  const spy = (f: ReturnType<typeof fakeNets>): Nets => ({
+    ...f.nets,
+    net: file => {
+      const net = f.nets.net(file);
+      return file.startsWith('det')
+        ? { ...net, run: input => { seen.push({ speck: input.data[speck] ?? NaN, bar: input.data[(LEFT + 5) * WIDTH + LEFT + 5] ?? NaN }); return net.run(input); } }
+        : net;
+    },
+  });
+  const plain = fakeNets();
+  await readText(spy(plain), noisy, READER, PLAIN, yes);
+  const clean = fakeNets();
+  let asked = 0;
+  const out = await readText(spy(clean), noisy, READER, { ...PLAIN, denoise: true }, () => Promise.resolve(++asked > 0)) ?? assert.fail('cancelled');
+  const [raw, cleaned] = seen;
+  assert.ok(raw && cleaned && raw.speck > 0 && cleaned.speck < -2);
+  assert.equal(cleaned.bar, raw.bar);
+  // 480 行的图降噪分两段，加上检测之后、一批识别之后
+  assert.deepEqual([out.lines.map(l => l.text), asked], [['a', 'b'], 4]);
+  assert.deepEqual(noisy.rgba, before);
+  // 识别模型按蓝色值认字。加一块没有蓝色的亮处(亮度 177)，提高对比度时各通道约放大到 1.44 倍：第二个横条的蓝从 40 到 58，认成第三项
+  const dim = sheet(2);
+  for (let y = 300; y < 340; y++) for (let x = 50; x < 150; x++) dim.rgba.set([200, 200], (y * WIDTH + x) * 4);
+  const texts = async (enhance: Enhance): Promise<string[]> =>
+    (await readText(fakeNets().nets, dim, READER, enhance, yes) ?? assert.fail('cancelled')).lines.map(l => l.text);
+  assert.deepEqual([await texts(PLAIN), await texts({ ...PLAIN, contrast: true })], [['a', 'b'], ['a', 'c']]);
+  // 处理后即取消：不执行检测
+  const dropped = fakeNets();
+  assert.equal(await readText(dropped.nets, sheet(2), READER, { ...PLAIN, sharpen: true }, () => Promise.resolve(false)), null);
+  assert.equal(dropped.runs('det.onnx'), 0);
+  // 480 行的图降噪分两段、锐化分两段，提高对比度一段：每段之后均确认，确认取消后不再执行后续各段
+  let asks = 0;
+  const all = { contrast: true, sharpen: true, denoise: true };
+  assert.equal(await readText(dropped.nets, sheet(2), READER, all, () => Promise.resolve(++asks < 2)), null);
+  assert.deepEqual([asks, dropped.runs('det.onnx')], [2, 0]);
+  assert.equal(await readText(dropped.nets, sheet(2), READER, all, () => Promise.resolve(++asks < 2 + 5)), null);
+  assert.deepEqual([asks, dropped.runs('det.onnx')], [2 + 5, 0]);
+});
+
+test('流程：检测模型的输出不是 [1, 1, 高, 宽] 时抛出', async () => {
+  const f = fakeNets({ detDims: [1, HEIGHT, WIDTH] });
+  await assert.rejects(readText(f.nets, sheet(1), READER, PLAIN, yes), /the detection model returned \[1, 480, 320\], \[1, 1, 480, 320\] is needed/);
+});
