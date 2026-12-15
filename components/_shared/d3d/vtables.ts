@@ -57,3 +57,15 @@ export const IDXGIFactory4_METHODS = [
   'UnregisterStereoStatus', 'RegisterOcclusionStatusWindow', 'RegisterOcclusionStatusEvent', 'UnregisterOcclusionStatus',
   'CreateSwapChainForComposition', 'GetCreationFlags', 'EnumAdapterByLuid', 'EnumWarpAdapter',
 ] as const;
+
+export const ID3D11ShaderResourceView_METHODS = [
+  'QueryInterface', 'AddRef', 'Release', 'GetDevice',
+  'GetPrivateData', 'SetPrivateData', 'SetPrivateDataInterface', 'GetResource',
+  'GetDesc',
+] as const;
+
+export const ID3D11Texture2D_METHODS = [
+  'QueryInterface', 'AddRef', 'Release', 'GetDevice',
+  'GetPrivateData', 'SetPrivateData', 'SetPrivateDataInterface', 'GetType',
+  'SetEvictionPriority', 'GetEvictionPriority', 'GetDesc',
+] as const;

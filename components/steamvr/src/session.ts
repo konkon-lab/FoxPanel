@@ -4,6 +4,7 @@
 // 头显和两只手柄这一帧的姿态也交给面板表：附着在它们上面的面板按这个算位置。附着在一只手上的面板不和这只手的射线求交。
 
 import type { DisplayOptions, LogLevel } from '@konkon-lab/foxpanel-sdk';
+import type { Bitmap } from '../../_shared/bitmap.ts';
 import { D3D } from '../../_shared/d3d/device.ts';
 import type { Handle, Pose } from '../../_shared/openvr/base.ts';
 import { distance, mul, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
@@ -14,7 +15,6 @@ import type { Board } from './control.ts';
 import { ray, rayQuad, uvToPixel, type QuadHit } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
 import { OpenVR, steamVrRunning } from './openvr.ts';
-import type { Bitmap } from './png.ts';
 import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
 import { APP_KEY } from './surface.ts';

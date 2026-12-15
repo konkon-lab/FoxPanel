@@ -9,7 +9,7 @@ import { Control } from '../components/steamvr/src/control.ts';
 import { FAKE_MODEL, FakeGpu, FakeVr, type Call, type FakeGpuObject, type FakeOverlay } from '../components/steamvr/src/fake.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../components/_shared/openvr/structs.ts';
-import type { Bitmap } from '../components/steamvr/src/png.ts';
+import type { Bitmap } from '../components/_shared/bitmap.ts';
 import { Session, type HitSettings } from '../components/steamvr/src/session.ts';
 import { aimPose } from '../components/steamvr/src/sim.ts';
 import { Stage } from '../components/steamvr/src/stage.ts';

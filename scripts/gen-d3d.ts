@@ -13,6 +13,8 @@ const INTERFACES: [string, string][] = [
   ['ID3D11Device1', 'um/d3d11_1.h'],
   ['ID3D11DeviceContext', 'um/d3d11.h'],
   ['IDXGIFactory4', 'shared/dxgi1_4.h'],
+  ['ID3D11ShaderResourceView', 'um/d3d11.h'],
+  ['ID3D11Texture2D', 'um/d3d11.h'],
 ];
 
 const out = ['// 由 scripts/gen-d3d.ts 从 Windows SDK 头文件生成，请勿手动修改。', ''];

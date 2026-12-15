@@ -1,10 +1,13 @@
-// D3D11(koffi 调 COM 虚表)：在头显所在显卡上创建设备；把共享纹理复制到常驻纹理。
-// 复制不阻塞：提交后通过事件查询轮询 GPU 是否完成(主线程需运行 VR 输入循环，不能阻塞等待)。
+// D3D11(koffi 调 COM 虚表)：在头显所在显卡上创建设备；把共享纹理复制到常驻纹理；把一张纹理里的一块区域读回内存。
+// 复制和读回都不阻塞：提交后通过事件查询轮询 GPU 是否完成(主线程需运行 VR 输入循环，不能阻塞等待)。
 
 import koffi from 'koffi';
+import type { Bitmap } from '../bitmap.ts';
 import { loadLib, struct } from '../ffi.ts';
-import { check, Com, deviceLost, guid, QUERY_INTERFACE, RELEASE, releaseCom } from './com.ts';
-import { ID3D11Device1_METHODS, ID3D11DeviceContext_METHODS, IDXGIFactory4_METHODS } from './vtables.ts';
+import { check, Com, deviceLost, guid, IUNKNOWN_METHODS, QUERY_INTERFACE, RELEASE, releaseCom } from './com.ts';
+import {
+  ID3D11Device1_METHODS, ID3D11DeviceContext_METHODS, ID3D11ShaderResourceView_METHODS, ID3D11Texture2D_METHODS, IDXGIFactory4_METHODS,
+} from './vtables.ts';
 
 struct('D3D11_TEXTURE2D_DESC', {
   Width: 'uint32', Height: 'uint32', MipLevels: 'uint32', ArraySize: 'uint32', Format: 'uint32',
@@ -12,6 +15,7 @@ struct('D3D11_TEXTURE2D_DESC', {
 });
 struct('D3D11_QUERY_DESC', { Query: 'uint32', MiscFlags: 'uint32' });
 struct('D3D11_MAPPED_SUBRESOURCE', { pData: 'void *', RowPitch: 'uint32', DepthPitch: 'uint32' });
+struct('D3D11_BOX', { left: 'uint32', top: 'uint32', front: 'uint32', right: 'uint32', bottom: 'uint32', back: 'uint32' });
 
 // 用到的接口 ID
 const IID = {
@@ -34,17 +38,55 @@ const USAGE_STAGING = 3;             // D3D11_USAGE：能读回内存的纹理
 const CPU_ACCESS_READ = 0x20000;     // D3D11_CPU_ACCESS_FLAG
 const MAP_READ = 1;                  // D3D11_MAP
 const BGRA_BYTES = 4;                // BGRA 一个像素的字节数
+const MAP_DO_NOT_WAIT = 0x100000;    // D3D11_MAP_FLAG：GPU 还没做完时 Map 不等，返回 WAS_STILL_DRAWING
+const WAS_STILL_DRAWING = 0x887a000a; // DXGI_ERROR_WAS_STILL_DRAWING：GPU 还没做完
+const PIXEL_BYTES = 4;               // 能读回的格式一个像素的字节数
+
+// 通道在内存里的次序
+type Order = 'rgba' | 'bgra';
+// 能读回的纹理格式(DXGI_FORMAT) → 读回用的纹理的格式和通道次序。27 R8G8B8A8_TYPELESS、28 R8G8B8A8_UNORM、29 R8G8B8A8_UNORM_SRGB、
+// 87 B8G8R8A8_UNORM、90 B8G8R8A8_TYPELESS、91 B8G8R8A8_UNORM_SRGB；都是每像素 4 字节
+export const READ_FORMATS: Readonly<Record<number, readonly [format: number, order: Order]>> = {
+  27: [28, 'rgba'], 28: [28, 'rgba'], 29: [29, 'rgba'], 87: [87, 'bgra'], 90: [87, 'bgra'], 91: [91, 'bgra'],
+};
 
 const CREATE_TEXTURE = 'int __stdcall CreateTexture2D(void *self, const D3D11_TEXTURE2D_DESC *desc, void *init, _Out_ void **tex)';
 const COPY_RESOURCE = 'void __stdcall CopyResource(void *self, void *dst, void *src)';
+const COPY_REGION = 'void __stdcall CopySubresourceRegion(void *self, void *dst, uint32 dstSub, uint32 dstX, uint32 dstY, uint32 dstZ, void *src, uint32 srcSub, const D3D11_BOX *box)';
 const END = 'void __stdcall End(void *self, void *q)';
 const FLUSH = 'void __stdcall Flush(void *self)';
 const MAP = 'int __stdcall Map(void *self, void *res, uint32 sub, uint32 type, uint32 flags, _Out_ D3D11_MAPPED_SUBRESOURCE *out)';
 const UNMAP = 'void __stdcall Unmap(void *self, void *res, uint32 sub)';
+const GET_RESOURCE = 'void __stdcall SrvGetResource(void *self, _Out_ void **resource)';
+const GET_DESC = 'void __stdcall Texture2DGetDesc(void *self, _Out_ D3D11_TEXTURE2D_DESC *desc)';
 
 type DeviceMethod = typeof ID3D11Device1_METHODS[number];
 type ContextMethod = typeof ID3D11DeviceContext_METHODS[number];
 type FactoryMethod = typeof IDXGIFactory4_METHODS[number];
+
+// 一张纹理的尺寸(像素)、格式(DXGI_FORMAT)、每像素的采样数
+export interface TextureInfo {
+  width: number;
+  height: number;
+  format: number;
+  samples: number;
+}
+
+// 纹理里的一块区域(像素)：左、上含，右、下不含
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+// 一次进行中的读回：staging 是存放该区域的纹理(读取后由调用方释放)，width × height 是区域的大小，order 是它的通道次序
+export interface Reading {
+  staging: unknown;
+  width: number;
+  height: number;
+  order: Order;
+}
 
 // LUID 对应的显卡(IDXGIAdapter)；找不到时为 null
 function adapterByLuid(luid: bigint): unknown {
@@ -138,6 +180,81 @@ export class D3D {
   closeHandle(handle: bigint): void {
     closeFn ??= loadLib('kernel32.dll').func('bool __stdcall CloseHandle(uint64 h)') as (h: bigint) => boolean;
     closeFn(handle);
+  }
+
+  // 设备的指针(ID3D11Device1)，供需要在该设备上创建资源的原生接口使用
+  get devicePointer(): unknown {
+    return this.device.ptr;
+  }
+
+  // 着色器资源视图(ID3D11ShaderResourceView)背后的二维纹理；返回的纹理由调用方释放
+  textureOf(view: unknown): unknown {
+    const resource: unknown[] = [null];
+    new Com(view, ID3D11ShaderResourceView_METHODS).call('GetResource', GET_RESOURCE, resource);
+    if (!resource[0]) throw new Error('GetResource 没有给出资源');
+    const texture: unknown[] = [null];
+    const queried = new Com(resource[0], IUNKNOWN_METHODS).call('QueryInterface', QUERY_INTERFACE, IID.texture2d, texture);
+    releaseCom(resource[0]);
+    check(queried, 'QueryInterface(ID3D11Texture2D)');
+    return texture[0];
+  }
+
+  // 一张二维纹理的尺寸、格式、采样数
+  describe(texture: unknown): TextureInfo {
+    const desc: { Width?: number; Height?: number; Format?: number; SampleCount?: number } = {};
+    new Com(texture, ID3D11Texture2D_METHODS).call('GetDesc', GET_DESC, desc);
+    return { width: desc.Width ?? 0, height: desc.Height ?? 0, format: desc.Format ?? 0, samples: desc.SampleCount ?? 0 };
+  }
+
+  // 开始把 texture 里 box 这块区域读回内存：建一张区域大小的读回用纹理，提交复制并在 query 上标记；
+  // done(query) 为真后用 finishRead 取像素。格式不在 READ_FORMATS 里、多重采样、区域是空的或超出纹理时抛出
+  beginRead(texture: unknown, box: Box, query: unknown): Reading {
+    const info = this.describe(texture);
+    const target = READ_FORMATS[info.format];
+    if (!target) throw new Error(`不支持读回格式为 ${info.format} 的纹理`);
+    if (info.samples !== 1) throw new Error(`不支持读回多重采样纹理(格式 ${info.format}，采样数 ${info.samples})`);
+    const { left, top, right, bottom } = box;
+    const inside = [left, top, right, bottom].every(Number.isInteger) && left >= 0 && top >= 0 && right > left && bottom > top && right <= info.width && bottom <= info.height;
+    if (!inside) throw new Error(`区域 ${left},${top}–${right},${bottom} 不在 ${info.width}×${info.height} 的纹理里`);
+    const [format, order] = target;
+    const width = right - left;
+    const height = bottom - top;
+    const staging: unknown[] = [null];
+    check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
+      Width: width, Height: height, MipLevels: 1, ArraySize: 1, Format: format,
+      SampleCount: 1, SampleQuality: 0, Usage: USAGE_STAGING, BindFlags: 0, CPUAccessFlags: CPU_ACCESS_READ, MiscFlags: 0,
+    }, null, staging), 'CreateTexture2D');
+    this.ctx.call('CopySubresourceRegion', COPY_REGION, staging[0], 0, 0, 0, 0, texture, 0, { left, top, front: 0, right, bottom, back: 1 });
+    this.ctx.call('End', END, query);
+    this.ctx.call('Flush', FLUSH);
+    return { staging: staging[0], width, height, order };
+  }
+
+  // 取 beginRead 读回的像素(RGBA，自上而下逐行)；GPU 尚未完成时为 null，稍后重试；不释放 reading.staging
+  finishRead(reading: Reading): Bitmap | null {
+    const { staging, width, height, order } = reading;
+    const mapped: { pData?: unknown; RowPitch?: number } = {};
+    const hr = this.ctx.call('Map', MAP, staging, 0, MAP_READ, MAP_DO_NOT_WAIT, mapped);
+    if (Number(hr) >>> 0 === WAS_STILL_DRAWING) return null;
+    check(hr, 'Map');
+    try {
+      const row = width * PIXEL_BYTES;
+      const pitch = mapped.RowPitch ?? 0;
+      if (!mapped.pData || pitch < row) throw new Error(`Map 返回的行距 ${pitch} 无效`);
+      const line = koffi.array('uint8', row, 'Typed');
+      const rgba = new Uint8Array(row * height);
+      for (let y = 0; y < height; y++) rgba.set(koffi.decode(mapped.pData, y * pitch, line) as Uint8Array, y * row);
+      if (order === 'bgra') {
+        for (let i = 0; i < rgba.length; i += PIXEL_BYTES) {
+          const blue = rgba[i] ?? 0;
+          rgba[i] = rgba[i + 2] ?? 0;
+          rgba[i + 2] = blue;
+        }
+      }
+      return { width, height, rgba };
+    } finally {
+      this.ctx.call('Unmap', UNMAP, staging, 0);
+    }
   }
 
   // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。仅供模拟模式使用：等待 GPU 执行完先前提交的命令后返回
