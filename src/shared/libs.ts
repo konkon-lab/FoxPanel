@@ -20,4 +20,4 @@ export const PANEL_LIBS = { vue: WINDOW_LIBS.vue, cordis: WINDOW_LIBS.cordis } a
 
 // 宿主交给组件进程的模块：组件的主进程代码和工作线程 import 它们时不打进组件的包，用程序自带的那一份
 // (cordis 是 LIB_DIR 里页面也用的那个文件，别的在程序的 node_modules 里)
-export const HOST_LIBS = ['cordis', 'koffi', 'sherpa-onnx-node'] as const;
+export const HOST_LIBS = ['cordis', 'koffi', 'sherpa-onnx-node', 'node-llama-cpp'] as const;

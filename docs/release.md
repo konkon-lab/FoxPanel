@@ -69,7 +69,7 @@
 | `src/panel.ts` | `panel.js` | 同上，面板的根组件；共享库按面板页面的那张表 |
 | `src/canvas.ts` | `canvas.js` | 同上，画布页面里的那份代码(主进程代码用 `ctx.canvas.open('canvas.js', …)` 开，清单里不写)；共享库按面板页面的那张表 |
 | `src/window.ts` | `window.js` | 同上，共享库按主窗口的那张表 |
-| `src/main.ts` | `main.js` | esbuild，Node ESM；宿主交给组件进程的模块(`src/shared/libs.ts` 的 `HOST_LIBS`：`cordis`、`koffi`、`sherpa-onnx-node`)不打进去，组件进程里用宿主那份；开头补一个 `require`，给打进去的 CommonJS 依赖用 |
+| `src/main.ts` | `main.js` | esbuild，Node ESM；宿主交给组件进程的模块(`src/shared/libs.ts` 的 `HOST_LIBS`：`cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp`)不打进去，组件进程里用宿主那份；开头补一个 `require`，给打进去的 CommonJS 依赖用 |
 | `src/worker.ts` | `worker.js` | esbuild，Node ESM；同一张名单里的模块不打进去 |
 | `src/` 以外的文件 | 原样复制 | `component.json`、布局、皮肤、语言数据等 |
 
@@ -124,14 +124,16 @@
 | `vendor/asr/` | 本地识别服务的四个模型(约 1.32 GB)、来源说明和许可证 | `npm run vendor:asr` 下载 |
 | `vendor/tts/` | 本地合成服务的引擎 `qwen.dll`(约 46 MB)、来源说明和许可证；模型不带 | `npm run vendor:tts` 从源码构建 |
 | `node_modules/sherpa-onnx-node/`、`node_modules/sherpa-onnx-win-x64/` | 本地识别服务的原生库(sherpa-onnx、ONNX Runtime，约 24 MB) | 程序的 npm 依赖 |
+| `node_modules/node-llama-cpp/`、`node_modules/@node-llama-cpp/win-x64/` | 本地翻译服务的运行库(llama.cpp，只带处理器用的那份；CUDA、Vulkan、arm64 的二进制和 llama.cpp 的源码包在 `package.json` 的 `build.files` 里排除) | 程序的 npm 依赖 |
 | `vendor/openvr/` | `openvr_api.dll`、`openvr_capi.h`、许可证 | 提交在仓库里 |
 | `vendor/yarn/` | `yarn.cjs`(Yarn 4.18.1)、许可证 | 提交在仓库里，用途见 [组件市场](market.md) |
+| `vendor/llama.cpp/` | `node-llama-cpp` 带进来、包里没有许可证文件的几项的许可证：llama.cpp(含 ggml)、它的二进制里静态带着的 cpp-httplib 和 JSON for Modern C++、reflink 的原生库 | 提交在仓库里 |
 
 各项的许可证一览在仓库根的 `OPEN_SOURCE_LICENSES.md`(它也进安装包)。
 
 npm 包的许可证全文：
 
-- 放在 `node_modules/` 里随安装包走的包(`dependencies` 和它们的依赖)，许可证文件在各自的文件夹里。例外：`sherpa-onnx-node`、`sherpa-onnx-win-x64` 的文件夹里没有许可证文件，sherpa-onnx、ONNX Runtime 和原生库里静态带着的各库的许可证在 `vendor/asr/licenses/`。
+- 放在 `node_modules/` 里随安装包走的包(`dependencies` 和它们的依赖)，许可证文件在各自的文件夹里。两处例外：`sherpa-onnx-node`、`sherpa-onnx-win-x64` 的文件夹里没有许可证文件，sherpa-onnx、ONNX Runtime 和原生库里静态带着的各库的许可证在 `vendor/asr/licenses/`；`node-llama-cpp` 的包里带着 llama.cpp 和 ggml 的二进制(里面静态带着 cpp-httplib 和 JSON for Modern C++)，它依赖的 `@reflink/reflink`、`@reflink/reflink-win32-x64-msvc` 的文件夹里也没有许可证文件，这几项的许可证在 `vendor/llama.cpp/` 下。
 - 打进 `dist/` 的包没有自己的文件夹，构建时收成 `dist/THIRD_PARTY_LICENSES.txt`：进安装包的每个 esbuild 产物(共享库、组件的 `main.js` 和 `worker.js`、主进程的几个入口)都出 metafile，`scripts/licenses.ts` 从里面找出实际占了字节的 `node_modules` 包，加上原样复制的 Vue，读各包最外层的 `LICENSE*`、`COPYING*`、`NOTICE*` 文件，按包名排好写成一份文本。开发用的组件(`dist/dev/`)不算。
 - 包里没有许可证文件的(cordis、vdirs、css-render、@css-render/plugin-bem、@css-render/vue3-ssr，以及 `node_modules` 里的 lazy-val)，这份文本里只有包名、版本、`package.json` 写的许可证名和来源。`node_modules` 里的 @koromix/koffi-win32-x64(koffi 的原生库)自己没带许可证文件，全文是旁边的 `node_modules/koffi/LICENSE.txt`。
 - 页面代码(Vite 打的那些)只引用共享库，没有另外打进 npm 包；以后有的话要同样收进来。
@@ -205,7 +207,7 @@ npm 包的许可证全文：
 | `directories.output` | `release` | |
 | `asar` | `false` | 程序文件按普通文件夹放，`vendor/` 里的 dll 和 `yarn.cjs` 按普通路径读；SteamVR 应用清单里相对路径的启动命令也靠它 |
 | `electronLanguages` | `zh-CN`、`zh-TW`、`ja`、`ko`、`en-US` | 只带界面语言对应的 5 个 Chromium 语言包(共 55 个，其余约 46 MiB) |
-| `files` | `package.json`、`OPEN_SOURCE_LICENSES.md`、`dist/**`(不含 `.map`、不含 `dist/dev/`)、`resources/**`、`vendor/**`(不含 `.h`) | 进安装包的文件 |
+| `files` | `package.json`、`LICENSE`、`OPEN_SOURCE_LICENSES.md`、`dist/**`(不含 `.map`、不含 `dist/dev/`)、`resources/**`、`vendor/**`(不含 `.h`)；`node_modules` 里排除 `@node-llama-cpp` 的 arm64、CUDA、Vulkan 二进制和 `node-llama-cpp` 带的 llama.cpp 源码包 | 进安装包的文件 |
 | `win.target` | `nsis` | |
 | `win.icon` | `dist/icons/icon.ico` | |
 | `nsis.oneClick` | `false` | 带安装向导 |
@@ -216,7 +218,7 @@ npm 包的许可证全文：
 
 产物是 `release/FoxPanel-Setup-<版本>.exe`、差分更新用的 `FoxPanel-Setup-<版本>.exe.blockmap` 和免安装的 `release/win-unpacked/`；配了更新源时还有 `release/latest.yml`(见「自动更新」)。命令里的 `--publish never` 让 electron-builder 只打包、不上传(不写时它在 CI 里、带 tag 时、脚本名叫 `release` 时会自己上传)。安装包没有签名。
 
-`package.json` 的 `dependencies`(`cordis`、`koffi`、`sherpa-onnx-node`、`node-osc`、`bonjour-service`、`electron-updater`)由 electron-builder 连同 `node_modules` 放进安装包：`dist/main.js`、`dist/component-host.js` 和组件的主进程代码运行时从 `node_modules` 加载 `cordis`、`koffi`、`sherpa-onnx-node`、`electron-updater`；`node-osc`、`bonjour-service` 连同依赖已经打进 OSC 组件的 `main.js`，`node_modules` 里的那几份运行时用不到。页面用的库(Vue、Naive UI 等)是 `devDependencies`，已经打进 `dist/`。
+`package.json` 的 `dependencies`(`cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp`、`node-osc`、`bonjour-service`、`pngjs`、`electron-updater`)由 electron-builder 连同 `node_modules` 放进安装包：`dist/main.js`、`dist/component-host.js` 和组件的主进程代码运行时从 `node_modules` 加载 `cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp`、`electron-updater`；`node-osc`、`bonjour-service` 连同依赖已经打进 OSC 组件的 `main.js`，`pngjs` 已经打进 SteamVR 组件的 `main.js`，`node_modules` 里的那几份运行时用不到。页面用的库(Vue、Naive UI 等)是 `devDependencies`，已经打进 `dist/`。
 
 带环境变量 `FOXPANEL_PANELS=1` 启动打包后的程序没有效果：开发用的显示方不在安装包里，`src/main/dev.ts` 只在未打包时看这个变量。
 

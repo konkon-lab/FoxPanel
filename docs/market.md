@@ -48,7 +48,7 @@ npm 包有两种：组件包带一个组件，组合包带几个组件(见下面
 代码文件要是构建好的：
 
 - 页面代码和主窗口代码跑在浏览器环境，只能 `import` 宿主共享的库(面板页面和媒体页面是 `vue`、`cordis`；主窗口另有 `naive-ui`、`@lucide/vue`、`@konkon-lab/foxpanel-window`)，别的依赖打进文件。
-- 主进程代码跑在组件进程里，可以 `import` 包的 `dependencies`(从组件项目的 `node_modules` 解析)；`cordis`、`koffi`、`sherpa-onnx-node` 指向程序自带的那份。
+- 主进程代码跑在组件进程里，可以 `import` 包的 `dependencies`(从组件项目的 `node_modules` 解析)；`cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp` 指向程序自带的那份。
 
 ### 打包时生成的 package.json
 

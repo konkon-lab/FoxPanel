@@ -39,6 +39,7 @@
     "cordis": "4.0.0-rc.12",
     "electron-updater": "6.8.12",
     "koffi": "3.3.4",
+    "node-llama-cpp": "3.22.4",
     "node-osc": "11.7.1",
     "pngjs": "7.0.0",
     "sherpa-onnx-node": "2.0.4"
@@ -67,7 +68,8 @@
     "esbuild@0.28.2": true,
     "koffi@3.3.4": true,
     "sharp@0.33.5": true,
-    "electron-winstaller": false
+    "electron-winstaller": false,
+    "node-llama-cpp": false
   },
   "build": {
     "appId": "yanuo.foxpanel.app",
@@ -98,7 +100,9 @@
       "!dist/dev/**",
       "resources/**/*",
       "vendor/**/*",
-      "!vendor/**/*.h"
+      "!vendor/**/*.h",
+      "!node_modules/@node-llama-cpp/{win-arm64,win-x64-cuda,win-x64-cuda-ext,win-x64-vulkan}/**",
+      "!node_modules/node-llama-cpp/llama/gitRelease.bundle"
     ],
     "win": {
       "target": "nsis",
