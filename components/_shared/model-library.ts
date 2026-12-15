@@ -1,11 +1,12 @@
 // 一个文件夹里的几组模型文件：各组的完成情况与进度、下载(同时仅下载一组，取消后保留已下载部分)和删除。
-// 一组是一起下载、一起用的几个文件，同一个文件可以在几组里。
+// 一组是一起下载、一起用的几个文件，同一个文件可以在几组里。组件卸载时将正在下载的组记录在组件数据中，下次加载时继续下载。
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { StorageService } from '@konkon-lab/foxpanel-sdk';
 import { discard, download, partial, type Wanted } from './download.ts';
 import { DiskFull } from './download-fault.ts';
-import { errorText } from './util.ts';
+import { errorText, isObject } from './util.ts';
 
 const REPORT_MS = 500;               // 下载进度的最短上报间隔(毫秒)
 const SPACE = 512 * 1024 ** 2;       // 下载完成后磁盘须保留的最小剩余空间(字节)
@@ -49,13 +50,30 @@ export interface LibraryDeps<P extends string> {
   packs: Readonly<Record<P, readonly ModelFile[]>>;
   fetch: typeof fetch;
   space(dir: string): Promise<number>;             // 这个文件夹所在的磁盘剩的字节数
+  storage: Pick<StorageService, 'get' | 'set' | 'delete'>;   // 组件数据：记录正在下载的组
   log(text: string, level?: 'info' | 'warn' | 'error'): void;
   changed(): void;                                 // 下面几个成员、各组的进度变了
+}
+
+const KEY = 'downloading';   // 组件数据里的键：正在下载的组(Pending)，完成、失败或取消时删除
+
+// 正在下的一组：在哪个文件夹、哪一组、缺的是哪几个文件
+interface Pending {
+  dir: string;
+  pack: string;
+  files: string[];
+}
+
+function readPending(v: unknown): Pending | null {
+  if (!isObject(v) || typeof v['dir'] !== 'string' || typeof v['pack'] !== 'string' || !Array.isArray(v['files'])) return null;
+  return { dir: v['dir'], pack: v['pack'], files: v['files'].filter((f: unknown) => typeof f === 'string') };
 }
 
 export class Library<P extends string> {
   private readonly deps: LibraryDeps<P>;
   private stop: AbortController | null = null;
+  private running: Promise<unknown> = Promise.resolve();   // 当前进行中的下载；无下载时为已完成的 Promise
+  private closed = false;
   private done = 0;                 // 正在下的那组已经有的字节数
   downloading: P | null = null;
   error: Error | null = null;       // 最近一次下载失败的原因，重新下载或删除时清除
@@ -100,11 +118,13 @@ export class Library<P extends string> {
     return missing.reduce((sum, f) => sum + Math.min(f.bytes, partial(fileAt(this.deps.dir, f))), 0);
   }
 
-  // 下载一组里缺的文件；已有下载进行中(任意组)或已全部下载时忽略；返回本次是否下载完成
+  // 下载一组里缺的文件；已有下载进行中(任意组)、已全部下载或组件已卸载时忽略；返回本次是否下载完成
   download(pack: P): Promise<boolean> {
     const missing = this.missing(pack);
-    if (this.downloading || !missing.length) return Promise.resolve(false);
-    return this.fetchPack(pack, missing);
+    if (this.closed || this.downloading || !missing.length) return Promise.resolve(false);
+    const run = this.fetchPack(pack, missing);
+    this.running = run;
+    return run;
   }
 
   private async fetchPack(pack: P, missing: readonly ModelFile[]): Promise<boolean> {
@@ -116,6 +136,8 @@ export class Library<P extends string> {
     this.downloading = pack;
     deps.changed();
     try {
+      const pending: Pending = { dir, pack, files: missing.map(f => f.name) };
+      await deps.storage.set(KEY, pending);
       await fs.promises.mkdir(dir, { recursive: true });
       const need = bytesOf(missing) - this.half(missing) + SPACE;
       const free = await deps.space(dir);
@@ -147,6 +169,7 @@ export class Library<P extends string> {
     } finally {
       this.stop = null;
       this.downloading = null;
+      if (!this.closed) await this.forget();
       deps.changed();
     }
   }
@@ -154,6 +177,33 @@ export class Library<P extends string> {
   // 停下正在进行的下载；保留已下载的部分，再次下载时续传
   cancel(): void {
     this.stop?.abort();
+  }
+
+  // 组件卸载：下载停止，保留下载记录，下次加载时由 resume 续传；下载结束(文件关闭)后返回
+  async close(): Promise<void> {
+    this.closed = true;
+    this.stop?.abort();
+    await this.running;
+  }
+
+  // 续传上次卸载时正在下载的组：文件夹未变、该组仍缺文件且所缺文件均在原下载列表中时继续，否则删除下载记录。
+  // 返回这次下齐了没有
+  async resume(): Promise<boolean> {
+    const { dir, packs, storage } = this.deps;
+    const pending = readPending(await storage.get(KEY));
+    if (!pending) return false;
+    const pack = (Object.keys(packs) as P[]).find(p => p === pending.pack);
+    const missing = pack === undefined || pending.dir !== dir ? [] : this.missing(pack);
+    if (pack === undefined || !missing.length || !missing.every(f => pending.files.includes(f.name))) {
+      await this.forget();
+      return false;
+    }
+    return this.download(pack);
+  }
+
+  // 删除下载记录
+  private async forget(): Promise<void> {
+    await this.deps.storage.delete(KEY).catch((e: unknown) => this.deps.log(`cannot clear the download record: ${errorText(e)}`, 'warn'));
   }
 
   // 删除一组的文件及未完成部分；该组正在下载时忽略。其他组已完成或正在下载时保留其所需文件

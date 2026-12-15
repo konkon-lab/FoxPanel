@@ -1,4 +1,4 @@
-// 几组模型文件的下载和删除(components/_shared/model-library.ts)：各组是否下载完整、进度、磁盘空间、取消、删除。
+// 几组模型文件的下载和删除(components/_shared/model-library.ts)：各组是否下载完整、进度、磁盘空间、取消、卸载后继续下载、删除。
 // 下载用假的 fetch，文件写在临时目录；模型文件是几个字节的小文件。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,12 +49,14 @@ const serve = (url: string): Response => new Response(CONTENT[path.posix.basenam
 interface Over {
   free?: number;
   respond?: (url: string, signal: AbortSignal | null | undefined) => Response;
+  stored?: Map<string, unknown>;
 }
 
-// 基于临时文件夹创建；free 为磁盘剩余字节数，fetch 记下请求过的地址、按 respond 回应(不给时 404)
+// 基于临时文件夹创建；free 为磁盘剩余字节数，fetch 记下请求过的地址、按 respond 回应(不给时 404)，stored 是组件数据
 function libraryIn(dir: string, over: Over = {}) {
   const asked: string[] = [];
   const logs: string[] = [];
+  const stored = over.stored ?? new Map<string, unknown>();
   let changes = 0;
   const library = new Library({
     dir, packs: PACKS,
@@ -63,10 +65,15 @@ function libraryIn(dir: string, over: Over = {}) {
       return over.respond?.(String(input), init?.signal) ?? new Response(null, { status: 404 });
     },
     space: async () => over.free ?? 100 * GB,
+    storage: {
+      get: <T>(key: string) => Promise.resolve((stored.get(key) ?? null) as T | null),
+      set: async (key, value) => { stored.set(key, value); },
+      delete: async key => { stored.delete(key); },
+    },
     log: text => { logs.push(text); },
     changed: () => { changes++; },
   });
-  return { library, asked, logs, changes: () => changes };
+  return { library, asked, logs, stored, changes: () => changes };
 }
 
 test('缺失或字节数不符的文件视为未下载；一组的进度计入部分下载的文件；已下载完整的不再下载', async t => {
@@ -108,14 +115,14 @@ test('下载：后续文件的部分下载计入进度，下载过程中进度�
   assert.deepEqual(seen, [2, A.bytes + 2, A.bytes + SHARED.bytes]);
 });
 
-test('下载：依次下载一组中缺失的文件，校验后移至目标位置；进度通知界面', async t => {
+test('下载：依次下载一组中缺失的文件，校验后移至目标位置；进度通知界面，下载完成后不保留记录', async t => {
   const dir = tempDir(t);
   const l = libraryIn(dir, { respond: serve });
   put(dir, SHARED.name);
   assert.equal(await l.library.download('first'), true);
   assert.deepEqual(l.asked, [`${SOURCES[0]}/${A.name}`]);
   assert.equal(fs.readFileSync(fileAt(dir, A), 'utf8'), CONTENT[A.name]);
-  assert.deepEqual([l.library.downloading, l.library.error, l.logs], [null, null, ['downloaded a.bin from one.test']]);
+  assert.deepEqual([l.library.downloading, l.library.error, l.stored.size, l.logs], [null, null, 0, ['downloaded a.bin from one.test']]);
   assert.ok(l.changes() >= 2);
 });
 
@@ -134,17 +141,56 @@ test('磁盘空间不足时不开始下载；下载失败时保留原因，再�
   assert.equal(broken.library.downloading, null);
   assert.match(broken.library.error?.message ?? '', /^无法下载 .*http 404/);
   assert.deepEqual(broken.asked, SOURCES.map(s => `${s}/${A.name}`));
-  assert.equal(broken.logs.length, 1);
+  assert.deepEqual([broken.logs.length, broken.stored.size], [1, 0]);
   await broken.library.remove('first');
   assert.equal(broken.library.error, null);
 });
 
-test('取消时停止，不视为失败，保留部分下载的文件', async t => {
+test('取消时停止，不视为失败，保留部分下载的文件，不记录续传', async t => {
   const dir = tempDir(t);
   const l = libraryIn(dir, { respond: (_url, signal) => streaming(signal, () => l.library.cancel()) });
   assert.equal(await l.library.download('first'), false);
-  assert.deepEqual([l.library.downloading, l.library.error, l.logs], [null, null, []]);
+  assert.deepEqual([l.library.downloading, l.library.error, l.logs, l.stored.size], [null, null, [], 0]);
   assert.ok(fs.existsSync(fileAt(dir, A) + PART));
+  assert.equal(await l.library.resume(), false);
+});
+
+test('组件卸载：下载结束处理完成后 close 才返回，已记录的模型组在下次加载时继续下载；文件夹换了、要下的文件换了、已经下齐时不接着下，记录删掉', async t => {
+  const dir = tempDir(t);
+  let closing: Promise<void> | undefined;
+  const first = libraryIn(dir, { respond: (_url, signal) => streaming(signal, () => { closing ??= first.library.close(); }) });
+  const running = first.library.download('first');
+  await running;
+  assert.equal(first.library.downloading, null);
+  await closing;
+  const record = { dir, pack: 'first', files: [A.name, SHARED.name] };
+  assert.deepEqual([first.library.error, first.stored.get('downloading')], [null, record]);
+  // 卸载之后不再开始
+  assert.equal(await first.library.download('second'), false);
+
+  const next = libraryIn(dir, { stored: first.stored, respond: serve });
+  assert.equal(await next.library.resume(), true);
+  assert.deepEqual([next.library.ready('first'), next.stored.size], [true, 0]);
+
+  // 记录存在且该组已下载完整：不下载并删除记录；此后删除该组也不会自动重新下载
+  const done = libraryIn(dir, { stored: new Map([['downloading', record]]) });
+  assert.equal(await done.library.resume(), false);
+  assert.deepEqual([done.asked, done.stored.size], [[], 0]);
+  await done.library.remove('first');
+  assert.equal(await done.library.resume(), false);
+  assert.deepEqual(done.asked, []);
+
+  const moved = libraryIn(tempDir(t), { stored: new Map([['downloading', record]]) });
+  assert.equal(await moved.library.resume(), false);
+  assert.deepEqual([moved.asked, moved.stored.size], [[], 0]);
+  const other = libraryIn(dir, { stored: new Map([['downloading', { ...record, files: ['old.bin', SHARED.name] }]]) });
+  assert.equal(await other.library.resume(), false);
+  assert.deepEqual([other.asked, other.stored.size], [[], 0]);
+  for (const bad of [null, 3, { dir, pack: 'first' }, { dir, pack: 'nope', files: [A.name] }]) {
+    const odd = libraryIn(dir, { stored: new Map([['downloading', bad]]) });
+    assert.equal(await odd.library.resume(), false);
+    assert.deepEqual(odd.asked, []);
+  }
 });
 
 test('删除一组时保留另一组的文件，另一组正在下载时亦然；正在下载的组不删除；部分下载的文件可删除', async t => {
