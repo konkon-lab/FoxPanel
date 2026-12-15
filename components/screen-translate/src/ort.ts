@@ -1,9 +1,15 @@
-// ONNX Runtime 的 C 接口：用到的函数的原型和枚举值。
-// 函数表里函数的顺序在 ort-api.ts(由头文件生成)；下面手写的原型由 test/ort-abi.test.ts 对头文件核对。
+// ONNX Runtime 的 C 接口：加载 onnxruntime.dll，取 OrtApi 函数表，建会话，运行单输入、单输出的 float32 模型。
+// 函数表里第 i 个函数在偏移 i × PTR_SIZE 处，顺序在 ort-api.ts(由头文件生成)；下面手写的原型由 test/ort-abi.test.ts 对头文件核对。
+// koffi 作参数传入：这个文件在工作线程里用，那里的 koffi 是按主线程给的地址加载的。Run 为同步调用，会阻塞调用线程。
 
-import type { ORT_API_METHODS } from './ort-api.ts';
+import type koffiType from 'koffi';
+import type { LibraryHandle, TypeObject } from 'koffi';
+import { ORT_API_METHODS, ORT_API_VERSION } from './ort-api.ts';
 
+type Koffi = typeof koffiType;
 type Method = (typeof ORT_API_METHODS)[number];
+
+const PTR_SIZE = 8;   // 64 位进程里一个指针的字节数(函数表每项的大小)
 
 // 头文件里的枚举值
 export const ORT_LOGGING_LEVEL_ERROR = 3;                   // OrtLoggingLevel：只记错误和更重的(运行库的日志写到标准错误)
@@ -14,7 +20,7 @@ export const OrtMemTypeDefault = 0;                         // OrtMemType
 
 // dll 导出的入口函数
 export const ENTRY_PROTO = 'void *__stdcall OrtGetApiBase()';
-// OrtApiBase 里的函数名，按声明顺序
+// OrtApiBase 里的函数名，按声明顺序(第 i 个在偏移 i × PTR_SIZE 处)
 export const BASE_METHODS = ['GetApi', 'GetVersionString'] as const;
 export const BASE_PROTOS = {
   GetApi: 'void *__stdcall Ort_GetApi(uint32_t version)',
@@ -52,3 +58,174 @@ export const PROTOS = {
   ReleaseTensorTypeAndShapeInfo: 'void __stdcall Ort_ReleaseTensorTypeAndShapeInfo(void *p)',
   ReleaseSessionOptions: 'void __stdcall Ort_ReleaseSessionOptions(void *p)',
 } as const satisfies Partial<Record<Method, string>>;
+
+type Used = keyof typeof PROTOS;
+// 返回 OrtStatus * 的那些
+type Checked = { [K in Used]: (typeof PROTOS)[K] extends `void *__stdcall ${string}` ? K : never }[Used];
+
+// 一个 float32 张量：data 按行优先排，长度是 dims 各项的乘积
+export interface Tensor {
+  data: Float32Array;
+  dims: readonly number[];
+}
+
+// 一个加载好的模型(一个输入、一个输出)
+export interface Net {
+  run(input: Tensor): Tensor;   // 返回的 data 是新的一份
+  close(): void;
+}
+
+export interface Runtime {
+  version: string;                            // 运行库自己报的版本号
+  open(file: string, threads: number): Net;   // threads：执行单个算子的线程数
+  close(): void;
+}
+
+type Pointer = unknown;   // koffi 给的原生指针；空指针是 null
+type Call = (...args: unknown[]) => unknown;
+
+// 按声明字符串定义的函数原型；同名的在进程里已经有时取已有的
+function proto(koffi: Koffi, decl: string): TypeObject {
+  const name = /(\w+)\s*\(/.exec(decl)?.[1];
+  if (name === undefined) throw new Error(`bad prototype: ${decl}`);
+  try {
+    return koffi.type(name);
+  } catch {
+    return koffi.proto(decl);
+  }
+}
+
+// 库句柄被回收时 koffi 会卸载 DLL，因此按路径常驻保留
+const libs = new Map<string, LibraryHandle>();
+function loadLib(koffi: Koffi, file: string): LibraryHandle {
+  let lib = libs.get(file);
+  if (!lib) libs.set(file, lib = koffi.load(file));
+  return lib;
+}
+
+// 各项的乘积
+export const sizeOf = (dims: readonly number[]): number => dims.reduce((n, d) => n * d, 1);
+
+export function loadRuntime(koffi: Koffi, dll: string): Runtime {
+  const at = (table: Pointer, index: number, decl: string): Call => {
+    const pointer = koffi.decode(table, index * PTR_SIZE, 'void *') as Pointer;
+    const type = proto(koffi, decl);
+    return (...args) => koffi.call(pointer, type, ...args) as unknown;
+  };
+  const base = loadLib(koffi, dll).func(ENTRY_PROTO)() as Pointer;
+  const inBase = (name: (typeof BASE_METHODS)[number]): Call => at(base, BASE_METHODS.indexOf(name), BASE_PROTOS[name]);
+  const version = String(inBase('GetVersionString')());
+  const api = inBase('GetApi')(ORT_API_VERSION) as Pointer;
+  if (api === null) throw new Error(`onnxruntime.dll is ${version}, API ${ORT_API_VERSION} is needed`);
+
+  const bound = new Map<Used, Call>();
+  const fn = (name: Used): Call => {
+    let call = bound.get(name);
+    if (!call) bound.set(name, call = at(api, ORT_API_METHODS.indexOf(name), PROTOS[name]));
+    return call;
+  };
+  // 调一个返回 OrtStatus * 的函数：非空指针时读取错误信息和代码并释放该状态，随后抛出异常
+  const ok = (name: Checked, ...args: unknown[]): void => {
+    const status = fn(name)(...args) as Pointer;
+    if (status === null) return;
+    const text = String(fn('GetErrorMessage')(status));
+    const code = Number(fn('GetErrorCode')(status));
+    fn('ReleaseStatus')(status);
+    throw new Error(`onnxruntime ${name}: ${text} (${code})`);
+  };
+  // 调一个最后一个参数是输出的函数，返回那个输出
+  const out = <T = Pointer>(name: Checked, ...args: unknown[]): T => {
+    const box: unknown[] = [null];
+    ok(name, ...args, box);
+    return box[0] as T;
+  };
+
+  const env = out('CreateEnv', ORT_LOGGING_LEVEL_ERROR, 'foxpanel');
+  const memory = out('CreateCpuMemoryInfo', OrtArenaAllocator, OrtMemTypeDefault);
+  const allocator = out('GetAllocatorWithDefaultOptions');
+
+  // 会话的第 index 个输入或输出的名字
+  const nameOf = (which: 'SessionGetInputName' | 'SessionGetOutputName', session: Pointer, index: number): string => {
+    const text = out(which, session, index, allocator);
+    try {
+      return String(koffi.decode(text, 'char', -1));
+    } finally {
+      ok('AllocatorFree', allocator, text);
+    }
+  };
+
+  // 一个输出张量的内容：koffi 解码结果为复制到普通内存的副本(Electron 里不许用原生内存做缓冲区)
+  const read = (value: Pointer): Tensor => {
+    const info = out('GetTensorTypeAndShape', value);
+    try {
+      const type = out<number>('GetTensorElementType', info);
+      if (type !== ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) throw new Error(`onnxruntime: the output element type is ${type}, float32 is needed`);
+      const rank = Number(out<number | bigint>('GetDimensionsCount', info));
+      const raw = new Array<number | bigint>(rank).fill(0);
+      ok('GetDimensions', info, raw, rank);
+      const dims = raw.map(Number);
+      const data = out('GetTensorMutableData', value);
+      const count = sizeOf(dims);
+      return { dims, data: count ? koffi.decode(data, 'float', count) as Float32Array : new Float32Array(0) };
+    } finally {
+      fn('ReleaseTensorTypeAndShapeInfo')(info);
+    }
+  };
+
+  return {
+    version,
+    open(file, threads) {
+      const options = out('CreateSessionOptions');
+      let session: Pointer;
+      try {
+        ok('SetIntraOpNumThreads', options, threads);
+        ok('SetInterOpNumThreads', options, 1);
+        ok('SetSessionGraphOptimizationLevel', options, ORT_ENABLE_ALL);
+        session = out('CreateSession', env, file, options);
+      } finally {
+        fn('ReleaseSessionOptions')(options);
+      }
+      let inputName: string;
+      let outputName: string;
+      try {
+        const inputs = Number(out<number | bigint>('SessionGetInputCount', session));
+        const outputs = Number(out<number | bigint>('SessionGetOutputCount', session));
+        if (inputs !== 1 || outputs !== 1) throw new Error(`onnxruntime: ${file} has ${inputs} inputs and ${outputs} outputs, one of each is needed`);
+        inputName = nameOf('SessionGetInputName', session, 0);
+        outputName = nameOf('SessionGetOutputName', session, 0);
+      } catch (e) {
+        fn('ReleaseSession')(session);
+        throw e;
+      }
+      let open = true;
+      return {
+        run(input) {
+          if (!open) throw new Error('onnxruntime: the model is closed');
+          if (input.data.length !== sizeOf(input.dims)) throw new Error(`onnxruntime: ${input.data.length} values do not fill [${input.dims.join(', ')}]`);
+          // 输入张量直接用 input.data 的内存；它在 Run 返回之前一直被这里引用着
+          const value = out('CreateTensorWithDataAsOrtValue', memory, input.data, input.data.byteLength, [...input.dims], input.dims.length, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT);
+          try {
+            const results: unknown[] = [null];
+            ok('Run', session, null, [inputName], [value], 1, [outputName], 1, results);
+            try {
+              return read(results[0]);
+            } finally {
+              fn('ReleaseValue')(results[0]);
+            }
+          } finally {
+            fn('ReleaseValue')(value);
+          }
+        },
+        close() {
+          if (!open) return;
+          open = false;
+          fn('ReleaseSession')(session);
+        },
+      };
+    },
+    close() {
+      fn('ReleaseMemoryInfo')(memory);
+      fn('ReleaseEnv')(env);
+    },
+  };
+}
