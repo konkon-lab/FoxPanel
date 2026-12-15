@@ -1,8 +1,9 @@
-// 识别文字的流程、工作线程中的消息接收端、模型的持有(components/screen-translate/src/ocr-flow.ts、ocr-runs.ts、ocr-onnx.ts)。
+// 识别文字的流程、工作线程中的消息接收端、模型的持有、调用端(components/screen-translate/src/ocr-flow.ts、ocr-runs.ts、ocr-onnx.ts、ocr-client.ts)。
 // 模型、运行库和线程都用假的，不加载原生库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
+import { connect, type Link } from '../components/screen-translate/src/ocr-client.ts';
 import type { Nets } from '../components/screen-translate/src/ocr-engine.ts';
 import { readText } from '../components/screen-translate/src/ocr-flow.ts';
 import { REC_BATCH, REC_HEIGHT } from '../components/screen-translate/src/ocr-image.ts';
@@ -438,4 +439,223 @@ test('用显卡：处理器也无法加载的模型按处理器的错误抛出�
   assert.throws(() => g.nets.net('det.onnx'), /det\.onnx is not a model \(cpu\)/);
   g.nets.net('rec.onnx');
   assert.deepEqual([g.calls.at(-1), g.reasons], ['open rec.onnx gpu', []]);
+});
+
+// 假的连接：发给线程的消息、终止线程都按先后记下来，线程回的消息由测试给
+function fakeLink() {
+  const posted: ToWorker[] = [];
+  let message: (m: FromWorker) => void = () => {};
+  const events: string[] = [];
+  let down: (error: string | null) => void = () => {};
+  const link: Link = {
+    post: m => {
+      posted.push(m);
+      events.push(`post ${m.kind}`);
+    },
+    onMessage: fn => { message = fn; },
+    onDown: fn => { down = fn; },
+    close: () => {
+      events.push('terminate');
+      return Promise.resolve();
+    },
+  };
+  return { link, posted, events, say: (m: FromWorker) => message(m), down: (error: string | null) => down(error), closed: () => events.filter(e => e === 'terminate').length };
+}
+function client(closeMs?: number) {
+  const l = fakeLink();
+  const logs: string[] = [];
+  let changes = 0;
+  const port = connect(l.link, (text, level = 'info') => { logs.push(`${level}: ${text}`); }, () => { changes++; }, closeMs);
+  return { ...l, port, logs, changes: () => changes };
+}
+const never = new AbortController().signal;
+const LINE = { quad: [0, 0, 9, 0, 9, 5, 0, 5], text: 'hi', score: 0.9, rtl: false } as const;
+// promise 的最终状态
+const outcome = (p: Promise<unknown>): Promise<string> => p.then(v => `ok ${JSON.stringify(v)}`, (e: unknown) => `failed ${e instanceof Error ? e.message : String(e)}`);
+
+test('调用端：每次识别分配一个编号，将位图和所用模型组发给线程；lines 返回给对应的识别，failed 使对应的识别失败', async () => {
+  const c = client();
+  const bitmap = sheet(1);
+  const first = outcome(c.port.read(bitmap, READER, PLAIN, never));
+  const second = outcome(c.port.read(bitmap, OTHER, PLAIN, never));
+  assert.deepEqual(c.posted, [{ kind: 'read', job: 1, bitmap, reader: READER, enhance: PLAIN }, { kind: 'read', job: 2, bitmap, reader: OTHER, enhance: PLAIN }]);
+  c.say({ kind: 'ready', version: '1.24.4' });
+  c.say({ kind: 'failed', job: 2, error: 'cannot open other.onnx' });
+  c.say({ kind: 'lines', job: 1, lines: [{ ...LINE }], detMs: 12, recMs: 34 });
+  c.say({ kind: 'lines', job: 1, lines: [], detMs: 0, recMs: 0 });
+  assert.equal(await first, `ok ${JSON.stringify([LINE])}`);
+  assert.equal(await second, 'failed cannot open other.onnx');
+  assert.deepEqual(c.logs, ['info: onnxruntime 1.24.4 loaded', 'info: read 1 lines: detection 12 ms, recognition 34 ms']);
+  assert.deepEqual([c.port.fault, c.changes()], [null, 0]);
+});
+
+test('调用端：中止时发送 cancel，该次识别以中止原因失败，此后到达的结果忽略；调用前已中止的不发送', async () => {
+  const c = client();
+  const stop = new AbortController();
+  const running = outcome(c.port.read(sheet(1), READER, PLAIN, stop.signal));
+  stop.abort(new Error('a newer shot'));
+  assert.equal(await running, 'failed a newer shot');
+  assert.deepEqual(c.posted.map(m => m.kind), ['read', 'cancel']);
+  assert.deepEqual(c.posted[1], { kind: 'cancel', job: 1 });
+  c.say({ kind: 'lines', job: 1, lines: [], detMs: 0, recMs: 0 });
+  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, stop.signal)), 'failed a newer shot');
+  assert.equal(c.posted.length, 2);
+  // 出了结果之后才中止的不发 cancel
+  const later = new AbortController();
+  const done = outcome(c.port.read(sheet(1), READER, PLAIN, later.signal));
+  c.say({ kind: 'lines', job: 2, lines: [], detMs: 0, recMs: 0 });
+  await done;
+  later.abort();
+  assert.deepEqual(c.posted.map(m => m.kind), ['read', 'cancel', 'read']);
+});
+
+test('调用端：运行库加载不了时，在途的和之后的识别都失败，原因记在 fault 里、只记一次错', async () => {
+  const c = client();
+  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  const unloading = c.port.unload();
+  c.say({ kind: 'broken', error: 'onnxruntime.dll is missing' });
+  assert.equal(await running, 'failed cannot load onnxruntime: onnxruntime.dll is missing');
+  await unloading;
+  c.down(null);
+  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, never)), 'failed cannot load onnxruntime: onnxruntime.dll is missing');
+  await c.port.unload();
+  assert.deepEqual([c.port.fault, c.port.crashed, c.changes()], ['cannot load onnxruntime: onnxruntime.dll is missing', false, 1]);
+  assert.deepEqual(c.logs, ['error: cannot load onnxruntime: onnxruntime.dll is missing']);
+  assert.deepEqual(c.posted.map(m => m.kind), ['read', 'unload']);
+});
+
+test('调用端：线程报告显卡不可用时记录一条警告，识别正常进行', async () => {
+  const c = client();
+  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  c.say({ kind: 'noGpu', error: 'no device' });
+  c.say({ kind: 'lines', job: 1, lines: [], detMs: 1, recMs: 2 });
+  assert.equal(await running, 'ok []');
+  assert.deepEqual([c.port.fault, c.changes(), c.logs], [null, 0, [
+    'warn: cannot use the graphics card, recognition runs on the processor: no device', 'info: read 0 lines: detection 1 ms, recognition 2 ms',
+  ]]);
+});
+
+test('调用端：线程出错或退出后，在途的和之后的识别都失败', async () => {
+  const c = client();
+  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  c.down('out of memory');
+  assert.equal(await running, 'failed recognition thread stopped: out of memory');
+  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, never)), 'failed recognition thread stopped: out of memory');
+  assert.deepEqual([c.port.fault, c.changes(), c.logs], ['recognition thread stopped: out of memory', 1, ['error: recognition thread stopped: out of memory']]);
+  // 出错后线程随即退出：仍视为出错(新建线程后可继续使用)
+  c.down(null);
+  assert.equal(c.port.crashed, true);
+  const quit = client();
+  assert.equal(quit.port.crashed, false);
+  quit.down(null);
+  assert.equal(await outcome(quit.port.read(sheet(1), READER, PLAIN, never)), 'failed recognition thread stopped: it exited');
+  assert.deepEqual([quit.port.fault, quit.port.crashed], ['recognition thread stopped: it exited', true]);
+  // 主动停止的线程退出不视为出错
+  const stopped = client();
+  const ending = stopped.port.stop();
+  stopped.down(null);
+  await ending;
+  assert.equal(stopped.port.crashed, false);
+});
+
+test('调用端：unload 等待线程返回 unloaded，多次调用分别等待', async () => {
+  const c = client();
+  let done = 0;
+  const first = c.port.unload().then(() => { done++; });
+  const second = c.port.unload().then(() => { done++; });
+  await settle();
+  assert.equal(done, 0);
+  c.say({ kind: 'unloaded' });
+  await first;
+  assert.equal(done, 1);
+  c.say({ kind: 'unloaded' });
+  await second;
+  assert.deepEqual(c.posted, [{ kind: 'unload' }, { kind: 'unload' }]);
+});
+
+test('调用端：stop 发送 close，在途识别失败，线程自行退出后才返回，不强制终止；此后的识别立即失败', async () => {
+  const c = client();
+  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  const unloading = c.port.unload();
+  let stopped = false;
+  const stopping = c.port.stop().then(() => { stopped = true; });
+  void c.port.stop();
+  assert.equal(await running, 'failed recognition thread stopped');
+  await unloading;
+  await settle();
+  assert.equal(stopped, false);
+  assert.deepEqual(c.events, ['post read', 'post unload', 'post close']);
+  c.down(null);
+  await stopping;
+  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, never)), 'failed recognition thread stopped');
+  await c.port.unload();
+  await c.port.stop();
+  assert.deepEqual(c.events, ['post read', 'post unload', 'post close']);
+  assert.deepEqual([c.closed(), c.port.fault, c.changes(), c.logs], [0, null, 0, []]);
+});
+
+test('调用端：线程已不可用时 stop 不发送 close，立即终止线程', async () => {
+  const c = client();
+  c.say({ kind: 'broken', error: 'onnxruntime.dll is missing' });
+  await c.port.stop();
+  await c.port.stop();
+  assert.deepEqual(c.events, ['terminate']);
+  const gone = client();
+  gone.down('out of memory');
+  await gone.port.stop();
+  assert.deepEqual(gone.events, ['terminate']);
+});
+
+test('调用端：发了 close 之后线程到时限还没退出，记一句警告并终止它', async () => {
+  const c = client(20);
+  await c.port.stop();
+  assert.deepEqual(c.events, ['post close', 'terminate']);
+  assert.deepEqual(c.logs, ['warn: the recognition thread did not exit in 20 ms, terminating it']);
+  assert.equal(c.port.fault, null);
+});
+
+test('调用端：线程释放模型和运行库时出错，或关闭过程中线程出错，各记录一条警告，不再终止线程', async () => {
+  const c = client();
+  const stopping = c.port.stop();
+  c.say({ kind: 'closed', error: 'ReleaseEnv failed' });
+  c.down(null);
+  await stopping;
+  assert.deepEqual(c.events, ['post close']);
+  assert.deepEqual([c.logs, c.port.fault, c.changes()], [['warn: the recognition thread could not release its models: ReleaseEnv failed'], null, 0]);
+  const crashed = client();
+  const ending = crashed.port.stop();
+  crashed.say({ kind: 'closed', error: null });
+  crashed.down('out of memory');
+  crashed.down(null);
+  await ending;
+  assert.deepEqual([crashed.events, crashed.logs], [['post close'], ['warn: the recognition thread failed while closing: out of memory']]);
+});
+
+test('调用端与线程联合测试：识别、取消、释放模型、停止', async () => {
+  const f = fakeNets();
+  let toClient: (m: FromWorker) => void = () => {};
+  let down: (error: string | null) => void = () => {};
+  const handle = runsOf(f.nets, m => toClient(m), () => { setImmediate(() => down(null)); });
+  // 消息延迟一个事件循环送达，与真实线程相同，不在发送的同一调用中处理
+  const link: Link = {
+    post: m => { setImmediate(() => handle(m)); },
+    onMessage: fn => { toClient = m => { setImmediate(() => fn(m)); }; },
+    onDown: fn => { down = fn; },
+    close: () => assert.fail('terminated'),
+  };
+  const port = connect(link, () => {}, () => {});
+  const stop = new AbortController();
+  const dropped = outcome(port.read(sheet(8), READER, PLAIN, stop.signal));
+  const kept = port.read(sheet(2), READER, PLAIN, never);
+  await tick();
+  stop.abort(new Error('dropped'));
+  assert.equal(await dropped, 'failed dropped');
+  assert.deepEqual((await kept).map(l => l.text), ['a', 'b']);
+  await port.unload();
+  assert.equal(f.calls.at(-1), 'unload');
+  assert.ok(f.runs('rec.onnx') < Math.ceil(8 / REC_BATCH) + 1);
+  const last = outcome(port.read(sheet(2), READER, PLAIN, never));
+  await port.stop();
+  assert.equal(await last, 'failed recognition thread stopped');
+  assert.equal(f.calls.at(-1), 'close');
 });
