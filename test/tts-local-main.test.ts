@@ -1,4 +1,4 @@
-// 本地的合成服务的主进程部分：登记、合成、状态栏、停用。引擎、显卡都用假的；音色使用组件自带的预置音色。
+// 本地的合成服务的主进程部分：登记、合成、提前加载、停用。引擎、显卡都用假的；音色使用组件自带的预置音色。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,6 +28,7 @@ async function until(ready: () => boolean): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 1));
   }
 }
+const pause = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20));
 
 interface Options {
   dir?: string;                          // 数据文件夹；不给时新建一个临时的
@@ -195,17 +196,27 @@ test('合成：单句超时返回失败，正在进行的合成中止，后续�
   assert.deepEqual([m.loads, m.said().map(l => l.text), limits.length], [['base'], ['你好', '再见'], 2]);
 });
 
-test('状态栏：有开着的组件用合成服务时才有一项，显示说话用的模型是否已加载', async t => {
+test('提前加载：选中了它、并且有开着的组件用合成服务时才加载；由无使用方变为有使用方时加载，变为无使用方时释放；没下载时不加载', async t => {
   const m = await mount(t, { used: false });
-  const led = (): string | null => m.status?.led ?? null;
   m.activate(true);
-  assert.equal(led(), null);
+  await pause();
+  assert.deepEqual([m.loads, m.status], [[], null]);
   m.use(true);
-  assert.equal(led(), 'idle');
-  await m.synth('你好');
-  assert.equal(led(), 'ok');
+  await until(() => m.status?.led === 'ok');
+  assert.deepEqual(m.loads, ['base']);
+  // 仍在使用时，其他变化不产生影响
+  m.use(true);
+  m.activate(true);
+  await pause();
+  assert.deepEqual([m.loads, m.lines.length], [['base'], 1]);
   m.activate(false);
-  assert.equal(led(), null);
+  assert.equal(m.status, null);
+  await until(() => m.closes.length === 1);
+  m.activate(true);
+  await until(() => m.loads.length === 2);
+  const bare = await mount(t, { active: true, have: ['design'] });
+  await pause();
+  assert.deepEqual([bare.loads, bare.logs], [[], []]);
 });
 
 test('停用：正在进行的合成中止、排队任务取消，均不记为错误；模型释放完毕后清理才完成', async t => {

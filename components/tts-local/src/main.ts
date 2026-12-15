@@ -100,6 +100,10 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const changed = (): void => {
         if (!closed) ctx.status.set(status());
       };
+      // 出错时记录一行日志；组件停用导致的中断不计为错误
+      const failed = (what: string, e: unknown): void => {
+        if (!closed) ctx.log(`${what}: ${errorText(e)}`, 'error');
+      };
       const library = new Library({
         dir: folder, packs: packsOf(size), fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
       });
@@ -149,7 +153,18 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       };
       const serving = serveSynthesizer(ctx, synthesize);
 
-      followUsed(ctx, serving, SERVICE, changed);
+      // 服务被使用且说话模型下载完整时预先加载，避免首句等待；无法加载的原因见日志
+      const prepare = (): void => {
+        if (!isUsed(ctx, serving, SERVICE) || !library.ready('speak')) return;
+        stage.run('speak', async speaker => { await timbreOf(speaker, voice()); }).catch((e: unknown) => failed('cannot load the model', e));
+      };
+
+      // 服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)
+      followUsed(ctx, serving, SERVICE, used => {
+        if (used) prepare();
+        else stage.release().catch((e: unknown) => failed('cannot unload the model', e));
+        changed();
+      });
       changed();
       // 模型释放后卸载才完成：重新加载时宿主在此之后加载新实例
       ctx.effect(() => async () => {
