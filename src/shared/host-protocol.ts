@@ -68,6 +68,14 @@ export type PanelInput =
 // 面板页面的状态：在加载、加载好了、出错了(加载失败、渲染进程退出、开不了)、没了(面板不在目录里、窗口被关、被别的进程接走)
 export type PanelPageState = 'loading' | 'ready' | 'failed' | 'gone';
 
+// 画布页面的宽高(CSS 像素)、纹理倍数、帧率上限
+export interface CanvasShape {
+  width: number;
+  height: number;
+  scale: number;
+  fps: number;
+}
+
 // 显示方对面板页面的操作；component = 发这条消息的组件，id = 面板 id。pnOpen 以外的只认这一页当前的收帧方(那个进程里的那个组件)发的
 export type PanelRequest =
   | { t: 'pnOpen'; component: string; id: string; mode: PanelMode }

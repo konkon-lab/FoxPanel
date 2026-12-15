@@ -4,8 +4,8 @@
 // 页面的宽高一开始是清单里的，页面可以自己改(resize)：窗口跟着改大小，收帧方得到新的纹理像素。
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
-import { PANEL_MODES, type PanelInput, type PanelMode, type PanelPageState, type PanelRequest, type ToProcess } from '../shared/host-protocol.ts';
-import { PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
+import { PANEL_MODES, type CanvasShape, type PanelInput, type PanelMode, type PanelPageState, type PanelRequest, type ToProcess } from '../shared/host-protocol.ts';
+import { PANEL_FPS_MAX, PANEL_SCALES, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
 import { PAGE_IPC, type Log, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
 import { errorText, isObject } from '../shared/util.ts';
 
@@ -109,13 +109,27 @@ interface Receiver {
   component: string;
 }
 
+// 要建的一页
+interface PageSpec {
+  id: string;
+  name: Text;
+  mode: PanelMode;
+  shape: CanvasShape;                  // 声明的宽高、纹理倍数、帧率上限
+  size: PageSize;                      // 页面一开始的宽高(CSS 像素)
+  plan: PanelPlan;
+  build: string;                       // 建窗口时定下的部分(见 buildOf)
+  sound: boolean;
+  focusable: boolean;
+  url: string;                         // 页面宿主页的地址
+}
+
 interface Page {
   id: string;
   token: object;                       // 这一次建的窗口(同一块面板重建窗口后，旧窗口的事件不算)
   win: PageWindow;
   mode: PanelMode;
-  info: PanelInfo;
-  size: PageSize;                      // 页面这一刻的宽高(CSS 像素)：清单里的，或页面自己改成的
+  shape: CanvasShape;
+  size: PageSize;                      // 页面这一刻的宽高(CSS 像素)：声明的，或页面自己改成的
   plan: PanelPlan;
   sig: string;                         // 计划(JSON)：变了就重载这一页
   build: string;                       // 建窗口时定下的部分(见 buildOf)：变了要重建窗口
@@ -140,8 +154,22 @@ const sameReceiver = (a: Receiver, b: Receiver): boolean => a.host === b.host &&
 const isMode = (v: unknown): v is PanelMode => (PANEL_MODES as readonly unknown[]).includes(v);
 const isCoord = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-// 页面要改成的宽高(CSS 像素；null = 清单里的值)：取整，夹在面板页面宽高的范围里。不是数、纹理像素超过上限时为 null
-export function pageSize(info: PanelInfo, width: unknown, height: unknown): PageSize | null {
+// 面板声明的宽高、纹理倍数、帧率上限
+const shapeOf = ({ width, height, scale, fps }: PanelInfo): CanvasShape => ({ width, height, scale, fps });
+
+// 画布页面的宽高、纹理倍数、帧率上限(进程消息)收窄：宽高是 PANEL_SIDE_MIN–PANEL_SIDE_MAX 的整数，scale 在 PANEL_SCALES 里，
+// fps 是 1–PANEL_FPS_MAX 的整数，纹理像素(宽 × 高 × scale²)不超过 PANEL_TEXELS_MAX；有一项不合格时为 null
+export function canvasShape(m: { width: unknown; height: unknown; scale: unknown; fps: unknown }): CanvasShape | null {
+  const { width, height, scale, fps } = m;
+  const within = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+  const side = (v: unknown): v is number => within(v, PANEL_SIDE_MIN, PANEL_SIDE_MAX);
+  const factor = PANEL_SCALES.find(x => x === scale);
+  if (!side(width) || !side(height) || factor === undefined || !within(fps, 1, PANEL_FPS_MAX)) return null;
+  return width * height * factor * factor > PANEL_TEXELS_MAX ? null : { width, height, scale: factor, fps };
+}
+
+// 面板页面要改成的宽高(CSS 像素；null = 清单里的值)：取整，夹在面板页面宽高的范围里。不是数、纹理像素超过上限时为 null
+export function pageSize(info: Pick<CanvasShape, 'width' | 'height' | 'scale'>, width: unknown, height: unknown): PageSize | null {
   const side = (v: unknown, declared: number): number | null => {
     if (v === null) return declared;
     return isCoord(v) ? Math.min(PANEL_SIDE_MAX, Math.max(PANEL_SIDE_MIN, Math.round(v))) : null;
@@ -184,6 +212,12 @@ export function toInputEvents(e: PanelInput, scale: number): PageInputEvent[] {
   }
 }
 
+// 要建的一块面板的页面，页面的宽高是 size
+const panelPage = (spec: PanelSpec, mode: PanelMode, size: PageSize): PageSpec => ({
+  id: spec.info.id, name: spec.info.name, mode, shape: shapeOf(spec.info), size, plan: spec.plan,
+  build: buildOf(spec, mode), sound: spec.plan.sound, focusable: spec.plan.focusable, url: `fox://${spec.info.id}.panel/panel.html`,
+});
+
 export class PanelPages {
   private readonly deps: PanelPagesDeps;
   private readonly pages = new Map<string, Page>();                                    // 面板 id → 它的页面
@@ -218,7 +252,7 @@ export class PanelPages {
   resize(page: number, width: unknown, height: unknown): PageSize | null {
     const found = [...this.pages.values()].find(p => p.win.id === page);
     if (!found) return null;
-    const size = pageSize(found.info, width, height);
+    const size = pageSize(found.shape, width, height);
     if (size) this.setSize(found, size);
     return found.size;
   }
@@ -257,8 +291,8 @@ export class PanelPages {
       }
       case 'pnPaint': return this.paint(page, m.on === true);
       case 'pnFps':
-        // 帧率不超过清单里写的上限
-        if (page.mode === 'frames' && isCoord(m.fps)) page.win.setFrameRate(Math.min(page.info.fps, Math.max(1, Math.round(m.fps))));
+        // 帧率不超过这一页声明的上限
+        if (page.mode === 'frames' && isCoord(m.fps)) page.win.setFrameRate(Math.min(page.shape.fps, Math.max(1, Math.round(m.fps))));
         return;
     }
   }
@@ -286,18 +320,28 @@ export class PanelPages {
         this.warn(`cannot open panel ${id}: ${PANEL_PAGES_MAX} panel pages are open already`, component);
         return refuse('too many panels');
       }
-      page = this.create(spec, mode) ?? undefined;
+      page = this.create(panelPage(spec, mode, { width: spec.info.width, height: spec.info.height })) ?? undefined;
       if (!page) return refuse('cannot open the page');
     }
     this.attach(page, { host, component });
   }
 
-  // 建一块面板的窗口并加载面板宿主页，页面的宽高是 size(不给就是清单里的)；建不了或登记不了时写日志并返回 null
-  private create(spec: PanelSpec, mode: PanelMode, size: PageSize = { width: spec.info.width, height: spec.info.height }): Page | null {
-    const { info, plan } = spec;
-    const id = info.id;
+  // 一页的计划变了：换成新的，重新登记这一页并重载；没变时不做
+  private replan(page: Page, plan: PanelPlan): void {
+    const sig = JSON.stringify(plan);
+    if (sig === page.sig) return;
+    page.sig = sig;
+    page.plan = plan;
+    this.deps.adopt(page.win.id, plan);
+    this.setState(page, 'loading');
+    page.win.reload();
+  }
+
+  // 建一页的窗口并加载它的宿主页；建不了或登记不了时写日志并返回 null
+  private create(spec: PageSpec): Page | null {
+    const { id, mode, shape, size, plan } = spec;
     const token = {};
-    const scale = mode === 'frames' ? info.scale : 1;
+    const scale = mode === 'frames' ? shape.scale : 1;
     // 这一次建的窗口对应的页面；页面已经销毁或换了窗口时为 undefined
     const mine = (): Page | undefined => {
       const p = this.pages.get(id);
@@ -309,7 +353,7 @@ export class PanelPages {
     };
     let win: PageWindow;
     try {
-      win = this.deps.createWindow({ id, name: info.name, mode, ...size, scale, sound: plan.sound, focusable: plan.focusable }, {
+      win = this.deps.createWindow({ id, name: spec.name, mode, ...size, scale, sound: spec.sound, focusable: spec.focusable }, {
         paint: frame => {
           const p = mine();
           if (p) this.frame(p, frame);
@@ -342,7 +386,7 @@ export class PanelPages {
       return null;
     }
     const page: Page = {
-      id, token, win, mode, info, size, plan, sig: JSON.stringify(plan), build: buildOf(spec, mode), scale,
+      id, token, win, mode, shape, size, plan, sig: JSON.stringify(plan), build: spec.build, scale,
       frames: new Map(), seq: 0, receiver: null, painting: false, state: 'loading', detail: '', cancelLinger: null, sizeWarned: false,
       trimW: 0, trimH: 0, fits: 0, fitSeen: '',
     };
@@ -350,8 +394,8 @@ export class PanelPages {
     // 窗口建好时内容区会和要的差出来(比桌面大的被系统夹小；屏幕缩放不是整数倍时普通窗口差一两个像素，可能比页面小)：
     // 加载之前按页面尺寸再设一次
     win.setContentSize(size.width, size.height);
-    if (mode === 'frames') win.setFrameRate(info.fps);
-    win.loadURL(`fox://${id}.panel/panel.html`);
+    if (mode === 'frames') win.setFrameRate(shape.fps);
+    win.loadURL(spec.url);
     return page;
   }
 
@@ -558,8 +602,9 @@ export class PanelPages {
     const { receiver, painting, mode } = page;
     this.destroy(page);
     if (!receiver) return;
-    const declared = page.info.width === spec.info.width && page.info.height === spec.info.height;
-    const next = this.create(spec, mode, (declared && pageSize(spec.info, page.size.width, page.size.height)) || undefined);
+    const declared = page.shape.width === spec.info.width && page.shape.height === spec.info.height;
+    const kept = declared ? pageSize(spec.info, page.size.width, page.size.height) : null;
+    const next = this.create(panelPage(spec, mode, kept ?? { width: spec.info.width, height: spec.info.height }));
     if (!next) return void receiver.host.post({ t: 'pnState', component: receiver.component, id: page.id, state: 'failed', detail: 'cannot open the page' });
     this.attach(next, receiver);
     if (!painting) this.paint(next, false);
@@ -579,17 +624,11 @@ export class PanelPages {
         this.rebuild(page, spec);
         continue;
       }
-      const old = page.info;
-      page.info = spec.info;
+      const old = page.shape;
+      page.shape = shapeOf(spec.info);
       if (old.width !== spec.info.width || old.height !== spec.info.height) this.setSize(page, { width: spec.info.width, height: spec.info.height });
       if (old.fps !== spec.info.fps && page.mode === 'frames') page.win.setFrameRate(spec.info.fps);
-      const sig = JSON.stringify(spec.plan);
-      if (sig === page.sig) continue;
-      page.sig = sig;
-      page.plan = spec.plan;
-      this.deps.adopt(page.win.id, spec.plan);
-      this.setState(page, 'loading');
-      page.win.reload();
+      this.replan(page, spec.plan);
     }
     const sig = JSON.stringify(this.list);
     if (sig === this.listSig) return;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, pageSize, parseInput, planIds, toInputEvents,
+  canvasShape, HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, pageSize, parseInput, planIds, toInputEvents,
   type PageEvents, type PageInputEvent, type PageWindow, type PanelHost, type PanelSpec, type PanelWindowSpec, type SharedFrame,
 } from '../src/main/panels.ts';
 import type { PanelMode, PanelRequest, ToProcess } from '../src/shared/host-protocol.ts';
@@ -1199,4 +1199,28 @@ test('外观通知和退出：sendAll 发给全部面板页面；stop 销毁全�
   assert.deepEqual(r.dropped.sort(), [clock.id, notes.id].sort());
   r.pages.sendAll(PAGE_IPC.lookEvent, look);
   assert.equal(clock.sent.length, 1);
+});
+
+// ---------- 画布页面 ----------
+
+const SHAPE = { width: 640, height: 360, scale: 1, fps: 30 };
+
+test('画布页面的宽高、倍数、帧率：宽高是 64–4096 的整数，倍数是 1、1.5、2，帧率是 1–60 的整数，纹理像素不超过上限；不合格的为 null', () => {
+  assert.deepEqual(canvasShape({ width: 64, height: 64, scale: 1, fps: 1 }), { width: 64, height: 64, scale: 1, fps: 1 });
+  assert.deepEqual(canvasShape({ width: 4096, height: 1024, scale: 1, fps: 60 }), { width: 4096, height: 1024, scale: 1, fps: 60 });
+  assert.deepEqual(canvasShape({ width: 1024, height: 4096, scale: 1, fps: 30, extra: 1 } as { width: number; height: number; scale: number; fps: number }), { width: 1024, height: 4096, scale: 1, fps: 30 });
+  // 纹理像素 = 宽 × 高 × 倍数²，上限 4 194 304
+  assert.deepEqual(canvasShape({ width: 2048, height: 2048, scale: 1, fps: 30 }), { width: 2048, height: 2048, scale: 1, fps: 30 });
+  assert.equal(canvasShape({ width: 2049, height: 2048, scale: 1, fps: 30 }), null);
+  assert.deepEqual(canvasShape({ width: 1024, height: 1024, scale: 2, fps: 30 }), { width: 1024, height: 1024, scale: 2, fps: 30 });
+  assert.equal(canvasShape({ width: 1025, height: 1024, scale: 2, fps: 30 }), null);
+  assert.deepEqual(canvasShape({ width: 1365, height: 1365, scale: 1.5, fps: 30 }), { width: 1365, height: 1365, scale: 1.5, fps: 30 });
+  assert.equal(canvasShape({ width: 1366, height: 1366, scale: 1.5, fps: 30 }), null);
+  const bad: { width: unknown; height: unknown; scale: unknown; fps: unknown }[] = [
+    { ...SHAPE, width: 63 }, { ...SHAPE, width: 4097 }, { ...SHAPE, height: 63 }, { ...SHAPE, height: 4097 },
+    { ...SHAPE, width: 640.5 }, { ...SHAPE, height: '360' }, { ...SHAPE, width: null }, { ...SHAPE, height: undefined }, { ...SHAPE, width: Number.NaN },
+    { ...SHAPE, scale: 3 }, { ...SHAPE, scale: 1.25 }, { ...SHAPE, scale: '1' }, { ...SHAPE, scale: undefined },
+    { ...SHAPE, fps: 0 }, { ...SHAPE, fps: 61 }, { ...SHAPE, fps: 29.5 }, { ...SHAPE, fps: '30' }, { ...SHAPE, fps: undefined },
+  ];
+  for (const raw of bad) assert.equal(canvasShape(raw), null, JSON.stringify(raw));
 });
