@@ -4,34 +4,41 @@
 
 import { isObject } from '../shared/util.ts';
 
-// 页面的类别：主窗口、媒体页面、面板页面(离屏的和普通窗口里的)
-export const SENDER_KINDS = ['window', 'media', 'panel'] as const;
+// 页面的类别：主窗口、媒体页面、面板页面(离屏的和普通窗口里的)、画布页面(主进程组件自己开的离屏页面)
+export const SENDER_KINDS = ['window', 'media', 'panel', 'canvas'] as const;
 export type SenderKind = typeof SENDER_KINDS[number];
 
-// 麦克风(audio)和摄像头(video)各自的权限：request 允许采集，check 允许查询设备信息
+// 麦克风(audio)和摄像头(video)各自的权限：request 允许采集，check 允许查询设备信息；不在名单里的页面类别都拒绝
 const MEDIA_PERMISSIONS: Record<'audio' | 'video', { request: readonly SenderKind[]; check: readonly SenderKind[] }> = {
   audio: { request: ['media'], check: ['media', 'window'] },
   video: { request: ['media'], check: ['media', 'window'] },
 };
 
-// 一个窗口是谁；ids 是这一页加载的组件 id，remotes 是这些组件够得着的远程服务名(清单 requires 和 uses 里的)；panel 是面板 id
+// 一个窗口是谁；ids 是这一页加载的组件 id，remotes 是这些组件够得着的远程服务名(清单 requires 和 uses 里的)；panel 是面板 id，
+// 画布页面的 component 是开它的组件 id(ids 里只有它)
 export type SenderInfo =
   | { kind: 'window' }
   | { kind: 'media'; ids: ReadonlySet<string>; remotes: ReadonlySet<string> }
-  | { kind: 'panel'; panel: string; ids: ReadonlySet<string>; remotes: ReadonlySet<string> };
+  | { kind: 'panel'; panel: string; ids: ReadonlySet<string>; remotes: ReadonlySet<string> }
+  | { kind: 'canvas'; component: string; ids: ReadonlySet<string>; remotes: ReadonlySet<string> };
 
 // 登记表：webContents 的 id → 这个窗口是谁
 export class Senders {
   private readonly pages = new Map<number, SenderInfo>();
 
   // 登记主窗口或媒体页面；媒体页面带上这一页加载的组件 id 和够得着的远程服务名
-  add(id: number, kind: Exclude<SenderKind, 'panel'>, ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
+  add(id: number, kind: 'window' | 'media', ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
     this.pages.set(id, kind === 'window' ? { kind } : { kind, ids: new Set(ids), remotes: new Set(remotes) });
   }
 
   // 登记一块面板的页面，或它的计划变了：带上面板 id、这一页加载的组件 id 和够得着的远程服务名
   addPanel(id: number, panel: string, ids: Iterable<string>, remotes: Iterable<string>): void {
     this.pages.set(id, { kind: 'panel', panel, ids: new Set(ids), remotes: new Set(remotes) });
+  }
+
+  // 登记一个组件的画布页面，或它的计划变了：带上开它的组件 id(这一页只加载它)和够得着的远程服务名
+  addCanvas(id: number, component: string, remotes: Iterable<string>): void {
+    this.pages.set(id, { kind: 'canvas', component, ids: new Set([component]), remotes: new Set(remotes) });
   }
 
   // 窗口销毁了
@@ -51,12 +58,12 @@ export class Senders {
   }
 }
 
-// 页面能不能用这个组件 id 名下的数据和日志：主窗口都可以，媒体页面、面板页面只能用自己加载的组件
+// 页面能不能用这个组件 id 名下的数据和日志：主窗口都可以，媒体页面、面板页面、画布页面只能用自己加载的组件
 export function ownsComponent(info: SenderInfo, component: unknown): boolean {
   return info.kind === 'window' || (typeof component === 'string' && info.ids.has(component));
 }
 
-// 页面能不能往这个总线频道发：主窗口都可以，媒体页面、面板页面的频道要以自己加载的某个组件 id 加「/」开头
+// 页面能不能往这个总线频道发：主窗口都可以，媒体页面、面板页面、画布页面的频道要以自己加载的某个组件 id 加「/」开头
 // (组件 id 里没有「/」；核心自己的 core/ 频道这几种页面发不了)
 export function ownsChannel(info: SenderInfo, channel: unknown): boolean {
   if (info.kind === 'window') return true;
@@ -68,12 +75,12 @@ export function ownsChannel(info: SenderInfo, channel: unknown): boolean {
 // 核心发的通知的总线频道前缀
 export const CORE_PREFIX = 'core/';
 
-// 页面能不能登记收这个总线频道：主窗口都可以，媒体页面、面板页面只能收自己加载的组件的频道和核心的通知
+// 页面能不能登记收这个总线频道：主窗口都可以，媒体页面、面板页面、画布页面只能收自己加载的组件的频道和核心的通知
 export function hearsChannel(info: SenderInfo, channel: unknown): boolean {
   return ownsChannel(info, channel) || (typeof channel === 'string' && channel.startsWith(CORE_PREFIX));
 }
 
-// 页面能不能用这个远程服务：媒体页面、面板页面只能用自己加载的组件在清单里写了的；主窗口不接远程服务
+// 页面能不能用这个远程服务：媒体页面、面板页面、画布页面只能用自己加载的组件在清单里写了的；主窗口不接远程服务
 export function usesRemote(info: SenderInfo, name: unknown): boolean {
   return info.kind !== 'window' && typeof name === 'string' && info.remotes.has(name);
 }
@@ -141,7 +148,7 @@ export interface Adoptable extends Lockable {
 }
 
 // 窗口建好(加载地址之前)：登记它是哪种页面(ids 是这一页加载的组件 id，remotes 是够得着的远程服务名)，加上页面限制；销毁时注销
-export function adopt(senders: Senders, wc: Adoptable, kind: Exclude<SenderKind, 'panel'>, ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
+export function adopt(senders: Senders, wc: Adoptable, kind: 'window' | 'media', ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
   const id = wc.id;
   senders.add(id, kind, ids, remotes);
   lockDown(wc);

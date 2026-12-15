@@ -10,11 +10,11 @@ import { IPC, PAGE_IPC } from '../src/shared/types.ts';
 type Name = Channel;
 const NAMES = [...new Set([...Object.keys(IPC), ...Object.keys(PAGE_IPC)])] as Name[];
 
-// 测试里的窗口(webContents 的 id)和各自加载的组件；面板页面是面板 a.clock 的；STRANGER 没登记
-const ID: Record<SenderKind, number> = { window: 1, media: 2, panel: 4 };
-const OWN: Record<SenderKind, string> = { window: 'a.any', media: 'a.tts', panel: 'a.clock' };
-// 媒体页面、面板页面各自的组件够得着的远程服务
-const REMOTE: Record<Exclude<SenderKind, 'window'>, string> = { media: 'usage', panel: 'weather' };
+// 测试里的窗口(webContents 的 id)和各自加载的组件；面板页面是面板 a.clock 的，画布页面是组件 a.snap 开的；STRANGER 没登记
+const ID: Record<SenderKind, number> = { window: 1, media: 2, panel: 4, canvas: 5 };
+const OWN: Record<SenderKind, string> = { window: 'a.any', media: 'a.tts', panel: 'a.clock', canvas: 'a.snap' };
+// 媒体页面、面板页面、画布页面各自的组件够得着的远程服务
+const REMOTE: Record<Exclude<SenderKind, 'window'>, string> = { media: 'usage', panel: 'weather', canvas: 'notes' };
 // 另一块面板 a.shell 的页面：它加载的组件和够得着的远程服务
 const SHELL = 3;
 const SHELL_ID = 'a.shell';
@@ -36,6 +36,7 @@ function rig(): Rig {
   senders.add(ID.media, 'media', [OWN.media], [REMOTE.media]);
   senders.addPanel(SHELL, SHELL_ID, [SHELL_ID], [SHELL_REMOTE]);
   senders.addPanel(ID.panel, OWN.panel, [OWN.panel], [REMOTE.panel]);
+  senders.addCanvas(ID.canvas, OWN.canvas, [REMOTE.canvas]);
   const handlers = new Map<string, IpcHandler>();
   const warnings: string[] = [];
   const clock = { now: 5_000_000 };
@@ -66,8 +67,8 @@ const GRANTED: Record<string, readonly Name[]> = {
     'dirList', 'dirMake', 'openDataDir', 'openExternal', 'logList',
   ],
   'panel': ['setDark', 'hide', 'resize'],
-  'media,panel': ['plan', 'look', 'relayUse', 'relayCall', 'busListen'],
-  'window,media,panel': ['storageCall', 'busSend', 'logWrite'],
+  'media,panel,canvas': ['plan', 'look', 'relayUse', 'relayCall', 'busListen'],
+  'window,media,panel,canvas': ['storageCall', 'busSend', 'logWrite'],
 };
 
 test('通道名：PAGE_IPC 和 IPC 同名的键是同一个通道，不同名的键各是各的通道', () => {
@@ -142,7 +143,7 @@ test('不是页面主框架发来的消息不处理', () => {
   r.fire('h', SHELL);
   r.fire('o', SHELL);
   assert.equal(calls, 2);
-  assert.equal(r.warnings.filter(w => w.includes('main frame')).length, 6);
+  assert.equal(r.warnings.filter(w => w.includes('main frame')).length, 8);
 });
 
 test('组件数据和写日志：主窗口用哪个组件 id 都行，媒体页面、面板页面只能用自己加载的', () => {
@@ -332,6 +333,49 @@ test('不处理时写一行警告；同一个通道的同一个原因 10 秒内�
   assert.equal(r.warnings.length, 6);
 });
 
+test('画布页面：能取计划和外观、用自己组件的数据、日志、总线频道和够得着的远程服务；换深色、收起、改宽高这些面板页面的通道调不了', () => {
+  const r = rig();
+  const got: unknown[][] = [];
+  const names: Name[] = ['plan', 'look', 'relayUse', 'relayCall', 'busListen', 'storageCall', 'busSend', 'logWrite', 'setDark', 'hide', 'resize'];
+  const channelOf = (name: Name): string => ({ ...IPC, ...PAGE_IPC } as Record<string, string>)[name] ?? '';
+  for (const name of names) r.ipc.handle(channelOf(name), POLICY[name], (_e, ...args) => got.push([name, ...args]));
+  const args: Partial<Record<Name, unknown[]>> = {
+    relayUse: [REMOTE.canvas, true], relayCall: [REMOTE.canvas, 'act', [], false], busListen: [`${OWN.canvas}/sheet`, true],
+    storageCall: [OWN.canvas, { op: 'get', key: 'k' }], busSend: [`${OWN.canvas}/drawn`, 1], logWrite: [OWN.canvas, 'hi'],
+  };
+  const passes = (name: Name, list: unknown[] = args[name] ?? []): boolean => {
+    try {
+      r.fire(channelOf(name), ID.canvas, list);
+      return true;
+    } catch (e) {
+      assert.match(String(e), /不允许调用/);
+      return false;
+    }
+  };
+  assert.deepEqual(names.map(n => passes(n)), [true, true, true, true, true, true, true, true, false, false, false]);
+  assert.deepEqual(got.map(g => g[0]), names.slice(0, 8));
+  assert.deepEqual(r.warnings, [
+    `warn: ipc ${PAGE_IPC.setDark} refused: sender canvas is not allowed`,
+    `warn: ipc ${PAGE_IPC.hide} refused: sender canvas is not allowed`,
+    `warn: ipc ${PAGE_IPC.resize} refused: sender canvas is not allowed`,
+  ]);
+  // 别的组件的数据、日志、总线频道，自己的组件没写的远程服务
+  r.warnings.length = 0;
+  assert.deepEqual([
+    passes('storageCall', [OWN.panel, { op: 'get', key: 'k' }]), passes('logWrite', [OWN.media, 'x']),
+    passes('busSend', [`${OWN.panel}/x`, 1]), passes('busListen', [`${OWN.media}/pcm`, true]), passes('busListen', ['core/component-removed', true]),
+    passes('relayUse', [REMOTE.panel, true]), passes('relayCall', [SHELL_REMOTE, 'act', [], false]),
+  ], [false, false, false, false, true, false, false]);
+  assert.deepEqual(r.warnings, [
+    `warn: ipc ${IPC.storageCall} refused: component id is not loaded on the canvas page`,
+    `warn: ipc ${IPC.logWrite} refused: component id is not loaded on the canvas page`,
+    `warn: ipc ${IPC.busSend} refused: bus channel does not start with a component id loaded on the canvas page`,
+    `warn: ipc ${IPC.busListen} refused: bus channel belongs to a component that is not loaded on the canvas page`,
+    `warn: ipc ${IPC.relayUse} refused: remote service is not declared by a component loaded on the canvas page`,
+    `warn: ipc ${IPC.relayCall} refused: remote service is not declared by a component loaded on the canvas page`,
+  ]);
+});
+
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (...parts: string[]): string => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
 
@@ -396,8 +440,8 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
   const makers = files.filter(f => /\bnew BrowserWindow\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.deepEqual(makers.sort(), ['pages.ts', 'panel-window.ts', 'window.ts']);
-  // 逻辑文件不导入 electron：面板页面、页面总线、登记表、策略表、远程服务
-  for (const f of ['panels.ts', 'page-bus.ts', 'senders.ts', 'ipc.ts', 'relay.ts', 'payload.ts']) assert.doesNotMatch(read('src', 'main', f), /from 'electron'/, f);
+  // 逻辑文件不导入 electron：面板页面、面板窗口的标题栏、页面总线、登记表、策略表、远程服务
+  for (const f of ['panels.ts', 'title-bar.ts', 'page-bus.ts', 'senders.ts', 'ipc.ts', 'relay.ts', 'payload.ts']) assert.doesNotMatch(read('src', 'main', f), /from 'electron'/, f);
 
   const main = read('src', 'main', 'main.ts');
   // 主窗口和媒体页面各自登记的类别；媒体页面用窄 preload。窗口都是登记了的：main.ts 自己不建窗口、不单独加页面限制

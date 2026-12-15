@@ -362,10 +362,10 @@ export interface InitPayload {
 
 // 远程服务的一次调用是谁发的，核心填，不由调用方自报。
 // where：process = 主进程组件(component 是它的 id)，panel = 面板页面(component 是面板 id)，
-// media = 媒体页面(一页里的组件分不开，component 为空串)
+// canvas = 画布页面(component 是开它的组件 id)，media = 媒体页面(一页里的组件分不开，component 为空串)
 export interface Caller {
   component: string;
-  where: 'process' | 'panel' | 'media';
+  where: 'process' | 'panel' | 'canvas' | 'media';
 }
 
 // 核心发到组件总线的通知：一个组件卸载完了(设置、secret、数据已删)，数据是它的 id

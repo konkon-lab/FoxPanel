@@ -1,5 +1,5 @@
 // 页面发来的 IPC 的注册和策略：每个通道哪几种页面能调。发送方没登记或不在名单里、消息不是页面的主框架发的、
-// 媒体页面或面板页面用了不是自己加载的组件 id、往不是自己组件的总线频道发、登记收别的组件的总线频道、
+// 媒体页面、面板页面或画布页面用了不是自己加载的组件 id、往不是自己组件的总线频道发、登记收别的组件的总线频道、
 // 用了自己的组件没在清单里写的远程服务，
 // 都不处理，并写一行警告日志。
 
@@ -11,8 +11,8 @@ const WARN_MS = 10_000;   // 同一个原因的警告日志最少隔这么久写
 const NONE: readonly SenderKind[] = [];                              // 主进程推给页面的通道：页面不能往里发
 const WINDOW: readonly SenderKind[] = ['window'];
 const PANEL: readonly SenderKind[] = ['panel'];
-const PAGES: readonly SenderKind[] = ['media', 'panel'];              // 用窄 preload 的两种页面
-const ALL: readonly SenderKind[] = ['window', 'media', 'panel'];
+const PAGES: readonly SenderKind[] = ['media', 'panel', 'canvas'];    // 用窄 preload 的三种页面
+const ALL: readonly SenderKind[] = ['window', 'media', 'panel', 'canvas'];
 
 // 通道的键：IPC 和 PAGE_IPC 的键合在一起(两边同名的键是同一个通道)
 export type Channel = keyof typeof IPC | keyof typeof PAGE_IPC;
@@ -75,16 +75,16 @@ export const POLICY: Record<Channel, readonly SenderKind[]> = {
   resize: PANEL,
 };
 
-// 第一个参数是组件 id 的通道：媒体页面、面板页面只能填自己加载的组件
+// 第一个参数是组件 id 的通道：媒体页面、面板页面、画布页面只能填自己加载的组件
 export const OWN_COMPONENT: ReadonlySet<string> = new Set([IPC.storageCall, IPC.logWrite]);
 
-// 第一个参数是总线频道的通道：媒体页面、面板页面的频道要以自己加载的某个组件 id 加「/」开头
+// 第一个参数是总线频道的通道：媒体页面、面板页面、画布页面的频道要以自己加载的某个组件 id 加「/」开头
 export const OWN_CHANNEL: ReadonlySet<string> = new Set([IPC.busSend]);
 
-// 第一个参数是要登记收的总线频道的通道：媒体页面、面板页面只能登记自己加载的组件的频道和核心的通知(core/ 开头)
+// 第一个参数是要登记收的总线频道的通道：媒体页面、面板页面、画布页面只能登记自己加载的组件的频道和核心的通知(core/ 开头)
 export const HEARD_CHANNEL: ReadonlySet<string> = new Set([IPC.busListen]);
 
-// 第一个参数是远程服务名的通道：媒体页面、面板页面只能用自己加载的组件在清单 requires、uses 里写了的名字
+// 第一个参数是远程服务名的通道：媒体页面、面板页面、画布页面只能用自己加载的组件在清单 requires、uses 里写了的名字
 export const OWN_REMOTE: ReadonlySet<string> = new Set([IPC.relayUse, IPC.relayCall]);
 
 // 一条消息里用到的部分：发来的窗口(webContents 的 id 和主框架)、消息所在的框架

@@ -473,8 +473,10 @@ export class ServiceRelay {
     ipc.handle(IPC.relayCall, POLICY.relayCall, (e, name, method, args, wait) => {
       const info = this.deps.senders.get(e.sender.id);
       if (!info || info.kind === 'window') throw new Error('参数不对');
-      // 面板页面发的带上面板 id；媒体页面一页里的组件分不开，不带
-      const caller: Caller = info.kind === 'panel' ? { component: info.panel, where: 'panel' } : { component: '', where: info.kind };
+      // 面板页面发的带上面板 id，画布页面发的带上开它的组件 id；媒体页面一页里的组件分不开，不带
+      const caller: Caller = info.kind === 'panel' ? { component: info.panel, where: 'panel' }
+        : info.kind === 'canvas' ? { component: info.component, where: 'canvas' }
+        : { component: '', where: 'media' };
       const ask: CallAsk = { name, method, args };
       if (wait !== true) return this.call(ask, caller, null, null);
       return new Promise((resolve, reject) => {

@@ -5,6 +5,7 @@ import { ARGS_MAX, CALL_MAX_MS, CALL_MS, ServiceRelay, type RelayHost } from '..
 import { Senders } from '../src/main/senders.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
 import { IPC } from '../src/shared/types.ts';
+import { fromProcess } from '../components/_shared/ime-services.ts';
 
 type Invoke = Extract<ToProcess, { t: 'rvInvoke' }>;
 
@@ -612,6 +613,28 @@ test('面板页面发的调用：调用者带上面板 id 和 panel；够不着�
   r.senders.addPanel(PANEL, 'a.kb', ['a.kb'], []);
   r.relay.message({ t: 'rvState', component: 'a.ime', name: 'keyboard', state: { text: 'x' } }, ime);
   assert.equal(r.pageStates.length, 1);
+});
+
+test('画布页面发的调用：调用者带上开它的组件 id 和 canvas，只收主进程组件调用的提供方认得出它不是；够不着的名字到不了这里就被拒', async () => {
+  const r = rig();
+  const SHEET = 8;
+  r.senders.addCanvas(SHEET, 'a.snap', ['clock']);
+  const clock = fakeHost('a.clock');
+  serve(r, clock, 'a.clock', 'clock', { now: 1 });
+  await r.fire(IPC.relayUse, SHEET, 'clock', true);
+  assert.deepEqual(r.pageStates, [[SHEET, 'clock', { now: 1 }]]);
+  assert.equal(r.fire(IPC.relayCall, SHEET, 'clock', 'tick', [1], false), undefined);
+  const waited = r.fire(IPC.relayCall, SHEET, 'clock', 'now', [], true) as Promise<unknown>;
+  const [told, asked] = clock.invokes();
+  assert.deepEqual(told, { t: 'rvInvoke', name: 'clock', component: 'a.clock', method: 'tick', args: [1], caller: { component: 'a.snap', where: 'canvas' } });
+  assert.deepEqual(asked?.caller, { component: 'a.snap', where: 'canvas' });
+  r.relay.message({ t: 'rvResult', req: asked?.req ?? -1, value: 9 }, clock);
+  assert.equal(await waited, 9);
+  // 提供方按 where 是不是 process 认主进程组件：画布页面不算，哪怕组件 id 对得上
+  assert.deepEqual([fromProcess({ component: 'a.snap', where: 'canvas' }), fromProcess({ component: 'a.snap', where: 'process' })], [false, true]);
+  // 这个组件没写的名字
+  assert.throws(() => r.fire(IPC.relayCall, SHEET, 'keyboard', 'act', [], false), /不允许调用/);
+  assert.throws(() => r.fire(IPC.relayUse, SHEET, 'keyboard', true), /不允许调用/);
 });
 
 test('核心替页面发的调用(tell)：不等结果，带上给定的调用者；没有提供方时丢掉，方法名和参数照样检查', () => {

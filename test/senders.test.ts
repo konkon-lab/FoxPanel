@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adopt, limitPermissions, lockDown, mayCheck, mayRequest, ownsChannel, ownsComponent, Senders, usesRemote, type SenderInfo } from '../src/main/senders.ts';
+import { adopt, limitPermissions, lockDown, mayCheck, mayRequest, hearsChannel, ownsChannel, ownsComponent, Senders, usesRemote, type SenderInfo } from '../src/main/senders.ts';
 
 const ids = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.ids] : null);
 const remotes = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.remotes] : null);
@@ -395,4 +395,54 @@ test('面板页面：什么权限都申请不到、查不到', () => {
     assert.equal(ses.check({ id: 10 }, 'media', 'fox://a.clock.panel', { mediaType }), false);
   }
   assert.deepEqual([answers, ses.device()], [[false], false]);
+});
+
+// ---- 画布页面 ----
+
+test('画布页面：登记时带开它的组件 id 和够得着的远程服务，这一页只加载这个组件；计划变了重新登记，窗口没了注销', () => {
+  const s = new Senders();
+  s.add(1, 'window');
+  s.add(2, 'media', ['a.asr'], ['keyboard']);
+  s.addPanel(10, 'a.snap', ['a.snap', 'a.side'], ['panels']);
+  s.addCanvas(20, 'a.snap', ['translator', 'notes']);
+  const sheet = s.get(20);
+  assert.ok(sheet);
+  assert.deepEqual(sheet, { kind: 'canvas', component: 'a.snap', ids: new Set(['a.snap']), remotes: new Set(['translator', 'notes']) });
+  assert.deepEqual([panelOf(sheet), s.get(10)?.kind], [null, 'panel']);
+  // 组件 id：只有开它的组件
+  assert.deepEqual([ownsComponent(sheet, 'a.snap'), ownsComponent(sheet, 'a.side'), ownsComponent(sheet, 'a.asr'), ownsComponent(sheet, undefined)], [true, false, false, false]);
+  // 总线频道：以这个组件的 id 加「/」开头的能发；核心的通知只能收
+  assert.deepEqual(
+    [ownsChannel(sheet, 'a.snap/sheet'), ownsChannel(sheet, 'a.side/x'), ownsChannel(sheet, 'a.snap'), ownsChannel(sheet, 'core/component-removed'), ownsChannel(sheet, 5)],
+    [true, false, false, false, false],
+  );
+  assert.deepEqual([hearsChannel(sheet, 'a.snap/sheet'), hearsChannel(sheet, 'core/component-removed'), hearsChannel(sheet, 'a.asr/pcm')], [true, true, false]);
+  // 远程服务：只有登记时给的
+  assert.deepEqual([usesRemote(sheet, 'translator'), usesRemote(sheet, 'notes'), usesRemote(sheet, 'panels'), usesRemote(sheet, 'keyboard'), usesRemote(sheet, 'a.snap')], [true, true, false, false, false]);
+  // 计划变了重新登记；媒体页面加载列表的更新不动它
+  s.addCanvas(20, 'a.snap', ['notes']);
+  s.loadMedia(['a.tts'], ['translator']);
+  assert.deepEqual([ids(s.get(20)), remotes(s.get(20)), s.get(20)?.kind], [['a.snap'], ['notes'], 'canvas']);
+  s.remove(20);
+  assert.deepEqual([s.get(20), s.get(10)?.kind], [undefined, 'panel']);
+});
+
+test('画布页面：什么权限都申请不到、查不到', () => {
+  const sheet: SenderInfo = { kind: 'canvas', component: 'a.snap', ids: new Set(['a.snap']), remotes: new Set() };
+  for (const p of ['media', 'clipboard-read', 'clipboard-sanitized-write', 'hid', 'serial', 'usb', 'notifications', 'display-capture', 'fullscreen', 'pointerLock']) {
+    for (const mediaType of ['audio', 'video']) {
+      assert.deepEqual([mayRequest(sheet, p, { mediaTypes: [mediaType] }), mayCheck(sheet, p, { mediaType })], [false, false], p);
+    }
+  }
+  const s = new Senders();
+  s.addCanvas(20, 'a.snap', []);
+  const ses = new FakeSession();
+  limitPermissions(ses, s);
+  const answers: boolean[] = [];
+  ses.request({ id: 20 }, 'media', granted => answers.push(granted), { mediaTypes: ['audio'] });
+  ses.request({ id: 20 }, 'media', granted => answers.push(granted), { mediaTypes: ['video'] });
+  for (const mediaType of ['audio', 'video']) {
+    assert.equal(ses.check({ id: 20 }, 'media', 'fox://a.snap.canvas', { mediaType }), false);
+  }
+  assert.deepEqual([answers, ses.device()], [[false, false], false]);
 });
