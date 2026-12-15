@@ -1,9 +1,28 @@
-// 本地的合成服务(components/tts-local)：送去合成的文字、WAV。
+// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { RATE } from '../components/tts-local/src/engine.ts';
+import { CODEC, DESIGNER, packsOf, SOURCES, SPEAKERS } from '../components/tts-local/src/models.ts';
+import { SIZES } from '../components/tts-local/src/state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
 import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
+
+test('模型表：每个文件写着字节数和 sha256，文件名互不相同；两组模型都带编解码器；下载源按提交取', () => {
+  const all = [CODEC, DESIGNER, ...Object.values(SPEAKERS)];
+  assert.equal(new Set(all.map(f => f.name)).size, all.length);
+  for (const f of all) {
+    assert.match(f.sha256, /^[0-9a-f]{64}$/, f.name);
+    assert.ok(Number.isInteger(f.bytes) && f.bytes > 0, f.name);
+    assert.equal(path.basename(f.name), f.name);
+    assert.deepEqual(f.urls, SOURCES.map(s => `${s}/${f.name}`), f.name);
+  }
+  assert.deepEqual(packsOf('1.7b').speak, [SPEAKERS['1.7b'], CODEC]);
+  assert.deepEqual(packsOf('0.6b').speak, [SPEAKERS['0.6b'], CODEC]);
+  for (const size of SIZES) assert.deepEqual(packsOf(size).design, [DESIGNER, CODEC]);
+  for (const s of SOURCES) assert.match(s, /^https:\/\/[\w.-]+\/(models\/)?[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}$/);
+  assert.equal(new URL(SOURCES[0] ?? '').host, 'modelscope.cn');
+});
 
 test('送去合成的文字：去掉表情和引擎的控制记号，中文里五位以上、后面没有单位的整数逐位读', () => {
   assert.equal(clean('好耶😆一起玩<|im_end|>', 'zh'), '好耶 一起玩');
