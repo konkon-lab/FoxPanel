@@ -1,5 +1,5 @@
-// 识别文字的流程和模型的持有(components/screen-translate/src/ocr-flow.ts、ocr-onnx.ts)。
-// 模型和运行库都用假的，不加载原生库。
+// 识别文字的流程、工作线程中的消息接收端、模型的持有(components/screen-translate/src/ocr-flow.ts、ocr-runs.ts、ocr-onnx.ts)。
+// 模型、运行库和线程都用假的，不加载原生库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
@@ -7,7 +7,8 @@ import type { Nets } from '../components/screen-translate/src/ocr-engine.ts';
 import { readText } from '../components/screen-translate/src/ocr-flow.ts';
 import { REC_BATCH, REC_HEIGHT } from '../components/screen-translate/src/ocr-image.ts';
 import { netsOf } from '../components/screen-translate/src/ocr-onnx.ts';
-import type { Reader } from '../components/screen-translate/src/ocr-protocol.ts';
+import type { FromWorker, Reader, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
+import { runsOf } from '../components/screen-translate/src/ocr-runs.ts';
 import type { Net, Runtime, Tensor } from '../components/screen-translate/src/ort.ts';
 import type { Enhance } from '../components/screen-translate/src/settings.ts';
 
@@ -17,9 +18,12 @@ const DICT = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const CLASSES = DICT.length + 2;
 const STEPS = 3;
 const READER: Reader = { det: 'det.onnx', rec: 'rec.onnx', dict: 'dict.txt', rtl: false };
+const OTHER: Reader = { det: 'det.onnx', rec: 'other.onnx', dict: 'other.txt', rtl: false };
 const PLAIN: Enhance = { contrast: false, sharpen: false, denoise: false };   // 识别之前不处理位图
 const FAINT = 7;      // 这个编号的行，假的识别模型给的概率不到要的置信度
 const SAMPLE_X = 40;  // 假的识别模型看每行输入里这个位置的蓝色值，认出是第几行
+const tick = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
+const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await tick(); };
 
 const LEFT = 20;      // 各个横条的左边(像素)
 const BAR = 20;       // 横条的高(像素)
@@ -184,6 +188,167 @@ test('流程：已启用的处理在检测之前执行，检测和识别均使�
 test('流程：检测模型的输出不是 [1, 1, 高, 宽] 时抛出', async () => {
   const f = fakeNets({ detDims: [1, HEIGHT, WIDTH] });
   await assert.rejects(readText(f.nets, sheet(1), READER, PLAIN, yes), /the detection model returned \[1, 480, 320\], \[1, 1, 480, 320\] is needed/);
+});
+
+// 工作线程中的消息接收端，记录其返回的消息
+function runs(f = fakeNets()) {
+  const posted: FromWorker[] = [];
+  const handle = runsOf(f.nets, m => { posted.push(m); }, () => { f.calls.push('exit'); });
+  return { ...f, posted, handle, kinds: (): string[] => posted.map(m => ('job' in m ? `${m.kind} ${m.job}` : m.kind)) };
+}
+const read = (job: number, rows: number, reader = READER, enhance = PLAIN): ToWorker => ({ kind: 'read', job, bitmap: sheet(rows), reader, enhance });
+
+test('线程：识别返回 lines，包含各行和两个阶段的耗时(毫秒)；多次识别按顺序依次执行', async () => {
+  const r = runs();
+  r.handle(read(1, 2));
+  r.handle(read(2, 1));
+  r.handle(read(3, 0));
+  await settle();
+  assert.deepEqual(r.kinds(), ['lines 1', 'lines 2', 'lines 3']);
+  const [first] = r.posted;
+  assert.ok(first?.kind === 'lines');
+  assert.deepEqual(first.lines.map(l => l.text), ['a', 'b']);
+  assert.deepEqual([typeof first.detMs, typeof first.recMs], ['number', 'number']);
+  assert.deepEqual(r.calls.filter(c => c.startsWith('run')), ['run det.onnx', 'run rec.onnx', 'run det.onnx', 'run rec.onnx', 'run det.onnx']);
+});
+
+test('线程：位图处理后取消的识别不执行检测、不返回 lines；消息中指定的处理交给识别流程', async () => {
+  const r = runs();
+  r.handle(read(1, 2, READER, { ...PLAIN, denoise: true }));   // 位图在这一句里处理完，之后让出线程
+  assert.equal(r.runs('det.onnx'), 0);
+  r.handle({ kind: 'cancel', job: 1 });
+  r.handle(read(2, 2, READER, { ...PLAIN, denoise: true }));
+  await settle();
+  assert.deepEqual([r.kinds(), r.runs('det.onnx')], [['lines 2'], 1]);
+});
+
+test('线程：检测后取消的识别不返回 lines、不执行识别；排队中的识别被取消后不执行；编号未知的取消请求忽略', async () => {
+  const r = runs();
+  r.handle(read(1, 2));                    // 检测在本次调用中执行完毕，之后才让出线程
+  assert.equal(r.runs('det.onnx'), 1);
+  r.handle(read(2, 2));
+  r.handle(read(3, 1));
+  r.handle({ kind: 'cancel', job: 1 });
+  r.handle({ kind: 'cancel', job: 2 });
+  r.handle({ kind: 'cancel', job: 99 });
+  await settle();
+  assert.deepEqual(r.kinds(), ['lines 3']);
+  assert.deepEqual([r.runs('det.onnx'), r.runs('rec.onnx')], [2, 1]);
+  // 完成后才到达的取消不产生影响：同一编号再次请求时正常执行
+  r.handle({ kind: 'cancel', job: 3 });
+  r.handle(read(3, 1));
+  await settle();
+  assert.deepEqual(r.kinds(), ['lines 3', 'lines 3']);
+});
+
+test('线程：识别了几批之后取消的也不回 lines', async () => {
+  const r = runs();
+  r.handle(read(1, 8));
+  await tick();                            // 检测后的让出完成，第一批识别执行完毕
+  assert.equal(r.runs('rec.onnx'), 1);
+  r.handle({ kind: 'cancel', job: 1 });
+  await settle();
+  assert.deepEqual([r.kinds(), r.runs('rec.onnx')], [[], 1]);
+});
+
+test('线程：unload 排在进行中的识别之后，释放模型后返回 unloaded；切换模型组时先释放前一组', async () => {
+  const r = runs();
+  r.handle(read(1, 1));
+  r.handle({ kind: 'unload' });
+  r.handle(read(2, 1));
+  await settle();
+  assert.deepEqual(r.kinds(), ['lines 1', 'unloaded', 'lines 2']);
+  assert.deepEqual(r.calls.filter(c => c === 'unload' || c === 'run det.onnx'), ['run det.onnx', 'unload', 'run det.onnx']);
+  r.calls.length = 0;
+  r.handle(read(3, 1));                    // 和上一次同一组：不放
+  r.handle(read(4, 1, OTHER));             // 切换模型组：先释放前一组
+  await settle();
+  assert.deepEqual(r.calls.filter(c => c === 'unload' || c.startsWith('run det')), ['run det.onnx', 'unload', 'run det.onnx']);
+  assert.ok(r.calls.includes('run other.onnx') && r.calls.includes('dict other.txt'));
+});
+
+test('线程：模型加载失败或识别出错时返回 failed、释放已加载的模型，后续识别正常执行', async () => {
+  const r = runs();
+  r.lose('det.onnx');
+  r.handle(read(1, 1));
+  r.lose('');
+  r.handle(read(2, 1));
+  await settle();
+  assert.deepEqual(r.posted[0], { kind: 'failed', job: 1, error: 'cannot open det.onnx' });
+  assert.deepEqual(r.kinds(), ['failed 1', 'lines 2']);
+  assert.deepEqual(r.calls.filter(c => c === 'unload' || c.startsWith('run det')), ['unload', 'run det.onnx']);
+});
+
+test('线程：已加载的模型运行出错时，返回 failed 后释放模型，下次识别重新加载；已取消的识别出错时不返回结果，模型同样释放', async () => {
+  const r = runs();
+  const key = (): string[] => r.calls.filter(c => c === 'unload' || c.startsWith('run'));
+  r.handle(read(1, 1));
+  await settle();
+  r.fail('rec.onnx');
+  r.handle(read(2, 1));
+  await settle();
+  r.fail('');
+  r.handle(read(3, 1));
+  await settle();
+  assert.deepEqual(r.kinds(), ['lines 1', 'failed 2', 'lines 3']);
+  assert.deepEqual(r.posted[1], { kind: 'failed', job: 2, error: 'device removed in rec.onnx' });
+  assert.deepEqual(key(), ['run det.onnx', 'run rec.onnx', 'run det.onnx', 'run rec.onnx', 'unload', 'run det.onnx', 'run rec.onnx']);
+
+  const c = runs();
+  c.handle(read(1, 8));
+  // 第一批识别运行时收到取消，该批识别出错
+  c.fail('rec.onnx');
+  const run = c.nets.net;
+  c.nets.net = file => {
+    const net = run(file);
+    return file === 'rec.onnx' ? { ...net, run: input => { c.handle({ kind: 'cancel', job: 1 }); return net.run(input); } } : net;
+  };
+  await settle();
+  assert.deepEqual([c.kinds(), c.calls.at(-1)], [[], 'unload']);
+});
+
+test('线程和模型的持有：显卡上的会话运行出错时各释放一次，下次识别在显卡上重新加载', async () => {
+  const f = fakeNets();
+  const g = gpuRuntime({}, file => f.nets.net(file));
+  g.failing.add('rec.onnx');
+  const posted: string[] = [];
+  const handle = runsOf({ ...g.nets, dict: () => DICT }, m => { posted.push(m.kind); }, () => {});
+  handle(read(1, 1));
+  await settle();
+  g.failing.clear();
+  handle(read(2, 1));
+  await settle();
+  assert.deepEqual([posted, g.reasons], [['failed', 'lines'], []]);
+  assert.deepEqual(g.calls.filter(c => !c.startsWith('run')), [
+    'open det.onnx gpu', 'open rec.onnx gpu', 'close det.onnx gpu', 'close rec.onnx gpu', 'open det.onnx gpu', 'open rec.onnx gpu',
+  ]);
+});
+
+test('线程：close 排在进行中的识别之后，进行中和排队中的识别均不返回结果；释放模型和运行库后线程退出，此后收到的消息忽略', async () => {
+  const r = runs();
+  r.handle(read(1, 8));                    // 检测在本次调用中执行完毕
+  r.handle(read(2, 1));
+  r.handle({ kind: 'unload' });
+  r.handle({ kind: 'close' });
+  r.handle(read(3, 1));
+  r.handle({ kind: 'unload' });
+  assert.ok(!r.calls.includes('close'));
+  await settle();
+  assert.deepEqual(r.posted, [{ kind: 'unloaded' }, { kind: 'closed', error: null }]);
+  assert.deepEqual([r.runs('det.onnx'), r.runs('rec.onnx')], [1, 0]);
+  assert.deepEqual(r.calls.slice(-3), ['unload', 'close', 'exit']);
+  r.handle(read(4, 1));
+  r.handle({ kind: 'close' });
+  await settle();
+  assert.deepEqual([r.kinds(), r.calls.filter(c => c === 'close' || c === 'exit')], [['unloaded', 'closed'], ['close', 'exit']]);
+});
+
+test('线程：释放模型和运行库时出错，closed 中包含原因，线程仍然退出', async () => {
+  const r = runs(fakeNets({ closeError: 'ReleaseEnv failed' }));
+  r.handle({ kind: 'close' });
+  await settle();
+  assert.deepEqual(r.calls, ['close', 'exit']);
+  assert.deepEqual(r.posted, [{ kind: 'closed', error: 'ReleaseEnv failed' }]);
 });
 
 test('模型的持有：同一路径仅加载一次；unload 释放各个会话，close 释放会话后再释放运行库', () => {
