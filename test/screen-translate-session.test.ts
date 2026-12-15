@@ -3,10 +3,136 @@ import assert from 'node:assert/strict';
 import { FakeLost, FakeSnapGpu, testImage } from '../components/screen-translate/src/fake.ts';
 import { cropBox, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
-import { IDENTITY } from '../components/_shared/openvr/mat.ts';
-import { EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
+import { PROBE_MS } from '../components/screen-translate/src/session.ts';
+import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
+import { EVENT_QUIT, EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
+import { APP, at, connected, HEAD, near, PROBE, SnapRig } from './screen-translate-helpers.ts';
+
+// ---------- 探测和连接 ----------
+
+test('SteamVR 未运行时不建立连接，每 5 秒探测一次；运行后建立连接', t => {
+  const rig = new SnapRig(t);
+  rig.backend.up = false;
+  rig.session.start();
+  assert.deepEqual([PROBE_MS, PROBE, rig.backend.probes, rig.session.connected], [5000, 5000, 1, false]);
+  rig.wait(PROBE - 1);
+  assert.equal(rig.backend.probes, 1);
+  rig.wait(1);
+  rig.wait(PROBE);
+  assert.deepEqual([rig.backend.probes, rig.backend.options.length, rig.logs, rig.changed], [3, 0, [], 0]);
+  rig.backend.up = true;
+  rig.wait(PROBE);
+  assert.deepEqual([rig.session.connected, rig.backend.options.length, rig.logs, rig.changed], [true, 1, ['steamvr connected'], 1]);
+  // 已连接时不再探测
+  rig.wait(PROBE * 2);
+  assert.equal(rig.backend.probes, 4);
+  rig.session.stop();
+});
+
+test('连接：给出应用清单、应用键、动作清单；连接建立后提供本次连接', t => {
+  const rig = connected(t);
+  const [options] = rig.backend.options;
+  assert.deepEqual([options?.appManifest, options?.appKey, options?.actionManifest], ['vr/manifest.vrmanifest', APP, 'vr/actions.json']);
+  assert.deepEqual(rig.backend.calls.map(c => c.name), ['refreshRate']);
+  assert.deepEqual([rig.trail, rig.attached.length, rig.attached[0]?.vr === rig.vr, rig.attached[0]?.gpu === rig.gpu], [['attach'], 1, true, true]);
+  assert.deepEqual([rig.logs, rig.changed], [['steamvr connected'], 1]);
+  rig.session.stop();
+});
+
+test('连接出错：同一错误仅记录一次，错误变化时再次记录；之后正常建立连接', t => {
+  const rig = new SnapRig(t);
+  rig.backend.connectError = 'SteamVR 初始化失败 108';
+  rig.session.start();
+  rig.wait(PROBE);
+  rig.wait(PROBE);
+  assert.deepEqual([rig.logs, rig.backend.options.length, rig.session.connected], [['error: vr: SteamVR 初始化失败 108'], 3, false]);
+  rig.backend.connectError = '无法获取 IVROverlay_028(105)';
+  rig.wait(PROBE);
+  rig.backend.connectError = null;
+  rig.wait(PROBE);
+  assert.deepEqual(rig.logs, ['error: vr: SteamVR 初始化失败 108', 'error: vr: 无法获取 IVROverlay_028(105)', 'steamvr connected']);
+  assert.deepEqual([rig.changed, rig.trail], [1, ['attach']]);
+  rig.session.stop();
+});
+
+// ---------- 断开 ----------
+
+test('SteamVR 退出：断开并释放设备，之后按探测间隔重新连接', t => {
+  const rig = connected(t);
+  const { vr, gpu } = rig;
+  rig.step(2);
+  vr.emit(EVENT_QUIT);
+  rig.step();
+  assert.deepEqual([rig.session.connected, rig.logs, rig.changed, rig.trail], [false, ['steamvr connected', 'steamvr disconnected'], 2, ['attach', 'detach']]);
+  assert.deepEqual([vr.closed, gpu.disposed], [true, true]);
+  // 断开时的次序：外部释放其占用的资源(设备仍有效) → 释放设备 → 结束连接
+  assert.deepEqual(rig.backend.calls.slice(-2).map(c => c.name), ['dispose', 'shutdown']);
+  const ticks = rig.ticks;
+  rig.step(5);
+  assert.equal(rig.ticks, ticks);
+  rig.wait(PROBE);
+  assert.deepEqual([rig.session.connected, rig.backend.links.length, rig.trail], [true, 2, ['attach', 'detach', 'attach']]);
+  rig.session.stop();
+});
+
+test('取事件、取姿态出错都记一行并断开', t => {
+  for (const name of ['events', 'poses'] as const) {
+    const rig = connected(t);
+    const { vr } = rig;
+    vr.fail(name, `${name} 坏了`);
+    rig.step();
+    assert.deepEqual([rig.session.connected, rig.logs], [false, ['steamvr connected', `error: vr: ${name} 坏了`, 'steamvr disconnected']], name);
+    assert.deepEqual([vr.closed, rig.trail], [true, ['attach', 'detach']]);
+    rig.session.stop();
+    t.mock.timers.reset();
+    t.mock.restoreAll();
+  }
+});
+
+test('每帧通知中抛出的错误(显卡设备丢失)同样导致断开', t => {
+  const rig = connected(t);
+  rig.onTick = () => { throw new FakeLost('显卡设备丢了'); };
+  rig.step();
+  assert.deepEqual([rig.session.connected, rig.logs], [false, ['steamvr connected', 'error: vr: 显卡设备丢了', 'steamvr disconnected']]);
+  rig.session.stop();
+});
+
+test('停用：断开并结束连接，不再探测；未连接时停用不记录日志', t => {
+  const rig = connected(t);
+  const { vr, gpu } = rig;
+  rig.session.stop();
+  assert.deepEqual([vr.closed, gpu.disposed, rig.logs, rig.changed], [true, true, ['steamvr connected', 'steamvr disconnected'], 2]);
+  rig.wait(PROBE * 2);
+  assert.deepEqual([rig.backend.probes, rig.backend.links.length], [1, 1]);
+  rig.session.stop();
+  assert.equal(rig.logs.length, 2);
+});
 
 // ---------- 眼睛的姿态和取图 ----------
+
+test('一只眼这一帧的姿态和视锥：头显的姿态 × 眼睛相对头显的变换；头显姿态无效或未连接时返回空', t => {
+  const rig = connected(t);
+  assert.equal(rig.session.view(EYE_LEFT, 200, 100), null);
+  // 头显绕 Y 转 90°：眼睛相对头显的偏移跟着头显转
+  const turned: Mat34 = [0, 0, 1, 0, 0, 1, 0, 1.6, -1, 0, 0, 0];
+  rig.vr.setPose(0, turned);
+  rig.vr.heads[EYE_RIGHT] = at(0.032, 0, -0.01);
+  rig.vr.frustums[EYE_RIGHT] = { left: -0.9, right: 1.1, top: -1.2, bottom: 1 };
+  rig.step();
+  const view = rig.session.view(EYE_RIGHT, 200, 100);
+  assert.ok(view);
+  near(view.head, turned);
+  near(view.pose, [0, 0, 1, -0.01, 0, 1, 0, 1.6, -1, 0, 0, -0.032]);
+  assert.deepEqual([view.frustum, view.width, view.height], [{ left: -0.9, right: 1.1, top: -1.2, bottom: 1 }, 200, 100]);
+  near(rig.session.view(EYE_LEFT, 8, 4)?.pose ?? [], turned);
+  rig.vr.setPose(0, null);
+  rig.step();
+  assert.equal(rig.session.view(EYE_RIGHT, 200, 100), null);
+  rig.vr.setPose(0, HEAD);
+  rig.step();
+  rig.session.stop();
+  assert.equal(rig.session.view(EYE_RIGHT, 200, 100), null);
+});
 
 // 一次取图：假的显卡、手动走的时间；眼睛在原点朝 -Z 看，图像 200 × 200，矩形在正前方 0.5 米
 function grabbing(patch: { view?: EyeView | null } = {}) {
