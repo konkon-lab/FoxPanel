@@ -1,14 +1,17 @@
-// 截图翻译的纯函数：不翻译的段、取色、译文页上的块、提示词和状态的收窄。
+// 截图翻译的纯函数：不翻译的段、取色、译文页上的块、设置和提示词的收窄、状态的收窄。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
+import { EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
 import { readSheet, sideOf, spotOf, type Block } from '../components/screen-translate/src/blocks.ts';
 import { hexOf, rgbOf, withOpacity } from '../components/screen-translate/src/color.ts';
 import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts';
+import { HOLD_MS } from '../components/screen-translate/src/gesture.ts';
 import type { Line, Quad } from '../components/screen-translate/src/ocr-protocol.ts';
 import { contrast, palette as paletteOf, type Chosen } from '../components/screen-translate/src/palette.ts';
-import { paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
+import { customThresholds, paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_CHARS, readPrompt } from '../components/screen-translate/src/prompt.ts';
+import { ALIGNS, PINS, readSettings, TARGETS, type Settings } from '../components/screen-translate/src/settings.ts';
 import { skipOf } from '../components/screen-translate/src/skip.ts';
 import { IDLE_SHOT, readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultRect, VIEW } from './screen-translate-helpers.ts';
@@ -182,10 +185,70 @@ test('译文页收到的内容：合格的原样使用；缺项、非有限数�
 
 // ---------- 设置和提示词 ----------
 
+// 清单里的默认值收窄出来的
+const DEFAULTS: Settings = {
+  target: 'en', eye: EYE_LEFT, merge: PRESETS.standard, reader: 'standard', blockInput: true, threads: 4, gpu: false,
+  display: { pin: 'world', backdrop: 1, align: 'auto', text: null, background: null, triggerToggle: false },
+  framing: { markColor: [255, 255, 255], markOpacity: 1, gripForce: 0.5, holdMs: HOLD_MS },
+  enhance: { contrast: false, sharpen: false, denoise: false },
+};
+
 test('颜色：#rrggbb 不区分大小写，忽略前后空白；其他写法为 null', () => {
   assert.deepEqual([rgbOf('#1a2B3c'), rgbOf(' #ffffff ')], [[26, 43, 60], [255, 255, 255]]);
   for (const bad of ['', '#fff', '1a2b3c', '#1a2b3g', '#1a2b3c4d', 'red', 0x1a2b3c, null, undefined]) assert.equal(rgbOf(bad), null, String(bad));
   assert.equal(hexOf([26, 43, 60]), '#1a2b3c');
+});
+
+test('设置：auto 和不认识的目标语言用界面语言；别的项不合格时按清单里的默认值', () => {
+  assert.deepEqual(readSettings({}, 'ja'), { ...DEFAULTS, target: 'ja' });
+  assert.deepEqual(readSettings({ target: 'auto' }, 'zh-Hant').target, 'zh-Hant');
+  assert.deepEqual(readSettings({ target: 'tlh' }, 'ko').target, 'ko');
+  for (const target of TARGETS) assert.equal(readSettings({ target }, 'en').target, target);
+  assert.deepEqual(
+    readSettings({ target: 'fr', eye: 'right', merge: 'wide', reader: 'korean', blockInput: false, threads: 8 }, 'en'),
+    { ...DEFAULTS, target: 'fr', eye: EYE_RIGHT, merge: PRESETS.wide, reader: 'korean', blockInput: false, threads: 8 },
+  );
+  assert.deepEqual(
+    readSettings({ eye: 'both', merge: 'huge', reader: 'latin', blockInput: 'no', threads: 99 }, 'en'),
+    DEFAULTS,
+  );
+});
+
+test('设置：译文显示、取景、识别前的处理、显卡各项', () => {
+  for (const pin of PINS) assert.equal(readSettings({ pin }, 'en').display.pin, pin);
+  for (const align of ALIGNS) assert.equal(readSettings({ align }, 'en').display.align, align);
+  const s = readSettings({
+    backdrop: 0.4, textColor: 'custom', textColorValue: '#102030', backColor: 'custom', backColorValue: '#FFEEDD', triggerToggle: true,
+    markColor: '#00ff00', markOpacity: 0.3, gripForce: 0.8, holdMs: 400, contrast: true, sharpen: true, denoise: true, gpu: true,
+  }, 'en');
+  assert.deepEqual(s.display, { pin: 'world', backdrop: 0.4, align: 'auto', text: [16, 32, 48], background: [255, 238, 221], triggerToggle: true });
+  assert.deepEqual(s.framing, { markColor: [0, 255, 0], markOpacity: 0.3, gripForce: 0.8, holdMs: 400 });
+  assert.deepEqual([s.enhance, s.gpu], [{ contrast: true, sharpen: true, denoise: true }, true]);
+  // 颜色为自动时忽略填写的颜色；格式不正确的颜色使用默认值
+  assert.equal(readSettings({ textColor: 'auto', textColorValue: '#102030' }, 'en').display.text, null);
+  const bad = readSettings({ textColor: 'custom', textColorValue: 'black', backColor: 'custom', backColorValue: '#fff', markColor: '' }, 'en');
+  assert.deepEqual([bad.display.text, bad.display.background, bad.framing.markColor], [[0, 0, 0], [255, 255, 255], [255, 255, 255]]);
+});
+
+test('设置：数字夹在范围里，不是数字的用默认值；毫秒取整', () => {
+  const low = readSettings({ backdrop: -1, markOpacity: 0, gripForce: -0.5, holdMs: -10 }, 'en');
+  assert.deepEqual([low.display.backdrop, low.framing], [0, { markColor: [255, 255, 255], markOpacity: 0.1, gripForce: 0, holdMs: 0 }]);
+  const high = readSettings({ backdrop: 3, markOpacity: 9, gripForce: 2, holdMs: 99_999 }, 'en');
+  assert.deepEqual([high.display.backdrop, high.framing], [1, { markColor: [255, 255, 255], markOpacity: 1, gripForce: 1, holdMs: 2000 }]);
+  assert.equal(readSettings({ holdMs: 250.4 }, 'en').framing.holdMs, 250);
+  assert.deepEqual(readSettings({ backdrop: '0.5', markOpacity: NaN, gripForce: null, holdMs: Infinity, pin: 'hand', align: 'justify', gpu: 'yes', contrast: 1 }, 'en'), DEFAULTS);
+});
+
+test('设置：段落合并的预设不看自定的四项；选自定时用这四项，超出范围的夹住', () => {
+  const four = { mergeLineGap: 1.2, mergeSameRow: 0.6, mergeTilt: 30, mergeVerticalRatio: 2 };
+  assert.equal(readSettings({ merge: 'none', ...four }, 'en').merge, null);
+  for (const merge of ['narrow', 'standard', 'wide'] as const) assert.deepEqual(readSettings({ merge, ...four }, 'en').merge, PRESETS[merge]);
+  assert.deepEqual(readSettings({ merge: 'custom', ...four }, 'en').merge, customThresholds({ lineGap: 1.2, sameRow: 0.6, tiltDegrees: 30, verticalRatio: 2 }));
+  assert.deepEqual(readSettings({ merge: 'custom' }, 'en').merge, customThresholds({ lineGap: 0.7, sameRow: 0.5, tiltDegrees: 15, verticalRatio: 1.5 }));
+  assert.deepEqual(
+    readSettings({ merge: 'custom', mergeLineGap: 50, mergeSameRow: 0, mergeTilt: 90, mergeVerticalRatio: 0 }, 'en').merge,
+    customThresholds({ lineGap: 3, sameRow: 0.1, tiltDegrees: 45, verticalRatio: 1 }),
+  );
 });
 
 test('提示词：去除首尾空白，超过 1000 字的截断至 1000 字；非文字或为空时使用默认提示词', () => {
