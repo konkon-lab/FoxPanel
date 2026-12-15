@@ -2,7 +2,7 @@
 // 画布页面是主进程组件自己开的离屏页面，id 是「组件 id/入口路径」(一个入口一页)，只有这个组件所在的进程能开。
 // 离屏方式下每一帧把 GPU 共享纹理的 NT 句柄复制进收帧的进程交给它，它用完放掉(pnRelease)后核心才放掉这一帧；
 // 窗口方式下页面是一个普通窗口(只有面板页面有)。
-// 收帧的进程退出或开它的组件停用时页面停画并保留一段时间，期间显示方再来开的接回原页面。
+// 收帧的进程退出或开它的组件停用时页面停画并保留一段时间，期间再来开的接回原页面。
 // 面板页面的宽高一开始是清单里的，页面可以自己改(resize)；画布页面的宽高由开它的组件给：
 // 窗口跟着改大小，收帧方得到新的纹理像素。
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
@@ -358,7 +358,8 @@ export class PanelPages {
   }
 
   // 开一个组件自己的画布页面(pnCanvas)。发起的组件要在这个进程里、在用、包里有这个入口，入口路径要是唯一的写法(见 isCanvasEntry)，
-  // 宽高、纹理倍数、帧率要合格(见 canvasShape)，否则回 failed。页面已经在时销毁重建
+  // 宽高、纹理倍数、帧率要合格(见 canvasShape)，否则回 failed。页面已经在且纹理倍数相同时接过来(在保留期里的也是)，
+  // 宽高、帧率、计划照这一次的，大小和状态只告诉收帧方一次；倍数不同或页面出过错时销毁重建
   private openCanvas(host: PanelHost, m: { component: unknown; entry: unknown; width: unknown; height: unknown; scale: unknown; fps: unknown }): void {
     const { component, entry } = m;
     const named = typeof component === 'string' && typeof entry === 'string';
@@ -372,14 +373,24 @@ export class PanelPages {
     }
     const plan = this.deps.canvas(component, entry);
     if (!plan) return refuse('no such entry');
-    const old = this.pages.get(id);
-    if (old) {
-      const { receiver } = old;
-      this.destroy(old);
-      if (receiver && !sameReceiver(receiver, { host, component })) receiver.host.post({ t: 'pnState', component: receiver.component, id, state: 'gone', detail: 'taken over' });
+    let page = this.pages.get(id);
+    if (page && (page.scale !== shape.scale || page.state === 'failed')) {
+      const old = page.receiver;
+      this.destroy(page);
+      if (old && !sameReceiver(old, { host, component })) old.host.post({ t: 'pnState', component: old.component, id, state: 'gone', detail: 'taken over' });
+      page = undefined;
     }
-    const page = this.create(canvasPage({ component, entry }, shape, plan));
-    if (!page) return refuse('cannot open the page');
+    if (page) {
+      // 前一个收帧方放手之后才改，改动不单独通知，由 attach 一并告诉接手的
+      this.unhand(page, { host, component });
+      page.shape = shape;
+      this.setSize(page, { width: shape.width, height: shape.height });
+      page.win.setFrameRate(shape.fps);
+      this.replan(page, plan);
+    } else {
+      page = this.create(canvasPage({ component, entry }, shape, plan)) ?? undefined;
+      if (!page) return refuse('cannot open the page');
+    }
     this.attach(page, { host, component });
   }
 
@@ -457,11 +468,17 @@ export class PanelPages {
     return page;
   }
 
-  // 把收帧方换成 receiver：放掉交给前一个的帧，前一个不是它时告诉前一个页面被接走了；把大小和状态告诉新的，开始画并重画一帧
-  private attach(page: Page, receiver: Receiver): void {
+  // 现在的收帧方放手，next 是要接手的：放掉交给它的帧，它不是 next 时告诉它页面被接走了；之后这一页没有收帧方
+  private unhand(page: Page, next: Receiver): void {
     const old = page.receiver;
     this.releaseFrames(page);
-    if (old && !sameReceiver(old, receiver)) old.host.post({ t: 'pnState', component: old.component, id: page.id, state: 'gone', detail: 'taken over' });
+    if (old && !sameReceiver(old, next)) old.host.post({ t: 'pnState', component: old.component, id: page.id, state: 'gone', detail: 'taken over' });
+    page.receiver = null;
+  }
+
+  // 把收帧方换成 receiver：前一个放手(见 unhand)；把大小和状态告诉新的，开始画并重画一帧
+  private attach(page: Page, receiver: Receiver): void {
+    this.unhand(page, receiver);
     page.cancelLinger?.();
     page.cancelLinger = null;
     page.receiver = receiver;

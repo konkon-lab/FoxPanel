@@ -1418,6 +1418,89 @@ test('入口路径只认一种写法：带反斜杠、「.」段的回 failed，
   assert.deepEqual([r.windows.length, win.spec.id, statesOf(host)], [1, `a.snap/${inner}`, [[OWNER, `a.snap/${inner}`, 'loading', undefined]]]);
 });
 
+test('同一个入口只有一页：再开一次不建新窗口，接回原页面，大小和状态各发一次、帧率照这一次给的；宽高不同时改窗口；倍数不同或出过错时销毁重建', () => {
+  const r = canvasRig();
+  const host = ownerHost();
+  const win = openCanvas(r, host);
+  win.events.loaded();
+  const held = frameOf(1n);
+  win.events.paint(held);
+  win.take();
+  host.take();
+  // 一样的再开一次
+  assert.equal(openCanvas(r, host), win);
+  assert.deepEqual([r.windows.length, held.released, win.take()], [1, 1, ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']]);
+  assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 640, height: 360 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
+  // 用 pnFps 调低过帧率：一样的再开一次，帧率回到这一次给的
+  r.say(host, { t: 'pnFps', component: OWNER, id: SHEET, fps: 5 });
+  assert.deepEqual(win.take(), ['setFrameRate 5']);
+  assert.equal(openCanvas(r, host), win);
+  assert.deepEqual(win.take(), ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']);
+  host.take();
+  // 宽高、帧率不同：改窗口，不重载；大小只发一次
+  assert.equal(openCanvas(r, host, { width: 800, height: 450, fps: 10 }), win);
+  assert.deepEqual(win.take(), ['setContentSize 800x450', 'setFrameRate 10', 'throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 800, height: 450 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
+  // 帧率的上限跟着这一次给的
+  r.say(host, { t: 'pnFps', component: OWNER, id: SHEET, fps: 30 });
+  assert.deepEqual(win.take(), ['setFrameRate 10']);
+  // 计划变了(入口文件变了)：再开时重新登记并重载；状态只发一次
+  r.canvases.set(SHEET, canvasPlanOf(OWNER, ENTRY, 2));
+  assert.equal(openCanvas(r, host, { width: 800, height: 450, fps: 10 }), win);
+  assert.deepEqual([win.take(), r.canvased.length, r.canvased[1]?.[1].component.url], [['setFrameRate 10', 'reload', 'throttle false', 'startPainting', 'invalidate'], 2, 'fox://component/a.snap/canvas.js?t=2']);
+  assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 800, height: 450 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'loading' }]);
+  // 倍数不同：销毁重建，同一个收帧方不得到 gone
+  const sharp = openCanvas(r, host, { scale: 2 });
+  assert.notEqual(sharp, win);
+  assert.deepEqual([win.destroyed, r.dropped, sharp.spec.scale, sharp.spec.width], [true, [win.id], 2, 640]);
+  assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 1280, height: 720 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'loading' }]);
+  // 出过错：销毁重建
+  sharp.events.failed('boom');
+  host.take();
+  const fresh = openCanvas(r, host, { scale: 2 });
+  assert.notEqual(fresh, sharp);
+  assert.deepEqual([sharp.destroyed, r.windows.length, [...r.pages.errors]], [true, 3, []]);
+});
+
+test('画布页面的保留期：组件停用(pnClose 带 linger)或进程退出后停画保留 LINGER_MS，期间再开接回原页面，到期销毁并注销；直接关的立即销毁', () => {
+  const r = canvasRig();
+  r.canvases.set(canvasId(OWNER, 'second.js'), canvasPlanOf(OWNER, 'second.js'));
+  const host = ownerHost(5555);
+  const win = openCanvas(r, host);
+  const second = openCanvas(r, host, { entry: 'second.js' });
+  win.events.loaded();
+  const held = frameOf(1n);
+  win.events.paint(held);
+  for (const w of [win, second]) w.take();
+  host.take();
+  // 组件停用
+  r.say(host, { t: 'pnClose', component: OWNER, id: SHEET, linger: true });
+  assert.deepEqual([win.take(), win.destroyed, held.released, r.timers.map(t => [t.ms, t.cancelled])], [['stopPainting', 'throttle true'], false, 1, [[LINGER_MS, false]]]);
+  // 放开之后它发的消息不算
+  r.say(host, { t: 'pnPaint', component: OWNER, id: SHEET, on: true });
+  assert.deepEqual(win.take(), []);
+  // 期间再开：还是那个窗口，没有重新加载
+  assert.equal(openCanvas(r, host), win);
+  assert.deepEqual([r.timers.map(t => t.cancelled), win.take(), r.canvased.length, r.restarted], [[true], ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate'], 2, []]);
+  assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 640, height: 360 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
+  // 进程退出：两页都进保留期；重启后的进程接回
+  r.native.calls.length = 0;
+  r.pages.hostGone(host);
+  assert.deepEqual([win.take(), second.take(), r.native.calls], [['stopPainting', 'throttle true'], ['stopPainting', 'throttle true'], ['close 700']]);
+  const again = ownerHost(6666);
+  assert.equal(openCanvas(r, again), win);
+  win.events.paint(frameOf(2n));
+  assert.deepEqual(again.take().map(m => m.t), ['pnSize', 'pnState', 'pnFrame']);
+  // 没人接的那一页到期销毁并注销
+  assert.deepEqual(r.timers.map(t => t.cancelled), [true, true, false]);
+  r.timers[2]?.fn();
+  assert.deepEqual([second.destroyed, win.destroyed, r.dropped], [true, false, [second.id]]);
+  assert.equal(r.pages.planOf(second.id), null);
+  // 直接关：立即销毁
+  r.say(again, { t: 'pnClose', component: OWNER, id: SHEET, linger: false });
+  assert.deepEqual([win.destroyed, r.dropped, r.timers.length], [true, [second.id, win.id], 3]);
+});
+
 test('组件变了：开画布页面的组件不在用了(或包里没有这个入口了)的页面销毁，收帧方得到 gone；计划变了的只重载这一页并重新登记；面板目录的通知不受影响', () => {
   const r = canvasRig();
   r.canvases.set(canvasId(OWNER, 'second.js'), canvasPlanOf(OWNER, 'second.js'));
