@@ -1,10 +1,15 @@
-// 截图翻译的纯函数：不翻译的段、取色。
+// 截图翻译的纯函数：不翻译的段、取色、译文页上的块。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
+import { readSheet, sideOf, spotOf, type Block } from '../components/screen-translate/src/blocks.ts';
 import { hexOf, rgbOf, withOpacity } from '../components/screen-translate/src/color.ts';
+import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts';
+import type { Line, Quad } from '../components/screen-translate/src/ocr-protocol.ts';
 import { contrast, palette as paletteOf, type Chosen } from '../components/screen-translate/src/palette.ts';
+import { paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
 import { skipOf } from '../components/screen-translate/src/skip.ts';
+import { defaultRect, VIEW } from './screen-translate-helpers.ts';
 
 // ---------- 不翻译的段 ----------
 
@@ -84,8 +89,93 @@ test('取色：只看给的那块区域，超出位图的部分不看；区域�
 
 // ---------- 译文页上的块 ----------
 
+const quadOf = (left: number, top: number, right: number, bottom: number): Quad => [left, top, right, top, right, bottom, left, bottom];
+const lineOf = (text: string, left: number, top: number, right: number, bottom: number): Line => ({ text, score: 1, rtl: false, quad: quadOf(left, top, right, bottom) });
+
+test('块的位置：位图里的框经眼睛的图像换到取景矩形上，落在译文页对应的位置；行高按同样的比例', () => {
+  const rect = defaultRect();
+  const box = cropBox(VIEW, rect);
+  assert.ok(box);
+  const page = sheetSize(rect);
+  assert.deepEqual(page, { width: 1280, height: 853 });
+  // 取景矩形在图像里是 x 62.5–137.5、y 75–125：裁出的位图比它四周各多 8 个像素(取整后)
+  const inside = { left: 62.5 - box.left, top: 75 - box.top, width: 75, height: 50 };
+  const lines = [lineOf('上半行', inside.left, inside.top, inside.left + inside.width, inside.top + 10), lineOf('第二行', inside.left, inside.top + 10, inside.left + inside.width / 2, inside.top + 20)];
+  const [whole] = paragraphsOf([lineOf('整块', inside.left, inside.top, inside.left + inside.width, inside.top + inside.height)], null);
+  assert.ok(whole);
+  const spot = spotOf(whole, [lineOf('整块', inside.left, inside.top, inside.left + inside.width, inside.top + inside.height)], box, VIEW, rect);
+  assert.ok(spot);
+  for (const [got, want] of [[spot.x, 0], [spot.y, 0], [spot.width, page.width], [spot.height, 853.33], [spot.line, 853.33]] as const) assert.ok(Math.abs(got - want) < 0.5, `${got} ≠ ${want}`);
+  const [, second] = paragraphsOf(lines, null);
+  assert.ok(second);
+  const part = spotOf(second, lines, box, VIEW, rect);
+  assert.ok(part);
+  // 位图的一个像素在页面上是 1280 / 75 个像素
+  const k = 1280 / 75;
+  for (const [got, want] of [[part.x, 0], [part.y, 10 * k], [part.width, 37.5 * k], [part.height, 10 * k], [part.line, 10 * k]] as const) assert.ok(Math.abs(got - want) < 0.5, `${got} ≠ ${want}`);
+});
+
+test('块的位置：伸出取景矩形的夹进页面，整个在页面外的没有位置', () => {
+  const rect = defaultRect();
+  const box = cropBox(VIEW, rect);
+  assert.ok(box);
+  const spotFor = (line: Line) => {
+    const [p] = paragraphsOf([line], null);
+    assert.ok(p);
+    return spotOf(p, [line], box, VIEW, rect);
+  };
+  const edge = spotFor(lineOf('边上', 0, 20, 30, 30));
+  assert.ok(edge);
+  assert.equal(edge.x, 0);
+  assert.ok(edge.width > 0 && edge.width < 30 * 1280 / 75);
+  assert.equal(spotFor(lineOf('外面', 0, 0, 5, 5)), null);
+});
+
+test('对齐：判断各行左侧、中线、右侧何者对齐，优先判断左侧；仅一行或均不对齐时左对齐', () => {
+  // 各排的左右两边(像素)，一排高 10
+  const side = (...rows: [number, number][]): string => {
+    const lines = rows.map(([left, right], i) => lineOf(`第${i}排文字`, left, i * 12, right, i * 12 + 10));
+    const [p, ...rest] = paragraphsOf(lines, PRESETS.standard);
+    assert.ok(p && rest.length === 0);
+    return sideOf(p, lines);
+  };
+  assert.equal(side([0, 100]), 'left');
+  assert.equal(side([0, 100], [3, 60], [0, 80]), 'left');
+  assert.equal(side([0, 100], [20, 80], [10, 91]), 'center');
+  assert.equal(side([0, 100], [40, 100], [20, 98]), 'right');
+  // 左右都齐的按靠左；哪边都不齐的也按靠左
+  assert.equal(side([0, 100], [0, 100]), 'left');
+  assert.equal(side([20, 100], [0, 100], [0, 50]), 'left');
+});
+
+test('对齐：同一排里的几个框合起来算一排；从右往左写的先看右边，只有一排时靠右', () => {
+  const split = [lineOf('左半', 0, 0, 45, 10), lineOf('右半', 50, 0, 100, 10), lineOf('下一排', 20, 12, 80, 22)];
+  const [p] = paragraphsOf(split, PRESETS.standard);
+  assert.ok(p);
+  assert.deepEqual([p.lines.length, sideOf(p, split)], [3, 'center']);
+  const rtl = (...rows: [number, number][]): string => {
+    const lines = rows.map(([left, right], i): Line => ({ ...lineOf('مرحبا بك', left, i * 12, right, i * 12 + 10), rtl: true }));
+    const [whole] = paragraphsOf(lines, PRESETS.standard);
+    assert.ok(whole);
+    return sideOf(whole, lines);
+  };
+  assert.deepEqual([rtl([0, 100]), rtl([0, 100], [0, 100]), rtl([0, 100], [0, 60])], ['right', 'right', 'left']);
+});
+
 test('底色的不透明度写成颜色的最后两位', () => {
   assert.deepEqual([withOpacity('#102030', 1), withOpacity('#102030', 0), withOpacity('#102030', 0.5)], ['#102030ff', '#10203000', '#10203080']);
+});
+
+test('译文页收到的内容：合格的原样使用；缺项、非有限数、颜色或文字格式不合格时整份不予采用', () => {
+  const block: Block = { x: 1, y: 2, width: 30, height: 40, line: 12, text: '你好', align: 'center', bg: '#102030', fg: '#ffffff' };
+  const sheet = { rev: 3, width: 1280, height: 720, backdrop: 0.4, blocks: [block, { ...block, text: null }] };
+  assert.deepEqual(readSheet(sheet), sheet);
+  assert.deepEqual(readSheet({ ...sheet, blocks: [] }), { ...sheet, blocks: [] });
+  for (const bad of [null, 'x', { ...sheet, rev: '3' }, { ...sheet, width: Infinity }, { rev: 3, width: 1, height: 1 }, { ...sheet, blocks: [{ ...block, x: NaN }] },
+    { ...sheet, backdrop: undefined }, { ...sheet, backdrop: 1.1 }, { ...sheet, backdrop: NaN }, { ...sheet, blocks: [{ ...block, align: 'auto' }] },
+    { ...sheet, blocks: [{ ...block, text: 5 }] }, { ...sheet, blocks: [{ ...block, bg: 'red' }] }, { ...sheet, blocks: [{ ...block, fg: '#FFF' }] }, { ...sheet, blocks: [block, null] }]) {
+    assert.equal(readSheet(bad), null, JSON.stringify(bad));
+  }
 });
 
 // ---------- 设置和提示词 ----------
