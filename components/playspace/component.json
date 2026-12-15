@@ -1,0 +1,71 @@
+{
+  "id": "yanuo.playspace",
+  "name": {
+    "zh-Hans": "游玩空间",
+    "zh-Hant": "遊玩空間",
+    "ja": "プレイスペース",
+    "en": "Play space",
+    "ko": "플레이 공간"
+  },
+  "description": {
+    "zh-Hans": "用手柄拖动、旋转 SteamVR 的游玩空间，切换视角高度；退出时还原。按键需在 SteamVR 的手柄绑定界面中设置",
+    "zh-Hant": "用手把拖動、旋轉 SteamVR 的遊玩空間，切換視角高度；結束時還原。按鍵需在 SteamVR 的手把綁定介面中設定",
+    "ja": "コントローラーで SteamVR のプレイスペースをドラッグ・回転し、視点の高さを切り替えます。終了時に元に戻します。ボタンは SteamVR のコントローラーバインド画面で設定します",
+    "en": "Drags and turns the SteamVR play space with the controllers and switches view height; restored on exit. Buttons are set in the SteamVR controller bindings",
+    "ko": "컨트롤러로 SteamVR의 플레이 공간을 끌어 옮기고 회전하며, 시점 높이를 전환합니다. 종료 시 되돌립니다. 버튼은 SteamVR 컨트롤러 바인딩 화면에서 설정합니다"
+  },
+  "version": "1.2.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "main": "main.js",
+  "process": "own",
+  "config": {
+    "type": "object",
+    "dict": {
+      "height": {
+        "type": "number",
+        "meta": {
+          "description": {
+            "zh-Hans": "高度切换的升高量(米)",
+            "zh-Hant": "高度切換的升高量(公尺)",
+            "ja": "高さ切り替えで上げる量(メートル)",
+            "en": "Height switch amount (meters)",
+            "ko": "높이 전환 시 올리는 양(미터)"
+          },
+          "hint": {
+            "zh-Hans": "切换高度时视角升高的距离；负数表示降低。适用于坐姿时切换到站立视角",
+            "zh-Hant": "切換高度時視角升高的距離；負數表示降低。適用於坐姿時切換到站立視角",
+            "ja": "高さを切り替えたときに視点を上げる距離です。負の値は下げます。座ったまま立った視点にするときに使います",
+            "en": "How far the view rises when the height is switched; a negative value lowers it. Useful for a standing view while seated",
+            "ko": "높이를 전환할 때 시점을 올리는 거리입니다. 음수는 내립니다. 앉은 채로 선 시점으로 바꿀 때 씁니다"
+          },
+          "default": 0.5,
+          "min": -1.5,
+          "max": 1.5,
+          "step": 0.05
+        }
+      },
+      "keepOnExit": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "退出时保留偏移",
+            "zh-Hant": "結束時保留偏移",
+            "ja": "終了時に移動を残す",
+            "en": "Keep the offset on exit",
+            "ko": "종료 시 이동 유지"
+          },
+          "hint": {
+            "zh-Hans": "开启后，关闭此组件或退出程序时，将当前的移动和旋转写入 SteamVR 的空间配置；关闭时还原到开始时的位置",
+            "zh-Hant": "開啟後，關閉此元件或結束程式時，將目前的移動和旋轉寫入 SteamVR 的空間設定；關閉時還原到開始時的位置",
+            "ja": "オンにすると、このコンポーネントを止めるかプログラムを終了したときに、現在の移動と回転を SteamVR の空間設定に書き込みます。オフなら開始時の位置に戻します",
+            "en": "When on, the current move and turn are written to the SteamVR space configuration when this component is turned off or the program exits. When off, the space returns to where it started",
+            "ko": "켜면 이 컴포넌트를 끄거나 프로그램을 종료할 때 현재 이동과 회전을 SteamVR 공간 설정에 기록합니다. 끄면 시작할 때의 위치로 되돌립니다"
+          },
+          "default": false
+        }
+      }
+    }
+  }
+}

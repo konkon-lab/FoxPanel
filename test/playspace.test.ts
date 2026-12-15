@@ -3,9 +3,11 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
 import type { Handle, SpaceBackend, SpaceVr } from '../components/playspace/src/api.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
+import { APP_KEY, mount, readKeep, readOptions } from '../components/playspace/src/main.ts';
 import { Room, type Frame, type FrameHand } from '../components/playspace/src/room.ts';
 import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/session.ts';
 import { canSave, inReach, sameOrigin, shift, turnAbout, wallsAt, type Quad } from '../components/playspace/src/space.ts';
@@ -422,6 +424,15 @@ test('追踪空间换了、读不到新的起点：关掉预览，不再接管�
   assert.deepEqual(vr.taken(), []);
 });
 
+// ---------- 设置 ----------
+
+test('设置：高度、退出时保留；不合格的用默认值', () => {
+  assert.deepEqual(readOptions({ height: -1 }), { height: -1 });
+  for (const bad of [null, {}, { height: '1' }, { height: NaN }]) assert.deepEqual(readOptions(bad), { height: 0.5 });
+  assert.equal(readKeep({ keepOnExit: true }), true);
+  for (const bad of [null, {}, { keepOnExit: 'true' }, { keepOnExit: false }]) assert.equal(readKeep(bad), false);
+});
+
 // ---------- 连接和断开 ----------
 
 const PROBE = 5000;
@@ -595,4 +606,28 @@ test('一帧里出错：记日志，还原后断开；追踪空间换了又读�
   assert.deepEqual(vr.taken(), ['hide', 'revert', 'shutdown']);
   assert.equal(session.connected, false);
   assert.ok(logs.includes('error: vr: cannot read the play space origin'));
+});
+
+// ---------- 入口 ----------
+
+test('入口：按设置的高度连上，卸载时断开', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const vr = new FakeSpace();
+  const cleanups: (() => void)[] = [];
+  const asked: string[] = [];
+  const ctx = {
+    appDir: 'C:/app', config: { height: 0.3 }, log: () => undefined,
+    effect: (run: () => () => void) => { cleanups.push(run()); },
+  };
+  mount(ctx as unknown as MainContext, {
+    dir: 'C:/comp',
+    backend: { running: () => true, connect: options => { asked.push(options.appKey); return vr; } },
+  });
+  assert.deepEqual(asked, [APP_KEY]);
+  vr.down.add(`${ACTIONS.height} ${LEFT}`);
+  t.mock.timers.tick(TICK);
+  near(offset(vr), [0, -0.3, 0]);
+  vr.taken();
+  for (const stop of cleanups) stop();
+  assert.deepEqual(vr.taken(), ['revert', 'hide', 'shutdown']);
 });

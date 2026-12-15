@@ -1,0 +1,16 @@
+{
+  "source": "builtin",
+  "applications": [
+    {
+      "app_key": "yanuo.playspace",
+      "launch_type": "url",
+      "url": "foxpanel://playspace",
+      "is_dashboard_overlay": true,
+      "action_manifest_path": "actions.json",
+      "strings": {
+        "en_us": { "name": "FoxPanel Play Space", "description": "Moves and turns the play space; part of FoxPanel" },
+        "zh_cn": { "name": "FoxPanel 游玩空间", "description": "移动、旋转游玩空间；FoxPanel 的一个组件" }
+      }
+    }
+  ]
+}
