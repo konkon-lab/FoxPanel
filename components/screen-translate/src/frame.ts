@@ -1,16 +1,20 @@
-// 取景框的几何(均为纯函数)：由两只手柄确定的取景矩形、矩形与单眼图像之间的换算。
+// 取景框的几何(均为纯函数)：由两只手柄确定的取景矩形、矩形与单眼图像之间的换算、译文平面、四个角标的姿态、译文页的尺寸。
 // 坐标都在站立空间里：Y 朝上，单位米；眼睛坐标系 X 朝右、Y 朝上、朝 -Z 看。眼睛图像的像素从左上角起，x 朝右、y 朝下。
 
 import type { Box } from '../../_shared/d3d/device.ts';
 import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
-import { add, applyDir, applyPoint, axis, cross, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { add, applyDir, applyPoint, axis, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 
 export const MIN_SIDE = 0.04;         // 取景矩形每边的最小长度(米)
 export const REACH_MIN = 0.15;        // 矩形中心到头显的距离范围(米)
 export const REACH_MAX = 1.0;
 export const VIEW_DEG = 45;           // 矩形中心的方向和头显正前方的夹角上限(度)
+export const RESULT_METERS = 1.5;     // 译文平面的中心到截图那只眼的最小距离(米)
+export const PAGE_LONG = 1280;        // 译文页长边(CSS 像素)
+export const PAGE_SHORT_MIN = 160;    // 译文页短边的下限(CSS 像素)
 export const PAD_PX = 8;              // 裁剪区域比矩形在图像里的范围多出的边(像素)
 export const MIN_CROP = 32;           // 裁剪区域每边的最小长度(像素)
+export const MARK_METERS = 0.03;      // 一个角标的边长(米)
 const NEAR_METERS = 0.01;             // 与眼睛所在平面距离小于此值的点不投影到图像上(米)
 
 // 取景矩形：center 是中心，right、up、normal 是单位向量(normal 朝着头显)，width、height 是边长(米)
@@ -119,4 +123,59 @@ export function toRect(v: EyeView, r: Rect, x: number, y: number): { u: number; 
   if (far <= 0) return null;
   const offset = sub(add(eye, scale(ray, far)), r.center);
   return { u: dot(offset, r.right) / r.width + 0.5, v: 0.5 - dot(offset, r.up) / r.height };
+}
+
+// 译文页覆盖的范围(米)：与取景矩形同中心，页面长边对应矩形长边；短边不足 PAGE_SHORT_MIN 像素时页面向外扩展
+function sheetSpan(r: Rect): { width: number; height: number; pixelsPerMeter: number } {
+  const pixelsPerMeter = PAGE_LONG / Math.max(r.width, r.height);
+  const least = PAGE_SHORT_MIN / pixelsPerMeter;
+  return { width: Math.max(r.width, least), height: Math.max(r.height, least), pixelsPerMeter };
+}
+
+// 译文页的尺寸(CSS 像素)：长边 PAGE_LONG，短边按取景矩形的比例、不小于 PAGE_SHORT_MIN
+export function sheetSize(r: Rect): { width: number; height: number } {
+  const span = sheetSpan(r);
+  return { width: Math.round(span.width * span.pixelsPerMeter), height: Math.round(span.height * span.pixelsPerMeter) };
+}
+
+// 取景矩形上的 (u, v) 在译文页里的位置(CSS 像素，从左上角起)
+export function sheetPoint(r: Rect, u: number, v: number): { x: number; y: number } {
+  const span = sheetSpan(r);
+  return { x: (span.width / 2 + (u - 0.5) * r.width) * span.pixelsPerMeter, y: (span.height / 2 + (v - 0.5) * r.height) * span.pixelsPerMeter };
+}
+
+// 三个轴和位置拼成姿态
+const poseOf = (x: Vec3, y: Vec3, z: Vec3, p: Vec3): Mat34 => [x[0], y[0], z[0], p[0], x[1], y[1], z[1], p[1], x[2], y[2], z[2], p[2]];
+
+// 译文悬浮窗口的位置：pose 为其在站立空间中的姿态，meters 为其宽度(米)
+export interface Placement {
+  pose: Mat34;
+  meters: number;
+}
+
+// 悬浮窗口附着于头显时相对头显的姿态：位于视野正中、正对头显、上边朝向头显上方；
+// 与头显的距离等于译文平面 pose 与取图时头显 head 的距离，使显示大小一致
+export const inView = (head: Mat34, pose: Mat34): Mat34 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -distance(position(head), position(pose))];
+
+// 译文平面。从 eye(截图那只眼的位置)看过去和译文页在取景矩形上时重合；
+// 矩形中心与眼睛的距离小于 RESULT_METERS 时以眼睛为中心等比放大，使中心位于该距离处。
+// 眼睛在矩形所在的平面上或平面的背面时为 null(从这只眼看不到矩形的正面)
+export function resultQuad(r: Rect, eye: Vec3): Placement | null {
+  const toCenter = sub(r.center, eye);
+  if (-dot(toCenter, r.normal) <= UNIT_EPSILON) return null;
+  const k = Math.max(1, RESULT_METERS / length(toCenter));
+  const center = add(eye, scale(toCenter, k));
+  return { pose: poseOf(r.right, r.up, r.normal, center), meters: k * sheetSpan(r).width };
+}
+
+// 四个角标的姿态，按左上、右上、右下、左下：角标的图像是画在左上角的折角，依次绕法线顺时针转 0°、90°、180°、270°，
+// 折角的顶点落在矩形的角上、两条边沿着矩形的边
+export function cornerPoses(r: Rect): [Mat34, Mat34, Mat34, Mat34] {
+  const back = (v: Vec3): Vec3 => scale(v, -1);
+  const half = MARK_METERS / 2;
+  // 角标的 X、Y 轴；角标中心自矩形角点向内偏移半个边长
+  const corner = (u: number, v: number, x: Vec3, y: Vec3): Mat34 => (
+    poseOf(x, y, r.normal, add(rectPoint(r, u, v), add(scale(x, half), scale(y, -half))))
+  );
+  return [corner(0, 0, r.right, r.up), corner(1, 0, back(r.up), r.right), corner(1, 1, back(r.right), back(r.up)), corner(0, 1, r.up, back(r.right))];
 }

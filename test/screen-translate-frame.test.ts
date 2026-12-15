@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cropBox, frameRect, rectPoint, toPixel, toRect, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
-import { applyPoint, cross, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import {
+  cornerPoses, cropBox, frameRect, inView, MARK_METERS, PAGE_LONG, PAGE_SHORT_MIN, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
+  type EyeView, type Rect,
+} from '../components/screen-translate/src/frame.ts';
+import { applyPoint, axis, cross, distance, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
 import type { EyeFrustum } from '../components/_shared/openvr/eye.ts';
 import { at, HEAD, LEFT, near, RIGHT } from './screen-translate-helpers.ts';
 
@@ -21,6 +24,20 @@ function rect(head: Mat34 | null, left: Mat34 | null, right: Mat34 | null): Rect
   assert.ok(r);
   return r;
 }
+
+function quad(r: Rect, eye: Vec3): { pose: Mat34; meters: number } {
+  const q = resultQuad(r, eye);
+  assert.ok(q);
+  return q;
+}
+
+test('跟随头显：无论取景框位于视野哪一侧，译文均位于视野正中、正对头显，与头显的距离和译文平面的一样', () => {
+  const head = yawed(25, [0.4, 1.7, -0.2]);
+  for (const p of [[0.1, 1.5, -1.6], [-0.9, 0.8, -1], [0.4, 1.7, -1.7]] as const) {
+    const relative = inView(head, yawed(10, [...p]));
+    near(relative, at(0, 0, -distance([...p], position(head))));
+  }
+});
 
 // ---------- 取景矩形 ----------
 
@@ -147,4 +164,96 @@ test('像素到矩形：视线和平面平行、平面在眼睛后面时没有',
   assert.equal(toRect(VIEW, { ...FACING, center: [0, 0, 0.5] }, 1200, 550), null);
   const edge: Rect = { center: [0.2, 0, -0.5], right: [0, 0, -1], up: [0, 1, 0], normal: [1, 0, 0], width: 0.4, height: 0.2 };
   assert.equal(toRect(VIEW, edge, 1200, 550), null);
+});
+
+// ---------- 译文平面、角标、译文页 ----------
+
+test('译文平面：矩形中心距眼睛不小于 1.5 米时与取景矩形相同', () => {
+  const far: Rect = { ...FACING, center: [0.1, 0.2, -1.5] };
+  for (const r of [far, { ...far, center: [0, 0, -2.5] as Vec3 }]) {
+    const q = quad(r, [0, 0, 0]);
+    near(position(q.pose), r.center);
+    near([...axis(q.pose, 0), ...axis(q.pose, 1), ...axis(q.pose, 2)], [...r.right, ...r.up, ...r.normal]);
+    near([q.meters], [r.width]);
+  }
+  assert.equal(RESULT_METERS, 1.5);
+});
+
+test('译文平面：更近时以眼睛为中心等比放大，中心推到 1.5 米，眼里看到的方向不变、宽度按比例放大', () => {
+  const eye: Vec3 = [0.03, 0, 0];
+  const r: Rect = { ...FACING, center: [0.1, 0.05, -0.5] };
+  const q = quad(r, eye);
+  const k = 1.5 / distance(eye, r.center);
+  near([distance(eye, position(q.pose))], [1.5]);
+  near([q.meters], [0.4 * k]);
+  const view: EyeView = { ...VIEW, pose: at(...eye) };
+  // 推远以后的四个角在这只眼的图像里还在原来的像素上
+  const pushed: Rect = { ...r, center: position(q.pose), width: q.meters, height: r.height * k };
+  for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+    near(Object.values(toPixel(view, rectPoint(pushed, u, v)) ?? {}), Object.values(toPixel(view, rectPoint(r, u, v)) ?? {}), 1e-6);
+  }
+  // 正对着眼睛、中心在 0.5 米处：放大 3 倍
+  near([quad(FACING, [0, 0, 0]).meters], [1.2]);
+});
+
+test('译文平面：两只手前后错开、平面斜对着眼睛时中心也只推到 1.5 米', () => {
+  // 平面离头显的垂直距离只有十几厘米，中心离头显半米多
+  const r = rect(HEAD, at(-0.05, 1.55, -0.15), at(0.25, 1.7, -0.8));
+  const eye = position(HEAD);
+  assert.ok(dot(sub(eye, r.center), r.normal) < 0.2);
+  const q = quad(r, eye);
+  near([distance(eye, position(q.pose))], [1.5]);
+  near([q.meters], [r.width * 1.5 / distance(eye, r.center)]);
+  // 若按垂直距离推算，放大倍数约为十倍
+  assert.ok(q.meters < r.width * 4);
+});
+
+test('译文平面：眼睛在矩形所在的平面上或平面的背面时没有', () => {
+  assert.equal(resultQuad(FACING, [0, 0, -0.5]), null);
+  assert.equal(resultQuad(FACING, [0.3, 0.1, -0.5]), null);
+  assert.equal(resultQuad(FACING, [0, 0, -0.6]), null);
+  assert.ok(resultQuad(FACING, [0, 0, -0.49]));
+});
+
+test('角标：四个都在矩形的平面上、朝着同一面，折角的顶点落在矩形的四个角上，依次顺时针转 90°', () => {
+  const r = rect(HEAD, at(-0.2, 1.45, -0.35), at(0.15, 1.7, -0.5));
+  const poses = cornerPoses(r);
+  const corners = [rectPoint(r, 0, 0), rectPoint(r, 1, 0), rectPoint(r, 1, 1), rectPoint(r, 0, 1)];
+  const half = MARK_METERS / 2;
+  poses.forEach((pose, i) => {
+    near(axis(pose, 2), r.normal);
+    // 图像的左上角：角标自己的坐标系里 (-半边长, +半边长)
+    near(applyPoint(pose, [-half, half, 0]), corners[i] ?? []);
+    // 角标整个在矩形里面
+    assert.ok(distance(position(pose), r.center) < distance(corners[i] ?? r.center, r.center));
+  });
+  near(axis(poses[0], 0), r.right);
+  near(axis(poses[1], 0), r.up.map(v => -v));
+  near(axis(poses[2], 0), r.right.map(v => -v));
+  near(axis(poses[3], 0), r.up);
+});
+
+test('译文页：长边 1280，短边按比例、不小于 160', () => {
+  assert.deepEqual([PAGE_LONG, PAGE_SHORT_MIN], [1280, 160]);
+  assert.deepEqual(sheetSize({ ...FACING, width: 0.4, height: 0.2 }), { width: 1280, height: 640 });
+  assert.deepEqual(sheetSize({ ...FACING, width: 0.2, height: 0.4 }), { width: 640, height: 1280 });
+  assert.deepEqual(sheetSize({ ...FACING, width: 0.3, height: 0.3 }), { width: 1280, height: 1280 });
+  assert.deepEqual(sheetSize({ ...FACING, width: 0.8, height: 0.05 }), { width: 1280, height: 160 });
+  assert.deepEqual(sheetSize({ ...FACING, width: 0.04, height: 0.8 }), { width: 160, height: 1280 });
+});
+
+test('译文页：矩形上的位置换成页面的像素；短边被垫宽时矩形在页面正中，悬浮窗口照页面的宽度', () => {
+  const plain: Rect = { ...FACING, width: 0.4, height: 0.2 };
+  near(Object.values(sheetPoint(plain, 0, 0)), [0, 0]);
+  near(Object.values(sheetPoint(plain, 1, 1)), [1280, 640]);
+  near(Object.values(sheetPoint(plain, 0.25, 0.5)), [320, 320]);
+  // 宽 0.8 米、高 0.05 米：按比例只有 80 像素高，页面垫到 160
+  const flat: Rect = { ...FACING, center: [0, 0, -2], width: 0.8, height: 0.05 };
+  near(Object.values(sheetPoint(flat, 0, 0)), [0, 40]);
+  near(Object.values(sheetPoint(flat, 1, 1)), [1280, 120]);
+  near([quad(flat, [0, 0, 0]).meters], [0.8]);
+  // 宽 0.05 米、高 0.8 米：页面宽 160 像素，是 0.1 米
+  const tall: Rect = { ...flat, width: 0.05, height: 0.8 };
+  near(Object.values(sheetPoint(tall, 0, 0)), [40, 0]);
+  near([quad(tall, [0, 0, 0]).meters], [0.1]);
 });
