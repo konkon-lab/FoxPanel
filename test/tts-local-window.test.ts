@@ -1,4 +1,4 @@
-// 本地的合成服务的主窗口部分：连接总线以接收状态、发送操作；提示里引用的设置项的名字和它自己的写法一样；字节数的写法。
+// 本地的合成服务的主窗口部分：连接总线以接收状态、发送操作；提示里引用的设置项和按钮的名字和它们自己的写法一样；字节数的写法。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -43,7 +43,7 @@ test('主窗口部分：连接总线时请求当前状态，收到的状态校�
   assert.deepEqual(sent.at(-1), [MODELS, { action: 'cancel' }]);
 });
 
-test('文案：显存不够时提到的设置项和界面上的名字一样', () => {
+test('文案：显存不够时提到的设置项、设计音色前要下载的模型，和界面上的名字一样', () => {
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts-local', 'component.json'), 'utf8')));
   if (!r.ok) assert.fail(r.errors.join('；'));
   const size = r.manifest.settings.find(d => d.key === 'size');
@@ -52,6 +52,7 @@ test('文案：显存不够时提到的设置项和界面上的名字一样', ()
   for (const lang of LOCALES) {
     const texts = own[lang];
     assert.ok(texts['tl.lowMemorySmall'].includes(small[lang] ?? '没有'), `${lang} ${texts['tl.lowMemorySmall']}`);
+    assert.ok(texts['tl.needDesign'].toLowerCase().includes(texts['tl.design'].toLowerCase()), `${lang} ${texts['tl.needDesign']}`);
   }
 });
 
