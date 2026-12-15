@@ -1,6 +1,6 @@
 # 组件进程
 
-组件的主进程代码(清单的 `main` 入口)跑在组件进程里。这篇讲组件进程怎么分、怎么加载和重载组件、崩溃后怎么办，和核心之间传哪些消息，以及核心替组件做的几件事：推应用信息，在提供方和使用方之间转远程服务的状态和调用，替显示方开面板页面、把页面的帧交给它。组件能用的接口见 [SDK](sdk.md)。
+组件的主进程代码(清单的 `main` 入口)跑在组件进程里。这篇讲组件进程怎么分、怎么加载和重载组件、崩溃后怎么办，和核心之间传哪些消息，以及核心替组件做的几件事：推应用信息，在提供方和使用方之间转远程服务的状态和调用，替显示方开面板页面、替主进程组件开它自己的画布页面，把页面的帧交给开它的组件。组件能用的接口见 [SDK](sdk.md)。
 
 ## 源码
 
@@ -15,7 +15,7 @@
 | `src/shared/component-services.ts` | 各运行环境共用的总线、组件数据接口和 `ctx.relay` 的外形(`relayOver`) |
 | `src/main/relay.ts` | `ServiceRelay`：远程服务的通道 |
 | `src/main/app.ts` | `AppBridge`：应用信息和主进程组件的通用请求 |
-| `src/main/panels.ts` | `PanelPages`：面板页面(按面板 id 持有页面、交帧、保留期) |
+| `src/main/panels.ts` | `PanelPages`：面板页面和画布页面(按页面 id 持有页面、交帧、保留期) |
 | `src/main/panel-window.ts` | 面板窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32) |
 | `src/main/title-bar.ts` | 不取得焦点的面板窗口的标题栏：按住标题挪窗口、按关闭按钮关窗口 |
 
@@ -132,7 +132,7 @@
 | `logs` | 运行日志的行；进程启动时把内存里已有的行发一遍 |
 | `rvState`、`rvList`、`rvActive`、`rvInvoke` | 订阅了的远程服务的状态和生效的提供方、订阅了全部提供方的远程服务的名单、本进程里一个登记生效没有、交给本进程里提供方的一次调用，见「远程服务」 |
 | `pnList` | 新的面板目录 |
-| `pnFrame`、`pnDrop`、`pnSize`、`pnState` | 面板页面的一帧、核心放掉了的一帧、纹理大小、页面的状态，都带 `component`(本进程里开这一页的组件)和 `id`(面板 id)，见「面板页面」 |
+| `pnFrame`、`pnDrop`、`pnSize`、`pnState` | 面板页面、画布页面的一帧、核心放掉了的一帧、纹理大小、页面的状态，都带 `component`(本进程里开这一页的组件)和 `id`(页面 id：面板 id，或画布页面的「组件 id/入口路径」)，见「面板页面」「画布页面」 |
 
 组件进程 → 核心(`FromProcess`)：
 
@@ -145,7 +145,8 @@
 | `status` | 组件上报的状态栏项，`null` = 去掉 |
 | `setOn`、`clipRead`、`clipWrite` | 组件要核心做的事(`AppRequest`)，见「应用信息和通用请求」 |
 | `rvServe`、`rvClose`、`rvState`、`rvUse`、`rvEvery`、`rvCall`、`rvResult` | 远程服务(`RelayRequest`)，见「远程服务」 |
-| `pnOpen`、`pnClose`、`pnRelease`、`pnInput`、`pnPaint`、`pnFps` | 显示方对面板页面的操作(`PanelRequest`)，都带 `component`(发消息的组件)和 `id`(面板 id)，见「面板页面」 |
+| `pnOpen`、`pnClose`、`pnRelease`、`pnInput`、`pnPaint`、`pnFps` | 显示方对面板页面的操作(`PanelRequest`)，都带 `component`(发消息的组件)和 `id`(面板 id)，见「面板页面」；后五条画布页面也用，`id` 是画布页面的 id |
+| `pnCanvas`、`pnResize` | 开本组件自己的画布页面、改它的宽高(也是 `PanelRequest`)，见「画布页面」 |
 
 ## 应用信息和通用请求
 
@@ -273,4 +274,45 @@
 
 显示方的进程里可以开着好几块面板的页面；哪些面板开页面、什么时候停画和关掉由显示方按自己的布局定(预装的 SteamVR 组件见 [SteamVR 悬浮面板](steamvr.md#面板表照布局对一遍))。
 
-组件进程一侧(`src/component-host/main.ts`)：页面按「开它的组件、面板 id」记，核心发来的四种消息按这两项找到把手。显示方等着时(把手的 `active` 为假)不开页面，所以平时不会被拒绝。同一个进程里两个组件开同一块面板各记各的：不是生效显示方的那个得到 `failed`，它关掉自己的把手不影响另一个组件的页面。
+组件进程一侧(`src/component-host/main.ts`)：页面按「开它的组件、页面 id」记，核心发来的四种消息按这两项找到把手。显示方等着时(把手的 `active` 为假)不开页面，所以平时不会被拒绝。同一个进程里两个组件开同一块面板各记各的：不是生效显示方的那个得到 `failed`，它关掉自己的把手不影响另一个组件的页面。
+
+## 画布页面
+
+画布页面是主进程组件自己开的离屏页面，也由 `PanelPages` 持有，交帧、压帧、停画、保留期、尺寸对齐走的是面板页面的同一套代码。和面板页面不同的地方：
+
+| | 面板页面 | 画布页面 |
+|---|---|---|
+| 页面 id | 面板 id | 「组件 id/入口路径」(`canvasId`；组件 id 里没有「/」，和面板 id 不会相同) |
+| 谁能开 | 生效的显示方 | 开它的组件自己(要在发消息的进程里、在用、有 `main` 入口) |
+| 加载什么 | 这块面板的根组件、部件和它们用到的服务组件 | 开它的组件包里的一个入口，别的组件不进这一页 |
+| 宽高、纹理倍数、帧率 | 清单的 `panel` 字段 | 开的时候给(`CanvasShape`) |
+| 谁改宽高 | 页面自己(`ctx.panel.resize`) | 开它的组件(`pnResize`) |
+| 显示方式 | 离屏或普通窗口 | 只有离屏，不出声 |
+| 地址 | `fox://<面板 id>.panel/panel.html` | `fox://<组件 id>.canvas/canvas.html` |
+| 上限 | 12 页(`PANEL_PAGES_MAX`) | 一个组件 2 页(`CANVAS_PER_OWNER`)，全部组件 8 页(`CANVAS_PAGES_MAX`)，保留期里的也算 |
+
+入口不写在清单里：`ctx.canvas.open(entry, options)` 时给包里的相对路径，核心在开的时候查文件在不在包里(`ComponentStore.canvasPlan`)。
+
+组件 → 核心：
+
+| 消息 | 组件调的 | 核心做什么 |
+|---|---|---|
+| `pnCanvas { entry, width, height, scale, fps }` | `ctx.canvas.open(entry, options)` | 开这个组件的这个入口的页面，把发起的组件记成收帧方，见下面「开页面」 |
+| `pnResize { width, height }` | 把手的 `resize(width, height)` | 宽高合格(要求同开的时候)时窗口改大小、给收帧方发 `pnSize`；不合格时不改，记一行警告。面板页面不认这条消息 |
+
+`pnClose`、`pnRelease`、`pnInput`、`pnPaint`、`pnFps` 和面板页面的一样(`pnFps` 夹在 1 和开的时候给的帧率上限之间)，核心发给组件的 `pnFrame`、`pnDrop`、`pnSize`、`pnState` 也一样。
+
+**开页面**(`openCanvas`)：
+
+- 入口路径要是包内的相对路径、而且是唯一的写法(各段用「/」分开，没有「.」段，没有反斜杠：`isCanvasEntry`)，宽高是 64–4096 的整数，纹理倍数是面板清单能写的那几个，帧率是 1–60 的整数，纹理像素(宽 × 高 × 倍数²)不超过 4 194 304(`canvasShape`)；有一项不合格回 `failed`(`bad request`)。
+- 发起的组件不在发消息的进程里回 `failed`(`not in this process`)并记一行警告；组件没在用、没有 `main` 入口、包里没有这个文件回 `failed`(`no such entry`)；页面数到了上限回 `failed`(`too many pages`)并记一行警告；窗口建不出来回 `failed`(`cannot open the page`)。
+- 没有这一页时建离屏窗口，登记成这个组件的画布页面(这一页能用的组件 id 只有它，够得着的远程服务是它清单 `requires`、`uses` 里的)，然后加载 `fox://<组件 id>.canvas/canvas.html`。
+- 页面已经在、纹理倍数相同(在保留期里的也是)：接过来，宽高、帧率、计划照这一次的，大小和状态告诉收帧方一次。倍数不同、页面出过错：销毁重建。
+
+**页面的寿命**：
+
+- 保留期和面板页面一样：组件卸载、它的进程退出时页面停画，保留 120 秒，期间同一个组件再开同一个入口接回原页面。把手的 `close()` 是销毁。
+- 组件变了(`sync`)：开它的组件不在用了、包里没有这个入口了，页面销毁，收帧方得到 `gone`(`removed`)；计划变了(组件的设置、入口文件的修改时间)只重载这一页。
+- 页面加载失败、页面的进程退出：状态变 `failed`，原因记在开它的组件上(组件页显示)。
+
+这一页发的 IPC 按画布页面这一类查(`src/main/senders.ts`、`src/main/ipc.ts`)：组件数据、日志只能用开它的组件的 id，总线只能收发「组件 id/…」的频道和收核心的通知，远程服务只能用清单里写了的名字，调用者是 `{ component: 组件 id, where: 'canvas' }`；面板页面才有的通道(`setDark`、`hide`、`resize`)它用不了。页面宿主见 [面板页面](panel-page.md#画布页面)。

@@ -101,22 +101,25 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 ├─ yarn 进程(utilityProcess，dist/yarn-host.cjs)：从 npm 装、卸组件时才有
 ├─ 主窗口          fox://host/window/index.html
 ├─ 面板页面        fox://<面板 id>.panel/panel.html(每块开着的面板一页；离屏窗口)
+├─ 画布页面        fox://<组件 id>.canvas/canvas.html(主进程组件自己开的离屏窗口，一个入口一页)
 └─ 媒体页面        fox://host/media.html(隐藏窗口)
 ```
 
 | | 是什么 | 宿主代码 | 细节 |
 |---|---|---|---|
 | 主进程 | 装配各部分、注册 IPC、开窗口、起组件进程 | `src/main/main.ts` | 本篇 |
-| 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/main.ts`，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
+| 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.canvas`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/main.ts`，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
 | 面板页面 | 一块面板的根组件、插槽里的部件、弹层；VR 里看到的每块面板各是这样一页 | `src/panel/main.ts`，核心一侧 `src/main/panels.ts`、`panel-window.ts` | [面板页面](panel-page.md) |
+| 画布页面 | 主进程组件用 `ctx.canvas` 开的离屏页面：只跑这个组件包里的一个入口，画出的帧只交给它；面板目录里没有它 | `src/panel/canvas.ts`，核心一侧和面板页面同一份 | [面板页面](panel-page.md#画布页面)、[组件进程](component-process.md#画布页面) |
 | 媒体页面 | 组件的 `media` 入口：播放音频、打开麦克风或摄像头；没有插槽 | `src/panel/media.ts` | [面板页面](panel-page.md#媒体页面)、[语音合成、语音输入、翻译](voice.md) |
 | 主窗口 | 无边框窗口；宿主只做主题、加载组件、跳转和文案表，外壳和各页都是组件 | `src/renderer/` | [主窗口](main-window.md) |
 
 - 面板页面不由核心主动打开：生效的显示方经 `ctx.panels.open` 让核心开，没有显示方时一页都不开。未打包的程序带环境变量 `FOXPANEL_PANELS=1` 启动时加载开发用的显示方(`dev/display-desktop/`，只给开发和自动检查用；判断在 `src/main/dev.ts`)，它对 `panels` 直接生效、不看选用记录(SteamVR 组件这时等着)，把每块显示着的面板开成一个普通窗口，见 [写一个组件](develop.md#不用-steamvr-调试面板)。
+- 画布页面由开它的组件经 `ctx.canvas.open` 让核心开，只有这个组件所在的进程开得了；一个组件最多 2 页，全部组件最多 8 页。
 - 媒体页面在有组件要它时才开，没有时关掉。
 - 输入法的 rime 引擎在输入法组件进程里的工作线程，见 [输入法](input-method.md)。
-- 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面和媒体页面用窄的那一份 `src/preload/page.ts`(接口 `PageApi`，只有取计划和外观、换深色、收起自己、组件数据、总线、写日志、远程服务)。两份接口和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
-- 能调哪些由主进程决定：每个窗口建好、加载地址之前登记成主窗口、媒体页面或面板页面(`src/main/senders.ts`)，页面发来的 IPC 都经 `src/main/ipc.ts` 注册，每个通道哪几种页面能调写在它的 `POLICY` 里，见「安全边界」。
+- 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面、画布页面和媒体页面用窄的那一份 `src/preload/page.ts`(接口 `PageApi`，只有取计划和外观、换深色、收起自己、组件数据、总线、写日志、远程服务)。两份接口和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
+- 能调哪些由主进程决定：每个窗口建好、加载地址之前登记成主窗口、媒体页面、面板页面或画布页面(`src/main/senders.ts`)，页面发来的 IPC 都经 `src/main/ipc.ts` 注册，每个通道哪几种页面能调写在它的 `POLICY` 里，见「安全边界」。
 - 主进程和组件进程之间用 `parentPort` 传消息，格式在 `src/shared/host-protocol.ts`。
 
 ### 主进程的启动和退出
@@ -136,13 +139,13 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 ### fox:// 协议和共享库
 
-页面和页面组件都从 `fox://` 加载(`src/main/components/protocol.ts`)：`fox://host/<路径>` 和 `fox://<面板 id>.panel/<路径>` 都是 `dist/host/` 下的宿主页面和共享库(每块面板用自己的主机名，各是一个源)，`fox://component/<id>/<路径>` 是组件文件夹里的文件，规则见 [组件管理](component-manager.md#fox-协议)。
+页面和页面组件都从 `fox://` 加载(`src/main/components/protocol.ts`)：`fox://host/<路径>`、`fox://<面板 id>.panel/<路径>` 和 `fox://<组件 id>.canvas/<路径>` 都是 `dist/host/` 下的宿主页面和共享库(每块面板、每个开画布页面的组件用自己的主机名，各是一个源)，`fox://component/<id>/<路径>` 是组件文件夹里的文件，规则见 [组件管理](component-manager.md#fox-协议)。
 
 宿主和组件用同一份库：页面的 import map 把模块名指到 `dist/host/lib/` 下的文件，组件打包时不把它们打进去(`src/shared/libs.ts`)。
 
 | 运行环境 | 共享的模块 |
 |---|---|
-| 面板页面、媒体页面 | `vue`、`cordis` |
+| 面板页面、画布页面、媒体页面 | `vue`、`cordis` |
 | 主窗口 | `vue`、`naive-ui`、`@lucide/vue`、`cordis`、`@konkon-lab/foxpanel-window` |
 | 组件进程 | `cordis`、`koffi`(模块解析钩子指到程序自带的那份) |
 
@@ -226,16 +229,17 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 ## 安全边界
 
 - **密钥**：清单里 `role: "secret"` 的设置用系统凭据(Electron safeStorage)加密后存 `secrets.json`，不进 `config.json`；主窗口只拿到前 4 位和后 2 位的预览，看明文要过 Windows 安全验证；明文只在主进程解密后交给主进程组件(`src/main/components/secrets.ts`)：声明它的那个组件，和它写了 `expose` 时清单 `requires` 了那个组件所提供服务的组件。
-- **页面的身份**：主窗口、媒体页面、面板页面(离屏的和普通窗口里的)在窗口建好、加载地址之前登记是哪一种，面板页面记着它是哪块面板，媒体页面和面板页面还记着这一页加载的组件 id 和这些组件够得着的远程服务名，计划变了跟着换；窗口销毁时注销(`src/main/senders.ts` 的 `Senders`、`adopt`)。下面的 IPC、权限、组件 id、总线频道、远程服务的限制都按它判断，没登记的窗口什么都调不了。
-- **窄 preload**：面板页面和媒体页面的 `window.fox` 上只有 `PageApi` 的接口，组件管理、应用设置、更新、目录、市场、窗口控制的接口这两种页面上根本没有(`src/preload/page.ts`)。
-- **每块面板一个源**：面板页面的主机名是 `<面板 id>.panel`，各块面板和主窗口的 localStorage、IndexedDB 互不相通。页面的地址只能是核心拼的宿主页，组件不能给地址。
-- **IPC**：每个通道只处理名单里那几种页面、并且是页面主框架发来的消息(`src/main/ipc.ts` 的 `POLICY`，按 `IPC` 和 `PAGE_IPC` 的键列全)。组件管理、应用设置和界面语言、更新、窗口控制、目录浏览、市场、打开外部链接、读日志只有主窗口能调；取计划和外观、登记总线频道、远程服务的订阅和调用只有媒体页面和面板页面能调；换深色、请显示方收起自己只有面板页面能调；发总线消息、组件数据、写日志三种页面都能调。不处理时 `invoke` 的调用方得到错误、`send` 的消息丢掉，运行日志里记一行警告 `ipc <通道> refused: …`(同一个通道的同一个原因 10 秒一行)。
-- **组件 id 和总线频道**：媒体页面和面板页面读写组件数据、写日志时只能用这一页加载的组件 id；发总线消息的频道、登记收的频道都必须以这一页加载的某个组件 id 加 `/` 开头(登记另外放行核心的 `core/` 频道)；主窗口不限(`ownsComponent`、`ownsChannel`、`hearsChannel`)。页面发的总线消息里频道名不合格的、`core/` 的、太大的、带普通数据以外的值的不转发(`src/main/page-bus.ts`)；这几种拒绝各自 10 秒记一行警告，警告的多少不随页面给的频道名变。
-- **远程服务**：媒体页面和面板页面只能订阅、调用这一页的组件在清单 `requires`、`uses` 里写了的名字(`usesRemote`)；一个组件的清单写了某个名字，它所在的那一页的组件就都够得着。提供方要是清单 `provides` 里有这个名字、在用、并且就在发消息的那个进程里的组件。每次调用带着核心填的调用者：主进程组件发的是核对过的组件 id，面板页面发的是面板 id，媒体页面发的只有页面的种类。方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的；参数只收普通数据(普通对象、数组、基本类型、二进制缓冲)，存成 JSON 不超过 64 KB；不合格的不转给提供方，记一行警告(同一个调用方同一个原因 10 秒一行)。订阅全部提供方、指定提供方的调用只有组件进程能发。提供方要不要收页面发来的调用由它自己按调用者定：发送目标、语音输入、翻译和合成服务、识别服务、翻译服务这六个接口的提供方只收主进程组件发的。核心替主进程组件开关组件时只认提供了它清单 `requires`、`uses` 里写的服务的组件，并且只动那一个组件的开关(主窗口里打开组件时连带打开依赖的规则不用在这条路上)。
+- **页面的身份**：主窗口、媒体页面、面板页面(离屏的和普通窗口里的)、画布页面在窗口建好、加载地址之前登记是哪一种，面板页面记着它是哪块面板，画布页面记着它是哪个组件开的(这一页加载的组件只有它)，媒体页面、面板页面和画布页面还记着这一页加载的组件 id 和这些组件够得着的远程服务名，计划变了跟着换；窗口销毁时注销(`src/main/senders.ts` 的 `Senders`、`adopt`)。下面的 IPC、权限、组件 id、总线频道、远程服务的限制都按它判断，没登记的窗口什么都调不了。
+- **窄 preload**：面板页面、画布页面和媒体页面的 `window.fox` 上只有 `PageApi` 的接口，组件管理、应用设置、更新、目录、市场、窗口控制的接口这三种页面上根本没有(`src/preload/page.ts`)。
+- **每块面板一个源**：面板页面的主机名是 `<面板 id>.panel`，画布页面的是 `<组件 id>.canvas`，各块面板、各组件的画布页面和主窗口的 localStorage、IndexedDB 互不相通。页面的地址只能是核心拼的宿主页，组件不能给地址(画布页面的组件给的是包里入口文件的相对路径，由宿主页加载)。
+- **IPC**：每个通道只处理名单里那几种页面、并且是页面主框架发来的消息(`src/main/ipc.ts` 的 `POLICY`，按 `IPC` 和 `PAGE_IPC` 的键列全)。组件管理、应用设置和界面语言、更新、窗口控制、目录浏览、市场、打开外部链接、读日志只有主窗口能调；取计划和外观、登记总线频道、远程服务的订阅和调用只有媒体页面、面板页面和画布页面能调；换深色、请显示方收起自己、改自己的宽高只有面板页面能调；发总线消息、组件数据、写日志四种页面都能调。不处理时 `invoke` 的调用方得到错误、`send` 的消息丢掉，运行日志里记一行警告 `ipc <通道> refused: …`(同一个通道的同一个原因 10 秒一行)。
+- **组件 id 和总线频道**：媒体页面、面板页面和画布页面读写组件数据、写日志时只能用这一页加载的组件 id；发总线消息的频道、登记收的频道都必须以这一页加载的某个组件 id 加 `/` 开头(登记另外放行核心的 `core/` 频道)；主窗口不限(`ownsComponent`、`ownsChannel`、`hearsChannel`)。页面发的总线消息里频道名不合格的、`core/` 的、太大的、带普通数据以外的值的不转发(`src/main/page-bus.ts`)；这几种拒绝各自 10 秒记一行警告，警告的多少不随页面给的频道名变。
+- **远程服务**：媒体页面、面板页面和画布页面只能订阅、调用这一页的组件在清单 `requires`、`uses` 里写了的名字(`usesRemote`)；一个组件的清单写了某个名字，它所在的那一页的组件就都够得着。提供方要是清单 `provides` 里有这个名字、在用、并且就在发消息的那个进程里的组件。每次调用带着核心填的调用者：主进程组件发的是核对过的组件 id，面板页面发的是面板 id，画布页面发的是开它的组件 id，媒体页面发的只有页面的种类。方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的；参数只收普通数据(普通对象、数组、基本类型、二进制缓冲)，存成 JSON 不超过 64 KB；不合格的不转给提供方，记一行警告(同一个调用方同一个原因 10 秒一行)。订阅全部提供方、指定提供方的调用只有组件进程能发。提供方要不要收页面发来的调用由它自己按调用者定：发送目标、语音输入、翻译和合成服务、识别服务、翻译服务这六个接口的提供方只收主进程组件发的。核心替主进程组件开关组件时只认提供了它清单 `requires`、`uses` 里写的服务的组件，并且只动那一个组件的开关(主窗口里打开组件时连带打开依赖的规则不用在这条路上)。
 - **权限**：按白名单给，默认拒绝(`limitPermissions`)。`media` 中的麦克风(`audio`)和摄像头(`video`)分别授权：两者都只允许媒体页面采集，媒体页面和主窗口可以查询设备信息；主窗口不能打开麦克风或摄像头。采集请求的 `mediaTypes` 中每一种都要获准，同时申请音频和视频时也逐项检查；查询按 `mediaType` 判定，媒体类型缺失、为空或不认识时拒绝。剪贴板、HID、串口、USB、蓝牙等其余权限都不给。
 - **面板页面只有显示方能开**：`ctx.panels.open` 只认当前生效的显示方、并且它就在发消息的那个进程里；开了之后对这一页的操作(收帧、还帧、指点、停画、关掉)只认开它的那个组件。同时存在的面板页面最多 12 个。
+- **画布页面只有开它的组件能开**：`ctx.canvas.open` 只认发消息的那个进程里在用的、有 `main` 入口的组件，开的是它自己包里的文件(入口路径是包内的相对路径、只有一种写法)；宽高、纹理倍数、帧率不合格的不开；一个组件最多 2 页，全部组件最多 8 页。开了之后对这一页的操作只认开它的那个组件。
 - **页面限制**：全部窗口里的页面都不能导航到别的地址(重新加载当前地址可以)、不能被重定向、页面里的子框架不能加载任何地址、不能开新窗口、不能嵌 webview、选不到蓝牙设备、WebRTC 不发 UDP 包(`lockDown`)；页面发起的下载一律取消。
-- **面板页面和媒体页面的联网**：内容安全策略只放行页面自己和 `fox:`，没有外站，页面里 `fetch`、WebSocket、图片、脚本都取不了外面的地址；不能嵌框架、不能开 worker、不能嵌插件。组件文件的响应另带一条内容安全策略(只能取 `fox:`、不能嵌框架)，被当成文档或 worker 加载时也联不了网。要联网的事放在组件的 `main` 部分。WebRTC 是这条线上没堵死的一处：UDP(含 STUN)已经关掉，经 TCP 连 TURN 服务器和它带出的域名查询拦不住。
+- **面板页面、画布页面和媒体页面的联网**：内容安全策略只放行页面自己和 `fox:`，没有外站，页面里 `fetch`、WebSocket、图片、脚本都取不了外面的地址；不能嵌框架、不能开 worker、不能嵌插件。组件文件的响应另带一条内容安全策略(只能取 `fox:`、不能嵌框架)，被当成文档或 worker 加载时也联不了网。要联网的事放在组件的 `main` 部分。WebRTC 是这条线上没堵死的一处：UDP(含 STUN)已经关掉，经 TCP 连 TURN 服务器和它带出的域名查询拦不住。
 - **组件文件**：`fox://component/<id>/` 只读得到这个组件文件夹里的文件；清单里的路径不能是绝对路径、不能有 `..`。
 - **组件数据**：按组件 id 分文件，每个组件最多 1 MB；卸载时连同它的设置、它自己的密钥一起删掉(上限在 `src/main/components/storage.ts`，卸载时的清理在 `src/main/components/manager.ts`)。
 - **数据文件夹**：目录浏览、新建文件夹、打开文件夹的路径都限制在数据文件夹里(`src/main/datadir.ts`)；打开组件文件夹只认登记过的。
@@ -245,7 +249,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 - **崩溃转储**只存在数据文件夹的 `Crashpad/`，不上传。
 - **在线记录**由预装组件 `yanuo.telemetry` 发，核心里没有上报的代码；一条记录里有什么、怎么关见 [在线统计](telemetry.md)。
 
-其中面板页面和媒体页面的 `window.fox` 上有哪些接口、各块面板的源、面板页面读写别的组件的数据、调组件管理的 IPC(卸载组件)、经键盘操作开关不是发送目标的组件、往别的频道发总线消息、登记别的组件的频道、用组件没声明的远程服务、键盘面板的页面直接调发送目标、语音输入、翻译、开麦克风、联网和嵌自己组件包里的网页，主窗口用远程服务，以及面板页面和主窗口跳到外站、开新窗口，由 `npm run smoke -- --boundary` 在跑起来的程序里检查(见 [打包和更新](release.md#冒烟检查))；页面的身份、IPC、组件 id 和总线频道、权限、页面限制各条的单元测试在 `test/senders.test.ts`、`test/ipc.test.ts`、`test/page-bus.test.ts`，面板页面的在 `test/panels.test.ts`、`test/panel-window.test.ts`，`fox://` 的在 `test/fox-url.test.ts`，远程服务的在 `test/relay.test.ts`，核心的源码不带键盘约定的在 `test/core-neutral.test.ts`。
+其中面板页面和媒体页面的 `window.fox` 上有哪些接口、各块面板的源、面板页面读写别的组件的数据、调组件管理的 IPC(卸载组件)、经键盘操作开关不是发送目标的组件、往别的频道发总线消息、登记别的组件的频道、用组件没声明的远程服务、键盘面板的页面直接调发送目标、语音输入、翻译、开麦克风、联网和嵌自己组件包里的网页，主窗口用远程服务，以及面板页面和主窗口跳到外站、开新窗口，由 `npm run smoke -- --boundary` 在跑起来的程序里检查(见 [打包和更新](release.md#冒烟检查))；页面的身份、IPC、组件 id 和总线频道、权限、页面限制各条的单元测试在 `test/senders.test.ts`、`test/ipc.test.ts`、`test/page-bus.test.ts`，面板页面和画布页面的在 `test/panels.test.ts`、`test/panel-window.test.ts`、`test/panelpage-canvas.test.ts`，`fox://` 的在 `test/fox-url.test.ts`，远程服务的在 `test/relay.test.ts`，核心的源码不带键盘约定的在 `test/core-neutral.test.ts`。
 
 ## 数据文件夹
 
@@ -269,14 +273,14 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 src/
 ├─ main/               主进程
 │   ├─ main.ts           入口：装配、IPC、启动和退出
-│   ├─ senders.ts        各窗口是哪种页面的登记表、组件 id 和总线频道的归属、权限白名单、页面限制、会话的限制
+│   ├─ senders.ts        各窗口是哪种页面(主窗口、媒体页面、面板页面、画布页面)的登记表、组件 id 和总线频道的归属、权限白名单、页面限制、会话的限制
 │   ├─ ipc.ts            页面 IPC 的注册和策略表
 │   ├─ window.ts         主窗口(无边框、主题和缩放、关闭处理、托盘)
 │   ├─ relay.ts          远程服务的通道
 │   ├─ payload.ts        远程调用的参数和总线消息的大小
 │   ├─ app.ts            应用信息和主进程组件的通用请求
-│   ├─ panels.ts         面板页面：按面板 id 持有页面、把帧交给显示方、保留期
-│   ├─ panel-window.ts   面板窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32)
+│   ├─ panels.ts         面板页面和画布页面：按页面 id 持有页面、把帧交给开它的组件、保留期
+│   ├─ panel-window.ts   页面窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32)
 │   ├─ title-bar.ts      不取得焦点的面板窗口的标题栏(挪窗口、关窗口)
 │   ├─ page-bus.ts       总线在页面一侧的登记和投递
 │   ├─ pages.ts          媒体页面
@@ -293,14 +297,14 @@ src/
 │                        npm 组件(yarn、market)
 ├─ component-host/     组件进程(入口 main.ts；owned.ts 记组件占用的东西；handles.ts 关掉没有组件收的面板帧的句柄)
 ├─ yarn-host/          跑 yarn 的进程
-├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面和媒体页面(显示状态的通知在 visible.ts)
-├─ panel/              面板页面和媒体页面的宿主
+├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面(显示状态的通知在 visible.ts)
+├─ panel/              面板页面、画布页面和媒体页面的宿主
 ├─ renderer/           主窗口的宿主
 └─ shared/             各处共用的类型、IPC 通道名、清单和 Schema 的校验、进程间消息格式、共享库表
 sdk/                   组件 SDK 的类型(@konkon-lab/foxpanel-sdk)：index.ts，键盘的约定 keyboard.ts，合成服务、识别服务、翻译服务的约定 speech.ts、dictation.ts、translation.ts
 components/            预装组件
 ├─ preinstalled.json     预装列表、默认顺序、默认分组
-├─ <名字>/               component.json，src/page.ts、media.ts、window.ts、main.ts、worker.ts(各入口)
+├─ <名字>/               component.json，src/page.ts、media.ts、panel.ts、canvas.ts、window.ts、main.ts、worker.ts(各入口)
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
 │                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧，
 │                        chosen.ts 跟着选用的那一家登记和撤掉，openvr/ 是 OpenVR C 接口的绑定(函数表、结构体、矩阵运算、连接的公共部分、眼睛的图像)，

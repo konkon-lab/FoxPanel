@@ -5,7 +5,8 @@
 - **页面代码**跑在面板页面里(浏览器环境)，拿到 `PageContext`：面板的根组件(清单的 `panel.page`)铺满这块面板的页面，部件和服务组件的 `page` 跑在用到它们的那块面板的页面里。每块面板一页，各有自己的 Cordis 根上下文。
 - **主进程代码**(`main`)跑在组件进程里(Node，完整权限)，拿到 `MainContext`。主进程组件默认共用一个进程(清单写 `"process": "own"` 的单独一个，写了同一个进程名的共用一个)；某个组件变了只卸载、重新加载它(和依赖它服务的组件)，进程不重启，所以停用时要放掉自己开的原生资源，koffi 的命名类型重新加载时已经在了，先用 `koffi.type(名字)` 取；崩溃后 1 秒自动重启，1 分钟内连崩 3 次停下。细节见 [组件进程](component-process.md)。
 - 清单写了 `media` 入口的组件，那份代码跑在**媒体页面**(隐藏窗口)：能播放音频(`setSinkId` 选设备)、打开麦克风或摄像头，没有插槽和弹层，用 `ctx.bus` 和 `main` 部分通信；要加载的组件或它们的设置变了时整页重载(见 [面板页面](panel-page.md#媒体页面))。
-- 面板页面、媒体页面、主窗口的浏览器权限按白名单给：剪贴板、HID、串口、USB、蓝牙都拒绝，麦克风(`audio`)和摄像头(`video`)分别授权，只有媒体页面能采集(主窗口只能查询设备信息)；不能跳到别的地址、开新窗口、嵌 webview、下载文件。面板页面和媒体页面还不能联网(取不了外面的地址，不能嵌 `iframe`、开 worker)，要联网的事放在 `main` 部分。键盘面板里粘贴和复制用 `ctx.kb.act` 的 `paste` / `copy`(对着输入框)；打开网址只有主窗口组件能做(`@konkon-lab/foxpanel-window` 的 `fox.openExternal`，只认 http / https)。见 [总体结构](architecture.md#安全边界)。
+- 主进程组件用 `ctx.canvas` 开的**画布页面**(离屏页面，只跑本组件包里的一个入口，帧只交给本组件)里的代码拿到 `CanvasContext`，见「画布页面：ctx.canvas」。
+- 面板页面、媒体页面、画布页面、主窗口的浏览器权限按白名单给：剪贴板、HID、串口、USB、蓝牙都拒绝，麦克风(`audio`)和摄像头(`video`)分别授权，只有媒体页面能采集(主窗口只能查询设备信息)；不能跳到别的地址、开新窗口、嵌 webview、下载文件。面板页面、媒体页面和画布页面还不能联网(取不了外面的地址，不能嵌 `iframe`、开 worker)，要联网的事放在 `main` 部分。键盘面板里粘贴和复制用 `ctx.kb.act` 的 `paste` / `copy`(对着输入框)；打开网址只有主窗口组件能做(`@konkon-lab/foxpanel-window` 的 `fox.openExternal`，只认 http / https)。见 [总体结构](architecture.md#安全边界)。
 
 清单、布局、皮肤、语言的格式见 [components.md](components.md)。
 
@@ -20,7 +21,7 @@ npm i -D @konkon-lab/foxpanel-sdk cordis@4.0.0-rc.12
 写主窗口组件、要用 `@konkon-lab/foxpanel-window` 时再加 `vue`。从源码用的话，`npm run build:sdk` 生成 `release/sdk/`，`npm i -D <源码目录>/release/sdk` 装进去也一样。
 
 ```ts
-import type { MainContext, PageContext } from '@konkon-lab/foxpanel-sdk';
+import type { CanvasContext, MainContext, PageContext } from '@konkon-lab/foxpanel-sdk';
 // 主窗口组件：装了 SDK 就有这个模块的类型，运行时由主窗口提供
 import { fox, store, t } from '@konkon-lab/foxpanel-window';
 ```
@@ -133,7 +134,7 @@ await all.call('a.clock', 'now');        // 指定组件，等结果
 
 - **谁能提供**：清单 `provides` 里有这个名字、在用的主进程组件。同名的提供者有几个时，选用的那个生效(用户选用的记在配置文件的选用记录里；一个名字的提供者从一个变成几个时，那一个记成选用的)，其余的登记着等着，选用了才接上；没有选用记录时一个都不生效。选用的那个关着、停用了、开着但没登记上(加载出错、还没加载完、它的进程停着)时别的不顶上，这个名字没有提供方。自己生效没有从把手上看(`active`、`watch`)；只用生效的那个提供方的接口(互斥的，比如显示方)，等着的提供方该省的事(连设备、开页面)等生效了再做。同一个组件没撤就对同一个名字再 `serve` 一次时，前一次的把手不起作用，状态从 `null` 起。
 - **谁能用**：主进程组件都能用(清单里写 `uses` 或 `requires` 说明依赖)；页面里的组件只够得着这一页的组件在清单 `requires`、`uses` 里写了的名字，别的名字宿主拒绝。`requires` 是没有在用的提供者时这个组件不加载，`uses` 是没有也照常加载。
-- **调用者**(`Caller`)：`{ component, where }`。主进程组件发的 `where` 是 `'process'`、`component` 是宿主核对过的组件 id；面板页面发的 `where` 是 `'panel'`、`component` 是面板 id(一页里的根组件和部件分不开)；媒体页面发的 `where` 是 `'media'`、`component` 是空串。提供方按它决定收不收：页面够得着一个名字，只说明它发的调用送得到提供方，做不做由提供方定。
+- **调用者**(`Caller`)：`{ component, where }`。主进程组件发的 `where` 是 `'process'`、`component` 是宿主核对过的组件 id；面板页面发的 `where` 是 `'panel'`、`component` 是面板 id(一页里的根组件和部件分不开)；画布页面发的 `where` 是 `'canvas'`、`component` 是开它的组件 id；媒体页面发的 `where` 是 `'media'`、`component` 是空串。提供方按它决定收不收：页面够得着一个名字，只说明它发的调用送得到提供方，做不做由提供方定。
 - **方法名和参数**：方法名由字母、数字、下划线、`$` 组成，不以数字开头，最长 64 个字符。参数是普通数据(普通对象、数组、基本类型、BigInt、二进制缓冲和它的视图)，存成 JSON 不超过 64 KB(二进制按字节数算)；带 Map、Set、Error 之类的对象或循环引用的调用宿主不转。
 - **结果**：等结果的调用的返回值按结构化克隆原样交回，宿主不看内容、不设大小上限(合成服务把整段音频当结果交回)。结果是别的组件给的，使用方按 `unknown` 收窄后再用。
 - **待命**：一个登记没生效、同名的提供者里选用的那个登记着在生效、并且有组件进程或页面用 `use` 订阅着这个名字时，组件页在它的详情里标成待命。生效的提供者没登记上时别的登记不算待命；只被 `every` 用的名字没有待命。
@@ -161,7 +162,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 ## 页面组件(PageContext)
 
-面板页面里的组件(根组件、部件、服务组件的页面部分)都拿到 `PageContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel`，全局服务 `i18n`、`overlay`(要 `inject`)。媒体页面里的组件只有 `id`、`config`、`storage`、`bus`、`log`、`relay`。页面的 `window.fox` 是宿主用的，组件不要直接用它(它的回调不能返回值：返回值过不了页面和 preload 之间的边界)。
+面板页面里的组件(根组件、部件、服务组件的页面部分)都拿到 `PageContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel`，全局服务 `i18n`、`overlay`(要 `inject`)。媒体页面里的组件只有 `id`、`config`、`storage`、`bus`、`log`、`relay`；画布页面里的那个入口拿到 `CanvasContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`i18n`，没有 `panel`、`overlay`。页面的 `window.fox` 是宿主用的，组件不要直接用它(它的回调不能返回值：返回值过不了页面和 preload 之间的边界)。
 
 ### ctx.panel
 
@@ -199,7 +200,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 
 ### ctx.relay
 
-页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 或 `uses` 里；`every`、`serve` 调了会抛出异常，`use` 的 `options` 不看。页面够得着的名字里，`output`、`dictation`、`translation`、`keyboard-engine`、`synthesizer`、`recognizer`、`translator` 的提供方不收页面发的调用：发送、语音输入、按键走 `ctx.kb.act`。
+页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 或 `uses` 里；`every`、`serve` 调了会抛出异常，`use` 的 `options` 不看。页面够得着的名字里，`output`、`dictation`、`translation`、`keyboard-engine`、`synthesizer`、`recognizer`、`translator` 的提供方不收页面发的调用(面板页面、画布页面、媒体页面发的都不收)：发送、语音输入、按键走 `ctx.kb.act`。
 
 ### ctx.slot
 
@@ -661,6 +662,58 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 - 提供方按 `unknown` 收参数、自己收窄：参数不对、目录里没有这块面板的调用不做任何事。
 - 预装的 SteamVR 组件和开发用的显示方用的是同一个布局状态机(`components/_shared/panels/layout.ts`)和同一份调用的收窄(`calls.ts`)，都是纯函数；SteamVR 组件在连着时把一帧里的调用合成一次，下一帧见效(见 [SteamVR 悬浮面板](steamvr.md))。附着和抬手才显示只有 SteamVR 组件做出效果；开发用的显示方照样记进布局、出现在状态里、`set` 能改，窗口不跟着变。
 - 页面里的 `ctx.panel.hide()` 就是宿主替它调 `open(这块面板的 id, false)`，调用者是 `{ component: 面板 id, where: 'panel' }`。这样收起的面板，按总开关显示面板时一起回来。要读面板状态、开关别的面板的组件在清单写 `uses: ["panels"]`，用 `ctx.relay.use('panels')`。
+
+### 画布页面：ctx.canvas
+
+画布页面是主进程组件自己开的离屏页面：宿主加载本组件包里的一个入口，把页面画出的每一帧只交给开它的组件。用在要把一段 HTML 画成纹理、又不是一块面板的地方。面板目录里没有它，显示方不显示它，用户看不到它的窗口。
+
+`ctx.canvas.open(entry, options)` 返回页面的把手(`CanvasFeed`)：
+
+| 参数 | 说明 |
+|---|---|
+| `entry` | 入口在组件包里的相对路径，各段用「/」分开、不写「.」段，如 `canvas.js`。ES 模块，默认导出 Cordis 插件，`apply` 拿到 `CanvasContext`。入口不写在清单里；预装组件的 `src/canvas.ts` 由构建打成 `canvas.js` |
+| `options.width`、`options.height` | 页面的宽高(CSS 像素)，64–4096 的整数 |
+| `options.scale` | 纹理倍数，取值同面板清单的 `panel.scale` |
+| `options.fps` | 帧率上限，1–60 的整数 |
+
+纹理像素(宽 × 高 × scale²)不超过 4 194 304。
+
+`CanvasFeed` 的成员同面板页面的把手(`PanelFeed`，见下一节：`onFrame`、`onDrop`、`onSize`、`onState`、`release`、`input`、`setPainting`、`setFrameRate`、`close`)，`id` 是「组件 id/入口路径」，另有：
+
+| 成员 | 说明 |
+|---|---|
+| `resize(width, height)` | 改页面的宽高(CSS 像素，要求同 `options`)。和现在的不一样时纹理像素跟着变，`onSize` 得到新的；一样时什么都不做、`onSize` 不触发；不合格的不改，运行日志里有一行警告 |
+
+- **只有开它的组件能开**：发起的组件要在用、有 `main` 入口，页面由它所在的进程开。
+- **同一个入口只有一页**：再 `open` 一次接回原页面(宽高、帧率照这一次给的；纹理倍数不同、页面出过错时重建)。一个组件最多同时有 2 页，全部组件合计最多 8 页，保留期里的也算。
+- **开不了时**页面状态是 `failed`，`detail` 是原因：`bad request`(入口路径或 `options` 不合格)、`not in this process`、`no such entry`(组件没在用、包里没有这个文件)、`too many pages`、`cannot open the page`。
+- **停画**：`setPainting(false)` 之后页面不出帧；由停到画时宿主让页面重画一帧。页面只在画面变了时出帧，要等某次内容画好的组件让页面自己回执(经总线)，回执之后的帧才算数。
+- **保留期**：组件停用、它的进程退出时页面留 120 秒，期间再 `open` 接回原页面；`close()` 是销毁。
+- **重载**：组件的设置、入口文件变了时这一页重新加载，页面里的状态没了；要留着内容的组件让页面加载好时向主进程部分要一份(经总线)。深色和界面语言变了只换外观，不重载。
+
+画布页面里(`CanvasContext`)：`slot.el` 是整页的根元素(透明底，铺满页面)，`slot.prefer` 不起作用；`relay` 只有 `use`，名字要在本组件清单的 `requires` 或 `uses` 里，调用者是 `{ component: 开它的组件 id, where: 'canvas' }`；`bus` 只能收发「本组件 id/…」的频道和收核心的通知；全局服务只有 `i18n`。和自己的主进程部分经 `ctx.bus` 往来。
+
+```js
+// 主进程部分(main.js)
+const feed = ctx.canvas.open('canvas.js', { width: 640, height: 360, scale: 1, fps: 10 });
+feed.onFrame(frame => { /* frame.handle 是共享纹理的 NT 句柄：用完自己关掉句柄并调 feed.release(frame.seq) */ });
+feed.onState((state, detail) => { if (state === 'failed') ctx.log(`canvas page failed: ${detail}`, 'error'); });
+ctx.bus.on('my.component/ready', () => ctx.bus.send('my.component/content', { text: 'hello' }));
+
+// 画布页面里的入口(canvas.js)
+export default {
+  name: 'my.component',
+  apply(ctx) {
+    ctx.effect(() => ctx.slot.mount(el => {
+      const off = ctx.bus.on('my.component/content', data => { el.textContent = String(data?.text ?? ''); });
+      ctx.bus.send('my.component/ready');
+      return off;
+    }));
+  },
+};
+```
+
+类型是 `CanvasHostService`、`CanvasOptions`、`CanvasFeed`、`CanvasContext`。消息和宿主一侧的规则见 [组件进程](component-process.md#画布页面)，页面宿主见 [面板页面](panel-page.md#画布页面)。
 
 ### ctx.exposed
 

@@ -360,6 +360,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - 发送目标、语音输入、翻译和合成服务、识别服务、翻译服务是服务组件：清单的 `provides` 里写 `output`、`dictation`、`translation`、`synthesizer`、`recognizer`、`translator`，主进程代码里用 `ctx.relay.serve` 登记并发布状态，只收主进程组件发来的调用；只往输入框送字的用 `ctx.relay.use('keyboard').tell('insert', 文字)`。
 - 面板页面里用输入状态的组件(候选栏、输入框、侧栏页、侧栏按钮、带 `page` 的布局)在清单写 `requires: ["keyboard"]`，在插件写 `inject: ['kb']`。
 - 要播放音频、打开麦克风的组件再写一个 `media` 入口：它跑在**媒体页面**(隐藏窗口，没有插槽)，和自己的 `main` 部分用 `ctx.bus` 通信。
+- 主进程代码要把一段 HTML 画成纹理自己用时开**画布页面**：`ctx.canvas.open('<包里的入口文件>', { width, height, scale, fps })`，那个入口也是 ES 模块、默认导出 Cordis 插件。它不写在清单里(清单没有对应的字段)，装 zip 时不检查它在不在包里；包里没有这个文件时开出来的页面状态是 `failed`。见 [sdk.md](sdk.md#画布页面ctxcanvas)。
 
 ## 组合包的 pack.json
 
@@ -403,7 +404,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 - 组件：预装组件和从市场装的在 `%APPDATA%\FoxPanel\components\node_modules\<包名>\`(组合包里的组件在包文件夹的子文件夹里，见 [组件市场](market.md))；zip 装的在 `components\<id>\`
 - 设置：`%APPDATA%\FoxPanel\config.json`(读不了、不是 JSON 或内容不是对象时按默认设置启动，原文件另存一份 `config.json.bad`)；secret：`secrets.json`(加密)
-- 面板页面自己存的东西(localStorage、IndexedDB)：每块面板一个源，互不相通；要跟组件走的数据放 `ctx.storage`
+- 面板页面自己存的东西(localStorage、IndexedDB)：每块面板一个源，互不相通；画布页面按开它的组件各一个源；要跟组件走的数据放 `ctx.storage`
 - 语言的 rime 文件：`%APPDATA%\FoxPanel\rime\data\`
 - 组件自己的数据(`ctx.storage`)：`%APPDATA%\FoxPanel\component-data\<id>.json`
 

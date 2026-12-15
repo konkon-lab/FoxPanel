@@ -265,6 +265,8 @@ ctx.effect(() => kb.watch(state => { … }));     // 输入状态变了；输入
 
 主进程组件要播放声音、用麦克风时，再写一个 `media` 入口：它跑在隐藏的媒体页面里，两边用 `ctx.bus` 发消息，频道名以组件 id 加 `/` 开头(页面里发别的频道送不出去，别的组件的频道也收不到)。预装的语音合成和语音输入就是这样(源码在仓库 `components/tts`、`components/asr`；播放在 `components/tts/src/media.ts`，麦克风采集在 `components/_shared/media/mic.ts`)。
 
+主进程组件要把一段 HTML 画成纹理自己用(比如贴到自己建的 SteamVR 悬浮窗口上)时，开一张画布页面：`ctx.canvas.open('canvas.js', { width, height, scale, fps })` 加载组件文件夹里的 `canvas.js`，画出的帧只交给这个组件，两边同样用 `ctx.bus` 的「组件 id/…」频道往来。入口文件不写在清单里；打包时整个文件夹都进包，它跟着进去。骨架见 [sdk.md](sdk.md#画布页面ctxcanvas)。
+
 ## 打包和发布
 
 ```bash

@@ -1,6 +1,6 @@
 # 面板页面
 
-一块面板是一页网页：核心为它开一个页面，加载同一个宿主页(`src/panel/`)。宿主只建 Cordis 根上下文、给服务、加载根组件、把部件挂进根组件的插槽；画面全部来自组件。这篇讲页面怎么组成、计划和外观、组件怎么加载和挂上去、公共样式，预装的键盘面板(经典外壳和它的部件)，以及跑音频的媒体页面。清单的 `panel` 字段、布局 JSON、皮肤的格式见 [组件格式](components.md)，`ctx` 上各服务的成员见 [SDK](sdk.md)，页面由谁打开、帧怎么交出去见 [组件进程](component-process.md#面板页面)。
+一块面板是一页网页：核心为它开一个页面，加载同一个宿主页(`src/panel/`)。宿主只建 Cordis 根上下文、给服务、加载根组件、把部件挂进根组件的插槽；画面全部来自组件。这篇讲页面怎么组成、计划和外观、组件怎么加载和挂上去、公共样式，预装的键盘面板(经典外壳和它的部件)，以及跑音频的媒体页面、主进程组件自己开的画布页面。清单的 `panel` 字段、布局 JSON、皮肤的格式见 [组件格式](components.md)，`ctx` 上各服务的成员见 [SDK](sdk.md)，页面由谁打开、帧怎么交出去见 [组件进程](component-process.md#面板页面)。
 
 ## 页面
 
@@ -45,7 +45,7 @@
 - 一个插槽名在几块在用的面板里都声明了时，这类部件只装进选用的那一块(选用记录的键 `panel:<插槽名>`)，其余面板的这个插槽是空的；没有记录时这几块面板的这个插槽都是空的。
 - 计划(整份 JSON)变了，核心让这一页重载；别的面板的页面不动。组件的开关、顺序、设置、皮肤都在计划里；入口和皮肤的地址带文件的修改时间，所以开发文件夹里保存入口文件或皮肤 css 之后，用到它的那块面板自己重载(入口 `import` 的别的文件、图标保存后不触发)。
 
-**外观**(`fox.look()` 和之后的 `fox.onLook`，类型 `PageLook`)：深色还是浅色、界面语言。全部面板共用一份，存在核心设置的 `panels.dark` 和界面语言里；变了核心推给每个面板页面和媒体页面，页面不重载：宿主换 `#root`、`#overlay` 的 `dark` 类和 `lang`，`ctx.panel.dark`、`ctx.i18n.locale` 跟着变。
+**外观**(`fox.look()` 和之后的 `fox.onLook`，类型 `PageLook`)：深色还是浅色、界面语言。全部面板共用一份，存在核心设置的 `panels.dark` 和界面语言里；变了核心推给每个面板页面、画布页面和媒体页面，页面不重载：宿主换 `#root`、`#overlay` 的 `dark` 类和 `lang`，`ctx.panel.dark`、`ctx.i18n.locale` 跟着变。
 
 ## 加载顺序
 
@@ -308,20 +308,33 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 播放和麦克风的具体流程见 [语音合成、语音输入、翻译](voice.md)。
 
+## 画布页面
+
+画布页面(`fox://<组件 id>.canvas/canvas.html`，`src/panel/canvas.ts`)是主进程组件用 `ctx.canvas.open(入口, 选项)` 开的离屏页面：只加载这个组件包里的一个入口，画出的帧只交给它。面板目录里没有它，没有窗口方式。谁能开、上限、保留期见 [组件进程](component-process.md#画布页面)，接口见 [SDK](sdk.md#画布页面ctxcanvas)。
+
+- 每个组件的主机名不同，各是一个源，和面板页面、主窗口都分开；一个组件的几张画布页面同一个源。这一页是谁的由核心按窗口认，不看地址。
+- 计划(`CanvasPlan`，`src/main/components/store.ts` 的 `canvasPlan`)：开它的组件 id、这个入口(地址带入口文件的修改时间，带这个组件的设置)、够得着的远程服务名(它清单 `requires`、`uses` 里的)。计划变了核心让这一页重载；深色和界面语言变了只换外观。
+- 宿主页里只有一个元素 `#root`(类 `fox-canvas fox-theme`)：铺满整页，底是透明的，就是入口的 `ctx.slot.el`。没有弹层容器、插槽和部件、按键音、拖动滚动。
+- 入口拿到 `CanvasContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`，全局服务只有 `i18n`。没有 `panel`、`overlay`，也没有别的组件在面板页面里提供的服务(`kb`、`keys`)。
+- 和面板页面用同一份窄 preload、同一份内容安全策略(取不了外面的地址，不能嵌框架、不能开 worker)和 `src/panel/services.ts`；页面登记为画布页面(`src/main/senders.ts`)：能调的 IPC 只有取计划和外观、远程服务的订阅和调用、总线、组件数据、写日志，都只能用开它的组件的 id、频道和它声明了的远程服务。换深色、收起自己、改自己的宽高是面板页面才有的。
+- 入口文件：预装组件的 `src/canvas.ts` 由构建打成 `canvas.js`(`scripts/build.ts`)，主进程部分用 `ctx.canvas.open('canvas.js', …)` 开。入口不写在清单里，装 zip 时不检查它在不在包里：写错的在开的时候得到 `failed`(`no such entry`)。
+- 页面只在画面变了时出帧，停画期间不出帧。要知道「这一版内容画好了」的组件让页面经总线回执，并在收到回执后让页面重画一帧(`setPainting(false)` 接 `setPainting(true)`)：带着这一版的那一帧可能在回执之前就交出去了。
+
 ## 源码
 
 | 文件 | 内容 |
 |---|---|
 | `src/panel/panel.html`、`main.ts` | 面板页面宿主：取计划和外观、根上下文、根组件、弹层、字体和深色 |
-| `src/panel/look.ts`、`slot.ts` | 页面的外观和 `i18n` 服务，组件自己的元素 `ctx.slot` |
+| `src/panel/canvas.html`、`canvas.ts` | 画布页面宿主：取计划和外观、根上下文、加载那一个入口 |
+| `src/panel/look.ts`、`slot.ts` | 面板页面宿主和画布页面宿主共用：页面的外观和 `i18n` 服务(`followLook` 把界面语言和深色写到元素上)，组件自己的元素 `ctx.slot` |
 | `src/panel/parts.ts` | 部件怎么挂进根组件的插槽；组件加载失败时放的标记(`markFailed`) |
 | `src/panel/drag-scroll.ts` | 拖动滚动：判断和计算是纯函数，`watchDrag` 接到鼠标事件上，`installDragScroll` 装到页面的文档上 |
-| `src/panel/services.ts` | 面板页面和媒体页面共用的组件服务和组件加载、等服务的日志 |
+| `src/panel/services.ts` | 面板页面、画布页面和媒体页面共用的组件服务和组件加载、等服务的日志 |
 | `src/panel/relay.ts` | 页面里的远程服务：订阅、调用、状态按字段更新 |
 | `src/panel/style.css`、`click.ts` | 公共样式、按键音 |
 | `src/panel/media.html`、`media.ts` | 媒体页面 |
-| `src/preload/page.ts`、`visible.ts` | 面板页面和媒体页面的 preload(`PageApi`)；显示状态的记着和补发(不导入 electron) |
-| `src/main/panels.ts`、`panel-window.ts` | 核心持有的面板页面、面板窗口的适配 |
+| `src/preload/page.ts`、`visible.ts` | 面板页面、画布页面和媒体页面的 preload(`PageApi`)；显示状态的记着和补发(不导入 electron) |
+| `src/main/panels.ts`、`panel-window.ts` | 核心持有的面板页面和画布页面、页面窗口的适配 |
 | `src/main/page-bus.ts` | 总线在页面一侧的登记和投递 |
 | `src/main/pages.ts` | 媒体页面窗口 |
 | `src/main/senders.ts`、`src/main/ipc.ts` | 各窗口是哪种页面的登记、权限和页面限制；页面 IPC 的注册和每个通道谁能调 |
