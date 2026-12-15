@@ -1347,7 +1347,7 @@ test('开画布页面不要求是显示方：显示方是别的组件时照样�
   assert.equal(r.windows.length, 2);
 });
 
-test('画布页面只认开它的组件：同一个进程里别的组件发的 pnClose、pnPaint、pnRelease、pnInput、pnFps 都不算；别的进程用这个组件 id 来开被拒，原页面不动', () => {
+test('画布页面只认开它的组件：同一个进程里别的组件发的 pnClose、pnPaint、pnRelease、pnInput、pnFps、pnResize 都不算；别的进程用这个组件 id 来开被拒，原页面不动', () => {
   const r = canvasRig();
   const host = ownerHost();
   const win = openCanvas(r, host);
@@ -1360,6 +1360,7 @@ test('画布页面只认开它的组件：同一个进程里别的组件发的 p
   r.say(host, { t: 'pnRelease', component: other, id: SHEET, seq: 1 });
   r.say(host, { t: 'pnInput', component: other, id: SHEET, event: { kind: 'down', x: 1, y: 2 } });
   r.say(host, { t: 'pnFps', component: other, id: SHEET, fps: 5 });
+  r.say(host, { t: 'pnResize', component: other, id: SHEET, width: 800, height: 400 });
   r.say(host, { t: 'pnClose', component: other, id: SHEET, linger: false });
   assert.deepEqual([win.take(), win.inputs, held.released, win.destroyed, host.take()], [[], [], 0, false, []]);
   // 别的进程(里面没有这个组件)
@@ -1460,6 +1461,44 @@ test('同一个入口只有一页：再开一次不建新窗口，接回原页�
   const fresh = openCanvas(r, host, { scale: 2 });
   assert.notEqual(fresh, sharp);
   assert.deepEqual([sharp.destroyed, r.windows.length, [...r.pages.errors]], [true, 3, []]);
+});
+
+test('改画布页面的宽高(pnResize)：窗口改大小并告诉收帧方，对尺寸的微调重新来；不合格的不改并写一行警告；面板页面不认', () => {
+  const r = canvasRig();
+  const host = ownerHost();
+  const win = openCanvas(r, host);
+  // 画出的比页面多 2 个像素：窗口设小 2 个像素
+  win.events.paint(frameOf(1n, 'frame', 642, 360));
+  win.take();
+  host.take();
+  win.events.paint(frameOf(2n, 'frame', 642, 360));
+  r.say(host, { t: 'pnResize', component: OWNER, id: SHEET, width: 800, height: 400 });
+  assert.deepEqual(win.take(), ['setContentSize 800x400']);
+  assert.deepEqual(host.take().filter(m => m.t === 'pnSize'), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 800, height: 400 }]);
+  // 被系统改了大小时改回新的宽高，不带之前设小的那 2 个像素
+  win.size = [1000, 500];
+  win.events.resized();
+  assert.deepEqual(win.take(), ['setContentSize 800x400']);
+  assert.deepEqual(r.logs, [`warn ${OWNER}: canvas page canvas.js was resized to 1000×500 by the system, restored to 800×400`]);
+  // 一样的宽高不做
+  r.say(host, { t: 'pnResize', component: OWNER, id: SHEET, width: 800, height: 400 });
+  assert.deepEqual([win.take(), host.take().filter(m => m.t === 'pnSize')], [[], []]);
+  // 不合格：纹理像素超限、超出范围、不是整数、不是数
+  r.logs.length = 0;
+  const bad: [unknown, unknown][] = [[2049, 2048], [63, 400], [800, 4097], [800.5, 400], ['800', 400], [null, 400]];
+  for (const [width, height] of bad) r.say(host, { t: 'pnResize', component: OWNER, id: SHEET, width, height } as PanelRequest);
+  assert.deepEqual([win.take(), host.take().filter(m => m.t === 'pnSize')], [[], []]);
+  assert.deepEqual(r.logs, [`warn ${OWNER}: canvas page canvas.js not resized: the size is out of range`]);
+  // 再开一次时窗口按新的宽高
+  assert.equal(openCanvas(r, host, { width: 800, height: 400 }), win);
+  assert.deepEqual(win.take(), ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']);
+  // 面板页面不认 pnResize
+  const display = displayHost();
+  const clock = r.open(display, 'a.clock');
+  clock.take();
+  display.take();
+  r.say(display, { t: 'pnResize', component: DISPLAY, id: 'a.clock', width: 800, height: 400 });
+  assert.deepEqual([clock.take(), display.take(), sizeOf(r, clock.id)], [[], [], { width: 480, height: 200 }]);
 });
 
 test('画布页面的保留期：组件停用(pnClose 带 linger)或进程退出后停画保留 LINGER_MS，期间再开接回原页面，到期销毁并注销；直接关的立即销毁', () => {

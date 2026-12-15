@@ -170,7 +170,7 @@ export class ComponentHost {
         else this.items.delete(m.id);
         return;
       }
-      case 'pnOpen': case 'pnCanvas': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps':
+      case 'pnOpen': case 'pnCanvas': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps': case 'pnResize':
         return this.deps.panels(m, this);
       case 'rvServe': case 'rvClose': case 'rvState': case 'rvUse': case 'rvEvery': case 'rvCall': case 'rvResult':
         return this.deps.relay(m, this);

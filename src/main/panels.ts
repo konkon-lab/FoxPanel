@@ -3,7 +3,7 @@
 // 离屏方式下每一帧把 GPU 共享纹理的 NT 句柄复制进收帧的进程交给它，它用完放掉(pnRelease)后核心才放掉这一帧；
 // 窗口方式下页面是一个普通窗口(只有面板页面有)。
 // 收帧的进程退出或开它的组件停用时页面停画并保留一段时间，期间再来开的接回原页面。
-// 面板页面的宽高一开始是清单里的，页面可以自己改(resize)；画布页面的宽高由开它的组件给：
+// 面板页面的宽高一开始是清单里的，页面可以自己改(resize)；画布页面的宽高由开它的组件给、由它改(pnResize)：
 // 窗口跟着改大小，收帧方得到新的纹理像素。
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
@@ -325,6 +325,7 @@ export class PanelPages {
         // 帧率不超过这一页声明的上限
         if (page.mode === 'frames' && isCoord(m.fps)) page.win.setFrameRate(Math.min(page.shape.fps, Math.max(1, Math.round(m.fps))));
         return;
+      case 'pnResize': return this.resizeCanvas(page, m.width, m.height);
     }
   }
 
@@ -392,6 +393,16 @@ export class PanelPages {
       if (!page) return refuse('cannot open the page');
     }
     this.attach(page, { host, component });
+  }
+
+  // 开画布页面的组件改它的宽高(CSS 像素)：合格(同 canvasShape 对宽高的要求)时窗口跟着改大小、告诉收帧方，
+  // 不合格时不改并写一行警告。面板页面不认
+  private resizeCanvas(page: Page, width: unknown, height: unknown): void {
+    if (!page.canvas) return;
+    const shape = canvasShape({ width, height, scale: page.shape.scale, fps: page.shape.fps });
+    if (!shape) return this.warn(`canvas page ${page.canvas.entry} not resized: the size is out of range`, page.owner);
+    page.shape = shape;
+    this.setSize(page, { width: shape.width, height: shape.height });
   }
 
   // 一页的计划变了：换成新的，重新登记这一页并重载；没变时不做

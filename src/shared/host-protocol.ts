@@ -89,6 +89,7 @@ export type PanelRequest =
   | { t: 'pnOpen'; component: string; id: string; mode: PanelMode }
   // 开 component 自己的画布页面：entry 是它包里的入口路径，后四项见 CanvasShape
   | { t: 'pnCanvas'; component: string; entry: string; width: number; height: number; scale: number; fps: number }
+  | { t: 'pnResize'; component: string; id: string; width: number; height: number }   // 改画布页面的宽高(CSS 像素)；面板页面不认
   | { t: 'pnClose'; component: string; id: string; linger: boolean }   // linger = 页面留着进保留期(组件停用)，否则销毁
   | { t: 'pnRelease'; component: string; id: string; seq: number }     // 这一帧用完了
   | { t: 'pnInput'; component: string; id: string; event: PanelInput }
