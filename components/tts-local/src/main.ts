@@ -1,6 +1,6 @@
 // 本地的合成服务(主进程部分)：登记成远程服务 synthesizer，由语音合成组件选用；模型经原生库 vendor/tts/qwen.dll 跑在显卡上。
 // 音色由音色设计模型按描述生成参考音频并保存，合成时由说话模型依据该参考音频发声，因此每句均为同一人声。
-// 同时负责模型文件的下载和删除、音色的设计和存取，状态经总线发给主窗口。
+// 同时负责模型文件的下载和删除、音色的设计和存取；界面在主窗口部分，试听在媒体页部分。
 
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
-import { DESIGN, GET, KEEP, MODELS, STATE, VOICE } from './channels.ts';
+import { AUDIO, DESIGN, GET, KEEP, MODELS, PLAY, PLAYED, STATE, VOICE } from './channels.ts';
 import { Design } from './design.ts';
 import type { LoadModel, Timbre } from './engine.ts';
 import { windowsGpu, type Gpu } from './gpu.ts';
@@ -19,8 +19,8 @@ import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
 import { LowMemory, Stage, type Speaker } from './stage.ts';
 import {
-  DESCRIPTION_CHARS, isPack, PACKS, SIZES, TAKES,
-  type LocalState, type MemoryFault, type Pack, type Size, type Voice,
+  DESCRIPTION_CHARS, isPack, PACKS, readPlaying, SIZES, TAKES,
+  type LocalState, type MemoryFault, type Pack, type Playing, type Size, type Voice,
 } from './state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
 import { nameOf, Voices } from './voices.ts';
@@ -106,6 +106,8 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const voices = new Voices(deps.presets, data);
       const talker = modelsOf('speak', size).talker.sha256.slice(0, 16);   // 说话模型：提取的音色数据以该模型为键保存
       let picked = '';                        // 选用的音色，可能已被删除
+      let playing: Playing | null = null;     // 当前试听的音频
+      let serial = 0;                         // 最近交给媒体页的那一段的序号
       let closed = false;
 
       // 当前音色：已选用的音色；未选用或已删除时取第一个
@@ -158,7 +160,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         return {
           size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
           loading: stage.state.loading, engineFault: memoryFault(stage.state.error), engineFaultPack: stage.state.failed,
-          voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: memoryFault(design.error),
+          voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: memoryFault(design.error), playing,
         };
       };
 
@@ -197,6 +199,15 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const prepare = (): void => {
         if (!isUsed(ctx, serving, SERVICE) || !library.ready('speak')) return;
         stage.run('speak', async speaker => { await timbreOf(speaker, voice()); }).catch((e: unknown) => failed('cannot load the model', e));
+      };
+
+      // 试听：交由媒体页播放并附带本段序号；what 为 null 时停止当前播放
+      const play = (what: Playing | null): void => {
+        const take = what && 'take' in what ? design.sample(what.take) : undefined;
+        const wav = !what ? null : 'voice' in what ? voices.sample(what.voice).wav : take ? toWav(take) : null;
+        playing = wav ? what : null;
+        ctx.bus.send(AUDIO, wav ? { serial: ++serial, wav } : null);
+        changed();
       };
 
       const pick = async (id: string): Promise<void> => {
@@ -253,10 +264,19 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       ctx.bus.on(MODELS, v => tell('models', () => onModels(v)));
       ctx.bus.on(DESIGN, v => {
         const description = isObject(v) && typeof v['description'] === 'string' ? [...v['description'].trim()].slice(0, DESCRIPTION_CHARS).join('') : '';
-        if (description) tell('design', () => design.start(description, DESIGN_TEXT[ctx.app.info.locale]));
+        if (!description) return;
+        play(null);
+        tell('design', () => design.start(description, DESIGN_TEXT[ctx.app.info.locale]));
       });
       ctx.bus.on(KEEP, v => tell('saving the voice', () => onKeep(v)));
       ctx.bus.on(VOICE, v => tell('voice', () => onVoice(v)));
+      ctx.bus.on(PLAY, v => tell('playing', () => play(readPlaying(v))));
+      // 仅当播放结束的是当前音频或媒体页已重新加载(null)时视为停止播放：上一段的结束通知可能晚于下一段的请求到达
+      ctx.bus.on(PLAYED, v => {
+        if (v !== null && v !== serial) return;
+        playing = null;
+        changed();
+      });
 
       // 读取选用的音色；此后服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)；
       // 继续下载上次卸载时未完成的模型组

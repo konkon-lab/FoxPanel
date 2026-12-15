@@ -22,6 +22,9 @@ export interface PackState {
   removable: boolean;      // 磁盘上存在仅属于该组的文件，可删除
 }
 
+// 试听的是哪一段：一个音色的参考音频，或第几个候选
+export type Playing = { voice: string } | { take: number };
+
 export interface Voice {
   id: string;              // 文件夹名
   name: Text;
@@ -45,6 +48,7 @@ export interface LocalState {
   designing: boolean;
   takes: number;                          // 已生成但未保存的候选音色数
   designFault: MemoryFault | null;        // 最近一次设计失败的原因
+  playing: Playing | null;                // 当前试听的音频
 }
 
 export const isSize = (v: unknown): v is Size => (SIZES as readonly unknown[]).includes(v);
@@ -53,6 +57,19 @@ export const isPack = (v: unknown): v is Pack => (PACKS as readonly unknown[]).i
 export const isText = (v: unknown): v is Text => typeof v === 'string' || (isObject(v) && Object.values(v).every(x => typeof x === 'string'));
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
+// 试听的是哪一段；不是这两种写法时为 null
+export function readPlaying(v: unknown): Playing | null {
+  if (!isObject(v)) return null;
+  if (typeof v['voice'] === 'string') return { voice: v['voice'] };
+  return isCount(v['take']) ? { take: v['take'] } : null;
+}
+
+// 两段是不是同一段
+export function samePlaying(a: Playing | null, b: Playing): boolean {
+  if (!a) return false;
+  return 'voice' in a ? 'voice' in b && a.voice === b.voice : 'take' in b && a.take === b.take;
+}
 
 function readMemoryFault(v: unknown): MemoryFault | null {
   if (!isObject(v)) return null;
@@ -86,5 +103,6 @@ export function readState(v: unknown): LocalState | null {
     downloading, downloadFault: readDownloadFault(v['downloadFault']),
     loading: v['loading'], engineFault: readMemoryFault(v['engineFault']), engineFaultPack,
     voice, designing: v['designing'], takes, designFault: readMemoryFault(v['designFault']),
+    playing: readPlaying(v['playing']),
   };
 }

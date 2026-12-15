@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
-import { DESIGN, GET, KEEP, MODELS, STATE, VOICE } from '../components/tts-local/src/channels.ts';
+import { AUDIO, DESIGN, GET, KEEP, MODELS, PLAY, PLAYED, STATE, VOICE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
 import { folderSetting, idleSetting, localSynthesizer, memoryFault, sizeSetting } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
 import { LowMemory } from '../components/tts-local/src/stage.ts';
-import { readState, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
+import { readState, samePlaying, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
@@ -95,6 +95,7 @@ async function mount(t: TestContext, o: Options = {}) {
       return read;
     },
     said: (): Line[] => m.lines.filter(l => l.seed !== 1),   // 热身之外说过的话
+    audio: (): unknown[] => m.sent.flatMap(([c, d]) => (c === AUDIO ? [d] : [])),
     // 像宿主那样卸载：等清理做完
     dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },
   };
@@ -354,6 +355,44 @@ test('音色：选用、改名、删除；选用的音色被删除时改用第�
   m.tell(VOICE, { action: 'remove', id });
   await until(() => !m.state().voices.some(v => v.id === id));
   assert.deepEqual([m.state().voice, m.state().voices[0]?.name], [first.id, first.name]);
+});
+
+test('试听：把参考音频或候选连同序号交给媒体页放，状态里写着在放哪个；当前片段播放完毕或被停止时清除；音色或候选不存在时不播放', async t => {
+  const m = await mount(t);
+  const id = m.state().voices[0]?.id ?? '';
+  const other = m.state().voices[1]?.id ?? '';
+  const sent = (): { serial: number; wav: Uint8Array } => m.audio().at(-1) as { serial: number; wav: Uint8Array };
+  m.tell(PLAY, { voice: id });
+  await until(() => samePlaying(m.state().playing, { voice: id }));
+  const first = sent();
+  assert.ok(fromWav(first.wav).length > RATE);
+  // 前一片段的播放完毕通知晚于后一片段的请求到达：后一片段仍视为播放中
+  m.tell(PLAY, { voice: other });
+  await until(() => samePlaying(m.state().playing, { voice: other }));
+  assert.ok(sent().serial > first.serial);
+  m.tell(PLAYED, first.serial);
+  assert.deepEqual(m.state().playing, { voice: other });
+  m.tell(PLAYED, sent().serial);
+  assert.equal(m.state().playing, null);
+  m.tell(DESIGN, { description: '男声' });
+  await until(() => m.state().takes === 3 && !m.state().designing);
+  m.tell(PLAY, { take: 2 });
+  await until(() => samePlaying(m.state().playing, { take: 2 }));
+  // 媒体页重新加载了：什么都没在放
+  m.tell(PLAYED, null);
+  assert.equal(m.state().playing, null);
+  m.tell(PLAY, { take: 1 });
+  await until(() => samePlaying(m.state().playing, { take: 1 }));
+  m.tell(PLAY, null);
+  await until(() => m.state().playing === null);
+  assert.equal(m.audio().at(-1), null);
+  m.tell(PLAY, { take: 7 });
+  await pause();
+  assert.deepEqual([m.state().playing, m.audio().at(-1)], [null, null]);
+  const before = m.audio().length;
+  m.tell(PLAY, { voice: '../x' });
+  await until(() => m.logs.some(l => l.startsWith('error playing failed')));
+  assert.equal(m.audio().length, before);
 });
 
 test('停用：正在进行的合成中止、排队任务取消，均不记为错误；模型释放完毕后清理才完成', async t => {
