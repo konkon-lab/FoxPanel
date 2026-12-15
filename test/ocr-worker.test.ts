@@ -1,13 +1,14 @@
-// 识别文字的流程(components/screen-translate/src/ocr-flow.ts)。
-// 模型用假的，不加载原生库。
+// 识别文字的流程和模型的持有(components/screen-translate/src/ocr-flow.ts、ocr-onnx.ts)。
+// 模型和运行库都用假的，不加载原生库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import type { Nets } from '../components/screen-translate/src/ocr-engine.ts';
 import { readText } from '../components/screen-translate/src/ocr-flow.ts';
 import { REC_BATCH, REC_HEIGHT } from '../components/screen-translate/src/ocr-image.ts';
+import { netsOf } from '../components/screen-translate/src/ocr-onnx.ts';
 import type { Reader } from '../components/screen-translate/src/ocr-protocol.ts';
-import type { Tensor } from '../components/screen-translate/src/ort.ts';
+import type { Net, Runtime, Tensor } from '../components/screen-translate/src/ort.ts';
 import type { Enhance } from '../components/screen-translate/src/settings.ts';
 
 const WIDTH = 320;    // 假位图的宽高：正好是检测模型的输入尺寸，不缩放
@@ -183,4 +184,93 @@ test('流程：已启用的处理在检测之前执行，检测和识别均使�
 test('流程：检测模型的输出不是 [1, 1, 高, 宽] 时抛出', async () => {
   const f = fakeNets({ detDims: [1, HEIGHT, WIDTH] });
   await assert.rejects(readText(f.nets, sheet(1), READER, PLAIN, yes), /the detection model returned \[1, 480, 320\], \[1, 1, 480, 320\] is needed/);
+});
+
+test('模型的持有：同一路径仅加载一次；unload 释放各个会话，close 释放会话后再释放运行库', () => {
+  const calls: string[] = [];
+  const runtime: Runtime = {
+    version: 'fake',
+    open(file, threads, gpu) {
+      assert.equal(gpu, false);
+      calls.push(`open ${file} ${threads}`);
+      return { run: input => input, close: () => { calls.push(`close ${file}`); } };
+    },
+    close() { calls.push('close runtime'); },
+  };
+  const nets = netsOf(runtime, 3, false, () => assert.fail('使用处理器时不应报告显卡不可用'));
+  assert.equal(nets.net('det.onnx'), nets.net('det.onnx'));
+  nets.net('rec.onnx');
+  assert.deepEqual(calls, ['open det.onnx 3', 'open rec.onnx 3']);
+  nets.unload();
+  nets.unload();
+  assert.deepEqual(calls.slice(2), ['close det.onnx', 'close rec.onnx']);
+  calls.length = 0;
+  nets.net('det.onnx');
+  nets.close();
+  assert.deepEqual(calls, ['open det.onnx 3', 'close det.onnx', 'close runtime']);
+});
+
+// 模拟运行库，记录各次调用。broken 中的文件无法在显卡上加载；bad 中的文件在显卡和处理器上均无法加载；failing 中的文件无法在显卡上运行。
+// model 提供各文件的模型，未提供时输出等于输入
+function gpuRuntime(over: { broken?: string[]; bad?: string[]; failing?: string[] } = {}, model: (file: string) => Pick<Net, 'run'> = () => ({ run: input => input })) {
+  const failing = new Set(over.failing);
+  const calls: string[] = [];
+  const reasons: string[] = [];
+  const runtime: Runtime = {
+    version: 'fake',
+    open(file, _threads, gpu) {
+      const where = gpu ? 'gpu' : 'cpu';
+      calls.push(`open ${file} ${where}`);
+      if (over.bad?.includes(file)) throw new Error(`${file} is not a model (${where})`);
+      if (gpu && over.broken?.includes(file)) throw new Error(`no device for ${file}`);
+      return {
+        run(input) {
+          calls.push(`run ${file} ${where}`);
+          if (gpu && failing.has(file)) throw new Error(`device removed in ${file}`);
+          return model(file).run(input);
+        },
+        close: () => { calls.push(`close ${file} ${where}`); },
+      };
+    },
+    close() { calls.push('close runtime'); },
+  };
+  return { calls, reasons, failing, nets: netsOf(runtime, 4, true, e => { reasons.push(e); }) };
+}
+const TENSOR: Tensor = { data: new Float32Array(1), dims: [1] };
+
+test('用显卡：各模型均在显卡上加载和运行，不报告原因', () => {
+  const g = gpuRuntime();
+  assert.equal(g.nets.net('det.onnx').run(TENSOR), TENSOR);
+  g.nets.net('rec.onnx').run(TENSOR);
+  g.nets.unload();
+  assert.deepEqual(g.calls, ['open det.onnx gpu', 'run det.onnx gpu', 'open rec.onnx gpu', 'run rec.onnx gpu', 'close det.onnx gpu', 'close rec.onnx gpu']);
+  assert.deepEqual(g.reasons, []);
+});
+
+test('用显卡：模型无法在显卡上加载时改用处理器运行，原因仅报告一次；此后加载的模型使用处理器，释放后重新加载亦然', () => {
+  const g = gpuRuntime({ broken: ['det.onnx', 'rec.onnx'] });
+  g.nets.net('det.onnx').run(TENSOR);
+  g.nets.net('rec.onnx');
+  g.nets.unload();
+  g.nets.net('det.onnx');
+  assert.deepEqual(g.calls, [
+    'open det.onnx gpu', 'open det.onnx cpu', 'run det.onnx cpu', 'open rec.onnx cpu', 'close det.onnx cpu', 'close rec.onnx cpu', 'open det.onnx cpu',
+  ]);
+  assert.deepEqual(g.reasons, ['no device for det.onnx']);
+});
+
+test('用显卡：运行出错时正常抛出，不改用处理器、不报告原因；释放后重新在显卡上加载', () => {
+  const g = gpuRuntime({ failing: ['det.onnx'] });
+  assert.throws(() => g.nets.net('det.onnx').run(TENSOR), /device removed in det\.onnx/);
+  g.nets.unload();
+  g.nets.net('det.onnx');
+  assert.deepEqual(g.calls, ['open det.onnx gpu', 'run det.onnx gpu', 'close det.onnx gpu', 'open det.onnx gpu']);
+  assert.deepEqual(g.reasons, []);
+});
+
+test('用显卡：处理器也无法加载的模型按处理器的错误抛出，不视为显卡不可用，其他模型仍使用显卡', () => {
+  const g = gpuRuntime({ bad: ['det.onnx'] });
+  assert.throws(() => g.nets.net('det.onnx'), /det\.onnx is not a model \(cpu\)/);
+  g.nets.net('rec.onnx');
+  assert.deepEqual([g.calls.at(-1), g.reasons], ['open rec.onnx gpu', []]);
 });
