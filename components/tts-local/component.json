@@ -20,6 +20,7 @@
   "enabled": false,
   "main": "main.js",
   "process": "own",
+  "window": "window.js",
   "provides": [
     "synthesizer"
   ],

@@ -21,11 +21,11 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'components', 'tts-local');
 const GB = 1024 ** 3;
 
-test('清单：提供 synthesizer、独立进程、安装后默认停用；设置里能选的值和代码认的一样；在预装列表里', () => {
+test('清单：提供 synthesizer、独立进程、安装后默认停用，有主窗口部分；设置里能选的值和代码认的一样；在预装列表里', () => {
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main], ['yanuo.tts-local', ['synthesizer'], 'own', false, 'main.js']);
+  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.window], ['yanuo.tts-local', ['synthesizer'], 'own', false, 'main.js', 'window.js']);
   assert.deepEqual(m.settings.map(d => d.key), ['size', 'language', 'idle', 'folder']);
   const options = (key: string): string[] => {
     const d = m.settings.find(x => x.key === key);

@@ -1,0 +1,59 @@
+// 本地的合成服务的主窗口部分：连接总线以接收状态、发送操作；提示里引用的设置项的名字和它自己的写法一样；字节数的写法。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import './window-a-stub.ts';
+import type { BusService } from '@konkon-lab/foxpanel-sdk';
+import { GET, MODELS, STATE } from '../components/tts-local/src/channels.ts';
+import { PACKS, type LocalState } from '../components/tts-local/src/state.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+import { LOCALES } from '../src/shared/types.ts';
+
+const { default: own } = await import('../components/tts-local/src/locales.ts');
+const { gb } = await import('../components/_shared/window/model-files.ts');
+const view = await import('../components/tts-local/src/view.ts');
+
+test('主窗口部分：连接总线时请求当前状态，收到的状态校验通过后才更新；操作发给主进程部分', () => {
+  const sent: [string, unknown][] = [];
+  let listener: (data: unknown) => void = () => assert.fail('没听状态');
+  view.send(MODELS, 'early');   // 未连接总线时不发送
+  view.connect({
+    on: (channel: string, fn: (data: unknown) => void) => {
+      assert.equal(channel, STATE);
+      listener = fn;
+      return () => undefined;
+    },
+    send: (channel: string, data?: unknown) => { sent.push([channel, data]); },
+  } as unknown as BusService);
+  assert.deepEqual([sent, view.local.value], [[[GET, undefined]], null]);
+  const state: LocalState = {
+    size: '1.7b', packs: PACKS.map(pack => ({ pack, total: 2, have: 1, ready: false, removable: true })), downloading: 'speak', downloadFault: null, loading: false, engineFault: null, engineFaultPack: null,
+  };
+  listener(state);
+  // 忽略格式不正确的状态：缺项的、某项类型不正确的
+  listener({ packs: 'x' });
+  listener({ ...state, loading: 1 });
+  listener({ ...state, packs: [{ pack: 'speak', total: 2, have: 1, ready: false }] });
+  assert.deepEqual(view.local.value, state);
+  listener({ ...state, engineFault: { kind: 'memory', free: 1, need: 2 } });
+  assert.deepEqual(view.local.value?.engineFault, { kind: 'memory', free: 1, need: 2 });
+  view.send(MODELS, { action: 'cancel' });
+  assert.deepEqual(sent.at(-1), [MODELS, { action: 'cancel' }]);
+});
+
+test('文案：显存不够时提到的设置项和界面上的名字一样', () => {
+  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts-local', 'component.json'), 'utf8')));
+  if (!r.ok) assert.fail(r.errors.join('；'));
+  const size = r.manifest.settings.find(d => d.key === 'size');
+  const small = size?.type === 'select' ? size.options.find(o => o.value === '0.6b')?.label : undefined;
+  assert.ok(typeof small === 'object');
+  for (const lang of LOCALES) {
+    const texts = own[lang];
+    assert.ok(texts['tl.lowMemorySmall'].includes(small[lang] ?? '没有'), `${lang} ${texts['tl.lowMemorySmall']}`);
+  }
+});
+
+test('字节数：按 1024 换算为 GB，小数位数可指定', () => {
+  assert.deepEqual([gb(2_370_598_880), gb(1024 ** 3 * 3.25, 1), gb(0)], ['2.21 GB', '3.3 GB', '0.00 GB']);
+});
