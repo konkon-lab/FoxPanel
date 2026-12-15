@@ -2,7 +2,7 @@
 // 复制不阻塞：提交后通过事件查询轮询 GPU 是否完成(主线程需运行 VR 输入循环，不能阻塞等待)。
 
 import koffi, { type TypeObject } from 'koffi';
-import { loadLib, proto, PTR_SIZE, struct } from './ffi.ts';
+import { loadLib, proto, PTR_SIZE, struct } from '../../_shared/ffi.ts';
 import { ID3D11Device1_METHODS, ID3D11DeviceContext_METHODS, IDXGIFactory4_METHODS } from './d3d-vtables.ts';
 import { GpuLost, type Gpu } from './api.ts';
 

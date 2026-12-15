@@ -5,7 +5,7 @@ import { readLayout, recordOf, type Layout, type PanelRecord } from '../componen
 import { FAKE_MODEL } from '../components/steamvr/src/fake.ts';
 import { dotPose } from '../components/steamvr/src/geometry.ts';
 import { axis, position } from '../components/_shared/openvr/mat.ts';
-import { EVENT_QUIT, ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
+import { EVENT_QUIT, ROLE_LEFT } from '../components/_shared/openvr/structs.ts';
 import { squareHit } from '../components/steamvr/src/sim.ts';
 import {
   ACTION, APP, at, BLOCK, CLOCK, connected, DEVICE, DOT, HUD, K, KB, LEFT, near, POINTER, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, TIPS, turned, WRIST,

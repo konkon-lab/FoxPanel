@@ -5,13 +5,14 @@
 
 import type { DisplayOptions, LogLevel } from '@konkon-lab/foxpanel-sdk';
 import { distance, mul, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { Gpu, Handle, Pose, Vr, VrBackend } from './api.ts';
 import type { Board } from './control.ts';
 import { D3D } from './d3d.ts';
 import { ray, rayQuad, uvToPixel, type QuadHit } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
-import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, OpenVR, ROLE_LEFT, ROLE_RIGHT, steamVrRunning } from './openvr.ts';
+import { OpenVR, steamVrRunning } from './openvr.ts';
 import type { Bitmap } from './png.ts';
 import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
@@ -22,7 +23,6 @@ const TICK_HZ_MIN = 30;              // 每帧循环的频率范围(Hz)，头显
 const TICK_HZ_MAX = 144;
 const DOT_METERS = 0.006;            // 指针圆点的直径(米)
 const DOT_SORT = 10;                 // 圆点画在面板上面(面板的排序是 0)
-const PRIORITY_BLOCK = 0x01ffffff;   // SteamVR 允许的最高输入优先级
 const HIT_CHECK_PIXELS = 2;          // 核对求交：两种算法的落点差这么多像素以上记一行日志
 const HIT_CHECK_LOG_MS = 1000;       // 核对求交的日志最多隔这么久(毫秒)记一行
 

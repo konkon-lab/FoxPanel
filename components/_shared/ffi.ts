@@ -5,7 +5,7 @@ import koffi, { type LibraryHandle, type TypeObject } from 'koffi';
 
 export const PTR_SIZE = 8;   // 64 位进程里一个指针的字节数(函数表、虚表每项的大小)
 
-// 库句柄被回收时 koffi 会卸载 DLL，所以按路径一直留着
+// 库句柄被回收时 koffi 会卸载 DLL，因此按路径常驻缓存
 const libs = new Map<string, LibraryHandle>();
 export function loadLib(file: string): LibraryHandle {
   let lib = libs.get(file);

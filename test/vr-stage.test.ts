@@ -4,7 +4,7 @@ import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { readLayout, type Layout, type PanelRecord, type StoredLayout } from '../components/_shared/panels/layout.ts';
 import { arrange } from '../components/steamvr/src/geometry.ts';
 import { position, type Mat34 } from '../components/_shared/openvr/mat.ts';
-import { EVENT_QUIT, ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
+import { EVENT_QUIT, ROLE_LEFT } from '../components/_shared/openvr/structs.ts';
 import { FAKE_MODEL } from '../components/steamvr/src/fake.ts';
 import { overlayKey } from '../components/steamvr/src/surface.ts';
 import {

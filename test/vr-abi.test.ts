@@ -1,4 +1,4 @@
-// 拿 vendor/openvr/openvr_capi.h 核对 components/steamvr/src/openvr.ts 里手写的 koffi 声明：
+// 拿 vendor/openvr/openvr_capi.h 核对手写的 koffi 声明(components/_shared/openvr/structs.ts 的结构体和常量、components/steamvr/src/openvr.ts 的函数原型)：
 // 每个结构体的大小、对齐、字段(名字、偏移、类型)，每条函数原型的调用约定、参数个数、各参数和返回值的基本类型，
 // 以及 fntables.ts 里的方法顺序。按 64 位 Windows 的布局算(头文件里的 #pragma pack 只对 Linux 和 macOS 生效)。
 
@@ -6,21 +6,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import koffi, { type TypeObject } from 'koffi';
+import { ENTRY_PROTOS, OpenVR, PROTOS, type SpaceMemory, type VrTables } from '../components/steamvr/src/openvr.ts';
 import {
-  APP_BACKGROUND, APP_OVERLAY, ENTRY_PROTOS, EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, OpenVR, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY, PROP_RENDER_MODEL,
-  PROP_UNIVERSE_ID, PROTOS, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX, type SpaceMemory, type VrTables,
-} from '../components/steamvr/src/openvr.ts';
+  APP_BACKGROUND, APP_OVERLAY, EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK,
+  PROP_DISPLAY_FREQUENCY, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX,
+} from '../components/_shared/openvr/structs.ts';
 import { invert, mul, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
 } from '../components/steamvr/src/fntables.ts';
-import { proto } from '../components/steamvr/src/ffi.ts';
+import { proto } from '../components/_shared/ffi.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件
 const code = read('../vendor/openvr/openvr_capi.h').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-const source = read('../components/steamvr/src/openvr.ts');
+const structSource = read('../components/_shared/openvr/structs.ts');   // 结构体和常量
+const source = read('../components/steamvr/src/openvr.ts');             // 函数原型和包装
 
 const POINTER_BYTES = 8;   // 64 位进程里指针的字节数
 
@@ -300,6 +302,10 @@ test('常量：设备数上限、头显的设备序号、左右手、退出事�
   assert.equal(enumValues.get('EVROverlayError_VROverlayError_KeyInUse'), OVERLAY_KEY_IN_USE);
 });
 
+test('常量：悬浮窗口应用的最高输入优先级和头文件一样', () => {
+  assert.equal(Number(/k_nActionSetOverlayGlobalPriorityMax = (\d+);/.exec(code)?.[1]), PRIORITY_BLOCK);
+});
+
 test('常量：连接时以悬浮窗口应用的类型初始化，探测时以后台应用的类型初始化', () => {
   assert.match(source, /static connect\(options: ConnectOptions\): OpenVR \{[\s\S]{0,160}?\binit\(err, APP_OVERLAY, null\);/);
   assert.match(source, /export function steamVrRunning\(\): boolean \{[\s\S]{0,160}?\binit\(err, APP_BACKGROUND, null\);/);
@@ -312,10 +318,10 @@ test('接线：连接时的选项交给 OpenVR 的构造函数，会话把连接
   assert.match(source, /export function steamVrRunning\(\): boolean \{[\s\S]{0,260}?if \(err\[0\] !== 0\) \{\n    forget\(SPACE\);\n    return false;\n  \}/);
 });
 
-// openvr.ts 里用 struct('名字', …) 定义的全部结构体
-const STRUCTS = [...new Set([...source.matchAll(/\bstruct\('(\w+)'/g)].map(m => m[1] ?? ''))];
+// structs.ts 里用 struct('名字', …) 定义的全部结构体
+const STRUCTS = [...new Set([...structSource.matchAll(/\bstruct\('(\w+)'/g)].map(m => m[1] ?? ''))];
 
-test('结构体：openvr.ts 里定义的都找得到', () => {
+test('结构体：structs.ts 里定义的都找得到', () => {
   assert.ok(STRUCTS.length >= 12, `只找到 ${STRUCTS.length} 个`);
   for (const name of STRUCTS) assert.ok(bodies.has(name), `头文件里没有 ${name}`);
 });

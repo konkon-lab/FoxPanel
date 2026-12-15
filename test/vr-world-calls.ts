@@ -4,7 +4,7 @@
 
 import type { TestContext } from 'node:test';
 import type { Caller } from '@konkon-lab/foxpanel-sdk';
-import { EVENT_QUIT } from '../components/steamvr/src/openvr.ts';
+import { EVENT_QUIT } from '../components/_shared/openvr/structs.ts';
 import { connected, PROBE, shifted } from './vr-helpers.ts';
 
 const WHO: Caller = { component: 'a.other', where: 'process' };

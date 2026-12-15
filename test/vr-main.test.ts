@@ -8,7 +8,7 @@ import { arrange } from '../components/steamvr/src/geometry.ts';
 import { IDENTITY } from '../components/_shared/openvr/mat.ts';
 import { appManifestName, mount, readAttach, readEveryFrame, readFollow, readHit, type Carry } from '../components/steamvr/src/main.ts';
 import type { ConnectOptions } from '../components/steamvr/src/api.ts';
-import { EVENT_QUIT } from '../components/steamvr/src/openvr.ts';
+import { EVENT_QUIT } from '../components/_shared/openvr/structs.ts';
 import { aimPose, squareHit } from '../components/steamvr/src/sim.ts';
 import { overlayKey } from '../components/steamvr/src/surface.ts';
 import { ACTION, at, BLOCK, CLOCK, DEVICE, DOT, HEAD, HUD, info, KB, LEFT, near, Page, PROBE, RIGHT, ROLE, SOURCE, TICK, type Side } from './vr-helpers.ts';

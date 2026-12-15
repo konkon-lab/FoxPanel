@@ -11,59 +11,16 @@ import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
 } from './fntables.ts';
-import { loadLib, proto, PTR_SIZE, struct } from './ffi.ts';
-import { applyDir, applyPoint, distance, IDENTITY, invert, isRigid, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
-import { isObject } from '../../_shared/util.ts';
+import { loadLib, proto, PTR_SIZE } from '../../_shared/ffi.ts';
+import { applyDir, applyPoint, distance, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import {
+  APP_BACKGROUND, APP_OVERLAY, DEFAULT_HZ, EVENTS_MAX, EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY,
+  PROP_RENDER_MODEL, PROP_UNIVERSE_ID, RGBA_BYTES, SIZE, TEXTURE_DIRECTX, TrackedDevicePose, type RawPose,
+} from '../../_shared/openvr/structs.ts';
 import { levelBetween } from './geometry.ts';
 import type { ConnectOptions, Handle, Pose, Tip, Vr } from './api.ts';
 
-// ---------- 结构体(按 openvr_capi.h，Windows 下自然对齐)；函数原型里按名字引用 ----------
-
-const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12) });
-const HmdVector3 = struct('HmdVector3_t', { v: koffi.array('float', 3) });
-const HmdVector2 = struct('HmdVector2_t', { v: koffi.array('float', 2) });
-const TrackedDevicePose = struct('TrackedDevicePose_t', {
-  mDeviceToAbsoluteTracking: HmdMatrix34, vVelocity: HmdVector3, vAngularVelocity: HmdVector3,
-  eTrackingResult: 'int', bPoseIsValid: 'bool', bDeviceIsConnected: 'bool',
-});
-struct('VROverlayIntersectionParams_t', { vSource: HmdVector3, vDirection: HmdVector3, eOrigin: 'int' });
-struct('VROverlayIntersectionResults_t', { vPoint: HmdVector3, vNormal: HmdVector3, vUVs: HmdVector2, fDistance: 'float' });
-const DigitalActionData = struct('InputDigitalActionData_t', {
-  bActive: 'bool', activeOrigin: 'uint64', bState: 'bool', bChanged: 'bool', fUpdateTime: 'float',
-});
-const ActiveActionSet = struct('VRActiveActionSet_t', {
-  ulActionSet: 'uint64', ulRestrictedToDevice: 'uint64', ulSecondaryActionSet: 'uint64', unPadding: 'uint32', nPriority: 'int32',
-});
-const VREvent = struct('VREvent_t', { eventType: 'uint32', trackedDeviceIndex: 'uint32', eventAgeSeconds: 'float', data: koffi.array('uint64', 6) });
-struct('Texture_t', { handle: 'void *', eType: 'int', eColorSpace: 'int' });
-struct('RenderModel_ComponentState_t', { mTrackingToComponentRenderModel: HmdMatrix34, mTrackingToComponentLocal: HmdMatrix34, uProperties: 'uint32' });
-struct('RenderModel_ControllerMode_State_t', { bScrollWheelVisible: 'bool' });
-
-// 结构体的字节数(原生调用要传)
-const SIZE = { digital: koffi.sizeof(DigitalActionData), actionSet: koffi.sizeof(ActiveActionSet), event: koffi.sizeof(VREvent), pose: koffi.sizeof(TrackedDevicePose) };
-
-// openvr_capi.h 里的常量(test/vr-abi.test.ts 拿它们和头文件核对)
-export const APP_OVERLAY = 2;                // EVRApplicationType：悬浮窗口应用
-export const APP_BACKGROUND = 3;             // EVRApplicationType：后台应用，不会启动 SteamVR，未运行时初始化失败
-export const ORIGIN_STANDING = 1;            // ETrackingUniverseOrigin：站立空间
-export const ORIGIN_RAW = 2;                 // ETrackingUniverseOrigin：驱动的原始空间，不跟着游玩空间的挪动走
-export const MAX_DEVICES = 64;               // k_unMaxTrackedDeviceCount：设备序号的上限
-export const HMD_DEVICE = 0;                 // k_unTrackedDeviceIndex_Hmd：头显的设备序号
-export const ROLE_LEFT = 1;                  // ETrackedControllerRole：左手
-export const ROLE_RIGHT = 2;                 // ETrackedControllerRole：右手
-export const EVENT_QUIT = 700;               // EVREventType：SteamVR 正在退出
-export const PROP_RENDER_MODEL = 1003;       // ETrackedDeviceProperty：设备模型名(字符串)
-export const PROP_DISPLAY_FREQUENCY = 2002;  // ETrackedDeviceProperty：头显刷新率(Hz)
-export const PROP_UNIVERSE_ID = 2004;        // ETrackedDeviceProperty：头显当前的追踪空间编号(uint64)，0 = 没有
-export const TEXTURE_DIRECTX = 0;            // ETextureType：D3D11 纹理
-export const OVERLAY_KEY_IN_USE = 17;        // EVROverlayError：悬浮窗口的键已经有了
-
-const DEFAULT_HZ = 90;                // 读不到头显刷新率时用的值(Hz)
-const EVENTS_MAX = 64;                // 一帧最多取的事件数
 const MODEL_NAME_BYTES = 1024;        // 读设备模型名的缓冲大小(字节)
-const RGBA_BYTES = 4;                 // 交给 SetOverlayRaw 的图像每像素的字节数
-
-interface RawPose { mDeviceToAbsoluteTracking: { m: number[] }; bPoseIsValid: boolean; bDeviceIsConnected: boolean }
 
 // 手写的函数原型(koffi 声明)：接口 → 函数表里的方法名 → 声明。test/vr-abi.test.ts 拿它们和 openvr_capi.h 核对
 export const PROTOS = {
@@ -251,14 +208,6 @@ function makeInput(t: VrTables['input']) {
 
 export interface OpenVrOptions extends ConnectOptions {
   kept?: SpaceMemory;   // 基准记在哪，不给时记在这个模块里
-}
-
-// 结构体里的 3×4 矩阵(koffi 读出的是 { m: 12 个 float })收窄成刚体变换；不是的时候为 null
-function matrixOf(raw: unknown): Mat34 | null {
-  const m = isObject(raw) ? raw['m'] : null;
-  if (!Array.isArray(m) && !(m instanceof Float32Array)) return null;
-  const list = Array.from(m as ArrayLike<unknown>, Number);
-  return isRigid(list) ? list : null;
 }
 
 export class OpenVR implements Vr {

@@ -1,0 +1,64 @@
+// OpenVR C 接口用到的结构体(koffi 命名类型，按 openvr_capi.h，Windows 下自然对齐；函数原型里按名字引用)和头文件里的常量。
+// 由 test/vr-abi.test.ts 依据头文件核对。
+
+import koffi from 'koffi';
+import { struct } from '../ffi.ts';
+import { isObject } from '../util.ts';
+import { isRigid, type Mat34 } from './mat.ts';
+
+export const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12) });
+const HmdVector3 = struct('HmdVector3_t', { v: koffi.array('float', 3) });
+const HmdVector2 = struct('HmdVector2_t', { v: koffi.array('float', 2) });
+export const TrackedDevicePose = struct('TrackedDevicePose_t', {
+  mDeviceToAbsoluteTracking: HmdMatrix34, vVelocity: HmdVector3, vAngularVelocity: HmdVector3,
+  eTrackingResult: 'int', bPoseIsValid: 'bool', bDeviceIsConnected: 'bool',
+});
+struct('VROverlayIntersectionParams_t', { vSource: HmdVector3, vDirection: HmdVector3, eOrigin: 'int' });
+struct('VROverlayIntersectionResults_t', { vPoint: HmdVector3, vNormal: HmdVector3, vUVs: HmdVector2, fDistance: 'float' });
+export const DigitalActionData = struct('InputDigitalActionData_t', {
+  bActive: 'bool', activeOrigin: 'uint64', bState: 'bool', bChanged: 'bool', fUpdateTime: 'float',
+});
+export const ActiveActionSet = struct('VRActiveActionSet_t', {
+  ulActionSet: 'uint64', ulRestrictedToDevice: 'uint64', ulSecondaryActionSet: 'uint64', unPadding: 'uint32', nPriority: 'int32',
+});
+export const VREvent = struct('VREvent_t', { eventType: 'uint32', trackedDeviceIndex: 'uint32', eventAgeSeconds: 'float', data: koffi.array('uint64', 6) });
+struct('Texture_t', { handle: 'void *', eType: 'int', eColorSpace: 'int' });
+struct('RenderModel_ComponentState_t', { mTrackingToComponentRenderModel: HmdMatrix34, mTrackingToComponentLocal: HmdMatrix34, uProperties: 'uint32' });
+struct('RenderModel_ControllerMode_State_t', { bScrollWheelVisible: 'bool' });
+
+// 结构体的字节数(原生调用要传)
+export const SIZE = {
+  digital: koffi.sizeof(DigitalActionData), actionSet: koffi.sizeof(ActiveActionSet), event: koffi.sizeof(VREvent), pose: koffi.sizeof(TrackedDevicePose),
+};
+
+// openvr_capi.h 里的常量
+export const APP_OVERLAY = 2;                // EVRApplicationType：悬浮窗口应用
+export const APP_BACKGROUND = 3;             // EVRApplicationType：后台应用，不会启动 SteamVR，未运行时初始化失败
+export const ORIGIN_STANDING = 1;            // ETrackingUniverseOrigin：站立空间
+export const ORIGIN_RAW = 2;                 // ETrackingUniverseOrigin：驱动的原始空间，不随游玩空间的移动而变化
+export const MAX_DEVICES = 64;               // k_unMaxTrackedDeviceCount：设备序号的上限
+export const HMD_DEVICE = 0;                 // k_unTrackedDeviceIndex_Hmd：头显的设备序号
+export const ROLE_LEFT = 1;                  // ETrackedControllerRole：左手
+export const ROLE_RIGHT = 2;                 // ETrackedControllerRole：右手
+export const EVENT_QUIT = 700;               // EVREventType：SteamVR 正在退出
+export const PROP_RENDER_MODEL = 1003;       // ETrackedDeviceProperty：设备模型名(字符串)
+export const PROP_DISPLAY_FREQUENCY = 2002;  // ETrackedDeviceProperty：头显刷新率(Hz)
+export const PROP_UNIVERSE_ID = 2004;        // ETrackedDeviceProperty：头显当前的追踪空间编号(uint64)，0 = 没有
+export const TEXTURE_DIRECTX = 0;            // ETextureType：D3D11 纹理
+export const OVERLAY_KEY_IN_USE = 17;        // EVROverlayError：悬浮窗口的键已经有了
+export const PRIORITY_BLOCK = 0x01ffffff;    // k_nActionSetOverlayGlobalPriorityMax：悬浮窗口应用的动作集能用的最高输入优先级
+
+export const DEFAULT_HZ = 90;                // 无法读取头显刷新率时使用的值(Hz)
+export const EVENTS_MAX = 64;                // 一帧最多取的事件数
+export const RGBA_BYTES = 4;                 // 交给 SetOverlayRaw 的图像每像素的字节数
+
+// koffi 读出的一个设备的姿态
+export interface RawPose { mDeviceToAbsoluteTracking: { m: number[] }; bPoseIsValid: boolean; bDeviceIsConnected: boolean }
+
+// 结构体里的 3×4 矩阵(koffi 读出的是 { m: 12 个 float })收窄成刚体变换；不是的时候为 null
+export function matrixOf(raw: unknown): Mat34 | null {
+  const m = isObject(raw) ? raw['m'] : null;
+  if (!Array.isArray(m) && !(m instanceof Float32Array)) return null;
+  const list = Array.from(m as ArrayLike<unknown>, Number);
+  return isRigid(list) ? list : null;
+}
