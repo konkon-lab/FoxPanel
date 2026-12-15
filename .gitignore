@@ -2,5 +2,6 @@ node_modules/
 dist/
 vendor/rime/
 vendor/asr/
+vendor/tts/
 release/
 coverage/

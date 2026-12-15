@@ -1,0 +1,55 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index f0b5442..925648f 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4859,11 +4859,34 @@ static bool ggml_vk_has_rebar(const vk::PhysicalDevice & physical_device) {
+ 
+ static void ggml_vk_device_start_keepalive(vk_device& device);
+ 
++static std::mutex ggml_vk_devices_mutex;  // guards vk_instance.devices
++
++// Destroys the logical device once the last backend on it is gone: until then
++// the driver holds up to ~1 GB of its own memory for it. ggml_vk_get_device
++// creates the device again when it is needed.
++static void ggml_vk_release_device(size_t idx) {
++    std::lock_guard<std::mutex> lock(ggml_vk_devices_mutex);
++    vk_device & device = vk_instance.devices[idx];
++    if (device == nullptr) {
++        return;
++    }
++    // these belong to the device and hold a reference back to it
++    auto * buft = (ggml_backend_vk_buffer_type_context *) device->buffer_type.context;
++    const long own = (buft ? 1 : 0) + (device->sync_staging ? 1 : 0) + (device->iq_grid_buf ? 1 : 0);
++    if (device.use_count() > 1 + own) {
++        return;
++    }
++    ggml_vk_destroy_buffer(device->sync_staging);
++    ggml_vk_destroy_buffer(device->iq_grid_buf);
++    device->buffer_type.context = nullptr;
++    delete buft;
++    device.reset();
++}
++
+ vk_device ggml_vk_get_device(size_t idx) {
+     VK_LOG_DEBUG("ggml_vk_get_device(" << idx << ")");
+ 
+-    static std::mutex mutex;
+-    std::lock_guard<std::mutex> lock(mutex);
++    std::lock_guard<std::mutex> lock(ggml_vk_devices_mutex);
+ 
+     if (vk_instance.devices[idx] == nullptr) {
+         VK_LOG_DEBUG("Initializing new vk_device");
+@@ -15329,11 +15352,13 @@ static const char * ggml_backend_vk_name(ggml_backend_t backend) {
+ void ggml_backend_vk_free(ggml_backend_t backend) {
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+     VK_LOG_DEBUG("ggml_backend_vk_free(" << ctx->name << ")");
++    const size_t idx = ctx->device->idx;
+ 
+     ggml_vk_cleanup(ctx);
+ 
+     delete ctx;
+     delete backend;
++    ggml_vk_release_device(idx);
+ }
+ 
+ static ggml_backend_buffer_type_t ggml_backend_vk_get_default_buffer_type(ggml_backend_t backend) {
