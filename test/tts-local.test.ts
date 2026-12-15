@@ -11,6 +11,8 @@ import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
 import { tempDir } from './tts-local-helpers.ts';
 
+const DIR = path.resolve(import.meta.dirname, '..', 'components', 'tts-local');
+
 test('模型表：每个文件写着字节数和 sha256，文件名互不相同；两组模型都带编解码器；下载源按提交取', () => {
   const all = [CODEC, DESIGNER, ...Object.values(SPEAKERS)];
   assert.equal(new Set(all.map(f => f.name)).size, all.length);
@@ -151,4 +153,22 @@ test('从参考音频取出的数据：按音频内容和模型大小各存一�
   }
   fs.writeFileSync(file, '{"frames":3}');
   assert.equal(voices.timbre(one, '1.7b'), null);
+});
+
+test('预置音色：均有五种语言的名称和描述，参考音频为 4–12 秒、有声、响度一致，并记录示例文本', t => {
+  const presets = new Voices(path.join(DIR, 'voices'), tempDir(t));
+  const voices = presets.list();
+  assert.ok(voices.length >= 4);
+  assert.equal(voices.length, fs.readdirSync(path.join(DIR, 'voices')).length);
+  for (const v of voices) {
+    for (const text of [v.name, v.description]) assert.deepEqual(Object.keys(text).sort(), ['en', 'ja', 'ko', 'zh-Hans', 'zh-Hant'], v.id);
+    const sample = presets.sample(v.id);
+    const samples = fromWav(sample.wav);
+    assert.ok(samples.length > 4 * RATE && samples.length < 12 * RATE, `${v.id} ${samples.length / RATE} 秒`);
+    assert.ok(audible(samples) && sample.text.length > 10, v.id);
+    // 已经调好响度的再调一次不变
+    const at = samples.findIndex(s => Math.abs(s) > 0.1);
+    assert.ok(Math.abs((level(samples)[at] ?? 0) / (samples[at] ?? 1) - 1) < 0.01, v.id);
+  }
+  assert.equal(new Set(voices.map(v => JSON.stringify(v.name))).size, voices.length);
 });

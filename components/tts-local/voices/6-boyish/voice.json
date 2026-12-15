@@ -1,0 +1,11 @@
+{
+  "name": { "zh-Hans": "少年音", "zh-Hant": "少年音", "ja": "少年の声", "en": "Boyish", "ko": "소년 목소리" },
+  "description": {
+    "zh-Hans": "声音明亮，略带中性",
+    "zh-Hant": "聲音明亮，略帶中性",
+    "ja": "明るく、やや中性的な声",
+    "en": "Bright and slightly androgynous",
+    "ko": "밝고 약간 중성적인 목소리"
+  },
+  "text": "大家好呀，很高兴认识你们。今天天气特别好，我们一起去看看新的地图，拍几张照片吧。"
+}

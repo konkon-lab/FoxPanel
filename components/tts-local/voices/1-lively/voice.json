@@ -1,0 +1,11 @@
+{
+  "name": { "zh-Hans": "活泼女声", "zh-Hant": "活潑女聲", "ja": "明るい女性", "en": "Lively female", "ko": "발랄한 여성" },
+  "description": {
+    "zh-Hans": "清亮柔和，略带笑意，语速自然",
+    "zh-Hant": "清亮柔和，略帶笑意，語速自然",
+    "ja": "明るく柔らかで、少し笑みを含んだ自然な話し方",
+    "en": "Clear and soft with a smile, at a natural pace",
+    "ko": "맑고 부드러우며 웃음기 있는 자연스러운 말투"
+  },
+  "text": "大家好呀，很高兴认识你们。今天天气特别好，我们一起去看看新的地图，拍几张照片吧。"
+}
