@@ -1,0 +1,168 @@
+// 行并成段(components/screen-translate/src/paragraphs.ts)：不并、预设的三档，同一行和隔行的相邻、文字怎么接、段的次序、竖排。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
+import { MERGES, paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
+
+// 不带旋转的一行：左上角 (x, y)，宽 w、高 h
+const line = (text: string, x: number, y: number, w: number, h: number): Line => ({ text, score: 1, rtl: false, quad: [x, y, x + w, y, x + w, y + h, x, y + h] });
+// 绕原点转 degrees 度
+function tilt(l: Line, degrees: number): Line {
+  const a = degrees * Math.PI / 180;
+  const q = l.quad;
+  const at = (i: number): [number, number] => {
+    const x = q[i * 2] ?? 0;
+    const y = q[i * 2 + 1] ?? 0;
+    return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+  };
+  const [p0, p1, p2, p3] = [at(0), at(1), at(2), at(3)];
+  return { ...l, quad: [p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]] };
+}
+// 从右往左写的一行
+const rtl = (l: Line): Line => ({ ...l, rtl: true });
+// 不并和预设的三档
+const RULES = { none: null, ...PRESETS };
+const texts = (lines: readonly Line[], rule: keyof typeof RULES): string[] => paragraphsOf(lines, RULES[rule]).map(p => p.text);
+
+test('能选的四档，预设三档的条件；不并时每行一段，段的框是那一行的外接矩形', () => {
+  assert.deepEqual([...MERGES], ['none', 'narrow', 'standard', 'wide']);
+  const shape = { sameRow: 0.5, verticalRatio: 1.5, tilt: 0.26 };
+  assert.deepEqual(PRESETS, {
+    narrow: { ...shape, lineGap: 0.3, overlap: 0.5, wordGap: 0.5, ratio: 0.7 },
+    standard: { ...shape, lineGap: 0.7, overlap: 0.3, wordGap: 1, ratio: 0.6 },
+    wide: { ...shape, lineGap: 1.5, overlap: 0.1, wordGap: 2, ratio: 0.5 },
+  });
+  const lines = [line('one', 10, 10, 100, 20), line('two', 10, 31, 100, 20)];
+  assert.deepEqual(paragraphsOf(lines, null), [
+    { quad: [10, 10, 110, 10, 110, 30, 10, 30], text: 'one', lines: [0] },
+    { quad: [10, 31, 110, 31, 110, 51, 10, 51], text: 'two', lines: [1] },
+  ]);
+  assert.deepEqual(paragraphsOf([], PRESETS.standard), []);
+});
+
+test('隔行相邻：行距在这一档的范围里才并，范围越宽并得越多', () => {
+  // 行高 20，三行之间的空分别是 4(0.2 行高)、12(0.6 行高)、28(1.4 行高)
+  const lines = [line('a', 10, 0, 200, 20), line('b', 10, 24, 200, 20), line('c', 10, 56, 200, 20), line('d', 10, 104, 200, 20)];
+  assert.deepEqual(texts(lines, 'none'), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(texts(lines, 'narrow'), ['a b', 'c', 'd']);
+  assert.deepEqual(texts(lines, 'standard'), ['a b c', 'd']);
+  assert.deepEqual(texts(lines, 'wide'), ['a b c d']);
+  const counts = Object.values(RULES).map(rule => paragraphsOf(lines, rule).length);
+  assert.deepEqual(counts, [...counts].sort((x, y) => y - x));
+  // 段的框是成员的外接矩形，lines 是成员的下标
+  assert.deepEqual(paragraphsOf(lines, PRESETS.standard)[0], { quad: [10, 0, 210, 0, 210, 76, 10, 76], text: 'a b c', lines: [0, 1, 2] });
+});
+
+test('隔行相邻：水平方向重叠得不够的不并', () => {
+  // 上一行宽 100，下一行宽 100、和它重叠 20(20%)
+  const lines = [line('left', 0, 0, 100, 20), line('right', 80, 24, 100, 20)];
+  assert.deepEqual(texts(lines, 'narrow'), ['left', 'right']);
+  assert.deepEqual(texts(lines, 'standard'), ['left', 'right']);
+  assert.deepEqual(texts(lines, 'wide'), ['left right']);
+});
+
+test('行高相差太多的不并', () => {
+  const lines = [line('Title', 10, 0, 300, 40), line('body', 10, 44, 300, 20)];
+  assert.deepEqual(texts(lines, 'standard'), ['Title', 'body']);
+  assert.deepEqual(texts(lines, 'narrow'), ['Title', 'body']);
+  // 行高之比 0.5 正好在最宽一档的范围里
+  assert.deepEqual(texts(lines, 'wide'), ['Title body']);
+  assert.deepEqual(texts([line('Title', 10, 0, 300, 40), line('body', 10, 44, 300, 19)], 'wide'), ['Title', 'body']);
+});
+
+test('同一行里左右两个框：间隔在范围里才并，按从左到右接', () => {
+  // 行高 20，间隔 16(0.8 行高)
+  const lines = [line('world', 126, 0, 100, 20), line('hello', 10, 1, 100, 20)];
+  assert.deepEqual(texts(lines, 'narrow'), ['hello', 'world']);
+  assert.deepEqual(texts(lines, 'standard'), ['hello world']);
+  assert.deepEqual(paragraphsOf(lines, PRESETS.standard)[0]?.lines, [1, 0]);
+  // 间隔 50(2.5 行高)哪一档都不并
+  assert.deepEqual(texts([line('a', 0, 0, 100, 20), line('b', 150, 0, 100, 20)], 'wide'), ['a', 'b']);
+});
+
+test('文字怎么接：两边都是汉字、假名、全角标点时直接接，否则加一个空格', () => {
+  const two = (a: string, b: string): string => texts([line(a, 0, 0, 200, 20), line(b, 0, 24, 200, 20)], 'standard')[0] ?? '';
+  assert.equal(two('欢迎来到虚拟', '现实的世界'), '欢迎来到虚拟现实的世界');
+  assert.equal(two('今日はいい天気', 'ですね。'), '今日はいい天気ですね。');
+  assert.equal(two('カタカナ、', '漢字'), 'カタカナ、漢字');
+  assert.equal(two('Press the grip', 'button'), 'Press the grip button');
+  assert.equal(two('版本', 'beta'), '版本 beta');
+  assert.equal(two('안녕하세요', '반갑습니다'), '안녕하세요 반갑습니다');
+  assert.equal(two('𠮷野家', '𠮷'), '𠮷野家𠮷');
+});
+
+test('段的次序：自上而下，上边差不多齐的自左而右', () => {
+  const lines = [
+    line('bottom', 10, 300, 100, 20),
+    line('right', 400, 12, 100, 20),
+    line('left', 10, 10, 100, 20),
+    line('left2', 10, 34, 100, 20),
+  ];
+  assert.deepEqual(texts(lines, 'standard'), ['left left2', 'right', 'bottom']);
+  assert.deepEqual(texts(lines, 'none'), ['left', 'right', 'left2', 'bottom']);
+});
+
+test('竖排：几列自右而左接，列里自上而下；竖排和横排的行不并', () => {
+  // 三列，每列宽 20、高 200，列之间空 6；最右一列分成上下两个框
+  const lines = [
+    line('三', 10, 10, 20, 200),
+    line('二', 36, 10, 20, 200),
+    line('一下', 62, 114, 20, 96),
+    line('一上', 62, 10, 20, 100),
+  ];
+  assert.deepEqual(texts(lines, 'standard'), ['一上一下二三']);
+  assert.deepEqual(paragraphsOf(lines, PRESETS.standard)[0]?.lines, [3, 2, 1, 0]);
+  assert.deepEqual(texts([line('竖', 10, 10, 20, 200), line('横排的一行', 34, 10, 200, 20)], 'wide'), ['竖', '横排的一行']);
+});
+
+test('单字行夹在横排行与竖排列之间：按距离较近一方的排列方向处理，横排与竖排不合并为一段', () => {
+  // 横排的一行高 24，右边空 10 是一个 24 见方的字，它下面空 4 是宽 24 的一列
+  const lines = [line('横書きの文', 0, 0, 200, 24), line('縦', 210, 0, 24, 24), line('書きの列', 210, 28, 24, 120)];
+  const out = paragraphsOf(lines, PRESETS.standard);
+  assert.deepEqual(out.map(p => [p.text, p.lines]), [['横書きの文', [0]], ['縦書きの列', [1, 2]]]);
+  assert.deepEqual(out[1]?.quad, [210, 0, 234, 0, 234, 148, 210, 148]);
+  // 该字距横排一行更近(间距 2)时并入横排
+  const closer = [line('横書きの文', 0, 0, 200, 24), line('縦', 202, 0, 24, 24), line('書きの列', 202, 34, 24, 120)];
+  assert.deepEqual(texts(closer, 'standard'), ['横書きの文縦', '書きの列']);
+  // 距离相等时按排在前面的一行处理
+  const even = [line('書きの列', 210, 28, 24, 120), line('縦', 210, 0, 24, 24), line('横書きの文', 0, 0, 206, 24)];
+  assert.deepEqual(texts(even, 'standard'), ['横書きの文', '縦書きの列']);
+  // 两个单字行相邻居中：各自按相邻一侧的排列方向确定，内侧的逐轮确定
+  const chain = [line('横排的字', 0, 0, 96, 24), line('甲', 100, 0, 24, 24), line('乙', 128, 0, 24, 24), line('竖排的列', 128, 26, 24, 96)];
+  assert.deepEqual(texts(chain, 'standard'), ['横排的字甲', '乙竖排的列']);
+});
+
+test('从右往左写的文字：同一行里的几个框自右而左接，并排的几段自右而左排；换行还是自上而下', () => {
+  const row = [rtl(line('يسار', 10, 0, 80, 20)), rtl(line('يمين', 100, 0, 80, 20)), rtl(line('تحت', 10, 26, 170, 20))];
+  assert.deepEqual(texts(row, 'standard'), ['يمين يسار تحت']);
+  assert.deepEqual(paragraphsOf(row, PRESETS.standard)[0]?.lines, [1, 0, 2]);
+  // 隔得远的两段并排：右边的在前
+  const apart = [rtl(line('يسار', 10, 0, 80, 20)), rtl(line('يمين', 300, 0, 80, 20))];
+  assert.deepEqual(texts(apart, 'standard'), ['يمين', 'يسار']);
+  assert.deepEqual(texts(apart.map(l => ({ ...l, rtl: false })), 'standard'), ['يسار', 'يمين']);
+});
+
+test('单字行按相邻行的排列方向处理：横排中窄而高的单字、竖排中方形的单字均可并入', () => {
+  // 行高 20；中间的「1」宽 8、高 20，和两边各空 6
+  const row = [line('Level', 10, 0, 100, 20), line('1', 116, 0, 8, 20), line('done', 130, 0, 80, 20)];
+  assert.deepEqual(texts(row, 'standard'), ['Level 1 done']);
+  assert.deepEqual(paragraphsOf(row, PRESETS.standard)[0]?.lines, [0, 1, 2]);
+  assert.deepEqual(texts(row, 'none'), ['Level', '1', 'done']);
+  // 一列宽 20：上面三个字高 60，下面一个字高 20，中间空 4
+  const column = [line('四', 62, 74, 20, 20), line('一二三', 62, 10, 20, 60)];
+  assert.deepEqual(texts(column, 'standard'), ['一二三四']);
+  assert.deepEqual(paragraphsOf(column, PRESETS.standard)[0]?.lines, [1, 0]);
+  // 两个都只有一个字的按横排
+  assert.deepEqual(texts([line('B', 30, 0, 8, 20), line('A', 16, 0, 8, 20)], 'standard'), ['A B']);
+  // 单独的一个字自己一段
+  assert.deepEqual(paragraphsOf([line('!', 5, 5, 6, 20)], PRESETS.wide), [{ quad: [5, 5, 11, 5, 11, 25, 5, 25], text: '!', lines: [0] }]);
+});
+
+test('整体旋转一定角度的多行仍予合并；方向相差较大的两行不合并', () => {
+  const flat = [line('a', 10, 0, 200, 20), line('b', 10, 24, 200, 20), line('c', 10, 48, 200, 20)];
+  assert.deepEqual(texts(flat.map(l => tilt(l, 12)), 'standard'), ['a b c']);
+  assert.deepEqual(paragraphsOf(flat.map(l => tilt(l, 12)), PRESETS.standard)[0]?.lines, [0, 1, 2]);
+  const [first, second] = flat;
+  assert.ok(first && second);
+  assert.deepEqual(texts([first, tilt(second, 30)], 'wide').length, 2);
+});
