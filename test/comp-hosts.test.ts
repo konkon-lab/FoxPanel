@@ -179,6 +179,8 @@ test('面板页面的消息：原样交给宿主的面板页面部分，带上�
     { t: 'pnPaint', component: 'a.own', id: 'a.clock', on: false },
     { t: 'pnFps', component: 'a.own', id: 'a.clock', fps: 15 },
     { t: 'pnClose', component: 'a.own', id: 'a.clock', linger: true },
+    // 开画布页面
+    { t: 'pnCanvas', component: 'a.own', entry: 'canvas.js', width: 640, height: 360, scale: 1, fps: 30 },
   ];
   for (const m of asked) say(own, m);
   say(shared, { t: 'pnOpen', component: 'a.x', id: 'a.clock', mode: 'window' });

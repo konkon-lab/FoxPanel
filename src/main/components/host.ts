@@ -24,7 +24,7 @@ export interface HostDeps {
   changed(): void;                                     // 状态、加载错误变了
   logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
   gone(host: ComponentHost): void;                     // 这个进程停了或退出了
-  panels(m: PanelRequest, host: ComponentHost): void;           // 显示方对面板页面的操作
+  panels(m: PanelRequest, host: ComponentHost): void;           // 组件对面板页面、画布页面的操作
   panelList(): PanelInfo[];                                     // 当前的面板目录(进程启动时带给它)
   info(): AppInfo;                                              // 当前的应用信息(进程启动时带给它)
   relay(m: RelayRequest, host: ComponentHost): void;            // 远程服务的消息
@@ -170,7 +170,7 @@ export class ComponentHost {
         else this.items.delete(m.id);
         return;
       }
-      case 'pnOpen': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps':
+      case 'pnOpen': case 'pnCanvas': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps':
         return this.deps.panels(m, this);
       case 'rvServe': case 'rvClose': case 'rvState': case 'rvUse': case 'rvEvery': case 'rvCall': case 'rvResult':
         return this.deps.relay(m, this);

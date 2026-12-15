@@ -65,8 +65,15 @@ export type PanelInput =
   | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { kind: 'leave' };
 
-// 面板页面的状态：在加载、加载好了、出错了(加载失败、渲染进程退出、开不了)、没了(面板不在目录里、窗口被关、被别的进程接走)
+// 面板页面、画布页面的状态：在加载、加载好了、出错了(加载失败、渲染进程退出、开不了)、
+// 没了(面板不在目录里、开画布页面的组件不在用了、窗口被关、被别的进程接走)
 export type PanelPageState = 'loading' | 'ready' | 'failed' | 'gone';
+
+// 画布页面的 id：开它的组件 id、「/」、入口路径(组件 id 里没有「/」，和面板 id 不会相同)
+export const canvasId = (component: string, entry: string): string => `${component}/${entry}`;
+
+// 画布页面的入口路径是不是唯一的写法：各段用「/」分开，没有「.」段。同一个文件只有这一种写法，只对得上一个页面 id
+export const isCanvasEntry = (entry: string): boolean => !entry.includes('\\') && entry.split('/').every(seg => seg !== '.');
 
 // 画布页面的宽高(CSS 像素)、纹理倍数、帧率上限
 export interface CanvasShape {
@@ -76,9 +83,12 @@ export interface CanvasShape {
   fps: number;
 }
 
-// 显示方对面板页面的操作；component = 发这条消息的组件，id = 面板 id。pnOpen 以外的只认这一页当前的收帧方(那个进程里的那个组件)发的
+// 组件对面板页面、画布页面的操作；component = 发这条消息的组件，id = 页面 id(面板 id 或画布页面的 id)。
+// pnOpen、pnCanvas 以外的只认这一页当前的收帧方(那个进程里的那个组件)发的
 export type PanelRequest =
   | { t: 'pnOpen'; component: string; id: string; mode: PanelMode }
+  // 开 component 自己的画布页面：entry 是它包里的入口路径，后四项见 CanvasShape
+  | { t: 'pnCanvas'; component: string; entry: string; width: number; height: number; scale: number; fps: number }
   | { t: 'pnClose'; component: string; id: string; linger: boolean }   // linger = 页面留着进保留期(组件停用)，否则销毁
   | { t: 'pnRelease'; component: string; id: string; seq: number }     // 这一帧用完了
   | { t: 'pnInput'; component: string; id: string; event: PanelInput }
@@ -95,10 +105,10 @@ export type ToProcess =
   | { t: 'logs'; lines: LogEntry[] }                          // 新的日志行(启动时先补发已有的)
   | { t: 'info'; info: AppInfo }                              // 应用信息变了
   | { t: 'pnList'; panels: PanelInfo[] }                      // 面板目录变了
-  // 以下四条是面板页面的；component = 本进程里开这一页的组件，id = 面板 id
+  // 以下四条是面板页面、画布页面的；component = 本进程里开这一页的组件，id = 页面 id(面板 id 或画布页面的 id)
   | { t: 'pnFrame'; component: string; id: string; seq: number; handle: string; width: number; height: number }   // 一帧：handle = 复制进本进程的 NT 句柄(十进制)，宽高是这一帧纹理的像素
   | { t: 'pnDrop'; component: string; id: string; seq: number }                  // 宿主放掉了这一帧(压着的帧太多)，不能再用
-  | { t: 'pnSize'; component: string; id: string; width: number; height: number }   // 面板的纹理像素(窗口方式下是页面像素)
+  | { t: 'pnSize'; component: string; id: string; width: number; height: number }   // 这一页的纹理像素(窗口方式下是页面像素)
   | { t: 'pnState'; component: string; id: string; state: PanelPageState; detail?: string }
   // 订阅了的远程服务：生效的提供方的组件 id(没有时 null)和它的状态(没有提供方、它还没发布过时 null)
   | { t: 'rvState'; name: string; state: unknown; provider: string | null }

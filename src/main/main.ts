@@ -27,7 +27,7 @@ import { handleScheme, registerScheme } from './components/protocol.ts';
 import { LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
 import { isComponentId, isWebUrl, textOf } from '../shared/manifest.ts';
 import {
-  IPC, PAGE_IPC, type ComponentResult, type DirListing, type InitPayload, type Locale, type Log, type MediaPlan, type PageLook,
+  IPC, PAGE_IPC, type CanvasPlan, type ComponentResult, type DirListing, type InitPayload, type Locale, type Log, type MediaPlan, type PageLook,
   type PageSize, type PanelPlan, type Settings, type SysStats,
 } from '../shared/types.ts';
 import { errorText, isObject, matchLocale } from '../shared/util.ts';
@@ -142,7 +142,7 @@ function busToPages(channel: string, data: unknown, from?: number): void {
   if (mainWindow.webContents?.id !== from) mainWindow.send(IPC.busEvent, channel, data);
 }
 
-// 外观(深色、界面语言)和页面手里的不一样时发给全部面板页面和媒体页面
+// 外观(深色、界面语言)和页面手里的不一样时发给全部面板页面、画布页面和媒体页面
 function pushLook(): void {
   const look = pageLook();
   const sig = JSON.stringify(look);
@@ -152,12 +152,17 @@ function pushLook(): void {
   media.webContents?.send(PAGE_IPC.lookEvent, look);
 }
 
-// 面板页面：只有生效的显示方所在的进程能开；页面登记成面板页面，带上它的计划里的组件 id 和远程服务
+// 面板页面：只有生效的显示方所在的进程能开；页面登记成面板页面，带上它的计划里的组件 id 和远程服务。
+// 画布页面：只有开它的组件所在的进程能开；页面登记成这个组件的画布页面，带上它够得着的远程服务
 function newPanels(): PanelPages {
   return new PanelPages({
     display: () => components.store.servingId('panels', settings.components),
+    canvas: (component, entry) => components.store.canvasPlan(component, entry, settings.components),
     createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, uiLocale()), events),
-    adopt: (page, plan) => senders.addPanel(page, plan.id, planIds(plan), plan.remotes),
+    adopt: (page, plan) => {
+      if (plan.kind === 'panel') senders.addPanel(page, plan.id, planIds(plan), plan.remotes);
+      else senders.addCanvas(page, plan.id, plan.remotes);
+    },
     dropped: page => {
       senders.remove(page);
       pageBus.drop(page);
@@ -311,8 +316,8 @@ function registerIpc(): void {
     busToPages(channel, data, e.sender.id);
   });
   ipc.on(IPC.busListen, POLICY.busListen, (e, channel, on) => pageBus.listen(e.sender.id, channel, on));
-  // 面板页面和媒体页面取自己的计划
-  ipc.handle(PAGE_IPC.plan, POLICY.plan, (e): PanelPlan | MediaPlan => {
+  // 面板页面、媒体页面、画布页面取自己的计划
+  ipc.handle(PAGE_IPC.plan, POLICY.plan, (e): PanelPlan | MediaPlan | CanvasPlan => {
     if (senders.get(e.sender.id)?.kind === 'media') return mediaPlan();
     const plan = panels.planOf(e.sender.id);
     if (!plan) throw new Error('没有这一页的计划');

@@ -460,7 +460,10 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   // 面板页面：用窄 preload 建窗口，登记成面板页面(带面板 id、计划里的组件 id 和远程服务)，窗口没了时注销；只有生效的显示方能开
   const panelDeps = functionSource(main, 'newPanels');
   assert.match(panelDeps, /createWindow: \(spec, events\) => createPanelWindow\(spec, PAGE_PRELOAD, /);
-  assert.match(panelDeps, /adopt: \(page, plan\) => senders\.addPanel\(page, plan\.id, planIds\(plan\), plan\.remotes\),/);
+  assert.match(panelDeps, /if \(plan\.kind === 'panel'\) senders\.addPanel\(page, plan\.id, planIds\(plan\), plan\.remotes\);/);
+  // 画布页面：登记成开它的组件的画布页面(带它够得着的远程服务)，要加载的东西由组件目录给
+  assert.match(panelDeps, /else senders\.addCanvas\(page, plan\.id, plan\.remotes\);/);
+  assert.match(panelDeps, /canvas: \(component, entry\) => components\.store\.canvasPlan\(component, entry, settings\.components\),/);
   assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);\n\s+relay\.pagesChanged\(\);\n\s+\},/);
   assert.match(panelDeps, /restarted: page => pageBus\.drop\(page\),/);
   assert.match(panelDeps, /display: \(\) => components\.store\.servingId\('panels', settings\.components\),/);
@@ -501,7 +504,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(look, /if \(sig === lookSig\) return;\n  lookSig = sig;\n  panels\.sendAll\(PAGE_IPC\.lookEvent, look\);\n  media\.webContents\?\.send\(PAGE_IPC\.lookEvent, look\);/);
   assert.match(main, /const pageLook = \(\): PageLook => \(\{ dark: settings\.panels\.dark, locale: uiLocale\(\) \}\);/);
   // 页面取计划：媒体页面拿媒体页面的，面板页面拿自己那一块的，别的拿不到
-  assert.match(main, /ipc\.handle\(PAGE_IPC\.plan, POLICY\.plan, \(e\): PanelPlan \| MediaPlan => \{\n    if \(senders\.get\(e\.sender\.id\)\?\.kind === 'media'\) return mediaPlan\(\);\n    const plan = panels\.planOf\(e\.sender\.id\);\n    if \(!plan\) throw new Error/);
+  assert.match(main, /ipc\.handle\(PAGE_IPC\.plan, POLICY\.plan, \(e\): PanelPlan \| MediaPlan \| CanvasPlan => \{\n    if \(senders\.get\(e\.sender\.id\)\?\.kind === 'media'\) return mediaPlan\(\);\n    const plan = panels\.planOf\(e\.sender\.id\);\n    if \(!plan\) throw new Error/);
   // 面板页面请显示方收起自己：只能收起自己这一块，调用者是核心填的面板 id
   assert.match(main, /if \(info\?\.kind === 'panel'\) relay\.tell\('panels', 'open', \[info\.panel, false\], \{ component: info\.panel, where: 'panel' \}\);/);
   // 远程服务的状态只发给登记着的页面，页面一侧的通道由 ServiceRelay 经 ipc 注册
