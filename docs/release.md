@@ -101,7 +101,7 @@
 
 | 脚本 | 读 | 写 |
 |---|---|---|
-| `gen-openvr.ts` | `vendor/openvr/openvr_capi.h` | `components/_shared/openvr/fntables.ts`：各接口函数表里的方法顺序和接口版本。换头文件后重新生成，`test/vr-abi.test.ts` 拿头文件核对它，和 `components/_shared/openvr/` 的 `protos.ts`、`structs.ts` 里手写的函数原型、结构体、常量 |
+| `gen-openvr.ts` | `vendor/openvr/openvr_capi.h` | `components/_shared/openvr/fntables.ts`：各接口函数表里的方法顺序和接口版本。换头文件后重新生成，`test/vr-abi.test.ts` 拿头文件核对它，和 `components/_shared/openvr/` 的 `protos.ts`、`structs.ts`、游玩空间组件的 `vr.ts` 里手写的函数原型、结构体、常量 |
 | `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写用装着的最新版) | `components/_shared/d3d/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它，装着 Windows SDK 时拿头文件逐项比 |
 | `gen-pointer.ts` | | `resources/vr/pointer.png`：VR 指针圆点，128 像素 |
 | `gen-logo.ts` | `resources/icon.png` | `components/window-shell/src/logo.png`：主窗口侧栏的标志，192 像素 |

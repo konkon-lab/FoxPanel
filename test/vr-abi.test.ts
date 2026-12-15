@@ -20,6 +20,7 @@ import {
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION, IVRChaperoneSetup_METHODS, IVRChaperoneSetup_VERSION,
   IVRCompositor_METHODS, IVRCompositor_VERSION,
 } from '../components/_shared/openvr/fntables.ts';
+import * as SPACE from '../components/playspace/src/vr.ts';
 import { proto } from '../components/_shared/ffi.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -391,6 +392,77 @@ for (const [name, decl] of Object.entries<string>(ENTRY_PROTOS)) {
     assert.ok(want, `头文件里没有 ${name}`);
     assert.deepEqual(protoProblems(decl, signature(want), ENTRY_CONVENTION), []);
   });
+}
+
+// ---------- 游玩空间组件(components/playspace/src/vr.ts) ----------
+
+const spaceSource = read('../components/playspace/src/vr.ts');
+// 它定义的结构体里，上面没核对过的
+const SPACE_STRUCTS = [...new Set([...spaceSource.matchAll(/\bstruct\('(\w+)'/g)].map(m => m[1] ?? ''))];
+
+test('游玩空间：结构体都找得到，入口函数的声明和 protos.ts 的一样', () => {
+  for (const name of SPACE_STRUCTS) assert.ok(bodies.has(name), `头文件里没有 ${name}`);
+  assert.deepEqual(SPACE.ENTRY_PROTOS, ENTRY_PROTOS);
+});
+
+// koffi 的命名类型整个进程只有一份，重名时用的是上面 structs.ts、protos.ts 的；重名的写法要一样，才算核对过
+test('游玩空间：和 structs.ts、protos.ts 重名的结构体、原型写法相同', () => {
+  const definition = (source: string, name: string): string => (source.split(`struct('${name}', {`)[1]?.split('});')[0] ?? '').replace(/\s+/g, '').replace(/,$/, '');
+  const both = SPACE_STRUCTS.filter(n => STRUCTS.includes(n));
+  assert.ok(both.length > 0);
+  for (const name of both) {
+    assert.ok(definition(spaceSource, name), name);
+    assert.equal(definition(spaceSource, name), definition(structSource, name), name);
+  }
+  const named = (groups: Record<string, Record<string, string>>): Map<string, string> => new Map(Object.values(groups).flatMap(g => Object.values(g)).map(d => [/(\w+)\s*\(/.exec(d)?.[1] ?? '', d]));
+  const shared = named(PROTOS);
+  for (const [name, decl] of named(SPACE.PROTOS)) if (shared.has(name)) assert.equal(decl, shared.get(name));
+});
+
+for (const name of SPACE_STRUCTS.filter(n => !STRUCTS.includes(n))) {
+  test(`游玩空间：结构体 ${name} 的大小、对齐、字段和头文件一样`, () => {
+    const k = koffi.type(name);
+    const h = layout(name);
+    assert.deepEqual({ size: k.size, align: k.alignment }, { size: h.size, align: h.align });
+    const members = Object.values(k.members ?? {});
+    assert.deepEqual(members.map(m => `${m.name} @${m.offset}`), h.fields.map(f => `${f.name} @${f.offset}`));
+    const problems = h.fields.flatMap((f, i) => {
+      const m = members[i];
+      const why = m ? mismatch(f.type, m.type) : '缺字段';
+      return why ? [`${f.name}：${why}`] : [];
+    });
+    assert.deepEqual(problems, []);
+  });
+}
+
+test('游玩空间：常量和头文件一样', () => {
+  assert.equal(Number(/k_unMaxTrackedDeviceCount = (\d+);/.exec(code)?.[1]), SPACE.MAX_DEVICES);
+  assert.equal(Number(/k_unTrackedDeviceIndex_Hmd = (\d+);/.exec(code)?.[1]), SPACE.HMD_DEVICE);
+  assert.equal(enumValues.get('ETrackedControllerRole_TrackedControllerRole_LeftHand'), SPACE.ROLE_LEFT);
+  assert.equal(enumValues.get('ETrackedControllerRole_TrackedControllerRole_RightHand'), SPACE.ROLE_RIGHT);
+  assert.equal(enumValues.get('EVREventType_VREvent_Quit'), SPACE.EVENT_QUIT);
+  assert.equal(enumValues.get('EVRApplicationType_VRApplication_Overlay'), SPACE.APP_OVERLAY);
+  assert.equal(enumValues.get('EVRApplicationType_VRApplication_Background'), SPACE.APP_BACKGROUND);
+  assert.equal(enumValues.get('ETrackingUniverseOrigin_TrackingUniverseRawAndUncalibrated'), SPACE.ORIGIN_RAW);
+  assert.equal(enumValues.get('ETrackedDeviceProperty_Prop_CurrentUniverseId_Uint64'), SPACE.PROP_UNIVERSE_ID);
+  assert.equal(enumValues.get('ETrackingResult_TrackingResult_Running_OK'), SPACE.TRACKING_OK);
+  assert.equal(enumValues.get('EChaperoneConfigFile_Live'), SPACE.CONFIG_LIVE);
+});
+
+test('游玩空间：带调用约定的声明都在 PROTOS 和 ENTRY_PROTOS 里', () => {
+  const listed = Object.values(SPACE.PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(SPACE.ENTRY_PROTOS).length;
+  assert.equal(spaceSource.match(/\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g)?.length, listed);
+});
+
+for (const [iface, group] of Object.entries(SPACE.PROTOS)) {
+  const table = fnTable(iface);
+  for (const [method, decl] of Object.entries<string>(group)) {
+    test(`游玩空间：原型 ${iface}.${method} 的参数和返回值和头文件一样`, () => {
+      const want = table.get(method);
+      assert.ok(want, `头文件的函数表里没有 ${method}`);
+      assert.deepEqual(protoProblems(decl, signature(want), TABLE_CONVENTION), []);
+    });
+  }
 }
 
 // ---------- 包装方法 ----------
