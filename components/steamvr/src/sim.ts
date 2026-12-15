@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { LogLevel, PanelFeed, PanelInput } from '@konkon-lab/foxpanel-sdk';
+import { applyDir, applyPoint, IDENTITY, invert, mul, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import type { Gpu, Handle, Hit, VrBackend } from './api.ts';
 import { D3D } from './d3d.ts';
 import { FakeVr, type FakeOverlay } from './fake.ts';
-import { applyDir, applyPoint, IDENTITY, invert, mul, type Mat34, type Vec3 } from './geometry.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from './openvr.ts';
 import { overlayKey } from './surface.ts';
 

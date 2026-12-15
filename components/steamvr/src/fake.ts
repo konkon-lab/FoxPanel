@@ -1,8 +1,8 @@
 // 不碰原生库的 Vr 和 Gpu：每一次调用都记下来，悬浮窗口、纹理的状态放在内存里；
 // 头和手的姿态、按键、求交结果、哪个方法出错由外面给。
 
+import { IDENTITY, mul, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { GpuLost, type Button, type Gpu, type Handle, type Hit, type Pose, type Tip, type Vr } from './api.ts';
-import { IDENTITY, mul, type Mat34 } from './geometry.ts';
 
 // 一次调用：哪个对象、方法名、参数
 export interface Call {

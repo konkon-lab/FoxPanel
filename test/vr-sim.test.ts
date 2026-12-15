@@ -6,7 +6,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { readLayout } from '../components/_shared/panels/layout.ts';
 import { FakeGpu, type FakeGpuObject } from '../components/steamvr/src/fake.ts';
-import { arrange, IDENTITY, ray, uvToPixel } from '../components/steamvr/src/geometry.ts';
+import { arrange, ray, uvToPixel } from '../components/steamvr/src/geometry.ts';
+import { IDENTITY } from '../components/_shared/openvr/mat.ts';
 import { aimPose, createSim, encodePng, loadSim, parseScript, SIM_ENV, squareHit, type SimPanel, type SimResult, type SimScript } from '../components/steamvr/src/sim.ts';
 import { at, CLOCK, DEVICE, KB, Rig, settingsWith, TIPS, turned, WRIST, type RigOptions } from './vr-helpers.ts';
 

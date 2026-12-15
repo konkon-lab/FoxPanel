@@ -12,7 +12,8 @@ import {
 import { errorText } from '../../_shared/util.ts';
 import { GpuLost, type Gpu, type Handle, type Vr } from './api.ts';
 import type { Board } from './control.ts';
-import { anchorDefault, anchorPose, arrange, glanceShown, needsArrange, position, relativeTo, type Mat34, type Vec3 } from './geometry.ts';
+import { anchorDefault, anchorPose, arrange, glanceShown, needsArrange, relativeTo } from './geometry.ts';
+import { position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import type { Command, PanelShape } from './interact.ts';
 import { overlayKey, Surface } from './surface.ts';
 

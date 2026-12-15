@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { readLayout, recordOf, type Layout, type PanelRecord } from '../components/_shared/panels/layout.ts';
 import { FAKE_MODEL } from '../components/steamvr/src/fake.ts';
-import { axis, dotPose, position } from '../components/steamvr/src/geometry.ts';
+import { dotPose } from '../components/steamvr/src/geometry.ts';
+import { axis, position } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
 import { squareHit } from '../components/steamvr/src/sim.ts';
 import {

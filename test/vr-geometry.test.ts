@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  anchorDefault, anchorPose, applyDir, applyPoint, arrange, clampToQuad, glanceShown, IDENTITY, isRigid, levelBetween, nearestHit, needsArrange, rayQuad, relativeTo, settlePose,
-  type Mat34, type QuadHit, type Vec3,
-} from '../components/steamvr/src/geometry.ts';
+import { anchorDefault, anchorPose, arrange, clampToQuad, glanceShown, levelBetween, nearestHit, needsArrange, rayQuad, relativeTo, settlePose, type QuadHit } from '../components/steamvr/src/geometry.ts';
+import { applyDir, applyPoint, IDENTITY, isRigid, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
 
 // 这里的期望值都用下面几个直接写出来的旋转矩阵和手算的数得到，不经过被测的函数
 

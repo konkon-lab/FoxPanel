@@ -3,9 +3,8 @@
 
 import type { DisplayOptions, PanelAnchor, PanelInput } from '@konkon-lab/foxpanel-sdk';
 import type { Button } from './api.ts';
-import {
-  anchorPose, approach, clampToQuad, distance, dotPose, nearestHit, position, relativeTo, rigid, settlePose, type Mat34, type QuadHit,
-} from './geometry.ts';
+import { anchorPose, approach, clampToQuad, dotPose, nearestHit, relativeTo, rigid, settlePose, type QuadHit } from './geometry.ts';
+import { distance, position, type Mat34 } from '../../_shared/openvr/mat.ts';
 
 const FOLLOW_TAU = 0.04;             // 抓着的面板跟手的平滑时间常数(秒)
 const STRETCH_MIN_DISTANCE = 0.05;   // 缩放时两手距离的下限(米)：比它近的都按它算，免得拿接近 0 的数当除数

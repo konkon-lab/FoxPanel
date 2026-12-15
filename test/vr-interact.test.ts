@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DisplayOptions } from '@konkon-lab/foxpanel-sdk';
-import { dotPose, position, ray, rayQuad, settlePose, type Mat34 } from '../components/steamvr/src/geometry.ts';
+import { dotPose, ray, rayQuad, settlePose } from '../components/steamvr/src/geometry.ts';
+import { position, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import {
   blockPriority, driver, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type Grab, type HandAim, type HandIndex, type HandInput, type PanelShape,
   type State,

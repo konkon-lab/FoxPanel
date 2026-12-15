@@ -10,7 +10,7 @@ import {
   APP_BACKGROUND, APP_OVERLAY, ENTRY_PROTOS, EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, OpenVR, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY, PROP_RENDER_MODEL,
   PROP_UNIVERSE_ID, PROTOS, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX, type SpaceMemory, type VrTables,
 } from '../components/steamvr/src/openvr.ts';
-import { invert, mul, type Mat34 } from '../components/steamvr/src/geometry.ts';
+import { invert, mul, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GpuLost } from '../components/steamvr/src/api.ts';
 import { check, deviceLost } from '../components/steamvr/src/d3d.ts';
 import { FAKE_MODEL, FakeGpu, FakeVr, type Call } from '../components/steamvr/src/fake.ts';
-import { IDENTITY } from '../components/steamvr/src/geometry.ts';
+import { IDENTITY } from '../components/_shared/openvr/mat.ts';
 import { ROLE_LEFT } from '../components/steamvr/src/openvr.ts';
 import { APP_KEY, overlayKey, Surface } from '../components/steamvr/src/surface.ts';
 import { at, fakeClock, Page, textures } from './vr-helpers.ts';

@@ -3,7 +3,7 @@
 // 面板空间：这里的姿态、位置、射线共用的坐标系，Y 朝上，单位米；原点和朝向由各个实现定(OpenVR 的见 openvr.ts)。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
-import type { Mat34, Vec3 } from './geometry.ts';
+import type { Mat34, Vec3 } from '../../_shared/openvr/mat.ts';
 
 // 悬浮窗口、动作、动作集、输入源的句柄(uint64；小的数是 number，大的是 bigint)
 export type Handle = number | bigint;

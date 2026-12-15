@@ -8,7 +8,8 @@ import path from 'node:path';
 import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, type PanelsCommand } from '../components/_shared/panels/calls.ts';
 import { emptyLayout, readSettings, shownSet, withCatalog } from '../components/_shared/panels/layout.ts';
-import { anchorDefault, anchorPose, arrange, axis, glanceShown, mul, position, ray, rayQuad, type Mat34 } from '../components/steamvr/src/geometry.ts';
+import { anchorDefault, anchorPose, arrange, glanceShown, ray, rayQuad } from '../components/steamvr/src/geometry.ts';
+import { axis, mul, position, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { aimPose, encodePng, parseScript } from '../components/steamvr/src/sim.ts';
 import {
   Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,

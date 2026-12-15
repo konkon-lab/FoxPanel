@@ -12,8 +12,9 @@ import {
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
 } from './fntables.ts';
 import { loadLib, proto, PTR_SIZE, struct } from './ffi.ts';
+import { applyDir, applyPoint, distance, IDENTITY, invert, isRigid, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import { isObject } from '../../_shared/util.ts';
-import { applyDir, applyPoint, distance, IDENTITY, invert, isRigid, levelBetween, mul, position, type Mat34, type Vec3 } from './geometry.ts';
+import { levelBetween } from './geometry.ts';
 import type { ConnectOptions, Handle, Pose, Tip, Vr } from './api.ts';
 
 // ---------- 结构体(按 openvr_capi.h，Windows 下自然对齐)；函数原型里按名字引用 ----------

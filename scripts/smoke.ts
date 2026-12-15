@@ -37,7 +37,8 @@ import koffi from 'koffi';
 import type { PanelsState } from '@konkon-lab/foxpanel-sdk';
 import { PROCESS_ONLY } from '../components/_shared/ime-services.ts';
 import { MIC as ASR_MIC } from '../components/asr/src/channels.ts';
-import { anchorDefault, axis, facing, invert, mul, position, type Mat34, type Vec3 } from '../components/steamvr/src/geometry.ts';
+import { anchorDefault, facing } from '../components/steamvr/src/geometry.ts';
+import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
 import type { LogEntry, PageApi } from '../src/shared/types.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 
