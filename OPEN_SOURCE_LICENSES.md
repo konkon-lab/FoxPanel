@@ -52,6 +52,12 @@
 | Fun-ASR-Nano | Apache-2.0 | https://github.com/FunAudioLLM/Fun-ASR |
 | Qwen3-0.6B 分词器 | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-0.6B |
 | Silero VAD | MIT | https://github.com/snakers4/silero-vad |
+| qwentts.cpp | MIT | https://github.com/ServeurpersoCom/qwentts.cpp |
+| ggml | MIT | https://github.com/ServeurpersoCom/ggml |
+| YaRN | MIT | https://github.com/jquesnelle/yarn |
+| Vulkan-Hpp | MIT 或 Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Hpp |
+| SPIRV-Headers | MIT | https://github.com/KhronosGroup/SPIRV-Headers |
+| Qwen3-TTS | Apache-2.0 | https://github.com/QwenLM/Qwen3-TTS |
 
 输入法引擎 `rime.dll` 带着 GPL-3.0 的 librime-octagram，再分发整个安装包时还要满足 GPL-3.0 的条件。
 
@@ -59,3 +65,8 @@
 kaldi-decoder、kaldifst、OpenFst、kaldi-native-fbank、kaldi_native_io、kaldi-hmm-gmm、simple-sentencepiece 和 JSON for Modern C++。模型随安装包分发(`vendor/asr/`)，
 来源写在 `vendor/asr/NOTICE.txt`，许可证全文在 `vendor/asr/licenses/`(静态链接的几个 Apache-2.0 的库沿用 sherpa-onnx 附带的许可证全文)。SenseVoiceSmall 由阿里巴巴集团的 FunASR 团队发布，
 按它的模型开源协议分发：注明来源和作者、保留模型名称。
+
+本地的合成服务(`components/tts-local`)用 qwentts.cpp 和 ggml 编成的 `qwen.dll` 运行 Qwen3-TTS(阿里巴巴集团通义千问团队发布)。两份源码都有改动，
+修改内容见 `scripts/vendor-tts.*.patch`；引擎的来源写在 `vendor/tts/NOTICE.txt`，许可证全文在 `vendor/tts/licenses/`。模型不随安装包分发，由用户在程序里下载，
+用的是转成 GGUF 并量化的文件：https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF ，下载时优先使用内容相同的镜像地址
+https://modelscope.cn/models/tardigrade4ai/Qwen3-TTS-GGUF (两处的文件按同一份 sha256 核对)。组件带着的六个音色的参考音频是用 Qwen3-TTS 的 VoiceDesign 模型按文字描述合成的，不是真人录音。

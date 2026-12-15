@@ -76,6 +76,7 @@ jobs:
       - run: npm ci
       - run: npm run vendor:rime
       - run: npm run vendor:asr
+      - run: npm run vendor:tts
       - run: npm run check
       - name: 发预装组件到 npm
         if: vars.PUBLISH_COMPONENTS == 'true'

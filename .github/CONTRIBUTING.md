@@ -61,6 +61,8 @@ npm start
 
 本地的识别服务(「本地识别」)要的模型不在仓库里：`npm run vendor:asr` 下载到 `vendor/asr/`(约 1.32 GB，来自 huggingface.co，连不上时换 hf-mirror.com)。不使用该组件时可不下载，启用时日志会提示缺少文件；执行 `npm run pack` 前须下载。
 
+本地的合成服务(「本地语音」)的引擎从源码构建：`npm run vendor:tts` 编到 `vendor/tts/`，要有带 C++ 工具集的 Visual Studio 2022 或更新的版本，第一次另外下载约 360 MB 的工具。源码、工具和中间文件留在 `node_modules/.cache/foxpanel-tts`(约 2.4 GB)，可以删，再构建时重新下载。不使用该组件时可不构建，启用时加载模型会失败；执行 `npm run pack` 前须完成构建。模型由用户在程序里下载。
+
 ## 代码约定
 
 ### 代码
@@ -122,6 +124,7 @@ feat/fix/ui：简短标题
 | `npm run build` | 打包到 `dist/` |
 | `npm run vendor:rime` | 下载输入法引擎和词库到 `vendor/rime/` |
 | `npm run vendor:asr` | 下载本地识别服务的模型到 `vendor/asr/` |
+| `npm run vendor:tts` | 从源码构建本地合成服务的引擎到 `vendor/tts/` |
 | `npm run typecheck` | 类型检查(vue-tsc，含 .vue) |
 | `npm run lint` | ESLint |
 | `npm test` | 单元测试(node:test，直接跑 .ts) |
