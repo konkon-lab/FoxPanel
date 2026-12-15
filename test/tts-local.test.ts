@@ -224,11 +224,11 @@ const SOUND = Float32Array.from({ length: 2400 }, (_, i) => Math.sin(i / 5) / 4)
 const LINE = { text: '你好', language: 'zh', voice: '描述', frames: 40, seed: 1 } as const;
 const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-// 调度连接模拟引擎和显卡。events 依次记录加载、释放和合成；say 为合成一句时的行为(未提供时直接输出音频)
-function stageWith(over: Partial<StageDeps> & { memory?: () => Memory | null; say?: (line: Line) => Promise<Float32Array> } = {}) {
+// 调度连接模拟引擎和显卡。events 依次记录加载、释放、合成和是否降低优先级；say、timbre 为合成一句、提取音色时的行为(未提供 say 时直接输出音频)
+function stageWith(over: Partial<StageDeps> & { memory?: () => Memory | null; say?: (line: Line) => Promise<Float32Array>; timbre?: () => Promise<Timbre> } = {}) {
   const events: string[] = [];
   const logs: string[] = [];
-  const { memory, say, ...deps } = over;
+  const { memory, say, timbre, ...deps } = over;
   const stage = new Stage({
     load: async talker => {
       events.push(`load ${talker}`);
@@ -237,29 +237,30 @@ function stageWith(over: Partial<StageDeps> & { memory?: () => Memory | null; sa
           events.push(`say ${line.text}`);
           return say ? say(line) : Promise.resolve(SOUND);
         },
-        timbre: () => assert.fail('这里不取音色'),
+        timbre: timbre ?? (() => assert.fail('这里不取音色')),
         close: async () => { events.push(`close ${talker}`); },
       };
       return model;
     },
-    gpu: { yield: () => true, memory: memory ?? (() => ({ total: 16 * GB, used: 4 * GB })) },
+    gpu: { yield: on => { events.push(on ? 'yield' : 'push'); return true; }, memory: memory ?? (() => ({ total: 16 * GB, used: 4 * GB })) },
     plan: pack => ({ talker: pack, codec: 'codec', memory: 3 * GB }),
     warm: async (_pack, speaker) => { await speaker.say({ ...LINE, text: '热身' }); },
     log: text => { logs.push(text.replace(/in [\d.]+s$/, 'in Ns')); },
     changed: () => undefined,
+    idleMs: () => 0,
     ...deps,
   });
   return { stage, events, logs };
 }
 
-test('调度：按需加载所需模型组并释放另一组；同一组不重复加载', async () => {
+test('调度：按需加载所需模型组并释放另一组；加载和预热期间不降低显卡优先级，之后降低；同一组不重复加载', async () => {
   const s = stageWith();
   await s.stage.run('speak', speaker => speaker.say(LINE));
-  assert.deepEqual(s.events, ['load speak', 'say 热身', 'say 你好']);
+  assert.deepEqual(s.events, ['push', 'load speak', 'say 热身', 'yield', 'say 你好']);
   assert.deepEqual(s.stage.state, { pack: 'speak', loading: false, error: null, failed: null });
   await s.stage.run('speak', speaker => speaker.say(LINE));
   await s.stage.run('design', speaker => speaker.say(LINE));
-  assert.deepEqual(s.events.slice(3), ['say 你好', 'close speak', 'load design', 'say 热身', 'say 你好']);
+  assert.deepEqual(s.events.slice(5), ['say 你好', 'close speak', 'push', 'load design', 'say 热身', 'yield', 'say 你好']);
   assert.deepEqual(s.logs, ['speak model ready in Ns', 'design model ready in Ns']);
   await s.stage.release();
   assert.deepEqual([s.events.at(-1), s.stage.state.pack], ['close design', null]);
@@ -286,7 +287,7 @@ test('调度：显存不够、文件不全时不加载，原因留在状态里�
   let used = 13 * GB;
   const s = stageWith({ memory: () => ({ total: 16 * GB, used }) });
   await assert.rejects(s.stage.run('speak', async () => undefined), LowMemory);
-  assert.deepEqual(s.events, []);
+  assert.deepEqual(s.events, ['yield']);
   const { error } = s.stage.state;
   assert.ok(error instanceof LowMemory && error.free === 3 * GB && error.need === 3.5 * GB);
   used = 4 * GB;
@@ -304,8 +305,80 @@ test('调度：显存不够、文件不全时不加载，原因留在状态里�
 
   const silent = stageWith({ warm: () => Promise.reject(new Error('没声音')) });
   await assert.rejects(silent.stage.run('speak', async () => undefined), /没声音/);
-  assert.deepEqual(silent.events, ['load speak', 'close speak']);
+  assert.deepEqual(silent.events, ['push', 'load speak', 'close speak', 'yield']);
   assert.equal(silent.stage.state.pack, null);
+});
+
+test('调度：合成时 1 秒内无新音频则恢复显卡优先级，合成结束后再次降低；持续输出时保持不变', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  let finish = (): void => undefined;
+  let sounded = (): void => undefined;
+  const s = stageWith({
+    say: line => new Promise(resolve => {
+      sounded = () => { line.onAudio(); };
+      finish = () => resolve(SOUND);
+      if (line.text === '热身') resolve(SOUND);
+    }),
+  });
+  const speaking = s.stage.run('speak', speaker => speaker.say(LINE));
+  for (let i = 0; i < 10; i++) await tick();
+  assert.deepEqual(s.events, ['push', 'load speak', 'say 热身', 'yield', 'say 你好']);
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(900);
+    sounded();
+  }
+  assert.equal(s.events.length, 5);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(s.events.slice(5), ['push']);
+  t.mock.timers.tick(5000);
+  finish();
+  await speaking;
+  assert.deepEqual(s.events.slice(5), ['push', 'yield']);
+  await s.stage.close();
+});
+
+test('调度：提取音色 1 秒内未完成时恢复显卡优先级，完成后再次降低', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const timbre: Timbre = { speaker: Float32Array.of(1), codes: Int32Array.of(1), frames: 1, codebooks: 1, text: '一' };
+  let finish = (): void => undefined;
+  const s = stageWith({ timbre: () => new Promise(resolve => { finish = () => resolve(timbre); }) });
+  const taking = s.stage.run('speak', speaker => speaker.timbre(SOUND, '一'));
+  for (let i = 0; i < 10; i++) await tick();
+  assert.deepEqual(s.events, ['push', 'load speak', 'say 热身', 'yield']);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(s.events.slice(4), ['push']);
+  finish();
+  assert.equal(await taking, timbre);
+  assert.deepEqual(s.events.slice(4), ['push', 'yield']);
+  await s.stage.close();
+});
+
+test('调度：闲置达到时限时释放模型，时限由模型组决定，有新任务时重新加载；显存即将耗尽时也释放；有任务时均不释放', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  let used = 4 * GB;
+  const s = stageWith({ idleMs: pack => (pack === 'speak' ? 60_000 : 20_000), memory: () => ({ total: 16 * GB, used }) });
+  await s.stage.run('speak', async () => {
+    t.mock.timers.tick(120_000);
+    await tick();
+  });
+  assert.equal(s.stage.state.pack, 'speak');
+  t.mock.timers.tick(50_000);
+  await tick();
+  assert.equal(s.stage.state.pack, 'speak');
+  t.mock.timers.tick(10_000);
+  await tick();
+  assert.deepEqual([s.stage.state.pack, s.events.at(-1)], [null, 'close speak']);
+  await s.stage.run('design', async () => undefined);
+  t.mock.timers.tick(20_000);
+  await tick();
+  assert.equal(s.stage.state.pack, null);
+  await s.stage.run('speak', async () => undefined);
+  used = 15.9 * GB;
+  t.mock.timers.tick(10_000);
+  await tick();
+  assert.equal(s.stage.state.pack, null);
+  assert.deepEqual(s.logs.filter(l => l.includes('unloaded')), ['speak model unloaded: idle', 'design model unloaded: idle', 'speak model unloaded: GPU memory is running out']);
+  await s.stage.close();
 });
 
 // 合成时持续输出直至 onAudio 要求停止；预热语句直接输出音频。spoken 为正在合成的语句
