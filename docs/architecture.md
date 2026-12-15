@@ -308,7 +308,7 @@ components/            预装组件
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
 │                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧，
 │                        translator-client.ts 是翻译服务的使用侧，chosen.ts 跟着选用的那一家登记和撤掉，download.ts 下载模型这类大文件，
-│                        openvr/ 是 OpenVR C 接口的绑定(函数表、结构体、矩阵运算、连接的公共部分、眼睛的图像)，
+│                        model-library.ts 管一个文件夹里的几组模型文件，openvr/ 是 OpenVR C 接口的绑定(函数表、结构体、矩阵运算、连接的公共部分、眼睛的图像)，
 │                        d3d/ 是 D3D11 的设备、共享纹理的复制和纹理的读回，bitmap.ts 是位图的类型，ffi.ts 是 koffi 的公共部分
 ├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
 └─ deepseek/             组合包：account/(DeepSeek)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码

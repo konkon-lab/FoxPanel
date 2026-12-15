@@ -1,0 +1,183 @@
+// 几组模型文件的下载和删除(components/_shared/model-library.ts)：各组是否下载完整、进度、磁盘空间、取消、删除。
+// 下载用假的 fetch，文件写在临时目录；模型文件是几个字节的小文件。
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PART } from '../components/_shared/download.ts';
+import { DiskFull, downloadFault, readDownloadFault } from '../components/_shared/download-fault.ts';
+import { bytesOf, fileAt, hasBytes, Library, type ModelFile } from '../components/_shared/model-library.ts';
+
+const GB = 1024 ** 3;
+const SOURCES = ['https://one.test/models', 'https://two.test/models'];
+const CONTENT: Record<string, string> = { 'a.bin': 'aaaaaaaaaaaa', 'b.bin': 'bbbbbbbb', 'shared.bin': 'ssss' };
+const fileOf = (name: string): ModelFile => {
+  const text = CONTENT[name] ?? assert.fail(name);
+  return { name, bytes: text.length, sha256: crypto.createHash('sha256').update(text).digest('hex'), urls: SOURCES.map(s => `${s}/${name}`) };
+};
+const A = fileOf('a.bin');
+const B = fileOf('b.bin');
+const SHARED = fileOf('shared.bin');
+// 两组模型，共用一个文件
+const PACKS = { first: [A, SHARED], second: [B, SHARED] };
+
+function tempDir(t: TestContext): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-model-library-'));
+  t.after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+  return dir;
+}
+
+const put = (dir: string, name: string, text = CONTENT[name] ?? ''): void => {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, name), text);
+};
+
+// 一直有数据的回应；signal 中止时断开，和真的 fetch 一样
+const streaming = (signal: AbortSignal | null | undefined, sent: () => void): Response => new Response(new ReadableStream<Uint8Array<ArrayBuffer>>({
+  pull(c) {
+    if (signal?.aborted) return c.error(signal.reason);
+    c.enqueue(new Uint8Array(1));
+    sent();
+  },
+}));
+
+// 下载源给出文件表里的内容
+const serve = (url: string): Response => new Response(CONTENT[path.posix.basename(new URL(url).pathname)] ?? assert.fail(url));
+
+interface Over {
+  free?: number;
+  respond?: (url: string, signal: AbortSignal | null | undefined) => Response;
+}
+
+// 基于临时文件夹创建；free 为磁盘剩余字节数，fetch 记下请求过的地址、按 respond 回应(不给时 404)
+function libraryIn(dir: string, over: Over = {}) {
+  const asked: string[] = [];
+  const logs: string[] = [];
+  let changes = 0;
+  const library = new Library({
+    dir, packs: PACKS,
+    fetch: async (input, init) => {
+      asked.push(String(input));
+      return over.respond?.(String(input), init?.signal) ?? new Response(null, { status: 404 });
+    },
+    space: async () => over.free ?? 100 * GB,
+    log: text => { logs.push(text); },
+    changed: () => { changes++; },
+  });
+  return { library, asked, logs, changes: () => changes };
+}
+
+test('缺失或字节数不符的文件视为未下载；一组的进度计入部分下载的文件；已下载完整的不再下载', async t => {
+  const dir = tempDir(t);
+  const { library, asked } = libraryIn(dir);
+  const total = bytesOf(PACKS.first);
+  assert.deepEqual((['first', 'second'] as const).map(p => library.progress(p)), [
+    { total, have: 0, ready: false, removable: false },
+    { total: bytesOf(PACKS.second), have: 0, ready: false, removable: false },
+  ]);
+  put(dir, SHARED.name);
+  put(dir, `${A.name}${PART}`, 'aaa');
+  assert.deepEqual(library.progress('first'), { total, have: SHARED.bytes + 3, ready: false, removable: true });
+  put(dir, A.name, 'aaaaaaaaaaa');
+  assert.deepEqual([hasBytes(fileAt(dir, A), A.bytes), library.missing('first')], [false, [A]]);
+  put(dir, A.name);
+  assert.deepEqual([library.ready('first'), library.ready('second')], [true, false]);
+  // 第二组在磁盘上的只有和第一组共用的那个文件，第一组下载完整时保留该文件：第二组没有可删除的文件
+  assert.deepEqual(library.progress('second'), { total: bytesOf(PACKS.second), have: SHARED.bytes, ready: false, removable: false });
+  assert.equal(await library.download('first'), false);
+  assert.deepEqual(asked, []);
+});
+
+test('下载：后续文件的部分下载计入进度，下载过程中进度不回退', async t => {
+  const dir = tempDir(t);
+  put(dir, `${SHARED.name}${PART}`, 'ss');
+  const seen: number[] = [];
+  const l = libraryIn(dir, {
+    respond: (url, signal) => {
+      seen.push(l.library.progress('first').have);
+      // 后一个文件从已保留的两个字节处继续下载
+      if (url.endsWith(SHARED.name)) return new Response('ss', { status: 206, headers: { 'content-range': `bytes 2-3/${SHARED.bytes}` } });
+      return signal?.aborted ? assert.fail() : serve(url);
+    },
+  });
+  assert.equal(l.library.progress('first').have, 2);
+  assert.equal(await l.library.download('first'), true);
+  seen.push(l.library.progress('first').have);
+  assert.deepEqual(seen, [2, A.bytes + 2, A.bytes + SHARED.bytes]);
+});
+
+test('下载：依次下载一组中缺失的文件，校验后移至目标位置；进度通知界面', async t => {
+  const dir = tempDir(t);
+  const l = libraryIn(dir, { respond: serve });
+  put(dir, SHARED.name);
+  assert.equal(await l.library.download('first'), true);
+  assert.deepEqual(l.asked, [`${SOURCES[0]}/${A.name}`]);
+  assert.equal(fs.readFileSync(fileAt(dir, A), 'utf8'), CONTENT[A.name]);
+  assert.deepEqual([l.library.downloading, l.library.error, l.logs], [null, null, ['downloaded a.bin from one.test']]);
+  assert.ok(l.changes() >= 2);
+});
+
+test('磁盘空间不足时不开始下载；下载失败时保留原因，再次下载或删除时清除', async t => {
+  const dir = tempDir(t);
+  const full = libraryIn(dir, { free: 1 });
+  await full.library.download('first');
+  assert.ok(full.library.error instanceof DiskFull);
+  assert.deepEqual([full.asked, full.library.downloading], [[], null]);
+  const broken = libraryIn(dir);
+  const running = broken.library.download('first');
+  assert.equal(broken.library.downloading, 'first');
+  // 已经在下时不再开始
+  assert.equal(await broken.library.download('second'), false);
+  await running;
+  assert.equal(broken.library.downloading, null);
+  assert.match(broken.library.error?.message ?? '', /^无法下载 .*http 404/);
+  assert.deepEqual(broken.asked, SOURCES.map(s => `${s}/${A.name}`));
+  assert.equal(broken.logs.length, 1);
+  await broken.library.remove('first');
+  assert.equal(broken.library.error, null);
+});
+
+test('取消时停止，不视为失败，保留部分下载的文件', async t => {
+  const dir = tempDir(t);
+  const l = libraryIn(dir, { respond: (_url, signal) => streaming(signal, () => l.library.cancel()) });
+  assert.equal(await l.library.download('first'), false);
+  assert.deepEqual([l.library.downloading, l.library.error, l.logs], [null, null, []]);
+  assert.ok(fs.existsSync(fileAt(dir, A) + PART));
+});
+
+test('删除一组时保留另一组的文件，另一组正在下载时亦然；正在下载的组不删除；部分下载的文件可删除', async t => {
+  const dir = tempDir(t);
+  const { library } = libraryIn(dir);
+  for (const f of [SHARED, B, A]) put(dir, f.name);
+  await library.remove('first');
+  assert.deepEqual(fs.readdirSync(dir).sort(), [B.name, SHARED.name].sort());
+  await library.remove('second');
+  assert.deepEqual(fs.readdirSync(dir), []);
+  put(dir, `${A.name}${PART}`, 'aa');
+  assert.equal(library.progress('first').removable, true);
+  await library.remove('first');
+  assert.deepEqual(fs.readdirSync(dir), []);
+
+  for (const f of [SHARED, B]) put(dir, f.name);
+  let started = (): void => undefined;
+  const reached = new Promise<void>(resolve => { started = resolve; });
+  const busy = libraryIn(dir, { respond: (_url, signal) => streaming(signal, started) });
+  const running = busy.library.download('first');
+  await reached;
+  assert.equal(busy.library.progress('first').removable, false);
+  await busy.library.remove('first');
+  await busy.library.remove('second');
+  busy.library.cancel();
+  await running;
+  assert.deepEqual(fs.readdirSync(dir).sort(), [`${A.name}${PART}`, SHARED.name].sort());
+});
+
+test('下载失败的原因：空间不足时包含剩余空间和所需空间，其他情况为错误文字；收到的不是这两种格式时为空', () => {
+  assert.deepEqual([null, new DiskFull(3, 4), new Error('x')].map(downloadFault), [null, { kind: 'disk', free: 3, need: 4 }, { kind: 'other', text: 'x' }]);
+  assert.deepEqual(
+    [{ kind: 'disk', free: 3, need: 4 }, { kind: 'other', text: 'x' }, { kind: 'disk', free: '3' }, { kind: 'other' }, {}, null, 'x'].map(readDownloadFault),
+    [{ kind: 'disk', free: 3, need: 4 }, { kind: 'other', text: 'x' }, null, null, null, null, null],
+  );
+});
