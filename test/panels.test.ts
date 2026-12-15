@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canvasShape, HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, pageSize, parseInput, planIds, toInputEvents,
+  CANVAS_PAGES_MAX, CANVAS_PER_OWNER, canvasShape, HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, pageSize, parseInput, planIds, toInputEvents,
   type PageEvents, type PageInputEvent, type PageWindow, type PanelHost, type PanelSpec, type PanelWindowSpec, type SharedFrame,
 } from '../src/main/panels.ts';
 import { canvasId, isCanvasEntry, type PanelMode, type PanelRequest, type ToProcess } from '../src/shared/host-protocol.ts';
@@ -1574,6 +1574,103 @@ test('组件变了：开画布页面的组件不在用了(或包里没有这个�
   // 面板目录变了照常通知，画布页面不在目录里
   r.pages.sync([specOf('a.clock'), specOf('a.notes')]);
   assert.deepEqual([r.lists, second.destroyed, r.pages.list.map(p => p.id)], [[['a.clock'], ['a.clock', 'a.notes']], false, ['a.clock', 'a.notes']]);
+});
+
+test('画布页面的上限：一个组件最多 CANVAS_PER_OWNER 页，全部组件最多 CANVAS_PAGES_MAX 页；保留期里的也算，关掉一页后能再开', () => {
+  assert.deepEqual([CANVAS_PER_OWNER, CANVAS_PAGES_MAX], [2, 8]);
+  const r = rig();
+  const owners = Array.from({ length: 5 }, (_, i) => `a.c${i}`);
+  const host = new FakeHost(5555, owners);
+  for (const c of owners) for (const e of ['one.js', 'two.js', 'three.js']) r.canvases.set(canvasId(c, e), canvasPlanOf(c, e));
+  const first = owners[0] ?? '';
+  const one = openCanvas(r, host, { component: first, entry: 'one.js' });
+  openCanvas(r, host, { component: first, entry: 'two.js' });
+  host.take();
+  // 第 3 页
+  r.say(host, canvasAsk({ component: first, entry: 'three.js' }));
+  assert.deepEqual(statesOf(host), [[first, `${first}/three.js`, 'failed', 'too many pages']]);
+  assert.deepEqual(r.logs, [`warn ${first}: cannot open canvas page three.js: 2 canvas pages of this component are open already`]);
+  // 已经开着的再开不算新的一页；保留期里的也占着
+  openCanvas(r, host, { component: first, entry: 'one.js' });
+  r.say(host, { t: 'pnClose', component: first, id: `${first}/one.js`, linger: true });
+  r.say(host, canvasAsk({ component: first, entry: 'three.js' }));
+  assert.deepEqual([statesOf(host).at(-1), r.windows.length], [[first, `${first}/three.js`, 'failed', 'too many pages'], 2]);
+  // 关掉一页后能开
+  openCanvas(r, host, { component: first, entry: 'one.js' });
+  r.say(host, { t: 'pnClose', component: first, id: `${first}/one.js`, linger: false });
+  assert.equal(one.destroyed, true);
+  openCanvas(r, host, { component: first, entry: 'three.js' });
+  // 全部组件一共 8 页
+  for (const c of owners.slice(1, 4)) for (const e of ['one.js', 'two.js']) openCanvas(r, host, { component: c, entry: e });
+  assert.equal(r.windows.filter(w => !w.destroyed).length, 8);
+  host.take();
+  r.logs.length = 0;
+  const last = owners[4] ?? '';
+  r.say(host, canvasAsk({ component: last, entry: 'one.js' }));
+  assert.deepEqual(statesOf(host), [[last, `${last}/one.js`, 'failed', 'too many pages']]);
+  assert.deepEqual(r.logs, [`warn ${last}: cannot open canvas page one.js: 8 canvas pages are open already`]);
+  r.say(host, { t: 'pnClose', component: first, id: `${first}/two.js`, linger: false });
+  assert.equal(openCanvas(r, host, { component: last, entry: 'one.js' }).destroyed, false);
+});
+
+test('面板页面和画布页面的上限各算各的：面板开满 PANEL_PAGES_MAX 页时画布页面照样能开，画布页面开满时面板照样能开', () => {
+  const ids = Array.from({ length: PANEL_PAGES_MAX + 1 }, (_, i) => `a.p${i}`);
+  const r = rig(ids.map(id => specOf(id)));
+  const owners = Array.from({ length: 4 }, (_, i) => `a.c${i}`);
+  for (const c of owners) for (const e of ['one.js', 'two.js']) r.canvases.set(canvasId(c, e), canvasPlanOf(c, e));
+  const display = displayHost();
+  const host = new FakeHost(5555, owners);
+  // 画布页面开满
+  for (const c of owners) for (const e of ['one.js', 'two.js']) openCanvas(r, host, { component: c, entry: e });
+  // 面板照样开到它自己的上限
+  for (const id of ids.slice(0, PANEL_PAGES_MAX)) r.open(display, id);
+  assert.equal(r.windows.filter(w => !w.destroyed).length, CANVAS_PAGES_MAX + PANEL_PAGES_MAX);
+  display.take();
+  r.say(display, { t: 'pnOpen', component: DISPLAY, id: ids[PANEL_PAGES_MAX] ?? '', mode: 'frames' });
+  assert.deepEqual(statesOf(display), [[DISPLAY, ids[PANEL_PAGES_MAX], 'failed', 'too many panels']]);
+  // 面板开满时关掉一张画布页面后还能再开一张
+  const c0 = owners[0] ?? '';
+  r.say(host, { t: 'pnClose', component: c0, id: `${c0}/one.js`, linger: false });
+  assert.equal(openCanvas(r, host, { component: c0, entry: 'one.js' }).destroyed, false);
+});
+
+test('画布页面出错：记在开它的组件上，日志的来源是这个组件；同一个组件的面板页面加载好了不清掉画布页面的错，各页的错各自清', () => {
+  // 这个组件自己也声明了一块面板
+  const r = canvasRig([specOf(OWNER)]);
+  const host = ownerHost();
+  const display = displayHost();
+  const sheet = openCanvas(r, host);
+  host.take();
+  sheet.events.failed('ERR_FILE_NOT_FOUND (-6)');
+  assert.deepEqual(host.take(), [{ t: 'pnState', component: OWNER, id: SHEET, state: 'failed', detail: 'ERR_FILE_NOT_FOUND (-6)' }]);
+  assert.deepEqual([[...r.pages.errors], r.state.failed], [[[OWNER, 'ERR_FILE_NOT_FOUND (-6)']], 1]);
+  assert.deepEqual(r.logs, [`error ${OWNER}: canvas page canvas.js failed: ERR_FILE_NOT_FOUND (-6)`]);
+  // 它的面板页面加载好了：画布页面的错还在
+  const panel = r.open(display, OWNER);
+  panel.events.loaded();
+  assert.deepEqual([...r.pages.errors], [[OWNER, 'ERR_FILE_NOT_FOUND (-6)']]);
+  // 面板页面也出错：组件上显示先出错的那一页的原因；画布页面重新开好后剩面板页面的
+  panel.events.failed('panel boom');
+  assert.deepEqual([...r.pages.errors], [[OWNER, 'ERR_FILE_NOT_FOUND (-6)']]);
+  const fresh = openCanvas(r, host);
+  assert.notEqual(fresh, sheet);
+  assert.deepEqual([...r.pages.errors], [[OWNER, 'panel boom']]);
+  fresh.events.failed('again');
+  panel.events.loaded();
+  assert.deepEqual([...r.pages.errors], [[OWNER, 'again']]);
+  // 出错的画布页面关掉时错误跟着清掉
+  r.say(host, { t: 'pnClose', component: OWNER, id: SHEET, linger: false });
+  assert.deepEqual([...r.pages.errors], []);
+  // 建窗口出错、登记出错：回 failed 并写日志，不留页面
+  r.logs.length = 0;
+  r.state.windowError = 'no gpu';
+  r.say(host, canvasAsk());
+  r.state.windowError = '';
+  r.state.adoptError = 'no slot';
+  r.say(host, canvasAsk());
+  assert.deepEqual(statesOf(host).slice(-2), [[OWNER, SHEET, 'failed', 'cannot open the page'], [OWNER, SHEET, 'failed', 'cannot open the page']]);
+  assert.deepEqual(r.logs, [`error ${OWNER}: canvas page canvas.js not opened: no gpu`, `error ${OWNER}: canvas page canvas.js not opened: no slot`]);
+  assert.equal(r.windows.at(-1)?.destroyed, true);
 });
 
 test('外观通知和退出：sendAll 也发给画布页面；stop 连画布页面一起销毁', () => {

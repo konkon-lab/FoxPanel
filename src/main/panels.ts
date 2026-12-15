@@ -17,6 +17,8 @@ import { errorText, isObject } from '../shared/util.ts';
 export const HELD_MAX = 4;             // 核心替一页最多压着几帧(超过时放掉最早的并通知收帧方，免得页面没有纹理可画)
 export const LINGER_MS = 120_000;      // 收帧方没了之后页面保留这么久(毫秒)
 export const PANEL_PAGES_MAX = 12;     // 同时存在的面板页面数上限
+export const CANVAS_PER_OWNER = 2;     // 一个组件同时存在的画布页面数上限(保留期里的也算)
+export const CANVAS_PAGES_MAX = 8;     // 全部组件的画布页面数上限
 const SIZE_SLACK = 4;                  // 系统把离屏窗口改到和登记的尺寸差多少像素以内不算被改
 const WARN_MS = 10_000;                // 同样内容的警告日志最少隔这么久写一行(毫秒)
 const FIT_TRIES = 2;                   // 一页的离屏窗口为了让画面对上登记的尺寸，最多改这么多次大小
@@ -125,7 +127,7 @@ interface CanvasRef {
 // 要建的一页
 interface PageSpec {
   id: string;                          // 页面 id：面板 id，或画布页面的 id(见 canvasId)
-  owner: string;                       // 日志的来源：面板 id，或开画布页面的组件 id
+  owner: string;                       // 日志的来源和页面出错时归到的组件 id(面板页面的是面板 id)
   canvas: CanvasRef | null;            // 画布页面；面板页面为 null
   name: Text;
   mode: PanelMode;
@@ -251,7 +253,7 @@ export class PanelPages {
   private specs = new Map<string, PanelSpec>();                                        // 面板目录
   private listSig = '[]';                                                              // 上次通知出去的面板目录(JSON)
   private readonly procs = new Map<PanelHost, { pid: number; handle: bigint }>();      // 收帧的进程 → 它的进程句柄(复制句柄用)
-  private readonly failures = new Map<string, string>();                               // 页面 id → 页面出错的原因
+  private readonly failures = new Map<string, { owner: string; detail: string }>();    // 页面 id → 出错的页面归到的组件 id 和原因
   private readonly warned = new Map<string, number>();                                 // 警告的内容 → 上次写它的时间
 
   constructor(deps: PanelPagesDeps) {
@@ -263,9 +265,12 @@ export class PanelPages {
     return [...this.specs.values()].map(s => s.info);
   }
 
-  // 出错的页面：页面 id → 原因(面板页面的显示在组件页的这个组件上)
+  // 页面出错的组件：组件 id → 原因(组件页显示在这个组件上)。面板页面的归到面板 id，画布页面的归到开它的组件；
+  // 一个组件有几页出错时取先出错的那一页的原因
   get errors(): ReadonlyMap<string, string> {
-    return this.failures;
+    const errors = new Map<string, string>();
+    for (const { owner, detail } of this.failures.values()) if (!errors.has(owner)) errors.set(owner, detail);
+    return errors;
   }
 
   // 一个页面(webContents 的 id)要加载的计划，面板页面的宽高是这一页这一刻的；不是这里的页面时为 null
@@ -329,6 +334,13 @@ export class PanelPages {
     }
   }
 
+  // 现有的页面数：canvas 为 true 数画布页面(给了 owner 时只数这个组件的)，否则数面板页面
+  private count(canvas: boolean, owner?: string): number {
+    let n = 0;
+    for (const p of this.pages.values()) if ((p.canvas !== null) === canvas && (owner === undefined || p.owner === owner)) n++;
+    return n;
+  }
+
   // 开一块面板的页面。发起的组件要是当前生效的显示方、在这个进程里，面板要在目录里，否则回 failed。
   // 页面已经在且显示方式相同时接过来(别的收帧方开着的，或在保留期里的)；显示方式不同或页面出过错时销毁重建
   private open(host: PanelHost, component: unknown, id: string, mode: unknown): void {
@@ -348,7 +360,7 @@ export class PanelPages {
       page = undefined;
     }
     if (!page) {
-      if ([...this.pages.values()].filter(p => !p.canvas).length >= PANEL_PAGES_MAX) {
+      if (this.count(false) >= PANEL_PAGES_MAX) {
         this.warn(`cannot open panel ${id}: ${PANEL_PAGES_MAX} panel pages are open already`, component);
         return refuse('too many panels');
       }
@@ -389,6 +401,14 @@ export class PanelPages {
       page.win.setFrameRate(shape.fps);
       this.replan(page, plan);
     } else {
+      if (this.count(true, component) >= CANVAS_PER_OWNER) {
+        this.warn(`cannot open canvas page ${entry}: ${CANVAS_PER_OWNER} canvas pages of this component are open already`, component);
+        return refuse('too many pages');
+      }
+      if (this.count(true) >= CANVAS_PAGES_MAX) {
+        this.warn(`cannot open canvas page ${entry}: ${CANVAS_PAGES_MAX} canvas pages are open already`, component);
+        return refuse('too many pages');
+      }
       page = this.create(canvasPage({ component, entry }, shape, plan)) ?? undefined;
       if (!page) return refuse('cannot open the page');
     }
@@ -523,9 +543,9 @@ export class PanelPages {
 
   // 记下或清掉一页的错误(各页记各的)
   private setError(page: Page, error: string | null): void {
-    if ((this.failures.get(page.id) ?? null) === error) return;
+    if ((this.failures.get(page.id)?.detail ?? null) === error) return;
     if (error === null) this.failures.delete(page.id);
-    else this.failures.set(page.id, error);
+    else this.failures.set(page.id, { owner: page.owner, detail: error });
     this.deps.failed();
   }
 
