@@ -1,16 +1,17 @@
-// 本地的合成服务的主进程部分：登记、合成、提前加载、模型文件、停用。引擎、显卡、下载都用假的；音色使用组件自带的预置音色。
+// 本地的合成服务的主进程部分：登记、合成、提前加载、模型文件、音色的选用、停用。引擎、显卡、下载都用假的；音色使用组件自带的预置音色。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
-import { GET, MODELS, STATE } from '../components/tts-local/src/channels.ts';
+import { GET, MODELS, STATE, VOICE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
 import { folderSetting, idleSetting, localSynthesizer, memoryFault, sizeSetting } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
 import { LowMemory } from '../components/tts-local/src/stage.ts';
 import { readState, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
+import { Voices } from '../components/tts-local/src/voices.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
@@ -35,6 +36,7 @@ const pause = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20
 interface Options {
   dir?: string;                          // 数据文件夹；不给时新建一个临时的
   config?: Record<string, unknown>;
+  stored?: string;                       // 组件数据里存着的选用的音色
   have?: readonly Pack[];                // 已下载完整的模型组，默认全部完整
   active?: boolean;                      // 登记一开始就生效
   used?: boolean;                        // 有开着的组件用合成服务，默认有
@@ -45,7 +47,7 @@ interface Options {
 
 const NEVER = new AbortController().signal;
 
-// 组件的主进程部分运行在模拟上下文上，等待其开始跟踪服务是否被使用；记录已加载的模型、合成的语句、提取的音色、总线消息和日志
+// 组件的主进程部分运行在模拟上下文上，等待其读取组件数据；记录已加载的模型、合成的语句、提取的音色、总线消息和日志
 async function mount(t: TestContext, o: Options = {}) {
   const dir = o.dir ?? tempDir(t);
   const models = path.join(dir, 'tts-local', 'models');
@@ -56,8 +58,9 @@ async function mount(t: TestContext, o: Options = {}) {
   const disposers: (() => unknown)[] = [];
   const handlers = new Map<string, (data?: unknown) => void>();
   const watchers: { serving: ((on: boolean) => void)[]; app: (() => void)[] } = { serving: [], app: [] };
-  const stored = new Map<string, unknown>();
+  const stored = new Map<string, unknown>(o.stored === undefined ? [] : [['voice', o.stored]]);
   const components = [{ active: o.used !== false, manifest: { uses: ['synthesizer'] } }];
+  const info = { locale: 'zh-Hans', components };
   const serving = {
     active: o.active === true,
     watch: (fn: (on: boolean) => void) => { watchers.serving.push(fn); return () => undefined; },
@@ -66,7 +69,7 @@ async function mount(t: TestContext, o: Options = {}) {
   };
   let synthesize: (caller: Caller, text: unknown) => unknown = () => assert.fail('没登记');
   const m = {
-    dir, models,
+    dir, models, stored, info,
     loads: [] as string[],
     closes: [] as string[],
     lines: [] as Line[],
@@ -112,7 +115,7 @@ async function mount(t: TestContext, o: Options = {}) {
       delete: async (key: string) => { stored.delete(key); },
     },
     status: { set: (item: typeof m.status) => { m.status = item; } },
-    app: { info: { locale: 'zh-Hans', components }, watch: (fn: () => void) => { watchers.app.push(fn); return () => undefined; } },
+    app: { info, watch: (fn: () => void) => { watchers.app.push(fn); return () => undefined; } },
     relay: {
       serve: (name: string, impl: { synthesize: typeof synthesize }) => {
         assert.equal(name, 'synthesizer');
@@ -270,6 +273,29 @@ test('模型文件：下载的进度和失败的原因在状态里，状态栏�
   full.tell(MODELS, { action: 'remove', pack: 'speak' });
   await until(() => full.state().packs[0]?.ready === false);
   assert.deepEqual([full.closes, fs.readdirSync(full.models)], [['base'], []]);
+});
+
+test('音色：选用、改名、删除；选用的音色存着，重新加载后还是它；选用的音色被删除时改用第一个；预置音色不可修改', async t => {
+  const dir = tempDir(t);
+  const id = new Voices(PRESETS, path.join(dir, 'tts-local')).add({ name: '甲', description: '男声', text: '大家好。', samples: SOUND });
+  const m = await mount(t, { dir });
+  const [first] = m.state().voices;
+  assert.ok(first && m.state().voice === first.id);
+  m.tell(VOICE, { action: 'use', id });
+  await until(() => m.stored.get('voice') === id);
+  assert.equal(m.state().voice, id);
+  await m.synth('你好');
+  assert.deepEqual(m.said().at(-1)?.voice, timbreOf('大家好。'));
+  await m.dispose();
+
+  const again = await mount(t, { dir, stored: id });
+  assert.equal(again.state().voice, id);
+  again.tell(VOICE, { action: 'rename', id, name: '乙' });
+  await until(() => again.state().voices.some(v => v.name === '乙'));
+  again.tell(VOICE, { action: 'rename', id: first.id, name: '乙' });
+  again.tell(VOICE, { action: 'remove', id });
+  await until(() => !again.state().voices.some(v => v.id === id));
+  assert.deepEqual([again.state().voice, again.state().voices[0]?.name], [first.id, first.name]);
 });
 
 test('停用：正在进行的合成中止、排队任务取消，均不记为错误；模型释放完毕后清理才完成', async t => {

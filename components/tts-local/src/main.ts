@@ -1,6 +1,6 @@
 // 本地的合成服务(主进程部分)：登记成远程服务 synthesizer，由语音合成组件选用；模型经原生库 vendor/tts/qwen.dll 跑在显卡上。
 // 合成时由说话模型依据音色的参考音频发声，因此每句均为同一人声。
-// 同时负责模型文件的下载和删除，状态经总线发给主窗口。
+// 同时负责模型文件的下载和删除、音色的选用、改名和删除，状态经总线发给主窗口。
 
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -11,15 +11,15 @@ import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
-import { GET, MODELS, STATE } from './channels.ts';
+import { GET, MODELS, STATE, VOICE } from './channels.ts';
 import type { LoadModel, Timbre } from './engine.ts';
 import { windowsGpu, type Gpu } from './gpu.ts';
 import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
 import { LowMemory, Stage, type Speaker } from './stage.ts';
-import { isPack, PACKS, SIZES, type LocalState, type MemoryFault, type Pack, type Size } from './state.ts';
+import { isPack, PACKS, SIZES, type LocalState, type MemoryFault, type Pack, type Size, type Voice } from './state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
-import { Voices } from './voices.ts';
+import { nameOf, Voices } from './voices.ts';
 import { audible, concat, fromWav, toWav } from './wav.ts';
 
 const GB = 1024 ** 3;
@@ -29,6 +29,7 @@ const DESIGN_IDLE_MS = 2 * 60_000; // 音色设计模型空闲超过此时长后
 const MAX_IDLE_MIN = 120;          // 设置中闲置时长的上限(分钟)
 const DEFAULT_IDLE_MIN = 10;       // 闲置时长超出范围时采用的默认值(分钟)
 const SERVICE = 'synthesizer';
+const VOICE_KEY = 'voice';         // 组件数据里的键：选用的音色的 id
 const ENGINE = ['vendor', 'tts', 'qwen.dll'];   // 引擎在程序目录里的位置
 
 // 各组模型说最长的一段时用的显存(字节)：按实测峰值留有余量取值
@@ -91,10 +92,12 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
 
       const voices = new Voices(deps.presets, data);
       const talker = modelsOf('speak', size).talker.sha256.slice(0, 16);   // 说话模型：提取的音色数据以该模型为键保存
+      let picked = '';                        // 选用的音色，可能已被删除
       let closed = false;
 
-      // 当前音色：取第一个
-      const voice = (): string => voices.list()[0]?.id ?? '';
+      // 当前音色：已选用的音色；未选用或已删除时取第一个
+      const current = (list: readonly Voice[]): string => (list.find(v => v.id === picked) ?? list[0])?.id ?? '';
+      const voice = (): string => current(voices.list());
 
       // 音色数据；尚未提取时由说话模型从参考音频提取并保存
       const timbreOf = async (speaker: Speaker, id: string): Promise<Timbre> => {
@@ -137,10 +140,14 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         },
       });
 
-      const state = (): LocalState => ({
-        size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
-        loading: stage.state.loading, engineFault: memoryFault(stage.state.error), engineFaultPack: stage.state.failed,
-      });
+      const state = (): LocalState => {
+        const list = voices.list();
+        return {
+          size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
+          loading: stage.state.loading, engineFault: memoryFault(stage.state.error), engineFaultPack: stage.state.failed,
+          voices: list, voice: current(list),
+        };
+      };
 
       // 状态栏项：下载进度；服务被使用时显示模型是否已加载
       const status = (): StatusItem | null => {
@@ -179,6 +186,12 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         stage.run('speak', async speaker => { await timbreOf(speaker, voice()); }).catch((e: unknown) => failed('cannot load the model', e));
       };
 
+      const pick = async (id: string): Promise<void> => {
+        picked = id;
+        changed();
+        await ctx.storage.set(VOICE_KEY, id);
+      };
+
       const onModels = async (v: unknown): Promise<void> => {
         if (!isObject(v)) return;
         const { action, pack } = v;
@@ -188,21 +201,38 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         if (action === 'remove') await stage.vacate(pack, () => library.remove(pack));
       };
 
+      const onVoice = async (v: unknown): Promise<void> => {
+        if (!isObject(v) || typeof v['id'] !== 'string') return;
+        const id = v['id'];
+        const name = nameOf(v['name']);
+        if (v['action'] === 'use') {
+          await pick(id);
+          prepare();
+        }
+        if (v['action'] === 'rename' && name) voices.rename(id, name);
+        if (v['action'] === 'remove') voices.remove(id);
+        if (v['action'] !== 'use') changed();
+      };
+
       const tell = (what: string, run: () => void | Promise<void>): void => {
         Promise.resolve().then(run).catch((e: unknown) => failed(`${what} failed`, e));
       };
       ctx.bus.on(GET, changed);
       ctx.bus.on(MODELS, v => tell('models', () => onModels(v)));
+      ctx.bus.on(VOICE, v => tell('voice', () => onVoice(v)));
 
-      // 服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)
-      followUsed(ctx, serving, SERVICE, used => {
-        if (used) prepare();
-        else stage.release().catch((e: unknown) => failed('cannot unload the model', e));
-        changed();
-      });
-      changed();
+      // 读取选用的音色；此后服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)；
       // 继续下载上次卸载时未完成的模型组
       tell('starting', async () => {
+        const stored = await ctx.storage.get(VOICE_KEY);
+        if (typeof stored === 'string') picked = stored;
+        if (closed) return;
+        followUsed(ctx, serving, SERVICE, used => {
+          if (used) prepare();
+          else stage.release().catch((e: unknown) => failed('cannot unload the model', e));
+          changed();
+        });
+        changed();
         if (await library.resume()) prepare();
       });
       // 下载结束且模型释放后卸载才完成：重新加载时宿主在此之后加载新实例

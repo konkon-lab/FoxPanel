@@ -37,6 +37,8 @@ export interface LocalState {
   loading: boolean;                       // 正在加载模型
   engineFault: MemoryFault | null;        // 最近一次加载不了的原因
   engineFaultPack: Pack | null;           // 加载不了的是哪一组；没有时为 null
+  voices: Voice[];
+  voice: string;                          // 选用的音色的 id；一个音色都没有时为空
 }
 
 export const isSize = (v: unknown): v is Size => (SIZES as readonly unknown[]).includes(v);
@@ -58,18 +60,25 @@ function readPack(v: unknown): PackState | null {
   return { pack: v['pack'], total: v['total'], have: v['have'], ready: v['ready'], removable: v['removable'] };
 }
 
+function readVoice(v: unknown): Voice | null {
+  if (!isObject(v) || typeof v['id'] !== 'string' || !isText(v['name']) || !isText(v['description']) || typeof v['preset'] !== 'boolean') return null;
+  return { id: v['id'], name: v['name'], description: v['description'], preset: v['preset'] };
+}
+
 // 总线上收到的状态；有一项格式不对时为 null
 export function readState(v: unknown): LocalState | null {
-  if (!isObject(v) || !isSize(v['size']) || !Array.isArray(v['packs'])) return null;
+  if (!isObject(v) || !isSize(v['size']) || !Array.isArray(v['packs']) || !Array.isArray(v['voices'])) return null;
   const packs = v['packs'].map(readPack);
-  const { downloading, engineFaultPack } = v;
-  if (packs.includes(null)) return null;
+  const voices = v['voices'].map(readVoice);
+  const { downloading, voice, engineFaultPack } = v;
+  if (packs.includes(null) || voices.includes(null) || typeof voice !== 'string') return null;
   if (downloading !== null && !isPack(downloading)) return null;
   if (engineFaultPack !== null && !isPack(engineFaultPack)) return null;
   if (typeof v['loading'] !== 'boolean') return null;
   return {
-    size: v['size'], packs: packs.filter(p => p !== null),
+    size: v['size'], packs: packs.filter(p => p !== null), voices: voices.filter(x => x !== null),
     downloading, downloadFault: readDownloadFault(v['downloadFault']),
     loading: v['loading'], engineFault: readMemoryFault(v['engineFault']), engineFaultPack,
+    voice,
   };
 }
