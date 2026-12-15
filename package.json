@@ -38,7 +38,8 @@
     "electron-updater": "6.8.12",
     "koffi": "3.3.4",
     "node-osc": "11.7.1",
-    "pngjs": "7.0.0"
+    "pngjs": "7.0.0",
+    "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
     "@lucide/vue": "1.62.0",

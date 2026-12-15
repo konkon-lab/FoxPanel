@@ -67,7 +67,7 @@
 | `src/panel.ts` | `panel.js` | 同上，面板的根组件；共享库按面板页面的那张表 |
 | `src/canvas.ts` | `canvas.js` | 同上，画布页面里的那份代码(主进程代码用 `ctx.canvas.open('canvas.js', …)` 开，清单里不写)；共享库按面板页面的那张表 |
 | `src/window.ts` | `window.js` | 同上，共享库按主窗口的那张表 |
-| `src/main.ts` | `main.js` | esbuild，Node ESM；宿主交给组件进程的模块(`src/shared/libs.ts` 的 `HOST_LIBS`：`cordis`、`koffi`)不打进去，组件进程里用宿主那份；开头补一个 `require`，给打进去的 CommonJS 依赖用 |
+| `src/main.ts` | `main.js` | esbuild，Node ESM；宿主交给组件进程的模块(`src/shared/libs.ts` 的 `HOST_LIBS`：`cordis`、`koffi`、`sherpa-onnx-node`)不打进去，组件进程里用宿主那份；开头补一个 `require`，给打进去的 CommonJS 依赖用 |
 | `src/worker.ts` | `worker.js` | esbuild，Node ESM；同一张名单里的模块不打进去 |
 | `src/` 以外的文件 | 原样复制 | `component.json`、布局、皮肤、语言数据等 |
 
@@ -177,7 +177,7 @@ npm 包的许可证全文：
 
 产物是 `release/FoxPanel-Setup-<版本>.exe`、差分更新用的 `FoxPanel-Setup-<版本>.exe.blockmap` 和免安装的 `release/win-unpacked/`；配了更新源时还有 `release/latest.yml`(见「自动更新」)。命令里的 `--publish never` 让 electron-builder 只打包、不上传(不写时它在 CI 里、带 tag 时、脚本名叫 `release` 时会自己上传)。安装包没有签名。
 
-`package.json` 的 `dependencies`(`cordis`、`koffi`、`node-osc`、`bonjour-service`、`electron-updater`)由 electron-builder 连同 `node_modules` 放进安装包：`dist/main.js`、`dist/component-host.js` 和组件的主进程代码运行时从 `node_modules` 加载 `cordis`、`koffi`、`electron-updater`；`node-osc`、`bonjour-service` 连同依赖已经打进 OSC 组件的 `main.js`，`node_modules` 里的那几份运行时用不到。页面用的库(Vue、Naive UI 等)是 `devDependencies`，已经打进 `dist/`。
+`package.json` 的 `dependencies`(`cordis`、`koffi`、`sherpa-onnx-node`、`node-osc`、`bonjour-service`、`electron-updater`)由 electron-builder 连同 `node_modules` 放进安装包：`dist/main.js`、`dist/component-host.js` 和组件的主进程代码运行时从 `node_modules` 加载 `cordis`、`koffi`、`sherpa-onnx-node`、`electron-updater`；`node-osc`、`bonjour-service` 连同依赖已经打进 OSC 组件的 `main.js`，`node_modules` 里的那几份运行时用不到。页面用的库(Vue、Naive UI 等)是 `devDependencies`，已经打进 `dist/`。
 
 带环境变量 `FOXPANEL_PANELS=1` 启动打包后的程序没有效果：开发用的显示方不在安装包里，`src/main/dev.ts` 只在未打包时看这个变量。
 
