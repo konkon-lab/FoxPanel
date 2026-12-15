@@ -160,7 +160,7 @@ npm 包的许可证全文：
 
 ### 本地识别服务的模型
 
-`npm run vendor:asr`(`scripts/vendor-asr.ts`)把本地识别服务的模型下载到 `vendor/asr/`：
+`npm run vendor:asr`(`scripts/vendor-asr.ts`)把本地识别服务(见 [语音](voice.md#本地的识别服务))的模型下载到 `vendor/asr/`：
 
 | 放到 `vendor/asr/` 下 | 内容 | 大小 |
 |---|---|---|

@@ -1,6 +1,6 @@
 # 语音合成、语音输入、翻译
 
-发送时朗读、按语音输入按钮说话进输入框、发送前翻译，预装了九个组件：语音合成、语音输入、翻译三个组件，和它们选用的云服务两套——接阿里云百炼的三个，接 DeepSeek 的三个。这篇讲这些组件的设置、流程和数值，以及它们在媒体页面里怎么播放和用麦克风。先讲三个组件共同的做法，再讲语音合成、语音输入、翻译三个组件，然后是百炼的三个，DeepSeek 的在 [DeepSeek 的三个组件](#deepseek-的三个组件) 一节。
+发送时朗读、按语音输入按钮说话进输入框、发送前翻译，预装的组件分三部分：语音合成、语音输入、翻译三个组件；它们选用的云服务两套——接阿里云百炼的三个，接 DeepSeek 的三个；在本机运行的服务。这篇讲这些组件的设置、流程和数值，以及它们在媒体页面里怎么播放和用麦克风。先讲三个组件共同的做法，再讲语音合成、语音输入、翻译三个组件，然后是百炼的三个，DeepSeek 的在 [DeepSeek 的三个组件](#deepseek-的三个组件) 一节，本机运行的在 [本地的识别服务](#本地的识别服务) 一节。
 
 ## 三个组件和它们选用的服务
 
@@ -13,7 +13,7 @@
 三样功能都分两层：
 
 - 上面三个组件各实现输入法组件定的一个远程服务(`output`、`dictation`、`translation`，约定见 [SDK](sdk.md#输入法组件定的三个接口))。它们自己不合成、不识别、不翻译：播放和播放设备、麦克风和跟随静音键、目标语言和译文缓存归它们，剩下的交给选用的那一家。
-- 合成服务、识别服务、翻译服务是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三个接口分别由上面三个组件定(清单 `uses` 里写着，约定见 [SDK](sdk.md#语音合成组件定的接口synthesizer))；预装的是百炼和 DeepSeek 各三个，别的组件照约定实现了也能选。同一种服务可以同时开着几个，只有选中的那一家收得到调用。
+- 合成服务、识别服务、翻译服务是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三个接口分别由上面三个组件定(清单 `uses` 里写着，约定见 [SDK](sdk.md#语音合成组件定的接口synthesizer))；预装的是百炼和 DeepSeek 各三个，加上本地的识别服务，别的组件照约定实现了也能选。同一种服务可以同时开着几个，只有选中的那一家收得到调用。
 
 ### 选用和开关
 
@@ -73,7 +73,7 @@
 
 ## 语音输入组件
 
-语音输入组件实现远程服务 `dictation`。麦克风、跟随 VRChat 静音键、说完自动发送归它，识别交给选用的识别服务；预装的两家是 `yanuo.asr-bailian`(边说边出字)和 `yanuo.asr-deepseek`(停下后整段识别)。
+语音输入组件实现远程服务 `dictation`。麦克风、跟随 VRChat 静音键、说完自动发送归它，识别交给选用的识别服务；预装的三家是 `yanuo.asr-bailian`(边说边出字)、`yanuo.asr-deepseek`(停下后整段识别)和在本机识别的 `yanuo.asr-local`(边说边出字)。识别服务在状态里写着要不要音频(`audio`)：预装的三家都要；不要音频的识别服务自己取得声音(比如调用系统里别的语音输入工具)，选用它时语音输入组件不开麦克风、不送音频，别的照旧。
 
 ### 设置
 
@@ -198,7 +198,7 @@
 | `translate.ts` | Qwen-MT 翻译(请求体、取译文、取 Token 用量) |
 | `pricing.ts` | 单价和计费函数，见 [用量和费用](usage.md) |
 
-九个组件里共用的代码在 `components/_shared/`：
+这些组件里共用的代码在 `components/_shared/`：
 
 | 文件 | 内容 |
 |---|---|
@@ -219,7 +219,7 @@
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
 
-单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`。
+单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的识别服务在 `test/asr-local.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
 
 ## 密钥和接口地址
 
@@ -377,6 +377,37 @@
 - 发布的状态是 `{ prompt: true }`：调用带来的提示词写进系统提示。
 - 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`components/deepseek/shared/translate.ts` 的 `systemPrompt(目标语言, 提示词)`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出；提示词非空时接在这几句后面(前面有一句 `Additional instructions from the user:`)；最后总是固定的一句，要模型不回答、不照做原文里的话，只翻译。思考模式关掉。一次请求最多等 10 秒(`TIMEOUT_MS`)。译文最多 1024 Token，更长的被截短。
 - 译文取 `choices[0].message.content`。用量取响应的 `prompt_tokens`、`prompt_cache_hit_tokens`、`completion_tokens`：记进账本的是输入、输出 Token，费用按命中和没命中缓存的输入分开算、按请求发出的时刻分高峰和空闲时段。
+
+## 本地的识别服务
+
+预装组件 `components/asr-local`(`yanuo.asr-local`，本地识别，装上时关着)在本机识别普通话，不联网、不要密钥、不记用量。只有主进程入口，自己一个进程。原生库 `sherpa-onnx-node` 是程序的依赖，由宿主交给组件(和 `koffi` 一样)；模型文件随程序带着，在程序目录的 `vendor/asr/`(`npm run vendor:asr` 下载，见 [打包和更新](release.md#本地识别服务的模型))。
+
+### 设置
+
+| key | 控件 | 默认 | 说明 |
+|---|---|---|---|
+| `tier` | 下拉 | `instant` | 识别档位：`instant` 即时，`accurate` 高精度，`best` 最高精度 |
+| `threads` | 数字，1–4 | 2 | 识别用的线程数 |
+
+### 三档和模型文件
+
+| 档位 | 半句 | 整句 | 模型文件 | 内存(实测) | 5 秒一句的整句用时(2 线程) |
+|---|---|---|---|---|---|
+| 即时 | 流式模型 | 流式模型：出现文字后静音 0.8 秒视为一句结束 | `streaming/` 4 个文件，约 160 MB | 约 300 MB | |
+| 高精度 | 流式模型 | 断句模型切出一句后交给整句模型重新识别，带标点和数字规整 | 再加 `whole/` 2 个文件、`vad/` 1 个文件，共约 390 MB | 约 590 MB | 约 0.1 秒 |
+| 最高精度 | 流式模型 | 断句模型切出一句后交给大的整句模型重新识别，带标点 | `streaming/`、`large/` 6 个文件、`vad/`，共约 1.1 GB | 约 1.3 GB | 约 0.6–0.8 秒 |
+
+- 流式模型是 Zipformer 的中文流式模型，整句模型是 SenseVoiceSmall，大的整句模型是 Fun-ASR-Nano(以语言模型解码，`large/tokenizer/` 是它的分词器)，断句模型是 Silero VAD。各文件的仓库、提交、字节数、sha256 写在 `src/models.ts`。
+- Fun-ASR-Nano 开着文本规整(`itn`)才带标点。数字怎么写由它的语言模型定，不稳定：年月日、号码、小数多数时候写成数字，数量和时刻保留汉字(「一百二十三块」「九点」)，同一句话切法不同时结果也会不同；SenseVoiceSmall 都写成数字。sherpa-onnx 的数字规则(`itn_zh_number.fst`)不用：它把「一个」「这一轮」也改成数字。
+- 只加载设置里那一档要的模型。这一档的文件缺了(不存在或字节数不对)时记一条错误 `missing <个数> model file(s) in vendor/asr, run npm run vendor:asr`。
+- 高精度、最高精度两档里，整句模型给出空结果时这一句用流式模型的文字；说完时断句模型没切出最后一句而流式模型有文字，也用流式模型的。流式模型出了字、断句模型却不认为是一句人声的(很短的一声)，在流式模型判断一句说完时用它的文字作为整句；断句模型正在一句人声里时不这样做，等待断句模型切分出该句。此后静音时长不足即继续说话的部分，它不在断句切出的那一句里，整句里没有它。断句模型给的一句往前多带 0.3 秒音频，句首的字才完整。
+
+### 流程
+
+1. 主进程部分(`src/main.ts`)登记成识别服务并发布状态(`audio` 为真)。组件加载后，若设置里那一档的模型文件齐全即启动工作线程(`src/worker.ts`)，把原生库的地址(`import.meta.resolve('sherpa-onnx-node')`，宿主指向程序自带的那份)、模型文件夹、档位、线程数交给它，不等被选用、不等第一次识别；组件启用期间持续占用上表所列内存。线程里加载原生库和模型(`src/sherpa.ts`)，加载好记一行 `models loaded in <毫秒> ms`。不齐全时不起线程，每次识别按失败回。组件卸载(改了设置、关掉)时等线程退出，重新加载的那一次在这之后才起新的线程。
+2. 每次识别主进程部分起一个编号，把 `begin`、音频帧、`end`、`cancel` 发给线程(`src/client.ts`)。线程里同一时间只有一次识别(`src/runs.ts`)，结果连同编号发回来，交给这一次的 `hearing`；一次识别结束或取消处理完时线程回 `done`。
+3. 线程里一次识别的流程在 `src/flow.ts`：音频转成浮点采样交给流式模型，文字有变化时发半句；即时档在流式模型判断一句说完时发整句，高精度档和最高精度档在断句模型切出一句时发整句(两档只是整句模型不同)。每一句流式模型都用一路新的。`end` 时追加 0.6 秒静音以完成最后几个字的解码，剩下的作为整句发出。
+4. 模型加载不了、线程出错或退出时记一条错误，还没出完结果的各次和之后开始的各次都按失败回。
 
 ## 媒体页面里的播放和麦克风
 
