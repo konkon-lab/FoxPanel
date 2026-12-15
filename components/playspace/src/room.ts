@@ -1,10 +1,12 @@
-// 一次连接中的游玩空间：起点和当前原点，高度切换、还原，将结果交给 SteamVR 预览，断开时还原或写入配置。
+// 一次连接中的游玩空间：起点和当前原点，手柄拖动、高度切换、还原，将结果交给 SteamVR 预览，断开时还原或写入配置。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
-import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
+import { mul, position, type Mat34 } from '../../_shared/openvr/mat.ts';
 import type { SpaceVr } from './api.ts';
-import { rise } from './gesture.ts';
-import { canSave, sameOrigin, SAVE_REACH, wallsAt, type Start } from './space.ts';
+import { drag, NO_GRIPS, rise, type Grip, type Grips } from './gesture.ts';
+import { canSave, inReach, sameOrigin, SAVE_REACH, wallsAt, type Start } from './space.ts';
+
+export const NO_ORIGIN = 'cannot read the play space origin';
 
 export interface RoomOptions {
   height: number;     // 高度切换的升高量(米)
@@ -14,8 +16,17 @@ export interface RoomDeps {
   log(text: string, level?: LogLevel): void;
 }
 
-// 一帧里读到的按键
+export interface FrameHand {
+  index: number;        // 设备序号
+  mat: Mat34 | null;    // 在原始空间里的姿态；没有时为 null
+  held: boolean;        // 拖动键处于按下状态
+}
+
+// 一帧里读到的姿态和按键
 export interface Frame {
+  universe: bigint;          // 头显的追踪空间编号，0 = 没有
+  left: FrameHand;
+  right: FrameHand;
   heightPressed: boolean;    // 这一帧按下的
   resetPressed: boolean;
 }
@@ -23,9 +34,12 @@ export interface Frame {
 // 仅在连接期间存在的状态
 interface Link {
   vr: SpaceVr;
+  universe: bigint;
   start: Start;
   now: Mat34;                    // 当前原点
   raised: boolean;               // 高度切换已启用
+  atLimit: boolean;              // 上一次移动超出上限
+  grips: Grips;                  // 上一帧按下拖动键的手
 }
 
 // 工作副本恢复成生效的配置，读出起点；读不到原点时为 null
@@ -34,6 +48,8 @@ function readStart(vr: SpaceVr): Start | null {
   const origin = vr.standing();
   return origin && { origin, bounds: vr.bounds() };
 }
+
+const gripOf = (h: FrameHand): Grip | null => (h.held && h.mat ? { index: h.index, at: position(h.mat) } : null);
 
 export class Room {
   private readonly deps: RoomDeps;
@@ -46,10 +62,10 @@ export class Room {
   }
 
   // 建立连接：读取起点；无法读取原点时不接管，返回 false
-  attach(vr: SpaceVr): boolean {
+  attach(vr: SpaceVr, universe: bigint): boolean {
     const start = readStart(vr);
     if (!start) return false;
-    this.link = { vr, start, now: start.origin, raised: false };
+    this.link = { vr, universe, start, now: start.origin, raised: false, atLimit: false, grips: NO_GRIPS };
     return true;
   }
 
@@ -80,28 +96,39 @@ export class Room {
     this.link = null;
   }
 
-  // 单帧处理
+  // 单帧处理。追踪空间变更且无法读取新起点时舍弃本次连接并抛出异常
   frame(f: Frame): void {
     const { link } = this;
     if (!link) return;
+    this.follow(link, f.universe);
     if (f.resetPressed) this.reset(link);
-    if (f.heightPressed) {
-      this.move(link, rise(link.raised ? -this.options.height : this.options.height));
-      link.raised = !link.raised;
-    }
+    if (f.heightPressed && this.move(link, rise(link.raised ? -this.options.height : this.options.height))) link.raised = !link.raised;
+    const grips: Grips = { left: gripOf(f.left), right: gripOf(f.right) };
+    this.move(link, drag(link.grips, grips));
+    link.grips = grips;
   }
 
   // 原点恢复到起点，关闭高度切换
   private reset(link: Link): void {
     link.now = link.start.origin;
     link.raised = false;
+    link.atLimit = false;
     this.show(link);
   }
 
-  // 按 motion 移动世界一次
-  private move(link: Link, motion: Mat34): void {
-    link.now = mul(motion, link.now);
+  // 按 motion 移动世界一次，返回是否已移动；超出上限时不移动，连续超出仅记录一次日志
+  private move(link: Link, motion: Mat34 | null): boolean {
+    if (!motion) return false;
+    const next = mul(motion, link.now);
+    if (!inReach(next)) {
+      if (!link.atLimit) this.deps.log('play space offset reached the limit', 'warn');
+      link.atLimit = true;
+      return false;
+    }
+    link.atLimit = false;
+    link.now = next;
     this.show(link);
+    return true;
   }
 
   // 将当前原点和换算后的安全边界写入工作副本；起点无边界时保留工作副本中的边界
@@ -119,5 +146,25 @@ export class Room {
       this.load(link);
       link.vr.showPreview();
     }
+  }
+
+  // 头显的追踪空间变为另一个非 0 值时，舍弃已有移动并重新读取起点
+  private follow(link: Link, universe: bigint): void {
+    if (universe === 0n || universe === link.universe) return;
+    const first = link.universe === 0n;
+    link.universe = universe;
+    if (first) return;
+    link.vr.hidePreview();
+    const start = readStart(link.vr);
+    this.deps.log(`tracking universe changed to ${universe}, play space offset dropped`, 'warn');
+    if (!start) {
+      this.drop();
+      throw new Error(NO_ORIGIN);
+    }
+    link.start = start;
+    link.now = start.origin;
+    link.raised = false;
+    link.atLimit = false;
+    link.grips = NO_GRIPS;
   }
 }
