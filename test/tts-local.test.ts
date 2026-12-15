@@ -1,7 +1,9 @@
-// 本地的合成服务(components/tts-local)：送去合成的文字。
+// 本地的合成服务(components/tts-local)：送去合成的文字、WAV。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { RATE } from '../components/tts-local/src/engine.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
+import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
 
 test('送去合成的文字：去掉表情和引擎的控制记号，中文里五位以上、后面没有单位的整数逐位读', () => {
   assert.equal(clean('好耶😆一起玩<|im_end|>', 'zh'), '好耶 一起玩');
@@ -35,4 +37,31 @@ test('分段：不太长的不分；太长的在句末断开，还太长的在�
 
 test('一段最多出多少帧：短文本至少 40 帧，随字数增加，最多 600 帧', () => {
   assert.deepEqual([framesFor('嗯'), framesFor('字'.repeat(20)), framesFor('字'.repeat(80)), framesFor('字'.repeat(500))], [40, 125, 425, 600]);
+});
+
+test('WAV：写入的数据可读回，超出范围的值限定在范围边界；别的格式不读；有没有声音看响度', () => {
+  const back = fromWav(toWav(Float32Array.of(0, 0.5, -1, 2)));
+  assert.deepEqual([...back].map(v => Math.round(v * 1000) / 1000), [0, 0.5, -1, 1]);
+  const wav = toWav(new Float32Array(RATE));
+  assert.equal(wav.length, 44 + RATE * 2);
+  assert.throws(() => fromWav(wav.slice(0, 20)), /not a 24000 Hz mono 16-bit WAV/);
+  const stereo = wav.slice();
+  new DataView(stereo.buffer).setUint16(22, 2, true);
+  assert.throws(() => fromWav(stereo), /not a 24000 Hz mono 16-bit WAV/);
+  assert.deepEqual([new Float32Array(0), new Float32Array(100), Float32Array.from({ length: 100 }, (_, i) => Math.sin(i) / 10)].map(audible), [false, false, true]);
+});
+
+test('参考音频的响度：调到一样响，停顿不算在内；放大后的峰值不超过 0.95；没声音的不动', () => {
+  const tone = (n: number, amp: number): number[] => Array.from({ length: n }, (_, i) => amp * Math.sin(i / 3));
+  const loudness = (s: Float32Array): number => Math.sqrt(s.reduce((sum, v) => sum + v * v, 0) / s.length);
+  const near = (a: number, b: number): void => { assert.ok(Math.abs(a - b) < 0.002, `${a} ${b}`); };
+  near(loudness(level(Float32Array.from(tone(RATE, 0.02)))), 0.1);
+  near(loudness(level(Float32Array.from(tone(RATE, 0.9)))), 0.1);
+  // 一半是停顿：出声的那一半调到 0.1
+  near(loudness(level(Float32Array.from([...tone(RATE, 0.02), ...tone(RATE, 0)])).subarray(0, RATE)), 0.1);
+  // 中间有一下很响：放大到峰值 0.95 为止
+  const spiky = Float32Array.from(tone(RATE, 0.06));
+  spiky[RATE / 2] = 0.5;
+  near(level(spiky).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 0.95);
+  assert.deepEqual(level(new Float32Array(100)), new Float32Array(100));
 });
