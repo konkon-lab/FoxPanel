@@ -1,4 +1,4 @@
-// 识别所需的模型文件：各档位所用文件、在模型文件夹中的位置、字节数和 sha256，以及下载来源。
+// 识别所需的模型文件：各档位所用文件、在模型文件夹中的位置、字节数和 sha256，以及 scripts/vendor-asr.ts 的下载来源。
 // 模型文件夹是程序目录的 vendor/asr，随程序分发。
 
 import path from 'node:path';
@@ -77,7 +77,7 @@ export function vendorPath(dir: string, file: VendorFile): string {
   return path.join(dir, ...file.path.split('/'));
 }
 
-// 一个档位中缺失的文件(不存在或字节数不符)
+// 一个档位中缺失的文件(不存在或字节数不符)；内容的校验在 scripts/vendor-asr.ts 下载时做
 export function missingFiles(dir: string, tier: Tier): VendorFile[] {
   return filesOf(tier).filter(f => !hasBytes(vendorPath(dir, f), f.bytes));
 }

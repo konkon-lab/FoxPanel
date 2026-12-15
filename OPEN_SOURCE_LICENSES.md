@@ -47,8 +47,15 @@
 | kaldi-hmm-gmm | Apache-2.0 | https://github.com/csukuangfj/kaldi-hmm-gmm |
 | simple-sentencepiece | Apache-2.0 | https://github.com/pkufool/simple-sentencepiece |
 | JSON for Modern C++ | MIT | https://github.com/nlohmann/json |
+| Zipformer 中文流式识别模型 | Apache-2.0 | https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30 |
+| SenseVoiceSmall | FunASR Model Open Source License Agreement 1.1 | https://github.com/FunAudioLLM/SenseVoice |
+| Fun-ASR-Nano | Apache-2.0 | https://github.com/FunAudioLLM/Fun-ASR |
+| Qwen3-0.6B 分词器 | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-0.6B |
+| Silero VAD | MIT | https://github.com/snakers4/silero-vad |
 
 输入法引擎 `rime.dll` 带着 GPL-3.0 的 librime-octagram，再分发整个安装包时还要满足 GPL-3.0 的条件。
 
-语音识别的原生库 sherpa-onnx(npm 包 `sherpa-onnx-node`)带着 ONNX Runtime，静态带着 kaldi-decoder、kaldifst、OpenFst、kaldi-native-fbank、
-kaldi_native_io、kaldi-hmm-gmm、simple-sentencepiece 和 JSON for Modern C++。
+本地的识别服务(`components/asr-local`)用 sherpa-onnx 和它带着的 ONNX Runtime 运行四个模型。sherpa-onnx 的原生库里静态带着
+kaldi-decoder、kaldifst、OpenFst、kaldi-native-fbank、kaldi_native_io、kaldi-hmm-gmm、simple-sentencepiece 和 JSON for Modern C++。模型随安装包分发(`vendor/asr/`)，
+来源写在 `vendor/asr/NOTICE.txt`，许可证全文在 `vendor/asr/licenses/`(静态链接的几个 Apache-2.0 的库沿用 sherpa-onnx 附带的许可证全文)。SenseVoiceSmall 由阿里巴巴集团的 FunASR 团队发布，
+按它的模型开源协议分发：注明来源和作者、保留模型名称。

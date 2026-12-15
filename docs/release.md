@@ -1,14 +1,15 @@
 # 打包和更新
 
-从源码到安装包的每一环：构建 `dist/`、下载输入法引擎和词库、生成 Windows 安装包、打包组件、生成 SDK 类型包、发布一个版本的步骤，以及装好的程序怎么检查和安装更新。脚本都在 `scripts/`，是 TypeScript，用 Node 直接运行。
+从源码到安装包的每一环：构建 `dist/`、下载输入法引擎和词库、下载本地识别服务的模型、生成 Windows 安装包、打包组件、生成 SDK 类型包、发布一个版本的步骤，以及装好的程序怎么检查和安装更新。脚本都在 `scripts/`，是 TypeScript，用 Node 直接运行。
 
-环境：64 位的 Windows 10 或 11，Node.js 24 或更新(`package.json` 的 `engines`)，Git；除 npm 仓库外要能连 GitHub(`vendor:rime` 的下载、Electron 的程序文件)。细节见 [贡献指南](../.github/CONTRIBUTING.md#开发环境)。`npm install` 时的 `prepare`(`scripts/prepare.ts`)在有 `.git` 的仓库里把提交钩子的目录设成 `.githooks`，没有 `.git` 或没装 Git 时什么都不做、不报错。
+环境：64 位的 Windows 10 或 11，Node.js 24 或更新(`package.json` 的 `engines`)，Git；除 npm 仓库外要能连 GitHub(`vendor:rime` 的下载、Electron 的程序文件)；`vendor:asr` 要能连 Hugging Face 或它的镜像。细节见 [贡献指南](../.github/CONTRIBUTING.md#开发环境)。`npm install` 时的 `prepare`(`scripts/prepare.ts`)在有 `.git` 的仓库里把提交钩子的目录设成 `.githooks`，没有 `.git` 或没装 Git 时什么都不做、不报错。
 
 | 命令 | 脚本 | 产物 |
 |---|---|---|
 | `npm run build` | `scripts/build.ts` | `dist/` |
 | `npm start` | 先 `npm run build`，再 `electron .` | |
 | `npm run vendor:rime` | `scripts/vendor-rime.ts` | `vendor/rime/` |
+| `npm run vendor:asr` | `scripts/vendor-asr.ts` | `vendor/asr/` |
 | `npm run pack` | `npm run build`，再 `electron-builder --win --x64 --publish never` | `release/FoxPanel-Setup-<版本>.exe`、`.exe.blockmap`、`release/win-unpacked/` |
 | `npm run publish:components` | `npm run build`，再 `scripts/publish-components.ts`，见「预装组件发到 npm」 | `release/components/<包名>-<版本>.tgz`，并发布到 npm |
 | `npm run pack:component` | `scripts/pack-component.ts` | `release/components/` 下的 `.zip` 或 `.tgz` |
@@ -18,7 +19,7 @@
 
 程序版本以 `package.json` 的 `version` 为准：安装包的文件名、SDK 类型包的版本、npm 组件包要的宿主版本范围都取它。`package-lock.json` 里也记着两处(最外层和 `packages[""]`)，用 `npm version <版本> --no-git-tag-version` 三处一起改。
 
-`dist/`、`release/`、`vendor/rime/` 不进 git。
+`dist/`、`release/`、`vendor/rime/`、`vendor/asr/` 不进 git。
 
 ## 构建
 
@@ -119,6 +120,8 @@
 | 目录 | 内容 | 来源 |
 |---|---|---|
 | `vendor/rime/` | 输入法引擎、词库和许可证 | `npm run vendor:rime` 下载 |
+| `vendor/asr/` | 本地识别服务的四个模型(约 1.32 GB)、来源说明和许可证 | `npm run vendor:asr` 下载 |
+| `node_modules/sherpa-onnx-node/`、`node_modules/sherpa-onnx-win-x64/` | 本地识别服务的原生库(sherpa-onnx、ONNX Runtime，约 24 MB) | 程序的 npm 依赖 |
 | `vendor/openvr/` | `openvr_api.dll`、`openvr_capi.h`、许可证 | 提交在仓库里 |
 | `vendor/yarn/` | `yarn.cjs`(Yarn 4.18.1)、许可证 | 提交在仓库里，用途见 [组件市场](market.md) |
 
@@ -126,7 +129,7 @@
 
 npm 包的许可证全文：
 
-- 放在 `node_modules/` 里随安装包走的包(`dependencies` 和它们的依赖)，许可证文件在各自的文件夹里。
+- 放在 `node_modules/` 里随安装包走的包(`dependencies` 和它们的依赖)，许可证文件在各自的文件夹里。例外：`sherpa-onnx-node`、`sherpa-onnx-win-x64` 的文件夹里没有许可证文件，sherpa-onnx、ONNX Runtime 和原生库里静态带着的各库的许可证在 `vendor/asr/licenses/`。
 - 打进 `dist/` 的包没有自己的文件夹，构建时收成 `dist/THIRD_PARTY_LICENSES.txt`：进安装包的每个 esbuild 产物(共享库、组件的 `main.js` 和 `worker.js`、主进程的几个入口)都出 metafile，`scripts/licenses.ts` 从里面找出实际占了字节的 `node_modules` 包，加上原样复制的 Vue，读各包最外层的 `LICENSE*`、`COPYING*`、`NOTICE*` 文件，按包名排好写成一份文本。开发用的组件(`dist/dev/`)不算。
 - 包里没有许可证文件的(cordis、vdirs、css-render、@css-render/plugin-bem、@css-render/vue3-ssr，以及 `node_modules` 里的 lazy-val)，这份文本里只有包名、版本、`package.json` 写的许可证名和来源。`node_modules` 里的 @koromix/koffi-win32-x64(koffi 的原生库)自己没带许可证文件，全文是旁边的 `node_modules/koffi/LICENSE.txt`。
 - 页面代码(Vite 打的那些)只引用共享库，没有另外打进 npm 包；以后有的话要同样收进来。
@@ -155,9 +158,27 @@ npm 包的许可证全文：
 
 这些文件怎么用见 [输入法](input-method.md)。
 
+### 本地识别服务的模型
+
+`npm run vendor:asr`(`scripts/vendor-asr.ts`)把本地识别服务的模型下载到 `vendor/asr/`：
+
+| 放到 `vendor/asr/` 下 | 内容 | 大小 |
+|---|---|---|
+| `streaming/` | Zipformer 中文流式识别模型(编码器、解码器、连接器、词表) | 约 160 MB |
+| `whole/` | SenseVoiceSmall(模型、词表) | 约 228 MB |
+| `large/` | Fun-ASR-Nano(三个模型文件)，`tokenizer/` 是它的分词器 | 约 963 MB |
+| `vad/` | Silero VAD | 约 2 MB |
+| `licenses/`、`NOTICE.txt` | sherpa-onnx、ONNX Runtime、JSON for Modern C++、SenseVoiceSmall、Silero VAD 的许可证(Fun-ASR-Nano、流式模型和原生库里静态带着的几个库同为 Apache-2.0，用 sherpa-onnx 那一份全文)，各模型的来源和原生库里带着哪些库 | |
+
+- 模型文件的仓库、提交、字节数、sha256 写在 `components/asr-local/src/models.ts`，地址是 `<下载源>/<仓库>/resolve/<提交>/<文件名>`；下载源依次是 `huggingface.co`、`hf-mirror.com`，一个 30 秒没有回应或数据时换下一个，后续文件优先使用已成功的下载源。
+- 下载用的是程序下载模型所用的同一份代码(`components/_shared/download.ts`)：边写边算 sha256，字节数和 sha256 均一致后才移至最终的位置，没下完的留在 `.part` 文件里、下次继续下载。已存在且内容一致的文件不重复下载。
+- 许可证的地址按版本号或提交固定，下载后核对 sha256，已存在且一致的不重复下载(`scripts/fetch-verified.ts`，各 vendor 脚本共用)；许可证和来源说明在模型之前处理。
+- 全部下好后，`vendor/asr/` 里模型表、许可证、来源说明以外的文件予以删除(模型表换过文件后留下的、没下完的)：这个文件夹整个进安装包。
+- 原生库不在这里：`sherpa-onnx-node` 是程序的依赖(锁定版本)，在宿主交给组件进程的模块名单里(`src/shared/libs.ts` 的 `HOST_LIBS`，地址由 `src/main/main.ts` 的 `hostLibs` 给)，组件进程里 `import` 它的组件获得的是程序自带的版本。
+
 ## 安装包
 
-`npm run pack` 先构建，再由 electron-builder 按 `package.json` 的 `build` 打 Windows x64 的包。要先跑过 `npm run vendor:rime`：`vendor/` 整个进安装包，没有 `vendor/rime/` 的安装包里没有输入法引擎。
+`npm run pack` 先构建，再由 electron-builder 按 `package.json` 的 `build` 打 Windows x64 的包。要先跑过 `npm run vendor:rime` 和 `npm run vendor:asr`：`vendor/` 整个进安装包，没有 `vendor/rime/` 的安装包里没有输入法引擎，没有 `vendor/asr/` 的安装包里本地识别服务用不了。
 
 | 配置 | 值 | 说明 |
 |---|---|---|
@@ -291,14 +312,14 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 1. 工作区干净。正式版在 `master` 上；测试版可以在任何分支上。
 2. 定版本号：`npm version <版本> --no-git-tag-version`。写更新日志：正式版必须有 `changelog/<版本>.md`；测试版可以写 `changelog/<版本>.md`，不写时用正式版本号的那份(见下面第 7 步)。
 3. 内容变了的预装组件升各自 `component.json` 的 `version`。`node scripts/publish-components.ts --dry-run`(先构建)列出哪些版本还没在 npm 上、哪些内容变了而版本号没升(见「预装组件发到 npm」)。
-4. 本地先跑一遍：`npm run vendor:rime`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
+4. 本地先跑一遍：`npm run vendor:rime`、`npm run vendor:asr`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
 5. 把版本号、更新日志、预装组件的版本号的改动一起提交。
 6. 打 tag `v<版本>`(和 `package.json` 的 `version` 一致)，推送提交和 tag。
 7. 发版工作流的第一步 `prepare`(核对，不打包)：
    - tag 和 `package.json` 的版本不一致就停下。
    - 正式版的 tag 指向的提交不在 `master` 上就停下。
    - 发布说明(`scripts/release-notes.ts`)：取 `changelog/<版本>.md`；正式版没有这个文件就停下；测试版没有时取正式版本号的文件(`0.2.0-beta.1` 取 `0.2.0.md`)，前面注明是测试版，也没有时写「暂无更新日志」。
-8. 第二步 `release`：正式版在 GitHub 的 `production` 环境里等审批，在 Actions 页面批准后才往下走；测试版用 `testing` 环境，不等。接着下载输入法引擎和词库、`npm run check`，仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时把还没发布的预装组件发到 npm(见「预装组件发到 npm」)，然后 `npm run pack`，发布说明末尾附安装包的 SHA256，建 release：
+8. 第二步 `release`：正式版在 GitHub 的 `production` 环境里等审批，在 Actions 页面批准后才往下走；测试版用 `testing` 环境，不等。接着下载输入法引擎和词库、下载本地识别服务的模型、`npm run check`，仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时把还没发布的预装组件发到 npm(见「预装组件发到 npm」)，然后 `npm run pack`，发布说明末尾附安装包的 SHA256，建 release：
    - 上传 `FoxPanel-Setup-<版本>.exe`、`.blockmap` 和 `release/` 里的更新信息文件。`build.generateUpdatesFilesForAllChannels` 开着，再补齐 `latest.yml` 和 `beta.yml` 两个，开没开「接收测试版」的程序都能在这个 release 里找到自己要的那个。更新信息文件里记着安装包的 sha512，安装包重新打过要一起换；少了它，已装的程序检查更新时得到的是失败。
    - 测试版标成预发布、不标最新；正式版标成最新。
 

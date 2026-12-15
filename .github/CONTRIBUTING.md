@@ -119,6 +119,7 @@ feat/fix/ui：简短标题
 | `npm start` | 打包并启动 |
 | `npm run build` | 打包到 `dist/` |
 | `npm run vendor:rime` | 下载输入法引擎和词库到 `vendor/rime/` |
+| `npm run vendor:asr` | 下载本地识别服务的模型到 `vendor/asr/` |
 | `npm run typecheck` | 类型检查(vue-tsc，含 .vue) |
 | `npm run lint` | ESLint |
 | `npm test` | 单元测试(node:test，直接跑 .ts) |

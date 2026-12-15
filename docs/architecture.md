@@ -265,7 +265,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `usage.json` | 用量账本 | 用量组件，见 [用量和费用](usage.md) |
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 
-随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`resources/vr`(SteamVR 应用清单、按键绑定、指针贴图)。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
+随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`resources/vr`(SteamVR 应用清单、按键绑定、指针贴图)。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
 
 ## 目录结构
 
@@ -316,7 +316,7 @@ dev/                   开发用的组件：display-desktop(把面板显示成�
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
 resources/             程序图标、SteamVR 的清单和绑定
-vendor/                随程序带的输入法引擎和词库、OpenVR、yarn
+vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地识别服务的模型
 test/                  单元测试(node:test)
 dist/                  构建产物：main.js、component-host.js、preload.cjs、preload-page.cjs、yarn-host.cjs、
                        host/(宿主页面、lib/ 共享库、window/ 主窗口)、components/<id>/、dev/<名字>/、icons/、
