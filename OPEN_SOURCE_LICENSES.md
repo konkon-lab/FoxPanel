@@ -39,6 +39,7 @@
 | rime-double-pinyin | LGPL-3.0 | https://github.com/rime/rime-double-pinyin |
 | sherpa-onnx 2.0.4 | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime | MIT | https://github.com/microsoft/onnxruntime |
+| DirectML 1.15.4 | 微软软件许可条款(不是开源软件) | https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4 |
 | kaldi-decoder | Apache-2.0 | https://github.com/k2-fsa/kaldi-decoder |
 | kaldifst | Apache-2.0 | https://github.com/k2-fsa/kaldifst |
 | OpenFst | Apache-2.0 | https://github.com/csukuangfj/openfst |
@@ -63,6 +64,7 @@
 | cpp-httplib | MIT | https://github.com/yhirose/cpp-httplib |
 | reflink | MIT | https://github.com/pnpm/reflink |
 | Hy-MT3-1.8B | Apache-2.0 | https://huggingface.co/tencent/Hy-MT3-1.8B |
+| PP-OCRv6、PP-OCRv5 的文字检测和识别模型、识别模型的字典 | Apache-2.0 | https://github.com/PaddlePaddle/PaddleOCR |
 
 输入法引擎 `rime.dll` 带着 GPL-3.0 的 librime-octagram，再分发整个安装包时还要满足 GPL-3.0 的条件。
 
@@ -81,3 +83,23 @@ llama.cpp 的二进制里静态链接 cpp-httplib 和 JSON for Modern C++，node
 全文在 `vendor/llama.cpp/` 下：`LICENSE`(llama.cpp，含 ggml)、`LICENSE-cpp-httplib`、`LICENSE-nlohmann-json`、`LICENSE-reflink`。模型不随安装包分发，
 由用户在程序里下载，用的是 Xylolabs 转成 GGUF 并量化的文件：https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF ，下载时优先使用内容相同的镜像地址
 https://modelscope.cn/models/Xylolabs/Hy-MT3-1.8B-GGUF (两处的文件按同一份 sha256 核对)。
+
+截图翻译组件(`components/screen-translate`)用 ONNX Runtime 1.24.4(Microsoft Corporation，MIT)运行 PP-OCRv6、PP-OCRv5 的文字检测和识别模型(PaddlePaddle Authors，Apache-2.0)。
+`onnxruntime.dll` 是带 DirectML 的版本，它和打开显卡加速时要的 DirectML 1.15.4(`DirectML.dll`)都取自 Microsoft Corporation 发布的 NuGet 包，和七份识别模型的字典(PaddleOCR 仓库的提交 `b03f46425e8ff4442b268ce449e3eef758146cd4`，`ppocr/utils/dict/`)
+一起随安装包分发(`vendor/ocr/`)，来源写在 `vendor/ocr/NOTICE.txt`，许可证全文在 `vendor/ocr/licenses/`：ONNX Runtime 的许可证、它带着的第三方代码的声明、Apache 许可证第 2 版。
+DirectML 不是开源软件，按微软的软件许可条款随应用分发，条款全文和它带着的第三方代码的声明也在 `vendor/ocr/licenses/`。
+仓库里的 `vendor/onnxruntime/` 是 ONNX Runtime 1.24.4 的 C 头文件和许可证，头文件不进安装包。模型不随安装包分发，由用户在程序里下载，用的是 PaddlePaddle 发布的 ONNX 文件(各仓库里的 `inference.onnx`)，
+下载时优先使用内容相同的镜像地址 https://modelscope.cn/models/PaddlePaddle (两处的文件按同一份 sha256 核对)：
+
+| 模型 | 仓库和提交 |
+|---|---|
+| PP-OCRv6 small 检测 | https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx `28fe5895c24fd108c19eb3e8479f4ab385fbfc62` |
+| PP-OCRv6 small 识别 | https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx `b8f84f0b80c529de40b4fbb3544b84fa7233a513` |
+| PP-OCRv6 medium 检测 | https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx `61323801669c338b7891481ec7bac61ce31b576a` |
+| PP-OCRv6 medium 识别 | https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx `50c7eacafc52fa7bcf4194e8cd08e46f8558504b` |
+| PP-OCRv5 mobile 识别(韩文) | https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx `5c6f574b8e2230adf4287b33e736d71b9fabd28e` |
+| PP-OCRv5 mobile 识别(俄文、乌克兰文、白俄罗斯文) | https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx `9a32171fc5718746875e1a261818884517975013` |
+| PP-OCRv5 mobile 识别(西里尔字母) | https://huggingface.co/PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec_onnx `2cef88145434beb8afa9dd82d77d799eb1ad7b29` |
+| PP-OCRv5 mobile 识别(阿拉伯字母) | https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx `14aaedcd75825982689ecf5cd64ab33ee083215a` |
+| PP-OCRv5 mobile 识别(希腊文) | https://huggingface.co/PaddlePaddle/el_PP-OCRv5_mobile_rec_onnx `8152b89d2ee0e1d4c92decab75fe75e5e3d836b6` |
+| PP-OCRv5 mobile 识别(泰文) | https://huggingface.co/PaddlePaddle/th_PP-OCRv5_mobile_rec_onnx `1d4adbbafb1034a2fd6618498575b81ea7b69f69` |

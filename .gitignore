@@ -3,5 +3,6 @@ dist/
 vendor/rime/
 vendor/asr/
 vendor/tts/
+vendor/ocr/
 release/
 coverage/

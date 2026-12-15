@@ -21,6 +21,7 @@
     "vendor:rime": "node scripts/vendor-rime.ts",
     "vendor:asr": "node scripts/vendor-asr.ts",
     "vendor:tts": "node scripts/vendor-tts.ts",
+    "vendor:ocr": "node scripts/vendor-ocr.ts",
     "prestart": "npm run build",
     "start": "electron .",
     "pack": "npm run build && electron-builder --win --x64 --publish never",

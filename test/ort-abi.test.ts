@@ -1,5 +1,6 @@
 // 以 vendor/onnxruntime/onnxruntime_c_api.h 为准核对截图翻译组件里 ONNX Runtime 的声明：ort-api.ts 与生成脚本从头文件生成的内容是否一致，
-// ort.ts 里手写的每条原型的调用约定、返回值、参数个数和各参数的基本类型，用到的枚举值，入口和 OrtApiBase 的成员顺序。
+// ort.ts 里手写的每条原型的调用约定、返回值、参数个数和各参数的基本类型，用到的枚举值，入口和 OrtApiBase 的成员顺序，
+// vendor 脚本取的运行库的版本和接口版本是不是同一个。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,6 +8,7 @@ import koffi from 'koffi';
 import { ORT_API_METHODS, ORT_API_VERSION } from '../components/screen-translate/src/ort-api.ts';
 import * as ORT from '../components/screen-translate/src/ort.ts';
 import { apiBody, apiMethods, apiVersion, render, withoutComments } from '../scripts/gen-ort.ts';
+import { ORT as RUNTIME_VERSION } from '../scripts/vendor-ocr.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
 const header = read('../vendor/onnxruntime/onnxruntime_c_api.h');
@@ -188,6 +190,11 @@ test('枚举值与头文件一致', () => {
     [ORT.ORT_LOGGING_LEVEL_ERROR, ORT.ORT_ENABLE_ALL, ORT.ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT.OrtArenaAllocator, ORT.OrtMemTypeDefault],
     [3, 99, 1, 1, 0],
   );
+});
+
+test('vendor 脚本获取的运行库次版本号等于接口版本', () => {
+  assert.match(RUNTIME_VERSION, /^1\.\d+\.\d+$/);
+  assert.equal(Number(RUNTIME_VERSION.split('.')[1]), ORT_API_VERSION);
 });
 
 test('库句柄始终保留：被回收会导致 DLL 卸载，此后释放会话将崩溃', () => {
