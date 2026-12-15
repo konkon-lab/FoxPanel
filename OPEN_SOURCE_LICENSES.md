@@ -62,6 +62,7 @@
 | llama.cpp | MIT | https://github.com/ggml-org/llama.cpp |
 | cpp-httplib | MIT | https://github.com/yhirose/cpp-httplib |
 | reflink | MIT | https://github.com/pnpm/reflink |
+| Hy-MT3-1.8B | Apache-2.0 | https://huggingface.co/tencent/Hy-MT3-1.8B |
 
 输入法引擎 `rime.dll` 带着 GPL-3.0 的 librime-octagram，再分发整个安装包时还要满足 GPL-3.0 的条件。
 
@@ -75,5 +76,8 @@ kaldi-decoder、kaldifst、OpenFst、kaldi-native-fbank、kaldi_native_io、kald
 用的是转成 GGUF 并量化的文件：https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF ，下载时优先使用内容相同的镜像地址
 https://modelscope.cn/models/tardigrade4ai/Qwen3-TTS-GGUF (两处的文件按同一份 sha256 核对)。组件带着的六个音色的参考音频是用 Qwen3-TTS 的 VoiceDesign 模型按文字描述合成的，不是真人录音。
 
-node-llama-cpp 带着 llama.cpp 和 ggml 的二进制；llama.cpp 的二进制里静态链接 cpp-httplib 和 JSON for Modern C++，node-llama-cpp 另附带 reflink 的原生库。这几项的包里都没有许可证文件，
-全文在 `vendor/llama.cpp/` 下：`LICENSE`(llama.cpp，含 ggml)、`LICENSE-cpp-httplib`、`LICENSE-nlohmann-json`、`LICENSE-reflink`。
+本地的翻译服务(`components/mt-local`)用 node-llama-cpp 和它带着的 llama.cpp、ggml 的二进制运行 Hy-MT3-1.8B(腾讯发布)；
+llama.cpp 的二进制里静态链接 cpp-httplib 和 JSON for Modern C++，node-llama-cpp 另附带 reflink 的原生库。这几项的包里都没有许可证文件，
+全文在 `vendor/llama.cpp/` 下：`LICENSE`(llama.cpp，含 ggml)、`LICENSE-cpp-httplib`、`LICENSE-nlohmann-json`、`LICENSE-reflink`。模型不随安装包分发，
+由用户在程序里下载，用的是 Xylolabs 转成 GGUF 并量化的文件：https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF ，下载时优先使用内容相同的镜像地址
+https://modelscope.cn/models/Xylolabs/Hy-MT3-1.8B-GGUF (两处的文件按同一份 sha256 核对)。

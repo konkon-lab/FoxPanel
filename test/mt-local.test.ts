@@ -1,8 +1,17 @@
-// 本地的翻译服务(components/mt-local)：提示词。
+// 本地的翻译服务(components/mt-local)：提示词、模型文件的下载地址。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { languageName } from '../components/_shared/language.ts';
+import { MODEL, SOURCES } from '../components/mt-local/src/models.ts';
 import { promptFor } from '../components/mt-local/src/prompt.ts';
+
+test('模型文件：每个下载源的地址均固定指定提交', () => {
+  assert.match(MODEL.sha256, /^[0-9a-f]{64}$/);
+  assert.ok(SOURCES.length > 0);
+  for (const source of SOURCES) assert.match(source, /^https:\/\/.+\/resolve\/[0-9a-f]{40}$/);
+  assert.deepEqual(MODEL.urls, SOURCES.map(source => `${source}/${MODEL.name}`));
+  assert.equal(MODEL.name, 'Hy-MT3-1.8B-IQ4_XS.gguf');
+});
 
 test('提示词：目标语言使用中文名，翻译组件的十种目标语言均可识别', () => {
   const names = ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko', 'yue', 'fr', 'de', 'es', 'ru'].map(tag => languageName(tag, 'zh-Hans'));
