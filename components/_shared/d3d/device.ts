@@ -1,25 +1,17 @@
-// D3D11(koffi 调 COM 虚表)：在头显所在显卡上创建设备；将宿主离屏渲染交过来的共享纹理复制到常驻纹理。
+// D3D11(koffi 调 COM 虚表)：在头显所在显卡上创建设备；把共享纹理复制到常驻纹理。
 // 复制不阻塞：提交后通过事件查询轮询 GPU 是否完成(主线程需运行 VR 输入循环，不能阻塞等待)。
 
-import koffi, { type TypeObject } from 'koffi';
-import { loadLib, proto, PTR_SIZE, struct } from '../../_shared/ffi.ts';
-import { ID3D11Device1_METHODS, ID3D11DeviceContext_METHODS, IDXGIFactory4_METHODS } from './d3d-vtables.ts';
-import { GpuLost, type Gpu } from './api.ts';
+import koffi from 'koffi';
+import { loadLib, struct } from '../ffi.ts';
+import { check, Com, deviceLost, guid, QUERY_INTERFACE, RELEASE, releaseCom } from './com.ts';
+import { ID3D11Device1_METHODS, ID3D11DeviceContext_METHODS, IDXGIFactory4_METHODS } from './vtables.ts';
 
-struct('GUID', { d1: 'uint32', d2: 'uint16', d3: 'uint16', d4: koffi.array('uint8', 8) });
-struct('LUID', { LowPart: 'uint32', HighPart: 'int32' });
 struct('D3D11_TEXTURE2D_DESC', {
   Width: 'uint32', Height: 'uint32', MipLevels: 'uint32', ArraySize: 'uint32', Format: 'uint32',
   SampleCount: 'uint32', SampleQuality: 'uint32', Usage: 'uint32', BindFlags: 'uint32', CPUAccessFlags: 'uint32', MiscFlags: 'uint32',
 });
 struct('D3D11_QUERY_DESC', { Query: 'uint32', MiscFlags: 'uint32' });
 struct('D3D11_MAPPED_SUBRESOURCE', { pData: 'void *', RowPitch: 'uint32', DepthPitch: 'uint32' });
-
-// 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' → GUID 结构
-function guid(text: string): object {
-  const b = Buffer.from(text.replace(/-/g, ''), 'hex');
-  return { d1: b.readUInt32BE(0), d2: b.readUInt16BE(4), d3: b.readUInt16BE(6), d4: [...b.subarray(8, 16)] };
-}
 
 // 用到的接口 ID
 const IID = {
@@ -42,57 +34,17 @@ const USAGE_STAGING = 3;             // D3D11_USAGE：能读回内存的纹理
 const CPU_ACCESS_READ = 0x20000;     // D3D11_CPU_ACCESS_FLAG
 const MAP_READ = 1;                  // D3D11_MAP
 const BGRA_BYTES = 4;                // BGRA 一个像素的字节数
-// 设备丢了的 HRESULT：DXGI_ERROR_DEVICE_REMOVED、DEVICE_HUNG、DEVICE_RESET、DRIVER_INTERNAL_ERROR
-const DEVICE_LOST = [0x887a0005, 0x887a0006, 0x887a0007, 0x887a0020];
 
-const IUNKNOWN_METHODS = ['QueryInterface', 'AddRef', 'Release'] as const;
-const RELEASE = 'uint32 __stdcall Release(void *self)';
 const CREATE_TEXTURE = 'int __stdcall CreateTexture2D(void *self, const D3D11_TEXTURE2D_DESC *desc, void *init, _Out_ void **tex)';
 const COPY_RESOURCE = 'void __stdcall CopyResource(void *self, void *dst, void *src)';
-
-// 一个 COM 对象：按方法名从虚表取函数指针调用(第一个参数是 this)；取过的函数指针和原型留着
-class Com<M extends string> {
-  readonly ptr: unknown;
-  private readonly methods: readonly M[];
-  private readonly bound = new Map<M, { fn: unknown; type: TypeObject }>();
-
-  constructor(ptr: unknown, methods: readonly M[]) {
-    this.ptr = ptr;
-    this.methods = methods;
-  }
-
-  call(name: M, decl: string, ...args: unknown[]): unknown {
-    let m = this.bound.get(name);
-    if (!m) {
-      const index = this.methods.indexOf(name);
-      if (index < 0) throw new Error(`虚表中不存在 ${name}`);
-      const vtbl = koffi.decode(this.ptr, 'void *') as unknown;
-      m = { fn: koffi.decode(vtbl, index * PTR_SIZE, 'void *') as unknown, type: proto(decl) };
-      this.bound.set(name, m);
-    }
-    return koffi.call(m.fn, m.type, this.ptr, ...args) as unknown;
-  }
-}
+const END = 'void __stdcall End(void *self, void *q)';
+const FLUSH = 'void __stdcall Flush(void *self)';
+const MAP = 'int __stdcall Map(void *self, void *res, uint32 sub, uint32 type, uint32 flags, _Out_ D3D11_MAPPED_SUBRESOURCE *out)';
+const UNMAP = 'void __stdcall Unmap(void *self, void *res, uint32 sub)';
 
 type DeviceMethod = typeof ID3D11Device1_METHODS[number];
 type ContextMethod = typeof ID3D11DeviceContext_METHODS[number];
 type FactoryMethod = typeof IDXGIFactory4_METHODS[number];
-
-// 放掉一个 COM 对象的引用；空指针不管
-function releaseCom(ptr: unknown): void {
-  if (ptr) new Com(ptr, IUNKNOWN_METHODS).call('Release', RELEASE);
-}
-
-// HRESULT(有符号或无符号的 32 位数)是不是设备丢了的那几个
-export const deviceLost = (hr: unknown): boolean => DEVICE_LOST.includes(Number(hr) >>> 0);
-
-// HRESULT 为失败时抛出；设备丢了时抛出的是 GpuLost
-export function check(hr: unknown, what: string): void {
-  const code = Number(hr) >>> 0;
-  if (code < 0x80000000) return;
-  const text = `${what} 失败 0x${code.toString(16)}`;
-  throw deviceLost(code) ? new GpuLost(text) : new Error(text);
-}
 
 // LUID 对应的显卡(IDXGIAdapter)；找不到时为 null
 function adapterByLuid(luid: bigint): unknown {
@@ -108,12 +60,12 @@ function adapterByLuid(luid: bigint): unknown {
 
 let closeFn: ((h: bigint) => boolean) | null = null;
 
-export class D3D implements Gpu {
+export class D3D {
   private readonly device: Com<DeviceMethod>;
   private readonly ctx: Com<ContextMethod>;
   private readonly flag = Buffer.alloc(4);   // GetData 写结果的地方(内容不读)
 
-  // luid：头显所在显卡(IVRSystem::GetOutputDevice)，0 = 默认显卡。失败时放掉已经拿到的对象并抛出
+  // luid：头显所在显卡(IVRSystem::GetOutputDevice)，0 = 默认显卡。失败时释放已获取的对象并抛出异常
   constructor(luid: bigint) {
     const create = loadLib('d3d11.dll').func('int __stdcall D3D11CreateDevice(void *adapter, int type, void *soft, uint32 flags, void *levels, uint32 n, uint32 sdk, _Out_ void **dev, _Out_ int *level, _Out_ void **ctx)');
     const adapter = luid !== 0n ? adapterByLuid(luid) : null;
@@ -126,7 +78,7 @@ export class D3D implements Gpu {
     // OpenSharedResource1 位于 ID3D11Device1
     const base = new Com(dev[0], ID3D11Device1_METHODS);
     const dev1: unknown[] = [null];
-    const queried = base.call('QueryInterface', 'int __stdcall QueryInterface(void *self, const GUID *riid, _Out_ void **out)', IID.device1, dev1);
+    const queried = base.call('QueryInterface', QUERY_INTERFACE, IID.device1, dev1);
     base.call('Release', RELEASE);
     if (Number(queried) < 0) releaseCom(ctx[0]);
     check(queried, 'QueryInterface(ID3D11Device1)');
@@ -158,12 +110,12 @@ export class D3D implements Gpu {
     check(this.device.call('OpenSharedResource1', 'int __stdcall OpenSharedResource1(void *self, uint64 handle, const GUID *riid, _Out_ void **res)',
       handle, IID.texture2d, src), 'OpenSharedResource1');
     this.ctx.call('CopyResource', COPY_RESOURCE, dst, src[0]);
-    this.ctx.call('End', 'void __stdcall End(void *self, void *q)', query);
-    this.ctx.call('Flush', 'void __stdcall Flush(void *self)');
+    this.ctx.call('End', END, query);
+    this.ctx.call('Flush', FLUSH);
     return src[0];
   }
 
-  // query 之前提交的 GPU 命令是否均已完成(不等待)；设备丢了时抛出 GpuLost，别的失败算还没完成
+  // query 之前提交的 GPU 命令是否均已完成(不等待)；设备丢失时抛出 GpuLost，其他失败视为未完成
   done(query: unknown): boolean {
     const hr = this.ctx.call('GetData', 'int __stdcall GetData(void *self, void *q, void *data, uint32 size, uint32 flags)',
       query, this.flag, this.flag.length, GETDATA_DONOTFLUSH);
@@ -171,12 +123,12 @@ export class D3D implements Gpu {
     return Number(hr) === 0;
   }
 
-  // 放掉纹理、查询等 COM 对象；空指针不管
+  // 释放纹理、查询等 COM 对象；空指针时忽略
   release(obj: unknown): void {
     releaseCom(obj);
   }
 
-  // 放掉设备上下文和设备(断开 SteamVR 时)
+  // 释放设备上下文和设备(断开 SteamVR 时)
   dispose(): void {
     this.ctx.call('Release', RELEASE);
     this.device.call('Release', RELEASE);
@@ -188,7 +140,7 @@ export class D3D implements Gpu {
     closeFn(handle);
   }
 
-  // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。只给模拟模式用：等 GPU 把之前提交的命令做完才返回
+  // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。仅供模拟模式使用：等待 GPU 执行完先前提交的命令后返回
   readback(texture: unknown, width: number, height: number): Buffer {
     const staging: unknown[] = [null];
     check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
@@ -198,19 +150,18 @@ export class D3D implements Gpu {
     try {
       this.ctx.call('CopyResource', COPY_RESOURCE, staging[0], texture);
       const mapped: { pData?: unknown; RowPitch?: number } = {};
-      check(this.ctx.call('Map', 'int __stdcall Map(void *self, void *res, uint32 sub, uint32 type, uint32 flags, _Out_ D3D11_MAPPED_SUBRESOURCE *out)',
-        staging[0], 0, MAP_READ, 0, mapped), 'Map');
+      check(this.ctx.call('Map', MAP, staging[0], 0, MAP_READ, 0, mapped), 'Map');
       try {
         const row = width * BGRA_BYTES;
         const pitch = mapped.RowPitch ?? 0;
-        if (!mapped.pData || pitch < row) throw new Error(`Map 给的行距 ${pitch} 不对`);
-        // 逐行拷出来(拷进 JS 自己的内存；直接映射显存那块内存的缓冲区在这个进程里建不出来)
+        if (!mapped.pData || pitch < row) throw new Error(`Map 返回的行距 ${pitch} 无效`);
+        // 逐行复制到 JS 内存(本进程无法创建直接映射显存的缓冲区)
         const line = koffi.array('uint8', row, 'Typed');
         const out = Buffer.alloc(row * height);
         for (let y = 0; y < height; y++) out.set(koffi.decode(mapped.pData, y * pitch, line) as Uint8Array, y * row);
         return out;
       } finally {
-        this.ctx.call('Unmap', 'void __stdcall Unmap(void *self, void *res, uint32 sub)', staging[0], 0);
+        this.ctx.call('Unmap', UNMAP, staging[0], 0);
       }
     } finally {
       releaseCom(staging[0]);

@@ -1,5 +1,5 @@
 // SteamVR 组件用到的两组原生能力的接口：Vr(悬浮窗口、姿态、输入、应用登记)和 Gpu(共享纹理复制到常驻纹理)。
-// 只列组件用到的方法。原生实现是 openvr.ts 的 OpenVR 和 d3d.ts 的 D3D，不碰原生库的实现在 fake.ts。
+// 只列组件用到的方法。原生实现是 openvr.ts 的 OpenVR 和 components/_shared/d3d/device.ts 的 D3D，不碰原生库的实现在 fake.ts。
 // 面板空间：这里的姿态、位置、射线共用的坐标系，Y 朝上，单位米；原点和朝向由各个实现定(OpenVR 的见 openvr.ts)。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
@@ -78,9 +78,6 @@ export interface Vr {
   // 应用键 key 没登记过时登记应用清单 manifest，并设为随 SteamVR 启动
   register(manifest: string, key: string): void;
 }
-
-// 显卡设备丢了(驱动重置、显卡被移除)：这个设备上的调用都不会再成功，要放掉它重新建
-export class GpuLost extends Error {}
 
 // 设备丢了时各方法抛出 GpuLost
 export interface Gpu {
