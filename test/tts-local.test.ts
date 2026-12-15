@@ -1,8 +1,9 @@
-// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV、音色的存取。
+// 本地的合成服务(components/tts-local)：模型表、送去合成的文字、WAV、音色和候选的存取、设计音色。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Design } from '../components/tts-local/src/design.ts';
 import { RATE, type Timbre } from '../components/tts-local/src/engine.ts';
 import { CODEC, DESIGNER, packsOf, SOURCES, SPEAKERS } from '../components/tts-local/src/models.ts';
 import { SIZES } from '../components/tts-local/src/state.ts';
@@ -153,6 +154,66 @@ test('从参考音频取出的数据：按音频内容和模型大小各存一�
   }
   fs.writeFileSync(file, '{"frames":3}');
   assert.equal(voices.timbre(one, '1.7b'), null);
+});
+
+test('候选音色：保存的候选可读回，再次保存时覆盖旧候选；不存在或文件损坏时为空', t => {
+  const dir = tempDir(t);
+  const voices = new Voices(path.join(dir, 'none'), dir);
+  assert.equal(voices.takes(), null);
+  voices.keepTakes({ description: '清亮的女声', text: '大家好。', samples: [Float32Array.of(0.5, -0.5), Float32Array.of(0.25)] });
+  const back = voices.takes();
+  // 存成 16 位的 WAV，读回来差在最后一位以内
+  assert.deepEqual([back?.description, back?.text, back?.samples.map(s => [...s].map(v => Math.round(v * 1000) / 1000))], ['清亮的女声', '大家好。', [[0.5, -0.5], [0.25]]]);
+  voices.keepTakes({ description: '低沉', text: '你好。', samples: [Float32Array.of(0.5)] });
+  assert.deepEqual([voices.takes()?.description, voices.takes()?.samples.length], ['低沉', 1]);
+  fs.rmSync(path.join(dir, 'takes', '0.wav'));
+  assert.equal(voices.takes(), null);
+  voices.keepTakes({ description: '低沉', text: '你好。', samples: [] });
+  assert.equal(fs.existsSync(path.join(dir, 'takes')), false);
+});
+
+test('设计音色：清掉旧候选、存候选时磁盘出错，设计照样结束，候选还能保存，之后能再设计', async t => {
+  const dir = tempDir(t);
+  const voices = new Voices(path.join(dir, 'none'), dir);
+  let broken: 'drop' | 'keep' | null = 'keep';
+  const drop = voices.dropTakes.bind(voices);
+  const keep = voices.keepTakes.bind(voices);
+  voices.dropTakes = () => (broken === 'drop' ? assert.fail('EBUSY') : drop());
+  voices.keepTakes = takes => (broken === 'keep' ? assert.fail('ENOSPC') : keep(takes));
+  const failures: string[] = [];
+  let changes = 0;
+  let gate = Promise.resolve();   // 生成候选时等待该 promise
+  const design = new Design({
+    voices,
+    make: async (_description, _text, each) => {
+      each(Float32Array.of(0.5));
+      await gate;
+    },
+    failed: what => { failures.push(what); },
+    changed: () => { changes++; },
+  });
+  await design.start('男声', '你好。');
+  assert.deepEqual([design.designing, design.count, design.error, failures], [false, 1, null, ['cannot keep the candidates']]);
+  // 候选在内存里，存得成音色
+  assert.equal(typeof design.keep(0, '甲'), 'string');
+  assert.deepEqual([design.count, voices.list().map(v => v.name)], [0, ['甲']]);
+  assert.equal(design.keep(0, '乙'), null);
+  broken = 'drop';
+  await design.start('女声', '你好。');
+  assert.deepEqual([design.designing, design.count, design.error?.message], [false, 0, 'EBUSY']);
+  broken = null;
+  await design.start('女声', '你好。');
+  assert.deepEqual([design.designing, design.count, design.error, voices.takes()?.description], [false, 1, null, '女声']);
+  assert.ok(changes >= 6);
+  // 设计进行中的重复请求被忽略，已生成的候选须待本批生成完成后才能保存为音色
+  let open = (): void => undefined;
+  gate = new Promise(resolve => { open = resolve; });
+  const running = design.start('一', '你好。');
+  await design.start('二', '你好。');
+  assert.deepEqual([design.designing, design.count, design.keep(0, '丙')], [true, 1, null]);
+  open();
+  await running;
+  assert.deepEqual([voices.takes()?.description, design.count], ['一', 1]);
 });
 
 test('预置音色：均有五种语言的名称和描述，参考音频为 4–12 秒、有声、响度一致，并记录示例文本', t => {

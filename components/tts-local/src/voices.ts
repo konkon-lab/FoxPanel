@@ -1,6 +1,7 @@
 // 音色的存取。一个音色是一个文件夹：voice.json(名称、描述、参考音频对应的文本)和 sample.wav(参考音频)。
 // 内置音色位于组件文件夹的 voices/，只读；用户设计的位于数据文件夹。
 // 引擎所需的说话人向量和编码从参考音频提取一次，按参考音频内容和提取所用模型保存在 timbres/，删除后将重新提取。
+// 已生成但未保存为音色的候选位于 takes/，组件重新加载后仍保留。
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,11 +10,19 @@ import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 import type { Timbre } from './engine.ts';
 import { isText, type Voice } from './state.ts';
-import { toWav } from './wav.ts';
+import { fromWav, toWav } from './wav.ts';
 
 const INFO = 'voice.json';
 const SAMPLE = 'sample.wav';
+const TAKES_INFO = 'takes.json';
 const NAME_CHARS = 40;   // 名称的最大字数
+
+// 一次设计生成的候选：生成所用的描述和文本，以及各候选的采样
+export interface Takes {
+  description: string;
+  text: string;
+  samples: Float32Array[];
+}
 
 // 名字去掉首尾空白、截到 NAME_CHARS 个字；空的为 null
 export function nameOf(raw: unknown): string | null {
@@ -31,12 +40,14 @@ export class Voices {
   private readonly presets: string;
   private readonly own: string;
   private readonly timbres: string;
+  private readonly pending: string;
 
-  // presets 是随组件带的音色的文件夹，data 是自己设计的音色和取出的数据放的文件夹
+  // presets 是随组件带的音色的文件夹，data 是自己设计的音色、取出的数据、候选放的文件夹
   constructor(presets: string, data: string) {
     this.presets = presets;
     this.own = path.join(data, 'voices');
     this.timbres = path.join(data, 'timbres');
+    this.pending = path.join(data, 'takes');
   }
 
   // 全部音色：内置的在前，用户设计的按创建顺序在后；文件不完整或已损坏的不列出
@@ -104,6 +115,35 @@ export class Voices {
   keepTimbre(sample: Sample, model: string, t: Timbre): void {
     fs.mkdirSync(this.timbres, { recursive: true });
     fs.writeFileSync(this.timbreFile(sample, model), JSON.stringify({ frames: t.frames, codebooks: t.codebooks, speaker: pack(t.speaker), codes: pack(t.codes) }));
+  }
+
+  // 已保存的候选；不存在或已损坏时为 null
+  takes(): Takes | null {
+    try {
+      const raw: unknown = JSON.parse(fs.readFileSync(path.join(this.pending, TAKES_INFO), 'utf8'));
+      if (!isObject(raw) || typeof raw['description'] !== 'string' || typeof raw['text'] !== 'string' || !isCount(raw['count'])) return null;
+      const samples = Array.from({ length: raw['count'] }, (_, i) => fromWav(fs.readFileSync(this.takeFile(i))));
+      return { description: raw['description'], text: raw['text'], samples };
+    } catch {
+      return null;
+    }
+  }
+
+  // 保存本次设计的候选，覆盖此前保存的候选
+  keepTakes(takes: Takes): void {
+    this.dropTakes();
+    if (!takes.samples.length) return;
+    fs.mkdirSync(this.pending, { recursive: true });
+    takes.samples.forEach((s, i) => fs.writeFileSync(this.takeFile(i), toWav(s)));
+    fs.writeFileSync(path.join(this.pending, TAKES_INFO), JSON.stringify({ description: takes.description, text: takes.text, count: takes.samples.length }));
+  }
+
+  dropTakes(): void {
+    fs.rmSync(this.pending, { recursive: true, force: true });
+  }
+
+  private takeFile(index: number): string {
+    return path.join(this.pending, `${index}.wav`);
   }
 
   private timbreFile(sample: Sample, model: string): string {
