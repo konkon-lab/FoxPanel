@@ -67,7 +67,7 @@ async function blobOf(url: string): Promise<[number[], string]> {
   return [[...new Uint8Array(await blob.arrayBuffer())], blob.type];
 }
 
-test('语音合成的媒体页部分：收到的音频按类型包成一段，在播放设备上播；一句播完才播下一句，播完放掉地址', async t => {
+test('语音合成的媒体页部分：收到的音频按类型包成一段，在播放设备上播；一句播放完毕后再播放下一句，播放完毕后释放地址', async t => {
   const m = mount(t, { outputDevice: 'cable', monitor: false, monitorDevice: 'headset' });
   m.deliver({ audio: new Uint8Array([1, 2, 3]), mime: 'audio/mpeg' });
   m.deliver({ audio: new Uint8Array([4]), mime: 'audio/wav' });
@@ -86,7 +86,7 @@ test('语音合成的媒体页部分：收到的音频按类型包成一段，�
   assert.deepEqual(m.logs, []);
 });
 
-test('语音合成的媒体页部分：开着本地监听且设备不同时两边同时播，都播完才算这一句完；设备相同、没填播放设备时只播一处', async t => {
+test('语音合成的媒体页部分：开着本地监听且设备不同时两边同时播，两路均播放完毕才视为该句结束；设备相同或未设置播放设备时仅在一个设备上播放', async t => {
   const both = mount(t, { outputDevice: 'cable', monitor: true, monitorDevice: 'headset' });
   both.deliver({ audio: new Uint8Array([1]), mime: 'audio/mpeg' });
   both.deliver({ audio: new Uint8Array([2]), mime: 'audio/mpeg' });
@@ -112,7 +112,7 @@ test('语音合成的媒体页部分：开着本地监听且设备不同时两�
   assert.deepEqual(FakeAudio.all.map(a => [a.sink, a.playing]), [['', true]]);
 });
 
-test('语音合成的媒体页部分：不是音频的不播，记一行警告；播不了的记一行错误并放掉地址，后面的照常播', async t => {
+test('语音合成的媒体页部分：不是音频的不播，记一行警告；无法播放时记录错误并释放地址，后面的照常播', async t => {
   const m = mount(t, { outputDevice: '', monitor: false });
   for (const bad of [undefined, null, 'mp3', new Uint8Array(2), { audio: new ArrayBuffer(2), mime: 'audio/wav' }, { audio: 'mp3', mime: 'audio/mpeg' }, { audio: new Uint8Array(2) }]) m.deliver(bad);
   await settle();

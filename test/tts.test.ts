@@ -20,9 +20,9 @@ interface Provider {
 
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
-// 语音合成组件的主进程部分接在假的上下文上：provider 是设置里选用的合成服务；合成服务的名单用 list 换(像宿主那样叫回调)，
-// 对它们的调用记在 calls 里、结果由 synth 给；组件对 output 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤掉的次数)里，
-// 发送用 send 发给登记着的实现(没登记时返回 false)；ctx.effect 给的函数只调一遍，卸载时的清理不留着
+// 语音合成组件的主进程部分接在假的上下文上：provider 是设置里选用的合成服务；合成服务列表通过 list 更新(按宿主的方式调用回调)，
+// 对它们的调用记在 calls 里、结果由 synth 给；组件对 output 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤销登记的次数)里，
+// 发送用 send 发给登记着的实现(没登记时返回 false)；ctx.effect 传入的函数仅调用一次，不保留卸载时的清理函数
 function mount(provider: string) {
   const watchers = new Set<(list: readonly Provider[]) => void>();
   const m = {
@@ -89,7 +89,7 @@ function mount(provider: string) {
   return m;
 }
 
-// 日志里合成用时那几个字换成固定的
+// 将日志中的合成耗时替换为固定文本
 const timeless = (logs: string[]): string[] => logs.map(l => l.replace(/in [\d.]+s$/, 'in Ns'));
 
 test('语音合成的清单：选用哪个合成服务是一个 provider 设置项，指着 synthesizer；没有主窗口入口', () => {
@@ -102,10 +102,10 @@ test('语音合成的清单：选用哪个合成服务是一个 provider 设置�
   assert.deepEqual(r.manifest.dashboard?.keys, ['provider', 'outputDevice', 'monitor', 'monitorDevice']);
 });
 
-test('语音合成：订阅合成服务的全部提供方，等结果最多 45 秒；选用的那一家接上了才登记成只收发送的发送目标', async () => {
+test('语音合成：订阅合成服务的全部提供方，等结果最多 45 秒；选用的合成服务可用后才登记为仅接收发送的发送目标', async () => {
   const tts = mount('b.tts');
   assert.deepEqual(tts.options, { waitMs: 45_000 });
-  // 宿主还没给名单、名单里只有别家：不登记
+  // 宿主尚未提供列表或列表中仅有其他合成服务时不登记
   assert.deepEqual([tts.open.length, tts.served], [0, []]);
   tts.list([{ component: 'a.tts', state: {} }]);
   assert.equal(tts.open.length, 0);
@@ -113,7 +113,7 @@ test('语音合成：订阅合成服务的全部提供方，等结果最多 45 �
 
   tts.list([{ component: 'a.tts', state: {} }, { component: 'b.tts', state: {} }]);
   assert.deepEqual([tts.open.length, tts.served], [1, [['output', NOT_SENDING]]]);
-  // 发送的译文交给选用的那一家，合成好的音频按顺序交给媒体页；空的不读
+  // 发送的译文交由选用的合成服务合成，合成的音频按顺序传给媒体页；空文本不合成
   tts.send(' 你好 ');
   tts.send('   ');
   tts.send('hi');
@@ -126,7 +126,7 @@ test('语音合成：订阅合成服务的全部提供方，等结果最多 45 �
   assert.deepEqual(timeless(tts.logs), ['using b.tts', 'b.tts synthesized 2 chars in Ns', 'b.tts synthesized 2 chars in Ns']);
 });
 
-test('语音合成：启动时名单里已经有选用的那一家就马上登记', () => {
+test('语音合成：启动时列表中已有选用的合成服务则立即登记', () => {
   const watchers: unknown[] = [];
   const served: unknown[] = [];
   ttsPlugin.apply({
@@ -140,7 +140,7 @@ test('语音合成：启动时名单里已经有选用的那一家就马上登�
   assert.deepEqual([served, watchers.length], [[NOT_SENDING], 1]);
 });
 
-test('语音合成：没选合成服务时不登记，只记一行；选了的那一家登记了还没发布也不登记，不换成别的，加载后过一阵还没接上记一行', async t => {
+test('语音合成：没选合成服务时不登记，只记一行；选用的合成服务已登记但未发布状态时不登记，也不改用其他服务；加载后超时仍不可用时记录一行日志', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const none = mount('');
   none.list([{ component: 'a.tts', state: {} }]);
@@ -157,14 +157,14 @@ test('语音合成：没选合成服务时不登记，只记一行；选了的�
   assert.deepEqual([tts.open.length, tts.calls, tts.logs], [0, [], []]);
   t.mock.timers.tick(SETTLE_MS);
   assert.deepEqual([tts.open.length, tts.calls, tts.logs], [0, [], ['b.tts is not running']]);
-  // 它发布了状态：登记上，照常合成
+  // 该服务发布状态后完成登记并正常合成
   tts.list([{ component: 'a.tts', state: {} }, { component: 'b.tts', state: {} }]);
   assert.equal(tts.send('hi'), true);
   await settle();
   assert.deepEqual(tts.calls, [['b.tts', 'synthesize', 'hi']]);
 });
 
-test('语音合成：名单变了跟着登记和撤掉——同时只有一个登记，那一家还在时名单再怎么变都不重新登记', () => {
+test('语音合成：列表变化时相应登记或撤销——同一时刻仅一个登记，选用的服务仍在列表中时列表变化不触发重新登记', () => {
   const tts = mount('b.tts');
   const b = { component: 'b.tts', state: {} };
   tts.list([b]);
@@ -173,7 +173,7 @@ test('语音合成：名单变了跟着登记和撤掉——同时只有一个�
   tts.list([{ component: 'b.tts', state: {} }]);
   assert.deepEqual([tts.open.length, tts.served.length, tts.closed], [1, 1, 0]);
 
-  // 那一家没了、再登记还没发布：撤掉
+  // 选用的服务移出列表或重新登记后尚未发布状态时撤销登记
   tts.list([{ component: 'a.tts', state: {} }]);
   assert.deepEqual([tts.open.length, tts.served.length, tts.closed], [0, 1, 1]);
   tts.list([{ component: 'a.tts', state: {} }, { component: 'b.tts', state: null }]);
@@ -181,14 +181,14 @@ test('语音合成：名单变了跟着登记和撤掉——同时只有一个�
   assert.deepEqual([tts.open.length, tts.served.length, tts.closed], [0, 1, 1]);
   assert.equal(tts.send('hi'), false);
 
-  // 它回来了：重新登记一次
+  // 该服务恢复后重新登记一次
   tts.list([b]);
   tts.list([b]);
   assert.deepEqual([tts.open.length, tts.served, tts.closed], [1, [['output', NOT_SENDING], ['output', NOT_SENDING]], 1]);
   assert.deepEqual(tts.logs, ['using b.tts', 'b.tts stopped', 'using b.tts']);
 });
 
-test('语音合成：撤掉登记再登记，排着的句子照发送的先后合成；轮到时那一家不在的那一句不合成', async () => {
+test('语音合成：撤销登记后重新登记，排队语句按发送顺序合成；轮到时选用服务不可用的语句不合成', async () => {
   const tts = mount('b.tts');
   const b = { component: 'b.tts', state: {} };
   tts.list([b]);
@@ -199,7 +199,7 @@ test('语音合成：撤掉登记再登记，排着的句子照发送的先后�
   await settle();
   assert.deepEqual(tts.calls.map(c => c[2]), ['one']);
 
-  // 第一句还在合成时那一家没了又回来，其间又发了一句
+  // 第一句合成期间选用的服务先移出后恢复，其间又发送了一句
   tts.list([]);
   tts.list([b]);
   tts.send('three!');
@@ -218,7 +218,7 @@ test('语音合成：撤掉登记再登记，排着的句子照发送的先后�
     { audio: new Uint8Array([6]), mime: 'audio/wav' },
   ]);
 
-  // 排着的一句轮到时那一家不在：这一句不合成，记一行；回来之后的句子照常
+  // 排队语句轮到时选用服务不可用：该句不合成并记录日志；服务恢复后的语句正常合成
   tts.synth = (_to, text) => ({ audio: new Uint8Array([text.length]), mime: 'audio/wav' });
   tts.logs.length = 0;
   tts.send('gone');
@@ -231,7 +231,7 @@ test('语音合成：撤掉登记再登记，排着的句子照发送的先后�
   assert.deepEqual(timeless(tts.logs), ['b.tts stopped', 'synthesize failed: b.tts is not running', 'using b.tts', 'b.tts synthesized 4 chars in Ns']);
 });
 
-test('语音合成：合成出错、调用超时、交回来的不是音频时记日志，后面的句子照常合成', async () => {
+test('语音合成：合成出错、调用超时或返回值不是音频时记录日志，后续语句正常合成', async () => {
   const tts = mount('a.tts');
   tts.list([{ component: 'a.tts', state: {} }]);
   const answers: Record<string, unknown> = {

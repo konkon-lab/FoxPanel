@@ -1,23 +1,23 @@
-// 选用的那一家识别服务发布的状态怎么用：按序号去重，按结果是哪一次识别的、说完没有定下显示、插入还是不用。
-// 只算出要做的事，不碰总线和通道。
+// 所选识别服务发布的状态的处理：按序号去重，依据结果所属的识别及是否说完，决定显示、插入或忽略。
+// 仅计算待执行的操作，不访问总线和通道。
 
 import type { RecognizerState } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 
-// 读一份状态时语音输入组件这边的情形
+// 读取状态时语音输入组件的当前情况
 export interface Now {
-  session: number;     // 当前这一次(最近开始的那一次)识别的编号
-  floor: number;       // 编号不小于它的结果才要
+  session: number;     // 当前识别(最近开始的识别)的编号
+  floor: number;       // 仅采用编号不小于该值的结果
   on: boolean;         // 在语音输入
   autoSend: boolean;   // 说完自动发送
 }
 
 // 读完一份状态要做的事，按先后做
 export type Step =
-  | { kind: 'dictated'; text: string }   // 交给键盘显示：这一句到目前的内容，空的清掉显示着的半句
+  | { kind: 'dictated'; text: string }   // 交给键盘显示：本句目前的内容，为空时清除正在显示的半句
   | { kind: 'insert'; text: string }     // 插入输入框：说完的一句
   | { kind: 'send' }                     // 发送
-  | { kind: 'failed' }                   // 当前这一次识别方自己停了、没法开始
+  | { kind: 'failed' }                   // 识别服务已自行停止当前识别或无法开始
   | { kind: 'warn'; text: string };      // 记一行警告
 
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -30,14 +30,14 @@ export function readState(raw: unknown): RecognizerState | null {
   return { audio, seq, session, text, final, failed };
 }
 
-// 一份份读选用那一家的状态。名单在别的提供方发布、顺序变了时会把同一份状态再给一次，所以记着用到了第几条
+// 依次读取所选识别服务的状态。名单因其他提供方发布或顺序变化时会重复给出同一份状态，因此记录已处理到的序号
 export class Results {
   private seq = 0;          // 用到了第几条结果
-  private first = true;     // 下一份状态是这次登记的第一眼：只记序号，不用它的结果
+  private first = true;     // 下一份状态是本次登记后的首份状态：仅记录序号，不采用其结果
   private skipped = false;  // 序号跳了不止 1 的警告记过了
   private back = false;     // 序号变小的警告记过了
 
-  // raw = 那一家在名单里的状态；不在名单里、还没发布时给 null
+  // raw = 所选识别服务在名单中的状态；不在名单中或尚未发布时为 null
   read(raw: unknown, now: Now): Step[] {
     if (raw === null || raw === undefined) {
       this.seq = 0;
@@ -67,7 +67,7 @@ export class Results {
 }
 
 // 一条没用过的结果要做的事：编号在 floor 和当前这一次之间的才用。没说完的只在是当前这一次并且在语音输入时交给键盘显示；
-// 说完的非空一句都用 insert 插入(键盘那边已经停下语音输入时也收)，当前这一次并且在语音输入时前面清掉显示着的半句，开着自动发送时接着发送
+// 说完的非空一句均以 insert 插入(键盘已停止语音输入时同样接收)；属于当前识别且正在语音输入时先清除正在显示的半句，启用自动发送时随后发送
 function use(state: RecognizerState, now: Now): Step[] {
   if (state.session < now.floor || state.session > now.session) return [];
   const text = state.text.trim();

@@ -1,4 +1,4 @@
-// 语音输入(媒体页部分)：按主进程部分的指示开关麦克风，采到的 PCM 帧发回去；加载好时报给主进程部分。
+// 语音输入(媒体页部分)：按主进程部分的指示打开或关闭麦克风，采集的 PCM 帧发送给主进程部分；加载完成时通知主进程部分。
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { micCapture } from '../../_shared/media/mic.ts';

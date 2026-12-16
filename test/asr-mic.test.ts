@@ -9,11 +9,11 @@ interface Media {
   streams: { stopped: boolean }[];
   audios: { closed: boolean; sampleRate: number; frame?: (pcm: ArrayBuffer) => void }[];
   constraints: unknown[];
-  grant(): Promise<void>;   // 放行最早一次在等的 getUserMedia，返回时排着队的开关都做完了
-  failWorklet: boolean;     // 音频线程的代码装不上
+  grant(): Promise<void>;   // 放行最早一次等待中的 getUserMedia，返回时队列中的开关操作均已完成
+  failWorklet: boolean;     // 音频线程代码加载失败
 }
 
-// 等排着队的开关都做完
+// 等待队列中的开关操作全部完成
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 function fakeMedia(t: TestContext): Media {
@@ -69,7 +69,7 @@ function fakeMedia(t: TestContext): Media {
   return media;
 }
 
-// 语音输入组件的媒体页部分接在假的上下文上：mic 像主进程部分那样往开关麦克风的频道发(也能发不合约定的值)；
+// 语音输入组件的媒体页部分挂载于模拟上下文：mic 模拟主进程部分向麦克风开关频道发送消息(也可发送不合约定的值)；
 // 加载时往总线发的记在 loaded 里，之后发的记在 bus 里
 function mountMic(config: Record<string, unknown> = {}): { mic(on: unknown): void; loaded: [string, unknown][]; bus: [string, unknown][]; logs: string[]; dispose(): void } {
   const listeners: [string, (data: unknown) => void][] = [];
@@ -106,14 +106,14 @@ test('媒体页部分加载好时往主进程报一次，不开麦克风', async
   assert.deepEqual([page.loaded, page.bus, media.constraints], [[[READY, undefined]], [], []]);
 });
 
-test('麦克风：只有 true 才开，别的值(数字、文字、对象)都按关处理', async t => {
+test('麦克风：仅 true 时开启，其他值(数字、文字、对象)均视为关闭', async t => {
   const media = fakeMedia(t);
   const page = mountMic();
   for (const loose of [1, 'yes', 'true', 'smoke-direct', {}, [true], null, undefined]) page.mic(loose);
   await settle();
   assert.deepEqual([media.constraints, page.bus, page.logs], [[], [], []]);
 
-  // 开着时来的也是关
+  // 开启状态下收到的其他值同样视为关闭
   page.mic(true);
   await media.grant();
   assert.deepEqual(media.streams, [{ stopped: false }]);
@@ -143,7 +143,7 @@ test('麦克风：按 16 kHz 单声道打开，采到的帧发回主进程；关
   assert.deepEqual(page.logs, []);
 });
 
-test('麦克风：开还没做完就关，做完后麦克风是关着的；组件卸载也一样', async t => {
+test('麦克风：开启尚未完成时关闭，完成后麦克风处于关闭状态；组件卸载时同理', async t => {
   const media = fakeMedia(t);
   const page = mountMic();
   page.mic(true);
@@ -172,7 +172,7 @@ test('麦克风：开还没做完就关，做完后麦克风是关着的；组�
   assert.deepEqual(page.bus, []);
 });
 
-test('麦克风：拿到设备后出错就停掉设备、关音频上下文并报给主进程；之后照常能打开', async t => {
+test('麦克风：取得设备后出错时停止设备、关闭音频上下文并报告主进程；此后仍可正常打开', async t => {
   const media = fakeMedia(t);
   const page = mountMic();
   media.failWorklet = true;
