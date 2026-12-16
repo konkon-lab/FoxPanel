@@ -18,6 +18,8 @@ test('头显只使用已知的型号，未连接或自定义设备名不能泄�
   const state = viewOf(emptyLayout(false), [], readSettings({}), { display: 'display', connected: true });
   assert.equal(headsetModel(null), '');
   assert.equal(headsetModel({ ...state, headset: 'Meta Quest 3S serial 12345' }), 'Quest 3S');
+  const models = ['Index', 'Oculus Quest2', 'Oculus Quest3', 'VIVE_Pro MV', 'Vive. MV', 'PICO 4 Ultra', 'my index 42'].map(headset => headsetModel({ ...state, headset }));
+  assert.deepEqual(models, ['Valve Index', 'Quest 2', 'Quest 3', 'VIVE Pro', 'VIVE', 'PICO 4 Ultra', 'Other']);
   assert.equal(headsetModel({ ...state, headset: 'private-headset' }), 'Other');
   assert.equal(headsetModel({ ...state, headset: 'PICO 4 Ultra', connected: false }), '');
 });

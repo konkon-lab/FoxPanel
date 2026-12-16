@@ -7,7 +7,7 @@ import { ref } from 'vue';
 import { ChevronRight, Search } from '@lucide/vue';
 import { nav, openGroup, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
-import { BROKEN_KEY, moveGroup, moveTo, query, resetFolded, root, ROOT_KEY, setFolded, visibleRoot, visibleTree, type TreeGroup } from './comp-tree.ts';
+import { BROKEN_KEY, findGroup, moveGroup, moveTo, query, resetFolded, root, ROOT_KEY, setFolded, visibleRoot, visibleTree, type TreeGroup } from './comp-tree.ts';
 import { dragging, draggingGroup, endDrag, over } from './tree-drag.ts';
 import TreeItems from './TreeItems.vue';
 
@@ -48,8 +48,10 @@ function dropGroup(g: TreeGroup): void {
     moveGroup(key, after.value ? keys[keys.indexOf(g.key) + 1] ?? null : g.key);
     return;
   }
-  if (id && !g.rows.some(r => r.id === id)) moveTo(id, g.key);
+  if (id && !isIn(id, g.key)) moveTo(id, g.key);
 }
+// 组件是否已在该分组里：按搜索过滤之前的成员判断
+const isIn = (id: string, key: string): boolean => findGroup(key)?.rows.some(r => r.id === id) ?? false;
 // 拖到树的空白处：组件移到顶层
 function dropRoot(): void {
   const id = dragging.value;
@@ -71,7 +73,7 @@ function dropRoot(): void {
       >
         <div
           class="group" role="treeitem" tabindex="0" draggable="true"
-          :class="{ on: nav.group === g.key, inner: over === g.key && dragging !== null && !g.rows.some(r => r.id === dragging) }"
+          :class="{ on: nav.group === g.key, inner: over === g.key && dragging !== null && !isIn(dragging, g.key) }"
           :aria-expanded="!g.folded" :aria-current="nav.group === g.key ? 'page' : undefined"
           @click="openGroup(g.key)" @keydown.enter="openGroup(g.key)"
           @dragstart="startGroup(g, $event)" @dragend="endGroup"

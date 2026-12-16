@@ -316,9 +316,9 @@ test('预装的组合包：整个文件夹安装为一个包并记录一项，�
   s.scan([], deps(r.dir) as Record<string, string>);
   assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids]), [[PACK, 'test.main', IDS]]);
   assert.deepEqual(preinstall(r, order), []);
-  // 程序自带的版本升级并新增一个组件：执行更新，不计为新安装
+  // 程序自带的版本升级并新增一个组件：执行更新，仅新增的组件计为新安装(按清单决定是否默认停用)
   writePack(path.join(r.packs, 'x'), { version: '1.1.0', members: [...IDS, 'test.mt'], main: 'test.main', pkg: PACK });
-  assert.deepEqual(preinstall(r, order), []);
+  assert.deepEqual(preinstall(r, order), ['test.mt']);
   assert.deepEqual([readPackage(moduleDir(r.dir, PACK))?.version, ComponentStore.idsIn(moduleDir(r.dir, PACK))], ['1.1.0', [...IDS, 'test.mt']]);
   assert.equal(r.logs.at(-1), 'info x updated to 1.1.0');
   // 用户已卸载：不重新安装

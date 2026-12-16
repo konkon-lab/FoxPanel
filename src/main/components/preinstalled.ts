@@ -144,10 +144,12 @@ export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
           dropped = true;
           deps.log(`${other} replaced by ${unit.name}`, 'info', unit.label);
         }
+        // 更新组合包时，新版本中增加的组件同样计为新装上的
+        const had = !listed ? [] : unit.pack ? ComponentStore.idsIn(dest) : unit.ids;
         fs.rmSync(dest, { recursive: true, force: true });
         fs.cpSync(unit.src, dest, { recursive: true });
         wanted[unit.name] = unit.version;
-        if (!listed) added.push(...unit.ids);
+        added.push(...unit.ids.filter(id => !had.includes(id)));
         if (dropped) replacing.push(unit.name);
         deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}`, 'info', unit.label);
       }

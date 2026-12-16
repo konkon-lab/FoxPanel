@@ -20,14 +20,20 @@ export function windowsVersion(release: string): string {
 
 const VENDORS = new Map([[0x10de, 'NVIDIA'], [0x1002, 'AMD'], [0x8086, 'Intel'], [0x5143, 'Qualcomm']]);
 
-// 仅发送已知产品名，显示方的自定义字符串可能包含序列号。
+// 仅发送已知产品名，显示方的自定义字符串可能包含序列号。靠前的优先匹配
 const MODELS = ['Quest 3S', 'Quest 3', 'Quest 2', 'Quest Pro', 'Quest', 'PICO 4 Ultra', 'PICO 4 Pro', 'PICO 4', 'PICO Neo 3',
-  'Valve Index', 'Index HMD', 'VIVE Pro 2', 'VIVE Pro', 'VIVE Focus 3', 'VIVE Cosmos', 'VIVE', 'Rift S', 'Rift', 'Bigscreen Beyond', 'Reverb G2'];
+  'VIVE Pro 2', 'VIVE Pro', 'VIVE Focus 3', 'VIVE Cosmos', 'VIVE', 'Rift S', 'Rift', 'Bigscreen Beyond', 'Reverb G2'];
+const INDEX = 'Valve Index';
+
+// 只比较字母和数字：SteamVR 给出的型号写法不一(Oculus Quest2、VIVE_Pro MV)
+const compact = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export function headsetModel(state: Readonly<PanelsState> | null): string {
   if (state?.connected !== true || typeof state.headset !== 'string') return '';
-  const name = state.headset.slice(0, 128).toLowerCase();
-  return MODELS.find(m => name.includes(m.toLowerCase())) ?? 'Other';
+  const name = compact(state.headset.slice(0, 128));
+  // Valve Index 的型号仅为「Index」，需整体匹配
+  if (name === 'index' || name.includes('valveindex') || name.includes('indexhmd')) return INDEX;
+  return MODELS.find(m => name.includes(compact(m))) ?? 'Other';
 }
 
 export function environment(vendor: number | undefined | null, headset: string) {
