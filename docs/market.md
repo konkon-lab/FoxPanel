@@ -1,6 +1,6 @@
 # 组件市场
 
-组件可以发布到 npm，在主窗口的「市场」页搜索、安装、更新、卸载。用户的电脑上不用装 Node：程序自带 Yarn，在 Electron 的 utilityProcess 里跑。这篇讲 npm 包的格式、数据文件夹里的组件项目、安装流程、市场页和安全规则。
+组件可以发布到 npm，在主窗口的「市场」页搜索、安装、更新、卸载。用户的电脑上不用装 Node：程序自带 Yarn，在 Electron 的 utilityProcess 里跑。本文介绍 npm 包的格式、数据文件夹里的组件项目、安装流程、市场页和安全规则。
 
 zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](component-manager.md)；打包命令见 [打包和更新](release.md)。
 
@@ -10,7 +10,7 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 | `src/shared/pack.ts` | 组合包的 `pack.json`、包里各组件的检查 |
 | `src/shared/version.ts` | 版本号比较、版本范围检查 |
 | `src/main/components/market.ts` | 读 npm 的搜索结果和包信息 |
-| `src/main/components/yarn.ts` | 写组件项目的文件，排队跑 yarn，失败时还原 |
+| `src/main/components/yarn.ts` | 写组件项目的文件，排队运行 yarn，失败时还原 |
 | `src/yarn-host/main.ts` | 在 utilityProcess 里跑 `yarn.cjs` 的入口(构建成 `dist/yarn-host.cjs`) |
 | `src/main/components/manager.ts` | npm 操作的 IPC、装之前的检查、装之后的校验 |
 | `src/main/components/store.ts` | 扫描 `node_modules` 里的组件包和组合包 |
@@ -22,14 +22,14 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 
 npm 包有两种：组件包带一个组件，组合包带几个组件(见下面「组合包」)。
 
-一个组件包就是一个 npm 包，根目录有 `component.json`(格式见 [组件格式](components.md))和它指向的文件。
+组件包即一个 npm 包，根目录有 `component.json`(格式见 [组件格式](components.md))和它指向的文件。
 
 | 规则 | 说明 |
 |---|---|
 | 包名 | `foxpanel-component-<名字>` 或 `@作者/foxpanel-component-<名字>`；名字以小写字母或数字开头，后面可以有小写字母、数字、`.`、`_`、`~`、`-` |
-| `keywords` | 含 `foxpanel-component`，市场靠它搜到 |
-| `version` | 和 `component.json` 的 `version` 一样(市场页拿已装组件清单里的版本和包的最新版本比，不同就算可更新) |
-| `peerDependencies` | `@konkon-lab/foxpanel-sdk` 的版本范围 = 要的程序版本(SDK 的版本就是程序的版本)；不写算都能装 |
+| `keywords` | 含 `foxpanel-component`，市场据此检索 |
+| `version` | 和 `component.json` 的 `version` 一样(市场页比较已装组件清单中的版本与包的最新版本，不同则视为可更新) |
+| `peerDependencies` | `@konkon-lab/foxpanel-sdk` 的版本范围 = 所需的程序版本(SDK 版本即程序版本)；未填写时视为均可安装 |
 | `foxpanel` | 市场用的摘要，见下表；没有或不合格的包不出现在市场里，也装不上 |
 | `dependencies` | 主进程代码用到的 npm 依赖 |
 
@@ -38,7 +38,7 @@ npm 包有两种：组件包带一个组件，组合包带几个组件(见下面
 | 键 | 必填 | 说明 |
 |---|---|---|
 | `id` | 是 | 组件 id，要和包里 `component.json` 的 `id` 一致 |
-| `form` | 是 | 形式：`panel`、`part`、`skin`、`data`、`window`、`service` 之一，由清单的字段定(见 [组件格式](components.md#形式)) |
+| `form` | 是 | 形式：`panel`、`part`、`skin`、`data`、`window`、`service` 之一，由清单的字段决定(见 [组件格式](components.md#形式)) |
 | `of` | | 部件挂进的插槽名、数据给的服务名；别的形式没有 |
 | `name` | 是 | 名字，字符串或按界面语言的对象 |
 | `description` | | 简介，写法同 `name` |
@@ -48,11 +48,11 @@ npm 包有两种：组件包带一个组件，组合包带几个组件(见下面
 代码文件要是构建好的：
 
 - 页面代码和主窗口代码跑在浏览器环境，只能 `import` 宿主共享的库(面板页面和媒体页面是 `vue`、`cordis`；主窗口另有 `naive-ui`、`@lucide/vue`、`@konkon-lab/foxpanel-window`)，别的依赖打进文件。
-- 主进程代码跑在组件进程里，可以 `import` 包的 `dependencies`(从组件项目的 `node_modules` 解析)；`cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp` 指向程序自带的那份。
+- 主进程代码跑在组件进程里，可以 `import` 包的 `dependencies`(从组件项目的 `node_modules` 解析)；`cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp` 指向程序自带的版本。
 
 ### 打包时生成的 package.json
 
-`npm run pack:component -- --npm <文件夹>`(`scripts/pack-component.ts`)按清单生成包里的 `package.json`。组件文件夹里有 `package.json` 时以它为底(可以写 `name`、`dependencies`、`keywords`、`repository` 等)，下面这些字段由脚本写：
+`npm run pack:component -- --npm <文件夹>`(`scripts/pack-component.ts`)按清单生成包里的 `package.json`。组件文件夹里有 `package.json` 时以其为基础(可以写 `name`、`dependencies`、`keywords`、`repository` 等)，下面这些字段由脚本写：
 
 | 字段 | 值 |
 |---|---|
@@ -108,7 +108,7 @@ foxpanel-pack-hello/
 `npm run pack:component -- --npm <组合包文件夹>` 打成 npm 包(组合包不能打成 zip)：
 
 - 进包的是根目录的文件(`pack.json`、许可证等，`package.json` 除外)和 `pack.json` 列的各子文件夹；子文件夹里的 `src`、`node_modules`、`package.json` 不进包；根目录下别的文件夹(放共用源码的)不进包。
-- 生成的 `package.json` 以根目录那份为底，写法和组件包的一样，不同的是：`name` 没写时是 `foxpanel-pack-<文件夹名的小写>`，`version`、`description`、`author`、`license` 取 `pack.json` 的，`foxpanel` 是组合包的摘要(`scripts/pack-component.ts` 的 `packPackageOf`)。
+- 生成的 `package.json` 以根目录的 `package.json` 为基础，写法和组件包的一样，不同的是：`name` 没写时是 `foxpanel-pack-<文件夹名的小写>`，`version`、`description`、`author`、`license` 取 `pack.json` 的，`foxpanel` 是组合包的摘要(`scripts/pack-component.ts` 的 `packPackageOf`)。
 
 ## 组件项目
 
@@ -125,7 +125,7 @@ components/
 └─ a.clock/ …       zip 装的组件(每个一个文件夹)
 ```
 
-- `package.json` 的 `dependencies` 就是装着的组件包和组合包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。
+- `package.json` 的 `dependencies` 即已安装的组件包和组合包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。
 - 程序启动时和每次跑 yarn 之前都重写 `package.json`(只保留 `dependencies`)和 `.yarnrc.yml`，没有 `yarn.lock` 时建一个空的。这几个文件只经界面改。
 
 `.yarnrc.yml` 的内容：
@@ -137,12 +137,12 @@ components/
 | `enableTelemetry` | `false` | |
 | `enableGlobalCache` | `false` | 缓存放在项目里 |
 | `cacheFolder` `globalFolder` | `./.yarn/cache`、`./.yarn/global` | |
-| `logFilters` | 丢掉 `YN0002`、`YN0086` | 不报宿主 SDK 没装(组件项目里不装 `@konkon-lab/foxpanel-sdk`，版本范围由程序在装之前检查) |
-| `npmPreapprovedPackages` | 装过的预装组件的包名(`preinstalled-versions.json` 里记着的) | yarn 默认不装发布不满一天的版本；预装组件的版本随程序带着、可能是当天发布的，列在这里不受这条限制。没有预装组件时不写 |
+| `logFilters` | 过滤 `YN0002`、`YN0086` | 不报宿主 SDK 没装(组件项目里不装 `@konkon-lab/foxpanel-sdk`，版本范围由程序在装之前检查) |
+| `npmPreapprovedPackages` | 装过的预装组件的包名(`preinstalled-versions.json` 里记着的) | yarn 默认不装发布不满一天的版本；预装组件的版本随程序提供、可能是当天发布的，列在这里不受这条限制。没有预装组件时不写 |
 | `npmRegistryServer` | 设置里的「组件来源」 | |
 | `unsafeHttpWhitelist` | 仓库的主机名 | 只在仓库是 `http://` 地址时写 |
 
-扫描组件时(`ComponentStore.scan`)，除了 `components/<id>/` 这些文件夹，还按 `dependencies` 里的每个包名读 `node_modules/<包名>/`(`ComponentStore.loadPackage`)：根目录有 `pack.json` 的是组合包，读出包里的全部组件；否则读 `component.json`，是一个组件。不合格的组合包整个记进「无法加载」列表。同一个 id 有几处时的优先级：开发文件夹 > 源码运行时的有效构建产物 > npm 包 > 组件目录里的文件夹。`.` 开头的文件夹和 `node_modules` 本身不当组件读。
+扫描组件时(`ComponentStore.scan`)，除了 `components/<id>/` 这些文件夹，还按 `dependencies` 里的每个包名读 `node_modules/<包名>/`(`ComponentStore.loadPackage`)：根目录有 `pack.json` 的是组合包，读出包里的全部组件；否则读 `component.json`，是一个组件。不合格的组合包整体列入「无法加载」列表。同一个 id 有几处时的优先级：开发文件夹 > 源码运行时的有效构建产物 > npm 包 > 组件目录里的文件夹。`.` 开头的文件夹和 `node_modules` 本身不作为组件读取。
 
 npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包里的组件另带所属的包(`ComponentRow.pack`，包的信息在 `ComponentList.packs`，见 [组件管理](component-manager.md#组合包))；其余的(读文件、组件进程加载、开关、顺序、设置、密钥)和文件夹组件一样按 id 处理。
 
@@ -150,16 +150,16 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 
 `Yarn.run(参数)` 跑一条 yarn 命令：
 
-- 用 `utilityProcess.fork` 起 `dist/yarn-host.cjs`，参数是 `yarn.cjs` 的路径和 yarn 的参数，工作目录是组件项目，输出接成管道。
-- 一次只跑一个任务，后来的排队。
-- 跑之前记下 `package.json` 和 `yarn.lock` 的内容，失败(退出码不是 0、超时)时写回去。
-- 一个任务最长 10 分钟，超时就停掉进程。
+- 用 `utilityProcess.fork` 启动 `dist/yarn-host.cjs`，参数是 `yarn.cjs` 的路径和 yarn 的参数，工作目录是组件项目，输出连接为管道。
+- 一次只跑一个任务，后续任务排队。
+- 跑之前记下 `package.json` 和 `yarn.lock` 的内容，失败(退出码不是 0、超时)时恢复原内容。
+- 一个任务最长 10 分钟，超时则终止进程。
 - 输出逐行写进运行日志，来源是 `market`；带错误的行记成 `warn`。
 - 失败时的错误信息：最后 20 行输出里说明原因的行(`YN0001`、`YN0035`、`YN0082`、`YN0016`，或带 `Error`)；没有这样的行时是最后 20 行；没有输出时是退出码。
 
-环境变量在程序自己的环境上加 `YARN_ENABLE_PROGRESS_BARS=0`、`YARN_ENABLE_COLORS=0`、`YARN_ENABLE_HYPERLINKS=0`；允许安装脚本时再加 `ELECTRON_RUN_AS_NODE=1`(脚本里的 `node` 是 yarn 指向的程序本体，靠这个变量当 Node 跑)。
+环境变量在程序自己的环境上加 `YARN_ENABLE_PROGRESS_BARS=0`、`YARN_ENABLE_COLORS=0`、`YARN_ENABLE_HYPERLINKS=0`；允许安装脚本时再加 `ELECTRON_RUN_AS_NODE=1`(脚本里的 `node` 是 yarn 指向的程序本体，借助此变量以 Node 方式运行)。
 
-`yarn-host` 入口：utilityProcess 的进程在脚本跑完后不会自己退出，入口每 50 毫秒看一次，等 yarn 设好最终退出码(运行期间是占位的 42)、除了输出管道和定时器没有别的活儿时主动退出；设好退出码后最多再等 60 秒。
+`yarn-host` 入口：utilityProcess 的进程在脚本执行完毕后不会自动退出，入口每 50 毫秒看一次，等 yarn 设好最终退出码(运行期间是占位的 42)、除了输出管道和定时器无其他待处理任务时主动退出；设好退出码后最多再等 60 秒。
 
 ## 安装、换版本、卸载
 
@@ -175,21 +175,21 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 
 1. 包名不是组件包也不是组合包的直接拒绝。
 2. 从设置里的仓库读这个版本的信息，下面任何一条不满足就报错、不装：`foxpanel` 字段合格；程序版本在 `@konkon-lab/foxpanel-sdk` 的范围里；这个版本发布满一天。
-3. 组合包：摘要里任何一个组件的 id 已经由别的 npm 包或组件目录里的文件夹(zip 装的)提供着时报错、不装(`ComponentStore.taken`)。同一个包换版本不算；开发文件夹、只在这次运行加载的组件、源码运行时的构建产物不算，它们照优先级盖住包里的同 id 组件。组件包：它的组件 id 已经由一个 npm 组合包提供着时报同样的错、不装(`ComponentStore.packed`)；和 zip 装的文件夹、别的组件包同 id 时照常装上，npm 包盖住文件夹。
+3. 组合包：摘要里任何一个组件的 id 已经由别的 npm 包或组件目录里的文件夹(zip 装的)提供着时报错、不装(`ComponentStore.taken`)。同一个包换版本不算；开发文件夹、只在这次运行加载的组件、源码运行时的构建产物不算，它们按优先级覆盖包中的同 id 组件。组件包：它的组件 id 已经由一个 npm 组合包提供着时报同样的错、不装(`ComponentStore.packed`)；和 zip 装的文件夹、别的组件包同 id 时正常安装，npm 包覆盖文件夹。
 4. 跑 `yarn add <包名>@<版本>`。
-5. 读一遍组件项目(这时不动设置)，再读一遍包本身。下面任何一条成立时卸掉整个包并报错：包里的内容不合格(组件包的 `component.json`，组合包的 `pack.json` 和每个组件)；包名和内容对不上(只有组合包带 `pack.json`)；包里各组件的 id 和 `foxpanel` 字段写的不一致；按包里的清单再查一遍第 3 条，有重复的。校验通过之后才按装上的组件规整设置(选用记录、分组里组合包的位置)；没通过时配置文件和装之前一样。
-6. 装上的组件排到顺序最后。之前没有这个 id 的组件时，皮肤、单选插槽的部件(键盘面板的候选栏、输入框)和清单写了 `"enabled": false` 的先关着。
+5. 读取组件项目(这时不动设置)，再读取包本身。下面任何一条成立时卸载整个包并报错：包里的内容不合格(组件包的 `component.json`，组合包的 `pack.json` 和每个组件)；包名和内容不一致(只有组合包带 `pack.json`)；包里各组件的 id 和 `foxpanel` 字段写的不一致；按包里的清单再次检查第 3 条，有重复的。校验通过之后才按装上的组件规整设置(选用记录、分组里组合包的位置)；没通过时配置文件和装之前一样。
+6. 装上的组件排在顺序末尾。之前没有这个 id 的组件时，皮肤、单选插槽的部件(键盘面板的候选栏、输入框)和清单写了 `"enabled": false` 的默认停用。
 7. 组合包换版本后，上一个版本里有、这个版本里没有的组件按卸载清理(见下)。
 
-一次安装只保存一次设置、发布一次改动，组合包里的组件不逐个触发重载。换版本失败时，之前装着的组件的设置、密钥和顺序都不动。
+一次安装只保存一次设置、发布一次改动，组合包里的组件不逐个触发重载。换版本失败时，之前装着的组件的设置、密钥和顺序均保持不变。
 
-卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 里拿掉(`Yarn.drop`；文件夹删不掉时依赖清单不动)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清掉。包里的每个组件，id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹)时，设置和数据留给它。组合包整个卸掉，没有只卸其中一个组件的操作；不合格、扫描不出组件的组合包，卸之前直接读包里的 `pack.json` 和各组件清单取 id(`ComponentStore.idsIn`)，照样清理。
+卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 中移除(`Yarn.drop`；文件夹删不掉时依赖清单不动)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清除。包里的每个组件，id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹)时，设置和数据保留给该组件。组合包整体卸载，没有只卸其中一个组件的操作；不合格、扫描不出组件的组合包，卸之前直接读包里的 `pack.json` 和各组件清单取 id(`ComponentStore.idsIn`)，同样清理。
 
-组件页里卸载一个 npm 包的组件(组合包里任何一个组件的卸载都是卸整个包)、移除一个不能加载的 npm 包，走的也是这一条。
+组件页里卸载一个 npm 包的组件(组合包里任何一个组件的卸载都是卸整个包)、移除一个不能加载的 npm 包，同样采用此流程。
 
 跑 yarn(装上、换版本)时它要取到依赖清单里的每一个包：预装组件的版本都发布在 npm 上，第一次跑时 yarn 把它们下载进缓存。
 
-装完、卸完后只重新加载变了的组件，程序不重启，见 [组件管理](component-manager.md)和 [组件进程](component-process.md)。
+安装、卸载完成后只重新加载变了的组件，程序不重启，见 [组件管理](component-manager.md)和 [组件进程](component-process.md)。
 
 ## 市场的数据
 
@@ -197,7 +197,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 
 | 内容 | 从哪读 |
 |---|---|
-| 列表(搜索) | 固定用 npm 官方 `https://registry.npmjs.org`(镜像大多不支持搜索接口)；开发时环境变量 `FOXPANEL_NPM` 可以指到本机的测试仓库 |
+| 列表(搜索) | 固定用 npm 官方 `https://registry.npmjs.org`(镜像大多不支持搜索接口)；开发时环境变量 `FOXPANEL_NPM` 可指向本机的测试仓库 |
 | 包的信息和版本、下载 | 设置里的「组件来源」 |
 
 每次请求最长等 15 秒。
@@ -205,7 +205,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 ### 列表
 
 1. `GET /-/v1/search?text=keywords:foxpanel-component&size=250`，一次最多 250 个包。
-2. 去掉包名不是组件包也不是组合包的。
+2. 排除包名既非组件包也非组合包的项。
 3. 逐个读最新版的 `package.json`(`/<包名>/<版本>`，同时 8 个)取 `foxpanel` 字段：组件包的按一个组件的摘要读，组合包的按组合包的摘要读；没有或不合格的不列。
 4. 按月下载量从多到少排。
 
@@ -228,7 +228,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 
 | 字段 | 说明 |
 |---|---|
-| `versions` | 能装的版本，新的在前：去掉标了 `deprecated` 的和发布不满一天的(没有发布时间的也算不满) |
+| `versions` | 能装的版本，新的在前：排除标记为 `deprecated` 的和发布不满一天的(没有发布时间的也算不满) |
 | `version` | 这次看的版本：指定的；没指定时是 `latest` 标签的版本，它不满一天时是 `versions` 的第一个 |
 | `component` | 这个版本的 `foxpanel` 字段(组合包是主组件的摘要，没有主组件时是第一个组件的)，没有或不合格时为 `null` |
 | `pack` | 这个版本是合格的组合包时才有，内容同列表里的 `pack` |
@@ -237,9 +237,9 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 | `compatible` | 能装：摘要合格，且没写范围或程序版本在范围里 |
 | `readyAt` | 这个版本发布不满一天时才有：能装的时间(ISO)；没有发布时间时是空字符串 |
 
-版本范围(`satisfies`)支持 `*`、`x.y.z`、`^`、`~`、`>=`、`>`、`<=`、`<`，空格表示「且」，`||` 表示「或」；预发布后缀忽略，看不懂的范围算不满足。
+版本范围(`satisfies`)支持 `*`、`x.y.z`、`^`、`~`、`>=`、`>`、`<=`、`<`，空格表示「且」，`||` 表示「或」；预发布后缀忽略，无法解析的范围视为不满足。
 
-「发布满一天」和 yarn 的 `npmMinimalAgeGate` 默认值(1 天)一致：不满一天的版本 yarn 自己也不装。
+「发布满一天」和 yarn 的 `npmMinimalAgeGate` 默认值(1 天)一致：不满一天的版本 yarn 本身同样不安装。
 
 ## 市场页
 
@@ -248,11 +248,11 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 - 标题行：刷新(不用缓存重新读列表)。
 - 左栏筛选：形式(面板、部件、皮肤、数据、主窗口页面、服务，只列搜索结果里有的)、状态(未安装 / 已安装 / 可更新)、纯数据(不带代码)，每项后面是搜索之后的数量。
 - 搜索：显示名、包名、发布者、简介里有这段字，不分大小写。排序：按下载量、按更新时间、按名称。
-- 列表上方一行写着卡片数和下载用的仓库主机名；读不到列表时显示错误。
+- 列表上方一行写着卡片数和下载用的仓库主机名；无法读取列表时显示错误。
 - 卡片：名字、已安装 / 可更新标记、发布者、版本(可更新时是「已装版本 → 最新版本」)、更新时间(多久以前)、简介(`foxpanel.description`，没有时用包的简介)、形式的名字(部件是插槽的名字、数据是那种数据的名字：已装的同类组件起了名字时用那个名字，没有时是「部件 · 插槽名」「数据 · 服务名」)、纯数据标记、月下载量。
-- 状态按当前组件列表里的 npm 包算：有包名才算已安装，版本和最新版不同就是可更新；安装版的预装组件也是装着的包。zip 装的同 id 组件算未安装，从市场装上后以 npm 的为准；源码运行时预装组件使用当前构建，同 id 的 npm 包会保留在组件项目里但不覆盖构建产物。
+- 状态按当前组件列表里的 npm 包算：有包名才算已安装，版本与最新版不同即为可更新；安装版的预装组件也是装着的包。zip 装的同 id 组件算未安装，从市场装上后以 npm 的为准；源码运行时预装组件使用当前构建，同 id 的 npm 包会保留在组件项目里但不覆盖构建产物。
 - 按钮：未安装是「安装」，可更新是「更新」，已安装是「打开」(跳到组件详情)。
-- 组合包(`MarketItem.pack`)一张卡片(数据是 `components/window-market/src/cards.ts` 的纯函数)：图标是包，标题是包名，简介是包的简介(没有时用 npm 包的)；中间是成员表，每行组件名和形式的名字，主组件那行标「主组件」，超过 5 个时列前 4 个、再一行「另有 N 个」；形式的位置是「组合包 · N 个组件」，全部成员都不带代码才有纯数据标记。左栏的类别多一项「组合包」，组合包也算进它含的各种形式(各类别的数量加起来会多于「全部」)；搜索也看成员的名字。状态按包算：组件列表里有从 npm 装的这个包才算已安装，版本和最新版不同是可更新。「打开」跳到主组件的详情，没有主组件时跳到组合包页。
+- 组合包(`MarketItem.pack`)一张卡片(数据是 `components/window-market/src/cards.ts` 的纯函数)：图标是包，标题是包名，简介是包的简介(没有时用 npm 包的)；中间是成员表，每行组件名和形式的名字，主组件那行标「主组件」，超过 5 个时列前 4 个、再一行「另有 N 个」；形式的位置是「组合包 · N 个组件」，全部成员都不带代码才有纯数据标记。左栏类别新增一项「组合包」，组合包也算进它含的各种形式(各类别的数量加起来会多于「全部」)；搜索同时匹配成员名称。状态按包算：组件列表里有从 npm 装的这个包才算已安装，版本和最新版不同是可更新。「打开」跳到主组件的详情，没有主组件时跳到组合包页。
 
 点「安装」或「更新」先读包的信息，弹确认框：名字和版本(组合包是包名)、包名、许可证、发布者、要替换的已装版本；组合包再列出这个版本里的每个组件和形式。下面的提醒只显示最前面符合的一条：
 
@@ -266,9 +266,9 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 | 发布不满一天 | 什么时候之后才能装 | 否 |
 | 带代码 | 会在电脑上运行程序，只装信任的来源 | 能 |
 
-组件页的「安装组件」菜单(依赖管理页的「手动添加」是同一个菜单)在市场组件开着时多一项「从市场安装」，点了跳到市场页。
+组件页的「安装组件」菜单(依赖管理页的「手动添加」是同一个菜单)在市场组件开着时新增「从市场安装」一项，点击后跳转至市场页。
 
-依赖管理页(`components/window-packages`)对 npm 装的组件用 `market:info` 读能装的版本：「目标版本」下拉列出这些版本，「修改」和「应用更改」对换了版本的行发 `components:npm` 的 `add`，「全部更新」把落后的都换到最新版；一个组合包是一行，读一次版本、发一次改动。页面的其余部分见 [主窗口](main-window.md)。
+依赖管理页(`components/window-packages`)对 npm 装的组件用 `market:info` 读能装的版本：「目标版本」下拉列出这些版本，「修改」和「应用更改」对换了版本的行发 `components:npm` 的 `add`，「全部更新」将非最新版本的组件更新至最新版；一个组合包是一行，读一次版本、发一次改动。页面的其余部分见 [主窗口](main-window.md)。
 
 ## 设置
 
@@ -279,7 +279,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 | `registry` | `https://registry.npmmirror.com` | 组件来源：npmmirror、npm 官方(`https://registry.npmjs.org`)，或自己填的地址 |
 | `scripts` | `false` | 允许安装脚本。关着时要编译原生模块的组件装不上，自带预编译文件的库(如 koffi)不受影响 |
 
-市场组件加载时把这两项交给宿主(`components:set` 的 `market` 改动)，存在 `config.json` 的 `settings.components.market`。宿主只认 `http://`、`https://` 开头的仓库地址，别的用默认值。
+市场组件加载时把这两项交给宿主(`components:set` 的 `market` 改动)，存在 `config.json` 的 `settings.components.market`。宿主仅接受 `http://`、`https://` 开头的仓库地址，别的用默认值。
 
 ## 安全
 
@@ -287,7 +287,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 - `components:npm` 只接受合规则的包名和仓库版本列表里有的版本，不能用它装 `git:`、`file:`、`http:` 写法的来源。
 - 安装脚本默认不执行。
 - 发布不满一天的版本不装，防止装到账号被盗后发出的版本。
-- 装完用包里的清单再校验一遍(组合包是 `pack.json` 和每个组件的 `component.json`)，不合格或 id 对不上就把整个包卸掉。
-- 组合包里的组件和已装的组件重复时整个包不装，不会悄悄换掉别的包或 zip 装的同 id 组件；组件包和 zip 也不能盖住装着的组合包里的组件。
+- 装完用包里的清单再次校验(组合包是 `pack.json` 和每个组件的 `component.json`)，不合格或 id 不一致则卸载整个包。
+- 组合包里的组件和已装的组件重复时整个包不装，不会静默替换其他包或 zip 装的同 id 组件；组件包和 zip 也不能覆盖装着的组合包里的组件。
 - yarn 的缓存和全局文件夹都在组件项目里；遥测关着。
 - 组件项目里不装 `@konkon-lab/foxpanel-sdk`(它只有类型)；组件能用的宿主模块只有「包的格式」里列的共享库。

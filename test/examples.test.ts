@@ -88,7 +88,7 @@ test('时钟面板的清单：形式是面板，只写了入口、页面宽高�
   }
 });
 
-test('时钟面板打成的 zip 装得上：面板目录里有它(不是预装的)，计划的根是 panel.js、带设置的值，没有部件和服务，够不着任何远程服务', t => {
+test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是预装的)，计划的根是 panel.js、带设置的值，没有部件和服务，不可访问任何远程服务', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-examples-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const zip = pack(CLOCK, false, root);
@@ -111,7 +111,7 @@ test('时钟面板打成的 zip 装得上：面板目录里有它(不是预装�
 
 // ---- 时钟面板的页面代码：用假的元素和假的上下文跑 ----
 
-// 页面代码用到的那一点元素接口
+// 页面代码所用的部分元素接口
 class FakeElement {
   readonly tag: string;
   children: FakeElement[] = [];
@@ -144,7 +144,7 @@ class FakeElement {
   }
 }
 
-// 插件用到的那一部分上下文
+// 插件所用的部分上下文
 interface ClockContext {
   config: Record<string, unknown>;
   effect(fn: () => () => void): void;
@@ -216,7 +216,7 @@ function mountClock(plugin: ClockPlugin, config: Record<string, unknown>, locale
 // 2026-01-05(星期一)本地时间 09:05:07
 const MORNING = new Date(2026, 0, 5, 9, 5, 7);
 
-test('时钟面板：插件要宿主的 i18n；画一张卡片，按界面语言写时间和日期，每秒走一次；根元素自己的类名不动', async t => {
+test('时钟面板：插件要宿主的 i18n；画一张卡片，按界面语言写时间和日期，每秒刷新一次；根元素自己的类名不动', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
   const plugin = await loadClock();
   assert.deepEqual([plugin.name, plugin.inject], [CLOCK_ID, ['i18n']]);
@@ -249,7 +249,7 @@ test('时钟面板的设置：显示秒、12 小时制；24 小时制的零点�
   midnight.dispose();
 });
 
-test('时钟面板跟界面语言：换了语言马上重画，日期和收起按钮的说明用新的语言', async t => {
+test('时钟面板随界面语言变化：切换语言后立即重绘，日期和收起按钮的说明用新的语言', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
   const c = mountClock(await loadClock(), { hour24: true, seconds: false });
   const zh = [c.date(), c.button().ariaLabel];
@@ -270,7 +270,7 @@ test('时钟面板跟界面语言：换了语言马上重画，日期和收起�
   c.dispose();
 });
 
-test('时钟面板没在显示时停表，重新显示出来马上画；收起按钮调 ctx.panel.hide；卸载后清空元素、表停下', async t => {
+test('时钟面板未显示时停止计时，重新显示后立即绘制；收起按钮调 ctx.panel.hide；卸载后清空元素、表停下', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
   const c = mountClock(await loadClock(), { hour24: true, seconds: true });
   c.visible.value = false;
@@ -317,7 +317,7 @@ test('手腕时钟的清单：形式是面板，附着在左手上、抬手才�
   }
 });
 
-test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说明和许可证；装得上，面板目录里它附着在左手上、抬手才显示', t => {
+test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说明和许可证；可正常安装，面板目录中显示其附着于左手、抬手才显示', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-examples-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const files = ['LICENSE', 'README.md', 'component.json', 'icon.svg', 'panel.js'];
@@ -346,7 +346,7 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   assert.deepEqual([plan.id, plan.size, plan.parts, plan.services, plan.remotes, plan.root.config], [WRIST_ID, { width: 240, height: 120 }, {}, [], [], { hour24: true }]);
 });
 
-test('手腕时钟的页面代码：一张卡片里只有时间和日期，没有按钮；按界面语言写，每秒走一次；12 小时制；页面停画时停表，卸载后清空元素', async t => {
+test('手腕时钟的页面代码：一张卡片里只有时间和日期，没有按钮；按界面语言写，每秒刷新一次；12 小时制；页面停止绘制时停止计时，卸载后清空元素', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
   const plugin = await loadPanel(WRIST);
   assert.deepEqual([plugin.name, plugin.inject], [WRIST_ID, ['i18n']]);
@@ -361,7 +361,7 @@ test('手腕时钟的页面代码：一张卡片里只有时间和日期，没�
   await nextTick();
   assert.match(c.date(), /Jan 5/);
   assert.match(c.date(), /Mon/);
-  // 页面停画：停表；恢复时马上画
+  // 页面停止绘制：停止计时；恢复时立即绘制
   c.visible.value = false;
   await nextTick();
   t.mock.timers.tick(120_000);
