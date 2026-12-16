@@ -1,6 +1,6 @@
 # 语音合成、语音输入、翻译
 
-发送时朗读、按语音输入按钮说话进输入框、发送前翻译，预装的组件分三部分：语音合成、语音输入、翻译三个组件；它们选用的云服务两套——接阿里云百炼的三个，接 DeepSeek 的三个；在本机运行的服务。这篇讲这些组件的设置、流程和数值，以及它们在媒体页面里怎么播放和用麦克风。先讲三个组件共同的做法，再讲语音合成、语音输入、翻译三个组件，然后是百炼的三个，DeepSeek 的在 [DeepSeek 的三个组件](#deepseek-的三个组件) 一节，本机运行的在 [本地的合成服务](#本地的合成服务)、[本地的识别服务](#本地的识别服务)、[本地的翻译服务](#本地的翻译服务) 三节。
+发送时朗读、按语音输入按钮说话进输入框、发送前翻译，预装的组件分三部分：语音合成、语音输入、翻译三个组件；它们选用的云服务两套——对接阿里云百炼的三个组件、对接 DeepSeek 的三个组件；在本机运行的服务。这篇讲这些组件的设置、流程和数值，以及它们在媒体页面里怎么播放和用麦克风。本文依次介绍三个组件的共同机制，语音合成、语音输入、翻译三个组件，然后是百炼的三个，DeepSeek 的在 [DeepSeek 的三个组件](#deepseek-的三个组件) 一节，本机运行的在 [本地的合成服务](#本地的合成服务)、[本地的识别服务](#本地的识别服务)、[本地的翻译服务](#本地的翻译服务) 三节。
 
 ## 三个组件和它们选用的服务
 
@@ -12,41 +12,41 @@
 
 三样功能都分两层：
 
-- 上面三个组件各实现输入法组件定的一个远程服务(`output`、`dictation`、`translation`，约定见 [SDK](sdk.md#输入法组件定的三个接口))。它们自己不合成、不识别、不翻译：播放和播放设备、麦克风和跟随静音键、目标语言和译文缓存归它们，剩下的交给选用的那一家。
-- 合成服务、识别服务、翻译服务是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三个接口分别由上面三个组件定(清单 `uses` 里写着，约定见 [SDK](sdk.md#语音合成组件定的接口synthesizer))；预装的是百炼和 DeepSeek 各三个，加上本地的合成服务、识别服务、翻译服务，别的组件照约定实现了也能选。同一种服务可以同时开着几个，只有选中的那一家收得到调用。
+- 上面三个组件各实现输入法组件定的一个远程服务(`output`、`dictation`、`translation`，约定见 [SDK](sdk.md#输入法组件规定的三个接口))。它们自己不合成、不识别、不翻译：播放和播放设备、麦克风和跟随静音键、目标语言和译文缓存由这三个组件负责，其余工作交由所选用的服务完成。
+- 合成服务、识别服务、翻译服务是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三个接口分别由上面三个组件定(清单 `uses` 里写着，约定见 [SDK](sdk.md#语音合成组件规定的接口synthesizer))；预装的是百炼和 DeepSeek 各三个，加上本地的合成服务、识别服务、翻译服务，其他组件按约定实现后同样可供选用。同一种服务可以同时开着几个，仅被选中的服务接收调用。
 
 ### 选用和开关
 
-三个组件都有一项设置 `provider`(选用组件，`role: "provider"`)，值是选中那一家的组件 id，空 = 没选。这个值不存在组件自己的设置里，读写的是 `synthesizer` / `recognizer` / `translator` 的选用记录：记录里的那一家(装着的)，没有记录时是那个服务生效的提供者(在用的恰好一家时就是它)，都没有时是空。选用和开关的关系(规则见 [组件格式](components.md#设置config)和 [组件管理](component-manager.md#改动))，下面以语音合成为例，另外两个一样：
+三个组件都有一项设置 `provider`(选用组件，`role: "provider"`)，值为所选服务的组件 id，空 = 没选。这个值不存在组件自己的设置里，读写的是 `synthesizer` / `recognizer` / `translator` 的选用记录：为记录中的组件(已安装)；无记录时为该服务当前生效的提供者(启用的提供者仅有一个时即为该组件)，都没有时是空。选用和开关的关系(规则见 [组件格式](components.md#设置config)和 [组件管理](component-manager.md#改动))，下面以语音合成为例，另外两个一样：
 
 - 语音合成开着时在主窗口保存 `provider`，选中的合成服务连同它必需的服务(百炼的要阿里云组件，DeepSeek 的要 DeepSeek 组件)在同一次保存里打开。
-- 语音合成关着时保存 `provider` 只记进选用记录；之后在主窗口打开语音合成，选中的那一家和它必需的服务一起打开。
+- 语音合成关着时保存 `provider` 只记进选用记录；之后在主窗口打开语音合成，所选的服务及其必需的服务一并启用。
 - 在 VR 键盘的「发送到」里打开语音合成只动它自己的开关，选中的合成服务关着时不会被打开。
-- 换了一家以后，前一家留着开，不自动关。
-- 选中的那一家被卸载时，选用记录去掉：余下在用的合成服务恰好一家时 `provider` 是它，否则是空。
+- 更换所选服务后，原服务保持启用，不会自动停用。
+- 所选服务被卸载时清除选用记录：剩余启用的合成服务仅有一个时 `provider` 为该服务，否则为空。
 
-### 接上没有
+### 服务可用状态
 
-三个组件的主进程部分都用 `ctx.relay.every(…)` 订阅自己那种服务的全部提供方的名单，跟着选中的那一家登记和撤掉(`components/_shared/chosen.ts` 的 `followChosen`)：
+三个组件的主进程部分都用 `ctx.relay.every(…)` 订阅自己那种服务的全部提供方的名单，根据所选服务的可用状态登记或撤销登记(`components/_shared/chosen.ts` 的 `followChosen`)：
 
-- 选中的那一家**接上了**才登记成 `output` / `dictation` / `translation`：它在名单里、并且发布过状态。名单每次变了重算一遍，已经是那样时不动。
-- 没选、选中的那一家没接上(关着、加载出错、它必需的服务关着、它的进程停着)时不登记，登记着的撤掉。不换成别的服务。
+- 所选服务**可用**时才登记为 `output` / `dictation` / `translation`：该服务在名单中且已发布状态。名单每次变化时重新判断，状态未变时不作处理。
+- 未选择服务或所选服务不可用(已停用、加载出错、它必需的服务关着、它的进程停着)时不登记，已有的登记予以撤销。不换成别的服务。
 - 组件日志里的四句：
 
 | 日志 | 级别 | 什么时候 |
 |---|---|---|
 | `no synthesizer is selected`(另两个是 `no recognizer is selected`、`no translator is selected`) | 警告 | 加载时 `provider` 是空的 |
-| `using <组件 id>` | 信息 | 选中的那一家接上了，本组件登记 |
-| `<组件 id> stopped` | 警告 | 选中的那一家由接上变成没接上，本组件撤掉登记 |
-| `<组件 id> is not running` | 警告 | 选了，但加载后 5 秒(`SETTLE_MS`)里一直没接上；一次加载最多记一次 |
+| `using <组件 id>` | 信息 | 所选服务可用，本组件完成登记 |
+| `<组件 id> stopped` | 警告 | 所选服务由可用变为不可用，本组件撤销登记 |
+| `<组件 id> is not running` | 警告 | 已选择服务，但加载后 5 秒(`SETTLE_MS`)内始终不可用；每次加载最多记录一次 |
 
-「语音输入」「翻译」开着但没选服务、或选中的那一家没接上时，`dictation` / `translation` 没有它的登记。这时 `dictation` / `translation` 选用的是它的话，别的同名提供者不顶上(远程服务只认选用的那个，见 [组件进程](component-process.md#远程服务))：没有语音输入、发送时不翻译。自己提供 `dictation` 或 `translation` 的组件要起作用，得被选用成这个服务的提供者。
+「语音输入」「翻译」开着但没选服务、或所选服务不可用时，`dictation` / `translation` 没有它的登记。这时 `dictation` / `translation` 选用的是它的话，其他同名提供者不会替代(远程服务仅采用被选用的提供者，见 [组件进程](component-process.md#远程服务))：没有语音输入、发送时不翻译。自己提供 `dictation` 或 `translation` 的组件要起作用，须被选用为该服务的提供者。
 
-键盘状态的 `outputs`(「发送到」里的开关)是按清单列的，语音合成开着但没接上时照样列在里面，发送到不了它。
+键盘状态的 `outputs`(「发送到」里的开关)是按清单列的，语音合成已启用但不可用时仍列于其中，发送内容无法送达该目标。
 
 ## 语音合成组件
 
-语音合成组件是一个发送目标。播放、播放设备、本地监听归它，合成交给选用的合成服务；预装的三家是 `yanuo.tts-bailian`、`yanuo.tts-deepseek` 和在本机合成的 `yanuo.tts-local`。
+语音合成组件是一个发送目标。播放、播放设备、本地监听由其负责，合成交由所选用的合成服务；预装的三个合成服务为 `yanuo.tts-bailian`、`yanuo.tts-deepseek` 和在本机合成的 `yanuo.tts-local`。
 
 ### 设置
 
@@ -63,17 +63,17 @@
 
 主进程部分 `components/tts/src/main.ts`，媒体页部分 `components/tts/src/media.ts`，两边之间的频道在 `components/tts/src/channels.ts`。
 
-1. 主进程部分用 `ctx.relay.every('synthesizer', { waitMs: 45000 })` 订阅全部合成服务的名单。选中的那一家接上时登记成发送目标(远程服务 `output`，状态里 `live` 为假)，没接上时撤掉，见上面的「接上没有」。
-2. 只收发送，不收自动送出和 PIN 的实时内容。收到发送时取 `spoken`(译文，没翻译时等于原文)，去掉首尾空白，空的跳过。
-3. 合成排队，一次一句：指定选中的那一家调它的 `synthesize(text)`，最多等 45 秒(`SYNTHESIZE_WAIT_MS`)。轮到这一句时那一家不在了，记 `synthesize failed: <组件 id> is not running`；交回来的不是 `{ audio: Uint8Array, mime: 字符串 }`，记 `synthesize failed: <组件 id> returned something other than audio`；合成服务报的错、等够了时间没回也记成 `synthesize failed: …`。失败的那一句不读，后面的句子照常合成。
+1. 主进程部分用 `ctx.relay.every('synthesizer', { waitMs: 45000 })` 订阅全部合成服务的名单。所选服务可用时登记为发送目标(远程服务 `output`，状态里 `live` 为假)，不可用时撤销登记，见上文「服务可用状态」。
+2. 仅接收发送操作，不接收自动送出和 PIN 的实时内容。收到发送时取 `spoken`(译文，没翻译时等于原文)，去掉首尾空白，空的跳过。
+3. 合成排队，一次一句：调用所选服务的 `synthesize(text)`，最多等 45 秒(`SYNTHESIZE_WAIT_MS`)。轮到该句时所选服务已不可用，记 `synthesize failed: <组件 id> is not running`；交回来的不是 `{ audio: Uint8Array, mime: 字符串 }`，记 `synthesize failed: <组件 id> returned something other than audio`；合成服务报的错、超时未响应同样记为 `synthesize failed: …`。失败的那一句不读，后面的句子照常合成。
 4. 合成成功记一行 `<组件 id> synthesized <字数> chars in <秒数>s`，把 `{ audio, mime }` 经总线频道 `yanuo.tts/play` 发给媒体页部分。
 5. 媒体页部分排队播放，一次一句：用 `Audio` 播放到 `outputDevice`(`setSinkId`，空 = 系统默认)；`monitor` 开着且 `monitorDevice` 和 `outputDevice` 不同时，同一段同时在监听设备上播放，两边都播完才播下一句。两个设备相同时只播一份。收到的不是 `{ audio: Uint8Array, mime: 字符串 }` 的不播，记 `play skipped: not audio`；播放失败写进组件日志(`play failed: …`)。
 
-没朗读时按日志分辨：没选合成服务是 `no synthesizer is selected`，选中的没接上是 `<组件 id> is not running` 或 `<组件 id> stopped`，合成出了错才是 `synthesize failed: …`。
+没朗读时按日志分辨：没选合成服务是 `no synthesizer is selected`，所选服务不可用时为 `<组件 id> is not running` 或 `<组件 id> stopped`，合成出了错才是 `synthesize failed: …`。
 
 ## 语音输入组件
 
-语音输入组件实现远程服务 `dictation`。麦克风、跟随 VRChat 静音键、说完自动发送归它，识别交给选用的识别服务；预装的三家是 `yanuo.asr-bailian`(边说边出字)、`yanuo.asr-deepseek`(停下后整段识别)和在本机识别的 `yanuo.asr-local`(边说边出字)。识别服务在状态里写着要不要音频(`audio`)：预装的三家都要；不要音频的识别服务自己取得声音(比如调用系统里别的语音输入工具)，选用它时语音输入组件不开麦克风、不送音频，别的照旧。
+语音输入组件实现远程服务 `dictation`。麦克风、跟随 VRChat 静音键、说完自动发送由其负责，识别交给选用的识别服务；预装的三个识别服务为 `yanuo.asr-bailian`(边说边出字)、`yanuo.asr-deepseek`(停下后整段识别)和在本机识别的 `yanuo.asr-local`(边说边出字)。识别服务在状态里写着要不要音频(`audio`)：预装的三个识别服务均需要音频；不要音频的识别服务自己取得声音(比如调用系统里别的语音输入工具)，选用它时语音输入组件不开麦克风、不送音频，其余流程不变。
 
 ### 设置
 
@@ -101,31 +101,31 @@
 | `yanuo.asr/error` | 媒体页 → 主进程 | 麦克风打不开的原因 |
 | `yanuo.asr/ready` | 媒体页 → 主进程 | 没有数据：媒体页部分加载好了，麦克风关着 |
 
-1. 主进程部分用 `ctx.relay.every('recognizer')` 订阅全部识别服务的名单，用 `ctx.relay.use('keyboard')` 读键盘状态、把结果交给输入法组件(清单 `uses: ["recognizer", "keyboard", "osc"]`)。选中的那一家接上时登记成 `dictation` 的提供方(`components/_shared/ime-services.ts` 的 `serveDictation`)，没接上时撤掉，见上面的「接上没有」。它的登记生效着时输入状态的 `canDictate` 为真，语音输入按钮才起作用。`start`、`stop` 只收主进程组件发的，页面发的丢掉。
+1. 主进程部分用 `ctx.relay.every('recognizer')` 订阅全部识别服务的名单，用 `ctx.relay.use('keyboard')` 读键盘状态、把结果交给输入法组件(清单 `uses: ["recognizer", "keyboard", "osc"]`)。所选服务可用时登记为 `dictation` 的提供方(`components/_shared/ime-services.ts` 的 `serveDictation`)，不可用时撤销登记，见上文「服务可用状态」。它的登记生效着时输入状态的 `canDictate` 为真，语音输入按钮才起作用。`start`、`stop` 仅接受主进程组件的调用，页面发来的调用予以忽略。
 2. 每次识别有一个编号(`session`)：从加载时的毫秒时间起，每次开始加 1。发给识别服务的每个调用都带着它，识别服务出的每条结果也带着它。
-3. 按下语音输入按钮调 `start`：编号加 1，对选中的那一家发 `begin(session)`，它状态里的 `audio` 为真时让媒体页部分开麦克风，为假时不开(下面第 4 步没有，其余各步照旧，关麦克风的消息照发)。这时那一家没接上、它的状态不合约定的话不开始，发 `dictationEnded` 让键盘结束语音输入。
-4. 媒体页部分(`components/_shared/media/mic.ts`)用 `getUserMedia` 打开 `micDevice`(单声道，开回声消除和降噪)，在 16000 Hz 的 `AudioContext` 里用 AudioWorklet 把浮点采样转成 16 位 PCM，攒满一帧发回主进程部分。开和关排成一队依次做。主进程部分在麦克风开着时把每一帧发给选中的那一家：`audio(session, pcm)`；别的时候到的帧丢掉。
-5. 再按语音输入按钮调 `stop`(**说完了**)：关麦克风，发 `end(session)`。这一次的结果照常等着：停下后才识别的服务这时才出结果。在语音输入时键盘状态里 `dictating` 变成假也按说完了收场。
-6. **不要了**(`drop`)：关麦克风，在语音输入的话发 `cancel(session)`，到这时为止各次识别的结果都不用(编号小于下一次的)。用在：键盘的状态变成 `null`(输入法组件关了、停了)、选中的那一家停了、`dictation` 的登记变成等着(同名的提供者里选用的是别的组件)、组件卸载。
-7. 麦克风打不开时媒体页部分把原因发回来，主进程部分写日志(`cannot open microphone: …`)，在语音输入的话按说完了收场并发 `dictationEnded`。
-8. 两部分各自加载时对一次麦克风：主进程部分加载时发一次关麦克风(组件进程重启后，媒体页面里的麦克风可能还开着)；媒体页部分加载好时往 `yanuo.asr/ready` 报一次，主进程部分在麦克风该开着时(在语音输入并且选中的那一家要音频)收到就再发一次开麦克风，别的时候不动。媒体页面在语音输入中重载、按下语音输入按钮时媒体页部分还没加载好，麦克风都由这一次开上。
+3. 按下语音输入按钮调 `start`：编号加 1，向所选服务发送 `begin(session)`，它状态里的 `audio` 为真时让媒体页部分开麦克风，为假时不开(下面第 4 步没有，其余各步照旧，关麦克风的消息照发)。此时若所选服务不可用或其状态不符合约定，则不开始，发 `dictationEnded` 让键盘结束语音输入。
+4. 媒体页部分(`components/_shared/media/mic.ts`)用 `getUserMedia` 打开 `micDevice`(单声道，开回声消除和降噪)，在 16000 Hz 的 `AudioContext` 里用 AudioWorklet 把浮点采样转成 16 位 PCM，累积满一帧后发回主进程部分。开和关排成一队依次做。主进程部分在麦克风开着时将每一帧发送给所选服务：`audio(session, pcm)`；其余时间收到的帧予以丢弃。
+5. 再按语音输入按钮调 `stop`(**说完了**)：关麦克风，发 `end(session)`。本次识别的结果仍照常等待：停下后才识别的服务这时才出结果。在语音输入时键盘状态里 `dictating` 变成假也同样按说话结束处理。
+6. **放弃**(`drop`)：关麦克风，处于语音输入中时发送 `cancel(session)`，到这时为止各次识别的结果都不用(编号小于下一次的)。用在：键盘的状态变成 `null`(输入法组件关了、停了)、所选服务停止、`dictation` 的登记转为待命(同名的提供者里选用的是别的组件)、组件卸载。
+7. 麦克风打不开时媒体页部分把原因发回来，主进程部分写日志(`cannot open microphone: …`)，若处于语音输入中，则按说话结束处理并发送 `dictationEnded`。
+8. 两部分各自加载时同步一次麦克风状态：主进程部分加载时发一次关麦克风(组件进程重启后，媒体页面里的麦克风可能还开着)；媒体页部分加载好时往 `yanuo.asr/ready` 报一次，主进程部分在麦克风该开着时(在语音输入并且所选服务需要音频)收到就再发一次开麦克风，别的时候不动。媒体页面在语音输入中重载、按下语音输入按钮时媒体页部分还没加载好，麦克风均由此重新开启。
 
-识别结果写在识别服务发布的状态里(`RecognizerState`，见 [SDK](sdk.md#语音输入组件定的接口recognizer))，语音输入组件读选中那一家在名单里的状态：
+识别结果写在识别服务发布的状态里(`RecognizerState`，见 [SDK](sdk.md#语音输入组件规定的接口recognizer))，语音输入组件读取所选服务在名单中的状态：
 
-- 状态不合约定(不是对象，`audio`、`final` 不是布尔，`seq`、`session`、`failed` 不是非负的安全整数，`text` 不是字符串)的那一份忽略。
-- 按序号 `seq` 去重(名单在别的提供方发布、顺序变了时会把同一份状态再给一次)：`seq` 比记着的大才是一条没用过的结果。那一家不在名单里、状态是 `null` 时记着的序号归零；之后第一眼看到的状态(加载时那一家已经有状态的也算)只记序号，不用它的结果。序号一次跳了不止 1 记一行警告 `<组件 id>: results skipped: seq … -> …`，序号变小记 `<组件 id>: seq went back: … -> …`，不用；两句在一次加载里各只记一次。
-- 一条没用过的结果，编号在「不要了」划的线和当前这一次之间的才用，文字去掉首尾空白：
+- 状态不符合约定(不是对象，`audio`、`final` 不是布尔，`seq`、`session`、`failed` 不是非负的安全整数，`text` 不是字符串)时予以忽略。
+- 按序号 `seq` 去重(名单在别的提供方发布、顺序变了时会把同一份状态再给一次)：`seq` 比记着的大才是一条没用过的结果。所选服务不在名单中或状态为 `null` 时，已记录的序号归零；此后首次读取的状态(包括加载时已存在的状态)仅记录序号，不采用其结果。序号一次跳了不止 1 记一行警告 `<组件 id>: results skipped: seq … -> …`，序号变小记 `<组件 id>: seq went back: … -> …`，不用；两句在一次加载里各只记一次。
+- 一条没用过的结果，编号介于放弃时设定的下限与当前编号之间的才予以采用，文字去掉首尾空白：
 
 | 结果是哪一次的 | 没说完的半句(`final` 为假) | 说完的一句(`final` 为真) |
 |---|---|---|
 | 当前这一次，并且在语音输入 | `dictated(text, false)`：显示在输入框光标处；空的也发，用来清掉半句 | 非空的：`dictated('', false)` 清掉显示着的半句，接着 `insert(text)` 插入输入框光标处 |
-| 已经停下的一次(说完了、还没被「不要了」) | 不用 | 非空的 `insert(text)`：插入输入框光标处 |
+| 已结束的一次(已说完且未被放弃) | 不用 | 非空的 `insert(text)`：插入输入框光标处 |
 
-- 说完的一句都用 `insert` 交，不用 `dictated(text, true)`：`dictated` 输入法组件只在语音输入中才收，键盘刚停下、停下的调用还没送到语音输入组件时出的那一句用 `dictated` 交会被丢掉；`insert` 什么时候都收，它把输入中的拼写上屏后再插入。
+- 说完的一句都用 `insert` 交，不用 `dictated(text, true)`：输入法组件仅在语音输入中接受 `dictated`，键盘刚停下、停下的调用还没送到语音输入组件时出的那一句用 `dictated` 交会被丢弃；`insert` 在任何时候均被接受，它把输入中的拼写上屏后再插入。
 - 用了的说完的一句，`autoSend` 开着时紧接着发一次「发送」操作(`act({ kind: 'send' })`)，这一句经翻译后交给各发送目标。
-- 在语音输入并且状态的 `failed` 等于当前的编号(识别服务自己停了、没法开始)：关麦克风，记一行警告 `<组件 id> stopped recognizing`，发 `dictationEnded`。这一条和序号无关，第一眼看到的状态也看。
+- 在语音输入并且状态的 `failed` 等于当前的编号(识别服务自行停止或无法开始)：关麦克风，记一行警告 `<组件 id> stopped recognizing`，发 `dictationEnded`。这一条和序号无关，首次读取的状态同样适用此条。
 
-`dictated`、`insert`、`act`、`dictationEnded` 都经远程服务 `keyboard` 发(`tell`)；`dictated` 和 `dictationEnded` 输入法组件只收生效的语音输入的提供方发来的。
+`dictated`、`insert`、`act`、`dictationEnded` 都经远程服务 `keyboard` 发(`tell`)；输入法组件仅接受生效的语音输入提供方发来的 `dictated` 和 `dictationEnded`。
 
 ### 跟随 VRChat 静音键
 
@@ -137,13 +137,13 @@
 | 静音 | 是 | 停止语音输入 |
 | 其他情况 | | 不动 |
 
-开始和停止发的是和语音输入按钮一样的 `dictate` 操作，手动按按钮照常能用。只在本组件的 `dictation` 登记生效着时跟着动：没选识别服务、选中的那一家没接上、同名的提供者里选用的是别的组件时不动；键盘没有状态时也不动。订阅用 `ctx.inject(['osc'], …)`，OSC 组件关着时这一项不生效，语音输入的其他部分不受影响。订阅存在时 OSC 组件才开接收，见 [OSC 服务](osc.md)。
+开始和停止发的是和语音输入按钮一样的 `dictate` 操作，手动按按钮照常能用。仅在本组件的 `dictation` 登记生效时响应：未选择识别服务、所选服务不可用、同名的提供者里选用的是别的组件时不响应；键盘没有状态时也不动。订阅用 `ctx.inject(['osc'], …)`，OSC 组件关着时这一项不生效，语音输入的其他部分不受影响。订阅存在时 OSC 组件才开接收，见 [OSC 服务](osc.md)。
 
 `followMute` 和 `autoSend` 都开着时：在 VRChat 里取消静音说话，每句识别出来就发送。
 
 ## 翻译组件
 
-翻译组件是翻译(远程服务 `translation`)。目标语言、最近译文的缓存归它，翻译交给选用的翻译服务；预装的三家是 `yanuo.mt-bailian`、`yanuo.mt-deepseek` 和在本机翻译的 `yanuo.mt-local`。
+翻译组件是翻译(远程服务 `translation`)。目标语言、最近译文的缓存由其负责，翻译交给选用的翻译服务；预装的三个翻译服务为 `yanuo.mt-bailian`、`yanuo.mt-deepseek` 和在本机翻译的 `yanuo.mt-local`。
 
 ### 设置
 
@@ -158,21 +158,21 @@
 
 `components/mt/src/main.ts`：
 
-1. 用 `ctx.relay.every('translator')` 订阅全部翻译服务的名单。选中的那一家接上时登记成翻译(`components/_shared/ime-services.ts` 的 `serveTranslation`)，没接上时撤掉，见上面的「接上没有」。输入法组件在发送、自动送出、PIN 之前调它的 `translate(text)`(见 [输入法](input-method.md))；`translation` 没有生效的提供方时原文直接当译文。页面发来的调用、不是文字的参数按失败回。
-2. 第 2–5 步在使用侧共用的 `components/_shared/translator-client.ts` 里(`translatorClient`)，翻译组件只说交给哪一家。原文去掉首尾空白；空的不翻译，返回空文字。
-3. 缓存：目标语言、提示词、原文 → 还在翻译的或翻译好的译文，最多 50 句(`CACHE`)，满了删最早放进去的。命中的直接用，不发请求；同一句还在翻译时再来一次，等的是同一个请求。失败的从缓存里拿掉。选中的那一家停了时缓存清空(它重载之后译文可能不一样)。
-4. 指定选中的那一家调它的 `translate(text, target, prompt)`，`target` 是设置里的语言标签，`prompt` 总是空串(翻译组件不带提示词)。计时 12 秒(`ANSWER_MS`)：到时按失败回，错误是 `<组件 id> did not answer in 12s`。交回来的去掉首尾空白后不是非空文字的，按失败回：`<组件 id> returned something other than text`。翻译服务报的错原样回。
+1. 用 `ctx.relay.every('translator')` 订阅全部翻译服务的名单。所选服务可用时登记为翻译(`components/_shared/ime-services.ts` 的 `serveTranslation`)，不可用时撤销登记，见上文「服务可用状态」。输入法组件在发送、自动送出、PIN 之前调它的 `translate(text)`(见 [输入法](input-method.md))；`translation` 没有生效的提供方时原文直接作为译文。页面发来的调用、不是文字的参数按失败回。
+2. 第 2–5 步在使用侧共用的 `components/_shared/translator-client.ts` 里(`translatorClient`)，翻译组件仅指定交由哪个翻译服务处理。原文去掉首尾空白；空的不翻译，返回空文字。
+3. 缓存：目标语言、提示词、原文 → 还在翻译的或翻译好的译文，最多 50 句(`CACHE`)，满了删最早放进去的。命中的直接用，不发请求；同一句尚在翻译中时再次请求，等待的是同一个请求。失败的条目从缓存中移除。所选服务停止时清空缓存(它重载之后译文可能不一样)。
+4. 调用所选服务的 `translate(text, target, prompt)`，`target` 是设置里的语言标签，`prompt` 总是空串(翻译组件不带提示词)。计时 12 秒(`ANSWER_MS`)：到时按失败回，错误是 `<组件 id> did not answer in 12s`。交回来的去掉首尾空白后不是非空文字的，按失败回：`<组件 id> returned something other than text`。翻译服务报的错原样回。
 5. 成功时把去掉首尾空白的译文交回输入法组件。
 
-三个时限从里到外：翻译服务自己的请求最多等 10 秒，翻译组件等翻译服务 12 秒，输入法组件等翻译组件 15 秒(远程服务等结果的调用默认等这么久，`src/main/relay.ts` 的 `CALL_MS`)。翻译出错、超时、交回来的不是文字时，这一句用原文发送，输入法组件的日志里记 `translate failed: …`；翻译服务自己的日志里另有一行原因(`request failed: …`、没填密钥的那一行)。翻译组件自己只记「接上没有」的那四句。
+三个时限从里到外：翻译服务自己的请求最多等 10 秒，翻译组件等翻译服务 12 秒，输入法组件等翻译组件 15 秒(远程服务等结果的调用默认等这么久，`src/main/relay.ts` 的 `CALL_MS`)。翻译出错、超时、交回来的不是文字时，这一句用原文发送，输入法组件的日志里记 `translate failed: …`；翻译服务自己的日志里另有一行原因(`request failed: …`、没填密钥的那一行)。翻译组件自身仅记录「服务可用状态」一节的四条日志。
 
-发送目标收到的 `spoken` 就是译文：聊天框显示「原文（译文）」(见 [OSC 服务](osc.md))，语音合成读译文。
+发送目标收到的 `spoken` 即为译文：聊天框显示「原文（译文）」(见 [OSC 服务](osc.md))，语音合成读译文。
 
 ### 别的组件用翻译服务
 
-翻译服务不只由翻译组件来调：别的主进程组件在清单 `uses` 里写 `translator`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调生效的那一家(`ctx.relay.use('translator')`)。生效的那一家就是翻译组件的设置「翻译服务」选中的那一家：这项设置的值是 `translator` 的选用记录。没选过、而开着的翻译服务恰好一个时用的是它；选中的那一家没开时没有生效的。预装的截图翻译组件这样用(见 [截图翻译](screen-translate.md))，它给的提示词只在那一家的状态写着 `prompt: true` 时带上。
+翻译服务不只由翻译组件来调：别的主进程组件在清单 `uses` 里写 `translator`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调用生效的翻译服务(`ctx.relay.use('translator')`)。生效的翻译服务即翻译组件的设置「翻译服务」所选的服务：这项设置的值是 `translator` 的选用记录。没选过、而开着的翻译服务恰好一个时用的是它；所选服务没开时没有生效的。预装的截图翻译组件这样用(见 [截图翻译](screen-translate.md))，它给的提示词仅在该服务的状态为 `prompt: true` 时附带。
 
-- `activeTranslator` 给出生效那一家的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的换了一家、它的状态变成 `null` 时缓存清空。
+- `activeTranslator` 提供生效服务的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的服务发生变更、其状态变为 `null` 时清空缓存。
 - 有组件用 `use` 订阅着 `translator` 时，开着但没被选用的翻译服务在组件页标成待命(规则见 [组件进程](component-process.md#远程服务))。
 - 本地的翻译服务按「登记生效着、有开着的组件清单 `uses` 或 `requires` 里写了 `translator`」提前加载模型(`components/_shared/used.ts`)：截图翻译开着、选中的是它时模型加载着。
 
@@ -180,13 +180,13 @@
 
 | 组件 | id | 提供 | 入口 | 装上时 | 做什么 |
 |---|---|---|---|---|---|
-| 语音合成 | `yanuo.tts-bailian` | `synthesizer` | `main` | 关着 | 合成服务：把一句文字用 CosyVoice 合成 mp3 交回去 |
-| 语音输入 | `yanuo.asr-bailian` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频用 Fun-ASR 实时识别，半句和整句边说边出 |
+| 语音合成 | `yanuo.tts-bailian` | `synthesizer` | `main` | 关着 | 合成服务：使用 CosyVoice 将一句文字合成为 mp3 并返回 |
+| 语音输入 | `yanuo.asr-bailian` | `recognizer` | `main` | 关着 | 识别服务：使用 Fun-ASR 实时识别收到的音频，在说话过程中输出半句和整句 |
 | 翻译 | `yanuo.mt-bailian` | `translator` | `main` | 关着 | 翻译服务：把一句文字用 Qwen-MT 翻译成目标语言 |
 
 它们和阿里云组件(`yanuo.aliyun`)在同一个组合包里(`components/bailian/`，npm 包 `@konkon-lab/foxpanel-pack-bailian`，子文件夹 `account`、`tts`、`asr`、`mt`)：阿里云组件是主组件，这三个是它下面的子组件，组件页里列在「阿里云」下面，语音合成、语音输入、翻译三个组件选用它们的下拉里显示的是「阿里云」(见 [主窗口](main-window.md#组合包))。四个组件一起安装、更新、卸载，各自单独开关和设置。
 
-三个都是服务组件，只有主进程入口，跑在组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，选中了才收得到调用。清单都写 `requires: ["aliyun"]`：阿里云组件(`yanuo.aliyun`)关着或没装时它们不加载。三个组件都不往仪表盘放卡片。
+三个都是服务组件，只有主进程入口，运行于组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，被选中后才接收调用。清单都写 `requires: ["aliyun"]`：阿里云组件(`yanuo.aliyun`)停用或未安装时它们不加载。三个组件都不往仪表盘放卡片。
 
 接口代码三个组件共用，放在 `components/bailian/shared/`，打包时内联进各组件：
 
@@ -203,19 +203,19 @@
 
 | 文件 | 内容 |
 |---|---|
-| `chosen.ts` | 跟着选用的那一家登记和撤掉(`followChosen`)，语音合成、语音输入、翻译三个组件用 |
+| `chosen.ts` | 根据所选服务的可用状态登记或撤销登记(`followChosen`)，语音合成、语音输入、翻译三个组件用 |
 | `exposed.ts` | 读清单 `requires` 的服务交出的设置(`exposedText`)，读不到时抛出；百炼和 DeepSeek 的六个组件取密钥用 |
-| `ime-services.ts` | 登记成发送目标、语音输入、翻译(远程服务 `output`、`dictation`、`translation`)：发布状态，只收主进程组件发的调用，收窄后交给组件自己的实现 |
-| `speech.ts` | 登记成合成服务(远程服务 `synthesizer`，`serveSynthesizer`)：发布状态，只收主进程组件发的调用，文字收窄后交给组件自己的合成函数 |
+| `ime-services.ts` | 登记成发送目标、语音输入、翻译(远程服务 `output`、`dictation`、`translation`)：发布状态，仅接受主进程组件发起的调用，收窄后交给组件自己的实现 |
+| `speech.ts` | 登记成合成服务(远程服务 `synthesizer`，`serveSynthesizer`)：发布状态，仅接受主进程组件发起的调用，文字收窄后交给组件自己的合成函数 |
 | `recognition.ts` | 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)：把一次次识别分开，收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态 |
-| `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator(ctx, { prompt, translate })`)：发布状态 `{ prompt }`(提示词用不用得上)，只收主进程组件发的调用，文字、目标语言和提示词收窄后交给组件自己的翻译函数(提示词去掉首尾空白) |
-| `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；用生效的那一家(`activeTranslator`，截图翻译组件用)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
+| `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator(ctx, { prompt, translate })`)：发布状态 `{ prompt }`(是否采用提示词)，仅接受主进程组件发起的调用，文字、目标语言和提示词收窄后交给组件自己的翻译函数(提示词去掉首尾空白) |
+| `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；调用生效的翻译服务(`activeTranslator`，截图翻译组件用)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
+| `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务和本地的合成服务用 |
-| `used.ts` | 登记的远程服务现在有没有人用(登记生效着、有开着的组件清单里写了这个服务名)；本地的合成服务、翻译服务按它提前加载和放掉模型 |
+| `used.ts` | 登记的远程服务当前是否被使用(登记生效着、有开着的组件清单里写了这个服务名)；本地的合成服务、翻译服务据此提前加载和释放模型 |
 | `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地的合成服务、翻译服务的时限用 |
 | `int-setting.ts` | 设置里整数的收窄(线程数) |
-| `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
@@ -239,12 +239,12 @@
 | 识别 | `wss://<域名>/api-ws/v1/inference` |
 | 翻译 | `https://<域名>/compatible-mode/v1/chat/completions` |
 
-请求都带 `Authorization: Bearer <密钥>`。没填密钥时三个组件照样登记(选得中、接得上)，只是不发请求：
+请求都带 `Authorization: Bearer <密钥>`。未填写密钥时三个组件仍正常登记(可被选用、状态可用)，但不发送请求：
 
 | 组件 | 没填密钥时 |
 |---|---|
 | 合成服务 | 合成按失败回：语音合成组件的日志里是 `synthesize failed: bailian api key not set`，这一句不读 |
-| 识别服务 | 每次开始识别在自己的日志里记 `bailian api key not set`(错误)，把这一次标成没法开始；语音输入组件记 `yanuo.asr-bailian stopped recognizing` 并结束语音输入 |
+| 识别服务 | 每次开始识别在自己的日志里记 `bailian api key not set`(错误)，将本次识别标记为无法开始；语音输入组件记 `yanuo.asr-bailian stopped recognizing` 并结束语音输入 |
 | 翻译服务 | 每句在自己的日志里记 `bailian api key not set`(错误)并按失败回；这一句用原文发送，输入法组件的日志里是 `translate failed: bailian api key not set` |
 
 ## 合成服务(百炼)
@@ -284,13 +284,13 @@
 
 `components/bailian/asr/src/main.ts`：
 
-1. 登记成识别服务(远程服务 `recognizer`，`components/_shared/recognition.ts` 的 `serveRecognizer`)并发布状态。语音输入组件选中它时，每次语音输入发 `begin`、一帧帧的 `audio`、`end` 或 `cancel`；页面发来的调用、编号不合格的调用丢掉。
-2. 每次识别(`begin`)开一个识别会话(`AsrStream`)：连上识别地址后发 `run-task` 指令：`format: "pcm"`、`sample_rate: 16000`、`language_hints: [语言]`、`max_sentence_silence: 400`(停顿 400 毫秒算一句结束)、`semantic_punctuation_enabled: false`、`heartbeat: true`。收到 `task-started` 后开始发音频帧；在这之前的帧先缓存，最多 50 帧(5 秒)，超出的丢掉最早的。
-3. 服务端的 `result-generated` 消息带一句的文字和是否说完(`sentence_end`)：每条作为这一次识别的一条结果写进状态(没说完的 `final` 为假，说完的为真)，语音输入组件按上面的规则显示和插入。每说完一句记一行 `recognized <秒数>s of audio`。心跳消息、空文字忽略；只认当前连接的消息，断开了的连接迟到的消息丢掉。
-4. `end`(说完了)和 `cancel`(不要了)都是断开连接、把还没记的识别时长记进用量；断开时还没说完的半句不补成整句。
+1. 登记成识别服务(远程服务 `recognizer`，`components/_shared/recognition.ts` 的 `serveRecognizer`)并发布状态。语音输入组件选中它时，每次语音输入发 `begin`、一帧帧的 `audio`、`end` 或 `cancel`；页面发来的调用、编号不合格的调用予以忽略。
+2. 每次识别(`begin`)开一个识别会话(`AsrStream`)：连接识别地址后发 `run-task` 指令：`format: "pcm"`、`sample_rate: 16000`、`language_hints: [语言]`、`max_sentence_silence: 400`(停顿 400 毫秒算一句结束)、`semantic_punctuation_enabled: false`、`heartbeat: true`。收到 `task-started` 后开始发音频帧；此前的帧暂存于缓存，最多 50 帧(5 秒)，超出时丢弃最早的帧。
+3. 服务端的 `result-generated` 消息带一句的文字和是否说完(`sentence_end`)：每条作为这一次识别的一条结果写进状态(没说完的 `final` 为假，说完的为真)，语音输入组件按上面的规则显示和插入。每说完一句记一行 `recognized <秒数>s of audio`。心跳消息、空文字忽略；仅处理当前连接的消息，已断开连接的迟到消息予以丢弃。
+4. `end`(说话结束)和 `cancel`(放弃)都是断开连接、把还没记的识别时长记进用量；断开时尚未结束的半句不转为整句。
 5. 连接断开而这一次还在收音频时，隔 1 秒重连；连续 5 次连接都没进入 `task-started` 就放弃：写日志(`recognize: …`)、记用量，把这一次标成自己停了(状态的 `failed`)，语音输入组件关麦克风并结束语音输入。`task-failed` 的原因写进组件日志(`recognize: …`)，然后断开这条连接，按上面的规则重连。
 
-用量按实际发给服务端的音频字节算时长(缓存里被丢掉的不算)，各次识别累计，满 10 秒记一笔，停下时记余下的。
+用量按实际发给服务端的音频字节算时长(缓存中被丢弃的部分不计)，各次识别累计，满 10 秒记一笔，停下时记余下的。
 
 ## 翻译服务(百炼)
 
@@ -306,30 +306,30 @@
 
 `components/bailian/mt/src/main.ts`：
 
-1. 登记成翻译服务(远程服务 `translator`，`components/_shared/translation.ts` 的 `serveTranslator`)并发布状态 `{ prompt: false }`：它的请求里不带提示词，给了也和没给一样。翻译组件选中它时，每句(缓存里没有的)调一次 `translate(text, target, prompt)`；页面发来的调用、不是文字的参数按失败回。
+1. 登记成翻译服务(远程服务 `translator`，`components/_shared/translation.ts` 的 `serveTranslator`)并发布状态 `{ prompt: false }`：其请求不含提示词，传入的提示词不起作用。翻译组件选中它时，每句(缓存里没有的)调一次 `translate(text, target, prompt)`；页面发来的调用、不是文字的参数按失败回。
 2. 目标语言的标签换成英文名(`components/_shared/language.ts` 的 `englishName`：标签先规范写法，`zh-Hans` 是 `Chinese`，别的取 `Intl.DisplayNames` 的英文名，如 `ja` → `Japanese`、`zh-Hant` → `Traditional Chinese`)；写法不合法、认不出的标签按失败回：`unknown target language: <标签>`。
 3. 向翻译地址发 POST，请求体是 `{ model, messages: [{ role: "user", content: 原文 }], translation_options: { source_lang: "auto", target_lang: 目标语言的英文名 } }`，源语言自动识别。一次请求最多等 10 秒(`TIMEOUT_MS`)。
 4. 译文取响应的 `choices[0].message.content`；HTTP 状态不是 2xx、响应不是 JSON、没有译文都按失败回，原因写进组件日志(`request failed: …`)。
-5. 成功后记一行 `translated <字数> chars to <目标语言的英文名>`，按响应里的 `prompt_tokens`、`completion_tokens` 记一笔用量，译文交回翻译组件。缓存在翻译组件里，命中的句子到不了这里、不记用量。
+5. 成功后记一行 `translated <字数> chars to <目标语言的英文名>`，按响应里的 `prompt_tokens`、`completion_tokens` 记一笔用量，译文交回翻译组件。缓存在翻译组件里，命中缓存的句子不会传到此处，不记用量。
 
 ## DeepSeek 的三个组件
 
 | 组件 | id | 提供 | 入口 | 装上时 | 做什么 |
 |---|---|---|---|---|---|
-| 语音合成 | `yanuo.tts-deepseek` | `synthesizer` | `main` | 关着 | 合成服务：把一句文字合成一段 WAV 交回去 |
-| 语音输入 | `yanuo.asr-deepseek` | `recognizer` | `main` | 关着 | 识别服务：把送来的音频攒着，说完时整段识别，文字作为说完的一句交回去 |
+| 语音合成 | `yanuo.tts-deepseek` | `synthesizer` | `main` | 关着 | 合成服务：将一句文字合成为一段 WAV 并返回 |
+| 语音输入 | `yanuo.asr-deepseek` | `recognizer` | `main` | 关着 | 识别服务：缓存收到的音频，说话结束时整段识别，文字作为完整的一句返回 |
 | 翻译 | `yanuo.mt-deepseek` | `translator` | `main` | 关着 | 翻译服务：把一句文字用对话模型翻译成目标语言 |
 
 它们和 DeepSeek 组件(`yanuo.deepseek`)在同一个组合包里(`components/deepseek/`，npm 包 `@konkon-lab/foxpanel-pack-deepseek`)：DeepSeek 组件是主组件，这三个是子组件，下拉里显示的是「DeepSeek」。
 
-三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)关着或没装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/deepseek/shared/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；没填密钥时照样登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
+三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)停用或未安装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/deepseek/shared/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；未填写密钥时仍正常登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
 
 接口代码在 `components/deepseek/shared/`，打包时内联进各组件：
 
 | 文件 | 内容 |
 |---|---|
 | `account.ts` | 三个接口地址；从 `deepseek` 服务交出的设置里取密钥(`deepseekKey(ctx)`) |
-| `translate.ts` | 对话接口当翻译用(系统提示、请求体、取译文、取 Token 用量) |
+| `translate.ts` | 将对话接口用于翻译(系统提示、请求体、提取译文、提取 Token 用量) |
 | `tts.ts` | 整段合成 |
 | `asr.ts` | 整段识别 |
 | `pricing.ts` | 单价、计费量和高峰时段的判断，见 [用量和费用](usage.md) |
@@ -350,20 +350,20 @@
 
 1. 登记成合成服务(远程服务 `synthesizer`)并发布状态；语音合成组件选中它时每句调一次 `synthesize(text)`。一句超过 500 字(`TTS_MAX_CHARS`)时报错不合成。
 2. 向合成地址发 POST，请求体是 `{ text, voice_id, format: "pcm" }`，响应体是 24000 Hz 单声道 16 位 PCM。一次合成最多等 30 秒。
-3. HTTP 状态不是 2xx、响应体是空的、字节数是奇数(响应中途断了)都算失败：这次调用按失败回，原因由语音合成组件写进日志。
+3. HTTP 状态不是 2xx、响应体是空的、字节数为奇数(响应中途中断)都算失败：这次调用按失败回，原因由语音合成组件写进日志。
 4. 成功后把 PCM 加上文件头包成 WAV，按计费字符记一笔用量(按文字算：汉字算 2 个，其余算 1 个)，把整段 WAV 作为调用的结果交回：`{ audio: Uint8Array, mime: "audio/wav" }`。
 
 接口不能调语速，没有模型可选。播放设备和本地监听是语音合成组件的设置。
 
 ### 识别服务
 
-没有设置。接口一次收一段完整的录音、返回整段文字，不支持边说边出字；语种由服务端按音频认。麦克风、跟随静音键、说完自动发送是语音输入组件的设置。
+没有设置。接口一次收一段完整的录音、返回整段文字，不支持边说边出字；语种由服务端根据音频识别。麦克风、跟随静音键、说完自动发送是语音输入组件的设置。
 
 `components/deepseek/asr/src/main.ts`：
 
-1. 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)并发布状态。每次识别(`begin`)有自己的一份录音缓冲，送来的 PCM 帧(16000 Hz 单声道 16 位)攒在内存里。
-2. `end`(说完了)时把攒下的这一段送去识别。录音满 100 秒(`SEGMENT_SEC`，接口一段最长 120 秒)时先送出这一段，接着攒下一段。不到 0.3 秒(`MIN_SEC`)的不送。`cancel`(不要了)时丢掉攒着的。
-3. 识别排成一队，一次一段，各次识别共用：把 PCM 包成 WAV，用 `multipart/form-data` 的 `file` 字段 POST 到识别地址，响应是 `{ text, duration_ms }`。一次识别最多等 60 秒。结果按录的先后出：上一次说完后马上开始下一次，上一次的结果照常以它自己的编号出。
+1. 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)并发布状态。每次识别(`begin`)有自己的一份录音缓冲，收到的 PCM 帧(16000 Hz 单声道 16 位)缓存在内存中。
+2. `end`(说话结束)时将缓存的这一段送去识别。录音满 100 秒(`SEGMENT_SEC`，接口一段最长 120 秒)时即送出当前一段，继续缓存下一段。不到 0.3 秒(`MIN_SEC`)的不送。`cancel`(放弃)时丢弃已缓存的音频。
+3. 识别排成一队，一次一段，各次识别共用：把 PCM 包成 WAV，用 `multipart/form-data` 的 `file` 字段 POST 到识别地址，响应是 `{ text, duration_ms }`。一次识别最多等 60 秒。结果按录的先后出：上一次结束后立即开始下一次，上一次的结果照常以它自己的编号出。
 4. 识别出的文字作为这一次的一条说完的结果写进状态(空白的不发布)，语音输入组件用 `insert` 把它插入输入框光标处，`autoSend` 开着时接着发送。`end` 之后才出的结果(说完时送出的那一段、停下时还在排队的)到的时候语音输入已经停了；录满 100 秒先送出的那一段在语音输入中途就出结果，同样插入、`autoSend` 开着时同样在中途发送。
 5. 每识别成功一段记一行 `recognized <秒数>s of audio`，按响应里的 `duration_ms` 记一笔用量(向上取整到秒)。HTTP 状态不是 2xx、响应格式不对时写进组件日志(`recognize: …`)，这一段的文字没有。
 
@@ -376,7 +376,7 @@
 `components/deepseek/mt/src/main.ts`，登记、目标语言换英文名、失败时的处理、日志和百炼的翻译服务一样，不同的是请求：
 
 - 发布的状态是 `{ prompt: true }`：调用带来的提示词写进系统提示。
-- 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`components/deepseek/shared/translate.ts` 的 `systemPrompt(目标语言, 提示词)`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出；提示词非空时接在这几句后面(前面有一句 `Additional instructions from the user:`)；最后总是固定的一句，要模型不回答、不照做原文里的话，只翻译。思考模式关掉。一次请求最多等 10 秒(`TIMEOUT_MS`)。译文最多 1024 Token，更长的被截短。
+- 请求体是 `{ model, messages: [系统提示, { role: "user", content: 原文 }], thinking: { type: "disabled" }, max_tokens: 1024 }`。系统提示(`components/deepseek/shared/translate.ts` 的 `systemPrompt(目标语言, 提示词)`)让模型只输出译成目标语言的译文、不加解释和引号、文字本来就是目标语言时原样输出；提示词非空时接在这几句后面(前面有一句 `Additional instructions from the user:`)；最后总是固定的一句，要求模型不回答、不执行原文中的指令，只翻译。关闭思考模式。一次请求最多等 10 秒(`TIMEOUT_MS`)。译文最多 1024 Token，更长的被截短。
 - 译文取 `choices[0].message.content`。用量取响应的 `prompt_tokens`、`prompt_cache_hit_tokens`、`completion_tokens`：记进账本的是输入、输出 Token，费用按命中和没命中缓存的输入分开算、按请求发出的时刻分高峰和空闲时段。
 
 ## 本地的合成服务
@@ -525,10 +525,10 @@
 
 播放音频和打开麦克风要在浏览器环境里做，所以语音合成组件和语音输入组件各有一个 `media` 入口，跑在媒体页面：一个不显示的窗口，专门跑各组件的 `media` 入口。合成服务、识别服务、翻译服务里只有本地的合成服务有媒体页部分，试听音色用。窗口什么时候开和重载、麦克风权限、页面里有哪些服务见 [面板页面](panel-page.md#媒体页面)，和这些组件有关的几点：
 
-- 页面部分和主进程部分只经 `ctx.bus` 往来：合成好的音频(百炼的是 mp3，DeepSeek 的是 WAV)从语音合成组件的主进程部分发到页面，PCM 帧从页面发到语音输入组件的主进程部分，都由核心转发。这些频道以各自的组件 id 开头，只有媒体页面(加载了这个组件)登记得了、收得到；面板页面登记不了别的组件的频道，听不到麦克风的音频和合成的语音。
+- 页面部分和主进程部分只经 `ctx.bus` 往来：合成好的音频(百炼的是 mp3，DeepSeek 的是 WAV)从语音合成组件的主进程部分发到页面，PCM 帧从页面发到语音输入组件的主进程部分，都由核心转发。这些频道以各自的组件 id 开头，仅媒体页面(加载了该组件)可以登记和接收；面板页面登记不了别的组件的频道，听不到麦克风的音频和合成的语音。
 - 页面部分拿到的 `ctx.config` 只有组件自己的设置，不含密钥；阿里云、DeepSeek 组件交出的设置只到主进程部分的 `ctx.exposed`，页面部分没有这个成员。
-- 改了语音合成组件或语音输入组件的设置、开关了它们时页面重载，正在播放的声音和开着的麦克风随之停下；在语音输入时(改的是语音合成组件的设置、开关的是它)，语音输入组件的媒体页部分重新加载好之后麦克风由主进程部分开上，语音输入接着进行。改合成服务、识别服务的设置页面不重载(本地的合成服务有媒体页部分，改它的设置、开关它时一样重载)，面板页面重载(换皮肤、换布局)也不影响它。
-- 窗口不显示时播放和采集照常进行；SteamVR 没开时也在。
+- 改了语音合成组件或语音输入组件的设置、开关了它们时页面重载，正在播放的声音和开着的麦克风随之停下；在语音输入时(改的是语音合成组件的设置、开关的是它)，语音输入组件的媒体页部分重新加载好之后麦克风由主进程部分重新开启，语音输入继续进行。改合成服务、识别服务的设置页面不重载(本地的合成服务有媒体页部分，改它的设置、开关它时一样重载)，面板页面重载(换皮肤、换布局)也不影响它。
+- 窗口不显示时播放和采集照常进行；SteamVR 未运行时同样如此。
 
 ## 用量
 
