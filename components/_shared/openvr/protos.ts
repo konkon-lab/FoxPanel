@@ -35,6 +35,7 @@ export const PROTOS = {
     SetOverlayTransformAbsolute: 'int __stdcall vrSetTransform(uint64 h, int origin, const HmdMatrix34_t *m)',
     SetOverlayTransformTrackedDeviceRelative: 'int __stdcall vrSetTransformRelative(uint64 h, uint32 device, const HmdMatrix34_t *m)',
     ComputeOverlayIntersection: 'bool __stdcall vrIntersect(uint64 h, const VROverlayIntersectionParams_t *p, _Out_ VROverlayIntersectionResults_t *r)',
+    IsDashboardVisible: 'bool __stdcall vrDashboardVisible()',
   },
   IVRInput: {
     SetActionManifestPath: 'int __stdcall vrSetManifest(const char *path)',
@@ -44,6 +45,7 @@ export const PROTOS = {
     UpdateActionState: 'int __stdcall vrUpdate(const VRActiveActionSet_t *sets, uint32 size, uint32 count)',
     GetDigitalActionData: 'int __stdcall vrDigital(uint64 action, _Out_ InputDigitalActionData_t *d, uint32 size, uint64 device)',
     GetAnalogActionData: 'int __stdcall vrAnalog(uint64 action, _Out_ InputAnalogActionData_t *d, uint32 size, uint64 device)',
+    TriggerHapticVibrationAction: 'int __stdcall vrHaptic(uint64 action, float start, float duration, float frequency, float amplitude, uint64 device)',
   },
   IVRApplications: {
     AddApplicationManifest: 'int __stdcall vrAddManifest(const char *path, bool temp)',

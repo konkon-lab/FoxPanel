@@ -54,6 +54,7 @@ export function bindOverlay(t: Tables['overlay']) {
     setTransform: t.fn<[Handle, number, object], number>('SetOverlayTransformAbsolute'),
     setTransformRelative: t.fn<[Handle, number, object], number>('SetOverlayTransformTrackedDeviceRelative'),
     intersect: t.fn<[Handle, object, Record<string, unknown>], boolean>('ComputeOverlayIntersection'),
+    dashboard: t.fn<[], boolean>('IsDashboardVisible'),
   };
 }
 
@@ -67,6 +68,7 @@ export function bindInput(t: Tables['input']) {
     update: t.fn<[object, number, number], number>('UpdateActionState'),
     digital: t.fn<[Handle, Record<string, unknown>, number, Handle], number>('GetDigitalActionData'),
     analog: t.fn<[Handle, Record<string, unknown>, number, Handle], number>('GetAnalogActionData'),
+    haptic: t.fn<[Handle, number, number, number, number, Handle], number>('TriggerHapticVibrationAction'),
   };
 }
 

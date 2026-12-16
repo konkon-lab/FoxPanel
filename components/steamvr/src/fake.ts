@@ -4,7 +4,7 @@
 import { GpuLost } from '../../_shared/d3d/com.ts';
 import type { Button, Handle, Pose } from '../../_shared/openvr/base.ts';
 import { IDENTITY, mul, type Mat34 } from '../../_shared/openvr/mat.ts';
-import type { Gpu, Hit, Tip, Vr } from './api.ts';
+import type { Axis, Gpu, Hit, Tip, Vr } from './api.ts';
 
 // 一次调用：哪个对象、方法名、参数
 export interface Call {
@@ -69,6 +69,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
   imageError = 0;           // setPixels 的返回值
   priority = 0;             // 最近一次 activate 给的优先级
   closed = false;           // 已调用 shutdown
+  menu = false;             // dashboard 的返回值：SteamVR 的系统菜单是否打开
   // intersect 的结果：悬浮窗口、射线的起点和方向 → 落点
   hit: (overlay: FakeOverlay, source: readonly number[], dir: readonly number[]) => Hit | null = () => null;
   // 键在这里面的悬浮窗口，显示和隐藏都不成功
@@ -91,6 +92,8 @@ export class FakeVr extends Recorder<Vr> implements Vr {
   private readonly models = new Map<number, string>();    // 设备序号 → 模型名；没设过的是 FAKE_MODEL
   private readonly wanted = new Map<string, boolean>();   // 「动作名 输入源名」→ 按没按着
   private readonly latched = new Map<string, Button>();   // 最近一次 activate 时各按键的状态
+  private readonly tilts = new Map<string, Axis>();       // 「动作名 输入源名」→ 二维动作的值
+  private active = '';                                    // 最近一次激活的动作集的名字
   private queue: number[] = [];                           // 待取的事件类型
 
   // calls：调用记到哪里；和 FakeGpu 给同一个数组时两边的调用按发生的次序排在一起
@@ -132,6 +135,11 @@ export class FakeVr extends Recorder<Vr> implements Vr {
   // 动作 action 在输入源 source 上按下或松开(都写路径，如 '/actions/main/in/OverlayGrab'、'/user/hand/left')；下一次 activate 起生效
   press(action: string, source: string, down: boolean): void {
     this.wanted.set(`${action} ${source}`, down);
+  }
+
+  // 二维动作 action 在输入源 source 上的值(都写路径)；仅在其动作集激活期间可读取
+  tilt(action: string, source: string, value: Axis): void {
+    this.tilts.set(`${action} ${source}`, value);
   }
 
   // 加入一个事件，由下一次 events 调用取出
@@ -293,16 +301,37 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     return h;
   }
 
+  // 只激活动作集 set：别的动作集里的动作都当作没按着
   activate(set: Handle, priority: number): void {
     this.note('activate', set, priority);
     this.priority = priority;
-    for (const [key, down] of this.wanted) this.latched.set(key, { down, changed: down !== (this.latched.get(key)?.down ?? false) });
+    this.active = this.names.get(set) ?? '';
+    for (const [key, want] of this.wanted) {
+      const down = want && key.startsWith(`${this.active}/`);
+      this.latched.set(key, { down, changed: down !== (this.latched.get(key)?.down ?? false) });
+    }
   }
 
   button(action: Handle, device: Handle): Button {
     this.note('button', action, device);
     const b = this.latched.get(`${this.names.get(action) ?? ''} ${this.names.get(device) ?? ''}`);
     return b ? { ...b } : { down: false, changed: false };
+  }
+
+  vector(action: Handle, device: Handle): Axis {
+    this.note('vector', action, device);
+    const name = this.names.get(action) ?? '';
+    const tilt = name.startsWith(`${this.active}/`) ? this.tilts.get(`${name} ${this.names.get(device) ?? ''}`) : undefined;
+    return tilt ?? { x: 0, y: 0 };
+  }
+
+  pulse(action: Handle, device: Handle, seconds: number, strength: number): void {
+    this.note('pulse', action, device, seconds, strength);
+  }
+
+  dashboard(): boolean {
+    this.note('dashboard');
+    return this.menu;
   }
 
   tip(index: number, source: Handle): Tip {

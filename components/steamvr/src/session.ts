@@ -2,6 +2,7 @@
 // 每帧：取事件和姿态 → 面板表按布局核对 → 双手对每块显示中的面板求交 → 更新动作集(需屏蔽游戏按键时使用最高优先级) →
 // 读按键 → 交互算出指令 → 执行指令 → 逐块提交纹理 → 发布状态。取事件、取姿态、更新动作集、读按键出错，以及显卡设备丢失或 SteamVR 退出时才断开。
 // 头显和两只手柄这一帧的姿态也交给面板表：附着在它们上面的面板按这个算位置。附着在一只手上的面板不和这只手的射线求交。
+// 手柄输入期间激活单独的动作集并始终使用最高优先级：手柄按键不传给游戏，射线、抓取、总开关键、快捷位键均停用(见 pad.ts)。
 
 import type { DisplayOptions, LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
@@ -15,6 +16,7 @@ import type { Board } from './control.ts';
 import { ray, rayQuad, uvToPixel, type QuadHit } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
 import { OpenVR, steamVrRunning } from './openvr.ts';
+import { PAD_OFF, padNote, padStep, SIDES, type PadButtons, type PadFrame, type PadKey, type PadState } from './pad.ts';
 import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
 import { APP_KEY } from './surface.ts';
@@ -26,6 +28,8 @@ const DOT_METERS = 0.006;            // 指针圆点的直径(米)
 const DOT_SORT = 10;                 // 圆点画在面板上面(面板的排序是 0)
 const HIT_CHECK_PIXELS = 2;          // 核对求交：两种算法的落点差这么多像素以上记一行日志
 const HIT_CHECK_LOG_MS = 1000;       // 核对求交的日志最多隔这么久(毫秒)记一行
+const PAD_PULSE_SECONDS = 0.08;      // 手柄输入进入、退出时手柄振动的时长(秒)
+const PAD_PULSE_STRENGTH = 0.6;      // 振动的强度(0–1)
 
 // 求交的两条退路(显示方的设置)
 export interface HitSettings {
@@ -43,6 +47,7 @@ export interface SessionDeps {
   actionManifest: string;          // 动作清单(actions.json)的路径
   appManifest: string;             // SteamVR 应用清单的路径
   pointer: Bitmap | null;          // 指针圆点的图像；null = 没有，圆点不贴图
+  pad: boolean;                    // 是否启用手柄输入(长按左摇杆进入)
 }
 
 interface Hand {
@@ -65,6 +70,13 @@ interface Located {
 
 interface Actions { set: Handle; toggle: Handle; click: Handle; grab: Handle; quick1: Handle; quick2: Handle }
 
+// 手柄输入的动作：enter 属于主动作集，其余属于手柄输入的动作集 set
+interface PadActions { set: Handle; enter: Handle; keys: Readonly<Record<PadKey, Handle>>; tilt: Handle; haptic: Handle }
+
+// 无指向、无按键的手
+const RESTING: HandInput = { tip: null, hits: [], click: { down: false, changed: false }, grab: { down: false, changed: false } };
+const NO_KEYS: Readonly<Record<PadKey, boolean>> = { trigger: false, grip: false, high: false, low: false, stick: false };
+
 // 原生的连接方式：openvr_api.dll 和 D3D11
 const NATIVE: VrBackend = {
   running: () => steamVrRunning(),
@@ -85,6 +97,8 @@ export class Session {
   private vr: Vr | null = null;
   private gpu: Gpu | null = null;
   private actions: Actions | null = null;
+  private padActions: PadActions | null = null;   // 未启用手柄输入时为 null
+  private pad: PadState = PAD_OFF;
   private hands: Hand[] = [];
   private loop: NodeJS.Timeout | undefined;
   private probeTimer: NodeJS.Timeout | undefined;
@@ -150,6 +164,20 @@ export class Session {
       quick1: vr.handle('action', '/actions/main/in/PanelQuick1'),
       quick2: vr.handle('action', '/actions/main/in/PanelQuick2'),
     };
+    this.padActions = this.deps.pad ? {
+      set: vr.handle('set', '/actions/pad'),
+      enter: vr.handle('action', '/actions/main/in/PadEnter'),
+      keys: {
+        trigger: vr.handle('action', '/actions/pad/in/Trigger'),
+        grip: vr.handle('action', '/actions/pad/in/Grip'),
+        high: vr.handle('action', '/actions/pad/in/ButtonHigh'),
+        low: vr.handle('action', '/actions/pad/in/ButtonLow'),
+        stick: vr.handle('action', '/actions/pad/in/StickPress'),
+      },
+      tilt: vr.handle('action', '/actions/pad/in/Stick'),
+      haptic: vr.handle('action', '/actions/pad/out/Haptic'),
+    } : null;
+    this.pad = PAD_OFF;
     this.hands = [this.hand(vr, ROLE_LEFT, 'left'), this.hand(vr, ROLE_RIGHT, 'right')];
     const hz = Math.min(TICK_HZ_MAX, Math.max(TICK_HZ_MIN, vr.refreshRate()));
     this.deps.stage.attach(vr, this.gpu);
@@ -188,6 +216,8 @@ export class Session {
     this.gpu = null;
     this.hands = [];
     this.actions = null;
+    this.padActions = null;
+    this.pad = PAD_OFF;
     this.state = IDLE;
     try { vr.shutdown(); } catch { /* SteamVR 已经退出 */ }
     return true;
@@ -216,16 +246,52 @@ export class Session {
       const hands = [this.locate(vr, left, pose, now), this.locate(vr, right, pose, now)] as const;
       const mounts: Mounts = { head: head.valid ? { device: HMD_DEVICE, pose: head.mat } : null, left: hands[0].mount, right: hands[1].mount };
       const shapes = stage.reconcile(head.mat, mounts);
-      const aims = [this.aim(vr, 0, hands[0].tip, shapes, now), this.aim(vr, 1, hands[1].tip, shapes, now)] as const;
-      vr.activate(actions.set, board.settings.options.blockInput && blockPriority(this.state, aims) ? PRIORITY_BLOCK : 0);
-      const { state, commands } = step(this.state, this.read(vr, actions, shapes, [left, right], aims, board.settings.options), dt);
+      const { options } = board.settings;
+      const { padActions } = this;
+      let frame: Frame;
+      if (padActions && this.pad.on) {
+        vr.activate(padActions.set, PRIORITY_BLOCK);
+        frame = { panels: shapes, hands: [RESTING, RESTING], options, toggle: false, quick1: false, quick2: false };
+      } else {
+        const aims = [this.aim(vr, 0, hands[0].tip, shapes, now), this.aim(vr, 1, hands[1].tip, shapes, now)] as const;
+        vr.activate(actions.set, options.blockInput && blockPriority(this.state, aims) ? PRIORITY_BLOCK : 0);
+        frame = this.read(vr, actions, shapes, [left, right], aims, options);
+      }
+      const { state, commands } = step(this.state, frame, dt);
       this.state = state;
       for (const command of commands) this.run(vr, command);
+      if (padActions) this.stepPad(vr, padActions, { left: left.source, right: right.source }, hands[0].mount !== null && hands[1].mount !== null, dt);
       stage.submit();
       board.flush();
     } catch (e) {
       this.deps.log(`vr: ${errorText(e)}`, 'error');
       this.disconnect();
+    }
+  }
+
+  // 手柄输入的一帧：读取当前状态所需的按键，计算发生的事件并记录日志；进入、退出时两只手柄各振动一次。
+  // present 表示两只手柄均可用
+  private stepPad(vr: Vr, a: PadActions, sources: Readonly<Record<'left' | 'right', Handle>>, present: boolean, dt: number): void {
+    const { on } = this.pad;
+    const keysOf = (source: Handle): PadButtons['left'] => {
+      const down = (key: PadKey): boolean => vr.button(a.keys[key], source).down;
+      return { trigger: down('trigger'), grip: down('grip'), high: down('high'), low: down('low'), stick: down('stick') };
+    };
+    const enter = !on && vr.button(a.enter, sources.left).down;
+    const frame: PadFrame = {
+      usable: present && !((on || enter) && vr.dashboard()),
+      enter,
+      buttons: on ? { left: keysOf(sources.left), right: keysOf(sources.right) } : { left: NO_KEYS, right: NO_KEYS },
+      tilt: on ? vr.vector(a.tilt, sources.right) : { x: 0, y: 0 },
+    };
+    const { state, events } = padStep(this.pad, frame, dt);
+    this.pad = state;
+    for (const e of events) {
+      this.deps.log(padNote(e));
+      if (e.kind !== 'enter' && e.kind !== 'leave') continue;
+      // 振动动作属于手柄输入的动作集，进入时需激活该动作集
+      if (e.kind === 'enter') vr.activate(a.set, PRIORITY_BLOCK);
+      for (const side of SIDES) vr.pulse(a.haptic, sources[side], PAD_PULSE_SECONDS, PAD_PULSE_STRENGTH);
     }
   }
 

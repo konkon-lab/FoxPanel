@@ -23,6 +23,7 @@ import { Stage } from './stage.ts';
 // 显示方的名字(远程服务 panels 的状态里的 display)
 const NAME: Text = 'SteamVR';
 const STATUS_LABEL = 'STEAMVR';                   // 状态栏上的名字
+const PAD_ENV = 'FOXPANEL_PAD';                   // 环境变量：值为 1 时启用手柄输入(按键写入日志)
 const REMOVED = 'core/component-removed';         // 核心 → 各组件：一个组件卸载完了，数据是它的 id
 
 // 同一进程中组件停用时保留的布局(含被总开关收起的一组)：设置变更导致组件重新加载时沿用，无需再次按总开关键
@@ -116,6 +117,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       actionManifest: path.join(res, 'actions.json'),
       appManifest: path.join(res, appManifestName(ctx.appDir, options.exe ?? process.execPath)),
       pointer,
+      pad: process.env[PAD_ENV] === '1',
     }, options.backend);
     control = board;
     session = live;

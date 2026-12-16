@@ -15,9 +15,10 @@ import {
   EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, SIZE, TrackedDevicePose, type RawPose,
 } from '../../_shared/openvr/structs.ts';
 import { levelBetween } from './geometry.ts';
-import type { ConnectOptions, Tip, Vr } from './api.ts';
+import type { Axis, ConnectOptions, Tip, Vr } from './api.ts';
 
 const MODEL_NAME_BYTES = 1024;        // 读设备模型名的缓冲大小(字节)
+const PULSE_HZ = 160;                 // 手柄振动的频率(Hz)
 
 // OpenVR 用到的五个接口的函数表
 export type VrTables = Pick<Tables, 'system' | 'overlay' | 'input' | 'applications' | 'renderModels'>;
@@ -221,6 +222,19 @@ export class OpenVR extends OpenVrBase implements Vr {
     const p = (r['vPoint'] as { v: number[] }).v;
     return { u, v, point: [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0] };
   }
+
+  // ---------- 输入 ----------
+
+  // 二维动作在某只手上的值；读取失败或动作未激活时为 (0, 0)
+  vector(action: Handle, device: Handle): Axis {
+    const d: Record<string, unknown> = {};
+    if (this.inp.analog(action, d, SIZE.analog, device) !== 0 || !d['bActive']) return { x: 0, y: 0 };
+    return { x: Number(d['x'] ?? 0), y: Number(d['y'] ?? 0) };
+  }
+
+  pulse(action: Handle, device: Handle, seconds: number, strength: number): void { this.inp.haptic(action, 0, seconds, PULSE_HZ, strength, device); }
+
+  dashboard(): boolean { return this.ov.dashboard(); }
 
   // 设备的模型名和模型里 "tip" 组件相对手柄的变换；读不到模型名时不取组件
   tip(index: number, source: Handle): Tip {

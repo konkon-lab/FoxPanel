@@ -184,6 +184,7 @@ export interface RigOptions {
   backend?: VrBackend;          // 探测和建连接的方式，默认是这里的假 SteamVR 和假显卡
   tap?: (feed: PanelFeed) => PanelFeed;   // 打开的页面经其包装后交给面板表
   pointer?: Bitmap | null;      // 指针圆点的图像，默认是 POINTER；null = 没有
+  pad?: boolean;                // 是否启用手柄输入，默认不启用
 }
 
 // 一套假的 SteamVR、显卡、面板页面和组件数据，并在其上装配布局(Control)、面板表(Stage)、会话(Session)
@@ -261,6 +262,7 @@ export class Rig {
       actionManifest: 'res/actions.json',
       appManifest: 'res/manifest.vrmanifest',
       pointer: options.pointer === undefined ? POINTER : options.pointer,
+      pad: options.pad ?? false,
     }, options.backend ?? {
       running: () => this.running,
       connect: () => {

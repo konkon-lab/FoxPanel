@@ -717,6 +717,22 @@ test('包装：输入的每个方法调的是函数表里对应的那一项；�
   assert.deepEqual(vr.button(2, 3), { down: true, changed: false });
   answers.set('IVRInput.GetDigitalActionData', digital({ bActive: true, bState: false, bChanged: true }));
   assert.deepEqual(vr.button(2, 3), { down: false, changed: true });
+  taken();
+
+  // 二维动作：读取失败或未激活时为 (0, 0)
+  answers.set('IVRInput.GetAnalogActionData', 7);
+  assert.deepEqual(vr.vector(2, 3), { x: 0, y: 0 });
+  assert.deepEqual(taken(), [['IVRInput.GetAnalogActionData', 2, {}, size('InputAnalogActionData_t'), 3]]);
+  answers.set('IVRInput.GetAnalogActionData', digital({ bActive: false, x: 0.5, y: 0.5 }));
+  assert.deepEqual(vr.vector(2, 3), { x: 0, y: 0 });
+  answers.set('IVRInput.GetAnalogActionData', digital({ bActive: true, x: 0.5, y: -0.25, z: 0 }));
+  assert.deepEqual(vr.vector(2, 3), { x: 0.5, y: -0.25 });
+  taken();
+  vr.pulse(2, 3, 0.08, 0.6);
+  assert.deepEqual(taken(), [['IVRInput.TriggerHapticVibrationAction', 2, 0, 0.08, 160, 0.6, 3]]);
+  answers.set('IVROverlay.IsDashboardVisible', true);
+  assert.equal(vr.dashboard(), true);
+  assert.deepEqual(taken(), [['IVROverlay.IsDashboardVisible']]);
 });
 
 test('包装：姿态按站立空间一次取满全部设备，按结构体的大小逐个读；事件传 VREvent_t 的大小，一帧最多取 64 个', () => {

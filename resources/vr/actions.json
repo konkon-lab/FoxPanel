@@ -42,14 +42,58 @@
       "type": "boolean"
     },
     {
+      "name": "/actions/main/in/PadEnter",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
       "name": "/actions/main/in/Pointer",
       "requirement": "mandatory",
       "type": "pose"
+    },
+    {
+      "name": "/actions/pad/in/Trigger",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/pad/in/Grip",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/pad/in/ButtonHigh",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/pad/in/ButtonLow",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/pad/in/StickPress",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/pad/in/Stick",
+      "requirement": "optional",
+      "type": "vector2"
+    },
+    {
+      "name": "/actions/pad/out/Haptic",
+      "requirement": "optional",
+      "type": "vibration"
     }
   ],
   "action_sets": [
     {
       "name": "/actions/main",
+      "usage": "leftright"
+    },
+    {
+      "name": "/actions/pad",
       "usage": "leftright"
     }
   ],
@@ -62,7 +106,16 @@
       "/actions/main/in/OverlayGrab": "抓住面板",
       "/actions/main/in/PanelQuick1": "快捷面板 1",
       "/actions/main/in/PanelQuick2": "快捷面板 2",
-      "/actions/main/in/Pointer": "指针"
+      "/actions/main/in/PadEnter": "进入手柄输入(长按)",
+      "/actions/main/in/Pointer": "指针",
+      "/actions/pad": "手柄输入",
+      "/actions/pad/in/Trigger": "扳机",
+      "/actions/pad/in/Grip": "握把",
+      "/actions/pad/in/ButtonHigh": "上方按键(Y / B)",
+      "/actions/pad/in/ButtonLow": "下方按键(X / A)",
+      "/actions/pad/in/StickPress": "按下摇杆(左手退出，右手删除)",
+      "/actions/pad/in/Stick": "选择",
+      "/actions/pad/out/Haptic": "振动"
     },
     {
       "language_tag": "en_us",
@@ -72,7 +125,16 @@
       "/actions/main/in/OverlayGrab": "Grab Panel",
       "/actions/main/in/PanelQuick1": "Quick Panel 1",
       "/actions/main/in/PanelQuick2": "Quick Panel 2",
-      "/actions/main/in/Pointer": "Pointer"
+      "/actions/main/in/PadEnter": "Start Controller Typing (Hold)",
+      "/actions/main/in/Pointer": "Pointer",
+      "/actions/pad": "Controller Typing",
+      "/actions/pad/in/Trigger": "Trigger",
+      "/actions/pad/in/Grip": "Grip",
+      "/actions/pad/in/ButtonHigh": "Upper Button (Y / B)",
+      "/actions/pad/in/ButtonLow": "Lower Button (X / A)",
+      "/actions/pad/in/StickPress": "Stick Press (Left Exits, Right Deletes)",
+      "/actions/pad/in/Stick": "Select",
+      "/actions/pad/out/Haptic": "Haptic"
     }
   ]
 }
