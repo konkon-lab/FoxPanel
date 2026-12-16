@@ -38,11 +38,11 @@ export interface Vr {
 
   // ---------- 悬浮窗口 ----------
 
-  // 建一个悬浮窗口(隐藏着)；键被这次连接里自己建的、没销毁成的悬浮窗口占着时接管那一个并把它隐藏；
-  // 建不出来时(键被别的程序占着也算)抛出
+  // 创建一个悬浮窗口(初始隐藏)；若该键已被本次连接中创建且未成功销毁的悬浮窗口占用，则接管该窗口并将其隐藏；
+  // 创建失败时(包括键已被其他程序占用)抛出异常
   overlay(key: string, name: string): Handle;
   destroy(h: Handle): void;
-  // 显示 / 隐藏；返回成没成功
+  // 显示 / 隐藏；返回是否成功
   show(h: Handle): boolean;
   hide(h: Handle): boolean;
   // 宽度(米)
@@ -55,9 +55,9 @@ export interface Vr {
   setTexture(h: Handle, texture: unknown): void;
   // 悬浮窗口在面板空间里的位置
   place(h: Handle, mat: Mat34): void;
-  // 悬浮窗口跟着一个设备：mat 是它相对设备 device(设备序号，0 号是头显)的变换，之后由 SteamVR 带着它走
+  // 悬浮窗口附着于设备：mat 为其相对设备 device(设备序号，0 号为头显)的变换，此后由 SteamVR 驱动其随设备移动
   placeOn(h: Handle, device: number, mat: Mat34): void;
-  // 射线(起点 source、方向 dir，面板空间)和悬浮窗口求交；没打中时为 null
+  // 射线(起点 source、方向 dir，面板空间)与悬浮窗口求交；未命中时为 null
   intersect(h: Handle, source: readonly number[], dir: readonly number[]): Hit | null;
 
   // ---------- 输入 ----------
@@ -85,32 +85,32 @@ export interface Gpu {
   createQuery(): unknown;
   // 常驻的 width×height BGRA 纹理
   createTexture(width: number, height: number): unknown;
-  // 打开共享纹理的句柄，提交整张复制到 dst 并在 query 上标记；返回打开的源纹理(复制完成后由调用方放掉)
+  // 打开共享纹理的句柄，提交整张复制到 dst 并在 query 上标记；返回已打开的源纹理(复制完成后由调用方释放)
   beginCopy(handle: bigint, dst: unknown, query: unknown): unknown;
   // query 之前提交的复制是否已经完成(不等待)
   done(query: unknown): boolean;
-  // 放掉纹理、查询、源纹理；空值不管
+  // 释放纹理、查询、源纹理；空值时忽略
   release(obj: unknown): void;
-  // 关掉宿主复制进本进程的共享纹理句柄
+  // 关闭宿主复制到本进程的共享纹理句柄
   closeHandle(handle: bigint): void;
-  // 放掉设备
+  // 释放设备
   dispose(): void;
 }
 
 // 连接时给的选项
 export interface ConnectOptions {
   // 面板空间跟着游玩空间：别的程序挪动游玩空间(调高视角、拖动、转向)时，面板空间留在真实房间里不动，
-  // 留在空间里的面板相对人的位置不变；为假时面板空间就是站立空间，面板留在游戏世界里
+  // 留在空间里的面板相对人的位置不变；为假时面板空间即站立空间，面板固定于游戏世界中
   follow: boolean;
   log(text: string, level?: LogLevel): void;
 }
 
-// 建一次连接用到的三样
+// 建立一次连接所需的三项接口
 export interface VrBackend {
   // SteamVR 装了且正在运行
   running(): boolean;
-  // 以悬浮窗口应用身份连接；连不上时抛出
+  // 以悬浮窗口应用身份连接；连接失败时抛出异常
   connect(options: ConnectOptions): Vr;
-  // 在 luid 这块显卡上建设备(0 = 默认显卡)；建不出来时抛出
+  // 在 luid 指定的显卡上创建设备(0 = 默认显卡)；创建失败时抛出异常
   gpu(luid: bigint): Gpu;
 }

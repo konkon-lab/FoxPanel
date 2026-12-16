@@ -43,7 +43,7 @@ const second = (): Panel => ({
 // 手在面板前 0.5 米，正对着世界里的 (x, y)
 const hand = (x: number, y: number): Mat34 => at(x, y, -0.5);
 
-// 逐帧喂输入：手的姿态和按键由测试改，求交用真的 rayQuad(附着在一只手上的面板不和这只手求交)，面板的姿态和宽度照算出的指令改
+// 逐帧提供输入：手的姿态和按键由测试设定，求交用真的 rayQuad(附着在一只手上的面板不和这只手求交)，面板的姿态和宽度按计算出的指令更新
 class Bench {
   state: State = IDLE;
   panels: Panel[];
@@ -127,7 +127,7 @@ const kinds = (commands: readonly Command[]): string[] => commands.filter(c => c
 
 // ---------- 指 ----------
 
-test('指：射线打在哪块面板的正面，就给那块发移动、圆点贴在落点上；移开时发移出、圆点不显示', () => {
+test('指：射线命中某块面板正面时向该面板发送移动事件，圆点贴于落点；移开时发送移出，隐藏圆点', () => {
   const b = new Bench(first());
   assert.deepEqual(kinds(b.frame()), []);                       // 没有手
   b.tips[RIGHT] = hand(0.1, 1.2);
@@ -211,20 +211,20 @@ test('扳机按住滑出边缘：这只手锁在按下的那块面板上，落�
   const outside = b.frame();
   assert.deepEqual(events(outside), ['a.one move 799,0 held']);
   near(dots(outside)[RIGHT] ?? [], position(dotPose(at(0, 1.3, -1), [0.4, 1.5, -1])));   // 圆点贴在面板的角上
-  b.tips[RIGHT] = hand(0.9, 1.3);                               // 滑到乙上面：乙不收事件
+  b.tips[RIGHT] = hand(0.9, 1.3);                               // 滑至乙上方：乙不接收事件
   assert.deepEqual(events(b.frame()), ['a.one move 799,200 held']);
   assert.deepEqual(b.state.hands[RIGHT].over, 'a.one');
   b.tips[RIGHT] = hand(0.9, 1.0);                               // 甲的下边之外
   assert.deepEqual(events(b.frame()), ['a.one move 799,399 held']);
   b.click[RIGHT] = false;
   assert.deepEqual(events(b.frame()), ['a.one move 799,399 held', 'a.one up 799,399']);
-  // 松开之后照射线真的指着哪：这里是甲乙之外
+  // 松开后按射线的实际指向处理：此处位于甲乙之外
   assert.deepEqual(events(b.frame()), ['a.one leave']);
   b.tips[RIGHT] = hand(0.9, 1.3);
   assert.deepEqual(events(b.frame()), ['a.two move 100,200']);
 });
 
-test('扳机按住时手的姿态没了：留在最近的落点、圆点不显示，松开在那里补抬起', () => {
+test('扳机按住时手的姿态丢失：保持最近的落点、隐藏圆点，松开时在该落点补发抬起', () => {
   const b = new Bench(first());
   b.tips[LEFT] = hand(0, 1.3);
   b.click[LEFT] = true;
@@ -256,7 +256,7 @@ test('面板不显示了：按在它上面的扳机补抬起，指着它的手�
 
 // ---------- 一块面板只听一只手 ----------
 
-test('驱动手：先指上来的那只；另一只手的圆点照常显示但不发移动，驱动手移开后轮到它', () => {
+test('驱动手：最先指向面板的手；另一只手的圆点照常显示但不发送移动，驱动手移开后由其接替', () => {
   const b = new Bench(first());
   b.tips[RIGHT] = hand(0.2, 1.3);
   b.frame();
@@ -267,7 +267,7 @@ test('驱动手：先指上来的那只；另一只手的圆点照常显示但�
   assert.ok(dots(both)[LEFT] && dots(both)[RIGHT]);
   assert.equal(b.state.hands[LEFT].over, 'a.one');
   b.tips[RIGHT] = hand(0.2, 1.8);                               // 右手移开
-  assert.deepEqual(events(b.frame()), ['a.one leave']);         // 左手这一帧排在右手前面，还不是驱动手
+  assert.deepEqual(events(b.frame()), ['a.one leave']);         // 本帧左手的处理顺序先于右手，尚未成为驱动手
   assert.deepEqual(events(b.frame()), ['a.one move 200,200']);
   assert.equal(driver(b.state, 'a.one'), LEFT);
   assert.equal(driver(b.state, 'a.none'), null);
@@ -287,13 +287,13 @@ test('驱动手的切换：另一只手按下扳机时换手，两只手交替�
   };
   assert.deepEqual(tap(RIGHT), ['a.one move 200,200', 'a.one move 600,200', 'a.one down 600,200', '|', 'a.one move 600,200 held', 'a.one up 600,200']);
   assert.equal(driver(b.state, 'a.one'), RIGHT);
-  assert.deepEqual(events(b.frame()), ['a.one move 600,200']);  // 左手不发了
+  assert.deepEqual(events(b.frame()), ['a.one move 600,200']);  // 左手不再发送事件
   assert.deepEqual(tap(LEFT), ['a.one move 200,200', 'a.one down 200,200', '|', 'a.one move 200,200 held', 'a.one up 200,200']);
   assert.equal(driver(b.state, 'a.one'), LEFT);
   assert.deepEqual(tap(RIGHT), ['a.one move 200,200', 'a.one move 600,200', 'a.one down 600,200', '|', 'a.one move 600,200 held', 'a.one up 600,200']);
 });
 
-test('驱动手的切换：前一只手还按着时另一只手按下，替前一只补抬起后换手；前一只之后松开时不发抬起', () => {
+test('驱动手的切换：前一只手仍按住时另一只手按下，为前一只手补发抬起后切换驱动手；前一只手随后松开时不发送抬起', () => {
   const b = new Bench(first());
   b.tips[LEFT] = hand(-0.2, 1.3);
   b.tips[RIGHT] = hand(0.2, 1.3);
@@ -341,7 +341,7 @@ test('驱动手：不是驱动手的那只手移开面板不发移出，驱动�
   assert.equal(driver(b.state, 'a.one'), null);
 });
 
-test('收尾：按着的扳机补抬起，指着的面板发移出；什么都没指着时没有要做的', () => {
+test('结束处理：为按下的扳机补发抬起，向指向的面板发送移出；无指向时不产生指令', () => {
   assert.deepEqual(letGo(IDLE), []);
   const b = new Bench(first(), second());
   b.tips = [hand(0, 1.3), hand(1, 1.3)];
@@ -358,7 +358,7 @@ test('收尾：按着的扳机补抬起，指着的面板发移出；什么都�
 
 // ---------- 抓 ----------
 
-test('抓取延迟：握把在面板上按住满 0.15 秒面板才跟手；没指着面板、面板锁着时抓不起来；没满延迟就移开不算', () => {
+test('抓取延迟：握把在面板上按住满 0.15 秒后面板才随手移动；未指向面板或面板锁定时无法抓取；未满延迟即移开则不计', () => {
   const b = new Bench(first());
   const start = b.panel('a.one').pose;
   b.tips[RIGHT] = hand(0.6, 1.3);                               // 没指着
@@ -383,7 +383,7 @@ test('抓取延迟：握把在面板上按住满 0.15 秒面板才跟手；没�
   b.frame();
   near(b.panel('a.one').pose, shifted(start, 0.1 * K, 0.05 * K, 0));   // 一帧走时间常数 0.04 秒的指数平滑的一步
 
-  // 没满延迟就移开：不算，移回来也不接着数
+  // 未满延迟即移开：不计，移回后也不继续计时
   const c = new Bench(first());
   c.tips[LEFT] = hand(0, 1.3);
   c.frame();
@@ -447,7 +447,7 @@ function grabbed(...panels: Panel[]): Bench {
   return b;
 }
 
-test('抓：抓起来以后射线离开面板也不脱手，面板平滑地跟着手走；松开时留在原地、位置记进布局，之后不跟', () => {
+test('抓：抓取后射线离开面板也不释放，面板平滑地随手移动；松开时停留原位、位置记入布局，此后不再跟随', () => {
   const b = grabbed(first());
   const start = at(0, 1.3, -1);
   b.tips[RIGHT] = hand(1.1, 1.35);                              // 手一下挪出 1 米，射线早就不在面板上了
@@ -488,7 +488,7 @@ test('抓：面板不显示了就放开，不记位置；抓着时面板被锁�
   assert.equal(c.grabbing(RIGHT), null);
 });
 
-test('两只手各抓一块：各移各的', () => {
+test('双手各抓取一块面板：各自独立移动', () => {
   const b = new Bench(first(), second());
   b.delay(0);
   b.tips[LEFT] = hand(0, 1.3);
@@ -557,7 +557,7 @@ test('缩放：面板跟着左手走', () => {
   near(b.panel('a.one').pose, at(0, 1.4, -1), 1e-6);
 });
 
-test('缩放结束：任一只手松开，宽度取整到厘米记进布局；还抓着的手重新记相对位置，面板不跳，接着能拖', () => {
+test('缩放结束：任一只手松开时宽度取整到厘米记入布局；仍在抓取的手重新记录相对位置，面板不跳变，可继续拖动', () => {
   const b = stretching();
   const start = at(0, 1.3, -1);
   b.tips[RIGHT] = hand(0.3333, 1.3);                            // 两手 0.5333 米
@@ -598,7 +598,7 @@ test('缩放结束：两只手同一帧松开只记一次宽度、一次位置�
   assert.deepEqual(saved(d.frame()), ['resize a.one 1.006', 'drop a.one']);
 });
 
-test('缩放中面板不显示了：不记宽度，状态清掉', () => {
+test('缩放过程中面板隐藏：不记录宽度，清除状态', () => {
   const b = stretching();
   b.tips[RIGHT] = hand(0.4, 1.3);
   b.frame();
@@ -643,7 +643,7 @@ test('松手吸正：开着时松手的位置是吸正过的，关着时原样',
 
 // ---------- 挡游戏按键 ----------
 
-test('挡游戏按键的条件：有手指着面板的正面、有扳机按在面板上没松开、有手抓着面板；都不成立时不挡', () => {
+test('屏蔽游戏按键的条件：有手指向面板正面、扳机在面板上按下未松开、有手抓取面板；均不成立时不屏蔽', () => {
   const b = new Bench(first());
   b.delay(0);
   const block = (): boolean => blockPriority(b.state, [b.aim(LEFT), b.aim(RIGHT)]);
@@ -655,7 +655,7 @@ test('挡游戏按键的条件：有手指着面板的正面、有扳机按在�
   b.tips[LEFT] = hand(0, 1.3);                                  // 指着正面
   assert.equal(block(), true);
   b.frame();
-  // 扳机按住滑出去：还挡
+  // 按住扳机滑出面板：仍屏蔽
   b.click[LEFT] = true;
   b.frame();
   b.tips[LEFT] = hand(0.6, 1.3);
@@ -663,7 +663,7 @@ test('挡游戏按键的条件：有手指着面板的正面、有扳机按在�
   b.click[LEFT] = false;
   b.frame();
   assert.equal(block(), false);
-  // 抓着面板、射线移开了：还挡
+  // 抓取面板时射线移开：仍屏蔽
   b.tips[LEFT] = hand(0, 1.3);
   b.frame();
   b.grab[LEFT] = true;
@@ -674,7 +674,7 @@ test('挡游戏按键的条件：有手指着面板的正面、有扳机按在�
   b.grab[LEFT] = false;
   b.frames(2);
   assert.equal(block(), false);
-  // 握把按在面板外：不抓，也不挡
+  // 在面板外按下握把：不抓取，也不屏蔽
   b.grab[LEFT] = true;
   b.frame();
   assert.equal(block(), false);
@@ -713,7 +713,7 @@ const worn = (): Panel => ({
   id: 'a.worn', pose: at(0, 1.3, -1), meters: 0.2, span: 0.2, minMeters: 0.1, maxMeters: 0.6, aspect: 0.5, movable: true, anchor: 'left', grabDelay: 0.4, width: 200, height: 100,
 });
 
-test('哪只手够得着：附着在一只手上的面板这只手够不着，另一只手够得着；附着在头显上的、留在空间里的两只手都够得着', () => {
+test('可交互的手：附着于某只手的面板不响应该手，响应另一只手；附着于头显或留在空间中的面板响应双手', () => {
   const table = (['world', 'head', 'left', 'right'] as const).map(anchor => [anchor, reaches(LEFT, { anchor }), reaches(RIGHT, { anchor })]);
   assert.deepEqual(table, [['world', true, true], ['head', true, true], ['left', false, true], ['right', true, false]]);
 });
@@ -743,7 +743,7 @@ test('附着在左手上的面板：左手的射线正对着它也不算指着�
   assert.equal(driver(b.state, 'a.worn'), RIGHT);
 });
 
-test('抓取延迟各块面板各算各的：同一帧里一块要按住 0.4 秒，另一块 0.15 秒', () => {
+test('各面板的抓取延迟分别计算：同一帧内一块须按住 0.4 秒，另一块 0.15 秒', () => {
   const b = new Bench({ ...worn(), anchor: 'head' }, second());
   b.tips = [hand(1, 1.3), hand(0, 1.3)];                        // 左手指着乙，右手指着丙
   b.frame();
@@ -797,7 +797,7 @@ test('双手缩放附着在左手上的面板：右手抓着它时左手的握�
   b.tips[RIGHT] = hand(0.4, 1.3);                               // 两手 0.7 米：宽度翻倍
   assert.deepEqual(saved(b.frame()), []);
   near([b.panel('a.worn').meters], [0.4]);
-  b.grab[RIGHT] = false;                                        // 右手松开：记宽度，左手还带着它
+  b.grab[RIGHT] = false;                                        // 右手松开：记录宽度，左手仍在抓取
   assert.deepEqual(saved(b.frame()), ['resize a.worn 0.4']);
   assert.ok(b.grabbing(LEFT)?.grip);
   b.grab[LEFT] = false;
@@ -813,7 +813,7 @@ test('双手缩放附着在左手上的面板：右手抓着它时左手的握�
   slow.frame();
   assert.deepEqual([slow.grabbing(RIGHT)?.grip, slow.grabbing(LEFT)], [null, null]);
 
-  // 双手缩放关着，或面板不是附着在左手上：左手不指着就抓不上
+  // 双手缩放关闭，或面板未附着于左手：左手未指向面板时无法抓取
   for (const patch of [{ stretch: false, anchor: 'left' }, { stretch: true, anchor: 'head' }, { stretch: true, anchor: 'world' }] as const) {
     const c = new Bench({ ...worn(), anchor: patch.anchor });
     c.options = { stretch: patch.stretch, snap: false };
@@ -826,7 +826,7 @@ test('双手缩放附着在左手上的面板：右手抓着它时左手的握�
     c.frame();
     assert.deepEqual([c.grabbing(RIGHT)?.id, c.grabbing(LEFT), c.state.stretch], ['a.worn', null, null], JSON.stringify(patch));
   }
-  // 面板锁上的那一帧左手按下握把：加不进来
+  // 面板锁定的同一帧左手按下握把：无法加入缩放
   const shut = new Bench(worn());
   shut.delay(0);
   shut.tips = [hand(-0.3, 1.3), hand(0.05, 1.3)];
@@ -849,7 +849,7 @@ test('双手缩放附着在左手上的面板：右手抓着它时左手的握�
   assert.deepEqual([mirror.grabbing(LEFT)?.id, mirror.grabbing(RIGHT)?.id, mirror.state.stretch?.id], ['a.worn', 'a.worn', 'a.worn']);
 });
 
-test('自己手上的面板加进双手缩放也要按满它的抓取延迟(0.4 秒)：没按满就松开不缩放、不记宽度，按满才开始；另一只手在这期间放开就不算', () => {
+test('自身手上的面板加入双手缩放也须按满其抓取延迟(0.4 秒)：未按满即松开则不缩放、不记录宽度，按满后才开始；其间另一只手松开则不计', () => {
   const b = new Bench(worn());
   b.tips = [hand(-0.3, 1.3), hand(0.05, 1.3)];                  // 左手的射线打不到面板上；两手 0.35 米
   b.frame();
@@ -889,6 +889,6 @@ test('自己手上的面板加进双手缩放也要按满它的抓取延迟(0.4 
   late.frames(20);
   late.grab[RIGHT] = false;
   assert.deepEqual(saved(late.frame()), ['drop a.worn']);
-  late.frames(40);                                              // 左手还按着，早就过了 0.4 秒
+  late.frames(40);                                              // 左手仍按住，已超过 0.4 秒
   assert.deepEqual([late.grabbing(LEFT), late.grabbing(RIGHT), late.state.stretch, late.panel('a.worn').meters], [null, null, null, 0.2]);
 });

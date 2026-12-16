@@ -21,7 +21,7 @@ const GLANCE_ENTER = 40 * DEG;            // 抬手才显示：面板正面的�
 const GLANCE_LEAVE = 50 * DEG;            // 抬手才显示：夹角大于这么多时隐藏(弧度)；两者之间保持原样
 
 // 两个 Y 朝上的坐标系之间的变换(只有绕 Y 轴的转动和平移)：同一个姿态在一个坐标系里是 from、在另一个里是 to，
-// 给出把前一个坐标系里的东西换到后一个里的变换。转角取 to·from⁻¹ 里绕 Y 轴的那一份，平移让 from 的位置正好落在 to 的位置上
+// 返回由前一坐标系到后一坐标系的变换。转角取 to·from⁻¹ 中绕 Y 轴的分量，平移使 from 的位置恰好落在 to 的位置上
 export function levelBetween(to: Mat34, from: Mat34): Mat34 {
   const m = mul(to, invert(from));
   const yaw = Math.atan2(m[2] - m[8], m[0] + m[10]);
@@ -66,8 +66,8 @@ export function anchorDefault(anchor: Exclude<PanelAnchor, 'world'>): Mat34 {
   return compose(x, cross(z, x), z, [side * HAND_BACK, 0, HAND_WRIST]);
 }
 
-// 抬手才显示的面板这一刻显示不显示：面板正面的法线和面板到眼睛的方向夹角小于 GLANCE_ENTER 时显示，大于 GLANCE_LEAVE 时隐藏，
-// 两者之间照上一次的结果 was。panel 是面板在面板空间里的姿态；眼睛就在面板的原点上时照 was
+// 抬手才显示的面板当前是否显示：面板正面的法线和面板到眼睛的方向夹角小于 GLANCE_ENTER 时显示，大于 GLANCE_LEAVE 时隐藏，
+// 介于两者之间时沿用上一次的结果 was。panel 为面板在面板空间中的姿态；眼睛恰好位于面板原点时沿用 was
 export function glanceShown(head: Mat34, panel: Mat34, was: boolean): boolean {
   const to = sub(position(head), position(panel));
   if (length(to) <= UNIT_EPSILON) return was;
@@ -85,9 +85,9 @@ const SPAWNS: Record<PanelSpawn, { ahead: number; below: number; turn: number }>
   low: { ahead: 0.55, below: 0.3, turn: 0 },
   side: { ahead: 0.65, below: 0.05, turn: 35 * DEG },
 };
-const ARRANGE_CLEAR = 0.2;                // 出现位置这么近(米)以内已有别的面板就换一个方向
+const ARRANGE_CLEAR = 0.2;                // 出现位置在此距离(米)以内已有其他面板时改用下一个方向
 const ARRANGE_TURNS = [0, 35, -35, 70, -70].map(deg => deg * DEG);   // 依次试的方向：从出现位置的方向再向右转多少(弧度，负的向左)
-const ARRANGE_STEP = 0.05;                // 各个方向都占了时，在第一个方向上朝头每块错开的距离(米)
+const ARRANGE_STEP = 0.05;                // 所有方向均被占用时，在第一个方向上朝头部逐块错开的距离(米)
 const REACH_ANGLE = 50 * Math.PI / 180;   // 面板方向偏离视线不超过这么多才算在面前(弧度)
 const REACH_NEAR = 0.2;                   // 面板离眼睛的最近距离(米)
 const REACH_FAR = 1.5;                    // 面板离眼睛的最远距离(米)
@@ -108,7 +108,7 @@ function spot(head: Mat34, spawn: PanelSpawn, turn: number, back: number): Vec3 
 }
 
 // 一块面板放到面前：清单的 spawn 给的位置，正面朝向眼睛。others 是别的面板的位置：出现位置 ARRANGE_CLEAR 以内已有面板时
-// 依次试 ARRANGE_TURNS 里的方向；都占了就在第一个方向上朝头每块错开 ARRANGE_STEP，最近到离眼睛 REACH_NEAR(水平方向)
+// 依次尝试 ARRANGE_TURNS 中的方向；均被占用时在第一个方向上朝头部逐块错开 ARRANGE_STEP，最近到离眼睛 REACH_NEAR(水平方向)
 export function arrange(head: Mat34, spawn: PanelSpawn, others: readonly Vec3[]): Mat34 {
   const eye = position(head);
   const free = (p: Vec3, clear: number): boolean => others.every(o => distance(o, p) >= clear);
@@ -124,7 +124,7 @@ export function arrange(head: Mat34, spawn: PanelSpawn, others: readonly Vec3[])
   return facing(spot(head, spawn, 0, steps * ARRANGE_STEP), eye);
 }
 
-// 面板还在面前：距离合适、在视线附近、正面朝着人
+// 面板仍位于用户面前：距离适当、处于视线附近、正面朝向用户
 export function withinReach(panel: Mat34, head: Mat34): boolean {
   const eye = position(head);
   const to = sub(position(panel), eye);
@@ -134,8 +134,8 @@ export function withinReach(panel: Mat34, head: Mat34): boolean {
   return dot(axis(panel, 2), scale(to, -1)) > 0;
 }
 
-// 面板由不显示变成显示时(总开关恢复、快捷位键、打开、重连后重建都算)这一块要不要重新放到面前：还没摆过的(pose 为 null)要；
-// rule 是 always 时每次都要，away 时不在面前(离眼睛太近或太远、偏离视线太多、背对着人)才要，never 时不要
+// 面板由不显示变成显示时(总开关恢复、快捷位键、打开、重连后重建都算)是否需要将该面板重新放到面前：尚未放置过的(pose 为 null)需要；
+// rule 为 always 时每次均需要，为 away 时仅在不位于面前(离眼睛过近或过远、偏离视线过多、背对用户)时需要，为 never 时不需要
 export function needsArrange(rule: DisplayOptions['recenter'], pose: Mat34 | null, head: Mat34): boolean {
   if (!pose || rule === 'always') return true;
   return rule === 'away' && !withinReach(pose, head);
@@ -147,7 +147,7 @@ const SETTLE_ROLL = 8 * DEG;   // 侧倾(绕面板法线的转角)不超过这�
 const SETTLE_TILT = 6 * DEG;   // 面板离竖直(法线离水平面)不超过这么多时立正(弧度)
 
 // 松手吸正：侧倾在 SETTLE_ROLL 以内归零，离竖直在 SETTLE_TILT 以内立正，位置和朝哪个方向不变；
-// 两样都不用动、或面板平躺着(法线竖直，没有侧倾可言)时给回同一份
+// 两项均无需调整或面板水平放置(法线竖直，不存在侧倾)时返回原姿态
 export function settlePose(pose: Mat34): Mat34 {
   const z = axis(pose, 2);
   if (Math.abs(z[1]) > VERTICAL_Y) return pose;
@@ -279,7 +279,7 @@ export function rayQuad(source: Vec3, dir: Vec3, pose: Mat34, meters: number, wi
   return { x: pixel(u, width), y: pixel(v, height), inside: within(u) && within(v), front: along < 0, point, distance: t };
 }
 
-// 一组求交的结果里最近的、从正面打在面板里的那个的下标；没有时为 -1。距离一样时取前面的
+// 一组求交结果中距离最近且从正面命中面板的结果的下标；不存在时为 -1。距离相同时取靠前者
 export function nearestHit(hits: readonly (QuadHit | null)[]): number {
   let best = -1;
   let nearest = Infinity;
@@ -293,7 +293,7 @@ export function nearestHit(hits: readonly (QuadHit | null)[]): number {
 
 // 悬浮窗口上的射线落点 UV → 页面像素(页面 width×height)；落在面板外或尺寸为 0 时为 null。
 // SteamVR 给的 u 从左到右、v 从下到上，但 v 是按边长等于面板宽度的正方形算的：横向的面板只占中间一段，高度占比 = 高 / 宽。
-// 正好落在右边、下边那条线上时给最后一列、最后一行(像素在 0 到 尺寸 − 1 之间，和 rayQuad 一样)
+// 恰好落在右边界或下边界上时取最后一列、最后一行(像素在 0 到 尺寸 − 1 之间，和 rayQuad 一样)
 export function uvToPixel(u: number, v: number, width: number, height: number): { x: number; y: number } | null {
   if (!width || !height) return null;
   const r = height / width;

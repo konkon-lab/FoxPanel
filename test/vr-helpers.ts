@@ -1,4 +1,4 @@
-// SteamVR 组件的测试共用的假对象：面板页面，和一套接好的布局、面板表、会话(假的 SteamVR 和显卡，手动走的时钟)。
+// SteamVR 组件测试共用的假对象：面板页面，以及已装配的布局、面板表、会话(假的 SteamVR 和显卡，手动推进的时钟)。
 
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
@@ -37,7 +37,7 @@ export const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => 
 
 export const textures = (gpu: FakeGpu): Extract<FakeGpuObject, { kind: 'texture' }>[] => gpu.objects.filter(o => o.kind === 'texture');
 
-// performance.now 换成手动走的时钟(ms)
+// 以手动推进的时钟(ms)替代 performance.now
 export function fakeClock(t: TestContext): { now: number } {
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
@@ -56,18 +56,18 @@ export const CLOCK = info('a.clock', { width: 400, height: 200, meters: 0.3, min
 export const HUD = info('a.hud', { width: 400, height: 200, meters: 0.3, minMeters: 0.1, maxMeters: 1, anchor: 'head' });
 export const WRIST = info('a.wrist', { width: 240, height: 120, meters: 0.12, minMeters: 0.08, maxMeters: 0.4, anchor: 'left', glance: true });
 
-// 假的面板页面：send 交一帧，drop 让宿主放掉一帧，report 是宿主报来页面的状态；记下指点事件、还回来的帧、画不画、关没关
+// 假的面板页面：send 提交一帧，drop 模拟宿主释放一帧，report 模拟宿主上报页面状态；记录指点事件、归还的帧、是否绘制、是否关闭
 export class Page implements PanelFeed {
   readonly id: string;
-  width: number;                      // 纹理像素；0 = 宿主还没告诉
+  width: number;                      // 纹理像素；0 = 宿主尚未通知
   height: number;
   state: PanelPageState = 'ready';
   readonly events: string[] = [];     // 指点事件，如 'move 700,350 held'
   readonly inputs: PanelInput[] = [];
-  readonly released: number[] = [];   // 还回来的帧号，按次序
-  readonly early: number[] = [];      // 还回来时句柄还没关的帧号
+  readonly released: number[] = [];   // 已归还的帧号，按顺序
+  readonly early: number[] = [];      // 归还时句柄尚未关闭的帧号
   readonly paints: boolean[] = [];    // 各次 setPainting 给的值
-  painting = true;                    // 开着的页面在画
+  painting = true;                    // 已打开的页面处于绘制状态
   closed = false;
   private readonly gpu: () => FakeGpu | undefined;
   private readonly handles = new Map<number, bigint>();
@@ -75,9 +75,9 @@ export class Page implements PanelFeed {
   private dropped: ((seq: number) => void) | null = null;
   private watcher: ((state: PanelPageState, detail?: string) => void) | null = null;
 
-  private readonly base: bigint;      // 帧的句柄从哪个数起
+  private readonly base: bigint;      // 帧句柄的起始值
 
-  // gpu：这时在用的显卡设备(查句柄关没关)；base：帧号 seq 的句柄是 base + seq
+  // gpu：当前使用的显卡设备(用于检查句柄是否已关闭)；base：帧号 seq 的句柄为 base + seq
   constructor(gpu: FakeGpu | (() => FakeGpu | undefined), id = 'a.kb', width = 1400, height = 700, base = 1000n) {
     this.gpu = typeof gpu === 'function' ? gpu : () => gpu;
     this.id = id;
@@ -124,7 +124,7 @@ export class Page implements PanelFeed {
     this.closed = true;
   }
 
-  // 交一帧：帧号 seq，句柄是 base + seq；没有人收时(页面的把手没登记)什么都不做
+  // 提交一帧：帧号 seq，句柄为 base + seq；无接收方(页面的把手未登记)时不执行任何操作
   send(seq: number, width = this.width, height = this.height): PanelFrame {
     const frame: PanelFrame = { seq, handle: this.base + BigInt(seq), width, height };
     this.handles.set(seq, frame.handle);
@@ -132,7 +132,7 @@ export class Page implements PanelFeed {
     return frame;
   }
 
-  // 宿主放掉了帧号 seq 的那一帧
+  // 宿主已释放帧号为 seq 的帧
   drop(seq: number): void {
     this.dropped?.(seq);
   }
@@ -159,7 +159,7 @@ export const TICK = 10;                       // 刷新率 100 Hz 时一帧的�
 export const PROBE = 5000;                    // 探测的间隔(ms)
 export const BLOCK = 0x01ffffff;              // 挡住手柄按键时的输入优先级
 export const HEAD = at(0, 1.6, 0);
-// 两只手一开始在身体两侧、朝身后指：哪块面板都指不着
+// 双手初始位于身体两侧、指向身后，不指向任何面板
 export const LEFT = turned(-0.2, 1.2, 0.3);
 export const RIGHT = turned(0.2, 1.2, 0.3);
 export const K = 1 - Math.exp(-0.25);         // 抓着面板时一帧(10 毫秒)靠近目标的比例：时间常数 0.04 秒
@@ -182,11 +182,11 @@ export interface RigOptions {
   follow?: boolean;             // 面板空间跟着游玩空间，默认是
   layout?: Layout;              // 一开始的布局，默认是空的、总开关收起着
   backend?: VrBackend;          // 探测和建连接的方式，默认是这里的假 SteamVR 和假显卡
-  tap?: (feed: PanelFeed) => PanelFeed;   // 开出来的页面过它一遍再给面板表
+  tap?: (feed: PanelFeed) => PanelFeed;   // 打开的页面经其包装后交给面板表
   pointer?: Bitmap | null;      // 指针圆点的图像，默认是 POINTER；null = 没有
 }
 
-// 一套假的 SteamVR、显卡、面板页面和组件数据，上面接好布局(Control)、面板表(Stage)、会话(Session)
+// 一套假的 SteamVR、显卡、面板页面和组件数据，并在其上装配布局(Control)、面板表(Stage)、会话(Session)
 export class Rig {
   readonly calls: Call[] = [];           // Vr 和 Gpu 的调用，按发生的次序
   readonly logs: string[] = [];          // 日志，带级别的写成 'error: …'
@@ -302,7 +302,7 @@ export class Rig {
     return gpu;
   }
 
-  // 一块面板最近开的那一页
+  // 某块面板最近打开的页面
   page(id = 'a.kb'): Page {
     const page = this.pages.findLast(p => p.id === id);
     assert.ok(page, `${id} 没开过页面`);
@@ -362,7 +362,7 @@ export class Rig {
     this.vrs.at(-1)?.setPose(DEVICE[side], mat);
   }
 
-  // 一块面板的悬浮窗口这一刻在面板空间里的姿态(跟着设备的按那个设备这一刻的姿态算)
+  // 某块面板的悬浮窗口当前在面板空间中的姿态(附着于设备的面板按该设备当前姿态计算)
   where(id: string): Mat34 {
     const pose = this.vr.where(this.panel(id));
     assert.ok(pose, `${id} 跟着的设备不在`);
@@ -379,7 +379,7 @@ export class Rig {
     return pose;
   }
 
-  // 一只手移到哪块面板都指不着的地方
+  // 将一只手移至不指向任何面板的位置
   away(side: Side): void {
     this.hand(side, side === 'left' ? LEFT : RIGHT);
   }

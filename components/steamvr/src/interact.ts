@@ -1,4 +1,4 @@
-// 手柄和面板的交互：每一帧拿这一帧的输入(两只手的指尖、对每块显示着的面板的求交、扳机、握把，加开关键)和上一帧留下的状态，
+// 手柄和面板的交互：每帧根据本帧的输入(两只手的指尖、对每块显示着的面板的求交、扳机、握把，加开关键)和上一帧保存的状态，
 // 算出新的状态和要做的事(发给页面的指点事件、圆点放哪、面板的姿态和宽度、松手后记进布局的位置和宽度、开关面板)。全是纯函数。
 
 import type { DisplayOptions, PanelAnchor, PanelInput } from '@konkon-lab/foxpanel-sdk';
@@ -6,8 +6,8 @@ import type { Button } from '../../_shared/openvr/base.ts';
 import { anchorPose, approach, clampToQuad, dotPose, nearestHit, relativeTo, rigid, settlePose, type QuadHit } from './geometry.ts';
 import { distance, position, type Mat34 } from '../../_shared/openvr/mat.ts';
 
-const FOLLOW_TAU = 0.04;             // 抓着的面板跟手的平滑时间常数(秒)
-const STRETCH_MIN_DISTANCE = 0.05;   // 缩放时两手距离的下限(米)：比它近的都按它算，免得拿接近 0 的数当除数
+const FOLLOW_TAU = 0.04;             // 被抓取的面板跟随手部移动的平滑时间常数(秒)
+const STRETCH_MIN_DISTANCE = 0.05;   // 缩放时两手距离的下限(米)：小于该值时按该值计算，以避免除数接近 0
 const METERS_GRAIN = 100;            // 缩放结束时宽度取整到厘米：一米分成这么多格
 
 // 哪只手：0 左手，1 右手
@@ -19,20 +19,20 @@ const otherHand = (h: HandIndex): HandIndex => (h === 0 ? 1 : 0);
 export interface PanelShape {
   id: string;
   pose: Mat34;          // 在面板空间里的姿态
-  meters: number;       // 这一刻的宽度(米)：页面是清单里的宽度时的，缩放改的是它
+  meters: number;       // 当前宽度(米)：页面为清单宽度时的值，缩放修改的是该值
   span: number;         // 这一刻的实际宽度(米)：页面改了宽度时和 meters 不同；求交、圆点用它
   minMeters: number;    // 能缩放到的宽度范围(米)
   maxMeters: number;
   aspect: number;       // 高 / 宽
   movable: boolean;     // 能抓、能缩放(全局锁和它自己的锁都没锁)
-  anchor: PanelAnchor;  // 附着在哪；附着在一只手上的面板不吃这只手的射线，松手时不吸正
-  grabDelay: number;    // 抓取延迟(秒)：握把按住这么久它才跟手
+  anchor: PanelAnchor;  // 附着位置；附着在某只手上的面板不响应该手的射线，松开时不自动摆正
+  grabDelay: number;    // 抓取延迟(秒)：握把按住达到该时长后面板才跟随手部移动
 }
 
-// 哪只手够得着这块面板：附着在一只手上的面板，这只手的射线不算打在它上面
+// 判断某只手能否指向该面板：附着在某只手上的面板不计该手射线的命中
 export const reaches = (hand: HandIndex, panel: Pick<PanelShape, 'anchor'>): boolean => panel.anchor !== (hand === 0 ? 'left' : 'right');
 
-// 一只手这一帧指着哪：tip 是指尖在面板空间里的姿态(没有设备或姿态无效时为 null)，hits 是和 panels 一一对应的求交结果
+// 一只手本帧的指向：tip 是指尖在面板空间里的姿态(没有设备或姿态无效时为 null)，hits 是和 panels 一一对应的求交结果
 export interface HandAim {
   tip: Mat34 | null;
   hits: readonly (QuadHit | null)[];
@@ -59,7 +59,7 @@ export interface Point {
   y: number;
 }
 
-// 握把按在一块面板上：held 是按了多久(秒)，grip 是抓起来时面板相对指尖的位置(没满抓取延迟时为 null)
+// 握把按在一块面板上：held 是按了多久(秒)，grip 是抓起来时面板相对指尖的位置(未达到抓取延迟时为 null)
 export interface Grab {
   id: string;
   held: number;
@@ -75,13 +75,13 @@ export interface HandState {
 
 export interface State {
   hands: readonly [HandState, HandState];
-  drivers: Readonly<Record<string, HandIndex>>;                // 面板 id → 它听哪只手
+  drivers: Readonly<Record<string, HandIndex>>;                // 面板 id → 控制它的手
   stretch: { id: string; d0: number; w0: number } | null;      // 双手缩放的起点：两手距离和面板宽度(米)
 }
 
 const IDLE_HAND: HandState = { over: null, at: null, press: null, grab: null };
 
-// 什么都没指着、没按着
+// 无指向、无按键的初始状态
 export const IDLE: State = { hands: [IDLE_HAND, IDLE_HAND], drivers: {}, stretch: null };
 
 export type Command =
@@ -89,7 +89,7 @@ export type Command =
   | { kind: 'dot'; hand: HandIndex; pose: Mat34 | null }    // 一只手的圆点放在哪；null = 不显示
   | { kind: 'pose'; id: string; pose: Mat34 }               // 抓着的面板这一帧的姿态
   | { kind: 'meters'; id: string; meters: number }          // 缩放中的面板这一帧的宽度
-  | { kind: 'drop'; id: string; pose: Mat34 }               // 松手：面板留在这(面板空间里的姿态)，记进布局
+  | { kind: 'drop'; id: string; pose: Mat34 }               // 松开：面板停留在该姿态(面板空间)，并写入布局
   | { kind: 'resize'; id: string; meters: number }          // 缩放结束：宽度(取整到厘米)记进布局
   | { kind: 'toggleAll' }                                   // 总开关键
   | { kind: 'quick'; slot: 1 | 2 };                         // 快捷位键
@@ -97,12 +97,12 @@ export type Command =
 // 一只手指着哪块面板：从正面打在面板里的那些里最近的一块在 panels 里的下标；没有指尖、没打中时为 -1
 export const pickHit = (hand: HandAim): number => (hand.tip ? nearestHit(hand.hits) : -1);
 
-// 一块面板这一刻听哪只手：先指上来的那只，或最近在它上面按过扳机的那只；没有手指着它时为 null
+// 面板当前由哪只手控制：先指向它的手，或最近在其上按下扳机的手；没有手指向它时为 null
 export function driver(state: State, id: string): HandIndex | null {
   return Object.hasOwn(state.drivers, id) ? state.drivers[id] ?? null : null;
 }
 
-// 要不要挡住游戏的手柄按键：有手指着一块面板的正面、有扳机按在面板上还没松开、有手抓着面板(射线移开了也算)
+// 是否屏蔽游戏的手柄按键：有手指着一块面板的正面、有扳机按在面板上还没松开、有手抓着面板(射线移开了也算)
 export function blockPriority(state: State, hands: readonly HandAim[]): boolean {
   return hands.some(hand => pickHit(hand) >= 0) || state.hands.some(h => h.press !== null || h.grab?.grip != null);
 }
@@ -111,8 +111,8 @@ type Pointing = Pick<HandState, 'over' | 'at' | 'press'>;
 
 // 指和点：每只手指着哪块面板、圆点放哪、发给页面的移动、按下、抬起、移出。
 // 扳机按住期间这只手锁在按下的那块面板上，射线滑出边缘时落点夹在边上继续发移动；
-// 一块面板只听一只手，另一只手在它上面按下扳机时换手(前一只还按着的替它补抬起)；
-// 面板不显示了(收起、关掉、出错)，按在它上面的扳机补抬起、指着它的手发移出
+// 一块面板只听一只手，另一只手在其上按下扳机时切换控制手(原控制手若仍按着则代为补发抬起)；
+// 面板不再显示(收起、关闭、出错)时，为其上按下的扳机补发抬起，为指向它的手发送移出
 export function pointerEvents(state: State, frame: Frame): { hands: [Pointing, Pointing]; drivers: Record<string, HandIndex>; commands: Command[] } {
   const commands: Command[] = [];
   const drivers = new Map<string, HandIndex>(Object.entries(state.drivers));
@@ -169,18 +169,18 @@ export function pointerEvents(state: State, frame: Frame): { hands: [Pointing, P
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v));
 
-// 抓和缩放：握把按在一块能动的面板上满它的抓取延迟后面板跟手(抓起来以后射线移开也不脱手)，松开时留在原地
-// (留在空间里的面板要吸正的吸正，附着的不吸正)；
+// 抓和缩放：握把在可移动面板上按住达到抓取延迟后，面板跟随手部移动(抓取后射线移开也保持抓取)，松开时停留在原处
+// (固定于空间的面板按需自动摆正，附着的面板不摆正)；
 // 两只手抓着同一块时按两手距离缩放，任一只手松开就结束，宽度取整到厘米，还抓着的手重新记相对位置；
-// 附着在一只手上的面板被另一只手抓着时，这只手的握把按住满抓取延迟也算抓着它(不用指着：它的射线够不着自己手上的面板)，
-// 用来双手缩放；没按满就松开、另一只手放开了都不算；
-// 面板不显示了就放开，不记位置
+// 附着在一只手上的面板被另一只手抓着时，这只手的握把按住满抓取延迟也算抓着它(无需指向：该手的射线无法命中附着在自身上的面板)，
+// 用于双手缩放；未达到延迟即松开或另一只手已松开时均不计；
+// 面板不再显示时解除抓取，不记录位置
 export function planGrab(state: State, frame: Frame, dt: number): { grabs: [Grab | null, Grab | null]; stretch: State['stretch']; commands: Command[] } {
   const commands: Command[] = [];
   const shapeOf = (id: string): PanelShape | undefined => frame.panels.find(p => p.id === id);
   const grabs: [Grab | null, Grab | null] = [state.hands[0].grab, state.hands[1].grab];
   const released = new Set<string>();   // 这一帧有手松开了的面板
-  // 一只手够不着的面板(附着在它上面)正被另一只手抓着、双手缩放开着：这只手的握把不用指着也算按在它上面
+  // 某只手无法指向的面板(附着于该手)正被另一只手抓取且双手缩放已启用时：该手的握把无需指向也视为按在面板上
   const joins = (h: HandIndex, shape: PanelShape): boolean => {
     const other = grabs[otherHand(h)];
     return frame.options.stretch && !reaches(h, shape) && other?.grip != null && other.id === shape.id;
@@ -232,7 +232,7 @@ export function planGrab(state: State, frame: Frame, dt: number): { grabs: [Grab
     commands.push({ kind: 'meters', id: both.id, meters: clamp(stretch.w0 * d / stretch.d0, both.minMeters, both.maxMeters) });
   }
 
-  const led = new Set<string>();   // 已经有手带着走的面板：一块面板跟着抓着它的第一只手
+  const led = new Set<string>();   // 已由手带动的面板：面板跟随第一只抓取它的手
   for (const h of HANDS) {
     const grab = grabs[h];
     if (!grab?.grip || led.has(grab.id)) continue;
@@ -248,7 +248,7 @@ export function planGrab(state: State, frame: Frame, dt: number): { grabs: [Grab
   return { grabs, stretch, commands };
 }
 
-// 连接断开、组件停用时替页面收尾：按着的扳机补抬起，指着的面板发移出(页面留着，按住连发的键靠这两样停下)
+// 连接断开、组件停用时为页面完成清理：为按下的扳机补发抬起，为指向的面板发送移出(页面保留，长按连发的按键据此停止)
 export function letGo(state: State): Command[] {
   const commands: Command[] = [];
   for (const hand of state.hands) {
@@ -258,7 +258,7 @@ export function letGo(state: State): Command[] {
   return commands;
 }
 
-// 一帧：上一帧的状态加这一帧的输入 → 新的状态和要做的事；dt 是离上一帧多久(秒)
+// 一帧：上一帧的状态加这一帧的输入 → 新的状态和要做的事；dt 为距上一帧的时间间隔(秒)
 export function step(state: State, frame: Frame, dt: number): { state: State; commands: Command[] } {
   const pointer = pointerEvents(state, frame);
   const grab = planGrab(state, frame, dt);

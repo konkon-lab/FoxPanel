@@ -1,7 +1,7 @@
 // 显示方和 SteamVR 的一次连接：components/_shared/openvr/base.ts 的公共部分之上，加面板空间、手柄模型里的指尖、应用登记。
 // 面板空间(姿态、悬浮窗口的位置、射线共用的坐标系)有两种：
-// 不跟着游玩空间时就是站立空间，姿态、位置、射线原样交给 SteamVR。
-// 跟着游玩空间时是定下基准那一刻的站立空间：基准 = 那一刻原始空间到站立空间的变换；之后设备的姿态按原始空间取、乘上基准，
+// 不随游玩空间移动时即为站立空间，姿态、位置、射线原样传给 SteamVR。
+// 随游玩空间移动时为确定基准时刻的站立空间：基准 = 该时刻原始空间到站立空间的变换；之后设备的姿态按原始空间取、乘上基准，
 // 悬浮窗口的位置和射线乘上基准的逆、按原始空间交给 SteamVR。别的程序挪动游玩空间改的是原始空间到站立空间的变换，
 // 原始空间里的设备姿态不变，悬浮窗口和射线又是按原始空间给的，所以面板空间留在真实房间里，悬浮窗口不每帧重新放。
 // 基准在头显的姿态有效的那一帧定下；头显的追踪空间编号换了(原始空间换了一个)时重新定。
@@ -22,22 +22,22 @@ const MODEL_NAME_BYTES = 1024;        // 读设备模型名的缓冲大小(字�
 // OpenVR 用到的五个接口的函数表
 export type VrTables = Pick<Tables, 'system' | 'overlay' | 'input' | 'applications' | 'renderModels'>;
 
-// 跟着游玩空间时的基准：头显在哪个追踪空间(编号，0 = 不知道)里定下的、原始空间到面板空间的变换
+// 随游玩空间移动时的基准：确定时头显所在的追踪空间(编号，0 = 未知)及原始空间到面板空间的变换
 export interface SpaceMemory {
   id: bigint;
   base: Mat34 | null;
 }
-// 这个进程里最近一次连接定下的基准：再连上(组件重新加载、断开重连)、追踪空间没换时接着用，面板不跳。
-// 收到 SteamVR 的退出事件、探测到 SteamVR 没在运行、以不跟着游玩空间的方式连上时清掉
+// 本进程最近一次连接确定的基准：重新连接(组件重新加载、断开重连)且追踪空间未变时沿用，避免面板位置跳变。
+// 收到 SteamVR 的退出事件、检测到 SteamVR 未运行、以不随游玩空间移动的方式连接时清除
 const SPACE: SpaceMemory = { id: 0n, base: null };
 
-// 忘掉留给下一次连接的基准
+// 清除为下一次连接保留的基准
 function forget(kept: SpaceMemory): void {
   kept.id = 0n;
   kept.base = null;
 }
 
-// 装了 SteamVR 且 vrserver 正在运行；没在运行时忘掉留着的基准
+// 已安装 SteamVR 且 vrserver 正在运行；未运行时清除保留的基准
 export function steamVrRunning(): boolean {
   if (runtimeRunning()) return true;
   forget(SPACE);
@@ -45,11 +45,11 @@ export function steamVrRunning(): boolean {
 }
 
 export interface OpenVrOptions extends ConnectOptions {
-  kept?: SpaceMemory;   // 基准记在哪，不给时记在这个模块里
+  kept?: SpaceMemory;   // 基准的存放位置，未指定时存于本模块
 }
 
 export class OpenVR extends OpenVrBase implements Vr {
-  // 以悬浮窗口应用身份连接 SteamVR；失败抛出带错误码的 Error，建不出来时结束已经做完的初始化
+  // 以悬浮窗口应用身份连接 SteamVR；失败时抛出带错误码的 Error，创建失败时结束已完成的初始化
   static connect(options: ConnectOptions): OpenVR {
     const tables = openTables(['system', 'overlay', 'input', 'applications', 'renderModels']);
     try {
@@ -64,11 +64,11 @@ export class OpenVR extends OpenVrBase implements Vr {
   private readonly follow: boolean;                      // 面板空间跟着游玩空间
   private readonly log: ConnectOptions['log'];
   private readonly kept: SpaceMemory;
-  private base: Mat34 | null = null;                     // 基准：原始空间 → 面板空间；还没定时为 null，这期间面板空间是站立空间
+  private base: Mat34 | null = null;                     // 基准：原始空间 → 面板空间；尚未确定时为 null，期间面板空间即站立空间
   private toRaw: Mat34 | null = null;                    // 基准的逆：面板空间 → 原始空间
   private universe = 0n;                                 // 基准是在哪个追踪空间里定的(编号)，0 = 不知道
-  private baseFailed = false;                            // 定不出基准的日志记过了
-  private readonly spots = new Map<Handle, Mat34>();     // 跟着游玩空间时，各个悬浮窗口最近一次放在面板空间里的哪(跟着设备的不在里面)
+  private baseFailed = false;                            // 已记录无法确定基准的日志
+  private readonly spots = new Map<Handle, Mat34>();     // 随游玩空间移动时，各悬浮窗口最近一次在面板空间中的位置(附着于设备的不在其中)
   private readonly apps: { add: (p: string, temp: boolean) => number; installed: (k: string) => boolean; autoLaunch: (k: string, on: boolean) => number };
   private readonly component: (model: string, comp: string, device: Handle, mode: object, out: Record<string, unknown>) => boolean;
 
@@ -78,7 +78,7 @@ export class OpenVR extends OpenVrBase implements Vr {
     this.follow = options.follow;
     this.log = options.log;
     this.kept = options.kept ?? SPACE;
-    // 不跟着游玩空间的连接按站立空间放面板，留着的基准对不上布局里的位置
+    // 不随游玩空间移动的连接按站立空间放置面板，保留的基准与布局中的位置不一致
     if (!this.follow) forget(this.kept);
     const a = tables.applications;
     this.apps = {
@@ -96,8 +96,8 @@ export class OpenVR extends OpenVrBase implements Vr {
 
   // ---------- 系统 ----------
 
-  // 当前所有设备在面板空间里的姿态，按设备序号取。跟着游玩空间时：基准还没定的，头显的姿态有效就定下来；
-  // 定了的按原始空间取、乘上基准(姿态无效的设备留着的旧矩阵也乘)，头显的追踪空间编号换了就重新定
+  // 当前所有设备在面板空间里的姿态，按设备序号取。随游玩空间移动时：尚未确定基准且头显姿态有效时确定基准；
+  // 已确定时按原始空间读取并乘以基准(姿态无效的设备所保留的旧矩阵同样处理)，头显追踪空间编号变化时重新确定
   poses(): (index: number) => Pose {
     if (this.follow && this.base) {
       this.sys.poses(ORIGIN_RAW, 0, this.poseBuf, MAX_DEVICES);
@@ -121,7 +121,7 @@ export class OpenVR extends OpenVrBase implements Vr {
     };
   }
 
-  // 头显当前的追踪空间编号；读不到、没有时为 0
+  // 头显当前的追踪空间编号；无法读取或不存在时为 0
   private universeId(): bigint {
     const err = [0];
     const v = this.sys.uint64Prop(HMD_DEVICE, PROP_UNIVERSE_ID, err);
@@ -137,9 +137,9 @@ export class OpenVR extends OpenVrBase implements Vr {
   }
 
   // 定基准。held 是姿态缓冲里的姿态取自哪个空间(头显在里面有效)，id 是头显这一刻的追踪空间编号。
-  // 基准按次序取：first(这次连接头一回定)且这个进程里上一次连接在同一个追踪空间里定过的，接着用那一份；
+  // 基准按顺序获取：first(本次连接首次确定)且本进程上次连接在同一追踪空间中已确定过时，沿用该基准；
   // SteamVR 给的原始空间到站立空间的变换(是刚体变换才用)；头显在站立空间和原始空间里的两个姿态之间的变换。
-  // 定下以后把记着的悬浮窗口按原始空间重新放一遍。都取不到时不定(日志只记一次)，已经定了的基准留着，返回 false
+  // 确定后按原始空间重新放置已记录的悬浮窗口。均无法获取时不确定基准(日志仅记录一次)，已确定的基准保持不变，返回 false
   private rebase(held: number, id: bigint, first: boolean): boolean {
     this.sys.poses(held === ORIGIN_RAW ? ORIGIN_STANDING : ORIGIN_RAW, 0, this.probeBuf, 1);
     const here = this.head(this.poseBuf);
@@ -161,7 +161,7 @@ export class OpenVR extends OpenVrBase implements Vr {
     this.kept.id = id;
     this.kept.base = base;
     for (const [h, mat] of this.spots) this.ov.setTransform(h, ORIGIN_RAW, { m: mul(this.toRaw, mat) });
-    // 头显按基准算出的位置和它在站立空间里的位置差多少(米)：定基准时游玩空间正被挪着就不是 0
+    // 头显按基准算出的位置和它在站立空间里的位置差多少(米)：确定基准时若游玩空间正在移动则不为 0
     const shift = standing && raw ? distance(position(mul(base, raw)), position(standing)) : null;
     this.log(`vr: play space origin from ${reuse ? 'last connection' : given ? 'chaperone' : 'head pose'}, universe ${id}${shift === null ? '' : `, shifted ${shift.toFixed(2)} m`}`);
     return true;
@@ -174,7 +174,7 @@ export class OpenVR extends OpenVrBase implements Vr {
     return n > 1 ? buf.toString('utf8', 0, n - 1) : '';
   }
 
-  // 取出所有待处理事件的类型；SteamVR 正在退出时忘掉留给下一次连接的基准
+  // 取出所有待处理事件的类型；SteamVR 正在退出时清除为下一次连接保留的基准
   override events(): number[] {
     const types = super.events();
     if (types.includes(EVENT_QUIT)) forget(this.kept);
@@ -183,14 +183,14 @@ export class OpenVR extends OpenVrBase implements Vr {
 
   // ---------- 悬浮窗口 ----------
 
-  // 销毁一个悬浮窗口；销毁成了才从自己占着的键里拿掉
+  // 销毁一个悬浮窗口；销毁成功后才从本进程占用的键中移除
   override destroy(h: Handle): void {
     if (this.ov.destroy(h) !== 0) return;
     this.spots.delete(h);
     for (const [key, handle] of this.owned) if (handle === h) this.owned.delete(key);
   }
 
-  // 悬浮窗口放在面板空间里的 mat；跟着游玩空间时记下来，基准定了、换了时照它重新放
+  // 悬浮窗口在面板空间中的位置 mat；随游玩空间移动时予以记录，基准确定或变化时据此重新放置
   place(h: Handle, mat: Mat34): void {
     if (this.follow) this.spots.set(h, mat);
     if (this.toRaw) this.ov.setTransform(h, ORIGIN_RAW, { m: mul(this.toRaw, mat) });
@@ -202,7 +202,7 @@ export class OpenVR extends OpenVrBase implements Vr {
     this.ov.setTransformRelative(h, device, { m: mat });
   }
 
-  // 射线和悬浮窗口求交；命中返回原始 UV(OpenVR：v=0 在下)和交点。基准定了时射线换到原始空间里问，
+  // 射线和悬浮窗口求交；命中返回原始 UV(OpenVR：v=0 在下)和交点。基准已确定时将射线转换到原始空间后查询，
   // 交点用射线和 SteamVR 给的距离算(dir 要是单位向量)
   intersect(h: Handle, source: readonly number[], dir: readonly number[]): { u: number; v: number; point: Vec3 } | null {
     const r: Record<string, unknown> = {};

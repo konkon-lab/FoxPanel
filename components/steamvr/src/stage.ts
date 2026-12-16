@@ -1,9 +1,9 @@
-// 面板表：开过页面的面板各一条(页面的把手、悬浮窗口、出过的错)，比 SteamVR 的连接活得久——断开时只放掉悬浮窗口和纹理，
-// 页面留着停画，再连上时该显示的面板重新建悬浮窗口。每帧照布局对一遍：建或销毁悬浮窗口(一帧最多一个)、显示和隐藏、宽度、位置；
-// 执行交互算出的指令；逐块把纹理交给 SteamVR。一块面板出错只动它自己，显卡设备丢了才往外抛(由会话断开重连)。
+// 面板表：开过页面的面板各一条(页面的把手、悬浮窗口、出过的错)，生命周期长于 SteamVR 连接——断开时仅释放悬浮窗口和纹理，
+// 页面保留并停止绘制，重新连接后为应显示的面板重建悬浮窗口。每帧按布局核对：建或销毁悬浮窗口(一帧最多一个)、显示和隐藏、宽度、位置；
+// 执行交互算出的指令；逐块把纹理交给 SteamVR。单块面板出错仅影响其自身，显卡设备丢失时才向上抛出(由会话断开并重连)。
 // 附着在头显或手上的面板：布局里记的是相对那个设备的变换(没摆过的用那个设备的默认位置，不记进布局)，
-// 每帧接上设备的姿态算出面板空间里的姿态(求交、圆点用)；被抓着挪的那几帧以上一帧给它的面板空间里的姿态为准，设备动了不带着它走；
-// 设备不在、抬手才显示的没朝向眼睛时悬浮窗口隐藏着待命(页面照常画)，这块面板不在这一帧显示着的面板里。
+// 每帧结合设备姿态计算面板空间中的姿态(供求交、圆点使用)；被抓取移动期间以上一帧给定的面板空间姿态为准，设备移动时不随之移动；
+// 设备不在、抬手才显示的面板未朝向眼睛时，悬浮窗口隐藏并待命(页面照常绘制)，该面板不计入本帧显示中的面板。
 
 import type { LogLevel, PanelAnchor, PanelFeed, PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import {
@@ -21,10 +21,10 @@ import { overlayKey, Surface } from './surface.ts';
 
 const FAULT_WINDOW_MS = 10_000;   // 一块面板在这么长时间(毫秒)里
 const FAULT_LIMIT = 3;            // 出错这么多次就停用
-const FAULT_REST_MS = 1000;       // 一块面板出错后歇这么久(毫秒)才重试：这期间不开它的页面、不动它的悬浮窗口、不交它的纹理
+const FAULT_REST_MS = 1000;       // 面板出错后暂停该时长(毫秒)再重试：期间不打开其页面、不操作其悬浮窗口、不提交其纹理
 const OVERLAYS_PER_FRAME = 1;     // 一帧里最多建或销毁这么多个悬浮窗口
 
-// 交互的指令里对着一块面板的那些
+// 交互指令中针对单块面板的指令
 export type PanelCommand = Extract<Command, { id: string }>;
 
 // 面板能附着的设备
@@ -50,27 +50,27 @@ export interface StageDeps {
   board: Board;
   open(id: string): PanelFeed;                    // 开一块面板的页面(离屏、交帧)
   log(text: string, level?: LogLevel): void;
-  everyFrame: boolean;                            // 纹理每个显示帧都交给 SteamVR；为假时只在画面变了、悬浮窗口刚显示出来时交
-  native: boolean;                                // 附着的面板交给 SteamVR 带着设备走；为假时每帧把算出的姿态设成绝对位置
+  everyFrame: boolean;                            // 每个显示帧都向 SteamVR 提交纹理；为假时仅在画面变化或悬浮窗口刚显示时提交
+  native: boolean;                                // 附着面板由 SteamVR 驱动随设备移动；为假时每帧将计算出的姿态设为绝对位置
 }
 
 interface Slot {
   id: string;
   feed: PanelFeed | null;          // 开着的页面
   painting: boolean;               // 页面在画
-  surface: Surface | null;         // 悬浮窗口；没连着、还没轮到建时为 null
+  surface: Surface | null;         // 悬浮窗口；未连接或尚未轮到创建时为 null
   visible: boolean;                // 悬浮窗口显示着
   hiddenAt: number;                // 从什么时候起不显示(ms)
-  placed: Pose | null | undefined; // 布局里已经用到悬浮窗口上的那份位置；undefined = 这个悬浮窗口还没放过
+  placed: Pose | null | undefined; // 已应用到悬浮窗口的布局位置；undefined = 该悬浮窗口尚未放置
   sized: number;                   // 布局里已经用到悬浮窗口上的宽度(米)
   anchor: PanelAnchor;             // 布局里已经用到悬浮窗口上的附着对象
-  relative: Mat34 | null;          // 附着的面板这一刻相对设备的变换(抓着挪时和布局里记的不一样)；留在空间里的、还没算过时为 null
+  relative: Mat34 | null;          // 附着面板当前相对设备的变换(被抓取移动时与布局记录不同)；固定于空间的或尚未计算时为 null
   carried: Mat34 | null;           // 附着的面板被抓着挪：上一帧给它的面板空间里的姿态；没被抓着时为 null
   standby: boolean;                // 附着的面板该显示着：悬浮窗口待命，设备不在、没抬手时隐藏，页面照常画
   raised: boolean;                 // 抬手才显示最近一次算出的结果(设备不在、头显姿态无效的那几帧不动它)；不用抬手的面板为真
   away: boolean;                   // 该显示而这一刻没在显示(设备不在、没抬手)
   faults: number[];                // 最近几次出错的时间(ms)
-  restUntil: number;               // 出错后歇到什么时候(ms)
+  restUntil: number;               // 出错后暂停的截止时间(ms)
 }
 
 export class Stage {
@@ -84,13 +84,13 @@ export class Stage {
     this.deps = deps;
   }
 
-  // 连上了：之后每帧照布局建悬浮窗口
+  // 已连接：此后每帧按布局创建悬浮窗口
   attach(vr: Vr, gpu: Gpu): void {
     this.vr = vr;
     this.gpu = gpu;
   }
 
-  // 断开了：悬浮窗口和纹理都放掉，页面留着停画；抬手才显示的结果不留
+  // 已断开：释放悬浮窗口和纹理，页面保留并停止绘制；清除抬手才显示的判断结果
   detach(): void {
     const now = performance.now();
     for (const slot of this.slots.values()) {
@@ -110,12 +110,12 @@ export class Stage {
     this.mounts = NO_MOUNTS;
   }
 
-  // 全部收掉：悬浮窗口放掉，页面关掉(这个显示方不生效了，页面归生效的那个开)
+  // 全部清理：释放悬浮窗口并关闭页面(本显示方不再生效，页面由生效的显示方打开)
   clear(): void {
     for (const slot of [...this.slots.values()]) this.retire(slot);
   }
 
-  // 页面画不画；已经是这样时不说
+  // 设置页面是否绘制；状态未变时不通知
   private paint(slot: Slot, on: boolean): void {
     if (!slot.feed || slot.painting === on) return;
     slot.painting = on;
@@ -132,7 +132,7 @@ export class Stage {
     return slot;
   }
 
-  // 拿掉一条：放掉悬浮窗口，关掉页面
+  // 移除一条记录：释放悬浮窗口并关闭页面
   private retire(slot: Slot): void {
     this.slots.delete(slot.id);
     slot.surface?.dispose();
@@ -141,8 +141,8 @@ export class Stage {
     slot.feed = null;
   }
 
-  // 一块面板出了一次错：记一行警告，歇 FAULT_REST_MS 再重试；FAULT_WINDOW_MS 里满 FAULT_LIMIT 次就停用——
-  // 放掉悬浮窗口、关掉页面、布局里算关着并带上原因。显卡设备丢了不算在这块面板头上，原样往外抛
+  // 面板出错一次：记录一行警告，暂停 FAULT_REST_MS 后重试；FAULT_WINDOW_MS 内达到 FAULT_LIMIT 次则停用——
+  // 释放悬浮窗口、关闭页面，布局中视为关闭并附带原因。显卡设备丢失不计入该面板，原样向上抛出
   private fault(slot: Slot, e: unknown): void {
     if (e instanceof GpuLost) throw e;
     const reason = errorText(e);
@@ -155,8 +155,8 @@ export class Stage {
     this.deps.board.fail(slot.id, reason);
   }
 
-  // 开这块面板的页面：停着画，等悬浮窗口显示出来再画。页面出错算这块面板的一次错(关掉它，歇过以后重新开)；
-  // 页面没了(被别的显示方接走、面板不在目录里了)：摘掉页面，这块面板算关着，悬浮窗口留给每帧的对账按名额销毁
+  // 打开该面板的页面：初始停止绘制，待悬浮窗口显示后再绘制。页面出错计为该面板的一次错误(关闭页面，暂停后重新打开)；
+  // 页面失效(被其他显示方接管或面板已不在目录中)：解除页面，该面板视为关闭，悬浮窗口由每帧的核对按限额销毁
   private open(slot: Slot): void {
     const feed = this.deps.open(slot.id);
     slot.feed = feed;
@@ -173,7 +173,7 @@ export class Stage {
     });
   }
 
-  // 没连着时：页面没了的、不显示满 PAGE_LINGER_MS 且清单没写 keep 的面板，拿掉
+  // 未连接时：移除页面已失效的面板，以及不显示达到 PAGE_LINGER_MS 且清单未声明 keep 的面板
   expire(): void {
     const now = performance.now();
     for (const slot of [...this.slots.values()]) {
@@ -182,7 +182,7 @@ export class Stage {
     }
   }
 
-  // 每帧照布局对一遍，返回这一帧显示着的面板。head 是这一帧取到的头显矩阵：没摆过的、显示时该拉回面前的面板按它放；
+  // 每帧按布局核对，返回本帧显示中的面板。head 为本帧获取的头显矩阵：尚未放置或显示时需移回面前的面板据此放置；
   // mounts 是能附着的设备这一帧的情况(抬手才显示按里面头显的姿态判断)
   reconcile(head: Mat34, mounts: Mounts): StageShape[] {
     const { vr, gpu } = this;
@@ -193,7 +193,7 @@ export class Stage {
     const list = board.list;
     const shown = new Set(shownSet(board.layout, board.settings));
     let budget = OVERLAYS_PER_FRAME;
-    // 这一帧还能不能动 slot 的悬浮窗口(建或销毁)：它没有悬浮窗口时不占名额
+    // 本帧是否还能创建或销毁 slot 的悬浮窗口：无悬浮窗口时不计入限额
     const spend = (slot: Slot): boolean => {
       if (!slot.surface) return true;
       if (budget <= 0) return false;
@@ -208,7 +208,7 @@ export class Stage {
       let slot = this.slots.get(info.id);
       try {
         if (!shown.has(info.id)) {
-          // 清单写了 keep、打开着的面板(被总开关收起着、排在上限之后)：页面开着停画，显示时不用等它加载
+          // 清单声明 keep 且处于打开状态的面板(被总开关收起或超出显示上限)：页面保持打开并停止绘制，显示时无需等待加载
           const warm = info.keep && isOpen(board.layout, info.id);
           if (!slot) {
             if (!warm) continue;
@@ -260,10 +260,10 @@ export class Stage {
     return shapes;
   }
 
-  // 附着的面板这一帧在面板空间里的姿态：设备的姿态接上相对它的变换。布局里没记相对变换时用那个设备的默认位置(不记进布局)；
-  // 没显示着时、布局里记的变了时相对变换照布局里记的。被抓着挪时是上一帧给它的那份姿态(设备动了不带着它走，
-  // 相对变换等这一帧的指令给)。
-  // 设备不在、抬手才显示的正面没朝向眼睛时为 null；抬手才显示在头显姿态无效时照最近一次的结果
+  // 附着面板本帧在面板空间中的姿态：设备姿态乘以相对变换。布局未记录相对变换时使用该设备的默认位置(不写入布局)；
+  // 未显示时或布局记录变化时，相对变换以布局记录为准。被抓取移动时使用上一帧给定的姿态(设备移动时不随之移动，
+  // 相对变换由本帧的指令提供)。
+  // 设备不在、抬手才显示的面板正面未朝向眼睛时为 null；头显姿态无效时抬手才显示沿用最近一次的判断结果
   private ride(slot: Slot, anchor: Mount): Mat34 | null {
     const { board } = this.deps;
     const recorded = recordOf(board.layout, slot.id)?.pose ?? null;
@@ -294,7 +294,7 @@ export class Stage {
     };
   }
 
-  // 悬浮窗口的宽度跟上布局和清单：没显示着时也照布局的宽度(缩放到一半被隐藏的不留着半截的宽度)
+  // 悬浮窗口宽度与布局和清单同步：未显示时也采用布局宽度(缩放中途被隐藏时不保留中间宽度)
   private size(slot: Slot, surface: Surface, info: PanelInfo): void {
     surface.setFullWidth(fullWidthOf(info));
     const meters = metersOf(this.deps.board.layout, info);
@@ -303,9 +303,9 @@ export class Stage {
     slot.sized = meters;
   }
 
-  // 一块该显示的附着的面板：宽度跟上布局，
+  // 应显示的附着面板：宽度与布局同步，
   // 悬浮窗口待命、页面画着；world 是它这一帧在面板空间里的姿态，
-  // 为 null(设备不在、没抬手)时隐藏，否则跟上设备并显示出来。返回它这一帧的形状，没在显示时为 null
+  // 为 null(设备不在、未抬手)时隐藏，否则随设备定位并显示。返回其本帧的形状，未显示时为 null
   private showOn(slot: Slot, surface: Surface, info: PanelInfo, anchor: Mount, world: Mat34 | null): StageShape | null {
     this.size(slot, surface, info);
     surface.setStandby(true);
@@ -327,7 +327,7 @@ export class Stage {
     return this.shape(surface, info, anchor);
   }
 
-  // 一块该显示的留在空间里的面板：宽度和位置跟上布局，没显示的显示出来并让页面画。返回它这一帧的形状
+  // 应显示的固定于空间的面板：宽度和位置与布局同步，未显示时予以显示并使页面开始绘制。返回其本帧的形状
   private show(slot: Slot, surface: Surface, info: PanelInfo, head: Mat34, list: readonly PanelInfo[], shown: ReadonlySet<string>): StageShape | null {
     const { board } = this.deps;
     surface.setStandby(false);
@@ -357,8 +357,8 @@ export class Stage {
     return this.shape(surface, info, 'world');
   }
 
-  // 抓着的面板挪到面板空间里的 pose：附着的面板换算成相对设备的变换，设备不在时不动。
-  // held = 还抓着：附着的面板记下这份姿态，下一帧以它为准
+  // 被抓取的面板移动到面板空间中的 pose：附着面板换算为相对设备的变换，设备不在时不处理。
+  // held = 仍在抓取：附着面板记录该姿态，下一帧以其为准
   private move(slot: Slot, pose: Mat34, held: boolean): void {
     if (slot.anchor === 'world') return void slot.surface?.setPose(pose);
     const mount = this.mounts[slot.anchor];
@@ -405,7 +405,7 @@ export class Stage {
     }
   }
 
-  // 逐块把纹理交给 SteamVR；出错后还在歇着的不交
+  // 逐块向 SteamVR 提交纹理；出错后仍处于暂停期的面板不提交
   submit(): void {
     const now = performance.now();
     for (const slot of [...this.slots.values()]) {

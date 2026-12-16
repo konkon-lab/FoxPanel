@@ -55,7 +55,7 @@ const BASE: Readonly<Record<string, CType>> = {
   float: { kind: 'float', size: 4 }, double: { kind: 'float', size: 8 },
 };
 
-// 类型的写法，报错时用；两个类型写法相同就是同一个基本类型
+// 类型的写法，报错时用；两个类型写法相同即为同一基本类型
 function show(t: CType): string {
   switch (t.kind) {
     case 'void': case 'bool': return t.kind;
@@ -190,7 +190,7 @@ for (const m of code.matchAll(/^S_API\s+(.+?)\s*\b(VR_\w+)\(\s*(.*?)\s*\);/gm)) 
   if (m[1] && m[2]) entries.set(m[2], { ret: m[1], params: m[3] ?? '' });
 }
 
-// ---------- koffi 这边 ----------
+// ---------- koffi 声明 ----------
 
 const isType = (v: unknown): v is TypeObject => typeof v === 'object' && v !== null && 'primitive' in v && typeof v.primitive === 'string';
 
@@ -209,13 +209,13 @@ function fromKoffi(t: TypeObject): CType {
       assert.ok(t.ref && t.length !== undefined);
       return { kind: 'array', of: fromKoffi(t.ref), length: t.length };
     }
-    default: throw new Error(`没想到的 koffi 类型 ${t.primitive}`);
+    default: throw new Error(`未预期的 koffi 类型 ${t.primitive}`);
   }
 }
 
 // 头文件的类型 h 和 koffi 的类型 k 对不对得上；对不上时返回原因。
 // koffi 写 void * 的地方头文件可以是任何指针；头文件是 intptr_t 的地方 koffi 可以写指针；
-// 头文件里的联合体，koffi 这边只要大小和对齐相同
+// 头文件中的联合体，koffi 声明仅需大小和对齐相同
 function mismatch(h: CType, k: TypeObject): string | null {
   const kt = fromKoffi(k);
   const wrong = `头文件是 ${show(h)}，这里是 ${show(kt)}`;
@@ -273,7 +273,7 @@ const TABLES = {
 
 // 头文件里函数表的调用约定(Windows)
 const TABLE_CONVENTION = /#if defined\( _WIN32 \)\s*#define OPENVR_FNTABLE_CALLTYPE (\w+)/.exec(code)?.[1] ?? '';
-// 入口函数的声明不写调用约定，就是 C 的默认约定
+// 入口函数的声明未写调用约定，即采用 C 的默认约定
 const ENTRY_CONVENTION = '__cdecl';
 // 头文件没有声明 VR_InitInternal2：它是 VR_InitInternal 在最后多一个启动信息字符串(const char *)
 const INIT2: RawSignature | null = (() => {
@@ -319,7 +319,7 @@ test('常量：左右眼、合成器没有出错的错误码、悬浮窗口应�
   assert.equal(Number(/k_nActionSetOverlayGlobalPriorityMax = (\d+);/.exec(code)?.[1]), PRIORITY_BLOCK);
 });
 
-test('函数表：能取的接口各自的版本、方法顺序、原型就是 fntables.ts 和 PROTOS 里同一个接口的', () => {
+test('函数表：能取的接口各自的版本、方法顺序、原型与 fntables.ts 和 PROTOS 中同一接口的一致', () => {
   const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', input: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor' } as const;
   assert.deepEqual(Object.keys(INTERFACES), Object.keys(pairs));
   for (const [name, iface] of Object.entries(pairs)) {
@@ -336,7 +336,7 @@ test('常量：连接时以悬浮窗口应用的类型初始化，探测时以�
   assert.equal(entrySource.match(/\binit\(err, /g)?.length, 2);
 });
 
-test('接线：连接时的选项交给 OpenVR 的构造函数，会话把连接方式收到的选项原样给 OpenVR.connect；探测到 SteamVR 没在运行时忘掉留着的基准', () => {
+test('接线：连接时的选项交给 OpenVR 的构造函数，会话把连接方式收到的选项原样给 OpenVR.connect；检测到 SteamVR 未运行时清除保存的基准', () => {
   assert.match(wrapSource, /static connect\(options: ConnectOptions\): OpenVR \{\n    const tables = openTables\(\['system', 'overlay', 'input', 'applications', 'renderModels'\]\);\n    try \{\n      return new OpenVR\(tables, options\);\n    \} catch \(e\) \{\n      closeOpenVr\(\);\n      throw e;\n    \}\n/);
   assert.match(read('../components/steamvr/src/session.ts'), /\n  connect: options => OpenVR\.connect\(options\),\n/);
   assert.match(wrapSource, /export function steamVrRunning\(\): boolean \{\n  if \(runtimeRunning\(\)\) return true;\n  forget\(SPACE\);\n  return false;\n\}/);
@@ -388,7 +388,7 @@ for (const [iface, group] of Object.entries(PROTOS)) {
 
 for (const [name, decl] of Object.entries<string>(ENTRY_PROTOS)) {
   test(`入口函数 ${name}：名字、参数和返回值和头文件一样`, () => {
-    assert.equal(/(\w+)\s*\(/.exec(decl)?.[1], name);   // 声明里的名字就是 DLL 的导出名
+    assert.equal(/(\w+)\s*\(/.exec(decl)?.[1], name);   // 声明中的名称与 DLL 的导出名一致
     const want = name === 'VR_InitInternal2' ? INIT2 : entries.get(name);
     assert.ok(want, `头文件里没有 ${name}`);
     assert.deepEqual(protoProblems(decl, signature(want), ENTRY_CONVENTION), []);
@@ -569,9 +569,9 @@ test('游玩空间：断开时释放姿态的缓冲，之后不再读它、不�
 
 type Fake = (...args: unknown[]) => unknown;
 
-// 记录调用的假函数表：fn(方法名) 给出的函数把「接口.方法名」和参数记下来，返回 answers 里给这个方法定的值
-// (定的是函数就调用它，可以往输出参数里写)；没定的返回 0。follow：面板空间跟着游玩空间；kept：基准记在哪，
-// 'module' = 不给，记在 openvr.ts 模块里的那一份；logs 是记下的日志
+// 记录调用的假函数表：fn(方法名) 给出的函数把「接口.方法名」和参数记下来，返回 answers 中为该方法指定的值
+// (指定的是函数时调用它，可写入输出参数)；未指定的返回 0。follow：面板空间跟随游玩空间；kept：基准的保存位置，
+// 'module' 表示未传入，使用 openvr.ts 模块内保存的基准；logs 是记下的日志
 function wrapped(follow = false, kept: SpaceMemory | 'module' = { id: 0n, base: null }): { vr: OpenVR; answers: Map<string, unknown>; taken(): unknown[][]; logs: string[] } {
   const calls: { name: string; args: unknown[] }[] = [];
   const logs: string[] = [];
@@ -613,7 +613,7 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
   answers.set('IVROverlay.CreateOverlay', 21);
   assert.throws(() => vr.overlay('app:panel', 'Panel'), /创建悬浮窗口 app:panel 失败 21/);
   assert.deepEqual(taken().map(c => c[0]), ['IVROverlay.CreateOverlay']);
-  // 键已经被占着：找到那一个接着用，先把它隐藏
+  // 键已被占用：查找已有的悬浮窗口并复用，复用前将其隐藏
   answers.set('IVROverlay.CreateOverlay', enumValues.get('EVROverlayError_VROverlayError_KeyInUse'));
   answers.set('IVROverlay.FindOverlay', (_key: unknown, out: unknown[]) => {
     out[0] = 88;
@@ -625,14 +625,14 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
   answers.set('IVROverlay.FindOverlay', enumValues.get('EVROverlayError_VROverlayError_UnknownOverlay'));
   assert.throws(() => vr.overlay('app:panel', 'Panel'), /创建悬浮窗口 app:panel 失败 17/);
   taken();
-  // 键被别的程序占着(这次连接里没建过这个键)：抛出，不去找、不碰那个悬浮窗口
+  // 键被其他程序占用(本次连接未创建过该键)：抛出错误，不查找也不操作该悬浮窗口
   answers.set('IVROverlay.FindOverlay', (_key: unknown, out: unknown[]) => {
     out[0] = 99;
     return 0;
   });
   assert.throws(() => vr.overlay('app:other', 'Other'), /创建悬浮窗口 app:other 失败 17/);
   assert.deepEqual(taken().map(c => c[0]), ['IVROverlay.CreateOverlay']);
-  // 销毁没成功的还算自己占着的键，能接管；销毁成了以后键再被占着就是别人的
+  // 销毁失败的键仍视为本程序占用，可以接管；销毁成功后该键再被占用即属于其他程序
   answers.set('IVROverlay.DestroyOverlay', 10);
   vr.destroy(88);
   assert.equal(vr.overlay('app:panel', 'Panel'), 99);
@@ -904,7 +904,7 @@ test('跟着游玩空间关着：姿态、位置、求交都按站立空间，�
   assert.deepEqual(logs, []);
 });
 
-test('跟着游玩空间：头显的姿态无效时还按站立空间；有效的那一帧定下基准，之后按原始空间取姿态、乘上基准，放过的悬浮窗口按原始空间重新放', () => {
+test('跟着游玩空间：头显的姿态无效时还按站立空间；在头显姿态有效的帧确定基准，之后按原始空间获取姿态并乘以基准，已放置的悬浮窗口按原始空间重新放置', () => {
   const { vr, answers, taken, logs } = wrapped(true);
   const sc = scene(answers);
   sc.lost.add(0);
@@ -921,7 +921,7 @@ test('跟着游玩空间：头显的姿态无效时还按站立空间；有效�
     `poses ${STANDING} 64`, `place 77 ${STANDING}`, `place 77 ${STANDING}`, `place 78 ${STANDING}`, 'SetOverlayTransformTrackedDeviceRelative',
     `place 79 ${STANDING}`, 'DestroyOverlay', `place 80 ${STANDING}`,
   ]);
-  // 头显的姿态有效但没连着：不算，还不定
+  // 头显姿态有效但未连接：不计入，暂不确定基准
   sc.lost.delete(0);
   sc.gone.add(0);
   vr.poses();
@@ -957,7 +957,7 @@ test('跟着游玩空间：头显的姿态无效时还按站立空间；有效�
   near(placed.m, HAND_RAW);
 });
 
-test('跟着游玩空间：SteamVR 给的变换不是刚体变换时，用头显在两个空间里的姿态算基准；两样都没有时不定基准、只记一次日志', () => {
+test('跟着游玩空间：SteamVR 给的变换不是刚体变换时，用头显在两个空间里的姿态算基准；两者均不可用时不确定基准，仅记录一次日志', () => {
   const zero = new Float32Array(12);
   const scaled = SHIFT.map((v, i) => (i % 4 === 3 ? v : v * 2));
   const mirrored = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0];
@@ -980,14 +980,14 @@ test('跟着游玩空间：SteamVR 给的变换不是刚体变换时，用头显
   vr.place(77, SPOT);
   assert.deepEqual(sent(taken(), 77), { origin: STANDING, m: SPOT });
   assert.deepEqual(logs, ['warn: vr: cannot read the play space origin, panels stay in the standing space']);
-  // 之后取得到了：定下基准，放过的重新放
+  // 之后可获取时确定基准，并重新放置已放置的悬浮窗口
   sc.blind.clear();
   vr.poses();
   near(sent(taken(), 77).m, mul(invert(SHIFT), SPOT));
   assert.equal(logs.length, 2);
 });
 
-test('跟着游玩空间：定基准时游玩空间正被挪着、SteamVR 给的变换里没有这一份时，日志里写头显差了多少', () => {
+test('跟着游玩空间：确定基准时游玩空间正在移动、SteamVR 提供的变换未包含该移动时，日志记录头显的偏差', () => {
   const { vr, answers, logs } = wrapped(true);
   const sc = scene(answers);
   sc.shift = [0, 0, 1, 1, 0, 1, 0, 1.25, -1, 0, 0, -2];   // 比给的变换高 0.75 米
@@ -995,7 +995,7 @@ test('跟着游玩空间：定基准时游玩空间正被挪着、SteamVR 给的
   assert.deepEqual(logs, ['vr: play space origin from chaperone, universe 7, shifted 0.75 m']);
 });
 
-test('跟着游玩空间：求交时射线换到原始空间里问，交点用射线和距离算；基准没定时照站立空间问', () => {
+test('跟着游玩空间：求交时射线换到原始空间里问，交点用射线和距离算；基准未确定时按站立空间查询', () => {
   const { vr, answers, taken } = wrapped(true);
   const sc = scene(answers);
   sc.lost.add(0);
@@ -1027,7 +1027,7 @@ test('跟着游玩空间：求交时射线换到原始空间里问，交点用�
   near(asked[1]?.vDirection.v ?? [], [6 / 7, 3 / 7, 2 / 7]);
 });
 
-test('跟着游玩空间：追踪空间编号换了重新定基准、重新放；编号没变、读到 0、读不到时不动；定基准时没有编号的，之后读到只记下', () => {
+test('跟着游玩空间：追踪空间编号变化时重新确定基准并重新放置；编号未变、为 0 或读取失败时保持不变；确定基准时无编号的，之后读取到时仅记录', () => {
   const { vr, answers, taken, logs } = wrapped(true);
   const sc = scene(answers);
   vr.poses();
@@ -1036,7 +1036,7 @@ test('跟着游玩空间：追踪空间编号换了重新定基准、重新放�
   vr.place(78, SPOT);
   vr.destroy(78);
   vr.place(80, UNIT);
-  // 基准定了以后改成跟着设备：相对设备的变换原样给，这个悬浮窗口不再记着
+  // 基准确定后切换为跟随设备：相对设备的变换原样传入，该悬浮窗口不再记录
   vr.place(79, SPOT);
   taken();
   vr.placeOn(79, 3, SPOT);
@@ -1051,7 +1051,7 @@ test('跟着游玩空间：追踪空间编号换了重新定基准、重新放�
     assert.deepEqual(brief(taken()), idle);
   }
 
-  // 换了一个追踪空间，原始空间到站立空间的变换也是新的；头显的姿态无效的那一帧等着
+  // 切换到新的追踪空间，原始空间到站立空间的变换随之更新；头显姿态无效的帧暂不处理
   const next: Mat34 = [1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 3];
   sc.universe = 0x1_0000_0000_0000n;
   sc.universeError = 0;
@@ -1086,7 +1086,7 @@ test('跟着游玩空间：追踪空间编号换了重新定基准、重新放�
   near(pose(3).mat, mul(third, HAND_RAW));
   assert.equal(logs.at(-1), 'vr: play space origin from head pose, universe 11, shifted 0.00 m');
 
-  // 再换一个，这回什么都取不到：已有的基准留着，每帧再试，警告只记一次；取得到了就重新定
+  // 再次切换且无法获取任何数据：保留已有基准，每帧重试，警告仅记录一次；可获取时重新确定基准
   sc.universe = 12;
   sc.shift = next;
   sc.blind.add(STANDING);
@@ -1102,14 +1102,14 @@ test('跟着游玩空间：追踪空间编号换了重新定基准、重新放�
   near(vr.poses()(3).mat, mul(next, HAND_RAW));
   assert.equal(logs.at(-1), 'vr: play space origin from head pose, universe 12, shifted 0.00 m');
   taken();
-  // 定成了以后再取不到：警告再记一次
+  // 基准确定后再次无法获取时，再记录一次警告
   sc.universe = 13;
   sc.blind.add(STANDING);
   vr.poses();
   vr.poses();
   assert.deepEqual(logs.slice(-2), ['vr: play space origin from head pose, universe 12, shifted 0.00 m', 'warn: vr: cannot read the play space origin, panels stay in the previous play space']);
 
-  // 定基准时读不到编号：之后读到的第一个只记下(留给下一次连接的那一份也记上)，再换才重新定
+  // 确定基准时无法读取编号：之后读取到的第一个编号仅记录(供下次连接使用的基准同样记录)，编号再次变化时才重新确定
   const kept: SpaceMemory = { id: 0n, base: null };
   const late = wrapped(true, kept);
   const ls = scene(late.answers);
@@ -1127,14 +1127,14 @@ test('跟着游玩空间：追踪空间编号换了重新定基准、重新放�
   near(late.vr.poses()(3).mat, mul(next, HAND_RAW));
 });
 
-test('跟着游玩空间：同一个追踪空间里再连上时接着用上一次的基准；追踪空间不同、没有编号时重新取；收到退出事件、关着跟随连上时忘掉', () => {
+test('跟着游玩空间：同一追踪空间内重新连接时沿用上次的基准；追踪空间不同或无编号时重新获取；收到退出事件或未启用跟随时连接则清除', () => {
   const kept: SpaceMemory = { id: 0n, base: null };
   const first = wrapped(true, kept);
   scene(first.answers);
   first.vr.poses();
   assert.deepEqual({ ...kept }, { id: 7n, base: [...new Float32Array(SHIFT)] });
 
-  // 游玩空间挪了以后再连上：SteamVR 给的变换里带着挪动，接着用的还是上一次的基准
+  // 游玩空间移动后重新连接：SteamVR 提供的变换已包含该移动，沿用的仍是上次的基准
   const moved: Mat34 = [0, 0, 1, 1, 0, 1, 0, -0.5, -1, 0, 0, -2];
   const again = wrapped(true, kept);
   const sc = scene(again.answers);
@@ -1169,7 +1169,7 @@ test('跟着游玩空间：同一个追踪空间里再连上时接着用上一�
   first.answers.set('IVRSystem.PollNextEvent', once(EVENT_QUIT));
   assert.deepEqual(first.vr.events(), [EVENT_QUIT]);
   assert.deepEqual({ ...kept }, { id: 0n, base: null });
-  // 关着跟随的连接：一连上就清掉，它收到退出事件也清
+  // 未启用跟随的连接：连接时即清除，收到退出事件时也清除
   kept.id = 7n;
   kept.base = SHIFT;
   const off = wrapped(false, kept);
@@ -1181,14 +1181,14 @@ test('跟着游玩空间：同一个追踪空间里再连上时接着用上一�
   assert.deepEqual({ ...kept }, { id: 0n, base: null });
 });
 
-test('跟着游玩空间：不给基准记在哪时记在模块里，同一个进程里下一次连接接着用', () => {
+test('跟着游玩空间：未指定基准保存位置时保存在模块内，同一进程中的下次连接沿用', () => {
   const moved: Mat34 = [0, 0, 1, 1, 0, 1, 0, -0.5, -1, 0, 0, -2];
   const quit = (w: ReturnType<typeof wrapped>): void => {
     w.answers.set('IVRSystem.PollNextEvent', once(EVENT_QUIT));
     w.vr.events();
   };
   const first = wrapped(true, 'module');
-  quit(first);                                   // 别的测试留下的先清掉
+  quit(first);                                   // 清除其他测试遗留的基准
   scene(first.answers);
   first.vr.poses();
   assert.deepEqual(first.logs, ['vr: play space origin from chaperone, universe 7, shifted 0.00 m']);
@@ -1198,7 +1198,7 @@ test('跟着游玩空间：不给基准记在哪时记在模块里，同一个�
   sc.given = { m: new Float32Array(moved) };
   near(again.vr.poses()(3).mat, mul(SHIFT, HAND_RAW));
   assert.deepEqual(again.logs, ['vr: play space origin from last connection, universe 7, shifted 1.00 m']);
-  // 关着跟随连上一次：模块里的那一份清掉，再开着连上时重新取
+  // 以未启用跟随的方式连接一次：清除模块内的基准，启用跟随后再连接时重新获取
   wrapped(false, 'module');
   const fresh = wrapped(true, 'module');
   const fs = scene(fresh.answers);
@@ -1272,7 +1272,7 @@ test('包装：基类按给的空间一次取满全部设备的姿态；悬浮�
   assert.deepEqual(vr.events(), [EVENT_QUIT, 1700]);
   assert.deepEqual(taken().map(c => [c[0], c[2]]), Array.from({ length: 3 }, () => ['IVRSystem.PollNextEvent', size('VREvent_t')]));
 
-  // 销毁成了才把键让出来
+  // 销毁成功后才释放该键
   answers.set('IVROverlay.CreateOverlay', (_key: unknown, _name: unknown, out: unknown[]) => {
     out[0] = 9;
     return 0;
@@ -1385,6 +1385,6 @@ test('包装：眼睛的图像向合成器要、用完还给它；错误码不�
   // 错误码是 0 却没给出视图
   answers.set('IVRCompositor.GetMirrorTextureD3D11', COMPOSITOR_OK);
   assert.equal(failed(() => eyes.mirror(EYE_LEFT, device)).code, 0);
-  // 取不到时没有东西要还
+  // 获取失败时无需释放
   assert.deepEqual(taken().map(c => c[0]), ['IVRCompositor.GetMirrorTextureD3D11', 'IVRCompositor.GetMirrorTextureD3D11']);
 });

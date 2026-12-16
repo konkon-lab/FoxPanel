@@ -14,7 +14,7 @@ import {
 const WHO: Caller = { component: 'a.other', where: 'process' };
 const BUTTONS = 10;   // 一帧读的按键数：两只手各 5 个动作
 const buttons = (): string[] => Array.from({ length: BUTTONS }, () => 'button');
-const SECOND = 100;   // 1 秒的帧数：一块面板出错后歇这么久才重试
+const SECOND = 100;   // 1 秒的帧数：面板出错后暂停重试的时长
 // 最近存盘的布局里各块面板打开没有
 const storedOpen = (rig: Rig): Record<string, boolean> => {
   const stored = rig.stored.at(-1) as StoredLayout | undefined;
@@ -64,15 +64,15 @@ test('每帧循环：一帧里各个调用的次序', t => {
   rig.session.stop();
 });
 
-test('从没显示过的面板不建悬浮窗口；清单写了 keep 的打开着的面板连上就开着页面停画，没写的显示出来时才开；页面等悬浮窗口显示了才画', t => {
+test('从没显示过的面板不建悬浮窗口；清单声明 keep 的已打开面板在连接后即打开页面并暂停绘制，未声明的在显示时打开；页面在悬浮窗口显示后开始绘制', t => {
   const rig = connected(t);
   rig.frame(5);
   assert.deepEqual([rig.opened, rig.vr.overlays.length], [['a.kb'], 2]);   // 键盘写了 keep；悬浮窗口只有两个圆点
   assert.deepEqual(rig.page('a.kb').paints, [false]);
   rig.tap('toggle');
   assert.deepEqual(rig.opened, ['a.kb', 'a.clock']);
-  assert.deepEqual(rig.page('a.kb').paints, [false, true]);          // 开的时候停着画，显示出来才画(宿主这时重画一帧)
-  assert.deepEqual(rig.page('a.clock').paints, [false]);             // 时钟的悬浮窗口还没轮到建
+  assert.deepEqual(rig.page('a.kb').paints, [false, true]);          // 打开时暂停绘制，显示后开始绘制(宿主此时重绘一帧)
+  assert.deepEqual(rig.page('a.clock').paints, [false]);             // 时钟的悬浮窗口尚未创建
   rig.frame();
   assert.deepEqual(rig.page('a.clock').paints, [false, true]);
   rig.session.stop();
@@ -145,7 +145,7 @@ test('总开关收起着时面板的组件关掉再打开(页面先报没了，�
   rig.session.stop();
 });
 
-test('隐藏没成功：下一帧接着试，成了才算隐藏、页面才停画', t => {
+test('隐藏失败时下一帧重试，成功后才视为隐藏并暂停页面绘制', t => {
   const rig = shown(t, { list: [KB] });
   const o = rig.panel();
   rig.vr.stuck.add(overlayKey('a.kb'));
@@ -186,7 +186,7 @@ test('第一次显示按清单的 spawn 放到面前，后放的错开先放的�
 
 // ---------- 显示和隐藏 ----------
 
-test('不显示的面板停画：收起时隐藏悬浮窗口、页面停画，之后交来的帧直接还、不交纹理；恢复时接着画', t => {
+test('不显示的面板停画：收起时隐藏悬浮窗口、页面停画，之后提交的帧立即归还、不提交纹理；恢复时继续绘制', t => {
   const rig = shown(t);
   const kb = rig.page('a.kb');
   const overlay = rig.panel('a.kb');
@@ -194,10 +194,10 @@ test('不显示的面板停画：收起时隐藏悬浮窗口、页面停画，�
   rig.frame(2);
   assert.equal(overlay.texture, textures(rig.gpu)[0]);
   const sets = rig.count('setTexture', overlay);
-  kb.send(2);                                     // 等着复制
+  kb.send(2);                                     // 待复制
   rig.tap('toggle');
   assert.deepEqual([overlay.visible, kb.painting, kb.closed], [false, false, false]);
-  assert.deepEqual(kb.released, [1, 2]);          // 手里的帧都还了
+  assert.deepEqual(kb.released, [1, 2]);          // 持有的帧均已归还
   kb.send(3);                                     // 停画的要求到宿主之前出的帧
   assert.deepEqual([kb.released, kb.early], [[1, 2, 3], []]);
   rig.frame(5);
@@ -208,7 +208,7 @@ test('不显示的面板停画：收起时隐藏悬浮窗口、页面停画，�
   rig.tap('toggle');
   assert.deepEqual([overlay.visible, kb.painting], [true, true]);
   assert.equal(rig.count('show', overlay), 2);
-  assert.equal(rig.args('overlay').length, 4);    // 悬浮窗口接着用，没有重建
+  assert.equal(rig.args('overlay').length, 4);    // 沿用原悬浮窗口，未重建
   kb.send(4);
   rig.frame(2);
   assert.ok(rig.count('setTexture', overlay) > sets);
@@ -216,7 +216,7 @@ test('不显示的面板停画：收起时隐藏悬浮窗口、页面停画，�
   rig.session.stop();
 });
 
-test('收起满 60 秒：清单没写 keep 的面板关掉页面、销毁悬浮窗口，写了的留着；再打开时重新开页面，回到上次的位置', t => {
+test('收起满 60 秒：未声明 keep 的面板关闭页面并销毁悬浮窗口，已声明的保留；再打开时重新开页面，回到上次的位置', t => {
   const rig = shown(t);
   const clock = rig.page('a.clock');
   const kb = rig.page('a.kb');
@@ -246,7 +246,7 @@ test('收起满 60 秒：清单没写 keep 的面板关掉页面、销毁悬浮�
 
 test('显示时的摆放：只拉回不在面前的(默认)、每次重排、不动', t => {
   const far = at(5, 1.6, 0);
-  // 默认：头稍微动了面板留在原地，走远了才拉回来
+  // 默认：头部小幅移动时面板保持原位，移动较远后才移回面前
   const away = shown(t, { list: [KB] });
   const first = away.panel().pose;
   away.tap('toggle');
@@ -280,7 +280,7 @@ test('显示时的摆放：只拉回不在面前的(默认)、每次重排、不
   never.session.stop();
 });
 
-test('头显姿态无效时照样拿这一帧取到的头显矩阵算面前的位置，不沿用上一次有效的', t => {
+test('头显姿态无效时仍以本帧读取的头显矩阵计算面前位置，不沿用上一次的有效姿态', t => {
   const rig = connected(t, { list: [KB] });
   rig.frame();                       // 头显姿态有效的一帧
   rig.vr.setPose(0, null);           // 之后无效：假 Vr 给的矩阵是单位阵
@@ -289,7 +289,7 @@ test('头显姿态无效时照样拿这一帧取到的头显矩阵算面前的�
   rig.session.stop();
 });
 
-test('布局里的宽度和位置变了，悬浮窗口跟上：改宽度、重置、到面前', t => {
+test('布局中的宽度和位置变化后，悬浮窗口随之更新：改宽度、重置、到面前', t => {
   const rig = shown(t, { list: [KB] });
   const overlay = rig.panel();
   void rig.remote.set(WHO, 'a.kb', { meters: 1.2 });
@@ -313,7 +313,7 @@ test('布局里的宽度和位置变了，悬浮窗口跟上：改宽度、重�
   rig.session.stop();
 });
 
-test('页面改窄了：新尺寸的帧交给 SteamVR 时悬浮窗口的实际宽度按纹理的比例变；布局和状态里的宽度不变，改宽度改的还是布局里的那个', t => {
+test('页面改窄了：新尺寸的帧交给 SteamVR 时悬浮窗口的实际宽度按纹理的比例变；布局和状态里的宽度不变，修改宽度时修改的仍是布局中的宽度', t => {
   const rig = shown(t, { list: [KB] });
   const overlay = rig.panel();
   const kb = rig.page('a.kb');
@@ -348,7 +348,7 @@ test('存着的布局：连上后照它显示——位置和宽度是上次的�
 
 // ---------- 重连 ----------
 
-test('重连后照表重建：断开时悬浮窗口都放掉、页面留着停画；再连上按总开关键，面板在新的连接里重新建出来，位置、宽度、页面都和断开之前一样', t => {
+test('重连后照表重建：断开时释放全部悬浮窗口，页面保留并暂停绘制；再连上按总开关键，面板在新的连接里重新建出来，位置、宽度、页面都和断开之前一样', t => {
   const rig = shown(t);
   void rig.remote.set(WHO, 'a.clock', { meters: 0.5 });
   rig.frame();
@@ -427,7 +427,7 @@ test('断开着的 60 秒从断开那一刻算起：显示了很久的面板断�
   rig.session.stop();
 });
 
-test('建悬浮窗口时键被这次连接里没销毁成的悬浮窗口占着：接管那一个，照常显示', t => {
+test('建悬浮窗口时，键被本次连接中未能销毁的悬浮窗口占用：接管该窗口并正常显示', t => {
   const rig = new Rig(t, { list: [KB] });
   rig.prepare = vr => {
     const stale = vr.overlay(overlayKey('a.kb'), 'stale');
@@ -452,7 +452,7 @@ test('悬浮窗口的键被别的程序占着：不接管；圆点的键被占�
   rig.session.stop();
 });
 
-test('圆点的键被别的程序占着：连不上，记一行错误，不动那个悬浮窗口', t => {
+test('圆点的键被别的程序占着：无法连接时记录一条错误，不改动该悬浮窗口', t => {
   const rig = new Rig(t);
   rig.prepare = vr => { vr.taken.add('yanuo.foxpanel:pointer.right'); };
   rig.session.start();
@@ -463,7 +463,7 @@ test('圆点的键被别的程序占着：连不上，记一行错误，不动�
 
 // ---------- 一块面板出错只动它自己 ----------
 
-test('一块面板建纹理失败不影响另一块：出错后歇 1 秒再试，10 秒里出错 3 次才停用它，另一块照常；停用不进存盘，再打开时重试', t => {
+test('一块面板建纹理失败不影响另一块：出错后暂停 1 秒再重试，10 秒里出错 3 次才停用它，另一块照常；停用不进存盘，再打开时重试', t => {
   const rig = shown(t);
   const clock = rig.page('a.clock');
   const kb = rig.page('a.kb');
@@ -476,16 +476,16 @@ test('一块面板建纹理失败不影响另一块：出错后歇 1 秒再试�
   rig.gpu.fail('createTexture', null);
   kb.send(1);
   rig.frame(2);
-  assert.equal(rig.panel('a.kb').texture, textures(rig.gpu)[0]);   // 键盘的帧照常贴上
+  assert.equal(rig.panel('a.kb').texture, textures(rig.gpu)[0]);   // 键盘的帧正常写入纹理
 
-  // 歇着的 1 秒里不试：新来的帧留着，不建纹理，也指不着它
+  // 暂停的 1 秒内不重试：新到的帧保留，不创建纹理，射线也无法命中该面板
   rig.gpu.fail('createTexture', '显存不够');
   clock.send(2);
   rig.aim('left', 'a.clock', 200, 100);
   rig.frame(SECOND - 3);
   assert.deepEqual([rig.logs.length, clock.released, rig.dot('left').visible], [6, [1], false]);
   rig.away('left');
-  rig.frame();                                              // 歇满 1 秒：第 2 次
+  rig.frame();                                              // 暂停满 1 秒后第 2 次重试
   assert.deepEqual([rig.logs.slice(6), clock.released], [['vr: a.clock 纹理 400×200', 'warn: panel a.clock: 显存不够'], [1, 2]]);
   clock.send(3);
   rig.frame(SECOND);                                        // 第 3 次：停用
@@ -509,7 +509,7 @@ test('一块面板建纹理失败不影响另一块：出错后歇 1 秒再试�
   rig.session.stop();
 });
 
-test('出错隔得久不算：两次出错之后过了 10 秒，第 3 次不停用', t => {
+test('间隔较长的出错不累计：两次出错之后过了 10 秒，第 3 次不停用', t => {
   const rig = shown(t, { list: [KB] });
   const kb = rig.page();
   rig.gpu.fail('beginCopy', '打不开共享纹理');
@@ -536,7 +536,7 @@ test('悬浮窗口建不出来、显示不出来：只算这块面板出错，3 
   rig.vr.fail('overlay', '创建悬浮窗口失败 21');
   rig.tap('toggle');
   rig.frame(5);
-  assert.equal(rig.args('overlay').length, 4);              // 两个圆点，加一帧试一块：键盘、时钟各试了一次就歇着
+  assert.equal(rig.args('overlay').length, 4);              // 两个圆点，加一帧试一块：键盘和时钟各尝试一次后暂停重试
   rig.frame(2 * SECOND);
   assert.equal(rig.session.connected, true);
   assert.deepEqual(rig.views(), ['a.kb false false', 'a.clock false false']);
@@ -555,16 +555,16 @@ test('悬浮窗口建不出来、显示不出来：只算这块面板出错，3 
   rig.session.stop();
 });
 
-test('页面出错：关掉它、算这块面板出错一次，歇 1 秒重新开；10 秒里 3 次就停用，状态带原因；总开关键、快捷位键重试', t => {
+test('页面出错：关掉它，该面板记出错一次，暂停 1 秒后重新打开；10 秒里 3 次就停用，状态带原因；总开关键、快捷位键重试', t => {
   const rig = shown(t, { list: [KB] });
   const first = rig.page();
   first.report('failed', 'page process gone: crashed 1');
   assert.deepEqual([first.closed, rig.logs.at(-1)], [true, 'warn: panel a.kb: page process gone: crashed 1']);
-  first.report('ready');                                    // 关掉的页面之后报什么都不管
+  first.report('ready');                                    // 已关闭页面之后的上报一律忽略
   first.report('failed', 'again');
   assert.equal(rig.logs.filter(l => l.startsWith('warn: panel')).length, 1);
   rig.frame(SECOND - 1);
-  assert.equal(rig.opened.length, 1);                       // 歇着的 1 秒里不重开
+  assert.equal(rig.opened.length, 1);                       // 暂停的 1 秒内不重新打开
   rig.frame();
   assert.equal(rig.opened.length, 2);
   assert.deepEqual([rig.page().paints, rig.panel().visible, rig.views()], [[false, true], true, ['a.kb true true']]);
@@ -644,7 +644,7 @@ test('页面一开就出错(核心开不出这一页)：每块面板隔 1 秒试
   rig.session.stop();
 });
 
-test('显卡设备丢了：不算哪块面板出错，断开重连；重连后面板照常显示，布局里不记成关着', t => {
+test('显卡设备丢失时不计为任何面板出错，断开重连；重连后面板照常显示，布局里不记成关着', t => {
   const rig = shown(t);
   rig.page('a.kb').send(1);
   rig.page('a.clock').send(1);
@@ -654,7 +654,7 @@ test('显卡设备丢了：不算哪块面板出错，断开重连；重连后�
   rig.page('a.clock').send(2);
   rig.frame();
   assert.equal(rig.session.connected, false);
-  assert.deepEqual(rig.logs.slice(-2), ['error: vr: 显卡设备丢了', 'steamvr disconnected']);
+  assert.deepEqual(rig.logs.slice(-2), ['error: vr: 显卡设备已丢失', 'steamvr disconnected']);
   assert.equal(rig.logs.some(l => l.startsWith('warn: panel')), false);
   assert.deepEqual([rig.views(), rig.panels.panels.map(p => p.error)], [['a.kb true false', 'a.clock true false'], [undefined, undefined]]);
   rig.wait(PROBE);
@@ -693,7 +693,7 @@ test('重新连上时出错停用的面板重试', t => {
   rig.session.stop();
 });
 
-test('页面没了(被别的显示方接走)：这块面板算关着，悬浮窗口隐藏后销毁，不记错；不自己重开', t => {
+test('页面被其他显示方接管后，该面板视为已关闭，悬浮窗口隐藏后销毁，不记错；不自己重开', t => {
   const rig = shown(t, { list: [KB] });
   const first = rig.page();
   first.report('gone', 'taken over');
@@ -726,7 +726,7 @@ test('同时显示的上限：打开着的多过上限时只显示目录里靠�
 // 布局里一块面板的记录：打开着、常显(连上就显示，不用按总开关键)
 const record = (patch: Partial<PanelRecord>): PanelRecord => ({ open: true, pinned: true, locked: false, meters: null, anchor: 'world', glance: false, pose: null, ...patch });
 const layoutOf = (panels: Record<string, PanelRecord>): Layout => readLayout({ locked: false, panels });
-// 一帧里对 Vr 和 Gpu 的调用，不算每帧都有的那几样
+// 一帧里对 Vr 和 Gpu 的调用，不含每帧固定的调用
 const EVERY_FRAME = ['events', 'poses', 'roleIndex', 'activate', 'button'];
 const framed = (rig: Rig): string[] => {
   const from = rig.calls.length;
@@ -744,7 +744,7 @@ const ON_RIGHT: Mat34 = [0, SIN40, COS40, 0.05, 0, -COS40, SIN40, 0, 1, 0, 0, 0.
 // 一块面板最近发布的状态
 const view = (rig: Rig, id: string) => rig.panels.panels.find(p => p.id === id) ?? assert.fail(`状态里没有 ${id}`);
 
-test('附着在头显上的面板(交给 SteamVR)：第一次显示按默认的相对位置放(不记进布局)，这一帧的调用次序；头动了不用说，求交照头这一刻的姿态算', t => {
+test('附着在头显上的面板(交给 SteamVR)：第一次显示按默认的相对位置放(不记进布局)，这一帧的调用次序；头部移动时无需更新 SteamVR，求交按头显当前姿态计算', t => {
   const rig = connected(t, { list: [HUD], layout: layoutOf({ 'a.hud': record({ anchor: 'head' }) }) });
   // 建悬浮窗口、设宽度、交给 SteamVR 跟着 0 号设备、显示
   assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth', 'placeOn', 'show']);
@@ -755,12 +755,12 @@ test('附着在头显上的面板(交给 SteamVR)：第一次显示按默认的�
   rig.wait(1000);
   assert.deepEqual([rig.control.layout.panels['a.hud']?.pose, rig.stored], [null, []]);   // 默认位置不进布局、不存盘
 
-  // 右手指着它的正中：落点照头的姿态接上相对变换算
+  // 右手指着它的正中：落点按头显姿态与相对变换的组合计算
   rig.aim('right', 'a.hud', 200, 100);
   rig.frame();
   assert.equal(rig.page('a.hud').events.at(-1), 'move 200,100');
   near(position(rig.dot('right').pose), [0, 1.35 + 0.002 * 0.25 / HEAD_REACH, -0.45 + 0.002 * 0.45 / HEAD_REACH], 1e-3);
-  // 头挪开：SteamVR 带着面板走，这里不用说；手没动，射线落空
+  // 头挪开：SteamVR 使面板随头显移动，此处无需调用；手柄未移动，射线未命中
   rig.setHead(at(1, 1.7, 0.5));
   rig.frame();
   assert.equal(rig.page('a.hud').events.at(-1), 'leave');
@@ -772,7 +772,7 @@ test('附着在头显上的面板(交给 SteamVR)：第一次显示按默认的�
   rig.session.stop();
 });
 
-test('附着的面板自己算位置(attach 选 js)：每帧把设备姿态接上相对变换设成绝对位置，设备没动时不说；不调相对设备的调用', t => {
+test('附着的面板自己算位置(attach 选 js)：每帧将设备姿态与相对变换组合后设为绝对位置，设备未移动时不调用；不调相对设备的调用', t => {
   const rig = connected(t, { native: false, list: [HUD], layout: layoutOf({ 'a.hud': record({ anchor: 'head', pose: at(0, -0.2, -0.6) }) }) });
   assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth', 'place', 'show']);
   const o = rig.panel('a.hud');
@@ -791,7 +791,7 @@ test('附着的面板自己算位置(attach 选 js)：每帧把设备姿态接�
   rig.session.stop();
 });
 
-test('附着在手上的面板，手柄不在(没开、姿态无效)：悬浮窗口建好但不显示，页面照常画，状态里 visible 为假；手柄回来就显示，相对变换不用再说；设备序号换了才再说', t => {
+test('附着在手上的面板，手柄不在(没开、姿态无效)：悬浮窗口建好但不显示，页面照常画，状态里 visible 为假；手柄恢复后即显示，无需重新设置相对变换；设备序号变化时才重新设置', t => {
   const rig = new Rig(t, { list: [WRIST], layout: layoutOf({ 'a.wrist': record({ anchor: 'left', locked: true }) }) });
   rig.hand('left', null);
   rig.session.start();
@@ -809,7 +809,7 @@ test('附着在手上的面板，手柄不在(没开、姿态无效)：悬浮窗
   assert.deepEqual(rig.args('placeOn').map(a => [a[0], a[1]]), [[o.handle, DEVICE.left]]);
   near(o.pose, ON_LEFT);
   assert.deepEqual([o.visible, rig.views(), rig.status.at(-1)], [true, ['a.wrist true true'], 'ok 1']);
-  // 姿态无效(矩阵还是旧的)：隐藏；回来：显示，不用再说跟谁
+  // 姿态无效(矩阵还是旧的)：隐藏；恢复后显示，无需重新指定跟随的设备
   rig.vr.losePose(DEVICE.left);
   assert.deepEqual(framed(rig), ['hide']);
   assert.deepEqual([rig.views(), rig.status.at(-1)], [['a.wrist true false'], 'ok 0']);
@@ -840,7 +840,7 @@ test('头显的姿态无效时附着在头显上的面板不显示，回来就�
   rig.session.stop();
 });
 
-test('抬手才显示：面板正面和它到眼睛的方向夹角小于 40° 才显示，大于 50° 才隐藏，中间保持原样不抖；没显示时页面照常画、新画面照常进纹理并交给 SteamVR', t => {
+test('抬手才显示：面板正面和它到眼睛的方向夹角小于 40° 才显示，大于 50° 才隐藏，介于两者之间时保持原状态，避免反复切换；没显示时页面照常画、新画面照常进纹理并交给 SteamVR', t => {
   // 面板在手柄上方 0.1 米、和手柄同朝向；手柄在眼睛前方 0.4 米、低 0.1 米，往左挪时面板的法线(+Z)和它到眼睛的方向夹角是 deg
   const rig = new Rig(t, { list: [WRIST], layout: layoutOf({ 'a.wrist': record({ anchor: 'left', glance: true, locked: true, pose: at(0, 0.1, 0) }) }) });
   const hold = (deg: number): void => rig.hand('left', at(-0.4 * Math.tan(deg * Math.PI / 180), 1.5, -0.4));
@@ -892,7 +892,7 @@ test('抬手才显示：面板正面和它到眼睛的方向夹角小于 40° �
   rig.session.stop();
 });
 
-test('抬手才显示只管附着在手上的面板：手上的面板关了它就一直显示，头显上的面板开着它也一直显示；改 glance 当帧起作用', t => {
+test('抬手才显示仅作用于附着在手上的面板：手上的面板关了它就一直显示，头显上的面板开着它也一直显示；改 glance 当帧起作用', t => {
   const rig = connected(t, {
     list: [WRIST, HUD],
     layout: layoutOf({ 'a.wrist': record({ anchor: 'left', pose: at(0, 0.1, 0) }), 'a.hud': record({ anchor: 'head', glance: true, pose: at(0, -0.2, -0.6) }) }),
@@ -933,12 +933,12 @@ test('换附着对象：留在空间里 → 头显 → 左手 → 右手 → 留
   near(o.pose, arrange(HEAD, 'front', []));
   near(relative() ?? [], arrange(HEAD, 'front', []));
   assert.deepEqual([rig.count('show', o), rig.count('hide', o), rig.count('placeOn', o)], [1, 0, 3]);
-  // 变成手上的面板时默认抬手才显示：手垂着(面板的正面离眼睛的方向 75° 上下)，当帧隐藏，不用告诉 SteamVR 跟谁
+  // 变成手上的面板时默认抬手才显示：手垂着(面板的正面离眼睛的方向 75° 上下)，当帧隐藏，无需向 SteamVR 指定跟随设备
   rig.hand('left', at(-0.2, 1, 0.3));
   void rig.remote.set(WHO, 'a.clock', { anchor: 'left' });
   assert.deepEqual(framed(rig), ['hide']);
   assert.deepEqual([view(rig, 'a.clock').glance, view(rig, 'a.clock').visible, rig.count('placeOn', o)], [true, false, 3]);
-  // 重置：回到清单的留在空间里，重新放到面前——和 SteamVR 手里那份绝对位置一样(挂到左手后没显示过、没说过跟谁)，不用再说
+  // 重置：回到清单的留在空间里，重新放到面前——与 SteamVR 持有的绝对位置一致(附着到左手后未显示、未指定跟随设备)，无需再次设置
   void rig.remote.reset(WHO, 'a.clock');
   assert.deepEqual(framed(rig), ['show']);
   near(o.pose, arrange(HEAD, 'front', []));
@@ -962,7 +962,7 @@ test('到面前、显示时的摆放只管留在空间里的面板：附着的�
   rig.tap('toggle');
   rig.frame(2);
   const hud = rig.panel('a.hud');
-  // 头显上的面板相对头显的变换，数值上正好是时钟在面板空间里出现的位置：它不是面板空间里的位置，时钟照样放在那，不用错开
+  // 头显上的面板相对头显的变换，数值上正好是时钟在面板空间里出现的位置：它不是面板空间里的位置，时钟仍放在该位置，无需错开
   near(rig.panel('a.clock').pose, arrange(HEAD, 'front', []));
   near(position(rig.panel('a.clock').pose), [0, 1.55, -0.65]);
   void rig.remote.summon(WHO);
@@ -983,7 +983,7 @@ test('没在显示的附着的面板被收起：页面这时才停画，从这�
   rig.tap('toggle');
   rig.frame(2);
   const page = rig.page('a.wrist');
-  rig.wait(120_000);                               // 手一直垂着：显示着的那一组里，页面一直画着、不关
+  rig.wait(120_000);                               // 手持续下垂：显示组中的页面持续绘制、不关闭
   assert.deepEqual([rig.panel('a.wrist').visible, page.paints, page.closed, rig.views()], [false, [false, true], false, ['a.wrist true false']]);
   rig.tap('toggle');
   assert.deepEqual([page.paints, page.closed], [[false, true, false], false]);
@@ -997,7 +997,7 @@ test('没在显示的附着的面板被收起：页面这时才停画，从这�
   rig.session.stop();
 });
 
-test('重连：附着的面板在新的连接里重新建、重新告诉 SteamVR 跟谁；抬手才显示的结果不留到下一次连接；断开时状态里没有藏着的面板', t => {
+test('重连：附着的面板在新的连接里重新建、重新向 SteamVR 指定跟随设备；抬手才显示的结果不留到下一次连接；断开时状态中不含隐藏的面板', t => {
   const rig = new Rig(t, { list: [WRIST], layout: layoutOf({ 'a.wrist': record({ anchor: 'left', glance: true, locked: true, pose: at(0, 0.1, 0) }) }) });
   const hold = (deg: number): void => rig.hand('left', at(-0.4 * Math.tan(deg * Math.PI / 180), 1.5, -0.4));
   hold(30);
@@ -1010,7 +1010,7 @@ test('重连：附着的面板在新的连接里重新建、重新告诉 SteamVR
   rig.frame();
   assert.deepEqual([rig.session.connected, rig.page('a.wrist').painting, rig.views()], [false, false, ['a.wrist true false']]);
   rig.wait(PROBE);
-  rig.frame(2);                                    // 常显的面板连上就重建；手还在 45°：没有上一次的结果可照，不显示
+  rig.frame(2);                                    // 常显的面板连上就重建；手还在 45°：没有上一次的判断结果可沿用，不显示
   const o = rig.panel('a.wrist');
   assert.deepEqual([rig.vrs.length, o.destroyed, o.visible, rig.count('placeOn', o), rig.views(), rig.page('a.wrist').painting], [2, false, false, 0, ['a.wrist true false'], true]);
   hold(30);
@@ -1019,7 +1019,7 @@ test('重连：附着的面板在新的连接里重新建、重新告诉 SteamVR
   rig.session.stop();
 });
 
-test('附着的面板隐藏没成功：下一帧接着试，这期间不算显示着', t => {
+test('附着的面板隐藏失败时下一帧重试，其间不视为显示中', t => {
   const rig = connected(t, { list: [HUD], layout: layoutOf({ 'a.hud': record({ anchor: 'head' }) }) });
   rig.frame();
   const o = rig.panel('a.hud');
@@ -1038,7 +1038,7 @@ test('布局里只换了附着对象、位置还是同一份：悬浮窗口照�
   rig.frame();
   const o = rig.panel('a.hud');
   assert.deepEqual([o.device, o.pose], [0, at(0, -0.2, -0.6)]);
-  // 记录里的位置原样留着，只把附着对象换成留在空间里：那份矩阵当成面板空间里的姿态
+  // 记录中的位置保持不变，仅将附着对象设为留在空间里：该矩阵作为面板空间中的姿态
   rig.control.change(layout => {
     const kept = layout.panels['a.hud'] ?? assert.fail('没有记录');
     return { ...layout, panels: { ...layout.panels, 'a.hud': { ...kept, anchor: 'world' } } };
@@ -1079,7 +1079,7 @@ test('没摆过的附着的面板一直照默认位置放，布局里不记；�
   rig.session.stop();
 });
 
-test('抬手才显示的结果在设备不在、头显姿态无效的那几帧留着：回差里(45°)显示着的面板，手柄的姿态无效一帧后回来照样显示，没显示着的照样不显示；头显的姿态无效时照最近一次的结果，回来后按角度算', t => {
+test('设备缺失或头显姿态无效的帧内保留抬手才显示的判断结果：回差里(45°)显示着的面板，手柄的姿态无效一帧后回来照样显示，没显示着的照样不显示；头显的姿态无效时照最近一次的结果，回来后按角度算', t => {
   const rig = new Rig(t, { list: [WRIST], layout: layoutOf({ 'a.wrist': record({ anchor: 'left', glance: true, locked: true, pose: at(0, 0.1, 0) }) }) });
   const hold = (deg: number): void => rig.hand('left', at(-0.4 * Math.tan(deg * Math.PI / 180), 1.5, -0.4));
   const seen = (): unknown[] => [rig.panel('a.wrist').visible, view(rig, 'a.wrist').visible];
@@ -1105,7 +1105,7 @@ test('抬手才显示的结果在设备不在、头显姿态无效的那几帧�
   rig.frame();
   assert.deepEqual(seen(), [false, false]);
 
-  // 头显的姿态无效：没有眼睛的位置可算，显示着的接着显示、没显示的接着不显示
+  // 头显的姿态无效：没有眼睛的位置可算，已显示的保持显示、未显示的保持隐藏
   hold(30);
   rig.frame();
   assert.deepEqual(seen(), [true, true]);
@@ -1126,7 +1126,7 @@ test('抬手才显示的结果在设备不在、头显姿态无效的那几帧�
   rig.session.stop();
 });
 
-test('连上时头显就没有姿态：抬手才显示的面板不显示(不拿无效的头显矩阵当眼睛的位置)，头显有了姿态后按角度算', t => {
+test('连上时头显就没有姿态：抬手才显示的面板不显示(不以无效的头显矩阵作为眼睛位置)，头显有了姿态后按角度算', t => {
   const rig = new Rig(t, { list: [WRIST], layout: layoutOf({ 'a.wrist': record({ anchor: 'left', glance: true, locked: true, pose: at(0, 0.1, 0) }) }) });
   rig.prepare = vr => vr.setPose(0, null);
   // 面板在 (0, 0.4, -1)、正面朝 +Z：离面板空间的原点的方向 22° 上下

@@ -46,7 +46,7 @@ test('假 Vr：悬浮窗口的状态、姿态、事件；每次调用都记下�
   vr.setWidth(h, 0.5);
   vr.place(h, at(1, 2, 3));
   assert.deepEqual([o.pose, o.meters, o.name], [at(1, 2, 3), 0.5, 'Name']);
-  // 键已经有了：接管那一个(先隐藏)，不另建
+  // 键已存在时接管该悬浮窗口并将其隐藏，不另行创建
   assert.equal(vr.overlay('a:b', 'Again'), h);
   assert.deepEqual([vr.adopted, vr.overlays.length, o.visible, o.name], [['a:b'], 1, false, 'Name']);
 
@@ -82,7 +82,7 @@ test('假 Vr：悬浮窗口的状态、姿态、事件；每次调用都记下�
   assert.deepEqual([vr.adopted.length, vr.overlays.length], [1, 2]);
 });
 
-test('假 Gpu：记下打开、复制、释放；重复释放、放掉以后再用都抛出', () => {
+test('假 Gpu：记下打开、复制、释放；重复释放、释放后再使用均抛出', () => {
   const gpu = new FakeGpu(7n);
   const query = gpu.createQuery();
   const texture = gpu.createTexture(4, 2);
@@ -94,14 +94,14 @@ test('假 Gpu：记下打开、复制、释放；重复释放、放掉以后再�
   assert.equal(gpu.done(query), false);
   gpu.busy = false;
 
-  gpu.release(null);                                                         // 空值不管
+  gpu.release(null);                                                         // 忽略空值
   gpu.release(source);
-  assert.throws(() => gpu.release(source), /放掉了两次/);
-  assert.throws(() => gpu.release({}), /不是这里建的对象/);
+  assert.throws(() => gpu.release(source), /被重复释放/);
+  assert.throws(() => gpu.release({}), /不是由此处创建的/);
   assert.throws(() => gpu.beginCopy(12n, source, query), /不是可用的纹理/);
   assert.throws(() => gpu.beginCopy(12n, texture, texture), /不是可用的查询/);
   gpu.closeHandle(11n);
-  assert.throws(() => gpu.beginCopy(11n, texture, query), /已经关掉/);
+  assert.throws(() => gpu.beginCopy(11n, texture, query), /已关闭/);
   assert.deepEqual(gpu.closed, [11n]);
   assert.deepEqual(gpu.live().map(o => o.kind), ['query', 'texture']);
 
@@ -109,9 +109,9 @@ test('假 Gpu：记下打开、复制、释放；重复释放、放掉以后再�
   assert.throws(() => gpu.beginCopy(12n, texture, query), /不是可用的纹理/);
   gpu.dispose();
   assert.equal(gpu.disposed, true);
-  assert.throws(() => gpu.createTexture(1, 1), /设备已经放掉/);
-  assert.throws(() => gpu.dispose(), /设备已经放掉/);
-  gpu.release(query);                                                        // 设备放掉以后还能放对象
+  assert.throws(() => gpu.createTexture(1, 1), /设备已释放/);
+  assert.throws(() => gpu.dispose(), /设备已释放/);
+  gpu.release(query);                                                        // 设备释放后仍可释放对象
   assert.deepEqual(gpu.live(), []);
   assert.deepEqual(gpu.args('closeHandle'), [[11n]]);
 });
@@ -184,7 +184,7 @@ test('帧：复制到常驻纹理，完成后每个显示帧交给 SteamVR；隔
   assert.deepEqual(logs, ['纹理 1400×700']);
   assert.equal(overlay.texture, null);
 
-  assert.deepEqual(submit(), ['done', 'release', 'setTexture']);            // 复制完成：放掉源纹理，交纹理
+  assert.deepEqual(submit(), ['done', 'release', 'setTexture']);            // 复制完成：释放源纹理，提交纹理
   assert.equal(overlay.texture, texture);
   assert.deepEqual(vr.args('setTexture'), [[overlay.handle, texture]]);
   assert.deepEqual(submit(10), ['setTexture']);
@@ -201,10 +201,10 @@ test('帧：复制到常驻纹理，完成后每个显示帧交给 SteamVR；隔
 
   assert.deepEqual(submit(), ['setTexture']);
   assert.deepEqual(submit(100), ['setTexture']);
-  assert.deepEqual(gpu.live().map(o => o.kind), ['query', 'texture']);      // 两次打开的源纹理都放掉了
+  assert.deepEqual(gpu.live().map(o => o.kind), ['query', 'texture']);      // 两次打开的源纹理均已释放
 });
 
-test('帧：GPU 没复制完时什么都不做；只留最新一帧，没用上的直接还', t => {
+test('帧：GPU 没复制完时什么都不做；仅保留最新一帧，未使用的帧立即归还', t => {
   const { gpu, page, submit } = surfaceRig(t);
   page.send(1);
   assert.deepEqual(submit(), ['release', 'createTexture', 'beginCopy']);
@@ -213,7 +213,7 @@ test('帧：GPU 没复制完时什么都不做；只留最新一帧，没用上�
   assert.deepEqual(submit(), ['done']);
   page.send(2);
   assert.deepEqual(page.released, []);
-  page.send(3);                                   // 2 还没用上就被 3 顶掉
+  page.send(3);                                   // 帧 2 未使用即被帧 3 替换
   assert.deepEqual(gpu.closed, [1002n]);
   assert.deepEqual(page.released, [2]);
   assert.deepEqual(submit(100), ['done']);
@@ -225,7 +225,7 @@ test('帧：GPU 没复制完时什么都不做；只留最新一帧，没用上�
   assert.deepEqual(page.early, []);
 });
 
-test('帧：换帧时放掉旧的一帧，纹理尺寸没变就接着用', t => {
+test('帧：换帧时释放旧帧，纹理尺寸不变时沿用原纹理', t => {
   const { gpu, page, submit } = surfaceRig(t);
   page.send(1);
   submit();
@@ -251,7 +251,7 @@ test('帧：尺寸变了就重建常驻纹理，纹理的像素跟着变', t => 
   assert.equal(old.released, true);
   assert.deepEqual([fresh.width, fresh.height, fresh.frames], [1000, 500, [1002n]]);
   assert.deepEqual(logs, ['纹理 1400×700', '纹理 1000×500']);
-  // 新纹理交给 SteamVR 之前实际宽度不变；交的时候按「纹理的宽 ÷ 清单的纹理宽」改，宽度(布局里记的那个)不变
+  // 新纹理交给 SteamVR 之前实际宽度不变；交的时候按「纹理的宽 ÷ 清单的纹理宽」改，宽度(布局中记录的值)不变
   assert.deepEqual([surface.meters, surface.span, overlay.meters], [0.8, 0.8, 0.8]);
   assert.deepEqual(submit(), ['done', 'release', 'setWidth', 'setTexture']);
   assert.equal(overlay.texture, fresh);
@@ -312,7 +312,7 @@ test('帧：复制出错时这一帧还给宿主，错误抛给调用方', t => 
   assert.deepEqual(page.released, [1, 2, 3]);
 });
 
-test('帧：换尺寸时新纹理建不出来，放掉的旧纹理不留着：不交给 SteamVR，销毁时不放第二次', t => {
+test('帧：换尺寸时新纹理建不出来，已释放的旧纹理不再保留：不提交给 SteamVR，销毁时不重复释放', t => {
   const { vr, gpu, page, surface, overlay, submit } = surfaceRig(t);
   page.send(1);
   submit();
@@ -326,14 +326,14 @@ test('帧：换尺寸时新纹理建不出来，放掉的旧纹理不留着：�
   assert.deepEqual(page.released, [1, 2]);                          // 这一帧还给宿主
   assert.deepEqual(page.early, []);
   gpu.fail('createTexture', null);
-  assert.deepEqual(submit(), []);                                   // 手里没有纹理：不交
+  assert.deepEqual(submit(), []);                                   // 未持有纹理，不提交
   assert.equal(vr.args('setTexture').length, 1);
   assert.equal(overlay.texture, old);
   assert.doesNotThrow(() => surface.dispose());
   assert.deepEqual(gpu.live(), []);
 });
 
-test('帧：换尺寸时新纹理建不出来之后再来一帧旧尺寸，重新建纹理，不拿空的目标去复制', t => {
+test('帧：换尺寸时新纹理建不出来之后再来一帧旧尺寸，重新建纹理，不以空目标执行复制', t => {
   const { gpu, page, surface, overlay, submit } = surfaceRig(t);
   page.send(1);
   submit();
@@ -343,7 +343,7 @@ test('帧：换尺寸时新纹理建不出来之后再来一帧旧尺寸，重�
   assert.throws(() => surface.submit(), /显存不够/);
   assert.deepEqual(surface.size, { width: 1400, height: 700 });    // 没有纹理：用页面报的大小
   gpu.fail('createTexture', null);
-  page.send(3);                                                     // 1400×700，和放掉的那张一样大
+  page.send(3);                                                     // 1400×700，与已释放的纹理尺寸相同
   assert.deepEqual(submit(), ['release', 'createTexture', 'beginCopy']);
   const copy = gpu.args('beginCopy').at(-1);
   assert.equal(copy?.[1], textures(gpu).at(-1));
@@ -375,7 +375,7 @@ test('画面变了才交(everyFrame 为假)：一次复制完成后交一次，�
   assert.equal(vr.args('setTexture').length, 4);
 });
 
-test('显卡的出错码：失败的 HRESULT 抛出，设备丢了的那几个抛出的是 GpuLost；成功的不抛', () => {
+test('显卡的出错码：失败的 HRESULT 抛出，表示设备丢失的错误码抛出 GpuLost；成功的不抛', () => {
   for (const ok of [0, 1]) assert.doesNotThrow(() => check(ok, 'CreateQuery'));
   // E_FAIL：有符号和无符号的写法都认
   for (const hr of [-2147467259, 0x80004005]) {
@@ -390,7 +390,7 @@ test('显卡的出错码：失败的 HRESULT 抛出，设备丢了的那几个�
   for (const hr of [0, 1, -2147467259, 0x887a0001]) assert.equal(deviceLost(hr), false);
 });
 
-test('假 Gpu：设备丢了以后建对象、复制、查进度都抛出 GpuLost；放掉对象和设备照常', () => {
+test('假 Gpu：设备丢失后创建对象、复制、查询进度均抛出 GpuLost；释放对象和设备不受影响', () => {
   const gpu = new FakeGpu();
   const query = gpu.createQuery();
   const texture = gpu.createTexture(4, 4);
@@ -437,7 +437,7 @@ test('显示、位置、宽度记在这里：变了才告诉 SteamVR；显示或
   assert.equal(surface.visible, true);
 });
 
-test('不显示时：页面交来的帧直接还，不交纹理；隐藏时手里的帧都还回去，做到一半的复制照样收掉', t => {
+test('不显示时：页面提交的帧立即归还，不提交纹理；隐藏时归还持有的全部帧，进行中的复制照常结束', t => {
   const { gpu, page, surface, overlay, submit } = surfaceRig(t, false);
   page.send(1);
   assert.deepEqual([page.released, page.early, gpu.closed], [[1], [], [1001n]]);
@@ -445,10 +445,10 @@ test('不显示时：页面交来的帧直接还，不交纹理；隐藏时手�
   surface.setShown(true);
   page.send(2);
   assert.deepEqual(submit(), ['release', 'createTexture', 'beginCopy']);   // 2 复制中
-  page.send(3);                                                            // 3 等着
+  page.send(3);                                                            // 帧 3 待处理
   surface.setShown(false);
   assert.deepEqual([page.released, page.early], [[1, 2, 3], []]);
-  assert.deepEqual(submit(), ['done', 'release']);                         // 复制收掉，纹理不交
+  assert.deepEqual(submit(), ['done', 'release']);                         // 复制结束，不提交纹理
   assert.deepEqual(submit(100), []);
   assert.equal(overlay.texture, null);
   // 再显示：纹理里那一帧完整的画面马上交出去
@@ -465,7 +465,7 @@ test('纹理的像素：还没有纹理时用页面报的，页面也没报时�
   assert.deepEqual(surface.size, { width: 0, height: 0 });
 });
 
-test('销毁时还掉手里的帧，放掉悬浮窗口、纹理、源纹理、查询', t => {
+test('销毁时归还持有的帧，释放悬浮窗口、纹理、源纹理和查询', t => {
   const { calls, vr, gpu, page, surface, overlay, submit } = surfaceRig(t);
   page.send(1);
   submit();            // 1 复制中
@@ -481,7 +481,7 @@ test('销毁时还掉手里的帧，放掉悬浮窗口、纹理、源纹理、�
   assert.deepEqual(vr.args('destroy'), [[overlay.handle]]);
 });
 
-test('销毁之后页面才交来的帧(页面还开着，只是停画)关掉句柄并还回去，不留在销毁了的悬浮窗口手里', t => {
+test('销毁之后页面才交来的帧(页面还开着，只是停画)关掉句柄并还回去，不由已销毁的悬浮窗口持有', t => {
   const { calls, gpu, page, surface, submit } = surfaceRig(t);
   page.send(1);
   submit();
@@ -491,10 +491,10 @@ test('销毁之后页面才交来的帧(页面还开着，只是停画)关掉句
   page.send(3);
   assert.deepEqual(calls.slice(from).map(c => c.name), ['closeHandle', 'closeHandle']);
   assert.deepEqual([page.released, page.early, gpu.closed], [[1, 2, 3], [], [1001n, 1002n, 1003n]]);
-  // 宿主放掉的帧号对不上手里的任何一帧：不重复关
+  // 宿主释放的帧号与持有的帧均不匹配时不重复关闭
   page.drop(2);
   assert.equal(gpu.closed.length, 3);
-  // 同一个页面交给新的悬浮窗口：帧走新的那个
+  // 同一页面关联到新悬浮窗口后，帧交给新窗口
   const next = new Surface(new FakeVr(), gpu, { key: 'test:next', name: 'Next', meters: 0.8, fullWidth: 1400, everyFrame: true }, page, () => undefined);
   next.setShown(true);
   page.send(4);
@@ -503,7 +503,7 @@ test('销毁之后页面才交来的帧(页面还开着，只是停画)关掉句
   assert.deepEqual([page.released, page.early], [[1, 2, 3, 4], []]);
 });
 
-test('销毁时 SteamVR 已经退出也照样放掉 GPU 的对象', t => {
+test('销毁时即使 SteamVR 已退出也照常释放 GPU 对象', t => {
   const { vr, gpu, page, surface, submit } = surfaceRig(t);
   page.send(1);
   submit();
@@ -514,7 +514,7 @@ test('销毁时 SteamVR 已经退出也照样放掉 GPU 的对象', t => {
   assert.deepEqual(page.released, [1]);
 });
 
-test('宿主放掉的帧关掉句柄，不用它也不还；别的帧号不管', t => {
+test('宿主释放的帧关闭句柄，不使用也不归还；忽略其他帧号', t => {
   const { gpu, page, submit } = surfaceRig(t);
   page.send(1);
   assert.deepEqual(submit(), ['release', 'createTexture', 'beginCopy']);   // 1 复制中
@@ -532,7 +532,7 @@ test('宿主放掉的帧关掉句柄，不用它也不还；别的帧号不管',
   assert.deepEqual(submit(), ['beginCopy']);
 });
 
-test('换页面时手里的帧还给前一个页面，之后收新页面的帧；换走的页面再交来的帧直接还', t => {
+test('切换页面时持有的帧归还给前一页面，之后接收新页面的帧；被替换页面再提交的帧立即归还', t => {
   const { gpu, page, surface, overlay, submit } = surfaceRig(t);
   page.send(1);
   submit();            // 1 复制中
@@ -549,7 +549,7 @@ test('换页面时手里的帧还给前一个页面，之后收新页面的帧�
   assert.equal(overlay.destroyed, false);
 });
 
-test('没有页面时不收帧，纹理的像素是 0；页面后到就收它的帧，页面没了纹理里的画面留着', t => {
+test('没有页面时不收帧，纹理的像素是 0；页面稍后关联时开始接收其帧，页面移除后纹理中的画面保留', t => {
   const clock = fakeClock(t);
   const vr = new FakeVr();
   const gpu = new FakeGpu();
@@ -566,7 +566,7 @@ test('没有页面时不收帧，纹理的像素是 0；页面后到就收它的
   clock.now += 10;
   surface.submit();
   assert.equal(vr.args('setTexture').length, 1);
-  // 页面没了：纹理里的画面留着，像素照旧，手里的帧还回去
+  // 页面移除后纹理中的画面保留、像素不变，持有的帧归还
   surface.attach(null);
   assert.deepEqual(page.released, [1]);
   assert.deepEqual(surface.size, { width: 1000, height: 500 });
@@ -576,7 +576,7 @@ test('没有页面时不收帧，纹理的像素是 0；页面后到就收它的
 
 // ---------- 跟着设备、待命 ----------
 
-test('假 Vr：跟着设备的悬浮窗口记着设备序号和相对变换；面板空间里的姿态按那个设备这一刻的姿态算，设备的姿态无效时没有', () => {
+test('假 Vr：跟着设备的悬浮窗口记着设备序号和相对变换；面板空间中的姿态按该设备当前的姿态计算，设备的姿态无效时没有', () => {
   const vr = new FakeVr();
   const h = vr.overlay('a:b', 'Name');
   const o = vr.find('a:b');
@@ -603,13 +603,13 @@ test('跟着设备(交给 SteamVR)：设备或相对变换变了才告诉 SteamV
   const relative = at(0, 0.1, 0);
   surface.setRiding(1, relative, at(-0.2, 1.3, -0.3), true);
   assert.deepEqual([names(), surface.pose, overlay.device, overlay.pose], [['placeOn'], at(-0.2, 1.3, -0.3), 1, relative]);
-  surface.setRiding(1, at(0, 0.1, 0), at(0.5, 1.4, -0.2), true);      // 设备动了、相对变换没变(数值一样的另一份)：不用说
+  surface.setRiding(1, at(0, 0.1, 0), at(0.5, 1.4, -0.2), true);      // 设备移动而相对变换未变(数值相同的副本)时无需调用
   assert.deepEqual([names(), surface.pose], [['placeOn'], at(0.5, 1.4, -0.2)]);
   surface.setRiding(1, at(0, 0.2, 0), at(0.5, 1.5, -0.2), true);      // 相对变换变了
   surface.setRiding(2, at(0, 0.2, 0), at(0.5, 1.5, -0.2), true);      // 换了设备
   assert.deepEqual(names(), ['placeOn', 'placeOn', 'placeOn']);
   assert.deepEqual(vr.args('placeOn').slice(1), [[overlay.handle, 1, at(0, 0.2, 0)], [overlay.handle, 2, at(0, 0.2, 0)]]);
-  // 放回面板空间里：就算和记着的姿态一样也要说(SteamVR 那边还跟着设备)
+  // 放回面板空间里：即使与记录的姿态相同也需调用(SteamVR 侧仍在跟随设备)
   surface.setPose(at(0.5, 1.5, -0.2));
   surface.setPose(at(0.5, 1.5, -0.2));
   assert.deepEqual([names().slice(3), overlay.device, overlay.pose], [['place'], null, at(0.5, 1.5, -0.2)]);
@@ -618,7 +618,7 @@ test('跟着设备(交给 SteamVR)：设备或相对变换变了才告诉 SteamV
   assert.deepEqual([names().slice(4), overlay.device], [['placeOn'], 2]);
 });
 
-test('跟着设备(自己算)：每次把算出的姿态设成绝对位置，姿态没变时不说；不调相对设备的那个调用', t => {
+test('跟着设备(自己算)：每次把算出的姿态设成绝对位置，姿态未变时不调用；不调用相对设备的接口', t => {
   const { calls, vr, surface, overlay } = surfaceRig(t, false);
   const from = calls.length;
   surface.setRiding(1, at(0, 0.1, 0), at(-0.2, 1.3, -0.3), false);
@@ -630,14 +630,14 @@ test('跟着设备(自己算)：每次把算出的姿态设成绝对位置，姿
   assert.deepEqual([surface.pose, overlay.device], [at(0.5, 1.4, -0.2), null]);
 });
 
-test('待命：不显示也收帧、复制，画面变了才交纹理；显示出来时纹理里已经是最新的画面；不待命也没显示时手里的帧还回去', t => {
+test('待命：不显示也接收并复制帧，画面变化时才提交纹理；显示时纹理中已是最新画面；既不待命也不显示时归还持有的帧', t => {
   const { gpu, page, surface, overlay, submit } = surfaceRig(t, false);
   surface.setStandby(true);
   assert.equal(surface.standby, true);
   page.send(1);
   assert.deepEqual(page.released, []);
   assert.deepEqual(submit(), ['release', 'createTexture', 'beginCopy']);
-  assert.deepEqual(submit(), ['done', 'release', 'setTexture']);             // 隐藏着也交：SteamVR 手里的画面跟上
+  assert.deepEqual(submit(), ['done', 'release', 'setTexture']);             // 隐藏时也提交，使 SteamVR 持有的画面保持最新
   assert.deepEqual([overlay.visible, overlay.texture], [false, textures(gpu)[0]]);
   assert.deepEqual([submit(), submit()], [[], []]);                          // 画面没变：隐藏着不每帧都交
   assert.deepEqual(submit(30), ['beginCopy']);
@@ -645,14 +645,14 @@ test('待命：不显示也收帧、复制，画面变了才交纹理；显示�
   assert.deepEqual(page.released, [1]);
   surface.setShown(true);
   assert.deepEqual([submit(), submit()], [['setTexture'], ['setTexture']]);  // 显示着：每个显示帧都交
-  // 隐藏回待命：手里的帧留着接着用
+  // 隐藏并回到待命时保留持有的帧继续使用
   page.send(2);
   surface.setShown(false);
   assert.deepEqual(page.released, [1]);
   assert.deepEqual(submit(), ['beginCopy']);
   assert.deepEqual(submit(), ['done', 'release', 'setTexture']);
   assert.deepEqual(textures(gpu)[0]?.frames, [1001n, 1001n, 1002n]);
-  // 不待命了：手里的帧还回去，之后交来的直接还
+  // 退出待命后归还持有的帧，之后提交的帧立即归还
   surface.setStandby(false);
   assert.deepEqual([surface.standby, page.released, page.early], [false, [1, 2], []]);
   page.send(3);

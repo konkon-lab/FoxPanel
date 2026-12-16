@@ -1,5 +1,5 @@
 // 不碰原生库的 Vr 和 Gpu：每一次调用都记下来，悬浮窗口、纹理的状态放在内存里；
-// 头和手的姿态、按键、求交结果、哪个方法出错由外面给。
+// 头和手的姿态、按键、求交结果以及哪个方法出错由外部设定。
 
 import { GpuLost } from '../../_shared/d3d/com.ts';
 import type { Button, Handle, Pose } from '../../_shared/openvr/base.ts';
@@ -35,7 +35,7 @@ class Recorder<T> {
     return this.calls.filter(c => c.on === this.on && c.name === name).map(c => c.args);
   }
 
-  // 记一次调用；这个方法设了出错就抛出
+  // 记录一次调用；若该方法已设定为出错则抛出异常
   protected note(name: keyof T & string, ...args: unknown[]): void {
     this.calls.push({ on: this.on, name, args });
     const message = this.failures.get(name);
@@ -55,7 +55,7 @@ export interface FakeOverlay {
   visible: boolean;
   meters: number;       // 宽度(米)
   sort: number;         // 排序
-  pose: Mat34;          // 最近一次放它时给的矩阵：面板空间里的姿态，跟着设备时是相对那个设备的变换
+  pose: Mat34;          // 最近一次放置时传入的矩阵：面板空间中的姿态，附着于设备时为相对该设备的变换
   device: number | null;   // 跟着哪个设备(设备序号)；null = 位置是面板空间里的
   image: { width: number; height: number; rgba: Uint8Array } | null;   // 贴的图像，没贴过是 null
   texture: unknown;     // 贴的纹理，没贴过是 null
@@ -68,14 +68,14 @@ export class FakeVr extends Recorder<Vr> implements Vr {
   manifestError = 0;        // setManifest 的返回值
   imageError = 0;           // setPixels 的返回值
   priority = 0;             // 最近一次 activate 给的优先级
-  closed = false;           // shutdown 调过
+  closed = false;           // 已调用 shutdown
   // intersect 的结果：悬浮窗口、射线的起点和方向 → 落点
   hit: (overlay: FakeOverlay, source: readonly number[], dir: readonly number[]) => Hit | null = () => null;
   // 键在这里面的悬浮窗口，显示和隐藏都不成功
   readonly stuck = new Set<string>();
-  // 被别的程序占着的键：建这些键的悬浮窗口时抛出
+  // 已被其他程序占用的键：以这些键创建悬浮窗口时抛出异常
   readonly taken = new Set<string>();
-  // 接管过的键(建的时候键被这里建的、没销毁成的悬浮窗口占着)，按次序
+  // 接管过的键(创建时该键已被此处创建且未成功销毁的悬浮窗口占用)，按顺序
   readonly adopted: string[] = [];
   // 建过的全部悬浮窗口(含已销毁的)，按次序
   readonly overlays: FakeOverlay[] = [];
@@ -98,7 +98,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     super('vr', calls);
   }
 
-  // ---------- 外面给的输入 ----------
+  // ---------- 外部设定的输入 ----------
 
   // 设备的姿态；null = 姿态无效。0 号是头显
   setPose(index: number, mat: Mat34 | null): void {
@@ -107,7 +107,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     else this.devices.delete(index);
   }
 
-  // 设备的姿态变成无效，矩阵留着最近设的那份(SteamVR 丢失追踪时给的就是旧矩阵)
+  // 设备姿态变为无效，矩阵保留最近一次设定的值(SteamVR 丢失追踪时返回的即为旧矩阵)
   losePose(index: number): void {
     this.stale.add(index);
   }
@@ -134,7 +134,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     this.wanted.set(`${action} ${source}`, down);
   }
 
-  // 放一个事件，下一次 events 取走
+  // 加入一个事件，由下一次 events 调用取出
   emit(type: number): void {
     this.queue.push(type);
   }
@@ -144,14 +144,14 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     return this.overlays.findLast(o => o.key === key);
   }
 
-  // 悬浮窗口这一刻在面板空间里的姿态：跟着设备的按那个设备这一刻的姿态算，设备的姿态无效时为 null
+  // 悬浮窗口当前在面板空间中的姿态：附着于设备的按该设备当前姿态计算，设备姿态无效时为 null
   where(o: FakeOverlay): Mat34 | null {
     if (o.device === null) return o.pose;
     const mat = this.stale.has(o.device) ? undefined : this.devices.get(o.device);
     return mat ? mul(mat, o.pose) : null;
   }
 
-  // handle(kind, name) 发过的句柄；没发过时为 undefined
+  // handle(kind, name) 已分配的句柄；未分配时为 undefined
   id(kind: 'set' | 'action' | 'source', name: string): Handle | undefined {
     return this.ids.get(`${kind} ${name}`);
   }
@@ -340,17 +340,17 @@ export type FakeGpuObject =
 export class FakeGpu extends Recorder<Gpu> implements Gpu {
   readonly luid: bigint;                    // 建在哪块显卡上
   busy = false;                             // 为真时提交了的复制一直没完成
-  lost = false;                             // 为真时设备丢了：建对象、复制、查进度都抛出 GpuLost
+  lost = false;                             // 为真时表示设备丢失：创建对象、复制、查询进度均抛出 GpuLost
   disposed = false;
-  readonly objects: FakeGpuObject[] = [];   // 建过的全部对象(含已放掉的)，按次序
-  readonly closed: bigint[] = [];           // 关掉的共享纹理句柄，按次序
+  readonly objects: FakeGpuObject[] = [];   // 创建过的全部对象(含已释放的)，按顺序
+  readonly closed: bigint[] = [];           // 已关闭的共享纹理句柄，按顺序
 
   constructor(luid = 0n, calls: Call[] = []) {
     super('gpu', calls);
     this.luid = luid;
   }
 
-  // 还没放掉的对象
+  // 尚未释放的对象
   live(): FakeGpuObject[] {
     return this.objects.filter(o => !o.released);
   }
@@ -370,7 +370,7 @@ export class FakeGpu extends Recorder<Gpu> implements Gpu {
   beginCopy(handle: bigint, dst: unknown, query: unknown): unknown {
     this.note('beginCopy', handle, dst, query);
     this.working();
-    if (this.closed.includes(handle)) throw new Error(`共享纹理句柄 ${handle} 已经关掉`);
+    if (this.closed.includes(handle)) throw new Error(`共享纹理句柄 ${handle} 已关闭`);
     const texture = this.own(dst);
     if (texture?.kind !== 'texture' || texture.released) throw new Error('复制的目标不是可用的纹理');
     const q = this.own(query);
@@ -389,8 +389,8 @@ export class FakeGpu extends Recorder<Gpu> implements Gpu {
     this.note('release', obj);
     if (obj === null || obj === undefined) return;
     const o = this.own(obj);
-    if (!o) throw new Error('放掉的不是这里建的对象');
-    if (o.released) throw new Error(`${o.kind} ${o.id} 放掉了两次`);
+    if (!o) throw new Error('释放的对象不是由此处创建的');
+    if (o.released) throw new Error(`${o.kind} ${o.id} 被重复释放`);
     o.released = true;
   }
 
@@ -415,14 +415,14 @@ export class FakeGpu extends Recorder<Gpu> implements Gpu {
     return this.objects.find(o => o === obj);
   }
 
-  // 设备放掉以后再用就抛出
+  // 设备释放后再次使用时抛出异常
   private alive(): void {
-    if (this.disposed) throw new Error('设备已经放掉');
+    if (this.disposed) throw new Error('设备已释放');
   }
 
-  // 建对象、复制、查进度：设备放掉以后抛出，设备丢了抛出 GpuLost
+  // 创建对象、复制、查询进度：设备释放后抛出异常，设备丢失时抛出 GpuLost
   private working(): void {
     this.alive();
-    if (this.lost) throw new GpuLost('显卡设备丢了');
+    if (this.lost) throw new GpuLost('显卡设备已丢失');
   }
 }

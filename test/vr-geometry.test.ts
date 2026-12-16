@@ -91,7 +91,7 @@ test('射线求交·背面：从背面打到也给出落点，标成不是正面
   const back = hitOf(wide([0.2002, 1.07, -2], [0, 0, 1]));
   assert.deepEqual([back.x, back.y, back.inside, back.front], [1050, 122, true, false]);
   near([back.distance], [1]);
-  // 面板转过身(正面朝 -Z)：从 +Z 一侧打过去是背面，从 -Z 一侧是正面；页面的左右跟着面板转
+  // 面板转过身(正面朝 -Z)：从 +Z 一侧打过去是背面，从 -Z 一侧是正面；页面的左右方向随面板翻转
   const flipped = pose(ry(180), [0, 1, -1]);
   const behind = hitOf(rayQuad([0.2002, 1.07, 0], [0, 0, -1], flipped, 0.8, 1400, 490));
   // 交点在面板自己的左边 0.2002 米：x = (0.5 − 0.2002 / 0.8) × 1400 = 349.65
@@ -205,16 +205,16 @@ test('松手吸正：侧倾 8° 以内归零，离竖直 6° 以内立正；位�
   near(settlePose(turned(-70, 4, 3)), turned(-70, 0, 0));
   near(settlePose(turned(-70, -5.9, -7.9)), turned(-70, 0, 0));
   near(settlePose(turned(180, 3, 2, [-1, 0.5, 2])), turned(180, 0, 0, [-1, 0.5, 2]));
-  // 超过的给回同一份
+  // 超出范围时返回原对象
   for (const [yaw, pitch, roll] of [[40, 20, 8.1], [40, 20, -12], [-70, 6.1, 9], [10, -30, 30], [10, 30, 175]] as const) {
     const leaning = turned(yaw, pitch, roll);
     assert.equal(settlePose(leaning), leaning, `${yaw} ${pitch} ${roll}`);
   }
-  // 已经竖直、不侧倾的给回同一份
+  // 已竖直且无侧倾时返回原对象
   const upright = turned(10, 0, 0);
   assert.equal(settlePose(upright), upright);
   assert.equal(settlePose(IDENTITY), IDENTITY);
-  // 平躺着的(法线竖直)不动
+  // 水平放置(法线竖直)时保持不变
   for (const pitch of [90, -90, 88, -88]) {
     const lying = turned(25, pitch, 3);
     assert.equal(settlePose(lying), lying, String(pitch));
@@ -277,7 +277,7 @@ test('放到面前：出现位置 0.2 米内已有别的面板时沿水平圆弧
   near(at([[0.19, 1.55, -0.65]]), arc(35));
   near(at([[0.21, 1.55, -0.65]]), arc(0));
   near(at([[0, 1.55 - 0.19, -0.65]]), arc(35));
-  // 键盘在它的出现位置(前方 0.55 米、低 0.3 米)：离正前方的位置 0.27 米，不挡
+  // 键盘在它的出现位置(前方 0.55 米、低 0.3 米)：距正前方位置 0.27 米，不构成遮挡
   near(at([[0, 1.3, -0.55]]), arc(0));
 
   // 五个方向都占了：0° 处朝头错开 5 厘米；那里也占了再错开 5 厘米
@@ -302,7 +302,7 @@ test('放到面前：出现位置 0.2 米内已有别的面板时沿水平圆弧
   near(spot(arrange(HEAD, 'side', [arc(35), arc(70), arc(0), arc(105)])), arc(-35));
 });
 
-test('恢复时的摆放：不动、只拉回不在面前的、每次重排；还没摆过的都要放', () => {
+test('恢复时的摆放：不调整、仅移回不在前方的面板、每次重新排列；尚未放置的面板均需放置', () => {
   const rules = (panel: Mat34 | null, head: Mat34 = HEAD): boolean[] => [needsArrange('never', panel, head), needsArrange('away', panel, head), needsArrange('always', panel, head)];
   assert.deepEqual(rules(null), [true, true, true]);
   // 面板在眼睛正前方 0.6 米、正面朝着人
@@ -354,7 +354,7 @@ test('附着：相对附着对象的变换和面板空间里的姿态互相换�
   near(relativeTo(world, IDENTITY), world);
 });
 
-test('附着的默认位置·头显：前方 0.45 米、下方 0.25 米，正面朝向眼睛；头转了、低了跟着走', () => {
+test('附着的默认位置·头显：前方 0.45 米、下方 0.25 米，正面朝向眼睛；随头部转动和低头同步移动', () => {
   // 头显自己的坐标里：位置 (0, −0.25, −0.45)，法线 = (0, 0.25, 0.45) / |…|，X 轴 = (1, 0, 0)，Y 轴 = (0, 法线.z, −法线.y)
   const h = Math.hypot(0.25, 0.45);
   const local: Mat34 = [1, 0, 0, 0, 0, 0.45 / h, 0.25 / h, -0.25, 0, -0.25 / h, 0.45 / h, -0.45];
@@ -364,11 +364,11 @@ test('附着的默认位置·头显：前方 0.45 米、下方 0.25 米，正面
   // 头在 (1, 1.6, 2)、朝 −X：前方是 −X
   const eye: Vec3 = [1, 1.6, 2];
   faces(anchorPose(pose(ry(90), eye), anchorDefault('head')), [0.55, 1.35, 2], eye);
-  // 低头 30°：面板跟着头往下、往近处转。绕 X 转 −30° 把 (0, −0.25, −0.45) 变成 (0, −0.25·cos30° − 0.45·sin30°, 0.25·sin30° − 0.45·cos30°)
+  // 低头 30°：面板随头部向下、向近处转动。绕 X 转 −30° 把 (0, −0.25, −0.45) 变成 (0, −0.25·cos30° − 0.45·sin30°, 0.25·sin30° − 0.45·cos30°)
   const c = Math.cos(rad(30));
   const bowed = anchorPose(pose(rx(-30), [0, 1.6, 0]), anchorDefault('head'));
   faces(bowed, [0, 1.6 - 0.25 * c - 0.45 * 0.5, 0.25 * 0.5 - 0.45 * c], [0, 1.6, 0]);
-  // 歪头 20°：面板的左右跟着头歪，离眼睛的距离不变
+  // 侧倾头部 20°：面板随头部侧倾，与眼睛的距离不变
   const tilted = anchorPose(pose(rz(20), [0, 1.6, 0]), anchorDefault('head'));
   near(spot(tilted), [0.25 * Math.sin(rad(20)), 1.6 - 0.25 * Math.cos(rad(20)), -0.45]);
   near([tilted[0], tilted[4], tilted[8]], [Math.cos(rad(20)), Math.sin(rad(20)), 0]);
@@ -496,7 +496,7 @@ test('两个 Y 朝上的坐标系之间的变换：只有绕 Y 轴的转动和�
   assert.deepEqual([level[1], level[4], level[5], level[6], level[9]], [0, 0, 1, 0, 0]);
   assert.ok(isRigid(level));
   near(applyPoint(level, [0.2, 1.6, 0.3]), [1.3, 2.1, -2.2]);
-  // 转角：两个姿态之间的转动 Ry(90°)·Rx(23°)·Rz(14°)·(Rx(20°)·Rz(10°))ᵀ 里绕 Y 轴的那一份，离 90° 不到 3°，又不正好是 90°
+  // 转角：两个姿态之间的转动 Ry(90°)·Rx(23°)·Rz(14°)·(Rx(20°)·Rz(10°))ᵀ 中绕 Y 轴的分量，离 90° 不到 3°，又不正好是 90°
   const yaw = Math.atan2(level[2], level[0]) * 180 / Math.PI;
   const between = times(nod, [tilt[0], tilt[3], tilt[6], tilt[1], tilt[4], tilt[7], tilt[2], tilt[5], tilt[8]]);
   near([yaw], [Math.atan2(between[2] - between[6], between[0] + between[8]) * 180 / Math.PI]);
