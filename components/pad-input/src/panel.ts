@@ -5,6 +5,7 @@ import { shallowRef, watch, watchEffect } from 'vue';
 import type { CandidateItem, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { composing, FLOW, needed, padInput, sceneOf, t9Of, type Flow, type KbView } from './flow.ts';
+import { hostOf } from './state.ts';
 import { mountView } from './view.ts';
 
 const SLICE = 30;   // 一次续取的候选数
@@ -22,6 +23,8 @@ export default {
   apply(ctx: PageContext) {
     const { kb } = ctx;
     const hints = ctx.config['hints'] !== false;
+    // 显示方的状态：已连接手柄的种类决定面键的名称
+    const panels = ctx.relay.use('panels');
 
     ctx.effect(() => ctx.slot.mount(el => {
       const draw = mountView(el, t => ctx.i18n.text(t));
@@ -60,7 +63,7 @@ export default {
       };
 
       const stopDraw = watchEffect(() => {
-        draw(sceneOf(flow.value, view(), hints, t9Of(kb.state.packs) !== null));
+        draw(sceneOf(flow.value, view(), hints, t9Of(kb.state.packs) !== null, hostOf(panels.state).controller));
         fill();
       });
 

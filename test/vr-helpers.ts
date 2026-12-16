@@ -238,6 +238,8 @@ export class Rig {
       settings: options.settings ?? SETTINGS,
       list: () => this.list,
       connected: () => this.session.connected,
+      controller: () => this.session.controller,
+      bindings: () => this.session.openBindings(),
       report: (connected, shown) => { this.status.push(connected ? `ok ${shown}` : 'idle'); },
     }, options.layout ?? emptyLayout(true));
     this.padPanel = options.pad ?? null;

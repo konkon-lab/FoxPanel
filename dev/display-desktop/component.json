@@ -11,7 +11,7 @@
     "zh-Hans": "开发用：将每块打开的面板显示为一个普通窗口",
     "en": "For development: shows every open panel as a normal window"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

@@ -70,6 +70,7 @@ export function bindInput(t: Tables['input']) {
     digital: t.fn<[Handle, Record<string, unknown>, number, Handle], number>('GetDigitalActionData'),
     analog: t.fn<[Handle, Record<string, unknown>, number, Handle], number>('GetAnalogActionData'),
     haptic: t.fn<[Handle, number, number, number, number, Handle], number>('TriggerHapticVibrationAction'),
+    bindings: t.fn<[string, Handle, Handle, boolean], number>('OpenBindingUI'),
   };
 }
 

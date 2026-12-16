@@ -11,7 +11,8 @@ export type PanelsCommand =
   | { kind: 'summon'; id: string | null }   // null = 全部显示着的
   | { kind: 'reset'; id: string }
   | { kind: 'set'; id: string; patch: PanelPatch }
-  | { kind: 'lockAll'; on: boolean };
+  | { kind: 'lockAll'; on: boolean }
+  | { kind: 'bindings' };
 
 // 面板可修改项中可识别的部分；值无效或无法识别的键均忽略
 export function readPatch(raw: unknown): PanelPatch {
@@ -46,12 +47,15 @@ export function parseCall(method: keyof PanelsCalls, args: readonly unknown[]): 
     }
     case 'lockAll':
       return typeof first === 'boolean' ? { kind: 'lockAll', on: first } : null;
+    case 'bindings':
+      return { kind: 'bindings' };
   }
 }
 
-// 命令作用到布局上：返回新的布局，无变化时返回原对象
+// 命令作用到布局上：返回新的布局，无变化时返回原对象(打开绑定界面不影响布局)
 export function applyCommand(layout: Layout, list: readonly PanelInfo[], settings: DisplaySettings, command: PanelsCommand): Layout {
   switch (command.kind) {
+    case 'bindings': return layout;
     case 'open': return setOpen(layout, settings, command.id, command.on);
     case 'toggleAll': return toggleAll(layout);
     case 'summon': return command.id === null ? summon(layout, settings) : summon(layout, settings, command.id);
@@ -67,5 +71,7 @@ export function serveCalls(run: (command: PanelsCommand, caller: Caller) => void
     const command = parseCall(method, args);
     if (command) run(command, caller);
   };
-  return { open: on('open'), toggleAll: on('toggleAll'), summon: on('summon'), reset: on('reset'), set: on('set'), lockAll: on('lockAll') };
+  return {
+    open: on('open'), toggleAll: on('toggleAll'), summon: on('summon'), reset: on('reset'), set: on('set'), lockAll: on('lockAll'), bindings: on('bindings'),
+  };
 }

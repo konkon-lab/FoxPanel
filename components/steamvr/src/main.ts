@@ -114,6 +114,8 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       settings: readSettings(ctx.config),
       list: () => plainPanels(ctx.panels.list),
       connected: () => live.connected,
+      controller: () => live.controller,
+      bindings: () => live.openBindings(),
       report,
     }, layout);
     const everyFrame = readEveryFrame(ctx.config);

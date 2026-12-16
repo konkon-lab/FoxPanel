@@ -341,6 +341,11 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     return this.menu;
   }
 
+  openBindings(key: string, set: Handle): number {
+    this.note('openBindings', key, set);
+    return 0;
+  }
+
   tip(index: number, source: Handle): Tip {
     this.note('tip', index, source);
     const model = this.models.get(index) ?? FAKE_MODEL;

@@ -185,7 +185,11 @@ export interface PanelsState {
   limit: number;                   // 同时显示的上限(块)；打开着的面板多过它时快捷位指向的面板优先占用名额，其余的只显示目录里靠前的
   options: DisplayOptions;
   panels: PanelView[];             // 面板目录里的每一块，按组件顺序
+  controller: ControllerKind | null;   // 已连接手柄的种类；未连接、没有手柄或显示方不区分种类时为 null
 }
+
+// 手柄的种类：touch = Meta(Oculus) Touch，index = Valve Index，vive = HTC Vive，other = 其他
+export type ControllerKind = 'touch' | 'index' | 'vive' | 'other';
 
 // 一块面板能改的项
 export type PanelPatch = Partial<Pick<PanelView, 'pinned' | 'locked' | 'meters' | 'anchor' | 'glance'>>;
@@ -212,6 +216,7 @@ export interface PanelsCalls {
   // (不小于 minMeters)——同一次调用中指定的 glance、locked、meters 按指定值生效
   set(id: string, patch: PanelPatch): void;
   lockAll(on: boolean): void;      // 全局锁
+  bindings(): void;                // 在桌面上打开显示方的手柄按键绑定界面；未连接或显示方没有该界面时不执行任何操作
 }
 
 // ---------- 页面组件 ----------

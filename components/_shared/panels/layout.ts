@@ -5,7 +5,7 @@
 // 显示方重新连接时清除原因并重试。
 // 显示方把布局、面板目录和设置合成远程服务 panels 的状态(PanelsState)发布出去，将 storedOf 返回的数据保存到组件数据。
 
-import type { DisplayOptions, PanelAnchor, PanelInfo, PanelPatch, PanelsState, PanelView, Text } from '@konkon-lab/foxpanel-sdk';
+import type { ControllerKind, DisplayOptions, PanelAnchor, PanelInfo, PanelPatch, PanelsState, PanelView, Text } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../util.ts';
 
 export const DISPLAY_LIMIT = 8;        // 同时显示的面板数上限的默认值(块)
@@ -408,6 +408,7 @@ export interface DisplayStatus {
   display: Text;
   connected: boolean;
   hidden?: readonly string[];   // 这些面板 id 这一刻没在显示：附着的设备不在，或抬手才显示的没朝向眼睛
+  controller?: ControllerKind | null;   // 已连接手柄的种类；未指定时为 null
 }
 
 // 布局加面板目录加设置 → 远程服务 panels 的状态，按目录的顺序一块一项。
@@ -429,6 +430,6 @@ export function viewOf(layout: Layout, list: readonly PanelInfo[], settings: Dis
   });
   return {
     display: status.display, connected: status.connected, stowed: layout.stash.length > 0,
-    locked: layout.locked, limit: settings.limit, options: settings.options, panels,
+    locked: layout.locked, limit: settings.limit, options: settings.options, panels, controller: status.controller ?? null,
   };
 }

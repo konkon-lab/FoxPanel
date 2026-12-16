@@ -47,6 +47,7 @@ export const PROTOS = {
     GetDigitalActionData: 'int __stdcall vrDigital(uint64 action, _Out_ InputDigitalActionData_t *d, uint32 size, uint64 device)',
     GetAnalogActionData: 'int __stdcall vrAnalog(uint64 action, _Out_ InputAnalogActionData_t *d, uint32 size, uint64 device)',
     TriggerHapticVibrationAction: 'int __stdcall vrHaptic(uint64 action, float start, float duration, float frequency, float amplitude, uint64 device)',
+    OpenBindingUI: 'int __stdcall vrOpenBindings(const char *key, uint64 set, uint64 device, bool desktop)',
   },
   IVRApplications: {
     AddApplicationManifest: 'int __stdcall vrAddManifest(const char *path, bool temp)',

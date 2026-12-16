@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ImePack, KeyboardAction, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
-import { FLOW, padInput, platesOf, sceneOf, t9Of, wheelOf, type Flow, type KbView } from '../components/pad-input/src/flow.ts';
+import { FLOW, keyRows, padInput, platesOf, sceneOf, t9Of, wheelOf, type Flow, type KbView } from '../components/pad-input/src/flow.ts';
+import { hostOf, NO_HOST, readHost } from '../components/pad-input/src/state.ts';
 import type { WheelSlot } from '../components/pad-input/src/view.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 
@@ -73,6 +74,19 @@ test('按键：按下的行高亮，松开后恢复；数字页的按键牌显�
   assert.deepEqual(platesOf({ ...FLOW, digits: true }).map(side => side.map(r => r.text)), [['4', '2', '3', '5'], ['6', '8', '9', '7']]);
 });
 
+test('按键：Index 手柄双手的面键均为 B、A；对照表与按键牌使用同一份数据', () => {
+  assert.deepEqual(keyRows('left', 'index').map(r => r.label), ['trigger', 'B', 'A', 'grip']);
+  assert.deepEqual(keyRows('left', 'touch').map(r => r.label), ['trigger', 'Y', 'X', 'grip']);
+  assert.deepEqual(keyRows('right', null).map(r => `${r.label} ${r.text} ${r.digit}`), ['trigger MNO 6', 'B TUV 8', 'A WXYZ 9', 'grip PQRS 7']);
+  assert.deepEqual(platesOf(FLOW, 'index')[0].map(r => r.key), ['trigger', 'B', 'A', 'grip']);
+});
+
+test('显示方的状态：panels 的状态收窄为是否已连接和手柄的种类；无法识别的种类为 null，没有状态时视为未连接', () => {
+  assert.deepEqual(hostOf({ connected: true, controller: 'vive', panels: [] }), { connected: true, controller: 'vive' });
+  assert.deepEqual([hostOf(null), hostOf({ connected: 1, controller: 'gamepad' })], [NO_HOST, NO_HOST]);
+  assert.deepEqual([readHost({ connected: false, controller: 'index' }), readHost({ controller: 'index' }), readHost('x')], [{ connected: false, controller: 'index' }, null, null]);
+});
+
 test('右摇杆：推向一格时仅选中(输入栏预览)，回中时确认；保持推动时可切换到其他格；推向空格子时忽略', () => {
   const kb = typing(WORDS);
   const pushed = run(kb, [tilt(1)]);
@@ -123,8 +137,8 @@ test('九宫格拼音：按 rime 方案 t9_pinyin 查找，未启用时为 null'
 test('清单：手柄输入面板切分为输入栏(跟随头显)、左手按键牌、右手按键牌和轮盘(均跟随右手)四块，各块的范围与画面中的位置一致；安装后默认停用', () => {
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'pad-input', 'component.json'), 'utf8')));
   if (!r.ok) assert.fail(r.errors.join('；'));
-  const { panel, enabled, requires } = r.manifest;
-  assert.deepEqual([enabled, requires, panel?.width, panel?.height, panel?.focusable], [false, ['keyboard'], 600, 340, false]);
+  const { panel, enabled, requires, uses, main, window } = r.manifest;
+  assert.deepEqual([enabled, requires, uses, main, window, panel?.width, panel?.height, panel?.focusable], [false, ['keyboard'], ['panels'], 'main.js', 'window.js', 600, 340, false]);
   assert.deepEqual(panel?.pieces.map(p => [p.anchor, p.rect]), [
     ['head', [0, 280, 416, 60]], ['left', [0, 0, 160, 230]], ['right', [160, 0, 160, 230]], ['right', [320, 0, 280, 280]],
   ]);

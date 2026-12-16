@@ -240,6 +240,8 @@ export class OpenVR extends OpenVrBase implements Vr {
 
   dashboard(): boolean { return this.ov.dashboard(); }
 
+  openBindings(key: string, set: Handle): number { return this.inp.bindings(key, set, 0, true); }
+
   // 设备的模型名和模型里 "tip" 组件相对手柄的变换；读不到模型名时不取组件
   tip(index: number, source: Handle): Tip {
     const model = this.renderModelName(index);

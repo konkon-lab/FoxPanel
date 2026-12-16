@@ -21,6 +21,8 @@ test('探测 SteamVR：一直连不上时同一个错误只记一次，状态不
     settings: DEFAULT_SETTINGS,
     list: () => [],
     connected: () => false,
+    controller: () => null,
+    bindings: () => undefined,
     report: () => undefined,
   }, emptyLayout(true));
   const stage = new Stage({ board, open: () => { throw new Error('连不上时不该开页面'); }, log: () => undefined, everyFrame: true, native: true });

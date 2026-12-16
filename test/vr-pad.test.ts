@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { PadInput } from '@konkon-lab/foxpanel-sdk';
 import { position } from '../components/_shared/openvr/mat.ts';
 import { piecePose } from '../components/steamvr/src/geometry.ts';
-import { PAD_OFF, padNote, padProgress, padStep, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadKey, type PadState, type Side } from '../components/steamvr/src/pad.ts';
+import { controllerKind, PAD_OFF, padNote, padProgress, padStep, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadKey, type PadState, type Side } from '../components/steamvr/src/pad.ts';
 import { pieceKey, RING_KEY } from '../components/steamvr/src/pad-view.ts';
 import { ringImage } from '../components/steamvr/src/ring.ts';
 import { BLOCK, connected, DOT, HEAD, info, KB, LEFT, RIGHT, settingsWith, shown, SOURCE, type Rig } from './vr-helpers.ts';
@@ -125,6 +125,12 @@ test('进度圆环：自正上方起顺时针填充，已完成的部分为蓝�
   assert.deepEqual([left.slice(0, 3), left[3]], [[20, 24, 30], 178]);
   assert.deepEqual([pixel(half, 48, 48)[3], pixel(half, 0, 0)[3]], [0, 0]);
   assert.deepEqual(pixel(ringImage(0, size), 51, 8).slice(0, 3), [20, 24, 30]);
+});
+
+test('手柄的种类：按 SteamVR 提供的模型名分为 Touch、Index、Vive 和其他', () => {
+  const kinds = ['oculus_quest2_controller_left', 'meta_quest_3_controller_right', 'valve_controller_knu_1_0_left', '{indexcontroller}valve_controller_knu_1_0_right',
+    'vr_controller_vive_1_5', 'windows_mixed_reality_controller_left', ''].map(controllerKind);
+  assert.deepEqual(kinds, ['touch', 'touch', 'index', 'index', 'vive', 'other', 'other']);
 });
 
 // ---------- 会话中的手柄输入 ----------
@@ -311,6 +317,27 @@ test('显示：长按左摇杆时左手旁显示进度圆环并按格重绘；�
   assert.equal(ring.visible, false);
   enter(rig);
   assert.deepEqual([ring.visible, notes(rig)], [false, ['pad: on']]);
+  rig.session.stop();
+});
+
+test('远程服务 panels：状态包含已连接手柄的种类(获取模型名后提供，断开后为 null)；bindings 在桌面上打开绑定界面，初始显示手柄输入的动作集', t => {
+  const rig = connected(t, { list: [KB], pad: PAD });
+  assert.equal(rig.panels.controller, null);   // 已连接，尚未获取模型名
+  rig.vr.setModel(1, 'valve_controller_knu_1_0_left');
+  rig.frame(2);
+  assert.equal(rig.panels.controller, 'index');
+  rig.remote.bindings({ component: 'a.list', where: 'process' });
+  assert.deepEqual(rig.args('openBindings'), [['yanuo.foxpanel', rig.vr.id('set', '/actions/pad')]]);
+  rig.session.stop();
+  assert.equal(rig.panels.controller, null);
+  rig.remote.bindings({ component: 'a.list', where: 'process' });
+  assert.equal(rig.calls.filter(c => c.name === 'openBindings').length, 1);
+});
+
+test('远程服务 panels：没有手柄输入面板时 bindings 同样显示手柄输入的动作集', t => {
+  const rig = connected(t);
+  rig.remote.bindings({ component: 'a.list', where: 'process' });
+  assert.deepEqual(rig.args('openBindings'), [['yanuo.foxpanel', rig.vr.id('set', '/actions/pad')]]);
   rig.session.stop();
 });
 

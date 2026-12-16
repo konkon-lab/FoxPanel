@@ -1,6 +1,7 @@
 // 手柄输入：长按左摇杆进入，期间两只手柄的按键仅由此处处理，按下左摇杆退出。
 // 每帧根据本帧的按键和上一帧保存的状态，计算新的状态和发生的事件(进入、退出、按键、右摇杆的方向)。均为纯函数。
 
+import type { ControllerKind } from '@konkon-lab/foxpanel-sdk';
 import type { Axis } from './api.ts';
 
 const HOLD_SECONDS = 0.4;     // 进入所需的左摇杆按住时长(秒)
@@ -80,6 +81,15 @@ export function padStep(state: PadState, frame: PadFrame, dt: number): { state: 
   const slot = centred ? tiltSlot(state.slot, frame.tilt) : null;
   if (slot !== state.slot) events.push({ kind: 'tilt', slot });
   return { state: { on: true, keys, slot, centred }, events };
+}
+
+// 手柄的种类：依据 SteamVR 提供的手柄模型名判断(如 oculus_quest2_controller_left、valve_controller_knu_1_0_left、vr_controller_vive_1_5)
+export function controllerKind(model: string): ControllerKind {
+  const m = model.toLowerCase();
+  if (m.includes('knu') || m.includes('index')) return 'index';
+  if (m.includes('vr_controller_vive') || m.includes('vive_controller')) return 'vive';
+  if (m.includes('oculus') || m.includes('meta') || m.includes('quest') || m.includes('touch')) return 'touch';
+  return 'other';
 }
 
 // 进入前长按的进度(0–1)；未按下、需松开后再按以及已进入时为 0

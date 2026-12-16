@@ -621,7 +621,10 @@ test('发布的状态：按目录顺序每块面板一项，含实际宽度、�
         meters: 0.5, minMeters: 0.1, maxMeters: 2, quick: 0, error: 'page process gone',
       },
     ],
+    controller: null,
   });
+  // 显示方提供已连接手柄的种类时原样发布
+  assert.equal(viewOf(layout, list, settings, { display: 'x', connected: true, controller: 'index' }).controller, 'index');
   // 恢复后不视为收起，出错的面板重试
   const restored = viewOf(toggleAll(layout), list, settings, { display: 'x', connected: true });
   assert.deepEqual([restored.stowed, restored.panels.map(p => p.visible), restored.panels.map(p => p.error)], [false, [true, true, true, true], [undefined, undefined, undefined, undefined]]);

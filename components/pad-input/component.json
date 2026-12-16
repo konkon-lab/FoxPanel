@@ -21,6 +21,11 @@
   "requires": [
     "keyboard"
   ],
+  "uses": [
+    "panels"
+  ],
+  "main": "main.js",
+  "window": "window.js",
   "panel": {
     "page": "panel.js",
     "width": 600,
@@ -50,8 +55,8 @@
             "ko": "버튼 안내 표시"
           },
           "hint": {
-            "zh-Hans": "在双手旁显示各按键对应的字母；关闭后仅显示轮盘和输入栏",
-            "zh-Hant": "在雙手旁顯示各按鍵對應的字母；關閉後僅顯示輪盤和輸入列",
+            "zh-Hans": "在手柄旁显示各按键对应的字母。关闭后，仅显示轮盘和输入栏",
+            "zh-Hant": "在手把旁顯示各按鍵對應的字母。關閉後，僅顯示輪盤和輸入列",
             "ja": "両手の横に各ボタンの文字を表示します。オフにするとホイールと入力欄だけになります",
             "en": "Shows the letters of each button beside both hands. When off, only the wheel and the input bar are shown",
             "ko": "양손 옆에 각 버튼의 글자를 표시합니다. 끄면 휠과 입력 줄만 표시합니다"

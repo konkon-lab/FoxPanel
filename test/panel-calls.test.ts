@@ -99,7 +99,7 @@ test('命令作用于布局：与直接调用状态机各操作的结果一致�
 test('远程服务 panels 的实现：约定中的方法齐全；各调用收窄为命令后连同调用者一并传递，收窄失败的不传递', () => {
   const got: [PanelsCommand, string][] = [];
   const served = serveCalls((command, caller) => { got.push([command, caller.component]); });
-  assert.deepEqual(Object.keys(served).sort(), ['lockAll', 'open', 'reset', 'set', 'summon', 'toggleAll']);
+  assert.deepEqual(Object.keys(served).sort(), ['bindings', 'lockAll', 'open', 'reset', 'set', 'summon', 'toggleAll']);
   served.open(WHO, 'a.kb', false);
   served.open(WHO, 'a.kb');
   served.open(WHO, 5, true);
@@ -116,6 +116,7 @@ test('远程服务 panels 的实现：约定中的方法齐全；各调用收窄
   served.set(WHO, 'a.kb', { quick: 1 });
   served.lockAll({ component: 'a.wrist', where: 'panel' }, true);
   served.lockAll(WHO, 1);
+  served.bindings(WHO);
   assert.deepEqual(got, [
     [{ kind: 'open', id: 'a.kb', on: false }, 'a.list'],
     [{ kind: 'toggleAll' }, 'a.list'],
@@ -126,7 +127,11 @@ test('远程服务 panels 的实现：约定中的方法齐全；各调用收窄
     [{ kind: 'set', id: 'a.kb', patch: { glance: true } }, 'a.list'],
     [{ kind: 'set', id: 'a.kb', patch: { anchor: 'right' } }, 'a.list'],
     [{ kind: 'lockAll', on: true }, 'a.wrist'],
+    [{ kind: 'bindings' }, 'a.list'],
   ]);
+  // 打开绑定界面不影响布局
+  const before = withCatalog(emptyLayout(true), LIST);
+  assert.equal(applyCommand(before, LIST, SET, { kind: 'bindings' }), before);
 
   // 作用于布局：一系列调用之后的布局
   let layout = withCatalog(emptyLayout(true), LIST);

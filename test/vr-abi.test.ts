@@ -735,6 +735,9 @@ test('包装：输入的每个方法调的是函数表里对应的那一项；�
   answers.set('IVROverlay.IsDashboardVisible', true);
   assert.equal(vr.dashboard(), true);
   assert.deepEqual(taken(), [['IVROverlay.IsDashboardVisible']]);
+  answers.set('IVRInput.OpenBindingUI', 5);
+  assert.equal(vr.openBindings('app', 2), 5);
+  assert.deepEqual(taken(), [['IVRInput.OpenBindingUI', 'app', 2, 0, true]]);
 });
 
 test('包装：姿态按站立空间一次取满全部设备，按结构体的大小逐个读；事件传 VREvent_t 的大小，一帧最多取 64 个', () => {

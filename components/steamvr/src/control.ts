@@ -2,7 +2,7 @@
 // 布局的改动暂存：已连接 SteamVR 时在每帧循环末尾统一发布一次(同一帧内的改动合并)，未连接时立即发布。
 // 远程服务登记是否生效(在同名提供者中排序靠后时处于待命)由此处读取。
 
-import type { LogLevel, PanelInfo, PanelsCalls, PanelsState, Served, Serving, StorageService, Text } from '@konkon-lab/foxpanel-sdk';
+import type { ControllerKind, LogLevel, PanelInfo, PanelsCalls, PanelsState, Served, Serving, StorageService, Text } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, serveCalls, type PanelsCommand } from '../../_shared/panels/calls.ts';
 import {
   dropPanel, failPanel, quickKey, retryAll, shownSet, storedOf, stowAll, viewOf, withCatalog, type DisplaySettings, type Layout, type StoredLayout,
@@ -40,6 +40,8 @@ export interface ControlDeps {
   settings: DisplaySettings;
   list(): readonly PanelInfo[];                      // 面板目录
   connected(): boolean;                              // 是否已连接 SteamVR
+  controller(): ControllerKind | null;               // 已连接手柄的种类
+  bindings(): void;                                  // 打开 SteamVR 的手柄按键绑定界面
   report(connected: boolean, shown: number): void;   // 连接状态和显示着的面板数变了(状态栏)
 }
 
@@ -50,7 +52,8 @@ export class Control implements Board {
   private readonly serving: Serving<PanelsState>;
   private dirty = true;                                  // 有还没发布的改动
   private hidden: readonly string[] = [];                // 该显示而这一刻没在显示的面板
-  private stored: StoredLayout;                          // 最近一次保存(或读取)的布局
+  private controller: ControllerKind | null = null;      // 最近一次发布的手柄种类
+  private stored: StoredLayout;                        // 最近一次保存(或读取)的布局
   private timer: NodeJS.Timeout | undefined;             // 延迟保存的计时器
 
   // layout：从存储读取的布局(尚未合并面板目录)，或同一进程中上次保留的布局
@@ -85,6 +88,7 @@ export class Control implements Board {
 
   // 命令作用到布局上
   run(command: BoardCommand): void {
+    if (command.kind === 'bindings') return this.deps.bindings();
     const { settings } = this;
     this.change(layout => (command.kind === 'quick' ? quickKey(layout, settings, command.slot) : applyCommand(layout, this.list, settings, command)));
     this.settle();
@@ -125,12 +129,15 @@ export class Control implements Board {
     if (!this.deps.connected()) this.flush();
   }
 
+  // 布局有改动或已连接手柄的种类变化时发布
   flush(): void {
-    if (!this.dirty) return;
+    const controller = this.deps.controller();
+    if (!this.dirty && controller === this.controller) return;
     this.dirty = false;
+    this.controller = controller;
     const connected = this.deps.connected();
     const { hidden } = this;
-    this.serving.publish(viewOf(this.layout, this.list, this.settings, { display: this.deps.display, connected, hidden }));
+    this.serving.publish(viewOf(this.layout, this.list, this.settings, { display: this.deps.display, connected, hidden, controller }));
     this.deps.report(connected, connected ? shownSet(this.layout, this.settings).filter(id => !hidden.includes(id)).length : 0);
     if (this.layout.locked === this.stored.locked && this.layout.panels === this.stored.panels) return;
     clearTimeout(this.timer);

@@ -5,7 +5,7 @@
 // 手柄输入期间激活单独的动作集并始终使用最高优先级：手柄按键不传给游戏，射线、抓取、总开关键、快捷位键均停用(见 pad.ts)；
 // 按键和右摇杆交给手柄输入面板的页面，面板切分为若干块并跟随头显和双手显示(见 pad-view.ts)。没有手柄输入面板时长按左摇杆无效。
 
-import type { DisplayOptions, LogLevel, PanelInfo } from '@konkon-lab/foxpanel-sdk';
+import type { ControllerKind, DisplayOptions, LogLevel, PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { D3D } from '../../_shared/d3d/device.ts';
 import type { Handle, Pose } from '../../_shared/openvr/base.ts';
@@ -17,7 +17,7 @@ import type { Board } from './control.ts';
 import { ray, rayQuad, uvToPixel, type QuadHit } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
 import { OpenVR, steamVrRunning } from './openvr.ts';
-import { PAD_OFF, padNote, padProgress, padStep, SIDES, type PadButtons, type PadFrame, type PadKey, type PadState } from './pad.ts';
+import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SIDES, type PadButtons, type PadFrame, type PadKey, type PadState } from './pad.ts';
 import type { PadView } from './pad-view.ts';
 import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
@@ -61,6 +61,7 @@ interface Hand {
   tip: Mat34 | null;                 // 手柄坐标系里的指尖
   tipAt: number;                     // 最近一次取指尖的时间(ms)
   tipNoted: string;                  // 最近一次记录的指尖获取结果日志；内容相同时不重复记录
+  model: string;                     // 最近一次获取的手柄模型名；尚未获取时为空串
   dot: Handle;
   dotShown: boolean;                 // 圆点正显示着
 }
@@ -118,6 +119,24 @@ export class Session {
 
   get connected(): boolean {
     return this.vr !== null;
+  }
+
+  // 已连接手柄的种类：取两只手中首个已获取模型名的手柄；未连接或尚未获取时为 null
+  get controller(): ControllerKind | null {
+    const model = this.hands.find(h => h.model)?.model;
+    return this.vr && model ? controllerKind(model) : null;
+  }
+
+  // 在桌面上打开 SteamVR 的手柄按键绑定界面(初始显示手柄输入的动作集)；未连接时不执行
+  openBindings(): void {
+    const { vr } = this;
+    if (!vr) return;
+    try {
+      const err = vr.openBindings(APP_KEY, this.padActions?.set ?? vr.handle('set', '/actions/pad'));
+      if (err !== 0) this.deps.log(`binding ui failed: ${err}`, 'warn');
+    } catch (e) {
+      this.deps.log(`binding ui failed: ${errorText(e)}`, 'warn');
+    }
   }
 
   // 开始探测和连接；已开始时忽略
@@ -204,7 +223,7 @@ export class Session {
     const err = pointer ? vr.setPixels(dot, pointer.rgba, pointer.width, pointer.height) : 0;
     if (err !== 0) this.deps.log(`pointer texture failed: ${err}`, 'warn');
     const source = vr.handle('source', `/user/hand/${name}`);
-    return { name, role, source, device: -1, tip: null, tipAt: 0, tipNoted: '', dot, dotShown: false };
+    return { name, role, source, device: -1, tip: null, tipAt: 0, tipNoted: '', model: '', dot, dotShown: false };
   }
 
   // 释放本次连接的全部资源(面板页面保留并停止绘制：为按下的扳机补发抬起，为指向的面板发送移出)；未连接时返回 false
@@ -336,6 +355,7 @@ export class Session {
     const { text, level } = tipNote(h.name, tip);
     if (text !== h.tipNoted) this.deps.log(text, level);
     h.tipNoted = text;
+    if (tip.model) h.model = tip.model;
     return tip.mat;
   }
 

@@ -84,6 +84,8 @@ export interface Vr {
   pulse(action: Handle, device: Handle, seconds: number, strength: number): void;
   // SteamVR 的系统菜单是否打开
   dashboard(): boolean;
+  // 在桌面上打开应用键 key 的手柄按键绑定界面，初始显示动作集 set；返回错误码，0 = 成功
+  openBindings(key: string, set: Handle): number;
   // 设备 index 的手柄模型名和模型里指尖相对手柄的变换
   tip(index: number, source: Handle): Tip;
 
