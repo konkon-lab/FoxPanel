@@ -4,6 +4,7 @@ import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { readLayout, recordOf, type Layout, type PanelRecord } from '../components/_shared/panels/layout.ts';
 import { FAKE_MODEL } from '../components/steamvr/src/fake.ts';
 import { dotPose } from '../components/steamvr/src/geometry.ts';
+import type { ActiveSet } from '../components/_shared/openvr/api.ts';
 import { axis, position } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../components/_shared/openvr/structs.ts';
 import { squareHit } from '../components/steamvr/src/sim.ts';
@@ -150,7 +151,7 @@ test('连接出错：连接中途已创建的资源全部释放', t => {
   let from = rig.calls.length;
   rig.wait(PROBE);
   assert.deepEqual(rig.names(from), ['outputLuid', 'register', 'setManifest', 'handle', 'activate', 'dispose', 'shutdown']);
-  assert.deepEqual(rig.args('activate'), [[0, 0]]);
+  assert.deepEqual(rig.args('activate'), [[{ set: 0, priority: 0 }]]);
 
   rig.prepare = () => {};
   rig.gpuError = '建不出设备';                                       // 显卡设备没建出来
@@ -744,7 +745,7 @@ test('屏蔽游戏按键：该设置开启时，手指向面板、按住扳机�
   rig.press('grab', side, false);
   rig.frame(2);
   assert.deepEqual(rig.priorities().slice(10), [BLOCK, BLOCK, BLOCK, BLOCK, BLOCK, BLOCK, 0]);
-  assert.equal(rig.args('activate').every(a => a[0] === rig.vr.id('set', '/actions/main')), true);
+  assert.equal(rig.args('activate').every(([a]) => (a as ActiveSet).set === rig.vr.id('set', '/actions/main')), true);
   rig.session.stop();
   t.mock.restoreAll();
   t.mock.timers.reset();
@@ -902,7 +903,7 @@ test('断开：SteamVR 退出时释放全部资源，不记录错误；面板页
     'closeHandle', 'closeHandle', 'destroy', 'release', 'release', 'release',
     'dispose', 'shutdown',
   ]);
-  assert.deepEqual(rig.args('activate').at(-1), [vr.id('set', '/actions/main'), 0]);
+  assert.deepEqual(rig.args('activate').at(-1), [{ set: vr.id('set', '/actions/main'), priority: 0 }]);
   assert.deepEqual(vr.overlays.map(o => o.destroyed), [true, true, true]);
   assert.equal(vr.closed, true);
   assert.equal(gpu.disposed, true);

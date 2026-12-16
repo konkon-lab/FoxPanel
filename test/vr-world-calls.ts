@@ -18,6 +18,7 @@ function show(value: unknown): string {
   if (typeof value === 'string') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${(value as unknown[]).map(show).join(' ')}]`;
   if (typeof value === 'object' && value !== null && 'kind' in value && 'id' in value) return `${String(value.kind)}#${String(value.id)}`;
+  if (typeof value === 'object' && value !== null) return `{${Object.entries(value).map(([k, v]) => `${k}: ${show(v)}`).join(' ')}}`;
   return String(value);
 }
 

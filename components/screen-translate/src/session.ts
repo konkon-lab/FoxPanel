@@ -136,7 +136,7 @@ export class Session {
       }
     }
     if (this.actions) {
-      try { vr.activate(this.actions.set, 0); } catch { /* 已断开 */ }
+      try { vr.activate({ set: this.actions.set, priority: 0 }); } catch { /* 已断开 */ }
     }
     try { this.corners?.destroy(); } catch { /* 已断开 */ }
     this.corners = null;
@@ -171,7 +171,7 @@ export class Session {
         return p?.valid ? p.mat : null;
       };
       const rect = frameRect(this.head, hand(ROLES[0]), hand(ROLES[1]));
-      vr.activate(actions.set, this.deps.blockInput() && blocks(this.state) ? PRIORITY_BLOCK : 0);
+      vr.activate({ set: actions.set, priority: this.deps.blockInput() && blocks(this.state) ? PRIORITY_BLOCK : 0 });
       const [left, right] = actions.sources;
       const triggers = [vr.button(actions.shoot, left), vr.button(actions.shoot, right)] as const;
       const shoot = triggers.some(b => b.changed && b.down);

@@ -6,6 +6,7 @@ import type { PanelFeed, PanelFrame, PanelInfo, PanelInput, PanelPageState, Pane
 import { DEFAULT_SETTINGS, emptyLayout, type DisplaySettings, type Layout } from '../components/_shared/panels/layout.ts';
 import type { VrBackend } from '../components/steamvr/src/api.ts';
 import { Control } from '../components/steamvr/src/control.ts';
+import type { ActiveSet } from '../components/_shared/openvr/api.ts';
 import type { Call, FakeGpuObject, FakeOverlay } from '../components/_shared/openvr/fake.ts';
 import { FAKE_MODEL, FakeGpu, FakeVr } from '../components/steamvr/src/fake.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
@@ -425,7 +426,7 @@ export class Rig {
 
   // 每一帧更新动作集时给的优先级，按次序
   priorities(): unknown[] {
-    return this.args('activate').map(a => a[1]);
+    return this.args('activate').map(([a]) => (a as ActiveSet).priority);
   }
 }
 

@@ -137,7 +137,7 @@ export class Session {
   private read(vr: SpaceVr, configured: boolean): Frame {
     const pose = vr.poses();
     const { input } = this;
-    if (input) vr.activate(input.set, 0);
+    if (input) vr.activate({ set: input.set, priority: 0 });
     const pressed = (action: Handle | undefined): boolean => !!input && action !== undefined && (vr.button(action, input.left).down || vr.button(action, input.right).down);
     const hand = (role: number, source: Handle | undefined): FrameHand => {
       const index = vr.roleIndex(role);

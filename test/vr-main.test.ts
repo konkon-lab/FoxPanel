@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Caller, MainContext, PanelInfo, PanelsCalls, PanelsState, Served } from '@konkon-lab/foxpanel-sdk';
+import type { ActiveSet } from '../components/_shared/openvr/api.ts';
 import type { Call, FakeOverlay } from '../components/_shared/openvr/fake.ts';
 import { FakeGpu, FakeVr } from '../components/steamvr/src/fake.ts';
 import { arrange } from '../components/steamvr/src/geometry.ts';
@@ -233,7 +234,7 @@ class Rig {
 
   // 最近一次更新动作集时给的优先级
   priority(): unknown {
-    return this.calls.findLast(c => c.on === 'vr' && c.name === 'activate')?.args[1];
+    return (this.calls.findLast(c => c.on === 'vr' && c.name === 'activate')?.args[0] as ActiveSet | undefined)?.priority;
   }
 
   // 过 ms 毫秒(时钟和定时器一起走)

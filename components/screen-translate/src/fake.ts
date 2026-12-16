@@ -3,7 +3,7 @@
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import type { Box } from '../../_shared/d3d/device.ts';
-import type { Handle } from '../../_shared/openvr/api.ts';
+import type { ActiveSet, Handle } from '../../_shared/openvr/api.ts';
 import type { AppOptions } from '../../_shared/openvr/app.ts';
 import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
 import { FakeFrameGpu, FakeOverlayVr, type Call } from '../../_shared/openvr/fake.ts';
@@ -51,8 +51,8 @@ export class FakeSnapVr extends FakeOverlayVr<SnapVr> implements SnapVr {
     return this.heads[eye];
   }
 
-  override activate(set: Handle, priority: number): void {
-    super.activate(set, priority);
+  override activate(...sets: readonly ActiveSet[]): void {
+    super.activate(...sets);
     this.axes = new Map(this.pulls);
   }
 

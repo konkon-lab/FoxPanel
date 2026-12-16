@@ -30,7 +30,7 @@ test('每帧循环：一帧里各个调用的次序', t => {
   rig.frame();   // 什么都没显示；手柄的设备序号第一次出现，取指尖
   assert.deepEqual(rig.names(from), ['events', 'poses', 'roleIndex', 'tip', 'roleIndex', 'tip', 'activate', ...buttons()]);
   assert.deepEqual(rig.args('tip'), [[DEVICE.left, vr.id('source', SOURCE.left)], [DEVICE.right, vr.id('source', SOURCE.right)]]);
-  assert.deepEqual(rig.args('activate'), [[vr.id('set', '/actions/main'), 0]]);
+  assert.deepEqual(rig.args('activate'), [[{ set: vr.id('set', '/actions/main'), priority: 0 }]]);
   // 每只手依次读：总开关、扳机、握把、快捷位 1、快捷位 2
   assert.deepEqual(rig.args('button'), (['left', 'right'] as const).flatMap(side => (
     (['toggle', 'click', 'grab', 'quick1', 'quick2'] as const).map(a => [vr.id('action', ACTION[a]), vr.id('source', SOURCE[side])])
@@ -59,7 +59,7 @@ test('每帧循环：一帧里各个调用的次序', t => {
     'place', 'place',
     'setTexture', 'setTexture',
   ]);
-  assert.equal(rig.args('activate').at(-1)?.[1], BLOCK);
+  assert.equal(rig.vr.priority, BLOCK);
   assert.deepEqual([rig.page('a.kb').events.at(-1), rig.page('a.clock').events.at(-1)], ['move 350,350', 'move 200,100']);
   rig.session.stop();
 });

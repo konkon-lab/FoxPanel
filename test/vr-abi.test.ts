@@ -645,9 +645,9 @@ test('包装：输入的每个方法调的是函数表里对应的那一项；�
   assert.throws(() => vr.handle('action', '/x'), /获取 [/]x 句柄失败 9/);
   taken();
 
-  vr.activate(1, 0x01ffffff);
+  vr.activate({ set: 1, priority: 0x01ffffff });
   assert.deepEqual(taken(), [[
-    'IVRInput.UpdateActionState', { ulActionSet: 1, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: 0x01ffffff }, size('VRActiveActionSet_t'), 1,
+    'IVRInput.UpdateActionState', [{ ulActionSet: 1, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: 0x01ffffff }], size('VRActiveActionSet_t'), 1,
   ]]);
 
   // 读不出(返回错误码)、动作没激活时都算没按
@@ -1223,10 +1223,25 @@ test('包装：基类按给的空间一次取满全部设备的姿态；悬浮�
     ['IVROverlay.SetOverlayTransformAbsolute', 77, ORIGIN_STANDING, { m: UNIT }],
   ]);
 
-  vr.activate(5, PRIORITY_BLOCK);
+  vr.activate({ set: 5, priority: PRIORITY_BLOCK });
   assert.deepEqual(taken(), [[
-    'IVRInput.UpdateActionState', { ulActionSet: 5, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: 0x01ffffff }, size('VRActiveActionSet_t'), 1,
+    'IVRInput.UpdateActionState', [{ ulActionSet: 5, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: 0x01ffffff }], size('VRActiveActionSet_t'), 1,
   ]]);
+  // 同时激活两个动作集：原生函数按结构体的大小依次读取各项
+  vr.activate({ set: 5, priority: PRIORITY_BLOCK }, { set: 6, priority: 0 });
+  const [call] = taken();
+  const seen: unknown[] = [];
+  const type = proto(PROTOS.IVRInput.UpdateActionState);
+  const callback = koffi.register((sets: unknown, bytes: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      const s = koffi.decode(sets, i * bytes, 'VRActiveActionSet_t') as Record<string, number>;
+      seen.push([s['ulActionSet'], s['nPriority']]);
+    }
+    return 0;
+  }, koffi.pointer(type));
+  koffi.call(callback, type, call?.[1], call?.[2], call?.[3]);
+  koffi.unregister(callback);
+  assert.deepEqual(seen, [[5, PRIORITY_BLOCK], [6, 0]]);
 
   // 事件照取，退出事件也只是其中一个类型
   const queue = [EVENT_QUIT, 1700];

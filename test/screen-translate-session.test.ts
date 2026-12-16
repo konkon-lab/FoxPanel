@@ -8,6 +8,7 @@ import { cornerPoses, cropBox, frameRect, MARK_METERS, type EyeView, type Rect }
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
 import { ACK_MS, FRAME_MS, Layer, LINGER_MS, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
+import type { ActiveSet } from '../components/_shared/openvr/api.ts';
 import { PROBE_MS } from '../components/_shared/openvr/probe.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE } from '../components/screen-translate/src/session.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
@@ -137,7 +138,7 @@ test('握把的力度：双手均达到设定力度后开始计时，未达到�
 
 test('握把的力度：截图后力度降至设定值以下但未完全松开时继续屏蔽按键，扳机不计为非取景时的按下；完全松开后解除屏蔽', t => {
   const rig = connected(t);
-  const priority = (): unknown => rig.vr.args('activate').at(-1)?.[1];
+  const priority = (): number => rig.vr.priority;
   for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.8);
   rig.step(26);
   rig.trigger('right', true);
@@ -222,7 +223,7 @@ test('显示取景框所需的按住时长遵循设置', t => {
 
 test('屏蔽按键：启用时，取景框显示期间及按键未完全松开的帧使用最高优先级，其他帧为 0', t => {
   const rig = connected(t);
-  const priority = (): unknown => rig.vr.args('activate').at(-1)?.[1];
+  const priority = (): number => rig.vr.priority;
   rig.grip('left', true);
   rig.grip('right', true);
   // 握把生效的帧开始计时，250 毫秒后显示取景框；显示取景框的帧仍依据上一帧的状态确定优先级
@@ -256,7 +257,7 @@ test('非取景时按下扳机：由松开变为按下的帧通知一次，不�
   rig.step();
   rig.trigger('right', true);
   rig.step();
-  assert.deepEqual([rig.pulls, rig.events, [...new Set(rig.vr.args('activate').map(a => a[1]))]], [2, [], [0]]);
+  assert.deepEqual([rig.pulls, rig.events, [...new Set(rig.vr.args('activate').map(([a]) => (a as ActiveSet).priority))]], [2, [], [0]]);
   rig.trigger('right', false);
   rig.step();
   // 握把按着、还没出框
@@ -297,7 +298,7 @@ test('屏蔽按键：关闭时优先级始终为 0，手势正常识别', t => {
   rig.step(3);
   rig.trigger('left', true);
   rig.step(2);
-  assert.deepEqual([...new Set(rig.vr.args('activate').map(a => a[1]))], [0]);
+  assert.deepEqual([...new Set(rig.vr.args('activate').map(([a]) => (a as ActiveSet).priority))], [0]);
   assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move', 'move', 'move', 'capture']);
   rig.session.stop();
 });

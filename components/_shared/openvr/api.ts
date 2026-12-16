@@ -18,6 +18,12 @@ export interface Button {
   changed: boolean;
 }
 
+// 一个动作集和它的输入优先级
+export interface ActiveSet {
+  set: Handle;
+  priority: number;
+}
+
 // 设备姿态、事件和动作
 export interface TrackingVr {
   // 结束这次连接；之后姿态均为无效
@@ -30,8 +36,8 @@ export interface TrackingVr {
   poses(): (index: number) => Pose;
   // 动作集、动作、输入源的句柄；取不到时抛出
   handle(kind: 'set' | 'action' | 'source', name: string): Handle;
-  // 更新动作状态：激活一个动作集，priority 是它的输入优先级
-  activate(set: Handle, priority: number): void;
+  // 更新动作状态：激活 sets 中的各动作集，其余动作集不激活
+  activate(...sets: readonly ActiveSet[]): void;
   // 数字动作在某个输入源(手)上的状态
   button(action: Handle, source: Handle): Button;
 }

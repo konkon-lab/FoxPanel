@@ -217,7 +217,7 @@ export class Session {
     for (const command of letGo(this.state)) {
       if (command.kind === 'input') this.deps.stage.execute(command);
     }
-    try { vr.activate(this.actions?.set ?? 0, 0); } catch { /* 已断开 */ }
+    try { vr.activate({ set: this.actions?.set ?? 0, priority: 0 }); } catch { /* 已断开 */ }
     for (const h of this.hands) try { vr.destroy(h.dot); } catch { /* 已断开 */ }
     this.deps.stage.detach();
     this.deps.pad.detach();
@@ -261,11 +261,11 @@ export class Session {
       const { padActions } = this;
       let frame: Frame;
       if (padActions && this.pad.on) {
-        vr.activate(padActions.set, PRIORITY_BLOCK);
+        vr.activate({ set: padActions.set, priority: PRIORITY_BLOCK });
         frame = { panels: shapes, hands: [RESTING, RESTING], options, toggle: false, quick1: false, quick2: false };
       } else {
         const aims = [this.aim(vr, 0, hands[0].tip, shapes, now), this.aim(vr, 1, hands[1].tip, shapes, now)] as const;
-        vr.activate(actions.set, options.blockInput && blockPriority(this.state, aims) ? PRIORITY_BLOCK : 0);
+        vr.activate({ set: actions.set, priority: options.blockInput && blockPriority(this.state, aims) ? PRIORITY_BLOCK : 0 });
         frame = this.read(vr, actions, shapes, [left, right], aims, options);
       }
       const { state, commands } = step(this.state, frame, dt);
@@ -312,7 +312,7 @@ export class Session {
         continue;
       }
       // 振动动作属于手柄输入的动作集，进入时需激活该动作集
-      if (e.kind === 'enter') vr.activate(a.set, PRIORITY_BLOCK);
+      if (e.kind === 'enter') vr.activate({ set: a.set, priority: PRIORITY_BLOCK });
       for (const side of SIDES) vr.pulse(a.haptic, sources[side], PAD_PULSE_SECONDS, PAD_PULSE_STRENGTH);
     }
   }

@@ -22,14 +22,14 @@ test('假 Vr：按键在更新动作集时生效，changed 只在变了的那一
 
   vr.press('/actions/main/in/OverlayGrab', '/user/hand/left', true);
   assert.deepEqual(vr.button(grab, left), { down: false, changed: false });  // 还没更新动作集
-  vr.activate(set, 5);
+  vr.activate({ set, priority: 5 });
   assert.deepEqual(vr.button(grab, left), { down: true, changed: true });
   assert.deepEqual(vr.button(grab, right), { down: false, changed: false });
   assert.equal(vr.priority, 5);
-  vr.activate(set, 0);
+  vr.activate({ set, priority: 0 });
   assert.deepEqual(vr.button(grab, left), { down: true, changed: false });
   vr.press('/actions/main/in/OverlayGrab', '/user/hand/left', false);
-  vr.activate(set, 0);
+  vr.activate({ set, priority: 0 });
   assert.deepEqual(vr.button(grab, left), { down: false, changed: true });
 });
 

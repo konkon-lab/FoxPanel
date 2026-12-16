@@ -71,7 +71,7 @@ export class FakeVr extends FakeOverlayVr<Vr> implements Vr {
   vector(action: Handle, device: Handle): Axis {
     this.note('vector', action, device);
     const key = this.keyOf(action, device);
-    return (key.startsWith(`${this.active}/`) ? this.tilts.get(key) : undefined) ?? { x: 0, y: 0 };
+    return (this.isActive(key) ? this.tilts.get(key) : undefined) ?? { x: 0, y: 0 };
   }
 
   pulse(action: Handle, device: Handle, seconds: number, strength: number): void {

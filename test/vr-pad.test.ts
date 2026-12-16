@@ -193,11 +193,11 @@ test('会话：进入后持续以最高优先级激活手柄输入的动作集(�
   const main = rig.vr.id('set', '/actions/main');
   const typing = rig.vr.id('set', '/actions/pad');
   rig.frame();
-  assert.deepEqual(rig.args('activate').at(-1), [main, 0]);
+  assert.deepEqual(rig.args('activate').at(-1), [{ set: main, priority: 0 }]);
   enter(rig);
   assert.deepEqual(notes(rig), ['pad: on']);
   rig.frame(5);
-  assert.deepEqual(rig.args('activate').slice(-5), Array.from({ length: 5 }, () => [typing, BLOCK]));
+  assert.deepEqual(rig.args('activate').slice(-5), Array.from({ length: 5 }, () => [{ set: typing, priority: BLOCK }]));
   const haptic = rig.vr.id('action', '/actions/pad/out/Haptic');
   assert.deepEqual(rig.args('pulse').map(a => [a[0], a[1]]), [[haptic, rig.vr.id('source', SOURCE.left)], [haptic, rig.vr.id('source', SOURCE.right)]]);
   rig.session.stop();
@@ -241,7 +241,7 @@ test('会话：按下左摇杆后退出，恢复主动作集和射线；页面�
   leave(rig);
   rig.frame();
   assert.deepEqual([notes(rig), padInputs(rig)], [['pad: on', 'pad: off (stick)'], []]);
-  assert.deepEqual(rig.args('activate').at(-1), [rig.vr.id('set', '/actions/main'), 0]);
+  assert.deepEqual(rig.args('activate').at(-1), [{ set: rig.vr.id('set', '/actions/main'), priority: 0 }]);
   rig.aim('right', 'a.kb', 700, 350);
   rig.frame(2);
   assert.equal(rig.vr.find(DOT.right)?.visible, true);
@@ -265,7 +265,7 @@ test('会话：系统菜单打开或一只手柄不可用时退出；重新连�
   rig.session.stop();
   rig.session.start();
   rig.frame(2);
-  assert.deepEqual(rig.args('activate').at(-1), [rig.vr.id('set', '/actions/main'), 0]);
+  assert.deepEqual(rig.args('activate').at(-1), [{ set: rig.vr.id('set', '/actions/main'), priority: 0 }]);
   rig.session.stop();
 });
 
@@ -448,7 +448,7 @@ test('出错：手柄输入期间停用时退出手柄输入，恢复主动作�
     rig.frame(SECOND);
   }
   assert.deepEqual([warns(rig).at(-1), notes(rig)], [STOPPED, ['pad: on', 'pad: off (lost)']]);
-  assert.deepEqual(rig.args('activate').at(-1), [rig.vr.id('set', '/actions/main'), 0]);
+  assert.deepEqual(rig.args('activate').at(-1), [{ set: rig.vr.id('set', '/actions/main'), priority: 0 }]);
   rig.session.stop();
 });
 

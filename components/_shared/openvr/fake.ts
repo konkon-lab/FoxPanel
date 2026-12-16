@@ -1,7 +1,7 @@
 // 不碰原生库的 SteamVR 和显卡设备的公共部分：每一次调用都记下来，悬浮窗口、纹理的状态放在内存里；
 // 设备姿态、按键以及哪个方法出错由外部设定。各组件在此之上加自己用到的方法(steamvr/src/fake.ts、screen-translate/src/fake.ts)。
 
-import type { Button, FrameGpu, Handle, OverlayVr, Pose } from './api.ts';
+import type { ActiveSet, Button, FrameGpu, Handle, OverlayVr, Pose } from './api.ts';
 import { IDENTITY, type Mat34 } from './mat.ts';
 
 // 一次调用：哪个对象、方法名、参数
@@ -65,7 +65,7 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
   hz = 90;                  // refreshRate 的返回值(Hz)
   imageError = 0;           // setPixels 的返回值
   textureError = 0;         // setTexture 的返回值
-  priority = 0;             // 最近一次 activate 给的优先级
+  priority = 0;             // 最近一次激活的各动作集中最高的优先级
   closed = false;           // 已调用 shutdown
   // 键在这里面的悬浮窗口，显示和隐藏都不成功
   readonly stuck = new Set<string>();
@@ -78,7 +78,7 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
   protected readonly live = new Map<Handle, FakeOverlay>();
   protected readonly devices = new Map<number, Mat34>();    // 设备序号 → 姿态；没有的是无效
   protected readonly stale = new Set<number>();             // 姿态无效但矩阵留着的设备
-  protected active = '';                                    // 最近一次激活的动作集的名字
+  private active: string[] = [];                            // 最近一次激活的各动作集的名字
 
   private next = 1;                                         // 下一个句柄
   private readonly ids = new Map<string, number>();         // 「种类 名字」→ 动作集、动作、输入源的句柄
@@ -136,6 +136,11 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
   // 「动作名 输入源名」：句柄对应的键
   protected keyOf(action: Handle, source: Handle): string {
     return `${this.names.get(action) ?? ''} ${this.names.get(source) ?? ''}`;
+  }
+
+  // 「动作名 输入源名」所在的动作集当前是否激活
+  protected isActive(key: string): boolean {
+    return this.active.some(set => key.startsWith(`${set}/`));
   }
 
   // ---------- OverlayVr ----------
@@ -253,13 +258,13 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
     return h;
   }
 
-  // 只激活动作集 set：别的动作集里的动作都当作没按着
-  activate(set: Handle, priority: number): void {
-    this.note('activate', set, priority);
-    this.priority = priority;
-    this.active = this.names.get(set) ?? '';
+  // 激活 sets 中的各动作集：其余动作集里的动作视为未按下
+  activate(...sets: readonly ActiveSet[]): void {
+    this.note('activate', ...sets);
+    this.priority = Math.max(...sets.map(s => s.priority));
+    this.active = sets.map(s => this.names.get(s.set) ?? '');
     for (const [key, want] of this.wanted) {
-      const down = want && key.startsWith(`${this.active}/`);
+      const down = want && this.isActive(key);
       this.latched.set(key, { down, changed: down !== (this.latched.get(key)?.down ?? false) });
     }
   }

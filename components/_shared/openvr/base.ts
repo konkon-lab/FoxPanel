@@ -2,7 +2,7 @@
 // 各方法是对函数表中对应项的薄封装；连接用 entry.ts 的 openTables，结束用 shutdown()。
 
 import koffi from 'koffi';
-import type { Button, Handle, Pose } from './api.ts';
+import type { ActiveSet, Button, Handle, Pose } from './api.ts';
 import { closeOpenVr } from './entry.ts';
 import { IDENTITY, type Mat34 } from './mat.ts';
 import type { Tables } from './protos.ts';
@@ -146,9 +146,10 @@ export class OpenVrCore {
     return out[0] ?? 0;
   }
 
-  // 更新动作状态：激活一个动作集，priority 是它的输入优先级
-  activate(set: Handle, priority: number): void {
-    this.inp.update({ ulActionSet: set, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: priority }, SIZE.actionSet, 1);
+  // 更新动作状态：激活 sets 中的各动作集
+  activate(...sets: readonly ActiveSet[]): void {
+    const active = sets.map(({ set, priority }) => ({ ulActionSet: set, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: priority }));
+    this.inp.update(active, SIZE.actionSet, active.length);
   }
 
   // 数字动作在某只手上的状态
