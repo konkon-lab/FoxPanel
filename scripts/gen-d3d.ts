@@ -13,6 +13,7 @@ const INTERFACES: [string, string][] = [
   ['ID3D11Device1', 'um/d3d11_1.h'],
   ['ID3D11DeviceContext', 'um/d3d11.h'],
   ['IDXGIFactory4', 'shared/dxgi1_4.h'],
+  ['IDXGIAdapter1', 'shared/dxgi.h'],
   ['ID3D11ShaderResourceView', 'um/d3d11.h'],
   ['ID3D11Texture2D', 'um/d3d11.h'],
 ];

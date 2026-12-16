@@ -17,6 +17,7 @@ const HEADERS: Readonly<Record<string, string>> = {
   ID3D11Device1: 'um/d3d11_1.h',
   ID3D11DeviceContext: 'um/d3d11.h',
   IDXGIFactory4: 'shared/dxgi1_4.h',
+  IDXGIAdapter1: 'shared/dxgi.h',
   ID3D11ShaderResourceView: 'um/d3d11.h',
   ID3D11Texture2D: 'um/d3d11.h',
 };
@@ -25,6 +26,7 @@ const METHODS: Readonly<Record<string, readonly string[]>> = {
   ID3D11Device1: VTABLES.ID3D11Device1_METHODS,
   ID3D11DeviceContext: VTABLES.ID3D11DeviceContext_METHODS,
   IDXGIFactory4: VTABLES.IDXGIFactory4_METHODS,
+  IDXGIAdapter1: VTABLES.IDXGIAdapter1_METHODS,
   ID3D11ShaderResourceView: VTABLES.ID3D11ShaderResourceView_METHODS,
   ID3D11Texture2D: VTABLES.ID3D11Texture2D_METHODS,
 };

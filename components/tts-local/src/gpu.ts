@@ -1,6 +1,8 @@
 // 与游戏共用显卡：设置本进程的显卡调度优先级，读取整张显卡的显存占用(DXGI 提供总量，系统性能计数器提供各程序的总占用量)。
 
 import koffi from 'koffi';
+import { Com, guid, releaseCom } from '../../_shared/d3d/com.ts';
+import { IDXGIAdapter1_METHODS, IDXGIFactory4_METHODS } from '../../_shared/d3d/vtables.ts';
 import { loadLib, PTR_SIZE, struct } from '../../_shared/ffi.ts';
 import { errorText } from '../../_shared/util.ts';
 
@@ -19,47 +21,38 @@ export interface Gpu {
 const PRIORITY_IDLE = 0;      // D3DKMT_SCHEDULINGPRIORITYCLASS：空闲
 const PRIORITY_NORMAL = 2;    // 同上：正常
 
-// {770aae78-f26f-4dba-a829-253c83d1b387} IDXGIFactory1
-const IID_FACTORY1 = Buffer.from('78ae0a776ff2ba4da829253c83d1b387', 'hex');
-const SLOT_RELEASE = 2;             // IUnknown::Release 在虚表里的序号
-const SLOT_ENUM_ADAPTERS1 = 12;     // IDXGIFactory1::EnumAdapters1
-const SLOT_GET_DESC1 = 10;          // IDXGIAdapter1::GetDesc1
-const DESC1_BYTES = 312;            // DXGI_ADAPTER_DESC1 的大小，下面两个是它的字段的位置
+const IID_FACTORY4 = guid('1bc6ea02-ef36-464f-bf0c-21ca39e5168a');   // IDXGIFactory4
+const DESC1_BYTES = 312;           // DXGI_ADAPTER_DESC1 的大小，下面两个是它的字段的位置
 const DESC1_MEMORY = 272;
 const DESC1_LUID = 296;
 
-const COUNTER = '\\GPU Adapter Memory(*)\\Dedicated Usage';
+const CREATE_FACTORY = 'int __stdcall CreateDXGIFactory1(const GUID *riid, _Out_ void **factory)';
+const ENUM_ADAPTERS = 'int __stdcall EnumAdapters1(void *self, uint32 index, _Out_ void **adapter)';
+const GET_DESC = 'int __stdcall AdapterGetDesc1(void *self, void *desc)';
+
+const COUNTER ='\\GPU Adapter Memory(*)\\Dedicated Usage';
 const PDH_LARGE = 0x400;            // 计数器的值按 64 位整数取
 const PDH_MORE_DATA = 0x800007d2;   // 缓冲区不够大，需要的大小已经写回
 const ITEM = struct('FoxPdhItem', { name: 'char16_t *', status: 'uint32_t', value: 'int64_t' });
 
-type Pointer = bigint;
-
-// 调 COM 对象虚表里第 slot 个方法
-function method(self: Pointer, slot: number, args: string[], ...values: unknown[]): number {
-  const table: unknown = koffi.decode(self, 'void *');
-  const fn: unknown = koffi.decode(table, slot * PTR_SIZE, 'void *');
-  return koffi.call(fn, koffi.proto('int32_t', ['void *', ...args]), self, ...values) as number;
-}
-
 // 专用显存最大的显卡：显存字节数及其在性能计数器中的名称前缀
 function biggestAdapter(): { total: number; instance: string } | null {
-  const out = Buffer.alloc(PTR_SIZE);
-  const create = loadLib('dxgi.dll').func('CreateDXGIFactory1', 'int32_t', ['const void *', 'void *']);
-  if ((create(IID_FACTORY1, out) as number) !== 0) return null;
-  const factory = out.readBigUInt64LE();
+  const out: unknown[] = [null];
+  if (loadLib('dxgi.dll').func(CREATE_FACTORY)(IID_FACTORY4, out) !== 0) return null;
+  const factory = new Com(out[0], IDXGIFactory4_METHODS);
   let best: { total: number; instance: string } | null = null;
-  for (let i = 0; method(factory, SLOT_ENUM_ADAPTERS1, ['uint32_t', 'void *'], i, out) === 0; i++) {
-    const adapter = out.readBigUInt64LE();
+  // 枚举完时返回错误码，不视为出错
+  for (let i = 0; factory.call('EnumAdapters1', ENUM_ADAPTERS, i, out) === 0; i++) {
+    const adapter = new Com(out[0], IDXGIAdapter1_METHODS);
     const desc = Buffer.alloc(DESC1_BYTES);
-    if (method(adapter, SLOT_GET_DESC1, ['void *'], desc) === 0) {
+    if (adapter.call('GetDesc1', GET_DESC, desc) === 0) {
       const total = Number(desc.readBigUInt64LE(DESC1_MEMORY));
       const hex = (at: number): string => desc.readUInt32LE(at).toString(16).padStart(8, '0');
       if (total > (best?.total ?? 0)) best = { total, instance: `luid_0x${hex(DESC1_LUID + 4)}_0x${hex(DESC1_LUID)}_` };
     }
-    method(adapter, SLOT_RELEASE, []);
+    releaseCom(adapter.ptr);
   }
-  method(factory, SLOT_RELEASE, []);
+  releaseCom(factory.ptr);
   return best;
 }
 

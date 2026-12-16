@@ -58,6 +58,12 @@ export const IDXGIFactory4_METHODS = [
   'CreateSwapChainForComposition', 'GetCreationFlags', 'EnumAdapterByLuid', 'EnumWarpAdapter',
 ] as const;
 
+export const IDXGIAdapter1_METHODS = [
+  'QueryInterface', 'AddRef', 'Release', 'SetPrivateData',
+  'SetPrivateDataInterface', 'GetPrivateData', 'GetParent', 'EnumOutputs',
+  'GetDesc', 'CheckInterfaceSupport', 'GetDesc1',
+] as const;
+
 export const ID3D11ShaderResourceView_METHODS = [
   'QueryInterface', 'AddRef', 'Release', 'GetDevice',
   'GetPrivateData', 'SetPrivateData', 'SetPrivateDataInterface', 'GetResource',
