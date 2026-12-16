@@ -1,9 +1,11 @@
 // 识别文字用的模型表(components/screen-translate/src/ocr-models.ts)：各组的文件、下载地址的形式、设置的收窄。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { bytesOf } from '../components/_shared/model-library.ts';
 import { MODELS_FOLDER, packOf, PACKS, packsOf, READERS, threadsOf } from '../components/screen-translate/src/ocr-models.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
 
 test('八组，每组一个检测模型、一个识别模型、一个字典；standard 之外的小模型组共用一个检测模型', () => {
   assert.deepEqual([...PACKS], ['standard', 'accurate', 'korean', 'eslav', 'cyrillic', 'arabic', 'greek', 'thai']);
@@ -53,4 +55,18 @@ test('设置的收窄：reader 不认识的值按 standard；线程数是 1–8 
   assert.deepEqual([threadsOf(1), threadsOf(8), threadsOf(undefined)], [1, 8, 4]);
   for (const bad of [0, 9, 2.5, '4', null]) assert.equal(threadsOf(bad), 4);
   assert.deepEqual(MODELS_FOLDER, ['screen-translate', 'models']);
+});
+
+test('清单中 reader 的可选值即为这八组，默认为 standard；线程数的范围与收窄逻辑一致', () => {
+  const file = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate', 'component.json');
+  const r = parseManifest(JSON.parse(fs.readFileSync(file, 'utf8')));
+  if (!r.ok) assert.fail(r.errors.join('；'));
+  const reader = r.manifest.settings.find(d => d.key === 'reader');
+  assert.ok(reader?.type === 'select');
+  assert.deepEqual([reader.options.map(o => o.value), reader.default], [[...PACKS], 'standard']);
+  const threads = r.manifest.settings.find(d => d.key === 'threads');
+  assert.ok(threads?.type === 'number' && threads.min !== undefined && threads.max !== undefined);
+  const { default: normal, min, max } = threads;
+  assert.deepEqual([threadsOf(min), threadsOf(max), threadsOf(undefined)], [min, max, normal]);
+  for (const bad of [min - 1, max + 1]) assert.equal(threadsOf(bad), normal);
 });

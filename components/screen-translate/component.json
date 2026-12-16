@@ -31,5 +31,486 @@
     "maxMeters": 0.8,
     "anchor": "left",
     "glance": true
+  },
+  "config": {
+    "type": "intersect",
+    "list": [
+      {
+        "type": "object",
+        "dict": {
+          "target": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "auto",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "跟随界面语言",
+                    "zh-Hant": "跟隨介面語言",
+                    "ja": "表示言語に合わせる",
+                    "en": "Follow interface language",
+                    "ko": "인터페이스 언어에 맞춤"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "ja",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "日语",
+                    "zh-Hant": "日語",
+                    "ja": "日本語",
+                    "en": "Japanese",
+                    "ko": "일본어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "en",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "英语",
+                    "zh-Hant": "英語",
+                    "ja": "英語",
+                    "en": "English",
+                    "ko": "영어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "zh-Hans",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "简体中文",
+                    "zh-Hant": "簡體中文",
+                    "ja": "中国語(簡体字)",
+                    "en": "Chinese (Simplified)",
+                    "ko": "중국어(간체)"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "zh-Hant",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "繁体中文",
+                    "zh-Hant": "繁體中文",
+                    "ja": "中国語(繁体字)",
+                    "en": "Chinese (Traditional)",
+                    "ko": "중국어(번체)"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "ko",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "韩语",
+                    "zh-Hant": "韓語",
+                    "ja": "韓国語",
+                    "en": "Korean",
+                    "ko": "한국어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "yue",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "粤语",
+                    "zh-Hant": "粵語",
+                    "ja": "広東語",
+                    "en": "Cantonese",
+                    "ko": "광둥어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "fr",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "法语",
+                    "zh-Hant": "法語",
+                    "ja": "フランス語",
+                    "en": "French",
+                    "ko": "프랑스어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "de",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "德语",
+                    "zh-Hant": "德語",
+                    "ja": "ドイツ語",
+                    "en": "German",
+                    "ko": "독일어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "es",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "西班牙语",
+                    "zh-Hant": "西班牙語",
+                    "ja": "スペイン語",
+                    "en": "Spanish",
+                    "ko": "스페인어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "ru",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "俄语",
+                    "zh-Hant": "俄語",
+                    "ja": "ロシア語",
+                    "en": "Russian",
+                    "ko": "러시아어"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "目标语言",
+                "zh-Hant": "目標語言",
+                "ja": "翻訳先の言語",
+                "en": "Target language",
+                "ko": "대상 언어"
+              },
+              "hint": {
+                "zh-Hans": "识别出的文字翻译为此语言；「跟随界面语言」使用程序当前的界面语言",
+                "zh-Hant": "辨識出的文字翻譯為此語言；「跟隨介面語言」使用程式目前的介面語言",
+                "ja": "認識した文字をこの言語に翻訳します。「表示言語に合わせる」はアプリの現在の表示言語を使用します",
+                "en": "Recognized text is translated into this language. \"Follow interface language\" uses the current interface language of the app",
+                "ko": "인식한 글자를 이 언어로 번역합니다. 「인터페이스 언어에 맞춤」은 프로그램의 현재 인터페이스 언어를 사용합니다"
+              },
+              "default": "auto"
+            }
+          },
+          "eye": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "left",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "左眼",
+                    "zh-Hant": "左眼",
+                    "ja": "左目",
+                    "en": "Left eye",
+                    "ko": "왼쪽 눈"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "right",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "右眼",
+                    "zh-Hant": "右眼",
+                    "ja": "右目",
+                    "en": "Right eye",
+                    "ko": "오른쪽 눈"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "截取的画面",
+                "zh-Hant": "擷取的畫面",
+                "ja": "取り込む映像",
+                "en": "Captured view",
+                "ko": "캡처할 화면"
+              },
+              "hint": {
+                "zh-Hans": "截图取自此眼的画面；选择主视眼时取景框与所见最吻合",
+                "zh-Hant": "截圖取自此眼的畫面；選擇慣用眼時取景框與所見最吻合",
+                "ja": "この目の映像を取り込みます。利き目を選ぶと、枠と見えている範囲が最もよく一致します",
+                "en": "The capture is taken from this eye's image. Choosing your dominant eye makes the frame match what you see most closely",
+                "ko": "이 눈의 화면을 캡처합니다. 주시안을 선택하면 프레임과 보이는 범위가 가장 잘 맞습니다"
+              },
+              "role": "radio",
+              "default": "left"
+            }
+          },
+          "merge": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "none",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "不合并",
+                    "zh-Hant": "不合併",
+                    "ja": "結合しない",
+                    "en": "Off",
+                    "ko": "병합 안 함"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "narrow",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "窄",
+                    "zh-Hant": "窄",
+                    "ja": "狭い",
+                    "en": "Narrow",
+                    "ko": "좁게"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "standard",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "标准",
+                    "zh-Hant": "標準",
+                    "ja": "標準",
+                    "en": "Standard",
+                    "ko": "표준"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "wide",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "宽",
+                    "zh-Hant": "寬",
+                    "ja": "広い",
+                    "en": "Wide",
+                    "ko": "넓게"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "custom",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "自定义",
+                    "zh-Hant": "自訂",
+                    "ja": "カスタム",
+                    "en": "Custom",
+                    "ko": "사용자 지정"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "段落合并",
+                "zh-Hant": "段落合併",
+                "ja": "段落の結合",
+                "en": "Paragraph merging",
+                "ko": "문단 병합"
+              },
+              "hint": {
+                "zh-Hans": "将相邻的文字行合并为一段后再翻译；范围越宽，间距越大的行越会被合并。选择「自定义」时，合并条件在「识别」一节中设定",
+                "zh-Hant": "將相鄰的文字行合併為一段後再翻譯；範圍越寬，間距越大的行越會被合併。選擇「自訂」時，合併條件在「辨識」一節中設定",
+                "ja": "隣り合う行を一つの段落にまとめてから翻訳します。範囲が広いほど、離れた行も結合されます。「カスタム」を選択した場合、結合の条件は「文字認識」の項目で設定します",
+                "en": "Neighbouring lines are joined into one paragraph before translation. A wider range joins lines that are farther apart. With \"Custom\", the conditions are set under Recognition",
+                "ko": "이웃한 줄을 한 문단으로 합친 뒤 번역합니다. 범위가 넓을수록 더 멀리 떨어진 줄도 합쳐집니다. 「사용자 지정」을 선택하면 병합 조건을 「인식」 항목에서 설정합니다"
+              },
+              "role": "radio",
+              "default": "standard"
+            }
+          },
+          "reader": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "standard",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "通用(标准)",
+                    "zh-Hant": "通用(標準)",
+                    "ja": "汎用(標準)",
+                    "en": "General (standard)",
+                    "ko": "범용(표준)"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "accurate",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "通用(高精度)",
+                    "zh-Hant": "通用(高精度)",
+                    "ja": "汎用(高精度)",
+                    "en": "General (accurate)",
+                    "ko": "범용(고정밀)"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "korean",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "韩文",
+                    "zh-Hant": "韓文",
+                    "ja": "韓国語",
+                    "en": "Korean",
+                    "ko": "한국어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "eslav",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "俄文、乌克兰文、白俄罗斯文",
+                    "zh-Hant": "俄文、烏克蘭文、白俄羅斯文",
+                    "ja": "ロシア語・ウクライナ語・ベラルーシ語",
+                    "en": "Russian, Ukrainian, Belarusian",
+                    "ko": "러시아어, 우크라이나어, 벨라루스어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "cyrillic",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "其他西里尔字母语言",
+                    "zh-Hant": "其他西里爾字母語言",
+                    "ja": "その他のキリル文字の言語",
+                    "en": "Other Cyrillic-script languages",
+                    "ko": "기타 키릴 문자 언어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "arabic",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "阿拉伯字母语言",
+                    "zh-Hant": "阿拉伯字母語言",
+                    "ja": "アラビア文字の言語",
+                    "en": "Arabic-script languages",
+                    "ko": "아랍 문자 언어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "greek",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "希腊文",
+                    "zh-Hant": "希臘文",
+                    "ja": "ギリシャ語",
+                    "en": "Greek",
+                    "ko": "그리스어"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "thai",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "泰文",
+                    "zh-Hant": "泰文",
+                    "ja": "タイ語",
+                    "en": "Thai",
+                    "ko": "태국어"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "识别的文字",
+                "zh-Hant": "辨識的文字",
+                "ja": "認識する文字",
+                "en": "Text to recognize",
+                "ko": "인식할 문자"
+              },
+              "hint": {
+                "zh-Hans": "选择画面中文字所用的文字种类；「通用」识别中文、英文、日文和拉丁字母语言。所选的模型须在「模型文件」中下载",
+                "zh-Hant": "選擇畫面中文字所用的文字種類；「通用」辨識中文、英文、日文和拉丁字母語言。所選的模型須在「模型檔案」中下載",
+                "ja": "画面内の文字の種類を選択します。「汎用」は中国語・英語・日本語とラテン文字の言語を認識します。選択したモデルは「モデルファイル」でダウンロードする必要があります",
+                "en": "Choose the script of the text on screen. \"General\" reads Chinese, English, Japanese and Latin-script languages. The chosen model must be downloaded under Model files",
+                "ko": "화면 속 글자의 문자 종류를 선택합니다. 「범용」은 중국어, 영어, 일본어와 라틴 문자 언어를 인식합니다. 선택한 모델은 「모델 파일」에서 내려받아야 합니다"
+              },
+              "default": "standard"
+            }
+          },
+          "blockInput": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "取景时屏蔽游戏输入",
+                "zh-Hant": "取景時阻擋遊戲輸入",
+                "ja": "枠の表示中はゲームへの入力を遮る",
+                "en": "Block game input while framing",
+                "ko": "프레임 표시 중 게임 입력 막기"
+              },
+              "hint": {
+                "zh-Hans": "取景框显示期间，握把键和扳机键不传递给游戏；关闭后游戏会同时收到这些按键",
+                "zh-Hant": "取景框顯示期間，握把鍵和扳機鍵不傳遞給遊戲；關閉後遊戲會同時收到這些按鍵",
+                "ja": "枠が表示されている間、グリップとトリガーをゲームに渡しません。オフにすると、ゲームにも同時に入力されます",
+                "en": "While the capture frame is shown, grip and trigger presses are not passed to the game. When off, the game receives them as well",
+                "ko": "프레임이 표시되는 동안 그립과 트리거 입력을 게임에 전달하지 않습니다. 끄면 게임도 함께 입력을 받습니다"
+              },
+              "default": true
+            }
+          },
+          "threads": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "识别线程数",
+                "zh-Hant": "辨識執行緒數",
+                "ja": "認識スレッド数",
+                "en": "Recognition threads",
+                "ko": "인식 스레드 수"
+              },
+              "hint": {
+                "zh-Hans": "线程越多识别越快，占用的处理器也越多",
+                "zh-Hant": "執行緒越多辨識越快，佔用的處理器也越多",
+                "ja": "スレッドが多いほど認識は速くなりますが、CPU の使用も増えます",
+                "en": "More threads recognize faster and use more of the processor",
+                "ko": "스레드가 많을수록 인식이 빨라지지만 프로세서를 더 많이 사용합니다"
+              },
+              "default": 4,
+              "min": 1,
+              "max": 8,
+              "step": 1
+            }
+          }
+        }
+      }
+    ]
   }
 }
