@@ -4,11 +4,12 @@
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import type { Box } from '../../_shared/d3d/device.ts';
 import type { Handle } from '../../_shared/openvr/api.ts';
+import type { AppOptions } from '../../_shared/openvr/app.ts';
 import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
 import { FakeFrameGpu, FakeOverlayVr, type Call } from '../../_shared/openvr/fake.ts';
 import { IDENTITY, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { EYE_LEFT, EYE_RIGHT, RGBA_BYTES, type Eye } from '../../_shared/openvr/structs.ts';
-import type { ConnectOptions, EyeImage, SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
+import type { EyeImage, SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
 
 const GRIP_KEY = 900;           // 握把这个按键的句柄
 
@@ -160,7 +161,7 @@ export class FakeSnapBackend implements SnapBackend {
   // 每次连接时对新建的假对象多做的设置
   prepare: (vr: FakeSnapVr, gpu: FakeSnapGpu) => void = () => {};
   readonly calls: Call[] = [];              // 各次连接的调用，按发生的次序
-  readonly options: ConnectOptions[] = [];  // 各次连接的选项(含连接失败的)
+  readonly options: AppOptions[] = [];      // 各次连接的选项(含连接失败的)
   readonly links: { vr: FakeSnapVr; gpu: FakeSnapGpu }[] = [];   // 连上的各次连接
 
   running(): boolean {
@@ -168,7 +169,7 @@ export class FakeSnapBackend implements SnapBackend {
     return this.up;
   }
 
-  connect(options: ConnectOptions): SnapLink {
+  connect(options: AppOptions): SnapLink {
     this.options.push(options);
     if (this.connectError !== null) throw new Error(this.connectError);
     const link = { vr: new FakeSnapVr(this.calls), gpu: new FakeSnapGpu(this.calls) };

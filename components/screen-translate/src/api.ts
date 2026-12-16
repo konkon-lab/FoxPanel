@@ -1,10 +1,10 @@
 // 截图翻译用到的原生能力的接口：SnapVr(姿态、眼睛的视锥、悬浮窗口、动作)和 SnapGpu(眼睛图像的读回、把页面的帧复制到常驻纹理)。
 // 公共部分在 _shared/openvr/api.ts，这里只列另外用到的方法。原生实现在 native.ts，不碰原生库的实现在 fake.ts。姿态和悬浮窗口的位置都在站立空间里。
 
-import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import type { Box } from '../../_shared/d3d/device.ts';
 import type { FrameGpu, Handle, OverlayVr } from '../../_shared/openvr/api.ts';
+import type { AppOptions } from '../../_shared/openvr/app.ts';
 import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
 import type { Mat34 } from '../../_shared/openvr/mat.ts';
 import type { Eye } from '../../_shared/openvr/structs.ts';
@@ -40,14 +40,6 @@ export interface SnapGpu extends FrameGpu {
   lost(error: unknown): boolean;
 }
 
-// 连接时给的选项
-export interface ConnectOptions {
-  appManifest: string;      // SteamVR 应用清单的路径
-  appKey: string;           // 清单中该应用的键；连接后本进程在 SteamVR 中被标识为该应用
-  actionManifest: string;   // 动作清单(actions.json)的路径
-  log(text: string, level?: LogLevel): void;
-}
-
 // 一次连接：SteamVR 和头显所在显卡上的设备
 export interface SnapLink {
   vr: SnapVr;
@@ -58,5 +50,5 @@ export interface SnapBackend {
   // SteamVR 装了且正在运行
   running(): boolean;
   // 以悬浮窗口应用身份连接、标识应用键、设置动作清单、在头显所在显卡上创建设备；连接失败时抛出异常
-  connect(options: ConnectOptions): SnapLink;
+  connect(options: AppOptions): SnapLink;
 }

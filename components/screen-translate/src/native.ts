@@ -3,6 +3,7 @@
 import { GpuLost } from '../../_shared/d3d/com.ts';
 import { D3D, type Box, type Reading } from '../../_shared/d3d/device.ts';
 import type { Handle, Pose } from '../../_shared/openvr/api.ts';
+import { identify, type AppOptions } from '../../_shared/openvr/app.ts';
 import { OpenVrBase } from '../../_shared/openvr/base.ts';
 import { closeOpenVr, openTables, runtimeRunning } from '../../_shared/openvr/entry.ts';
 import { EyeSource, MirrorError, type EyeFrustum } from '../../_shared/openvr/eye.ts';
@@ -10,7 +11,7 @@ import type { Mat34 } from '../../_shared/openvr/mat.ts';
 import type { Tables } from '../../_shared/openvr/protos.ts';
 import { ORIGIN_STANDING, type Eye } from '../../_shared/openvr/structs.ts';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import type { ConnectOptions, EyeImage, SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
+import type { EyeImage, SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
 
 // 用到的五个接口的函数表
 type SnapTables = Pick<Tables, 'system' | 'overlay' | 'input' | 'applications' | 'compositor'>;
@@ -41,10 +42,10 @@ interface Read {
 class EyeGpu implements SnapGpu {
   private readonly d3d: D3D;
   private readonly eyes: EyeSource;
-  private readonly log: ConnectOptions['log'];
+  private readonly log: AppOptions['log'];
   private noted = '';   // 最近一次因无法获取眼睛图像而记录的日志；相同内容不重复记录
 
-  constructor(d3d: D3D, eyes: EyeSource, log: ConnectOptions['log']) {
+  constructor(d3d: D3D, eyes: EyeSource, log: AppOptions['log']) {
     this.d3d = d3d;
     this.eyes = eyes;
     this.log = log;
@@ -119,26 +120,13 @@ class EyeGpu implements SnapGpu {
   dispose(): void { this.d3d.dispose(); }
 }
 
-// 把本进程认成应用清单里键是 appKey 的应用，并设好动作清单：应用清单只登记到 SteamVR 这次运行结束。
-// 三步各自出错只记日志，连接照常
-function identify(tables: SnapTables, vr: StandingVr, options: ConnectOptions): void {
-  const add = tables.applications.fn<[string, boolean], number>('AddApplicationManifest');
-  const claim = tables.applications.fn<[number, string], number>('IdentifyApplication');
-  const added = add(options.appManifest, true);
-  if (added !== 0) options.log(`cannot add steamvr app manifest: ${added}`, 'warn');
-  const claimed = claim(process.pid, options.appKey);
-  if (claimed !== 0) options.log(`cannot identify as ${options.appKey}: ${claimed}`, 'warn');
-  const set = vr.setManifest(options.actionManifest);
-  if (set !== 0) options.log(`action manifest failed: ${set}`, 'warn');
-}
-
 // 连接 SteamVR；创建失败时结束已完成的初始化
-function connect(options: ConnectOptions): SnapLink {
+function connect(options: AppOptions): SnapLink {
   const tables = openTables(['system', 'overlay', 'input', 'applications', 'compositor']);
   try {
     const eyes = new EyeSource(tables);
     const vr = new StandingVr(tables, eyes);
-    identify(tables, vr, options);
+    identify(tables.applications, vr, options);
     return { vr, gpu: new EyeGpu(new D3D(vr.outputLuid()), eyes, options.log) };
   } catch (e) {
     closeOpenVr();
