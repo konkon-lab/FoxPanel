@@ -575,6 +575,29 @@
               "default": "world"
             }
           },
+          "hideOnMove": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "移动时收起译文",
+                "zh-Hant": "移動時收起譯文",
+                "ja": "移動時に訳文を隠す",
+                "en": "Hide the translation when moving",
+                "ko": "이동 시 번역문 숨기기"
+              },
+              "hint": {
+                "zh-Hans": "推动摇杆移动或转向后，译文与原文的位置不再对应，因此自动收起；翻译结果仍可在面板中查看",
+                "zh-Hant": "推動搖桿移動或轉向後，譯文與原文的位置不再對應，因此自動收起；翻譯結果仍可在面板中查看",
+                "ja": "スティックで移動や旋回をすると訳文と原文の位置が合わなくなるため、自動的に隠します。翻訳結果は引き続きパネルで確認できます",
+                "en": "Moving or turning with a thumbstick separates the translation from the original text, so it is hidden. The results stay available in the panel",
+                "ko": "스틱으로 이동하거나 회전하면 번역문과 원문의 위치가 어긋나므로 자동으로 숨깁니다. 번역 결과는 패널에서 계속 확인할 수 있습니다"
+              },
+              "visible": {
+                "pin": "world"
+              },
+              "default": true
+            }
+          },
           "backdrop": {
             "type": "number",
             "meta": {

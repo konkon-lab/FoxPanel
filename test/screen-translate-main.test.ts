@@ -14,7 +14,7 @@ import { PACKS, packsOf, READERS, RTL_PACKS, type Pack } from '../components/scr
 import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
 import { MERGES } from '../components/screen-translate/src/paragraphs.ts';
 import { DEFAULT_PROMPT, PROMPT_KEY } from '../components/screen-translate/src/prompt.ts';
-import { ACTION_FRAME, ACTION_SHOOT } from '../components/screen-translate/src/session.ts';
+import { ACTION_FRAME, ACTION_SHOOT, ACTION_STICK } from '../components/screen-translate/src/session.ts';
 import { ALIGNS, COLOR_MODES, COLORS, PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
 import { READ_MS, SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
@@ -47,7 +47,7 @@ test('清单：合格；装上时关着、自己一个进程、带面板(附着�
   assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
   assert.deepEqual(m.sections.map(s => [s.title === undefined ? undefined : textOf(s.title, 'zh-Hans'), s.keys]), [
     [undefined, ['target', 'eye', 'merge', 'reader', 'blockInput', 'threads']],
-    ['译文显示', ['pin', 'backdrop', 'align', 'textColor', 'textColorValue', 'backColor', 'backColorValue', 'triggerToggle']],
+    ['译文显示', ['pin', 'hideOnMove', 'backdrop', 'align', 'textColor', 'textColorValue', 'backColor', 'backColorValue', 'triggerToggle']],
     ['取景', ['markColor', 'markOpacity', 'gripForce', 'holdMs']],
     ['识别', ['contrast', 'sharpen', 'denoise', 'gpu', 'mergeLineGap', 'mergeSameRow', 'mergeTilt', 'mergeVerticalRatio']],
   ]);
@@ -104,6 +104,7 @@ test('清单：数字的范围和默认值、颜色的默认值，和源码里�
   const colors = settings.flatMap(d => (d.type === 'text' ? [[d.key, d.default]] : []));
   assert.deepEqual(Object.fromEntries(colors), COLORS);
   assert.deepEqual(Object.fromEntries(settings.flatMap(d => (d.visible ? [[d.key, d.visible]] : []))), {
+    hideOnMove: { pin: ['world'] },
     textColorValue: { textColor: ['custom'] },
     backColorValue: { backColor: ['custom'] },
     mergeLineGap: { merge: ['custom'] }, mergeSameRow: { merge: ['custom'] }, mergeTilt: { merge: ['custom'] }, mergeVerticalRatio: { merge: ['custom'] },
@@ -434,6 +435,20 @@ test('扳机切换：译文页被宿主回收后按扳机不切换，状态仍�
   r.step(2);
   assert.deepEqual([r.overlay.visible, r.state().shot.original, r.sheets().length], [true, false, sheets]);
   await r.finish();
+});
+
+test('移动时收起译文：默认启用；关闭时、跟随视线时不收起', async t => {
+  for (const [config, stays] of [[{}, false], [{ hideOnMove: false }, true], [{ pin: 'head' }, true]] as const) {
+    const r = rig(t, { config: { merge: 'none', ...config } });
+    await settle();
+    await shown(r);
+    r.vr.tilt(ACTION_STICK, SOURCE.left, { x: 0, y: 1 });
+    r.step(2);
+    assert.deepEqual([r.overlay.visible, r.state().shot.phase, r.state().shot.items[0]?.translated], [stays, 'done', 'こんにちは']);
+    await r.finish();
+    t.mock.reset();
+    t.mock.timers.reset();
+  }
 });
 
 test('扳机切换：关着(默认)时按扳机什么都不变', async t => {

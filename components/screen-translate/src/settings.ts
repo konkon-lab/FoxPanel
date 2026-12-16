@@ -52,6 +52,7 @@ export interface Display {
   align: Align;             // 文字的对齐
   text: Rgb | null;         // 字色；null = 取自截图
   background: Rgb | null;   // 底色；null = 取自截图
+  hideOnMove: boolean;      // 推动摇杆时收起译文；仅在译文留在空间里时起作用
   triggerToggle: boolean;   // 取景框没显示时按扳机，译文在原文和译文之间切换
 }
 
@@ -127,6 +128,7 @@ export function readSettings(config: Config, locale: Locale): Settings {
       align: ALIGNS.find(a => a === config['align']) ?? 'auto',
       text: config['textColor'] === 'custom' ? colorOf(config, 'textColorValue') : null,
       background: config['backColor'] === 'custom' ? colorOf(config, 'backColorValue') : null,
+      hideOnMove: config['hideOnMove'] !== false,
       triggerToggle: config['triggerToggle'] === true,
     },
     framing: {

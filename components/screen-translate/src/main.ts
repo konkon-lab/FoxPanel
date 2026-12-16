@@ -183,7 +183,8 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       else if (event.kind === 'capture') shot.capture(event.rect);
     },
     moving: () => {
-      if (settings.display.pin === 'world') shot.leave();
+      const { pin, hideOnMove } = settings.display;
+      if (hideOnMove && pin === 'world') shot.leave();
     },
     pull: () => {
       if (settings.display.triggerToggle && layer.live) shot.flip();
