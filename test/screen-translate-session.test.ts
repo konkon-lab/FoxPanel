@@ -6,7 +6,7 @@ import type { Block, Sheet } from '../components/screen-translate/src/blocks.ts'
 import { FakeLost, FakeSnapGpu, FakeSnapVr, testImage } from '../components/screen-translate/src/fake.ts';
 import { cornerPoses, cropBox, frameRect, MARK_METERS, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
-import { Layer, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
+import { ACK_MS, FRAME_MS, Layer, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, PROBE_MS } from '../components/screen-translate/src/session.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
@@ -718,9 +718,11 @@ const BLOCKS: Block[] = [{ x: 10, y: 20, width: 300, height: 40, line: 30, text:
 const QUAD = { pose: at(0, 1.6, -1.5), meters: 1.2, head: HEAD };
 const PAGE = { width: 1280, height: 720 };
 
-// 一块接在假的 SteamVR 和显卡上的译文悬浮窗口
+// 一块接在假的 SteamVR 和显卡上的译文悬浮窗口；时钟手动走
 function layerRig() {
   const r = {
+    now: 0,
+    logs: [] as string[],
     feeds: [] as FakeFeed[],
     opened: [] as { width: number; height: number }[],
     sent: [] as Sheet[],
@@ -752,6 +754,8 @@ function layerRig() {
     },
   };
   r.layer = new Layer({
+    now: () => r.now,
+    log: (text, level) => { r.logs.push(level ? `${level}: ${text}` : text); },
     key: `${APP}:result`,
     open: size => {
       r.opened.push(size);
@@ -807,6 +811,50 @@ test('译文：内容发送给译文页并保持绘制；回执之前到达的�
   const texture = r.gpu.objects.find(o => o.kind === 'texture');
   assert.deepEqual([texture?.kind === 'texture' && [texture.width, texture.height, texture.frames], r.overlay.texture === texture], [[1280, 720, [1n, 2n]], true]);
   assert.deepEqual(r.gpu.live().map(o => o.kind), ['query', 'texture']);
+});
+
+test('译文：本版内容的帧先于回执到达且之后页面不再输出帧：收到回执时请求页面重绘一帧，该帧复制完成后显示', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.feed.push(1, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.overlay.visible, r.feed.painting], [false, [true]]);
+  r.ack();
+  assert.deepEqual(r.feed.painting, [true, false, true]);
+  // 同一版本的回执再次到达(页面宽高变化时会再次回执)时不再请求重绘
+  r.ack();
+  assert.equal(r.feed.painting.length, 3);
+  r.layer.tick();
+  assert.equal(r.overlay.visible, false);
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.overlay.visible, r.logs], [true, []]);
+  r.now = FRAME_MS;
+  r.layer.tick();
+  assert.deepEqual(r.logs, []);
+});
+
+test('译文：回执到了 2 秒还没有它之后的帧，记一行错误并停画；之后到的帧照常显示', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.now = 100;
+  r.ack();
+  r.now = 100 + FRAME_MS - 1;
+  r.layer.tick();
+  assert.deepEqual([FRAME_MS, r.logs], [2000, []]);
+  r.now += 1;
+  r.layer.tick();
+  assert.deepEqual([r.logs, r.feed.painting, r.overlay.visible], [['error: the translation page drew revision 1 but no frame of it arrived in 2000 ms'], [true, false, true, false], false]);
+  r.layer.tick();
+  assert.equal(r.logs.length, 1);
+  r.feed.push(1, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, true);
 });
 
 test('译文：回执中的页面宽高与预期各相差 4 像素以内视为一致，超出则不一致', () => {
@@ -881,6 +929,92 @@ test('译文：不是最近一版的回执、宽高不对的回执不算；宽�
   assert.equal(r.overlay.visible, true);
   const textures = r.gpu.objects.filter(o => o.kind === 'texture');
   assert.deepEqual(textures.map(o => [o.kind === 'texture' && o.width, o.released]), [[1280, true], [640, true], [2560, false]]);
+});
+
+test('译文：3 秒没有对得上的回执记一行错误并停画；页面还在加载时不算时间', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.feed.state = 'loading';
+  r.layer.draw(BLOCKS);
+  r.now = ACK_MS + 500;
+  r.layer.tick();
+  assert.deepEqual(r.logs, []);
+  r.feed.state = 'ready';
+  r.layer.drawn({ rev: r.rev, width: 1000, height: 700 });
+  r.now += ACK_MS - 1;
+  r.layer.tick();
+  assert.deepEqual([r.logs, r.feed.painting], [[], [true]]);
+  r.now += 1;
+  r.layer.tick();
+  assert.deepEqual([ACK_MS, r.logs, r.feed.painting], [3000, ['error: the translation page did not draw revision 1 at 1280x720 in 3000 ms, it drew at 1000x700'], [true, false]]);
+  r.layer.tick();
+  assert.equal(r.logs.length, 1);
+});
+
+test('译文：页面无法打开或被宿主回收时记录一行日志，释放把手和持有的帧，下一次截图时打开新页面', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  const first = r.feed;
+  first.push(1, PAGE.width, PAGE.height);
+  first.tell('failed', 'no such entry');
+  assert.deepEqual([r.logs, first.closed, first.released, r.gpu.closed], [['error: the translation page cannot open: no such entry'], true, [1], [1n]]);
+  // 把手释放后：本次内容不发送，忽略其状态和帧，到达时限也不记录错误
+  r.layer.draw(BLOCKS);
+  first.tell('gone', 'closed');
+  first.push(2, PAGE.width, PAGE.height);
+  r.now = ACK_MS + FRAME_MS;
+  r.layer.tick();
+  assert.deepEqual([r.sent.length, r.logs.length, r.gpu.args('beginCopy').length, first.sizes, first.released], [1, 1, 0, [], [1, 2]]);
+  // 下一次截图开新的页面，照常显示
+  r.present(3);
+  assert.deepEqual([r.opened.length, r.feed !== first, r.overlay.visible], [2, true, true]);
+  // 显示中的页面被宿主回收：保留当前画面，下一次截图时打开新页面
+  const second = r.feed;
+  second.tell('gone', 'taken over');
+  assert.deepEqual([r.logs.at(-1), second.closed, r.overlay.visible], ['warn: the translation page is gone: taken over', true, true]);
+  r.present(4);
+  assert.deepEqual([r.opened.length, r.feed !== second, r.overlay.visible, r.logs.length], [3, true, true, 2]);
+});
+
+test('译文：某一帧无法复制(显卡设备未丢失)时仅丢弃该帧，同一原因仅记录一行错误；之后的帧正常显示', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.ack();
+  r.feed.push(1, PAGE.width, PAGE.height);
+  r.gpu.closeHandle(1n);                    // 这一帧的句柄打不开
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.logs, r.feed.released, r.overlay.visible], [['error: cannot copy a frame of the translation page: 共享纹理句柄 1 已经关掉'], [1], false]);
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.gpu.closeHandle(2n);
+  r.layer.tick();
+  r.feed.push(3, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.logs.length, r.feed.released, r.overlay.visible], [2, [1, 2, 3], true]);
+  assert.match(r.logs[1] ?? '', /句柄 2 /);
+  assert.deepEqual(r.gpu.live().map(o => o.kind), ['query', 'texture']);
+});
+
+test('译文：SteamVR 拒绝纹理时不显示，同一错误码仅记录一行错误；接受后的帧正常显示', () => {
+  const r = layerRig();
+  r.vr.textureError = 22;
+  r.present(1);
+  assert.deepEqual([r.overlay.visible, r.logs], [false, ['error: SteamVR rejected the translation texture: error 22']]);
+  // 这一版的回执和帧都到过了：不再记「没有帧」
+  r.now = FRAME_MS + ACK_MS;
+  r.layer.tick();
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.overlay.visible, r.logs.length], [false, 1]);
+  r.vr.textureError = 0;
+  r.feed.push(3, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.overlay.visible, r.logs.length], [true, 1]);
 });
 
 test('译文：仅保留最新一帧，复制未完成时不提交下一帧；宿主丢弃的帧关闭句柄、不归还', () => {
