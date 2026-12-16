@@ -1,5 +1,5 @@
 // 各组件用到的 SteamVR 和显卡能力的公共部分的接口：各组件在此之上加自己用到的方法。
-// 原生实现是 base.ts 的 OpenVrBase 和 ../d3d/device.ts 的 D3D，不碰原生库的实现在 fake.ts。
+// 原生实现是 base.ts 的 OpenVrCore、OpenVrBase 和 ../d3d/device.ts 的 D3D，不碰原生库的实现在 fake.ts。
 
 import type { Mat34 } from './mat.ts';
 

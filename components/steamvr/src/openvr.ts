@@ -6,14 +6,13 @@
 // 原始空间里的设备姿态不变，悬浮窗口和射线又是按原始空间给的，所以面板空间留在真实房间里，悬浮窗口不每帧重新放。
 // 基准在头显的姿态有效的那一帧定下；头显的追踪空间编号换了(原始空间换了一个)时重新定。
 
-import koffi from 'koffi';
 import type { Handle, Pose } from '../../_shared/openvr/api.ts';
 import { OpenVrBase } from '../../_shared/openvr/base.ts';
 import { closeOpenVr, openTables, runtimeRunning } from '../../_shared/openvr/entry.ts';
-import { applyDir, applyPoint, distance, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { applyDir, applyPoint, distance, invert, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import type { Tables } from '../../_shared/openvr/protos.ts';
 import {
-  EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, SIZE, TrackedDevicePose, type RawPose,
+  EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, SIZE,
 } from '../../_shared/openvr/structs.ts';
 import { levelBetween } from './geometry.ts';
 import type { Axis, ConnectOptions, Tip, Vr } from './api.ts';
@@ -39,6 +38,12 @@ function forget(kept: SpaceMemory): void {
   kept.base = null;
 }
 
+// 头显的姿态；无效时为 null
+function headOf(pose: (index: number) => Pose): Mat34 | null {
+  const { valid, mat } = pose(HMD_DEVICE);
+  return valid ? mat : null;
+}
+
 // 已安装 SteamVR 且 vrserver 正在运行；未运行时清除保留的基准
 export function steamVrRunning(): boolean {
   if (runtimeRunning()) return true;
@@ -62,7 +67,6 @@ export class OpenVR extends OpenVrBase implements Vr {
     }
   }
 
-  private readonly probeBuf: unknown = koffi.alloc(TrackedDevicePose, 1);   // 定基准时另取一次头显的姿态用
   private readonly follow: boolean;                      // 面板空间跟着游玩空间
   private readonly log: ConnectOptions['log'];
   private readonly kept: SpaceMemory;
@@ -109,51 +113,29 @@ export class OpenVR extends OpenVrBase implements Vr {
   // 当前所有设备在面板空间里的姿态，按设备序号取。随游玩空间移动时：尚未确定基准且头显姿态有效时确定基准；
   // 已确定时按原始空间读取并乘以基准(姿态无效的设备所保留的旧矩阵同样处理)，头显追踪空间编号变化时重新确定
   poses(): (index: number) => Pose {
+    let pose = this.posesIn(this.follow && this.base ? ORIGIN_RAW : ORIGIN_STANDING);
+    const head = headOf(pose);
     if (this.follow && this.base) {
-      this.sys.poses(ORIGIN_RAW, 0, this.poseBuf, MAX_DEVICES);
       const id = this.universeId();
       if (id !== 0n && id !== this.universe) {
         if (this.universe === 0n) this.kept.id = this.universe = id;
-        else if (this.head(this.poseBuf)) this.rebase(ORIGIN_RAW, id, false);
+        else if (head) this.rebase(ORIGIN_RAW, head, id, false);
       }
-    } else {
-      this.sys.poses(ORIGIN_STANDING, 0, this.poseBuf, MAX_DEVICES);
-      if (this.follow && this.head(this.poseBuf) && this.rebase(ORIGIN_STANDING, this.universeId(), true)) {
-        this.sys.poses(ORIGIN_RAW, 0, this.poseBuf, MAX_DEVICES);
-      }
-    }
+    } else if (this.follow && head && this.rebase(ORIGIN_STANDING, head, this.universeId(), true)) pose = this.posesIn(ORIGIN_RAW);
     const { base } = this;
+    if (!base) return pose;
     return index => {
-      if (index < 0 || index >= MAX_DEVICES) return { valid: false, mat: IDENTITY };
-      const p = koffi.decode(this.poseBuf, index * SIZE.pose, TrackedDevicePose) as RawPose;
-      const mat = p.mDeviceToAbsoluteTracking.m as Mat34;
-      return { valid: p.bPoseIsValid && p.bDeviceIsConnected, mat: base ? mul(base, mat) : mat };
+      const p = pose(index);
+      return index >= 0 && index < MAX_DEVICES ? { valid: p.valid, mat: mul(base, p.mat) } : p;
     };
   }
 
-  // 头显当前的追踪空间编号；无法读取或不存在时为 0
-  private universeId(): bigint {
-    const err = [0];
-    const v = this.sys.uint64Prop(HMD_DEVICE, PROP_UNIVERSE_ID, err);
-    if (err[0] !== 0) return 0n;
-    if (typeof v === 'bigint') return v;
-    return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? BigInt(v) : 0n;
-  }
-
-  // 姿态缓冲里头显的姿态；无效时为 null
-  private head(buf: unknown): Mat34 | null {
-    const p = koffi.decode(buf, HMD_DEVICE * SIZE.pose, TrackedDevicePose) as RawPose;
-    return p.bPoseIsValid && p.bDeviceIsConnected ? Array.from(p.mDeviceToAbsoluteTracking.m) as Mat34 : null;
-  }
-
-  // 定基准。held 是姿态缓冲里的姿态取自哪个空间(头显在里面有效)，id 是头显这一刻的追踪空间编号。
+  // 定基准。held 是已取的姿态所在的空间，here 是头显在其中的姿态，id 是头显这一刻的追踪空间编号。
   // 基准按顺序获取：first(本次连接首次确定)且本进程上次连接在同一追踪空间中已确定过时，沿用该基准；
   // SteamVR 给的原始空间到站立空间的变换(是刚体变换才用)；头显在站立空间和原始空间里的两个姿态之间的变换。
   // 确定后按原始空间重新放置已记录的悬浮窗口。均无法获取时不确定基准(日志仅记录一次)，已确定的基准保持不变，返回 false
-  private rebase(held: number, id: bigint, first: boolean): boolean {
-    this.sys.poses(held === ORIGIN_RAW ? ORIGIN_STANDING : ORIGIN_RAW, 0, this.probeBuf, 1);
-    const here = this.head(this.poseBuf);
-    const there = this.head(this.probeBuf);
+  private rebase(held: number, here: Mat34, id: bigint, first: boolean): boolean {
+    const there = headOf(this.posesIn(held === ORIGIN_RAW ? ORIGIN_STANDING : ORIGIN_RAW, 1));
     const standing = held === ORIGIN_RAW ? there : here;
     const raw = held === ORIGIN_RAW ? here : there;
     const reuse = first && id !== 0n && id === this.kept.id ? this.kept.base : null;
@@ -193,11 +175,10 @@ export class OpenVR extends OpenVrBase implements Vr {
 
   // ---------- 悬浮窗口 ----------
 
-  // 销毁一个悬浮窗口；销毁成功后才从本进程占用的键中移除
-  override destroy(h: Handle): void {
-    if (this.ov.destroy(h) !== 0) return;
-    this.spots.delete(h);
-    for (const [key, handle] of this.owned) if (handle === h) this.owned.delete(key);
+  override destroy(h: Handle): boolean {
+    const done = super.destroy(h);
+    if (done) this.spots.delete(h);
+    return done;
   }
 
   setBounds(h: Handle, left: number, top: number, right: number, bottom: number): void {

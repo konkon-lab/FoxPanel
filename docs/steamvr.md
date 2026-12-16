@@ -46,7 +46,7 @@
 | `components/_shared/openvr/fntables.ts` | 各接口函数表的方法顺序和接口版本，由 `scripts/gen-openvr.ts`(读 `vendor/openvr/openvr_capi.h`)生成 |
 | `components/_shared/openvr/entry.ts` | `openvr_api.dll` 的入口：DLL 的位置(`useOpenVrDll`)、探测 SteamVR 在不在运行(`runtimeRunning`)、以悬浮窗口应用身份初始化并取各接口的函数表(`openTables`)、结束(`closeOpenVr`)。初始化和结束是整个进程的：一个进程里只有一个连接 |
 | `components/_shared/openvr/api.ts` | 公共部分的接口：`TrackingVr`(姿态、事件、动作)、`OverlayVr`(加上悬浮窗口)、`FrameGpu`(共享纹理复制到常驻纹理)，以及句柄、姿态、按键的类型；各组件的接口在此之上加自己用到的方法 |
-| `components/_shared/openvr/base.ts` | `OpenVrBase`：一次连接里各悬浮窗口应用都用到的部分——设备姿态(按给的空间取)、事件、刷新率、头显所在的显卡、悬浮窗口的建和销毁、显示和隐藏、宽度、排序、贴纹理和贴像素、预乘透明度的标记、位置，动作清单、动作句柄、动作集、数字动作、一维模拟动作(`axis`)和动作的状态来自哪个按键(`origin`) |
+| `components/_shared/openvr/base.ts` | 公共部分的原生实现。`OpenVrCore`：设备姿态(按给的空间取)、事件、追踪空间编号，动作清单、动作句柄、动作集、数字动作、一维模拟动作(`axis`)和动作的状态来自哪个按键(`origin`)；姿态的缓冲首次用到时分配，断开时释放。`OpenVrBase`：在此之上加刷新率、头显所在的显卡和悬浮窗口(建和销毁、显示和隐藏、宽度、排序、贴纹理和贴像素、预乘透明度的标记、位置) |
 | `components/_shared/openvr/app.ts` | `identify`：临时登记应用清单、将本进程标识为其中的应用、设置动作清单(截图翻译用；显示方永久登记，不用它) |
 | `components/_shared/openvr/probe.ts` | `Probe`：没连着时每 5 秒(`PROBE_MS`)探测一次、SteamVR 在运行就连接，同一个错误只记一次日志；`tickMs` 由头显刷新率算每帧循环的间隔。断开时的清理由各组件自己做 |
 | `components/_shared/openvr/fake.ts` | 不依赖原生库的公共部分：记录调用的 `Recorder`、悬浮窗口和输入(`FakeOverlayVr`)、显卡设备的对象(`FakeFrameGpu`) |

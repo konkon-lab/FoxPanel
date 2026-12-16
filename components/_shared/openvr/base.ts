@@ -1,4 +1,4 @@
-// 和 SteamVR 的一次连接里各悬浮窗口应用都用到的部分：设备姿态、事件、悬浮窗口、动作。
+// 和 SteamVR 的一次连接里各组件都用到的部分：OpenVrCore 是设备姿态、事件、动作，OpenVrBase 在此之上加悬浮窗口。
 // 各方法是对函数表中对应项的薄封装；连接用 entry.ts 的 openTables，结束用 shutdown()。
 
 import koffi from 'koffi';
@@ -7,11 +7,14 @@ import { closeOpenVr } from './entry.ts';
 import { IDENTITY, type Mat34 } from './mat.ts';
 import type { Tables } from './protos.ts';
 import {
-  DEFAULT_HZ, EVENTS_MAX, FLAG_PREMULTIPLIED, MAX_DEVICES, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY, RGBA_BYTES, SIZE, TEXTURE_DIRECTX, TrackedDevicePose, type RawPose,
+  DEFAULT_HZ, EVENTS_MAX, FLAG_PREMULTIPLIED, HMD_DEVICE, MAX_DEVICES, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY, PROP_UNIVERSE_ID, RGBA_BYTES, SIZE, TEXTURE_DIRECTX,
+  TrackedDevicePose, type RawPose,
 } from './structs.ts';
 
+const NO_POSE: Pose = { valid: false, mat: IDENTITY };
+
 // IVRSystem 里用到的函数
-export function bindSystem(t: Tables['system']) {
+function bindSystem(t: Tables['system']) {
   return {
     poses: t.fn<[number, number, unknown, number], void>('GetDeviceToAbsoluteTrackingPose'),
     rawToStanding: t.fn<[], unknown>('GetRawZeroPoseToStandingAbsoluteTrackingPose'),
@@ -25,7 +28,7 @@ export function bindSystem(t: Tables['system']) {
 }
 
 // IVROverlay 里用到的函数
-export function bindOverlay(t: Tables['overlay']) {
+function bindOverlay(t: Tables['overlay']) {
   return {
     find: t.fn<[string, Handle[]], number>('FindOverlay'),
     create: t.fn<[string, string, Handle[]], number>('CreateOverlay'),
@@ -46,7 +49,7 @@ export function bindOverlay(t: Tables['overlay']) {
 }
 
 // IVRInput 里用到的函数
-export function bindInput(t: Tables['input']) {
+function bindInput(t: Tables['input']) {
   return {
     manifest: t.fn<[string], number>('SetActionManifestPath'),
     setHandle: t.fn<[string, Handle[]], number>('GetActionSetHandle'),
@@ -60,55 +63,62 @@ export function bindInput(t: Tables['input']) {
   };
 }
 
-export class OpenVrBase {
-  protected readonly poseBuf: unknown = koffi.alloc(TrackedDevicePose, MAX_DEVICES);
-  protected readonly owned = new Map<string, Handle>();   // 本次连接中自行创建且尚未成功销毁的悬浮窗口：键 → 句柄
+export class OpenVrCore {
   protected readonly sys: ReturnType<typeof bindSystem>;
-  protected readonly ov: ReturnType<typeof bindOverlay>;
   protected readonly inp: ReturnType<typeof bindInput>;
+  private readonly close: () => void;                      // 结束和 SteamVR 的连接
+  private readonly buffers = new Map<number, unknown>();   // 姿态的缓冲：设备数 → 指针。首次用到时分配，断开时释放(koffi.alloc 的内存不随垃圾回收释放)
+  private ended = false;                                   // 已断开
 
   // 从各接口的函数表里取出用到的函数
-  constructor(tables: Pick<Tables, 'system' | 'overlay' | 'input'>) {
+  constructor(tables: Pick<Tables, 'system' | 'input'>, close: () => void = closeOpenVr) {
     this.sys = bindSystem(tables.system);
-    this.ov = bindOverlay(tables.overlay);
     this.inp = bindInput(tables.input);
+    this.close = close;
   }
 
   // 结束这次连接
   shutdown(): void {
-    this.owned.clear();
-    closeOpenVr();
+    if (this.ended) return;
+    this.ended = true;
+    for (const buf of this.buffers.values()) koffi.free(buf);
+    this.buffers.clear();
+    this.close();
   }
 
   // ---------- 系统 ----------
-
-  // 头显所在显卡的 LUID(建 D3D 设备用)，0 = 未知
-  outputLuid(): bigint {
-    const out = [0n];
-    this.sys.outputDevice(out, TEXTURE_DIRECTX, null);
-    return BigInt(out[0] ?? 0);
-  }
-
-  // 头显刷新率(Hz)，无法获取时为 DEFAULT_HZ
-  refreshRate(): number {
-    const err = [0];
-    const hz = this.sys.floatProp(0, PROP_DISPLAY_FREQUENCY, err);
-    return err[0] === 0 && hz > 0 ? hz : DEFAULT_HZ;
-  }
 
   // 一只手(ROLE_LEFT / ROLE_RIGHT)的设备序号
   roleIndex(role: number): number {
     return this.sys.roleIndex(role);
   }
 
-  // 取一次全部设备在 origin(ORIGIN_STANDING / ORIGIN_RAW)这个空间里的姿态，返回按设备序号读的函数；0 号是头显
-  posesIn(origin: number): (index: number) => Pose {
-    this.sys.poses(origin, 0, this.poseBuf, MAX_DEVICES);
+  // 取一次前 count 个设备在 origin(ORIGIN_STANDING / ORIGIN_RAW)这个空间里的姿态，返回按设备序号读的函数；
+  // 序号超出范围、已断开时为 null。下一次以相同的 count 读取时，先前返回的函数读到的是新的姿态
+  protected rawPoses(origin: number, count = MAX_DEVICES): (index: number) => RawPose | null {
+    if (this.ended) return () => null;
+    let buf = this.buffers.get(count);
+    if (buf === undefined) this.buffers.set(count, buf = koffi.alloc(TrackedDevicePose, count));
+    this.sys.poses(origin, 0, buf, count);
+    return index => (this.ended || index < 0 || index >= count ? null : koffi.decode(buf, index * SIZE.pose, TrackedDevicePose) as RawPose);
+  }
+
+  // 取一次前 count 个设备在 origin 这个空间里的姿态，返回按设备序号读的函数；0 号是头显
+  posesIn(origin: number, count = MAX_DEVICES): (index: number) => Pose {
+    const raw = this.rawPoses(origin, count);
     return index => {
-      if (index < 0 || index >= MAX_DEVICES) return { valid: false, mat: IDENTITY };
-      const p = koffi.decode(this.poseBuf, index * SIZE.pose, TrackedDevicePose) as RawPose;
-      return { valid: p.bPoseIsValid && p.bDeviceIsConnected, mat: p.mDeviceToAbsoluteTracking.m as Mat34 };
+      const p = raw(index);
+      return p ? { valid: p.bPoseIsValid && p.bDeviceIsConnected, mat: p.mDeviceToAbsoluteTracking.m as Mat34 } : NO_POSE;
     };
+  }
+
+  // 头显当前的追踪空间编号；无法读取或不存在时为 0
+  universeId(): bigint {
+    const err = [0];
+    const v = this.sys.uint64Prop(HMD_DEVICE, PROP_UNIVERSE_ID, err);
+    if (err[0] !== 0) return 0n;
+    if (typeof v === 'bigint') return v;
+    return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? BigInt(v) : 0n;
   }
 
   // 取出所有待处理事件的类型
@@ -121,43 +131,6 @@ export class OpenVrBase {
     }
     return types;
   }
-
-  // ---------- 悬浮窗口 ----------
-
-  // 建一个悬浮窗口；键被本次连接中自行创建且未成功销毁的悬浮窗口占用时，复用该悬浮窗口并将其隐藏。
-  // 键被其他程序占用时仍抛出异常，不操作该悬浮窗口
-  overlay(key: string, name: string): Handle {
-    const out: Handle[] = [0];
-    const e = this.ov.create(key, name, out);
-    if (e === OVERLAY_KEY_IN_USE && this.owned.has(key) && this.ov.find(key, out) === 0) {
-      const found = out[0] ?? 0;
-      this.owned.set(key, found);
-      this.ov.hide(found);
-      return found;
-    }
-    if (e !== 0) throw new Error(`创建悬浮窗口 ${key} 失败 ${e}`);
-    const made = out[0] ?? 0;
-    this.owned.set(key, made);
-    return made;
-  }
-
-  // 销毁一个悬浮窗口；销毁成功后才从自有键中移除
-  destroy(h: Handle): void {
-    if (this.ov.destroy(h) !== 0) return;
-    for (const [key, handle] of this.owned) if (handle === h) this.owned.delete(key);
-  }
-  show(h: Handle): boolean { return this.ov.show(h) === 0; }
-  hide(h: Handle): boolean { return this.ov.hide(h) === 0; }
-  setWidth(h: Handle, meters: number): void { this.ov.width(h, meters); }
-  setSortOrder(h: Handle, order: number): void { this.ov.sortOrder(h, order); }
-  // 贴一张 RGBA 图像(像素直接交给 SteamVR)；返回错误码，0 = 成功
-  setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number { return this.ov.raw(h, rgba, width, height, RGBA_BYTES); }
-  // 贴一张 D3D11 纹理；返回错误码，0 = 成功
-  setTexture(h: Handle, d3dTexture: unknown): number { return this.ov.texture(h, { handle: d3dTexture, eType: TEXTURE_DIRECTX, eColorSpace: 0 }); }
-  // 告诉 SteamVR 这个悬浮窗口的纹理是预乘透明度的(页面提交的帧即为此格式)，以免半透明区域变暗
-  setPremultiplied(h: Handle): void { this.ov.flag(h, FLAG_PREMULTIPLIED, true); }
-  // 悬浮窗口在 origin 这个空间里的位置
-  setTransform(h: Handle, origin: number, mat: Mat34): void { this.ov.setTransform(h, origin, { m: mat }); }
 
   // ---------- 输入 ----------
 
@@ -199,4 +172,69 @@ export class OpenVrBase {
     if (e !== 0 || !d['bActive']) return null;
     return (d['activeOrigin'] as Handle | undefined) || null;
   }
+}
+
+export class OpenVrBase extends OpenVrCore {
+  protected readonly ov: ReturnType<typeof bindOverlay>;
+  private readonly owned = new Map<string, Handle>();   // 本次连接中自行创建且尚未成功销毁的悬浮窗口：键 → 句柄
+
+  constructor(tables: Pick<Tables, 'system' | 'overlay' | 'input'>) {
+    super(tables);
+    this.ov = bindOverlay(tables.overlay);
+  }
+
+  override shutdown(): void {
+    this.owned.clear();
+    super.shutdown();
+  }
+
+  // 头显所在显卡的 LUID(建 D3D 设备用)，0 = 未知
+  outputLuid(): bigint {
+    const out = [0n];
+    this.sys.outputDevice(out, TEXTURE_DIRECTX, null);
+    return BigInt(out[0] ?? 0);
+  }
+
+  // 头显刷新率(Hz)，无法获取时为 DEFAULT_HZ
+  refreshRate(): number {
+    const err = [0];
+    const hz = this.sys.floatProp(HMD_DEVICE, PROP_DISPLAY_FREQUENCY, err);
+    return err[0] === 0 && hz > 0 ? hz : DEFAULT_HZ;
+  }
+
+  // 建一个悬浮窗口；键被本次连接中自行创建且未成功销毁的悬浮窗口占用时，复用该悬浮窗口并将其隐藏。
+  // 键被其他程序占用时仍抛出异常，不操作该悬浮窗口
+  overlay(key: string, name: string): Handle {
+    const out: Handle[] = [0];
+    const e = this.ov.create(key, name, out);
+    if (e === OVERLAY_KEY_IN_USE && this.owned.has(key) && this.ov.find(key, out) === 0) {
+      const found = out[0] ?? 0;
+      this.owned.set(key, found);
+      this.ov.hide(found);
+      return found;
+    }
+    if (e !== 0) throw new Error(`创建悬浮窗口 ${key} 失败 ${e}`);
+    const made = out[0] ?? 0;
+    this.owned.set(key, made);
+    return made;
+  }
+
+  // 销毁一个悬浮窗口；销毁成功后才从自有键中移除，返回是否成功
+  destroy(h: Handle): boolean {
+    if (this.ov.destroy(h) !== 0) return false;
+    for (const [key, handle] of this.owned) if (handle === h) this.owned.delete(key);
+    return true;
+  }
+  show(h: Handle): boolean { return this.ov.show(h) === 0; }
+  hide(h: Handle): boolean { return this.ov.hide(h) === 0; }
+  setWidth(h: Handle, meters: number): void { this.ov.width(h, meters); }
+  setSortOrder(h: Handle, order: number): void { this.ov.sortOrder(h, order); }
+  // 贴一张 RGBA 图像(像素直接交给 SteamVR)；返回错误码，0 = 成功
+  setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number { return this.ov.raw(h, rgba, width, height, RGBA_BYTES); }
+  // 贴一张 D3D11 纹理；返回错误码，0 = 成功
+  setTexture(h: Handle, d3dTexture: unknown): number { return this.ov.texture(h, { handle: d3dTexture, eType: TEXTURE_DIRECTX, eColorSpace: 0 }); }
+  // 告诉 SteamVR 这个悬浮窗口的纹理是预乘透明度的(页面提交的帧即为此格式)，以免半透明区域变暗
+  setPremultiplied(h: Handle): void { this.ov.flag(h, FLAG_PREMULTIPLIED, true); }
+  // 悬浮窗口在 origin 这个空间里的位置
+  setTransform(h: Handle, origin: number, mat: Mat34): void { this.ov.setTransform(h, origin, { m: mat }); }
 }
