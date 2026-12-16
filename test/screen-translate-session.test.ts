@@ -1094,7 +1094,7 @@ test('译文：某一帧无法复制(显卡设备未丢失)时仅丢弃该帧，
   r.gpu.closeHandle(1n);                    // 这一帧的句柄打不开
   r.layer.tick();
   r.layer.tick();
-  assert.deepEqual([r.logs, r.feed.released, r.overlay.visible], [['error: cannot copy a frame of the translation page: 共享纹理句柄 1 已经关掉'], [1], false]);
+  assert.deepEqual([r.logs, r.feed.released, r.overlay.visible], [['error: cannot copy a frame of the translation page: 共享纹理句柄 1 已关闭'], [1], false]);
   r.feed.push(2, PAGE.width, PAGE.height);
   r.gpu.closeHandle(2n);
   r.layer.tick();

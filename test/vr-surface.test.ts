@@ -1,7 +1,8 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { check, deviceLost, GpuLost } from '../components/_shared/d3d/com.ts';
-import { FAKE_MODEL, FakeGpu, FakeVr, type Call } from '../components/steamvr/src/fake.ts';
+import type { Call } from '../components/_shared/openvr/fake.ts';
+import { FAKE_MODEL, FakeGpu, FakeVr } from '../components/steamvr/src/fake.ts';
 import { IDENTITY } from '../components/_shared/openvr/mat.ts';
 import { ROLE_LEFT } from '../components/_shared/openvr/structs.ts';
 import { APP_KEY, overlayKey, Surface } from '../components/steamvr/src/surface.ts';
