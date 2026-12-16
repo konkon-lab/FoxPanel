@@ -15,6 +15,9 @@ export interface Setup {
 // 从它在图里的左上角起顺时针排，竖排的一行也一样；上边是较平的那一对边(和水平方向的夹角不超过 45°)里靠上的一条
 export type Quad = readonly [number, number, number, number, number, number, number, number];
 
+// 四个角的像素，次序同 Quad
+export const cornersOf = (q: Quad): [number, number][] => [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]];
+
 // 识别出的一行
 export interface Line {
   quad: Quad;

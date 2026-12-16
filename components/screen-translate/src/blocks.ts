@@ -4,7 +4,8 @@
 import type { Box } from '../../_shared/d3d/device.ts';
 import { isObject } from '../../_shared/util.ts';
 import { sheetPoint, sheetSize, toRect, type EyeView, type Rect } from './frame.ts';
-import type { Line, Quad } from './ocr-protocol.ts';
+import { median } from './median.ts';
+import { cornersOf, type Line, type Quad } from './ocr-protocol.ts';
 import type { Paragraph } from './paragraphs.ts';
 
 // 一段在译文页里占的位置(CSS 像素，从左上角起)；line 是原文一行的高(CSS 像素)，译文的字号不超过它
@@ -37,28 +38,19 @@ export interface Sheet {
   blocks: Block[];
 }
 
-// 四边形的四个角
-const corners = (q: Quad): [number, number][] => [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]];
-
 // 一行的高度(像素)：四边形相邻两边中较短的一边(竖排时为行宽)
 function lineHeight(q: Quad): number {
   return Math.min(Math.hypot(q[2] - q[0], q[3] - q[1]), Math.hypot(q[6] - q[0], q[7] - q[1]));
 }
 
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
-
 // 一段在译文页里占的位置。paragraph 和 lines 的像素是裁剪出的位图里的，box 是这张位图在眼睛图像里的区域，
-// view 是取图那一帧那只眼的姿态和视锥，rect 是取景矩形。四个角各自换到页面上再取外接矩形、夹进页面；
+// view 是取图时该眼的姿态和视锥，rect 是取景矩形。四个角各自换到页面上再取外接矩形并限制在页面范围内；
 // 任一角无法换算(视线与矩形所在平面不相交)或裁剪后不足一个像素时为 null
 export function spotOf(paragraph: Paragraph, lines: readonly Line[], box: Box, view: EyeView, rect: Rect): Spot | null {
   const page = sheetSize(rect);
   const xs: number[] = [];
   const ys: number[] = [];
-  for (const [x, y] of corners(paragraph.quad)) {
+  for (const [x, y] of cornersOf(paragraph.quad)) {
     const at = toRect(view, rect, box.left + x, box.top + y);
     if (!at) return null;
     const p = sheetPoint(rect, at.u, at.v);
