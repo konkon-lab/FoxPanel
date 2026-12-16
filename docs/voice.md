@@ -170,11 +170,11 @@
 
 ### 别的组件用翻译服务
 
-翻译服务不只由翻译组件来调：别的主进程组件在清单 `uses` 里写 `translator`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调生效的那一家(`ctx.relay.use('translator')`)。生效的那一家就是翻译组件的设置「翻译服务」选中的那一家：这项设置的值是 `translator` 的选用记录。没选过、而开着的翻译服务恰好一个时用的是它；选中的那一家没开时没有生效的。提示词只在那一家的状态写着 `prompt: true` 时带上。
+翻译服务不只由翻译组件来调：别的主进程组件在清单 `uses` 里写 `translator`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调生效的那一家(`ctx.relay.use('translator')`)。生效的那一家就是翻译组件的设置「翻译服务」选中的那一家：这项设置的值是 `translator` 的选用记录。没选过、而开着的翻译服务恰好一个时用的是它；选中的那一家没开时没有生效的。预装的截图翻译组件这样用(见 [截图翻译](screen-translate.md))，它给的提示词只在那一家的状态写着 `prompt: true` 时带上。
 
 - `activeTranslator` 给出生效那一家的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的换了一家、它的状态变成 `null` 时缓存清空。
 - 有组件用 `use` 订阅着 `translator` 时，开着但没被选用的翻译服务在组件页标成待命(规则见 [组件进程](component-process.md#远程服务))。
-- 本地的翻译服务按「登记生效着、有开着的组件清单 `uses` 或 `requires` 里写了 `translator`」提前加载模型(`components/_shared/used.ts`)。
+- 本地的翻译服务按「登记生效着、有开着的组件清单 `uses` 或 `requires` 里写了 `translator`」提前加载模型(`components/_shared/used.ts`)：截图翻译开着、选中的是它时模型加载着。
 
 ## 百炼的三个组件
 
@@ -209,7 +209,7 @@
 | `speech.ts` | 登记成合成服务(远程服务 `synthesizer`，`serveSynthesizer`)：发布状态，只收主进程组件发的调用，文字收窄后交给组件自己的合成函数 |
 | `recognition.ts` | 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)：把一次次识别分开，收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态 |
 | `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator(ctx, { prompt, translate })`)：发布状态 `{ prompt }`(提示词用不用得上)，只收主进程组件发的调用，文字、目标语言和提示词收窄后交给组件自己的翻译函数(提示词去掉首尾空白) |
-| `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；用生效的那一家(`activeTranslator`)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
+| `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；用生效的那一家(`activeTranslator`，截图翻译组件用)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
 | `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务和本地的合成服务用 |
 | `used.ts` | 登记的远程服务现在有没有人用(登记生效着、有开着的组件清单里写了这个服务名)；本地的合成服务、翻译服务按它提前加载和放掉模型 |
@@ -503,7 +503,7 @@
 
 ## 模型文件的下载
 
-本地的合成服务、本地的翻译服务的模型由用户在组件详情的「模型文件」一节下载，两个组件用同一份代码：
+本地的合成服务、本地的翻译服务和截图翻译组件的识别模型由用户在组件详情的「模型文件」一节下载，三个组件用同一份代码：
 
 | 文件 | 内容 |
 |---|---|
