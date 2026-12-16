@@ -1,7 +1,8 @@
-// 截图翻译组件测试的公共部分：姿态、手动推进的时钟、已接入的会话(假的 SteamVR 和显卡)。
+// 截图翻译组件测试的公共部分：姿态、手动推进的时钟、已接入的会话(假的 SteamVR 和显卡)及假的译文页。
 
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
+import type { CanvasFeed, PanelFrame, PanelPageState } from '@konkon-lab/foxpanel-sdk';
 import type { SnapLink } from '../components/screen-translate/src/api.ts';
 import { FakeSnapBackend, type FakeSnapGpu, type FakeSnapOverlay, type FakeSnapVr } from '../components/screen-translate/src/fake.ts';
 import { frameRect, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
@@ -169,3 +170,45 @@ export function connected(t: TestContext): SnapRig {
 
 // 眼睛就在头显的位置、上下左右各 45° 的视锥，图像 200 × 200
 export const VIEW: EyeView = { head: HEAD, pose: HEAD, frustum: { left: -1, right: 1, top: -1, bottom: 1 }, width: 200, height: 200 };
+
+// 假的译文页：记录各次调用，帧和宿主释放帧的通知由测试发送
+export class FakeFeed implements CanvasFeed {
+  readonly id = `${APP}/canvas.js`;
+  readonly width = 0;
+  readonly height = 0;
+  state: PanelPageState = 'ready';
+  readonly painting: boolean[] = [];             // 各次 setPainting 给的值
+  readonly sizes: [number, number][] = [];       // 各次 resize 给的宽高
+  readonly released: number[] = [];              // 已归还各帧的序号
+  closed = false;
+  private frame: (f: PanelFrame) => void = () => {};
+  private drop: (seq: number) => void = () => {};
+  private told: (state: PanelPageState, detail?: string) => void = () => {};
+
+  onFrame(fn: (f: PanelFrame) => void): void { this.frame = fn; }
+  onDrop(fn: (seq: number) => void): void { this.drop = fn; }
+  onSize(): void {}
+  onState(fn: (state: PanelPageState, detail?: string) => void): void { this.told = fn; }
+  release(seq: number): void { this.released.push(seq); }
+  input(): void {}
+  setPainting(on: boolean): void { this.painting.push(on); }
+  setFrameRate(): void {}
+  close(): void { this.closed = true; }
+  resize(width: number, height: number): void { this.sizes.push([width, height]); }
+
+  // 页面提交一帧：序号 seq，共享纹理的句柄为 BigInt(seq)
+  push(seq: number, width: number, height: number): void {
+    this.frame({ seq, handle: BigInt(seq), width, height });
+  }
+
+  // 宿主释放了一帧
+  dropped(seq: number): void {
+    this.drop(seq);
+  }
+
+  // 页面的状态变了
+  tell(state: PanelPageState, detail?: string): void {
+    this.state = state;
+    this.told(state, detail);
+  }
+}

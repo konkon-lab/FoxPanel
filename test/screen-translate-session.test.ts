@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { FakeLost, FakeSnapGpu, testImage } from '../components/screen-translate/src/fake.ts';
+import type { Block, Sheet } from '../components/screen-translate/src/blocks.ts';
+import { FakeLost, FakeSnapGpu, FakeSnapVr, testImage } from '../components/screen-translate/src/fake.ts';
 import { cornerPoses, cropBox, frameRect, MARK_METERS, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
+import { Layer, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, PROBE_MS } from '../components/screen-translate/src/session.ts';
+import { readSettings } from '../components/screen-translate/src/settings.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
-import { APP, at, BLOCK, connected, defaultRect, DEVICE, HEAD, LEFT, near, PROBE, RIGHT, ROLE, SnapRig, SOURCE } from './screen-translate-helpers.ts';
+import { APP, at, BLOCK, connected, defaultRect, DEVICE, FakeFeed, HEAD, LEFT, near, PROBE, RIGHT, ROLE, SnapRig, SOURCE } from './screen-translate-helpers.ts';
 
 const VR_DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate', 'vr');
 const json = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(VR_DIR, name), 'utf8'));
@@ -707,4 +710,245 @@ test('应用清单和三份绑定：应用键一样；绑定只有两只手的�
       else assert.deepEqual(s.parameters, controller_type === 'knuckles' ? { force_input: 'force', touchy_click: 'true' } : undefined);
     }
   }
+});
+
+// ---------- 译文的悬浮窗口 ----------
+
+const BLOCKS: Block[] = [{ x: 10, y: 20, width: 300, height: 40, line: 30, text: '你好', align: 'left', bg: '#000000', fg: '#ffffff' }];
+const QUAD = { pose: at(0, 1.6, -1.5), meters: 1.2, head: HEAD };
+const PAGE = { width: 1280, height: 720 };
+
+// 一块接在假的 SteamVR 和显卡上的译文悬浮窗口
+function layerRig() {
+  const r = {
+    feeds: [] as FakeFeed[],
+    opened: [] as { width: number; height: number }[],
+    sent: [] as Sheet[],
+    vr: new FakeSnapVr(),
+    gpu: new FakeSnapGpu(),
+    display: readSettings({}, 'zh-Hans').display,
+    layer: null as unknown as Layer,
+    get feed(): FakeFeed {
+      return r.feeds.at(-1) ?? assert.fail('译文页没开');
+    },
+    get overlay() {
+      return r.vr.find(`${APP}:result`) ?? assert.fail('没有译文的悬浮窗口');
+    },
+    get rev(): number {
+      return r.sent.at(-1)?.rev ?? assert.fail('没发过内容');
+    },
+    // 译文页回执最近一版(回执有效时请求页面重绘一帧，该帧由测试提供)
+    ack(size = PAGE): void {
+      r.layer.drawn({ rev: r.rev, ...size });
+    },
+    // 开页、画一版、回执、交一帧并复制完：译文显示出来
+    present(seq: number): void {
+      r.layer.open(QUAD, PAGE);
+      r.layer.draw(BLOCKS);
+      r.ack();
+      r.feed.push(seq, PAGE.width, PAGE.height);
+      r.layer.tick();
+      r.layer.tick();
+    },
+  };
+  r.layer = new Layer({
+    key: `${APP}:result`,
+    open: size => {
+      r.opened.push(size);
+      const feed = new FakeFeed();
+      r.feeds.push(feed);
+      return feed;
+    },
+    send: sheet => { r.sent.push(sheet); },
+    display: () => r.display,
+  });
+  r.layer.attach(r.vr, r.gpu);
+  return r;
+}
+
+test('译文：连接时创建隐藏的悬浮窗口和进度查询；首次截图时打开译文页，之后仅调整页面宽高', () => {
+  const r = layerRig();
+  assert.deepEqual([RESULT_SORT, SHEET_FPS, r.overlay.sort, r.overlay.visible, r.gpu.live().map(o => o.kind), r.opened], [5, 10, 5, false, ['query'], []]);
+  r.layer.open(QUAD, PAGE);
+  assert.deepEqual([r.opened, r.overlay.pose, r.overlay.meters, r.feed.sizes], [[PAGE], QUAD.pose, 1.2, []]);
+  r.layer.open({ pose: at(1, 1, -2), meters: 0.8, head: HEAD }, { width: 640, height: 1280 });
+  assert.deepEqual([r.opened.length, r.feed.sizes, r.overlay.pose, r.overlay.meters], [1, [[640, 1280]], at(1, 1, -2), 0.8]);
+});
+
+test('译文：留在空间里时放在译文平面上；跟随视线时跟着头显、在视野正中，离头显的距离和宽度一样', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  assert.deepEqual([r.overlay.device, r.overlay.pose, r.overlay.meters, r.vr.args('placeOn')], [null, QUAD.pose, 1.2, []]);
+  r.display = { ...r.display, pin: 'head' };
+  // 头显在 (0.2, 1.6, 0.5)、向左转了 90°(朝 -X 看)；译文平面在它前方 1.2 米、偏下 0.9 米处，离它 1.5 米
+  const head: Mat34 = [0, 0, 1, 0.2, 0, 1, 0, 1.6, -1, 0, 0, 0.5];
+  r.layer.open({ pose: [0, 0, 1, -1, 0, 1, 0, 0.7, -1, 0, 0, 0.5], meters: 0.9, head }, PAGE);
+  assert.deepEqual([r.overlay.device, r.overlay.meters, r.vr.args('place').length], [0, 0.9, 1]);
+  near(r.overlay.pose, at(0, 0, -1.5));
+});
+
+test('译文：内容发送给译文页并保持绘制；回执之前到达的帧即使已复制也不显示，回执之后到达的帧复制完成后显示', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  assert.deepEqual([r.sent, r.feed.painting], [[{ rev: 1, ...PAGE, backdrop: 1, blocks: BLOCKS }], [true]]);
+  r.feed.push(1, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.overlay.visible, r.feed.released, r.gpu.closed, r.overlay.texture !== null], [false, [1], [1n], true]);
+  r.ack();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, false);
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  assert.equal(r.overlay.visible, false);
+  r.layer.tick();
+  assert.deepEqual([r.overlay.visible, r.feed.released, r.gpu.closed], [true, [1, 2], [1n, 2n]]);
+  const texture = r.gpu.objects.find(o => o.kind === 'texture');
+  assert.deepEqual([texture?.kind === 'texture' && [texture.width, texture.height, texture.frames], r.overlay.texture === texture], [[1280, 720, [1n, 2n]], true]);
+  assert.deepEqual(r.gpu.live().map(o => o.kind), ['query', 'texture']);
+});
+
+test('译文：回执中的页面宽高与预期各相差 4 像素以内视为一致，超出则不一致', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.ack({ width: PAGE.width - SIZE_SLACK - 1, height: PAGE.height });
+  r.ack({ width: PAGE.width, height: PAGE.height + SIZE_SLACK + 1 });
+  assert.deepEqual([SIZE_SLACK, r.feed.painting], [4, [true]]);
+  r.ack({ width: PAGE.width - 1, height: PAGE.height + SIZE_SLACK });
+  assert.deepEqual(r.feed.painting, [true, false, true]);
+  r.feed.push(1, PAGE.width - 1, PAGE.height + SIZE_SLACK);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, true);
+});
+
+test('译文：页面宽高未变化时，下一次截图无需等待宿主报告尺寸，依据回执显示', () => {
+  const r = layerRig();
+  r.present(1);
+  r.layer.clear();
+  assert.deepEqual([r.overlay.visible, r.sent.at(-1)], [false, { rev: 2, ...PAGE, backdrop: 1, blocks: [] }]);
+  r.layer.open(QUAD, PAGE);
+  assert.deepEqual([r.opened.length, r.feed.sizes], [1, [[PAGE.width, PAGE.height]]]);
+  r.layer.draw(BLOCKS);
+  r.ack();
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, true);
+});
+
+test('译文：清空后的版本绘制完成也不显示；下一次截图的首个版本需要其自身的回执', () => {
+  const r = layerRig();
+  r.present(1);
+  r.layer.clear();
+  r.ack();
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, false);
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.layer.tick();
+  assert.equal(r.overlay.visible, false);
+  r.ack();
+  r.feed.push(3, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, true);
+});
+
+test('译文：不是最近一版的回执、宽高不对的回执不算；宽高比不对的帧不算这一版的', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.layer.drawn({ rev: r.rev - 1, ...PAGE });
+  r.layer.drawn({ rev: r.rev, width: 640, height: 1280 });
+  r.feed.push(1, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, false);
+  r.ack();
+  r.feed.push(2, 640, 1280);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, false);
+  // 纹理倍数不是 1 时帧的像素数不同、宽高比一样：算这一版的
+  r.feed.push(3, PAGE.width * 2, PAGE.height * 2);
+  r.layer.tick();
+  r.layer.tick();
+  assert.equal(r.overlay.visible, true);
+  const textures = r.gpu.objects.filter(o => o.kind === 'texture');
+  assert.deepEqual(textures.map(o => [o.kind === 'texture' && o.width, o.released]), [[1280, true], [640, true], [2560, false]]);
+});
+
+test('译文：仅保留最新一帧，复制未完成时不提交下一帧；宿主丢弃的帧关闭句柄、不归还', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.feed.push(1, PAGE.width, PAGE.height);
+  r.feed.push(2, PAGE.width, PAGE.height);
+  assert.deepEqual([r.feed.released, r.gpu.closed], [[1], [1n]]);
+  r.gpu.busy = true;
+  r.layer.tick();
+  r.feed.push(3, PAGE.width, PAGE.height);
+  r.feed.push(4, PAGE.width, PAGE.height);
+  r.layer.tick();
+  assert.deepEqual([r.gpu.args('beginCopy').length, r.feed.released], [1, [1, 3]]);
+  // 正在复制的第 2 帧和待处理的第 4 帧被宿主丢弃
+  r.feed.dropped(2);
+  r.feed.dropped(4);
+  r.gpu.busy = false;
+  r.layer.tick();
+  r.layer.tick();
+  assert.deepEqual([r.gpu.args('beginCopy').length, r.feed.released, r.gpu.closed], [2, [1, 3], [1n, 3n, 2n, 4n]]);
+  assert.deepEqual(r.gpu.live().map(o => o.kind), ['query', 'texture']);
+});
+
+test('译文：取景时禁止显示，取消取景时恢复显示；清空后隐藏并清空页面', () => {
+  const r = layerRig();
+  r.present(1);
+  r.layer.show(false);
+  assert.equal(r.overlay.visible, false);
+  r.layer.show(true);
+  assert.equal(r.overlay.visible, true);
+  r.layer.clear();
+  assert.deepEqual([r.overlay.visible, r.sent.at(-1)?.blocks], [false, []]);
+});
+
+test('译文：断开时归还持有的帧，释放纹理、查询和悬浮窗口，关闭译文页；重新连接时重新打开页面', () => {
+  const r = layerRig();
+  r.present(1);
+  r.gpu.busy = true;
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.feed.push(3, PAGE.width, PAGE.height);
+  const [feed, overlay] = [r.feed, r.overlay];
+  r.layer.detach();
+  assert.deepEqual([r.gpu.live(), feed.released, r.gpu.closed, feed.closed, overlay.destroyed], [[], [1, 2, 3], [1n, 2n, 3n], true, true]);
+  // 断开后不再访问任何资源
+  const calls = r.vr.calls.length + r.gpu.calls.length;
+  r.layer.tick();
+  r.layer.draw(BLOCKS);
+  r.layer.open(QUAD, PAGE);
+  r.layer.clear();
+  r.layer.detach();
+  assert.deepEqual([r.vr.calls.length + r.gpu.calls.length, r.opened.length], [calls, 1]);
+
+  r.vr = new FakeSnapVr();
+  r.gpu = new FakeSnapGpu();
+  r.layer.attach(r.vr, r.gpu);
+  r.present(1);
+  assert.deepEqual([r.opened.length, r.overlay.visible, r.feeds.length], [2, true, 2]);
+});
+
+test('译文：复制时显卡设备丢失，归还该帧并抛出错误', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.feed.push(1, PAGE.width, PAGE.height);
+  r.gpu.isLost = true;
+  assert.throws(() => r.layer.tick(), FakeLost);
+  assert.deepEqual(r.feed.released, [1]);
 });
