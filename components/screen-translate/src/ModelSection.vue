@@ -3,7 +3,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import ModelFiles from '../../_shared/window/ModelFiles.vue';
-import Notice from '../../_shared/window/Notice.vue';
 import { MODELS } from './channels.ts';
 import { t } from './i18n.ts';
 import type { Pack } from './ocr-models.ts';
@@ -39,15 +38,7 @@ const act = (action: 'download' | 'remove', pack: string): void => send(MODELS, 
 
 <template>
   <model-files
-    v-if="state" :packs="packs" :downloading="state.downloading" :fault="state.downloadFault"
+    v-if="state" :packs="packs" :downloading="state.downloading" :fault="state.downloadFault" :engine-fault="engineFault"
     @download="pack => act('download', pack)" @cancel="send(MODELS, { action: 'cancel' })" @remove="pack => act('remove', pack)"
-  >
-    <template #notice><notice v-if="engineFault" class="fault" tone="error">{{ engineFault }}</notice></template>
-  </model-files>
+  />
 </template>
-
-<style scoped>
-.fault {
-  margin-bottom: 12px;
-}
-</style>

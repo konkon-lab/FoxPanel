@@ -10,7 +10,7 @@ import path from 'node:path';
 import { allFiles, vendorPath, type VendorFile } from '../components/asr-local/src/models.ts';
 import { download } from '../components/_shared/download.ts';
 import { hasBytes } from '../components/_shared/model-library.ts';
-import { fetchVerified } from './fetch-verified.ts';
+import { fetchVerified, strays } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'asr');
@@ -71,15 +71,8 @@ export async function isPresent(dir: string, file: VendorFile): Promise<boolean>
   return hasBytes(at, file.bytes) && await fileSha256(at) === file.sha256;
 }
 
-// vendor/asr 里不该有的文件：不是模型表里的、不是许可证和来源说明的(模型表换过文件后留下的、没下完的)。
-// 文件名不分大小写地比：Windows 的文件系统里只差大小写的是同一个文件
-export function strays(dir: string, licenses: readonly string[]): string[] {
-  const names = [...allFiles().map(f => f.path), ...licenses.map(name => `licenses/${name}`), 'NOTICE.txt'];
-  const wanted = new Set(names.map(name => name.toLowerCase()));
-  const found = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
-    .map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
-  return found.filter(f => !wanted.has(f.toLowerCase()));
-}
+// vendor/asr 里该有的全部文件(相对路径，正斜杠)：模型表里的、许可证、来源说明
+export const wanted = (): string[] => [...allFiles().map(f => f.path), ...Object.keys(LICENSES).map(name => `licenses/${name}`), 'NOTICE.txt'];
 
 async function main(): Promise<void> {
   const licenses = path.join(dest, 'licenses');
@@ -110,7 +103,7 @@ async function main(): Promise<void> {
     console.log(`已下载 ${file.path}(${new URL(from).host})`);
   }
   // 整个文件夹进安装包：只留模型表里的文件、许可证和来源说明
-  for (const stray of strays(dest, Object.keys(LICENSES))) {
+  for (const stray of strays(dest, wanted())) {
     fs.rmSync(path.join(dest, stray));
     console.log(`已删除 ${stray}`);
   }

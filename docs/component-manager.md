@@ -310,7 +310,7 @@
 | 开发文件夹 | 只取消登记，不删文件夹，设置保留。组合包里的组件：取消登记包的根目录 |
 | 文件夹 | 删掉 `components/<id>/` |
 
-npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。删除选用该组件的记录(`withoutComponent`)，别的组件的 `provider` 设置项的值随之更新。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里视为未选择)；主窗口里对应设置项的下拉按未选择显示(`components/_shared/window/comp-fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时恢复选用。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据保留给该组件。
+npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。删除选用该组件的记录(`withoutComponents`)，别的组件的 `provider` 设置项的值随之更新。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里视为未选择)；主窗口里对应设置项的下拉按未选择显示(`components/_shared/window/comp-fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时恢复选用。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据保留给该组件。
 
 无法加载的文件夹用 `components:remove-broken` 移除：npm 包卸掉(不合格的组合包按包里 `pack.json` 和各组件清单写的 id 清理)，开发文件夹取消登记，组件目录里的文件夹删掉。
 

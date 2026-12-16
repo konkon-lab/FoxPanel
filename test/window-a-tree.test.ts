@@ -48,16 +48,6 @@ test('组件树：分组按设置的顺序，没装的成员跳过，不在分�
   assert.equal(tree.nameOf(find('b')), '改名');
 });
 
-test('按 id 取显示的名字：组件列表里没有的显示 id', () => {
-  reset();
-  assert.equal(tree.nameOfId('a'), 'A');
-  assert.equal(tree.nameOfId('b'), '改名');
-  assert.equal(tree.nameOfId('yanuo.extra'), 'yanuo.extra');
-  // 重命名过、但列表里没有的组件也显示 id
-  store.settings.components.names = { gone: '留着的名字' };
-  assert.equal(tree.nameOfId('gone'), 'gone');
-});
-
 test('搜索：按名字和 id 过滤并展开，分组名匹配的分组留着', () => {
   reset();
   tree.query.value = ' D ';

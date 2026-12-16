@@ -35,7 +35,7 @@ SteamVR 的空间配置里记录站立空间的原点在原始空间(驱动的�
 | `/actions/space/in/Reset` | 按下时还原 |
 
 - 拖动的手变了(按下、松开、换手、追踪丢失)的那一帧仅记录位置，不移动；一帧里有一只手挪了 0.5 米以上当作追踪跳变，这一帧不动。两手的水平距离不到 5 厘米时连线没有方向，只平移不转。
-- 动作集以优先级 0 更新，同样的按键照样交给游戏。
+- 动作集以优先级 0 更新，同样的按键照样交给游戏，也照样交给别的组件：拖动键绑在握把上时，两只手一起按住同时是截图翻译的取景手势，两个组件互不协调。
 - 和显示方是同一个可执行文件，SteamVR 无法区分两个进程是不同的应用。连上后组件临时登记自己的应用清单(`AddApplicationManifest`，`bTemporary` 为真，不留在 SteamVR 里)，用 `IdentifyApplication` 把本进程识别为 `yanuo.playspace`，再设动作清单。这几步在 `components/_shared/openvr/app.ts` 的 `identify`，截图翻译同样用它；失败只记警告(`cannot identify as yanuo.playspace: <错误码>` 等)，挪动照常。
 
 ## 高度切换、还原

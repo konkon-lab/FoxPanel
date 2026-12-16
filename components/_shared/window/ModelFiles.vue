@@ -1,5 +1,5 @@
 <!-- 组件详情里的「模型文件」一节：一组模型文件一行，列出用途和大小；未下载完成的显示「下载」，下载中的显示进度条和「取消」，
-     已下载完成或部分下载的显示「删除」(确认后删除)；同时仅下载一组。下载失败的原因写在最上面，用它的组件自己的提示放插槽 notice -->
+     已下载完成或部分下载的显示「删除」(确认后删除)；同时仅下载一组。模型或运行库无法加载的原因(engineFault，空 = 没有)和下载失败的原因写在最上面 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { NButton } from 'naive-ui';
@@ -9,7 +9,7 @@ import AskDialog from './AskDialog.vue';
 import DetailSection from './DetailSection.vue';
 import Notice from './Notice.vue';
 
-const props = defineProps<{ packs: readonly ModelPack[]; downloading: string | null; fault: DownloadFault | null }>();
+const props = defineProps<{ packs: readonly ModelPack[]; downloading: string | null; fault: DownloadFault | null; engineFault: string }>();
 const emit = defineEmits<{ download: [id: string]; cancel: []; remove: [id: string] }>();
 
 const percent = (p: ModelPack): number => Math.floor((100 * p.have) / p.total);
@@ -33,7 +33,7 @@ function ask(p: ModelPack): void {
 
 <template>
   <detail-section :title="t('mf.title')" legend="MODELS">
-    <slot name="notice" />
+    <notice v-if="engineFault" class="fault" tone="error">{{ engineFault }}</notice>
     <notice v-if="fault" class="fault" tone="error"><span :title="fault.kind === 'other' ? fault.text : undefined">{{ faultText }}</span></notice>
     <div v-for="(p, i) in packs" :key="p.id" class="pack">
       <div>

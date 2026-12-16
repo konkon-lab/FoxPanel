@@ -1,9 +1,9 @@
-// 识别文字前的图像处理(components/screen-translate/src/ocr-image.ts)：裁剪、缩放、取出一行、两个模型的输入。
+// 识别文字前的图像处理(components/screen-translate/src/ocr-image.ts)：缩放、取出一行、两个模型的输入。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import {
-  crop, DET_MAX_SIDE, DET_MIN_SIDE, DET_STRIDE, detSize, detTensor, REC_BATCH, REC_HEIGHT, REC_MAX_WIDTH, REC_MIN_WIDTH, recTensor, recWidth, resize, warp,
+  DET_MAX_SIDE, DET_MIN_SIDE, DET_STRIDE, detSize, detTensor, REC_BATCH, REC_HEIGHT, REC_MAX_WIDTH, REC_MIN_WIDTH, recTensor, recWidth, resize, warp,
 } from '../components/screen-translate/src/ocr-image.ts';
 
 // 每个像素的红是 x、绿是 y、蓝是 x + y、透明度 255
@@ -22,20 +22,6 @@ function plain(width: number, height: number, color: readonly [number, number, n
 }
 const pixel = (b: Bitmap, x: number, y: number): number[] => [...b.rgba.subarray((y * b.width + x) * 4, (y * b.width + x) * 4 + 4)];
 const near = (a: number, b: number): void => assert.ok(Math.abs(a - b) < 1e-5, `${a} ≠ ${b}`);
-
-test('裁剪：提取矩形内的像素，超出图像的部分裁去，裁剪后无面积时为 0 × 0', () => {
-  const source = gradient(10, 8);
-  const part = crop(source, { x: 2, y: 3, width: 4, height: 2 });
-  assert.deepEqual([part.width, part.height, part.rgba.length], [4, 2, 32]);
-  assert.deepEqual([pixel(part, 0, 0), pixel(part, 3, 1)], [[2, 3, 5, 255], [5, 4, 9, 255]]);
-  const edge = crop(source, { x: 8, y: -2, width: 10, height: 4 });
-  assert.deepEqual([edge.width, edge.height, pixel(edge, 1, 1)], [2, 2, [9, 1, 10, 255]]);
-  for (const rect of [{ x: 20, y: 0, width: 5, height: 5 }, { x: 0, y: 0, width: 0, height: 5 }, { x: 0, y: 9, width: 5, height: 5 }]) {
-    assert.deepEqual(crop(source, rect), { width: 0, height: 0, rgba: new Uint8Array(0) });
-  }
-  // 不修改传入的位图
-  assert.deepEqual(source, gradient(10, 8));
-});
 
 test('缩放：双线性，取样点是 (i + 0.5) × 比例 − 0.5，图外取边上的像素；同样大小时是复制的一份', () => {
   const source: Bitmap = { width: 2, height: 2, rgba: Uint8Array.from([0, 0, 0, 255, 100, 0, 0, 255, 0, 200, 0, 255, 100, 200, 0, 255]) };
@@ -85,7 +71,8 @@ test('检测模型的输入：[1, 3, 高, 宽]，通道按蓝、绿、红，各�
 test('取出一行：不带旋转的框和裁剪一样；竖长的逆时针转 90°；斜的框取出来是正的；没有大小的框是 null', () => {
   const source = gradient(40, 30);
   const flat = warp(source, [5, 4, 25, 4, 25, 12, 5, 12]);
-  assert.deepEqual(flat, crop(source, { x: 5, y: 4, width: 20, height: 8 }));
+  assert.deepEqual([flat?.width, flat?.height], [20, 8]);
+  for (const [x, y] of [[0, 0], [19, 0], [7, 3], [0, 7], [19, 7]] as const) assert.deepEqual(flat && pixel(flat, x, y), pixel(source, 5 + x, 4 + y));
   // 竖长的框：宽 4 高 12，转完宽 12 高 4；框的右上角的像素在左上角，框的左上角的在左下角
   const tall = warp(source, [10, 5, 14, 5, 14, 17, 10, 17]) ?? assert.fail('tall');
   assert.deepEqual([tall.width, tall.height], [12, 4]);

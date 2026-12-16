@@ -10,9 +10,7 @@ export const GRIP_REST = 0.1;    // 握把力度(0–1)不超过此值视为完�
 export const GRIP_MIN = 0.15;    // 力度达到此值才视为按住；设置的 gripForce 低于此值时以此值为准
 export const GRIP_SLACK = 0.1;   // 按住后力度低于阈值的幅度不超过此值时仍视为按住：握持不动时力度会上下波动
 
-// idle 空闲；arming 握把已按住、未达时长；framing 显示取景框；draining 已截图或取消，等待按键全部松开
-export type Phase = 'idle' | 'arming' | 'framing' | 'draining';
-
+// idle 空闲；arming 握把已按住、未达时长；framing 显示取景框；draining 已截图或取消，等待按键全部松开。
 // heldMs：已经按住多久(毫秒)；lostMs：握把松开或取景矩形不成立已经多久(毫秒)；rect：最近一个成立的取景矩形
 export type GestureState =
   | { phase: 'idle' }

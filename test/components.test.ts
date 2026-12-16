@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ComponentStore, hasCode, insideDir, TAR } from '../src/main/components/store.ts';
-import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponent } from '../src/main/components/settings.ts';
+import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentSettings } from '../src/shared/types.ts';
 import type { SettingDef } from '../src/shared/manifest.ts';
 
@@ -340,7 +340,7 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   // 都不用：全部停用并删除选用记录；卸载选用的皮肤时同步删除记录
   const none = applyPatch(warm, { kind: 'none', key: 'skin:' }, store.all);
   assert.deepEqual([none.chosen, [...none.off].sort()], [{}, ['t.skin', 't.warm']]);
-  assert.deepEqual(withoutComponent(warm, 't.warm').chosen, {});
+  assert.deepEqual(withoutComponents(warm, ['t.warm']).chosen, {});
   s = applyPatch(s, { kind: 'none', key: 'skin:' }, store.all);
   assert.equal(skinOf(s), null);
   // 布局的插槽没写 single：不能选用，选用记录里没有它的键
@@ -661,7 +661,7 @@ test('皮肤和单选插槽的部件：没有选用记录、启用的恰为一�
   const same = [s, { ...s, off: [], chosen: { 'slot:candidates': 'b.cand', 'skin:': 'b.skin' } }, { ...s, off: ['a.cand', 'a.skin'] }];
   for (const x of same) assert.equal(store.kept(before, x), x);
   // 卸载选用的组件：记录随之删除
-  assert.deepEqual(withoutComponent(more, 'a.cand').chosen, { 'skin:': 'a.skin' });
+  assert.deepEqual(withoutComponents(more, ['a.cand']).chosen, { 'skin:': 'a.skin' });
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -701,7 +701,7 @@ test('卸载组件后的设置：删除其设置、顺序、开关及选用它�
     config: { 'a.tts': { n: 3 }, 'a.synth': { voice: 'x' }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
     chosen: { synth: 'a.synth', voice: 'a.synth', other: 'b.synth' },
   };
-  const next = withoutComponent(s, 'a.synth');
+  const next = withoutComponents(s, ['a.synth']);
   assert.deepEqual(next, {
     ...s, order: ['a.tts', 'b.tts', 'b.synth'], off: ['b.synth'],
     config: { 'a.tts': { n: 3 }, 'a.plain': { provider: 'a.synth' }, 'x.gone': { provider: 'a.synth' } },
@@ -710,7 +710,7 @@ test('卸载组件后的设置：删除其设置、顺序、开关及选用它�
   assert.deepEqual([s.config['a.synth'], s.chosen['synth']], [{ voice: 'x' }, 'a.synth']);
   // 配置文件里叫 __proto__ 的键照样是自己的一项，不变成新对象的原型
   const odd = { ...s, config: JSON.parse('{"__proto__":{"a.tts":{"n":9}},"b.tts":{"n":1}}') as ComponentSettings['config'] };
-  const kept = withoutComponent(odd, 'a.synth');
+  const kept = withoutComponents(odd, ['a.synth']);
   assert.deepEqual(Object.keys(kept.config), ['__proto__', 'b.tts']);
   assert.equal(kept.config['a.tts'], undefined);
   fs.rmSync(root, { recursive: true, force: true });

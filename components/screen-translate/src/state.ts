@@ -2,7 +2,8 @@
 
 import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { readDownloadFault, type DownloadFault } from '../../_shared/download-fault.ts';
-import { isObject } from '../../_shared/util.ts';
+import { readPacks, type PackState } from '../../_shared/pack-state.ts';
+import { isObject, isText } from '../../_shared/util.ts';
 import { PACKS, type Pack } from './ocr-models.ts';
 
 // 截图的阶段：idle 尚未截图(或已清空)；settling 已隐藏取景框和上次译文，等待若干帧；grabbing 正在获取眼睛图像；
@@ -40,15 +41,6 @@ export interface ShotState {
 
 export const IDLE_SHOT: ShotState = { phase: 'idle', fault: null, items: [], original: false };
 
-// 一组识别模型的文件：total 为全部文件的字节数，have 为已下载的字节数
-export interface PackState {
-  pack: Pack;
-  total: number;
-  have: number;
-  ready: boolean;
-  removable: boolean;          // 磁盘上存在仅属于该组的文件，可删除
-}
-
 // 生效的翻译服务：id 是它的组件 id，name 是它的名字；没有生效的时都为 null。
 // prompt：是否使用提示词；无生效的翻译服务或其尚未发布状态时为 null
 export interface TranslatorInfo {
@@ -61,7 +53,7 @@ export interface Shared {
   connected: boolean;                    // 已连接 SteamVR
   shot: ShotState;
   reader: Pack;                          // 设置中选定的识别模型组
-  packs: PackState[];
+  packs: PackState<Pack>[];
   downloading: Pack | null;
   downloadFault: DownloadFault | null;   // 最近一次下载失败的原因
   engineFault: string | null;            // 识别用的运行库不能用的原因；能用时为 null
@@ -71,9 +63,6 @@ export interface Shared {
 }
 
 export const isPack = (v: unknown): v is Pack => (PACKS as readonly unknown[]).includes(v);
-// 一段文字，或各界面语言各一段
-const isText = (v: unknown): v is Text => typeof v === 'string' || (isObject(v) && Object.values(v).every(x => typeof x === 'string'));
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 const textOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
 const among = <T>(list: readonly T[], v: unknown): T | undefined => list.find(x => x === v);
 
@@ -96,11 +85,6 @@ export function readShot(v: unknown): ShotState | null {
   return { phase, fault, items: items.filter(i => i !== null), original };
 }
 
-function readPack(v: unknown): PackState | null {
-  if (!isObject(v) || !isPack(v['pack']) || !isCount(v['total']) || !isCount(v['have']) || typeof v['ready'] !== 'boolean' || typeof v['removable'] !== 'boolean') return null;
-  return { pack: v['pack'], total: v['total'], have: v['have'], ready: v['ready'], removable: v['removable'] };
-}
-
 function readTranslator(v: unknown): TranslatorInfo | null {
   if (!isObject(v)) return null;
   const { id, name, prompt } = v;
@@ -110,15 +94,15 @@ function readTranslator(v: unknown): TranslatorInfo | null {
 
 // 总线上收到的状态；有一项格式不对时为 null
 export function readState(v: unknown): Shared | null {
-  if (!isObject(v) || !Array.isArray(v['packs'])) return null;
+  if (!isObject(v)) return null;
   const { connected, reader, downloading, engineFault, prompt, promptIsDefault } = v;
   const shot = readShot(v['shot']);
-  const packs = v['packs'].map(readPack);
+  const packs = readPacks(v['packs'], isPack);
   const translator = readTranslator(v['translator']);
-  if (typeof connected !== 'boolean' || !shot || !isPack(reader) || packs.includes(null) || !translator) return null;
+  if (typeof connected !== 'boolean' || !shot || !isPack(reader) || !packs || !translator) return null;
   if ((downloading !== null && !isPack(downloading)) || !textOrNull(engineFault) || typeof prompt !== 'string' || typeof promptIsDefault !== 'boolean') return null;
   return {
-    connected, shot, reader, packs: packs.filter(p => p !== null), downloading, downloadFault: readDownloadFault(v['downloadFault']),
+    connected, shot, reader, packs, downloading, downloadFault: readDownloadFault(v['downloadFault']),
     engineFault, prompt, promptIsDefault, translator,
   };
 }

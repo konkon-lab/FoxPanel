@@ -234,11 +234,6 @@ export function dependencyOwner(patch: ComponentPatch, all: readonly Installed[]
   }
 }
 
-// 卸载组件 id 后的设置：移除它的设置、顺序、开关和选用它的记录
-export function withoutComponent(s: ComponentSettings, id: string): ComponentSettings {
-  return withoutComponents(s, [id]);
-}
-
 // 卸载多个组件后的设置：移除它们的设置、顺序、开关和选用它们的记录
 export function withoutComponents(s: ComponentSettings, ids: readonly string[]): ComponentSettings {
   const gone = new Set(ids);

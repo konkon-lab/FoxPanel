@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
-import { ChevronRight, FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
+import { FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
 import { fox, nav, openGroup, store } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
@@ -11,6 +11,7 @@ import { BROKEN_KEY, dropOn, findGroup, newGroup, packName, packTitle, removeGro
 import type { HeadAction } from './head-action.ts';
 import { patch, run } from './ops.ts';
 import { itemLead, type PackNode } from './pack-tree.ts';
+import FoldCaret from './FoldCaret.vue';
 import MemberRow from './MemberRow.vue';
 import PaneView from './PaneView.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
@@ -74,7 +75,6 @@ function drop(target: ComponentRow | undefined): void {
 
 // 列表里收起着的组合包(包的标识 → 是否收起，不保存)
 const closed = ref<Record<string, boolean>>({});
-const foldText = (p: PackNode): string => t(closed.value[p.info.name] ? 'cp.unfold' : 'cp.fold', { name: packTitle(p) });
 // 组合包标题行的标签：有主组件时显示子组件数，否则显示全部组件数
 const tagOf = (p: PackNode): string => t(p.main ? 'cp.pack.tagChildren' : 'cp.pack.tagMembers', { n: p.rows.length });
 
@@ -123,12 +123,10 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
                 >
                   <template #lead>
                     <grip-vertical class="grip" :size="16" :aria-label="t('cp.dragHint')" />
-                    <button
-                      type="button" class="caret" :class="{ open: !closed[it.pack.info.name] }" :title="foldText(it.pack)" :aria-label="foldText(it.pack)"
+                    <fold-caret
+                      class="fold" :open="!closed[it.pack.info.name]" :name="packTitle(it.pack)"
                       :aria-expanded="!closed[it.pack.info.name]" @click="closed[it.pack.info.name] = !closed[it.pack.info.name]"
-                    >
-                      <chevron-right :size="14" />
-                    </button>
+                    />
                   </template>
                 </member-row>
                 <template v-if="!closed[it.pack.info.name]">
@@ -172,26 +170,8 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
   cursor: grab;
   flex: none;
 }
-.caret {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
+.fold {
   margin: 0 -6px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #a8abb2;
-  cursor: pointer;
-  transition: transform 0.15s;
-}
-.caret:hover {
-  color: var(--text);
-}
-.caret.open {
-  transform: rotate(90deg);
 }
 .empty {
   margin-top: 12px;

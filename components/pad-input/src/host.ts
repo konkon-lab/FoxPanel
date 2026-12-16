@@ -1,25 +1,17 @@
 // 主窗口中显示方的状态：主进程部分推送的状态(响应式)，以及打开绑定界面的方法。
 
-import { shallowRef } from 'vue';
-import type { BusService } from '@konkon-lab/foxpanel-sdk';
+import { computed } from 'vue';
+import { remoteState } from '../../_shared/window/remote-state.ts';
 import { BINDINGS, GET, STATE } from './channels.ts';
-import { NO_HOST, readHost, type HostState } from './state.ts';
+import { NO_HOST, readHost } from './state.ts';
 
-export const host = shallowRef<HostState>(NO_HOST);
+const remote = remoteState({ state: STATE, get: GET }, readHost);
 
-let bus: BusService | null = null;
-
-// 接入总线：接收显示方的状态，并请求当前状态
-export function connect(b: BusService): void {
-  bus = b;
-  b.on(STATE, data => {
-    const s = readHost(data);
-    if (s) host.value = s;
-  });
-  b.send(GET);
-}
+// 主进程部分尚未提供状态时视为未连接
+export const host = computed(() => remote.local.value ?? NO_HOST);
+export const { connect } = remote;
 
 // 打开 SteamVR 的按键绑定界面：由主进程部分执行
 export function openBindings(): void {
-  bus?.send(BINDINGS);
+  remote.send(BINDINGS);
 }

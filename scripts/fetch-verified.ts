@@ -37,3 +37,11 @@ export async function fetchVerified(url: string, file: string, want: string, get
   fs.writeFileSync(file, data);
   return true;
 }
+
+// 一个文件夹里名单以外的文件(换过版本后留下的、没下完的)。文件名不分大小写地比：Windows 的文件系统里只差大小写的是同一个文件
+export function strays(dir: string, names: readonly string[]): string[] {
+  const keep = new Set(names.map(name => name.toLowerCase()));
+  const found = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
+    .map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
+  return found.filter(f => !keep.has(f.toLowerCase()));
+}

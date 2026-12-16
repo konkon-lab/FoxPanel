@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { download, type Wanted } from '../components/_shared/download.ts';
-import { fetchVerified, sha256 } from './fetch-verified.ts';
+import { fetchVerified, sha256, strays } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'ocr');
@@ -105,14 +105,6 @@ const NOTICE = [
 // vendor/ocr 里该有的全部文件(相对路径，正斜杠)
 export function wanted(): string[] {
   return [...PACKAGES.flatMap(p => Object.keys(p.files)), ...Object.keys(DICTS).map(name => `dict/${name}`), ...Object.keys(LICENSES).map(name => `licenses/${name}`), 'NOTICE.txt'];
-}
-
-// 一个文件夹里名单以外的文件。文件名不分大小写地比：Windows 的文件系统里只差大小写的是同一个文件
-export function strays(dir: string, names: readonly string[]): string[] {
-  const keep = new Set(names.map(name => name.toLowerCase()));
-  const found = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
-    .map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
-  return found.filter(f => !keep.has(f.toLowerCase()));
 }
 
 // 这个位置上的文件内容对不对得上 sha256

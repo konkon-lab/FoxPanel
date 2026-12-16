@@ -89,7 +89,7 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
   // 页面是哪块面板、加载什么都来自宿主给的计划；深色和界面语言来自宿主给的外观
   assert.match(host, /const plan = await fox\.plan\(\);/);
   assert.match(host, /Object\.assign\(look, await fox\.look\(\)\);/);
-  assert.match(host, /el\.classList\.toggle\('dark', look\.dark\);/);
+  assert.match(host, /\nfollowLook\(document\.documentElement, \[rootEl, overlayEl\]\);\n/);
   // 没有页面代码的部件：只等计划里 renderer 写的那一个服务，把数据交给它的 mount；服务没有 mount 时抛出
   assert.match(host, /'data' in c \? dataPlugin\(c\.id, c\.renderer, c\.data\) : undefined/);
   const plugin = /function dataPlugin\([\s\S]*?\n\}\n/.exec(host)?.[0] ?? assert.fail('main.ts 里没有 dataPlugin');

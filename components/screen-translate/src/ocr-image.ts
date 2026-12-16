@@ -1,4 +1,4 @@
-// 识别文字前对图像做的事：裁剪、缩放、取出一行，以及把图像排成检测模型、识别模型要的输入。都是纯函数，不改传入的位图。
+// 识别文字前对图像做的事：缩放、取出一行，以及把图像排成检测模型、识别模型要的输入。都是纯函数，不改传入的位图。
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import type { Quad } from './ocr-protocol.ts';
@@ -19,23 +19,6 @@ const DET_STD = [0.229, 0.224, 0.225] as const;      // 检测模型各通道除
 const BGR = [2, 1, 0] as const;                      // 模型的第 0、1、2 个通道取位图一个像素里的第几个字节
 
 const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
-
-// 裁出矩形(像素)；矩形取整并限定在图内，限定后面积为零时返回 0 × 0 的位图
-export function crop(bitmap: Bitmap, rect: { x: number; y: number; width: number; height: number }): Bitmap {
-  const x0 = clamp(Math.round(rect.x), 0, bitmap.width);
-  const y0 = clamp(Math.round(rect.y), 0, bitmap.height);
-  const x1 = clamp(Math.round(rect.x + rect.width), x0, bitmap.width);
-  const y1 = clamp(Math.round(rect.y + rect.height), y0, bitmap.height);
-  if (x1 === x0 || y1 === y0) return { width: 0, height: 0, rgba: new Uint8Array(0) };
-  const width = x1 - x0;
-  const height = y1 - y0;
-  const rgba = new Uint8Array(width * height * CHANNELS);
-  for (let y = 0; y < height; y++) {
-    const from = ((y0 + y) * bitmap.width + x0) * CHANNELS;
-    rgba.set(bitmap.rgba.subarray(from, from + width * CHANNELS), y * width * CHANNELS);
-  }
-  return { width, height, rgba };
-}
 
 // 位图在 (x, y) 处(像素中心在整数坐标上)四个通道的值，双线性取样，图外的取最近的边上的像素；写进 out 的 at 处
 function sample(bitmap: Bitmap, x: number, y: number, out: Uint8Array, at: number): void {

@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { STREAMING, vendorPath, type VendorFile } from '../components/asr-local/src/models.ts';
 import { sha256 } from '../scripts/fetch-verified.ts';
-import { isPresent, LICENSES, SOURCES, strays, urlOf } from '../scripts/vendor-asr.ts';
+import { strays } from '../scripts/fetch-verified.ts';
+import { isPresent, LICENSES, SOURCES, urlOf, wanted } from '../scripts/vendor-asr.ts';
 
 const temp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-vendor-asr-'));
 
@@ -48,7 +49,8 @@ test('不该有的文件：模型表里的、许可证和来源说明以外的�
     fs.writeFileSync(path.join(dir, file), 'x');
   };
   // 只差大小写的是同一个文件，不算不该有的
-  for (const file of [STREAMING.tokens.path, `${STREAMING.tokens.path}.part`, 'old/model.onnx', 'licenses/A.txt', 'licenses/gone.txt', 'notice.txt']) put(file);
-  assert.deepEqual(strays(dir, ['a.txt']).sort(), ['licenses/gone.txt', 'old/model.onnx', `${STREAMING.tokens.path}.part`].sort());
+  const license = `licenses/${(Object.keys(LICENSES)[0] ?? '').toUpperCase()}`;
+  for (const file of [STREAMING.tokens.path, `${STREAMING.tokens.path}.part`, 'old/model.onnx', license,'licenses/gone.txt', 'notice.txt']) put(file);
+  assert.deepEqual(strays(dir, wanted()).sort(), ['licenses/gone.txt', 'old/model.onnx', `${STREAMING.tokens.path}.part`].sort());
   fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -6,7 +6,6 @@ import { ASR_URL } from './account.ts';
 import { wavFile } from '../../_shared/wav.ts';
 
 const TIMEOUT_MS = 60000;         // 一次识别最多等这么久(毫秒)
-export const ASR_MAX_SEC = 120;   // 接口接受的单段音频最大时长(秒)
 
 // 响应体 → 文字和音频时长(毫秒)；格式不正确时抛出异常
 export function parseRecognition(body: string): { text: string; durationMs: number } {

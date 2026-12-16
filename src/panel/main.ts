@@ -10,7 +10,7 @@ import { readPad, type PadInput } from '../shared/host-protocol.ts';
 import type { PageComponent, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
-import { i18nService, look } from './look.ts';
+import { followLook, i18nService, look } from './look.ts';
 import { markFailed, mountParts, partClass, type PartMount } from './parts.ts';
 import { fox, loadPlugin, watchWaiting } from './services.ts';
 import { slotService } from './slot.ts';
@@ -174,14 +174,7 @@ async function start(plan: PanelPlan): Promise<void> {
   watchWaiting(root);
 }
 
-// 根元素和弹层随外观更新：界面语言写进 lang(按语言选字体)，深色加 dark 类
-watchEffect(() => {
-  document.documentElement.lang = look.locale;
-  for (const el of [rootEl, overlayEl]) {
-    el.lang = look.locale;
-    el.classList.toggle('dark', look.dark);
-  }
-});
+followLook(document.documentElement, [rootEl, overlayEl]);
 
 Object.assign(look, await fox.look());
 const plan = await fox.plan();

@@ -97,11 +97,6 @@ export type Command =
 // 一只手指着哪块面板：从正面打在面板里的那些里最近的一块在 panels 里的下标；没有指尖、没打中时为 -1
 export const pickHit = (hand: HandAim): number => (hand.tip ? nearestHit(hand.hits) : -1);
 
-// 面板当前由哪只手控制：先指向它的手，或最近在其上按下扳机的手；没有手指向它时为 null
-export function driver(state: State, id: string): HandIndex | null {
-  return Object.hasOwn(state.drivers, id) ? state.drivers[id] ?? null : null;
-}
-
 // 是否屏蔽游戏的手柄按键：有手指着一块面板的正面、有扳机按在面板上还没松开、有手抓着面板(射线移开了也算)
 export function blockPriority(state: State, hands: readonly HandAim[]): boolean {
   return hands.some(hand => pickHit(hand) >= 0) || state.hands.some(h => h.press !== null || h.grab?.grip != null);

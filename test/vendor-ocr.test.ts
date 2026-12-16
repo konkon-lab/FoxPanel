@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DICTS as DICT_FOLDER, READERS, RUNTIME as RUNTIME_PATH } from '../components/screen-translate/src/ocr-models.ts';
-import { DICTS, DIRECTML, LICENSES, nuspecVersion, ORT, PACKAGES, strays, unpackedPresent, wanted } from '../scripts/vendor-ocr.ts';
+import { DICTS, DIRECTML, LICENSES, nuspecVersion, ORT, PACKAGES, unpackedPresent, wanted } from '../scripts/vendor-ocr.ts';
+import { strays } from '../scripts/fetch-verified.ts';
 import { sha256 } from '../scripts/fetch-verified.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');

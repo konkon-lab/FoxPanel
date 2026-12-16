@@ -3,11 +3,12 @@
      拖放到包内任意一行均视为放到该包上，落点线绘制在整个包的上边或下边 -->
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronRight, Package } from '@lucide/vue';
+import { Package } from '@lucide/vue';
 import { nav, openComponent, openGroup } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { nameOf, packFolded, packTitle, setFolded, type TreeRows } from './comp-tree.ts';
+import FoldCaret from './FoldCaret.vue';
 import { itemLead, type PackNode } from './pack-tree.ts';
 import { dragging, draggingGroup, dropRow, endDrag, lineOf, over } from './tree-drag.ts';
 import { packKey, packLead } from '../../_shared/window/packs.ts';
@@ -63,14 +64,7 @@ function dropPack(p: PackNode): void {
         @click="openPack(it.pack)" @keydown.enter="openPack(it.pack)"
         @dragstart.stop="startPack(it.pack, $event)" @dragend="endDrag"
       >
-        <button
-          type="button" class="caret" :class="{ open: !packFolded(it.pack) }"
-          :title="t(packFolded(it.pack) ? 'cp.unfold' : 'cp.fold', { name: packTitle(it.pack) })"
-          :aria-label="t(packFolded(it.pack) ? 'cp.unfold' : 'cp.fold', { name: packTitle(it.pack) })"
-          @click.stop="setFolded(keyOf(it.pack), !packFolded(it.pack))"
-        >
-          <chevron-right :size="14" />
-        </button>
+        <fold-caret class="fold" :open="!packFolded(it.pack)" :name="packTitle(it.pack)" @click.stop="setFolded(keyOf(it.pack), !packFolded(it.pack))" />
         <package class="box" :size="14" aria-hidden="true" />
         <span class="name">{{ packTitle(it.pack) }}</span>
         <span v-if="it.pack.main" class="led" :class="led(it.pack.main)" aria-hidden="true" />
@@ -135,7 +129,7 @@ function dropPack(p: PackNode): void {
 .pack.top .node.head {
   padding-left: 6px;
 }
-.head .caret {
+.head .fold {
   margin-right: -6px;
 }
 .head .name {
@@ -198,26 +192,6 @@ function dropPack(p: PackNode): void {
 .node.after::after,
 .pack.after::after {
   bottom: 0;
-}
-.caret {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #a8abb2;
-  cursor: pointer;
-  transition: transform 0.15s;
-}
-.caret:hover {
-  color: var(--text);
-}
-.caret.open {
-  transform: rotate(90deg);
 }
 .name {
   overflow: hidden;

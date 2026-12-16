@@ -4,9 +4,12 @@ import type { DisplayOptions } from '@konkon-lab/foxpanel-sdk';
 import { dotPose, ray, rayQuad, settlePose } from '../components/steamvr/src/geometry.ts';
 import { position, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import {
-  blockPriority, driver, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type Grab, type HandAim, type HandIndex, type HandInput, type PanelShape,
+  blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type Grab, type HandAim, type HandIndex, type HandInput, type PanelShape,
   type State,
 } from '../components/steamvr/src/interact.ts';
+
+// 面板当前由哪只手控制；没有手指向它时为 null
+const driver = (state: State, id: string): HandIndex | null => state.drivers[id] ?? null;
 
 const near = (a: readonly number[], b: readonly number[], eps = 1e-9): void => {
   assert.equal(a.length, b.length);

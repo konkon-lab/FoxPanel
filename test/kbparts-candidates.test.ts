@@ -163,7 +163,7 @@ test('候选栏、展开的候选、输入框：各自把输入语言写进自�
   assert.equal(rootTag('candidates/src/More.vue'), '<div class="more card" :lang="inputLang(kb)">');
   assert.equal(rootTag('textfield/src/TextField.vue'), '<div class="field card" :lang="kb.mode.lang ?? kb.pack.lang">');
   // 页面宿主只给根元素和弹层设界面语言，不读输入状态
-  const host = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
-  assert.match(host, /el\.lang = look\.locale;/);
-  assert.equal([...host.matchAll(/\.lang = /g)].length, 2);
+  const source = (name: string): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'panel', name), 'utf8');
+  assert.match(source('look.ts'), /el\.lang = look\.locale;/);
+  assert.deepEqual(['look.ts', 'main.ts'].map(name => [...source(name).matchAll(/\.lang = /g)].length), [2, 0]);
 });

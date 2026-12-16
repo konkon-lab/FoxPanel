@@ -3,7 +3,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import ModelFiles from '../../_shared/window/ModelFiles.vue';
-import Notice from '../../_shared/window/Notice.vue';
 import { t } from './i18n.ts';
 import { act, local, SELF } from './view.ts';
 
@@ -24,15 +23,7 @@ const engineFault = computed(() => {
 
 <template>
   <model-files
-    v-if="state" :packs="packs" :downloading="state.downloading ? MODEL_ID : null" :fault="state.downloadFault"
+    v-if="state" :packs="packs" :downloading="state.downloading ? MODEL_ID : null" :fault="state.downloadFault" :engine-fault="engineFault"
     @download="act('download')" @cancel="act('cancel')" @remove="act('remove')"
-  >
-    <template #notice><notice v-if="engineFault" class="fault" tone="error">{{ engineFault }}</notice></template>
-  </model-files>
+  />
 </template>
-
-<style scoped>
-.fault {
-  margin-bottom: 12px;
-}
-</style>

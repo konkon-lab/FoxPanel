@@ -4,11 +4,12 @@
      拖动样式：拖分组时连同下面的组件一起拖，落点是一条 1 像素的强调色线，移进分组时分组名变成强调色底 -->
 <script setup lang="ts">
 import { ref } from 'vue';
-import { ChevronRight, Search } from '@lucide/vue';
+import { Search } from '@lucide/vue';
 import { nav, openGroup, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import { BROKEN_KEY, findGroup, moveGroup, moveTo, query, resetFolded, root, ROOT_KEY, setFolded, visibleRoot, visibleTree, type TreeGroup } from './comp-tree.ts';
 import { dragging, draggingGroup, endDrag, over } from './tree-drag.ts';
+import FoldCaret from './FoldCaret.vue';
 import TreeItems from './TreeItems.vue';
 
 const after = ref(false);   // 拖动分组时落点位于目标标题下半部(置于其后)
@@ -79,12 +80,7 @@ function dropRoot(): void {
           @dragstart="startGroup(g, $event)" @dragend="endGroup"
           @dragover.prevent.stop="overGroup(g, $event)" @dragleave="over = null" @drop.prevent.stop="dropGroup(g)"
         >
-          <button
-            type="button" class="caret" :class="{ open: !g.folded }" :title="t(g.folded ? 'cp.unfold' : 'cp.fold', { name: g.title })"
-            :aria-label="t(g.folded ? 'cp.unfold' : 'cp.fold', { name: g.title })" @click.stop="setFolded(g.key, !g.folded)"
-          >
-            <chevron-right :size="14" />
-          </button>
+          <fold-caret :open="!g.folded" :name="g.title" @click.stop="setFolded(g.key, !g.folded)" />
           <span class="title">{{ t('cp.groupTitle', { name: g.title }) }}</span>
         </div>
         <tree-items v-if="!g.folded" :seg="g" />
@@ -92,7 +88,7 @@ function dropRoot(): void {
       <tree-items :seg="visibleRoot" top />
       <div v-if="store.comps.broken.length" role="group" :aria-label="t('cp.group.broken')">
         <div class="group" :class="{ on: nav.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="openGroup(BROKEN_KEY)" @keydown.enter="openGroup(BROKEN_KEY)">
-          <span class="caret static" aria-hidden="true" />
+          <span class="blank" aria-hidden="true" />
           <span class="title">{{ t('cp.groupTitle', { name: t('cp.group.broken') }) }}</span>
         </div>
       </div>
@@ -185,28 +181,10 @@ function dropRoot(): void {
 .dragging .group {
   cursor: move;
 }
-.caret {
+/* 没有三角的标题：留出三角的宽度 */
+.blank {
   width: 24px;
-  height: 24px;
   flex: none;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #a8abb2;
-  cursor: pointer;
-  transition: transform 0.15s;
-}
-.caret:hover {
-  color: var(--text);
-}
-.caret.open {
-  transform: rotate(90deg);
-}
-.caret.static {
-  cursor: default;
 }
 .title {
   flex: 1;

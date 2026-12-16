@@ -7,9 +7,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Text } from '@konkon-lab/foxpanel-sdk';
-import { isObject } from '../../_shared/util.ts';
+import { isObject, isText } from '../../_shared/util.ts';
 import type { Timbre } from './engine.ts';
-import { isText, type Voice } from './state.ts';
+import type { Voice } from './state.ts';
 import { fromWav, toWav } from './wav.ts';
 
 const INFO = 'voice.json';
