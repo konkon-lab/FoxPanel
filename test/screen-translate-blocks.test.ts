@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import { EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
 import { readSheet, sideOf, spotOf, type Block } from '../components/screen-translate/src/blocks.ts';
-import { readDrawn, readOp, readPromptPatch } from '../components/screen-translate/src/channels.ts';
+import { readDrawn, readModels, readOp, readPromptPatch } from '../components/screen-translate/src/channels.ts';
 import { hexOf, rgbOf, withOpacity } from '../components/screen-translate/src/color.ts';
 import { fitSize, FONT_MIN } from '../components/screen-translate/src/fit.ts';
 import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts';
@@ -281,9 +281,13 @@ test('提示词：去除首尾空白，超过 1000 字的截断至 1000 字；�
 
 // ---------- 频道和状态 ----------
 
-test('频道：面板操作、提示词改动、译文页回执，格式不合格的予以忽略', () => {
+test('频道：面板操作、模型文件操作、提示词改动、译文页回执，格式不合格的予以忽略', () => {
   assert.deepEqual(readOp({ op: 'clear' }), { op: 'clear' });
   for (const bad of [null, {}, { op: 'wipe' }, 'clear']) assert.equal(readOp(bad), null);
+  assert.deepEqual(readModels({ action: 'cancel' }), { action: 'cancel' });
+  assert.deepEqual(readModels({ action: 'download', pack: 'korean' }), { action: 'download', pack: 'korean' });
+  assert.deepEqual(readModels({ action: 'remove', pack: 'standard' }), { action: 'remove', pack: 'standard' });
+  for (const bad of [null, {}, { action: 'download' }, { action: 'download', pack: 'latin' }, { action: 'format', pack: 'standard' }]) assert.equal(readModels(bad), null);
   assert.deepEqual([readPromptPatch(null), readPromptPatch({ text: 'x' })], [null, { text: 'x' }]);
   for (const bad of [undefined, {}, { text: 5 }, 'x']) assert.equal(readPromptPatch(bad), undefined);
   assert.deepEqual(readDrawn({ rev: 2, width: 1280, height: 720, more: 1 }), { rev: 2, width: 1280, height: 720 });

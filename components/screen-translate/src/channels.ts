@@ -1,6 +1,8 @@
 // 本组件各部分之间的总线频道，和收到之后的收窄
 
 import { isObject } from '../../_shared/util.ts';
+import type { Pack } from './ocr-models.ts';
+import { isPack } from './state.ts';
 
 // 主进程 → 结果面板、主窗口
 export const STATE = 'yanuo.screen-translate/state';         // 状态(Shared)
@@ -8,6 +10,7 @@ export const STATE = 'yanuo.screen-translate/state';         // 状态(Shared)
 // 结果面板、主窗口 → 主进程
 export const GET = 'yanuo.screen-translate/get';             // 请求当前状态
 export const OP = 'yanuo.screen-translate/op';               // 结果面板上的操作：{ op: 'clear' }
+export const MODELS = 'yanuo.screen-translate/models';       // 模型文件：{ action: 'cancel' } 或 { action: 'download' | 'remove', pack }
 export const PROMPT = 'yanuo.screen-translate/prompt';       // 提示词：{ text } 保存并启用该提示词；null = 恢复默认提示词
 
 // 主进程 ↔ 译文页
@@ -22,6 +25,16 @@ export interface Op {
 
 export function readOp(v: unknown): Op | null {
   return isObject(v) && v['op'] === 'clear' ? { op: 'clear' } : null;
+}
+
+// 对模型文件的操作
+export type ModelsOp = { action: 'cancel' } | { action: 'download' | 'remove'; pack: Pack };
+
+export function readModels(v: unknown): ModelsOp | null {
+  if (!isObject(v)) return null;
+  const { action, pack } = v;
+  if (action === 'cancel') return { action };
+  return (action === 'download' || action === 'remove') && isPack(pack) ? { action, pack } : null;
 }
 
 // 对提示词的改动：text 为新提示词，null = 恢复默认提示词；格式不正确时为 undefined

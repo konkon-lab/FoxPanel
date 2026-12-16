@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { loadLib } from '../../_shared/ffi.ts';
@@ -14,7 +14,7 @@ import { useOpenVrDll } from '../../_shared/openvr/entry.ts';
 import { activeTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { SnapBackend, SnapLink } from './api.ts';
-import { DRAWN, GET, OP, PROMPT, readDrawn, readOp, readPromptPatch, SHEET, SHEET_READY, STATE } from './channels.ts';
+import { DRAWN, GET, MODELS, OP, PROMPT, readDrawn, readModels, readOp, readPromptPatch, SHEET, SHEET_READY, STATE } from './channels.ts';
 import { Grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
 import { NATIVE } from './native.ts';
@@ -29,6 +29,8 @@ import type { Shared } from './state.ts';
 
 export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
 export const CACHE_SIZE = 200;            // 缓存的译文条数上限，相同原文不重复翻译
+export const IDLE_MS = 5 * 60_000;        // 闲置超过该时长(毫秒)后工作线程释放模型
+const STATUS_LABEL = { 'zh-Hans': '截图翻译', 'zh-Hant': '截圖翻譯', ja: 'スクリーンショット翻訳', en: 'Screenshot translation', ko: '스크린샷 번역' };
 
 // 涉及原生库、工作线程、网络和磁盘的依赖项，测试中以模拟实现替代
 export interface MountOptions {
@@ -53,9 +55,17 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   let closed = false;
   let link: SnapLink | null = null;       // 连着的这次连接
   let port: OcrPort | null = null;        // 识别文字的工作线程；首次识别时启动
+  let idle: NodeJS.Timeout | undefined;   // 到期后令工作线程释放模型
 
   const translator = activeTranslator(ctx, CACHE_SIZE);
 
+  // 状态栏的一项：下载的进度
+  const status = (): StatusItem | null => {
+    const pack = library.downloading;
+    if (!pack) return null;
+    const { total, have } = library.progress(pack);
+    return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
+  };
   const state = (): Shared => {
     const id = translator.provider;
     return {
@@ -78,6 +88,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   const changed = (): void => {
     if (closed) return;
     ctx.bus.send(STATE, state());
+    ctx.status.set(status());
   };
   // 出错的记一行日志；组件停用之后的不算出错
   const tell = (what: string, run: () => Promise<unknown>): void => {
@@ -110,7 +121,14 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     const reader: Reader = {
       det: fileAt(modelDir, files.det), rec: fileAt(modelDir, files.rec), dict: path.join(ctx.appDir, ...DICTS, files.dict), rtl: RTL_PACKS.includes(pack),
     };
-    return port.read(bitmap, reader, settings.enhance, signal);
+    clearTimeout(idle);
+    const rest = (): void => {
+      clearTimeout(idle);
+      if (!closed) idle = setTimeout(() => tell('cannot unload the models', () => port?.unload() ?? Promise.resolve()), IDLE_MS);
+    };
+    const work = port.read(bitmap, reader, settings.enhance, signal);
+    work.then(rest, rest);
+    return work;
   };
 
   const layer = new Layer({
@@ -192,6 +210,17 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     if (drawn) layer.drawn(drawn);
   });
   ctx.bus.on(SHEET_READY, () => layer.resend());
+  ctx.bus.on(MODELS, v => {
+    const op = readModels(v);
+    if (!op) return;
+    if (op.action === 'cancel') library.cancel();
+    else if (op.action === 'download') tell('download', () => library.download(op.pack));
+    // 已加载的模型占用文件：工作线程释放模型后再删除
+    else tell('cannot delete the models', async () => {
+      await port?.unload();
+      await library.remove(op.pack);
+    });
+  });
   ctx.bus.on(PROMPT, v => {
     const patch = readPromptPatch(v);
     if (patch === undefined) return;
@@ -209,11 +238,13 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     changed();
   });
   changed();
+  tell('download', () => library.resume());
   session.start();
 
-  // 工作线程退出(模型已释放)后卸载方告完成：重新加载时宿主在此之后加载新实例
+  // 下载结束、工作线程退出(模型已释放)后卸载方告完成：重新加载时宿主在此之后加载新实例
   ctx.effect(() => async () => {
     closed = true;
+    clearTimeout(idle);
     shot.stop();
     session.stop();
     layer.close();

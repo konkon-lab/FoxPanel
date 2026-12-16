@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
-import { DRAWN, GET, OP, PROMPT, SHEET, SHEET_READY, STATE } from '../components/screen-translate/src/channels.ts';
+import { DRAWN, GET, MODELS, OP, PROMPT, SHEET, SHEET_READY, STATE } from '../components/screen-translate/src/channels.ts';
 import { FakeSnapBackend } from '../components/screen-translate/src/fake.ts';
-import { mount, SHEET_ENTRY } from '../components/screen-translate/src/main.ts';
+import { IDLE_MS, mount, SHEET_ENTRY } from '../components/screen-translate/src/main.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
 import { PACKS, packsOf, READERS, RTL_PACKS, type Pack } from '../components/screen-translate/src/ocr-models.ts';
 import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
@@ -26,6 +26,15 @@ import { placeholder, tempDir } from './tts-local-helpers.ts';
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
 const RAW: unknown = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8'));
 const OTHER = 'x.mt';   // 测试里生效的翻译服务
+
+// 等待 ok 为真：定时器由手动推进，此处逐轮让出执行权，等待磁盘操作完成
+async function until(what: string, ok: () => boolean): Promise<void> {
+  for (let i = 0; i < 2000; i++) {
+    if (ok()) return;
+    await settle();
+  }
+  assert.fail(`等待超时：${what}`);
+}
 
 // ---------- 清单 ----------
 
@@ -137,6 +146,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     storage,
     feeds: [] as FakeFeed[],
     opened: [] as [string, CanvasOptions][],
+    statuses: [] as unknown[],
     setups: [] as Setup[],                        // 起工作线程时给的
     pinned: [] as string[],                       // 各次在主线程加载运行库时给的路径
     posts: [] as ToWorker[],                      // 发给工作线程的
@@ -240,6 +250,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
       set: (key: string, value: unknown) => { storage.set(key, value); return Promise.resolve(); },
       delete: (key: string) => { storage.delete(key); return Promise.resolve(); },
     },
+    status: { set: (item: unknown) => { r.statuses.push(item); } },
     app: { info, watch: (fn: (info: AppInfo) => void) => { r.appWatchers.push(fn); return () => undefined; } },
     relay: {
       use: (name: string) => {
@@ -536,10 +547,45 @@ test('取图途中断开：眼睛图像已释放，本次截图失败(image)；�
   await r.finish();
 });
 
+test('模型文件：删除一组时待工作线程释放模型后方可删除；闲置 5 分钟后令工作线程释放模型；停用时关闭工作线程', async t => {
+  const r = rig(t);
+  await settle();
+  await r.toTranslating([]);
+  assert.deepEqual(r.posts.map(m => m.kind), ['read']);
+  r.wait(IDLE_MS - 1);
+  assert.equal(r.posts.length, 1);
+  r.wait(1);
+  assert.deepEqual([IDLE_MS, r.posts.map(m => m.kind)], [300_000, ['read', 'unload']]);
+  r.answer({ kind: 'unloaded' });
+  r.emit(MODELS, { action: 'remove', pack: 'standard' });
+  await settle();
+  const file = path.join(r.modelDir, READERS.standard.rec.name);
+  assert.deepEqual([r.posts.map(m => m.kind), fs.existsSync(file)], [['read', 'unload', 'unload'], true]);
+  r.answer({ kind: 'unloaded' });
+  await until('删掉模型文件', () => !fs.existsSync(file) && !r.state().packs.some(p => p.ready));
+  assert.deepEqual([fs.existsSync(file), r.state().packs.find(p => p.pack === 'standard')?.ready], [false, false]);
+  for (const bad of [null, { action: 'remove', pack: 'latin' }, { action: 'burn' }]) r.emit(MODELS, bad);
+  const closing = r.dispose();
+  await settle();
+  assert.equal(r.posts.at(-1)?.kind, 'close');
+  r.down(null);
+  await closing;
+  assert.equal(r.backend.links[0]?.gpu.disposed, true);
+});
+
 test('停用时正在识别：不因断开另行记录失败日志', async t => {
   const r = rig(t);
   await settle();
   await r.toReading();
   await r.finish();
   assert.deepEqual(r.logs.filter(l => l.includes('capture failed')), []);
+});
+
+test('模型文件：下载失败的原因写进状态', async t => {
+  const r = rig(t, { models: false });
+  await settle();
+  r.emit(MODELS, { action: 'download', pack: 'korean' });
+  await until('下载失败', () => r.state().downloadFault !== null && r.state().downloading === null);
+  assert.deepEqual([r.state().downloadFault?.kind, r.state().downloading], ['other', null]);
+  await r.finish();
 });
