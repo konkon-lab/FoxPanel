@@ -836,6 +836,309 @@
             }
           }
         }
+      },
+      {
+        "type": "object",
+        "meta": {
+          "description": {
+            "zh-Hans": "取景",
+            "zh-Hant": "取景",
+            "ja": "枠の指定",
+            "en": "Framing",
+            "ko": "프레임 지정"
+          }
+        },
+        "dict": {
+          "markColor": {
+            "type": "string",
+            "meta": {
+              "description": {
+                "zh-Hans": "角标颜色",
+                "zh-Hant": "角標顏色",
+                "ja": "枠の角の色",
+                "en": "Corner mark color",
+                "ko": "모서리 표시 색"
+              },
+              "hint": {
+                "zh-Hans": "取景框四角标记的颜色，以 #rrggbb 格式填写；格式不正确时使用默认颜色 #ffffff",
+                "zh-Hant": "取景框四角標記的顏色，以 #rrggbb 格式填寫；格式不正確時使用預設顏色 #ffffff",
+                "ja": "枠の四隅に表示する印の色です。#rrggbb の形式で入力します。形式が正しくない場合は既定の色 #ffffff を使用します",
+                "en": "Color of the marks at the four corners of the frame, entered as #rrggbb. If the format is invalid, the default #ffffff is used",
+                "ko": "프레임 네 모서리에 표시되는 표시의 색입니다. #rrggbb 형식으로 입력합니다. 형식이 올바르지 않으면 기본 색 #ffffff를 사용합니다"
+              },
+              "default": "#ffffff"
+            }
+          },
+          "markOpacity": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "角标不透明度",
+                "zh-Hant": "角標不透明度",
+                "ja": "枠の角の不透明度",
+                "en": "Corner mark opacity",
+                "ko": "모서리 표시 불투명도"
+              },
+              "hint": {
+                "zh-Hans": "取景框四角标记的不透明度",
+                "zh-Hant": "取景框四角標記的不透明度",
+                "ja": "枠の四隅に表示する印の不透明度です",
+                "en": "Opacity of the marks at the four corners of the frame",
+                "ko": "프레임 네 모서리에 표시되는 표시의 불투명도입니다"
+              },
+              "role": "slider",
+              "default": 1,
+              "min": 0.1,
+              "max": 1,
+              "step": 0.05
+            }
+          },
+          "gripForce": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "握把力度阈值",
+                "zh-Hant": "握把力度閾值",
+                "ja": "グリップの強さのしきい値",
+                "en": "Grip force threshold",
+                "ko": "그립 세기 기준값"
+              },
+              "hint": {
+                "zh-Hans": "握把力度达到此值时视为按住；仅适用于能够报告握把力度的手柄，其他手柄以握把键是否按下为准",
+                "zh-Hant": "握把力度達到此值時視為按住；僅適用於能夠回報握把力度的手把，其他手把以握把鍵是否按下為準",
+                "ja": "グリップの強さがこの値に達すると、握っていると見なします。グリップの強さを検出できるコントローラーでのみ有効です。それ以外ではグリップボタンが押されているかどうかで判定します",
+                "en": "The grip counts as held when its force reaches this value. Applies only to controllers that report grip force; other controllers use whether the grip button is pressed",
+                "ko": "그립의 세기가 이 값에 도달하면 쥔 것으로 봅니다. 그립 세기를 감지하는 컨트롤러에서만 적용되며, 다른 컨트롤러는 그립 버튼이 눌렸는지로 판단합니다"
+              },
+              "role": "slider",
+              "default": 0.5,
+              "min": 0,
+              "max": 1,
+              "step": 0.05
+            }
+          },
+          "holdMs": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "取景前的按住时长(毫秒)",
+                "zh-Hant": "取景前的按住時長(毫秒)",
+                "ja": "枠が表示されるまでの長押し時間(ミリ秒)",
+                "en": "Hold time before framing (ms)",
+                "ko": "프레임 표시까지 누르는 시간(밀리초)"
+              },
+              "hint": {
+                "zh-Hans": "双手同时按住握把达到此时长后显示取景框",
+                "zh-Hant": "雙手同時按住握把達到此時長後顯示取景框",
+                "ja": "両手のグリップをこの時間以上同時に握ると、枠が表示されます",
+                "en": "The capture frame appears after both grips have been held together for this long",
+                "ko": "양손 그립을 동시에 이 시간 이상 쥐면 프레임이 표시됩니다"
+              },
+              "default": 250,
+              "min": 0,
+              "max": 2000,
+              "step": 50
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "meta": {
+          "description": {
+            "zh-Hans": "识别",
+            "zh-Hant": "辨識",
+            "ja": "文字認識",
+            "en": "Recognition",
+            "ko": "인식"
+          }
+        },
+        "dict": {
+          "contrast": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "增强对比度",
+                "zh-Hant": "增強對比度",
+                "ja": "コントラストを強調",
+                "en": "Enhance contrast",
+                "ko": "대비 높이기"
+              },
+              "hint": {
+                "zh-Hans": "识别前提高截图的对比度，适用于文字与背景明暗相近的画面",
+                "zh-Hant": "辨識前提高截圖的對比度，適用於文字與背景明暗相近的畫面",
+                "ja": "認識の前に取り込んだ画像のコントラストを上げます。文字と背景の明るさが近い場合に適しています",
+                "en": "Raises the contrast of the capture before recognition. Suitable when the text and its background are similar in brightness",
+                "ko": "인식하기 전에 캡처한 화면의 대비를 높입니다. 글자와 배경의 밝기가 비슷한 화면에 적합합니다"
+              },
+              "default": false
+            }
+          },
+          "sharpen": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "锐化",
+                "zh-Hant": "銳利化",
+                "ja": "シャープ化",
+                "en": "Sharpen",
+                "ko": "선명하게"
+              },
+              "hint": {
+                "zh-Hans": "识别前使截图中的边缘更加清晰，适用于文字模糊的画面",
+                "zh-Hant": "辨識前使截圖中的邊緣更加清晰，適用於文字模糊的畫面",
+                "ja": "認識の前に取り込んだ画像の輪郭をはっきりさせます。文字がぼやけている場合に適しています",
+                "en": "Makes edges in the capture clearer before recognition. Suitable when the text is blurry",
+                "ko": "인식하기 전에 캡처한 화면의 윤곽을 또렷하게 합니다. 글자가 흐린 화면에 적합합니다"
+              },
+              "default": false
+            }
+          },
+          "denoise": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "降噪",
+                "zh-Hant": "降噪",
+                "ja": "ノイズ低減",
+                "en": "Reduce noise",
+                "ko": "노이즈 줄이기"
+              },
+              "hint": {
+                "zh-Hans": "识别前去除截图中的噪点，适用于光线较暗、噪点较多的画面",
+                "zh-Hant": "辨識前去除截圖中的雜訊，適用於光線較暗、雜訊較多的畫面",
+                "ja": "認識の前に取り込んだ画像のノイズを取り除きます。暗くノイズの多い映像に適しています",
+                "en": "Removes noise from the capture before recognition. Suitable for dark, grainy scenes",
+                "ko": "인식하기 전에 캡처한 화면의 노이즈를 제거합니다. 어둡고 노이즈가 많은 화면에 적합합니다"
+              },
+              "default": false
+            }
+          },
+          "gpu": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "显卡加速",
+                "zh-Hant": "顯示卡加速",
+                "ja": "GPU を使用",
+                "en": "GPU acceleration",
+                "ko": "GPU 가속"
+              },
+              "hint": {
+                "zh-Hans": "使用显卡进行识别；模型无法在显卡上加载时由处理器识别。若识别持续失败，请关闭此项",
+                "zh-Hant": "使用顯示卡進行辨識；模型無法在顯示卡上載入時由處理器辨識。若辨識持續失敗，請關閉此項",
+                "ja": "文字認識に GPU を使用します。モデルを GPU に読み込めない場合は CPU で認識します。認識に失敗し続ける場合は、この項目をオフにしてください",
+                "en": "Recognition runs on the graphics card. If the models cannot be loaded on it, the processor is used instead. Turn this off if recognition keeps failing",
+                "ko": "그래픽 카드로 인식합니다. 모델을 그래픽 카드에 불러올 수 없으면 프로세서로 인식합니다. 인식이 계속 실패하면 이 항목을 끄십시오"
+              },
+              "default": false
+            }
+          },
+          "mergeLineGap": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "合并行距上限",
+                "zh-Hant": "合併行距上限",
+                "ja": "結合する行間の上限",
+                "en": "Maximum line gap",
+                "ko": "병합할 줄 간격 상한"
+              },
+              "hint": {
+                "zh-Hans": "上下两行的间距不超过行高的此倍数时合并",
+                "zh-Hant": "上下兩行的間距不超過行高的此倍數時合併",
+                "ja": "上下の行の間隔が、行の高さのこの倍数以下であれば結合します",
+                "en": "Two lines are joined when the gap between them is at most this multiple of the line height",
+                "ko": "위아래 두 줄의 간격이 줄 높이의 이 배수 이하이면 병합합니다"
+              },
+              "visible": {
+                "merge": "custom"
+              },
+              "default": 0.7,
+              "min": 0,
+              "max": 3,
+              "step": 0.1
+            }
+          },
+          "mergeSameRow": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "同行判定重叠量",
+                "zh-Hant": "同行判定重疊量",
+                "ja": "同じ行と見なす重なり",
+                "en": "Same-row overlap",
+                "ko": "같은 줄 판정 겹침"
+              },
+              "hint": {
+                "zh-Hans": "两段文字在垂直于行的方向上重叠达到行高的此倍数时，视为同一行",
+                "zh-Hant": "兩段文字在垂直於行的方向上重疊達到行高的此倍數時，視為同一行",
+                "ja": "行と垂直な方向の重なりが行の高さのこの倍数以上であれば、同じ行と見なします",
+                "en": "Two pieces of text count as the same row when they overlap across the line direction by at least this multiple of the line height",
+                "ko": "줄과 수직인 방향으로 겹치는 정도가 줄 높이의 이 배수 이상이면 같은 줄로 봅니다"
+              },
+              "visible": {
+                "merge": "custom"
+              },
+              "default": 0.5,
+              "min": 0.1,
+              "max": 1,
+              "step": 0.05
+            }
+          },
+          "mergeTilt": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "最大夹角(度)",
+                "zh-Hant": "最大夾角(度)",
+                "ja": "最大の角度差(度)",
+                "en": "Maximum angle (degrees)",
+                "ko": "최대 각도 차이(도)"
+              },
+              "hint": {
+                "zh-Hans": "两行方向的夹角超过此角度时不合并",
+                "zh-Hant": "兩行方向的夾角超過此角度時不合併",
+                "ja": "二つの行の向きの差がこの角度を超える場合は結合しません",
+                "en": "Lines whose directions differ by more than this angle are not joined",
+                "ko": "두 줄의 방향 차이가 이 각도를 넘으면 병합하지 않습니다"
+              },
+              "visible": {
+                "merge": "custom"
+              },
+              "default": 15,
+              "min": 0,
+              "max": 45,
+              "step": 1
+            }
+          },
+          "mergeVerticalRatio": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "竖排判定比例",
+                "zh-Hant": "直排判定比例",
+                "ja": "縦書きと見なす比率",
+                "en": "Vertical text ratio",
+                "ko": "세로쓰기 판정 비율"
+              },
+              "hint": {
+                "zh-Hans": "文字行的高度达到宽度的此倍数时，按竖排处理",
+                "zh-Hant": "文字行的高度達到寬度的此倍數時，按直排處理",
+                "ja": "行の高さが幅のこの倍数以上であれば、縦書きとして扱います",
+                "en": "A line whose height is at least this multiple of its width is treated as vertical text",
+                "ko": "줄의 높이가 너비의 이 배수 이상이면 세로쓰기로 처리합니다"
+              },
+              "visible": {
+                "merge": "custom"
+              },
+              "default": 1.5,
+              "min": 1,
+              "max": 3,
+              "step": 0.1
+            }
+          }
+        }
       }
     ]
   }
