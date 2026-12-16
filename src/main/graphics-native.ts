@@ -147,7 +147,8 @@ export function listGraphicsAdapters(): GraphicsCatalog {
         const id = adapterId(api, low, high);
         if (isPreferred) preferred = id;
         // 同一块物理显卡可能有多个逻辑适配器，保留高性能排序里最靠前的一个
-        if (!adapters.some(item => item.id === id)) adapters.push({ id, name, luid: `${high},${low}` });
+        const vendor = desc.readUInt32LE(koffi.offsetof(DESC, 'VendorId'));
+        if (!adapters.some(item => item.id === id)) adapters.push({ id, name, vendor, luid: `${high},${low}` });
       } catch (e) {
         // 前面的设备无法读取时，高性能首选未知，后面的设备仍可手动选择
         pendingPreference = false;

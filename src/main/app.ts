@@ -11,6 +11,7 @@ type Hosts = Pick<ComponentHosts, 'info'>;
 type Asker = Pick<ComponentHost, 'reply' | 'runs'>;
 
 export interface AppBridgeDeps {
+  runtime?: AppInfo['runtime'];
   hosts(): Hosts;
   version: string;                         // 程序版本
   packaged: boolean;                       // 是安装包里的程序
@@ -30,7 +31,8 @@ export class AppBridge {
 
   // 当前的应用信息
   info(): AppInfo {
-    return { version: this.deps.version, packaged: this.deps.packaged, locale: this.deps.locale(), components: this.deps.components() };
+    const { version, packaged, runtime } = this.deps;
+    return { version, packaged, ...(runtime ? { runtime } : {}), locale: this.deps.locale(), components: this.deps.components() };
   }
 
   // 组件或界面语言变化时向全部组件进程推送应用信息(内容未变化时不推送)

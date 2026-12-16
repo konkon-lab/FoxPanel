@@ -12,6 +12,7 @@ import { Graphics } from './graphics.ts';
 import { listGraphicsAdapters } from './graphics-native.ts';
 import { createIpc, POLICY } from './ipc.ts';
 import { LogBook } from './logs.ts';
+import { Diagnostics, exceptionSummary } from './diagnostics.ts';
 import { PageBus } from './page-bus.ts';
 import { MediaPage } from './pages.ts';
 import { closeHandle, createPanelWindow, duplicate, openProcess } from './panel-window.ts';
@@ -91,6 +92,7 @@ let appBridge: AppBridge;
 let panels: PanelPages;
 let components: ComponentManager;
 let host: ComponentHosts;
+let diagnostics: Diagnostics;
 let updater: Updater;
 
 let statsTimer: NodeJS.Timeout | undefined;
@@ -201,6 +203,7 @@ function newAppBridge(): AppBridge {
   return new AppBridge({
     hosts: () => host,
     version: app.getVersion(),
+    runtime: { startupMs: Math.round(process.uptime() * 1000), gpuVendor: graphics?.vendor ?? null },
     packaged: app.isPackaged,
     locale: uiLocale,
     components: () => components.store.appComponents(settings.components),
@@ -269,6 +272,7 @@ function newHost(): ComponentHosts {
     bus: busToPages,
     changed: () => components.hostChanged(),
     logs: () => logs.list,
+    diagnostics,
     gone: h => {
       relay.hostGone(h);
       panels.hostGone(h);
@@ -397,21 +401,48 @@ function registerIpc(): void {
   ipc.handle(IPC.updateInstall, POLICY.updateInstall, () => updater.install());
 }
 
+function openDiagnostics(): Diagnostics {
+  return new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'));
+}
+
 // 崩溃转储仅保存在本地(userData/Crashpad)；子进程退出和主进程未捕获的异常写入日志
 function installCrashLog(): void {
   crashReporter.start({ uploadToServer: false });
-  app.on('child-process-gone', (_e, d) => log(`child process gone: ${d.type} ${d.reason} ${d.exitCode}`, 'warn'));
-  app.on('render-process-gone', (_e, _wc, d) => log(`page process gone: ${d.reason} ${d.exitCode}`, 'error'));
-  process.on('uncaughtException', e => log(`main process exception: ${e.stack ?? e.message}`, 'error'));
+  diagnostics = openDiagnostics();
+  app.once('will-quit', () => {
+    diagnostics.add({ process: 'main', type: 'app_exit', reason: 'clean-exit' });
+    diagnostics.close();
+  });
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('console-message', d => {
+      if (d.level !== 'error' || !d.message.startsWith('Uncaught ') || !senders.get(wc.id)) return;
+      const error = d.message.replace(/^Uncaught (?:\(in promise\) )?/, '');
+      diagnostics.add({ type: 'error', process: 'renderer', ...exceptionSummary(error, { url: d.sourceId, line: d.lineNumber }) });
+    });
+  });
+  app.on('child-process-gone', (_e, d) => {
+    log(`child process gone: ${d.type} ${d.reason} ${d.exitCode}`, 'warn');
+    if (d.type === 'GPU') diagnostics.gone('gpu', d.reason, d.exitCode);
+  });
+  app.on('render-process-gone', (_e, _wc, d) => {
+    log(`page process gone: ${d.reason} ${d.exitCode}`, 'error');
+    diagnostics.gone('renderer', d.reason, d.exitCode);
+  });
+  process.on('uncaughtException', e => {
+    diagnostics.add({ type: 'error', process: 'main', ...exceptionSummary(e.stack) });
+    log(`main process exception: ${e.stack ?? e.message}`, 'error');
+  });
 }
 
 // 设置了以管理员身份运行而当前实例无管理员权限：放开单实例锁，以管理员身份启动新实例(返回 true，当前实例应退出)；
 // 用户拒绝 UAC 时重新获取锁，以普通权限继续
 async function relaunchedAsAdmin(): Promise<boolean> {
   if (!settings.app.admin || isElevated()) return false;
+  diagnostics.close();
   app.releaseSingleInstanceLock();
   if (await relaunchElevated()) return true;
   app.requestSingleInstanceLock();
+  diagnostics = openDiagnostics();
   log('no admin rights granted, running as a normal user', 'warn');
   return false;
 }
@@ -425,9 +456,9 @@ function logComponents(): void {
 }
 
 async function boot(): Promise<void> {
+  installCrashLog();
   settings = loadSettings(configFile(), PRE_DIR, log);
   if (process.platform === 'win32') graphics = new Graphics(settings.app.gpu, { list: listGraphicsAdapters, commandLine: app.commandLine, log });
-  installCrashLog();
   await app.whenReady();
   if (await relaunchedAsAdmin()) {
     app.exit(0);

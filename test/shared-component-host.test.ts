@@ -44,6 +44,10 @@ export default {
   name: 'probe',
   apply(ctx) {
     ctx.log('load ' + stamp);
+    if (ctx.config.diagnostics) ctx.diagnostics.on((event, ack) => {
+      ctx.log(ctx.diagnostics.run + ' ' + event.id);
+      ack();
+    });
     if (ctx.config.listen !== true) return;
     ctx.bus.on('ch', data => ctx.log('bus ' + data));
   },
@@ -111,13 +115,33 @@ const panelInfo = (id: string): PanelInfo => ({
 });
 const BOOT_PANELS = [panelInfo('a.clock')];
 
-await settle({ t: 'load', components: [], info: BOOT_INFO, panels: BOOT_PANELS, shared: {}, dataDir: dir, appDir: dir });
+await settle({ t: 'load', components: [], info: BOOT_INFO, panels: BOOT_PANELS, shared: {}, dataDir: dir, appDir: dir, run: 'test-run' });
 
 test('只有设置变了：重载那一个组件，别的不动；列表顺序换了不重载', async () => {
   await start([comp('a'), comp('b')]);
   const r = await apply([comp('a', { n: 1 }), comp('b')]);
   assert.deepEqual(r.loaded, ['t.a']);
   assert.deepEqual((await apply([comp('b'), comp('a', { n: 1 })])).loaded, []);
+});
+
+test('组件收到自己的诊断记录，确认后卸载取消订阅，迟到的消息不再处理', async () => {
+  await start([]);
+  const at = posted.length;
+  await apply([comp('a', { diagnostics: true })]);
+  const req = posted.slice(at).find(m => m.t === 'diagnostics');
+  assert.ok(req && req.action === 'watch');
+  const message: ToProcess = {
+    t: 'diagnostic', id: 't.a', token: req.token,
+    event: { id: 'one', run: 'test-run', version: '1.0.0', time: 10, type: 'crash', process: 'gpu', reason: 'oom' },
+  };
+  send(message);
+  assert.deepEqual(posted.at(-1), { ...req, action: 'ack', event: 'one' });
+  assert.ok(lines(posted.slice(at)).includes('t.a test-run one'));
+  await apply([]);
+  assert.ok(posted.slice(at).some(m => m.t === 'diagnostics' && m.action === 'stop'));
+  const end = posted.length;
+  send(message);
+  assert.equal(posted.length, end);
 });
 
 test('只有入口文件的修改时间变了：重载那一个组件，别的不动', async () => {
@@ -842,7 +866,10 @@ test('面板页面：帧回调出错记在开页面的组件名下，不影响�
   pn('t.pn-a', 'throw');
   const at = posted.length;
   send(pnFrame('t.pn-a', 'a.clock', 1, '9'));
-  assert.deepEqual(posted.slice(at), [{ t: 'log', id: 't.pn-a', text: 'panel frame: bad frame', level: 'error' }]);
+  const error = posted[at];
+  assert.ok(error?.t === 'exception' && error.id === 't.pn-a');
+  assert.match(error.stack, /bad frame/);
+  assert.deepEqual(posted.slice(at + 1), [{ t: 'log', id: 't.pn-a', text: 'panel frame: bad frame', level: 'error' }]);
 });
 
 test('面板页面：同一进程的两个组件打开同一面板时分别记录——宿主消息按组件投递，被拒绝的组件关闭自身的把手，不影响另一组件的页面', async t => {

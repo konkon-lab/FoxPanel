@@ -591,6 +591,20 @@ ctx.osc.send('/chatbox/input', ['你好', true, false]);
 ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': '接收中', en: 'Receiving' }, rows: [{ label: '发送', value: '127.0.0.1:9000' }] });
 ```
 
+### 运行环境
+
+`ctx.app.info.runtime` 可提供启动至宿主服务就绪的时间 `startupMs` 和首选适配器的厂商编号 `gpuVendor`。显示方通过 `PanelsState.headset` 提供头显型号，未连接时可以省略。
+
+### ctx.diagnostics
+
+主进程组件通过 `ctx.diagnostics.run` 取得本次应用运行的随机 UUID。组件进程重启不改变它。兼容旧宿主时用 `'diagnostics' in ctx` 判断接口是否存在。
+
+- `on((event, ack) => { … })` 订阅结构化诊断。每个组件限一个订阅，首次订阅只接收之后发生的事件。处理完调用 `ack()` 确认这一条，宿主才交付下一条。
+- 返回的函数取消监听并保留进度。未确认的事件在重新订阅时可能再次送达，按 `event.id` 去重。进程重启后仍可续读。
+- `reset()` 停止本组件的监听并清除进度。停用或卸载组件也会清除进度。
+
+`Diagnostic` 包含事件标识 `id`、运行标识 `run`、时间戳 `time`（毫秒）、程序版本 `version`、进程 `process`、类型 `type` 和原因 `reason`。可能附带组件标识和版本、退出码、最多八个入口文件行列号(页面的错误只有出错脚本的文件名和行号)。没有错误原文和完整路径。类型为 `interrupted` 时，时间是下次启动发现异常中断的时间，运行标识和版本属于上次运行。`app_exit` 为正常退出，在下次订阅时交付。
+
 ### ctx.logs
 
 `on(fn)`：接收运行日志的每一行(`{ id, time, level, source, text }`)，先补发内存里已有的行，返回取消函数。预装的日志组件用它写日志文件。

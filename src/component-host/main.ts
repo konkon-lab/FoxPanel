@@ -13,6 +13,7 @@ import { LOG_KEEP, type Caller, type PanelInfo } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 import { handles } from './handles.ts';
 import { Owned } from './owned.ts';
+import type { DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
 
 const port = process.parentPort;
 const post = (m: FromProcess): void => port.postMessage(m);
@@ -32,7 +33,12 @@ const root = new Context();
 
 // 记一行出错日志：id 是出错的组件(空 = 宿主)，what 是当时在做的事
 function logError(id: string, what: string, e: unknown): void {
+  post({ t: 'exception', id, stack: stackOf(e) });
   post({ t: 'log', id, text: `${what}: ${errorText(e)}`, level: 'error' });
+}
+
+function stackOf(e: unknown): string {
+  return e instanceof Error && typeof e.stack === 'string' ? e.stack.slice(0, 8192) : '';
 }
 
 // 调组件的代码：出错只记日志
@@ -294,6 +300,31 @@ function statusFor(id: string, owner: Owned): StatusService {
   };
 }
 
+let run = '';
+let nextToken = 0;
+type DiagnosticListener = Parameters<DiagnosticsService['on']>[0];
+const listeners = new Map<string, { token: number; fn: DiagnosticListener }>();
+
+// 订阅号隔开同一个组件的不同加载，旧回调不能确认新订阅的记录。
+const diagnosticsFor = (id: string, owner: Owned): DiagnosticsService => ({
+  run,
+  on(fn) {
+    if (listeners.has(id)) throw new Error('已订阅诊断记录');
+    const token = ++nextToken;
+    listeners.set(id, { token, fn });
+    post({ t: 'diagnostics', action: 'watch', id, token });
+    return owner.add(() => {
+      if (listeners.get(id)?.token !== token) return;
+      listeners.delete(id);
+      post({ t: 'diagnostics', action: 'stop', id, token });
+    });
+  },
+  reset() {
+    listeners.delete(id);
+    post({ t: 'diagnostics', action: 'reset', id, token: 0 });
+  },
+});
+
 // 日志：新监听先补发已有的行
 const logsFor = (owner: Owned): LogsService => ({
   on(fn) {
@@ -436,6 +467,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     bus: mine.bus,
     status: statusFor(c.id, owned),
     logs: logsFor(owned),
+    diagnostics: diagnosticsFor(c.id, owned),
     panels: panelsFor(c.id, owned),
     canvas: canvasFor(c.id, owned),
     relay: relayFor(c.id, owned),
@@ -457,7 +489,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     timer.unref();
     owned.add(() => clearTimeout(timer));
   } catch (e) {
-    post({ t: 'loaded', id: c.id, error: errorText(e) });
+    post({ t: 'loaded', id: c.id, error: errorText(e), stack: stackOf(e) });
   }
 }
 
@@ -489,6 +521,7 @@ function apply(list: readonly HostComponent[]): void {
 port.on('message', ({ data }: { data: ToProcess }) => {
   switch (data.t) {
     case 'load':
+      run = data.run;
       appInfo = data.info;
       panelList = data.panels;
       dataDir = data.dataDir;
@@ -502,6 +535,16 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     case 'bus':
       bus.deliver(data.channel, data.data);
       return;
+    case 'diagnostic': {
+      const { id, token, event } = data;
+      const listener = listeners.get(id);
+      if (listener?.token !== token) return;
+      const key = event.id;
+      guard(id, 'diagnostic', () => listener.fn(event, () => {
+        if (listeners.get(id) === listener) post({ t: 'diagnostics', action: 'ack', id, token, event: key });
+      }));
+      return;
+    }
     case 'logs':
       receiveLogs(data.lines);
       return;
@@ -579,6 +622,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
 });
 
 process.on('uncaughtException', e => {
+  post({ t: 'exception', id: '', stack: stackOf(e) });
   post({ t: 'log', id: '', text: `component host crashed: ${e.stack ?? e.message}`, level: 'error' });
   process.exit(1);
 });

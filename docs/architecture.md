@@ -247,6 +247,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 - **外部输入**：IPC 参数、进程消息、组件上报的状态栏项和登记项、配置文件、清单都按 `unknown` 接收再收窄；页面带 CSP，默认只放行自身和 `fox:`。
 - **带代码的组件不加沙箱**：主进程代码有完整的 Node 权限，上面这些是纵深防御，不是对第三方组件的沙箱；它们让「只有页面代码的面板组件」成为权限确实很小的一类。同一块面板里的根组件和部件在同一个 JS 环境里，互相没有隔离。带代码的组件(有 `panel` / `page` / `media` / `window` / `main`，或包里有 `.lua`)安装时提示能运行任意程序。
 - **崩溃转储**只存在数据文件夹的 `Crashpad/`，不上传。
+- **诊断摘要**由宿主保存在 `diagnostics.json`，最多 128 条，保留七天。主进程组件可以通过 [诊断接口](sdk.md#ctxdiagnostics) 订阅，宿主不发送网络请求。
 - **在线记录**由预装组件 `yanuo.telemetry` 发，核心里没有上报的代码；一条记录里有什么、怎么关见 [在线统计](telemetry.md)。
 
 其中面板页面和媒体页面的 `window.fox` 上有哪些接口、各块面板的源、面板页面读写别的组件的数据、调组件管理的 IPC(卸载组件)、经键盘操作开关不是发送目标的组件、往别的频道发总线消息、登记别的组件的频道、用组件没声明的远程服务、键盘面板的页面直接调发送目标、语音输入、翻译、开麦克风、联网和嵌自己组件包里的网页，主窗口用远程服务，以及面板页面和主窗口跳到外站、开新窗口，由 `npm run smoke -- --boundary` 在运行中的程序里检查(见 [打包和更新](release.md#冒烟检查))；页面的身份、IPC、组件 id 和总线频道、权限、页面限制各条的单元测试在 `test/senders.test.ts`、`test/ipc.test.ts`、`test/page-bus.test.ts`，面板页面和画布页面的在 `test/panels.test.ts`、`test/panel-window.test.ts`、`test/panelpage-canvas.test.ts`，`fox://` 的在 `test/fox-url.test.ts`，远程服务的在 `test/relay.test.ts`，核心的源码不带键盘约定的在 `test/core-neutral.test.ts`。

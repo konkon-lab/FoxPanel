@@ -4,6 +4,21 @@ import type { Caller, LogEntry, LogLevel, Locale, PanelInfo } from './types.ts';
 import type { Manifest, Text } from './manifest.ts';
 import { isObject } from './util.ts';
 
+// 宿主诊断摘要。栈帧只保留入口文件和行列号。
+export interface Diagnostic {
+  id: string;
+  run: string;
+  time: number;
+  version: string;
+  process: 'main' | 'renderer' | 'component' | 'gpu';
+  type: 'error' | 'load-failed' | 'crash' | 'interrupted' | 'app_exit';
+  reason: string;
+  component?: string;
+  componentVersion?: string;
+  exitCode?: number;
+  frames?: string[];
+}
+
 // 要在组件进程里加载的组件
 export interface HostComponent {
   id: string;
@@ -21,6 +36,7 @@ export type StorageOp =
 
 // 宿主推给全部组件进程的应用信息
 export interface AppInfo {
+  runtime?: { startupMs: number; gpuVendor: number | null };                             // 启动耗时(毫秒)、首选显卡的厂商编号
   version: string;                                                                       // 程序版本
   packaged: boolean;                                                                     // 是安装包里的程序，不是从源码启动的
   locale: Locale;                                                                        // 界面语言
@@ -124,8 +140,10 @@ export type PanelRequest =
 
 // 宿主 → 组件进程
 export type ToProcess =
-  // shared = 指向宿主所提供版本的模块(名字 → 地址)；dataDir = 数据文件夹；panels = 面板目录
-  | { t: 'load'; components: HostComponent[]; info: AppInfo; panels: PanelInfo[]; shared: Record<string, string>; dataDir: string; appDir: string }
+  // 一条诊断摘要；token = 订阅号
+  | { t: 'diagnostic'; id: string; token: number; event: Diagnostic }
+  // shared = 指向宿主所提供版本的模块(名字 → 地址)；dataDir = 数据文件夹；panels = 面板目录；run = 本次应用运行的标识
+  | { t: 'load'; components: HostComponent[]; info: AppInfo; panels: PanelInfo[]; shared: Record<string, string>; dataDir: string; appDir: string; run: string }
   | { t: 'apply'; components: HostComponent[] }   // 进程启动后组件列表变了：只加载、卸载、重载变了的
   | { t: 'bus'; channel: string; data: unknown }
   | { t: 'reply'; req: number; value: unknown; error?: string }
@@ -147,7 +165,9 @@ export type ToProcess =
 
 // 组件进程 → 宿主
 export type FromProcess =
-  | { t: 'loaded'; id: string; error?: string }
+  | { t: 'diagnostics'; id: string; token: number; action: 'watch' | 'stop' | 'reset' | 'ack'; event?: string }
+  | { t: 'exception'; id: string; stack: string }
+  | { t: 'loaded'; id: string; error?: string; stack?: string }
   | { t: 'storage'; id: string; req: number; call: StorageOp }
   | { t: 'bus'; channel: string; data: unknown }
   | { t: 'log'; id: string; text: string; level?: LogLevel }

@@ -185,6 +185,7 @@ export type ThemeMode = typeof THEME_MODES[number];
 
 // 显卡：id 是设备的持久标识，luid 只用于本次 Windows 启动
 export interface GraphicsAdapter {
+  vendor?: number;   // PCI 厂商编号
   id: string;
   name: string;
   luid: string;

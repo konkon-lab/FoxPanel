@@ -7,6 +7,7 @@ import { electron, resetElectron, type FakeProcess } from './comp-helpers.ts';
 import type { ComponentHost } from '../src/main/components/host.ts';
 import type { HostsComponent } from '../src/main/components/hosts.ts';
 import { ComponentStorage } from '../src/main/components/storage.ts';
+import { Diagnostics } from '../src/main/diagnostics.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, RelayRequest } from '../src/shared/host-protocol.ts';
 import type { PanelInfo } from '../src/shared/types.ts';
 
@@ -50,6 +51,7 @@ function rig(t: TestContext): Rig {
   const panels: Rig['panels'] = [];
   const logged: string[] = [];
   const hosts = new ComponentHosts({
+    diagnostics: new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败')),
     file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
     log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
     logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
@@ -91,6 +93,35 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   const loaded = electron.forked[2]?.sent[0] as { t: string; components: Record<string, unknown>[] } | undefined;
   assert.deepEqual([loaded?.t, loaded?.components.map(c => [c['id'], 'group' in c])], ['load', [['a.one', false], ['a.two', false]]]);
   assert.equal(r.changed(), before + 1);
+});
+
+test('诊断订阅仅能代表本进程的组件，独立进程重启后可收到自身的意外退出', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { hosts } = rig(t);
+  hosts.load([comp('t.source'), comp('t.reader', true)]);
+  const [shared, first] = electron.forked;
+  const watch = { t: 'diagnostics', id: 't.reader', action: 'watch', token: 1 } as const;
+  say(first, watch);
+  say(shared, watch);
+  say(shared, { t: 'loaded', id: 't.source', error: 'private' });
+  assert.equal(kinds(shared).includes('diagnostic'), false);
+  assert.equal(kinds(first).at(-1), 'diagnostic');
+  const last = first?.sent.at(-1) as { event: { id: string; type: string } };
+  assert.equal(last.event.type, 'load-failed');
+  assert.doesNotMatch(JSON.stringify(last), /private/);
+  say(first, { ...watch, action: 'ack', event: last.event.id });
+  first?.emit('exit', 1);
+  t.mock.timers.tick(1000);
+  const second = electron.forked[2];
+  say(second, watch);
+  const crash = second?.sent.at(-1) as { event: { type: string; component: string } };
+  assert.equal(crash.event.component, 't.reader');
+  assert.equal(crash.event.type, 'crash');
+  say(first, { ...watch, action: 'reset' });
+  hosts.load([comp('t.source')]);
+  hosts.load([comp('t.source'), comp('t.reader', true)]);
+  say(electron.forked[3], watch);
+  assert.deepEqual(kinds(electron.forked[3]), ['load', 'logs']);
 });
 
 test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内第 3 次崩溃时停止，等待手动重启', t => {
@@ -150,7 +181,7 @@ test('一个进程发的总线消息转给别的进程和页面，不发回它�
   assert.deepEqual(r.bus, [['c', 1]]);
 });
 
-test('应用信息和面板目录：进程启动时随 load 一并发送，之后发生变化时发送至全部进程；load 里只有组件、应用信息、面板目录、共用模块和两个目录', t => {
+test('进程启动时 load 携带运行标识、应用信息和面板目录，之后应用信息和面板目录变化时发送至全部进程', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
@@ -158,7 +189,7 @@ test('应用信息和面板目录：进程启动时随 load 一并发送，之�
     const load = p?.sent[0] as { t: string; info: AppInfo; panels: PanelInfo[] };
     assert.deepEqual(load.info, INFO);
     assert.deepEqual(load.panels, PANELS);
-    assert.deepEqual(Object.keys(load).sort(), ['appDir', 'components', 'dataDir', 'info', 'panels', 'shared', 't']);
+    assert.deepEqual(Object.keys(load).sort(), ['appDir', 'components', 'dataDir', 'info', 'panels', 'run', 'shared', 't']);
   }
   const next: AppInfo = { ...INFO, locale: 'en', packaged: true };
   r.hosts.info(next);

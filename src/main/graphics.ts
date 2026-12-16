@@ -13,6 +13,7 @@ interface GraphicsDeps {
 }
 
 export class Graphics {
+  readonly vendor: number | undefined;
   private readonly deps: GraphicsDeps;
   private readonly selected: string;
   private readonly applied: string;
@@ -27,6 +28,7 @@ export class Graphics {
     this.scan();
     const matches = this.adapters.filter(a => a.id === selected);
     const adapter = matches.length === 1 ? matches[0] : undefined;
+    this.vendor = (adapter ?? this.adapters.find(a => a.id === this.preferred))?.vendor;
     this.applied = selected === 'system' ? 'system' : adapter?.id ?? 'high-performance';
     for (const name of ['force_high_performance_gpu', 'force_low_power_gpu', 'use-adapter-luid']) deps.commandLine.removeSwitch(name);
     if (adapter) {

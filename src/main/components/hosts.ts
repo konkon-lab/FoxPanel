@@ -39,6 +39,7 @@ export class ComponentHosts {
 
   // 按计划分进程；计划里没有的进程停掉。已停止的进程不再上报，其状态的变化由此处通知
   load(list: readonly HostsComponent[]): void {
+    this.deps.diagnostics.retain(new Set(list.map(c => c.id)));
     const groups = new Map<string, HostComponent[]>([[SHARED, []]]);
     for (const { group, ...c } of list) groups.set(group, [...groups.get(group) ?? [], c]);
     let stopped = false;

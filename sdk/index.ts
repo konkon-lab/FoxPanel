@@ -17,7 +17,8 @@ import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
 import type { TranslatorCalls, TranslatorState } from './translation.ts';
 import type { Manifest, PanelAnchor, PanelScale, SettingDef, Text } from '../src/shared/manifest.ts';
 import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem } from '../src/shared/types.ts';
-import type { AppInfo, PadInput, PanelInput,PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+import type { AppInfo, Diagnostic, PadInput, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+export type { Diagnostic } from '../src/shared/host-protocol.ts';
 
 export type {
   CandidateItem, CandidateSlice, DictationCalls, DictationState, ExternalDef, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls,
@@ -178,6 +179,7 @@ export interface DisplayOptions {
 }
 
 export interface PanelsState {
+  headset?: string;                // 显示方连接的头显型号
   display: Text;                   // 显示方的名字
   connected: boolean;              // 显示方连上了；没连上时面板都不在显示，布局照常能改
   stowed: boolean;                 // 有面板被总开关收起着：toggleAll 会恢复它们
@@ -377,6 +379,13 @@ export interface LogsService {
   on(fn: (line: LogEntry) => void): () => void;
 }
 
+// 每个组件一个订阅，确认后交付下一条。进程重启时续读未确认的记录。
+export interface DiagnosticsService {
+  readonly run: string;
+  on(fn: (event: Diagnostic, ack: () => void) => void): () => void;
+  reset(): void;   // 停止订阅并丢弃本组件的进度
+}
+
 // 面板页面的一帧：GPU 共享纹理的 NT 句柄(已复制进本进程)
 export interface PanelFrame {
   seq: number;
@@ -444,6 +453,7 @@ export interface MainServices {
   usage: UsageService;                          // 组件提供，见上
   status: StatusService;
   logs: LogsService;
+  diagnostics: DiagnosticsService;
   osc: OscService;                              // 组件提供，要 inject
   storage: StorageService;
   bus: BusService;

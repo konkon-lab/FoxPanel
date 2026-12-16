@@ -7,6 +7,7 @@ import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem } from '../../sha
 import { parseStatusItem } from '../../shared/status.ts';
 import { errorText } from '../../shared/util.ts';
 import type { ComponentStorage } from './storage.ts';
+import { exceptionSummary, type Diagnostics } from '../diagnostics.ts';
 
 const RESTART_MS = 1000;          // 进程意外退出后等这么久重启(毫秒)
 const CRASH_WINDOW_MS = 60_000;   // 连续崩溃按这段时间内的退出次数算(毫秒)
@@ -19,6 +20,7 @@ export interface HostDeps {
   dataDir: string;         // 数据文件夹
   appDir: string;          // 程序目录(vendor 等随程序带的文件在这里)
   storage: ComponentStorage;
+  diagnostics: Diagnostics;
   log: Log;
   bus(channel: string, data: unknown): void;           // 组件进程发出的总线消息 → 页面
   changed(): void;                                     // 状态、加载错误变了
@@ -84,6 +86,7 @@ export class ComponentHost {
 
   // 进程已退出：清除其上报的状态栏项，通知宿主
   private detach(): void {
+    for (const c of this.components) this.deps.diagnostics.stop(c.id);
     this.proc = null;
     this.items.clear();
     this.deps.gone(this);
@@ -102,11 +105,17 @@ export class ComponentHost {
     this.status = 'running';
     p.stdout?.on('data', (b: Buffer) => this.deps.log(`component host: ${b.toString().trimEnd()}`));
     p.stderr?.on('data', (b: Buffer) => this.deps.log(`component host: ${b.toString().trimEnd()}`, 'warn'));
-    p.on('message', (m: FromProcess) => this.onMessage(m));
+    p.on('message', (m: FromProcess) => {
+      if (p === this.proc) this.onMessage(m);
+    });
     // 意外退出(kill() 停掉的进程在这之前已经不是 this.proc)
     p.on('exit', code => {
       if (this.proc !== p) return;
       this.detach();
+      this.deps.diagnostics.add({
+        type: 'crash', process: 'component', reason: 'unexpected-exit', exitCode: code,
+        ...this.source(this.components.length === 1 ? this.components[0]?.id : undefined),
+      });
       const now = Date.now();
       this.crashes = [...this.crashes.filter(t => now - t < CRASH_WINDOW_MS), now];
       if (this.crashes.length >= CRASH_MAX) {
@@ -120,7 +129,7 @@ export class ComponentHost {
       this.deps.changed();
     });
     this.post({
-      t: 'load', components: this.components, info: this.deps.info(), panels: this.deps.panelList(),
+      t: 'load', components: this.components, info: this.deps.info(), panels: this.deps.panelList(), run: this.deps.diagnostics.run,
       shared: this.deps.shared, dataDir: this.deps.dataDir, appDir: this.deps.appDir,
     });
     this.post({ t: 'logs', lines: this.deps.logs() });
@@ -146,10 +155,30 @@ export class ComponentHost {
     this.post(error === undefined ? { t: 'reply', req, value } : { t: 'reply', req, value: null, error });
   }
 
+  private source(id: string | undefined): { component?: string; componentVersion?: string } {
+    if (!id || !this.runs(id)) return {};
+    const version = this.deps.info().components.find(c => c.id === id)?.manifest.version;
+    return version ? { component: id, componentVersion: version } : { component: id };
+  }
+
   private onMessage(m: FromProcess): void {
     switch (m.t) {
+      case 'diagnostics': {
+        const { id, token, action, event } = m;
+        if (!this.runs(id) || !Number.isSafeInteger(token)) return;
+        const book = this.deps.diagnostics;
+        if (action === 'watch') book.watch(id, token, entry => this.post({ t: 'diagnostic', id, token, event: entry }));
+        if (action === 'ack' && typeof event === 'string') book.ack(id, token, event);
+        if (action === 'stop') book.stop(id, token);
+        if (action === 'reset') book.reset(id);
+        return;
+      }
+      case 'exception':
+        this.deps.diagnostics.add({ type: 'error', process: 'component', ...this.source(m.id), ...exceptionSummary(m.stack) });
+        return;
       case 'loaded':
         if (m.error) {
+          this.deps.diagnostics.add({ type: 'load-failed', process: 'component', ...this.source(m.id), ...exceptionSummary(m.stack) });
           this.errors.set(m.id, m.error);
           this.deps.log(`load failed: ${m.error}`, 'error', m.id);
         } else this.errors.delete(m.id);
