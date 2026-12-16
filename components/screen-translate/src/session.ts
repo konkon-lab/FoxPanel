@@ -1,6 +1,6 @@
-// 和 SteamVR 的一次连接：探测、连接、动作句柄、每帧循环、断开。
+// 和 SteamVR 的一次连接：探测、连接、动作句柄、四个角标、每帧循环、断开。
 // 每帧：取事件和姿态 → 算取景矩形 → 更新动作集(取景框显示着、需屏蔽游戏按键时使用最高优先级) → 读握把(键和力度)和扳机 → 推进一步手势状态 →
-// 将事件和本帧交给外部模块。
+// 角标依手势事件显示、移动、隐藏 → 将事件和本帧交给外部模块(截图流程、译文的悬浮窗口)。
 // 任一环节出错或 SteamVR 退出时断开，随后按探测间隔重连。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
@@ -9,8 +9,9 @@ import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
-import { frameRect, type EyeView } from './frame.ts';
+import { frameRect, type EyeView, type Rect } from './frame.ts';
 import { blocks, REST, stepGesture, type GestureEvent, type GestureState, type Grip } from './gesture.ts';
+import { Marks } from './marks.ts';
 import type { Framing } from './settings.ts';
 
 export const PROBE_MS = 5000;        // 未连接时探测 SteamVR 的间隔；断开后按同一间隔重连
@@ -28,11 +29,11 @@ const ROLES = [ROLE_LEFT, ROLE_RIGHT] as const;
 
 export interface SessionDeps {
   log(text: string, level?: LogLevel): void;
-  appKey: string;                  // SteamVR 中的应用键(与应用清单和各绑定文件中一致)
+  appKey: string;                  // SteamVR 中的应用键(与应用清单和各绑定文件中一致)；悬浮窗口的键以它开头
   appManifest: string;             // SteamVR 应用清单的路径
   actionManifest: string;          // 动作清单(actions.json)的路径
   blockInput(): boolean;           // 取景框显示期间握把和扳机不传给游戏
-  framing(): Framing;              // 取景设置：握把力度、按住时长
+  framing(): Framing;              // 取景设置：角标的颜色和不透明度、握把力度、按住时长
   changed(): void;                 // 连接状态变了
   attach(link: SnapLink): void;    // 已连接：本次连接的 SteamVR 和显卡设备
   detach(): void;                  // 即将断开：释放本次连接中创建的资源
@@ -48,6 +49,7 @@ export class Session {
   private vr: SnapVr | null = null;
   private gpu: SnapGpu | null = null;
   private actions: Actions | null = null;
+  private corners: Marks | null = null;
   private attached = false;            // attach 调过、detach 还没调
   private loop: NodeJS.Timeout | undefined;
   private probeTimer: NodeJS.Timeout | undefined;
@@ -65,6 +67,12 @@ export class Session {
   get connected(): boolean {
     return this.vr !== null;
   }
+
+  // 角标：未连接时不执行任何操作
+  readonly marks = {
+    busy: (rect: Rect): void => { this.corners?.busy(rect); },
+    hide: (): void => { this.corners?.hide(); },
+  };
 
   // 开始探测和连接；已经开始了时不做
   start(): void {
@@ -116,6 +124,7 @@ export class Session {
       shoot: vr.handle('action', ACTION_SHOOT),
       sources: [vr.handle('source', SOURCES[0]), vr.handle('source', SOURCES[1])],
     };
+    this.corners = new Marks(vr, appKey, this.deps.framing(), log);
     const hz = Math.min(TICK_HZ_MAX, Math.max(TICK_HZ_MIN, vr.refreshRate()));
     this.attached = true;
     this.deps.attach(link);
@@ -149,6 +158,8 @@ export class Session {
     if (this.actions) {
       try { vr.activate(this.actions.set, 0); } catch { /* 已断开 */ }
     }
+    try { this.corners?.destroy(); } catch { /* 已断开 */ }
+    this.corners = null;
     this.actions = null;
     try { gpu?.dispose(); } catch { /* 设备已丢失 */ }
     try { vr.shutdown(); } catch { /* SteamVR 已经退出 */ }
@@ -164,8 +175,8 @@ export class Session {
   // ---------- 每个显示帧 ----------
 
   private tick(): void {
-    const { vr, actions } = this;
-    if (!vr || !actions) return;
+    const { vr, actions, corners } = this;
+    if (!vr || !actions || !corners) return;
     const now = performance.now();
     const dtMs = Math.min(now - this.last, TICK_MAX_MS);
     this.last = now;
@@ -191,7 +202,10 @@ export class Session {
         dtMs,
       }, this.deps.framing());
       this.state = state;
-      if (event) this.deps.gesture(event);
+      if (event) {
+        this.mark(corners, event);
+        this.deps.gesture(event);
+      }
       this.deps.tick();
     } catch (e) {
       this.deps.log(`vr: ${errorText(e)}`, 'error');
@@ -206,5 +220,15 @@ export class Session {
     if (force === null || !down) return { force, key: down };
     const from = vr.origin('digital', frame, source);
     return { force, key: from !== null && from !== vr.origin('analog', squeeze, source) };
+  }
+
+  // 角标依手势事件显示、移动；取消和截图时隐藏(截图后的角标由截图流程经 marks 显示)
+  private mark(corners: Marks, event: GestureEvent): void {
+    switch (event.kind) {
+      case 'show': return corners.show(event.rect);
+      case 'move': return corners.move(event.rect);
+      case 'hide':
+      case 'capture': return corners.hide();
+    }
   }
 }

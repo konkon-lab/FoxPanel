@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FakeLost, FakeSnapGpu, testImage } from '../components/screen-translate/src/fake.ts';
-import { cropBox, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
+import { cornerPoses, cropBox, frameRect, MARK_METERS, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
+import { BUSY_COLOR, cornerBitmap, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, PROBE_MS } from '../components/screen-translate/src/session.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
-import { APP, at, BLOCK, connected, DEVICE, HEAD, LEFT, near, PROBE, RIGHT, ROLE, SnapRig, SOURCE } from './screen-translate-helpers.ts';
+import { APP, at, BLOCK, connected, defaultRect, DEVICE, HEAD, LEFT, near, PROBE, RIGHT, ROLE, SnapRig, SOURCE } from './screen-translate-helpers.ts';
 
 const VR_DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate', 'vr');
 const json = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(VR_DIR, name), 'utf8'));
@@ -34,17 +35,20 @@ test('SteamVR 未运行时不建立连接，每 5 秒探测一次；运行后建
   rig.session.stop();
 });
 
-test('连接：给出应用清单、应用键、动作清单；取句柄的次序和参数；连接建立后提供本次连接', t => {
+test('连接：给出应用清单、应用键、动作清单；取句柄、建四个角标的次序和参数；连接建立后提供本次连接', t => {
   const rig = connected(t);
   const [options] = rig.backend.options;
   assert.deepEqual([options?.appManifest, options?.appKey, options?.actionManifest], ['vr/manifest.vrmanifest', APP, 'vr/actions.json']);
   assert.deepEqual(rig.backend.calls.map(c => c.name), [
     'handle', 'handle', 'handle', 'handle', 'handle', 'handle',
+    'overlay', 'setWidth', 'setSortOrder', 'overlay', 'setWidth', 'setSortOrder', 'overlay', 'setWidth', 'setSortOrder', 'overlay', 'setWidth', 'setSortOrder',
     'refreshRate',
   ]);
   assert.deepEqual(rig.vr.args('handle'), [
     ['set', ACTION_SET], ['action', ACTION_FRAME], ['action', ACTION_SQUEEZE], ['action', ACTION_SHOOT], ['source', SOURCE.left], ['source', SOURCE.right],
   ]);
+  assert.deepEqual(rig.vr.args('overlay').map(a => a[0]), [0, 1, 2, 3].map(i => `${APP}:corner.${i}`));
+  for (const o of rig.corners()) assert.deepEqual([o.meters, o.sort, o.visible, o.image], [MARK_METERS, MARK_SORT, false, null]);
   assert.deepEqual([rig.trail, rig.attached.length, rig.attached[0]?.vr === rig.vr, rig.attached[0]?.gpu === rig.gpu], [['attach'], 1, true, true]);
   assert.deepEqual([rig.logs, rig.changed], [['steamvr connected'], 1]);
   rig.session.stop();
@@ -296,18 +300,120 @@ test('卡住的一帧在手势计时里最多算 50 毫秒：取景中一帧 130
   rig.session.stop();
 });
 
+// ---------- 角标 ----------
+
+test('角标位图：上边和左边各一条线的折角，其余像素全透明', () => {
+  const { width, height, rgba } = cornerBitmap(4, 1, [1, 2, 3, 4]);
+  assert.deepEqual([width, height], [4, 4]);
+  const on = [1, 2, 3, 4];
+  const off = [0, 0, 0, 0];
+  assert.deepEqual([...rgba], [
+    ...on, ...on, ...on, ...on,
+    ...on, ...off, ...off, ...off,
+    ...on, ...off, ...off, ...off,
+    ...on, ...off, ...off, ...off,
+  ]);
+  const real = markBitmap([255, 255, 255], 1);
+  assert.deepEqual([real.width, real.height, real.rgba.length], [64, 64, 64 * 64 * 4]);
+  const pixel = (x: number, y: number): number[] => [...real.rgba.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+  assert.deepEqual([pixel(63, 7), pixel(7, 63), pixel(8, 8), pixel(63, 63)], [[255, 255, 255, 255], [255, 255, 255, 255], off, off]);
+});
+
+test('角标：显示取景框时设置白色位图、放置于四角并显示；移动时仅更新位置，不重新设置位图；截图和取消时隐藏', t => {
+  const rig = connected(t);
+  rig.frame();
+  const white = markBitmap([255, 255, 255], 1);
+  const poses = cornerPoses(defaultRect());
+  rig.corners().forEach((o, i) => {
+    assert.deepEqual([o.visible, o.image], [true, white]);
+    near(o.pose, poses[i] ?? []);
+  });
+  assert.deepEqual([rig.vr.args('setPixels').length, rig.vr.args('show').length, rig.vr.args('place').length], [4, 4, 4]);
+  // 右手往右挪 0.1 米
+  rig.vr.setPose(DEVICE.right, at(0.25, 1.7, -0.4));
+  rig.step();
+  const moved = frameRect(HEAD, LEFT, at(0.25, 1.7, -0.4));
+  assert.ok(moved);
+  rig.corners().forEach((o, i) => near(o.pose, cornerPoses(moved)[i] ?? []));
+  assert.deepEqual([rig.vr.args('setPixels').length, rig.vr.args('show').length, rig.vr.args('place').length], [4, 4, 8]);
+  assert.deepEqual(rig.events.at(-1), { kind: 'move', rect: moved });
+  rig.trigger('left', true);
+  rig.step();
+  assert.deepEqual([rig.events.at(-1), rig.corners().map(o => o.visible)], [{ kind: 'capture', rect: moved }, [false, false, false, false]]);
+  rig.session.stop();
+});
+
+test('角标：取景时用设置的颜色，取景和识别期间都用设置的不透明度', t => {
+  const { rgba } = markBitmap([18, 52, 86], 0.4);
+  assert.deepEqual([[...rgba.subarray(0, 4)], [...rgba.subarray(-4)]], [[18, 52, 86, 102], [0, 0, 0, 0]]);
+  const rig = new SnapRig(t);
+  rig.framing = { ...rig.framing, markColor: [18, 52, 86], markOpacity: 0.4 };
+  rig.session.start();
+  rig.frame();
+  for (const o of rig.corners()) assert.deepEqual(o.image, markBitmap([18, 52, 86], 0.4));
+  rig.session.marks.busy(defaultRect());
+  for (const o of rig.corners()) assert.deepEqual(o.image, markBitmap(BUSY_COLOR, 0.4));
+  rig.session.stop();
+});
+
+test('角标：取消时收起；再出框时位图已经是白色的不重贴', t => {
+  const rig = connected(t);
+  rig.frame();
+  rig.grip('left', false);
+  rig.step(12);
+  assert.deepEqual([rig.events.at(-1), rig.corners().map(o => o.visible), rig.vr.args('hide').length], [{ kind: 'hide' }, [false, false, false, false], 4]);
+  rig.grip('right', false);
+  rig.step();
+  rig.frame();
+  assert.deepEqual([rig.corners().map(o => o.visible), rig.vr.args('setPixels').length], [[true, true, true, true], 4]);
+  rig.session.stop();
+});
+
+test('角标：识别和翻译期间改为强调色显示在截图矩形上，随后隐藏；未连接时不执行任何操作', t => {
+  const rig = connected(t);
+  const rect = defaultRect();
+  rig.session.marks.busy(rect);
+  const accent = markBitmap(BUSY_COLOR, 1);
+  rig.corners().forEach((o, i) => {
+    assert.deepEqual([o.visible, o.image], [true, accent]);
+    near(o.pose, cornerPoses(rect)[i] ?? []);
+  });
+  rig.session.marks.busy(rect);
+  assert.deepEqual([rig.vr.args('setPixels').length, rig.vr.args('show').length], [4, 4]);
+  rig.session.marks.hide();
+  rig.session.marks.hide();
+  assert.deepEqual([rig.corners().map(o => o.visible), rig.vr.args('hide').length], [[false, false, false, false], 4]);
+  // 再取景：换回白色
+  rig.frame();
+  assert.deepEqual(rig.corners()[0]?.image, markBitmap([255, 255, 255], 1));
+  const vr = rig.vr;
+  rig.session.stop();
+  const calls = rig.backend.calls.length;
+  rig.session.marks.busy(rect);
+  rig.session.marks.hide();
+  assert.deepEqual([rig.backend.calls.length, vr.closed], [calls, true]);
+});
+
+test('角标贴图出错时仅记录日志，仍正常显示', t => {
+  const rig = connected(t);
+  rig.vr.imageError = 9;
+  rig.frame();
+  assert.deepEqual([rig.logs, rig.corners().map(o => o.visible)], [['steamvr connected', 'warn: corner texture failed: 9'], [true, true, true, true]]);
+  rig.session.stop();
+});
+
 // ---------- 断开 ----------
 
-test('SteamVR 退出：断开并释放设备，之后按探测间隔重新连接', t => {
+test('SteamVR 退出：断开，销毁悬浮窗口、释放设备，之后按探测间隔重新连接', t => {
   const rig = connected(t);
   const { vr, gpu } = rig;
   rig.step(2);
   vr.emit(EVENT_QUIT);
   rig.step();
   assert.deepEqual([rig.session.connected, rig.logs, rig.changed, rig.trail], [false, ['steamvr connected', 'steamvr disconnected'], 2, ['attach', 'detach']]);
-  assert.deepEqual([vr.closed, gpu.disposed, vr.priority], [true, true, 0]);
-  // 断开时的次序：外部释放其占用的资源(设备仍有效) → 动作集优先级置为 0 → 释放设备 → 结束连接
-  assert.deepEqual(rig.backend.calls.slice(-3).map(c => c.name), ['activate', 'dispose', 'shutdown']);
+  assert.deepEqual([vr.overlays.map(o => o.destroyed), vr.closed, gpu.disposed, vr.priority], [[true, true, true, true], true, true, 0]);
+  // 断开时的次序：外部释放其占用的资源(设备仍有效) → 动作集优先级置为 0 → 销毁角标 → 释放设备 → 结束连接
+  assert.deepEqual(rig.backend.calls.slice(-7).map(c => c.name), ['activate', 'destroy', 'destroy', 'destroy', 'destroy', 'dispose', 'shutdown']);
   const ticks = rig.ticks;
   rig.step(5);
   assert.equal(rig.ticks, ticks);
@@ -323,7 +429,7 @@ test('取事件、取姿态、更新动作集、读按键、读力度出错都�
     vr.fail(name, `${name} 坏了`);
     rig.step();
     assert.deepEqual([rig.session.connected, rig.logs], [false, ['steamvr connected', `error: vr: ${name} 坏了`, 'steamvr disconnected']], name);
-    assert.deepEqual([vr.closed, rig.trail], [true, ['attach', 'detach']]);
+    assert.deepEqual([vr.overlays.every(o => o.destroyed), vr.closed, rig.trail], [true, true, ['attach', 'detach']]);
     rig.session.stop();
     t.mock.timers.reset();
     t.mock.restoreAll();
@@ -359,7 +465,7 @@ test('停用：断开并结束连接，不再探测；未连接时停用不记�
   const rig = connected(t);
   const { vr, gpu } = rig;
   rig.session.stop();
-  assert.deepEqual([vr.closed, gpu.disposed, rig.logs, rig.changed], [true, true, ['steamvr connected', 'steamvr disconnected'], 2]);
+  assert.deepEqual([vr.closed, gpu.disposed, vr.overlays.every(o => o.destroyed), rig.logs, rig.changed], [true, true, true, ['steamvr connected', 'steamvr disconnected'], 2]);
   rig.wait(PROBE * 2);
   assert.deepEqual([rig.backend.probes, rig.backend.links.length], [1, 1]);
   rig.session.stop();

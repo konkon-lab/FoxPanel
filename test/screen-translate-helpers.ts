@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { SnapLink } from '../components/screen-translate/src/api.ts';
-import { FakeSnapBackend, type FakeSnapGpu, type FakeSnapVr } from '../components/screen-translate/src/fake.ts';
+import { FakeSnapBackend, type FakeSnapGpu, type FakeSnapOverlay, type FakeSnapVr } from '../components/screen-translate/src/fake.ts';
 import { frameRect, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { GestureEvent } from '../components/screen-translate/src/gesture.ts';
 import { ACTION_FRAME, ACTION_SHOOT, ACTION_SQUEEZE, Session } from '../components/screen-translate/src/session.ts';
@@ -139,6 +139,15 @@ export class SnapRig {
 
   trigger(side: Side, down: boolean): void {
     this.vr.press(ACTION_SHOOT, SOURCE[side], down);
+  }
+
+  // 四个角标的悬浮窗口，按左上、右上、右下、左下
+  corners(): FakeSnapOverlay[] {
+    return [0, 1, 2, 3].map(i => {
+      const o = this.vr.find(`${APP}:corner.${i}`);
+      assert.ok(o);
+      return o;
+    });
   }
 
   // 两只握把按住到取景框出现
