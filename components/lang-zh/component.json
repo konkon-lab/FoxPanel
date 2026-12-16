@@ -2,7 +2,7 @@
   "id": "yanuo.lang-zh",
   "name": "拼音",
   "description": { "zh-Hans": "拼音输入法语言包", "zh-Hant": "拼音輸入法語言包", "ja": "ピンイン入力の言語パック", "en": "Pinyin input language pack", "ko": "병음 입력 언어 팩" },
-  "version": "1.0.3",
+  "version": "1.0.4",
   "author": "yanuo",
   "license": "MIT",
   "requires": ["full-keys"],

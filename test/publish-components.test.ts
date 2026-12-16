@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bundled, contentHash, review, syncMirror, type Published } from '../scripts/publish-components.ts';
+import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { writePack } from './pack-helpers.ts';
 
 const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.')[1] ?? id}`;
@@ -106,6 +107,22 @@ test('和仓库比：没有这个包、没有这个版本的算还没发布；�
   assert.deepEqual([r.missing.flatMap(b => b.ids), r.changed.flatMap(b => b.ids)], [['yanuo.newer', 'yanuo.unknown'], ['yanuo.changed']]);
   // 仅下载需要比对的版本
   assert.deepEqual(unpacked, [same, changed]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('和仓库比：内容一样、但要求的宿主版本范围不含当前程序版本的，同样算要升版本号', async () => {
+  const dir = temp();
+  const built = path.join(dir, 'built');
+  const remote = path.join(dir, 'remote');
+  const host = (range: string): Record<string, unknown> => ({ peerDependencies: { [SDK_PACKAGE]: range } });
+  for (const id of ['yanuo.old', 'yanuo.fine']) bundle(built, id, '1.0.0', undefined, host('^0.4.0-beta.1'));
+  fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(['yanuo.old', 'yanuo.fine']));
+  const published: Record<string, string> = {
+    [pkgName('yanuo.old')]: bundle(remote, 'yanuo.old', '1.0.0', undefined, host('^0.3.0-beta.2')),
+    [pkgName('yanuo.fine')]: bundle(remote, 'yanuo.fine', '1.0.0', undefined, host('^0.4.0-beta.0')),
+  };
+  const r = await review(bundled(built), { versions: name => Promise.resolve({ '1.0.0': published[name] ?? '' }), unpack: url => Promise.resolve(url) });
+  assert.deepEqual([r.missing, r.changed.flatMap(b => b.ids)], [[], ['yanuo.old']]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

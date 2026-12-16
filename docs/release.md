@@ -388,7 +388,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 `scripts/publish-components.ts`(`npm run publish:components` 先构建再跑它)：
 
 - 读 `dist/components/` 下每个预装组件、`dist/packs/` 下每个组合包的包名和版本，到 `https://registry.npmjs.org` 查这个版本有没有。一个组合包是一项，排在它第一个组件在预装列表里的位置。
-- 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它是按程序版本生成的)。不一致即表示内容已变化而版本号没升，予以报告(组合包要升 `pack.json` 和包里各 `component.json` 的 `version`)，以退出码 1 结束。
+- 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它是按程序版本生成的)。不一致即表示内容已变化而版本号没升，予以报告(组合包要升 `pack.json` 和包里各 `component.json` 的 `version`)，以退出码 1 结束。内容一样、但 npm 上这个版本要求的宿主版本范围不含当前程序版本的同样报告：程序升次版本号后，全部预装组件都要升版本号重新发布，否则用户卸载后从市场装不回来。
 - 还没有的打成 `release/components/<包名>-<版本>.tgz`，`npm publish --access public`。
 - 发布完向镜像仓库(`registry.npmmirror.com`，程序默认的组件来源)请求同步刚发布的包，镜像里才取得到新版本；请求失败时仅输出提示，不算发布失败。
 - `--dry-run` 只列出还没发布的和内容变了没升版本号的；`--check` 只检查，有其中任何一种就以退出码 1 结束；`--sync` 只向镜像请求同步全部预装组件的包。
