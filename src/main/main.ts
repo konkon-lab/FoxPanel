@@ -101,6 +101,7 @@ let lookSig = '';        // 发给面板页面和媒体页面的最近一份外�
 let hostLoadTurn = 0;    // loadHost 的调用次数：等待解密期间出现新调用时，旧调用作废
 let stopped = false;     // 已进入退出流程
 let ended = false;       // 组件进程均已退出，程序可以结束
+let again = false;       // 退出流程中用户再次启动了程序：结束后重新启动
 
 const saveConfig = (): void => saveSettings(configFile(), settings);
 
@@ -501,6 +502,7 @@ async function shutdown(): Promise<void> {
   await host.stop();
   logs.stop();
   ended = true;
+  if (again) app.relaunch();
   app.quit();
 }
 
@@ -508,7 +510,10 @@ registerScheme();
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', mainWindow.show);
+  app.on('second-instance', () => {
+    if (stopped) again = true;
+    else mainWindow.show();
+  });
   app.on('window-all-closed', () => void shutdown());
   void boot();
 }
