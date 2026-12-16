@@ -17,7 +17,7 @@ interface Sent {
   body: unknown;
 }
 
-// 换上假的 fetch：记下请求，每次用 reply 给的状态和内容回应
+// 替换为模拟的 fetch：记录请求，每次以 reply 给出的状态和内容响应
 function fakeFetch(t: TestContext, reply: () => { status: number; body: string }): Sent[] {
   const sent: Sent[] = [];
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit = {}) => {
@@ -41,7 +41,7 @@ const EXPOSED: Exposed = { aliyun: { apiKey: 'sk-test', domain: '' } };
 // 读百炼组合包里一个组件的清单；name 是子文件夹名
 const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', name, 'component.json'), 'utf8'));
 
-// 百炼翻译服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
+// 百炼翻译服务的主进程部分挂载于模拟上下文：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
 // translate 像宿主那样把一次调用交给它登记的实现，prompt 是提示词
 function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
@@ -110,7 +110,7 @@ test('百炼翻译服务：登记成 translator，请求里的目标语言是标
   assert.deepEqual(mt.usage, [{ item: 'qwen-mt-flash', amount: { input: 12, output: 7 }, cost: COST }]);
   assert.deepEqual([mt.logs, waits], [['translated 2 chars to Japanese'], [10_000]]);
 
-  // 同一句再来一次照样发请求、记用量；别的目标语言
+  // 同一句再次翻译时仍发送请求、记录用量；其他目标语言
   await mt.translate('你好', 'ja');
   await mt.translate('你好', 'zh-Hans');
   await mt.translate('你好', 'zh-Hant');
@@ -126,7 +126,7 @@ test('百炼翻译服务：不看提示词，给了提示词的请求和没给�
   assert.equal(sent[0]?.body, '{"model":"qwen-mt-flash","messages":[{"role":"user","content":"你好"}],"translation_options":{"source_lang":"auto","target_lang":"Japanese"}}');
 });
 
-test('百炼翻译服务：价格表里没有的模型不算钱；接入域名照 aliyun 服务交出的设置', async t => {
+test('百炼翻译服务：价格表中未列出的模型不计费；接入域名依据 aliyun 服务提供的设置', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
   const mt = mount({ ...CONFIG, model: 'my-model' }, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
   await mt.translate('你好', 'en');
@@ -134,21 +134,21 @@ test('百炼翻译服务：价格表里没有的模型不算钱；接入域名�
   assert.deepEqual(mt.usage, [{ item: 'my-model', amount: { input: 12, output: 7 } }]);
 });
 
-test('百炼翻译服务：认不出的目标语言、不是文字的参数、页面发来的调用、没填密钥时调用失败，不发请求、不记用量', async t => {
+test('百炼翻译服务：无法识别的目标语言、非文字参数、页面发来的调用、未填写密钥时调用失败，不发送请求、不记录用量', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: REPLY }));
   const mt = mount(CONFIG);
   await assert.rejects(mt.translate('你好', 'xx'), /unknown target language: xx/);
   await assert.rejects(mt.translate('你好', 'Japanese'), /unknown target language: Japanese/);
   await assert.rejects(mt.translate('你好', 'ja_JP'), /unknown target language: ja_JP/);
   await assert.rejects(mt.translate('你好', ''), /unknown target language: /);
-  await assert.rejects(mt.translate(5, 'ja'), /参数不对/);
-  await assert.rejects(mt.translate('你好', undefined), /参数不对/);
-  await assert.rejects(mt.translate('你好', 'ja', 5), /参数不对/);
-  await assert.rejects(mt.translate('你好', 'ja', '', { component: 'yanuo.shell-classic', where: 'panel' }), /只收主进程组件的调用/);
-  await assert.rejects(mt.translate('你好', 'ja', '', { component: '', where: 'media' }), /只收主进程组件的调用/);
+  await assert.rejects(mt.translate(5, 'ja'), /参数无效/);
+  await assert.rejects(mt.translate('你好', undefined), /参数无效/);
+  await assert.rejects(mt.translate('你好', 'ja', 5), /参数无效/);
+  await assert.rejects(mt.translate('你好', 'ja', '', { component: 'yanuo.shell-classic', where: 'panel' }), /仅接受主进程组件的调用/);
+  await assert.rejects(mt.translate('你好', 'ja', '', { component: '', where: 'media' }), /仅接受主进程组件的调用/);
   assert.deepEqual([sent.length, mt.usage, mt.logs], [0, [], []]);
 
-  // 没填的密钥交出来是空串：照常登记，调用时才失败
+  // 未填写的密钥提供为空串：照常登记，调用时失败
   const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: '' } });
   assert.deepEqual(noKey.served, [['translator', { prompt: false }]]);
   await assert.rejects(noKey.translate('你好', 'ja'), /bailian api key not set/);

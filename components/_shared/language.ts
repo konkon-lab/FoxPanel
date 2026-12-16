@@ -9,7 +9,7 @@ export function canonicalTag(tag: string): string | null {
   }
 }
 
-// 语言标签在 locale 这种语言里的名字，如 ja 在 zh-Hans 里是日语；写法不合法、认不出是哪种语言时为 null
+// 语言标签在 locale 这种语言里的名字，如 ja 在 zh-Hans 里是日语；写法不合法或无法识别语言时为 null
 export function languageName(tag: string, locale: string): string | null {
   const canonical = canonicalTag(tag);
   if (canonical === null) return null;

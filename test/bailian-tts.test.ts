@@ -63,7 +63,7 @@ function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   return m;
 }
 
-test('百炼合成服务：登记成 synthesizer，把一句文字合成 mp3 交回去，按接口给的计费字符记用量；第一次合成成功记一行连上的地址', async t => {
+test('百炼合成服务：登记为 synthesizer，将一句文字合成为 mp3 返回，按接口给出的计费字符记录用量；首次合成成功时记录一行所连接的地址', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: SSE }));
   const tts = mount(CONFIG);
   assert.deepEqual(tts.served, [['synthesizer', {}]]);
@@ -74,7 +74,7 @@ test('百炼合成服务：登记成 synthesizer，把一句文字合成 mp3 交
     auth: 'Bearer sk-test',
     body: '{"model":"cosyvoice-v3-flash","input":{"text":"你好","voice":"longhua_v3","format":"mp3","sample_rate":24000}}',
   }]);
-  // 交回去的是普通的 Uint8Array(不是 Buffer)，过进程之间的消息后还是它
+  // 返回的是普通 Uint8Array(而非 Buffer)，经进程间消息传递后类型不变
   assert.equal(Object.getPrototypeOf(out.audio), Uint8Array.prototype);
   assert.deepEqual([out.mime, Buffer.from(out.audio).toString()], ['audio/mpeg', 'ABCDEF']);
   assert.deepEqual(structuredClone(out), { audio: new Uint8Array([65, 66, 67, 68, 69, 70]), mime: 'audio/mpeg' });
@@ -83,11 +83,11 @@ test('百炼合成服务：登记成 synthesizer，把一句文字合成 mp3 交
   await tts.synth('再来');
   assert.deepEqual(tts.logs, ['connected to dashscope.aliyuncs.com']);
   assert.equal(tts.usage.length, 2);
-  // 合成的结果不经总线，直接回给调用方
+  // 合成结果不经总线，直接返回调用方
   assert.deepEqual(tts.bus, []);
 });
 
-test('百炼合成服务：当前音色是绑定了模型的自定义音色时用它的模型合成和记用量；价格表里没有的模型不算钱', async t => {
+test('百炼合成服务：当前音色为绑定了模型的自定义音色时使用其模型合成并记录用量；价格表中未列出的模型不计费', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: SSE }));
   const tts = mount({ ...CONFIG, voice: 'my-voice', customVoices: [{ name: '我的', id: 'my-voice', model: 'my-model' }] });
   await tts.synth('你好');
@@ -103,12 +103,12 @@ test('百炼合成服务：接口拒绝、超过字数、不是文字、页面�
   await assert.rejects(tts.synth('a'), /合成请求被拒绝 503：busy/);
   status = 200;
   await assert.rejects(tts.synth('x'.repeat(501)), /at most 500 chars per sentence/);
-  await assert.rejects(tts.synth(5), /参数不对/);
-  await assert.rejects(tts.synth('a', { component: 'yanuo.shell-classic', where: 'panel' }), /只收主进程组件的调用/);
-  await assert.rejects(tts.synth('a', { component: '', where: 'media' }), /只收主进程组件的调用/);
+  await assert.rejects(tts.synth(5), /参数无效/);
+  await assert.rejects(tts.synth('a', { component: 'yanuo.shell-classic', where: 'panel' }), /仅接受主进程组件的调用/);
+  await assert.rejects(tts.synth('a', { component: '', where: 'media' }), /仅接受主进程组件的调用/);
   assert.deepEqual([sent.length, tts.usage, tts.logs], [1, [], []]);
 
-  // 没填的密钥交出来是空串：照常登记，调用时才失败
+  // 未填写的密钥提供为空串：照常登记，调用时失败
   const noKey = mount(CONFIG, { aliyun: { apiKey: '', domain: '' } });
   assert.deepEqual(noKey.served, [['synthesizer', {}]]);
   await assert.rejects(noKey.synth('a'), /bailian api key not set/);

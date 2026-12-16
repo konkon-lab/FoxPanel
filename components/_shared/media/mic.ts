@@ -1,4 +1,4 @@
-// 媒体页面里的麦克风采集(语音输入组件的媒体页部分用)：按主进程部分的指示开关麦克风，转成 16 kHz 单声道 16 位 PCM，每 100 毫秒一帧发回去。
+// 媒体页面里的麦克风采集(语音输入组件的媒体页部分用)：按主进程部分的指示开关麦克风，转成 16 kHz 单声道 16 位 PCM，每 100 毫秒一帧回传主进程部分。
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { ASR_FRAME_MS, ASR_SAMPLE_RATE } from '../pcm.ts';
@@ -10,10 +10,10 @@ const FRAME_SAMPLES = ASR_SAMPLE_RATE * ASR_FRAME_MS / 1000;   // 一帧的采�
 export interface MicChannels {
   mic: string;     // 主进程 → 媒体页：开(true)/ 关麦克风
   pcm: string;     // 媒体页 → 主进程：一帧 PCM(格式见 ../pcm.ts)
-  error: string;   // 媒体页 → 主进程：麦克风打不开，数据是原因
+  error: string;   // 媒体页 → 主进程：麦克风无法打开，数据为原因
 }
 
-// 音频线程：浮点采样转 16 位 PCM，攒满一帧发出去
+// 音频线程：浮点采样转换为 16 位 PCM，累积满一帧后发送
 const WORKLET = `
 class PcmCapture extends AudioWorkletProcessor {
   constructor() { super(); this.buf = new Int16Array(${FRAME_SAMPLES}); this.fill = 0; }
@@ -35,13 +35,13 @@ class PcmCapture extends AudioWorkletProcessor {
 registerProcessor('pcm-capture', PcmCapture);
 `;
 
-// 开着的麦克风：采集用的音频上下文和设备的流
+// 已打开的麦克风：采集用的音频上下文和设备的流
 interface Capture {
   audio: AudioContext;
   stream: MediaStream;
 }
 
-// 把音频线程的代码装进 audio
+// 将音频线程的代码加载到 audio
 async function addWorklet(audio: AudioContext): Promise<void> {
   const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
   try {
@@ -51,7 +51,7 @@ async function addWorklet(audio: AudioContext): Promise<void> {
   }
 }
 
-// 打开麦克风并开始采集，每帧交给 frame；拿到设备后出错时停掉设备、关掉音频上下文再抛出
+// 打开麦克风并开始采集，每帧交给 frame；获取设备后出错时停止设备、关闭音频上下文并抛出异常
 async function open(deviceId: string, frame: (pcm: ArrayBuffer) => void): Promise<Capture> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -76,7 +76,7 @@ async function close(c: Capture): Promise<void> {
   await c.audio.close();
 }
 
-// 听 channels.mic 开关设置 micDevice 选的麦克风(空 = 系统默认)，采到的帧发到 channels.pcm；组件卸载时关掉
+// 根据 channels.mic 开关设置 micDevice 所选的麦克风(空 = 系统默认)，采集的帧发送至 channels.pcm；组件卸载时关闭
 export function micCapture(ctx: PageContext, channels: MicChannels): void {
   const deviceId = String(ctx.config['micDevice'] ?? '');
   let capture: Capture | null = null;
@@ -91,7 +91,7 @@ export function micCapture(ctx: PageContext, channels: MicChannels): void {
     if (c) await close(c);
   }
 
-  // 开和关排成一队依次做：关要等前面的开做完才轮到，麦克风不会在关之后才打开
+  // 开启和关闭操作按队列依次执行：关闭须等待之前的开启完成后执行，麦克风不会在关闭之后才打开
   let queue = Promise.resolve();
   const enqueue = (step: () => Promise<void>, failed: (e: unknown) => void): void => {
     queue = queue.then(step).catch(failed);

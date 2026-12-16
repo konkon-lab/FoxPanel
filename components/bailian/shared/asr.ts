@@ -6,8 +6,8 @@ import { ASR_FRAME_MS, ASR_SAMPLE_RATE } from '../../_shared/pcm.ts';
 
 const RECONNECT_MS = 1000;                  // 断线后隔多久重连(毫秒)
 const MAX_FAILS = 5;                        // 连续未进入 task-started 达到此次数后放弃
-const PENDING_MAX = 5000 / ASR_FRAME_MS;    // task-started 之前最多缓存的帧数(5 秒的音频)，超出的丢掉最早的
-const SENTENCE_SILENCE_MS = 400;            // 停顿这么久算一句结束(毫秒)
+const PENDING_MAX = 5000 / ASR_FRAME_MS;    // task-started 之前最多缓存的帧数(5 秒的音频)，超出时丢弃最早的帧
+const SENTENCE_SILENCE_MS = 400;            // 停顿达到该时长视为一句结束(毫秒)
 
 export interface AsrOptions {
   url: string;
@@ -17,7 +17,7 @@ export interface AsrOptions {
 
 export interface AsrHandlers {
   text(text: string, final: boolean): void;
-  sent(bytes: number): void;   // 这么多字节的音频发给了服务端(缓存里被丢掉的、没连上的不算)
+  sent(bytes: number): void;   // 这么多字节的音频发给了服务端(缓存中被丢弃的、连接建立前的音频不计入)
   gaveUp(): void;              // 连续 MAX_FAILS 次没连上，停止重连
   error(message: string): void;
 }
@@ -143,7 +143,7 @@ export class AsrStream {
     ws.addEventListener('close', () => this.onClose(ws));
   }
 
-  // 只认当前连接的消息：停下时断开的连接迟到的消息丢掉
+  // 仅接受当前连接的消息：停止时已断开连接的延迟消息予以丢弃
   private onMessage(ws: WebSocket, raw: string): void {
     if (this.ws !== ws) return;
     const ev = parseAsrMessage(raw);

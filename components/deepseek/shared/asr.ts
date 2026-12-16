@@ -1,4 +1,4 @@
-// DeepSeek 语音识别：一段录音整段上传，返回整段文字。语种由服务端按音频认，不支持边说边出字。
+// DeepSeek 语音识别：一段录音整段上传，返回整段文字。语种由服务端根据音频识别，不支持实时输出文字。
 
 import { isObject } from '../../_shared/util.ts';
 import { ASR_SAMPLE_RATE } from '../../_shared/pcm.ts';
@@ -6,9 +6,9 @@ import { ASR_URL } from './account.ts';
 import { wavFile } from '../../_shared/wav.ts';
 
 const TIMEOUT_MS = 60000;         // 一次识别最多等这么久(毫秒)
-export const ASR_MAX_SEC = 120;   // 接口收的一段音频最长这么多秒
+export const ASR_MAX_SEC = 120;   // 接口接受的单段音频最大时长(秒)
 
-// 响应体 → 文字和音频时长(毫秒)；格式不对时抛出
+// 响应体 → 文字和音频时长(毫秒)；格式不正确时抛出异常
 export function parseRecognition(body: string): { text: string; durationMs: number } {
   let r: unknown;
   try {
@@ -16,7 +16,7 @@ export function parseRecognition(body: string): { text: string; durationMs: numb
   } catch {
     r = null;
   }
-  if (!isObject(r) || typeof r['text'] !== 'string') throw new Error(`识别响应格式不对：${body.slice(0, 200)}`);
+  if (!isObject(r) || typeof r['text'] !== 'string') throw new Error(`识别响应格式不正确：${body.slice(0, 200)}`);
   const ms = r['duration_ms'];
   return { text: r['text'], durationMs: typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : 0 };
 }

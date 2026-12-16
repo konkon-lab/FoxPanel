@@ -43,7 +43,7 @@ class FakeSocket {
     this.emit('close');
   }
 
-  // 连上并收到 task-started
+  // 建立连接并收到 task-started
   begin(): void {
     this.readyState = FakeSocket.OPEN;
     this.emit('open');
@@ -59,7 +59,7 @@ class FakeSocket {
   }
 }
 
-// 换上假的 WebSocket 和假的定时器，测试结束时还原
+// 替换为模拟的 WebSocket 和定时器，测试结束时还原
 function useFakes(t: TestContext): void {
   const real = globalThis.WebSocket;
   FakeSocket.all = [];
@@ -73,7 +73,7 @@ const frame = (): Uint8Array<ArrayBuffer> => new Uint8Array(FRAME_BYTES);
 // 服务端发来的一条识别结果
 const sentence = (text: string, end: boolean): { data: string } => ({ data: JSON.stringify({ header: { event: 'result-generated' }, payload: { output: { sentence: { text, sentence_end: end } } } }) });
 
-// 连不上：每个连接都没到 task-started 就断开，直到放弃；返回一共建过几个连接
+// 连接失败：每个连接均在 task-started 之前断开，直至放弃；返回建立的连接总数
 function failEveryConnection(t: TestContext): number {
   let closed = 0;
   while (FakeSocket.all.length > closed) {
@@ -83,7 +83,7 @@ function failEveryConnection(t: TestContext): number {
   return closed;
 }
 
-test('识别连接：地址、请求头和 run-task 指令；task-started 之前的音频只缓存最近 50 帧，发出去的才报字节数', t => {
+test('识别连接：地址、请求头和 run-task 指令；task-started 之前的音频仅缓存最近 50 帧，仅对已发送的音频上报字节数', t => {
   useFakes(t);
   let sent = 0;
   const texts: [string, boolean][] = [];
@@ -126,7 +126,7 @@ test('识别连接：地址、请求头和 run-task 指令；task-started 之前
   assert.equal(FakeSocket.all.length, 1);
 });
 
-test('识别连接：断线隔 1 秒重连，重连后接着发；连续 5 次没连上就放弃，这期间的音频不算发出', t => {
+test('识别连接：断线后间隔 1 秒重连，重连后继续发送；连续 5 次连接失败后放弃，期间的音频不计为已发送', t => {
   useFakes(t);
   let sent = 0;
   let gaveUp = 0;
@@ -155,7 +155,7 @@ test('识别连接：断线隔 1 秒重连，重连后接着发；连续 5 次�
   assert.equal(sent, 2 * FRAME_BYTES);
 });
 
-test('识别连接：断线后等着重连时停下，到时不连', t => {
+test('识别连接：断线后等待重连期间停止，到期不再重连', t => {
   useFakes(t);
   const asr = new AsrStream({ text: () => undefined, sent: () => undefined, gaveUp: () => assert.fail('不该放弃'), error: m => assert.fail(m) });
   asr.start('sk-test', OPTS);
@@ -166,7 +166,7 @@ test('识别连接：断线后等着重连时停下，到时不连', t => {
   assert.equal(FakeSocket.all.length, 1);
 });
 
-test('识别连接：只认当前连接的消息——停下之后、再开始之后、断线重连之后，之前的连接迟到的结果、task-started、task-failed 都丢掉', t => {
+test('识别连接：仅处理当前连接的消息——停止后、重新开始后、断线重连后，此前连接延迟到达的结果、task-started、task-failed 均予丢弃', t => {
   useFakes(t);
   let sent = 0;
   const texts: [string, boolean][] = [];
@@ -183,7 +183,7 @@ test('识别连接：只认当前连接的消息——停下之后、再开始�
   first.emit('message', failed);
   assert.deepEqual([texts, errors], [[], []]);
 
-  // 再开始：新连接还没到 task-started，之前那条连接的 task-started 不让缓存的音频发出去
+  // 重新开始：新连接尚未收到 task-started，此前连接的 task-started 不触发缓存音频的发送
   asr.start('sk-test', OPTS);
   const second = last();
   asr.push(frame());
@@ -194,7 +194,7 @@ test('识别连接：只认当前连接的消息——停下之后、再开始�
   second.emit('message', sentence('这一次的', true));
   assert.deepEqual([sent, second.audioBytes, texts], [FRAME_BYTES, FRAME_BYTES, [['这一次的', true]]]);
 
-  // 断线重连：断掉的那条连接迟到的不认，新连接的照常
+  // 断线重连：已断开连接延迟到达的消息不予处理，新连接的消息正常处理
   second.close();
   t.mock.timers.tick(RECONNECT_MS);
   const third = last();
@@ -229,7 +229,7 @@ test('百炼识别服务的清单：提供 recognizer，由语音输入选用；
   for (const o of language.options) assert.deepEqual(typeof o.label === 'object' && Object.keys(o.label).sort(), ['en', 'ja', 'ko', 'zh-Hans', 'zh-Hant'], o.value);
 });
 
-test('百炼识别服务：登记成 recognizer；每次识别连一条连接，半句和整句按到的先后以这一次的编号发布', t => {
+test('百炼识别服务：登记为 recognizer；每次识别建立一条连接，半句和整句按到达顺序以本次编号发布', t => {
   useFakes(t);
   const asr = mountRecognizer(asrPlugin, CONFIG, EXPOSED);
   assert.deepEqual([asr.states, FakeSocket.all.length], [[EMPTY], 0]);
@@ -243,7 +243,7 @@ test('百炼识别服务：登记成 recognizer；每次识别连一条连接，
   assert.deepEqual(asr.results(), [[1, 1, '你', false], [2, 1, '你好。', true]]);
   assert.deepEqual(asr.logs, ['recognized 0.1s of audio']);
 
-  // 说完了：断开，之后这条连接迟到的结果不发布
+  // 说话结束：断开连接，此后该连接延迟到达的结果不发布
   asr.end(1);
   assert.equal(first.readyState, 3);
   first.emit('message', sentence('断开之后才到的', true));
@@ -261,7 +261,7 @@ test('百炼识别服务：登记成 recognizer；每次识别连一条连接，
   assert.equal(second.readyState, 3);
 });
 
-test('百炼识别服务：密钥和接入域名照 aliyun 服务交出的设置、模型和识别语言照自己的设置交给连接；价格表里没有的模型只记时长', t => {
+test('百炼识别服务：密钥和接入域名依据 aliyun 服务提供的设置、模型和识别语言依据自身设置传给连接；价格表中未列出的模型仅记录时长', t => {
   useFakes(t);
   const asr = mountRecognizer(asrPlugin, { model: 'my-asr', language: 'ja' }, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
   asr.begin(1);
@@ -275,7 +275,7 @@ test('百炼识别服务：密钥和接入域名照 aliyun 服务交出的设置
   assert.deepEqual(asr.usage, [{ item: 'my-asr', amount: { seconds: 1 } }]);
 });
 
-test('百炼识别服务：断线后等着重连时说完了，这一次到时不连；下一次只有它自己的那条连接', t => {
+test('百炼识别服务：断线后等待重连期间说话结束，本次到期不再重连；下一次仅使用其自身的连接', t => {
   useFakes(t);
   const asr = mountRecognizer(asrPlugin, CONFIG, EXPOSED);
   asr.begin(1);
@@ -295,14 +295,14 @@ test('百炼识别服务：断线后等着重连时说完了，这一次到时�
   asr.end(2);
 });
 
-test('百炼识别服务的用量：发过音频之后断线、连不上到放弃——放弃时把已发出的时长记进用量并发布 failed', t => {
+test('百炼识别服务的用量：发送音频后断线、重连失败直至放弃——放弃时将已发送的时长记入用量并发布 failed', t => {
   useFakes(t);
   const asr = mountRecognizer(asrPlugin, CONFIG, EXPOSED);
   asr.begin(1);
   last().begin();
   for (let i = 0; i < 20; i++) asr.audio(1);
   assert.deepEqual(asr.usage, []);
-  // 开着的那条断开，后面 5 条都没连上
+  // 当前连接断开，随后 5 次连接均失败
   assert.equal(failEveryConnection(t), 1 + 5);
   assert.deepEqual(asr.usage, [{ item: 'fun-asr-realtime', amount: { seconds: 2 }, cost: 2 * 0.00033 }]);
   assert.equal(asr.failed(), 1);
@@ -313,7 +313,7 @@ test('百炼识别服务的用量：发过音频之后断线、连不上到放�
   assert.equal(asr.usage.length, 1);
 });
 
-test('百炼识别服务的用量：只按发给百炼的音频记；连不上时一秒都不记，发布 failed', t => {
+test('百炼识别服务的用量：仅按发往百炼的音频记录；连接失败时不记录任何时长，发布 failed', t => {
   useFakes(t);
   const asr = mountRecognizer(asrPlugin, CONFIG, EXPOSED);
   asr.begin(1);
@@ -334,7 +334,7 @@ test('百炼识别服务的用量：只按发给百炼的音频记；连不上�
   asr.end(2);
 });
 
-test('百炼识别服务的用量：说完时记一次，累计满 10 秒也记一次，各次识别累计；缓存里补发的帧算在内；取消、卸载时也记余下的', t => {
+test('百炼识别服务的用量：说话结束时记录一次，累计满 10 秒时也记录一次，各次识别累计；缓存中补发的帧计入；取消、卸载时同样记录剩余时长', t => {
   useFakes(t);
   const asr = mountRecognizer(asrPlugin, CONFIG, EXPOSED);
   asr.begin(1);
@@ -342,7 +342,7 @@ test('百炼识别服务的用量：说完时记一次，累计满 10 秒也记�
   for (let i = 0; i < 10; i++) asr.audio(1);
   last().begin();
   assert.equal(last().audioBytes, 10 * FRAME_BYTES);
-  // 视图只算它自己的那一段
+  // 视图仅计入其覆盖的区段
   asr.audio(1, new Uint8Array(new ArrayBuffer(FRAME_BYTES * 3), FRAME_BYTES, FRAME_BYTES));
   asr.audio(1, 'not audio');
   assert.equal(last().audioBytes, 11 * FRAME_BYTES);
@@ -370,7 +370,7 @@ test('百炼识别服务的用量：说完时记一次，累计满 10 秒也记�
   assert.equal(asr.failed(), 0);
 });
 
-test('百炼识别服务：没 end 就开始下一次，前一次的连接断开、时长记进用量，它迟到的结果不发布', t => {
+test('百炼识别服务：未发送 end 即开始下一次，前一次的连接断开、时长记入用量，其延迟到达的结果不发布', t => {
   useFakes(t);
   const asr = mountRecognizer(asrPlugin, CONFIG, EXPOSED);
   asr.begin(1);
@@ -387,7 +387,7 @@ test('百炼识别服务：没 end 就开始下一次，前一次的连接断开
   asr.cancel(2);
 });
 
-test('百炼识别服务：没填密钥(交出来是空串)时照常登记，不连，记错误并发布 failed', t => {
+test('百炼识别服务：未填写密钥(提供的值为空串)时照常登记，不建立连接，记录错误并发布 failed', t => {
   useFakes(t);
   const noKey = mountRecognizer(asrPlugin, CONFIG, { aliyun: { apiKey: '', domain: '' } });
   assert.deepEqual(noKey.states, [EMPTY]);

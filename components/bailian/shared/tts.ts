@@ -3,7 +3,7 @@
 import { isObject } from '../../_shared/util.ts';
 
 const STALL_MS = 15000;            // 超过此时间(毫秒)未收到数据视为超时
-const TOTAL_MS = 40000;            // 一次合成从发出请求起最多这么久(毫秒)，比语音合成组件等的 45 秒短
+const TOTAL_MS = 40000;            // 一次合成从发出请求起的最长时长(毫秒)，短于语音合成组件 45 秒的等待时限
 const MP3_SAMPLE_RATE = 24000;     // 合成的 mp3 的采样率(Hz)
 export const TTS_MAX_CHARS = 500;  // 一句最多合成的字数
 
@@ -33,7 +33,7 @@ export class SseReader {
   private buffer = '';
   private data: string[] = [];
 
-  // 喂一段文字，返回其中已结束的事件的 data
+  // 输入一段文字，返回其中已结束的事件的 data
   push(text: string): string[] {
     this.buffer += text;
     const lines = this.buffer.split('\n');
@@ -117,7 +117,7 @@ export async function synthesize(apiKey: string, req: TtsRequest): Promise<{ mp3
     });
     if (!res.ok || !res.body) {
       const body = await res.text().catch(() => '');
-      // 418：音色不属于这个模型(系统音色和模型对不上，或复刻音色绑的模型不对)
+      // 418：音色不属于这个模型(系统音色与模型不匹配，或复刻音色绑定的模型不正确)
       if (body.includes('error code: 418')) throw new Error(`合成请求被拒绝：音色 ${req.voice} 不能用于 ${req.model}`);
       throw new Error(`合成请求被拒绝 ${res.status}：${body.slice(0, 300)}`);
     }

@@ -18,7 +18,7 @@ test('合成 SSE：音频帧、结束帧(可带音频)、错误帧、坏数据',
   assert.deepEqual(parseTtsEvent('{"output":{}}'), []);
 });
 
-test('SSE 分事件：单行和分多行的 data 都拼成一个事件，跨数据块、CRLF、最后没空行也行', () => {
+test('SSE 分事件：单行和多行的 data 均拼接为一个事件，跨数据块、CRLF、末尾无空行的情况均能正确处理', () => {
   const r = new SseReader();
   assert.deepEqual(r.push('id:1\nevent:result\ndata:{"a":1}\n\nid:2\ndata:{\n'), ['{"a":1}']);
   assert.deepEqual(r.push('data:  "b" : 2\r\ndata:}\n'), []);
@@ -106,7 +106,7 @@ test('接入根域名：去掉协议和路径后补全三个接口地址', () =>
   assert.equal(bailianUrls('').tts, 'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer');
 });
 
-test('百炼计费：合成按万字符、翻译按百万 Token、识别按秒；表里没有的模型不算钱', () => {
+test('百炼计费：合成按万字符、翻译按百万 Token、识别按秒；价格表中未列出的模型不计费', () => {
   assert.equal(ttsCost('cosyvoice-v3-flash', 5000), 0.5);
   assert.equal(ttsCost('cosyvoice-v3.5-plus', 10000), 1.5);
   assert.equal(mtCost('qwen-mt-flash', 1e6, 1e6), 0.7 + 1.95);

@@ -1,4 +1,4 @@
-// 百炼的翻译：一个翻译服务(远程服务 translator)。把一句文字用 Qwen-MT 翻译成目标语言交回去；每句按输入、输出 Token 记用量。不看提示词。
+// 百炼的翻译：一个翻译服务(远程服务 translator)。使用 Qwen-MT 将一句文字翻译为目标语言并返回；每句按输入、输出 Token 记用量。不看提示词。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { englishName } from '../../../_shared/language.ts';

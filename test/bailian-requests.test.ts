@@ -52,7 +52,7 @@ test('合成：接口没给计费字符时按字数；被拒绝、出错、没�
   await assert.rejects(synthesize('sk-test', req), /音色 longhua_v3 不能用于 cosyvoice-v3-flash/);
 });
 
-test('合成：数据一直在来、整次超过 40 秒时中断请求并抛出', async t => {
+test('合成：数据持续到达但总时长超过 40 秒时中断请求并抛出异常', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let feed: ReadableStreamDefaultController<Uint8Array> | undefined;
   let aborted = false;
@@ -74,7 +74,7 @@ test('合成：数据一直在来、整次超过 40 秒时中断请求并抛出'
     /合成超时：40 秒未完成/,
   );
   const chunk = new TextEncoder().encode('data:{"output":{"audio":{"data":"QUJD"}}}\n\n');
-  // 每 10 秒来一块：两块之间没到 15 秒，不算没收到数据
+  // 每 10 秒到达一块：两块间隔不足 15 秒，不视为未收到数据
   for (let i = 0; i < 4; i++) {
     await settle();
     assert.equal(aborted, false);

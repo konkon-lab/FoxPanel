@@ -1,5 +1,5 @@
 // 百炼的识别服务(主进程部分)：登记成远程服务 recognizer，由语音输入组件选用。每次识别连一条实时识别的连接，
-// 送来的 PCM 转给它，半句和整句按到的先后交回去；说完和取消都是断开连接。按发给百炼的音频秒数记用量。
+// 将接收的 PCM 转发给该连接，半句和整句按到达顺序返回；说完和取消都是断开连接。按发给百炼的音频秒数记用量。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { ASR_BYTES_PER_SEC } from '../../../_shared/pcm.ts';

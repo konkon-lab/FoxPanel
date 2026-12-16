@@ -9,8 +9,8 @@ const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve)
 
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
-// serveTranslator 接在假的上下文上：登记的服务名和发布的状态记在 served 里，交到实现手里的参数记在 got 里；
-// call 像宿主那样把一次调用交给登记的实现(args 是调用方给的参数，个数照给的来)
+// serveTranslator 运行在模拟上下文上：登记的服务名和发布的状态记录于 served，传给实现的参数记录于 got；
+// call 按宿主的方式将一次调用转交给已登记的实现(args 为调用方传入的参数，个数与传入一致)
 function serve(prompt: boolean) {
   let impl: Impl = {};
   const s = {
@@ -36,29 +36,29 @@ function serve(prompt: boolean) {
   return s;
 }
 
-test('翻译服务的提供侧：登记成 translator，发布的状态写着提示词用不用得上', () => {
+test('翻译服务的提供侧：登记成 translator，发布的状态标明提示词是否可用', () => {
   assert.deepEqual(serve(true).served, [['translator', { prompt: true }]]);
   assert.deepEqual(serve(false).served, [['translator', { prompt: false }]]);
 });
 
-test('翻译服务的提供侧：提示词去掉首尾空白后交给实现；页面发的调用、不是文字的参数、没给提示词的调用按失败回', async () => {
+test('翻译服务的提供侧：提示词去掉首尾空白后交给实现；页面发的调用、不是文字的参数、未提供提示词的调用返回失败', async () => {
   const s = serve(true);
   assert.equal(await s.call(CALLER, ' 你好 ', 'ja', '  be brief \n'), '< 你好 >');
   assert.equal(await s.call(CALLER, '你好', 'ja', '  '), '<你好>');
   assert.equal(await s.call(CALLER, '你好', 'ja', ''), '<你好>');
   assert.deepEqual(s.got, [[' 你好 ', 'ja', 'be brief'], ['你好', 'ja', ''], ['你好', 'ja', '']]);
 
-  await assert.rejects(s.call({ component: 'x.panel', where: 'panel' }, '你好', 'ja', ''), /只收主进程组件的调用/);
-  await assert.rejects(s.call({ component: '', where: 'media' }, '你好', 'ja', ''), /只收主进程组件的调用/);
-  await assert.rejects(s.call(CALLER, 5, 'ja', ''), /参数不对/);
-  await assert.rejects(s.call(CALLER, '你好', null, ''), /参数不对/);
-  await assert.rejects(s.call(CALLER, '你好', 'ja', 5), /参数不对/);
-  await assert.rejects(s.call(CALLER, '你好', 'ja', ['be brief']), /参数不对/);
-  await assert.rejects(s.call(CALLER, '你好', 'ja'), /参数不对/);
+  await assert.rejects(s.call({ component: 'x.panel', where: 'panel' }, '你好', 'ja', ''), /仅接受主进程组件的调用/);
+  await assert.rejects(s.call({ component: '', where: 'media' }, '你好', 'ja', ''), /仅接受主进程组件的调用/);
+  await assert.rejects(s.call(CALLER, 5, 'ja', ''), /参数无效/);
+  await assert.rejects(s.call(CALLER, '你好', null, ''), /参数无效/);
+  await assert.rejects(s.call(CALLER, '你好', 'ja', 5), /参数无效/);
+  await assert.rejects(s.call(CALLER, '你好', 'ja', ['be brief']), /参数无效/);
+  await assert.rejects(s.call(CALLER, '你好', 'ja'), /参数无效/);
   assert.equal(s.got.length, 3);
 });
 
-// translatorClient 接在假的翻译服务上：发出去的调用记在 calls 里(原文、目标语言、提示词)，结果由 answer 给
+// translatorClient 运行在模拟翻译服务上：发出的调用记录于 calls(原文、目标语言、提示词)，结果由 answer 提供
 function client(size: number, id = 'a.mt') {
   const fake = {
     calls: [] as string[][],
@@ -74,7 +74,7 @@ function client(size: number, id = 'a.mt') {
   return Object.assign(fake, made);
 }
 
-test('翻译服务的使用侧：原文、提示词、译文都去掉首尾空白；空白的原文不翻译，直接是空串', async () => {
+test('翻译服务的使用侧：原文、提示词、译文都去掉首尾空白；空白原文不翻译，结果为空串', async () => {
   const c = client(10);
   assert.equal(await c.translate(' 你好 \n', 'ja', '  be brief \n'), '你好>ja|be brief');
   assert.deepEqual(c.calls, [['你好', 'ja', 'be brief']]);
@@ -85,7 +85,7 @@ test('翻译服务的使用侧：原文、提示词、译文都去掉首尾空�
   assert.equal(c.calls.length, 2);
 });
 
-test('翻译服务的使用侧：目标语言、提示词、原文都一样才用缓存里的译文；还在翻译时再来一次只调一次', async () => {
+test('翻译服务的使用侧：目标语言、提示词、原文都一样才用缓存里的译文；翻译进行中再次收到相同请求时仅调用一次', async () => {
   const c = client(10);
   assert.equal(await c.translate('你好', 'ja', ''), '你好>ja');
   assert.equal(await c.translate('你好', 'en', ''), '你好>en');
@@ -114,7 +114,7 @@ test('翻译服务的使用侧：提示词和原文里有换行时不会算成�
   assert.deepEqual(c.calls, [['b\nc', 'ja', 'a'], ['c', 'ja', 'a\nb']]);
 });
 
-test('翻译服务的使用侧：缓存只留给定的条数，按放进去的先后丢最早的；用了缓存里的一条不算重新放进去', async () => {
+test('翻译服务的使用侧：缓存仅保留指定条数，按写入先后淘汰最早的条目；命中缓存不视为重新写入', async () => {
   const c = client(3);
   for (const text of ['s0', 's1', 's2', 's3']) await c.translate(text, 'ja', '');
   assert.equal(c.calls.length, 4);
@@ -122,14 +122,14 @@ test('翻译服务的使用侧：缓存只留给定的条数，按放进去的�
   await c.translate('s1', 'ja', '');
   assert.equal(c.calls.length, 4);
   await c.translate('s0', 'ja', '');
-  // 放进 s0 时丢的是刚用过的 s1，s2 还在
+  // 写入 s0 时淘汰的是刚命中的 s1，s2 仍保留
   await c.translate('s2', 'ja', '');
   assert.equal(c.calls.length, 5);
   await c.translate('s1', 'ja', '');
   assert.deepEqual(c.calls.slice(4).map(call => call[0]), ['s0', 's1']);
 });
 
-test('翻译服务的使用侧：翻译服务出错、交回来的不是非空的文字时失败，这一条不留在缓存里', async () => {
+test('翻译服务的使用侧：翻译服务出错或返回值不是非空文字时失败，该条目不写入缓存', async () => {
   const c = client(10);
   c.answer = () => { throw new Error('api key not set'); };
   await assert.rejects(Promise.resolve(c.translate('你好', 'ja', '')), /api key not set/);
@@ -144,7 +144,7 @@ test('翻译服务的使用侧：翻译服务出错、交回来的不是非空�
   assert.equal(c.calls.length, answers.length + 2);
 });
 
-test('翻译服务的使用侧：12 秒没回按失败算，不留在缓存里；之后才到的结果和失败不用，也不成未处理的 rejection', async t => {
+test('翻译服务的使用侧：12 秒内未返回视为失败，不写入缓存；超时后到达的结果和错误均忽略，也不成未处理的 rejection', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const unhandled: unknown[] = [];
   const onUnhandled = (e: unknown): void => { unhandled.push(e); };
@@ -176,7 +176,7 @@ test('翻译服务的使用侧：12 秒没回按失败算，不留在缓存里�
   assert.equal(c.calls.length, 4);
 });
 
-test('翻译服务的使用侧：清空缓存之后同一段重新翻译；清空之前还在翻译的那一次之后才失败时，重新翻译的那一条留着', async () => {
+test('翻译服务的使用侧：清空缓存之后同一段重新翻译；清空前已发起的翻译在清空后失败时，重新翻译得到的条目仍保留', async () => {
   const c = client(10);
   assert.equal(await c.translate('你好', 'ja', ''), '你好>ja');
   const asked: { resolve(text: string): void; reject(e: Error): void }[] = [];
@@ -198,14 +198,14 @@ test('翻译服务的使用侧：清空缓存之后同一段重新翻译；清�
   assert.deepEqual(c.calls.map(call => call[0]), ['你好', '坏', '坏', '你好']);
 });
 
-test('翻译服务状态的收窄：prompt 是真假值才合约定，别的键丢掉', () => {
+test('翻译服务状态的收窄：prompt 为布尔值时符合约定，其余键被舍弃', () => {
   assert.deepEqual(translatorState({ prompt: true }), { prompt: true });
   assert.deepEqual(translatorState({ prompt: false, extra: 1 }), { prompt: false });
   for (const raw of [{}, null, undefined, 'x', 5, [true], { prompt: 1 }, { prompt: 'true' }]) assert.equal(translatorState(raw), null, JSON.stringify(raw));
 });
 
-// activeTranslator 接在假的通道上：now 换生效的提供方和它的状态并像宿主那样叫回调，
-// 发出去的调用记在 calls 里(方法名、原文、目标语言、提示词)、结果由 answer 给，取把手时的参数记在 used 里
+// activeTranslator 运行在模拟通道上：now 切换生效的提供方及其状态，并按宿主的方式调用回调，
+// 发出的调用记录于 calls(方法名、原文、目标语言、提示词)，结果由 answer 提供，获取把手时的参数记录于 used
 function active(size = 10) {
   const watchers = new Set<(state: unknown) => void>();
   const a = {
@@ -258,7 +258,7 @@ test('生效的翻译服务：订阅 translator、不带选项；没有生效的
   assert.deepEqual(a.calls, []);
 });
 
-test('生效的翻译服务：一段带着目标语言和提示词交给它，状态里读得到它用不用提示词；翻译过的用缓存', async () => {
+test('生效的翻译服务：原文连同目标语言和提示词传给生效的翻译服务，状态中可读取其是否使用提示词；翻译过的用缓存', async () => {
   const { a, translator } = active();
   a.now('a.mt', { prompt: true, extra: 1 });
   assert.deepEqual([translator.provider, translator.state], ['a.mt', { prompt: true }]);
@@ -271,7 +271,7 @@ test('生效的翻译服务：一段带着目标语言和提示词交给它，�
   await assert.rejects(Promise.resolve(translator.translate('再见', 'ja', '')), { message: 'a.mt returned something other than text' });
 });
 
-test('生效的翻译服务：换了一家、或它的状态变成 null 时清空缓存；同一家再发布一份合约定的状态不清', async () => {
+test('生效的翻译服务：切换提供方或其状态变为 null 时清空缓存；同一提供方再次发布符合约定的状态时不清空', async () => {
   const { a, translator } = active();
   a.now('a.mt', { prompt: false });
   assert.equal(await translator.translate('你好', 'ja', ''), 'a.mt:你好>ja');
@@ -297,7 +297,7 @@ test('生效的翻译服务：换了一家、或它的状态变成 null 时清�
   assert.equal(a.calls.length, 4);
 });
 
-test('生效的翻译服务：提供方或状态变了时叫回调，回调里读到的已经是变了之后的；取消之后不叫', () => {
+test('生效的翻译服务：提供方或状态变化时调用回调，回调中读取到的是变化后的值；取消订阅后不再调用', () => {
   const { a, translator } = active();
   const seen: unknown[] = [];
   const off = translator.watch(() => { seen.push([translator.provider, translator.state]); });

@@ -25,7 +25,7 @@ test('服务交出的设置：服务名不在 exposed 里时抛出，报错写�
   assert.throws(() => exposedText({ exposed: {} }, 'constructor', 'name'), { name: 'Error', message: 'service "constructor" exposes no settings' });
 });
 
-test('服务交出的设置：那一项不在或不是文字时抛出，报错写服务名和键', () => {
+test('服务交出的设置：该项不存在或不是文字时抛出异常，报错写服务名和键', () => {
   assert.throws(() => exposedText(ctx, 'aliyun', 'model'), { name: 'Error', message: 'service "aliyun" does not expose "model"' });
   assert.throws(() => exposedText(ctx, 'bare', 'apiKey'), { name: 'Error', message: 'service "bare" does not expose "apiKey"' });
   for (const key of ['retry', 'on', 'none', 'list', 'inner']) {

@@ -1,4 +1,4 @@
-// DeepSeek 的语音合成：一个合成服务(远程服务 synthesizer)。把一句文字合成一段 WAV 交回去；每句按计费字符记用量。
+// DeepSeek 的语音合成：一个合成服务(远程服务 synthesizer)。将一句文字合成为 WAV 并返回；每句按计费字符记用量。
 
 import type { MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { serveSynthesizer } from '../../../_shared/speech.ts';

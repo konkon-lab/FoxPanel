@@ -8,6 +8,6 @@ test('语言标签的英文名：翻译组件给的十个目标语言各有英�
   assert.equal(englishName('ZH-hans'), 'Chinese');
 });
 
-test('语言标签的英文名：写法不合法的标签、认不出的语言为 null', () => {
+test('语言标签的英文名：写法不合法的标签、无法识别的语言为 null', () => {
   for (const tag of ['', 'ja_JP', 'ja JP', ' ja', 'Japanese', 'xx']) assert.equal(englishName(tag), null, JSON.stringify(tag));
 });

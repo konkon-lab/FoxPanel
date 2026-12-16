@@ -13,8 +13,8 @@ const A = { component: 'a.tts', state: {} };
 const B = { component: 'b.tts', state: {} };
 const B_SILENT = { component: 'b.tts', state: null };
 
-// followChosen 接在假的上下文和假的全部提供方把手上：first 是加载时把手上已有的名单，之后用 list 换(像宿主那样叫回调)；
-// 日志(带级别)、登记(serve)、撤掉(close)、stopped 按先后记在 events 里；unload 做组件卸载时的清理
+// followChosen 挂载于模拟上下文和模拟的全部提供方把手：first 为加载时把手上已有的名单，之后由 list 更新(模拟宿主调用回调)；
+// 日志(带级别)、登记(serve)、撤销(close)、stopped 按先后记录在 events 中；unload 执行组件卸载时的清理
 function rig(provider: string, first: Provider[] = [], withStopped = true) {
   const watchers = new Set<() => void>();
   const cleanups: (() => void)[] = [];
@@ -59,7 +59,7 @@ function rig(provider: string, first: Provider[] = [], withStopped = true) {
   };
 }
 
-test('选用的那一家：加载时名单里已经有它就马上登记，记一行 using；过一阵不记没接上', t => {
+test('所选提供方：加载时名单中已有它时立即登记，记录一行 using；之后不记录未运行', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = rig('b.tts', [A, B]);
   assert.deepEqual(r.events, ['serve', 'info using b.tts']);
@@ -68,7 +68,7 @@ test('选用的那一家：加载时名单里已经有它就马上登记，记�
   assert.deepEqual(r.events, ['serve', 'info using b.tts']);
 });
 
-test('选用的那一家：没选时只记一行警告，名单里有谁都不登记', t => {
+test('所选提供方：未选择时仅记录一条警告，无论名单内容均不登记', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = rig('', [A]);
   r.list([A, B]);
@@ -78,7 +78,7 @@ test('选用的那一家：没选时只记一行警告，名单里有谁都不�
   assert.deepEqual([r.chosen.running(), r.chosen.serving()], [false, null]);
 });
 
-test('选用的那一家：在名单里、发布了状态才算接上——不在名单里、登记了还没发布都不登记，不换成别的', () => {
+test('所选提供方：位于名单中且已发布状态才视为可用——不在名单中、已登记但未发布均不登记，不改用其他提供方', () => {
   const r = rig('b.tts');
   assert.deepEqual([r.events, r.chosen.running(), r.chosen.serving()], [[], false, null]);
   r.list([A]);
@@ -89,7 +89,7 @@ test('选用的那一家：在名单里、发布了状态才算接上——不�
   assert.deepEqual([r.events, r.chosen.running(), r.chosen.serving()], [['serve', 'info using b.tts'], true, r.opened[0]]);
 });
 
-test('选用的那一家：加载之后 SETTLE_MS 里一直没接上记一行警告，只记一次；之后接上照常登记', t => {
+test('所选提供方：加载后 SETTLE_MS 内始终不可用时记录一条警告，仅记一次；此后可用时正常登记', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = rig('b.tts');
   r.list([A, B_SILENT]);
@@ -104,7 +104,7 @@ test('选用的那一家：加载之后 SETTLE_MS 里一直没接上记一行警
   assert.deepEqual(r.events.slice(1), ['serve', 'info using b.tts']);
 });
 
-test('选用的那一家：SETTLE_MS 里接上过就不记没接上，其间又停了也只记 stopped；组件卸载了不记', t => {
+test('所选提供方：SETTLE_MS 内曾可用则不记录未运行，期间再次停止也仅记录 stopped；组件卸载后不记录', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = rig('b.tts');
   t.mock.timers.tick(SETTLE_MS - 1);
@@ -119,10 +119,10 @@ test('选用的那一家：SETTLE_MS 里接上过就不记没接上，其间又�
   assert.deepEqual(gone.events, []);
 });
 
-test('选用的那一家：由接上变成没接上时先调 stopped(登记还在)，再撤掉登记、记一行警告；回来了重新登记', () => {
+test('所选提供方：由可用变为不可用时调用 stopped(登记仍保留)，随后撤销登记并记录一条警告；恢复后重新登记', () => {
   const r = rig('b.tts', [B]);
   r.events.length = 0;
-  // 那一家再登记还没发布
+  // 所选提供方重新登记但尚未发布
   r.list([A, B_SILENT]);
   assert.deepEqual(r.events, ['stopped open', 'close', 'warn b.tts stopped']);
   assert.deepEqual([r.chosen.running(), r.chosen.serving()], [false, null]);
@@ -133,13 +133,13 @@ test('选用的那一家：由接上变成没接上时先调 stopped(登记还�
   r.list([A]);
   assert.deepEqual(r.events.slice(5), ['stopped open', 'close', 'warn b.tts stopped']);
 
-  // 没给 stopped 的照样撤掉
+  // 未提供 stopped 时同样撤销登记
   const plain = rig('b.tts', [B], false);
   plain.list([]);
   assert.deepEqual(plain.events, ['serve', 'info using b.tts', 'close', 'warn b.tts stopped']);
 });
 
-test('选用的那一家：已经是那样时不动——接着的时候名单再怎么变都不重新登记，没接上的时候也不重复撤掉', () => {
+test('所选提供方：状态未变化时不作处理——可用期间名单变化不重新登记，不可用期间不重复撤销', () => {
   const r = rig('b.tts', [B]);
   r.list([A, B]);
   r.list([{ component: 'b.tts', state: { n: 1 } }, { component: 'c.tts', state: null }]);

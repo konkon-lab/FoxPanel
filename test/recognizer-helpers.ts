@@ -13,7 +13,7 @@ type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
 // 提供远程服务 recognizer 的组件(主进程部分)接在假的上下文上：它发布的状态记在 states 里，记的用量、日志(带级别)也记着；
 // begin、audio、end、cancel 像语音输入组件那样发调用，call 换一个调用者或给不合格的参数；dispose 做组件卸载时的清理。
-// 识别服务不碰总线、不用别的远程服务，碰了就失败。
+// 识别服务不使用总线和其他远程服务，使用即判为失败。
 // config 是组件自己的设置，exposed 是清单 requires 的服务交出的设置(服务名 → 设置项)
 export function mountRecognizer(
   plugin: { apply(ctx: MainContext): void },
@@ -44,7 +44,7 @@ export function mountRecognizer(
     config,
     exposed,
     appDir: APP_DIR,
-    bus: { send: () => assert.fail('识别服务不碰总线'), on: () => assert.fail('识别服务不碰总线') },
+    bus: { send: () => assert.fail('识别服务不应使用总线'), on: () => assert.fail('识别服务不应使用总线') },
     relay: {
       use: () => assert.fail('识别服务不用别的远程服务'),
       every: () => assert.fail('识别服务不用别的远程服务'),
@@ -62,7 +62,7 @@ export function mountRecognizer(
     log: (text: string, level = 'info') => { m.logs.push(level === 'info' ? text : `${level} ${text}`); },
     get: (name: string) => (name === 'usage' ? { add: (e: unknown) => { m.usage.push(e); } } : undefined),
     effect: (make: () => () => void) => { disposers.push(make()); },
-    inject: () => assert.fail('识别服务不要 osc'),
+    inject: () => assert.fail('识别服务不应获取 osc'),
   };
   plugin.apply(ctx as unknown as MainContext);
   return m;

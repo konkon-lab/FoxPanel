@@ -9,7 +9,7 @@ const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const PAGES: Caller[] = [{ component: 'yanuo.shell-classic', where: 'panel' }, { component: '', where: 'media' }];
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
-// 假的 ctx.relay：记下登记的名字、实现和发布的状态；active 给登记的生效没有换个值并叫回调
+// 假的 ctx.relay：记下登记的名字、实现和发布的状态；active 修改登记的生效状态并调用回调
 function fake(): { ctx: MainContext; name: string; impl: Impl; states: unknown[]; active(on: boolean): void } {
   const watchers: ((on: boolean) => void)[] = [];
   const r = {
@@ -35,7 +35,7 @@ function fake(): { ctx: MainContext; name: string; impl: Impl; states: unknown[]
   return r;
 }
 
-test('发送目标：登记成 output，状态里是它能做的事；收到的一句收窄后才交给实现，格式不对的丢掉', () => {
+test('发送目标：登记成 output，状态里是它能做的事；收到的语句经收窄后交给实现，格式错误的舍弃', () => {
   const full = fake();
   const got: string[] = [];
   serveOutput(full.ctx, {
@@ -53,7 +53,7 @@ test('发送目标：登记成 output，状态里是它能做的事；收到的�
   full.impl['clear']?.(CALLER);
   assert.deepEqual(got, ['send a|b|true', 'send a|b|false', 'typing true', 'typing false', 'clear']);
 
-  // 只会发送的：状态里另外两项是 false，调了也不出错
+  // 仅支持发送的实现：状态中其余两项为 false，调用时不报错
   const plain = fake();
   serveOutput(plain.ctx, { send: () => undefined });
   assert.deepEqual(plain.states, [{ live: false, typing: false, clear: false }]);
@@ -61,7 +61,7 @@ test('发送目标：登记成 output，状态里是它能做的事；收到的�
   plain.impl['clear']?.(CALLER);
 });
 
-test('语音输入：登记成 dictation 并发布状态；开始、停止交给实现；登记变成等着时调 standby，生效时不动', () => {
+test('语音输入：登记成 dictation 并发布状态；开始、停止交给实现；登记转为待命时调用 standby，生效时不变', () => {
   const r = fake();
   const got: string[] = [];
   serveDictation(r.ctx, { start: () => { got.push('start'); }, stop: () => { got.push('stop'); }, standby: () => { got.push('standby'); } });
@@ -75,7 +75,7 @@ test('语音输入：登记成 dictation 并发布状态；开始、停止交给
   assert.deepEqual(got, ['start', 'stop', 'standby', 'standby']);
 });
 
-test('语音输入：没给 standby 的，登记变成等着时调 stop；实现是带状态的对象时方法照样调得到', () => {
+test('语音输入：未提供 standby 时，登记转为待命时调用 stop；实现为带状态的对象时方法仍可正常调用', () => {
   const r = fake();
   const got: string[] = [];
   serveDictation(r.ctx, { start: () => { got.push('start'); }, stop: () => { got.push('stop'); } });
@@ -105,7 +105,7 @@ test('翻译：登记成 translation 并发布状态；文字交给翻译函数�
   assert.deepEqual([r.name, r.states], ['translation', [{}]]);
   assert.equal(await r.impl['translate']?.(CALLER, 'hi'), '<hi>');
   await assert.rejects(async () => r.impl['translate']?.(CALLER, 'boom'), /no key/);
-  assert.throws(() => r.impl['translate']?.(CALLER, 5), /参数不对/);
+  assert.throws(() => r.impl['translate']?.(CALLER, 5), /参数无效/);
 });
 
 test('合成服务：登记成 synthesizer 并发布状态；文字交给合成函数，结果原样给调用方；不是文字的调用失败', async () => {
@@ -115,10 +115,10 @@ test('合成服务：登记成 synthesizer 并发布状态；文字交给合成�
   assert.deepEqual([r.name, r.states], ['synthesizer', [{}]]);
   assert.equal(await r.impl['synthesize']?.(CALLER, 'hi'), audio);
   await assert.rejects(async () => r.impl['synthesize']?.(CALLER, 'boom'), /no key/);
-  assert.throws(() => r.impl['synthesize']?.(CALLER, 5), /参数不对/);
+  assert.throws(() => r.impl['synthesize']?.(CALLER, 5), /参数无效/);
 });
 
-test('四个接口的提供侧只收主进程组件的调用：页面发的发送、「正在输入」、清除、开始、停止不做，翻译和合成按失败回', () => {
+test('四个接口的提供侧仅接受主进程组件的调用：页面发出的发送、「正在输入」、清除、开始、停止不执行，翻译和合成返回失败', () => {
   const got: string[] = [];
   const note = (what: string) => (): void => { got.push(what); };
   const output = fake();
@@ -136,12 +136,12 @@ test('四个接口的提供侧只收主进程组件的调用：页面发的发�
     assert.equal(output.impl['clear']?.(page), undefined);
     assert.equal(dictation.impl['start']?.(page), undefined);
     assert.equal(dictation.impl['stop']?.(page), undefined);
-    assert.throws(() => translation.impl['translate']?.(page, 'hi'), /只收主进程组件的调用/);
-    assert.throws(() => synthesizer.impl['synthesize']?.(page, 'hi'), /只收主进程组件的调用/);
+    assert.throws(() => translation.impl['translate']?.(page, 'hi'), /仅接受主进程组件的调用/);
+    assert.throws(() => synthesizer.impl['synthesize']?.(page, 'hi'), /仅接受主进程组件的调用/);
   }
   assert.deepEqual(got, []);
 
-  // 同样的调用由主进程组件发来时照做
+  // 同样的调用由主进程组件发出时正常执行
   output.impl['send']?.(CALLER, { text: 'a', spoken: 'a', notify: true });
   dictation.impl['start']?.(CALLER);
   translation.impl['translate']?.(CALLER, 'hi');

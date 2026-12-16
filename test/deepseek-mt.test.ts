@@ -20,7 +20,7 @@ interface Sent {
   body: unknown;
 }
 
-// 换上假的 fetch：记下请求，每次用 reply 给的状态和内容回应
+// 替换为模拟的 fetch：记下请求，每次用 reply 给的状态和内容回应
 function fakeFetch(t: TestContext, reply: () => { status: number; body: string }): Sent[] {
   const sent: Sent[] = [];
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit = {}) => {
@@ -41,7 +41,7 @@ const CONFIG = { model: 'deepseek-flash' };
 // 清单 requires 的 deepseek 服务交出的设置：密钥
 const EXPOSED: Exposed = { deepseek: { apiKey: 'sk-test' } };
 
-// DeepSeek 翻译服务的主进程部分接在假的上下文上：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
+// 将 DeepSeek 翻译服务的主进程部分挂载到模拟上下文：它登记的服务名和发布的状态、记的用量、日志(不是 info 的带级别)；
 // translate 像宿主那样把一次调用交给它登记的实现，prompt 是提示词
 function mount(config: Record<string, unknown>, exposed: Exposed = EXPOSED) {
   let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
@@ -78,7 +78,7 @@ test('DeepSeek 翻译服务的清单：提供 translator，设置只有模型，
   assert.deepEqual([m.settings.map(d => d.key), m.dashboard], [['model'], undefined]);
 });
 
-test('DeepSeek 翻译服务：登记成 translator，系统提示里的目标语言是标签对应的英文名，译文交回去；用量按输入、输出 Token，费用按高峰时段的价；一次请求最多等 10 秒', async t => {
+test('DeepSeek 翻译服务：登记成 translator，系统提示里的目标语言是标签对应的英文名，返回译文；用量按输入、输出 Token，费用按高峰时段的价；一次请求最多等 10 秒', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: PEAK });
   const waits: number[] = [];
   t.mock.method(AbortSignal, 'timeout', (ms: number) => {
@@ -89,7 +89,7 @@ test('DeepSeek 翻译服务：登记成 translator，系统提示里的目标语
   const mt = mount(CONFIG);
   assert.deepEqual(mt.served, [['translator', { prompt: true }]]);
   assert.equal(await mt.translate('你好', 'ja'), 'こんにちは');
-  // 密钥是 deepseek 服务交出的那一个
+  // 密钥为 deepseek 服务提供的密钥
   assert.deepEqual(sent, [{
     url: CHAT_URL,
     auth: 'Bearer sk-test',
@@ -103,7 +103,7 @@ test('DeepSeek 翻译服务：登记成 translator，系统提示里的目标语
   assert.deepEqual(mt.usage, [{ item: 'deepseek-flash', amount: { input: 80, output: 7 }, cost: COST }]);
   assert.deepEqual([mt.logs, waits], [['translated 2 chars to Japanese'], [10_000]]);
 
-  // 同一句再来一次照样发请求、记用量；别的目标语言
+  // 同一句再次调用时仍发送请求、记用量；别的目标语言
   await mt.translate('你好', 'ja');
   await mt.translate('你好', 'zh-Hans');
   await mt.translate('你好', 'zh-Hant');
@@ -159,14 +159,14 @@ test('DeepSeek 翻译服务：认不出的目标语言、不是文字的参数�
   await assert.rejects(mt.translate('你好', 'xx'), /unknown target language: xx/);
   await assert.rejects(mt.translate('你好', 'Japanese'), /unknown target language: Japanese/);
   await assert.rejects(mt.translate('你好', 'ja JP'), /unknown target language: ja JP/);
-  await assert.rejects(mt.translate(['你好'], 'ja'), /参数不对/);
-  await assert.rejects(mt.translate('你好', 5), /参数不对/);
-  await assert.rejects(mt.translate('你好', 'ja', 5), /参数不对/);
-  await assert.rejects(mt.translate('你好', 'ja', '', { component: 'yanuo.shell-classic', where: 'panel' }), /只收主进程组件的调用/);
-  await assert.rejects(mt.translate('你好', 'ja', '', { component: '', where: 'media' }), /只收主进程组件的调用/);
+  await assert.rejects(mt.translate(['你好'], 'ja'), /参数无效/);
+  await assert.rejects(mt.translate('你好', 5), /参数无效/);
+  await assert.rejects(mt.translate('你好', 'ja', 5), /参数无效/);
+  await assert.rejects(mt.translate('你好', 'ja', '', { component: 'yanuo.shell-classic', where: 'panel' }), /仅接受主进程组件的调用/);
+  await assert.rejects(mt.translate('你好', 'ja', '', { component: '', where: 'media' }), /仅接受主进程组件的调用/);
   assert.deepEqual([sent.length, mt.usage, mt.logs], [0, [], []]);
 
-  // 没填的密钥交出来是空串：照常登记，调用时才失败
+  // 未填写的密钥以空串提供：正常登记，调用时失败
   const noKey = mount(CONFIG, { deepseek: { apiKey: '' } });
   assert.deepEqual(noKey.served, [['translator', { prompt: true }]]);
   await assert.rejects(noKey.translate('你好', 'ja'), /deepseek api key not set/);

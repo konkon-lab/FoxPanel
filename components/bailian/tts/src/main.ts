@@ -1,4 +1,4 @@
-// 百炼的语音合成：一个合成服务(远程服务 synthesizer)。把一句文字用 CosyVoice 合成 mp3 交回去；每句按计费字符记用量。
+// 百炼的语音合成：一个合成服务(远程服务 synthesizer)。使用 CosyVoice 将一句文字合成为 mp3 并返回；每句按计费字符记用量。
 
 import type { MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { serveSynthesizer } from '../../../_shared/speech.ts';

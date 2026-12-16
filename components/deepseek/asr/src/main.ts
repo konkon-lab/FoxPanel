@@ -1,6 +1,6 @@
-// DeepSeek 的识别服务(主进程部分)：登记成远程服务 recognizer，由语音输入组件选用。每次识别把送来的 PCM 攒着，说完时整段送去识别，
-// 文字作为说完的一句交回去；录音满一段的上限就送出这一段、接着攒下一段。各次识别的请求排成一队，结果按录的先后出。
-// 按接口报的音频时长记用量。
+// DeepSeek 的识别服务(主进程部分)：登记成远程服务 recognizer，由语音输入组件选用。每次识别缓存接收的 PCM，说话结束时整段提交识别，
+// 文字作为完整的一句返回；录音达到单段上限时提交该段并继续缓存下一段。各次识别的请求依次排队，结果按录音顺序输出。
+// 按接口返回的音频时长记录用量。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { ASR_BYTES_PER_SEC } from '../../../_shared/pcm.ts';
@@ -21,7 +21,7 @@ export default {
     const key = deepseekKey(ctx);
     let queue = Promise.resolve();   // 识别排队，一次一段，各次识别共用
 
-    // 识别一段，文字交给它所属的那一次
+    // 识别一段音频，文字交给其所属的识别
     async function transcribe(pcm: Uint8Array<ArrayBuffer>, hearing: Hearing): Promise<void> {
       const { text, durationMs } = await recognize(key, pcm);
       const seconds = asrSeconds(durationMs);
@@ -36,10 +36,10 @@ export default {
         hearing.failed();
         return NOT_LISTENING;
       }
-      let frames: Uint8Array<ArrayBuffer>[] = [];   // 这一段攒着的帧
+      let frames: Uint8Array<ArrayBuffer>[] = [];   // 当前段缓存的帧
       let bytes = 0;                                // 这一段的字节数
 
-      // 把攒着的这一段送去识别；太短的丢掉
+      // 将缓存的当前段提交识别；过短的予以丢弃
       const submit = (): void => {
         const pcm = new Uint8Array(bytes);
         let at = 0;

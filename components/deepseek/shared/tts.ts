@@ -1,4 +1,4 @@
-// DeepSeek 语音合成(整段方式)：一句文字 → 一段 WAV。接口返回 24 kHz 单声道 16 位 PCM，这里包成 WAV。
+// DeepSeek 语音合成(整段方式)：一句文字 → 一段 WAV。接口返回 24 kHz 单声道 16 位 PCM，此处封装为 WAV。
 
 import { TTS_URL } from './account.ts';
 import { wavFile } from '../../_shared/wav.ts';
@@ -16,7 +16,7 @@ export function ttsBody(req: TtsRequest): string {
   return JSON.stringify({ text: req.text, voice_id: req.voice, format: 'pcm' });
 }
 
-// 合成一句；被拒绝、没有音频、音频断在半个采样上(响应中途断了)时抛出原因
+// 合成一句；被拒绝、无音频、音频在采样中途截断(响应中断)时抛出原因
 export async function synthesize(apiKey: string, req: TtsRequest): Promise<Uint8Array<ArrayBuffer>> {
   const res = await fetch(TTS_URL, {
     method: 'POST',

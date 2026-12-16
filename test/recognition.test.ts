@@ -8,8 +8,8 @@ import { ASR, FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 const PAGES: Caller[] = [{ component: 'yanuo.shell-classic', where: 'panel' }, { component: '', where: 'media' }];
 const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
 
-// serveRecognizer 接在假的上下文上，实现是记事的：每次 listen 记成 takes 里的一项(交结果用的 hearing、这一次收到的 audio / end / cancel)；
-// script 在 listen 返回之前拿到 hearing(第二个参数是第几次 listen，从 1 起)，返回 Listening 时用它的
+// serveRecognizer 接入假的上下文，实现会记录每次调用：每次 listen 记为 takes 中的一项(交结果用的 hearing、本次收到的 audio / end / cancel)；
+// script 在 listen 返回前获得 hearing(第二个参数是第几次 listen，从 1 起)，返回 Listening 时用它的
 function rig(script?: (hearing: Hearing, nth: number) => Listening | undefined) {
   const takes: { hearing: Hearing; got: string[] }[] = [];
   const r = mountRecognizer({
@@ -28,7 +28,7 @@ function rig(script?: (hearing: Hearing, nth: number) => Listening | undefined) 
   return Object.assign(r, { takes, take: (nth: number) => takes[nth - 1]! });
 }
 
-test('识别服务：登记成 recognizer，先发布一份没有结果、要音频的状态；begin、audio、end 一轮下来音频交给这一次的实现，结果带着序号和编号发布', () => {
+test('识别服务：登记成 recognizer，先发布一份没有结果、要音频的状态；经过 begin、audio、end 一轮后，音频交给本次识别的实现，结果附带序号和编号发布', () => {
   const r = rig();
   assert.deepEqual(r.states, [EMPTY]);
   r.audio(7);
@@ -38,11 +38,11 @@ test('识别服务：登记成 recognizer，先发布一份没有结果、要音
   r.begin(7);
   assert.equal(r.takes.length, 1);
   r.audio(7);
-  // 视图只取它自己的那一段；不是二进制数据的丢掉
+  // 视图仅取其自身范围；非二进制数据予以丢弃
   r.audio(7, new Uint8Array(new ArrayBuffer(FRAME_BYTES * 3), FRAME_BYTES, 100));
   r.audio(7, 'not audio');
   r.audio(7, [1, 2, 3]);
-  // 编号不是这一次的丢掉
+  // 编号不属于本次识别的予以丢弃
   r.audio(6);
   r.audio(8);
   r.end(8);
@@ -61,7 +61,7 @@ test('识别服务：登记成 recognizer，先发布一份没有结果、要音
   assert.deepEqual(r.logs, []);
 });
 
-test('识别服务：只收主进程组件的调用，页面发的 begin、audio、end、cancel 都丢掉；编号不是安全正整数的也丢掉', () => {
+test('识别服务：仅接受主进程组件的调用，页面发出的 begin、audio、end、cancel 均予丢弃；编号不是安全正整数的同样丢弃', () => {
   const r = rig();
   for (const page of PAGES) r.call('begin', page, 1);
   for (const bad of [0, -1, 1.5, '1', null, undefined, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) r.call('begin', ASR, bad);
@@ -80,7 +80,7 @@ test('识别服务：只收主进程组件的调用，页面发的 begin、audio
     r.call('cancel', ASR, bad);
     r.call('end', ASR, bad);
   }
-  // 收音频的那一次没被这些 begin 顶掉
+  // 正在接收音频的识别未被这些 begin 替换
   assert.deepEqual([r.takes.length, r.take(1).got, r.states], [1, [], [EMPTY]]);
   r.audio(1);
   assert.deepEqual(r.take(1).got, [`audio ${FRAME_BYTES}`]);
@@ -89,7 +89,7 @@ test('识别服务：只收主进程组件的调用，页面发的 begin、audio
   assert.deepEqual(r.results(), [[1, 1, '好', true]]);
 });
 
-test('识别服务：end 之后马上 begin 下一次，前一次的结果仍以它自己的编号发布，谁先出谁在前；序号跨各次只增', () => {
+test('识别服务：end 后立即开始下一次识别，前一次的结果仍以其编号发布，按产生先后排列；序号跨次递增', () => {
   const r = rig();
   r.begin(1);
   r.audio(1);
@@ -116,7 +116,7 @@ test('识别服务：end 之后马上 begin 下一次，前一次的结果仍以
   assert.deepEqual([r.take(1).got.includes('cancel'), r.take(2).got.includes('cancel')], [false, false]);
 });
 
-test('识别服务：没 end 就 begin 下一次，前一次被取消、结果和 failed 都不发布，不抬不要了的上限', () => {
+test('识别服务：未 end 即开始下一次时，前一次被取消、结果和 failed 均不发布，不提高作废编号的上限', () => {
   const r = rig();
   r.begin(1);
   r.end(1);
@@ -167,7 +167,7 @@ test('识别服务：cancel(2) 之后第 1、2 次迟到的结果和 failed 都�
   assert.deepEqual([r.take(4).got, r.results().slice(1)], [[], [[2, 4, '第四次', false]]]);
 });
 
-test('识别服务：不要了的上限只升不降——cancel(2) 之后再 cancel(1)，等结果的第 2 次迟到的结果仍不发布；编号等于上限的那一次 failed() 也不发布', () => {
+test('识别服务：作废编号的上限只升不降——cancel(2) 之后再 cancel(1)，等结果的第 2 次迟到的结果仍不发布；编号等于上限的那一次 failed() 也不发布', () => {
   const r = rig();
   r.begin(1);
   r.end(1);
@@ -199,7 +199,7 @@ test('识别服务：不要了的上限只升不降——cancel(2) 之后再 can
   assert.deepEqual([r.results(), r.failed()], [[[1, 6, '第六次', true]], 0]);
 });
 
-test('识别服务：cancel 的编号比最近一次 begin 大时夹到那一次，之后的 begin 照常；还没 begin 过时 cancel 什么都不抬', () => {
+test('识别服务：cancel 的编号大于最近一次 begin 时取为该次编号，之后的 begin 照常；尚未 begin 时 cancel 不提高上限', () => {
   const r = rig();
   r.cancel(999);
   r.begin(5);
@@ -212,7 +212,7 @@ test('识别服务：cancel 的编号比最近一次 begin 大时夹到那一次
   assert.deepEqual([r.takes.length, r.results(), r.failed(), r.logs], [2, [[1, 6, '第六次', true]], 0, []]);
 });
 
-test('识别服务：begin 的编号不大于不要了的上限时不开始，发布 failed 并记一行警告；这时还在收音频的那一次照样被取消', () => {
+test('识别服务：begin 的编号不大于作废编号的上限时不开始，发布 failed 并记录警告；此时正在接收音频的识别仍被取消', () => {
   const r = rig();
   r.begin(10);
   r.take(1).hearing.text('十', true);
@@ -296,7 +296,7 @@ test('识别服务：收音频途中 failed()——状态里别的字段保持�
   assert.equal(r.states.length, 4);
 });
 
-test('识别服务：listen 抛出异常按没法开始算——记错误、发布 failed，下一次照常', () => {
+test('识别服务：listen 抛出异常视为无法开始——记错误、发布 failed，下一次照常', () => {
   const r = rig((_hearing, nth) => {
     if (nth === 1) throw new Error('no model');
     return undefined;
@@ -320,7 +320,7 @@ test('识别服务：去掉首尾空白后是空的结果不发布，序号不�
   assert.deepEqual(r.results(), [[1, 1, ' 你好 ', true], [2, 1, '再见', true]]);
 });
 
-test('识别服务：组件卸载时取消收音频的那一次；已经 end 的、没有在收音频的不动', () => {
+test('识别服务：组件卸载时取消正在接收音频的识别；已 end 或未在接收音频的不受影响', () => {
   const r = rig();
   r.begin(1);
   r.end(1);

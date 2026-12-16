@@ -11,7 +11,7 @@ type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
 const RESULT: KeyboardEngineResult = { revision: 1, handled: true, composition: 'ni', compositionCaret: 2, candidates: [{ index: 3, text: '你' }], next: 3, commit: '' };
 
-// 假的 ctx.relay 和一个记下收到的调用的引擎；active 给登记的生效没有换个值并叫回调
+// 假的 ctx.relay 和一个记下收到的调用的引擎；active 修改登记的生效状态并调用回调
 function fake(): { impl: Impl; name: string; got: unknown[][]; logs: string[]; active(on: boolean): void; engine: KeyboardEngine } {
   const watchers: ((on: boolean) => void)[] = [];
   const got: unknown[][] = [];
@@ -55,25 +55,25 @@ test('外接输入引擎的提供侧：登记成 keyboard-engine；参数收窄�
   assert.deepEqual(r.got, [['key', 'pinyin', 'KeyN'], ['select', 'pinyin', 7], ['candidateSlice', 'pinyin', 7, 200], ['candidateSlice', 'pinyin', 7, 200], ['cancel', 'pinyin'], ['reset']]);
 });
 
-test('外接输入引擎的提供侧：页面发的调用、格式不对的参数按失败回，不交给实现', () => {
+test('外接输入引擎的提供侧：页面发出的调用、格式错误的参数返回失败，不交给实现', () => {
   const r = fake();
   for (const page of PAGES) {
-    assert.throws(() => r.impl['key']?.(page, 'pinyin', 'KeyN'), /只收主进程组件的调用/);
-    assert.throws(() => r.impl['select']?.(page, 'pinyin', 0), /只收主进程组件的调用/);
-    assert.throws(() => r.impl['candidateSlice']?.(page, 'pinyin', 0, 1), /只收主进程组件的调用/);
-    assert.throws(() => r.impl['cancel']?.(page, 'pinyin'), /只收主进程组件的调用/);
-    assert.throws(() => r.impl['reset']?.(page), /只收主进程组件的调用/);
+    assert.throws(() => r.impl['key']?.(page, 'pinyin', 'KeyN'), /仅接受主进程组件的调用/);
+    assert.throws(() => r.impl['select']?.(page, 'pinyin', 0), /仅接受主进程组件的调用/);
+    assert.throws(() => r.impl['candidateSlice']?.(page, 'pinyin', 0, 1), /仅接受主进程组件的调用/);
+    assert.throws(() => r.impl['cancel']?.(page, 'pinyin'), /仅接受主进程组件的调用/);
+    assert.throws(() => r.impl['reset']?.(page), /仅接受主进程组件的调用/);
   }
-  for (const input of [undefined, 5, '', 'Bad Id', 'a'.repeat(33)]) assert.throws(() => r.impl['key']?.(CALLER, input, 'KeyN'), /参数不对/);
-  assert.throws(() => r.impl['key']?.(CALLER, 'pinyin', 'F1'), /参数不对/);
-  for (const index of [-1, 1.5, '1', null]) assert.throws(() => r.impl['select']?.(CALLER, 'pinyin', index), /参数不对/);
-  assert.throws(() => r.impl['candidateSlice']?.(CALLER, 'pinyin', null, 5), /参数不对/);
-  assert.throws(() => r.impl['candidateSlice']?.(CALLER, 'pinyin', 3, 0), /参数不对/);
-  assert.throws(() => r.impl['cancel']?.(CALLER), /参数不对/);
+  for (const input of [undefined, 5, '', 'Bad Id', 'a'.repeat(33)]) assert.throws(() => r.impl['key']?.(CALLER, input, 'KeyN'), /参数无效/);
+  assert.throws(() => r.impl['key']?.(CALLER, 'pinyin', 'F1'), /参数无效/);
+  for (const index of [-1, 1.5, '1', null]) assert.throws(() => r.impl['select']?.(CALLER, 'pinyin', index), /参数无效/);
+  assert.throws(() => r.impl['candidateSlice']?.(CALLER, 'pinyin', null, 5), /参数无效/);
+  assert.throws(() => r.impl['candidateSlice']?.(CALLER, 'pinyin', 3, 0), /参数无效/);
+  assert.throws(() => r.impl['cancel']?.(CALLER), /参数无效/);
   assert.deepEqual(r.got, []);
 });
 
-test('外接输入引擎的提供侧：登记变成等着时结束会话，回到生效时不动；结束时出错记一行日志', async () => {
+test('外接输入引擎的提供侧：登记转为待命时结束会话，恢复生效时不变；结束时出错记录一行日志', async () => {
   const r = fake();
   r.active(true);
   await Promise.resolve();
@@ -87,7 +87,7 @@ test('外接输入引擎的提供侧：登记变成等着时结束会话，回�
   assert.deepEqual(r.logs, ['keyboard-engine reset: busy']);
 });
 
-test('外接输入引擎的状态收窄：语言只留格式对的、id 不重复的；自己发生的变化格式不对时当没有；不是对象的为 null', () => {
+test('外接输入引擎的状态收窄：语言仅保留格式正确且 id 不重复的；自身产生的变化格式错误时视为无变化；非对象时为 null', () => {
   const pinyin = { id: 'pinyin', name: '拼音', short: '拼', lang: 'zh-Hans' };
   assert.equal(readEngineState(null), null);
   assert.equal(readEngineState('x'), null);
@@ -103,7 +103,7 @@ test('外接输入引擎的状态收窄：语言只留格式对的、id 不重�
   assert.deepEqual(readEngineState({ inputs: [pinyin], update: { ...RESULT, input: 'Bad Id' } })?.update, null);
 });
 
-test('外接输入引擎的结果收窄：各项类型和范围都对才用，候选里格式不对的丢掉', () => {
+test('外接输入引擎的结果收窄：各项类型和范围均正确时才采用，格式错误的候选被舍弃', () => {
   assert.deepEqual(readEngineResult({ ...RESULT, extra: 1 }), RESULT);
   assert.deepEqual(readEngineResult({ ...RESULT, next: null, candidates: [{ index: 0, text: '你' }, { index: -1, text: 'x' }, { index: 1, text: '' }, { index: 2 }, 'x'] })?.candidates, [{ index: 0, text: '你' }]);
   const wrong: Record<string, unknown>[] = [

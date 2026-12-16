@@ -1,4 +1,4 @@
-// DeepSeek 对话接口(OpenAI 兼容)当翻译用：一段文字 → 目标语言，可以带一段提示词。源语言由模型自己认，关掉思考模式。
+// DeepSeek 对话接口(OpenAI 兼容)用于翻译：一段文字 → 目标语言，可附带提示词。源语言由模型自动识别，关闭思考模式。
 
 import { isObject } from '../../_shared/util.ts';
 import { CHAT_URL } from './account.ts';
@@ -13,7 +13,7 @@ export interface TranslateRequest {
   text: string;
 }
 
-// 响应里的 Token 用量：hit、miss 是命中、没命中缓存的输入
+// 响应中的 Token 用量：hit、miss 分别为命中、未命中缓存的输入
 export interface ChatTokens {
   hit: number;
   miss: number;
@@ -71,7 +71,7 @@ export function extractTranslation(body: string): string {
 
 const tokens = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 
-// 响应里的 Token 用量(缺失时为 0)：没命中缓存的输入 = 输入 − 命中缓存的
+// 响应中的 Token 用量(缺失时为 0)：未命中缓存的输入 = 输入 − 命中缓存的输入
 export function extractTokens(body: string): ChatTokens {
   const u = parseResponse(body)?.usage;
   const input = tokens(u?.prompt_tokens);
