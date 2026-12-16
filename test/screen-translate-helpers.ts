@@ -5,9 +5,13 @@ import type { TestContext } from 'node:test';
 import type { SnapLink } from '../components/screen-translate/src/api.ts';
 import { FakeSnapBackend, type FakeSnapGpu, type FakeSnapVr } from '../components/screen-translate/src/fake.ts';
 import { frameRect, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
-import { Session } from '../components/screen-translate/src/session.ts';
+import type { GestureEvent } from '../components/screen-translate/src/gesture.ts';
+import { ACTION_FRAME, ACTION_SHOOT, ACTION_SQUEEZE, Session } from '../components/screen-translate/src/session.ts';
+import { readSettings, type Framing } from '../components/screen-translate/src/settings.ts';
 import type { Mat34 } from '../components/_shared/openvr/mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../components/_shared/openvr/structs.ts';
+
+export type Side = 'left' | 'right';
 
 export const near = (a: readonly number[], b: readonly number[], eps = 1e-9): void => {
   assert.equal(a.length, b.length);
@@ -25,10 +29,12 @@ export function fakeClock(t: TestContext): { now: number } {
 }
 
 export const APP = 'yanuo.screen-translate';   // SteamVR 里的应用键
+export const SOURCE = { left: '/user/hand/left', right: '/user/hand/right' } as const;
 export const DEVICE = { left: 1, right: 2 } as const;   // 两只手的设备序号
 export const ROLE = { left: ROLE_LEFT, right: ROLE_RIGHT } as const;
 export const TICK = 10;                        // 刷新率 100 Hz 时一帧的毫秒数
 export const PROBE = 5000;                     // 探测的间隔(ms)
+export const BLOCK = 0x01ffffff;               // 屏蔽手柄按键时的输入优先级
 export const HEAD = at(0, 1.6, 0);
 // 两只手举在面前 0.4 米处：左手在左下、右手在右上，定出宽 0.3 米、高 0.2 米的取景矩形
 export const LEFT = at(-0.15, 1.5, -0.4);
@@ -41,15 +47,18 @@ export function defaultRect(): Rect {
   return rect;
 }
 
-// 一套假的 SteamVR 和显卡，上面接好会话；每帧的通知、连上和断开都记下来
+// 一套假的 SteamVR 和显卡，上面接好会话；手势的事件、每帧的通知、连上和断开都记下来
 export class SnapRig {
   readonly backend = new FakeSnapBackend();
   readonly logs: string[] = [];             // 日志，带级别的写成 'error: …'
-  readonly trail: string[] = [];            // 'attach'、'detach'，按次序
+  readonly events: GestureEvent[] = [];     // 手势的事件，按次序
+  readonly trail: string[] = [];            // 'attach'、'detach' 和各个手势事件的种类，按次序
   readonly attached: SnapLink[] = [];       // 各次连上时交出来的连接
   ticks = 0;                                // 每帧通知的次数
   changed = 0;                              // 连接状态变化的通知次数
+  blockInput = true;
   onTick: () => void = () => {};            // 每帧通知时多做的事
+  framing: Framing = readSettings({}, 'zh-Hans').framing;   // 取景的设置
   readonly session: Session;
   private readonly clock: { now: number };
   private readonly t: TestContext;
@@ -71,12 +80,18 @@ export class SnapRig {
       appKey: APP,
       appManifest: 'vr/manifest.vrmanifest',
       actionManifest: 'vr/actions.json',
+      blockInput: () => this.blockInput,
+      framing: () => this.framing,
       changed: () => { this.changed++; },
       attach: link => {
         this.attached.push(link);
         this.trail.push('attach');
       },
       detach: () => { this.trail.push('detach'); },
+      gesture: event => {
+        this.events.push(event);
+        this.trail.push(event.kind);
+      },
       tick: () => {
         this.ticks++;
         this.onTick();
@@ -105,6 +120,33 @@ export class SnapRig {
   // 走 n 帧
   step(n = 1): void {
     for (let i = 0; i < n; i++) this.wait(TICK);
+  }
+
+  // 握把、扳机按下或松开；下一帧起生效
+  grip(side: Side, down: boolean): void {
+    this.vr.press(ACTION_FRAME, SOURCE[side], down);
+  }
+
+  // 手柄报的握把力度，null = 不报；下一帧起生效
+  squeeze(side: Side, force: number | null): void {
+    this.vr.pull(ACTION_SQUEEZE, SOURCE[side], force);
+  }
+
+  // 取景键绑定的按键，null 表示未知；未指定时与力度来自同一按键(握把)
+  bindFrame(side: Side, key: number | null): void {
+    this.vr.bind(ACTION_FRAME, SOURCE[side], key);
+  }
+
+  trigger(side: Side, down: boolean): void {
+    this.vr.press(ACTION_SHOOT, SOURCE[side], down);
+  }
+
+  // 两只握把按住到取景框出现
+  frame(): void {
+    this.grip('left', true);
+    this.grip('right', true);
+    this.step(26);
+    assert.equal(this.events.at(-1)?.kind, 'show');
   }
 }
 

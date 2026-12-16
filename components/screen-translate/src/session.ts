@@ -1,37 +1,58 @@
-// 和 SteamVR 的一次连接：探测、连接、每帧循环、断开。
-// 每帧：取事件和姿态 → 通知外部模块。
+// 和 SteamVR 的一次连接：探测、连接、动作句柄、每帧循环、断开。
+// 每帧：取事件和姿态 → 算取景矩形 → 更新动作集(取景框显示着、需屏蔽游戏按键时使用最高优先级) → 读握把(键和力度)和扳机 → 推进一步手势状态 →
+// 将事件和本帧交给外部模块。
 // 任一环节出错或 SteamVR 退出时断开，随后按探测间隔重连。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
+import type { Handle } from '../../_shared/openvr/base.ts';
 import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
-import { EVENT_QUIT, HMD_DEVICE, type Eye } from '../../_shared/openvr/structs.ts';
+import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
-import type { EyeView } from './frame.ts';
+import { frameRect, type EyeView } from './frame.ts';
+import { blocks, REST, stepGesture, type GestureEvent, type GestureState, type Grip } from './gesture.ts';
+import type { Framing } from './settings.ts';
 
 export const PROBE_MS = 5000;        // 未连接时探测 SteamVR 的间隔；断开后按同一间隔重连
 const TICK_HZ_MIN = 30;              // 每帧循环的频率范围(Hz)，头显刷新率夹在这个范围里
 const TICK_HZ_MAX = 144;
+const TICK_MAX_MS = 50;              // 手势计时中单帧计入的最长时间(毫秒)：长于最慢帧间隔、短于取消取景的时间，卡顿的单帧不会一次计满
+
+// 动作清单(vr/actions.json)里的名字
+export const ACTION_SET = '/actions/capture';
+export const ACTION_FRAME = '/actions/capture/in/Frame';   // 取景键(默认是握把)：两只手同时按住取景
+export const ACTION_SQUEEZE = '/actions/capture/in/Squeeze';   // 握把力度(0–1)：可报告力度的手柄据此判断握把是否按下或松开
+export const ACTION_SHOOT = '/actions/capture/in/Shoot';   // 扳机：截图
+const SOURCES = ['/user/hand/left', '/user/hand/right'] as const;
+const ROLES = [ROLE_LEFT, ROLE_RIGHT] as const;
 
 export interface SessionDeps {
   log(text: string, level?: LogLevel): void;
   appKey: string;                  // SteamVR 中的应用键(与应用清单和各绑定文件中一致)
   appManifest: string;             // SteamVR 应用清单的路径
   actionManifest: string;          // 动作清单(actions.json)的路径
+  blockInput(): boolean;           // 取景框显示期间握把和扳机不传给游戏
+  framing(): Framing;              // 取景设置：握把力度、按住时长
   changed(): void;                 // 连接状态变了
   attach(link: SnapLink): void;    // 已连接：本次连接的 SteamVR 和显卡设备
   detach(): void;                  // 即将断开：释放本次连接中创建的资源
-  tick(): void;                    // 每帧一次
+  gesture(event: GestureEvent): void;   // 手势事件；断开时若取景框仍在显示，追加一个 hide 事件
+  tick(): void;                    // 每帧一次，在这一帧的手势事件之后
 }
+
+interface Actions { set: Handle; frame: Handle; squeeze: Handle; shoot: Handle; sources: readonly [Handle, Handle] }
 
 export class Session {
   private readonly deps: SessionDeps;
   private readonly backend: SnapBackend;
   private vr: SnapVr | null = null;
   private gpu: SnapGpu | null = null;
+  private actions: Actions | null = null;
   private attached = false;            // attach 调过、detach 还没调
   private loop: NodeJS.Timeout | undefined;
   private probeTimer: NodeJS.Timeout | undefined;
+  private last = 0;                    // 上一帧的时间(ms)
+  private state: GestureState = REST;  // 手势的状态
   private head: Mat34 | null = null;   // 这一帧头显的姿态；无效时为 null
   private failure = '';                // 最近一次连接失败的错误文字，同一个错误只记一次日志
 
@@ -88,10 +109,19 @@ export class Session {
     const { vr } = link;
     this.vr = vr;
     this.gpu = link.gpu;
+    this.actions = {
+      set: vr.handle('set', ACTION_SET),
+      frame: vr.handle('action', ACTION_FRAME),
+      squeeze: vr.handle('action', ACTION_SQUEEZE),
+      shoot: vr.handle('action', ACTION_SHOOT),
+      sources: [vr.handle('source', SOURCES[0]), vr.handle('source', SOURCES[1])],
+    };
     const hz = Math.min(TICK_HZ_MAX, Math.max(TICK_HZ_MIN, vr.refreshRate()));
     this.attached = true;
     this.deps.attach(link);
+    this.state = REST;
     this.head = null;
+    this.last = performance.now();
     this.loop = setInterval(() => this.tick(), Math.floor(1000 / hz));
     log('steamvr connected');
     this.deps.changed();
@@ -104,15 +134,22 @@ export class Session {
     this.vr = null;
     this.gpu = null;
     if (!vr) return false;
+    const framing = this.state.phase === 'framing';
+    this.state = REST;
     this.head = null;
     if (this.attached) {
       this.attached = false;
       try {
+        if (framing) this.deps.gesture({ kind: 'hide' });
         this.deps.detach();
       } catch (e) {
         this.deps.log(`vr: ${errorText(e)}`, 'error');
       }
     }
+    if (this.actions) {
+      try { vr.activate(this.actions.set, 0); } catch { /* 已断开 */ }
+    }
+    this.actions = null;
     try { gpu?.dispose(); } catch { /* 设备已丢失 */ }
     try { vr.shutdown(); } catch { /* SteamVR 已经退出 */ }
     return true;
@@ -127,16 +164,47 @@ export class Session {
   // ---------- 每个显示帧 ----------
 
   private tick(): void {
-    const { vr } = this;
-    if (!vr) return;
+    const { vr, actions } = this;
+    if (!vr || !actions) return;
+    const now = performance.now();
+    const dtMs = Math.min(now - this.last, TICK_MAX_MS);
+    this.last = now;
     try {
       if (vr.events().includes(EVENT_QUIT)) return this.disconnect();
-      const head = vr.poses()(HMD_DEVICE);
+      const pose = vr.poses();
+      const head = pose(HMD_DEVICE);
       this.head = head.valid ? head.mat : null;
+      const hand = (role: number): Mat34 | null => {
+        const device = vr.roleIndex(role);
+        const p = device >= 1 && device < MAX_DEVICES ? pose(device) : null;
+        return p?.valid ? p.mat : null;
+      };
+      const rect = frameRect(this.head, hand(ROLES[0]), hand(ROLES[1]));
+      vr.activate(actions.set, this.deps.blockInput() && blocks(this.state) ? PRIORITY_BLOCK : 0);
+      const [left, right] = actions.sources;
+      const triggers = [vr.button(actions.shoot, left), vr.button(actions.shoot, right)] as const;
+      const { state, event } = stepGesture(this.state, {
+        grips: [this.grip(vr, actions, left), this.grip(vr, actions, right)],
+        triggers: [triggers[0].down, triggers[1].down],
+        shoot: triggers.some(b => b.changed && b.down),
+        rect,
+        dtMs,
+      }, this.deps.framing());
+      this.state = state;
+      if (event) this.deps.gesture(event);
       this.deps.tick();
     } catch (e) {
       this.deps.log(`vr: ${errorText(e)}`, 'error');
       this.disconnect();
     }
+  }
+
+  // 一只手的握把这一帧的读数。默认绑定里取景键和力度都来自握把，这时只看力度；取景键绑定到其他按键时，以该按键按下为准
+  private grip(vr: SnapVr, { frame, squeeze }: Actions, source: Handle): Grip {
+    const force = vr.axis(squeeze, source);
+    const { down } = vr.button(frame, source);
+    if (force === null || !down) return { force, key: down };
+    const from = vr.origin('digital', frame, source);
+    return { force, key: from !== null && from !== vr.origin('analog', squeeze, source) };
   }
 }

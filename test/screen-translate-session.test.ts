@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { FakeLost, FakeSnapGpu, testImage } from '../components/screen-translate/src/fake.ts';
 import { cropBox, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
-import { PROBE_MS } from '../components/screen-translate/src/session.ts';
+import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, PROBE_MS } from '../components/screen-translate/src/session.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
-import { APP, at, connected, HEAD, near, PROBE, SnapRig } from './screen-translate-helpers.ts';
+import { APP, at, BLOCK, connected, DEVICE, HEAD, LEFT, near, PROBE, RIGHT, ROLE, SnapRig, SOURCE } from './screen-translate-helpers.ts';
 
 // ---------- 探测和连接 ----------
 
@@ -29,11 +29,17 @@ test('SteamVR 未运行时不建立连接，每 5 秒探测一次；运行后建
   rig.session.stop();
 });
 
-test('连接：给出应用清单、应用键、动作清单；连接建立后提供本次连接', t => {
+test('连接：给出应用清单、应用键、动作清单；取句柄的次序和参数；连接建立后提供本次连接', t => {
   const rig = connected(t);
   const [options] = rig.backend.options;
   assert.deepEqual([options?.appManifest, options?.appKey, options?.actionManifest], ['vr/manifest.vrmanifest', APP, 'vr/actions.json']);
-  assert.deepEqual(rig.backend.calls.map(c => c.name), ['refreshRate']);
+  assert.deepEqual(rig.backend.calls.map(c => c.name), [
+    'handle', 'handle', 'handle', 'handle', 'handle', 'handle',
+    'refreshRate',
+  ]);
+  assert.deepEqual(rig.vr.args('handle'), [
+    ['set', ACTION_SET], ['action', ACTION_FRAME], ['action', ACTION_SQUEEZE], ['action', ACTION_SHOOT], ['source', SOURCE.left], ['source', SOURCE.right],
+  ]);
   assert.deepEqual([rig.trail, rig.attached.length, rig.attached[0]?.vr === rig.vr, rig.attached[0]?.gpu === rig.gpu], [['attach'], 1, true, true]);
   assert.deepEqual([rig.logs, rig.changed], [['steamvr connected'], 1]);
   rig.session.stop();
@@ -55,6 +61,236 @@ test('连接出错：同一错误仅记录一次，错误变化时再次记录�
   rig.session.stop();
 });
 
+test('连接过程中出错(无法获取句柄)：释放本次连接，不对外提供', t => {
+  const rig = new SnapRig(t);
+  rig.backend.prepare = vr => { vr.fail('handle', '获取 /actions/capture 句柄失败 1'); };
+  rig.session.start();
+  const [link] = rig.backend.links;
+  assert.deepEqual([rig.session.connected, rig.logs, rig.trail, rig.changed], [false, ['error: vr: 获取 /actions/capture 句柄失败 1'], [], 0]);
+  assert.deepEqual([link?.vr.closed, link?.gpu.disposed], [true, true]);
+  // 动作集的句柄没取到：不更新动作集
+  assert.deepEqual(link?.vr.args('activate'), []);
+  rig.session.stop();
+});
+
+// ---------- 每帧 ----------
+
+test('每帧：取事件、姿态、两只手的设备，更新动作集，读两只手的扳机、握把的力度和握把键；每帧通知一次', t => {
+  const rig = connected(t);
+  const before = rig.backend.calls.length;
+  rig.step();
+  assert.deepEqual(rig.backend.calls.slice(before).map(c => c.name), [
+    'events', 'poses', 'roleIndex', 'roleIndex', 'activate', 'button', 'button', 'axis', 'button', 'axis', 'button',
+  ]);
+  const id = (kind: 'action' | 'source', name: string): unknown => rig.vr.args('handle').findIndex(a => a[0] === kind && a[1] === name) + 1;
+  assert.deepEqual(rig.vr.args('button'), [
+    [id('action', ACTION_SHOOT), id('source', SOURCE.left)], [id('action', ACTION_SHOOT), id('source', SOURCE.right)],
+    [id('action', ACTION_FRAME), id('source', SOURCE.left)], [id('action', ACTION_FRAME), id('source', SOURCE.right)],
+  ]);
+  assert.deepEqual(rig.vr.args('axis'), [[id('action', ACTION_SQUEEZE), id('source', SOURCE.left)], [id('action', ACTION_SQUEEZE), id('source', SOURCE.right)]]);
+  rig.step(4);
+  assert.deepEqual([rig.ticks, rig.events], [5, []]);
+  rig.session.stop();
+});
+
+test('握把的力度：双手均达到设定力度后开始计时，未达到时按下握把键也不计入；松开持续 120 毫秒后取消', t => {
+  const rig = connected(t);
+  rig.framing = { ...rig.framing, gripForce: 0.75 };
+  rig.grip('left', true);
+  rig.grip('right', true);
+  rig.squeeze('left', 1);
+  rig.squeeze('right', 0.7);
+  rig.step(40);
+  assert.equal(rig.events.length, 0);
+  // 力度达到即视为按住，不考虑握把键
+  rig.grip('left', false);
+  rig.grip('right', false);
+  rig.squeeze('right', 0.75);
+  rig.step(25);
+  assert.equal(rig.events.length, 0);
+  rig.step();
+  assert.deepEqual(rig.events.map(e => e.kind), ['show']);
+  // 按住后力度略有下降仍视为按住
+  rig.squeeze('left', 0.7);
+  rig.step();
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move']);
+  rig.squeeze('left', 0.6);
+  rig.step(11);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move']);
+  rig.step();
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move', 'hide']);
+  rig.session.stop();
+});
+
+test('握把的力度：截图后力度降至设定值以下但未完全松开时继续屏蔽按键；完全松开后解除屏蔽', t => {
+  const rig = connected(t);
+  const priority = (): unknown => rig.vr.args('activate').at(-1)?.[1];
+  for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.8);
+  rig.step(26);
+  rig.trigger('right', true);
+  rig.step();
+  assert.equal(rig.events.at(-1)?.kind, 'capture');
+  rig.trigger('right', false);
+  for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.3);
+  rig.step(3);
+  assert.equal(priority(), BLOCK);
+  for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.004);
+  rig.step(2);
+  assert.equal(priority(), 0);
+  rig.session.stop();
+});
+
+test('取景键绑定到其他按键、力度仍绑定在握把上：按下取景键即视为按住，不考虑力度；未按取景键时仍按力度判断', t => {
+  const rig = connected(t);
+  const A_BUTTON = 901;
+  for (const side of ['left', 'right'] as const) {
+    rig.bindFrame(side, A_BUTTON);
+    rig.squeeze(side, 0);
+    rig.grip(side, true);
+  }
+  rig.step(26);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show']);
+  // 松开取景键就取消
+  for (const side of ['left', 'right'] as const) rig.grip(side, false);
+  rig.step(12);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'hide']);
+  rig.step(2);
+  for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.6);
+  rig.step(26);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'hide', 'show']);
+  rig.session.stop();
+});
+
+test('无法确定取景键来自哪个按键时，提供力度的手柄仅按力度判断', t => {
+  const rig = connected(t);
+  for (const side of ['left', 'right'] as const) {
+    rig.bindFrame(side, null);
+    rig.squeeze(side, 0.3);
+    rig.grip(side, true);
+  }
+  rig.step(40);
+  assert.equal(rig.events.length, 0);
+  rig.session.stop();
+});
+
+test('握把的力度：一侧手柄提供力度、另一侧不提供时分别判断；不提供力度时设定的力度不起作用', t => {
+  const rig = connected(t);
+  rig.framing = { ...rig.framing, gripForce: 1 };
+  rig.grip('left', true);
+  rig.grip('right', true);
+  rig.squeeze('right', 0.9);
+  rig.step(40);
+  assert.equal(rig.events.length, 0);
+  rig.squeeze('right', null);
+  rig.step(26);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show']);
+  rig.session.stop();
+});
+
+test('显示取景框所需的按住时长遵循设置', t => {
+  const rig = connected(t);
+  rig.framing = { ...rig.framing, holdMs: 600 };
+  rig.grip('left', true);
+  rig.grip('right', true);
+  rig.step(60);
+  assert.equal(rig.events.length, 0);
+  rig.step();
+  assert.deepEqual(rig.events.map(e => e.kind), ['show']);
+  rig.session.stop();
+});
+
+test('屏蔽按键：启用时，取景框显示期间及按键未完全松开的帧使用最高优先级，其他帧为 0', t => {
+  const rig = connected(t);
+  const priority = (): unknown => rig.vr.args('activate').at(-1)?.[1];
+  rig.grip('left', true);
+  rig.grip('right', true);
+  // 握把生效的帧开始计时，250 毫秒后显示取景框；显示取景框的帧仍依据上一帧的状态确定优先级
+  rig.step(26);
+  assert.deepEqual([rig.events.map(e => e.kind), priority()], [['show'], 0]);
+  rig.step();
+  assert.deepEqual([rig.events.at(-1)?.kind, priority()], ['move', BLOCK]);
+  // 截图后握把仍按住：继续屏蔽
+  rig.trigger('right', true);
+  rig.step();
+  assert.deepEqual([rig.events.at(-1)?.kind, priority()], ['capture', BLOCK]);
+  rig.step(3);
+  assert.equal(priority(), BLOCK);
+  rig.grip('left', false);
+  rig.grip('right', false);
+  rig.trigger('right', false);
+  rig.step();
+  assert.equal(priority(), BLOCK);
+  rig.step();
+  assert.equal(priority(), 0);
+  assert.deepEqual(rig.events.map(e => e.kind).filter(k => k !== 'move'), ['show', 'capture']);
+  rig.session.stop();
+});
+
+test('屏蔽按键：关闭时优先级始终为 0，手势正常识别', t => {
+  const rig = connected(t);
+  rig.blockInput = false;
+  rig.frame();
+  rig.step(3);
+  rig.trigger('left', true);
+  rig.step(2);
+  assert.deepEqual([...new Set(rig.vr.args('activate').map(a => a[1]))], [0]);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move', 'move', 'move', 'capture']);
+  rig.session.stop();
+});
+
+test('取景矩形不成立(一只手没有姿态、手不在面前)时握把按多久都不出框', t => {
+  const rig = connected(t);
+  rig.vr.setPose(DEVICE.left, null);
+  rig.grip('left', true);
+  rig.grip('right', true);
+  rig.step(40);
+  rig.vr.setPose(DEVICE.left, at(-0.15, 1.5, 0.4));
+  rig.vr.setPose(DEVICE.right, at(0.15, 1.7, 0.4));
+  rig.step(40);
+  rig.vr.setRole(ROLE.left, null);
+  rig.vr.setPose(DEVICE.left, LEFT);
+  rig.vr.setPose(DEVICE.right, RIGHT);
+  rig.step(40);
+  assert.equal(rig.events.length, 0);
+  rig.vr.setRole(ROLE.left, DEVICE.left);
+  rig.step(26);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show']);
+  rig.session.stop();
+});
+
+test('耗时过长的一帧在手势计时中最多计 50 毫秒：单帧 300 毫秒不会直接显示取景框', t => {
+  const rig = connected(t);
+  rig.grip('left', true);
+  rig.grip('right', true);
+  rig.step();
+  rig.wait(300);
+  assert.equal(rig.events.length, 0);
+  // 已经算了 50 毫秒，再按 200 毫秒出框
+  rig.step(19);
+  assert.equal(rig.events.length, 0);
+  rig.step();
+  assert.deepEqual(rig.events.map(e => e.kind), ['show']);
+  rig.session.stop();
+});
+
+test('卡住的一帧在手势计时里最多算 50 毫秒：取景中一帧 130 毫秒、这一帧取景矩形不成立不取消', t => {
+  const rig = connected(t);
+  rig.frame();
+  rig.vr.setPose(DEVICE.left, null);
+  rig.wait(130);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show']);
+  rig.vr.setPose(DEVICE.left, LEFT);
+  rig.step();
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move']);
+  // 一直不成立：照常计满 120 毫秒取消
+  rig.vr.setPose(DEVICE.left, null);
+  rig.step(11);
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move']);
+  rig.step();
+  assert.deepEqual(rig.events.map(e => e.kind), ['show', 'move', 'hide']);
+  rig.session.stop();
+});
+
 // ---------- 断开 ----------
 
 test('SteamVR 退出：断开并释放设备，之后按探测间隔重新连接', t => {
@@ -64,9 +300,9 @@ test('SteamVR 退出：断开并释放设备，之后按探测间隔重新连接
   vr.emit(EVENT_QUIT);
   rig.step();
   assert.deepEqual([rig.session.connected, rig.logs, rig.changed, rig.trail], [false, ['steamvr connected', 'steamvr disconnected'], 2, ['attach', 'detach']]);
-  assert.deepEqual([vr.closed, gpu.disposed], [true, true]);
-  // 断开时的次序：外部释放其占用的资源(设备仍有效) → 释放设备 → 结束连接
-  assert.deepEqual(rig.backend.calls.slice(-2).map(c => c.name), ['dispose', 'shutdown']);
+  assert.deepEqual([vr.closed, gpu.disposed, vr.priority], [true, true, 0]);
+  // 断开时的次序：外部释放其占用的资源(设备仍有效) → 动作集优先级置为 0 → 释放设备 → 结束连接
+  assert.deepEqual(rig.backend.calls.slice(-3).map(c => c.name), ['activate', 'dispose', 'shutdown']);
   const ticks = rig.ticks;
   rig.step(5);
   assert.equal(rig.ticks, ticks);
@@ -75,8 +311,8 @@ test('SteamVR 退出：断开并释放设备，之后按探测间隔重新连接
   rig.session.stop();
 });
 
-test('取事件、取姿态出错都记一行并断开', t => {
-  for (const name of ['events', 'poses'] as const) {
+test('取事件、取姿态、更新动作集、读按键、读力度出错都记一行并断开', t => {
+  for (const name of ['events', 'poses', 'activate', 'button', 'axis'] as const) {
     const rig = connected(t);
     const { vr } = rig;
     vr.fail(name, `${name} 坏了`);
@@ -94,6 +330,23 @@ test('每帧通知中抛出的错误(显卡设备丢失)同样导致断开', t =
   rig.onTick = () => { throw new FakeLost('显卡设备丢了'); };
   rig.step();
   assert.deepEqual([rig.session.connected, rig.logs], [false, ['steamvr connected', 'error: vr: 显卡设备丢了', 'steamvr disconnected']]);
+  rig.session.stop();
+});
+
+test('取景框显示期间断开：外部释放资源之前发出 hide', t => {
+  const rig = connected(t);
+  rig.frame();
+  rig.vr.emit(EVENT_QUIT);
+  rig.step();
+  assert.deepEqual(rig.trail, ['attach', 'show', 'hide', 'detach']);
+  // 重新连接后手势重新计时：握把仍按住时也需重新按满设定时长
+  rig.wait(PROBE);
+  rig.grip('left', true);
+  rig.grip('right', true);
+  rig.step(25);
+  assert.deepEqual(rig.trail, ['attach', 'show', 'hide', 'detach', 'attach']);
+  rig.step();
+  assert.equal(rig.trail.at(-1), 'show');
   rig.session.stop();
 });
 
