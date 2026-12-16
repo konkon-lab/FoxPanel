@@ -18,7 +18,7 @@ import { ACTION_FRAME, ACTION_SHOOT } from '../components/screen-translate/src/s
 import { ALIGNS, COLOR_MODES, COLORS, PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
 import { READ_MS, SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
-import { defaultConfig, parseManifest } from '../src/shared/manifest.ts';
+import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
 import { APP, DEVICE, FakeFeed, fakeClock, HEAD, LEFT, RIGHT, ROLE, settle, SOURCE, TICK } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
@@ -37,6 +37,23 @@ async function until(what: string, ok: () => boolean): Promise<void> {
 }
 
 // ---------- 清单 ----------
+
+test('清单：合格；装上时关着、自己一个进程、带面板(附着在左手、抬手才显示)；会用 translator 和 panels，不提供、不必需别的服务', () => {
+  const r = parseManifest(RAW);
+  if (!r.ok) assert.fail(r.errors.join('；'));
+  const m = r.manifest;
+  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.0.0', false, 'main.js', 'own', 'window.js']);
+  assert.deepEqual([m.uses, m.provides, m.requires], [['translator', 'panels'], undefined, undefined]);
+  assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
+  assert.deepEqual(m.sections.map(s => [s.title === undefined ? undefined : textOf(s.title, 'zh-Hans'), s.keys]), [
+    [undefined, ['target', 'eye', 'merge', 'reader', 'blockInput', 'threads']],
+    ['译文显示', ['pin', 'backdrop', 'align', 'textColor', 'textColorValue', 'backColor', 'backColorValue', 'triggerToggle']],
+    ['取景', ['markColor', 'markOpacity', 'gripForce', 'holdMs']],
+    ['识别', ['contrast', 'sharpen', 'denoise', 'gpu', 'mergeLineGap', 'mergeSameRow', 'mergeTilt', 'mergeVerticalRatio']],
+  ]);
+  const pkg = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')) as Record<string, unknown>;
+  assert.deepEqual([pkg['name'], pkg['dependencies']], ['@konkon-lab/foxpanel-component-screen-translate', undefined]);
+});
 
 test('清单：名字、说明、各设置项和各选项的文案五种语言都写了', () => {
   let texts = 0;

@@ -1,15 +1,26 @@
-// 截图翻译的结果面板：连接总线接收状态、发送操作，依据状态显示。
+// 截图翻译的主窗口部分和结果面板：连接总线接收状态、发送操作；文案中引用的名称与其自身写法一致；面板依据状态显示。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { nextTick, reactive } from 'vue';
-import type { Locale, PageContext, PanelsState, Text } from '@konkon-lab/foxpanel-sdk';
-import { GET, OP, STATE } from '../components/screen-translate/src/channels.ts';
+import './window-a-stub.ts';
+import type { BusService, Locale, PageContext, PanelsState, Text } from '@konkon-lab/foxpanel-sdk';
+import { GET, MODELS, OP, PROMPT, STATE } from '../components/screen-translate/src/channels.ts';
 import { PACKS } from '../components/screen-translate/src/ocr-models.ts';
 import panel from '../components/screen-translate/src/panel.ts';
 import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
 import { IDLE_SHOT, type Item, type Shared, type ShotState } from '../components/screen-translate/src/state.ts';
-import { textOf } from '../src/shared/manifest.ts';
+import { parseManifest, textOf } from '../src/shared/manifest.ts';
+import { LOCALES } from '../src/shared/types.ts';
 import { APP } from './screen-translate-helpers.ts';
+
+const { default: own } = await import('../components/screen-translate/src/locales.ts');
+const { messages: modelFiles } = await import('../components/_shared/window/model-files.ts');
+const view = await import('../components/screen-translate/src/view.ts');
+
+const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
+const MANIFEST = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
 
 const STATE_OK: Shared = {
   connected: true, shot: IDLE_SHOT, reader: 'standard',
@@ -17,6 +28,53 @@ const STATE_OK: Shared = {
   downloading: null, downloadFault: null, engineFault: null, prompt: DEFAULT_PROMPT, promptIsDefault: true,
   translator: { id: null, name: null, prompt: null },
 };
+
+test('主窗口部分：连接总线时请求当前状态，收到的状态校验通过后才采用；操作发送给主进程部分', () => {
+  const sent: [string, unknown][] = [];
+  let listener: (data: unknown) => void = () => assert.fail('没听状态');
+  view.send(MODELS, 'early');   // 尚未连接时不发送
+  view.connect({
+    on: (channel: string, fn: (data: unknown) => void) => {
+      assert.equal(channel, STATE);
+      listener = fn;
+      return () => undefined;
+    },
+    send: (channel: string, data?: unknown) => { sent.push([channel, data]); },
+  } as unknown as BusService);
+  assert.deepEqual([view.SELF, sent, view.local.value], [APP, [[GET, undefined]], null]);
+  listener(STATE_OK);
+  listener({ ...STATE_OK, reader: 'latin' });
+  listener({ packs: 'x' });
+  assert.deepEqual(view.local.value, STATE_OK);
+  listener({ ...STATE_OK, translator: { id: 'x.mt', name: { en: 'X' }, prompt: false } });
+  assert.deepEqual(view.local.value?.translator, { id: 'x.mt', name: { en: 'X' }, prompt: false });
+  view.send(PROMPT, { text: 'be brief' });
+  view.send(MODELS, { action: 'download', pack: 'korean' });
+  assert.deepEqual(sent.slice(1), [[PROMPT, { text: 'be brief' }], [MODELS, { action: 'download', pack: 'korean' }]]);
+});
+
+test('文案：各组模型的名字和清单里 reader 的选项名一样；reader 的说明里「模型文件」一节的名字和那一节的标题一样', () => {
+  if (!MANIFEST.ok) assert.fail(MANIFEST.errors.join('；'));
+  const reader = MANIFEST.manifest.settings.find(d => d.key === 'reader');
+  assert.ok(reader?.type === 'select');
+  const hint = reader.description;
+  assert.ok(typeof hint === 'object');
+  for (const lang of LOCALES) {
+    for (const pack of PACKS) {
+      const name: Text | undefined = reader.options.find(o => o.value === pack)?.label;
+      assert.equal(own[lang][`st.${pack}`], typeof name === 'object' ? name[lang] : name, `${lang} ${pack}`);
+    }
+    assert.ok((hint[lang] ?? '').includes(modelFiles[lang]['mf.title']), `${lang} ${hint[lang]}`);
+  }
+});
+
+test('文案：没选翻译服务、翻译服务没运行的提示里带着占位，五种语言的键一样', () => {
+  for (const lang of LOCALES) {
+    assert.deepEqual(Object.keys(own[lang]), Object.keys(own['zh-Hans']), lang);
+    for (const key of ['st.translator', 'st.notRunning'] as const) assert.ok(own[lang][key].includes('{name}'), `${lang} ${key}`);
+    assert.ok(own[lang]['st.engineFault'].includes('{text}'), lang);
+  }
+});
 
 // ---------- 结果面板 ----------
 
