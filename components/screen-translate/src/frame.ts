@@ -1,4 +1,4 @@
-// 取景框的几何(均为纯函数)：由两只手柄确定的取景矩形、矩形与单眼图像之间的换算、译文平面、四个角标的姿态、译文页的尺寸。
+// 取景框的几何(均为纯函数)：由两只手柄确定的取景矩形、矩形与单眼图像之间的换算、两只眼图像之间的对应范围、译文平面、四个角标的姿态、译文页的尺寸。
 // 坐标都在站立空间里：Y 朝上，单位米；眼睛坐标系 X 朝右、Y 朝上、朝 -Z 看。眼睛图像的像素从左上角起，x 朝右、y 朝下。
 
 import type { Box } from '../../_shared/d3d/device.ts';
@@ -15,6 +15,8 @@ export const PAGE_SHORT_MIN = 160;    // 译文页短边的下限(CSS 像素)
 export const PAD_PX = 8;              // 裁剪区域比矩形在图像里的范围多出的边(像素)
 export const MIN_CROP = 32;           // 裁剪区域每边的最小长度(像素)
 export const MARK_METERS = 0.03;      // 一个角标的边长(米)
+export const NEAREST = 0.25;          // 计算文字距离时的最近距离(米)
+const INFINITE_METERS = 1e5;          // 视为无穷远的距离(米)
 const NEAR_METERS = 0.01;             // 与眼睛所在平面距离小于此值的点不投影到图像上(米)
 
 // 取景矩形：center 是中心，right、up、normal 是单位向量(normal 朝着头显)，width、height 是边长(米)
@@ -99,22 +101,29 @@ export function toPixel(v: EyeView, p: Vec3): { x: number; y: number } | null {
   return { x: e[0] / depth * kx + ox, y: -e[1] / depth * ky + oy };
 }
 
-// 取景矩形在眼睛图像里占的区域(像素，整数)：四个角的范围向外多留 PAD_PX、夹进图像。
-// 任一角位于眼睛后方或裁剪后某边小于 MIN_CROP 时为 null
+// 取景矩形在眼睛图像中所占的区域(像素，整数)，即四个角的外接区域(见 boxAround)
 export function cropBox(v: EyeView, r: Rect): Box | null {
-  const corners = [rectPoint(r, 0, 0), rectPoint(r, 1, 0), rectPoint(r, 0, 1), rectPoint(r, 1, 1)].map(p => toPixel(v, p));
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const c of corners) {
-    if (!c) return null;
-    xs.push(c.x);
-    ys.push(c.y);
-  }
+  return boxAround(v, [rectPoint(r, 0, 0), rectPoint(r, 1, 0), rectPoint(r, 0, 1), rectPoint(r, 1, 1)]);
+}
+
+// 站立空间中的各点在眼睛图像中的外接矩形，向外扩展 PAD_PX 并限制在图像范围内。任一点无法投影、裁剪后某边小于 MIN_CROP 时为 null
+function boxAround(v: EyeView, points: readonly Vec3[]): Box | null {
+  const pixels = points.flatMap(p => toPixel(v, p) ?? []);
+  if (pixels.length < points.length) return null;
+  const xs = pixels.map(p => p.x);
+  const ys = pixels.map(p => p.y);
   const left = Math.max(0, Math.floor(Math.min(...xs) - PAD_PX));
   const top = Math.max(0, Math.floor(Math.min(...ys) - PAD_PX));
   const right = Math.min(v.width, Math.ceil(Math.max(...xs) + PAD_PX));
   const bottom = Math.min(v.height, Math.ceil(Math.max(...ys) + PAD_PX));
   return right - left >= MIN_CROP && bottom - top >= MIN_CROP ? { left, top, right, bottom } : null;
+}
+
+// 眼睛 v 的图像中 box 区域的内容在另一只眼 other 的图像中可能出现的范围：各角的视线上 NEAREST 处和无穷远处的点投影到 other 的图像，
+// 取其外接区域(见 boxAround)
+export function pairBox(v: EyeView, other: EyeView, box: Box): Box | null {
+  const rays = [box.left, box.right].flatMap(x => [box.top, box.bottom].map(y => applyDir(v.pose, sightOf(v, x, y))));
+  return boxAround(other, [NEAREST, INFINITE_METERS].flatMap(far => rays.map(ray => add(position(v.pose), scale(ray, far)))));
 }
 
 // 眼睛图像的像素 (x, y) 看到的是取景矩形所在平面上的哪一点：u 从左到右、v 从上到下，矩形里是 0–1；

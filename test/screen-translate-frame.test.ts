@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cornerPoses, cropBox, frameRect, inView, MARK_METERS, PAGE_LONG, PAGE_SHORT_MIN, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
+  cornerPoses, cropBox, frameRect, inView, MARK_METERS, NEAREST, PAGE_LONG, PAGE_SHORT_MIN, pairBox, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
   type EyeView, type Rect,
 } from '../components/screen-translate/src/frame.ts';
 import { applyPoint, axis, cross, distance, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
@@ -146,6 +146,18 @@ test('裁剪区域：有角在眼睛后面、夹完不到 32 像素时没有', (
   // 只有一条 31 像素宽的边在图像里：31 + 8 像素的边不够 32 的是夹掉以后的宽
   const sliver: Rect = { ...FACING, width: 0.02, height: 0.02, center: [0.405, 0, -0.5] };
   assert.equal(cropBox(VIEW, sliver), null);
+});
+
+test('另一只眼图像中的对应区域：包含同一视线上 0.25 米至无穷远各处的点；不在图像内时没有', () => {
+  const other: EyeView = { ...VIEW, pose: at(0.063, 0, 0) };
+  const box = { left: 900, top: 400, right: 1100, bottom: 500 };
+  const area = pairBox(VIEW, other, box) ?? assert.fail('没有区域');
+  for (const meters of [NEAREST, 1, 10, 1000]) {
+    // 像素 (1000, 450) 处视线的正切为 (−0.2, −0.2)
+    const p = toPixel(other, [-0.2 * meters, 0.2 * meters, -meters]) ?? assert.fail('不在图像里');
+    assert.ok(p.x >= area.left && p.x <= area.right && p.y >= area.top && p.y <= area.bottom, `${meters} 米`);
+  }
+  assert.equal(pairBox(VIEW, { ...VIEW, pose: yawed(180, [0, 0, 0]) }, box), null);
 });
 
 test('像素到矩形是点到像素的逆：矩形上的点投到图像再换回来差不到 1e-6，四个角是 (0,0)(1,0)(0,1)(1,1)', () => {
