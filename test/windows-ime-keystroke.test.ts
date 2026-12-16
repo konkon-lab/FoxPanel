@@ -39,12 +39,12 @@ class Port implements KeyPort {
 
 const input = (key: number, up: boolean): KeyEvent => ({ at: 'input', up, key });
 const window = (key: number, up: boolean, serial: number): KeyEvent => ({ at: 'window', up, key, serial });
-// 输入法吃了：TSF 看到按下和抬起，窗口只收到抬起
+// 按键由输入法处理：TSF 收到按下和抬起，窗口仅收到抬起
 const eaten = (key: number, serial: number): KeyEvent[] => [input(key, false), input(key, true), window(key, true, serial)];
-// 输入法没吃：按下和抬起都到了窗口
+// 按键未经输入法处理：按下和抬起均到达窗口
 const passed = (key: number, serial: number): KeyEvent[] => [input(key, false), window(key, false, serial), input(key, true), window(key, true, serial)];
 
-test('按键：输入法吃了为真，键盘消息到了窗口为假；每个键一个新的序号', () => {
+test('按键：按键由输入法处理时为真，键盘消息到了窗口为假；每个键一个新的序号', () => {
   const ate = new Port(eaten);
   assert.equal(strike(ate, N), true);
   assert.equal(strike(ate, N), true);
@@ -64,19 +64,19 @@ test('按键：别的键、别的序号的键盘消息不算数', () => {
   assert.equal(strike(port, N), true);
 });
 
-test('按键：TSF 没看到按下就抬起了(按下被别处拿走)时抛出，不算吃了', () => {
+test('按键：TSF 未收到按下即收到抬起(按下被其他程序截获)时抛出，不视为已处理', () => {
   const port = new Port((key, serial) => [input(key, true), window(key, true, serial)]);
   assert.throws(() => strike(port, N), /没有到输入法/);
 });
 
-test('按键：窗口不在前台、系统没收下时抛出；不在前台时不发键', () => {
+test('按键：窗口不在前台、系统未接受按键时抛出；不在前台时不发键', () => {
   const away = new Port(eaten);
   away.isFocused = false;
   assert.throws(() => strike(away, N), /不在 Windows 前台/);
   assert.deepEqual(away.sent, []);
   const refused = new Port(eaten);
   refused.accepted = 0;
-  assert.throws(() => strike(refused, N), /没有收下/);
+  assert.throws(() => strike(refused, N), /未接受/);
 });
 
 test('按键：修饰键按着时等它松开，一直按着就抛出、不发键', () => {
@@ -87,11 +87,11 @@ test('按键：修饰键按着时等它松开，一直按着就抛出、不发�
   const stuck = new Port(eaten);
   stuck.heldFor = 5000;
   stuck.step = 10;
-  assert.throws(() => strike(stuck, N), /按着/);
+  assert.throws(() => strike(stuck, N), /处于按下状态/);
   assert.deepEqual(stuck.sent, []);
 });
 
-test('按键：一直等不到时抛出；TSF 报了抬起、抬起的键盘消息没到窗口也算没走完', () => {
+test('按键：超时未收到时抛出；TSF 报告抬起但窗口未收到抬起消息也视为未完成', () => {
   const port = new Port(() => []);
   port.step = 50;
   assert.throws(() => strike(port, N), /没有回到输入窗口/);

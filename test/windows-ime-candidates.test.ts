@@ -43,7 +43,7 @@ class Input {
   }
 }
 
-test('候选并成一批：再读时还是同一批、不按键，输入法停在起始页；点后面页的候选时翻到那一页按页内的选词键', () => {
+test('候选并成一批：再读时还是同一批、不按键，输入法停在起始页；选择后续页的候选时翻到对应页并按页内选词键', () => {
   const input = new Input();
   const pages = new CandidatePages(paging);
   const first = pages.read(input);
@@ -135,7 +135,7 @@ test('续取时输入法上屏了：这一批作废，回空的一段，上屏�
   assert.equal(pages.read(input).commit, '');
 });
 
-test('续取：按要的个数读输入法后面的页，下一次从上一段最后一个候选后面接着', () => {
+test('续取：按要的个数读输入法后面的页，下一次从上一段最后一个候选之后继续读取', () => {
   const input = new Input();
   input.words = Array.from({ length: 80 }, (_, p) => Array.from({ length: 5 }, (_, i) => String(p * 5 + i)));
   const pages = new CandidatePages(paging);
@@ -151,7 +151,7 @@ test('续取：按要的个数读输入法后面的页，下一次从上一段�
   assert.deepEqual(rest.items.map(c => c.text), ['86', '87']);
 });
 
-test('续取候选的参数：个数可以不写，超过上限的按上限；位置或个数不对的不收', () => {
+test('续取候选的参数：个数可以不写，超过上限的按上限；位置或个数无效时拒绝', () => {
   assert.deepEqual(candidateRange(42), { after: 42, limit: 200 });
   assert.deepEqual(candidateRange(42, 800), { after: 42, limit: 200 });
   assert.deepEqual(candidateRange(0, 4), { after: 0, limit: 4 });
@@ -189,7 +189,7 @@ test('系统里的输入法列给键盘：名单里的用名单的 id 和键位�
   ]);
   const [sogou, pinyin, japanese] = methods;
   assert.ok(sogou && pinyin && japanese);
-  // 名单里没写的键位用通用的；档案原样带着(大小写不同也对得上名单)
+  // 名单里没写的键位用通用的；档案原样保留(大小写不同也能匹配名单)
   assert.deepEqual([sogou.selectKeys, sogou.pageKeys, pinyin.selectKeys, japanese.selectKeys, japanese.pageKeys],
     [GENERIC.selectKeys, GENERIC.pageKeys, GENERIC.selectKeys, GENERIC.selectKeys, GENERIC.pageKeys]);
   assert.equal(sogou.profile, SOGOU.profile);
@@ -200,7 +200,7 @@ test('系统里的输入法列给键盘：名单里的用名单的 id 和键位�
   assert.notEqual(resolveMethods([MS_KO], true)[0]?.id, japanese.id);
 });
 
-test('系统里的输入法列给键盘：设置关掉时只留名单里的；重名的带上区域名，文字语言按区域名定；重复的、没有名字的不要', () => {
+test('系统里的输入法列给键盘：设置关掉时只留名单里的；重名的附加区域名，文字语言按区域名定；重复的、无名称的不列出', () => {
   assert.deepEqual(resolveMethods([MS_PINYIN, SOGOU, MS_JA], false).map(m => m.id), ['mspinyin', 'sogou']);
   assert.deepEqual(resolveMethods([MS_KO, MS_JA], false), []);
   assert.deepEqual(resolveMethods([MS_JA, SOGOU, MS_KO], true).map(m => [m.name, m.lang, m.short]), [

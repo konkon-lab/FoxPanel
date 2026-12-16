@@ -1,6 +1,6 @@
-// Windows 输入法的名单和通用键位。系统里启用着的输入法都能列给键盘：名单里的(实机验证过)照它那一行的键位和读法，
+// Windows 输入法的名单和通用键位。系统中已启用的输入法均可提供给键盘：名单内的(经实机验证)采用对应条目的键位和读取方式，
 // 名单外的用通用键位，不保证可用。只有数据和纯函数，不加载原生库。往名单加一种输入法 = 实机验证后加一行，
-// 清单里 unlisted 一项的说明列着已验证的输入法，跟着改。
+// 清单中 unlisted 的说明列出了已验证的输入法，修改名单时需同步修改。
 
 import { createHash } from 'node:crypto';
 
@@ -14,7 +14,7 @@ export interface SystemProfile {
 // 系统里的一种输入法
 export interface SystemInput {
   profile: SystemProfile;
-  name: string;     // 系统登记的名字(跟 Windows 的显示语言)
+  name: string;     // 系统登记的名称(随 Windows 显示语言变化)
   locale: string;   // 它所属语言的区域名，如 zh-CN
 }
 
@@ -35,7 +35,7 @@ export interface InputMethod extends Paging {
   verified: boolean;  // 在名单里
 }
 
-// 名单里的一行：档案对得上的输入法用这一行的 id，写了的项盖住通用的
+// 名单中的一项：档案匹配的输入法使用该项的 id，已填写的字段覆盖通用值
 interface Verified extends Partial<Paging> {
   service: string;
   profile: string;
@@ -55,7 +55,7 @@ export const VERIFIED: readonly Verified[] = [
   { id: 'mspinyin', service: '81d4e9c9-1d3b-41bc-9e6c-4b40bf79e35e', profile: 'fa550b04-5ad7-411f-a5ac-ca038ec515d7' },                                // 微软拼音
 ];
 
-// 区域名 → 文字语言：中文按简繁分，和语言组件的写法一致；别的照区域名
+// 区域名 → 文字语言：中文按简繁分，和语言组件的写法一致；其余沿用区域名
 export function langOf(locale: string): string {
   if (/^zh-(CN|SG)$/i.test(locale)) return 'zh-Hans';
   if (/^zh-(TW|HK|MO)$/i.test(locale)) return 'zh-Hant';
@@ -65,8 +65,8 @@ export function langOf(locale: string): string {
 // 名单外的输入法的语言 id：档案三项的摘要，同一种输入法每次都一样
 const looseId = (p: SystemProfile): string => createHash('sha256').update(`${p.language}|${p.service}|${p.profile}`.toLowerCase()).digest('hex').slice(0, 32);
 
-// 系统里的输入法列给键盘的样子：名单里的在前不在前都照系统的顺序；unlisted 为假时只留名单里的。
-// 名字用系统登记的，重名的后面带上区域名；语言键上的字取名字的第一个字(名单里写了的用写的)
+// 提供给键盘的输入法列表：无论是否在名单中，均按系统顺序排列；unlisted 为假时只留名单里的。
+// 名字用系统登记的，重名的在名称后附加区域名；语言键上的字取名字的第一个字(名单里写了的用写的)
 export function resolveMethods(system: readonly SystemInput[], unlisted: boolean): InputMethod[] {
   const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
   const rows = system.flatMap(input => {

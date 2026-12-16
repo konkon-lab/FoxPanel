@@ -30,7 +30,7 @@ export function guidText(bytes: Uint8Array): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-// HRESULT 是失败时抛出，带上是哪个调用
+// HRESULT 表示失败时抛出，错误中包含调用名称
 export function check(code: number, action: string): void {
   if (code < 0) throw new Error(`${action} (0x${(code >>> 0).toString(16)})`);
 }

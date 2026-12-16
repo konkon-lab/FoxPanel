@@ -1,6 +1,6 @@
 // Windows 输入法组件(独立进程)：一个外接输入引擎(远程服务 keyboard-engine)。系统里启用着的输入法各是一种语言，列在键盘的语言面板上：
-// 名单里的(methods.ts，实机验证过)照名单的键位；设置 unlisted 打开时名单外的也列出，用通用键位、不保证可用。
-// 打字时开一个输入会话(sessions.ts；tsf.ts：屏幕外的窗口占着 Windows 前台，按键当成真实的按键发给它)；
+// 名单内的输入法(methods.ts，经实机验证)采用名单中的键位；设置 unlisted 打开时名单外的也列出，用通用键位、不保证可用。
+// 打字时开一个输入会话(sessions.ts；tsf.ts：屏幕外窗口持有 Windows 前台，按键作为真实按键发送给该窗口)；
 // 输入法自己发生的变化、窗口失焦经状态里的 update 告诉键盘。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
@@ -40,7 +40,7 @@ export default {
     });
     const serving = serveKeyboardEngine(ctx, sessions);
     serving.publish({ inputs, update: null });
-    // 输入法组件关了、停了时发不出 reset：它的状态没了就结束会话
+    // 输入法组件停用或停止时无法发送 reset：其状态消失时结束会话
     ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) sessions.end(); }));
     ctx.effect(() => sessions.end);
   },

@@ -1,4 +1,4 @@
-// TSF 输入上下文：在一个屏幕外的窗口里激活一种输入法，按键当成真实的按键发给占着前台的这个窗口(keystroke.ts)，
+// TSF 输入上下文：在一个屏幕外的窗口里激活一种输入法，按键作为真实按键发送给持有前台的该窗口(keystroke.ts)，
 // 输入串和上屏文字从输入法写进文档的结果里读，候选从输入法交出的候选列表里读(输入法不画自己的候选窗)。
 
 import koffi from 'koffi';
@@ -32,9 +32,9 @@ const E_NOTIMPL = -2147467263;
 const PROFILE_BYTES = 88;        // TF_INPUTPROCESSORPROFILE 的大小，Windows x64
 const PROFILES_MAX = 512;        // 枚举输入法档案最多读多少个
 const LOCALE_CHARS = 85;         // 区域名最多多少个 UTF-16 字符(LOCALE_NAME_MAX_LENGTH)
-const READY_WAIT_MS = 150;       // 取得焦点后等输入法接上这个上下文，最多等多久(毫秒)
+const READY_WAIT_MS = 150;       // 取得焦点后等待输入法关联此上下文的最长时间(毫秒)
 
-// 输入法这一刻的状态：candidates 是它当前这一页的候选(index 是页内序号)，commit 是上次读之后上屏的文字
+// 输入法当前状态：candidates 为当前页的候选(index 为页内序号)，commit 为上次读取后上屏的文字
 export interface InputSnapshot {
   composition: string;
   compositionCaret: number;
@@ -49,8 +49,8 @@ function localeOf(language: number): string {
   return chars > 0 ? name.toString('utf16le', 0, (chars - 1) * 2) : '';
 }
 
-// 系统里能用的输入法，按系统给的顺序：用户在 Windows 里启用着的键盘输入法，并且它把候选交给程序(不自己画候选窗)。
-// 名字是系统登记的那个；名字或区域名取不到的不要
+// 系统中可用的输入法，按系统提供的顺序：用户在 Windows 中启用、且将候选交给程序(不自行绘制候选窗)的键盘输入法。
+// 名称采用系统登记的名称；无法获取名称或区域名的予以排除
 export function usableInputs(): SystemInput[] {
   const uninit = apartment();
   let manager = 0n;
@@ -185,7 +185,7 @@ export class TsfInput {
   private readonly thread: Pointer;
   private readonly document: Pointer;
   private readonly mode: Pointer;             // 线程的转换模式(compartment)
-  private readonly events: KeyEvent[] = [];   // 发出的键经过的各处，press 等的时候取走
+  private readonly events: KeyEvent[] = [];   // 已发出按键经过的各处，由 press 在等待时读取并清空
   private readonly language: number;   // 输入法档案：语言标识、文本服务的 CLSID、档案的 GUID
   private readonly service: Buffer;
   private readonly profile: Buffer;
@@ -385,8 +385,8 @@ export class TsfInput {
     return true;
   }
 
-  // 等输入法接上这个上下文：逻辑在进程外的输入法是过一会儿才接上的，接上时把转换模式写进线程，在那之前到的键它不吃。
-  // 不写这个值的输入法等满 READY_WAIT_MS
+  // 等待输入法关联此上下文：进程外实现的输入法需延迟一段时间才完成关联，关联时将转换模式写入线程，此前到达的按键不被处理。
+  // 不写入该值的输入法等待 READY_WAIT_MS 后继续
   private settle(): void {
     const value = Buffer.alloc(24); // VARIANT
     for (const from = performance.now(); performance.now() - from < READY_WAIT_MS; this.window.wait(5)) {
@@ -395,7 +395,7 @@ export class TsfInput {
     }
   }
 
-  // 按一个键(虚拟键码)：输入法吃了为 true。键是真实的按键，返回时输入法已经处理完；没法确定它到了输入法时抛出
+  // 按一个键(虚拟键码)：输入法处理了该键时返回 true。键为真实按键，返回时输入法已处理完毕；无法确定是否送达输入法时抛出
   press(key: number): boolean {
     this.events.length = 0;
     return strike({
@@ -422,7 +422,7 @@ export class TsfInput {
     return snapshot;
   }
 
-  // 清掉输入法里的输入串：占着前台时按 Esc
+  // 清除输入法中的输入串：持有前台时发送 Esc
   cancel(): void {
     try {
       if (this.focused && (this.data.composition || this.data.candidates.length)) this.press(0x1b);

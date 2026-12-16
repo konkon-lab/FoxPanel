@@ -1,4 +1,4 @@
-// 输入会话用的屏幕外窗口：取得和归还 Windows 前台与键盘焦点、处理窗口消息；桌面这一刻的鼠标和前台状态。只在 64 位 Windows 上用。
+// 输入会话用的屏幕外窗口：取得和归还 Windows 前台与键盘焦点、处理窗口消息；桌面当前的鼠标和前台状态。只在 64 位 Windows 上用。
 
 import koffi from 'koffi';
 import type { Pointer } from './com.ts';
@@ -24,18 +24,18 @@ const extraInfo = user.func('intptr_t GetMessageExtraInfo()');
 const INPUT_BYTES = 40;
 const FOCUS_RETRY_MS = 1000; // 前台请求失败后再次尝试 Alt 的最短间隔(毫秒)
 const MODIFIERS = [0x10, 0x11, 0x12, 0x5b, 0x5c];   // Shift、Ctrl、Alt、左右 Win 的虚拟键码
-// 键盘上和小键盘重码的键：Page Up / Page Down、End、Home、方向键、Insert、Delete，发的时候要带扩展键标志
+// 键盘上和小键盘重码的键：Page Up / Page Down、End、Home、方向键、Insert、Delete，发送时需设置扩展键标志
 const EXTENDED = new Set([0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2d, 0x2e]);
 let denied: { window: Pointer; until: number } | undefined;
 
-// 到了窗口的一条键盘消息：serial 是发这个键时带的序号，不是这里发的键为 0
+// 到了窗口的一条键盘消息：serial 为发送该键时附加的序号，非本模块发送的键为 0
 export interface KeyMessage {
   up: boolean;
   key: number;      // 虚拟键码
   serial: number;
 }
 
-// 实体键盘的 Shift、Ctrl、Alt、Win 有按着的
+// 实体键盘的 Shift、Ctrl、Alt、Win 中有键处于按下状态
 export function modifierHeld(): boolean {
   return MODIFIERS.some(key => ((keyState(key) as number) & 0x8000) !== 0);
 }
@@ -129,8 +129,8 @@ export class InputWindow {
     waitInput(0, null, 0, Math.max(0, Math.ceil(ms)), 0x04ff); // QS_ALLINPUT
   }
 
-  // 往系统的输入队列里发一个键的按下和抬起，带上序号；返回进了队列的事件数(都进了是 2)。
-  // 键到哪个窗口由系统按那一刻的前台定
+  // 往系统的输入队列里发一个键的按下和抬起，附加序号；返回成功进入队列的事件数(全部成功为 2)。
+  // 按键送达的窗口由系统根据当时的前台窗口决定
   send(key: number, serial: number): number {
     const inputs = Buffer.alloc(INPUT_BYTES * 2);
     const flags = EXTENDED.has(key) ? 1 : 0; // KEYEVENTF_EXTENDEDKEY

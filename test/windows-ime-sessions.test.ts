@@ -5,7 +5,7 @@ import { resolveMethods, type InputMethod } from '../components/windows-ime/src/
 import { inputSessions, type InputSessions, type SessionInput } from '../components/windows-ime/src/sessions.ts';
 import type { InputSnapshot } from '../components/windows-ime/src/tsf.ts';
 
-// 假的输入上下文：字母键进输入串，别的键不吃
+// 假的输入上下文：字母键进入输入串，其他键不处理
 class Input implements SessionInput {
   isFocused = false;
   grants = true;                 // start 时给不给前台
@@ -76,7 +76,7 @@ function setup(): { sessions: InputSessions; opened: Input[]; updates: KeyboardE
   return { sessions, opened, updates, warnings, tick: () => run?.(), polling: () => run !== undefined };
 }
 
-test('会话：第一个键开会话并取前台，之后的键用同一个；输入法没吃的键 handled 为假，序号只增', async () => {
+test('会话：第一个键开会话并取前台，之后的键用同一个；输入法未处理的键 handled 为假，序号只增', async () => {
   const { sessions, opened, updates, polling } = setup();
   const first = await sessions.key(SOGOU.id, 'KeyN');
   const second = await sessions.key(SOGOU.id, 'KeyI');
@@ -90,7 +90,7 @@ test('会话：第一个键开会话并取前台，之后的键用同一个；�
   assert.throws(() => sessions.key('nothing', 'KeyN'), /没有 nothing/);
 });
 
-test('会话：按键出错时结束会话，调用按失败回，键盘那边经 update 清空；下一个键另开一个', async () => {
+test('会话：按键出错时结束会话，调用按失败回，键盘侧经 update 清空；下一个键新建会话', async () => {
   const { sessions, opened, updates, polling } = setup();
   const before = await sessions.key(SOGOU.id, 'KeyN');
   opened[0]!.broken = new Error('按键没有到输入法');
@@ -105,7 +105,7 @@ test('会话：按键出错时结束会话，调用按失败回，键盘那边�
   assert.equal(opened.length, 2);
 });
 
-test('会话：拿不到前台时调用失败、会话结束；换一种输入法时结束前一个', async () => {
+test('会话：无法获得前台时调用失败、会话结束；换一种输入法时结束前一个', async () => {
   const refused = setup();
   refused.sessions.end();
   const origin = Input.prototype.start;
@@ -161,7 +161,7 @@ test('会话：按间隔处理时输入法自己变了的发一份 update，没�
   assert.ok(updates.at(-1)!.revision > updates.at(-2)!.revision);
 });
 
-test('会话：取消时清掉输入串、会话留着；失了焦的、别的输入法的会话直接结束；reset 结束会话', async () => {
+test('会话：取消时清掉输入串、会话保留；已失去焦点或属于其他输入法的会话立即结束；reset 结束会话', async () => {
   const { sessions, opened } = setup();
   await sessions.key(SOGOU.id, 'KeyN');
   const cancelled = await sessions.cancel(SOGOU.id);

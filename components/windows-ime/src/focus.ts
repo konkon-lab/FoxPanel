@@ -1,4 +1,4 @@
-// 第一个键要前台时鼠标左键还按着(点键帽的那一下)：Windows 这时可能不给前台，等左键松开再要一次。不加载原生库。
+// 首个按键请求前台时鼠标左键仍处于按下状态(点击键帽所致)：Windows 此时可能拒绝切换前台，待左键松开后重新请求。不加载原生库。
 
 import { setTimeout as delay } from 'node:timers/promises';
 

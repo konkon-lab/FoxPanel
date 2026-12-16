@@ -1,5 +1,5 @@
-// 输入法一次只给一页候选：这里把相邻的几页并成一批给键盘，每个候选一个自己的标识；键盘按标识选词时翻到那一页按页内的选词键。
-// 往后读完都翻回起始页，输入法那边空格选的仍是第一个候选。读和翻页都靠按输入法的翻页键，每按一下核对组字和候选对不对得上。
+// 输入法每次仅提供一页候选：本模块将相邻几页合并为一批交给键盘，每个候选有独立标识；键盘按标识选词时翻至对应页并按页内选词键。
+// 向后读取后均翻回起始页，使输入法中按空格选中的仍为第一个候选。读取和翻页均通过输入法的翻页键完成，每次按键后核对组字和候选是否一致。
 
 import type { CandidateItem, CandidateSlice } from '@konkon-lab/foxpanel-sdk';
 import { MAX_SLICE } from '../../_shared/keyboard-engine.ts';
@@ -9,10 +9,10 @@ import type { InputSnapshot, TsfInput } from './tsf.ts';
 type Input = Pick<TsfInput, 'press' | 'read' | 'focused'>;
 type Paging = Pick<InputMethod, 'pagesPerBatch' | 'pageKeys' | 'selectKeys'>;
 type Direction = -1 | 1;
-// 一个候选在输入法那边的位置：第几页(从这一批的起始页数)和页内的那一项
+// 候选在输入法中的位置：页序号(从本批起始页计)和页内序号
 type Choice = { page: number; item: CandidateItem };
 
-// 给键盘的输入状态：候选是并好的一批，next = 往后续取的位置(后面没有了是 null)
+// 提供给键盘的输入状态：候选为合并后的一批，next 为续取位置(无后续时为 null)
 export interface PagedSnapshot extends InputSnapshot {
   next: number | null;
 }
@@ -24,7 +24,7 @@ const sameList = (a: CandidateItem[], b: CandidateItem[]): boolean => a === b ||
 const sameInput = (a: InputSnapshot, b: InputSnapshot): boolean =>
   a.composition === b.composition && a.compositionCaret === b.compositionCaret;
 
-// 一次操作里在输入法那边翻到了第几页(position，从开始时那一页数)。组字变了、上屏了或失焦了就不再翻，state 是输入法最后交回的状态
+// 一次操作中输入法当前所在的页(position，从起始页计)。组字变化、上屏或失焦后停止翻页，state 为输入法最后返回的状态
 class Cursor {
   readonly input: Input;
   readonly method: Paging;
@@ -42,7 +42,7 @@ class Cursor {
     return this.input.focused && !this.state.commit && !!this.state.candidates.length && sameInput(this.origin, this.state);
   }
 
-  // 翻一页；翻不动(到头了、候选没变)返回 false
+  // 翻一页；无法翻页(已到末页或候选未变化)时返回 false
   step(dir: Direction): boolean {
     if (!this.active) return false;
     const before = this.state;
@@ -75,13 +75,13 @@ class Cursor {
 
 export class CandidatePages {
   private readonly method: Paging;
-  private anchor: InputSnapshot | null = null;                // 这一批对着的起始页状态；对不上就重读
+  private anchor: InputSnapshot | null = null;                // 本批对应的起始页状态；不一致时重新读取
   private readonly choices = new Map<number, Choice>();       // 候选的标识 → 它在输入法那边的位置
-  private items: CandidateItem[] = [];                        // 给键盘的开头一批(对着没变时是同一个数组)
+  private items: CandidateItem[] = [];                        // 提供给键盘的首批候选(起始页状态未变时为同一数组)
   private readonly catalog: CandidateItem[] = [];             // 读到的全部候选，续取时接在后面
   private readonly nativePages: CandidateItem[][] = [];       // 读到的各页
   private ended = false;                                      // 读到了末页
-  private nextId = Date.now() * 1000;                         // 标识只增，换了一批的旧标识选不中
+  private nextId = Date.now() * 1000;                         // 标识单调递增，换批后旧标识无法选中
 
   constructor(method: Paging) {
     this.method = method;
@@ -104,7 +104,7 @@ export class CandidatePages {
     return { ...state, candidates: this.items, next: this.ended ? null : this.items.at(-1)?.index ?? null };
   }
 
-  // 输入法这一刻的状态：还对着手里这一批时原样给，否则从当前页起读一批
+  // 输入法当前状态：仍属于当前批次时直接返回，否则从当前页起重新读取一批
   private collect(cursor: Cursor): PagedSnapshot {
     if (this.matches(cursor.state)) return this.paged(cursor.state);
     const start = cursor.state;
@@ -134,8 +134,8 @@ export class CandidatePages {
     return this.collect(new Cursor(input, this.method));
   }
 
-  // 从 after 这个候选往后续取最多 limit 个，不够时接着读输入法后面的页；给过的候选标识不变。
-  // 输入法那边已经不是这一批时重读，新状态交给 changed，回空的一段
+  // 从 after 这个候选往后续取最多 limit 个，不足时继续读取输入法的后续页；已提供的候选标识保持不变。
+  // 输入法状态已不属于本批时重新读取，新状态交给 changed，返回空片段
   more(input: Input, after: number, changed: (state: PagedSnapshot) => void, limit = MAX_SLICE): CandidateSlice {
     const cursor = new Cursor(input, this.method);
     if (!this.matches(cursor.state)) {
@@ -165,7 +165,7 @@ export class CandidatePages {
     return { items, next: end ? null : items.at(-1)?.index ?? null };
   }
 
-  // 选标识是 index 的候选：翻到它那一页，页内那一项还是它才按选词键；不是这一批的标识不选
+  // 选标识是 index 的候选：翻至其所在页，页内对应项仍为该候选时才按选词键；不属于本批的标识不予选择
   select(input: Input, index: number): PagedSnapshot {
     const cursor = new Cursor(input, this.method);
     const choice = this.choices.get(index);

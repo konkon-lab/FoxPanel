@@ -1,6 +1,6 @@
-// 输入会话：外接输入引擎各调用的实现。打字时给当前的输入法开一个输入上下文，候选并成一批给键盘(candidates.ts)；
-// 会话期间按间隔处理窗口消息，输入法自己发生的变化、窗口失焦作为不属于哪次调用的变化交出去。
-// 一次只有一个会话；调用出错(含按键没法确定到了输入法)、失焦、换了输入法时结束。不加载原生库。
+// 输入会话：外接输入引擎各调用的实现。输入时为当前输入法创建输入上下文，候选合并为一批提供给键盘(candidates.ts)；
+// 会话期间按间隔处理窗口消息，输入法自己发生的变化、窗口失焦作为不属于任何调用的变化发布。
+// 一次只有一个会话；调用出错(含无法确定按键是否送达输入法)、失焦、换了输入法时结束。不加载原生库。
 
 import type { CandidateSlice, KeyboardEngineResult, KeyboardEngineUpdate, KeyCode } from '@konkon-lab/foxpanel-sdk';
 import type { KeyboardEngine } from '../../_shared/keyboard-engine.ts';
@@ -18,7 +18,7 @@ const POLL_MS = 30;   // 会话期间处理 Windows 消息的间隔(毫秒)
 // 一种输入法的输入上下文
 export type SessionInput = Pick<TsfInput, 'start' | 'press' | 'read' | 'cancel' | 'close' | 'focused'>;
 
-// 会话用到的外面的东西
+// 会话依赖的外部接口
 export interface SessionHost {
   open(method: InputMethod): SessionInput;            // 给一种输入法开输入上下文
   click: ClickState;                                  // 桌面这一刻的鼠标和前台
@@ -42,7 +42,7 @@ interface Session {
 export function inputSessions(methods: readonly InputMethod[], host: SessionHost): InputSessions {
   let session: Session | undefined;
   let stop: (() => void) | undefined;  // 停下按间隔的处理
-  let current = EMPTY;                 // 给过键盘的最后一份输入状态
+  let current = EMPTY;                 // 最近一次提供给键盘的输入状态
   let revision = Date.now() * 1000;    // 结果的序号：重启后也比之前的大
 
   function methodOf(input: string): InputMethod {
@@ -51,7 +51,7 @@ export function inputSessions(methods: readonly InputMethod[], host: SessionHost
     return method;
   }
 
-  // 结束会话：归还前台，输入法里没打完的输入随之没了
+  // 结束会话：归还前台，输入法中未完成的输入随之丢弃
   function end(): void {
     stop?.();
     stop = undefined;
@@ -66,7 +66,7 @@ export function inputSessions(methods: readonly InputMethod[], host: SessionHost
     return { ...state, revision: ++revision, handled };
   }
 
-  // 调用出错：结束会话，键盘那边清空输入串，调用按失败回
+  // 调用出错：结束会话，清空键盘的输入串，调用以失败返回
   function fail(input: string, error: unknown): never {
     end();
     host.publish({ ...result(EMPTY, true), input });
@@ -100,7 +100,7 @@ export function inputSessions(methods: readonly InputMethod[], host: SessionHost
       if (session && (session.method !== method || !session.input.focused)) end();
       const s = session ??= { method, input: host.open(method), candidates: new CandidatePages(method) };
       const started = s.input.focused ? s.input.start() : await startOnClick(host.click, () => s.input.start(), () => session === s);
-      if (session !== s) throw new Error('输入会话在等前台时结束了');
+      if (session !== s) throw new Error('输入会话在等待前台时已结束');
       if (!started) throw new Error('Windows 未授予输入焦点，请重新点键');
       const handled = s.input.press(virtualKey(code));
       const state = result(s.candidates.read(s.input), handled);
@@ -111,7 +111,7 @@ export function inputSessions(methods: readonly InputMethod[], host: SessionHost
     }
   }
 
-  // input 这种输入法在会话中的那一个；没有会话、是别的输入法的、失焦了时结束会话并返回 undefined
+  // 返回输入法 input 对应的会话；无会话、属于其他输入法或已失焦时结束会话并返回 undefined
   function sessionOf(input: string): Session | undefined {
     if (session?.method.id === input && session.input.focused) return session;
     end();
