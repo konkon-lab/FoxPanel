@@ -565,11 +565,11 @@
                 "ko": "번역문 위치"
               },
               "hint": {
-                "zh-Hans": "「留在空间中」将译文固定在截图时的位置；「跟随视线」将译文固定在视野前方，并随头部移动",
-                "zh-Hant": "「留在空間中」將譯文固定在截圖時的位置；「跟隨視線」將譯文固定在視野前方，並隨頭部移動",
-                "ja": "「空間に固定」では訳文を取り込んだ時の位置に固定します。「視線に追従」では視界の正面に固定し、頭の動きに合わせて移動します",
-                "en": "\"Stay in place\" keeps the translation where the capture was taken. \"Follow the view\" keeps it in front of you as your head moves",
-                "ko": "「공간에 고정」은 번역문을 캡처한 위치에 고정합니다. 「시야 따라가기」는 번역문을 시야 앞에 고정하고 머리의 움직임을 따라 이동합니다"
+                "zh-Hans": "「留在空间中」将译文贴合在原文所在的位置；「跟随视线」将译文固定在视野前方，并随头部移动",
+                "zh-Hant": "「留在空間中」將譯文貼合在原文所在的位置；「跟隨視線」將譯文固定在視野前方，並隨頭部移動",
+                "ja": "「空間に固定」では訳文を原文のある位置に重ねて表示します。「視線に追従」では視界の正面に固定し、頭の動きに合わせて移動します",
+                "en": "\"Stay in place\" lays the translation over the original text. \"Follow the view\" keeps it in front of you as your head moves",
+                "ko": "「공간에 고정」은 번역문을 원문이 있는 위치에 겹쳐 표시합니다. 「시야 따라가기」는 번역문을 시야 앞에 고정하고 머리의 움직임을 따라 이동합니다"
               },
               "role": "radio",
               "default": "world"

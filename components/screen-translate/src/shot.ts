@@ -1,4 +1,4 @@
-// 一次截图的流程：隐藏取景框和上次的译文并等待若干帧 → 获取指定眼睛的图像 → 识别文字 → 各行并成段落 → 逐段翻译，
+// 一次截图的流程：隐藏取景框和上次的译文并等待若干帧 → 获取眼睛的图像 → 识别文字 → 计算文字所在的平面 → 各行并成段落 → 逐段翻译，
 // 每段有了结果就重画译文页、发布状态。再次截图或清空时，前次未完成的流程作废，其后返回的结果不予采用；
 // 断开时尚未取得图像的记为失败，已取得图像的照常识别和翻译(结果显示在面板中)。
 // 取图、识别、翻译、角标、译文页、计时均为注入项，本模块不直接调用原生库。
@@ -8,7 +8,7 @@ import type { Bitmap } from '../../_shared/bitmap.ts';
 import { position, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import { sideOf, spotOf, type Block, type Side, type Spot } from './blocks.ts';
-import { resultQuad, sheetSize, type Placement, type Rect } from './frame.ts';
+import { quadOf, resultQuad, sheetSize, type Placement, type Rect } from './frame.ts';
 import type { Grabbed, GrabStep } from './grab.ts';
 import type { Line } from './ocr-protocol.ts';
 import { palette } from './palette.ts';
@@ -47,9 +47,10 @@ export interface SheetPort {
 }
 
 export interface ShotDeps {
-  grab(rect: Rect): Capture | null;                                // 开始取截图那只眼的图像；没连着 SteamVR 时为 null
+  grab(rect: Rect): Capture | null;                                // 开始取眼睛的图像；未连接 SteamVR 时为 null
   read(bitmap: Bitmap, signal: AbortSignal): Promise<Line[]>;      // 识别位图里的文字；signal 中止时这一次作废、按 signal 的原因失败
   after(ms: number, run: () => void): () => void;                  // ms 毫秒后调 run；返回的函数取消它
+  surface(grabbed: Grabbed, lines: readonly Line[], rect: Rect): Promise<Rect | null>;   // 文字所在平面上容纳各行文字的矩形；无须计算或无法计算时为 null
   unavailable(): string | null;                                    // 当前无法翻译的原因(写入日志的英文)；可翻译时为 null
   translate(text: string, target: string): string | Promise<string>;
   settings(): Pick<Settings, 'target' | 'merge' | 'display'>;   // 目标语言、各行合并为段落的条件、译文的显示方式
@@ -83,6 +84,7 @@ export class Shot {
   private segments: Segment[] = [];
   private warned = false;                         // 本次截图已记录过无法翻译的日志
   private framed = false;                         // 取景框显示中：角标由取景框使用，此处不作改动
+  private hidden = false;                         // 取得图像之后连接已断开：本次的译文不再显示，结果仅列在面板中
   private stopped = false;                        // 组件停用了
 
   constructor(deps: ShotDeps) {
@@ -107,6 +109,7 @@ export class Shot {
     this.settled = 0;
     this.segments = [];
     this.warned = false;
+    this.hidden = false;
     this.set({ ...IDLE_SHOT, phase: 'settling' });
   }
 
@@ -145,7 +148,8 @@ export class Shot {
     const quad = resultQuad(rect, position(step.view.pose));
     if (!quad) return this.fail('view', 'the eye is not in front of the frame');
     this.mark(rect);
-    this.deps.sheet.open({ ...quad, head: step.view.head }, sheetSize(rect));
+    // 在识别期间加载页面；测得文字的距离后移至文字所在的平面
+    if (!this.hidden) this.deps.sheet.open({ ...quad, head: step.view.head }, sheetSize(rect));
     this.set({ ...this.current, phase: 'reading' });
     this.run(this.epoch, step, rect).catch((e: unknown) => this.deps.log(`capture stopped: ${errorText(e)}`, 'error'));
   }
@@ -153,7 +157,7 @@ export class Shot {
   // 译文页在译文和原文之间切换：有译文的段落改为显示另一种文字。识别完成前或失败时不可切换
   flip(): void {
     const { phase, original } = this.current;
-    if (phase !== 'translating' && phase !== 'done') return;
+    if (this.hidden || (phase !== 'translating' && phase !== 'done')) return;
     this.current = { ...this.current, original: !original };
     this.draw();
     this.deps.publish();
@@ -174,6 +178,7 @@ export class Shot {
   detached(): void {
     const { phase, original } = this.current;
     if (this.stopped) return;
+    this.hidden = true;
     if (original) this.set({ ...this.current, original: false });
     if (phase !== 'settling' && phase !== 'grabbing') return;
     this.halt();
@@ -205,7 +210,7 @@ export class Shot {
   // 角标显示为识别期间的状态(rect 为位置)或隐藏(null)；取景框显示时不作改动
   private mark(rect: Rect | null): void {
     if (this.framed) return;
-    if (rect) this.deps.marks.busy(rect);
+    if (rect && !this.hidden) this.deps.marks.busy(rect);
     else this.deps.marks.hide();
   }
 
@@ -227,9 +232,12 @@ export class Shot {
       const lines = await this.deps.read(grabbed.bitmap, reading.signal);
       if (epoch !== this.epoch) return;
       this.reading = null;
+      const found = lines.length ? await this.deps.surface(grabbed, lines, rect) : null;
+      if (epoch !== this.epoch) return;
+      if (found && !this.hidden) this.deps.sheet.open({ ...quadOf(found), head: grabbed.view.head }, sheetSize(found));
       const settings = this.deps.settings();
       target = settings.target;
-      this.segments = this.segmentsOf(lines, settings, grabbed, rect);
+      this.segments = this.segmentsOf(lines, settings, grabbed, found ?? rect);
     } catch (e) {
       if (epoch !== this.epoch) return;
       this.reading = null;
@@ -310,6 +318,7 @@ export class Shot {
 
   // 按当前状态绘制译文页：待翻译的绘制虚线框，有译文的依切换状态绘制译文或原文，无需翻译和翻译失败的不绘制(保留原画面)
   private draw(): void {
+    if (this.hidden) return;
     const blocks = this.segments.flatMap((segment, i): Block[] => {
       const item = this.current.items[i];
       if (!segment.spot || !item || (item.status !== 'pending' && item.status !== 'done')) return [];

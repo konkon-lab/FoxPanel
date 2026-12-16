@@ -44,7 +44,7 @@ function lineHeight(q: Quad): number {
 }
 
 // 一段在译文页里占的位置。paragraph 和 lines 的像素是裁剪出的位图里的，box 是这张位图在眼睛图像里的区域，
-// view 是取图时该眼的姿态和视锥，rect 是取景矩形。四个角各自换到页面上再取外接矩形并限制在页面范围内；
+// view 是取图时该眼的姿态和视锥，rect 是译文页覆盖的矩形(取景矩形，或文字所在平面上容纳各行文字的矩形)。四个角各自换到页面上再取外接矩形并限制在页面范围内；
 // 任一角无法换算(视线与矩形所在平面不相交)或裁剪后不足一个像素时为 null
 export function spotOf(paragraph: Paragraph, lines: readonly Line[], box: Box, view: EyeView, rect: Rect): Spot | null {
   const page = sheetSize(rect);

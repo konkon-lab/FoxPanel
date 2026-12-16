@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import type { Mat34 } from '../components/_shared/openvr/mat.ts';
 import type { Block } from '../components/screen-translate/src/blocks.ts';
-import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts';
+import { cropBox, quadOf, sheetSize, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { GrabStep } from '../components/screen-translate/src/grab.ts';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
@@ -48,6 +48,8 @@ function rig() {
     connected: true,
     reads: [] as Asked<AbortSignal, Line[]>[],
     asked: [] as Asked<[string, string], string>[],
+    measured: [] as number[],                    // 各次计算平面时传入的行数
+    surface: Promise.resolve<Rect | null>(null), // 计算平面的结果
     unavailable: null as string | null,
     timers: [] as { ms: number; run(): void; cancelled: boolean }[],   // 各次 after 设置的计时，由测试触发到期
     failDraw: null as Error | null,              // 不是 null 时译文页的 draw 抛出它
@@ -90,6 +92,10 @@ function rig() {
       r.reads.push({ args: signal, resolve, reject });
       signal.addEventListener('abort', () => reject(signal.reason as Error));
     }),
+    surface: (_grabbed, lines) => {
+      r.measured.push(lines.length);
+      return r.surface;
+    },
     unavailable: () => r.unavailable,
     translate: (text, target) => new Promise((resolve, reject) => { r.asked.push({ args: [text, target], resolve, reject }); }),
     settings: () => r.settings,
@@ -386,6 +392,49 @@ test('显示设置：对齐方式遵循设置，自动时按原文排列；指�
   // 位图全黑：自动的底色是黑，字色是白
   assert.deepEqual(await drawn({}), [['center', '#000000', '#ffffff']]);
   assert.deepEqual(await drawn({ align: 'right', textColor: 'custom', textColorValue: '#112233', backColor: 'custom', backColorValue: '#ddeeff' }), [['right', '#ddeeff', '#112233']]);
+});
+
+test('测得文字所在的平面：译文页移至该平面，各段的位置按平面上的矩形换算；无法计算时留在原处；未识别到文字时不计算', async () => {
+  const on: Rect = { ...RECT, center: [RECT.center[0] * 10, 1.6 + (RECT.center[1] - 1.6) * 10, RECT.center[2] * 10], width: RECT.width * 10, height: RECT.height * 10 };
+  const size = sheetSize(RECT);
+  const r = rig();
+  await r.toTranslating([line('Hello', 0)]);
+  const plain = r.drawn.at(-1);
+  assert.deepEqual([r.measured, r.trail.filter(s => s.startsWith('sheet.open')).length], [[1], 1]);
+  r.surface = Promise.resolve(on);
+  await r.toTranslating([line('Hello', 0)]);
+  assert.equal(r.trail.filter(s => s.startsWith('sheet.open')).at(-1), `sheet.open ${size.width}x${size.height} ${quadOf(on).meters.toFixed(3)}`);
+  // 矩形沿视线放大后，文字在页面上的位置不变
+  const [a, b] = [plain?.[0], r.drawn.at(-1)?.[0]];
+  assert.ok(a && b && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.width - b.width) < 1e-6 && Math.abs(a.y - b.y) < 1e-6);
+  await r.toTranslating([]);
+  assert.deepEqual(r.measured, [1, 1]);
+});
+
+test('计算平面期间再次截图：前一次的结果作废', async () => {
+  const r = rig();
+  let resolve: (rect: Rect | null) => void = () => {};
+  r.surface = new Promise(done => { resolve = done; });
+  (await r.toReading()).resolve([line('Hello', 0)]);
+  await settle();
+  r.shot.capture(RECT);
+  const before = r.trail.length;
+  resolve(RECT);
+  await settle();
+  assert.deepEqual([r.trail.length, r.phases(), r.asked.length], [before, 'settling -', 0]);
+});
+
+test('识别期间断开后重新连接：不在新的连接中显示译文，结果仅列在面板中', async () => {
+  const r = rig();
+  const read = await r.toReading();
+  r.shot.detached();
+  r.trail.length = 0;
+  r.surface = Promise.resolve(RECT);
+  read.resolve([line('Hello', 0)]);
+  await settle();
+  r.asked.at(-1)?.resolve('你好');
+  await settle();
+  assert.deepEqual([r.phases(), r.drawn, r.trail.filter(s => s.startsWith('sheet.'))], ['done -', [], []]);
 });
 
 test('译文页的位置采用取图时头显的姿态', async () => {

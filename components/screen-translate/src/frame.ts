@@ -10,7 +10,7 @@ export const MIN_SIDE = 0.04;         // 取景矩形每边的最小长度(米)
 export const REACH_MIN = 0.15;        // 矩形中心到头显的距离范围(米)
 export const REACH_MAX = 1.0;
 export const VIEW_DEG = 45;           // 矩形中心的方向和头显正前方的夹角上限(度)
-export const RESULT_METERS = 1.5;     // 译文平面的中心到主眼的最小距离(米)
+export const RESULT_METERS = 1.5;     // 未测得文字距离时译文平面的中心到主眼的最小距离(米)
 export const PAGE_LONG = 1280;        // 译文页长边(CSS 像素)
 export const PAGE_SHORT_MIN = 160;    // 译文页短边的下限(CSS 像素)
 export const PAD_PX = 8;              // 裁剪区域比矩形在图像里的范围多出的边(像素)
@@ -175,7 +175,7 @@ export interface Placement {
 // 与头显的距离等于译文平面 pose 与取图时头显 head 的距离，使显示大小一致
 export const inView = (head: Mat34, pose: Mat34): Mat34 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -distance(position(head), position(pose))];
 
-// 译文平面。从主眼的位置 eye 观察，与译文页位于取景矩形上时重合；
+// 未测得文字距离时的译文平面。从主眼的位置 eye 观察，与译文页位于取景矩形上时重合；
 // 矩形中心与眼睛的距离小于 RESULT_METERS 时以眼睛为中心等比放大，使中心位于该距离处。
 // 眼睛在矩形所在的平面上或平面的背面时为 null(从这只眼看不到矩形的正面)
 export function resultQuad(r: Rect, eye: Vec3): Placement | null {

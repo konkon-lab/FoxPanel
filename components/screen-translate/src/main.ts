@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
@@ -16,6 +17,7 @@ import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
 import type { SnapBackend, SnapLink } from './api.ts';
 import { DRAWN, GET, MODELS, OP, PROMPT, readDrawn, readModels, readOp, readPromptPatch, SHEET, SHEET_READY, STATE } from './channels.ts';
+import { textPlane } from './depth.ts';
 import { Grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
 import { NATIVE } from './native.ts';
@@ -195,6 +197,20 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       return gpu ? new Grab({ now: () => performance.now(), gpu, view: (eye, width, height) => session.view(eye, width, height) }, settings.eye, rect) : null;
     },
     read,
+    surface: async (grabbed, lines, rect) => {
+      // 跟随视线的译文不贴合原文
+      if (settings.display.pin === 'head') return null;
+      const started = performance.now();
+      try {
+        if (!grabbed.pair) throw new Error('no image of the other eye from the same frame');
+        const { rect: plane, meters, tilt, used, windows } = await textPlane(grabbed, grabbed.pair, lines, rect, () => setImmediate());
+        log(`text is ${meters.toFixed(2)} m away, tilted ${tilt.toFixed(0)} deg: ${used} of ${windows} windows, ${Math.round(performance.now() - started)} ms`);
+        return plane;
+      } catch (e) {
+        log(`cannot measure the distance to the text: ${errorText(e)}`, 'warn');
+        return null;
+      }
+    },
     unavailable: () => {
       const id = translator.provider;
       if (id === null) return 'no translator is selected';
