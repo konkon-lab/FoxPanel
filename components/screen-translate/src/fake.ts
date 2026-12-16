@@ -95,8 +95,10 @@ export function testImage(width: number, height: number): Bitmap {
 
 export class FakeSnapGpu extends FakeFrameGpu<SnapGpu> implements SnapGpu {
   eye: Bitmap = testImage(200, 200);       // 两只眼睛的图像
+  closedEyes: readonly Eye[] = [];         // 始终无法提供图像的眼睛
   unready = 0;                             // 此后若干次 openEye 不返回图像
   isLost = false;                          // 为真时模拟设备丢失：获取图像、创建对象、复制、读回、查询进度均抛出 FakeLost
+  onRead: (eye: Eye) => void = () => {};   // 每次提交读回之前调用；在此更换图像可模拟画面在两次读回之间更新
   readonly images: FakeEyeImage[] = [];    // 获取过的全部眼睛图像(含已释放的)，按获取顺序
 
   protected override missing(): Error | null {
@@ -106,18 +108,21 @@ export class FakeSnapGpu extends FakeFrameGpu<SnapGpu> implements SnapGpu {
   openEye(eye: Eye): EyeImage | null {
     this.note('openEye', eye);
     this.working();
+    if (this.closedEyes.includes(eye)) return null;
     if (this.unready > 0) {
       this.unready--;
       return null;
     }
-    const source = this.eye;
+    const { width: fullWidth, height: fullHeight } = this.eye;
     const image: FakeEyeImage = { eye, reads: [], closed: false };
     this.images.push(image);
     return {
-      width: source.width,
-      height: source.height,
+      width: fullWidth,
+      height: fullHeight,
       begin: (box: Box): unknown => {
         this.working();
+        this.onRead(eye);
+        const source = this.eye;
         if (image.closed) throw new Error('眼睛图像已释放');
         const { left, top, right, bottom } = box;
         const inside = [left, top, right, bottom].every(Number.isInteger) && left >= 0 && top >= 0 && right > left && bottom > top && right <= source.width && bottom <= source.height;

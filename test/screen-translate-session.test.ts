@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Block, Sheet } from '../components/screen-translate/src/blocks.ts';
 import { FakeLost, FakeSnapGpu, FakeSnapVr, testImage } from '../components/screen-translate/src/fake.ts';
-import { cornerPoses, cropBox, frameRect, MARK_METERS, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
-import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
+import { cornerPoses, cropBox, frameRect, MARK_METERS, pairBox, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
+import { Grab, GRAB_RETRY_MS, GRAB_TRIES, PAIR_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
 import { ACK_MS, FRAME_MS, Layer, LINGER_MS, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import type { ActiveSet } from '../components/_shared/openvr/api.ts';
@@ -561,15 +561,18 @@ function grabbing(patch: { view?: EyeView | null } = {}) {
   const sizes: [number, number][] = [];
   const base: EyeView = { head: IDENTITY, pose: IDENTITY, frustum: { left: -1, right: 1, top: -1, bottom: 1 }, width: 0, height: 0 };
   const rect: Rect = { center: [0, 0, -0.5], right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1], width: 0.4, height: 0.2 };
+  let lost = false;   // 头显姿态已变为无效
   const grab = new Grab({
     now: () => clock.now,
     gpu,
-    view: (width, height) => {
+    view: (eye, width, height) => {
       sizes.push([width, height]);
-      return patch.view === undefined ? { ...base, width, height } : patch.view;
+      if (lost) return null;
+      if (patch.view !== undefined) return patch.view;
+      return { ...base, pose: eye === EYE_LEFT ? at(-0.06, 0, 0) : IDENTITY, width, height };
     },
   }, EYE_RIGHT, rect);
-  return { gpu, clock, sizes, grab, rect, view: { ...base, width: 200, height: 200 } };
+  return { gpu, clock, sizes, grab, rect, lose: () => { lost = true; }, view: { ...base, width: 200, height: 200 } };
 }
 const PENDING: GrabStep = { kind: 'pending' };
 
@@ -578,7 +581,7 @@ test('取图：取得图像的帧计算裁剪区域并提交读回，读回完�
   assert.deepEqual(g.grab.step(), PENDING);
   const box = cropBox(g.view, g.rect);
   assert.deepEqual(box, { left: 52, top: 72, right: 148, bottom: 128 });
-  assert.deepEqual([g.gpu.args('openEye'), g.sizes, g.gpu.images[0]?.reads, g.gpu.images[0]?.closed], [[[EYE_RIGHT]], [[200, 200]], [box], false]);
+  assert.deepEqual([g.gpu.args('openEye'), g.sizes, g.gpu.images[0]?.reads, g.gpu.images[0]?.closed], [[[EYE_RIGHT], [EYE_LEFT]], [[200, 200], [200, 200]], [box, box], false]);
   const done = g.grab.step();
   assert.equal(done.kind, 'done');
   if (done.kind !== 'done') return;
@@ -595,14 +598,14 @@ test('取图：取得图像的帧计算裁剪区域并提交读回，读回完�
   assert.equal(g.gpu.calls.length, calls);
 });
 
-test('取图：读回未完成时每帧仅查询一次、不阻塞；完成后才返回结果', () => {
+test('取图：读回未完成时每帧对各次读回仅查询一次、不阻塞；完成后才返回结果', () => {
   const g = grabbing();
   g.gpu.busy = true;
   for (let i = 0; i < 5; i++) assert.deepEqual(g.grab.step(), PENDING);
-  assert.deepEqual([g.gpu.args('openEye').length, g.gpu.args('poll').length, g.gpu.images[0]?.closed], [1, 4, false]);
+  assert.deepEqual([g.gpu.args('openEye').length, g.gpu.args('poll').length, g.gpu.images[0]?.closed], [2, 16, false]);
   g.gpu.busy = false;
   assert.equal(g.grab.step().kind, 'done');
-  assert.deepEqual([g.gpu.args('poll').length, g.gpu.images[0]?.closed], [5, true]);
+  assert.deepEqual([g.gpu.args('poll').length, g.gpu.images[0]?.closed], [20, true]);
 });
 
 test('取图：读回提交后 2 秒仍未完成视为取图失败，释放图像', () => {
@@ -626,7 +629,7 @@ test('取图：SteamVR 给不出图像时每 200 毫秒再取一次，第 3 次�
   g.gpu.unready = 2;
   assert.deepEqual([GRAB_RETRY_MS, GRAB_TRIES], [200, 10]);
   assert.deepEqual(g.grab.step(), PENDING);
-  // 没到时间的帧不取
+  // 未到重试时间的帧不取图
   for (g.clock.now = 10; g.clock.now < 200; g.clock.now += 10) assert.deepEqual(g.grab.step(), PENDING);
   assert.equal(g.gpu.args('openEye').length, 1);
   g.clock.now = 200;
@@ -636,7 +639,7 @@ test('取图：SteamVR 给不出图像时每 200 毫秒再取一次，第 3 次�
   assert.deepEqual([g.gpu.args('openEye').length, g.gpu.images.length, g.sizes.length], [2, 0, 0]);
   g.clock.now = 400;
   assert.deepEqual(g.grab.step(), PENDING);
-  assert.deepEqual([g.gpu.args('openEye').length, g.gpu.images.length, g.sizes.length], [3, 1, 1]);
+  assert.deepEqual([g.gpu.args('openEye').length, g.gpu.images.length, g.sizes.length], [4, 2, 2]);
   assert.equal(g.grab.step().kind, 'done');
 });
 
@@ -682,6 +685,59 @@ test('取图：显卡设备丢失时释放图像并抛出错误', () => {
   assert.throws(() => g.grab.step(), FakeLost);
   assert.equal(g.gpu.images[0]?.closed, true);
   assert.equal(g.grab.step().kind, 'failed');
+});
+
+test('取图：同时取得另一只眼的图像；两遍读取的像素均相同即为同一帧，两只眼的图像均释放', () => {
+  const g = grabbing();
+  assert.deepEqual(g.grab.step(), PENDING);
+  assert.deepEqual(g.gpu.images.map(i => [i.eye, i.reads.length]), [[EYE_RIGHT, 2], [EYE_LEFT, 2]]);
+  const done = g.grab.step();
+  if (done.kind !== 'done' || !done.pair) assert.fail('没有取得另一只眼');
+  assert.deepEqual(done.pair.box, pairBox(g.view, { ...g.view, pose: at(-0.06, 0, 0) }, done.box));
+  assert.deepEqual([done.pair.view.pose, done.pair.bitmap.width], [at(-0.06, 0, 0), done.pair.box.right - done.pair.box.left]);
+  assert.deepEqual(g.gpu.images.map(i => i.closed), [true, true]);
+});
+
+test('取图：两次读取之间画面更新时重新读取；始终无法取得同一帧时仅返回主眼的图像', () => {
+  // 每组依次读取主眼、另一只眼、主眼、另一只眼：前 updates 组在第 at 次读取之前换一帧
+  for (const [updates, at] of [[2, 2], [2, 3], [2, 4], [Infinity, 3]] as const) {
+    const g = grabbing();
+    let reads = 0;
+    g.gpu.onRead = () => {
+      reads++;
+      if ((reads - 1) % 4 === at - 1 && Math.ceil(reads / 4) <= updates) {
+        const next = testImage(200, 200);
+        next.rgba.fill(reads, 0, next.rgba.length);
+        g.gpu.eye = next;
+      }
+    };
+    let step = g.grab.step();
+    for (let i = 0; i < 20 && step.kind === 'pending'; i++) step = g.grab.step();
+    if (step.kind !== 'done') assert.fail('取图没有完成');
+    assert.deepEqual([reads, step.pair !== null], updates === 2 ? [12, true] : [PAIR_TRIES * 4, false]);
+    assert.deepEqual(g.gpu.images.map(i => i.closed), [true, true]);
+  }
+});
+
+test('取图：无法取得另一只眼的图像时仅返回主眼的图像', () => {
+  const g = grabbing();
+  g.gpu.closedEyes = [EYE_LEFT];
+  g.grab.step();
+  const done = g.grab.step();
+  assert.deepEqual([done.kind, done.kind === 'done' && done.pair], ['done', null]);
+});
+
+test('取图：重新读取时头显姿态无效，采用已读取完成的主眼图像', () => {
+  const g = grabbing();
+  let reads = 0;
+  g.gpu.onRead = () => {
+    if (++reads !== 3) return;
+    g.gpu.eye = { ...testImage(200, 200), rgba: new Uint8Array(200 * 200 * 4) };
+    g.lose();
+  };
+  g.grab.step();
+  const kept = g.grab.step();
+  assert.deepEqual([kept.kind, kept.kind === 'done' && kept.pair, g.gpu.images.map(i => i.closed)], ['done', null, [true, true]]);
 });
 
 test('取图：取消时释放图像和进行中的读回，之后不再访问显卡', () => {

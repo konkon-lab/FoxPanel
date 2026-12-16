@@ -17,7 +17,7 @@ import { defaultRect, settle, VIEW } from './screen-translate-helpers.ts';
 const RECT = defaultRect();
 const BOX = cropBox(VIEW, RECT) ?? assert.fail('取景矩形不在图像里');
 const BITMAP: Bitmap = { width: BOX.right - BOX.left, height: BOX.bottom - BOX.top, rgba: new Uint8Array((BOX.right - BOX.left) * (BOX.bottom - BOX.top) * 4) };
-const DONE: GrabStep = { kind: 'done', bitmap: BITMAP, box: BOX, view: VIEW };
+const DONE: GrabStep = { kind: 'done', bitmap: BITMAP, box: BOX, view: VIEW, pair: null };
 const PENDING: GrabStep = { kind: 'pending' };
 
 // 位图中自上而下第 row 行的一行文字(各行间距较大，不会合并)

@@ -191,9 +191,8 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
 
   const shot: Shot = new Shot({
     grab: rect => {
-      const { eye } = settings;
       const gpu = link?.gpu;
-      return gpu ? new Grab({ now: () => performance.now(), gpu, view: (width, height) => session.view(eye, width, height) }, eye, rect) : null;
+      return gpu ? new Grab({ now: () => performance.now(), gpu, view: (eye, width, height) => session.view(eye, width, height) }, settings.eye, rect) : null;
     },
     read,
     unavailable: () => {

@@ -602,11 +602,11 @@ test('取图途中断开：眼睛图像已释放，本次截图失败(image)；�
   const { gpu, vr } = r;
   gpu.busy = true;
   r.capture();
-  assert.deepEqual([r.state().shot.phase, gpu.images.map(i => i.closed)], ['grabbing', [false]]);
+  assert.deepEqual([r.state().shot.phase, gpu.images.map(i => i.closed)], ['grabbing', [false, false]]);
   const calls = r.backend.calls.length;
   vr.emit(700);   // VREvent_Quit
   r.step(1);
-  assert.deepEqual([gpu.images.map(i => i.closed), gpu.disposed, gpu.live(), r.state().connected, r.state().shot.fault], [[true], true, [], false, 'image']);
+  assert.deepEqual([gpu.images.map(i => i.closed), gpu.disposed, gpu.live(), r.state().connected, r.state().shot.fault], [[true, true], true, [], false, 'image']);
   const after = r.backend.calls.slice(calls).map(c => c.name);
   assert.ok(after.indexOf('dispose') > after.lastIndexOf('release'));
   await r.finish();
