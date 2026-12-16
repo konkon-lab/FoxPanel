@@ -1,13 +1,15 @@
-// 与 SteamVR 的连接：未连接时每 PROBE_MS 检测一次，SteamVR 运行时建立连接；连接期间每帧读取事件、姿态和按键并交给 Room。
+// 与 SteamVR 的连接：SteamVR 运行时建立连接(探测见 _shared/openvr/probe.ts)；连接期间每帧读取事件、姿态和按键并交给 Room。
 // SteamVR 退出或单帧出错时断开；停止或出错时还原或保留偏移(见 room.ts)。
 
-import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
+import type { Handle } from '../../_shared/openvr/api.ts';
+import type { AppOptions } from '../../_shared/openvr/app.ts';
+import { Probe } from '../../_shared/openvr/probe.ts';
+import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EVENT_UNIVERSE_CHANGED, MAX_DEVICES, ROLE_LEFT, ROLE_RIGHT } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';
-import type { Handle, SpaceBackend, SpaceVr } from './api.ts';
+import type { SpaceBackend, SpaceVr } from './api.ts';
 import { NO_ORIGIN, type Frame, type FrameHand, type Room } from './room.ts';
-import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EVENT_UNIVERSE_CHANGED, MAX_DEVICES, NATIVE, ROLE_LEFT, ROLE_RIGHT } from './vr.ts';
+import { NATIVE } from './vr.ts';
 
-const PROBE_MS = 5000;        // 未连接时检测 SteamVR 的间隔
 const TICK_MS = 1000 / 90;    // 每帧循环的间隔(毫秒)
 const RECHECK_MS = 1000;      // 两次重新读取空间配置的最短间隔(毫秒)：恢复预览本身也可能引起配置变化的通知
 // 空间配置可能已变化的事件
@@ -17,12 +19,8 @@ export const ACTION_SET = '/actions/space';
 export const ACTIONS = { drag: '/actions/space/in/Drag', height: '/actions/space/in/SwitchHeight', reset: '/actions/space/in/Reset' } as const;
 const SOURCES = { left: '/user/hand/left', right: '/user/hand/right' } as const;
 
-export interface SessionDeps {
-  log(text: string, level?: LogLevel): void;
+export interface SessionDeps extends AppOptions {
   room: Room;
-  appManifest: string;
-  appKey: string;
-  actionManifest: string;
   keep(): boolean;             // 停止时保留偏移(设置 keepOnExit)
 }
 
@@ -38,11 +36,10 @@ interface Input {
 export class Session {
   private readonly deps: SessionDeps;
   private readonly backend: SpaceBackend;
+  private readonly probe: Probe;
   private vr: SpaceVr | null = null;
   private input: Input | null = null;
   private loop: NodeJS.Timeout | undefined;
-  private probeTimer: NodeJS.Timeout | undefined;
-  private failure = '';                 // 最近一次连接失败的错误文字，相同错误仅记录一次日志
   private was = { height: false, reset: false };   // 上一帧两个键是否按下(用于检测按下的时刻)
   private stale = false;                // 收到了空间配置变化的通知，尚未重新读取
   private checkedAt = -Infinity;        // 最近一次重新读取空间配置的时间(ms)
@@ -50,6 +47,7 @@ export class Session {
   constructor(deps: SessionDeps, backend: SpaceBackend = NATIVE) {
     this.deps = deps;
     this.backend = backend;
+    this.probe = new Probe({ connected: () => this.connected, running: () => this.backend.running(), connect: () => this.connect(), log: deps.log });
   }
 
   get connected(): boolean {
@@ -57,32 +55,13 @@ export class Session {
   }
 
   start(): void {
-    if (this.probeTimer) return;
-    this.probe();
-    this.probeTimer = setInterval(() => this.probe(), PROBE_MS);
+    this.probe.start();
   }
 
   // 停止探测；已连接时按设置还原或保留偏移后断开
   stop(): void {
-    clearInterval(this.probeTimer);
-    this.probeTimer = undefined;
+    this.probe.stop();
     if (this.vr) this.end(true);
-  }
-
-  private probe(): void {
-    if (this.vr) return;
-    try {
-      if (!this.backend.running()) {
-        this.failure = '';
-        return;
-      }
-      this.connect();
-      this.failure = '';
-    } catch (e) {
-      const text = errorText(e);
-      if (text !== this.failure) this.deps.log(`vr: ${text}`, 'error');
-      this.failure = text;
-    }
   }
 
   private connect(): void {
@@ -154,12 +133,12 @@ export class Session {
     }
   }
 
-  // 这一帧的姿态和按键
+  // 这一帧的姿态和按键；动作集的优先级为 0，按键仍传给游戏
   private read(vr: SpaceVr, configured: boolean): Frame {
     const pose = vr.poses();
     const { input } = this;
-    if (input) vr.activate(input.set);
-    const pressed = (action: Handle | undefined): boolean => !!input && action !== undefined && (vr.button(action, input.left) || vr.button(action, input.right));
+    if (input) vr.activate(input.set, 0);
+    const pressed = (action: Handle | undefined): boolean => !!input && action !== undefined && (vr.button(action, input.left).down || vr.button(action, input.right).down);
     const hand = (role: number, source: Handle | undefined): FrameHand => {
       const index = vr.roleIndex(role);
       const real = index > 0 && index < MAX_DEVICES;
@@ -167,7 +146,7 @@ export class Session {
       return {
         index,
         mat: p?.valid ? p.mat : null,
-        held: !!input && source !== undefined && vr.button(input.drag, source),
+        held: !!input && source !== undefined && vr.button(input.drag, source).down,
       };
     };
     const height = pressed(input?.height);

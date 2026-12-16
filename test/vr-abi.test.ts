@@ -10,8 +10,9 @@ import { OpenVR, type SpaceMemory, type VrTables } from '../components/steamvr/s
 import { OpenVrBase } from '../components/_shared/openvr/base.ts';
 import { EyeSource, MirrorError } from '../components/_shared/openvr/eye.ts';
 import {
-  APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, EVENT_QUIT, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK,
-  PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX,
+  APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, CONFIG_LIVE, EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EVENT_UNIVERSE_CHANGED, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES,
+  ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK, PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT,
+  TEXTURE_DIRECTX, TRACKING_OK,
 } from '../components/_shared/openvr/structs.ts';
 import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../components/_shared/openvr/protos.ts';
 import { invert, mul, type Mat34 } from '../components/_shared/openvr/mat.ts';
@@ -20,7 +21,7 @@ import {
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION, IVRChaperoneSetup_METHODS, IVRChaperoneSetup_VERSION,
   IVRCompositor_METHODS, IVRCompositor_VERSION,
 } from '../components/_shared/openvr/fntables.ts';
-import * as SPACE from '../components/playspace/src/vr.ts';
+import { OpenVrSpace } from '../components/playspace/src/vr.ts';
 import type { Quad } from '../components/playspace/src/space.ts';
 import { proto } from '../components/_shared/ffi.ts';
 
@@ -321,7 +322,7 @@ test('常量：左右眼、合成器没有出错的错误码、悬浮窗口应�
 });
 
 test('函数表：能取的接口各自的版本、方法顺序、原型与 fntables.ts 和 PROTOS 中同一接口的一致', () => {
-  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', input: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor' } as const;
+  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', input: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor', chaperone: 'IVRChaperoneSetup' } as const;
   assert.deepEqual(Object.keys(INTERFACES), Object.keys(pairs));
   for (const [name, iface] of Object.entries(pairs)) {
     const spec = INTERFACES[name as keyof typeof pairs];
@@ -372,7 +373,7 @@ test('原型：带调用约定的声明都在 protos.ts 的 PROTOS 和 ENTRY_PRO
   const convention = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g;
   const listed = Object.values(PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(ENTRY_PROTOS).length;
   assert.equal(protoSource.match(convention)?.length, listed);
-  const others = [structSource, entrySource, wrapSource, read('../components/_shared/openvr/base.ts'), read('../components/_shared/openvr/eye.ts')];
+  const others = [structSource, entrySource, wrapSource, read('../components/playspace/src/vr.ts'), read('../components/_shared/openvr/base.ts'), read('../components/_shared/openvr/eye.ts')];
   for (const text of others) assert.equal(text.match(convention), null);
 });
 
@@ -398,80 +399,16 @@ for (const [name, decl] of Object.entries<string>(ENTRY_PROTOS)) {
 
 // ---------- 游玩空间组件(components/playspace/src/vr.ts) ----------
 
-const spaceSource = read('../components/playspace/src/vr.ts');
-// 它定义的结构体里，上面没核对过的
-const SPACE_STRUCTS = [...new Set([...spaceSource.matchAll(/\bstruct\('(\w+)'/g)].map(m => m[1] ?? ''))];
-
-test('游玩空间：结构体都找得到，入口函数的声明和 protos.ts 的一样', () => {
-  for (const name of SPACE_STRUCTS) assert.ok(bodies.has(name), `头文件里没有 ${name}`);
-  assert.deepEqual(SPACE.ENTRY_PROTOS, ENTRY_PROTOS);
+test('常量：空间配置变化的事件、追踪正常、生效的配置和头文件一样', () => {
+  assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneUniverseHasChanged'), EVENT_UNIVERSE_CHANGED);
+  assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneRoomSetupCommitted'), EVENT_ROOM_SETUP);
+  assert.equal(enumValues.get('EVREventType_VREvent_StandingZeroPoseReset'), EVENT_STANDING_RESET);
+  assert.equal(enumValues.get('ETrackingResult_TrackingResult_Running_OK'), TRACKING_OK);
+  assert.equal(enumValues.get('EChaperoneConfigFile_Live'), CONFIG_LIVE);
 });
-
-// koffi 的命名类型整个进程只有一份，重名时用的是上面 structs.ts、protos.ts 的；重名的写法要一样，才算核对过
-test('游玩空间：和 structs.ts、protos.ts 重名的结构体、原型写法相同', () => {
-  const definition = (source: string, name: string): string => (source.split(`struct('${name}', {`)[1]?.split('});')[0] ?? '').replace(/\s+/g, '').replace(/,$/, '');
-  const both = SPACE_STRUCTS.filter(n => STRUCTS.includes(n));
-  assert.ok(both.length > 0);
-  for (const name of both) {
-    assert.ok(definition(spaceSource, name), name);
-    assert.equal(definition(spaceSource, name), definition(structSource, name), name);
-  }
-  const named = (groups: Record<string, Record<string, string>>): Map<string, string> => new Map(Object.values(groups).flatMap(g => Object.values(g)).map(d => [/(\w+)\s*\(/.exec(d)?.[1] ?? '', d]));
-  const shared = named(PROTOS);
-  for (const [name, decl] of named(SPACE.PROTOS)) if (shared.has(name)) assert.equal(decl, shared.get(name));
-});
-
-for (const name of SPACE_STRUCTS.filter(n => !STRUCTS.includes(n))) {
-  test(`游玩空间：结构体 ${name} 的大小、对齐、字段和头文件一样`, () => {
-    const k = koffi.type(name);
-    const h = layout(name);
-    assert.deepEqual({ size: k.size, align: k.alignment }, { size: h.size, align: h.align });
-    const members = Object.values(k.members ?? {});
-    assert.deepEqual(members.map(m => `${m.name} @${m.offset}`), h.fields.map(f => `${f.name} @${f.offset}`));
-    const problems = h.fields.flatMap((f, i) => {
-      const m = members[i];
-      const why = m ? mismatch(f.type, m.type) : '缺字段';
-      return why ? [`${f.name}：${why}`] : [];
-    });
-    assert.deepEqual(problems, []);
-  });
-}
-
-test('游玩空间：常量和头文件一样', () => {
-  assert.equal(Number(/k_unMaxTrackedDeviceCount = (\d+);/.exec(code)?.[1]), SPACE.MAX_DEVICES);
-  assert.equal(Number(/k_unTrackedDeviceIndex_Hmd = (\d+);/.exec(code)?.[1]), SPACE.HMD_DEVICE);
-  assert.equal(enumValues.get('ETrackedControllerRole_TrackedControllerRole_LeftHand'), SPACE.ROLE_LEFT);
-  assert.equal(enumValues.get('ETrackedControllerRole_TrackedControllerRole_RightHand'), SPACE.ROLE_RIGHT);
-  assert.equal(enumValues.get('EVREventType_VREvent_Quit'), SPACE.EVENT_QUIT);
-  assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneUniverseHasChanged'), SPACE.EVENT_UNIVERSE_CHANGED);
-  assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneRoomSetupCommitted'), SPACE.EVENT_ROOM_SETUP);
-  assert.equal(enumValues.get('EVREventType_VREvent_StandingZeroPoseReset'), SPACE.EVENT_STANDING_RESET);
-  assert.equal(enumValues.get('EVRApplicationType_VRApplication_Overlay'), SPACE.APP_OVERLAY);
-  assert.equal(enumValues.get('EVRApplicationType_VRApplication_Background'), SPACE.APP_BACKGROUND);
-  assert.equal(enumValues.get('ETrackingUniverseOrigin_TrackingUniverseRawAndUncalibrated'), SPACE.ORIGIN_RAW);
-  assert.equal(enumValues.get('ETrackedDeviceProperty_Prop_CurrentUniverseId_Uint64'), SPACE.PROP_UNIVERSE_ID);
-  assert.equal(enumValues.get('ETrackingResult_TrackingResult_Running_OK'), SPACE.TRACKING_OK);
-  assert.equal(enumValues.get('EChaperoneConfigFile_Live'), SPACE.CONFIG_LIVE);
-});
-
-test('游玩空间：带调用约定的声明都在 PROTOS 和 ENTRY_PROTOS 里', () => {
-  const listed = Object.values(SPACE.PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(SPACE.ENTRY_PROTOS).length;
-  assert.equal(spaceSource.match(/\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g)?.length, listed);
-});
-
-for (const [iface, group] of Object.entries(SPACE.PROTOS)) {
-  const table = fnTable(iface);
-  for (const [method, decl] of Object.entries<string>(group)) {
-    test(`游玩空间：原型 ${iface}.${method} 的参数和返回值和头文件一样`, () => {
-      const want = table.get(method);
-      assert.ok(want, `头文件的函数表里没有 ${method}`);
-      assert.deepEqual(protoProblems(decl, signature(want), TABLE_CONVENTION), []);
-    });
-  }
-}
 
 // 游玩空间的包装接在假函数表上：记录调用的方法名，按 answers 返回结果，未指定的返回 0
-function spaceVr(answers: Record<string, (...args: unknown[]) => unknown>, close: () => void = () => {}): { vr: SPACE.OpenVrSpace; calls: string[] } {
+function spaceVr(answers: Record<string, (...args: unknown[]) => unknown>, close: () => void = () => {}): { vr: OpenVrSpace; calls: string[] } {
   const calls: string[] = [];
   const table = {
     fn: <A extends unknown[], R>(method: string) => (...args: A): R => {
@@ -479,7 +416,7 @@ function spaceVr(answers: Record<string, (...args: unknown[]) => unknown>, close
       return (answers[method]?.(...args) ?? 0) as R;
     },
   };
-  return { vr: new SPACE.OpenVrSpace({ system: table, input: table, applications: table, chaperone: table }, close), calls };
+  return { vr: new OpenVrSpace({ system: table, input: table, applications: table, chaperone: table }, close), calls };
 }
 
 // 记下 koffi.alloc 分出、还没有用 koffi.free 释放的指针；释放没分出过的或释放两次时报错
@@ -520,7 +457,7 @@ test('游玩空间：安全边界的各个角按 HmdQuad_t 的布局写、照样
       return readable;
     },
   });
-  const idle = held.size;                                // 姿态的缓冲一直留着
+  const idle = held.size;
 
   vr.setBounds(walls);
   assert.deepEqual(stored, walls.flat(2));
@@ -543,21 +480,28 @@ test('游玩空间：安全边界的各个角按 HmdQuad_t 的布局写、照样
   assert.equal(held.size, idle);
 });
 
-test('游玩空间：断开时释放姿态的缓冲，之后不再读它、不再取姿态', t => {
+test('姿态的缓冲：首次取姿态时分配，断开时释放，之后不再读它、不再取姿态；重复断开只结束一次', t => {
   const held = heldMemory(t);
   const step = size('TrackedDevicePose_t');
   let closed = 0;
+  let tracking = TRACKING_OK;
   const { vr, calls } = spaceVr({
     GetDeviceToAbsoluteTrackingPose: (origin, _predict, buf, count) => {
-      assert.deepEqual([origin, count], [SPACE.ORIGIN_RAW, MAX_DEVICES]);
+      assert.deepEqual([origin, count], [ORIGIN_RAW, MAX_DEVICES]);
       koffi.encode(buf, 3 * step, 'TrackedDevicePose_t', {
-        mDeviceToAbsoluteTracking: { m: POSE }, vVelocity: { v: [0, 0, 0] }, vAngularVelocity: { v: [0, 0, 0] }, eTrackingResult: SPACE.TRACKING_OK, bPoseIsValid: true, bDeviceIsConnected: true,
+        mDeviceToAbsoluteTracking: { m: POSE }, vVelocity: { v: [0, 0, 0] }, vAngularVelocity: { v: [0, 0, 0] }, eTrackingResult: tracking, bPoseIsValid: true, bDeviceIsConnected: true,
       });
     },
   }, () => { closed++; });
-  assert.equal(held.size, 1);
+  assert.equal(held.size, 0);
   const pose = vr.poses();
   assert.deepEqual(pose(3), { valid: true, mat: POSE });
+  // 追踪不正常的设备视为无效
+  tracking = 201;
+  assert.equal(vr.poses()(3).valid, false);
+  assert.equal(vr.posesIn(ORIGIN_RAW)(3).valid, true);
+  assert.equal(held.size, 1);
+  vr.shutdown();
   vr.shutdown();
   assert.deepEqual([held.size, closed], [0, 1]);
   calls.length = 0;
@@ -1233,7 +1177,7 @@ test('跟着游玩空间：未指定基准保存位置时保存在模块内，�
 
 // ---------- 各悬浮窗口应用共用的包装(components/_shared/openvr) ----------
 
-// 记录调用的假函数表(六个接口都有)：和 wrapped 里的一样，「接口.方法名」和参数记下来，返回 answers 里定的值
+// 记录调用的假函数表(七个接口都有)：和 wrapped 里的一样，「接口.方法名」和参数记下来，返回 answers 里定的值
 function recorded(): { tables: Tables; answers: Map<string, unknown>; taken(): unknown[][] } {
   const calls: { name: string; args: unknown[] }[] = [];
   const answers = new Map<string, unknown>();
@@ -1248,6 +1192,7 @@ function recorded(): { tables: Tables; answers: Map<string, unknown>; taken(): u
   const tables: Tables = {
     system: table('IVRSystem'), overlay: table('IVROverlay'), input: table('IVRInput'),
     applications: table('IVRApplications'), renderModels: table('IVRRenderModels'), compositor: table('IVRCompositor'),
+    chaperone: table('IVRChaperoneSetup'),
   };
   return { tables, answers, taken: () => calls.splice(0).map(c => [c.name, ...c.args]) };
 }

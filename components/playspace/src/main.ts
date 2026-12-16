@@ -5,11 +5,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import { useOpenVrDll } from '../../_shared/openvr/entry.ts';
 import { isObject } from '../../_shared/util.ts';
 import type { SpaceBackend } from './api.ts';
 import { Room, type RoomOptions } from './room.ts';
 import { Session } from './session.ts';
-import { useOpenVrDll } from './vr.ts';
 
 export const APP_KEY = 'yanuo.playspace';            // 本组件在 SteamVR 中的应用键(与 vr/manifest.vrmanifest 一致)
 const HEIGHT_DEFAULT = 0.5;                           // 高度切换的升高量的默认值(米)

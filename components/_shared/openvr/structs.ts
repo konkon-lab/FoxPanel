@@ -13,6 +13,7 @@ export const TrackedDevicePose = struct('TrackedDevicePose_t', {
   mDeviceToAbsoluteTracking: HmdMatrix34, vVelocity: HmdVector3, vAngularVelocity: HmdVector3,
   eTrackingResult: 'int', bPoseIsValid: 'bool', bDeviceIsConnected: 'bool',
 });
+export const HmdQuad = struct('HmdQuad_t', { vCorners: koffi.array(HmdVector3, 4) });
 struct('VROverlayIntersectionParams_t', { vSource: HmdVector3, vDirection: HmdVector3, eOrigin: 'int' });
 struct('VROverlayIntersectionResults_t', { vPoint: HmdVector3, vNormal: HmdVector3, vUVs: HmdVector2, fDistance: 'float' });
 export const DigitalActionData = struct('InputDigitalActionData_t', {
@@ -33,6 +34,7 @@ struct('RenderModel_ControllerMode_State_t', { bScrollWheelVisible: 'bool' });
 // 结构体的字节数(原生调用要传)
 export const SIZE = {
   digital: koffi.sizeof(DigitalActionData), analog: koffi.sizeof(AnalogActionData), actionSet: koffi.sizeof(ActiveActionSet), event: koffi.sizeof(VREvent), pose: koffi.sizeof(TrackedDevicePose),
+  quad: koffi.sizeof(HmdQuad),
 };
 
 // openvr_capi.h 里的常量
@@ -45,6 +47,11 @@ export const HMD_DEVICE = 0;                 // k_unTrackedDeviceIndex_Hmd：头
 export const ROLE_LEFT = 1;                  // ETrackedControllerRole：左手
 export const ROLE_RIGHT = 2;                 // ETrackedControllerRole：右手
 export const EVENT_QUIT = 700;               // EVREventType：SteamVR 正在退出
+export const EVENT_UNIVERSE_CHANGED = 801;   // EVREventType：安全边界的数据换成了另一个追踪空间的
+export const EVENT_ROOM_SETUP = 807;         // EVREventType：房间设置已写入配置
+export const EVENT_STANDING_RESET = 808;     // EVREventType：站立空间的原点已重置(重新居中)
+export const TRACKING_OK = 200;              // ETrackingResult：追踪正常
+export const CONFIG_LIVE = 1;                // EChaperoneConfigFile：生效的空间配置
 export const PROP_MODEL_NUMBER = 1001;       // ETrackedDeviceProperty：设备型号(字符串)
 export const PROP_RENDER_MODEL = 1003;       // ETrackedDeviceProperty：设备模型名(字符串)
 export const PROP_DISPLAY_FREQUENCY = 2002;  // ETrackedDeviceProperty：头显刷新率(Hz)
@@ -64,7 +71,7 @@ export const EVENTS_MAX = 64;                // 一帧最多取的事件数
 export const RGBA_BYTES = 4;                 // 交给 SetOverlayRaw 的图像每像素的字节数
 
 // koffi 读出的一个设备的姿态
-export interface RawPose { mDeviceToAbsoluteTracking: { m: number[] }; bPoseIsValid: boolean; bDeviceIsConnected: boolean }
+export interface RawPose { mDeviceToAbsoluteTracking: { m: number[] }; eTrackingResult: number; bPoseIsValid: boolean; bDeviceIsConnected: boolean }
 
 // 结构体里的 3×4 矩阵(koffi 读出的是 { m: 12 个 float })收窄成刚体变换；不是的时候为 null
 export function matrixOf(raw: unknown): Mat34 | null {

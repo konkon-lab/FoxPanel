@@ -34,7 +34,7 @@
 | `components/steamvr/src/openvr.ts` | `OpenVR`：`Vr` 的原生实现，在共用的 `OpenVrBase` 之上加面板空间、手柄模型里的指尖、应用登记。构造函数收五个接口的函数表(`VrTables`)和连接时的选项，`OpenVR.connect()` 传的是原生的函数表；面板空间和 SteamVR 的站立空间、原始空间之间的换算都在这里(见「面板空间」) |
 | `components/steamvr/src/fake.ts` | `FakeVr`、`FakeGpu`：不依赖原生库的 `Vr` 和 `Gpu`，每次调用都记下来，姿态、按键、求交结果、哪个方法出错由外部提供(公共部分在 `components/_shared/openvr/fake.ts`)。测试和模拟模式用它 |
 
-和别的组件共用的原生绑定在 `components/_shared/`(游玩空间组件用其中的 `ffi.ts`、`openvr/table.ts`、`openvr/fntables.ts`，截图翻译组件用 `openvr/` 和 `d3d/` 的全部)：
+和别的组件共用的原生绑定在 `components/_shared/`(游玩空间组件用 `openvr/`，截图翻译组件用 `openvr/` 和 `d3d/`)：
 
 | 文件 | 内容 |
 |---|---|
@@ -47,7 +47,7 @@
 | `components/_shared/openvr/entry.ts` | `openvr_api.dll` 的入口：DLL 的位置(`useOpenVrDll`)、探测 SteamVR 在不在运行(`runtimeRunning`)、以悬浮窗口应用身份初始化并取各接口的函数表(`openTables`)、结束(`closeOpenVr`)。初始化和结束是整个进程的：一个进程里只有一个连接 |
 | `components/_shared/openvr/api.ts` | 公共部分的接口：`TrackingVr`(姿态、事件、动作)、`OverlayVr`(加上悬浮窗口)、`FrameGpu`(共享纹理复制到常驻纹理)，以及句柄、姿态、按键的类型；各组件的接口在此之上加自己用到的方法 |
 | `components/_shared/openvr/base.ts` | 公共部分的原生实现。`OpenVrCore`：设备姿态(按给的空间取)、事件、追踪空间编号，动作清单、动作句柄、动作集、数字动作、一维模拟动作(`axis`)和动作的状态来自哪个按键(`origin`)；姿态的缓冲首次用到时分配，断开时释放。`OpenVrBase`：在此之上加刷新率、头显所在的显卡和悬浮窗口(建和销毁、显示和隐藏、宽度、排序、贴纹理和贴像素、预乘透明度的标记、位置) |
-| `components/_shared/openvr/app.ts` | `identify`：临时登记应用清单、将本进程标识为其中的应用、设置动作清单(截图翻译用；显示方永久登记，不用它) |
+| `components/_shared/openvr/app.ts` | `identify`：临时登记应用清单、将本进程标识为其中的应用、设置动作清单(游玩空间、截图翻译用；显示方永久登记，不用它) |
 | `components/_shared/openvr/probe.ts` | `Probe`：没连着时每 5 秒(`PROBE_MS`)探测一次、SteamVR 在运行就连接，同一个错误只记一次日志；`tickMs` 由头显刷新率算每帧循环的间隔。断开时的清理由各组件自己做 |
 | `components/_shared/openvr/fake.ts` | 不依赖原生库的公共部分：记录调用的 `Recorder`、悬浮窗口和输入(`FakeOverlayVr`)、显卡设备的对象(`FakeFrameGpu`) |
 | `components/_shared/openvr/eye.ts` | `EyeSource`：一只眼睛的视锥(`GetProjectionRaw` 的四个值)、眼睛相对头显的变换、眼睛的图像(合成器的镜像纹理，取不到时抛出带错误码的 `MirrorError`)。显示方不用它 |

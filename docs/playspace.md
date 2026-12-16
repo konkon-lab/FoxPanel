@@ -11,7 +11,7 @@
 | `src/room.ts` | 一次连接里的游玩空间：开始时的配置、挪动、预览、还原和保留、追踪空间换了 |
 | `src/space.ts` | 换算(纯函数)：平移和绕竖直轴转、安全边界、上限 |
 | `src/gesture.ts` | 世界怎么动(纯函数)：拖动、高度切换 |
-| `src/api.ts`、`src/vr.ts` | 用到的 SteamVR 能力的接口和原生实现(koffi；矩阵运算在 `components/_shared/openvr/mat.ts`，koffi 的公共部分在 `components/_shared/ffi.ts`，函数表在 `components/_shared/openvr/` 的 `table.ts` 和 `fntables.ts`；结构体、函数原型、常量是它自己写的) |
+| `src/api.ts`、`src/vr.ts` | 用到的 SteamVR 能力的接口和原生实现：姿态、事件、动作用 `components/_shared/openvr/` 的公共部分(见 [SteamVR 悬浮面板](steamvr.md))，这里只有空间配置的读写和「追踪正常才算有效」的姿态 |
 | `vr/manifest.vrmanifest`、`vr/actions.json` | SteamVR 应用清单(应用键 `yanuo.playspace`)和动作清单 |
 
 ## 原点和挪动
@@ -36,7 +36,7 @@ SteamVR 的空间配置里记录站立空间的原点在原始空间(驱动的�
 
 - 拖动的手变了(按下、松开、换手、追踪丢失)的那一帧仅记录位置，不移动；一帧里有一只手挪了 0.5 米以上当作追踪跳变，这一帧不动。两手的水平距离不到 5 厘米时连线没有方向，只平移不转。
 - 动作集以优先级 0 更新，同样的按键照样交给游戏。
-- 和显示方是同一个可执行文件，SteamVR 无法区分两个进程是不同的应用。连上后组件临时登记自己的应用清单(`AddApplicationManifest`，`bTemporary` 为真，不留在 SteamVR 里)，用 `IdentifyApplication` 把本进程识别为 `yanuo.playspace`，再设动作清单。上述步骤失败只记警告(`vr: cannot identify as yanuo.playspace (<错误码>)` 等)，挪动照常。
+- 和显示方是同一个可执行文件，SteamVR 无法区分两个进程是不同的应用。连上后组件临时登记自己的应用清单(`AddApplicationManifest`，`bTemporary` 为真，不留在 SteamVR 里)，用 `IdentifyApplication` 把本进程识别为 `yanuo.playspace`，再设动作清单。这几步在 `components/_shared/openvr/app.ts` 的 `identify`，截图翻译同样用它；失败只记警告(`cannot identify as yanuo.playspace: <错误码>` 等)，挪动照常。
 
 ## 高度切换、还原
 

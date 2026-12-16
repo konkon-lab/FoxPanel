@@ -2,7 +2,7 @@
 // 由 test/vr-abi.test.ts 依据 openvr_capi.h 核对。声明里括号前的名字是整个进程共用的命名类型，各条不重名。
 
 import {
-  IVRApplications_METHODS, IVRApplications_VERSION, IVRCompositor_METHODS, IVRCompositor_VERSION, IVRInput_METHODS, IVRInput_VERSION,
+  IVRApplications_METHODS, IVRApplications_VERSION, IVRChaperoneSetup_METHODS, IVRChaperoneSetup_VERSION, IVRCompositor_METHODS, IVRCompositor_VERSION, IVRInput_METHODS, IVRInput_VERSION,
   IVROverlay_METHODS, IVROverlay_VERSION, IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION,
 } from './fntables.ts';
 import type { Table } from './table.ts';
@@ -62,6 +62,16 @@ export const PROTOS = {
     GetMirrorTextureD3D11: 'int __stdcall vrMirrorTexture(int eye, void *device, _Out_ void **view)',
     ReleaseMirrorTextureD3D11: 'void __stdcall vrReleaseMirrorTexture(void *view)',
   },
+  IVRChaperoneSetup: {
+    CommitWorkingCopy: 'bool __stdcall vrCommit(int file)',
+    RevertWorkingCopy: 'void __stdcall vrRevert()',
+    GetWorkingCollisionBoundsInfo: 'bool __stdcall vrGetBounds(void *quads, _Inout_ uint32 *count)',
+    GetWorkingStandingZeroPoseToRawTrackingPose: 'bool __stdcall vrGetStanding(_Out_ HmdMatrix34_t *m)',
+    SetWorkingCollisionBoundsInfo: 'void __stdcall vrSetBounds(void *quads, uint32 count)',
+    SetWorkingStandingZeroPoseToRawTrackingPose: 'void __stdcall vrSetStanding(const HmdMatrix34_t *m)',
+    ShowWorkingSetPreview: 'void __stdcall vrShowPreview()',
+    HideWorkingSetPreview: 'void __stdcall vrHidePreview()',
+  },
 } as const;
 
 // openvr_api.dll 入口函数的声明，键是导出名
@@ -85,6 +95,7 @@ export const INTERFACES = {
   applications: iface(IVRApplications_VERSION, IVRApplications_METHODS, PROTOS.IVRApplications),
   renderModels: iface(IVRRenderModels_VERSION, IVRRenderModels_METHODS, PROTOS.IVRRenderModels),
   compositor: iface(IVRCompositor_VERSION, IVRCompositor_METHODS, PROTOS.IVRCompositor),
+  chaperone: iface(IVRChaperoneSetup_VERSION, IVRChaperoneSetup_METHODS, PROTOS.IVRChaperoneSetup),
 };
 export type TableName = keyof typeof INTERFACES;
 // 各接口的函数表

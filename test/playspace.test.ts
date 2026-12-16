@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
-import type { Handle, SpaceBackend, SpaceVr } from '../components/playspace/src/api.ts';
+import type { Button, Handle } from '../components/_shared/openvr/api.ts';
+import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, ROLE_LEFT } from '../components/_shared/openvr/structs.ts';
+import type { SpaceBackend, SpaceVr } from '../components/playspace/src/api.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
 import { APP_KEY, mount, readKeep, readOptions } from '../components/playspace/src/main.ts';
 import { Room, type Frame, type FrameHand } from '../components/playspace/src/room.ts';
 import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/session.ts';
 import { canSave, inReach, sameOrigin, shift, turnAbout, wallsAt, type Quad } from '../components/playspace/src/space.ts';
-import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, ROLE_LEFT } from '../components/playspace/src/vr.ts';
 
 const DEG = Math.PI / 180;
 
@@ -57,8 +58,8 @@ class FakeSpace implements SpaceVr {
     return this.handles.push(name) - 1;
   }
   activate(): void { /* 动作集一直是最新的 */ }
-  button(action: Handle, device: Handle): boolean {
-    return this.down.has(`${this.handles[Number(action)]} ${this.handles[Number(device)]}`);
+  button(action: Handle, source: Handle): Button {
+    return { down: this.down.has(`${this.handles[Number(action)]} ${this.handles[Number(source)]}`), changed: false };
   }
   revert(): void {
     this.calls.push('revert');
