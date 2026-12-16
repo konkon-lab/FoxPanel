@@ -1,4 +1,4 @@
-<!-- 标题行里的图标按钮：48×48，图标放插槽，悬停显示名字并变靛蓝；点击由外面接(click) -->
+<!-- 标题行里的图标按钮：48×48，图标放插槽，悬停显示名字并变靛蓝；点击事件由父组件处理(click) -->
 <script setup lang="ts">
 defineProps<{ title: string; disabled?: boolean | undefined }>();
 </script>

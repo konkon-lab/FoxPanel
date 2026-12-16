@@ -1,5 +1,5 @@
-<!-- 下拉框：白底细边，右侧箭头；点一下展开、再点收起，点外面或按 Esc 也收起。
-     展开的列表挂在 body 上(不会被滚动区域裁掉)，至少和框一样宽、最宽 480px，选项文字完整显示(长了换行)；
+<!-- 下拉框：白底细边，右侧箭头；单击展开，再次单击收起；单击外部或按 Esc 亦收起。
+     展开的列表挂载于 body(不被滚动区域裁剪)，至少和框一样宽、最宽 480px，选项文字完整显示(过长时换行)；
      选项可分组，当前项淡靛蓝底加勾；allowCustom 时底部有一行输入框，回车用输入的值 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
@@ -8,7 +8,7 @@ import type { DropOption } from './drop-option.ts';
 
 const PANEL_MAX = 480;        // 列表最宽(px)
 const PANEL_HEIGHT = 320;     // 列表最高(px)
-const PANEL_MIN_GUESS = 160;  // 估算列表宽度时的下限(px)：框比它窄时按它算
+const PANEL_MIN_GUESS = 160;  // 估算列表宽度时的下限(px)：框宽度小于该值时取该值
 const GAP = 4;                // 列表和框之间的距离(px)
 const EDGE = 8;               // 列表离窗口左右边的最小距离(px)
 
@@ -36,7 +36,7 @@ const sections = computed(() => {
   return out;
 });
 
-// 列表的位置：和框左对齐、在框下面；下面放不下而上面更宽敞时翻到上面，右边放不下时往左挪
+// 列表的位置：和框左对齐、在框下面；下方空间不足且上方更宽裕时向上展开，右侧空间不足时向左偏移
 function place(): void {
   const r = trigger.value?.getBoundingClientRect();
   if (!r) return;

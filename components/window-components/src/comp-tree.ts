@@ -1,5 +1,5 @@
 // 组件页的组件树：设置里的分组按顺序排，不在分组里的组件在顶层排在分组后面，加载失败的放最后；
-// 组合包在它所在的那一段里自成一层(位置以领头的组件为准)；以及分组的增删改、折叠、拖动。
+// 组合包在所属段内单独构成一层(位置以领头组件为准)；以及分组的增删改、折叠、拖动。
 
 import { computed, ref } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
@@ -10,7 +10,7 @@ import { filterItems, flatRows, indexPacks, isFollower, itemsOf, leadOf, moveUni
 import { moveNear } from './values.ts';
 import { chosenName, ownName, packKey } from '../../_shared/window/packs.ts';
 
-// 树里各段的 key(nav.group 和设置里的 folded 用它)：分组是 groupKey(id)，另外两段不是分组；组合包那一层是 packKey(包的标识)
+// 树里各段的 key(nav.group 和设置里的 folded 用它)：分组是 groupKey(id)，其余两段不属于分组；组合包所在层级的 key 为 packKey(包标识)
 export const groupKey = (id: string): string => `u:${id}`;
 export const BROKEN_KEY = 'd:broken';   // 「加载失败」
 export const ROOT_KEY = 'd:root';       // 树的顶层
@@ -107,7 +107,7 @@ export const visibleRoot = computed<TreeRows>(() => {
 
 export const findGroup = (key: string): TreeGroup | undefined => tree.value.find(g => g.key === key);
 
-// 装着的一个组合包(key 是它那一层的 key)
+// 已安装的组合包(key 为其所在层级的 key)
 export const findPack = (key: string): PackInfo | undefined => store.comps.packs.find(p => packKey(p.name) === key);
 
 // 组合包里装着的组件，按包里的顺序
@@ -130,7 +130,7 @@ export function resetFolded(): void {
   foldedInTree.value = {};
 }
 
-// 改分组的默认折叠，组件树跟着变
+// 修改分组的默认折叠状态，组件树同步更新
 export function setDefaultFolded(key: string, folded: boolean): void {
   setFolded(key, folded);
   void patch({ kind: 'fold', key, folded });
@@ -147,7 +147,7 @@ export function moveGroup(key: string, before: string | null): void {
   void saveGroups(rest);
 }
 
-// 新建分组，返回它的 key；没存上时是 null
+// 新建分组并返回其 key；保存失败时返回 null
 export async function newGroup(): Promise<string | null> {
   const id = `g${Date.now().toString(36)}`;
   const ok = await saveGroups([...store.settings.components.groups, { id, name: t('cp.newGroupName'), ids: [] }]);
@@ -166,7 +166,7 @@ export function removeGroup(id: string): void {
 }
 
 // 把组件移进分组(key 是 ROOT_KEY 时移到顶层)；before = 排在这个组件前面。
-// 组合包整个一起移(id 是它领头的组件)；子组件自己不能移
+// 组合包整体移动(id 为其领头组件)；子组件不可单独移动
 export function moveTo(id: string, key: string, before?: string): void {
   const all = store.settings.components.groups;
   const to = key === ROOT_KEY ? null : all.find(g => groupKey(g.id) === key)?.id;
@@ -178,7 +178,7 @@ export function moveTo(id: string, key: string, before?: string): void {
 // 两个组件同类：形式和 of 都相同
 const alike = (a: ComponentRow, b: ComponentRow): boolean => a.form === b.form && a.of === b.of;
 
-// 同类组件的显示次序：把 id 挪到 target 旁边
+// 同类组件的显示次序：将 id 移至 target 相邻位置
 function reorderAlike(id: string, target: string): void {
   const rows = store.comps.rows;
   const from = rows.find(r => r.id === id);
@@ -188,8 +188,8 @@ function reorderAlike(id: string, target: string): void {
   void patch({ kind: 'order', ids: moveNear(same, id, target) });
 }
 
-// 拖到一个组件上(key = 它所在的那一段)：同一个分组里调成员顺序，同类的还调显示次序；跨分组(含顶层)时移过去。
-// 组合包整个一起挪，落在别的组合包里的组件上时按落在那个包上算；子组件自己不能挪；组合包里的组件不调显示次序
+// 拖放到某组件上(key 为其所在段)：同一分组内调整成员顺序，同类组件同时调整显示次序；跨分组(含顶层)时移入目标分组。
+// 组合包整体移动，放置到其他组合包的成员上时视为放置到该组合包；子组件不可单独移动；组合包内的组件不调整显示次序
 export function dropOn(id: string, target: ComponentRow, key: string): void {
   const index = packIndex.value;
   if (isFollower(id, index) || leadOf(target.id, index) === id) return;

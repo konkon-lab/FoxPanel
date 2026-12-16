@@ -1,6 +1,6 @@
 <!-- 组件树里一段(一个分组，或顶层)的各行：单个组件一行；组合包自成一层——标题行(三角、包的图标、主组件的名字和状态灯；
      没有主组件时是包名和组件数)和下面缩进的各组件行，左边一条细线。拖标题行是拖整个包，包里的组件行不能拖；
-     拖到包里任何一行上都按落在这个包上算，落点线画在整个包的上边或下边 -->
+     拖放到包内任意一行均视为放到该包上，落点线绘制在整个包的上边或下边 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ChevronRight, Package } from '@lucide/vue';
@@ -14,10 +14,10 @@ import { packKey, packLead } from '../../_shared/window/packs.ts';
 
 const props = defineProps<{ seg: TreeRows; top?: boolean }>();
 
-// 正在拖组件或分组：能拖的行鼠标是移动的样子
+// 正在拖动组件或分组：可拖动的行显示移动光标
 const moving = computed(() => dragging.value !== null || draggingGroup.value !== null);
 
-// 状态灯：出错红、在用绿、关着灰
+// 状态灯：出错为红色、在用为绿色、停用为灰色
 const led = (r: ComponentRow): string => (r.error ? 'err' : r.active ? 'ok' : 'idle');
 
 const keyOf = (p: PackNode): string => packKey(p.info.name);
@@ -33,7 +33,7 @@ function startPack(p: PackNode, e: DragEvent): void {
   const box = (e.currentTarget as HTMLElement).parentElement;
   if (box && e.dataTransfer) e.dataTransfer.setDragImage(box, e.offsetX, e.offsetY);
 }
-// 放到组合包上：按落在这个包上算(显示着的任一个成员都代表这个包)
+// 放到组合包上：视为放到该包上(任一可见成员均代表该包)
 function dropPack(p: PackNode): void {
   const lead = p.all[0];
   if (lead) dropRow(lead, props.seg);

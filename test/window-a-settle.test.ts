@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSettle } from '../components/_shared/window/settle.ts';
 
-test('待交的值：停下够久才交，只交最新的一个', t => {
+test('待交的值：输入停止足够时长后才提交，仅提交最新值', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const got: number[] = [];
   const settle = createSettle<number>(300, v => got.push(v));
@@ -22,7 +22,7 @@ test('待交的值：停下够久才交，只交最新的一个', t => {
   assert.deepEqual(got, [2, 2]);
 });
 
-test('待交的值：flush 立刻交没交的那个，之后到时间不重复交；没有待交的值时什么都不做', t => {
+test('待交的值：flush 立即提交尚未提交的值，之后到时间不重复交；没有待交的值时什么都不做', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const got: number[] = [];
   const settle = createSettle<number>(300, v => got.push(v));
@@ -45,7 +45,7 @@ test('待交的值：flush 立刻交没交的那个，之后到时间不重复�
   assert.deepEqual(got, [5, 7]);
 });
 
-test('待交的值：交的过程中记下的新值照常等着交', t => {
+test('待交的值：提交过程中记录的新值照常等待提交', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const got: number[] = [];
   const settle = createSettle<number>(300, v => {

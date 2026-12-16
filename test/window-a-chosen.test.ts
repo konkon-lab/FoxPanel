@@ -25,7 +25,7 @@ const rows = (): ComponentRow[] => [
 const ids = (list: readonly ComponentRow[]): string[] => list.map(r => r.id);
 const find = (list: readonly ComponentRow[], id: string): ComponentRow => list.find(r => r.id === id) ?? assert.fail(`没有 ${id}`);
 
-test('选用的组件：按设置项的顺序，各设置项只认提供它那个服务的、装着的组件', () => {
+test('选用的组件：按设置项的顺序，各设置项仅接受提供对应服务且已安装的组件', () => {
   const all = rows();
   const owner = find(all, 'tts');
   assert.deepEqual(ids(chosenRows(owner, { main: 'b', backup: 'a', mt: 'mt' }, all)), ['b', 'a', 'mt']);
@@ -56,7 +56,7 @@ test('草稿的建立：选中的组件各取一份，和保存着的设置互�
   assert.deepEqual(chosenDirty(drafts, find(all, 'b')), []);
   assert.deepEqual(chosenPatches(drafts, all), []);
 
-  // 已有的草稿再对一遍不重取
+  // 再次同步时不重新读取已有草稿
   const had = drafts['a'];
   assert.ok(had);
   had.draft['speed'] = 1.5;
@@ -66,7 +66,7 @@ test('草稿的建立：选中的组件各取一份，和保存着的设置互�
   assert.deepEqual(chosenDirty(drafts, find(all, 'a')), ['speed']);
 });
 
-test('草稿的跟随：设置在别处改了时没改过的项跟着变，改过的留着', () => {
+test('草稿的跟随：设置在别处改了时未修改的项随之更新，已修改的项保留', () => {
   const all = rows();
   const a = find(all, 'a');
   const drafts: ChosenDrafts = {};
@@ -82,7 +82,7 @@ test('草稿的跟随：设置在别处改了时没改过的项跟着变，改�
   assert.notEqual(had.saved, a.config);
   assert.deepEqual(chosenDirty(drafts, a), ['speed']);
 
-  // 别处保存的值和草稿里的一样时：这一项不算改动，之后接着跟
+  // 别处保存的值和草稿里的一样时：该项不计为改动，之后继续跟随
   a.config = { ...a.config, speed: 1.5 };
   syncChosen(drafts, [a], all);
   assert.deepEqual(chosenDirty(drafts, a), []);
@@ -91,7 +91,7 @@ test('草稿的跟随：设置在别处改了时没改过的项跟着变，改�
   assert.equal(had.draft['speed'], 4);
 });
 
-test('下拉换走的组件：草稿留着、接着跟随，它的改动仍然算没保存并被提交', () => {
+test('下拉框中被替换的组件：保留草稿并继续跟随，它的改动仍然算没保存并被提交', () => {
   const all = rows();
   const owner = find(all, 'tts');
   const a = find(all, 'a');
@@ -172,7 +172,7 @@ test('保存的顺序：secret 逐个，本组件的设置一次，再是选用�
     { kind: 'configs', id: 'a', values: { speed: 1.5 } },
     { kind: 'configs', id: 'b', values: { speed: 0.5 } },
   ]);
-  // 本组件没有改动时没有它那一步
+  // 本组件无改动时不含该步骤
   assert.deepEqual(saveSteps('tts', {}, {}, chosen), chosen);
   assert.deepEqual(saveSteps('tts', { apiKey: 'k' }, {}, []), [{ kind: 'secret', id: 'tts', key: 'apiKey', value: 'k' }]);
   assert.deepEqual(saveSteps('tts', {}, {}, []), []);
@@ -237,7 +237,7 @@ test('清单 provides 里各服务名的提示：没在用、待命、提供了�
   assert.deepEqual(serviceNotices(row('plain', { active: true }), true, []), []);
 });
 
-// 提供 output 的三个组件：s 是正在看的那个，r1、r2 是别的提供者
+// 提供 output 的三个组件：s 为当前查看的组件，r1、r2 是别的提供者
 const serving = (name: string, on: boolean, rivals: number) => ({ name, serving: on, rivals });
 const output = (id: string, more: Partial<ComponentRow>): ComponentRow => row(id, { provides: ['output'], active: true, ...more });
 
@@ -258,7 +258,7 @@ test('服务有别的在用的提供者、生效的是这个组件：「提供�
   assert.deepEqual(serviceNotices(s, false, all), []);
 });
 
-test('服务有别的在用的提供者、生效的是别的组件：「当前选用的不是此组件」带选用它的改动，待命的那条不出', () => {
+test('服务有别的在用的提供者、生效的是别的组件：「当前选用的不是此组件」带选用它的改动，不显示待命提示', () => {
   const choose = { kind: 'choose', service: 'output', id: 's' };
   const s = output('s', { serves: [serving('output', false, 1)] });
   const all = [output('r1', { serves: [serving('output', true, 1)] }), s];
@@ -272,11 +272,11 @@ test('服务有别的在用的提供者、一个生效的都没有：「尚未�
   const s = output('s', { serves: [serving('output', false, 1)] });
   const all = [s, output('r1', { serves: [serving('output', false, 1)] }), row('other', { provides: ['extra'], active: true, serves: [serving('extra', true, 0)] })];
   assert.deepEqual(serviceNotices(s, true, all), [{ name: 'output', text: 'cp.noneChosen', tone: 'warn', choose }]);
-  // 列表里只有它自己那一行生效着时也算没有
+  // 列表中仅其自身一行生效时也视为没有
   assert.deepEqual(serviceNotices(s, true, [{ ...s, serves: [serving('output', true, 1)] }]), [{ name: 'output', text: 'cp.noneChosen', tone: 'warn', choose }]);
 });
 
-test('各服务名分开判：一个要选用，一个照常，没在用的组件不带选用', () => {
+test('各服务名分别判断：一项需要选用，另一项无需选用，没在用的组件不带选用', () => {
   const s = row('s', { provides: ['output', 'extra'], active: true, serves: [serving('output', false, 1), serving('extra', true, 0)], standby: ['extra'] });
   const all = [s, output('r1', { serves: [serving('output', true, 1)] })];
   assert.deepEqual(serviceNotices(s, true, all), [
@@ -317,7 +317,7 @@ test('选用的组件的各节：列密钥以外、说要列的设置项，一�
   assert.deepEqual(chosenSections([], () => true), []);
 });
 
-// 详情页的那一块：组件列表、正在显示的 tts 和它的草稿都是响应式的；测试结束时停掉监听
+// 详情页中的选用部分：组件列表、正在显示的 tts 和它的草稿都是响应式的；测试结束时停掉监听
 function page(t: TestContext, draftValues: Record<string, unknown>): { all: ComponentRow[]; draft: Record<string, unknown>; chosen: Chosen } {
   const all = reactive(rows());
   const draft = reactive<Record<string, unknown>>(draftValues);
@@ -341,7 +341,7 @@ test('useChosen：选中的组件各一节，值取自草稿；改了的项算�
   assert.deepEqual(chosen.dirtyOf(a), ['speed']);
   assert.deepEqual(chosen.changes.value, [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
 
-  // 没选中过的组件没有草稿：显示保存着的设置，改它不收
+  // 没选中过的组件没有草稿：显示已保存的设置，对其修改不予记录
   const b = find(all, 'b');
   chosen.set(b, 'speed', 9);
   assert.equal(chosen.valuesOf(b), b.config);
@@ -388,7 +388,7 @@ test('useChosen：下拉换走后前一个组件的改动仍然算没保存并�
   assert.deepEqual(chosen.changes.value.map(p => p.id), ['b']);
 });
 
-test('useChosen：有草稿的组件卸载了，它的改动不提交；reset 丢掉全部草稿、按选中着的重新取', async t => {
+test('useChosen：有草稿的组件卸载了，它的改动不提交；reset 清除全部草稿，按当前选中的组件重新读取', async t => {
   const { all, draft, chosen } = page(t, { main: 'a', backup: 'b' });
   chosen.set(find(all, 'a'), 'speed', 1.5);
   chosen.set(find(all, 'b'), 'speed', 0.5);

@@ -1,15 +1,15 @@
-// 组件树里拖组件的状态：正在拖的那一项、拖到了谁上面，和放下时做的事；树的各段共用。
+// 组件树的拖动状态：当前拖动项、悬停目标及放置时的处理；树的各段共用。
 
 import { ref } from 'vue';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { dropOn, type TreeRows } from './comp-tree.ts';
 import { dropLine, itemLead } from './pack-tree.ts';
 
-export const dragging = ref<string | null>(null);   // 正在拖的那一项领头的组件 id
+export const dragging = ref<string | null>(null);   // 当前拖动项的领头组件 id
 export const draggingGroup = ref<string | null>(null);   // 正在拖的分组 key
-export const over = ref<string | null>(null);       // 拖到上面的分组 key，或那一项领头的组件 id
+export const over = ref<string | null>(null);       // 悬停目标的分组 key，或目标项的领头组件 id
 
-// 拖组件到 seg 这一段里领头是 lead 的那一项上时落点线画在哪边：同一段里往下拖落在它后面，其余落在它前面
+// 将组件拖至 seg 段中领头为 lead 的项时落点线的位置：同段内向下拖动置于其后，其余情况置于其前
 export function lineOf(lead: string, seg: TreeRows): 'before' | 'after' | null {
   const id = dragging.value;
   return id && over.value === lead ? dropLine(seg.items.map(itemLead), id, lead) : null;

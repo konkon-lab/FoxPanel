@@ -1,6 +1,6 @@
 <!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条(加载出错、必需的服务、
-     选用的组件、依赖链上没填的密钥、提供的服务等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，都改在草稿里，保存设置时一起提交；
-     别的组件放进来的节(插槽 component-details) -->
+     选用的组件、依赖链上未填写的密钥、提供的服务等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，修改均记入草稿，保存设置时一并提交；
+     其他组件添加的节(插槽 component-details) -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
@@ -32,12 +32,12 @@ const props = defineProps<{ row: ComponentRow }>();
 
 const rowOf = (id: string | null): ComponentRow | undefined => store.comps.rows.find(r => r.id === id);
 
-// 草稿：组件换了或保存后重新取
+// 草稿：切换组件或保存后重新获取
 const draft = reactive<Record<string, unknown>>({});
 // secret 的草稿：输入了新值(空字符串 = 清除)才有
 const secretDraft = reactive<Record<string, string>>({});
-// 选用的组件(清单的 provider 设置项)：chosen 按草稿里那些设置项的值，下拉一换，下面它的那一节跟着换，同一个组件只有一节；
-// 它们各自设置的草稿(chosenDraft)和本组件的草稿一起保存，下拉换走了的组件的草稿也留着，chosenChanges 是各草稿里要提交的改动
+// 选用的组件(清单的 provider 设置项)：chosen 取草稿中这些设置项的值，下拉选择变更时下方对应的设置节随之切换，同一组件仅一节；
+// 其设置草稿(chosenDraft)与本组件草稿一并保存，下拉中已取消选择的组件草稿仍保留；chosenChanges 为各草稿中待提交的改动
 const {
   rows: chosen, changes: chosenChanges, valuesOf: chosenDraft, dirtyOf: chosenDirty, set: setChosen, reset: resetChosen,
 } = useChosen(() => props.row, draft, () => store.comps.rows);
@@ -53,11 +53,11 @@ const dirtyKeys = computed(() => [...configDirty.value, ...Object.keys(secretDra
 // 有没保存的改动：本组件的，或选用的组件的
 const unsaved = computed(() => dirtyKeys.value.length > 0 || chosenChanges.value.length > 0);
 const isSecret = (key: string): boolean => props.row.settings.some(d => d.key === key && d.type === 'secret');
-// 改草稿里的一项；owner 不是正在显示的组件时不收(换组件时，上一个组件的滑块在卸载前还会交一次值)
+// 修改草稿中的一项；owner 不是当前组件时忽略(切换组件时上一组件的滑块在卸载前仍会提交一次值)
 function setDraft(owner: string, key: string, v: unknown): void {
   writeDraft(draft, secretDraft, props.row.id, { owner, key, value: v, secret: isSecret(key) });
 }
-// 设置在别处改了(仪表盘、键盘面板)：没改过的项跟着变
+// 设置在其他位置(仪表盘、键盘面板)被修改时：未编辑的项同步更新
 watch(() => props.row.config, c => {
   for (const [k, v] of Object.entries(c)) if (!configDirty.value.includes(k)) draft[k] = clone(v);
 }, { deep: true });
@@ -102,7 +102,7 @@ onBeforeUnmount(beforeNavigate((next, proceed) => {
   if (saving.value) void saveAndLeave();
 }));
 
-// 启用 / 停用：单选类别没在用时是「选用」，在用时「停用」就是这一类都不用；保护名单里的不能停用、不能卸载
+// 启用 / 停用：单选类别未在用时为「选用」，在用时「停用」表示该类别不启用任何组件；保护名单中的组件不可停用或卸载
 const locked = computed(() => isProtected(props.row.id));
 const power = computed<HeadAction>(() => {
   const { id, single, active, on } = props.row;
@@ -119,7 +119,7 @@ const pack = computed(() => packOf(props.row, store.comps.packs));
 const packMembers = computed(() => (pack.value ? packRows(pack.value) : []));
 const isMain = computed(() => pack.value?.main === props.row.id);
 const packChildren = computed(() => packMembers.value.filter(r => r.id !== pack.value?.main));
-// 子组件顶上的提示：属于哪个组合包，和去主组件(没有主组件时去组合包页)的链接
+// 子组件顶部的提示：所属组合包，以及前往主组件(无主组件时前往组合包页)的链接
 const packNote = computed(() => {
   const p = pack.value;
   if (!p || isMain.value) return null;
@@ -134,7 +134,7 @@ const packNote = computed(() => {
 
 const renaming = ref(false);
 const removing = ref(false);
-// 卸载按钮上的字：组合包里的组件是卸载整个包
+// 卸载按钮的文字：组合包内的组件为卸载整个包
 const removeTitle = computed(() => {
   if (pack.value) return t(props.row.dev ? 'cp.pack.removeDev' : 'cp.pack.uninstall');
   return props.row.dev ? t('comp.removeDev') : t('comp.uninstall');
@@ -146,7 +146,7 @@ const actions = computed<HeadAction[]>(() => [
   { title: removeTitle.value, icon: Trash2, disabled: locked.value || hasProtected(packMembers.value), run: () => { removing.value = true; } },
 ]);
 const rename = (name: string): void => void patch({ kind: 'name', id: props.row.id, name });
-// 卸载(开发中的只移除文件夹登记；组合包里的组件连同整个包)；没成时留在这一页，错误显示在右栏上方
+// 卸载(开发中的只移除文件夹登记；组合包里的组件连同整个包)；失败时停留在当前页，错误显示于右栏上方
 async function remove(): Promise<void> {
   const p = pack.value;
   const gone = p ? p.ids : [props.row.id];
@@ -159,17 +159,17 @@ async function remove(): Promise<void> {
 
 const open = (url: string): void => void fox.openExternal(url);
 
-// 别的组件放进详情页的内容(插槽 component-details)：order 小于 0 的在设置各节前面，其余在后面
+// 其他组件添加到详情页的内容(插槽 component-details)：order 小于 0 的在设置各节前面，其余在后面
 const slotsBefore = computed(() => windows.slots.filter(x => x.type === 'component-details' && x.order < 0));
 const slotsAfter = computed(() => windows.slots.filter(x => x.type === 'component-details' && x.order >= 0));
 
-// 保存着的选用关系(提示条按它画)：没选的在提示条里说一句，选了的写它的名字；服务名和组件都一样的只说一次
+// 保存着的选用关系(提示条按它画)：未选择的在提示条中注明，已选择的显示其名称；服务名和组件均相同的仅显示一次
 const picks = computed(() => distinctPicks(props.row.picks ?? []));
 // 保存着的选用关系里选中的组件各一行
 const picked = computed(() => pickedRows(picks.value, store.comps.rows));
 // 选用的组件必需的服务里没加载的
 const pickedMissing = computed(() => picked.value.flatMap(r => (r.requires ?? []).filter(s => !s.on).map(service => ({ of: r, service }))));
-// 依赖链上还没填的密钥：这个组件必需的服务、选用的组件、选用的组件必需的服务，各自没填的密钥一条
+// 依赖链上尚未填写的密钥：这个组件必需的服务、选用的组件、选用的组件必需的服务，各自没填的密钥一条
 const missingSecrets = computed(() => {
   const owners = new Map<string, ComponentRow>();
   const add = (id: string | null): void => {
@@ -183,21 +183,21 @@ const missingSecrets = computed(() => {
   }
   return [...owners.values()].flatMap(owner => owner.settings.filter(d => d.type === 'secret' && !owner.secrets[d.key]).map(def => ({ owner, def })));
 });
-// 选用的组件各一节，列它的设置里密钥以外、显示条件满足、不在设置页改的；一项都不列的组件没有这一节
+// 选用的组件各一节，列它的设置里密钥以外、显示条件满足、不在设置页改的；无可列设置项的组件不显示该节
 const chosenParts = computed(() => chosenSections(chosen.value, (r, d) => isVisible(d, chosenDraft(r)) && !inSettings(r.id, d)));
 const labelOf = (d: SettingDef): string => textOf(d.label, locale.value);
 
-// 一条选用关系选中的组件加载着没有
+// 一条选用关系中选中的组件是否已加载
 const loaded = (p: { id: string | null; on: boolean }): boolean => pickLoaded(p, store.comps.rows);
-// 清单 provides 里各服务名的提示：保存着的选用关系没有都就绪时(没选、选中的没加载，各有自己的提示)，「提供了」的那条不画；
+// 清单 provides 里各服务名的提示：保存着的选用关系没有都就绪时(没选、选中的没加载，各有自己的提示)，不显示「提供了」提示；
 // 服务有几个提供者、生效的不是这个组件时，提示带一个「选用」按钮
 const services = computed(() => serviceNotices(props.row, picksReady(picks.value, store.comps.rows), store.comps.rows));
 
-// 组件正在提供的功能的说明：面板有自己的一句，部件、皮肤、数据写类别的名字
+// 组件正在提供的功能的说明：面板使用专用说明，部件、皮肤、数据写类别的名字
 const featureText = (f: ComponentForm): string => (f === 'panel' ? t('cp.feature.panel') : t('cp.feature.named', { name: formName(props.row) }));
 
-// 设置分节：节标题没写时叫「基础设置」；只显示条件满足的设置项，在设置页改的项不显示。
-// 一节什么都没有时不显示。owner = 这些设置项属于哪个组件
+// 设置分节：未指定节标题时显示为「基础设置」；只显示条件满足的设置项，在设置页改的项不显示。
+// 空节不显示。owner = 这些设置项属于哪个组件
 const sections = computed(() => {
   const r = props.row;
   const list = r.sections.length ? r.sections : [{ keys: [] as string[] }];
@@ -211,7 +211,7 @@ const sections = computed(() => {
 // 这个组件注册的主窗口页面
 const ownPages = computed(() => windows.pages.filter(p => p.owner === props.row.id));
 
-// 提示条：组件进程崩溃的那条只给带代码的组件；一条都没有时不留空的一格
+// 提示条：组件进程崩溃的那条只给带代码的组件；无提示时不保留空白区域
 const hostDown = computed(() => store.comps.host === 'crashed' && props.row.code);
 const hasNotices = computed(() => {
   const r = props.row;

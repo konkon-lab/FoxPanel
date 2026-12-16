@@ -1,4 +1,4 @@
-<!-- 卸载组合包的确认框：列出一并卸载的全部组件和各自开着没有；开发文件夹里的包是移除登记。确认后发 ok -->
+<!-- 卸载组合包的确认框：列出一并卸载的全部组件及其启用状态；开发文件夹里的包是移除登记。确认后发 ok -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { PackInfo } from '@konkon-lab/foxpanel-sdk';

@@ -1,5 +1,5 @@
 <!-- 小对话框：确认一件事，或输入一行文字(input 不为 undefined 时显示输入框)；
-     items 是正文下面逐行列出的东西(名字和右边的小字)，foot 是列表下面的一行小字 -->
+     items 是正文下方逐行列出的条目(名字和右边的小字)，foot 是列表下面的一行小字 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { NButton, NInput, NModal } from 'naive-ui';

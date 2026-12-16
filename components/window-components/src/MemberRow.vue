@@ -1,5 +1,5 @@
 <!-- 成员列表里的一行：前面的插槽 lead(拖动柄、三角)，名字(点了打开)和小字，标签，形式，开关。
-     给了 row 时是一个组件(名字、id、形式、开关都取自它)；没给时是一行标题(title、sub)，点名字发 open。child 时缩进一层 -->
+     传入 row 时表示组件(名称、id、形式、开关均取自 row)；未传入时表示标题行(title、sub)，点名字发 open。child 时缩进一层 -->
 <script setup lang="ts">
 import { NSwitch } from 'naive-ui';
 import { openComponent } from '@konkon-lab/foxpanel-window';

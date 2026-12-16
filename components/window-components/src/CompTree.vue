@@ -1,6 +1,6 @@
 <!-- 组件页左栏：搜索 + 组件树(分组，下面是不在分组里的组件；各段里的行在 TreeItems)。点分组标题打开分组页，点三角只在树里展开收起(不改默认折叠)；
      组件行带状态灯；拖到组件上调顺序或换分组，拖到分组标题上移进这个分组，拖到空白处移到顶层；
-     拖分组标题调分组顺序(落在标题上半放前面，下半放后面)。
+     拖动分组标题调整分组顺序(落点位于标题上半部时置于其前，下半部时置于其后)。
      拖动样式：拖分组时连同下面的组件一起拖，落点是一条 1 像素的强调色线，移进分组时分组名变成强调色底 -->
 <script setup lang="ts">
 import { ref } from 'vue';
@@ -11,7 +11,7 @@ import { BROKEN_KEY, moveGroup, moveTo, query, resetFolded, root, ROOT_KEY, setF
 import { dragging, draggingGroup, endDrag, over } from './tree-drag.ts';
 import TreeItems from './TreeItems.vue';
 
-const after = ref(false);   // 拖分组时落在目标标题的下半(放到它后面)
+const after = ref(false);   // 拖动分组时落点位于目标标题下半部(置于其后)
 
 resetFolded();
 

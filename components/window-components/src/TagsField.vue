@@ -1,4 +1,4 @@
-<!-- 标签列表(数字或文字)：输入后回车添加(数字要在 min / max 内，重复的不加，不收时输入框变红)，点叉删除；改完的整个列表经 set 交出去 -->
+<!-- 标签列表(数字或文字)：输入后回车添加(数字要在 min / max 内，重复项不添加，输入无效时输入框标红)，点叉删除；修改后的完整列表经 set 提交 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { NInput } from 'naive-ui';
@@ -12,7 +12,7 @@ const emit = defineEmits<{ set: [tags: (number | string)[]] }>();
 
 const tags = computed(() => (Array.isArray(props.value) ? props.value as (number | string)[] : []));
 const typed = ref('');
-const bad = ref(false);   // 刚输入的不收
+const bad = ref(false);   // 刚输入的值无效
 
 function add(): void {
   if (!typed.value.trim()) return;

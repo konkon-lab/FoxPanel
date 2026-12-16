@@ -1,8 +1,8 @@
-// 待交的值：只留最新的一个，停下 ms 毫秒后交给 deliver；没到时间要走时用 flush 立刻交。
+// 待交的值：只留最新的一个，停止 ms 毫秒后提交给 deliver；未到时限需要结束时用 flush 立即提交。
 
 export interface Settle<T> {
   push(value: T): void;   // 记下一个值，从头等 ms 毫秒
-  flush(): void;          // 有待交的值就立刻交，没有就什么都不做
+  flush(): void;          // 有待提交的值时立即提交，否则不做处理
 }
 
 export function createSettle<T>(ms: number, deliver: (value: T) => void): Settle<T> {

@@ -29,7 +29,7 @@ test('formText：每种形式在每种语言的共用文案里都有叫法', () 
     ['数据', '資料', 'データ', 'Data', '데이터']);
 });
 
-test('类别的名字：起了名字的按界面语言取那个名字', () => {
+test('类别的名字：已命名的类别按界面语言取其名称', () => {
   locale.value = 'zh-Hans';
   assert.equal(formName({ form: 'part', of: 'side', label: { 'zh-Hans': '侧栏页', en: 'Side pages' } }), '侧栏页');
   assert.equal(formName({ form: 'data', of: 'keyboard', label: '语言' }), '语言');
@@ -78,7 +78,7 @@ test('下拉选项：清单里的标签按「 · 」分出小字，没有自定�
   assert.deepEqual(selectOptions({ key: 'on', type: 'toggle', label: '开关', default: true }, {}), []);
 });
 
-test('下拉选项：表格里的各行是自定义一组，排在预置前面；没填值的、和预置重复的不要', () => {
+test('下拉选项：表格里的各行是自定义一组，排在预置前面；未填写值的、与预置重复的不予列出', () => {
   const options = selectOptions(voice({ setting: 'voices', value: 'id', label: 'name' }), { voices: VOICES });
   assert.deepEqual(options, [
     { value: 'x1', label: '自定义一', group: 'cp.customGroup' },
@@ -88,7 +88,7 @@ test('下拉选项：表格里的各行是自定义一组，排在预置前面�
   ]);
 });
 
-test('下拉选项：optionsFrom 声明了 sub 时自定义选项带那一列当小字，留空的是「自动」', () => {
+test('下拉选项：optionsFrom 声明了 sub 时自定义选项以该列作为副文本，留空的是「自动」', () => {
   const options = selectOptions(voice({ setting: 'voices', value: 'id', label: 'name', sub: 'model' }), { voices: VOICES });
   assert.deepEqual(options.filter(o => o.group === 'cp.customGroup'), [
     { value: 'x1', label: '自定义一', sub: 'm-1', group: 'cp.customGroup' },
@@ -158,7 +158,7 @@ function packed(): void {
 }
 const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? ({ id, name: id } as ComponentRow);
 
-test('组合包的规则：领头的组件、组件属于的包、组件页里那一层的 key', () => {
+test('组合包的规则：领头的组件、组件属于的包、组件页中组合包层级的 key', () => {
   packed();
   const [a, b] = store.comps.packs;
   assert.ok(a && b);
@@ -190,7 +190,7 @@ test('名字：被选用的地方子组件显示主组件的名字，平铺列�
   assert.equal(mainOf(src.rows[1]!, src), undefined);
 });
 
-test('选用组件的选项：组合包的子组件显示主组件的名字，值仍是子组件的 id；这样重名的几项带上自己的名字', () => {
+test('选用组件的选项：组合包的子组件显示主组件的名字，值仍是子组件的 id；因此重名的选项附加自身名称', () => {
   packed();
   store.comps.rows = store.comps.rows.map(r => (r.id === 'p.asr' ? { ...r, provides: ['recognizer'] } : r));
   assert.deepEqual(providerOptions('synthesizer', 'yanuo.tts'), [

@@ -1,4 +1,4 @@
-// 预装主窗口组件的文案：注册到宿主(ctx.i18n.define)，只收已有键的 t，组件形式的名字，把一条文案取成各语言的 Text。
+// 预装主窗口组件的文案：注册到宿主(ctx.i18n.define)，仅接受已有键的 t，组件形式的名字，把一条文案取成各语言的 Text。
 import { locale, t as hostT, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, ComponentShape, Messages, Text, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import shared from './locales.ts';
@@ -11,7 +11,7 @@ export function defineAll(ctx: WindowContext, ...bundles: Messages[]): void {
   for (const b of bundles) for (const [lang, messages] of Object.entries(b)) ctx.i18n.define(lang as keyof Messages, messages);
 }
 
-// 只收这几组文案里的键的 t
+// 仅接受这几组文案中的键的 t
 export function typedT<B extends Messages[]>(..._bundles: B): (key: KeysOf<B[number]>, params?: Params) => string {
   return (key, params) => hostT(key, params);
 }
@@ -19,10 +19,10 @@ export function typedT<B extends Messages[]>(..._bundles: B): (key: KeysOf<B[num
 // 共用代码自己用的 t
 export const t = typedT(shared);
 
-// 组件形式的固定叫法(共用文案里的 comp.form.*；少一个形式时类型检查报错)
+// 组件形式的固定名称(共用文案中的 comp.form.*；缺少某一形式时类型检查报错)
 export const formText = (form: ComponentForm): string => t(`comp.form.${form}`);
 
-// 界面上显示的组件形式的名字：插槽、数据起了名字(label)时是那个名字，按界面语言取；没起名时是形式的固定叫法，部件和数据后面带上 of
+// 界面上显示的组件形式的名字：插槽、数据起了名字(label)时是那个名字，按界面语言取；未命名时使用形式的固定名称，部件和数据后附 of
 export function formName(c: ComponentShape & { label?: Text }): string {
   if (c.label !== undefined) return textOf(c.label, locale.value);
   const fixed = formText(c.form);

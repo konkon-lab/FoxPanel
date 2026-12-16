@@ -6,5 +6,5 @@ export interface HeadAction {
   title: string;       // 悬停时显示的名字
   icon: Component;
   disabled?: boolean;
-  run: () => void;     // 点下去做的事
+  run: () => void;     // 点击时执行的操作
 }

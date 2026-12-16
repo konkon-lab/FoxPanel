@@ -15,7 +15,7 @@ export function packOf(row: Pick<ComponentRow, 'pack'>, packs: readonly PackInfo
   return row.pack === undefined ? undefined : packs.find(p => p.name === row.pack);
 }
 
-// 取名字要看的东西：组件列表、组合包、重命名表和界面语言
+// 确定名称所依据的数据：组件列表、组合包、重命名表和界面语言
 export interface NameSource {
   rows: readonly ComponentRow[];
   packs: readonly PackInfo[];

@@ -1,5 +1,5 @@
 <!-- 组件设置的一行：左边名字和说明，右边控件，最右「⋯」菜单(编辑 JSON、撤销更改、恢复默认值；secret 是清除)。
-     目录按钮、文字框和表格的「添加一行」在这里画，标签、secret、表格的各行、JSON 对话框各是一个零件，其余类型交给 SettingControl。
+     目录按钮、文字框和表格的「添加一行」由本组件渲染，标签、secret、表格各行、JSON 对话框各为独立子组件，其余类型由 SettingControl 处理。
      值改在草稿里(set)，没保存的行左边有靛蓝竖条 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
@@ -26,7 +26,7 @@ const desc = computed(() => (props.def.description ? textOf(props.def.descriptio
 const value = computed(() => props.draft[props.def.key]);
 // 这一项 secret 已经存了值
 const secretSaved = computed(() => props.row.secrets[props.def.key] === true);
-// secret 验证没过的原因，显示在说明的位置
+// secret 验证失败的原因，显示在说明的位置
 const secretError = ref('');
 
 const picking = ref(false);    // 选目录的对话框开着

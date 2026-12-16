@@ -1,5 +1,5 @@
-<!-- secret 设置的输入框和眼睛按钮：框里是草稿，或验证后取到的明文；输入的新值进草稿(set)。
-     眼睛按钮切换明文：已保存的值要先过 Windows 安全验证，显示 30 秒后自动隐藏；验证没过的原因经 error 交出去(空 = 没有) -->
+<!-- secret 设置的输入框和眼睛按钮：输入框显示草稿或验证后获取的明文；输入的新值进草稿(set)。
+     眼睛按钮切换明文：显示已保存的值需通过 Windows 安全验证，显示 30 秒后自动隐藏；验证失败的原因经 error 传出(空 = 没有) -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
 import { NInput } from 'naive-ui';

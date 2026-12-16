@@ -1,5 +1,5 @@
-<!-- 设置行里的 32×32 小按钮：图标放插槽，悬停显示名字并变靛蓝；label 是读屏用的名字(不写就用 title)；
-     bare 时没有边框、悬停变红(表格里的删除)；点击由外面接(click) -->
+<!-- 设置行里的 32×32 小按钮：图标放插槽，悬停显示名字并变靛蓝；label 为屏幕阅读器使用的名称(未指定时使用 title)；
+     bare 时没有边框、悬停变红(表格里的删除)；点击事件由父组件处理(click) -->
 <script setup lang="ts">
 defineProps<{ title: string; label?: string | undefined; disabled?: boolean | undefined; bare?: boolean }>();
 </script>

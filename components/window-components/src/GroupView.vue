@@ -1,5 +1,5 @@
 <!-- 分组页：标题行(停用分组、重命名、移除分组、新建分组、安装组件)；分组设置(名字、默认折叠)；组件列表(拖动排序、开关)。
-     「加载失败」那一页列出清单有误的文件夹 -->
+     「加载失败」页面列出清单有误的文件夹 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
@@ -22,12 +22,12 @@ import { hasProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ groupKey: string }>();
 
-// 「加载失败」那一页没有分组；分组刚被移除时 node 也是空的
+// 「加载失败」页面不对应分组；分组刚被移除时 node 亦为空
 const broken = computed(() => props.groupKey === BROKEN_KEY);
 const node = computed(() => findGroup(props.groupKey));
 const title = computed(() => t('cp.groupTitle', { name: broken.value ? t('cp.group.broken') : node.value?.title ?? '' }));
 
-// 能在这里停用的成员：开着的、不是单选类别的
+// 可在此停用的成员：已启用且非单选类别
 const running = computed(() => (node.value?.rows ?? []).filter(r => r.on && r.single === undefined));
 async function disableAll(): Promise<void> {
   for (const r of running.value) await patch({ kind: 'on', id: r.id, on: false });
@@ -53,7 +53,7 @@ function remove(): void {
   nav.group = null;
 }
 
-// 名字框里的字：跟着分组的名字走，离开输入框或回车时保存；清空或没改时回到分组的名字
+// 名称输入框的文本：与分组名称同步，失去焦点或按回车时保存；清空或未修改时恢复分组名称
 const name = ref('');
 watch([() => props.groupKey, () => node.value?.group.name], ([, saved]) => { name.value = saved ?? ''; }, { immediate: true });
 function saveName(): void {
@@ -64,7 +64,7 @@ function saveName(): void {
   else name.value = g.name;
 }
 
-// 正在拖的那一项领头的组件 id；放到一个组件上时调顺序(组合包整个一起挪，落在包里的组件上按落在这个包上算)
+// 当前拖动项的领头组件 id；放置到组件上时调整顺序(组合包整体移动，放置到包内组件上视为放置到该组合包)
 const dragging = ref<string | null>(null);
 function drop(target: ComponentRow | undefined): void {
   const id = dragging.value;
@@ -75,10 +75,10 @@ function drop(target: ComponentRow | undefined): void {
 // 列表里收起着的组合包(包的标识 → 是否收起，不保存)
 const closed = ref<Record<string, boolean>>({});
 const foldText = (p: PackNode): string => t(closed.value[p.info.name] ? 'cp.unfold' : 'cp.fold', { name: packTitle(p) });
-// 组合包标题行上的标签：有主组件时数子组件，否则数全部组件
+// 组合包标题行的标签：有主组件时显示子组件数，否则显示全部组件数
 const tagOf = (p: PackNode): string => t(p.main ? 'cp.pack.tagChildren' : 'cp.pack.tagMembers', { n: p.rows.length });
 
-// 移除一个加载失败的文件夹；没成时错误显示在右栏上方
+// 移除加载失败的文件夹；失败时错误显示在右栏上方
 const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(folder));
 </script>
 

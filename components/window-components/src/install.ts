@@ -1,4 +1,4 @@
-// 安装组件：开着市场时跳到市场页；选 zip → 解开检查 → 等确认；开发者模式下从文件夹加载。各页的「安装组件」按钮共用。
+// 安装组件：市场已启用时转到市场页；选择 zip → 解压并校验 → 待确认；开发者模式下从文件夹加载。各页的「安装组件」按钮共用。
 
 import { computed, ref } from 'vue';
 import { fox, openPage, store, windows } from '@konkon-lab/foxpanel-window';
@@ -17,7 +17,7 @@ async function pick(): Promise<void> {
   else if ('error' in r) lastError.value = r.error;
 }
 
-// 确认(装上)或取消等确认的安装
+// 确认(执行安装)或取消待确认的安装
 export async function confirmInstall(ok: boolean): Promise<void> {
   pending.value = null;
   await run(fox.compInstall(ok));

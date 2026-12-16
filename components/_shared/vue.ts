@@ -1,4 +1,4 @@
-// 预装组件用 Vue 渲染：把组件挂进插槽或弹层，组件里用 useCtx() 拿到 Cordis 上下文、用 useWords() 取界面文字。
+// 预装组件用 Vue 渲染：把组件挂进插槽或弹层，组件内通过 useCtx() 获取 Cordis 上下文、用 useWords() 取界面文字。
 
 import { computed, createApp, inject, watch, type Component, type ComputedRef, type InjectionKey } from 'vue';
 import type { OverlayOptions, PageContext, PageServices, UiLang } from '@konkon-lab/foxpanel-sdk';
@@ -13,7 +13,7 @@ export function mountVue(ctx: PageContext, el: HTMLElement, comp: Component, pro
   return () => app.unmount();
 }
 
-// 挂进自己的插槽，组件卸载时自动卸掉
+// 挂载到自身插槽，组件卸载时自动卸载
 export function mountSlot(ctx: PageContext, comp: Component): void {
   ctx.effect(() => ctx.slot.mount(el => mountVue(ctx, el, comp)));
 }
@@ -23,8 +23,8 @@ export function slotPlugin(name: string, comp: Component, inject: (keyof PageSer
   return { name, inject, apply: ctx => mountSlot(ctx, comp) };
 }
 
-// open 为真期间开着一层挂了 comp 的弹层，返回停止函数(同时关掉弹层)。
-// props 在打开时取，返回 null 就不开；closed 在弹层关掉时调用(含宿主因点空白处关掉的)
+// open 为真期间显示挂载 comp 的弹层，返回停止函数(同时关闭弹层)。
+// props 在打开时取，返回 null 时不打开；closed 在弹层关闭时调用(含宿主因点击空白处而关闭)
 export function overlayWhile(
   ctx: PageContext, open: () => boolean, comp: Component, options: OverlayOptions = {},
   props: () => Record<string, unknown> | null = () => ({}), closed?: () => void,
@@ -55,11 +55,11 @@ export function overlayWhile(
 
 export function useCtx(): PageContext {
   const ctx = inject(CTX);
-  if (!ctx) throw new Error('useCtx 只能在 mountVue 挂的组件里用');
+  if (!ctx) throw new Error('useCtx 仅可在由 mountVue 挂载的组件中调用');
   return ctx;
 }
 
-// 按界面语言取文案表里的那一份；表里没有这种语言时用简体
+// 按界面语言取文案表中的对应条目；表里没有这种语言时用简体
 export function useWords<T>(table: Record<UiLang, T>): ComputedRef<T> {
   const ctx = useCtx();
   return computed(() => table[ctx.i18n.locale] ?? table['zh-Hans']);

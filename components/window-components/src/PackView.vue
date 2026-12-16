@@ -17,7 +17,7 @@ import { hasProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ packKey: string }>();
 
-// 包刚被卸掉时是空的
+// 组合包刚被卸载时为空
 const pack = computed(() => findPack(props.packKey));
 const rows = computed(() => (pack.value ? packRows(pack.value) : []));
 const dev = computed(() => rows.value.some(r => r.dev));
@@ -27,7 +27,7 @@ const removing = ref(false);
 const actions = computed<HeadAction[]>(() => [
   { title: t(dev.value ? 'cp.pack.removeDev' : 'cp.pack.uninstall'), icon: Trash2, disabled: !pack.value || hasProtected(rows.value), run: () => { removing.value = true; } },
 ]);
-// 卸载整个包；没成时留在这一页，错误显示在右栏上方
+// 卸载整个组合包；失败时停留在当前页，错误显示于右栏上方
 async function remove(): Promise<void> {
   const key = props.packKey;
   if (pack.value && await removePack(pack.value) && nav.group === key) nav.group = null;

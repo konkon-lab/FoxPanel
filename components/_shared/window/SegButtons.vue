@@ -1,4 +1,4 @@
-<!-- 分段按钮(Schema union 的 role: radio)：一排选项，选中的白底；照设置页「界面主题」 -->
+<!-- 分段按钮(Schema union 的 role: radio)：一排选项，选中项为白底，样式与设置页「界面主题」一致 -->
 <script setup lang="ts">
 defineProps<{ value: string; options: { value: string; label: string }[]; label: string }>();
 const emit = defineEmits<{ update: [value: string] }>();

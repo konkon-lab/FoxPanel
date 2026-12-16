@@ -14,7 +14,7 @@ test('clone：深拷贝，改副本不动原值', () => {
   assert.equal(clone(null), null);
 });
 
-test('same：按存成 JSON 的样子比，不看是不是同一个对象', () => {
+test('same：按序列化为 JSON 后的结果比较，不看是不是同一个对象', () => {
   const list = [{ id: '1', name: '甲' }];
   assert.equal(same(list, clone(list)), true);
   assert.equal(same(list, [{ id: '1', name: '乙' }]), false);
@@ -25,10 +25,10 @@ test('same：按存成 JSON 的样子比，不看是不是同一个对象', () =
   assert.equal(same(undefined, undefined), true);
 });
 
-test('writeDraft：只收正在显示的组件的改动', () => {
+test('writeDraft：仅接受当前显示组件的改动', () => {
   const config: Record<string, unknown> = { volume: 0.5 };
   const secrets: Record<string, string> = {};
-  // 详情页已经换到 yanuo.b，yanuo.a 的滑块卸载前交来的值不收(两个组件都有 volume 也一样)
+  // 详情页已经换到 yanuo.b，不接受 yanuo.a 的滑块卸载前提交的值(两个组件都有 volume 也一样)
   writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.a', key: 'volume', value: 0.9, secret: false });
   writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.a', key: 'speed', value: 2, secret: false });
   writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.a', key: 'apiKey', value: 'sk-a', secret: true });
@@ -74,7 +74,7 @@ test('moveNear：挪到目标旁边，其余顺序不变', () => {
   assert.deepEqual(list, ['a', 'b', 'c', 'd']);
 });
 
-test('readTag：文字不算两头的空白，数字要读得出并在范围内', () => {
+test('readTag：文字忽略首尾空白，数字要读得出并在范围内', () => {
   assert.equal(readTag('  词  ', 'string'), '词');
   assert.equal(readTag('   ', 'string'), null);
   assert.equal(readTag('', 'number'), null);

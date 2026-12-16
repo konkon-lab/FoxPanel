@@ -1,4 +1,4 @@
-// 组件页里不依赖界面的函数：深拷贝和比较设置的值、把设置的改动记进草稿、把列表里的一项挪到另一项旁边、读标签输入框里的字。
+// 组件页中与界面无关的函数：深拷贝与比较设置值、将设置改动写入草稿、将列表项移至另一项相邻位置、解析标签输入框的文本。
 
 // 深拷贝一个能存成 JSON 的值(store 里的是响应式代理，不能用 structuredClone)
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -14,7 +14,7 @@ export interface DraftChange {
   secret: boolean;
 }
 
-// 把改动记进 shown(正在显示的组件)的草稿；别的组件的改动不收(换组件时，上一个组件的滑块在卸载前还会交一次值)。
+// 将改动写入 shown(当前显示组件)的草稿；其他组件的改动不予记录(切换组件时，前一组件的滑块在卸载前仍会提交一次值)。
 // secret 输入的字记在 secrets(值不是字符串 = 撤销输入)，其余记在 config
 export function writeDraft(config: Record<string, unknown>, secrets: Record<string, string>, shown: string, change: DraftChange): void {
   if (change.owner !== shown) return;
@@ -29,7 +29,7 @@ export function dropsAfter(list: readonly string[], id: string, target: string):
   return from >= 0 && from < list.indexOf(target);
 }
 
-// 把 id 挪到 target 旁边(前后按 dropsAfter)，返回新的列表
+// 将 id 移至 target 相邻位置(前后由 dropsAfter 决定)，返回新列表
 export function moveNear(list: readonly string[], id: string, target: string): string[] {
   const after = dropsAfter(list, id, target);
   const out = list.filter(x => x !== id);
@@ -38,7 +38,7 @@ export function moveNear(list: readonly string[], id: string, target: string): s
   return out;
 }
 
-// 标签输入框里的字读成一个标签；空的、读不成数字或不在 min / max 内时是 null
+// 将标签输入框的文本解析为标签；为空、无法解析为数字或超出 min / max 范围时返回 null
 export function readTag(raw: string, item: 'number' | 'string', min = -Infinity, max = Infinity): number | string | null {
   const text = raw.trim();
   if (!text) return null;

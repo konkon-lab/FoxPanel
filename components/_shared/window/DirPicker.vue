@@ -1,5 +1,5 @@
-<!-- 选目录对话框(不用系统资源管理器)：在数据文件夹里逐层浏览，点文件夹进去，
-     顶上的路径可以跳回上层；可以新建文件夹；确定 = 选当前所在的文件夹 -->
+<!-- 选目录对话框(不用系统资源管理器)：在数据文件夹里逐层浏览，单击文件夹进入，
+     顶部的路径可返回上层；可以新建文件夹；确定 = 选当前所在的文件夹 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
@@ -28,7 +28,7 @@ async function go(to: string): Promise<void> {
   rel.value = r.rel;
   dirs.value = r.dirs;
 }
-// 打开时进到已经选着的目录(value)；进不去就从数据文件夹开始
+// 打开时进入已选目录(value)；无法进入时从数据文件夹开始
 watch(() => props.show, async open => {
   if (!open) return;
   making.value = false;
@@ -53,7 +53,7 @@ async function make(): Promise<void> {
   await go(join(name));
 }
 
-// 收起新建文件夹的输入框：Esc、点叉，或者名字为空时点到别处
+// 收起新建文件夹的输入框：按 Esc、单击关闭按钮，或名称为空时焦点移出
 function cancelNew(): void {
   making.value = false;
   newName.value = '';
@@ -69,7 +69,7 @@ function ok(): void {
 </script>
 
 <template>
-  <!-- 不锁焦点：Naive 的焦点锁会把焦点从新建文件夹的原生输入框里拉走 -->
+  <!-- 不锁焦点：Naive 的焦点锁会使新建文件夹的原生输入框失去焦点 -->
   <n-modal :show="show" :auto-focus="false" :trap-focus="false" @update:show="(v: boolean) => emit('update:show', v)">
     <section class="picker" role="dialog" :aria-label="title">
       <header>

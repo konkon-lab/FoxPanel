@@ -1,5 +1,5 @@
-<!-- 滑块(Schema number 的 role: slider)：拖动时只改显示的数值，停下 300 ms 后交出去(没到时间就卸载时在卸载前交)；步长小于 1 时数值按百分比显示。
-     样子照设置页「界面缩放」：8 px 轨道，方形键帽式拖块 -->
+<!-- 滑块(Schema number 的 role: slider)：拖动时仅更新显示的数值，停止 300 ms 后提交(未到时限即卸载时，在卸载前提交)；步长小于 1 时数值按百分比显示。
+     样式与设置页「界面缩放」一致：8 px 轨道，方形键帽式拖块 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { NSlider } from 'naive-ui';
@@ -14,7 +14,7 @@ const shown = ref(props.value);
 watch(() => props.value, v => { shown.value = v; });
 const text = computed(() => ((props.step ?? 1) < 1 ? `${Math.round(shown.value * 100)}%` : String(shown.value)));
 
-// 拖出来还没交出去的数值：停下 SETTLE_MS 后交，卸载前把没交的交掉
+// 拖动产生、尚未提交的数值：停止 SETTLE_MS 后提交，卸载前提交未提交的数值
 const pending = createSettle<number>(SETTLE_MS, v => emit('update', v));
 function onDrag(v: number): void {
   shown.value = v;

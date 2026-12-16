@@ -1,4 +1,4 @@
-<!-- 表格设置的各行(通栏，在设置行下面)：每格一个文字框，每行最后一个删除按钮；改完的全部行经 set 交出去 -->
+<!-- 表格设置的各行(通栏，在设置行下面)：每格一个文字框，每行最后一个删除按钮；修改后的全部行经 set 提交 -->
 <script setup lang="ts">
 import { NInput } from 'naive-ui';
 import { Trash2 } from '@lucide/vue';

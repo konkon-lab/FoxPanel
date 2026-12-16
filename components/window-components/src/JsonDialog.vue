@@ -1,4 +1,4 @@
-<!-- 把一项设置的值当 JSON 文字编辑的对话框：打开时填进当前的值，点确定时读得出来才交出去(apply)并关上，读不出来提示格式非法 -->
+<!-- 以 JSON 文本编辑设置值的对话框：打开时填入当前值；确定时可解析则提交(apply)并关闭，无法解析则提示格式非法 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { NButton, NInput, NModal } from 'naive-ui';
@@ -10,7 +10,7 @@ const show = defineModel<boolean>('show', { required: true });
 const emit = defineEmits<{ apply: [value: unknown] }>();
 
 const text = ref('');
-const bad = ref(false);   // 框里的字读不成 JSON
+const bad = ref(false);   // 输入内容无法解析为 JSON
 watch(show, open => {
   if (!open) return;
   text.value = JSON.stringify(props.value, null, 2);

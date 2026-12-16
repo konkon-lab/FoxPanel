@@ -71,7 +71,7 @@ test('搜索：按名字和 id 过滤并展开，分组名匹配的分组留着'
   assert.deepEqual(ids(tree.visibleRoot.value.rows), ['e']);
 });
 
-test('折叠：树里展开收起不保存，默认折叠保存并带着树一起变', () => {
+test('折叠：树里展开收起不保存，默认折叠会保存，树的折叠状态随之更新', () => {
   reset();
   tree.setFolded('u:g2', false);
   assert.deepEqual(tree.tree.value.map(g => [g.folded, g.defaultFolded]), [[false, false], [false, true]]);
@@ -150,7 +150,7 @@ test('移进分组、移到顶层、分组换位置', () => {
   assert.deepEqual(Object.keys(savedGroups()), ['g2', 'g1']);
 });
 
-test('新建、重命名、移除分组；新建没存上时不给 key', async () => {
+test('新建、重命名、移除分组；新建分组保存失败时不返回 key', async () => {
   reset();
   const key = await tree.newGroup();
   assert.match(key ?? '', /^u:g[0-9a-z]+$/);
@@ -303,7 +303,7 @@ test('子组件不能单独移动：拖到别的分组、分组标题、顶层�
   assert.deepEqual(patches, []);
 });
 
-test('搜索命中子组件时连同标题行一起显示；命中主组件或包名时整个包留着', () => {
+test('搜索命中子组件时连同标题行一起显示；命中主组件或包名时保留整个组合包', () => {
   resetPacks();
   tree.setFolded('p:pack-a', true);
   const packA = (): PackNode => {
@@ -338,7 +338,7 @@ test('搜索后没有主组件的组合包：领头仍是包的领头，按它�
   assert.equal(itemLead(kept), 'p');
   const groups = store.settings.components.groups;
   assert.deepEqual(moveUnit(groups, itemLead(kept), 'g2', 'd', index)?.map(g => g.ids), [['a', 'm', 'x', 'y', 'b'], ['p', 'q', 'd']]);
-  // 留着的成员自己不能挪
+  // 保留的成员不能单独移动
   assert.equal(moveUnit(groups, 'q', 'g2', 'd', index), null);
   // 有主组件的包只留子组件时领头是主组件
   const [a] = filterItems(tree.findGroup('u:g1')?.items ?? [], r => r.id === 'y', () => false);
@@ -355,7 +355,7 @@ test('搜索后没有主组件的组合包：领头仍是包的领头，按它�
   tree.query.value = '';
 });
 
-test('落点线：同一段里往下拖画在目标后面，其余画在前面，自己那一项上不画', () => {
+test('落点线：同一段里往下拖画在目标后面，其余画在前面，拖动项自身位置不绘制落点线', () => {
   assert.equal(dropLine(['a', 'm', 'b'], 'a', 'm'), 'after');
   assert.equal(dropLine(['a', 'm', 'b'], 'b', 'm'), 'before');
   assert.equal(dropLine(['a', 'm', 'b'], 'e', 'm'), 'before');
