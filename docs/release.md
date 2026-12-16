@@ -1,8 +1,8 @@
 # 打包和更新
 
-从源码到安装包的每一环：构建 `dist/`、下载输入法引擎和词库、下载本地识别服务的模型、构建本地合成服务的引擎、生成 Windows 安装包、打包组件、生成 SDK 类型包、发布一个版本的步骤，以及装好的程序怎么检查和安装更新。脚本都在 `scripts/`，是 TypeScript，用 Node 直接运行。
+从源码到安装包的每一环：构建 `dist/`、下载输入法引擎和词库、下载本地识别服务的模型、构建本地合成服务的引擎、下载截图翻译识别文字用的运行库和字典、生成 Windows 安装包、打包组件、生成 SDK 类型包、发布一个版本的步骤，以及装好的程序怎么检查和安装更新。脚本都在 `scripts/`，是 TypeScript，用 Node 直接运行。
 
-环境：64 位的 Windows 10 或 11，Node.js 24 或更新(`package.json` 的 `engines`)，Git；除 npm 仓库外要能连 GitHub(`vendor:rime` 的下载、Electron 的程序文件)；`vendor:asr` 要能连 Hugging Face 或它的镜像，`vendor:tts` 要带 C++ 工具集的 Visual Studio，并下载 CMake、Ninja、Vulkan SDK(见下面两节)。细节见 [贡献指南](../.github/CONTRIBUTING.md#开发环境)。`npm install` 时的 `prepare`(`scripts/prepare.ts`)在有 `.git` 的仓库里把提交钩子的目录设成 `.githooks`，没有 `.git` 或没装 Git 时什么都不做、不报错。
+环境：64 位的 Windows 10 或 11，Node.js 24 或更新(`package.json` 的 `engines`)，Git；除 npm 仓库外要能连 GitHub(`vendor:rime` 的下载、Electron 的程序文件)；`vendor:asr` 要能连 Hugging Face 或它的镜像，`vendor:tts` 要带 C++ 工具集的 Visual Studio，并下载 CMake、Ninja、Vulkan SDK(见下面两节)；`vendor:ocr` 从 api.nuget.org 和 raw.githubusercontent.com 下载。细节见 [贡献指南](../.github/CONTRIBUTING.md#开发环境)。`npm install` 时的 `prepare`(`scripts/prepare.ts`)在有 `.git` 的仓库里把提交钩子的目录设成 `.githooks`，没有 `.git` 或没装 Git 时什么都不做、不报错。
 
 | 命令 | 脚本 | 产物 |
 |---|---|---|
@@ -11,6 +11,7 @@
 | `npm run vendor:rime` | `scripts/vendor-rime.ts` | `vendor/rime/` |
 | `npm run vendor:asr` | `scripts/vendor-asr.ts` | `vendor/asr/` |
 | `npm run vendor:tts` | `scripts/vendor-tts.ts` | `vendor/tts/` |
+| `npm run vendor:ocr` | `scripts/vendor-ocr.ts` | `vendor/ocr/` |
 | `npm run pack` | `npm run build`，再 `electron-builder --win --x64 --publish never` | `release/FoxPanel-Setup-<版本>.exe`、`.exe.blockmap`、`release/win-unpacked/` |
 | `npm run publish:components` | `npm run build`，再 `scripts/publish-components.ts`，见「预装组件发到 npm」 | `release/components/<包名>-<版本>.tgz`，并发布到 npm |
 | `npm run pack:component` | `scripts/pack-component.ts` | `release/components/` 下的 `.zip` 或 `.tgz` |
@@ -20,7 +21,7 @@
 
 程序版本以 `package.json` 的 `version` 为准：安装包的文件名、SDK 类型包的版本、npm 组件包要的宿主版本范围都取它。`package-lock.json` 里也记着两处(最外层和 `packages[""]`)，用 `npm version <版本> --no-git-tag-version` 三处一起改。
 
-`dist/`、`release/`、`vendor/rime/`、`vendor/asr/`、`vendor/tts/` 不进 git。
+`dist/`、`release/`、`vendor/rime/`、`vendor/asr/`、`vendor/tts/`、`vendor/ocr/` 不进 git。
 
 ## 构建
 
@@ -106,6 +107,7 @@
 |---|---|---|
 | `gen-openvr.ts` | `vendor/openvr/openvr_capi.h` | `components/_shared/openvr/fntables.ts`：各接口函数表里的方法顺序和接口版本。换头文件后重新生成，`test/vr-abi.test.ts` 拿头文件核对它，和 `components/_shared/openvr/` 的 `protos.ts`、`structs.ts`、游玩空间组件的 `vr.ts` 里手写的函数原型、结构体、常量 |
 | `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写用装着的最新版) | `components/_shared/d3d/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它，装着 Windows SDK 时拿头文件逐项比 |
+| `gen-ort.ts` | `vendor/onnxruntime/onnxruntime_c_api.h` | `components/screen-translate/src/ort-api.ts`：ONNX Runtime 的接口版本号和 `OrtApi` 函数表里的函数名顺序。换头文件(换运行库的版本)后重新生成，`test/ort-abi.test.ts` 依据头文件核对它和 `ort.ts` 里手写的函数原型，并核对 `scripts/vendor-ocr.ts` 下载的运行库的次版本号就是头文件的接口版本 |
 | `gen-pointer.ts` | | `resources/vr/pointer.png`：VR 指针圆点，128 像素 |
 | `gen-logo.ts` | `resources/icon.png` | `components/window-shell/src/logo.png`：主窗口侧栏的标志，192 像素 |
 
@@ -123,6 +125,8 @@
 | `vendor/rime/` | 输入法引擎、词库和许可证 | `npm run vendor:rime` 下载 |
 | `vendor/asr/` | 本地识别服务的四个模型(约 1.32 GB)、来源说明和许可证 | `npm run vendor:asr` 下载 |
 | `vendor/tts/` | 本地合成服务的引擎 `qwen.dll`(约 46 MB)、来源说明和许可证；模型不带 | `npm run vendor:tts` 从源码构建 |
+| `vendor/ocr/` | 截图翻译识别文字用的 `onnxruntime.dll` 和用显卡时它要的 `DirectML.dll`(合计约 34 MB)、七个识别模型的字典、来源说明和许可证；识别模型不带 | `npm run vendor:ocr` 下载 |
+| `vendor/onnxruntime/` | `onnxruntime_c_api.h`(安装包不带 `.h`)和 ONNX Runtime 的许可证 | 提交在仓库里 |
 | `node_modules/sherpa-onnx-node/`、`node_modules/sherpa-onnx-win-x64/` | 本地识别服务的原生库(sherpa-onnx、ONNX Runtime，约 24 MB) | 程序的 npm 依赖 |
 | `node_modules/node-llama-cpp/`、`node_modules/@node-llama-cpp/win-x64/` | 本地翻译服务的运行库(llama.cpp，只带处理器用的那份；CUDA、Vulkan、arm64 的二进制和 llama.cpp 的源码包在 `package.json` 的 `build.files` 里排除) | 程序的 npm 依赖 |
 | `vendor/openvr/` | `openvr_api.dll`、`openvr_capi.h`、许可证 | 提交在仓库里 |
@@ -176,7 +180,7 @@ npm 包的许可证全文：
 
 - 模型文件的仓库、提交、字节数、sha256 写在 `components/asr-local/src/models.ts`，地址是 `<下载源>/<仓库>/resolve/<提交>/<文件名>`；下载源依次是 `huggingface.co`、`hf-mirror.com`，一个 30 秒没有回应或数据时换下一个，后续文件优先使用已成功的下载源。
 - 下载用的是程序下载模型所用的同一份代码(`components/_shared/download.ts`)：边写边算 sha256，字节数和 sha256 均一致后才移至最终的位置，没下完的留在 `.part` 文件里、下次继续下载。已存在且内容一致的文件不重复下载。
-- 许可证的地址按版本号或提交固定，下载后核对 sha256，已存在且一致的不重复下载(`scripts/fetch-verified.ts`，各 vendor 脚本共用)；许可证和来源说明在模型之前处理。
+- 许可证的地址按版本号或提交固定，下载后核对 sha256，已存在且一致的不重复下载(`scripts/fetch-verified.ts`，三个 vendor 脚本共用)；许可证和来源说明在模型之前处理。
 - 全部下好后，`vendor/asr/` 里模型表、许可证、来源说明以外的文件予以删除(模型表换过文件后留下的、没下完的)：这个文件夹整个进安装包。
 - 原生库不在这里：`sherpa-onnx-node` 是程序的依赖(锁定版本)，在宿主交给组件进程的模块名单里(`src/shared/libs.ts` 的 `HOST_LIBS`，地址由 `src/main/main.ts` 的 `hostLibs` 给)，组件进程里 `import` 它的组件获得的是程序自带的版本。
 
@@ -196,9 +200,28 @@ npm 包的许可证全文：
   - `scripts/vendor-tts.ggml.patch`：释放最后一个模型时把 Vulkan 设备也销毁。不销毁时，显卡驱动为该设备保留的显存(测得最多约 1 GB)到进程退出才释放。
 - 产物里带着本机的路径、多依赖了别的 DLL 时报错退出。全部准备完毕后才替换 `vendor/tts/`。
 
+### 识别文字用的运行库和字典
+
+`npm run vendor:ocr`(`scripts/vendor-ocr.ts`)把截图翻译组件(见 [截图翻译](screen-translate.md#识别文字))识别文字所需的文件下载到 `vendor/ocr/`：
+
+| 放到 `vendor/ocr/` 下 | 内容 |
+|---|---|
+| `onnxruntime.dll` | ONNX Runtime 1.24.4 带 DirectML 的 Windows x64 版，处理器和显卡都用这一份，取自 NuGet 包 `Microsoft.ML.OnnxRuntime.DirectML` 1.24.4(官方的 GitHub 发布里没有带 DirectML 的包) |
+| `DirectML.dll` | DirectML 1.15.4(上面那个包写明要的版本)，取自 NuGet 包 `Microsoft.AI.DirectML` 1.15.4；设置「显卡加速」打开时运行库从自己所在的文件夹加载它，关着时不加载。Windows 自带的版本通常过旧，见 [截图翻译](screen-translate.md#识别文字) |
+| `dict/` | 七个识别模型的字典(一行一项，行号对着模型输出的类别)：`ppocrv6_dict.txt` 和韩文、俄文等六份 `ppocrv5_*_dict.txt` |
+| `licenses/`、`NOTICE.txt` | ONNX Runtime 的许可证和它带着的第三方代码的声明、DirectML 的许可条款和第三方代码的声明(都取自各自的包)、Apache 许可证第 2 版全文(字典和识别模型的)，各项的来源 |
+
+- 两个包按版本号取(约 12 MB、193 MB)，核对字节数和 sha256，下好的留在 `node_modules/.cache/foxpanel-ocr`；用 Windows 自带的 `tar.exe` 解压所需的几个文件，核对包里 `.nuspec` 写的版本号，解出的每个文件再各对一次 sha256。`vendor/ocr/` 里已存在且一致的不重复解压。
+- 字典和 Apache 许可证按 PaddleOCR 仓库的完整提交号取，下载后核对 sha256(`scripts/fetch-verified.ts`)。
+- 全部备齐后，`vendor/ocr/` 里名单以外的文件予以删除：这个文件夹整个进安装包。
+- 识别模型(检测模型和各种文字的识别模型，一组约 18–139 MB)不在这里，由用户在组件详情的「模型文件」一节下载到数据文件夹，文件名、字节数、sha256、地址在 `components/screen-translate/src/ocr-models.ts`。
+- `onnxruntime.dll` 依赖 Visual C++ 运行库的 `MSVCP140.dll`、`MSVCP140_1.dll`、`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`，脚本不下载它们，安装包也不带：机器上没装 Visual C++ 2015–2022 运行库(x64)时运行库加载不了，组件详情的「模型文件」一节写着原因。
+- DirectML 按微软的许可条款分发(`licenses/DirectML.txt`)，不是开源软件：只能随应用在 Windows 和 Xbox 上分发，不能单独提供。
+- 换 ONNX Runtime 的版本：改脚本里的 `ORT`、`DIRECTML`(新的包写明要的版本)、字节数和各项 sha256，把同一个包里的 `build/native/include/onnxruntime_c_api.h` 和 `LICENSE`(换行改成 LF) 替换至 `vendor/onnxruntime/`，跑 `node scripts/gen-ort.ts`，再跑 `node --test test/ort-abi.test.ts test/vendor-ocr.test.ts`。
+
 ## 安装包
 
-`npm run pack` 先构建，再由 electron-builder 按 `package.json` 的 `build` 打 Windows x64 的包。要先跑过 `npm run vendor:rime`、`npm run vendor:asr` 和 `npm run vendor:tts`：`vendor/` 整个进安装包，没有 `vendor/rime/` 的安装包里没有输入法引擎，没有 `vendor/asr/`、`vendor/tts/` 的安装包里本地识别服务、本地合成服务用不了。
+`npm run pack` 先构建，再由 electron-builder 按 `package.json` 的 `build` 打 Windows x64 的包。要先跑过 `npm run vendor:rime`、`npm run vendor:asr`、`npm run vendor:tts` 和 `npm run vendor:ocr`：`vendor/` 整个进安装包，没有 `vendor/rime/` 的安装包里没有输入法引擎，没有 `vendor/asr/`、`vendor/tts/`、`vendor/ocr/` 的安装包里本地识别服务、本地合成服务、截图翻译的文字识别用不了。
 
 | 配置 | 值 | 说明 |
 |---|---|---|
@@ -332,14 +355,14 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 1. 工作区干净。正式版在 `master` 上；测试版可以在任何分支上。
 2. 定版本号：`npm version <版本> --no-git-tag-version`。写更新日志：正式版必须有 `changelog/<版本>.md`；测试版可以写 `changelog/<版本>.md`，不写时用正式版本号的那份(见下面第 7 步)。
 3. 内容变了的预装组件升各自 `component.json` 的 `version`。`node scripts/publish-components.ts --dry-run`(先构建)列出哪些版本还没在 npm 上、哪些内容变了而版本号没升(见「预装组件发到 npm」)。
-4. 本地先跑一遍：`npm run vendor:rime`、`npm run vendor:asr`、`npm run vendor:tts`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
+4. 本地先跑一遍：`npm run vendor:rime`、`npm run vendor:asr`、`npm run vendor:tts`、`npm run vendor:ocr`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
 5. 把版本号、更新日志、预装组件的版本号的改动一起提交。
 6. 打 tag `v<版本>`(和 `package.json` 的 `version` 一致)，推送提交和 tag。
 7. 发版工作流的第一步 `prepare`(核对，不打包)：
    - tag 和 `package.json` 的版本不一致就停下。
    - 正式版的 tag 指向的提交不在 `master` 上就停下。
    - 发布说明(`scripts/release-notes.ts`)：取 `changelog/<版本>.md`；正式版没有这个文件就停下；测试版没有时取正式版本号的文件(`0.2.0-beta.1` 取 `0.2.0.md`)，前面注明是测试版，也没有时写「暂无更新日志」。
-8. 第二步 `release`：正式版在 GitHub 的 `production` 环境里等审批，在 Actions 页面批准后才往下走；测试版用 `testing` 环境，不等。接着下载输入法引擎和词库、下载本地识别服务的模型、构建本地合成服务的引擎、`npm run check`，仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时把还没发布的预装组件发到 npm(见「预装组件发到 npm」)，然后 `npm run pack`，发布说明末尾附安装包的 SHA256，建 release：
+8. 第二步 `release`：正式版在 GitHub 的 `production` 环境里等审批，在 Actions 页面批准后才往下走；测试版用 `testing` 环境，不等。接着下载输入法引擎和词库、下载本地识别服务的模型、构建本地合成服务的引擎、下载识别文字用的运行库和字典、`npm run check`，仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时把还没发布的预装组件发到 npm(见「预装组件发到 npm」)，然后 `npm run pack`，发布说明末尾附安装包的 SHA256，建 release：
    - 上传 `FoxPanel-Setup-<版本>.exe`、`.blockmap` 和 `release/` 里的更新信息文件。`build.generateUpdatesFilesForAllChannels` 开着，再补齐 `latest.yml` 和 `beta.yml` 两个，开没开「接收测试版」的程序都能在这个 release 里找到自己要的那个。更新信息文件里记着安装包的 sha512，安装包重新打过要一起换；少了它，已装的程序检查更新时得到的是失败。
    - 测试版标成预发布、不标最新；正式版标成最新。
 
