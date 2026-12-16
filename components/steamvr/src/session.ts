@@ -5,7 +5,7 @@
 // 手柄输入期间激活单独的动作集并始终使用最高优先级：手柄按键不传给游戏，射线、抓取、总开关键、快捷位键均停用(见 pad.ts)；
 // 按键和右摇杆交给手柄输入面板的页面，面板切分为若干块并跟随头显和双手显示(见 pad-view.ts)。没有手柄输入面板或其因出错停用时长按左摇杆无效。
 
-import type { ControllerKind, DisplayOptions, LogLevel, PanelInfo } from '@konkon-lab/foxpanel-sdk';
+import type { ControllerKind, DisplayOptions, LogLevel, PadKey, PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { D3D } from '../../_shared/d3d/device.ts';
 import type { Handle, Pose } from '../../_shared/openvr/base.ts';
@@ -17,7 +17,7 @@ import type { Board } from './control.ts';
 import { ray, rayQuad, uvToPixel, type QuadHit } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
 import { OpenVR, steamVrRunning } from './openvr.ts';
-import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SIDES, type PadButtons, type PadFrame, type PadKey, type PadState } from './pad.ts';
+import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SIDES, type PadButtons, type PadFrame, type PadState } from './pad.ts';
 import type { PadView } from './pad-view.ts';
 import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';

@@ -1,15 +1,21 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PadInput } from '@konkon-lab/foxpanel-sdk';
+import type { PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
+import { SLOTS as WHEEL_SLOTS } from '../components/pad-input/src/view.ts';
+import { PAD_SLOTS } from '../src/shared/host-protocol.ts';
 import { GpuLost } from '../components/_shared/d3d/com.ts';
 import { position } from '../components/_shared/openvr/mat.ts';
 import { piecePose } from '../components/steamvr/src/geometry.ts';
-import { controllerKind, PAD_OFF, padNote, padProgress, padStep, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadKey, type PadState, type Side } from '../components/steamvr/src/pad.ts';
+import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SLOTS, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadState, type Side } from '../components/steamvr/src/pad.ts';
 import { pieceKey, RING_KEY } from '../components/steamvr/src/pad-view.ts';
 import { ringImage } from '../components/steamvr/src/ring.ts';
 import { BLOCK, connected, DOT, HEAD, info, KB, LEFT, RIGHT, settingsWith, shown, SOURCE, type Rig } from './vr-helpers.ts';
 
 // ---------- 判断 ----------
+
+test('右摇杆的方向数：显示方、宿主收窄事件、手柄输入面板的轮盘三处一致', () => {
+  assert.deepEqual([SLOTS, WHEEL_SLOTS], [PAD_SLOTS, PAD_SLOTS]);
+});
 
 const REST: Record<PadKey, boolean> = { trigger: false, grip: false, high: false, low: false, stick: false };
 // 按下的键写作「手 键」

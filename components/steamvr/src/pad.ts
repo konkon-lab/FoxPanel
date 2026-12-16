@@ -1,20 +1,16 @@
 // 手柄输入：长按左摇杆进入，期间两只手柄的按键仅由此处处理，按下左摇杆退出。
 // 每帧根据本帧的按键和上一帧保存的状态，计算新的状态和发生的事件(进入、退出、按键、右摇杆的方向)。均为纯函数。
 
-import type { ControllerKind } from '@konkon-lab/foxpanel-sdk';
+import type { ControllerKind, PadKey } from '@konkon-lab/foxpanel-sdk';
 import type { Axis } from './api.ts';
 
 const HOLD_SECONDS = 0.4;     // 进入所需的左摇杆按住时长(秒)
 const TILT_ON = 0.6;          // 右摇杆偏离中心达到该值时视为推向一侧(0–1)
 const TILT_OFF = 0.35;        // 已推动的右摇杆偏离中心小于该值时视为回中
-const SLOTS = 8;              // 右摇杆的方向数，0 为正上方，按顺时针编号
+export const SLOTS = 8;       // 右摇杆的方向数，0 为正上方，按顺时针编号；与宿主收窄事件的 PAD_SLOTS 一致
 
 export const SIDES = ['left', 'right'] as const;
 export type Side = typeof SIDES[number];
-
-// 一只手柄上的键：high / low 为正面上方和下方的按键，stick 为按下摇杆
-export const PAD_KEYS = ['trigger', 'grip', 'high', 'low', 'stick'] as const;
-export type PadKey = typeof PAD_KEYS[number];
 
 export type PadButtons = Readonly<Record<Side, Readonly<Record<PadKey, boolean>>>>;   // 各键是否按下
 
