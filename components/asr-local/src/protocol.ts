@@ -14,7 +14,8 @@ export type ToWorker =
   | { kind: 'begin'; run: number }
   | { kind: 'audio'; run: number; pcm: Uint8Array }   // 16 kHz 单声道 16 位 PCM
   | { kind: 'end'; run: number }
-  | { kind: 'cancel'; run: number };
+  | { kind: 'cancel'; run: number }
+  | { kind: 'close' };                                 // 不再接收消息，线程退出
 
 export type FromWorker =
   | { kind: 'ready'; ms: number }                                    // 模型加载好了，用了多少毫秒

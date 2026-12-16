@@ -1,44 +1,32 @@
 // 工作线程的调用端：每次识别起一个编号，把音频、结束、取消发给线程，线程返回的结果交给对应识别的 hearing。
 // 模型加载不了、线程出错或退出之后，尚未返回全部结果的识别和之后开始的识别均按失败返回。
 
-import { Worker } from 'node:worker_threads';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { NOT_LISTENING, type Hearing, type Listening } from '../../_shared/recognition.ts';
-import type { FromWorker, Setup, ToWorker } from './protocol.ts';
+import { leave, type WorkerLink } from '../../_shared/worker-link.ts';
+import type { FromWorker, ToWorker } from './protocol.ts';
+
+// 停止时等待线程自行退出的最长时间(毫秒)：线程加载完模型后才处理关闭请求，取值长于从机械硬盘加载最大一档模型的时间
+export const CLOSE_MS = 60_000;
 
 // 和工作线程之间的连接(测试里用假的)
-export interface Link {
-  post(m: ToWorker): void;
-  onMessage(fn: (m: FromWorker) => void): void;
-  onDown(fn: (reason: string) => void): void;   // 线程出错或退出
-  close(): Promise<void>;                       // 终止线程；线程退出后返回
-}
+export type Link = WorkerLink<ToWorker, FromWorker>;
 
 // 主进程部分使用的一端
 export interface EnginePort {
   listen(hearing: Hearing): Listening;
-  stop(): Promise<void>;   // 终止线程；线程退出后返回
+  stop(): Promise<void>;   // 令线程退出(正在加载模型时等待加载完成)；线程退出后返回
 }
 
-// 起工作线程；file 是 worker.js 的路径
-export function workerLink(file: string, setup: Setup): Link {
-  const worker = new Worker(file, { workerData: setup });
-  return {
-    post: m => worker.postMessage(m),
-    onMessage: fn => { worker.on('message', fn); },
-    onDown(fn) {
-      worker.on('error', (e: Error) => fn(e.message));
-      worker.on('exit', () => fn('worker exited'));
-    },
-    close: async () => { await worker.terminate(); },
-  };
-}
-
-export function connect(link: Link, log: MainContext['log']): EnginePort {
+export function connect(link: Link, log: MainContext['log'], closeMs = CLOSE_MS): EnginePort {
   const hearings = new Map<number, Hearing>();   // 还可能出结果的各次：编号 → hearing
   let next = 0;                                 // 最近用掉的编号
   let down = false;                              // 线程不能用了
   let stopped = false;                           // 已主动关闭
+  let stopping: Promise<void> | null = null;     // 停止过程，线程退出后完成
+  let gone = (_error: string | null): void => {};
+  // 线程出错或退出时完成，值是出错的原因(正常退出是 null)
+  const exited = new Promise<string | null>(resolve => { gone = resolve; });
 
   // 线程不可用：尚未返回全部结果的识别按失败返回
   const fail = (text: string): void => {
@@ -55,7 +43,18 @@ export function connect(link: Link, log: MainContext['log']): EnginePort {
     else if (m.kind === 'done') hearings.delete(m.run);
     else hearings.get(m.run)?.text(m.text, m.final);
   });
-  link.onDown(reason => fail(`recognition thread stopped: ${reason}`));
+  link.onDown(error => {
+    gone(error);
+    fail(`recognition thread stopped: ${error ?? 'it exited'}`);
+  });
+
+  // 线程不可用时直接终止；否则请求关闭，线程处理完当前的加载或解码后自行退出
+  const shut = async (): Promise<void> => {
+    stopped = true;
+    if (down) return link.close();
+    link.post({ kind: 'close' });
+    await leave(link, exited, closeMs, log);
+  };
 
   return {
     listen(hearing) {
@@ -75,9 +74,6 @@ export function connect(link: Link, log: MainContext['log']): EnginePort {
         },
       };
     },
-    stop() {
-      stopped = true;
-      return link.close();
-    },
+    stop: () => (stopping ??= shut()),
   };
 }

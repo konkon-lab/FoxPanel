@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { NOT_LISTENING, serveRecognizer } from '../../_shared/recognition.ts';
-import { connect, workerLink, type EnginePort, type Link } from './client.ts';
+import { workerLink } from '../../_shared/worker-link.ts';
+import { connect, type EnginePort, type Link } from './client.ts';
 import { missingFiles, MODELS_FOLDER, threadsOf, tierOf, type Tier, type VendorFile } from './models.ts';
 import type { Setup } from './protocol.ts';
 

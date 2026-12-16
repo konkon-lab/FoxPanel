@@ -14,7 +14,7 @@ const setup = workerData as Setup;
 try {
   const started = performance.now();
   const runtime = await import(setup.runtime) as { default: Sherpa };
-  const handle = runsOf(loadEngine(runtime.default, setup.dir, setup.tier, setup.threads), post);
+  const handle = runsOf(loadEngine(runtime.default, setup.dir, setup.tier, setup.threads), post, () => port.close());
   post({ kind: 'ready', ms: Math.round(performance.now() - started) });
   port.on('message', (m: ToWorker) => handle(m));
 } catch (e) {

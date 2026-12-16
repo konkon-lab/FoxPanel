@@ -4,21 +4,16 @@
 // 线程已不可用或超过 CLOSE_MS 仍未退出时方终止。被终止线程中的会话和线程池不会释放，因此启动线程的一方
 // 自身也须保持加载运行库(main.ts)：运行库不随被终止的线程卸载。
 
-import { Worker } from 'node:worker_threads';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import type { FromWorker, Line, Reader, Setup, ToWorker } from './ocr-protocol.ts';
+import { leave, type WorkerLink } from '../../_shared/worker-link.ts';
+import type { FromWorker, Line, Reader, ToWorker } from './ocr-protocol.ts';
 import type { Enhance } from './settings.ts';
 
 export const CLOSE_MS = 10_000;   // 停止时等待线程自行退出的最长时间(毫秒)
 
 // 和工作线程之间的连接(测试里用假的)
-export interface Link {
-  post(m: ToWorker): void;
-  onMessage(fn: (m: FromWorker) => void): void;
-  onDown(fn: (error: string | null) => void): void;   // 线程出错(error 是原因)或退出(null)
-  close(): Promise<void>;                             // 终止线程，其中已加载的模型和运行库不释放；线程退出后返回
-}
+export type Link = WorkerLink<ToWorker, FromWorker>;
 
 // 主进程部分使用的调用端
 export interface OcrPort {
@@ -30,23 +25,6 @@ export interface OcrPort {
   unload(): Promise<void>;         // 令线程释放已加载的模型；释放完成(或线程已不可用)后返回
   stop(): Promise<void>;           // 停止线程：进行中的各次返回失败，线程释放模型和运行库后退出；线程退出后返回
 }
-
-// 起工作线程；file 是 worker.js 的路径
-export function workerLink(file: string, setup: Setup): Link {
-  const worker = new Worker(file, { workerData: setup });
-  return {
-    post: m => worker.postMessage(m),
-    onMessage: fn => { worker.on('message', fn); },
-    onDown(fn) {
-      worker.on('error', (e: Error) => fn(e.message));
-      worker.on('exit', () => fn(null));
-    },
-    close: async () => { await worker.terminate(); },
-  };
-}
-
-// 等线程退出等到了时限
-const LATE = Symbol('late');
 
 interface Waiting {
   resolve(lines: Line[]): void;
@@ -114,14 +92,7 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
       return;
     }
     link.post({ kind: 'close' });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<typeof LATE>(resolve => { timer = setTimeout(() => resolve(LATE), closeMs); });
-    const end = await Promise.race([down, late]);
-    clearTimeout(timer);
-    if (end === LATE) {
-      log(`the recognition thread did not exit in ${closeMs} ms, terminating it`, 'warn');
-      await link.close();
-    } else if (end !== null) log(`the recognition thread failed while closing: ${end}`, 'warn');
+    await leave(link, down, closeMs, log);
   };
 
   return {

@@ -5,10 +5,11 @@ import type { Engine } from './engine.ts';
 import { samplesOf, startFlow, type Flow } from './flow.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
 
-// 返回处理一条消息的函数；编号不属于当前识别的音频、结束、取消消息予以忽略
-export function runsOf(engine: Engine, post: (m: FromWorker) => void): (m: ToWorker) => void {
+// 返回处理一条消息的函数；编号不属于当前识别的音频、结束、取消消息予以忽略。close 停止接收消息，之后线程自行退出
+export function runsOf(engine: Engine, post: (m: FromWorker) => void, close: () => void): (m: ToWorker) => void {
   let current: { run: number; flow: Flow } | null = null;
   return m => {
+    if (m.kind === 'close') return close();
     if (m.kind === 'begin') {
       if (current) {
         current.flow.cancel();

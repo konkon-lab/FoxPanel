@@ -235,7 +235,8 @@ test('每次识别开始时重置引擎：流式识别和断句均重置；结�
 
 test('工作线程接收消息：结果附带本次识别的编号；结束、取消处理完成后返回 done；编号非当前识别的消息予以忽略；新的开始视为取消前一次', () => {
   const posted: FromWorker[] = [];
-  const handle = runsOf(fakeEngine(false).engine, m => { posted.push(m); });
+  let closed = 0;
+  const handle = runsOf(fakeEngine(false).engine, m => { posted.push(m); }, () => { closed++; });
   const pcm = (code: number): Uint8Array => new Uint8Array(Int16Array.of(code).buffer);
   // 假引擎把采样值当编号：1/32768 不是整数，此处仅检查消息流转，用静音以外的值即可
   handle({ kind: 'audio', run: 1, pcm: pcm(1) });
@@ -253,17 +254,19 @@ test('工作线程接收消息：结果附带本次识别的编号；结束、�
   assert.deepEqual(posted.slice(1), [{ kind: 'done', run: 2 }]);
   handle({ kind: 'cancel', run: 3 });
   assert.deepEqual(posted.slice(2), [{ kind: 'done', run: 3 }]);
+  handle({ kind: 'close' });
+  assert.deepEqual([closed, posted.length], [1, 3]);
 });
 
 // 假的连接：发给线程的消息记在 sent 里，reply 像线程那样回消息，down 像线程出错
 function fakeLink() {
   let onMessage: (m: FromWorker) => void = () => undefined;
-  let onDown: (reason: string) => void = () => undefined;
+  let onDown: (error: string | null) => void = () => undefined;
   const l = {
     sent: [] as ToWorker[],
     closed: 0,
     reply: (m: FromWorker): void => onMessage(m),
-    down: (reason: string): void => onDown(reason),
+    down: (error: string | null): void => onDown(error),
     link: {
       post: m => { l.sent.push(m); },
       onMessage: fn => { onMessage = fn; },
@@ -280,6 +283,33 @@ function fakeHearing() {
   const hearing: Hearing = { text: (text, final) => { h.texts.push([text, final]); }, failed: () => { h.failed++; } };
   return { h, hearing };
 }
+
+test('调用端：停止时请求线程关闭并等待其退出，模型仍在加载时同样不终止线程；线程已不可用或超过时限时终止', async () => {
+  const l = fakeLink();
+  const port = connect(l.link, () => undefined);
+  let done = false;
+  const ending = port.stop().then(() => { done = true; });
+  assert.equal(port.stop(), port.stop());
+  await new Promise(resolve => { setImmediate(resolve); });
+  assert.deepEqual([l.sent, l.closed, done], [[{ kind: 'close' }], 0, false]);
+  // 加载完成后线程处理关闭请求并退出
+  l.reply({ kind: 'ready', ms: 3000 });
+  l.down(null);
+  await ending;
+  assert.deepEqual([l.closed, done], [0, true]);
+
+  const broken = fakeLink();
+  const dead = connect(broken.link, () => undefined);
+  broken.reply({ kind: 'broken', error: 'no file' });
+  await dead.stop();
+  assert.deepEqual([broken.sent, broken.closed], [[], 1]);
+
+  const stuck = fakeLink();
+  const logs: string[] = [];
+  await connect(stuck.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }, 20).stop();
+  assert.equal(stuck.closed, 1);
+  assert.deepEqual(logs, ['warn the recognition thread did not exit in 20 ms, terminating it']);
+});
 
 test('调用端：每次识别分配一个编号，音频、结束、取消附带该编号发往线程；线程返回的结果交付对应的识别，结束后到达的结果同样交付', () => {
   const l = fakeLink();
@@ -307,8 +337,6 @@ test('调用端：每次识别分配一个编号，音频、结束、取消附�
   l.reply({ kind: 'text', run: 2, text: '在吗', final: true });
   assert.deepEqual(b.h.texts, [['在', false]]);
   assert.deepEqual(l.sent.at(-1), { kind: 'cancel', run: 2 });
-  void port.stop();
-  assert.equal(l.closed, 1);
 });
 
 test('调用端：模型无法加载或线程出错时，尚未输出完结果的各次识别以失败返回并记录一条错误，此后开始的识别同样以失败返回且不再发送消息；主动关闭不视为出错', () => {
@@ -326,7 +354,7 @@ test('调用端：模型无法加载或线程出错时，尚未输出完结果�
     assert.equal(logs.length, 1);
     assert.match(logs[0] ?? '', /^error (cannot load models: no file|recognition thread stopped: boom)$/);
     // 线程随后退出：不重复报告
-    l.down('worker exited');
+    l.down(null);
     assert.equal(logs.length, 1);
     const sent = l.sent.length;
     second.audio(new Uint8Array(2));
@@ -342,7 +370,7 @@ test('调用端：模型无法加载或线程出错时，尚未输出完结果�
   const a = fakeHearing();
   port.listen(a.hearing);
   void port.stop();
-  l.down('worker exited');
+  l.down(null);
   assert.deepEqual([logs, a.h.failed], [[], 0]);
 });
 
@@ -367,7 +395,8 @@ test('主进程部分：模型齐全时启动工作线程(模型文件夹是程�
   l.reply({ kind: 'text', run: 1, text: '你好。', final: true });
   assert.deepEqual(m.results(), [[1, 7, '你好', false], [2, 7, '你好。', true]]);
   m.dispose();
-  assert.equal(l.closed, 1);
+  assert.deepEqual(l.sent.at(-1), { kind: 'close' });
+  l.down(null);
 });
 
 test('主进程部分：该档位的模型文件不全时不启动工作线程并记录一条错误；每次识别均返回失败', () => {
