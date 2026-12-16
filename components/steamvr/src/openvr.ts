@@ -7,7 +7,8 @@
 // 基准在头显的姿态有效的那一帧定下；头显的追踪空间编号换了(原始空间换了一个)时重新定。
 
 import koffi from 'koffi';
-import { OpenVrBase, type Handle, type Pose } from '../../_shared/openvr/base.ts';
+import type { Handle, Pose } from '../../_shared/openvr/api.ts';
+import { OpenVrBase } from '../../_shared/openvr/base.ts';
 import { closeOpenVr, openTables, runtimeRunning } from '../../_shared/openvr/entry.ts';
 import { applyDir, applyPoint, distance, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import type { Tables } from '../../_shared/openvr/protos.ts';

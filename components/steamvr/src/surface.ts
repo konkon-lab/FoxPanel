@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import type { PanelFeed, PanelFrame } from '@konkon-lab/foxpanel-sdk';
-import type { Handle } from '../../_shared/openvr/base.ts';
+import type { Handle } from '../../_shared/openvr/api.ts';
 import type { Mat34 } from '../../_shared/openvr/mat.ts';
 import type { Gpu, Vr } from './api.ts';
 

@@ -45,6 +45,7 @@
 | `components/_shared/openvr/table.ts` | OpenVR 接口的函数表：按方法名取函数 |
 | `components/_shared/openvr/fntables.ts` | 各接口函数表的方法顺序和接口版本，由 `scripts/gen-openvr.ts`(读 `vendor/openvr/openvr_capi.h`)生成 |
 | `components/_shared/openvr/entry.ts` | `openvr_api.dll` 的入口：DLL 的位置(`useOpenVrDll`)、探测 SteamVR 在不在运行(`runtimeRunning`)、以悬浮窗口应用身份初始化并取各接口的函数表(`openTables`)、结束(`closeOpenVr`)。初始化和结束是整个进程的：一个进程里只有一个连接 |
+| `components/_shared/openvr/api.ts` | 公共部分的接口：`TrackingVr`(姿态、事件、动作)、`OverlayVr`(加上悬浮窗口)、`FrameGpu`(共享纹理复制到常驻纹理)，以及句柄、姿态、按键的类型；各组件的接口在此之上加自己用到的方法 |
 | `components/_shared/openvr/base.ts` | `OpenVrBase`：一次连接里各悬浮窗口应用都用到的部分——设备姿态(按给的空间取)、事件、刷新率、头显所在的显卡、悬浮窗口的建和销毁、显示和隐藏、宽度、排序、贴纹理和贴像素、预乘透明度的标记、位置，动作清单、动作句柄、动作集、数字动作、一维模拟动作(`axis`)和动作的状态来自哪个按键(`origin`) |
 | `components/_shared/openvr/eye.ts` | `EyeSource`：一只眼睛的视锥(`GetProjectionRaw` 的四个值)、眼睛相对头显的变换、眼睛的图像(合成器的镜像纹理，取不到时抛出带错误码的 `MirrorError`)。显示方不用它 |
 | `components/_shared/d3d/com.ts` | COM 对象按虚表序号的调用、接口 ID、HRESULT 的检查；显卡设备丢了的错误 `GpuLost` |

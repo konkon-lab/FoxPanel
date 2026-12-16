@@ -2,7 +2,7 @@
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import type { Handle } from '../../_shared/openvr/base.ts';
+import type { Handle } from '../../_shared/openvr/api.ts';
 import type { SnapVr } from './api.ts';
 import type { Rgb } from './color.ts';
 import { cornerPoses, MARK_METERS, type Rect } from './frame.ts';

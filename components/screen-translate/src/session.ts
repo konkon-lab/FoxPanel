@@ -4,7 +4,7 @@
 // 任一环节出错或 SteamVR 退出时断开，随后按探测间隔重连。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
-import type { Handle } from '../../_shared/openvr/base.ts';
+import type { Handle } from '../../_shared/openvr/api.ts';
 import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';

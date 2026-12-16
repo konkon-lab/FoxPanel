@@ -7,7 +7,7 @@
 // 纹理和查询随连接创建和释放。单帧复制失败(显卡设备未丢失)时仅舍弃该帧，SteamVR 拒绝纹理时不显示译文，各记录一行错误。
 
 import type { CanvasFeed, LogLevel, PanelFrame } from '@konkon-lab/foxpanel-sdk';
-import type { Handle } from '../../_shared/openvr/base.ts';
+import type { Handle } from '../../_shared/openvr/api.ts';
 import type { Mat34 } from '../../_shared/openvr/mat.ts';
 import { HMD_DEVICE } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';

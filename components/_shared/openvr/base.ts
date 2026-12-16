@@ -2,27 +2,13 @@
 // 各方法是对函数表中对应项的薄封装；连接用 entry.ts 的 openTables，结束用 shutdown()。
 
 import koffi from 'koffi';
+import type { Button, Handle, Pose } from './api.ts';
 import { closeOpenVr } from './entry.ts';
 import { IDENTITY, type Mat34 } from './mat.ts';
 import type { Tables } from './protos.ts';
 import {
   DEFAULT_HZ, EVENTS_MAX, FLAG_PREMULTIPLIED, MAX_DEVICES, OVERLAY_KEY_IN_USE, PROP_DISPLAY_FREQUENCY, RGBA_BYTES, SIZE, TEXTURE_DIRECTX, TrackedDevicePose, type RawPose,
 } from './structs.ts';
-
-// 悬浮窗口、动作、动作集、输入源的句柄(uint64；小的数是 number，大的是 bigint)
-export type Handle = number | bigint;
-
-// 一个设备的姿态
-export interface Pose {
-  valid: boolean;   // 姿态有效且设备连着
-  mat: Mat34;       // 行主序 3×4
-}
-
-// 数字动作在一只手上的状态：down 是按着，changed 是和上一次更新动作集时不同
-export interface Button {
-  down: boolean;
-  changed: boolean;
-}
 
 // IVRSystem 里用到的函数
 export function bindSystem(t: Tables['system']) {

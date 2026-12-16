@@ -3,7 +3,7 @@
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import type { Box } from '../../_shared/d3d/device.ts';
-import type { Button, Handle, Pose } from '../../_shared/openvr/base.ts';
+import type { Button, Handle, Pose } from '../../_shared/openvr/api.ts';
 import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
 import { IDENTITY, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { EYE_LEFT, EYE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';

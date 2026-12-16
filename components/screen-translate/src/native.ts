@@ -2,7 +2,8 @@
 
 import { GpuLost } from '../../_shared/d3d/com.ts';
 import { D3D, type Box, type Reading } from '../../_shared/d3d/device.ts';
-import { OpenVrBase, type Handle, type Pose } from '../../_shared/openvr/base.ts';
+import type { Handle, Pose } from '../../_shared/openvr/api.ts';
+import { OpenVrBase } from '../../_shared/openvr/base.ts';
 import { closeOpenVr, openTables, runtimeRunning } from '../../_shared/openvr/entry.ts';
 import { EyeSource, MirrorError, type EyeFrustum } from '../../_shared/openvr/eye.ts';
 import type { Mat34 } from '../../_shared/openvr/mat.ts';

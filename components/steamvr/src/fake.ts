@@ -2,7 +2,7 @@
 // 头和手的姿态、按键、求交结果以及哪个方法出错由外部设定。
 
 import { GpuLost } from '../../_shared/d3d/com.ts';
-import type { Button, Handle, Pose } from '../../_shared/openvr/base.ts';
+import type { Button, Handle, Pose } from '../../_shared/openvr/api.ts';
 import { IDENTITY, mul, type Mat34 } from '../../_shared/openvr/mat.ts';
 import type { Axis, Gpu, Hit, Tip, Vr } from './api.ts';
 
@@ -258,10 +258,11 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     return this.imageError;
   }
 
-  setTexture(h: Handle, texture: unknown): void {
+  setTexture(h: Handle, texture: unknown): number {
     this.note('setTexture', h, texture);
     const o = this.live.get(h);
     if (o) o.texture = texture;
+    return 0;
   }
 
   setPremultiplied(h: Handle): void {

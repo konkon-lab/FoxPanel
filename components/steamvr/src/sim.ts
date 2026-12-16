@@ -8,7 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import type { LogLevel, PanelFeed, PanelInput } from '@konkon-lab/foxpanel-sdk';
 import { D3D } from '../../_shared/d3d/device.ts';
-import type { Handle } from '../../_shared/openvr/base.ts';
+import type { Handle } from '../../_shared/openvr/api.ts';
 import { applyDir, applyPoint, IDENTITY, invert, mul, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../../_shared/openvr/structs.ts';
 import { errorText, isObject } from '../../_shared/util.ts';

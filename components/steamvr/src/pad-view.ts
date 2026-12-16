@@ -6,7 +6,7 @@
 
 import type { LogLevel, PadInput, PanelFeed, PanelInfo, PanelPiece } from '@konkon-lab/foxpanel-sdk';
 import { GpuLost } from '../../_shared/d3d/com.ts';
-import type { Handle } from '../../_shared/openvr/base.ts';
+import type { Handle } from '../../_shared/openvr/api.ts';
 import { position } from '../../_shared/openvr/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { Gpu, Vr } from './api.ts';

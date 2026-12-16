@@ -12,7 +12,7 @@ import {
 import { errorText } from '../../_shared/util.ts';
 import type { Gpu, Vr } from './api.ts';
 import { GpuLost } from '../../_shared/d3d/com.ts';
-import type { Handle } from '../../_shared/openvr/base.ts';
+import type { Handle } from '../../_shared/openvr/api.ts';
 import type { Board } from './control.ts';
 import { Faults } from './faults.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, needsArrange, relativeTo } from './geometry.ts';

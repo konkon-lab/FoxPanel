@@ -8,7 +8,7 @@
 import type { ControllerKind, DisplayOptions, LogLevel, PadKey, PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { D3D } from '../../_shared/d3d/device.ts';
-import type { Handle, Pose } from '../../_shared/openvr/base.ts';
+import type { Handle, Pose } from '../../_shared/openvr/api.ts';
 import { distance, mul, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';
