@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cornerPoses, cropBox, frameRect, inView, MARK_METERS, NEAREST, PAGE_LONG, PAGE_SHORT_MIN, pairBox, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
+  cornerPoses, cropBox, frameRect, inView, MARK_METERS, NEAREST, PAGE_LONG, PAGE_SHORT_MIN, pairBox, quadOf, rectOn, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
   type EyeView, type Rect,
 } from '../components/screen-translate/src/frame.ts';
 import { applyPoint, axis, cross, distance, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
@@ -218,6 +218,26 @@ test('译文平面：两只手前后错开、平面斜对着眼睛时中心也�
   near([q.meters], [r.width * 1.5 / distance(eye, r.center)]);
   // 若按垂直距离推算，放大倍数约为十倍
   assert.ok(q.meters < r.width * 4);
+});
+
+test('文字投影到平面：矩形在平面上、朝向眼睛，容纳各行的四个角；平面在眼睛后面或与视线平行时没有', () => {
+  const eye: Vec3 = [-0.03, 1.6, 0];
+  const plane: Vec3 = [0.1, 0.05, -0.4];
+  const row: Vec3[] = [[-0.2, 0.1, -1], [0.2, 0.1, -1], [0.2, 0.05, -1], [-0.2, 0.05, -1]];
+  const on = rectOn([row], [1, 0, 0], eye, plane, 2.5) ?? assert.fail('没有结果');
+  for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) near([dot(plane, sub(rectPoint(on, u, v), eye))], [1]);
+  assert.ok(Math.abs(dot(on.right, on.up)) < 1e-9 && dot(on.normal, sub(eye, on.center)) > 0 && on.up[1] > 0.9);
+  const view: EyeView = { ...VIEW, pose: at(...eye) };
+  for (const [x, y, z] of row) {
+    const p = toPixel(view, [eye[0] + x, eye[1] + y, eye[2] + z]) ?? assert.fail('不在图像里');
+    const { u, v } = toRect(view, on, p.x, p.y) ?? assert.fail('无法投影到平面上');
+    assert.ok(u > 0 && u < 1 && v > 0 && v < 1);
+  }
+  assert.equal(quadOf(on).meters, on.width);
+  // 投影距离过远的行不计入
+  const far = row.map(([x, y, z]): Vec3 => [x - 3.9, y, z]);
+  near([rectOn([row, far], [1, 0, 0], eye, plane, 2.5)?.width ?? NaN], [on.width]);
+  for (const other of [[0, 0, 0.4], [0, 1, 0]] as const) assert.equal(rectOn([row], [1, 0, 0], eye, [...other], 2.5), null);
 });
 
 test('译文平面：眼睛在矩形所在的平面上或平面的背面时没有', () => {

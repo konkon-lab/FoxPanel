@@ -4,17 +4,21 @@
 import type { Box } from '../../_shared/d3d/device.ts';
 import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
 import { add, applyDir, applyPoint, axis, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { median } from './median.ts';
 
 export const MIN_SIDE = 0.04;         // 取景矩形每边的最小长度(米)
 export const REACH_MIN = 0.15;        // 矩形中心到头显的距离范围(米)
 export const REACH_MAX = 1.0;
 export const VIEW_DEG = 45;           // 矩形中心的方向和头显正前方的夹角上限(度)
-export const RESULT_METERS = 1.5;     // 译文平面的中心到截图那只眼的最小距离(米)
+export const RESULT_METERS = 1.5;     // 译文平面的中心到主眼的最小距离(米)
 export const PAGE_LONG = 1280;        // 译文页长边(CSS 像素)
 export const PAGE_SHORT_MIN = 160;    // 译文页短边的下限(CSS 像素)
 export const PAD_PX = 8;              // 裁剪区域比矩形在图像里的范围多出的边(像素)
 export const MIN_CROP = 32;           // 裁剪区域每边的最小长度(像素)
 export const MARK_METERS = 0.03;      // 一个角标的边长(米)
+const SPREAD = 3;                     // 一行文字投影到平面上后，各角与眼睛的距离不超过文字距离的此倍数
+const MARGIN = 0.1;                   // 平面上的矩形比文字范围每边多出的部分：文字范围长边的此倍数，
+const MARGIN_ROWS = 2;                // 且不小于行高的此倍数
 export const NEAREST = 0.25;          // 计算文字距离时的最近距离(米)
 const INFINITE_METERS = 1e5;          // 视为无穷远的距离(米)
 const NEAR_METERS = 0.01;             // 与眼睛所在平面距离小于此值的点不投影到图像上(米)
@@ -171,15 +175,51 @@ export interface Placement {
 // 与头显的距离等于译文平面 pose 与取图时头显 head 的距离，使显示大小一致
 export const inView = (head: Mat34, pose: Mat34): Mat34 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -distance(position(head), position(pose))];
 
-// 译文平面。从 eye(截图那只眼的位置)看过去和译文页在取景矩形上时重合；
+// 译文平面。从主眼的位置 eye 观察，与译文页位于取景矩形上时重合；
 // 矩形中心与眼睛的距离小于 RESULT_METERS 时以眼睛为中心等比放大，使中心位于该距离处。
 // 眼睛在矩形所在的平面上或平面的背面时为 null(从这只眼看不到矩形的正面)
 export function resultQuad(r: Rect, eye: Vec3): Placement | null {
   const toCenter = sub(r.center, eye);
   if (-dot(toCenter, r.normal) <= UNIT_EPSILON) return null;
   const k = Math.max(1, RESULT_METERS / length(toCenter));
-  const center = add(eye, scale(toCenter, k));
-  return { pose: poseOf(r.right, r.up, r.normal, center), meters: k * sheetSpan(r).width };
+  return quadOf({ ...r, center: add(eye, scale(toCenter, k)), width: r.width * k, height: r.height * k });
+}
+
+// 译文页覆盖矩形 r 时悬浮窗口的位置
+export const quadOf = (r: Rect): Placement => ({ pose: poseOf(r.right, r.up, r.normal, r.center), meters: sheetSpan(r).width });
+
+// 平面 plane·(p − eye) = 1 上容纳各行文字的矩形，四周留有余量供译文延伸。rays 为眼睛的位置 eye 到各行四个角的视线，
+// meters 为文字的距离；矩形的水平方向为 across 沿视线在平面上的投影，法线朝向眼睛。
+// 有角无法投影到平面上或距离超过文字距离 SPREAD 倍的行不计入；没有可计入的行时为 null
+export function rectOn(rays: readonly (readonly Vec3[])[], across: Vec3, eye: Vec3, plane: Vec3, meters: number): Rect | null {
+  // 各行四个角在平面上的位置(相对眼睛)
+  const rows = rays
+    .filter(row => row.every(ray => dot(plane, ray) * SPREAD * meters > length(ray)))
+    .map(row => row.map(ray => scale(ray, 1 / dot(plane, ray))));
+  const points = rows.flat();
+  if (!points.length) return null;
+  const middle = scale(points.reduce((s, p) => add(s, p)), 1 / points.length);
+  // 视线由 middle 向 across 偏转时，视线与平面的交点移动的方向
+  const right = direction(sub(scale(across, dot(plane, middle)), scale(middle, dot(plane, across))));
+  if (!right) return null;
+  const normal = scale(plane, -1 / length(plane));
+  const up = cross(normal, right);
+  const span = (ps: readonly Vec3[], along: Vec3): [number, number] => {
+    const values = ps.map(p => dot(p, along));
+    return [Math.min(...values), Math.max(...values)];
+  };
+  const [x0, x1] = span(points, right);
+  const [y0, y1] = span(points, up);
+  const heights = rows.map(row => {
+    const [a, b] = span(row, right);
+    const [c, d] = span(row, up);
+    return Math.min(b - a, d - c);
+  });
+  const pad = Math.max(MARGIN * Math.max(x1 - x0, y1 - y0), MARGIN_ROWS * median(heights));
+  // middle 位于平面上：由它沿平面移动到范围的中心
+  const toCenter = add(scale(right, (x0 + x1) / 2 - dot(middle, right)), scale(up, (y0 + y1) / 2 - dot(middle, up)));
+  const center = add(eye, add(middle, toCenter));
+  return { center, right, up, normal, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad };
 }
 
 // 四个角标的姿态，按左上、右上、右下、左下：角标的图像是画在左上角的折角，依次绕法线顺时针转 0°、90°、180°、270°，
