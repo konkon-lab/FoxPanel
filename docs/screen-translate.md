@@ -28,6 +28,7 @@
 | `frame.ts` | 几何(纯函数)：两只手柄定出的取景矩形、矩形和眼睛图像之间的换算、译文平面、四个角标的姿态、译文页的尺寸；各个距离和像素数的常量在文件顶部 |
 | `marks.ts` | `Marks`：取景框的四个角标(各一块悬浮窗口，贴一张折角的图像) |
 | `grab.ts` | `Grab`：一次取图(取同一帧两只眼的图像、算区域、提交读回、逐帧查) |
+| `plane.ts` | `fitPlane`：由若干点的距离倒数拟合平面，剔除离群点(纯函数) |
 | `shot.ts` | `Shot`：一次截图的流程(隐藏后等待数帧 → 取图 → 识别 → 并成段落 → 逐段翻译)，取图、识别、翻译、角标、译文页、计时都是注入的 |
 | `layer.ts` | `Layer`：译文的悬浮窗口。把内容发给译文页，接收其帧并复制到常驻纹理、交给 SteamVR |
 | `api.ts`、`native.ts`、`fake.ts` | 用到的原生能力的接口(`SnapVr`、`SnapGpu`、`SnapBackend`)，原生实现(`NATIVE`：`components/_shared/openvr/` 和 `components/_shared/d3d/` 之上)，不依赖原生库的实现(测试用) |
@@ -372,6 +373,7 @@
 | `test/screen-translate-gesture.test.ts` | 手势状态机 |
 | `test/screen-translate-canvas.test.ts` | 译文页(在假的页面里)：各块的底色、不透明度、对齐，虚线框，放不下时的省略号，回执 |
 | `test/screen-translate-frame.test.ts` | 取景矩形、像素和矩形之间的换算(含上下的约定那一条)、译文平面、角标的姿态、译文页的尺寸 |
+| `test/screen-translate-plane.test.ts` | 由距离倒数拟合平面：离群点、远近两层、点数不足 |
 | `test/screen-translate-session.test.ts` | 连接、每帧循环、屏蔽、角标、取图(`Grab`)、动作清单和绑定文件、译文的悬浮窗口(`Layer`)、断开 |
 | `test/screen-translate-shot.test.ts` | 截图流程：各阶段、作废、各种没做成、识别的时限、连着出错、断开 |
 | `test/screen-translate-blocks.test.ts` | 跳过、取色、字号、译文页上的块、设置和提示词的收窄、频道和状态的收窄 |

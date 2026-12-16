@@ -23,6 +23,15 @@ export const near = (a: readonly number[], b: readonly number[], eps = 1e-9): vo
 // 不带旋转、放在 (x, y, z) 的姿态(朝 -Z 看)
 export const at = (x: number, y: number, z: number): Mat34 => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
 
+// 可重复的伪随机数，0–1
+export function random(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
+
 // performance.now 换成手动走的时钟(ms)
 export function fakeClock(t: TestContext): { now: number } {
   const clock = { now: 1000 };
