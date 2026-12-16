@@ -3,7 +3,7 @@
 
 import type { DisplayOptions, PanelAnchor, PanelSpawn } from '@konkon-lab/foxpanel-sdk';
 import {
-  add, applyDir, axis, cross, distance, dot, invert, length, mul, position, scale, sub, unit, UNIT_EPSILON, type Mat34, type Vec3,
+  add, applyDir, applyPoint, axis,cross, distance, dot, invert, length, mul, position, scale, sub, unit, UNIT_EPSILON, type Mat34, type Vec3,
 } from '../../_shared/openvr/mat.ts';
 
 type Quat = [number, number, number, number];   // x y z w
@@ -46,6 +46,9 @@ export function facing(pos: Vec3, target: Vec3): Mat34 {
   const x = unit(cross(up, z), [1, 0, 0]);
   return compose(x, cross(z, x), z, pos);
 }
+
+// 手柄输入面板中一块的姿态：中心位于设备 device 坐标系中的 at，正面朝向眼睛 eye(保持水平)
+export const piecePose = (device: Mat34, at: readonly number[], eye: Vec3): Mat34 => facing(applyPoint(device, at), eye);
 
 // ---------- 附着 ----------
 

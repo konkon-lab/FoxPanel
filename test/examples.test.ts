@@ -78,7 +78,7 @@ test('时钟面板的清单：形式是面板，只写了入口、页面宽高�
   assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [CLOCK_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 480, height: 200, scale: 1, fps: 30, meters: 0.3, minMeters: 0.1, maxMeters: 2,
-    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [], single: [], names: {},
+    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [], single: [], names: {}, pieces: [],
   });
   assert.deepEqual(m.settings.map(d => [d.key, d.type, 'default' in d ? d.default : undefined]), [['hour24', 'toggle', true], ['seconds', 'toggle', false]]);
   // 名字和设置项的说明五种界面语言都有
@@ -308,7 +308,7 @@ test('手腕时钟的清单：形式是面板，附着在左手上、抬手才�
   assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [WRIST_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 240, height: 120, scale: 1, fps: 30, meters: 0.12, minMeters: 0.1, maxMeters: 2,
-    anchor: 'left', spawn: 'front', glance: true, keep: false, sound: false, focusable: true, slots: [], single: [], names: {},
+    anchor: 'left', spawn: 'front', glance: true, keep: false, sound: false, focusable: true, slots: [], single: [], names: {}, pieces: [],
   });
   assert.deepEqual(m.settings.map(d => [d.key, d.type, 'default' in d ? d.default : undefined]), [['hour24', 'toggle', true]]);
   for (const text of [m.name, ...m.settings.map(d => d.label)]) {

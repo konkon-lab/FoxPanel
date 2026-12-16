@@ -30,6 +30,8 @@ export interface SurfaceSpec {
   meters: number;      // 宽度(米)：页面是清单里的宽度时的
   fullWidth: number;   // 清单里的页面宽度对应的纹理宽度(像素)
   everyFrame: boolean; // 纹理每个显示帧都交给 SteamVR；为假时只在画面变了、悬浮窗口刚显示出来时交
+  // 同一张纹理一并提交给这些悬浮窗口，并随本窗口同步显示和隐藏(创建、放置、宽度和显示范围由调用方管理)
+  mirrors?: readonly Handle[];
 }
 
 const samePose = (a: Mat34, b: Mat34): boolean => a.every((v, i) => v === b[i]);
@@ -48,6 +50,7 @@ export class Surface {
   private filled = false;           // 纹理里已经有完整的一帧
   private fresh = false;            // 纹理里有还没交给 SteamVR 的内容
   private readonly everyFrame: boolean;
+  private readonly mirrors: readonly Handle[];
   private latest: PanelFrame | null = null;   // 还没复制的最新一帧
   // 正在用的一帧：复制过几次、上一次复制完成的时间(ms)
   private current: { frame: PanelFrame; copies: number; at: number } | null = null;
@@ -70,6 +73,7 @@ export class Surface {
     this.fullWidth = spec.fullWidth;
     this.sent = spec.meters;
     this.everyFrame = spec.everyFrame;
+    this.mirrors = spec.mirrors ?? [];
     this.handle = vr.overlay(spec.key, spec.name);
     try {
       this.query = gpu.createQuery();
@@ -187,6 +191,7 @@ export class Surface {
     this.drawnW = this.texW;
     this.syncSpan();
     this.vr.setTexture(this.handle, this.texture);
+    for (const h of this.mirrors) this.vr.setTexture(h, this.texture);
     this.fresh = false;
   }
 
@@ -198,6 +203,10 @@ export class Surface {
   setShown(on: boolean): void {
     if (this.shown === on) return;
     if (!(on ? this.vr.show(this.handle) : this.vr.hide(this.handle))) return;
+    for (const h of this.mirrors) {
+      if (on) this.vr.show(h);
+      else this.vr.hide(h);
+    }
     this.shown = on;
     if (on) this.fresh = true;
     else if (!this.waiting) this.returnFrames();

@@ -14,6 +14,7 @@ const fox: PageApi = {
   onLook: fn => { ipcRenderer.on(PAGE_IPC.lookEvent, (_e, look: PageLook) => fn(look)); },
   setDark: on => ipcRenderer.send(PAGE_IPC.setDark, on),
   onVisible: fn => visible.watch(fn),
+  onPad: fn => { ipcRenderer.on(PAGE_IPC.padEvent, (_e, pad: unknown) => fn(pad)); },
   hide: () => ipcRenderer.send(PAGE_IPC.hide),
   resize: (width, height) => ipcRenderer.invoke(PAGE_IPC.resize, width, height) as Promise<PageSize>,
   storageCall: (id, call) => ipcRenderer.invoke(PAGE_IPC.storageCall, id, call) as Promise<unknown>,

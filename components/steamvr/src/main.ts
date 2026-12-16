@@ -1,5 +1,6 @@
 // SteamVR 组件(独立进程)：自动连接 SteamVR，把面板目录里打开着的面板各显示成一块悬浮窗口，处理手柄
 // (扳机点击、握把抓住移动、双手缩放、总开关键、两个快捷位键)；提供远程服务 panels。状态栏上报「STEAMVR」和显示着的面板数。
+// 长按左摇杆进入手柄输入，显示设置中选定的手柄输入面板(清单声明了 panel.pieces 的面板，不属于平常显示的面板)。
 // 远程服务 panels 的登记生效时才连接 SteamVR；待命时(其他显示方优先)不连接、不打开面板页面，状态栏显示为未连接。
 // 布局(每块面板打开没有、常显、锁定、宽度、附着在哪、抬手才显示、位置，加全局锁)存在组件数据的 layout 键里；显示方的选项、
 // 同时显示的上限、两个快捷位对应的面板、面板是否随游玩空间移动、求交的两种备选方式、纹理提交方式、附着面板随设备移动的方式均为组件设置。
@@ -8,13 +9,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MainContext, PanelFeed, Text } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext, PanelFeed, PanelInfo, Text } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { useOpenVrDll } from '../../_shared/openvr/entry.ts';
 import { readLayout, readSettings, type Layout } from '../../_shared/panels/layout.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import type { VrBackend } from './api.ts';
 import { Control, LAYOUT_KEY } from './control.ts';
+import { PadView } from './pad-view.ts';
 import { decodePng } from './png.ts';
 import { Session, type HitSettings } from './session.ts';
 import { loadSim, SIM_ENV } from './sim.ts';
@@ -23,7 +25,6 @@ import { Stage } from './stage.ts';
 // 显示方的名字(远程服务 panels 的状态里的 display)
 const NAME: Text = 'SteamVR';
 const STATUS_LABEL = 'STEAMVR';                   // 状态栏上的名字
-const PAD_ENV = 'FOXPANEL_PAD';                   // 环境变量：值为 1 时启用手柄输入(按键写入日志)
 const REMOVED = 'core/component-removed';         // 核心 → 各组件：一个组件卸载完了，数据是它的 id
 
 // 同一进程中组件停用时保留的布局(含被总开关收起的一组)：设置变更导致组件重新加载时沿用，无需再次按总开关键
@@ -46,6 +47,15 @@ export const readAttach = (raw: unknown): boolean => !(isObject(raw) && raw['att
 
 // 组件设置中固定于空间的面板是否随游玩空间移动：followSpace 为布尔值，默认跟随，仅显式设为 false 时不跟随
 export const readFollow = (raw: unknown): boolean => !(isObject(raw) && raw['followSpace'] === false);
+
+// 组件设置中的手柄输入面板：padPanel 为面板 id，其他值表示不使用手柄输入
+export const readPadPanel = (raw: unknown): string => (isObject(raw) && typeof raw['padPanel'] === 'string' ? raw['padPanel'] : '');
+
+// 面板目录中 id 对应的手柄输入面板(清单须声明 panel.pieces)；不存在时为 null
+export const padPanelOf = (list: readonly PanelInfo[], id: string): PanelInfo | null => list.find(p => p.id === id && p.pieces.length > 0) ?? null;
+
+// 面板目录中平常显示的面板：不含手柄输入面板，后者仅在手柄输入期间显示
+export const plainPanels = (list: readonly PanelInfo[]): PanelInfo[] => list.filter(p => p.pieces.length === 0);
 
 // SteamVR 应用清单的文件名(在程序目录的 resources/vr 里)。清单里的启动命令是相对清单文件写的：
 // 程序的可执行文件在程序目录里面(源码运行，Electron 在 node_modules 里)用 manifest.vrmanifest，
@@ -102,13 +112,15 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       log,
       display: NAME,
       settings: readSettings(ctx.config),
-      list: () => ctx.panels.list,
+      list: () => plainPanels(ctx.panels.list),
       connected: () => live.connected,
       report,
     }, layout);
-    const stage = new Stage({
-      board, open: id => tap(ctx.panels.open(id, 'frames')), log, everyFrame: readEveryFrame(ctx.config), native: readAttach(ctx.config),
-    });
+    const everyFrame = readEveryFrame(ctx.config);
+    const open = (id: string): PanelFeed => tap(ctx.panels.open(id, 'frames'));
+    const stage = new Stage({ board, open, log, everyFrame, native: readAttach(ctx.config) });
+    const pad = new PadView({ open, log, everyFrame });
+    const padId = readPadPanel(ctx.config);
     const live: Session = new Session({
       log, stage, board,
       hit: readHit(ctx.config),
@@ -117,17 +129,19 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       actionManifest: path.join(res, 'actions.json'),
       appManifest: path.join(res, appManifestName(ctx.appDir, options.exe ?? process.execPath)),
       pointer,
-      pad: process.env[PAD_ENV] === '1',
+      pad,
+      padPanel: () => padPanelOf(ctx.panels.list, padId),
     }, options.backend);
     control = board;
     session = live;
-    ctx.panels.watch(list => board.catalog(list));
+    ctx.panels.watch(list => board.catalog(plainPanels(list)));
     ctx.bus.on(REMOVED, id => { if (typeof id === 'string') board.removed(id); });
     // 登记生效：开始连接 SteamVR，连接后按布局显示；转为待命：断开连接，释放悬浮窗口并关闭全部面板页面
     board.watch(active => {
       if (active) return live.start();
       live.stop();
       stage.clear();
+      pad.clear();
     });
     board.flush();
     if (board.active) live.start();

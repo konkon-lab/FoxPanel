@@ -651,6 +651,7 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
   assert.equal(vr.setPixels(77, pixels, 2, 3), 0);
   const texture = {};
   vr.setTexture(77, texture);
+  vr.setBounds(77, 0.25, 0.5, 0.75, 1);
   vr.place(77, POSE);
   vr.placeOn(77, 3, POSE);
   assert.deepEqual(taken(), [
@@ -658,6 +659,7 @@ test('包装：悬浮窗口的每个方法调的是函数表里对应的那一�
     ['IVROverlay.SetOverlayWidthInMeters', 77, 0.8], ['IVROverlay.SetOverlaySortOrder', 77, 10],
     ['IVROverlay.SetOverlayFlag', 77, enumValues.get('VROverlayFlags_IsPremultiplied'), true], ['IVROverlay.SetOverlayRaw', 77, pixels, 2, 3, 4],
     ['IVROverlay.SetOverlayTexture', 77, { handle: texture, eType: DIRECTX, eColorSpace: enumValues.get('EColorSpace_ColorSpace_Auto') }],
+    ['IVROverlay.SetOverlayTextureBounds', 77, { uMin: 0.25, vMin: 0.5, uMax: 0.75, vMax: 1 }],
     ['IVROverlay.SetOverlayTransformAbsolute', 77, STANDING, { m: POSE }],
     ['IVROverlay.SetOverlayTransformTrackedDeviceRelative', 77, 3, { m: POSE }],
   ]);

@@ -10,6 +10,7 @@ import { FAKE_MODEL, FakeGpu, FakeVr, type Call, type FakeGpuObject, type FakeOv
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../components/_shared/openvr/structs.ts';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
+import { PadView } from '../components/steamvr/src/pad-view.ts';
 import { Session, type HitSettings } from '../components/steamvr/src/session.ts';
 import { aimPose } from '../components/steamvr/src/sim.ts';
 import { Stage } from '../components/steamvr/src/stage.ts';
@@ -47,7 +48,7 @@ export function fakeClock(t: TestContext): { now: number } {
 // 面板目录的一项
 export const info = (id: string, patch: Partial<PanelInfo> = {}): PanelInfo => ({
   id, name: id, width: 1400, height: 700, scale: 1, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6,
-  anchor: 'world', spawn: 'low', glance: false, keep: false, ...patch,
+  anchor: 'world', spawn: 'low', glance: false, keep: false, pieces: [], ...patch,
 });
 // 键盘：1400×700、宽 0.8 米、收起后页面不关；时钟：400×200、宽 0.3 米、出现在正前方
 export const KB = info('a.kb', { keep: true });
@@ -184,7 +185,7 @@ export interface RigOptions {
   backend?: VrBackend;          // 探测和建连接的方式，默认是这里的假 SteamVR 和假显卡
   tap?: (feed: PanelFeed) => PanelFeed;   // 打开的页面经其包装后交给面板表
   pointer?: Bitmap | null;      // 指针圆点的图像，默认是 POINTER；null = 没有
-  pad?: boolean;                // 是否启用手柄输入，默认不启用
+  pad?: PanelInfo;              // 手柄输入面板，默认没有(不能使用手柄输入)
 }
 
 // 一套假的 SteamVR、显卡、面板页面和组件数据，并在其上装配布局(Control)、面板表(Stage)、会话(Session)
@@ -211,6 +212,8 @@ export class Rig {
   prepare: (vr: FakeVr) => void = () => {};   // 每次连接时对新的 FakeVr 多做的设置
   readonly control: Control;
   readonly stage: Stage;
+  readonly padView: PadView;
+  padPanel: PanelInfo | null;            // 手柄输入面板
   readonly session: Session;
   private impl: Served<PanelsCalls> | null = null;
   private readonly hands: Record<Side, Mat34 | null> = { left: LEFT, right: RIGHT };
@@ -237,20 +240,18 @@ export class Rig {
       connected: () => this.session.connected,
       report: (connected, shown) => { this.status.push(connected ? `ok ${shown}` : 'idle'); },
     }, options.layout ?? emptyLayout(true));
-    this.stage = new Stage({
-      board: this.control,
-      open: id => {
-        const item = this.list.find(p => p.id === id);
-        const [width, height] = this.pageSize[id] ?? [item?.width ?? 0, item?.height ?? 0];
-        const page = new Page(() => this.gpus.at(-1), id, width, height, 1000n * BigInt(this.pages.length + 1));
-        this.pages.push(page);
-        this.opened.push(id);
-        return options.tap ? options.tap(page) : page;
-      },
-      log,
-      everyFrame: options.everyFrame ?? true,
-      native: options.native ?? true,
-    });
+    this.padPanel = options.pad ?? null;
+    const open = (id: string): PanelFeed => {
+      const item = [...this.list, ...(this.padPanel ? [this.padPanel] : [])].find(p => p.id === id);
+      const [width, height] = this.pageSize[id] ?? [item?.width ?? 0, item?.height ?? 0];
+      const page = new Page(() => this.gpus.at(-1), id, width, height, 1000n * BigInt(this.pages.length + 1));
+      this.pages.push(page);
+      this.opened.push(id);
+      return options.tap ? options.tap(page) : page;
+    };
+    const everyFrame = options.everyFrame ?? true;
+    this.stage = new Stage({ board: this.control, open, log, everyFrame, native: options.native ?? true });
+    this.padView = new PadView({ open, log, everyFrame });
     this.session = new Session({
       log, stage: this.stage, board: this.control,
       hit: options.hit ?? { check: false, native: false },
@@ -262,7 +263,8 @@ export class Rig {
       actionManifest: 'res/actions.json',
       appManifest: 'res/manifest.vrmanifest',
       pointer: options.pointer === undefined ? POINTER : options.pointer,
-      pad: options.pad ?? false,
+      pad: this.padView,
+      padPanel: () => this.padPanel,
     }, options.backend ?? {
       running: () => this.running,
       connect: () => {

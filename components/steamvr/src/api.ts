@@ -59,6 +59,8 @@ export interface Vr {
   setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number;
   // 贴一张 Gpu 的纹理
   setTexture(h: Handle, texture: unknown): void;
+  // 仅显示纹理中的一块：左、上、右、下边界在纹理宽高中的比例(0–1，顶部为 0)
+  setBounds(h: Handle, left: number, top: number, right: number, bottom: number): void;
   // 悬浮窗口在面板空间里的位置
   place(h: Handle, mat: Mat34): void;
   // 悬浮窗口附着于设备：mat 为其相对设备 device(设备序号，0 号为头显)的变换，此后由 SteamVR 驱动其随设备移动

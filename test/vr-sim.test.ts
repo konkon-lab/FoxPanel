@@ -65,7 +65,7 @@ test('模拟脚本的收窄：格式不对的都报出是哪一步、哪一项',
   bad({ end: 500, steps: [{ at: -1, head: IDENTITY }] }, /at 应为不小于 0 的毫秒数/);
   bad({ end: 500, steps: [{ at: 0, head: [1, 2, 3] }] }, /head 应为 12 个数/);
   bad({ end: 500, steps: [{ at: 0, head: IDENTITY }, { at: 0, hand: 'middle', pose: null }] }, /第 2 步：hand 应为 left 或 right/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', press: 'jump', down: true }] }, /press 应为 toggle、click、grab、quick1、quick2 之一/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', press: 'jump', down: true }] }, /press 应为 toggle、click、grab、quick1、quick2、padEnter、padTrigger、padGrip、padHigh、padLow、padStick 之一/);
   bad({ end: 500, steps: [{ at: 0, hand: 'left', press: 'click', down: 1 }] }, /down 应为 true 或 false/);
   bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 1.5] }] }, /aim 应为两个 0–1 之间的数/);
   bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: 0.5 }] }, /aim 应为两个 0–1 之间的数/);
@@ -73,7 +73,12 @@ test('模拟脚本的收窄：格式不对的都报出是哪一步、哪一项',
   bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 0.5], panel: 7 }] }, /panel 应为面板 id/);
   bad({ end: 500, steps: [{ at: 0, hand: 'left', move: [1, 2] }] }, /move 应为三个数/);
   bad({ end: 500, steps: [{ at: 0, hand: 'left', move: [1, 2, 'x'] }] }, /move 应为三个数/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left' }] }, /须包含 head、wheel、press、aim、move、tip、pose 之一/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left' }] }, /须包含 head、wheel、snap、press、tilt、aim、move、tip、pose 之一/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'right', tilt: [0, 1.5] }] }, /tilt 应为两个 -1–1 之间的数/);
+  bad({ end: 500, steps: [{ at: 0, snap: 'Not ok' }] }, /snap 应为名称/);
+  assert.deepEqual(parseScript({ end: 500, steps: [{ at: 0, hand: 'right', tilt: [0, -1] }, { at: 10, snap: 'step-1' }] }, DIR).steps, [
+    { at: 0, kind: 'tilt', hand: 'right', x: 0, y: -1 }, { at: 10, kind: 'snap', name: 'step-1' },
+  ]);
   bad({ end: 500, steps: [{ at: 0, hand: 'left', tip: null }] }, /tip 应为 12 个数/);
   bad({ end: 500, steps: [{ at: 0, tip: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }] }, /hand 应为 left 或 right/);
   bad({ end: 500, steps: [{ at: 0, wheel: [0, 120] }] }, /wheel 须指定 panel/);

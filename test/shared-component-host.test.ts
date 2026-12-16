@@ -107,7 +107,7 @@ const BOOT_INFO: AppInfo = { version: '1.2.3', packaged: true, locale: 'ja', com
 // 进程启动时宿主带来的面板目录
 const panelInfo = (id: string): PanelInfo => ({
   id, name: id, width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-  anchor: 'world', spawn: 'front', glance: false, keep: false,
+  anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [],
 });
 const BOOT_PANELS = [panelInfo('a.clock')];
 

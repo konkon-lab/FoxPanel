@@ -25,7 +25,11 @@ type Side = typeof SIDES[number];
 const ACTIONS = {
   toggle: '/actions/main/in/OverlayToggle', click: '/actions/main/in/OverlayInteract', grab: '/actions/main/in/OverlayGrab',
   quick1: '/actions/main/in/PanelQuick1', quick2: '/actions/main/in/PanelQuick2',
+  // 手柄输入：进入键(左摇杆)和进入后的五个键
+  padEnter: '/actions/main/in/PadEnter', padTrigger: '/actions/pad/in/Trigger', padGrip: '/actions/pad/in/Grip',
+  padHigh: '/actions/pad/in/ButtonHigh', padLow: '/actions/pad/in/ButtonLow', padStick: '/actions/pad/in/StickPress',
 } as const;
+const STICK = '/actions/pad/in/Stick';   // 手柄输入的右摇杆
 type ActionName = keyof typeof ACTIONS;
 
 const ROLE: Record<Side, number> = { left: ROLE_LEFT, right: ROLE_RIGHT };
@@ -42,6 +46,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const PNG_RGBA_8 = [8, 6, 0, 0, 0];   // IHDR 的后五个字节：位深 8、颜色类型 RGBA、压缩 / 滤波 / 隔行都是 0
 const RESULT_FILE = 'result.json';    // 结果文件夹里的记录；各块面板的画面是「面板 id.png」
 const PANEL_ID = /^[a-z0-9-]+\.[a-z0-9-]+$/;   // 面板 id 的格式
+const SNAP_NAME = /^[a-z0-9-]+$/;              // 中途保存画面所用名称的格式
 
 // 脚本的一步；at = 连上之后多少毫秒做
 export type SimStep =
@@ -55,7 +60,10 @@ export type SimStep =
   | { at: number; kind: 'move'; hand: Side; by: Vec3 }                             // 一只手从这时的位置平移(米，面板空间)
   | { at: number; kind: 'press'; hand: Side; action: ActionName; down: boolean }   // 按下或松开一个键
   // 往一块面板的页面发一次滚轮(不经手柄)：落在纹理上的 (x, y)(0–1，左上角为原点)，滚动量 dx、dy(像素，dy 为正往下滚)
-  | { at: number; kind: 'wheel'; panel: string; x: number; y: number; dx: number; dy: number };
+  | { at: number; kind: 'wheel'; panel: string; x: number; y: number; dx: number; dy: number }
+  | { at: number; kind: 'tilt'; hand: Side; x: number; y: number }                 // 推动摇杆：x 向右为正、y 向上为正，范围均为 -1–1
+  // 保存各面板当前的画面，文件名为「name-面板 id.png」
+  | { at: number; kind: 'snap'; name: string };
 
 export interface SimScript {
   out: string;        // 结果放在哪个文件夹(绝对路径)
@@ -73,9 +81,10 @@ const isAction = (v: unknown): v is ActionName => typeof v === 'string' && Objec
 function parseStep(raw: unknown, index: number): SimStep {
   const bad = (what: string): never => { throw new Error(`模拟脚本第 ${index + 1} 步：${what}`); };
   if (!isObject(raw)) return bad('应为对象');
-  const { at, head, hand, pose, tip, aim, panel, move, press, down, wheel, point } = raw;
+  const { at, head, hand, pose, tip, aim, panel, move, press, down, wheel, point, tilt, snap } = raw;
   if (!isNumber(at) || at < 0) return bad('at 应为不小于 0 的毫秒数');
   if (head !== undefined) return isMat(head) ? { at, kind: 'head', pose: head } : bad('head 应为 12 个数');
+  if (snap !== undefined) return typeof snap === 'string' && SNAP_NAME.test(snap) ? { at, kind: 'snap', name: snap } : bad('snap 应为名称(小写字母、数字和 -)');
   if (wheel !== undefined) {
     const [dx, dy] = Array.isArray(wheel) ? wheel as unknown[] : [];
     const [x, y] = point === undefined ? [0.5, 0.5] : Array.isArray(point) ? point as unknown[] : [];
@@ -84,6 +93,10 @@ function parseStep(raw: unknown, index: number): SimStep {
     return isNumber(x) && isNumber(y) && x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { at, kind: 'wheel', panel, x, y, dx, dy } : bad('point 应为两个 0–1 之间的数');
   }
   if (!isSide(hand)) return bad('hand 应为 left 或 right');
+  if (tilt !== undefined) {
+    const [x, y] = Array.isArray(tilt) ? tilt as unknown[] : [];
+    return isNumber(x) && isNumber(y) && Math.abs(x) <= 1 && Math.abs(y) <= 1 ? { at, kind: 'tilt', hand, x, y } : bad('tilt 应为两个 -1–1 之间的数');
+  }
   if (press !== undefined) {
     return isAction(press) && typeof down === 'boolean' ? { at, kind: 'press', hand, action: press, down }
       : bad(`press 应为 ${Object.keys(ACTIONS).join('、')} 之一，down 应为 true 或 false`);
@@ -100,7 +113,7 @@ function parseStep(raw: unknown, index: number): SimStep {
   }
   if (tip !== undefined) return isMat(tip) ? { at, kind: 'tip', hand, pose: tip } : bad('tip 应为 12 个数');
   if (pose === null || isMat(pose)) return { at, kind: 'hand', hand, pose };
-  return bad('须包含 head、wheel、press、aim、move、tip、pose 之一，pose 应为 12 个数或 null');
+  return bad('须包含 head、wheel、snap、press、tilt、aim、move、tip、pose 之一，pose 应为 12 个数或 null');
 }
 
 // 脚本(JSON 解出来的值)收窄；dir = 脚本所在的文件夹，out 为相对路径时相对于该文件夹，未指定时即为该文件夹。格式不对时抛出异常
@@ -300,6 +313,10 @@ export function createSim(script: SimScript, deps: SimDeps): Sim {
         tips.set(s.hand, s.pose);
         return vr.setTip(DEVICE[s.hand], s.pose);
       case 'press': return vr.press(ACTIONS[s.action], SOURCE[s.hand], s.down);
+      case 'tilt': return vr.tilt(STICK, SOURCE[s.hand], { x: s.x, y: s.y });
+      case 'snap':
+        for (const id of panels.keys()) shoot(vr, id, `${s.name}-${id}.png`);
+        return;
       case 'move': {
         const hand = vr.poses()(DEVICE[s.hand]);
         if (!hand.valid) return deps.log(`vr sim: no hand to move (${s.at} ms)`, 'warn');
@@ -321,19 +338,29 @@ export function createSim(script: SimScript, deps: SimDeps): Sim {
     }
   };
 
+  // 一块面板未销毁的悬浮窗口及其常驻纹理的宽高；不存在时为 null
+  const drawn = (vr: SimVr, id: string): { overlay: FakeOverlay | null; texture: { width: number; height: number } | null } => {
+    const found = vr.find(overlayKey(id));
+    const overlay = found && !found.destroyed ? found : null;
+    return { overlay, texture: overlay ? textures.get(overlay.texture) ?? null : null };
+  };
+
+  // 读回一块面板当前的常驻纹理并保存为 PNG(结果文件夹中的 file)，返回文件路径；没有悬浮窗口或纹理时不保存，返回 null
+  const shoot = (vr: SimVr, id: string, file: string): string | null => {
+    const { overlay, texture } = drawn(vr, id);
+    if (!device || !overlay || !texture) return null;
+    const image = path.join(script.out, file);
+    deps.save(image, encodePng(texture.width, texture.height, deps.readback(device, overlay.texture, texture.width, texture.height)));
+    return image;
+  };
+
   // 执行结束：将各面板的常驻纹理读回并保存为 PNG，悬浮窗口的状态和指点事件写为 JSON
   const finish = (vr: SimVr): void => {
     try {
       const result: SimResult = { panels: [] };
       for (const [id, { inputs }] of panels) {
-        const found = vr.find(overlayKey(id));
-        const overlay = found && !found.destroyed ? found : null;
-        const texture = overlay ? textures.get(overlay.texture) ?? null : null;
-        let image: string | null = null;
-        if (device && overlay && texture) {
-          image = path.join(script.out, `${id}.png`);
-          deps.save(image, encodePng(texture.width, texture.height, deps.readback(device, overlay.texture, texture.width, texture.height)));
-        }
+        const { overlay, texture } = drawn(vr, id);
+        const image = shoot(vr, id, `${id}.png`);
         result.panels.push({
           id, image, texture: texture ? { ...texture } : null,
           overlay: overlay ? { visible: overlay.visible, meters: overlay.meters, pose: overlay.pose, device: overlay.device } : null,

@@ -28,7 +28,7 @@ test('经典外壳的清单：形式是面板，入口在 panel.page，声明五
     anchor: 'world', spawn: 'low', glance: false, keep: true, sound: true, focusable: false,
     slots: ['candidates', 'textfield', 'layout', 'sidepage', 'sidebutton'],
     // 候选栏和输入框的插槽只放一个部件
-    single: ['candidates', 'textfield'],
+    single: ['candidates', 'textfield'], pieces: [],
   });
   // 入口的源码是 src/panel.ts(打包成 panel.js)
   assert.ok(fs.existsSync(path.join(DIR, 'src', 'panel.ts')));

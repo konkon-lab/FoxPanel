@@ -59,6 +59,7 @@ export interface FakeOverlay {
   device: number | null;   // 跟着哪个设备(设备序号)；null = 位置是面板空间里的
   image: { width: number; height: number; rgba: Uint8Array } | null;   // 贴的图像，没贴过是 null
   texture: unknown;     // 贴的纹理，没贴过是 null
+  bounds: [number, number, number, number] | null;   // 所显示的纹理范围(左、上、右、下的比例)；未设置时为 null
   destroyed: boolean;
 }
 
@@ -214,7 +215,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
       return o.handle;
     }
     const o: FakeOverlay = {
-      handle: this.next++, key, name, visible: false, meters: DEFAULT_METERS, sort: 0, pose: IDENTITY, device: null, image: null, texture: null, destroyed: false,
+      handle: this.next++, key, name, visible: false, meters: DEFAULT_METERS, sort: 0, pose: IDENTITY, device: null, image: null, texture: null, bounds: null, destroyed: false,
     };
     this.live.set(o.handle, o);
     this.overlays.push(o);
@@ -260,6 +261,12 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     this.note('setTexture', h, texture);
     const o = this.live.get(h);
     if (o) o.texture = texture;
+  }
+
+  setBounds(h: Handle, left: number, top: number, right: number, bottom: number): void {
+    this.note('setBounds', h, left, top, right, bottom);
+    const o = this.live.get(h);
+    if (o) o.bounds = [left, top, right, bottom];
   }
 
   place(h: Handle, mat: Mat34): void {

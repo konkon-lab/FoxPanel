@@ -533,7 +533,7 @@ test('panel：三项必填，其余用默认值；面板的入口写在 panel.pa
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(r.manifest.panel, {
     page: 'panel.js', width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [], single: [], names: {},
+    anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [], single: [], names: {}, pieces: [],
   });
   assert.equal(r.manifest.page, undefined);
   assert.deepEqual(panelErrors(undefined), [EMPTY]);
@@ -551,7 +551,7 @@ test('panel：完整填写的清单按原样读取，未识别的键不保留；
   const r = parseManifest({ ...panelBase, panel: { ...full, unknown: 1, open: true, listed: 'no' } });
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(r.manifest.panel, {
-    ...full, slots: ['textfield', 'candidates', 'layout', 'sidepage', 'sidebutton'], single: ['textfield', 'candidates'], names: { textfield: '输入框', layout: layoutName },
+    ...full, slots: ['textfield', 'candidates', 'layout', 'sidepage', 'sidebutton'], single: ['textfield', 'candidates'], names: { textfield: '输入框', layout: layoutName }, pieces: [],
   });
   const glance = (panel: Record<string, unknown>): boolean | undefined => {
     const m = parseManifest({ ...panelBase, panel: { ...panelMin, ...panel } });
@@ -652,6 +652,22 @@ test('panel：slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -
     'panel.keep 应为 true / false',
     slots,
   ]);
+});
+
+test('panel：pieces 为手柄输入面板的各块，共 1–8 块，每块的范围位于页面内、跟随头显或一只手、位置各在 ±1 米以内、宽度为 0.05–3 米', () => {
+  const pieces = 'panel.pieces 应为 1–8 块的数组，每块为 { rect: [左, 上, 宽, 高](位于页面内), anchor: head / left / right, at: [x, y, z](各在 ±1 米以内), meters: 0.05–3 }';
+  const piece = { rect: [0, 0, 240, 200], anchor: 'left', at: [0.02, 0.08, -0.01], meters: 0.08 };
+  const read = (list: unknown): unknown => {
+    const r = parseManifest({ ...panelBase, panel: { ...panelMin, pieces: list } });
+    return r.ok ? r.manifest.panel?.pieces : r.errors;
+  };
+  assert.deepEqual(read([piece, { ...piece, rect: [240, 0, 240, 200], anchor: 'head' }]), [piece, { ...piece, rect: [240, 0, 240, 200], anchor: 'head' }]);
+  for (const bad of [
+    [], {}, 'left', Array.from({ length: 9 }, () => piece), [null],
+    [{ ...piece, rect: [0, 0, 481, 200] }], [{ ...piece, rect: [0, 1, 240, 200] }], [{ ...piece, rect: [0, 0, 0, 10] }], [{ ...piece, rect: [-1, 0, 10, 10] }],
+    [{ ...piece, rect: [0, 0, 10.5, 10] }], [{ ...piece, rect: [0, 0, 10] }], [{ ...piece, anchor: 'world' }], [{ ...piece, at: [0, 0, 1.5] }],
+    [{ ...piece, at: [0, 0] }], [{ ...piece, meters: 0.01 }], [{ ...piece, label: 'x' }],
+  ]) assert.deepEqual(read(bad), [pieces], JSON.stringify(bad));
 });
 
 test('parsePanel：只校验 panel 字段；没写时没有面板也不报错', () => {

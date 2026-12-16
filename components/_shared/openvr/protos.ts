@@ -32,6 +32,7 @@ export const PROTOS = {
     SetOverlayFlag: 'int __stdcall vrSetOverlayFlag(uint64 h, int flag, bool on)',
     SetOverlayRaw: 'int __stdcall vrSetRaw(uint64 h, void *pixels, uint32 width, uint32 height, uint32 bytesPerPixel)',
     SetOverlayTexture: 'int __stdcall vrSetTexture(uint64 h, const Texture_t *tex)',
+    SetOverlayTextureBounds: 'int __stdcall vrSetTextureBounds(uint64 h, const VRTextureBounds_t *b)',
     SetOverlayTransformAbsolute: 'int __stdcall vrSetTransform(uint64 h, int origin, const HmdMatrix34_t *m)',
     SetOverlayTransformTrackedDeviceRelative: 'int __stdcall vrSetTransformRelative(uint64 h, uint32 device, const HmdMatrix34_t *m)',
     ComputeOverlayIntersection: 'bool __stdcall vrIntersect(uint64 h, const VROverlayIntersectionParams_t *p, _Out_ VROverlayIntersectionResults_t *r)',

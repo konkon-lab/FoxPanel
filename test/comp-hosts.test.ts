@@ -35,7 +35,7 @@ const INFO: AppInfo = { version: '1.2.3', packaged: false, locale: 'ja', compone
 // 进程启动时带给它的面板目录
 const CLOCK: PanelInfo = {
   id: 'a.clock', name: 'Clock', width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-  anchor: 'world', spawn: 'front', glance: false, keep: false,
+  anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [],
 };
 const PANELS: PanelInfo[] = [CLOCK];
 

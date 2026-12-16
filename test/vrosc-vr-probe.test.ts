@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DEFAULT_SETTINGS, emptyLayout } from '../components/_shared/panels/layout.ts';
 import { Control } from '../components/steamvr/src/control.ts';
 import { useOpenVrDll } from '../components/_shared/openvr/entry.ts';
+import { PadView } from '../components/steamvr/src/pad-view.ts';
 import { Session } from '../components/steamvr/src/session.ts';
 import { Stage } from '../components/steamvr/src/stage.ts';
 
@@ -33,7 +34,8 @@ test('探测 SteamVR：一直连不上时同一个错误只记一次，状态不
     actionManifest: '',
     appManifest: '',
     pointer: null,
-    pad: false,
+    pad: new PadView({ open: () => { throw new Error('未连接时不应打开页面'); }, log: () => undefined, everyFrame: true }),
+    padPanel: () => null,
   });
   vr.start();
   assert.equal(logs.length, 1);

@@ -1,7 +1,7 @@
 // 主进程、preload、页面共用的类型和 IPC 通道名。
 
 import type { StorageOp } from './host-protocol.ts';
-import type { ComponentForm, ConfigSection, DashboardCard, Manifest, PanelAnchor, PanelSpawn, SettingDef, Text, UsageDecl } from './manifest.ts';
+import type { ComponentForm, ConfigSection, DashboardCard, Manifest, PanelAnchor, PanelPiece, PanelSpawn, SettingDef, Text, UsageDecl } from './manifest.ts';
 import type { MarketSummary } from './market.ts';
 
 // 界面语言
@@ -298,6 +298,7 @@ export interface PanelInfo {
   spawn: PanelSpawn;                 // 第一次出现的位置
   glance: boolean;                   // 附着在手上时只在正面朝向眼睛时显示
   keep: boolean;                     // 收起后页面不关
+  pieces: PanelPiece[];              // 手柄输入面板的各块(见清单的 panel.pieces)；不是手柄输入面板时为空
 }
 
 // 一块面板的页面需加载的内容。入口地址附带入口文件的修改时间(?t=)，文件变更时整个计划随之更新
@@ -428,6 +429,7 @@ export const PAGE_IPC = {
   lookEvent: 'page:look-event',
   setDark: 'page:dark',
   visibleEvent: 'page:visible-event',
+  padEvent: 'page:pad-event',
   hide: 'page:hide',
   resize: 'page:resize',
   storageCall: IPC.storageCall,
@@ -453,6 +455,7 @@ export interface PageApi {
   onLook(fn: (look: PageLook) => void): void;           // 深色或界面语言变了
   setDark(on: boolean): void;                           // 全部面板一起换深色 / 浅色；只有面板页面能调
   onVisible(fn: (on: boolean) => void): void;           // 这块面板正被显示(false 时页面不出帧)；登记时按当前的值调一次
+  onPad(fn: (pad: unknown) => void): void;              // 手柄输入的一个事件(仅手柄输入面板会收到；见 host-protocol.ts 的 PadInput)
   hide(): void;                                         // 请显示方收起这块面板；只有面板页面能调，没有显示方时无效
   // 改这一页的宽高(CSS 像素，null = 清单里的值)，返回改成的宽高；只有面板页面能调
   resize(width: number | null, height: number | null): Promise<PageSize>;

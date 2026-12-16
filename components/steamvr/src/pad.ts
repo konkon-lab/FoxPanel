@@ -38,7 +38,7 @@ export const PAD_OFF: PadState = { on: false, held: 0 };
 export type PadEvent =
   | { kind: 'enter' }
   | { kind: 'leave'; why: 'stick' | 'lost' }         // stick = 按下左摇杆；lost = 手柄不可用或系统菜单已打开
-  | { kind: 'key'; hand: Side; key: PadKey }         // 按下一个键
+  | { kind: 'key'; hand: Side; key: PadKey; down: boolean }   // 按下或松开一个键(进入前已按下的键松开时不产生事件)
   | { kind: 'tilt'; slot: number | null };           // 右摇杆推向一侧或方向变化，null = 回中
 
 // 右摇杆的方向；was 是上一帧的方向
@@ -66,8 +66,11 @@ export function padStep(state: PadState, frame: PadFrame, dt: number): { state: 
   const events: PadEvent[] = [];
   const next = (hand: Side): Record<PadKey, KeyState> => perKey(key => {
     const was = state.keys[hand][key];
-    if (!frame.buttons[hand][key]) return 'up';
-    if (was === 'up') events.push({ kind: 'key', hand, key });
+    if (!frame.buttons[hand][key]) {
+      if (was === 'down') events.push({ kind: 'key', hand, key, down: false });
+      return 'up';
+    }
+    if (was === 'up') events.push({ kind: 'key', hand, key, down: true });
     return was === 'held' ? 'held' : 'down';
   });
   const keys = { left: next('left'), right: next('right') };
@@ -79,12 +82,14 @@ export function padStep(state: PadState, frame: PadFrame, dt: number): { state: 
   return { state: { on: true, keys, slot, centred }, events };
 }
 
-// 一个事件在日志中的写法
-export function padNote(e: PadEvent): string {
+// 进入前长按的进度(0–1)；未按下、需松开后再按以及已进入时为 0
+export const padProgress = (state: PadState): number => (state.on || state.held === null ? 0 : Math.min(1, state.held / HOLD_SECONDS));
+
+// 进入、退出在日志中的写法；按键和摇杆方向可反映输入内容，不写入日志，返回 null
+export function padNote(e: PadEvent): string | null {
   switch (e.kind) {
     case 'enter': return 'pad: on';
     case 'leave': return `pad: off (${e.why})`;
-    case 'key': return `pad: ${e.hand} ${e.key}`;
-    case 'tilt': return `pad: tilt ${e.slot ?? 'centre'}`;
+    default: return null;
   }
 }

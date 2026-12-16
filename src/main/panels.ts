@@ -8,7 +8,7 @@
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
 import {
-  canvasId, isCanvasEntry, PANEL_MODES, type CanvasShape, type PanelInput, type PanelMode, type PanelPageState, type PanelRequest, type ToProcess,
+  canvasId, isCanvasEntry, PANEL_MODES, readPad, type CanvasShape, type PanelInput, type PanelMode, type PanelPageState, type PanelRequest, type ToProcess,
 } from '../shared/host-protocol.ts';
 import { isInnerPath, PANEL_FPS_MAX, PANEL_SCALES, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
 import { PAGE_IPC, type CanvasPlan, type Log, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
@@ -214,6 +214,10 @@ export function parseInput(raw: unknown): PanelInput | null {
   if (!isObject(raw)) return null;
   const { kind, x, y, dx, dy, held } = raw;
   if (kind === 'leave') return { kind };
+  if (kind === 'pad') {
+    const pad = readPad(raw['pad']);
+    return pad ? { kind, pad } : null;
+  }
   if (!isCoord(x) || !isCoord(y)) return null;
   if (kind === 'move') return { kind, x, y, held: held === true };
   if (kind === 'down' || kind === 'up') return { kind, x, y };
@@ -222,7 +226,7 @@ export function parseInput(raw: unknown): PanelInput | null {
 
 // 指点事件 → 发给页面的鼠标事件；scale = 纹理像素 / 页面像素，坐标换成页面像素(取整)。
 // 滚轮：页面收到的 deltaY 为正是往上滚，和指点事件的 dy 方向相反
-export function toInputEvents(e: PanelInput, scale: number): PageInputEvent[] {
+export function toInputEvents(e: Exclude<PanelInput, { kind: 'pad' }>, scale: number): PageInputEvent[] {
   if (e.kind === 'leave') return [{ type: 'mouseLeave', x: 0, y: 0 }];
   const x = Math.round(e.x / scale);
   const y = Math.round(e.y / scale);
@@ -322,7 +326,10 @@ export class PanelPages {
         return;
       case 'pnInput': {
         const e = parseInput(m.event);
-        if (e) for (const event of toInputEvents(e, page.scale)) page.win.sendInputEvent(event);
+        // 手柄输入的事件仅经页面 IPC 发送给手柄输入面板的页面，平常的面板和画布页面不接收；指点事件转换为鼠标事件
+        if (e?.kind === 'pad') {
+          if (this.takesPad(page)) page.win.send(PAGE_IPC.padEvent, e.pad);
+        } else if (e) for (const event of toInputEvents(e, page.scale)) page.win.sendInputEvent(event);
         return;
       }
       case 'pnPaint': return this.paint(page, m.on === true);
@@ -332,6 +339,11 @@ export class PanelPages {
         return;
       case 'pnResize': return this.resizeCanvas(page, m.width, m.height);
     }
+  }
+
+  // 该页是否为手柄输入面板的页面：面板页面，且清单声明了 panel.pieces
+  private takesPad(page: Page): boolean {
+    return page.canvas === null && (this.specs.get(page.id)?.info.pieces.length ?? 0) > 0;
   }
 
   // 现有的页面数：canvas 为 true 数画布页面(给了 owner 时只数这个组件的)，否则数面板页面

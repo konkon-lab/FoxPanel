@@ -205,6 +205,8 @@ test('离屏方式的模拟脚本：符合 SteamVR 组件识别的格式；依�
     if (s.kind === 'aim') return `${s.hand} aim ${String(s.panel)} ${s.x},${s.y}`;
     if (s.kind === 'wheel') return `wheel ${s.panel} ${s.x},${s.y} ${s.dx},${s.dy}`;
     if (s.kind === 'tip') return `${s.hand} tip`;
+    if (s.kind === 'tilt') return `${s.hand} tilt ${s.x},${s.y}`;
+    if (s.kind === 'snap') return `snap ${s.name}`;
     return s.kind === 'move' ? `${s.hand} move ${s.by.join(',')}` : `${s.hand} pose${s.pose ? '' : ' none'}`;
   };
   assert.deepEqual(script.steps.map(line), [
@@ -329,7 +331,7 @@ test('窗口方式中收起按钮和总开关各步骤的预期结果：显示�
   // 面板目录的顺序：键盘、检查面板、时钟、两块填充面板
   const ids = ['yanuo.shell-classic', 'smoke.probe', 'yanuo.panel-clock', 'zsmoke.fill-a', 'zsmoke.fill-b'];
   const list = ids.map((id): PanelInfo => ({
-    id, name: id, width: 320, height: 240, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2, anchor: 'world', spawn: 'front', glance: false, keep: false,
+    id, name: id, width: 320, height: 240, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2, anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [],
   }));
   let layout = withCatalog(emptyLayout(false), list);
   // 做一次调用，给出显示着的面板、有没有面板被总开关收起着、各块打开没有

@@ -6,6 +6,7 @@
 import { Context, type Plugin } from 'cordis';
 import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
 import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '@konkon-lab/foxpanel-sdk';
+import { readPad, type PadInput } from '../shared/host-protocol.ts';
 import type { PageComponent, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
@@ -23,6 +24,12 @@ fox.onLook(next => { Object.assign(look, next); });
 // 这块面板是不是正被显示
 const visible = ref(true);
 fox.onVisible(on => { visible.value = on; });
+// 手柄输入的事件：收窄后交给已登记的组件
+const padListeners = new Set<(pad: PadInput) => void>();
+fox.onPad(raw => {
+  const pad = readPad(raw);
+  if (pad) for (const fn of padListeners) fn(pad);
+});
 
 // 弹层：每次打开建一层，盖住整个页面或根组件里指定的区域
 const overlayService: OverlayService = {
@@ -135,6 +142,10 @@ async function start(plan: PanelPlan): Promise<void> {
     select: (slot, id) => { selected[slot] = typeof id === 'string' ? id : null; },
     selected: slot => selected[slot] ?? null,
     hide: () => fox.hide(),
+    onPad: fn => {
+      padListeners.add(fn);
+      return () => void padListeners.delete(fn);
+    },
   };
 
   const root = new Context();

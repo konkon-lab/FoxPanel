@@ -632,10 +632,10 @@ export class ComponentStore {
   panelInfos(s: ComponentSettings): PanelInfo[] {
     return this.active(s).flatMap(({ manifest: m }): PanelInfo[] => {
       if (!m.panel) return [];
-      const { width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep } = m.panel;
+      const { width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, pieces } = m.panel;
       return [{
         id: m.id, name: m.name, ...(m.icon ? { icon: componentUrl(m.id, m.icon) } : {}),
-        width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep,
+        width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, pieces,
       }];
     });
   }

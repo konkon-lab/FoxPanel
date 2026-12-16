@@ -191,6 +191,10 @@ export class OpenVR extends OpenVrBase implements Vr {
     for (const [key, handle] of this.owned) if (handle === h) this.owned.delete(key);
   }
 
+  setBounds(h: Handle, left: number, top: number, right: number, bottom: number): void {
+    this.ov.bounds(h, { uMin: left, vMin: top, uMax: right, vMax: bottom });
+  }
+
   // 悬浮窗口在面板空间中的位置 mat；随游玩空间移动时予以记录，基准确定或变化时据此重新放置
   place(h: Handle, mat: Mat34): void {
     if (this.follow) this.spots.set(h, mat);

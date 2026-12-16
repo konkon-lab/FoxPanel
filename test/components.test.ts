@@ -1044,11 +1044,11 @@ test('面板目录：开着的组件声明的面板，按组件顺序，带清�
   assert.deepEqual(list.map(p => p.id), ['a.kb', 'a.clock', 'a.wrist', 'a.svc']);
   assert.deepEqual(list[0], {
     id: 'a.kb', name: 'a.kb', width: 1400, height: 490, scale: 2, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6,
-    anchor: 'world', spawn: 'low', glance: false, keep: true,
+    anchor: 'world', spawn: 'low', glance: false, keep: true, pieces: [],
   });
   assert.deepEqual(list[1], {
     id: 'a.clock', name: { en: 'Clock' }, icon: 'fox://component/a.clock/icon.svg', width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-    anchor: 'world', spawn: 'front', glance: false, keep: false,
+    anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [],
   });
   assert.deepEqual([list[2]?.anchor, list[2]?.glance, list[2]?.meters], ['left', true, 0.14]);
   // 关掉、换顺序

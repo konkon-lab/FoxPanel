@@ -91,7 +91,7 @@ const DISPLAY = 'a.vr';   // 生效的显示方组件
 
 const infoOf = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
   id, name: id, width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-  anchor: 'world', spawn: 'front', glance: false, keep: false, ...over,
+  anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [], ...over,
 });
 
 const planOf = (id: string, over: Partial<PanelPlan> = {}): PanelPlan => ({
@@ -1251,6 +1251,26 @@ function openCanvas(r: Rig, host: FakeHost, over: Record<string, unknown> = {}):
 
 // host 收到的 pnState：「页面 id、状态、原因」
 const statesOf = (host: FakeHost): unknown[][] => host.take().flatMap(m => (m.t === 'pnState' ? [[m.component, m.id, m.state, m.detail]] : []));
+
+test('手柄输入的事件：仅经页面 IPC 发送给手柄输入面板的页面，平常的面板和画布页面不接收，也不产生鼠标事件；格式无效的忽略', () => {
+  const piece: PanelInfo['pieces'][number] = { rect: [0, 0, 240, 200], anchor: 'left', at: [0, 0.08, 0], meters: 0.08 };
+  const r = canvasRig([specOf('a.pad', { pieces: [piece] }), specOf('a.clock')]);
+  const display = displayHost();
+  const owner = ownerHost();
+  const windows = { pad: r.open(display, 'a.pad'), plain: r.open(display, 'a.clock'), canvas: openCanvas(r, owner) };
+  const key = { kind: 'key', hand: 'right', key: 'low', down: true } as const;
+  const tilt = { kind: 'tilt', slot: null } as const;
+  for (const pad of [key, tilt, { ...key, key: 'menu' }, { kind: 'tilt', slot: 8 }]) {
+    const event = { kind: 'pad', pad };
+    r.say(display, { t: 'pnInput', component: DISPLAY, id: 'a.pad', event } as PanelRequest);
+    r.say(display, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event } as PanelRequest);
+    r.say(owner, { t: 'pnInput', component: OWNER, id: SHEET, event } as PanelRequest);
+  }
+  const got = (w: FakeWindow): unknown[][] => w.sent.filter(m => m[0] === PAGE_IPC.padEvent);
+  assert.deepEqual(got(windows.pad), [[PAGE_IPC.padEvent, key], [PAGE_IPC.padEvent, tilt]]);
+  assert.deepEqual([got(windows.plain), got(windows.canvas)], [[], []]);
+  assert.deepEqual([windows.pad.inputs, windows.plain.inputs, windows.canvas.inputs], [[], [], []]);
+});
 
 test('画布页面的宽高、倍数、帧率：宽高是 64–4096 的整数，倍数是 1、1.5、2，帧率是 1–60 的整数，纹理像素不超过上限；不合格的为 null', () => {
   assert.deepEqual(canvasShape({ width: 64, height: 64, scale: 1, fps: 1 }), { width: 64, height: 64, scale: 1, fps: 1 });

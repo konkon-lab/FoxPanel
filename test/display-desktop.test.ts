@@ -12,7 +12,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 
 const panel = (id: string, patch: Partial<PanelInfo> = {}): PanelInfo => ({
   id, name: id, width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-  anchor: 'world', spawn: 'front', glance: false, keep: false, ...patch,
+  anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [], ...patch,
 });
 const KB = panel('a.kb', { keep: true });
 const CLOCK = panel('a.clock');

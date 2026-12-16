@@ -10,7 +10,7 @@ import {
 // 面板目录的一项
 const panel = (id: string, patch: Partial<PanelInfo> = {}): PanelInfo => ({
   id, name: id, width: 480, height: 200, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2,
-  anchor: 'world', spawn: 'front', glance: false, keep: false, ...patch,
+  anchor: 'world', spawn: 'front', glance: false, keep: false, pieces: [], ...patch,
 });
 
 const KB = panel('a.kb', { keep: true, meters: 0.8, minMeters: 0.4, maxMeters: 1.6, spawn: 'low' });

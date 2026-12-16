@@ -56,6 +56,21 @@ export type PanelSpawn = typeof PANEL_SPAWNS[number];
 export const PANEL_SCALES = [1, 1.5, 2] as const;
 export type PanelScale = typeof PANEL_SCALES[number];
 
+// 手柄输入面板的一块所跟随的设备：头显、左手、右手
+export const PIECE_ANCHORS = ['head', 'left', 'right'] as const;
+export type PieceAnchor = typeof PIECE_ANCHORS[number];
+
+// 手柄输入面板的一块：手柄输入期间显示方将页面切分为若干块，各块跟随一个设备，正面朝向眼睛
+export interface PanelPiece {
+  rect: [number, number, number, number];   // 页面上的范围：左、上、宽、高(CSS 像素)
+  anchor: PieceAnchor;                      // 跟随的设备
+  at: [number, number, number];             // 中心在该设备坐标系中的位置(米；X 向右、Y 向上、Z 向后)
+  meters: number;                           // 宽度(米)
+}
+
+export const PANEL_PIECES_MAX = 8;          // 一块面板的切分块数上限
+export const PIECE_REACH = 1;               // 一块与所跟随设备的最大距离(米，按每个坐标计)
+
 // 组件提供的一块面板(清单的 panel 字段，已补默认值)
 export interface PanelDecl {
   page: string;               // 根组件入口(ES 模块)，组件包内的相对路径
@@ -75,6 +90,7 @@ export interface PanelDecl {
   slots: string[];            // 根组件有哪些插槽(名字)
   single: string[];           // slots 里只放一个部件的那些插槽(清单里写 { "single": true })
   names: Record<string, Text>;   // 起了名字的插槽：插槽名 → 名字(界面上当挂进它的部件的类别)
+  pieces: PanelPiece[];       // 手柄输入面板的各块：显示方仅在手柄输入期间显示该面板；未声明时为空数组
 }
 
 // 清单最外层认的字段
@@ -241,7 +257,10 @@ export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefine
   const slotted = isObject(slots) && Object.entries(slots).every(([name, d]) => isServiceName(name) && isSlot(d));
   if (!slotted) bad('panel.slots 应为 { 插槽名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "single": true(仅放一个部件)和 "name"(插槽名称)');
 
-  if (!isInnerPath(page) || !fits || !fpsOk || !ranged || !anchor || !spawn || !slotted) return undefined;
+  const pieces = given('pieces') ? parsePieces(raw['pieces'], sized ? { width, height } : null) : [];
+  if (!pieces) bad(`panel.pieces 应为 1–${PANEL_PIECES_MAX} 块的数组，每块为 { rect: [左, 上, 宽, 高](位于页面内), anchor: ${PIECE_ANCHORS.join(' / ')}, at: [x, y, z](各在 ±${PIECE_REACH} 米以内), meters: ${PANEL_METERS_MIN}–${PANEL_METERS_MAX} }`);
+
+  if (!isInnerPath(page) || !fits || !fpsOk || !ranged || !anchor || !spawn || !slotted || !pieces) return undefined;
   if (glance === undefined || keep === undefined || sound === undefined || focusable === undefined) return undefined;
   const list = Object.keys(slots);
   const single = list.filter(slot => isObject(slots[slot]) && slots[slot]['single'] === true);
@@ -250,7 +269,28 @@ export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefine
     const d = slots[slot];
     if (isObject(d) && isText(d['name'])) names[slot] = d['name'];
   }
-  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: list, single, names };
+  return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: list, single, names, pieces };
+}
+
+// panel.pieces：手柄输入面板的各块；page 是页面的宽高(宽高不合格时为 null，不检查范围)。格式无效时为 null
+function parsePieces(raw: unknown, page: { width: number; height: number } | null): PanelPiece[] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > PANEL_PIECES_MAX) return null;
+  const list: PanelPiece[] = [];
+  for (const item of raw as unknown[]) {
+    if (!isObject(item) || Object.keys(item).some(k => !['rect', 'anchor', 'at', 'meters'].includes(k))) return null;
+    const { rect, anchor, at, meters } = item;
+    const side = PIECE_ANCHORS.find(a => a === anchor);
+    if (!side || !isPanelMeters(meters)) return null;
+    if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(v => typeof v === 'number' && Number.isInteger(v))) return null;
+    const [x, y, w, h] = rect as number[];
+    if (x === undefined || y === undefined || w === undefined || h === undefined || x < 0 || y < 0 || w < 1 || h < 1) return null;
+    if (page && (x + w > page.width || y + h > page.height)) return null;
+    if (!Array.isArray(at) || at.length !== 3 || !at.every(v => typeof v === 'number' && Math.abs(v) <= PIECE_REACH)) return null;
+    const [ax, ay, az] = at as number[];
+    if (ax === undefined || ay === undefined || az === undefined) return null;
+    list.push({ rect: [x, y, w, h], anchor: side, at: [ax, ay, az], meters });
+  }
+  return list;
 }
 
 // dashboard：仪表盘卡片，keys 应为 config 中的设置项；格式无效时为 null

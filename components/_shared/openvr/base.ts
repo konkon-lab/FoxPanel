@@ -51,6 +51,7 @@ export function bindOverlay(t: Tables['overlay']) {
     flag: t.fn<[Handle, number, boolean], number>('SetOverlayFlag'),
     raw: t.fn<[Handle, Uint8Array, number, number, number], number>('SetOverlayRaw'),
     texture: t.fn<[Handle, object], number>('SetOverlayTexture'),
+    bounds: t.fn<[Handle, object], number>('SetOverlayTextureBounds'),
     setTransform: t.fn<[Handle, number, object], number>('SetOverlayTransformAbsolute'),
     setTransformRelative: t.fn<[Handle, number, object], number>('SetOverlayTransformTrackedDeviceRelative'),
     intersect: t.fn<[Handle, object, Record<string, unknown>], boolean>('ComputeOverlayIntersection'),

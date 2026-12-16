@@ -17,7 +17,7 @@ import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
 import type { TranslatorCalls, TranslatorState } from './translation.ts';
 import type { Manifest, PanelAnchor, PanelScale, SettingDef, Text } from '../src/shared/manifest.ts';
 import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem } from '../src/shared/types.ts';
-import type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+import type { AppInfo, PadInput, PanelInput,PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 
 export type {
   CandidateItem, CandidateSlice, DictationCalls, DictationState, ExternalDef, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls,
@@ -28,10 +28,10 @@ export type { SynthesizedAudio, SynthesizerCalls, SynthesizerState } from './spe
 export type { TranslatorCalls, TranslatorState } from './translation.ts';
 export type { RecognizerCalls, RecognizerState } from './dictation.ts';
 export type { Text } from '../src/shared/manifest.ts';
-export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+export type { AppInfo, PadInput, PadKey, PanelInput,PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
-export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelScale, PanelSpawn, SettingDef } from '../src/shared/manifest.ts';
+export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
 export type { Messages } from '../src/shared/messages.ts';
 
 // ---------- 两边都有 ----------
@@ -291,6 +291,9 @@ export interface PanelPageService {
   selected(slot: string): string | null;         // 该插槽当前指定的部件(响应式)；未指定时为 null
   // 请求显示方收起该面板(关闭并保留位置和大小)；没有显示方时无效。通过总开关显示面板时一并恢复
   hide(): void;
+  // 手柄输入的事件(按下或松开一个键、右摇杆推向一个方向)。仅手柄输入面板(清单声明了 panel.pieces)会收到：
+  // 显示方在手柄输入期间显示该面板(visible 为真)，退出时隐藏。返回取消函数
+  onPad(fn: (pad: PadInput) => void): () => void;
 }
 
 // 媒体页面里的组件(清单写了 media 入口的)只有 id、config、storage、bus、log、relay

@@ -26,6 +26,7 @@ export const ActiveActionSet = struct('VRActiveActionSet_t', {
 });
 export const VREvent = struct('VREvent_t', { eventType: 'uint32', trackedDeviceIndex: 'uint32', eventAgeSeconds: 'float', data: koffi.array('uint64', 6) });
 struct('Texture_t', { handle: 'void *', eType: 'int', eColorSpace: 'int' });
+struct('VRTextureBounds_t', { uMin: 'float', vMin: 'float', uMax: 'float', vMax: 'float' });
 struct('RenderModel_ComponentState_t', { mTrackingToComponentRenderModel: HmdMatrix34, mTrackingToComponentLocal: HmdMatrix34, uProperties: 'uint32' });
 struct('RenderModel_ControllerMode_State_t', { bScrollWheelVisible: 'bool' });
 
