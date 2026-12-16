@@ -1,4 +1,4 @@
-// 组件市场的数据：列表用 npm 官方的搜索接口(镜像大多不支持搜索)，包信息和版本从设置里的仓库读。结果缓存一会儿。
+// 组件市场的数据：列表用 npm 官方的搜索接口(镜像大多不支持搜索)，包信息和版本从设置里的仓库读。结果短时缓存。
 
 import { isPackageName, isPackName, KEYWORD, parsePackSummary, parseSummary, SDK_PACKAGE, type MarketSummary } from '../../shared/market.ts';
 import type { MarketItem, MarketPack, MarketPackage } from '../../shared/types.ts';
@@ -97,7 +97,7 @@ export class Market {
     const latest = str(tags['latest']);
     const pick = version ?? (latest && !fresh(latest) ? latest : versions[0]);
     const v = pick ? all[pick] : undefined;
-    if (!pick || !isObject(v)) throw new Error(version ? `${name} 没有 ${version} 这个版本` : `${name} 没有可用的版本`);
+    if (!pick || !isObject(v)) throw new Error(version ? `${name} 不存在版本 ${version}` : `${name} 没有可用的版本`);
     const content = contentOf(name, v['foxpanel']);
     const peers = isObject(v['peerDependencies']) ? v['peerDependencies'] : {};
     const sdk = str(peers[SDK_PACKAGE]);

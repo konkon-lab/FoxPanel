@@ -1,5 +1,5 @@
 // 组件的 secret 设置：用系统凭据(safeStorage，Windows 上是 DPAPI)加密成 base64，存 userData/secrets.json，
-// 键为「组件id/设置key」。主窗口只拿到遮住中间的预览(前 4 位和后 2 位，只在内存里)，明文只在主进程解密后交给主进程组件。
+// 键为「组件id/设置key」。主窗口仅获得中间部分被遮蔽的预览(前 4 位和后 2 位，只在内存里)，明文只在主进程解密后交给主进程组件。
 
 import fs from 'node:fs';
 import { isObject } from '../../shared/util.ts';
@@ -9,7 +9,7 @@ export interface Cipher {
   decrypt(stored: string): Promise<string>;
 }
 
-// 遮住中间：前 4 位和后 2 位，太短的全遮
+// 遮蔽中间部分：保留前 4 位和后 2 位，过短时全部遮蔽
 export function maskSecret(v: string): string {
   return v.length > 6 ? `${v.slice(0, 4)}••••••${v.slice(-2)}` : '••••••';
 }
@@ -32,7 +32,7 @@ export class SecretStore {
       if (isObject(raw)) {
         for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') this.data[k] = v;
       }
-    } catch { /* 还没有 */ }
+    } catch { /* 文件尚不存在 */ }
   }
 
   // 启动时解密一遍，算出各 secret 的预览
@@ -43,7 +43,7 @@ export class SecretStore {
     }
   }
 
-  // 预览；没设或还没解密时为空字符串
+  // 预览；未设置或尚未解密时为空字符串
   hint(id: string, key: string): string {
     return this.hints.get(keyOf(id, key)) ?? '';
   }

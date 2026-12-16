@@ -1,5 +1,5 @@
-// 组件进程(utilityProcess)：全部主进程组件跑在这里，Cordis 根上下文 + 宿主服务；和宿主之间用 parentPort 传消息。
-// 组件列表变了时只卸载、加载、重载变了的组件(设置或入口文件变了算变)，别的组件不动。
+// 组件进程(utilityProcess)：全部主进程组件在此运行，Cordis 根上下文 + 宿主服务；和宿主之间用 parentPort 传消息。
+// 组件列表变化时仅卸载、加载、重载有变化的组件(设置或入口文件变化即视为变化)，其他组件保持不变。
 
 import { Context, type Fiber, type Plugin } from 'cordis';
 import { register } from 'node:module';
@@ -18,12 +18,12 @@ const port = process.parentPort;
 const post = (m: FromProcess): void => port.postMessage(m);
 
 let appInfo: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', components: [] };   // 宿主推来的应用信息(load 消息到之前是空的)
-const appListeners = new Set<{ id: string; fn: (info: AppInfo) => void }>();   // 应用信息变了要叫的回调，id 是登记它的组件
+const appListeners = new Set<{ id: string; fn: (info: AppInfo) => void }>();   // 应用信息变化时调用的回调，id 为登记该回调的组件
 let panelList: readonly PanelInfo[] = [];   // 宿主推来的面板目录
-const panelListeners = new Set<{ id: string; fn: (list: readonly PanelInfo[]) => void }>();   // 面板目录变了要叫的回调，id 是登记它的组件
+const panelListeners = new Set<{ id: string; fn: (list: readonly PanelInfo[]) => void }>();   // 面板目录变化时调用的回调，id 为登记该回调的组件
 let dataDir = '';
 let appDir = '';
-const logLines: LogEntry[] = [];   // 宿主转来的日志行(最近 LOG_KEEP 行)，留着补发给新监听
+const logLines: LogEntry[] = [];   // 宿主转发的日志行(最近 LOG_KEEP 行)，保留以补发给新的监听者
 const logListeners = new Set<(line: LogEntry) => void>();
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();   // 等宿主回复的请求
 let nextReq = 0;
@@ -60,15 +60,15 @@ const bus = createBus(
   (channel, e) => logError('', `bus ${channel}`, e),
 );
 
-// 组件里 import 这些模块(cordis、koffi 等)时指向宿主那份：组件装在数据文件夹里，找不到程序自带的 node_modules
+// 组件里 import 这些模块(cordis、koffi 等)时解析为宿主提供的模块：组件安装在数据文件夹中，无法解析程序自带的 node_modules
 function shareModules(shared: Record<string, string>): void {
   const hook = `const M = ${JSON.stringify(shared)}; export async function resolve(s, c, next) { return Object.hasOwn(M, s) ? { url: M[s], shortCircuit: true } : next(s, c); }`;
   register(`data:text/javascript,${encodeURIComponent(hook)}`);
 }
 
-// 以下是各组件自己的服务：id 是组件 id，owner 记下卸载时要放掉的东西
+// 以下是各组件自己的服务：id 是组件 id，owner 记录卸载时需释放的资源
 
-// 应用信息和对应用的操作：开关一个组件(能开关哪些由宿主定)、系统剪贴板
+// 应用信息和对应用的操作：启停一个组件(可启停的范围由宿主决定)、系统剪贴板
 const appFor = (id: string, owner: Owned): AppService => ({
   get info() { return appInfo; },
   watch(fn) {
@@ -84,7 +84,7 @@ const appFor = (id: string, owner: Owned): AppService => ({
 });
 
 // 远程服务(使用侧)：本进程订阅了的一个名字。state 是宿主发来的最新状态，provider 是宿主发来的生效提供方的组件 id(没有时 null)，
-// watchers 是宿主发来这两样时要叫的回调(id 是登记它的组件)，users 是在用它的组件数
+// watchers 为收到上述两项时调用的回调(id 是登记它的组件)，users 是在用它的组件数
 interface RemoteEntry {
   state: unknown;
   provider: string | null;
@@ -93,7 +93,7 @@ interface RemoteEntry {
 }
 const remotes = new Map<string, RemoteEntry>();
 
-// 远程服务(使用侧)：本进程订阅了全部提供方的一个名字。list 是宿主发来的最新名单，watchers 是名单变了要叫的回调(id 是登记它的组件)，
+// 远程服务(使用侧)：本进程订阅了全部提供方的一个名字。list 是宿主发来的最新名单，watchers 为名单变化时调用的回调(id 是登记它的组件)，
 // users 是在用它的组件数
 interface EveryEntry {
   list: readonly RelayProvider[];
@@ -103,7 +103,7 @@ interface EveryEntry {
 const everies = new Map<string, EveryEntry>();
 
 // 远程服务(提供侧)：本进程里组件的一个登记。impl 是实现，active 是宿主说的生效没有(没说之前为假)，
-// watchers 是生效没有变了要叫的回调
+// watchers 为生效状态变化时调用的回调
 interface ServedEntry {
   impl: Readonly<Record<string, unknown>>;
   active: boolean;
@@ -150,7 +150,7 @@ function unsubscribeEvery(name: string, entry: EveryEntry): void {
   post({ t: 'rvEvery', name, on: false });
 }
 
-// 一个组件对一个名字的把手：core 是内核，wait 是组件取把手时给的等待时间(毫秒；没给过为 undefined，宿主按默认的等)
+// 一个组件对一个名字的把手：core 是内核，wait 是组件取把手时给的等待时间(毫秒；未指定时为 undefined，宿主按默认时长等待)
 interface Held<T> {
   core: T;
   wait: number | undefined;
@@ -165,8 +165,8 @@ function keepWait(held: Held<unknown>, options: RemoteOptions | undefined): void
 // 等结果的调用里带的等待时间：把手上没有时不带
 const waitOf = (held: Held<unknown>): { wait?: number } => (held.wait === undefined ? {} : { wait: held.wait });
 
-// 组件的 ctx.relay：use 读状态和生效的提供方、发调用(调用带上组件 id，宿主核对后填成调用者)；every 读全部提供方的名单、指定组件发调用；
-// serve 登记成提供方，把手上读得到这个登记生效没有。同一个组件对同一个名字再 use、every 一次，用的是同一个内核
+// 组件的 ctx.relay：use 读状态和生效的提供方、发调用(调用附带组件 id，宿主核对后将其记为调用者)；every 读全部提供方的名单、指定组件发调用；
+// serve 登记成提供方，可通过把手读取该登记是否生效。同一个组件对同一个名字再 use、every 一次，用的是同一个内核
 function relayFor(id: string, owner: Owned): RelayService {
   const mine = new Map<string, Held<RemoteCore>>();   // 这个组件用着的远程服务
   const mineEvery = new Map<string, Held<EveryCore>>();   // 这个组件用着全部提供方的远程服务
@@ -269,7 +269,7 @@ function invoke(m: Extract<ToProcess, { t: 'rvInvoke' }>): void {
   };
   const impl = served.get(servedKey(m.name, m.component))?.impl;
   const fn = impl && Object.hasOwn(impl, m.method) ? impl[m.method] : undefined;
-  if (typeof fn !== 'function') return failed(new Error(impl ? `${m.name} 没有 ${m.method} 这个方法` : `这个组件没有提供 ${m.name}`));
+  if (typeof fn !== 'function') return failed(new Error(impl ? `${m.name} 不存在方法 ${m.method}` : `该组件未提供 ${m.name}`));
   const method = fn as (caller: Caller, ...args: unknown[]) => unknown;
   let result: unknown;
   try {
@@ -309,8 +309,8 @@ function receiveLogs(lines: LogEntry[]): void {
   for (const line of lines) for (const fn of logListeners) guard('', 'logs', () => fn(line));
 }
 
-// 面板页面的一帧没有组件收(没登记帧回调，或页面已经关了)：关掉复制进本进程的句柄(handle，十进制)，关完(或关不掉)之后调 release 告诉宿主这一帧用完了。
-// 关不掉时记一行日志，同一个错误只记一次
+// 面板页面的一帧没有组件收(没登记帧回调，或页面已经关了)：关闭复制到本进程的句柄(handle，十进制)，关闭完成或失败后调用 release 告诉宿主这一帧用完了。
+// 关闭失败时记录一行日志，同一错误仅记录一次
 let closeError = '';
 function dropFrame(handle: string, release: () => void): void {
   const failed = (e: unknown): void => {
@@ -343,18 +343,18 @@ interface FeedEntry {
   now: PanelPageState;
 }
 
-// 开着的页面：本进程里按「开它的组件、页面 id」记(组件 id 里没有换行)；同一个组件把同一页再开一次时宿主的消息都到后开的那个
+// 开着的页面：本进程里按「开它的组件、页面 id」记(组件 id 里没有换行)；同一组件重复打开同一页面时，宿主的消息均送达后打开的把手
 const feeds = new Map<string, FeedEntry>();
 const feedKey = (component: string, id: string): string => `${component}\n${id}`;
 
-// 组件 comp 开一页：发 first(pnOpen 或 pnCanvas)，给出这一页的把手和 send(这一页还归这个把手时才发的消息)；
+// 组件 comp 开一页：发 first(pnOpen 或 pnCanvas)，给出这一页的把手和 send(仅在该页面仍由此把手持有时发送的消息)；
 // id 是页面 id(面板 id 或画布页面的 id)
 function openFeed(comp: string, id: string, owner: Owned, first: FromProcess): { feed: PanelFeed; send(m: FromProcess): void } {
   const key = feedKey(comp, id);
   const s: FeedEntry = { owner: comp, frame: null, drop: null, size: null, state: null, width: 0, height: 0, now: 'loading' };
   feeds.set(key, s);
   post(first);
-  // 这一页还归这个把手时才发
+  // 仅在该页面仍由此把手持有时发送
   const mine = (m: FromProcess): void => { if (feeds.get(key) === s) post(m); };
   // 关掉：linger = 页面留在宿主那里(组件停用时)
   const close = (linger: boolean): void => {
@@ -362,7 +362,7 @@ function openFeed(comp: string, id: string, owner: Owned, first: FromProcess): {
     feeds.delete(key);
     post({ t: 'pnClose', component: comp, id, linger });
   };
-  // 组件卸载时放开；自己关掉之后这一项从占用的东西里拿掉
+  // 组件卸载时释放；主动关闭后从占用资源中移除此项
   const held = owner.hold(() => close(true));
   const feed: PanelFeed = {
     id,
@@ -385,7 +385,7 @@ function openFeed(comp: string, id: string, owner: Owned, first: FromProcess): {
   return { feed, send: mine };
 }
 
-// 组件的 ctx.panels：面板目录，开面板页面(能不能开由宿主按是不是生效的显示方定)
+// 组件的 ctx.panels：面板目录，开面板页面(是否允许打开由宿主根据其是否为生效的显示方决定)
 const panelsFor = (comp: string, owner: Owned): PanelsHostService => ({
   get list() { return panelList; },
   watch(fn) {
@@ -399,14 +399,14 @@ const panelsFor = (comp: string, owner: Owned): PanelsHostService => ({
   },
 });
 
-// 组件的 ctx.canvas：开本组件自己的画布页面(入口和宽高、纹理倍数、帧率合不合格由宿主查)
+// 组件的 ctx.canvas：开本组件自己的画布页面(入口和宽高、纹理倍数、帧率是否有效由宿主校验)
 const canvasFor = (comp: string, owner: Owned): CanvasHostService => ({
   open(target, options) {
     const entry = String(target);
     const { width, height, scale, fps } = options;
     const id = canvasId(comp, entry);
     const { feed, send } = openFeed(comp, id, owner, { t: 'pnCanvas', component: comp, entry, width, height, scale, fps });
-    // 把手上原有的成员(宽高、状态是取值函数)留着，加上改宽高
+    // 保留把手原有成员(宽高、状态为取值函数)，并增加调整宽高的方法
     return Object.assign(feed, { resize: (w: number, h: number): void => send({ t: 'pnResize', component: comp, id, width: w, height: h }) });
   },
 });
@@ -442,15 +442,15 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     app: appFor(c.id, owned),
   });
   try {
-    // 入口文件变了时换一个地址重新 import(同一地址 import 拿到的是缓存)
+    // 入口文件变了时换一个地址重新 import(同一地址 import 返回的是缓存)
     const mod = await import(`${pathToFileURL(c.file).href}?t=${c.mtime}`) as { default?: Plugin };
     if (!mod.default) throw new Error('入口没有默认导出');
     const fiber = ctx.plugin(mod.default, c.config);
     entry.fiber = fiber;
-    // 插件在等 inject 的服务时这里不等它(服务有了它自己起来)，后面的组件照常加载
+    // 插件等待 inject 的服务时此处不等待(服务就绪后插件自行启动)，后续组件正常加载
     await fiber;
     post({ t: 'loaded', id: c.id });
-    // 过一阵还在等服务：每个等着的服务记一行日志
+    // 超过等待时限仍在等待服务时，为每个等待中的服务记录一行日志
     const timer = setTimeout(() => {
       for (const name of waitingFor(root, fiber)) log(waitingText(name), 'warn');
     }, WAIT_LOG_MS);
@@ -473,14 +473,14 @@ async function unload(id: string): Promise<void> {
   entry.owned.release(fn => guard(id, 'unload', fn));
 }
 
-// 按新的组件列表：变了的和去掉的卸载，新的和变了的按列表顺序加载
+// 按新的组件列表：卸载有变化和已移除的组件，按列表顺序加载新增和有变化的组件
 async function sync(list: readonly HostComponent[]): Promise<void> {
   const next = new Map(list.map(c => [c.id, { c, sig: JSON.stringify(c) }] as const));
   for (const [id, entry] of [...loaded]) if (next.get(id)?.sig !== entry.sig) await unload(id);
   for (const { c, sig } of next.values()) if (!loaded.has(c.id)) await load(c, sig);
 }
 
-// 组件列表的改动一个接一个做
+// 组件列表的改动依次执行
 let syncing = Promise.resolve();
 function apply(list: readonly HostComponent[]): void {
   syncing = syncing.then(() => sync(list)).catch((e: unknown) => logError('', 'apply', e));

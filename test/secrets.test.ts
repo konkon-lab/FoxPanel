@@ -30,7 +30,7 @@ test('secret：只存加密后的值，能解回来；清除、卸载组件时�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('secret 预览：前 4 位和后 2 位，太短全遮；只在内存，重开后解密一遍才有', async () => {
+test('secret 预览：显示前 4 位和后 2 位，过短时全部遮盖；仅保存在内存中，重新加载后需解密一次才可用', async () => {
   assert.equal(maskSecret('sk-3f8a1c0e9b7d4a26b5e1'), 'sk-3••••••e1');
   assert.equal(maskSecret('abc123'), '••••••');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));

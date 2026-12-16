@@ -33,7 +33,7 @@ registerHooks({
   resolve: (specifier, context, nextResolve) => (specifier === 'koffi' ? { url: STUB, shortCircuit: true } : nextResolve(specifier, context)),
 });
 
-// 一份没加载过库的 handles.ts(地址带上 tag，每个 tag 是单独的一份模块)
+// 一份没加载过库的 handles.ts(地址附加 tag，每个 tag 是单独的一份模块)
 const fresh = (tag: string): Promise<typeof Handles> => import(`${new URL('../src/component-host/handles.ts', import.meta.url).href}?${tag}`) as Promise<typeof Handles>;
 
 function reset(broken = false): void {
@@ -48,7 +48,7 @@ test('关句柄：第一次用到时加载 kernel32 的 CloseHandle，只加载�
   const { handles } = await fresh('ok');
   // 导入模块时不加载库
   assert.deepEqual([native.loads, native.protos], [[], []]);
-  // 库还没加载好时连着关两个：都等到加载好之后关，按调用的先后
+  // 库尚未加载完成时连续关闭两个句柄：均在加载完成后按调用顺序关闭
   const first = handles.close(1234n);
   const second = handles.close(0xFFFF_FFFF_FFFF_FFFFn);
   assert.ok(first instanceof Promise && second instanceof Promise);
@@ -57,7 +57,7 @@ test('关句柄：第一次用到时加载 kernel32 的 CloseHandle，只加载�
   assert.deepEqual(native.closed, [1234n, 0xFFFF_FFFF_FFFF_FFFFn]);
   assert.deepEqual(native.loads, ['kernel32.dll']);
   assert.deepEqual(native.protos, ['bool __stdcall CloseHandle(uint64 h)']);
-  // 加载好之后当场关，不返回 promise，也不重新加载
+  // 加载完成后立即关闭，不返回 promise，也不重新加载
   assert.equal(handles.close(56n), undefined);
   assert.deepEqual(native.closed, [1234n, 0xFFFF_FFFF_FFFF_FFFFn, 56n]);
   assert.deepEqual([native.loads.length, native.protos.length], [1, 1]);

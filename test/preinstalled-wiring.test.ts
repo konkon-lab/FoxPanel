@@ -7,7 +7,7 @@ import { readPreinstalled } from '../src/main/components/settings.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 import { isPackName } from '../src/shared/market.ts';
 
-// 用仓库里的预装列表和预装组件的清单查：components/ 下的组件(含组合包里的)和预装列表一一对上；
+// 用仓库里的预装列表和预装组件的清单查：components/ 下的组件(含组合包里的)与预装列表一一对应；
 // 清单里必需的服务、选用组件的设置项要的服务、输入法会用的服务，预装组件里都有提供的。
 
 const PRE = path.resolve(import.meta.dirname, '..', 'components');
@@ -35,7 +35,7 @@ const { ids: listed, groups } = readPreinstalled(PRE);
 // 预装列表里的组件的清单(列表里有、文件夹没有的不在里面)
 const manifests = [...folders.values()].filter(m => listed.includes(m.id));
 
-// 预装组件里清单 provides 有 name 的，不算 except 这个组件
+// 预装组件里清单 provides 有 name 的，不计入 except 指定的组件
 const providersOf = (name: string, except = ''): string[] => manifests.filter(m => m.id !== except && m.provides?.includes(name)).map(m => m.id);
 
 test('预装列表：components/ 下的组件都在列表里，列表里的 id 都有文件夹，id 不重复；不在组合包里的文件夹名是 id 的后一段', () => {
@@ -49,7 +49,7 @@ test('预装列表：components/ 下的组件都在列表里，列表里的 id �
   assert.deepEqual(listed.filter((id, i) => listed.indexOf(id) !== i), [], '预装列表里重复的 id');
 });
 
-test('预装的组合包：百炼和 DeepSeek 各四个组件，包名是组合包的；包里的组件在预装列表里同一个分组、挨着、照 pack.json 的顺序，主组件排第一', () => {
+test('预装的组合包：百炼和 DeepSeek 各四个组件，包名是组合包的；包内组件在预装列表中位于同一分组且相邻，按 pack.json 的顺序排列，主组件居首', () => {
   const named = new Map([...packs].map(([dir, ids]) => [path.basename(dir), { dir, ids }] as const));
   assert.deepEqual(Object.fromEntries([...named].map(([name, p]) => [name, p.ids])), {
     bailian: ['yanuo.aliyun', 'yanuo.tts-bailian', 'yanuo.asr-bailian', 'yanuo.mt-bailian'],

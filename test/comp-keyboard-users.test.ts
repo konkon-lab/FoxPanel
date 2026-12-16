@@ -5,13 +5,13 @@ import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 
-// 用仓库里预装组件和示例组件的源码查：主进程部分(main 入口和它引用的文件)要键盘的状态和操作时走远程服务 keyboard，
-// 清单里写了它；组件进程里没有 kb 服务(那是页面里的)，上下文上也没有 keyboard，谁都不碰。
+// 用仓库里预装组件和示例组件的源码查：主进程部分(main 入口及其引用的文件)需要键盘状态和操作时经由远程服务 keyboard，
+// 清单中已声明；组件进程中没有 kb 服务(属于页面)，上下文中也没有 keyboard，任何组件均不使用。
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const IME = 'yanuo.ime';
 
-// 上下文上的 kb(ctx.kb、inject 里的 'kb')和 keyboard(ctx.keyboard)；清单的 contributes.keyboard 是给服务的数据，不算
+// 上下文上的 kb(ctx.kb、inject 里的 'kb')和 keyboard(ctx.keyboard)；清单的 contributes.keyboard 是提供给服务的数据，不计入
 const ROOT_KEYBOARD = /\.kb\b|(?<!\bcontributes)\.keyboard\b|'kb'/;
 // 用远程服务 keyboard
 const REMOTE_KEYBOARD = /\.use\(\s*'keyboard'\s*\)/;
@@ -74,7 +74,7 @@ test('主进程组件：都不用上下文上的 kb 和 keyboard；用远程服�
   assert.deepEqual(serving, [IME]);
 });
 
-test('主进程组件：语音输入没有输入法也能加载，清单写的是 uses，不是 requires；识别服务不用 keyboard；SteamVR 组件不用 keyboard，清单里两样都不写', () => {
+test('主进程组件：语音输入没有输入法也能加载，清单写的是 uses，不是 requires；识别服务不用 keyboard；SteamVR 组件不使用 keyboard，清单中两者均不声明', () => {
   const asr = manifestIn(path.join(ROOT, 'components', 'asr'));
   assert.deepEqual([asr.uses, asr.requires], [['recognizer', 'keyboard', 'osc'], undefined]);
   for (const name of ['bailian', 'deepseek']) {

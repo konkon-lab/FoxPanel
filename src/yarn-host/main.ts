@@ -1,17 +1,17 @@
-// 在 utilityProcess 里跑 yarn.cjs。utilityProcess 的进程在脚本跑完后不会自己退出，
-// 这里等 yarn 设好最终的退出码、除了输出管道和定时器没有别的活儿时，主动退出。
+// 在 utilityProcess 中运行 yarn.cjs。utilityProcess 的进程在脚本执行完毕后不会自动退出，
+// 此处等待 yarn 设定最终退出码，且除输出管道和定时器外无其他待处理任务时主动退出。
 // 参数：yarn.cjs 的路径，后面是 yarn 的参数。
 
-const POLL_MS = 50;          // 查一次 yarn 跑完没有的间隔
+const POLL_MS = 50;          // 检查 yarn 是否运行结束的间隔
 const MAX_WAIT_MS = 60_000;  // 设好退出码后最多再等这么久(删临时文件等)
-const RUNNING = 42;          // yarn 运行期间占位的退出码，跑完时才是真正的值
+const RUNNING = 42;          // yarn 运行期间的占位退出码，运行结束后才为实际值
 
 const [yarnFile, ...args] = process.argv.slice(2);
 if (!yarnFile) {
   process.stderr.write('yarn-host：缺少 yarn.cjs 的路径\n');
   process.exit(1);
 }
-// yarn 从 argv[1] 认自己的路径，从 argv[2] 起读参数
+// yarn 从 argv[1] 读取自身路径，从 argv[2] 起读取参数
 process.argv = [process.argv[0] ?? '', yarnFile, ...args];
 
 const exitCode = (): number | undefined => {
@@ -28,7 +28,7 @@ function check(): void {
     return;
   }
   doneAt ||= Date.now();
-  // 定时器不算：yarn 跑完后留下的定时器在普通 Node 里不拦着退出，剩下要等的只有删临时文件这类文件操作
+  // 不计定时器：yarn 结束后遗留的定时器在普通 Node 中不阻止退出，仅需等待删除临时文件等文件操作
   const busy = process.getActiveResourcesInfo().filter(r => r !== 'PipeWrap' && r !== 'TTYWrap' && r !== 'Timeout' && r !== 'Immediate');
   if (busy.length && Date.now() - doneAt < MAX_WAIT_MS) {
     setTimeout(check, POLL_MS);
@@ -37,6 +37,6 @@ function check(): void {
   process.stdout.write('', () => process.stderr.write('', () => process.exit(code)));
 }
 
-// yarn.cjs 加载时就开始跑
+// yarn.cjs 在加载时即开始运行
 require(yarnFile);
 setTimeout(check, POLL_MS);

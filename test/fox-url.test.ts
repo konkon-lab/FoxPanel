@@ -39,7 +39,7 @@ registerHooks({
 const { COMPONENT_CSP, handleScheme, resolveFox } = await import('../src/main/components/protocol.ts');
 const { insideDir } = await import('../src/main/components/store.ts');
 
-test('地址解析：fox://host 是页面宿主的文件，路径不带开头的斜杠、解了码，? 和 # 后面的不看', () => {
+test('地址解析：fox://host 是页面宿主的文件，路径不带开头的斜杠、解了码，忽略 ? 和 # 之后的部分', () => {
   assert.deepEqual(resolveFox('fox://host/media.html'), { kind: 'host', rel: 'media.html' });
   assert.deepEqual(resolveFox('fox://host/window/index.html#/logs'), { kind: 'host', rel: 'window/index.html' });
   assert.deepEqual(resolveFox('fox://host/lib/vue.js?v=1'), { kind: 'host', rel: 'lib/vue.js' });
@@ -62,7 +62,7 @@ test('地址解析：主机名是「面板 id.panel」的也是页面宿主的�
   }
 });
 
-test('地址解析：fox://component/<id>/<路径> 是组件包里的文件；没有路径、别的主机名、别的协议、解不了码的都不认', () => {
+test('地址解析：fox://component/<id>/<路径> 是组件包里的文件；缺少路径、主机名或协议不符、无法解码的地址均不予识别', () => {
   assert.deepEqual(resolveFox('fox://component/yanuo.keys/page.js'), { kind: 'component', id: 'yanuo.keys', rel: 'page.js' });
   assert.deepEqual(resolveFox('fox://component/yanuo.keys/dist/a%20b.js?t=17'), { kind: 'component', id: 'yanuo.keys', rel: 'dist/a b.js' });
   assert.deepEqual(resolveFox('fox://component/yanuo.keys/'), { kind: 'component', id: 'yanuo.keys', rel: '' });
@@ -72,7 +72,7 @@ test('地址解析：fox://component/<id>/<路径> 是组件包里的文件；�
   ]) assert.equal(resolveFox(bad), null, bad);
 });
 
-test('地址解析：路径里往上走的段解析之后也出不了目录', () => {
+test('地址解析：路径中指向上级目录的段解析后仍限定在目录内', () => {
   const root = path.join(os.tmpdir(), 'foxpanel-fox-url-root');
   const inside = (address: string): string | null => {
     const target = resolveFox(address);
@@ -103,7 +103,7 @@ test('地址解析：主机名是「组件 id.canvas」的也是页面宿主的�
   }
 });
 
-test('处理请求：页面宿主和面板的主机名读同一个目录，组件文件交给调用方对到文件；响应带 CORS 头、不缓存，找不到回 404', async () => {
+test('处理请求：页面宿主和面板的主机名读同一个目录，组件文件由调用方解析为实际文件；响应带 CORS 头、不缓存，文件不存在时返回 404', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-fox-url-'));
   try {
     const hostRoot = path.join(dir, 'host');

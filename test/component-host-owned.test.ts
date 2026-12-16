@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Owned } from '../src/component-host/owned.ts';
 
-test('组件占用的东西：卸载时按记下的相反次序逐项放掉，放完清空；单独放掉的那一项不放第二次', () => {
+test('组件占用的资源：卸载时按登记的逆序逐项释放后清空；已单独释放的项不重复释放', () => {
   const owned = new Owned();
   const done: string[] = [];
   owned.add(() => done.push('a'));
@@ -21,7 +21,7 @@ test('组件占用的东西：卸载时按记下的相反次序逐项放掉，�
   assert.equal(done.length, 3);
 });
 
-test('组件占用的东西：hold 记下的一项卸载时放掉；forget 之后不放，项数不随反复记下、拿掉而增长', () => {
+test('组件占用的资源：hold 登记的项在卸载时释放；forget 后不释放，项数不随反复登记、移除而增长', () => {
   const owned = new Owned();
   let closed = 0;
   for (let i = 0; i < 100; i++) owned.hold(() => closed++).forget();
@@ -30,7 +30,7 @@ test('组件占用的东西：hold 记下的一项卸载时放掉；forget 之�
   assert.equal(owned.size, 1);
   owned.release(fn => fn());
   assert.equal(closed, 1);
-  // 放掉之后再 forget：什么都不做
+  // 释放后再 forget：不做任何操作
   kept.forget();
   owned.release(fn => fn());
   assert.equal(closed, 1);

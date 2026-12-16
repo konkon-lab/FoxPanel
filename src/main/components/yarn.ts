@@ -1,12 +1,12 @@
 // 组件项目(数据文件夹的 components/，见 docs/market.md)：package.json 的 dependencies 是装着的组件包(预装组件和从市场装的)。
-// 在 Node 子进程里跑自带的 yarn.cjs(程序里是 Electron 的 utilityProcess)；一次只跑一个任务，失败时 package.json 和 yarn.lock 回到跑之前。
+// 在 Node 子进程中运行自带的 yarn.cjs(程序里是 Electron 的 utilityProcess)；同一时间仅执行一个任务，失败时 package.json 和 yarn.lock 恢复为执行前的内容。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Log } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 
-const TIMEOUT_MS = 10 * 60_000;   // 一个 yarn 任务最长跑这么久(毫秒)
+const TIMEOUT_MS = 10 * 60_000;   // 单个 yarn 任务的最长运行时间(毫秒)
 const TAIL = 20;                  // 出错时报出最后这么多行输出
 const SOURCE = 'market';          // 运行日志里的来源
 // 输出里说明失败原因的行：yarn 的 YN0001(异常)、YN0035(网络请求失败)、YN0082(没有符合的版本)、YN0016(远端没有这个包)，和带 Error 的行
@@ -15,14 +15,14 @@ const ERROR_LINE = /YN0001|YN0035|YN0082|YN0016|Error/;
 export interface YarnDeps {
   dir: string;                    // 组件项目目录
   yarn: string;                   // yarn.cjs 的路径
-  fork: YarnFork;                 // 起 Node 子进程跑脚本
+  fork: YarnFork;                 // 启动 Node 子进程运行脚本
   registry(): string;             // 下载组件的仓库地址
   trusted?(): string[];           // 不受 yarn 的「发布不满一天的版本不装」限制的包名(预装组件)
   scripts(): boolean;             // 是否执行包里的安装脚本
   log: Log;
 }
 
-// 起一个 Node 子进程跑脚本：输出接成管道，退出时给退出码
+// 启动 Node 子进程运行脚本：输出经管道传出，退出时提供退出码
 export type YarnFork = (script: string, args: readonly string[], opts: { cwd: string; env: Record<string, string | undefined> }) => YarnProcess;
 export interface YarnProcess {
   stdout: NodeJS.ReadableStream | null;
@@ -33,7 +33,7 @@ export interface YarnProcess {
 
 const PROJECT = 'foxpanel-components';   // 组件项目 package.json 的 name
 
-// 仓库是 http 地址时 yarn 要把它的主机列进白名单才肯连
+// 仓库是 http 地址时 yarn 须将其主机列入白名单后才会连接
 function httpHost(registry: string): string[] {
   if (!registry.startsWith('http://')) return [];
   try {
@@ -87,13 +87,13 @@ export class Yarn {
       'enableGlobalCache: false',
       'cacheFolder: ./.yarn/cache',
       'globalFolder: ./.yarn/global',
-      // 不报宿主 SDK 没装：宿主版本范围在装之前由市场检查
+      // 不报告宿主 SDK 未安装：宿主版本范围在装之前由市场检查
       'logFilters:',
       '  - code: YN0002',
       '    level: discard',
       '  - code: YN0086',
       '    level: discard',
-      // 预装组件刚发布的版本也能取到：新版本的程序带着当天发布的组件，yarn 要解析到它们才能装别的包
+      // 预装组件刚发布的版本也能取到：新版本程序附带当天发布的组件，yarn 须能解析这些组件才能安装其他包
       ...preapproved(this.deps.trusted?.() ?? []),
       `npmRegistryServer: ${JSON.stringify(this.deps.registry())}`,
       ...httpHost(this.deps.registry()),
@@ -104,8 +104,8 @@ export class Yarn {
     if (!fs.existsSync(lock)) fs.writeFileSync(lock, '');
   }
 
-  // 卸掉一个包，不跑 yarn(不联网)：删掉 node_modules 里它的文件夹，从 dependencies 里拿掉(文件夹删不掉时依赖清单不动)；
-  // 和别的任务排在一个队里。yarn.lock 里它的那一条到下一次跑 yarn 时清掉
+  // 卸载一个包，不运行 yarn(不联网)：删除 node_modules 里它的文件夹，并从 dependencies 中移除(文件夹无法删除时依赖清单不动)；
+  // 与其他任务共用同一队列。yarn.lock 中的对应条目在下次运行 yarn 时清除
   drop(name: string): Promise<void> {
     const next = this.queue.then(() => {
       fs.rmSync(path.join(this.deps.dir, 'node_modules', ...name.split('/')), { recursive: true, force: true });
@@ -118,7 +118,7 @@ export class Yarn {
     return next;
   }
 
-  // 排队跑一条 yarn 命令；失败时抛出带最后几行输出的错误
+  // 排队执行一条 yarn 命令；失败时抛出带最后几行输出的错误
   run(args: readonly string[]): Promise<void> {
     const next = this.queue.then(() => this.exec(args));
     this.queue = next.catch(() => undefined);
@@ -141,7 +141,7 @@ export class Yarn {
   private spawn(args: readonly string[]): Promise<void> {
     return new Promise((resolve, reject) => {
       const env: Record<string, string | undefined> = { ...process.env, YARN_ENABLE_PROGRESS_BARS: '0', YARN_ENABLE_COLORS: '0', YARN_ENABLE_HYPERLINKS: '0' };
-      // 执行安装脚本时，脚本里的 node 是 yarn 指向的程序本体，要靠这个变量当 node 跑
+      // 执行安装脚本时，脚本里的 node 是 yarn 指向的程序本体，需借助此变量以 Node 方式运行
       if (this.deps.scripts()) env['ELECTRON_RUN_AS_NODE'] = '1';
       let p: YarnProcess;
       try {
@@ -172,7 +172,7 @@ export class Yarn {
       p.once('exit', code => {
         clearTimeout(timer);
         if (rest.trim()) tail.push(rest);
-        if (timedOut) reject(new Error(`yarn 跑了超过 ${TIMEOUT_MS / 60_000} 分钟，已停止`));
+        if (timedOut) reject(new Error(`yarn 运行超过 ${TIMEOUT_MS / 60_000} 分钟，已停止`));
         else if (code === 0) resolve();
         else reject(new Error(tail.filter(l => ERROR_LINE.test(l)).join('\n') || tail.join('\n') || `yarn 退出码 ${code}`));
       });

@@ -1,5 +1,5 @@
-// 组件进程的宿主端：启动、组件列表变了时让进程只换变了的组件、崩溃后自动重启(1 分钟内连崩 3 次就停)；转发应用信息、存储、总线、日志；
-// 收组件上报的状态栏项；远程服务、面板页面的消息和组件的通用请求交给宿主对应的部分。
+// 组件进程的宿主端：启动、组件列表变了时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、存储、总线、日志；
+// 接收组件上报的状态栏项；远程服务、面板页面的消息和组件的通用请求交给宿主对应的部分。
 
 import { utilityProcess, type UtilityProcess } from 'electron';
 import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess } from '../../shared/host-protocol.ts';
@@ -10,12 +10,12 @@ import type { ComponentStorage } from './storage.ts';
 
 const RESTART_MS = 1000;          // 进程意外退出后等这么久重启(毫秒)
 const CRASH_WINDOW_MS = 60_000;   // 连续崩溃按这段时间内的退出次数算(毫秒)
-const CRASH_MAX = 3;              // CRASH_WINDOW_MS 内退出满这么多次就停下，等手动重启
+const CRASH_MAX = 3;              // CRASH_WINDOW_MS 内退出达到此次数即停止，需手动重启
 
 export interface HostDeps {
   file: string;            // 组件进程入口(dist/component-host.js)
   name: string;            // 进程名(任务管理器里显示)
-  shared: Record<string, string>;   // 组件 import 时指向宿主那份的模块：名字 → 地址(file://)，如 cordis、koffi
+  shared: Record<string, string>;   // 组件 import 时解析为宿主提供的模块：名字 → 地址(file://)，如 cordis、koffi
   dataDir: string;         // 数据文件夹
   appDir: string;          // 程序目录(vendor 等随程序带的文件在这里)
   storage: ComponentStorage;
@@ -23,7 +23,7 @@ export interface HostDeps {
   bus(channel: string, data: unknown): void;           // 组件进程发出的总线消息 → 页面
   changed(): void;                                     // 状态、加载错误变了
   logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
-  gone(host: ComponentHost): void;                     // 这个进程停了或退出了
+  gone(host: ComponentHost): void;                     // 该进程已停止或退出
   panels(m: PanelRequest, host: ComponentHost): void;           // 组件对面板页面、画布页面的操作
   panelList(): PanelInfo[];                                     // 当前的面板目录(进程启动时带给它)
   info(): AppInfo;                                              // 当前的应用信息(进程启动时带给它)
@@ -46,7 +46,7 @@ export class ComponentHost {
     this.deps = deps;
   }
 
-  // 要加载的组件变了(含设置、入口文件修改时间)：进程在跑时交给它只换变了的，没在跑时启动；没有组件时停掉
+  // 要加载的组件变了(含设置、入口文件修改时间)：进程运行中时交由其仅重载有变化的组件，未运行时启动；无组件时停止
   load(components: HostComponent[]): void {
     const sig = JSON.stringify(components);
     if (sig === this.signature && (this.proc || this.status === 'crashed')) return;
@@ -64,7 +64,7 @@ export class ComponentHost {
     this.restart();
   }
 
-  // 起进程，在跑的停掉；没有组件时只停。load() 和连续崩溃停下后的手动重启都走这里
+  // 启动进程，并停止正在运行的进程；无组件时仅停止。load() 和连续崩溃停下后的手动重启都走这里
   restart(): void {
     clearTimeout(this.restartTimer);
     this.kill();
@@ -82,7 +82,7 @@ export class ComponentHost {
     this.kill();
   }
 
-  // 进程没了：它上报的状态栏项清掉，通知宿主
+  // 进程已退出：清除其上报的状态栏项，通知宿主
   private detach(): void {
     this.proc = null;
     this.items.clear();
@@ -136,7 +136,7 @@ export class ComponentHost {
     return this.components.some(c => c.id === id);
   }
 
-  // 发给组件进程(进程没在跑时丢掉)
+  // 发送给组件进程(进程未运行时丢弃)
   post(m: ToProcess): void {
     this.proc?.postMessage(m);
   }

@@ -1,16 +1,16 @@
-// 几个组件进程合在一起用：大多数主进程组件共用一个进程，清单写了 process: "own" 的组件各自一个进程，写了同一个进程名的共用一个
-// (崩了只重启它)；组件变了时各进程只换变了的组件，不重启进程。对外和单个 ComponentHost 一样：总线、日志、应用信息、面板目录、状态栏项都汇总或分发。
+// 统一管理多个组件进程：大多数主进程组件共用一个进程，清单写了 process: "own" 的组件各自一个进程，写了同一个进程名的共用一个
+// (崩溃时仅重启该进程)；组件变化时各进程仅重载有变化的组件，不重启进程。对外和单个 ComponentHost 一样：总线、日志、应用信息、面板目录、状态栏项都汇总或分发。
 
 import { ComponentHost, type HostDeps } from './host.ts';
 import type { AppInfo, HostComponent } from '../../shared/host-protocol.ts';
 import type { HostStatus, LogEntry, PanelInfo, StatusItem } from '../../shared/types.ts';
 
-const SHARED = '';   // 共用进程的键；独立进程的键是组件 id，写了进程名的是那个名字
+const SHARED = '';   // 共用进程的键；独立进程的键是组件 id，指定了进程名的为该进程名
 // 几个进程的状态合成一个：取排在最前面的
 const WORST: readonly HostStatus[] = ['crashed', 'restarting', 'running', 'idle'];
 
 export interface HostsComponent extends HostComponent {
-  group: string;   // 所在进程的键：空串 = 共用的那个进程，独立进程的是组件 id，写了进程名的是那个名字
+  group: string;   // 所在进程的键：空串表示共用进程，独立进程为组件 id，指定了进程名的为该进程名
 }
 
 // 各进程共用的依赖；进程名由 ComponentHosts 按进程起
@@ -37,7 +37,7 @@ export class ComponentHosts {
     return host;
   }
 
-  // 按计划分进程；计划里没有的进程停掉。停掉的进程自己不上报，它带走的状态由这里通知
+  // 按计划分进程；计划里没有的进程停掉。已停止的进程不再上报，其状态的变化由此处通知
   load(list: readonly HostsComponent[]): void {
     const groups = new Map<string, HostComponent[]>([[SHARED, []]]);
     for (const { group, ...c } of list) groups.set(group, [...groups.get(group) ?? [], c]);

@@ -8,7 +8,7 @@ import { handles } from '../src/component-host/handles.ts';
 import type { AppInfo, FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
 import type { PanelInfo } from '../src/shared/types.ts';
 
-// 假的 parentPort：记下组件进程发出的消息(和真的一样按结构化克隆传，传不了的抛出异常)，每发一条叫一遍在等消息的
+// 模拟的 parentPort：记录组件进程发出的消息(与实际一样按结构化克隆传递，无法传递的抛出异常)，每发出一条即通知所有等待中的监听
 const posted: FromProcess[] = [];
 const waiters = new Set<() => void>();
 const port = Object.assign(new EventEmitter(), {
@@ -24,7 +24,7 @@ await import('../src/component-host/main.ts');
 
 const send = (data: ToProcess): void => void port.emit('message', { data });
 
-// 等第 from 条起第一条符合 match 的消息，回它的位置
+// 等待从第 from 条起第一条符合 match 的消息，返回其位置
 function seen(match: (m: FromProcess) => boolean, from: number): Promise<number> {
   return new Promise(resolve => {
     const look = (): void => {
@@ -38,7 +38,7 @@ function seen(match: (m: FromProcess) => boolean, from: number): Promise<number>
   });
 }
 
-// 测试用的组件：做了什么都写进日志(加载时带上 import 地址里的修改时间)；设置里 listen 为 true 的监听总线的 ch 频道
+// 测试用的组件：所有操作写入日志(加载时附带 import 地址中的修改时间)；设置中 listen 为 true 的监听总线的 ch 频道
 const PLUGIN = `const stamp = new URL(import.meta.url).searchParams.get('t');
 export default {
   name: 'probe',
@@ -58,7 +58,7 @@ const comp = (name: string, config: Record<string, unknown> = {}, mtime = 1): Ho
   { id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime, config: { listen: true, ...config }, exposed: {} }
 );
 
-// 垫在列表最后的组件：每次的设置都不同，所以每次都重载；它加载完，列表里别的组件都已处理完
+// 位于列表末尾的组件：每次设置均不同，因此每次都会重载；其加载完成即表示列表中的其他组件已处理完毕
 const END = 't.end';
 let round = 0;
 
@@ -128,8 +128,8 @@ test('只有入口文件的修改时间变了：重载那一个组件，别的�
   assert.deepEqual((await apply([comp('a'), comp('b', {}, 2)])).loaded, []);
 });
 
-test('卸载：清理函数返回的 promise 做完，卸载才算完——重载的那一次在它之后才加载', async () => {
-  // 清理要等一会儿才做完的组件
+test('卸载：清理函数返回的 promise 完成后卸载才结束，重载在其之后加载', async () => {
+  // 清理需要一段时间才能完成的组件
   fs.writeFileSync(path.join(dir, 'slow.mjs'), `export default {
   name: 'slow',
   apply(ctx) {
@@ -147,7 +147,7 @@ test('卸载：清理函数返回的 promise 做完，卸载才算完——重�
   assert.deepEqual((await apply([])).logs, ['t.slow closing 2', 't.slow closed 2']);
 });
 
-test('总线：卸载的组件收不到之后的消息，重载的只收一次', async () => {
+test('总线：已卸载的组件不再接收后续消息，重载的组件仅接收一次', async () => {
   await start([comp('a'), comp('b')]);
   assert.deepEqual(logsOf(() => send({ t: 'bus', channel: 'ch', data: 'x' })), ['t.a bus x', 't.b bus x']);
   const r = await apply([comp('b', { n: 1 })]);
@@ -197,14 +197,14 @@ const NEED_PLUGIN = `export default {
 fs.writeFileSync(path.join(dir, 'need.mjs'), NEED_PLUGIN);
 const needComp = (exposed: HostComponent['exposed']): HostComponent => ({ id: 't.need', file: path.join(dir, 'need.mjs'), mtime: 1, config: {}, exposed });
 
-test('服务交出的设置：同一个进程里的组件各读各的；读不到就抛出的组件加载失败并带上原因，别的组件照常加载，交出之后重载成功', async () => {
+test('服务交出的设置：同一进程中的组件分别读取；读取失败即抛出的组件加载失败并附带原因，其他组件正常加载，提供设置后重载成功', async () => {
   await apply([]);
   const cloud = { cloud: { apiKey: 'sk-1' } };
   const during = await exchange({ t: 'apply', components: [needComp({}), exposedComp(cloud), comp('a')] });
   const loads = during.flatMap(x => (x.t === 'loaded' && x.id !== END ? [[x.id, x.error]] : []));
   assert.deepEqual(loads, [['t.need', 'service "cloud" exposes no settings'], ['t.exposed', undefined], ['t.a', undefined]]);
   assert.deepEqual(lines(during), ['t.exposed exposed {"cloud":{"apiKey":"sk-1"}}', 't.exposed config {"n":1} {"n":1}', 't.a load 1']);
-  // 条目里有了 cloud 的那一份：只重载这一个，读到的是自己条目里的，不是旁边那个组件的
+  // 条目中包含 cloud 后：仅重载该组件，读取的是自身条目中的值，而非相邻组件的值
   const fixed = await apply([needComp({ cloud: { apiKey: 'sk-9' } }), exposedComp(cloud), comp('a')]);
   assert.deepEqual([fixed.loaded, fixed.logs], [['t.need'], ['t.need key sk-9']]);
 });
@@ -221,9 +221,9 @@ function recordCloses(t: TestContext): { handle: bigint; at: number }[] {
 // ---- 远程服务、应用信息 ----
 
 // 用或提供远程服务的组件。设置的 use 是要用的服务名：状态变了写日志(who 为 true 时带上当时读到的生效提供方)；
-// every 是要用全部提供方的服务名；wait 是取这两个把手时给的 waitMs。总线的 rv 频道点到自己的 id 时照做
+// every 是要使用全部提供方的服务名；wait 是获取这两个把手时给出的 waitMs。总线的 rv 频道指定本组件 id 时执行相应操作
 // (读状态、读生效的提供方、tell、call、带着 options 再取一次把手)。
-// serve 是要提供的服务名：收到的调用写日志，登记生效没有变了写日志；总线的 rv 频道点到自己时发布状态、撤掉、再登记一次、
+// serve 是要提供的服务名：收到的调用写入日志，登记的生效状态变化时写入日志；总线的 rv 频道指定本组件时发布状态、撤销登记、重新登记、
 // 读把手上的生效没有、取消生效没有的回调
 const RV_PLUGIN = `export default {
   name: 'rv-probe',
@@ -269,7 +269,7 @@ const RV_PLUGIN = `export default {
 `;
 for (const name of ['rv-a', 'rv-b', 'rv-c']) fs.writeFileSync(path.join(dir, `${name}.mjs`), RV_PLUGIN);
 
-// 读应用信息、开关组件、读写剪贴板的组件：总线的 app 频道点到自己的 id 时照做，结果写日志
+// 读取应用信息、开关组件、读写剪贴板的组件：总线的 app 频道指定本组件 id 时执行相应操作，结果写入日志
 const APP_PLUGIN = `export default {
   name: 'app-probe',
   apply(ctx) {
@@ -297,10 +297,10 @@ const rvPosted = (from: number): FromProcess[] => posted.slice(from).filter(m =>
 // 让组件做一件事
 const rv = (who: string, op: string, more: Record<string, unknown> = {}): void => send({ t: 'bus', channel: 'rv', data: { who, op, ...more } });
 const app = (who: string, op: string): void => send({ t: 'bus', channel: 'app', data: { who, op } });
-// 等组件里接在 promise 后面的代码跑完
+// 等待组件中 promise 后续的代码执行完毕
 const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-test('远程服务(使用侧)：本进程第一个用的组件订阅一次，最后一个不用了才退订；状态到了叫每个组件的回调，卸载的不叫', async () => {
+test('远程服务(使用侧)：本进程首个使用的组件订阅一次，最后一个停止使用后才退订；状态到达时调用每个组件的回调，已卸载的组件不调用', async () => {
   await apply([]);
   let at = posted.length;
   const first = await apply([rvComp('rv-a', { use: 'keyboard' }), rvComp('rv-b', { use: 'keyboard' }), rvComp('rv-c', { use: 'clock' })]);
@@ -308,14 +308,14 @@ test('远程服务(使用侧)：本进程第一个用的组件订阅一次，最
   assert.deepEqual(rvPosted(at), [{ t: 'rvUse', name: 'keyboard', on: true }, { t: 'rvUse', name: 'clock', on: true }]);
   // 状态还没到时为 null
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'state')), ['t.rv-a state null']);
-  // 状态到了：用这个名字的组件都叫一遍，读到的是最新的；别的名字的不叫
+  // 状态到达：使用该名称的组件均调用一次回调，读取到最新状态；其他名称的不调用
   assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: { text: 'a' }, provider: 'x.ime' })), ['t.rv-a watch {"text":"a"}', 't.rv-b watch {"text":"a"}']);
   assert.deepEqual(logsOf(() => rv('t.rv-b', 'state')), ['t.rv-b state {"text":"a"}']);
   assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'clock', state: '12:00', provider: 'x.clock' })), ['t.rv-c watch "12:00"']);
-  // 提供方没了：状态是 null；没人用的名字的状态丢掉
+  // 提供方不存在：状态为 null；无人使用的名称的状态予以丢弃
   assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: null, provider: null })), ['t.rv-a watch null', 't.rv-b watch null']);
   assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'panels', state: {}, provider: 'x.vr' })), []);
-  // 卸载一个：还有组件在用，不退订；它的回调不叫
+  // 卸载一个组件：仍有组件使用时不退订；不再调用其回调
   at = posted.length;
   await apply([rvComp('rv-b', { use: 'keyboard' }), rvComp('rv-c', { use: 'clock' })]);
   assert.deepEqual(rvPosted(at), []);
@@ -355,7 +355,7 @@ test('远程服务(使用侧)：tell 不带 req、按发出的先后发给宿主
   send({ t: 'reply', req: calls[0]?.req ?? -1, value: { ok: true } });
   await tick();
   assert.deepEqual(lines(posted.slice(from)), ['t.rv-b failed 没有提供 keyboard 的组件', 't.rv-a result {"ok":true}']);
-  // 宿主回的错误没有文字：照样按失败交给调用方
+  // 宿主返回的错误不含文字：仍按失败返回给调用方
   at = posted.length;
   rv('t.rv-a', 'call', { method: 'insert', args: [] });
   const blank = rvPosted(at).flatMap(m => (m.t === 'rvCall' ? [m.req ?? -1] : []))[0] ?? -1;
@@ -365,7 +365,7 @@ test('远程服务(使用侧)：tell 不带 req、按发出的先后发给宿主
   assert.deepEqual(lines(posted.slice(at)), ['t.rv-a failed 请求失败']);
 });
 
-test('远程服务(使用侧)：宿主发来的生效提供方记在把手上，叫状态回调时读到的已经是新的；状态没变、提供方换了也叫；不是字符串的当没有', async () => {
+test('远程服务(使用侧)：宿主发来的生效提供方记录在把手上，调用状态回调时已更新；状态未变但提供方变化时同样调用；非字符串值视为无', async () => {
   await start([rvComp('rv-a', { use: 'keyboard', who: true })]);
   // 宿主还没发来时为 null
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider null']);
@@ -373,7 +373,7 @@ test('远程服务(使用侧)：宿主发来的生效提供方记在把手上，
   assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: { text: 'a' }, provider: 'x.ime' })), ['t.rv-a watch {"text":"a"} by x.ime']);
   assert.deepEqual(logsOf(() => send({ t: 'rvState', name: 'keyboard', state: { text: 'a' }, provider: 'y.ime' })), ['t.rv-a watch {"text":"a"} by y.ime']);
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider y.ime']);
-  // 别的名字的不动它
+  // 其他名称的状态不影响它
   send({ t: 'rvState', name: 'clock', state: 1, provider: 'x.clock' });
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider y.ime']);
   // 没有提供方了、发来的不是字符串：null
@@ -386,7 +386,7 @@ test('远程服务(使用侧)：宿主发来的生效提供方记在把手上，
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider null']);
 });
 
-test('远程服务(使用侧)：取把手时给的 waitMs 带在这个把手的等结果的调用里，没给的不带；再取一次时后给的生效，没给或给的不是数时沿用；use 和 every 的把手各记各的', async () => {
+test('远程服务(使用侧)：获取把手时给出的 waitMs 附带在该把手等待结果的调用中，未给出的不附带；再次获取时以后给出的为准，未给出或非数值时沿用；use 与 every 的把手分别记录', async () => {
   await start([rvComp('rv-a', { use: 'keyboard', every: 'clock', wait: 45_000 }), rvComp('rv-b', { use: 'keyboard', every: 'clock' })]);
   // run 期间发出的调用：发它的组件、指定的提供方、等不等结果、带的 wait(没带为 none)
   const callsOf = (run: () => void): unknown[][] => {
@@ -400,7 +400,7 @@ test('远程服务(使用侧)：取把手时给的 waitMs 带在这个把手的�
     rv(who, 'callTo', { to: 'x.one', method: 'send', args: [] });
     rv(who, 'tellTo', { to: 'x.one', method: 'send', args: [] });
   };
-  // 给了的：等结果的带上，不等结果的不带
+  // 已给出时：等待结果的调用包含该值，不等待结果的不包含
   assert.deepEqual(callsOf(() => each('t.rv-a')), [
     ['t.rv-a', '', 'call', 45_000], ['t.rv-a', '', 'tell', 'none'], ['t.rv-a', 'x.one', 'call', 45_000], ['t.rv-a', 'x.one', 'tell', 'none'],
   ]);
@@ -408,7 +408,7 @@ test('远程服务(使用侧)：取把手时给的 waitMs 带在这个把手的�
   assert.deepEqual(callsOf(() => each('t.rv-b')), [
     ['t.rv-b', '', 'call', 'none'], ['t.rv-b', '', 'tell', 'none'], ['t.rv-b', 'x.one', 'call', 'none'], ['t.rv-b', 'x.one', 'tell', 'none'],
   ]);
-  // 再取一次 use 的把手并给 30 秒：先前取的那个把手发的调用也按它；every 的把手不变
+  // 再次获取 use 的把手并指定 30 秒：先前获取的把手发出的调用同样采用该值；every 的把手不变
   rv('t.rv-a', 'wait', { options: { waitMs: 30_000 } });
   assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), [30_000, 'none', 45_000, 'none']);
   // 再取时没给、给的不是数：沿用
@@ -416,7 +416,7 @@ test('远程服务(使用侧)：取把手时给的 waitMs 带在这个把手的�
   rv('t.rv-a', 'wait', { options: {} });
   rv('t.rv-a', 'wait', { options: { waitMs: '5' } });
   assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), [30_000, 'none', 45_000, 'none']);
-  // every 的把手再取一次：只换它的；头一次取时没给的组件，再取时给了也生效
+  // 再次获取 every 的把手：仅更新该把手；首次获取时未指定的组件，再次获取时指定也生效
   rv('t.rv-a', 'wait', { every: true, options: { waitMs: 20_000 } });
   rv('t.rv-b', 'wait', { options: { waitMs: 60_000 } });
   assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), [30_000, 'none', 20_000, 'none']);
@@ -426,7 +426,7 @@ test('远程服务(使用侧)：取把手时给的 waitMs 带在这个把手的�
   assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), ['none', 'none', 'none', 'none']);
 });
 
-test('远程服务(全部提供方)：本进程第一个用的组件订阅一次，最后一个不用了才退订；名单到了叫每个组件的回调；调用带上指定的组件', async () => {
+test('远程服务(全部提供方)：本进程首个使用的组件订阅一次，最后一个停止使用后才退订；名单到达时调用每个组件的回调；调用附带指定的组件', async () => {
   await apply([]);
   let at = posted.length;
   await apply([rvComp('rv-a', { every: 'clock' }), rvComp('rv-b', { every: 'clock' })]);
@@ -437,7 +437,7 @@ test('远程服务(全部提供方)：本进程第一个用的组件订阅一次
   const text = JSON.stringify(list);
   assert.deepEqual(logsOf(() => send({ t: 'rvList', name: 'clock', list })), [`t.rv-a every ${text}`, `t.rv-b every ${text}`]);
   assert.deepEqual(logsOf(() => rv('t.rv-b', 'list')), [`t.rv-b list ${text}`]);
-  // 没人用的名字的名单丢掉
+  // 无人使用的名称的名单予以丢弃
   assert.deepEqual(logsOf(() => send({ t: 'rvList', name: 'keyboard', list })), []);
   at = posted.length;
   rv('t.rv-a', 'tellTo', { to: 'x.one', method: 'send', args: ['hi'] });
@@ -459,7 +459,7 @@ test('远程服务(全部提供方)：本进程第一个用的组件订阅一次
   assert.deepEqual(rvPosted(at), [{ t: 'rvEvery', name: 'clock', on: false }]);
 });
 
-test('远程服务(提供侧)：登记、发布、撤掉都带上组件 id；宿主转来的调用交给实现，第一个参数是调用者；结果和错误回给宿主', async t => {
+test('远程服务(提供侧)：登记、发布、撤销均附带组件 id；宿主转发的调用交由实现处理，第一个参数为调用者；结果和错误返回宿主', async t => {
   await apply([]);
   let at = posted.length;
   await apply([rvComp('rv-a', { serve: 'keyboard' }), rvComp('rv-b', { serve: 'keyboard' })]);
@@ -487,7 +487,7 @@ test('远程服务(提供侧)：登记、发布、撤掉都带上组件 id；宿
     send(invoke('t.rv-a', 'fn', [], 10));
     send(invoke('t.rv-a', 'blank', [], 11));
   });
-  // 实现在消息到的时候就调，按到达的先后
+  // 消息到达时即调用实现，按到达顺序
   assert.deepEqual(logs, [
     't.rv-a echo {"component":"x.user","where":"process"} ["hi",{"n":1}]',
     't.rv-b echo {"component":"x.user","where":"process"} []',
@@ -497,8 +497,8 @@ test('远程服务(提供侧)：登记、发布、撤掉都带上组件 id；宿
   assert.deepEqual(results.map(m => (m.error === undefined ? [m.req, m.value] : [m.req, 'error', m.error])), [
     [1, ['hi', { n: 1 }]], [2, []], [3, 'late x'],
     [4, 'error', 'bad call'], [5, 'error', 'bad later'],
-    [6, 'error', 'keyboard 没有 missing 这个方法'], [7, 'error', 'keyboard 没有 toString 这个方法'],
-    [8, 'error', '这个组件没有提供 keyboard'],
+    [6, 'error', 'keyboard 不存在方法 missing'], [7, 'error', 'keyboard 不存在方法 toString'],
+    [8, 'error', '该组件未提供 keyboard'],
     [9, 10n],
     [10, 'error', results[9]?.error],
     [11, 'error', '出错'],
@@ -516,10 +516,10 @@ test('远程服务(提供侧)：登记、发布、撤掉都带上组件 id；宿
   await tick();
   assert.deepEqual(rvPosted(at), []);
   assert.deepEqual(errors(at), ['t.rv-a keyboard.boom: bad call']);
-  // 另一个组件的同名服务各记各的
+  // 另一组件的同名服务分别记录
   at = posted.length;
   send(invoke('t.rv-b', 'missing', []));
-  assert.deepEqual(errors(at), ['t.rv-b keyboard.missing: keyboard 没有 missing 这个方法']);
+  assert.deepEqual(errors(at), ['t.rv-b keyboard.missing: keyboard 不存在方法 missing']);
   // 差 1 毫秒到 10 秒：不记；到了：再记一行
   at = posted.length;
   t.mock.timers.tick(9_999);
@@ -529,44 +529,44 @@ test('远程服务(提供侧)：登记、发布、撤掉都带上组件 id；宿
   send(invoke('t.rv-a', 'missing', []));
   send(invoke('t.rv-a', 'refuse', []));
   await tick();
-  assert.deepEqual(errors(at), ['t.rv-a keyboard.missing: keyboard 没有 missing 这个方法']);
+  assert.deepEqual(errors(at), ['t.rv-a keyboard.missing: keyboard 不存在方法 missing']);
 });
 
-test('远程服务(提供侧)：撤掉后发布不出去、调用按失败回；再登记一次后前一次的把手不起作用；组件卸载时自动撤掉', async () => {
+test('远程服务(提供侧)：撤销后无法发布、调用按失败返回；重新登记后先前的把手失效；组件卸载时自动撤销', async () => {
   await start([rvComp('rv-a', { serve: 'keyboard' }), rvComp('rv-b', { serve: 'clock' })]);
   const caller = { component: 'a.kb', where: 'panel' as const };
-  // 再登记一次：调用到新的实现；前一次的把手发布、撤掉都不起作用
+  // 重新登记：调用交由新的实现；先前把手的发布、撤销均不起作用
   let at = posted.length;
   rv('t.rv-a', 'again');
   rv('t.rv-a', 'old');
   assert.deepEqual(rvPosted(at), [{ t: 'rvServe', component: 't.rv-a', name: 'keyboard' }]);
   assert.deepEqual(logsOf(() => send({ t: 'rvInvoke', name: 'keyboard', component: 't.rv-a', method: 'echo', args: [1], caller })), ['t.rv-a 2:echo {"component":"a.kb","where":"panel"} [1]']);
-  // 撤掉：发 rvClose；之后发布不发消息，撤第二次不发；调用按失败回
+  // 撤销：发送 rvClose；之后发布不发送消息，再次撤销不发送；调用按失败返回
   at = posted.length;
   rv('t.rv-a', 'close');
   rv('t.rv-a', 'publish', { state: 1 });
   rv('t.rv-a', 'close');
   send({ t: 'rvInvoke', req: 5, name: 'keyboard', component: 't.rv-a', method: 'echo', args: [], caller });
   await tick();
-  assert.deepEqual(rvPosted(at), [{ t: 'rvClose', component: 't.rv-a', name: 'keyboard' }, { t: 'rvResult', req: 5, error: '这个组件没有提供 keyboard' }]);
-  // 卸载：还登记着的自动撤掉，已经撤掉的不发
+  assert.deepEqual(rvPosted(at), [{ t: 'rvClose', component: 't.rv-a', name: 'keyboard' }, { t: 'rvResult', req: 5, error: '该组件未提供 keyboard' }]);
+  // 卸载：仍登记的服务自动撤销，已撤销的不再发送
   at = posted.length;
   await apply([]);
   assert.deepEqual(rvPosted(at), [{ t: 'rvClose', component: 't.rv-b', name: 'clock' }]);
 });
 
-test('远程服务(提供侧)：宿主说的生效没有记在把手上，变了叫回调，没变不叫；同一个进程里两个组件各记各的；再登记、撤掉、卸载之后前一个把手读到 false、回调不叫', async () => {
+test('远程服务(提供侧)：宿主告知的生效状态记录在把手上，变化时调用回调，未变化时不调用；同一进程中两个组件分别记录；重新登记、撤销、卸载后先前的把手读取为 false、不调用回调', async () => {
   await start([rvComp('rv-a', { serve: 'keyboard' }), rvComp('rv-b', { serve: 'keyboard' }), rvComp('rv-c', { serve: 'clock' })]);
   const active = (component: string, on: boolean, name = 'keyboard'): ToProcess => ({ t: 'rvActive', name, component, on });
   const ask = (...who: string[]): string[] => logsOf(() => { for (const id of who) rv(id, 'active'); });
   // 宿主还没说：都读到 false
   assert.deepEqual(ask('t.rv-a', 't.rv-b', 't.rv-c'), ['t.rv-a is false', 't.rv-b is false', 't.rv-c is false']);
-  // 说等着：和把手上的一样，不叫回调
+  // 告知待命：与把手上的值相同，不调用回调
   assert.deepEqual(logsOf(() => send(active('t.rv-b', false))), []);
-  // 说生效：只叫那个组件的回调，只有它读到 true
+  // 告知生效：仅调用该组件的回调，仅该组件读取为 true
   assert.deepEqual(logsOf(() => send(active('t.rv-a', true))), ['t.rv-a active true']);
   assert.deepEqual(ask('t.rv-a', 't.rv-b', 't.rv-c'), ['t.rv-a is true', 't.rv-b is false', 't.rv-c is false']);
-  // 同样的再说一遍、这个组件没登记的名字、不认识的组件：都不叫
+  // 重复相同通知、该组件未登记的名称、未知组件：均不调用回调
   assert.deepEqual(logsOf(() => {
     send(active('t.rv-a', true));
     send(active('t.rv-a', false, 'clock'));
@@ -575,13 +575,13 @@ test('远程服务(提供侧)：宿主说的生效没有记在把手上，变了
   assert.deepEqual(ask('t.rv-a'), ['t.rv-a is true']);
   // 别的名字的登记各记各的
   assert.deepEqual(logsOf(() => send(active('t.rv-c', true, 'clock'))), ['t.rv-c active true']);
-  // 换过来：两个组件各叫各的
+  // 生效方互换：两个组件分别调用各自的回调
   assert.deepEqual(logsOf(() => {
     send(active('t.rv-a', false));
     send(active('t.rv-b', true));
   }), ['t.rv-a active false', 't.rv-b active true']);
   assert.deepEqual(ask('t.rv-a', 't.rv-b'), ['t.rv-a is false', 't.rv-b is true']);
-  // 取消了回调：不叫，把手上照样读到新的
+  // 取消回调后：不再调用，把手上仍可读取最新值
   rv('t.rv-a', 'unwatch');
   assert.deepEqual(logsOf(() => send(active('t.rv-a', true))), []);
   assert.deepEqual(ask('t.rv-a'), ['t.rv-a is true']);
@@ -593,7 +593,7 @@ test('远程服务(提供侧)：宿主说的生效没有记在把手上，变了
   }), ['t.rv-b is false', 't.rv-b old false']);
   assert.deepEqual(logsOf(() => send(active('t.rv-b', true))), ['t.rv-b 2:active true']);
   assert.deepEqual(logsOf(() => rv('t.rv-b', 'oldActive')), ['t.rv-b old false']);
-  // 撤掉：读到 false，宿主之后再说也不叫
+  // 撤销后：读取为 false，宿主之后的通知也不调用回调
   rv('t.rv-b', 'close');
   assert.deepEqual(logsOf(() => {
     send(active('t.rv-b', false));
@@ -610,18 +610,18 @@ test('远程服务(提供侧)：宿主说的生效没有记在把手上，变了
   assert.deepEqual(rvPosted(from), [{ t: 'rvClose', component: 't.rv-a', name: 'keyboard' }, { t: 'rvClose', component: 't.rv-c', name: 'clock' }]);
 });
 
-test('应用信息：组件读到最新的一份，变了叫回调；卸载的组件不叫', async () => {
+test('应用信息：组件读取最新版本，变化时调用回调；已卸载的组件不调用', async () => {
   const first = await start([appComp('app-a'), appComp('app-b')]);
   assert.deepEqual(first.logs, ['t.app-a info ja 1.2.3', 't.app-b info ja 1.2.3']);
   const next: AppInfo = { ...BOOT_INFO, locale: 'en', version: '1.2.4' };
   assert.deepEqual(logsOf(() => send({ t: 'info', info: next })), ['t.app-a watch en true', 't.app-b watch en true']);
   const r = await apply([appComp('app-b', { n: 1 })]);
-  // 重载的组件读到的是最新的；卸载的那个的回调不叫，重载的只叫一次
+  // 重载的组件读取最新信息；已卸载组件的回调不调用，重载的组件仅调用一次
   assert.deepEqual(r.logs, ['t.app-b info en 1.2.4']);
   assert.deepEqual(logsOf(() => send({ t: 'info', info: { ...next, locale: 'ko' } })), ['t.app-b watch ko true']);
 });
 
-test('开关组件、剪贴板：发给宿主的消息，开关组件的带上发它的组件 id；带 req 的等宿主回', async () => {
+test('开关组件、剪贴板：发送给宿主的消息中，开关组件的消息附带发起组件的 id；带 req 的等待宿主答复', async () => {
   await start([appComp('app-a')]);
   let at = posted.length;
   for (const op of ['setOn', 'clipWrite']) app('t.app-a', op);
@@ -640,7 +640,7 @@ test('开关组件、剪贴板：发给宿主的消息，开关组件的带上�
 // ---- 面板目录和面板页面(ctx.panels) ----
 
 // 开面板页面的组件。加载时把面板目录写进日志，目录变了也写；设置的 open 是要开的 [面板 id, 显示方式(可不写)]，
-// frames 为 true 的登记帧回调；收到的大小、状态、放掉的帧、帧都写进日志。总线的 pn 频道点到自己的 id 时照做
+// frames 为 true 时登记帧回调；收到的大小、状态、丢弃的帧和帧均写入日志。总线的 pn 频道指定本组件 id 时执行相应操作
 const PN_PLUGIN = `export default {
   name: 'pn-probe',
   apply(ctx) {
@@ -678,7 +678,7 @@ const pnPosted = (from: number): FromProcess[] => posted.slice(from).filter(m =>
 const pn = (who: string, op: string, arg?: unknown): void => send({ t: 'bus', channel: 'pn', data: { who, op, arg } });
 const pnFrame = (component: string, id: string, seq: number, handle: string): ToProcess => ({ t: 'pnFrame', component, id, seq, handle, width: 960, height: 400 });
 
-// 全部卸载后按 list 加载，回加载期间发出的面板页面消息和日志
+// 全部卸载后按 list 加载，返回加载期间发出的面板页面消息和日志
 async function pnStart(list: HostComponent[]): Promise<{ sent: FromProcess[]; logs: string[] }> {
   await apply([]);
   const from = posted.length;
@@ -686,7 +686,7 @@ async function pnStart(list: HostComponent[]): Promise<{ sent: FromProcess[]; lo
   return { sent: pnPosted(from), logs: r.logs };
 }
 
-test('面板目录：组件读到进程启动时带来的目录；目录变了叫回调，读到的也换成新的；卸载的组件不叫', async () => {
+test('面板目录：组件读取进程启动时附带的目录；目录变化时调用回调并更新读取值；已卸载的组件不调用', async () => {
   const r = await pnStart([pnComp('a', []), pnComp('b', [])]);
   assert.deepEqual(r.logs, ['t.pn-a panels a.clock', 't.pn-b panels a.clock']);
   assert.deepEqual(r.sent, []);
@@ -698,7 +698,7 @@ test('面板目录：组件读到进程启动时带来的目录；目录变了�
   assert.deepEqual((await apply([pnComp('b', []), pnComp('a', [])])).logs, ['t.pn-a panels a.clock']);
 });
 
-test('面板页面：开页面发 pnOpen(带上组件 id，显示方式默认离屏)；宿主发来的大小和状态按组件和面板送到，记在把手上并叫回调', async () => {
+test('面板页面：打开页面时发送 pnOpen(附带组件 id，显示方式默认离屏)；宿主发来的大小和状态按组件和面板投递，记录在把手上并调用回调', async () => {
   const r = await pnStart([pnComp('a', [['a.clock'], ['a.notes', 'window']])]);
   assert.deepEqual(r.sent, [
     { t: 'pnOpen', component: 't.pn-a', id: 'a.clock', mode: 'frames' },
@@ -709,7 +709,7 @@ test('面板页面：开页面发 pnOpen(带上组件 id，显示方式默认离
     send({ t: 'pnSize', component: 't.pn-a', id: 'a.clock', width: 960, height: 400 });
     send({ t: 'pnState', component: 't.pn-a', id: 'a.clock', state: 'ready' });
     send({ t: 'pnState', component: 't.pn-a', id: 'a.notes', state: 'failed', detail: 'no such panel' });
-    // 不认识的面板、别的组件的、没写组件的：不送
+    // 未知面板、其他组件的、未指定组件的：不投递
     send({ t: 'pnSize', component: 't.pn-a', id: 'a.none', width: 1, height: 1 });
     send({ t: 'pnState', component: 't.pn-a', id: 'a.none', state: 'ready' });
     send({ t: 'pnSize', component: 't.pn-b', id: 'a.clock', width: 2, height: 2 });
@@ -721,7 +721,7 @@ test('面板页面：开页面发 pnOpen(带上组件 id，显示方式默认离
   ]);
 });
 
-test('面板页面：收到的帧交给帧回调，句柄留给组件自己关；宿主放掉的帧叫 onDrop；把手上的操作发成对应的消息(都带上组件 id)', async t => {
+test('面板页面：收到的帧交由帧回调处理，句柄由组件自行关闭；宿主丢弃的帧调用 onDrop；把手上的操作发送为对应的消息(均附带组件 id)', async t => {
   const closes = recordCloses(t);
   await pnStart([pnComp('a', [['a.clock']])]);
   let at = posted.length;
@@ -745,7 +745,7 @@ test('面板页面：收到的帧交给帧回调，句柄留给组件自己关�
   ]);
 });
 
-test('面板页面：没登记帧回调的页面、关掉之后才到的帧、不认识的面板或组件的帧，关掉句柄之后回 pnRelease(带上帧写着的组件)', async t => {
+test('面板页面：未登记帧回调的页面、关闭后到达的帧、未知面板或组件的帧，关闭句柄后返回 pnRelease(附带帧所标明的组件)', async t => {
   const closes = recordCloses(t);
   await pnStart([pnComp('a', [['a.clock']], false), pnComp('b', [['a.notes']])]);
   let at = posted.length;
@@ -779,7 +779,7 @@ test('面板页面：没登记帧回调的页面、关掉之后才到的帧、�
   assert.deepEqual(closes, [{ handle: 55n, at }, { handle: 56n, at: at + 1 }, { handle: 57n, at: at + 2 }]);
 });
 
-test('面板页面：句柄要等一会儿才关掉时(库还在加载)，关掉之后才回 pnRelease', async t => {
+test('面板页面：句柄需延迟关闭时(库仍在加载)，关闭后才返回 pnRelease', async t => {
   recordCloses(t);
   // 每次关句柄都等测试放行
   const waiting: { handle: bigint; done: () => void }[] = [];
@@ -791,7 +791,7 @@ test('面板页面：句柄要等一会儿才关掉时(库还在加载)，关掉
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(waiting.map(w => w.handle), [71n, 72n]);
   assert.deepEqual(pnPosted(at), []);
-  // 后一个句柄关掉了：只回它的那一帧
+  // 后一个句柄已关闭：仅返回其对应的帧
   waiting[1]?.done();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(pnPosted(at), [{ t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 2 }]);
@@ -800,7 +800,7 @@ test('面板页面：句柄要等一会儿才关掉时(库还在加载)，关掉
   assert.deepEqual(pnPosted(at).slice(1), [{ t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 1 }]);
 });
 
-test('面板页面：关句柄出错时照样回 pnRelease，同一个错误只记一次日志', async t => {
+test('面板页面：关闭句柄出错时仍返回 pnRelease，同一错误仅记录一次日志', async t => {
   recordCloses(t);
   let sync = true;
   handles.close = () => {
@@ -820,13 +820,13 @@ test('面板页面：关句柄出错时照样回 pnRelease，同一个错误只�
   assert.deepEqual(posted.slice(at).filter(m => m.t === 'log'), [{ t: 'log', id: '', text: 'panel frame: no kernel32', level: 'error' }]);
 });
 
-test('面板页面：组件卸载时放开它开的页面(pnClose 带 linger，页面留在宿主那里)；自己关过的不发', async () => {
+test('面板页面：组件卸载时释放其打开的页面(pnClose 附带 linger，页面由宿主保留)；已自行关闭的不再发送', async () => {
   await pnStart([pnComp('a', [['a.clock'], ['a.notes']]), pnComp('b', [['a.todo']])]);
   pn('t.pn-a', 'close');
   const at = posted.length;
   await apply([]);
   assert.deepEqual(pnPosted(at), [{ t: 'pnClose', component: 't.pn-b', id: 'a.todo', linger: true }]);
-  // 卸载时还开着的：按打开的相反次序放开
+  // 卸载时仍打开的页面：按打开的相反顺序释放
   await pnStart([pnComp('a', [['a.clock'], ['a.notes']])]);
   const from = posted.length;
   await apply([]);
@@ -845,24 +845,24 @@ test('面板页面：帧回调出错记在开页面的组件名下，不影响�
   assert.deepEqual(posted.slice(at), [{ t: 'log', id: 't.pn-a', text: 'panel frame: bad frame', level: 'error' }]);
 });
 
-test('面板页面：同进程的两个组件开同一块面板各记各的——宿主的消息按组件送到，被拒的那个关掉自己的把手不动另一个的页面', async t => {
+test('面板页面：同一进程的两个组件打开同一面板时分别记录——宿主消息按组件投递，被拒绝的组件关闭自身的把手，不影响另一组件的页面', async t => {
   recordCloses(t);
   const r = await pnStart([pnComp('a', [['a.clock']]), pnComp('b', [['a.clock', 'window']])]);
   assert.deepEqual(r.sent, [
     { t: 'pnOpen', component: 't.pn-a', id: 'a.clock', mode: 'frames' },
     { t: 'pnOpen', component: 't.pn-b', id: 'a.clock', mode: 'window' },
   ]);
-  // 后开的被拒：只有它得到 failed；帧照样交给先开的那个
+  // 后打开的被拒绝：仅其收到 failed；帧仍交给先打开的组件
   assert.deepEqual(logsOf(() => {
     send({ t: 'pnState', component: 't.pn-b', id: 'a.clock', state: 'failed', detail: 'not the active display' });
     send(pnFrame('t.pn-a', 'a.clock', 1, '11'));
   }), ['t.pn-b state a.clock failed not the active display feed failed', 't.pn-a frame a.clock #1 bigint 11 960x400']);
   assert.deepEqual(logsOf(() => pn('t.pn-a', 'id')), ['t.pn-a feed a.clock 0x0 loading']);
-  // 被拒的那个关掉自己的把手：发的 pnClose 写着它自己(宿主按收帧方核对，不会关掉另一个组件的页面)
+  // 被拒绝的组件关闭自身的把手：发送的 pnClose 标明其自身(宿主按收帧方核对，不会关闭另一组件的页面)
   let at = posted.length;
   pn('t.pn-b', 'close');
   assert.deepEqual(pnPosted(at), [{ t: 'pnClose', component: 't.pn-b', id: 'a.clock', linger: false }]);
-  // 先开的那个把手照常能用
+  // 先打开的把手仍可正常使用
   at = posted.length;
   pn('t.pn-a', 'release', 1);
   pn('t.pn-a', 'paint', false);
@@ -870,7 +870,7 @@ test('面板页面：同进程的两个组件开同一块面板各记各的—�
     { t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 1 },
     { t: 'pnPaint', component: 't.pn-a', id: 'a.clock', on: false },
   ]);
-  // 后开的那个组件卸载：不放开先开的那一页
+  // 后打开的组件卸载：不释放先打开的页面
   at = posted.length;
   await apply([pnComp('a', [['a.clock']])]);
   assert.deepEqual(pnPosted(at), []);
@@ -878,13 +878,13 @@ test('面板页面：同进程的两个组件开同一块面板各记各的—�
   assert.deepEqual(pnPosted(at), [{ t: 'pnClose', component: 't.pn-a', id: 'a.clock', linger: false }]);
 });
 
-test('面板页面：自己关掉的页面不留在组件占用的东西里(反复开关不越积越多)', () => {
+test('面板页面：自行关闭的页面不保留在组件占用的资源中(反复开关不会累积)', () => {
   const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'component-host', 'main.ts'), 'utf8');
   assert.match(source, /const held = owner\.hold\(\(\) => close\(true\)\);/);
   assert.match(source, /close: \(\) => \{\n\s+close\(false\);\n\s+held\.forget\(\);\n\s+\},/);
 });
 
-// 等服务的组件：inject 里写了两个服务，都有了才起来；提供服务的组件：提供设置里 name 这个名字的服务
+// 等待服务的组件：inject 中声明两个服务，均可用后才启动；提供服务的组件：提供设置中 name 指定的服务
 const WAIT_PLUGIN = `export default {
   name: 'waits',
   inject: ['clock-svc', 'other-svc'],
@@ -905,15 +905,15 @@ const waitComp: HostComponent = { id: 't.wait', file: path.join(dir, 'wait.mjs')
 const provideComp = (name: string): HostComponent => ({ id: `t.${name}`, file: path.join(dir, 'provide.mjs'), mtime: 1, config: { name }, exposed: {} });
 const WAIT_MS = 5000;   // 组件加载之后过这么久还在等服务才记日志(毫秒)
 
-// 让排着的 promise 接力做完：最多等 turns 轮事件循环，done() 为真就停
+// 等待排队的 promise 依次完成：最多等待 turns 轮事件循环，done() 为真时停止
 async function turnsUntil(done: () => boolean, turns = 50): Promise<void> {
   for (let i = 0; i < turns && !done(); i++) await new Promise(resolve => setImmediate(resolve));
 }
 
-test('等服务的组件：不挡住后面的组件；5 秒后每个还等着的服务记一行日志；服务都有了它自己起来', async t => {
+test('等服务的组件：不阻塞后续组件；5 秒后为每个仍在等待的服务记录一行日志；服务均可用后自动启动', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = await start([waitComp, comp('a')]);
-  // 等着的那个没有起来，排在它后面的照常加载
+  // 等待中的组件未启动，排在其后的组件正常加载
   assert.deepEqual([r.loaded, r.logs], [['t.wait', 't.a'], ['t.a load 1']]);
   let at = posted.length;
   t.mock.timers.tick(WAIT_MS - 1);
@@ -927,7 +927,7 @@ test('等服务的组件：不挡住后面的组件；5 秒后每个还等着的
   at = posted.length;
   t.mock.timers.tick(WAIT_MS * 3);
   assert.deepEqual(posted.slice(at), []);
-  // 一个服务有了还不够；两个都有了它自己起来，不用重新加载
+  // 仅一个服务可用时不启动；两个服务均可用后自动启动，无需重新加载
   const one = await apply([waitComp, comp('a'), provideComp('clock-svc')]);
   assert.deepEqual([one.loaded, one.logs], [['t.clock-svc'], ['t.clock-svc provided clock-svc']]);
   at = posted.length;
@@ -947,7 +947,7 @@ test('等服务的组件：5 秒内服务有了、或者组件卸载了，都不
   at = posted.length;
   t.mock.timers.tick(WAIT_MS);
   assert.deepEqual(posted.slice(at), []);
-  // 等着的时候卸载
+  // 等待期间卸载
   await start([waitComp]);
   await apply([]);
   at = posted.length;
@@ -958,7 +958,7 @@ test('等服务的组件：5 秒内服务有了、或者组件卸载了，都不
 // ---- 画布页面(ctx.canvas) ----
 
 // 开画布页面的组件：设置的 open 是要开的 [入口, 宽高倍数帧率]，frames 为 true 的登记帧回调；
-// 收到的大小、状态、放掉的帧、帧都写进日志。总线的 cv 频道点到自己的 id 时照做
+// 收到的大小、状态、丢弃的帧和帧均写入日志。总线的 cv 频道指定本组件 id 时执行相应操作
 const CV_PLUGIN = `export default {
   name: 'cv-probe',
   apply(ctx) {
@@ -991,7 +991,7 @@ const cvComp = (name: string, open: [string, object][], frames = true): HostComp
 // 经总线让一个组件对它开的画布页面做一件事
 const cv = (who: string, op: string, arg?: unknown): void => send({ t: 'bus', channel: 'cv', data: { who, op, arg } });
 
-test('画布页面：开页面发 pnCanvas(带上组件 id、入口和宽高、倍数、帧率)，把手的 id 是「组件 id/入口」；宿主发来的大小、状态、帧、放掉的帧按组件和页面 id 送到', async t => {
+test('画布页面：打开页面时发送 pnCanvas(附带组件 id、入口、宽高、倍数、帧率)，把手的 id 为「组件 id/入口」；宿主发来的大小、状态、帧、丢弃的帧按组件和页面 id 投递', async t => {
   const closes = recordCloses(t);
   const r = await pnStart([cvComp('a', [['canvas.js', SHEET_SHAPE], ['sheets/big.js', { width: 800, height: 600, scale: 1, fps: 60 }]]), cvComp('b', [['canvas.js', SHEET_SHAPE]])]);
   assert.deepEqual(r.sent, [
@@ -1034,7 +1034,7 @@ test('画布页面：把手上的操作发成对应的消息，resize 发 pnResi
     { t: 'pnFps', component: 't.cv-a', id: 't.cv-a/canvas.js', fps: 10 },
     { t: 'pnRelease', component: 't.cv-a', id: 't.cv-a/canvas.js', seq: 4 },
   ]);
-  // 没登记帧回调：进程关掉句柄并还回去
+  // 未登记帧回调：进程关闭句柄并归还帧
   at = posted.length;
   send(pnFrame('t.cv-a', 't.cv-a/canvas.js', 1, '1234'));
   assert.deepEqual(closes, [{ handle: 1234n, at }]);
@@ -1048,7 +1048,7 @@ test('画布页面：把手上的操作发成对应的消息，resize 发 pnResi
   cv('t.cv-a', 'paint', true);
   assert.deepEqual(pnPosted(at), [{ t: 'pnClose', component: 't.cv-a', id: 't.cv-a/canvas.js', linger: false }]);
   assert.deepEqual(logsOf(() => send({ t: 'pnState', component: 't.cv-a', id: 't.cv-a/canvas.js', state: 'gone' })), []);
-  // 卸载：自己关过的不发，还开着的按打开的相反次序放开(页面留在宿主那里)
+  // 卸载：已自行关闭的不发送，仍打开的按打开的相反顺序释放(页面由宿主保留)
   at = posted.length;
   await apply([]);
   assert.deepEqual(pnPosted(at), [
