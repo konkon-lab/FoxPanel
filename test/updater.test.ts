@@ -1,4 +1,4 @@
-// 检查和安装更新(src/main/updater.ts)：electron 和 electron-updater 换成假模块，查状态怎么走、安装前通知主窗口放行退出。
+// 检查和安装更新(src/main/updater.ts)：electron 和 electron-updater 换成假模块，检查状态的变化过程，以及安装前通知主窗口允许退出。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,7 +63,7 @@ interface Rig {
   logs: string[];          // 运行日志的各行(「级别 文字」)
 }
 
-// 一个 Updater：打包没有、有没有 app-update.yml(内容是 feed)由参数定；每个测试用新的假 electron-updater
+// 一个 Updater：是否打包、是否存在 app-update.yml(内容为 feed)由参数决定；每个测试用新的假 electron-updater
 async function rig(t: TestContext, packaged = true, configured = true, feed = 'provider: generic\n'): Promise<Rig> {
   const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-updater-'));
   if (configured) fs.writeFileSync(path.join(resources, 'app-update.yml'), feed);
@@ -97,7 +97,7 @@ test('开发版和没有 app-update.yml 的版本只给状态，不检查', asyn
   assert.deepEqual([r.states, calls], [[{ state: 'unconfigured' }], []]);
 });
 
-test('检查：状态跟 electron-updater 的事件走；下载中和已下载时再检查不做任何事', async t => {
+test('检查：状态随 electron-updater 的事件变化；下载中和已下载时再检查不做任何事', async t => {
   const r = await rig(t);
   assert.equal(auto.logger, null);
   assert.equal(auto.autoInstallOnAppQuit, false);
@@ -147,7 +147,7 @@ test('下载失败：没发 error 事件的也给失败状态，记成 warn；�
   assert.deepEqual(calls, ['download', 'check']);
 });
 
-test('安装：下好了才装；程序退出之前先通知放行(关闭询问、关到托盘不拦这次退出)', async t => {
+test('安装：下载完成后才安装；程序退出前通知允许退出(关闭确认、最小化到托盘均不阻止本次退出)', async t => {
   const r = await rig(t);
   r.updater.install();
   await nextTurn();
@@ -159,7 +159,7 @@ test('安装：下好了才装；程序退出之前先通知放行(关闭询问�
   assert.deepEqual(calls, ['quitAndInstall', 'beforeQuit', 'app.quit']);
 });
 
-test('发布说明：有新版本时收成条目带在状态里，下载中、下好了一直带着；没有发布说明时状态里没有这一项', async t => {
+test('发布说明：有新版本时解析为条目并写入状态，下载中和下载完成后均保留；没有发布说明时状态里没有这一项', async t => {
   const r = await rig(t);
   r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
   const releaseNotes = '<h2>新增</h2>\n<ul>\n<li>一项 <code>改动</code></li>\n</ul>\n<p>安装包 SHA256：<code>35d78b7dc2d69daafee5c2dac611f2b689aef5c805d8d25c453694bf92f7a48e</code></p>';
@@ -171,7 +171,7 @@ test('发布说明：有新版本时收成条目带在状态里，下载中、�
   auto.emit('update-downloaded', { version: '1.2.0' });
   assert.deepEqual(r.updater.state, { state: 'downloaded', version: '1.2.0', notes });
 
-  // 没开后台下载：有新版本时带着，用户点了下载以后还带着
+  // 未启用后台下载：有新版本时状态包含发布说明，用户开始下载后仍保留
   const manual = await rig(t);
   manual.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0', releaseNotes });
@@ -190,7 +190,7 @@ test('发布说明：有新版本时收成条目带在状态里，下载中、�
   }
 });
 
-test('发布日期和发布页：有新版本时带在状态里，下载中、下好了一直带着；更新源不是 GitHub 时没有发布页', async t => {
+test('发布日期和发布页：有新版本时写入状态，下载中和下载完成后均保留；更新源不是 GitHub 时没有发布页', async t => {
   const r = await rig(t, true, true, 'owner: konkon-lab\nrepo: FoxPanel\nprovider: github\n');
   r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
   const more = { date: '2026-11-24', url: 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0' };

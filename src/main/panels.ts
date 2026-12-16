@@ -1,10 +1,10 @@
 // 面板页面和画布页面：核心按页面 id 持有页面。面板页面的 id 是面板 id(一块面板一页)，显示方组件所在的进程来开；
 // 画布页面是主进程组件自己开的离屏页面，id 是「组件 id/入口路径」(一个入口一页)，只有这个组件所在的进程能开。
-// 离屏方式下每一帧把 GPU 共享纹理的 NT 句柄复制进收帧的进程交给它，它用完放掉(pnRelease)后核心才放掉这一帧；
+// 离屏方式下每一帧把 GPU 共享纹理的 NT 句柄复制进收帧的进程交给它，收帧方使用完毕并释放(pnRelease)后，核心才释放该帧；
 // 窗口方式下页面是一个普通窗口(只有面板页面有)。
-// 收帧的进程退出或开它的组件停用时页面停画并保留一段时间，期间再来开的接回原页面。
+// 收帧的进程退出或开它的组件停用时页面停画并保留一段时间，保留期内再次打开时复用原页面。
 // 面板页面的宽高一开始是清单里的，页面可以自己改(resize)；画布页面的宽高由开它的组件给、由它改(pnResize)：
-// 窗口跟着改大小，收帧方得到新的纹理像素。
+// 窗口同步调整大小，收帧方获得新的纹理像素。
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
 import {
@@ -14,14 +14,14 @@ import { isInnerPath, PANEL_FPS_MAX, PANEL_SCALES, PANEL_SIDE_MAX, PANEL_SIDE_MI
 import { PAGE_IPC, type CanvasPlan, type Log, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
 import { errorText, isObject } from '../shared/util.ts';
 
-export const HELD_MAX = 4;             // 核心替一页最多压着几帧(超过时放掉最早的并通知收帧方，免得页面没有纹理可画)
-export const LINGER_MS = 120_000;      // 收帧方没了之后页面保留这么久(毫秒)
+export const HELD_MAX = 4;             // 核心为每页持有的帧数上限(超出时释放最早的帧并通知收帧方，以免页面无纹理可绘制)
+export const LINGER_MS = 120_000;      // 收帧方不存在后页面的保留时长(毫秒)
 export const PANEL_PAGES_MAX = 12;     // 同时存在的面板页面数上限
 export const CANVAS_PER_OWNER = 2;     // 一个组件同时存在的画布页面数上限(保留期里的也算)
 export const CANVAS_PAGES_MAX = 8;     // 全部组件的画布页面数上限
 const SIZE_SLACK = 4;                  // 系统把离屏窗口改到和登记的尺寸差多少像素以内不算被改
 const WARN_MS = 10_000;                // 同样内容的警告日志最少隔这么久写一行(毫秒)
-const FIT_TRIES = 2;                   // 一页的离屏窗口为了让画面对上登记的尺寸，最多改这么多次大小
+const FIT_TRIES = 2;                   // 为使画面与登记尺寸一致，每页离屏窗口调整大小的次数上限
 
 // 页面画出的一帧(GPU 共享纹理)里用到的部分
 export interface SharedFrame {
@@ -59,7 +59,7 @@ export interface PageEvents {
   loaded(): void;                                // 页面加载完了
   failed(detail: string): void;                  // 页面加载失败，或它的渲染进程退出了
   restarted(): void;                             // 页面开始加载新的文档(重新加载)
-  closed(): void;                                // 窗口没了(不是经 destroy 关的)
+  closed(): void;                                // 窗口已关闭(非经 destroy 关闭)
 }
 
 // 页面窗口里用到的部分
@@ -83,27 +83,27 @@ export interface PageWindow {
 
 // 组件进程里用到的部分
 export interface PanelHost {
-  readonly pid: number | undefined;   // 进程没在跑时 undefined
+  readonly pid: number | undefined;   // 进程未运行时为 undefined
   post(m: ToProcess): void;
   runs(id: string): boolean;          // 这个进程里有这个组件
 }
 
-// 面板目录的一项和它的页面要加载的东西
+// 面板目录中的一项及其页面需加载的内容
 export interface PanelSpec {
   info: PanelInfo;
   plan: PanelPlan;
 }
 
 export interface PanelPagesDeps {
-  display(): string | undefined;                                        // 当前生效的显示方：远程服务 panels 的提供者里组件顺序最前的开着的那个
-  canvas(component: string, entry: string): CanvasPlan | null;          // 一个组件自己的画布页面要加载的东西；开不了(组件没在用、包里没有这个入口)时 null
+  display(): string | undefined;                                        // 当前生效的显示方：远程服务 panels 的提供者中组件顺序最前且已启用的一个
+  canvas(component: string, entry: string): CanvasPlan | null;          // 组件自身画布页面需加载的内容；无法打开(组件未启用或包内无此入口)时为 null
   createWindow(spec: PanelWindowSpec, events: PageEvents): PageWindow;  // 建窗口(不加载地址)；建不了时抛出异常
   // 窗口建好(加载地址之前)或它的计划变了：登记这一页是哪块面板或哪个组件的画布页面、能用哪些组件 id 和远程服务；抛出异常时这一页不开
   adopt(page: number, plan: PanelPlan | CanvasPlan): void;
-  dropped(page: number): void;                                          // 这一页的窗口没了
+  dropped(page: number): void;                                          // 该页的窗口已关闭
   restarted(page: number): void;                                        // 这一页开始重新加载
   openProcess(pid: number): bigint | null;                              // 打开一个能往里复制句柄的进程句柄；打不开返回 null
-  duplicate(process: bigint, handle: bigint): bigint | null;            // 把本进程的句柄复制进那个进程，返回那边的句柄值；失败返回 null
+  duplicate(process: bigint, handle: bigint): bigint | null;            // 将本进程的句柄复制到目标进程，返回目标进程中的句柄值；失败返回 null
   closeHandle(handle: bigint): void;
   setTimer(fn: () => void, ms: number): () => void;                     // 过 ms 毫秒调 fn；返回取消函数
   listed(list: readonly PanelInfo[]): void;                             // 面板目录变了
@@ -127,7 +127,7 @@ interface CanvasRef {
 // 要建的一页
 interface PageSpec {
   id: string;                          // 页面 id：面板 id，或画布页面的 id(见 canvasId)
-  owner: string;                       // 日志的来源和页面出错时归到的组件 id(面板页面的是面板 id)
+  owner: string;                       // 日志来源及页面出错时所属的组件 id(面板页面为面板 id)
   canvas: CanvasRef | null;            // 画布页面；面板页面为 null
   name: Text;
   mode: PanelMode;
@@ -150,20 +150,20 @@ interface Page {
   shape: CanvasShape;
   size: PageSize;                      // 页面这一刻的宽高(CSS 像素)：声明的，或改成的
   plan: PanelPlan | CanvasPlan;
-  sig: string;                         // 计划(JSON)：变了就重载这一页
+  sig: string;                         // 计划(JSON)：发生变化时重新加载该页
   build: string;                       // 建窗口时定下的部分(见 buildOf)：面板页面的变了要重建窗口
   scale: number;                       // 纹理像素 / 页面像素
-  frames: Map<number, SharedFrame>;    // 交给收帧方、还没放掉的帧
+  frames: Map<number, SharedFrame>;    // 已交付收帧方且尚未释放的帧
   seq: number;
-  receiver: Receiver | null;           // 没有 = 在保留期里
+  receiver: Receiver | null;           // 为 null 表示处于保留期
   painting: boolean;                   // 在画(窗口方式下 = 窗口显示着)
   state: PanelPageState;
   detail: string;                      // 出错的原因
   cancelLinger: (() => void) | null;   // 保留期的计时
-  sizeWarned: boolean;                 // 被系统改大小的警告写过了
+  sizeWarned: boolean;                 // 是否已记录窗口被系统调整大小的警告
   trimW: number;                       // 离屏窗口比页面的宽高少设多少像素(见 fit)
   trimH: number;
-  fits: number;                        // 为了对上尺寸改过几次窗口大小
+  fits: number;                        // 为匹配尺寸已调整窗口大小的次数
   fitSeen: string;                     // 上一次比对过的帧的像素(宽x高)
 }
 
@@ -253,7 +253,7 @@ export class PanelPages {
   private specs = new Map<string, PanelSpec>();                                        // 面板目录
   private listSig = '[]';                                                              // 上次通知出去的面板目录(JSON)
   private readonly procs = new Map<PanelHost, { pid: number; handle: bigint }>();      // 收帧的进程 → 它的进程句柄(复制句柄用)
-  private readonly failures = new Map<string, { owner: string; detail: string }>();    // 页面 id → 出错的页面归到的组件 id 和原因
+  private readonly failures = new Map<string, { owner: string; detail: string }>();    // 页面 id → 出错页面所属的组件 id 及原因
   private readonly warned = new Map<string, number>();                                 // 警告的内容 → 上次写它的时间
 
   constructor(deps: PanelPagesDeps) {
@@ -265,8 +265,8 @@ export class PanelPages {
     return [...this.specs.values()].map(s => s.info);
   }
 
-  // 页面出错的组件：组件 id → 原因(组件页显示在这个组件上)。面板页面的归到面板 id，画布页面的归到开它的组件；
-  // 一个组件有几页出错时取先出错的那一页的原因
+  // 页面出错的组件：组件 id → 原因(组件页显示在这个组件上)。面板页面计入面板 id，画布页面计入打开它的组件；
+  // 同一组件有多个页面出错时，取最早出错页面的原因
   get errors(): ReadonlyMap<string, string> {
     const errors = new Map<string, string>();
     for (const { owner, detail } of this.failures.values()) if (!errors.has(owner)) errors.set(owner, detail);
@@ -282,7 +282,7 @@ export class PanelPages {
     return null;
   }
 
-  // 面板页面改自己的宽高(见 pageSize)：改得了的窗口跟着改大小、告诉收帧方。返回这一页现在的宽高；
+  // 面板页面改自己的宽高(见 pageSize)：可调整时同步调整窗口大小并通知收帧方。返回该页当前的宽高；
   // page(webContents 的 id)不是面板页面时为 null
   resize(page: number, width: unknown, height: unknown): PageSize | null {
     const found = [...this.pages.values()].find(p => p.win.id === page);
@@ -307,7 +307,7 @@ export class PanelPages {
     this.deps.log(text, 'warn', source);
   }
 
-  // 组件进程发来的消息。pnOpen、pnCanvas 以外的只认这一页当前的收帧方(那个进程里的那个组件)发的
+  // 组件进程发来的消息。pnOpen、pnCanvas 以外的消息仅接受该页当前收帧方(对应进程中的对应组件)发送的
   message(m: PanelRequest, host: PanelHost): void {
     if (m.t === 'pnCanvas') return this.openCanvas(host, m);
     if (typeof m.id !== 'string') return;
@@ -342,7 +342,7 @@ export class PanelPages {
   }
 
   // 开一块面板的页面。发起的组件要是当前生效的显示方、在这个进程里，面板要在目录里，否则回 failed。
-  // 页面已经在且显示方式相同时接过来(别的收帧方开着的，或在保留期里的)；显示方式不同或页面出过错时销毁重建
+  // 页面已存在且显示方式相同时转交当前收帧方(包括其他收帧方已打开的及处于保留期的页面)；显示方式不同或页面出过错时销毁重建
   private open(host: PanelHost, component: unknown, id: string, mode: unknown): void {
     const refuse = (detail: string): void => host.post({ t: 'pnState', component: typeof component === 'string' ? component : '', id, state: 'failed', detail });
     if (typeof component !== 'string' || !isMode(mode)) return refuse('bad request');
@@ -371,8 +371,8 @@ export class PanelPages {
   }
 
   // 开一个组件自己的画布页面(pnCanvas)。发起的组件要在这个进程里、在用、包里有这个入口，入口路径要是唯一的写法(见 isCanvasEntry)，
-  // 宽高、纹理倍数、帧率要合格(见 canvasShape)，否则回 failed。页面已经在且纹理倍数相同时接过来(在保留期里的也是)，
-  // 宽高、帧率、计划照这一次的，大小和状态只告诉收帧方一次；倍数不同或页面出过错时销毁重建
+  // 宽高、纹理倍数、帧率要合格(见 canvasShape)，否则回 failed。页面已存在且纹理倍数相同时转交当前收帧方(含处于保留期的页面)，
+  // 宽高、帧率、计划以本次请求为准，大小和状态仅通知收帧方一次；倍数不同或页面出过错时销毁重建
   private openCanvas(host: PanelHost, m: { component: unknown; entry: unknown; width: unknown; height: unknown; scale: unknown; fps: unknown }): void {
     const { component, entry } = m;
     const named = typeof component === 'string' && typeof entry === 'string';
@@ -394,7 +394,7 @@ export class PanelPages {
       page = undefined;
     }
     if (page) {
-      // 前一个收帧方放手之后才改，改动不单独通知，由 attach 一并告诉接手的
+      // 原收帧方释放后再修改，修改不单独通知，由 attach 统一通知新的收帧方
       this.unhand(page, { host, component });
       page.shape = shape;
       this.setSize(page, { width: shape.width, height: shape.height });
@@ -415,7 +415,7 @@ export class PanelPages {
     this.attach(page, { host, component });
   }
 
-  // 开画布页面的组件改它的宽高(CSS 像素)：合格(同 canvasShape 对宽高的要求)时窗口跟着改大小、告诉收帧方，
+  // 开画布页面的组件改它的宽高(CSS 像素)：合格(同 canvasShape 对宽高的要求)时同步调整窗口大小并通知收帧方，
   // 不合格时不改并写一行警告。面板页面不认
   private resizeCanvas(page: Page, width: unknown, height: unknown): void {
     if (!page.canvas) return;
@@ -425,7 +425,7 @@ export class PanelPages {
     this.setSize(page, { width: shape.width, height: shape.height });
   }
 
-  // 一页的计划变了：换成新的，重新登记这一页并重载；没变时不做
+  // 页面计划变化时：更新计划、重新登记该页并重新加载；未变化时不处理
   private replan(page: Page, plan: PanelPlan | CanvasPlan): void {
     const sig = JSON.stringify(plan);
     if (sig === page.sig) return;
@@ -491,15 +491,15 @@ export class PanelPages {
       trimW: 0, trimH: 0, fits: 0, fitSeen: '',
     };
     this.pages.set(id, page);
-    // 窗口建好时内容区会和要的差出来(比桌面大的被系统夹小；屏幕缩放不是整数倍时普通窗口差一两个像素，可能比页面小)：
-    // 加载之前按页面尺寸再设一次
+    // 窗口创建后内容区可能与请求尺寸不一致(超出桌面的会被系统缩小；屏幕缩放非整数倍时普通窗口相差一两个像素，可能小于页面)：
+    // 加载前按页面尺寸重新设置
     win.setContentSize(size.width, size.height);
     if (mode === 'frames') win.setFrameRate(shape.fps);
     win.loadURL(spec.url);
     return page;
   }
 
-  // 现在的收帧方放手，next 是要接手的：放掉交给它的帧，它不是 next 时告诉它页面被接走了；之后这一页没有收帧方
+  // 当前收帧方释放页面，next 为新的收帧方：释放已交付的帧，原收帧方不是 next 时通知其页面已转交；此后该页无收帧方
   private unhand(page: Page, next: Receiver): void {
     const old = page.receiver;
     this.releaseFrames(page);
@@ -507,7 +507,7 @@ export class PanelPages {
     page.receiver = null;
   }
 
-  // 把收帧方换成 receiver：前一个放手(见 unhand)；把大小和状态告诉新的，开始画并重画一帧
+  // 把收帧方换成 receiver：原收帧方释放(见 unhand)；向新收帧方发送大小和状态，开始画并重画一帧
   private attach(page: Page, receiver: Receiver): void {
     this.unhand(page, receiver);
     page.cancelLinger?.();
@@ -529,7 +529,7 @@ export class PanelPages {
     to?.host.post({ t: 'pnState', component: to.component, id: page.id, state: page.state, ...(page.detail ? { detail: page.detail } : {}) });
   }
 
-  // 页面的状态变了：告诉收帧方；出错的记下原因并写日志，加载好了的清掉
+  // 页面的状态变了：告诉收帧方；出错时记录原因并写日志，加载完成时清除错误记录
   private setState(page: Page, state: PanelPageState, detail = ''): void {
     if (page.state === state && page.detail === detail) return;
     page.state = state;
@@ -555,7 +555,7 @@ export class PanelPages {
   }
 
   // 停画 / 恢复：离屏页面停画时放开后台节流，恢复时重画一帧；窗口方式下是隐藏 / 显示窗口。页面自己也得到通知。
-  // again = 已经是这个状态也照做(换了收帧方)
+  // again = 即使已处于该状态也执行(收帧方变更时)
   private paint(page: Page, on: boolean, again = false): void {
     if (page.painting === on && !again) return;
     page.painting = on;
@@ -589,8 +589,8 @@ export class PanelPages {
     return handle;
   }
 
-  // 新的一帧：有收帧方且在画时把句柄复制进它的进程交过去，压着的帧超过 HELD_MAX 时放掉最早的并通知它；
-  // 别的层的帧(原生弹出层)、复制不了的帧直接放掉
+  // 新的一帧：有收帧方且在画时把句柄复制进它的进程交过去，持有的帧超过 HELD_MAX 时释放最早的帧并通知收帧方；
+  // 其他层的帧(原生弹出层)及无法复制的帧立即释放
   private frame(page: Page, frame: SharedFrame | undefined): void {
     if (!frame) return;
     if (frame.textureInfo.widgetType === 'frame') this.fit(page, frame.textureInfo.codedSize);
@@ -617,9 +617,9 @@ export class PanelPages {
     receiver.host.post({ t: 'pnFrame', component: receiver.component, id: page.id, seq, handle: handle.toString(), width, height });
   }
 
-  // 离屏页面画出的大小(帧的像素 ÷ 纹理倍数)比页面的宽高多或少几个像素时，把窗口设小或设大这么多，让画出的正好是页面的宽高。
-  // 屏幕缩放不是整数倍时会差出来：窗口的大小按屏幕像素取整，换回页面像素时又往上取整。
-  // 同一个大小的帧只比对一次，一页最多改 FIT_TRIES 次；差得多的(窗口被系统夹小了)不归这里
+  // 离屏页面画出的大小(帧的像素 ÷ 纹理倍数)与页面宽高相差若干像素时，按差值反向调整窗口大小，使绘制尺寸恰为页面宽高。
+  // 屏幕缩放非整数倍时会产生偏差：窗口的大小按屏幕像素取整，换回页面像素时又往上取整。
+  // 同一个大小的帧只比对一次，一页最多改 FIT_TRIES 次；偏差较大的情况(窗口被系统缩小)不在此处理
   private fit(page: Page, coded: { width: number; height: number }): void {
     if (page.mode !== 'frames') return;
     const seen = `${coded.width}x${coded.height}`;
@@ -634,7 +634,7 @@ export class PanelPages {
     page.win.setContentSize(page.size.width - page.trimW, page.size.height - page.trimH);
   }
 
-  // 页面的宽高变了：窗口跟着改大小(对尺寸的微调重新来)，告诉收帧方；和现在一样时不做
+  // 页面宽高变化时：同步调整窗口大小(尺寸微调重新计数)并通知收帧方；与当前一致时不处理
   private setSize(page: Page, size: PageSize): void {
     if (size.width === page.size.width && size.height === page.size.height) return;
     Object.assign(page, { size, trimW: 0, trimH: 0, fits: 0, fitSeen: '' });
@@ -654,7 +654,7 @@ export class PanelPages {
     this.deps.log(`${titleOf(page)} was resized to ${w}×${h} by the system, restored to ${width}×${height}`, 'warn', page.owner);
   }
 
-  // 收帧方放开这一页(它的进程退出了，或开它的组件停用了)：放掉帧、停画，页面保留 LINGER_MS，到期没人接就销毁
+  // 收帧方释放该页(其进程退出或打开它的组件停用)：释放帧、停止绘制，页面保留 LINGER_MS，到期无人接管则销毁
   private detach(page: Page): void {
     this.releaseFrames(page);
     page.receiver = null;
@@ -666,7 +666,7 @@ export class PanelPages {
     }, LINGER_MS);
   }
 
-  // 页面不要了：放掉帧，从表里拿掉，注销；destroy 为 true 时销毁窗口(窗口已经没了的不用)
+  // 移除页面：释放帧、从表中删除并注销；destroy 为 true 时销毁窗口(窗口已关闭时无需销毁)
   private remove(page: Page, destroy: boolean): void {
     this.releaseFrames(page);
     page.cancelLinger?.();
@@ -686,7 +686,7 @@ export class PanelPages {
     this.remove(page, true);
   }
 
-  // 页面没了而收帧方没有要求关：拿掉页面并告诉收帧方(gone，detail 是原因)
+  // 页面在收帧方未请求关闭时失效：移除页面并通知收帧方(gone，detail 为原因)
   private evict(page: Page, detail: string, destroy = true): void {
     const receiver = page.receiver;
     this.remove(page, destroy);
@@ -702,8 +702,8 @@ export class PanelPages {
     this.deps.closeHandle(proc.handle);
   }
 
-  // 重建一块面板的窗口(建窗口时定下的部分变了)：收帧方和画不画照旧，页面改过的宽高在新的纹理倍数下还放得下、清单里的宽高没变时也照旧。
-  // 在保留期里的页面(没有收帧方)只销毁，再来开时按新的建
+  // 重建一块面板的窗口(建窗口时定下的部分变了)：收帧方和绘制状态保持不变；页面调整过的宽高在新纹理倍数下仍可容纳且清单宽高未变时同样保持不变。
+  // 处于保留期的页面(无收帧方)仅销毁，再次打开时按新配置创建
   private rebuild(page: Page, spec: PanelSpec): void {
     const { receiver, painting, mode } = page;
     this.destroy(page);
@@ -718,7 +718,7 @@ export class PanelPages {
 
   // 组件变了。面板页面：面板不在目录里的页面销毁并通知收帧方；计划变了的只重载那一页；清单里的页面宽高变了的回到清单的宽高；
   // 纹理倍数(离屏方式)、能不能取得焦点(窗口方式)或出不出声变了的重建窗口。
-  // 画布页面：开它的组件不在用了、包里没有这个入口了的销毁并通知收帧方；计划变了的只重载那一页。面板目录变了时通知出去
+  // 画布页面：打开它的组件已停用或包内已无此入口时销毁并通知收帧方；计划变了的只重载那一页。面板目录变了时通知出去
   sync(list: readonly PanelSpec[]): void {
     this.specs = new Map(list.map(s => [s.info.id, s]));
     for (const page of [...this.pages.values()]) {

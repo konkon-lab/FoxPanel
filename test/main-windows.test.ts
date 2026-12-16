@@ -29,7 +29,7 @@ class FakeContents extends EventEmitter {
   }
 }
 
-// 假的 BrowserWindow：记下构造参数、加载的地址和重载次数；close() 发 close 事件，没被拦下才销毁
+// 假的 BrowserWindow：记下构造参数、加载的地址和重载次数；close() 触发 close 事件，未被阻止时销毁窗口
 class FakeBrowserWindow extends EventEmitter {
   static readonly all: FakeBrowserWindow[] = [];
   readonly n: number;
@@ -120,7 +120,7 @@ const { MediaPage } = await import('../src/main/pages.ts');
 const WINDOW_URL = 'fox://host/window/index.html';
 const MEDIA_URL = 'fox://host/media.html';
 
-// 清掉记录；回这之后新开的窗口
+// 清空记录；返回此后新建的窗口
 function fresh(): FakeBrowserWindow[] {
   steps.length = 0;
   FakeBrowserWindow.all.length = 0;
@@ -128,7 +128,7 @@ function fresh(): FakeBrowserWindow[] {
   return FakeBrowserWindow.all;
 }
 
-// 窗口建好时的回调：记下那一刻是哪个 webContents
+// 窗口创建完成时的回调：记录当时的 webContents
 const opened = (wc: { id: number }): void => { steps.push(`opened ${wc.id}`); };
 
 interface Rig {
@@ -160,24 +160,24 @@ test('主窗口：建好后在加载页面之前交给 opened；用的是给它�
   assert.deepEqual(win.options['webPreferences'], { preload: 'preload.cjs' });
 });
 
-test('主窗口：关闭方式是询问时，主窗口的页面接了询问才问；别的窗口发来的登记不算', () => {
-  // 没有页面接询问：直接关
+test('主窗口：关闭方式为询问时，仅当主窗口的页面已登记处理询问时才询问；其他窗口发来的登记无效', () => {
+  // 无页面处理询问：直接关闭
   let r = mainWindow();
   r.win.close();
   assert.deepEqual([r.win.destroyed, r.closed.count, r.win.webContents.sent], [true, 1, []]);
 
-  // 别的窗口说自己接了：不算，照样直接关
+  // 其他窗口登记处理询问：无效，仍直接关闭
   r = mainWindow();
   r.main.closeHandledBy(r.win.webContents.id + 1);
   r.win.close();
   assert.deepEqual([r.win.destroyed, r.closed.count, r.win.webContents.sent], [true, 1, []]);
 
-  // 主窗口的页面接了：不关，发询问给页面
+  // 主窗口的页面已登记：不关闭，向页面发送询问
   r = mainWindow();
   r.main.closeHandledBy(r.win.webContents.id);
   r.win.close();
   assert.deepEqual([r.win.destroyed, r.closed.count, r.win.webContents.sent], [false, 0, [[IPC.closeAsk]]]);
-  // 回答退出：直接关掉，不问第二次
+  // 答复为退出：直接关闭，不再询问
   r.main.answerClose('quit');
   assert.deepEqual([r.win.destroyed, r.closed.count, r.win.webContents.sent.length], [true, 1, 1]);
 
@@ -189,7 +189,7 @@ test('主窗口：关闭方式是询问时，主窗口的页面接了询问才�
   assert.deepEqual([r.win.destroyed, r.closed.count], [true, 1]);
 });
 
-test('主窗口：关闭方式是退出时直接关，是托盘时藏起来不关', () => {
+test('主窗口：关闭方式为退出时直接关闭，为托盘时隐藏窗口而不关闭', () => {
   let r = mainWindow();
   r.app.closeAction = 'quit';
   r.main.closeHandledBy(r.win.webContents.id);
@@ -203,8 +203,8 @@ test('主窗口：关闭方式是退出时直接关，是托盘时藏起来不�
   r.main.stop();
 });
 
-test('主窗口：为安装更新放行之后，关闭方式是询问或托盘时关窗口也直接关', () => {
-  // 询问：页面接了询问也不问
+test('主窗口：为安装更新允许退出后，关闭方式为询问或托盘时关闭窗口也直接关闭', () => {
+  // 询问：页面已登记处理询问时也不询问
   let r = mainWindow();
   r.main.closeHandledBy(r.win.webContents.id);
   r.main.allowQuit();
@@ -212,7 +212,7 @@ test('主窗口：为安装更新放行之后，关闭方式是询问或托盘�
   r.win.close();
   assert.deepEqual([r.win.destroyed, r.closed.count, r.win.webContents.sent], [true, 1, []]);
 
-  // 托盘：不藏起来
+  // 托盘：不隐藏
   r = mainWindow();
   r.app.closeAction = 'tray';
   r.main.allowQuit();
@@ -224,7 +224,7 @@ const comp = (id: string): CodeComponent => ({ id, name: id, config: {}, url: `f
 // 媒体页面的计划
 const plan = (components: CodeComponent[], remotes: string[] = []): MediaPlan => ({ kind: 'media', components, remotes });
 
-test('媒体页面：有组件才开(沙箱、窄 preload)，建好后在加载页面之前交给 opened；计划变了重载同一个窗口，不重新登记', () => {
+test('媒体页面：仅在有组件时创建(沙箱、窄 preload)，建好后在加载页面之前交给 opened；计划变了重载同一个窗口，不重新登记', () => {
   const wins = fresh();
   const media = new MediaPage(MEDIA_URL, 'preload-page.cjs', opened);
   media.sync(plan([]));
@@ -236,12 +236,12 @@ test('媒体页面：有组件才开(沙箱、窄 preload)，建好后在加载�
     webPreferences: { preload: 'preload-page.cjs', sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false },
   });
   assert.equal(media.webContents?.id, 101);
-  // 计划没变不动；组件、够得着的远程服务变了都重载
+  // 计划未变时不处理；组件或可访问的远程服务变化时均重新加载
   media.sync(plan([comp('a.tts')]));
   media.sync(plan([comp('a.tts'), comp('a.asr')]));
   media.sync(plan([comp('a.tts'), comp('a.asr')], ['keyboard']));
   assert.deepEqual(steps.slice(3), ['1 reload', '1 reload']);
-  // 没有要跑页面代码的组件了关掉；又有了开新的窗口，再交给 opened 一次
+  // 不再有需运行页面代码的组件时关闭窗口；再次出现时新建窗口，并再次交给 opened
   media.sync(plan([], ['keyboard']));
   assert.deepEqual([steps.slice(5), media.webContents], [['1 destroyed'], null]);
   media.sync(plan([comp('a.asr')]));

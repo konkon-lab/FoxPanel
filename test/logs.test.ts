@@ -23,7 +23,7 @@ test('日志：每一行都记进内存(不分等级)，新行合并后推一次
   book.stop();
 });
 
-test('日志文件：太旧的删掉；按天写；低于记录等级的不写；写满接着写下一个', () => {
+test('日志文件：删除过期文件；按天写入；低于记录等级的不写入；文件写满后续写到下一个文件', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-log-'));
   fs.writeFileSync(path.join(dir, '2000-01-01.log'), 'old');
   fs.writeFileSync(path.join(dir, '2000-01-01-2.log'), 'old');
@@ -36,7 +36,7 @@ test('日志文件：太旧的删掉；按天写；低于记录等级的不写�
   files.write(line('second warning line', 'warn'));
   files.write(line('an error line here', 'error'));
   files.flush();
-  // 当天的第二个文件按结尾认：日期本身也可能含「-2」(每月 20–29 日)
+  // 当天的第二个文件按文件名结尾识别：日期本身也可能含「-2」(每月 20–29 日)
   const second = /^\d{4}-\d{2}-\d{2}-2\.log$/;
   const names = fs.readdirSync(dir).sort();
   assert.equal(names.length, 2);

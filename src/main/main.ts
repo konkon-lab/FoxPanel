@@ -1,4 +1,4 @@
-// 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、更新接在一起，注册核心自己的 IPC，启动和退出。
+// 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、更新组装在一起，注册核心自己的 IPC，启动和退出。
 
 import { app, clipboard, crashReporter, ipcMain, session, shell, webContents } from 'electron';
 import { createRequire } from 'node:module';
@@ -57,7 +57,7 @@ const mainWindow = new MainWindow({
   app: () => settings.app,
   locale: () => uiLocale(),
   opened: wc => adoptPage(wc, 'window'),
-  // 主窗口关了就退出(媒体页面等隐藏窗口不算)
+  // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
   closed: () => shutdown(),
 });
 const media = new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, wc => adoptPage(wc, 'media'));
@@ -74,7 +74,7 @@ const log: Log = (text, level = 'info', source = '') => logs.add(source, text, l
 // 页面发来的 IPC 都经它注册：按发送方是哪种页面决定处理不处理
 const ipc = createIpc({ ipcMain, senders, log });
 
-// 总线在页面一侧的投递：媒体页面、面板页面只收自己登记了的频道
+// 总线在页面一侧的投递：媒体页面、面板页面仅接收自身登记的频道
 const pageBus = new PageBus({
   senders, log,
   send: (page, channel, data) => {
@@ -83,7 +83,7 @@ const pageBus = new PageBus({
   },
 });
 
-// boot() 读出设置、assemble() 建好下面这几个之后，才开始有 IPC、窗口和定时器用到它们
+// boot() 读出设置、assemble() 创建以下对象之后，才开始有 IPC、窗口和定时器用到它们
 let settings: Settings;
 let graphics: Graphics | null = null;
 let relay: ServiceRelay;
@@ -95,8 +95,8 @@ let updater: Updater;
 
 let statsTimer: NodeJS.Timeout | undefined;
 let lookSig = '';        // 发给面板页面和媒体页面的最近一份外观(JSON)
-let hostLoadTurn = 0;    // loadHost 的调用次数：等解密时又有新的调用，旧的那次作废
-let stopped = false;     // 已经在收尾退出
+let hostLoadTurn = 0;    // loadHost 的调用次数：等待解密期间出现新调用时，旧调用作废
+let stopped = false;     // 已进入退出流程
 
 const saveConfig = (): void => saveSettings(configFile(), settings);
 
@@ -106,14 +106,14 @@ const uiLocale = (): Locale => (settings.language === 'system' ? matchLocale(app
 // 面板页面和媒体页面的外观和界面语言
 const pageLook = (): PageLook => ({ dark: settings.panels.dark, locale: uiLocale() });
 
-// 媒体页面的计划：清单写了 media 入口的组件和它们够得着的远程服务
+// 媒体页面的计划：清单写了 media 入口的组件及其可访问的远程服务
 const mediaPlan = (): MediaPlan => components.store.mediaPlan(settings.components);
 
 // 媒体页面的计划里的组件 id
 const mediaIds = (plan: MediaPlan): string[] => plan.components.map(c => c.id);
 
-// 主窗口或媒体页面的窗口建好(加载地址之前)：登记它是哪种页面(媒体页面带上它加载的组件 id 和够得着的远程服务)，加上页面限制；
-// 页面重新加载或销毁时清掉它登记的总线频道，销毁时它订阅的远程服务也不算了
+// 主窗口或媒体页面的窗口建好(加载地址之前)：登记它是哪种页面(媒体页面附带其加载的组件 id 和可访问的远程服务)，加上页面限制；
+// 页面重新加载或销毁时清除其登记的总线频道，销毁时其远程服务订阅不再计入
 function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
   const plan = kind === 'media' ? mediaPlan() : null;
   adopt(senders, wc, kind, plan ? mediaIds(plan) : [], plan?.remotes ?? []);
@@ -127,7 +127,7 @@ function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
   });
 }
 
-// 面板目录和各块面板的页面要加载的东西
+// 面板目录和各块面板页面需加载的内容
 function panelSpecs(): PanelSpec[] {
   const plans = new Map(components.store.panelPlans(settings.components).map(p => [p.id, p]));
   return components.store.panelInfos(settings.components).flatMap(info => {
@@ -136,13 +136,13 @@ function panelSpecs(): PanelSpec[] {
   });
 }
 
-// 总线消息发给页面：媒体页面、面板页面里登记了这个频道的，和主窗口(全收)；from = 发出它的页面(webContents 的 id)，不发回去
+// 总线消息发给页面：媒体页面、面板页面里登记了这个频道的，以及主窗口(接收全部)；from = 发出它的页面(webContents 的 id)，不回发给发送方
 function busToPages(channel: string, data: unknown, from?: number): void {
   pageBus.deliver(channel, data, from);
   if (mainWindow.webContents?.id !== from) mainWindow.send(IPC.busEvent, channel, data);
 }
 
-// 外观(深色、界面语言)和页面手里的不一样时发给全部面板页面、画布页面和媒体页面
+// 外观(深色、界面语言)与页面当前持有的不一致时发送给全部面板页面、画布页面和媒体页面
 function pushLook(): void {
   const look = pageLook();
   const sig = JSON.stringify(look);
@@ -152,8 +152,8 @@ function pushLook(): void {
   media.webContents?.send(PAGE_IPC.lookEvent, look);
 }
 
-// 面板页面：只有生效的显示方所在的进程能开；页面登记成面板页面，带上它的计划里的组件 id 和远程服务。
-// 画布页面：只有开它的组件所在的进程能开；页面登记成这个组件的画布页面，带上它够得着的远程服务
+// 面板页面：只有生效的显示方所在的进程能开；页面登记成面板页面，附带其计划中的组件 id 和远程服务。
+// 画布页面：只有开它的组件所在的进程能开；页面登记成这个组件的画布页面，附带其可访问的远程服务
 function newPanels(): PanelPages {
   return new PanelPages({
     display: () => components.store.servingId('panels', settings.components),
@@ -180,8 +180,8 @@ function newPanels(): PanelPages {
   });
 }
 
-// 远程服务：提供方按清单的 provides 和组件顺序认，状态和生效的提供方发给订阅了的组件进程和页面；
-// 登记、生效的提供方、有没有人订阅变了时组件列表跟着推一次(列表里有待命的登记)
+// 远程服务：提供方依据清单的 provides 和组件顺序确定，状态和生效的提供方发给订阅了的组件进程和页面；
+// 登记、生效的提供方、订阅状态变化时随之推送一次组件列表(列表里有待命的登记)
 function newRelay(): ServiceRelay {
   return new ServiceRelay({
     providers: name => components.store.providers(name, settings.components),
@@ -196,7 +196,7 @@ function newRelay(): ServiceRelay {
   });
 }
 
-// 应用信息：程序版本、界面语言、装着的组件，推给全部组件进程；组件要的开关一个组件、剪贴板也经它
+// 应用信息：程序版本、界面语言、装着的组件，推给全部组件进程；组件请求的启停组件、剪贴板操作也经由此对象
 function newAppBridge(): AppBridge {
   return new AppBridge({
     hosts: () => host,
@@ -239,8 +239,8 @@ function newComponents(): ComponentManager {
   });
 }
 
-// 组件变了：媒体页面能用的组件 id 和远程服务跟上它的新计划，面板页面(计划变了的那几页重载)、
-// 远程服务的提供方、应用信息、组件进程、媒体页面跟上新的组件
+// 组件变了：媒体页面能用的组件 id 和远程服务随新计划更新，面板页面(重载计划有变化的页面)、
+// 远程服务的提供方、应用信息、组件进程、媒体页面按新组件更新
 function componentsChanged(): void {
   const plan = mediaPlan();
   senders.loadMedia(mediaIds(plan), plan.remotes);
@@ -257,7 +257,7 @@ function hostLibs(): Record<string, string> {
   return Object.fromEntries(HOST_LIBS.map(name => [name, pathToFileURL(at(name)).href]));
 }
 
-// 组件进程：主进程组件跑在这里；它发的总线消息转给各页面，面板页面、远程服务的消息和通用请求交给对应的部分
+// 组件进程：主进程组件在此运行；它发的总线消息转给各页面，面板页面、远程服务的消息和通用请求交给对应的部分
 function newHost(): ComponentHosts {
   return new ComponentHosts({
     file: path.join(DIST, 'component-host.js'),
@@ -281,7 +281,7 @@ function newHost(): ComponentHosts {
   });
 }
 
-// 建好各部分并互相接上：构造函数都只存依赖，互相的调用在启动之后才发生
+// 创建各部分并相互连接：构造函数仅保存依赖，互相的调用在启动之后才发生
 function assemble(): void {
   panels = newPanels();
   components = newComponents();
@@ -291,7 +291,7 @@ function assemble(): void {
   updater = new Updater(s => mainWindow.send(IPC.updateEvent, s), log, () => mainWindow.allowQuit());
 }
 
-// 组件进程和媒体页面按当前的组件加载。解密 secret 要等：等的时候又被调用，只有最后一次生效
+// 组件进程和媒体页面按当前的组件加载。解密 secret 需要等待：等待期间再次调用时，仅最后一次生效
 async function loadHost(): Promise<void> {
   const turn = ++hostLoadTurn;
   const list = await components.mainComponents();
@@ -311,9 +311,9 @@ function sendStats(): void {
   mainWindow.send(IPC.statsEvent, stats);
 }
 
-// 核心自己的 IPC(组件管理的在 ComponentManager.registerIpc)；谁能调哪个通道见 ipc.ts 的 POLICY
+// 核心自己的 IPC(组件管理的在 ComponentManager.registerIpc)；各通道的调用权限见 ipc.ts 的 POLICY
 function registerIpc(): void {
-  // 页面组件发的总线消息：转给组件进程和别的页面(媒体页面、面板页面只能发自己组件的频道)；核心的频道和太大的消息不转
+  // 页面组件发的总线消息：转给组件进程和别的页面(媒体页面、面板页面只能发自己组件的频道)；核心频道和超出大小上限的消息不转发
   ipc.on(IPC.busSend, POLICY.busSend, (e, channel, data) => {
     if (!pageBus.accepts(channel, data)) return;
     host.bus(channel, data);
@@ -337,7 +337,7 @@ function registerIpc(): void {
     mainWindow.send(IPC.settingsEvent, settings);
     pushLook();
   });
-  // 面板页面请显示方收起自己：核心替它调远程服务 panels 的 open(面板 id, false)
+  // 面板页面请求显示方隐藏自身：由核心代为调用远程服务 panels 的 open(面板 id, false)
   ipc.on(PAGE_IPC.hide, POLICY.hide, e => {
     const info = senders.get(e.sender.id);
     if (info?.kind === 'panel') relay.tell('panels', 'open', [info.panel, false], { component: info.panel, where: 'panel' });
@@ -345,7 +345,7 @@ function registerIpc(): void {
   // 面板页面改自己的宽高
   ipc.handle(PAGE_IPC.resize, POLICY.resize, (e, width, height): PageSize => {
     const size = panels.resize(e.sender.id, width, height);
-    if (!size) throw new Error('这一页不是面板页面');
+    if (!size) throw new Error('该页面不是面板页面');
     return size;
   });
   ipc.handle(IPC.init, POLICY.init, (): InitPayload => ({ settings, version: app.getVersion(), dataDir: dataDir() }));
@@ -405,8 +405,8 @@ function installCrashLog(): void {
   process.on('uncaughtException', e => log(`main process exception: ${e.stack ?? e.message}`, 'error'));
 }
 
-// 设置了以管理员身份运行而这一份没有管理员权限：放开单实例锁，以管理员身份另起一份(返回 true，这一份该退出)；
-// 用户拒绝 UAC 时拿回锁，以普通权限继续
+// 设置了以管理员身份运行而当前实例无管理员权限：放开单实例锁，以管理员身份启动新实例(返回 true，当前实例应退出)；
+// 用户拒绝 UAC 时重新获取锁，以普通权限继续
 async function relaunchedAsAdmin(): Promise<boolean> {
   if (!settings.app.admin || isElevated()) return false;
   app.releaseSingleInstanceLock();
@@ -449,7 +449,7 @@ async function boot(): Promise<void> {
   if (settings.app.autoCheck) setTimeout(() => void updater.check(false), UPDATE_DELAY_MS);
 }
 
-// 收尾并退出：停定时器、托盘、面板页面、组件管理、组件进程、媒体页面
+// 清理并退出：停止定时器、托盘、面板页面、组件管理、组件进程、媒体页面
 function shutdown(): void {
   if (stopped) return;
   stopped = true;

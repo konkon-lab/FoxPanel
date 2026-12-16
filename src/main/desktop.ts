@@ -25,7 +25,7 @@ export function isElevated(): boolean {
   }
 }
 
-// 以管理员身份启动同一程序(弹 UAC)；用户拒绝或启动失败时返回 false
+// 以管理员身份启动同一程序(显示 UAC 提示)；用户拒绝或启动失败时返回 false
 export function relaunchElevated(): Promise<boolean> {
   const quote = (s: string): string => `'${s.replace(/'/g, "''")}'`;
   const args = process.argv.slice(1);
@@ -36,7 +36,7 @@ export function relaunchElevated(): Promise<boolean> {
   });
 }
 
-// 托盘图标：打包时按显示缩放渲染好的各尺寸(dist/icons/tray-<像素>.png)，高分屏挑对应的一张
+// 托盘图标：打包时按显示缩放渲染好的各尺寸(dist/icons/tray-<像素>.png)，高分屏选用对应尺寸的一张
 const TRAY_BASE = 16;   // 缩放 100% 时的边长(像素)
 const TRAY_SIZES = [16, 20, 24, 32, 40, 48, 64];
 

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { dataPath, listDirs, makeDir } from '../src/main/datadir.ts';
 
-test('数据文件夹的路径：空和不是字符串 = 数据文件夹本身；绝对路径、.. 越出去的都不给', () => {
+test('数据文件夹的路径：空和不是字符串 = 数据文件夹本身；绝对路径及经 .. 越界的路径均拒绝', () => {
   const root = path.join(os.tmpdir(), 'foxpanel-root');
   assert.equal(dataPath(root, ''), root);
   assert.equal(dataPath(root, undefined), root);
@@ -19,7 +19,7 @@ test('数据文件夹的路径：空和不是字符串 = 数据文件夹本身�
   assert.equal(dataPath(root, path.join(root, 'logs')), path.join(root, 'logs'));
 });
 
-test('目录浏览：只列子文件夹并排序；新建文件夹和列目录都出不了数据文件夹', () => {
+test('目录浏览：只列子文件夹并排序；新建文件夹与列出目录均无法越出数据文件夹', () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-dirs-'));
   const root = path.join(base, 'data');
   try {

@@ -7,7 +7,7 @@ import {
 import { canvasId, isCanvasEntry, type PanelMode, type PanelRequest, type ToProcess } from '../src/shared/host-protocol.ts';
 import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelInfo, type PanelPlan } from '../src/shared/types.ts';
 
-// 假的面板窗口：记下对它做的每件事、发给页面的 IPC 和输入事件；窗口的事件由测试调 events 里的函数触发
+// 模拟的面板窗口：记录对其执行的每项操作、发给页面的 IPC 和输入事件；窗口事件由测试调用 events 中的函数触发
 class FakeWindow implements PageWindow {
   readonly id: number;
   readonly spec: PanelWindowSpec;
@@ -72,7 +72,7 @@ class FakeHost implements PanelHost {
   }
 }
 
-// 页面画出的一帧：released 记下放掉了几次
+// 页面绘制的一帧：released 记录释放次数
 interface FakeFrame extends SharedFrame {
   released: number;
 }
@@ -115,7 +115,7 @@ interface Rig {
   logs: string[];                            // 「级别 来源: 内容」
   adopted: [number, string, string[]][];     // 登记成面板页面的：页面、面板 id、能用的组件 id
   canvased: [number, CanvasPlan][];          // 登记成画布页面的：页面、它的计划
-  canvases: Map<string, CanvasPlan>;         // 画布页面的 id → 它要加载的东西；没有的开不了
+  canvases: Map<string, CanvasPlan>;         // 画布页面的 id → 其加载计划；不存在的无法打开
   dropped: number[];                         // 注销的页面
   trail: string[];                           // 登记和注销各发生在窗口的哪些操作之后：「adopt 页面: 操作,…」「dropped 页面: 操作,…」
   restarted: number[];                       // 报了重新加载的页面
@@ -124,7 +124,7 @@ interface Rig {
   state: { display: string | undefined; failed: number; adoptError: string; windowError: string; dropError: string; now: number };
   // 以 host 的身份发一条消息
   say(host: FakeHost, m: PanelRequest): void;
-  // 让 host 里的显示方开一块面板，回这块面板当前的窗口
+  // 使 host 中的显示方打开一块面板，返回该面板当前的窗口
   open(host: FakeHost, id: string, mode?: PanelMode): FakeWindow;
 }
 
@@ -215,7 +215,7 @@ test('指点事件的翻译：坐标从纹理像素换成页面像素，按住�
   assert.deepEqual(toInputEvents({ kind: 'leave' }, 2), [{ type: 'mouseLeave', x: 0, y: 0 }]);
 });
 
-test('指点事件的收窄：种类不认识、坐标不是有限的数、滚轮缺滚动量的都不收；多出来的字段丢掉', () => {
+test('指点事件的收窄：种类无法识别、坐标不是有限数、滚轮缺少滚动量的均不接受；舍弃多余字段', () => {
   assert.deepEqual(parseInput({ kind: 'move', x: 1, y: 2, held: true, extra: 1 }), { kind: 'move', x: 1, y: 2, held: true });
   assert.deepEqual(parseInput({ kind: 'move', x: 1, y: 2, held: 'yes' }), { kind: 'move', x: 1, y: 2, held: false });
   assert.deepEqual(parseInput({ kind: 'down', x: 0, y: 0 }), { kind: 'down', x: 0, y: 0 });
@@ -236,7 +236,7 @@ test('一页加载的组件 id：根组件、各插槽的部件、服务，重�
   assert.deepEqual(planIds(planOf('a.clock')), ['a.clock']);
 });
 
-test('开页面：只有当前生效的显示方、在它所在的进程里能开；别的组件、别的进程、不在目录里的面板、不认识的显示方式都回 failed，不建窗口', () => {
+test('打开页面：仅当前生效的显示方在其所在进程中可以打开；其他组件、其他进程、不在目录中的面板、无法识别的显示方式均返回 failed，不创建窗口', () => {
   const r = rig();
   const host = displayHost();
   const refused = (h: FakeHost, m: Record<string, unknown>): unknown => {
@@ -253,19 +253,19 @@ test('开页面：只有当前生效的显示方、在它所在的进程里能�
   assert.deepEqual(refused(host, { component: DISPLAY, id: 'a.none', mode: 'frames' }), ['a.none', 'failed', 'no such panel']);
   assert.deepEqual(refused(host, { component: DISPLAY, id: 'a.clock', mode: 'popup' }), ['a.clock', 'failed', 'bad request']);
   assert.deepEqual(refused(host, { component: 5, id: 'a.clock', mode: 'frames' }), ['a.clock', 'failed', 'bad request']);
-  // 没有显示方时谁都开不了
+  // 无显示方时任何组件均无法打开
   r.state.display = undefined;
   assert.deepEqual(refused(host, { component: DISPLAY, id: 'a.clock', mode: 'frames' }), ['a.clock', 'failed', 'not the active display']);
-  // 面板 id 不是字符串的消息丢掉
+  // 舍弃面板 id 不是字符串的消息
   r.say(host, { t: 'pnOpen', component: DISPLAY, id: 7, mode: 'frames' } as unknown as PanelRequest);
   assert.deepEqual(host.take(), []);
   assert.equal(r.windows.length, 0);
-  // 冒开的写警告，记在发起的组件名下；同样的 10 秒内只写一次
+  // 越权打开时记录警告，记在发起的组件名下；相同警告 10 秒内仅记录一次
   assert.deepEqual(r.logs, [
     'warn a.other: cannot open panel a.clock: only the active display component can open panel pages',
     `warn ${DISPLAY}: cannot open panel a.clock: only the active display component can open panel pages`,
   ]);
-  // 换了显示方：新的能开，旧的不能
+  // 更换显示方后：新显示方可以打开，原显示方不能
   r.state.display = 'a.other';
   assert.deepEqual(refused(host, { component: DISPLAY, id: 'a.clock', mode: 'frames' }), ['a.clock', 'failed', 'not the active display']);
   r.say(host, { t: 'pnOpen', component: 'a.other', id: 'a.clock', mode: 'frames' });
@@ -284,13 +284,13 @@ test('没有显示方来开时不建任何页面：目录里有面板、组件�
   assert.equal(r.windows.length, 0);
 });
 
-test('开离屏页面：按清单的尺寸、倍数、出不出声建窗口，先登记再加载；建好马上按页面尺寸设一次大小、设帧率，加载这块面板自己的源；回纹理大小和状态，开始画', () => {
+test('打开离屏页面：按清单的尺寸、倍数和是否发声创建窗口，登记后加载；创建后立即按页面尺寸设置一次大小、设置帧率，加载该面板自身的源；返回纹理大小和状态并开始绘制', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490, scale: 1.5, fps: 60, name: { en: 'Keyboard' } }, { sound: true, remotes: ['keyboard'] })]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
   assert.deepEqual(win.spec, { id: 'a.kb', name: { en: 'Keyboard' }, mode: 'frames', width: 1400, height: 490, scale: 1.5, sound: true, focusable: true });
   assert.deepEqual(r.adopted, [[win.id, 'a.kb', ['a.kb']]]);
-  assert.deepEqual(r.trail, [`adopt ${win.id}: `]);   // 登记时窗口还什么都没做
+  assert.deepEqual(r.trail, [`adopt ${win.id}: `]);   // 登记时窗口尚未执行任何操作
   assert.deepEqual(win.take(), [
     'setContentSize 1400x490', 'setFrameRate 60', 'loadURL fox://a.kb.panel/panel.html',
     'throttle false', 'startPainting', 'invalidate',
@@ -306,7 +306,7 @@ test('开离屏页面：按清单的尺寸、倍数、出不出声建窗口，�
   assert.deepEqual([r.logs, r.timers.length, r.dropped], [[], 0, []]);
 });
 
-test('同一块面板只开一页：同一个进程再开一次不建新窗口，重发大小和状态并重画一帧', () => {
+test('同一块面板只打开一页：同一进程再次打开时不创建新窗口，重新发送大小和状态并重绘一帧', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -320,12 +320,12 @@ test('同一块面板只开一页：同一个进程再开一次不建新窗口�
   assert.equal(r.windows.length, 1);
   assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'ready' }]);
-  // 之前交出去的帧放掉了
+  // 已释放此前交付的帧
   assert.equal(frame.released, 1);
   assert.equal(r.adopted.length, 1);
 });
 
-test('同一块面板只开一页：显示方换到别的进程来开时接走原页面，前一个进程得到 gone，它之后发的消息不算', () => {
+test('同一块面板只打开一页：显示方在其他进程中打开时接管原页面，前一进程收到 gone，其此后发送的消息无效', () => {
   const r = rig();
   const first = displayHost(1);
   const win = r.open(first, 'a.clock');
@@ -353,7 +353,7 @@ test('同一块面板只开一页：显示方换到别的进程来开时接走�
   assert.deepEqual(first.take(), []);
 });
 
-test('出帧：句柄复制进收帧的进程交过去，进程句柄每个进程只打开一次；宽高是这一帧纹理的像素', () => {
+test('出帧：句柄复制到收帧进程后交付，每个进程的进程句柄仅打开一次；宽高为该帧纹理的像素', () => {
   const r = rig();
   const host = displayHost(4321);
   const win = r.open(host, 'a.clock');
@@ -367,7 +367,7 @@ test('出帧：句柄复制进收帧的进程交过去，进程句柄每个进�
     { t: 'pnFrame', component: DISPLAY, id: 'a.clock', seq: 2, handle: '4242', width: 480, height: 200 },
   ]);
   assert.equal(a.released, 0);
-  // 用完放掉：核心才放掉这一帧；放两次、放没有的帧不出错
+  // 使用完毕后归还：核心随即释放该帧；重复归还或归还不存在的帧不报错
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 1 });
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 1 });
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 99 });
@@ -386,7 +386,7 @@ test('出帧：句柄复制进收帧的进程交过去，进程句柄每个进�
   assert.deepEqual(host.take(), [{ t: 'pnFrame', component: DISPLAY, id: 'a.clock', seq: 4, handle: '1152921504606846977', width: 480, height: 200 }]);
 });
 
-test('出帧：没有画面的事件、别的层的帧、没有句柄的帧、复制不了的帧都放掉不交；复制出错只写一行警告', () => {
+test('出帧：无画面的事件、其他层的帧、无句柄的帧、无法复制的帧均释放且不交付；复制出错仅记录一条警告', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -402,7 +402,7 @@ test('出帧：没有画面的事件、别的层的帧、没有句柄的帧、�
   const lost = frameOf(2n);
   win.events.paint(lost);
   assert.equal(lost.released, 1);
-  // 进程打不开
+  // 无法打开进程
   const other = rig();
   other.native.process = null;
   const w2 = other.open(displayHost(4321), 'a.clock');
@@ -411,13 +411,13 @@ test('出帧：没有画面的事件、别的层的帧、没有句柄的帧、�
   w2.events.paint(frameOf(4n));
   assert.equal(shut.released, 1);
   assert.deepEqual(other.native.calls, ['open 4321', 'open 4321']);
-  // 进程没在跑
+  // 进程未运行
   host.pid = undefined;
   const idle = frameOf(5n);
   win.events.paint(idle);
   assert.equal(idle.released, 1);
   host.pid = 4321;
-  // 复制抛出异常：放掉，警告同样的 10 秒内只写一次
+  // 复制抛出异常：释放该帧，相同警告 10 秒内仅记录一次
   r.native.fail = 'access denied';
   const thrown = [frameOf(6n), frameOf(7n)];
   for (const f of thrown) win.events.paint(f);
@@ -427,14 +427,14 @@ test('出帧：没有画面的事件、别的层的帧、没有句柄的帧、�
   win.events.paint(frameOf(8n));
   assert.equal(r.logs.length, 2);
   assert.deepEqual(host.take(), []);
-  // 之后的帧照常交，帧号只算交出去的
+  // 后续帧正常交付，帧号仅计已交付的帧
   r.native.fail = '';
   r.native.copied = 9000n;
   win.events.paint(frameOf(9n));
   assert.deepEqual(host.take(), [{ t: 'pnFrame', component: DISPLAY, id: 'a.clock', seq: 1, handle: '9000', width: 480, height: 200 }]);
 });
 
-test('两块面板各有各的页面：帧号各算各的，还帧要说对面板、由收帧的进程来还；关掉一块时放掉它没还的帧，另一块不动', () => {
+test('两块面板各有页面：帧号分别计数，归还帧须指明正确的面板并由收帧进程归还；关闭一块面板时释放其未归还的帧，另一块不受影响', () => {
   const r = rig([specOf('a.clock'), specOf('a.notes')]);
   const host = displayHost();
   const clock = r.open(host, 'a.clock');
@@ -446,20 +446,20 @@ test('两块面板各有各的页面：帧号各算各的，还帧要说对面�
   notes.events.paint(n1);
   clock.events.paint(c2);
   assert.deepEqual(host.take().map(m => (m.t === 'pnFrame' ? [m.id, m.seq] : m.t)), [['a.clock', 1], ['a.notes', 1], ['a.clock', 2]]);
-  // 帧号对上了别的面板、别的进程来还：都不放
+  // 帧号对应其他面板或由其他进程归还：均不释放
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.notes', seq: 2 });
   r.say(displayHost(9), { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 1 });
   assert.deepEqual([c1.released, c2.released, n1.released], [0, 0, 0]);
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 1 });
   assert.deepEqual([c1.released, c2.released, n1.released], [1, 0, 0]);
-  // 关掉一块：没还的帧放掉，注销在销毁窗口之前；另一块照常出帧、照常还
+  // 关闭一块：释放未归还的帧，注销先于销毁窗口；另一块正常出帧和归还
   r.trail.length = 0;
   clock.take();
   r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.clock', linger: false });
   assert.deepEqual([c1.released, c2.released, n1.released, clock.destroyed, notes.destroyed], [1, 1, 0, true, false]);
   assert.deepEqual(r.trail, [`dropped ${clock.id}: `]);
   assert.deepEqual(clock.take(), ['destroy']);
-  // 关了之后还帧、再关都不管
+  // 关闭后的归还帧和重复关闭均忽略
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 2 });
   r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.clock', linger: false });
   assert.deepEqual([c2.released, r.dropped], [1, [clock.id]]);
@@ -472,7 +472,7 @@ test('两块面板各有各的页面：帧号各算各的，还帧要说对面�
   assert.equal(r.windows.length, 3);
 });
 
-test('注销出错：窗口照样销毁，页面拿掉，记一行警告', () => {
+test('注销出错：窗口仍被销毁，移除页面并记录一条警告', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -485,7 +485,7 @@ test('注销出错：窗口照样销毁，页面拿掉，记一行警告', () =>
   assert.notEqual(r.open(host, 'a.clock'), win);
 });
 
-test('压帧上限：一页最多替收帧方压着 HELD_MAX 帧，再来一帧时放掉最早的并发 pnDrop', () => {
+test('保留帧上限：每页最多为收帧方保留 HELD_MAX 帧，超出时释放最早的一帧并发送 pnDrop', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -500,17 +500,17 @@ test('压帧上限：一页最多替收帧方压着 HELD_MAX 帧，再来一帧�
     { t: 'pnDrop', component: DISPLAY, id: 'a.clock', seq: 1 },
     { t: 'pnFrame', component: DISPLAY, id: 'a.clock', seq: 5, handle: '4242', width: 480, height: 200 },
   ]);
-  // 收帧方放掉一帧之后有了空位，下一帧不淘汰
+  // 收帧方归还一帧后释放名额，下一帧不淘汰
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 3 });
   win.events.paint(frames[HELD_MAX + 1]);
   assert.deepEqual(frames.map(f => f.released), [1, 0, 1, 0, 0, 0]);
   assert.deepEqual(host.take().map(m => m.t), ['pnFrame']);
-  // 已经淘汰的帧再放不出错
+  // 重复归还已淘汰的帧不报错
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 1 });
   assert.equal(frames[0]?.released, 1);
 });
 
-test('停画和恢复：停画后页面不出帧、放开后台节流，恢复时重画一帧；页面得到显示状态的通知；重复的要求不重复做', () => {
+test('停止绘制和恢复：停止绘制后页面不出帧并启用后台节流，恢复时重绘一帧；页面收到显示状态的通知；重复的请求不重复执行', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -520,7 +520,7 @@ test('停画和恢复：停画后页面不出帧、放开后台节流，恢复�
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.clock', on: false });
   assert.deepEqual(win.take(), ['stopPainting', 'throttle true']);
   assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, false]]);
-  // 停画时到的帧放掉不交
+  // 停止绘制期间到达的帧予以释放，不交付
   const late = frameOf(1n);
   win.events.paint(late);
   assert.equal(late.released, 1);
@@ -541,7 +541,7 @@ test('停画和恢复：停画后页面不出帧、放开后台节流，恢复�
   assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, false], [PAGE_IPC.visibleEvent, false]]);
 });
 
-test('帧率：不超过清单里的上限、不低于 1；不是数的不理', () => {
+test('帧率：不超过清单中的上限、不低于 1；非数值的忽略', () => {
   const r = rig([specOf('a.clock', { fps: 30 })]);
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -550,7 +550,7 @@ test('帧率：不超过清单里的上限、不低于 1；不是数的不理', 
   assert.deepEqual(win.take(), ['setFrameRate 15', 'setFrameRate 30', 'setFrameRate 1', 'setFrameRate 13']);
 });
 
-test('指点事件：收帧方发来的换成页面像素交给页面；格式不对的丢掉', () => {
+test('指点事件：收帧方发送的事件转换为页面像素后交给页面；格式错误的舍弃', () => {
   const r = rig([specOf('a.clock', { scale: 2 })]);
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -568,7 +568,7 @@ test('指点事件：收帧方发来的换成页面像素交给页面；格式�
   ]);
 });
 
-test('保留期：收帧的进程退出后页面停画并保留 LINGER_MS，关掉它的进程句柄；期间显示方再来开，接回原页面', () => {
+test('保留期：收帧进程退出后页面停止绘制并保留 LINGER_MS，关闭其进程句柄；保留期内显示方再次打开时复用原页面', () => {
   const r = rig();
   const host = displayHost(4321);
   const win = r.open(host, 'a.clock');
@@ -583,10 +583,10 @@ test('保留期：收帧的进程退出后页面停画并保留 LINGER_MS，关�
   assert.deepEqual([held.released, win.destroyed, r.native.calls], [1, false, ['close 700']]);
   assert.deepEqual(r.timers.map(t => [t.ms, t.cancelled]), [[LINGER_MS, false]]);
   assert.equal(LINGER_MS, 120_000);
-  // 保留期里页面照常在：帧不交，状态照记
+  // 保留期内页面继续存在：不交付帧，状态照常记录
   win.events.paint(frameOf(2n));
   assert.deepEqual(host.take(), []);
-  // 进程重启后显示方再开：还是那个窗口，计时取消，重新出帧。页面没有重新加载、没有重新登记：页面里的东西(输入框里没发出去的字)都还在
+  // 进程重启后显示方再次打开：仍为原窗口，取消计时，重新出帧。页面未重新加载、未重新登记：页面内容(输入框中未发送的文字)均保留
   const again = displayHost(5555);
   assert.equal(r.open(again, 'a.clock'), win);
   assert.equal(r.windows.length, 1);
@@ -597,12 +597,12 @@ test('保留期：收帧的进程退出后页面停画并保留 LINGER_MS，关�
   assert.deepEqual(again.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'ready' }]);
   win.events.paint(frameOf(3n));
   assert.deepEqual(again.take().map(m => m.t), ['pnFrame']);
-  // 取消了的计时到点也不销毁
+  // 已取消的计时到期时不销毁页面
   r.timers[0]?.fn();
   assert.equal(win.destroyed, false);
 });
 
-test('保留期：到期没人接的页面销毁并注销；显示方停用时放开的页面(pnClose 带 linger)同样保留，直接关的立即销毁', () => {
+test('保留期：到期仍未被接管的页面销毁并注销；显示方停用时释放的页面(pnClose 带 linger)同样保留，直接关闭的立即销毁', () => {
   const r = rig([specOf('a.clock'), specOf('a.notes'), specOf('a.todo')]);
   const host = displayHost();
   const clock = r.open(host, 'a.clock');
@@ -612,10 +612,10 @@ test('保留期：到期没人接的页面销毁并注销；显示方停用时�
   // 放开一页：保留
   r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.clock', linger: true });
   assert.deepEqual([clock.take(), clock.destroyed, r.timers.length], [['stopPainting', 'throttle true'], false, 1]);
-  // 直接关一页：立即销毁，不起计时
+  // 直接关闭一页：立即销毁，不启动计时
   r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.notes', linger: false });
   assert.deepEqual([notes.take(), notes.destroyed, r.timers.length, r.dropped], [['destroy'], true, 1, [notes.id]]);
-  // 进程退出：还归它的那一页也进保留期；已经放开的那一页不重新计时
+  // 进程退出：仍由该进程收帧的页面同样进入保留期；已释放的页面不重新计时
   r.pages.hostGone(host);
   assert.deepEqual(r.timers.map(t => [t.ms, t.cancelled]), [[LINGER_MS, false], [LINGER_MS, false]]);
   // 到期：各自销毁
@@ -642,7 +642,7 @@ test('换显示方式：离屏的页面改用窗口方式开时销毁重建；�
   assert.deepEqual([offscreen.destroyed, held.released, r.dropped], [true, 1, [offscreen.id]]);
   assert.deepEqual(win.spec, { id: 'a.clock', name: 'a.clock', mode: 'window', width: 480, height: 200, scale: 1, sound: false, focusable: true });
   assert.deepEqual(win.take(), ['setContentSize 480x200', 'loadURL fox://a.clock.panel/panel.html', 'show']);
-  // 同一个进程换显示方式：不给它发 gone
+  // 同一进程更换显示方式：不发送 gone
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'loading' }]);
   assert.equal(panelPlan(r, win.id)?.preview, true);
   // 停画 / 恢复 = 隐藏 / 显示窗口；页面同样得到通知
@@ -651,14 +651,14 @@ test('换显示方式：离屏的页面改用窗口方式开时销毁重建；�
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.clock', on: true });
   assert.deepEqual(win.take(), ['hide', 'show']);
   assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, false], [PAGE_IPC.visibleEvent, true]]);
-  // 窗口方式下帧率不管、被改大小不管；指点事件按页面像素
+  // 窗口方式下忽略帧率设置和窗口大小变化；指点事件按页面像素计算
   r.say(host, { t: 'pnFps', component: DISPLAY, id: 'a.clock', fps: 10 });
   win.size = [300, 100];
   win.events.resized();
   assert.deepEqual(win.take(), []);
   r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'down', x: 30, y: 40 } });
   assert.deepEqual(win.inputs, [{ type: 'mouseDown', x: 30, y: 40, button: 'left', clickCount: 1 }]);
-  // 旧窗口迟到的事件不算；迟到的帧放掉，不复制、不交
+  // 忽略旧窗口迟到的事件；迟到的帧予以释放，不复制、不交付
   r.native.calls.length = 0;
   const late = frameOf(2n);
   offscreen.events.loaded();
@@ -671,7 +671,7 @@ test('换显示方式：离屏的页面改用窗口方式开时销毁重建；�
   assert.deepEqual([win.destroyed, back.spec.mode, r.windows.length], [true, 'frames', 3]);
 });
 
-test('页面关掉之后它的窗口迟到的帧放掉：不复制句柄、不交给谁', () => {
+test('页面关闭后其窗口迟到的帧予以释放：不复制句柄，不交付', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -684,7 +684,7 @@ test('页面关掉之后它的窗口迟到的帧放掉：不复制句柄、不�
   assert.deepEqual([late.released, r.native.calls, host.take()], [1, [], []]);
 });
 
-test('换显示方式：别的进程用另一种方式来开时，前一个收帧方得到 gone，它手里的帧放掉，页面销毁重建', () => {
+test('更换显示方式：其他进程以另一种方式打开时，前一收帧方收到 gone，释放其持有的帧，页面销毁并重建', () => {
   const r = rig();
   const first = displayHost(1);
   const offscreen = r.open(first, 'a.clock');
@@ -714,7 +714,7 @@ test('出过错的页面：别的进程来开时销毁重建，前一个收帧�
   assert.deepEqual(second.take().map(m => m.t), ['pnSize', 'pnState']);
 });
 
-test('同一个进程里别的组件：它被拒的 pnOpen 之后发的 pnClose、pnPaint、pnRelease、pnInput、pnFps 都不算，生效显示方的页面不动', () => {
+test('同一进程中的其他组件：其 pnOpen 被拒后发送的 pnClose、pnPaint、pnRelease、pnInput、pnFps 均无效，生效显示方的页面不受影响', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -731,7 +731,7 @@ test('同一个进程里别的组件：它被拒的 pnOpen 之后发的 pnClose�
   r.say(host, { t: 'pnFps', component: 'a.other', id: 'a.clock', fps: 5 });
   r.say(host, { t: 'pnClose', component: 'a.other', id: 'a.clock', linger: true });
   r.say(host, { t: 'pnClose', component: 'a.other', id: 'a.clock', linger: false });
-  // 没写组件的也不算
+  // 未注明组件的同样无效
   r.say(host, { t: 'pnClose', id: 'a.clock', linger: false } as unknown as PanelRequest);
   assert.deepEqual([win.take(), win.inputs, win.destroyed, held.released, r.timers.length, r.dropped, host.take()], [[], [], false, 0, 0, [], []]);
   // 生效的显示方自己的照常
@@ -739,7 +739,7 @@ test('同一个进程里别的组件：它被拒的 pnOpen 之后发的 pnClose�
   assert.equal(held.released, 1);
 });
 
-test('同一个进程里换了显示方：新的显示方来开时接走原页面，前一个组件得到 gone，它之后发的消息不算', () => {
+test('同一进程中更换显示方：新显示方打开时接管原页面，前一组件收到 gone，其此后发送的消息无效', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -763,12 +763,12 @@ test('同一个进程里换了显示方：新的显示方来开时接走原页�
   assert.equal(win.destroyed, true);
 });
 
-test('别的组件进程退出：不是它收帧的页面不动——照常画、不起保留期的计时、帧照常交；它的进程句柄关掉', () => {
+test('其他组件进程退出：非该进程收帧的页面不受影响——继续绘制，不启动保留期计时，帧正常交付；关闭其进程句柄', () => {
   const r = rig([specOf('a.clock'), specOf('a.notes')]);
   const host = displayHost(4321);
   const clock = r.open(host, 'a.clock');
   clock.events.loaded();
-  // 另一个进程收过一帧(留下了进程句柄)，之后显示方换回 host 所在的进程
+  // 另一进程曾接收一帧(保留了进程句柄)，随后显示方切回 host 所在进程
   const other = displayHost(9000);
   const notes = r.open(other, 'a.notes');
   notes.events.paint(frameOf(5n));
@@ -785,7 +785,7 @@ test('别的组件进程退出：不是它收帧的页面不动——照常画�
   assert.deepEqual(host.take().map(m => (m.t === 'pnFrame' ? `${m.id} ${m.seq}` : m.t)), ['a.clock 2', 'a.notes 2']);
 });
 
-test('页面总数上限：同时最多 PANEL_PAGES_MAX 页，再开的回 failed；关掉一页后能再开；已经开着的面板再开不算新的一页', () => {
+test('页面总数上限：同时最多 PANEL_PAGES_MAX 页，超出时打开返回 failed；关闭一页后可再次打开；再次打开已打开的面板不计为新页面', () => {
   assert.equal(PANEL_PAGES_MAX, 12);
   const ids = Array.from({ length: PANEL_PAGES_MAX + 1 }, (_, i) => `a.p${i}`);
   const r = rig(ids.map(id => specOf(id)));
@@ -798,10 +798,10 @@ test('页面总数上限：同时最多 PANEL_PAGES_MAX 页，再开的回 faile
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: extra, state: 'failed', detail: 'too many panels' }]);
   assert.equal(r.windows.length, PANEL_PAGES_MAX);
   assert.deepEqual(r.logs, [`warn ${DISPLAY}: cannot open panel ${extra}: 12 panel pages are open already`]);
-  // 开着的再开一次照常
+  // 再次打开已打开的面板正常处理
   r.open(host, 'a.p0');
   assert.equal(r.windows.length, PANEL_PAGES_MAX);
-  // 保留期里的页面也占名额；关掉一页后有了空位
+  // 保留期内的页面同样占用名额；关闭一页后释放名额
   r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.p1', linger: true });
   r.say(host, { t: 'pnOpen', component: DISPLAY, id: extra, mode: 'frames' });
   assert.equal(r.windows.length, PANEL_PAGES_MAX);
@@ -810,7 +810,7 @@ test('页面总数上限：同时最多 PANEL_PAGES_MAX 页，再开的回 faile
   assert.equal(r.windows.length, PANEL_PAGES_MAX + 1);
 });
 
-test('组件变了：计划变了的只重载那一页并换成新计划的登记，别的页不动；计划没变什么都不做', () => {
+test('组件变化：仅重载计划变化的页面并更新为新计划的登记，其他页面不变；计划未变时不执行任何操作', () => {
   const a = specOf('a.clock');
   const b = specOf('a.notes');
   const r = rig([a, b]);
@@ -823,7 +823,7 @@ test('组件变了：计划变了的只重载那一页并换成新计划的登�
   }
   host.take();
   r.adopted.length = 0;
-  // 内容一样的新对象：不算变
+  // 内容相同的新对象：不视为变化
   r.pages.sync([specOf('a.clock'), specOf('a.notes')]);
   assert.deepEqual([clock.take(), notes.take(), host.take(), r.adopted], [[], [], [], []]);
   // 一块面板的入口文件变了(地址里的修改时间)、多了一个服务
@@ -834,7 +834,7 @@ test('组件变了：计划变了的只重载那一页并换成新计划的登�
   assert.deepEqual(r.adopted, [[notes.id, 'a.notes', ['a.notes', 'a.ime']]]);
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.notes', state: 'loading' }]);
   assert.deepEqual(r.pages.planOf(notes.id), next.plan);
-  // 重载完了回到 ready
+  // 重载完成后恢复为 ready
   notes.events.restarted();
   notes.events.loaded();
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.notes', state: 'ready' }]);
@@ -848,7 +848,7 @@ test('组件变了：计划变了的只重载那一页并换成新计划的登�
   assert.equal(r.windows.length, 2);
 });
 
-test('组件变了：面板不在目录里的页面销毁，收帧方得到 gone；之后这块面板开不了', () => {
+test('组件变化：面板已不在目录中的页面销毁，收帧方收到 gone；此后该面板无法打开', () => {
   const r = rig([specOf('a.clock'), specOf('a.notes')]);
   const host = displayHost();
   const clock = r.open(host, 'a.clock');
@@ -861,27 +861,27 @@ test('组件变了：面板不在目录里的页面销毁，收帧方得到 gone
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'gone', detail: 'removed' }]);
   r.say(host, { t: 'pnOpen', component: DISPLAY, id: 'a.clock', mode: 'frames' });
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'failed', detail: 'no such panel' }]);
-  // 保留期里的页面被拿掉时不用通知谁，到点的计时也不出错
+  // 保留期内的页面被移除时无需通知，计时到期也不报错
   r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.notes', linger: true });
   r.pages.sync([]);
   assert.deepEqual([notes.destroyed, host.take(), r.timers.map(t => t.cancelled)], [true, [], [true]]);
   r.timers[0]?.fn();
 });
 
-test('组件变了：页面尺寸变了改窗口大小并告诉收帧方；帧率上限变了跟着设；纹理倍数或出不出声变了重建窗口，收帧方和画不画照旧', () => {
+test('组件变化：页面尺寸变化时调整窗口大小并通知收帧方；帧率上限变化时同步设置；纹理倍数或发声设置变化时重建窗口，收帧方和绘制状态保持不变', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490, scale: 2, fps: 60 })]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
   win.take();
   host.take();
-  // 尺寸(计划里的尺寸跟着变，页面重载)
+  // 尺寸(计划中的尺寸随之变化，页面重载)
   r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2, fps: 60 }, { size: { width: 1000, height: 350 } })]);
   assert.deepEqual(win.take(), ['setContentSize 1000x350', 'reload']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 2000, height: 700 }]);
   // 帧率上限
   r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2, fps: 30 }, { size: { width: 1000, height: 350 } })]);
   assert.deepEqual([win.take(), host.take()], [['setFrameRate 30'], []]);
-  // 倍数：重建，新窗口按新的倍数；同一个收帧方接着收
+  // 倍数：重建，新窗口采用新倍数；由同一收帧方继续接收
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.kb', on: false });
   win.take();
   r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 1, fps: 30 }, { size: { width: 1000, height: 350 } })]);
@@ -889,12 +889,12 @@ test('组件变了：页面尺寸变了改窗口大小并告诉收帧方；帧�
   assert.ok(rebuilt && rebuilt !== win);
   assert.deepEqual([win.destroyed, rebuilt.spec.scale, r.windows.length], [true, 1, 2]);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 1000, height: 350 }, { t: 'pnState', component: DISPLAY, id: 'a.kb', state: 'loading' }]);
-  // 重建之前停着画：重建后还是停着
+  // 重建前已停止绘制：重建后仍保持停止
   assert.deepEqual(rebuilt.take().slice(-2), ['stopPainting', 'throttle true']);
   const late = frameOf(1n);
   rebuilt.events.paint(late);
   assert.equal(late.released, 1);
-  // 出不出声
+  // 是否发声
   r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 1, fps: 30 }, { size: { width: 1000, height: 350 }, sound: true })]);
   assert.deepEqual([rebuilt.destroyed, r.windows.length, r.windows.at(-1)?.spec.sound], [true, 3, true]);
 });
@@ -912,12 +912,12 @@ test('组件变了：能不能取得焦点变了，窗口方式的页面重建�
   assert.ok(rebuilt && rebuilt !== win && rebuilt !== offscreen);
   assert.deepEqual([win.destroyed, rebuilt.spec.id, rebuilt.spec.mode, rebuilt.spec.focusable], [true, 'a.kb', 'window', false]);
   assert.deepEqual([offscreen.destroyed, offscreen.take(), r.windows.length], [false, ['reload'], 3]);
-  // 变回去：窗口方式的再重建一次
+  // 恢复原设置：窗口方式的页面再次重建
   r.pages.sync([specOf('a.kb'), specOf('a.clock', {}, { focusable: false })]);
   assert.deepEqual([rebuilt.destroyed, r.windows.at(-1)?.spec.focusable, r.windows.length, offscreen.take()], [true, true, 4, []]);
 });
 
-test('组件变了：保留期里的页面要重建时只销毁，不建新窗口(没有人收帧的离屏窗口不空画)；显示方再来开时按新的清单建', () => {
+test('组件变化：保留期内需要重建的页面仅销毁、不创建新窗口(无收帧方的离屏窗口不进行无效绘制)；显示方再次打开时按新清单创建', () => {
   const r = rig([specOf('a.kb', { scale: 2 })]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
@@ -928,7 +928,7 @@ test('组件变了：保留期里的页面要重建时只销毁，不建新窗�
   assert.deepEqual([win.take(), win.destroyed, r.windows.length, r.dropped, r.timers.map(t => t.cancelled)], [['destroy'], true, 1, [win.id], [true]]);
   assert.deepEqual(host.take(), []);
   assert.equal(r.pages.planOf(win.id), null);
-  // 取消了的计时到点不出错；之前的收帧方的消息不算
+  // 已取消的计时到期不报错；原收帧方的消息无效
   r.timers[0]?.fn();
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.kb', on: true });
   assert.equal(r.windows.length, 1);
@@ -936,7 +936,7 @@ test('组件变了：保留期里的页面要重建时只销毁，不建新窗�
   assert.deepEqual([fresh.spec.scale, r.windows.length], [1.5, 2]);
 });
 
-test('面板目录：变了才通知出去；页面的计划变了目录没变时不通知', () => {
+test('面板目录：仅在变化时发出通知；页面计划变化而目录未变时不通知', () => {
   const r = rig([]);
   assert.deepEqual([r.lists, r.pages.list], [[], []]);
   r.pages.sync([specOf('a.clock'), specOf('a.notes')]);
@@ -949,7 +949,7 @@ test('面板目录：变了才通知出去；页面的计划变了目录没变�
   assert.deepEqual(r.lists.slice(1), [['a.notes', 'a.clock'], ['a.notes', 'a.clock'], []]);
 });
 
-test('加载失败和渲染进程退出：收帧方得到 failed 和原因，记进这块面板的错误并写日志；加载好了清掉；显示方再开时重建窗口', () => {
+test('加载失败和渲染进程退出：收帧方收到 failed 和原因，记入该面板的错误并写入日志；加载成功后清除；显示方再次打开时重建窗口', () => {
   const r = rig([specOf('a.clock'), specOf('a.notes')]);
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -958,10 +958,10 @@ test('加载失败和渲染进程退出：收帧方得到 failed 和原因，记
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'failed', detail: 'ERR_FILE_NOT_FOUND (-6)' }]);
   assert.deepEqual([...r.pages.errors], [['a.clock', 'ERR_FILE_NOT_FOUND (-6)']]);
   assert.deepEqual([r.state.failed, r.logs], [1, ['error a.clock: panel page failed: ERR_FILE_NOT_FOUND (-6)']]);
-  // 同样的错误再报一次不重复通知
+  // 相同错误再次上报时不重复通知
   win.events.failed('ERR_FILE_NOT_FOUND (-6)');
   assert.deepEqual([host.take(), r.state.failed], [[], 1]);
-  // 显示方再开：销毁重建，从加载开始；错误清掉
+  // 显示方再次打开：销毁并重建，从加载阶段开始；清除错误
   const again = r.open(host, 'a.clock');
   assert.notEqual(again, win);
   assert.deepEqual([win.destroyed, [...r.pages.errors], r.state.failed], [true, [], 2]);
@@ -972,12 +972,12 @@ test('加载失败和渲染进程退出：收帧方得到 failed 和原因，记
   again.events.failed('page process gone: crashed 1');
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'failed', detail: 'page process gone: crashed 1' }]);
   assert.deepEqual([...r.pages.errors], [['a.clock', 'page process gone: crashed 1']]);
-  // 组件变了重载这一页：重新加载好之后错误清掉
+  // 组件变化导致该页重载：重新加载完成后清除错误
   r.pages.sync([specOf('a.clock', {}, { remotes: ['x'] }), specOf('a.notes')]);
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'loading' }]);
   again.events.loaded();
   assert.deepEqual([host.take(), [...r.pages.errors]], [[{ t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'ready' }], []]);
-  // 出错的页面销毁时错误跟着清掉
+  // 出错页面销毁时一并清除错误
   const notes = r.open(host, 'a.notes');
   notes.events.failed('boom');
   assert.equal(r.pages.errors.get('a.notes'), 'boom');
@@ -985,7 +985,7 @@ test('加载失败和渲染进程退出：收帧方得到 failed 和原因，记
   assert.deepEqual([...r.pages.errors], []);
 });
 
-test('页面自己重新加载：报给宿主(清掉它登记的总线频道)，状态回到 loading，加载完再回 ready', () => {
+test('页面自行重新加载：通知宿主(清除其登记的总线频道)，状态回到 loading，加载完成后恢复为 ready', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock');
@@ -1000,7 +1000,7 @@ test('页面自己重新加载：报给宿主(清掉它登记的总线频道)，
   assert.deepEqual(r.restarted, [win.id, win.id]);
 });
 
-test('离屏窗口被系统改了大小：改回登记的尺寸，同一页只写一次警告；差几个像素不算', () => {
+test('离屏窗口被系统调整大小：恢复为登记的尺寸，同一页仅记录一次警告；相差数个像素时不处理', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490 })]);
   const win = r.open(displayHost(), 'a.kb');
   win.take();
@@ -1016,7 +1016,7 @@ test('离屏窗口被系统改了大小：改回登记的尺寸，同一页只�
   assert.deepEqual([win.take(), r.logs.length], [['setContentSize 1400x490'], 1]);
 });
 
-test('离屏页面画出的比登记的尺寸多几个像素：把窗口设小这么多；同一个大小的帧只比对一次，一页最多改两次；差得多的不动', () => {
+test('离屏页面绘制尺寸比登记尺寸多出数个像素：将窗口按差值缩小；同一尺寸的帧仅比对一次，每页最多调整两次；差值较大时不调整', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490 }), specOf('a.big', { width: 1400, height: 490, scale: 2 }), specOf('a.clock')]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
@@ -1024,12 +1024,12 @@ test('离屏页面画出的比登记的尺寸多几个像素：把窗口设小�
   // 正好是登记的尺寸：不动
   win.events.paint(frameOf(1n, 'frame', 1400, 490));
   assert.deepEqual(win.take(), []);
-  // 宽高各多 1 像素：窗口各设小 1；还在路上的同样大小的帧不算
+  // 宽高各多 1 像素：窗口各缩小 1；尚未到达的同尺寸帧不计入
   win.events.paint(frameOf(2n, 'frame', 1401, 491));
   win.events.paint(frameOf(3n, 'frame', 1401, 491));
   win.events.resized();
   assert.deepEqual([win.take(), r.logs], [['setContentSize 1399x489'], []]);
-  // 设小之后画出的对上了：窗口不动；帧照常交给收帧方，宽高是帧的像素
+  // 缩小后绘制尺寸一致：窗口不再调整；帧正常交给收帧方，宽高为帧的像素
   host.take();
   win.events.paint(frameOf(4n, 'frame', 1400, 490));
   assert.deepEqual(win.take(), []);
@@ -1042,7 +1042,7 @@ test('离屏页面画出的比登记的尺寸多几个像素：把窗口设小�
   win.events.paint(frameOf(5n, 'popup', 300, 100));
   assert.deepEqual(win.take(), []);
 
-  // 纹理是 2 倍的：按页面像素算；设小之后反而少了 1 像素的设回去，一页只改两次
+  // 纹理为 2 倍：按页面像素计算；缩小后若少 1 像素则恢复原尺寸，每页仅调整两次
   const big = r.open(host, 'a.big');
   big.take();
   big.events.paint(frameOf(6n, 'frame', 2802, 980));
@@ -1053,7 +1053,7 @@ test('离屏页面画出的比登记的尺寸多几个像素：把窗口设小�
   big.events.paint(frameOf(9n, 'frame', 2800, 980));
   assert.deepEqual(big.take(), []);
 
-  // 差得多(窗口被系统夹小了)：不归这里
+  // 差值较大(窗口被系统限制缩小)：不在此处理
   const clock = r.open(host, 'a.clock');
   clock.take();
   clock.events.paint(frameOf(10n, 'frame', 300, 200));
@@ -1066,7 +1066,7 @@ test('离屏页面画出的比登记的尺寸多几个像素：把窗口设小�
   assert.deepEqual(shown.take(), []);
 });
 
-test('离屏页面的尺寸在清单里改了：按新的尺寸设窗口，之前为了对上画面设小的那一点不留，重新比对', () => {
+test('离屏页面的尺寸在清单中修改：按新尺寸设置窗口，不保留此前为匹配画面而缩小的差值，重新比对', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490 })]);
   const win = r.open(displayHost(), 'a.kb');
   win.take();
@@ -1078,7 +1078,7 @@ test('离屏页面的尺寸在清单里改了：按新的尺寸设窗口，之�
   assert.deepEqual(win.take(), ['setContentSize 999x350']);
 });
 
-test('页面要改成的宽高：null 是清单里的值，数取整并夹在 64–4096；不是数、少给了一项、纹理像素超过上限的不改', () => {
+test('页面请求的宽高：null 表示清单中的值，数值取整并限制在 64–4096；非数值、缺少一项、纹理像素超过上限的不修改', () => {
   const info = infoOf('a.kb', { width: 1400, height: 490, scale: 1.5 });
   assert.deepEqual(pageSize(info, null, null), { width: 1400, height: 490 });
   assert.deepEqual(pageSize(info, 932.6, null), { width: 933, height: 490 });
@@ -1089,7 +1089,7 @@ test('页面要改成的宽高：null 是清单里的值，数取整并夹在 64
   assert.deepEqual(pageSize({ ...info, scale: 1 }, 1900, 1000), { width: 1900, height: 1000 });
 });
 
-test('页面改自己的宽高：窗口改大小，收帧方得到新的纹理像素，计划里的宽高跟着变；一样的不做，改不了的不动；别的页面调不了', () => {
+test('页面修改自身宽高：窗口调整大小，收帧方收到新的纹理像素，计划中的宽高随之变化；相同值不处理，无法修改的保持不变；其他页面无法调用', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490, scale: 1.5 }), specOf('a.clock')]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
@@ -1100,7 +1100,7 @@ test('页面改自己的宽高：窗口改大小，收帧方得到新的纹理�
   assert.deepEqual(win.take(), ['setContentSize 933x490']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 1400, height: 735 }]);
   assert.deepEqual(sizeOf(r, win.id), { width: 933, height: 490 });
-  // 一样的不做；改不了的回现在的宽高
+  // 相同值不处理；无法修改时返回当前宽高
   assert.deepEqual([r.pages.resize(win.id, 933.2, 490), r.pages.resize(win.id, 'wide', null), r.pages.resize(win.id, 4000, 4000)], [
     { width: 933, height: 490 }, { width: 933, height: 490 }, { width: 933, height: 490 },
   ]);
@@ -1109,18 +1109,18 @@ test('页面改自己的宽高：窗口改大小，收帧方得到新的纹理�
   assert.deepEqual(r.pages.resize(win.id, null, null), { width: 1400, height: 490 });
   assert.deepEqual(win.take(), ['setContentSize 1400x490']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 2100, height: 735 }]);
-  // 别的面板的页面不受影响；不是面板页面的调不了；面板目录里还是清单的宽高，没有再通知
+  // 其他面板的页面不受影响；非面板页面无法调用；面板目录中仍为清单的宽高，不再发出通知
   assert.deepEqual([clock.take(), sizeOf(r, clock.id), r.pages.resize(999, 500, 300)], [[], { width: 480, height: 200 }, null]);
   assert.deepEqual([r.lists, r.pages.list.find(p => p.id === 'a.kb')?.width], [[['a.kb', 'a.clock']], 1400]);
 });
 
-test('页面改过的宽高：离屏窗口对尺寸、被系统改大小后改回都按它；页面重载、换收帧方时照旧；页面销毁后再开回到清单的宽高', () => {
+test('页面修改过的宽高：离屏窗口的尺寸校准、被系统调整大小后的恢复均以其为准；页面重载、更换收帧方时保持不变；页面销毁后再次打开时恢复为清单的宽高', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490 })]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
   r.pages.resize(win.id, 933, 490);
   win.take();
-  // 画出来多一个像素：按改后的宽高设小
+  // 绘制结果多出一个像素：按修改后的宽高缩小
   win.events.paint(frameOf(1n, 'frame', 934, 490));
   assert.deepEqual(win.take(), ['setContentSize 932x490']);
   win.size = [1400, 490];
@@ -1129,17 +1129,17 @@ test('页面改过的宽高：离屏窗口对尺寸、被系统改大小后改�
   // 计划变了：重载，宽高照旧
   r.pages.sync([specOf('a.kb', { width: 1400, height: 490 }, { remotes: ['keyboard'] })]);
   assert.deepEqual([win.take(), sizeOf(r, win.id)], [['reload'], { width: 933, height: 490 }]);
-  // 换一个进程来开：接走原页面，报的是改后的纹理像素
+  // 由另一进程打开：接管原页面，上报修改后的纹理像素
   const other = displayHost(5);
   assert.equal(r.open(other, 'a.kb'), win);
   assert.deepEqual(other.take()[0], { t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 933, height: 490 });
-  // 关掉再开：新窗口是清单的宽高
+  // 关闭后重新打开：新窗口采用清单的宽高
   r.say(other, { t: 'pnClose', component: DISPLAY, id: 'a.kb', linger: false });
   const fresh = r.open(other, 'a.kb');
   assert.deepEqual([win.destroyed, fresh.spec.width, fresh.spec.height, sizeOf(r, fresh.id)], [true, 1400, 490, { width: 1400, height: 490 }]);
 });
 
-test('页面改过的宽高：清单里的宽高变了回到清单的；重建窗口(纹理倍数变了)时放得下的照旧、放不下的回到清单的', () => {
+test('页面修改过的宽高：清单中的宽高变化时恢复为清单值；重建窗口(纹理倍数变化)时未超出上限的保持不变，超出上限的恢复为清单值', () => {
   const r = rig([specOf('a.kb', { width: 1400, height: 490 })]);
   const host = displayHost();
   const win = r.open(host, 'a.kb');
@@ -1160,12 +1160,12 @@ test('页面改过的宽高：清单里的宽高变了回到清单的；重建�
   assert.deepEqual([third.spec.width, third.spec.height, sizeOf(r, third.id)], [933, 490, { width: 933, height: 490 }]);
   assert.deepEqual(host.take()[0], { t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 1866, height: 980 });
   third.take();
-  // 清单里的宽高变了：回到清单的(计划跟着变，页面重载)
+  // 清单中的宽高变化：恢复为清单值(计划随之变化，页面重载)
   r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2 }, { size: { width: 1000, height: 350 } })]);
   assert.deepEqual([third.take(), sizeOf(r, third.id)], [['setContentSize 1000x350', 'reload'], { width: 1000, height: 350 }]);
 });
 
-test('窗口被关掉(窗口方式下用户关的)：页面拿掉并注销，收帧方得到 gone；窗口不另外销毁', () => {
+test('窗口被关闭(窗口方式下由用户关闭)：移除页面并注销，收帧方收到 gone；窗口不再单独销毁', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock', 'window');
@@ -1178,7 +1178,7 @@ test('窗口被关掉(窗口方式下用户关的)：页面拿掉并注销，收
   assert.notEqual(r.open(host, 'a.clock', 'window'), win);
 });
 
-test('开不了的页面：建窗口出错、登记出错都回 failed 并写日志；登记出错的窗口销毁，不留页面', () => {
+test('无法打开的页面：创建窗口出错、登记出错均返回 failed 并记录日志；登记出错的窗口予以销毁，不保留页面', () => {
   const r = rig();
   const host = displayHost();
   r.state.windowError = 'no gpu';
@@ -1239,7 +1239,7 @@ function canvasRig(specs: PanelSpec[] = [specOf('a.clock')]): Rig {
 // 一条 pnCanvas；over 里可以放不合格的值
 const canvasAsk = (over: Record<string, unknown> = {}): PanelRequest => ({ t: 'pnCanvas', component: OWNER, entry: ENTRY, ...SHAPE, ...over }) as PanelRequest;
 
-// 让 host 里的组件开它的画布页面，回这一页当前的窗口
+// 使 host 中的组件打开其画布页面，返回该页当前的窗口
 function openCanvas(r: Rig, host: FakeHost, over: Record<string, unknown> = {}): FakeWindow {
   const ask = canvasAsk(over);
   r.say(host, ask);
@@ -1272,7 +1272,7 @@ test('画布页面的宽高、倍数、帧率：宽高是 64–4096 的整数，
   for (const raw of bad) assert.equal(canvasShape(raw), null, JSON.stringify(raw));
 });
 
-test('开画布页面：按给的宽高、倍数建离屏窗口(不出声)，先登记成这个组件的画布页面再加载它自己的源；设帧率，回纹理大小和状态，开始画', () => {
+test('打开画布页面：按给定的宽高、倍数创建离屏窗口(不发声)，登记为该组件的画布页面后加载其自身的源；设置帧率，返回纹理大小和状态并开始绘制', () => {
   const r = canvasRig();
   const host = ownerHost();
   const win = openCanvas(r, host, { width: 640, height: 360, scale: 1.5, fps: 24 });
@@ -1293,12 +1293,12 @@ test('开画布页面：按给的宽高、倍数建离屏窗口(不出声)，先
   win.events.loaded();
   assert.deepEqual(host.take(), [{ t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
   assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, true], [PAGE_IPC.visibleEvent, true]]);
-  // 画布页面自己改不了宽高(那是面板页面的)
+  // 画布页面不能自行修改宽高(该能力仅属于面板页面)
   assert.equal(r.pages.resize(win.id, 800, 400), null);
   assert.deepEqual(win.take(), []);
 });
 
-test('开画布页面：组件不在这个进程里、包里没有这个入口、入口不是包内的相对路径、宽高倍数帧率不合格的都回 failed，不建窗口', () => {
+test('打开画布页面：组件不在该进程中、包中无该入口、入口不是包内相对路径、宽高倍数或帧率不合格的均返回 failed，不创建窗口', () => {
   const r = canvasRig();
   const host = ownerHost();
   // 组件不在这个进程里：写一行警告(同样的 10 秒内只写一次)
@@ -1308,7 +1308,7 @@ test('开画布页面：组件不在这个进程里、包里没有这个入口�
     assert.deepEqual(statesOf(stranger), [[OWNER, SHEET, 'failed', 'not in this process']]);
   }
   assert.deepEqual(r.logs, [`warn ${OWNER}: cannot open canvas page canvas.js: the component is not in this process`]);
-  // 别的组件替它开：发起的组件就是页面的主人，替不了
+  // 其他组件代为打开：发起组件即为页面所有者，不能代为打开
   r.say(host, canvasAsk({ component: 'a.other' }));
   assert.deepEqual(statesOf(host), [['a.other', 'a.other/canvas.js', 'failed', 'no such entry']]);
   // 包里没有这个入口
@@ -1319,7 +1319,7 @@ test('开画布页面：组件不在这个进程里、包里没有这个入口�
     r.say(host, canvasAsk({ entry }));
     assert.deepEqual(statesOf(host), [[OWNER, `a.snap/${entry}`, 'failed', 'bad request']], entry);
   }
-  // 宽高、倍数、帧率不合格：不替它换成合格的值
+  // 宽高、倍数、帧率不合格：不自动修正为合格值
   for (const over of [{ width: 63 }, { height: 5000 }, { width: 640.5 }, { scale: 3 }, { fps: 0 }, { fps: 120 }, { width: 2049, height: 2048 }, { width: '640' }, { fps: undefined }]) {
     r.say(host, canvasAsk(over));
     assert.deepEqual(statesOf(host), [[OWNER, SHEET, 'failed', 'bad request']], JSON.stringify(over));
@@ -1331,7 +1331,7 @@ test('开画布页面：组件不在这个进程里、包里没有这个入口�
   assert.deepEqual([r.windows.length, r.canvased, r.logs.length], [0, [], 1]);
 });
 
-test('开画布页面不要求是显示方：显示方是别的组件时照样开得了；这个组件开目录里的面板仍然被拒', () => {
+test('打开画布页面不要求为显示方：显示方为其他组件时仍可打开；该组件打开目录中的面板仍被拒绝', () => {
   const r = canvasRig();
   const host = ownerHost();
   assert.equal(r.state.display, DISPLAY);
@@ -1347,7 +1347,7 @@ test('开画布页面不要求是显示方：显示方是别的组件时照样�
   assert.equal(r.windows.length, 2);
 });
 
-test('画布页面只认开它的组件：同一个进程里别的组件发的 pnClose、pnPaint、pnRelease、pnInput、pnFps、pnResize 都不算；别的进程用这个组件 id 来开被拒，原页面不动', () => {
+test('画布页面仅接受打开它的组件：同一进程中其他组件发送的 pnClose、pnPaint、pnRelease、pnInput、pnFps、pnResize 均无效；其他进程以该组件 id 打开时被拒绝，原页面不变', () => {
   const r = canvasRig();
   const host = ownerHost();
   const win = openCanvas(r, host);
@@ -1369,14 +1369,14 @@ test('画布页面只认开它的组件：同一个进程里别的组件发的 p
   r.say(stranger, { t: 'pnClose', component: OWNER, id: SHEET, linger: false });
   assert.deepEqual(statesOf(stranger), [[OWNER, SHEET, 'failed', 'not in this process']]);
   assert.deepEqual([win.take(), win.destroyed, host.take(), r.windows.length], [[], false, [], 1]);
-  // 开它的组件发的照常算
+  // 打开它的组件发送的消息正常生效
   r.say(host, { t: 'pnInput', component: OWNER, id: SHEET, event: { kind: 'down', x: 10, y: 20 } });
   r.say(host, { t: 'pnFps', component: OWNER, id: SHEET, fps: 90 });
   r.say(host, { t: 'pnRelease', component: OWNER, id: SHEET, seq: 1 });
   assert.deepEqual([win.inputs, win.take(), held.released], [[{ type: 'mouseDown', x: 10, y: 20, button: 'left', clickCount: 1 }], ['setFrameRate 30'], 1]);
 });
 
-test('画布页面出帧：句柄复制进开它的组件所在的进程，帧的页面 id 是「组件 id/入口」；压着的帧超过 HELD_MAX 时放掉最早的并发 pnDrop；停画时不交', () => {
+test('画布页面出帧：句柄复制到打开它的组件所在进程，帧的页面 id 为「组件 id/入口」；保留的帧超过 HELD_MAX 时释放最早的并发送 pnDrop；停止绘制时不交付', () => {
   const r = canvasRig();
   const host = ownerHost(5555);
   const win = openCanvas(r, host, { scale: 2 });
@@ -1393,7 +1393,7 @@ test('画布页面出帧：句柄复制进开它的组件所在的进程，帧�
   // 指点事件的坐标按纹理倍数换成页面像素
   r.say(host, { t: 'pnInput', component: OWNER, id: SHEET, event: { kind: 'move', x: 200, y: 100, held: false } });
   assert.deepEqual(win.inputs, [{ type: 'mouseMove', x: 100, y: 50, modifiers: [] }]);
-  // 停画：帧不交，页面得到通知
+  // 停止绘制：不交付帧，页面收到通知
   win.take();
   win.sent.length = 0;
   r.say(host, { t: 'pnPaint', component: OWNER, id: SHEET, on: false });
@@ -1402,7 +1402,7 @@ test('画布页面出帧：句柄复制进开它的组件所在的进程，帧�
   assert.deepEqual([win.take(), win.sent, idle.released, host.take()], [['stopPainting', 'throttle true'], [[PAGE_IPC.visibleEvent, false]], 1, []]);
 });
 
-test('入口路径只认一种写法：带反斜杠、「.」段的回 failed，包里有这个文件也不开，一个文件开不成两页', () => {
+test('入口路径仅接受唯一规范写法：带反斜杠或「.」段的返回 failed，即使包中存在该文件也不打开，同一文件不能打开为两页', () => {
   const r = canvasRig();
   const host = ownerHost();
   const inner = 'lib/sheet.js';
@@ -1414,12 +1414,12 @@ test('入口路径只认一种写法：带反斜杠、「.」段的回 failed，
     assert.deepEqual(statesOf(host), [[OWNER, `a.snap/${entry}`, 'failed', 'bad request']], entry);
   }
   assert.deepEqual([r.windows.length, r.canvased], [0, []]);
-  // 唯一的那种写法照常开
+  // 规范写法正常打开
   const win = openCanvas(r, host, { entry: inner });
   assert.deepEqual([r.windows.length, win.spec.id, statesOf(host)], [1, `a.snap/${inner}`, [[OWNER, `a.snap/${inner}`, 'loading', undefined]]]);
 });
 
-test('同一个入口只有一页：再开一次不建新窗口，接回原页面，大小和状态各发一次、帧率照这一次给的；宽高不同时改窗口；倍数不同或出过错时销毁重建', () => {
+test('同一入口仅一页：再次打开时不创建新窗口，复用原页面，大小和状态各发送一次，帧率采用本次请求的值；宽高不同时调整窗口；倍数不同或出过错时销毁重建', () => {
   const r = canvasRig();
   const host = ownerHost();
   const win = openCanvas(r, host);
@@ -1428,11 +1428,11 @@ test('同一个入口只有一页：再开一次不建新窗口，接回原页�
   win.events.paint(held);
   win.take();
   host.take();
-  // 一样的再开一次
+  // 以相同参数再次打开
   assert.equal(openCanvas(r, host), win);
   assert.deepEqual([r.windows.length, held.released, win.take()], [1, 1, ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']]);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 640, height: 360 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
-  // 用 pnFps 调低过帧率：一样的再开一次，帧率回到这一次给的
+  // 已用 pnFps 降低帧率：以相同参数再次打开，帧率恢复为本次请求的值
   r.say(host, { t: 'pnFps', component: OWNER, id: SHEET, fps: 5 });
   assert.deepEqual(win.take(), ['setFrameRate 5']);
   assert.equal(openCanvas(r, host), win);
@@ -1442,7 +1442,7 @@ test('同一个入口只有一页：再开一次不建新窗口，接回原页�
   assert.equal(openCanvas(r, host, { width: 800, height: 450, fps: 10 }), win);
   assert.deepEqual(win.take(), ['setContentSize 800x450', 'setFrameRate 10', 'throttle false', 'startPainting', 'invalidate']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 800, height: 450 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
-  // 帧率的上限跟着这一次给的
+  // 帧率上限采用本次请求的值
   r.say(host, { t: 'pnFps', component: OWNER, id: SHEET, fps: 30 });
   assert.deepEqual(win.take(), ['setFrameRate 10']);
   // 计划变了(入口文件变了)：再开时重新登记并重载；状态只发一次
@@ -1463,7 +1463,7 @@ test('同一个入口只有一页：再开一次不建新窗口，接回原页�
   assert.deepEqual([sharp.destroyed, r.windows.length, [...r.pages.errors]], [true, 3, []]);
 });
 
-test('改画布页面的宽高(pnResize)：窗口改大小并告诉收帧方，对尺寸的微调重新来；不合格的不改并写一行警告；面板页面不认', () => {
+test('修改画布页面的宽高(pnResize)：窗口调整大小并通知收帧方，尺寸校准重新进行；不合格的不修改并记录一条警告；面板页面不接受该消息', () => {
   const r = canvasRig();
   const host = ownerHost();
   const win = openCanvas(r, host);
@@ -1475,12 +1475,12 @@ test('改画布页面的宽高(pnResize)：窗口改大小并告诉收帧方，�
   r.say(host, { t: 'pnResize', component: OWNER, id: SHEET, width: 800, height: 400 });
   assert.deepEqual(win.take(), ['setContentSize 800x400']);
   assert.deepEqual(host.take().filter(m => m.t === 'pnSize'), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 800, height: 400 }]);
-  // 被系统改了大小时改回新的宽高，不带之前设小的那 2 个像素
+  // 被系统调整大小时恢复为新的宽高，不保留此前缩小的 2 个像素
   win.size = [1000, 500];
   win.events.resized();
   assert.deepEqual(win.take(), ['setContentSize 800x400']);
   assert.deepEqual(r.logs, [`warn ${OWNER}: canvas page canvas.js was resized to 1000×500 by the system, restored to 800×400`]);
-  // 一样的宽高不做
+  // 宽高相同时不处理
   r.say(host, { t: 'pnResize', component: OWNER, id: SHEET, width: 800, height: 400 });
   assert.deepEqual([win.take(), host.take().filter(m => m.t === 'pnSize')], [[], []]);
   // 不合格：纹理像素超限、超出范围、不是整数、不是数
@@ -1492,7 +1492,7 @@ test('改画布页面的宽高(pnResize)：窗口改大小并告诉收帧方，�
   // 再开一次时窗口按新的宽高
   assert.equal(openCanvas(r, host, { width: 800, height: 400 }), win);
   assert.deepEqual(win.take(), ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']);
-  // 面板页面不认 pnResize
+  // 面板页面不接受 pnResize
   const display = displayHost();
   const clock = r.open(display, 'a.clock');
   clock.take();
@@ -1501,7 +1501,7 @@ test('改画布页面的宽高(pnResize)：窗口改大小并告诉收帧方，�
   assert.deepEqual([clock.take(), display.take(), sizeOf(r, clock.id)], [[], [], { width: 480, height: 200 }]);
 });
 
-test('画布页面的保留期：组件停用(pnClose 带 linger)或进程退出后停画保留 LINGER_MS，期间再开接回原页面，到期销毁并注销；直接关的立即销毁', () => {
+test('画布页面的保留期：组件停用(pnClose 带 linger)或进程退出后停止绘制并保留 LINGER_MS，保留期内再次打开时复用原页面，到期销毁并注销；直接关闭的立即销毁', () => {
   const r = canvasRig();
   r.canvases.set(canvasId(OWNER, 'second.js'), canvasPlanOf(OWNER, 'second.js'));
   const host = ownerHost(5555);
@@ -1515,14 +1515,14 @@ test('画布页面的保留期：组件停用(pnClose 带 linger)或进程退出
   // 组件停用
   r.say(host, { t: 'pnClose', component: OWNER, id: SHEET, linger: true });
   assert.deepEqual([win.take(), win.destroyed, held.released, r.timers.map(t => [t.ms, t.cancelled])], [['stopPainting', 'throttle true'], false, 1, [[LINGER_MS, false]]]);
-  // 放开之后它发的消息不算
+  // 释放后其发送的消息无效
   r.say(host, { t: 'pnPaint', component: OWNER, id: SHEET, on: true });
   assert.deepEqual(win.take(), []);
-  // 期间再开：还是那个窗口，没有重新加载
+  // 保留期内再次打开：仍为原窗口，未重新加载
   assert.equal(openCanvas(r, host), win);
   assert.deepEqual([r.timers.map(t => t.cancelled), win.take(), r.canvased.length, r.restarted], [[true], ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate'], 2, []]);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 640, height: 360 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
-  // 进程退出：两页都进保留期；重启后的进程接回
+  // 进程退出：两页均进入保留期；重启后的进程恢复使用原页面
   r.native.calls.length = 0;
   r.pages.hostGone(host);
   assert.deepEqual([win.take(), second.take(), r.native.calls], [['stopPainting', 'throttle true'], ['stopPainting', 'throttle true'], ['close 700']]);
@@ -1530,17 +1530,17 @@ test('画布页面的保留期：组件停用(pnClose 带 linger)或进程退出
   assert.equal(openCanvas(r, again), win);
   win.events.paint(frameOf(2n));
   assert.deepEqual(again.take().map(m => m.t), ['pnSize', 'pnState', 'pnFrame']);
-  // 没人接的那一页到期销毁并注销
+  // 未被接管的页面到期后销毁并注销
   assert.deepEqual(r.timers.map(t => t.cancelled), [true, true, false]);
   r.timers[2]?.fn();
   assert.deepEqual([second.destroyed, win.destroyed, r.dropped], [true, false, [second.id]]);
   assert.equal(r.pages.planOf(second.id), null);
-  // 直接关：立即销毁
+  // 直接关闭：立即销毁
   r.say(again, { t: 'pnClose', component: OWNER, id: SHEET, linger: false });
   assert.deepEqual([win.destroyed, r.dropped, r.timers.length], [true, [second.id, win.id], 3]);
 });
 
-test('组件变了：开画布页面的组件不在用了(或包里没有这个入口了)的页面销毁，收帧方得到 gone；计划变了的只重载这一页并重新登记；面板目录的通知不受影响', () => {
+test('组件变化：打开画布页面的组件已停用(或包中已无该入口)时销毁页面，收帧方收到 gone；计划变化的仅重载该页并重新登记；面板目录的通知不受影响', () => {
   const r = canvasRig();
   r.canvases.set(canvasId(OWNER, 'second.js'), canvasPlanOf(OWNER, 'second.js'));
   const host = ownerHost();
@@ -1563,12 +1563,12 @@ test('组件变了：开画布页面的组件不在用了(或包里没有这个�
   assert.deepEqual(host.take(), [{ t: 'pnState', component: OWNER, id: SHEET, state: 'loading' }]);
   win.events.loaded();
   host.take();
-  // 组件关了：页面销毁
+  // 组件停用：销毁页面
   r.canvases.delete(SHEET);
   r.pages.sync([specOf('a.clock')]);
   assert.deepEqual([win.destroyed, second.destroyed, r.dropped], [true, false, [win.id]]);
   assert.deepEqual(host.take(), [{ t: 'pnState', component: OWNER, id: SHEET, state: 'gone', detail: 'removed' }]);
-  // 之后开不了
+  // 此后无法打开
   r.say(host, canvasAsk());
   assert.deepEqual(statesOf(host), [[OWNER, SHEET, 'failed', 'no such entry']]);
   // 面板目录变了照常通知，画布页面不在目录里
@@ -1590,7 +1590,7 @@ test('画布页面的上限：一个组件最多 CANVAS_PER_OWNER 页，全部�
   r.say(host, canvasAsk({ component: first, entry: 'three.js' }));
   assert.deepEqual(statesOf(host), [[first, `${first}/three.js`, 'failed', 'too many pages']]);
   assert.deepEqual(r.logs, [`warn ${first}: cannot open canvas page three.js: 2 canvas pages of this component are open already`]);
-  // 已经开着的再开不算新的一页；保留期里的也占着
+  // 再次打开已打开的页面不计为新页面；保留期内的页面同样占用名额
   openCanvas(r, host, { component: first, entry: 'one.js' });
   r.say(host, { t: 'pnClose', component: first, id: `${first}/one.js`, linger: true });
   r.say(host, canvasAsk({ component: first, entry: 'three.js' }));
@@ -1613,7 +1613,7 @@ test('画布页面的上限：一个组件最多 CANVAS_PER_OWNER 页，全部�
   assert.equal(openCanvas(r, host, { component: last, entry: 'one.js' }).destroyed, false);
 });
 
-test('面板页面和画布页面的上限各算各的：面板开满 PANEL_PAGES_MAX 页时画布页面照样能开，画布页面开满时面板照样能开', () => {
+test('面板页面和画布页面的上限分别计算：面板页面达到 PANEL_PAGES_MAX 页时画布页面仍可打开，画布页面达到上限时面板仍可打开', () => {
   const ids = Array.from({ length: PANEL_PAGES_MAX + 1 }, (_, i) => `a.p${i}`);
   const r = rig(ids.map(id => specOf(id)));
   const owners = Array.from({ length: 4 }, (_, i) => `a.c${i}`);
@@ -1622,19 +1622,19 @@ test('面板页面和画布页面的上限各算各的：面板开满 PANEL_PAGE
   const host = new FakeHost(5555, owners);
   // 画布页面开满
   for (const c of owners) for (const e of ['one.js', 'two.js']) openCanvas(r, host, { component: c, entry: e });
-  // 面板照样开到它自己的上限
+  // 面板仍可打开至其自身上限
   for (const id of ids.slice(0, PANEL_PAGES_MAX)) r.open(display, id);
   assert.equal(r.windows.filter(w => !w.destroyed).length, CANVAS_PAGES_MAX + PANEL_PAGES_MAX);
   display.take();
   r.say(display, { t: 'pnOpen', component: DISPLAY, id: ids[PANEL_PAGES_MAX] ?? '', mode: 'frames' });
   assert.deepEqual(statesOf(display), [[DISPLAY, ids[PANEL_PAGES_MAX], 'failed', 'too many panels']]);
-  // 面板开满时关掉一张画布页面后还能再开一张
+  // 面板页面已满时，关闭一张画布页面后可再打开一张
   const c0 = owners[0] ?? '';
   r.say(host, { t: 'pnClose', component: c0, id: `${c0}/one.js`, linger: false });
   assert.equal(openCanvas(r, host, { component: c0, entry: 'one.js' }).destroyed, false);
 });
 
-test('画布页面出错：记在开它的组件上，日志的来源是这个组件；同一个组件的面板页面加载好了不清掉画布页面的错，各页的错各自清', () => {
+test('画布页面出错：记录在打开它的组件上，日志来源为该组件；同一组件的面板页面加载成功不清除画布页面的错误，各页面的错误分别清除', () => {
   // 这个组件自己也声明了一块面板
   const r = canvasRig([specOf(OWNER)]);
   const host = ownerHost();
@@ -1645,11 +1645,11 @@ test('画布页面出错：记在开它的组件上，日志的来源是这个�
   assert.deepEqual(host.take(), [{ t: 'pnState', component: OWNER, id: SHEET, state: 'failed', detail: 'ERR_FILE_NOT_FOUND (-6)' }]);
   assert.deepEqual([[...r.pages.errors], r.state.failed], [[[OWNER, 'ERR_FILE_NOT_FOUND (-6)']], 1]);
   assert.deepEqual(r.logs, [`error ${OWNER}: canvas page canvas.js failed: ERR_FILE_NOT_FOUND (-6)`]);
-  // 它的面板页面加载好了：画布页面的错还在
+  // 其面板页面加载成功：画布页面的错误仍保留
   const panel = r.open(display, OWNER);
   panel.events.loaded();
   assert.deepEqual([...r.pages.errors], [[OWNER, 'ERR_FILE_NOT_FOUND (-6)']]);
-  // 面板页面也出错：组件上显示先出错的那一页的原因；画布页面重新开好后剩面板页面的
+  // 面板页面也出错：组件显示最先出错页面的原因；画布页面重新打开成功后仅保留面板页面的错误
   panel.events.failed('panel boom');
   assert.deepEqual([...r.pages.errors], [[OWNER, 'ERR_FILE_NOT_FOUND (-6)']]);
   const fresh = openCanvas(r, host);
@@ -1658,10 +1658,10 @@ test('画布页面出错：记在开它的组件上，日志的来源是这个�
   fresh.events.failed('again');
   panel.events.loaded();
   assert.deepEqual([...r.pages.errors], [[OWNER, 'again']]);
-  // 出错的画布页面关掉时错误跟着清掉
+  // 出错的画布页面关闭时一并清除错误
   r.say(host, { t: 'pnClose', component: OWNER, id: SHEET, linger: false });
   assert.deepEqual([...r.pages.errors], []);
-  // 建窗口出错、登记出错：回 failed 并写日志，不留页面
+  // 创建窗口出错、登记出错：返回 failed 并记录日志，不保留页面
   r.logs.length = 0;
   r.state.windowError = 'no gpu';
   r.say(host, canvasAsk());
@@ -1673,7 +1673,7 @@ test('画布页面出错：记在开它的组件上，日志的来源是这个�
   assert.equal(r.windows.at(-1)?.destroyed, true);
 });
 
-test('外观通知和退出：sendAll 也发给画布页面；stop 连画布页面一起销毁', () => {
+test('外观通知和退出：sendAll 同样发给画布页面；stop 同时销毁画布页面', () => {
   const r = canvasRig();
   const host = ownerHost();
   const display = displayHost();

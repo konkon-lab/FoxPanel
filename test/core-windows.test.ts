@@ -12,7 +12,7 @@ const A = mod(`export default { name: 'a', apply(ctx, config) {
   ctx.window.page({ id: 'home', title: 'A' + config.n, icon: {}, component: {} });
   ctx.window.slot({ type: 'layout', component: {} });
 } }`);
-// x.b：等 gate 放行才登记；页面 home(和 x.a 抢)、b2、b3(撤销函数交给测试)，设置页一节 s
+// x.b：等 gate 放行才登记；页面 home(与 x.a 争用同一 id)、b2、b3(撤销函数交给测试)，设置页一节 s
 const B = mod(`export default { name: 'b', async apply(ctx) {
   const w = globalThis.__win;
   await w.gate;
@@ -86,7 +86,7 @@ async function reload(id: string, title: string): Promise<void> {
   await until(() => titleOf(id) === title, `${id} 的标题变成 ${title}`);
 }
 
-test('主窗口登记表：两个组件同时加载抢同一个页面 id，加载完的那个占着，另一个的这一页不放进去并写警告', async () => {
+test('主窗口登记表：两个组件同时加载并争用同一页面 id，先加载完成者占用该 id，另一个的这一页不放进去并写警告', async () => {
   const started = startWindows();
   await until(() => pages().includes('home@x.a'), 'x.a 的页面进登记表');
   assert.equal(windows.ready, false);

@@ -1,4 +1,4 @@
-// 配置文件 config.json：读出来收窄成 Settings(缺的项用默认值，格式不对的项修正)、整份保存。
+// 配置文件 config.json：读取并收窄为 Settings(缺失项使用默认值，格式无效的项予以修正)、整份保存。
 
 import fs from 'node:fs';
 import { readComponents } from './components/settings.ts';
@@ -72,7 +72,7 @@ export function loadSettings(file: string, preinstalledDir: string, log: Log): S
     try {
       fs.copyFileSync(file, `${file}.bad`);
     } catch {
-      // 文件本身读不了时留不了副本
+      // 文件本身无法读取时无法保留副本
     }
   }
   return readSettings(isObject(config) ? config['settings'] : undefined, preinstalledDir);

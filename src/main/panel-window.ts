@@ -1,6 +1,6 @@
-// 面板页面的窗口和句柄复制：把 Electron 的窗口、kernel32(复制句柄)和 user32(不取得焦点的窗口的标题栏)接成
+// 面板页面的窗口和句柄复制：将 Electron 窗口、kernel32(复制句柄)和 user32(不取得焦点的窗口的标题栏)封装为
 // panels.ts 和 title-bar.ts 用的接口，这里不放逻辑。
-// 页面在沙箱里，只有窄 preload(PageApi)；地址由核心给，页面自己去不了别的地址。
+// 页面在沙箱里，只有窄 preload(PageApi)；地址由核心给，页面无法自行导航到其他地址。
 
 import { BrowserWindow } from 'electron';
 import koffi from 'koffi';
@@ -12,9 +12,9 @@ const PROCESS_DUP_HANDLE = 0x40;    // OpenProcess 的权限：可以往这个�
 const DUPLICATE_SAME_ACCESS = 0x2;  // DuplicateHandle 的选项：新句柄的权限和原句柄相同
 const ERR_ABORTED = -3;             // 加载被新的加载打断(重新加载时)，不算失败
 const WM_MOUSEACTIVATE = 0x21;      // 窗口消息：鼠标按在没激活的窗口上
-const VK_LBUTTON = 1;               // 鼠标左边那个键的虚拟键码
-const VK_RBUTTON = 2;               // 鼠标右边那个键的虚拟键码
-const SM_SWAPBUTTON = 23;           // GetSystemMetrics 的项：系统设置里交换了鼠标左右键没有
+const VK_LBUTTON = 1;               // 鼠标左键的虚拟键码
+const VK_RBUTTON = 2;               // 鼠标右键的虚拟键码
+const SM_SWAPBUTTON = 23;           // GetSystemMetrics 的项：系统设置中是否交换了鼠标左右键
 const MOVE_ONLY = 0x15;             // SetWindowPos 的选项 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE：只改位置
 
 // koffi 的 uint64：安全整数范围内是 number，否则是 bigint
@@ -41,13 +41,13 @@ function kernel(): Kernel32 {
   return k32;
 }
 
-// 打开 pid 进程、能往里复制句柄的进程句柄；打不开返回 null
+// 打开 pid 进程、可向其复制句柄的进程句柄；无法打开时返回 null
 export function openProcess(pid: number): bigint | null {
   const handle = BigInt(kernel().open(PROCESS_DUP_HANDLE, false, pid));
   return handle ? handle : null;
 }
 
-// 把本进程的句柄复制进 process 进程，返回那边的句柄值；失败返回 null
+// 把本进程的句柄复制进 process 进程，返回目标进程中的句柄值；失败返回 null
 export function duplicate(process: bigint, handle: bigint): bigint | null {
   const k = kernel();
   const out: [Handle] = [0n];
@@ -81,14 +81,14 @@ function user(): User32 {
   return u32;
 }
 
-// 鼠标主键这一刻按着没有。GetAsyncKeyState 看的是实际的左右键，交换了左右键的系统上主键是右边那个
+// 鼠标主键当前是否按下。GetAsyncKeyState 看的是实际的左右键，交换了左右键的系统上主键为右键
 function primaryDown(): boolean {
   const u = user();
   return (u.key(u.metric(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) !== 0;
 }
 
 // 不取得焦点的窗口的标题栏：鼠标按在窗口的边框和标题栏上时，按下的部位和鼠标消息交给 title-bar.ts。
-// 挪窗口用物理像素、只改位置：窗口的大小不经过缩放换算，挪多少次都不变
+// 移动窗口使用物理像素、只改位置：窗口的大小不经过缩放换算，多次移动后保持不变
 function serveTitleBar(win: BrowserWindow): void {
   const handle = win.getNativeWindowHandle().readBigUInt64LE();
   const bar = titleBar({
@@ -113,12 +113,12 @@ function serveTitleBar(win: BrowserWindow): void {
   win.on('closed', () => bar.stop());
 }
 
-// 建一块面板的窗口：离屏的(画面是 GPU 共享纹理，隐藏、无边框、透明)或普通窗口(先不显示，不带菜单)；title 是普通窗口的标题。
-// 不取得焦点的普通窗口点它不改变桌面的前台，始终在别的窗口上面，不能最小化，标题栏由 serveTitleBar 处理。
-// 后台节流只有离屏窗口建的时候关着(窗口一直隐藏，画着时页面要照常运行)。普通窗口不关：页面的可见状态跟着窗口的
+// 创建面板窗口：离屏的(画面是 GPU 共享纹理，隐藏、无边框、透明)或普通窗口(初始隐藏，无菜单)；title 是普通窗口的标题。
+// 点击不取得焦点的普通窗口时不改变桌面前台，该窗口始终在别的窗口上面，不能最小化，标题栏由 serveTitleBar 处理。
+// 仅离屏窗口在创建时关闭后台节流(窗口一直隐藏，绘制期间页面须正常运行)。普通窗口不关：页面的可见状态随窗口的
 // 隐藏、显示和被完全遮住变化，隐藏时按浏览器的规则降低计时器频率、暂停渲染；页面里接收鼠标消息的子窗口靠这个状态
-// 在窗口重新显示时恢复，不取得焦点的窗口上鼠标按下要经它才到得了页面。
-// 窗口销毁之后各方法什么都不做
+// 在窗口重新显示时恢复，不取得焦点的窗口上鼠标按下须经由该子窗口才能传达到页面。
+// 窗口销毁后各方法不执行任何操作
 export function createPanelWindow(spec: PanelWindowSpec, preload: string, title: string, events: PageEvents): PageWindow {
   const offscreen = spec.mode === 'frames';
   const passive = !offscreen && !spec.focusable;
@@ -148,7 +148,7 @@ export function createPanelWindow(spec: PanelWindowSpec, preload: string, title:
   });
   win.on('resize', () => events.resized());
   win.on('closed', () => events.closed());
-  // 窗口还在时才做
+  // 仅在窗口未销毁时执行
   const alive = (fn: () => void): void => {
     if (!win.isDestroyed()) fn();
   };

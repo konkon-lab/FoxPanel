@@ -1,4 +1,4 @@
-// 媒体页面的窗口：隐藏，跑清单写了 media 入口的组件的那份代码(播放、麦克风)。页面在沙箱里，只有窄 preload(PageApi)。
+// 媒体页面的窗口：隐藏窗口，运行清单声明了 media 入口的组件代码(播放、麦克风)。页面在沙箱里，只有窄 preload(PageApi)。
 
 import { BrowserWindow } from 'electron';
 import type { MediaPlan } from '../shared/types.ts';
@@ -23,7 +23,7 @@ export class MediaPage {
     return this.win && !this.win.isDestroyed() ? this.win.webContents : null;
   }
 
-  // 计划变了就重载页面；没有要跑页面代码的组件时关掉，有了才开
+  // 计划变化时重载页面；无需运行页面代码的组件时关闭窗口，存在时才打开
   sync(plan: MediaPlan): void {
     const sig = JSON.stringify(plan);
     const wanted = plan.components.length > 0;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LogBook } from '../src/main/logs.ts';
 
-test('运行日志：内存里只留最近 2000 行，行号一直往上数；停了以后不推', async () => {
+test('运行日志：内存里只留最近 2000 行，行号持续递增；停止后不再推送', async () => {
   let pushed = 0;
   const book = new LogBook(lines => { pushed += lines.length; });
   const write = console.log;

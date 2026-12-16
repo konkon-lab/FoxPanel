@@ -63,7 +63,7 @@ test('配置文件：没有文件时用默认设置且不报；保存后读回�
     assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')) as object), ['settings']);
     assert.deepEqual(loadSettings(file, dir, log), first);
     assert.equal(logged.length, 0);
-    // 再保存一次：换掉已有的文件
+    // 再次保存：替换已有文件
     first.language = 'ko';
     saveSettings(file, first);
     assert.equal(loadSettings(file, dir, () => undefined).language, 'ko');
@@ -115,7 +115,7 @@ test('配置文件：不是 JSON 或内容不是对象时用默认设置，写�
 test('面板的外观：只有写了 true 才是深色，别的都是浅色；存进配置文件后读回来一样', () => {
   assert.deepEqual(readPanels({ dark: true }), { dark: true });
   for (const raw of [undefined, null, 5, [], {}, { dark: false }, { dark: 'true' }, { dark: 1 }, [{ dark: true }]]) assert.deepEqual(readPanels(raw), { dark: false }, JSON.stringify(raw));
-  // 多出来的键不留
+  // 多余的键不予保留
   assert.deepEqual(readPanels({ dark: true, extra: 1 }), { dark: true });
   const dir = tmp();
   try {

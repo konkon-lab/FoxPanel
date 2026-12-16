@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { registerHooks } from 'node:module';
 import type { PageEvents, PanelWindowSpec, SharedFrame } from '../src/main/panels.ts';
 
-// 假的页面内容：记下对它做的事；事件由测试 emit
+// 模拟的页面内容：记录对其执行的操作；事件由测试 emit
 class FakeContents extends EventEmitter {
   readonly id: number;
   readonly calls: string[] = [];
@@ -37,7 +37,7 @@ class FakeContents extends EventEmitter {
 
 const HWND = 0x51234n;   // 假窗口的系统句柄
 
-// 代替 electron 的 BrowserWindow：记下构造参数和对窗口做的事
+// 代替 electron 的 BrowserWindow：记录构造参数及对窗口执行的操作
 const built: FakeBrowserWindow[] = [];
 class FakeBrowserWindow extends EventEmitter {
   readonly options: unknown;
@@ -80,14 +80,14 @@ class FakeBrowserWindow extends EventEmitter {
   }
 }
 
-// 代替 koffi 加载的 kernel32：记下每次调用；process = OpenProcess 的返回值(0 = 打不开)，copied = DuplicateHandle 写出的句柄(null = 复制失败)
+// 代替 koffi 加载的 kernel32：记下每次调用；process = OpenProcess 的返回值(0 = 无法打开)，copied = DuplicateHandle 写出的句柄(null = 复制失败)
 const SELF = 0xFFFFFFFFFFFFFFFFn;   // GetCurrentProcess 返回的伪句柄
 const kernel32 = {
   calls: [] as string[],
   process: 77 as number | bigint,
   copied: 4242 as number | bigint | null,
 };
-// 代替 koffi 加载的 user32：鼠标的位置(物理像素)，左边、右边两个键按着没有，系统里交换了左右键没有；
+// 代替 koffi 加载的 user32：鼠标位置(物理像素)、左右两键是否按下、系统是否交换了左右键；
 // 假窗口的位置(物理像素)和对它调过的 SetWindowPos
 const user32 = {
   cursor: { x: 0, y: 0 },
@@ -173,7 +173,7 @@ const { closeHandle, createPanelWindow, duplicate, openProcess } = await import(
 
 const specOf = (over: Partial<PanelWindowSpec> = {}): PanelWindowSpec => ({ id: 'a.kb', name: 'Keyboard', mode: 'frames', width: 1400, height: 490, scale: 1.5, sound: true, focusable: true, ...over });
 
-// 记下窗口报来的事
+// 记录窗口上报的事件
 function recorder(): { seen: string[]; events: PageEvents } {
   const seen: string[] = [];
   return {
@@ -203,9 +203,9 @@ test('离屏方式：隐藏、无边框、透明的窗口，画面是共享纹�
   assert.ok(made);
   assert.equal(win.id, made.webContents.id);
   assert.deepEqual(made.webContents.calls, []);
-  // 离屏窗口不动菜单、不接标题栏
+  // 离屏窗口不修改菜单，不处理标题栏
   assert.deepEqual([made.calls, made.hooks.size], [[], 0]);
-  // 页面限制装上了：新窗口一律拒绝，跳到别的地址被拦
+  // 已应用页面限制：一律拒绝新窗口，阻止导航到其他地址
   assert.deepEqual(made.webContents.openHandler?.(), { action: 'deny' });
   let prevented = 0;
   made.webContents.emit('will-navigate', { preventDefault: () => { prevented++; } }, 'https://example.invalid/');
@@ -217,7 +217,7 @@ test('离屏方式：隐藏、无边框、透明的窗口，画面是共享纹�
   assert.equal(made.webContents.rtcPolicy, 'disable_non_proxied_udp');
 });
 
-test('窗口方式：普通窗口先不显示，带标题、不带菜单、不能改大小，不开离屏、留着后台节流；不出声的静音', () => {
+test('窗口方式：普通窗口初始不显示，带标题、无菜单、不可调整大小，不启用离屏，保留后台节流；不发声的设为静音', () => {
   built.length = 0;
   createPanelWindow(specOf({ mode: 'window', scale: 1, sound: false }), 'preload-page.cjs', '时钟', recorder().events);
   assert.deepEqual(built.map(w => w.options), [{
@@ -242,7 +242,7 @@ const HIT_CLOSE = 20;      // 命中的部位：关闭按钮
 const PRIMARY_DOWN = 0x201;   // 鼠标消息：主键按下
 const OTHER_DOWN = 0x204;     // 鼠标消息：另一个键按下
 
-// 建一个不取得焦点的窗口方式的面板窗口，返回假窗口、它接的「鼠标按在没激活的窗口上」的处理函数和记下的事件
+// 创建一个不取得焦点的窗口方式面板窗口，返回模拟窗口、其注册的「鼠标在未激活窗口上按下」处理函数及记录的事件
 function passiveWindow(): { made: FakeBrowserWindow; press(hit: number, message: number): void; seen: string[] } {
   built.length = 0;
   Object.assign(user32, { cursor: { x: 0, y: 0 }, down: { left: false, right: false }, swapped: false, place: [100, 200], moves: [] });
@@ -255,7 +255,7 @@ function passiveWindow(): { made: FakeBrowserWindow; press(hit: number, message:
   return { made, press: (hit, message) => hook(Buffer.alloc(8), pressOn(hit, message)), seen };
 }
 
-test('窗口方式、不取得焦点：点它不改前台，始终在最前、不能最小化、留着后台节流；只接鼠标按在没激活的窗口上这一条消息', () => {
+test('窗口方式、不取得焦点：点击不改变前台窗口，始终置顶、不可最小化、保留后台节流；仅处理「鼠标在未激活窗口上按下」这一消息', () => {
   const { made } = passiveWindow();
   assert.deepEqual(made.options, {
     show: false, width: 1400, height: 490, useContentSize: true, title: '键盘', resizable: false,
@@ -265,7 +265,7 @@ test('窗口方式、不取得焦点：点它不改前台，始终在最前、�
   assert.deepEqual([made.calls, [...made.hooks.keys()]], [['removeMenu'], [0x21]]);
 });
 
-test('不取得焦点的窗口：主键按住标题时跟着鼠标挪，只改位置；另一个键、别的部位不挪；松开后不再跟', t => {
+test('不取得焦点的窗口：按住主键拖动标题时随鼠标移动，仅修改位置；其他键或其他部位不移动；松开后停止跟随', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { made, press } = passiveWindow();
   user32.down.left = true;
@@ -287,7 +287,7 @@ test('不取得焦点的窗口：主键按住标题时跟着鼠标挪，只改�
   assert.deepEqual([user32.place, user32.moves.length, made.calls], [[130, 220], 1, ['removeMenu']]);
 });
 
-test('不取得焦点的窗口：系统里交换了左右键时，按着右边的键算主键按着', t => {
+test('不取得焦点的窗口：系统交换左右键时，按下右键视为按下主键', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { press } = passiveWindow();
   user32.swapped = true;
@@ -297,14 +297,14 @@ test('不取得焦点的窗口：系统里交换了左右键时，按着右边�
   user32.cursor = { x: 510, y: 300 };
   t.mock.timers.tick(16);
   assert.deepEqual(user32.place, [110, 200]);
-  // 只按着左边的键：不算，停下
+  // 仅按下左键：不视为主键，停止移动
   user32.down = { left: true, right: false };
   user32.cursor = { x: 600, y: 300 };
   t.mock.timers.tick(32);
   assert.deepEqual([user32.place, user32.moves.length], [[110, 200], 1]);
 });
 
-test('不取得焦点的窗口：主键按下关闭按钮就关；挪动途中窗口关掉，不再挪', t => {
+test('不取得焦点的窗口：在关闭按钮上按下主键即关闭窗口；移动过程中窗口关闭则停止移动', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { made, press, seen } = passiveWindow();
   user32.down.left = true;
@@ -318,7 +318,7 @@ test('不取得焦点的窗口：主键按下关闭按钮就关；挪动途中�
   user32.cursor = { x: 80, y: 0 };
   t.mock.timers.tick(48);
   assert.equal(user32.moves.length, 1);
-  // 另一个窗口挪动途中被销毁(不是按关闭按钮)：closed 事件停下挪动
+  // 另一窗口在移动过程中被销毁(非点击关闭按钮)：closed 事件终止移动
   const other = passiveWindow();
   user32.down.left = true;
   other.press(HIT_CAPTION, PRIMARY_DOWN);
@@ -328,7 +328,7 @@ test('不取得焦点的窗口：主键按下关闭按钮就关；挪动途中�
   assert.deepEqual(user32.moves, []);
 });
 
-test('窗口的事件：出帧、加载完、加载失败(被新的加载打断、子框架的不算)、渲染进程退出、重新加载、改大小、关掉', () => {
+test('窗口的事件：出帧、加载完成、加载失败(被新的加载打断或来自子框架的不计入)、渲染进程退出、重新加载、调整大小、关闭', () => {
   built.length = 0;
   const { seen, events } = recorder();
   createPanelWindow(specOf(), 'p.cjs', '', events);
@@ -353,7 +353,7 @@ test('窗口的事件：出帧、加载完、加载失败(被新的加载打断�
   ]);
 });
 
-test('窗口的方法：原样转给窗口和页面内容，加载失败不往外抛；窗口销毁之后什么都不做', async () => {
+test('窗口的方法：原样转交窗口和页面内容，加载失败不向外抛出异常；窗口销毁后不执行任何操作', async () => {
   built.length = 0;
   const win = createPanelWindow(specOf(), 'p.cjs', '', recorder().events);
   const [made] = built;
@@ -370,7 +370,7 @@ test('窗口的方法：原样转给窗口和页面内容，加载失败不往�
   win.reload();
   win.show();
   win.hide();
-  await new Promise(resolve => setImmediate(resolve));   // 加载失败的 promise 有人接
+  await new Promise(resolve => setImmediate(resolve));   // 加载失败的 promise 已被处理
   assert.deepEqual(made.webContents.calls, [
     'setFrameRate 60', 'loadURL fox://a.kb.panel/panel.html', 'throttle false', 'startPainting', 'invalidate',
     'input mouseLeave', 'send page:look-event [{"dark":true}]', 'stopPainting', 'reload',
@@ -398,7 +398,7 @@ test('句柄：只申请复制句柄的权限打开进程；复制时权限同�
   closeHandle(77n);
   // 0x40 = 复制句柄的权限，不继承；复制的选项 2 = 权限同原句柄
   assert.deepEqual(kernel32.calls, ['open 64 false 4321', `dup ${SELF} 9 77 0 false 2`, 'close 77']);
-  // 那边的句柄值超过安全整数范围时是 bigint
+  // 目标进程中的句柄值超过安全整数范围时为 bigint
   kernel32.copied = 0x1000_0000_0000_0001n;
   assert.equal(duplicate(77n, 10n), 0x1000_0000_0000_0001n);
   kernel32.copied = null;

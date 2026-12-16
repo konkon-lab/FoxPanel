@@ -149,7 +149,7 @@ export function listGraphicsAdapters(): GraphicsCatalog {
         // 同一块物理显卡可能有多个逻辑适配器，保留高性能排序里最靠前的一个
         if (!adapters.some(item => item.id === id)) adapters.push({ id, name, luid: `${high},${low}` });
       } catch (e) {
-        // 前面的设备读不了时，高性能首选未知，后面的设备仍可手动选择
+        // 前面的设备无法读取时，高性能首选未知，后面的设备仍可手动选择
         pendingPreference = false;
         errors.push(`显卡 ${index + 1}: ${errorText(e)}`);
       } finally {
