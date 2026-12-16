@@ -1,9 +1,9 @@
 // 语音识别的约定(预装的语音输入组件定)：远程服务 recognizer，由做语音识别的组件实现。
-// 实现的组件清单写 provides: ["recognizer"]，主进程代码里用 ctx.relay.serve 登记并发布状态(发布了才算接上；还没出过结果时 seq、session、failed 是 0，text 是空串，final 是 false，audio 一直写着要不要音频)。
-// 语音输入组件管麦克风、跟随静音键、说完自动发送，把采到的音频一帧帧送给用户选的那一家；识别结果写在那一家发布的状态里：每出一条结果发布一次。
-// 状态的 audio 为假的那一家自己取得声音：语音输入组件不开麦克风、不送音频，别的照旧。
+// 实现的组件清单写 provides: ["recognizer"]，主进程代码里用 ctx.relay.serve 登记并发布状态(发布后视为可用；还没出过结果时 seq、session、failed 是 0，text 是空串，final 是 false，audio 一直写着要不要音频)。
+// 语音输入组件负责麦克风、跟随静音键、说完自动发送，将采集的音频逐帧发送给用户选用的识别服务；识别结果写在该识别服务发布的状态中：每出一条结果发布一次。
+// 状态中 audio 为假的识别服务自行获取音频：语音输入组件不开麦克风、不送音频，别的照旧。
 // 音频是 16 kHz 单声道 16 位 PCM(小端)，一帧 100 毫秒。同一时间只有语音输入组件一个使用方。宿主只转发，不看内容。
-// 只收主进程组件发的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现要丢掉。
+// 仅接受主进程组件的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现应予以忽略。
 //
 // 一次识别(编号 session)先后是三种情形：
 //   收音频：begin 之后。这时又来一个 begin，这一次算取消。
@@ -15,7 +15,7 @@ export interface RecognizerState {
   audio: boolean;    // true = 要语音输入组件采集麦克风、把音频送来；false = 声音由识别方自己取得，不要音频
   seq: number;       // 识别结果的序号：每出一条加 1，还没出过时为 0；一次登记里只增不减，换一次识别不归零
   session: number;   // 第 seq 条结果是哪一次识别的(begin 给的编号)；还没出过时为 0
-  text: string;      // 那条结果的文字；空的结果不要发布：说完的空结果语音输入组件不用，没说完的空结果会清掉输入框里显示着的半句
+  text: string;      // 那条结果的文字；不应发布空结果：说完的空结果语音输入组件不用，未完成的空结果会清除输入框中显示的未完成语句
   final: boolean;    // true = 说完的一句；false = 这一句到目前的内容，后面的结果会替换它
   failed: number;    // 识别方自己停下、或没法开始的最近那一次的编号(连不上服务、没填密钥)；没有时为 0
 }
@@ -23,7 +23,7 @@ export interface RecognizerState {
 // 远程服务 recognizer 能调的方法。session 是这一次识别的编号(正整数，后一次比前一次大)
 export interface RecognizerCalls {
   begin(session: number): void;                    // 开始一次识别
-  audio(session: number, pcm: Uint8Array): void;   // 这一次的一帧音频；编号不是最近 begin 的那一次时丢掉。状态的 audio 为假时不调
+  audio(session: number, pcm: Uint8Array): void;   // 这一次的一帧音频；编号不是最近一次 begin 的编号时忽略。状态的 audio 为假时不调
   end(session: number): void;                      // 说完了，音频到此为止；停下之后才出结果的实现这时把结果出完
-  cancel(session: number): void;                   // 这一次和它之前的都不要了：它们的结果从此不发布
+  cancel(session: number): void;                   // 取消本次及之前的所有识别：其结果不再发布
 }

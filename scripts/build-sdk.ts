@@ -1,5 +1,5 @@
 // 生成组件 SDK 类型包 release/sdk/(@konkon-lab/foxpanel-sdk)：tsc 只出声明，相对导入的 .ts 换成 .js，加 package.json、说明和许可证。
-// 包里也带主窗口模块 @konkon-lab/foxpanel-window 的类型(子路径 ./window，外加一份 declare module)，装了 SDK 就能 import 它。
+// 包里也带主窗口模块 @konkon-lab/foxpanel-window 的类型(子路径 ./window，外加一份 declare module)，安装 SDK 后即可 import 该模块。
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ function rewrite(dir: string): void {
 }
 rewrite(path.join(out, 'types'));
 
-// 主窗口模块的声明：运行时由程序的 import map 提供，类型从子路径 ./window 取；SDK 的入口引用它，装了就生效
+// 主窗口模块的声明：运行时由程序的 import map 提供，类型从子路径 ./window 取；SDK 的入口引用该声明，安装后即生效
 fs.writeFileSync(path.join(out, 'types', 'window-module.d.ts'), [
   '// @konkon-lab/foxpanel-window 是 FoxPanel 主窗口提供给组件的模块，类型和 @konkon-lab/foxpanel-sdk/window 相同',
   "declare module '@konkon-lab/foxpanel-window' {",
@@ -48,7 +48,7 @@ fs.writeFileSync(path.join(out, 'package.json'), `${JSON.stringify({
   repository: pkg.repository,
   publishConfig: { access: 'public' },
   peerDependencies: { cordis: pkg.dependencies['cordis'], vue: `^${pkg.dependencies['vue'] ?? pkg.devDependencies['vue'] ?? ''}` },
-  // vue 只有写主窗口组件、用到 @konkon-lab/foxpanel-window 时才要
+  // 仅在编写主窗口组件、使用 @konkon-lab/foxpanel-window 时需要 vue
   peerDependenciesMeta: { vue: { optional: true } },
 }, null, 2)}\n`);
 fs.copyFileSync(path.join(root, 'docs', 'sdk.md'), path.join(out, 'README.md'));

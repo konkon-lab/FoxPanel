@@ -6,7 +6,7 @@
 import type { Text } from '../src/shared/manifest.ts';
 import type { Locale } from '../src/shared/types.ts';
 
-// 键盘上文字的语言，跟主窗口的界面语言
+// 键盘上文字的语言，与主窗口的界面语言一致
 export type UiLang = Locale;
 
 // 键盘上的名字：写法和缺语言时的回退同 Text
@@ -91,8 +91,8 @@ export interface KeyboardState {
   candidatesNext: number | null;   // 候选没给全时，往后续取(candidateSlice)传的位置；null = 给全了
   dictating: boolean;          // 语音输入中
   dictation: string;           // 语音输入中还没说完的一句
-  idleKey: IdleKeyNotice | null;   // 输入框空着时最近一次按下的退格或方向键；一次都没按过是 null
-  canDictate: boolean;        // 语音输入接上了(远程服务 dictation 有提供方)
+  idleKey: IdleKeyNotice | null;   // 输入框为空时最近一次按下的退格键或方向键；一次都没按过是 null
+  canDictate: boolean;        // 语音输入可用(远程服务 dictation 有提供方)
   outputs: { id: string; name: Labels; on: boolean }[];   // 装着的发送目标(清单 provides 里有 output 的组件)，按顺序
   settings: KeyboardSettings;
 }
@@ -135,9 +135,9 @@ export interface KeyboardCalls {
 // 输入框空着时在框里无事可做的键：退格和四个方向键
 export type IdleKey = 'Backspace' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
-// 键盘状态里的一栏(KeyboardState.idleKey)：输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时最近一次按下的这种键，
-// 别的组件据此在自己那边删字、移动。seq 每按一次加 1(从 1 起)：使用方记着用过的最后一个序号，序号变了才处理，
-// 第一眼看到的那一份只记序号不用。repeat = 按住连发的；从有字按住删到空的那一次不算，松开再按才算
+// 键盘状态里的一栏(KeyboardState.idleKey)：输入框为空(无文字、无在拼的输入串、无语音输入中的字)时最近一次按下的此类键，
+// 其他组件据此执行删除、移动。seq 每按一次加 1(从 1 起)：使用方记录已处理的最后一个序号，序号变化时才处理，
+// 首次读取到的状态仅记录序号、不处理。repeat = 按住连发的；从有字按住删到空的那一次不计入，松开后再次按下才计入
 export interface IdleKeyNotice {
   seq: number;
   key: IdleKey;
@@ -162,9 +162,9 @@ export interface KbEvents {
 }
 
 // ---------- 输入法组件定的接口：由别的组件实现，输入法组件来用 ----------
-// 实现的组件清单写 provides: ["output"] 等，主进程代码里用 ctx.relay.serve 登记并发布状态(发布了才算接上)。
-// output 可以同时有几个，输入法组件用 ctx.relay.every 都用上；dictation、translation、keyboard-engine 同名的提供者里组件顺序最前的那个生效。
-// 四个接口都只收主进程组件发的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现要丢掉，等结果的调用按失败回
+// 实现的组件清单写 provides: ["output"] 等，主进程代码里用 ctx.relay.serve 登记并发布状态(发布后视为可用)。
+// output 可以同时有几个，输入法组件通过 ctx.relay.every 使用全部提供方；dictation、translation、keyboard-engine 同名提供者中组件顺序最靠前的生效。
+// 四个接口仅接受主进程组件的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现应忽略，等待结果的调用返回失败
 
 // 发送的一句
 export interface OutputPayload {
@@ -173,7 +173,7 @@ export interface OutputPayload {
   notify: boolean;   // 提示音(VRChat 聊天框)
 }
 
-// 远程服务 output 的状态：这个发送目标能做什么。输入法组件只认值是 true 的项；没发布、发布的不是对象的不算接上，什么都不发给它
+// 远程服务 output 的状态：这个发送目标能做什么。输入法组件只认值是 true 的项；未发布或发布的不是对象时视为不可用，不向其发送任何内容
 export interface OutputState {
   live: boolean;     // 也收自动送出和 PIN 的实时内容
   typing: boolean;   // 能显示「正在输入」
@@ -187,17 +187,17 @@ export interface OutputCalls {
   clear(): void;                  // 清除显示的内容；状态里 clear 为 true 的才会被调
 }
 
-// 远程服务 dictation 的状态：没有内容，发布了就表示语音输入接上了
+// 远程服务 dictation 的状态：没有内容，发布即表示语音输入可用
 export type DictationState = Record<string, never>;
 
-// 远程服务 dictation 能调的方法。识别结果用远程服务 keyboard 的 dictated / insert 交回去，不是按钮停下的用 dictationEnded 告诉。
+// 远程服务 dictation 能调的方法。识别结果通过远程服务 keyboard 的 dictated / insert 返回；非按钮触发的停止通过 dictationEnded 通知。
 // 输入法组件关了、停了时发不出 stop：实现要订阅远程服务 keyboard，它的状态变成 null 时自己停下
 export interface DictationCalls {
   start(): void;   // 语音输入按钮按下
   stop(): void;    // 再按一次
 }
 
-// 远程服务 translation 的状态：没有内容，发布了就表示翻译接上了
+// 远程服务 translation 的状态：没有内容，发布即表示翻译可用
 export type TranslationState = Record<string, never>;
 
 // 远程服务 translation 能调的方法
@@ -232,7 +232,7 @@ export interface KeyboardEngineUpdate extends KeyboardEngineResult {
 // 远程服务 keyboard-engine 的状态
 export interface KeyboardEngineState {
   inputs: KeyboardEngineInput[];         // 这个引擎提供的语言，按语言面板上的顺序
-  update: KeyboardEngineUpdate | null;   // 最近一次自己发生的变化；还没有时是 null。输入法组件刚看到这个提供方时已有的那一份不用
+  update: KeyboardEngineUpdate | null;   // 最近一次自己发生的变化；还没有时是 null。输入法组件首次读取该提供方时已存在的更新不予处理
 }
 
 // 远程服务 keyboard-engine 能调的方法。input = 键盘当前语言在引擎里的 id；出错时调用失败
@@ -240,9 +240,9 @@ export interface KeyboardEngineCalls {
   // 一个键，不带 Shift(Shift 打出的字符输入法组件自己插入)。输入法组件结束输入(发送、Tab、插入文字之前)时发 Space，最多 8 次：
   // 引擎的空格要把第一个候选上屏
   key(input: string, code: KeyCode): KeyboardEngineResult;
-  select(input: string, index: number): KeyboardEngineResult;    // 选候选；index 已经不是当前这批候选里的时不选，回当前的输入状态
-  // 从 after 这个位置往后续取候选，最多 limit 个；候选已经换了一批时回空的一段，新的一批经状态里的 update 给
+  select(input: string, index: number): KeyboardEngineResult;    // 选候选；index 不在当前这批候选中时不选择，返回当前的输入状态
+  // 从 after 这个位置往后续取候选，最多 limit 个；候选已更新时返回空结果，新的候选经状态中的 update 提供
   candidateSlice(input: string, after: number, limit: number): CandidateSlice;
-  cancel(input: string): KeyboardEngineResult;                   // 丢弃没打完的输入
-  reset(): KeyboardEngineResult;                                 // 键盘不用这个引擎了(换了语言、面板收起)：结束会话，放掉占着的东西
+  cancel(input: string): KeyboardEngineResult;                   // 丢弃未完成的输入
+  reset(): KeyboardEngineResult;                                 // 键盘不用这个引擎了(换了语言、面板收起)：结束会话，释放占用的资源
 }

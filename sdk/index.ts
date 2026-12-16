@@ -79,9 +79,9 @@ export interface Remote<S, M> {
   // 生效的提供方发布了状态、或生效的提供方换了时回调(登记时不调)：每次发布各回调一次，按发布的先后，内容和上一份一样的也回调。
   // 返回取消函数，组件卸载时自动取消
   watch(fn: (state: Readonly<S> | null) => void): () => void;
-  // 等结果：方法名或参数不合格、没有提供者、方法不存在、提供方出错或停了、生效的提供方换了、等够了时间(默认 15 秒，见 RemoteOptions)没回时失败
+  // 等结果：方法名或参数不合格、没有提供者、方法不存在、提供方出错或已停止、生效的提供方变更、超时(默认 15 秒，见 RemoteOptions)未返回时失败
   call<K extends keyof M>(method: K, ...args: CallArgs<M[K]>): Promise<CallResult<M[K]>>;
-  // 不等结果：交给宿主就返回，同一个组件进程或页面发的按先后送到提供方；交不出去(没有提供者、方法名或参数不合格)时丢掉
+  // 不等结果：交给宿主就返回，同一个组件进程或页面发的按先后送到提供方；无法送达(没有提供者、方法名或参数不合格)时忽略
   tell<K extends keyof M>(method: K, ...args: CallArgs<M[K]>): void;
 }
 
@@ -92,31 +92,31 @@ export interface Provided<S> {
 }
 
 // 用一个远程服务的全部提供方(同一个名字由几个组件各自实现、同时都在用的服务)：读名单和各自的状态，指定组件调它的方法；
-// 排在后面(没生效)的提供方只有这样才调得到。方法名和参数的要求同 Remote；component 不在名单里时等结果的调用失败、不等结果的丢掉。
-// 等结果的调用在那个提供方撤掉登记或再登记、它的组件关了或停了、等够了时间没回时失败；生效的提供方换了不影响它
+// 排在后面(未生效)的提供方仅能通过此方式调用。方法名和参数的要求同 Remote；component 不在名单里时等结果的调用失败、不等结果的调用予以忽略。
+// 等结果的调用在该提供方撤销或重新登记、其组件停用或停止、超时未返回时失败；生效的提供方换了不影响它
 export interface RemoteEvery<S, M> {
-  readonly list: readonly Provided<S>[];          // 登记了的提供方，按组件顺序；宿主告诉之前是空的
+  readonly list: readonly Provided<S>[];          // 登记了的提供方，按组件顺序；宿主通知之前为空
   // 名单变了、或哪个提供方发布了状态时回调(登记时不调)：每次发布各回调一次，按发布的先后，内容和上一份一样的也回调；
-  // 别的提供方发布时同一份状态会跟着名单再来一次。返回取消函数，组件卸载时自动取消
+  // 其他提供方发布时，同一份状态会随名单再次回调。返回取消函数，组件卸载时自动取消
   watch(fn: (list: readonly Provided<S>[]) => void): () => void;
   call<K extends keyof M>(component: string, method: K, ...args: CallArgs<M[K]>): Promise<CallResult<M[K]>>;
   tell<K extends keyof M>(component: string, method: K, ...args: CallArgs<M[K]>): void;
 }
 
-// 提供方的实现：一个普通对象，方法是它自己的属性；第一个参数是宿主填的调用者，其余参数按 unknown 收、自己收窄
+// 提供方的实现：一个普通对象，方法是它自己的属性；第一个参数是宿主填的调用者，其余参数以 unknown 接收，由实现自行收窄
 export type Served<M> = { [K in keyof M]: (caller: Caller, ...args: unknown[]) => unknown };
 
 // 提供方手里的把手
 export interface Serving<S> {
   // 这个登记生效着：本组件是这个名字选用的提供者；没有选用记录时，同名的提供者(在用、清单 provides 里有这个名字的组件)只有它一个。
   // 生效的登记发布的状态 use 的订阅方看得到，没指定提供方的调用都交给它；别的组件用没用 every 订阅不影响它。
-  // 等着时(排在后面)、宿主还没告诉时、撤掉之后为 false；等着的登记只收得到用 every 的组件指定给它的调用
+  // 待命时(排在后面)、宿主尚未通知时、撤销之后为 false；待命的登记仅能接收用 every 的组件指定给它的调用
   readonly active: boolean;
-  watch(fn: (active: boolean) => void): () => void;   // 生效没有变了回调(登记时不调)；返回取消函数，撤掉或组件卸载时自动取消
-  // 发布状态(整份)：生效时发给 use 的订阅方，等着的时候发布的在生效时订阅方收到最近的一份；用 every 的组件在名单里随时看得到。
+  watch(fn: (active: boolean) => void): () => void;   // 是否生效发生变化时回调(登记时不调用)；返回取消函数，撤销登记或组件卸载时自动取消
+  // 发布状态(整份)：生效时发给 use 的订阅方，待命期间发布的状态，在生效后由订阅方接收最近一份；用 every 的组件在名单里随时看得到。
   // 发到订阅方的每次发布，订阅方的 watch 各回调一次，按发布的先后；宿主不合并、不比较内容
   publish(state: S): void;
-  close(): void;                                  // 撤掉；组件卸载时自动撤掉
+  close(): void;                                  // 撤销登记；组件卸载时自动撤销
 }
 
 // 取一个远程服务的把手时的选项
@@ -126,29 +126,29 @@ export interface RemoteOptions {
 }
 
 export interface RelayService {
-  // 用生效的那个提供方。options 只在主进程组件里起作用，页面里的组件给了也不看(页面发的调用都等 15 秒)。
+  // 使用生效的提供方。options 仅在主进程组件中起作用，页面中的组件传入也会被忽略(页面发的调用都等 15 秒)。
   // 同一个组件对同一个名字再取一次时，后一次给的 waitMs 对这个名字起作用，没给时沿用之前给的
   use<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
   // 只有主进程组件能调(页面里调会抛出异常)：这个名字的全部提供方。options 同 use，和 use 的把手各记各的
   every<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): RemoteEvery<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调，清单的 provides 里要有 name。同名的提供者有几个在用时，选用的那个生效，其余的等着：
-  // 用户选用了别的才换；选用的那个关着、没登记(加载出错、还没加载完)时别的不顶上，没有选用记录而在用的不止一个时都不生效。
-  // 自己生效没有从返回的把手上看(active、watch)
+  // 只有主进程组件能调，清单的 provides 里要有 name。同名的提供者有几个在用时，所选用的提供者生效，其余处于待命状态：
+  // 用户选用了别的才换；所选用的提供者停用或未登记(加载出错、尚未加载完成)时，其他提供者不替代生效，没有选用记录而在用的不止一个时都不生效。
+  // 是否生效通过返回的把手查询(active、watch)
   serve<N extends keyof RemoteMap>(name: N, impl: Served<RemoteMap[N]['calls']>): Serving<RemoteMap[N]['state']>;
 }
 
 // ---------- 显示方的约定(远程服务 panels) ----------
 
-// 显示方：把面板页面显示出来并处理交互的主进程组件。每块面板开没开、在哪、附着在什么上、多宽、锁没锁都归它，存在它自己的组件数据里。
+// 显示方：把面板页面显示出来并处理交互的主进程组件。每块面板是否打开、位置、附着对象、宽度、是否锁定均由显示方管理，存在它自己的组件数据里。
 // 选项、同时显示的上限、两个快捷位指向哪块面板是显示方自己的设置(在组件页改)，状态里照设置给出。
-// 面板进目录时(显示方第一次见到它，或者它的组件关掉后又打开)算打开；想让一块面板不出现，就关掉它的组件
+// 面板进目录时(显示方第一次见到它，或者它的组件关掉后又打开)算打开；如需隐藏某块面板，请停用其组件
 
 // 一块面板在显示方那里的状态
 export interface PanelView {
   id: string;                      // 面板 id(等于组件 id)
   name: Text;
   icon?: string;                   // 图标地址(svg)
-  // 打开着；被总开关收起着的也算。面板用自己的收起按钮(ctx.panel.hide)收起后是 false，到按总开关显示面板时(toggleAll)一起回来
+  // 打开着；被总开关收起着的也算。面板用自己的收起按钮(ctx.panel.hide)收起后是 false，通过总开关显示面板时(toggleAll)一并恢复
   open: boolean;
   // 这一刻在显示：打开着、没被总开关收起、显示方连着、没超过同时显示的上限；附着在头显或手上的还要那个设备在，
   // 抬手才显示的还要正面朝向眼睛
@@ -173,7 +173,7 @@ export interface DisplayOptions {
   stretch: boolean;                // 双手缩放
   snap: boolean;                   // 松手时吸正
   // 面板由不显示变成显示时(总开关恢复、快捷位键、打开、重连后重建都算)的摆放：不动 / 只拉回不在面前的 / 每次重排；
-  // 只管留在空间里的面板，附着在头显或手上的不动
+  // 仅作用于留在空间中的面板，附着在头显或手上的不受影响
   recenter: 'never' | 'away' | 'always';
 }
 
@@ -182,7 +182,7 @@ export interface PanelsState {
   connected: boolean;              // 显示方连上了；没连上时面板都不在显示，布局照常能改
   stowed: boolean;                 // 有面板被总开关收起着：toggleAll 会恢复它们
   locked: boolean;                 // 全局锁：所有面板都不能抓、不能缩放
-  limit: number;                   // 同时显示的上限(块)；打开着的面板多过它时快捷位指向的面板占着位置，其余的只显示目录里靠前的
+  limit: number;                   // 同时显示的上限(块)；打开着的面板多过它时快捷位指向的面板优先占用名额，其余的只显示目录里靠前的
   options: DisplayOptions;
   panels: PanelView[];             // 面板目录里的每一块，按组件顺序
 }
@@ -193,10 +193,10 @@ export type PanelPatch = Partial<Pick<PanelView, 'pinned' | 'locked' | 'meters' 
 // 参数不对、目录里没有这块面板的调用不做任何事；结果都从状态里看
 export interface PanelsCalls {
   // 打开或关掉一块面板，不动别的。有面板被总开关收起着时打开的这一块单独显示；显示着的已到上限时打不开(快捷位指向的面板除外)。
-  // 关掉后位置和大小都留着；关着的面板按总开关显示面板时一起回来
+  // 关闭后保留位置和大小；已关闭的面板在总开关显示面板时一并恢复
   open(id: string, on: boolean): void;
   // 总开关：有面板藏着 → 全部显示；否则把打开着的非常显面板整组收起；两样都没有时不做任何事(出错停用的面板重试)。
-  // 藏着 = 有面板被它收起着(状态里的 stowed)，或者目录里有关着的面板(用自己的收起按钮、快捷位键、open(id, false) 关掉的；
+  // 隐藏状态 = 存在被总开关收起的面板(状态里的 stowed)，或者目录里有关着的面板(用自己的收起按钮、快捷位键、open(id, false) 关掉的；
   // 有没有快捷位指向它都算)。
   // 全部显示 = 恢复被收起的那一组，关着的面板都打开，出错停用的重试；打开着的多过上限时照上限的规则显示：
   // 快捷位指向的面板占着位置，其余的只显示目录里靠前的。
@@ -209,7 +209,7 @@ export interface PanelsCalls {
   reset(id: string): void;
   // 改一块面板，只改给了的项。meters 夹在这块面板的 minMeters 和 maxMeters 之间；设为常显的面板被总开关收起着时显示出来。
   // anchor 变了时位置回到新附着对象的默认位置(world 是放到面前)；变成 left / right 时抬手才显示、锁着，宽度超过 0.3 米的缩到 0.3 米
-  // (不小于 minMeters)——同一次调用里给了的 glance、locked、meters 照给的
+  // (不小于 minMeters)——同一次调用中指定的 glance、locked、meters 按指定值生效
   set(id: string, patch: PanelPatch): void;
   lockAll(on: boolean): void;      // 全局锁
 }
@@ -224,7 +224,7 @@ export interface SlotService {
   // 在 el 里渲染，返回卸载函数(调用 render 返回的清理函数并清空 el)；放在 ctx.effect 里，组件卸载时自动调用：
   // ctx.effect(() => ctx.slot.mount(el => { ...; return () => {...} }))
   mount(render: (el: HTMLElement) => (() => void) | void): () => void;
-  // 报这个部件想要的大小(CSS 像素，只写要的那一项；null = 不要求)。根组件在 ctx.panel.parts 里看得到，理不理、怎么排由它定；
+  // 报这个部件想要的大小(CSS 像素，只写要的那一项；null = 不要求)。根组件可在 ctx.panel.parts 中读取，是否采纳及如何排布由根组件决定；
   // 不占插槽的组件(服务的页面部分、根组件)调了不起作用
   prefer(size: PartSize | null): void;
 }
@@ -285,11 +285,11 @@ export interface PanelPageService {
   readonly visible: boolean;
   readonly preview: boolean;                     // 显示在普通窗口里
   parts(slot: string): readonly PanelPart[];     // 这个插槽里的部件，按组件顺序；根组件用它画页签、判断缺件
-  // 说这个插槽这一刻用哪个部件(组件 id；null = 不指定)。这一页的组件都能说，后说的算；显示哪个由根组件定
-  // (输入法组件的页面部分按当前语言说键区 layout 用哪个布局)
+  // 指定该插槽当前使用的部件(组件 id；null = 不指定)。本页的组件均可指定，以最后一次指定为准；显示哪个由根组件决定
+  // (输入法组件的页面部分按当前语言指定键区 layout 使用的布局)
   select(slot: string, id: string | null): void;
-  selected(slot: string): string | null;         // 这个插槽这一刻说的是哪个部件(响应式)；没说过是 null
-  // 请显示方收起这块面板(关掉它，位置和大小留着)；没有显示方时无效。按总开关显示面板时它一起回来
+  selected(slot: string): string | null;         // 该插槽当前指定的部件(响应式)；未指定时为 null
+  // 请求显示方收起该面板(关闭并保留位置和大小)；没有显示方时无效。通过总开关显示面板时一并恢复
   hide(): void;
 }
 
@@ -321,7 +321,7 @@ export type CanvasContext = Context & Pick<PageServices, 'id' | 'config' | 'stor
 export interface AppService {
   readonly info: AppInfo;                       // 最新的一份
   watch(fn: (info: AppInfo) => void): () => void;   // 变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  // 开关一个装着的组件：只动这一个，它必需的服务、它选用的组件不连带打开。只能开关提供了本组件清单 requires、uses 里写的服务的组件，别的不归这里开关
+  // 开关一个装着的组件：仅操作该组件，不一并启用其必需的服务和选用的组件。只能开关提供了本组件清单 requires、uses 里写的服务的组件，其他组件不在此接口的控制范围内
   setOn(id: string, on: boolean): void;
   clipboard: { read(): Promise<string>; write(text: string): void };   // 系统剪贴板的文字；读不了时为空串
 }
@@ -364,7 +364,7 @@ export interface StatusService {
   set(item: StatusItem | null): void;
 }
 
-// 运行日志：收每一行(先补发内存里已有的行)，返回取消函数
+// 运行日志：接收每一行(首先推送内存中已有的行)，返回取消函数
 export interface LogsService {
   on(fn: (line: LogEntry) => void): () => void;
 }
@@ -380,11 +380,11 @@ export interface PanelFrame {
 // 组件开着的一页(显示方开的面板页面，或组件自己的画布页面)
 export interface PanelFeed {
   readonly id: string;                          // 面板 id；画布页面的是「组件 id/入口路径」
-  readonly width: number;                       // 纹理像素(窗口方式下是页面像素)；宿主告诉之前是 0
+  readonly width: number;                       // 纹理像素(窗口方式下是页面像素)；宿主通知之前为 0
   readonly height: number;
   readonly state: PanelPageState;
-  onFrame(fn: (f: PanelFrame) => void): void;   // 收帧；没登记时宿主发来的帧由组件进程关掉句柄并还回去
-  onDrop(fn: (seq: number) => void): void;      // 宿主已经放掉这一帧(压着的帧太多)：不能再用，关掉句柄，不用 release
+  onFrame(fn: (f: PanelFrame) => void): void;   // 接收帧；未登记回调时，宿主发来的帧由组件进程关闭句柄并归还
+  onDrop(fn: (seq: number) => void): void;      // 宿主已丢弃该帧(积压的帧过多)：不可再使用，应关闭句柄，无需 release
   onSize(fn: (width: number, height: number) => void): void;
   onState(fn: (state: PanelPageState, detail?: string) => void): void;
   release(seq: number): void;                   // 这一帧用完了
@@ -411,7 +411,7 @@ export interface CanvasFeed extends PanelFeed {
 
 // 画布页面(ctx.canvas)：主进程组件开一张自己的离屏页面，页面里跑本组件包里 entry 这个入口(包内的相对路径，各段用「/」分开、
 // 不写「.」段；ES 模块，默认导出 Cordis 插件，apply 拿到 CanvasContext)，画出的帧只交给本组件。入口不写在清单里。
-// 同一个入口只有一页，再开一次接回原页面(宽高、帧率照这一次给的；纹理倍数不同时页面重建)；一个组件最多同时有 2 页。
+// 同一个入口只有一页，再次打开时复用原页面(宽高、帧率照这一次给的；纹理倍数不同时页面重建)；一个组件最多同时有 2 页。
 // options 不合格、包里没有这个入口、页面数到了上限时页面状态是 failed(detail 是原因)。
 // 页面的设置变了时页面重新加载；组件停用时自动放开，页面由宿主留一段时间
 export interface CanvasHostService {
@@ -423,7 +423,7 @@ export interface PanelsHostService {
   readonly list: readonly PanelInfo[];          // 面板目录：开着的组件声明的面板，按组件顺序
   watch(fn: (list: readonly PanelInfo[]) => void): () => void;   // 目录变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
   // 开一块面板的页面：只有当前生效的显示方(清单 provides 里有 panels 的组件里选用的那个)能开，别的组件开了页面状态是 failed；
-  // 显示方从 ctx.relay.serve('panels', …) 返回的把手上看自己生效没有(active、watch)，等着的时候不开页面。
+  // 显示方从 ctx.relay.serve('panels', …) 返回的把手上查询自身是否生效(active、watch)，待命期间不打开页面。
   // frames = 离屏渲染并交帧，window = 普通窗口；同一块面板全程序只有一页。组件停用时自动放开，页面由宿主留一段时间
   open(id: string, mode?: PanelMode): PanelFeed;
 }
@@ -482,7 +482,7 @@ export interface WindowSettings {
   component?: unknown;        // 放在配置项前面的 Vue 组件
 }
 
-// 登记都返回撤销函数；组件停用时自动全部去掉。在 ctx.inject 回调里登记时用 sub.effect(() => sub.window.xxx(...))，服务没了跟着去掉
+// 登记都返回撤销函数；组件停用时自动全部去掉。在 ctx.inject 回调里登记时用 sub.effect(() => sub.window.xxx(...))，服务失效时随之撤销
 export interface WindowService {
   page(page: WindowPage): () => void;   // 注册页面
   slot(slot: WindowSlot): () => void;   // 注册插槽内容
