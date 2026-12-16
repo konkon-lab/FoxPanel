@@ -5,7 +5,8 @@
     "yanuo.textfield",
     "yanuo.keys",
     "yanuo.layout-d68",
-    "yanuo.layout-t9"
+    "yanuo.layout-t9",
+    "yanuo.pad-input"
   ] },
   { "group": "sidebar", "ids": [
     "yanuo.side-quick",

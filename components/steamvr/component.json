@@ -68,6 +68,26 @@
               "default": ""
             }
           },
+          "padPanel": {
+            "type": "string",
+            "meta": {
+              "description": {
+                "zh-Hans": "手柄输入面板",
+                "zh-Hant": "手把輸入面板",
+                "ja": "コントローラー入力パネル",
+                "en": "Controller input panel",
+                "ko": "컨트롤러 입력 패널"
+              },
+              "hint": {
+                "zh-Hans": "长按左摇杆时显示的面板，填写其所属组件的 ID；留空则不使用手柄输入",
+                "zh-Hant": "長按左搖桿時顯示的面板，填寫其所屬元件的 ID；留空則不使用手把輸入",
+                "ja": "左スティックを長押ししたときに表示するパネルのコンポーネント ID を入力します。空欄ならコントローラー入力は使いません",
+                "en": "The panel shown when the left stick is held down. Enter its component ID. Leave empty to turn off controller input",
+                "ko": "왼쪽 스틱을 길게 누르면 표시할 패널의 컴포넌트 ID를 입력합니다. 비워 두면 컨트롤러 입력을 쓰지 않습니다"
+              },
+              "default": "yanuo.pad-input"
+            }
+          },
           "limit": {
             "type": "number",
             "meta": {

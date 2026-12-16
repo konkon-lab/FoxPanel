@@ -78,7 +78,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
     assert.ok(m.requires?.includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
   }
   assert.deepEqual(using.sort(), [
-    'yanuo.button-paste', 'yanuo.candidates', 'yanuo.keys', 'yanuo.layout-t9', 'yanuo.side-numpad', 'yanuo.side-phrases', 'yanuo.side-quick', 'yanuo.side-symbols',
+    'yanuo.button-paste', 'yanuo.candidates', 'yanuo.keys', 'yanuo.layout-t9', 'yanuo.pad-input', 'yanuo.side-numpad', 'yanuo.side-phrases', 'yanuo.side-quick', 'yanuo.side-symbols',
     'yanuo.textfield',
   ]);
   const theme = manifestIn(preinstalled.get('yanuo.button-theme') ?? assert.fail('预装列表里没有日夜切换'));

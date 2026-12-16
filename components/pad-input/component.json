@@ -1,0 +1,64 @@
+{
+  "id": "yanuo.pad-input",
+  "name": {
+    "zh-Hans": "手柄输入",
+    "zh-Hant": "手把輸入",
+    "ja": "コントローラー入力",
+    "en": "Controller input",
+    "ko": "컨트롤러 입력"
+  },
+  "description": {
+    "zh-Hans": "长按左摇杆后，用手柄的扳机、握把和面键输入九宫格拼音，右摇杆选择候选",
+    "zh-Hant": "長按左搖桿後，用手把的扳機、握把和面鍵輸入九宮格拼音，右搖桿選擇候選",
+    "ja": "左スティックを長押しすると、トリガー・グリップ・フェイスボタンで 9 キーのピンインを入力し、右スティックで候補を選びます",
+    "en": "Hold the left stick, then type nine-key pinyin with the triggers, grips and face buttons and pick candidates with the right stick",
+    "ko": "왼쪽 스틱을 길게 누른 뒤 트리거·그립·페이스 버튼으로 9키 병음을 입력하고 오른쪽 스틱으로 후보를 고릅니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "requires": [
+    "keyboard"
+  ],
+  "panel": {
+    "page": "panel.js",
+    "width": 600,
+    "height": 340,
+    "scale": 2,
+    "fps": 30,
+    "meters": 0.5,
+    "focusable": false,
+    "pieces": [
+      { "rect": [0, 280, 416, 60], "anchor": "head", "at": [0, -0.22, -0.65], "meters": 0.33 },
+      { "rect": [0, 0, 160, 230], "anchor": "left", "at": [-0.1, 0.06, 0.02], "meters": 0.1 },
+      { "rect": [160, 0, 160, 230], "anchor": "right", "at": [0.1, 0.06, 0.02], "meters": 0.1 },
+      { "rect": [320, 0, 280, 280], "anchor": "right", "at": [-0.15, 0.07, 0], "meters": 0.17 }
+    ]
+  },
+  "config": {
+    "type": "object",
+    "dict": {
+      "hints": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "显示按键提示",
+            "zh-Hant": "顯示按鍵提示",
+            "ja": "ボタンのヒントを表示",
+            "en": "Show button hints",
+            "ko": "버튼 안내 표시"
+          },
+          "hint": {
+            "zh-Hans": "在双手旁显示各按键对应的字母；关闭后仅显示轮盘和输入栏",
+            "zh-Hant": "在雙手旁顯示各按鍵對應的字母；關閉後僅顯示輪盤和輸入列",
+            "ja": "両手の横に各ボタンの文字を表示します。オフにするとホイールと入力欄だけになります",
+            "en": "Shows the letters of each button beside both hands. When off, only the wheel and the input bar are shown",
+            "ko": "양손 옆에 각 버튼의 글자를 표시합니다. 끄면 휠과 입력 줄만 표시합니다"
+          },
+          "default": true
+        }
+      }
+    }
+  }
+}
