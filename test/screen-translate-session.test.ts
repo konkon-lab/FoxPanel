@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { FakeLost, FakeSnapGpu, testImage } from '../components/screen-translate/src/fake.ts';
 import { cropBox, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
@@ -7,6 +9,9 @@ import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, PROBE_MS } from
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
 import { APP, at, BLOCK, connected, DEVICE, HEAD, LEFT, near, PROBE, RIGHT, ROLE, SnapRig, SOURCE } from './screen-translate-helpers.ts';
+
+const VR_DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate', 'vr');
+const json = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(VR_DIR, name), 'utf8'));
 
 // ---------- 探测和连接 ----------
 
@@ -534,4 +539,66 @@ test('取图：取消时释放图像和进行中的读回，之后不再访问�
   waiting.grab.cancel();
   waiting.clock.now = 1000;
   assert.deepEqual([waiting.grab.step().kind, waiting.gpu.args('openEye').length], ['failed', 1]);
+});
+
+// ---------- SteamVR 的清单和绑定 ----------
+
+interface ActionManifest {
+  default_bindings: { controller_type: string; binding_url: string }[];
+  actions: { name: string; requirement: string; type: string }[];
+  action_sets: { name: string; usage: string }[];
+  localization: Record<string, string>[];
+}
+interface Bindings {
+  controller_type: string;
+  app_key: string;
+  bindings: Record<string, { sources: { path: string; mode: string; parameters?: Record<string, string>; inputs: Record<string, { output: string }> }[] }>;
+}
+interface AppManifest {
+  applications: { app_key: string; launch_type: string; is_dashboard_overlay: boolean; action_manifest_path: string }[];
+}
+
+test('动作清单：动作集和三个动作的名称与源码中的常量一致，各语言的名称均已填写', () => {
+  const m = json('actions.json') as ActionManifest;
+  assert.deepEqual(m.action_sets, [{ name: ACTION_SET, usage: 'leftright' }]);
+  assert.deepEqual(m.actions, [
+    { name: ACTION_FRAME, requirement: 'mandatory', type: 'boolean' },
+    { name: ACTION_SQUEEZE, requirement: 'optional', type: 'vector1' },
+    { name: ACTION_SHOOT, requirement: 'mandatory', type: 'boolean' },
+  ]);
+  assert.deepEqual(m.localization.map(l => l['language_tag']), ['zh_cn', 'en_us']);
+  for (const l of m.localization) assert.deepEqual(Object.keys(l), ['language_tag', ACTION_SET, ACTION_FRAME, ACTION_SQUEEZE, ACTION_SHOOT]);
+});
+
+test('应用清单和三份绑定：应用键一样；绑定只有两只手的握把 → frame、扳机 → shoot，报力度的手柄另有握把的力度 → squeeze', () => {
+  const app = (json('manifest.vrmanifest') as AppManifest).applications;
+  assert.deepEqual(app.map(a => [a.app_key, a.is_dashboard_overlay, a.action_manifest_path]), [[APP, true, 'actions.json']]);
+  const listed = (json('actions.json') as ActionManifest).default_bindings;
+  assert.deepEqual(listed.map(b => b.controller_type), ['knuckles', 'oculus_touch', 'vive_controller']);
+  // 各手柄的握把力度在绑定里的模式和输入名；vive_controller 的握把只有按下和松开
+  const analog: Record<string, { mode: string; input: string }> = {
+    knuckles: { mode: 'force_sensor', input: 'force' },
+    oculus_touch: { mode: 'trigger', input: 'pull' },
+  };
+  for (const { controller_type, binding_url } of listed) {
+    assert.equal(binding_url, `bindings_${controller_type}.json`);
+    const b = json(binding_url) as Bindings;
+    assert.deepEqual([b.controller_type, b.app_key, Object.keys(b.bindings)], [controller_type, APP, [ACTION_SET]]);
+    const all = b.bindings[ACTION_SET]?.sources ?? [];
+    const force = analog[controller_type];
+    assert.deepEqual(all.filter(s => s.mode !== 'button').map(s => [s.path, s.mode, s.inputs]), force
+      ? ['right', 'left'].map(hand => [`/user/hand/${hand}/input/grip`, force.mode, { [force.input]: { output: ACTION_SQUEEZE.toLowerCase() } }])
+      : []);
+    const sources = all.filter(s => s.mode === 'button');
+    assert.deepEqual(sources.map(s => [s.path, s.mode, s.inputs]).sort(), [
+      ['/user/hand/left/input/grip', 'button', { click: { output: ACTION_FRAME.toLowerCase() } }],
+      ['/user/hand/left/input/trigger', 'button', { click: { output: ACTION_SHOOT.toLowerCase() } }],
+      ['/user/hand/right/input/grip', 'button', { click: { output: ACTION_FRAME.toLowerCase() } }],
+      ['/user/hand/right/input/trigger', 'button', { click: { output: ACTION_SHOOT.toLowerCase() } }],
+    ]);
+    for (const s of sources) {
+      if (s.path.endsWith('/trigger')) assert.deepEqual(s.parameters, { click_activate_threshold: '0.7', click_deactivate_threshold: '0.55' });
+      else assert.deepEqual(s.parameters, controller_type === 'knuckles' ? { force_input: 'force', touchy_click: 'true' } : undefined);
+    }
+  }
 });

@@ -1,0 +1,16 @@
+{
+  "source": "builtin",
+  "applications": [
+    {
+      "app_key": "yanuo.screen-translate",
+      "launch_type": "url",
+      "url": "foxpanel://screen-translate",
+      "is_dashboard_overlay": true,
+      "action_manifest_path": "actions.json",
+      "strings": {
+        "en_us": { "name": "FoxPanel Screenshot Translation", "description": "Frame part of the view with both hands, capture it and read its translation in place" },
+        "zh_cn": { "name": "FoxPanel 截图翻译", "description": "双手框选画面并截图，译文显示在原文位置" }
+      }
+    }
+  ]
+}
