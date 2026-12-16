@@ -1,7 +1,7 @@
 // 一次截图的流程：隐藏取景框和上次的译文并等待若干帧 → 获取指定眼睛的图像 → 识别文字 → 各行并成段落 → 逐段翻译，
 // 每段有了结果就重画译文页、发布状态。再次截图或清空时，前次未完成的流程作废，其后返回的结果不予采用；
 // 断开时尚未取得图像的记为失败，已取得图像的照常识别和翻译(结果显示在面板中)。
-// 取图、识别、翻译、角标、译文页均为注入项，本模块不直接调用原生库。
+// 取图、识别、翻译、角标、译文页、计时均为注入项，本模块不直接调用原生库。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
@@ -20,6 +20,15 @@ import { IDLE_SHOT, type Item, type ItemFault, type ShotFault, type ShotPhase, t
 export const SETTLE_TICKS = 3;    // 隐藏取景框和上次译文后取图前等待的帧数
 export const MAX_SEGMENTS = 40;   // 单次截图保留段落数的上限，超出部分舍弃
 export const MAX_CHARS = 500;     // 单段字数上限，超出的段落不翻译
+export const READ_MS = 30_000;    // 识别的最长等待时间(毫秒)，超时则本次截图记为失败(ocr)
+export const FAIL_STREAK = 3;     // 翻译服务连续出错达到该段数后，其余段落不再提交
+
+// 识别等到了时限
+export class ReadTimeout extends Error {
+  constructor() {
+    super(`recognition did not finish in ${READ_MS} ms`);
+  }
+}
 
 // 进行中的一次取图
 export interface Capture {
@@ -39,6 +48,7 @@ export interface SheetPort {
 export interface ShotDeps {
   grab(rect: Rect): Capture | null;                                // 开始取截图那只眼的图像；没连着 SteamVR 时为 null
   read(bitmap: Bitmap, signal: AbortSignal): Promise<Line[]>;      // 识别位图里的文字；signal 中止时这一次作废、按 signal 的原因失败
+  after(ms: number, run: () => void): () => void;                  // ms 毫秒后调 run；返回的函数取消它
   unavailable(): string | null;                                    // 当前无法翻译的原因(写入日志的英文)；可翻译时为 null
   translate(text: string, target: string): string | Promise<string>;
   settings(): Pick<Settings, 'target' | 'merge' | 'display'>;   // 目标语言、各行合并为段落的条件、译文的显示方式
@@ -197,9 +207,10 @@ export class Shot {
   }
 
   // 识别、合并段落、逐段翻译；epoch 为开始时的编号，中途编号不符即终止。
-  // 译文无法绘制或状态无法发布记为失败(show)
+  // 识别超过 READ_MS 记为失败(ocr)；译文无法绘制或状态无法发布记为失败(show)
   private async run(epoch: number, grabbed: Grabbed, rect: Rect): Promise<void> {
     const reading = this.reading = new AbortController();
+    const untimed = this.deps.after(READ_MS, () => reading.abort(new ReadTimeout()));
     let target: string;
     try {
       const lines = await this.deps.read(grabbed.bitmap, reading.signal);
@@ -213,6 +224,8 @@ export class Shot {
       this.reading = null;
       this.fail('ocr', errorText(e));
       return;
+    } finally {
+      untimed();
     }
     try {
       const { segments } = this;
@@ -221,9 +234,17 @@ export class Shot {
       this.draw();
       this.mark(null);
       this.deps.publish();
+      let streak = 0;                    // 翻译服务连续出错的段数
+      let gaveUp: string | null = null;  // 停止提交翻译服务时为最后一段的错误；仍在提交时为 null
       for (const [i, segment] of segments.entries()) {
-        const item = await this.translated(segment.text, target);
+        const item = await this.translated(segment.text, target, gaveUp);
         if (epoch !== this.epoch) return;
+        if (item.status === 'done') streak = 0;
+        else if (item.fault === 'error' && gaveUp === null && ++streak === FAIL_STREAK) {
+          gaveUp = item.detail ?? 'translation failed';
+          const left = segments.length - i - 1;
+          if (left) this.deps.log(`${FAIL_STREAK} segments in a row failed, the other ${left} are not sent to the translator`, 'warn');
+        }
         this.current = { ...this.current, phase: i === segments.length - 1 ? 'done' : 'translating', items: this.current.items.with(i, item) };
         this.draw();
         this.deps.publish();
@@ -248,12 +269,13 @@ export class Shot {
     });
   }
 
-  // 段落的结果：无需翻译、过长、无法翻译的不提交翻译服务
-  private async translated(text: string, target: string): Promise<Item> {
+  // 段落的结果：无需翻译、过长、无法翻译的不提交翻译服务；gaveUp 非 null 时同样不提交，以该原因记为翻译失败
+  private async translated(text: string, target: string, gaveUp: string | null): Promise<Item> {
     const original = cut(text);
     if (skipOf(text, target)) return { original, translated: null, status: 'skipped', fault: null, detail: null };
     const chars = [...text].length;
     if (chars > MAX_CHARS) return failed(original, 'long', `${chars} chars, at most ${MAX_CHARS} per segment`);
+    if (gaveUp !== null) return failed(original, 'error', gaveUp);
     const why = this.deps.unavailable();
     if (why !== null) {
       if (!this.warned) this.deps.log(`cannot translate: ${why}`, 'warn');

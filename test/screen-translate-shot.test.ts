@@ -8,7 +8,7 @@ import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts'
 import type { GrabStep } from '../components/screen-translate/src/grab.ts';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
-import { MAX_CHARS, MAX_SEGMENTS, SETTLE_TICKS, Shot } from '../components/screen-translate/src/shot.ts';
+import { FAIL_STREAK, MAX_CHARS, MAX_SEGMENTS, READ_MS, ReadTimeout, SETTLE_TICKS, Shot } from '../components/screen-translate/src/shot.ts';
 import { IDLE_SHOT } from '../components/screen-translate/src/state.ts';
 import { defaultRect, settle, VIEW } from './screen-translate-helpers.ts';
 
@@ -47,6 +47,7 @@ function rig() {
     reads: [] as Asked<AbortSignal, Line[]>[],
     asked: [] as Asked<[string, string], string>[],
     unavailable: null as string | null,
+    timers: [] as { ms: number; run(): void; cancelled: boolean }[],   // 各次 after 设置的计时，由测试触发到期
     failDraw: null as Error | null,              // 不是 null 时译文页的 draw 抛出它
     settings: readSettings({ merge: 'none' }, 'zh-Hans'),
     shot: null as unknown as Shot,
@@ -90,6 +91,11 @@ function rig() {
     unavailable: () => r.unavailable,
     translate: (text, target) => new Promise((resolve, reject) => { r.asked.push({ args: [text, target], resolve, reject }); }),
     settings: () => r.settings,
+    after: (ms, run) => {
+      const timer = { ms, run, cancelled: false };
+      r.timers.push(timer);
+      return () => { timer.cancelled = true; };
+    },
     marks: { busy: () => { r.trail.push('marks.busy'); }, hide: () => { r.trail.push('marks.hide'); } },
     sheet: {
       open: (quad, size) => {
@@ -349,6 +355,47 @@ test('取景框显示期间角标由取景框使用：上一次识别结束、�
   grabbing.tick(SETTLE_TICKS + 2);
   assert.deepEqual(grabbing.trail.filter(t => t.startsWith('marks')), ['marks.busy', 'marks.busy']);
   await settle();
+});
+
+test('识别超过 30 秒未返回结果：中止本次识别并视为失败(ocr)；已返回结果的不再计时', async () => {
+  const r = rig();
+  const reading = await r.toReading();
+  assert.deepEqual([READ_MS, r.timers.map(t => [t.ms, t.cancelled])], [30_000, [[30_000, false]]]);
+  r.timers[0]?.run();
+  await settle();
+  assert.ok(reading.args.reason instanceof ReadTimeout);
+  assert.deepEqual([r.phases(), r.logs, r.timers[0]?.cancelled], ['failed ocr', ['error: capture failed (ocr): recognition did not finish in 30000 ms'], true]);
+
+  const quick = rig();
+  await quick.toTranslating([line('Hello', 0)]);
+  assert.deepEqual(quick.timers.map(t => t.cancelled), [true]);
+});
+
+test('翻译服务连续 3 段出错：其余待翻译段落不再提交，以最后一次错误标记为失败，仅额外记录一行日志；无需翻译的段落不受影响', async () => {
+  const r = rig();
+  await r.toTranslating([line('One', 0), line('Two', 1), line('Three', 2), line('2024', 3), line('Four', 4), line('Five', 5)]);
+  for (const i of [0, 1, 2]) {
+    r.asked[i]?.reject(new Error(`timeout ${i}`));
+    await settle();
+  }
+  assert.deepEqual([FAIL_STREAK, r.asked.length, r.phases()], [3, 3, 'done -']);
+  assert.deepEqual(r.statuses(), ['failed error', 'failed error', 'failed error', 'skipped', 'failed error', 'failed error']);
+  assert.deepEqual(r.shot.state.items.map(i => i.detail), ['timeout 0', 'timeout 1', 'timeout 2', null, 'timeout 2', 'timeout 2']);
+  assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), [
+    'warn: translation failed: timeout 0', 'warn: translation failed: timeout 1', 'warn: translation failed: timeout 2',
+    'warn: 3 segments in a row failed, the other 3 are not sent to the translator',
+  ]);
+
+  // 中间有一段翻译成功时重新计数
+  const mixed = rig();
+  await mixed.toTranslating([line('One', 0), line('Two', 1), line('Three', 2), line('Four', 3), line('Five', 4)]);
+  for (const answer of [null, null, '三', null, null]) {
+    const asked = mixed.asked.at(-1);
+    if (answer === null) asked?.reject(new Error('timeout'));
+    else asked?.resolve(answer);
+    await settle();
+  }
+  assert.deepEqual([mixed.asked.length, mixed.statuses()], [5, ['failed error', 'failed error', 'done', 'failed error', 'failed error']]);
 });
 
 test('识别完成但译文页无法绘制：视为失败(show)，记录一行日志', async () => {
