@@ -62,7 +62,7 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
   assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: null, ids: IDS }]);
 });
 
-test('扫描：组合包里有一个组件不合格时整包记成不能加载的一条，里面的组件一个都不加载', async t => {
+test('扫描：组合包内任一组件不合格时，整包记为一项加载失败，包内组件均不加载', async t => {
   const cases: [string, (at: string) => void, RegExp][] = [
     ['清单不合格', at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({ id: 'test.tts' })), /^tts：/],
     ['版本和包的不一样', at => single(path.join(at, 'tts'), 'test.tts', '1.0.1'), /tts：version 1\.0\.1 与包版本 1\.0\.0 不一致/],
@@ -70,10 +70,10 @@ test('扫描：组合包里有一个组件不合格时整包记成不能加载�
     ['缺少清单', at => fs.rmSync(path.join(at, 'asr', 'component.json')), /asr：缺少 component\.json/],
     ['嵌套', at => fs.writeFileSync(path.join(at, 'asr', 'pack.json'), '{}'), /asr：组合包里不能再有组合包/],
     ['pack.json 不合格', at => fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ name: 'P', version: '1.0.0', components: ['main'], extra: 1 })), /pack\.json：未知字段 extra/],
-    ['pack.json 读不了', at => fs.writeFileSync(path.join(at, 'pack.json'), '{'), /读不了 pack\.json/],
-    ['数据文件读不了', at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({
+    ['pack.json 无法读取',at => fs.writeFileSync(path.join(at, 'pack.json'), '{'), /无法读取 pack\.json/],
+    ['数据文件无法读取',at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({
       id: 'test.tts', name: 'T', version: '1.0.0', author: 'test', license: 'MIT', slot: 'sidepage', data: 'data.json', renderer: 'main', requires: ['main'],
-    })), /tts：读不了 data\.json/],
+    })), /tts：无法读取 data\.json/],
   ];
   for (const [name, breakIt, error] of cases) {
     await t.test(name, t2 => {
@@ -89,7 +89,7 @@ test('扫描：组合包里有一个组件不合格时整包记成不能加载�
   }
 });
 
-test('扫描：从源码运行时读构建产物里的组合包，不被同 id 的 npm 包盖住；开发文件夹登记的组合包盖住同 id 的', t => {
+test('扫描：从源码运行时读取构建产物中的组合包，不被同 id 的 npm 包覆盖；开发文件夹登记的组合包覆盖同 id 的组合包', t => {
   const r = rig(t);
   writePack(path.join(r.packs, 'x'), { members: IDS, main: 'test.main', pkg: PACK });
   single(path.join(r.pre, 'test.solo'), 'test.solo');
@@ -103,7 +103,7 @@ test('扫描：从源码运行时读构建产物里的组合包，不被同 id �
     ['test.solo', '1.0.0', true, undefined, undefined], ['test.tts', '1.0.0', true, undefined, PACK],
   ]);
   assert.equal(s.get('test.tts')?.dir, path.join(r.packs, 'x', 'tts'));
-  // 同一个标识读到两份：信息取后读到的，组件并在一起
+  // 同一标识读取到两份：信息以后读取的为准，组件合并
   assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '0.9.0', main: 'test.main', ids: ['test.mt', ...IDS] }]);
   // 安装版不读构建产物
   const packed = store(r);
@@ -167,16 +167,16 @@ test('包里各组件的 id：不校验清单，读不出来的不算；已由�
   s.scan([], { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
   assert.deepEqual(s.taken(['test.zip', 'test.solo', 'test.tts', 'test.none'], 'foxpanel-pack-other'), ['test.zip', 'test.solo', 'test.tts']);
   assert.deepEqual(s.taken(['test.zip', 'test.solo', 'test.tts'], PACK), ['test.zip', 'test.solo']);
-  // 只算 npm 组合包提供的
+  // 仅统计 npm 组合包提供的 id
   assert.deepEqual(s.packed(['test.zip', 'test.solo', 'test.tts', 'test.none'], 'foxpanel-component-new'), ['test.tts']);
   assert.deepEqual(s.packed(['test.tts'], PACK), []);
-  // 开发文件夹里的同 id 组件不算
+  // 开发文件夹中的同 id 组件不计入
   s.scan([single(path.join(r.root, 'dev'), 'test.dev'), writePack(path.join(r.root, 'dev-pack'), { members: ['test.devtts'], pkg: null })], {});
   assert.deepEqual(s.taken(['test.dev'], PACK), []);
   assert.deepEqual(s.packed(['test.devtts'], PACK), []);
 });
 
-test('装 zip：组件的 id 属于装着的 npm 组合包时不装，暂存的文件丢掉；选好之后才装上组合包的，确认时不装；开发文件夹里的组合包不算', t => {
+test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除暂存文件；选定后才安装组合包的，确认时不安装；开发文件夹中的组合包不计入', t => {
   const r = rig(t);
   const zip = (id: string): string => {
     const out = path.join(r.root, `${id}.zip`);
@@ -187,7 +187,7 @@ test('装 zip：组件的 id 属于装着的 npm 组合包时不装，暂存的�
   const staging = path.join(r.dir, '.staging');
   const s = store(r);
   s.scan([]);
-  // 选好时组合包还没装着
+  // 选定时组合包尚未安装
   assert.equal(s.stage(zip('test.tts')).ok, true);
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
   s.scan([], { [PACK]: '1.0.0' });
@@ -195,7 +195,7 @@ test('装 zip：组件的 id 属于装着的 npm 组合包时不装，暂存的�
   assert.deepEqual([s.stagedId, fs.existsSync(staging), fs.existsSync(path.join(r.dir, 'test.tts'))], [null, false, false]);
   assert.deepEqual(s.stage(zip('test.tts')), { ok: false, error: refused });
   assert.deepEqual([s.stagedId, fs.existsSync(staging)], [null, false]);
-  // 别的 id 照常
+  // 其他 id 正常安装
   assert.equal(s.stage(zip('test.free')).ok, true);
   assert.equal(s.install().id, 'test.free');
   // 开发文件夹登记的组合包：同 id 的 zip 能装
@@ -207,15 +207,15 @@ test('装 zip：组件的 id 属于装着的 npm 组合包时不装，暂存的�
 const pack = (ids: string[], main: string | null = null): PackInfo => ({ name: 'p', title: 'P', version: '1.0.0', main, ids });
 const group = (id: string, ids: string[]): ComponentGroup => ({ id, name: id, ids });
 
-test('分组规整：组合包里别的组件紧跟在领头的后面、按包里的顺序；领头的不在分组里时都不在', () => {
+test('分组规整：组合包内其余组件紧随领头组件之后、按包内顺序排列；领头组件不在分组中时其余组件也不在分组中', () => {
   const p = pack(['p.a', 'p.main', 'p.b'], 'p.main');
   assert.equal(packLead(p), 'p.main');
   assert.equal(packLead(pack(['p.a', 'p.b'])), 'p.a');
   assert.equal(packLead(pack([])), undefined);
-  // 分散在两个分组里：并到领头的那个分组
+  // 分散在两个分组中：合并到领头组件所在的分组
   assert.deepEqual(packedGroups([group('service', ['x.1', 'p.main', 'x.2']), group('output', ['p.b', 'x.3', 'p.a'])], [p]),
     [group('service', ['x.1', 'p.main', 'p.a', 'p.b', 'x.2']), group('output', ['x.3'])]);
-  // 子组件单独挪到别的分组、挪到包外的位置、从分组里拿出去：都回到领头的后面
+  // 子组件单独移至其他分组、移至包外位置或移出分组：均回到领头组件之后
   const tidy = [group('service', ['x.1', 'p.main', 'p.a', 'p.b', 'x.2']), group('output', ['x.3'])];
   for (const moved of [
     [group('service', ['x.1', 'p.main', 'p.b', 'x.2']), group('output', ['p.a', 'x.3'])],
@@ -223,11 +223,11 @@ test('分组规整：组合包里别的组件紧跟在领头的后面、按包�
     [group('service', ['x.1', 'p.main', 'p.b', 'p.a', 'x.2']), group('output', ['x.3'])],
     [group('service', ['x.1', 'p.main', 'p.a', 'x.2']), group('output', ['x.3'])],
   ]) assert.deepEqual(packedGroups(moved, [p]), tidy);
-  // 整体挪到别的分组：保持；已经规整的给回原来那份
+  // 整体移至其他分组：保持不变；已规整的返回原对象
   const whole = [group('service', ['x.1', 'x.2']), group('output', ['x.3', 'p.main', 'p.a', 'p.b'])];
   assert.equal(packedGroups(whole, [p]), whole);
   assert.equal(packedGroups(tidy, [p]), tidy);
-  // 只挪了领头的：别的跟过去
+  // 仅移动领头组件：其余组件随之移动
   assert.deepEqual(packedGroups([group('service', ['x.1', 'p.a', 'p.b']), group('output', ['p.main', 'x.3'])], [p]),
     [group('service', ['x.1']), group('output', ['p.main', 'p.a', 'p.b', 'x.3'])]);
   // 领头的不在任何分组里
@@ -239,14 +239,14 @@ test('分组规整：组合包里别的组件紧跟在领头的后面、按包�
   assert.equal(packedGroups(plain, [pack(['p.a'])]), plain);
 });
 
-test('领头的组件挪到包里别的组件所在的分组：插在它们最靠前的那个之前；它们分在几个分组、都不在分组里、领头的已经在那个分组时不动', () => {
+test('领头组件移至包内其余组件所在的分组：插入其中最靠前者之前；其余组件分属多个分组、均不在分组中或领头组件已在该分组时不变', () => {
   const p = pack(['p.main', 'p.a', 'p.b', 'p.c'], 'p.main');
   const moved = leadToMembers([group('service', ['x.1', 'p.main', 'x.2']), group('output', ['x.3', 'p.b', 'x.4', 'p.a', 'p.c'])], [p]);
   assert.deepEqual(moved, [group('service', ['x.1', 'x.2']), group('output', ['x.3', 'p.main', 'p.b', 'x.4', 'p.a', 'p.c'])]);
   assert.deepEqual(packedGroups(moved, [p]), [group('service', ['x.1', 'x.2']), group('output', ['x.3', 'p.main', 'p.a', 'p.b', 'p.c', 'x.4'])]);
   // 领头的不在任何分组里；只有一部分成员在分组里
   assert.deepEqual(leadToMembers([group('service', ['x.1']), group('output', ['p.b', 'x.3'])], [p]), [group('service', ['x.1']), group('output', ['p.main', 'p.b', 'x.3'])]);
-  // 不动的几种：给回原来那份
+  // 不变的几种情况：返回原对象
   for (const kept of [
     [group('service', ['p.main', 'p.a']), group('output', ['p.b', 'p.c'])],
     [group('service', ['p.main']), group('output', ['p.a']), group('extra', ['p.b'])],
@@ -259,7 +259,7 @@ test('领头的组件挪到包里别的组件所在的分组：插在它们最�
   const plain = [group('g', ['p.a']), group('h', ['p.b'])];
   assert.equal(leadToMembers(plain, []), plain);
   assert.equal(leadToMembers(plain, [pack(['p.a']), pack([])]), plain);
-  // 几个包各看各的
+  // 多个组合包分别处理
   const q: PackInfo = { ...pack(['q.main', 'q.a'], 'q.main'), name: 'q' };
   assert.deepEqual(leadToMembers([group('service', ['p.main', 'q.main']), group('output', ['q.a', 'p.a'])], [p, q]),
     [group('service', []), group('output', ['q.main', 'q.a', 'p.main', 'p.a'])]);
@@ -275,11 +275,11 @@ test('分组的改动按装着的组合包规整；开关、设置、选用记�
   assert.deepEqual(next, s);
   const moved = applyPatch(s, { kind: 'groups', groups: [group('g', []), group('h', ['p.main', 'p.a', 'x.1'])] }, [], [p]);
   assert.deepEqual(moved, { ...s, groups: [group('g', []), group('h', ['p.main', 'p.a', 'x.1'])] });
-  // 没给组合包时照发来的存
+  // 未提供组合包时按收到的内容保存
   assert.deepEqual(applyPatch(s, { kind: 'groups', groups: [group('h', ['p.a'])] }, []).groups, [group('h', ['p.a'])]);
 });
 
-test('卸掉几个组件之后的设置：它们的设置、顺序、开关和选用它们的记录一次去掉，分组和显示名留着', () => {
+test('卸载若干组件后的设置：一并删除其设置、顺序、开关及选用记录，保留分组和显示名', () => {
   const s: ComponentSettings = {
     ...SETTINGS, order: ['p.a', 'x.1', 'p.b'], off: ['p.b', 'x.1'], config: { 'p.a': { n: 1 }, 'x.1': { n: 2 } },
     chosen: { tts: 'p.a', asr: 'p.b', mt: 'x.1' }, groups: [group('g', ['p.a', 'p.b'])], names: { 'p.a': 'A' },
@@ -288,7 +288,7 @@ test('卸掉几个组件之后的设置：它们的设置、顺序、开关和�
   assert.deepEqual(withoutComponents(s, []), s);
 });
 
-// 预装：装一次，返回新装上的 id；取代了别的包的组合包记在 r.replaced
+// 预装：执行一次安装，返回新安装的 id；取代了别的包的组合包记在 r.replaced
 function preinstall(r: { dir: string; pre: string; packs: string; logs: string[]; replaced?: string[] }, ids: string[], replaces: Record<string, string[]> = {}): string[] {
   const result = installPreinstalled({ bundled: r.pre, packs: r.packs, ids, replaces, dir: r.dir, log: (text, level = 'info', source = '') => { r.logs.push(`${level} ${source} ${text}`); } });
   r.replaced = result.replaced;
@@ -298,7 +298,7 @@ const json = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSy
 const deps = (dir: string): unknown => json(path.join(dir, 'package.json'))['dependencies'];
 const record = (dir: string): unknown => json(path.join(dir, 'preinstalled-versions.json'));
 
-test('预装的组合包：整个文件夹装成一个包、记一条，返回里面全部组件(按默认顺序)；升版本时更新，用户卸掉的不装回来', t => {
+test('预装的组合包：整个文件夹安装为一个包并记录一项，返回其中全部组件(按默认顺序)；升级版本时更新，用户已卸载的不重新安装', t => {
   const r = rig(t);
   writePack(path.join(r.packs, 'x'), { members: IDS, main: 'test.main', pkg: PACK });
   single(path.join(r.pre, 'test.solo'), 'test.solo', '1.0.0', 'foxpanel-component-solo');
@@ -310,18 +310,18 @@ test('预装的组合包：整个文件夹装成一个包、记一条，返回�
   assert.deepEqual(record(r.dir), { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
   assert.deepEqual(r.logs, ['info x installed 1.0.0', 'info test.solo installed 1.0.0']);
   assert.equal(readPackage(moduleDir(r.dir, PACK))?.version, '1.0.0');
-  // 组件目录里同 id 的文件夹都删掉了
+  // 组件目录中同 id 的文件夹均已删除
   assert.deepEqual(IDS.filter(id => fs.existsSync(path.join(r.dir, id))), []);
   const s = store(r);
   s.scan([], deps(r.dir) as Record<string, string>);
   assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids]), [[PACK, 'test.main', IDS]]);
   assert.deepEqual(preinstall(r, order), []);
-  // 程序带的版本升了，多了一个组件：更新，不算新装上的
+  // 程序自带的版本升级并新增一个组件：执行更新，不计为新安装
   writePack(path.join(r.packs, 'x'), { version: '1.1.0', members: [...IDS, 'test.mt'], main: 'test.main', pkg: PACK });
   assert.deepEqual(preinstall(r, order), []);
   assert.deepEqual([readPackage(moduleDir(r.dir, PACK))?.version, ComponentStore.idsIn(moduleDir(r.dir, PACK))], ['1.1.0', [...IDS, 'test.mt']]);
   assert.equal(r.logs.at(-1), 'info x updated to 1.1.0');
-  // 用户卸掉了：不装回来
+  // 用户已卸载：不重新安装
   fs.rmSync(moduleDir(r.dir, PACK), { recursive: true });
   fs.writeFileSync(path.join(r.dir, 'package.json'), JSON.stringify({ dependencies: { 'foxpanel-component-solo': '1.0.0' } }));
   writePack(path.join(r.packs, 'x'), { version: '1.2.0', members: IDS, pkg: PACK });
@@ -345,10 +345,10 @@ test('预装的组合包：不合格、包名不是组合包的、两处版本�
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', 'foxpanel-pack-bad')), false);
 });
 
-test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、node_modules 和记录里拿掉，别的包不动', t => {
+test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、node_modules 和记录中移除，其他包不变', t => {
   const r = rig(t);
   const old = (id: string): string => `@test/foxpanel-component-${id.split('.')[1]}`;
-  // 上一个版本的程序装的三个单组件包，和一个市场装的无关的包；用户之前卸掉了 test.asr 的包(记着、依赖清单里没有)
+  // 上一个版本的程序装的三个单组件包，和一个市场装的无关的包；用户此前已卸载 test.asr 的包(记录中有、依赖清单中无)
   for (const id of ['test.main', 'test.tts', 'test.other']) single(moduleDir(r.dir, old(id)), id, '1.0.0', old(id));
   fs.writeFileSync(path.join(r.dir, 'package.json'), JSON.stringify({ dependencies: Object.fromEntries(['test.main', 'test.tts', 'test.other'].map(id => [old(id), '1.0.0'])) }));
   fs.writeFileSync(path.join(r.dir, 'preinstalled-versions.json'), JSON.stringify(Object.fromEntries(IDS.map(id => [old(id), '1.0.0']))));
@@ -378,11 +378,11 @@ function oldPackages(r: { dir: string }, installed: readonly string[], recorded:
   return old;
 }
 
-test('预装的组合包取代的旧包都被用户卸掉了：不装，只记下版本，旧包的记录删掉；之后程序带的版本升了也不装', t => {
+test('预装的组合包所取代的旧包均已被用户卸载：不安装，仅记录版本并删除旧包记录；此后程序自带版本升级时同样不安装', t => {
   const r = rig(t);
   const old = oldPackages(r, [], IDS);
   const replaces = { [PACK]: IDS.map(old) };
-  // 用户之后以 zip 装的同 id 组件留着
+  // 保留用户此后以 zip 安装的同 id 组件
   single(path.join(r.dir, 'test.tts'), 'test.tts');
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', members: IDS, main: 'test.main', pkg: PACK });
   assert.deepEqual([preinstall(r, IDS, replaces), r.replaced], [[], []]);
@@ -395,7 +395,7 @@ test('预装的组合包取代的旧包都被用户卸掉了：不装，只记�
   assert.equal(fs.existsSync(moduleDir(r.dir, PACK)), false);
 });
 
-test('预装的组合包取代的旧包只卸了一部分：整包照常装上，旧包的记录都删掉', t => {
+test('预装的组合包所取代的旧包仅部分卸载：正常安装整包，删除全部旧包记录', t => {
   const r = rig(t);
   const old = oldPackages(r, ['test.main'], IDS);
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', members: IDS, main: 'test.main', pkg: PACK });
@@ -405,9 +405,9 @@ test('预装的组合包取代的旧包只卸了一部分：整包照常装上�
   assert.deepEqual([fs.existsSync(moduleDir(r.dir, old('test.main'))), readPackage(moduleDir(r.dir, PACK))?.version], [false, '2.0.0']);
 });
 
-test('预装的组合包取代的旧包没有都记着(没装过旧包、或只记着一部分)：照常装上', async t => {
+test('预装的组合包所取代的旧包未全部记录(未安装过旧包或仅记录部分)：正常安装', async t => {
   for (const recorded of [[], ['test.main']]) {
-    await t.test(`记着 ${recorded.length} 个`, t2 => {
+    await t.test(`已记录 ${recorded.length} 个`, t2 => {
       const r = rig(t2);
       const old = oldPackages(r, [], recorded);
       writePack(path.join(r.packs, 'x'), { version: '2.0.0', members: IDS, main: 'test.main', pkg: PACK });
@@ -417,7 +417,7 @@ test('预装的组合包取代的旧包没有都记着(没装过旧包、或只�
   }
 });
 
-// 仓库的回答：路径 → JSON
+// 仓库的响应：路径 → JSON
 function answer(t: TestContext, answers: Record<string, unknown>): void {
   t.mock.method(globalThis, 'fetch', async (input: string) => new Response(JSON.stringify(answers[decodeURIComponent(new URL(input).pathname)] ?? {})));
 }

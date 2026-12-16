@@ -26,7 +26,7 @@ export interface Installed {
   data?: unknown;        // 读好的数据文件(清单的 data；格式由画它的服务校验)
 }
 
-// 一个包文件夹里读到的东西：一个组件，或组合包里的全部组件(按 pack.json 的顺序)
+// 从一个包文件夹读取的内容：一个组件，或组合包里的全部组件(按 pack.json 的顺序)
 export interface PackageContent {
   items: Installed[];
   pack: { manifest: PackManifest; main: string | null } | null;   // 组合包的 pack.json 和主组件的 id；不是组合包时为 null
@@ -45,12 +45,12 @@ export interface SettingsPart {
 }
 
 // 组件进程要加载的一个组件：config、secrets 是它自己的设置，
-// exposed 是清单 requires 的服务交出的设置(服务名 → 那一份；生效的提供者一项都没写 expose 的服务名不在里面)
+// exposed 是清单 requires 的服务交出的设置(服务名 → 对应的设置；生效的提供者一项都没写 expose 的服务名不在里面)
 export interface MainComponent extends SettingsPart {
   id: string;
   file: string;      // main 入口的绝对路径
   mtime: number;     // 入口文件的修改时间(毫秒)，读不到时 0
-  group: string;     // 所在进程的键：空串 = 共用的那个进程，清单写 process: "own" 的是组件 id，写了进程名的是那个名字
+  group: string;     // 所在进程的键：空串表示共用进程，清单写 process: "own" 的为组件 id，指定了进程名的为该进程名
   exposed: Record<string, SettingsPart>;
 }
 
@@ -59,17 +59,17 @@ export interface ComponentStoreDeps {
   preinstalled: string;  // 预装组件(构建产物，每个一个 <id>/ 文件夹)，含 preinstalled.json 列出的顺序和分组
   packs?: string;        // 预装的组合包(构建产物，每个一个文件夹)
   workspace?: boolean;   // 从源码运行：预装组件不装进组件项目，直接读 preinstalled、packs 下的文件夹，构建后的改动下次启动就生效
-  // 只在这次运行加载的组件文件夹(开发用的显示方)：不放进组件目录，一直开着、排在全部组件前面，不出现在组件列表和应用信息里
+  // 只在这次运行加载的组件文件夹(开发用的显示方)：不放入组件目录，始终启用、排在全部组件之前，不出现在组件列表和应用信息里
   extra?: readonly string[];
   log: Log;
 }
 
 const MANIFEST = 'component.json';
-const STAGING = '.staging';            // 组件目录下放解开待确认的 zip 的文件夹
+const STAGING = '.staging';            // 组件目录下存放待确认 zip 解压内容的文件夹
 const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件夹
 const NO_PACK_HERE = '暂不支持以 zip 安装组合包';
 
-// 一个 JSON 文件的内容；读不了时为 undefined
+// 一个 JSON 文件的内容；无法读取时为 undefined
 function readJson(file: string): unknown {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
@@ -78,7 +78,7 @@ function readJson(file: string): unknown {
   }
 }
 
-// root 下带 pack.json 的文件夹(组合包)，按文件夹名排；root 没给或读不了时为空
+// root 下带 pack.json 的文件夹(组合包)，按文件夹名排；未提供 root 或无法读取时为空
 export function packDirs(root: string | undefined): string[] {
   if (root === undefined) return [];
   try {
@@ -94,7 +94,7 @@ function packName(dir: string): string {
   const name = isObject(pkg) ? pkg['name'] : undefined;
   return typeof name === 'string' && name ? name : path.basename(dir);
 }
-// Windows 自带的 bsdtar：能解 zip(不会解出 .. 和绝对路径)，-a 按扩展名打包
+// Windows 自带的 bsdtar：可解压 zip(不会解压出 .. 和绝对路径)，-a 按扩展名打包
 export const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 
 // 组件里一个文件(包内路径)的 fox:// 地址
@@ -135,7 +135,7 @@ type Picks = (m: Manifest) => Record<string, string>;
 const pageEntry = (m: Manifest, s: ComponentSettings, picks: Picks): Pick<CodeComponent, 'id' | 'name' | 'config'> =>
   ({ id: m.id, name: m.name, config: { ...configOf(m, s), ...picks(m) } });
 
-// 组件里一个入口文件的地址，带文件的修改时间(毫秒)：文件变了地址跟着变
+// 组件里一个入口文件的地址，带文件的修改时间(毫秒)：文件变化时地址随之变化
 const entryUrl = (c: Installed, file: string): string => `${componentUrl(c.manifest.id, file)}?t=${Math.trunc(mtimeOf(path.join(c.dir, file)))}`;
 
 // 面板页面、媒体页面、画布页面要加载的一个带入口的组件
@@ -160,7 +160,7 @@ export class ComponentStore {
   private byId = new Map<string, Installed>();   // list 按 id 查
   private bad: BrokenComponent[] = [];
   private packList: PackInfo[] = [];
-  // 组件 id → 组件目录里提供它的来源：npm 包名，文件夹(zip 装的)是空串；被别的来源盖住的也记着
+  // 组件 id → 组件目录里提供它的来源：npm 包名，文件夹(zip 装的)是空串；被其他来源覆盖的也一并记录
   private held = new Map<string, string[]>();
   private npmPacks = new Set<string>();   // 组件项目里是组合包的 npm 包的包名
   private staged: { root: string; manifest: Manifest } | null = null;
@@ -194,7 +194,7 @@ export class ComponentStore {
     return this.bad;
   }
 
-  // 装着的组合包；ids 只有列表里算这个包的组件(被别的来源盖住的不在里面)
+  // 装着的组合包；ids 只有列表里算这个包的组件(不含被其他来源覆盖的组件)
   get packs(): readonly PackInfo[] {
     return this.packList;
   }
@@ -241,12 +241,12 @@ export class ComponentStore {
     try {
       raw = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8'));
     } catch (e) {
-      return { ok: false, errors: [`读不了 ${MANIFEST}：${errorText(e)}`] };
+      return { ok: false, errors: [`无法读取 ${MANIFEST}：${errorText(e)}`] };
     }
     return parseManifest(raw);
   }
 
-  // 读一个组件：清单 + 清单 data 指的数据文件(只要是 JSON)；不合格或文件夹读不了时返回错误
+  // 读一个组件：清单 + 清单 data 指向的数据文件(须为 JSON)；不合格或文件夹无法读取时返回错误
   static load(dir: string, dev: boolean): { ok: true; item: Installed } | { ok: false; errors: string[] } {
     const r = ComponentStore.read(dir);
     if (!r.ok) return r;
@@ -254,7 +254,7 @@ export class ComponentStore {
     try {
       code = hasCode(r.manifest, dir);
     } catch (e) {
-      return { ok: false, errors: [`读不了组件文件夹：${errorText(e)}`] };
+      return { ok: false, errors: [`无法读取组件文件夹：${errorText(e)}`] };
     }
     const item: Installed = { dir, manifest: r.manifest, dev, code };
     if (r.manifest.data) {
@@ -262,7 +262,7 @@ export class ComponentStore {
       try {
         raw = JSON.parse(fs.readFileSync(path.join(dir, r.manifest.data), 'utf8'));
       } catch (e) {
-        return { ok: false, errors: [`读不了 ${r.manifest.data}：${errorText(e)}`] };
+        return { ok: false, errors: [`无法读取 ${r.manifest.data}：${errorText(e)}`] };
       }
       item.data = raw;
     }
@@ -280,7 +280,7 @@ export class ComponentStore {
     try {
       raw = JSON.parse(fs.readFileSync(path.join(dir, PACK_FILE), 'utf8'));
     } catch (e) {
-      return { ok: false, errors: [`读不了 ${PACK_FILE}：${errorText(e)}`] };
+      return { ok: false, errors: [`无法读取 ${PACK_FILE}：${errorText(e)}`] };
     }
     const parsed = parsePack(raw);
     if (!parsed.ok) return { ok: false, errors: parsed.errors.map(e => `${PACK_FILE}：${e}`) };
@@ -309,7 +309,7 @@ export class ComponentStore {
   }
 
   // 扫描组件目录、预装的构建产物(从源码运行时)、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。
-  // 同一个 id 后读到的盖住先读到的，只有构建产物不被 npm 包盖住。不合格的组合包里的组件一个都不加载
+  // 同一 id 后读取的覆盖先读取的，仅构建产物不被 npm 包覆盖。不合格的组合包里的组件一个都不加载
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
     const byId = new Map<string, Installed>();
     const bad: BrokenComponent[] = [];
@@ -375,7 +375,7 @@ export class ComponentStore {
       if (r.ok) byId.set(r.item.manifest.id, { ...r.item, extra: true });
       else this.deps.log(`${path.basename(dir)} cannot load: ${r.errors.join('; ')}`, 'error');
     }
-    // 各组合包里没被别的来源盖住的组件；同一个标识读到几份时后读到的那份的信息在前、组件并在一起
+    // 各组合包里未被其他来源覆盖的组件；同一标识读取到多份时以后读取的信息为准，组件合并
     const infos = new Map<string, PackInfo>();
     for (const { name, pack, items } of packs) {
       const ids = items.filter(item => byId.get(item.manifest.id) === item).map(item => item.manifest.id);
@@ -396,7 +396,7 @@ export class ComponentStore {
     this.packList = [...infos.values()];
   }
 
-  // list 里必需的服务都有提供者的组件(提供者自己因为缺服务不算时，要它的组件也不算)
+  // list 里必需的服务都有提供者的组件(提供者因缺少服务而被排除时，依赖它的组件同样排除)
   private static supplied(list: readonly Installed[]): Installed[] {
     let left = [...list];
     for (;;) {
@@ -407,13 +407,13 @@ export class ComponentStore {
     }
   }
 
-  // 开着的、必需的服务都有提供者的组件，按设置顺序；皮肤和单选插槽的部件还没按选用记录筛
+  // 已启用且必需服务均有提供者的组件，按设置顺序；皮肤和单选插槽的部件尚未按选用记录筛选
   private open(s: ComponentSettings): Installed[] {
     return ComponentStore.supplied(this.sorted(this.list.filter(c => c.extra || !s.off.includes(c.manifest.id)), s.order));
   }
 
-  // 同类里只用一个的组件(皮肤、单选插槽的部件)：选用记录的键 → list 里同一个键的那几个。
-  // 哪些插槽是单选看全部装着的面板的清单，面板关着时也算
+  // 同类里只用一个的组件(皮肤、单选插槽的部件)：选用记录的键 → list 中对应该键的组件。
+  // 插槽是否单选依据全部已安装面板的清单判断，面板停用时同样计入
   private singles(list: readonly Installed[]): Map<string, Installed[]> {
     const single = singleSlots(this.list.map(c => c.manifest));
     const out = new Map<string, Installed[]>();
@@ -424,16 +424,16 @@ export class ComponentStore {
     return out;
   }
 
-  // 几个候选里选用的那个：选用记录里的那个，它不在候选里时没有；没有记录时候选恰好一个就是它，不止一个时没有
+  // 几个候选里选用的组件：选用记录中的组件，它不在候选里时没有；没有记录时候选恰为一个时取该候选，不止一个时没有
   private static picked(s: ComponentSettings, key: string, candidates: readonly Installed[]): Installed | null {
     const id = s.chosen[key];
     if (id !== undefined) return candidates.find(c => c.manifest.id === id) ?? null;
     return candidates.length === 1 ? candidates[0] ?? null : null;
   }
 
-  // 在用的组件，按设置顺序：开着、必需的服务都有在用的提供者；皮肤和单选插槽的部件只算选用的那一个
+  // 在用的组件，按设置顺序：开着、必需的服务都有在用的提供者；皮肤和单选插槽的部件仅计入选用的一个
   // (同一类里有只在这次运行加载的组件时是它)。
-  // 有选用记录的类里不是记录里那个的不算，它们一去掉、必需的服务没了的也不算，这样反复到不变；
+  // 有选用记录的类里非记录中组件的排除，因其排除而缺少必需服务的组件同样排除，如此迭代直至结果稳定；
   // 剩下的没有记录的类里还不止一个时都不算
   active(s: ComponentSettings): Installed[] {
     let list = this.open(s);
@@ -450,8 +450,8 @@ export class ComponentStore {
     return rivals.length ? ComponentStore.supplied(list.filter(c => !rivals.includes(c))) : list;
   }
 
-  // 各插槽归哪块面板：active 里清单 panel.slots 写了这个插槽名的面板里选用的那块(只在这次运行加载的优先；
-  // 没有记录时恰好一块才归它)；没有归属的插槽不在里面
+  // 各插槽所属的面板：active 里清单 panel.slots 写了这个插槽名的面板里选用的面板(只在这次运行加载的优先；
+  // 无记录时仅当恰有一块面板才归属于它)；没有归属的插槽不在里面
   private owners(s: ComponentSettings, active: readonly Installed[]): Map<string, Installed> {
     const out = new Map<string, Installed>();
     for (const slot of new Set(active.flatMap(c => c.manifest.panel?.slots ?? []))) {
@@ -462,9 +462,9 @@ export class ComponentStore {
     return out;
   }
 
-  // 服务 name 生效的提供者(active = 在用的组件)：只在这次运行加载的提供者；否则是选用记录里的那个，它不在用时没有；
-  // 没有记录时，在用的提供者恰好一个就是它，不止一个时没有。没有时为 null。
-  // 交出设置的、带进面板页面的、远程服务生效的、组件页里显示的提供者都取这一个
+  // 服务 name 生效的提供者(active = 在用的组件)：只在这次运行加载的提供者；否则为选用记录中的组件，该组件未启用时不存在；
+  // 没有记录时，启用中的提供者恰为一个时取该提供者，不止一个时没有。没有时为 null。
+  // 交出设置的、带进面板页面的、远程服务生效的、组件页中显示的提供者均以此为准
   private serving(name: string, s: ComponentSettings, active: readonly Installed[]): Installed | null {
     const providers = active.filter(c => c.manifest.provides?.includes(name));
     return providers.find(c => c.extra) ?? ComponentStore.picked(s, name, providers);
@@ -475,7 +475,7 @@ export class ComponentStore {
     return singleKey(m, singleSlots(this.list.map(c => c.manifest)));
   }
 
-  // 选用记录的各个键下的候选：服务名 → 在用的提供者；皮肤、单选插槽 → 开着的那几个(都不算只在这次运行加载的)
+  // 选用记录的各个键下的候选：服务名 → 在用的提供者；皮肤、单选插槽 → 已启用的组件(都不算只在这次运行加载的)
   private candidates(s: ComponentSettings): Map<string, Installed[]> {
     const out = new Map<string, Installed[]>();
     const active = this.active(s).filter(c => !c.extra);
@@ -492,7 +492,7 @@ export class ComponentStore {
     return this.serving(name, s, this.active(s))?.manifest.id;
   }
 
-  // 没有选用记录、候选恰好一个的键(服务名、皮肤、单选插槽) → 那个组件
+  // 没有选用记录、候选恰好一个的键(服务名、皮肤、单选插槽) → 该组件
   sole(s: ComponentSettings): Map<string, string> {
     const out = new Map<string, string>();
     for (const [key, group] of this.candidates(s)) {
@@ -501,7 +501,7 @@ export class ComponentStore {
     return out;
   }
 
-  // before 是改动之前 sole 给的：其中的键候选多出来了、仍没有选用记录时，把原来那个记成选用的。没有要记的时给回 s
+  // before 是改动之前 sole 给的：其中的键候选多出来了、仍没有选用记录时，将此前唯一的组件登记为选用项；无需登记时返回原 s
   kept(before: ReadonlyMap<string, string>, s: ComponentSettings): ComponentSettings {
     const now = this.candidates(s);
     const added: Record<string, string> = {};
@@ -513,7 +513,7 @@ export class ComponentStore {
     return Object.keys(added).length ? { ...s, chosen: { ...s.chosen, ...added } } : s;
   }
 
-  // 组件页里显示的提供某个服务的组件：生效的那个；没有生效的时取选用记录里的、再取开着的、再取装着的，按设置顺序。active = 在用的组件
+  // 组件页里显示的提供某个服务的组件：生效的提供者；无生效者时依次取选用记录中的、已启用的、已安装的，按设置顺序。active = 在用的组件
   private provider(name: string, s: ComponentSettings, active: readonly Installed[]): Installed | null {
     const serving = this.serving(name, s, active);
     if (serving) return serving;
@@ -534,7 +534,7 @@ export class ComponentStore {
     return m => this.pickValues(m, s, active);
   }
 
-  // 组件的 provider 设置项的值：那个服务选用记录里的组件(装着、能选的，见 isPick)；没有记录时是生效的提供者；都没有时是空串
+  // 组件的 provider 设置项的值：该服务选用记录中的组件(装着、能选的，见 isPick)；没有记录时是生效的提供者；都没有时是空串
   private pickValues(m: Manifest, s: ComponentSettings, active: readonly Installed[]): Record<string, string> {
     return Object.fromEntries(m.settings.flatMap(d => {
       if (d.type !== 'provider') return [];
@@ -560,7 +560,7 @@ export class ComponentStore {
     return this.active(s).filter(c => c.manifest.provides?.includes(name)).map(c => c.manifest.id);
   }
 
-  // 这些组件够得着的远程服务名：各自清单 requires、contributes 和 uses 里的名字合在一起
+  // 这些组件可访问的远程服务名：各自清单 requires、contributes 和 uses 中名字的并集
   remotesOf(ids: Iterable<string>): string[] {
     const names = new Set<string>();
     for (const id of ids) {
@@ -580,8 +580,8 @@ export class ComponentStore {
     }));
   }
 
-  // 部件挂进的插槽、数据给的服务的名字：开这个扩展点的组件起的(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
-  // 几个组件都起了时取设置顺序最前的；没人起名时为 undefined
+  // 部件挂进的插槽、数据给的服务的名字：由声明该扩展点的组件命名(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
+  // 多个组件均有命名时取设置顺序最前者；均未命名时为 undefined
   private labelOf(shape: ComponentShape, s: ComponentSettings): Text | undefined {
     const { form, of } = shape;
     if (of === undefined) return undefined;
@@ -640,8 +640,8 @@ export class ComponentStore {
     });
   }
 
-  // 各块面板的页面要加载的东西，按组件顺序。根 = 清单的 panel.page；各插槽的部件 = 在用的、清单 slot 等于插槽名的组件
-  // (有页面入口的，或只有数据、交给一个服务来画的)，几块面板写了同一个插槽名时只归选用的那块(见 owners)，别的面板的这个插槽是空的
+  // 各块面板页面需加载的内容，按组件顺序。根 = 清单的 panel.page；各插槽的部件 = 在用的、清单 slot 等于插槽名的组件
+  // (有页面入口的，或只有数据、交由服务绘制的)，几块面板写了同一个插槽名时仅归属选用的面板(见 owners)，别的面板的这个插槽是空的
   panelPlans(s: ComponentSettings): PanelPlan[] {
     const active = this.active(s);
     const picks = this.picksIn(s, active);
@@ -675,7 +675,7 @@ export class ComponentStore {
     });
   }
 
-  // 媒体页面要加载的东西：开着的组件里有 media 入口的，按组件顺序
+  // 媒体页面需加载的内容：开着的组件里有 media 入口的，按组件顺序
   mediaPlan(s: ComponentSettings): MediaPlan {
     const active = this.active(s);
     const picks = this.picksIn(s, active);
@@ -683,7 +683,7 @@ export class ComponentStore {
     return { kind: 'media', components, remotes: this.remotesOf(components.map(c => c.id)) };
   }
 
-  // 一个组件自己开的画布页面要加载的东西：包里 entry 这个入口。组件没在用、没有 main 入口、
+  // 组件自行打开的画布页面需加载的内容：包里 entry 这个入口。组件没在用、没有 main 入口、
   // entry 不是包内的相对路径或文件不在包里时为 null
   canvasPlan(id: string, entry: string, s: ComponentSettings): CanvasPlan | null {
     const active = this.active(s);
@@ -746,8 +746,8 @@ export class ComponentStore {
     return c ? insideDir(c.dir, rel) : null;
   }
 
-  // 解开一个 .zip 并检查，等确认后再安装；component.json 可以在最外层或唯一的子文件夹里。
-  // 组合包不能这样装；id 属于装着的 npm 组合包的组件也不能
+  // 解压 .zip 并检查，确认后安装；component.json 可以在最外层或唯一的子文件夹里。
+  // 组合包不支持以此方式安装；id 属于装着的 npm 组合包的组件也不能
   stage(zip: string): ComponentPreview {
     this.discard();
     const tmp = path.join(this.deps.dir, STAGING);
@@ -778,7 +778,7 @@ export class ComponentStore {
     }
   }
 
-  // 选好、等确认的组件 id
+  // 已选择、待确认的组件 id
   get stagedId(): string | null {
     return this.staged?.manifest.id ?? null;
   }
@@ -788,10 +788,10 @@ export class ComponentStore {
     fs.rmSync(path.join(this.deps.dir, STAGING), { recursive: true, force: true });
   }
 
-  // 装上选好的组件：同 id 的旧版本先删掉；返回装上的清单。id 属于装着的 npm 组合包时不装
+  // 安装已选择的组件：删除同 id 的旧版本；返回已安装组件的清单。id 属于装着的 npm 组合包时不装
   install(): Manifest {
     const s = this.staged;
-    if (!s) throw new Error('没有选好的组件');
+    if (!s) throw new Error('尚未选择组件');
     try {
       this.refusePacked(s.manifest.id);
       const dest = path.join(this.deps.dir, s.manifest.id);
@@ -803,18 +803,18 @@ export class ComponentStore {
     }
   }
 
-  // 卸载组件目录里的组件(不动开发文件夹和 npm 包)；id 格式不对的不拼成路径
+  // 卸载组件目录里的组件(不动开发文件夹和 npm 包)；id 格式无效时不构造路径
   remove(id: string): void {
-    if (!isComponentId(id)) throw new Error('没有这个组件');
+    if (!isComponentId(id)) throw new Error('组件不存在');
     const dir = path.join(this.deps.dir, id);
-    if (!ComponentStore.read(dir).ok && !this.bad.some(b => b.folder === dir)) throw new Error('没有这个组件');
+    if (!ComponentStore.read(dir).ok && !this.bad.some(b => b.folder === dir)) throw new Error('组件不存在');
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
   // 删掉组件目录里一个不能加载的文件夹
   removeBroken(folder: string): void {
     const b = this.bad.find(x => x.folder === folder && !x.dev);
-    if (!b) throw new Error('没有这个文件夹');
+    if (!b) throw new Error('文件夹不存在');
     fs.rmSync(folder, { recursive: true, force: true });
   }
 }

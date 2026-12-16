@@ -13,7 +13,7 @@ import type { PanelInfo } from '../src/shared/types.ts';
 // host.ts 导入 electron：在假接口装好之后加载
 const { ComponentHosts } = await import('../src/main/components/hosts.ts');
 
-// 一个主进程组件；own 为真时自己一个进程，group 给了时在那个名字的进程里
+// 一个主进程组件；own 为真时独占一个进程，指定 group 时运行于同名进程
 const comp = (id: string, own = false, group = own ? id : ''): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, group });
 const say = (p: FakeProcess | undefined, m: FromProcess): void => void p?.emit('message', m);
 const kinds = (p: FakeProcess | undefined): unknown[] => (p?.sent ?? []).map(m => (m as { t: string }).t);
@@ -63,7 +63,7 @@ function rig(t: TestContext): Rig {
   return { hosts, changed: () => changed, gone, bus, relay, requests, panels, logged };
 }
 
-test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划里没有的独立进程停掉并通知，它上报的状态栏项不算在内', t => {
+test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划中不存在的独立进程予以停止并发出通知，其上报的状态栏项不再计入', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
@@ -79,7 +79,7 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   assert.equal(r.changed(), before + 1);
   assert.equal(r.gone.length, 1);
   assert.deepEqual([...r.hosts.items], []);
-  // 停掉的进程退出：不算崩溃，不重启
+  // 被停止的进程退出：不视为崩溃，不重启
   own?.emit('exit', 0);
   assert.deepEqual([electron.forked.length, r.hosts.status, r.gone.length], [2, 'running', 1]);
   // 计划没变：不通知
@@ -93,7 +93,7 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   assert.equal(r.changed(), before + 1);
 });
 
-test('崩溃：清掉进程上报的状态栏项，1 秒后重启；1 分钟内第 3 次停下，等手动重启', t => {
+test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内第 3 次崩溃时停止，等待手动重启', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const r = rig(t);
   r.hosts.load([comp('a.x')]);
@@ -116,7 +116,7 @@ test('崩溃：清掉进程上报的状态栏项，1 秒后重启；1 分钟内�
   assert.equal(r.hosts.status, 'crashed');
   t.mock.timers.tick(60_000);
   assert.equal(electron.forked.length, 3);
-  // 同样的计划再来一次：停着的不自己起来
+  // 再次加载相同计划：已停止的进程不自动启动
   r.hosts.load([comp('a.x')]);
   assert.equal(electron.forked.length, 3);
   r.hosts.restart();
@@ -135,8 +135,8 @@ test('组件数据的请求：结果和错误都回 reply', t => {
   assert.deepEqual(p?.sent.slice(2), [
     { t: 'reply', req: 1, value: null },
     { t: 'reply', req: 2, value: 1 },
-    { t: 'reply', req: 3, value: null, error: '操作不对' },
-    { t: 'reply', req: 4, value: null, error: '组件 id 不对' },
+    { t: 'reply', req: 3, value: null, error: '操作无效' },
+    { t: 'reply', req: 4, value: null, error: '组件 id 无效' },
   ]);
 });
 
@@ -150,7 +150,7 @@ test('一个进程发的总线消息转给别的进程和页面，不发回它�
   assert.deepEqual(r.bus, [['c', 1]]);
 });
 
-test('应用信息和面板目录：进程启动时在 load 里带上，之后变了发给全部进程；load 里只有组件、应用信息、面板目录、共用模块和两个目录', t => {
+test('应用信息和面板目录：进程启动时随 load 一并发送，之后发生变化时发送至全部进程；load 里只有组件、应用信息、面板目录、共用模块和两个目录', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
@@ -168,7 +168,7 @@ test('应用信息和面板目录：进程启动时在 load 里带上，之后�
   assert.deepEqual([shared?.sent.at(-1), own?.sent.at(-1)], [{ t: 'pnList', panels: list }, { t: 'pnList', panels: list }]);
 });
 
-test('面板页面的消息：原样交给宿主的面板页面部分，带上是哪个进程发的', t => {
+test('面板页面的消息：原样转交宿主的面板页面部分，并附带发送方进程', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
@@ -194,7 +194,7 @@ test('面板页面的消息：原样交给宿主的面板页面部分，带上�
   assert.deepEqual([r.relay.length, r.requests.length], [0, 0]);
 });
 
-test('远程服务的消息和通用请求：原样交给宿主对应的部分，带上是哪个进程发的；进程认得出自己加载的组件', t => {
+test('远程服务的消息和通用请求：原样转交宿主对应的部分，并附带发送方进程；进程能够识别自身加载的组件', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.y'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
@@ -223,12 +223,12 @@ test('远程服务的消息和通用请求：原样交给宿主对应的部分�
   for (const m of asked) say(shared, m);
   assert.deepEqual(r.requests.map(([m]) => m), asked);
   assert.ok(r.requests.every(([, h]) => h === sharedHost));
-  // 回复和远程调用发回发起的那个进程
+  // 回复和远程调用返回至发起方进程
   sharedHost.reply(1, ['a.out']);
   ownHost.post({ t: 'rvInvoke', name: 'keyboard', component: 'a.own', method: 'act', args: [1], caller: { component: 'a.x', where: 'process' } });
   assert.deepEqual(shared?.sent.at(-1), { t: 'reply', req: 1, value: ['a.out'] });
   assert.deepEqual((own?.sent.at(-1) as { t: string }).t, 'rvInvoke');
-  // 组件列表变了：进程认的组件跟着变
+  // 组件列表变化：进程识别的组件随之更新
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   assert.deepEqual([sharedHost.runs('a.x'), sharedHost.runs('a.y')], [true, false]);
 });

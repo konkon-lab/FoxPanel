@@ -6,7 +6,7 @@ import type { Manifest } from '../src/shared/manifest.ts';
 
 const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
-test('改动收窄：合格的原样通过，多余的字段丢掉；groups、market 的内容一起收窄', () => {
+test('改动收窄：合格的原样通过，多余字段予以舍弃；groups、market 的内容一起收窄', () => {
   const ok: ComponentPatch[] = [
     { kind: 'on', id: 'a.b', on: false },
     { kind: 'use', id: 'a.b' },
@@ -37,13 +37,13 @@ test('改动收窄：不是对象、kind 不认识、字段类型不对的都拒
     { kind: 'fold', key: {}, folded: true }, { kind: 'fold', key: 'u:g', folded: 'yes' },
     { kind: 'name', id: 'a.b' }, { kind: 'none', of: 'skin' }, { kind: 'none', key: 5 }, { kind: 'none' },
   ];
-  for (const p of bad) assert.throws(() => parsePatch(p), /格式不对/, JSON.stringify(p));
+  for (const p of bad) assert.throws(() => parsePatch(p), /格式无效/, JSON.stringify(p));
 });
 
 test('归并改动：运行时遇到不认识的 kind 抛出异常，不返回 undefined', () => {
   // 没经 parsePatch 的输入
   const raw = JSON.parse('{"kind":"x"}') as ComponentPatch;
-  assert.throws(() => applyPatch(EMPTY, raw, []), /不认识的改动/);
+  assert.throws(() => applyPatch(EMPTY, raw, []), /无法识别的改动/);
 });
 
 test('按顺序排：顺序里重复的 id 按第一次出现的位置，没排进顺序的放最后按 id 排', () => {

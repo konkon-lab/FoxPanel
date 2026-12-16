@@ -1,5 +1,5 @@
 // 组件管理测试共用：代替 electron 模块的假接口(行为由各测试填)、写一个组件文件夹。
-// 被测模块要在导入这个文件之后用 await import() 加载，'electron' 才会指到假接口。
+// 被测模块须在导入本文件之后以 await import() 加载，'electron' 方可解析为模拟接口。
 
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -29,7 +29,7 @@ export class FakeProcess extends EventEmitter {
 
 type Fork = (file: string, args: readonly string[], opts: { serviceName?: string; cwd?: string }) => FakeProcess;
 
-// 起一个假进程并记进 electron.forked
+// 启动一个模拟进程并记录到 electron.forked
 const fork: Fork = (_file, _args, opts) => {
   const p = new FakeProcess();
   p.name = opts.serviceName ?? '';
@@ -40,7 +40,7 @@ const fork: Fork = (_file, _args, opts) => {
 export const electron = {
   handlers: new Map<string, IpcHandler>(),   // 经 ipc 登记的处理函数(handle 和 on 都记在这里)
   forked: [] as FakeProcess[],            // utilityProcess.fork 起的进程
-  fork,                                   // 起进程；测试可以整个替换(比如假的 yarn)
+  fork,                                   // 启动进程；测试可整体替换(例如模拟的 yarn)
   picked: { canceled: true, filePaths: [] as string[] },   // 下一次 showOpenDialog 的结果
   opened: [] as string[],                                   // shell.openPath 打开过的路径
   decrypts: 0,                                              // safeStorage 解密的次数
@@ -142,9 +142,9 @@ export async function settled(read: () => number, quietMs = 800, limit = 10_000)
   }
 }
 
-const UNTIL_MS = 15_000;   // until 默认最多等多久(毫秒)：等真的文件事件的地方，机器忙时要好几秒
+const UNTIL_MS = 15_000;   // until 默认最长等待时间(毫秒)：等待真实文件事件时，系统负载较高可能需数秒
 
-// 等到 done() 为真；超过 limit 毫秒时抛出异常，带上等了多久和 state() 给的当时的情况
+// 等待 done() 为真；超过 limit 毫秒时抛出异常，附带已等待时长及 state() 提供的当时状态
 export async function until(done: () => boolean, state: () => string = () => '', limit = UNTIL_MS): Promise<void> {
   const start = Date.now();
   while (!done()) {

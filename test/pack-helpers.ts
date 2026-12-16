@@ -8,7 +8,7 @@ export interface PackFixture {
   members: readonly (string | { id: string; folder?: string; extra?: Record<string, unknown> })[];   // 各组件；只写 id 时子文件夹名取 id 的后一段
   main?: string;                          // 主组件的 id
   pkg?: string | null;                    // package.json 的包名；null = 不写 package.json
-  pack?: Record<string, unknown>;         // 盖在 pack.json 上的字段
+  pack?: Record<string, unknown>;         // 覆盖 pack.json 的字段
 }
 
 // id 的后一段(子文件夹名)

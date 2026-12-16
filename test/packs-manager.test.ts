@@ -33,7 +33,7 @@ interface Rig {
   ids(): Promise<string[]>;          // 列表里的组件 id(排好序)
 }
 
-// 一套临时数据文件夹上的组件管理；prepare 在启动前往组件目录里放东西，saved 是配置文件里的组件设置
+// 基于临时数据文件夹的组件管理；prepare 在启动前向组件目录写入文件，saved 为配置文件中的组件设置
 function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, saved: Record<string, unknown> = {}, workspace = false): Rig {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-packs-manager-'));
   const pre = path.join(root, 'pre');
@@ -86,7 +86,7 @@ function fakeYarn(fixture: PackFixture, after: (cwd: string) => void = () => und
   };
 }
 
-const noYarn: typeof electron.fork = () => { throw new Error('不该跑 yarn'); };
+const noYarn: typeof electron.fork = () => { throw new Error('不应运行 yarn'); };
 
 // 仓库里 PACK 各版本的包信息(都发布满一天)：版本 → 摘要里的组件 id
 function registry(t: TestContext, versions: Record<string, readonly string[]>, main?: string): void {
@@ -101,7 +101,7 @@ function registry(t: TestContext, versions: Record<string, readonly string[]>, m
 const add = (version = '1.0.0'): Promise<unknown> => invoke(IPC.compNpm, { op: 'add', name: PACK, version });
 const group = (id: string, ids: string[]): ComponentGroup => ({ id, name: id, ids });
 
-test('从 npm 装组合包：包里的组件都装上、按包里的顺序排到最后，清单写了不开的先关着；只发布一次', async t => {
+test('从 npm 安装组合包：包内组件全部安装，按包内顺序排在末尾，清单声明默认停用的组件保持停用；仅发布一次', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.old'));
   r.manager.start();
   electron.fork = fakeYarn({ members: ['test.main', { id: 'test.tts', extra: { enabled: false } }, 'test.asr'], main: 'test.main' });
@@ -118,7 +118,7 @@ test('从 npm 装组合包：包里的组件都装上、按包里的顺序排到
   assert.deepEqual(r.bus, []);
 });
 
-test('装组合包：包里有不合格的组件、和 package.json 写的不一致、包名和内容对不上时整包卸掉并报错，不留下任何组件', async t => {
+test('安装组合包：包内有不合格的组件、与 package.json 不一致或包名与内容不符时卸载整个包并报错，不保留任何组件', async t => {
   const cases: [string, PackFixture, (cwd: string) => void, RegExp][] = [
     ['组件不合格', { members: IDS }, cwd => fs.rmSync(path.join(cwd, 'node_modules', PACK, 'tts', 'component.json')), /包里的内容不合格：tts：缺少 component\.json/],
     ['版本不一样', { members: IDS }, cwd => {
@@ -130,7 +130,7 @@ test('装组合包：包里有不合格的组件、和 package.json 写的不一
     ['不是组合包', { members: IDS }, cwd => {
       fs.rmSync(path.join(cwd, 'node_modules', PACK), { recursive: true });
       writeComponent(path.join(cwd, 'node_modules'), 'test.main', {}, PACK);
-    }, /包名和包里的内容对不上/],
+    }, /包名与包内容不一致/],
   ];
   for (const [name, fixture, after, error] of cases) {
     await t.test(name, async t2 => {
@@ -150,7 +150,7 @@ test('装组合包：包里有不合格的组件、和 package.json 写的不一
   }
 });
 
-test('装组合包：里面的组件已经由组件目录里的文件夹或别的 npm 包提供时不装，不跑 yarn；装完才发现重复的整包卸掉', async t => {
+test('装组合包：里面的组件已经由组件目录里的文件夹或别的 npm 包提供时不安装，不运行 yarn；安装后发现重复时卸载整个包', async t => {
   const other = 'foxpanel-component-other';
   const r = rig(t, dir => {
     writeComponent(dir, 'test.tts', { config });
@@ -162,7 +162,7 @@ test('装组合包：里面的组件已经由组件目录里的文件夹或别�
   electron.fork = noYarn;
   assert.deepEqual(await add(), { ok: false, error: `${PACK}@1.0.0 里的 test.tts、test.asr 和已安装的组件重复` });
   assert.equal(r.changed.length, 0);
-  // 卸掉那两个之后能装
+  // 卸载这两个组件后可以安装
   assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: true });
   assert.deepEqual(await invoke(IPC.compRemove, 'test.asr'), { ok: true });
   // 装的过程中组件目录里多出一个同 id 的文件夹：装完的检查发现重复
@@ -173,7 +173,7 @@ test('装组合包：里面的组件已经由组件目录里的文件夹或别�
   assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order, (await r.list()).packs], [{}, [], []]);
 });
 
-test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不装，不跑 yarn；装完才发现的卸掉，组合包照常装着', async t => {
+test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不安装，不运行 yarn；安装后发现重复时卸载该包，组合包保持安装', async t => {
   const one = 'foxpanel-component-tts';
   const r = rig(t);
   r.manager.start();
@@ -185,7 +185,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
   t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(doc))));
   const addOne = (): Promise<unknown> => invoke(IPC.compNpm, { op: 'add', name: one, version: '1.0.0' });
   const duplicate = { ok: false, error: `${one}@1.0.0 里的 test.tts 和已安装的组件重复` };
-  // 装的过程中组件项目里多出一个带同 id 组件的组合包：装完的检查发现重复，只卸掉这个单组件包
+  // 装的过程中组件项目里多出一个带同 id 组件的组合包：安装后的检查发现重复，仅卸载该单组件包
   electron.fork = (_file, args, opts) => {
     const p = new FakeProcess();
     const cwd = opts.cwd ?? '';
@@ -208,8 +208,8 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
   assert.deepEqual([r.changed.length, r.settings(), r.manager.yarn.dependencies()], [changed, before, { [PACK]: '1.0.0' }]);
 });
 
-test('装组合包失败(包里组件的 id 和摘要对不上)：设置没有保存过，分组和选用记录和装之前一样', async t => {
-  // test.old 是服务 tts 唯一的提供者；分组里留着一个之前卸掉的组件的 id，和要装的包里的组件同 id
+test('安装组合包失败(包内组件的 id 与摘要不一致)：设置没有保存过，分组和选用记录和装之前一样', async t => {
+  // test.old 是服务 tts 唯一的提供者；分组中保留一个已卸载组件的 id，与待安装包内的组件 id 相同
   const groups = [group('g', ['test.old', 'test.tts'])];
   const r = rig(t, dir => writeComponent(dir, 'test.old', { provides: ['tts'] }), { order: ['test.old'], groups });
   r.manager.start();
@@ -222,13 +222,13 @@ test('装组合包失败(包里组件的 id 和摘要对不上)：设置没有�
   assert.equal(r.settings(), before);
   assert.deepEqual([r.settings().groups, r.settings().chosen, r.settings().order, r.settings().off], [groups, {}, ['test.old'], []]);
   assert.deepEqual([await r.ids(), r.manager.yarn.dependencies()], [['test.old'], {}]);
-  // 合格的包装上之后才规整：原来唯一的提供者记成选用的，分组里没有领头的组件时别的成员不在分组里
+  // 合格的包安装后再规整：此前唯一的提供者记为选用，分组中没有领头组件时其他成员不在分组中
   electron.fork = fakeYarn({ members: IDS, main: 'test.main' });
   assert.deepEqual(await add(), { ok: true });
   assert.deepEqual([r.settings().groups, r.settings().chosen], [[group('g', ['test.old'])], { tts: 'test.old' }]);
 });
 
-test('装 zip：组件的 id 属于装着的 npm 组合包时选好这一步就拒绝，不留暂存的文件；选好之后才装上组合包的，确认时拒绝', async t => {
+test('安装 zip：组件 id 属于已安装的 npm 组合包时在选择文件时即拒绝，不保留暂存文件；选择文件后才安装该组合包的，在确认安装时拒绝', async t => {
   const r = rig(t);
   r.manager.start();
   const zip = path.join(r.root, 'tts.zip');
@@ -242,12 +242,12 @@ test('装 zip：组件的 id 属于装着的 npm 组合包时选好这一步就�
   const before = r.settings();
   assert.deepEqual(await invoke(IPC.compInstall, true), refused);
   assert.deepEqual(await invoke(IPC.compPick), refused);
-  assert.deepEqual(await invoke(IPC.compInstall, true), { ok: false, error: '没有选好的组件' });
+  assert.deepEqual(await invoke(IPC.compInstall, true), { ok: false, error: '尚未选择组件' });
   assert.deepEqual([fs.existsSync(path.join(r.dir, '.staging')), fs.existsSync(path.join(r.dir, 'test.tts'))], [false, false]);
   assert.deepEqual([r.settings(), r.manager.store.get('test.tts')?.npm, (await r.list()).packs.map(p => p.ids)], [before, PACK, [IDS]]);
 });
 
-test('组合包换版本：不算和自己重复；包里没有了的组件按卸载清理，多出来的排到最后，别的组件的开关、设置、分组里的位置不动', async t => {
+test('组合包更换版本：不视为与自身重复；包中移除的组件按卸载清理，新增的组件排在末尾，其他组件的启停、设置和分组位置不变', async t => {
   const r = rig(t);
   r.manager.start();
   registry(t, { '1.0.0': IDS, '1.1.0': ['test.main', 'test.asr', 'test.mt'] }, 'test.main');
@@ -274,11 +274,11 @@ test('组合包换版本：不算和自己重复；包里没有了的组件按�
   assert.deepEqual([r.manager.secrets.has('test.tts', 'apiKey'), r.manager.secrets.has('test.asr', 'apiKey')], [false, true]);
   assert.equal(await invoke(IPC.storageCall, 'test.asr', { op: 'get', key: 'k' }), 1);
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.tts']]);
-  // 新的组件跟着领头的进了分组(卸掉的组件的 id 在分组里留着，和卸载单个组件时一样)
+  // 新增组件随领头组件加入分组(已卸载组件的 id 保留在分组中，与卸载单个组件时相同)
   assert.deepEqual(s.groups, [group('g', ['test.main', 'test.asr', 'test.mt', 'test.tts'])]);
 });
 
-test('卸载组合包里的任一个组件：整包卸掉，全部组件的设置、secret、数据、顺序和选用记录清掉，各发一条通知；只发布一次', async t => {
+test('卸载组合包中的任一组件：卸载整个包，清除全部组件的设置、secret、数据、顺序和选用记录，各发送一条通知；仅发布一次', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.old'));
   r.manager.start();
   registry(t, { '1.0.0': IDS }, 'test.main');
@@ -314,7 +314,7 @@ test('移除不能加载的组合包：按包里 pack.json 和各清单写的 id
   assert.deepEqual(await add(), { ok: true });
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.asr', values: { n: 7 } }), { ok: true });
   assert.deepEqual(await invoke(IPC.compSecret, 'test.tts', 'apiKey', 'sk-1'), { ok: true });
-  // 包坏了：一个组件的版本号和包的不一样
+  // 包不合格：一个组件的版本号与包的版本号不一致
   const at = path.join(r.dir, 'node_modules', PACK);
   writeComponent(at, 'test.main', { version: '9.0.0', slot: undefined, provides: ['main'] }, 'main');
   r.manager.start();
@@ -327,7 +327,7 @@ test('移除不能加载的组合包：按包里 pack.json 和各清单写的 id
   assert.deepEqual((await r.list()).broken, []);
 });
 
-test('分组里的位置：页面把子组件单独挪走时回到领头的后面；整体挪动后保持，重新启动、开关都不动它', async t => {
+test('分组中的位置：页面单独移动子组件时恢复到领头组件之后；整体移动后保持位置，重启或启停组件均不改变', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.old'), { groups: [group('a', ['test.old']), group('b', [])] });
   r.manager.start();
   registry(t, { '1.0.0': IDS }, 'test.main');
@@ -373,7 +373,7 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
   await invoke(IPC.storageCall, 'test.tts', { op: 'set', key: 'k', value: 1 });
   const before = r.settings();
 
-  // 新版本的程序带着组合包：里面是原来两个组件，加一个清单写了不开的新组件
+  // 新版本程序附带组合包：包含已有的两个组件和一个清单声明默认停用的新组件
   writePack(path.join(r.packs, 'x'), { version: '2.0.0', pkg: PACK, main: 'test.main', members: [
     { id: 'test.main', extra: { config } }, { id: 'test.tts', extra: { config } }, { id: 'test.asr', extra: { enabled: false } },
   ] });
@@ -391,7 +391,7 @@ test('预装的组合包取代旧的单组件包：组件的设置、secret、�
   assert.equal(await invoke(IPC.storageCall, 'test.tts', { op: 'get', key: 'k' }), 1);
   assert.deepEqual(r.bus, []);
   assert.deepEqual((await r.list()).broken, []);
-  // 再启动一次什么都不动
+  // 再次启动时不作任何改动
   r.manager.start();
   assert.deepEqual(r.settings(), s);
 });
@@ -448,7 +448,7 @@ test('预装的组合包取代旧的单组件包时的分组：子组件分在�
   }
 });
 
-test('预装的组合包取代旧的单组件包之后：整包拖到别的分组，重新启动、程序带的版本升了都留在那里', async t => {
+test('预装组合包取代旧的单组件包后：整包移至其他分组，重启或随程序附带的版本升级后均保持原位置', async t => {
   const r = upgrading(t, [group('service', ['x.svc', 'test.main']), group('output', ['x.chat', 'test.tts', 'test.asr'])]);
   r.manager.start();
   assert.deepEqual(r.settings().groups, [group('service', ['x.svc']), group('output', ['x.chat', ...IDS])]);
@@ -462,7 +462,7 @@ test('预装的组合包取代旧的单组件包之后：整包拖到别的分�
   assert.deepEqual([r.manager.yarn.dependencies(), r.settings().groups], [{ [PACK]: '2.1.0' }, back]);
 });
 
-test('首次启动：分组照预装列表，预装的组合包里主组件不挪动', t => {
+test('首次启动：分组依据预装列表，预装组合包中的主组件不移动', t => {
   const listed = [{ group: 'service', ids: ['test.main'] }, { group: 'output', ids: ['test.tts', 'test.asr'] }];
   // 预装列表在读设置之前写好
   const r = rig(t, dir => fs.writeFileSync(path.join(dir, '..', '..', 'pre', 'preinstalled.json'), JSON.stringify([...listed, { replaces: { [PACK]: ['foxpanel-component-test-main'] } }])), { groups: undefined });
@@ -473,7 +473,7 @@ test('首次启动：分组照预装列表，预装的组合包里主组件不�
   assert.deepEqual(r.settings().groups, [group('service', IDS), group('output', [])]);
 });
 
-test('预装的组合包取代的旧包(预装列表的 replaces)都被用户卸掉了：启动时不装回来，顺序不动', async t => {
+test('预装组合包所取代的旧包(预装列表的 replaces)均已被用户卸载：启动时不重新安装，顺序不变', async t => {
   const old = ['foxpanel-component-test-main', 'foxpanel-component-test-tts'];
   const r = rig(t, dir => {
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: {} }));
@@ -488,13 +488,13 @@ test('预装的组合包取代的旧包(预装列表的 replaces)都被用户卸
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.dir, 'preinstalled-versions.json'), 'utf8')), { [PACK]: '2.0.0' });
 });
 
-test('从源码运行：构建产物里的组合包直接读，里面的组件排进顺序，卸载不了', async t => {
+test('从源码运行：直接读取构建产物中的组合包，其中的组件加入顺序，不可卸载', async t => {
   const r = rig(t, () => undefined, {}, true);
   writePack(path.join(r.packs, 'x'), { pkg: PACK, main: 'test.main', members: ['test.main', { id: 'test.tts', extra: { enabled: false } }] });
   r.manager.start();
   assert.deepEqual([r.settings().order, r.settings().off, r.manager.yarn.dependencies()], [['test.main', 'test.tts'], ['test.tts'], {}]);
   assert.deepEqual((await r.list()).packs.map(p => [p.name, p.main, p.ids]), [[PACK, 'test.main', ['test.main', 'test.tts']]]);
-  assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: false, error: '从源码运行时，随程序带的组件不能卸载' });
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: false, error: '从源码运行时，随程序附带的组件不能卸载' });
 });
 
 test('开发文件夹登记组合包的根目录：里面的组件都加载、排进顺序；卸载其中一个取消登记整个文件夹；不合格的不登记', async t => {

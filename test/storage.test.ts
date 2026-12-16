@@ -22,7 +22,7 @@ test('组件数据：按组件分文件读写删，值存成 JSON；id 不对、
     // 不认识的操作、不是对象的参数：报错，存着的值不变
     for (const bad of [{ op: 'x', key: 'k' }, { op: 'clear', key: 'k' }, { key: 'k' }, 'get', null, [{ op: 'get', key: 'k' }]]) {
       s.call('a.b', { op: 'set', key: 'k', value: 1 });
-      assert.throws(() => s.call('a.b', bad), /操作不对/, JSON.stringify(bad));
+      assert.throws(() => s.call('a.b', bad), /操作无效/, JSON.stringify(bad));
       assert.equal(s.call('a.b', { op: 'get', key: 'k' }), 1);
     }
     assert.throws(() => s.call('a.b', { op: 'set', key: 5, value: 1 }), /key/);

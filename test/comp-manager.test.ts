@@ -65,7 +65,7 @@ interface Rig {
   list(): Promise<ComponentList>;
 }
 
-// 一套临时数据文件夹上的组件管理；prepare 在启动前往组件目录(dir)和预装组件的目录(pre)里放东西；
+// 基于临时数据文件夹的组件管理；prepare 在启动前向组件目录(dir)和预装组件目录(pre)写入文件；
 // extra 是只在这次运行加载的组件文件夹；workspace = 从源码运行(预装组件直接读 pre)
 function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () => undefined, extra: string[] = [], workspace = false): Rig {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-'));
@@ -114,7 +114,7 @@ const listEvents = (r: Rig): number => r.sent.filter(([channel]) => channel === 
 const windowPlans = (r: Rig): unknown[] => r.sent.filter(([channel]) => channel === IPC.windowPlanEvent).map(([, plan]) => plan);
 const nextTurn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-test('until：等到条件为真就返回；超时的报错带上等了多久和当时的情况', async () => {
+test('until：条件为真时返回；超时错误附带已等待时长及当时状态', async () => {
   let n = 0;
   await until(() => ++n >= 3);
   assert.equal(n, 3);
@@ -122,7 +122,7 @@ test('until：等到条件为真就返回；超时的报错带上等了多久和
   await assert.rejects(until(() => false, undefined, 60), /^Error: timed out after \d+ ms$/);
 });
 
-test('启动扫描一次；secret 解密完只把列表推给主窗口', async t => {
+test('启动时扫描一次；secret 解密完成后仅向主窗口推送列表', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.a', { config: config() }));
   r.manager.start();
   assert.equal(r.scans(), 1);
@@ -131,7 +131,7 @@ test('启动扫描一次；secret 解密完只把列表推给主窗口', async t
   assert.equal(r.changed.length, 0);
 });
 
-test('改设置、存 secret 不重新扫描，照样发布；格式不对的改动不动设置', async t => {
+test('修改设置、保存 secret 不触发重新扫描，仍正常发布；格式无效的变更不修改设置', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.a', { config: config() });
     fs.writeFileSync(path.join(writeComponent(dir, 'test.skin', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
@@ -162,8 +162,8 @@ test('改设置、存 secret 不重新扫描，照样发布；格式不对的改
     assert.equal(result.ok, false, JSON.stringify(bad));
   }
   assert.equal(r.settings(), before);
-  assert.deepEqual(await invoke(IPC.compSecret, 'test.a', 'n', 'x'), { ok: false, error: '没有这个设置项' });
-  assert.deepEqual(await invoke(IPC.compSecret, 'test.a', 'apiKey', 5), { ok: false, error: '参数不对' });
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.a', 'n', 'x'), { ok: false, error: '设置项不存在' });
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.a', 'apiKey', 5), { ok: false, error: '参数无效' });
   assert.equal(r.changed.length, quiet.length + 1);
   assert.equal(r.scans(), 1);
 });
@@ -183,7 +183,7 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
   writeComponent(path.join(r.root, 'work'), 'test.dev', { version: '1.1.0' });
   await until(() => r.manager.store.get('test.dev')?.manifest.version === '1.1.0', () => `version ${r.manager.store.get('test.dev')?.manifest.version ?? 'none'}, ${r.scans()} scans`);
   assert.ok(r.scans() > 3);
-  // 等连续的文件事件过去
+  // 等待连续的文件事件结束
   await settled(() => r.scans());
   let n = r.scans();
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'devMode', on: false }), { ok: true });
@@ -204,7 +204,7 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
   assert.deepEqual(r.settings().dev, []);
 });
 
-test('开发文件夹里面板的入口文件保存后：监视触发、通知宿主组件变了，这块面板的计划(页面的重载签名)跟着换，别的面板的计划不变', async t => {
+test('开发文件夹里面板的入口文件保存后：触发监视、通知宿主组件已变更，该面板的计划(页面的重载签名)随之更新，其他面板的计划不变', async t => {
   const panel = { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } };
   const r = rig(t, dir => {
     fs.writeFileSync(path.join(writeComponent(dir, 'test.kb', panel), 'panel.js'), '// kb');
@@ -222,7 +222,7 @@ test('开发文件夹里面板的入口文件保存后：监视触发、通知�
   const before = { kb: planOf('test.kb'), clock: planOf('test.clock') };
   assert.match(before.kb, /fox:\/\/component\/test\.kb\/panel\.js\?t=\d+/);
   assert.match(before.clock, /fox:\/\/component\/test\.clock\/panel\.js\?t=1700000"/);
-  // 等加载文件夹时的文件事件过去
+  // 等待加载文件夹产生的文件事件结束
   await settled(() => r.changed.length);
   const notified = r.changed.length;
   fs.writeFileSync(entry, '// clock, saved');
@@ -233,7 +233,7 @@ test('开发文件夹里面板的入口文件保存后：监视触发、通知�
   assert.equal(planOf('test.kb'), before.kb);
 });
 
-test('装 zip、卸载、删不能加载的文件夹都重新扫描；卸载后清掉设置并经总线通知', async t => {
+test('安装 zip、卸载、删除无法加载的文件夹均重新扫描；卸载后清除设置并经总线通知', async t => {
   const r = rig(t, dir => {
     fs.mkdirSync(path.join(dir, 'test.bad'));
     fs.writeFileSync(path.join(dir, 'test.bad', 'component.json'), '{');
@@ -250,7 +250,7 @@ test('装 zip、卸载、删不能加载的文件夹都重新扫描；卸载后�
   assert.equal(r.scans(), 2);
   assert.deepEqual((await r.list()).rows.map(x => x.id), ['test.zip']);
   assert.deepEqual(r.settings().order, ['test.zip']);
-  // 没有选好的包时确认安装报错(失败的安装也扫描)，放弃不报错
+  // 未选定安装包时确认安装报错(安装失败同样扫描)，取消安装不报错
   assert.equal((await invoke(IPC.compInstall, true) as { ok: boolean }).ok, false);
   assert.equal(r.scans(), 3);
   assert.deepEqual(await invoke(IPC.compInstall, false), { ok: true });
@@ -259,8 +259,8 @@ test('装 zip、卸载、删不能加载的文件夹都重新扫描；卸载后�
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.zip', values: { n: 7 } }), { ok: true });
   assert.deepEqual(await invoke(IPC.compSecret, 'test.zip', 'apiKey', 'sk-1'), { ok: true });
   await invoke(IPC.storageCall, 'test.zip', { op: 'set', key: 'k', value: 1 });
-  await assert.rejects(invoke(IPC.storageCall, 'test.zip', { op: 'x', key: 'k' }), /操作不对/);
-  await assert.rejects(invoke(IPC.storageCall, 5, { op: 'get', key: 'k' }), /参数不对/);
+  await assert.rejects(invoke(IPC.storageCall, 'test.zip', { op: 'x', key: 'k' }), /操作无效/);
+  await assert.rejects(invoke(IPC.storageCall, 5, { op: 'get', key: 'k' }), /参数无效/);
   assert.equal(await invoke(IPC.storageCall, 'test.zip', { op: 'get', key: 'k' }), 1);
 
   // 只打开登记过的组件文件夹
@@ -272,7 +272,7 @@ test('装 zip、卸载、删不能加载的文件夹都重新扫描；卸载后�
   assert.equal((await invoke(IPC.compRemove, '../../src/test.zip') as { ok: boolean }).ok, false);
   assert.ok(fs.existsSync(path.join(src, 'component.json')));
   assert.equal(r.scans(), 4);
-  assert.deepEqual(await invoke(IPC.compRemove, 5), { ok: false, error: '参数不对' });
+  assert.deepEqual(await invoke(IPC.compRemove, 5), { ok: false, error: '参数无效' });
   assert.equal(r.scans(), 4);
 
   assert.deepEqual(await invoke(IPC.compRemove, 'test.zip'), { ok: true });
@@ -293,7 +293,7 @@ test('装 zip、卸载、删不能加载的文件夹都重新扫描；卸载后�
   assert.ok(fs.existsSync(r.root));
 });
 
-test('改磁盘的操作失败：重新扫描并发布，列表和磁盘一致', async t => {
+test('写入磁盘的操作失败：重新扫描并发布，列表与磁盘一致', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.a');
     writeComponent(dir, 'test.b');
@@ -304,9 +304,9 @@ test('改磁盘的操作失败：重新扫描并发布，列表和磁盘一致',
   const ids = async (): Promise<string[]> => (await r.list()).rows.map(x => x.id).sort();
   r.manager.start();
   assert.deepEqual(await ids(), ['test.a', 'test.b', 'test.npm']);
-  // 文件夹被外部删掉：卸载报错，这一行从列表里消失
+  // 文件夹被外部删除：卸载报错，该行从列表中移除
   fs.rmSync(path.join(r.dir, 'test.a'), { recursive: true });
-  assert.deepEqual(await invoke(IPC.compRemove, 'test.a'), { ok: false, error: '没有这个组件' });
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.a'), { ok: false, error: '组件不存在' });
   assert.equal(r.scans(), 2);
   assert.equal(r.changed.length, 1);
   assert.deepEqual(await ids(), ['test.b', 'test.npm']);
@@ -324,7 +324,7 @@ test('改磁盘的操作失败：重新扫描并发布，列表和磁盘一致',
   assert.equal(r.changed.length, 2);
   assert.deepEqual(await ids(), ['test.npm']);
 
-  // 卸 npm 包时包的文件夹删不掉(文件被占用)：报错，包还在依赖清单里，这一行还在
+  // 卸载 npm 包时包文件夹无法删除(文件被占用)：报错，包仍在依赖清单中，该行保留
   const busy = t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY: resource busy or locked'); });
   assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: false, error: 'EBUSY: resource busy or locked' });
   busy.mock.restore();
@@ -344,7 +344,7 @@ test('改磁盘的操作失败：重新扫描并发布，列表和磁盘一致',
   assert.equal(r.scans(), 5);
   assert.equal(r.changed.length, 4);
 
-  // 删不掉的坏文件夹：报错，仍列在 broken 里
+  // 无法删除的无效文件夹：报错，仍列于 broken 中
   const bad = path.join(r.dir, 'test.bad');
   const rm = t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY: resource busy or locked'); });
   assert.deepEqual(await invoke(IPC.compRemoveBroken, bad), { ok: false, error: 'EBUSY: resource busy or locked' });
@@ -355,13 +355,13 @@ test('改磁盘的操作失败：重新扫描并发布，列表和磁盘一致',
   assert.deepEqual(r.bus, []);
 });
 
-test('npm 装上、卸载都重新扫描；参数不对的不执行', async t => {
+test('npm 安装、卸载均重新扫描；参数无效的请求不执行', async t => {
   const r = rig(t);
   r.manager.start();
   electron.fork = fakeYarn('test.npm', {});
   t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
   for (const bad of [null, { op: 'add', name: PACKAGE }, { op: 'x', name: PACKAGE }, { op: 'remove' }]) {
-    assert.deepEqual(await invoke(IPC.compNpm, bad), { ok: false, error: '参数不对' });
+    assert.deepEqual(await invoke(IPC.compNpm, bad), { ok: false, error: '参数无效' });
   }
   assert.equal((await invoke(IPC.compNpm, { op: 'remove', name: 'left-pad' }) as { ok: boolean }).ok, false);
   assert.equal(r.scans(), 1);
@@ -370,7 +370,7 @@ test('npm 装上、卸载都重新扫描；参数不对的不执行', async t =>
   assert.equal(r.manager.store.get('test.npm')?.npm, PACKAGE);
   assert.deepEqual(r.settings().order, ['test.npm']);
   assert.equal(r.changed.length, 1);
-  // 按组件 id 卸载 npm 装的组件：卸包
+  // 按组件 id 卸载经 npm 安装的组件：卸载对应的包
   assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: true });
   assert.equal(r.scans(), 3);
   assert.deepEqual([r.manager.store.all.length, r.manager.yarn.dependencies(), r.settings().order], [0, {}, []]);
@@ -399,10 +399,10 @@ test('从源码运行：同 id 的 npm 包能安装和卸载，构建产物生�
   assert.equal(r.manager.secrets.has('test.npm', 'apiKey'), true);
   assert.equal(await invoke(IPC.storageCall, 'test.npm', { op: 'get', key: 'k' }), 1);
   assert.deepEqual(r.bus, []);
-  assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: false, error: '从源码运行时，随程序带的组件不能卸载' });
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.npm'), { ok: false, error: '从源码运行时，随程序附带的组件不能卸载' });
 });
 
-test('npm 装完发现包里组件的 id 和 package.json 写的不一致：卸掉并报错', async t => {
+test('npm 安装完成后发现包内组件 id 与 package.json 不一致：卸载并报错', async t => {
   const r = rig(t);
   r.manager.start();
   electron.fork = fakeYarn('test.other', {});
@@ -412,7 +412,7 @@ test('npm 装完发现包里组件的 id 和 package.json 写的不一致：卸�
   assert.deepEqual([r.manager.store.all.length, r.manager.yarn.dependencies(), r.settings().order], [0, {}, []]);
 });
 
-test('卸掉盖在同 id 文件夹组件上面的 npm 包：设置、secret、数据留给文件夹组件', async t => {
+test('卸载覆盖同 id 文件夹组件的 npm 包：设置、secret、数据保留给文件夹组件', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.x', { config: config() });
     writeComponent(path.join(dir, 'node_modules'), 'test.x', { version: '3.0.0', config: config() }, PACKAGE);
@@ -434,14 +434,14 @@ test('卸掉盖在同 id 文件夹组件上面的 npm 包：设置、secret、�
   assert.deepEqual(r.bus, []);
   assert.deepEqual((await r.list()).rows.map(x => [x.id, x.version]), [['test.x', '1.0.0']]);
 
-  // 文件夹组件也卸掉：这时才清
+  // 文件夹组件同样卸载后才清除
   assert.deepEqual(await invoke(IPC.compRemove, 'test.x'), { ok: true });
   assert.deepEqual(r.settings().config, {});
   assert.equal(r.manager.secrets.has('test.x', 'apiKey'), false);
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.x']]);
 });
 
-test('主窗口的页面组件计划：变了才推给主窗口', async t => {
+test('主窗口的页面组件计划：发生变化时才推送至主窗口', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.win', { page: undefined, window: 'window.js', config: config() });
     writeComponent(dir, 'test.a');
@@ -459,7 +459,7 @@ test('主窗口的页面组件计划：变了才推给主窗口', async t => {
   assert.equal(r.changed.length, 3);
 });
 
-// 随程序带的两个预装组件：test.on，和清单写了不开的 test.held；各带一份 npm 包的 package.json
+// 随程序附带的两个预装组件：test.on，以及清单声明默认停用的 test.held；各附带一份 npm 包的 package.json
 function writePreinstalled(pre: string): void {
   writeComponent(pre, 'test.on');
   writeComponent(pre, 'test.held', { enabled: false });
@@ -469,7 +469,7 @@ function writePreinstalled(pre: string): void {
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.held']));
 }
 
-test('启动时预装组件装进组件项目，新装上的排到顺序最后，清单写了 enabled: false 的关着；卸掉的下次启动不装回来', async t => {
+test('启动时预装组件安装到组件项目，新安装的排在顺序末尾，清单声明 enabled: false 的保持停用；已卸载的下次启动不重新安装', async t => {
   const r = rig(t, (dir, pre) => {
     writeComponent(dir, 'test.old');
     writePreinstalled(pre);
@@ -480,8 +480,8 @@ test('启动时预装组件装进组件项目，新装上的排到顺序最后�
   assert.deepEqual(r.manager.yarn.dependencies(), { 'foxpanel-component-test-held': '1.0.0', 'foxpanel-component-test-on': '1.0.0' });
   assert.equal(r.manager.store.get('test.on')?.npm, 'foxpanel-component-test-on');
   assert.equal(r.manager.store.get('test.on')?.dir, path.join(r.dir, 'node_modules', 'foxpanel-component-test-on'));
-  // 卸掉一个预装组件：不跑 yarn；再启动一次不装回来
-  electron.fork = () => { throw new Error('卸包不该跑 yarn'); };
+  // 卸载一个预装组件：不运行 yarn；再次启动时不重新安装
+  electron.fork = () => { throw new Error('卸载包时不应运行 yarn'); };
   assert.deepEqual(await invoke(IPC.compRemove, 'test.on'), { ok: true });
   assert.deepEqual(r.manager.yarn.dependencies(), { 'foxpanel-component-test-held': '1.0.0' });
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.on']]);
@@ -490,19 +490,19 @@ test('启动时预装组件装进组件项目，新装上的排到顺序最后�
   assert.deepEqual(r.settings().order, ['test.held']);
 });
 
-test('从源码运行：预装组件不装进组件项目，直接读构建产物，顺序和开关照常；卸载不了', async t => {
+test('从源码运行：预装组件不安装到组件项目，直接读取构建产物，顺序和开关正常生效；不可卸载', async t => {
   const r = rig(t, (_dir, pre) => writePreinstalled(pre), [], true);
   r.manager.start();
   assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
   assert.deepEqual(r.manager.yarn.dependencies(), {});
   const on = r.manager.store.get('test.on');
   assert.deepEqual([on?.workspace, on?.npm, on?.dir], [true, undefined, path.join(r.root, 'pre', 'test.on')]);
-  assert.deepEqual(await invoke(IPC.compRemove, 'test.on'), { ok: false, error: '从源码运行时，随程序带的组件不能卸载' });
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.on'), { ok: false, error: '从源码运行时，随程序附带的组件不能卸载' });
   assert.ok(r.manager.store.get('test.on'));
   assert.deepEqual(r.bus, []);
 });
 
-test('组件进程状态变了：同一轮里的多次只推一次列表；停了之后不推', async t => {
+test('组件进程状态变化：同一轮内多次变化仅推送一次列表；停止后不再推送', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.a'));
   r.manager.start();
   await until(() => listEvents(r) === 1);
@@ -510,7 +510,7 @@ test('组件进程状态变了：同一轮里的多次只推一次列表；停�
   assert.equal(listEvents(r), 1);
   await nextTurn();
   assert.equal(listEvents(r), 2);
-  // 排着的一次遇上发布：发布时推过，不另推
+  // 待推送的一次与发布重合：发布时已推送，不再额外推送
   r.manager.hostChanged();
   r.manager.apply({ kind: 'on', id: 'test.a', on: false });
   assert.equal(listEvents(r), 3);
@@ -522,7 +522,7 @@ test('组件进程状态变了：同一轮里的多次只推一次列表；停�
   assert.equal(listEvents(r), 3);
 });
 
-test('主进程组件的设置：提供者交出的设置连同解密后的 secret 在 exposed 里那个服务名下，config 里只有自己的；同一个 secret 一次加载只解密一次', async t => {
+test('主进程组件的设置：提供者开放的设置连同解密后的 secret 位于 exposed 中该服务名之下，config 中仅含自身设置；同一 secret 每次加载仅解密一次', async t => {
   const out = { page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] };
   const r = rig(t, dir => {
     writeComponent(dir, 'test.cloud', { page: undefined, provides: ['cloud'], config: config('cloud', true) });
@@ -541,12 +541,12 @@ test('主进程组件的设置：提供者交出的设置连同解密后的 secr
     ['test.out-c', { n: 1, apiKey: 'sk-abcdefgh' }, cloud],
   ]);
   assert.equal(electron.decrypts, 1);
-  // 条目里只有这几栏；写了同一个进程名的 group 相同，没写 process 的是空串
+  // 条目仅包含以下字段；声明同一进程名的 group 相同，未声明 process 的为空串
   for (const c of list) assert.deepEqual(Object.keys(c).sort(), ['config', 'exposed', 'file', 'group', 'id', 'mtime'], c.id);
   assert.deepEqual(list.map(c => c.group), ['outs', 'outs', '']);
 });
 
-test('主进程组件的设置：自己的设置项和提供者交出的 secret 同名时各是各的值；提供者没写 expose 的服务不在 exposed 里，它的 secret 不解密', async t => {
+test('主进程组件的设置：自身设置项与提供者开放的 secret 同名时各自保留独立的值；提供者没写 expose 的服务不在 exposed 里，它的 secret 不解密', async t => {
   const out = { page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud', 'vault'] };
   // 自己的 apiKey 是普通的文字设置
   const plain = { type: 'object', dict: { apiKey: { type: 'string', meta: { description: 'k', default: 'plain-text' } } } };
@@ -576,7 +576,7 @@ test('主进程组件的设置：自己的设置项和提供者交出的 secret 
   assert.deepEqual((await r.manager.mainComponents()).map(c => c.exposed), [{ cloud: { n: 1, apiKey: '' } }, { cloud: { n: 1, apiKey: '' } }]);
 });
 
-test('列表里的错误：组件进程里加载出错的和面板页面出错的都显示在那个组件上，两样都有时用加载的错误', async t => {
+test('列表中的错误：组件进程中的加载错误和面板页面的错误均显示于对应组件上，两者同时存在时显示加载错误', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.clock', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.both', { main: 'main.js', panel: { page: 'panel.js', width: 480, height: 200 } });
@@ -621,7 +621,7 @@ test('面板页面发来的调用：组件管理的通道都不处理；组件�
   assert.equal(await invoke(IPC.storageCall, 'test.b', { op: 'get', key: 'k' }), null);
 });
 
-test('正在提供的功能：开着且声明了面板的组件有 panel；在用的部件、皮肤、数据是它的形式；服务、关着的、要的服务没开的没有', async t => {
+test('正在提供的功能：已启用且声明面板的组件有 panel；启用中的部件、皮肤、数据为其形式；服务组件、已停用的组件、所需服务未启用的组件均无此项', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { sidepage: {} } } });
     writeComponent(dir, 'test.both', { page: undefined, main: 'main.js', provides: ['clock'], panel: { page: 'panel.js', width: 480, height: 200 } });
@@ -641,12 +641,12 @@ test('正在提供的功能：开着且声明了面板的组件有 panel；在�
     'test.both': ['panel'], 'test.kb': ['panel'], 'test.needy': undefined, 'test.off': undefined, 'test.side': ['part'],
     'test.skin': ['skin'], 'test.zone': ['data'], 'test.lost': undefined, 'test.tool': ['panel'], 'test.svc': undefined,
   });
-  // 都不用皮肤之后没有这一栏
+  // 不启用任何皮肤后无此字段
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', key: 'skin:' }), { ok: true });
   assert.ok(!('features' in ((await r.list()).rows.find(row => row.id === 'test.skin') ?? assert.fail('test.skin'))));
 });
 
-test('列表里的待命一栏：登记了远程服务、正待命的组件带上那些服务名，别的组件没有这一栏', async t => {
+test('列表中的待命字段：登记了远程服务且处于待命的组件附带相应服务名，其他组件无此字段', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.a');
     writeComponent(dir, 'test.b');
@@ -675,7 +675,7 @@ const pickConfig = {
   },
 };
 
-test('主窗口发来的改动连带打开依赖：打开、选用一个组件，或它开着时保存 provider 设置项，同一次保存里打开它依赖的组件；主进程组件要的开关只动那一个', async t => {
+test('主窗口发起的变更同时启用依赖：启用或选用一个组件，或在其启用时保存 provider 设置项，于同一次保存中启用其依赖的组件；主进程组件请求的开关仅作用于目标组件', async t => {
   const ids = ['test.cand', 'test.cloud', 'test.ime', 'test.synth', 'test.synth-b', 'test.tts'];
   const r = rig(t, dir => {
     writeComponent(dir, 'test.tts', serviceOf('output', { config: pickConfig }));
@@ -684,33 +684,33 @@ test('主窗口发来的改动连带打开依赖：打开、选用一个组件�
     writeComponent(dir, 'test.cloud', serviceOf('cloud'));
     writeComponent(dir, 'test.cand', { slot: 'candidates', requires: ['keyboard'] });
     writeComponent(dir, 'test.ime', serviceOf('keyboard'));
-    // 候选栏的插槽只放一个部件的面板，一直开着
+    // 候选栏插槽仅容纳一个部件的面板，始终启用
     writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true } } } });
   });
   r.manager.start();
   for (const id of ids) r.manager.apply({ kind: 'on', id, on: false });
   const off = (): string[] => [...r.settings().off].sort();
-  // 除了这几个都关着
+  // 除指定组件外均停用
   const allBut = (...open: string[]): string[] => ids.filter(id => !open.includes(id));
   const set = (patch: ComponentPatch): Promise<unknown> => invoke(IPC.compSet, patch);
   assert.deepEqual(off(), ids);
 
-  // 设置的主人关着时保存选用的组件：只记选用的提供者
+  // 设置所属组件停用时保存选用组件：仅记录选用的提供者
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.synth' } }), { ok: true });
   assert.deepEqual([r.settings().chosen, off()], [{ synth: 'test.synth' }, ids]);
-  // 主进程组件要的开关：只动那一个，它选用的组件、必需的服务不打开
+  // 主进程组件请求的开关：仅作用于目标组件，不启用其选用的组件和必需的服务
   r.manager.apply({ kind: 'on', id: 'test.tts', on: true });
   assert.deepEqual(off(), allBut('test.tts'));
   r.manager.apply({ kind: 'on', id: 'test.tts', on: false });
-  // 主窗口打开它：选用的组件和那个组件必需的服务一起打开，只保存一次、发布一次
+  // 主窗口启用该组件：选用的组件及其必需的服务一并启用，仅保存一次、发布一次
   const [saves, published] = [r.saves(), r.changed.length];
   assert.deepEqual(await set({ kind: 'on', id: 'test.tts', on: true }), { ok: true });
   assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud'));
   assert.deepEqual([r.saves(), r.changed.length], [saves + 1, published + 1]);
-  // 它开着时换一家：新选的打开，前一家还开着
+  // 其启用时更换提供者：启用新选者，原提供者保持启用
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.synth-b' } }), { ok: true });
   assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud', 'test.synth-b'));
-  // 保存的设置里没有 provider 设置项时不连带，有时连带
+  // 保存的设置不含 provider 设置项时不启用依赖，包含时启用
   r.manager.apply({ kind: 'on', id: 'test.synth-b', on: false });
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { n: 2 } }), { ok: true });
   assert.deepEqual(off(), allBut('test.tts', 'test.synth', 'test.cloud'));
@@ -720,12 +720,12 @@ test('主窗口发来的改动连带打开依赖：打开、选用一个组件�
   assert.deepEqual(await set({ kind: 'use', id: 'test.cand' }), { ok: true });
   assert.deepEqual([r.settings().chosen, off()], [{ synth: 'test.synth-b', 'slot:candidates': 'test.cand' }, []]);
   // 可以和同类同时开着的组件不能选用
-  assert.deepEqual(await set({ kind: 'use', id: 'test.tts' }), { ok: false, error: '这个组件可以和同类的同时开着' });
-  // 关掉一个组件不带上别的；不合格的改动不动设置
+  assert.deepEqual(await set({ kind: 'use', id: 'test.tts' }), { ok: false, error: '该组件可与同类组件同时启用' });
+  // 停用一个组件不影响其他组件；不合格的变更不修改设置
   assert.deepEqual(await set({ kind: 'on', id: 'test.cloud', on: false }), { ok: true });
   assert.deepEqual(off(), ['test.cloud']);
   const before = r.settings();
-  assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.cloud' } }), { ok: false, error: '设置的值不对：provider' });
+  assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { provider: 'test.cloud' } }), { ok: false, error: '设置值无效：provider' });
   assert.equal(r.settings(), before);
 });
 
@@ -744,7 +744,7 @@ test('主窗口打开一个组件：它必需的服务有只在这次运行加�
   assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['dev.display', 'test.pan']);
 });
 
-test('装上皮肤、单选插槽的部件：先关着；可以和同类同时开着的部件装上就开着', async t => {
+test('安装皮肤、单选插槽的部件后默认停用；可与同类同时启用的部件安装后即启用', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true }, sidepage: {} } } });
   });
@@ -762,26 +762,26 @@ test('装上皮肤、单选插槽的部件：先关着；可以和同类同时�
   await install('test.skin', { page: undefined, skin: 'skin.css' });
   await install('test.side');
   assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand', 'test.skin'], {}]);
-  // 选用之后在用；都不用时关掉并去掉记录
+  // 选用后启用；全部不启用时停用并删除记录
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'use', id: 'test.skin' }), { ok: true });
   assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand'], { 'skin:': 'test.skin' }]);
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', key: 'skin:' }), { ok: true });
   assert.deepEqual([[...r.settings().off].sort(), r.settings().chosen], [['test.cand', 'test.skin'], {}]);
-  // 键不是装着的皮肤、单选插槽的：改动不收，设置不动
+  // 键不属于已安装的皮肤或单选插槽：拒绝该变更，设置保持不变
   for (const key of ['slot:sidepage', 'skin']) assert.equal((await invoke(IPC.compSet, { kind: 'none', key }) as { ok: boolean }).ok, false, key);
   assert.deepEqual([...r.settings().off].sort(), ['test.cand', 'test.skin']);
 });
 
-test('一个服务在用的提供者从一个变成几个：保存这次改动时把原来那个记成选用的', async t => {
+test('一个服务启用中的提供者由一个变为多个：保存该变更时将此前唯一的提供者记录为选用者', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.a', serviceOf('synth'));
     writeComponent(dir, 'test.b', serviceOf('synth'));
   });
   r.manager.start();
-  // 两个都在用、没有记录：关掉一个不记
+  // 两者均启用且无记录：停用其一时不记录
   r.manager.apply({ kind: 'on', id: 'test.b', on: false });
   assert.deepEqual(r.settings().chosen, {});
-  // 再打开：原来唯一在用的那个记成选用的
+  // 重新启用：此前唯一启用的提供者记录为选用者
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.b', on: true }), { ok: true });
   assert.deepEqual([r.settings().chosen, r.settings().off], [{ synth: 'test.a' }, []]);
   // 选用另一个
@@ -789,7 +789,7 @@ test('一个服务在用的提供者从一个变成几个：保存这次改动�
   assert.deepEqual(r.settings().chosen, { synth: 'test.b' });
 });
 
-test('卸载一个组件(文件夹里的、npm 包)：选用它的记录去掉，列表里是剩下的唯一提供者、一个都不剩时按没选；别的设置不动', async t => {
+test('卸载一个组件(文件夹中的、npm 包)：删除选用该组件的记录，列表显示剩余的唯一提供者，无剩余时视为未选择；其他设置不变', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.tts', serviceOf('output', { config: pickConfig }));
     writeComponent(dir, 'test.other', serviceOf('output', { config: pickConfig }));
@@ -798,12 +798,12 @@ test('卸载一个组件(文件夹里的、npm 包)：选用它的记录去掉�
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '1.0.0' } }));
   });
   r.manager.start();
-  electron.fork = () => { throw new Error('卸包不该跑 yarn'); };
+  electron.fork = () => { throw new Error('卸载包时不应运行 yarn'); };
   // 各组件的 provider 设置项的值和列表里选中的组件；一个服务选用的提供者只有一个，有这个设置项的组件看到的都是它
   const picked = async (): Promise<Record<string, unknown>> => Object.fromEntries((await r.list()).rows.flatMap(row => (
     row.picks ? [[row.id, [row.config['provider'], row.picks[0]?.id]]] : []
   )));
-  // 两个提供者都在用、没有选用记录：按没选
+  // 两个提供者均启用且无选用记录：视为未选择
   assert.deepEqual(await picked(), { 'test.other': ['', null], 'test.tts': ['', null] });
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.tts', values: { provider: 'test.synth', n: 5 } }), { ok: true });
   assert.deepEqual([r.settings().chosen, r.settings().config], [{ synth: 'test.synth' }, { 'test.tts': { n: 5 } }]);
@@ -819,7 +819,7 @@ test('卸载一个组件(文件夹里的、npm 包)：选用它的记录去掉�
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.synth'], [BUS_COMPONENT_REMOVED, 'test.npm']]);
 });
 
-test('只在这次运行加载的组件：不在列表里，卸载不了，组件进程照常加载它', async t => {
+test('仅本次运行加载的组件：不在列表中，不可卸载，组件进程正常加载', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-extra-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const extra = writeComponent(root, 'dev.display', { page: undefined, main: 'main.js', provides: ['panels'] });
