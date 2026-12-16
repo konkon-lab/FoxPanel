@@ -424,6 +424,48 @@ test('计算平面期间再次截图：前一次的结果作废', async () => {
   assert.deepEqual([r.trail.length, r.phases(), r.asked.length], [before, 'settling -', 0]);
 });
 
+test('移动：译文收起且本次截图之后不再显示，识别和翻译照常完成；尚未取得图像时不受影响；再次截图恢复显示', async () => {
+  const r = rig();
+  r.shot.leave();
+  r.shot.capture(RECT);
+  r.shot.leave();
+  assert.deepEqual(r.logs, []);
+  r.tick(SETTLE_TICKS + 1);
+  await settle();
+  r.surface = Promise.resolve(RECT);
+  r.trail.length = 0;
+  r.shot.leave();
+  r.shot.leave();
+  assert.deepEqual([r.trail, r.logs], [['marks.hide', 'sheet.clear'], ['the player moved, translation hidden']]);
+  r.reads.at(-1)?.resolve([line('Hello', 0)]);
+  await settle();
+  r.asked.at(-1)?.resolve('你好');
+  await settle();
+  r.shot.flip();
+  assert.deepEqual([r.phases(), r.shot.state.items[0]?.translated, r.shot.state.original, r.drawn], ['done -', '你好', false, []]);
+  assert.ok(!r.trail.some(s => s.startsWith('sheet.open') || s === 'marks.busy'));
+  await r.toTranslating([line('Hello', 0)]);
+  assert.equal(r.drawn.length, 1);
+});
+
+test('移动：取图期间推动摇杆同样收起；当前显示原文时状态恢复为译文', async () => {
+  const r = rig();
+  r.steps = [PENDING, DONE];
+  r.shot.capture(RECT);
+  r.tick(SETTLE_TICKS + 1);
+  assert.equal(r.phases(), 'grabbing -');
+  r.shot.leave();
+  r.tick();
+  assert.deepEqual([r.phases(), r.trail.some(s => s.startsWith('sheet.open'))], ['reading -', false]);
+  await r.toTranslating([line('Hello', 0)]);
+  r.asked.at(-1)?.resolve('你好');
+  await settle();
+  r.shot.flip();
+  assert.equal(r.shot.state.original, true);
+  r.shot.leave();
+  assert.equal(r.shot.state.original, false);
+});
+
 test('识别期间断开后重新连接：不在新的连接中显示译文，结果仅列在面板中', async () => {
   const r = rig();
   const read = await r.toReading();

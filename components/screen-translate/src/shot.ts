@@ -70,6 +70,7 @@ interface Segment {
 }
 
 const BUSY: readonly ShotPhase[] = ['settling', 'grabbing', 'reading', 'translating'];
+const LAID: readonly ShotPhase[] = ['grabbing', 'reading', 'translating', 'done'];   // 译文的位置已由所取的图像确定
 const cut = (text: string): string => [...text].slice(0, MAX_CHARS).join('');
 const failed = (original: string, fault: ItemFault, detail: string): Item => ({ original, translated: null, status: 'failed', fault, detail });
 
@@ -84,7 +85,7 @@ export class Shot {
   private segments: Segment[] = [];
   private warned = false;                         // 本次截图已记录过无法翻译的日志
   private framed = false;                         // 取景框显示中：角标由取景框使用，此处不作改动
-  private hidden = false;                         // 取得图像之后连接已断开：本次的译文不再显示，结果仅列在面板中
+  private hidden = false;                         // 取得图像之后玩家移动过或连接已断开：本次的译文不再显示，结果仅列在面板中
   private stopped = false;                        // 组件停用了
 
   constructor(deps: ShotDeps) {
@@ -152,6 +153,17 @@ export class Shot {
     if (!this.hidden) this.deps.sheet.open({ ...quad, head: step.view.head }, sheetSize(rect));
     this.set({ ...this.current, phase: 'reading' });
     this.run(this.epoch, step, rect).catch((e: unknown) => this.deps.log(`capture stopped: ${errorText(e)}`, 'error'));
+  }
+
+  // 玩家在游戏中移动：译文与原文的位置不再对应，收起译文，本次截图的译文不再显示；识别和翻译照常进行。
+  // 尚未取得图像时不受影响
+  leave(): void {
+    if (this.hidden || !LAID.includes(this.current.phase)) return;
+    this.hidden = true;
+    this.mark(null);
+    this.deps.sheet.clear();
+    if (this.current.original) this.set({ ...this.current, original: false });
+    this.deps.log('the player moved, translation hidden');
   }
 
   // 译文页在译文和原文之间切换：有译文的段落改为显示另一种文字。识别完成前或失败时不可切换
