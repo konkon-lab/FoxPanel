@@ -24,7 +24,7 @@ import type { Line, Reader, Setup } from './ocr-protocol.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_KEY, readPrompt } from './prompt.ts';
 import { Session } from './session.ts';
 import { readSettings } from './settings.ts';
-import { Shot } from './shot.ts';
+import { ReadTimeout, Shot } from './shot.ts';
 import type { Shared } from './state.ts';
 
 export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
@@ -55,6 +55,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   let closed = false;
   let link: SnapLink | null = null;       // 连着的这次连接
   let port: OcrPort | null = null;        // 识别文字的工作线程；首次识别时启动
+  const retired: Promise<void>[] = [];    // 已替换的各工作线程的结束过程
   let idle: NodeJS.Timeout | undefined;   // 到期后令工作线程释放模型
 
   const translator = activeTranslator(ctx, CACHE_SIZE);
@@ -101,11 +102,22 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     dir: modelDir, packs: packsOf(), fetch: options.fetch ?? fetch, space: options.space ?? freeSpace, storage: ctx.storage, log, changed,
   });
 
+  // 替换工作线程 used(仍为当前线程时)：其完成清理后退出，下次识别时启动新线程
+  const retire = (used: OcrPort, why: string): void => {
+    if (port !== used) return;
+    port = null;
+    log(`the recognition thread is replaced: ${why}`, 'warn');
+    retired.push(used.stop().catch((e: unknown) => log(`cannot stop the recognition thread: ${errorText(e)}`, 'error')));
+    changed();
+  };
+
   // 使用设置中选定的模型组识别位图中的文字，识别前按设置处理位图；运行库缺失或该组模型未下载完整时返回失败，不改用其他模型组。
+  // 出错或已退出的工作线程改用新线程；识别超时的线程同样替换(可能已无响应)
   const read = (bitmap: Bitmap, signal: AbortSignal): Promise<Line[]> => {
     const pack = settings.reader;
     if (!fs.existsSync(runtime)) return Promise.reject(new Error(`${runtime} is missing`));
     if (!library.ready(pack)) return Promise.reject(new Error(`the ${pack} models are not downloaded`));
+    if (port?.crashed) retire(port, port.fault ?? 'it stopped');
     if (!port) {
       // 本线程同样加载运行库并保持至进程结束：工作线程被终止时，其会话和线程池未释放，
       // 若运行库随该线程卸载，仍在运行的线程将失去代码
@@ -117,6 +129,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       const setup: Setup = { koffi: (options.koffi ?? (() => import.meta.resolve('koffi')))(), dll: runtime, threads: settings.threads, gpu: settings.gpu };
       port = connect((options.worker ?? (s => workerLink(path.join(dir, 'worker.js'), s)))(setup), log, changed);
     }
+    const used = port;
     const files = READERS[pack];
     const reader: Reader = {
       det: fileAt(modelDir, files.det), rec: fileAt(modelDir, files.rec), dict: path.join(ctx.appDir, ...DICTS, files.dict), rtl: RTL_PACKS.includes(pack),
@@ -126,8 +139,11 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       clearTimeout(idle);
       if (!closed) idle = setTimeout(() => tell('cannot unload the models', () => port?.unload() ?? Promise.resolve()), IDLE_MS);
     };
-    const work = port.read(bitmap, reader, settings.enhance, signal);
-    work.then(rest, rest);
+    const work = used.read(bitmap, reader, settings.enhance, signal);
+    work.then(rest, (e: unknown) => {
+      if (e instanceof ReadTimeout) retire(used, e.message);
+      rest();
+    });
     return work;
   };
 
@@ -248,7 +264,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     shot.stop();
     session.stop();
     layer.close();
-    await Promise.all([library.close(), port?.stop()]);
+    await Promise.all([library.close(), port?.stop(), ...retired]);
   });
 }
 

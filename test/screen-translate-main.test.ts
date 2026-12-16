@@ -16,7 +16,7 @@ import { MERGES } from '../components/screen-translate/src/paragraphs.ts';
 import { DEFAULT_PROMPT, PROMPT_KEY } from '../components/screen-translate/src/prompt.ts';
 import { ACTION_FRAME, ACTION_SHOOT } from '../components/screen-translate/src/session.ts';
 import { ALIGNS, COLOR_MODES, COLORS, PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
-import { SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
+import { READ_MS, SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
@@ -571,6 +571,29 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
   r.down(null);
   await closing;
   assert.equal(r.backend.links[0]?.gpu.disposed, true);
+});
+
+test('识别工作线程出错后：下一次截图改用新线程；识别超时的线程同样予以替换', async t => {
+  const r = rig(t);
+  await settle();
+  await r.toReading();
+  r.down('out of memory');
+  await settle();
+  assert.deepEqual([r.state().shot.fault, r.state().engineFault, r.setups.length], ['ocr', 'recognition thread stopped: out of memory', 1]);
+  await r.toTranslating([]);
+  assert.deepEqual([r.setups.length, r.pinned.length, r.state().shot.phase, r.state().engineFault], [2, 2, 'done', null]);
+  assert.ok(r.logs.includes('warn: the recognition thread is replaced: recognition thread stopped: out of memory'));
+
+  await r.toReading();
+  r.wait(READ_MS);
+  await settle();
+  assert.deepEqual([r.state().shot.fault, r.posts.slice(-2).map(m => m.kind)], ['ocr', ['cancel', 'close']]);
+  assert.ok(r.logs.includes(`error: capture failed (ocr): recognition did not finish in ${READ_MS} ms`));
+  assert.ok(r.logs.includes(`warn: the recognition thread is replaced: recognition did not finish in ${READ_MS} ms`));
+  r.down(null);
+  await r.toTranslating([]);
+  assert.deepEqual([r.setups.length, r.state().shot.phase], [3, 'done']);
+  await r.finish();
 });
 
 test('停用时正在识别：不因断开另行记录失败日志', async t => {
