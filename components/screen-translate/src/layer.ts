@@ -1,7 +1,8 @@
 // 译文悬浮窗口：覆盖取景矩形的悬浮窗口，固定在空间中或附着于头显，画面来自译文页(本组件的画布页面)。
 // 将待绘制的内容发送给译文页，接收其提交的帧(仅保留最新一帧)，复制到常驻纹理后提交给 SteamVR。
 // 译文页回执「该版本已按此宽高绘制完成」；页面仅在画面变化时出帧，包含该版本内容的帧可能早于回执到达，
-// 因此收到回执时令页面重绘一帧，回执之后到达的帧复制完成后悬浮窗口才显示。页面宽高以回执为准，不等待宿主上报尺寸。
+// 因此收到回执时令页面重绘一帧，回执之后到达的帧复制完成后悬浮窗口才显示；显示后页面继续绘制 LINGER_MS 再停止，
+// 下次发送内容时恢复。页面宽高以回执为准，不等待宿主上报尺寸。
 // 译文页在每次连接 SteamVR 后首次截图时打开，断开时关闭(销毁页面)；页面无法打开或被宿主回收时释放句柄，下次截图时重新打开。
 // 纹理和查询随连接创建和释放。单帧复制失败(显卡设备未丢失)时仅舍弃该帧，SteamVR 拒绝纹理时不显示译文，各记录一行错误。
 
@@ -18,6 +19,7 @@ import type { Display } from './settings.ts';
 
 export const RESULT_SORT = 5;     // 译文的排序：画在面板上面、角标下面
 export const SHEET_FPS = 10;      // 译文页的帧率上限
+export const LINGER_MS = 500;     // 译文显示后页面继续绘制的时长(毫秒)：回执前后传输中的帧可能仍是上一版画面
 export const ACK_MS = 3000;       // 内容发送后超过此时长(毫秒)仍未收到匹配的回执时，记录一行错误并停止绘制
 export const FRAME_MS = 2000;     // 回执到达后超过此时长(毫秒)仍无后续帧完成复制时，记录一行错误并停止绘制
 export const SIZE_SLACK = 4;      // 回执中页面宽、高与请求值之差均不超过此像素数时视为匹配(屏幕缩放非整数倍时宿主会将离屏窗口调整几个像素)
@@ -74,6 +76,7 @@ export class Layer {
   private allowed = true;                    // 允许显示(取景期间不允许)
   private shown = false;
   private painting = false;                  // 译文页正在绘制
+  private lingerUntil: number | null = null; // 停止绘制的时间(毫秒)；无需停止时为 null
   private copyFault: string | null = null;   // 最近一帧复制失败的原因(相同原因仅记录一行日志)；复制成功时为 null
   private refused = 0;                       // SteamVR 最近一次拒绝纹理时返回的错误码(相同错误码仅记录一行日志)；接受时为 0
 
@@ -132,6 +135,7 @@ export class Layer {
     this.acked = false;
     this.ackBy = null;
     this.frameBy = null;
+    this.lingerUntil = null;
   }
 
   // 新一次截图的译文位于 quad，页面尺寸为 size；悬浮窗口保持隐藏，待本次内容绘制完成后显示。
@@ -186,6 +190,17 @@ export class Layer {
     this.painting = true;
   }
 
+  // 译文页(重新)加载完成：重新发送最近一版内容
+  resend(): void {
+    if (!this.link || !this.feed || !this.size) return;
+    this.acked = false;
+    this.ackBy = this.deps.now() + ACK_MS;
+    this.frameBy = null;
+    this.lingerUntil = null;
+    this.paint(true);
+    this.deps.send({ rev: this.rev, ...this.size, backdrop: this.deps.display().backdrop, blocks: this.blocks });
+  }
+
   // 每个显示帧调用一次：上次复制完成时将纹理提交给 SteamVR；存在新帧时提交下一次复制。
   // 显卡设备丢失时抛出异常；其他原因复制失败的帧予以舍弃，SteamVR 拒绝纹理时该版本不视为绘制完成
   tick(): void {
@@ -205,6 +220,7 @@ export class Layer {
       if (copied.fresh && this.acked) {
         if (code === 0) this.ready = true;
         this.frameBy = null;
+        this.lingerUntil ??= now + LINGER_MS;
       }
     }
     if (this.latest) {
@@ -236,6 +252,10 @@ export class Layer {
       this.deps.log(`the translation page drew revision ${this.rev} but no frame of it arrived in ${FRAME_MS} ms`, 'error');
       this.paint(false);
     }
+    if (this.lingerUntil !== null && now >= this.lingerUntil && !this.copying) {
+      this.lingerUntil = null;
+      this.paint(false);
+    }
   }
 
   // 发一版新的内容
@@ -250,6 +270,7 @@ export class Layer {
     this.stray = null;
     this.ackBy = this.deps.now() + ACK_MS;
     this.frameBy = null;
+    this.lingerUntil = null;
     this.paint(true);
     this.deps.send({ rev: this.rev, ...size, backdrop: this.deps.display().backdrop, blocks });
   }

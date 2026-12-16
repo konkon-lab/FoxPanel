@@ -6,7 +6,7 @@ import type { Block, Sheet } from '../components/screen-translate/src/blocks.ts'
 import { FakeLost, FakeSnapGpu, FakeSnapVr, testImage } from '../components/screen-translate/src/fake.ts';
 import { cornerPoses, cropBox, frameRect, MARK_METERS, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import { Grab, GRAB_RETRY_MS, GRAB_TRIES, READ_MS, type GrabStep } from '../components/screen-translate/src/grab.ts';
-import { ACK_MS, FRAME_MS, Layer, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
+import { ACK_MS, FRAME_MS, Layer, LINGER_MS, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, PROBE_MS } from '../components/screen-translate/src/session.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
@@ -791,6 +791,16 @@ test('译文：留在空间里时放在译文平面上；跟随视线时跟着�
   near(r.overlay.pose, at(0, 0, -1.5));
 });
 
+test('译文：纹理按预乘透明度绘制；底色不透明度随每一版内容发送给译文页，重新发送时同样包含', () => {
+  const r = layerRig();
+  assert.equal(r.overlay.premultiplied, true);
+  r.display = { ...r.display, backdrop: 0.3 };
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.layer.resend();
+  assert.deepEqual(r.sent.map(s => s.backdrop), [0.3, 0.3]);
+});
+
 test('译文：内容发送给译文页并保持绘制；回执之前到达的帧即使已复制也不显示，回执之后到达的帧复制完成后显示', () => {
   const r = layerRig();
   r.layer.open(QUAD, PAGE);
@@ -811,6 +821,32 @@ test('译文：内容发送给译文页并保持绘制；回执之前到达的�
   const texture = r.gpu.objects.find(o => o.kind === 'texture');
   assert.deepEqual([texture?.kind === 'texture' && [texture.width, texture.height, texture.frames], r.overlay.texture === texture], [[1280, 720, [1n, 2n]], true]);
   assert.deepEqual(r.gpu.live().map(o => o.kind), ['query', 'texture']);
+});
+
+test('译文：显示后页面继续绘制 500 毫秒后停止；下次发送内容时恢复，期间保持显示原有画面', () => {
+  const r = layerRig();
+  r.present(1);
+  // 发送内容时保持页面绘制；收到回执时暂停后恢复绘制，使页面重绘一帧
+  assert.deepEqual([LINGER_MS, r.overlay.visible, r.feed.painting], [500, true, [true, false, true]]);
+  r.now = 499;
+  r.layer.tick();
+  assert.equal(r.feed.painting.length, 3);
+  r.now = 500;
+  r.layer.tick();
+  assert.deepEqual(r.feed.painting.slice(3), [false]);
+  r.layer.draw([...BLOCKS, ...BLOCKS]);
+  assert.deepEqual([r.feed.painting.slice(4), r.rev, r.overlay.visible], [[true], 2, true]);
+  // 新的一版的回执和帧到了之后重新计时
+  r.ack();
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  r.now = 999;
+  r.layer.tick();
+  assert.deepEqual(r.feed.painting.slice(5), [false, true]);
+  r.now = 1000;
+  r.layer.tick();
+  assert.deepEqual(r.feed.painting.slice(7), [false]);
 });
 
 test('译文：本版内容的帧先于回执到达且之后页面不再输出帧：收到回执时请求页面重绘一帧，该帧复制完成后显示', () => {
@@ -1049,6 +1085,22 @@ test('译文：取景时禁止显示，取消取景时恢复显示；清空后�
   assert.equal(r.overlay.visible, true);
   r.layer.clear();
   assert.deepEqual([r.overlay.visible, r.sent.at(-1)?.blocks], [false, []]);
+});
+
+test('译文：页面重新加载好时把最近一版再发一次，等它的回执', () => {
+  const r = layerRig();
+  r.present(1);
+  r.now = LINGER_MS;
+  r.layer.tick();
+  r.layer.resend();
+  assert.deepEqual([r.sent.length, r.sent.at(-1), r.feed.painting.slice(3)], [2, { rev: 1, ...PAGE, backdrop: 1, blocks: BLOCKS }, [false, true]]);
+  r.ack();
+  r.feed.push(2, PAGE.width, PAGE.height);
+  r.layer.tick();
+  r.layer.tick();
+  r.now += LINGER_MS;
+  r.layer.tick();
+  assert.deepEqual([r.overlay.visible, r.feed.painting.slice(5)], [true, [false, true, false]]);
 });
 
 test('译文：断开时归还持有的帧，释放纹理、查询和悬浮窗口，关闭译文页；重新连接时重新打开页面', () => {
