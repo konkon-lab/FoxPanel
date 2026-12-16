@@ -171,6 +171,9 @@ export function connected(t: TestContext): SnapRig {
 // 眼睛就在头显的位置、上下左右各 45° 的视锥，图像 200 × 200
 export const VIEW: EyeView = { head: HEAD, pose: HEAD, frustum: { left: -1, right: 1, top: -1, bottom: 1 }, width: 200, height: 200 };
 
+// 等待队列中的 promise 回调全部执行完毕
+export const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
 // 假的译文页：记录各次调用，帧和宿主释放帧的通知由测试发送
 export class FakeFeed implements CanvasFeed {
   readonly id = `${APP}/canvas.js`;
