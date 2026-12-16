@@ -10,7 +10,7 @@ import { defaultConfig, parseManifest } from '../src/shared/manifest.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const GROUPS = ['components', 'dev', 'examples'];
-const PREINSTALLED = 45;   // 预装组件的个数：扫到的组件比它少就是没扫全
+const PREINSTALLED = 45;   // 预装组件的个数：扫描到的组件少于该数即表示扫描不完整
 
 // 允许的例外：文件(相对仓库根，/ 分隔) → 里面出现的、不是自己的 id 的词
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {

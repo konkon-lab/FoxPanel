@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { CHANGELOG_DIR, NO_NOTES, changelogOf, isPrerelease, releaseNotes, tagVersion } from '../scripts/release-notes.ts';
 
-// 在临时目录里放几份更新日志，跑完删掉
+// 在临时目录中放置若干份更新日志，执行结束后删除
 function withChangelog(files: Record<string, string>, run: (root: string) => void): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-notes-'));
   try {
@@ -42,7 +42,7 @@ test('发布说明：正式版用自己的文件，没有时为 null(不发布)'
   });
 });
 
-test('发布说明：测试版先用自己的文件，再用正式版本号的文件并注明测试版，都没有写暂无更新日志', () => {
+test('发布说明：测试版优先使用自身版本的文件，其次使用正式版本号的文件并注明测试版，均无时写「暂无更新日志」', () => {
   withChangelog({ '0.2.0-beta.2.md': '- 只在 beta.2', '0.2.0.md': '- 新功能' }, root => {
     assert.equal(releaseNotes(root, '0.2.0-beta.2'), '- 只在 beta.2');
     assert.equal(releaseNotes(root, '0.2.0-beta.1'), '测试版，包含 0.2.0 目前已有的更新：\n\n- 新功能');

@@ -10,7 +10,7 @@ const SIZE = 192;   // 标志的边长(像素)：侧栏里显示 64 像素，够
 
 const root = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-logo-'));
-// favicon 只要它的 PNG(logo-<像素>.png)，顺带生成的 favicon.ico 留在临时文件夹里一起删掉
+// favicon 仅需其 PNG(logo-<像素>.png)，附带生成的 favicon.ico 留在临时文件夹中随之一并删除
 await icongen(path.join(root, 'resources', 'icon.png'), tmp, {
   report: false,
   favicon: { name: 'logo-', pngSizes: [SIZE], icoSizes: [SIZE] },

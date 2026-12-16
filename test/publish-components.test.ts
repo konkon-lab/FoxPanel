@@ -104,7 +104,7 @@ test('和仓库比：没有这个包、没有这个版本的算还没发布；�
     },
   });
   assert.deepEqual([r.missing.flatMap(b => b.ids), r.changed.flatMap(b => b.ids)], [['yanuo.newer', 'yanuo.unknown'], ['yanuo.changed']]);
-  // 只下载要比的那个版本
+  // 仅下载需要比对的版本
   assert.deepEqual(unpacked, [same, changed]);
   fs.rmSync(dir, { recursive: true, force: true });
 });

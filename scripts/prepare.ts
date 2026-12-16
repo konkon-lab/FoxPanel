@@ -1,11 +1,11 @@
 // npm 的 prepare：在 git 仓库里把钩子目录设成 .githooks。
-// 没有 .git 的源码(下载的压缩包)里什么都不做；git 没装或命令失败时打印一行说明。两种情况退出码都是 0，不拦 npm install。
+// 没有 .git 的源码(下载的压缩包)里什么都不做；git 没装或命令失败时打印一行说明。两种情况退出码均为 0，不阻断 npm install。
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// 在 cwd 里跑一条 git 命令；error 为空串表示成功
+// 在 cwd 中执行一条 git 命令；error 为空串表示成功
 export type RunGit = (args: readonly string[], cwd: string) => string;
 
 export type Prepared = { result: 'set' } | { result: 'no-repo' } | { result: 'failed'; error: string };
@@ -28,5 +28,5 @@ const runGit: RunGit = (args, cwd) => {
 
 if (path.resolve(process.argv[1] ?? '') === import.meta.filename) {
   const done = setHooksPath(path.resolve(import.meta.dirname, '..'), runGit);
-  if (done.result === 'failed') console.warn(`prepare: 没设上提交钩子(${done.error})，不影响安装和构建`);
+  if (done.result === 'failed') console.warn(`prepare: 未能设置提交钩子(${done.error})，不影响安装和构建`);
 }

@@ -1,4 +1,4 @@
-// 把组件文件夹打包(先校验清单，不打包 src/、node_modules/ 和作者自己的 package.json)：
+// 将组件文件夹打包(打包前校验清单，不包含 src/、node_modules/ 和作者自己的 package.json)：
 // 默认打成可安装的 zip，放到 release/components/<id>.zip；
 // 加 --npm 打成 npm 包 release/components/<包名>-<版本>.tgz(docs/market.md)，由作者自己 npm publish。
 // 文件夹是组合包(根目录有 pack.json)时只能加 --npm：包里是 pack.json、根目录的其余文件和 pack.json 列的各组件的子文件夹，
@@ -62,13 +62,13 @@ export function packCode(dir: string, members: readonly PackMember[]): Set<strin
   return code;
 }
 
-// components/ 这样的文件夹里每个组件的源文件夹：组件 id → 文件夹，属于组合包的带上包的文件夹
+// components/ 这样的文件夹里每个组件的源文件夹：组件 id → 文件夹，属于组合包的组件附带所在包的文件夹
 export interface ComponentSource {
   dir: string;
   pack?: string;
 }
 
-// 扫 dir 下的各文件夹：带 component.json 的是一个组件，带 pack.json 的是组合包(它列的每个子文件夹是一个组件)；有不合格的抛出异常
+// 扫描 dir 下的各文件夹：带 component.json 的是一个组件，带 pack.json 的是组合包(它列的每个子文件夹是一个组件)；有不合格的抛出异常
 export function componentSources(dir: string): Map<string, ComponentSource> {
   const sources = new Map<string, ComponentSource>();
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

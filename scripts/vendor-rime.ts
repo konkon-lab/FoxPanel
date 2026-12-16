@@ -2,7 +2,7 @@
 // librime 官方 Windows 版的 rime.dll、librime 依赖包里的 OpenCC 简繁数据、四叶草拼音方案(含 THUOCL 和搜狗网络流行新词词库)、
 // jaroomaji 日语罗马字方案(mozc、JMdict、KANJIDIC2 词库)、easy_en 英文单词方案、rime-prelude 的标点和按键配置，
 // libhangul 的韩文汉字词库(hanja.txt)，以及各项目的许可证(含 rime.dll 里静态带着的插件和依赖库的)。
-// 发布包和许可证下载后核对 sha256，对不上就报错退出；方案和词库的单个文件按完整的提交号取。
+// 发布包和许可证下载后核对 sha256，不一致时报错并退出；方案和词库的单个文件按完整的提交号取。
 // 用法：node scripts/vendor-rime.ts
 
 import { execFileSync } from 'node:child_process';
@@ -91,7 +91,7 @@ function extract(archive: string, to: string): void {
   execFileSync(TAR, ['-xf', archive, '-C', to]);
 }
 
-// hanja.txt 开头那段 # 注释就是它的 BSD 许可证
+// hanja.txt 开头的 # 注释为其 BSD 许可证
 export function hanjaLicense(text: string): string {
   const lines = text.split('\n');
   const header = lines.slice(0, Math.max(0, lines.findIndex(l => !l.startsWith('#'))));
@@ -103,7 +103,7 @@ export function luaLicense(header: string): string {
   const lines = header.split(/\r?\n/);
   const end = lines.findLastIndex(l => /^\*{20,}\/$/.test(l));
   const start = lines.findLastIndex((l, i) => i < end && /^\/\*{20,}$/.test(l));
-  if (start < 0 || end < 0) throw new Error('lua.h 里没有许可证那段注释');
+  if (start < 0 || end < 0) throw new Error('lua.h 中缺少许可证注释');
   return `${lines.slice(start + 1, end).map(l => l.replace(/^\* ?/, '')).join('\n')}\n`;
 }
 

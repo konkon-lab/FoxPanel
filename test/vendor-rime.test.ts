@@ -36,7 +36,7 @@ test('取一个小文件：下载到的核对过才写下；已经在、对得�
   assert.equal(await fetchVerified('https://example.invalid/a', file, want, get), false);
   assert.equal(asked, 1);
   const other = path.join(dir, 'b.txt');
-  await assert.rejects(fetchVerified('https://example.invalid/b', other, sha256(bytes('abd')), get), /sha256 对不上/);
+  await assert.rejects(fetchVerified('https://example.invalid/b', other, sha256(bytes('abd')), get), /sha256 不一致/);
   await assert.rejects(fetchVerified('https://example.invalid/b', other, want, (async () => new Response(null, { status: 404 })) as typeof fetch), { message: '下载失败：https://example.invalid/b(http 404)' });
   assert.equal(fs.existsSync(other), false);
 });

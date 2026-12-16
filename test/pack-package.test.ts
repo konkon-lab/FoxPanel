@@ -51,7 +51,7 @@ test('组合包的 package.json：包名、版本和说明取 pack.json，关键
   const summary = parsePackSummary(pkg['foxpanel']);
   assert.deepEqual(summary?.pack, { name: { 'zh-Hans': '厂商', en: 'Vendor' }, description: '一个密钥，两个组件', main: 'test.main' });
   assert.deepEqual(summary?.components.map(c => [c.id, c.code]), [['test.main', false], ['test.tts', true]]);
-  // 没写包名时用文件夹名；组件包的包名、别的名字都不行
+  // 未填写包名时使用文件夹名；组件包的包名及其他名称均不合格
   assert.equal(packPackageOf({}, 'Vendor', read, files, code, '0.3.0').name, 'foxpanel-pack-vendor');
   for (const name of ['foxpanel-component-vendor', 'vendor']) {
     assert.throws(() => packPackageOf({ name }, 'Vendor', read, files, code, '0.3.0'), /foxpanel-pack-<名字>/, name);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // 用仓库里的源码查：键盘的约定(状态、设置、语言包、操作、能调的方法)只在 sdk/keyboard.ts，是输入法组件的服务约定；
-// 核心的源码(src/ 下)不引用它，组件经 @konkon-lab/foxpanel-sdk 拿得到全部。
+// 核心的源码(src/ 下)不引用它，组件可经 @konkon-lab/foxpanel-sdk 获取全部类型。
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const KEYBOARD_SDK = path.join(ROOT, 'sdk', 'keyboard.ts');
@@ -63,7 +63,7 @@ test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心�
   assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator|ComponentKind)\b/);
 });
 
-test('键盘的约定：@konkon-lab/foxpanel-sdk 把 sdk/keyboard.ts 导出的类型都带出来', () => {
+test('键盘的约定：@konkon-lab/foxpanel-sdk 再导出 sdk/keyboard.ts 的全部类型', () => {
   const index = fs.readFileSync(path.join(ROOT, 'sdk', 'index.ts'), 'utf8');
   const block = /export type \{([^}]+)\} from '\.\/keyboard\.ts';/.exec(index)?.[1] ?? assert.fail('sdk/index.ts 没有从 keyboard.ts 再导出');
   const exported = block.split(',').map(s => s.trim()).filter(Boolean).sort();
@@ -144,7 +144,7 @@ test('公共样式：弹层里自己写了 lang 的元素按输入语言选字�
   assert.equal(fontOf("#overlay [lang='zh-Hant']"), fontOf(".fox-theme[lang='zh-Hant']"));
   assert.equal(fontOf("#overlay [lang='ja']"), fontOf(".fox-theme[lang='ja']"));
   assert.equal(fontOf("#overlay [lang='ko']"), fontOf(".fox-theme[lang='ko']"));
-  // 根元素里的后代：中文两种不另选(键帽的字体跟界面语言)
+  // 根元素里的后代：两种中文不单独指定(键帽字体随界面语言)
   assert.equal(fontOf(".fox-panel [lang='zh-Hans']"), '');
   assert.equal(fontOf(".fox-panel [lang='zh-Hant']"), '');
   assert.notEqual(fontOf(".fox-panel [lang='ja']"), '');

@@ -1,4 +1,4 @@
-// npm 的 prepare(scripts/prepare.ts)：有 .git 才设钩子目录；没有 .git、git 失败时退出码照样是 0。
+// npm 的 prepare(scripts/prepare.ts)：有 .git 才设钩子目录；没有 .git 或 git 执行失败时退出码仍为 0。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';

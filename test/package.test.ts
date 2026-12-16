@@ -18,7 +18,7 @@ interface Pkg {
 }
 const pkg = JSON.parse(read('package.json')) as Pkg;
 
-test('安装包带的 Chromium 语言包：每种界面语言各有一个，按系统语言能对回这种界面语言', () => {
+test('安装包附带的 Chromium 语言包：每种界面语言各有一个，可按系统语言匹配到对应的界面语言', () => {
   const languages = pkg.build.electronLanguages;
   assert.equal(languages.length, LOCALES.length);
   assert.deepEqual([...new Set(languages.map(matchLocale))].sort(), [...LOCALES].sort());
@@ -43,13 +43,13 @@ test('npm run pack 只打包不上传，更新源是 GitHub 仓库 konkon-lab/Fo
   assert.deepEqual(lock.packages['']?.engines, pkg.engines);
 });
 
-test('构建把进安装包的 esbuild 产物都记进 metafile，全部打完后写许可证全文；它在 dist/ 里、随 dist 进安装包', () => {
+test('构建将打入安装包的 esbuild 产物均记入 metafile，全部打包完成后写入许可证全文；该文件位于 dist/，随 dist 进入安装包', () => {
   const build = read('scripts/build.ts');
-  // 进安装包的代码只经 bundleCode 打；直接调 esbuild 的只有 bundleCode 自己和开发用的组件
+  // 打入安装包的代码仅经 bundleCode 打包；直接调用 esbuild 的仅有 bundleCode 本身和开发用的组件
   assert.equal([...build.matchAll(/(?<![\w.])build\(\{/g)].length, 1);
   assert.match(build, /const result = await build\(\{ \.\.\.options, metafile: true \}\);\n {2}if \(shipped\) metas\.push\(result\.metafile\);/);
   assert.match(build, /const bundle = shipped \? bundleCode : build;/);
-  // 预装的组件和组合包里的组件都按进安装包的打
+  // 预装组件和组合包中的组件均按打入安装包的方式打包
   assert.match(build, /await buildComponent\(dir, path\.join\(out, id\), true\);/);
   assert.match(build, /await buildComponent\(path\.join\(dir, folder\), path\.join\(dest, folder\), true\);/);
   assert.match(build, /const COPIED_PACKAGES = \['node_modules\/vue'\];/);

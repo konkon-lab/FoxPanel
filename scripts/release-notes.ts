@@ -2,7 +2,7 @@
 // 用法：node scripts/release-notes.ts <tag> <输出文件>
 // tag 是 v<版本>，和 package.json 的 version 不一致时报错退出。
 // 正式版(版本号不带 -)必须有自己的文件，没有就报错退出；
-// 测试版(如 0.2.0-beta.1)先找自己的文件，没有时用正式版本号(0.2.0)的文件并注明是测试版，都没有写「暂无更新日志」。
+// 测试版(如 0.2.0-beta.1)优先使用自身版本号的文件，不存在时使用正式版本号(0.2.0)的文件并注明为测试版，均不存在时写「暂无更新日志」。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,7 +61,7 @@ function main(args: readonly string[]): number {
   }
   const notes = releaseNotes(root, version);
   if (notes === null) {
-    console.error(`正式版 ${version} 没有更新日志，先写 ${CHANGELOG_DIR}/${version}.md`);
+    console.error(`正式版 ${version} 缺少更新日志，请编写 ${CHANGELOG_DIR}/${version}.md`);
     return 1;
   }
   fs.writeFileSync(out, `${notes}\n`);

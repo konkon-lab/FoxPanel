@@ -12,7 +12,7 @@ const PNG_SIZE = 512;                                       // icon.png 的边�
 export async function buildIcons(root: string, dist: string): Promise<void> {
   const out = path.join(dist, 'icons');
   fs.mkdirSync(out, { recursive: true });
-  // favicon 只要它的 PNG(tray-<像素>.png)，顺带生成的 favicon.ico 删掉
+  // favicon 仅需其 PNG(tray-<像素>.png)，附带生成的 favicon.ico 予以删除
   await icongen(path.join(root, 'resources', 'icon.png'), out, {
     report: false,
     ico: { name: 'icon', sizes: ICO_SIZES },

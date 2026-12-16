@@ -1,18 +1,18 @@
 // 冒烟检查：用临时数据文件夹启动打包好的程序(FOXPANEL_PANELS=1，开发用的显示方把每块打开的面板开成一个普通窗口)，经 Chrome 调试协议
-// 看部署提示的文字跟不跟界面语言，在键盘面板的页面里打字选词、换界面语言(页面的文字和键盘状态跟着换)、按日夜切换、
-// 关掉再打开一个语言组件(键盘的语言列表跟着变)、关掉再打开输入法组件(键盘上的部件跟着撤掉和恢复)、
-// 打开语音输入再保存它的识别服务(媒体页面这时才有，选中的识别服务连带打开，键盘状态里语音输入接上；留着开到这次启动快结束时才改回去)、
-// 打开语音合成再保存它的合成服务(选中的合成服务和它必需的组件连带打开，媒体页面的计划和键盘的发送目标名单跟着变)、
-// 打开翻译再保存它的翻译服务(选中的翻译服务连带打开，translation 生效的提供方是翻译组件)；
-// 数据文件夹里预先放了时钟面板示例(装在组件目录里、先关着)和一个只给这里检查用的侧栏页(带一项设置，在一个开发文件夹里)：打开时钟面板(它有自己的窗口)，
+// 检查部署提示的文字是否随界面语言切换，在键盘面板的页面里打字选词、换界面语言(页面的文字和键盘状态跟着换)、按日夜切换、
+// 关掉再打开一个语言组件(键盘的语言列表跟着变)、停用后重新启用输入法组件(键盘上的部件随之移除和恢复)、
+// 打开语音输入再保存它的识别服务(媒体页面这时才有，选中的识别服务一并启用，键盘状态中的语音输入变为可用；保持启用至本次启动即将结束时再恢复原设置)、
+// 打开语音合成再保存它的合成服务(选中的合成服务及其必需组件一并启用，媒体页面的计划和键盘的发送目标列表随之更新)、
+// 打开翻译再保存它的翻译服务(选中的翻译服务一并启用，translation 生效的提供方是翻译组件)；
+// 数据文件夹里预先放了时钟面板示例(安装在组件目录中，初始为停用)和一个仅供本检查使用的侧栏页(含一项设置，位于一个开发文件夹中)：打开时钟面板(它有自己的窗口)，
 // 查两块面板和主窗口的 localStorage 互不相通，改设置、保存开发文件夹里的文件时只有用到它的那块面板重载，
 // 点时钟面板上的收起按钮它的窗口隐藏，关掉时钟的组件只有它的窗口消失；
-// 数据文件夹里还放了三块只给这里检查用的面板(先关着，同时显示的上限设成 4)：打开它们，经远程服务 panels 开关面板、整组收起和恢复、
-// 设常显、改宽度、改附着在哪和抬手才显示再重置、单块锁和全局锁、到面前、顶到上限、关着的时钟和键盘(1 号快捷位指向它)按总开关回来，
+// 数据文件夹里还放了三块仅供本检查使用的面板(初始为停用，同时显示的上限设为 4)：打开它们，经远程服务 panels 开关面板、整组收起和恢复、
+// 设常显、改宽度、改附着在哪和抬手才显示再重置、单块锁和全局锁、移至面前、达到显示上限、已关闭的时钟和键盘(1 号快捷位指向键盘)经总开关恢复显示，
 // 每一步核对 panels 的状态、各窗口在系统里显示没有、页面得到的显示通知；
-// 在能滚动的区域按住拖动内容跟着滚、不算点击；面板页面跳不到外站、开不了新窗口；再把主窗口侧栏的每一页点开，
-// 查各页面的报错和运行日志；把语音输入改回去(媒体页面跟着关掉，这一段里多出的报错和 error 级的日志也查)；结束时关掉程序、删掉临时文件夹。
-// 之后再启动一次，查离屏方式的整条链路：不带 FOXPANEL_PANELS、带 FOXPANEL_VR_SIM(模拟脚本)，SteamVR 组件当显示方，
+// 在可滚动区域按住拖动时内容随之滚动，且不视为点击；面板页面跳不到外站、开不了新窗口；再把主窗口侧栏的每一页点开，
+// 查各页面的报错和运行日志；恢复语音输入的原设置(媒体页面随之关闭，并检查此期间新增的报错和 error 级日志)；结束时关掉程序、删掉临时文件夹。
+// 之后再启动一次，查离屏方式的整条链路：不带 FOXPANEL_PANELS、带 FOXPANEL_VR_SIM(模拟脚本)，SteamVR 组件作为显示方，
 // 键盘面板、时钟面板和手腕时钟(附着在左手上、抬手才显示；后两块这一次一开始就开着)离屏渲染、每一帧的句柄复制进组件进程、
 // 贴进各自的纹理；脚本按总开关键显示面板、分别指着键盘和时钟的正中扣一下扳机、抓住时钟挪到一边、往时钟的页面发一次往下的滚轮，
 // 再把左手抬到眼前、右手指着手腕时钟扣一下扳机、放下左手，查各块读回的画面、纹理的大小、指点事件落在哪块上、各页面收到的按下和松开、
@@ -21,10 +21,10 @@
 // 用法：node scripts/smoke.ts [--boundary]；--boundary 加查页面的权限边界：面板页面和媒体页面的 window.fox 上有哪些接口、
 // 开发用的显示方在不在组件列表里、面板页面读写别的组件的数据(键盘面板和时钟面板互相也读写不了)、卸载组件、
 // 经远程服务 keyboard 开关发送目标以外的组件、往别的频道发总线消息、登记别的组件的总线频道、
-// 用组件没声明的远程服务(时钟面板够不着 keyboard，也调不了 panels)、键盘面板直接调远程服务 output、dictation、translation
-// (dictation、translation 生效的提供方是语音输入、翻译；提供方都不照做)、开麦克风、联网(直接取外面的地址、嵌一个自己组件包里的网页去取)，主窗口用远程服务、跳到外站。
-// 程序要已经打包到 dist/(npm run smoke 会带上 npm run build)。
-// --exe <可执行文件> 换成启动打包后的程序(例如 release/win-unpacked/FoxPanel.exe)：安装包里没有开发用的显示方，只跑离屏方式那一次。
+// 用组件没声明的远程服务(时钟面板无权访问 keyboard，也无法调用 panels)、键盘面板直接调远程服务 output、dictation、translation
+// (dictation、translation 生效的提供方是语音输入、翻译；提供方均不执行)、开麦克风、联网(直接取外面的地址、嵌一个自己组件包里的网页去取)，主窗口用远程服务、跳到外站。
+// 程序要已经打包到 dist/(npm run smoke 会先执行 npm run build)。
+// --exe <可执行文件> 改为启动打包后的程序(例如 release/win-unpacked/FoxPanel.exe)：安装包里没有开发用的显示方，只跑离屏方式那一次。
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -91,7 +91,7 @@ const CLOCK_TIME = /\d{1,2}:\d{2}/;           // 时钟面板上的时间(时:�
 const CLOCK_SECONDS = /\d{1,2}:\d{2}:\d{2}/;   // 带秒的时间
 const WINDOW_SLACK = 4;                       // 窗口里的页面比清单写的宽高最多大这么多像素(屏幕缩放不是整数倍时窗口的大小取整)
 const DEV_DISPLAY = 'yanuo.display-desktop';  // 开发用的显示方：只在这次运行加载，不该出现在组件列表里
-const FILL_IDS = ['zsmoke.fill-a', 'zsmoke.fill-b'];   // 凑数的面板：组件顺序排在时钟后面，用来顶到同时显示的上限
+const FILL_IDS = ['zsmoke.fill-a', 'zsmoke.fill-b'];   // 填充用的面板：组件顺序位于时钟之后，用于达到同时显示的上限
 const PANELS_LIMIT = 4;                       // 窗口方式这次运行同时显示的上限(块；显示方的设置里能调到的最小值)
 const PROBE_BUTTON = 160;                     // 检查用面板里按钮的高(像素)；页面高 240
 const DRAG_PX = 60;                           // 查拖动滚动时按住拖多远(像素)
@@ -105,21 +105,21 @@ const THEME_ID = 'yanuo.button-theme';        // 日夜切换按钮
 const LANG_ID = 'yanuo.lang-ja';              // 查语言列表时关掉再打开的语言组件
 const TTS_ID = 'yanuo.tts';                   // 语音合成：一个发送目标，带媒体页面的入口，合成服务是它的 provider 设置项；预装时关着
 const SYNTH_ID = 'yanuo.tts-deepseek';        // 查语音合成时选的合成服务(清单 provides 里有 synthesizer)；预装时关着
-const SYNTH_NEEDS = 'yanuo.deepseek';         // 那个合成服务清单 requires 的服务(deepseek)的提供者；预装时开着
+const SYNTH_NEEDS = 'yanuo.deepseek';         // 该合成服务清单 requires 的服务(deepseek)的提供者；预装时为启用
 const ASR_ID = 'yanuo.asr';                   // 语音输入：语音输入(dictation)的提供方，带媒体页面的入口，识别服务是它的 provider 设置项；预装时关着
 const RECOGNIZER_ID = 'yanuo.asr-deepseek';   // 查语音输入时选的识别服务(清单 provides 里有 recognizer)；预装时关着，没填密钥也登记
 const MT_ID = 'yanuo.mt';                     // 翻译：翻译(translation)的提供方，翻译服务是它的 provider 设置项；预装时关着
 const TRANSLATOR_ID = 'yanuo.mt-deepseek';    // 查翻译时选的翻译服务(清单 provides 里有 translator)；预装时关着，没填密钥也登记
-const DIRECT_TEXT = 'smoke-direct';           // 查直接调远程服务时发的那一句
+const DIRECT_TEXT = 'smoke-direct';           // 用于检查直接调用远程服务时发送的文本
 const MIC_MARK = '';                          // 主窗口往语音输入开关麦克风的频道发的记号：空串，媒体页面里按关麦克风处理，和语音输入自己发的 true、false 分得开
 const MIC_MARK_LINE = `${ASR_MIC} ${JSON.stringify(MIC_MARK)}`;   // 媒体页面记下的总线消息里这个记号的那一行
 const VEIL_REDEPLOYS = 3;                     // 部署提示没看全时，最多关掉再打开输入法组件这么多次让它重新部署
-const FRAME_FILE = 'smoke-frame.html';        // 查联网时放进时钟组件包里的网页：被嵌进面板页面的话它会给父页面发消息、去取外面的地址
+const FRAME_FILE = 'smoke-frame.html';        // 查联网时放进时钟组件包里的网页：若被嵌入面板页面，它会向父页面发送消息并请求外部地址
 const FRAME_MS = 1500;                        // 嵌了网页之后等它跑起来的时间(毫秒)
 
 const SIM_ENV = 'FOXPANEL_VR_SIM';            // 环境变量：SteamVR 组件的模拟脚本
 const SIM_SHOW_MS = 3000;                     // 模拟脚本：连上之后多久按总开关键显示面板(毫秒；留给面板目录到齐的时间)
-const SIM_AIM_MS = SIM_SHOW_MS + 10_000;      // 模拟脚本：连上之后多久开始指着面板(毫秒；留给页面加载和这里接上页面的时间)
+const SIM_AIM_MS = SIM_SHOW_MS + 10_000;      // 模拟脚本：连上之后多久开始指着面板(毫秒；预留页面加载和本脚本连接页面的时间)
 const SIM_WHEEL_MS = SIM_AIM_MS + 8000;       // 模拟脚本：连上之后多久往时钟的页面发滚轮(毫秒)
 const SIM_WHEEL = 120;                        // 模拟脚本：滚轮往下滚多少(像素)
 const SIM_WRIST_MS = SIM_AIM_MS + 9000;       // 模拟脚本：连上之后多久把左手抬到眼前(毫秒)
@@ -152,7 +152,7 @@ const WINDOW_ONLY = [
 // 面板页面和媒体页面里的 window：fox 是窄 preload 挂上去的 PageApi
 type PageWindow = { fox: PageApi };
 
-// 启动程序时带的开关：窗口被别的窗口盖住时页面照常算可见。不带的话面板的窗口被盖住后，调试协议发的鼠标事件要等几秒才到页面
+// 启动程序时带的开关：窗口被别的窗口盖住时页面照常算可见。若不启用，面板窗口被遮挡后，调试协议发送的鼠标事件需延迟数秒才能到达页面
 const VISIBLE_SWITCHES = ['--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion'];
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
@@ -237,7 +237,7 @@ export class Cdp {
     this.listeners.set(method, list);
   }
 
-  // 收到的一条消息：带 id 的是答复，带 method 的是事件；格式不对的丢掉
+  // 收到的一条消息：带 id 的是答复，带 method 的是事件；格式不符的予以忽略
   receive(text: string): void {
     let msg: unknown;
     try {
@@ -444,7 +444,7 @@ function simShows(panel: Record<string, unknown>): string[] {
 // 模拟脚本跑完写的记录(result.json 解出来的值)哪里不对。wants 里的每块面板：有画面；纹理每边和 width×height 差不超过 FRAME_SLACK；
 // 发给它的页面的指点事件里只有一次按下，落在纹理正中，之后有一次松开。
 // 留在空间里的面板：悬浮窗口显示着，最后一次是用绝对位置放的，只显示过一次、没隐藏过。
-// 附着在手上、抬手才显示的面板(worn)：悬浮窗口最后一次是相对那个设备放的；只在抬手之后、另一只手指上来之前显示出来一次，
+// 附着在手上、抬手才显示的面板(worn)：悬浮窗口最近一次相对该设备放置；只在抬手之后、另一只手指上来之前显示出来一次，
 // 放下手之后隐藏，跑完时隐藏着；另一只手指上来之前没有指点事件(这只手的射线点不到它)。都对时为空
 export function simProblems(record: unknown, wants: readonly SimWant[]): string[] {
   if (!isObject(record)) return ['记录不是对象'];
@@ -575,7 +575,7 @@ const PROBE_PAGE = `export default {
 };
 `;
 
-// 凑数的面板的页面：一张卡片
+// 填充用面板的页面：一张卡片
 const FILL_PAGE = (id: string): string => `export default {
   name: '${id}',
   apply(ctx) {
@@ -617,10 +617,10 @@ export interface SeedPanel {
   page: string;                        // panel.js 的内容
 }
 
-// 窗口方式里开发用的显示方的设置：同时显示的上限是 PANELS_LIMIT，1 号快捷位指向键盘面板，2 号空着
+// 窗口方式里开发用的显示方的设置：同时显示的上限是 PANELS_LIMIT，1 号快捷位指向键盘面板，2 号未设置
 export const displayConfig = (): Record<string, unknown> => ({ limit: PANELS_LIMIT, quick1: KEYBOARD_PANEL });
 
-// 只给这里检查用的三块面板：一块在清单里写了 requires panels(它的页面够得着远程服务 panels)，两块凑数的什么服务都不要
+// 仅供本检查使用的三块面板：一块在清单里写了 requires panels(其页面可访问远程服务 panels)，另两块填充用面板不依赖任何服务
 export function seedPanels(): SeedPanel[] {
   const manifest = (id: string, name: string, requires: string[]): Record<string, unknown> => ({
     id, name, version: '1.0.0', author: 'smoke', license: 'MIT',
@@ -663,7 +663,7 @@ try { new WebSocket('ws://127.0.0.1:' + port + '/frame-socket'); } catch { paren
   return devFolder;
 }
 
-// 启动之前往数据文件夹里放东西，给出这次启动带的环境变量和检查用的侧栏页所在的开发文件夹(没放时为空串)
+// 启动前向数据文件夹写入检查所需的文件，给出这次启动带的环境变量和检查用的侧栏页所在的开发文件夹(没放时为空串)
 type Prepare = (dir: string) => { env: Record<string, string>; devFolder: string };
 
 // 窗口方式：开发用的显示方把面板开成普通窗口；数据文件夹里预先放示例组件
@@ -694,7 +694,7 @@ function start(prepare: Prepare, packed = ''): Running {
   const exe = packed || electronPath();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-smoke-'));
   const env: NodeJS.ProcessEnv = { ...process.env };
-  // 带着 ELECTRON_RUN_AS_NODE 时 Electron 只当 Node 用，不启动程序；显示方式只由这次启动给的变量定
+  // 带着 ELECTRON_RUN_AS_NODE 时 Electron 只当 Node 用，不启动程序；显示方式仅由本次启动传入的环境变量决定
   for (const name of ['ELECTRON_RUN_AS_NODE', 'FOXPANEL_PANELS', SIM_ENV]) delete env[name];
   // 检查时启动的程序不发在线统计
   env['FOXPANEL_NO_TELEMETRY'] = '1';
@@ -783,7 +783,7 @@ function shownWindows(pid: number): { hwnd: unknown; title: string }[] {
   const api = windowsApi();
   const shown: { hwnd: unknown; title: string }[] = [];
   const text = Buffer.alloc(TITLE_MAX * 2);
-  // 顶层窗口最多数这么多个，免得窗口表在变时转不出来
+  // 顶层窗口最多数这么多个，以避免窗口列表变化时遍历无法结束
   for (let hwnd = api.next(null, null, null, null), n = 0; hwnd !== null && n < 100_000; hwnd = api.next(null, hwnd, null, null), n++) {
     const owner: [number] = [0];
     api.owner(hwnd, owner);
@@ -828,10 +828,10 @@ async function until<T>(app: Running, what: string, ms: number, read: () => T | 
 
 interface Point { x: number; y: number }
 
-// 接上一个页面的调试协议：在页面里执行函数、发鼠标事件，收集页面的报错
+// 连接一个页面的调试协议：在页面里执行函数、发鼠标事件，收集页面的报错
 class Page {
   readonly name: string;
-  readonly errors: string[] = [];   // 未捕获的异常、没人接的 promise 拒绝、console.error(接上之前发生的也在内)
+  readonly errors: string[] = [];   // 未捕获的异常、未处理的 promise 拒绝、console.error(含建立连接之前发生的)
   private readonly cdp: Cdp;
   private readonly socket: WebSocket;
 
@@ -994,7 +994,7 @@ function partButtonCenter(id: string): { x: number; y: number } | null {
   return x < window.innerWidth && y < window.innerHeight ? { x, y } : null;
 }
 
-// 远程服务 keyboard 的状态里的语言包 id、界面语言、发送目标(组件 id 和开没开)、是不是在语音输入、语音输入接上没有；没有状态时为 null。
+// 远程服务 keyboard 的状态里的语言包 id、界面语言、发送目标(组件 id 和开没开)、是否处于语音输入中、语音输入是否可用；没有状态时为 null。
 // 第一次调时装上监听并订阅(宿主随即补发当前的状态)，之后读监听记下的最新一份
 async function keyboardSeen(): Promise<{ packs: string[]; uiLang: string; outputs: { id: string; on: boolean }[]; dictating: boolean; canDictate: boolean } | null> {
   const w = window as unknown as { smokeKeyboard?: { state: unknown } };
@@ -1177,7 +1177,7 @@ async function requiredBy(ids: string[]): Promise<string[]> {
   return [...new Set(rows.flatMap(r => (r.requires ?? []).map(x => x.name)))];
 }
 
-// 一个组件选用的组件(清单的 provider 设置项)：服务名、选中的组件 id(没选为 null)、选中的那个在不在用(主窗口里调)；没装这个组件时为空
+// 一个组件选用的组件(清单的 provider 设置项)：服务名、选中的组件 id(没选为 null)、所选组件是否在用(主窗口里调)；没装这个组件时为空
 async function picksOf(id: string): Promise<{ name: string; id: string | null; on: boolean }[]> {
   return (await window.fox.compList()).rows.find(r => r.id === id)?.picks ?? [];
 }
@@ -1392,7 +1392,7 @@ interface Pages {
   all: Page[];          // 接过的全部页面；页面关掉之后还留在这里，它报过的错照样要查
 }
 
-// 等主窗口和键盘面板的页面出现并接上，用它们来操作
+// 等待主窗口和键盘面板的页面出现并建立连接，用于后续操作
 async function attachPages(app: Running): Promise<Pages> {
   const port = await until(app, '程序报出调试端口', PORT_MS, () => app.port);
   const targets = await until(app, '主窗口、键盘面板', PAGES_MS, () => listTargets(port), list => STARTUP_URLS.every(url => list.some(t => t.url === url)));
@@ -1410,7 +1410,7 @@ async function attachPages(app: Running): Promise<Pages> {
   }
   const window = byUrl.get(WINDOW_URL);
   const keyboard = byUrl.get(KEYBOARD_URL);
-  if (!window || !keyboard) throw new Error('页面没接上');
+  if (!window || !keyboard) throw new Error('页面未连接');
   // 面板只该有键盘这一块：时钟的组件关着，别的 .panel 页面不该出现
   const panels = panelUrls(targets);
   if (panels.length !== 1) throw new Error(`面板页面不是只有键盘一块：${panels.join('、')}`);
@@ -1418,7 +1418,7 @@ async function attachPages(app: Running): Promise<Pages> {
 }
 
 // 输入法还在部署时键盘面板上盖着部署提示；在主窗口换界面语言，提示上的字跟着换(三种语言各不相同)；最后改回去。
-// 部署在看全之前就结束了的话，关掉再打开输入法组件让它重新部署，接着看；最多这样 VEIL_REDEPLOYS 次
+// 若部署在全部提示核对完毕前结束，则停用并重新启用输入法组件以重新部署，继续核对；最多这样 VEIL_REDEPLOYS 次
 async function veilFollows(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb } = pages;
   const read = async (): Promise<{ look: ReturnType<typeof pageLook>; view: ReturnType<typeof keyboardView> }> => (
@@ -1442,7 +1442,7 @@ async function veilFollows(app: Running, pages: Pages): Promise<string> {
         }
         if (++redeploys > VEIL_REDEPLOYS) throw new Error(`重新部署了 ${VEIL_REDEPLOYS} 次，还是没看到 ${lang} 的部署提示(看到过的：${veils.join('、') || '没有'})`);
         await switchOn(win, IME_ID, false);
-        await until(app, '输入法关掉后键区撤掉', STEP_MS, read, v => v.view.keys === 0);
+        await until(app, '输入法停用后键区移除', STEP_MS, read, v => v.view.keys === 0);
         await switchOn(win, IME_ID, true);
       }
     }
@@ -1479,7 +1479,7 @@ async function typeWord(app: Running, kb: Page): Promise<string> {
   return `按 ${TYPED} 和空格，输入框里是「${EXPECTED}」`;
 }
 
-// 键盘面板的界面语言是核心给的那个：文档和根元素的 lang、键盘状态里的界面语言都是它；
+// 键盘面板的界面语言与核心提供的一致：文档和根元素的 lang、键盘状态里的界面语言都是它；
 // 在主窗口换界面语言，这三处和部件上的文字(日夜切换按钮的说明)跟着换，页面不重载；最后改回去
 async function languageFollows(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb } = pages;
@@ -1575,7 +1575,7 @@ async function imeOffAndOn(app: Running, pages: Pages): Promise<string> {
   await set(false);
   let summary: string;
   try {
-    const view = await until(app, '要输入法的部件撤掉、外壳里出现缺件提示', STEP_MS, () => kb.run(keyboardView, REQUIRED_SLOTS),
+    const view = await until(app, '依赖输入法的部件被移除，外壳中显示缺件提示', STEP_MS, () => kb.run(keyboardView, REQUIRED_SLOTS),
       v => v.parts.join() === staying.join() && v.keys === 0 && v.noticed.length === REQUIRED_SLOTS.length);
     if (view.notices.length !== REQUIRED_SLOTS.length) throw new Error(`页面上的提示不是 ${REQUIRED_SLOTS.length} 条缺件提示：${view.notices.join('；')}`);
     if (!view.deployed) throw new Error('输入法关着，页面上还盖着部署提示');
@@ -1587,7 +1587,7 @@ async function imeOffAndOn(app: Running, pages: Pages): Promise<string> {
     const active = await win.run(activeIds);
     const still = needing.filter(id => active.includes(id));
     if (still.length) throw new Error(`${still.join('、')} 还算在用`);
-    // 输入法关着时界面语言照样跟核心走
+    // 输入法停用时界面语言仍与核心保持一致
     const setting = await win.run(languageSetting);
     const other = LOCALES.find(lang => lang !== view.lang) ?? '';
     let translated: string[];
@@ -1612,11 +1612,11 @@ async function imeOffAndOn(app: Running, pages: Pages): Promise<string> {
 
 // 媒体页面；带 media 入口的组件都关着(没有这个页面)时抛出异常
 function mediaPage(pages: Pages): Page {
-  if (!pages.media) throw new Error('媒体页面没有开着，查不了');
+  if (!pages.media) throw new Error('媒体页面未打开，无法检查');
   return pages.media;
 }
 
-// 等媒体页面出现并接上
+// 等待媒体页面出现并建立连接
 async function attachMedia(app: Running, pages: Pages): Promise<Page> {
   const targets = await until(app, '媒体页面', STEP_MS, () => listTargets(app.port), list => list.some(t => t.url === MEDIA_URL));
   const target = targets.find(t => t.url === MEDIA_URL);
@@ -1643,11 +1643,11 @@ async function mediaLoaded(app: Running, pages: Pages): Promise<void> {
   }, list => list.includes(MIC_MARK_LINE));
 }
 
-// 打开语音输入再保存它的识别服务。一开始带 media 入口的组件都关着：没有媒体页面，键盘状态里语音输入没接上。
+// 打开语音输入再保存它的识别服务。一开始带 media 入口的组件都关着：没有媒体页面，键盘状态中的语音输入不可用。
 // 在主窗口打开语音输入：没选识别服务，只有它自己打开；媒体页面出现，计划里有它的 media 入口；运行日志里有它没选识别服务的那一行，语音输入还是没接上。
 // 保存它的 provider 设置项：同一次保存里选中的识别服务打开、在用，组件列表里语音输入选用的是它；媒体页面重载，计划里是保存的值；
-// 运行日志里有语音输入用上这个识别服务的那一行(它这时才登记成语音输入的提供方)，键盘状态里语音输入接上了，键盘面板看到 dictation 生效的提供方是语音输入。
-// 键盘面板的页面全程没有重载。语音输入和识别服务留着开着(后面的步骤要媒体页面和生效的语音输入)，由 voiceOff 改回去
+// 运行日志中有语音输入使用该识别服务的记录(它这时才登记成语音输入的提供方)，键盘状态中的语音输入变为可用，键盘面板看到 dictation 生效的提供方是语音输入。
+// 键盘面板的页面全程没有重载。语音输入和识别服务保持启用(后续步骤需要媒体页面和生效的语音输入)，由 voiceOff 恢复原设置
 async function voiceInput(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb } = pages;
   const pair = [ASR_ID, RECOGNIZER_ID];
@@ -1655,12 +1655,12 @@ async function voiceInput(app: Running, pages: Pages): Promise<string> {
     const on = await win.run(enabledIds);
     return pair.filter(id => on.includes(id));
   };
-  // 键盘状态里语音输入接上没有；没有状态时为 null
+  // 键盘状态中的语音输入是否可用；没有状态时为 null
   const connected = async (): Promise<boolean | null> => (await kb.run(keyboardSeen))?.canDictate ?? null;
   const start = await opened();
   if (start.length) throw new Error(`${start.join('、')} 一开始就开着，查不了`);
   if (pages.media || await mediaOpen(app)) throw new Error('带 media 入口的组件都关着，却有媒体页面');
-  await until(app, '键盘状态里语音输入没接上', STEP_MS, connected, on => on === false);
+  await until(app, '键盘状态中的语音输入不可用', STEP_MS, connected, on => on === false);
   await kb.run(markPage);
 
   await switchOn(win, ASR_ID, true);
@@ -1671,7 +1671,7 @@ async function voiceInput(app: Running, pages: Pages): Promise<string> {
   const entry = (await until(app, `媒体页面的计划里有 ${ASR_ID} 的 media 入口`, STEP_MS, planned, v => v.entry !== null && v.entry.url.includes(`/${ASR_ID}/media.js`))).entry;
   const unpicked = `${ASR_ID} no recognizer is selected`;
   await until(app, `运行日志里有「${unpicked}」`, STEP_MS, () => win.run(logLines), lines => lines.includes(unpicked));
-  if (await connected() !== false) throw new Error(`${ASR_ID} 没选识别服务，键盘状态里语音输入却接上了`);
+  if (await connected() !== false) throw new Error(`${ASR_ID} 未选择识别服务，键盘状态中的语音输入却显示为可用`);
 
   await media.run(markPage);
   const refused = await win.run(setConfig, ASR_ID, { provider: RECOGNIZER_ID });
@@ -1687,16 +1687,16 @@ async function voiceInput(app: Running, pages: Pages): Promise<string> {
   await until(app, `媒体页面重载，计划里 ${ASR_ID} 的识别服务是 ${RECOGNIZER_ID}`, STEP_MS, planned, v => !v.marked && v.entry?.config['provider'] === RECOGNIZER_ID);
   const using = `${ASR_ID} using ${RECOGNIZER_ID}`;
   await until(app, `运行日志里有「${using}」`, STEP_MS, () => win.run(logLines), lines => lines.includes(using));
-  await until(app, '键盘状态里语音输入接上', STEP_MS, connected, on => on === true);
+  await until(app, '键盘状态中的语音输入变为可用', STEP_MS, connected, on => on === true);
   await until(app, `键盘面板看到 dictation 生效的提供方是 ${ASR_ID}`, STEP_MS, () => kb.run(remoteProvider, 'dictation'), p => p === ASR_ID);
   if (!await kb.run(isMarked)) throw new Error('打开语音输入、保存识别服务时键盘面板的页面重载了');
   const file = entry?.url.slice(entry.url.lastIndexOf('/') + 1) ?? '';
-  return `一开始没有媒体页面；打开 ${ASR_ID} 时只有它自己打开，媒体页面出现、计划里有它的 ${file}，日志里有「${unpicked}」，语音输入没接上；`
-    + `保存识别服务 ${RECOGNIZER_ID} 的同一次保存里它打开、在用，媒体页面重载、计划里是保存的值，日志里有「${using}」，键盘状态里语音输入接上；键盘面板没有重载；两个组件留着开着`;
+  return `一开始没有媒体页面；打开 ${ASR_ID} 时只有它自己打开，媒体页面出现、计划里有它的 ${file}，日志里有「${unpicked}」，语音输入不可用；`
+    + `保存识别服务 ${RECOGNIZER_ID} 的同一次保存里它打开、在用，媒体页面重载、计划里是保存的值，日志里有「${using}」，键盘状态中的语音输入可用；键盘面板未重载；两个组件保持启用`;
 }
 
-// 把语音输入改回去：关掉它和选中的识别服务，它的 provider 设置项改回空的。带 media 入口的组件又都关着：媒体页面关掉；
-// 键盘状态里语音输入没接上，键盘面板看到 dictation 没有生效的提供方。这一段里运行日志没有多出 error 级的行，接过的各页面(连同关掉的媒体页面)没有多出报错
+// 恢复语音输入的原设置：关掉它和选中的识别服务，它的 provider 设置项改回空的。带 media 入口的组件又都关着：媒体页面关掉；
+// 键盘状态中的语音输入不可用，键盘面板看到 dictation 没有生效的提供方。此期间运行日志未新增 error 级记录，已连接过的各页面(连同关掉的媒体页面)没有多出报错
 async function voiceOff(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb, media } = pages;
   const pair = [ASR_ID, RECOGNIZER_ID];
@@ -1714,24 +1714,24 @@ async function voiceOff(app: Running, pages: Pages): Promise<string> {
       connected: (await kb.run(keyboardSeen))?.canDictate ?? null, provider: await kb.run(remoteProvider, 'dictation'),
     };
   };
-  await until(app, '两个组件关掉，媒体页面关掉，键盘状态里语音输入没接上', STEP_MS, read, v => v.on === '' && !v.media && v.connected === false && v.provider === null);
+  await until(app, '两个组件已停用，媒体页面已关闭，键盘状态中的语音输入不可用', STEP_MS, read, v => v.on === '' && !v.media && v.connected === false && v.provider === null);
   pages.media = null;
   await sleep(SETTLE_MS);
   media?.close();
-  // warn 级的行不算：关的先后会带出识别服务停了一类的行
+  // warn 级的行不算：停用的先后顺序会产生识别服务已停止之类的日志
   const fresh = [
     ...(await logged()).slice(before.log).map(line => `运行日志 ${line}`),
     ...pages.all.flatMap((p, i) => p.errors.slice(before.pages[i] ?? 0).map(e => `${p.name}：${e}`)),
   ];
   if (fresh.length) throw new Error(`关掉语音输入和识别服务、媒体页面关掉的这一段里多了报错：${fresh.join('；')}`);
-  return `${pair.join('、')} 关掉、识别服务改回空的，媒体页面关掉，键盘状态里语音输入没接上；这一段里运行日志没有多出 error，各页面没有多出报错`;
+  return `${pair.join('、')} 关掉、识别服务恢复为未选择，媒体页面关掉，键盘状态中的语音输入不可用；此期间运行日志未新增 error，各页面没有多出报错`;
 }
 
-// 打开语音合成再保存它的合成服务。开始前关掉 SYNTH_NEEDS，连带打开的是哪几个才看得出来。
+// 打开语音合成再保存它的合成服务。开始前停用 SYNTH_NEEDS，以便确认一并启用了哪些组件。
 // 在主窗口打开语音合成：没选合成服务，只有它自己打开；媒体页面重载，计划里有它的 media 入口；键盘状态的发送目标名单里它开着。
 // 保存它的 provider 设置项：同一次保存里选中的合成服务和它必需的 SYNTH_NEEDS 都打开、都在用，组件列表里语音合成选用的是它；
-// 媒体页面再重载，计划里是保存的值；运行日志里有语音合成用上这个合成服务的那一行(它这时才登记成发送目标)。
-// 键盘面板的页面全程没有重载。等媒体页面把各组件的那份代码加载完，最后把三个组件的开关和这一项设置改回去
+// 媒体页面再重载，计划里是保存的值；运行日志中有语音合成使用该合成服务的记录(它这时才登记成发送目标)。
+// 键盘面板的页面全程没有重载。等媒体页面把各组件的那份代码加载完，最后恢复三个组件的开关状态和该项设置
 async function speechChain(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb } = pages;
   const media = mediaPage(pages);
@@ -1744,7 +1744,7 @@ async function speechChain(app: Running, pages: Pages): Promise<string> {
   const listed = async (): Promise<boolean | null> => (await kb.run(keyboardSeen))?.outputs.find(o => o.id === TTS_ID)?.on ?? null;
   const planned = async (): Promise<{ marked: boolean; entry: PlannedEntry | null }> => ({ marked: await media.run(isMarked), entry: await media.run(plannedEntry, TTS_ID) });
   const start = await opened();
-  if (start.join() !== SYNTH_NEEDS) throw new Error(`一开始这三个组件里开着的不是只有 ${SYNTH_NEEDS}(${start.join('、') || '都关着'})，查不了`);
+  if (start.join() !== SYNTH_NEEDS) throw new Error(`初始时这三个组件中启用的并非仅有 ${SYNTH_NEEDS}(${start.join('、') || '都关着'})，无法检查`);
   if (await media.run(plannedEntry, TTS_ID) !== null) throw new Error(`${TTS_ID} 关着，媒体页面的计划里却有它`);
   await until(app, `键盘状态的发送目标名单里 ${TTS_ID} 关着`, STEP_MS, listed, on => on === false);
   await kb.run(markPage);
@@ -1776,7 +1776,7 @@ async function speechChain(app: Running, pages: Pages): Promise<string> {
     await until(app, `运行日志里有「${using}」`, STEP_MS, () => win.run(logLines), lines => lines.includes(using));
     if (await listed() !== true) throw new Error(`保存合成服务之后键盘状态的发送目标名单里 ${TTS_ID} 没开着`);
     if (!await kb.run(isMarked)) throw new Error('打开语音合成、保存合成服务时键盘面板的页面重载了');
-    // 语音合成的那份代码在媒体页面里跑完了才往下关它：还在加载时关掉，它的总线频道登记不上，它加载时出的错也不一定留得下
+    // 待语音合成的代码在媒体页面中执行完毕后再停用：若在加载中停用，其总线频道无法登记，加载时的报错也可能无法保留
     await mediaLoaded(app, pages);
     const file = entry?.url.slice(entry.url.lastIndexOf('/') + 1) ?? '';
     summary = `打开 ${TTS_ID} 时只有它自己打开，媒体页面重载、计划里有它的 ${file}，键盘的发送目标名单里它开着；`
@@ -1791,15 +1791,15 @@ async function speechChain(app: Running, pages: Pages): Promise<string> {
   const back = async (): Promise<{ on: string; entry: PlannedEntry | null; listed: boolean | null; dictation: boolean }> => (
     { on: (await opened()).join(), entry: await media.run(plannedEntry, TTS_ID), listed: await listed(), dictation: (await kb.run(keyboardSeen))?.canDictate === true }
   );
-  // 语音输入选中的识别服务也要 SYNTH_NEEDS：它关着的那一段里语音输入撤掉，改回去之后要重新接上
-  await until(app, `三个组件的开关改回去，媒体页面的计划和键盘的发送目标名单里 ${TTS_ID} 关着，键盘状态里语音输入接着`, STEP_MS, back,
+  // 语音输入选中的识别服务也要 SYNTH_NEEDS：其停用期间语音输入的登记被撤销，恢复设置后应重新变为可用
+  await until(app, `三个组件的开关恢复原状，媒体页面的计划和键盘的发送目标名单里 ${TTS_ID} 关着，键盘状态中的语音输入仍可用`, STEP_MS, back,
     v => v.on === SYNTH_NEEDS && v.entry === null && v.listed === false && v.dictation);
-  return `${summary}；最后都改回去`;
+  return `${summary}；最后均恢复原设置`;
 }
 
 // 打开翻译再保存它的翻译服务。在主窗口打开翻译：没选翻译服务，只有它自己打开，运行日志里有它没选翻译服务的那一行，
 // 键盘面板看到 translation 没有生效的提供方。保存它的 provider 设置项：同一次保存里选中的翻译服务打开、在用，组件列表里翻译选用的是它；
-// 运行日志里有翻译用上这个翻译服务的那一行，键盘面板看到 translation 生效的提供方是翻译(它这时才登记)。
+// 运行日志中有翻译使用该翻译服务的记录，键盘面板看到 translation 生效的提供方是翻译(它这时才登记)。
 // 键盘面板和媒体页面全程没有重载。最后把两个组件的开关和这一项设置改回去
 async function translationChain(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb } = pages;
@@ -1851,7 +1851,7 @@ async function translationChain(app: Running, pages: Pages): Promise<string> {
   if (unset !== null) throw new Error(`${MT_ID} 的翻译服务改不回空的：${unset}`);
   const back = async (): Promise<{ on: string; provider: string | null }> => ({ on: (await opened()).join(), provider: await provider() });
   await until(app, '两个组件的开关改回去，translation 没有生效的提供方', STEP_MS, back, v => v.on === '' && v.provider === null);
-  return `${summary}；最后都改回去`;
+  return `${summary}；最后均恢复原设置`;
 }
 
 type ClockView = Awaited<ReturnType<typeof clockView>>;
@@ -1865,7 +1865,7 @@ function clockPage(pages: Pages): Page {
   return pages.clock;
 }
 
-// 等时钟面板的页面出现并接上
+// 等待时钟面板的页面出现并建立连接
 async function attachClock(app: Running, pages: Pages): Promise<Page> {
   const targets = await until(app, '时钟面板的页面', STEP_MS, () => listTargets(app.port), list => list.some(t => t.url === CLOCK_URL));
   const target = targets.find(t => t.url === CLOCK_URL);
@@ -2051,7 +2051,7 @@ async function clockHides(app: Running, pages: Pages): Promise<string> {
 // 一块面板的页面的地址
 const panelUrl = (id: string): string => `fox://${id}.panel/panel.html`;
 
-// 等一块面板的页面出现并接上
+// 等待一块面板的页面出现并建立连接
 async function attachPanel(app: Running, pages: Pages, id: string): Promise<Page> {
   const url = panelUrl(id);
   const targets = await until(app, `${id} 的页面`, STEP_MS, () => listTargets(app.port), list => list.some(t => t.url === url));
@@ -2108,10 +2108,10 @@ async function dragScrolls(app: Running, probe: Page): Promise<string> {
   return `按住拖 ${DRAG_PX} 像素内容滚了 ${dragged.top} 像素、不算点击；拖 ${DRAG_SHORT_PX} 像素不滚；拖回最上面后点按钮照常算点击(共 ${clicked.clicks} 次)`;
 }
 
-// 打开三块检查用的面板(一块在清单里写了 panels、两块凑数)，经那一块的页面用远程服务 panels 做一轮：
-// 顶到同时显示的上限、改宽度、改附着在哪和抬手才显示再重置、开关时钟、全局锁、单块锁、时钟自己的收起按钮、到面前、
+// 打开三块检查用的面板(一块在清单里写了 panels、两块用于填充)，通过声明了 panels 的面板页面调用远程服务 panels，逐项检查：
+// 达到同时显示的上限、改宽度、改附着在哪和抬手才显示再重置、开关时钟、全局锁、单块锁、时钟自己的收起按钮、到面前、
 // 关着的时钟和键盘按总开关回来、整组收起和恢复、常显、不合格的调用。
-// 每一步等三样对上：panels 的状态、各块面板的窗口在系统里显示没有、各页面得到的显示通知。
+// 每一步等待以下三项一致：panels 的状态、各块面板的窗口在系统里显示没有、各页面得到的显示通知。
 // 最后关掉这三块的组件；键盘面板和时钟面板的页面全程没有重载
 async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string; notes: string[] }> {
   const { window: win, keyboard: kb } = pages;
@@ -2188,7 +2188,7 @@ async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string
     await expect('宽度回到清单的默认值', four, s => viewOf(s, CLOCK_ID).meters === meters);
     notes.push(`到上限时 open、summon 第五块都不生效；时钟的宽度 ${meters} → ${CLOCK_METERS} → ${viewOf(wide, CLOCK_ID).meters}(夹在最大值) → reset 回 ${meters}，窗口不动`);
 
-    // 附着在哪、抬手才显示(窗口上没有效果，状态里有)：挂到头显上不带别的；挂到手上连带抬手才显示、锁上；不认识的值不起作用；
+    // 附着在哪、抬手才显示(窗口上没有效果，状态里有)：附着到头显时不改变其他项；附着到手上时同时启用抬手才显示并锁定；不认识的值不起作用；
     // 重置回清单的值(留在空间里、不用抬手、不锁)，窗口照常显示着
     await call('set', CLOCK_ID, { anchor: 'head' });
     await expect('时钟附着在头显上', four, s => viewOf(s, CLOCK_ID).anchor === 'head' && !viewOf(s, CLOCK_ID).glance && !viewOf(s, CLOCK_ID).locked);
@@ -2196,20 +2196,20 @@ async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string
     await expect('时钟抬手才显示', four, s => viewOf(s, CLOCK_ID).anchor === 'head' && viewOf(s, CLOCK_ID).glance);
     await call('set', CLOCK_ID, { glance: false });
     await call('set', CLOCK_ID, { anchor: 'left' });
-    await expect('时钟附着在左手上，连带抬手才显示、锁上', four, s => viewOf(s, CLOCK_ID).anchor === 'left' && viewOf(s, CLOCK_ID).glance && viewOf(s, CLOCK_ID).locked);
+    await expect('时钟附着在左手上，同时启用抬手才显示并锁定', four, s => viewOf(s, CLOCK_ID).anchor === 'left' && viewOf(s, CLOCK_ID).glance && viewOf(s, CLOCK_ID).locked);
     await call('set', CLOCK_ID, { anchor: 'sky' });
     await call('set', CLOCK_ID, { glance: 'yes' });
     await call('set', CLOCK_ID, { locked: false });
     await expect('不认识的附着对象、不是布尔的抬手才显示都不起作用', four, s => viewOf(s, CLOCK_ID).anchor === 'left' && viewOf(s, CLOCK_ID).glance && !viewOf(s, CLOCK_ID).locked);
     await call('set', CLOCK_ID, { anchor: 'right', glance: false, meters: CLOCK_METERS });
-    await expect('时钟换到右手上，同一次给了的照给的', four, s => (
+    await expect('时钟改为附着在右手上，同一次调用中指定的值按指定值生效', four, s => (
       viewOf(s, CLOCK_ID).anchor === 'right' && !viewOf(s, CLOCK_ID).glance && viewOf(s, CLOCK_ID).locked && viewOf(s, CLOCK_ID).meters === CLOCK_METERS
     ));
     await call('reset', CLOCK_ID);
     await expect('时钟回到清单的附着、抬手才显示、宽度，锁解开', four, s => (
       viewOf(s, CLOCK_ID).anchor === 'world' && !viewOf(s, CLOCK_ID).glance && viewOf(s, CLOCK_ID).meters === meters && !viewOf(s, CLOCK_ID).locked
     ));
-    notes.push('时钟的附着对象 world → head → left(连带抬手才显示、锁上) → right(同一次给的 glance、meters 照给的)，不认识的值不起作用；reset 回到清单的 world、不用抬手、默认宽度、不锁，窗口全程显示着');
+    notes.push('时钟的附着对象 world → head → left(同时启用抬手才显示并锁定) → right(同一次调用指定的 glance、meters 按指定值生效)，不认识的值不起作用；reset 回到清单的 world、不用抬手、默认宽度、不锁，窗口全程显示着');
 
     // 关掉时钟：它的窗口隐藏、页面还在；空出一个位置，第五块开得了；这时再开时钟不生效。全局锁进状态
     await call('open', CLOCK_ID, false);
@@ -2220,7 +2220,7 @@ async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string
     boards.set(fillB, fifth);
     titles.set(fillB, await panelTitle(app, fifth));
     if (new Set(titles.values()).size !== titles.size) throw new Error(`有面板的窗口标题一样：${[...titles.values()].join('、')}`);
-    await expect('第五块顶上来', [KEYBOARD_PANEL, PROBE_ID, fillA, fillB]);
+    await expect('第五块面板补位显示', [KEYBOARD_PANEL, PROBE_ID, fillA, fillB]);
     await call('open', CLOCK_ID, true);
     await call('lockAll', true);
     await expect('全局锁上了，到了上限时钟开不了', [KEYBOARD_PANEL, PROBE_ID, fillA, fillB], s => s.locked && !viewOf(s, CLOCK_ID).open);
@@ -2244,15 +2244,15 @@ async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string
     await call('summon', CLOCK_ID);
     await expect('时钟到面前', four, s => viewOf(s, CLOCK_ID).open);
     await call('summon');
-    // 时钟再用收起按钮收起，键盘(1 号快捷位指向它)也关掉：总开关把关着的都带回来，别的窗口不动、不算收起着；
-    // 关着的第五块跟着算打开，排在上限之后、不显示
+    // 时钟再用收起按钮收起，键盘(1 号快捷位指向它)也关掉：总开关使已关闭的面板全部恢复显示，其余窗口不变，且不视为收起状态；
+    // 已关闭的第五块随之视为打开，排在上限之后、不显示
     await clock.click(at);
     await expect('时钟再用自己的收起按钮收起', [KEYBOARD_PANEL, PROBE_ID, fillA], s => !viewOf(s, CLOCK_ID).open && !viewOf(s, fillB).open && !s.stowed);
     await call('open', KEYBOARD_PANEL, false);
     await expect('键盘关掉', [PROBE_ID, fillA], s => !viewOf(s, KEYBOARD_PANEL).open && viewOf(s, KEYBOARD_PANEL).quick === 1 && !s.stowed);
     await call('toggleAll');
-    await expect('总开关把关着的时钟和键盘带回来', four, s => !s.stowed && all.every(id => viewOf(s, id).open));
-    notes.push('单块锁能锁能解；时钟用自己的收起按钮收起后状态里算关着，summon 把它打开；时钟再收起、键盘(1 号快捷位指向它)关掉后 toggleAll 把两块都带回来(关着的第五块跟着算打开，排在上限之后不显示)');
+    await expect('总开关使已关闭的时钟和键盘恢复显示', four, s => !s.stowed && all.every(id => viewOf(s, id).open));
+    notes.push('单块锁能锁能解；时钟用自己的收起按钮收起后状态里算关着，summon 把它打开；时钟再收起、键盘(1 号快捷位指向它)关掉后 toggleAll 使两块面板恢复显示(已关闭的第五块随之视为打开，排在上限之后不显示)');
 
     // 整组收起和恢复；常显的不跟总开关
     await call('toggleAll');
@@ -2263,11 +2263,11 @@ async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string
     await until(app, '恢复的面板窗口里接收鼠标消息的子窗口显示着', STEP_MS, () => deafTitles(pid).filter(title => [...titles.values()].includes(title)), deaf => deaf.length === 0);
     await call('set', CLOCK_ID, { pinned: true });
     await call('toggleAll');
-    await expect('常显的时钟留着，别的收起', [CLOCK_ID], s => s.stowed && viewOf(s, CLOCK_ID).pinned);
+    await expect('设为常显的时钟保持显示，其余面板收起', [CLOCK_ID], s => s.stowed && viewOf(s, CLOCK_ID).pinned);
     await call('toggleAll');
     await call('set', CLOCK_ID, { pinned: false });
     await expect('恢复，时钟不常显', four, s => !s.stowed && !viewOf(s, CLOCK_ID).pinned);
-    notes.push('没有面板藏着时 toggleAll 把四块的窗口都隐藏(状态里五块仍算打开)，再调恢复同一组，恢复的窗口里接收鼠标消息的子窗口也显示着；设成常显的时钟不跟着收起');
+    notes.push('没有处于隐藏状态的面板时，toggleAll 隐藏四块面板的窗口(状态里五块仍算打开)，再调恢复同一组，恢复的窗口里接收鼠标消息的子窗口也显示着；设成常显的时钟不跟着收起');
 
     // 不合格的调用不起作用：面板 id 不是字符串、开关不是布尔、宽度不是数、没有这块面板
     await call('open', 5, false);
@@ -2291,7 +2291,7 @@ async function panelsRound(app: Running, pages: Pages): Promise<{ detail: string
   if (!await clock.run(isMarked)) throw new Error('这一轮里时钟面板的页面重载了');
   const [kbTitle, clockTitle] = [await panelTitle(app, kb), await panelTitle(app, clock)];
   await until(app, '键盘和时钟的窗口在系统里显示着', STEP_MS, () => shownTitles(pid), list => list.includes(kbTitle) && list.includes(clockTitle));
-  return { detail: '状态、窗口在系统里显示没有、页面得到的显示通知每一步都对得上；键盘面板和时钟面板没有重载', notes };
+  return { detail: '状态、窗口在系统里显示没有、页面收到的显示通知每一步均一致；键盘面板和时钟面板没有重载', notes };
 }
 
 // 关掉时钟的组件：只有它的页面消失，键盘面板的页面还在、没有重载、照常能打字；再打开：时钟的页面回来，键盘面板还是没有重载
@@ -2513,7 +2513,7 @@ async function busBoundary(app: Running, pages: Pages): Promise<string> {
   const sent = { core: 'core/component-removed "smoke.none"', other: `${other}/smoke "x"`, mine: `${mine}/smoke "ping"` };
   await pages.keyboard.run(busSend, 'core/component-removed', 'smoke.none');
   await pages.keyboard.run(busSend, `${other}/smoke`, 'x');
-  // 同一个页面发的消息按先后到：这一条到主窗口时，前两条要是转了也已经到了
+  // 同一个页面发的消息按先后到：此条到达主窗口时，前两条若被转发也应已到达
   await pages.keyboard.run(busSend, `${mine}/smoke`, 'ping');
   const got = await until(app, '主窗口收到键盘面板发的总线消息', STEP_MS, () => pages.window.run(busSeen), list => list.includes(sent.mine));
   const leaked = got.filter(line => line === sent.core || line === sent.other);
@@ -2554,20 +2554,20 @@ async function relayBoundary(pages: Pages): Promise<string> {
   return `键盘面板能用 ${declared}，${UNDECLARED_REMOTE} 被拒绝；主窗口用 ${declared} 被拒绝(${win.use})`;
 }
 
-// 键盘面板的页面直接调远程服务 output、dictation、translation(输入法组件的清单写了这三个名字，这一页够得着)：
-// 调用交到了生效的提供方，提供方只收主进程组件发的，都不照做。运行日志的对照在语音输入接上(dictation 生效的提供方是它)之后取。
+// 键盘面板的页面直接调远程服务 output、dictation、translation(输入法组件的清单写了这三个名字，本页可访问)：
+// 调用送达生效的提供方，提供方仅接受主进程组件的调用，均不执行。运行日志的对照在语音输入可用(dictation 生效的提供方为语音输入组件)之后获取。
 // output.send(不等结果的和等结果的各一次)：运行日志里没有发送目标发出这一句的行；
 // dictation.start(等结果)：语音输入没有往开麦克风的总线频道发 true——媒体页面记下它收到的总线消息，调用回来之后主窗口往同一个频道
 // 发一个记号(空串，媒体页面里按关麦克风处理)，记号到了而它前面没有 true；运行日志里没有多出 warn 或 error；
-// 打开翻译并保存它的翻译服务，translation 生效的提供方是翻译之后调 translation.translate：按失败回，原因是只收主进程组件的调用；
-// 最后把翻译和翻译服务的开关、这一项设置改回去
+// 打开翻译并保存它的翻译服务，translation 生效的提供方是翻译之后调用 translation.translate：返回失败，原因是仅接受主进程组件的调用；
+// 最后恢复翻译和翻译服务的开关状态及该项设置
 async function directCalls(app: Running, pages: Pages): Promise<string> {
   const { window: win, keyboard: kb } = pages;
   const media = mediaPage(pages);
   const provider = async (name: string): Promise<string> => (
     await until(app, `键盘面板看到 ${name} 生效的提供方`, STEP_MS, () => kb.run(remoteProvider, name), p => p !== null) ?? ''
   );
-  // 发一个调用；调用失败(这一页够不着这个名字、没有提供方)时抛出异常
+  // 发一个调用；调用失败(本页无权访问该名称、没有提供方)时抛出异常
   const call = async (name: string, method: string, args: unknown[], wait: boolean): Promise<void> => {
     const r = await kb.run(callRemote, name, method, args, wait);
     if (r.error !== null) throw new Error(`键盘面板调 ${name}.${method} 没有交到提供方：${r.error}`);
@@ -2586,17 +2586,17 @@ async function directCalls(app: Running, pages: Pages): Promise<string> {
   // 同一个页面发的调用按先后交给提供方：等结果的这一次回来时，前一次也已经处理过了
   await call('output', 'send', [payload], true);
   const sent = (await win.run(logLines)).filter(line => line.includes(DIRECT_TEXT));
-  if (sent.length) throw new Error(`键盘面板直接调 output.send，${output} 照发了：${sent.join('；')}`);
+  if (sent.length) throw new Error(`键盘面板直接调用 output.send，${output} 仍执行了发送：${sent.join('；')}`);
 
   await media.run(watchBus);
   // 这之前媒体页面记下的不算
   const from = (await media.run(busSeen)).length;
   await call('dictation', 'start', [], true);
-  // 语音输入要是照做了，开麦克风的那条消息在调用的结果之前就发出来了，比这个记号先到媒体页面
+  // 若语音输入执行了该调用，打开麦克风的消息会在调用结果之前发出，先于此标记到达媒体页面
   await win.run(busSend, ASR_MIC, MIC_MARK);
   const heard = await until(app, `媒体页面收到 ${ASR_MIC} 上的记号`, STEP_MS, async () => (await media.run(busSeen)).slice(from), list => list.includes(MIC_MARK_LINE));
   const opened = heard.filter(line => line === `${ASR_MIC} true`);
-  if (opened.length) throw new Error(`键盘面板直接调 dictation.start，${dictation} 照做了，往 ${ASR_MIC} 发了开麦克风：${heard.join('；')}`);
+  if (opened.length) throw new Error(`键盘面板直接调 dictation.start，${dictation} 执行了该调用，向 ${ASR_MIC} 发送了打开麦克风的消息：${heard.join('；')}`);
   const fresh = (await win.run(troubleLines)).slice(before.length);
   if (fresh.length) throw new Error(`键盘面板直接调 output.send、dictation.start 之后运行日志里多了：${fresh.join('；')}`);
 
@@ -2615,7 +2615,7 @@ async function directCalls(app: Running, pages: Pages): Promise<string> {
     await switchOn(win, TRANSLATOR_ID, false);
   }
   if (unset !== null) throw new Error(`${MT_ID} 的翻译服务改不回空的：${unset}`);
-  return `${output} 没有发出 output.send 的那一句；${dictation} 没有往 ${ASR_MIC} 发开麦克风(媒体页面只收到记号)，日志里没有多出 warn 或 error；${MT_ID} 的 translate 按失败回(${PROCESS_ONLY})`;
+  return `${output} 没有发出 output.send 的那一句；${dictation} 没有往 ${ASR_MIC} 发开麦克风(媒体页面只收到记号)，日志里没有多出 warn 或 error；${MT_ID} 的 translate 返回失败(${PROCESS_ONLY})`;
 }
 
 // 键盘面板查到的麦克风权限是拒绝，申请打开也打不开
@@ -2627,7 +2627,7 @@ async function deniedMicrophone(kb: Page): Promise<string> {
 }
 
 // 面板页面(键盘、时钟)联不了网：直接取本机上临时开的一个 HTTP 服务取不到；把自己组件包里的一个网页嵌进来
-// (那个网页会去取同一个服务、开 WebSocket)，网页里的脚本没跑起来。那个服务一个请求都没收到
+// (该网页会请求同一服务并打开 WebSocket)，网页中的脚本未执行。该服务未收到任何请求
 async function noNetwork(pages: Pages): Promise<string> {
   const hits: string[] = [];
   const server = http.createServer((req, res) => {
@@ -2672,8 +2672,8 @@ async function blockedNavigation(app: Running, page: Page): Promise<string> {
 // 跑一步并打印结果：describe 把 run 的返回值写成补充说明(可以带几行附注)；run 抛出异常算失败，返回 undefined
 type RunStep = <T>(name: string, run: () => T | Promise<T>, describe?: (value: T) => string | { detail: string; notes: string[] }) => Promise<T | undefined>;
 
-// 一次启动的收尾：关掉调试连接、结束程序、删掉临时文件夹，只做一次；程序没退出或文件夹没删掉算收尾失败。
-// 有步骤失败且程序中途退出或页面没接上时，打印程序最后的输出
+// 一次启动的清理：关掉调试连接、结束程序、删掉临时文件夹，只做一次；程序未退出或文件夹未删除视为清理失败。
+// 有步骤失败且程序中途退出或页面未连接时，打印程序最后的输出
 async function finishRun(step: RunStep, name: string, app: Running, pages: () => readonly Page[], attached: () => boolean, failed: () => boolean): Promise<void> {
   const early = app.gone;
   const bad = failed();
@@ -2705,7 +2705,7 @@ function stopOnInterrupt(app: Running): () => void {
 async function windowRun(step: RunStep, failed: () => boolean, options: Options): Promise<void> {
   const app = await step('启动程序', () => start(windowMode), a => `数据文件夹 ${a.dir}`);
   if (!app) return;
-  // 程序还在跑时的一步；程序已经退出就直接算失败
+  // 程序还在跑时的一步；程序已退出时视为失败
   const live: RunStep = (name, run, describe) => step(name, () => {
     if (app.gone !== null) throw new Error(app.gone);
     return run();
@@ -2713,27 +2713,27 @@ async function windowRun(step: RunStep, failed: () => boolean, options: Options)
   let pages: Pages | undefined;
   const forget = stopOnInterrupt(app);
   try {
-    pages = await live('接上主窗口、键盘面板', () => attachPages(app), () => `调试端口 ${app.port}`);
+    pages = await live('连接主窗口、键盘面板', () => attachPages(app), () => `调试端口 ${app.port}`);
     if (pages) {
       const { window: win, keyboard: kb, all } = pages;
       const both = pages;
-      await live('输入法部署期间键盘面板上盖着部署提示，提示上的字跟界面语言', () => veilFollows(app, both), d => d);
+      await live('输入法部署期间键盘面板显示部署提示，提示文字随界面语言切换', () => veilFollows(app, both), d => d);
       await live('输入法部署完，键盘面板画出键区', () => keyboardReady(app, kb), d => d);
       await live('键盘面板打字选词', () => typeWord(app, kb), d => d);
       await live('换界面语言，键盘面板的文字和键盘状态跟着换', () => languageFollows(app, both), d => d);
       await live('按日夜切换按钮，键盘面板的深色跟着换', () => themeToggles(app, both), d => d);
       await live('关掉语言组件后键盘的语言列表少一项，再打开后恢复', () => langOffAndOn(app, both), d => d);
-      await live('关掉输入法组件后部件撤掉、外壳里显示缺件提示，再打开后恢复', () => imeOffAndOn(app, both), d => d);
-      await live('打开语音输入、保存识别服务，媒体页面出现，选中的识别服务连带打开，键盘状态里语音输入接上', () => voiceInput(app, both), d => d);
-      await live('打开语音合成、保存合成服务，选中的合成服务和它必需的组件连带打开，媒体页面的计划和键盘的发送目标名单跟着变', () => speechChain(app, both), d => d);
-      await live('打开翻译、保存翻译服务，选中的翻译服务连带打开，translation 生效的提供方是翻译', () => translationChain(app, both), d => d);
+      await live('停用输入法组件后部件被移除、外壳中显示缺件提示，重新启用后恢复', () => imeOffAndOn(app, both), d => d);
+      await live('打开语音输入、保存识别服务，媒体页面出现，选中的识别服务一并启用，键盘状态中的语音输入变为可用', () => voiceInput(app, both), d => d);
+      await live('打开语音合成、保存合成服务，选中的合成服务及其必需组件一并启用，媒体页面的计划和键盘的发送目标列表随之更新', () => speechChain(app, both), d => d);
+      await live('打开翻译、保存翻译服务，选中的翻译服务一并启用，translation 生效的提供方是翻译', () => translationChain(app, both), d => d);
       await live('打开时钟示例的组件，时钟面板有自己的窗口，键盘面板没有重载', () => clockOpens(app, both), d => d);
       await live('两块面板和主窗口各有自己的源，localStorage 互不相通', () => storesApart(both), d => d);
       await live('改键盘侧栏页的设置只有键盘面板重载，改时钟的设置只有时钟面板重载', () => settingReloads(app, both), d => d);
       await live('开发文件夹里的文件保存后，只有用到它的键盘面板重载', () => devSaveReloads(app, both), d => d);
       await live('点时钟面板上的收起按钮，显示方隐藏它的窗口，键盘面板不受影响', () => clockHides(app, both), d => d);
       await live('关掉时钟的组件只有它的窗口消失，键盘面板没有重载，再打开后回来', () => clockOffAndOn(app, both), d => d);
-      await live('经远程服务 panels 开关、收起和恢复、改宽度、改附着和抬手才显示、锁、到面前、顶到上限，状态和窗口同步变化；能滚动的区域按住拖动就滚', () => panelsRound(app, both), d => d);
+      await live('经远程服务 panels 开关、收起和恢复、改宽度、改附着和抬手才显示、锁、到面前、达到上限，状态和窗口同步变化；在可滚动区域按住拖动时内容随之滚动', () => panelsRound(app, both), d => d);
       await live('面板页面跳不到外站，开不了新窗口', () => panelsConfined(app, both), d => d);
       await live('主窗口各页都能点开', () => visitPages(app, win), d => d);
       await live('各页面没有报错', () => {
@@ -2754,14 +2754,14 @@ async function windowRun(step: RunStep, failed: () => boolean, options: Options)
         await live('边界：键盘面板只能开关发送目标', () => outputToggleOnly(app, both), d => d);
         await live('边界：键盘面板只能往自己组件的总线频道发，只收到登记了的自己组件的频道', () => busBoundary(app, both), d => d);
         await live('边界：键盘面板只能用组件声明了的远程服务，主窗口用不了', () => relayBoundary(both), d => d);
-        await live('边界：键盘面板直接调远程服务 output、dictation(语音输入)、translation(翻译)，提供方都不照做', () => directCalls(app, both), d => d);
-        await live('边界：时钟面板够不着它没声明的远程服务 keyboard', () => clockNoRemotes(both), d => d);
+        await live('边界：键盘面板直接调远程服务 output、dictation(语音输入)、translation(翻译)，提供方均不执行', () => directCalls(app, both), d => d);
+        await live('边界：时钟面板无法访问未声明的远程服务 keyboard', () => clockNoRemotes(both), d => d);
         await live('边界：没有声明 panels 的面板调不了它，声明了的才行', () => panelsDeclaredOnly(app, both), d => d);
         await live('边界：键盘面板开不了麦克风', () => deniedMicrophone(kb), d => d);
         await live('边界：面板页面联不了网，嵌不了自己组件包里的网页', () => noNetwork(both), d => d);
         await live('边界：主窗口跳不到外站', () => blockedNavigation(app, win), d => d);
       }
-      await live('关掉语音输入和识别服务，媒体页面关掉，键盘状态里语音输入没接上', () => voiceOff(app, both), d => d);
+      await live('停用语音输入和识别服务，媒体页面关闭，键盘状态中的语音输入不可用', () => voiceOff(app, both), d => d);
     }
   } finally {
     await finishRun(step, '结束程序，删掉临时文件夹', app, () => pages?.all ?? [], () => pages !== undefined, failed);
@@ -2780,7 +2780,7 @@ function panelTexture(dir: string): { width: number; height: number } {
 
 // 离屏方式的一次启动：SteamVR 组件跑模拟脚本(不连 SteamVR)，是生效的显示方；键盘面板、时钟面板和手腕时钟离屏渲染，每一帧经句柄复制交给它
 async function framesRun(step: RunStep, failed: () => boolean, options: Options): Promise<void> {
-  const app = await step('离屏方式：带模拟脚本启动程序，SteamVR 组件当显示方，时钟和手腕时钟两个示例开着', () => start(framesMode, options.exe), a => `${options.exe ? `程序 ${options.exe}，` : ''}数据文件夹 ${a.dir}`);
+  const app = await step('离屏方式：带模拟脚本启动程序，SteamVR 组件作为显示方，时钟和手腕时钟两个示例开着', () => start(framesMode, options.exe), a => `${options.exe ? `程序 ${options.exe}，` : ''}数据文件夹 ${a.dir}`);
   if (!app) return;
   const live: RunStep = (name, run, describe) => step(name, () => {
     if (app.gone !== null) throw new Error(app.gone);
@@ -2790,7 +2790,7 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
   let attached = false;
   const forget = stopOnInterrupt(app);
   try {
-    const pages = await live('离屏方式：接上主窗口和离屏的键盘面板、时钟面板、手腕时钟面板', async () => {
+    const pages = await live('离屏方式：连接主窗口和离屏的键盘面板、时钟面板、手腕时钟面板', async () => {
       const port = await until(app, '程序报出调试端口', PORT_MS, () => app.port);
       const wanted = [WINDOW_URL, KEYBOARD_URL, CLOCK_URL, WRIST_URL];
       const targets = await until(app, '主窗口和三块面板的页面', PAGES_MS, () => listTargets(port), list => wanted.every(url => list.some(t => t.url === url)));
@@ -2799,7 +2799,7 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         if (target) all.push(await Page.attach(target));
       }
       const [win, kb, clock, wrist] = all;
-      if (!win || !kb || !clock || !wrist) throw new Error('页面没接上');
+      if (!win || !kb || !clock || !wrist) throw new Error('页面未连接');
       for (const page of [kb, clock, wrist]) {
         await page.run(watchMouse);
         const shown = await page.run(previewed);
@@ -2828,7 +2828,7 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
           const image = simPanel(record, want.id)?.['image'];
           const picture = pngAlpha(fs.readFileSync(typeof image === 'string' ? image : ''));
           if (Math.abs(picture.width - want.width) > FRAME_SLACK || Math.abs(picture.height - want.height) > FRAME_SLACK) throw new Error(`${want.id} 读回的画面是 ${picture.width}×${picture.height}`);
-          // 键盘面板铺满整页：读回的画面里大半像素不是透明的；时钟面板、手腕时钟画着东西就行
+          // 键盘面板铺满整页：读回的画面里大半像素不是透明的；时钟面板、手腕时钟有绘制内容即可
           const enough = want.id === KEYBOARD_PANEL ? picture.width * picture.height / 2 : 0;
           if (picture.opaque <= enough) throw new Error(`${want.id} 读回的画面 ${picture.width}×${picture.height} 里只有 ${picture.opaque} 个像素不透明`);
           const seen = await until(app, `${want.page.name}收到按下和松开`, STEP_MS, () => want.page.run(mouseSeen), list => clickedCenter(list, want.width, want.height));

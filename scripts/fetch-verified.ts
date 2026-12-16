@@ -4,20 +4,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const TIMEOUT_MS = 60_000;   // 一个小文件从请求到下完最多这么久(毫秒)
+const TIMEOUT_MS = 60_000;   // 单个小文件从请求到下载完成的最长时间(毫秒)
 
 // 内容的 sha256(十六进制)
 export function sha256(data: string | Uint8Array): string {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
-// 下载到的内容和记下的 sha256 对不上时抛出异常
+// 下载内容与记录的 sha256 不一致时抛出异常
 export function verify(url: string, data: Uint8Array, want: string): void {
   const got = sha256(data);
-  if (got !== want) throw new Error(`sha256 对不上：${url}\n  记下的 ${want}\n  下载到 ${got}`);
+  if (got !== want) throw new Error(`sha256 不一致：${url}\n  预期 ${want}\n  实际 ${got}`);
 }
 
-// url 的内容；取不到(状态不是 2xx、连不上、超时)时抛出异常，带上地址和原因
+// url 的内容；获取失败(状态非 2xx、无法连接、超时)时抛出异常，附带地址和原因
 async function fetchBytes(url: string, get: typeof fetch): Promise<Buffer> {
   try {
     const res = await get(url, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'follow' });
@@ -28,7 +28,7 @@ async function fetchBytes(url: string, get: typeof fetch): Promise<Buffer> {
   }
 }
 
-// 把 url 的内容放到 file，want 是它的 sha256：文件已经在、对得上时不下载，下载到的对不上时抛出异常、不写文件。返回下载了没有
+// 把 url 的内容放到 file，want 是它的 sha256：文件已存在且校验一致时不下载，下载内容校验不一致时抛出异常、不写文件。返回是否进行了下载
 export async function fetchVerified(url: string, file: string, want: string, get: typeof fetch = fetch): Promise<boolean> {
   if (fs.existsSync(file) && sha256(fs.readFileSync(file)) === want) return false;
   const data = await fetchBytes(url, get);

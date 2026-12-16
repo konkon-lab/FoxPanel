@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const kits = 'C:/Program Files (x86)/Windows Kits/10/Include';
-// 不指定时用装着的最新版本
+// 未指定时使用已安装的最新版本
 const sdk = process.argv[2] ?? path.join(kits, fs.readdirSync(kits).filter(d => /^10\./.test(d)).sort().at(-1) ?? '');
 // 接口名和声明它的头文件
 const INTERFACES: [string, string][] = [

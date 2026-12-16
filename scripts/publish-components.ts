@@ -1,6 +1,6 @@
 // 把预装组件发到 npm：dist/components/ 下每个预装组件、dist/packs/ 下每个预装的组合包各是一个 npm 包的内容，仓库里还没有这个版本的打成 .tgz 后 npm publish。
-// 安装包里带的每个版本都要先发布：程序在组件项目里按精确版本写着它们，yarn 从仓库取不到时市场装不了、换不了版本。
-// 仓库里已经有这个版本的，拿它的文件和构建产物比：不一样就是内容变了而版本号没升，报错(同一个版本号发不了第二次)。
+// 安装包中包含的每个版本均须预先发布：程序在组件项目中按精确版本引用它们，yarn 无法从仓库获取时，市场无法安装或切换版本。
+// 仓库里已经有这个版本的，将其文件与构建产物比对：不一致即表示内容已变更而版本号未提升，报错(同一版本号无法重复发布)。
 // 发布之后让镜像仓库(程序默认用的组件来源)同步这些包，镜像里才取得到新版本。
 // 用法：node scripts/publish-components.ts            发布还没发布的版本并让镜像同步(要先 npm run build，npm 要已登录或在发版流程里)
 //       node scripts/publish-components.ts --dry-run  只列出哪些要发布、哪些内容变了没升版本号
@@ -23,7 +23,7 @@ const DIR = path.join(root, 'dist', 'components');        // 构建好的预装�
 const PACKS = path.join(root, 'dist', 'packs');           // 构建好的预装组合包
 const OUT = path.join(root, 'release', 'components');     // 打出的 .tgz
 const REGISTRY = 'https://registry.npmjs.org';
-const MIRROR_SYNC = 'https://registry-direct.npmmirror.com';   // 镜像仓库收同步请求的地址
+const MIRROR_SYNC = 'https://registry-direct.npmmirror.com';   // 镜像仓库接收同步请求的地址
 const FETCH_TIMEOUT_MS = 20_000;                           // 一次网络请求最多等这么久(毫秒)
 const FLAGS = ['--dry-run', '--check', '--sync'];
 const PACKAGE_JSON = 'package.json';
@@ -40,14 +40,14 @@ export interface Bundled {
 // 仓库里一个包已有的版本：版本 → 包文件(.tgz)的地址
 export type Published = Record<string, string>;
 
-// 查仓库用的两件事，测试里换成假的
+// 查询仓库所需的两项操作，测试中以模拟实现替代
 export interface Registry {
   versions(name: string): Promise<Published>;    // 一个包已有的版本；没有这个包时为空
   unpack(url: string): Promise<string>;          // 下载一个包文件并解开，返回包内容所在的文件夹
 }
 
 // 构建产物里预装的包(按预装列表的顺序，组合包排在它第一个组件的位置)：dir 下每个预装组件一个文件夹，packs 下每个组合包一个文件夹；
-// 哪个读不出包名和版本就抛出异常
+// 任一项无法读取包名和版本时抛出异常
 export function bundled(dir: string, packs?: string): Bundled[] {
   const packed = new Map<string, Bundled>();
   for (const at of packDirs(packs)) {
@@ -118,7 +118,7 @@ function npmRegistry(tmp: string): Registry {
     async versions(name) {
       const res = await fetch(`${REGISTRY}/${name.replace('/', '%2f')}`, { headers: { accept: 'application/vnd.npm.install-v1+json' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       if (res.status === 404) return {};
-      if (!res.ok) throw new Error(`读不了 ${name}：http ${res.status}`);
+      if (!res.ok) throw new Error(`无法读取 ${name}：http ${res.status}`);
       const raw: unknown = await res.json();
       const versions = isObject(raw) ? raw['versions'] : undefined;
       const out: Published = {};
@@ -130,7 +130,7 @@ function npmRegistry(tmp: string): Registry {
     },
     async unpack(url) {
       const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      if (!res.ok) throw new Error(`下载不了 ${url}：http ${res.status}`);
+      if (!res.ok) throw new Error(`无法下载 ${url}：http ${res.status}`);
       const dir = path.join(tmp, String(++n));
       fs.mkdirSync(dir);
       const file = path.join(dir, 'package.tgz');
@@ -141,7 +141,7 @@ function npmRegistry(tmp: string): Registry {
   };
 }
 
-// 让镜像同步并报出没请求成功的；镜像同步不了不算发布失败
+// 让镜像同步并报出没请求成功的；镜像同步失败不视为发布失败
 async function sync(list: readonly Bundled[]): Promise<void> {
   const failed = await syncMirror(list.map(b => b.name));
   console.log(`镜像仓库同步：请求了 ${list.length - failed.length} 个包${failed.length ? `，${failed.length} 个没请求成功：${failed.join(' ')}` : ''}`);
@@ -153,7 +153,7 @@ function publish(list: readonly Bundled[]): Bundled[] {
   const done: Bundled[] = [];
   for (const b of list) {
     const file = pack(b.dir, true, OUT);
-    // npm 在 Windows 上是 npm.cmd，要经 shell 才能跑；经 shell 时整条命令写成一个字符串
+    // npm 在 Windows 上是 npm.cmd，须经 shell 才能执行；经 shell 时整条命令写成一个字符串
     const r = spawnSync(`npm publish ${JSON.stringify(file)} --access public`, { stdio: 'inherit', shell: true });
     if (r.status === 0) done.push(b);
     else console.error(`${b.name}@${b.version} 发布失败`);

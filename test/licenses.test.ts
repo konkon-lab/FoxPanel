@@ -77,8 +77,8 @@ test('拼成文本：按包名排，每个包带名字和版本、许可证名�
   assert.ok(text.includes('ZETA LICENSE TEXT\nline 2\n'));
   assert.ok(!text.includes('\r'));
   assert.ok(text.includes('BETA ONE\n\nBETA TWO'));
-  assert.ok(text.includes('alpha 1.0.0\n许可证：没有写\n'));
-  assert.ok(!text.includes('alpha 1.0.0\n许可证：没有写\n作者'));
+  assert.ok(text.includes('alpha 1.0.0\n许可证：未注明\n'));
+  assert.ok(!text.includes('alpha 1.0.0\n许可证：未注明\n作者'));
   assert.match(text.slice(at('alpha 1.0.0'), at('zeta 2.0.0')), /没有许可证文件/);
   assert.ok(text.endsWith('line 2\n'));
 });

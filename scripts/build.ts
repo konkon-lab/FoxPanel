@@ -3,10 +3,10 @@
 // 面板宿主页、媒体页面和画布宿主页(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
 // 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/media.ts 打成 media.js、src/panel.ts 打成 panel.js、src/canvas.ts 打成 canvas.js、
 // src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
-// src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制，package.json 换成 npm 包用的那一份(scripts/pack-component.ts 的 packageOf)；
-// 预装的组合包 components/<包文件夹>(根目录有 pack.json) → dist/packs/<包文件夹>/：pack.json 列的每个子文件夹按上面的打法打到同名的子文件夹，
-// 根目录的文件原样复制，别的文件夹(各组件共用的源码，已经打进各入口)不带，package.json 是组合包的那一份(packPackageOf)；
-// 开发用的组件 dev/<名字> → dist/dev/<名字>/，打法和预装组件一样(不进预装列表，安装包不带)；
+// src/main.ts 打成 main.js、src/worker.ts 打成 worker.js(esbuild，Node ESM)，其余文件原样复制，package.json 替换为 npm 包所用的版本(scripts/pack-component.ts 的 packageOf)；
+// 预装的组合包 components/<包文件夹>(根目录有 pack.json) → dist/packs/<包文件夹>/：pack.json 所列的每个子文件夹按上述方式构建至同名子文件夹，
+// 根目录的文件原样复制，其他文件夹(各组件共用的源码，已打包进各入口)不包含在产物中，package.json 为组合包所用的版本(packPackageOf)；
+// 开发用的组件 dev/<名字> → dist/dev/<名字>/，构建方式与预装组件相同(不列入预装列表，不包含在安装包中)；
 // 程序图标由 resources/icon.png 缩到 dist/icons(scripts/icons.ts，icon-gen)；
 // 打进产物的 npm 包的许可证全文收成 dist/THIRD_PARTY_LICENSES.txt(scripts/licenses.ts)。
 // 各部分写的目录互不相交，同时进行；import map 和许可证等全部打完后写。
@@ -41,7 +41,7 @@ const COPIED_PACKAGES = ['node_modules/vue'];        // 文件原样复制进 di
 // 程序版本：预装组件的包要的宿主版本按它写
 const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
 
-// 进安装包的各个 esbuild 产物的 metafile：收许可证时按它找出打进去的 npm 包
+// 进安装包的各个 esbuild 产物的 metafile：收集许可证时据此找出打包进产物的 npm 包
 const metas: BundleMeta[] = [];
 
 // esbuild 打包一份代码，返回它的 metafile；进安装包的(shipped)记下 metafile
@@ -98,7 +98,7 @@ async function buildPageCode(entry: string, dest: string, name: string, shared: 
   });
 }
 
-// 组件的工作线程。宿主那份模块的地址只在组件进程的主线程里解析得到，工作线程里按名字 import 它们找不到：
+// 组件的工作线程。宿主提供的模块地址仅能在组件进程的主线程中解析，工作线程中按名称 import 无法找到：
 // 这些模块不打进去，产物里留着按名字的 import、require(含它们的子路径)时报错(工作线程按主线程传来的地址加载，类型用 import type)
 async function buildWorker(entry: string, outfile: string, shipped: boolean): Promise<void> {
   const meta = await bundleCode({ ...componentCode, entryPoints: [entry], outfile, external: HOST_SHARED }, shipped);
@@ -107,21 +107,21 @@ async function buildWorker(entry: string, outfile: string, shipped: boolean): Pr
   if (bare.length) throw new Error(`${entry}：工作线程里不能按名字 import ${bare.join('、')}，要按主线程传来的地址加载`);
 }
 
-// 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)；shipped = 进安装包的(打进去的 npm 包要收许可证)
+// 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)；shipped = 包含在安装包中(打包进产物的 npm 包需收集许可证)
 async function buildComponent(dir: string, dest: string, shipped: boolean): Promise<void> {
   const bundle = shipped ? bundleCode : build;
   const entry = (name: string): string => path.join(dir, 'src', `${name}.ts`);
   const has = (name: string): boolean => fs.existsSync(entry(name));
-  // 打进 main.js 的 CommonJS 依赖要用 require：ESM 里补一个
+  // 打包进 main.js 的 CommonJS 依赖需要 require：在 ESM 中定义 require
   const banner = { js: "import { createRequire as __foxRequire } from 'node:module'; const require = __foxRequire(import.meta.url);" };
   await Promise.all([
-    // 面板页面里的那份代码
+    // 面板页面中的代码
     has('page') && buildPageCode(entry('page'), dest, 'page', PANEL_SHARED),
-    // 媒体页面里的那份代码
+    // 媒体页面中的代码
     has('media') && buildPageCode(entry('media'), dest, 'media', PANEL_SHARED),
     // 面板的根组件
     has('panel') && buildPageCode(entry('panel'), dest, 'panel', PANEL_SHARED),
-    // 画布页面里的那份代码(主进程代码用 ctx.canvas.open('canvas.js', …) 开)
+    // 画布页面中的代码(主进程代码用 ctx.canvas.open('canvas.js', …) 打开)
     has('canvas') && buildPageCode(entry('canvas'), dest, 'canvas', PANEL_SHARED),
     has('window') && buildPageCode(entry('window'), dest, 'window', WINDOW_SHARED),
     has('main') && bundle({ ...componentCode, entryPoints: [entry('main')], outfile: path.join(dest, 'main.js'), external: HOST_SHARED, banner }),
@@ -147,7 +147,7 @@ async function buildPack(dir: string, dest: string): Promise<void> {
   fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 }
 
-// 预装组件的构建产物里放 npm 包的 package.json：包名取组件文件夹里那一份写的，其余按清单生成
+// 预装组件的构建产物里放 npm 包的 package.json：包名取自组件文件夹中 package.json 的名称，其余按清单生成
 function writePackage(dir: string, dest: string): void {
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dest, 'component.json'), 'utf8')));
   if (!r.ok) throw new Error(`${dir}：${r.errors.join('；')}`);
@@ -223,7 +223,7 @@ function writeLicenses(): void {
   fs.writeFileSync(path.join(dist, LICENSES_FILE), licensesText(dirs.map(dir => readPackage(path.join(root, dir)))));
 }
 
-// 把页面的 import map 写成 libs 这张表(HTML 里 importmap 脚本的内容整个换掉，缩进照 HTML 的层级)；
+// 把页面的 import map 写成 libs 这张表(整体替换 HTML 中 importmap 脚本的内容，缩进与 HTML 层级一致)；
 // import map 是内联脚本，它的 sha256 要加进 CSP 的 script-src
 function writeImportMap(html: string, libs: Readonly<Record<string, string>>): void {
   const toLib = path.relative(path.dirname(html), lib).split(path.sep).join('/');
@@ -241,7 +241,7 @@ function writeImportMap(html: string, libs: Readonly<Record<string, string>>): v
 await Promise.all([
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/main/main.ts')], outfile: path.join(dist, 'main.js'), format: 'esm', packages: 'external' }),
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/component-host/main.ts')], outfile: path.join(dist, 'component-host.js'), format: 'esm', packages: 'external' }),
-  // 在 utilityProcess 里跑 yarn.cjs 的入口(CJS，要 require yarn.cjs)
+  // 在 utilityProcess 中运行 yarn.cjs 的入口(CJS，要 require yarn.cjs)
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/yarn-host/main.ts')], outfile: path.join(dist, 'yarn-host.cjs'), format: 'cjs' }),
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/preload/preload.ts')], outfile: path.join(dist, 'preload.cjs'), format: 'cjs', external: ['electron'] }),
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/preload/page.ts')], outfile: path.join(dist, 'preload-page.cjs'), format: 'cjs', external: ['electron'] }),

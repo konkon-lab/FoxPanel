@@ -1,6 +1,6 @@
 // 冒烟脚本(scripts/smoke.ts)里不用启动程序的部分：命令行参数、调试协议的请求和事件、
 // 页面返回值和报错的收窄、页面列表、运行日志的分拣、步骤的打印和退出码、离屏方式的模拟脚本和它的记录、读回的画面、检查用的面板组件、
-// 窗口方式里显示方的设置和收起按钮、总开关那几步等的结果。
+// 窗口方式中显示方的设置，以及收起按钮、总开关等步骤的预期结果。
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,7 +41,7 @@ test('命令行：--exe 给打包后的程序(取成绝对路径)；后面没有
   assert.throws(() => parseArgs(['FoxPanel.exe']), /FoxPanel\.exe/);
 });
 
-test('启动参数：仓库里的 Electron 带上仓库根，打包后的程序不带；都用给的数据文件夹、系统分配的调试端口', () => {
+test('启动参数：仓库中的 Electron 附带仓库根目录，打包后的程序不附带；均使用指定的数据文件夹和系统分配的调试端口', () => {
   const root = path.resolve(import.meta.dirname, '..');
   const dev = launchArgs(false, 'D:\\tmp\\data');
   const packed = launchArgs(true, 'D:\\tmp\\data');
@@ -50,7 +50,7 @@ test('启动参数：仓库里的 Electron 带上仓库根，打包后的程序�
   assert.ok(!packed.includes(root));
 });
 
-test('请求带递增的 id、方法名和参数，答复按 id 对上(不按到达顺序)', async () => {
+test('请求带递增的 id、方法名和参数，答复按 id 匹配(不依赖到达顺序)', async () => {
   const { cdp, sent } = wire();
   const a = cdp.call('Runtime.enable');
   const b = cdp.call('Runtime.evaluate', { expression: '1 + 1' });
@@ -71,7 +71,7 @@ test('对方报错时请求失败，错误里有方法名和原因', async () =>
   await assert.rejects(p, /Input\.dispatchMouseEvent：Invalid parameters/);
 });
 
-test('事件只分给监听这个方法的函数；不是 JSON、不是对象、对不上 id 的消息丢掉', async () => {
+test('事件仅分发给监听该方法的函数；非 JSON、非对象、id 不匹配的消息予以丢弃', async () => {
   const { cdp } = wire();
   const seen: unknown[] = [];
   cdp.on('Runtime.exceptionThrown', params => seen.push(params));
@@ -87,7 +87,7 @@ test('事件只分给监听这个方法的函数；不是 JSON、不是对象、
   assert.equal(await p, 'mine');
 });
 
-test('连接断了：没等到答复的请求失败，之后的请求不发出去直接失败', async () => {
+test('连接断开：未收到答复的请求失败，之后的请求不发送并立即失败', async () => {
   const { cdp, sent } = wire();
   const p = cdp.call('Runtime.evaluate');
   cdp.closed('连接已断开');
@@ -101,7 +101,7 @@ test('发不出去的请求失败', async () => {
   await assert.rejects(cdp.call('Runtime.enable'), /Runtime\.enable：socket closed/);
 });
 
-test('到时间没有答复的请求失败，迟到的答复丢掉', async t => {
+test('超时未答复的请求失败，超时后到达的答复予以丢弃', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { cdp } = wire(2000);
   const p = cdp.call('Runtime.evaluate');
@@ -111,7 +111,7 @@ test('到时间没有答复的请求失败，迟到的答复丢掉', async t => 
   cdp.receive(JSON.stringify({ id: 1, result: {} }));
 });
 
-test('页面返回值：按值取出，没有值是 undefined；页面里抛了异常时抛出，答复格式不对也抛出', () => {
+test('页面返回值：按值取出，无值时为 undefined；页面抛出异常时抛出，答复格式错误时同样抛出', () => {
   assert.deepEqual(evalValue({ result: { type: 'object', value: { a: [1, '二'] } } }), { a: [1, '二'] });
   assert.equal(evalValue({ result: { type: 'undefined' } }), undefined);
   assert.throws(
@@ -121,14 +121,14 @@ test('页面返回值：按值取出，没有值是 undefined；页面里抛了�
   assert.throws(() => evalValue(null), /格式不对/);
 });
 
-test('异常转文字：说明加异常的第一行；抛的不是 Error 时用它的值；什么都没有时给固定文字', () => {
+test('异常转文字：说明加异常的第一行；抛出的不是 Error 时使用其值；均缺失时返回固定文字', () => {
   assert.equal(exceptionText({ text: 'Uncaught (in promise)', exception: { description: 'Error: boom\n    at f (fox://host/a.js:1:2)' } }), 'Uncaught (in promise) Error: boom');
   assert.equal(exceptionText({ text: 'Uncaught', exception: { type: 'number', value: 42 } }), 'Uncaught 42');
   assert.equal(exceptionText({ text: 'Uncaught', exception: { type: 'string', value: '坏了' } }), 'Uncaught 坏了');
   assert.equal(exceptionText({}), '页面抛出了异常');
 });
 
-test('控制台：只收 error 和 assert，各参数取值或描述的第一行', () => {
+test('控制台：仅接收 error 和 assert，各参数取值或描述的第一行', () => {
   const args = [{ type: 'string', value: 'bus yanuo.ime/x' }, { type: 'object', subtype: 'error', description: 'Error: 坏了\n    at g' }, { type: 'number', value: 3 }];
   assert.equal(consoleError({ type: 'error', args }), 'bus yanuo.ime/x Error: 坏了 3');
   assert.equal(consoleError({ type: 'assert', args: [{ type: 'string', value: 'no' }] }), 'no');
@@ -138,7 +138,7 @@ test('控制台：只收 error 和 assert，各参数取值或描述的第一行
   assert.equal(consoleError('error'), null);
 });
 
-test('页面列表：只留 fox:// 的页面，别的类型、别的地址、缺字段的不要', () => {
+test('页面列表：仅保留 fox:// 的页面，其他类型、其他地址、缺少字段的予以排除', () => {
   const list = [
     { type: 'page', url: 'fox://host/window/index.html', webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/page/A' },
     { type: 'page', url: 'fox://yanuo.shell-classic.panel/panel.html', webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/page/B' },
@@ -154,7 +154,7 @@ test('页面列表：只留 fox:// 的页面，别的类型、别的地址、缺
   assert.deepEqual(pageTargets({ error: 'x' }), []);
 });
 
-test('页面列表：页面的个数不管地址(开到外站的新窗口也算)，不是页面的不算；面板页面按地址里的 .panel 主机名认', () => {
+test('页面列表：页面计数不区分地址(打开外部站点的新窗口也计入)，非页面不计入；面板页面按地址中的 .panel 主机名识别', () => {
   const page = (url: string): Record<string, string> => ({ type: 'page', url, webSocketDebuggerUrl: `ws://127.0.0.1:1/devtools/page/${url}` });
   const list = [
     page('fox://host/window/index.html'), page('fox://yanuo.shell-classic.panel/panel.html'), page('fox://yanuo.panel-clock.panel/panel.html'),
@@ -187,7 +187,7 @@ test('步骤的打印：通过或失败、名字、说明，附注缩进排在�
   assert.deepEqual(stepLines({ name: '打字', ok: false, detail: '找不到 n 键', notes: [] }), ['失败  打字：找不到 n 键']);
 });
 
-test('退出码：全部通过为 0，有失败或一步都没跑为 1', () => {
+test('退出码：全部通过为 0，存在失败或未执行任何步骤为 1', () => {
   const ok = { name: 'a', ok: true, detail: '', notes: [] };
   const bad = { name: 'b', ok: false, detail: 'x', notes: [] };
   assert.deepEqual(summary([ok, ok]), { line: '2 步全部通过', code: 0 });
@@ -195,7 +195,7 @@ test('退出码：全部通过为 0，有失败或一步都没跑为 1', () => {
   assert.equal(summary([]).code, 1);
 });
 
-test('离屏方式的模拟脚本：SteamVR 组件认得的格式；给头和左手的指尖、总开关显示面板、右手点键盘正中、左手点时钟正中再抓住它往右挪、往时钟发一次往下的滚轮、抬左手、左手扣扳机、右手点手腕时钟正中、放下左手，按时间先后，结果写进给的文件夹', () => {
+test('离屏方式的模拟脚本：符合 SteamVR 组件识别的格式；依次设置头部和左手指尖、以总开关显示面板、右手点击键盘中心、左手点击时钟中心后抓取并向右移动、向时钟发送一次向下的滚轮、抬起左手、左手扣扳机、右手点击手腕时钟中心、放下左手，按时间顺序排列，结果写入指定文件夹', () => {
   const out = path.resolve('sim-out');
   const script = parseScript(simScript(out), path.resolve('elsewhere'));
   assert.equal(script.out, out);
@@ -219,18 +219,18 @@ test('离屏方式的模拟脚本：SteamVR 组件认得的格式；给头和左
     'left pose',
   ]);
   assert.ok(script.end > (script.steps.at(-1)?.at ?? 0));
-  // 头和左手的指尖在第一帧就给(组件在手柄第一次出现时取指尖)
+  // 头部和左手指尖在第一帧提供(组件在手柄首次出现时读取指尖)
   assert.deepEqual(script.steps.slice(0, 2).map(s => s.at), [0, 0]);
   const at = (text: string): number => script.steps.find(s => line(s) === text)?.at ?? NaN;
-  // 显示面板之后留出页面加载和接上页面的时间
+  // 显示面板后预留页面加载和连接页面的时间
   assert.ok(at('right aim yanuo.shell-classic 0.5,0.5') - at('right toggle true') >= 5000);
-  // 握把按住半秒以上才挪手(过了抓取延迟)，挪完留一秒以上再松开
+  // 握把按住半秒以上才移动手柄(超过抓取延迟)，移动完成后保持一秒以上再松开
   assert.ok(at('left move 0.3,0,0') - at('left grab true') >= 500);
   assert.ok(at('left grab false') - at('left move 0.3,0,0') >= 1000);
-  // 滚轮在松手之后、跑完之前，留出页面滚动的时间
+  // 滚轮位于松手之后、脚本结束之前，预留页面滚动的时间
   assert.ok(at('wheel yanuo.panel-clock 0.5,0.5 0,120') > at('left grab false'));
   assert.ok(script.end - at('wheel yanuo.panel-clock 0.5,0.5 0,120') >= 500);
-  // 抬手在滚轮之后；左手的扳机在右手指上来之前按完；右手点完、移开之后才放下左手；放下之后留一秒以上才跑完
+  // 抬手在滚轮之后；左手扳机在右手指向之前完成按压；右手点击并移开后才放下左手；放下后保持一秒以上脚本才结束
   const poses = script.steps.filter(s => s.kind === 'hand' && s.hand === 'left').map(s => s.at);
   const [raised = NaN, lowered = NaN] = poses;
   assert.equal(poses.length, 2);
@@ -243,7 +243,7 @@ test('离屏方式的模拟脚本：SteamVR 组件认得的格式；给头和左
   assert.ok(lowered - at('right pose none') >= 500 && script.end - lowered >= 1000);
 });
 
-test('模拟脚本里手腕时钟的几个姿态：左手抬起时面板正对着眼睛(显示)，放下时背对着(不显示)；左手的射线一直从正面打在自己手上那块面板的正中；左手去指时钟、抓着它挪的那一段面板都不朝向眼睛', () => {
+test('模拟脚本中手腕时钟的姿态：左手抬起时面板正对眼睛(显示)，放下时背对(不显示)；左手射线始终从正面命中自身手上面板的中心；左手指向时钟及抓取移动期间面板均不朝向眼睛', () => {
   const script = parseScript(simScript(path.resolve('sim-out')), path.resolve('elsewhere'));
   const head = script.steps.find(s => s.kind === 'head')?.pose ?? assert.fail('脚本里没有头的姿态');
   assert.deepEqual(head, [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0]);
@@ -260,7 +260,7 @@ test('模拟脚本里手腕时钟的几个姿态：左手抬起时面板正对�
   for (const device of [raised, lowered]) {
     const h = hit(device);
     assert.deepEqual([h?.inside, h?.front], [true, true]);
-    // 正中在四个像素的交界上：落在哪一个都算
+    // 中心位于四个像素的交界处：命中其中任一像素均可
     assert.ok(Math.abs((h?.x ?? NaN) - 119.5) < 1 && Math.abs((h?.y ?? NaN) - 59.5) < 1, `${h?.x},${h?.y}`);
     assert.ok(Math.abs((h?.distance ?? NaN) - 0.3) < 1e-9);
   }
@@ -273,7 +273,7 @@ test('模拟脚本里手腕时钟的几个姿态：左手抬起时面板正对�
   axis(up, 2).forEach((v, i) => assert.ok(Math.abs(v - (toEye[i] ?? NaN) / reach) < 1e-9));
   assert.deepEqual([glanceShown(head, up, false), glanceShown(head, anchorPose(lowered, relative), true)], [true, false]);
   assert.ok(axis(anchorPose(lowered, relative), 2)[1] < -0.999);
-  // 抬着的左手的射线穿过自己手上的面板以后，打不到键盘和挪到右边的时钟(各按 2 米见方算，留足余量)：左手扣扳机时没有别的面板收到按下
+  // 抬起的左手射线穿过自身手上的面板后，不会命中键盘和移至右侧的时钟(各按 2 米见方计算，预留充足余量)：左手扣扳机时其他面板不会收到按下
   const clockAt = arrange(head, 'front', []);
   const clockMoved: Mat34 = [...clockAt];
   clockMoved[3] += 0.3;
@@ -282,7 +282,7 @@ test('模拟脚本里手腕时钟的几个姿态：左手抬起时面板正对�
     const beyond = rayQuad(leftRay.source, leftRay.dir, panel, 2, 100, 100);
     assert.ok(!beyond || !beyond.inside, JSON.stringify(beyond));
   }
-  // 左手指着时钟正中(时钟在面前、正面朝向眼睛，宽 0.3 米、480×200)：手柄摆成让指尖在落点正前方。这时和抓着它往右挪 0.3 米之后，
+  // 左手指向时钟中心(时钟位于前方、正面朝向眼睛，宽 0.3 米、480×200)：手柄姿态使指尖位于落点正前方。此时及抓取并向右移动 0.3 米之后，
   // 手腕时钟的正面离眼睛的方向都在 40° 以上，不会显示出来
   const clock = clockAt;
   const inverse = (m: Mat34): Mat34 => {
@@ -301,7 +301,7 @@ test('模拟脚本里手腕时钟的几个姿态：左手抬起时面板正对�
   }
 });
 
-test('检查用的面板组件：三块都是合格的面板清单，只有一块在清单里写了 panels；组件顺序里检查用的那块在时钟前面，凑数的在时钟后面', () => {
+test('检查用的面板组件：三块均为合格的面板清单，仅一块在清单中声明了 panels；组件顺序中检查面板位于时钟之前，填充面板位于时钟之后', () => {
   const seeds = seedPanels();
   const manifests = seeds.map(seed => {
     const r = parseManifest(seed.manifest);
@@ -316,17 +316,17 @@ test('检查用的面板组件：三块都是合格的面板清单，只有一�
   assert.deepEqual(seeds.map(seed => seed.id), manifests.map(m => m.id));
   // 页面是一个默认导出插件的模块，名字是组件 id
   for (const seed of seeds) assert.match(seed.page, new RegExp(`^export default \\{\\n  name: '${seed.id}',`));
-  // 没排进设置里的顺序的组件按 id 排：同时显示的上限是 4 时，键盘之后是检查用的那块、时钟、第一块凑数的，第二块凑数的排在上限之后
+  // 未列入设置顺序的组件按 id 排序：同时显示上限为 4 时，键盘之后依次为检查面板、时钟、第一块填充面板，第二块填充面板排在上限之后
   const clock = parseManifest({ id: 'yanuo.panel-clock', name: 'Clock', version: '1.0.0', author: 'a', license: 'MIT', panel: { page: 'panel.js', width: 480, height: 200 } });
   if (!clock.ok) assert.fail(clock.errors.join('；'));
   const sorted = sortByOrder([clock.manifest, ...manifests].reverse().map(manifest => ({ manifest })), []);
   assert.deepEqual(sorted.map(c => c.manifest.id), ['smoke.probe', 'yanuo.panel-clock', 'zsmoke.fill-a', 'zsmoke.fill-b']);
 });
 
-test('窗口方式里收起按钮和总开关那几步等的结果：显示方的上限是 4、1 号快捷位是键盘；时钟用收起按钮收起、键盘关掉后总开关把两块都带回来，关着的第五块跟着算打开、排在上限之后不显示；再调五块整组收起、恢复后显示前四块', () => {
+test('窗口方式中收起按钮和总开关各步骤的预期结果：显示方上限为 4、1 号快捷位为键盘；时钟经收起按钮收起、键盘关闭后，总开关恢复两者，原先关闭的第五块随之打开但排在上限之后不显示；再执行五块整组收起，恢复后显示前四块', () => {
   const settings = readSettings(displayConfig());
   assert.deepEqual([settings.limit, settings.quick], [4, ['yanuo.shell-classic', null]]);
-  // 面板目录的顺序：键盘、检查用的那块、时钟、两块凑数的
+  // 面板目录的顺序：键盘、检查面板、时钟、两块填充面板
   const ids = ['yanuo.shell-classic', 'smoke.probe', 'yanuo.panel-clock', 'zsmoke.fill-a', 'zsmoke.fill-b'];
   const list = ids.map((id): PanelInfo => ({
     id, name: id, width: 320, height: 240, scale: 1, fps: 30, meters: 0.5, minMeters: 0.1, maxMeters: 2, anchor: 'world', spawn: 'front', glance: false, keep: false,
@@ -339,12 +339,12 @@ test('窗口方式里收起按钮和总开关那几步等的结果：显示方�
   };
   const four = ids.slice(0, 4);
   const hidden = ['yanuo.shell-classic', 'smoke.probe', 'zsmoke.fill-a'];
-  // 冒烟脚本走到收起按钮时第五块关着
+  // 冒烟脚本执行到收起按钮步骤时第五块处于关闭状态
   assert.deepEqual(after({ kind: 'open', id: 'zsmoke.fill-b', on: false }), [four, false, [true, true, true, true, false]]);
-  // 时钟用收起按钮收起(页面的 hide 就是 open 假)，到面前把它打开
+  // 时钟经收起按钮收起(页面的 hide 即 open 为 false)，调至面前时重新打开
   assert.deepEqual(after({ kind: 'open', id: 'yanuo.panel-clock', on: false }), [hidden, false, [true, true, false, true, false]]);
   assert.deepEqual(after({ kind: 'summon', id: 'yanuo.panel-clock' }), [four, false, [true, true, true, true, false]]);
-  // 时钟再收起、键盘关掉，总开关把关着的三块都打开：键盘和时钟回来，第五块排在上限之后
+  // 时钟再次收起、键盘关闭后，总开关打开三块已关闭的面板：键盘和时钟恢复显示，第五块排在上限之后
   assert.deepEqual(after({ kind: 'open', id: 'yanuo.panel-clock', on: false }), [hidden, false, [true, true, false, true, false]]);
   assert.deepEqual(after({ kind: 'open', id: 'yanuo.shell-classic', on: false }), [['smoke.probe', 'zsmoke.fill-a'], false, [false, true, false, true, false]]);
   assert.deepEqual(after({ kind: 'toggleAll' }), [four, false, [true, true, true, true, true]]);
@@ -357,7 +357,7 @@ test('窗口方式里收起按钮和总开关那几步等的结果：显示方�
   assert.deepEqual(after({ kind: 'toggleAll' }), [four, false, [true, true, true, true, true]]);
 });
 
-test('模拟脚本的记录：每块面板有画面、纹理和清单的大小差不超过 1 像素、悬浮窗口显示着(用绝对位置放、只显示过一次)、正中只有一次按下和之后的松开才算对；各种不对都说得出是哪块', () => {
+test('模拟脚本的记录：每块面板均有画面，纹理与清单尺寸相差不超过 1 像素，悬浮窗口处于显示状态(以绝对位置放置、仅显示一次)，中心仅有一次按下及随后的松开方为正确；各类错误均能指出对应面板', () => {
   const kb = {
     id: 'a.kb', image: 'C:/out/a.kb.png', texture: { width: 1400, height: 490 },
     overlay: { visible: true, meters: 0.8, pose: [1, 0, 0, 0, 0, 1, 0, 1.3, 0, 0, 1, -0.55], device: null }, shows: [{ at: 3020, on: true }],
@@ -380,7 +380,7 @@ test('模拟脚本的记录：每块面板有画面、纹理和清单的大小�
   assert.match(bad({ texture: { width: 480, height: 200 } }), /^a\.kb：面板的纹理是 480×200/);
   assert.match(bad({ overlay: { visible: false, device: null } }), /^a\.kb：悬浮窗口没有显示着$/);
   assert.match(bad({ overlay: null }), /^a\.kb：悬浮窗口没有显示着$/);
-  // 留在空间里的面板不该用相对设备的调用放，也不该中途隐藏过
+  // 留在空间中的面板不应以相对设备的方式放置，也不应在中途被隐藏
   assert.match(bad({ overlay: { ...kb.overlay, device: 0 } }), /^a\.kb：悬浮窗口最后一次不是用绝对位置放的\(相对 0 号设备\)$/);
   assert.match(bad({ overlay: { visible: true, meters: 0.8 } }), /^a\.kb：悬浮窗口最后一次不是用绝对位置放的/);
   assert.match(bad({ shows: [{ at: 3020, on: true }, { at: 9000, on: false }, { at: 9100, on: true }] }), /^a\.kb：悬浮窗口该只显示一次、不隐藏：show 3020、hide 9000、show 9100$/);
@@ -389,7 +389,7 @@ test('模拟脚本的记录：每块面板有画面、纹理和清单的大小�
   assert.match(bad({ inputs: [{ kind: 'down', x: 10, y: 10 }, { kind: 'up', x: 10, y: 10 }] }), /^a\.kb：指点事件里没有落在面板正中的按下/);
   assert.match(bad({ inputs: [{ kind: 'up', x: 700, y: 245 }, { kind: 'down', x: 700, y: 245 }] }), /^a\.kb：按下之后没有松开$/);
   assert.match(bad({ inputs: 'none' }), /^a\.kb：指点事件里没有落在面板正中的按下/);
-  // 另一只手的按下也落到了这块上
+  // 另一只手的按下同样落在该面板上
   assert.match(bad({ inputs: [...kb.inputs, { kind: 'down', x: 240, y: 100 }, { kind: 'up', x: 240, y: 100 }] }), /^a\.kb：收到 2 次按下/);
   // 时钟的问题记在时钟名下；少了一块面板
   assert.deepEqual(simProblems({ panels: [kb, { ...clock, image: null }] }, wants), ['a.clock：没有读回画面']);
@@ -408,11 +408,11 @@ test('模拟脚本的记录：每块面板有画面、纹理和清单的大小�
   const scrolled = { panels: [kb, { ...clock, inputs: [...clock.inputs, { kind: 'wheel', x: 240, y: 100, dx: 0, dy: 120, at: 21000 }, { kind: 'wheel', x: 240, y: 100, dx: 5, dy: -40, at: 21500 }] }] };
   assert.deepEqual(simWheels(scrolled, 'a.clock'), [120, -40]);
   assert.deepEqual([simWheels(scrolled, 'a.kb'), simWheels(good, 'a.clock'), simWheels(scrolled, 'a.none'), simWheels(null, 'a.clock')], [[], [], [], []]);
-  // 滚轮不算按下：时钟照样只收到一次按下
+  // 滚轮不计为按下：时钟仍仅收到一次按下
   assert.deepEqual(simProblems(scrolled, wants), []);
 });
 
-test('模拟脚本的记录里附着在手上、抬手才显示的面板：悬浮窗口相对那个设备放，抬手之后显示一次、放下之后隐藏，另一只手指上来之前没有指点事件才算对', () => {
+test('模拟脚本记录中附着在手上、抬手才显示的面板：悬浮窗口相对该设备放置，抬手后显示一次、放下后隐藏，另一只手指向之前无指点事件方为正确', () => {
   const wrist = {
     id: 'a.wrist', image: 'C:/out/a.wrist.png', texture: { width: 240, height: 120 },
     overlay: { visible: false, meters: 0.12, pose: [0, -0.64, -0.77, -0.05, 0, -0.77, 0.64, 0, -1, 0, 0, 0.12], device: 1 },
@@ -426,12 +426,12 @@ test('模拟脚本的记录里附着在手上、抬手才显示的面板：悬�
   assert.match(bad({ overlay: { ...wrist.overlay, device: 2 } }), /^a\.wrist：悬浮窗口最后一次不是相对 1 号设备放的\(2 号设备\)$/);
   assert.match(bad({ overlay: { ...wrist.overlay, visible: true } }), /^a\.wrist：手放下以后悬浮窗口还显示着$/);
   assert.match(bad({ overlay: null }), /^a\.wrist：没有悬浮窗口$/);
-  // 显示和隐藏：没显示过、抬手之前就显示着、另一只手指上来之后才显示、没隐藏、放下之前就隐藏了、抖了一下
+  // 显示和隐藏：从未显示、抬手前已显示、另一只手指向后才显示、未隐藏、放下前已隐藏、出现短暂反复
   for (const shows of [
     [], [{ at: 3000, on: true }, { at: 25511, on: false }], [{ at: 23500, on: true }, { at: 25511, on: false }], [{ at: 22011, on: true }],
     [{ at: 22011, on: true }, { at: 24500, on: false }], [{ at: 22011, on: true }, { at: 22500, on: false }, { at: 22600, on: true }, { at: 25511, on: false }],
   ]) assert.match(bad({ shows }), /^a\.wrist：悬浮窗口该在抬手\(22000 毫秒\)之后显示、放下\(25500 毫秒\)之后隐藏，各一次：/, JSON.stringify(shows));
-  // 附着的那只手的射线点到了它：另一只手指上来之前就有事件
+  // 附着侧手柄的射线命中该面板：另一只手指向之前已出现事件
   assert.match(bad({ inputs: [{ kind: 'move', x: 120, y: 60, held: false, at: 22100 }, ...wrist.inputs] }), /^a\.wrist：另一只手指上来\(23000 毫秒\)之前就有指点事件/);
   assert.match(
     bad({ inputs: [{ kind: 'down', x: 120, y: 60, at: 22500 }, { kind: 'up', x: 120, y: 60, at: 22600 }, ...wrist.inputs] }),
@@ -439,11 +439,11 @@ test('模拟脚本的记录里附着在手上、抬手才显示的面板：悬�
   );
   assert.match(bad({ inputs: [] }), /^a\.wrist：指点事件里没有落在面板正中的按下/);
   assert.match(bad({ image: null }), /^a\.wrist：没有读回画面$/);
-  // 留在空间里的面板照附着的规矩查、附着的照留在空间里的规矩查，都不对
+  // 按附着面板的规则检查留在空间中的面板、按留在空间中的规则检查附着面板，均不通过
   assert.match(simProblems({ panels: [wrist] }, [{ id: 'a.wrist', width: 240, height: 120 }]).join('|'), /悬浮窗口没有显示着.*悬浮窗口该只显示一次、不隐藏/);
 });
 
-test('页面收到的鼠标事件：正中附近的按下和它之后的松开才算点到了', () => {
+test('页面收到的鼠标事件：中心附近的按下及其后的松开方视为点击成功', () => {
   assert.ok(clickedCenter(['mousedown 700,245', 'mouseup 700,245'], 1400, 490));
   assert.ok(clickedCenter(['mouseup 1,1', 'mousedown 702.5,243', 'mouseup 698,247.5'], 1400, 490));
   assert.ok(!clickedCenter(['mousedown 700,245'], 1400, 490));
