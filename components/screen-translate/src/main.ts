@@ -1,0 +1,204 @@
+// 截图翻译(主进程部分)：两只手柄框出画面的一块，截下那只眼的图像，在本机识别文字，交给生效的翻译服务翻译，
+// 译文画在原文的位置上，结果也列在面板里。此处组装以下各部分：和 SteamVR 的会话、截图流程、译文的悬浮窗口、
+// 识别文字的工作线程、模型文件、翻译服务、总线频道和状态。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { Bitmap } from '../../_shared/bitmap.ts';
+import { downloadFault } from '../../_shared/download-fault.ts';
+import { loadLib } from '../../_shared/ffi.ts';
+import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
+import { useOpenVrDll } from '../../_shared/openvr/entry.ts';
+import { activeTranslator } from '../../_shared/translator-client.ts';
+import { errorText } from '../../_shared/util.ts';
+import type { SnapBackend, SnapLink } from './api.ts';
+import { DRAWN, GET, OP, readDrawn, readOp, SHEET, SHEET_READY, STATE } from './channels.ts';
+import { Grab } from './grab.ts';
+import { Layer, SHEET_FPS } from './layer.ts';
+import { NATIVE } from './native.ts';
+import { connect, workerLink, type Link, type OcrPort } from './ocr-client.ts';
+import { DICTS, MODELS_FOLDER, PACKS, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
+import type { Line, Reader, Setup } from './ocr-protocol.ts';
+import { DEFAULT_PROMPT } from './prompt.ts';
+import { Session } from './session.ts';
+import { readSettings } from './settings.ts';
+import { Shot } from './shot.ts';
+import type { Shared } from './state.ts';
+
+export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
+export const CACHE_SIZE = 200;            // 缓存的译文条数上限，相同原文不重复翻译
+
+// 涉及原生库、工作线程、网络和磁盘的依赖项，测试中以模拟实现替代
+export interface MountOptions {
+  backend?: SnapBackend;                    // 探测和连接 SteamVR 的方式，不给时用原生的
+  dir?: string;                             // 组件包的文件夹(vr/ 和 worker.js 在里面)，不给时是这个文件所在的
+  worker?: (setup: Setup) => Link;          // 起识别文字的工作线程，不给时起 worker.js
+  koffi?: () => string;                     // 程序自带的 koffi 模块的地址，不给时照模块名找
+  pin?: (dll: string) => void;              // 在本线程加载运行库并常驻；未提供时用 koffi 加载
+  fetch?: typeof fetch;
+  space?: (dir: string) => Promise<number>; // 这个文件夹所在的磁盘剩的字节数
+}
+
+export function mount(ctx: MainContext, options: MountOptions = {}): void {
+  useOpenVrDll(path.join(ctx.appDir, 'vendor', 'openvr', 'openvr_api.dll'));
+  const dir = options.dir ?? path.dirname(fileURLToPath(import.meta.url));
+  const log: MainContext['log'] = (text, level) => ctx.log(text, level);
+  const modelDir = path.join(ctx.dataDir, ...MODELS_FOLDER);
+  const runtime = path.join(ctx.appDir, ...RUNTIME);
+  let settings = readSettings(ctx.config, ctx.app.info.locale);
+  let closed = false;
+  let link: SnapLink | null = null;       // 连着的这次连接
+  let port: OcrPort | null = null;        // 识别文字的工作线程；首次识别时启动
+
+  const translator = activeTranslator(ctx, CACHE_SIZE);
+
+  const state = (): Shared => {
+    const id = translator.provider;
+    return {
+      connected: session.connected,
+      shot: shot.state,
+      reader: settings.reader,
+      packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })),
+      downloading: library.downloading,
+      downloadFault: downloadFault(library.error),
+      engineFault: port?.fault ?? (fs.existsSync(runtime) ? null : `${runtime} is missing`),
+      prompt: DEFAULT_PROMPT,
+      promptIsDefault: true,
+      translator: {
+        id,
+        name: ctx.app.info.components.find(c => c.id === id)?.name ?? null,
+        prompt: translator.state?.prompt ?? null,
+      },
+    };
+  };
+  const changed = (): void => {
+    if (closed) return;
+    ctx.bus.send(STATE, state());
+  };
+  const library = new Library<Pack>({
+    dir: modelDir, packs: packsOf(), fetch: options.fetch ?? fetch, space: options.space ?? freeSpace, storage: ctx.storage, log, changed,
+  });
+
+  // 使用设置中选定的模型组识别位图中的文字，识别前按设置处理位图；运行库缺失或该组模型未下载完整时返回失败，不改用其他模型组。
+  const read = (bitmap: Bitmap, signal: AbortSignal): Promise<Line[]> => {
+    const pack = settings.reader;
+    if (!fs.existsSync(runtime)) return Promise.reject(new Error(`${runtime} is missing`));
+    if (!library.ready(pack)) return Promise.reject(new Error(`the ${pack} models are not downloaded`));
+    if (!port) {
+      // 本线程同样加载运行库并保持至进程结束：工作线程被终止时，其会话和线程池未释放，
+      // 若运行库随该线程卸载，仍在运行的线程将失去代码
+      try {
+        (options.pin ?? loadLib)(runtime);
+      } catch (e) {
+        log(`cannot keep onnxruntime loaded: ${errorText(e)}`, 'warn');
+      }
+      const setup: Setup = { koffi: (options.koffi ?? (() => import.meta.resolve('koffi')))(), dll: runtime, threads: settings.threads, gpu: settings.gpu };
+      port = connect((options.worker ?? (s => workerLink(path.join(dir, 'worker.js'), s)))(setup), log, changed);
+    }
+    const files = READERS[pack];
+    const reader: Reader = {
+      det: fileAt(modelDir, files.det), rec: fileAt(modelDir, files.rec), dict: path.join(ctx.appDir, ...DICTS, files.dict), rtl: RTL_PACKS.includes(pack),
+    };
+    return port.read(bitmap, reader, settings.enhance, signal);
+  };
+
+  const layer = new Layer({
+    now: () => performance.now(),
+    log,
+    key: `${ctx.id}:result`,
+    open: size => ctx.canvas.open(SHEET_ENTRY, { ...size, scale: 1, fps: SHEET_FPS }),
+    send: sheet => ctx.bus.send(SHEET, sheet),
+    display: () => settings.display,
+  });
+
+  const session: Session = new Session({
+    log,
+    appKey: ctx.id,
+    appManifest: path.join(dir, 'vr', 'manifest.vrmanifest'),
+    actionManifest: path.join(dir, 'vr', 'actions.json'),
+    blockInput: () => settings.blockInput,
+    framing: () => settings.framing,
+    changed,
+    attach: next => {
+      link = next;
+      layer.attach(next.vr, next.gpu);
+    },
+    // 进行中的取图和译文纹理须在显卡设备释放之前释放
+    detach: () => {
+      shot.detached();
+      layer.detach();
+      link = null;
+    },
+    gesture: event => {
+      if (event.kind === 'show') shot.framing(true);
+      else if (event.kind === 'hide') shot.framing(false);
+      else if (event.kind === 'capture') shot.capture(event.rect);
+    },
+    tick: () => {
+      shot.tick();
+      layer.tick();
+    },
+  }, options.backend ?? NATIVE);
+
+  const shot: Shot = new Shot({
+    grab: rect => {
+      const { eye } = settings;
+      const gpu = link?.gpu;
+      return gpu ? new Grab({ now: () => performance.now(), gpu, view: (width, height) => session.view(eye, width, height) }, eye, rect) : null;
+    },
+    read,
+    unavailable: () => {
+      const id = translator.provider;
+      if (id === null) return 'no translator is selected';
+      return translator.state === null ? `${id} is not running` : null;
+    },
+    // 提示词仅提供给状态中声明支持提示词的翻译服务
+    translate: (text, target) => translator.translate(text, target, translator.state?.prompt ? DEFAULT_PROMPT : ''),
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    },
+    settings: () => settings,
+    marks: session.marks,
+    sheet: layer,
+    publish: changed,
+    log,
+  });
+
+  // 界面语言变化：随界面语言设定的目标语言同步更新；翻译服务名称依新的组件列表更新
+  ctx.app.watch(info => {
+    settings = readSettings(ctx.config, info.locale);
+    changed();
+  });
+  translator.watch(changed);
+
+  ctx.bus.on(GET, changed);
+  ctx.bus.on(OP, v => {
+    if (readOp(v)) shot.clear();
+  });
+  ctx.bus.on(DRAWN, v => {
+    const drawn = readDrawn(v);
+    if (drawn) layer.drawn(drawn);
+  });
+  ctx.bus.on(SHEET_READY, () => layer.resend());
+  changed();
+  session.start();
+
+  // 工作线程退出(模型已释放)后卸载方告完成：重新加载时宿主在此之后加载新实例
+  ctx.effect(() => async () => {
+    closed = true;
+    shot.stop();
+    session.stop();
+    layer.close();
+    await Promise.all([library.close(), port?.stop()]);
+  });
+}
+
+export default {
+  name: 'yanuo.screen-translate',
+  apply(ctx: MainContext): void {
+    mount(ctx);
+  },
+};

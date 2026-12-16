@@ -18,6 +18,8 @@
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
+  "main": "main.js",
+  "process": "own",
   "uses": [
     "translator",
     "panels"
