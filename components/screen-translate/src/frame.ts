@@ -72,22 +72,31 @@ export function rectPoint(r: Rect, u: number, v: number): Vec3 {
   return add(r.center, add(scale(r.right, (u - 0.5) * r.width), scale(r.up, (0.5 - v) * r.height)));
 }
 
-// 上下的约定(toPixel 和 toRect 共用，要在实机上核对)：视锥的 top、bottom 按朝下为正的正切算，图像第 0 行在 top 那条边上，
+// 视线的正切与图像像素之间的换算：x = 朝右的正切 × kx + ox，y = 朝下的正切 × ky + oy。
+// 上下的约定仅在此处(需在实机上核对)：视锥的 top、bottom 按朝下为正的正切算，图像第 0 行在 top 那条边上，
 // 即朝上的正切 −top 处：y = (朝下的正切 − top) / (bottom − top) × 图像高度。
 // top = −bottom 的视锥上分不出来的另外两种约定：第 0 行在朝上的正切 bottom 处，y = (bottom − 朝上的正切) / (bottom − top) × 图像高度，
 // 和这里差一段上下平移 (top + bottom) / (bottom − top) × 图像高度；第 0 行在朝上的正切 top 处，和这里上下镜像。
 // 核对方法：输出 GetProjectionRaw 的四个值；top ≠ −bottom 时，以图像偏上、偏下各一处已知文字检查译文是否平移或上下颠倒
+export function projection({ frustum: { left, right, top, bottom }, width, height }: EyeView): { kx: number; ky: number; ox: number; oy: number } {
+  const kx = width / (right - left);
+  const ky = height / (bottom - top);
+  return { kx, ky, ox: -left * kx, oy: -top * ky };
+}
+
+// 眼睛图像的像素 (x, y) 对应的视线方向(眼睛坐标系，Z 分量为 −1)
+export function sightOf(v: EyeView, x: number, y: number): Vec3 {
+  const { kx, ky, ox, oy } = projection(v);
+  return [(x - ox) / kx, -(y - oy) / ky, -1];
+}
 
 // 站立空间中的一点对应眼睛图像中的像素位置(不取整，可位于图像外)；点位于眼睛后方或过于接近眼睛时为 null
 export function toPixel(v: EyeView, p: Vec3): { x: number; y: number } | null {
   const e = applyPoint(invert(v.pose), p);
   const depth = -e[2];
   if (depth <= NEAR_METERS) return null;
-  const { left, right, top, bottom } = v.frustum;
-  const tx = e[0] / depth;
-  // 朝下为正的正切(上下的约定见上)
-  const ty = -e[1] / depth;
-  return { x: (tx - left) / (right - left) * v.width, y: (ty - top) / (bottom - top) * v.height };
+  const { kx, ky, ox, oy } = projection(v);
+  return { x: e[0] / depth * kx + ox, y: -e[1] / depth * ky + oy };
 }
 
 // 取景矩形在眼睛图像里占的区域(像素，整数)：四个角的范围向外多留 PAD_PX、夹进图像。
@@ -111,11 +120,7 @@ export function cropBox(v: EyeView, r: Rect): Box | null {
 // 眼睛图像的像素 (x, y) 看到的是取景矩形所在平面上的哪一点：u 从左到右、v 从上到下，矩形里是 0–1；
 // 视线和平面平行、平面在眼睛后面时为 null
 export function toRect(v: EyeView, r: Rect, x: number, y: number): { u: number; v: number } | null {
-  const { left, right, top, bottom } = v.frustum;
-  const tx = left + x / v.width * (right - left);
-  // 朝下为正的正切(上下的约定见 toPixel 上面)，眼睛坐标系的 Y 朝上
-  const ty = top + y / v.height * (bottom - top);
-  const ray = applyDir(v.pose, [tx, -ty, -1]);
+  const ray = applyDir(v.pose, sightOf(v, x, y));
   const eye = position(v.pose);
   const facing = dot(ray, r.normal);
   if (Math.abs(facing) < UNIT_EPSILON) return null;
