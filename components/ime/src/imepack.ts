@@ -7,10 +7,10 @@ import { HANGUL_KEYS } from './hangul.ts';
 // 四叶草拼音：搜狗词库导入到它的用户词库
 export const PINYIN_SCHEMA = 'clover';
 
-// 一种装着的语言：用哪个键盘布局还没定(看这一刻在用的布局组件)
+// 一种已安装的语言：所用键盘布局尚未确定(取决于当前启用的布局组件)
 export type Lang = ImeDef & Pick<ImePack, 'id' | 'name'>;
 
-// 在用的一个布局组件和它生效着提供的布局名(同一个布局名只有选用的那个提供者生效)
+// 在用的一个布局组件和它生效着提供的布局名(同一布局名仅所选提供者生效)
 export interface LayoutOffer {
   id: string;
   provides: readonly string[];
@@ -27,18 +27,18 @@ export const FALLBACK_PACK: ImePack = {
   modes: [{ id: 'direct', direct: true, label: 'ABC' }],
 };
 
-// 这个语言当前的模式：没存过或不认识时用第一个
+// 该语言的当前模式：未保存或无法识别时使用第一个
 export function modeOf(pack: ImePack, modes: Readonly<Record<string, string>>): PackMode {
   const id = modes[pack.id];
   return pack.modes.find(m => m.id === id) ?? pack.modes[0]!;
 }
 
-// 当前语言：没选过(空串)、没装或关掉时用第一个开着的
+// 当前语言：未选择(空串)、未安装或已停用时使用第一个已启用的语言
 export function currentPack(on: readonly ImePack[], lang: string): ImePack {
   return on.find(p => p.id === lang) ?? on[0] ?? FALLBACK_PACK;
 }
 
-// 日志、报错和 short 的默认值用的名字(简体中文优先，没有用第一个)
+// 日志、报错和 short 的默认值用的名字(优先使用简体中文，缺失时使用第一项)
 export const nameOf = (t: Text): string => (typeof t === 'string' ? t : t['zh-Hans'] ?? Object.values(t)[0] ?? '');
 
 // 用到的全部 rime 方案
@@ -48,45 +48,45 @@ export const schemasOf = (p: ImeDef): string[] => (p.engine === 'rime' ? [...new
 
 const MODE_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const SCHEMA_ID = /^[A-Za-z0-9_.-]{1,64}$/;
-// 界面语言(SDK 只给类型，名单在这里另写一份)
+// 界面语言(SDK 仅提供类型，名单在此单独定义)
 const UI_LANGS: readonly UiLang[] = ['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'];
 
 // 可以不写的字符串字段
 function opt(o: Record<string, unknown>, key: string, at: string): string | undefined {
   const v = o[key];
-  if (v !== undefined && typeof v !== 'string') throw new Error(`${at}${key} 要是字符串`);
+  if (v !== undefined && typeof v !== 'string') throw new Error(`${at}${key} 必须为字符串`);
   return v;
 }
 
 // 必须有的字符串字段
 function str(o: Record<string, unknown>, key: string, at: string): string {
   const v = opt(o, key, at);
-  if (v === undefined) throw new Error(`${at}${key} 要是字符串`);
+  if (v === undefined) throw new Error(`${at}${key} 必须为字符串`);
   return v;
 }
 
 function schemaId(s: string): string {
-  if (!SCHEMA_ID.test(s)) throw new Error(`方案名 ${s} 不对`);
+  if (!SCHEMA_ID.test(s)) throw new Error(`方案名 ${s} 无效`);
   return s;
 }
 
-// 检查清单的 contributes.keyboard(方案文件在不在由 langs.ts 查)；name = 组件名，用来补 short 和默认模式。不对时抛出带原因的 Error
+// 检查清单的 contributes.keyboard(方案文件在不在由 langs.ts 查)；name = 组件名，用于补全 short 和默认模式；校验失败时抛出带原因的 Error
 export function parseIme(raw: unknown, name: Text): ImeDef {
   const at = 'contributes.keyboard.';
-  if (!isObject(raw)) throw new Error('contributes.keyboard 要是对象');
+  if (!isObject(raw)) throw new Error('contributes.keyboard 必须为对象');
   const engine = opt(raw, 'engine', at) ?? 'rime';
   if (engine !== 'rime' && engine !== 'hangul') throw new Error('contributes.keyboard.engine 只能是 rime 或 hangul');
   const schema = engine === 'rime' ? schemaId(str(raw, 'schema', at)) : '';
   const short = (opt(raw, 'short', at) ?? [...nameOf(name)][0] ?? '').trim();
-  if (!short || [...short].length > 4) throw new Error('contributes.keyboard.short 要有 1–4 个字');
+  if (!short || [...short].length > 4) throw new Error('contributes.keyboard.short 须为 1–4 个字符');
   const modesRaw = raw['modes'] ?? [];
-  if (!Array.isArray(modesRaw)) throw new Error('contributes.keyboard.modes 要是列表');
+  if (!Array.isArray(modesRaw)) throw new Error('contributes.keyboard.modes 必须为列表');
   const modes = modesRaw.map((m: unknown, i) => parseMode(m, i));
   if (new Set(modes.map(m => m.id)).size !== modes.length) throw new Error('contributes.keyboard.modes 里有重复的 id');
   const enter = opt(raw, 'enter', at) ?? 'raw';
   if (enter !== 'raw' && enter !== 'rime') throw new Error('contributes.keyboard.enter 只能是 raw 或 rime');
   const latin = raw['latin'] ?? false;
-  if (typeof latin !== 'boolean') throw new Error('contributes.keyboard.latin 要是 true / false');
+  if (typeof latin !== 'boolean') throw new Error('contributes.keyboard.latin 必须为 true / false');
   const def: ImeDef = {
     short, schema, enter, latin, engine, lang: opt(raw, 'lang', at) ?? 'und',
     modes: modes.length ? modes : [{ id: 'default', label: name }],
@@ -100,22 +100,22 @@ function parseMode(m: unknown, i: number): PackMode {
   const at = `contributes.keyboard.modes 第 ${i + 1} 个`;
   if (!isObject(m)) throw new Error(`${at}不是对象`);
   const id = str(m, 'id', at);
-  if (!MODE_ID.test(id)) throw new Error(`${at}的 id 不对`);
+  if (!MODE_ID.test(id)) throw new Error(`${at}的 id 无效`);
   const mode: PackMode = { id, label: parseLabels(m['label'], at) };
   const key = opt(m, 'key', at);
   if (key !== undefined) {
-    if (!key.trim() || [...key.trim()].length > 2) throw new Error(`${at}的 key 要 1–2 个字`);
+    if (!key.trim() || [...key.trim()].length > 2) throw new Error(`${at}的 key 须为 1–2 个字符`);
     mode.key = key.trim();
   }
   const schema = opt(m, 'schema', at);
   if (schema !== undefined) mode.schema = schemaId(schema);
   const sw = m['switches'];
   if (sw !== undefined) {
-    if (!isObject(sw) || !Object.values(sw).every(v => typeof v === 'boolean')) throw new Error(`${at}的 switches 要是 开关名: true / false`);
+    if (!isObject(sw) || !Object.values(sw).every(v => typeof v === 'boolean')) throw new Error(`${at}的 switches 必须为「开关名: true / false」`);
     mode.switches = sw as Record<string, boolean>;
   }
   if (m['direct'] !== undefined) {
-    if (typeof m['direct'] !== 'boolean') throw new Error(`${at}的 direct 要是 true / false`);
+    if (typeof m['direct'] !== 'boolean') throw new Error(`${at}的 direct 必须为 true / false`);
     if (m['direct']) mode.direct = true;
   }
   const output = opt(m, 'output', at);
@@ -138,15 +138,15 @@ function parseLabels(l: unknown, at: string): Labels {
     }
     if (Object.keys(out).length) return out;
   }
-  throw new Error(`${at}要有 label`);
+  throw new Error(`${at}缺少 label`);
 }
 
 function parseKeycaps(k: unknown): Record<string, readonly [string, string?]> {
-  if (!isObject(k)) throw new Error('contributes.keyboard.keycaps 要是 字母: [平时, Shift]');
+  if (!isObject(k)) throw new Error('contributes.keyboard.keycaps 必须为「字母: [常规, Shift]」');
   const out: Record<string, readonly [string, string?]> = {};
   for (const [letter, v] of Object.entries(k)) {
     const ok = /^[a-z]$/.test(letter) && Array.isArray(v) && v.length >= 1 && v.length <= 2 && v.every(x => typeof x === 'string' && x);
-    if (!ok) throw new Error(`contributes.keyboard.keycaps 的 ${letter} 不对`);
+    if (!ok) throw new Error(`contributes.keyboard.keycaps 的 ${letter} 无效`);
     const [a, b] = v as string[];
     out[letter] = b ? [a!, b] : [a!];
   }

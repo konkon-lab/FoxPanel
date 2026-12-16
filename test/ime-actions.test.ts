@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseAction } from '../components/ime/src/actions.ts';
 import { parseLangsInfo, parseSogouResult } from '../components/ime/src/channels.ts';
 
-test('操作：格式对的原样通过，多余的字段丢掉', () => {
+test('操作：格式正确的原样通过，多余字段被舍弃', () => {
   const ok = [
     { kind: 'key', code: 'KeyA', shift: true },
     { kind: 'key', code: 'Enter', shift: false },
@@ -19,13 +19,13 @@ test('操作：格式对的原样通过，多余的字段丢掉', () => {
   ];
   for (const a of ok) assert.deepEqual(parseAction(a), a);
   assert.deepEqual(parseAction({ kind: 'send', extra: 1 }), { kind: 'send' });
-  // 按键的 repeat(按住连发的)只有为真时留着
+  // 按键的 repeat(长按连发)仅在为真时保留
   assert.deepEqual(parseAction({ kind: 'key', code: 'Backspace', shift: false, repeat: true }), { kind: 'key', code: 'Backspace', shift: false, repeat: true });
   for (const repeat of [false, 'yes', 1, null]) assert.deepEqual(parseAction({ kind: 'key', code: 'Backspace', shift: false, repeat }), { kind: 'key', code: 'Backspace', shift: false });
   assert.deepEqual(parseAction({ kind: 'text', text: 'a', code: 'KeyA' }), { kind: 'text', text: 'a' });
 });
 
-test('操作：不是对象、kind 不认识、字段类型不对的丢掉', () => {
+test('操作：非对象、kind 未知或字段类型错误的操作被舍弃', () => {
   const bad: unknown[] = [
     null, 'send', [], {}, { kind: 'nope' }, { kind: 3 },
     { kind: 'key', code: 'KeyA' }, { kind: 'key', code: 'F1', shift: false }, { kind: 'key', code: 'constructor', shift: false }, { kind: 'key', code: 'KeyA', shift: 1 },
@@ -39,13 +39,13 @@ test('操作：不是对象、kind 不认识、字段类型不对的丢掉', () 
   for (const a of bad) assert.equal(parseAction(a), null, JSON.stringify(a));
 });
 
-test('操作：settings 的补丁只留格式对的项', () => {
+test('操作：settings 的补丁仅保留格式正确的项', () => {
   assert.deepEqual(parseAction({ kind: 'settings', patch: { autoSend: 'yes', pinMessage: true, darkMode: true, lang: 3, modes: { a: 'b', c: 1 }, nope: 1 } }), {
     kind: 'settings', patch: { pinMessage: true, modes: { a: 'b' } },
   });
 });
 
-test('总线：语言信息和搜狗导入结果格式不对时丢掉', () => {
+test('总线：语言信息和搜狗导入结果格式错误时舍弃', () => {
   const info = { langs: [{ id: 'yanuo.lang-zh', pinyin: true, modes: [{ id: 'simplified', label: { 'zh-Hans': '简体' } }, { id: 't', label: '繁' }] }], modes: { 'yanuo.lang-zh': 't' }, sogouWords: 12 };
   assert.deepEqual(parseLangsInfo(info), info);
   assert.deepEqual(parseLangsInfo({ ...info, extra: 1 }), info);

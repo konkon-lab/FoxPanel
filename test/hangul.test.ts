@@ -7,7 +7,7 @@ import { HangulComposer, jamoOf } from '../components/ime/src/hangul.ts';
 import { HanjaDict } from '../components/ime/src/hanja.ts';
 import { KoreanInput } from '../components/ime/src/korean.ts';
 
-// 按 QWERTY 字母打一串，返回 上屏文字 + 正在拼的音节
+// 按 QWERTY 字母依次输入一串按键，返回 上屏文字 + 正在拼的音节
 function type(keys: string): { out: string; comp: string; c: HangulComposer } {
   const c = new HangulComposer();
   let out = '';
@@ -18,7 +18,7 @@ function type(keys: string): { out: string; comp: string; c: HangulComposer } {
   return { out, comp: c.composing, c };
 }
 
-test('两套式(두벌식)键位：Shift 出双辅音和 ㅒㅖ，没有的照常', () => {
+test('两套式(두벌식)键位：Shift 输入双辅音和 ㅒㅖ，无对应字母的键保持不变', () => {
   assert.equal(jamoOf('r', false), 'ㄱ');
   assert.equal(jamoOf('r', true), 'ㄲ');
   assert.equal(jamoOf('p', true), 'ㅖ');
@@ -26,12 +26,12 @@ test('两套式(두벌식)键位：Shift 出双辅音和 ㅒㅖ，没有的照�
   assert.equal(jamoOf('1', false), null);
 });
 
-test('拼字：收音后接元音会挪到下一个音节，双收音只挪后一半', () => {
+test('拼字：收音后接元音时移至下一音节，双收音仅移动后半部分', () => {
   const a = type('dkssudgktpdy');   // 안녕하세요
   assert.equal(a.out + a.comp, '안녕하세요');
   assert.equal(a.comp, '요');
   assert.equal(type('dlfrdj').out + type('dlfrdj').comp, '읽어');   // ㅇ 不能并进 ㄺ，另起一个音节
-  const b = type('dlfrj');            // 읽 + ㅓ：ㄺ 的 ㄱ 挪过去
+  const b = type('dlfrj');            // 읽 + ㅓ：ㄺ 的 ㄱ 移至下一音节
   assert.equal(b.out + b.comp, '일거');
 });
 
@@ -44,7 +44,7 @@ test('拼字：复合元音、双收音、单独的字母', () => {
   assert.equal(vowel.out + vowel.comp, 'ㅏㅏ');
 });
 
-test('退格按键入顺序退一个字母，退完返回 false', () => {
+test('退格按输入顺序删除一个字母，全部删除后返回 false', () => {
   const { c } = type('rkqt');   // 값
   c.backspace();
   assert.equal(c.composing, '갑');
@@ -64,7 +64,7 @@ function koInput(): KoreanInput {
 }
 const letters = (ko: KoreanInput, keys: string): string => [...keys].map(k => ko.letter(jamoOf(k, false) ?? '')).join('');
 
-test('韩文模式：拼好的音节直接上屏，没有候选', () => {
+test('韩文模式：组字完成的音节直接上屏，不显示候选', () => {
   const ko = koInput();
   assert.equal(letters(ko, 'eogks'), '대');
   assert.equal(ko.composition, '한');
@@ -72,7 +72,7 @@ test('韩文模式：拼好的音节直接上屏，没有候选', () => {
   assert.equal(ko.flush(), '한');
 });
 
-test('韩文汉字模式：整个词留在输入串，先给整词再给末字的汉字', () => {
+test('韩文汉字模式：整个词保留在输入串中，候选依次为整词和末字的汉字', () => {
   const ko = koInput();
   ko.hanja = true;
   assert.equal(letters(ko, 'eogks'), '');
@@ -83,7 +83,7 @@ test('韩文汉字模式：整个词留在输入串，先给整词再给末字�
   assert.equal(ko.composition, '');
 });
 
-test('汉字词库：preload 读进来之后查询不用读文件；没预读时查询当场读；读不了时 preload 报错', async () => {
+test('汉字词库：preload 载入后查询不再读取文件；未预载时查询即时读取；无法读取时 preload 报错', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanja-'));
   try {
     const file = path.join(dir, 'hanja.txt');

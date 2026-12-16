@@ -4,7 +4,7 @@ import { Worker } from 'node:worker_threads';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import type { ImeMessage, ImeReply, ImeRequest, ImeResult } from './protocol.ts';
 
-// 键盘服务用到的那部分(测试里用假的代替)
+// 键盘服务使用的接口(测试中以模拟实现代替)
 export interface ImePort {
   request(req: Exclude<ImeRequest, { kind: 'importDict' }>): Promise<ImeResult>;
   importDict(dict: string, file: string): Promise<number>;   // 返回导入的条数，失败为 -1
@@ -36,7 +36,7 @@ export class ImeClient implements ImePort {
     this.worker.on('exit', () => this.fail(new Error('输入法线程已退出')));
   }
 
-  // 线程没了：在等的请求全部失败
+  // 线程已终止：等待中的请求全部失败
   private fail(reason: Error): void {
     this.dead ??= reason;
     for (const p of this.pending.values()) p.reject(this.dead);

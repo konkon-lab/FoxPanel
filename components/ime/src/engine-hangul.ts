@@ -13,7 +13,7 @@ export class HangulEngine implements InputEngine {
   private readonly host: EngineHost;
   private readonly dict: HanjaDict;
   private readonly ko: KoreanInput;
-  private picks: KoCandidate[] = [];   // 显示着的候选，下标就是候选的 index
+  private picks: KoCandidate[] = [];   // 当前显示的候选，下标即候选的 index
 
   // hanjaFile = 韩文汉字词库
   constructor(hanjaFile: string, host: EngineHost) {
@@ -36,7 +36,7 @@ export class HangulEngine implements InputEngine {
     return text;
   }
 
-  // 按模式定出不出汉字候选，汉字模式提前读词库
+  // 根据模式决定是否提供汉字候选，汉字模式下预先读取词库
   use(): void {
     this.ko.hanja = this.host.mode.id === 'hanja';
     if (this.ko.hanja) void this.dict.preload().catch((e: unknown) => this.host.log(`hanja dict: ${errorText(e)}`, 'warn'));
@@ -81,7 +81,7 @@ export class HangulEngine implements InputEngine {
   }
 
   release(): void {
-    // 没有占着的东西
+    // 无需释放的资源
   }
 
   more(): CandidateSlice {

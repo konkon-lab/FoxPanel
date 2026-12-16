@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ImeClient } from '../components/ime/src/client.ts';
 
-// 假的工作线程：key 回 commit = 键名(名字是 slow 的晚 30 毫秒)；raw 回错误；importDict 回 7 条；schema 不回；clear 抛出未捕获的异常
+// 假的工作线程：key 返回 commit = 键名(名称为 slow 的延迟 30 毫秒)；raw 返回错误；importDict 返回 7 条；schema 不响应；clear 抛出未捕获的异常
 const WORKER = `
 import { parentPort } from 'node:worker_threads';
 parentPort.on('message', ({ id, req }) => {
@@ -27,7 +27,7 @@ function client(): { ime: ImeClient; logs: string[] } {
   return { ime: new ImeClient(file, '', text => { logs.push(text); }), logs };
 }
 
-test('调用端：请求一个个执行，结果按顺序回来；线程回的错误只让那一个请求失败', async () => {
+test('调用端：请求依次执行，结果按顺序返回；线程返回的错误仅使对应请求失败', async () => {
   const { ime } = client();
   try {
     const done: string[] = [];
@@ -43,7 +43,7 @@ test('调用端：请求一个个执行，结果按顺序回来；线程回的�
   }
 });
 
-test('调用端：线程出错退出后，在等的和之后的请求都失败', async () => {
+test('调用端：线程出错退出后，等待中及后续的请求均失败', async () => {
   const { ime, logs } = client();
   try {
     const crashed = ime.request({ kind: 'clear' });
@@ -58,7 +58,7 @@ test('调用端：线程出错退出后，在等的和之后的请求都失败',
   }
 });
 
-test('调用端：停掉线程时在等的请求失败', async () => {
+test('调用端：停止线程时等待中的请求失败', async () => {
   const { ime } = client();
   const pending = ime.request({ kind: 'schema', id: 'clover', switches: {} });
   const queued = ime.request({ kind: 'key', name: 'a' });

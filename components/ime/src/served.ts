@@ -12,14 +12,14 @@ export interface KeyboardEntry {
   dictationEnded(): void;
 }
 
-// dictation = 生效的语音输入提供方的组件 id(没有时为 null)。格式不对的操作和文字丢掉，续取候选的参数不对按失败回；
-// 识别结果和语音输入结束只收它发来的，页面和别的组件发的丢掉
+// dictation = 生效的语音输入提供方的组件 id(没有时为 null)。格式错误的操作和文字予以忽略，续取候选的参数无效时返回失败；
+// 识别结果和语音输入结束仅接受该提供方发送的，忽略页面和其他组件发送的
 export function keyboardCalls(kb: KeyboardEntry, dictation: () => string | null): Served<KeyboardCalls> {
   const fromInput = (caller: Caller): boolean => caller.where === 'process' && caller.component === dictation();
   return {
     candidateSlice(_caller, after, limit) {
       const range = candidateRange(after, limit);
-      if (!range) throw new Error('参数不对');
+      if (!range) throw new Error('参数无效');
       return kb.candidateSlice(range.after, range.limit);
     },
     act(_caller, a) {

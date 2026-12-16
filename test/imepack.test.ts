@@ -23,7 +23,7 @@ test('当前语言：没选过、不在开着的里时用第一个，一个都�
   assert.equal(modeOf(ja, { [ja.id]: 'hangul' }).id, 'kanji');
 });
 
-test('contributes.keyboard：缺省值、模式和键帽、韩文不要方案、用到的方案', () => {
+test('contributes.keyboard：缺省值、模式和键帽、韩文无需方案、用到的方案', () => {
   const p = parseIme({
     schema: 'jyut6ping3', lang: 'yue',
     modes: [{ id: 'trad', label: { 'zh-Hant': '繁體', en: 'Traditional' }, switches: { simplification: false } }, { id: 'jp', label: 'jp', schema: 'jyutping_jp' }],
@@ -41,7 +41,7 @@ test('contributes.keyboard：缺省值、模式和键帽、韩文不要方案、
   assert.deepEqual(schemasOf(ko), []);
 });
 
-test('contributes.keyboard：组件名有几种语言时 short 取简体中文(没有取第一个)的第一个字，默认模式的名字跟着组件名', () => {
+test('contributes.keyboard：组件名有几种语言时 short 取简体中文(没有取第一个)的第一个字，默认模式的名称与组件名一致', () => {
   const zh = parseIme({ schema: 's' }, { 'zh-Hans': '粤语', en: 'Cantonese' });
   assert.equal(zh.short, '粤');
   assert.deepEqual(zh.modes, [{ id: 'default', label: { 'zh-Hans': '粤语', en: 'Cantonese' } }]);
@@ -50,7 +50,7 @@ test('contributes.keyboard：组件名有几种语言时 short 取简体中文(�
   assert.deepEqual(ru.modes, [{ id: 'default', label: { en: 'Russian' } }]);
 });
 
-test('contributes.keyboard：hangul 引擎没写 keycaps 时键帽印两套式字母，写了用写的', () => {
+test('contributes.keyboard：hangul 引擎未指定 keycaps 时键帽显示两套式字母，已指定时使用指定值', () => {
   const ko = parseIme({ engine: 'hangul' }, '두벌식');
   const caps = ko.keycaps ?? {};
   assert.equal(Object.keys(caps).join(''), 'qwertyuiopasdfghjklzxcvbnm');
@@ -62,13 +62,13 @@ test('contributes.keyboard：hangul 引擎没写 keycaps 时键帽印两套式�
   assert.deepEqual(caps['k'], ['ㅏ']);
   assert.deepEqual(parseIme({ engine: 'hangul', keycaps: { a: ['x'] } }, 'k').keycaps, { a: ['x'] });
   assert.equal(parseIme({ schema: 's' }, 'x').keycaps, undefined);
-  // 预装的韩文语言组件靠这个默认值
+  // 预装的韩文语言组件依赖此默认值
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'lang-ko', 'component.json'), 'utf8')));
   assert.ok(r.ok);
   assert.deepEqual(parseIme(r.manifest.contributes?.['keyboard'], r.manifest.name).keycaps, caps);
 });
 
-test('contributes.keyboard：不对的地方报出原因；清单的校验不看它的内容', () => {
+test('contributes.keyboard：报告错误原因；清单校验不检查其内容', () => {
   const bad = (raw: unknown, re: RegExp): void => assert.throws(() => parseIme(raw, 'x'), re);
   bad({}, /schema/);
   bad({ schema: 'a b' }, /方案名/);
@@ -103,7 +103,7 @@ function langDirs(root: string): { user: string; shared: string; record: string 
   return dirs;
 }
 
-test('语言文件：装上的进用户目录，schema_list 跟着变，卸掉的删掉；同名文件和缺方案拒绝', () => {
+test('语言文件：已安装的写入用户目录，schema_list 随之更新，已卸载的文件被删除；同名文件和缺少方案时拒绝', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-lang-'));
   try {
     const dirs = langDirs(root);
@@ -135,7 +135,7 @@ test('语言文件：装上的进用户目录，schema_list 跟着变，卸掉�
   }
 });
 
-test('语言文件：apply 跳过 contributes.keyboard 不对、缺方案的组件并记日志，其余的同步进用户目录；没变化时返回没变', () => {
+test('语言文件：apply 跳过 contributes.keyboard 无效或缺少方案的组件并记录日志，其余同步至用户目录；无变化时返回未变更', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-lang-'));
   try {
     const dirs = langDirs(root);
@@ -185,7 +185,7 @@ test('writeIfChanged：内容一样时不写，修改时间不变', () => {
   }
 });
 
-test('语言用的键盘布局：requires 里的名字由哪个布局提供就是哪个，几个都提供时取排在前面的；一个都不提供时是 null', () => {
+test('语言用的键盘布局：取提供 requires 中所列名称的布局，多个布局均提供时取排在前面的；均不提供时为 null', () => {
   const layouts = [{ id: 'a.wide', provides: ['full-keys'] }, { id: 'a.d68', provides: ['full-keys', 'legacy'] }, { id: 'a.nine', provides: ['t9-keys'] }];
   assert.equal(layoutOf(['full-keys'], layouts), 'a.wide');
   assert.equal(layoutOf(['osc', 't9-keys'], layouts), 'a.nine');

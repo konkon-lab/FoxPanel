@@ -1,16 +1,16 @@
-// 输入法没部署好时盖住整页的提示(弹层)：文字跟界面语言，点不到下面的键。
+// 输入法未完成部署时遮罩整页的提示(弹层)：文字随界面语言变化，遮挡下方按键。
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { watch, watchEffect } from 'vue';
 import { TEXT } from './words.ts';
 
-// 提示的样子：铺满弹层，半透明的面板底色，文字居中
+// 提示的样式：铺满弹层，半透明的面板底色，文字居中
 const VEIL_STYLE = {
   width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
   background: 'color-mix(in srgb, var(--panel) 70%, transparent)', color: 'var(--sub)', fontSize: '18px',
 } as const;
 
-// shown 为真期间开着提示(调用时已经为真就立即打开)；返回停止函数(同时关掉提示)
+// shown 为真期间显示提示(调用时已为真则立即显示)；返回停止函数(同时关闭提示)
 export function deployingVeil(ctx: Pick<PageContext, 'overlay' | 'i18n'>, shown: () => boolean): () => void {
   let close: (() => void) | null = null;
   const shut = (): void => {

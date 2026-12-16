@@ -1,7 +1,7 @@
 // VR 键盘的输入：键盘面板发来的键位交给当前语言的输入引擎(engine.ts：rime、内置韩文、外接输入引擎)，
 // 引擎给出的输入串和候选放进键盘状态，上屏文字插入输入框。发送、自动送出、PIN 在 outbox.ts。
 // 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、部署前后的切换)
-// 排成一队依次执行：一个键要等引擎回来才有结果，下一个键得在那之后看状态。私有方法和引擎的方法都在队里执行，不能再调这些入口等同一队(会卡死)。
+// 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)。
 
 import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
@@ -30,11 +30,11 @@ export interface KeyboardDeps extends Omit<OutboxDeps, 'text'> {
   save(patch: Partial<KeyboardSettings>): void;
   sogouImported(count: number): void;             // 搜狗词库导入完成，count = 条数
   clearOutputs(): void;                           // 清除各发送目标显示的内容
-  setOutput(id: string, on: boolean): void;       // 开关一个组件；只拿 outputs() 里的 id 调
+  setOutput(id: string, on: boolean): void;       // 启用或停用一个组件；仅以 outputs() 中的 id 调用
   outputs(): KeyboardState['outputs'];            // 装着的发送目标
   dictate(on: boolean): void;                     // 开关语音输入
   clipboard: { read(): Promise<string>; write(text: string): void };
-  canDictate(): boolean;                          // 语音输入接上了
+  canDictate(): boolean;                          // 语音输入可用
   broadcast(state: KeyboardState): void;
   ime: ImePort;                                   // 输入法工作线程
   engine: EngineCall;                             // 把调用交给外接输入引擎的提供方
@@ -51,16 +51,16 @@ export class KeyboardService {
   private readonly rime: RimeEngine;
   private readonly hangul: HangulEngine;
   private readonly external: ExternalEngine;
-  private active: InputEngine;                 // 当前语言的引擎；没打完的输入在它那里
-  private lang = '';                           // 当前语言包；空 = 还没定
+  private active: InputEngine;                 // 当前语言的引擎，保存未完成的输入
+  private lang = '';                           // 当前语言包；空 = 尚未确定
   private composition = '';                    // 显示用的输入串
   private compositionCaret = 0;
   private candidates: CandidateItem[] = [];
   private candidatesNext: number | null = null;   // 候选没给全时往后续取的位置
   private dictating = false;
   private dictation = '';
-  private heldOutside = false;                // 这一次按住的退格或方向键 是从输入框空着时开始的
-  private idleKey: IdleKeyNotice | null = null;   // 输入框空着时最近一次按下的退格或方向键
+  private heldOutside = false;                // 本次按住的退格或方向键始于输入框为空时
+  private idleKey: IdleKeyNotice | null = null;   // 输入框为空时最近一次按下的退格或方向键
   private ops: Promise<unknown> = Promise.resolve();       // 操作队列的末尾
   private deploys: Promise<void> = Promise.resolve();      // 部署(初始化、重新部署)队列的末尾
 
@@ -78,7 +78,7 @@ export class KeyboardService {
     return this.rime.state;
   }
 
-  // 初始化 rime 并部署词库(首次较慢)，然后按设置定当前语言。
+  // 初始化 rime 并部署词库(首次较慢)，并按设置确定当前语言。
   // 部署期间的状态(没就绪；语言包、界面语言、设置已有)在开始时推一次
   start(): Promise<void> {
     if (this.rime.state !== 'off') return this.deploys;
@@ -100,7 +100,7 @@ export class KeyboardService {
     });
   }
 
-  // 语言包装上或卸载后：重新部署 rime，再按设置定当前语言。rime 没启动或初始化失败时只定当前语言
+  // 语言包安装或卸载后：重新部署 rime 并按设置确定当前语言；rime 未启动或初始化失败时仅确定当前语言
   redeploy(): Promise<void> {
     return this.deploy(async () => {
       if (!this.rime.ready) return this.enqueue(() => this.useCurrent());
@@ -115,7 +115,7 @@ export class KeyboardService {
       } catch (e) {
         this.deps.log(`ime redeploy failed: ${errorText(e)}`, 'error');
       }
-      // 部署失败时工作线程也重建了会话，rime 照样能用
+      // 部署失败时工作线程同样会重建会话，rime 仍可使用
       await this.enqueue(() => {
         this.rime.state = 'ready';
         return this.useCurrent();
@@ -123,7 +123,7 @@ export class KeyboardService {
     });
   }
 
-  // 组件卸载时：正在语音输入就让它的提供方停下，停掉计时器和工作线程
+  // 组件卸载时：若正在语音输入则通知其提供方停止，并停止计时器和工作线程
   stop(): void {
     if (this.dictating) this.deps.dictate(false);
     this.outbox.stop();
@@ -132,7 +132,7 @@ export class KeyboardService {
 
   // ---------- 排队 ----------
 
-  // 排到操作队列末尾执行，返回它的结果；前面的操作失败不影响后面的
+  // 加入操作队列末尾执行，返回其结果；前面的操作失败不影响后续操作
   private enqueue<T>(op: () => T | Promise<T>): Promise<T> {
     const p = this.ops.then(op);
     this.ops = p.catch(() => undefined);
@@ -144,7 +144,7 @@ export class KeyboardService {
     void this.enqueue(op).catch((e: unknown) => this.deps.log(`ime: ${errorText(e)}`, 'error'));
   }
 
-  // 部署一个个来。等 rime 部署的那几秒不占操作队列：按键照常处理，用到 rime 的不生效
+  // 部署依次执行；等待 rime 部署期间不占用操作队列：按键照常处理，依赖 rime 的操作不生效
   private deploy(step: () => Promise<void>): Promise<void> {
     this.deploys = this.deploys.then(step).catch((e: unknown) => this.deps.log(`ime deploy: ${errorText(e)}`, 'error'));
     return this.deploys;
@@ -167,14 +167,14 @@ export class KeyboardService {
     this.deps.broadcast(this.snapshot());
   }
 
-  // 语言开关、顺序、界面语言、发送目标、语音输入变了：重新定当前语言(关掉了就用第一个开着的)，把新状态推出去
+  // 语言开关、顺序、界面语言、发送目标或语音输入变化时：重新确定当前语言(已停用时使用第一个已启用的语言)，并发布新状态
   refresh(): void {
     this.background(() => this.useCurrent());
   }
 
   // ---------- 语言包和引擎 ----------
 
-  // 当前语言包：还没定时按设置，关掉或卸载了时用第一个开着的
+  // 当前语言包：尚未确定时按设置，已停用或卸载时使用第一个已启用的语言包
   private get pack(): ImePack {
     return currentPack(this.deps.packs(), this.lang || this.deps.settings().lang);
   }
@@ -183,7 +183,7 @@ export class KeyboardService {
     return modeOf(this.pack, this.deps.settings().modes);
   }
 
-  // 有没打完的输入：输入串，或者没有输入串时引擎还给着候选
+  // 存在未完成的输入：有输入串，或无输入串但引擎仍提供候选
   private get composing(): boolean {
     return this.composition !== '' || this.candidates.length > 0;
   }
@@ -216,7 +216,7 @@ export class KeyboardService {
     };
   }
 
-  // 切换语言或模式；关着的包不能切
+  // 切换语言或模式；已停用的语言包不可切换
   private async setLang(lang: string, mode?: string): Promise<void> {
     const pack = this.deps.packs().find(p => p.id === lang);
     if (!pack) return;
@@ -226,7 +226,7 @@ export class KeyboardService {
     await this.useCurrent();
   }
 
-  // 按设置定当前语言包和模式：换了包时前一个引擎放掉占着的东西、丢弃没打完的输入，再交给这个包的引擎；最后推一次状态
+  // 按设置确定当前语言包和模式：语言包变化时，原引擎释放资源并丢弃未完成的输入，转由新语言包的引擎处理；最后发布一次状态
   private async useCurrent(): Promise<void> {
     const pack = currentPack(this.deps.packs(), this.deps.settings().lang);
     if (pack.id !== this.lang) {
@@ -239,14 +239,14 @@ export class KeyboardService {
     this.emit();
   }
 
-  // 外接输入引擎自己发生的变化：是当前语言的才用
+  // 外接输入引擎自身发生的变化：仅处理属于当前语言的变化
   engineUpdate(pack: string, result: KeyboardEngineResult): void {
     this.background(() => {
       if (this.lang === pack && this.active === this.external) this.external.update(result);
     });
   }
 
-  // 外接输入引擎的提供方换了(含没了、重新登记)：之前记的结果序号作废；seen = 它状态里已经有的那份变化(属于哪种语言、序号)，只记不用
+  // 外接输入引擎的提供方变更(含注销、重新登记)时，已记录的结果序号作废；seen = 其状态中已有的变化(所属语言、序号)，仅记录、不应用
   engineRestarted(seen: { pack: string; revision: number } | null): void {
     this.background(() => this.external.restart(seen));
   }
@@ -278,7 +278,7 @@ export class KeyboardService {
     this.changed();
   }
 
-  // 发送输入框的文字(空的也发：清空聊天框这类显示)；开着 PIN 时文字留在输入框
+  // 发送输入框的文字(空文字同样发送，用于清空聊天框等显示)；启用 PIN 时文字保留在输入框
   private async send(): Promise<void> {
     await this.active.commit();
     this.outbox.send(this.buf.text);
@@ -329,7 +329,7 @@ export class KeyboardService {
         this.deps.clearOutputs();
         return;
       case 'output':
-        // 只开关装着的发送目标：页面发来的 id 是别的组件或不存在时不做
+        // 仅启停已安装的发送目标：页面传入的 id 属于其他组件或不存在时忽略
         if (this.deps.outputs().some(o => o.id === a.id)) this.deps.setOutput(a.id, a.on);
         return;
       case 'lang': return this.setLang(a.lang, a.mode);
@@ -338,7 +338,7 @@ export class KeyboardService {
     this.emit();
   }
 
-  // 输入框空着时的退格、方向键 记进状态(序号加 1)并推一次。按下时还有字的，这一次按住删空了也不记
+  // 输入框为空时的退格、方向键记入状态(序号加 1)并发布一次；按下时仍有文字的，即使本次长按将其删空也不记录
   private idlePressed(key: IdleKey, repeat: boolean): void {
     const empty = !this.buf.text && !this.composing && !this.dictation;
     if (!repeat || !empty) this.heldOutside = empty;
@@ -372,7 +372,7 @@ export class KeyboardService {
     this.emit();
   }
 
-  // 改一种语言的模式(主窗口的语言详情)：排到队里才读各语言的模式，排在前面的模式改动不会被盖掉
+  // 修改一种语言的模式(主窗口的语言详情)：在队列中执行时才读取各语言的模式，避免覆盖先前的模式改动
   setMode(lang: string, mode: string): void {
     this.background(() => this.updateSettings({ modes: { ...this.deps.settings().modes, [lang]: mode } }));
   }
@@ -404,7 +404,7 @@ export class KeyboardService {
     });
   }
 
-  // 麦克风或识别在别处停了：语音输入跟着结束
+  // 麦克风或识别在别处停止时，语音输入随之结束
   dictationEnded(): void {
     this.background(() => {
       if (!this.dictating) return;
@@ -423,7 +423,7 @@ export class KeyboardService {
       const src = findSogouUserDict();
       if (!src) return { ok: false, error: '未找到搜狗用户词库' };
       try {
-        // 导入时 rime 会重建会话，它那里没打完的输入串随之没了：导入前丢弃
+        // 导入时 rime 会重建会话，其中未完成的输入串随之丢失：导入前予以丢弃
         if (this.active === this.rime) await this.rime.discard();
         const count = await importSogouDict(src, this.deps.rimePaths.staging, file => this.rime.importDict(PINYIN_SCHEMA, file));
         if (count < 0) return { ok: false, error: 'rime 导入失败' };

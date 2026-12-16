@@ -2,7 +2,7 @@
 import type { Labels } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 
-export const GET = 'yanuo.ime/get';               // 主窗口 → 主进程：要一份语言信息
+export const GET = 'yanuo.ime/get';               // 主窗口 → 主进程：请求语言信息
 export const LANGS = 'yanuo.ime/langs';           // 主进程 → 主窗口：语言信息(LangsInfo)
 export const MODE = 'yanuo.ime/mode';             // 主窗口 → 主进程：{ id: 语言组件 id, mode: 模式 id }
 export const SOGOU = 'yanuo.ime/sogou';           // 主窗口 → 主进程：导入搜狗词库
@@ -23,7 +23,7 @@ const isMode = (v: unknown): v is LangsInfo['langs'][number]['modes'][number] =>
 const isLang = (v: unknown): v is LangsInfo['langs'][number] =>
   isObject(v) && typeof v['id'] === 'string' && typeof v['pinyin'] === 'boolean' && Array.isArray(v['modes']) && v['modes'].every(isMode);
 
-// LANGS 频道的数据；格式不对返回 null
+// LANGS 频道的数据；格式不正确时返回 null
 export function parseLangsInfo(v: unknown): LangsInfo | null {
   if (!isObject(v)) return null;
   const { langs, modes, sogouWords } = v;
@@ -32,7 +32,7 @@ export function parseLangsInfo(v: unknown): LangsInfo | null {
   return { langs, modes, sogouWords };
 }
 
-// SOGOU_DONE 频道的数据；格式不对返回 null
+// SOGOU_DONE 频道的数据；格式不正确时返回 null
 export function parseSogouResult(v: unknown): SogouImport | null {
   if (!isObject(v)) return null;
   if (v['ok'] === true && typeof v['count'] === 'number') return { ok: true, count: v['count'] };

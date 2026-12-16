@@ -1,4 +1,4 @@
-// 外接输入引擎(远程服务 keyboard-engine)的提供方发布的状态、回的结果：别的组件给的东西，在这里收窄后才用。
+// 外接输入引擎(远程服务 keyboard-engine)的提供方发布的状态、回的结果：来自其他组件的数据，在此收窄后使用。
 
 import type { CandidateItem, CandidateSlice, KeyboardEngineInput, KeyboardEngineResult, KeyboardEngineState, KeyboardEngineUpdate } from '@konkon-lab/foxpanel-sdk';
 import { isInputId, MAX_SLICE } from '../../_shared/keyboard-engine.ts';
@@ -48,7 +48,7 @@ function readUpdate(raw: unknown): KeyboardEngineUpdate | null {
   return result && isObject(raw) && isInputId(raw['input']) ? { ...result, input: raw['input'] } : null;
 }
 
-// 提供方发布的状态：格式不对的语言、id 重复的语言不要；状态不是对象时为 null
+// 提供方发布的状态：舍弃格式错误或 id 重复的语言；状态不是对象时为 null
 export function readEngineState(raw: unknown): KeyboardEngineState | null {
   if (!isObject(raw)) return null;
   const list: unknown = raw['inputs'];

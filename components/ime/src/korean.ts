@@ -3,7 +3,7 @@
 import { HangulComposer } from './hangul.ts';
 import type { HanjaDict } from './hanja.ts';
 
-// 汉字候选最多给多少个
+// 汉字候选的数量上限
 const MAX_CANDIDATES = 60;
 
 export interface KoCandidate {

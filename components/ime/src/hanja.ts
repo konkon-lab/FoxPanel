@@ -1,5 +1,5 @@
 // 韩文汉字词库(libhangul 的 hanja.txt，每行 韩文:汉字:释义)：按韩文查汉字。
-// 词库有几兆：preload 提前读入(读文件不占主线程)，没读完就查询时当场同步读。
+// 词库有几兆：preload 提前读入(读文件不占主线程)，读取完成前查询时改为同步读取。
 
 import fs from 'node:fs';
 
@@ -29,7 +29,7 @@ export class HanjaDict {
     this.file = file;
   }
 
-  // 提前读入词库；在读的时候再调返回同一次读取，读不了时抛出(下次调用重读)
+  // 提前读入词库；读取期间再次调用返回同一读取，读取失败时抛出异常(下次调用重新读取)
   preload(): Promise<void> {
     if (this.map) return Promise.resolve();
     this.loading ??= fs.promises.readFile(this.file, 'utf8')

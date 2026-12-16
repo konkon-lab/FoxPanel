@@ -17,13 +17,13 @@ class FakeIme implements ImePort {
   input = '';
   schema: string | null = null;
   switches: Record<string, boolean> = {};
-  delayMs = 0;                 // 每个请求晚多久回(毫秒)
+  delayMs = 0;                 // 每个请求的响应延迟(毫秒)
   failing = new Set<string>(); // 这些 kind 的请求报错
   readonly kinds: string[] = [];
   stopped = false;
   private readonly held = new Map<string, Promise<void>>();
 
-  // 按住某种请求不回，调返回的函数才放行
+  // 暂缓响应某类请求，调用返回的函数后才继续
   hold(kind: string): () => void {
     let open = (): void => undefined;
     this.held.set(kind, new Promise(resolve => { open = resolve; }));
@@ -117,7 +117,7 @@ class Rig {
   readonly clipboard = { text: '', delayMs: 0, broken: false };
   readonly dictation = { can: true, on: false, told: [] as boolean[] };   // told = 发给语音输入的提供方的开和关，按先后
   live = false;                // 有收实时内容的输出
-  outputs: KeyboardState['outputs'] = [];   // 装着的发送目标
+  outputs: KeyboardState['outputs'] = [];   // 已安装的发送目标
   readonly switched: [string, boolean][] = [];   // 开关过的组件
   cleared = 0;                 // 清除各输出显示内容的次数
   readonly kb: KeyboardService;
@@ -166,7 +166,7 @@ class Rig {
     return this.states.at(-1) ?? assert.fail('没有推过状态');
   }
 
-  // 推出去的状态里 idleKey 一栏出现过的各份，按先后；同一个序号只算一份
+  // 已推送状态中 idleKey 字段出现过的各个值，按先后排列；同一序号只计一次
   get idle(): IdleKeyNotice[] {
     const seen: IdleKeyNotice[] = [];
     for (const { idleKey } of this.states) if (idleKey && idleKey.seq !== seen.at(-1)?.seq) seen.push(idleKey);
@@ -182,13 +182,13 @@ class Rig {
     for (const c of letters) await this.key(`Key${c.toUpperCase()}` as KeyCode);
   }
 
-  // 等排着的操作都做完(refresh、dictated 不返回 promise)
+  // 等待队列中的操作全部完成(refresh、dictated 不返回 promise)
   settle(): Promise<void> {
     return this.kb.act({ kind: 'caret', position: Number.MAX_SAFE_INTEGER });
   }
 }
 
-test('外接输入引擎：按候选的标识点选和数字键选词，候选里没有 emoji；面板收起时结束会话，之后迟到的变化不用；切回内置拼音', async () => {
+test('外接输入引擎：按候选的标识点选和数字键选词，候选里没有 emoji；面板收起时结束会话，此后延迟到达的变化不予采用；切换回内置拼音', async () => {
   const r = await ready('zh');
   r.packs.push(EXT);
   let revision = 0;
@@ -235,7 +235,7 @@ test('外接输入引擎：按候选的标识点选和数字键选词，候选�
   r.kb.stop();
 });
 
-test('外接输入引擎：自己发生的变化按序号用一次；续取候选交给提供方，没在输入中时不问', async () => {
+test('外接输入引擎：自己发生的变化按序号用一次；续取候选转交提供方，未处于输入中时不发起请求', async () => {
   const r = await ready('zh');
   r.packs.push(EXT);
   const asked: unknown[] = [];
@@ -253,7 +253,7 @@ test('外接输入引擎：自己发生的变化按序号用一次；续取候�
   assert.deepEqual([r.last.text, r.last.composition, r.last.candidatesNext], ['好', 'ni', 3]);
   assert.deepEqual(await r.kb.candidateSlice(3, 20), { items: [{ index: 7, text: '拟' }], next: 8 });
   assert.deepEqual(asked.at(-1), { kind: 'candidateSlice', after: 3, limit: 20 });
-  // 内置的语言候选都在状态里：续取是空的一段，不问提供方
+  // 内置语言的候选均在状态中：续取结果为空，不向提供方请求
   await r.kb.act({ kind: 'lang', lang: 'zh' });
   const before = asked.length;
   await r.type('ni');
@@ -263,7 +263,7 @@ test('外接输入引擎：自己发生的变化按序号用一次；续取候�
   r.kb.stop();
 });
 
-test('外接输入引擎：提供方换了之后结果的序号从头记；它状态里已有的那份变化只记序号不用', async () => {
+test('外接输入引擎：提供方变更后结果序号重新计数；其状态中已有的变化仅记录序号、不予采用', async () => {
   const r = await ready('zh');
   r.packs.push(EXT);
   const result = (revision: number, patch: object = {}): object => (
@@ -272,15 +272,15 @@ test('外接输入引擎：提供方换了之后结果的序号从头记；它�
   await r.kb.act({ kind: 'lang', lang: EXT.id });
   await r.key('KeyN');
   assert.equal(r.last.composition, 'ni');
-  // 同一个提供方：序号不比用过的新的结果不用
+  // 同一提供方：序号不大于已采用结果的不予采用
   r.engine = () => Promise.resolve(result(1, { composition: 'n', compositionCaret: 1 }));
   await r.key('KeyN');
   assert.equal(r.last.composition, 'ni');
-  // 提供方重新登记，序号从 1 起：照用
+  // 提供方重新登记，序号从 1 开始：正常采用
   r.kb.engineRestarted(null);
   await r.key('KeyN');
   assert.equal(r.last.composition, 'n');
-  // 刚看到的提供方状态里已有一份变化：只记它的序号，比它新的才用
+  // 首次读取的提供方状态中已有变化：仅记录其序号，只采用更新的变化
   r.kb.engineRestarted({ pack: EXT.id, revision: 7 });
   r.kb.engineUpdate(EXT.id, { ...result(7, { commit: '旧' }) } as never);
   await r.settle();
@@ -319,7 +319,7 @@ test('外接输入引擎：状态刷新后仍能逐键退格，删空后继续�
   await r.key('Backspace');
   await r.key('Backspace');
   assert.deepEqual([r.last.text, r.last.composition], ['', '']);
-  // 提供方不在(回 null)、回的格式不对、调用失败：这个键不生效，后面的照常
+  // 提供方不可用(返回 null)、返回格式错误、调用失败：该键不生效，后续按键正常处理
   r.engine = () => Promise.resolve(null);
   await r.type('n');
   r.engine = () => Promise.resolve({ revision: 'x' });
@@ -385,7 +385,7 @@ test('拼音：字母进输入串，候选里没有 emoji；空格上屏第一�
   await r.type('hao');
   await r.key('Digit2');
   assert.equal(r.last.text, '[ni][hao]2');
-  // 没有那么多候选的数字不做事
+  // 超出候选数量的数字键不生效
   await r.type('a');
   await r.key('Digit9');
   assert.equal(r.last.composition, 'a');
@@ -557,7 +557,7 @@ test('韩文：拼好的音节上屏，在拼的留在输入串；退格退字�
   r.kb.stop();
 });
 
-test('排队：rime 回得慢时，后面的键等前面的结果', async () => {
+test('排队：rime 响应较慢时，后续按键等待前序结果', async () => {
   const r = await ready('zh');
   r.ime.delayMs = 5;
   const all = [r.key('KeyN'), r.key('KeyI'), r.key('Space'), r.key('Digit1'), r.key('KeyA'), r.key('Enter'), r.kb.act({ kind: 'text', text: '!' })];
@@ -567,7 +567,7 @@ test('排队：rime 回得慢时，后面的键等前面的结果', async () => 
   r.kb.stop();
 });
 
-test('排队：粘贴等剪贴板时按的键排在粘贴后面；一个操作出错不卡住后面的', async () => {
+test('排队：粘贴等剪贴板时按的键排在粘贴后面；单个操作出错不阻塞后续操作', async () => {
   const r = await ready('zh');
   r.clipboard.text = 'a\r\nb';
   r.clipboard.delayMs = 5;
@@ -597,7 +597,7 @@ test('rime 没启动：直接打字母和韩文照常，用到 rime 的键不生
   await r.type('dk');
   assert.equal(r.last.composition, '아');
   assert.equal(r.last.lang, 'ko');
-  // 没启动时重新部署只定当前语言
+  // 未启动时重新部署仅确定当前语言
   r.packs = [ZH];
   await r.kb.redeploy();
   assert.equal(r.last.lang, 'zh');
@@ -620,7 +620,7 @@ test('初始化失败：一直不就绪，装卸语言不会让它变成就绪',
   r.kb.stop();
 });
 
-test('重新部署：丢弃没打完的输入，部署期间不就绪，完了重选方案；部署失败也回到就绪', async () => {
+test('重新部署：丢弃未完成的输入，部署期间不就绪，部署完成后重新选择方案；部署失败也恢复就绪', async () => {
   const r = await ready('zh');
   await r.type('ni');
   const release = r.ime.hold('deploy');
@@ -676,7 +676,7 @@ test('启动时就要求重新部署：排在初始化后面', async () => {
   r.kb.stop();
 });
 
-test('refresh：当前语言关掉了就用第一个开着的，没打完的输入丢弃', async () => {
+test('refresh：当前语言停用时改用第一个启用的语言，丢弃未完成的输入', async () => {
   const r = await ready('zh');
   await r.type('ni');
   r.packs = [EN, KO];
@@ -686,7 +686,7 @@ test('refresh：当前语言关掉了就用第一个开着的，没打完的输�
   assert.equal(r.last.pack.id, 'en');
   assert.equal(r.last.composition, '');
   assert.equal(r.ime.schema, 'easy_en');
-  // 设置里的语言没动：再开回来时回到它
+  // 设置中的语言保持不变：重新启用后切换回该语言
   assert.equal(r.settings.lang, 'zh');
   r.packs = [EN, ZH];
   r.kb.refresh();
@@ -713,7 +713,7 @@ test('切换语言和模式：关着的语言不能切；同一语言换模式�
   r.kb.stop();
 });
 
-test('语音输入：开着时没说完的一句只显示，说完的插入；别处停了跟着结束；语音输入没接上时开不了', async () => {
+test('语音输入：开启时未完成的语句仅显示，完成的语句插入；在其他位置停止时随之结束；语音输入不可用时无法开启', async () => {
   const r = await ready('zh');
   r.kb.dictated('忽略', true);
   await r.kb.act({ kind: 'dictate' });
@@ -773,7 +773,7 @@ test('复制、选区、清空', async () => {
   r.kb.stop();
 });
 
-test('开关发送目标：只开关装着的发送目标(关着的也算)，别的 id 不做；清除各发送目标显示的内容照转', async () => {
+test('开关发送目标：仅启停已安装的发送目标(含已停用的)，忽略其他 id；清除各发送目标显示内容的操作照常转发', async () => {
   const r = await ready('zh');
   r.outputs = [{ id: 'a.out', name: 'A', on: true }, { id: 'b.out', name: 'B', on: false }];
   r.kb.refresh();
@@ -788,7 +788,7 @@ test('开关发送目标：只开关装着的发送目标(关着的也算)，别
     await r.kb.act({ kind: 'output', id, on: true });
   }
   assert.equal(r.switched.length, 2);
-  // 发送目标卸掉之后它的 id 也不做
+  // 发送目标卸载后忽略其 id
   r.outputs = [];
   await r.kb.act({ kind: 'output', id: 'a.out', on: true });
   assert.equal(r.switched.length, 2);
@@ -803,12 +803,12 @@ test('搜狗导入：rime 没就绪时不导入', async () => {
   r.kb.stop();
 });
 
-test('自动送出：文字没变的编辑(边界上的退格 / Delete、删了马上打回来、值没变的设置)不把同一句再送一遍', async t => {
+test('自动送出：文字未变化的编辑(边界上的退格 / Delete、删除后立即重新输入、值未变的设置)不重复送出同一句', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = new Rig('en', { en: 'letter' });
   r.live = true;
   await r.kb.act({ kind: 'settings', patch: { autoSend: true } });
-  // 停手够自动送出的时间，返回到这时送出去的文字
+  // 停止输入达到自动送出时长，返回截至此时已送出的文字
   const rested = async (): Promise<string[]> => {
     t.mock.timers.tick(1500);
     await new Promise(resolve => setImmediate(resolve));
@@ -837,7 +837,7 @@ test('自动送出：文字没变的编辑(边界上的退格 / Delete、删了�
   r.kb.stop();
 });
 
-test('setMode：前面的操作没做完时连改两种语言的模式，两个都留下', async () => {
+test('setMode：前序操作未完成时连续修改两种语言的模式，两项均被保留', async () => {
   const r = await ready('zh');
   const release = r.ime.hold('key');
   const typed = r.key('KeyN');
@@ -854,7 +854,7 @@ test('setMode：前面的操作没做完时连改两种语言的模式，两个�
   r.kb.stop();
 });
 
-test('退格：输入框空着才记进状态的 idleKey，按住时从有字删到空不记，松开再按才记，序号每次加 1', async t => {
+test('退格：仅在输入框为空时写入状态的 idleKey，长按从有字删至空时不写入，松开后再次按下才写入，序号每次加 1', async t => {
   const r = new Rig('en', { en: 'letter' });
   t.after(() => r.kb.stop());
   await r.kb.start();
@@ -871,7 +871,7 @@ test('退格：输入框空着才记进状态的 idleKey，按住时从有字删
   assert.deepEqual(r.idle, [{ seq: 1, key: 'Backspace', repeat: false }, { seq: 2, key: 'Backspace', repeat: true }]);
 });
 
-test('退格：在拼的输入串不算空，删输入串时 idleKey 不动', async t => {
+test('退格：正在组字的输入串不视为空，删除输入串时 idleKey 不变', async t => {
   const r = new Rig('zh');
   t.after(() => r.kb.stop());
   await r.kb.start();
@@ -892,7 +892,7 @@ test('语音输入中还没说完的一句不算空，这时的退格 idleKey �
   assert.deepEqual([r.last.dictation, r.last.idleKey], ['你', { seq: 1, key: 'Backspace', repeat: false }]);
 });
 
-test('输入框空着时的按键：外接输入引擎没回结果也推一次带着 idleKey 的状态，别的键和操作不动序号', async t => {
+test('输入框为空时的按键：外接输入引擎未返回结果时也推送一次含 idleKey 的状态，其他按键和操作不改变序号', async t => {
   const r = new Rig(EXT.id);
   r.packs = [EXT];
   t.after(() => r.kb.stop());
@@ -908,7 +908,7 @@ test('输入框空着时的按键：外接输入引擎没回结果也推一次�
   assert.deepEqual(r.idle, [{ seq: 1, key: 'ArrowLeft', repeat: false }]);
 });
 
-test('方向键：输入框空着才记进 idleKey，有字时只动输入框的光标', async t => {
+test('方向键：仅在输入框为空时写入 idleKey，有文字时仅移动输入框光标', async t => {
   const r = new Rig('en', { en: 'letter' });
   t.after(() => r.kb.stop());
   await r.kb.start();

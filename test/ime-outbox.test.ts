@@ -4,7 +4,7 @@ import type { KeyboardSettings, OutputPayload } from '@konkon-lab/foxpanel-sdk';
 import { Outbox } from '../components/ime/src/outbox.ts';
 import { DEFAULT_KEYBOARD } from '../components/ime/src/settings.ts';
 
-// 让等着的 promise 回调跑完
+// 等待挂起的 promise 回调执行完毕
 const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 interface Rig {
@@ -15,7 +15,7 @@ interface Rig {
   logs: string[];
 }
 
-// 定时器换成假的；默认有收实时内容、能显示「正在输入」的输出
+// 使用模拟定时器；默认包含接收实时内容、可显示「正在输入」的输出
 function rig(t: TestContext, settings: Partial<KeyboardSettings> = {}): Rig {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const env: Rig['env'] = { text: '', settings: { ...DEFAULT_KEYBOARD, ...settings }, live: true, canType: true, translate: text => Promise.resolve(text) };
@@ -92,7 +92,7 @@ test('自动送出：清空后再打出同一句会再送；空文字、没开�
 
 test('自动送出：同一句只送一次——文字没变的编辑、改了又回到同一句、值没变的开关都不重发', async t => {
   const r = rig(t, { autoSend: true });
-  // 等够自动送出的时间，返回到这时送出去的文字
+  // 等待达到自动送出的时长，返回截至此时已送出的文字
   const rested = async (): Promise<string[]> => {
     t.mock.timers.tick(1500);
     await flush();
@@ -130,7 +130,7 @@ test('自动送出：手动发送后留在输入框里的同一句，再编辑�
   assert.deepEqual(r.sent.map(s => s.live), [true, false]);
 });
 
-test('自动送出：翻译回来时没发出去的不算送过；同一句有两次在等翻译时只发一次', async t => {
+test('自动送出：翻译返回时未发出的不计为已送出；同一句有两次等待翻译时只发送一次', async t => {
   const r = rig(t, { autoSend: true });
   const waiting: ((spoken: string) => void)[] = [];
   r.env.translate = () => new Promise(resolve => { waiting.push(resolve); });
@@ -173,7 +173,7 @@ test('实时内容：翻译回来时输入框已经变了就不发', async t => 
   assert.deepEqual(r.sent, []);
 });
 
-test('PIN：开启时马上显示一次，之后每 2 秒重发；输入框为空时不发，关掉后停', async t => {
+test('PIN：开启时立即显示一次，之后每 2 秒重发；输入框为空时不发送，关闭后停止', async t => {
   const r = rig(t);
   r.env.text = 'pin';
   r.env.settings = { ...r.env.settings, pinMessage: true };
@@ -195,7 +195,7 @@ test('PIN：开启时马上显示一次，之后每 2 秒重发；输入框为�
   assert.equal(r.sent.length, 2);
 });
 
-test('PIN：设置里本来就开着时一建好就开始，和 rime 无关', async t => {
+test('PIN：设置中已开启时创建后即开始，与 rime 无关', async t => {
   const r = rig(t, { pinMessage: true });
   r.env.text = 'pin';
   t.mock.timers.tick(2000);
@@ -207,7 +207,7 @@ test('PIN：设置里本来就开着时一建好就开始，和 rime 无关', as
   assert.equal(r.sent.length, 1);
 });
 
-test('正在输入：打字时显示，6 秒没再打撤掉；关掉提示时马上撤掉；没有能显示的输出时不发', t => {
+test('正在输入：打字时显示，6 秒内无输入则取消；关闭提示时立即取消；无可显示的输出时不发送', t => {
   const r = rig(t);
   r.box.typed();
   t.mock.timers.tick(5000);
@@ -254,7 +254,7 @@ test('发送：发给全部开着的输出，带译文；翻译失败用原文�
   assert.deepEqual(r.logs, ['translate failed: no key']);
 });
 
-test('翻译失败且错误没有文字：照原文发出去；发送和实时内容交给输出后不等结果、不另记日志', async t => {
+test('翻译失败且错误没有文字：按原文发送；发送和实时内容交给输出后不等结果、不另记日志', async t => {
   const r = rig(t);
   r.env.translate = () => Promise.reject(new Error(''));
   r.box.send('hi');

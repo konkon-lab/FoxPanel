@@ -10,8 +10,8 @@ export const DEFAULT_KEYBOARD: KeyboardSettings = {
 
 const SWITCHES = ['showTyping', 'autoSend', 'pinMessage'] as const;
 
-// 设置(或设置的补丁)里格式对的项，其余丢掉；modes 里不是字符串的项丢掉。
-// 语言和模式对不对得上现有的语言由键盘服务检查
+// 保留设置(或设置补丁)中格式正确的项，其余舍弃；modes 中非字符串的项予以舍弃。
+// 语言和模式是否与现有语言匹配由键盘服务检查
 export function parseSettings(raw: unknown): Partial<KeyboardSettings> {
   if (!isObject(raw)) return {};
   const out: Partial<KeyboardSettings> = {};
@@ -25,5 +25,5 @@ export function parseSettings(raw: unknown): Partial<KeyboardSettings> {
   return out;
 }
 
-// 完整的设置：raw 里格式对的项盖在 base 上
+// 完整的设置：以 raw 中格式正确的项覆盖 base
 export const normalizeKeyboard = (raw: unknown, base: KeyboardSettings = DEFAULT_KEYBOARD): KeyboardSettings => ({ ...base, ...parseSettings(raw) });

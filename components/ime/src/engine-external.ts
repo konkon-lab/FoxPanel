@@ -1,5 +1,5 @@
-// 外接输入引擎(远程服务 keyboard-engine)的语言：键交给提供方，输入串、候选和上屏文字用它回来的；
-// 不是哪次调用引起的变化经它状态里的 update 送来。
+// 外接输入引擎(远程服务 keyboard-engine)的语言：按键交给提供方，输入串、候选和上屏文字采用提供方返回的结果；
+// 非调用引起的变化通过其状态中的 update 传递。
 
 import type { CandidateSlice, KeyboardEngineResult, KeyCode } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
@@ -15,7 +15,7 @@ export type EngineRequest =
   | { kind: 'cancel' }
   | { kind: 'reset' };
 
-// 把一次调用交给提供方并返回它回的东西(没收窄)；pack = 语言 id，不是外接输入引擎这一刻提供的语言时返回 null
+// 将一次调用交给提供方并返回其结果(未收窄)；pack = 语言 id，不属于外接输入引擎当前提供的语言时返回 null
 export type EngineCall = (pack: string, request: EngineRequest) => Promise<unknown>;
 
 export class ExternalEngine implements InputEngine {
@@ -29,7 +29,7 @@ export class ExternalEngine implements InputEngine {
     this.host = host;
   }
 
-  // 用一份结果：调用的回执和 update 谁先到都行，序号不比用过的新就丢掉
+  // 采用一份结果：调用的回执和 update 到达顺序不限，序号不新于已采用的结果时丢弃
   private apply(result: KeyboardEngineResult): void {
     const pack = this.host.pack.id;
     if (result.revision <= (this.used.get(pack) ?? 0)) return;
@@ -39,7 +39,7 @@ export class ExternalEngine implements InputEngine {
     this.host.emit();
   }
 
-  // 发调用并用它的结果，返回结果；提供方不在、出错、回的格式不对时返回 null
+  // 发出调用并采用其结果，返回结果；提供方不存在、出错或返回格式不正确时返回 null
   private async ask(request: EngineRequest): Promise<KeyboardEngineResult | null> {
     try {
       const result = readEngineResult(await this.call(this.host.pack.id, request));
@@ -56,8 +56,8 @@ export class ExternalEngine implements InputEngine {
     this.apply(result);
   }
 
-  // 提供方换了(含没了、重新登记)：记着的序号作废，新的提供方从头数。seen = 它状态里已经有的那份变化，
-  // 是上一位使用者那时候的，只记序号不用
+  // 提供方变更(含注销、重新登记)：已记录的序号作废，新提供方的序号重新计数。seen = 其状态中已有的变化，
+  // 属于上一位使用者，仅记录序号不采用
   restart(seen: { pack: string; revision: number } | null): void {
     this.used.clear();
     if (seen) this.used.set(seen.pack, seen.revision);
@@ -81,7 +81,7 @@ export class ExternalEngine implements InputEngine {
     // 不在输入中：数字、空格直接插入，编辑键对着输入框
     if (!host.composing && (!m || m.digit || m.char === ' ')) return m ? host.insert(m.char) : host.editKey(code);
     const result = await this.ask({ kind: 'key', code });
-    // 提供方不处理的可打字的键照原样插入；输入中的编辑键只交给它，删空输入串的那一下不动输入框
+    // 提供方未处理的可输入字符键按原字符插入；输入中的编辑键仅交给提供方，清空输入串的那次按键不影响输入框
     if (m && result && !result.handled && !host.composing) host.insert(m.char);
   }
 
@@ -103,7 +103,7 @@ export class ExternalEngine implements InputEngine {
     this.host.show('', 0, []);
   }
 
-  // 结束提供方的会话，没打完的输入一起丢掉
+  // 结束提供方的会话，并丢弃未完成的输入
   async release(): Promise<void> {
     await this.ask({ kind: 'reset' });
     this.host.show('', 0, []);

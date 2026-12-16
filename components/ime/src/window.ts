@@ -1,4 +1,4 @@
-// 输入法组件的主窗口部分：从主进程部分拿语言信息；往语言组件的详情放「基础设置」一节(输入模式、搜狗词库导入)。
+// 输入法组件的主窗口部分：从主进程部分获取语言信息，并在语言组件详情中添加「基础设置」一节(输入模式、搜狗词库导入)。
 
 import type { WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { defineAll } from '../../_shared/window/i18n.ts';

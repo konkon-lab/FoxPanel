@@ -5,7 +5,7 @@ import { errorText } from '../../_shared/util.ts';
 import { Rime } from './rime.ts';
 import type { ImeMessage, ImeRequest, ImeResult } from './protocol.ts';
 
-// 一次最多取多少个候选：单个声母、单个字母有几千个，全取会让每次按键都卡
+// 单次获取候选的上限：单个声母、单个字母有数千个候选，全部获取会导致每次按键明显卡顿
 const MAX_CANDIDATES = 200;
 
 let rime: Rime | null = null;

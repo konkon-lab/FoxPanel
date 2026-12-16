@@ -7,7 +7,7 @@ import imePage from '../components/ime/src/page.ts';
 import { TEXT } from '../components/ime/src/words.ts';
 import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 
-// 输入法的页面部分用到的那部分页面宿主
+// 输入法页面部分所用的页面宿主接口
 type HostContext = Pick<PageContext, 'relay' | 'overlay' | 'i18n'> & {
   provide(name: string, value: unknown): void;
   effect(fn: () => () => void): void;
@@ -15,7 +15,7 @@ type HostContext = Pick<PageContext, 'relay' | 'overlay' | 'i18n'> & {
   panel: Pick<PageContext['panel'], 'select'> & { visible: boolean };
 };
 
-// 假的面板页面：远程服务是页面宿主的那一份，接在假的 window.fox 上；push 像宿主那样推一份状态(每次都是新对象)
+// 模拟面板页面：远程服务使用页面宿主的实现，连接到模拟的 window.fox；push 按宿主的方式推送状态(每次均为新对象)
 interface Rig {
   ctx: HostContext;
   used: [string, boolean][];
@@ -23,7 +23,7 @@ interface Rig {
   events: unknown[][];                     // 页面部分发的事件(名字和参数)
   failures: string[];
   veils: string[];                         // 弹层的开和关(「open 选项」「close」)
-  selects: [string, string | null][];      // 告诉面板的「这个插槽用哪个部件」，按说的先后
+  selects: [string, string | null][];      // 通知面板各插槽所用的部件，按通知先后排列
   push(state: KeyboardState | null): void;
   load(): KbService;                       // 加载页面部分，返回它提供的 kb
   unload(): void;                          // 卸载页面部分
@@ -91,7 +91,7 @@ test('输入法的页面部分：订阅远程服务 keyboard 并提供 kb；状�
   assert.deepEqual(r.events, []);
 });
 
-test('输入法的页面部分：状态始终是同一个响应式对象，内容跟着远程服务；提供者没了回到空状态，回来后接上', () => {
+test('输入法的页面部分：状态始终是同一个响应式对象，内容与远程服务同步；提供者不可用时恢复为空状态，恢复后重新同步', () => {
   const r = rig();
   const kb = r.load();
   const state = kb.state;
@@ -133,18 +133,18 @@ test('输入法的页面部分：只有内容变了的字段触发依赖', () =>
   assert.deepEqual(fired, ['candidates', 'settings']);
   assert.deepEqual([kb.state.candidates[0]?.text, kb.state.settings.autoSend], ['好', true]);
 
-  // 一模一样的状态：什么都不触发
+  // 完全相同的状态：不触发任何依赖
   fired.length = 0;
   r.push({ ...first, text: 'ab', caret: 2, candidates: [{ index: 0, text: '好' }], settings: { ...first.settings, autoSend: true } });
   assert.deepEqual(fired, []);
 
-  // 提供者没了：回到空状态，值变了的字段和对象字段(换成空状态里的对象)各触发一次
+  // 提供者不可用：恢复为空状态，值变化的字段和对象字段(替换为空状态中的对象)各触发一次
   r.push(null);
   assert.deepEqual(fired, ['ready', 'packs', 'pack', 'mode', 'text', 'caret', 'candidates', 'outputs', 'settings']);
   for (const stop of stops) stop();
 });
 
-test('输入法的页面部分：状态里的 idleKey 跟着远程服务，序号变了才触发依赖，提供者没了是 null', () => {
+test('输入法的页面部分：状态里的 idleKey 与远程服务同步，序号变化才触发依赖，提供者不可用时为 null', () => {
   const r = rig();
   const kb = r.load();
   assert.equal(kb.state.idleKey, null);
@@ -160,9 +160,9 @@ test('输入法的页面部分：状态里的 idleKey 跟着远程服务，序�
   stop();
 });
 
-test('输入法的页面部分：这一页已经有键盘状态时，加载完就是它', () => {
+test('输入法的页面部分：页面已有键盘状态时，加载后直接采用该状态', () => {
   const r = rig();
-  // 页面里别的代码用着同一个远程服务，状态已经到了
+  // 页面中其他代码正在使用同一远程服务，状态已送达
   const remote = r.ctx.relay.use('keyboard');
   r.push(keyboard({ text: 'x' }));
   assert.equal(remote.state?.text, 'x');
@@ -171,7 +171,7 @@ test('输入法的页面部分：这一页已经有键盘状态时，加载完�
   assert.deepEqual(r.used, [['keyboard', true]]);
 });
 
-test('输入法的页面部分：每次状态到了发 kb/change(带着 kb 的状态)，翻页发 kb/page', () => {
+test('输入法的页面部分：每次收到状态时发出 kb/change(附带 kb 的状态)，翻页时发出 kb/page', () => {
   const r = rig();
   const kb = r.load();
   r.push(keyboard({ text: 'a' }));
@@ -196,7 +196,7 @@ test('输入法的页面部分：操作按发出的先后交给宿主，不等�
   ]);
 });
 
-test('输入法的页面部分：没部署好(没有状态、ready 为假)期间开着一层点不掉的提示，部署好了关掉，提供者没了又盖上', () => {
+test('输入法的页面部分：未部署完成(无状态或 ready 为假)期间显示一层不可关闭的提示，部署完成后关闭，提供者不可用时重新显示', () => {
   const r = rig();
   r.load();
   // 加载时还没有状态：立即盖上
@@ -208,14 +208,14 @@ test('输入法的页面部分：没部署好(没有状态、ready 为假)期间
   // 部署好之后的状态变化不动提示
   r.push(keyboard({ text: 'ab' }));
   assert.equal(r.veils.length, 2);
-  // 输入法进程没了、重新部署：盖上；回来后关掉
+  // 输入法进程退出或重新部署时显示提示，恢复后关闭
   r.push(null);
   r.push(keyboard({ ready: false }));
   r.push(keyboard());
   assert.deepEqual(r.veils.slice(2), ['open {"dismiss":false}', 'close']);
 });
 
-test('输入法的页面部分：加载时已经部署好就不盖提示；要宿主的 overlay 和 i18n', () => {
+test('输入法的页面部分：加载时已部署完成则不显示提示；依赖宿主的 overlay 和 i18n', () => {
   const r = rig();
   r.ctx.relay.use('keyboard');
   r.push(keyboard());
@@ -230,7 +230,7 @@ test('输入法的页面部分：提示的文字五种界面语言都有，互�
   assert.ok(words.every(Boolean));
 });
 
-test('输入法的页面部分：同一次按下里再来的退格、方向键标成连发，再按一次是新的', () => {
+test('输入法的页面部分：同一次按下中后续的退格、方向键标记为连发，重新按下时视为新的按键', () => {
   const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const downs: (() => void)[] = [];
   const fake = { addEventListener: (_type: string, fn: () => void) => { downs.push(fn); }, removeEventListener: () => undefined };
@@ -258,7 +258,7 @@ test('输入法的页面部分：同一次按下里再来的退格、方向键�
   }
 });
 
-test('输入法的页面部分：把当前语言的键盘布局告诉面板(layout 插槽用哪个部件)；语言换了、布局换了才再说，没有布局时说 null', async () => {
+test('输入法的页面部分：把当前语言的键盘布局通知面板(layout 插槽所用部件)；语言或布局变化时才重新通知，无布局时通知 null', async () => {
   const r = rig();
   r.load();
   assert.deepEqual(r.selects, [['layout', null]]);

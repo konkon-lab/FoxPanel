@@ -1,4 +1,4 @@
-// 语言组件 → rime 用户目录：已装的语言组件(开不开都算)把 rime/ 里的文件复制进用户目录，记下清单，卸载后删掉；
+// 语言组件 → rime 用户目录：已安装的语言组件(无论是否启用)把 rime/ 里的文件复制进用户目录，记下清单，卸载后删除；
 // schema_list 按全部已装语言的方案生成。开关只影响语言面板，不用重新部署。
 
 import fs from 'node:fs';
@@ -58,8 +58,8 @@ export class LangFiles {
     this.reserved = new Set([...reserved, ...RESERVED].map(f => f.toLowerCase()));
   }
 
-  // 已装的语言组件对上 rime 用户目录：contributes.keyboard 不对、文件检查不过的跳过并记日志，其余的文件同步进去，方案写进 schema_list。
-  // 返回能用的输入语言(用哪个键盘布局由调用方按在用的布局组件定)，和用户目录有没有变(变了要重新部署)
+  // 使 rime 用户目录与已安装的语言组件一致：contributes.keyboard 无效或文件检查未通过的跳过并记录日志，其余的文件同步进去，方案写进 schema_list。
+  // 返回可用的输入语言(键盘布局由调用方根据启用的布局组件确定)，以及用户目录是否变化(变化时需重新部署)
   apply(installed: readonly { dir: string; manifest: Manifest }[], log: MainContext['log']): { packs: Lang[]; changed: boolean } {
     const skip = (id: string, e: unknown): void => log(`${id} skipped: ${errorText(e)}`, 'error');
     const parsed = installed.flatMap(({ dir, manifest }): LangComponent[] => {
@@ -101,7 +101,7 @@ export class LangFiles {
     return fs.existsSync(path.join(dir, 'rime', f)) || fs.existsSync(path.join(this.dirs.shared, f));
   }
 
-  // 装之前检查：方案文件齐全；文件不和程序自己的、内置的、别的语言的重名。不过时抛出带原因的 Error
+  // 装之前检查：方案文件齐全；文件不和程序自己的、内置的、别的语言的重名。检查未通过时抛出带原因的 Error
   check(c: LangComponent, others: readonly LangComponent[]): void {
     for (const s of schemasOf(c.ime)) if (!this.hasSchema(c.dir, s)) throw new Error(`没有 ${s}.schema.yaml`);
     const owners = new Map<string, string>();
@@ -118,7 +118,7 @@ export class LangFiles {
     }
   }
 
-  // 用户目录对上已装的语言：新的、改过的文件复制进去，卸掉的语言的文件删掉；返回是否有变化(有就要重新部署)
+  // 使用户目录与已安装的语言一致：复制新增或修改的文件，删除已卸载语言的文件；返回是否有变化(有变化时需重新部署)
   sync(langs: readonly LangComponent[]): boolean {
     const before = this.record();
     const after: Record<string, string[]> = {};
@@ -149,7 +149,7 @@ export class LangFiles {
     return changed;
   }
 
-  // 删一个文件，空出来的文件夹一起删
+  // 删除一个文件，并删除由此变空的文件夹
   private removeFile(f: string): void {
     fs.rmSync(path.join(this.dirs.user, f), { force: true });
     let d = path.dirname(f);

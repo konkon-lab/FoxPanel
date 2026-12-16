@@ -92,7 +92,7 @@ export class RimeEngine implements InputEngine {
     }
   }
 
-  // 选方案和开关；直接打字母的模式清掉 rime 里没打完的输入
+  // 选择方案和开关；直接输入字母的模式下清除 rime 中未完成的输入
   async use(): Promise<void> {
     const schema = this.schema;
     if (schema) await this.ask({ kind: 'schema', id: schema, switches: this.switches });
@@ -131,7 +131,7 @@ export class RimeEngine implements InputEngine {
   }
 
   release(): void {
-    // 没有占着的东西
+    // 无需释放的资源
   }
 
   more(): CandidateSlice {

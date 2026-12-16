@@ -1,10 +1,10 @@
 // 输入法组件(独立进程)：键盘引擎——rime(工作线程)、韩文、搜狗词库、语言文件同步，加上输入框、候选、发送、自动送出、PIN、
-// 翻译、语音输入这条流程。状态经远程服务 keyboard 发布，键盘面板里的部件和别的组件发来的操作、识别结果从它收(收窄在 served.ts)。
-// 发送目标、语音输入、翻译、外接输入引擎是这个组件定的四个远程服务(output、dictation、translation、keyboard-engine，约定在 SDK 的 keyboard.ts)，
-// 由别的组件实现：output 的全部提供方都用(ctx.relay.every)，其余三个用生效的那个。外接输入引擎给的语言和语言组件的排在同一个语言列表里。
+// 翻译、语音输入这条流程。状态经远程服务 keyboard 发布，并经由它接收键盘面板部件和其他组件发来的操作及识别结果(收窄在 served.ts)。
+// 发送目标、语音输入、翻译、外接输入引擎是本组件规定的四个远程服务(output、dictation、translation、keyboard-engine，约定在 SDK 的 keyboard.ts)，
+// 由别的组件实现：output 的全部提供方都用(ctx.relay.every)，其余三个仅使用生效的提供方。外接输入引擎给的语言和语言组件的排在同一个语言列表里。
 // 界面语言、语言组件、装着哪些发送目标读应用信息(ctx.app)，开关发送目标的组件和剪贴板走 ctx.app。
 // rime 用户目录是数据文件夹的 rime/；引擎和内置词库在程序目录的 vendor/rime。键盘设置、搜狗导入的条数存在本组件的数据里。
-// 主窗口部分(window.ts)经总线要语言列表、改模式、导入搜狗词库。
+// 主窗口部分(window.ts)经总线获取语言列表、改模式、导入搜狗词库。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,14 +25,14 @@ const SETTINGS = 'settings';        // 键盘设置
 const SOGOU_WORDS = 'sogouWords';   // 已导入的搜狗词条数
 
 // rime 用户目录里内置方案的补丁(schema_list 按已装的语言生成)：
-// 四叶草关掉 emoji 联想和符号(VRChat 聊天框显示不了 emoji)；jaroomaji 默认用日文模式；easy_en 只留 uniquifier 过滤器(它的 Lua 过滤器需要另装脚本)
+// 四叶草关闭 emoji 联想和符号(VRChat 聊天框无法显示 emoji)；jaroomaji 默认用日文模式；easy_en 仅保留 uniquifier 过滤器(它的 Lua 过滤器需要另装脚本)
 const RIME_PATCHES: Readonly<Record<string, string>> = {
   'clover.custom.yaml': 'patch:\n  "switches/@1/reset": 0\n  "switches/@2/reset": 0\n',
   'jaroomaji.custom.yaml': 'patch:\n  "switches/@0/reset": 0\n',
   'easy_en.custom.yaml': 'patch:\n  engine/filters:\n    - uniquifier\n',
 };
 
-// 一个发送目标发布的状态收窄：不是对象的(还没发布、发布的不合约定)为 null，三项只有 true 才算能做
+// 一个发送目标发布的状态收窄：不是对象的(还没发布、发布的不合约定)为 null，三项仅在值为 true 时视为支持
 function readOutputState(raw: unknown): OutputState | null {
   if (!isObject(raw)) return null;
   return { live: raw['live'] === true, typing: raw['typing'] === true, clear: raw['clear'] === true };
@@ -70,7 +70,7 @@ export default {
       announce();
     };
 
-    // 应用信息里键盘用到的几项：界面语言、装着的组件(发送目标从里面认)；语言组件另外记在 allPacks / packs
+    // 应用信息里键盘用到的几项：界面语言、已安装的组件(从中识别发送目标)；语言组件单独记录于 allPacks / packs
     let info: Pick<AppInfo, 'locale' | 'components'> = ctx.app.info;
     const outputs = ctx.relay.every('output');
     const dictation = ctx.relay.use('dictation');
@@ -82,16 +82,16 @@ export default {
       return state && want(state) ? [o.component] : [];
     });
     let allPacks: Lang[] = [];      // 已装且能用的语言
-    let packs: ImePack[] = [];      // 其中开着的、定了键盘布局的，按语言面板顺序
-    let enginePacks: ImePack[] = [];   // 外接输入引擎生效的提供方给的语言(定了键盘布局才有)，排在语言组件的后面
-    const engineInputs = new Map<string, string>();   // enginePacks 里的语言 id → 提供方那边的语言 id
+    let packs: ImePack[] = [];      // 其中已启用且已确定键盘布局的语言，按语言面板顺序排列
+    let enginePacks: ImePack[] = [];   // 外接输入引擎生效提供方提供的语言(仅在确定键盘布局后存在)，排在语言组件之后
+    const engineInputs = new Map<string, string>();   // enginePacks 中的语言 id → 提供方一侧的语言 id
     let engineSig = '';
     let layouts: LayoutOffer[] = [];   // 在用的布局组件和各自生效着提供的布局名
     let engineRequires = new Map<string, readonly string[]>();   // 装着的外接输入引擎组件 → 清单 requires
     let installedSig = '';
     const unlaid = new Set<string>();   // 没有键盘布局、已经记过日志的语言和外接输入引擎
     // 语言组件有变：已装的变了才同步进 rime 用户目录(返回用户目录有没有变，变了要重新部署)；开关、顺序、在用的布局只重排 packs。
-    // 开着的语言各配上它在清单 requires 里写的键盘布局(layouts = 在用的布局组件)；没写的不加载，记一行错误
+    // 为每个已启用的语言匹配其清单 requires 中声明的键盘布局(layouts = 在用的布局组件)；未声明的不加载，并记录一条错误
     const useLangs = (installed: readonly { dir: string; manifest: Manifest }[], active: readonly string[]): boolean => {
       const sig = JSON.stringify(installed);
       let changed = false;
@@ -114,13 +114,13 @@ export default {
       return changed;
     };
 
-    // 外接输入引擎这一刻的提供方和它发布的状态(收窄过)；没有提供方时状态为 null
+    // 外接输入引擎当前的提供方和它发布的状态(收窄过)；没有提供方时状态为 null
     const engineNow = (): { provider: string | null; state: KeyboardEngineState | null } => {
       const provider = engine.provider;
       return { provider, state: provider === null ? null : readEngineState(engine.state) };
     };
-    // 外接输入引擎的语言：生效的提供方发布的每种各一个，键盘布局照提供方清单 requires 里写的布局名配；
-    // 没写的不列出，记一行错误。返回语言列表变了没有
+    // 外接输入引擎的语言：生效的提供方发布的每种各一个，键盘布局依据提供方清单 requires 中声明的布局名匹配；
+    // 未声明的不列出并记录一条错误；返回语言列表是否变化
     const useEngine = ({ provider, state }: ReturnType<typeof engineNow>): boolean => {
       const inputs = state?.inputs ?? [];
       const layout = provider === null ? null : layoutOf(engineRequires.get(provider) ?? [], layouts);
@@ -158,7 +158,6 @@ export default {
     ctx.effect(() => ctx.bus.on(SOGOU, () => {
       void kb.importSogou().then(result => ctx.bus.send(SOGOU_DONE, result));
     }));
-
     const kb = new KeyboardService({
       settings: () => settings,
       save,
@@ -174,7 +173,7 @@ export default {
       clearOutputs: () => { for (const id of outputsWith(state => state.clear)) outputs.tell(id, 'clear'); },
       setOutput: (id, on) => ctx.app.setOn(id, on),
       outputs: () => outputsIn(info.components).map(({ id, name, on }) => ({ id, name, on })),
-      // 没有翻译的提供方时原样返回；提供方交回来的不是文字时按失败算
+      // 没有翻译的提供方时原样返回；提供方返回的结果不是文字时视为失败
       translate: async text => {
         if (translation.state === null) return text;
         const translated: unknown = await translation.call('translate', text);
@@ -186,9 +185,9 @@ export default {
       clipboard: ctx.app.clipboard,
       broadcast: state => serving.publish(state),
       log,
-      // koffi 模块地址给工作线程：它在数据文件夹里找不到程序自带的那份
+      // 将 koffi 模块地址传给工作线程：工作线程在数据文件夹中无法找到程序自带的 koffi
       ime: new ImeClient(fileURLToPath(new URL('./worker.js', import.meta.url)), import.meta.resolve('koffi'), log),
-      // 外接输入引擎的语言才交给生效的提供方，带上提供方那边的语言 id
+      // 仅外接输入引擎的语言交给生效的提供方，并附带提供方一侧的语言 id
       engine: (pack, request) => {
         const input = engineInputs.get(pack);
         if (input === undefined) return Promise.resolve(null);
@@ -206,12 +205,12 @@ export default {
       uiLang: () => info.locale,
     });
 
-    // 远程服务 keyboard：键盘面板里的部件和别的组件读状态、发操作；识别结果只收生效的语音输入提供方(通道给的 dictation.provider)发来的
+    // 远程服务 keyboard：键盘面板里的部件和别的组件读状态、发操作；识别结果仅接受生效的语音输入提供方(通道提供的 dictation.provider)发送的
     const serving = ctx.relay.serve('keyboard', keyboardCalls(kb, () => dictation.provider));
 
-    // 发送目标的名单、各自能做什么变了：键盘状态跟上
+    // 发送目标的名单或各自的能力变化时同步更新键盘状态
     ctx.effect(() => outputs.watch(() => kb.refresh()));
-    // 生效的语音输入提供方换了、没了：正在语音输入的算停了；同一个提供方再发布状态不算。有没有语音输入每次都跟上
+    // 生效的语音输入提供方变更或撤销时，视为正在进行的语音输入已停止；同一提供方再次发布状态不视为变更。语音输入的可用状态每次均同步更新
     let dictationFrom = dictation.provider;
     ctx.effect(() => dictation.watch(() => {
       const now = dictation.provider;
@@ -220,8 +219,8 @@ export default {
       kb.refresh();
     }));
 
-    // 外接输入引擎的提供方、它给的语言变了：语言列表跟上；它自己发生的变化交给键盘流程。
-    // 提供方换了(含没了、重新登记)时结果的序号从头记；刚看到一个提供方时它状态里已有的那份变化是之前留下的，只记序号不用
+    // 外接输入引擎的提供方或其提供的语言变化时同步更新语言列表；它自己发生的变化交给键盘流程。
+    // 提供方变更(含撤销、重新登记)时重新记录结果序号；首次观察到提供方时，其状态中已有的变化属于先前遗留，仅记录序号、不应用
     let engineFrom: string | null = null;
     ctx.effect(() => engine.watch(() => {
       const now = engineNow();
@@ -234,7 +233,7 @@ export default {
       if (!fresh && seen && update) kb.engineUpdate(seen.pack, update);
     }));
 
-    // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)变了才跟上，别的组件的开关和顺序不管
+    // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)仅在这些项变化时更新，忽略其他组件的启停和顺序
     let infoSig = '';
     const useInfo = (next: AppInfo): void => {
       const langs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
@@ -251,7 +250,7 @@ export default {
       engineRequires = new Map(engines);
       useEngine(engineNow());
       const redeploy = useLangs(installed, active);
-      // 语言列表有了才定当前语言：rime 没启动时启动它(启动时部署，不用另外重新部署)
+      // 语言列表就绪后确定当前语言：rime 未启动时将其启动(启动时部署，无需另行重新部署)
       if (hasRime && kb.engineState === 'off') void kb.start();
       else if (redeploy) void kb.redeploy();
       else kb.refresh();

@@ -79,7 +79,7 @@ export class HangulComposer {
     const { cho, jung, jong } = this.s;
     if (isVowel(j)) {
       if (jong) {
-        // 收音挪到下一个音节当初声；双收音只挪后一半
+        // 收音移至下一音节作为初声；双收音仅移动后一个字母
         const split = FINAL_SPLIT[jong];
         const moved = split ? split[1] : jong;
         this.s.jong = split ? split[0] : '';

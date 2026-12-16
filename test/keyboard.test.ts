@@ -16,7 +16,7 @@ test('键位：字母按 Shift 换大小写，数字和符号键是标准美式�
   assert.equal(keyMeaning('Backspace', false), null);
 });
 
-test('键位：认得字母、数字、符号、空格和编辑键，别的不认', () => {
+test('键位：识别字母、数字、符号、空格和编辑键，其他键不予识别', () => {
   for (const code of ['KeyZ', 'Digit0', 'Slash', 'Space', 'Tab', 'ArrowDown']) assert.ok(isKeyCode(code), code);
   for (const code of ['keya', 'KeyAA', 'F1', 'constructor', '', 3, null]) assert.ok(!isKeyCode(code), String(code));
 });
@@ -50,36 +50,36 @@ test('输入框：选中一段后插入是替换，退格删除选区；光标�
   assert.equal(b.caret, 1);
 });
 
-test('设置：面板的宽度、挡游戏按键、显示时的摆放归显示方，不是键盘设置', () => {
+test('设置：面板宽度、拦截游戏按键、显示时的位置属于显示方的设置，不属于键盘设置', () => {
   assert.deepEqual(Object.keys(DEFAULT_KEYBOARD).sort(), ['autoSend', 'lang', 'modes', 'pinMessage', 'showTyping']);
   assert.deepEqual(parseSettings({ keyboardWidth: 1, blockInput: true, resetPositionOnToggle: true }), {});
 });
 
-test('设置：语言、模式格式不对时丢掉', () => {
+test('设置：语言、模式格式错误时舍弃', () => {
   const s = normalizeKeyboard({ ...DEFAULT_KEYBOARD, lang: 3, modes: { ja: 'hiragana', ko: 1 } });
   assert.equal(s.lang, DEFAULT_KEYBOARD.lang);
   assert.deepEqual(s.modes, { ja: 'hiragana' });
   assert.deepEqual(normalizeKeyboard({ ...DEFAULT_KEYBOARD, modes: undefined }).modes, {});
 });
 
-test('设置：存下来的不是对象时用默认值，缺的项、类型不对的项用默认值，多余的项丢掉；默认没选语言', () => {
+test('设置：已保存的值非对象时使用默认值，缺失或类型错误的项使用默认值，舍弃多余项；默认未选择语言', () => {
   assert.equal(DEFAULT_KEYBOARD.lang, '');
   assert.deepEqual(normalizeKeyboard(null), DEFAULT_KEYBOARD);
   assert.deepEqual(normalizeKeyboard('x'), DEFAULT_KEYBOARD);
-  // 深色不是键盘的设置(归核心的面板外观)：存着的 darkMode 和别的多余的项一样丢掉
+  // 深色不属于键盘设置(属于核心的面板外观)：已保存的 darkMode 与其他多余项一并舍弃
   const s = normalizeKeyboard({ pinMessage: true, darkMode: true, showTyping: 'no', autoSend: 1, extra: 1 });
   assert.deepEqual(s, { ...DEFAULT_KEYBOARD, pinMessage: true });
   assert.ok(!('darkMode' in DEFAULT_KEYBOARD));
   assert.deepEqual(Object.keys(s), Object.keys(DEFAULT_KEYBOARD));
 });
 
-test('设置：补丁只留格式对的项，盖在现有设置上', () => {
+test('设置：补丁仅保留格式正确的项，覆盖到现有设置上', () => {
   assert.deepEqual(parseSettings({ pinMessage: true, lang: '', modes: 'x', autoSend: 'yes', darkMode: true }), { pinMessage: true });
   const now = { ...DEFAULT_KEYBOARD, showTyping: false, lang: 'yanuo.lang-ja' };
   assert.deepEqual(normalizeKeyboard({ autoSend: true, lang: 7 }, now), { ...now, autoSend: true });
 });
 
-test('输入框空着时记进状态的键：只有退格和四个方向键，都是键位', () => {
+test('输入框为空时写入状态的按键：仅退格和四个方向键，均为有效键位', () => {
   for (const key of ['Backspace', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
     assert.ok(isIdleKey(key), key);
     assert.ok(isKeyCode(key), key);

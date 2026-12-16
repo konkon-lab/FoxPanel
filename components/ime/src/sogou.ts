@@ -10,7 +10,7 @@ const HEADER_SIZE = 0x50;
 const INDEX_BEGIN_AT = 0x38;
 const COUNT_AT = 0x40;
 const DICT_BEGIN_AT = 0x44;
-// 超过这么多字的词不导入
+// 超过此字数的词不导入
 const MAX_CHARS = 8;
 // 拼音序号表的前 413 项(之后是字母和数字，纯汉字词用不到)
 const SYLLABLES = (
@@ -94,7 +94,7 @@ export function userDictText(words: readonly UserWord[]): string {
   return words.map(w => `${w.word}\t${w.code}\t${Math.max(1, w.count)}\n`).join('');
 }
 
-// 把搜狗用户词库 src 转成导入文本，写成 dir 里的临时文件交给 importDict(用完删掉)；返回 importDict 给的条数
+// 把搜狗用户词库 src 转成导入文本，写入 dir 中的临时文件后交给 importDict(使用后删除)；返回 importDict 给出的条数
 export async function importSogouDict(src: string, dir: string, importDict: (file: string) => Promise<number>): Promise<number> {
   const file = path.join(dir, 'sogou_import.txt');
   try {

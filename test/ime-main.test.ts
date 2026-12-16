@@ -11,13 +11,13 @@ import { GET, LANGS, MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } f
 import ime from '../components/ime/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 
-// 一个装着的语言组件
+// 一个已安装的语言组件
 interface Lang {
   dir: string;
   manifest: Manifest;
 }
 
-// 输入法组件用到的那部分宿主
+// 输入法组件所用的宿主接口
 type HostContext = Pick<MainContext, 'appDir' | 'dataDir' | 'log' | 'storage' | 'bus' | 'app'> & {
   relay: Pick<MainContext['relay'], 'serve' | 'every' | 'use'>;
   effect(fn: () => () => void): void;
@@ -27,7 +27,7 @@ type HostContext = Pick<MainContext, 'appDir' | 'dataDir' | 'log' | 'storage' | 
 const from = (component: string): Caller => ({ component, where: 'process' });
 const PAGE: Caller = { component: 'yanuo.shell-classic', where: 'panel' };
 
-// 让排着的操作都做完：这里的操作只靠 promise 接力，不等文件和定时器
+// 等待队列中的操作全部完成：此处的操作仅依赖 promise 链，不等待文件和定时器
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 // 清单按最少的字段校验出来
@@ -43,7 +43,7 @@ function other(id: string, what: 'output' | 'dictation' | 'window', on = true): 
   return { id, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on, serves: on ? manifest.provides ?? [] : [] };
 }
 
-// 一个在用(或关着)的布局组件：provides 是它提供的布局名，serves 是其中它生效着提供的(没给时在用的都生效)
+// 一个启用(或停用)的布局组件：provides 是其提供的布局名，serves 是其中生效的部分(未指定时启用的均生效)
 function layout(id: string, provides: string[], active = true, serves = active ? provides : []): AppInfo['components'][number] {
   const manifest = manifestOf({ id, slot: 'layout', name: id, provides, page: 'page.js' });
   return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: active, active, serves };
@@ -67,7 +67,7 @@ class Host {
   readonly done: string[] = [];               // 组件经远程服务 output、dictation、translation 和 ctx.app 做的事
   appInfo: AppInfo = { version: '1.0.0', packaged: false, locale: 'zh-Hans', components: [] };   // 组件读到的应用信息
   clipboard: () => Promise<string> = () => Promise.resolve('');
-  // 远程服务 translation 的提供方(交回来的东西不一定是文字)；null = 没有
+  // 远程服务 translation 的提供方(返回值不一定是文字)；null = 无提供方
   translation: ((text: string) => Promise<unknown>) | null = text => {
     this.done.push(`translate ${text}`);
     return Promise.resolve(`<${text}>`);
@@ -76,7 +76,7 @@ class Host {
   dictationProvider: string | null = null;          // 远程服务 dictation 生效的提供方；null = 没有
   engineState: unknown = null;                      // 远程服务 keyboard-engine 的状态(别的组件发布的，不一定合约定)
   engineProvider: string | null = null;             // 远程服务 keyboard-engine 生效的提供方；null = 没有
-  engineReply: unknown = null;                      // 外接输入引擎的提供方回的东西
+  engineReply: unknown = null;                      // 外接输入引擎提供方的返回值
   readonly engineCalls: unknown[][] = [];           // 交给它的调用：方法名和参数
   private readonly engineWatchers = new Set<(state: unknown) => void>();
   private outputList: Provided<OutputState>[] = []; // 远程服务 output 登记了的提供方
@@ -106,7 +106,7 @@ class Host {
         this.outputWatchers.add(fn);
         return () => { this.outputWatchers.delete(fn); };
       },
-      call: () => assert.fail('发送目标只收不等结果的调用'),
+      call: () => assert.fail('发送目标仅接受无需结果的调用'),
       tell: (component, method, ...args) => {
         const [p] = args as [OutputPayload | boolean | undefined];
         this.done.push(typeof p === 'object' ? `send ${component} ${p.text}|${p.spoken}|${p.notify}` : `${method} ${component}${p === undefined ? '' : ` ${p}`}`);
@@ -120,7 +120,7 @@ class Host {
         this.dictationWatchers.add(fn);
         return () => { this.dictationWatchers.delete(fn); };
       },
-      call: () => assert.fail('语音输入只收不等结果的调用'),
+      call: () => assert.fail('语音输入仅接受无需结果的调用'),
       tell: ((method: string) => { this.done.push(`dictation ${method}`); }) as Remote<DictationState, DictationCalls>['tell'],
     };
     Object.defineProperty(dictation, 'state', { get: () => this.dictationState });
@@ -129,8 +129,8 @@ class Host {
       state: null,
       provider: null,
       watch: () => () => undefined,
-      call: (_method, text) => (this.translation ?? assert.fail('没有翻译的提供方时不该调'))(text) as Promise<never>,
-      tell: () => assert.fail('翻译只收等结果的调用'),
+      call: (_method, text) => (this.translation ?? assert.fail('无翻译提供方时不应调用'))(text) as Promise<never>,
+      tell: () => assert.fail('翻译仅接受需要结果的调用'),
     };
     Object.defineProperty(translation, 'state', { get: () => (this.translation ? {} : null) });
     const engine = {
@@ -142,7 +142,7 @@ class Host {
         this.engineCalls.push([method, ...args]);
         return Promise.resolve(this.engineReply);
       },
-      tell: () => assert.fail('外接输入引擎只收等结果的调用'),
+      tell: () => assert.fail('外接输入引擎仅接受需要结果的调用'),
     };
     Object.defineProperty(engine, 'state', { get: () => this.engineState });
     Object.defineProperty(engine, 'provider', { get: () => this.engineProvider });
@@ -169,7 +169,7 @@ class Host {
         },
       },
       relay: {
-        // 被测的组件只提供 keyboard：实现和状态按它的约定收
+        // 被测组件仅提供 keyboard：实现和状态按其约定接收
         serve: (name, impl) => {
           this.servedNames.push(name);
           this.calls = impl as Served<KeyboardCalls>;
@@ -202,7 +202,7 @@ class Host {
   }
 
   // 一份应用信息：installed = 已装的语言(按组件顺序)，active = 其中开着的(默认全开)；more 里的 components 是别的组件，排在语言后面，
-  // 里面没有布局组件时带上全键盘布局 KEYS
+  // 其中无布局组件时附加全键盘布局 KEYS
   make(installed: Lang[], active = installed.map(l => l.manifest.id), more: Partial<AppInfo> = {}): AppInfo {
     const row = (l: Lang): AppInfo['components'][number] => {
       const on = active.includes(l.manifest.id);
@@ -213,7 +213,7 @@ class Host {
     return { version: '1.0.0', packaged: false, locale: 'zh-Hans', ...more, components: [...installed.map(row), ...others, ...layouts] };
   }
 
-  // 应用信息变了：换成新的一份并通知组件
+  // 应用信息变化：替换为新的应用信息并通知组件
   async info(installed: Lang[], active?: string[], more: Partial<AppInfo> = {}): Promise<void> {
     this.appInfo = this.make(installed, active, more);
     for (const fn of [...this.watchers]) fn(this.appInfo);
@@ -225,7 +225,7 @@ class Host {
     await this.rawOutputs(list.map(([component, can]) => [component, { live: false, typing: false, clear: false, ...can }]));
   }
 
-  // 同上，状态照给的原样放进名单：别的组件发布的东西不一定合约定
+  // 同上，状态按原样放入名单：其他组件发布的状态不一定符合约定
   async rawOutputs(list: [string, unknown][]): Promise<void> {
     this.outputList = list.map(([component, state]) => ({ component, state: state as OutputState | null }));
     for (const fn of [...this.outputWatchers]) fn(this.outputList);
@@ -248,7 +248,7 @@ class Host {
     await settle();
   }
 
-  // 卸载组件：它登记的清理都跑一遍
+  // 卸载组件：执行其登记的全部清理函数
   unload(): void {
     for (const dispose of this.disposers.splice(0)) dispose();
   }
@@ -301,7 +301,7 @@ function langs(h: Host): Record<'zh' | 'en' | 'ja' | 'ko' | 'own', Lang> {
   };
 }
 
-test('输入法组件：没有 rime.dll 时记一条错误，内置方案的补丁照样写进用户目录；没装语言时发布一份没就绪的状态', async t => {
+test('输入法组件：没有 rime.dll 时记录一条错误，内置方案的补丁仍写入用户目录；未安装语言时发布未就绪状态', async t => {
   const h = new Host(t);
   await h.start();
   await settle();
@@ -313,7 +313,7 @@ test('输入法组件：没有 rime.dll 时记一条错误，内置方案的补�
   assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogouWords: 0 }]);
 });
 
-test('输入法组件：启动时就按当时的应用信息和远程服务的状态定语言、界面语言、发送目标和语音输入，不等它们变', async t => {
+test('输入法组件：启动时即按当前应用信息和远程服务状态确定语言、界面语言、发送目标和语音输入，无需等待其变化', async t => {
   const h = new Host(t);
   const l = langs(h);
   h.appInfo = h.make([l.zh, l.en], ['test.en'], { locale: 'ko', components: [other('a.out', 'output', false)] });
@@ -329,7 +329,7 @@ test('输入法组件：启动时就按当时的应用信息和远程服务的�
   assert.deepEqual(h.langsSent.map(x => x.langs.map(p => p.id)), [['test.zh', 'test.en']]);
 });
 
-test('输入法组件：已装的语言同步进用户目录并通知主窗口；开关只换键盘上的语言列表，顺序跟组件顺序', async t => {
+test('输入法组件：已装的语言同步进用户目录并通知主窗口；启用与停用仅更新键盘上的语言列表，顺序与组件顺序一致', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -365,7 +365,7 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
   assert.deepEqual([h.last.uiLang, h.last.canDictate, h.last.outputs], ['zh-Hans', false, []]);
   assert.equal(h.langsSent.length, told0 + 1);
 
-  // 只改开着的：列表跟着变，设置里的语言还开着就留在它上面，关掉了用第一个开着的；不重新通知主窗口
+  // 仅改变启用状态：列表随之更新，设置中的语言仍启用时保持不变，已停用时改用第一个启用的语言；不重新通知主窗口
   await h.act({ kind: 'lang', lang: 'test.zh' });
   const told = h.langsSent.length;
   await h.info([l.zh, l.en, l.ja, l.ko, l.own], ['test.ko', 'test.zh']);
@@ -376,13 +376,13 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
   assert.equal(h.last.lang, 'test.en');
   assert.equal(h.langsSent.length, told);
   assert.equal(h.schemaList, schemaList('clover', 'easy_en', 'jaroomaji', 'own'));
-  // 组件顺序换了：键盘上的语言列表跟着换
+  // 组件顺序变化：键盘上的语言列表随之更新
   await h.info([l.ko, l.own, l.zh, l.en, l.ja], ['test.ko', 'test.en']);
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.ko', 'test.en']);
   await h.info([l.zh, l.en, l.ja, l.ko, l.own], ['test.ko', 'test.en']);
   const retold = h.langsSent.length;
 
-  // 卸掉两种语言：方案表里没有它们的方案，自带的文件删掉，重新通知主窗口
+  // 卸载两种语言：方案表中不再包含其方案，删除其自带文件并重新通知主窗口
   await h.info([l.zh, l.en, l.ko]);
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh', 'test.en', 'test.ko']);
   assert.equal(h.schemaList, schemaList('clover', 'easy_en'));
@@ -399,9 +399,9 @@ test('输入法组件：应用信息里和键盘无关的变化(别的组件装�
   await h.info([l.zh, l.en], undefined, { components: [asr] });
   const pushed = h.states.length;
   const told = h.langsSent.length;
-  // 同样的内容再来一份
+  // 再次提供相同内容
   await h.info([l.zh, l.en], undefined, { components: [asr] });
-  // 多了一个主窗口页面组件，再把它关掉
+  // 新增一个主窗口页面组件，随后将其停用
   await h.info([l.zh, l.en], undefined, { components: [asr, other('a.win', 'window')] });
   await h.info([l.zh, l.en], undefined, { components: [asr, other('a.win', 'window', false)] });
   // 语音输入组件关了：有没有语音输入、谁生效从远程服务 dictation 读，不看应用信息
@@ -429,7 +429,7 @@ test('输入法组件：方案文件不在的语言跳过并记日志', async t 
   assert.ok(h.logs.includes('test.broken skipped: 没有 nowhere.schema.yaml'));
 });
 
-test('输入法组件：每种语言用清单 requires 里写的键盘布局——同名的取组件顺序最前的在用的那个；布局开关了、顺序变了跟着换', async t => {
+test('输入法组件：每种语言用清单 requires 里写的键盘布局——同名时取组件顺序最前且启用的布局；布局启停或顺序变化时随之更新', async t => {
   const h = new Host(t);
   const l = langs(h);
   const nine = h.lang('test.nine', { schema: 'clover' }, {}, ['osc', 't9-keys']);
@@ -441,10 +441,10 @@ test('输入法组件：每种语言用清单 requires 里写的键盘布局—�
   assert.equal(h.last.pack.layout, 'test.keys');
   await h.act({ kind: 'lang', lang: 'test.nine' });
   assert.deepEqual([h.last.pack.id, h.last.pack.layout], ['test.nine', 'test.nine-keys']);
-  // 另一个全键盘排到前面：依赖全键盘的语言换成它
+  // 另一个全键盘布局排在前面：依赖全键盘的语言改用该布局
   await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys']), KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(layouts(), [['test.zh', 'test.wide'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.wide']]);
-  // 排在前面的关了：用后面那个
+  // 排在前面的布局停用：改用后面的布局
   await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys'], false), KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.keys']]);
   // 布局组件 = 清单 slot 是 layout 的：提供同一个布局名、挂进别的插槽的部件不算，带主进程入口、挂进 layout 插槽的算
@@ -455,7 +455,7 @@ test('输入法组件：每种语言用清单 requires 里写的键盘布局—�
   assert.deepEqual(h.logs.filter(line => line.includes('skipped')), []);
 });
 
-test('输入法组件：清单 requires 里没有在用的键盘布局的语言不加载，记一行错误(同一种语言只记一次)；布局回来了语言跟着回来', async t => {
+test('输入法组件：清单 requires 里没有在用的键盘布局的语言不加载，记一行错误(同一种语言只记一次)；布局恢复后语言随之恢复', async t => {
   const h = new Host(t);
   const l = langs(h);
   const bare = h.lang('test.bare', { schema: 'clover' }, {}, []);
@@ -466,12 +466,12 @@ test('输入法组件：清单 requires 里没有在用的键盘布局的语言�
   await settle();
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
   assert.deepEqual(skipped(), ['test.bare skipped: no keyboard layout in requires', 'test.nine skipped: no keyboard layout in requires']);
-  // 没装语言的方案照样进用户目录、照样报给主窗口：只是不出现在键盘上
+  // 未加载语言的方案仍写入用户目录并通知主窗口，仅不在键盘上显示
   assert.deepEqual(h.langsSent.at(-1)?.langs.map(x => x.id), ['test.zh', 'test.bare', 'test.nine']);
   // 别的应用信息变了：不重复记
   await h.info([l.zh, bare, other9], undefined, { locale: 'ja' });
   assert.equal(skipped().length, 2);
-  // 九宫格的布局开了：依赖它的语言回来；全键盘的布局都没了：依赖它的语言不在了
+  // 九宫格布局启用后依赖它的语言恢复；全键盘布局均不可用时依赖它的语言移除
   await h.info([l.zh, bare, other9], undefined, { components: [KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(h.last.packs.map(p => [p.id, p.layout]), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys']]);
   await h.info([l.zh, bare, other9], undefined, { components: [layout('test.keys', ['full-keys'], false), layout('test.nine-keys', ['t9-keys'])] });
@@ -479,7 +479,7 @@ test('输入法组件：清单 requires 里没有在用的键盘布局的语言�
   assert.deepEqual(skipped().slice(2), ['test.zh skipped: no keyboard layout in requires']);
 });
 
-test('输入法组件：外接输入引擎生效的提供方给的语言排在语言组件的后面，键盘布局照它清单 requires 里的布局名；按键、续取带着它那边的语言 id 交给它，它自己发生的变化照用', async t => {
+test('输入法组件：外接输入引擎生效的提供方给的语言排在语言组件的后面，键盘布局按其清单 requires 中的布局名确定；按键和续取附带其语言 id 转交给它，其自身产生的变化直接采用', async t => {
   const h = new Host(t);
   const l = langs(h);
   const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
@@ -487,7 +487,7 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   await h.start();
   await settle();
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
-  // 格式不对的语言、id 重复的语言不要
+  // 舍弃格式错误或 id 重复的语言
   await h.engine('a.engine', { inputs: [...inputs, { id: 'Bad Id', name: 'x', short: 'x', lang: 'en' }, 5, { ...inputs[0], name: '重复' }], update: null });
   assert.deepEqual(h.last.packs.map(p => [p.id, p.engine, p.layout]), [['test.zh', 'rime', 'test.keys'], ['a.engine:pinyin', 'external', 'test.keys']]);
   assert.deepEqual(h.last.packs[1], {
@@ -506,8 +506,8 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   h.engineReply = { items: [{ index: 5, text: '泥' }], next: null };
   assert.deepEqual(await h.remote().candidateSlice(PAGE, 4, 30), { items: [{ index: 5, text: '泥' }], next: null });
   assert.deepEqual(h.engineCalls.at(-1), ['candidateSlice', 'pinyin', 4, 30]);
-  assert.throws(() => h.remote().candidateSlice(PAGE, -1, 30), /参数不对/);
-  // 它自己发生的变化：是当前语言的才用，别的语言的、格式不对的不用
+  assert.throws(() => h.remote().candidateSlice(PAGE, -1, 30), /参数无效/);
+  // 其自身产生的变化：仅采用当前语言的，忽略其他语言或格式错误的变化
   const update = { revision: 2, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '你' };
   await h.engine('a.engine', { inputs, update: { ...update, input: 'other', revision: 3 } });
   await h.engine('a.engine', { inputs, update: { ...update, revision: 'x', input: 'pinyin' } });
@@ -524,7 +524,7 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   assert.deepEqual([h.last.lang, h.last.text], ['test.zh', '你']);
 });
 
-test('输入法组件：外接输入引擎的组件清单 requires 里没有在用的键盘布局时它的语言不列出，记一行错误；提供方没了语言跟着没了，当前语言回到第一个开着的', async t => {
+test('输入法组件：外接输入引擎的组件清单 requires 里没有在用的键盘布局时它的语言不列出，记一行错误；提供方不可用时其语言随之移除，当前语言切换为第一个启用的语言', async t => {
   const h = new Host(t);
   const l = langs(h);
   const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }, { id: 'kana', name: '外接假名', short: 'あ', lang: 'ja' }];
@@ -537,12 +537,12 @@ test('输入法组件：外接输入引擎的组件清单 requires 里没有在�
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
   await h.engine('a.engine', { inputs, update: null });
   assert.deepEqual(skipped(), ['a.engine skipped: no keyboard layout in requires']);
-  // 它要的布局开了：两种语言都列出，各用那个布局
+  // 其所需布局启用后：两种语言均列出，并使用该布局
   await h.info([l.zh], undefined, { components: [engineOf('a.engine', ['t9-keys']), KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(h.last.packs.map(p => [p.id, p.layout]), [['test.zh', 'test.keys'], ['a.engine:pinyin', 'test.nine-keys'], ['a.engine:kana', 'test.nine-keys']]);
   await h.act({ kind: 'lang', lang: 'a.engine:kana' });
   assert.equal(h.last.lang, 'a.engine:kana');
-  // 提供方没了
+  // 提供方不可用
   const calls = h.engineCalls.length;
   await h.engine(null);
   assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.ready], [['test.zh'], 'test.zh', false]);
@@ -553,7 +553,7 @@ test('输入法组件：外接输入引擎的组件清单 requires 里没有在�
   assert.equal(skipped().length, 1);
 });
 
-test('输入法组件：外接输入引擎没有布局时的错误同一个提供方只记一次，它发布的语言来回变也一样；清单 requires 是空的同样不列出', async t => {
+test('输入法组件：外接输入引擎没有布局时的错误同一个提供方只记一次，其发布的语言反复变化时同样只记录一次；清单 requires 是空的同样不列出', async t => {
   const h = new Host(t);
   const l = langs(h);
   const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
@@ -566,7 +566,7 @@ test('输入法组件：外接输入引擎没有布局时的错误同一个提�
   await h.engine('a.engine', { inputs, update: null });
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
   assert.deepEqual(skipped(), ['a.engine skipped: no keyboard layout in requires']);
-  // 清单里写上了布局名：列出；用着的布局关掉：语言跟着没了，再记一次
+  // 清单写明布局名后列出；所用布局停用后语言随之移除，并再次记录
   await h.info([l.zh], undefined, { components: [engineOf('a.engine', ['full-keys']), KEYS] });
   assert.deepEqual(h.last.packs.map(p => [p.id, p.layout]), [['test.zh', 'test.keys'], ['a.engine:pinyin', 'test.keys']]);
   await h.info([l.zh], undefined, { components: [engineOf('a.engine', ['full-keys']), layout('test.keys', ['full-keys'], false), layout('test.wide', ['full-keys'])] });
@@ -576,7 +576,7 @@ test('输入法组件：外接输入引擎没有布局时的错误同一个提�
   assert.equal(skipped().filter(line => line.startsWith('a.engine')).length, 2);
 });
 
-test('输入法组件：刚看到外接输入引擎的提供方时，它状态里已有的那份变化不用；提供方重新登记后结果的序号从头数', async t => {
+test('输入法组件：首次读取外接输入引擎的提供方时，其状态中已有的变化不予采用；提供方重新登记后结果序号重新计数', async t => {
   const h = new Host(t);
   const l = langs(h);
   const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }];
@@ -590,12 +590,12 @@ test('输入法组件：刚看到外接输入引擎的提供方时，它状态�
   h.engineReply = result(500, { composition: 'ni', compositionCaret: 2 });
   await h.act({ kind: 'key', code: 'KeyN', shift: false });
   assert.equal(h.last.composition, 'ni');
-  // 提供方没了又回来，状态里带着一份之前的变化：当前语言回到它，那份变化不用
+  // 提供方不可用后恢复，状态中包含先前的变化：当前语言切回该提供方的语言，该变化不予采用
   await h.engine(null);
   assert.equal(h.last.lang, 'test.zh');
   await h.engine('a.engine', { inputs, update: { ...result(3, { commit: '旧' }), input: 'pinyin' } });
   assert.deepEqual([h.last.lang, h.last.text], ['a.engine:pinyin', '']);
-  // 序号从头数：比 500 小的结果照用，比刚看到的那份新的变化照用
+  // 序号重新计数：小于 500 的结果正常采用，新于首次读取的变化正常采用
   h.engineReply = result(4, { composition: 'n', compositionCaret: 1 });
   await h.act({ kind: 'key', code: 'KeyN', shift: false });
   assert.equal(h.last.composition, 'n');
@@ -603,7 +603,7 @@ test('输入法组件：刚看到外接输入引擎的提供方时，它状态�
   assert.deepEqual([h.last.text, h.last.composition], ['新', '']);
 });
 
-test('输入法组件：读存下来的设置和搜狗词条数；主窗口要语言信息、改模式、导入搜狗词库', async t => {
+test('输入法组件：读取已保存的设置和搜狗词条数；主窗口请求语言信息、修改模式、导入搜狗词库', async t => {
   const h = new Host(t);
   const l = langs(h);
   h.store.set('settings', { lang: 'test.ja', modes: { 'test.en': 'letter' }, autoSend: true, showTyping: 'no' });
@@ -637,7 +637,7 @@ test('输入法组件：读存下来的设置和搜狗词条数；主窗口要�
   assert.deepEqual(h.sent.at(-1), { channel: SOGOU_DONE, data: { ok: false, error: '输入法尚未就绪' } });
 });
 
-test('输入法组件：前面的操作没做完时连改两种语言的模式，两个都存下', async t => {
+test('输入法组件：前序操作未完成时连续修改两种语言的模式，两项均被保存', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -672,7 +672,7 @@ test('输入法组件：登记成远程服务 keyboard 的提供方，每次的�
   assert.equal(h.last.uiLang, 'en');
 });
 
-test('输入法组件：输入框空着时按的退格、方向键写在发布的状态的 idleKey 里，不往总线发', async t => {
+test('输入法组件：输入框为空时按下的退格、方向键写入发布状态的 idleKey，不向总线发送', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -689,7 +689,7 @@ test('输入法组件：输入框空着时按的退格、方向键写在发布�
   assert.equal(h.sent.length, sent);
 });
 
-test('输入法组件：发送、「正在输入」、清除发给远程服务 output 里做得了的提供方，翻译和开关语音输入走 translation、dictation；开关发送目标、剪贴板走 ctx.app', async t => {
+test('输入法组件：发送、「正在输入」、清除发给远程服务 output 中支持该操作的提供方，翻译和语音输入的开关经由 translation、dictation；发送目标的开关、剪贴板经由 ctx.app', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -699,7 +699,7 @@ test('输入法组件：发送、「正在输入」、清除发给远程服务 o
   await h.act({ kind: 'lang', lang: 'test.en', mode: 'letter' });
   h.done.length = 0;
 
-  // 打字：让能显示的发送目标显示「正在输入」；发送：译文由翻译给，每个发送目标都收
+  // 打字：让能显示的发送目标显示「正在输入」；发送：译文由翻译提供，所有发送目标均接收
   await h.act({ kind: 'key', code: 'KeyH', shift: false });
   await h.act({ kind: 'send' });
   await settle();
@@ -713,7 +713,7 @@ test('输入法组件：发送、「正在输入」、清除发给远程服务 o
   await h.act({ kind: 'dictate' });
   assert.deepEqual(h.done, ['clear a.out', 'dictation start', 'dictation stop']);
 
-  // 没有翻译的提供方：译文就是原文
+  // 无翻译提供方时：译文与原文相同
   h.done.length = 0;
   h.translation = null;
   await h.act({ kind: 'key', code: 'KeyI', shift: false });
@@ -721,7 +721,7 @@ test('输入法组件：发送、「正在输入」、清除发给远程服务 o
   await settle();
   assert.deepEqual(h.done.filter(d => d.startsWith('send')), ['send a.out i|i|true', 'send b.out i|i|true']);
 
-  // 开关发送目标：只对应用信息里装着的发送目标做，别的组件和没装的 id 不做
+  // 开关发送目标：仅对应用信息中已安装的发送目标执行，忽略其他组件和未安装的 id
   h.done.length = 0;
   await h.act({ kind: 'output', id: 'a.out', on: false });
   await h.act({ kind: 'output', id: 'a.asr', on: false });
@@ -740,7 +740,7 @@ test('输入法组件：发送、「正在输入」、清除发给远程服务 o
   assert.equal(h.last.text, 'hi there');
 });
 
-test('输入法组件：远程服务的 act 和 insert 收窄后交给键盘流程，格式不对的丢掉', async t => {
+test('输入法组件：远程服务的 act 和 insert 收窄后交给键盘流程，格式错误的舍弃', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -759,7 +759,7 @@ test('输入法组件：远程服务的 act 和 insert 收窄后交给键盘流�
   assert.equal(h.states.length, pushed);
 });
 
-test('输入法组件：远程服务的识别结果和语音输入结束只收生效的语音输入提供方(远程服务 dictation 给的那个)发的；提供方没了时正在语音输入的算停了', async t => {
+test('输入法组件：远程服务的识别结果和语音输入结束仅接受生效的语音输入提供方(由 dictation 指定)发出的；提供方不可用时视为语音输入已结束', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -770,7 +770,7 @@ test('输入法组件：远程服务的识别结果和语音输入结束只收�
   await h.act({ kind: 'dictate' });
   assert.equal(h.last.dictating, true);
 
-  // 别的组件、没生效的语音输入提供者、键盘面板的页面、媒体页面：都不收
+  // 其他组件、未生效的提供者、键盘面板页面、媒体页面发出的均不接受
   const pushed = h.states.length;
   h.remote().dictated(from('a.other'), 'no', true);
   h.remote().dictated(from('b.asr'), 'no', true);
@@ -783,7 +783,7 @@ test('输入法组件：远程服务的识别结果和语音输入结束只收�
   assert.equal(h.states.length, pushed);
   assert.equal(h.last.dictating, true);
 
-  // 生效的提供方发的：没说完的只显示，说完的插入；文字不是字符串的丢掉，final 不是 true 的按没说完算
+  // 生效的提供方发的：没说完的只显示，说完的插入；文字非字符串的舍弃，final 不为 true 的视为未完成的句子
   h.remote().dictated(from('a.asr'), 'hel', false);
   await settle();
   assert.deepEqual([h.last.dictation, h.last.text], ['hel', '']);
@@ -798,12 +798,12 @@ test('输入法组件：远程服务的识别结果和语音输入结束只收�
   await settle();
   assert.deepEqual([h.last.dictation, h.last.text], ['', 'hello']);
 
-  // 它发的语音输入结束：收
+  // 其发出的语音输入结束：接受
   h.remote().dictationEnded(from('a.asr'));
   await settle();
   assert.equal(h.last.dictating, false);
 
-  // 语音输入的提供方没了：正在语音输入的算停了，键盘上没有语音输入；之后它发的也不收
+  // 语音输入提供方不可用：视为语音输入已结束，键盘上不再提供语音输入；此后其发出的调用不再接受
   await h.act({ kind: 'dictate' });
   assert.equal(h.last.dictating, true);
   await h.dictation(null);
@@ -815,7 +815,7 @@ test('输入法组件：远程服务的识别结果和语音输入结束只收�
   assert.equal(h.states.length, after);
 });
 
-test('输入法组件：生效的语音输入提供方换了才把正在语音输入的算停了，同一个提供方再发布状态不算；换了之后只收新的那个发的', async t => {
+test('输入法组件：生效的语音输入提供方变更时才视为语音输入结束，同一提供方再次发布状态不视为结束；变更后仅接受新提供方的调用', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -825,7 +825,7 @@ test('输入法组件：生效的语音输入提供方换了才把正在语音�
   await h.act({ kind: 'dictate' });
   assert.equal(h.last.dictating, true);
 
-  // 同一个提供方又发布了一次：还在语音输入，它的结果照收
+  // 同一提供方再次发布：语音输入继续，其结果正常接受
   await h.dictation('a.asr');
   await h.dictation('a.asr');
   assert.deepEqual([h.last.dictating, h.last.canDictate], [true, true]);
@@ -833,7 +833,7 @@ test('输入法组件：生效的语音输入提供方换了才把正在语音�
   await settle();
   assert.equal(h.last.text, 'one');
 
-  // 换成另一个提供方(两边的状态都不是 null)：算停了；前一个发的不收，新的那个发的收
+  // 切换为另一提供方(双方状态均非 null)：视为结束；不接受原提供方的调用，接受新提供方的调用
   await h.dictation('b.asr');
   assert.deepEqual([h.last.dictating, h.last.canDictate], [false, true]);
   await h.act({ kind: 'dictate' });
@@ -845,7 +845,7 @@ test('输入法组件：生效的语音输入提供方换了才把正在语音�
   await settle();
   assert.equal(h.last.text, 'onetwo');
 
-  // 新的提供方登记上了还没发布(状态是 null，提供方换了)：算停了，键盘上没有语音输入；它随后发布状态不算停了
+  // 新提供方已登记但尚未发布(状态为 null，提供方已变更)：视为结束，键盘上不再提供语音输入；其随后发布状态不视为结束
   await h.dictation('c.asr', false);
   assert.deepEqual([h.last.dictating, h.last.canDictate], [false, false]);
   await h.dictation('c.asr');
@@ -873,7 +873,7 @@ test('输入法组件：卸载时正在语音输入就让它的提供方停下',
   assert.deepEqual(idle.done, []);
 });
 
-test('输入法组件：发送目标发布的状态收窄后才用——没发布的、不是对象的不算接上，三项只认 true；打字、发送、清除都不出错', async t => {
+test('输入法组件：发送目标发布的状态收窄后才用——未发布或非对象的状态不视为可用，三项仅接受 true；打字、发送、清除都不出错', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();
@@ -894,7 +894,7 @@ test('输入法组件：发送目标发布的状态收窄后才用——没发�
   assert.deepEqual(h.done, ['translate h', 'send b.loose h|<h>|true', 'send c.clear h|<h>|true', 'clear c.clear']);
   assert.deepEqual(h.logs.filter(line => /fail|error/i.test(line)), []);
 
-  // 一个接上的都没有：发送哪里都不去，输入框照常清空
+  // 无可用的发送目标：发送不投递到任何目标，输入框照常清空
   await h.rawOutputs([['a.null', null], ['a.undef', undefined]]);
   h.done.length = 0;
   await h.act({ kind: 'key', code: 'KeyI', shift: false });
@@ -921,13 +921,13 @@ test('输入法组件：自动送出和 PIN 的实时内容只发给收实时内
   await settle();
   assert.deepEqual(h.done, ['translate h', 'send a.out h|<h>|true', 'send c.out h|<h>|true']);
 
-  // PIN：开启时马上发一次，同样只发给收实时内容的
+  // PIN：开启时立即发送一次，同样仅发给接收实时内容的发送目标
   h.done.length = 0;
   await h.act({ kind: 'settings', patch: { autoSend: false, pinMessage: true } });
   await settle();
   assert.deepEqual(h.done, ['translate h', 'send a.out h|<h>|false', 'send c.out h|<h>|false']);
 
-  // 手动发送：三个都收
+  // 手动发送：三个发送目标均接收
   h.done.length = 0;
   await h.act({ kind: 'send' });
   await settle();
@@ -945,7 +945,7 @@ test('输入法组件：自动送出和 PIN 的实时内容只发给收实时内
   assert.deepEqual(h.done, []);
 });
 
-test('输入法组件：翻译的提供方交回来的不是文字、调用失败时用原文发送，记一行警告', async t => {
+test('输入法组件：翻译提供方返回非文字或调用失败时用原文发送，并记录一条警告', async t => {
   const h = new Host(t);
   const l = langs(h);
   await h.start();

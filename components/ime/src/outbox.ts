@@ -1,10 +1,10 @@
-// 键盘的输出：把输入框的文字发给各发送目标(发送)；自动送出和 PIN 只发给收实时内容(live)的发送目标；
+// 键盘的输出：把输入框的文字发给各发送目标(发送)；自动送出和 PIN 仅发送给接收实时内容(live)的发送目标；
 // 发之前按翻译设置翻译；打字时让能显示的发送目标显示「正在输入」。
 
 import type { KeyboardSettings, MainContext, OutputPayload } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 
-// 最后一次打字后多久撤掉「正在输入」(毫秒)
+// 最后一次输入后清除「正在输入」的延迟(毫秒)
 const TYPING_OFF_MS = 6000;
 // 自动送出：文字停止变化多久后送出(毫秒)
 const AUTO_SEND_MS = 1500;
@@ -14,8 +14,8 @@ const PIN_REFRESH_MS = 2000;
 export interface OutboxDeps {
   settings(): KeyboardSettings;
   text(): string;                                 // 输入框当前的文字
-  output(p: OutputPayload, live: boolean): void;  // 发给各发送目标，不等结果；live = 只发收实时内容的
-  hasLive(): boolean;                             // 有收实时内容的发送目标
+  output(p: OutputPayload, live: boolean): void;  // 发送给各发送目标，不等待结果；live = 仅发送给接收实时内容的目标
+  hasLive(): boolean;                             // 存在接收实时内容的发送目标
   hasTyping(): boolean;                           // 有能显示「正在输入」的发送目标
   typing(on: boolean): void;
   translate(text: string): Promise<string>;       // 按翻译设置翻译(关闭时原样返回)，失败时抛出异常
@@ -27,8 +27,8 @@ export class Outbox {
   private typingTimer: NodeJS.Timeout | undefined;
   private autoTimer: NodeJS.Timeout | undefined;
   private pinTimer: NodeJS.Timeout | undefined;
-  private failedText: string | null = null;   // 翻译失败的句子：再遇到同一句直接用原文
-  private lastAutoSent: string | null = null; // 上次自动送出的文字：还是这一句时不重发；输入框变空后为 null
+  private failedText: string | null = null;   // 翻译失败的句子：同一句再次出现时使用原文
+  private lastAutoSent: string | null = null; // 上次自动送出的文字：内容相同时不重复送出；输入框清空后为 null
 
   constructor(deps: OutboxDeps) {
     this.deps = deps;
@@ -46,7 +46,7 @@ export class Outbox {
     return this.deps.settings().showTyping && this.deps.hasTyping();
   }
 
-  // 打了字：显示「正在输入」，一段时间没再打就撤掉
+  // 有输入时显示「正在输入」，一段时间无输入后清除
   typed(): void {
     if (!this.showsTyping) return;
     this.deps.typing(true);
@@ -54,7 +54,7 @@ export class Outbox {
     this.typingTimer = setTimeout(() => { if (this.showsTyping) this.deps.typing(false); }, TYPING_OFF_MS);
   }
 
-  // 输入框做了编辑(或自动送出的开关变了)：自动送出重新计时，文字停下来后送一次；和上次自动送出的是同一句时不送
+  // 输入框做了编辑(或自动送出的开关变了)：自动送出重新计时，文字停止变化后送出一次；与上次自动送出的内容相同时不送出
   textChanged(): void {
     clearTimeout(this.autoTimer);
     this.autoTimer = undefined;
@@ -81,7 +81,7 @@ export class Outbox {
     void this.render(raw).then(({ text, spoken }) => this.deps.output({ text, spoken, notify: true }, false));
   }
 
-  // 开了自动送出且有收实时内容的发送目标
+  // 已启用自动送出且存在接收实时内容的发送目标
   private get autoSends(): boolean {
     return this.deps.settings().autoSend && this.deps.hasLive();
   }
@@ -99,7 +99,7 @@ export class Outbox {
     }
   }
 
-  // 实时内容：auto = 自动送出(带提示音，同一句只送一次)，否则是 PIN；翻译回来时输入框已经变了就不发
+  // 实时内容：auto = 自动送出(带提示音，同一句只送一次)，否则是 PIN；翻译返回时若输入框内容已变化则不发送
   private async publish(raw: string, auto: boolean): Promise<void> {
     const { text, spoken } = await this.render(raw);
     if (this.deps.text() !== raw) return;
@@ -110,7 +110,7 @@ export class Outbox {
     this.deps.output({ text, spoken, notify: auto }, true);
   }
 
-  // PIN：开启时马上显示一次，之后定时重发；输入框为空或没有收实时内容的发送目标时不发
+  // PIN：启用时立即显示一次，之后定时重发；输入框为空或无接收实时内容的发送目标时不发送
   private updatePin(): void {
     clearInterval(this.pinTimer);
     this.pinTimer = undefined;

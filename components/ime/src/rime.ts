@@ -161,7 +161,7 @@ export class Rime {
     return (this.call(API.getInput, 'const char * __cdecl rimeGetInput(uintptr_t s)', this.session) as string | null) ?? '';
   }
 
-  // 前 limit 个候选(不分页，index 是在全部候选里的序号)；rime 按需生成，只取一部分快得多。begin 到 end 共用同一块迭代器内存
+  // 前 limit 个候选(不分页，index 是在全部候选里的序号)；rime 按需生成，仅获取部分候选可显著提高速度。begin 到 end 共用同一块迭代器内存
   candidates(limit: number): CandidateItem[] {
     const mem = koffi.alloc(RimeIterator, 1) as unknown;
     const out: CandidateItem[] = [];
