@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PadInput } from '@konkon-lab/foxpanel-sdk';
+import { GpuLost } from '../components/_shared/d3d/com.ts';
 import { position } from '../components/_shared/openvr/mat.ts';
 import { piecePose } from '../components/steamvr/src/geometry.ts';
 import { controllerKind, PAD_OFF, padNote, padProgress, padStep, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadKey, type PadState, type Side } from '../components/steamvr/src/pad.ts';
@@ -349,4 +350,115 @@ test('显示：手柄输入面板移除后关闭页面、释放悬浮窗口并�
   rig.frame();
   assert.deepEqual([rig.page('a.pad').closed, pieces(rig).map(o => o?.destroyed), notes(rig)], [true, [true, true, true, true], ['pad: on', 'pad: off (lost)']]);
   rig.session.stop();
+});
+
+// ---------- 手柄输入面板出错 ----------
+
+const warns = (rig: Rig): string[] => rig.logs.filter(line => line.startsWith('warn: pad view'));
+const openedPads = (rig: Rig): number => rig.opened.filter(id => id === PAD.id).length;
+const STOPPED = `warn: pad view ${PAD.id}: stopped after repeated errors`;
+const SECOND = 101;   // 超过 1 秒的帧数
+
+test('出错：手柄输入期间共享纹理打不开，连接保持、平常的面板照常显示；暂停 1 秒后重建悬浮窗口并继续显示', t => {
+  const rig = padShown(t);
+  enter(rig);
+  rig.gpu.fail('beginCopy', '打不开共享纹理');
+  rig.page(PAD.id).send(1);
+  rig.frame();
+  assert.deepEqual(warns(rig), [`warn: pad view ${PAD.id}: 打不开共享纹理`]);
+  assert.deepEqual([rig.session.connected, rig.connects, rig.panel().visible, rig.page().painting], [true, 1, true, true]);
+  assert.deepEqual([rig.page(PAD.id).painting, rig.page(PAD.id).closed, rig.page(PAD.id).released, rig.page(PAD.id).early], [false, false, [1], []]);
+  rig.gpu.fail('beginCopy', null);
+  rig.frame(50);
+  assert.ok(pieces(rig).every(o => !o || o.destroyed));   // 暂停期间不创建悬浮窗口
+  rig.frame(SECOND - 50);
+  assert.deepEqual([pieces(rig).map(o => o?.visible), rig.page(PAD.id).painting, openedPads(rig)], [[true, true, true, true], true, 1]);
+  rig.page(PAD.id).send(2);
+  rig.frame(2);
+  assert.ok(pieces(rig).every(o => o?.texture));
+  assert.deepEqual([warns(rig).length, notes(rig)], [1, ['pad: on']]);
+  rig.session.stop();
+});
+
+test('出错：提交时显卡设备丢失不计入手柄输入面板，断开连接', t => {
+  const rig = padShown(t);
+  enter(rig);
+  t.mock.method(rig.gpu, 'beginCopy', () => { throw new GpuLost('显卡设备丢失'); });
+  rig.page(PAD.id).send(1);
+  rig.frame();
+  assert.deepEqual([rig.session.connected, warns(rig)], [false, []]);
+  rig.session.stop();
+});
+
+test('出错：页面打开即失败时每隔 1 秒重试一次，3 次后停用；停用后长按左摇杆无效，重新连接后重试', t => {
+  const rig = shown(t, { list: [KB], pad: PAD });
+  for (let i = 1; i <= 3; i++) {
+    assert.equal(openedPads(rig), i);
+    const page = rig.page(PAD.id);
+    page.report('failed', 'cannot open the page');
+    assert.equal(page.closed, true);
+    rig.frame(50);
+    assert.equal(openedPads(rig), i);
+    rig.frame(SECOND - 50);
+  }
+  rig.frame(1500);
+  assert.equal(openedPads(rig), 3);
+  assert.deepEqual(warns(rig), [...Array.from({ length: 3 }, () => `warn: pad view ${PAD.id}: cannot open the page`), STOPPED]);
+  enter(rig);
+  assert.deepEqual([notes(rig), rig.session.connected, rig.panel().visible], [[], true, true]);
+  rig.session.stop();
+  rig.session.start();
+  rig.frame();
+  assert.equal(openedPads(rig), 4);
+  enter(rig);
+  assert.deepEqual([notes(rig), pieces(rig).map(o => o?.visible)], [['pad: on'], [true, true, true, true]]);
+  rig.session.stop();
+});
+
+test('出错：悬浮窗口持续创建失败时每隔 1 秒重试一次，3 次后停用并关闭页面；面板更换后重试', t => {
+  const rig = shown(t, { list: [KB] });
+  rig.vr.fail('overlay', '键已被占用');
+  rig.padPanel = PAD;
+  rig.frame(50);
+  assert.deepEqual(warns(rig), [`warn: pad view ${PAD.id}: 键已被占用`]);
+  rig.frame(1500);
+  assert.deepEqual(warns(rig), [...Array.from({ length: 3 }, () => `warn: pad view ${PAD.id}: 键已被占用`), STOPPED]);
+  assert.deepEqual([openedPads(rig), rig.page(PAD.id).closed, rig.session.connected], [1, true, true]);
+  rig.vr.fail('overlay', null);
+  rig.frame(SECOND);
+  assert.equal(openedPads(rig), 1);
+  rig.padPanel = { ...PAD, pieces: PAD.pieces.slice(0, 2) };
+  rig.frame();
+  assert.equal(openedPads(rig), 2);
+  assert.ok(rig.vr.find(pieceKey(PAD.id, 1)));
+  rig.session.stop();
+});
+
+test('出错：手柄输入期间停用时退出手柄输入，恢复主动作集', t => {
+  const rig = padShown(t);
+  enter(rig);
+  for (let i = 0; i < 3; i++) {
+    rig.page(PAD.id).report('failed', 'crashed');
+    rig.frame(SECOND);
+  }
+  assert.deepEqual([warns(rig).at(-1), notes(rig)], [STOPPED, ['pad: on', 'pad: off (lost)']]);
+  assert.deepEqual(rig.args('activate').at(-1), [rig.vr.id('set', '/actions/main'), 0]);
+  rig.session.stop();
+});
+
+test('显示：SteamVR 未能显示手柄输入面板时，下一帧重试', t => {
+  const rig = padShown(t);
+  const show = rig.vr.show.bind(rig.vr);
+  const all = (): boolean[] => pieces(rig).map(o => o?.visible === true);
+  for (const at of [0, 1]) {
+    const target = pieces(rig)[at]?.handle;
+    let calls = 0;
+    rig.vr.show = h => (h === target && calls++ === 0 ? false : show(h));
+    enter(rig);
+    rig.frame(2);
+    assert.equal(calls, 2);
+    assert.deepEqual(all(), PAD.pieces.map(() => true));
+    leave(rig);
+    assert.deepEqual(all(), PAD.pieces.map(() => false));
+  }
 });

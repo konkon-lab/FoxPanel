@@ -14,14 +14,12 @@ import type { Gpu, Vr } from './api.ts';
 import { GpuLost } from '../../_shared/d3d/com.ts';
 import type { Handle } from '../../_shared/openvr/base.ts';
 import type { Board } from './control.ts';
+import { Faults } from './faults.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, needsArrange, relativeTo } from './geometry.ts';
 import { position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import type { Command, PanelShape } from './interact.ts';
 import { overlayKey, Surface } from './surface.ts';
 
-const FAULT_WINDOW_MS = 10_000;   // 一块面板在这么长时间(毫秒)里
-const FAULT_LIMIT = 3;            // 出错这么多次就停用
-const FAULT_REST_MS = 1000;       // 面板出错后暂停该时长(毫秒)再重试：期间不打开其页面、不操作其悬浮窗口、不提交其纹理
 const OVERLAYS_PER_FRAME = 1;     // 一帧里最多建或销毁这么多个悬浮窗口
 
 // 交互指令中针对单块面板的指令
@@ -69,8 +67,7 @@ interface Slot {
   standby: boolean;                // 附着的面板该显示着：悬浮窗口待命，设备不在、没抬手时隐藏，页面照常画
   raised: boolean;                 // 抬手才显示最近一次算出的结果(设备不在、头显姿态无效的那几帧不动它)；不用抬手的面板为真
   away: boolean;                   // 该显示而这一刻没在显示(设备不在、没抬手)
-  faults: number[];                // 最近几次出错的时间(ms)
-  restUntil: number;               // 出错后暂停的截止时间(ms)
+  faults: Faults;                  // 出错的次数和出错后的暂停
 }
 
 export class Stage {
@@ -126,7 +123,7 @@ export class Stage {
   private add(id: string, now: number): Slot {
     const slot: Slot = {
       id, feed: null, painting: false, surface: null, visible: false, hiddenAt: now, placed: undefined, sized: 0,
-      anchor: 'world', relative: null, carried: null, standby: false, raised: false, away: false, faults: [], restUntil: 0,
+      anchor: 'world', relative: null, carried: null, standby: false, raised: false, away: false, faults: new Faults(),
     };
     this.slots.set(id, slot);
     return slot;
@@ -141,16 +138,14 @@ export class Stage {
     slot.feed = null;
   }
 
-  // 面板出错一次：记录一行警告，暂停 FAULT_REST_MS 后重试；FAULT_WINDOW_MS 内达到 FAULT_LIMIT 次则停用——
+  // 面板出错一次：记录一行警告，暂停后重试；短时间内多次出错则停用(见 faults.ts)——
   // 释放悬浮窗口、关闭页面，布局中视为关闭并附带原因。显卡设备丢失不计入该面板，原样向上抛出
   private fault(slot: Slot, e: unknown): void {
     if (e instanceof GpuLost) throw e;
     const reason = errorText(e);
     this.deps.log(`panel ${slot.id}: ${reason}`, 'warn');
-    const now = performance.now();
-    slot.faults = [...slot.faults.filter(t => now - t < FAULT_WINDOW_MS), now];
-    slot.restUntil = now + FAULT_REST_MS;
-    if (slot.faults.length < FAULT_LIMIT || this.slots.get(slot.id) !== slot) return;
+    const spent = slot.faults.add(performance.now());
+    if (!spent || this.slots.get(slot.id) !== slot) return;
     this.retire(slot);
     this.deps.board.fail(slot.id, reason);
   }
@@ -225,7 +220,7 @@ export class Stage {
             slot.hiddenAt = now;
             this.paint(slot, false);
           } else if (warm) {
-            if (!slot.feed && now >= slot.restUntil) this.open(slot);
+            if (!slot.feed && !slot.faults.resting(now)) this.open(slot);
           } else if ((!slot.feed || (!info.keep && now - slot.hiddenAt >= PAGE_LINGER_MS)) && spend(slot)) this.retire(slot);
           continue;
         }
@@ -239,7 +234,7 @@ export class Stage {
         }
         const riding = anchor === 'world' ? null : this.ride(slot, anchor);
         slot.away = anchor !== 'world' && !riding;
-        if (now < slot.restUntil) continue;
+        if (slot.faults.resting(now)) continue;
         if (!slot.feed) this.open(slot);
         if (!slot.surface) {
           if (budget <= 0) continue;
@@ -409,7 +404,7 @@ export class Stage {
   submit(): void {
     const now = performance.now();
     for (const slot of [...this.slots.values()]) {
-      if (now < slot.restUntil) continue;
+      if (slot.faults.resting(now)) continue;
       try {
         slot.surface?.submit();
       } catch (e) {

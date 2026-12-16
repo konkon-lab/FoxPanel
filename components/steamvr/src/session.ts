@@ -3,7 +3,7 @@
 // 读按键 → 交互算出指令 → 执行指令 → 逐块提交纹理 → 发布状态。取事件、取姿态、更新动作集、读按键出错，以及显卡设备丢失或 SteamVR 退出时才断开。
 // 头显和两只手柄这一帧的姿态也交给面板表：附着在它们上面的面板按这个算位置。附着在一只手上的面板不和这只手的射线求交。
 // 手柄输入期间激活单独的动作集并始终使用最高优先级：手柄按键不传给游戏，射线、抓取、总开关键、快捷位键均停用(见 pad.ts)；
-// 按键和右摇杆交给手柄输入面板的页面，面板切分为若干块并跟随头显和双手显示(见 pad-view.ts)。没有手柄输入面板时长按左摇杆无效。
+// 按键和右摇杆交给手柄输入面板的页面，面板切分为若干块并跟随头显和双手显示(见 pad-view.ts)。没有手柄输入面板或其因出错停用时长按左摇杆无效。
 
 import type { ControllerKind, DisplayOptions, LogLevel, PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
@@ -289,7 +289,7 @@ export class Session {
       const { state, commands } = step(this.state, frame, dt);
       this.state = state;
       for (const command of commands) this.run(vr, command);
-      if (padActions) this.stepPad(vr, padActions, { left: left.source, right: right.source }, panel !== null, hands[0].mount !== null && hands[1].mount !== null, dt);
+      if (padActions) this.stepPad(vr, padActions, { left: left.source, right: right.source }, panel !== null && !this.deps.pad.stopped, hands[0].mount !== null && hands[1].mount !== null, dt);
       this.deps.pad.frame(panel, this.pad.on, padProgress(this.pad), mounts);
       stage.submit();
       this.deps.pad.submit();
@@ -302,7 +302,7 @@ export class Session {
 
   // 手柄输入的一帧：读取当前状态所需的按键并计算发生的事件；进入、退出时记录日志，两只手柄各振动一次；
   // 按键(左摇杆用于退出，不在其列)和右摇杆交给手柄输入面板的页面。
-  // available 表示有手柄输入面板(没有时不读取进入键)，present 表示两只手柄均可用
+  // available 表示有手柄输入面板且未因出错停用(否则不读取进入键)，present 表示两只手柄均可用
   private stepPad(vr: Vr, a: PadActions, sources: Readonly<Record<'left' | 'right', Handle>>, available: boolean, present: boolean, dt: number): void {
     const { on } = this.pad;
     const keysOf = (source: Handle): PadButtons['left'] => {

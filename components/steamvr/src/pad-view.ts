@@ -2,6 +2,7 @@
 // 退出时隐藏，页面停止绘制。长按左摇杆尚未进入时，左手旁显示进度圆环。
 // 页面仅打开一页，纹理复制一次(Surface)，同一张纹理提交给每一块的悬浮窗口，各块仅显示纹理中自身的范围。
 // 页面的生命周期长于 SteamVR 的连接：断开时仅释放悬浮窗口和纹理；面板不存在或更换时关闭页面。
+// 出错仅影响该面板自身：暂停后重试，短时间内多次出错则停用，直到面板更换或重新连接；显卡设备丢失时才向上抛出(由会话断开并重连)。
 
 import type { LogLevel, PadInput, PanelFeed, PanelInfo, PanelPiece } from '@konkon-lab/foxpanel-sdk';
 import { GpuLost } from '../../_shared/d3d/com.ts';
@@ -9,6 +10,7 @@ import type { Handle } from '../../_shared/openvr/base.ts';
 import { position } from '../../_shared/openvr/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { Gpu, Vr } from './api.ts';
+import { Faults } from './faults.ts';
 import { piecePose } from './geometry.ts';
 import { ringImage } from './ring.ts';
 import type { Mounts } from './stage.ts';
@@ -45,13 +47,21 @@ export class PadView {
   private feed: PanelFeed | null = null;
   private shown: Shown | null = null;
   private on = false;                      // 各块处于显示状态，页面正在绘制
+  private readonly faults = new Faults();  // 出错的次数和出错后的暂停
+  private disabled = false;                // 因多次出错而停用
 
   constructor(deps: PadViewDeps) {
     this.deps = deps;
   }
 
-  // 已连接 SteamVR
+  // 是否因多次出错而停用
+  get stopped(): boolean {
+    return this.disabled;
+  }
+
+  // 已连接 SteamVR：清除出错记录，停用的面板重试
   attach(vr: Vr, gpu: Gpu): void {
+    this.forgive();
     this.vr = vr;
     this.gpu = gpu;
   }
@@ -63,12 +73,36 @@ export class PadView {
     this.gpu = null;
   }
 
-  // 释放悬浮窗口并关闭页面
+  // 释放悬浮窗口、关闭页面并清除出错记录
   clear(): void {
+    this.close();
+    this.info = null;
+    this.forgive();
+  }
+
+  // 释放悬浮窗口并关闭页面
+  private close(): void {
     this.dispose();
     this.feed?.close();
     this.feed = null;
-    this.info = null;
+  }
+
+  // 清除出错记录，解除停用
+  private forgive(): void {
+    this.faults.clear();
+    this.disabled = false;
+  }
+
+  // 出错一次：记录一行警告，释放悬浮窗口，暂停后重试；短时间内多次出错则停用并关闭页面(见 faults.ts)。
+  // 显卡设备丢失不计入该面板，原样向上抛出
+  private fault(id: string, e: unknown): void {
+    if (e instanceof GpuLost) throw e;
+    this.deps.log(`pad view ${id}: ${errorText(e)}`, 'warn');
+    this.dispose();
+    if (!this.faults.add(performance.now())) return;
+    this.disabled = true;
+    this.close();
+    this.deps.log(`pad view ${id}: stopped after repeated errors`, 'warn');
   }
 
   // 向页面发送一个手柄输入的事件
@@ -80,34 +114,36 @@ export class PadView {
   frame(info: PanelInfo | null, on: boolean, progress: number, mounts: Mounts): void {
     if (info !== this.info && (info?.id !== this.info?.id || !samePieces(info, this.info))) this.clear();
     this.info = info;
-    if (!info || !this.vr || !this.gpu) return;
-    this.feed ??= this.openPage(info);
+    if (!info || !this.vr || !this.gpu || this.disabled || this.faults.resting(performance.now())) return;
     try {
-      this.shown ??= this.build(this.vr, this.gpu, info, this.feed);
+      const feed = this.feed ?? this.openPage(info);
+      this.shown ??= this.build(this.vr, this.gpu, info, feed);
       this.place(this.vr, this.shown, info, on, mounts);
       this.showRing(this.vr, this.shown, on ? 0 : progress, mounts);
     } catch (e) {
-      if (e instanceof GpuLost) throw e;
-      this.deps.log(`pad view: ${errorText(e)}`, 'warn');
-      this.dispose();
+      this.fault(info.id, e);
     }
   }
 
   // 提交纹理
   submit(): void {
-    this.shown?.surface.submit();
+    if (!this.info) return;
+    try {
+      this.shown?.surface.submit();
+    } catch (e) {
+      this.fault(this.info.id, e);
+    }
   }
 
-  // 打开页面：初始停止绘制，进入手柄输入时才绘制。页面出错或失效时移除，下一帧重新打开
+  // 打开页面：初始停止绘制，进入手柄输入时才绘制。页面出错或失效时关闭并计为一次出错，暂停后重新打开
   private openPage(info: PanelInfo): PanelFeed {
     const feed = this.deps.open(info.id);
+    this.feed = feed;
     feed.setPainting(false);
     feed.onState((state, detail) => {
       if (this.feed !== feed || (state !== 'failed' && state !== 'gone')) return;
-      this.deps.log(`pad view ${info.id}: ${detail ?? state}`, 'warn');
-      this.dispose();
-      feed.close();
-      this.feed = null;
+      this.close();
+      this.fault(info.id, detail ?? state);
     });
     return feed;
   }
@@ -153,8 +189,8 @@ export class PadView {
     if (on !== this.on) {
       this.on = on;
       this.feed?.setPainting(on);
-      shown.surface.setShown(on);
     }
+    shown.surface.setShown(on);   // SteamVR 未能显示或隐藏时，下一帧重试
     const head = mounts.head;
     if (!on || !head) return;
     const eye = position(head.pose);

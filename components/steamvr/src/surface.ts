@@ -199,14 +199,11 @@ export class Surface {
     return this.shown;
   }
 
-  // 显示或隐藏；已处于该状态时忽略，失败时状态不变(下次重试)。隐藏时将持有的帧归还给页面，待命时保留
+  // 显示或隐藏，含同一纹理的其余悬浮窗口；已处于该状态时忽略，任一失败时状态不变(下次重试)。隐藏时将持有的帧归还给页面，待命时保留
   setShown(on: boolean): void {
     if (this.shown === on) return;
-    if (!(on ? this.vr.show(this.handle) : this.vr.hide(this.handle))) return;
-    for (const h of this.mirrors) {
-      if (on) this.vr.show(h);
-      else this.vr.hide(h);
-    }
+    const done = [this.handle, ...this.mirrors].map(h => (on ? this.vr.show(h) : this.vr.hide(h)));
+    if (done.includes(false)) return;
     this.shown = on;
     if (on) this.fresh = true;
     else if (!this.waiting) this.returnFrames();
