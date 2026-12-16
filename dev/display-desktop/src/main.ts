@@ -1,8 +1,8 @@
 // 开发用的显示方：把每块显示着的面板显示成一个普通窗口(不用 SteamVR)，提供远程服务 panels。
 // 布局用各显示方共用的状态机(打开和收起、总开关、常显、锁、宽度、同时显示的上限)，放在内存里不存盘；
-// 同时显示的上限和两个快捷位来自组件的设置。宽度、锁、位置、附着在哪、抬手才显示在窗口上没有效果，照样记进布局、出现在状态里。
-// 收起的面板隐藏窗口；清单没写 keep 的，隐藏满 PAGE_LINGER_MS 关掉页面。
-// 远程服务 panels 的登记没生效时(别的显示方排在前面)一个窗口都不开，状态里算没连上；生效时照布局开，变回等着时全部关掉。
+// 同时显示的上限和两个快捷位来自组件的设置。宽度、锁、位置、附着在哪、抬手才显示对窗口无实际效果，但仍记录在布局中并出现在状态里。
+// 收起的面板隐藏窗口；清单没写 keep 的，隐藏达到 PAGE_LINGER_MS 后关闭页面。
+// 远程服务 panels 的登记未生效时(其他显示方生效)不打开任何窗口，状态中视为未连接；生效时按布局打开，转为待命时全部关闭。
 // 只在带环境变量 FOXPANEL_PANELS=1 启动时由宿主加载，不出现在组件列表里。
 
 import type { MainContext, PanelFeed, Text } from '@konkon-lab/foxpanel-sdk';
@@ -19,7 +19,7 @@ const REMOVED = 'core/component-removed';   // 核心 → 各组件：一个组�
 interface Shown {
   feed: PanelFeed;                       // 页面的把手
   painting: boolean;                     // 窗口显示着
-  timer: NodeJS.Timeout | undefined;     // 窗口隐藏着、等着关页面
+  timer: NodeJS.Timeout | undefined;     // 窗口已隐藏，等待关闭页面
 }
 
 // 这里用到的宿主服务
@@ -37,15 +37,15 @@ export function mount(ctx: DisplayContext): void {
   let layout = withCatalog(emptyLayout(false), ctx.panels.list);
   const pages = new Map<string, Shown>();       // 面板 id → 它开着的页面
 
-  // 关掉一块面板的页面
+  // 关闭一块面板的页面
   const close = (id: string, page: Shown): void => {
     clearTimeout(page.timer);
     pages.delete(id);
     page.feed.close();
   };
 
-  // 照布局对一遍再发布状态：该显示的面板开页面或显示窗口；不该显示的隐藏窗口，清单没写 keep 的隐藏满 PAGE_LINGER_MS 关掉页面；
-  // 不在目录里的面板关掉页面。登记没生效时页面都关掉、一块都不开
+  // 按布局核对后发布状态：该显示的面板开页面或显示窗口；不该显示的隐藏窗口，清单没写 keep 的隐藏满 PAGE_LINGER_MS 关掉页面；
+  // 不在目录中的面板关闭页面。登记未生效时关闭全部页面，不打开任何面板
   const sync = (): void => {
     const list = ctx.panels.list;
     const active = serving.active;
@@ -69,14 +69,14 @@ export function mount(ctx: DisplayContext): void {
     serving.publish(viewOf(layout, list, settings, { display: NAME, connected: active }));
   };
 
-  // 换成新的布局；和手上的是同一份时什么都不做
+  // 应用新布局；与当前布局相同时不处理
   const change = (next: Layout): void => {
     if (next === layout) return;
     layout = next;
     sync();
   };
 
-  // 开一块面板的窗口。页面出错：关掉它、这块面板出错停用(算关着、带原因，再打开时重试)；窗口没了(用户关的、面板不在目录里了)：算关着
+  // 打开一块面板的窗口。页面出错：关闭页面，该面板出错停用(视为已关闭并附原因，再次打开时重试)；窗口不存在(被用户关闭、面板已不在目录中)：视为已关闭
   const open = (id: string): void => {
     const feed = ctx.panels.open(id, 'window');
     const page: Shown = { feed, painting: true, timer: undefined };
@@ -100,7 +100,7 @@ export function mount(ctx: DisplayContext): void {
   const run = (command: PanelsCommand): void => change(applyCommand(layout, ctx.panels.list, settings, command));
 
   const serving = ctx.relay.serve('panels', serveCalls(run));
-  // 登记生效了：出错停用的面板重试，照布局开窗口；变回等着：窗口全部关掉
+  // 登记生效：重试出错停用的面板，按布局打开窗口；转为待命：关闭全部窗口
   serving.watch(active => {
     if (active) layout = retryAll(layout);
     sync();

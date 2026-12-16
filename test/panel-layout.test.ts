@@ -27,28 +27,28 @@ const POSE: Pose = [1, 0, 0, 0.1, 0, 1, 0, 1.3, 0, 0, 1, -0.6];
 const OTHER: Pose = [0, 0, 1, -0.4, 0, 1, 0, 1.5, -1, 0, 0, -0.5];
 
 const shown = (layout: Layout): string[] => shownSet(layout, SET);
-// 目录里是 LIST、总开关没收起着的布局
+// 目录为 LIST、总开关未处于收起状态的布局
 const start = (): Layout => withCatalog(emptyLayout(false), LIST);
 
-test('面板进目录：第一次见到的算打开；有记录的照记录；目录没变时给回同一份布局', () => {
+test('面板进入目录：首次出现的视为打开；有记录的按记录；目录未变时返回原布局', () => {
   const layout = start();
   assert.deepEqual(layout, { stowed: false, stash: [], present: ALL, locked: false, panels: { 'a.kb': FRESH, 'a.clock': FRESH, 'a.notes': FRESH }, errors: {} });
   assert.deepEqual(shown(layout), ALL);
   assert.equal(withCatalog(layout, LIST), layout);
   // 清单的值变了、面板和顺序没变：还是同一份
   assert.equal(withCatalog(layout, [KB, panel('a.clock', { meters: 1 }), NOTES]), layout);
-  // 顺序换了：该显示的面板跟着目录的顺序
+  // 顺序变化：显示的面板按目录顺序排列
   assert.deepEqual(shown(withCatalog(layout, [NOTES, KB, CLOCK])), ['a.notes', 'a.kb', 'a.clock']);
-  // 关掉的面板留在目录里：目录再变(多了别的面板)不重新打开
+  // 已关闭的面板保留在目录中：目录再次变化(新增其他面板)时不重新打开
   const closed = setOpen(layout, SET, 'a.clock', false);
   const more = withCatalog(closed, [...LIST, panel('a.wrist')]);
   assert.deepEqual([shown(more), more.panels['a.clock']?.open, more.panels['a.wrist']], [['a.kb', 'a.notes', 'a.wrist'], false, FRESH]);
 });
 
-test('总开关收起着时进目录的面板放进收起的那一组，恢复时才出现；常显的直接显示，关着的不进', () => {
+test('总开关处于收起状态时，新进入目录的面板加入收起组，恢复时才显示；常显面板直接显示，已关闭的不加入', () => {
   const layout = withCatalog(emptyLayout(true), [KB, CLOCK]);
   assert.deepEqual([layout.stowed, layout.stash, shown(layout)], [true, ['a.kb', 'a.clock'], []]);
-  // 之后进目录的也进那一组
+  // 此后进入目录的面板同样加入收起组
   const more = withCatalog(layout, LIST);
   assert.deepEqual([more.stowed, more.stash, shown(more)], [true, ALL, []]);
   const restored = toggleAll(more);
@@ -57,12 +57,12 @@ test('总开关收起着时进目录的面板放进收起的那一组，恢复�
   const saved = readLayout({ panels: { 'a.kb': { open: true, pinned: true }, 'a.clock': { open: false }, 'a.notes': { open: true } } });
   const back = withCatalog(saved, LIST);
   assert.deepEqual([back.stowed, back.stash, shown(back)], [true, ['a.notes'], ['a.kb']]);
-  // 目录是空的：那一组是空的，还收起着
+  // 目录为空：收起组为空，仍处于收起状态
   const none = withCatalog(emptyLayout(true), []);
   assert.deepEqual([none.stowed, none.stash, none.present], [true, [], []]);
 });
 
-test('面板不在目录里：位置、大小、常显、锁的记录留着，不显示、开关和改动都不管它；回到目录时重新算打开，哪怕之前被关掉过', () => {
+test('面板不在目录中：保留位置、大小、常显、锁的记录，不显示，开关和修改均不作用于它；重新进入目录时视为打开，即使此前曾关闭', () => {
   const sized = place(setPanel(start(), LIST, 'a.clock', { meters: 0.7, locked: true }), 'a.clock', POSE);
   const hidden = setOpen(sized, SET, 'a.clock', false);   // 面板用自己的收起按钮收起
   const gone = withCatalog(hidden, [KB, NOTES]);
@@ -77,11 +77,11 @@ test('面板不在目录里：位置、大小、常显、锁的记录留着，�
   const back = withCatalog(gone, LIST);
   assert.deepEqual(shown(back), ALL);
   assert.deepEqual(back.panels['a.clock'], { ...FRESH, locked: true, meters: 0.7, pose: POSE });
-  // 打开着离开的回来也打开着
+  // 离开目录时处于打开状态的，重新进入后仍为打开
   assert.deepEqual(shown(withCatalog(withCatalog(sized, [CLOCK]), LIST)), ALL);
 });
 
-test('总开关收起着时面板离开目录：从收起的那一组里拿掉，那一组空了也还收起着；回来时放进那一组', () => {
+test('总开关收起时面板离开目录：从收起组中移除，收起组为空时仍保持收起；重新进入目录时加入收起组', () => {
   const stowed = withCatalog(emptyLayout(true), [KB]);
   const gone = withCatalog(stowed, []);
   assert.deepEqual([gone.stowed, gone.stash, gone.present], [true, [], []]);
@@ -91,14 +91,14 @@ test('总开关收起着时面板离开目录：从收起的那一组里拿掉�
   // 总开关没收起着时离开再回来：直接显示
   const again = withCatalog(withCatalog(toggleAll(back), [CLOCK]), [KB, CLOCK]);
   assert.deepEqual([again.stowed, again.stash, shown(again)], [false, [], ['a.kb', 'a.clock']]);
-  // 存盘读回、关着的面板这次启动时不在目录里：之后进目录时算打开，大小还在
+  // 读取存档时已关闭、本次启动时不在目录中的面板：此后进入目录时视为打开，大小保留
   const saved = withCatalog(readLayout({ panels: { 'a.clock': { open: false, meters: 0.9 } } }), [KB]);
   assert.equal(saved.panels['a.clock']?.open, true);
   const later = withCatalog(saved, [KB, CLOCK]);
   assert.deepEqual([later.stash, later.panels['a.clock']], [['a.kb', 'a.clock'], { ...FRESH, meters: 0.9 }]);
 });
 
-test('组件卸载完：删掉这块面板的记录，连同目录和收起的那一组里的；再装上是第一次见到的面板', () => {
+test('组件卸载完成：删除该面板的记录，包括目录和收起组中的条目；重新安装后视为首次出现的面板', () => {
   const layout = place(withCatalog(emptyLayout(true), LIST), 'a.clock', POSE);
   const dropped = dropPanel(layout, 'a.clock');
   assert.deepEqual(dropped, { stowed: true, stash: ['a.kb', 'a.notes'], present: ['a.kb', 'a.notes'], locked: false, panels: { 'a.kb': FRESH, 'a.notes': FRESH }, errors: {} });
@@ -111,7 +111,7 @@ test('组件卸载完：删掉这块面板的记录，连同目录和收起的�
   assert.deepEqual(Object.keys(dropPanel(away, 'a.clock').panels), ['a.kb', 'a.notes']);
 });
 
-test('打开和关掉一块面板：不动别的，位置和大小留着；没有这块面板、没变化的操作给回同一份布局', () => {
+test('打开和关闭单个面板：不影响其他面板，保留位置和大小；面板不存在或操作无变化时返回原布局', () => {
   const layout = place(start(), 'a.clock', POSE);
   const closed = setOpen(layout, SET, 'a.clock', false);
   assert.deepEqual([shown(closed), closed.panels['a.clock']], [['a.kb', 'a.notes'], { ...FRESH, open: false, pose: POSE }]);
@@ -124,7 +124,7 @@ test('打开和关掉一块面板：不动别的，位置和大小留着；没�
   assert.equal(setOpen(closed, SET, 'a.clock', false), closed);
 });
 
-test('总开关：没有面板藏着、有打开着的面板显示着就整组收起，再按恢复同一组；没有可显示也没有可收起的时不变', () => {
+test('总开关：无隐藏面板且有已打开的面板正在显示时整组收起，再次按下时恢复同一组；既无可显示也无可收起的面板时不变', () => {
   const layout = start();
   const stowed = toggleAll(layout);
   assert.deepEqual([stowed.stowed, stowed.stash, shown(stowed)], [true, ALL, []]);
@@ -138,26 +138,26 @@ test('总开关：没有面板藏着、有打开着的面板显示着就整组�
   for (const empty of [emptyLayout(false), emptyLayout(true)]) assert.equal(toggleAll(empty), empty);
 });
 
-test('总开关：目录里有关着的面板就算有面板藏着，有没有快捷位指向它都算——按一下全部显示，再按才整组收起', () => {
+test('总开关：目录中存在已关闭的面板即视为有隐藏面板，无论是否有快捷位指向——首次按下全部显示，再次按下才整组收起', () => {
   const NOTES_BACK: PanelRecord = { ...FRESH, meters: 0.7, pose: POSE };
   const sized = place(setPanel(start(), LIST, 'a.notes', { meters: 0.7 }), 'a.notes', POSE);
-  // 只关了一块、别的还显示着：那一块回来(位置、大小是关掉之前的)，别的不动、不算收起着
+  // 仅关闭一块、其余仍在显示：该面板恢复显示(位置、大小保持关闭前的值)，其余不变，不视为收起
   const one = setOpen(sized, SET, 'a.notes', false);
   assert.deepEqual([shown(one), one.panels['a.notes']?.open], [['a.kb', 'a.clock'], false]);
   const back = toggleAll(one);
   assert.deepEqual(back, { stowed: false, stash: [], present: ALL, locked: false, panels: { 'a.kb': FRESH, 'a.clock': FRESH, 'a.notes': NOTES_BACK }, errors: {} });
   assert.deepEqual(shown(back), ALL);
-  assert.equal(one.panels['a.notes']?.open, false);   // 给进来的布局不动
+  assert.equal(one.panels['a.notes']?.open, false);   // 传入的布局保持不变
   // 再按：三块整组收起；第三下恢复
   const again = toggleAll(back);
   assert.deepEqual([again.stowed, again.stash, shown(again)], [true, ALL, []]);
   assert.deepEqual(shown(toggleAll(again)), ALL);
 
-  // 关的是唯一的一块：按一下回来
+  // 关闭的是唯一一块：按一次即恢复显示
   const alone = setOpen(withCatalog(emptyLayout(false), [NOTES]), SET, 'a.notes', false);
   assert.deepEqual([shown(alone), shown(toggleAll(alone)), toggleAll(alone).panels['a.notes']], [[], ['a.notes'], FRESH]);
 
-  // 关着的有快捷位指向(a.kb 是 1 号)：一样算藏着——别的面板显示着时它回来、别的不动，再按三块整组收起
+  // 已关闭且有快捷位指向(a.kb 为 1 号)：同样视为隐藏——其他面板显示时它恢复显示、其余不变，再次按下时三块整组收起
   const keyed = setOpen(start(), SET, 'a.kb', false);
   assert.deepEqual([shown(keyed), keyed.panels['a.kb']?.open], [['a.clock', 'a.notes'], false]);
   const unkeyed = toggleAll(keyed);
@@ -166,7 +166,7 @@ test('总开关：目录里有关着的面板就算有面板藏着，有没有�
   // 目录里只有它一块
   const lone = setOpen(withCatalog(emptyLayout(false), [KB]), SET, 'a.kb', false);
   assert.deepEqual([shown(lone), shown(toggleAll(lone)), toggleAll(lone).stowed], [[], ['a.kb'], false]);
-  // 目录里的面板都有快捷位指向、都关着：都回来
+  // 目录中的面板均有快捷位指向且均已关闭：全部恢复显示
   const pair = withCatalog(emptyLayout(false), [KB, CLOCK]);
   const none = setOpen(setOpen(pair, SET, 'a.kb', false), SET, 'a.clock', false);
   assert.deepEqual([shown(none), shown(toggleAll(none))], [[], ['a.kb', 'a.clock']]);
@@ -175,37 +175,37 @@ test('总开关：目录里有关着的面板就算有面板藏着，有没有�
   const opened = toggleAll(both);
   assert.deepEqual([shown(both), shown(opened), ALL.map(id => opened.panels[id]?.open)], [['a.kb'], ALL, [true, true, true]]);
 
-  // 常显的面板被关：一样回来，还是常显
+  // 常显面板被关闭：同样恢复显示，仍为常显
   const pinned = setOpen(setPanel(start(), LIST, 'a.notes', { pinned: true }), SET, 'a.notes', false);
   const repinned = toggleAll(pinned);
   assert.deepEqual([shown(repinned), repinned.stowed, repinned.panels['a.notes']], [ALL, false, { ...FRESH, pinned: true }]);
   assert.deepEqual([toggleAll(repinned).stash, shown(toggleAll(repinned))], [['a.kb', 'a.clock'], ['a.notes']]);
 
-  // 被总开关收起着时又关了一块：按一下，那一组恢复，关掉的那块也回来
+  // 总开关收起期间又关闭一块：按下后收起组恢复，已关闭的面板一并恢复显示
   const group = toggleAll(start());
   const less = setOpen(group, SET, 'a.notes', false);
   assert.deepEqual([less.stowed, less.stash, shown(less)], [true, ['a.kb', 'a.clock'], []]);
   const full = toggleAll(less);
   assert.deepEqual([full.stowed, full.stash, shown(full), full.panels['a.notes']?.open], [false, [], ALL, true]);
-  // 那一组被关空了(还算收起着)：按一下，关着的三块都回来
+  // 收起组中的面板均被关闭(仍视为收起)：按下后三块已关闭的面板全部恢复显示
   const emptied = setOpen(setOpen(less, SET, 'a.kb', false), SET, 'a.clock', false);
   assert.deepEqual([emptied.stowed, emptied.stash, shown(emptied)], [true, [], []]);
   const rest = toggleAll(emptied);
   assert.deepEqual([rest.stowed, rest.stash, shown(rest)], [false, [], ALL]);
 
-  // 不在目录里的面板关着的记录不算藏着：显示着的照常整组收起，那条记录不动
+  // 目录外面板的关闭记录不视为隐藏：正在显示的面板正常整组收起，该记录保持不变
   const away = withCatalog(emptyLayout(false), [KB]);
   const stray: Layout = { ...away, panels: { ...away.panels, 'a.notes': { ...FRESH, open: false } } };
   const hidden = toggleAll(stray);
   assert.deepEqual([hidden.stash, hidden.panels['a.notes']?.open], [['a.kb'], false]);
 });
 
-test('总开关和同时显示的上限：关着的面板打开后，显示哪几块照目录的顺序和上限；排在上限之后的算打开着、没在显示，再按整组收起', () => {
+test('总开关和同时显示的上限：已关闭的面板打开后，按目录顺序和上限决定显示哪几块；位于上限之后的视为已打开但未显示，再次按下时整组收起', () => {
   const four: DisplaySettings = { ...DEFAULT_SETTINGS, limit: 4 };
   const ids = ['a.p1', 'a.p2', 'a.p3', 'a.p4', 'a.p5', 'a.p6'];
   const list = ids.map(id => panel(id));
   const layout = withCatalog(emptyLayout(false), list);
-  // 关掉排在前面的一块，后面的补上；按总开关它回来，补上来的那块让出位置(还算打开着)
+  // 关闭靠前的一块，后续面板递补；按总开关后该面板恢复显示，递补的面板退出显示(仍视为打开)
   const early = setOpen(layout, four, 'a.p2', false);
   assert.deepEqual(shownSet(early, four), ['a.p1', 'a.p3', 'a.p4', 'a.p5']);
   const first = toggleAll(early);
@@ -215,7 +215,7 @@ test('总开关和同时显示的上限：关着的面板打开后，显示哪�
   const opened = toggleAll(late);
   assert.deepEqual([shownSet(opened, four), opened.panels['a.p6']?.open, opened.stash], [['a.p1', 'a.p2', 'a.p3', 'a.p4'], true, []]);
   assert.deepEqual([toggleAll(opened).stash, shownSet(toggleAll(opened), four)], [ids, []]);
-  // 关着的那块排在上限之后、有快捷位指向：按总开关它打开并占一个位置，第四块让出位置(还算打开着)
+  // 已关闭的面板位于上限之后且有快捷位指向：按总开关后打开并占用一个显示名额，第四块退出显示(仍视为打开)
   const keyed: DisplaySettings = { ...four, quick: ['a.p6', null] };
   const off = quickKey(layout, keyed, 1);
   assert.deepEqual([shownSet(off, keyed), off.panels['a.p6']?.open], [['a.p1', 'a.p2', 'a.p3', 'a.p4'], false]);
@@ -228,13 +228,13 @@ test('总开关和同时显示的上限：关着的面板打开后，显示哪�
   assert.deepEqual(shownSet(toggleAll(less), pair), ['a.p1', 'a.p2', 'a.p3', 'a.p4']);
 });
 
-test('显示方断开：算总开关收起着，显示着的非常显面板并进收起的那一组，常显的、关着的不动；已经收起着的还在那一组里，按总开关一起恢复', () => {
+test('显示方断开：视为总开关收起，正在显示的非常显面板加入收起组，常显及已关闭的不变；已收起的仍在收起组中，按总开关时一并恢复', () => {
   const layout = setPanel(setOpen(start(), SET, 'a.clock', false), LIST, 'a.notes', { pinned: true });
   const stowed = stowAll(layout);
   assert.deepEqual([stowed.stowed, stowed.stash, shown(stowed)], [true, ['a.kb'], ['a.notes']]);
   assert.equal(stowed.panels, layout.panels);
-  assert.equal(stowAll(stowed), stowed);                    // 没有可收的：不变
-  // 总开关收起着时单独打开了一块：断开时它并进那一组，顺序照目录
+  assert.equal(stowAll(stowed), stowed);                    // 无可收起的面板：不变
+  // 总开关收起期间单独打开一块：断开时将其并入收起组，顺序依目录
   const mixed = setOpen(toggleAll(start()), SET, 'a.clock', true);
   assert.deepEqual([mixed.stash, shown(mixed)], [['a.kb', 'a.notes'], ['a.clock']]);
   const all = stowAll(mixed);
@@ -242,15 +242,15 @@ test('显示方断开：算总开关收起着，显示着的非常显面板并�
   assert.deepEqual(shown(toggleAll(all)), ALL);
   const empty = emptyLayout(true);
   assert.equal(stowAll(empty), empty);
-  // 断开时一块都没显示着(键盘被关掉了)：也算收起着，断开期间进目录的面板进那一组，再连上要按总开关才出现；
-  // 关着的键盘跟着一起回来
+  // 断开时无面板显示(键盘已关闭)：同样视为收起，断开期间进入目录的面板加入收起组，重新连接后须按总开关才显示；
+  // 已关闭的键盘一并恢复显示
   const none = stowAll(setOpen(withCatalog(emptyLayout(false), [KB]), SET, 'a.kb', false));
   assert.deepEqual([none.stowed, none.stash], [true, []]);
   const later = withCatalog(none, [KB, CLOCK]);
   assert.deepEqual([later.stash, shown(later), shown(toggleAll(later))], [['a.clock'], [], ['a.kb', 'a.clock']]);
 });
 
-test('显示方断开再连上之后按总开关：收起的那一组恢复，断开之前关掉的面板也回来，有快捷位指向的一样', () => {
+test('显示方断开并重新连接后按总开关：收起组恢复，断开前关闭的面板一并恢复显示，有快捷位指向的同样如此', () => {
   // 断开之前关掉了 a.notes(没有快捷位)和 a.kb(1 号快捷位)，只剩 a.clock 显示着
   const before = setOpen(setOpen(start(), SET, 'a.notes', false), SET, 'a.kb', false);
   const cut = stowAll(before);
@@ -258,7 +258,7 @@ test('显示方断开再连上之后按总开关：收起的那一组恢复，�
   const linked = toggleAll(retryAll(cut));
   assert.deepEqual([linked.stowed, linked.stash, shown(linked)], [false, [], ALL]);
   assert.deepEqual(ALL.map(id => linked.panels[id]?.open), [true, true, true]);
-  // 目录里只有一块、断开之前被关掉了(断开后收起的那一组是空的)：按总开关它回来，不算收起着
+  // 目录中仅有一块且断开前已关闭(断开后收起组为空)：按总开关后恢复显示，不视为收起
   for (const info of [NOTES, KB]) {
     const only = stowAll(setOpen(withCatalog(emptyLayout(false), [info]), SET, info.id, false));
     assert.deepEqual([only.stowed, only.stash], [true, []]);
@@ -272,49 +272,49 @@ test('常显的面板总开关不收起它；被收起着的面板设成常显�
   const stowed = toggleAll(layout);
   assert.deepEqual([stowed.stowed, stowed.stash, shown(stowed)], [true, ['a.kb', 'a.notes'], ['a.clock']]);
   assert.deepEqual(shown(toggleAll(stowed)), ALL);
-  // 显示着的只有常显的、另两块关着：按总开关那两块回来，不算收起着
+  // 仅常显面板在显示、另两块已关闭：按总开关后两块恢复显示，不视为收起
   const only = setOpen(setOpen(layout, SET, 'a.kb', false), SET, 'a.notes', false);
   assert.deepEqual([shown(only), shown(toggleAll(only)), toggleAll(only).stowed], [['a.clock'], ALL, false]);
   // 目录里只有常显的面板：总开关不变
   const solo = setPanel(withCatalog(emptyLayout(false), [CLOCK]), [CLOCK], 'a.clock', { pinned: true });
   assert.deepEqual(shown(solo), ['a.clock']);
   assert.equal(toggleAll(solo), solo);
-  // 收起的那一组里的一块设成常显：显示出来，不在那一组里；那一组空了就不算收起着
+  // 收起组中的面板设为常显：显示并移出收起组；收起组为空时不再视为收起
   const pinned = setPanel(stowed, LIST, 'a.kb', { pinned: true });
   assert.deepEqual([pinned.stowed, pinned.stash, shown(pinned)], [true, ['a.notes'], ['a.kb', 'a.clock']]);
   const last = setPanel(pinned, LIST, 'a.notes', { pinned: true });
   assert.deepEqual([last.stowed, last.stash, shown(last)], [false, [], ALL]);
-  // 取消常显：还显示着，那一组不变；恢复之后它跟着总开关走
+  // 取消常显：保持显示，收起组不变；恢复后受总开关控制
   const unpinned = setPanel(stowed, LIST, 'a.clock', { pinned: false });
   assert.deepEqual([unpinned.stash, shown(unpinned)], [['a.kb', 'a.notes'], ['a.clock']]);
   assert.deepEqual(toggleAll(toggleAll(unpinned)).stash, ALL);
 });
 
-test('总开关收起着时开关一块：打开的那一块单独显示；它在收起的那一组里就从组里拿掉，打开后那一组空了不算收起着，关掉不改收起着没有', () => {
+test('总开关收起时开关单块面板：打开的面板单独显示；若其在收起组中则移出，打开后收起组为空时不视为收起，关闭不改变收起状态', () => {
   // a.kb、a.notes 被收起着，a.clock 在收起之后关掉(不在那一组里)
   const stowed = setOpen(toggleAll(start()), SET, 'a.clock', false);
   assert.deepEqual([stowed.stowed, stowed.stash, shown(stowed)], [true, ['a.kb', 'a.notes'], []]);
-  // 打开组外的一块：它显示，那一组还收着；恢复时那一组回来，单独打开的也还在
+  // 打开收起组外的一块：该面板显示，收起组保持收起；恢复时收起组恢复显示，单独打开的面板保持显示
   const extra = setOpen(stowed, SET, 'a.clock', true);
   assert.deepEqual([extra.stowed, extra.stash, shown(extra)], [true, ['a.kb', 'a.notes'], ['a.clock']]);
   assert.deepEqual(shown(toggleAll(extra)), ALL);
   // 打开组里的一块：它显示，不在组里了
   const one = setOpen(stowed, SET, 'a.kb', true);
   assert.deepEqual([one.stowed, one.stash, shown(one)], [true, ['a.notes'], ['a.kb']]);
-  // 关掉组里的一块：它不在组里了；按总开关显示时关着的两块和那一组一起回来
+  // 关闭收起组中的一块：将其移出收起组；按总开关显示时，已关闭的两块与收起组一并恢复显示
   const dropped = setOpen(stowed, SET, 'a.notes', false);
   assert.deepEqual([dropped.stowed, dropped.stash, shown(toggleAll(dropped))], [true, ['a.kb'], ALL]);
-  // 关掉组里最后一块：还算收起着，之后进目录的面板进那一组
+  // 关闭收起组中最后一块：仍视为收起，此后进入目录的面板加入收起组
   const empty = setOpen(dropped, SET, 'a.kb', false);
   assert.deepEqual([empty.stowed, empty.stash, shown(empty)], [true, [], []]);
   const joined = withCatalog(empty, [...LIST, panel('a.wrist')]);
   assert.deepEqual([joined.stash, shown(joined)], [['a.wrist'], []]);
-  // 面板的组件关掉再打开(页面没了的消息比目录早到：关掉 → 离开目录 → 回到目录)：它回到收起的那一组里，不自己冒出来
+  // 面板所属组件关闭后重新打开(页面关闭的消息早于目录到达：关闭 → 离开目录 → 重新进入目录)：面板回到收起组中，不自行显示
   const gone = withCatalog(setOpen(toggleAll(withCatalog(emptyLayout(false), [KB])), SET, 'a.kb', false), []);
   assert.deepEqual([gone.stowed, gone.stash, gone.panels['a.kb']?.open], [true, [], true]);
   const back = withCatalog(gone, [KB, CLOCK]);
   assert.deepEqual([back.stash, shown(back), shown(toggleAll(back))], [['a.kb', 'a.clock'], [], ['a.kb', 'a.clock']]);
-  // 启动时收起的那一组是空的(存过的面板关着)：打开它之后不算收起着，再按总开关把它收起；不打开直接按总开关它也回来
+  // 启动时收起组为空(存档中的面板已关闭)：打开后不视为收起，再按总开关将其收起；未打开时直接按总开关同样恢复显示
   const boot = withCatalog(readLayout({ panels: { 'a.kb': { open: false } } }), [KB]);
   assert.deepEqual([boot.stowed, boot.stash, shown(boot)], [true, [], []]);
   assert.deepEqual([toggleAll(boot).stowed, shown(toggleAll(boot))], [false, ['a.kb']]);
@@ -322,12 +322,12 @@ test('总开关收起着时开关一块：打开的那一块单独显示；它�
   assert.deepEqual([first.stowed, shown(first), toggleAll(first).stash], [false, ['a.kb'], ['a.kb']]);
 });
 
-test('快捷位键：开关那个快捷位指向的面板，不动别的；空位、面板不在目录里时不变', () => {
+test('快捷位键：切换该快捷位所指面板的开关，不影响其他面板；空位或面板不在目录中时不变', () => {
   const layout = start();
   const off = quickKey(layout, SET, 1);
   assert.deepEqual([shown(off), off.panels['a.kb']?.open], [['a.clock', 'a.notes'], false]);
   assert.deepEqual(shown(quickKey(off, SET, 1)), ALL);
-  // 用快捷位键关掉的面板，按总开关显示面板时回来，别的不动、不算收起着
+  // 用快捷位键关闭的面板，按总开关显示面板时恢复显示，其余不变，不视为收起
   assert.deepEqual([shown(toggleAll(off)), toggleAll(off).stowed, toggleAll(off).panels['a.kb']?.open], [ALL, false, true]);
   assert.deepEqual(shown(quickKey(layout, SET, 2)), ['a.kb', 'a.notes']);
   // 空位
@@ -338,7 +338,7 @@ test('快捷位键：开关那个快捷位指向的面板，不动别的；空�
   assert.equal(quickKey(layout, { ...SET, quick: ['a.none', null] }, 1), layout);
   const away = withCatalog(layout, [CLOCK, NOTES]);
   assert.equal(quickKey(away, SET, 1), away);
-  // 被总开关收起着：这一块单独显示出来；再按关掉它，那一组不变，按总开关恢复时它和那一组一起回来
+  // 总开关收起时：该面板单独显示；再次按下将其关闭，收起组不变，按总开关恢复时与收起组一并恢复显示
   const stowed = toggleAll(layout);
   const alone = quickKey(stowed, SET, 1);
   assert.deepEqual([alone.stash, shown(alone)], [['a.clock', 'a.notes'], ['a.kb']]);
@@ -347,22 +347,22 @@ test('快捷位键：开关那个快捷位指向的面板，不动别的；空�
   assert.deepEqual([shown(toggleAll(hidden)), toggleAll(hidden).stowed], [ALL, false]);
 });
 
-test('同时显示的上限：打开着的多过上限时只显示目录里靠前的；显示着的到上限时再开不生效，关掉一块后排在后面的补上；快捷位指向的面板占着位置', () => {
+test('同时显示的上限：已打开的面板超过上限时仅显示目录中靠前的；显示数量达到上限时再次打开不生效，关闭一块后由后续面板递补；快捷位所指面板占用显示名额', () => {
   const four: DisplaySettings = { ...SET, limit: 4 };
   const ids = ['a.p1', 'a.p2', 'a.p3', 'a.p4', 'a.p5', 'a.p6'];
   const list = ids.map(id => panel(id));
   const layout = withCatalog(emptyLayout(false), list);
   assert.deepEqual(shownSet(layout, four), ['a.p1', 'a.p2', 'a.p3', 'a.p4']);
-  // 都算打开着，后两块没在显示
+  // 均视为已打开，后两块未显示
   const state = viewOf(layout, list, four, { display: 'x', connected: true });
   assert.deepEqual([state.limit, state.panels.map(p => `${p.open} ${p.visible}`)], [4, ['true true', 'true true', 'true true', 'true true', 'true false', 'true false']]);
-  // 关掉前面的一块：后面的补上
+  // 关闭靠前的一块：后续面板递补
   const closed = setOpen(layout, four, 'a.p2', false);
   assert.deepEqual(shownSet(closed, four), ['a.p1', 'a.p3', 'a.p4', 'a.p5']);
   // 到上限时再开、到面前都不生效
   assert.equal(setOpen(closed, four, 'a.p2', true), closed);
   assert.equal(summon(closed, four, 'a.p2'), closed);
-  // 快捷位指向的面板到了上限也打得开：它占一个位置，排在最后的那块让出来(还算打开着)
+  // 快捷位所指面板在达到上限时仍可打开：占用一个名额，排在最后的面板退出显示(仍视为打开)
   const two: DisplaySettings = { ...four, quick: ['a.p2', null] };
   const opened = quickKey(closed, two, 1);
   assert.deepEqual([shownSet(opened, two), isOpen(opened, 'a.p5')], [['a.p1', 'a.p2', 'a.p3', 'a.p4'], true]);
@@ -373,43 +373,43 @@ test('同时显示的上限：打开着的多过上限时只显示目录里靠�
   const off = quickKey(layout, six, 1);
   assert.deepEqual([shownSet(off, six), off.panels['a.p6']?.open], [['a.p1', 'a.p2', 'a.p3', 'a.p5'], false]);
   assert.deepEqual(shownSet(quickKey(off, six, 1), six), ['a.p1', 'a.p2', 'a.p5', 'a.p6']);
-  // 总开关恢复一组时，用快捷位单独打开着的那块留在显示的里面
+  // 总开关恢复一组时，通过快捷位单独打开的面板保持显示
   const kept = quickKey(toggleAll(layout), six, 1);
   assert.deepEqual([shownSet(kept, six), shownSet(toggleAll(kept), six)], [['a.p6'], ['a.p1', 'a.p2', 'a.p5', 'a.p6']]);
-  // 上限够了就开得了
+  // 上限充足时可以打开
   assert.deepEqual(shownSet(setOpen(closed, SET, 'a.p2', true), SET), ids);
   // 总开关把排在上限之后的也一起收起；恢复后还是只显示前四块
   const stowed = toggleAll(layout);
   assert.deepEqual([stowed.stash, shownSet(stowed, four)], [ids, []]);
   assert.deepEqual(shownSet(toggleAll(stowed), four), ['a.p1', 'a.p2', 'a.p3', 'a.p4']);
-  // 总开关收起着时只剩常显的在显示
+  // 总开关收起时仅显示常显面板
   const pinned = toggleAll(setPanel(layout, list, 'a.p5', { pinned: true }));
   assert.deepEqual(shownSet(pinned, four), ['a.p5']);
   assert.deepEqual([DISPLAY_LIMIT, DEFAULT_SETTINGS.limit], [8, 8]);
 });
 
-test('出错停用：算关着、带原因，记录里的 open 和存盘的那一份不动；再打开、快捷位键、到面前、总开关显示面板、重新连上时清掉原因重试', () => {
+test('出错停用：视为关闭并附原因，记录中的 open 和存档内容不变；再次打开、快捷位键、移至面前、总开关显示面板、重新连接时清除原因并重试', () => {
   const layout = start();
   const failed = failPanel(layout, 'a.kb', 'overlay did not show');
   assert.deepEqual([errorOf(failed, 'a.kb'), isOpen(failed, 'a.kb'), shown(failed), failed.panels['a.kb']?.open], ['overlay did not show', false, ['a.clock', 'a.notes'], true]);
   assert.equal(failed.panels, layout.panels);
   assert.deepEqual(storedOf(failed), storedOf(layout));
   assert.equal(failPanel(failed, 'a.kb', 'overlay did not show'), failed);
-  assert.equal(failPanel(layout, 'a.none', 'x'), layout);                 // 不在目录里的不记
+  assert.equal(failPanel(layout, 'a.none', 'x'), layout);                 // 不记录目录外的面板
   const view = viewOf(failed, LIST, SET, { display: 'x', connected: true }).panels[0];
   assert.deepEqual([view?.open, view?.visible, view?.error], [false, false, 'overlay did not show']);
   // 出错的不占同时显示的名额
   const tight: DisplaySettings = { ...SET, limit: 4, quick: [null, null] };
   const five = withCatalog(emptyLayout(false), ['a.p1', 'a.p2', 'a.p3', 'a.p4', 'a.p5'].map(id => panel(id)));
   assert.deepEqual(shownSet(failPanel(five, 'a.p1', 'x'), tight), ['a.p2', 'a.p3', 'a.p4', 'a.p5']);
-  // 再打开、快捷位键、到面前：清掉原因，记录还是同一份
+  // 再次打开、快捷位键、移至面前：清除原因，记录对象不变
   for (const retried of [setOpen(failed, SET, 'a.kb', true), quickKey(failed, SET, 1), summon(failed, SET, 'a.kb')]) {
     assert.deepEqual([retried.errors, shown(retried), retried.panels], [{}, ALL, layout.panels]);
   }
-  // 关掉出错的面板：原因清掉，真的关着
+  // 关闭出错的面板：清除原因，面板处于关闭状态
   const closed = setOpen(failed, SET, 'a.kb', false);
   assert.deepEqual([closed.errors, closed.panels['a.kb']?.open], [{}, false]);
-  // 总开关：出错停用的面板不算藏着(记录里是打开着)——有别的面板显示着时照常收起(出错的不进那一组，原因和记录不动)，恢复时重试
+  // 总开关：出错停用的面板不视为隐藏(记录中为打开)——有其他面板显示时正常收起(出错的不加入收起组，原因和记录不变)，恢复时重试
   const stowed = toggleAll(failed);
   assert.deepEqual([stowed.stowed, stowed.stash, errorOf(stowed, 'a.kb'), stowed.panels], [true, ['a.clock', 'a.notes'], 'overlay did not show', failed.panels]);
   const restored = toggleAll(stowed);
@@ -417,20 +417,20 @@ test('出错停用：算关着、带原因，记录里的 open 和存盘的那�
   // 总开关：没有面板可收起、只有出错的：重试
   const only = failPanel(withCatalog(emptyLayout(false), [KB]), 'a.kb', 'x');
   assert.deepEqual([shown(only), shown(toggleAll(only))], [[], ['a.kb']]);
-  // 出错停用的同时有用收起按钮关掉的面板：按总开关，关着的打开、出错的重试，显示着的不动
+  // 存在出错停用的面板且有用收起按钮关闭的面板时：按总开关，已关闭的打开、出错的重试，正在显示的不变
   const shut = setOpen(failed, SET, 'a.notes', false);
   assert.deepEqual([shown(shut), errorOf(shut, 'a.kb')], [['a.clock'], 'overlay did not show']);
   const both = toggleAll(shut);
   assert.deepEqual([both.errors, both.stowed, both.stash, shown(both), both.panels['a.notes']?.open], [{}, false, [], ALL, true]);
-  // 关着的面板又记了出错的原因：还是算关着(藏着)，按总开关时打开并重试，显示着的两块不动
+  // 已关闭的面板又记录了出错原因：仍视为关闭(隐藏)，按总开关时打开并重试，正在显示的两块不变
   const dead = failPanel(setOpen(layout, SET, 'a.notes', false), 'a.notes', 'page failed');
   assert.deepEqual([dead.panels['a.notes']?.open, errorOf(dead, 'a.notes'), shown(dead)], [false, 'page failed', ['a.kb', 'a.clock']]);
   const revived = toggleAll(dead);
   assert.deepEqual([revived.stowed, revived.stash, revived.errors, shown(revived), revived.panels['a.notes']?.open], [false, [], {}, ALL, true]);
-  // 被总开关收起着的面板出错：从那一组里拿掉，还算收起着
+  // 总开关收起的面板出错：从收起组中移除，仍视为收起
   const hidden = failPanel(toggleAll(layout), 'a.clock', 'x');
   assert.deepEqual([hidden.stowed, hidden.stash], [true, ['a.kb', 'a.notes']]);
-  // 重新连上：都重试；没有出错的时给回同一份
+  // 重新连接：全部重试；无出错面板时返回原布局
   assert.deepEqual([retryAll(failed).errors, shown(retryAll(failed))], [{}, ALL]);
   assert.equal(retryAll(layout), layout);
   // 面板离开目录、组件卸载完：出过的错不留
@@ -439,7 +439,7 @@ test('出错停用：算关着、带原因，记录里的 open 和存盘的那�
   assert.equal(withCatalog(failed, [NOTES, KB, CLOCK]).errors, failed.errors);
 });
 
-test('改一块面板：常显、锁定、宽度只改给了的项；宽度取整到毫米、夹在这块面板清单的最小和最大之间', () => {
+test('修改单块面板：常显、锁定、宽度仅修改提供的项；宽度取整到毫米，并限制在该面板清单的最小值和最大值之间', () => {
   const layout = start();
   assert.equal(metersOf(layout, KB), 0.8);
   const wide = setPanel(layout, LIST, 'a.kb', { meters: 1.23456 });
@@ -450,7 +450,7 @@ test('改一块面板：常显、锁定、宽度只改给了的项；宽度取�
   assert.equal(setPanel(layout, LIST, 'a.kb', { meters: 0.05 }).panels['a.kb']?.meters, 0.4);
   assert.equal(setPanel(layout, LIST, 'a.clock', { meters: 5 }).panels['a.clock']?.meters, 2);
   assert.equal(setPanel(layout, LIST, 'a.clock', { meters: 0.05 }).panels['a.clock']?.meters, 0.1);
-  // 清单的范围变了：实际宽度跟着夹
+  // 清单的范围变化：实际宽度随之限制在新范围内
   assert.equal(metersOf(wide, { ...KB, maxMeters: 1 }), 1);
   assert.equal(metersOf(wide, { ...KB, minMeters: 1.4 }), 1.4);
   assert.equal(metersOf(layout, panel('a.none', { meters: 0.3 })), 0.3);
@@ -466,21 +466,21 @@ test('改一块面板：常显、锁定、宽度只改给了的项；宽度取�
   assert.equal(setPanel(both, [CLOCK], 'a.kb', { pinned: false }), both);
 });
 
-test('锁：单块的锁和全局锁都没锁的面板才能抓、能缩放；锁着照样能开关和收起', () => {
+test('锁：单块锁和全局锁均未锁定的面板才可抓取和缩放；锁定状态下仍可开关和收起', () => {
   const layout = setPanel(start(), LIST, 'a.clock', { locked: true });
   assert.deepEqual(['a.kb', 'a.clock', 'a.none'].map(id => movable(layout, id)), [true, false, false]);
   const all = lockAll(layout, true);
   assert.deepEqual([all.locked, movable(all, 'a.kb'), movable(all, 'a.clock')], [true, false, false]);
   assert.equal(lockAll(all, true), all);
   assert.equal(lockAll(layout, false), layout);
-  // 全局锁放开：单块的锁还在
+  // 解除全局锁：单块面板的锁保持不变
   const free = lockAll(all, false);
   assert.deepEqual([free.locked, movable(free, 'a.kb'), movable(free, 'a.clock')], [false, true, false]);
   assert.deepEqual(shown(toggleAll(all)), []);
   assert.deepEqual(shown(setOpen(all, SET, 'a.clock', false)), ['a.kb', 'a.notes']);
 });
 
-test('记位置、到面前、重置：到面前忘掉位置(关着的先打开)，重置连宽度一起回到清单的默认值', () => {
+test('记录位置、移至面前、重置：移至面前时清除位置(已关闭的面板同时打开)，重置时宽度一并恢复为清单默认值', () => {
   const placed = place(place(start(), 'a.kb', POSE), 'a.clock', OTHER);
   assert.deepEqual(ALL.map(id => placed.panels[id]?.pose), [POSE, OTHER, null]);
   assert.notEqual(placed.panels['a.kb']?.pose, POSE);
@@ -491,19 +491,19 @@ test('记位置、到面前、重置：到面前忘掉位置(关着的先打开)
   assert.deepEqual(ALL.map(id => one.panels[id]?.pose), [null, OTHER, null]);
   assert.equal(summon(one, SET, 'a.kb'), one);
   assert.equal(summon(placed, SET, 'a.none'), placed);
-  // 关着的：打开并忘掉位置
+  // 已关闭的面板：打开并清除位置
   const called = summon(setOpen(placed, SET, 'a.clock', false), SET, 'a.clock');
   assert.deepEqual([shown(called), called.panels['a.clock']], [ALL, FRESH]);
   // 被总开关收起着的：单独显示出来
   const stowed = toggleAll(placed);
   const alone = summon(stowed, SET, 'a.clock');
   assert.deepEqual([alone.stash, shown(alone), alone.panels['a.clock']?.pose], [['a.kb', 'a.notes'], ['a.clock'], null]);
-  // 全部到面前：显示着的都忘掉位置，没显示的不动
+  // 全部移至面前：正在显示的均清除位置，未显示的不变
   const all = summon(setOpen(placed, SET, 'a.clock', false), SET);
   assert.deepEqual(ALL.map(id => all.panels[id]?.pose), [null, OTHER, null]);
   assert.equal(summon(all, SET), all);
   assert.equal(summon(stowed, SET), stowed);
-  // 重置：位置和宽度没了，常显、打开没有不动
+  // 重置：清除位置和宽度，常显和开关状态不变
   const sized = setPanel(placed, LIST, 'a.kb', { meters: 1.2, pinned: true });
   const back = reset(sized, LIST, 'a.kb');
   assert.deepEqual([back.panels['a.kb'], metersOf(back, KB)], [{ ...FRESH, pinned: true }, 0.8]);
@@ -516,7 +516,7 @@ test('记位置、到面前、重置：到面前忘掉位置(关着的先打开)
   assert.equal(reset(placed, [KB], 'a.clock'), placed);
 });
 
-test('存盘读回：坏的项用默认值，矩阵要 12 个有限数，id 不合格或不是对象的记录丢掉；读不出来时是空的布局', () => {
+test('读取存档：无效项使用默认值，矩阵须为 12 个有限数，id 不合格或非对象的记录舍弃；无法读取时为空布局', () => {
   for (const raw of [undefined, null, 5, 'x', [], [{ panels: {} }], {}, { locked: 'yes', panels: [] }, { panels: 'a.kb' }]) {
     assert.deepEqual(readLayout(raw), emptyLayout(true), JSON.stringify(raw));
   }
@@ -552,7 +552,7 @@ test('存盘读回：坏的项用默认值，矩阵要 12 个有限数，id 不�
   assert.notEqual(read.panels['a.kb']?.pose, POSE);
 });
 
-test('存盘的那一份只有全局锁和各块的记录，读回来是同样的记录；总开关每次启动都收起着，目录到之前什么都不显示', () => {
+test('存档内容仅包含全局锁和各面板的记录，读取后记录相同；每次启动时总开关处于收起状态，目录到达前不显示任何面板', () => {
   const layout = lockAll(place(setPanel(setOpen(start(), SET, 'a.notes', false), LIST, 'a.kb', { meters: 1.1, pinned: true }), 'a.clock', POSE), true);
   const stored: unknown = JSON.parse(JSON.stringify(storedOf(layout)));
   assert.deepEqual(stored, {
@@ -563,7 +563,7 @@ test('存盘的那一份只有全局锁和各块的记录，读回来是同样�
       'a.notes': { open: false, pinned: false, locked: false, meters: null, anchor: 'world', glance: false, pose: null },
     },
   });
-  // 收起着存的也一样：a.notes 打开之后按总开关，非常显的两块被收起，存盘的那一份和收起之前相同
+  // 收起状态下的存档相同：a.notes 打开后按总开关，两块非常显面板被收起，存档内容与收起前一致
   const whole = setOpen(layout, SET, 'a.notes', true);
   const stowed = toggleAll(whole);
   assert.deepEqual([stowed.stowed, stowed.stash], [true, ['a.clock', 'a.notes']]);
@@ -571,14 +571,14 @@ test('存盘的那一份只有全局锁和各块的记录，读回来是同样�
   const again = readLayout(stored);
   assert.deepEqual(again, { stowed: true, stash: [], present: [], locked: true, panels: layout.panels, errors: {} });
   assert.deepEqual(shown(again), []);
-  // 目录到了：打开着的非常显面板进收起的那一组，常显的直接显示，关着的还关着
+  // 目录到达后：已打开的非常显面板加入收起组，常显面板直接显示，已关闭的保持关闭
   const ready = withCatalog(again, LIST);
   assert.deepEqual([ready.stash, shown(ready), ready.panels['a.notes']?.open], [['a.clock'], ['a.kb'], false]);
-  // 按总开关：收起的那一组恢复，上次关掉的 a.notes 也打开
+  // 按总开关：收起组恢复，上次关闭的 a.notes 同时打开
   assert.deepEqual(shown(toggleAll(ready)), ALL);
 });
 
-test('显示方的设置：坏的项用默认值；上限取整并夹在 4–12；抓取延迟认数字和写成字符串的；快捷位不是合格的面板 id 时是空位', () => {
+test('显示方的设置：无效项使用默认值；上限取整并限制在 4–12；抓取延迟接受数字及字符串形式的数字；快捷位不是合格的面板 id 时为空位', () => {
   assert.deepEqual(DEFAULT_SETTINGS, {
     options: { blockInput: true, grabDelay: 0.15, stretch: true, snap: true, recenter: 'away' }, limit: 8, quick: [null, null],
   });
@@ -601,7 +601,7 @@ test('显示方的设置：坏的项用默认值；上限取整并夹在 4–12�
   assert.deepEqual(readSettings({ quick1: 5, quick2: 5 }).quick, [null, null]);
 });
 
-test('发布的状态：按目录的顺序一块一项，带实际宽度、清单的范围、快捷位；open 算上被总开关收起着的，visible 是这一刻在显示；出错的带原因', () => {
+test('发布的状态：按目录顺序每块面板一项，含实际宽度、清单的范围、快捷位；open 包含被总开关收起的面板，visible 表示当前是否正在显示；出错的附原因', () => {
   const list = [...LIST, panel('a.wrist', { icon: 'fox://component/a.wrist/icon.svg' })];
   let layout = withCatalog(emptyLayout(false), list);
   layout = setPanel(layout, list, 'a.kb', { meters: 1.2, locked: true });
@@ -622,21 +622,21 @@ test('发布的状态：按目录的顺序一块一项，带实际宽度、清�
       },
     ],
   });
-  // 恢复之后不算收起着，出错的那块重试
+  // 恢复后不视为收起，出错的面板重试
   const restored = viewOf(toggleAll(layout), list, settings, { display: 'x', connected: true });
   assert.deepEqual([restored.stowed, restored.panels.map(p => p.visible), restored.panels.map(p => p.error)], [false, [true, true, true, true], [undefined, undefined, undefined, undefined]]);
-  // 显示方没连上：打开着的面板也不算在显示
+  // 显示方未连接：已打开的面板同样不视为正在显示
   assert.deepEqual(viewOf(toggleAll(layout), list, settings, { display: 'x', connected: false }).panels.map(p => `${p.open} ${p.visible}`), [
     'true false', 'true false', 'true false', 'true false',
   ]);
   // 两个快捷位指向同一块：算 1 号
   assert.deepEqual(viewOf(layout, list, { ...settings, quick: ['a.notes', 'a.notes'] }, { display: 'x', connected: true }).panels.map(p => p.quick), [0, 0, 1, 0]);
-  // 目录里有、布局没见过的面板：关着，清单的默认宽度
+  // 目录中存在而布局中无记录的面板：关闭，使用清单的默认宽度
   const partial = viewOf(withCatalog(emptyLayout(false), [KB]), [KB, CLOCK], SET, { display: 'x', connected: true });
   assert.deepEqual(partial.panels.map(p => `${p.id} ${p.open} ${p.visible} ${p.meters}`), ['a.kb true true 0.8', 'a.clock false false 0.5']);
 });
 
-// 清单写着附着在别处的面板：手腕上的小面板(抬手才显示)、跟着头显的、清单写了不抬手也显示的右手面板
+// 清单声明附着在其他位置的面板：手腕上的小面板(抬手显示)、附着在头显的面板、清单声明无需抬手即显示的右手面板
 const WRIST = panel('a.wrist', { anchor: 'left', glance: true, meters: 0.12, minMeters: 0.08, maxMeters: 0.4 });
 const HUD = panel('a.hud', { anchor: 'head' });
 const PALM = panel('a.palm', { anchor: 'right', glance: false });
@@ -644,7 +644,7 @@ const MIXED = [KB, CLOCK, WRIST, HUD, PALM];
 const MIXED_IDS = ['a.kb', 'a.clock', 'a.wrist', 'a.hud', 'a.palm'];
 const mixed = (): Layout => withCatalog(emptyLayout(false), MIXED);
 
-test('第一次进布局：附着在哪、抬手才显示取清单的值，清单写附着在手上的锁着；有记录的照记录，清单后来改了不跟着变', () => {
+test('首次进入布局：附着位置和抬手显示取清单的值，清单声明附着在手上的面板默认锁定；有记录的按记录，清单之后修改时不随之变化', () => {
   const layout = mixed();
   assert.deepEqual(layout.panels, {
     'a.kb': FRESH, 'a.clock': FRESH,
@@ -659,7 +659,7 @@ test('第一次进布局：附着在哪、抬手才显示取清单的值，清�
   const free = setPanel(layout, MIXED, 'a.wrist', { locked: false, glance: false });
   const back = withCatalog(withCatalog(free, [KB]), edited);
   assert.deepEqual([back.panels['a.wrist'], back.panels['a.hud']], [{ ...FRESH, anchor: 'left' }, { ...FRESH, anchor: 'head' }]);
-  // 卸载再装上：是第一次见到的面板，取这时清单的值
+  // 卸载后重新安装：视为首次出现的面板，取当前清单的值
   const again = withCatalog(dropPanel(withCatalog(layout, [KB]), 'a.hud'), edited);
   assert.deepEqual(again.panels['a.hud'], { ...FRESH, locked: true, anchor: 'left', glance: true });
   // 存盘读回的记录照存的：清单写附着在手上、存的是留在空间里没锁的，进目录时不改
@@ -689,7 +689,7 @@ test('附着的查询：附着在哪(没有记录算留在空间里)；抬手才
   assert.deepEqual(['world', 'head', 'left', 'right', 'Left', 'hand', '', 0, null, undefined, ['left']].map(isAnchor), [true, true, true, true, false, false, false, false, false, false, false]);
 });
 
-test('改附着在哪：位置忘掉；变成附着在手上时抬手才显示、锁着，比 0.3 米宽的缩到 0.3 米(不小于清单的最小宽度)；变成别的只忘掉位置', () => {
+test('修改附着位置：清除位置；改为附着在手上时启用抬手显示并锁定，宽度超过 0.3 米的缩小至 0.3 米(不小于清单的最小宽度)；改为其他附着位置时仅清除位置', () => {
   const layout = place(place(mixed(), 'a.kb', POSE), 'a.clock', OTHER);
   assert.equal(HAND_METERS, 0.3);
   // a.clock：默认 0.5 米，范围 0.1–2 米，缩到 0.3 米
@@ -699,7 +699,7 @@ test('改附着在哪：位置忘掉；变成附着在手上时抬手才显示�
   // a.kb：最小 0.4 米，缩到 0.4 米
   const kb = setPanel(layout, MIXED, 'a.kb', { anchor: 'right' });
   assert.deepEqual([kb.panels['a.kb'], metersOf(kb, KB)], [{ ...FRESH, locked: true, meters: 0.4, anchor: 'right', glance: true }, 0.4]);
-  // 调过宽度的也一样；本来就不超过 0.3 米的宽度不动(没调过的还是跟清单的默认宽度)
+  // 调整过宽度的同样如此；原宽度不超过 0.3 米的不变(未调整过的仍沿用清单默认宽度)
   const sized = (meters: number): number | null | undefined => (
     setPanel(setPanel(layout, MIXED, 'a.clock', { meters }), MIXED, 'a.clock', { anchor: 'left' }).panels['a.clock']?.meters
   );
@@ -712,22 +712,22 @@ test('改附着在哪：位置忘掉；变成附着在手上时抬手才显示�
   // 从一只手换到另一只手：也算变成附着在手上
   const freed = place(setPanel(left, MIXED, 'a.clock', { glance: false, locked: false, meters: 0.5 }), 'a.clock', POSE);
   assert.deepEqual(setPanel(freed, MIXED, 'a.clock', { anchor: 'right' }).panels['a.clock'], { ...FRESH, locked: true, meters: 0.3, anchor: 'right', glance: true });
-  // 变成跟着头显、留在空间里：只忘掉位置，抬手才显示、锁、宽度都不动
+  // 改为附着在头显或留在空间中：仅清除位置，抬手显示、锁定、宽度均不变
   const placedLeft = place(left, 'a.clock', POSE);
   assert.deepEqual(setPanel(placedLeft, MIXED, 'a.clock', { anchor: 'head' }).panels['a.clock'], { ...FRESH, locked: true, meters: 0.3, anchor: 'head', glance: true });
   assert.deepEqual(setPanel(placedLeft, MIXED, 'a.clock', { anchor: 'world' }).panels['a.clock'], { ...FRESH, locked: true, meters: 0.3, anchor: 'world', glance: true });
   assert.deepEqual(setPanel(layout, MIXED, 'a.kb', { anchor: 'head' }).panels['a.kb'], { ...FRESH, anchor: 'head' });
-  // 和记录里一样的 anchor：位置留着，没别的改动时给回同一份
+  // anchor 与记录相同：保留位置，无其他修改时返回原布局
   assert.equal(setPanel(placedLeft, MIXED, 'a.clock', { anchor: 'left' }), placedLeft);
   assert.equal(setPanel(layout, MIXED, 'a.kb', { anchor: 'world' }), layout);
   assert.deepEqual(setPanel(placedLeft, MIXED, 'a.clock', { anchor: 'left', pinned: true }).panels['a.clock']?.pose, POSE);
-  // 认不出的 anchor 不改
+  // 无法识别的 anchor 不修改
   assert.equal(setPanel(layout, MIXED, 'a.kb', { anchor: 'foot' as never }), layout);
-  // 只改抬手才显示：别的不动，没变时给回同一份
+  // 仅修改抬手显示：其他项不变，无变化时返回原布局
   const plain = setPanel(placedLeft, MIXED, 'a.clock', { glance: false });
   assert.deepEqual(plain.panels['a.clock'], { ...FRESH, locked: true, meters: 0.3, anchor: 'left', pose: POSE });
   assert.equal(setPanel(plain, MIXED, 'a.clock', { glance: false }), plain);
-  // 被总开关收起着的改附着：还收起着；总开关、常显、上限、快捷位对附着的面板一样
+  // 总开关收起的面板修改附着位置：仍保持收起；总开关、常显、上限、快捷位对附着面板同样适用
   const stowed = toggleAll(layout);
   assert.deepEqual(stowed.stash, MIXED_IDS);
   const moved = setPanel(stowed, MIXED, 'a.clock', { anchor: 'left' });
@@ -738,7 +738,7 @@ test('改附着在哪：位置忘掉；变成附着在手上时抬手才显示�
   assert.deepEqual(shownSet(quickKey(layout, tight, 2), tight), ['a.kb', 'a.clock', 'a.wrist', 'a.hud']);
 });
 
-test('重置附着的面板：回到清单的附着对象、抬手才显示、默认宽度，位置忘掉，锁照清单的附着对象；常显、打开没有不动', () => {
+test('重置附着面板：恢复清单的附着对象、抬手显示和默认宽度，清除位置，锁定状态依清单的附着对象；常显和开关状态不变', () => {
   const layout = mixed();
   // 清单写在左手腕上的面板被挪到空间里、调宽、解锁
   const moved = place(setPanel(layout, MIXED, 'a.wrist', { anchor: 'world', glance: false, locked: false, meters: 0.3, pinned: true }), 'a.wrist', POSE);
@@ -746,7 +746,7 @@ test('重置附着的面板：回到清单的附着对象、抬手才显示、�
   const back = reset(moved, MIXED, 'a.wrist');
   assert.deepEqual([back.panels['a.wrist'], metersOf(back, WRIST)], [{ ...FRESH, pinned: true, locked: true, anchor: 'left', glance: true }, 0.12]);
   assert.equal(reset(back, MIXED, 'a.wrist'), back);
-  // 清单写留在空间里的面板被挂到手上：重置回空间里，改附着时带上的锁解开
+  // 清单声明留在空间中的面板被附着到手上：重置后回到空间中，解除修改附着时附加的锁
   const hung = place(setPanel(layout, MIXED, 'a.clock', { anchor: 'right' }), 'a.clock', OTHER);
   assert.deepEqual(reset(hung, MIXED, 'a.clock').panels['a.clock'], FRESH);
   // 只有锁和清单的附着对象不一样：也重置
@@ -755,22 +755,22 @@ test('重置附着的面板：回到清单的附着对象、抬手才显示、�
   // 只有抬手才显示和清单不一样、只有附着对象不一样：也重置
   assert.deepEqual(reset(setPanel(layout, MIXED, 'a.wrist', { glance: false }), MIXED, 'a.wrist').panels['a.wrist'], layout.panels['a.wrist']);
   assert.deepEqual(reset(setPanel(layout, MIXED, 'a.hud', { anchor: 'world' }), MIXED, 'a.hud').panels['a.hud'], layout.panels['a.hud']);
-  // 附着的面板挪过位置(相对设备的变换)：重置忘掉
+  // 附着面板移动过位置(相对设备的变换)：重置时清除
   assert.deepEqual(reset(place(layout, 'a.hud', POSE), MIXED, 'a.hud').panels['a.hud'], layout.panels['a.hud']);
-  // 已经是清单的值：给回同一份；清单后来改了：照这时的清单
+  // 已为清单的值：返回原布局；清单之后修改：以当前清单为准
   assert.equal(reset(layout, MIXED, 'a.wrist'), layout);
   assert.deepEqual(reset(layout, [KB, CLOCK, panel('a.wrist', { anchor: 'head' })], 'a.wrist').panels['a.wrist'], { ...FRESH, anchor: 'head' });
 });
 
-test('到面前不动附着的面板：留在空间里的忘掉位置，附着在头显或手上的位置留着；点名一块附着的面板时照样打开', () => {
+test('移至面前不影响附着面板：留在空间中的面板清除位置，附着在头显或手上的保留位置；指定一块附着面板时同样打开', () => {
   let layout = mixed();
   for (const id of MIXED_IDS) layout = place(layout, id, id === 'a.clock' ? OTHER : POSE);
   // 全部到面前
   const all = summon(layout, SET);
   assert.deepEqual(MIXED_IDS.map(id => all.panels[id]?.pose), [null, null, POSE, POSE, POSE]);
-  // 一块都没有留在空间里的要动：给回同一份
+  // 没有需要调整的空间面板：返回原布局
   assert.equal(summon(all, SET), all);
-  // 点名附着的面板：显示着的不变
+  // 指定附着面板：正在显示的不变
   for (const id of ['a.wrist', 'a.hud', 'a.palm']) assert.equal(summon(layout, SET, id), layout, id);
   // 关着的附着面板：打开，位置留着
   const opened = summon(setOpen(layout, SET, 'a.wrist', false), SET, 'a.wrist');
@@ -778,7 +778,7 @@ test('到面前不动附着的面板：留在空间里的忘掉位置，附着�
   // 被总开关收起着的附着面板：单独显示出来，位置留着
   const alone = summon(toggleAll(layout), SET, 'a.hud');
   assert.deepEqual([shown(alone), alone.panels['a.hud']?.pose], [['a.hud'], POSE]);
-  // 留在空间里的面板挂到头显上之后也不动；挪回空间里之后到面前照常
+  // 留在空间中的面板附着到头显后同样不变；移回空间后，移至面前恢复正常
   const hung = place(setPanel(layout, MIXED, 'a.kb', { anchor: 'head' }), 'a.kb', OTHER);
   assert.equal(summon(hung, SET, 'a.kb'), hung);
   assert.deepEqual(summon(hung, SET).panels['a.kb']?.pose, OTHER);
@@ -786,7 +786,7 @@ test('到面前不动附着的面板：留在空间里的忘掉位置，附着�
   assert.equal(summon(home, SET, 'a.kb').panels['a.kb']?.pose, null);
 });
 
-test('发布的状态：带上附着在哪、抬手才显示(照记录，不照清单)；显示方说这一刻没在显示的面板 visible 为假，open 不变', () => {
+test('发布的状态：包含附着位置和抬手显示(依记录而非清单)；显示方报告当前未显示的面板 visible 为假，open 不变', () => {
   const layout = setPanel(setPanel(mixed(), MIXED, 'a.hud', { anchor: 'world' }), MIXED, 'a.clock', { anchor: 'right' });
   const status = { display: 'x', connected: true };
   const state = viewOf(layout, MIXED, SET, status);
@@ -794,11 +794,11 @@ test('发布的状态：带上附着在哪、抬手才显示(照记录，不照�
     ['a.kb', 'world', false, false, 0.8, true], ['a.clock', 'right', true, true, 0.3, true], ['a.wrist', 'left', true, true, 0.12, true],
     ['a.hud', 'world', false, false, 0.5, true], ['a.palm', 'right', false, true, 0.5, true],
   ]);
-  // 附着的设备不在、没抬手的那几块：没在显示，还算打开着
+  // 附着设备不可用或未抬手的面板：未显示，仍视为打开
   const away = viewOf(layout, MIXED, SET, { ...status, hidden: ['a.wrist', 'a.clock', 'a.none'] });
   assert.deepEqual(away.panels.map(p => `${p.open} ${p.visible}`), ['true true', 'true false', 'true false', 'true true', 'true true']);
   assert.deepEqual(viewOf(layout, MIXED, SET, { ...status, hidden: [] }), state);
-  // 没连上时都不在显示
+  // 未连接时均不显示
   assert.deepEqual(viewOf(layout, MIXED, SET, { display: 'x', connected: false, hidden: ['a.wrist'] }).panels.map(p => p.visible), [false, false, false, false, false]);
   // 目录里有、布局没见过的面板：照清单的值
   const partial = viewOf(withCatalog(emptyLayout(false), [KB]), [KB, WRIST], SET, status).panels[1];

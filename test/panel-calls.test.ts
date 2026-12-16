@@ -15,7 +15,7 @@ const SET = DEFAULT_SETTINGS;
 const POSE: Pose = [1, 0, 0, 0.1, 0, 1, 0, 1.3, 0, 0, 1, -0.6];
 const WHO: Caller = { component: 'a.list', where: 'panel' };
 
-test('panels 的调用收窄成命令：面板 id 不合格、开关不是布尔、能改的项一项都认不出时为 null', () => {
+test('panels 的调用收窄为命令：面板 id 不合格、开关非布尔值、可修改项均无法识别时为 null', () => {
   assert.deepEqual(parseCall('open', ['a.kb', true]), { kind: 'open', id: 'a.kb', on: true });
   assert.deepEqual(parseCall('open', ['a.kb', false, 'extra']), { kind: 'open', id: 'a.kb', on: false });
   for (const args of [[], ['a.kb'], ['a.kb', 'yes'], ['a.kb', 0], ['a.kb', null], [5, true], ['Bad Id', true], ['nodot', true], [undefined, true], [null, false]]) {
@@ -46,7 +46,7 @@ test('panels 的调用收窄成命令：面板 id 不合格、开关不是布尔
   for (const args of [[], ['true'], [1], [null]]) assert.equal(parseCall('lockAll', args), null, JSON.stringify(args));
 });
 
-test('一块面板能改的项：只认常显、锁定、宽度、附着在哪、抬手才显示；宽度要是有限的正数，取整到毫米；附着在哪要是四个值之一', () => {
+test('一块面板的可修改项：仅识别常显、锁定、宽度、附着位置、抬手显示；宽度须为有限正数并取整到毫米；附着位置须为四个值之一', () => {
   assert.deepEqual(readPatch({ pinned: false, locked: true, meters: 0.5004 }), { pinned: false, locked: true, meters: 0.5 });
   assert.deepEqual(readPatch({ meters: 2.5 }), { meters: 2.5 });
   for (const anchor of ['world', 'head', 'left', 'right']) assert.deepEqual(readPatch({ anchor }), { anchor }, anchor);
@@ -58,7 +58,7 @@ test('一块面板能改的项：只认常显、锁定、宽度、附着在哪�
   for (const raw of [undefined, null, 5, 'x', [], [1], { open: true, visible: true, quick: 2, id: 'a.kb' }]) assert.deepEqual(readPatch(raw), {}, JSON.stringify(raw));
 });
 
-test('命令作用到布局上：和直接调状态机的各个操作是同一个结果；没有变化时给回同一份', () => {
+test('命令作用于布局：与直接调用状态机各操作的结果一致；无变化时返回原对象', () => {
   const layout = place(withCatalog(emptyLayout(false), LIST), 'a.kb', POSE);
   const run = (from: Layout, command: PanelsCommand): Layout => applyCommand(from, LIST, SET, command);
   assert.deepEqual(run(layout, { kind: 'open', id: 'a.clock', on: false }), setOpen(layout, SET, 'a.clock', false));
@@ -67,7 +67,7 @@ test('命令作用到布局上：和直接调状态机的各个操作是同一�
   assert.deepEqual(run(layout, { kind: 'toggleAll' }), toggleAll(layout));
   assert.deepEqual(run(layout, { kind: 'toggleAll' }).stash, ['a.kb', 'a.clock']);
   assert.deepEqual(run(toggleAll(layout), { kind: 'toggleAll' }), layout);
-  // 关着的面板跟着总开关打开，显示着的不动；设置里有快捷位指向它时一样
+  // 已关闭的面板随总开关打开，正在显示的保持不变；设置中有快捷位指向它时同样如此
   assert.deepEqual(run(closed, { kind: 'toggleAll' }), layout);
   assert.deepEqual(applyCommand(closed, LIST, { ...SET, quick: [null, 'a.clock'] }, { kind: 'toggleAll' }), layout);
   assert.deepEqual(run(layout, { kind: 'summon', id: null }), summon(layout, SET));
@@ -96,7 +96,7 @@ test('命令作用到布局上：和直接调状态机的各个操作是同一�
   ] satisfies PanelsCommand[]) assert.equal(run(layout, command), layout, JSON.stringify(command));
 });
 
-test('远程服务 panels 的实现：约定里的方法都有；每个调用收窄成命令，连同调用者交出去，收窄不过的不交', () => {
+test('远程服务 panels 的实现：约定中的方法齐全；各调用收窄为命令后连同调用者一并传递，收窄失败的不传递', () => {
   const got: [PanelsCommand, string][] = [];
   const served = serveCalls((command, caller) => { got.push([command, caller.component]); });
   assert.deepEqual(Object.keys(served).sort(), ['lockAll', 'open', 'reset', 'set', 'summon', 'toggleAll']);
@@ -128,14 +128,14 @@ test('远程服务 panels 的实现：约定里的方法都有；每个调用收
     [{ kind: 'lockAll', on: true }, 'a.wrist'],
   ]);
 
-  // 接到布局上：一串调用之后的布局
+  // 作用于布局：一系列调用之后的布局
   let layout = withCatalog(emptyLayout(true), LIST);
   const live = serveCalls(command => { layout = applyCommand(layout, LIST, SET, command); });
   live.toggleAll(WHO);
   live.set(WHO, 'a.clock', { meters: 3, pinned: true });
   live.open(WHO, 'a.kb', false);
   assert.equal(layout.panels['a.kb']?.open, false);
-  live.toggleAll(WHO);                                    // 关着的键盘跟着总开关打开
+  live.toggleAll(WHO);                                    // 已关闭的键盘随总开关打开
   live.lockAll(WHO, true);
   live.set(WHO, 'a.kb', { anchor: 'head' });
   live.set(WHO, 'a.clock', { anchor: 'left', locked: false });
@@ -149,6 +149,6 @@ test('远程服务 panels 的实现：约定里的方法都有；每个调用收
   });
   live.open(WHO, 'a.kb', false);
   live.toggleAll(WHO);
-  live.toggleAll(WHO);                                    // 没有面板藏着：非常显的键盘收起，常显的时钟不动
+  live.toggleAll(WHO);                                    // 没有隐藏的面板：非常显的键盘收起，常显的时钟保持不变
   assert.deepEqual([layout.stowed, layout.stash, layout.panels['a.kb']?.open], [true, ['a.kb'], true]);
 });

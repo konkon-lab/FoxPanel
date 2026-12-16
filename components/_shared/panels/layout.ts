@@ -1,9 +1,9 @@
-// 显示方共用的面板布局：每块面板打开没有、常显、锁定、宽度、附着在哪、抬手才显示、位置，加总开关收起的那一组和全局锁。
-// 全是纯函数，不碰时间和存储；布局是不可变的值，每个操作给出新的一份，没有变化时给回同一份。
-// 显示方的选项、同时显示的上限、两个快捷位是显示方自己的设置(DisplaySettings)，不在布局里，用到的操作各收一份。
-// 出错停用的面板和原因也记在布局里(不存盘)：它们算关着，再打开、总开关显示面板(或没有面板可显示、可收起时按总开关)、
-// 显示方重新连上时清掉原因重试。
-// 显示方把布局、面板目录和设置合成远程服务 panels 的状态(PanelsState)发布出去，把 storedOf 给的那一份存进自己的组件数据。
+// 显示方共用的面板布局：各面板是否打开、常显、锁定、宽度、附着在哪、抬手才显示、位置，以及总开关收起的面板组和全局锁。
+// 全是纯函数，不碰时间和存储；布局是不可变的值，每个操作返回新的布局，无变化时返回原对象。
+// 显示方的选项、同时显示的上限、两个快捷位是显示方自己的设置(DisplaySettings)，不在布局里，用到这些设置的操作各自以参数接收。
+// 出错停用的面板和原因也记在布局里(不存盘)：视为已关闭，再打开、总开关显示面板(或没有面板可显示、可收起时按总开关)、
+// 显示方重新连接时清除原因并重试。
+// 显示方把布局、面板目录和设置合成远程服务 panels 的状态(PanelsState)发布出去，将 storedOf 返回的数据保存到组件数据。
 
 import type { DisplayOptions, PanelAnchor, PanelInfo, PanelPatch, PanelsState, PanelView, Text } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../util.ts';
@@ -12,9 +12,9 @@ export const DISPLAY_LIMIT = 8;        // 同时显示的面板数上限的默�
 export const DISPLAY_LIMIT_MIN = 4;    // 上限能调到的最小值(块)
 export const DISPLAY_LIMIT_MAX = 12;   // 上限能调到的最大值(块)
 const METERS_GRAIN = 1000;             // 宽度取整到毫米：一米分成这么多格
-export const PAGE_LINGER_MS = 60_000;  // 一块面板不显示满这么久(毫秒)、清单没写 keep 的，显示方关掉它的页面
-export const HAND_METERS = 0.3;        // 面板变成附着在手上时，比这宽(米)的缩到这么宽(不小于清单的最小宽度)
-export const HAND_GRAB_DELAY = 0.4;    // 附着在手上的面板的抓取延迟(秒)，不跟显示方的选项
+export const PAGE_LINGER_MS = 60_000;  // 面板未显示超过此时长(毫秒)且清单未声明 keep 时，显示方关闭其页面
+export const HAND_METERS = 0.3;        // 面板变成附着在手上时，宽度超过此值(米)的缩小至此值(不小于清单的最小宽度)
+export const HAND_GRAB_DELAY = 0.4;    // 附着在手上的面板的抓取延迟(秒)，不受显示方选项影响
 
 // 面板能附着的对象：world = 留在空间里，head = 头显，left / right = 左手 / 右手的手柄
 export const ANCHORS = ['world', 'head', 'left', 'right'] as const satisfies readonly PanelAnchor[];
@@ -58,7 +58,7 @@ function readLimit(raw: unknown): number | undefined {
 // 一个快捷位的设置：合格的面板 id；别的值(空串、不合格的 id、不是字符串)是空位
 const readQuick = (raw: unknown): string | null => (isPanelId(raw) ? raw : null);
 
-// 显示方组件的设置(ctx.config) → DisplaySettings，坏的项用默认值。认这些键：
+// 显示方组件的设置(ctx.config) → DisplaySettings，无效项使用默认值；识别以下键：
 // blockInput、stretch、snap(布尔)，grabDelay(0 / 0.15 / 0.4，数字或写成字符串)，recenter(never / away / always)，
 // limit(数字)，quick1、quick2(面板 id，别的值 = 空位)
 export function readSettings(raw: unknown): DisplaySettings {
@@ -85,25 +85,25 @@ export function readSettings(raw: unknown): DisplaySettings {
 
 // 一块面板在布局里的记录(存盘)
 export interface PanelRecord {
-  open: boolean;          // 打开着：用户要它出现(被总开关收起着的也算)
+  open: boolean;          // 已打开：用户希望其显示(包括被总开关收起的)
   pinned: boolean;        // 常显：总开关不收起它
   locked: boolean;        // 锁定：不能抓、不能缩放
   meters: number | null;  // 宽度(米)；null = 清单的默认宽度
   anchor: PanelAnchor;    // 附着在哪
   glance: boolean;        // 抬手才显示：附着在手上时只在正面朝向眼睛时显示；附着在别处时不起作用
   // anchor 是 world 时是显示方的面板空间里的姿态，否则是相对附着的设备的变换；
-  // null = 还没摆过：world 的显示时按清单的 spawn 放到面前，附着的放在那个设备的默认位置
+  // null = 尚未放置：world 面板显示时按清单的 spawn 置于用户前方，附着的放在那个设备的默认位置
   pose: Pose | null;
 }
 
 export interface Layout {
-  stowed: boolean;                       // 总开关收起着(不存盘，每次启动为真)：这时进目录的面板放进收起的那一组；为假时 stash 是空的。
-                                         // 开关单块面板后收起的那一组是空的，就不算收起着
-  stash: string[];                       // 收起的那一组(不存盘)：打开着、被总开关藏着的面板，都在目录里
+  stowed: boolean;                       // 总开关收起着(不存盘，每次启动为真)：此时新进入目录的面板加入收起组；为假时 stash 为空。
+                                         // 开关单个面板后收起组为空时，不再视为收起状态
+  stash: string[];                       // 收起的那一组(不存盘)：已打开但被总开关隐藏的面板，都在目录里
   present: string[];                     // 面板目录里的面板 id，按目录的顺序(不存盘)
   locked: boolean;                       // 全局锁：所有面板都不能抓、不能缩放
   panels: Record<string, PanelRecord>;   // 面板 id → 记录；面板不在目录里时记录留着
-  errors: Record<string, string>;        // 出错停用的面板 id → 原因(不存盘)，都在目录里；它们算关着，记录里的 open 不动
+  errors: Record<string, string>;        // 出错停用的面板 id → 原因(不存盘)，都在目录里；视为已关闭，记录中的 open 保持不变
 }
 
 // 存盘的那一份
@@ -115,7 +115,7 @@ export interface StoredLayout {
 // 存盘的记录里坏的项用的值：打开着，没摆过，留在空间里
 const BLANK_RECORD: PanelRecord = { open: true, pinned: false, locked: false, meters: null, anchor: 'world', glance: false, pose: null };
 
-// 第一次见到的面板的记录：打开着，没摆过，附着在哪、抬手才显示照清单；附着在手上的锁着
+// 首次出现的面板的记录：打开着，没摆过，附着在哪、抬手才显示按清单设置；附着在手上的默认锁定
 const newRecord = (info: PanelInfo): PanelRecord => ({ ...BLANK_RECORD, locked: isHand(info.anchor), anchor: info.anchor, glance: info.glance });
 
 // 一块面板都没有的布局；stowed = 一开始总开关收起着没有
@@ -148,8 +148,8 @@ function readRecord(raw: Record<string, unknown>): PanelRecord {
   };
 }
 
-// 存盘读回的布局：坏的项用默认值，id 不合格或不是对象的记录丢掉；读不出来时是空的布局。
-// 总开关收起着、目录还没给：面板目录到了(withCatalog)，打开着的非常显面板进收起的那一组
+// 存盘读回的布局：坏的项用默认值，id 不合法或非对象的记录予以忽略；无法读取时返回空布局。
+// 总开关处于收起状态、目录尚未提供：收到面板目录后(withCatalog)，打开着的非常显面板进收起的那一组
 export function readLayout(raw: unknown): Layout {
   const layout = emptyLayout(true);
   if (!isObject(raw)) return layout;
@@ -179,7 +179,7 @@ export const isOpen = (layout: Layout, id: string): boolean => (
 // 打开着、没被总开关收起
 const standing = (layout: Layout, id: string): boolean => isOpen(layout, id) && !layout.stash.includes(id);
 
-// 这一刻该显示的面板 id，按目录的顺序：打开着、没被总开关收起的；多过上限时快捷位指向的面板占着位置，其余的只取前面的
+// 当前应显示的面板 id，按目录的顺序：打开着、没被总开关收起的；超过上限时优先保留快捷位指向的面板，其余按顺序截取
 export function shownSet(layout: Layout, settings: DisplaySettings): string[] {
   const up = layout.present.filter(id => standing(layout, id));
   if (up.length <= settings.limit) return up;
@@ -188,12 +188,12 @@ export function shownSet(layout: Layout, settings: DisplaySettings): string[] {
   return up.filter(id => quick.includes(id) || rest.includes(id));
 }
 
-// 一块面板的实际宽度(米)：布局里记的(没记就是清单的默认宽度)夹在清单的最小和最大之间
+// 一块面板的实际宽度(米)：布局中记录的宽度(未记录时为清单的默认宽度)夹在清单的最小和最大之间
 export function metersOf(layout: Layout, info: PanelInfo): number {
   return Math.min(info.maxMeters, Math.max(info.minMeters, recordOf(layout, info.id)?.meters ?? info.meters));
 }
 
-// 这块面板能抓、能缩放：全局锁和它自己的锁都没锁
+// 面板可抓取、可缩放：全局锁和面板锁均未启用
 export const movable = (layout: Layout, id: string): boolean => !layout.locked && recordOf(layout, id)?.locked === false;
 
 // 这块面板附着在哪；没有记录时算留在空间里
@@ -212,10 +212,10 @@ export const grabDelayOf = (layout: Layout, options: DisplayOptions, id: string)
 
 // ---------- 目录变化 ----------
 
-// 面板目录变了。进目录的面板(上一份目录里没有的)：第一次见到的加一条记录、算打开，附着在哪、抬手才显示取清单的值，
+// 面板目录变了。新进入目录的面板(上一版目录中不存在)：首次出现的新增记录并视为打开，附着在哪、抬手才显示取清单的值，
 // 清单写附着在手上的锁着；有记录的照记录；
 // 总开关收起着时，打开着的非常显面板放进收起的那一组。
-// 不在目录里的面板：记录留着(位置、大小、常显、锁)，从收起的那一组里拿掉，出过的错不留，记成打开——它的组件再打开时面板重新出现
+// 不在目录里的面板：保留记录(位置、大小、常显、锁)，从收起组中移除，清除错误，记为打开——它的组件再打开时面板重新出现
 export function withCatalog(layout: Layout, list: readonly PanelInfo[]): Layout {
   const ids = list.map(p => p.id);
   let changed = ids.length !== layout.present.length || ids.some((id, i) => id !== layout.present[i]);
@@ -239,12 +239,12 @@ export function withCatalog(layout: Layout, list: readonly PanelInfo[]): Layout 
   return { ...layout, present: ids, stash, panels, errors };
 }
 
-// errors 里拿掉一块面板的；本来就没有时给回同一份
+// 从 errors 中移除指定面板；不存在时返回原对象
 const cleared = (errors: Layout['errors'], id: string): Layout['errors'] => (
   Object.hasOwn(errors, id) ? Object.fromEntries(Object.entries(errors).filter(([key]) => key !== id)) : errors
 );
 
-// 组件卸载完了：删掉这块面板的记录，连同它在目录、收起的那一组里的和出过的错
+// 组件卸载完成：删除该面板的记录，以及其在目录、收起组中的条目和错误
 export function dropPanel(layout: Layout, id: string): Layout {
   if (!recordOf(layout, id) && !layout.present.includes(id)) return layout;
   return {
@@ -261,15 +261,15 @@ export function dropPanel(layout: Layout, id: string): Layout {
 // 换掉一块面板的记录
 const withRecord = (layout: Layout, id: string, record: PanelRecord): Layout => ({ ...layout, panels: { ...layout.panels, [id]: record } });
 
-// 把一块面板从收起的那一组里拿掉(不在里面也行)；那一组是空的就不算总开关收起着
+// 将面板从收起组中移除(不在组中时无影响)；收起组为空时不再视为收起状态
 function unstash(layout: Layout, id: string): Layout {
   const stash = layout.stash.filter(x => x !== id);
   return { ...layout, stash, stowed: layout.stowed && stash.length > 0 };
 }
 
 // 打开或关掉一块面板(不动别的)；不在目录里的面板不变。
-// 打开：总开关收起着时这一块单独显示(从收起的那一组里拿掉，那一组空了就不算收起着)，出错停用的清掉原因重试；
-// 显示着的已到上限时不变，快捷位指向的面板除外。关掉：位置、大小都留着，总开关收起着没有不变
+// 打开：总开关收起着时这一块单独显示(从收起组中移除，收起组为空时退出收起状态)，出错停用的清除原因并重试；
+// 显示着的已到上限时不变，快捷位指向的面板除外。关闭：保留位置和大小，总开关收起着没有不变
 export function setOpen(layout: Layout, settings: DisplaySettings, id: string, on: boolean): Layout {
   const record = recordOf(layout, id);
   if (!record || !layout.present.includes(id)) return layout;
@@ -284,13 +284,13 @@ export function setOpen(layout: Layout, settings: DisplaySettings, id: string, o
   return { ...unstash(layout, id), panels, errors };
 }
 
-// 目录里关着的面板(用它自己的收起按钮、快捷位键、open(id, false) 关掉的那些)，按目录的顺序
+// 目录中已关闭的面板(通过面板收起按钮、快捷位键或 open(id, false) 关闭的)，按目录的顺序
 const shut = (layout: Layout): string[] => layout.present.filter(id => recordOf(layout, id)?.open === false);
 
-// 总开关：有面板藏着 → 全部显示；否则把打开着的非常显面板整组收起；两样都没有时出错停用的面板清掉原因重试，一块都没有时不变。
+// 总开关：存在隐藏面板 → 全部显示；否则把打开着的非常显面板整组收起；两种情况均不存在时出错停用的面板清掉原因重试，无面板时不变。
 // 藏着 = 被它收起着的那一组不是空的，或者目录里有关着的面板(有没有快捷位指向它都算)。
 // 全部显示 = 恢复那一组(不算收起着)，关着的面板都打开，出错停用的面板清掉原因重试；打开着的多过上限时显示哪几块照 shownSet。
-// 出错停用的面板不算藏着(关着看的是记录里的 open，出错停用的记录里还是打开着)
+// 出错停用的面板不视为隐藏(是否关闭以记录中的 open 为准，出错停用的记录里还是打开着)
 export function toggleAll(layout: Layout): Layout {
   const closed = shut(layout);
   if (layout.stash.length || closed.length) {
@@ -305,7 +305,7 @@ export function toggleAll(layout: Layout): Layout {
   return group.length ? { ...layout, stowed: true, stash: group } : retryAll(layout);
 }
 
-// 显示方断开了：算总开关收起着，打开着、没被收起的非常显面板并进收起的那一组，再连上时按总开关恢复；
+// 显示方断开时：视为总开关收起，打开着、没被收起的非常显面板并进收起的那一组，重新连接后按总开关恢复；
 // 断开期间进目录的面板也进那一组
 export function stowAll(layout: Layout): Layout {
   const group = layout.present.filter(id => standing(layout, id) && recordOf(layout, id)?.pinned === false);
@@ -313,18 +313,18 @@ export function stowAll(layout: Layout): Layout {
   return { ...layout, stowed: true, stash: layout.present.filter(id => layout.stash.includes(id) || group.includes(id)) };
 }
 
-// 一块面板出错停用：算关着，带上原因；从收起的那一组里拿掉，记录不动。不在目录里的面板不变
+// 面板出错停用：视为关闭并记录原因；从收起组中移除，记录不动。不在目录里的面板不变
 export function failPanel(layout: Layout, id: string, reason: string): Layout {
   if (!layout.present.includes(id) || errorOf(layout, id) === reason) return layout;
   return { ...layout, stash: layout.stash.filter(x => x !== id), errors: { ...layout.errors, [id]: reason } };
 }
 
-// 出错停用的面板都清掉原因重试(显示方重新连上时)；一块都没有时给回同一份
+// 清除所有出错停用面板的原因并重试(显示方重新连接时)；无此类面板时返回原对象
 export function retryAll(layout: Layout): Layout {
   return Object.keys(layout.errors).length ? { ...layout, errors: {} } : layout;
 }
 
-// 快捷位键：开关那个快捷位指向的面板(不动别的)——显示着就关掉，否则打开(显示着的到了上限也打得开)。空位、那块面板不在目录里时不变
+// 快捷位键：切换快捷位指向的面板(不影响其他面板)：正在显示则关闭，否则打开(不受显示上限限制)；空位或该面板不在目录中时不变
 export function quickKey(layout: Layout, settings: DisplaySettings, slot: 1 | 2): Layout {
   const id = settings.quick[slot - 1];
   if (id === null || id === undefined) return layout;
@@ -335,8 +335,8 @@ export function quickKey(layout: Layout, settings: DisplaySettings, slot: 1 | 2)
 
 // 改一块面板的常显、锁定、宽度、附着在哪、抬手才显示，只改给了的项；不在目录里的面板不变。
 // 宽度取整到毫米、夹在这块面板清单的最小和最大之间(不是有限的正数时不改)；设为常显的面板从收起的那一组里拿掉。
-// 附着在哪变了：位置忘掉(显示方按附着对象的默认位置放，留在空间里的放到面前)；变成附着在手上时抬手才显示、锁着，
-// 比 HAND_METERS 宽的缩到 HAND_METERS(不小于清单的最小宽度)——同一次改动里给了的抬手才显示、锁定、宽度照给的
+// 附着在哪变了：清除位置(显示方按附着对象的默认位置放，固定于空间的置于用户前方)；改为附着在手上时启用抬手显示并锁定，
+// 比 HAND_METERS 宽的缩到 HAND_METERS(不小于清单的最小宽度)——同一次修改中显式指定的抬手显示、锁定、宽度以指定值为准
 export function setPanel(layout: Layout, list: readonly PanelInfo[], id: string, patch: PanelPatch): Layout {
   const record = recordOf(layout, id);
   const info = list.find(p => p.id === id);
@@ -363,7 +363,7 @@ export function setPanel(layout: Layout, list: readonly PanelInfo[], id: string,
 // 全局锁
 export const lockAll = (layout: Layout, on: boolean): Layout => (layout.locked === on ? layout : { ...layout, locked: on });
 
-// 忘掉这些面板里留在空间里的那些的位置：没有位置的面板由显示方按清单的 spawn 放到面前；附着的面板不动
+// 清除其中固定于空间的面板的位置：没有位置的面板由显示方按清单的 spawn 置于用户前方；附着的面板保持不变
 function forget(layout: Layout, ids: readonly string[]): Layout {
   const placed = ids.filter(id => anchorOf(layout, id) === 'world' && recordOf(layout, id)?.pose != null);
   if (!placed.length) return layout;
@@ -375,7 +375,7 @@ function forget(layout: Layout, ids: readonly string[]): Layout {
   return { ...layout, panels };
 }
 
-// 到面前：给了 id 时打开那一块(显示着的已到上限、开不了时不变)并忘掉它的位置；没给时忘掉全部显示着的面板的位置。
+// 到面前：指定 id 时打开该面板(已达显示上限无法打开时不变)并清除其位置；未指定时清除所有显示中面板的位置。
 // 附着在头显或手上的面板位置不动(给了 id 时照样打开)
 export function summon(layout: Layout, settings: DisplaySettings, id?: string): Layout {
   if (id === undefined) return forget(layout, shownSet(layout, settings));
@@ -383,7 +383,7 @@ export function summon(layout: Layout, settings: DisplaySettings, id?: string): 
   return standing(opened, id) ? forget(opened, [id]) : layout;
 }
 
-// 回到清单的默认值：附着在哪、抬手才显示照清单，锁照清单的附着对象(在手上的锁着，别的不锁)，宽度用清单的默认宽度，
+// 回到清单的默认值：附着位置、抬手显示按清单恢复，锁定按清单的附着对象设置(附着在手上的锁定，其余不锁定)，宽度用清单的默认宽度，
 // 位置忘掉(显示时按清单的 spawn 或附着对象的默认位置放)；常显、打开没有不动。不在目录里的面板不变
 export function reset(layout: Layout, list: readonly PanelInfo[], id: string): Layout {
   const record = recordOf(layout, id);
@@ -394,7 +394,7 @@ export function reset(layout: Layout, list: readonly PanelInfo[], id: string): L
   return withRecord(layout, id, { ...record, pose: null, meters: null, locked, anchor: info.anchor, glance: info.glance });
 }
 
-// 记下一块面板摆在哪(显示方在摆好、松手时调)：留在空间里的记显示方的面板空间里的姿态，附着的记相对附着的设备的变换；没有记录的面板不变
+// 记录面板的放置位置(显示方在放置完成、松开抓取时调用)：留在空间里的记显示方的面板空间里的姿态，附着的记相对附着的设备的变换；没有记录的面板不变
 export function place(layout: Layout, id: string, pose: Pose): Layout {
   const record = recordOf(layout, id);
   if (!record || (record.pose && record.pose.every((v, i) => v === pose[i]))) return layout;
@@ -403,7 +403,7 @@ export function place(layout: Layout, id: string, pose: Pose): Layout {
 
 // ---------- 发布的状态 ----------
 
-// 显示方自己的情况：名字、连没连上、该显示而这一刻没在显示的面板
+// 显示方的状态：名称、是否已连接、应显示但当前未显示的面板
 export interface DisplayStatus {
   display: Text;
   connected: boolean;
@@ -411,7 +411,7 @@ export interface DisplayStatus {
 }
 
 // 布局加面板目录加设置 → 远程服务 panels 的状态，按目录的顺序一块一项。
-// open = 打开着(被总开关收起着的也算，出错停用的不算)，visible = 这一刻在显示(显示方没连上时都不在显示，status.hidden 里的不在显示)
+// open = 打开着(被总开关收起着的也算，出错停用的不算)，visible = 当前正在显示(显示方未连接时均不显示，status.hidden 里的不在显示)
 export function viewOf(layout: Layout, list: readonly PanelInfo[], settings: DisplaySettings, status: DisplayStatus): PanelsState {
   const shown = new Set(status.connected ? shownSet(layout, settings).filter(id => status.hidden?.includes(id) !== true) : []);
   const panels = list.map((p): PanelView => {

@@ -1,4 +1,4 @@
-// 远程服务 panels 的调用：参数按 unknown 收，收窄成命令；命令作用到布局上。各显示方共用。
+// 远程服务 panels 的调用：参数以 unknown 接收，收窄成命令；命令作用到布局上。各显示方共用。
 
 import type { Caller, PanelInfo, PanelPatch, PanelsCalls, Served } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../util.ts';
@@ -13,7 +13,7 @@ export type PanelsCommand =
   | { kind: 'set'; id: string; patch: PanelPatch }
   | { kind: 'lockAll'; on: boolean };
 
-// 一块面板能改的项里认得的；值不对的、不认识的键都丢掉
+// 面板可修改项中可识别的部分；值无效或无法识别的键均忽略
 export function readPatch(raw: unknown): PanelPatch {
   const out: PanelPatch = {};
   if (!isObject(raw)) return out;
@@ -27,7 +27,7 @@ export function readPatch(raw: unknown): PanelPatch {
 }
 
 // 一次调用收窄成命令：method 是方法名，args 是调用者之后的参数。
-// 面板 id 不合格、开关不是布尔、能改的项一项都认不出时为 null(不做任何事)
+// 面板 id 不合格、开关不是布尔、可修改项均无法识别时为 null(不做任何事)
 export function parseCall(method: keyof PanelsCalls, args: readonly unknown[]): PanelsCommand | null {
   const [first, second] = args;
   switch (method) {
@@ -49,7 +49,7 @@ export function parseCall(method: keyof PanelsCalls, args: readonly unknown[]): 
   }
 }
 
-// 命令作用到布局上：给出新的布局，没有变化时给回同一份
+// 命令作用到布局上：返回新的布局，无变化时返回原对象
 export function applyCommand(layout: Layout, list: readonly PanelInfo[], settings: DisplaySettings, command: PanelsCommand): Layout {
   switch (command.kind) {
     case 'open': return setOpen(layout, settings, command.id, command.on);
@@ -61,7 +61,7 @@ export function applyCommand(layout: Layout, list: readonly PanelInfo[], setting
   }
 }
 
-// 远程服务 panels 的实现：每个方法把参数收窄成命令，连同宿主填的调用者交给 run；收窄不过的不交
+// 远程服务 panels 的实现：每个方法把参数收窄成命令，连同宿主填的调用者交给 run；收窄失败的调用不予转交
 export function serveCalls(run: (command: PanelsCommand, caller: Caller) => void): Served<PanelsCalls> {
   const on = (method: keyof PanelsCalls) => (caller: Caller, ...args: unknown[]): void => {
     const command = parseCall(method, args);
