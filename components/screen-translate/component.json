@@ -510,6 +510,332 @@
             }
           }
         }
+      },
+      {
+        "type": "object",
+        "meta": {
+          "description": {
+            "zh-Hans": "译文显示",
+            "zh-Hant": "譯文顯示",
+            "ja": "訳文の表示",
+            "en": "Translation display",
+            "ko": "번역문 표시"
+          }
+        },
+        "dict": {
+          "pin": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "world",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "留在空间中",
+                    "zh-Hant": "留在空間中",
+                    "ja": "空間に固定",
+                    "en": "Stay in place",
+                    "ko": "공간에 고정"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "head",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "跟随视线",
+                    "zh-Hant": "跟隨視線",
+                    "ja": "視線に追従",
+                    "en": "Follow the view",
+                    "ko": "시야 따라가기"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "译文位置",
+                "zh-Hant": "譯文位置",
+                "ja": "訳文の位置",
+                "en": "Translation position",
+                "ko": "번역문 위치"
+              },
+              "hint": {
+                "zh-Hans": "「留在空间中」将译文固定在截图时的位置；「跟随视线」将译文固定在视野前方，并随头部移动",
+                "zh-Hant": "「留在空間中」將譯文固定在截圖時的位置；「跟隨視線」將譯文固定在視野前方，並隨頭部移動",
+                "ja": "「空間に固定」では訳文を取り込んだ時の位置に固定します。「視線に追従」では視界の正面に固定し、頭の動きに合わせて移動します",
+                "en": "\"Stay in place\" keeps the translation where the capture was taken. \"Follow the view\" keeps it in front of you as your head moves",
+                "ko": "「공간에 고정」은 번역문을 캡처한 위치에 고정합니다. 「시야 따라가기」는 번역문을 시야 앞에 고정하고 머리의 움직임을 따라 이동합니다"
+              },
+              "role": "radio",
+              "default": "world"
+            }
+          },
+          "backdrop": {
+            "type": "number",
+            "meta": {
+              "description": {
+                "zh-Hans": "背景不透明度",
+                "zh-Hant": "背景不透明度",
+                "ja": "背景の不透明度",
+                "en": "Background opacity",
+                "ko": "배경 불투명도"
+              },
+              "hint": {
+                "zh-Hans": "译文背景的不透明度；数值越小，越能透过译文看到原来的画面",
+                "zh-Hant": "譯文背景的不透明度；數值越小，越能透過譯文看到原來的畫面",
+                "ja": "訳文の背景の不透明度です。値が小さいほど、訳文の後ろの映像が透けて見えます",
+                "en": "Opacity of the background behind the translation. Lower values let more of the original view show through",
+                "ko": "번역문 배경의 불투명도입니다. 값이 작을수록 원래 화면이 더 많이 비쳐 보입니다"
+              },
+              "role": "slider",
+              "default": 1,
+              "min": 0,
+              "max": 1,
+              "step": 0.05
+            }
+          },
+          "align": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "auto",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "自动",
+                    "zh-Hant": "自動",
+                    "ja": "自動",
+                    "en": "Automatic",
+                    "ko": "자동"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "left",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "左对齐",
+                    "zh-Hant": "靠左對齊",
+                    "ja": "左揃え",
+                    "en": "Left",
+                    "ko": "왼쪽"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "center",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "居中",
+                    "zh-Hant": "置中",
+                    "ja": "中央揃え",
+                    "en": "Center",
+                    "ko": "가운데"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "right",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "右对齐",
+                    "zh-Hant": "靠右對齊",
+                    "ja": "右揃え",
+                    "en": "Right",
+                    "ko": "오른쪽"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "文字对齐",
+                "zh-Hant": "文字對齊",
+                "ja": "文字の揃え",
+                "en": "Text alignment",
+                "ko": "글자 정렬"
+              },
+              "hint": {
+                "zh-Hans": "译文在各段范围内的对齐方式；「自动」根据原文的排版确定",
+                "zh-Hant": "譯文在各段範圍內的對齊方式；「自動」根據原文的排版決定",
+                "ja": "各段落の範囲内での訳文の揃え方です。「自動」では原文の配置に基づいて決まります",
+                "en": "How the translation is aligned within each paragraph. \"Automatic\" follows the layout of the original text",
+                "ko": "각 문단 영역 안에서 번역문을 정렬하는 방식입니다. 「자동」은 원문의 배치에 따라 정해집니다"
+              },
+              "role": "radio",
+              "default": "auto"
+            }
+          },
+          "textColor": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "auto",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "自动",
+                    "zh-Hant": "自動",
+                    "ja": "自動",
+                    "en": "Automatic",
+                    "ko": "자동"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "custom",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "自定义",
+                    "zh-Hant": "自訂",
+                    "ja": "カスタム",
+                    "en": "Custom",
+                    "ko": "사용자 지정"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "文字颜色",
+                "zh-Hant": "文字顏色",
+                "ja": "文字の色",
+                "en": "Text color",
+                "ko": "글자 색"
+              },
+              "hint": {
+                "zh-Hans": "「自动」取自截图中原文的颜色；「自定义」使用指定的颜色",
+                "zh-Hant": "「自動」取自截圖中原文的顏色；「自訂」使用指定的顏色",
+                "ja": "「自動」では取り込んだ映像の原文の色を使用します。「カスタム」では指定した色を使用します",
+                "en": "\"Automatic\" takes the color of the original text from the capture. \"Custom\" uses the color you specify",
+                "ko": "「자동」은 캡처한 원문의 색을 사용합니다. 「사용자 지정」은 지정한 색을 사용합니다"
+              },
+              "role": "radio",
+              "default": "auto"
+            }
+          },
+          "textColorValue": {
+            "type": "string",
+            "meta": {
+              "description": {
+                "zh-Hans": "自定义文字颜色",
+                "zh-Hant": "自訂文字顏色",
+                "ja": "カスタムの文字色",
+                "en": "Custom text color",
+                "ko": "사용자 지정 글자 색"
+              },
+              "hint": {
+                "zh-Hans": "以 #rrggbb 格式填写，例如 #000000；格式不正确时使用默认颜色 #000000",
+                "zh-Hant": "以 #rrggbb 格式填寫，例如 #000000；格式不正確時使用預設顏色 #000000",
+                "ja": "#rrggbb の形式で入力します(例：#000000)。形式が正しくない場合は既定の色 #000000 を使用します",
+                "en": "Enter as #rrggbb, for example #000000. If the format is invalid, the default #000000 is used",
+                "ko": "#rrggbb 형식으로 입력합니다(예: #000000). 형식이 올바르지 않으면 기본 색 #000000을 사용합니다"
+              },
+              "visible": {
+                "textColor": "custom"
+              },
+              "default": "#000000"
+            }
+          },
+          "backColor": {
+            "type": "union",
+            "list": [
+              {
+                "type": "const",
+                "value": "auto",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "自动",
+                    "zh-Hant": "自動",
+                    "ja": "自動",
+                    "en": "Automatic",
+                    "ko": "자동"
+                  }
+                }
+              },
+              {
+                "type": "const",
+                "value": "custom",
+                "meta": {
+                  "description": {
+                    "zh-Hans": "自定义",
+                    "zh-Hant": "自訂",
+                    "ja": "カスタム",
+                    "en": "Custom",
+                    "ko": "사용자 지정"
+                  }
+                }
+              }
+            ],
+            "meta": {
+              "description": {
+                "zh-Hans": "背景颜色",
+                "zh-Hant": "背景顏色",
+                "ja": "背景の色",
+                "en": "Background color",
+                "ko": "배경 색"
+              },
+              "hint": {
+                "zh-Hans": "「自动」取自截图中原文所在区域的颜色；「自定义」使用指定的颜色",
+                "zh-Hant": "「自動」取自截圖中原文所在區域的顏色；「自訂」使用指定的顏色",
+                "ja": "「自動」では取り込んだ映像で原文のある部分の色を使用します。「カスタム」では指定した色を使用します",
+                "en": "\"Automatic\" takes the color of the area around the original text. \"Custom\" uses the color you specify",
+                "ko": "「자동」은 캡처한 화면에서 원문이 있는 영역의 색을 사용합니다. 「사용자 지정」은 지정한 색을 사용합니다"
+              },
+              "role": "radio",
+              "default": "auto"
+            }
+          },
+          "backColorValue": {
+            "type": "string",
+            "meta": {
+              "description": {
+                "zh-Hans": "自定义背景颜色",
+                "zh-Hant": "自訂背景顏色",
+                "ja": "カスタムの背景色",
+                "en": "Custom background color",
+                "ko": "사용자 지정 배경 색"
+              },
+              "hint": {
+                "zh-Hans": "以 #rrggbb 格式填写，例如 #ffffff；格式不正确时使用默认颜色 #ffffff",
+                "zh-Hant": "以 #rrggbb 格式填寫，例如 #ffffff；格式不正確時使用預設顏色 #ffffff",
+                "ja": "#rrggbb の形式で入力します(例：#ffffff)。形式が正しくない場合は既定の色 #ffffff を使用します",
+                "en": "Enter as #rrggbb, for example #ffffff. If the format is invalid, the default #ffffff is used",
+                "ko": "#rrggbb 형식으로 입력합니다(예: #ffffff). 형식이 올바르지 않으면 기본 색 #ffffff를 사용합니다"
+              },
+              "visible": {
+                "backColor": "custom"
+              },
+              "default": "#ffffff"
+            }
+          },
+          "triggerToggle": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "使用扳机切换原文与译文",
+                "zh-Hant": "使用扳機切換原文與譯文",
+                "ja": "トリガーで原文と訳文を切り替える",
+                "en": "Switch original and translation with the trigger",
+                "ko": "트리거로 원문과 번역문 전환"
+              },
+              "hint": {
+                "zh-Hans": "未显示取景框时按下任一扳机，译文画面在原文与译文之间切换",
+                "zh-Hant": "未顯示取景框時按下任一扳機，譯文畫面在原文與譯文之間切換",
+                "ja": "枠が表示されていないときにどちらかのトリガーを引くと、表示を原文と訳文の間で切り替えます",
+                "en": "When the capture frame is not shown, pulling either trigger switches the overlay between the original text and the translation",
+                "ko": "프레임이 표시되지 않을 때 어느 쪽 트리거든 당기면 원문과 번역문 표시가 전환됩니다"
+              },
+              "default": false
+            }
+          }
+        }
       }
     ]
   }
