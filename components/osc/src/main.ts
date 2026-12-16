@@ -7,16 +7,16 @@ import { errorText } from '../../_shared/util.ts';
 import { encodeMessage, type OscMessage } from './codec.ts';
 import { OscLink } from './link.ts';
 
-const LIVE_MS = 3000;        // 这么久内收到过包算在接收
+const LIVE_MS = 3000;        // 在此时长内收到过数据包即视为正在接收
 const STATUS_MS = 2000;      // 状态栏刷新间隔
-const RETRY_MS = 10_000;     // 接收开不起来时隔多久重试
+const RETRY_MS = 10_000;     // 接收启动失败后的重试间隔
 const HOUR_MS = 3600_000;    // 发送数统计的时间窗：一小时
 const LOCAL = '127.0.0.1';   // VRChat 和转发目标都在本机
 const RECEIVE_PORT = 9001;   // VRChat 默认发出的端口
 const SEND_PORT = 9000;      // VRChat 默认接收的端口
 
 const T = {
-  idle: { 'zh-Hans': '没有组件用到', 'zh-Hant': '沒有元件用到', ja: '使うコンポーネントなし', en: 'Not in use', ko: '사용하는 컴포넌트 없음' },
+  idle: { 'zh-Hans': '未被组件使用', 'zh-Hant': '未被元件使用', ja: '使うコンポーネントなし', en: 'Not in use', ko: '사용하는 컴포넌트 없음' },
   waiting: { 'zh-Hans': '等待 VRChat', 'zh-Hant': '等待 VRChat', ja: 'VRChat を待機中', en: 'Waiting for VRChat', ko: 'VRChat 대기 중' },
   receiving: { 'zh-Hans': '接收中', 'zh-Hant': '接收中', ja: '受信中', en: 'Receiving', ko: '수신 중' },
   recv: { 'zh-Hans': '接收', 'zh-Hant': '接收', ja: '受信', en: 'Receive', ko: '수신' },
@@ -45,11 +45,11 @@ export default {
     const sent: number[] = [];   // 发出消息的时间
     let link: OscLink | null = null;
     let busy: Promise<void> = Promise.resolve();
-    let retryAt = 0;       // 接收没开起来时下次重试的时间(ms)，0 = 不用重试
+    let retryAt = 0;       // 接收启动失败时下次重试的时间(ms)，0 = 无需重试
     let lastError = '';    // 最近一次开接收失败的错误文字，同一个错误只记一次日志
     let closed = false;    // 组件已卸载
 
-    // 一条消息交给订了这个地址的组件；一个订阅出错不影响别的
+    // 将消息分发给订阅该地址的组件；单个订阅出错不影响其他订阅
     const dispatch = (m: OscMessage): void => {
       for (const s of subs.get(m.address) ?? []) {
         try {
@@ -60,7 +60,7 @@ export default {
       }
     };
 
-    // 开接收；开不起来时定下重试时间
+    // 启动接收；启动失败时设定重试时间
     const open = async (): Promise<void> => {
       const l = new OscLink({
         wants: address => subs.has(address),
@@ -84,7 +84,7 @@ export default {
       }
     };
 
-    // 有订阅或要转发时开接收，都没有时关掉；排队执行，同一时刻只有一次开关在进行
+    // 存在订阅或转发时启动接收，否则关闭接收；排队执行，同一时刻仅进行一次启停
     const sync = (): void => {
       busy = busy.then(async () => {
         const want = !closed && (subs.size > 0 || forwardPorts.length > 0);
@@ -146,7 +146,7 @@ export default {
       if (retryAt && Date.now() >= retryAt) sync();
       report();
     }, STATUS_MS);
-    // 卸载时发送套接字留到接收关掉以后关：转发也用它
+    // 卸载时发送套接字在接收关闭后再关闭，因转发也使用该套接字
     ctx.effect(() => () => {
       clearInterval(timer);
       closed = true;

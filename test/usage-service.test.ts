@@ -9,7 +9,7 @@ import { BOOK, REMOVED } from '../components/usage/src/channels.ts';
 import { BUS_COMPONENT_REMOVED } from '../src/shared/types.ts';
 import type { UsageBook } from '@konkon-lab/foxpanel-sdk';
 
-test('用量服务：按调用方组件 id 记账，账本经总线推出；核心通知组件卸载了就删掉它的用量；停用时写盘', async t => {
+test('用量服务：按调用方组件 id 记账，账本经总线推出；核心通知组件已卸载后删除其用量；停用时写盘', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-usage-'));
   const sent: [string, unknown][] = [];

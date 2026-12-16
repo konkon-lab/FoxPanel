@@ -1,4 +1,4 @@
-// 主窗口里的账本：主进程推来的整本账，和按哪一天算「今天」(都是响应式的)
+// 主窗口中的账本：主进程推送的完整账本，以及「今天」所对应的日期(均为响应式)
 import { shallowReactive, shallowRef } from 'vue';
 import type { UsageBook } from '@konkon-lab/foxpanel-sdk';
 

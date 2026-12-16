@@ -17,7 +17,7 @@ export function finiteNumbers(o: Record<string, unknown>): Record<string, number
   return Object.fromEntries(Object.entries(o).filter((x): x is [string, number] => isFiniteNumber(x[1])));
 }
 
-// b 并进累计 a：各用量、次数相加；费用有一边不知道价格就整项按「不知道」算
+// b 并入累计 a：各用量、次数相加；任一方价格未知时，该项费用记为未知
 export function mergeTotal(a: UsageTotal | undefined, b: UsageTotal): UsageTotal {
   const amount = { ...a?.amount };
   for (const [k, v] of Object.entries(b.amount)) amount[k] = (amount[k] ?? 0) + v;
@@ -41,7 +41,7 @@ export function dayCosts(book: UsageBook, day: string): Record<string, number> {
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-// 对象的各项经 each 收窄，each 返回 null 的丢掉；raw 不是对象时为空
+// 对象各项经 each 收窄，each 返回 null 的项舍弃；raw 不是对象时为空
 function mapEntries<T>(raw: unknown, each: (value: unknown, key: string) => T | null): Record<string, T> {
   const out: [string, T][] = [];
   for (const [key, value] of Object.entries(isObject(raw) ? raw : {})) {
@@ -51,7 +51,7 @@ function mapEntries<T>(raw: unknown, each: (value: unknown, key: string) => T | 
   return Object.fromEntries(out);
 }
 
-// 一项累计：amount 里不是有限数字的键丢掉；calls、cost 不对时整项为 null
+// 单项累计：舍弃 amount 中非有限数字的键；calls、cost 格式无效时整项为 null
 function parseTotal(raw: unknown): UsageTotal | null {
   if (!isObject(raw) || !isObject(raw['amount']) || !isFiniteNumber(raw['calls'])) return null;
   const cost = raw['cost'];
@@ -59,7 +59,7 @@ function parseTotal(raw: unknown): UsageTotal | null {
   return { amount: finiteNumbers(raw['amount']), calls: raw['calls'], cost };
 }
 
-// 外面来的账本(usage.json、总线上收到的)：只留「日期 → 组件 → 项 → 累计」里格式对的部分
+// 外部读入的账本(usage.json、经总线接收的)：仅保留「日期 → 组件 → 项 → 累计」中格式有效的部分
 export function parseBook(raw: unknown): UsageBook {
   return mapEntries(raw, (comps, day) => (DAY.test(day) && isObject(comps)
     ? mapEntries(comps, items => (isObject(items) ? mapEntries(items, parseTotal) : null))

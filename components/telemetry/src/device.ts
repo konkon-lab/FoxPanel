@@ -20,7 +20,7 @@ export function deviceId(guid: string): string {
   return crypto.createHash('sha256').update(PREFIX + guid).digest('hex');
 }
 
-// 随机的设备标识：读不到 MachineGuid 时用，和 deviceId 的结果一样长
+// 随机的设备标识：无法读取 MachineGuid 时使用，长度与 deviceId 的结果相同
 export function randomDevice(): string {
   return crypto.randomBytes(32).toString('hex');
 }

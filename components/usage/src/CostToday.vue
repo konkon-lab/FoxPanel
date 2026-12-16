@@ -1,4 +1,4 @@
-<!-- 今日费用：左边今天合计和比昨天，右边按组件的环形图和明细(用量 + 金额) -->
+<!-- 今日费用：左侧为今日合计及与昨日对比，右侧为按组件的环形图和明细(用量 + 金额) -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { lastDays } from './book.ts';
@@ -12,7 +12,7 @@ const CIRC = 2 * Math.PI * R;
 const GAP = 2;        // 扇区间隙
 const MIN_ARC = 3;    // 扇区最小弧长
 
-const EVEN = 0.005;   // 和昨天差不到这么多算持平(金额显示到分，不到半分看不出差别)
+const EVEN = 0.005;   // 与昨日差额低于此值视为持平(金额精确到分，半分以下的差额不可见)
 
 const today = computed(() => cost.value.today);
 const rows = computed(() => {

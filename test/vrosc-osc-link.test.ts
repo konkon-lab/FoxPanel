@@ -28,7 +28,7 @@ async function occupy(port = 0): Promise<dgram.Socket> {
 
 const close = (s: dgram.Socket): Promise<void> => new Promise(resolve => s.close(() => resolve()));
 
-// 一个空着的端口
+// 一个空闲端口
 async function freePort(): Promise<number> {
   const s = await occupy();
   const { port } = s.address();
@@ -51,7 +51,7 @@ function bundle(...msgs: Buffer[]): Buffer {
   return Buffer.concat([pad('#bundle'), Buffer.alloc(8), ...parts]);
 }
 
-test('接收：没人订的地址不交给回调，bundle 里只交有人订的，原包全部转出', async () => {
+test('接收：未订阅的地址不交给回调，bundle 中仅交付已订阅的消息，原包全部转出', async () => {
   const got: OscMessage[] = [];
   const asked: string[] = [];
   let raw = 0;
@@ -151,7 +151,7 @@ test('OSC 服务：有订阅才开接收，一个订阅出错不影响别的，�
   f.dispose();
 });
 
-test('OSC 服务：端口被占时同一个错误只记一次，过了重试间隔端口空出就接上', async t => {
+test('OSC 服务：端口被占时同一个错误只记一次，重试间隔后端口释放即开始接收', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
   const blocker = await occupy();
   const { port } = blocker.address();
@@ -161,7 +161,7 @@ test('OSC 服务：端口被占时同一个错误只记一次，过了重试间�
   await until(() => failures() === 1);
   assert.equal(f.logs.find(l => l.text.startsWith('cannot start receiver'))?.level, 'error');
 
-  // 端口还被占着：到了重试时间又失败一次，不重复记
+  // 端口仍被占用：到了重试时间又失败一次，不重复记
   const before = f.status.length;
   t.mock.timers.tick(10_000);
   await until(() => f.status.length >= before + 6);   // 定时刷新 5 次，重试结束后另报一次

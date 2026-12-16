@@ -1,4 +1,4 @@
-// 遥测组件的主窗口部分：往本组件的详情里放「在线记录」一节(发送状态和记录里的三项，插槽 component-details)。
+// 遥测组件的主窗口部分：在本组件的详情中添加「在线记录」一节(发送状态和记录里的三项，插槽 component-details)。
 // 状态来自主进程部分；开关是本组件的设置项，在组件详情里改。
 
 import type { WindowContext } from '@konkon-lab/foxpanel-sdk';

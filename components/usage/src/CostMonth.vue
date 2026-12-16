@@ -8,7 +8,7 @@ import { t } from './i18n.ts';
 const W = 300;
 const H = 70;
 const PAD = 4;           // 线的上下各留的边
-const HEADROOM = 1.12;   // 纵轴上限是预计全月(已累计的更多时按已累计)的这么多倍
+const HEADROOM = 1.12;   // 纵轴上限相对预计全月费用(累计值更高时取累计值)的倍数
 
 const month = computed(() => cost.value.month);
 const parts = computed(() => cost.value.series.map(s => ({ ...s, value: month.value.by[s.id] ?? 0 })).filter(s => s.value > 0));

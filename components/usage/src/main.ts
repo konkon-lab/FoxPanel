@@ -1,12 +1,12 @@
-// 用量组件的主进程部分(用量账本)：提供 usage 服务(按调用方组件 id 记账)；账本经总线推给主窗口，主窗口要时也给一份；
-// 核心通知某个组件卸载了就删掉它的用量。
+// 用量组件的主进程部分(用量账本)：提供 usage 服务(按调用方组件 id 记账)；账本经总线推送至主窗口，主窗口请求时亦发送一份；
+// 核心通知组件已卸载时删除其用量记录。
 
 import path from 'node:path';
 import type { MainContext, UsageService } from '@konkon-lab/foxpanel-sdk';
 import { UsageMeter } from './meter.ts';
 import { BOOK, GET, REMOVED } from './channels.ts';
 
-const PUSH_MS = 1000;   // 账本变化后隔这么久推给主窗口(毫秒)，这期间的变化并成一次
+const PUSH_MS = 1000;   // 账本变化后推送至主窗口的延迟(毫秒)，期间的变化合并为一次
 
 export default {
   name: 'yanuo.usage',

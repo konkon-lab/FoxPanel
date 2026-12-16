@@ -20,7 +20,7 @@ export class UsageMeter {
     this.changed = changed;
     try {
       this.data = parseBook(JSON.parse(fs.readFileSync(file, 'utf8')));
-    } catch { /* 没有文件或读不出来：从空账本开始 */ }
+    } catch { /* 文件不存在或无法解析时使用空账本 */ }
   }
 
   get book(): UsageBook {

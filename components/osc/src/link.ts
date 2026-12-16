@@ -1,5 +1,5 @@
 // VRChat 的 OSC 接收：OSCQuery 模式——随机 UDP 端口 + mDNS 广播 + HTTP 说明，VRChat 据此发过来，不占 9001；
-// 固定端口模式直接收这个端口。收到的包可以原样转发到别的本机端口。
+// 固定端口模式下直接监听该端口。收到的数据包可原样转发到其他本机端口。
 
 import dgram from 'node:dgram';
 import http from 'node:http';
@@ -9,8 +9,8 @@ import { Bonjour } from 'bonjour-service';
 import { BUNDLE, decodePacket, packetAddress, type OscMessage } from './codec.ts';
 
 interface OscLinkDeps {
-  wants(address: string): boolean;   // 这个地址有没有人订；没人订的消息不解码
-  onMessage(m: OscMessage): void;    // 有人订的消息
+  wants(address: string): boolean;   // 该地址是否已被订阅；未订阅地址的消息不解码
+  onMessage(m: OscMessage): void;    // 已订阅地址的消息
   onRaw(buf: Buffer): void;          // 收到的每个原包(转发用)
   onError(e: unknown): void;         // 开始接收之后套接字或 HTTP 服务出的错
 }
@@ -28,7 +28,7 @@ export class OscLink {
     this.deps = deps;
   }
 
-  // port 为 null 时用 OSCQuery(随机端口)，否则收固定端口；开不起来时关掉已开的套接字并抛出
+  // port 为 null 时使用 OSCQuery(随机端口)，否则监听固定端口；启动失败时关闭已打开的套接字并抛出异常
   async start(port: number | null): Promise<void> {
     try {
       const udp = dgram.createSocket('udp4');

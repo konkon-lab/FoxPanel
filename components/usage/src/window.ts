@@ -1,4 +1,4 @@
-// 用量组件的主窗口部分：收主进程推来的账本，提供 usage 服务(响应式账本)；往组件详情放「用量」一节，往仪表盘放今日费用、
+// 用量组件的主窗口部分：接收主进程推送的账本，提供 usage 服务(响应式账本)；在组件详情中添加「用量」一节，在仪表盘中添加今日费用、
 // 近 14 天、本月费用三张卡片。
 
 import type { WindowContext, WindowUsageService } from '@konkon-lab/foxpanel-sdk';
@@ -13,7 +13,7 @@ import CostToday from './CostToday.vue';
 import CostBars from './CostBars.vue';
 import CostMonth from './CostMonth.vue';
 
-const DAY_CHECK_MS = 60_000;   // 隔多久看一次日期变没变(毫秒)
+const DAY_CHECK_MS = 60_000;   // 检查日期是否变化的间隔(毫秒)
 
 export default {
   name: 'yanuo.usage',
@@ -22,7 +22,7 @@ export default {
     ctx.bus.on(BOOK, book => {
       if (isObject(book)) ledger.book = parseBook(book);
     });
-    // 过了零点更新「今天」，卡片跟着重算
+    // 跨过零点时更新「今天」，卡片随之重新计算
     ctx.effect(() => {
       const timer = setInterval(() => {
         const now = new Date();

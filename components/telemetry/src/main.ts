@@ -1,5 +1,5 @@
-// 遥测组件的主进程部分：程序开着时按间隔把心跳(设备标识、会话标识、程序版本)发给接收地址，用来统计在线和活跃。
-// 发不发由 state.ts 的 whyOff 判断；状态经总线给主窗口部分。发不出去的心跳不留、不补发。
+// 遥测组件的主进程部分：程序运行期间按间隔将心跳(设备标识、会话标识、程序版本)发送至接收地址，用于统计在线和活跃。
+// 是否发送由 state.ts 的 whyOff 判断；状态经总线传给主窗口部分。发送失败的心跳不保留、不补发。
 
 import crypto from 'node:crypto';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
@@ -18,8 +18,8 @@ const SESSION = crypto.randomUUID();
 export interface TelemetryDeps {
   endpoint: string;                                     // 接收地址，空 = 不发送
   env: Readonly<Record<string, string | undefined>>;    // 环境变量
-  machineGuid(): Promise<string | null>;                // 本机的 MachineGuid，读不到为 null
-  post(endpoint: string, beat: Beat): Promise<void>;    // 发一条心跳，没收下时失败
+  machineGuid(): Promise<string | null>;                // 本机的 MachineGuid，无法读取时为 null
+  post(endpoint: string, beat: Beat): Promise<void>;    // 发送一条心跳，接收端未接收时失败
 }
 
 export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainContext): void } {
@@ -28,8 +28,8 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
     apply(ctx) {
       const enabled = ctx.config['enabled'] !== false;
       let device = '';
-      let stop: (() => void) | null = null;   // 停下心跳；null = 没在发
-      let failed = false;                     // 这次加载里记过发送失败的日志了
+      let stop: (() => void) | null = null;   // 停止心跳的函数；null = 未在发送
+      let failed = false;                     // 本次加载中已记录过发送失败的日志
       let closed = false;                     // 组件已卸载
 
       const state = (): TelemetryState => ({
@@ -45,7 +45,7 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
         });
       };
 
-      // 设备标识：MachineGuid 算出的；读不到时用组件数据里存着的随机值(没有就生成一个存下)
+      // 设备标识：由 MachineGuid 计算；无法读取时使用组件数据中保存的随机值(不存在时生成并保存)
       const loadDevice = async (): Promise<string> => {
         const guid = await deps.machineGuid();
         if (guid) return deviceId(guid);
@@ -56,7 +56,7 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
         return made;
       };
 
-      // 取到设备标识后：该发就开始心跳，把状态告诉主窗口，之后主窗口要时再给
+      // 获取设备标识后：满足发送条件时启动心跳，将状态通知主窗口，此后按主窗口的请求提供
       const start = async (): Promise<void> => {
         const id = await loadDevice();
         if (closed) return;

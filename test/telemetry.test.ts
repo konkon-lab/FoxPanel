@@ -26,7 +26,7 @@ test('设备标识：从 reg query 的输出里取 MachineGuid，加前缀取 sh
   assert.notEqual(randomDevice(), randomDevice());
 });
 
-test('发不发：没有接收地址、从源码启动、环境变量关掉、设置里关着时不发，按这个顺序给原因', () => {
+test('发送条件：无接收地址、从源码启动、环境变量禁用、设置中关闭时不发送，并按此顺序给出原因', () => {
   const ok: Gate = { endpoint: URL, packaged: true, env: {}, enabled: true };
   assert.equal(whyOff(ok), null);
   assert.equal(whyOff({ ...ok, enabled: false }), 'disabled');
@@ -34,16 +34,16 @@ test('发不发：没有接收地址、从源码启动、环境变量关掉、�
   assert.equal(whyOff({ ...ok, env: { DO_NOT_TRACK: 'true' } }), 'env');
   assert.equal(whyOff({ ...ok, packaged: false, env: { DO_NOT_TRACK: '1' } }), 'dev');
   assert.equal(whyOff({ ...ok, endpoint: '', packaged: false }), 'unconfigured');
-  // 没设、空、0、false 的环境变量不算
+  // 未设置、为空、0、false 的环境变量不视为禁用
   for (const v of [undefined, '', '0', 'false', 'FALSE']) assert.equal(whyOff({ ...ok, env: { FOXPANEL_NO_TELEMETRY: v, DO_NOT_TRACK: v } }), null);
 });
 
-test('接收地址：空着，或是一个 https 地址', () => {
+test('接收地址：为空，或为一个 https 地址', () => {
   const endpoint: string = ENDPOINT;
   assert.ok(endpoint === '' || (endpoint.startsWith('https://') && globalThis.URL.canParse(endpoint)), endpoint);
 });
 
-test('总线上的状态收窄：缺字段的不要，不认识的原因当成在发送', () => {
+test('总线上的状态收窄：缺少字段的予以排除，无法识别的原因视为正在发送', () => {
   const s: TelemetryState = { device: 'd', session: 's', off: 'dev' };
   assert.deepEqual(readState(s), s);
   assert.deepEqual(readState({ ...s, off: null }), { ...s, off: null });
@@ -71,7 +71,7 @@ test('心跳的间隔：开始后 1 分钟发第一条，之后每 10 分钟一�
   assert.equal(m, 0);
 });
 
-test('发一条心跳：POST 一个 JSON 数组，里面一条记录；接收端没收下时失败', async t => {
+test('发送一条心跳：POST 一个 JSON 数组，内含一条记录；接收端未接受时失败', async t => {
   const calls: { url: string; init: RequestInit }[] = [];
   let status = 200;
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
@@ -99,7 +99,7 @@ interface Rig {
   dispose(): Promise<void>;
 }
 
-// 假的计时器：心跳的间隔由测试拨
+// 模拟的计时器：心跳间隔由测试推进
 function fakeTimers(t: TestContext): void {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
 }
@@ -142,7 +142,7 @@ async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unk
   return { posted, logs, states, store, fail, emit: (channel, data) => listeners.get(channel)?.(data), settle, dispose: async () => { await fiber.dispose(); } };
 }
 
-test('遥测组件：装上就按间隔发心跳，带设备标识、会话标识、程序版本；状态给主窗口；卸载后不再发', async t => {
+test('遥测组件：加载后按间隔发送心跳，包含设备标识、会话标识和程序版本；状态提供给主窗口；卸载后不再发送', async t => {
   fakeTimers(t);
   const r = await rig();
   assert.deepEqual(r.logs, ['info heartbeat on']);
@@ -157,7 +157,7 @@ test('遥测组件：装上就按间隔发心跳，带设备标识、会话标�
   t.mock.timers.tick(EVERY_MS * 2);
   assert.equal(r.posted.length, 3);
   assert.equal(new Set(r.posted.map(b => b.session)).size, 1);
-  // 主窗口要一份状态
+  // 主窗口请求当前状态
   r.emit(GET);
   assert.equal(r.states.length, 2);
   assert.deepEqual(r.states[1], r.states[0]);
@@ -166,7 +166,7 @@ test('遥测组件：装上就按间隔发心跳，带设备标识、会话标�
   assert.equal(r.posted.length, 3);
 });
 
-test('遥测组件：发不出去只记一行日志，心跳不补发', async t => {
+test('遥测组件：发送失败时仅记录一行日志，心跳不补发', async t => {
   fakeTimers(t);
   const r = await rig();
   r.fail.on = true;
@@ -182,7 +182,7 @@ test('遥测组件：发不出去只记一行日志，心跳不补发', async t 
   await r.dispose();
 });
 
-test('遥测组件：设置里关着、从源码启动、没有接收地址、环境变量关掉时不发', async t => {
+test('遥测组件：设置中关闭、从源码启动、无接收地址、环境变量禁用时不发送', async t => {
   fakeTimers(t);
   const cases: [string, Promise<Rig>][] = [
     ['disabled', rig({}, { enabled: false })],
@@ -201,7 +201,7 @@ test('遥测组件：设置里关着、从源码启动、没有接收地址、�
   }
 });
 
-test('遥测组件：读不到 MachineGuid 时用随机的设备标识，存在组件数据里下次接着用', async t => {
+test('遥测组件：无法读取 MachineGuid 时使用随机设备标识，保存在组件数据中供后续沿用', async t => {
   fakeTimers(t);
   const store = new Map<string, unknown>();
   const first = await rig({ machineGuid: () => Promise.resolve(null) }, { enabled: true }, true, store);

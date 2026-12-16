@@ -8,7 +8,7 @@ import { UsageMeter } from '../components/usage/src/meter.ts';
 import { tickStep } from '../components/usage/src/ticks.ts';
 import { money } from '../src/renderer/money.ts';
 
-test('用量：按天、组件、项累计，次数自增；有一笔不知道价格就整项不算钱；坏数据忽略', () => {
+test('用量：按天、组件、项累计，次数自增；任一记录价格未知时该项不计费用；坏数据忽略', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-usage-'));
   try {
     const file = path.join(dir, 'usage.json');
@@ -42,7 +42,7 @@ test('用量：按天、组件、项累计，次数自增；有一笔不知道�
   }
 });
 
-test('用量文件：格式对的原样读回；结构不对的天、组件、项读进来时丢掉，之后记账和汇总照常', () => {
+test('用量文件：格式对的原样读回；读取时舍弃结构不正确的日期、组件和项，之后记账和汇总照常', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-usage-'));
   try {
     const file = path.join(dir, 'usage.json');

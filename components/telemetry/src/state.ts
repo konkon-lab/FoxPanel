@@ -1,4 +1,4 @@
-// 遥测的状态：主进程部分发布，主窗口部分显示。发不发的判断也在这里。
+// 遥测的状态：主进程部分发布，主窗口部分显示。是否发送的判断也位于此处。
 
 import { isObject } from '../../_shared/util.ts';
 
@@ -6,8 +6,8 @@ import { isObject } from '../../_shared/util.ts';
 export const OFFS = [
   'unconfigured',   // 这个版本没有接收地址
   'dev',            // 从源码启动的程序
-  'env',            // 环境变量 FOXPANEL_NO_TELEMETRY 或 DO_NOT_TRACK 关掉了
-  'disabled',       // 设置里关着
+  'env',            // 已由环境变量 FOXPANEL_NO_TELEMETRY 或 DO_NOT_TRACK 关闭
+  'disabled',       // 已在设置中关闭
 ] as const;
 export type Off = typeof OFFS[number];
 
@@ -24,7 +24,7 @@ export interface Gate {
   enabled: boolean;                                    // 设置里的开关
 }
 
-// 环境变量算不算开着：没设、空、0、false 不算
+// 环境变量是否视为启用：未设置、空、0、false 视为未启用
 const isSet = (v: string | undefined): boolean => v !== undefined && v !== '' && v !== '0' && v.toLowerCase() !== 'false';
 
 // 不发送的原因；都满足时为 null

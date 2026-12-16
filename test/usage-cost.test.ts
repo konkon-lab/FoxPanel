@@ -6,7 +6,7 @@ import { locale, store, textOf } from './window-a-stub.ts';
 import { ledger, today } from '../components/usage/src/state.ts';
 import { amount, money } from '../src/renderer/money.ts';
 
-// cost.ts 从 @konkon-lab/foxpanel-window 取的东西：store、locale、textOf 是 window-a-stub.ts 的，金额和用量数字是宿主的实现
+// cost.ts 从 @konkon-lab/foxpanel-window 导入的内容：store、locale、textOf 是 window-a-stub.ts 的，金额和用量数字是宿主的实现
 export { amount, locale, money, store, textOf };
 
 // 之后加载的模块里的 @konkon-lab/foxpanel-window 解析到本文件(排在 window-a-stub.ts 的钩子前面)；cost.ts 在各条测试里用 import() 加载

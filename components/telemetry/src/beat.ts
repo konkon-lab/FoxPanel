@@ -1,4 +1,4 @@
-// 心跳：程序开着时隔一段时间发一条，接收端按设备标识去重得到在线数和活跃数。
+// 心跳：程序运行期间定期发送一条，接收端按设备标识去重得到在线数和活跃数。
 
 export const FIRST_MS = 60_000;    // 开始发送后隔多久发第一条(毫秒)
 export const EVERY_MS = 600_000;   // 之后每隔多久发一条(毫秒)
@@ -12,7 +12,7 @@ export interface Beat {
   app: string;       // 程序版本
 }
 
-// 按间隔调 send；返回停下的函数
+// 按间隔调用 send；返回用于停止的函数
 export function startBeats(send: () => void): () => void {
   let every: ReturnType<typeof setInterval> | undefined;
   const first = setTimeout(() => {
@@ -25,7 +25,7 @@ export function startBeats(send: () => void): () => void {
   };
 }
 
-// 把一条心跳 POST 给接收地址(JSON 数组，里面一条记录)；没收下时抛出
+// 把一条心跳 POST 给接收地址(JSON 数组，里面一条记录)；接收端未成功接收时抛出异常
 export async function postBeat(endpoint: string, beat: Beat): Promise<void> {
   const res = await fetch(endpoint, {
     method: 'POST',

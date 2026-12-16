@@ -6,8 +6,8 @@ import { t } from './i18n.ts';
 import { tickStep } from './ticks.ts';
 
 const MIN_HEIGHT = 170;   // 图表区最矮的高度(px)
-const HEADROOM = 1.05;    // 纵轴上限至少是最高柱的这么多倍(柱顶留白)
-const TICK_ROOM = 2.2;    // 纵轴上限至少是刻度间隔的这么多倍(两条刻度都在图内)
+const HEADROOM = 1.05;    // 纵轴上限相对最高柱的最小倍数(柱顶留白)
+const TICK_ROOM = 2.2;    // 纵轴上限相对刻度间隔的最小倍数(两条刻度均在图内)
 
 const chart = computed(() => {
   const days = cost.value.recent;
