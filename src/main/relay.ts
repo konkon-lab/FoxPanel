@@ -1,6 +1,6 @@
 // 远程服务的通道：一个主进程组件登记成某个名字的提供方，发布一份状态、接收调用；别的组件进程和页面订阅状态、发调用。
-// 使用方有两种用法：只用生效的那个提供方(同名提供者里选用的那个，由 deps.serving 给)，或订阅全部提供方、指定组件发调用(只有组件进程能这样用)。
-// 核心不看状态和参数的内容，只管哪个提供方生效、谁订阅了、调用是谁发的；每个登记生效没有也告诉提供方自己。
+// 使用方有两种用法：仅使用生效的提供方(同名提供者中被选用者，由 deps.serving 确定)，或订阅全部提供方、指定组件发调用(只有组件进程能这样用)。
+// 核心不检查状态和参数的内容，仅负责确定生效的提供方、订阅方及调用来源；每个登记生效没有也告诉提供方自己。
 
 import { POLICY, type Ipc } from './ipc.ts';
 import { plainSize } from './payload.ts';
@@ -8,23 +8,23 @@ import { usesRemote, type Senders } from './senders.ts';
 import type { RelayProvider, RelayRequest, ToProcess } from '../shared/host-protocol.ts';
 import { IPC, type Caller, type Log } from '../shared/types.ts';
 
-export const CALL_MS = 15_000;       // 等结果的调用默认等这么久(毫秒)；调用自己写的等待时间比它短时也按它等
+export const CALL_MS = 15_000;       // 等待结果的调用的默认超时(毫秒)；调用指定的等待时间短于此值时按此值计算
 export const CALL_MAX_MS = 60_000;   // 等结果的调用最长等这么久(毫秒)
 export const ARGS_MAX = 64 * 1024;   // 一次调用的参数存成 JSON 的大小上限(字节；二进制缓冲按字节数加上)
 const WARN_MS = 10_000;              // 同一个来源的同一句警告最少隔这么久写一行(毫秒)
-const LATE_KEEP = 256;               // 超时了的调用最多记着这么多个(提供方之后才回结果时写警告用)
+const LATE_KEEP = 256;               // 超时调用记录的数量上限(用于提供方延迟返回结果时写警告)
 
 // 这里用到的组件进程接口
 export interface RelayHost {
   post(m: ToProcess): void;
-  reply(req: number, value: unknown, error?: string): void;   // 回这个进程带 req 的请求；error 有值时按失败回
+  reply(req: number, value: unknown, error?: string): void;   // 回这个进程带 req 的请求；error 有值时返回失败
   runs(id: string): boolean;                                  // 这个进程里有这个组件
 }
 
 export interface RelayDeps {
   providers(name: string): readonly string[];                 // 在用的组件里清单 provides 有这个名字的，按组件顺序
   serving(name: string): string | undefined;                  // 这个名字生效的提供者(组件 id)；没有时为 undefined
-  senders: Senders;                                           // 各页面够得着哪些远程服务
+  senders: Senders;                                           // 各页面可访问的远程服务
   // 把状态和生效提供方的组件 id(没有时 null)发给一个页面(webContents 的 id)
   toPage(id: number, name: string, state: unknown, provider: string | null): void;
   changed(): void;                                            // 登记了的提供方、生效的提供方、有没有人订阅变了(待命的登记可能跟着变)
@@ -32,7 +32,7 @@ export interface RelayDeps {
   now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
 }
 
-// 一个登记了的提供方：所在的进程、组件 id、它最近发布的状态(没发布过为 null)、告诉过它的生效没有(没告诉过为 null)
+// 一个登记了的提供方：所在的进程、组件 id、它最近发布的状态(没发布过为 null)、已通知其的生效状态(未通知过为 null)
 interface Provider {
   host: RelayHost;
   component: string;
@@ -82,14 +82,14 @@ function waitMs(wait: unknown): number {
 
 export class ServiceRelay {
   private readonly deps: RelayDeps;
-  private readonly registered = new Map<string, Provider[]>();        // 服务名 → 登记了的提供方(生效的和排在后面等着的)
+  private readonly registered = new Map<string, Provider[]>();        // 服务名 → 已登记的提供方(含生效的和待命的)
   private readonly serving = new Map<string, Provider>();             // 服务名 → 生效的提供方
   private readonly hostUsers = new Map<string, Set<RelayHost>>();     // 服务名 → 订阅了状态的组件进程
   private readonly pageUsers = new Map<string, Set<number>>();        // 服务名 → 订阅了状态的页面(webContents 的 id)
   private readonly everyUsers = new Map<string, Set<RelayHost>>();    // 服务名 → 订阅了全部提供方的组件进程
   private readonly listed = new Map<string, string>();                // 服务名 → 最近一份全部提供方的名单(组件 id，JSON)
   private readonly inUse = new Set<string>();                         // 最近一次数的时候，有人订阅着状态的服务名
-  private readonly missed = new Map<string, Set<number>>();           // 服务名 → 够不着这个名字期间漏了状态的页面
+  private readonly missed = new Map<string, Set<number>>();           // 服务名 → 无权访问该服务期间未收到状态的页面
   private readonly pending = new Map<number, Pending>();              // 请求号 → 等结果的调用
   private readonly late = new Map<number, Late>();                    // 请求号 → 超时了的调用，按超时的先后
   private readonly warned = new Map<string, number>();                // 警告的内容 → 上次写它的时间
@@ -122,8 +122,8 @@ export class ServiceRelay {
     if (this.recount()) this.deps.changed();
   }
 
-  // 认 name 生效的提供方：登记了的里面，组件是 deps.serving 给的那个；它没登记时这个名字没有提供方。
-  // 交不到提供方的等结果的调用按失败回；状态或生效的提供方变了就发给订阅方；各个登记生效没有告诉它所在的进程；
+  // 认 name 生效的提供方：登记了的里面，组件为 deps.serving 指定者；其未登记时该服务无提供方。
+  // 无法送达提供方的待结果调用返回失败；状态或生效的提供方变了就发给订阅方；各个登记生效没有告诉它所在的进程；
   // 全部提供方的名单(组件 id)变了、或 relist 为真时，名单发给订阅了全部提供方的进程。
   // 返回生效的提供方或名单变了没有
   private settle(name: string, relist = false): boolean {
@@ -147,8 +147,8 @@ export class ServiceRelay {
     return this.deps.providers(name).flatMap(id => registered.filter(p => p.component === id));
   }
 
-  // name 的等结果的调用里交不到提供方的按失败回。没指定提供方的：它的提供方要还生效着；
-  // 指定了的：那个登记要还在全部提供方里，发起的进程要还订阅着全部提供方
+  // name 的待结果调用中无法送达提供方的返回失败。未指定提供方的：其提供方须仍处于生效状态；
+  // 已指定提供方的：该登记须仍在全部提供方中，且发起进程须仍订阅全部提供方
   private drop(name: string): void {
     const every = this.every(name);
     const serving = this.serving.get(name);
@@ -159,12 +159,12 @@ export class ServiceRelay {
       if (served && (!p.direct || (p.from !== null && subscribed?.has(p.from) === true))) continue;
       this.pending.delete(req);
       clearTimeout(p.timer);
-      p.done(null, served ? `没有订阅 ${name} 的全部提供方` : `提供 ${name} 的组件停了`);
+      p.done(null, served ? `没有订阅 ${name} 的全部提供方` : `提供 ${name} 的组件已停止`);
     }
   }
 
   // name 的每个登记生效没有，和上次告诉它的不一样时发给它所在的进程(只发给那一个进程)；
-  // 变成等着的排在变成生效的前面发
+  // 转为待命的通知先于转为生效的通知发送
   private announce(name: string): void {
     const serving = this.serving.get(name);
     const changed = (this.registered.get(name) ?? []).filter(p => p.told !== (p === serving));
@@ -174,7 +174,7 @@ export class ServiceRelay {
     }
   }
 
-  // 有组件进程或页面订阅着 name 的状态(页面要还登记着、够得着这个名字)
+  // 有组件进程或页面订阅着 name 的状态(页面须仍处于登记状态且有权访问该服务)
   private used(name: string): boolean {
     if (this.hostUsers.get(name)?.size) return true;
     for (const id of this.pageUsers.get(name) ?? []) {
@@ -184,8 +184,8 @@ export class ServiceRelay {
     return false;
   }
 
-  // 重新数哪些名字有人订阅着状态：页面关了的订阅清掉；还登记着、这一刻够不着这个名字的页面留着订阅，只是不算。
-  // 够不着期间漏了状态的页面够得着了，补发当前的一份。返回数出来的和上次的一样不一样
+  // 重新数哪些名字有人订阅着状态：清除已关闭页面的订阅；仍已登记但当前无权访问该服务的页面保留订阅，但不计入。
+  // 无权访问期间未收到状态的页面恢复访问后，重新发送当前状态。返回统计结果是否与上次不同
   private recount(): boolean {
     let moved = false;
     for (const name of new Set([...this.hostUsers.keys(), ...this.pageUsers.keys(), ...this.inUse])) {
@@ -236,7 +236,7 @@ export class ServiceRelay {
   }
 
   // name 的状态和生效的提供方发给订阅了的组件进程和页面。页面关了的订阅清掉；
-  // 还登记着、这一刻够不着这个名字的页面不发，订阅留着，记下它漏了这一份(够得着时补发当前的)
+  // 仍已登记但当前无权访问的页面不发送，保留订阅并记录其遗漏(恢复访问时重新发送当前状态)
   private broadcast(name: string): void {
     const state = this.state(name);
     const provider = this.provider(name);
@@ -265,8 +265,8 @@ export class ServiceRelay {
   }
 
   // 登记提供方：组件要在这个进程里、开着、清单 provides 里有这个名字，否则不登记并写警告。
-  // 它不是这个名字生效的提供者时等着；登记上了就把生效没有告诉它一次。
-  // 这个组件对这个名字已有登记时换成新的(状态从 null 起)，全部提供方的名单重发一次
+  // 不是该服务生效的提供者时进入待命；登记完成后通知其生效状态一次。
+  // 该组件对该服务已有登记时以新登记替换(状态重置为 null)，并重新发送全部提供方名单
   private serve(component: string, name: string, host: RelayHost): void {
     const all = this.deps.providers(name);
     if (!host.runs(component) || !all.includes(component)) {
@@ -285,7 +285,7 @@ export class ServiceRelay {
     return this.registered.get(name)?.find(p => p.component === component && p.host === host);
   }
 
-  // 撤掉一个登记；等它回结果的调用按失败回
+  // 撤销一项登记；等待其返回结果的调用返回失败
   private close(component: string, name: string, host: RelayHost): void {
     const gone = this.find(component, name, host);
     if (!gone) return;
@@ -317,7 +317,7 @@ export class ServiceRelay {
     if (this.recount()) this.deps.changed();
   }
 
-  // 组件进程订阅 / 退订 name 的全部提供方；订阅时把当前的名单发给它，退订时它发的指定提供方的调用里还等着结果的按失败回
+  // 组件进程订阅 / 退订 name 的全部提供方；订阅时把当前的名单发给它，退订时，其发出的指定提供方且仍在等待结果的调用返回失败
   private useEvery(name: string, on: boolean, host: RelayHost): void {
     const users = this.everyUsers.get(name) ?? new Set();
     const before = users.size > 0;
@@ -332,17 +332,17 @@ export class ServiceRelay {
     if (users.size > 0 !== before) this.deps.changed();
   }
 
-  // 一次调用交给 name 的一个提供方，带上调用者。to 没写时交给生效的那个；写了时交给这个组件的登记：
-  // 发起的进程 from 订阅着这个名字的全部提供方时，全部提供方里的都到得了，没订阅时(页面和核心发的 from 为 null)只到得了生效的那个。
+  // 将一次调用转交 name 的某个提供方，并附带调用者。to 没写时交给生效的那个；写了时交给这个组件的登记：
+  // 发起的进程 from 订阅着这个名字的全部提供方时，可送达全部提供方；未订阅时(页面和核心发起的 from 为 null)仅可送达生效的提供方。
   // done 不为 null 时等结果：方法名不合格、没有提供方、参数过大或算不出大小、交不到提供方了、等够了时间(见 waitMs)还没回，都按失败回；
-  // 为 null 时不等，按到达的先后交给提供方，交不出去就丢掉
+  // 为 null 时不等待结果，按到达顺序转交提供方，无法送达时丢弃
   private call(ask: CallAsk, caller: Caller, from: RelayHost | null, done: Done | null): void {
     const { name, to, method, args } = ask;
-    if (typeof name !== 'string' || typeof method !== 'string' || !Array.isArray(args)) return void done?.(null, '参数不对');
-    if (to !== undefined && typeof to !== 'string') return void done?.(null, '参数不对');
+    if (typeof name !== 'string' || typeof method !== 'string' || !Array.isArray(args)) return void done?.(null, '参数无效');
+    if (to !== undefined && typeof to !== 'string') return void done?.(null, '参数无效');
     if (!METHOD.test(method)) {
       this.warn(`call to ${name} refused: bad method name`, caller.component);
-      return void done?.(null, '参数不对');
+      return void done?.(null, '参数无效');
     }
     const serving = this.serving.get(name);
     const direct = to !== undefined && from !== null && this.everyUsers.get(name)?.has(from) === true;
@@ -370,7 +370,7 @@ export class ServiceRelay {
     provider.host.post({ ...invoke, req });
   }
 
-  // 记下一次超时了的调用；记着的超过 LATE_KEEP 个时丢掉最早的
+  // 记录一次超时调用；超过 LATE_KEEP 条时删除最早的记录
   private expire(req: number, late: Late): void {
     this.late.set(req, late);
     if (this.late.size <= LATE_KEEP) return;
@@ -378,7 +378,7 @@ export class ServiceRelay {
     if (oldest !== undefined) this.late.delete(oldest);
   }
 
-  // 提供方回了一次调用的结果；不是等着的那个进程回的不算。超时之后才到的结果丢掉，写一行警告(来源是提供方)
+  // 提供方回了一次调用的结果；非目标进程返回的结果忽略；超时后到达的结果丢弃，并写一行警告(来源为提供方)
   private result(req: number, value: unknown, error: unknown, host: RelayHost): void {
     const late = this.late.get(req);
     if (late?.host === host) {
@@ -410,20 +410,20 @@ export class ServiceRelay {
       case 'rvCall': {
         const req = m.req;
         const done = typeof req === 'number' ? (value: unknown, error?: string): void => host.reply(req, value, error) : null;
-        if (typeof m.component !== 'string' || !host.runs(m.component)) return void done?.(null, '参数不对');
+        if (typeof m.component !== 'string' || !host.runs(m.component)) return void done?.(null, '参数无效');
         return this.call(m, { component: m.component, where: 'process' }, host, done);
       }
       case 'rvResult': return this.result(m.req, m.value, m.error, host);
     }
   }
 
-  // 核心替一个页面发的不等结果的调用(面板页面请显示方收起自己)；交不出去就丢掉
+  // 核心替一个页面发的不等结果的调用(面板页面请显示方收起自己)；无法送达时丢弃
   tell(name: string, method: string, args: unknown[], caller: Caller): void {
     this.call({ name, method, args }, caller, null, null);
   }
 
-  // 一个组件进程停了或退出了：它发的还等着结果的调用清掉(不回)；清掉它的订阅和登记；它是生效的提供方的名字，状态变 null；
-  // 交不到它的登记的调用按失败回
+  // 组件进程停止或退出时：清除其发出的待结果调用(不返回结果)，清除其订阅和登记；它是生效的提供方的名字，状态变 null；
+  // 无法送达其登记的调用返回失败
   hostGone(host: RelayHost): void {
     for (const [req, p] of [...this.pending]) {
       if (p.from !== host) continue;
@@ -472,8 +472,8 @@ export class ServiceRelay {
     });
     ipc.handle(IPC.relayCall, POLICY.relayCall, (e, name, method, args, wait) => {
       const info = this.deps.senders.get(e.sender.id);
-      if (!info || info.kind === 'window') throw new Error('参数不对');
-      // 面板页面发的带上面板 id，画布页面发的带上开它的组件 id；媒体页面一页里的组件分不开，不带
+      if (!info || info.kind === 'window') throw new Error('参数无效');
+      // 面板页面的调用附带面板 id，画布页面附带打开它的组件 id；媒体页面无法区分具体组件，不附带
       const caller: Caller = info.kind === 'panel' ? { component: info.panel, where: 'panel' }
         : info.kind === 'canvas' ? { component: info.component, where: 'canvas' }
         : { component: '', where: 'media' };

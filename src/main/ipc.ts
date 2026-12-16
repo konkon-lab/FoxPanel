@@ -1,5 +1,5 @@
-// 页面发来的 IPC 的注册和策略：每个通道哪几种页面能调。发送方没登记或不在名单里、消息不是页面的主框架发的、
-// 媒体页面、面板页面或画布页面用了不是自己加载的组件 id、往不是自己组件的总线频道发、登记收别的组件的总线频道、
+// 页面发来的 IPC 的注册和策略：每个通道允许哪些页面调用。发送方没登记或不在名单里、消息不是页面的主框架发的、
+// 媒体页面、面板页面或画布页面用了不是自己加载的组件 id、往不是自己组件的总线频道发、登记接收其他组件的总线频道、
 // 用了自己的组件没在清单里写的远程服务，
 // 都不处理，并写一行警告日志。
 
@@ -14,10 +14,10 @@ const PANEL: readonly SenderKind[] = ['panel'];
 const PAGES: readonly SenderKind[] = ['media', 'panel', 'canvas'];    // 用窄 preload 的三种页面
 const ALL: readonly SenderKind[] = ['window', 'media', 'panel', 'canvas'];
 
-// 通道的键：IPC 和 PAGE_IPC 的键合在一起(两边同名的键是同一个通道)
+// 通道的键：IPC 与 PAGE_IPC 的键的并集(两边同名的键是同一个通道)
 export type Channel = keyof typeof IPC | keyof typeof PAGE_IPC;
 
-// 每个通道谁能调(键和 IPC、PAGE_IPC 的键一一对应)
+// 每个通道的调用权限(键和 IPC、PAGE_IPC 的键一一对应)
 export const POLICY: Record<Channel, readonly SenderKind[]> = {
   init: WINDOW,
   language: WINDOW,
@@ -81,7 +81,7 @@ export const OWN_COMPONENT: ReadonlySet<string> = new Set([IPC.storageCall, IPC.
 // 第一个参数是总线频道的通道：媒体页面、面板页面、画布页面的频道要以自己加载的某个组件 id 加「/」开头
 export const OWN_CHANNEL: ReadonlySet<string> = new Set([IPC.busSend]);
 
-// 第一个参数是要登记收的总线频道的通道：媒体页面、面板页面、画布页面只能登记自己加载的组件的频道和核心的通知(core/ 开头)
+// 第一个参数为待登记接收的总线频道的通道：媒体页面、面板页面、画布页面只能登记自己加载的组件的频道和核心的通知(core/ 开头)
 export const HEARD_CHANNEL: ReadonlySet<string> = new Set([IPC.busListen]);
 
 // 第一个参数是远程服务名的通道：媒体页面、面板页面、画布页面只能用自己加载的组件在清单 requires、uses 里写了的名字
@@ -112,7 +112,7 @@ export interface IpcDeps {
 export interface Ipc {
   // 有返回值的调用(页面用 invoke)；不处理时调用方得到一个错误
   handle(channel: string, kinds: readonly SenderKind[], fn: IpcHandler): void;
-  // 单向消息(页面用 send)；不处理时丢掉
+  // 单向消息(页面用 send)；不予处理时丢弃
   on(channel: string, kinds: readonly SenderKind[], fn: IpcListener): void;
 }
 
@@ -131,7 +131,7 @@ export function createIpc(deps: IpcDeps): Ipc {
   const now = deps.now ?? Date.now;
   const warned = new Map<string, number>();   // 原因 → 上次为它写警告的时间
 
-  // 查一条消息能不能处理；不能时写警告(同一个通道的同一个原因限频)并返回 false
+  // 检查消息是否可处理；不可处理时写入警告(同一个通道的同一个原因限频)并返回 false
   const allowed = (channel: string, kinds: readonly SenderKind[], e: IpcEvent, args: readonly unknown[]): boolean => {
     const why = refusal(channel, kinds, deps.senders.get(e.sender.id), e, args);
     if (why === null) return true;

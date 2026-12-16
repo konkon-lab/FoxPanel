@@ -13,9 +13,9 @@ const NAMES = [...new Set([...Object.keys(IPC), ...Object.keys(PAGE_IPC)])] as N
 // 测试里的窗口(webContents 的 id)和各自加载的组件；面板页面是面板 a.clock 的，画布页面是组件 a.snap 开的；STRANGER 没登记
 const ID: Record<SenderKind, number> = { window: 1, media: 2, panel: 4, canvas: 5 };
 const OWN: Record<SenderKind, string> = { window: 'a.any', media: 'a.tts', panel: 'a.clock', canvas: 'a.snap' };
-// 媒体页面、面板页面、画布页面各自的组件够得着的远程服务
+// 媒体页面、面板页面、画布页面各自组件可访问的远程服务
 const REMOTE: Record<Exclude<SenderKind, 'window'>, string> = { media: 'usage', panel: 'weather', canvas: 'notes' };
-// 另一块面板 a.shell 的页面：它加载的组件和够得着的远程服务
+// 另一块面板 a.shell 的页面：其加载的组件和可访问的远程服务
 const SHELL = 3;
 const SHELL_ID = 'a.shell';
 const SHELL_REMOTE = 'keyboard';
@@ -55,7 +55,7 @@ function rig(): Rig {
   return { ipc, senders, warnings, clock, fire };
 }
 
-// 每个通道给了谁(按类别的固定顺序，逗号分隔；空 = 页面不能发)
+// 每个通道授权的页面类别(按类别的固定顺序，逗号分隔；空 = 页面不可发送)
 const GRANTED: Record<string, readonly Name[]> = {
   '': ['settingsEvent', 'compListEvent', 'busEvent', 'updateEvent', 'windowPlanEvent', 'logEvent', 'closeAsk', 'statsEvent', 'relayEvent', 'lookEvent', 'visibleEvent'],
   'window': [
@@ -71,7 +71,7 @@ const GRANTED: Record<string, readonly Name[]> = {
   'window,media,panel,canvas': ['storageCall', 'busSend', 'logWrite'],
 };
 
-test('通道名：PAGE_IPC 和 IPC 同名的键是同一个通道，不同名的键各是各的通道', () => {
+test('通道名：PAGE_IPC 和 IPC 同名的键是同一个通道，不同名的键对应各自独立的通道', () => {
   const ipcNames: Record<string, string> = IPC;
   const pageNames: Record<string, string> = PAGE_IPC;
   const shared = Object.keys(pageNames).filter(k => k in ipcNames);
@@ -146,7 +146,7 @@ test('不是页面主框架发来的消息不处理', () => {
   assert.equal(r.warnings.filter(w => w.includes('main frame')).length, 8);
 });
 
-test('组件数据和写日志：主窗口用哪个组件 id 都行，媒体页面、面板页面只能用自己加载的', () => {
+test('组件数据和写日志：主窗口可使用任意组件 id，媒体页面、面板页面仅能使用自身加载的组件 id', () => {
   const r = rig();
   const got: unknown[] = [];
   r.ipc.handle(IPC.storageCall, POLICY.storageCall, (_e, id) => got.push(id));
@@ -179,14 +179,14 @@ test('组件数据和写日志：主窗口用哪个组件 id 都行，媒体页�
   // 窗口销毁后不处理
   r.senders.remove(ID.media);
   assert.equal(both(ID.media, OWN.media), false);
-  // 别的通道第一个参数不当组件 id 看
+  // 其他通道的第一个参数不视为组件 id
   r.ipc.handle('other', ['panel'], (_e, id) => got.push(id));
   got.length = 0;
   r.fire('other', SHELL, ['a.none']);
   assert.deepEqual(got, ['a.none']);
 });
 
-test('总线：主窗口发哪个频道都行，媒体页面、面板页面只能发自己组件的频道；数据原样交给处理函数', () => {
+test('总线：主窗口可向任意频道发送，媒体页面、面板页面仅能向自身组件的频道发送；数据原样交给处理函数', () => {
   const r = rig();
   const got: unknown[][] = [];
   r.ipc.on(IPC.busSend, POLICY.busSend, (e, channel, data) => { got.push([e.sender.id, channel, data]); });
@@ -209,7 +209,7 @@ test('总线：主窗口发哪个频道都行，媒体页面、面板页面只�
   // 加载列表变了以后按新的列表
   r.senders.addPanel(SHELL, SHELL_ID, [OWN.media], []);
   assert.deepEqual([sent(SHELL, `${SHELL_ID}/x`), sent(SHELL, `${OWN.media}/mic`)], [false, true]);
-  // 别的通道第一个参数不当频道看
+  // 其他通道的第一个参数不视为频道
   r.ipc.on('other', ['panel'], (_e, channel) => { got.push([channel]); });
   got.length = 0;
   r.fire('other', SHELL, ['core/x']);
@@ -228,11 +228,11 @@ test('登记总线频道：媒体页面、面板页面只能登记自己组件�
   };
   assert.deepEqual([heard(ID.media, `${OWN.media}/play`), heard(ID.media, 'core/component-removed'), heard(ID.media, `${SHELL_ID}/x`), heard(ID.media, `${OWN.panel}/tick`)], [true, true, false, false]);
   assert.deepEqual([heard(ID.panel, `${OWN.panel}/tick`), heard(ID.panel, 'core/component-removed'), heard(ID.panel, `${OWN.media}/pcm`), heard(ID.panel, `${OWN.media}/play`), heard(ID.panel, `${SHELL_ID}/x`)], [true, true, false, false, false]);
-  // 取消登记同样只认自己的频道；频道名不是字符串、没有「/」、只是组件 id 的都不认
+  // 取消登记同样仅接受自身频道；频道名非字符串、不含「/」或仅为组件 id 的均不予接受
   assert.deepEqual([heard(SHELL, `${SHELL_ID}/x`, false), heard(SHELL, `${OWN.media}/pcm`, false)], [true, false]);
   assert.deepEqual([heard(SHELL, undefined), heard(SHELL, 5), heard(SHELL, SHELL_ID), heard(SHELL, 'free'), heard(SHELL, 'core'), heard(SHELL, `/${SHELL_ID}/x`)], [false, false, false, false, false, false]);
   assert.equal(heard(STRANGER, `${SHELL_ID}/x`), false);
-  // 主窗口不登记(全收)
+  // 主窗口无需登记(接收全部频道)
   assert.equal(heard(ID.window, `${SHELL_ID}/x`), false);
   assert.deepEqual(r.warnings, [
     `warn: ipc ${IPC.busListen} refused: bus channel belongs to a component that is not loaded on the media page`,
@@ -245,7 +245,7 @@ test('登记总线频道：媒体页面、面板页面只能登记自己组件�
   assert.deepEqual([heard(SHELL, `${SHELL_ID}/x`), heard(SHELL, `${OWN.media}/pcm`)], [false, true]);
 });
 
-test('远程服务：媒体页面、面板页面只能订阅、调用自己的组件够得着的名字；主窗口不能调；参数原样交给处理函数', () => {
+test('远程服务：媒体页面、面板页面仅能订阅、调用自身组件可访问的服务名；主窗口不可调用；参数原样交给处理函数', () => {
   const r = rig();
   const got: unknown[][] = [];
   r.ipc.handle(IPC.relayUse, POLICY.relayUse, (e, ...args) => got.push([e.sender.id, ...args]));
@@ -270,7 +270,7 @@ test('远程服务：媒体页面、面板页面只能订阅、调用自己的�
   assert.deepEqual([both(SHELL, SHELL_REMOTE), both(SHELL, REMOTE.media), both(SHELL, 'panels')], [true, false, false]);
   assert.deepEqual([both(ID.media, REMOTE.media), both(ID.media, SHELL_REMOTE)], [true, false]);
   assert.deepEqual([both(ID.panel, REMOTE.panel), both(ID.panel, SHELL_REMOTE), both(ID.panel, 'panels'), both(ID.panel, OWN.panel)], [true, false, false, false]);
-  // 名字不是字符串、拿组件 id 当名字
+  // 名字不是字符串、以组件 id 作为服务名
   assert.deepEqual([both(SHELL, undefined), both(SHELL, [SHELL_REMOTE]), both(SHELL, SHELL_ID)], [false, false, false]);
   // 主窗口和没登记的窗口
   assert.deepEqual([both(ID.window, SHELL_REMOTE), both(STRANGER, SHELL_REMOTE)], [false, false]);
@@ -289,7 +289,7 @@ test('远程服务：媒体页面、面板页面只能订阅、调用自己的�
   assert.deepEqual([both(SHELL, SHELL_REMOTE), both(SHELL, REMOTE.media)], [false, true]);
   // 不是主框架发的不处理
   assert.throws(() => r.fire(IPC.relayUse, SHELL, [REMOTE.media, true], true), /不允许调用/);
-  // 别的通道第一个参数不当服务名看
+  // 其他通道的第一个参数不视为服务名
   r.ipc.handle('other', ['panel'], (_e, name) => got.push([name]));
   got.length = 0;
   r.fire('other', SHELL, ['panels']);
@@ -308,7 +308,7 @@ test('不处理时写一行警告；同一个通道的同一个原因 10 秒内�
   };
   for (let i = 0; i < 5; i++) refuse(IPC.compRemove, SHELL, ['a.shell']);
   assert.deepEqual(r.warnings, [`warn: ipc ${IPC.compRemove} refused: sender panel is not allowed`]);
-  // 别的原因、别的通道各算各的
+  // 不同原因、不同通道分别计数
   refuse(IPC.compRemove, ID.media);
   refuse(IPC.compRemove, STRANGER);
   refuse(IPC.winClose, SHELL);
@@ -333,7 +333,7 @@ test('不处理时写一行警告；同一个通道的同一个原因 10 秒内�
   assert.equal(r.warnings.length, 6);
 });
 
-test('画布页面：能取计划和外观、用自己组件的数据、日志、总线频道和够得着的远程服务；换深色、收起、改宽高这些面板页面的通道调不了', () => {
+test('画布页面：能取计划和外观、用自己组件的数据、日志、总线频道和可访问的远程服务；切换深色、收起、修改宽高等面板页面专用的通道不可调用', () => {
   const r = rig();
   const got: unknown[][] = [];
   const names: Name[] = ['plan', 'look', 'relayUse', 'relayCall', 'busListen', 'storageCall', 'busSend', 'logWrite', 'setDark', 'hide', 'resize'];
@@ -379,7 +379,7 @@ test('画布页面：能取计划和外观、用自己组件的数据、日志�
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (...parts: string[]): string => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
 
-test('主进程的源码：页面能调的通道都经 ipc 注册，各用策略表里自己的那一条，注册方式和 preload 的调用方式对得上', () => {
+test('主进程的源码：页面能调的通道都经 ipc 注册，各自使用策略表中对应的条目，注册方式与 preload 的调用方式一致', () => {
   const dir = path.join(ROOT, 'src', 'main');
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
   const registered = new Map<string, string>();   // 通道的键 → handle / on
@@ -435,7 +435,7 @@ function functionSource(source: string, name: string): string {
   return source.slice(start, end);
 }
 
-test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口、媒体页面、面板页面登记成对应的页面、带上这一页加载的组件 id，启动时装上会话的限制', () => {
+test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口、媒体页面、面板页面登记成对应的页面、附带该页面加载的组件 id，启动时应用会话限制', () => {
   const dir = path.join(ROOT, 'src', 'main');
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
   const makers = files.filter(f => /\bnew BrowserWindow\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
@@ -454,14 +454,14 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(adopted, /const plan = kind === 'media' \? mediaPlan\(\) : null;/);
   assert.match(adopted, /\badopt\(senders, wc, kind, plan \? mediaIds\(plan\) : \[\], plan\?\.remotes \?\? \[\]\);/);
   assert.match(main, /const mediaIds = \(plan: MediaPlan\): string\[\] => plan\.components\.map\(c => c\.id\);/);
-  // 页面重新加载或销毁时清掉它登记的总线频道；销毁时让远程服务的通道重新数订阅
+  // 页面重新加载或销毁时清除其登记的总线频道；销毁时由远程服务通道重新统计订阅
   assert.match(adopted, /wc\.on\('did-start-navigation', details => \{\n    if \(details\.isMainFrame && !details\.isSameDocument\) pageBus\.drop\(id\);/);
   assert.match(adopted, /wc\.once\('destroyed', \(\) => \{\n    pageBus\.drop\(id\);\n    relay\.pagesChanged\(\);\n  \}\);/);
   // 面板页面：用窄 preload 建窗口，登记成面板页面(带面板 id、计划里的组件 id 和远程服务)，窗口没了时注销；只有生效的显示方能开
   const panelDeps = functionSource(main, 'newPanels');
   assert.match(panelDeps, /createWindow: \(spec, events\) => createPanelWindow\(spec, PAGE_PRELOAD, /);
   assert.match(panelDeps, /if \(plan\.kind === 'panel'\) senders\.addPanel\(page, plan\.id, planIds\(plan\), plan\.remotes\);/);
-  // 画布页面：登记成开它的组件的画布页面(带它够得着的远程服务)，要加载的东西由组件目录给
+  // 画布页面：登记为所属组件的画布页面(附带其可访问的远程服务)，待加载的内容由组件目录提供
   assert.match(panelDeps, /else senders\.addCanvas\(page, plan\.id, plan\.remotes\);/);
   assert.match(panelDeps, /canvas: \(component, entry\) => components\.store\.canvasPlan\(component, entry, settings\.components\),/);
   assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);\n\s+relay\.pagesChanged\(\);\n\s+\},/);
@@ -480,7 +480,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const adapter = read('src', 'main', 'panel-window.ts');
   assert.match(adapter, /preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false,/);
   assert.match(adapter, /\blockDown\(wc\);/);
-  // 组件变了：媒体页面的组件 id 和远程服务名跟上它的新计划，面板页面、远程服务生效的提供方、应用信息都跟上
+  // 组件变化：媒体页面的组件 id 和远程服务名按新计划更新，面板页面、远程服务的生效提供方、应用信息同步更新
   const changed = functionSource(main, 'componentsChanged');
   assert.match(changed, /const plan = mediaPlan\(\);\n  senders\.loadMedia\(mediaIds\(plan\), plan\.remotes\);/);
   for (const line of ['panels.sync(panelSpecs());', 'relay.sync();', 'appBridge.refresh();']) assert.ok(changed.includes(`\n  ${line}\n`), line);
@@ -489,29 +489,29 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   // 开发用的显示方：未打包的程序带环境变量 FOXPANEL_PANELS=1 启动时才当作这次运行的组件加载(判断在 src/main/dev.ts)
   assert.match(functionSource(main, 'newComponents'), /extra: devComponents\(process\.env, app\.isPackaged, DEV_DISPLAY\),/);
   assert.match(main, /const DEV_DISPLAY = path\.join\(DIST, 'dev', 'display-desktop'\);/);
-  // 组件进程：退出时撤掉它提供的远程服务，状态变了时只让组件列表重发(应用信息里没有组件进程报上来的东西)；
+  // 组件进程：退出时撤销其提供的远程服务，状态变化时仅重发组件列表(应用信息不含组件进程上报的内容)；
   // 它发来的远程服务消息和通用请求各交给对应的部分
   const hostDeps = functionSource(main, 'newHost');
   assert.match(hostDeps, /gone: h => \{\n\s+relay\.hostGone\(h\);\n\s+panels\.hostGone\(h\);/);
   assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
   assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
   for (const line of ['info: () => appBridge.info(),', 'relay: (m, h) => relay.message(m, h),', 'request: (m, h) => appBridge.message(m, h),', 'panels: (m, h) => panels.message(m, h),', 'panelList: () => panels.list,']) assert.ok(hostDeps.includes(line), line);
-  // 界面语言变了：应用信息、面板页面和媒体页面的外观跟上
+  // 界面语言变化：应用信息、面板页面和媒体页面的外观同步更新
   assert.match(main, /ipc\.handle\(IPC\.language, POLICY\.language, \(_e, lang\) => \{[^}]*?\n    appBridge\.refresh\(\);\n    pushLook\(\);/);
-  // 深色：存进设置，变了才通知；外观和页面手里的一样时不发
+  // 深色：保存到设置，变化时才通知；外观与页面当前持有的相同时不发送
   assert.match(main, /ipc\.on\(PAGE_IPC\.setDark, POLICY\.setDark, \(_e, on\) => \{\n    const dark = on === true;\n    if \(settings\.panels\.dark === dark\) return;\n    settings\.panels = \{ dark \};\n    saveConfig\(\);\n    mainWindow\.send\(IPC\.settingsEvent, settings\);\n    pushLook\(\);/);
   const look = functionSource(main, 'pushLook');
   assert.match(look, /if \(sig === lookSig\) return;\n  lookSig = sig;\n  panels\.sendAll\(PAGE_IPC\.lookEvent, look\);\n  media\.webContents\?\.send\(PAGE_IPC\.lookEvent, look\);/);
   assert.match(main, /const pageLook = \(\): PageLook => \(\{ dark: settings\.panels\.dark, locale: uiLocale\(\) \}\);/);
-  // 页面取计划：媒体页面拿媒体页面的，面板页面拿自己那一块的，别的拿不到
+  // 页面获取计划：媒体页面获取媒体页面的计划，面板页面获取自身面板的计划，其他页面无法获取
   assert.match(main, /ipc\.handle\(PAGE_IPC\.plan, POLICY\.plan, \(e\): PanelPlan \| MediaPlan \| CanvasPlan => \{\n    if \(senders\.get\(e\.sender\.id\)\?\.kind === 'media'\) return mediaPlan\(\);\n    const plan = panels\.planOf\(e\.sender\.id\);\n    if \(!plan\) throw new Error/);
-  // 面板页面请显示方收起自己：只能收起自己这一块，调用者是核心填的面板 id
+  // 面板页面请求显示方收起自身：仅能收起自身所在的面板，调用者为核心填写的面板 id
   assert.match(main, /if \(info\?\.kind === 'panel'\) relay\.tell\('panels', 'open', \[info\.panel, false\], \{ component: info\.panel, where: 'panel' \}\);/);
   // 远程服务的状态只发给登记着的页面，页面一侧的通道由 ServiceRelay 经 ipc 注册
   assert.match(main, /relay\.registerIpc\(ipc\);/);
   const relayDeps = functionSource(main, 'newRelay');
   assert.match(relayDeps, /\bsenders,\n/);
-  // 发给页面的状态带上生效提供方的组件 id；登记、生效的提供方、订阅变了时组件列表重发，列表里待命的登记问远程服务的通道
+  // 发给页面的状态附带生效提供方的组件 id；登记、生效提供方、订阅变化时重发组件列表，列表中的待命登记由远程服务通道提供
   assert.match(relayDeps, /toPage: \(id, name, state, provider\) => \{\n\s+const wc = webContents\.fromId\(id\);\n\s+if \(wc && !wc\.isDestroyed\(\)\) wc\.send\(IPC\.relayEvent, name, state, provider\);/);
   assert.match(relayDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
   assert.match(functionSource(main, 'newComponents'), /\n    standby: \(\) => relay\.standby\(\),\n/);
@@ -519,7 +519,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const boot = functionSource(main, 'boot');
   const limit = boot.indexOf('limitPermissions(session.defaultSession, senders);');
   assert.ok(limit >= 0 && limit < boot.indexOf('mainWindow.open()') && limit < boot.indexOf('loadHost()'));
-  // 页面发的总线消息不发回给它自己；媒体页面、面板页面只收登记了的频道，主窗口全收
+  // 页面发出的总线消息不回发给自身；媒体页面、面板页面仅接收已登记的频道，主窗口接收全部频道
   const toPages = functionSource(main, 'busToPages');
   assert.match(toPages, /pageBus\.deliver\(channel, data, from\);/);
   assert.match(toPages, /if \(mainWindow\.webContents\?\.id !== from\) mainWindow\.send\(IPC\.busEvent, channel, data\);/);

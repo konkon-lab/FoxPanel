@@ -52,7 +52,7 @@ test('数据的大小：存成 JSON 的字节数，二进制按字节数，BigIn
   assert.equal(plainSize(new Date(0)), Buffer.byteLength(JSON.stringify(new Date(0))));
 });
 
-test('投递：一条消息只送到登记了这个频道的页面，不发回发出它的页面；没登记的页面什么都收不到', () => {
+test('投递：消息仅投递给登记了该频道的页面，不回发给发送方页面；未登记的页面不接收任何消息', () => {
   const r = rig();
   r.bus.listen(MEDIA, 'a.asr/mic', true);
   r.bus.listen(CLOCK, 'a.clock/tick', true);
@@ -66,7 +66,7 @@ test('投递：一条消息只送到登记了这个频道的页面，不发回�
   r.bus.deliver('a.asr/pcm', 3);
   r.bus.deliver('a.clock/tick', 4, SHELL);
   assert.deepEqual(r.sent, [[CLOCK, 'a.clock/tick', 4]]);
-  // 核心的通知也只送到登记了它的页面；几个页面登记了同一个频道时各收一份
+  // 核心的通知也仅投递给登记了它的页面；多个页面登记同一频道时各接收一份
   r.sent.length = 0;
   r.bus.listen(NOTES, 'core/component-removed', true);
   r.bus.listen(CLOCK, 'core/component-removed', true);
@@ -74,7 +74,7 @@ test('投递：一条消息只送到登记了这个频道的页面，不发回�
   assert.deepEqual(r.sent, [[CLOCK, 'core/component-removed', 'a.gone'], [NOTES, 'core/component-removed', 'a.gone']]);
 });
 
-test('登记：取消后收不到；重复登记只算一次；频道名不是字符串、空的、太长的不登记', () => {
+test('登记：取消后不再接收；重复登记仅计一次；频道名非字符串、为空或过长时不登记', () => {
   const r = rig();
   r.bus.listen(CLOCK, 'a.clock/tick', true);
   r.bus.listen(CLOCK, 'a.clock/tick', true);
@@ -84,7 +84,7 @@ test('登记：取消后收不到；重复登记只算一次；频道名不是�
   r.bus.listen(CLOCK, 'a.clock/never', false);
   r.bus.deliver('a.clock/tick', 2);
   assert.equal(r.sent.length, 1);
-  // on 不是 true 的当成取消
+  // on 不为 true 时视为取消
   r.bus.listen(CLOCK, 'a.clock/tick', true);
   r.bus.listen(CLOCK, 'a.clock/tick', 'yes');
   r.bus.deliver('a.clock/tick', 3);
@@ -113,10 +113,10 @@ test('登记：一个页面最多登记 CHANNELS_MAX 个频道，多的不登记
   r.clock.now += 10_000;
   r.bus.listen(CLOCK, 'a.clock/later', true);
   assert.deepEqual(r.logs.slice(1), ['warn: bus: a page listens to more than 256 channels, a.clock/later ignored']);
-  // 已经登记的再登记一次不算超
+  // 重复登记已登记的频道不计入上限
   r.bus.listen(CLOCK, 'a.clock/1', true);
   assert.equal(r.logs.length, 2);
-  // 别的页面各算各的
+  // 各页面分别计数
   r.bus.listen(NOTES, 'a.clock/extra', true);
   r.bus.listen(CLOCK, 'a.clock/0', false);
   r.bus.listen(CLOCK, 'a.clock/extra', true);
@@ -125,7 +125,7 @@ test('登记：一个页面最多登记 CHANNELS_MAX 个频道，多的不登记
   assert.deepEqual(r.sent, [[CLOCK, 'a.clock/extra', 3], [NOTES, 'a.clock/extra', 3]]);
 });
 
-test('页面重新加载或销毁：它登记的频道都清掉；注销了的页面不投递', () => {
+test('页面重新加载或销毁：清除其登记的全部频道；不向已注销的页面投递', () => {
   const r = rig();
   r.bus.listen(CLOCK, 'a.clock/tick', true);
   r.bus.listen(NOTES, 'a.clock/tick', true);
@@ -139,7 +139,7 @@ test('页面重新加载或销毁：它登记的频道都清掉；注销了的�
   r.sent.length = 0;
   r.bus.deliver('a.clock/tick', 2);
   assert.deepEqual(r.sent, [[CLOCK, 'a.clock/tick', 2]]);
-  // 同一个 id 之后登记成别的页面：之前登记的频道不算
+  // 同一 id 此后登记为其他页面：此前登记的频道失效
   r.senders.addPanel(NOTES, 'a.todo', ['a.todo'], []);
   r.sent.length = 0;
   r.bus.deliver('a.clock/tick', 3);
@@ -158,7 +158,7 @@ test('页面发来的消息：核心的频道不转发；存成 JSON 超过 256 
   // 核心的频道
   assert.ok(!r.bus.accepts('core/component-removed', 'a.x'));
   assert.ok(!r.bus.accepts('core/', null));
-  // 大小：正好 256 KB 的收，多一个字节的不收；二进制按字节数
+  // 大小：恰为 256 KB 的接受，超出一个字节的拒绝；二进制按字节数计算
   const fits = 'x'.repeat(BUS_MAX - 2);
   assert.ok(r.bus.accepts('a.clock/big', fits));
   assert.ok(!r.bus.accepts('a.clock/big', `${fits}x`));
@@ -179,7 +179,7 @@ test('页面发来的消息：核心的频道不转发；存成 JSON 超过 256 
   assert.equal(r.logs.length, 4);
 });
 
-test('页面发来的消息：频道名不是字符串、是空串或超过 200 个字符的不转发，数据再小也一样', () => {
+test('页面发来的消息：频道名非字符串、为空串或超过 200 个字符时不转发，与数据大小无关', () => {
   const r = rig();
   for (const channel of [undefined, 5, '', ['a.clock/tick'], { toString: () => 'a.clock/tick' }]) assert.ok(!r.bus.accepts(channel, 1));
   const long = `a.clock/${'x'.repeat(CHANNEL_LENGTH_MAX - 8)}`;

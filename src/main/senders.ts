@@ -1,4 +1,4 @@
-// 页面的边界：每个窗口是哪种页面(登记表)、它能用哪些组件 id、总线频道和远程服务、能拿到哪些权限、
+// 页面的边界：每个窗口是哪种页面(登记表)、它能用哪些组件 id、总线频道和远程服务、可获得哪些权限、
 // 它的页面限制(不能去别的地址、子框架不能加载地址、不能开新窗口、WebRTC 不发 UDP 包)、会话的限制(权限白名单、不能下载)。
 // 只有数据和函数，不导入 electron。
 
@@ -14,7 +14,7 @@ const MEDIA_PERMISSIONS: Record<'audio' | 'video', { request: readonly SenderKin
   video: { request: ['media'], check: ['media', 'window'] },
 };
 
-// 一个窗口是谁；ids 是这一页加载的组件 id，remotes 是这些组件够得着的远程服务名(清单 requires 和 uses 里的)；panel 是面板 id，
+// 一个窗口是谁；ids 是这一页加载的组件 id，remotes 是这些组件可访问的远程服务名(清单 requires 和 uses 里的)；panel 是面板 id，
 // 画布页面的 component 是开它的组件 id(ids 里只有它)
 export type SenderInfo =
   | { kind: 'window' }
@@ -26,17 +26,17 @@ export type SenderInfo =
 export class Senders {
   private readonly pages = new Map<number, SenderInfo>();
 
-  // 登记主窗口或媒体页面；媒体页面带上这一页加载的组件 id 和够得着的远程服务名
+  // 登记主窗口或媒体页面；媒体页面附带该页加载的组件 id 及可访问的远程服务名
   add(id: number, kind: 'window' | 'media', ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
     this.pages.set(id, kind === 'window' ? { kind } : { kind, ids: new Set(ids), remotes: new Set(remotes) });
   }
 
-  // 登记一块面板的页面，或它的计划变了：带上面板 id、这一页加载的组件 id 和够得着的远程服务名
+  // 登记一块面板的页面，或它的计划变了：附带面板 id、该页加载的组件 id 及可访问的远程服务名
   addPanel(id: number, panel: string, ids: Iterable<string>, remotes: Iterable<string>): void {
     this.pages.set(id, { kind: 'panel', panel, ids: new Set(ids), remotes: new Set(remotes) });
   }
 
-  // 登记一个组件的画布页面，或它的计划变了：带上开它的组件 id(这一页只加载它)和够得着的远程服务名
+  // 登记一个组件的画布页面，或它的计划变了：附带打开它的组件 id(该页仅加载此组件)及可访问的远程服务名
   addCanvas(id: number, component: string, remotes: Iterable<string>): void {
     this.pages.set(id, { kind: 'canvas', component, ids: new Set([component]), remotes: new Set(remotes) });
   }
@@ -51,7 +51,7 @@ export class Senders {
     return this.pages.get(id);
   }
 
-  // 媒体页面的加载列表变了：它的组件 id 和远程服务名整个换成新的
+  // 媒体页面的加载列表变了：以新的组件 id 和远程服务名整体替换
   loadMedia(ids: Iterable<string>, remotes: Iterable<string> = []): void {
     const next: SenderInfo = { kind: 'media', ids: new Set(ids), remotes: new Set(remotes) };
     for (const [id, info] of this.pages) if (info.kind === 'media') this.pages.set(id, next);
@@ -80,7 +80,7 @@ export function hearsChannel(info: SenderInfo, channel: unknown): boolean {
   return ownsChannel(info, channel) || (typeof channel === 'string' && channel.startsWith(CORE_PREFIX));
 }
 
-// 页面能不能用这个远程服务：媒体页面、面板页面、画布页面只能用自己加载的组件在清单里写了的；主窗口不接远程服务
+// 页面能不能用这个远程服务：媒体页面、面板页面、画布页面只能用自己加载的组件在清单里写了的；主窗口不可使用远程服务
 export function usesRemote(info: SenderInfo, name: unknown): boolean {
   return info.kind !== 'window' && typeof name === 'string' && info.remotes.has(name);
 }
@@ -147,7 +147,7 @@ export interface Adoptable extends Lockable {
   once(event: 'destroyed', fn: () => void): unknown;
 }
 
-// 窗口建好(加载地址之前)：登记它是哪种页面(ids 是这一页加载的组件 id，remotes 是够得着的远程服务名)，加上页面限制；销毁时注销
+// 窗口建好(加载地址之前)：登记它是哪种页面(ids 是这一页加载的组件 id，remotes 是可访问的远程服务名)，加上页面限制；销毁时注销
 export function adopt(senders: Senders, wc: Adoptable, kind: 'window' | 'media', ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
   const id = wc.id;
   senders.add(id, kind, ids, remotes);

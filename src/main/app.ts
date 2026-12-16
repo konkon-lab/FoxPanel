@@ -1,12 +1,12 @@
-// 应用信息和主进程组件的通用请求：程序版本、界面语言、装着的组件合成 AppInfo，变了就推给全部组件进程；
-// 组件要的开关一个组件、读写系统剪贴板，交给组件管理或系统去做。
+// 应用信息和主进程组件的通用请求：程序版本、界面语言、已安装的组件合成 AppInfo，发生变化时推送给全部组件进程；
+// 组件请求的启停组件、读写系统剪贴板，分别交由组件管理或系统处理。
 
 import type { ComponentHost } from './components/host.ts';
 import type { ComponentHosts } from './components/hosts.ts';
 import type { AppInfo, AppRequest } from '../shared/host-protocol.ts';
 import type { Locale } from '../shared/types.ts';
 
-// 这里用到的组件进程接口：全部进程，和发请求的那个进程
+// 这里用到的组件进程接口：全部进程，以及发出请求的进程
 type Hosts = Pick<ComponentHosts, 'info'>;
 type Asker = Pick<ComponentHost, 'reply' | 'runs'>;
 
@@ -33,7 +33,7 @@ export class AppBridge {
     return { version: this.deps.version, packaged: this.deps.packaged, locale: this.deps.locale(), components: this.deps.components() };
   }
 
-  // 组件、界面语言变了：应用信息推给全部组件进程(内容没变不推)
+  // 组件或界面语言变化时向全部组件进程推送应用信息(内容未变化时不推送)
   refresh(): void {
     const info = this.info();
     const sig = JSON.stringify(info);
@@ -43,7 +43,7 @@ export class AppBridge {
   }
 
   // asker 能不能开关 target：asker 在发请求的进程里，target 的清单 provides 里有 asker 的清单 requires、uses 里写了的服务名。
-  // 别的组件的开关归组件管理(主窗口)；页面能经远程服务让提供方发这个请求，所以在这里限制
+  // 其他组件的启停由组件管理(主窗口)负责；页面能经远程服务让提供方发这个请求，所以在这里限制
   private switches(asker: unknown, target: unknown, host: Asker): boolean {
     if (typeof asker !== 'string' || typeof target !== 'string' || !host.runs(asker)) return false;
     const all = this.deps.components();

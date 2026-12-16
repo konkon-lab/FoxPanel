@@ -5,7 +5,7 @@ import { adopt, limitPermissions, lockDown, mayCheck, mayRequest, hearsChannel, 
 const ids = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.ids] : null);
 const remotes = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.remotes] : null);
 
-test('登记：每个窗口记着是哪种页面，媒体页面和面板页面带着加载的组件 id；没登记的查不到', () => {
+test('登记：记录每个窗口的页面类别，媒体页面和面板页面附带加载的组件 id；未登记的无法查询', () => {
   const s = new Senders();
   s.add(1, 'window');
   s.add(2, 'media', ['a.tts', 'a.asr']);
@@ -14,7 +14,7 @@ test('登记：每个窗口记着是哪种页面，媒体页面和面板页面�
   assert.deepEqual([s.get(2)?.kind, ids(s.get(2))], ['media', ['a.tts', 'a.asr']]);
   assert.deepEqual([s.get(3)?.kind, ids(s.get(3))], ['panel', ['a.shell']]);
   assert.equal(s.get(4), undefined);
-  // 主窗口不带组件 id，给了也不记
+  // 主窗口不附带组件 id，传入时也不记录
   s.add(5, 'window', ['a.x']);
   assert.deepEqual(s.get(5), { kind: 'window' });
 });
@@ -88,7 +88,7 @@ test('总线频道：主窗口都能发，媒体页面和面板页面只能发�
   assert.deepEqual([owns(2, 'a.asr/pcm'), owns(2, 'a.tts/play')], [false, true]);
 });
 
-test('远程服务：媒体页面和面板页面只能用登记时给的名字，媒体页面的加载列表变了跟着换；主窗口都用不了', () => {
+test('远程服务：媒体页面和面板页面仅能使用登记时给定的名称，媒体页面的加载列表变化时随之更新；主窗口均不可使用', () => {
   const s = new Senders();
   s.add(1, 'window', [], ['keyboard']);
   s.add(2, 'media', ['a.asr'], ['keyboard', 'usage']);
@@ -158,7 +158,7 @@ type Stop = { preventDefault(): void };
 // 监听函数各自的参数不同：登记时不看参数类型
 type Listener = (e: Stop & { isMainFrame: boolean }, ...args: never[]) => void;
 
-// 假的 webContents：记下挂上的监听和开新窗口的处理函数；fire 触发一个事件，返回它有没有被拦下
+// 模拟的 webContents：记录注册的监听和新窗口处理函数；fire 触发一个事件，返回该事件是否被阻止
 class FakeContents {
   readonly id: number;
   url = 'fox://yanuo.shell-classic.panel/panel.html';
@@ -195,7 +195,7 @@ class FakeContents {
     this.rtcPolicy = policy;
   }
 
-  // 触发子框架或主框架里的一次导航，回它有没有被拦
+  // 触发子框架或主框架中的一次导航，返回是否被阻止
   frameNavigate(isMainFrame: boolean): boolean {
     let stopped = false;
     const fn = this.listeners.get('will-frame-navigate');
@@ -213,10 +213,10 @@ class FakeContents {
   }
 }
 
-test('页面限制：去别的地址被拦，重新加载当前地址放行；重定向、webview、新窗口、蓝牙设备都拒绝；子框架里的导航一律拦；WebRTC 不发 UDP 包', () => {
+test('页面限制：跳转到其他地址被阻止，重新加载当前地址允许；重定向、webview、新窗口、蓝牙设备都拒绝；子框架中的导航一律阻止；WebRTC 不发 UDP 包', () => {
   const wc = new FakeContents();
   lockDown(wc);
-  // 子框架(iframe)加载任何地址都拦；主框架的归 will-navigate 管，这里不拦
+  // 子框架(iframe)加载任何地址均被阻止；主框架由 will-navigate 处理，此处不阻止
   assert.deepEqual([wc.frameNavigate(false), wc.frameNavigate(true)], [true, false]);
   assert.equal(wc.rtcPolicy, 'disable_non_proxied_udp');
   assert.equal(wc.fire('will-navigate', 'https://example.com/'), true);
@@ -254,7 +254,7 @@ test('登记窗口：记下页面的类别、组件 id 和远程服务名，加�
     assert.equal(wc.fire('will-navigate', 'https://example.com/'), true);
     assert.deepEqual(wc.openHandler?.(), { action: 'deny' });
   }
-  // 销毁的那个注销，别的还在；同一个 id 之后登记的不受影响
+  // 已销毁的窗口注销，其他窗口保持登记；同一 id 之后的登记不受影响
   kb.fire('destroyed');
   assert.deepEqual([s.get(11)?.kind, s.get(12), s.get(13)?.kind], ['window', undefined, 'media']);
   adopt(s, new FakeContents(12), 'window');
@@ -267,7 +267,7 @@ const missing = (): never => {
   throw new Error('处理函数没装上');
 };
 
-// 假的会话：记下三个权限处理函数和 will-download 的监听(没装上的调用时抛出)
+// 模拟的会话：记录三个权限处理函数和 will-download 的监听(未设置的在调用时抛出)
 class FakeSession {
   request: (wc: Asker, permission: string, done: (granted: boolean) => void, details: unknown) => void = missing;
   check: (wc: Asker, permission: string, requestingOrigin: string, details: unknown) => boolean = missing;
@@ -341,7 +341,7 @@ test('会话的限制：按页面身份和回调传入的音视频类型授权�
 
 const panelOf = (info: SenderInfo | undefined): string | null => (info?.kind === 'panel' ? info.panel : null);
 
-test('面板页面：登记时带面板 id、这一页加载的组件 id 和够得着的远程服务；各块面板各有各的，互不相干', () => {
+test('面板页面：登记时附带面板 id、本页加载的组件 id 和可访问的远程服务；各面板相互独立', () => {
   const s = new Senders();
   s.add(1, 'window');
   s.add(2, 'media', ['a.asr'], ['keyboard']);
@@ -364,7 +364,7 @@ test('面板页面：登记时带面板 id、这一页加载的组件 id 和够�
   assert.deepEqual([usesRemote(kb, 'keyboard'), usesRemote(kb, 'panels'), usesRemote(kb, 'usage'), usesRemote(clock, 'keyboard'), usesRemote(clock, 'panels')], [true, true, false, false, false]);
 });
 
-test('面板页面：计划变了重新登记这一页，别的面板和媒体页面加载列表的更新都不动它；窗口没了注销', () => {
+test('面板页面：计划变化时重新登记该页，其他面板和媒体页面加载列表的更新不影响它；窗口销毁时注销', () => {
   const s = new Senders();
   s.add(2, 'media', ['a.asr'], ['keyboard']);
   s.addPanel(10, 'a.kb', ['a.kb'], ['keyboard']);
@@ -399,7 +399,7 @@ test('面板页面：什么权限都申请不到、查不到', () => {
 
 // ---- 画布页面 ----
 
-test('画布页面：登记时带开它的组件 id 和够得着的远程服务，这一页只加载这个组件；计划变了重新登记，窗口没了注销', () => {
+test('画布页面：登记时附带打开它的组件 id 和可访问的远程服务，该页仅加载此组件；计划变化时重新登记，窗口销毁时注销', () => {
   const s = new Senders();
   s.add(1, 'window');
   s.add(2, 'media', ['a.asr'], ['keyboard']);
@@ -411,7 +411,7 @@ test('画布页面：登记时带开它的组件 id 和够得着的远程服务�
   assert.deepEqual([panelOf(sheet), s.get(10)?.kind], [null, 'panel']);
   // 组件 id：只有开它的组件
   assert.deepEqual([ownsComponent(sheet, 'a.snap'), ownsComponent(sheet, 'a.side'), ownsComponent(sheet, 'a.asr'), ownsComponent(sheet, undefined)], [true, false, false, false]);
-  // 总线频道：以这个组件的 id 加「/」开头的能发；核心的通知只能收
+  // 总线频道：以该组件 id 加「/」开头的可以发送；核心的通知仅可接收
   assert.deepEqual(
     [ownsChannel(sheet, 'a.snap/sheet'), ownsChannel(sheet, 'a.side/x'), ownsChannel(sheet, 'a.snap'), ownsChannel(sheet, 'core/component-removed'), ownsChannel(sheet, 5)],
     [true, false, false, false, false],

@@ -19,7 +19,7 @@ interface Rig {
   state: {
     locale: Locale;
     components: AppInfo['components'];
-    runs: string[];               // 发请求的那个进程里的组件
+    runs: string[];               // 发起请求的进程中的组件
   };
   pushed: AppInfo[];              // 推给组件进程的应用信息
   done: string[];                 // 交给组件管理做的事
@@ -98,7 +98,7 @@ test('应用信息：变了才推给组件进程，内容没变不推', () => {
   assert.deepEqual(r.pushed.slice(1).map(i => [i.locale, i.components.find(c => c.id === 'b.out')?.on]), [['ja', false], ['ja', true]]);
 });
 
-test('通用请求：开关的只能是提供了发请求的组件清单 requires、uses 里写的服务的组件(关着的、没在用的也算)，别的和没装的 id 不做', () => {
+test('通用请求：开关的只能是提供了发请求的组件清单 requires、uses 里写的服务的组件(关着的、没在用的也算)，其他及未安装的 id 不予处理', () => {
   const r = rig();
   r.state.components = [...r.state.components, comp('a.win', { window: 'window.js' }), comp('c.out', service(['output']), true, false)];
   // 页面部件、自己、语言、提供别的服务的、主窗口页面、没装的组件、空串
@@ -110,11 +110,11 @@ test('通用请求：开关的只能是提供了发请求的组件清单 require
   r.ask({ t: 'setOn', component: 'a.ime', id: 'b.out', on: true });
   r.ask({ t: 'setOn', component: 'a.ime', id: 'c.out', on: false });
   r.ask({ t: 'setOn', component: 'a.ime', id: 'a.mic', on: false });
-  // 另一个组件按它自己写的服务名算：a.mic 写了 keyboard，能开关提供 keyboard 的，开关不了发送目标
+  // 另一个组件按它自己写的服务名算：a.mic 写了 keyboard，能开关提供 keyboard 的，无法开关发送目标
   r.ask({ t: 'setOn', component: 'a.mic', id: 'a.ime', on: false });
   r.ask({ t: 'setOn', component: 'a.mic', id: 'a.out', on: false });
   assert.deepEqual(r.done, ['setOn b.out true', 'setOn c.out false', 'setOn a.mic false', 'setOn a.ime false']);
-  // 组件卸掉之后它的 id 也不做
+  // 组件卸载后其 id 同样不予处理
   r.state.components = r.state.components.filter(c => c.id !== 'b.out');
   r.ask({ t: 'setOn', component: 'a.ime', id: 'b.out', on: false });
   assert.equal(r.done.length, 4);
@@ -126,7 +126,7 @@ test('通用请求：开关的只能是提供了发请求的组件清单 require
   assert.deepEqual(r.done.slice(4), ['setOn a.osc false']);
 });
 
-test('通用请求：打开一个组件只交给组件管理开关那一个，它必需的服务关着的不在请求里带上', () => {
+test('通用请求：打开一个组件只交给组件管理开关那一个，处于停用状态的必需服务不包含在请求中', () => {
   const r = rig();
   r.state.components = [
     ...r.state.components.filter(c => c.id !== 'a.osc'),
@@ -137,9 +137,9 @@ test('通用请求：打开一个组件只交给组件管理开关那一个，�
   assert.deepEqual(r.done, ['setOn a.chat true']);
 });
 
-test('通用请求：开关组件的请求里写的组件要在发请求的那个进程里、是装着的组件；进程消息里格式不对的字段不照做', () => {
+test('通用请求：开关组件的请求里写的组件要在发请求的那个进程里、是装着的组件；进程消息中格式错误的字段不予执行', () => {
   const r = rig();
-  // 别的进程里的组件、没装的组件、没什么服务可用的组件冒不了名
+  // 别的进程里的组件、没装的组件、无可用服务的组件无法冒用身份
   r.state.runs = ['a.mic'];
   r.ask({ t: 'setOn', component: 'a.ime', id: 'a.out', on: false });
   r.state.runs = ['x.none', 'a.osc'];
@@ -159,7 +159,7 @@ test('通用请求：开关组件的请求里写的组件要在发请求的那�
   assert.deepEqual(r.replies, []);
 });
 
-test('通用请求：剪贴板读到文字回给发请求的进程，读不了回空串；写进系统剪贴板，写不了不抛出', async () => {
+test('通用请求：剪贴板读到文字回给发请求的进程，读取失败时返回空串；写入系统剪贴板失败时不抛出异常', async () => {
   const r = rig();
   const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
   r.ask({ t: 'clipRead', req: 1 });
