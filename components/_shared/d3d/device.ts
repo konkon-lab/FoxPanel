@@ -37,7 +37,6 @@ const GETDATA_DONOTFLUSH = 0x1;      // D3D11_ASYNC_GETDATA_FLAG：查询时不�
 const USAGE_STAGING = 3;             // D3D11_USAGE：能读回内存的纹理
 const CPU_ACCESS_READ = 0x20000;     // D3D11_CPU_ACCESS_FLAG
 const MAP_READ = 1;                  // D3D11_MAP
-const BGRA_BYTES = 4;                // BGRA 一个像素的字节数
 const MAP_DO_NOT_WAIT = 0x100000;    // D3D11_MAP_FLAG：GPU 还没做完时 Map 不等，返回 WAS_STILL_DRAWING
 const WAS_STILL_DRAWING = 0x887a000a; // DXGI_ERROR_WAS_STILL_DRAWING：GPU 还没做完
 const PIXEL_BYTES = 4;               // 能读回的格式一个像素的字节数
@@ -219,22 +218,55 @@ export class D3D {
     const [format, order] = target;
     const width = right - left;
     const height = bottom - top;
-    const staging: unknown[] = [null];
-    check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
-      Width: width, Height: height, MipLevels: 1, ArraySize: 1, Format: format,
-      SampleCount: 1, SampleQuality: 0, Usage: USAGE_STAGING, BindFlags: 0, CPUAccessFlags: CPU_ACCESS_READ, MiscFlags: 0,
-    }, null, staging), 'CreateTexture2D');
-    this.ctx.call('CopySubresourceRegion', COPY_REGION, staging[0], 0, 0, 0, 0, texture, 0, { left, top, front: 0, right, bottom, back: 1 });
+    const staging = this.createStaging(width, height, format);
+    this.ctx.call('CopySubresourceRegion', COPY_REGION, staging, 0, 0, 0, 0, texture, 0, { left, top, front: 0, right, bottom, back: 1 });
     this.ctx.call('End', END, query);
     this.ctx.call('Flush', FLUSH);
-    return { staging: staging[0], width, height, order };
+    return { staging, width, height, order };
   }
 
   // 取 beginRead 读回的像素(RGBA，自上而下逐行)；GPU 尚未完成时为 null，稍后重试；不释放 reading.staging
   finishRead(reading: Reading): Bitmap | null {
     const { staging, width, height, order } = reading;
+    const rgba = this.pixels(staging, width, height, MAP_DO_NOT_WAIT);
+    if (rgba && order === 'bgra') {
+      for (let i = 0; i < rgba.length; i += PIXEL_BYTES) {
+        const blue = rgba[i] ?? 0;
+        rgba[i] = rgba[i + 2] ?? 0;
+        rgba[i + 2] = blue;
+      }
+    }
+    return rgba && { width, height, rgba };
+  }
+
+  // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。仅供模拟模式使用：等待 GPU 执行完先前提交的命令后返回
+  readback(texture: unknown, width: number, height: number): Uint8Array {
+    const staging = this.createStaging(width, height, FORMAT_B8G8R8A8_UNORM);
+    try {
+      this.ctx.call('CopyResource', COPY_RESOURCE, staging, texture);
+      const bgra = this.pixels(staging, width, height, 0);
+      if (!bgra) throw new Error('Map 未返回像素');
+      return bgra;
+    } finally {
+      releaseCom(staging);
+    }
+  }
+
+  // 能读回内存的 width×height 纹理
+  private createStaging(width: number, height: number, format: number): unknown {
+    const out: unknown[] = [null];
+    check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
+      Width: width, Height: height, MipLevels: 1, ArraySize: 1, Format: format,
+      SampleCount: 1, SampleQuality: 0, Usage: USAGE_STAGING, BindFlags: 0, CPUAccessFlags: CPU_ACCESS_READ, MiscFlags: 0,
+    }, null, out), 'CreateTexture2D');
+    return out[0];
+  }
+
+  // 读回用纹理里的像素：每行 width×4 字节，自上而下，逐行复制到 JS 内存(本进程无法创建直接映射显存的缓冲区)。
+  // flags 为 MAP_DO_NOT_WAIT 时不等待，GPU 尚未完成时为 null
+  private pixels(staging: unknown, width: number, height: number, flags: number): Uint8Array | null {
     const mapped: { pData?: unknown; RowPitch?: number } = {};
-    const hr = this.ctx.call('Map', MAP, staging, 0, MAP_READ, MAP_DO_NOT_WAIT, mapped);
+    const hr = this.ctx.call('Map', MAP, staging, 0, MAP_READ, flags, mapped);
     if (Number(hr) >>> 0 === WAS_STILL_DRAWING) return null;
     check(hr, 'Map');
     try {
@@ -242,46 +274,11 @@ export class D3D {
       const pitch = mapped.RowPitch ?? 0;
       if (!mapped.pData || pitch < row) throw new Error(`Map 返回的行距 ${pitch} 无效`);
       const line = koffi.array('uint8', row, 'Typed');
-      const rgba = new Uint8Array(row * height);
-      for (let y = 0; y < height; y++) rgba.set(koffi.decode(mapped.pData, y * pitch, line) as Uint8Array, y * row);
-      if (order === 'bgra') {
-        for (let i = 0; i < rgba.length; i += PIXEL_BYTES) {
-          const blue = rgba[i] ?? 0;
-          rgba[i] = rgba[i + 2] ?? 0;
-          rgba[i + 2] = blue;
-        }
-      }
-      return { width, height, rgba };
+      const out = new Uint8Array(row * height);
+      for (let y = 0; y < height; y++) out.set(koffi.decode(mapped.pData, y * pitch, line) as Uint8Array, y * row);
+      return out;
     } finally {
       this.ctx.call('Unmap', UNMAP, staging, 0);
-    }
-  }
-
-  // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。仅供模拟模式使用：等待 GPU 执行完先前提交的命令后返回
-  readback(texture: unknown, width: number, height: number): Buffer {
-    const staging: unknown[] = [null];
-    check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
-      Width: width, Height: height, MipLevels: 1, ArraySize: 1, Format: FORMAT_B8G8R8A8_UNORM,
-      SampleCount: 1, SampleQuality: 0, Usage: USAGE_STAGING, BindFlags: 0, CPUAccessFlags: CPU_ACCESS_READ, MiscFlags: 0,
-    }, null, staging), 'CreateTexture2D');
-    try {
-      this.ctx.call('CopyResource', COPY_RESOURCE, staging[0], texture);
-      const mapped: { pData?: unknown; RowPitch?: number } = {};
-      check(this.ctx.call('Map', MAP, staging[0], 0, MAP_READ, 0, mapped), 'Map');
-      try {
-        const row = width * BGRA_BYTES;
-        const pitch = mapped.RowPitch ?? 0;
-        if (!mapped.pData || pitch < row) throw new Error(`Map 返回的行距 ${pitch} 无效`);
-        // 逐行复制到 JS 内存(本进程无法创建直接映射显存的缓冲区)
-        const line = koffi.array('uint8', row, 'Typed');
-        const out = Buffer.alloc(row * height);
-        for (let y = 0; y < height; y++) out.set(koffi.decode(mapped.pData, y * pitch, line) as Uint8Array, y * row);
-        return out;
-      } finally {
-        this.ctx.call('Unmap', UNMAP, staging[0], 0);
-      }
-    } finally {
-      releaseCom(staging[0]);
     }
   }
 }

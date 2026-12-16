@@ -162,7 +162,7 @@ export function aimPose(panel: Mat34, meters: number, aspect: number, x: number,
 }
 
 // BGRA(预乘透明度，每行 width×4 字节，从上到下)编成 PNG(RGBA，不预乘)
-export function encodePng(width: number, height: number, bgra: Buffer): Buffer {
+export function encodePng(width: number, height: number, bgra: Uint8Array): Buffer {
   const stride = width * 4 + 1;   // 每行前面一个滤波方式的字节(0 = 不滤波)
   const raw = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
@@ -220,7 +220,7 @@ export interface SimResult {
 
 export interface SimDeps {
   gpu(luid: bigint): Gpu;                                                          // 建显卡设备
-  readback(gpu: Gpu, texture: unknown, width: number, height: number): Buffer;     // 把纹理读回内存(BGRA，每行 width×4 字节)
+  readback(gpu: Gpu, texture: unknown, width: number, height: number): Uint8Array; // 把纹理读回内存(BGRA，每行 width×4 字节)
   save(file: string, data: Buffer | string): void;                                 // 写一个结果文件(文件夹不在时建)
   log(text: string, level?: LogLevel): void;
 }
