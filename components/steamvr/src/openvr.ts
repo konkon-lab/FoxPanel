@@ -12,12 +12,12 @@ import { closeOpenVr, openTables, runtimeRunning } from '../../_shared/openvr/en
 import { applyDir, applyPoint, distance, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import type { Tables } from '../../_shared/openvr/protos.ts';
 import {
-  EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, SIZE, TrackedDevicePose, type RawPose,
+  EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, SIZE, TrackedDevicePose, type RawPose,
 } from '../../_shared/openvr/structs.ts';
 import { levelBetween } from './geometry.ts';
 import type { Axis, ConnectOptions, Tip, Vr } from './api.ts';
 
-const MODEL_NAME_BYTES = 1024;        // 读设备模型名的缓冲大小(字节)
+const MODEL_NAME_BYTES = 1024;        // 读设备型号和模型名的缓冲大小(字节)
 const PULSE_HZ = 160;                 // 手柄振动的频率(Hz)
 
 // OpenVR 用到的五个接口的函数表
@@ -96,6 +96,14 @@ export class OpenVR extends OpenVrBase implements Vr {
   }
 
   // ---------- 系统 ----------
+
+  // 头显的型号，无法读取时为空串
+  headset(): string {
+    const buf = Buffer.alloc(MODEL_NAME_BYTES);
+    const err = [0];
+    const n = this.sys.stringProp(HMD_DEVICE, PROP_MODEL_NUMBER, buf, buf.length, err);
+    return err[0] === 0 && n > 1 && n <= buf.length ? buf.toString('utf8', 0, n - 1) : '';
+  }
 
   // 当前所有设备在面板空间里的姿态，按设备序号取。随游玩空间移动时：尚未确定基准且头显姿态有效时确定基准；
   // 已确定时按原始空间读取并乘以基准(姿态无效的设备所保留的旧矩阵同样处理)，头显追踪空间编号变化时重新确定

@@ -116,6 +116,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       connected: () => live.connected,
       controller: () => live.controller,
       bindings: () => live.openBindings(),
+      headset: () => live.headset,
       report,
     }, layout);
     const everyFrame = readEveryFrame(ctx.config);

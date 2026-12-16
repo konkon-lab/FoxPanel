@@ -99,6 +99,7 @@ export class Session {
   private readonly deps: SessionDeps;
   private readonly backend: VrBackend;
   private vr: Vr | null = null;
+  headset = '';                      // 已连接头显的型号，空 = 未连接或未知
   private gpu: Gpu | null = null;
   private actions: Actions | null = null;
   private padActions: PadActions | null = null;   // 本次连接中首次有手柄输入面板时获取，此前为 null
@@ -174,6 +175,7 @@ export class Session {
   private connect(): void {
     const vr = this.backend.connect({ follow: this.deps.follow, log: this.deps.log });
     this.vr = vr;
+    this.headset = vr.headset?.() ?? '';
     this.gpu = this.backend.gpu(vr.outputLuid());
     try { vr.register(this.deps.appManifest, APP_KEY); } catch (e) { this.deps.log(`cannot register steamvr app: ${errorText(e)}`, 'warn'); }
     const err = vr.setManifest(this.deps.actionManifest);
@@ -231,6 +233,7 @@ export class Session {
     clearInterval(this.loop);
     const vr = this.vr;
     this.vr = null;
+    this.headset = '';
     if (!vr) return false;
     for (const command of letGo(this.state)) {
       if (command.kind === 'input') this.deps.stage.execute(command);

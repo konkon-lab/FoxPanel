@@ -33,6 +33,8 @@ export interface Vr {
 
   // 头显所在显卡的 LUID，0 = 未知
   outputLuid(): bigint;
+  // 头显的型号，空 = 未知
+  headset?(): string;
   // 头显刷新率(Hz)
   refreshRate(): number;
   // 一只手(ROLE_LEFT / ROLE_RIGHT)的设备序号；没有设备时是 1–63 以外的数

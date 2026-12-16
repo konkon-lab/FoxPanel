@@ -33,6 +33,7 @@ export interface Board {
 }
 
 export interface ControlDeps {
+  headset?(): string;                                // 已连接头显的型号，空 = 未知
   serve(calls: Served<PanelsCalls>): Serving<PanelsState>;   // 登记成远程服务 panels 的提供方
   storage: Pick<StorageService, 'set'>;
   log(text: string, level?: LogLevel): void;
@@ -137,7 +138,9 @@ export class Control implements Board {
     this.controller = controller;
     const connected = this.deps.connected();
     const { hidden } = this;
-    this.serving.publish(viewOf(this.layout, this.list, this.settings, { display: this.deps.display, connected, hidden, controller }));
+    const state = viewOf(this.layout, this.list, this.settings, { display: this.deps.display, connected, hidden, controller });
+    const headset = connected && this.deps.headset?.();
+    this.serving.publish(headset ? { ...state, headset } : state);
     this.deps.report(connected, connected ? shownSet(this.layout, this.settings).filter(id => !hidden.includes(id)).length : 0);
     if (this.layout.locked === this.stored.locked && this.layout.panels === this.stored.panels) return;
     clearTimeout(this.timer);

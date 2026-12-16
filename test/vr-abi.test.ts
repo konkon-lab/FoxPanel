@@ -11,7 +11,7 @@ import { OpenVrBase } from '../components/_shared/openvr/base.ts';
 import { EyeSource, MirrorError } from '../components/_shared/openvr/eye.ts';
 import {
   APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, EVENT_QUIT, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK,
-  PROP_DISPLAY_FREQUENCY, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX,
+  PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT, TEXTURE_DIRECTX,
 } from '../components/_shared/openvr/structs.ts';
 import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../components/_shared/openvr/protos.ts';
 import { invert, mul, type Mat34 } from '../components/_shared/openvr/mat.ts';
@@ -306,6 +306,7 @@ test('常量：设备数上限、头显的设备序号、左右手、退出事�
   assert.equal(enumValues.get('ETrackingUniverseOrigin_TrackingUniverseStanding'), ORIGIN_STANDING);
   assert.equal(enumValues.get('ETrackingUniverseOrigin_TrackingUniverseRawAndUncalibrated'), ORIGIN_RAW);
   assert.equal(enumValues.get('ETrackedDeviceProperty_Prop_CurrentUniverseId_Uint64'), PROP_UNIVERSE_ID);
+  assert.equal(enumValues.get('ETrackedDeviceProperty_Prop_ModelNumber_String'), PROP_MODEL_NUMBER);
   assert.equal(enumValues.get('ETrackedDeviceProperty_Prop_RenderModelName_String'), PROP_RENDER_MODEL);
   assert.equal(enumValues.get('ETrackedDeviceProperty_Prop_DisplayFrequency_Float'), PROP_DISPLAY_FREQUENCY);
   assert.equal(enumValues.get('ETextureType_TextureType_DirectX'), TEXTURE_DIRECTX);

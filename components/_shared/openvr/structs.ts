@@ -45,6 +45,7 @@ export const HMD_DEVICE = 0;                 // k_unTrackedDeviceIndex_Hmd：头
 export const ROLE_LEFT = 1;                  // ETrackedControllerRole：左手
 export const ROLE_RIGHT = 2;                 // ETrackedControllerRole：右手
 export const EVENT_QUIT = 700;               // EVREventType：SteamVR 正在退出
+export const PROP_MODEL_NUMBER = 1001;       // ETrackedDeviceProperty：设备型号(字符串)
 export const PROP_RENDER_MODEL = 1003;       // ETrackedDeviceProperty：设备模型名(字符串)
 export const PROP_DISPLAY_FREQUENCY = 2002;  // ETrackedDeviceProperty：头显刷新率(Hz)
 export const PROP_UNIVERSE_ID = 2004;        // ETrackedDeviceProperty：头显当前的追踪空间编号(uint64)，0 = 没有
