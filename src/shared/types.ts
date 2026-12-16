@@ -315,6 +315,7 @@ export interface PanelPlan {
   sound: boolean;                    // 页面出声(按键音)
   focusable: boolean;                // 桌面窗口可以取得键盘焦点；为假的窗口点它不改变桌面的前台，始终在别的窗口上面、不能最小化
   preview: boolean;                  // 页面显示在普通窗口里
+  pad: boolean;                      // 是手柄输入面板(清单声明了 panel.pieces)
 }
 
 // 媒体页面要加载的东西：清单写了 media 入口的组件的那份代码

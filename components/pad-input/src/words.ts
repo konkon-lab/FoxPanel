@@ -17,8 +17,8 @@ export const WORDS = {
   more: { 'zh-Hans': '更多', 'zh-Hant': '更多', ja: '次へ', en: 'More', ko: '더 보기' },
   back: { 'zh-Hans': '返回', 'zh-Hant': '返回', ja: '戻る', en: 'Back', ko: '이전' },
   noT9: {
-    'zh-Hans': '需要启用「九宫格拼音」语言', 'zh-Hant': '需要啟用「九宮格拼音」語言', ja: '「9キーピンイン」言語を有効にしてください',
-    en: 'Turn on the nine-key pinyin language', ko: '「9키 병음」 언어를 켜 주세요',
+    'zh-Hans': '需要启用「九宫格拼音」和「九宫格键盘」', 'zh-Hant': '需要啟用「九宮格拼音」和「九宮格鍵盤」', ja: '9キーの言語とキーボードを有効にしてください',
+    en: 'Turn on nine-key pinyin and its keyboard', ko: '9키 병음 언어와 9키 키보드를 켜 주세요',
   },
   notReady: { 'zh-Hans': '输入法正在准备', 'zh-Hant': '輸入法正在準備', ja: '入力エンジンを準備しています', en: 'The input engine is getting ready', ko: '입력기를 준비하고 있습니다' },
 } satisfies Record<string, Text>;

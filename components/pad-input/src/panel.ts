@@ -1,9 +1,10 @@
 // 手柄输入面板的根组件：显示方仅在手柄输入期间显示此页(切分为按键牌、轮盘、输入栏)，手柄的按键和右摇杆经 ctx.panel.onPad 传入。
-// 显示时切换到九宫格拼音，隐藏时切回原来的语言；规则在 flow.ts，画面在 view.ts。
+// 语言的切换由主进程部分执行，此处仅通知显示状态；规则在 flow.ts，画面在 view.ts。
 
 import { shallowRef, watch, watchEffect } from 'vue';
 import type { CandidateItem, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
+import { ASK, SHOWN } from './channels.ts';
 import { composing, FLOW, needed, padInput, sceneOf, t9Of, type Flow, type KbView } from './flow.ts';
 import { hostOf } from './state.ts';
 import { mountView } from './view.ts';
@@ -53,10 +54,14 @@ export default {
         if (after === null) return;
         fetching = true;
         const base = s.candidates;
-        kb.candidateSlice(after, SLICE).then(slice => {
+        // 续取失败、续取位置未前进时不再续取这一批候选
+        void kb.candidateSlice(after, SLICE).catch((e: unknown) => {
+          ctx.log(`candidates: ${errorText(e)}`, 'warn');
+          return { items: [], next: null };
+        }).then(slice => {
           if (kb.state.candidates !== base) return;
-          extra.value = { base, items: [...kept?.items ?? [], ...slice.items], next: slice.next };
-        }).catch((e: unknown) => ctx.log(`candidates: ${errorText(e)}`, 'warn')).finally(() => {
+          extra.value = { base, items: [...kept?.items ?? [], ...slice.items], next: slice.next === after ? null : slice.next };
+        }).finally(() => {
           fetching = false;
           fill();
         });
@@ -73,26 +78,19 @@ export default {
         for (const a of step.acts) kb.act(a);
       });
 
-      // 显示时重置状态并切换到九宫格拼音；隐藏时若仍为九宫格拼音则切回原来的语言
-      let previous: string | null = null;
-      const stopShow = watch(() => ctx.panel.visible, on => {
+      // 显示、隐藏时重置状态，并通知主进程部分切换语言；页面加载时同样通知一次(重载可能发生在手柄输入期间)
+      const tell = (): void => ctx.bus.send(SHOWN, ctx.panel.visible);
+      const stopShow = watch(() => ctx.panel.visible, () => {
         flow.value = FLOW;
-        const t9 = t9Of(kb.state.packs);
-        if (on) {
-          if (t9 && kb.state.lang !== t9.id) {
-            previous = kb.state.lang;
-            kb.act({ kind: 'lang', lang: t9.id });
-          }
-          return;
-        }
-        if (previous !== null && t9 && kb.state.lang === t9.id) kb.act({ kind: 'lang', lang: previous });
-        previous = null;
-      });
+        tell();
+      }, { immediate: true });
+      const stopAsk = ctx.bus.on(ASK, tell);
 
       return () => {
         stopDraw();
         stopPad();
         stopShow();
+        stopAsk();
       };
     }));
   },

@@ -291,6 +291,7 @@ export interface PanelPageService {
   // 设备不在、没抬手时也是 true(这一刻在不在显示看远程服务 panels 的 PanelView.visible)
   readonly visible: boolean;
   readonly preview: boolean;                     // 显示在普通窗口里
+  readonly pad: boolean;                         // 是手柄输入面板(清单声明了 panel.pieces)：页面切成几块显示，不宜整页遮盖
   parts(slot: string): readonly PanelPart[];     // 这个插槽里的部件，按组件顺序；根组件用它画页签、判断缺件
   // 指定该插槽当前使用的部件(组件 id；null = 不指定)。本页的组件均可指定，以最后一次指定为准；显示哪个由根组件决定
   // (输入法组件的页面部分按当前语言指定键区 layout 使用的布局)

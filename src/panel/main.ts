@@ -138,6 +138,7 @@ async function start(plan: PanelPlan): Promise<void> {
     setDark: on => fox.setDark(on === true),
     get visible() { return visible.value; },
     preview: plan.preview,
+    pad: plan.pad,
     parts: slot => parts[slot] ?? [],
     select: (slot, id) => { selected[slot] = typeof id === 'string' ? id : null; },
     selected: slot => selected[slot] ?? null,

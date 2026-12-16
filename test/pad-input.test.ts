@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ImePack, KeyboardAction, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
+import type { ImePack, KeyboardAction, MainContext, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
+import { SHOWN } from '../components/pad-input/src/channels.ts';
+import { langStep, type LangState } from '../components/pad-input/src/lang.ts';
+import padMain from '../components/pad-input/src/main.ts';
 import { FLOW, keyRows, padInput, platesOf, sceneOf, t9Of, wheelOf, type Flow, type KbView } from '../components/pad-input/src/flow.ts';
 import { hostOf, NO_HOST, readHost } from '../components/pad-input/src/state.ts';
 import type { WheelSlot } from '../components/pad-input/src/view.ts';
@@ -126,10 +129,81 @@ test('画面：未启用九宫格拼音或输入法未就绪时输入栏显示�
   assert.equal(sceneOf(FLOW, IDLE, false, true).hints, false);
 });
 
+const pack = (id: string, schema: string): ImePack => ({
+  id, name: id, layout: '', short: id, lang: 'zh-Hans', modes: [], engine: 'rime', schema, enter: 'rime', latin: false,
+} as unknown as ImePack);
+
+test('语言：进入时切换到九宫格拼音，退出时切回；已是九宫格拼音、九宫格拼音未启用时不切换', () => {
+  const packs = [pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')];
+  const idle: LangState = { shown: false, entered: false, kept: null };
+  const entered = langStep({ ...idle, shown: true }, { lang: 'a.zh', packs });
+  assert.deepEqual(entered, { state: { shown: true, entered: true, kept: 'a.zh' }, lang: 'a.t9' });
+  // 语言切换后的状态通知不再引起切换
+  assert.deepEqual(langStep(entered.state, { lang: 'a.t9', packs }), { state: entered.state, lang: null });
+  assert.deepEqual(langStep({ ...entered.state, shown: false }, { lang: 'a.t9', packs }), { state: idle, lang: 'a.zh' });
+  // 期间已换成别的语言、原来的语言已停用：不切回
+  assert.deepEqual(langStep({ ...entered.state, shown: false }, { lang: 'a.en', packs }), { state: idle, lang: null });
+  assert.deepEqual(langStep({ ...entered.state, shown: false }, { lang: 'a.t9', packs: packs.slice(1) }), { state: idle, lang: null });
+  assert.equal(langStep({ ...idle, shown: true }, { lang: 'a.t9', packs }).lang, null);
+  assert.deepEqual(langStep({ ...idle, shown: true }, { lang: 'a.zh', packs: packs.slice(0, 1) }), { state: { ...idle, shown: true }, lang: null });
+});
+
+test('语言：键盘状态未就绪时保留待切回的语言；重新加载后仍处于手柄输入时不覆盖它', () => {
+  const packs = [pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')];
+  const saved: LangState = { shown: false, entered: false, kept: 'a.zh' };
+  for (const kb of [null, { lang: '', packs: [] }]) assert.deepEqual(langStep(saved, kb), { state: saved, lang: null });
+  const again = langStep({ ...saved, shown: true }, { lang: 'a.t9', packs });
+  assert.deepEqual(again, { state: { shown: true, entered: true, kept: 'a.zh' }, lang: null });
+  assert.equal(langStep({ ...again.state, shown: false }, { lang: 'a.t9', packs }).lang, 'a.zh');
+});
+
+test('主进程部分：按面板的显示状态切换语言，待切回的语言保存在组件数据中；重新加载后仍可切回', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const packs = [pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')];
+  const data = new Map<string, unknown>();
+  const acts: unknown[] = [];
+  const state = { lang: 'a.zh', packs };
+  const load = async (): Promise<(on: boolean) => void> => {
+    const listeners = new Map<string, (v: unknown) => void>();
+    const watchers: (() => void)[] = [];
+    const keyboard = {
+      state, watch: (fn: () => void) => { watchers.push(fn); },
+      tell: (_: string, a: { lang: string }) => {
+        acts.push(a);
+        state.lang = a.lang;
+        for (const fn of watchers) fn();
+      },
+    };
+    padMain.apply({
+      relay: { use: (name: string) => (name === 'keyboard' ? keyboard : { state: null, watch() { /* 没有显示方 */ }, tell() { /* 没有显示方 */ } }) },
+      bus: { on: (channel: string, fn: (v: unknown) => void) => { listeners.set(channel, fn); }, send() { /* 页面不在测试范围内 */ } },
+      storage: { get: async (k: string) => data.get(k) ?? null, set: async (k: string, v: unknown) => { data.set(k, v); }, delete: async (k: string) => { data.delete(k); } },
+      log: (text: string) => assert.fail(text),
+      effect: (fn: () => unknown) => { fn(); },
+    } as unknown as MainContext);
+    await new Promise(resolve => { setImmediate(resolve); });
+    return on => listeners.get(SHOWN)?.(on);
+  };
+  const first = await load();
+  first(true);
+  assert.deepEqual([acts, [...data.values()]], [[{ kind: 'lang', lang: 'a.t9' }], ['a.zh']]);
+  // 手柄输入期间主进程部分重新加载：页面答复之前不切换，答复后仍为手柄输入，退出时切回
+  const again = await load();
+  assert.equal(state.lang, 'a.t9');
+  again(true);
+  assert.deepEqual([state.lang, acts.length], ['a.t9', 1]);
+  again(false);
+  assert.deepEqual([state.lang, data.size], ['a.zh', 0]);
+  // 手柄输入期间程序退出，再次启动且没有页面答复
+  again(true);
+  await load();
+  t.mock.timers.tick(2999);
+  assert.equal(state.lang, 'a.t9');
+  t.mock.timers.tick(1);
+  assert.deepEqual([state.lang, data.size], ['a.zh', 0]);
+});
+
 test('九宫格拼音：按 rime 方案 t9_pinyin 查找，未启用时为 null', () => {
-  const pack = (id: string, schema: string): ImePack => ({
-    id, name: id, layout: '', short: id, lang: 'zh-Hans', modes: [], engine: 'rime', schema, enter: 'rime', latin: false,
-  } as unknown as ImePack);
   assert.equal(t9Of([pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')])?.id, 'a.t9');
   assert.equal(t9Of([pack('a.zh', 'rime_ice')]), null);
 });

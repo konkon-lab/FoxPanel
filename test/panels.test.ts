@@ -97,7 +97,7 @@ const infoOf = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
 const planOf = (id: string, over: Partial<PanelPlan> = {}): PanelPlan => ({
   kind: 'panel', id, size: { width: 480, height: 200 },
   root: { id, name: id, config: {}, url: `fox://component/${id}/panel.js?t=1` },
-  parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, preview: false, ...over,
+  parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, preview: false, pad: false, ...over,
 });
 
 const specOf = (id: string, info: Partial<PanelInfo> = {}, plan: Partial<PanelPlan> = {}): PanelSpec => ({ info: infoOf(id, info), plan: planOf(id, plan) });

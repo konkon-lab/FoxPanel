@@ -64,7 +64,7 @@ export default {
     const hidden = (): void => kb.act({ kind: 'hidden' });
     ctx.effect(() => watch(() => ctx.panel.visible, visible => { if (!visible) hidden(); }));
     ctx.effect(() => hidden);
-    // 部署完成前显示一层提示，遮挡下方按键的点击
-    ctx.effect(() => deployingVeil(ctx, () => !state.ready));
+    // 部署完成前显示一层提示，遮挡下方按键的点击；手柄输入面板切成几块显示，由其自身提示
+    if (!ctx.panel.pad) ctx.effect(() => deployingVeil(ctx, () => !state.ready));
   },
 };
