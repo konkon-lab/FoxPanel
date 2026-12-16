@@ -57,6 +57,7 @@ export interface FakeOverlay {
   sort: number;         // 排序
   pose: Mat34;          // 最近一次放置时传入的矩阵：面板空间中的姿态，附着于设备时为相对该设备的变换
   device: number | null;   // 跟着哪个设备(设备序号)；null = 位置是面板空间里的
+  premultiplied: boolean;   // 贴的纹理按预乘透明度画
   image: { width: number; height: number; rgba: Uint8Array } | null;   // 贴的图像，没贴过是 null
   texture: unknown;     // 贴的纹理，没贴过是 null
   bounds: [number, number, number, number] | null;   // 所显示的纹理范围(左、上、右、下的比例)；未设置时为 null
@@ -215,7 +216,7 @@ export class FakeVr extends Recorder<Vr> implements Vr {
       return o.handle;
     }
     const o: FakeOverlay = {
-      handle: this.next++, key, name, visible: false, meters: DEFAULT_METERS, sort: 0, pose: IDENTITY, device: null, image: null, texture: null, bounds: null, destroyed: false,
+      handle: this.next++, key, name, visible: false, meters: DEFAULT_METERS, sort: 0, pose: IDENTITY, device: null, premultiplied: false, image: null, texture: null, bounds: null, destroyed: false,
     };
     this.live.set(o.handle, o);
     this.overlays.push(o);
@@ -261,6 +262,12 @@ export class FakeVr extends Recorder<Vr> implements Vr {
     this.note('setTexture', h, texture);
     const o = this.live.get(h);
     if (o) o.texture = texture;
+  }
+
+  setPremultiplied(h: Handle): void {
+    this.note('setPremultiplied', h);
+    const o = this.live.get(h);
+    if (o) o.premultiplied = true;
   }
 
   setBounds(h: Handle, left: number, top: number, right: number, bottom: number): void {

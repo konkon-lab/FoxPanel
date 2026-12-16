@@ -61,6 +61,8 @@ export interface Vr {
   setPixels(h: Handle, rgba: Uint8Array, width: number, height: number): number;
   // 贴一张 Gpu 的纹理
   setTexture(h: Handle, texture: unknown): void;
+  // 纹理按预乘透明度绘制(页面提交的帧即为此格式)
+  setPremultiplied(h: Handle): void;
   // 仅显示纹理中的一块：左、上、右、下边界在纹理宽高中的比例(0–1，顶部为 0)
   setBounds(h: Handle, left: number, top: number, right: number, bottom: number): void;
   // 悬浮窗口在面板空间里的位置

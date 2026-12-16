@@ -157,7 +157,7 @@ function surfaceRig(t: TestContext, shown = true, everyFrame = true) {
 
 test('悬浮窗口：建的时候建悬浮窗口、进度查询，设好宽度，是隐藏的、还没放过位置', t => {
   const { calls, overlay, surface, gpu } = surfaceRig(t, false);
-  assert.deepEqual(calls.map(c => `${c.name} ${c.args.join(' ')}`), ['overlay test:panel Test', 'createQuery ', `setWidth ${overlay.handle} 0.8`]);
+  assert.deepEqual(calls.map(c => `${c.name} ${c.args.join(' ')}`), ['overlay test:panel Test', 'createQuery ', `setWidth ${overlay.handle} 0.8`, `setPremultiplied ${overlay.handle}`]);
   assert.equal(surface.handle, overlay.handle);
   assert.deepEqual([surface.visible, overlay.visible, surface.pose, surface.meters], [false, false, null, 0.8]);
   assert.deepEqual(gpu.live().map(o => o.kind), ['query']);
@@ -435,6 +435,28 @@ test('显示、位置、宽度记在这里：变了才告诉 SteamVR；显示或
   vr.stuck.add('test:panel');
   surface.setShown(false);
   assert.equal(surface.visible, true);
+});
+
+test('同一纹理的几个悬浮窗口：全部显示后才视为已显示；部分未能显示时，隐藏操作仍隐藏已显示的窗口；部分未能隐藏时再次显示恢复全部', () => {
+  const vr = new FakeVr();
+  const extra = vr.overlay('test:extra', 'Extra');
+  const surface = new Surface(vr, new FakeGpu(), { key: 'test:panel', name: 'Test', meters: 1, fullWidth: 100, everyFrame: false, mirrors: [extra] }, null, () => {});
+  const lit = (): (boolean | undefined)[] => ['test:panel', 'test:extra'].map(key => vr.find(key)?.visible);
+  assert.deepEqual(['test:panel', 'test:extra'].map(key => vr.find(key)?.premultiplied), [true, true]);
+  vr.stuck.add('test:extra');
+  surface.setShown(true);
+  surface.setShown(true);
+  assert.deepEqual([surface.visible, lit(), vr.args('show').length], [false, [true, false], 3]);
+  surface.setShown(false);
+  assert.deepEqual([surface.visible, lit()], [false, [false, false]]);
+  vr.stuck.clear();
+  surface.setShown(true);
+  assert.deepEqual([surface.visible, lit()], [true, [true, true]]);
+  vr.stuck.add('test:extra');
+  surface.setShown(false);
+  assert.deepEqual([surface.visible, lit()], [true, [false, true]]);
+  surface.setShown(true);
+  assert.deepEqual([surface.visible, lit()], [true, [true, true]]);
 });
 
 test('不显示时：页面提交的帧立即归还，不提交纹理；隐藏时归还持有的全部帧，进行中的复制照常结束', t => {

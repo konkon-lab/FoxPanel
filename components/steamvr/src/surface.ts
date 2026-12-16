@@ -56,6 +56,7 @@ export class Surface {
   private current: { frame: PanelFrame; copies: number; at: number } | null = null;
   private copying: unknown = null;  // GPU 复制中的源纹理
   private shown = false;            // 悬浮窗口显示着
+  private readonly lit = new Set<Handle>();   // SteamVR 已显示的悬浮窗口(自身和 mirrors 中的)
   private waiting = false;          // 待命：不显示时也接收帧、复制并提交纹理
   private width: number;            // 宽度(米)：页面是清单里的宽度时的
   private fullWidth: number;        // 清单里的页面宽度对应的纹理宽度(像素)
@@ -78,6 +79,7 @@ export class Surface {
     try {
       this.query = gpu.createQuery();
       vr.setWidth(this.handle, spec.meters);
+      for (const h of [this.handle, ...this.mirrors]) vr.setPremultiplied(h);
     } catch (e) {
       try { vr.destroy(this.handle); } catch { /* SteamVR 已退出 */ }
       throw e;
@@ -199,11 +201,15 @@ export class Surface {
     return this.shown;
   }
 
-  // 显示或隐藏，含同一纹理的其余悬浮窗口；已处于该状态时忽略，任一失败时状态不变(下次重试)。隐藏时将持有的帧归还给页面，待命时保留
+  // 显示或隐藏，含同一纹理的其余悬浮窗口；仅操作尚未处于该状态的窗口，失败的下次重试。全部显示后才视为已显示，
+  // 全部隐藏后才视为已隐藏。隐藏时将持有的帧归还给页面，待命时保留
   setShown(on: boolean): void {
-    if (this.shown === on) return;
-    const done = [this.handle, ...this.mirrors].map(h => (on ? this.vr.show(h) : this.vr.hide(h)));
-    if (done.includes(false)) return;
+    for (const h of [this.handle, ...this.mirrors]) {
+      if (this.lit.has(h) === on || !(on ? this.vr.show(h) : this.vr.hide(h))) continue;
+      if (on) this.lit.add(h);
+      else this.lit.delete(h);
+    }
+    if (this.shown === on || this.lit.size !== (on ? this.mirrors.length + 1 : 0)) return;
     this.shown = on;
     if (on) this.fresh = true;
     else if (!this.waiting) this.returnFrames();

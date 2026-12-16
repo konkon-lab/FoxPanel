@@ -41,10 +41,10 @@ test('每帧循环：一帧里各个调用的次序', t => {
   rig.press('toggle', 'right', false);
   from = rig.calls.length;
   rig.frame();   // 键盘：建悬浮窗口、设宽度、放到面前、显示
-  assert.deepEqual(rig.names(from), ['events', 'poses', 'roleIndex', 'roleIndex', 'overlay', 'createQuery', 'setWidth', 'place', 'show', 'activate', ...buttons()]);
+  assert.deepEqual(rig.names(from), ['events', 'poses', 'roleIndex', 'roleIndex', 'overlay', 'createQuery', 'setWidth', 'setPremultiplied', 'place', 'show', 'activate', ...buttons()]);
   from = rig.calls.length;
   rig.frame();   // 时钟
-  assert.deepEqual(rig.names(from), ['events', 'poses', 'roleIndex', 'roleIndex', 'overlay', 'createQuery', 'setWidth', 'place', 'show', 'activate', ...buttons()]);
+  assert.deepEqual(rig.names(from), ['events', 'poses', 'roleIndex', 'roleIndex', 'overlay', 'createQuery', 'setWidth', 'setPremultiplied', 'place', 'show', 'activate', ...buttons()]);
   assert.deepEqual(rig.args('overlay').slice(2), [[overlayKey('a.kb'), 'FoxPanel a.kb'], [overlayKey('a.clock'), 'FoxPanel a.clock']]);
 
   rig.page('a.kb').send(1);
@@ -747,7 +747,7 @@ const view = (rig: Rig, id: string) => rig.panels.panels.find(p => p.id === id) 
 test('附着在头显上的面板(交给 SteamVR)：第一次显示按默认的相对位置放(不记进布局)，这一帧的调用次序；头部移动时无需更新 SteamVR，求交按头显当前姿态计算', t => {
   const rig = connected(t, { list: [HUD], layout: layoutOf({ 'a.hud': record({ anchor: 'head' }) }) });
   // 建悬浮窗口、设宽度、交给 SteamVR 跟着 0 号设备、显示
-  assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth', 'placeOn', 'show']);
+  assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth', 'setPremultiplied', 'placeOn', 'show']);
   const o = rig.panel('a.hud');
   assert.deepEqual(rig.args('placeOn').map(a => [a[0], a[1]]), [[o.handle, 0]]);
   near(o.pose, ON_HEAD);
@@ -774,7 +774,7 @@ test('附着在头显上的面板(交给 SteamVR)：第一次显示按默认的�
 
 test('附着的面板自己算位置(attach 选 js)：每帧将设备姿态与相对变换组合后设为绝对位置，设备未移动时不调用；不调相对设备的调用', t => {
   const rig = connected(t, { native: false, list: [HUD], layout: layoutOf({ 'a.hud': record({ anchor: 'head', pose: at(0, -0.2, -0.6) }) }) });
-  assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth', 'place', 'show']);
+  assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth', 'setPremultiplied', 'place', 'show']);
   const o = rig.panel('a.hud');
   rig.frame(3);
   rig.setHead(at(1, 1.6, 0));
@@ -795,7 +795,7 @@ test('附着在手上的面板，手柄不在(没开、姿态无效)：悬浮窗
   const rig = new Rig(t, { list: [WRIST], layout: layoutOf({ 'a.wrist': record({ anchor: 'left', locked: true }) }) });
   rig.hand('left', null);
   rig.session.start();
-  assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth']);
+  assert.deepEqual(framed(rig), ['tip', 'tip', 'overlay', 'createQuery', 'setWidth', 'setPremultiplied']);
   const o = rig.panel('a.wrist');
   const page = rig.page('a.wrist');
   assert.deepEqual([o.visible, rig.views(), rig.status.at(-1), page.paints], [false, ['a.wrist true false'], 'ok 0', [false, true]]);
