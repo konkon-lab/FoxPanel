@@ -16,7 +16,7 @@ export function compareVersions(a: string, b: string): number {
   return Math.sign(cmp(parseVersion(a) ?? ZERO, parseVersion(b) ?? ZERO));
 }
 
-// 版本是否在范围里：支持 *、x.y.z、^、~、>=、>、<=、<，空格表示「且」，|| 表示「或」；看不懂的范围算不满足
+// 版本是否在范围里：支持 *、x.y.z、^、~、>=、>、<=、<，空格表示「且」，|| 表示「或」；无法解析的范围视为不满足
 export function satisfies(version: string, range: string): boolean {
   const v = parseVersion(version);
   if (!v) return false;

@@ -14,10 +14,10 @@ interface SettingBase {
   label: Text;                                  // 名字(meta.description)
   description?: Text;                           // 名字下面的一行说明(meta.hint)
   visible?: Record<string, SettingValue[]>;     // 这些设置等于这些值时才显示
-  expose?: true;                                // 这一项给清单 requires 里写了本组件所提供服务的主进程组件读(meta.expose)
+  expose?: true;                                // 此项供清单 requires 中声明了本组件所提供服务的主进程组件读取(meta.expose)
 }
 
-// 下拉的选项另外取自一个 list 设置的各行：value / label / sub 是那个表格里的列，sub 那一列显示成选项旁的小字
+// 下拉的选项另外取自一个 list 设置的各行：value / label / sub 为该表格中的列，sub 列显示为选项旁的小字
 export interface OptionsFrom {
   setting: string;
   value: string;
@@ -39,7 +39,7 @@ export type SettingDef =
   | SettingBase & { type: 'tags'; item: 'number' | 'string'; default: (number | string)[]; min?: number; max?: number }   // 数字或文字的列表
   | SettingBase & { type: 'audioOutput' | 'audioInput'; default: '' }                                          // 音频设备 deviceId，空 = 系统默认
   | SettingBase & { type: 'directory'; default: string }                                                     // 数据文件夹里的一个文件夹(相对路径，/ 分隔)
-  | SettingBase & { type: 'provider'; service: string; default: '' }   // 选用一个提供 service 这个服务的组件：值是另一个装着的组件的 id，空 = 没选
+  | SettingBase & { type: 'provider'; service: string; default: '' }   // 选用一个提供 service 这个服务的组件：值为另一个已安装组件的 id，空 = 未选择
   | SettingBase & { type: 'secret'; share?: string };   // share：同名的 secret 几个组件共用一份
 
 // 一节设置：title 没有时第一节叫「基础设置」
@@ -70,7 +70,7 @@ const isKey = (v: unknown): v is string => typeof v === 'string' && KEY.test(v);
 const isTextRow = (v: unknown): v is Record<string, string> => isObject(v) && Object.values(v).every(x => typeof x === 'string');
 const metaOf = (node: Node): Node => (isObject(node['meta']) ? node['meta'] : {});
 
-// 记一条错误；这个设置项不合格
+// 记录一条错误；该设置项不合格
 const fail = (errors: string[], message: string): null => {
   errors.push(message);
   return null;
@@ -84,7 +84,7 @@ function readLimits(target: Partial<Record<Limit, number>>, meta: Node, keys: re
     const n = meta[k];
     if (n === undefined) continue;
     if (!isFiniteNumber(n)) {
-      errors.push(`${at}.meta.${k} 要是数字`);
+      errors.push(`${at}.meta.${k} 应为数字`);
       return false;
     }
     target[k] = n;
@@ -96,20 +96,20 @@ function readLimits(target: Partial<Record<Limit, number>>, meta: Node, keys: re
 
 function readBoolean(base: SettingBase, meta: Node, at: string, errors: string[]): SettingDef | null {
   const def = meta['default'];
-  if (typeof def !== 'boolean') return fail(errors, `${at}.meta.default 要是布尔值`);
+  if (typeof def !== 'boolean') return fail(errors, `${at}.meta.default 应为布尔值`);
   return { ...base, type: 'toggle', default: def };
 }
 
 // number：数字框；role: slider 是滑块
 function readNumber(base: SettingBase, meta: Node, at: string, errors: string[]): SettingDef | null {
   const def = meta['default'];
-  if (!isFiniteNumber(def)) return fail(errors, `${at}.meta.default 要是数字`);
+  if (!isFiniteNumber(def)) return fail(errors, `${at}.meta.default 应为数字`);
   const out: SettingDef = { ...base, type: 'number', default: def };
   const role = meta['role'];
   if (role === 'slider') {
-    if (!isFiniteNumber(meta['min']) || !isFiniteNumber(meta['max'])) return fail(errors, `${at} 的 role: slider 要有 min 和 max`);
+    if (!isFiniteNumber(meta['min']) || !isFiniteNumber(meta['max'])) return fail(errors, `${at} 的 role: slider 须包含 min 和 max`);
     out.slider = true;
-  } else if (role !== undefined) return fail(errors, `${at}.meta.role 要是 slider`);
+  } else if (role !== undefined) return fail(errors, `${at}.meta.role 应为 slider`);
   return readLimits(out, meta, ['min', 'max', 'step'], at, errors) ? out : null;
 }
 
@@ -119,18 +119,18 @@ function readString(base: SettingBase, meta: Node, at: string, errors: string[])
   if (role === 'secret') {
     const share = meta['share'];
     if (share === undefined) return { ...base, type: 'secret' };
-    if (typeof share !== 'string' || !SLUG.test(share)) return fail(errors, `${at}.meta.share 只用小写字母、数字和 -`);
+    if (typeof share !== 'string' || !SLUG.test(share)) return fail(errors, `${at}.meta.share 仅可包含小写字母、数字和 -`);
     return { ...base, type: 'secret', share };
   }
   if (role === 'provider') {
     const service = meta['service'];
-    if (typeof service !== 'string' || !SLUG.test(service)) return fail(errors, `${at} 的 role: provider 要有 service(服务名，只用小写字母、数字和 -)`);
+    if (typeof service !== 'string' || !SLUG.test(service)) return fail(errors, `${at} 的 role: provider 须包含 service(服务名，仅可包含小写字母、数字和 -)`);
     return { ...base, type: 'provider', service, default: '' };
   }
   if (role === 'audioOutput' || role === 'audioInput') return { ...base, type: role, default: '' };
-  if (role !== undefined && role !== 'directory') return fail(errors, `${at}.meta.role 要是 secret / audioOutput / audioInput / directory / provider`);
+  if (role !== undefined && role !== 'directory') return fail(errors, `${at}.meta.role 应为 secret / audioOutput / audioInput / directory / provider 之一`);
   const def = meta['default'];
-  if (typeof def !== 'string') return fail(errors, `${at}.meta.default 要是字符串`);
+  if (typeof def !== 'string') return fail(errors, `${at}.meta.default 应为字符串`);
   return { ...base, type: role === 'directory' ? 'directory' : 'text', default: def };
 }
 
@@ -152,18 +152,18 @@ function readOptionsFrom(from: unknown): OptionsFrom | null {
 function readUnion(base: SettingBase, node: Node, meta: Node, at: string, errors: string[]): SettingDef | null {
   const list: unknown[] = Array.isArray(node['list']) ? node['list'] : [];
   const options = list.map(readOption).filter(o => o !== null);
-  if (!options.length || options.length !== list.length) return fail(errors, `${at}.list 每项要是 { type: "const", value: 字符串 }`);
+  if (!options.length || options.length !== list.length) return fail(errors, `${at}.list 每项应为 { type: "const", value: 字符串 }`);
   const def = meta['default'];
   const custom = meta['custom'] === true;
-  if (typeof def !== 'string' || (!custom && !options.some(o => o.value === def))) return fail(errors, `${at}.meta.default 要是 list 里的值`);
+  if (typeof def !== 'string' || (!custom && !options.some(o => o.value === def))) return fail(errors, `${at}.meta.default 应为 list 中的值`);
   const out: SettingDef = { ...base, type: 'select', default: def, options };
   if (custom) out.custom = true;
   const role = meta['role'];
   if (role === 'radio') out.radio = true;
-  else if (role !== undefined) return fail(errors, `${at}.meta.role 要是 radio`);
+  else if (role !== undefined) return fail(errors, `${at}.meta.role 应为 radio`);
   if (meta['optionsFrom'] !== undefined) {
     const from = readOptionsFrom(meta['optionsFrom']);
-    if (!from) return fail(errors, `${at}.meta.optionsFrom 要是 { setting, value, label, sub? }`);
+    if (!from) return fail(errors, `${at}.meta.optionsFrom 应为 { setting, value, label, sub? }`);
     out.optionsFrom = from;
   }
   return out;
@@ -174,7 +174,7 @@ function readArray(base: SettingBase, node: Node, meta: Node, at: string, errors
   const inner = node['inner'];
   if (!isObject(inner)) return fail(errors, `${at}.inner 缺少`);
   const def = meta['default'] ?? [];
-  if (!Array.isArray(def)) return fail(errors, `${at}.meta.default 要是数组`);
+  if (!Array.isArray(def)) return fail(errors, `${at}.meta.default 应为数组`);
   const rows: unknown[] = def;
   const item = inner['type'];
   if (item === 'object') {
@@ -183,17 +183,17 @@ function readArray(base: SettingBase, node: Node, meta: Node, at: string, errors
       const label = KEY.test(key) && isObject(column) && column['type'] === 'string' ? metaOf(column)['description'] : undefined;
       return isText(label) ? [{ key, label }] : [];
     });
-    if (!fields.length || fields.length !== columns.length) return fail(errors, `${at}.inner.dict 每项要是带 description 的 string`);
-    if (!rows.every(isTextRow)) return fail(errors, `${at}.meta.default 要是文字字段的行`);
+    if (!fields.length || fields.length !== columns.length) return fail(errors, `${at}.inner.dict 每项应为包含 description 的 string`);
+    if (!rows.every(isTextRow)) return fail(errors, `${at}.meta.default 应为由文字字段组成的行`);
     return { ...base, type: 'list', default: rows, fields };
   }
   if (item === 'number' || item === 'string') {
     const isItem = (x: unknown): x is number | string => (item === 'number' ? isFiniteNumber(x) : typeof x === 'string');
-    if (!rows.every(isItem)) return fail(errors, `${at}.meta.default 每项要是 ${item}`);
+    if (!rows.every(isItem)) return fail(errors, `${at}.meta.default 每项应为 ${item}`);
     const out: SettingDef = { ...base, type: 'tags', item, default: rows };
     return readLimits(out, metaOf(inner), ['min', 'max'], `${at}.inner`, errors) ? out : null;
   }
-  return fail(errors, `${at}.inner.type 要是 object / number / string`);
+  return fail(errors, `${at}.inner.type 应为 object / number / string 之一`);
 }
 
 // meta.visible：{ 设置键: 值或值的数组 }，单个值也记成数组；格式不对时为 null
@@ -210,7 +210,7 @@ function readVisible(visible: unknown): Record<string, SettingValue[]> | null {
 
 // 一个设置项：各种节点都有的 meta(名字、说明、显示条件、是否交给使用方)在这里读，其余按节点类型分给上面的函数
 function readField(key: string, node: unknown, at: string, errors: string[]): SettingDef | null {
-  if (!KEY.test(key)) return fail(errors, `${at} 的键要是字母开头的标识符`);
+  if (!KEY.test(key)) return fail(errors, `${at} 的键应为以字母开头的标识符`);
   if (!isObject(node)) return fail(errors, `${at} 不是对象`);
   const meta = metaOf(node);
   const label = meta['description'];
@@ -223,7 +223,7 @@ function readField(key: string, node: unknown, at: string, errors: string[]): Se
   }
   if (meta['visible'] !== undefined) {
     const visible = readVisible(meta['visible']);
-    if (!visible) errors.push(`${at}.meta.visible 要是 { 设置键: 值或值的数组 }`);
+    if (!visible) errors.push(`${at}.meta.visible 应为 { 设置键: 值或值的数组 }`);
     else base.visible = visible;
   }
   if (meta['expose'] !== undefined) {
@@ -236,14 +236,14 @@ function readField(key: string, node: unknown, at: string, errors: string[]): Se
     case 'string': return readString(base, meta, at, errors);
     case 'union': return readUnion(base, node, meta, at, errors);
     case 'array': return readArray(base, node, meta, at, errors);
-    default: return fail(errors, `${at}.type 要是 boolean / number / string / union / array`);
+    default: return fail(errors, `${at}.type 应为 boolean / number / string / union / array 之一`);
   }
 }
 
 // 一节：object 节点
 function readSection(node: unknown, at: string, errors: string[], out: ParsedConfig): void {
   if (!isObject(node) || node['type'] !== 'object' || !isObject(node['dict'])) {
-    errors.push(`${at} 要是 { type: "object", dict: { … } }`);
+    errors.push(`${at} 应为 { type: "object", dict: { … } }`);
     return;
   }
   const title = metaOf(node)['description'];
@@ -269,12 +269,12 @@ export function parseConfig(raw: unknown, errors: string[]): ParsedConfig {
   if (raw === undefined) return out;
   if (isObject(raw) && raw['type'] === 'intersect') {
     const list = raw['list'];
-    if (!Array.isArray(list) || !list.length) errors.push('config.list 要是 object 的数组');
+    if (!Array.isArray(list) || !list.length) errors.push('config.list 应为 object 数组');
     else list.forEach((s: unknown, i) => readSection(s, `config.list[${i}]`, errors, out));
   } else readSection(raw, 'config', errors, out);
   for (const d of out.settings) {
     for (const k of Object.keys(d.visible ?? {})) if (!out.settings.some(x => x.key === k)) errors.push(`${d.key} 的 visible 用了不存在的设置 ${k}`);
-    if (d.type === 'select' && d.optionsFrom && !out.settings.some(x => x.key === d.optionsFrom?.setting && x.type === 'list')) errors.push(`${d.key} 的 optionsFrom 要指向一个表格设置`);
+    if (d.type === 'select' && d.optionsFrom && !out.settings.some(x => x.key === d.optionsFrom?.setting && x.type === 'list')) errors.push(`${d.key} 的 optionsFrom 须指向一个表格设置`);
   }
   out.sections = out.sections.filter(s => s.keys.length);
   return out;

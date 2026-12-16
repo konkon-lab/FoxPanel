@@ -26,7 +26,7 @@ export interface Bus {
 }
 
 // 总线：send 送给本环境里的监听，同时交给 forward 转到别的环境；监听抛出的异常交给 onError，不影响别的监听。
-// listen：一个频道在本环境里有了第一个监听时叫 listen(频道, true)，最后一个取消时叫 listen(频道, false)(页面用它向宿主登记要收的频道)
+// listen：一个频道在本环境里出现第一个监听时调用 listen(频道, true)，最后一个监听取消时调用 listen(频道, false)(页面用它向宿主登记要收的频道)
 export function createBus(
   forward: (channel: string, data: unknown) => void,
   onError: (channel: string, e: unknown) => void,
@@ -104,7 +104,7 @@ export interface EveryCore {
 }
 
 // 组件的 ctx.relay：use 取这个名字的内核，every 取这个名字全部提供方的内核，serve 登记提供方；
-// 取把手时的选项原样交给 use、every，用不用由各运行环境定
+// 取把手时的选项原样交给 use、every，是否使用由各运行环境决定
 export function relayOver(
   use: (name: string, options?: RemoteOptions) => RemoteCore,
   serve: (name: string, impl: Readonly<Record<string, unknown>>) => Serving<unknown>,
@@ -134,7 +134,7 @@ export function relayOver(
   };
 }
 
-export const WAIT_LOG_MS = 5000;   // 组件加载之后过这么久还在等服务，就往运行日志记一行(毫秒)
+export const WAIT_LOG_MS = 5000;   // 组件加载后超过该时长仍在等待服务时，在运行日志中记录一行(毫秒)
 
 // 一个组件的插件还在等的服务：它的 inject 里写了、根上下文里还没有的名字；都有了时为空
 export function waitingFor(root: Context, fiber: Fiber): string[] {

@@ -8,7 +8,7 @@ const errorsOf = (raw: unknown): string[] => {
   return r.ok ? [] : r.errors;
 };
 
-test('pack.json：必填的只有 name、version、components，写了的可选字段带上', () => {
+test('pack.json：必填项仅为 name、version、components，保留已填写的可选字段', () => {
   assert.deepEqual(parsePack({ name: 'DeepSeek', version: '1.0.0', components: ['core'] }),
     { ok: true, pack: { name: 'DeepSeek', version: '1.0.0', components: ['core'] } });
   const full = {
@@ -22,24 +22,24 @@ test('pack.json：每一种不合格各报一条', () => {
   const base = { name: 'x', version: '1.0.0', components: ['a', 'b'] };
   assert.deepEqual(errorsOf(null), ['pack.json 不是对象']);
   assert.deepEqual(errorsOf([]), ['pack.json 不是对象']);
-  assert.deepEqual(errorsOf({ ...base, id: 'a.b' }), ['不认识的字段 id']);
-  assert.deepEqual(errorsOf({ ...base, name: undefined }), ['name 缺少或格式不对']);
-  assert.deepEqual(errorsOf({ ...base, name: '' }), ['name 缺少或格式不对']);
-  assert.deepEqual(errorsOf({ ...base, name: { xx: 'x' } }), ['name 缺少或格式不对']);
-  assert.deepEqual(errorsOf({ ...base, description: 5 }), ['description 格式不对']);
-  for (const version of [undefined, '1.0', 'v1.0.0', 1]) assert.deepEqual(errorsOf({ ...base, version }), ['version 要是 x.y.z'], String(version));
-  assert.deepEqual(errorsOf({ ...base, author: '' }), ['author 格式不对']);
-  assert.deepEqual(errorsOf({ ...base, license: 5 }), ['license 格式不对']);
-  for (const components of [undefined, [], 'a', { a: 1 }]) assert.deepEqual(errorsOf({ ...base, components }), ['components 要是非空的数组'], JSON.stringify(components));
+  assert.deepEqual(errorsOf({ ...base, id: 'a.b' }), ['未知字段 id']);
+  assert.deepEqual(errorsOf({ ...base, name: undefined }), ['name 缺失或格式无效']);
+  assert.deepEqual(errorsOf({ ...base, name: '' }), ['name 缺失或格式无效']);
+  assert.deepEqual(errorsOf({ ...base, name: { xx: 'x' } }), ['name 缺失或格式无效']);
+  assert.deepEqual(errorsOf({ ...base, description: 5 }), ['description 格式无效']);
+  for (const version of [undefined, '1.0', 'v1.0.0', 1]) assert.deepEqual(errorsOf({ ...base, version }), ['version 应为 x.y.z 格式'], String(version));
+  assert.deepEqual(errorsOf({ ...base, author: '' }), ['author 格式无效']);
+  assert.deepEqual(errorsOf({ ...base, license: 5 }), ['license 格式无效']);
+  for (const components of [undefined, [], 'a', { a: 1 }]) assert.deepEqual(errorsOf({ ...base, components }), ['components 应为非空数组'], JSON.stringify(components));
   for (const folder of ['a/b', 'a\\b', '..', '.', '.hidden', '', 'a b', 5, null]) {
     assert.deepEqual(errorsOf({ ...base, components: ['a', folder] }), [`components 里的 ${JSON.stringify(folder)} 不是文件夹名`]);
   }
   assert.deepEqual(errorsOf({ ...base, components: ['a', 'b', 'a'] }), ['components 里的 a 重复']);
   assert.deepEqual(errorsOf({ ...base, components: ['tts', 'TTS'] }), ['components 里的 TTS 重复']);
-  assert.deepEqual(errorsOf({ ...base, main: 'c' }), ['main 要是 components 里的一项']);
-  assert.deepEqual(errorsOf({ ...base, main: 5 }), ['main 要是 components 里的一项']);
+  assert.deepEqual(errorsOf({ ...base, main: 'c' }), ['main 应为 components 中的一项']);
+  assert.deepEqual(errorsOf({ ...base, main: 5 }), ['main 应为 components 中的一项']);
   assert.deepEqual(errorsOf({ version: 'x', components: [], extra: 1 }),
-    ['不认识的字段 extra', 'name 缺少或格式不对', 'version 要是 x.y.z', 'components 要是非空的数组']);
+    ['未知字段 extra', 'name 缺失或格式无效', 'version 应为 x.y.z 格式', 'components 应为非空数组']);
 });
 
 const manifest = (id: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
@@ -66,16 +66,16 @@ test('包里的组件：都合格时按 pack.json 的顺序给出，main 换成�
 
 test('包里的组件：任一不合格整包不合格', () => {
   assert.deepEqual(memberErrors(PACK, reader({ ...FILES, tts: undefined })), ['tts：缺少 component.json']);
-  assert.deepEqual(memberErrors(PACK, reader({ ...FILES, tts: manifest('bad') })), ['tts：id 要写成「作者.名字」，只用小写字母、数字和 -']);
+  assert.deepEqual(memberErrors(PACK, reader({ ...FILES, tts: manifest('bad') })), ['tts：id 应为「作者.名字」格式，仅可使用小写字母、数字和 -']);
   assert.deepEqual(memberErrors(PACK, reader({ ...FILES, tts: 'x' })), ['tts：component.json 不是对象']);
-  assert.deepEqual(memberErrors(PACK, reader({ ...FILES, mt: manifest('a.mt', { version: '1.2.1' }) })), ['mt：version 1.2.1 和包的 1.2.0 不一样']);
+  assert.deepEqual(memberErrors(PACK, reader({ ...FILES, mt: manifest('a.mt', { version: '1.2.1' }) })), ['mt：version 1.2.1 与包版本 1.2.0 不一致']);
   assert.deepEqual(memberErrors(PACK, reader({ ...FILES, mt: manifest('a.core') })), ['mt：id a.core 和 core 重复']);
   assert.deepEqual(memberErrors(PACK, reader(FILES, ['tts'])), ['tts：组合包里不能再有组合包']);
   assert.deepEqual(memberErrors(PACK, reader({ core: manifest('a.core', { version: '2.0.0' }) }, ['mt'])),
-    ['core：version 2.0.0 和包的 1.2.0 不一样', 'tts：缺少 component.json', 'mt：组合包里不能再有组合包', 'mt：缺少 component.json']);
+    ['core：version 2.0.0 与包版本 1.2.0 不一致', 'tts：缺少 component.json', 'mt：组合包里不能再有组合包', 'mt：缺少 component.json']);
 });
 
-test('包名：组合包是 foxpanel-pack- 开头，可以带作用域；统一判断认组件包和组合包', () => {
+test('包名：组合包以 foxpanel-pack- 开头，可带作用域；统一判断同时接受组件包和组合包', () => {
   for (const name of ['foxpanel-pack-deepseek', '@konkon-lab/foxpanel-pack-bailian']) {
     assert.ok(isPackName(name), name);
     assert.ok(isPackageName(name), name);
@@ -90,7 +90,7 @@ test('包名：组合包是 foxpanel-pack- 开头，可以带作用域；统一�
   }
 });
 
-test('组合包的 foxpanel 字段由 pack.json 和各组件的清单生成，读回来是同一份', () => {
+test('组合包的 foxpanel 字段由 pack.json 和各组件的清单生成，读取结果与原值一致', () => {
   const r = packMembers({ ...PACK, description: { 'zh-Hans': '说明' } }, reader({ ...FILES, core: manifest('a.core', { main: undefined, provides: undefined, skin: 'skin.css' }) }));
   assert.ok(r.ok);
   const summary = packSummaryOf({ ...PACK, description: { 'zh-Hans': '说明' } }, r.members, new Set(['a.tts', 'a.mt']));

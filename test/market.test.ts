@@ -21,7 +21,7 @@ test('组件包名：foxpanel-component- 开头，可以带作用域', () => {
   assert.ok(!PACKAGE_NAME.test('../foxpanel-component-x'));
 });
 
-test('foxpanel 字段：id、形式、名字必填，of 是文字时带上，带代码默认否，多余的丢掉', () => {
+test('foxpanel 字段：id、形式、名字必填，of 为文字时保留，带代码默认为否，多余字段舍弃', () => {
   assert.deepEqual(parseSummary({ id: 'a.b', form: 'part', of: 'sidepage', name: { 'zh-Hans': '你好' }, provides: 'x', extra: 1 }),
     { id: 'a.b', form: 'part', of: 'sidepage', name: { 'zh-Hans': '你好' }, code: false });
   assert.deepEqual(parseSummary({ id: 'a.b', form: 'skin', of: 5, name: 'x', code: true }), { id: 'a.b', form: 'skin', name: 'x', code: true });
@@ -31,7 +31,7 @@ test('foxpanel 字段：id、形式、名字必填，of 是文字时带上，带
   assert.equal(parseSummary(null), null);
 });
 
-test('foxpanel 字段的 of：部件和数据要带合格的插槽名、服务名，别的形式不带', () => {
+test('foxpanel 字段的 of：部件和数据须包含合格的插槽名、服务名，其他形式不包含', () => {
   const base = { id: 'a.b', name: 'n', code: false };
   assert.equal(parseSummary({ ...base, form: 'part', of: 'sidepage' })?.of, 'sidepage');
   assert.equal(parseSummary({ ...base, form: 'data', of: 'keyboard' })?.of, 'keyboard');
@@ -41,7 +41,7 @@ test('foxpanel 字段的 of：部件和数据要带合格的插槽名、服务�
   assert.deepEqual(parseSummary({ ...base, form: 'skin' }), { ...base, form: 'skin' });
 });
 
-test('foxpanel 字段由清单生成：形式和 of 照 shapeOf，带上说明、provides、requires；读回来是同一份', () => {
+test('foxpanel 字段由清单生成：形式和 of 依据 shapeOf，包含说明、provides、requires；读取结果与原值一致', () => {
   const base = { name: 'x', version: '1.0.0', author: 'a', license: 'MIT' };
   const cases: [Record<string, unknown>, Record<string, unknown>][] = [
     [{ id: 'a.side', slot: 'sidepage', page: 'page.js', requires: ['keyboard'] }, { form: 'part', of: 'sidepage', requires: ['keyboard'] }],
@@ -61,13 +61,13 @@ test('foxpanel 字段由清单生成：形式和 of 照 shapeOf，带上说明�
   }
 });
 
-test('市场设置：仓库只认 http(s)，安装脚本默认关', () => {
+test('市场设置：仓库地址仅接受 http(s)，安装脚本默认关闭', () => {
   assert.deepEqual(readMarket(undefined), { registry: 'https://registry.npmmirror.com', scripts: false });
   assert.deepEqual(readMarket({ registry: 'file:///c:/x', scripts: true }), { registry: 'https://registry.npmmirror.com', scripts: true });
   assert.equal(readMarket({ registry: 'https://registry.npmjs.org' }).registry, 'https://registry.npmjs.org');
 });
 
-// 假的 yarn：add 往 package.json 写依赖，fail 改了文件再失败
+// 假的 yarn：add 往 package.json 写依赖，fail 修改文件后返回失败
 const FAKE = `
 const fs = require('fs');
 const [cmd, arg] = process.argv.slice(2);
@@ -76,7 +76,7 @@ if (cmd === 'add') { const [n, v] = arg.split('@'); pkg.dependencies[n] = v; fs.
 if (cmd === 'fail') { pkg.dependencies.broken = '1'; fs.writeFileSync('package.json', JSON.stringify(pkg)); fs.writeFileSync('yarn.lock', 'x'); console.log('YN0001: │ Error: boom'); process.exit(1); }
 `;
 
-test('yarn：写项目文件，排队跑，失败时 package.json 和 yarn.lock 回到跑之前', async () => {
+test('yarn：写入项目文件，按队列执行，失败时 package.json 和 yarn.lock 恢复到执行前的状态', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
   const dir = path.join(root, 'components');
   const yarnFile = path.join(root, 'yarn.cjs');
@@ -103,12 +103,12 @@ test('yarn：写项目文件，排队跑，失败时 package.json 和 yarn.lock 
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('yarn：跑满 10 分钟被停掉时报超时，package.json 回到跑之前', async t => {
+test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到运行前的状态', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
   const dir = path.join(root, 'components');
   let killed = false;
-  // 不会自己退出的假进程：改了 package.json 后一直挂着，被 kill 时才退出(退出码 null)
+  // 不会自行退出的模拟进程：修改 package.json 后保持运行，收到 kill 时才退出(退出码 null)
   const fork: YarnFork = (_script, _args, o) => {
     const p = new EventEmitter();
     fs.writeFileSync(path.join(o.cwd, 'package.json'), JSON.stringify({ dependencies: { half: '1' } }));
@@ -124,7 +124,7 @@ test('yarn：跑满 10 分钟被停掉时报超时，package.json 回到跑之�
   const yarn = new Yarn({ dir, yarn: 'yarn.cjs', fork, registry: () => 'https://example.com', scripts: () => false, log: () => undefined });
   const run = yarn.run(['add', 'foxpanel-component-a@1.0.0']);
   const failed = assert.rejects(run, /超过 10 分钟/);
-  // 排队的任务在微任务里才起进程
+  // 排队的任务在微任务中才启动进程
   await new Promise(r => setImmediate(r));
   assert.deepEqual(yarn.dependencies(), { half: '1' });
   t.mock.timers.tick(10 * 60_000 - 1);
@@ -177,7 +177,7 @@ test('市场：按关键词搜索，只列包名合规则、最新版带 foxpane
     [['foxpanel-component-a', 'yanuo', 5, { id: 'a.b', form: 'skin', name: 'A', code: false }]]);
 });
 
-test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxpanel 字段，市场读得出来', async t => {
+test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxpanel 字段，市场能够正确读取', async t => {
   const r = parseManifest({ id: 'yanuo.skin-warm', name: { 'zh-Hans': '暖色', en: 'Warm' }, version: '1.2.0', author: 'yanuo', license: 'MIT', skin: 'skin.css' });
   assert.ok(r.ok);
   const files = ['component.json', 'skin.css'];
@@ -189,7 +189,7 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   assert.deepEqual(pkg['peerDependencies'], { [SDK_PACKAGE]: '^0.1.5' });
   assert.deepEqual(parseSummary(pkg['foxpanel']), { id: 'yanuo.skin-warm', form: 'skin', name: { 'zh-Hans': '暖色', en: 'Warm' }, code: false });
 
-  // 作者自己的 package.json 为底：包名、关键词、依赖留着，private、devDependencies、scripts 不进包
+  // 以作者的 package.json 为基础：保留包名、关键词和依赖，private、devDependencies、scripts 不进入包
   const own = { name: '@yanuo/foxpanel-component-warm', private: true, keywords: ['skin', KEYWORD], peerDependencies: { vue: '^3.5.0' }, devDependencies: { vite: '^7.0.0' }, scripts: { build: 'vite build' } };
   const scoped = packageOf(own, r.manifest, files, true, '0.1.5');
   assert.equal(scoped.name, '@yanuo/foxpanel-component-warm');
@@ -199,7 +199,7 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   for (const k of ['private', 'devDependencies', 'scripts']) assert.ok(!(k in scoped), k);
   assert.throws(() => packageOf({ name: 'warm-skin' }, r.manifest, files, false, '0.1.5'), /foxpanel-component-<名字>/);
 
-  // 生成的 package.json 当仓库的答复，市场认它是能装的组件
+  // 以生成的 package.json 作为仓库的响应，市场将其识别为可安装的组件
   const doc = { name: pkg.name, 'dist-tags': { latest: '1.2.0' }, time: { '1.2.0': new Date(Date.now() - 3 * 86_400_000).toISOString() }, versions: { '1.2.0': pkg } };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
   const info = await new Market(() => 'https://example.com', '0.1.5').info(pkg.name);

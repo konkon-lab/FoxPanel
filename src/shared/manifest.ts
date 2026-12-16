@@ -30,7 +30,7 @@ export function shapeOf(m: Pick<Manifest, 'panel' | 'slot' | 'skin' | 'contribut
   return { form: 'service' };
 }
 
-// 选用记录里的键：单选插槽选用的部件、选用的皮肤、同名的插槽归哪块面板(服务名不含冒号，不会和它们相同)
+// 选用记录里的键：单选插槽选用的部件、选用的皮肤、同名插槽所属的面板(服务名不含冒号，不会和它们相同)
 export const slotKey = (slot: string): string => `slot:${slot}`;
 export const SKIN_KEY = 'skin:';
 export const ownerKey = (slot: string): string => `panel:${slot}`;
@@ -44,7 +44,7 @@ export function singleKey(m: Pick<Manifest, 'skin' | 'slot'>, single: ReadonlySe
   return m.slot !== undefined && single.has(m.slot) ? slotKey(m.slot) : null;
 }
 
-// 面板第一次出现时附着在哪：留在空间里、跟头、跟左手、跟右手
+// 面板第一次出现时附着在哪：固定于空间、附着于头显、附着于左手、附着于右手
 export const PANEL_ANCHORS = ['world', 'head', 'left', 'right'] as const;
 export type PanelAnchor = typeof PANEL_ANCHORS[number];
 
@@ -96,11 +96,11 @@ export interface Manifest {
   repository?: string;                            // 存储库地址(http / https)
   bugs?: string;                                  // 问题反馈地址(http / https)
   page?: string;                                  // 面板页面里的代码的入口(ES 模块)，组件包内的相对路径
-  media?: string;                                 // 媒体页面入口：跑在隐藏的媒体页面里(播放声音、用麦克风)
+  media?: string;                                 // 媒体页面入口：运行于隐藏的媒体页面中(播放声音、使用麦克风)
   panel?: PanelDecl;                              // 提供的面板(panel 组件必须写，别的类别也能写)
   window?: string;                                // 主窗口入口：登记页面、给主窗口提供服务、往插槽放内容
   main?: string;                                  // 主进程入口
-  process?: string;                               // main 跑在哪个进程：own = 自己一个进程；别的名字 = 写了同一个名字的组件共用一个进程；没写 = 共用的那个进程
+  process?: string;                               // main 运行的进程：own = 独立进程；其他名称 = 填写同一名称的组件共用一个进程；未填写 = 运行于公共进程
   icon?: string;                                  // 图标(svg)，组件包内的相对路径
   slot?: string;                                  // 部件：挂进面板清单 panel.slots 里这个名字的插槽，要有 page 或 data
   data?: string;                                  // 没有页面代码的部件的数据(JSON)，组件包内的相对路径；由 renderer 这个服务来画
@@ -110,12 +110,12 @@ export interface Manifest {
   accepts?: Record<string, Text>;                 // 别的组件在 contributes 里给本组件提供的服务的数据叫什么：服务名 → 名字(界面上当那些组件的类别)
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
-  enabled: boolean;                               // 装上时开着；false = 先关着，在组件页打开
+  enabled: boolean;                               // 安装后默认启用；false 表示默认停用，需在组件页启用
   usage?: UsageDecl;                              // 记用量的组件：币种和用量单位
   dashboard?: DashboardCard;                      // 仪表盘上的快捷设置卡
   provides?: string[];                            // 提供的服务名；布局组件写的是给语言组件依赖的布局名
   requires?: string[];                            // 要用的服务名；没有开着的服务组件提供时不加载
-  uses?: string[];                                // 会用的服务名：没有提供者也照常加载，页面里的组件写了才够得着这个名字的远程服务
+  uses?: string[];                                // 会用的服务名：没有提供者也照常加载，页面中的组件声明后方可访问该远程服务
 }
 
 // 仪表盘上的快捷设置卡：组件关着时也显示(开关在卡片上)
@@ -182,7 +182,7 @@ const isPanelMeters = (v: unknown): v is number => typeof v === 'number' && v >=
 function parseServices(raw: unknown, key: string, errors: string[]): string[] | undefined {
   if (raw === undefined) return undefined;
   if (Array.isArray(raw) && raw.every(isServiceName)) return [...new Set(raw)];
-  errors.push(`${key} 要是服务名数组(小写字母、数字和 -)`);
+  errors.push(`${key} 应为服务名数组(小写字母、数字和 -)`);
   return undefined;
 }
 
@@ -192,15 +192,15 @@ function parseUsage(raw: unknown, errors: string[]): UsageDecl | undefined {
   if (isObject(raw) && typeof raw['currency'] === 'string' && CURRENCY.test(raw['currency']) && isUnits(raw['units'])) {
     return { currency: raw['currency'], units: raw['units'] };
   }
-  errors.push('usage 要是 { currency: 三个大写字母, units: { 用量名: 文案 } }');
+  errors.push('usage 应为 { currency: 三个大写字母, units: { 用量名: 文案 } }');
   return undefined;
 }
 
-// panel：组件提供的面板。没写时为 undefined；写了的值不合格一律记错误，不替它换成合格的值
+// panel：组件提供的面板。没写时为 undefined；填写的值不合格时一律记录错误，不自动修正为合格值
 export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefined {
   if (raw === undefined) return undefined;
   if (!isObject(raw)) {
-    errors.push('panel 要是对象');
+    errors.push('panel 应为对象');
     return undefined;
   }
   const given = (key: string): boolean => raw[key] !== undefined;
@@ -209,19 +209,19 @@ export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefine
   // 开关：没写用 fallback，写了不是 true / false 时为 undefined
   const flag = (key: string, fallback: boolean): boolean | undefined => {
     const v = raw[key];
-    return v === undefined ? fallback : typeof v === 'boolean' ? v : bad(`panel.${key} 要是 true / false`);
+    return v === undefined ? fallback : typeof v === 'boolean' ? v : bad(`panel.${key} 应为 true / false`);
   };
 
   const { page, width, height } = raw;
-  if (!isInnerPath(page)) bad('panel.page 要是组件包内的相对路径');
+  if (!isInnerPath(page)) bad('panel.page 应为组件包内的相对路径');
   const sized = isPanelSide(width) && isPanelSide(height);
-  if (!sized) bad(`panel.width 和 panel.height 要是 ${PANEL_SIDE_MIN}–${PANEL_SIDE_MAX} 的整数`);
+  if (!sized) bad(`panel.width 和 panel.height 应为 ${PANEL_SIDE_MIN}–${PANEL_SIDE_MAX} 的整数`);
   const scale = given('scale') ? PANEL_SCALES.find(x => x === raw['scale']) ?? bad(`panel.scale 只能是 ${PANEL_SCALES.join('、')}`) : 1;
   const fits = sized && scale !== undefined && width * height * scale * scale <= PANEL_TEXELS_MAX;
   if (sized && scale !== undefined && !fits) bad(`panel 的纹理(宽 × 高 × scale²)不能超过 ${PANEL_TEXELS_MAX} 像素`);
   const fps = given('fps') ? raw['fps'] : PANEL_FPS;
   const fpsOk = typeof fps === 'number' && Number.isInteger(fps) && fps >= 1 && fps <= PANEL_FPS_MAX;
-  if (!fpsOk) bad(`panel.fps 要是 1–${PANEL_FPS_MAX} 的整数`);
+  if (!fpsOk) bad(`panel.fps 应为 1–${PANEL_FPS_MAX} 的整数`);
   const meters = given('meters') ? raw['meters'] : PANEL_METERS;
   const around = isPanelMeters(meters) ? meters : PANEL_METERS;
   const minMeters = given('minMeters') ? raw['minMeters'] : Math.min(PANEL_ZOOM_MIN, around);
@@ -239,7 +239,7 @@ export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefine
   const isSlot = (d: unknown): d is Record<string, unknown> => isObject(d) && Object.keys(d).every(k => k === 'single' || k === 'name')
     && (d['single'] === undefined || d['single'] === true) && (d['name'] === undefined || isText(d['name']));
   const slotted = isObject(slots) && Object.entries(slots).every(([name, d]) => isServiceName(name) && isSlot(d));
-  if (!slotted) bad('panel.slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，里面只认 "single": true(只放一个部件)和 "name"(插槽的名字)');
+  if (!slotted) bad('panel.slots 应为 { 插槽名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "single": true(仅放一个部件)和 "name"(插槽名称)');
 
   if (!isInnerPath(page) || !fits || !fpsOk || !ranged || !anchor || !spawn || !slotted) return undefined;
   if (glance === undefined || keep === undefined || sound === undefined || focusable === undefined) return undefined;
@@ -253,7 +253,7 @@ export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefine
   return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: list, single, names };
 }
 
-// dashboard：仪表盘卡片，keys 要是 config 里的设置项；格式不对时为 null
+// dashboard：仪表盘卡片，keys 应为 config 中的设置项；格式无效时为 null
 function readDashboard(raw: unknown, settings: readonly SettingDef[]): DashboardCard | null {
   if (!isObject(raw)) return null;
   const { title, keys, toggle, link, grow } = raw;
@@ -271,7 +271,7 @@ function readDashboard(raw: unknown, settings: readonly SettingDef[]): Dashboard
 function parseDashboard(raw: unknown, settings: readonly SettingDef[], errors: string[]): DashboardCard | undefined {
   if (raw === undefined) return undefined;
   const card = readDashboard(raw, settings);
-  if (!card) errors.push('dashboard 要是 { title, keys: [config 里的键], area?: left / right, order?, toggle?, link?, grow? }');
+  if (!card) errors.push('dashboard 应为 { title, keys: [config 中的键], area?: left / right, order?, toggle?, link?, grow? }');
   return card ?? undefined;
 }
 
@@ -279,68 +279,68 @@ function parseDashboard(raw: unknown, settings: readonly SettingDef[], errors: s
 export function parseManifest(raw: unknown): ManifestResult {
   if (!isObject(raw)) return { ok: false, errors: ['component.json 不是对象'] };
   const errors: string[] = [];
-  // 记一条错误；placeholder 只用来占住类型，有错误时不会组装清单
+  // 记一条错误；placeholder 仅用于满足类型要求，有错误时不会组装清单
   const bad = <T>(message: string, placeholder: T): T => {
     errors.push(message);
     return placeholder;
   };
   const has = (key: string): boolean => raw[key] !== undefined;
-  for (const key of Object.keys(raw)) if (!FIELDS.has(key)) errors.push(`不认识的字段 ${key}`);
+  for (const key of Object.keys(raw)) if (!FIELDS.has(key)) errors.push(`未知字段 ${key}`);
 
-  const id = isComponentId(raw['id']) ? raw['id'] : bad('id 要写成「作者.名字」，只用小写字母、数字和 -', '');
-  const name = isText(raw['name']) ? raw['name'] : bad('name 缺少或格式不对', '');
-  const version = typeof raw['version'] === 'string' && SEMVER.test(raw['version']) ? raw['version'] : bad('version 要是 x.y.z', '');
+  const id = isComponentId(raw['id']) ? raw['id'] : bad('id 应为「作者.名字」格式，仅可使用小写字母、数字和 -', '');
+  const name = isText(raw['name']) ? raw['name'] : bad('name 缺失或格式无效', '');
+  const version = typeof raw['version'] === 'string' && SEMVER.test(raw['version']) ? raw['version'] : bad('version 应为 x.y.z 格式', '');
   const author = typeof raw['author'] === 'string' && raw['author'] ? raw['author'] : bad('author 缺少', '');
   const license = typeof raw['license'] === 'string' && raw['license'] ? raw['license'] : bad('license 缺少', '');
   const { description, repository, bugs, enabled } = raw;
-  if (description !== undefined && !isText(description)) errors.push('description 格式不对');
+  if (description !== undefined && !isText(description)) errors.push('description 格式无效');
 
   const provides = parseServices(raw['provides'], 'provides', errors);
   const requires = parseServices(raw['requires'], 'requires', errors);
   const uses = parseServices(raw['uses'], 'uses', errors);
-  if (repository !== undefined && !isWebUrl(repository)) errors.push('repository 要是 http / https 地址');
-  if (bugs !== undefined && !isWebUrl(bugs)) errors.push('bugs 要是 http / https 地址');
-  if (enabled !== undefined && typeof enabled !== 'boolean') errors.push('enabled 要是 true / false');
+  if (repository !== undefined && !isWebUrl(repository)) errors.push('repository 应为 http / https 地址');
+  if (bugs !== undefined && !isWebUrl(bugs)) errors.push('bugs 应为 http / https 地址');
+  if (enabled !== undefined && typeof enabled !== 'boolean') errors.push('enabled 应为 true / false');
   const usage = parseUsage(raw['usage'], errors);
 
   // 入口和文件
   const proc = raw['process'];
-  if (proc !== undefined && !isServiceName(proc)) errors.push('process 要是 own 或进程名(小写字母、数字和 -)');
-  if (proc !== undefined && !has('main')) errors.push('process 要和 main 入口一起用');
+  if (proc !== undefined && !isServiceName(proc)) errors.push('process 应为 own 或进程名(小写字母、数字和 -)');
+  if (proc !== undefined && !has('main')) errors.push('process 须与 main 入口同时声明');
   const paths: Partial<Record<typeof PATH_KEYS[number], string>> = {};
   for (const key of PATH_KEYS) {
     const p = raw[key];
     if (isInnerPath(p)) paths[key] = p;
-    else if (p !== undefined) errors.push(`${key} 要是组件包内的相对路径`);
+    else if (p !== undefined) errors.push(`${key} 应为组件包内的相对路径`);
   }
 
-  // 各类别必须有的东西
+  // 各类别的必需项
   // 部件：slot 是它挂进的插槽，要有页面代码或数据；面板页面里的代码要么是部件，要么提供服务
   const slot = raw['slot'];
-  if (slot !== undefined && !isServiceName(slot)) errors.push('slot 要是插槽名(小写字母、数字和 -)');
-  if (slot !== undefined && !has('page') && !has('data')) errors.push('写了 slot 的组件要有 page 入口或 data 数据文件');
-  if (slot === undefined && has('data')) errors.push('data 要和 slot 一起写');
-  if (slot !== undefined && has('skin')) errors.push('皮肤不挂进插槽，skin 和 slot 不一起写');
-  if (slot === undefined && has('page') && !provides?.length) errors.push('page 是面板页面里的代码：要和 slot 一起写(部件)，或清单有 provides(面板页面里提供服务)；主窗口里的代码写在 window');
+  if (slot !== undefined && !isServiceName(slot)) errors.push('slot 应为插槽名(小写字母、数字和 -)');
+  if (slot !== undefined && !has('page') && !has('data')) errors.push('声明 slot 的组件须提供 page 入口或 data 数据文件');
+  if (slot === undefined && has('data')) errors.push('data 须与 slot 同时声明');
+  if (slot !== undefined && has('skin')) errors.push('皮肤不挂载到插槽，skin 与 slot 不能同时声明');
+  if (slot === undefined && has('page') && !provides?.length) errors.push('page 为面板页面代码：须与 slot 同时声明(部件)，或清单声明 provides(在面板页面中提供服务)；主窗口代码应声明于 window');
   // 没有页面代码的部件：数据交给 requires 里的一个服务来画
   const renderer = raw['renderer'];
-  if (has('data') !== has('renderer')) errors.push('data 和 renderer 要一起写');
-  else if (has('data') && has('page')) errors.push('data 是没有页面代码的部件的数据，不和 page 一起写');
-  else if (renderer !== undefined && !(isServiceName(renderer) && requires?.includes(renderer))) errors.push('renderer 要是清单 requires 里写了的服务名');
+  if (has('data') !== has('renderer')) errors.push('data 与 renderer 须同时声明');
+  else if (has('data') && has('page')) errors.push('data 为无页面代码部件的数据，不能与 page 同时声明');
+  else if (renderer !== undefined && !(isServiceName(renderer) && requires?.includes(renderer))) errors.push('renderer 应为清单 requires 中声明的服务名');
   const contributes = raw['contributes'];
-  if (contributes !== undefined && !(isObject(contributes) && Object.keys(contributes).every(isServiceName))) errors.push('contributes 要是 { 服务名: 数据 }');
+  if (contributes !== undefined && !(isObject(contributes) && Object.keys(contributes).every(isServiceName))) errors.push('contributes 应为 { 服务名: 数据 }');
   // 别的组件给本组件提供的服务的数据叫什么
   const accepts = raw['accepts'];
   const named = isObject(accepts) && Object.entries(accepts).every(([service, text]) => provides?.includes(service) === true && isText(text));
-  if (accepts !== undefined && !named) errors.push('accepts 要是 { 服务名: 名字 }，服务名要在清单的 provides 里');
+  if (accepts !== undefined && !named) errors.push('accepts 应为 { 服务名: 名字 }，且服务名须在清单的 provides 中');
   const panel = parsePanel(raw['panel'], errors);
-  // 清单要有点什么：面板、部件、皮肤、给服务的数据、代码入口、提供的服务或设置
+  // 清单须至少包含以下一项：面板、部件、皮肤、给服务的数据、代码入口、提供的服务或设置
   const CONTENT = ['panel', 'slot', 'skin', 'contributes', 'page', 'media', 'window', 'main', 'provides', 'config'];
-  if (!CONTENT.some(has)) errors.push(`清单里没有内容：${CONTENT.join('、')} 至少写一样`);
+  if (!CONTENT.some(has)) errors.push(`清单无有效内容：${CONTENT.join('、')} 至少须声明一项`);
 
   const { settings, sections } = parseConfig(raw['config'], errors);
   const exposed = settings.find(d => d.expose);
-  if (exposed && !provides?.length) errors.push(`config 里的 ${exposed.key} 写了 expose，清单要有 provides`);
+  if (exposed && !provides?.length) errors.push(`config 中的 ${exposed.key} 声明了 expose，清单须声明 provides`);
   const dashboard = parseDashboard(raw['dashboard'], settings, errors);
   if (errors.length) return { ok: false, errors };
 

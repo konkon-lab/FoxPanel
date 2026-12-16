@@ -123,7 +123,7 @@ test('装组合包：包里有不合格的组件、和 package.json 写的不一
     ['组件不合格', { members: IDS }, cwd => fs.rmSync(path.join(cwd, 'node_modules', PACK, 'tts', 'component.json')), /包里的内容不合格：tts：缺少 component\.json/],
     ['版本不一样', { members: IDS }, cwd => {
       writeComponent(path.join(cwd, 'node_modules', PACK), 'test.asr', { version: '1.0.1', slot: undefined, provides: ['asr'] }, 'asr');
-    }, /asr：version 1\.0\.1 和包的 1\.0\.0 不一样/],
+    }, /asr：version 1\.0\.1 与包版本 1\.0\.0 不一致/],
     ['嵌套', { members: IDS }, cwd => fs.writeFileSync(path.join(cwd, 'node_modules', PACK, 'asr', 'pack.json'), '{}'), /组合包里不能再有组合包/],
     ['多了一个组件', { members: [...IDS, 'test.extra'] }, () => undefined, /包里组件的 id test\.main、test\.tts、test\.asr、test\.extra 和 package\.json 写的 test\.main、test\.tts、test\.asr 不一致/],
     ['少了一个组件', { members: ['test.main', 'test.tts'] }, () => undefined, /不一致/],

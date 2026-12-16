@@ -28,17 +28,17 @@ export const isPackFolder = (v: unknown): v is string => typeof v === 'string' &
 export function parsePack(raw: unknown): PackResult {
   if (!isObject(raw)) return { ok: false, errors: ['pack.json 不是对象'] };
   const errors: string[] = [];
-  for (const key of Object.keys(raw)) if (!FIELDS.has(key)) errors.push(`不认识的字段 ${key}`);
+  for (const key of Object.keys(raw)) if (!FIELDS.has(key)) errors.push(`未知字段 ${key}`);
 
   const { name, description, version, author, license, main } = raw;
-  if (!isText(name)) errors.push('name 缺少或格式不对');
-  if (description !== undefined && !isText(description)) errors.push('description 格式不对');
-  if (typeof version !== 'string' || !SEMVER.test(version)) errors.push('version 要是 x.y.z');
-  if (author !== undefined && (typeof author !== 'string' || !author)) errors.push('author 格式不对');
-  if (license !== undefined && (typeof license !== 'string' || !license)) errors.push('license 格式不对');
+  if (!isText(name)) errors.push('name 缺失或格式无效');
+  if (description !== undefined && !isText(description)) errors.push('description 格式无效');
+  if (typeof version !== 'string' || !SEMVER.test(version)) errors.push('version 应为 x.y.z 格式');
+  if (author !== undefined && (typeof author !== 'string' || !author)) errors.push('author 格式无效');
+  if (license !== undefined && (typeof license !== 'string' || !license)) errors.push('license 格式无效');
 
   const components = parseFolders(raw['components'], errors);
-  if (main !== undefined && (typeof main !== 'string' || !components.includes(main))) errors.push('main 要是 components 里的一项');
+  if (main !== undefined && (typeof main !== 'string' || !components.includes(main))) errors.push('main 应为 components 中的一项');
 
   if (errors.length || !isText(name) || typeof version !== 'string') return { ok: false, errors };
   const pack: PackManifest = { name, version, components };
@@ -52,7 +52,7 @@ export function parsePack(raw: unknown): PackResult {
 // components：非空的子文件夹名数组；不分大小写地不重复
 function parseFolders(raw: unknown, errors: string[]): string[] {
   if (!Array.isArray(raw) || !raw.length) {
-    errors.push('components 要是非空的数组');
+    errors.push('components 应为非空数组');
     return [];
   }
   const out: string[] = [];
@@ -76,7 +76,7 @@ export interface PackMember {
   manifest: Manifest;
 }
 
-// 一个子文件夹里读到的东西
+// 从一个子文件夹读取的内容
 export interface MemberSource {
   manifest: unknown;        // component.json 的内容，没有这个文件时是 undefined
   nested: boolean;          // 子文件夹里有 pack.json
@@ -104,7 +104,7 @@ export function packMembers(pack: PackManifest, read: (folder: string) => Member
       continue;
     }
     const { id, version } = r.manifest;
-    if (version !== pack.version) errors.push(`${folder}：version ${version} 和包的 ${pack.version} 不一样`);
+    if (version !== pack.version) errors.push(`${folder}：version ${version} 与包版本 ${pack.version} 不一致`);
     const first = owner.get(id);
     if (first !== undefined) errors.push(`${folder}：id ${id} 和 ${first} 重复`);
     else owner.set(id, folder);

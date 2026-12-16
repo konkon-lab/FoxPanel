@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { COMPONENT_FORMS, defaultConfig, isInnerPath, isVisible, needsOf, parseManifest, parsePanel, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf } from '../src/shared/manifest.ts';
 
 const base = { id: 'yanuo.side-numpad', slot: 'sidepage', name: { 'zh-Hans': '小键盘', en: 'Numpad' }, version: '1.0.0', author: 'yanuo', license: 'MIT', page: 'page.js' };
-// 不是部件的清单从 base 改出来时去掉的两项
+// 由 base 派生非部件清单时移除的两项
 const bare = { slot: undefined, page: undefined };
 
 test('合格的清单：没写 config 时没有设置', () => {
@@ -18,7 +18,7 @@ test('缺字段、id 格式不对、写了 kind 都报错', () => {
   const r = parseManifest({ ...base, id: 'Numpad', kind: 'widget', version: '1', license: '' });
   assert.ok(!r.ok);
   assert.equal(r.errors.length, 4);
-  assert.equal(r.errors[0], '不认识的字段 kind');
+  assert.equal(r.errors[0], '未知字段 kind');
 });
 
 test('部件缺 page；media 入口哪种组件都能写，要是组件包内的相对路径', () => {
@@ -34,18 +34,18 @@ test('部件缺 page；media 入口哪种组件都能写，要是组件包内的
 test('清单没有 kind 字段；清单最外层不认识的字段各报一条', () => {
   for (const kind of ['sidepage', 'service', 'panel', 'shell']) {
     const r = parseManifest({ ...base, kind });
-    assert.deepEqual(r.ok ? [] : r.errors, ['不认识的字段 kind'], kind);
+    assert.deepEqual(r.ok ? [] : r.errors, ['未知字段 kind'], kind);
   }
   const stray = parseManifest({ ...base, shell: { width: 1400, height: 490 }, own: true, ime: { schema: 'clover' }, layout: 'layout.json' });
-  assert.deepEqual(stray.ok ? [] : stray.errors, ['不认识的字段 shell', '不认识的字段 own', '不认识的字段 ime', '不认识的字段 layout']);
-  // 认的字段写错了值时报的是各自的错
+  assert.deepEqual(stray.ok ? [] : stray.errors, ['未知字段 shell', '未知字段 own', '未知字段 ime', '未知字段 layout']);
+  // 已识别字段的值有误时报告各自的错误
   const known = [
     'id', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
     'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
   ];
   const all = parseManifest(Object.fromEntries(known.map(key => [key, 0])));
   assert.ok(!all.ok);
-  assert.deepEqual(all.errors.filter(e => e.startsWith('不认识的字段')), []);
+  assert.deepEqual(all.errors.filter(e => e.startsWith('未知字段')), []);
 });
 
 test('入口和图标路径不能越出组件包', () => {
@@ -110,13 +110,13 @@ test('config：选用组件的设置项是 string 加 role: provider，要写 se
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(r.manifest.settings, [{ key: 'provider', label: '合成服务', type: 'provider', service: 'synthesizer', default: '' }]);
   assert.deepEqual(defaultConfig(r.manifest.settings), { provider: '' });
-  // meta.default 写了也不用，和音频设备一样：默认值还是空串
+  // meta.default 即使填写也不采用，与音频设备相同：默认值仍为空串
   const preset = parseManifest({ ...base, config: pick({ service: 'synthesizer', default: 'yanuo.synth' }) });
   assert.ok(preset.ok, JSON.stringify(!preset.ok && preset.errors));
   assert.deepEqual(defaultConfig(preset.manifest.settings), { provider: '' });
   for (const meta of [{}, { service: 5 }, { service: 'Bad Name' }, { service: '' }]) {
     const x = parseManifest({ ...base, config: pick(meta) });
-    assert.deepEqual(x.ok ? [] : x.errors, ['config.dict.provider 的 role: provider 要有 service(服务名，只用小写字母、数字和 -)'], JSON.stringify(meta));
+    assert.deepEqual(x.ok ? [] : x.errors, ['config.dict.provider 的 role: provider 须包含 service(服务名，仅可包含小写字母、数字和 -)'], JSON.stringify(meta));
   }
 });
 
@@ -139,7 +139,7 @@ test('config：下拉可自填、选项取自表格、表格、音频设备、�
   bad({ type: 'string', meta: { description: 'k', role: 'secret', share: 'Bad Name' } });
 });
 
-test('config：meta.expose 只能写 true，普通设置项和带 share 的 secret 都能写，带进设置项里；没写的设置项没有这一栏', () => {
+test('config：meta.expose 只能写 true，普通设置项和带 share 的 secret 都能写，写入设置项；未填写的设置项不含该字段', () => {
   const service = { ...base, ...bare, main: 'main.js', provides: ['cloud'] };
   const dict = {
     apiKey: { type: 'string', meta: { description: 'Key', role: 'secret', share: 'cloud-key', expose: true } },
@@ -160,7 +160,7 @@ test('config：meta.expose 只能写 true，普通设置项和带 share 的 secr
     { key: 'own', label: 'Own', type: 'secret', share: 'own-key' },
   ]);
   assert.deepEqual(r.manifest.settings.filter(d => 'expose' in d).map(d => d.key), ['apiKey', 'token', 'domain', 'retry']);
-  // secret 没有默认值，写不写 expose 都一样
+  // secret 无默认值，是否填写 expose 结果相同
   assert.deepEqual(defaultConfig(r.manifest.settings), { domain: 'a.com', retry: 2, note: '' });
   for (const expose of [false, 'true', [true], 1, null]) {
     const x = parseManifest({ ...service, config: section({ ...dict, domain: { type: 'string', meta: { description: '域名', default: 'a.com', expose } } }) });
@@ -180,13 +180,13 @@ test('config：有设置项写了 expose 的清单要有 provides，报错里写
     const r = parseManifest({ ...base, ...more, config: section(fields) });
     return r.ok ? [] : r.errors;
   };
-  const missing = 'config 里的 domain 写了 expose，清单要有 provides';
+  const missing = 'config 中的 domain 声明了 expose，清单须声明 provides';
   const win = { ...bare, id: 'yanuo.window-x', window: 'window.js' };
   // 部件和主窗口组件都没写 provides
   assert.deepEqual(errorsOf({}), [missing]);
   assert.deepEqual(errorsOf(win), [missing]);
-  assert.deepEqual(errorsOf({}, { apiKey: dict.apiKey }), ['config 里的 apiKey 写了 expose，清单要有 provides']);
-  // provides 是空数组时照样报
+  assert.deepEqual(errorsOf({}, { apiKey: dict.apiKey }), ['config 中的 apiKey 声明了 expose，清单须声明 provides']);
+  // provides 为空数组时同样报错
   assert.deepEqual(errorsOf({ ...bare, main: 'main.js', provides: [] }), [missing]);
   assert.deepEqual(errorsOf({ ...win, provides: ['cloud'] }), []);
   assert.deepEqual(errorsOf({ provides: ['cloud'] }), []);
@@ -194,7 +194,7 @@ test('config：有设置项写了 expose 的清单要有 provides，报错里写
   assert.deepEqual(errorsOf({}, { note: dict.note }), []);
 });
 
-test('config：optionsFrom 的 sub(选项旁的小字取自表格的哪一列)可以不写，写了要是标识符', () => {
+test('config：optionsFrom 的 sub(选项旁的小字取自表格的哪一列)可省略，填写时须为标识符', () => {
   const rows = { type: 'array', inner: { type: 'object', dict: { name: { type: 'string', meta: { description: '名字' } }, id: { type: 'string', meta: { description: 'ID' } }, model: { type: 'string', meta: { description: '模型' } } } }, meta: { description: '自定义' } };
   const parse = (optionsFrom: object): ReturnType<typeof parseManifest> => parseManifest({
     ...base,
@@ -210,7 +210,7 @@ test('config：optionsFrom 的 sub(选项旁的小字取自表格的哪一列)�
   for (const sub of [1, '', 'two words', null]) {
     const r = parse({ setting: 'rows', value: 'id', label: 'name', sub });
     assert.ok(!r.ok, JSON.stringify(sub));
-    assert.deepEqual(r.errors, ['config.dict.voice.meta.optionsFrom 要是 { setting, value, label, sub? }']);
+    assert.deepEqual(r.errors, ['config.dict.voice.meta.optionsFrom 应为 { setting, value, label, sub? }']);
   }
   // 指向的设置要是表格
   assert.ok(!parse({ setting: 'voice', value: 'id', label: 'name' }).ok);
@@ -221,19 +221,19 @@ test('config：报错写明位置，一个设置项只报第一处', () => {
     const r = parseManifest({ ...base, config: section(dict) });
     return r.ok ? [] : r.errors;
   };
-  assert.deepEqual(errorsOf({ '1a': { type: 'boolean' } }), ['config.dict.1a 的键要是字母开头的标识符']);
-  assert.deepEqual(errorsOf({ a: { type: 'color', meta: { description: 'a' } } }), ['config.dict.a.type 要是 boolean / number / string / union / array']);
-  assert.deepEqual(errorsOf({ a: { type: 'number', meta: { description: 'a', default: 1, max: '9' } } }), ['config.dict.a.meta.max 要是数字']);
-  assert.deepEqual(errorsOf({ a: { type: 'string', meta: { description: 'a', role: 'password' } } }), ['config.dict.a.meta.role 要是 secret / audioOutput / audioInput / directory / provider']);
-  assert.deepEqual(errorsOf({ a: { type: 'string', meta: { description: 'a', role: 'directory' } } }), ['config.dict.a.meta.default 要是字符串']);
-  assert.deepEqual(errorsOf({ a: { type: 'union', list: [{ type: 'const', value: 1 }], meta: { description: 'a', default: 'x' } } }), ['config.dict.a.list 每项要是 { type: "const", value: 字符串 }']);
+  assert.deepEqual(errorsOf({ '1a': { type: 'boolean' } }), ['config.dict.1a 的键应为以字母开头的标识符']);
+  assert.deepEqual(errorsOf({ a: { type: 'color', meta: { description: 'a' } } }), ['config.dict.a.type 应为 boolean / number / string / union / array 之一']);
+  assert.deepEqual(errorsOf({ a: { type: 'number', meta: { description: 'a', default: 1, max: '9' } } }), ['config.dict.a.meta.max 应为数字']);
+  assert.deepEqual(errorsOf({ a: { type: 'string', meta: { description: 'a', role: 'password' } } }), ['config.dict.a.meta.role 应为 secret / audioOutput / audioInput / directory / provider 之一']);
+  assert.deepEqual(errorsOf({ a: { type: 'string', meta: { description: 'a', role: 'directory' } } }), ['config.dict.a.meta.default 应为字符串']);
+  assert.deepEqual(errorsOf({ a: { type: 'union', list: [{ type: 'const', value: 1 }], meta: { description: 'a', default: 'x' } } }), ['config.dict.a.list 每项应为 { type: "const", value: 字符串 }']);
   assert.deepEqual(errorsOf({ a: { type: 'array', meta: { description: 'a' } } }), ['config.dict.a.inner 缺少']);
-  assert.deepEqual(errorsOf({ a: { type: 'array', inner: { type: 'number', meta: { min: 'x' } }, meta: { description: 'a' } } }), ['config.dict.a.inner.meta.min 要是数字']);
-  assert.deepEqual(errorsOf({ a: { type: 'array', inner: { type: 'string' }, meta: { description: 'a', default: [1] } } }), ['config.dict.a.meta.default 每项要是 string']);
-  // 说明和显示条件格式不对时接着查后面的
+  assert.deepEqual(errorsOf({ a: { type: 'array', inner: { type: 'number', meta: { min: 'x' } }, meta: { description: 'a' } } }), ['config.dict.a.inner.meta.min 应为数字']);
+  assert.deepEqual(errorsOf({ a: { type: 'array', inner: { type: 'string' }, meta: { description: 'a', default: [1] } } }), ['config.dict.a.meta.default 每项应为 string']);
+  // 说明和显示条件格式有误时继续检查后续项
   assert.deepEqual(
     errorsOf({ a: { type: 'boolean', meta: { description: 'a', hint: 1, visible: { a: [] } } } }),
-    ['config.dict.a.meta.hint 格式不对', 'config.dict.a.meta.visible 要是 { 设置键: 值或值的数组 }', 'config.dict.a.meta.default 要是布尔值'],
+    ['config.dict.a.meta.hint 格式不对', 'config.dict.a.meta.visible 应为 { 设置键: 值或值的数组 }', 'config.dict.a.meta.default 应为布尔值'],
   );
 });
 
@@ -241,11 +241,11 @@ test('清单：几处不合格时按字段顺序全部报出', () => {
   const r = parseManifest({ id: 'a.b', slot: 'sidepage', name: 'n', version: '1.0.0', author: 'a', license: 'MIT', page: '../p.js', provides: 'x', usage: { currency: 'cny' }, process: 'own', dashboard: [] });
   assert.ok(!r.ok);
   assert.deepEqual(r.errors, [
-    'provides 要是服务名数组(小写字母、数字和 -)',
-    'usage 要是 { currency: 三个大写字母, units: { 用量名: 文案 } }',
-    'process 要和 main 入口一起用',
-    'page 要是组件包内的相对路径',
-    'dashboard 要是 { title, keys: [config 里的键], area?: left / right, order?, toggle?, link?, grow? }',
+    'provides 应为服务名数组(小写字母、数字和 -)',
+    'usage 应为 { currency: 三个大写字母, units: { 用量名: 文案 } }',
+    'process 须与 main 入口同时声明',
+    'page 应为组件包内的相对路径',
+    'dashboard 应为 { title, keys: [config 中的键], area?: left / right, order?, toggle?, link?, grow? }',
   ]);
 });
 
@@ -313,14 +313,14 @@ test('data 和 renderer：没有页面代码的部件的数据文件和画它的
   const ok = parseManifest({ ...part, data: 'layout.json', renderer: 'keys' });
   assert.ok(ok.ok);
   assert.deepEqual([ok.manifest.data, ok.manifest.renderer, ok.manifest.page], ['layout.json', 'keys', undefined]);
-  assert.deepEqual(errors({ data: 'layout.json' }), ['data 和 renderer 要一起写']);
-  assert.deepEqual(errors({ page: 'page.js', renderer: 'keys' }), ['data 和 renderer 要一起写']);
-  assert.deepEqual(errors({ page: 'page.js', data: 'layout.json', renderer: 'keys' }), ['data 是没有页面代码的部件的数据，不和 page 一起写']);
-  for (const renderer of ['kb', 'Keys', 5]) assert.deepEqual(errors({ data: 'layout.json', renderer }), ['renderer 要是清单 requires 里写了的服务名'], String(renderer));
-  assert.deepEqual(errors({ data: 'layout.json', renderer: 'keys', requires: undefined }), ['renderer 要是清单 requires 里写了的服务名']);
-  assert.deepEqual(errors({}), ['写了 slot 的组件要有 page 入口或 data 数据文件']);
+  assert.deepEqual(errors({ data: 'layout.json' }), ['data 与 renderer 须同时声明']);
+  assert.deepEqual(errors({ page: 'page.js', renderer: 'keys' }), ['data 与 renderer 须同时声明']);
+  assert.deepEqual(errors({ page: 'page.js', data: 'layout.json', renderer: 'keys' }), ['data 为无页面代码部件的数据，不能与 page 同时声明']);
+  for (const renderer of ['kb', 'Keys', 5]) assert.deepEqual(errors({ data: 'layout.json', renderer }), ['renderer 应为清单 requires 中声明的服务名'], String(renderer));
+  assert.deepEqual(errors({ data: 'layout.json', renderer: 'keys', requires: undefined }), ['renderer 应为清单 requires 中声明的服务名']);
+  assert.deepEqual(errors({}), ['声明 slot 的组件须提供 page 入口或 data 数据文件']);
   // data 要和 slot 一起写
-  assert.deepEqual(errors({ data: 'layout.json', renderer: 'keys', slot: undefined }), ['data 要和 slot 一起写']);
+  assert.deepEqual(errors({ data: 'layout.json', renderer: 'keys', slot: undefined }), ['data 须与 slot 同时声明']);
   // data 是组件包内的相对路径
   assert.ok(errors({ data: '../layout.json', renderer: 'keys' }).length > 0);
   // 都没写的清单里没有这两个字段
@@ -328,12 +328,12 @@ test('data 和 renderer：没有页面代码的部件的数据文件和画它的
   assert.ok(plain.ok && !('data' in plain.manifest) && !('renderer' in plain.manifest));
 });
 
-// 有 page、没有 slot 也没有 provides 的清单报的那一条
-const PAGED = 'page 是面板页面里的代码：要和 slot 一起写(部件)，或清单有 provides(面板页面里提供服务)；主窗口里的代码写在 window';
-// 一样内容都没写的清单报的那一条
-const EMPTY = '清单里没有内容：panel、slot、skin、contributes、page、media、window、main、provides、config 至少写一样';
+// 有 page 但无 slot 和 provides 的清单所报的错误
+const PAGED = 'page 为面板页面代码：须与 slot 同时声明(部件)，或清单声明 provides(在面板页面中提供服务)；主窗口代码应声明于 window';
+// 未填写任何内容的清单所报的错误
+const EMPTY = '清单无有效内容：panel、slot、skin、contributes、page、media、window、main、provides、config 至少须声明一项';
 
-test('slot：部件挂进的插槽名(小写字母、数字和 -)，由面板起；page 要和 slot 一起写，或清单有 provides', () => {
+test('slot：部件挂进的插槽名(小写字母、数字和 -)，由面板命名；page 须与 slot 同时填写，或清单含 provides', () => {
   const errorsOf = (raw: Record<string, unknown>): string[] => {
     const r = parseManifest(raw);
     return r.ok ? [] : r.errors;
@@ -347,10 +347,10 @@ test('slot：部件挂进的插槽名(小写字母、数字和 -)，由面板起
   const service = parseManifest({ ...base, slot: 'widgets', provides: ['notes'] });
   assert.ok(service.ok && service.manifest.slot === 'widgets');
   for (const slot of ['Widgets', 'side page', 'a.b', '', 5, null, ['widgets']]) {
-    assert.deepEqual(errorsOf({ ...base, slot }), ['slot 要是插槽名(小写字母、数字和 -)'], JSON.stringify(slot));
+    assert.deepEqual(errorsOf({ ...base, slot }), ['slot 应为插槽名(小写字母、数字和 -)'], JSON.stringify(slot));
   }
   assert.deepEqual(errorsOf({ ...base, slot: undefined }), [PAGED]);
-  assert.deepEqual(errorsOf({ ...base, page: undefined }), ['写了 slot 的组件要有 page 入口或 data 数据文件']);
+  assert.deepEqual(errorsOf({ ...base, page: undefined }), ['声明 slot 的组件须提供 page 入口或 data 数据文件']);
   // 有 page 没有 slot：提供服务的可以，别的报错
   const lang = { ...base, ...bare, contributes: { keyboard: {} } };
   assert.deepEqual(errorsOf(lang), []);
@@ -361,7 +361,7 @@ test('slot：部件挂进的插槽名(小写字母、数字和 -)，由面板起
   assert.deepEqual(errorsOf({ ...base, slot: undefined, provides: [] }), [PAGED]);
 });
 
-test('contributes：{ 服务名: 数据 }，数据原样留在清单里；这些服务名和 requires 的合起来是必需的；一样内容都没写的清单报错', () => {
+test('contributes：{ 服务名: 数据 }，数据原样留在清单里；这些服务名和 requires 的合起来是必需的；未填写任何内容的清单报错', () => {
   const ok = parseManifest({ ...base, requires: ['keys', 'keyboard'], contributes: { keyboard: { schema: 'clover' }, 'full-keys': [1, 'a'], osc: null } });
   assert.ok(ok.ok);
   assert.deepEqual(ok.manifest.contributes, { keyboard: { schema: 'clover' }, 'full-keys': [1, 'a'], osc: null });
@@ -375,12 +375,12 @@ test('contributes：{ 服务名: 数据 }，数据原样留在清单里；这些
   // 键不是服务名、不是对象
   for (const contributes of [{ Keyboard: {} }, { 'key board': {} }, { 'a.b': {} }, { '': {} }, [], ['keyboard'], 'keyboard', 5, null]) {
     const r = parseManifest({ ...base, contributes });
-    assert.deepEqual(r.ok ? [] : r.errors, ['contributes 要是 { 服务名: 数据 }'], JSON.stringify(contributes));
+    assert.deepEqual(r.ok ? [] : r.errors, ['contributes 应为 { 服务名: 数据 }'], JSON.stringify(contributes));
   }
   const lang = { id: 'yanuo.zh', name: 'z', version: '1.0.0', author: 'y', license: 'MIT' };
   const none = parseManifest({ ...lang, requires: ['full-keys'], uses: ['osc'], icon: 'icon.svg', description: 'd' });
   assert.deepEqual(none.ok ? [] : none.errors, [EMPTY]);
-  // 十样里写了哪一样都算有内容
+  // 十项中填写任意一项即视为有内容
   const config = { type: 'object', dict: { a: { type: 'boolean', meta: { description: 'a', default: true } } } };
   const contents: Record<string, unknown>[] = [
     { panel: { page: 'panel.js', width: 480, height: 200 } }, { slot: 'sidepage', page: 'page.js' }, { skin: 'skin.css' }, { contributes: { keyboard: {} } },
@@ -404,7 +404,7 @@ test('accepts：{ 服务名: 名字 }，服务名要在清单的 provides 里，
   assert.deepEqual(ok.manifest.accepts, accepts);
   assert.deepEqual(errorsOf({ accepts: {} }), []);
   assert.ok(!('accepts' in (parseManifest(svc) as { manifest: object }).manifest));
-  const bad = 'accepts 要是 { 服务名: 名字 }，服务名要在清单的 provides 里';
+  const bad = 'accepts 应为 { 服务名: 名字 }，且服务名须在清单的 provides 中';
   for (const wrong of [{ osc: '地址' }, { keyboard: '' }, { keyboard: 5 }, { keyboard: { fr: 'Langues' } }, { keyboard: '语言', osc: '地址' }, ['keyboard'], 'keyboard', null]) {
     assert.deepEqual(errorsOf({ accepts: wrong }), [bad], JSON.stringify(wrong));
   }
@@ -438,16 +438,16 @@ test('provides 哪种组件都能写；requires 是服务名数组；window 入�
     assert.ok(x.ok && x.manifest.process === name, name);
   }
   assert.ok(!('process' in (parseManifest({ ...svc, provides: ['cloud'], main: 'main.js' }) as { manifest: object }).manifest));
-  assert.deepEqual(errorsOf({ process: 'own' }), ['process 要和 main 入口一起用']);
+  assert.deepEqual(errorsOf({ process: 'own' }), ['process 须与 main 入口同时声明']);
   for (const bad of ['Voice', 'my voice', 'a.b', '', true, 5, ['own'], null]) {
-    assert.deepEqual(errorsOf({ main: 'main.js', process: bad }), ['process 要是 own 或进程名(小写字母、数字和 -)'], JSON.stringify(bad));
+    assert.deepEqual(errorsOf({ main: 'main.js', process: bad }), ['process 应为 own 或进程名(小写字母、数字和 -)'], JSON.stringify(bad));
   }
   const r = parseManifest({ ...base, requires: ['cloud'] });
   assert.ok(r.ok);
   assert.deepEqual(r.manifest.requires, ['cloud']);
 });
 
-test('uses：会用的远程服务名数组，哪种组件都能写；重复的只留一个，空数组等于没写；和 requires 各记各的', () => {
+test('uses：会用的远程服务名数组，哪种组件都能写；重复的只留一个，空数组视为未填写；与 requires 分别记录', () => {
   const r = parseManifest({ ...base, uses: ['keyboard', 'panels', 'keyboard'] });
   assert.ok(r.ok);
   assert.deepEqual([r.manifest.uses, r.manifest.requires], [['keyboard', 'panels'], undefined]);
@@ -459,7 +459,7 @@ test('uses：会用的远程服务名数组，哪种组件都能写；重复的�
   assert.ok(!('uses' in (parseManifest(base) as { manifest: object }).manifest));
   for (const bad of ['keyboard', ['Bad Name'], [5], { keyboard: true }, [''], null]) {
     const x = parseManifest({ ...base, uses: bad });
-    assert.deepEqual(x.ok ? [] : x.errors, ['uses 要是服务名数组(小写字母、数字和 -)'], JSON.stringify(bad));
+    assert.deepEqual(x.ok ? [] : x.errors, ['uses 应为服务名数组(小写字母、数字和 -)'], JSON.stringify(bad));
   }
 });
 
@@ -477,7 +477,7 @@ test('主窗口里的代码写在 window；没有 slot 也没有 provides 的 pa
   assert.deepEqual(errorsOf({ page: 'page.js', window: 'window.js', provides: ['notes'] }), []);
 });
 
-test('shapeOf：形式由清单写了哪些字段定，panel、slot、skin 依次优先；部件带插槽名，数据带 contributes 的第一个服务名', () => {
+test('shapeOf：形式由清单填写的字段决定，panel、slot、skin 依次优先；部件带插槽名，数据带 contributes 的第一个服务名', () => {
   const panel = { page: 'panel.js', width: 480, height: 200 };
   const cases: [Record<string, unknown>, ReturnType<typeof shapeOf>][] = [
     [{ panel }, { form: 'panel' }],
@@ -538,10 +538,10 @@ test('panel：三项必填，其余用默认值；面板的入口写在 panel.pa
   assert.equal(r.manifest.page, undefined);
   assert.deepEqual(panelErrors(undefined), [EMPTY]);
   assert.deepEqual(panelErrors(panelMin, { page: 'page.js' }), [PAGED]);
-  for (const bad of [null, 5, 'panel.js', [panelMin]]) assert.deepEqual(panelErrors(bad), ['panel 要是对象'], JSON.stringify(bad));
+  for (const bad of [null, 5, 'panel.js', [panelMin]]) assert.deepEqual(panelErrors(bad), ['panel 应为对象'], JSON.stringify(bad));
 });
 
-test('panel：写全的清单原样读出来，不认识的键不带出来；插槽读成名字(按清单里的顺序)，写了 single 的另列在 single 里，起了名字的记在 names 里；附着在手上时 glance 默认开', () => {
+test('panel：完整填写的清单按原样读取，未识别的键不保留；插槽读成名字(按清单里的顺序)，写了 single 的另列在 single 里，起了名字的记在 names 里；附着在手上时 glance 默认开', () => {
   const layoutName = { 'zh-Hans': '键盘布局', en: 'Keyboard layout' };
   const full = {
     page: 'dist/panel.js', width: 1400, height: 490, scale: 2, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6,
@@ -560,14 +560,14 @@ test('panel：写全的清单原样读出来，不认识的键不带出来；插
   assert.deepEqual([glance({ anchor: 'left' }), glance({ anchor: 'right' }), glance({ anchor: 'head' }), glance({}), glance({ anchor: 'left', glance: false })], [true, true, false, false, false]);
 });
 
-test('panel：部件、服务也能写 panel，照常要自己的入口；没写 panel 的没有这个字段', () => {
+test('panel：部件和服务也可填写 panel，仍须有各自的入口；未填写 panel 的不含该字段', () => {
   const side = parseManifest({ ...base, panel: panelMin });
   assert.ok(side.ok);
   assert.deepEqual([side.manifest.page, side.manifest.panel?.page], ['page.js', 'panel.js']);
   const service = parseManifest({ ...base, ...bare, provides: ['notes'], main: 'main.js', panel: { ...panelMin, slots: { wrist: {} } } });
   assert.ok(service.ok);
   assert.deepEqual([service.manifest.panel?.slots, service.manifest.panel?.single], [['wrist'], []]);
-  // 部件缺自己的入口照样报错；panel 字段不合格也报
+  // 部件缺少自身入口时同样报错；panel 字段不合格时也报错
   assert.ok(!parseManifest({ ...base, page: undefined, panel: panelMin }).ok);
   assert.ok(!parseManifest({ ...base, panel: { ...panelMin, width: 10 } }).ok);
   const plain = parseManifest(base);
@@ -576,9 +576,9 @@ test('panel：部件、服务也能写 panel，照常要自己的入口；没写
 
 test('panel：入口要是包内的相对路径；宽高要是 64–4096 的整数；纹理(宽 × 高 × scale²)不能超过 4194304 像素', () => {
   for (const page of [undefined, '', '../panel.js', '/panel.js', 'C:\\panel.js', 5]) {
-    assert.deepEqual(panelErrors({ ...panelMin, page }), ['panel.page 要是组件包内的相对路径'], String(page));
+    assert.deepEqual(panelErrors({ ...panelMin, page }), ['panel.page 应为组件包内的相对路径'], String(page));
   }
-  const size = 'panel.width 和 panel.height 要是 64–4096 的整数';
+  const size = 'panel.width 和 panel.height 应为 64–4096 的整数';
   for (const [width, height] of [[63, 200], [480, 63], [4097, 200], [480, 4097], [480.5, 200], ['480', 200], [undefined, 200], [480, null], [0, 0], [-480, 200]]) {
     assert.deepEqual(panelErrors({ ...panelMin, width, height }), [size], `${String(width)}×${String(height)}`);
   }
@@ -588,15 +588,15 @@ test('panel：入口要是包内的相对路径；宽高要是 64–4096 的整�
   assert.deepEqual(panelErrors({ ...panelMin, width: 2048, height: 2048, scale: 1.5 }), [texture]);
   assert.deepEqual(panelErrors({ ...panelMin, width: 1024, height: 1024, scale: 2 }), []);
   assert.deepEqual(panelErrors({ ...panelMin, width: 1025, height: 1024, scale: 2 }), [texture]);
-  // 键盘的尺寸开 2 倍在上限里
+  // 键盘尺寸按 2 倍缩放时未超出上限
   assert.deepEqual(panelErrors({ ...panelMin, width: 1400, height: 490, scale: 2 }), []);
 });
 
-test('panel：scale 只能是 1、1.5、2；fps 要是 1–60 的整数；anchor、spawn 只认名单里的；开关要是 true / false', () => {
+test('panel：scale 只能是 1、1.5、2；fps 要是 1–60 的整数；anchor、spawn 仅接受列表中的值；开关要是 true / false', () => {
   for (const scale of [1, 1.5, 2]) assert.deepEqual(panelErrors({ ...panelMin, scale }), []);
   for (const scale of [0.5, 1.25, 3, '2', null, true]) assert.deepEqual(panelErrors({ ...panelMin, scale }), ['panel.scale 只能是 1、1.5、2'], String(scale));
   for (const fps of [1, 30, 60]) assert.deepEqual(panelErrors({ ...panelMin, fps }), []);
-  for (const fps of [0, 61, 29.97, '30', null]) assert.deepEqual(panelErrors({ ...panelMin, fps }), ['panel.fps 要是 1–60 的整数'], String(fps));
+  for (const fps of [0, 61, 29.97, '30', null]) assert.deepEqual(panelErrors({ ...panelMin, fps }), ['panel.fps 应为 1–60 的整数'], String(fps));
   for (const anchor of ['world', 'head', 'left', 'right']) assert.deepEqual(panelErrors({ ...panelMin, anchor }), []);
   for (const anchor of ['hand', 'World', '', 0, null]) assert.deepEqual(panelErrors({ ...panelMin, anchor }), ['panel.anchor 只能是 world / head / left / right'], String(anchor));
   for (const spawn of ['front', 'low', 'side']) assert.deepEqual(panelErrors({ ...panelMin, spawn }), []);
@@ -604,7 +604,7 @@ test('panel：scale 只能是 1、1.5、2；fps 要是 1–60 的整数；anchor
   for (const key of ['glance', 'keep', 'sound', 'focusable']) {
     assert.deepEqual(panelErrors({ ...panelMin, [key]: true }), []);
     assert.deepEqual(panelErrors({ ...panelMin, [key]: false }), []);
-    for (const v of ['true', 1, null, 'yes']) assert.deepEqual(panelErrors({ ...panelMin, [key]: v }), [`panel.${key} 要是 true / false`], `${key} ${String(v)}`);
+    for (const v of ['true', 1, null, 'yes']) assert.deepEqual(panelErrors({ ...panelMin, [key]: v }), [`panel.${key} 应为 true / false`], `${key} ${String(v)}`);
   }
 });
 
@@ -618,11 +618,11 @@ test('panel：宽度要 minMeters ≤ meters ≤ maxMeters，都在 0.05–3 米
   assert.deepEqual(meters({ meters: 0.8, minMeters: 0.4, maxMeters: 1.6 }), [0.4, 0.8, 1.6]);
   assert.deepEqual(meters({ meters: 0.05, minMeters: 0.05, maxMeters: 3 }), [0.05, 0.05, 3]);
   assert.deepEqual(meters({ meters: 1, minMeters: 1, maxMeters: 1 }), [1, 1, 1]);
-  // 没写范围：默认宽度比 0.1 小或比 2 大时范围跟到它
+  // 未填写范围：默认宽度小于 0.1 或大于 2 时，范围扩展至该宽度
   assert.deepEqual(meters({ meters: 0.08 }), [0.08, 0.08, 2]);
   assert.deepEqual(meters({ meters: 2.5 }), [0.1, 2.5, 2.5]);
   assert.deepEqual(meters({ minMeters: 0.3 }), [0.3, 0.5, 2]);
-  // 写了的值不合格一律报错，不替它换成合格的值
+  // 已填写的值不合格时一律报错，不自动替换为合格值
   for (const bad of [
     { meters: 0.04 }, { meters: 3.01 }, { meters: '0.5' }, { meters: null }, { minMeters: 0.01 }, { maxMeters: 4 },
     { meters: 0.3, minMeters: 0.4 }, { meters: 1.7, maxMeters: 1.6 }, { minMeters: 1, maxMeters: 0.2 }, { meters: 0.08, minMeters: 0.1 }, { meters: 2.5, maxMeters: 2 },
@@ -630,8 +630,8 @@ test('panel：宽度要 minMeters ≤ meters ≤ maxMeters，都在 0.05–3 米
   ]) assert.deepEqual(meters(bad), [range], JSON.stringify(bad));
 });
 
-test('panel：slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，值里只认 single: true 和 name(文字或按语言写)；几处不合格时每处报一条', () => {
-  const slots = 'panel.slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，里面只认 "single": true(只放一个部件)和 "name"(插槽的名字)';
+test('panel：slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -)，值中仅接受 single: true 和 name(文字或按语言写)；几处不合格时每处报一条', () => {
+  const slots = 'panel.slots 应为 { 插槽名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "single": true(仅放一个部件)和 "name"(插槽名称)';
   for (const ok of [{}, { wrist: {} }, { 'side-page': {}, slot2: { single: true } }, { wrist: { name: '手腕' } }, { wrist: { single: true, name: { ja: '手首', en: 'Wrist' } } }]) {
     assert.deepEqual(panelErrors({ ...panelMin, slots: ok }), [], JSON.stringify(ok));
   }
@@ -642,14 +642,14 @@ test('panel：slots 要是 { 插槽名: {} }(名字用小写字母、数字和 -
     { layout: { name: '' } }, { layout: { name: 5 } }, { layout: { name: { fr: 'Clavier' } } }, { layout: { name: '布局', label: '布局' } },
   ]) assert.deepEqual(panelErrors({ ...panelMin, slots: bad }), [slots], JSON.stringify(bad));
   assert.deepEqual(panelErrors({ page: '../x.js', width: 10, height: 200, scale: 3, fps: 0, meters: 9, anchor: 'hand', spawn: 'up', keep: 'yes', slots: 'a' }), [
-    'panel.page 要是组件包内的相对路径',
-    'panel.width 和 panel.height 要是 64–4096 的整数',
+    'panel.page 应为组件包内的相对路径',
+    'panel.width 和 panel.height 应为 64–4096 的整数',
     'panel.scale 只能是 1、1.5、2',
-    'panel.fps 要是 1–60 的整数',
+    'panel.fps 应为 1–60 的整数',
     'panel.minMeters ≤ panel.meters ≤ panel.maxMeters，都在 0.05–3 米',
     'panel.anchor 只能是 world / head / left / right',
     'panel.spawn 只能是 front / low / side',
-    'panel.keep 要是 true / false',
+    'panel.keep 应为 true / false',
     slots,
   ]);
 });
@@ -660,7 +660,7 @@ test('parsePanel：只校验 panel 字段；没写时没有面板也不报错', 
   assert.deepEqual(errors, []);
   assert.deepEqual(parsePanel(panelMin, errors)?.page, 'panel.js');
   assert.equal(parsePanel({ ...panelMin, width: 1 }, errors), undefined);
-  assert.deepEqual(errors, ['panel.width 和 panel.height 要是 64–4096 的整数']);
+  assert.deepEqual(errors, ['panel.width 和 panel.height 应为 64–4096 的整数']);
 });
 
 test('同类里只用一个的是皮肤和挂进单选插槽的部件，各有选用记录的键', () => {

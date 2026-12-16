@@ -1,4 +1,4 @@
-// 新版本的发布说明收成条目(src/shared/update-notes.ts)：只留小标题、列表项、段落的文字；发布日期和发布页地址的收窄。
+// 将新版本的发布说明解析为条目(src/shared/update-notes.ts)：仅保留小标题、列表项、段落的文字；发布日期和发布页地址的收窄。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ const FEED = [
   '<p>安装包 SHA256：<code>35d78b7dc2d69daafee5c2dac611f2b689aef5c805d8d25c453694bf92f7a48e</code></p>',
 ].join('\n');
 
-test('发布说明：小标题、列表项、段落各成一条，照原来的次序；安装包校验值那一行不要', () => {
+test('发布说明：小标题、列表项、段落各成一条，保持原有次序；舍弃安装包校验值所在行', () => {
   assert.deepEqual(notesOf(FEED), [
     { kind: 'text', text: '第二个测试版，以下是上一版之后的改动。' },
     { kind: 'heading', text: '新增' },
@@ -38,11 +38,11 @@ test('发布说明：只留文字，里面的标签、属性、脚本都不进�
     { kind: 'item', text: '大写的标签' },
   ]);
   for (const n of notes) assert.deepEqual(Object.keys(n), ['kind', 'text']);
-  // 认不得的块(脚本、图片、表格)整个不要
+  // 无法识别的块(脚本、图片、表格)整体舍弃
   assert.deepEqual(notesOf('<script>alert(1)</script><img src=x onerror=alert(1)><p>正文</p><table><tr><td>格</td></tr></table>'), [{ kind: 'text', text: '正文' }]);
 });
 
-test('发布说明：没有认得的块时按行当成段落；空的、不是字符串的没有条目', () => {
+test('发布说明：无可识别的块时按行视为段落；空的、不是字符串的没有条目', () => {
   assert.deepEqual(notesOf('第一行\n\n  第二行  \r\n校验值 35d78b7dc2d69daafee5c2dac611f2b689aef5c805d8d25c453694bf92f7a48e'), [{ kind: 'text', text: '第一行' }, { kind: 'text', text: '第二行' }]);
   for (const raw of ['', '   ', null, undefined, 42, {}, [], [{}], [{ note: 7 }], '<p></p><ul><li> </li></ul>']) assert.deepEqual(notesOf(raw), [], JSON.stringify(raw));
 });

@@ -39,7 +39,7 @@ test('总线：on 返回的函数取消这一个监听；close 取消这个组�
   hub.deliver('x', null);
   hub.deliver('y', null);
   assert.deepEqual(got, ['a2', 'b', 'b']);
-  // 关掉之后还能发，再登记的监听照常收
+  // 关闭后仍可发送，重新登记的监听正常接收
   a.bus.on('x', () => got.push('again'));
   b.bus.send('x');
   assert.deepEqual(got, ['a2', 'b', 'b', 'b', 'again']);
@@ -57,7 +57,7 @@ test('组件数据的接口：get / set / delete 各转成一次调用，get 给
   assert.deepEqual(calls, [{ op: 'get', key: 'k' }, { op: 'set', key: 'k', value: [1] }, { op: 'delete', key: 'k' }]);
 });
 
-test('总线：一个频道有了第一个监听时登记一次，最后一个取消时取消登记；各频道各算各的，取消两次不重复', () => {
+test('总线：一个频道有了第一个监听时登记一次，最后一个取消时取消登记；各频道分别计数，取消两次不重复', () => {
   const listened: [string, boolean][] = [];
   const hub = createBus(() => undefined, () => undefined, (channel, on) => listened.push([channel, on]));
   const a = hub.open();
@@ -75,12 +75,12 @@ test('总线：一个频道有了第一个监听时登记一次，最后一个�
   b.bus.on('x', () => undefined);
   b.bus.on('y', () => undefined);
   assert.deepEqual(listened.slice(3), [['x', true]]);
-  // 组件卸载：它是最后一个监听的频道取消登记，别人还在听的不取消
+  // 组件卸载：它是最后一个监听的频道取消登记，仍有其他监听的频道不取消登记
   b.close();
   assert.deepEqual(listened.slice(4), [['x', false]]);
   a.close();
   assert.deepEqual(listened.slice(5), [['y', false]]);
-  // 关掉之后 on 返回的取消函数不会重复取消登记
+  // 关闭后 on 返回的取消函数不会重复取消登记
   const late = a.bus.on('z', () => undefined);
   a.close();
   late();

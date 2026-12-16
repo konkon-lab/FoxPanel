@@ -9,7 +9,7 @@ export const LOCALES = ['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'] as const;
 export type Locale = typeof LOCALES[number];
 export type LanguageSetting = 'system' | Locale;
 
-// 组件：顺序(装上的先后，可调)、关掉的、各组件的设置、开发者模式加载的文件夹、
+// 组件：顺序(按安装先后，可调整)、已停用的组件、各组件的设置、开发者模式加载的文件夹、
 // 自建分组、折叠的分组、改过的显示名、组件市场
 export interface ComponentSettings {
   order: string[];
@@ -56,7 +56,7 @@ export interface MarketItem {
 // 一个组件包或组合包的详情
 export interface MarketPackage {
   name: string;
-  version: string;            // 这次看的版本
+  version: string;            // 当前查看的版本
   versions: string[];         // 全部版本，新的在前
   // 这个版本的 foxpanel 字段；没有或不合格时为 null。组合包时是主组件的摘要，没有主组件时是包里第一个组件的
   component: MarketSummary | null;
@@ -68,7 +68,7 @@ export interface MarketPackage {
   readyAt?: string;           // 这个版本发布不满一天时：能装的时间(ISO)；没有发布时间时为空字符串
 }
 
-// 组件项目里 npm 包的改动：装上(或换版本)、卸载
+// 组件项目中 npm 包的变更：安装(或更换版本)、卸载
 export type NpmOp = { op: 'add'; name: string; version: string } | { op: 'remove'; name: string };
 
 // 分组：数组顺序是组件树里的顺序，成员按 ids 的顺序；不在分组里的组件在树的顶层
@@ -81,9 +81,9 @@ export interface ComponentGroup {
 // 组件管理里的一行
 export interface ComponentRow {
   id: string;
-  form: ComponentForm;                      // 形式(界面上当类别)：由清单的字段定，见 shapeOf
+  form: ComponentForm;                      // 形式(界面上作为类别显示)：由清单字段决定，见 shapeOf
   of?: string;                              // 部件挂进的插槽名、数据给的服务名
-  label?: Text;                             // 那个插槽、那种数据的名字(由开这个扩展点的组件起)；没起名时没有
+  label?: Text;                             // 该插槽或该类数据的名称(由开放此扩展点的组件命名)；未命名时缺省
   single?: string;                          // 同类里只用一个的组件(皮肤、单选插槽的部件)：它在选用记录里的键
   name: Text;
   version: string;
@@ -92,7 +92,7 @@ export interface ComponentRow {
   description?: Text;
   icon?: string;                            // fox:// 地址
   folder: string;
-  active: boolean;                          // 正在用：开着、必需的服务都有；皮肤和单选插槽的部件还要是选用的那个
+  active: boolean;                          // 已启用：处于开启状态且必需的服务齐备；皮肤和单选插槽的部件还须为选用的组件
   on: boolean;                              // 开关
   code: boolean;                            // 带代码：page / window / main 入口，或包里有 Lua 脚本
   dev: boolean;                             // 开发者模式从文件夹加载的
@@ -113,7 +113,7 @@ export interface ComponentRow {
   serves?: { name: string; serving: boolean; rivals: number }[];
   requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
   picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
-  // 待命的远程服务名：这个组件登记了、没生效，同名的提供者里排最前的那个登记着在生效，并且有组件进程或页面订阅着这个名字的状态(use)
+  // 待命的远程服务名：这个组件登记了、没生效，同名提供者中排序最前的登记正在生效，并且有组件进程或页面订阅着这个名字的状态(use)
   standby?: string[];
   // 正在提供的功能(按运行状态)：panel = 它的面板在面板目录里；part / skin / data = 它是这种形式并且在用
   features?: ComponentForm[];
@@ -127,10 +127,10 @@ export interface BrokenComponent {
   dev: boolean;
 }
 
-// 组件进程：没有主进程组件 / 在跑 / 退出后等着重启 / 连续崩溃已停下
+// 组件进程：无主进程组件 / 运行中 / 退出后等待重启 / 连续崩溃已停下
 export type HostStatus = 'idle' | 'running' | 'restarting' | 'crashed';
 
-// 装着的一个组合包
+// 已安装的一个组合包
 export interface PackInfo {
   name: string;             // 包的标识：npm 包名；从文件夹读的包是它 package.json 里的包名，没有时是文件夹名
   title: Text;              // pack.json 的 name
@@ -149,7 +149,7 @@ export interface ComponentList {
   host: HostStatus;
 }
 
-// 选好 zip 后的预览：等用户确认再装
+// 选定 zip 后的预览：用户确认后安装
 export type ComponentPreview =
   | { ok: true; manifest: Manifest; code: boolean; replaces: string | null }   // replaces = 已装的旧版本
   | { ok: false; cancelled: true }
@@ -176,7 +176,7 @@ export type ComponentPatch =
   | { kind: 'groups'; groups: ComponentGroup[] }                  // 自建分组整个换掉
   | { kind: 'fold'; key: string; folded: boolean }
   | { kind: 'name'; id: string; name: string }                    // 空字符串 = 用清单里的名字
-  | { kind: 'none'; key: string };                               // 这一类都不用：key 是皮肤、单选插槽在选用记录里的键
+  | { kind: 'none'; key: string };                               // 该类均不启用：key 为皮肤、单选插槽在选用记录中的键
 
 export const CLOSE_ACTIONS = ['ask', 'tray', 'quit'] as const;
 export type CloseAction = typeof CLOSE_ACTIONS[number];
@@ -243,7 +243,7 @@ export interface LogEntry {
   text: string;
 }
 
-// 运行日志在内存里留的行数(只留最近的)：主进程、主窗口、各组件进程补发给新监听的，都是这么多行
+// 运行日志在内存中保留的行数(仅保留最近的)：主进程、主窗口、各组件进程向新监听方补发的行数均为此值
 export const LOG_KEEP = 2000;
 
 // 写一行运行日志：level 默认 info，source 是组件 id(空 = 宿主)
@@ -282,12 +282,12 @@ export type CodeComponent = PageBase & { url: string };
 // 面板页面要加载的一个组件：带入口的，或没有页面代码的部件(data 是它的数据，交给 renderer 这个服务来画)
 export type PageComponent = CodeComponent | (PageBase & { data: unknown; renderer: string });
 
-// 面板目录的一项：开着的组件声明的一块面板(面板 id 就是组件 id)
+// 面板目录的一项：已启用组件声明的面板(面板 id 即组件 id)
 export interface PanelInfo {
   id: string;
   name: Text;
   icon?: string;                     // 图标地址(svg)
-  width: number;                     // 清单里的页面宽高(CSS 像素)；页面可以自己改宽高，这一刻的经页面的尺寸通知给显示方
+  width: number;                     // 清单里的页面宽高(CSS 像素)；页面可自行调整宽高，当前尺寸经页面尺寸通知告知显示方
   height: number;
   scale: number;                     // 纹理倍数：纹理像素 = 页面像素 × scale
   fps: number;                       // 帧率上限
@@ -300,7 +300,7 @@ export interface PanelInfo {
   keep: boolean;                     // 收起后页面不关
 }
 
-// 一块面板的页面要加载的东西。入口地址带入口文件的修改时间(?t=)，文件变了整份计划跟着变
+// 一块面板的页面需加载的内容。入口地址附带入口文件的修改时间(?t=)，文件变更时整个计划随之更新
 export interface PanelPlan {
   kind: 'panel';
   id: string;                        // 面板 id
@@ -308,8 +308,8 @@ export interface PanelPlan {
   root: CodeComponent;               // 根组件：铺满整页
   parts: Record<string, PageComponent[]>;    // 插槽名 → 这个插槽里的部件，按组件顺序
   services: CodeComponent[];         // 根组件和部件要用的服务(沿提供者的 requires 逐层取)里有页面入口的提供者，按组件顺序
-  remotes: string[];                 // 这一页够得着的远程服务名
-  skin: string | null;               // 皮肤 css 地址
+  remotes: string[];                 // 本页面可访问的远程服务名
+  skin: string | null;              // 皮肤 css 地址
   sound: boolean;                    // 页面出声(按键音)
   focusable: boolean;                // 桌面窗口可以取得键盘焦点；为假的窗口点它不改变桌面的前台，始终在别的窗口上面、不能最小化
   preview: boolean;                  // 页面显示在普通窗口里
@@ -319,16 +319,16 @@ export interface PanelPlan {
 export interface MediaPlan {
   kind: 'media';
   components: CodeComponent[];
-  remotes: string[];                 // 这一页够得着的远程服务名
+  remotes: string[];                 // 本页面可访问的远程服务名
 }
 
 // 画布页面要加载的东西：主进程组件自己开的离屏页面，只加载这个组件包里的一个入口。
-// 入口地址带入口文件的修改时间(?t=)，文件变了整份计划跟着变
+// 入口地址附带入口文件的修改时间(?t=)，文件变更时整个计划随之更新
 export interface CanvasPlan {
   kind: 'canvas';
   id: string;                        // 开它的组件 id
   component: CodeComponent;          // 入口 fox://component/<id>/<入口路径>，带这个组件的设置
-  remotes: string[];                 // 这一页够得着的远程服务名
+  remotes: string[];                 // 本页面可访问的远程服务名
 }
 
 // 面板页面、媒体页面、画布页面的外观和界面语言
@@ -349,7 +349,7 @@ export interface UpdateState {
   version?: string;
   percent?: number;
   message?: string;
-  notes?: UpdateNote[];   // 新版本的发布说明；有新版本、下载中、下好了时带着，更新源没给时没有
+  notes?: UpdateNote[];   // 新版本的发布说明；有新版本、下载中、下载完成时提供，更新源未提供时缺省
   date?: string;          // 新版本的发布日期(本地的 YYYY-MM-DD)；更新源没给时没有
   url?: string;           // 新版本的发布页(https 地址)；更新源不是 GitHub 时没有
 }
@@ -448,7 +448,7 @@ export interface PageSize {
 
 // 面板页面、媒体页面、画布页面的 window.fox(dist/preload-page.cjs)
 export interface PageApi {
-  plan(): Promise<PanelPlan | MediaPlan | CanvasPlan>;  // 这一页要加载的东西
+  plan(): Promise<PanelPlan | MediaPlan | CanvasPlan>;  // 本页面需加载的内容
   look(): Promise<PageLook>;
   onLook(fn: (look: PageLook) => void): void;           // 深色或界面语言变了
   setDark(on: boolean): void;                           // 全部面板一起换深色 / 浅色；只有面板页面能调
@@ -456,7 +456,7 @@ export interface PageApi {
   hide(): void;                                         // 请显示方收起这块面板；只有面板页面能调，没有显示方时无效
   // 改这一页的宽高(CSS 像素，null = 清单里的值)，返回改成的宽高；只有面板页面能调
   resize(width: number | null, height: number | null): Promise<PageSize>;
-  storageCall(id: string, call: StorageOp): Promise<unknown>;   // 组件的数据；id 要是这一页加载的组件
+  storageCall(id: string, call: StorageOp): Promise<unknown>;   // 组件的数据；id 须为本页面加载的组件
   busSend(channel: string, data: unknown): void;        // 频道要以这一页某个组件的 id 加「/」开头
   busListen(channel: string, on: boolean): void;        // 登记 / 取消登记一个频道(这一页某个组件的频道，或核心的 core/ 频道)；登记了的才送到这一页
   onBus(fn: (channel: string, data: unknown) => void): void;
@@ -464,7 +464,7 @@ export interface PageApi {
   relayUse(name: string, on: boolean): Promise<void>;   // 订阅 / 退订一个远程服务的状态；当前状态和之后的变化都经 onRelay 送来
   // state 是生效的提供方的状态(没有提供方、它还没发布过时 null)，provider 是它的组件 id(没有生效的提供方时 null)
   onRelay(fn: (name: string, state: unknown, provider: string | null) => void): void;
-  // 调远程服务的一个方法。wait 为 true 时等结果；false 时交给核心就返回
+  // 调用远程服务的一个方法。wait 为 true 时等待结果；为 false 时提交至核心后立即返回
   relayCall(name: string, method: string, args: unknown[], wait: boolean): Promise<unknown>;
 }
 
@@ -472,7 +472,7 @@ export interface PageApi {
 export interface FoxApi {
   init(): Promise<InitPayload>;
   setLanguage(lang: LanguageSetting): Promise<void>;
-  onSettings(fn: (s: Settings) => void): void;          // 设置在别处改了(面板页面换了深色等)
+  onSettings(fn: (s: Settings) => void): void;          // 设置在其他位置被修改(如面板页面切换深色)
   compList(): Promise<ComponentList>;
   onCompList(fn: (list: ComponentList) => void): void;
   compPick(): Promise<ComponentPreview>;               // 选一个组件 zip，解开检查后等确认
@@ -506,7 +506,7 @@ export interface FoxApi {
   winMinimize(): void;
   winMaximize(): void;                                // 最大化 / 还原
   winClose(): void;                                   // 按「关闭窗口时」的设置处理
-  onCloseAsk(fn: () => void): void;                   // 关闭方式为每次询问时点了关闭；有组件接了才会问
+  onCloseAsk(fn: () => void): void;                   // 关闭方式为每次询问时点击关闭；仅在有组件处理该事件时询问
   closeAnswer(action: CloseAction | null): void;     // null = 取消
   setApp(patch: Partial<AppSettings>): Promise<void>;
   graphics(): Promise<GraphicsState>;

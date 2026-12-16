@@ -35,7 +35,7 @@ export function parseSummary(o: unknown): MarketSummary | null {
   if (!isObject(o)) return null;
   const form = o['form'];
   if (!isComponentId(o['id']) || !isForm(form) || !isText(o['name'])) return null;
-  // 部件和数据要带 of(插槽名、服务名)，别的形式没有这一栏
+  // 部件和数据要带 of(插槽名、服务名)，其他形式无此字段
   const of = o['of'];
   const named = form === 'part' || form === 'data';
   if (named !== (typeof of === 'string' && SLUG.test(of))) return null;

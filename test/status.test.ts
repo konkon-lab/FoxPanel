@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStatusItem } from '../src/shared/status.ts';
 
-test('状态栏项：灯和名字必填；多余和格式不对的字段丢掉；卡片里的行只留文字', () => {
+test('状态栏项：指示灯和名称为必填；多余及格式错误的字段予以丢弃；卡片中的行仅保留文字', () => {
   assert.equal(parseStatusItem(null), null);
   assert.equal(parseStatusItem({ led: 'red', label: 'OSC' }), null);
   assert.equal(parseStatusItem({ led: 'ok' }), null);

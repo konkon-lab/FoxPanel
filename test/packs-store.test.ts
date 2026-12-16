@@ -65,11 +65,11 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
 test('扫描：组合包里有一个组件不合格时整包记成不能加载的一条，里面的组件一个都不加载', async t => {
   const cases: [string, (at: string) => void, RegExp][] = [
     ['清单不合格', at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({ id: 'test.tts' })), /^tts：/],
-    ['版本和包的不一样', at => single(path.join(at, 'tts'), 'test.tts', '1.0.1'), /tts：version 1\.0\.1 和包的 1\.0\.0 不一样/],
+    ['版本和包的不一样', at => single(path.join(at, 'tts'), 'test.tts', '1.0.1'), /tts：version 1\.0\.1 与包版本 1\.0\.0 不一致/],
     ['id 重复', at => single(path.join(at, 'tts'), 'test.main'), /id test\.main 和 main 重复/],
     ['缺少清单', at => fs.rmSync(path.join(at, 'asr', 'component.json')), /asr：缺少 component\.json/],
     ['嵌套', at => fs.writeFileSync(path.join(at, 'asr', 'pack.json'), '{}'), /asr：组合包里不能再有组合包/],
-    ['pack.json 不合格', at => fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ name: 'P', version: '1.0.0', components: ['main'], extra: 1 })), /pack\.json：不认识的字段 extra/],
+    ['pack.json 不合格', at => fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ name: 'P', version: '1.0.0', components: ['main'], extra: 1 })), /pack\.json：未知字段 extra/],
     ['pack.json 读不了', at => fs.writeFileSync(path.join(at, 'pack.json'), '{'), /读不了 pack\.json/],
     ['数据文件读不了', at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({
       id: 'test.tts', name: 'T', version: '1.0.0', author: 'test', license: 'MIT', slot: 'sidepage', data: 'data.json', renderer: 'main', requires: ['main'],

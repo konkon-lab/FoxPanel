@@ -23,26 +23,26 @@ export interface AppInfo {
   version: string;                                                                       // 程序版本
   packaged: boolean;                                                                     // 是安装包里的程序，不是从源码启动的
   locale: Locale;                                                                        // 界面语言
-  // 装着的全部组件，按组件顺序；on = 开关开着，active = 正在用(开着、必需的服务都有，皮肤和单选插槽的部件还要是选用的那个)，
+  // 装着的全部组件，按组件顺序；on = 开关开着，active = 正在用(开着、必需的服务都有，皮肤和单选插槽的部件还须为被选用者)，
   // serves = 清单 provides 里它是生效的提供者的那些服务名
   components: { id: string; name: Text; dir: string; manifest: Manifest; on: boolean; active: boolean; serves: string[] }[];
 }
 
 // 主进程组件要宿主做的事(带 req 的要回 reply)：开关一个组件、读写系统剪贴板
 export type AppRequest =
-  // component = 发这条消息的组件；id 的清单 provides 里要有 component 的清单 requires、uses 里写了的服务名，否则不做
+  // component = 发这条消息的组件；id 的清单 provides 里要有 component 的清单 requires、uses 里写了的服务名，否则不执行
   | { t: 'setOn'; component: string; id: string; on: boolean }
-  | { t: 'clipRead'; req: number }                                // 回剪贴板里的文字，读不了回空串
+  | { t: 'clipRead'; req: number }                                // 返回剪贴板中的文字，无法读取时返回空串
   | { t: 'clipWrite'; text: string };
 
 // 远程服务：组件进程发给宿主的。component = 发这条消息的组件 id
 export type RelayRequest =
   | { t: 'rvServe'; component: string; name: string }                                   // 登记成 name 的提供方
-  | { t: 'rvClose'; component: string; name: string }                                   // 撤掉登记
+  | { t: 'rvClose'; component: string; name: string }                                   // 撤销登记
   | { t: 'rvState'; component: string; name: string; state: unknown }                   // 提供方发布状态
   | { t: 'rvUse'; name: string; on: boolean }                                           // 这个进程订阅 / 退订 name 的状态
   | { t: 'rvEvery'; name: string; on: boolean }                                         // 这个进程订阅 / 退订 name 的全部提供方
-  // 带 req 的等 reply；to = 交给哪个提供方(组件 id)，不写时交给生效的那个，这个进程订阅着 name 的全部提供方时才到得了排在后面的；
+  // 带 req 的等 reply；to = 交给哪个提供方(组件 id)，未指定时交给生效的提供方，该进程订阅了 name 的全部提供方时才可送达排序靠后的提供方；
   // wait = 等结果等多久(毫秒)，宿主夹在 15 秒到 60 秒之间，不写时 15 秒
   | { t: 'rvCall'; component: string; req?: number; name: string; to?: string; method: string; args: unknown[]; wait?: number }
   | { t: 'rvResult'; req: number; value?: unknown; error?: string };                    // 提供方回 rvInvoke 的结果
@@ -66,7 +66,7 @@ export type PanelInput =
   | { kind: 'leave' };
 
 // 面板页面、画布页面的状态：在加载、加载好了、出错了(加载失败、渲染进程退出、开不了)、
-// 没了(面板不在目录里、开画布页面的组件不在用了、窗口被关、被别的进程接走)
+// 页面已失效(面板不在目录中、打开画布页面的组件已停用、窗口已关闭或已转交其他进程)
 export type PanelPageState = 'loading' | 'ready' | 'failed' | 'gone';
 
 // 画布页面的 id：开它的组件 id、「/」、入口路径(组件 id 里没有「/」，和面板 id 不会相同)
@@ -90,7 +90,7 @@ export type PanelRequest =
   // 开 component 自己的画布页面：entry 是它包里的入口路径，后四项见 CanvasShape
   | { t: 'pnCanvas'; component: string; entry: string; width: number; height: number; scale: number; fps: number }
   | { t: 'pnResize'; component: string; id: string; width: number; height: number }   // 改画布页面的宽高(CSS 像素)；面板页面不认
-  | { t: 'pnClose'; component: string; id: string; linger: boolean }   // linger = 页面留着进保留期(组件停用)，否则销毁
+  | { t: 'pnClose'; component: string; id: string; linger: boolean }   // linger = 页面保留并进入保留期(组件停用)，否则销毁
   | { t: 'pnRelease'; component: string; id: string; seq: number }     // 这一帧用完了
   | { t: 'pnInput'; component: string; id: string; event: PanelInput }
   | { t: 'pnPaint'; component: string; id: string; on: boolean }       // 停画 / 恢复
@@ -98,7 +98,7 @@ export type PanelRequest =
 
 // 宿主 → 组件进程
 export type ToProcess =
-  // shared = 指向宿主那份的模块(名字 → 地址)；dataDir = 数据文件夹；panels = 面板目录
+  // shared = 指向宿主所提供版本的模块(名字 → 地址)；dataDir = 数据文件夹；panels = 面板目录
   | { t: 'load'; components: HostComponent[]; info: AppInfo; panels: PanelInfo[]; shared: Record<string, string>; dataDir: string; appDir: string }
   | { t: 'apply'; components: HostComponent[] }   // 进程启动后组件列表变了：只加载、卸载、重载变了的
   | { t: 'bus'; channel: string; data: unknown }
@@ -108,13 +108,13 @@ export type ToProcess =
   | { t: 'pnList'; panels: PanelInfo[] }                      // 面板目录变了
   // 以下四条是面板页面、画布页面的；component = 本进程里开这一页的组件，id = 页面 id(面板 id 或画布页面的 id)
   | { t: 'pnFrame'; component: string; id: string; seq: number; handle: string; width: number; height: number }   // 一帧：handle = 复制进本进程的 NT 句柄(十进制)，宽高是这一帧纹理的像素
-  | { t: 'pnDrop'; component: string; id: string; seq: number }                  // 宿主放掉了这一帧(压着的帧太多)，不能再用
+  | { t: 'pnDrop'; component: string; id: string; seq: number }                  // 宿主已释放该帧(持有的帧过多)，不可再使用
   | { t: 'pnSize'; component: string; id: string; width: number; height: number }   // 这一页的纹理像素(窗口方式下是页面像素)
   | { t: 'pnState'; component: string; id: string; state: PanelPageState; detail?: string }
   // 订阅了的远程服务：生效的提供方的组件 id(没有时 null)和它的状态(没有提供方、它还没发布过时 null)
   | { t: 'rvState'; name: string; state: unknown; provider: string | null }
   | { t: 'rvList'; name: string; list: RelayProvider[] }      // 订阅了全部提供方的远程服务：登记了的提供方，按组件顺序
-  // 本进程里 component 对 name 的登记生效没有：同名提供者里排最前的那个生效，on 为假 = 等着。登记时发一次，之后变了才发
+  // 本进程里 component 对 name 的登记生效没有：同名提供者中排序最前者生效，on 为假表示待命。登记时发一次，之后变了才发
   | { t: 'rvActive'; name: string; component: string; on: boolean }
   // 远程服务的一次调用：component = 本进程里的提供方，caller = 宿主填的调用者；带 req 的要回 rvResult
   | { t: 'rvInvoke'; req?: number; name: string; component: string; method: string; args: unknown[]; caller: Caller };

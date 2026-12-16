@@ -1,20 +1,20 @@
-// 新版本的发布说明(更新源给的 HTML)收成一条条文字：小标题、列表项、段落，只留文字，标签和属性都不要。
-// 主窗口照这些条目自己画，不把更新源给的 HTML 放进页面。另有发布日期和发布页地址的收窄。
+// 新版本的发布说明(更新源提供的 HTML)整理为若干条文字：小标题、列表项、段落，仅保留文字，舍弃标签和属性。
+// 主窗口依据这些条目自行渲染，不将更新源提供的 HTML 放入页面。另包含发布日期和发布页地址的收窄。
 
 import type { UpdateNote } from './types.ts';
 
 const NOTES_MAX = 60;         // 最多留这么多条
-const NOTE_CHARS_MAX = 500;   // 一条最多这么多个字，多的截掉
-const NOTES_INPUT_MAX = 100_000;   // 发布说明超过这么多个字符的部分不看
+const NOTE_CHARS_MAX = 500;   // 每条的最大字数，超出部分截断
+const NOTES_INPUT_MAX = 100_000;   // 发布说明中超出此字符数的部分不予处理
 
-// 认得的块：小标题、列表项、段落
+// 可识别的块：小标题、列表项、段落
 const BLOCK = /<(h[1-6]|li|p)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
-// 安装包的校验值(64 位十六进制)：发版时附在发布说明末尾的那一行不显示
+// 安装包的校验值(64 位十六进制)：发版时附于发布说明末尾的该行不显示
 const DIGEST = /\b[0-9a-f]{64}\b/i;
 
 const ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: '\'', nbsp: ' ' };
 
-// 字符实体换回字符；不认识的原样留着
+// 将字符实体还原为字符；无法识别的保持原样
 function decode(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
     if (name.startsWith('#')) {
@@ -28,7 +28,7 @@ function decode(text: string): string {
 // 一段 HTML 里的文字：去掉标签，实体换回字符，连续的空白并成一个空格
 const plain = (html: string): string => decode(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, NOTE_CHARS_MAX);
 
-// 一个版本的发布说明：更新源给的是字符串，或者几个版本各一份 { note } 的数组(取第一份，最新的那个版本)
+// 一个版本的发布说明：更新源给的是字符串，或者几个版本各一份 { note } 的数组(取第一份，即最新版本)
 function textOf(raw: unknown): string {
   if (typeof raw === 'string') return raw;
   const first: unknown = Array.isArray(raw) ? raw[0] : null;
