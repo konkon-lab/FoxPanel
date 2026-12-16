@@ -24,6 +24,12 @@ export interface ActiveSet {
   priority: number;
 }
 
+// 二维动作的值：x 向右为正、y 向上为正，范围均为 -1–1
+export interface Axis {
+  x: number;
+  y: number;
+}
+
 // 设备姿态、事件和动作
 export interface TrackingVr {
   // 结束这次连接；之后姿态均为无效
@@ -40,6 +46,8 @@ export interface TrackingVr {
   activate(...sets: readonly ActiveSet[]): void;
   // 数字动作在某个输入源(手)上的状态
   button(action: Handle, source: Handle): Button;
+  // 二维动作在某个输入源(手)上的值；未绑定按键或动作集未激活时为 (0, 0)
+  vector(action: Handle, source: Handle): Axis;
 }
 
 // 加上悬浮窗口。位置所在的空间和 poses 的相同

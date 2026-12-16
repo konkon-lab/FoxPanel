@@ -1,11 +1,11 @@
-// 不碰原生库的 Vr 和 Gpu：公共部分在 _shared/openvr/fake.ts，这里加手柄模型里的指尖、二维动作、求交和应用登记；
-// 指尖、模型名、二维动作的值、求交结果由外部设定。
+// 不碰原生库的 Vr 和 Gpu：公共部分在 _shared/openvr/fake.ts，这里加手柄模型里的指尖、求交和应用登记；
+// 指尖、模型名、求交结果由外部设定。
 
 import { GpuLost } from '../../_shared/d3d/com.ts';
 import type { Handle } from '../../_shared/openvr/api.ts';
 import { FakeFrameGpu, FakeOverlayVr, type Call, type FakeOverlay } from '../../_shared/openvr/fake.ts';
 import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
-import type { Axis, Gpu, Hit, Tip, Vr } from './api.ts';
+import type { Gpu, Hit, Tip, Vr } from './api.ts';
 
 export const FAKE_MODEL = 'fake_controller';   // 没设过模型名的设备的模型名
 
@@ -18,7 +18,6 @@ export class FakeVr extends FakeOverlayVr<Vr> implements Vr {
 
   private readonly tips = new Map<number, Mat34>();       // 设备序号 → 指尖相对手柄的变换
   private readonly models = new Map<number, string>();    // 设备序号 → 模型名；没设过的是 FAKE_MODEL
-  private readonly tilts = new Map<string, Axis>();       // 「动作名 输入源名」→ 二维动作的值
 
   // ---------- 外部设定的输入 ----------
 
@@ -31,11 +30,6 @@ export class FakeVr extends FakeOverlayVr<Vr> implements Vr {
   // 设备的模型名；空串 = 读不到
   setModel(device: number, name: string): void {
     this.models.set(device, name);
-  }
-
-  // 二维动作 action 在输入源 source 上的值(都写路径)；仅在其动作集激活期间可读取
-  tilt(action: string, source: string, value: Axis): void {
-    this.tilts.set(`${action} ${source}`, value);
   }
 
   // 悬浮窗口当前在面板空间中的姿态：附着于设备的按该设备当前姿态计算，设备姿态无效时为 null
@@ -66,12 +60,6 @@ export class FakeVr extends FakeOverlayVr<Vr> implements Vr {
   setManifest(file: string): number {
     this.note('setManifest', file);
     return this.manifestError;
-  }
-
-  vector(action: Handle, device: Handle): Axis {
-    this.note('vector', action, device);
-    const key = this.keyOf(action, device);
-    return (this.isActive(key) ? this.tilts.get(key) : undefined) ?? { x: 0, y: 0 };
   }
 
   pulse(action: Handle, device: Handle, seconds: number, strength: number): void {

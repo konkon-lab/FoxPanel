@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
-import type { Button, Handle } from '../components/_shared/openvr/api.ts';
+import type { Axis, Button, Handle } from '../components/_shared/openvr/api.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, ROLE_LEFT } from '../components/_shared/openvr/structs.ts';
 import type { SpaceBackend, SpaceVr } from '../components/playspace/src/api.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
@@ -58,6 +58,7 @@ class FakeSpace implements SpaceVr {
     return this.handles.push(name) - 1;
   }
   activate(): void { /* 动作集一直是最新的 */ }
+  vector(): Axis { return { x: 0, y: 0 }; }
   button(action: Handle, source: Handle): Button {
     return { down: this.down.has(`${this.handles[Number(action)]} ${this.handles[Number(source)]}`), changed: false };
   }

@@ -2,7 +2,7 @@
 // 每帧根据本帧的按键和上一帧保存的状态，计算新的状态和发生的事件(进入、退出、按键、右摇杆的方向)。均为纯函数。
 
 import type { ControllerKind, PadKey } from '@konkon-lab/foxpanel-sdk';
-import type { Axis } from './api.ts';
+import type { Axis } from '../../_shared/openvr/api.ts';
 
 const HOLD_SECONDS = 0.4;     // 进入所需的左摇杆按住时长(秒)
 const TILT_ON = 0.6;          // 右摇杆偏离中心达到该值时视为推向一侧(0–1)

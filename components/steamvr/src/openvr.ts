@@ -12,10 +12,10 @@ import { closeOpenVr, openTables, runtimeRunning } from '../../_shared/openvr/en
 import { applyDir, applyPoint, distance, invert, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import type { Tables } from '../../_shared/openvr/protos.ts';
 import {
-  EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, SIZE,
+  EVENT_QUIT, HMD_DEVICE, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, PROP_MODEL_NUMBER, PROP_RENDER_MODEL,
 } from '../../_shared/openvr/structs.ts';
 import { levelBetween } from './geometry.ts';
-import type { Axis, ConnectOptions, Tip, Vr } from './api.ts';
+import type { ConnectOptions, Tip, Vr } from './api.ts';
 
 const MODEL_NAME_BYTES = 1024;        // 读设备型号和模型名的缓冲大小(字节)
 const PULSE_HZ = 160;                 // 手柄振动的频率(Hz)
@@ -218,13 +218,6 @@ export class OpenVR extends OpenVrBase implements Vr {
   }
 
   // ---------- 输入 ----------
-
-  // 二维动作在某只手上的值；读取失败或动作未激活时为 (0, 0)
-  vector(action: Handle, device: Handle): Axis {
-    const d: Record<string, unknown> = {};
-    if (this.inp.analog(action, d, SIZE.analog, device) !== 0 || !d['bActive']) return { x: 0, y: 0 };
-    return { x: Number(d['x'] ?? 0), y: Number(d['y'] ?? 0) };
-  }
 
   pulse(action: Handle, device: Handle, seconds: number, strength: number): void { this.inp.haptic(action, 0, seconds, PULSE_HZ, strength, device); }
 

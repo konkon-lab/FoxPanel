@@ -13,12 +13,6 @@ export interface Hit {
   point: Vec3;
 }
 
-// 二维动作在一只手上的值
-export interface Axis {
-  x: number;
-  y: number;
-}
-
 // 一只手柄的模型和模型里的指尖
 export interface Tip {
   model: string;      // 手柄模型的名字；读不到时为空串
@@ -44,8 +38,6 @@ export interface Vr extends OverlayVr {
 
   // 设置动作清单(actions.json 的路径)；返回错误码，0 = 成功
   setManifest(file: string): number;
-  // 二维动作在某个输入源(手)上的值：x 向右为正、y 向上为正，范围均为 -1–1；未绑定或动作集未激活时为 (0, 0)
-  vector(action: Handle, device: Handle): Axis;
   // 使某只手的手柄振动 seconds 秒，strength 为强度(0–1)
   pulse(action: Handle, device: Handle, seconds: number, strength: number): void;
   // SteamVR 的系统菜单是否打开

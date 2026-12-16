@@ -2,7 +2,7 @@
 // 各方法是对函数表中对应项的薄封装；连接用 entry.ts 的 openTables，结束用 shutdown()。
 
 import koffi from 'koffi';
-import type { ActiveSet, Button, Handle, Pose } from './api.ts';
+import type { ActiveSet, Axis, Button, Handle, Pose } from './api.ts';
 import { closeOpenVr } from './entry.ts';
 import { IDENTITY, type Mat34 } from './mat.ts';
 import type { Tables } from './protos.ts';
@@ -164,6 +164,13 @@ export class OpenVrCore {
     const d: Record<string, unknown> = {};
     if (this.inp.analog(action, d, SIZE.analog, device) !== 0 || !d['bActive']) return null;
     return Number(d['x']);
+  }
+
+  // 二维动作在某只手上的值；读取失败或动作未激活时为 (0, 0)
+  vector(action: Handle, device: Handle): Axis {
+    const d: Record<string, unknown> = {};
+    if (this.inp.analog(action, d, SIZE.analog, device) !== 0 || !d['bActive']) return { x: 0, y: 0 };
+    return { x: Number(d['x'] ?? 0), y: Number(d['y'] ?? 0) };
   }
 
   // 数字动作(digital)或一维模拟动作(analog)在某只手上的状态来自哪个按键：按键的句柄，同一个按键的一样；读取失败或未知时为 null

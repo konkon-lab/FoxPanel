@@ -1,7 +1,7 @@
 // 不碰原生库的 SteamVR 和显卡设备的公共部分：每一次调用都记下来，悬浮窗口、纹理的状态放在内存里；
 // 设备姿态、按键以及哪个方法出错由外部设定。各组件在此之上加自己用到的方法(steamvr/src/fake.ts、screen-translate/src/fake.ts)。
 
-import type { ActiveSet, Button, FrameGpu, Handle, OverlayVr, Pose } from './api.ts';
+import type { ActiveSet, Axis, Button, FrameGpu, Handle, OverlayVr, Pose } from './api.ts';
 import { IDENTITY, type Mat34 } from './mat.ts';
 
 // 一次调用：哪个对象、方法名、参数
@@ -86,6 +86,7 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
   private readonly roles = new Map<number, number>();       // 哪只手 → 设备序号
   private readonly wanted = new Map<string, boolean>();     // 「动作名 输入源名」→ 按没按着
   private readonly latched = new Map<string, Button>();     // 最近一次 activate 时各按键的状态
+  private readonly sticks = new Map<string, Axis>();        // 「动作名 输入源名」→ 二维动作的值；不存在的为 (0, 0)
   private queue: number[] = [];                             // 待取的事件类型
 
   // calls：调用记到哪里；和假的显卡设备给同一个数组时两边的调用按发生的次序排在一起
@@ -118,6 +119,11 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
     this.wanted.set(`${action} ${source}`, down);
   }
 
+  // 二维动作 action 在输入源 source 上的值(均写路径)；仅在其动作集激活期间可读取
+  tilt(action: string, source: string, value: Axis): void {
+    this.sticks.set(`${action} ${source}`, value);
+  }
+
   // 加入一个事件，由下一次 events 调用取出
   emit(type: number): void {
     this.queue.push(type);
@@ -139,7 +145,7 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
   }
 
   // 「动作名 输入源名」所在的动作集当前是否激活
-  protected isActive(key: string): boolean {
+  private isActive(key: string): boolean {
     return this.active.some(set => key.startsWith(`${set}/`));
   }
 
@@ -273,6 +279,12 @@ export class FakeOverlayVr<T extends OverlayVr> extends Recorder<T> implements O
     this.note('button', action, source);
     const b = this.latched.get(this.keyOf(action, source));
     return b ? { ...b } : { down: false, changed: false };
+  }
+
+  vector(action: Handle, source: Handle): Axis {
+    this.note('vector', action, source);
+    const key = this.keyOf(action, source);
+    return (this.isActive(key) ? this.sticks.get(key) : undefined) ?? { x: 0, y: 0 };
   }
 
   // 修改一个悬浮窗口的状态；已销毁或不存在时忽略
