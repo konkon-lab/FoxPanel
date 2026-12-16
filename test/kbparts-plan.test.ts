@@ -41,6 +41,11 @@ function manifestIn(dir: string): Manifest {
 // 预装组件：id → 源码文件夹
 const SOURCES = componentSources(PRE);
 const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, SOURCES.get(id)?.dir ?? assert.fail(`components/ 下没有 ${id}`)] as const));
+// 装上时关着的预装组件(清单写了 enabled: false)
+const offAtInstall = [...preinstalled].flatMap(([id, dir]) => {
+  const raw: unknown = JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8'));
+  return isObject(raw) && raw['enabled'] === false ? [id] : [];
+});
 
 // 把预装组件的清单(和清单 data 写的数据文件)放进一个临时的组件目录，扫描出来
 function install(t: { after(fn: () => void): void }): ComponentStore {
@@ -105,7 +110,7 @@ test('键盘面板里的组件：没有页面代码的布局把数据交给按�
 
 test('预装组件的面板：只有键盘一块，根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分，够得着 keyboard 和输入法清单里写的远程服务', t => {
   const store = install(t);
-  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()] };
+  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
   const infos = store.panelInfos(on);
   assert.deepEqual(infos.map(p => p.id), [KEYBOARD_PANEL]);
   const info = infos[0];
@@ -149,8 +154,8 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
 
 test('预装组件的面板：关掉输入法后键盘面板还在，插槽里只剩不用 kb 的部件，不带服务，够不着 keyboard', t => {
   const store = install(t);
-  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()] };
-  const off: ComponentSettings = { ...on, off: [IME] };
+  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
+  const off: ComponentSettings = { ...on, off: [...offAtInstall, IME] };
   const plan = store.panelPlans(off)[0] ?? assert.fail('没有键盘面板的计划');
   assert.equal(plan.id, KEYBOARD_PANEL);
   assert.deepEqual(Object.fromEntries(Object.entries(plan.parts).map(([slot, list]) => [slot, list.map(c => c.id)])), {
@@ -168,9 +173,9 @@ test('预装组件的面板：关掉输入法后键盘面板还在，插槽里�
 
   // 输入法开着、要它的部件都关掉：面板里没有人要 keyboard，输入法的页面部分不进面板
   const parts = store.panelPlans(on).flatMap(p => [...Object.values(p.parts).flat(), ...p.services]).map(c => c.id);
-  const alone: ComponentSettings = { ...on, off: parts.filter(id => id !== IME && id !== 'yanuo.button-theme') };
+  const alone: ComponentSettings = { ...on, off: [...offAtInstall, ...parts.filter(id => id !== IME && id !== 'yanuo.button-theme')] };
   const few = store.panelPlans(alone)[0] ?? assert.fail('没有键盘面板的计划');
   assert.deepEqual([Object.values(few.parts).flat().map(c => c.id), few.services, few.remotes], [['yanuo.button-theme'], [], []]);
   // 关掉经典外壳：没有面板了
-  assert.deepEqual(store.panelPlans({ ...on, off: [KEYBOARD_PANEL] }), []);
+  assert.deepEqual(store.panelPlans({ ...on, off: [...offAtInstall, KEYBOARD_PANEL] }), []);
 });

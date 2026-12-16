@@ -1,9 +1,10 @@
-// 截图翻译的纯函数：不翻译的段、取色、译文页上的块、设置和提示词的收窄、状态的收窄。
+// 截图翻译的纯函数：不翻译的段、取色、译文页上的块、设置和提示词的收窄、频道和状态的收窄。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import { EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
 import { readSheet, sideOf, spotOf, type Block } from '../components/screen-translate/src/blocks.ts';
+import { readDrawn, readOp } from '../components/screen-translate/src/channels.ts';
 import { hexOf, rgbOf, withOpacity } from '../components/screen-translate/src/color.ts';
 import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts';
 import { HOLD_MS } from '../components/screen-translate/src/gesture.ts';
@@ -264,6 +265,13 @@ test('提示词：去除首尾空白，超过 1000 字的截断至 1000 字；�
 });
 
 // ---------- 频道和状态 ----------
+
+test('频道：面板操作、译文页回执，格式不合格的予以忽略', () => {
+  assert.deepEqual(readOp({ op: 'clear' }), { op: 'clear' });
+  for (const bad of [null, {}, { op: 'wipe' }, 'clear']) assert.equal(readOp(bad), null);
+  assert.deepEqual(readDrawn({ rev: 2, width: 1280, height: 720, more: 1 }), { rev: 2, width: 1280, height: 720 });
+  for (const bad of [null, { rev: 2 }, { rev: '2', width: 1, height: 1 }, { rev: 2, width: NaN, height: 1 }]) assert.equal(readDrawn(bad), null);
+});
 
 test('状态：合格的原样使用，任一项格式不合格时整份不予采用', () => {
   const state: Shared = {

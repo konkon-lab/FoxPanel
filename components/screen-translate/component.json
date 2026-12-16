@@ -1,0 +1,35 @@
+{
+  "id": "yanuo.screen-translate",
+  "name": {
+    "zh-Hans": "截图翻译",
+    "zh-Hant": "截圖翻譯",
+    "ja": "スクリーンショット翻訳",
+    "en": "Screenshot translation",
+    "ko": "스크린샷 번역"
+  },
+  "description": {
+    "zh-Hans": "双手按住握把框选画面，按扳机截图，在本机识别文字并翻译，译文显示在原文位置；翻译由「翻译」所选的翻译服务完成",
+    "zh-Hant": "雙手按住握把框選畫面，按扳機截圖，在本機辨識文字並翻譯，譯文顯示在原文位置；翻譯由「翻譯」所選的翻譯服務完成",
+    "ja": "両手のグリップを握って範囲を囲み、トリガーで取り込みます。文字をこのパソコン上で認識して翻訳し、訳文を元の位置に表示します。翻訳は「翻訳」で選択した翻訳サービスが行います",
+    "en": "Hold both grips to frame part of the view and pull the trigger to capture it. Text is recognized on this computer, translated, and shown over the original; translation is done by the provider chosen in Translation",
+    "ko": "양손 그립을 쥐어 화면을 지정하고 트리거로 캡처합니다. 글자를 이 컴퓨터에서 인식해 번역하고 번역문을 원문 위치에 표시합니다. 번역은 「번역」에서 선택한 번역 서비스가 수행합니다"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "enabled": false,
+  "uses": [
+    "translator",
+    "panels"
+  ],
+  "panel": {
+    "page": "panel.js",
+    "width": 420,
+    "height": 520,
+    "meters": 0.22,
+    "minMeters": 0.12,
+    "maxMeters": 0.8,
+    "anchor": "left",
+    "glance": true
+  }
+}

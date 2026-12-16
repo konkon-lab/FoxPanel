@@ -1,0 +1,165 @@
+// 截图翻译的结果面板：连接总线接收状态、发送操作，依据状态显示。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nextTick, reactive } from 'vue';
+import type { Locale, PageContext, PanelsState, Text } from '@konkon-lab/foxpanel-sdk';
+import { GET, OP, STATE } from '../components/screen-translate/src/channels.ts';
+import { PACKS } from '../components/screen-translate/src/ocr-models.ts';
+import panel from '../components/screen-translate/src/panel.ts';
+import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
+import { IDLE_SHOT, type Item, type Shared, type ShotState } from '../components/screen-translate/src/state.ts';
+import { textOf } from '../src/shared/manifest.ts';
+import { APP } from './screen-translate-helpers.ts';
+
+const STATE_OK: Shared = {
+  connected: true, shot: IDLE_SHOT, reader: 'standard',
+  packs: PACKS.map(pack => ({ pack, total: 10, have: 0, ready: false, removable: false })),
+  downloading: null, downloadFault: null, engineFault: null, prompt: DEFAULT_PROMPT, promptIsDefault: true,
+  translator: { id: null, name: null, prompt: null },
+};
+
+// ---------- 结果面板 ----------
+
+// 模拟的页面元素：仅包含面板用到的接口
+class FakeElement {
+  readonly tag: string;
+  className = '';
+  textContent = '';
+  type = '';
+  disabled = false;
+  ariaLabel = '';
+  readonly style: Record<string, string> = {};
+  children: FakeElement[] = [];
+  private readonly listeners: (() => void)[] = [];
+
+  constructor(tag: string) {
+    this.tag = tag;
+  }
+
+  append(...nodes: FakeElement[]): void { this.children.push(...nodes); }
+  replaceChildren(...nodes: FakeElement[]): void { this.children = nodes; }
+  addEventListener(_type: string, fn: () => void): void { this.listeners.push(fn); }
+  click(): void { if (!this.disabled) for (const fn of this.listeners) fn(); }
+
+  // 这个元素里类名是 name 的各个元素
+  all(name: string): FakeElement[] {
+    return this.children.flatMap(c => [...(c.className.split(' ').includes(name) ? [c] : []), ...c.all(name)]);
+  }
+  one(name: string): FakeElement { return this.all(name)[0] ?? assert.fail(`没有 .${name}`); }
+}
+
+// 在假的上下文里跑面板的插件
+function mountPanel(locale: Locale = 'zh-Hans') {
+  (globalThis as { document?: unknown }).document = { createElement: (tag: string) => new FakeElement(tag) };
+  const root = new FakeElement('div');
+  const look = reactive({ locale, panels: null as PanelsState | null });
+  const p = {
+    root,
+    look,
+    sent: [] as [string, unknown][],
+    told: [] as unknown[][],
+    hides: 0,
+    push: (_state: unknown): void => assert.fail('面板没听状态'),
+    status: (): string => root.one('st-status').textContent,
+    buttons: (): FakeElement[] => root.one('st-acts').children,
+    rows: (): string[][] => root.all('st-item').map(row => row.children.map(c => `${c.className}: ${c.textContent}`)),
+    // 面板附着在 anchor 上
+    anchored(anchor: string): void {
+      look.panels = { panels: [{ id: APP, anchor }, { id: 'x.other', anchor: 'world' }] } as unknown as PanelsState;
+    },
+  };
+  panel.apply({
+    bus: {
+      on: (channel: string, fn: (data: unknown) => void) => {
+        assert.equal(channel, STATE);
+        p.push = fn;
+        return () => undefined;
+      },
+      send: (channel: string, data?: unknown) => { p.sent.push([channel, data]); },
+    },
+    relay: { use: (name: string) => ({ get state() { return look.panels; }, tell: (...args: unknown[]) => { p.told.push([name, ...args]); } }) },
+    effect: (fn: () => () => void) => { fn(); },
+    slot: { el: root, mount: (render: (el: FakeElement) => (() => void) | void) => render(root) ?? (() => undefined) },
+    i18n: { get locale() { return look.locale; }, text: (t: Text) => textOf(t, look.locale) },
+    panel: { id: APP, hide: () => { p.hides++; } },
+  } as unknown as PageContext);
+  return p;
+}
+
+const shot = (phase: ShotState['phase'], items: Item[] = [], fault: ShotState['fault'] = null): Shared => ({ ...STATE_OK, shot: { phase, fault, items, original: false } });
+const item = (original: string, status: Item['status'], more: Partial<Item> = {}): Item => ({ original, translated: null, status, fault: null, detail: null, ...more });
+
+test('面板：加载完成时请求当前状态；状态行显示本次截图的进度，失败时显示原因', async () => {
+  const p = mountPanel();
+  assert.deepEqual([p.sent, p.status(), p.root.one('st-title').textContent], [[[GET, undefined]], '正在等待组件响应', '截图翻译']);
+  const says = async (state: Shared): Promise<string> => {
+    p.push(state);
+    await nextTick();
+    return p.status();
+  };
+  assert.equal(await says(STATE_OK), '双手按住握把取景，按扳机截图');
+  assert.equal(await says({ ...STATE_OK, connected: false }), '未连接 SteamVR');
+  assert.equal(await says(shot('settling')), '正在截图');
+  assert.equal(await says(shot('grabbing')), '正在截图');
+  assert.equal(await says(shot('reading')), '正在识别文字');
+  assert.equal(await says(shot('translating', [item('a', 'done', { translated: '甲' }), item('1', 'skipped'), item('b', 'pending')])), '正在翻译 2 / 3');
+  assert.equal(await says(shot('done', [item('a', 'done', { translated: '甲' })])), '翻译完成');
+  const done = shot('done', [item('a', 'done', { translated: '甲' })]);
+  assert.equal(await says({ ...done, shot: { ...done.shot, original: true } }), '翻译完成 · 当前显示原文');
+  assert.equal(await says(shot('done')), '未识别到文字');
+  assert.equal(await says(shot('failed', [], 'view')), '截图范围不在视野内');
+  assert.equal(await says(shot('failed', [], 'image')), '未取得画面，请稍后重试');
+  assert.equal(await says(shot('failed', [], 'ocr')), '文字识别失败。请确认模型已下载；已开启「显卡加速」时可关闭后重试。原因见运行日志');
+  // 未通过校验的状态不予采用
+  assert.equal(await says({ ...STATE_OK, reader: 'latin' } as unknown as Shared), '文字识别失败。请确认模型已下载；已开启「显卡加速」时可关闭后重试。原因见运行日志');
+  p.look.locale = 'en';
+  await nextTick();
+  assert.deepEqual([p.status(), p.root.one('st-title').textContent], ['Text recognition failed. Check that the model is downloaded, or turn off GPU acceleration and try again. See Logs for the reason', 'Screenshot translation']);
+});
+
+test('面板：每段一条，显示原文和译文；无需翻译、待翻译、翻译失败的段落在译文位置显示说明', async () => {
+  const p = mountPanel();
+  p.push(shot('done', [
+    item('Hello', 'done', { translated: '你好' }),
+    item('12:30', 'skipped'),
+    item('World', 'pending'),
+    item('Long…', 'failed', { fault: 'long', detail: '600 chars, at most 500 per segment' }),
+    item('Bye', 'failed', { fault: 'translator', detail: 'no translator is selected' }),
+    item('Oops', 'failed', { fault: 'error', detail: 'x.mt did not answer in 12s' }),
+  ]));
+  await nextTick();
+  assert.deepEqual(p.rows(), [
+    ['st-original: Hello', 'st-result: 你好'],
+    ['st-original: 12:30', 'st-note: 无需翻译'],
+    ['st-original: World', 'st-note: …'],
+    ['st-original: Long…', 'st-note: 文字过长，未翻译'],
+    ['st-original: Bye', 'st-note: 没有可用的翻译服务，请在「翻译」中选择'],
+    ['st-original: Oops', 'st-note: 翻译失败：x.mt did not answer in 12s'],
+  ]);
+});
+
+test('面板：清空操作发送给主进程部分(尚未截图时不可用)；附着在左手与留在空间中的切换交由显示方处理；收起', async () => {
+  const p = mountPanel();
+  const [move, clear] = p.buttons();
+  assert.ok(move && clear);
+  p.push(STATE_OK);
+  await nextTick();
+  assert.deepEqual([clear.textContent, clear.disabled, move.disabled], ['清空', true, true]);
+  clear.click();
+  move.click();
+  assert.deepEqual([p.sent.length, p.told], [1, []]);
+  p.push(shot('done'));
+  p.anchored('left');
+  await nextTick();
+  assert.deepEqual([clear.disabled, move.disabled, move.textContent], [false, false, '留在空间中']);
+  clear.click();
+  move.click();
+  assert.deepEqual([p.sent.at(-1), p.told], [[OP, { op: 'clear' }], [['panels', 'set', APP, { anchor: 'world' }]]]);
+  p.anchored('world');
+  await nextTick();
+  assert.equal(move.textContent, '附着到左手');
+  move.click();
+  assert.deepEqual(p.told.at(-1), ['panels', 'set', APP, { anchor: 'left' }]);
+  p.root.one('icon-btn').click();
+  assert.equal(p.hides, 1);
+});
