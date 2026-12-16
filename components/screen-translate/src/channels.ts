@@ -2,12 +2,13 @@
 
 import { isObject } from '../../_shared/util.ts';
 
-// 主进程 → 结果面板
+// 主进程 → 结果面板、主窗口
 export const STATE = 'yanuo.screen-translate/state';         // 状态(Shared)
 
-// 结果面板 → 主进程
+// 结果面板、主窗口 → 主进程
 export const GET = 'yanuo.screen-translate/get';             // 请求当前状态
 export const OP = 'yanuo.screen-translate/op';               // 结果面板上的操作：{ op: 'clear' }
+export const PROMPT = 'yanuo.screen-translate/prompt';       // 提示词：{ text } 保存并启用该提示词；null = 恢复默认提示词
 
 // 主进程 ↔ 译文页
 export const SHEET = 'yanuo.screen-translate/sheet';         // 主进程 → 译文页：要画的内容(Sheet)
@@ -21,6 +22,12 @@ export interface Op {
 
 export function readOp(v: unknown): Op | null {
   return isObject(v) && v['op'] === 'clear' ? { op: 'clear' } : null;
+}
+
+// 对提示词的改动：text 为新提示词，null = 恢复默认提示词；格式不正确时为 undefined
+export function readPromptPatch(v: unknown): { text: string } | null | undefined {
+  if (v === null) return null;
+  return isObject(v) && typeof v['text'] === 'string' ? { text: v['text'] } : undefined;
 }
 
 // 译文页绘制完成的回执：rev 为所绘版本，width × height 为绘制时的页面宽高(CSS 像素)

@@ -6,14 +6,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
-import { DRAWN, GET, OP, SHEET, SHEET_READY, STATE } from '../components/screen-translate/src/channels.ts';
+import { DRAWN, GET, OP, PROMPT, SHEET, SHEET_READY, STATE } from '../components/screen-translate/src/channels.ts';
 import { FakeSnapBackend } from '../components/screen-translate/src/fake.ts';
 import { mount, SHEET_ENTRY } from '../components/screen-translate/src/main.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
 import { PACKS, packsOf, READERS, RTL_PACKS, type Pack } from '../components/screen-translate/src/ocr-models.ts';
 import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
 import { MERGES } from '../components/screen-translate/src/paragraphs.ts';
-import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
+import { DEFAULT_PROMPT, PROMPT_KEY } from '../components/screen-translate/src/prompt.ts';
 import { ACTION_FRAME, ACTION_SHOOT } from '../components/screen-translate/src/session.ts';
 import { ALIGNS, COLOR_MODES, COLORS, PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
 import { SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
@@ -102,6 +102,7 @@ interface RigSetup {
   models?: boolean;
   pack?: Pack;
   runtime?: boolean;
+  saved?: unknown;
   pinError?: string;
 }
 function rig(t: TestContext, setup: RigSetup = {}) {
@@ -125,7 +126,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
   };
 
   const listeners = new Map<string, ((data: unknown) => void)[]>();
-  const storage = new Map<string, unknown>();
+  const storage = new Map<string, unknown>(setup.saved === undefined ? [] : [[PROMPT_KEY, setup.saved]]);
   const info: AppInfo = { version: '0.3.0', packaged: false, locale: setup.locale ?? 'ja', components: [] };
   const r = {
     backend,
@@ -133,6 +134,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     modelDir,
     logs: [] as string[],
     sent: [] as [string, unknown][],              // 发到总线上的，按次序
+    storage,
     feeds: [] as FakeFeed[],
     opened: [] as [string, CanvasOptions][],
     setups: [] as Setup[],                        // 起工作线程时给的
@@ -412,6 +414,39 @@ test('翻译服务：状态标明不使用提示词的不传递提示词；状�
   await r.toTranslating([line('Again', 0)]);
   assert.deepEqual(r.state().shot.items.map(i => i.detail), ['no translator is selected']);
   assert.deepEqual(r.logs.filter(l => l.startsWith('warn: cannot translate')), [`warn: cannot translate: ${OTHER} is not running`, 'warn: cannot translate: no translator is selected']);
+  await r.finish();
+});
+
+test('提示词：读取已保存的提示词使用；保存后立即用于下一次翻译并写入组件数据，超过 1000 字的截断至 1000 字；null 恢复为默认提示词', async t => {
+  const r = rig(t, { saved: ' keep character names ' });
+  await settle();
+  assert.deepEqual([r.state().prompt, r.state().promptIsDefault], ['keep character names', false]);
+  r.emit(PROMPT, { text: '  be brief  ' });
+  await settle();
+  assert.deepEqual([r.state().prompt, r.storage.get(PROMPT_KEY)], ['be brief', 'be brief']);
+  await r.toTranslating([line('Hello', 0)]);
+  assert.deepEqual(r.calls.map(c => c.args), [['Hello', 'ja', 'be brief']]);
+  r.emit(PROMPT, { text: '长'.repeat(1300) });
+  await settle();
+  assert.deepEqual([[...r.state().prompt].length, [...(r.storage.get(PROMPT_KEY) as string)].length], [1000, 1000]);
+  const sent = r.sent.length;
+  for (const bad of [undefined, 5, { text: 5 }, {}]) r.emit(PROMPT, bad);
+  assert.equal(r.sent.length, sent);
+  r.emit(PROMPT, null);
+  await settle();
+  assert.deepEqual([r.state().prompt, r.state().promptIsDefault, r.storage.has(PROMPT_KEY)], [DEFAULT_PROMPT, true, false]);
+  // 空的提示词也是用回默认的
+  r.emit(PROMPT, { text: '   ' });
+  await settle();
+  assert.deepEqual([r.state().promptIsDefault, r.storage.has(PROMPT_KEY)], [true, false]);
+  await r.finish();
+});
+
+test('提示词：已保存的提示词读取完成前发生修改时，读取结果不覆盖修改', async t => {
+  const r = rig(t, { saved: 'old' });
+  r.emit(PROMPT, { text: 'new' });
+  await settle();
+  assert.deepEqual([r.state().prompt, r.storage.get(PROMPT_KEY)], ['new', 'new']);
   await r.finish();
 });
 

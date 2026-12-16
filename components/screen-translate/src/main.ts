@@ -14,14 +14,14 @@ import { useOpenVrDll } from '../../_shared/openvr/entry.ts';
 import { activeTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { SnapBackend, SnapLink } from './api.ts';
-import { DRAWN, GET, OP, readDrawn, readOp, SHEET, SHEET_READY, STATE } from './channels.ts';
+import { DRAWN, GET, OP, PROMPT, readDrawn, readOp, readPromptPatch, SHEET, SHEET_READY, STATE } from './channels.ts';
 import { Grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
 import { NATIVE } from './native.ts';
 import { connect, workerLink, type Link, type OcrPort } from './ocr-client.ts';
 import { DICTS, MODELS_FOLDER, PACKS, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
 import type { Line, Reader, Setup } from './ocr-protocol.ts';
-import { DEFAULT_PROMPT } from './prompt.ts';
+import { cleanPrompt, DEFAULT_PROMPT, PROMPT_KEY, readPrompt } from './prompt.ts';
 import { Session } from './session.ts';
 import { readSettings } from './settings.ts';
 import { Shot } from './shot.ts';
@@ -48,6 +48,8 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   const modelDir = path.join(ctx.dataDir, ...MODELS_FOLDER);
   const runtime = path.join(ctx.appDir, ...RUNTIME);
   let settings = readSettings(ctx.config, ctx.app.info.locale);
+  let prompt = DEFAULT_PROMPT;
+  let edited = false;                     // 本次加载中提示词已修改：读取到的已保存提示词不予采用
   let closed = false;
   let link: SnapLink | null = null;       // 连着的这次连接
   let port: OcrPort | null = null;        // 识别文字的工作线程；首次识别时启动
@@ -64,8 +66,8 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       downloading: library.downloading,
       downloadFault: downloadFault(library.error),
       engineFault: port?.fault ?? (fs.existsSync(runtime) ? null : `${runtime} is missing`),
-      prompt: DEFAULT_PROMPT,
-      promptIsDefault: true,
+      prompt,
+      promptIsDefault: prompt === DEFAULT_PROMPT,
       translator: {
         id,
         name: ctx.app.info.components.find(c => c.id === id)?.name ?? null,
@@ -77,6 +79,13 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     if (closed) return;
     ctx.bus.send(STATE, state());
   };
+  // 出错的记一行日志；组件停用之后的不算出错
+  const tell = (what: string, run: () => Promise<unknown>): void => {
+    run().catch((e: unknown) => {
+      if (!closed) log(`${what}: ${errorText(e)}`, 'error');
+    });
+  };
+
   const library = new Library<Pack>({
     dir: modelDir, packs: packsOf(), fetch: options.fetch ?? fetch, space: options.space ?? freeSpace, storage: ctx.storage, log, changed,
   });
@@ -155,7 +164,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       return translator.state === null ? `${id} is not running` : null;
     },
     // 提示词仅提供给状态中声明支持提示词的翻译服务
-    translate: (text, target) => translator.translate(text, target, translator.state?.prompt ? DEFAULT_PROMPT : ''),
+    translate: (text, target) => translator.translate(text, target, translator.state?.prompt ? prompt : ''),
     after: (ms, run) => {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
@@ -183,6 +192,22 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     if (drawn) layer.drawn(drawn);
   });
   ctx.bus.on(SHEET_READY, () => layer.resend());
+  ctx.bus.on(PROMPT, v => {
+    const patch = readPromptPatch(v);
+    if (patch === undefined) return;
+    const text = patch ? cleanPrompt(patch.text) : null;
+    edited = true;
+    prompt = text ?? DEFAULT_PROMPT;
+    changed();
+    tell('cannot save the prompt', () => (text === null ? ctx.storage.delete(PROMPT_KEY) : ctx.storage.set(PROMPT_KEY, text)));
+  });
+
+  tell('cannot read the prompt', async () => {
+    const saved = readPrompt(await ctx.storage.get(PROMPT_KEY));
+    if (closed || edited) return;
+    prompt = saved;
+    changed();
+  });
   changed();
   session.start();
 
