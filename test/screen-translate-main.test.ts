@@ -382,6 +382,54 @@ async function shown(r: ReturnType<typeof rig>): Promise<void> {
   assert.equal(r.overlay.visible, true);
 }
 
+test('扳机切换：启用且显示译文时按扳机，译文页改为显示原文、状态随之更新，再次按下切回译文；未显示译文时按下不计，截图时的那次按键不计', async t => {
+  const r = rig(t, { config: { merge: 'none', triggerToggle: true } });
+  await settle();
+  const pull = (): void => {
+    r.vr.press(ACTION_SHOOT, SOURCE.left, true);
+    r.step();
+    r.vr.press(ACTION_SHOOT, SOURCE.left, false);
+    r.step();
+  };
+  const now = (): unknown[] => [r.state().shot.original, r.sheets().at(-1)?.blocks.map(b => b.text)];
+  pull();
+  assert.deepEqual([r.state().shot.original, r.sheets()], [false, []]);
+  await shown(r);
+  assert.deepEqual(now(), [false, ['こんにちは']]);
+  pull();
+  assert.deepEqual([now(), r.overlay.visible, r.vr.priority], [[true, ['Hello']], true, 0]);
+  pull();
+  assert.deepEqual(now(), [false, ['こんにちは']]);
+  r.emit(OP, { op: 'clear' });
+  const sheets = r.sheets().length;
+  pull();
+  assert.deepEqual([r.state().shot.original, r.sheets().length], [false, sheets]);
+  await r.finish();
+});
+
+test('扳机切换：译文页被宿主回收后按扳机不切换，状态仍标记为显示译文', async t => {
+  const r = rig(t, { config: { merge: 'none', triggerToggle: true } });
+  await settle();
+  await shown(r);
+  r.feed.tell('gone', 'crashed');
+  const sheets = r.sheets().length;
+  r.vr.press(ACTION_SHOOT, SOURCE.left, true);
+  r.step(2);
+  assert.deepEqual([r.overlay.visible, r.state().shot.original, r.sheets().length], [true, false, sheets]);
+  await r.finish();
+});
+
+test('扳机切换：关着(默认)时按扳机什么都不变', async t => {
+  const r = rig(t);
+  await settle();
+  await shown(r);
+  const sheets = r.sheets().length;
+  r.vr.press(ACTION_SHOOT, SOURCE.left, true);
+  r.step(2);
+  assert.deepEqual([r.state().shot.original, r.sheets().length], [false, sheets]);
+  await r.finish();
+});
+
 test('跟随视线：译文跟着头显，在视野正中 1.5 米处；底色的不透明度发给译文页', async t => {
   const r = rig(t, { config: { merge: 'none', pin: 'head', backdrop: 0.5 } });
   await settle();

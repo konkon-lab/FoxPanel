@@ -134,7 +134,7 @@ test('握把的力度：双手均达到设定力度后开始计时，未达到�
   rig.session.stop();
 });
 
-test('握把的力度：截图后力度降至设定值以下但未完全松开时继续屏蔽按键；完全松开后解除屏蔽', t => {
+test('握把的力度：截图后力度降至设定值以下但未完全松开时继续屏蔽按键，扳机不计为非取景时的按下；完全松开后解除屏蔽', t => {
   const rig = connected(t);
   const priority = (): unknown => rig.vr.args('activate').at(-1)?.[1];
   for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.8);
@@ -146,9 +146,17 @@ test('握把的力度：截图后力度降至设定值以下但未完全松开�
   for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.3);
   rig.step(3);
   assert.equal(priority(), BLOCK);
+  rig.trigger('left', true);
+  rig.step();
+  rig.trigger('left', false);
+  rig.step();
+  assert.deepEqual([rig.pulls, priority()], [0, BLOCK]);
   for (const side of ['left', 'right'] as const) rig.squeeze(side, 0.004);
   rig.step(2);
   assert.equal(priority(), 0);
+  rig.trigger('left', true);
+  rig.step();
+  assert.equal(rig.pulls, 1);
   rig.session.stop();
 });
 
@@ -235,6 +243,49 @@ test('屏蔽按键：启用时，取景框显示期间及按键未完全松开�
   rig.step();
   assert.equal(priority(), 0);
   assert.deepEqual(rig.events.map(e => e.kind).filter(k => k !== 'move'), ['show', 'capture']);
+  rig.session.stop();
+});
+
+test('非取景时按下扳机：由松开变为按下的帧通知一次，不屏蔽游戏按键；双手握把按住等待取景框、取景中截图、按键未完全松开期间的按下不通知', t => {
+  const rig = connected(t);
+  rig.trigger('left', true);
+  rig.step(5);
+  assert.equal(rig.pulls, 1);
+  rig.trigger('left', false);
+  rig.step();
+  rig.trigger('right', true);
+  rig.step();
+  assert.deepEqual([rig.pulls, rig.events, [...new Set(rig.vr.args('activate').map(a => a[1]))]], [2, [], [0]]);
+  rig.trigger('right', false);
+  rig.step();
+  // 握把按着、还没出框
+  rig.grip('left', true);
+  rig.grip('right', true);
+  rig.step(10);
+  rig.trigger('left', true);
+  rig.step();
+  assert.deepEqual([rig.pulls, rig.events], [2, []]);
+  rig.trigger('left', false);
+  rig.grip('left', false);
+  rig.step();
+  // 取景中截图，之后握把还按着再按一次
+  rig.frame();
+  rig.trigger('left', true);
+  rig.step();
+  rig.trigger('left', false);
+  rig.step();
+  rig.trigger('right', true);
+  rig.step();
+  assert.deepEqual([rig.pulls, rig.events.map(e => e.kind)], [2, ['show', 'capture']]);
+  // 全部松开之后照常通知
+  for (const side of ['left', 'right'] as const) {
+    rig.grip(side, false);
+    rig.trigger(side, false);
+  }
+  rig.step(2);
+  rig.trigger('left', true);
+  rig.step();
+  assert.equal(rig.pulls, 3);
   rig.session.stop();
 });
 
@@ -799,6 +850,27 @@ test('译文：纹理按预乘透明度绘制；底色不透明度随每一版�
   r.layer.draw(BLOCKS);
   r.layer.resend();
   assert.deepEqual(r.sent.map(s => s.backdrop), [0.3, 0.3]);
+});
+
+test('译文：live 表示悬浮窗口正在显示且译文页已打开；取景、清空、断开或页面被宿主回收后为 false', () => {
+  const r = layerRig();
+  assert.equal(r.layer.live, false);
+  r.present(1);
+  assert.equal(r.layer.live, true);
+  r.layer.show(false);
+  assert.equal(r.layer.live, false);
+  r.layer.show(true);
+  assert.equal(r.layer.live, true);
+  r.layer.clear();
+  assert.equal(r.layer.live, false);
+  // 页面被回收：悬浮窗口保留最后一帧画面，但无法绘制新内容
+  r.present(2);
+  r.feed.tell('gone', 'taken over');
+  assert.deepEqual([r.overlay.visible, r.layer.live], [true, false]);
+  r.present(3);
+  assert.equal(r.layer.live, true);
+  r.layer.detach();
+  assert.equal(r.layer.live, false);
 });
 
 test('译文：内容发送给译文页并保持绘制；回执之前到达的帧即使已复制也不显示，回执之后到达的帧复制完成后显示', () => {

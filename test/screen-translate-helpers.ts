@@ -56,6 +56,7 @@ export class SnapRig {
   readonly trail: string[] = [];            // 'attach'、'detach' 和各个手势事件的种类，按次序
   readonly attached: SnapLink[] = [];       // 各次连上时交出来的连接
   ticks = 0;                                // 每帧通知的次数
+  pulls = 0;                                // 没在取景时按扳机的次数
   changed = 0;                              // 连接状态变化的通知次数
   blockInput = true;
   onTick: () => void = () => {};            // 每帧通知时多做的事
@@ -93,6 +94,7 @@ export class SnapRig {
         this.events.push(event);
         this.trail.push(event.kind);
       },
+      pull: () => { this.pulls++; },
       tick: () => {
         this.ticks++;
         this.onTick();

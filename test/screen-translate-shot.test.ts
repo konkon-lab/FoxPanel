@@ -280,6 +280,51 @@ test('识别途中再截图：前一次的识别被中止，它的结果不用�
   assert.equal(r.cancelled, 1);
 });
 
+test('切换：已有译文的段落改为显示原文，待翻译的段落仍显示虚线框，再次切换恢复译文；状态中记录当前显示的内容', async () => {
+  const r = rig();
+  await r.toTranslating([line('Hello', 0), line('World', 1), line('2024', 2)]);
+  r.asked[0]?.resolve('你好');
+  await settle();
+  const [draws, published] = [r.drawn.length, r.published];
+  r.shot.flip();
+  assert.deepEqual([r.shot.state.original, r.drawn.at(-1)?.map(b => b.text), r.drawn.length - draws, r.published - published], [true, ['Hello', null, null], 1, 1]);
+  // 画着原文时又有一段译好：它也画原文
+  r.asked[1]?.resolve('世界');
+  await settle();
+  assert.deepEqual([r.phases(), r.shot.state.original, r.drawn.at(-1)?.map(b => b.text)], ['done -', true, ['Hello', 'World']]);
+  r.shot.flip();
+  assert.deepEqual([r.shot.state.original, r.drawn.at(-1)?.map(b => b.text)], [false, ['你好', '世界']]);
+});
+
+test('切换：识别未完成或清空后不切换；重新截图、断开或失败时恢复显示译文', async () => {
+  const r = rig();
+  r.shot.flip();
+  await r.toReading();
+  r.shot.flip();
+  assert.deepEqual([r.shot.state.original, r.drawn.length], [false, 0]);
+  r.reads[0]?.resolve([line('Hello', 0)]);
+  await settle();
+  r.shot.flip();
+  r.shot.capture(RECT);
+  assert.equal(r.shot.state.original, false);
+
+  const off = rig();
+  await off.toTranslating([line('Hello', 0)]);
+  off.asked[0]?.resolve('你好');
+  await settle();
+  off.shot.flip();
+  off.shot.detached();
+  assert.deepEqual([off.phases(), off.shot.state.original, off.shot.state.items.length], ['done -', false, 1]);
+
+  const failing = rig();
+  await failing.toTranslating([line('Hello', 0)]);
+  failing.shot.flip();
+  failing.failDraw = new Error('cannot send');
+  failing.asked[0]?.resolve('你好');
+  await settle();
+  assert.deepEqual([failing.phases(), failing.shot.state.original], ['failed show', false]);
+});
+
 test('显示设置：对齐方式遵循设置，自动时按原文排列；指定的文字颜色和底色应用于每个区块', async () => {
   const lines = (): Line[] => [
     { text: 'A longer line', score: 1, rtl: false, quad: [10, 10, 70, 10, 70, 14, 10, 14] },

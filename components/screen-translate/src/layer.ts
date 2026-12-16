@@ -138,6 +138,11 @@ export class Layer {
     this.lingerUntil = null;
   }
 
+  // 悬浮窗口显示且译文页已打开：此时发送的内容可见。页面被宿主回收后悬浮窗口仅保留最后的画面、无法更新，不计入
+  get live(): boolean {
+    return this.shown && this.feed !== null;
+  }
+
   // 新一次截图的译文位于 quad，页面尺寸为 size；悬浮窗口保持隐藏，待本次内容绘制完成后显示。
   // 设置为跟随视线时悬浮窗口附着于头显、位于视野正中，与头显的距离根据 quad 和取图时的头显姿态 quad.head 计算
   open(quad: Placement & { head: Mat34 }, size: Size): void {

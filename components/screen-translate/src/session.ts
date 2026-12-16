@@ -38,6 +38,7 @@ export interface SessionDeps {
   attach(link: SnapLink): void;    // 已连接：本次连接的 SteamVR 和显卡设备
   detach(): void;                  // 即将断开：释放本次连接中创建的资源
   gesture(event: GestureEvent): void;   // 手势事件；断开时若取景框仍在显示，追加一个 hide 事件
+  pull(): void;                    // 非取景状态(手势空闲且本帧未开始取景)下扳机由松开变为按下
   tick(): void;                    // 每帧一次，在这一帧的手势事件之后
 }
 
@@ -194,10 +195,12 @@ export class Session {
       vr.activate(actions.set, this.deps.blockInput() && blocks(this.state) ? PRIORITY_BLOCK : 0);
       const [left, right] = actions.sources;
       const triggers = [vr.button(actions.shoot, left), vr.button(actions.shoot, right)] as const;
+      const shoot = triggers.some(b => b.changed && b.down);
+      const idle = this.state.phase === 'idle';
       const { state, event } = stepGesture(this.state, {
         grips: [this.grip(vr, actions, left), this.grip(vr, actions, right)],
         triggers: [triggers[0].down, triggers[1].down],
-        shoot: triggers.some(b => b.changed && b.down),
+        shoot,
         rect,
         dtMs,
       }, this.deps.framing());
@@ -206,6 +209,7 @@ export class Session {
         this.mark(corners, event);
         this.deps.gesture(event);
       }
+      if (shoot && idle && state.phase === 'idle') this.deps.pull();
       this.deps.tick();
     } catch (e) {
       this.deps.log(`vr: ${errorText(e)}`, 'error');

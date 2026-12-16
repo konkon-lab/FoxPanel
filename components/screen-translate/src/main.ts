@@ -179,6 +179,9 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       else if (event.kind === 'hide') shot.framing(false);
       else if (event.kind === 'capture') shot.capture(event.rect);
     },
+    pull: () => {
+      if (settings.display.triggerToggle && layer.live) shot.flip();
+    },
     tick: () => {
       shot.tick();
       layer.tick();

@@ -149,6 +149,15 @@ export class Shot {
     this.run(this.epoch, step, rect).catch((e: unknown) => this.deps.log(`capture stopped: ${errorText(e)}`, 'error'));
   }
 
+  // 译文页在译文和原文之间切换：有译文的段落改为显示另一种文字。识别完成前或失败时不可切换
+  flip(): void {
+    const { phase, original } = this.current;
+    if (phase !== 'translating' && phase !== 'done') return;
+    this.current = { ...this.current, original: !original };
+    this.draw();
+    this.deps.publish();
+  }
+
   // 清空：未完成的流程作废，隐藏译文，恢复为未截图的初始状态
   clear(): void {
     this.halt();
@@ -160,10 +169,11 @@ export class Shot {
   }
 
   // 与 SteamVR 的连接即将断开：尚未取得图像的本次截图记为失败(image)，释放进行中的取图。
-  // 已取得图像的照常识别和翻译，已有结果予以保留；组件停用后不执行任何操作
+  // 已取得图像的照常识别和翻译，已有结果予以保留，译文页随连接关闭，不再视为显示原文；组件停用后不执行任何操作
   detached(): void {
-    const { phase } = this.current;
+    const { phase, original } = this.current;
     if (this.stopped) return;
+    if (original) this.set({ ...this.current, original: false });
     if (phase !== 'settling' && phase !== 'grabbing') return;
     this.halt();
     this.deps.log('capture failed (image): steamvr disconnected', 'warn');
@@ -203,7 +213,7 @@ export class Shot {
     this.deps.log(`capture failed (${fault}): ${detail}`, fault === 'view' ? 'warn' : 'error');
     this.mark(null);
     this.deps.sheet.clear();
-    this.set({ ...this.current, phase: 'failed', fault });
+    this.set({ ...this.current, phase: 'failed', fault, original: false });
   }
 
   // 识别、合并段落、逐段翻译；epoch 为开始时的编号，中途编号不符即终止。
@@ -290,12 +300,13 @@ export class Shot {
     }
   }
 
-  // 按当前状态绘制译文页：待翻译的绘制虚线框，有译文的绘制译文，无需翻译和翻译失败的不绘制(保留原画面)
+  // 按当前状态绘制译文页：待翻译的绘制虚线框，有译文的依切换状态绘制译文或原文，无需翻译和翻译失败的不绘制(保留原画面)
   private draw(): void {
     const blocks = this.segments.flatMap((segment, i): Block[] => {
       const item = this.current.items[i];
       if (!segment.spot || !item || (item.status !== 'pending' && item.status !== 'done')) return [];
-      return [{ ...segment.spot, text: item.translated, align: segment.align, bg: segment.bg, fg: segment.fg }];
+      const text = this.current.original && item.status === 'done' ? item.original : item.translated;
+      return [{ ...segment.spot, text, align: segment.align, bg: segment.bg, fg: segment.fg }];
     });
     this.deps.sheet.draw(blocks);
   }
