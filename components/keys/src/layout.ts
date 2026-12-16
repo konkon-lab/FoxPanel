@@ -41,37 +41,37 @@ function readKey(raw: unknown, at: string, errors: string[]): KeyDef | null {
   const id = raw['id'];
   if (typeof id !== 'string' || !id) return errors.push(`${at} 缺 id`), null;
   const units = raw['units'] ?? 1;
-  if (typeof units !== 'number' || !(units > 0) || units > UNITS_MAX) return errors.push(`${at}(${id}) 的 units 要是 0–${UNITS_MAX} 的数`), null;
+  if (typeof units !== 'number' || !(units > 0) || units > UNITS_MAX) return errors.push(`${at}(${id}) 的 units 必须为 0–${UNITS_MAX} 之间的数`), null;
   const key: KeyDef = { id, units };
   if (raw['spacer'] === true) return { ...key, spacer: true };
   const { code, fn, letter, dual, text, label, icon, repeat } = raw;
   if (code !== undefined) {
-    if (!isKeyCode(code)) return errors.push(`${at}(${id}) 的 code 不认识：${String(code)}`), null;
+    if (!isKeyCode(code)) return errors.push(`${at}(${id}) 的 code 无法识别：${String(code)}`), null;
     key.code = code;
   }
   if (fn !== undefined) {
-    if (!isFn(fn)) return errors.push(`${at}(${id}) 的 fn 要是 ${FN_KEYS.join(' / ')}`), null;
+    if (!isFn(fn)) return errors.push(`${at}(${id}) 的 fn 必须为 ${FN_KEYS.join(' / ')} 之一`), null;
     key.fn = fn;
   }
   if (text !== undefined) {
-    if (!isPair(text)) return errors.push(`${at}(${id}) 的 text 要是 [平时, Shift] 两个字符串`), null;
+    if (!isPair(text)) return errors.push(`${at}(${id}) 的 text 必须为 [常规, Shift] 两个字符串`), null;
     key.text = text;
   }
-  if ([key.code, key.fn, key.text].filter(x => x !== undefined).length !== 1) return errors.push(`${at}(${id}) 要有 code、text、fn 之一(只能一个)`), null;
+  if ([key.code, key.fn, key.text].filter(x => x !== undefined).length !== 1) return errors.push(`${at}(${id}) 必须且仅能包含 code、text、fn 中的一项`), null;
   if (letter !== undefined) {
-    if (typeof letter !== 'string' || !/^[a-z]$/.test(letter)) return errors.push(`${at}(${id}) 的 letter 要是一个小写字母`), null;
+    if (typeof letter !== 'string' || !/^[a-z]$/.test(letter)) return errors.push(`${at}(${id}) 的 letter 必须为一个小写字母`), null;
     key.letter = letter;
   }
   if (dual !== undefined) {
-    if (!isPair(dual)) return errors.push(`${at}(${id}) 的 dual 要是 [平时, Shift] 两个字符串`), null;
+    if (!isPair(dual)) return errors.push(`${at}(${id}) 的 dual 必须为 [常规, Shift] 两个字符串`), null;
     key.dual = dual;
   }
   if (label !== undefined) {
-    if (typeof label !== 'string') return errors.push(`${at}(${id}) 的 label 要是字符串`), null;
+    if (typeof label !== 'string') return errors.push(`${at}(${id}) 的 label 必须为字符串`), null;
     key.label = label;
   }
   if (icon !== undefined) {
-    if (icon !== 'back' && icon !== 'shift') return errors.push(`${at}(${id}) 的 icon 要是 back / shift`), null;
+    if (icon !== 'back' && icon !== 'shift') return errors.push(`${at}(${id}) 的 icon 必须为 back / shift`), null;
     key.icon = icon;
   }
   if (repeat === true) key.repeat = true;
@@ -82,10 +82,10 @@ function readKey(raw: unknown, at: string, errors: string[]): KeyDef | null {
 export function parseLayout(raw: unknown): LayoutResult {
   const errors: string[] = [];
   const rows = isObject(raw) ? raw['rows'] : undefined;
-  if (!Array.isArray(rows) || !rows.length || rows.length > ROWS_MAX) return { ok: false, errors: [`rows 要是 1–${ROWS_MAX} 行`] };
+  if (!Array.isArray(rows) || !rows.length || rows.length > ROWS_MAX) return { ok: false, errors: [`rows 必须为 1–${ROWS_MAX} 行`] };
   const out: KeyDef[][] = [];
   rows.forEach((row: unknown, r) => {
-    if (!Array.isArray(row) || !row.length || row.length > KEYS_MAX) return void errors.push(`第 ${r + 1} 行要有 1–${KEYS_MAX} 个键`);
+    if (!Array.isArray(row) || !row.length || row.length > KEYS_MAX) return void errors.push(`第 ${r + 1} 行须包含 1–${KEYS_MAX} 个键`);
     const keys = row.map((k: unknown, i) => readKey(k, `第 ${r + 1} 行第 ${i + 1} 个键`, errors)).filter((k): k is KeyDef => k !== null);
     if (new Set(keys.map(k => k.id)).size !== keys.length) errors.push(`第 ${r + 1} 行有重复的 id`);
     out.push(keys);

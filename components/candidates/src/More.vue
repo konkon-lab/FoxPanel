@@ -15,14 +15,14 @@ const t = useWords(TEXT);
 
 const grid = ref<HTMLElement | null>(null);
 const book = computed(props.currentBook);
-// 每次展开从第一页看起
+// 每次展开从第一页开始显示
 book.value.page.rewind();
-// 渲染几个候选：最短的词排满一页的个数再多一个(多的那个用来看出这一页排满了)
+// 渲染的候选数：最短词排满一页的个数再加一(用于判断当前页是否已排满)
 const windowSize = ref(1);
 const shown = computed(() => book.value.items.slice(book.value.page.start, book.value.page.start + windowSize.value));
 
-// 量一下这一页完整放得下几个(浏览器按词宽换行)，放不下的隐藏；这一页的候选、字体(跟输入语言和界面语言)变了都量。
-// 这一页没排满时续取到排得满，排满了就把下一页也取好
+// 测量这一页可完整容纳的候选数(浏览器按词宽换行)，无法容纳的隐藏；该页候选或字体(随输入语言和界面语言)变化时重新测量。
+// 当前页未排满时续取至排满，排满后预取下一页
 function measure(): void {
   const el = grid.value;
   if (!el || !el.clientWidth || !el.clientHeight) return;

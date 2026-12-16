@@ -8,10 +8,10 @@ export const ui = reactive({
   expanded: false,     // 候选展开
 });
 
-// 输入语言(模式自己的优先，如繁体)：候选栏和展开的候选把它写进自己元素的 lang，字形跟着它
+// 输入语言(模式自己的优先，如繁体)：候选栏和展开的候选将其写入自身元素的 lang，字形随之变化
 export const inputLang = (kb: Pick<KeyboardState, 'mode' | 'pack'>): string => kb.mode.lang ?? kb.pack.lang;
 
-// 候选的字体跟输入语言和界面语言：哪个变了，一行、一页放得下几个都要重量
+// 候选的字体随输入语言和界面语言而定：任一项变化时，重新测量一行、一页可容纳的候选数
 export const fontKey = (kb: Pick<KeyboardState, 'mode' | 'pack' | 'uiLang'>): string => `${inputLang(kb)} ${kb.uiLang}`;
 
 // 键盘状态里这一批候选的目录；只读状态里候选的两项，别的项变了不重建

@@ -9,7 +9,7 @@ import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
 import { LOCALES } from '../src/shared/types.ts';
 
-// 经典外壳：键盘面板的根组件。清单、模板里的插槽、缺件提示、页签、面板的宽度跟着键区。
+// 经典外壳：键盘面板的根组件。清单、模板里的插槽、缺件提示、页签、面板宽度随键区调整。
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'shell-classic');
 const read = (...parts: string[]): string => fs.readFileSync(path.join(DIR, ...parts), 'utf8');
@@ -49,13 +49,13 @@ test('经典外壳的模板：带 data-slot 的元素和清单声明的插槽一
   }
   assert.equal([...template.matchAll(/class="fox-notice"/g)].length, REQUIRED.length);
   assert.match(vue, /const missing = \(slot: RequiredSlot\): boolean => ctx\.panel\.parts\(slot\)\.length === 0;/);
-  // 页签和侧栏页的显示都按面板里 sidepage 插槽的部件来
+  // 页签和侧栏页的显示均依据面板中 sidepage 插槽的部件
   assert.match(vue, /const pages = computed\(\(\) => ctx\.panel\.parts\('sidepage'\)\);/);
   assert.match(vue, /for \(const p of pages\.value\) p\.el\.hidden = p\.id !== active\.value;/);
   assert.doesNotMatch(vue, /ctx\.shell|ctx\.kb/);
 });
 
-test('经典外壳的键区：插槽里有几个布局时显示面板里说的那个(没说、说的不在时第一个)，别的藏起来', () => {
+test('经典外壳的键区：插槽中有多个布局时显示面板指定的布局(未指定或指定的不存在时显示第一个)，其余隐藏', () => {
   const vue = read('src', 'Shell.vue');
   assert.match(vue, /const layouts = computed\(\(\) => ctx\.panel\.parts\('layout'\)\);/);
   assert.match(vue, /const id = activePage\(layouts\.value\.map\(p => p\.id\), ctx\.panel\.selected\('layout'\) \?\? ''\);\s+return layouts\.value\.find\(p => p\.id === id\);/);
@@ -64,7 +64,7 @@ test('经典外壳的键区：插槽里有几个布局时显示面板里说的�
   assert.deepEqual([activePage(['a.d68', 'a.nine'], ''), activePage(['a.d68', 'a.nine'], 'a.nine'), activePage(['a.d68', 'a.nine'], 'a.gone')], ['a.d68', 'a.nine', 'a.d68']);
 });
 
-test('经典外壳的宽度：显示着的布局报了宽度时，键区的插槽就这么宽、面板的宽度是它加上留白、间隔和右侧面板；没报时回到清单的宽度', () => {
+test('经典外壳的宽度：显示中的布局上报宽度时，键区插槽采用该宽度、面板宽度为其加上留白、间隔和右侧面板；未上报时恢复为清单宽度', () => {
   const manifest = JSON.parse(read('component.json')) as { panel: { width: number } };
   // 清单的宽度下键区占 1018 像素
   assert.deepEqual([PAD, GAP, SIDE, panelWidth(1018), panelWidth(552)], [16, 10, 340, manifest.panel.width, 934]);
@@ -74,7 +74,7 @@ test('经典外壳的宽度：显示着的布局报了宽度时，键区的插�
   assert.match(vue, /watchEffect\(\(\) => ctx\.panel\.resize\(layoutWidth\.value === undefined \? undefined : panelWidth\(layoutWidth\.value\)\)\);/);
   assert.match(vue, /<div class="shell" :style="FRAME_STYLE">/);
   assert.match(vue, /<div data-slot="layout" class="layout" :style="layoutWidth === undefined \? undefined : \{ flex: '0 0 auto', width: `\$\{layoutWidth\}px` \}">/);
-  // 样式里的留白、间隔、右侧面板的宽都用变量，不另写数
+  // 样式中的留白、间隔、右侧面板宽度均使用变量，不另写数值
   const style = /<style scoped>([\s\S]*)<\/style>/.exec(vue)?.[1] ?? assert.fail('Shell.vue 里没有样式');
   assert.match(style, /\.shell \{[^}]*padding: var\(--shell-pad\);[^}]*gap: var\(--shell-gap\);/);
   assert.match(style, /\.bottom \{[^}]*gap: var\(--shell-gap\);/);
@@ -88,7 +88,7 @@ test('经典外壳的缺件提示：三个插槽、五种界面语言都有文�
   assert.equal(new Set(all).size, LOCALES.length * REQUIRED.length);
 });
 
-test('侧栏页的页签：没选过时显示第一页，选过的那页还在就显示它，没了回到第一页；一页都没有时为空', () => {
+test('侧栏页的页签：未选择时显示第一页，已选页面仍存在时显示该页，不存在时显示第一页；无任何页面时为空', () => {
   const ids = ['a.quick', 'a.numpad', 'a.symbols'];
   assert.equal(activePage(ids, ''), 'a.quick');
   assert.equal(activePage(ids, 'a.numpad'), 'a.numpad');
@@ -97,7 +97,7 @@ test('侧栏页的页签：没选过时显示第一页，选过的那页还在�
   assert.equal(activePage([], 'a.quick'), '');
 });
 
-test('日夜切换按钮：读面板的深色、调 ctx.panel.setDark，不用 kb；清单不要 keyboard', () => {
+test('日夜切换按钮：读面板的深色、调 ctx.panel.setDark，不用 kb；清单不依赖 keyboard', () => {
   const dir = path.resolve(DIR, '..', 'button-theme');
   const vue = fs.readFileSync(path.join(dir, 'src', 'Theme.vue'), 'utf8');
   assert.match(vue, /const dark = computed\(\(\) => ctx\.panel\.dark\);/);

@@ -1,6 +1,6 @@
 # Rime schema
 # encoding: utf-8
-# 九宫格拼音：词库用内置的四叶草拼音(clover)，拼写规则把全拼的每个字母换成它所在那个键的第一个字母。
+# 九宫格拼音：词库用内置的四叶草拼音(clover)，拼写规则将全拼的每个字母转换为其所在按键的第一个字母。
 # 键位：a = abc  d = def  g = ghi  j = jkl  m = mno  p = pqrs  t = tuv  w = wxyz
 
 schema:
@@ -63,7 +63,7 @@ punctuator:
     "?": "？"
     "!": "！"
 
-# 输入中按回车：上屏首选；按 Delete：丢掉输入串
+# 输入中按回车：上屏首选；按 Delete：清除输入串
 editor:
   bindings:
     Return: confirm

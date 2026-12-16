@@ -1,6 +1,6 @@
 // 侧栏页的页签：选中哪一页。
 
-// 显示着的那一页：选过的那页还在就是它，否则是第一页；一页都没有时为空串
+// 当前显示的页面：已选页面仍存在时为该页，否则为第一页；无页面时为空串
 export function activePage(ids: readonly string[], picked: string): string {
   return ids.includes(picked) ? picked : ids[0] ?? '';
 }

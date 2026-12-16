@@ -41,7 +41,7 @@ function manifestIn(dir: string): Manifest {
 // 预装组件：id → 源码文件夹
 const SOURCES = componentSources(PRE);
 const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, SOURCES.get(id)?.dir ?? assert.fail(`components/ 下没有 ${id}`)] as const));
-// 装上时关着的预装组件(清单写了 enabled: false)
+// 安装后默认停用的预装组件(清单写了 enabled: false)
 const offAtInstall = [...preinstalled].flatMap(([id, dir]) => {
   const raw: unknown = JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8'));
   return isObject(raw) && raw['enabled'] === false ? [id] : [];
@@ -97,7 +97,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   }
 });
 
-test('键盘面板里的组件：没有页面代码的布局把数据交给按键渲染画(renderer 是 keys)，清单要 keys，keys 要 keyboard', () => {
+test('键盘面板里的组件：没有页面代码的布局把数据交给按键渲染画(renderer 是 keys)，清单依赖 keys，keys 依赖 keyboard', () => {
   const layouts = [...preinstalled.values(), ...fs.readdirSync(path.join(ROOT, 'examples')).map(n => path.join(ROOT, 'examples', n))]
     .filter(dir => fs.existsSync(path.join(dir, 'component.json')))
     .map(manifestIn)
@@ -108,7 +108,7 @@ test('键盘面板里的组件：没有页面代码的布局把数据交给按�
   assert.deepEqual(keys.map(m => m.requires), [['keyboard']]);
 });
 
-test('预装组件的面板：只有键盘一块，根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分，够得着 keyboard 和输入法清单里写的远程服务', t => {
+test('预装组件的面板：只有键盘一块，根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分，可访问 keyboard 和输入法清单中声明的远程服务', t => {
   const store = install(t);
   const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
   const infos = store.panelInfos(on);
@@ -142,7 +142,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   }
   assert.deepEqual(plan.services.map(c => c.id), ['yanuo.keys', IME]);
   for (const c of plan.services) assert.match(c.url, /\/page\.js\?t=\d+$/, c.id);
-  // 够得着的远程服务按这一页的组件清单写的算，给输入法主进程用的服务由提供方检查调用者
+  // 可访问的远程服务以该页面组件清单的声明为准，供输入法主进程使用的服务由提供方检查调用者
   assert.deepEqual([...plan.remotes].sort(), ['dictation', 'keyboard', 'keyboard-engine', 'keys', 'output', 'translation']);
   // 组件列表里：各部件带着经典外壳给插槽起的名字，语言带着输入法给这种数据起的名字，五种语言都有
   const rows = store.rows(on, () => false);
@@ -152,7 +152,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   assert.deepEqual(rows.filter(r => r.single !== undefined).map(r => [r.id, r.single]), [['yanuo.candidates', 'slot:candidates'], ['yanuo.textfield', 'slot:textfield']]);
 });
 
-test('预装组件的面板：关掉输入法后键盘面板还在，插槽里只剩不用 kb 的部件，不带服务，够不着 keyboard', t => {
+test('预装组件的面板：停用输入法后键盘面板仍存在，插槽中仅保留不使用 kb 的部件，不含服务，无法访问 keyboard', t => {
   const store = install(t);
   const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
   const off: ComponentSettings = { ...on, off: [...offAtInstall, IME] };
@@ -168,10 +168,10 @@ test('预装组件的面板：关掉输入法后键盘面板还在，插槽里�
   assert.deepEqual(store.panelInfos(off).map(p => p.id), [KEYBOARD_PANEL]);
   const active = new Set(store.active(off).map(c => c.manifest.id));
   for (const id of ['yanuo.window-shell', 'yanuo.window-components', 'yanuo.osc', 'yanuo.chatbox']) assert.ok(active.has(id), id);
-  // 布局跟着按键渲染一起不在用，依赖布局的语言也不算在用
+  // 布局随按键渲染一并停用，依赖该布局的语言也不视为启用
   for (const id of ['yanuo.candidates', 'yanuo.textfield', 'yanuo.keys', 'yanuo.layout-d68', 'yanuo.lang-zh', 'yanuo.side-quick', 'yanuo.button-paste']) assert.ok(!active.has(id), id);
 
-  // 输入法开着、要它的部件都关掉：面板里没有人要 keyboard，输入法的页面部分不进面板
+  // 输入法启用而依赖它的部件均停用时：面板中无组件依赖 keyboard，输入法的页面部分不加载到面板
   const parts = store.panelPlans(on).flatMap(p => [...Object.values(p.parts).flat(), ...p.services]).map(c => c.id);
   const alone: ComponentSettings = { ...on, off: [...offAtInstall, ...parts.filter(id => id !== IME && id !== 'yanuo.button-theme')] };
   const few = store.panelPlans(alone)[0] ?? assert.fail('没有键盘面板的计划');

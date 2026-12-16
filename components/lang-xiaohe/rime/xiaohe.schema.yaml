@@ -81,8 +81,8 @@ speller:
     - erase/^xx$/
     - derive/^([jqxy])u$/$1v/             # ju = jv
     - derive/^([aoe])([ioun])$/$1$1$2/    # 零声母也可以重复韵母首字母打
-    - xform/^([aoe])(ng)?$/$1$1$2/        # a → aa, ang → aang(下面再转成 ah)
-    # 韵母：先转成大写，免得后面的规则再匹配到
+    - xform/^([aoe])(ng)?$/$1$1$2/        # a → aa, ang → aang(由后续规则转为 ah)
+    # 韵母：转为大写，以避免被后续规则重复匹配
     - xform/iu$/Q/
     - xform/(.)ei$/$1W/
     - xform/uan$/R/

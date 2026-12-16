@@ -1,4 +1,4 @@
-<!-- 快捷设置：三个开关、发送到(装着的发送目标，点一下开关它的组件)、清除聊天气泡 -->
+<!-- 快捷设置：三个开关、发送到(已安装的发送目标，点击切换其组件的开关)、清除聊天气泡 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { KeyboardSettings } from '@konkon-lab/foxpanel-sdk';

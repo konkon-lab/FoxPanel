@@ -8,7 +8,7 @@ import { parseIme, schemasOf } from '../components/ime/src/imepack.ts';
 import { parseManifest, shapeOf, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
 
 // 九宫格(components/lang-t9、components/layout-t9)：语言清单的 contributes.keyboard 和它带的 rime 文件；布局的清单和页面代码
-// (用假的元素和假的上下文跑：每个键发什么、数字页、语言键和模式键、退格连发、报给根组件的宽度、卸载)；页面的字母键和方案的字母分组对得上。
+// (以模拟的元素和上下文运行：每个键发送的内容、数字页、语言键和模式键、退格连发、向根组件报告的宽度、卸载)；页面的字母键与方案的字母分组一致。
 
 const COMPONENTS = path.resolve(import.meta.dirname, '..', 'components');
 const LANG = path.join(COMPONENTS, 'lang-t9');
@@ -24,7 +24,7 @@ function manifestIn(dir: string): Manifest {
 
 const schemaText = (): string => fs.readFileSync(path.join(LANG, 'rime', `${SCHEMA}.schema.yaml`), 'utf8');
 
-// ---- 页面代码用到的那一点元素接口 ----
+// ---- 页面代码所用的元素接口 ----
 
 type Child = FakeElement | string;
 
@@ -111,7 +111,7 @@ class FakeDocument {
   }
 }
 
-// 假的 ResizeObserver：记下盯着的元素，测试调 fire 当作它们的大小变了
+// 模拟的 ResizeObserver：记录观察的元素，测试调用 fire 模拟其大小变化
 class FakeResizeObserver {
   static readonly all = new Set<FakeResizeObserver>();
   private readonly fn: () => void;
@@ -155,11 +155,11 @@ interface Board {
   doc: FakeDocument;
   slot: FakeElement;
   acts: Action[];
-  preferred: ({ width?: number; height?: number } | null)[];   // 报给根组件的大小，按报的先后
+  preferred: ({ width?: number; height?: number } | null)[];   // 向根组件报告的大小，按报告顺序
   langKeys: FakeElement[];                    // 交给按键渲染服务的语言键(ctx.keys.langKey)，按先后
   state: { packs: FakePack[]; composition: string };
   current: { lang: string; mode: string };
-  key(className: string): FakeElement;        // 类名里有这一个词的那个键
+  key(className: string): FakeElement;        // 类名中包含该词的键
   main(): FakeElement[];                      // 中间九个键
   punct(): FakeElement[];                     // 左边一列的标点
   press(e: FakeElement): Action[];            // 按一下，返回这一下发出的操作
@@ -181,7 +181,7 @@ async function mountBoard(packs: FakePack[], lang: string): Promise<Board> {
     state,
     get pack() { return pack(); },
     get mode() { return pack().modes.find(m => m.id === current.mode) ?? pack().modes[0]!; },
-    // 切换语言和模式的操作照着改当前的语言和模式，别的只记下来
+    // 切换语言和模式的操作同步更新当前语言和模式，其他操作仅记录
     act(a: Action) {
       acts.push(a);
       if (a.kind !== 'lang') return;
@@ -241,10 +241,10 @@ test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin
   assert.ok(fs.existsSync(path.join(LANG, 'rime', 'lua', `${lua}.lua`)), lua);
 });
 
-test('九宫格键盘的清单：挂进 layout 插槽的部件，只有页面入口、没有数据文件，提供布局名 t9-keys，要 keyboard 和 keys 服务；插件要 kb、i18n 和 keys', async () => {
+test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入口、无数据文件，提供布局名 t9-keys，依赖 keyboard 和 keys 服务；插件注入 kb、i18n 和 keys', async () => {
   const m = manifestIn(LAYOUT);
   assert.deepEqual([m.id, m.slot, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, ['t9-keys'], ['keyboard', 'keys']]);
-  // 九宫格拼音依赖的就是它提供的布局名
+  // 九宫格拼音依赖的正是该组件提供的布局名
   assert.deepEqual(manifestIn(LANG).requires, m.provides);
   assert.ok(fs.existsSync(PAGE));
   const b = await mountBoard([PINYIN, T9], T9.id);
@@ -253,7 +253,7 @@ test('九宫格键盘的清单：挂进 layout 插槽的部件，只有页面入
   b.dispose();
 });
 
-test('九宫格的键：中间九个是分词和八组字母、右上角印 1–9，各发那一组的第一个字母；标点和 0 直接插入；空格、回车、退格发键位', async () => {
+test('九宫格的键：中间九个为分词键和八组字母键、右上角标注 1–9，各发送本组的第一个字母；标点和 0 直接插入；空格、回车、退格发送键位', async () => {
   const b = await mountBoard([PINYIN, T9], T9.id);
   assert.equal(b.slot.all().filter(e => e.tag === 'button').length, 21);
   assert.deepEqual(labels(b), ['分词', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']);
@@ -298,13 +298,13 @@ test('九宫格的语言键和模式键：语言键按下交给按键渲染服�
   const b = await mountBoard([PINYIN, T9], T9.id);
   const lang = b.key('t9-lang');
   const mode = b.key('t9-mode');
-  // 键上的字和加深的那一个
+  // 键上的文字及加深显示的部分
   const shown = (k: FakeElement): [string, string[]] => [k.textContent, k.all().filter(e => e.className === 'cur').map(e => e.textContent)];
   assert.deepEqual([shown(lang), lang.disabled, shown(mode), mode.disabled], [['拼/九', ['九']], false, ['简/繁', ['简']], false]);
   assert.deepEqual(b.press(mode), [{ kind: 'lang', lang: T9.id, mode: 'traditional' }]);
   await nextTick();
   assert.deepEqual(shown(mode), ['简/繁', ['繁']]);
-  // 语言键自己不发操作：交给服务，带着它自己的元素(语言面板从它上方弹出)
+  // 语言键本身不发送操作：交由服务处理，并附带其自身元素(语言面板从其上方弹出)
   assert.deepEqual([b.press(lang), b.langKeys], [[], [lang]]);
   b.current.lang = PINYIN.id;
   b.current.mode = '';
@@ -323,7 +323,7 @@ test('九宫格的语言键和模式键：语言键按下交给按键渲染服�
   b.dispose();
 });
 
-test('九宫格的退格按住连发，松开停；卸载后键区清掉、document 上不留监听、连发停下', async t => {
+test('九宫格的退格按住连发，松开停止；卸载后清空键区、移除 document 上的监听并停止连发', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const b = await mountBoard([PINYIN, T9], T9.id);
   const back = b.key('t9-back');
@@ -349,7 +349,7 @@ test('九宫格的退格按住连发，松开停；卸载后键区清掉、docum
   assert.equal(b.acts.length, 6);
 });
 
-test('九宫格报给根组件的宽度：插槽的高度 × 1.67(往上取整)，高度变了重新报，还量不到高度时不报；卸载时收回', async () => {
+test('九宫格向根组件报告的宽度：插槽高度 × 1.67(向上取整)，高度变化时重新报告，尚未取得高度时不报告；卸载时撤回', async () => {
   const b = await mountBoard([PINYIN, T9], T9.id);
   const root = b.slot.children[0] ?? assert.fail('没有键区');
   FakeResizeObserver.fire();
@@ -363,7 +363,7 @@ test('九宫格报给根组件的宽度：插槽的高度 × 1.67(往上取整)�
   assert.deepEqual([b.preferred.at(-1), FakeResizeObserver.all.size], [null, 0]);
 });
 
-test('九宫格的键和方案对得上：方案的字母表是八个字母键发的字母，拼写规则把每个字母换成印着它的那个键发的字母；方案把输入中的回车、Delete 当作上屏首选、丢掉输入串', async () => {
+test('九宫格的键与方案一致：方案的字母表为八个字母键发送的字母，拼写规则将每个字母替换为标注该字母的键所发送的字母；方案将输入中的回车、Delete 分别作为上屏首选和清除输入串', async () => {
   const text = schemaText();
   const b = await mountBoard([PINYIN, T9], T9.id);
   const [, ...keys] = b.main();

@@ -17,10 +17,10 @@ const strip = (room: number, items: [number, number][], axis: 'x' | 'y'): HTMLEl
 
 // 标识从 from 到 to(不含)的候选，文字是标识
 const words = (from: number, to: number): CandidateItem[] => Array.from({ length: to - from }, (_, i) => ({ index: from + i, text: String(from + i) }));
-// 候选都给全了的目录用的：不该续取
+// 供候选已完整提供的目录使用：不应续取
 const never: ReadCandidates = () => assert.fail('不该续取');
 
-test('候选栏：只数完整放得下的，碰到第一个放不下的就停', () => {
+test('候选栏：仅统计可完整容纳的候选，遇到第一个无法容纳的即停止', () => {
   assert.equal(countFit(strip(100, [[0, 40], [46, 40], [92, 40]], 'x'), 'x'), 2);
   assert.equal(countFit(strip(100, [[0, 50], [50, 50]], 'x'), 'x'), 2);
   assert.equal(countFit(strip(100, [[0, 120], [0, 10]], 'x'), 'x'), 0);
@@ -29,7 +29,7 @@ test('候选栏：只数完整放得下的，碰到第一个放不下的就停',
   assert.equal(countFit(strip(110, [[0, 52], [0, 52], [60, 52], [60, 52]], 'y'), 'y'), 2);
 });
 
-test('翻页：按这一页放得下的个数往后翻，翻不过头，往回翻到翻过的起点；候选栏的一行和展开后的一页各记各的', async () => {
+test('翻页：按当前页可容纳的数量向后翻页，不超出末尾，向前翻至已翻过的起点；候选栏的一行和展开后的一页分别记录', async () => {
   const book = new CandidateBook(words(0, 12), null, never);
   const row = book.row;
   row.fit = 5;
@@ -47,7 +47,7 @@ test('翻页：按这一页放得下的个数往后翻，翻不过头，往回�
   await book.turn(row, -1);
   await book.turn(row, -1);
   assert.deepEqual([row.start, row.turned], [0, false]);
-  // 一行放得下几个还没量出来时一次翻一个
+  // 尚未测得一行可容纳数量时每次翻一个
   row.fit = 0;
   await book.turn(row, 1);
   assert.equal(row.start, 1);
@@ -60,7 +60,7 @@ test('翻页：按这一页放得下的个数往后翻，翻不过头，往回�
   assert.deepEqual([book.page.start, book.page.turned, row.start], [0, false, 1]);
 });
 
-test('续取：翻到已有候选的末尾时往后取一页的量接上再翻，每页按实际放得下的个数接；取完了不再取', async () => {
+test('续取：翻到已有候选末尾时向后续取一页的数量并追加后翻页，每页按实际可容纳数量追加；取尽后不再续取', async () => {
   const all = words(0, 86);
   const reads: [number, number][] = [];
   const book = new CandidateBook(all.slice(0, 20), 19, (after, limit) => {
@@ -89,7 +89,7 @@ test('续取：翻到已有候选的末尾时往后取一页的量接上再翻�
   assert.equal(book.row.start, 0);
 });
 
-test('续取：正在取的时候再要，等的是同一次；位置没往前走的一段当作取完', async () => {
+test('续取：续取进行中再次请求时等待同一次结果；位置未前进的结果视为已取尽', async () => {
   let calls = 0;
   const book = new CandidateBook([{ index: 0, text: '你' }], 0, () => {
     calls++;
@@ -108,7 +108,7 @@ test('续取：正在取的时候再要，等的是同一次；位置没往前�
   assert.deepEqual([given.length, grown.items.length], [3, 5]);
 });
 
-test('候选栏：候选、续取的位置变了换一份目录，输入语言、界面语言变了要重量；只变文字时都不动', () => {
+test('候选栏：候选或续取位置变化时更换目录，输入语言或界面语言变化时需重新测量；仅文字变化时均不更新', () => {
   const pack = { ...EMPTY_KEYBOARD.pack, id: 'zh', lang: 'zh-Hans' };
   const base: KeyboardState = {
     ...EMPTY_KEYBOARD, lang: 'zh', packs: [pack], pack, mode: { id: 'simplified', label: '简体' },
@@ -122,7 +122,7 @@ test('候选栏：候选、续取的位置变了换一份目录，输入语言�
     watch(() => bookOf(kb, never), () => { books++; }, { flush: 'sync' }),
     watch(() => fontKey(kb), () => { fonts++; }, { flush: 'sync' }),
   ];
-  // 推一次状态，返回 [目录换了没有, 要不要重量]
+  // 推送一次状态，返回 [目录是否更换, 是否需要重新测量]
   const changes = (change: Partial<KeyboardState>): [boolean, boolean] => {
     const before = [books, fonts] as const;
     applySnapshot(kb, structuredClone({ ...base, ...change }));
@@ -132,7 +132,7 @@ test('候选栏：候选、续取的位置变了换一份目录，输入语言�
   assert.deepEqual(changes({}), [false, false]);
   assert.deepEqual(changes({ text: 'abc', caret: 3, selStart: 3, selEnd: 3 }), [false, false]);
   assert.deepEqual(changes({ dictating: true, dictation: '你好' }), [false, false]);
-  // 界面语言：输入语言没有专门字体时候选跟它的字体
+  // 界面语言：输入语言无专用字体时候选采用界面语言的字体
   assert.deepEqual(changes({ uiLang: 'ja' }), [false, true]);
   assert.deepEqual(changes({ uiLang: 'ja', text: 'abc' }), [false, false]);
   // 输入语言：模式自己的，没有时是语言包的

@@ -14,13 +14,13 @@ const kb = ctx.kb.state;
 const t = useWords(TEXT);
 
 const row = ref<HTMLElement | null>(null);
-// 一行最多放得下这么多，多的不渲染
+// 一行最多容纳的候选数，超出部分不渲染
 const BAR_MAX = 40;
 const book = computed(props.currentBook);
 const shown = computed(() => book.value.items.slice(book.value.row.start, book.value.row.start + BAR_MAX));
 const more = computed(() => book.value.row.turned || book.value.hasNext(book.value.row));
 
-// 量一下这一行完整放得下几个，放不下的隐藏(不显示被截断的半个)；这一行的候选、字体(跟输入语言和界面语言)变了都量。
+// 测量这一行可完整容纳的候选数，无法容纳的隐藏(不显示被截断的部分)；该行候选或字体(随输入语言和界面语言)变化时重新测量。
 // 这一行没排满、后面还有没取的候选时续取
 function measure(): void {
   if (!row.value) return;

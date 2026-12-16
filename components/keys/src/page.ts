@@ -1,5 +1,5 @@
-// 按键渲染(跑在键盘面板的页面里)：提供 keys 服务。mount 校验布局 JSON 并画进布局组件的插槽(不合格时插槽里显示原因并记日志)；
-// langKey 是语言键按下时做的事：开着的语言有两种时换成另一种，多于两种时开或关语言面板(弹层，从按下的那个键上方弹出)。
+// 按键渲染(运行于键盘面板页面)：提供 keys 服务。mount 校验布局 JSON 并画进布局组件的插槽(不合格时插槽里显示原因并记日志)；
+// langKey 为语言键按下时的处理：已启用的语言有两种时切换到另一种，多于两种时开或关语言面板(弹层，从按下的那个键上方弹出)。
 // 语言面板整页只有一个，按布局 JSON 画的键盘和自己画键的布局组件的语言键都用它。
 
 import { watch } from 'vue';
@@ -34,7 +34,7 @@ export default {
   name: 'yanuo.keys',
   inject: ['kb', 'overlay', 'i18n'],
   apply(ctx: PageContext) {
-    // 语言面板：左边对齐按下的那个语言键，从它上方弹出；点面板外面关掉，开着的语言不多于两种时收起
+    // 语言面板：左边对齐按下的那个语言键，从它上方弹出；点击面板外部时关闭；已启用的语言不多于两种时收起
     let pressed: HTMLElement | null = null;
     ctx.effect(() => overlayWhile(ctx, () => ui.langOpen, LangPicker, {}, () => {
       const key = pressed?.getBoundingClientRect();

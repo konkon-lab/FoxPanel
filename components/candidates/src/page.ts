@@ -26,11 +26,11 @@ export default {
     ctx.on('kb/page', dir => {
       void book.value.turn(ui.expanded ? book.value.page : book.value.row, dir);
     });
-    // 候选没了就收起
+    // 候选为空时收起
     ctx.effect(() => watch(() => kb.state.candidates.length, count => {
       if (!count) ui.expanded = false;
     }));
-    // 展开期间开着弹层；点弹层空白处不关(展开按钮、选字、候选没了时收起)
+    // 展开期间保持弹层打开；点击弹层空白处不关闭(点击展开按钮、选字或候选为空时收起)
     ctx.effect(() => overlayWhile(ctx, () => ui.expanded, More, { cover: 'body', dismiss: false }, () => props));
   },
 };

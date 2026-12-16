@@ -1,6 +1,6 @@
 <!-- 键区渲染器：按布局 JSON 画键，宽度按 u 计(1u = 键距 − 间隙)，所有键同色；1u 按最宽一行和行数在插槽里放得下的最大值算。
-     语言包带键帽时字母键中间印它的字，左上角拉丁字母，右上角 Shift 的字；语言键按开着的语言包数：两种时印「甲/乙」(当前的加深)，多于两种时印当前的简称，只有一种时不能按；按下交给属性 langKey(按键渲染服务的 langKey：换语言或开语言面板)；模式键印各模式的字(当前的加深)，按一下换下一个模式，只有一种模式时不能按。
-     text 键直接插入文字(两个都是字母时跟字母一样受 Caps 影响)；Shift 按一次管一个字，450 毫秒内连按两次锁定(箭头变实心)；Caps 只影响字母；repeat 的键按住连发 -->
+     语言包提供键帽时，字母键中央显示其文字，左上角为拉丁字母，右上角为 Shift 的字；语言键按已启用的语言包数量显示：两种时显示「甲/乙」(当前的加深)，多于两种时显示当前的简称，仅有一种时禁用；按下交给属性 langKey(按键渲染服务的 langKey：换语言或开语言面板)；模式键显示各模式的字(当前的加深)，每按一次切换到下一个模式，仅有一种模式时禁用。
+     text 键直接插入文字(两个都是字母时跟字母一样受 Caps 影响)；Shift 按一次作用于一个字符，450 毫秒内连按两次锁定(箭头变实心)；Caps 只影响字母；repeat 的键按住连发 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { KeyboardAction } from '@konkon-lab/foxpanel-sdk';
@@ -19,10 +19,10 @@ const t = useWords(TEXT);
 const act = (a: KeyboardAction): void => ctx.kb.act(a);
 
 const UNIT_MIN_PX = 16;        // 1u 的下限(像素)
-const DOUBLE_SHIFT_MS = 450;   // 两次 Shift 隔得比这短算连按(锁定)
-const REPEAT_DELAY_MS = 420;   // 按住这么久开始连发
+const DOUBLE_SHIFT_MS = 450;   // 两次 Shift 间隔短于此值视为连按(锁定)
+const REPEAT_DELAY_MS = 420;   // 按住超过此时长后开始连发
 const REPEAT_EVERY_MS = 55;    // 连发的间隔
-const PAIR_SMALL_OVER = 4;     // 语言键上两个简称合起来超过这么多字符时用小字
+const PAIR_SMALL_OVER = 4;     // 语言键上两个简称总长度超过此字符数时使用小字号
 
 // 键距 1u：按最宽一行和行数，取插槽里放得下的最大值；内边距和间隙读键区的样式(行间和键间是同一个 --gap)
 const box = ref<HTMLElement | null>(null);
@@ -55,7 +55,7 @@ const keycaps = computed(() => {
   return out;
 });
 const cap = (k: KeyDef): [string, string] | undefined => (k.letter ? keycaps.value.get(k.letter) : undefined);
-// 模式键上的字：模式写了 key 用它，没写取名字的第一个字
+// 模式键上的字：模式指定了 key 时使用该值，否则取名称的第一个字
 const modeKeys = computed(() => pack.value.modes.map(m => ({ id: m.id, key: m.key ?? [...ctx.i18n.text(m.label)][0] ?? '', cur: m.id === mode.value.id })));
 
 const langPair = computed(() => kb.packs.length === 2);
@@ -70,11 +70,11 @@ function nextMode(): void {
 const width = (k: KeyDef): string => `calc(${k.units} * var(--unit) - var(--gap))`;
 const upper = (k: KeyDef): boolean => shifted.value !== ui.caps && !!k.letter;
 
-// text 键：两个都是字母(大小写一对)时跟字母一样受 Caps 影响，否则只看 Shift
+// text 键：两个都是字母(大小写一对)时与字母键同样受 Caps 影响，否则仅取决于 Shift
 const letterLike = (t: [string, string]): boolean => t[0] !== t[1] && t[0].toUpperCase() === t[1];
 const textOf = (t: [string, string]): string => ((letterLike(t) ? shifted.value !== ui.caps : shifted.value) ? t[1] : t[0]);
 
-// 模式键、语言键没有第二个可换时不能按
+// 模式键、语言键无可切换项时禁用
 const disabled = (k: KeyDef): boolean => (k.fn === 'mode' && modeKeys.value.length < 2) || (k.fn === 'lang' && kb.packs.length < 2);
 
 // 读屏名字：空格、退格、语言键、模式键
@@ -286,7 +286,7 @@ onBeforeUnmount(() => document.removeEventListener('mouseup', release));
 .key.lang-open {
   color: var(--accent);
 }
-/* Shift 锁定 / Caps 开着：键底也变成浅主色 */
+/* Shift 锁定 / Caps 启用时：键底同样使用浅主色 */
 .key.lock,
 .key.caps-on,
 .key.lang-open {

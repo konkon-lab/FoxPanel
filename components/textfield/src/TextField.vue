@@ -1,5 +1,5 @@
-<!-- 输入框：文字按字素排开，光标处插着拼音输入串和语音输入中的半句；点一下放光标，拖动选择，双击选词。
-     右端是清空、复制、语音输入、发送四个同样式的按钮。字形跟输入语言(lang：模式自己的优先，如繁体) -->
+<!-- 输入框：文字按字素排开，光标处嵌入拼音输入串和语音输入中的未完成语句；单击定位光标，拖动选择，双击选词。
+     右端是清空、复制、语音输入、发送四个同样式的按钮。字形随输入语言而定(lang：优先采用输入模式自身的设定，如繁体) -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import type { KeyboardAction } from '@konkon-lab/foxpanel-sdk';

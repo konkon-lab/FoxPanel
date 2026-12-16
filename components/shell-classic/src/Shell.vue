@@ -1,8 +1,8 @@
 <!-- 经典外壳(1400×490)：候选栏、输入框，下面是键区 + 右侧面板(当前侧栏页 + 竖排侧栏：上面页签，下面侧栏按钮)。
-     插槽是带 data-slot 的元素，宿主把部件挂进去；下半部分标 data-region="body"，展开候选盖在它上面。
+     插槽为带 data-slot 的元素，由宿主挂载部件；下半部分标记 data-region="body"，展开的候选覆盖其上。
      候选栏、输入框、键区的插槽里没有部件时放一条缺件提示。
-     键区的插槽里可以有几个布局：显示面板里说的那个(ctx.panel.selected，没说时第一个)，别的藏起来。
-     显示的那个布局报了想要的宽度时，键区的插槽就这么宽，整块面板的宽度跟着变(候选栏、输入框、右侧面板的大小不变) -->
+     键区插槽可包含多个布局：显示面板指定的布局(ctx.panel.selected，未指定时为第一个)，其余隐藏。
+     当前布局声明期望宽度时，键区插槽采用该宽度，面板总宽度随之调整(候选栏、输入框、右侧面板尺寸不变) -->
 <script setup lang="ts">
 import { computed, reactive, ref, watchEffect } from 'vue';
 import { useCtx, useWords } from '../../_shared/vue.ts';
@@ -14,7 +14,7 @@ const ctx = useCtx();
 const t = useWords(TEXT);
 const missing = (slot: RequiredSlot): boolean => ctx.panel.parts(slot).length === 0;
 
-// 键区：显示面板里说的那个布局，别的藏起来
+// 键区：显示面板指定的布局，其余隐藏
 const layouts = computed(() => ctx.panel.parts('layout'));
 const layout = computed(() => {
   const id = activePage(layouts.value.map(p => p.id), ctx.panel.selected('layout') ?? '');
@@ -23,11 +23,11 @@ const layout = computed(() => {
 watchEffect(() => {
   for (const p of layouts.value) p.el.hidden = p !== layout.value;
 });
-// 它想要的宽度(像素)；没报时键区占满余下的宽度，面板是清单里的宽度
+// 布局声明的期望宽度(像素)；未声明时键区占满剩余宽度，面板采用清单中的宽度
 const layoutWidth = computed(() => layout.value?.preferred?.width);
 watchEffect(() => ctx.panel.resize(layoutWidth.value === undefined ? undefined : panelWidth(layoutWidth.value)));
 
-// 侧栏页：页签选中哪一页就显示哪一页，别的页藏起来
+// 侧栏页：显示页签选中的页面，其余页面隐藏
 const pages = computed(() => ctx.panel.parts('sidepage'));
 const picked = ref('');
 const active = computed(() => activePage(pages.value.map(p => p.id), picked.value));
@@ -35,7 +35,7 @@ watchEffect(() => {
   for (const p of pages.value) p.el.hidden = p.id !== active.value;
 });
 
-// 页签图标：读 svg 文字内联进来，才能跟着文字颜色变
+// 页签图标：读取 svg 文本并内联，使图标随文字颜色变化
 const icons = reactive<Record<string, string>>({});
 watchEffect(() => {
   for (const p of pages.value) {

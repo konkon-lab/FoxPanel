@@ -1,4 +1,4 @@
-// 一批候选的目录：键盘状态里给的开头一段，排不满、翻到头时往后续取接上。候选栏的一行和展开后的一页各记各的翻页位置。
+// 一批候选的目录：键盘状态里给的开头一段，未排满或翻至末尾时向后续取并追加。候选栏的一行和展开后的一页各记各的翻页位置。
 // 键盘状态里的候选换了一批就换一份新的目录。
 
 import type { CandidateItem, CandidateSlice } from '@konkon-lab/foxpanel-sdk';
@@ -6,7 +6,7 @@ import type { CandidateItem, CandidateSlice } from '@konkon-lab/foxpanel-sdk';
 // 从 after 往后取 limit 个候选；取不到时回空的一段(next 为 null)，不抛出
 export type ReadCandidates = (after: number, limit: number) => Promise<CandidateSlice>;
 
-// 一种排法翻到了哪
+// 一种排列方式的当前翻页位置
 export class Pager {
   readonly starts = [0];   // 翻过的各页的起点，最后一项是当前页的
   fit = 0;                 // 当前页完整放得下几个(量出来的)；还没量是 0
@@ -58,13 +58,13 @@ export class CandidateBook {
     return pager.end < this.items.length || this.open;
   }
 
-  // 再取 count 个接在后面；取完了时不取，正在取时等那一次
+  // 再续取 count 个接在后面；已取完时不再读取，正在读取时等待该次读取完成
   extend(count: number): Promise<void> {
     const after = this.next;
     if (this.reading || after === null) return this.reading ?? Promise.resolve();
     this.reading = this.read(after, count).then(slice => {
       this.items.push(...slice.items);
-      // 位置没往前走的一段当作取完，不反复取同一处
+      // 续取位置未前进时视为已取完，避免重复读取同一位置
       this.next = slice.next === after ? null : slice.next;
       this.reading = null;
     });

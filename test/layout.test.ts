@@ -23,14 +23,14 @@ test('布局：缺动作、动作多于一个、未知 code / fn、text / dual �
     assert.ok(!r.ok && r.errors.some(e => re.test(e)), JSON.stringify(r));
   };
   bad([{ id: 'a' }], /code、text、fn/);
-  bad([{ id: 'a', code: 'KeyA', text: ['a', 'A'] }], /只能一个/);
-  bad([{ id: 'a', code: 'KeyÄ' }], /code 不认识/);
-  bad([{ id: 'a', code: 'Digit10' }], /code 不认识/);
-  bad([{ id: 'a', code: 'constructor' }], /code 不认识/);
+  bad([{ id: 'a', code: 'KeyA', text: ['a', 'A'] }], /仅能包含/);
+  bad([{ id: 'a', code: 'KeyÄ' }], /code 无法识别/);
+  bad([{ id: 'a', code: 'Digit10' }], /code 无法识别/);
+  bad([{ id: 'a', code: 'constructor' }], /code 无法识别/);
   bad([{ id: 'a', fn: 'ctrl' }], /fn/);
   bad([{ id: 'a', text: ['a'] }], /text/);
-  bad([{ id: 'a', text: ['a', 'A'.repeat(9)] }], /^第 1 行第 1 个键\(a\) 的 text 要是 \[平时, Shift\] 两个字符串$/);
-  bad([{ id: 'a', code: 'KeyA', dual: ['', 'A'] }], /^第 1 行第 1 个键\(a\) 的 dual 要是 \[平时, Shift\] 两个字符串$/);
+  bad([{ id: 'a', text: ['a', 'A'.repeat(9)] }], /^第 1 行第 1 个键\(a\) 的 text 必须为 \[常规, Shift\] 两个字符串$/);
+  bad([{ id: 'a', code: 'KeyA', dual: ['', 'A'] }], /^第 1 行第 1 个键\(a\) 的 dual 必须为 \[常规, Shift\] 两个字符串$/);
   bad([{ id: 'a', code: 'KeyA', units: 21 }], /units/);
   bad([{ id: 'a', code: 'KeyA' }, { id: 'a', code: 'KeyB' }], /重复/);
   assert.ok(!parseLayout({ rows: [] }).ok);
@@ -38,7 +38,7 @@ test('布局：缺动作、动作多于一个、未知 code / fn、text / dual �
   assert.ok(ok.ok && ok.layout.rows[0]![1]!.repeat === true && layoutWidth(ok.layout) === 2.5);
 });
 
-test('布局：每种键位都认，dual / text 最长 8 个字符', () => {
+test('布局：所有键位均可识别，dual / text 最长 8 个字符', () => {
   const codes = [
     ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', c => `Key${c}`),
     ...Array.from('0123456789', d => `Digit${d}`),

@@ -1,11 +1,11 @@
 // 九宫格键盘：自己画键的布局组件。中间三行三列是分词键和八个字母键，左边一列四个标点，右边一列退格、重输、0，
-// 最下面一行是语言键、数字页的开关、空格、模式键、回车。配色用面板公共的 .card 和 .key(和全键盘一样，跟着皮肤和深色)。
-// 键区的宽高比是固定的：按插槽的高度算出宽度报给根组件(ctx.slot.prefer)，根组件不理时在插槽里居中。
+// 最下面一行是语言键、数字页的开关、空格、模式键、回车。配色用面板公共的 .card 和 .key(与全键盘相同，随皮肤和深色模式变化)。
+// 键区的宽高比是固定的：按插槽高度计算宽度并上报根组件(ctx.slot.prefer)，根组件未采纳时在插槽内居中。
 
 import { watchEffect } from 'vue';
 import type { KeyboardAction, KeyCode, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
 
-const REPEAT_DELAY_MS = 420;   // 退格按住这么久开始连发
+const REPEAT_DELAY_MS = 420;   // 退格按住超过此时长后开始连发
 const REPEAT_EVERY_MS = 55;    // 连发的间隔
 const BOARD_WIDTH = 167;       // 键区的宽(高是 100 时)
 
@@ -31,7 +31,7 @@ const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ENTER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="m9 11-4 4 4 4"/></svg>';
 
 // --u = 键区高度的 1%：键区宽 BOARD_WIDTH、高 100，在插槽里取放得下的最大值；字号按它算。
-// 底色、边框、圆角、按下的样子都来自公共的 .card 和 .key，这里只管排布和字
+// 底色、边框、圆角和按下样式均来自公共的 .card 和 .key，此处仅负责布局和文字
 const CSS = `
 .t9 {
   container-type: size;
@@ -154,7 +154,7 @@ export default {
         press();
         delay = setTimeout(() => { every = setInterval(press, REPEAT_EVERY_MS); }, REPEAT_DELAY_MS);
       };
-      // 一个键：公共的 key 类给底色、圆角和按下的样子
+      // 一个键：公共的 key 类提供底色、圆角和按下样式
       const key = (className: string, press: () => void, text?: string): HTMLButtonElement => {
         const b = make('button', `key t9-key ${className}`, text);
         b.type = 'button';
@@ -173,7 +173,7 @@ export default {
 
       // 数字页开着时中间九个键是 1–9，直接插入
       let digits = false;
-      // 分词键只在输入中有用：没在输入时不发
+      // 分词键仅在输入过程中有效，非输入状态下不发送
       const pressMain = (code: KeyCode): void => { if (code !== 'Quote' || kb.state.composition) typeKey(code); };
       // 中间九个键：键、键上的字、右上角的数字
       const main = MAIN.map(([label, digit, code], i) => {
@@ -198,7 +198,7 @@ export default {
 
       const back = at(key('t9-back', () => hold(() => typeKey('Backspace'))), 1, 5);
       back.innerHTML = BACK_ICON;
-      // 重输：丢掉输入串(方案把输入中的 Delete 当作取消)；没在输入时不发
+      // 重输：清除输入串(方案将输入中的 Delete 视为取消)；非输入状态下不发送
       const reset = at(key('t9-reset', () => { if (kb.state.composition) typeKey('Delete'); }, '重输'), 2, 5);
       const zero = at(key('t9-zero', () => insert('0'), '0'), 3, 5);
 
@@ -226,7 +226,7 @@ export default {
       board.addEventListener('mouseleave', release);
       document.addEventListener('mouseup', release);
 
-      // 想要的宽度：插槽的高度 × 宽高比，高度变了重新报
+      // 期望宽度：插槽高度 × 宽高比，高度变化时重新上报
       const sizer = new ResizeObserver(() => {
         if (root.clientHeight > 0) ctx.slot.prefer({ width: Math.ceil(root.clientHeight * BOARD_WIDTH / 100) });
       });
@@ -241,7 +241,7 @@ export default {
         });
         return box;
       };
-      // 语言键、模式键上的字跟着开着的语言、当前语言和模式；只有一种时不能按。语言多于两种时只印当前的简称，后面带一个向上的小三角
+      // 语言键、模式键的文字随已启用的语言、当前语言和模式变化；仅有一种时禁用。语言多于两种时仅显示当前语言的简称，后接向上的小三角
       const stop = watchEffect(() => {
         const { packs } = kb.state;
         const current = kb.pack;
