@@ -4,6 +4,7 @@
 import path from 'node:path';
 import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import { downloadFault } from '../../_shared/download-fault.ts';
+import { textWeight } from '../../_shared/language.ts';
 import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { serveTranslator } from '../../_shared/translation.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
@@ -16,7 +17,7 @@ import { MODEL, threadsOf } from './models.ts';
 import { promptFor } from './prompt.ts';
 import type { LocalState } from './state.ts';
 
-const MAX_CHARS = 500;             // 单次翻译的字数上限
+const MAX_WEIGHT = 500;            // 单次翻译的工作量上限(见 textWeight)：250 个汉字或 500 个字母，空闲的处理器上可在时限内完成
 const ANSWER_MS = 10_000;          // 单句从接收到翻译完成的时限(毫秒)，含排队和加载模型的时间
 const IDLE_MS = 10 * 60_000;       // 闲置超过此时长后释放模型(毫秒)
 const SERVICE = 'translator';
@@ -66,7 +67,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
 
       const translate = async (text: string, target: string): Promise<string> => {
         const chars = [...text].length;
-        if (chars > MAX_CHARS) throw new Error(`at most ${MAX_CHARS} chars per sentence`);
+        if (textWeight(text) > MAX_WEIGHT) throw new Error(`too long: at most ${MAX_WEIGHT / 2} CJK characters or ${MAX_WEIGHT} letters per sentence`);
         const prompt = promptFor(text, target);
         if (prompt === null) throw new Error(`unknown target language: ${target}`);
         try {

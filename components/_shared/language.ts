@@ -1,4 +1,13 @@
-// 语言标签(BCP 47)的规范写法和语言名：翻译请求里的目标语言用语言名写。
+// 语言标签(BCP 47)的规范写法和语言名：翻译请求里的目标语言用语言名写。以及一段文字翻译的工作量。
+
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}　-〿＀-￯]/u;
+
+// 翻译一段文字的工作量：汉字、假名、谚文和全角标点每字计 2，其余每字计 1(同样字数的译文，前者更长、更慢)
+export function textWeight(text: string): number {
+  let weight = 0;
+  for (const c of text) weight += WIDE.test(c) ? 2 : 1;
+  return weight;
+}
 
 // 标签的规范写法(大小写不论)；写法不合法时为 null
 export function canonicalTag(tag: string): string | null {

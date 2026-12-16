@@ -15,6 +15,7 @@ import { palette } from './palette.ts';
 import { paragraphsOf } from './paragraphs.ts';
 import type { Settings } from './settings.ts';
 import { skipOf } from './skip.ts';
+import { joined, partsOf } from './split.ts';
 import { IDLE_SHOT, type Item, type ItemFault, type ShotFault, type ShotPhase, type ShotState } from './state.ts';
 
 export const SETTLE_TICKS = 3;    // 隐藏取景框和上次译文后取图前等待的帧数
@@ -292,8 +293,15 @@ export class Shot {
       this.warned = true;
       return failed(original, 'translator', why);
     }
+    const { epoch } = this;
     try {
-      return { original, translated: await this.deps.translate(text, target), status: 'done', fault: null, detail: null };
+      const done: string[] = [];
+      for (const part of partsOf(text)) {
+        done.push(await this.deps.translate(part, target));
+        // 本次截图已作废：其余部分不再提交
+        if (epoch !== this.epoch) break;
+      }
+      return { original, translated: joined(done, target), status: 'done', fault: null, detail: null };
     } catch (e) {
       this.deps.log(`translation failed: ${errorText(e)}`, 'warn');
       return failed(original, 'error', errorText(e));

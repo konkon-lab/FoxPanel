@@ -261,7 +261,9 @@ function mount(t: TestContext, o: Mounted = {}) {
 test('翻译：移除译文首尾空白；过长、目标语言无法识别或由页面发起的调用均返回失败', async t => {
   const m = mount(t, { ready: true });
   assert.equal(await m.translate('你好'), '<你好>');
-  await assert.rejects(m.translate('长'.repeat(501)), /at most 500/);
+  await assert.rejects(m.translate('长'.repeat(251)), /too long: at most 250 CJK characters or 500 letters/);
+  assert.equal(await m.translate('a'.repeat(500)), `<${'a'.repeat(500)}>`);
+  await assert.rejects(m.translate('a'.repeat(501)), /too long/);
   await assert.rejects(m.translate('你好', 'not a tag'), /unknown target language/);
   await assert.rejects(m.translate('你好', 'ja', '', { component: 'yanuo.mt', where: 'panel' } as unknown as Caller), { message: PROCESS_ONLY });
   assert.equal(m.model.loads, 1);

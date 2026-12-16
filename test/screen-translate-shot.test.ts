@@ -8,6 +8,8 @@ import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts'
 import type { GrabStep } from '../components/screen-translate/src/grab.ts';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
+import { textWeight } from '../components/_shared/language.ts';
+import { joined, PART_WEIGHT, partsOf } from '../components/screen-translate/src/split.ts';
 import { FAIL_STREAK, MAX_CHARS, MAX_SEGMENTS, READ_MS, ReadTimeout, SETTLE_TICKS, Shot } from '../components/screen-translate/src/shot.ts';
 import { IDLE_SHOT } from '../components/screen-translate/src/state.ts';
 import { defaultRect, settle, VIEW } from './screen-translate-helpers.ts';
@@ -234,6 +236,51 @@ test('无需翻译和过长的段落不提交给翻译服务；某段翻译失�
   assert.deepEqual([[...(tooLong?.original ?? '')].length, tooLong?.detail, errored?.detail], [MAX_CHARS, `${long.trim().length} chars, at most 500 per segment`, 'x.mt did not answer in 12s']);
   assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), ['warn: translation failed: x.mt did not answer in 12s']);
   assert.deepEqual(r.drawn.at(-1)?.map(b => b.text), ['世界']);
+});
+
+test('长段落的拆分：在句末断开并尽量合并，其次在逗号、空白处断开，均没有时按长度截断；内容不增减', () => {
+  assert.deepEqual(partsOf('短句。'), ['短句。']);
+  const sentence = `${'字'.repeat(69)}。`;
+  assert.deepEqual(partsOf(sentence.repeat(5)), [sentence.repeat(2), sentence.repeat(2), sentence]);
+  const clause = `${'字'.repeat(99)}，`;
+  assert.deepEqual(partsOf(clause.repeat(3)), [clause, clause, clause]);
+  // 句末标点后的引号和连续的标点不与句子分开
+  const quoted = `「${'字'.repeat(70)}。」`;
+  assert.deepEqual(partsOf(quoted.repeat(4)), [quoted.repeat(2), quoted.repeat(2)]);
+  assert.deepEqual(partsOf(`${'字'.repeat(150)}！？${'字'.repeat(30)}`), [`${'字'.repeat(150)}！？`, '字'.repeat(30)]);
+  const words = 'word '.repeat(99).trim();
+  const parts = partsOf(words);
+  assert.equal(parts.join(' '), words);
+  assert.ok(parts.length === 2 && parts.every(p => textWeight(p) <= PART_WEIGHT && p.endsWith('word')));
+  assert.deepEqual(partsOf('字'.repeat(400)).map(p => p.length), [160, 160, 80]);
+  assert.equal(partsOf('v1.2 is out. Get it now.').length, 1);
+  assert.deepEqual([joined(['一。', '二。'], 'zh-Hans'), joined(['One.', 'Two.'], 'en'), joined(['하나.', '둘.'], 'ko')], ['一。二。', 'One. Two.', '하나. 둘.']);
+});
+
+test('长段落：分几次依次提交，译文接成一段后显示；其中一次出错时整段记为失败，其余部分不再提交', async () => {
+  const sentence = `${'x'.repeat(199)}.`;
+  const r = rig();
+  await r.toTranslating([line(`${sentence} ${sentence}`, 0)]);
+  assert.deepEqual(r.asked.map(a => a.args[0]), [sentence]);
+  r.asked[0]?.resolve('一。');
+  await settle();
+  assert.deepEqual([r.asked.length, r.statuses()], [2, ['pending']]);
+  r.asked[1]?.resolve('二。');
+  await settle();
+  assert.deepEqual([r.statuses(), r.shot.state.items[0]?.translated], [['done'], '一。二。']);
+
+  const broken = rig();
+  await broken.toTranslating([line(`${sentence} ${sentence}`, 0)]);
+  broken.asked[0]?.reject(new Error('timeout'));
+  await settle();
+  assert.deepEqual([broken.asked.length, broken.statuses()], [1, ['failed error']]);
+
+  const replaced = rig();
+  await replaced.toTranslating([line(`${sentence} ${sentence}`, 0)]);
+  replaced.shot.clear();
+  replaced.asked[0]?.resolve('一。');
+  await settle();
+  assert.equal(replaced.asked.length, 1);
 });
 
 test('没有可用的翻译服务：需要翻译的段落均标记为失败，仅记录一行日志，不调用翻译；无需翻译的段落不受影响', async () => {
