@@ -792,11 +792,12 @@ test('应用清单和三份绑定：应用键一样；绑定只有两只手的�
   const app = (json('manifest.vrmanifest') as AppManifest).applications;
   assert.deepEqual(app.map(a => [a.app_key, a.is_dashboard_overlay, a.action_manifest_path]), [[APP, true, 'actions.json']]);
   const listed = (json('actions.json') as ActionManifest).default_bindings;
-  assert.deepEqual(listed.map(b => b.controller_type), ['knuckles', 'oculus_touch', 'vive_controller']);
+  assert.deepEqual(listed.map(b => b.controller_type), ['knuckles', 'oculus_touch', 'pico_controller', 'vive_controller']);
   // 各手柄的握把力度在绑定里的模式和输入名；vive_controller 的握把只有按下和松开
   const analog: Record<string, { mode: string; input: string }> = {
     knuckles: { mode: 'force_sensor', input: 'force' },
     oculus_touch: { mode: 'trigger', input: 'pull' },
+    pico_controller: { mode: 'trigger', input: 'pull' },
   };
   for (const { controller_type, binding_url } of listed) {
     assert.equal(binding_url, `bindings_${controller_type}.json`);

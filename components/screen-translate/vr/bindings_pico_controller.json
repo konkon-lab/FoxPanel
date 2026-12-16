@@ -1,0 +1,79 @@
+{
+  "action_manifest_version": 2,
+  "controller_type": "pico_controller",
+  "description": "双手同时按住握把取景，按扳机截图",
+  "interaction_profile": "",
+  "name": "FoxPanel 截图翻译 默认",
+  "options": {},
+  "category": "steamvr_input",
+  "alias_info": {},
+  "app_key": "yanuo.screen-translate",
+  "bindings": {
+    "/actions/capture": {
+      "sources": [
+        {
+          "path": "/user/hand/right/input/trigger",
+          "mode": "button",
+          "parameters": {
+            "click_activate_threshold": "0.7",
+            "click_deactivate_threshold": "0.55"
+          },
+          "inputs": {
+            "click": {
+              "output": "/actions/capture/in/shoot"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/trigger",
+          "mode": "button",
+          "parameters": {
+            "click_activate_threshold": "0.7",
+            "click_deactivate_threshold": "0.55"
+          },
+          "inputs": {
+            "click": {
+              "output": "/actions/capture/in/shoot"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/capture/in/frame"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/capture/in/frame"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/grip",
+          "mode": "trigger",
+          "inputs": {
+            "pull": {
+              "output": "/actions/capture/in/squeeze"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/grip",
+          "mode": "trigger",
+          "inputs": {
+            "pull": {
+              "output": "/actions/capture/in/squeeze"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

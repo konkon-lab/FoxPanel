@@ -12,7 +12,7 @@
 | 结果面板 | `src/panel.ts` → `panel.js` | 一块面板(清单 `panel`：420 × 520，宽 0.22 米，默认附着在左手、抬手才显示)，由显示方显示 |
 | 主窗口部分 | `src/window.ts` → `window.js` | 往组件详情里放「模型文件」「提示词」两节 |
 | 工作线程 | `src/worker.ts` → `worker.js` | 加载 ONNX Runtime 和识别模型，识别文字 |
-| SteamVR 资源 | `vr/` | 应用清单 `manifest.vrmanifest`(应用键 `yanuo.screen-translate`)、动作清单 `actions.json`、三种手柄的默认绑定 |
+| SteamVR 资源 | `vr/` | 应用清单 `manifest.vrmanifest`(应用键 `yanuo.screen-translate`)、动作清单 `actions.json`、四种手柄的默认绑定(Index、Touch、PICO、Vive) |
 | 运行库和字典 | `vendor/ocr/`(程序目录) | `onnxruntime.dll`(带 DirectML)、用显卡时它要的 `DirectML.dll` 和七份识别模型的字典，`npm run vendor:ocr` 下载(见 [打包和更新](release.md#识别文字用的运行库和字典)) |
 | 识别模型 | `<数据文件夹>/screen-translate/models/` | 由用户在组件详情的「模型文件」一节下载 |
 
