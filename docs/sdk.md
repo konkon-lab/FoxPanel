@@ -180,6 +180,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 | `parts(slot)` | 这个插槽里的部件，按组件顺序：`{ id, slot, name, icon?, el, preferred }`(`slot` 是它挂进的插槽名，宿主给它的元素带类名 `fox-part` 和 `fox-<插槽名>`)。列表在根组件加载之前就定好，`name` 随界面语言变化、`preferred` 随部件声明变化(都是响应式)；字段只读，`el` 是宿主放进插槽元素里的该元素，根组件可以改它的 `hidden`；`preferred` 是这个部件用 `ctx.slot.prefer` 报的想要的大小(`{ width?, height? }`，没报是 `null`) |
 | `select(slot, id)` / `selected(slot)` | 指定该插槽这一刻用哪个部件(组件 id，`null` 是不指定) / 读它(响应式，未指定时为 `null`)。这一页的组件均可指定，以最后指定者为准；显示哪个由根组件决定。输入法组件的页面部分按当前语言指定键区 `layout` 用哪个布局 |
 | `hide()` | 请显示方收起这块面板；没有显示方时无效。按总开关显示面板时它一并恢复显示；它的组件关掉再打开时也重新出现 |
+| `onPad(fn)` | 接收手柄输入的事件(`PadInput`)，返回取消函数。仅手柄输入面板(清单声明了 `panel.pieces`)会收到：显示方在手柄输入期间显示该面板(`visible` 为真)，退出时隐藏。`{ kind: 'key', hand: 'left' / 'right', key, down }`：一只手按下(`down` 为真)或松开一个键，`key` 是 `trigger`(扳机)、`grip`(握把)、`high` / `low`(正面上方 / 下方的键)、`stick`(按下摇杆；左摇杆用于退出，不转交)；`{ kind: 'tilt', slot }`：右摇杆推向一个方向(0 为正上方，按顺时针编号至 7)，`null` = 回中 |
 
 VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内容比它大)通过按住拖动滚动，宿主给每个面板页面都装了(见 [面板页面](panel-page.md#拖动滚动))。拖过 8 像素的那一次按下不算点击，但宿主仅能拦截 `click`：放在能滚动的区域里的按钮要监听 `click`，不要监听 `mousedown`。
 
@@ -615,7 +616,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | `onDrop(fn)` | 宿主已释放该帧(每页最多保留 4 帧，收到新帧时释放最早的一帧)：不能再用，关掉句柄，不用 `release` |
 | `onSize(fn)`、`onState(fn)` | 纹理大小变了；页面的状态变了：`loading`、`ready`、`failed`(加载失败、页面的进程退出、开不了，`detail` 是原因)、`gone`(面板不在目录里了、窗口被关、被其他显示方接管) |
 | `release(seq)` | 这一帧用完了 |
-| `input(event)` | 指点事件(`PanelInput`)，坐标是纹理像素(窗口方式下是页面像素)：`{ kind: 'move', x, y, held }`(`held` = 左键按着)、`{ kind: 'down' / 'up', x, y }`、`{ kind: 'wheel', x, y, dx, dy }`(内容滚动的像素，`dy` 为正往下滚、`dx` 为正往右滚)、`{ kind: 'leave' }`(指针移出了面板) |
+| `input(event)` | 指点事件(`PanelInput`)，坐标是纹理像素(窗口方式下是页面像素)：`{ kind: 'move', x, y, held }`(`held` = 左键按着)、`{ kind: 'down' / 'up', x, y }`、`{ kind: 'wheel', x, y, dx, dy }`(内容滚动的像素，`dy` 为正往下滚、`dx` 为正往右滚)、`{ kind: 'leave' }`(指针移出了面板)；`{ kind: 'pad', pad }` 是手柄输入的一个事件(`PadInput`，见 `ctx.panel.onPad`)，宿主仅转交给手柄输入面板的页面，平常的面板和画布页面不接收 |
 | `setPainting(on)` | 停画 / 恢复：停画时页面不出帧、`ctx.panel.visible` 为假，恢复时宿主让页面重画一帧；窗口方式下是隐藏 / 显示窗口 |
 | `setFrameRate(fps)` | 改帧率，不超过面板清单里的上限 |
 | `close()` | 关掉页面(页面里的状态没了)。组件停用时不用调：宿主自动释放其打开的页面，页面留 120 秒，期间再 `open` 重新连接原页面 |
@@ -638,7 +639,8 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | `locked` | 全局锁：所有面板都不能抓、不能缩放 |
 | `limit` | 同时显示的上限(块)。打开着的面板多过它时，快捷位指向的面板优先占用名额，其余的只显示目录里靠前的 |
 | `options` | 显示方的选项(`DisplayOptions`)：`blockInput`(指着或抓着面板时屏蔽游戏按键)、`grabDelay`(抓取延迟，0 / 0.15 / 0.4 秒；附着在手上的面板固定 0.4 秒)、`stretch`(双手缩放)、`snap`(松手时摆正)、`recenter`(面板由不显示变成显示时的摆放：`never` / `away` / `always`；仅作用于留在空间中的面板) |
-| `panels` | 面板目录里的每一块(`PanelView`)，按组件顺序 |
+| `panels` | 面板目录里的每一块(`PanelView`)，按组件顺序。手柄输入面板(清单声明了 `panel.pieces`)仅在手柄输入期间显示，不包含在内 |
+| `controller` | 已连接手柄的种类(`ControllerKind`)：`touch`(Meta / Oculus Touch)、`index`(Valve Index)、`vive`(HTC Vive)、`other`；未连接、没有手柄或显示方不区分种类时为 `null` |
 
 每块面板(`PanelView`)：
 
@@ -665,6 +667,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | `reset(id)` | 回到清单的默认值：附着在哪、抬手才显示、宽度按清单，位置回到默认(留在空间里的按清单的 `spawn` 放到面前，附着的回到那个设备上的默认位置)，锁定按清单的附着对象(在手上的锁着，别的不锁)。常显保持不变 |
 | `set(id, patch)` | 改一块面板，只改给了的项(`PanelPatch`)：`pinned`、`locked`、`meters`(限制在 `minMeters` 和 `maxMeters` 之间)、`anchor`、`glance`。设为常显的面板被总开关收起着时显示出来。`anchor` 变了时位置回到新附着对象的默认位置(`world` 是放到面前)；变成 `left` / `right` 时同时启用抬手显示、锁上，宽度超过 0.3 米的缩到 0.3 米(不小于 `minMeters`)——同一次调用里给了的 `glance`、`locked`、`meters` 按给定值 |
 | `lockAll(on)` | 全局锁 |
+| `bindings()` | 在桌面上打开显示方的手柄按键绑定界面；未连接或显示方没有该界面(开发用的显示方)时不做任何事 |
 
 - 提供方按 `unknown` 收参数、自行收窄：参数不对、目录里没有这块面板的调用不做任何事。
 - 预装的 SteamVR 组件和开发用的显示方用的是同一个布局状态机(`components/_shared/panels/layout.ts`)和同一份调用的收窄(`calls.ts`)，都是纯函数；SteamVR 组件在连着时把一帧里的调用合成一次，下一帧见效(见 [SteamVR 悬浮面板](steamvr.md))。附着和抬手才显示仅 SteamVR 组件实际生效；开发用的显示方仍记录到布局、出现在状态里、`set` 能改，窗口不随之变化。

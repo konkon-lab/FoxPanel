@@ -39,7 +39,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 | 分组 | 预装组件 | 做什么 |
 |---|---|---|
-| basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68`、`layout-t9` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局、九宫格键盘 |
+| basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68`、`layout-t9`、`pad-input` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局、九宫格键盘、手柄输入(长按左摇杆后使用手柄按键输入九宫格拼音，一块手柄输入面板，装上时关着，见 [面板页面](panel-page.md#手柄输入面板)) |
 | sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
 | service | `ime`、`windows-ime`、`steamvr`、`playspace`、`screen-translate`、`osc`、`usage`、`telemetry` | 输入法和键盘流程、Windows 输入法(外接输入引擎，装上时关着)、显示方(SteamVR 悬浮面板)、游玩空间(用手柄挪动和旋转游玩空间、切换高度，装上时关着，见 [游玩空间](playspace.md))、截图翻译(框选画面、识别文字并翻译，带一块面板，装上时关着，见 [截图翻译](screen-translate.md))、OSC 收发、用量账本、在线统计(见 [在线统计](telemetry.md)) |

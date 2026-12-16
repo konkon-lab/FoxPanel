@@ -111,9 +111,14 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "keep": false,                 // 收起后页面不关(页面里的状态留着)
   "focusable": true,             // 桌面窗口可取得键盘焦点；设为 false 时点它不改变桌面的前台，窗口始终在别的窗口上面，仍可用鼠标操作
   "sound": false,                // 页面出声：按钮按下有按键音；false 时页面静音
-  "slots": { "items": { "name": { "zh-Hans": "条目", "en": "Items" } }, "title": { "single": true } }   // 根组件有哪些插槽：{ 插槽名: {} }，只放一个部件的写 "single": true，"name" 是插槽的名字(写法同清单的 name，界面上当挂进它的部件的类别)；默认没有，不加载任何部件
+  "slots": { "items": { "name": { "zh-Hans": "条目", "en": "Items" } }, "title": { "single": true } },   // 根组件有哪些插槽：{ 插槽名: {} }，只放一个部件的写 "single": true，"name" 是插槽的名字(写法同清单的 name，界面上当挂进它的部件的类别)；默认没有，不加载任何部件
+  "pieces": [                    // 声明后即为手柄输入面板(见下)；默认没有
+    { "rect": [0, 280, 416, 60], "anchor": "head", "at": [0, -0.22, -0.65], "meters": 0.33 }
+  ]
 }
 ```
+
+**手柄输入面板**：声明了 `pieces` 的面板不与其他面板一同显示，仅在显示方的手柄输入期间显示(SteamVR 组件：长按左摇杆，由设置 `padPanel` 指定；见 [SteamVR 悬浮面板](steamvr.md#手柄输入))。显示方将页面切分为 1–8 块，每块声明：`rect` 是页面上的范围(左、上、宽、高，CSS 像素，须位于页面内)，`anchor` 是跟随的设备(`head` / `left` / `right`)，`at` 是该块的中心在该设备坐标系中的位置(米，X 向右、Y 向上、Z 向后，各在 ±1 米以内)，`meters` 是该块的宽度(0.05–3 米)；每块的正面朝向眼睛。手柄输入的按键和右摇杆经 `ctx.panel.onPad` 传入该页(见 [SDK](sdk.md#ctxpanel))；一页包含全部各块，块之间的空白区域透明。预装的是 `components/pad-input`。
 
 校验(`src/shared/manifest.ts` 的 `parsePanel`)：写了的值不合格一律报错，不自动替换为合格的值。
 
@@ -129,6 +134,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `panel.anchor 只能是 world / head / left / right`、`panel.spawn 只能是 front / low / side` | |
 | `panel.glance 应为 true / false`(`keep`、`sound`、`focusable` 同) | |
 | `panel.slots 应为 { 插槽名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "single": true(仅放一个部件)和 "name"(插槽名称)` | 值是对象，里面只认 `single`(只能写 `true`)和 `name`(一个字符串，或按界面语言写) |
+| `panel.pieces 应为 1–8 块的数组，每块为 { rect: [左, 上, 宽, 高](位于页面内), anchor: head / left / right, at: [x, y, z](各在 ±1 米以内), meters: 0.05–3 }` | `rect` 是整数，宽高至少为 1；每块仅支持这四个键 |
 
 - 核心按 `width`、`height`、`scale`、`fps`、`sound`、`slots` 创建页面。`focusable` 控制桌面窗口能否取得键盘焦点：设为 `false` 的窗口点它不改变桌面的前台，始终在别的窗口上面，不能最小化，能拖标题栏挪动、能关闭；适合屏幕键盘这类不该从别的窗口拿走焦点的面板。摆放选项 `meters`、`minMeters`、`maxMeters`、`anchor`、`spawn`、`glance`、`keep` 由显示方处理。预装的 SteamVR 组件支持这些摆放选项，开发用的显示方把它们记进布局。见 [SteamVR 悬浮面板](steamvr.md#附着的面板)。
 - `anchor`、`glance` 是面板第一次进显示方的布局时的取值，之后以布局里记的为准(经远程服务 `panels` 的 `set` 改，`reset` 回清单的值)。`head` 面板随头显移动，`left` / `right` 面板随对应手柄移动、初始为锁定状态、该手的射线无法指向它(用另一只手指和点)；`glance` 为真时手垂下不显示，面板的正面转向眼睛才显示。附着的面板未调整过位置时在设备上的默认位置：头显前方 0.45 米、下方 0.25 米；手柄靠手腕、朝手背的一侧。手上的面板要小：宽度 0.3 米以内，页面也小、字要大(示例 [`examples/panel-wrist/`](../examples/panel-wrist))。

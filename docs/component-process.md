@@ -230,7 +230,7 @@
 | `pnOpen { mode }` | `ctx.panels.open(id, mode)` | 开这块面板的页面，把发起的组件记成收帧方，见下面「开页面」 |
 | `pnClose { linger }` | 把手的 `close()`(`linger: false`)；组件卸载(`linger: true`) | 不保留：释放未归还的帧，销毁页面。保留：页面停画，进保留期 |
 | `pnRelease { seq }` | `feed.release(seq)` | 放掉这一帧的纹理 |
-| `pnInput { event }` | `feed.input(event)` | 指点事件收窄后换成页面的鼠标事件(坐标从纹理像素换成页面像素)：移动(带不带左键)、按下、松开、滚轮、移出 |
+| `pnInput { event }` | `feed.input(event)` | 指点事件收窄后换成页面的鼠标事件(坐标从纹理像素换成页面像素)：移动(带不带左键)、按下、松开、滚轮、移出；手柄输入的事件(`pad`)收窄后仅经页面 IPC 转交给手柄输入面板(清单声明了 `panel.pieces`)的页面，平常的面板和画布页面不接收 |
 | `pnPaint { on }` | `feed.setPainting(on)` | 停画：页面不出帧，允许后台节流；恢复：继续渲染并重绘一帧。窗口方式下是隐藏 / 显示窗口。页面自己得到通知(`ctx.panel.visible`) |
 | `pnFps { fps }` | `feed.setFrameRate(fps)` | 改帧率，夹在 1 和清单的帧率上限之间；窗口方式下不处理 |
 

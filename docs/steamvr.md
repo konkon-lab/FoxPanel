@@ -1,6 +1,6 @@
 # SteamVR 悬浮面板
 
-预装服务组件 `yanuo.steamvr` 是显示方：它连接 SteamVR，把面板目录里打开着的面板各显示成一块 SteamVR 的悬浮窗口(overlay)，画面来自核心离屏渲染的面板页面；面板留在空间里，或者附着在头显、左手、右手的手柄上随之移动(附着在手上的可以只在抬手看它时显示)；用手柄指、点、抓住移动、双手缩放，用手柄键整组收起和恢复、开关快捷位的面板；提供远程服务 `panels`。本文介绍文件分工、哪些面板显示、附着的面板、连接、每帧循环、渲染、手柄交互、出错时怎么办、布局和设置、按键绑定、模拟模式。
+预装服务组件 `yanuo.steamvr` 是显示方：它连接 SteamVR，把面板目录里打开着的面板各显示成一块 SteamVR 的悬浮窗口(overlay)，画面来自核心离屏渲染的面板页面；面板留在空间里，或者附着在头显、左手、右手的手柄上随之移动(附着在手上的可以只在抬手看它时显示)；用手柄指、点、抓住移动、双手缩放，用手柄键整组收起和恢复、开关快捷位的面板；长按左摇杆进入手柄输入，用手柄按键输入文字；提供远程服务 `panels`。本文介绍文件分工、哪些面板显示、附着的面板、连接、每帧循环、渲染、手柄交互、手柄输入、出错时怎么办、布局和设置、按键绑定、模拟模式。
 
 ## 组成
 
@@ -24,6 +24,9 @@
 | `components/steamvr/src/interact.ts` | 手柄和面板的交互：`step(上一帧的状态, 这一帧的输入, 间隔)` 给出新的状态和要做的事(指点事件、圆点、面板的姿态和宽度、记进布局的位置和宽度、开关面板)。每块面板包含自己的附着对象和抓取延迟；各手可触及的面板(`reaches`)。纯函数 |
 | `components/steamvr/src/geometry.ts` | 射线和面板求交(`rayQuad`、`nearestHit`)，摆放(`arrange`、`needsArrange`)，附着(`relativeTo`、`anchorPose`、默认的相对位置 `anchorDefault`、抬手才显示的判断 `glanceShown`)，松手摆正(`settlePose`)，平滑，圆点的位置。纯函数；附着和抬手才显示的距离、角度在文件顶部，其余的初值在各节开头 |
 | `components/steamvr/src/pointer.ts` | 指针的逐帧判断：要不要取指尖、取指尖的结果记成哪一行日志、圆点的显示状态 |
+| `components/steamvr/src/pad.ts` | 手柄输入的逐帧判断(`padStep`：进入、退出、按键、右摇杆的方向)、长按的进度、日志的写法、手柄的种类。纯函数 |
+| `components/steamvr/src/pad-view.ts` | `PadView`：手柄输入面板的显示，各块跟随设备，以及进度圆环(见「手柄输入」) |
+| `components/steamvr/src/ring.ts` | 进度圆环的像素 |
 | `components/steamvr/src/png.ts` | PNG 解码(`decodePng`)：用 pngjs 把一张 PNG 解成 8 位的 RGBA 像素，不是 PNG、文件不完整时抛出带原因的错误 |
 | `components/steamvr/src/sim.ts` | 模拟模式：按脚本给头和手的姿态、指尖、按键，执行完毕后读回每块面板的纹理并存成 PNG，记下各块悬浮窗口最后放在哪、什么时候显示和隐藏 |
 | `components/steamvr/src/api.ts` | 组件用到的原生能力的接口：`Vr`(悬浮窗口的绝对位置 `place` 和跟着设备 `placeOn`、姿态、输入、应用登记)、`Gpu`(共享纹理复制到常驻纹理)，建一次连接用的 `VrBackend` 和连接时给的选项 `ConnectOptions` |
@@ -130,7 +133,7 @@
 
 - 在头显所在的显卡上建 D3D11 设备(显卡的 LUID 来自 `IVRSystem::GetOutputDevice`；取不到时用默认显卡)。
 - 应用键 `yanuo.foxpanel` 没在 SteamVR 里登记过时，登记应用清单并设为随 SteamVR 启动。清单有两份，启动命令是相对清单文件写的：源码运行(可执行文件在程序目录里的 `node_modules` 下)登记 `resources/vr/manifest.vrmanifest`，安装版(可执行文件在程序目录外面)登记 `resources/vr/manifest.packed.vrmanifest`(`appManifestName`，在 `src/main.ts`)。登记失败只记一条警告。应用键已登记时不予修改：登记时的位置和这次运行的不一样时(换过安装目录，或源码版和安装版都在这台机器上运行过)，SteamVR 里留的是登记时的那个位置。
-- 设置动作清单 `resources/vr/actions.json`，取动作集和五个动作的句柄。
+- 设置动作清单 `resources/vr/actions.json`，取动作集和五个动作的句柄。手柄输入的动作集和动作在有手柄输入面板时获取(见「手柄输入」)。
 - 给左右手各建一个指针圆点，把圆点图像的像素交给 SteamVR。
 - 开每帧循环：频率是头显刷新率，限制在 30–144 Hz(读不到刷新率时按 90 Hz)。
 
@@ -306,6 +309,44 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 - 有扳机按在面板上还没松开(滑出了边缘也算)；
 - 有手抓着面板(射线移开了也算)。
 
+## 手柄输入
+
+长按左摇杆进入手柄输入：使用两只手柄的扳机、握把、面键输入九宫格拼音，右摇杆在轮盘上选择。显示的是设置 `padPanel` 指定的面板(手柄输入面板，清单声明了 `panel.pieces`；预装的是 `yanuo.pad-input`，见 [组件格式](components.md#面板))。没有该面板(组件停用、设置留空、指定的面板未声明 `pieces`)时长按左摇杆无效，也不获取手柄输入的动作句柄。
+
+### 进入和退出
+
+`pad.ts` 的 `padStep(上一帧的状态, 这一帧的按键, 间隔)` 给出新的状态和发生的事件，纯函数：
+
+- **进入**：动作 `/actions/main/in/PadEnter`(默认左摇杆按下)按住满 0.4 秒(`HOLD_SECONDS`)。未满即松开不计，再次按下时重新计时。两只手柄均可用且 SteamVR 的系统菜单未打开时才计时；不满足条件时的按下需松开后重新按下。进入时两只手柄各振动 0.08 秒。
+- **期间**：仅激活动作集 `/actions/pad`，始终使用最高输入优先级，手柄按键不传给游戏；射线、圆点、抓取、总开关键、快捷位键均停用(交互收到的是两只无指向、无按键的手，被指向的面板收到移出)。进入前已按下的键在松开之前不计，进入前已推动的右摇杆在回中之前不计。
+- **退出**：左摇杆按下后松开时退出(游戏不会收到本次按下，退出后也不会因按键仍处于按下状态而再次进入)；手柄不可用或系统菜单打开时立即退出。退出时两只手柄各振动一次。断开 SteamVR 时回到未进入状态。
+- **右摇杆**：偏离中心达到 0.6 视为推向一侧，分为 8 个方向(0 为正上方，按顺时针编号)；小于 0.35 视为回中。
+- **交给页面**：双手的扳机、握把、面键(上方为 `high`，下方为 `low`)、右摇杆按下的按下和松开，以及右摇杆的方向和回中，经 `PanelFeed.input({ kind: 'pad', pad })` 交给手柄输入面板的页面(核心转为页面的 `ctx.panel.onPad`，见 [SDK](sdk.md#ctxpanel))。左摇杆用于退出，不转交。
+- **日志**：仅记录进入(`pad: on`)和退出(`pad: off (stick)`、`pad: off (lost)`)；按键和摇杆方向可反映输入内容，不写入日志。
+
+### 面板的显示
+
+`pad-view.ts` 的 `PadView`：
+
+- 连接 SteamVR 且有手柄输入面板时打开它的页面(停止绘制)，创建各块的悬浮窗口(隐藏)：第 0 块使用该面板的键(`overlayKey`)，第 n 块在其后加 `.n`。纹理仅复制一次(`Surface`，同一张纹理一并提交给其余各块，`SurfaceSpec.mirrors`)，每块用 `SetOverlayTextureBounds` 仅显示清单 `rect` 对应的范围，宽度是 `meters`，排序 20(位于面板和指针圆点之上)。
+- 进入时各块显示、页面开始绘制；每帧将各块放置于所跟随设备坐标系中的 `at` 处，正面朝向眼睛、保持水平(`geometry.ts` 的 `piecePose`；使用绝对位置，不由 SteamVR 驱动)。头显姿态无效的帧不移动。退出时各块隐藏、页面停止绘制。
+- 长按左摇杆尚未进入时，左手旁(左手柄坐标系中的 `(0, 0.06, 0.02)`)显示进度圆环：宽 5 厘米，一圈分为 48 格，进入新的一格时才重绘(`ring.ts` 计算像素，经 `SetOverlayRaw` 交给 SteamVR)；未完成的部分为深灰色(不透明度 70%)，已完成的部分为蓝色。松开或进入后隐藏。
+- 手柄输入面板移除、更换或切分方式变化时关闭页面、释放悬浮窗口(面板移除时若处于手柄输入则退出)；断开时仅释放悬浮窗口和纹理，页面保留并停止绘制。
+- 手柄输入面板不属于平常显示的面板(`plainPanels`)：不进入布局，不出现在远程服务 `panels` 的状态中，总开关和快捷位对其无效。
+
+### 手柄的种类和绑定界面
+
+- 远程服务 `panels` 的状态中的 `controller` 依据双手中首个获取到的手柄模型名判断(`pad.ts` 的 `controllerKind`)：含 `knu`、`index` 的为 `index`，含 `vr_controller_vive`、`vive_controller` 的为 `vive`，含 `oculus`、`meta`、`quest`、`touch` 的为 `touch`，其余为 `other`；未连接或尚未获取模型名时为 `null`。种类变化时重新发布一次状态。
+- 调用 `bindings()` 时经 `IVRInput::OpenBindingUI` 在桌面上打开本程序(应用键 `yanuo.foxpanel`)的绑定界面，初始显示动作集 `/actions/pad`；未连接时不执行，出错时记录一行警告 `binding ui failed: <原因>`。
+
+### 需佩戴头显确认的项目
+
+- 推动左摇杆能否照常移动：进入键绑定在左摇杆按下上，平时(动作集 `/actions/main`，优先级 0)游戏同样会收到该按键；进入后以最高优先级激活 `/actions/pad`，左摇杆的推动是否一并被屏蔽需实机确认。
+- 握把是否容易误触，尤其是 Index 手柄(握把按力度判断，`grip` 使用 `click`)。
+- 各块的大小、与设备的相对位置、正面朝向眼睛的效果(清单里 `yanuo.pad-input` 的 `pieces`)；进度圆环的位置。
+- 进入时手中持有的游戏物品是否会掉落。
+- 修改过 SteamVR 绑定的用户：新动作集可能需要在绑定界面中恢复默认绑定后才生效。
+
 ## 出错时
 
 - **仅影响单块面板**：它的悬浮窗口建不出来或显示不出来、纹理建不出来、共享纹理打不开、提交时抛出异常、页面出错(`failed`)。记一行警告(`panel <面板 id>: <原因>`)，这块面板暂停 1 秒(`FAULT_REST_MS`：这期间不开它的页面、不动它的悬浮窗口、不交它的纹理，也无法指向它)再重试。10 秒里出错 3 次就停用：销毁它的悬浮窗口、关掉它的页面，状态里 `open` 为假并附带原因(`error`)。
@@ -353,6 +394,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 |---|---|---|
 | `quick1` | `yanuo.shell-classic` | 1 号快捷位指向的面板 id；空 = 不用这个键 |
 | `quick2` | 空 | 2 号快捷位 |
+| `padPanel` | `yanuo.pad-input` | 手柄输入面板的面板 id(见「手柄输入」)；空 = 不使用手柄输入 |
 | `limit` | 8 | 同时显示的面板数，4–12 |
 | `recenter` | `away` | 显示面板时的摆放：`never` / `away` / `always` |
 | `followSpace` | `true` | 留在空间里的面板跟着游玩空间：别的程序调高视角、拖动或转动游玩空间时，面板相对人不动(见「面板空间」) |
@@ -365,7 +407,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `textureSubmit` | `always` | 画面交给 SteamVR 的方式：`always` 每个显示帧都交 / `changed` 画面变了才交 |
 | `attach` | `native` | 附着的面板怎么跟着设备：`native` 交由 SteamVR 驱动跟随 / `js` 每帧自己算位置 |
 
-`followSpace` 和后四项(排查用的)只有这个组件读，`followSpace` 只有写了 `false` 才算关；其余八项由共用的 `readSettings` 收窄(无效值使用默认值；快捷位不是合格的面板 id 时是空位)，也出现在远程服务 `panels` 的状态里(`options`、`limit`、每块面板的 `quick`)。
+`followSpace`、`padPanel` 和四项排查用的(`hitTest`、`hitCheck`、`textureSubmit`、`attach`)只有这个组件读，`followSpace` 只有写了 `false` 才算关；其余八项由共用的 `readSettings` 收窄(无效值使用默认值；快捷位不是合格的面板 id 时是空位)，也出现在远程服务 `panels` 的状态里(`options`、`limit`、每块面板的 `quick`)。
 
 ## 远程服务 panels
 
@@ -380,8 +422,9 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `reset(id)` | 附着在哪、抬手才显示、宽度回到清单的值，位置回到默认(留在空间里的放到面前，附着的回到设备上的默认位置)，锁定照清单的附着对象(在手上的锁着，别的不锁)；常显不动 |
 | `set(id, patch)` | 改常显、锁定、宽度、附着在哪、抬手才显示。换附着对象时位置回到新对象的默认位置；换到手上时同时启用抬手显示、锁上、比 0.3 米宽的缩到 0.3 米(不小于清单的最小宽度)，同一次调用里给了的项按给定值 |
 | `lockAll(on)` | 全局锁 |
+| `bindings()` | 在桌面上打开 SteamVR 的手柄绑定界面(见「手柄输入」) |
 
-参数不对的调用、目录里没有的面板不做任何事。快捷位没有对应的远程调用，只有手柄键。
+状态中另有 `controller`：已连接手柄的种类(见「手柄输入」)。参数不对的调用、目录里没有的面板不做任何事。快捷位没有对应的远程调用，只有手柄键。
 
 ## 动作和绑定
 
@@ -391,7 +434,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 |---|---|
 | `manifest.vrmanifest` | SteamVR 应用清单：应用键 `yanuo.foxpanel`，`is_dashboard_overlay: true`，动作清单 `actions.json`，名字和说明(`en_us`、`zh_cn`)。启动命令按源码运行的目录写(`../../node_modules/electron/dist/electron.exe`，参数 `../..`) |
 | `manifest.packed.vrmanifest` | 安装版登记的应用清单：和上一份仅启动命令不同，按安装目录写(`../../../../FoxPanel.exe`，从 `resources/app/resources/vr/` 指到安装目录最外层的程序，不带参数)。两份的其余内容一样、该相对位置正确，由 `test/vr-main.test.ts` 检查 |
-| `actions.json` | 动作清单：动作集 `/actions/main`(`usage: leftright`)、六个动作、三份默认绑定、动作名的 `zh_cn` / `en_us` 文案 |
+| `actions.json` | 动作清单：动作集 `/actions/main`(`usage: leftright`，七个动作)和手柄输入的 `/actions/pad`(七个动作)、三份默认绑定、动作名的 `zh_cn` / `en_us` 文案 |
 | `bindings_knuckles.json`、`bindings_oculus_touch.json`、`bindings_vive_controller.json` | Index、Quest(Touch)、Vive 手柄的默认绑定，`app_key` 都是 `yanuo.foxpanel` |
 | `pointer.png` | 指针圆点的贴图：组件读它、解码后把像素交给 SteamVR |
 
@@ -406,6 +449,10 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `/actions/main/in/OverlayGrab` | boolean | mandatory | 抓住面板，双手一起抓是缩放 | 抓住面板 |
 | `/actions/main/in/PanelQuick1` | boolean | suggested | 开关 1 号快捷位的面板 | 快捷面板 1 |
 | `/actions/main/in/PanelQuick2` | boolean | optional | 开关 2 号快捷位的面板 | 快捷面板 2 |
+| `/actions/main/in/PadEnter` | boolean | optional | 长按进入手柄输入 | 进入手柄输入(长按) |
+| `/actions/pad/in/Trigger`、`Grip`、`ButtonHigh`、`ButtonLow`、`StickPress` | boolean | optional | 手柄输入期间的扳机、握把、正面上方和下方的键、按下摇杆 | 扳机、握把、上方按键(Y / B)、下方按键(X / A)、按下摇杆(左手退出，右手删除) |
+| `/actions/pad/in/Stick` | vector2 | optional | 手柄输入期间的右摇杆 | 选择 |
+| `/actions/pad/out/Haptic` | vibration | optional | 进入、退出时的振动 | 振动 |
 | `/actions/main/in/Pointer` | pose | mandatory | 绑在两手的 `pose/tip` 上；组件算指尖用的是手柄模型的 `tip` 部件(见「指尖和求交」)，不读这个动作 | 指针 |
 
 默认绑定：
@@ -417,6 +464,10 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | 快捷面板 2 | 没有绑 | 没有绑 | 没有绑 |
 | 点击 | 两手扳机，按下阈值 0.7、松开阈值 0.55 | 同左 | 同左 |
 | 抓住面板 | 两手握把(按力度，`touchy_click`) | 两手握把 | 两手握把 |
+| 进入手柄输入 | 左摇杆按下 | 左摇杆按下 | 没有绑 |
+| 手柄输入：扳机、握把 | 两手扳机、握把 | 两手扳机、握把 | 没有绑 |
+| 手柄输入：上方、下方按键 | 两手 B、A | 左手 Y、X，右手 B、A | 没有绑 |
+| 手柄输入：按下摇杆、选择 | 两手摇杆按下，右摇杆推动 | 同左 | 没有绑 |
 
 总开关键和快捷位键在任一只手上按下都算，同一帧两只手都按下只算一次。键位可以在 SteamVR 的手柄绑定界面里改，应用名是 FoxPanel。
 
@@ -431,6 +482,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `test/vr-surface.test.ts` | `FakeVr`、`FakeGpu` 本身；`Surface` 的帧的复制和提交、换页面、销毁之后才到的帧、变了才调原生、跟着设备、待命；悬浮窗口的键；显卡出错码的分类 |
 | `test/vr-stage.test.ts` | 面板表：一帧里各个调用的次序、一帧最多建或销毁一个、停画和 60 秒、摆放、重连后照表重建、键被占着、单块出错隔离和暂停 1 秒、出错停用不进存盘、显卡设备丢了、上限；附着的面板：默认位置、两种跟随方式、设备不在、抬手才显示和它的回差、换附着对象、没在显示时页面照常画 |
 | `test/vr-session.test.ts` | 连接、探测、每帧循环、总开关和快捷位键、指、点、抓、缩放、锁、挡游戏按键、圆点、取指尖的日志、求交的两条退路、断开；附着的面板：同手的射线、抓取延迟、抓着挪和松手记相对变换、附着设备移动时面板不随之晃动、双手缩放手上的面板 |
+| `test/vr-pad.test.ts` | 手柄输入：进入和退出、按键和右摇杆的判断、日志、进度圆环的像素、手柄的种类；会话中的动作集和优先级、振动、交给页面的事件；手柄输入面板的各块(宽度、纹理范围、位置和朝向、同一张纹理)、进度圆环、面板移除；`panels` 的 `controller` 和 `bindings` |
 | `test/vr-main.test.ts` | 组件入口的装配(`mount`)，用假的 `Vr`、`Gpu` 和假的 `ctx`：布局读回来才登记、登记生效着才连接、变回等着时断开并关掉页面、设置(含 `followSpace` 交给连接方式)、重新加载时沿用保留的布局、远程服务 `panels`、发布和存盘、面板目录变了、组件卸载完、断开和再连上 |
 | `test/vrosc-vr-probe.test.ts` | 探测：用原生的连接方式和一个不存在的 DLL，无法连接时同一错误仅记录一次 |
 | `test/vr-sim.test.ts` | 模拟模式：脚本的收窄、求交、指着一点时手的姿态、PNG 编码、跑脚本 |
@@ -482,7 +534,9 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `{ at, hand, tip: 12 个数 }` | 这只手的指尖相对手柄的变换。组件在这只手的设备第一次出现时取指尖，所以写在 `at` 为 0 的那一步；没给的手指尖就在手柄上 |
 | `{ at, hand, aim: [x, y], panel? }` | 这只手指着一块面板纹理上的一点(0–1，左上角为原点；按面板当时的姿态算出手的姿态，离面板 0.3 米)。跟着设备的悬浮窗口按那个设备这一刻的姿态算在哪；给过这只手的指尖时，手柄摆成让指尖在落点正前方。`panel` 是面板 id，不写 = 显示着的悬浮窗口里建得最早的那块 |
 | `{ at, hand, move: [dx, dy, dz] }` | 这只手从当时的位置平移(米，面板空间) |
-| `{ at, hand, press, down }` | 按下或松开一个键：`toggle`、`click`、`grab`、`quick1`、`quick2` |
+| `{ at, hand, press, down }` | 按下或松开一个键：`toggle`、`click`、`grab`、`quick1`、`quick2`；手柄输入的 `padEnter`(左摇杆)、`padTrigger`、`padGrip`、`padHigh`、`padLow`、`padStick` |
+| `{ at, hand, tilt: [x, y] }` | 推动这只手的摇杆(手柄输入的 `Stick`)：x 向右为正、y 向上为正，范围均为 −1–1；`[0, 0]` 为回中 |
+| `{ at, snap: 名称 }` | 保存各块已打开页面的面板当前的画面：`<名称>-<面板 id>.png`。名称使用小写字母、数字和 `-` |
 | `{ at, panel, wheel: [dx, dy], point?: [x, y] }` | 不经手柄，直接往这块面板的页面发一次滚轮：落在纹理上的 `point`(0–1，默认正中)，滚动量是像素，`dy` 为正往下滚 |
 
 `hand` 是 `left` 或 `right`。没给头的姿态时：站在原点、眼睛高 1.6 米、朝 −Z 看。`hitTest: native` 和 `hitCheck` 问到的求交按 SteamVR 的规则算(命中区域是以悬浮窗口的原点为中心、边长等于宽度的正方形)。无法指向(面板没显示、它跟着的设备不在)、没有手可挪、面板没开过页面的步骤各记一行警告。
