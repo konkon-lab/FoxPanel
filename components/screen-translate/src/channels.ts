@@ -9,6 +9,11 @@ export const STATE = 'yanuo.screen-translate/state';         // 状态(Shared)
 export const GET = 'yanuo.screen-translate/get';             // 请求当前状态
 export const OP = 'yanuo.screen-translate/op';               // 结果面板上的操作：{ op: 'clear' }
 
+// 主进程 ↔ 译文页
+export const SHEET = 'yanuo.screen-translate/sheet';         // 主进程 → 译文页：要画的内容(Sheet)
+export const DRAWN = 'yanuo.screen-translate/drawn';         // 译文页 → 主进程：当前版本已绘制完成(Drawn)
+export const SHEET_READY = 'yanuo.screen-translate/sheet-ready';   // 译文页 → 主进程：页面已加载完成，请求当前内容
+
 // 结果面板上的操作
 export interface Op {
   op: 'clear';   // 清空：隐藏译文并清除结果

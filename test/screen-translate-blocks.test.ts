@@ -1,4 +1,4 @@
-// 截图翻译的纯函数：不翻译的段、取色、译文页上的块、设置和提示词的收窄、频道和状态的收窄。
+// 截图翻译的纯函数：不翻译的段、取色、字号、译文页上的块、设置和提示词的收窄、频道和状态的收窄。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
@@ -6,6 +6,7 @@ import { EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
 import { readSheet, sideOf, spotOf, type Block } from '../components/screen-translate/src/blocks.ts';
 import { readDrawn, readOp } from '../components/screen-translate/src/channels.ts';
 import { hexOf, rgbOf, withOpacity } from '../components/screen-translate/src/color.ts';
+import { fitSize, FONT_MIN } from '../components/screen-translate/src/fit.ts';
 import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts';
 import { HOLD_MS } from '../components/screen-translate/src/gesture.ts';
 import type { Line, Quad } from '../components/screen-translate/src/ocr-protocol.ts';
@@ -91,6 +92,20 @@ test('取色：只看给的那块区域，超出位图的部分不看；区域�
   assert.equal(palette(bitmap, { left: 0, top: 0, right: 10, bottom: 10 }).bg, '#c80000');
   assert.equal(palette(bitmap, { left: 10, top: -5, right: 99, bottom: 99 }).bg, '#0000c8');
   assert.deepEqual(palette(bitmap, { left: 30, top: 0, right: 40, bottom: 10 }), { bg: '#000000', fg: '#ffffff' });
+});
+
+// ---------- 字号 ----------
+
+test('字号：取放得下的最大整数，问的次数是对数级的；都放不下、上限比下限小时给下限', () => {
+  let asked = 0;
+  const upTo = (limit: number) => (px: number): boolean => {
+    asked++;
+    return px <= limit;
+  };
+  assert.equal(fitSize(upTo(37), 10, 200), 37);
+  assert.ok(asked <= 10, `问了 ${asked} 次`);
+  assert.deepEqual([fitSize(upTo(500), 10, 200), fitSize(upTo(10), 10, 200), fitSize(upTo(3), 10, 200), fitSize(upTo(50), 10, 4)], [200, 10, 10, 10]);
+  assert.equal(FONT_MIN, 10);
 });
 
 // ---------- 译文页上的块 ----------
