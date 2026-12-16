@@ -10,7 +10,7 @@ import { ACK_MS, FRAME_MS, Layer, LINGER_MS, RESULT_SORT, SHEET_FPS, SIZE_SLACK 
 import { BUSY_COLOR, cornerBitmap, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import type { ActiveSet } from '../components/_shared/openvr/api.ts';
 import { PROBE_MS } from '../components/_shared/openvr/probe.ts';
-import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE } from '../components/screen-translate/src/session.ts';
+import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, ACTION_STICK, MOVE_SET, STICK_MIN } from '../components/screen-translate/src/session.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
@@ -45,12 +45,13 @@ test('连接：给出应用清单、应用键、动作清单；取句柄、建�
   const [options] = rig.backend.options;
   assert.deepEqual([options?.appManifest, options?.appKey, options?.actionManifest], ['vr/manifest.vrmanifest', APP, 'vr/actions.json']);
   assert.deepEqual(rig.backend.calls.map(c => c.name), [
-    'handle', 'handle', 'handle', 'handle', 'handle', 'handle',
+    'handle', 'handle', 'handle', 'handle', 'handle', 'handle', 'handle', 'handle',
     'overlay', 'setWidth', 'setSortOrder', 'overlay', 'setWidth', 'setSortOrder', 'overlay', 'setWidth', 'setSortOrder', 'overlay', 'setWidth', 'setSortOrder',
     'refreshRate',
   ]);
   assert.deepEqual(rig.vr.args('handle'), [
-    ['set', ACTION_SET], ['action', ACTION_FRAME], ['action', ACTION_SQUEEZE], ['action', ACTION_SHOOT], ['source', SOURCE.left], ['source', SOURCE.right],
+    ['set', ACTION_SET], ['action', ACTION_FRAME], ['action', ACTION_SQUEEZE], ['action', ACTION_SHOOT], ['set', MOVE_SET], ['action', ACTION_STICK],
+    ['source', SOURCE.left], ['source', SOURCE.right],
   ]);
   assert.deepEqual(rig.vr.args('overlay').map(a => a[0]), [0, 1, 2, 3].map(i => `${APP}:corner.${i}`));
   for (const o of rig.corners()) assert.deepEqual([o.meters, o.sort, o.visible, o.image], [MARK_METERS, MARK_SORT, false, null]);
@@ -94,14 +95,16 @@ test('每帧：取事件、姿态、两只手的设备，更新动作集，读�
   const before = rig.backend.calls.length;
   rig.step();
   assert.deepEqual(rig.backend.calls.slice(before).map(c => c.name), [
-    'events', 'poses', 'roleIndex', 'roleIndex', 'activate', 'button', 'button', 'axis', 'button', 'axis', 'button',
+    'events', 'poses', 'roleIndex', 'roleIndex', 'activate', 'button', 'button', 'axis', 'button', 'axis', 'button', 'vector', 'vector',
   ]);
-  const id = (kind: 'action' | 'source', name: string): unknown => rig.vr.args('handle').findIndex(a => a[0] === kind && a[1] === name) + 1;
+  const id = (kind: 'set' | 'action' | 'source', name: string): unknown => rig.vr.args('handle').findIndex(a => a[0] === kind && a[1] === name) + 1;
   assert.deepEqual(rig.vr.args('button'), [
     [id('action', ACTION_SHOOT), id('source', SOURCE.left)], [id('action', ACTION_SHOOT), id('source', SOURCE.right)],
     [id('action', ACTION_FRAME), id('source', SOURCE.left)], [id('action', ACTION_FRAME), id('source', SOURCE.right)],
   ]);
   assert.deepEqual(rig.vr.args('axis'), [[id('action', ACTION_SQUEEZE), id('source', SOURCE.left)], [id('action', ACTION_SQUEEZE), id('source', SOURCE.right)]]);
+  assert.deepEqual(rig.vr.args('vector'), [[id('action', ACTION_STICK), id('source', SOURCE.left)], [id('action', ACTION_STICK), id('source', SOURCE.right)]]);
+  assert.deepEqual(rig.vr.args('activate'), [[{ set: id('set', ACTION_SET), priority: 0 }, { set: id('set', MOVE_SET), priority: 0 }]]);
   rig.step(4);
   assert.deepEqual([rig.ticks, rig.events], [5, []]);
   rig.session.stop();
@@ -288,6 +291,23 @@ test('非取景时按下扳机：由松开变为按下的帧通知一次，不�
   rig.trigger('left', true);
   rig.step();
   assert.equal(rig.pulls, 3);
+  rig.session.stop();
+});
+
+test('摇杆：任一摇杆推离中心达到界限期间每帧通知一次，取景框显示期间同样；未达到时不通知', t => {
+  const rig = connected(t);
+  rig.vr.tilt(ACTION_STICK, SOURCE.left, { x: 0.2, y: -0.2 });
+  rig.step(2);
+  assert.equal(rig.moves, 0);
+  rig.vr.tilt(ACTION_STICK, SOURCE.left, { x: 0, y: -STICK_MIN });
+  rig.step(2);
+  assert.equal(rig.moves, 2);
+  rig.vr.tilt(ACTION_STICK, SOURCE.left, { x: 0, y: 0 });
+  rig.vr.tilt(ACTION_STICK, SOURCE.right, { x: 1, y: 0 });
+  rig.frame();
+  const { moves } = rig;
+  rig.step();
+  assert.deepEqual([rig.moves, rig.vr.priority], [moves + 1, BLOCK]);
   rig.session.stop();
 });
 
@@ -776,19 +796,20 @@ interface AppManifest {
   applications: { app_key: string; launch_type: string; is_dashboard_overlay: boolean; action_manifest_path: string }[];
 }
 
-test('动作清单：动作集和三个动作的名称与源码中的常量一致，各语言的名称均已填写', () => {
+test('动作清单：动作集和各动作的名称与源码中的常量一致，各语言的名称均已填写', () => {
   const m = json('actions.json') as ActionManifest;
-  assert.deepEqual(m.action_sets, [{ name: ACTION_SET, usage: 'leftright' }]);
+  assert.deepEqual(m.action_sets, [{ name: ACTION_SET, usage: 'leftright' }, { name: MOVE_SET, usage: 'leftright' }]);
   assert.deepEqual(m.actions, [
     { name: ACTION_FRAME, requirement: 'mandatory', type: 'boolean' },
     { name: ACTION_SQUEEZE, requirement: 'optional', type: 'vector1' },
     { name: ACTION_SHOOT, requirement: 'mandatory', type: 'boolean' },
+    { name: ACTION_STICK, requirement: 'optional', type: 'vector2' },
   ]);
   assert.deepEqual(m.localization.map(l => l['language_tag']), ['zh_cn', 'en_us']);
-  for (const l of m.localization) assert.deepEqual(Object.keys(l), ['language_tag', ACTION_SET, ACTION_FRAME, ACTION_SQUEEZE, ACTION_SHOOT]);
+  for (const l of m.localization) assert.deepEqual(Object.keys(l), ['language_tag', ACTION_SET, ACTION_FRAME, ACTION_SQUEEZE, ACTION_SHOOT, MOVE_SET, ACTION_STICK]);
 });
 
-test('应用清单和三份绑定：应用键一样；绑定只有两只手的握把 → frame、扳机 → shoot，报力度的手柄另有握把的力度 → squeeze', () => {
+test('应用清单和各份绑定：应用键一样；两只手的握把 → frame、扳机 → shoot，报力度的手柄另有握把的力度 → squeeze，有摇杆的手柄另有摇杆 → stick', () => {
   const app = (json('manifest.vrmanifest') as AppManifest).applications;
   assert.deepEqual(app.map(a => [a.app_key, a.is_dashboard_overlay, a.action_manifest_path]), [[APP, true, 'actions.json']]);
   const listed = (json('actions.json') as ActionManifest).default_bindings;
@@ -799,10 +820,15 @@ test('应用清单和三份绑定：应用键一样；绑定只有两只手的�
     oculus_touch: { mode: 'trigger', input: 'pull' },
     pico_controller: { mode: 'trigger', input: 'pull' },
   };
+  // vive_controller 的触摸板在触碰时即有读数，不作为移动的依据
+  const sticks: Record<string, string> = { knuckles: 'thumbstick', oculus_touch: 'joystick', pico_controller: 'joystick' };
   for (const { controller_type, binding_url } of listed) {
     assert.equal(binding_url, `bindings_${controller_type}.json`);
     const b = json(binding_url) as Bindings;
-    assert.deepEqual([b.controller_type, b.app_key, Object.keys(b.bindings)], [controller_type, APP, [ACTION_SET]]);
+    assert.deepEqual([b.controller_type, b.app_key, Object.keys(b.bindings)], [controller_type, APP, sticks[controller_type] ? [ACTION_SET, MOVE_SET] : [ACTION_SET]]);
+    assert.deepEqual(b.bindings[MOVE_SET]?.sources, sticks[controller_type] && ['right', 'left'].map(hand => (
+      { path: `/user/hand/${hand}/input/${sticks[controller_type]}`, mode: 'joystick', inputs: { position: { output: ACTION_STICK.toLowerCase() } } }
+    )));
     const all = b.bindings[ACTION_SET]?.sources ?? [];
     const force = analog[controller_type];
     assert.deepEqual(all.filter(s => s.mode !== 'button').map(s => [s.path, s.mode, s.inputs]), force

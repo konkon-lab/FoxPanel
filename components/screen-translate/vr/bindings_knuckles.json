@@ -82,6 +82,28 @@
           }
         }
       ]
+    },
+    "/actions/move": {
+      "sources": [
+        {
+          "path": "/user/hand/right/input/thumbstick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/move/in/stick"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/thumbstick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/move/in/stick"
+            }
+          }
+        }
+      ]
     }
   }
 }

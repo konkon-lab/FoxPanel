@@ -58,7 +58,7 @@
 2. 声明自身身份(`identify`)：`AddApplicationManifest` 临时登记 `vr/manifest.vrmanifest`(只到 SteamVR 这次运行结束)，`IdentifyApplication` 把本进程识别为应用键 `yanuo.screen-translate`，`SetActionManifestPath` 设好 `vr/actions.json`。三步各自出错只记一行警告，连接照常。完成身份识别后，SteamVR 才按这个组件自己的动作清单和绑定给按键，绑定界面里它是单独的一项「FoxPanel 截图翻译」。
 3. 在头显所在的显卡上建 D3D11 设备(`components/_shared/d3d/device.ts` 的 `D3D`)。
 
-连上之后取动作集 `/actions/capture`、动作 `Frame`(握把键，取景)、`Squeeze`(握把的力度，0–1)和 `Shoot`(扳机，截图)、两只手的输入源的句柄，建四个角标的悬浮窗口，告诉译文的悬浮窗口这次连接的 SteamVR 和显卡设备(`attach`)，按头显的刷新率(限制在 30–144 Hz)启动每帧循环。姿态和悬浮窗口的位置都按站立空间；设置 `pin` 是 `head` 时译文的悬浮窗口跟着头显。
+连上之后取动作集 `/actions/capture`、动作 `Frame`(握把键，取景)、`Squeeze`(握把的力度，0–1)和 `Shoot`(扳机，截图)、动作集 `/actions/move` 和动作 `Stick`(摇杆)、两只手的输入源的句柄，建四个角标的悬浮窗口，告诉译文的悬浮窗口这次连接的 SteamVR 和显卡设备(`attach`)，按头显的刷新率(限制在 30–144 Hz)启动每帧循环。姿态和悬浮窗口的位置都按站立空间；设置 `pin` 是 `head` 时译文的悬浮窗口跟着头显。
 
 断开(`release`)：取景框还显示着的补发 `hide` 事件；调 `detach`(释放进行中的取图，释放译文的纹理、查询、悬浮窗口，关闭译文页)；动作集的优先级恢复为 0；销毁角标；释放显卡设备；结束连接。进行中的取图要在显卡设备释放之前取消，所以放在 `detach` 里。
 
@@ -121,6 +121,8 @@
 
 两只眼的图像须取自同一帧：按主眼、另一只眼的次序读取两遍，两遍的像素均相同即为同一帧，否则重新读取，最多 4 次(`PAIR_TRIES`)。无法取得另一只眼的图像时不计算平面，识别不受影响。
 
+**移动时收起**：悬浮窗口固定在房间中；使用摇杆移动或转向时，游戏世界相对房间移动，而 SteamVR 不提供游戏世界的位置，译文与原文的位置不再对应。任一摇杆推离中心达到 0.3(`STICK_MIN`)时收起译文，本次截图之后也不再显示(`Shot.leave`；从开始取图时起算)；识别和翻译照常完成，结果列在面板中。摇杆使用单独的动作集 `/actions/move`，取景期间屏蔽握把和扳机时，摇杆输入仍传给游戏。Vive 手柄的触摸板在触碰时即有读数，因此没有默认绑定；可以在 SteamVR 的手柄绑定界面里自行绑定。`pin` 是 `head` 时不收起。
+
 ## 截图的流程
 
 `Shot` 的状态(`ShotState.phase`)：`idle` → `settling` → `grabbing` → `reading` → `translating` → `done`，或 `failed`(原因 `fault`)。
@@ -150,6 +152,7 @@
 
 - **再截一次**(再做一次取景手势)、**清空**(结果面板上的按钮)：进行中的取图、识别、翻译都作废(每次截图一个编号 `epoch`，之后返回的结果编号不匹配时不予采用)。清空回到 `idle`。
 - **切换原文和译文**(设置 `triggerToggle`，默认关)：手势空闲时有扳机由松到按(`Session` 的 `pull`)、译文的悬浮窗口显示着、译文页也开着(`Layer.live`；页面被宿主回收后无法绘制新内容，不切换)，译文页上有译文的各段改画识别出的原文，再按一次换回译文(`Shot.flip`，状态里 `original` 写着现在画的是不是原文)。再截图、清空、没做成、断开时回到译文。这时不屏蔽游戏按键：游戏照常收到这一下扳机，用扳机点面板也会切换。
+- **移动**：推动摇杆时收起译文，见「文字所在的平面」。
 - **取景**：取景框出现时译文悬浮窗口隐藏，取消取景时回来；取消时前一次截图还在识别的，角标回到识别期间的样子。
 - **断开**：还没取到图的(`settling`、`grabbing`)视为失败(`image`)；已经取到图的照常识别和翻译，结果在面板里，译文的悬浮窗口随连接一并释放。
 - **停用**：进行中的任务作废，不再发布。
@@ -367,6 +370,7 @@
 | `read <n> lines: detection <毫秒> ms, recognition <毫秒> ms` | info | 一次识别完成 |
 | `text is <米> m away, tilted <度> deg: <n> of <n> windows, <毫秒> ms` | info | 测得文字所在的平面：距离、与取景矩形的夹角、支持该平面的窗口数 |
 | `cannot measure the distance to the text: <原因>` | warn | 无法计算文字所在的平面，译文留在 1.5 米处 |
+| `the player moved, translation hidden` | info | 推动摇杆，译文收起 |
 | `read <n> segments, translating to <目标语言>` | info | 并成段落，开始翻译 |
 | `<n> segments found, only the first 40 are kept` | warn | 段落多过上限 |
 | `cannot translate: <原因>` | warn | 没有能用的翻译服务(一次截图一行) |

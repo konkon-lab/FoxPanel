@@ -4,7 +4,7 @@
 // 任一环节出错或 SteamVR 退出时断开，随后按探测间隔重连。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
-import type { Handle } from '../../_shared/openvr/api.ts';
+import type { Axis, Handle } from '../../_shared/openvr/api.ts';
 import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
 import { Probe, tickMs } from '../../_shared/openvr/probe.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';
@@ -22,6 +22,10 @@ export const ACTION_SET = '/actions/capture';
 export const ACTION_FRAME = '/actions/capture/in/Frame';   // 取景键(默认是握把)：两只手同时按住取景
 export const ACTION_SQUEEZE = '/actions/capture/in/Squeeze';   // 握把力度(0–1)：可报告力度的手柄据此判断握把是否按下或松开
 export const ACTION_SHOOT = '/actions/capture/in/Shoot';   // 扳机：截图
+// 摇杆使用单独的动作集：取景期间屏蔽握把和扳机时，摇杆输入仍传给游戏
+export const MOVE_SET = '/actions/move';
+export const ACTION_STICK = '/actions/move/in/Stick';      // 摇杆：游戏中的移动和转向
+export const STICK_MIN = 0.3;                              // 摇杆推离中心达到此值(0–1)视为正在移动
 const SOURCES = ['/user/hand/left', '/user/hand/right'] as const;
 const ROLES = [ROLE_LEFT, ROLE_RIGHT] as const;
 
@@ -37,10 +41,14 @@ export interface SessionDeps {
   detach(): void;                  // 即将断开：释放本次连接中创建的资源
   gesture(event: GestureEvent): void;   // 手势事件；断开时若取景框仍在显示，追加一个 hide 事件
   pull(): void;                    // 非取景状态(手势空闲且本帧未开始取景)下扳机由松开变为按下
+  moving(): void;                  // 任一摇杆推离中心期间每帧一次，在 tick 之前
   tick(): void;                    // 每帧一次，在这一帧的手势事件之后
 }
 
-interface Actions { set: Handle; frame: Handle; squeeze: Handle; shoot: Handle; sources: readonly [Handle, Handle] }
+// 摇杆已推离中心
+const pushed = ({ x, y }: Axis): boolean => Math.hypot(x, y) >= STICK_MIN;
+
+interface Actions { set: Handle; frame: Handle; squeeze: Handle; shoot: Handle; move: Handle; stick: Handle; sources: readonly [Handle, Handle] }
 
 export class Session {
   private readonly deps: SessionDeps;
@@ -102,6 +110,8 @@ export class Session {
       frame: vr.handle('action', ACTION_FRAME),
       squeeze: vr.handle('action', ACTION_SQUEEZE),
       shoot: vr.handle('action', ACTION_SHOOT),
+      move: vr.handle('set', MOVE_SET),
+      stick: vr.handle('action', ACTION_STICK),
       sources: [vr.handle('source', SOURCES[0]), vr.handle('source', SOURCES[1])],
     };
     this.corners = new Marks(vr, appKey, this.deps.framing(), log);
@@ -171,7 +181,7 @@ export class Session {
         return p?.valid ? p.mat : null;
       };
       const rect = frameRect(this.head, hand(ROLES[0]), hand(ROLES[1]));
-      vr.activate({ set: actions.set, priority: this.deps.blockInput() && blocks(this.state) ? PRIORITY_BLOCK : 0 });
+      vr.activate({ set: actions.set, priority: this.deps.blockInput() && blocks(this.state) ? PRIORITY_BLOCK : 0 }, { set: actions.move, priority: 0 });
       const [left, right] = actions.sources;
       const triggers = [vr.button(actions.shoot, left), vr.button(actions.shoot, right)] as const;
       const shoot = triggers.some(b => b.changed && b.down);
@@ -189,6 +199,7 @@ export class Session {
         this.deps.gesture(event);
       }
       if (shoot && idle && state.phase === 'idle') this.deps.pull();
+      if (actions.sources.some(source => pushed(vr.vector(actions.stick, source)))) this.deps.moving();
       this.deps.tick();
     } catch (e) {
       this.deps.log(`vr: ${errorText(e)}`, 'error');
