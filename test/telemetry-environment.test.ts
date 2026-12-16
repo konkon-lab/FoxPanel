@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { environment, headsetModel, memoryBand, windowsVersion } from '../components/telemetry/src/environment.ts';
+import { emptyLayout, readSettings, viewOf } from '../components/_shared/panels/layout.ts';
+
+test('设备环境不包含显卡标识、主机名和精确内存', () => {
+  assert.equal(windowsVersion('10.0.26100'), '11 24H2');
+  assert.equal(windowsVersion('10.0.19045'), '10 22H2');
+  assert.equal(windowsVersion('invalid'), 'Other');
+  assert.deepEqual([7, 8, 15.8, 32, 64].map(x => memoryBand(x * 2 ** 30)), ['<8','8–15','16–31','32–63','64+']);
+  const info = environment(0x10de, 'Quest 3');
+  assert.equal(info.gpu, 'NVIDIA');
+  assert.equal(environment(undefined, '').gpu, 'Unknown');
+  assert.deepEqual(Object.keys(info).sort(), ['cpu','gpu','headset','ram','windows']);
+});
+
+test('头显只使用已知的型号，未连接或自定义设备名不能泄露标识', () => {
+  const state = viewOf(emptyLayout(false), [], readSettings({}), { display: 'display', connected: true });
+  assert.equal(headsetModel(null), '');
+  assert.equal(headsetModel({ ...state, headset: 'Meta Quest 3S serial 12345' }), 'Quest 3S');
+  assert.equal(headsetModel({ ...state, headset: 'private-headset' }), 'Other');
+  assert.equal(headsetModel({ ...state, headset: 'PICO 4 Ultra', connected: false }), '');
+});

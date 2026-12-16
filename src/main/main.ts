@@ -60,6 +60,7 @@ const mainWindow = new MainWindow({
   opened: wc => adoptPage(wc, 'window'),
   // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
   closed: () => shutdown(),
+  sessionEnd: () => closeDiagnostics(),
 });
 const media = new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, wc => adoptPage(wc, 'media'));
 
@@ -405,14 +406,17 @@ function openDiagnostics(): Diagnostics {
   return new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'));
 }
 
+// 记录正常退出并关闭诊断；已关闭时不做
+function closeDiagnostics(): void {
+  diagnostics.add({ process: 'main', type: 'app_exit', reason: 'clean-exit' });
+  diagnostics.close();
+}
+
 // 崩溃转储仅保存在本地(userData/Crashpad)；子进程退出和主进程未捕获的异常写入日志
 function installCrashLog(): void {
   crashReporter.start({ uploadToServer: false });
   diagnostics = openDiagnostics();
-  app.once('will-quit', () => {
-    diagnostics.add({ process: 'main', type: 'app_exit', reason: 'clean-exit' });
-    diagnostics.close();
-  });
+  app.once('will-quit', closeDiagnostics);
   app.on('web-contents-created', (_e, wc) => {
     wc.on('console-message', d => {
       if (d.level !== 'error' || !d.message.startsWith('Uncaught ') || !senders.get(wc.id)) return;

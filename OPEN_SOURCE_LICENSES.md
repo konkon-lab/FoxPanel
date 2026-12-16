@@ -12,6 +12,7 @@
 | bonjour-service | MIT | https://github.com/onlxltd/bonjour-service |
 | electron-updater | MIT | https://github.com/electron-userland/electron-builder |
 | pngjs | MIT | https://github.com/pngjs/pngjs |
+| @openpanel/sdk | MIT | https://github.com/Openpanel-dev/openpanel |
 | Yarn 4.18.1 | BSD-2-Clause | https://github.com/yarnpkg/berry |
 | OpenVR | BSD-3-Clause | https://github.com/ValveSoftware/openvr |
 | librime 1.17.0 | BSD-3-Clause | https://github.com/rime/librime |

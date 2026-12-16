@@ -36,6 +36,7 @@
     "build:sdk": "node scripts/build-sdk.ts"
   },
   "dependencies": {
+    "@openpanel/sdk": "1.4.0",
     "bonjour-service": "1.4.4",
     "cordis": "4.0.0-rc.12",
     "electron-updater": "6.8.12",

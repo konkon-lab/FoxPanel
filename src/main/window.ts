@@ -17,6 +17,7 @@ export interface MainWindowDeps {
   locale(): Locale;        // 托盘菜单的语言
   opened(webContents: Electron.WebContents): void;   // 窗口建好、加载页面之前
   closed(): void;          // 主窗口关了
+  sessionEnd(): void;      // Windows 正在关机、重启或注销；此时程序收不到退出事件
 }
 
 export class MainWindow {
@@ -75,6 +76,7 @@ export class MainWindow {
       this.win = null;
       this.deps.closed();
     });
+    w.on('session-end', () => this.deps.sessionEnd());
     void w.loadURL(this.deps.url);
   }
 

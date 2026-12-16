@@ -136,6 +136,7 @@ interface Rig {
   win: FakeBrowserWindow;
   app: AppSettings;
   closed: { count: number };
+  ended: { count: number };     // 收到 Windows 会话结束的次数
 }
 
 // 开好的主窗口；关闭方式可以在测试里改 app.closeAction
@@ -143,21 +144,31 @@ function mainWindow(): Rig {
   const wins = fresh();
   const app: AppSettings = { ...DEFAULT_APP };
   const closed = { count: 0 };
+  const ended = { count: 0 };
   const main = new MainWindow({
     url: WINDOW_URL, preload: 'preload.cjs', icon: 'icon.ico',
     app: () => app, locale: () => 'en',
-    opened, closed: () => { closed.count++; },
+    opened, closed: () => { closed.count++; }, sessionEnd: () => { ended.count++; },
   });
   main.open();
   const win = wins[0];
   assert.ok(win);
-  return { main, win, app, closed };
+  return { main, win, app, closed, ended };
 }
 
 test('主窗口：建好后在加载页面之前交给 opened；用的是给它的 preload', () => {
   const { win } = mainWindow();
   assert.deepEqual(steps, ['1 new', 'opened 101', `1 load ${WINDOW_URL}`]);
   assert.deepEqual(win.options['webPreferences'], { preload: 'preload.cjs' });
+});
+
+test('主窗口：隐藏到托盘后仍接收 Windows 的会话结束事件', () => {
+  const r = mainWindow();
+  r.app.closeAction = 'tray';
+  r.win.close();
+  assert.equal(r.win.destroyed, false);
+  r.win.emit('session-end');
+  assert.deepEqual([r.ended.count, r.closed.count], [1, 0]);
 });
 
 test('主窗口：关闭方式为询问时，仅当主窗口的页面已登记处理询问时才询问；其他窗口发来的登记无效', () => {

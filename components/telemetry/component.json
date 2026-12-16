@@ -14,7 +14,8 @@
     "en": "Sends a periodic online record while running, used to count online and active users",
     "ko": "실행 중 온라인 기록을 주기적으로 전송하여 온라인 및 활성 사용자 수를 집계합니다"
   },
-  "version": "1.0.3",
+  "version": "2.0.3",
+  "uses": ["panels"],
   "author": "yanuo",
   "license": "MIT",
   "provides": [
@@ -22,6 +23,7 @@
   ],
   "window": "window.js",
   "main": "main.js",
+  "process": "own",
   "config": {
     "type": "object",
     "dict": {
@@ -36,11 +38,31 @@
             "ko": "온라인 통계 전송"
           },
           "hint": {
-            "zh-Hans": "运行期间定期发送设备标识、会话标识和程序版本，用于统计在线和活跃用户数",
-            "zh-Hant": "執行期間定期傳送裝置識別碼、工作階段識別碼和程式版本，用於統計線上和活躍使用者數",
-            "ja": "実行中にデバイス識別子、セッション識別子、アプリのバージョンを定期的に送信し、オンライン数とアクティブユーザー数を集計します",
-            "en": "Periodically sends a device identifier, a session identifier and the app version while running, used to count online and active users",
-            "ko": "실행 중 기기 식별자, 세션 식별자, 프로그램 버전을 주기적으로 전송하여 온라인 및 활성 사용자 수를 집계합니다"
+            "zh-Hans": "发送设备标识、程序版本和系统硬件概况，用于统计活跃和留存。",
+            "zh-Hant": "傳送裝置識別碼、程式版本和系統硬體概況，用於統計活躍和留存。",
+            "en": "Sends a device ID, app version and basic system and hardware info to measure activity and retention.",
+            "ja": "利用・継続状況の集計のため、デバイス ID、アプリバージョン、システムとハードウェアの概要を送信します。",
+            "ko": "활성 및 유지율 통계를 위해 기기 ID, 앱 버전, 시스템 및 하드웨어 개요를 전송합니다."
+          },
+          "default": true
+        }
+      },
+      "diagnostics": {
+        "type": "boolean",
+        "meta": {
+          "description": {
+            "zh-Hans": "发送错误和崩溃摘要",
+            "zh-Hant": "傳送錯誤與當機摘要",
+            "ja": "エラーとクラッシュの概要を送信",
+            "en": "Send error and crash summaries",
+            "ko": "오류 및 충돌 요약 전송"
+          },
+          "hint": {
+            "zh-Hans": "发送错误类型、代码位置和程序退出情况，不含日志原文。",
+            "zh-Hant": "傳送錯誤類型、程式碼位置和程式結束情況，不含記錄原文。",
+            "ja": "エラー種別、コード位置、アプリの終了状況を送信します。ログ原文は含みません。",
+            "en": "Sends error types, code locations and how the app exited. Raw logs are not included.",
+            "ko": "오류 유형, 코드 위치, 앱 종료 상태를 전송합니다. 원본 로그는 포함하지 않습니다."
           },
           "default": true
         }

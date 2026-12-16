@@ -5,7 +5,8 @@ import { isComponentId } from '../shared/manifest.ts';
 import { isObject } from '../shared/util.ts';
 
 const KEEP = 128;
-const ERROR_BURST = 20;   // 每分钟最多记录的回调和页面异常数
+const ERROR_BURST = 20;   // 每个 BURST_MS 内最多记录的回调和页面异常数
+const BURST_MS = 60_000;  // 限制普通错误条数的时间段(毫秒)
 const TTL = 7 * 24 * 60 * 60 * 1000;   // 记录保留七天(毫秒)
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const FRAME = /^(?:main|component-host|window|page|panel|canvas|media|worker|preload|index)\.[cm]?js:\d{1,7}(?::\d{1,6})?$/;
@@ -13,7 +14,9 @@ const EXCEPTION = /^(?:Error|TypeError|RangeError|SyntaxError|ReferenceError|URI
 const REASONS = ['crashed', 'oom', 'launch-failed', 'integrity-failure', 'abnormal-exit', 'killed', 'unexpected-exit', 'unclean-exit', 'exception'];
 
 type Issue = Pick<Diagnostic, 'process' | 'type' | 'reason' | 'component' | 'componentVersion' | 'exitCode' | 'frames'>;
-type Reader = { token: number; deliver(event: Diagnostic): void; pending?: string };
+// seq = 记录的序号，只增不减；订阅进度按它记，与系统时间无关
+type Entry = { seq: number; event: Diagnostic };
+type Reader = { token: number; deliver(event: Diagnostic): void; pending?: Entry };
 type Run = { run: string; version: string };
 
 const uuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
@@ -65,14 +68,22 @@ function readRecord(v: unknown): Diagnostic | null {
   return { id, run, time, version, ...issue };
 }
 
+const isSeq = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+function readEntry(v: unknown): Entry | null {
+  const event = readRecord(v);
+  return event && isObject(v) && isSeq(v['seq']) ? { seq: v['seq'], event } : null;
+}
+
 // 每个订阅者只交付一条未确认记录。取消监听保留进度，停用组件删除进度。
 export class Diagnostics {
   readonly run = randomUUID();
   private readonly file: string;
   private readonly current: Run;
   private readonly readers = new Map<string, Reader>();
-  private readonly cursors = new Map<string, string | null>();
-  private events: Diagnostic[] = [];
+  private readonly cursors = new Map<string, number>();   // 组件 id → 已确认的最后一条的序号
+  private entries: Entry[] = [];
+  private seq = 0;                                         // 最近一条记录的序号
   private closed = false;
   private readonly warn: () => void;
   private warned = false;
@@ -89,11 +100,12 @@ export class Diagnostics {
       if (isObject(data)) {
         previous = data['running'];
         if (Array.isArray(data['events'])) {
-          this.events = data['events'].slice(-KEEP).map(readRecord).filter((e): e is Diagnostic => e !== null);
+          this.entries = data['events'].slice(-KEEP).map(readEntry).filter((e): e is Entry => e !== null);
         }
+        this.seq = Math.max(isSeq(data['seq']) ? data['seq'] : 0, ...this.entries.map(e => e.seq));
         if (isObject(data['cursors'])) {
           for (const [id, last] of Object.entries(data['cursors'])) {
-            if (isComponentId(id) && (last === null || uuid(last))) this.cursors.set(id, last);
+            if (isComponentId(id) && isSeq(last) && last <= this.seq) this.cursors.set(id, last);
           }
         }
       }
@@ -104,16 +116,17 @@ export class Diagnostics {
     else this.save();
   }
 
+  // 删除超过保留期和条数上限的记录；时间晚于当前(系统时间回拨)的同样按保留期计算
   private prune(): void {
     const now = Date.now();
-    this.events = this.events.filter(e => now - e.time < TTL && e.time <= now).slice(-KEEP);
+    this.entries = this.entries.filter(e => Math.abs(now - e.event.time) < TTL).slice(-KEEP);
   }
 
   private save(): void {
     const tmp = this.file + '.tmp';
     try {
       fs.writeFileSync(tmp, JSON.stringify({
-        running: this.closed ? null : this.current, events: this.events, cursors: Object.fromEntries(this.cursors),
+        running: this.closed ? null : this.current, seq: this.seq, events: this.entries.map(e => ({ seq: e.seq, ...e.event })), cursors: Object.fromEntries(this.cursors),
       }));
       fs.renameSync(tmp, this.file);
     } catch {
@@ -142,14 +155,15 @@ export class Diagnostics {
     const time = Date.now();
     // 每帧抛错时限制同步写盘，进程退出和组件加载失败单独记录。
     if (issue.type === 'error') {
-      if (time >= this.windowEnd) {
-        this.windowEnd = time + 60_000;
+      // 系统时间回拨时同样重新计数
+      if (time >= this.windowEnd || time < this.windowEnd - BURST_MS) {
+        this.windowEnd = time + BURST_MS;
         this.errors = 0;
       }
       if (this.errors >= ERROR_BURST) return;
       this.errors++;
     }
-    this.events.push({ ...source, id: randomUUID(), time, ...issue });
+    this.entries.push({ seq: ++this.seq, event: { ...source, id: randomUUID(), time, ...issue } });
     this.prune();
     this.save();
     for (const id of this.readers.keys()) this.next(id);
@@ -158,19 +172,17 @@ export class Diagnostics {
   private next(id: string): void {
     const reader = this.readers.get(id);
     if (!reader || reader.pending) return;
-    const cursor = this.cursors.get(id);
-    const index = this.events.findIndex(e => e.id === cursor);
-    const next = this.events[index + 1];
-    if (next) {
-      reader.pending = next.id;
-      reader.deliver(next);
-    }
+    const cursor = this.cursors.get(id) ?? this.seq;
+    const next = this.entries.find(e => e.seq > cursor);
+    if (!next) return;
+    reader.pending = next;
+    reader.deliver(next.event);
   }
 
   watch(id: string, token: number, deliver: Reader['deliver']): void {
     this.prune();
     if (!this.cursors.has(id)) {
-      this.cursors.set(id, this.events.at(-1)?.id ?? null);
+      this.cursors.set(id, this.seq);
       this.save();
     }
     this.readers.set(id, { token, deliver });
@@ -179,9 +191,9 @@ export class Diagnostics {
 
   ack(id: string, token: number, event: string): void {
     const reader = this.readers.get(id);
-    if (!reader || reader.token !== token || !reader.pending || event !== reader.pending) return;
+    if (!reader || reader.token !== token || !reader.pending || event !== reader.pending.event.id) return;
+    this.cursors.set(id, reader.pending.seq);
     delete reader.pending;
-    this.cursors.set(id, event);
     this.prune();
     this.save();
     this.next(id);

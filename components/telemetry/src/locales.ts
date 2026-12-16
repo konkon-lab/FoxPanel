@@ -4,7 +4,7 @@ import { defineMessages } from '@konkon-lab/foxpanel-window';
 export default defineMessages({
   'tm.record': '在线记录',
   'tm.status': '发送状态',
-  'tm.statusDesc': '运行期间每 {n} 分钟发送一条，内容为以下三项',
+  'tm.statusDesc': '启动时发送运行和设备信息，之后每 {n} 分钟发送心跳',
   'tm.device': '设备标识',
   'tm.deviceDesc': '由本机硬件信息计算得出，重装后保持不变，无法还原出硬件信息',
   'tm.session': '会话标识',
@@ -22,7 +22,7 @@ export default defineMessages({
   'zh-Hant': {
     'tm.record': '線上記錄',
     'tm.status': '傳送狀態',
-    'tm.statusDesc': '執行期間每 {n} 分鐘傳送一筆，內容為以下三項',
+    'tm.statusDesc': '啟動時傳送執行和裝置資訊，之後每 {n} 分鐘傳送心跳',
     'tm.device': '裝置識別碼',
     'tm.deviceDesc': '由本機硬體資訊計算得出，重新安裝後保持不變，無法還原出硬體資訊',
     'tm.session': '工作階段識別碼',
@@ -40,7 +40,7 @@ export default defineMessages({
   ja: {
     'tm.record': 'オンライン記録',
     'tm.status': '送信状態',
-    'tm.statusDesc': '実行中 {n} 分ごとに 1 件送信します。内容は次の 3 項目です',
+    'tm.statusDesc': '起動時に利用環境を送信し、以降は {n} 分ごとにハートビートを送信します',
     'tm.device': 'デバイス識別子',
     'tm.deviceDesc': 'この PC のハードウェア情報から算出され、再インストール後も変わりません。ハードウェア情報を復元することはできません',
     'tm.session': 'セッション識別子',
@@ -58,7 +58,7 @@ export default defineMessages({
   en: {
     'tm.record': 'Online record',
     'tm.status': 'Sending status',
-    'tm.statusDesc': 'One record is sent every {n} minutes while running, containing the three items below',
+    'tm.statusDesc': 'Sends startup and device information at launch, then a heartbeat every {n} minutes',
     'tm.device': 'Device identifier',
     'tm.deviceDesc': 'Derived from this PC\'s hardware information; stays the same after reinstalling and cannot be turned back into hardware information',
     'tm.session': 'Session identifier',
@@ -76,7 +76,7 @@ export default defineMessages({
   ko: {
     'tm.record': '온라인 기록',
     'tm.status': '전송 상태',
-    'tm.statusDesc': '실행 중 {n}분마다 한 건을 전송하며, 내용은 다음 세 가지입니다',
+    'tm.statusDesc': '시작 시 기기 및 실행 정보를 보내고 이후 {n}분마다 하트비트를 보냅니다',
     'tm.device': '기기 식별자',
     'tm.deviceDesc': '이 PC의 하드웨어 정보로 계산되며, 재설치 후에도 변하지 않습니다. 하드웨어 정보로 되돌릴 수 없습니다',
     'tm.session': '세션 식별자',
