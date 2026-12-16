@@ -10,6 +10,7 @@ import type { Bitmap } from '../../_shared/bitmap.ts';
 import { D3D } from '../../_shared/d3d/device.ts';
 import type { Handle, Pose } from '../../_shared/openvr/api.ts';
 import { distance, mul, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { Probe, tickMs } from '../../_shared/openvr/probe.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { Gpu, Vr, VrBackend } from './api.ts';
@@ -23,9 +24,6 @@ import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
 import { APP_KEY } from './surface.ts';
 
-const PROBE_MS = 5000;               // 未连接时检测 SteamVR 的间隔；断开后以相同间隔重连
-const TICK_HZ_MIN = 30;              // 每帧循环的频率范围(Hz)，头显刷新率夹在这个范围里
-const TICK_HZ_MAX = 144;
 const DOT_METERS = 0.006;            // 指针圆点的直径(米)
 const DOT_SORT = 10;                 // 圆点画在面板上面(面板的排序是 0)
 const HIT_CHECK_PIXELS = 2;          // 核对求交：两种算法的落点差这么多像素以上记一行日志
@@ -106,16 +104,19 @@ export class Session {
   private pad: PadState = PAD_OFF;
   private hands: Hand[] = [];
   private loop: NodeJS.Timeout | undefined;
-  private probeTimer: NodeJS.Timeout | undefined;
+  private readonly probe: Probe;
   private last = 0;                  // 上一帧的时间(ms)
   private state: State = IDLE;       // 交互的状态
-  private failure = '';              // 最近一次连接失败的错误文字，同一个错误只记一次日志
   private checkedAt = -Infinity;     // 最近一次记核对求交的日志的时间(ms)
 
   // backend：探测和建立连接的方式，未指定时使用原生实现
   constructor(deps: SessionDeps, backend: VrBackend = NATIVE) {
     this.deps = deps;
     this.backend = backend;
+    this.probe = new Probe({
+      connected: () => this.connected, idle: () => deps.stage.expire(), running: () => backend.running(), connect: () => this.connect(),
+      failed: () => this.release(), log: deps.log,
+    });
   }
 
   get connected(): boolean {
@@ -142,34 +143,12 @@ export class Session {
 
   // 开始探测和连接；已开始时忽略
   start(): void {
-    if (this.probeTimer) return;
-    this.probe();
-    this.probeTimer = setInterval(() => this.probe(), PROBE_MS);
+    this.probe.start();
   }
 
   stop(): void {
-    clearInterval(this.probeTimer);
-    this.probeTimer = undefined;
+    this.probe.stop();
     this.disconnect();
-  }
-
-  // 未连接时检测 SteamVR 是否运行，运行中则连接；连接失败时释放已分配的资源
-  private probe(): void {
-    if (this.vr) return;
-    this.deps.stage.expire();
-    try {
-      if (!this.backend.running()) {
-        this.failure = '';
-        return;
-      }
-      this.connect();
-      this.failure = '';
-    } catch (e) {
-      this.release();
-      const text = errorText(e);
-      if (text !== this.failure) this.deps.log(`vr: ${text}`, 'error');
-      this.failure = text;
-    }
   }
 
   private connect(): void {
@@ -189,12 +168,12 @@ export class Session {
       quick2: vr.handle('action', '/actions/main/in/PanelQuick2'),
     };
     this.hands = [this.hand(vr, ROLE_LEFT, 'left'), this.hand(vr, ROLE_RIGHT, 'right')];
-    const hz = Math.min(TICK_HZ_MAX, Math.max(TICK_HZ_MIN, vr.refreshRate()));
+    const interval = tickMs(vr.refreshRate());
     this.deps.stage.attach(vr, this.gpu);
     this.deps.pad.attach(vr, this.gpu);
     this.state = IDLE;
     this.last = performance.now();
-    this.loop = setInterval(() => this.tick(), Math.floor(1000 / hz));
+    this.loop = setInterval(() => this.tick(), interval);
     this.deps.log('steamvr connected');
     this.deps.changed();
   }

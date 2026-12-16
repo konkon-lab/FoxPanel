@@ -6,6 +6,7 @@
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Handle } from '../../_shared/openvr/api.ts';
 import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
+import { Probe, tickMs } from '../../_shared/openvr/probe.ts';
 import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { SnapBackend, SnapGpu, SnapLink, SnapVr } from './api.ts';
@@ -14,9 +15,6 @@ import { blocks, REST, stepGesture, type GestureEvent, type GestureState, type G
 import { Marks } from './marks.ts';
 import type { Framing } from './settings.ts';
 
-export const PROBE_MS = 5000;        // 未连接时探测 SteamVR 的间隔；断开后按同一间隔重连
-const TICK_HZ_MIN = 30;              // 每帧循环的频率范围(Hz)，头显刷新率夹在这个范围里
-const TICK_HZ_MAX = 144;
 const TICK_MAX_MS = 50;              // 手势计时中单帧计入的最长时间(毫秒)：长于最慢帧间隔、短于取消取景的时间，卡顿的单帧不会一次计满
 
 // 动作清单(vr/actions.json)里的名字
@@ -53,16 +51,18 @@ export class Session {
   private corners: Marks | null = null;
   private attached = false;            // attach 调过、detach 还没调
   private loop: NodeJS.Timeout | undefined;
-  private probeTimer: NodeJS.Timeout | undefined;
+  private readonly probe: Probe;
   private last = 0;                    // 上一帧的时间(ms)
   private state: GestureState = REST;  // 手势的状态
   private head: Mat34 | null = null;   // 这一帧头显的姿态；无效时为 null
-  private failure = '';                // 最近一次连接失败的错误文字，同一个错误只记一次日志
 
   // backend：探测和建连接的方式(原生的是 native.ts 的 NATIVE)
   constructor(deps: SessionDeps, backend: SnapBackend) {
     this.deps = deps;
     this.backend = backend;
+    this.probe = new Probe({
+      connected: () => this.connected, running: () => backend.running(), connect: () => this.connect(), failed: () => this.release(), log: deps.log,
+    });
   }
 
   get connected(): boolean {
@@ -77,14 +77,11 @@ export class Session {
 
   // 开始探测和连接；已经开始了时不做
   start(): void {
-    if (this.probeTimer) return;
-    this.probe();
-    this.probeTimer = setInterval(() => this.probe(), PROBE_MS);
+    this.probe.start();
   }
 
   stop(): void {
-    clearInterval(this.probeTimer);
-    this.probeTimer = undefined;
+    this.probe.stop();
     this.disconnect();
   }
 
@@ -92,24 +89,6 @@ export class Session {
   view(eye: Eye, width: number, height: number): EyeView | null {
     const { vr, head } = this;
     return vr && head ? { head, pose: mul(head, vr.eyeToHead(eye)), frustum: vr.frustum(eye), width, height } : null;
-  }
-
-  // 未连接时检查 SteamVR 是否运行，运行则连接；连接失败时释放已创建的部分资源
-  private probe(): void {
-    if (this.vr) return;
-    try {
-      if (!this.backend.running()) {
-        this.failure = '';
-        return;
-      }
-      this.connect();
-      this.failure = '';
-    } catch (e) {
-      this.release();
-      const text = errorText(e);
-      if (text !== this.failure) this.deps.log(`vr: ${text}`, 'error');
-      this.failure = text;
-    }
   }
 
   private connect(): void {
@@ -126,13 +105,13 @@ export class Session {
       sources: [vr.handle('source', SOURCES[0]), vr.handle('source', SOURCES[1])],
     };
     this.corners = new Marks(vr, appKey, this.deps.framing(), log);
-    const hz = Math.min(TICK_HZ_MAX, Math.max(TICK_HZ_MIN, vr.refreshRate()));
+    const interval = tickMs(vr.refreshRate());
     this.attached = true;
     this.deps.attach(link);
     this.state = REST;
     this.head = null;
     this.last = performance.now();
-    this.loop = setInterval(() => this.tick(), Math.floor(1000 / hz));
+    this.loop = setInterval(() => this.tick(), interval);
     log('steamvr connected');
     this.deps.changed();
   }
