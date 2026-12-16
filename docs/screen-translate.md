@@ -225,3 +225,182 @@
 | 其余 | 翻译 |
 
 所以目标是英语时法语、德语的原文照常翻译；目标是简体中文时繁体的原文(全是汉字)被跳过。跳过的段在译文页上不画，保留原文显示，结果面板里写「无需翻译」。
+
+## 译文页和悬浮窗口
+
+**译文页**(`canvas.ts`)是本组件的画布页面，入口 `canvas.js`，纹理倍数 1，帧率上限 10(`SHEET_FPS`)。它收主进程部分发来的一版内容(`Sheet`：版本 `rev`、页面宽高、底色的不透明度 `backdrop`、各块)：
+
+- 一块(`Block`)是一段在页面里的位置(`spotOf`：段落四边形的四个角各自经 `toRect` 换到取景矩形上，取外接矩形、夹进页面；有角无法转换、夹完不到一个像素的段不画，只在结果面板里)、原文一行的高、对齐、底色、字色、要画的文字(译文，切换之后是原文)。
+- 底色和字色(`palette.ts`)默认取自截图：底色是这块区域里最多的颜色，字色是和它亮度差得多的像素的平均；取不出字色、或在译文用的底色上对比度不到 4.5 时字色按底色用黑或白。设置里已指定的颜色直接使用，指定的字色不看对比度。
+- 对齐是设置 `align`；`auto` 时依据原文确定(`sideOf`)：段里各排的左边、中间、右边依次看，第一个相差不超过半个行高者即为结果(从右往左写的文字依次看右边、中间、左边)；只有一排、是竖排、哪个都不齐时靠书写的起始边。
+- 还没有译文的块画一个虚线框。有译文的块以底色覆盖原文(不透明度是设置 `backdrop`，文字不随之变淡)，字号取这一块里放得下的最大整数(不超过原文行高的 0.9 倍，不小于 10 像素，`fit.ts`)；最小的字号也放不下时把这一块向下延伸至正下方最近一块的上边(下面没有别的块时到页面的下边)，在延伸出的高度里重新确定字号；仍放不下的部分在下边截断，末尾画省略号——完整的译文在结果面板里。
+- 绘制完成后等待两个动画帧再回执(`drawn`)：画的是哪一版、这时页面的宽高。页面的宽高变了时再回执一次。页面加载好时(头一次开，或宿主让这一页重载之后)报 `sheet-ready`，主进程部分把最近一版再发一次。
+
+**悬浮窗口**(`layer.ts` 的 `Layer`)：键 `yanuo.screen-translate:result`，排序 5(画在面板上面、角标下面；角标是 6)。页面交出来的帧是预乘透明度的，悬浮窗口设了 `VROverlayFlags_IsPremultiplied`，半透明的底色才不会变暗。
+
+1. 连上 SteamVR 之后头一次截图时开译文页(`ctx.canvas.open('canvas.js', …)`)，之后每次截图只改它的宽高(`resize`)。断开、组件停用时用把手的 `close()` 关掉这一页(页面销毁，不进保留期)。页面开不了(状态 `failed`)或被宿主回收(`gone`)时记一行日志、归还持有的帧、把手关掉，下一次截图时开新的页面。在这之前这一次截图的译文还没显示的只在结果面板里；已经显示着的画面留在悬浮窗口上、不再更新，到清空或再截图时隐藏。
+2. 每发一版内容(`rev` 加 1)就让页面画着，并等待匹配的回执：版本是最近一版、宽高与请求值的差各不超过 4 像素(`SIZE_SLACK`，屏幕缩放不是整数倍时宿主会把离屏窗口改几个像素)。
+3. 页面只在画面变了时出帧，带着这一版的那一帧可能在回执之前就到了。所以收到回执时让页面暂停绘制后恢复(由停到画时宿主让页面重画一帧)，回执之后到的、宽高比匹配的帧才算这一版的画面。
+4. 帧仅保留最新一帧，复制到常驻纹理(和显示方同一份 D3D 代码，帧的尺寸变了就重建纹理)，复制完交给 SteamVR(`SetOverlayTexture`)。这一版的帧复制完、SteamVR 接受纹理(返回 0)，悬浮窗口才显示；页面无内容、取景框显示着(不许显示)时隐藏。一帧复制不了(共享纹理的句柄打不开、纹理建不出来)时这一帧不用、记一行错误(同样的原因只记一次)，保持连接；只有显卡设备丢失才断开重连。SteamVR 不收纹理时记一行带错误码的错误(同一个码只记一次)，译文不显示。
+5. 显示之后页面多画 500 毫秒(`LINGER_MS`)就停画，下一次发内容时恢复。
+6. 内容发出去 3 秒(`ACK_MS`，页面还在加载时不算时间)未收到匹配的回执、回执到了 2 秒(`FRAME_MS`)没有它之后的帧复制完，各记一行错误并停画；这时译文的悬浮窗口不显示，结果在面板里。
+
+## 结果面板、主窗口部分和频道
+
+**结果面板**(`panel.ts`)：标题和收起按钮、状态行(本次截图的进度或没做成的原因，翻译中带「已有结果的段数 / 总段数」，译文页画着原文时后面写「当前显示原文」)、两个按钮、各段的列表(原文；有译文的显示译文，否则显示「…」「无需翻译」「文字过长，未翻译」「没有可用的翻译服务，请在「翻译」中选择」或「翻译失败：<错误文字>」)。
+
+- 「清空」经总线交给主进程部分。
+- 「留在空间中」/「附着到左手」经远程服务 `panels` 交给显示方：`set(这块面板的 id, { anchor })`(清单 `uses` 里写了 `panels`，面板页面才可访问)。没有显示方时这个按钮是灰的。
+
+**主窗口部分**(`window.ts`)往组件详情的插槽 `component-details` 放两节，排在设置各节的前面：
+
+- 「模型文件」(`ModelSection.vue`，共用控件 `components/_shared/window/ModelFiles.vue`)：各组识别模型的下载、取消、删除，设置里选的那一组排在最前；识别用的运行库不能用的原因写在最上面。
+- 「提示词」(`PromptSection.vue`)：写着现在生效的是哪个翻译服务(没有时提示去「翻译」里选；其未就绪时提示暂时无法翻译；它不用提示词时写明)，下面改提示词：保存，或恢复默认。
+
+**总线频道**(`channels.ts`，都以 `yanuo.screen-translate/` 开头)：
+
+| 频道 | 方向 | 内容 |
+|---|---|---|
+| `state` | 主进程 → 结果面板、主窗口 | 状态 `Shared`：是否已连接 SteamVR、这次截图(`ShotState`)、设置里选的那组模型、各组模型的进度、正在下载的模型组、最近一次下载失败的原因、运行库不能用的原因、提示词和它是不是默认的、生效的翻译服务(组件 id、名字、用不用提示词) |
+| `get` | 结果面板、主窗口 → 主进程 | 请求状态 |
+| `op` | 结果面板 → 主进程 | `{ op: 'clear' }` |
+| `models` | 主窗口 → 主进程 | `{ action: 'cancel' }` 或 `{ action: 'download' / 'remove', pack }` |
+| `prompt` | 主窗口 → 主进程 | `{ text }` 保存并启用；`null` = 恢复默认值 |
+| `sheet` | 主进程 → 译文页 | 一版内容(`Sheet`) |
+| `drawn` | 译文页 → 主进程 | 回执：`{ rev, width, height }` |
+| `sheet-ready` | 译文页 → 主进程 | 页面加载好了，请求当前内容 |
+
+收到的都按 `unknown` 收窄(`readState`、`readOp`、`readModels`、`readPromptPatch`、`readSheet`、`readDrawn`)，格式不对的不用。下载时状态栏有一项显示进度。
+
+## 设置
+
+清单 `config` 分四节，收窄在 `settings.ts` 的 `readSettings`：不合格的值按默认值，数字限制在范围内(范围和默认值在 `RANGES`、`COLORS`，和清单里写的一样)。颜色是写成 `#rrggbb` 的文字(不区分大小写)，写得不对的用默认的颜色。`textColorValue`、`backColorValue` 只在对应的一项选了 `custom` 时显示在设置里，`mergeLineGap` 等四项只在 `merge` 选了 `custom` 时显示(清单里的 `visible`)。
+
+基础设置：
+
+| key | 控件 | 默认 | 说明 |
+|---|---|---|---|
+| `target` | 下拉 | `auto` | 目标语言。`auto` 用界面语言；其余是语言标签：`ja`、`en`、`zh-Hans`、`zh-Hant`、`ko`、`yue`、`fr`、`de`、`es`、`ru` |
+| `eye` | 单选 | `left` | 截哪只眼的图像 |
+| `merge` | 单选 | `standard` | 段落合并的范围：`none`、`narrow`、`standard`、`wide`，或 `custom`(条件见「识别」一节) |
+| `reader` | 下拉 | `standard` | 识别用哪组模型(八项，见「识别文字」) |
+| `blockInput` | 开关 | 开 | 取景框显示期间握把和扳机不传给游戏 |
+| `threads` | 数字，1–8 | 4 | 识别用的线程数(一个模型里用的) |
+
+译文显示：
+
+| key | 控件 | 默认 | 说明 |
+|---|---|---|---|
+| `pin` | 单选 | `world` | 译文放在哪：`world` 留在截图时的位置，`head` 跟着头显、固定在视野正中 |
+| `backdrop` | 滑块，0–1 | 1 | 译文底色的不透明度 |
+| `align` | 单选 | `auto` | 文字的对齐：`auto`、`left`、`center`、`right` |
+| `textColor`、`textColorValue` | 单选、文字框 | `auto`、`#000000` | 字色：`auto` 取自截图，`custom` 用 `textColorValue` |
+| `backColor`、`backColorValue` | 单选、文字框 | `auto`、`#ffffff` | 底色：`auto` 取自截图，`custom` 用 `backColorValue` |
+| `triggerToggle` | 开关 | 关 | 取景框没显示时按扳机，译文在原文和译文之间切换 |
+
+取景：
+
+| key | 控件 | 默认 | 说明 |
+|---|---|---|---|
+| `markColor` | 文字框 | `#ffffff` | 取景时角标的颜色 |
+| `markOpacity` | 滑块，0.1–1 | 1 | 角标的不透明度 |
+| `gripForce` | 滑块，0–1 | 0.5 | 握把的力度到了它才算按住，低于 0.15 时按 0.15；只对报力度的手柄有用 |
+| `holdMs` | 数字，0–2000 | 250 | 两只握把按住这么久(毫秒)出现取景框 |
+
+识别：
+
+| key | 控件 | 默认 | 说明 |
+|---|---|---|---|
+| `contrast`、`sharpen`、`denoise` | 开关 | 关 | 识别之前对截下的位图提高对比度、锐化、降噪 |
+| `gpu` | 开关 | 关 | 识别用显卡跑 |
+| `mergeLineGap` | 数字，0–3 | 0.7 | `merge` 是 `custom` 时：两行之间空的不超过行高的该倍数时合并 |
+| `mergeSameRow` | 数字，0.1–1 | 0.5 | `merge` 是 `custom` 时：跨方向上重叠不少于行高的这么多倍算在同一行里 |
+| `mergeTilt` | 数字，0–45 | 15 | `merge` 是 `custom` 时：两行方向的夹角超过这么多度的不连 |
+| `mergeVerticalRatio` | 数字，1–3 | 1.5 | `merge` 是 `custom` 时：高不小于宽的这么多倍的行按竖排 |
+
+设置变了组件重新加载：工作线程退出，和 SteamVR 的连接重建，译文页关掉、下一次截图时开新的，这次截图的结果被清除。界面语言变了时 `target` 是 `auto` 的随之变化，不重新加载。
+
+翻译服务不在这里选：用的是远程服务 `translator` 生效的翻译服务，即「翻译」组件的设置「翻译服务」所选的翻译服务；没选过、而开着的翻译服务恰好一个时用的是它，所选翻译服务未启用时没有生效的(见 [语音](voice.md#别的组件用翻译服务))。清单对它写的是 `uses`：没有翻译服务开着时组件照常加载，取景和识别可用，各段显示没有翻译服务。译文的缓存 200 条(`CACHE_SIZE`)，目标语言、提示词、原文都一样的不重复翻译。
+
+## 提示词
+
+随每段原文一起交给翻译服务的一段说明，告诉它文字是从 VR 画面里识别出来的、可能有识别错误。默认是一条英文(`prompt.ts` 的 `DEFAULT_PROMPT`)，不按目标语言分。用户在组件详情的「提示词」一节改：存在组件数据的 `prompt` 键里，最长 1000 个字(`PROMPT_CHARS`)，去除首尾空白后是空的按默认的。用不用得上由翻译服务决定：它发布的状态 `prompt` 为真才附带(预装的三个翻译服务里是 DeepSeek 的翻译服务)，为假时给的是空串。
+
+## 日志
+
+写进运行日志的行(来源是 `yanuo.screen-translate`)：
+
+| 行 | 级别 | 什么时候 |
+|---|---|---|
+| `steamvr connected`、`steamvr disconnected` | info | 连上、断开 |
+| `vr: <错误>` | error | 连接失败(同一个错误只记一次)、每帧循环里出错 |
+| `cannot add steamvr app manifest: <码>`、`cannot identify as <应用键>: <码>`、`action manifest failed: <码>` | warn | 身份识别的三个步骤中有一步失败 |
+| `eye image is not available: <码>` | warn | SteamVR 给不出眼睛的图像 |
+| `corner texture failed: <码>` | warn | 角标图像设置失败 |
+| `capture replaced, dropped <n> pending segments` | info | 前一次没做完时又截了一次 |
+| `capture failed (<原因>): <说明>` | `view` 和 `capture failed (image): steamvr disconnected` 是 warn，别的是 error | 这次截图没做成 |
+| `onnxruntime <版本> loaded` | info | 工作线程把运行库加载好了 |
+| `cannot use the graphics card, recognition runs on the processor: <错误>` | warn | 设置里用显卡，但模型在显卡上加载不了，改用处理器(一个工作线程最多一行) |
+| `cannot load onnxruntime: <错误>`、`recognition thread stopped: <原因>` | error | 运行库加载不了；线程出错或退出 |
+| `the recognition thread is replaced: <原因>` | warn | 换工作线程 |
+| `the recognition thread could not release its models: <错误>`、`the recognition thread did not exit in <毫秒> ms, terminating it`、`the recognition thread failed while closing: <错误>` | warn | 停掉线程时：模型或运行库无法释放；等待退出超时，终止它；它在清理时出错 |
+| `cannot stop the recognition thread: <错误>`、`cannot unload the models: <错误>` | error | 被替换的线程无法停止；闲置后无法释放模型 |
+| `read <n> lines: detection <毫秒> ms, recognition <毫秒> ms` | info | 一次识别完成 |
+| `read <n> segments, translating to <目标语言>` | info | 并成段落，开始翻译 |
+| `<n> segments found, only the first 40 are kept` | warn | 段落多过上限 |
+| `cannot translate: <原因>` | warn | 没有能用的翻译服务(一次截图一行) |
+| `translation failed: <错误>` | warn | 一段翻译出错 |
+| `3 segments in a row failed, the other <n> are not sent to the translator` | warn | 连着三段出错 |
+| `capture stopped: <错误>` | error | 截图的流程里未预期的错误 |
+| `the translation page did not draw revision …`、`… but no frame of it arrived …`、`the translation page cannot open: <原因>` | error | 译文页没回执、回执之后没有帧、页面开不了 |
+| `the translation page is gone: <原因>` | warn | 译文页被宿主回收，下一次截图时开新的 |
+| `the translation page got content it cannot read` | error | 译文页收到的内容格式不对，这一版不画 |
+| `cannot copy a frame of the translation page: <错误>`、`SteamVR rejected the translation texture: error <码>` | error | 译文页的一帧复制不了；SteamVR 不收译文的纹理 |
+| `cannot keep onnxruntime loaded: <错误>` | warn | 主进程部分自己加载不了运行库 |
+| `downloaded <文件> from <站点>` | info | 下好一个模型文件 |
+| `cannot clear the download record: <错误>` | warn | 组件数据里「正在下载的模型组」记录无法清除 |
+| `download failed: …`、`download: …`、`cannot delete the models: …`、`cannot read the prompt: …`、`cannot save the prompt: …` | error | 下载、删除模型、读取和保存提示词出错 |
+
+翻译服务自己的日志里另有每次请求的一行。
+
+## 测试
+
+| 测试 | 查什么 |
+|---|---|
+| `test/screen-translate-gesture.test.ts` | 手势状态机 |
+| `test/screen-translate-canvas.test.ts` | 译文页(在假的页面里)：各块的底色、不透明度、对齐，虚线框，放不下时的省略号，回执 |
+| `test/screen-translate-frame.test.ts` | 取景矩形、像素和矩形之间的换算(含上下的约定那一条)、译文平面、角标的姿态、译文页的尺寸 |
+| `test/screen-translate-session.test.ts` | 连接、每帧循环、屏蔽、角标、取图(`Grab`)、动作清单和绑定文件、译文的悬浮窗口(`Layer`)、断开 |
+| `test/screen-translate-shot.test.ts` | 截图流程：各阶段、作废、各种没做成、识别的时限、连着出错、断开 |
+| `test/screen-translate-blocks.test.ts` | 跳过、取色、字号、译文页上的块、设置和提示词的收窄、频道和状态的收窄 |
+| `test/screen-translate-main.test.ts` | 入口的装配和清单：从取景手势走到译文显示出来，扳机切换、跟随视线、显卡加速的接线，SteamVR、显卡、工作线程、翻译服务、译文页都用假的；清单里各设置项的选项、范围、默认值和源码里的一样 |
+| `test/screen-translate-window.test.ts` | 主窗口部分和结果面板 |
+| `test/paragraphs.test.ts` | 行并成段 |
+| `test/ocr-enhance.test.ts`、`test/ocr-image.test.ts`、`test/ocr-db.test.ts`、`test/ocr-ctc.test.ts` | 识别前的三样处理、图像处理、检测的后处理、识别的解码 |
+| `test/ocr-worker.test.ts` | 识别的流程、线程中的消息接收端、模型的持有、调用端(模型、运行库、线程都用假的) |
+| `test/ocr-models.test.ts` | 模型表、下载地址的形式、设置的收窄、清单里 `reader` 的选项 |
+| `test/ort-abi.test.ts`、`test/ort-run.test.ts` | 依据 `vendor/onnxruntime/onnxruntime_c_api.h` 核对 `ort-api.ts` 和 `ort.ts` 的声明；`loadRuntime` 建出来的每个对象成功和出错时均恰好释放一次(假的 koffi) |
+| `test/vendor-ocr.test.ts` | 下载脚本里不联网的部分 |
+| `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` | 共用的 OpenVR 和 D3D 声明(含眼睛的视锥、图像和纹理的读回) |
+
+共用的假对象在 `test/screen-translate-helpers.ts`。译文页真实的排版(字体、换行、量字号)没有单元测试。冒烟检查(`npm run smoke`)里没有这个组件的一轮。
+
+## 还要戴头显确认的
+
+下面这些只有在连着头显的 SteamVR 里才能确认，代码是按推断写的，单元测试用的都是假的 SteamVR 和显卡：
+
+- **图像的上下**：`GetProjectionRaw` 的 `top`、`bottom` 的符号和镜像纹理的行方向。核对办法：打印这四个值；`top ≠ −bottom` 时在图像偏上、偏下各框一处已知的文字。译文整体上下平移了 `(top + bottom) / (bottom − top) × 图像高度`，说明第 0 行在朝上的正切 `bottom` 处；上下颠倒，说明第 0 行在朝上的正切 `top` 处。两种都只改 `frame.ts` 的 `toPixel` 和 `toRect` 那两行(一起改)，并更新 `test/screen-translate-frame.test.ts` 里上下约定的用例。
+- **眼睛的图像**：`GetMirrorTextureD3D11` 的纹理格式、是不是多重采样、无类型的格式复制到 UNORM 的读回用纹理是否可行；像素是 sRGB 还是线性的(现在不做伽马换算)；SteamVR 刚启动时是返回错误码还是给一张黑图(黑图无法通过返回值判断，结果会是「未识别到文字」)。
+- **悬浮窗口进不进图像**：角标、上一次的译文、显示方的面板会不会出现在镜像纹理里，隐藏后等待 3 帧是否足够。前一次截图还在收起或取图时又出了取景框，取景的角标可能被截进图像。
+- **译文显示得出来**：译文页的回执、回执之后重画的那一帧、复制、`SetOverlayTexture` 这条路没有在真实的程序里看过；停画期间页面里的动画帧回调和字体加载是否继续执行尚未验证。
+- **译文的位置**：译文平面推到 1.5 米处时另一只眼看到的视差有多大，译文和原文对得上的程度；跟随视线时译文随头显移动是否稳定、放在视野正中是否遮挡视线；`align` 是 `auto` 时在真实的截图上识别是否准确(相差半个行高的界线是初值)。
+- **译文的底色**：底色半透明时颜色对不对(`VROverlayFlags_IsPremultiplied` 有没有起作用；没起作用时浅色的底色会偏暗)；底色很透明时，截断处的省略号会不会和最后一行的字叠在一起。
+- **角标的颜色和不透明度**：`markOpacity` 小于 1 时角标的颜色对不对(图像不是预乘的，按 SteamVR 当成非预乘的来写)。
+- **扳机切换**：`triggerToggle` 开着时，在游戏里扣扳机、用扳机点面板造成的误切换有多少。
+- **手势**：握把按住 0.25 秒在游戏里的误触发有多少；Index 手柄握把的力度、Touch 手柄握把的行程读不读得到(`Squeeze`)，没绑它的手柄是不是报没有值，默认的 0.5 握起来是否合适，松开的界线 0.1、按住之后的余量 0.1 是否合适(若手放在握把上时的读数超过 0.1，屏蔽不会结束)；`Frame` 和 `Squeeze` 的 `activeOrigin` 在同一个按键上是不是一样、在不同的按键上是不是不同，没握着时 `Squeeze` 的来源能否提供(给不出时力度是 0 也会按 `Frame` 算按住)；Index 手柄握把的力度参数(`force_input`、`touchy_click`)合不合适；屏蔽开着时取景框出现的那一刻游戏里握着的东西松手。
+- **动作集的优先级**：这个组件和显示方都在自己的动作集上以最高优先级屏蔽按键，两个进程同时这样做时 SteamVR 如何排序。
+- **默认绑定**：临时登记的应用清单下，`actions.json` 里的默认绑定 SteamVR 是否采用。不采用时要在 SteamVR 的手柄设置里给「FoxPanel 截图翻译」手动绑握把和扳机。
+- **识别**：降噪、提高对比度、锐化对识别有没有帮助和各自的数值(`ocr-enhance.ts` 顶部)；各组模型在 VR 截图上的效果和耗时(检测输入的上限 1920 像素、置信度下限 0.5、段落各档的数值、`custom` 的四项设成多少合适、线程数默认 4 都是初值)；PP-OCRv5 的各文字识别模型配 PP-OCRv6 small 检测模型的效果；阿拉伯文识别出来的是逻辑顺序还是视觉顺序；工作线程加载着模型时的内存占用。
+- **翻译**：带提示词时 DeepSeek 翻译服务的实际效果；合并出的长段落在本地翻译服务(一次最多 500 字、10 秒)和 DeepSeek 翻译服务(译文最多 1024 Token)上会失败或被截短。
+- **显卡加速**：只在一台机器上用 Node.js 直接运行过。游戏和 SteamVR 占用显卡时的耗时、对游戏帧率的影响、显存占用没有测过；别的厂商的显卡、核显独显都有的笔记本、程序里的组件进程也没有试过。
+- **安装包**：`onnxruntime.dll` 依赖的 Visual C++ 运行库安装包不带，没装运行库的机器上识别引擎加载不了；打包后的程序里工作线程按地址加载 koffi 没有实测。
