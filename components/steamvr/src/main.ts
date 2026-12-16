@@ -1,8 +1,8 @@
 // SteamVR 组件(独立进程)：自动连接 SteamVR，把面板目录里打开着的面板各显示成一块悬浮窗口，处理手柄
 // (扳机点击、握把抓住移动、双手缩放、总开关键、两个快捷位键)；提供远程服务 panels。状态栏上报「STEAMVR」和显示着的面板数。
-// 远程服务 panels 的登记生效着才连 SteamVR；等着时(别的显示方排在前面)不连、不开面板页面，状态栏上是没连上。
+// 远程服务 panels 的登记生效时才连接 SteamVR；待命时(其他显示方优先)不连接、不打开面板页面，状态栏显示为未连接。
 // 布局(每块面板打开没有、常显、锁定、宽度、附着在哪、抬手才显示、位置，加全局锁)存在组件数据的 layout 键里；显示方的选项、
-// 同时显示的上限、两个快捷位指向哪块面板、面板跟不跟着游玩空间、求交的两条退路、纹理怎么交、附着的面板怎么跟着设备是组件的设置。
+// 同时显示的上限、两个快捷位对应的面板、面板是否随游玩空间移动、求交的两种备选方式、纹理提交方式、附着面板随设备移动的方式均为组件设置。
 // openvr_api.dll 在程序目录的 vendor/openvr；SteamVR 应用清单(按源码目录写的和按安装目录写的各一份)、按键绑定、指针贴图在程序目录的 resources/vr。
 // 带环境变量 FOXPANEL_VR_SIM 启动时不连 SteamVR，跑模拟脚本(见 sim.ts)。
 
@@ -25,7 +25,7 @@ const NAME: Text = 'SteamVR';
 const STATUS_LABEL = 'STEAMVR';                   // 状态栏上的名字
 const REMOVED = 'core/component-removed';         // 核心 → 各组件：一个组件卸载完了，数据是它的 id
 
-// 同一个进程里组件停用时留下的布局(含总开关收起着的那一组)：设置改了组件重新加载时接着用，面板不用再按一次总开关键
+// 同一进程中组件停用时保留的布局(含被总开关收起的一组)：设置变更导致组件重新加载时沿用，无需再次按总开关键
 export interface Carry {
   layout: Layout | null;
 }
@@ -37,13 +37,13 @@ export function readHit(raw: unknown): HitSettings {
   return { check: config['hitCheck'] === true, native: config['hitTest'] === 'native' };
 }
 
-// 组件的设置里纹理怎么交给 SteamVR：textureSubmit 是 always(每个显示帧都交，默认)或 changed(画面变了才交)；返回是不是每帧都交
+// 组件设置中纹理提交给 SteamVR 的方式：textureSubmit 为 always(每个显示帧提交，默认)或 changed(画面变化时提交)；返回是否每帧提交
 export const readEveryFrame = (raw: unknown): boolean => !(isObject(raw) && raw['textureSubmit'] === 'changed');
 
-// 组件的设置里附着的面板怎么跟着设备：attach 是 native(交给 SteamVR 带着走，默认)或 js(每帧自己算位置)；返回是不是交给 SteamVR
+// 组件设置中附着面板随设备移动的方式：attach 为 native(由 SteamVR 驱动，默认)或 js(每帧自行计算位置)；返回是否由 SteamVR 驱动
 export const readAttach = (raw: unknown): boolean => !(isObject(raw) && raw['attach'] === 'js');
 
-// 组件的设置里留在空间里的面板跟不跟着游玩空间：followSpace 是布尔，默认跟着，只有写了 false 才不跟
+// 组件设置中固定于空间的面板是否随游玩空间移动：followSpace 为布尔值，默认跟随，仅显式设为 false 时不跟随
 export const readFollow = (raw: unknown): boolean => !(isObject(raw) && raw['followSpace'] === false);
 
 // SteamVR 应用清单的文件名(在程序目录的 resources/vr 里)。清单里的启动命令是相对清单文件写的：
@@ -55,7 +55,7 @@ export function appManifestName(appDir: string, exe: string): string {
   return inside ? 'manifest.vrmanifest' : 'manifest.packed.vrmanifest';
 }
 
-// 指针圆点的图像：读 PNG 文件 file 并解码。读不了、解不出时记一行错误，返回 null
+// 指针圆点的图像：读 PNG 文件 file 并解码。读取或解码失败时记录一条错误日志并返回 null
 export function readPointer(file: string, read: (file: string) => Uint8Array, log: MainContext['log']): Bitmap | null {
   try {
     return decodePng(read(file));
@@ -69,11 +69,11 @@ export interface MountOptions {
   exe?: string;                             // 程序的可执行文件，不给时是这个进程的
   read?: (file: string) => Uint8Array;      // 读一个文件的全部字节，不给时用 fs.readFileSync
   backend?: VrBackend;                      // 探测和建连接的方式，不给时用原生的
-  tap?: (feed: PanelFeed) => PanelFeed;     // 面板的页面过它一遍再用(模拟模式记指点事件)
+  tap?: (feed: PanelFeed) => PanelFeed;     // 面板页面经其包装后使用(模拟模式用于记录指点事件)
   carry?: Carry;                            // 组件停用时布局留在哪，不给时留在这个模块里
 }
 
-// 装配：布局读回来(或接着用留下的)之后登记远程服务 panels；登记生效着就开始连 SteamVR
+// 装配：读取布局(或沿用保留的布局)后登记远程服务 panels；登记生效时开始连接 SteamVR
 export function mount(ctx: MainContext, options: MountOptions = {}): void {
   useOpenVrDll(path.join(ctx.appDir, 'vendor', 'openvr', 'openvr_api.dll'));
   const res = path.join(ctx.appDir, 'resources', 'vr');
@@ -81,8 +81,8 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   const tap = options.tap ?? (feed => feed);
   const log: MainContext['log'] = (text, level) => ctx.log(text, level);
   const pointer = readPointer(path.join(res, 'pointer.png'), options.read ?? (file => fs.readFileSync(file)), log);
-  // 状态栏：连上绿、没连灰；连着时名字后面是显示着的面板数。和上一次报的一样时不报
-  let reported: number | null = null;   // 上一次报的面板数；没连着是 -1，还没报过是 null
+  // 状态栏：已连接为绿色、未连接为灰色；已连接时名称后显示正在显示的面板数。与上次上报相同时不再上报
+  let reported: number | null = null;   // 上次上报的面板数；未连接为 -1，尚未上报为 null
   const report = (connected: boolean, shown: number): void => {
     const count = connected ? shown : -1;
     if (count === reported) return;
@@ -121,7 +121,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     session = live;
     ctx.panels.watch(list => board.catalog(list));
     ctx.bus.on(REMOVED, id => { if (typeof id === 'string') board.removed(id); });
-    // 登记生效了：开始连 SteamVR，连上后照布局显示；变回等着：断开，悬浮窗口放掉，面板页面都关掉
+    // 登记生效：开始连接 SteamVR，连接后按布局显示；转为待命：断开连接，释放悬浮窗口并关闭全部面板页面
     board.watch(active => {
       if (active) return live.start();
       live.stop();

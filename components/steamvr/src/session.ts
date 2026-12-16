@@ -1,6 +1,6 @@
 // 和 SteamVR 的一次连接：探测、连接、释放，动作句柄，两只手(指尖和指针圆点)，每帧循环。
-// 每帧：取事件和姿态 → 面板表照布局对一遍 → 两只手对每块显示着的面板求交 → 更新动作集(要挡游戏按键时用最高优先级) →
-// 读按键 → 交互算出指令 → 执行指令 → 逐块交纹理 → 发布状态。取事件、取姿态、更新动作集、读按键出错、显卡设备丢了或 SteamVR 退出才断开。
+// 每帧：取事件和姿态 → 面板表按布局核对 → 双手对每块显示中的面板求交 → 更新动作集(需屏蔽游戏按键时使用最高优先级) →
+// 读按键 → 交互算出指令 → 执行指令 → 逐块提交纹理 → 发布状态。取事件、取姿态、更新动作集、读按键出错，以及显卡设备丢失或 SteamVR 退出时才断开。
 // 头显和两只手柄这一帧的姿态也交给面板表：附着在它们上面的面板按这个算位置。附着在一只手上的面板不和这只手的射线求交。
 
 import type { DisplayOptions, LogLevel } from '@konkon-lab/foxpanel-sdk';
@@ -19,7 +19,7 @@ import { needTip, nextDotShown, tipNote } from './pointer.ts';
 import type { Mounts, Stage, StageShape } from './stage.ts';
 import { APP_KEY } from './surface.ts';
 
-const PROBE_MS = 5000;               // 没连上时多久查一次 SteamVR；断开后也隔这么久重连
+const PROBE_MS = 5000;               // 未连接时检测 SteamVR 的间隔；断开后以相同间隔重连
 const TICK_HZ_MIN = 30;              // 每帧循环的频率范围(Hz)，头显刷新率夹在这个范围里
 const TICK_HZ_MAX = 144;
 const DOT_METERS = 0.006;            // 指针圆点的直径(米)
@@ -29,7 +29,7 @@ const HIT_CHECK_LOG_MS = 1000;       // 核对求交的日志最多隔这么久(
 
 // 求交的两条退路(显示方的设置)
 export interface HitSettings {
-  check: boolean;    // 每帧另外调一次 SteamVR 的求交，和这里算的差得多时记日志
+  check: boolean;    // 每帧额外调用一次 SteamVR 的求交，与此处计算结果偏差较大时记录日志
   native: boolean;   // 整体改用 SteamVR 的求交
 }
 
@@ -52,7 +52,7 @@ interface Hand {
   device: number;
   tip: Mat34 | null;                 // 手柄坐标系里的指尖
   tipAt: number;                     // 最近一次取指尖的时间(ms)
-  tipNoted: string;                  // 最近一次为取指尖的结果记的那行日志；同一行不重复记
+  tipNoted: string;                  // 最近一次记录的指尖获取结果日志；内容相同时不重复记录
   dot: Handle;
   dotShown: boolean;                 // 圆点正显示着
 }
@@ -93,7 +93,7 @@ export class Session {
   private failure = '';              // 最近一次连接失败的错误文字，同一个错误只记一次日志
   private checkedAt = -Infinity;     // 最近一次记核对求交的日志的时间(ms)
 
-  // backend：探测和建连接的方式，不给时用原生的
+  // backend：探测和建立连接的方式，未指定时使用原生实现
   constructor(deps: SessionDeps, backend: VrBackend = NATIVE) {
     this.deps = deps;
     this.backend = backend;
@@ -103,7 +103,7 @@ export class Session {
     return this.vr !== null;
   }
 
-  // 开始探测和连接；已经开始了时不做
+  // 开始探测和连接；已开始时忽略
   start(): void {
     if (this.probeTimer) return;
     this.probe();
@@ -116,7 +116,7 @@ export class Session {
     this.disconnect();
   }
 
-  // 没连着时查 SteamVR 在不在运行，在就连接；连接失败时放掉连到一半的资源
+  // 未连接时检测 SteamVR 是否运行，运行中则连接；连接失败时释放已分配的资源
   private probe(): void {
     if (this.vr) return;
     this.deps.stage.expire();
@@ -172,7 +172,7 @@ export class Session {
     return { name, role, source, device: -1, tip: null, tipAt: 0, tipNoted: '', dot, dotShown: false };
   }
 
-  // 放掉这次连接的全部资源(面板的页面留着停画：按着的扳机替它补抬起，指着的发移出)；本来就没连着时返回 false
+  // 释放本次连接的全部资源(面板页面保留并停止绘制：为按下的扳机补发抬起，为指向的面板发送移出)；未连接时返回 false
   private release(): boolean {
     clearInterval(this.loop);
     const vr = this.vr;
@@ -229,7 +229,7 @@ export class Session {
     }
   }
 
-  // 一只手这一帧在面板空间里的姿态：手柄的和指尖的；没有设备、姿态无效时都为 null，取不到指尖时指尖为 null
+  // 一只手这一帧在面板空间里的姿态：手柄的和指尖的；无设备或姿态无效时均为 null，无法获取指尖时指尖为 null
   private locate(vr: Vr, h: Hand, pose: (i: number) => Pose, now: number): Located {
     const device = vr.roleIndex(h.role);
     const valid = device >= 1 && device < MAX_DEVICES;
@@ -243,7 +243,7 @@ export class Session {
     return { tip: mount && h.tip ? mul(mount.pose, h.tip) : null, mount };
   }
 
-  // 取一只手的指尖，结果记一行日志(模型名；取不到时是错误)，和这只手上一次记的那行一样时不记
+  // 获取一只手的指尖，并将结果记录为一行日志(模型名；获取失败时为错误)，与该手上次记录相同时不再记录
   private findTip(vr: Vr, h: Hand, device: number): Mat34 | null {
     const tip = vr.tip(device, h.source);
     const { text, level } = tipNote(h.name, tip);
@@ -253,7 +253,7 @@ export class Session {
   }
 
   // 一只手的指尖的射线对每块显示着的面板求交；附着在这只手上的面板不算。
-  // 附着在头显或手上的面板一律用这里算出的姿态求交，不问 SteamVR
+  // 附着在头显或手上的面板一律以此处计算的姿态求交，不调用 SteamVR 的求交
   private aim(vr: Vr, hand: HandIndex, tip: Mat34 | null, shapes: readonly StageShape[], now: number): HandAim {
     if (!tip) return { tip, hits: shapes.map(() => null) };
     const { source, dir } = ray(tip);
@@ -267,7 +267,7 @@ export class Session {
     return aim;
   }
 
-  // 核对求交：这只手指着的那块面板(留在空间里的)另外调一次 SteamVR 的求交，落点差 HIT_CHECK_PIXELS 以上记一行日志
+  // 核对求交：对该手所指向的面板(固定于空间的)额外调用一次 SteamVR 的求交，落点偏差达到 HIT_CHECK_PIXELS 时记录日志
   private check(vr: Vr, shapes: readonly StageShape[], aim: HandAim, source: Vec3, dir: Vec3, now: number): void {
     const index = pickHit(aim);
     const shape = shapes[index];
@@ -279,7 +279,7 @@ export class Session {
     this.deps.log(`hit check ${shape.id}: js ${mine.x},${mine.y} native ${theirs ? `${theirs.x},${theirs.y}` : 'none'}`, 'warn');
   }
 
-  // 读两只手的按键，拼成这一帧的输入
+  // 读取双手按键，组合为本帧的输入
   private read(vr: Vr, a: Actions, shapes: readonly StageShape[], hands: readonly [Hand, Hand], aims: readonly [HandAim, HandAim], options: DisplayOptions): Frame {
     let toggle = false;
     let quick1 = false;
@@ -301,7 +301,7 @@ export class Session {
     return { panels: shapes, hands: both, options, toggle, quick1, quick2 };
   }
 
-  // 执行一条指令：圆点自己放，开关面板交给布局，其余的交给面板表
+  // 执行一条指令：圆点由本类放置，开关面板由布局处理，其余由面板表处理
   private run(vr: Vr, command: Command): void {
     switch (command.kind) {
       case 'dot': {

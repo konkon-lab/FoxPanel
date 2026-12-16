@@ -13,7 +13,7 @@ import {
 } from './vr-helpers.ts';
 
 const WHO: Caller = { component: 'a.other', where: 'process' };
-// 抓取延迟选「无」、松手不吸正：握把一按就抓起来，松手的位置原样留着
+// 抓取延迟选「无」、松手不吸正：按下握把即抓取，松手位置保持不变
 const DIRECT = settingsWith({ grabDelay: 0, snap: false });
 
 // 连上并显示出键盘一块面板
@@ -47,7 +47,7 @@ test('连接：建设备、登记应用、取句柄、两个圆点的次序和�
   rig.session.stop();
 });
 
-test('连接：登记应用、动作清单、圆点贴图出错只记日志，照样连上', t => {
+test('连接：登记应用、动作清单、圆点贴图出错时仅记录日志，连接照常完成', t => {
   const rig = new Rig(t);
   rig.prepare = vr => {
     vr.fail('register', '登记不了');
@@ -63,7 +63,7 @@ test('连接：登记应用、动作清单、圆点贴图出错只记日志，�
   rig.session.stop();
 });
 
-test('连接：没有圆点的图像时两个圆点照样建，不交像素，照样连上', t => {
+test('连接：无圆点图像时仍创建两个圆点，不提交像素，连接照常完成', t => {
   const rig = new Rig(t, { pointer: null });
   rig.session.start();
   assert.deepEqual(rig.args('overlay'), [[DOT.left, 'FoxPanel pointer left'], [DOT.right, 'FoxPanel pointer right']]);
@@ -107,7 +107,7 @@ test('探测：SteamVR 没在运行时不连，每 5 秒查一次；连着时不
   rig.session.stop();
 });
 
-test('连接出错：同一个错误只记一次日志，换了错误或中间 SteamVR 关过再记', t => {
+test('连接出错：同一错误仅记录一次日志，错误内容变化或期间 SteamVR 曾关闭时重新记录', t => {
   const rig = new Rig(t);
   rig.connectError = 'SteamVR 初始化失败 108';
   rig.session.start();
@@ -136,7 +136,7 @@ test('连接出错：同一个错误只记一次日志，换了错误或中间 S
   rig.session.stop();
 });
 
-test('连接出错：连到一半的资源全部放掉', t => {
+test('连接出错：连接中途已创建的资源全部释放', t => {
   const rig = new Rig(t);
   rig.prepare = vr => { vr.fail('refreshRate', '读不到刷新率'); };   // 圆点都建好以后出错
   rig.session.start();
@@ -178,7 +178,7 @@ test('总开关键：收起着就恢复，有面板显示着就整组收起；�
   rig.press('toggle', 'left', false);
   rig.press('toggle', 'right', false);
   rig.frame();
-  rig.tap('toggle', 'left');                       // 左手的总开关键也管用
+  rig.tap('toggle', 'left');                       // 左手的总开关键同样有效
   assert.deepEqual([rig.panel('a.kb').visible, rig.panel('a.clock').visible], [false, false]);
   assert.deepEqual([rig.panels.stowed, rig.views()], [true, ['a.kb true false', 'a.clock true false']]);
   rig.tap('toggle', 'right');
@@ -186,7 +186,7 @@ test('总开关键：收起着就恢复，有面板显示着就整组收起；�
   rig.session.stop();
 });
 
-test('总开关键：面板用自己的收起按钮收起后，按一下它回来、别的面板不动，再按整组收起', t => {
+test('总开关键：面板以自身收起按钮收起后，按一次恢复该面板、其他面板不变，再按则整组收起', t => {
   const rig = shown(t);
   const clock = { component: 'a.clock', where: 'panel' } as const;
   void rig.remote.open(clock, 'a.clock', false);   // 时钟页面的 ctx.panel.hide()
@@ -201,7 +201,7 @@ test('总开关键：面板用自己的收起按钮收起后，按一下它回�
   rig.tap('toggle', 'left');
   assert.deepEqual([rig.panel('a.kb').visible, rig.panel('a.clock').visible], [false, false]);
   assert.deepEqual([rig.panels.stowed, rig.views()], [true, ['a.kb true false', 'a.clock true false']]);
-  // 收起着时时钟又请显示方收起自己：按总开关键两块一起回来
+  // 收起状态下时钟再次请求显示方收起自身：按总开关键两块面板一同恢复
   void rig.remote.open(clock, 'a.clock', false);
   rig.frame();
   assert.deepEqual([rig.panels.stowed, rig.views()], [true, ['a.kb true false', 'a.clock false false']]);
@@ -225,7 +225,7 @@ test('总开关键：只有键盘一块、1 号快捷位指向它，它被自己
   rig.session.stop();
 });
 
-test('快捷位键：开关那一个快捷位的面板，不动别的；空位什么都不做', t => {
+test('快捷位键：切换该快捷位对应面板的开关，不影响其他面板；空位不产生作用', t => {
   const rig = connected(t);
   rig.tap('quick1', 'left');                       // 总开关收起着：键盘单独显示
   assert.equal(rig.panel('a.kb').visible, true);
@@ -234,7 +234,7 @@ test('快捷位键：开关那一个快捷位的面板，不动别的；空位�
   assert.deepEqual(rig.panels.panels.map(p => p.quick), [1, 0]);
   rig.tap('quick1', 'right');
   assert.deepEqual([rig.panel('a.kb').visible, rig.views()], [false, ['a.kb false false', 'a.clock true false']]);
-  rig.tap('toggle');                               // 收起的时钟恢复，用快捷位键关掉的键盘一起回来
+  rig.tap('toggle');                               // 收起的时钟恢复，以快捷位键关闭的键盘一同恢复
   rig.frame();
   assert.deepEqual([rig.panel('a.kb').visible, rig.panel('a.clock').visible], [true, true]);
   assert.deepEqual([rig.panels.stowed, rig.views()], [false, ['a.kb true true', 'a.clock true true']]);
@@ -261,7 +261,7 @@ test('快捷位键：2 号指向一块面板时开关它', t => {
 
 // ---------- 指 ----------
 
-test('指：指尖的射线打在面板的正面上，圆点贴在落点上、页面收到移动；两只手指着同一块时两个圆点都显示，只发先指上来那只手的移动', t => {
+test('指：指尖的射线打在面板的正面上，圆点贴在落点上、页面收到移动；两只手指向同一块面板时两个圆点均显示，仅发送最先指向的手的移动事件', t => {
   const rig = keyboard(t);
   const page = rig.page();
   const hand = rig.aim('left', 'a.kb', 350, 210);
@@ -271,14 +271,14 @@ test('指：指尖的射线打在面板的正面上，圆点贴在落点上、�
   // 圆点在落点上：手正前方 0.3 米处(手的朝向和面板相同)
   const [x, y, z] = [hand[3] - 0.3 * hand[2], hand[7] - 0.3 * hand[6], hand[11] - 0.3 * hand[10]];
   near(rig.dot('left').pose, dotPose(rig.panel().pose, [x, y, z]), 1e-9);
-  assert.equal(rig.args('intersect').length, 0);   // 求交是自己算的，不问 SteamVR
+  assert.equal(rig.args('intersect').length, 0);   // 求交由组件自行计算，不调用 SteamVR
 
   rig.aim('right', 'a.kb', 700, 350);
   rig.frame();
   assert.deepEqual(page.events.slice(1), ['move 350,210']);    // 没动的手每帧也发；右手不发
   assert.deepEqual([rig.dot('left').visible, rig.dot('right').visible], [true, true]);
   rig.away('left');
-  rig.frame();                                     // 左手移开，同一帧里轮到右手
+  rig.frame();                                     // 左手移开，同一帧内由右手接替
   assert.deepEqual(page.events.slice(2), ['leave', 'move 700,350']);
   rig.session.stop();
 });
@@ -328,7 +328,7 @@ test('指：面板收起着、手柄姿态无效、没有设备、指在面板�
   rig.session.stop();
 });
 
-test('指：一块面板只听先指上来的那只手——另一只手指上来、移开都不发事件，不发移出', t => {
+test('指：一块面板仅响应最先指向的手，另一只手指向或移开均不发送事件，也不发送移出', t => {
   const rig = keyboard(t);
   const page = rig.page();
   rig.aim('left', 'a.kb', 350, 210);
@@ -367,7 +367,7 @@ test('指：取不到指尖时不算指着，满 1 秒重取；模型里没有�
   assert.deepEqual(rig.logs.slice(3), [TIPS[0]]);
   rig.frame(200);
   assert.equal(tips(), 3);
-  // 这只手柄没了又回来：重新取指尖，日志和上一次的一样，不再记
+  // 该手柄断开后重新出现：重新获取指尖，日志与上次相同，不再记录
   rig.vr.setRole(ROLE_LEFT, null);
   rig.frame();
   rig.vr.setRole(ROLE_LEFT, DEVICE.left);
@@ -484,7 +484,7 @@ test('点：按着扳机时面板被收起，补抬起和移出', t => {
   rig.session.stop();
 });
 
-test('点：按着扳机时 SteamVR 退出、组件停用，替页面补抬起和移出(按住连发的键靠它停下)', t => {
+test('点：按住扳机时 SteamVR 退出、组件停用，为页面补发抬起和移出(长按连发的按键依此停止)', t => {
   const rig = keyboard(t);
   const page = rig.page();
   rig.aim('right', 'a.kb', 700, 350);
@@ -507,7 +507,7 @@ test('点：按着扳机时 SteamVR 退出、组件停用，替页面补抬起�
 
 // ---------- 抓和缩放 ----------
 
-test('抓：握把按下时指着面板才抓得起来，面板平滑地跟着这只手走；松开后留在原地，位置过 500 毫秒存进组件数据', t => {
+test('抓：按下握把时须指向面板才能抓取，面板平滑地随该手移动；松开后停留原位，位置在 500 毫秒后存入组件数据', t => {
   const rig = keyboard(t);
   const overlay = rig.panel();
   const start = overlay.pose;
@@ -520,7 +520,7 @@ test('抓：握把按下时指着面板才抓得起来，面板平滑地跟着�
   rig.press('grab', 'right', true);
   rig.frame();
   near(overlay.pose, start);                       // 手没动，面板不动
-  rig.hand('right', shifted(hand, 0.1, 0.05, 0));  // 抓起来以后不用一直指着
+  rig.hand('right', shifted(hand, 0.1, 0.05, 0));  // 抓取后无需持续指向面板
   rig.frame();
   near(overlay.pose, shifted(start, 0.1 * K, 0.05 * K, 0));   // 一帧走时间常数 0.04 秒的指数平滑的一步
   rig.frame(200);
@@ -541,7 +541,7 @@ test('抓：握把按下时指着面板才抓得起来，面板平滑地跟着�
   rig.session.stop();
 });
 
-test('抓取延迟：默认要按住 0.15 秒面板才跟手', t => {
+test('抓取延迟：默认须按住 0.15 秒面板才随手移动', t => {
   const rig = keyboard(t, settingsWith({ snap: false }));
   const overlay = rig.panel();
   const start = overlay.pose;
@@ -552,14 +552,14 @@ test('抓取延迟：默认要按住 0.15 秒面板才跟手', t => {
   rig.hand('right', shifted(hand, 0.02, 0, 0));
   rig.frame(5);
   assert.equal(overlay.pose, start);
-  rig.frame(10);                                   // 满 0.15 秒：从这一刻的相对位置起跟手
+  rig.frame(10);                                   // 满 0.15 秒：自当前相对位置起随手移动
   rig.hand('right', shifted(hand, 0.12, 0, 0));
   rig.frame(200);
   near(overlay.pose, shifted(start, 0.1, 0, 0), 1e-6);
   rig.session.stop();
 });
 
-test('锁：全局锁或这块面板自己锁着时抓不动，点击照常', t => {
+test('锁：全局锁定或该面板自身锁定时无法抓取，点击不受影响', t => {
   const rig = keyboard(t);
   const overlay = rig.panel();
   const start = overlay.pose;
@@ -623,7 +623,7 @@ test('缩放：宽度按两手距离的比例变，夹在清单的 0.4–1.6 米
   rig.session.stop();
 });
 
-test('缩放：松开一只手时宽度取整到厘米记进布局并存盘，剩下的那只手不让面板跳，接着能拖', t => {
+test('缩放：松开一只手时宽度取整到厘米记入布局并存盘，仍在抓取的手不使面板跳变，可继续拖动', t => {
   const { rig, right } = stretching(t);
   const overlay = rig.panel();
   const start = overlay.pose;
@@ -699,7 +699,7 @@ test('缩放到一半面板被收起：不记宽度；再显示时悬浮窗口�
   rig.session.stop();
 });
 
-test('两只手各抓一块：各移各的', t => {
+test('双手各抓取一块面板：各自独立移动', t => {
   const rig = shown(t, { settings: DIRECT });
   const starts = [rig.panel('a.kb').pose, rig.panel('a.clock').pose];
   const left = rig.aim('left', 'a.kb', 700, 350);
@@ -719,7 +719,7 @@ test('两只手各抓一块：各移各的', t => {
 
 // ---------- 挡游戏按键 ----------
 
-test('挡游戏按键：设置开着时，有手指着面板、扳机按住滑出去、抓着面板时用最高优先级，其余时候是 0；设置关着时一直是 0', t => {
+test('屏蔽游戏按键：该设置开启时，手指向面板、按住扳机滑出面板或抓取面板期间使用最高优先级，其余时候为 0；设置关闭时始终为 0', t => {
   const rig = connected(t, { list: [KB], settings: settingsWith({ grabDelay: 0, snap: false }) });
   const side: Side = 'left';
   rig.frame();                                     // 面板收起着
@@ -740,7 +740,7 @@ test('挡游戏按键：设置开着时，有手指着面板、扳机按住滑�
   rig.press('grab', side, true);
   rig.frame(2);
   rig.hand(side, shifted(hand, 0, 1, 0));
-  rig.frame(3);                                    // 抓着，射线早就不在面板上了
+  rig.frame(3);                                    // 抓取中，射线已离开面板
   rig.press('grab', side, false);
   rig.frame(2);
   assert.deepEqual(rig.priorities().slice(10), [BLOCK, BLOCK, BLOCK, BLOCK, BLOCK, BLOCK, 0]);
@@ -807,7 +807,7 @@ test('画面：页面交来的帧贴到这块面板的悬浮窗口上', t => {
 
 // ---------- 求交的两条退路 ----------
 
-test('求交改用 SteamVR 的：每只手对每块显示着的面板各问一次，落点照它给的算', t => {
+test('使用 SteamVR 求交：每只手对每块显示中的面板各查询一次，落点按其返回结果计算', t => {
   const rig = new Rig(t, { list: [KB], hit: { check: false, native: true } });
   rig.prepare = vr => { vr.hit = (overlay, source, dir) => squareHit(source, dir, overlay.pose, overlay.meters); };
   rig.session.start();
@@ -815,10 +815,10 @@ test('求交改用 SteamVR 的：每只手对每块显示着的面板各问一�
   rig.aim('left', 'a.kb', 350, 210);
   const before = rig.args('intersect').length;
   rig.frame();
-  assert.equal(rig.args('intersect').length - before, 2);        // 两只手各问一次；右手朝身后指，问了没中
+  assert.equal(rig.args('intersect').length - before, 2);        // 双手各查询一次；右手指向身后，查询结果为未命中
   assert.deepEqual(rig.page().events, ['move 350,210']);
   assert.equal(rig.dot('left').visible, true);
-  // 正方形里、面板的矩形外：SteamVR 说打中了，换成像素时落在面板外，不算
+  // 正方形内、面板矩形外：SteamVR 返回命中，但换算为像素后落在面板外，不计
   rig.hand('left', shifted(rig.aim('left', 'a.kb', 350, 0), 0, 0.1, 0));
   rig.frame();
   assert.equal(rig.dot('left').visible, false);
@@ -846,7 +846,7 @@ test('求交改用 SteamVR 的：落点正好在右边、下边那条线上时�
   rig.session.stop();
 });
 
-test('核对求交：打开时指着的那块面板另外问一次 SteamVR，落点差 2 像素以上记一行日志，一秒最多一行', t => {
+test('核对求交：开启时对所指向的面板另行向 SteamVR 查询一次，落点相差 2 像素以上记录一条日志，每秒最多一条', t => {
   const rig = new Rig(t, { list: [KB], hit: { check: true, native: false } });
   let skew = 0;                                    // SteamVR 给的 u、v 比真的偏多少
   let lift = 0;
@@ -878,22 +878,22 @@ test('核对求交：打开时指着的那块面板另外问一次 SteamVR，落
   rig.wait(1000);
   assert.equal(rig.logs.at(-1), 'warn: hit check a.kb: js 350,210 native 350,205');
   lift = 0;
-  skew = 2;                                        // SteamVR 说没打中
+  skew = 2;                                        // SteamVR 返回未命中
   rig.wait(1000);
   assert.equal(rig.logs.at(-1), 'warn: hit check a.kb: js 350,210 native none');
-  assert.deepEqual(rig.page().events.at(-1), 'move 350,210');    // 用的还是自己算的
+  assert.deepEqual(rig.page().events.at(-1), 'move 350,210');    // 仍采用组件自行计算的结果
   rig.session.stop();
 });
 
 // ---------- 断开 ----------
 
-test('断开：SteamVR 退出时放掉全部资源，不记错误；面板的页面停画不关；之后的探测重新连上', t => {
+test('断开：SteamVR 退出时释放全部资源，不记录错误；面板页面停止绘制但不关闭；此后的探测重新连接', t => {
   const rig = keyboard(t);
   const { vr, gpu } = rig;
   const page = rig.page();
   page.send(1);
   rig.frame();         // 1 复制中
-  page.send(2);        // 2 等着
+  page.send(2);        // 2 排队中
   vr.emit(EVENT_QUIT);
   const from = rig.calls.length;
   rig.frame();
@@ -910,7 +910,7 @@ test('断开：SteamVR 退出时放掉全部资源，不记错误；面板的页
   assert.deepEqual(page.released, [1, 2]);
   assert.deepEqual(page.early, []);
   assert.deepEqual([page.painting, page.closed], [false, false]);
-  // 停画的要求到宿主之前已经在路上的帧：断开之后才到，关掉句柄并还回去
+  // 停止绘制请求送达宿主前已发出的帧：断开后才到达，关闭句柄并归还
   page.send(3);
   assert.deepEqual([page.released, page.early, gpu.closed], [[1, 2, 3], [], [1001n, 1002n, 1003n]]);
   assert.deepEqual(rig.logs.filter(l => !l.startsWith('vr: ')), ['steamvr connected', 'steamvr disconnected']);
@@ -922,7 +922,7 @@ test('断开：SteamVR 退出时放掉全部资源，不记错误；面板的页
 
   rig.wait(PROBE);
   assert.deepEqual([rig.connects, rig.session.connected, rig.changed], [2, true, 3]);
-  assert.equal(rig.overlay('a.kb'), undefined);    // 收起着：悬浮窗口等按了总开关键才建
+  assert.equal(rig.overlay('a.kb'), undefined);    // 处于收起状态：按下总开关键后才创建悬浮窗口
   rig.tap('toggle');
   assert.deepEqual([rig.panel().visible, rig.pages.length, page.painting], [true, 1, true]);
   rig.session.stop();
@@ -956,7 +956,7 @@ test('停止：断开并停掉探测', t => {
   assert.equal(rig.changed, 2);
 });
 
-test('开始两次只探测一份：停止之后不留着探测，SteamVR 起来了也不连', t => {
+test('开始两次仅探测一份：停止后不保留探测，SteamVR 启动后也不连接', t => {
   const rig = new Rig(t, { list: [KB] });
   rig.running = false;
   rig.session.start();
@@ -1007,7 +1007,7 @@ function worn(t: TestContext, patch: Partial<PanelRecord> = {}, options: RigOpti
   return rig;
 }
 
-test('附着在左手上的面板不吃左手的射线：射线正打在它上面也没有事件、没有圆点、不挡游戏按键，扳机点不到；右手照常指和点；面板的位置照手柄的姿态算，不照指尖', t => {
+test('附着于左手的面板不响应左手的射线：射线正打在它上面也没有事件、没有圆点、不挡游戏按键，扳机点不到；右手照常指和点；面板位置按手柄姿态计算，而非指尖', t => {
   const rig = new Rig(t, { list: [WRIST], settings: DIRECT, layout: pinned('a.wrist', { anchor: 'left', locked: true, pose: WORN }) });
   rig.prepare = vr => vr.setTip(DEVICE.left, TIP_AT_OWN);
   rig.hand('left', LEFT_UP);
@@ -1030,7 +1030,7 @@ test('附着在左手上的面板不吃左手的射线：射线正打在它上�
   rig.frame();
   assert.equal(page.events.at(-1), 'leave');
 
-  // 同一个位置上的面板附着到头显上(相对头显的变换算成同一个面板空间里的位置)：左手的射线算数
+  // 同一位置的面板改为附着于头显(相对头显的变换换算为面板空间中的同一位置)：左手的射线有效
   page.events.length = 0;
   rig.control.change(layout => ({ ...layout, panels: { ...layout.panels, 'a.wrist': { open: true, pinned: true, locked: true, meters: null, anchor: 'head', glance: false, pose: at(-0.2, -0.3, -0.4) } } }));
   rig.frame();
@@ -1067,11 +1067,11 @@ test('附着在手上的面板抓取延迟固定 0.4 秒(设置选了「无」�
   head.frame();
   head.hand('right', shifted(grip, 0.1, 0, 0));
   head.frame();
-  near(head.where('a.hud'), at(0.1 * K, 1.4, -0.6));   // 握把一按就抓起来，下一帧就跟手
+  near(head.where('a.hud'), at(0.1 * K, 1.4, -0.6));   // 按下握把即抓取，下一帧开始随手移动
   head.session.stop();
 });
 
-test('抓着附着在头显上的面板挪：面板跟手，相对头显的变换跟着变；松手后还附着在头显上，记下新的相对变换，不吸正；头动了面板跟着走', t => {
+test('抓取并移动附着于头显的面板：面板随手移动，相对头显的变换随之更新；松手后仍附着于头显，记录新的相对变换，不吸正；头部移动时面板随之移动', t => {
   const rig = connected(t, { list: [HUD], settings: settingsWith({ grabDelay: 0 }), layout: pinned('a.hud', { anchor: 'head', pose: at(0, -0.2, -0.6) }) });
   rig.frame(2);
   const o = rig.panel('a.hud');
@@ -1100,14 +1100,14 @@ test('抓着附着在头显上的面板挪：面板跟手，相对头显的变�
   const told = rig.count('placeOn', o);
   rig.setHead(turned(1, 1.6, 0));
   rig.frame(5);
-  assert.equal(rig.count('placeOn', o), told);     // 松手以后不用说
+  assert.equal(rig.count('placeOn', o), told);     // 松手后无需再通知 SteamVR
   near(rig.where('a.hud'), [-c, s, 0, 0.9, s, c, 0, 1.45, 0, 0, -1, 0.6], 1e-3);   // 头转了 180°：面板到了另一侧
   rig.wait(500);
   near((rig.stored.at(-1) as { panels: Record<string, { pose: number[] }> }).panels['a.hud']?.pose ?? [], kept?.pose ?? []);
   rig.session.stop();
 });
 
-test('右手抓着左手上的面板挪：左手这期间动了面板也跟着右手；松手后记下相对左手的变换，之后跟着左手走', t => {
+test('右手抓取并移动左手上的面板：其间左手移动，面板仍随右手；松手后记录相对左手的变换，此后随左手移动', t => {
   const rig = worn(t);
   const hand = rig.aim('right', 'a.wrist', 120, 60);
   rig.frame();
@@ -1219,7 +1219,7 @@ test('双手缩放手上的面板到一半，手柄的姿态无效一帧、抬�
   glance.frame(2);
   assert.ok(g.visible && g.meters > 0.13, `${g.meters}`);
   hold(55);
-  glance.frame(30);                                // 面板平滑地跟着抓着它的左手转过去
+  glance.frame(30);                                // 面板平滑地随抓取它的左手转动
   assert.equal(g.visible, false);
   hold(30);
   glance.frame();
@@ -1227,7 +1227,7 @@ test('双手缩放手上的面板到一半，手柄的姿态无效一帧、抬�
   glance.session.stop();
 });
 
-test('抓着附着的面板时附着的设备动了，面板留在抓着的手里：头每帧挪 1 厘米、转过身去，左手每帧挪 1 厘米，面板在空间里都不动，每帧只告诉 SteamVR 一次；松手时记下相对设备这一刻的变换', t => {
+test('抓取附着面板时所附着设备移动，面板保持在抓取的手中：头部每帧移动 1 厘米并转身，左手每帧移动 1 厘米，面板在空间中均不动，每帧仅向 SteamVR 设置一次；松手时记录相对设备当前的变换', t => {
   const rig = connected(t, { list: [HUD], settings: DIRECT, layout: pinned('a.hud', { anchor: 'head', pose: at(0, -0.2, -0.6) }) });
   rig.frame(2);
   const o = rig.panel('a.hud');
@@ -1294,7 +1294,7 @@ test('附着的面板自己算位置(attach 选 js)时抓着挪：每帧只设�
     assert.equal(rig.count('place', o), told + 1, `第 ${i} 帧`);
   }
   rig.frame(200);
-  near(o.pose, at(0, 1.5, -0.6), 1e-6);            // 跟着右手往上 0.1 米，头挪了不带着它走
+  near(o.pose, at(0, 1.5, -0.6), 1e-6);            // 随右手上移 0.1 米，头部移动不影响面板位置
   rig.press('grab', 'right', false);
   rig.frame();
   near(rig.control.layout.panels['a.hud']?.pose ?? [], at(-0.2, -0.1, -0.6), 1e-6);   // 头在 (0.2, 1.6, 0)
@@ -1302,7 +1302,7 @@ test('附着的面板自己算位置(attach 选 js)时抓着挪：每帧只设�
   rig.session.stop();
 });
 
-test('求交改用 SteamVR 的、核对求交都只管留在空间里的面板：附着的面板一律用这里算的姿态，不问 SteamVR', t => {
+test('使用 SteamVR 求交与核对求交均仅作用于留在空间中的面板：附着的面板一律使用本地计算的姿态，不查询 SteamVR', t => {
   for (const hit of [{ check: false, native: true }, { check: true, native: false }]) {
     const rig = new Rig(t, { list: [HUD], hit, layout: pinned('a.hud', { anchor: 'head', pose: at(0, -0.2, -0.6) }) });
     rig.prepare = vr => { vr.hit = () => null; };   // SteamVR 一律说没打中
@@ -1317,7 +1317,7 @@ test('求交改用 SteamVR 的、核对求交都只管留在空间里的面板�
   }
 });
 
-test('抓着附着的面板时它被重置：从默认位置起向手里靠(和留在空间里的面板一样)', t => {
+test('抓取附着面板时其被重置：自默认位置起向手的位置靠拢(与留在空间中的面板一致)', t => {
   const rig = connected(t, { list: [HUD], settings: DIRECT, layout: pinned('a.hud', { anchor: 'head', pose: at(0, -0.2, -0.6) }) });
   rig.frame(2);
   rig.aim('right', 'a.hud', 200, 100);

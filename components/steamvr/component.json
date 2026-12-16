@@ -14,7 +14,7 @@
     "en": "Shows panels as overlays in SteamVR: point and click with controllers, grip to move, both hands to scale, a button to stow and restore",
     "ko": "SteamVR에서 패널을 오버레이로 표시: 컨트롤러로 가리켜 클릭, 잡아서 이동, 양손으로 크기 조절, 버튼으로 넣기와 복원"
   },
-  "version": "1.0.20",
+  "version": "1.0.22",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
@@ -486,8 +486,8 @@
                 "zh-Hans": "附着在头显或手柄上的面板的跟随方式：由 SteamVR 处理，或每帧自行计算位置。面板跟随滞后或位置不正确时可切换为另一种方式",
                 "zh-Hant": "附著在頭顯或手把上的面板的跟隨方式：由 SteamVR 處理，或每幀自行計算位置。面板跟隨延遲或位置不正確時可切換為另一種方式",
                 "ja": "ヘッドセットやコントローラーに付けたパネルの追従方法：SteamVR に任せるか、毎フレーム内部で位置を計算します。パネルが遅れる、位置がずれるときは切り替えてみてください",
-                "en": "How panels attached to the headset or a controller follow it: SteamVR moves them, or their position is computed every frame. Try the other one if a panel lags or sits in the wrong place",
-                "ko": "헤드셋이나 컨트롤러에 붙인 패널이 따라가는 방식: SteamVR에 맡기거나 매 프레임 위치를 직접 계산합니다. 패널이 늦게 따라오거나 위치가 어긋나면 다른 쪽을 써 보세요"
+                "en": "How panels attached to the headset or a controller follow it: SteamVR moves them, or their position is computed every frame. Switch to the other method if a panel lags or is positioned incorrectly",
+                "ko": "헤드셋이나 컨트롤러에 붙인 패널이 따라가는 방식: SteamVR에 맡기거나 매 프레임 위치를 직접 계산합니다. 패널이 늦게 따라오거나 위치가 어긋나면 다른 방식으로 전환하세요"
               },
               "role": "radio",
               "default": "native"

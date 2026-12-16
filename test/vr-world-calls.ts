@@ -1,6 +1,6 @@
-// 留在空间里的面板走一遍常用的操作(连上、总开关、交帧、指和点、抓住挪、双手缩放、改宽度、到面前、重置、收起再恢复、
+// 对留在空间里的面板执行一轮常用操作(连上、总开关、交帧、指和点、抓住挪、双手缩放、改宽度、到面前、重置、收起再恢复、
 // 快捷位键、SteamVR 退出后重连)，把这期间对假 Vr 和假显卡的每一次调用写成一行文字。
-// test/vr-world-calls.json 是记下来的那一份，test/vr-world-calls.test.ts 逐条比对。
+// test/vr-world-calls.json 为已记录的调用序列，test/vr-world-calls.test.ts 逐条比对。
 
 import type { TestContext } from 'node:test';
 import type { Caller } from '@konkon-lab/foxpanel-sdk';

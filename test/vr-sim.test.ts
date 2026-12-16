@@ -52,37 +52,37 @@ test('模拟脚本的收窄：七种步骤、默认值、结果文件夹相对�
 
 test('模拟脚本的收窄：格式不对的都报出是哪一步、哪一项', () => {
   const bad = (raw: unknown, message: RegExp): void => { assert.throws(() => parseScript(raw, DIR), message, JSON.stringify(raw)); };
-  bad(null, /要是对象/);
-  bad([], /要是对象/);
-  bad({ end: 0 }, /steps 要是数组/);
-  bad({ end: 0, steps: [], out: 5 }, /out 要是文件夹的路径/);
-  bad({ end: 0, steps: [], hz: 0 }, /hz 要是 1–1000 的数/);
+  bad(null, /应为对象/);
+  bad([], /应为对象/);
+  bad({ end: 0 }, /steps 应为数组/);
+  bad({ end: 0, steps: [], out: 5 }, /out 应为文件夹路径/);
+  bad({ end: 0, steps: [], hz: 0 }, /hz 应为 1–1000 之间的数/);
   bad({ end: 0, steps: [], hz: '90' }, /hz/);
-  bad({ steps: [] }, /end 要是不小于最后一步的毫秒数/);
-  bad({ end: 50, steps: [{ at: 100, head: IDENTITY }] }, /end 要是不小于最后一步的毫秒数/);
-  bad({ end: 500, steps: [5] }, /第 1 步：要是对象/);
-  bad({ end: 500, steps: [{ head: IDENTITY }] }, /第 1 步：at 要是不小于 0 的毫秒数/);
-  bad({ end: 500, steps: [{ at: -1, head: IDENTITY }] }, /at 要是不小于 0 的毫秒数/);
-  bad({ end: 500, steps: [{ at: 0, head: [1, 2, 3] }] }, /head 要是 12 个数/);
-  bad({ end: 500, steps: [{ at: 0, head: IDENTITY }, { at: 0, hand: 'middle', pose: null }] }, /第 2 步：hand 要是 left 或 right/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', press: 'jump', down: true }] }, /press 要是 toggle、click、grab、quick1、quick2 之一/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', press: 'click', down: 1 }] }, /down 要是 true 或 false/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 1.5] }] }, /aim 要是两个 0–1 的数/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: 0.5 }] }, /aim 要是两个 0–1 的数/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 0.5], panel: 'Not An Id' }] }, /panel 要是面板 id/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 0.5], panel: 7 }] }, /panel 要是面板 id/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', move: [1, 2] }] }, /move 要是三个数/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', move: [1, 2, 'x'] }] }, /move 要是三个数/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left' }] }, /要有 head、wheel、press、aim、move、tip、pose 之一/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', tip: null }] }, /tip 要是 12 个数/);
-  bad({ end: 500, steps: [{ at: 0, tip: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }] }, /hand 要是 left 或 right/);
-  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120] }] }, /wheel 要写 panel/);
-  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120], panel: 'Not An Id' }] }, /wheel 要写 panel/);
-  bad({ end: 500, steps: [{ at: 0, wheel: [0], panel: 'a.kb' }] }, /wheel 要是两个数/);
-  bad({ end: 500, steps: [{ at: 0, wheel: 120, panel: 'a.kb' }] }, /wheel 要是两个数/);
-  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120], panel: 'a.kb', point: [2, 0] }] }, /point 要是两个 0–1 的数/);
-  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120], panel: 'a.kb', point: 0.5 }] }, /point 要是两个 0–1 的数/);
-  bad({ end: 500, steps: [{ at: 0, hand: 'left', pose: [Number.NaN] }] }, /pose 要是 12 个数或 null/);
+  bad({ steps: [] }, /end 应为不小于最后一步的毫秒数/);
+  bad({ end: 50, steps: [{ at: 100, head: IDENTITY }] }, /end 应为不小于最后一步的毫秒数/);
+  bad({ end: 500, steps: [5] }, /第 1 步：应为对象/);
+  bad({ end: 500, steps: [{ head: IDENTITY }] }, /第 1 步：at 应为不小于 0 的毫秒数/);
+  bad({ end: 500, steps: [{ at: -1, head: IDENTITY }] }, /at 应为不小于 0 的毫秒数/);
+  bad({ end: 500, steps: [{ at: 0, head: [1, 2, 3] }] }, /head 应为 12 个数/);
+  bad({ end: 500, steps: [{ at: 0, head: IDENTITY }, { at: 0, hand: 'middle', pose: null }] }, /第 2 步：hand 应为 left 或 right/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', press: 'jump', down: true }] }, /press 应为 toggle、click、grab、quick1、quick2 之一/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', press: 'click', down: 1 }] }, /down 应为 true 或 false/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 1.5] }] }, /aim 应为两个 0–1 之间的数/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: 0.5 }] }, /aim 应为两个 0–1 之间的数/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 0.5], panel: 'Not An Id' }] }, /panel 应为面板 id/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', aim: [0.5, 0.5], panel: 7 }] }, /panel 应为面板 id/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', move: [1, 2] }] }, /move 应为三个数/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', move: [1, 2, 'x'] }] }, /move 应为三个数/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left' }] }, /须包含 head、wheel、press、aim、move、tip、pose 之一/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', tip: null }] }, /tip 应为 12 个数/);
+  bad({ end: 500, steps: [{ at: 0, tip: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }] }, /hand 应为 left 或 right/);
+  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120] }] }, /wheel 须指定 panel/);
+  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120], panel: 'Not An Id' }] }, /wheel 须指定 panel/);
+  bad({ end: 500, steps: [{ at: 0, wheel: [0], panel: 'a.kb' }] }, /wheel 应为两个数/);
+  bad({ end: 500, steps: [{ at: 0, wheel: 120, panel: 'a.kb' }] }, /wheel 应为两个数/);
+  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120], panel: 'a.kb', point: [2, 0] }] }, /point 应为两个 0–1 之间的数/);
+  bad({ end: 500, steps: [{ at: 0, wheel: [0, 120], panel: 'a.kb', point: 0.5 }] }, /point 应为两个 0–1 之间的数/);
+  bad({ end: 500, steps: [{ at: 0, hand: 'left', pose: [Number.NaN] }] }, /pose 应为 12 个数或 null/);
   bad({ end: 500, steps: [{ at: 200, head: IDENTITY }, { at: 100, head: IDENTITY }] }, /第 2 步：at 不能比前一步小/);
 });
 
@@ -103,7 +103,7 @@ test('求交：命中区域是边长等于宽度的正方形，u 从左到右、
   assert.equal(squareHit([1, 2, 0], [1, 0, 0], pose, 0.8), null);
 });
 
-test('指着面板上一点：手在这一点正前方，射线求交再换成像素正好是这一点；面板斜着也一样', () => {
+test('指着面板上一点：手在这一点正前方，射线求交并换算为像素后恰为该点；面板倾斜时亦然', () => {
   const panel = arrange(at(0.3, 1.6, 0.2), 'low', []);   // 向后仰着、朝着眼睛
   for (const [x, y] of [[0.5, 0.5], [0.07, 0.42], [0.99, 0.01], [0, 1]] as const) {
     const hand = aimPose(panel, 0.8, 490 / 1400, x, y);
@@ -146,7 +146,7 @@ test('PNG：BGRA 换成 RGBA、还原成不预乘的颜色，每行前面一个�
   assert.equal(list[2]?.data.length, 0);
 });
 
-// 模拟模式接上布局、面板表和会话：假的显卡和页面(键盘 1400×700、时钟 400×200)，时钟手动走；握把一按就抓起来、松手不吸正
+// 模拟模式装配布局、面板表和会话：假的显卡和页面(键盘 1400×700、时钟 400×200)，时钟手动推进；按下握把即抓取，松手不吸正
 function simRig(t: TestContext, script: SimScript, options: RigOptions = {}) {
   const saved = new Map<string, Buffer | string>();
   const gpus: FakeGpu[] = [];
@@ -230,7 +230,7 @@ test('模拟模式：连上 → 总开关 → 两块面板都显示 → 分别�
   assert.deepEqual(panels.map(p => p.shows), [[{ at: 110, on: true }], [{ at: 120, on: true }]]);
   // 指点事件落在各自的面板上；连着一样的移动只记一次
   assert.deepEqual(inputsOf(panels[0]), ['move 350,350', 'down 350,350', 'move 350,350 held', 'up 350,350', 'move 350,350', 'leave']);
-  // 时钟：点完之后被抓着挪走，手一下挪出去时射线离开了面板(移出)，面板跟上来以后又指着它
+  // 时钟：点击后被抓取移开，手骤然移出时射线离开面板(移出)，面板随后跟随并重新被指向
   const clockInputs = inputsOf(panels[1]);
   assert.deepEqual(clockInputs.slice(0, 6), ['move 200,100', 'down 200,100', 'move 200,100 held', 'up 200,100', 'move 200,100', 'leave']);
   assert.ok(clockInputs.slice(6).every(e => e.startsWith('move ') && !e.endsWith('held')), clockInputs.join('|'));
@@ -242,14 +242,14 @@ test('模拟模式：连上 → 总开关 → 两块面板都显示 → 分别�
   assert.deepEqual(panels[0]?.overlay?.pose, arrange(at(0, 1.6, 0), 'low', []));
   assert.deepEqual(logs, [`vr sim finished: ${OUT}`]);
   assert.deepEqual(rig.logs, ['steamvr connected', ...TIPS, 'vr: a.kb 纹理 1400×700', 'vr: a.clock 纹理 400×200']);
-  // 跑完之后照常连着，结果只写一次
+  // 脚本执行完毕后保持连接，结果仅写入一次
   run(500);
   assert.equal(readbacks.length, 2);
   assert.equal(rig.session.connected, true);
   rig.session.stop();
 });
 
-test('模拟模式：不写 panel 的 aim 指着显示着的悬浮窗口里建得最早的那块；指不着、没有手可挪时记一行警告', t => {
+test('模拟模式：未指定 panel 的 aim 指向显示中最早创建的悬浮窗口；无可指向目标或无可移动的手时记录一条警告', t => {
   const { rig, logs, run, result } = simRig(t, {
     out: DIR, hz: 100, end: 600,
     steps: [
@@ -275,13 +275,13 @@ test('模拟模式：不写 panel 的 aim 指着显示着的悬浮窗口里建�
 });
 
 test('模拟模式：不写 panel 的 aim 不指隐藏着的悬浮窗口；几块都显示着时指悬浮窗口建得最早的那块，不看页面开的先后', t => {
-  // 目录里时钟在前：键盘的页面连上就开着(清单写了 keep)，悬浮窗口却是时钟的先建。1 号快捷位指向时钟
+  // 目录中时钟在前：键盘页面在连接时即打开(清单声明了 keep)，悬浮窗口则先创建时钟的。1 号快捷位指向时钟
   const { rig, run, result } = simRig(t, {
     out: DIR, hz: 100, end: 900,
     steps: [
       press(100, 'right', 'toggle', true), press(150, 'right', 'toggle', false),
       { at: 300, kind: 'aim', hand: 'left', panel: null, x: 0.5, y: 0.5 },
-      press(450, 'right', 'quick1', true), press(500, 'right', 'quick1', false),      // 关掉时钟：它的悬浮窗口隐藏着留在那
+      press(450, 'right', 'quick1', true), press(500, 'right', 'quick1', false),      // 关闭时钟：其悬浮窗口隐藏并保留
       { at: 600, kind: 'aim', hand: 'left', panel: null, x: 0.5, y: 0.5 },
     ],
   }, { list: [CLOCK, KB], settings: settingsWith({ grabDelay: 0, snap: false }, { quick: ['a.clock', null] }) });
@@ -297,7 +297,7 @@ test('模拟模式：不写 panel 的 aim 不指隐藏着的悬浮窗口；几�
   rig.session.stop();
 });
 
-test('模拟模式：附着在左手上、抬手才显示的面板——脚本给指尖和手的姿态；记下悬浮窗口最后一次是相对哪个设备放的、显示和隐藏的时间；右手指得到，左手的射线正对着也点不到', t => {
+test('模拟模式：附着在左手上、抬手才显示的面板——脚本给指尖和手的姿态；记下悬浮窗口最后一次是相对哪个设备放的、显示和隐藏的时间；右手可指向，左手射线即使正对面板也无法点击', t => {
   // 面板在手柄上方 0.1 米、和手柄同朝向；左手的指尖在面板正前方 0.3 米朝着它
   const { rig, logs, run, result } = simRig(t, {
     out: DIR, hz: 100, end: 800,
@@ -309,7 +309,7 @@ test('模拟模式：附着在左手上、抬手才显示的面板——脚本�
       press(400, 'right', 'click', true), press(450, 'right', 'click', false),
       { at: 500, kind: 'hand', hand: 'right', pose: null },
       { at: 600, kind: 'hand', hand: 'left', pose: turned(-0.2, 1, 0.3) },          // 放下：面板背对着眼睛
-      { at: 700, kind: 'aim', hand: 'right', panel: 'a.wrist', x: 0.5, y: 0.5 },    // 隐藏着的照样能让手对过去，只是点不到
+      { at: 700, kind: 'aim', hand: 'right', panel: 'a.wrist', x: 0.5, y: 0.5 },    // 隐藏的面板仍可让手对准，但无法点击
     ],
   }, {
     list: [WRIST],
@@ -329,7 +329,7 @@ test('模拟模式：附着在左手上、抬手才显示的面板——脚本�
   rig.session.stop();
 });
 
-test('模拟模式：给过指尖的手去指面板时，手柄摆成让指尖在落点正前方——指尖的射线照样落在那一点上', t => {
+test('模拟模式：给过指尖的手去指面板时，手柄摆成让指尖在落点正前方——指尖的射线仍落在该点上', t => {
   // 左手的指尖：在手柄右前上方，绕 Y 转了 90°
   const { rig, run, result } = simRig(t, {
     out: DIR, hz: 100, end: 500,
@@ -347,7 +347,7 @@ test('模拟模式：给过指尖的手去指面板时，手柄摆成让指尖�
   rig.session.stop();
 });
 
-test('模拟模式：跟着的设备姿态无效时指不着那块面板，记一行警告', t => {
+test('模拟模式：所附着设备的姿态无效时无法指向该面板，记录一条警告', t => {
   const { rig, logs, run } = simRig(t, {
     out: DIR, hz: 100, end: 500,
     steps: [
@@ -388,7 +388,7 @@ test('模拟模式：滚轮直接发给那块面板的页面，落点按纹理�
   rig.session.stop();
 });
 
-test('模拟模式：脚本只跑一遍，断开之后不重新连；只开了页面、没显示过的面板记录里没有画面和悬浮窗口，没开过页面的不在记录里', t => {
+test('模拟模式：脚本仅执行一次，断开后不重新连接；只开了页面、没显示过的面板记录里没有画面和悬浮窗口，没开过页面的不在记录里', t => {
   const { rig, saved, gpus, run, result } = simRig(t, { out: DIR, hz: 100, end: 50, steps: [] });
   rig.session.start();
   run(100);
@@ -402,7 +402,7 @@ test('模拟模式：脚本只跑一遍，断开之后不重新连；只开了�
   assert.equal(gpus.length, 1);
 });
 
-test('模拟模式：读回或写文件出错只记一行错误，照常连着', t => {
+test('模拟模式：读回或写入文件出错时仅记录一条错误，保持连接', t => {
   const { rig, logs, saved, run } = simRig(t, { out: DIR, hz: 100, end: 300, steps: [press(0, 'right', 'toggle', true)] });
   rig.session.start();
   run(50);
@@ -429,5 +429,5 @@ test('读脚本文件：记一行日志，结果文件夹相对脚本所在的�
   fs.writeFileSync(file, '{ not json');
   assert.throws(() => loadSim(file, () => undefined), SyntaxError);
   fs.writeFileSync(file, JSON.stringify({ end: 100 }));
-  assert.throws(() => loadSim(file, () => undefined), /steps 要是数组/);
+  assert.throws(() => loadSim(file, () => undefined), /steps 应为数组/);
 });

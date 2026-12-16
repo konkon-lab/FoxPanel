@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { worldCalls } from './vr-world-calls.ts';
 
-// 留在空间里的面板：对 SteamVR 和显卡的调用(方法、参数、次序)和记下来的那一份逐条一样。
+// 留在空间里的面板：对 SteamVR 和显卡的调用(方法、参数、次序)与已记录的调用序列逐条一致。
 // 记录里只有绝对位置的调用，没有相对设备的。
 // 有意改了这些调用时重新记一份：FOXPANEL_RECORD_CALLS=1 node --test test/vr-world-calls.test.ts
 // (把这一遍的调用写进 vr-world-calls.json，不比对)

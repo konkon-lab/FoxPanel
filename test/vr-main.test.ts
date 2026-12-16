@@ -20,7 +20,7 @@ const WHO: Caller = { component: 'a.list', where: 'panel' };
 // 组件的设置：默认值，1 号快捷位指向键盘
 const CONFIG = { quick1: 'a.kb', quick2: '', limit: 8, recenter: 'away', blockInput: true, grabDelay: '0.15', stretch: true, snap: true, hitTest: 'js', hitCheck: false };
 
-// 假的上下文(面板目录、远程服务、组件数据、总线、状态栏)和假的 SteamVR、显卡，组件装在上面
+// 假的上下文(面板目录、远程服务、组件数据、总线、状态栏)和假的 SteamVR、显卡，组件加载于其上
 class Rig {
   readonly calls: Call[] = [];             // Vr 和 Gpu 的调用，按发生的次序
   readonly status: unknown[] = [];         // 上报给状态栏的项
@@ -153,7 +153,7 @@ class Rig {
     await this.settle();
   }
 
-  // 等读组件数据的回话处理完
+  // 等待读取组件数据的回调处理完毕
   async settle(): Promise<void> {
     for (let i = 0; i < 5; i++) await Promise.resolve();
   }
@@ -167,7 +167,7 @@ class Rig {
     this.activeWatchers.clear();
   }
 
-  // 宿主告诉组件：远程服务 panels 的登记生效了 / 等着了；值没变时不说
+  // 宿主通知组件：远程服务 panels 的登记已生效 / 进入待命；值未变化时不通知
   activate(on: boolean): void {
     if (this.active === on) return;
     this.active = on;
@@ -277,12 +277,12 @@ async function mounted(t: TestContext, setup: (rig: Rig) => void = () => {}): Pr
 
 // ---------- 装上和卸载 ----------
 
-test('SteamVR 应用清单：可执行文件在程序目录里用按源码目录写的那份，在外面(安装版)用按安装目录写的那份', async t => {
+test('SteamVR 应用清单：可执行文件位于程序目录内时使用面向源码目录的清单，位于目录外(安装版)时使用面向安装目录的清单', async t => {
   const dev = path.join('D:\\src\\foxpanel', 'node_modules', 'electron', 'dist', 'electron.exe');
   assert.equal(appManifestName('D:\\src\\foxpanel', dev), 'manifest.vrmanifest');
   assert.equal(appManifestName('C:\\Programs\\FoxPanel\\resources\\app', 'C:\\Programs\\FoxPanel\\FoxPanel.exe'), 'manifest.packed.vrmanifest');
   assert.equal(appManifestName('C:\\Programs\\FoxPanel\\resources\\app', 'D:\\elsewhere\\FoxPanel.exe'), 'manifest.packed.vrmanifest');
-  // 两份清单只有启动命令不同；按安装目录写的那份相对它自己的位置指到安装目录最外层的 <产品名>.exe
+  // 两份清单仅启动命令不同；面向安装目录的清单按自身位置指向安装目录顶层的 <产品名>.exe
   const read = (file: string): { applications: Record<string, unknown>[] } => JSON.parse(fs.readFileSync(path.join(ROOT, 'resources', 'vr', file), 'utf8')) as { applications: Record<string, unknown>[] };
   const source = read('manifest.vrmanifest').applications[0] ?? {};
   const packed = read('manifest.packed.vrmanifest').applications[0] ?? {};
@@ -293,11 +293,11 @@ test('SteamVR 应用清单：可执行文件在程序目录里用按源码目录
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { productName: string; build: { asar: boolean; files: string[] } };
   const install = path.resolve('C:\\Programs\\FoxPanel');
   assert.equal(path.resolve(install, 'resources', 'app', 'resources', 'vr', String(packedBinary)), path.join(install, `${pkg.productName}.exe`));
-  // 这个位置关系靠程序文件按普通文件夹放、resources/ 整个进安装包
+  // 该位置关系依赖程序文件以普通文件夹形式存放、resources/ 完整打入安装包
   assert.equal(pkg.build.asar, false);
   assert.ok(pkg.build.files.includes('resources/**/*'));
 
-  // 安装版登记的是按安装目录写的那份
+  // 安装版登记面向安装目录的清单
   const rig = new Rig(t);
   rig.exe = path.join('FoxPanel.exe');
   await rig.mount();
@@ -305,14 +305,14 @@ test('SteamVR 应用清单：可执行文件在程序目录里用按源码目录
   rig.unmount();
 });
 
-test('SteamVR 组件：布局读回来才登记远程服务 panels、开始连；状态栏上是连接灯和显示着的面板数', async t => {
+test('SteamVR 组件：布局读取完成后才登记远程服务 panels 并开始连接；状态栏显示连接指示灯和显示中的面板数', async t => {
   const rig = new Rig(t);
   const waiting = rig.mount();
   assert.deepEqual([rig.reads, rig.served, rig.connects], [['layout'], [], 0]);
   assert.deepEqual(rig.status, [{ led: 'idle', label: 'STEAMVR' }]);
   await waiting;
   assert.deepEqual([rig.served, rig.connects, rig.opened], [['panels'], 1, []]);
-  assert.deepEqual(rig.status.slice(1), [{ led: 'ok', label: 'STEAMVR', value: '0' }]);   // 和上一次一样的不重复报
+  assert.deepEqual(rig.status.slice(1), [{ led: 'ok', label: 'STEAMVR', value: '0' }]);   // 与上次相同的状态不重复上报
   const res = (name: string): string => path.join('app', 'resources', 'vr', name);
   assert.deepEqual(rig.args('register'), [[res('manifest.vrmanifest'), 'yanuo.foxpanel']]);
   assert.deepEqual(rig.args('setManifest'), [[res('actions.json')]]);
@@ -331,7 +331,7 @@ test('SteamVR 组件：布局读回来才登记远程服务 panels、开始连�
   assert.deepEqual(rig.pages.map(p => [p.painting, p.closed]), [[false, false], [false, false]]);   // 卸载时页面不关：宿主放开页面并保留一段时间
 });
 
-test('SteamVR 组件：圆点的图像读不到、解不出时记一行错误，圆点不贴图，照样连上', async t => {
+test('SteamVR 组件：圆点图像无法读取或解码时记录一条错误，圆点不贴图，连接照常进行', async t => {
   const missing = await mounted(t, r => { r.pointerFile = null; });
   assert.deepEqual(missing.logs, ['error: pointer image failed: 读不到文件', 'steamvr connected']);
   assert.deepEqual([missing.args('setPixels'), missing.connects, missing.args('overlay').length], [[], 1, 2]);
@@ -345,7 +345,7 @@ test('SteamVR 组件：圆点的图像读不到、解不出时记一行错误，
   broken.unmount();
 });
 
-test('SteamVR 组件：存着的布局照用——全局锁、常显、位置和宽度；读不出来时记一行警告，按空的布局开始', async t => {
+test('SteamVR 组件：沿用已保存的布局(全局锁、常显、位置和宽度)；读取失败时记录一条警告，以空布局开始', async t => {
   const pose = at(0.2, 1.1, -0.7);
   const rig = await mounted(t, r => {
     r.stored = { locked: true, panels: { 'a.kb': { open: true, pinned: true, locked: false, meters: 1.1, pose }, 'a.clock': { open: false, pinned: false, locked: true, meters: null, pose: null } } };
@@ -365,7 +365,7 @@ test('SteamVR 组件：存着的布局照用——全局锁、常显、位置和
   broken.unmount();
 });
 
-test('SteamVR 组件：布局还没读回来就卸载，不登记也不连', async t => {
+test('SteamVR 组件：布局读取完成前卸载：不登记，也不连接', async t => {
   const rig = new Rig(t);
   const waiting = rig.mount();
   rig.unmount();
@@ -389,8 +389,8 @@ test('设置：挡游戏按键、快捷位、上限、求交方式照组件的�
   assert.deepEqual(rig.panels.panels.map(p => p.quick), [2, 1]);
   rig.aim('left', 'a.clock', 200, 100);
   rig.frame();
-  assert.equal(rig.priority(), 0);                                // 指着也不挡
-  assert.ok(rig.args('intersect').length > 0);                    // 求交问的是 SteamVR
+  assert.equal(rig.priority(), 0);                                // 指向面板时也不屏蔽
+  assert.ok(rig.args('intersect').length > 0);                    // 求交由 SteamVR 计算
   assert.deepEqual(rig.page('a.clock').events.at(-1), 'move 200,100');
   rig.unmount();
   t.mock.restoreAll();
@@ -441,7 +441,7 @@ test('设置里纹理怎么交：textureSubmit 是 changed 时画面变了才交
   plain.unmount();
 });
 
-test('设置改了(组件在同一个进程里重新加载)：还没存盘的布局马上存；接着用留下的布局，面板不用再按总开关键，位置不变', async t => {
+test('设置变更(组件在同一进程内重新加载)：未存盘的布局立即保存；沿用保留的布局，面板无需再次按总开关键，位置不变', async t => {
   const rig = await mounted(t);
   rig.tap();
   rig.frame();
@@ -463,7 +463,7 @@ test('设置改了(组件在同一个进程里重新加载)：还没存盘的布
   rig.frame(2);
   assert.deepEqual([rig.panel('a.kb').pose, rig.panel('a.clock').pose], poses);
   assert.deepEqual([rig.panel('a.kb').visible, rig.panel('a.clock').visible, rig.panel('a.clock').meters], [true, true, 0.5]);
-  // 面板的页面重新向宿主要一次(宿主那边留着那一页，接回去)；前一次的把手停着画
+  // 面板页面重新向宿主申请一次(宿主保留该页面并重新接入)；前一次的句柄保持停止绘制
   assert.deepEqual(rig.opened, ['a.kb frames', 'a.clock frames', 'a.kb frames', 'a.clock frames']);
   assert.deepEqual([pages.map(p => p.painting), rig.pages.slice(2).map(p => p.painting)], [[false, false], [true, true]]);
   assert.deepEqual([rig.panels.stowed, rig.panels.options.blockInput, rig.views()], [false, false, ['a.kb true true', 'a.clock true true']]);
@@ -472,7 +472,7 @@ test('设置改了(组件在同一个进程里重新加载)：还没存盘的布
 
 // ---------- 远程服务 panels ----------
 
-test('SteamVR 没连上时不开面板页面；状态里面板都列出来、都不在显示，布局照常能改，当场发布', async t => {
+test('SteamVR 未连接时不打开面板页面；状态中列出全部面板且均未显示，布局仍可修改并立即发布', async t => {
   const rig = await mounted(t, r => { r.running = false; });
   rig.wait(PROBE * 3);
   assert.equal(rig.connects, 0);
@@ -482,7 +482,7 @@ test('SteamVR 没连上时不开面板页面；状态里面板都列出来、都
   assert.deepEqual([rig.opened, rig.panels.stowed, rig.views()], [[], false, ['a.kb true false', 'a.clock true false']]);
   void rig.remote.open(WHO, 'a.clock', false);
   assert.deepEqual(rig.views(), ['a.kb true false', 'a.clock false false']);
-  // SteamVR 起来：连上时照布局显示
+  // SteamVR 启动后：连接时按布局显示
   rig.running = true;
   rig.wait(PROBE);
   rig.frame(2);
@@ -492,7 +492,7 @@ test('SteamVR 没连上时不开面板页面；状态里面板都列出来、都
   rig.unmount();
 });
 
-test('远程服务 panels：open、toggleAll、summon、reset、set、lockAll 作用到布局上，下一帧悬浮窗口跟上；参数不对的不理', async t => {
+test('远程服务 panels：open、toggleAll、summon、reset、set、lockAll 作用于布局，悬浮窗口在下一帧同步更新；忽略参数无效的调用', async t => {
   const rig = await mounted(t);
   void rig.remote.toggleAll(WHO);
   rig.frame(2);
@@ -502,7 +502,7 @@ test('远程服务 panels：open、toggleAll、summon、reset、set、lockAll �
   rig.frame();
   assert.equal(rig.panel('a.clock').visible, false);
   assert.deepEqual([rig.panels.stowed, rig.views()], [false, ['a.kb true true', 'a.clock false false']]);
-  // 总开关：收起的那一块回来，键盘不动、不算收起着
+  // 总开关：已收起的面板恢复显示，键盘不变，不视为收起状态
   void rig.remote.toggleAll(WHO);
   rig.frame();
   assert.deepEqual([rig.panel('a.kb').visible, rig.panel('a.clock').visible], [true, true]);
@@ -523,11 +523,11 @@ test('远程服务 panels：open、toggleAll、summon、reset、set、lockAll �
   void rig.remote.lockAll(WHO, true);
   rig.frame();
   assert.deepEqual([rig.panel('a.kb').meters, rig.panels.locked, rig.panels.panels[0]?.pinned, rig.panels.panels[0]?.meters], [1.6, true, true, 1.6]);
-  void rig.remote.toggleAll(WHO);                                  // 常显的不收
+  void rig.remote.toggleAll(WHO);                                  // 常显面板不收起
   rig.frame();
   assert.deepEqual(rig.views(), ['a.kb true true', 'a.clock true false']);
   rig.vr.setPose(0, at(1, 1.6, 0));
-  void rig.remote.summon(WHO);                                     // 显示着的都到面前
+  void rig.remote.summon(WHO);                                     // 所有显示中的面板移至用户正前方
   rig.frame();
   near(rig.panel('a.kb').pose, arrange(at(1, 1.6, 0), 'low', []));
   void rig.remote.reset(WHO, 'a.kb');
@@ -568,7 +568,7 @@ test('发布：一帧里的几次改动合成一次；没有改动的帧不发�
   rig.unmount();
 });
 
-test('存盘：布局变了以后过 500 毫秒存进组件数据的 layout 键，这期间又变了就重新等；存的只有全局锁和各块面板的记录', async t => {
+test('存盘：布局变化 500 毫秒后存入组件数据的 layout 键，其间再次变化则重新计时；仅保存全局锁和各面板的记录', async t => {
   const rig = await mounted(t);
   void rig.remote.lockAll(WHO, true);
   rig.frame();
@@ -602,7 +602,7 @@ test('存盘：布局变了以后过 500 毫秒存进组件数据的 layout 键�
 
 // ---------- 面板目录 ----------
 
-test('面板目录变了：新进目录的面板算打开(总开关收起着时进收起的那一组)；面板的组件关了，它的页面关掉、悬浮窗口销毁，再打开时回到它关掉之前的位置', async t => {
+test('面板目录变化：新加入目录的面板视为打开(总开关处于收起状态时归入收起组)；面板所属组件关闭时关闭其页面并销毁悬浮窗口，重新打开时恢复至关闭前的位置', async t => {
   const rig = await mounted(t, r => { r.list = [KB]; });
   rig.tap();
   assert.deepEqual(rig.views(), ['a.kb true true']);
@@ -617,7 +617,7 @@ test('面板目录变了：新进目录的面板算打开(总开关收起着时�
   rig.frame();
   assert.deepEqual([clock.closed, rig.panel('a.clock').destroyed, rig.panel('a.kb').visible, rig.views()], [true, true, true, ['a.kb true true']]);
   rig.tap();                                                       // 收起键盘
-  rig.catalog([KB, info('a.third'), CLOCK]);                       // 总开关收起着时进目录：放进收起的那一组
+  rig.catalog([KB, info('a.third'), CLOCK]);                       // 总开关处于收起状态时加入目录：归入收起组
   rig.frame(3);
   assert.deepEqual([rig.opened.length, rig.views()], [2, ['a.kb true false', 'a.third true false', 'a.clock true false']]);
   rig.tap();
@@ -633,7 +633,7 @@ test('面板目录变了：新进目录的面板算打开(总开关收起着时�
   rig.unmount();
 });
 
-test('一个组件卸载完了(core/component-removed)：它那块面板的记录删掉，再装上时按清单的默认值从头来', async t => {
+test('组件卸载完成(core/component-removed)：删除其面板记录，重新安装时按清单默认值初始化', async t => {
   const rig = await mounted(t);
   rig.tap();
   rig.frame();
@@ -641,7 +641,7 @@ test('一个组件卸载完了(core/component-removed)：它那块面板的记�
   rig.frame();
   rig.catalog([KB]);
   rig.bus('core/component-removed', 'a.clock');
-  rig.bus('core/component-removed', 7);                            // 数据不是 id：不理
+  rig.bus('core/component-removed', 7);                            // 数据不是 id：忽略
   rig.frame();
   rig.wait(600);
   assert.deepEqual(Object.keys((rig.writes.at(-1)?.[1] as { panels: object }).panels), ['a.kb']);   // 存盘的布局里没有它了
@@ -653,7 +653,7 @@ test('一个组件卸载完了(core/component-removed)：它那块面板的记�
 
 // ---------- 断开和重连 ----------
 
-test('SteamVR 断开：页面留着只停画，显示着的面板收起；再连上接着用同一个页面，按总开关键恢复', async t => {
+test('SteamVR 断开：页面保留、仅停止绘制，显示中的面板收起；重新连接后沿用同一页面，按总开关键恢复', async t => {
   const rig = await mounted(t, r => { r.list = [KB]; });
   rig.tap();
   const page = rig.page();
@@ -670,14 +670,14 @@ test('SteamVR 断开：页面留着只停画，显示着的面板收起；再连
   assert.deepEqual([rig.panels.connected, rig.views()], [true, ['a.kb true false']]);
   rig.tap();
   assert.deepEqual([rig.panel().visible, rig.opened, page.painting], [true, ['a.kb frames'], true]);
-  // 指点事件到的还是那个页面
+  // 指点事件仍送达原页面
   rig.aim('right', 'a.kb', 700, 350);
   rig.frame();
   assert.deepEqual(page.inputs.at(-1), { kind: 'move', x: 700, y: 350, held: false });
   rig.unmount();
 });
 
-test('SteamVR 断开之前用收起按钮关掉的面板：再连上按总开关键，它和收起的那一组一起回来，位置是关掉之前的', async t => {
+test('SteamVR 断开前以收起按钮关闭的面板：重新连接后按总开关键，该面板随收起组一同恢复，位置为关闭前的位置', async t => {
   const rig = await mounted(t);
   rig.tap();
   rig.frame(2);
@@ -698,7 +698,7 @@ test('SteamVR 断开之前用收起按钮关掉的面板：再连上按总开关
   rig.unmount();
 });
 
-test('没有面板可显示：照样连上 SteamVR，总开关键什么都不做；之后进目录的面板按一下总开关键显示', async t => {
+test('无可显示的面板：仍连接 SteamVR，总开关键不产生作用；此后加入目录的面板按一次总开关键即显示', async t => {
   const rig = await mounted(t, r => { r.list = []; });
   assert.equal(rig.connects, 1);
   rig.tap();
@@ -714,7 +714,7 @@ test('没有面板可显示：照样连上 SteamVR，总开关键什么都不做
 
 // ---------- 生效和等着 ----------
 
-test('等着的显示方(别的显示方排在前面)：不连 SteamVR、不开面板页面，状态栏是没连上，等多久都没有页面出错停用；生效了才连上、照布局显示', async t => {
+test('处于待命的显示方(其他显示方优先)：不连接 SteamVR、不打开面板页面，状态栏显示未连接，无论时长都不会因页面出错而停用；生效后才连接并按布局显示', async t => {
   const rig = await mounted(t, r => { r.active = false; });
   rig.wait(PROBE * 4);
   assert.deepEqual([rig.served, rig.connects, rig.opened, rig.calls.length], [['panels'], 0, [], 0]);
@@ -722,7 +722,7 @@ test('等着的显示方(别的显示方排在前面)：不连 SteamVR、不开�
   assert.deepEqual([rig.panels.connected, rig.views(), rig.panels.panels.map(p => p.error)], [false, ['a.kb true false', 'a.clock true false'], [undefined, undefined]]);
   assert.deepEqual(rig.logs, []);
 
-  rig.activate(true);                              // 当场探测、连上
+  rig.activate(true);                              // 立即探测并连接
   assert.deepEqual([rig.connects, rig.panels.connected, rig.status.at(-1)], [1, true, { led: 'ok', label: 'STEAMVR', value: '0' }]);
   rig.tap();
   rig.frame();
@@ -732,7 +732,7 @@ test('等着的显示方(别的显示方排在前面)：不连 SteamVR、不开�
   rig.unmount();
 });
 
-test('生效的显示方变回等着：断开 SteamVR，悬浮窗口放掉，面板页面都关掉(按着的扳机补上抬起)，手柄键不起作用，探测停下；又生效时重新连上，按总开关键恢复', async t => {
+test('生效的显示方转为待命：断开 SteamVR，释放悬浮窗口，关闭全部面板页面(为按下的扳机补发抬起)，手柄键不起作用，探测停止；再次生效时重新连接，按总开关键恢复', async t => {
   const rig = await mounted(t);
   rig.tap();
   rig.frame();
@@ -751,20 +751,20 @@ test('生效的显示方变回等着：断开 SteamVR，悬浮窗口放掉，面
   first.press(ACTION.toggle, SOURCE.right, true);
   rig.frame(3);
   assert.deepEqual([rig.connects, rig.calls.length, rig.opened.length, rig.panels.panels.map(p => p.error)], [1, calls, 2, [undefined, undefined]]);
-  // 等着时页面被生效的显示方接走，报来「没了」：已经关掉的页面不理，布局里不记成关着
+  // 待命期间页面由生效的显示方接管并上报「已移除」：已关闭的页面忽略该状态，布局中不记为关闭
   pages[0]?.report('gone', 'taken over');
   assert.deepEqual(rig.views(), ['a.kb true false', 'a.clock true false']);
 
   rig.activate(true);
   assert.deepEqual([rig.connects, rig.panels.connected, rig.panels.stowed], [2, true, true]);
   rig.frame(3);
-  assert.equal(rig.opened.length, 3);              // 键盘写了 keep：连上就开着页面停画；收起着，不建悬浮窗口
+  assert.equal(rig.opened.length, 3);              // 键盘声明了 keep：连接后即打开页面并停止绘制；处于收起状态，不创建悬浮窗口
   assert.equal(rig.overlay('a.kb'), undefined);
   rig.tap();
   rig.frame();
   assert.deepEqual([rig.opened.slice(2), rig.views()], [['a.kb frames', 'a.clock frames'], ['a.kb true true', 'a.clock true true']]);
   assert.deepEqual(rig.pages.slice(2).map(p => [p.painting, p.closed]), [[true, false], [true, false]]);
-  // 来回切几次，每次生效只探测一次
+  // 多次往返切换，每次生效仅探测一次
   rig.activate(false);
   rig.activate(true);
   rig.wait(PROBE);
@@ -772,7 +772,7 @@ test('生效的显示方变回等着：断开 SteamVR，悬浮窗口放掉，面
   rig.unmount();
 });
 
-test('等着时改不了布局的调用到不了这里，面板目录照常跟；卸载、SteamVR 没在运行时变成等着都不出错', async t => {
+test('待命期间修改布局的调用不会送达，面板目录照常同步；卸载、SteamVR 未运行时转为待命均不出错', async t => {
   const rig = await mounted(t, r => {
     r.active = false;
     r.running = false;
@@ -782,7 +782,7 @@ test('等着时改不了布局的调用到不了这里，面板目录照常跟�
   rig.activate(true);
   rig.wait(PROBE);
   assert.deepEqual([rig.connects, rig.panels.connected], [0, false]);
-  rig.activate(false);                             // 没连上过：没有东西可收
+  rig.activate(false);                             // 从未连接：无需释放资源
   rig.running = true;
   rig.wait(PROBE * 2);
   assert.deepEqual([rig.connects, rig.logs], [0, []]);
@@ -818,7 +818,7 @@ test('设置里附着的面板怎么跟着设备：attach 是 js 时每帧自己
 
 // ---------- 跟着游玩空间 ----------
 
-test('设置里面板跟不跟着游玩空间：followSpace 只有写了 false 才不跟；连接时交给连接方式，日志也接过去', async t => {
+test('面板是否跟随游玩空间的设置：仅当 followSpace 为 false 时不跟随；连接时传给连接方式，并传入日志函数', async t => {
   assert.deepEqual([readFollow({ followSpace: false }), readFollow({ followSpace: true }), readFollow({ followSpace: 'no' }), readFollow({ followSpace: 0 }), readFollow({}), readFollow(null)],
     [false, true, true, true, true, true]);
   const rig = await mounted(t);

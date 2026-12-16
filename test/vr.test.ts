@@ -240,7 +240,7 @@ test('PNG 解码：模拟模式存的 PNG 解回来和存进去的像素一样',
   assert.deepEqual(decodePng(png), { width: 2, height: 1, rgba: Uint8Array.from([0, 0, 255, 255, 255, 0, 0, 255]) });
 });
 
-test('程序的描述：package.json 说的是组件平台，给 SteamVR 看的应用清单说的是面板平台；应用键、启动方式、动作清单不变', () => {
+test('程序的描述：package.json 描述为组件平台，SteamVR 应用清单描述为面板平台；应用键、启动方式、动作清单不变', () => {
   const read = (file: string): unknown => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   const pkg = read('package.json') as { description: string };
   assert.match(pkg.description, /组件平台/);

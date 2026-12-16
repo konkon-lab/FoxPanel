@@ -1,6 +1,6 @@
 // 远程服务 panels 的实现和布局的持有者：调用收窄成命令后作用到布局上(共用的状态机)，发布 PanelsState，把布局存进组件数据。
-// 布局的改动先记着：连着 SteamVR 时每帧循环的末尾发布一次(一帧里的改动合成一次)，没连着时当场发布。
-// 远程服务的登记生效没有(同名的提供者里排在后面时等着)从这里看。
+// 布局的改动暂存：已连接 SteamVR 时在每帧循环末尾统一发布一次(同一帧内的改动合并)，未连接时立即发布。
+// 远程服务登记是否生效(在同名提供者中排序靠后时处于待命)由此处读取。
 
 import type { LogLevel, PanelInfo, PanelsCalls, PanelsState, Served, Serving, StorageService, Text } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, serveCalls, type PanelsCommand } from '../../_shared/panels/calls.ts';
@@ -20,13 +20,13 @@ export interface Board {
   readonly layout: Layout;
   readonly settings: DisplaySettings;
   readonly list: readonly PanelInfo[];
-  // 改布局：fn 给出新的一份，给回同一份就是没变
+  // 修改布局：fn 返回新布局，返回原对象表示未改变
   change(fn: (layout: Layout) => Layout): void;
   run(command: BoardCommand): void;
-  // 一块面板出错停用：算关着，状态里带上原因，不进存盘；再打开、总开关显示面板(或没有面板可显示、可收起时按总开关)、
-  // 重新连上时清掉原因重试
+  // 一块面板出错停用：视为关闭，状态中附带原因，不写入存储；重新打开、总开关显示面板(或无面板可显示、可收起时按总开关)、
+  // 重新连接时清除原因并重试
   fail(id: string, reason: string): void;
-  // 该显示而这一刻没在显示的面板(附着的设备不在、抬手才显示的没朝向眼睛)：状态里它们的 visible 为假
+  // 应当显示但当前未显示的面板(附着的设备不在、抬手才显示的没朝向眼睛)：状态里它们的 visible 为假
   conceal(ids: readonly string[]): void;
   // 有改动时发布一次状态
   flush(): void;
@@ -39,7 +39,7 @@ export interface ControlDeps {
   display: Text;                                     // 显示方的名字
   settings: DisplaySettings;
   list(): readonly PanelInfo[];                      // 面板目录
-  connected(): boolean;                              // SteamVR 连着没有
+  connected(): boolean;                              // 是否已连接 SteamVR
   report(connected: boolean, shown: number): void;   // 连接状态和显示着的面板数变了(状态栏)
 }
 
@@ -50,10 +50,10 @@ export class Control implements Board {
   private readonly serving: Serving<PanelsState>;
   private dirty = true;                                  // 有还没发布的改动
   private hidden: readonly string[] = [];                // 该显示而这一刻没在显示的面板
-  private stored: StoredLayout;                          // 最近存盘(或读回)的那一份
-  private timer: NodeJS.Timeout | undefined;             // 等着存盘
+  private stored: StoredLayout;                          // 最近一次保存(或读取)的布局
+  private timer: NodeJS.Timeout | undefined;             // 延迟保存的计时器
 
-  // layout：存盘读回的布局(目录还没给)，或同一个进程里上一次留下的
+  // layout：从存储读取的布局(尚未合并面板目录)，或同一进程中上次保留的布局
   constructor(deps: ControlDeps, layout: Layout) {
     this.deps = deps;
     this.settings = deps.settings;
@@ -66,12 +66,12 @@ export class Control implements Board {
     return this.deps.list();
   }
 
-  // 远程服务 panels 的登记生效着：这个显示方该连 SteamVR、显示面板
+  // 远程服务 panels 的登记处于生效状态：本显示方应连接 SteamVR 并显示面板
   get active(): boolean {
     return this.serving.active;
   }
 
-  // 登记生效没有变了回调；返回取消函数
+  // 登记的生效状态变化时回调；返回取消函数
   watch(fn: (active: boolean) => void): () => void {
     return this.serving.watch(fn);
   }
@@ -107,20 +107,20 @@ export class Control implements Board {
     this.settle();
   }
 
-  // 一个组件卸载完了：删掉它那块面板的记录
+  // 组件卸载完成：删除其面板的记录
   removed(id: string): void {
     this.change(layout => dropPanel(layout, id));
     this.settle();
   }
 
-  // 连接状态变了：断开时把显示着的面板收起(再连上时悬浮窗口是隐藏的，按总开关键恢复)；连上时出错停用的面板重试
+  // 连接状态变化：断开时收起正在显示的面板(重新连接后悬浮窗口保持隐藏，按总开关键恢复)；连接后重试因出错停用的面板
   link(): void {
     this.change(this.deps.connected() ? retryAll : stowAll);
     this.dirty = true;
     this.flush();
   }
 
-  // 没连着时没有每帧循环：当场发布
+  // 未连接时不运行每帧循环：立即发布
   private settle(): void {
     if (!this.deps.connected()) this.flush();
   }
@@ -144,7 +144,7 @@ export class Control implements Board {
     this.deps.storage.set(LAYOUT_KEY, this.stored).catch((e: unknown) => this.deps.log(`cannot save layout: ${errorText(e)}`, 'warn'));
   }
 
-  // 组件停用：还没存盘的改动马上存
+  // 组件停用：立即保存尚未保存的改动
   dispose(): void {
     clearTimeout(this.timer);
     if (this.layout.locked !== this.stored.locked || this.layout.panels !== this.stored.panels) this.save();
