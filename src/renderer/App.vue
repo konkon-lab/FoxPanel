@@ -1,4 +1,4 @@
-<!-- 主窗口：Naive UI 的主题和语言跟着系统配色和界面语言；读初始数据和加载组件时转圈；
+<!-- 主窗口：Naive UI 的主题和语言跟着系统配色和界面语言；读取初始数据和加载组件时显示加载指示；
      之后显示外壳组件(插槽 layout，组件顺序最前的)和插槽 app 的内容；没有外壳时显示一行提示和关闭按钮(窗口没有系统边框) -->
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue';

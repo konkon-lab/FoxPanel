@@ -31,7 +31,7 @@ export const relay = createRelay(fox, (what, e) => console.error(`${what}：`, e
 const loaded: { id: string; fiber: Fiber }[] = [];
 
 // 加载一个组件：在带 id / config / storage / bus / log / relay(和 extra)的子上下文里 plugin 它的入口；
-// 不给 plugin 时 import 组件的入口取默认导出。插件在等 inject 的服务时不等它，服务有了它自己起来。
+// 不给 plugin 时 import 组件的入口取默认导出。插件等待 inject 的服务时不阻塞加载，服务可用后插件自行启动。
 // 失败时取消它登记的总线监听、写进运行日志并抛出
 export async function loadPlugin(root: Context, c: PageComponent, extra: Record<string, unknown> = {}, plugin?: Plugin): Promise<void> {
   const { bus: own, close } = bus.open();
@@ -50,7 +50,7 @@ export async function loadPlugin(root: Context, c: PageComponent, extra: Record<
   }
 }
 
-// 这一页加载了的组件里还在等服务的，每个等着的服务往运行日志记一行(来源是那个组件)
+// 该页已加载的组件中仍在等待服务的，每个待等的服务在运行日志中记录一行(来源为对应组件)
 export function reportWaiting(root: Context): void {
   for (const { id, fiber } of loaded) {
     for (const name of waitingFor(root, fiber)) fox.logWrite(id, waitingText(name), 'warn');

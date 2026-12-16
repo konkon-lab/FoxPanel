@@ -1,5 +1,5 @@
 // 主窗口页面打包：src/renderer → dist/host/window，从 fox://host/window/ 加载；
-// 共享库(src/shared/libs.ts 的 WINDOW_LIBS)不打进去，由 import map 指向 dist/host/lib 里的那份。
+// 共享库(src/shared/libs.ts 的 WINDOW_LIBS)不打包进产物，由 import map 指向 dist/host/lib 中的对应文件。
 
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';

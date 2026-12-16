@@ -5,15 +5,15 @@ import type { Caller, KeyboardState, RelayService } from '@konkon-lab/foxpanel-s
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 
-// 假的 window.fox：记下订阅和调用；push 像宿主那样推一份状态(每次都是新对象)和生效提供方的组件 id
+// 模拟 window.fox：记录订阅和调用；push 模拟宿主推送状态(每次均为新对象)和生效提供方的组件 id
 interface Rig {
   relay: RelayService;
   used: [string, boolean][];
   called: unknown[][];                              // 交给宿主的调用，连同传进来的全部参数
-  failures: string[];                               // 交给 failed 的(「在做的事: 错误」)
+  failures: string[];                               // 传给 failed 的内容(「操作: 错误」)
   refuse: Set<string>;                              // 宿主拒绝的服务名
   answer: (method: string) => unknown;              // 等结果的调用的结果
-  push(name: string, state: unknown, provider?: unknown): void;   // provider 不写时：状态不是 null 就是 a.ime，否则 null
+  push(name: string, state: unknown, provider?: unknown): void;   // 未提供 provider 时：状态非 null 则为 a.ime，否则为 null
 }
 
 function rig(): Rig {
@@ -58,12 +58,12 @@ test('页面的远程服务：同一个名字只向宿主订阅一次，这一�
   r.push('keyboard', keyboard({ text: 'x' }));
   assert.equal(a.state?.text, 'x');
   assert.equal(a.state, b.state);
-  // 没订阅的名字的状态丢掉
+  // 舍弃未订阅服务名的状态
   r.push('panels', { stowed: true });
   assert.equal(a.state?.text, 'x');
 });
 
-test('页面的远程服务：状态是响应式的，新状态只动内容变了的字段；提供者没了变 null，回来后是新的对象', async () => {
+test('页面的远程服务：状态为响应式，新状态只更新内容变化的字段；提供者消失时变为 null，重新出现后为新对象', async () => {
   const r = rig();
   const remote = r.relay.use('keyboard');
   const seen: string[] = [];
@@ -72,18 +72,18 @@ test('页面的远程服务：状态是响应式的，新状态只动内容变�
   watchEffect(() => { seen.push(remote.state === null ? 'null' : `ready:${remote.state.ready}`); });
   watchEffect(() => { textRuns++; void remote.state?.text; });
   watchEffect(() => { candRuns++; void (remote.state as Partial<KeyboardState> | null)?.candidates?.length; });
-  // 每次都重新读(断言过是 null 之后，类型不跟着收窄)
+  // 每次重新读取(断言为 null 后类型不会随之收窄)
   const now = (): Readonly<KeyboardState> | null => remote.state;
   r.push('keyboard', keyboard({ text: 'a', candidates: [{ index: 0, text: '啊' }] }));
   await tick();
   assert.ok(isReactive(remote.state));
   assert.deepEqual([seen, textRuns, candRuns], [['null', 'ready:false'], 2, 2]);
   const first = remote.state;
-  // 只有 text 变了：读候选的那个不重算；对象还是同一个
+  // 仅 text 变化：读取候选的副作用不重新执行；对象不变
   r.push('keyboard', keyboard({ text: 'ab', candidates: [{ index: 0, text: '啊' }] }));
   await tick();
   assert.deepEqual([remote.state?.text, textRuns, candRuns, remote.state === first], ['ab', 3, 2, true]);
-  // 内容一样的再推一次：都不重算
+  // 再次推送相同内容：均不重新执行
   r.push('keyboard', keyboard({ text: 'ab', candidates: [{ index: 0, text: '啊' }] }));
   await tick();
   assert.deepEqual([textRuns, candRuns, seen.length], [3, 2, 2]);
@@ -91,7 +91,7 @@ test('页面的远程服务：状态是响应式的，新状态只动内容变�
   r.push('keyboard', { text: 'ab' });
   await tick();
   assert.deepEqual(remote.state, { text: 'ab' });
-  // 提供者没了、又回来
+  // 提供者消失后重新出现
   r.push('keyboard', null);
   await tick();
   assert.equal(now(), null);
@@ -101,7 +101,7 @@ test('页面的远程服务：状态是响应式的，新状态只动内容变�
   assert.deepEqual(seen, ['null', 'ready:false', 'ready:undefined', 'null', 'ready:true']);
 });
 
-test('页面的远程服务：状态不是对象(数组、字符串)时整个换掉', () => {
+test('页面的远程服务：状态非对象(数组、字符串)时整体替换', () => {
   const r = rig();
   // 约定之外的名字：这里只看状态的形状，不看类型
   const remote = (r.relay as unknown as { use(name: string): { readonly state: unknown } }).use('clock');
@@ -115,7 +115,7 @@ test('页面的远程服务：状态不是对象(数组、字符串)时整个换
   assert.equal(remote.state, null);
 });
 
-test('页面的远程服务：watch 每次状态到了都叫，取消后不叫；一个回调抛出异常不影响别的', () => {
+test('页面的远程服务：watch 在每次收到状态时调用，取消后不再调用；单个回调抛出异常不影响其他回调', () => {
   const r = rig();
   const remote = r.relay.use('keyboard');
   const got: string[] = [];
@@ -132,7 +132,7 @@ test('页面的远程服务：watch 每次状态到了都叫，取消后不叫�
   assert.deepEqual(r.failures, ['relay keyboard: boom', 'relay keyboard: boom', 'relay keyboard: boom']);
 });
 
-test('页面的远程服务：call 等宿主回结果，tell 不等、按发出的先后交给宿主；宿主拒绝的订阅和 tell 交给 failed', async () => {
+test('页面的远程服务：call 等待宿主返回结果，tell 不等待、按发出顺序交给宿主；宿主拒绝的订阅和 tell 交给 failed', async () => {
   const r = rig();
   const remote = r.relay.use('keyboard');
   remote.tell('act', { kind: 'key', code: 'KeyA', shift: false });
@@ -166,19 +166,19 @@ test('页面的远程服务：页面里的组件不能提供，也不能订阅�
     dictated: (_c: Caller) => undefined, dictationEnded: (_c: Caller) => undefined,
   };
   assert.throws(() => r.relay.serve('keyboard', impl), /页面里的组件不能提供远程服务/);
-  assert.throws(() => r.relay.every('output'), /页面里的组件只能用生效的那个提供方/);
-  assert.throws(() => r.relay.every('output', { waitMs: 30_000 }), /页面里的组件只能用生效的那个提供方/);
+  assert.throws(() => r.relay.every('output'), /页面中的组件仅能使用生效的提供方/);
+  assert.throws(() => r.relay.every('output', { waitMs: 30_000 }), /页面中的组件仅能使用生效的提供方/);
   assert.deepEqual([r.used, r.called], [[], []]);
 });
 
-test('页面的远程服务：生效的提供方是响应式的，宿主推来时跟着换；状态回调叫的时候读到的已经是新的；不是字符串的当没有', async () => {
+test('页面的远程服务：生效的提供方为响应式，宿主推送时随之更新；状态回调执行时读取到的已是新值；非字符串值视为无提供方', async () => {
   const r = rig();
   const remote = r.relay.use('keyboard');
   const seen: (string | null)[] = [];
   const atWatch: string[] = [];
   watchEffect(() => { seen.push(remote.provider); });
   remote.watch(s => atWatch.push(`${s === null ? 'null' : 'state'} by ${remote.provider}`));
-  // 状态还是 null、提供方有了；状态到了、提供方没变：依赖提供方的不重算
+  // 状态仍为 null 而提供方已存在；状态到达而提供方不变：依赖提供方的不重新计算
   r.push('keyboard', null, 'a.ime');
   await tick();
   r.push('keyboard', keyboard({ text: 'x' }), 'a.ime');
@@ -195,13 +195,13 @@ test('页面的远程服务：生效的提供方是响应式的，宿主推来�
   await tick();
   assert.deepEqual(seen, [null, 'a.ime', 'b.ime', null, 'a.ime', null]);
   assert.deepEqual(atWatch, ['null by a.ime', 'state by a.ime', 'state by b.ime', 'null by null', 'state by a.ime', 'state by null']);
-  // 这一页的组件共用：另一个组件取到的把手读到同一个；没订阅的名字的不动它
+  // 本页组件共用：另一组件取得的把手读取到相同值；未订阅服务名的不影响该值
   r.push('keyboard', keyboard(), 'b.ime');
   r.push('panels', {}, 'a.vr');
   assert.deepEqual([remote.provider, r.relay.use('keyboard').provider], ['b.ime', 'b.ime']);
 });
 
-test('页面的远程服务：取把手时给的选项不看，交给宿主的调用里没有等待时间', async () => {
+test('页面的远程服务：忽略取得把手时传入的选项，交给宿主的调用不含等待时间', async () => {
   const r = rig();
   const remote = r.relay.use('keyboard', { waitMs: 45_000 });
   assert.equal(await remote.call('insert', 'y'), 'done insert');

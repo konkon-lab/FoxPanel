@@ -5,7 +5,7 @@ import type { KeyboardState } from '@konkon-lab/foxpanel-sdk';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { applySnapshot, sameValue } from '../src/panel/relay.ts';
 
-// 主进程每次推来的都是结构化克隆出来的新对象
+// 主进程每次推送的均为结构化克隆生成的新对象
 const snapshot = (patch: Partial<KeyboardState> = {}): KeyboardState => structuredClone({ ...EMPTY_KEYBOARD, ...patch });
 
 test('状态快照：内容相同的 JSON 值算相同，键、长度、类型不同都算不同', () => {
@@ -39,7 +39,7 @@ test('状态快照：只有内容变了的字段触发依赖', () => {
   const packsBefore = kb.packs;
   const settingsBefore = kb.settings;
 
-  // 只打了一个字：对象字段都是新引用但内容没变
+  // 仅输入一个字符：对象字段均为新引用但内容未变
   applySnapshot(kb, snapshot({ ...first, text: 'ab', caret: 2 }));
   assert.deepEqual(fired, ['text', 'caret']);
   assert.equal(kb.packs, packsBefore);
@@ -53,7 +53,7 @@ test('状态快照：只有内容变了的字段触发依赖', () => {
   assert.equal(kb.outputs[0]?.on, false);
   assert.equal(kb.settings.autoSend, true);
 
-  // 一模一样的快照：什么都不触发
+  // 快照完全相同：不触发任何依赖
   fired.length = 0;
   applySnapshot(kb, snapshot({ ...first, text: 'ab', caret: 2, candidates: [{ index: 0, text: '好' }], outputs: [{ id: 'o', name: 'O', on: false }], settings: { ...first.settings, autoSend: true } }));
   assert.deepEqual(fired, []);

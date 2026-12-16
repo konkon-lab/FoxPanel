@@ -14,7 +14,7 @@ type NavigationGuard = (next: Readonly<Destination>, proceed: () => void) => voi
 const current = shallowRef<Destination>({ page: 'home', component: null, group: null });
 let guard: NavigationGuard | undefined;
 
-// 当前详情可暂缓跳转，卸载时撤掉自己的检查。
+// 当前详情可暂缓跳转，卸载时移除自身的检查。
 export function beforeNavigate(check: NavigationGuard): () => void {
   guard = check;
   return () => { if (guard === check) guard = undefined; };

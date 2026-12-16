@@ -1,10 +1,10 @@
-// 面板页面、媒体页面、画布页面的 preload：只把 PageApi 挂到 window.fox 上，组件管理、应用设置、窗口控制等接口这三种页面拿不到。
+// 面板页面、媒体页面、画布页面的 preload：仅将 PageApi 暴露为 window.fox，组件管理、应用设置、窗口控制等接口对这三种页面不可用。
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { PAGE_IPC, type MediaPlan, type PageApi, type PageLook, type PageSize, type PanelPlan } from '../shared/types.ts';
 import { visibleState } from './visible.ts';
 
-// 这块面板是不是正被显示：宿主每次变了都发来
+// 该面板是否正在显示：宿主在状态变化时发送
 const visible = visibleState();
 ipcRenderer.on(PAGE_IPC.visibleEvent, (_e, on: unknown) => visible.receive(on));
 

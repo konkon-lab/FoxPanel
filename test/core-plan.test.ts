@@ -6,7 +6,7 @@ import type { CodeComponent } from '../src/shared/types.ts';
 const comp = (id: string, config: Record<string, unknown> = {}, url = `fox://component/${id}/window.js`): CodeComponent => ({ id, name: id, config, url });
 const tick = (): Promise<void> => new Promise(r => setTimeout(r, 0));
 
-// 记下加载、卸载的次序；hold 里的组件加载到一半停住，等 gate 里它的函数被调用才加载完
+// 记下加载、卸载的次序；hold 里的组件加载中途暂停，待 gate 中对应函数被调用后完成加载
 function setup(): { events: string[]; hold: Set<string>; gate: Map<string, () => void>; failUnload: Set<string>; runner: PlanRunner } {
   const events: string[] = [];
   const hold = new Set<string>();
@@ -47,7 +47,7 @@ test('主窗口计划：只有设置变了的组件重新加载；组件增减�
   assert.deepEqual(events, ['reload page', 'reload page']);
 });
 
-test('主窗口计划：同一个组件连着变，重新加载一个接一个做，中间的那份跳过，最后是最后一份', async () => {
+test('主窗口计划：同一组件连续变更时依次重新加载，跳过中间的计划，最终采用最新一份', async () => {
   const { events, runner } = setup();
   await runner.start([comp('a.one', { n: 0 })]);
   events.length = 0;
@@ -56,7 +56,7 @@ test('主窗口计划：同一个组件连着变，重新加载一个接一个�
   runner.next([comp('a.one', { n: 3 })]);
   for (let i = 0; i < 6; i++) await tick();
   assert.deepEqual(events, ['unload a.one', 'load a.one#0 {"n":3}', 'loaded a.one {"n":3}']);
-  // 已经在重新加载时又变：等这一次做完才做下一次
+  // 重新加载期间再次变更：当前加载完成后再执行下一次
   events.length = 0;
   runner.next([comp('a.one', { n: 4 })]);
   await tick();
@@ -65,7 +65,7 @@ test('主窗口计划：同一个组件连着变，重新加载一个接一个�
   assert.deepEqual(events, ['unload a.one', 'load a.one#0 {"n":4}', 'loaded a.one {"n":4}', 'unload a.one', 'load a.one#0 {"n":5}', 'loaded a.one {"n":5}']);
 });
 
-test('主窗口计划：首次加载完成之前推来的计划留到加载完处理，只认最后一份', async () => {
+test('主窗口计划：首次加载完成之前推来的计划延至加载完成后处理，仅采用最新一份', async () => {
   const { events, hold, gate, runner } = setup();
   hold.add('a.slow');
   runner.next([comp('a.slow', { n: 9 })]);

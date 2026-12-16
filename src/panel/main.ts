@@ -1,6 +1,6 @@
 // 面板页面宿主：一块面板一页。向宿主取这一页的计划和外观，建 Cordis 根上下文和宿主服务(i18n、overlay)，
 // 加载服务组件的页面部分、根组件(铺满整页)，把各插槽的部件挂进根组件里带 data-slot 的元素(元素出现了才挂)；弹层容器在根组件之上。
-// 能滚动的区域按住拖动就滚(drag-scroll.ts)。计划变了由宿主让整页重载；深色和界面语言变了只换外观，不重载。
+// 可滚动区域支持按住拖动滚动(drag-scroll.ts)。计划变了由宿主让整页重载；深色和界面语言变了只换外观，不重载。
 // 部件可以报自己想要的大小(ctx.slot.prefer)，根组件看了决定要不要改这一页的宽高(ctx.panel.resize)。
 
 import { Context, type Plugin } from 'cordis';
@@ -18,7 +18,7 @@ import './style.css';
 const rootEl = document.getElementById('root')!;
 const overlayEl = document.getElementById('overlay')!;
 
-// 外观(深色、界面语言)：宿主推来新的就换。回调不返回值：返回值要过 preload 的隔离边界，响应式对象过不去
+// 外观(深色、界面语言)：宿主发送新外观时更新。回调不返回值：返回值需跨越 preload 隔离边界，响应式对象无法传递
 fox.onLook(next => { Object.assign(look, next); });
 // 这块面板是不是正被显示
 const visible = ref(true);
@@ -88,7 +88,7 @@ async function start(plan: PanelPlan): Promise<void> {
     link.href = plan.skin;
     document.head.append(link);
   }
-  // 这一页的宽高：根元素跟着它；要改时请宿主改，宿主回的是改成的宽高
+  // 该页的宽高：根元素随之调整；需修改时请求宿主，宿主返回修改后的宽高
   const size = reactive({ ...plan.size });
   watchEffect(() => {
     rootEl.style.width = `${size.width}px`;
@@ -97,12 +97,12 @@ async function start(plan: PanelPlan): Promise<void> {
   const resize = (width?: number, height?: number): void => {
     void fox.resize(width ?? null, height ?? null).then(next => { Object.assign(size, next); });
   };
-  // 显示在普通窗口里时页面底下垫棋盘格，看得出哪里是透明的
+  // 显示于普通窗口时页面底部显示棋盘格，用于标示透明区域
   document.documentElement.classList.toggle('fox-preview', plan.preview);
   if (plan.sound) installClick();
   installDragScroll();
 
-  // 各插槽的部件和它们的元素：根组件加载之前就建好，根组件一开始就看得到有哪些部件
+  // 各插槽的部件和它们的元素：在根组件加载前创建，根组件初始化时即可获知全部部件
   const parts: Record<string, PanelPart[]> = {};
   const mounts: PartMount<HTMLElement>[] = [];
   const preferred = new Map<HTMLElement, ShallowRef<PartSize | null>>();
@@ -120,7 +120,7 @@ async function start(plan: PanelPlan): Promise<void> {
       };
     });
   }
-  // 各插槽这一刻用哪个部件：这一页的组件说(ctx.panel.select)，根组件读了决定显示哪个
+  // 各插槽当前使用的部件：由该页组件指定(ctx.panel.select)，根组件据此决定显示哪个
   const selected = reactive<Record<string, string | null>>({});
   const panelService: PanelPageService = {
     id: plan.id,
@@ -162,7 +162,7 @@ async function start(plan: PanelPlan): Promise<void> {
   watchWaiting(root);
 }
 
-// 根元素和弹层跟外观：界面语言写进 lang(按语言选字体)，深色加 dark 类
+// 根元素和弹层随外观更新：界面语言写进 lang(按语言选字体)，深色加 dark 类
 watchEffect(() => {
   document.documentElement.lang = look.locale;
   for (const el of [rootEl, overlayEl]) {

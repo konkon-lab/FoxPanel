@@ -12,7 +12,7 @@ body {
   position: fixed;
   inset: 0;
 }
-/* 显示在普通窗口里时：页面底下垫棋盘格，看得出哪里是透明的 */
+/* 显示于普通窗口时：页面底部显示棋盘格，用于标示透明区域 */
 html.fox-preview {
   background: repeating-conic-gradient(#d9dbe0 0% 25%, #f4f5f7 0% 50%) 0 0 / 24px 24px;
 }

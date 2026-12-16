@@ -56,7 +56,7 @@ type WriteLog = (text: string, level?: LogLevel) => void;
 
 const NOOP = (): void => {};
 
-// 组件登记时传来的值的收窄；Vue 组件没法细查，非空就收
+// 组件登记时传入值的收窄；Vue 组件无法细致校验，非空即接受
 const isSlotType = (v: unknown): v is SlotType => (SLOT_TYPES as readonly unknown[]).includes(v);
 const isText = (v: unknown): v is Text => typeof v === 'string' || isObject(v);
 const isComponent = (v: unknown): v is Component => !!v;
@@ -68,7 +68,7 @@ const byOrder = (a: Entry, b: Entry): number => a.order - b.order || a.index - b
 // list 里属于一个组件的登记替换为 add 这一批
 const swapped = <T extends Entry>(list: T[], owner: string, add: T[]): T[] => [...list.filter(e => e.owner !== owner), ...add].sort(byOrder);
 
-// 一个组件的登记整批替换(同步完成，页面不会有一刻不在)；页面 id 已被别的组件占着的那几页不放进去
+// 同一组件的登记整批替换(同步完成，页面不会短暂缺失)；页面 id 已被其他组件占用的页面不予登记
 function replace(owner: string, next: Registry, log: WriteLog): void {
   const taken = new Set(windows.pages.filter(p => p.owner !== owner).map(p => p.id));
   for (const p of next.pages) if (taken.has(p.id)) log(`page id ${p.id} is already taken`, 'warn');
@@ -84,11 +84,11 @@ const hub = createBus((channel, data) => fox.busSend(channel, data), (channel, e
 fox.onBus(hub.deliver);
 const unloads = new Map<string, () => Promise<void>>();   // 组件 id → 卸载它(停掉插件、取消总线监听)
 
-// 加载一个组件：apply 里登记的收在 pending 里，加载完整批放进登记表(重新加载时旧的登记到这时才被替换)；之后登记的直接进表
+// 加载一个组件：apply 中的登记暂存于 pending，加载完成后整批写入登记表(重新加载时旧的登记到这时才被替换)；之后登记的直接进表
 async function load(c: CodeComponent, index: number): Promise<void> {
   let pending: Registry | null = { pages: [], slots: [], settings: [] };
   const log: WriteLog = (text, level) => fox.logWrite(c.id, String(text), level);
-  // 一项登记放进 pick 取的那张表，返回撤销它的函数(不管它还在 pending 里还是已经进了登记表)；
+  // 一项登记放进 pick 取的那张表，返回撤销函数(无论该项仍在 pending 中还是已写入登记表)；
   // 登记项标成不做响应式代理：登记表整批替换之后表里仍是这个对象，撤销时找得到
   const add = <T extends Entry>(pick: (r: Registry) => T[], item: T): (() => void) => {
     const entry = markRaw(item);
@@ -148,7 +148,7 @@ async function unload(id: string): Promise<void> {
   await stop?.();
 }
 
-// 按主进程的计划加载组件并跟着计划变；计划的监听在读首份计划之前挂上，这期间推来的不会漏
+// 按主进程的计划加载组件并随计划更新；计划监听在读取首份计划前注册，期间收到的计划不会遗漏
 export async function startWindows(): Promise<void> {
   const runner = createPlanRunner({
     load, unload,

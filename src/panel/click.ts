@@ -38,7 +38,7 @@ export function clickSamples(rate: number, strong: boolean): Float32Array<ArrayB
     }
     out[i] = Math.max(-1, Math.min(1, v));
   }
-  // 结尾 1 毫秒淡出，免得爆音
+  // 结尾 1 毫秒淡出，以避免爆音
   const fade = Math.round(rate * 0.001);
   for (let i = 0; i < fade; i++) {
     out[len - 1 - i]! *= i / fade;
@@ -61,7 +61,7 @@ function makeBuffer(ctx: AudioContext, strong: boolean): AudioBuffer {
   return buf;
 }
 
-// 播一声，每次音高随机差一点
+// 播放一次按键音，每次音高随机微调
 function click(strong: boolean): void {
   if (!audio) {
     const ctx = new AudioContext();

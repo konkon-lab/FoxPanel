@@ -35,9 +35,9 @@ export async function initStore(): Promise<void> {
   store.version = init.version;
   store.dataDir = init.dataDir;
   fox.onStats(s => { store.stats = s; });
-  // 日志行写进来之后没有人改：标成不做响应式代理，只有列表本身是响应式的
+  // 日志行写入后不再修改：标记为非响应式，仅列表本身为响应式
   store.logs = (await fox.logList()).map(l => markRaw(l));
-  // 推来的新行可能已经在初始列表里：按 id 只收更新的
+  // 收到的新日志行可能已在初始列表中：按 id 仅接收更新的行
   fox.onLog(lines => {
     const last = store.logs.at(-1)?.id ?? 0;
     store.logs.push(...lines.filter(l => l.id > last).map(l => markRaw(l)));

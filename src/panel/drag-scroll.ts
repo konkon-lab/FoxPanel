@@ -1,7 +1,7 @@
-// 拖动滚动：在能滚动的区域里按住左键拖动超过 DRAG_START_PX，内容就跟着指针滚(改 scrollLeft / scrollTop)，
-// 这一次按下到松开不算点击(松开后的 click 事件到这里为止，页面里别的监听都收不到)。VR 里只有左键，滚动靠它；所有面板的页面都装。
-// 按下那一刻就做事的控件(监听 mousedown 的)拦不住：放在能滚动的区域里的按钮要监听 click。
-// 判断和计算是纯函数；接到鼠标事件上的部分在 watchDrag，installDragScroll 把它装到页面的文档上。
+// 拖动滚动：在能滚动的区域里按住左键拖动超过 DRAG_START_PX，内容随指针滚动(改 scrollLeft / scrollTop)，
+// 本次按下到松开不视为点击(松开后的 click 事件在此拦截，页面中其他监听不会收到)。VR 中仅有左键，滚动依赖左键；所有面板页面均启用。
+// 在按下时立即响应的控件(监听 mousedown)无法拦截：放在能滚动的区域里的按钮要监听 click。
+// 判断和计算是纯函数；绑定鼠标事件的部分位于 watchDrag，installDragScroll 将其安装到页面文档上。
 
 export const DRAG_START_PX = 8;   // 按住之后指针移动超过这么多像素(沿能滚动的方向)才算拖动
 
@@ -57,7 +57,7 @@ export function startDrag<E extends ScrollBox>(box: E, axes: ScrollAxes, x: numb
 // 一个方向上内容该滚到哪：按下时的位置减去指针移动的量，夹在 0 和能滚的最大值之间
 const scrolled = (start: number, moved: number, content: number, view: number): number => Math.min(Math.max(0, content - view), Math.max(0, start - moved));
 
-// 按住时指针移到 (x, y)：沿能滚的方向移动超过 DRAG_START_PX 之后算拖动，内容跟着指针走。
+// 按住时指针移到 (x, y)：沿能滚的方向移动超过 DRAG_START_PX 之后算拖动，内容随指针移动。
 // 返回新的状态和内容该滚到的位置；还不算拖动时位置为 null
 export function moveDrag<E extends ScrollBox>(drag: Drag<E>, x: number, y: number): { drag: Drag<E>; to: { left: number; top: number } | null } {
   const dx = x - drag.x;
@@ -85,7 +85,7 @@ export interface PressEvent {
   stopImmediatePropagation(): void;
 }
 
-// 向页面问的三样：事件的目标是不是元素、一个元素外面的那一层、一个元素算出来的 overflow
+// 需从页面获取的三项信息：事件的目标是不是元素、一个元素外面的那一层、一个元素算出来的 overflow
 export interface DragDom<E> {
   element(target: unknown): E | null;
   parent(el: E): E | null;
@@ -94,10 +94,10 @@ export interface DragDom<E> {
 
 export type DragEventType = 'mousedown' | 'mousemove' | 'mouseup' | 'click';
 
-// 接到鼠标事件上：listen 登记一种事件的监听(要在别的监听之前收到)，按下、移动、松开、点击都过这里
+// 绑定鼠标事件：listen 登记一种事件的监听(须先于其他监听接收)，按下、移动、松开、点击事件均经此处理
 export function watchDrag<E extends ScrollBox>(listen: (type: DragEventType, fn: (e: PressEvent) => void) => void, dom: DragDom<E>): void {
   let drag: Drag<E> | null = null;
-  let swallow = false;   // 刚拖动过：接下来的那一次 click 不往下传
+  let swallow = false;   // 刚完成拖动：拦截随后的一次 click 事件
 
   const axesOf = (el: E): ScrollAxes => {
     const style = dom.overflow(el);
@@ -131,7 +131,7 @@ export function watchDrag<E extends ScrollBox>(listen: (type: DragEventType, fn:
     if (e.button !== 0) return;
     swallow = drag?.active === true;
     drag = null;
-    // 松开之后紧跟着的 click 已经发完：之后的点击照常
+    // 松开后随即触发的 click 已派发完毕：后续点击正常处理
     if (swallow) setTimeout(() => { swallow = false; }, 0);
   });
 
@@ -143,7 +143,7 @@ export function watchDrag<E extends ScrollBox>(listen: (type: DragEventType, fn:
   });
 }
 
-// 装到页面上：整个文档里按下、移动、松开、点击都先过这里(捕获阶段)
+// 安装到页面：文档内的按下、移动、松开、点击事件均先经此处理(捕获阶段)
 export function installDragScroll(): void {
   watchDrag((type, fn) => document.addEventListener(type, fn, true), {
     element: target => (target instanceof Element ? target : null),

@@ -1,5 +1,5 @@
-// 面板页面和媒体页面里的远程服务(ctx.relay)：只能用生效的那个提供方，不能提供、不能订阅全部提供方，取把手时的选项不看。
-// 每个名字向宿主订阅一次，这一页的组件共用；状态和生效的提供方是 Vue 响应式的，宿主推来新状态时只给内容变了的字段赋值，
+// 面板页面和媒体页面里的远程服务(ctx.relay)：仅能使用生效的提供方，不能提供服务、不能订阅全部提供方，忽略获取把手时的选项。
+// 每个名字向宿主订阅一次，这一页的组件共用；状态和生效的提供方是 Vue 响应式的，宿主发送新状态时仅对内容变化的字段赋值，
 // 内容没变的字段不触发依赖它的计算和渲染。
 
 import { reactive, shallowRef, toRaw } from 'vue';
@@ -78,6 +78,6 @@ export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) =>
   return relayOver(use, () => {
     throw new Error('页面里的组件不能提供远程服务');
   }, () => {
-    throw new Error('页面里的组件只能用生效的那个提供方');
+    throw new Error('页面中的组件仅能使用生效的提供方');
   });
 }

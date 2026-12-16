@@ -4,7 +4,7 @@ import type { Plugin } from 'cordis';
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import type { CodeComponent } from '../src/shared/types.ts';
 
-// 假的 window.fox：记下页面发给宿主的总线消息、频道登记和日志；deliver 像宿主那样把一条总线消息送进页面
+// 模拟 window.fox：记录页面发给宿主的总线消息、频道登记和日志；deliver 模拟宿主向页面投递一条总线消息
 const calls: unknown[][] = [];
 let deliver: (channel: string, data: unknown) => void = () => undefined;
 const fox = {
@@ -19,7 +19,7 @@ const fox = {
 };
 Object.assign(globalThis, { window: { fox } });
 
-// services.ts 一加载就用 window.fox：在假接口装好之后加载
+// services.ts 加载时即使用 window.fox：须在模拟接口就绪后加载
 const { loadPlugin, reportWaiting } = await import('../src/panel/services.ts');
 const { Context } = await import('cordis');
 
@@ -39,7 +39,7 @@ test('页面里的总线：组件监听的频道向宿主登记一次，宿主�
   });
   await loadPlugin(root, comp('a.one'), {}, listener('one'));
   await loadPlugin(root, comp('a.two'), {}, listener('two'));
-  // 两个组件都听的频道只登记一次
+  // 两个组件均监听的频道仅登记一次
   assert.deepEqual(take(), [
     ['listen', 'a.tts/play', true], ['listen', 'a.one/own', true], ['listen', 'talk', true],
     ['listen', 'a.two/own', true],
@@ -48,12 +48,12 @@ test('页面里的总线：组件监听的频道向宿主登记一次，宿主�
   deliver('a.two/own', 1);
   deliver('a.none/x', 2);
   assert.deepEqual(got, ['one play mp3', 'two play mp3', 'two own 1']);
-  // 组件发的：交给宿主转出去
+  // 组件发送的消息：交由宿主转发
   deliver('talk', null);
   assert.deepEqual(take(), [['send', 'a.one/reply', 'pong'], ['send', 'a.two/reply', 'pong']]);
 });
 
-test('页面里的总线：组件加载失败时取消它登记的监听，没有别的组件在听的频道向宿主取消登记，并写进运行日志', async () => {
+test('页面中的总线：组件加载失败时取消其登记的监听，无其他组件监听的频道向宿主取消登记，并写入运行日志', async () => {
   const root = new Context();
   const keeper: Plugin = { name: 'keeper', apply(ctx: PageContext) { ctx.bus.on('shared/ch', () => undefined); } };
   const broken: Plugin = {
@@ -80,7 +80,7 @@ test('页面里的总线：组件加载失败时取消它登记的监听，没�
   ]);
 });
 
-test('页面里的组件在等服务：不挡住后面的组件；查的时候每个等着的服务记一行日志，服务都有了组件自己起来，再查没有可记的', async () => {
+test('页面中的组件等待服务：不阻塞后续组件；检查时每个待提供的服务记录一条日志，服务齐备后组件自动启动，再次检查时无需记录', async () => {
   const root = new Context();
   const applied: string[] = [];
   const waiting: Plugin = { name: 'waiting', inject: ['kb', 'keys'], apply() { applied.push('waiting'); } };
@@ -94,7 +94,7 @@ test('页面里的组件在等服务：不挡住后面的组件；查的时候�
     ['log', 'a.part', 'waiting for service: kb', 'warn'],
     ['log', 'a.part', 'waiting for service: keys', 'warn'],
   ]);
-  // 一个服务有了：只剩另一个
+  // 一个服务已提供：仅剩另一个
   const provider = (name: string): Plugin => ({ name: `provide-${name}`, apply(ctx: PageContext) { ctx.provide(name, {}); } });
   await loadPlugin(root, comp('a.ime'), {}, provider('kb'));
   reportWaiting(root);
