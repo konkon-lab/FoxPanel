@@ -1,5 +1,5 @@
 // 力导向布局：连线弹簧、节点互斥、向中心收拢；alpha 从 1 衰减到 ALPHA_MIN 停下。
-// 拖动时把节点钉在 fx / fy，并把 alphaTarget 提到 0 以上让其余节点跟着动。坐标和距离都是画布(viewBox)单位。
+// 拖动时将节点固定在 fx / fy，并将 alphaTarget 提升至 0 以上，使其余节点随之运动。坐标和距离均为画布(viewBox)单位。
 
 export interface SimNode {
   x: number;
@@ -18,12 +18,12 @@ export interface SimLink<N extends SimNode> {
 
 const DISTANCE = 100;                // 连线的目标长度
 const REPULSION = -200;              // 互斥力的强度(负数 = 推开)
-const VELOCITY_DECAY = 0.4;          // 每步速度减掉的比例
+const VELOCITY_DECAY = 0.4;          // 每步速度的衰减比例
 const ALPHA_MIN = Math.exp(-6);      // alpha 低于它时停下
 const ALPHA_DECAY = 1 - Math.pow(ALPHA_MIN, 1 / Math.exp(7));   // 每步 alpha 向 alphaTarget 靠近的比例：从 1 降到 ALPHA_MIN 约 e^7 ≈ 1100 步
 const CENTER_STRENGTH = 0.1;         // 向中心收拢的强度，横竖两个方向按画布形状分
 const SPREAD = 10;                   // 没有位置的节点初始排布的半径步长
-const NUDGE = 1e-6;                  // 两点重合时用的位移，免得除以 0
+const NUDGE = 1e-6;                  // 两点重合时使用的微小位移，以避免除以 0
 
 export class Simulation<N extends SimNode> {
   alpha = 1;            // 当前的活跃程度：各个力都乘它
@@ -48,7 +48,7 @@ export class Simulation<N extends SimNode> {
     for (const l of links) for (const n of [l.source, l.target]) this.degree.set(n, (this.degree.get(n) ?? 0) + l.weight);
   }
 
-  // 画布的宽高(只看比例)：越宽横向收拢越弱，图跟着摊成画布的形状；量不到(都是 0)时两个方向一样
+  // 画布宽高(仅取比例)：画布越宽横向收拢越弱，图形随之铺展为画布比例；无法获取尺寸(均为 0)时两个方向相同
   resize(width: number, height: number): void {
     const sum = width + height || 1;
     this.center = { x: CENTER_STRENGTH * (height / sum || 0.5), y: CENTER_STRENGTH * (width / sum || 0.5) };
@@ -58,7 +58,7 @@ export class Simulation<N extends SimNode> {
     return this.alpha >= ALPHA_MIN || this.alphaTarget > 0;
   }
 
-  // 把 alpha 提到至少这个值，让布局接着动
+  // 将 alpha 提升至不低于该值，使布局继续运动
   restart(alpha: number): void {
     this.alpha = Math.max(this.alpha, alpha);
   }
@@ -67,7 +67,7 @@ export class Simulation<N extends SimNode> {
   tick(): void {
     this.alpha += (this.alphaTarget - this.alpha) * ALPHA_DECAY;
     const a = this.alpha;
-    // 连线：强度 = 权重 / 两端较小的度数；度数大的一端动得少
+    // 连线：强度 = 权重 / 两端较小的度数；度数较大的一端位移较小
     for (const l of this.links) {
       const s = l.source;
       const t = l.target;

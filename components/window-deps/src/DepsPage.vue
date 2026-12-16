@@ -1,6 +1,6 @@
 <!-- 依赖图：只画正在运行的组件。力导向布局，宿主 → 分组 → 组件是实线，提供服务的组件 → 必需或选用它的组件是虚线(同一对组件一条)；
      提供服务的节点中间画「+」，分组和宿主是空心圆环。名字用组件 id 和 Group [分组]。节点可以拖动，点击不跳转；
-     悬停节点高亮它往上的整条链，悬停连线高亮这条线，其余淡掉；提示框跟着鼠标 -->
+     悬停节点高亮它往上的整条链，悬停连线高亮该连线，其余淡化；提示框随鼠标移动 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { t } from './i18n.ts';
@@ -16,7 +16,7 @@ const tree = computed(() => comps.value?.tree ?? []);
 const ARROW_LENGTH = 10;                // 箭头两条边的长度
 const ARROW_OFFSET = 10;                // 箭头尖离目标节点圆心的距离
 const ARROW_ANGLE = Math.PI / 6;        // 箭头的边和连线的夹角(弧度)
-const MARGIN = 100;                     // 视口在节点外框四周留的空
+const MARGIN = 100;                     // 视口在节点外框四周的留白
 // 节点各部分的大小：[平时, 悬停时]
 const NODE_RADIUS = [9, 12] as const;   // 外圆半径
 const RING_RADIUS = [5, 8] as const;    // 分组和宿主的内圆半径
@@ -40,7 +40,7 @@ interface GLink extends SimLink<GNode> {
 const box = ref<HTMLElement | null>(null);
 const nodes = shallowRef<GNode[]>([]);
 const links = shallowRef<GLink[]>([]);
-const frame = ref(0);   // 每帧加一，让模板跟着重画
+const frame = ref(0);   // 每帧递增，触发模板重绘
 const sim = new Simulation<GNode>();
 
 // 按组件树建图，只取正在运行的组件；已有的节点保留位置
@@ -79,7 +79,7 @@ function build(): void {
   run();
 }
 
-// 动画：模拟还在动就每帧走几步
+// 动画：模拟未停止时每帧推进若干步
 let raf = 0;
 function run(): void {
   if (raf) return;
@@ -123,14 +123,14 @@ const drawn = computed(() => {
   void frame.value;
   return links.value.map((l, i) => ({ i, l, a: arrow(l) }));
 });
-// 每帧给模板一个新数组，节点跟着重画
+// 每帧向模板提供新数组，触发节点重绘
 const shown = computed(() => {
   void frame.value;
   return [...nodes.value];
 });
 
 // 高亮：悬停节点 → 它和所有往上的节点、连线；悬停连线 → 这条线和两端。
-// 用 shallowRef 存节点和连线本身：下面按对象是不是同一个来比，ref 给出的响应式代理和原对象对不上
+// 用 shallowRef 保存节点和连线本身：以下按对象引用比较，ref 返回的响应式代理与原对象不相等
 const hoverNode = shallowRef<GNode | null>(null);
 const hoverLink = shallowRef<GLink | null>(null);
 const sub = computed(() => {
@@ -157,7 +157,7 @@ const sub = computed(() => {
 // 节点某一部分的大小：悬停的节点用大的
 const sized = (pair: readonly [number, number], n: GNode): number => pair[hoverNode.value === n ? 1 : 0];
 
-// 提示框：跟着鼠标
+// 提示框：随鼠标移动
 const tip = reactive({ text: '', x: 0, y: 0, show: false });
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
 function showTip(text: string, e: MouseEvent): void {
@@ -178,7 +178,7 @@ function enterNode(n: GNode, e: MouseEvent): void {
   if (n.services.length) lines.push(t('deps.tipProvides', { name: n.services.join('，') }));
   showTip(lines.join('\n'), e);
 }
-// 拖着的节点保持高亮；鼠标移出了它的事记下，松手时收起
+// 拖动中的节点保持高亮；记录鼠标是否移出该节点，释放时取消高亮
 function leaveNode(n: GNode): void {
   if (dragging?.node === n) {
     dragging.left = true;
@@ -230,14 +230,14 @@ function endDrag(): void {
   node.fy = null;
   dragging = null;
   sim.alphaTarget = 0;
-  // 松手时鼠标已经不在这个节点上：收起它的高亮；提示框正显示悬停连线的内容时留着
+  // 释放时鼠标已离开该节点：取消其高亮；提示框正显示悬停连线内容时保持显示
   if (left && hoverNode.value === node) {
     hoverNode.value = null;
     if (!hoverLink.value) hideTip();
   }
 }
 
-// 画布的宽高交给模拟；只有第一次量到(刚挂上)时按它收拢一遍，之后大小变了停下的图不动
+// 画布宽高交给模拟；仅在首次获取尺寸(挂载后)时据此重新收拢布局，之后尺寸变化不再移动已静止的图
 let observer: ResizeObserver | null = null;
 let measured = false;
 onMounted(() => {

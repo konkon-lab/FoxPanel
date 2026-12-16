@@ -1,5 +1,5 @@
 <!-- 仪表盘：标题和每日一言；两列卡片：组件清单声明的快捷设置卡和组件经插槽 dashboard 放进来的卡片(area 选列，同列按 order)；
-     左列最下面留一块空位；两列等高 -->
+     左列底部预留空位；两列等高 -->
 <script setup lang="ts">
 import { computed, onMounted, type Component } from 'vue';
 import { locale, store, textOf, windows } from '@konkon-lab/foxpanel-window';
@@ -10,12 +10,12 @@ import { loadQuote, quote } from './quote.ts';
 
 type Card = { key: string; order: number; slot: Component } | { key: string; order: number; row: ComponentRow; card: DashboardCard };
 
-// 一列的卡片：清单声明的(组件关着也显示)和插槽里的，按 order 排
+// 一列的卡片：清单声明的卡片(组件停用时亦显示)和插槽中的卡片，按 order 排序
 const cardsOf = (area: string): Card[] => [
   ...store.comps.rows.flatMap(row => (row.dashboard?.area === area ? [{ key: row.id, order: row.dashboard.order, row, card: row.dashboard }] : [])),
   ...windows.slots.filter(s => s.type === 'dashboard' && (s.area || 'left') === area).map((s, i) => ({ key: `${s.owner}:${i}`, order: s.order, slot: s.component })),
 ].sort((a, b) => a.order - b.order);
-// 两列；spare = 最下面留一块空位
+// 两列；spare 表示底部预留空位
 const columns = computed(() => [
   { area: 'left', cards: cardsOf('left'), spare: true },
   { area: 'right', cards: cardsOf('right'), spare: false },
@@ -51,7 +51,7 @@ onMounted(() => { void loadQuote(); });
 </template>
 
 <style scoped>
-/* 铺满内容区：宽度跟窗口，两列等高并向下撑满 */
+/* 填满内容区：宽度随窗口变化，两列等高并向下填满 */
 .dash {
   min-height: 100%;
   padding: 16px 32px 20px;

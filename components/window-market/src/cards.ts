@@ -1,4 +1,4 @@
-// 市场页卡片的数据(纯函数)：一个包算成一张卡片(显示名、简介、类别、成员表、状态、「打开」去哪)，
+// 市场页卡片的数据(纯函数)：每个包生成一张卡片(显示名、简介、类别、成员表、状态、「打开」的目标)，
 // 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的组件。
 
 import { textOf } from '@konkon-lab/foxpanel-window';
@@ -6,7 +6,7 @@ import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, Marke
 import { formNameIn } from '../../_shared/window/i18n.ts';
 import { packKey } from '../../_shared/window/packs.ts';
 
-// 状态：没从 npm 装过这个包算未安装(本地装的同 id 组件会被 npm 装的替换)
+// 状态：未从 npm 安装过该包视为未安装(本地安装的同 id 组件将被 npm 安装的替换)
 export type State = 'notInstalled' | 'installed' | 'updatable';
 export const STATES: readonly State[] = ['notInstalled', 'installed', 'updatable'];
 
@@ -24,7 +24,7 @@ export interface Member {
   main: boolean;      // 主组件
 }
 
-// 「打开」去哪：组件的详情，或组合包页(group 是它的 key)
+// 「打开」的目标：组件详情或组合包页(group 为其 key)
 export type Target = { component: string } | { group: string };
 
 // 一张卡片：市场里的包和按它算好的显示内容
@@ -39,12 +39,12 @@ export interface Card {
   listed: Member[];                      // 卡片上列出的成员
   more: number;                          // 没列出的成员个数
   dataOnly: boolean;                     // 纯数据：包里的组件都不带程序
-  installed: ComponentRow | undefined;   // 已装的同 id 组件；组合包是主组件，主组件没装着时是第一个装着的成员
-  open: Target | null;                   // 没装着时为 null
+  installed: ComponentRow | undefined;   // 已安装的同 id 组件；组合包取主组件，主组件未安装时取第一个已安装的成员
+  open: Target | null;                   // 未安装时为 null
   state: State;
 }
 
-// 算卡片要看的东西：组件列表、装着的组合包和界面语言
+// 生成卡片所需的数据：组件列表、已安装的组合包和界面语言
 export interface CardSource {
   rows: readonly ComponentRow[];
   packs: readonly PackInfo[];
@@ -129,7 +129,7 @@ export function shownBy(c: Card, f: Filter): boolean {
   return (!f.category || categoriesOf(c).includes(f.category)) && (!f.state || c.state === f.state) && (!f.dataOnly || c.dataOnly);
 }
 
-// 装包 name 时和已装组件重复的组件(ids 是包里各组件的 id)。
+// 安装包 name 时与已安装组件重复的组件(ids 为包内各组件的 id)。
 // 组合包(pack 为真)：同 id 的组件由别的 npm 包提供，或是本地装的(不是开发文件夹、不属于同名的组合包)；
 // 单组件包：同 id 的组件属于从 npm 装的别的组合包
 export function conflictsOf(name: string, ids: readonly string[], rows: readonly ComponentRow[], pack: boolean): ComponentRow[] {
@@ -140,7 +140,7 @@ export function conflictsOf(name: string, ids: readonly string[], rows: readonly
   });
 }
 
-// 这个包已装的版本(确认框里「替换已装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件；没有时为 null
+// 这个包已装的版本(确认框里「将替换已安装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件；没有时为 null
 export function replacedVersion(item: MarketItem, rows: readonly ComponentRow[]): string | null {
   const row = item.pack ? rows.find(r => r.npm === item.name) : rows.find(r => r.id === item.component.id);
   return row?.version ?? null;

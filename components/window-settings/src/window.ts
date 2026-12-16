@@ -1,4 +1,4 @@
-// 设置组件：注册侧栏入口「设置」(排在最后)和设置页，提供 settings 服务(三节、配置项在不在设置页改)；本组件的配置(界面语言、关闭窗口时、以管理员身份运行、主题、缩放、更新)
+// 设置组件：注册侧栏入口「设置」(排在最后)和设置页，提供 settings 服务(三节、配置项是否在设置页编辑)；本组件的配置(界面语言、关闭窗口时、以管理员身份运行、主题、缩放、更新)
 // 分别登记到「常规」「外观」「更新与关于」，加载时把值交给宿主；「更新与关于」还放版本和检查更新、数据文件夹；关闭询问对话框和新版本弹窗放在整个窗口上(插槽 app)。
 
 import { Settings } from '@lucide/vue';
@@ -20,10 +20,10 @@ const LANGUAGES: readonly LanguageSetting[] = ['system', 'zh-Hans', 'zh-Hant', '
 const ACTIONS: readonly CloseAction[] = ['ask', 'tray', 'quit'];
 const THEMES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 
-// 设置页画得出来的配置项类型(开关、选择、数字、文字)；别的类型留在组件页改
+// 设置页可显示的配置项类型(开关、选择、数字、文字)；其他类型在组件页编辑
 const DRAWN: readonly SettingDef['type'][] = ['toggle', 'select', 'number', 'text'];
 
-// 配置值在取值表里就用它，否则用默认值
+// 配置值在取值表内时采用该值，否则采用默认值
 const pick = <T extends string>(v: unknown, list: readonly T[], d: T): T => list.find(x => x === v) ?? d;
 
 export default {

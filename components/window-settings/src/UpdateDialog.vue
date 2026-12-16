@@ -2,8 +2,8 @@
      上：新版本号，下一行是当前版本和发布日期，右边是用浏览器打开发布页的链接(更新源给了发布页才有)。
      中：这一版的更新日志(小标题、列表项、段落，只有文字)，多了在框里滚。
      下：左边是下载进度或「已下载」，右边「跳过此版本」「稍后」和主按钮(下载更新 / 重启并安装)。
-     点「稍后」、遮罩、Esc 关掉后这次运行里同一个版本不再弹；点「跳过此版本」以后都不再为这个版本弹。
-     开不开、左下角写什么、主按钮是哪个在 update-view.ts -->
+     点击「稍后」、遮罩或按 Esc 关闭后，本次运行中不再为同一版本弹出；点击「跳过此版本」后不再为该版本弹出。
+     是否显示、左下角文字和主按钮由 update-view.ts 决定 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NButton, NModal } from 'naive-ui';
@@ -13,7 +13,7 @@ import { t } from './i18n.ts';
 import { progressOf, promptButtonOf, promptOf } from './update-view.ts';
 
 const show = computed(() => promptOf(store.update, dismissed.value, skipped.value));
-// 标题下面那一行：当前版本，有发布日期时接在后面
+// 标题下方一行：当前版本，有发布日期时附于其后
 const about = computed(() => {
   const current = t('upd.current', { v: store.version });
   return store.update.date ? `${current} · ${t('upd.released', { d: store.update.date })}` : current;

@@ -1,5 +1,5 @@
-// 「更新与关于」里版本一行右边显示什么：更新状态对到徽标(文案的键、参数、色调)和按钮(做什么、能不能点)；
-// 新版本弹窗开不开、左下角写什么、主按钮是哪个。
+// 「更新与关于」中版本行右侧的显示内容：更新状态对应的徽标(文案的键、参数、色调)和按钮(动作、是否可用)；
+// 新版本弹窗是否显示、左下角文字、主按钮。
 
 // 更新状态里用到的部分
 export interface UpdateView {
@@ -32,9 +32,9 @@ export function badgeOf(u: UpdateView): Badge | null {
 }
 
 export interface UpdateButton {
-  action: 'install' | 'download' | 'check';   // 下好了 → 重启安装；有新版本没下载 → 下载；其余 → 检查
+  action: 'install' | 'download' | 'check';   // 已下载 → 重启安装；有新版本未下载 → 下载；其余 → 检查
   text: 'upd.restartInstall' | 'upd.downloadUpdate' | 'upd.checkUpdate';
-  disabled: boolean;                           // 开发版和没有更新源的版本检查不了
+  disabled: boolean;                           // 开发版和未配置更新源的版本无法检查更新
 }
 
 export function buttonOf(state: string): UpdateButton {
@@ -45,14 +45,14 @@ export function buttonOf(state: string): UpdateButton {
 
 // ---------- 新版本弹窗 ----------
 
-// 弹窗开着没有：有新版本(发现了、下载中、下好了)且知道版本号，这个版本这次运行里没被关掉过(dismissed 是关掉的那个版本)，
-// 也不是用户说了跳过的那个版本(skipped)
+// 弹窗是否显示：存在新版本(已发现、下载中、已下载)且版本号已知，该版本本次运行中未被关闭(dismissed 为已关闭的版本)，
+// 且不是用户选择跳过的版本(skipped)
 export function promptOf(u: UpdateView, dismissed: string | null, skipped: string | null = null): boolean {
   if (u.state !== 'available' && u.state !== 'downloading' && u.state !== 'downloaded') return false;
   return !!u.version && u.version !== dismissed && u.version !== skipped;
 }
 
-// 弹窗左下角的进展：下载中是进度(文字和进度条)，下好了是一句话，还没下载时没有
+// 弹窗左下角的进度：下载中显示进度(文字和进度条)，已下载显示一行提示，未下载时不显示
 export interface PromptProgress {
   key: 'upd.bgDownloading' | 'upd.ready';
   params: Record<string, number>;
@@ -65,7 +65,7 @@ export function progressOf(u: UpdateView): PromptProgress | null {
   return null;
 }
 
-// 弹窗的主按钮：下好了 → 重启并安装；下载中 → 重启并安装(点不了)；有新版本没下载 → 下载更新
+// 弹窗的主按钮：已下载 → 重启并安装；下载中 → 重启并安装(不可用)；有新版本未下载 → 下载更新
 export function promptButtonOf(state: string): UpdateButton {
   if (state === 'downloading') return { action: 'install', text: 'upd.restartInstall', disabled: true };
   return buttonOf(state);

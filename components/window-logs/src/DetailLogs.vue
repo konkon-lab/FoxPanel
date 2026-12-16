@@ -1,4 +1,4 @@
-<!-- 组件详情里的「运行日志」一节(插槽 component-details)：这个组件最近的日志；一条都没有时不显示；日志组件自己的详情里不显示 -->
+<!-- 组件详情里的「运行日志」一节(插槽 component-details)：该组件的近期日志；无日志时不显示；日志组件自身的详情中不显示 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { store } from '@konkon-lab/foxpanel-window';

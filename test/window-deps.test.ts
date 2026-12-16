@@ -38,7 +38,7 @@ test('依赖图的线：同一对组件之间只连一条', () => {
   ]);
 });
 
-test('依赖图的线：没有提供者、没选、另一头不在图里的不连', () => {
+test('依赖图的线：没有提供者、没选、另一端不在图中的不绘制连线', () => {
   const rows = [
     row('synth', { provides: ['synthesizer'] }),
     row('tts', { requires: [use('osc', null), use('usage', 'stopped')], picks: [use('synthesizer', null), use('translation', 'stopped'), use('synthesizer', 'synth')] }),

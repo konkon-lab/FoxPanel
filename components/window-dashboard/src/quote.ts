@@ -4,7 +4,7 @@ import { reactive } from 'vue';
 import { dayOf, isObject } from '../../_shared/util.ts';
 
 const API = 'https://v1.hitokoto.cn/?encode=json&c=d&c=i&c=k';   // 一言接口；c 是句子类别：文学、诗词、哲学
-const CACHE_KEY = 'foxpanel.quote';   // localStorage 里存当天那一句的键
+const CACHE_KEY = 'foxpanel.quote';   // localStorage 中保存当日语句的键
 const TIMEOUT_MS = 5000;           // 接口请求的超时(毫秒)
 
 interface Quote {
@@ -31,7 +31,7 @@ function set(q: Quote): void {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-// 缓存里当天的那一句；没有、不是当天的或格式不对返回 null
+// 缓存中的当日语句；缺失、非当日或格式错误时返回 null
 export function fromCache(raw: string | null, today: string): Quote | null {
   try {
     const c: unknown = JSON.parse(raw ?? 'null');
@@ -43,18 +43,18 @@ export function fromCache(raw: string | null, today: string): Quote | null {
   }
 }
 
-// 接口返回里的那一句(出处优先用作者)；格式不对返回 null
+// 接口返回的语句(出处优先取作者)；格式错误时返回 null
 export function fromApi(body: unknown): Quote | null {
   if (!isObject(body)) return null;
   const text = str(body['hitokoto']);
   return text ? { text, from: str(body['from_who']) || str(body['from']) } : null;
 }
 
-// 读当天缓存，没有就请求接口
+// 读取当日缓存，缺失时请求接口
 export async function loadQuote(): Promise<void> {
   const today = dayOf(new Date());
   let raw: string | null = null;
-  try { raw = localStorage.getItem(CACHE_KEY); } catch { /* 读不了就重新取 */ }
+  try { raw = localStorage.getItem(CACHE_KEY); } catch { /* 读取失败时重新请求 */ }
   const cached = fromCache(raw, today);
   if (cached) return set(cached);
   set(LOCAL[new Date().getDate() % LOCAL.length] ?? LOCAL[0]!);
@@ -63,6 +63,6 @@ export async function loadQuote(): Promise<void> {
     const q = fromApi(await res.json());
     if (!q) return;
     set(q);
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ...q, day: today })); } catch { /* 存不了就下次再取 */ }
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ...q, day: today })); } catch { /* 保存失败时下次重新请求 */ }
   } catch { /* 离线时用内置语句 */ }
 }

@@ -1,7 +1,7 @@
 <!-- 依赖管理：标题行(全部更新、应用更改、手动添加、刷新)；通栏表格 组件 / 本地版本 / 目标版本 / 操作。
-     一个组合包一行(包名和组件数)，换版本、移除都是整个包一次。
-     从 npm 装的组件能选仓库里的版本(新的在前)，全部更新换到各自的最新版；
-     目标版本改了或选「移除」后这一行标成改过，点「修改」或「应用更改」生效；开发文件夹里的组件不能在这里改，保护名单里的组件没有「移除」 -->
+     每个组合包占一行(包名和组件数)，更换版本和移除均以整个组合包为单位执行。
+     从 npm 安装的组件可选择仓库中的版本(新版本在前)，「全部更新」将各组件更新至最新版本；
+     修改目标版本或选择「移除」后该行标记为已更改，点击「修改」或「应用更改」后生效；开发文件夹中的组件不可在此修改，保护名单内的组件不提供「移除」 -->
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { NButton, NDropdown, NSelect } from 'naive-ui';
@@ -65,7 +65,7 @@ const options = (e: Entry): { value: string; label: string }[] => targetValues(e
 const changes = computed(() => rows.value.filter(changed));
 const updatable = computed(() => rows.value.filter(outdated));
 
-// 改过的行：换版本直接装；有移除的先确认(组合包写出它里面的全部组件)
+// 已更改的行：更换版本时直接安装；含移除操作时先确认(组合包列出其包含的全部组件)
 const confirming = ref<Entry[]>([]);
 const showConfirm = computed({ get: () => confirming.value.length > 0, set: v => { if (!v) confirming.value = []; } });
 const removing = computed(() => confirming.value.filter(e => targetOf(e) === REMOVE));
@@ -77,7 +77,7 @@ function apply(list: Entry[]): void {
   if (list.some(e => targetOf(e) === REMOVE)) confirming.value = list;
   else void run(list);
 }
-// 一行只发一次：组合包的卸载对它的一个组件发，整个包一起卸
+// 每行仅发送一次请求：组合包的卸载请求针对其中一个组件发送，整个组合包随之卸载
 async function run(list: readonly Entry[]): Promise<void> {
   busy.value = true;
   for (const e of list) {
@@ -94,7 +94,7 @@ async function confirmApply(): Promise<void> {
   confirming.value = [];
   await run(list);
 }
-// 全部更新：npm 装的换到最新版
+// 全部更新：将从 npm 安装的组件更新至最新版本
 function updateAll(): void {
   for (const e of updatable.value) target[e.key] = latestOf(e) ?? e.version;
   void run(updatable.value);

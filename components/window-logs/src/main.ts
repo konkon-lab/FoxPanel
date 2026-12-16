@@ -1,6 +1,6 @@
 // 日志组件的主进程部分：把运行日志按设置写进文件(记录等级、数据文件夹里的目录、保存天数、单个文件大小 KB)。
 // 组件进程重启时宿主会补发内存里的行：记下处理到哪一行(时间 + 行号)，不在它之后的行跳过。
-// 宿主一次推来一批行(刚接上时是补发的全部)，整批收完落盘一次：日志在前，标记在后。
+// 宿主每次推送一批行(建立连接时为补发的全部行)，整批接收完毕后落盘一次：日志在前，标记在后。
 
 import path from 'node:path';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
@@ -28,7 +28,7 @@ export default {
     const markFile = path.join(dir, MARK_FILE);
     let mark = readMark(markFile);
 
-    // 这一批的落盘：排在本轮同步收行之后
+    // 本批次落盘：在本轮同步接收各行之后执行
     let scheduled: NodeJS.Immediate | undefined;
     const flush = (): void => {
       scheduled = undefined;

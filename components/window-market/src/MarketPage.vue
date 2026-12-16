@@ -1,7 +1,7 @@
 <!-- 市场页：标题行(刷新)；左栏按类别(各种形式和组合包)、状态(未安装 / 已安装 / 可更新)、纯数据筛选，带数量；右边搜索、排序和卡片
      (名字和已安装 / 可更新标记、作者、版本、更新时间、简介、类别、纯数据、月下载量；按钮是安装、更新或打开)。
-     组合包一张卡片：包名、包的简介、成员表(组件名和形式，主组件标出来)、「组合包 · N 个组件」。
-     装之前弹确认框(许可证、发布者、替换的版本、组合包的各组件、带程序的提醒、宿主版本不合、包里的组件和已装组件重复时装不上) -->
+     组合包一张卡片：包名、包简介、成员表(组件名和形式，标注主组件)、「组合包 · N 个组件」。
+     安装前显示确认框(许可证、发布者、被替换的版本、组合包的各组件、含程序的提示、宿主版本不兼容，以及包内组件与已安装组件重复时无法安装) -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NModal, NSelect } from 'naive-ui';
@@ -94,10 +94,10 @@ function ago(date: string): string {
   return rtf.value.format(Math.round(days / 365), 'year');
 }
 const count = (n: number): string => n.toLocaleString(locale.value);
-// 发布不满一天的版本能装的时间
+// 发布未满一天的版本可安装的时间
 const readyText = (iso: string): string => (iso ? new Date(iso).toLocaleString(locale.value, { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-// 安装确认：读包的详情(许可证、宿主版本范围)；对话框关完再清掉内容
+// 安装确认：读取包详情(许可证、宿主版本范围)；对话框关闭动画结束后清除内容
 const confirming = ref<{ item: MarketItem; pkg: MarketPackage } | null>(null);
 const show = ref(false);
 async function ask(i: MarketItem): Promise<void> {
@@ -124,7 +124,7 @@ const members = computed(() => {
   return pack ? membersOf(pack, { rows: store.comps.rows, packs: store.comps.packs, locale: locale.value }) : [];
 });
 const codeMembers = computed(() => members.value.filter(m => m.code).length);
-// 包里和已装组件重复的组件(组合包的成员；单组件包是属于别的组合包的同 id 组件)：有的话装不上
+// 包内与已安装组件重复的组件(组合包的成员；单组件包为属于其他组合包的同 id 组件)：存在时无法安装
 const conflicts = computed(() => {
   const c = confirming.value;
   if (!c) return [];

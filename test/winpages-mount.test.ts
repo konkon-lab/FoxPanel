@@ -1,4 +1,4 @@
-// 把日志框和依赖图挂在假的渲染器上测(没有 DOM)：.vue 由下面的加载钩子现编译，节点是普通对象，事件直接调节点上记的处理函数。
+// 把日志框和依赖图挂载到模拟渲染器上测试(无 DOM)：.vue 由下方的加载钩子即时编译，节点为普通对象，事件通过调用节点上登记的处理函数触发。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 await import() 加载。
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { ComponentRow, Locale, LogEntry } from '../src/shared/types.ts';
 
-// 组件从 @konkon-lab/foxpanel-window 拿的东西：t 返回「语言 键 各参数」，openComponent 只记下要去的组件
+// 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」，openComponent 仅记录跳转目标组件
 export { defineMessages, textIn as textOf };
 export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string, params: Readonly<Record<string, string | number>> = {}): string => [locale.value, key, ...Object.values(params)].join(' ');
@@ -27,7 +27,7 @@ registerHooks({
     if (specifier === '@konkon-lab/foxpanel-window') return { url: import.meta.url, shortCircuit: true };
     return nextResolve(specifier, context);
   },
-  // .vue 编译成模块：脚本和模板合成一个组件，样式不要
+  // .vue 编译为模块：脚本与模板合并为一个组件，忽略样式
   load(url, context, nextLoad) {
     if (!url.endsWith('.vue')) return nextLoad(url, context);
     const filename = fileURLToPath(url);
@@ -37,7 +37,7 @@ registerHooks({
   },
 });
 
-// 假节点：props 是渲染器给的属性和事件处理函数，style 给 v-show 写 display，三个 scroll 数值给日志框的贴底用
+// 模拟节点：props 为渲染器传入的属性和事件处理函数，style 供 v-show 写入 display，三个 scroll 数值用于日志框的底部吸附
 interface FakeNode {
   tag: string;
   text: string;
@@ -76,20 +76,20 @@ const { render } = createRenderer<FakeNode, FakeNode>({
   },
 });
 
-// 每个测试结束时要做的收尾，后登记的先做
+// 每个测试结束时执行的清理操作，按登记的逆序执行
 const undo: (() => void)[] = [];
 afterEach(() => {
   while (undo.length) undo.pop()?.();
 });
 
-// 挂一个组件(props 每次重画时重新取)，返回容器；测试结束时卸掉
+// 挂载一个组件(每次重绘时重新读取 props)，返回容器；测试结束时卸载
 function mount(component: Component, props: () => Record<string, unknown> = () => ({})): FakeNode {
   const root = node('root');
   render(h({ render: () => h(component, props()) }), root);
   undo.push(() => render(null, root));
   return root;
 }
-// 等排着的重画和监听跑完
+// 等待队列中的重绘和监听执行完毕
 const flush = (): Promise<void> => new Promise(r => setImmediate(r));
 // 带这个 class 的节点，按文档顺序
 function byClass(n: FakeNode, name: string): FakeNode[] {
@@ -110,7 +110,7 @@ async function load(file: string): Promise<Component> {
 
 // ---- 日志框 ----
 
-// 一行日志；drawn 记每一行被画了几次(画一行要读一次它的内容)
+// 一行日志；drawn 记录每一行的渲染次数(每次渲染读取一次该行内容)
 const drawn = new Map<number, number>();
 function line(id: number, source = 'yanuo.demo'): LogEntry {
   return markRaw({
@@ -123,7 +123,7 @@ function line(id: number, source = 'yanuo.demo'): LogEntry {
 }
 const total = (): number => [...drawn.values()].reduce((a, b) => a + b, 0);
 
-test('日志框：每行的内容和分段；前面裁行、后面进新行时留下的行不重画', async () => {
+test('日志框：每行的内容和分段；头部裁剪、尾部新增行时，保留的行不重绘', async () => {
   const LogLines = await load('../components/window-logs/src/LogLines.vue');
   drawn.clear();
   store.comps.rows = [];
@@ -135,7 +135,7 @@ test('日志框：每行的内容和分段；前面裁行、后面进新行时�
   assert.deepEqual(byClass(root, 'hot').map(textOf).slice(0, 2), [' 1', ' 2']);
   assert.equal(total(), 5);
 
-  // 行数到上限：前面裁两行，后面进两行
+  // 行数达到上限：头部裁剪两行，尾部新增两行
   lines.value = [...lines.value.slice(2), line(6), line(7)];
   await flush();
   assert.deepEqual(rows().map(r => r.slice(-1)), ['3', '4', '5', '6', '7']);
@@ -147,7 +147,7 @@ test('日志框：每行的内容和分段；前面裁行、后面进新行时�
   assert.equal(total(), 7);
 });
 
-test('日志框：来源是列表里的组件时有跳转箭头(compact 时没有)，文字跟着界面语言', async () => {
+test('日志框：来源为列表中的组件时显示跳转箭头(compact 时不显示)，文字随界面语言切换', async () => {
   const LogLines = await load('../components/window-logs/src/LogLines.vue');
   drawn.clear();
   opened.length = 0;
@@ -159,7 +159,7 @@ test('日志框：来源是列表里的组件时有跳转箭头(compact 时没�
   assert.equal(byClass(root, 'go').length, 0);
   assert.equal(textOf(byClass(root, 'll')[1]!), '2026-11-20 12:00:02[I]hostsent: 2');
 
-  // 列表里有了这个组件：只有它的行重画
+  // 列表中加入该组件后：仅该组件的行重绘
   store.comps.rows = [{ id: 'yanuo.demo' } as ComponentRow];
   await flush();
   const [go] = byClass(root, 'go');
@@ -180,7 +180,7 @@ test('日志框：来源是列表里的组件时有跳转箭头(compact 时没�
   assert.equal(byClass(root, 'term')[0]?.props['class'], 'term compact');
 });
 
-test('日志框：显示的最后一行变了才滚到底；内容没变、用户往上翻了时不动', async () => {
+test('日志框：显示的最后一行变化时才滚动到底部；内容未变或用户已向上滚动时保持位置', async () => {
   const LogLines = await load('../components/window-logs/src/LogLines.vue');
   locale.value = 'zh-Hans';
   const lines = shallowRef([line(1), line(2), line(3)]);
@@ -188,10 +188,10 @@ test('日志框：显示的最后一行变了才滚到底；内容没变、用�
   const [box] = byClass(root, 'term');
   assert.ok(box);
   await flush();
-  // 框高 220，内容高 500，停在最上面(没滚动过)
+  // 框高 220，内容高 500，位于顶部(未滚动)
   Object.assign(box, { scrollHeight: 500, clientHeight: 220, scrollTop: 0 });
 
-  // 别处来了日志：筛出来的还是这三行，只是数组是新的
+  // 其他来源产生日志：筛选结果仍为这三行，仅数组为新对象
   lines.value = [...lines.value];
   await flush();
   assert.equal(box.scrollTop, 0);
@@ -206,7 +206,7 @@ test('日志框：显示的最后一行变了才滚到底；内容没变、用�
   await flush();
   assert.equal(box.scrollTop, 500);
 
-  // 用户往上翻了：新行进来不动；翻回离底部 24 像素以内又跟着滚
+  // 用户向上滚动后，新增行时保持位置；滚动回距底部 24 像素以内时恢复自动滚动
   box.scrollTop = 100;
   fire(box, 'onScroll');
   lines.value = [...lines.value, line(6)];
@@ -226,7 +226,7 @@ test('日志框：显示的最后一行变了才滚到底；内容没变、用�
 
 // ---- 依赖图 ----
 
-// 依赖图用到的浏览器接口：动画帧排在 frames 里由测试一帧帧放，尺寸监听和 window 上的事件由测试触发
+// 依赖图使用的浏览器接口：动画帧存入 frames 队列，由测试逐帧执行；尺寸监听和 window 事件由测试触发
 function fakeBrowser(): { frames: (() => void)[]; play(): void; resize(width: number, height: number): void; emit(type: string): void } {
   const frames: (() => void)[] = [];
   const observers: ((entries: { contentRect: { width: number; height: number } }[]) => void)[] = [];
@@ -266,7 +266,7 @@ function fakeBrowser(): { frames: (() => void)[]; play(): void; resize(width: nu
   });
   return {
     frames,
-    // 放到模拟停下、没有排着的帧为止
+    // 逐帧执行，直至模拟停止且队列中没有待执行的帧
     play() {
       for (let n = 0; frames.length; n++) {
         assert.ok(n < 5000, '模拟应当自己停下');
@@ -291,7 +291,7 @@ function running(): WindowComponentsService {
 }
 const pointer = { clientX: 10, clientY: 20, preventDefault(): void {} };
 
-test('依赖图：拖动后在连线上松手，连线的提示框留着；在空白处松手，高亮和提示框收起', async t => {
+test('依赖图：拖动后在连线上松开，连线的提示框保持显示；在空白处松开，高亮和提示框隐藏', async t => {
   const browser = fakeBrowser();
   t.mock.timers.enable({ apis: ['setTimeout'] });
   locale.value = 'zh-Hans';
@@ -305,7 +305,7 @@ test('依赖图：拖动后在连线上松手，连线的提示框留着；在�
   assert.ok(tip && page && a1 && toA1?.children[0]);
   assert.equal(tip.style['display'], 'none');
 
-  // 按住 a1 拖出去，滑到连着它的线上松手
+  // 按住 a1 拖离原位，移动到与其相连的连线上松开
   fire(a1, 'onMouseenter', pointer);
   fire(a1, 'onMousedown', pointer);
   fire(a1, 'onMouseleave', pointer);
@@ -317,7 +317,7 @@ test('依赖图：拖动后在连线上松手，连线的提示框留着；在�
   assert.equal(textOf(tip), 'zh-Hans deps.tipCall Group [a] a1');
   assert.equal(toA1.props['class'], 'link hot');
 
-  // 离开连线：提示框过 300 毫秒收起，高亮没了
+  // 离开连线：提示框在 300 毫秒后隐藏，高亮取消
   fire(toA1.children[0], 'onMouseleave', pointer);
   t.mock.timers.tick(300);
   await flush();
@@ -339,7 +339,7 @@ test('依赖图：拖动后在连线上松手，连线的提示框留着；在�
   assert.equal(byClass(root, 'hot').length, 0);
 });
 
-test('依赖图：第一次量到画布大小时收拢一遍；之后大小变了停下的图不动，新的宽高下次建图时用上', async () => {
+test('依赖图：首次获得画布尺寸时执行一次收拢；此后尺寸变化时已停止的图保持不变，新的宽高在下次建图时生效', async () => {
   const browser = fakeBrowser();
   comps.value = running();
   const root = mount(await load('../components/window-deps/src/DepsPage.vue'));

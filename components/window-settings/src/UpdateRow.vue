@@ -1,4 +1,4 @@
-<!-- 「更新与关于」里的版本一行：FoxPanel 和版本号；右边更新状态和按钮(检查更新 / 下载更新 / 重启并安装)，状态怎么对到徽标和按钮在 update-view.ts -->
+<!-- 「更新与关于」里的版本一行：FoxPanel 和版本号；右边更新状态和按钮(检查更新 / 下载更新 / 重启并安装)，状态与徽标、按钮的对应关系见 update-view.ts -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NButton } from 'naive-ui';

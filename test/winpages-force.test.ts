@@ -22,7 +22,7 @@ function tree(groups: number, each: number): { nodes: SimNode[]; links: SimLink<
   return { nodes, links };
 }
 
-// 跑到停下，返回节点外框的宽和高
+// 运行至模拟停止，返回节点外框的宽和高
 function settle(sim: Simulation<SimNode>, nodes: SimNode[]): { width: number; height: number } {
   let steps = 0;
   while (sim.running) {
@@ -34,7 +34,7 @@ function settle(sim: Simulation<SimNode>, nodes: SimNode[]): { width: number; he
   return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
-test('力导向布局：没有位置的节点排在中心附近，已有位置的不动；跑一阵自己停下', () => {
+test('力导向布局：没有位置的节点排在中心附近，已有位置的不动；运行一段时间后自行停止', () => {
   const sim = new Simulation<SimNode>();
   const placed = node(40, -30);
   const fresh = [node(), node(), node()];
@@ -47,7 +47,7 @@ test('力导向布局：没有位置的节点排在中心附近，已有位置�
   assert.ok(!sim.running);
 });
 
-test('力导向布局：连线两端收到目标长度附近；钉住的节点留在原处', () => {
+test('力导向布局：连线两端距离收敛到目标长度附近；钉住的节点留在原处', () => {
   const sim = new Simulation<SimNode>();
   const a = node(-300, 0);
   const b = node(300, 0);
@@ -60,7 +60,7 @@ test('力导向布局：连线两端收到目标长度附近；钉住的节点�
   assert.ok(length > 50 && length < 200, `连线长度 ${length}`);
 });
 
-test('力导向布局：画布越宽图摊得越宽，越高摊得越高；量不到大小时两个方向一样', () => {
+test('力导向布局：画布越宽布局越宽、越高布局越高；无法获取尺寸时两个方向相同', () => {
   const shape = (width: number, height: number): number => {
     const sim = new Simulation<SimNode>();
     const g = tree(4, 6);
@@ -77,7 +77,7 @@ test('力导向布局：画布越宽图摊得越宽，越高摊得越高；量�
   assert.equal(shape(0, 0), square);
 });
 
-test('力导向布局：停下后 restart 让它接着动；alphaTarget 大于 0 时不停', () => {
+test('力导向布局：停止后 restart 使模拟继续运行；alphaTarget 大于 0 时不停', () => {
   const sim = new Simulation<SimNode>();
   const g = tree(1, 3);
   sim.set(g.nodes, g.links);

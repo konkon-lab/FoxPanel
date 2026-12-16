@@ -25,7 +25,7 @@ const q = computed(() => query.value.trim().toLowerCase());
 const hit = (...texts: string[]): boolean => !q.value || texts.join(' ').toLowerCase().includes(q.value);
 const tx = (v: Parameters<typeof textOf>[0] | undefined): string => (v === undefined ? '' : textOf(v, locale.value));
 
-// 登记 → 节；组件没开或已经没了的跳过；按条件显示的配置项照组件页的规则
+// 登记 → 节；跳过未启用或已卸载的组件；按条件显示的配置项遵循组件页的规则
 const sections = computed<Section[]>(() => {
   const out: Section[] = [];
   for (const s of windows.settings) {

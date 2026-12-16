@@ -1,4 +1,4 @@
-<!-- 关闭询问：点关闭且关闭方式为「每次询问」时弹出；最小化到托盘 / 退出 / 取消；勾「记住」时改本组件的「关闭窗口时」 -->
+<!-- 关闭询问：点击关闭且关闭方式为「每次询问」时显示；选项为最小化到托盘 / 退出 / 取消；勾选「记住」时更新本组件的「关闭窗口时」设置 -->
 <script setup lang="ts">
 import { ref } from 'vue';
 import { NButton, NCheckbox, NModal } from 'naive-ui';

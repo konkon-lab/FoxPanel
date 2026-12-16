@@ -1,4 +1,4 @@
-// 侧栏收起：状态交给宿主记(下次启动沿用)
+// 侧栏收起：状态由宿主保存(下次启动时沿用)
 import { computed } from 'vue';
 import { fox, store } from '@konkon-lab/foxpanel-window';
 

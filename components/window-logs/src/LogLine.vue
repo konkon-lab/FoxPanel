@@ -1,5 +1,5 @@
 <!-- 日志框里的一行：时间 [级别] 来源 内容；来源按组件着色，内容里冒号后面的部分和数字用来源的颜色；
-     linked 时悬停右边出现箭头，点了跳到那个组件。行对象的内容不变(markRaw)，只在行对象、linked 或界面语言变了时重画 -->
+     linked 时悬停显示右侧箭头，点击后转到对应组件。行对象内容不变(markRaw)，仅在行对象、linked 或界面语言变化时重绘 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ArrowRight } from '@lucide/vue';

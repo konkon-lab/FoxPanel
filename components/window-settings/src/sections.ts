@@ -1,4 +1,4 @@
-// 设置页的三节：常规、外观、更新与关于(节 id、标题、顺序)；经 settings 服务给别的组件登记用。
+// 设置页的三节：常规、外观、更新与关于(节 id、标题、顺序)；通过 settings 服务供其他组件登记。
 import type { SettingsSection } from '@konkon-lab/foxpanel-sdk';
 
 export const GENERAL: SettingsSection = {

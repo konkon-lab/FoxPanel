@@ -1,5 +1,5 @@
-// 日志文件：按天一个文件(日期.log)，写满后接着写当天的下一个(日期-2.log …)；超过保存天数的删掉。
-// write 只把行攒在内存里，flush 一次追加进文件：一批行只开一次文件。
+// 日志文件：每天一个文件(日期.log)，达到大小上限后写入当天的下一个文件(日期-2.log …)；删除超过保存天数的文件。
+// write 仅将行缓存在内存中，flush 时一次性追加写入文件：每批行只打开一次文件。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,10 +28,10 @@ export class LogFiles {
     try {
       fs.mkdirSync(opts.dir, { recursive: true });
       this.prune();
-    } catch { /* 目录用不了时不写 */ }
+    } catch { /* 目录不可用时不写入 */ }
   }
 
-  // 收一行，等 flush 落盘；低于记录等级的不收；选不了文件时丢掉这一行
+  // 接收一行并等待 flush 落盘；低于记录等级的行不接收；无法确定文件时丢弃该行
   write(e: LogEntry): void {
     if (!atLeast(e.level, this.opts.level)) return;
     const stamp = new Date(e.time).toLocaleTimeString('zh-CN', { hour12: false });
@@ -46,7 +46,7 @@ export class LogFiles {
     } catch { /* 忽略 */ }
   }
 
-  // 把攒着的行追加进正在写的文件；写不了时丢掉这些行，下一行来时重新选文件
+  // 将缓存的行追加到当前文件；写入失败时丢弃这些行，下一行到达时重新选择文件
   flush(): void {
     if (!this.pending) return;
     const text = this.pending;
@@ -58,7 +58,7 @@ export class LogFiles {
     }
   }
 
-  // 选当天要写的文件：从 from 号开始，用第一个没写满的；攒着的行落进之前的文件
+  // 选择当天要写入的文件：从 from 号起，取第一个未达上限的文件；缓存的行写入先前的文件
   private pick(day: string, from = 1): void {
     this.flush();
     for (let n = from; ; n++) {

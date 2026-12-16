@@ -8,7 +8,7 @@ export interface ServiceLink {
   to: string;
 }
 
-// rows(图里画着的组件)之间的线，按各行的顺序：另一头不在 rows 里的不连；同一对组件之间不管必需几个服务、选用几次都只连一条
+// rows(图中绘制的组件)之间的连线，按各行顺序：另一端不在 rows 中的不建立连线；同一对组件之间无论必需多少服务、选用多少次，仅建立一条连线
 export function serviceLinks(rows: readonly ComponentRow[]): ServiceLink[] {
   const shown = new Set(rows.map(r => r.id));
   return rows.flatMap(r => {

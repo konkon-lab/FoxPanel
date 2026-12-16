@@ -49,7 +49,7 @@ test('市场卡片：组合包一张卡片，标题和简介是包的，成员�
   assert.deepEqual([plain.dataOnly, plain.desc, plain.members.some(m => m.main)], [true, 'npm 上的简介', false]);
 });
 
-test('市场卡片：组合包的状态按包算，「打开」去主组件的详情，没有主组件时去组合包页', () => {
+test('市场卡片：组合包的状态按包算，「打开」跳转到主组件的详情，没有主组件时去组合包页', () => {
   const same = cardOf(PACK, src(packRows('1.2.0'), [INFO]));
   assert.deepEqual([same.state, same.open, same.installed?.id], ['installed', { component: 'v.main' }, 'v.main']);
   const old = cardOf(PACK, src(packRows('1.1.0'), [{ ...INFO, version: '1.1.0' }]));
@@ -59,7 +59,7 @@ test('市场卡片：组合包的状态按包算，「打开」去主组件的�
   // 随程序带着的同一个包(不是从 npm 装的)：未安装，能打开主组件
   const bundled = cardOf(PACK, src(INFO.ids.map(id => row(id, { pack: PACK.name })), [INFO]));
   assert.deepEqual([bundled.state, bundled.open], ['notInstalled', { component: 'v.main' }]);
-  // 成员由别的来源装着、这个包没装：打开那个组件
+  // 成员由其他来源安装而本包未安装时，打开该组件
   const stray = cardOf(PACK, src([row('v.tts', { npm: 'foxpanel-component-old-tts' })]));
   assert.deepEqual([stray.state, stray.open, stray.installed?.id], ['notInstalled', { component: 'v.tts' }, 'v.tts']);
 });
@@ -72,7 +72,7 @@ test('市场卡片的成员表：不超过 5 个全列，更多时列前 4 个�
   assert.deepEqual(listedMembers([]), { listed: [], more: 0 });
 });
 
-test('市场的类别：组合包算「组合包」，也算它含的各种形式；筛选和搜索跟着', () => {
+test('市场的类别：组合包算「组合包」，也算它含的各种形式；筛选和搜索随之生效', () => {
   const mixed = [summary('x.panel', 'panel', true), summary('x.skin', 'skin', false), summary('x.skin2', 'skin', false)];
   const cards = [
     cardOf(item('foxpanel-component-one', summary('a.one', 'skin', false)), src()),

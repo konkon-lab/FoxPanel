@@ -36,7 +36,7 @@ export default defineMessages({
   'upd.restartInstall': '重启并安装',
   'upd.checking': '检查中',
   'upd.dev': '开发版不检查更新',
-  'upd.none': '这个版本不带自动更新',
+  'upd.none': '此版本不支持自动更新',
   'upd.downloaded': '{v} 已下载',
   'upd.downloadedNoVer': '新版本 已下载',
   'upd.downloading': '下载中 {p}%',

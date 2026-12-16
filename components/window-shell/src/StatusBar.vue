@@ -1,4 +1,4 @@
-<!-- 状态栏：组件上报的项(按组件顺序，有卡片的悬停弹出，点一下固定住，点别处或按 Esc 收起)；CPU 和内存 -->
+<!-- 状态栏：组件上报的项(按组件顺序，有卡片的项悬停时弹出，单击后固定，单击别处或按 Esc 时收起)；CPU 和内存 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
@@ -12,7 +12,7 @@ const items = computed(() => store.stats.items.map(({ id, item }) => ({
   card: item.state !== undefined || !!item.rows?.length,
 })));
 
-// 点一下固定卡片，再点一下、点别处或按 Esc 收起
+// 单击固定卡片，再次单击、单击别处或按 Esc 时收起
 const pinned = ref('');
 const onDown = (e: PointerEvent): void => {
   const el = e.target instanceof Element ? e.target.closest('[data-item]') : null;
@@ -153,7 +153,7 @@ onBeforeUnmount(() => {
   box-shadow: 1px 1px 0 var(--line);
   transform: rotate(45deg);
 }
-/* 鼠标悬停或键盘移到这一项时显示；点过之后按钮留着焦点也不常显 */
+/* 鼠标悬停或键盘移到这一项时显示；单击后按钮保留焦点时卡片不常驻显示 */
 .item:hover .card,
 .item.pinned .card,
 .item:has(.itembtn:focus-visible) .card {

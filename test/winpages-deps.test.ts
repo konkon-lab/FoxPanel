@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// 用仓库里的源码查：依赖图页面根节点上列的宿主服务，和宿主实际给组件的对得上。
+// 用仓库里的源码查：依赖图页面根节点上列的宿主服务，与宿主实际提供给组件的服务一致。
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (...parts: string[]): string => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');

@@ -1,5 +1,5 @@
-<!-- 深色日志框：每行是一个 LogLine，按行号复用，前面裁掉旧行、后面进新行时其余的行不重画；
-     日志页里悬停的行右边出现箭头，点了跳到那个组件(compact：组件详情里，不显示箭头)。新行进来时滚到底(用户往上翻时不动) -->
+<!-- 深色日志框：每行为一个 LogLine，按行号复用，头部移除旧行、尾部追加新行时其余行不重绘；
+     日志页中悬停行的右侧显示箭头，点击后转到对应组件(compact：组件详情中，不显示箭头)。新行到达时滚动至底部(用户向上滚动查看时保持位置) -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { store } from '@konkon-lab/foxpanel-window';
@@ -9,13 +9,13 @@ import type { LogEntry } from '@konkon-lab/foxpanel-sdk';
 
 const props = defineProps<{ lines: readonly LogEntry[]; compact?: boolean }>();
 
-const STICK_PX = 24;            // 离底部不到这么多像素时算贴底，新行进来跟着滚
+const STICK_PX = 24;            // 距底部小于该像素数时视为贴底，新行到达时自动滚动
 
 // 这一行右边有没有跳转箭头：日志页里、来源是列表里有的组件
 const knownIds = computed(() => new Set(store.comps.rows.map(r => r.id)));
 const linked = (l: LogEntry): boolean => !props.compact && knownIds.value.has(l.source);
 
-// 贴底：显示的最后一行变了(看行号；行数到上限后行数不变)且用户没往上翻时滚到底
+// 贴底：显示的最后一行变化(按行号；行数达上限后不再变化)且用户未向上滚动时滚动至底部
 const box = ref<HTMLElement | null>(null);
 let stick = true;
 function onScroll(): void {

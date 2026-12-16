@@ -14,7 +14,7 @@ const NOON = new Date().setHours(12, 0, 0, 0);   // 当天中午：各行同一�
 const entry = (id: number, text: string, level: LogLevel = 'warn', time = NOON + id): LogEntry => ({ id, time, level, source: 'yanuo.demo', text });
 const tick = (): Promise<void> => new Promise(r => setImmediate(r));
 
-// 日志组件主进程部分用到的那部分上下文：replay 是接上时补发的行，push 模拟宿主推来一批，stop 模拟组件停用
+// 日志组件主进程部分所需的上下文：replay 为建立监听时补发的行，push 模拟宿主推来一批，stop 模拟组件停用
 function start(dataDir: string, replay: LogEntry[] = []): { push(lines: LogEntry[]): void; stop(): void } {
   let listener: ((l: LogEntry) => void) | null = null;
   const disposers: (() => void)[] = [];
@@ -74,7 +74,7 @@ test('日志标记：按时间和行号比先后；读不出或格式不对当�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('日志组件：一批行收完落盘一次；重启后补发的行不重复写；停用时把没落盘的写完', async () => {
+test('日志组件：一批日志接收完毕后写入一次；重启后补发的行不重复写；停用时把没落盘的写完', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
   const batch = [entry(1, 'first'), entry(2, 'second', 'error'), entry(3, 'below level', 'info')];
 
@@ -110,23 +110,23 @@ test('日志组件：一批行收完落盘一次；重启后补发的行不重�
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('日志文件：攒着的行一次落盘，各进各的文件(写满换下一个、换了一天换文件)', () => {
+test('日志文件：缓存的行一次写入，分别写入各自的文件(写满换下一个、换了一天换文件)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logfiles-'));
-  const keep = { level: 'info', dir, maxAge: 100000, maxSize: 60 } as const;   // 每行 27 字节，一个文件放两行；日期是写死的，不让它过期
+  const keep = { level: 'info', dir, maxAge: 100000, maxSize: 60 } as const;   // 每行 27 字节，一个文件放两行；日期为固定值，maxAge 足够大以免文件过期
   const at = (day: number): number => new Date(2026, 10, day, 12).getTime();
   const hostLine = (id: number, text: string, day: number): LogEntry => ({ ...entry(id, text, 'info', at(day)), source: '' });
   const read = (name: string): string => fs.readFileSync(path.join(dir, name), 'utf8');
 
   const files = new LogFiles(keep);
   for (const l of [hostLine(1, 'line one', 20), hostLine(2, 'line two', 20), hostLine(3, 'line 333', 20), hostLine(4, 'line 444', 21)]) files.write(l);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['2026-11-20-2.log', '2026-11-20.log']);   // 换文件时之前攒的行已经落盘，最后一个文件的行还攒着
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['2026-11-20-2.log', '2026-11-20.log']);   // 切换文件时此前缓存的行已写入，最后一个文件的行仍在缓存中
   files.flush();
   assert.deepEqual(fs.readdirSync(dir).sort(), ['2026-11-20-2.log', '2026-11-20.log', '2026-11-21.log']);
   assert.equal(read('2026-11-20.log'), '12:00:00 [I] host line one\n12:00:00 [I] host line two\n');
   assert.equal(read('2026-11-20-2.log'), '12:00:00 [I] host line 333\n');
   assert.equal(read('2026-11-21.log'), '12:00:00 [I] host line 444\n');
 
-  // 已有的文件接着写，写满的跳过；没有攒着的行时 flush 什么都不做
+  // 已有的文件接着写，写满的跳过；没有缓存的行时 flush 不执行任何操作
   const again = new LogFiles(keep);
   again.write(hostLine(5, 'line 555', 20));
   again.flush();
