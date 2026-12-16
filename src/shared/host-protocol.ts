@@ -145,6 +145,7 @@ export type ToProcess =
   // shared = 指向宿主所提供版本的模块(名字 → 地址)；dataDir = 数据文件夹；panels = 面板目录；run = 本次应用运行的标识
   | { t: 'load'; components: HostComponent[]; info: AppInfo; panels: PanelInfo[]; shared: Record<string, string>; dataDir: string; appDir: string; run: string }
   | { t: 'apply'; components: HostComponent[] }   // 进程启动后组件列表变了：只加载、卸载、重载变了的
+  | { t: 'stop' }                                 // 卸载全部组件，完成后回 stopped；之后宿主结束进程
   | { t: 'bus'; channel: string; data: unknown }
   | { t: 'reply'; req: number; value: unknown; error?: string }
   | { t: 'logs'; lines: LogEntry[] }                          // 新的日志行(启动时先补发已有的)
@@ -168,6 +169,7 @@ export type FromProcess =
   | { t: 'diagnostics'; id: string; token: number; action: 'watch' | 'stop' | 'reset' | 'ack'; event?: string }
   | { t: 'exception'; id: string; stack: string }
   | { t: 'loaded'; id: string; error?: string; stack?: string }
+  | { t: 'stopped' }                                          // 收到 stop 后，全部组件已卸载
   | { t: 'storage'; id: string; req: number; call: StorageOp }
   | { t: 'bus'; channel: string; data: unknown }
   | { t: 'log'; id: string; text: string; level?: LogLevel }

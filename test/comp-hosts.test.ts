@@ -21,6 +21,7 @@ const kinds = (p: FakeProcess | undefined): unknown[] => (p?.sent ?? []).map(m =
 
 interface Rig {
   hosts: InstanceType<typeof ComponentHosts>;
+  info(next: AppInfo): void;      // 更换 deps.info 的返回值
   changed(): number;              // deps.changed 被调了几次
   gone: ComponentHost[];          // deps.gone 收到的进程
   bus: [string, unknown][];       // 转给页面的总线消息
@@ -44,6 +45,7 @@ function rig(t: TestContext): Rig {
   resetElectron();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-hosts-'));
   let changed = 0;
+  let info = INFO;
   const gone: ComponentHost[] = [];
   const bus: [string, unknown][] = [];
   const relay: Rig['relay'] = [];
@@ -56,13 +58,14 @@ function rig(t: TestContext): Rig {
     log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
     logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
     bus: (channel, data) => bus.push([channel, data]), changed: () => { changed++; }, gone: h => gone.push(h),
-    info: () => INFO, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
+    info: () => info, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
   });
   t.after(() => {
-    hosts.stop();
+    void hosts.stop();
+    for (const p of electron.forked) p.emit('exit', 0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, changed: () => changed, gone, bus, relay, requests, panels, logged };
+  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, relay, requests, panels, logged };
 }
 
 test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划中不存在的独立进程予以停止并发出通知，其上报的状态栏项不再计入', t => {
@@ -76,6 +79,9 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
 
   const before = r.changed();
   r.hosts.load([comp('a.x')]);
+  // 先令进程卸载组件，卸载完成后结束进程
+  assert.deepEqual([kinds(own).at(-1), own?.killed], ['stop', false]);
+  say(own, { t: 'stopped' });
   assert.equal(own?.killed, true);
   assert.equal(shared?.killed, false);
   assert.equal(r.changed(), before + 1);
@@ -95,7 +101,55 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   assert.equal(r.changed(), before + 1);
 });
 
-test('诊断订阅仅能代表本进程的组件，独立进程重启后可收到自身的意外退出', t => {
+test('停止进程：等待组件卸载期间处理其组件数据和日志，其余消息忽略；组件已卸载的数据不写入；超过 5 秒时结束进程', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t);
+  const info: AppInfo = { ...INFO, components: [{ id: 'a.own' } as AppInfo['components'][number]] };
+  r.info(info);
+  r.hosts.load([comp('a.own', true), comp('a.gone', false, 'a.own')]);
+  const own = electron.forked.at(-1);
+  r.hosts.load([]);
+  say(own, { t: 'storage', id: 'a.own', req: 1, call: { op: 'set', key: 'k', value: 2 } });
+  say(own, { t: 'storage', id: 'a.gone', req: 2, call: { op: 'set', key: 'k', value: 2 } });
+  assert.deepEqual(own?.sent.slice(-2), [{ t: 'reply', req: 1, value: null }, { t: 'reply', req: 2, value: null, error: '组件已卸载' }]);
+  say(own, { t: 'log', id: 'a.own', text: 'saved' });
+  say(own, { t: 'bus', channel: 'a.own/x', data: 1 });
+  say(own, { t: 'status', id: 'a.own', item: { text: 'late' } });
+  assert.deepEqual([r.logged, r.bus, [...r.hosts.items]], [['info a.own saved'], [], []]);
+  t.mock.timers.tick(4999);
+  assert.equal(own?.killed, false);
+  t.mock.timers.tick(1);
+  assert.equal(own?.killed, true);
+  assert.match(r.logged.at(-1) ?? '', /^warn {2}component host did not unload in 5s/);
+});
+
+test('停止期间再次启用组件：旧进程退出后才启动新进程，只启动一个；全部停止后不再启动', async t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.own', true)]);
+  const first = electron.forked.at(-1);
+  const count = electron.forked.length;
+  r.hosts.load([]);
+  r.hosts.load([comp('a.own', true)]);
+  r.hosts.load([{ ...comp('a.own', true), mtime: 1 }]);
+  assert.deepEqual([electron.forked.length, r.hosts.status], [count, 'running']);
+  first?.emit('exit', 0);
+  await new Promise(resolve => { setImmediate(resolve); });
+  assert.equal(electron.forked.length, count + 1);
+  const second = electron.forked.at(-1);
+  assert.deepEqual((second?.sent[0] as { components: { mtime: number }[] }).components.map(c => c.mtime), [1]);
+
+  r.hosts.load([]);
+  r.hosts.load([comp('a.own', true)]);
+  let done = false;
+  const ending = r.hosts.stop().then(() => { done = true; });
+  await new Promise(resolve => { setImmediate(resolve); });
+  assert.equal(done, false);
+  for (const p of electron.forked) p.emit('exit', 0);
+  await ending;
+  assert.equal(electron.forked.length, count + 1);
+});
+
+test('诊断订阅仅能代表本进程的组件，独立进程重启后可收到自身的意外退出', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { hosts } = rig(t);
   hosts.load([comp('t.source'), comp('t.reader', true)]);
@@ -120,6 +174,8 @@ test('诊断订阅仅能代表本进程的组件，独立进程重启后可收�
   say(first, { ...watch, action: 'reset' });
   hosts.load([comp('t.source')]);
   hosts.load([comp('t.source'), comp('t.reader', true)]);
+  second?.emit('exit', 0);
+  await new Promise(resolve => { setImmediate(resolve); });
   say(electron.forked[3], watch);
   assert.deepEqual(kinds(electron.forked[3]), ['load', 'logs']);
 });

@@ -37,24 +37,21 @@ export class ComponentHosts {
     return host;
   }
 
-  // 按计划分进程；计划里没有的进程停掉。已停止的进程不再上报，其状态的变化由此处通知
+  // 按计划分进程；计划里没有的进程停掉，它退出之前保留在 hosts 里，期间组件再次启用时等它退出后再启动
   load(list: readonly HostsComponent[]): void {
     this.deps.diagnostics.retain(new Set(list.map(c => c.id)));
     const groups = new Map<string, HostComponent[]>([[SHARED, []]]);
     for (const { group, ...c } of list) groups.set(group, [...groups.get(group) ?? [], c]);
-    let stopped = false;
     for (const [key, h] of this.hosts) {
       if (groups.has(key)) continue;
-      h.stop();
-      this.hosts.delete(key);
-      stopped = true;
+      if (h.empty) this.hosts.delete(key);
+      else if (h.active) h.load([]);
     }
     for (const [key, comps] of groups) {
       let h = this.hosts.get(key);
       if (!h) this.hosts.set(key, h = this.make(key));
       h.load(comps);
     }
-    if (stopped) this.deps.changed();
   }
 
   private get all(): ComponentHost[] {
@@ -79,8 +76,9 @@ export class ComponentHosts {
     for (const h of this.all) if (h.status === 'crashed') h.restart();
   }
 
-  stop(): void {
-    for (const h of this.all) h.stop();
+  // 停止全部进程，各进程卸载组件并退出后完成
+  async stop(): Promise<void> {
+    await Promise.all(this.all.map(h => h.stop()));
   }
 
   info(info: AppInfo): void {

@@ -171,6 +171,14 @@ test('卸载：清理函数返回的 promise 完成后卸载才结束，重载�
   assert.deepEqual((await apply([])).logs, ['t.slow closing 2', 't.slow closed 2']);
 });
 
+test('停止：卸载全部组件，清理函数返回的 promise 均完成后回 stopped', async () => {
+  await start([comp('slow', { n: 5 })]);
+  const from = posted.length;
+  send({ t: 'stop' });
+  const end = await seen(m => m.t === 'stopped', from);
+  assert.deepEqual(lines(posted.slice(from, end)), ['t.slow closing 5', 't.slow closed 5']);
+});
+
 test('总线：已卸载的组件不再接收后续消息，重载的组件仅接收一次', async () => {
   await start([comp('a'), comp('b')]);
   assert.deepEqual(logsOf(() => send({ t: 'bus', channel: 'ch', data: 'x' })), ['t.a bus x', 't.b bus x']);

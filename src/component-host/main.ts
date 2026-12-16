@@ -532,6 +532,10 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     case 'apply':
       apply(data.components);
       return;
+    case 'stop':
+      apply([]);
+      void syncing.then(() => post({ t: 'stopped' }));
+      return;
     case 'bus':
       bus.deliver(data.channel, data.data);
       return;

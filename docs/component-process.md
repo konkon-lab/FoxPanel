@@ -32,6 +32,8 @@
 - 预装组件里输入法(`yanuo.ime`)、Windows 输入法(`yanuo.windows-ime`)、SteamVR(`yanuo.steamvr`)、游玩空间(`yanuo.playspace`)、截图翻译(`yanuo.screen-translate`)和本地的识别服务(`yanuo.asr-local`)、翻译服务(`yanuo.mt-local`)、合成服务(`yanuo.tts-local`)是独立进程。
 - 进程中没有需运行的组件时不启动；运行中的进程内组件全部停用后即停止该进程。
 - 独立进程的组件停用或卸载时，它的进程停掉。
+- 停掉进程(组件全部停用、程序退出)时，核心先发 `stop`：进程卸载全部组件，清理函数返回的 Promise 都完成后回 `stopped`，核心再结束进程；超过 5 秒(`STOP_MS`)仍未完成时直接结束，记一行 warn。期间只处理该进程的组件数据、日志和异常消息，已从程序中卸载的组件的数据不再写入。
+- 上一个进程退出之前组件再次启用时，等它退出后才启动新的进程，两个进程不会同时占用相同的资源。
 - Cordis 的服务只在同一个进程里能 `inject`。跨进程的往来走远程服务(`ctx.relay`)，或同一个组件自己的总线频道。
 - 进程的标准输出记成运行日志的 `info` 行，标准错误记成 `warn` 行，前面带 `component host:`。
 

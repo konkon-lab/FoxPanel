@@ -12,6 +12,7 @@ import { exceptionSummary, type Diagnostics } from '../diagnostics.ts';
 const RESTART_MS = 1000;          // 进程意外退出后等这么久重启(毫秒)
 const CRASH_WINDOW_MS = 60_000;   // 连续崩溃按这段时间内的退出次数算(毫秒)
 const CRASH_MAX = 3;              // CRASH_WINDOW_MS 内退出达到此次数即停止，需手动重启
+const STOP_MS = 5000;             // 停止进程时等待其组件卸载的最长时间(毫秒)，超过后直接结束进程
 
 export interface HostDeps {
   file: string;            // 组件进程入口(dist/component-host.js)
@@ -40,6 +41,7 @@ export class ComponentHost {
   private signature = '';
   private crashes: number[] = [];
   private restartTimer: NodeJS.Timeout | undefined;
+  private leaving: Promise<void> | null = null;   // 上一个进程正在停止，退出后完成；没有时为 null
   errors = new Map<string, string>();   // 组件 id → 加载错误
   items = new Map<string, StatusItem>(); // 组件 id → 状态栏项
   status: HostStatus = 'idle';
@@ -69,22 +71,46 @@ export class ComponentHost {
   // 启动进程，并停止正在运行的进程；无组件时仅停止。load() 和连续崩溃停下后的手动重启都走这里
   restart(): void {
     clearTimeout(this.restartTimer);
-    this.kill();
+    this.end();
     this.errors.clear();
     if (!this.components.length) {
       this.status = 'idle';
       this.deps.changed();
       return;
     }
-    this.spawn();
+    this.start();
   }
 
-  stop(): void {
+  // 停止进程，此后不再启动；进程退出后完成
+  async stop(): Promise<void> {
     clearTimeout(this.restartTimer);
-    this.kill();
+    this.end();
+    this.components = [];
+    this.signature = '';
+    await this.leaving;
   }
 
-  // 进程已退出：清除其上报的状态栏项，通知宿主
+  // 有要运行的组件
+  get active(): boolean {
+    return this.components.length > 0;
+  }
+
+  // 没有进程，也没有要运行的组件
+  get empty(): boolean {
+    return !this.proc && !this.leaving && !this.components.length;
+  }
+
+  // 启动进程；上一个进程尚未退出时等待其退出，避免两个进程同时占用相同的资源(SteamVR 连接、模型文件)
+  private start(): void {
+    const { leaving } = this;
+    this.status = 'running';
+    if (!leaving) return this.spawn();
+    void leaving.then(() => {
+      if (!this.proc && !this.leaving && this.components.length) this.spawn();
+    });
+  }
+
+  // 进程已退出或正在停止：清除其上报的状态栏项，通知宿主
   private detach(): void {
     for (const c of this.components) this.deps.diagnostics.stop(c.id);
     this.proc = null;
@@ -92,11 +118,49 @@ export class ComponentHost {
     this.deps.gone(this);
   }
 
-  private kill(): void {
+  // 停止进程：令其卸载全部组件，卸载完成或超过 STOP_MS 后结束进程。期间仅处理其组件数据、日志和异常消息
+  private end(): void {
     const p = this.proc;
     if (!p) return;
     this.detach();
-    p.kill();
+    const leaving = new Promise<void>(resolve => {
+      const timer = setTimeout(() => {
+        this.deps.log(`component host did not unload in ${STOP_MS / 1000}s, killing it`, 'warn');
+        p.kill();
+      }, STOP_MS);
+      p.on('message', (m: FromProcess) => {
+        if (m.t === 'stopped') {
+          clearTimeout(timer);
+          p.kill();
+        } else this.onLeaving(p, m);
+      });
+      p.on('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    this.leaving = leaving;
+    void leaving.then(() => { if (this.leaving === leaving) this.leaving = null; });
+    p.postMessage({ t: 'stop' } satisfies ToProcess);
+  }
+
+  // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入
+  private onLeaving(p: UtilityProcess, m: FromProcess): void {
+    if (m.t === 'log') this.deps.log(m.text, m.level ?? 'info', m.id);
+    else if (m.t === 'exception') this.deps.diagnostics.add({ type: 'error', process: 'component', ...exceptionSummary(m.stack) });
+    else if (m.t === 'storage') {
+      const installed = this.deps.info().components.some(c => c.id === m.id);
+      p.postMessage(installed ? this.stored(m) : { t: 'reply', req: m.req, value: null, error: '组件已卸载' } satisfies ToProcess);
+    }
+  }
+
+  // 执行一次组件数据的读写，返回给进程的回复
+  private stored({ id, req, call }: Extract<FromProcess, { t: 'storage' }>): ToProcess {
+    try {
+      return { t: 'reply', req, value: this.deps.storage.call(id, call) };
+    } catch (e) {
+      return { t: 'reply', req, value: null, error: errorText(e) };
+    }
   }
 
   private spawn(): void {
@@ -108,7 +172,7 @@ export class ComponentHost {
     p.on('message', (m: FromProcess) => {
       if (p === this.proc) this.onMessage(m);
     });
-    // 意外退出(kill() 停掉的进程在这之前已经不是 this.proc)
+    // 意外退出(end() 停止的进程在这之前已经不是 this.proc)
     p.on('exit', code => {
       if (this.proc !== p) return;
       this.detach();
@@ -183,14 +247,8 @@ export class ComponentHost {
           this.deps.log(`load failed: ${m.error}`, 'error', m.id);
         } else this.errors.delete(m.id);
         return this.deps.changed();
-      case 'storage': {
-        try {
-          this.reply(m.req, this.deps.storage.call(m.id, m.call));
-        } catch (e) {
-          this.reply(m.req, null, errorText(e));
-        }
-        return;
-      }
+      case 'storage': return this.post(this.stored(m));
+      case 'stopped': return;   // 仅正在停止的进程会发，由 end() 处理
       case 'bus': return this.deps.bus(m.channel, m.data);
       case 'log': return this.deps.log(m.text, m.level ?? 'info', m.id);
       case 'status': {

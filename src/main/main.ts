@@ -59,7 +59,7 @@ const mainWindow = new MainWindow({
   locale: () => uiLocale(),
   opened: wc => adoptPage(wc, 'window'),
   // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
-  closed: () => shutdown(),
+  closed: () => void shutdown(),
   sessionEnd: () => closeDiagnostics(),
 });
 const media = new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, wc => adoptPage(wc, 'media'));
@@ -100,6 +100,7 @@ let statsTimer: NodeJS.Timeout | undefined;
 let lookSig = '';        // 发给面板页面和媒体页面的最近一份外观(JSON)
 let hostLoadTurn = 0;    // loadHost 的调用次数：等待解密期间出现新调用时，旧调用作废
 let stopped = false;     // 已进入退出流程
+let ended = false;       // 组件进程均已退出，程序可以结束
 
 const saveConfig = (): void => saveSettings(configFile(), settings);
 
@@ -300,7 +301,7 @@ function assemble(): void {
 async function loadHost(): Promise<void> {
   const turn = ++hostLoadTurn;
   const list = await components.mainComponents();
-  if (turn !== hostLoadTurn) return;
+  if (turn !== hostLoadTurn || stopped) return;
   host.load(list);
   media.sync(mediaPlan());
 }
@@ -416,7 +417,11 @@ function closeDiagnostics(): void {
 function installCrashLog(): void {
   crashReporter.start({ uploadToServer: false });
   diagnostics = openDiagnostics();
-  app.once('will-quit', closeDiagnostics);
+  // 退出流程等待组件进程期间不结束程序(安装更新时由 app.quit() 关闭窗口)；等待完成后 shutdown() 再次退出
+  app.on('will-quit', e => {
+    if (stopped && !ended) e.preventDefault();
+    else closeDiagnostics();
+  });
   app.on('web-contents-created', (_e, wc) => {
     wc.on('console-message', d => {
       if (d.level !== 'error' || !d.message.startsWith('Uncaught ') || !senders.get(wc.id)) return;
@@ -484,17 +489,18 @@ async function boot(): Promise<void> {
   if (settings.app.autoCheck) setTimeout(() => void updater.check(false), UPDATE_DELAY_MS);
 }
 
-// 清理并退出：停止定时器、托盘、面板页面、组件管理、组件进程、媒体页面
-function shutdown(): void {
+// 清理并退出：停止定时器、托盘、面板页面、组件管理、媒体页面、组件进程；组件进程卸载完组件后程序才退出
+async function shutdown(): Promise<void> {
   if (stopped) return;
   stopped = true;
   clearInterval(statsTimer);
-  logs.stop();
   mainWindow.stop();
   panels.stop();
   components.stop();
-  host.stop();
   media.stop();
+  await host.stop();
+  logs.stop();
+  ended = true;
   app.quit();
 }
 
@@ -503,6 +509,6 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', mainWindow.show);
-  app.on('window-all-closed', shutdown);
+  app.on('window-all-closed', () => void shutdown());
   void boot();
 }
