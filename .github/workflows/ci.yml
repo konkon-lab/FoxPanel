@@ -1,4 +1,4 @@
-# 推送和拉取请求时在 Windows 上跑类型检查、ESLint、单元测试，把测试覆盖率传到 Codecov
+# 推送和拉取请求时在 Windows 上执行类型检查、ESLint 和单元测试，把测试覆盖率传到 Codecov
 name: CI
 
 on:

@@ -66,7 +66,7 @@
 | Hy-MT3-1.8B | Apache-2.0 | https://huggingface.co/tencent/Hy-MT3-1.8B |
 | PP-OCRv6、PP-OCRv5 的文字检测和识别模型、识别模型的字典 | Apache-2.0 | https://github.com/PaddlePaddle/PaddleOCR |
 
-输入法引擎 `rime.dll` 带着 GPL-3.0 的 librime-octagram，再分发整个安装包时还要满足 GPL-3.0 的条件。
+输入法引擎 `rime.dll` 包含 GPL-3.0 许可的 librime-octagram，再分发整个安装包时须遵守 GPL-3.0 的条件。
 
 本地的识别服务(`components/asr-local`)用 sherpa-onnx 和它带着的 ONNX Runtime 运行四个模型。sherpa-onnx 的原生库里静态带着
 kaldi-decoder、kaldifst、OpenFst、kaldi-native-fbank、kaldi_native_io、kaldi-hmm-gmm、simple-sentencepiece 和 JSON for Modern C++。模型随安装包分发(`vendor/asr/`)，

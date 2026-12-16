@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: 感谢你的反馈！提交前请先搜索一下，看看有没有人报告过同样的问题。
+      value: 感谢你的反馈！提交前请搜索是否已有相同问题的报告。
   - type: textarea
     id: what
     attributes:

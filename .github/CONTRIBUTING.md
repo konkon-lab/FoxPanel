@@ -10,9 +10,9 @@
 
 ## 如何贡献
 
-### 先想想能不能写成组件
+### 优先考虑以组件实现
 
-FoxPanel 的功能都由组件提供。想加的功能如果能写成组件，就不用改核心：照 [写一个组件](../docs/develop.md) 做好，发布到 npm，别人在主窗口的市场页里就能装上。只有组件做不到、需要核心提供新能力时，才需要改这个仓库。
+FoxPanel 的功能都由组件提供。想加的功能如果能写成组件，就不用改核心：按照 [写一个组件](../docs/develop.md) 完成并发布到 npm 后，其他用户即可在主窗口的市场页安装。只有组件做不到、需要核心提供新能力时，才需要改这个仓库。
 
 ### 报告 Bug
 
@@ -31,14 +31,14 @@ FoxPanel 的功能都由组件提供。想加的功能如果能写成组件，�
 2. 和维护者、其他人一起讨论可行性和做法。
 3. 达成一致后再开始写代码。
 
-这样可以避免花了很多时间写完，才发现和项目的方向不合、拉取请求合不进来。
+这样可以避免花了很多时间写完，才发现和项目的方向不合、拉取请求无法合并。
 
 ## 开发流程
 
 - **修 Bug**：Issue 里已经确认过的 Bug，可以直接修好提交拉取请求，在描述里写上 `Closes #编号`。
 - **新功能**：先走完上面的讨论。然后 Fork 本仓库，从 `master` 建一个分支(如 `feature/xxx`)，写完后向本仓库的 `master` 提交拉取请求，按模板说明改了什么、为什么改、怎么验证的。
-- 依赖的安装脚本要在 `package.json` 的 `allowScripts` 里批准过才会跑(按版本记)。加了或升级了带安装脚本的依赖，`npm approve-scripts --allow-scripts-pending` 会列出来，确认可信后 `npm approve-scripts <包名>`，不需要的 `npm deny-scripts <包名>`，改动一起提交。
-- 提交前请确认 `npm run check` 通过；改了预装组件的内容，记得升它的版本号；用户能感知的变化，在下一个版本的更新日志里记一条(见下面的「更新日志」)。
+- 依赖的安装脚本要在 `package.json` 的 `allowScripts` 里经批准后才会执行(按版本记录)。加了或升级了带安装脚本的依赖，`npm approve-scripts --allow-scripts-pending` 会列出来，确认可信后 `npm approve-scripts <包名>`，不需要的 `npm deny-scripts <包名>`，改动一起提交。
+- 提交前请确认 `npm run check` 通过；改了预装组件的内容，须提升其版本号；用户能感知的变化，在下一个版本的更新日志里添加一条记录(见下面的「更新日志」)。
 
 ## 开发环境
 
@@ -76,12 +76,12 @@ npm start
 - promise 必须 `await`、`.catch()`，或用 `void` 标明不关心结果。
 - 主进程、preload、页面共用的类型和 IPC 通道名只在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条。
 - 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里(面板窗口标题栏的逻辑在 `title-bar.ts`)。
-- 调 OpenVR、D3D11 的声明在 `components/_shared/openvr/`、`components/_shared/d3d/`，几个组件共用；手写的函数原型、结构体由 `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` 拿头文件核对，改了要跑这两个测试。
+- 调 OpenVR、D3D11 的声明在 `components/_shared/openvr/`、`components/_shared/d3d/`，几个组件共用；手写的函数原型、结构体由 `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` 依据头文件核对，改了要跑这两个测试。
 - 核心里不放某一种组件专属的代码，功能由组件提供；预装组件和别的组件用同一套接口。
 - 组件的源码和清单里不写别的组件的 id，核心的源码和 `components/_shared/` 里不写任何组件的 id；确实要写的地方登记在 `test/component-ids.test.ts` 的 `ALLOWED` 里。
 - 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。改了 `components/_shared/` 里的代码，内联了它的预装组件都要升。
-- 几个组件一起发布的组合包是 `components/<包文件夹>/`：根目录有 `pack.json`(格式见 [组件格式](../docs/components.md#组合包的-packjson))和写包名的 `package.json`(`@konkon-lab/foxpanel-pack-<名字>`)，每个组件一个子文件夹，包内共用的源码放 `shared/`。包里各 `component.json` 的 `version` 和 `pack.json` 的一样，任一个组件或 `shared/` 变了就一起升；`components/preinstalled.json` 里仍逐个写各组件的 id，同一个包的写在同一组里、挨在一起、主组件在前。
-- 组合包的子组件在清单里只写它在包里是什么(如「语音合成」)；主窗口里显示组件名字时用 `components/_shared/window/packs.ts` 的函数(选用处 `chosenName`，平铺列出处 `listedName`)，不自己拼。
+- 几个组件一起发布的组合包是 `components/<包文件夹>/`：根目录有 `pack.json`(格式见 [组件格式](../docs/components.md#组合包的-packjson))和写包名的 `package.json`(`@konkon-lab/foxpanel-pack-<名字>`)，每个组件一个子文件夹，包内共用的源码放 `shared/`。包里各 `component.json` 的 `version` 和 `pack.json` 的一样，任一个组件或 `shared/` 变了就一起升；`components/preinstalled.json` 里仍逐个写各组件的 id，同一包的组件位于同一组且相邻排列，主组件在前。
+- 组合包的子组件在清单里只写它在包里是什么(如「语音合成」)；主窗口里显示组件名字时用 `components/_shared/window/packs.ts` 的函数(选用处 `chosenName`，平铺列出处 `listedName`)，不自行拼接。
 - API key 等密钥只用 safeStorage 加密保存，不写明文、不提交。
 - 麦克风(`audio`)和摄像头(`video`)权限分别判定；只有媒体页面能采集，主窗口只能查询设备信息，媒体类型缺失或不认识时拒绝。
 
@@ -89,7 +89,7 @@ npm start
 
 - 中文，简短，说明下面的函数或代码块具体做什么、常量的含义和单位。
 - 只写代码做什么，不写它是怎么一步步写成的。
-- 用到的依赖和许可证来源写在 [OPEN_SOURCE_LICENSES.md](../OPEN_SOURCE_LICENSES.md)。
+- 用到的依赖和许可证来源写在 [OPEN_SOURCE_LICENSES.md](../OPEN_SOURCE_LICENSES.md)。改写自 GPL 项目的代码只放在许可证同为 GPL 的那个组件里(带 `LICENSE`、`NOTICE`)，不进核心、`components/_shared/` 和别的组件。
 - 用麦克风说话输入文字的功能统一叫「语音输入」，实现它的组件叫「识别服务」；注释、文档、界面文案、提交信息里都用这个叫法。
 
 ### 提交
@@ -133,7 +133,7 @@ feat/fix/ui：简短标题
 | `npm test` | 单元测试(node:test，直接跑 .ts) |
 | `npm run check` | 以上三项 |
 | `npm run test:coverage` | 单元测试并统计覆盖率，结果写到 `coverage/lcov.info`；CI 跑它并传到 Codecov |
-| `npm run smoke [-- --boundary]` | 冒烟检查：用临时数据文件夹把程序真的启动起来操作一轮，加 `--boundary` 多查页面的权限边界 |
+| `npm run smoke [-- --boundary]` | 冒烟检查：使用临时数据文件夹实际启动程序并执行一轮操作，加 `--boundary` 多查页面的权限边界 |
 | `npm run pack` | 生成 Windows 安装包 `release/FoxPanel-Setup-<版本>.exe`，只打包不上传 |
 | `npm run publish:components` | 构建，把还没发布的预装组件和组合包的版本发到 npm；内容变了而版本号没升的报错 |
 | `npm run pack:component [-- --npm] [文件夹…]` | 把组件文件夹打成 zip，加 `--npm` 打成 npm 包(组合包只能打成 npm 包)；不写文件夹就打包 `examples/` 下全部 |

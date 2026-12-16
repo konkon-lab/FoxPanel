@@ -31,7 +31,7 @@ FoxPanel 是一个基于 Cordis 开发的组件化框架。它的目标不仅仅
 ## 特性
 
 - **组件化架构**：键盘、主窗口各页、SteamVR 显示方都是独立组件，可随时启用、替换或卸载
-- **开箱即用的 VR 键盘**：拼音(简繁)、英文、日文、韩文，直接发到 VRChat 聊天框；语音合成、语音输入和翻译可接入阿里云百炼或 DeepSeek，也都能在本机运行(无需密钥)；本机合成的音色用文字描述就能造
+- **开箱即用的 VR 键盘**：拼音(简繁)、英文、日文、韩文，可直接发送至 VRChat 聊天框；语音合成、语音输入和翻译可接入阿里云百炼或 DeepSeek，也都能在本机运行(无需密钥)；本机合成的音色可通过文字描述生成
 - **开发友好**：一个文件夹加一份 `component.json` 即是一个组件，修改后自动重载；无需头显即可调试，SDK 提供完整的 TypeScript 类型
 
 ---
@@ -39,8 +39,8 @@ FoxPanel 是一个基于 Cordis 开发的组件化框架。它的目标不仅仅
 ## 快速起步
 
 1. 从 [Releases](https://github.com/konkon-lab/FoxPanel/releases) 下载安装包并运行，需要 64 位的 Windows 10 或 11 和 SteamVR
-2. 打开 FoxPanel 和 SteamVR，右手 B 键双击叫出面板
-3. 在 VRChat 里打开 OSC，就能把文字发到聊天框
+2. 打开 FoxPanel 和 SteamVR，双击右手 B 键唤出面板
+3. 在 VRChat 里打开 OSC，即可将文字发送至聊天框
 
 想从源码运行或参与开发，见 [贡献指南](CONTRIBUTING.md)。
 

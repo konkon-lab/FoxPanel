@@ -6,3 +6,4 @@ vendor/tts/
 vendor/ocr/
 release/
 coverage/
+icon-gen-*/
