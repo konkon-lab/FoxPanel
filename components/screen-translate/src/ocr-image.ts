@@ -16,6 +16,9 @@ export const TURN_RATIO = 1.5;       // 取出的行的高宽比不小于此值�
 const CHANNELS = 4;                                  // 位图每像素的字节数
 const DET_MEAN = [0.485, 0.456, 0.406] as const;     // 检测模型各通道减的均值(通道按蓝、绿、红，像素值先除以 255)
 const DET_STD = [0.229, 0.224, 0.225] as const;      // 检测模型各通道除的标准差
+// 同一换算写成 (像素值 − 均值 × 255) × 1 / (标准差 × 255)
+const DET_MEAN_255 = [DET_MEAN[0] * 255, DET_MEAN[1] * 255, DET_MEAN[2] * 255] as const;
+const DET_SCALE = [1 / (DET_STD[0] * 255), 1 / (DET_STD[1] * 255), 1 / (DET_STD[2] * 255)] as const;
 const BGR = [2, 1, 0] as const;                      // 模型的第 0、1、2 个通道取位图一个像素里的第几个字节
 
 const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
@@ -55,6 +58,64 @@ export function resize(bitmap: Bitmap, width: number, height: number): Bitmap {
   return { width, height, rgba };
 }
 
+// 缩放时一个方向上的取样表：目标第 i 个取源的 near[i]、far[i] 两处(已乘以 bytes 的偏移)，far 一处的权重是 weight[i]。
+// 取样点是 (i + 0.5) × 源长 / 目标长 − 0.5，超出源的取边上的
+interface Taps { near: Int32Array; far: Int32Array; weight: Float64Array }
+function tapsOf(source: number, target: number, bytes: number): Taps {
+  const near = new Int32Array(target);
+  const far = new Int32Array(target);
+  const weight = new Float64Array(target);
+  const ratio = source / target;
+  for (let i = 0; i < target; i++) {
+    const at = clamp((i + 0.5) * ratio - 0.5, 0, source - 1);
+    const low = Math.floor(at);
+    near[i] = low * bytes;
+    far[i] = Math.min(low + 1, source - 1) * bytes;
+    weight[i] = at - low;
+  }
+  return { near, far, weight };
+}
+
+// 写入模型输入的位置：三个通道各一块，第 c 块从 at + c × plane 起，每行从上一行起隔 stride 个值
+interface Planes { data: Float32Array; at: number; plane: number; stride: number }
+// 各通道(蓝、绿、红)写入的值是 (像素值 − mean[c]) × scale[c]
+type PerChannel = readonly [number, number, number];
+
+// 把位图双线性缩放到 width × height 并按通道写进 out，一遍完成，不经中间位图、不取整。位图为空时不写
+function writePlanes(bitmap: Bitmap, width: number, height: number, out: Planes, mean: PerChannel, scale: PerChannel): void {
+  if (!bitmap.width || !bitmap.height) return;
+  const { rgba } = bitmap;
+  const cols = tapsOf(bitmap.width, width, CHANNELS);
+  const rows = tapsOf(bitmap.height, height, bitmap.width * CHANNELS);
+  const { data, plane, stride } = out;
+  const [bm, gm, rm] = mean;
+  const [bs, gs, rs] = scale;
+  for (let y = 0; y < height; y++) {
+    const top = rows.near[y] ?? 0;
+    const bottom = rows.far[y] ?? 0;
+    const ty = rows.weight[y] ?? 0;
+    const uy = 1 - ty;
+    let blue = out.at + y * stride;
+    for (let x = 0; x < width; x++, blue++) {
+      const left = cols.near[x] ?? 0;
+      const right = cols.far[x] ?? 0;
+      const tx = cols.weight[x] ?? 0;
+      // 四个相邻像素的权重；位图的字节次序是红、绿、蓝
+      const wa = (1 - tx) * uy;
+      const wb = tx * uy;
+      const wc = (1 - tx) * ty;
+      const wd = tx * ty;
+      const a = top + left;
+      const b = top + right;
+      const c = bottom + left;
+      const d = bottom + right;
+      data[blue] = ((rgba[a + 2] ?? 0) * wa + (rgba[b + 2] ?? 0) * wb + (rgba[c + 2] ?? 0) * wc + (rgba[d + 2] ?? 0) * wd - bm) * bs;
+      data[blue + plane] = ((rgba[a + 1] ?? 0) * wa + (rgba[b + 1] ?? 0) * wb + (rgba[c + 1] ?? 0) * wc + (rgba[d + 1] ?? 0) * wd - gm) * gs;
+      data[blue + 2 * plane] = ((rgba[a] ?? 0) * wa + (rgba[b] ?? 0) * wb + (rgba[c] ?? 0) * wc + (rgba[d] ?? 0) * wd - rm) * rs;
+    }
+  }
+}
+
 // 检测模型的输入尺寸：短边不足 DET_MIN_SIDE 时等比放大到它，长边超过 DET_MAX_SIDE 时等比缩小到它；
 // 得到的两边各自取最近的 DET_STRIDE 的倍数，并且不小于 DET_MIN_SIDE
 export function detSize(width: number, height: number): { width: number; height: number } {
@@ -66,17 +127,11 @@ export function detSize(width: number, height: number): { width: number; height:
   return { width: side(width), height: side(height) };
 }
 
-// 检测模型的输入 [1, 3, 高, 宽]：通道按蓝、绿、红，值是 (像素值 / 255 − 均值) / 标准差
-export function detTensor(bitmap: Bitmap): Tensor {
-  const { width, height, rgba } = bitmap;
+// 检测模型的输入 [1, 3, height, width]：位图缩放到 width × height(双线性)，通道按蓝、绿、红，值是 (像素值 / 255 − 均值) / 标准差
+export function detTensor(bitmap: Bitmap, width: number, height: number): Tensor {
   const plane = width * height;
   const data = new Float32Array(3 * plane);
-  for (let c = 0; c < 3; c++) {
-    const byte = BGR[c] ?? 0;
-    const mean = DET_MEAN[c] ?? 0;
-    const std = DET_STD[c] ?? 1;
-    for (let i = 0; i < plane; i++) data[c * plane + i] = ((rgba[i * CHANNELS + byte] ?? 0) / 255 - mean) / std;
-  }
+  writePlanes(bitmap, width, height, { data, at: 0, plane, stride: width }, DET_MEAN_255, DET_SCALE);
   return { data, dims: [1, 3, height, width] };
 }
 

@@ -37,6 +37,82 @@ test('缩放：双线性，取样点是 (i + 0.5) × 比例 − 0.5，图外取�
   assert.deepEqual(resize(source, 0, 4), { width: 0, height: 0, rgba: new Uint8Array(0) });
 });
 
+// 伪随机的位图(各字节 0–255)
+function noise(width: number, height: number, seed = 1): Bitmap {
+  const rgba = new Uint8Array(width * height * 4);
+  let s = seed;
+  for (let i = 0; i < rgba.length; i++) {
+    s = (s * 1103515245 + 12345) >>> 0;
+    rgba[i] = s >>> 24;
+  }
+  return { width, height, rgba };
+}
+
+// 对照：先双线性缩放成取整的中间位图，再逐像素换算成模型输入的值(byte 是位图里的第几个字节)
+function twoPass(bitmap: Bitmap, width: number, height: number): (x: number, y: number, byte: number) => number {
+  const rgba = new Uint8Array(width * height * 4);
+  const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
+  const get = (x: number, y: number, k: number): number => bitmap.rgba[(y * bitmap.width + x) * 4 + k] ?? 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const fx = clamp((x + 0.5) * bitmap.width / width - 0.5, 0, bitmap.width - 1);
+      const fy = clamp((y + 0.5) * bitmap.height / height - 0.5, 0, bitmap.height - 1);
+      const [x0, y0] = [Math.floor(fx), Math.floor(fy)];
+      const [x1, y1] = [Math.min(x0 + 1, bitmap.width - 1), Math.min(y0 + 1, bitmap.height - 1)];
+      const [tx, ty] = [fx - x0, fy - y0];
+      for (let k = 0; k < 4; k++) {
+        const top = get(x0, y0, k) * (1 - tx) + get(x1, y0, k) * tx;
+        const bottom = get(x0, y1, k) * (1 - tx) + get(x1, y1, k) * tx;
+        rgba[(y * width + x) * 4 + k] = Math.round(top * (1 - ty) + bottom * ty);
+      }
+    }
+  }
+  return (x, y, byte) => rgba[(y * width + x) * 4 + byte] ?? NaN;
+}
+
+const DET_MEAN = [0.485, 0.456, 0.406];
+const DET_STD = [0.229, 0.224, 0.225];
+const BGR = [2, 1, 0];
+
+test('检测模型的输入是缩放后的位图：双线性，取样点是 (i + 0.5) × 比例 − 0.5，图外取边上的像素；同样大小时就是原图', () => {
+  const source: Bitmap = { width: 2, height: 2, rgba: Uint8Array.from([0, 0, 0, 255, 100, 0, 0, 255, 0, 200, 0, 255, 100, 200, 0, 255]) };
+  const big = detTensor(source, 4, 4);
+  assert.deepEqual(big.dims, [1, 3, 4, 4]);
+  // 第 2 个通道是红、第 1 个是绿，各自换回像素值
+  const red = (x: number, y: number): number => (big.data[2 * 16 + y * 4 + x] ?? NaN) * 0.225 * 255 + 0.406 * 255;
+  const green = (x: number, y: number): number => (big.data[16 + y * 4 + x] ?? NaN) * 0.224 * 255 + 0.456 * 255;
+  [0, 25, 75, 100].forEach((v, x) => near(red(x, 0) / 1000, v / 1000));
+  [0, 50, 150, 200].forEach((v, y) => near(green(0, y) / 1000, v / 1000));
+  near(red(3, 3) / 1000, 0.1);
+  const same = noise(5, 3);
+  const exact = detTensor(same, 5, 3);
+  const at = twoPass(same, 5, 3);
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < 15; i++) near(exact.data[c * 15 + i] ?? NaN, ((at(i % 5, Math.floor(i / 5), BGR[c] ?? 0)) / 255 - (DET_MEAN[c] ?? 0)) / (DET_STD[c] ?? 1));
+  }
+});
+
+test('检测模型的输入：缩小、放大、比例接近 1 时，和先缩放成取整的位图再换算的结果相差不超过取整误差', () => {
+  // 中间位图取整最多差半个灰度，换算后是 0.5 / (255 × 标准差)
+  const cases = [[[37, 23], [64, 32]], [[100, 61], [64, 64]], [[1400, 90], [1408, 96]], [[300, 200], [96, 64]]] as const;
+  for (const [[sw, sh], [w, h]] of cases) {
+    const source = noise(sw, sh, sw);
+    const out = detTensor(source, w, h);
+    const at = twoPass(source, w, h);
+    let worst = 0;
+    for (let c = 0; c < 3; c++) {
+      const std = DET_STD[c] ?? 1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const old = ((at(x, y, BGR[c] ?? 0)) / 255 - (DET_MEAN[c] ?? 0)) / std;
+          worst = Math.max(worst, Math.abs((out.data[(c * h + y) * w + x] ?? NaN) - old) * 255 * std);
+        }
+      }
+    }
+    assert.ok(worst <= 0.5 + 1e-4, `${sw}×${sh} → ${w}×${h}：差 ${worst} 个灰度`);
+  }
+});
+
 test('检测模型的输入尺寸：两边都是步长的倍数，不短于下限、不长于上限', () => {
   assert.deepEqual(detSize(1280, 720), { width: 1280, height: 736 });
   assert.deepEqual(detSize(100, 40), { width: 160, height: 64 });
@@ -52,19 +128,19 @@ test('检测模型的输入尺寸：两边都是步长的倍数，不短于下�
 });
 
 test('检测模型的输入：[1, 3, 高, 宽]，通道按蓝、绿、红，各自减均值除标准差', () => {
-  const white = detTensor(plain(3, 2, [255, 255, 255]));
+  const white = detTensor(plain(3, 2, [255, 255, 255]), 3, 2);
   assert.deepEqual(white.dims, [1, 3, 2, 3]);
   assert.equal(white.data.length, 18);
   near(white.data[0] ?? 0, (1 - 0.485) / 0.229);
   near(white.data[6] ?? 0, (1 - 0.456) / 0.224);
   near(white.data[12] ?? 0, (1 - 0.406) / 0.225);
   // 只有蓝是满的：第 0 个通道是亮的，后两个是暗的
-  const blue = detTensor(plain(1, 1, [0, 0, 255]));
+  const blue = detTensor(plain(1, 1, [0, 0, 255]), 1, 1);
   near(blue.data[0] ?? 0, (1 - 0.485) / 0.229);
   near(blue.data[1] ?? 0, (0 - 0.456) / 0.224);
   near(blue.data[2] ?? 0, (0 - 0.406) / 0.225);
   // 按行排：第 0 个通道(蓝 = x + y)的第二行第一个
-  const g = detTensor(gradient(3, 2));
+  const g = detTensor(gradient(3, 2), 3, 2);
   near(g.data[3] ?? 0, (1 / 255 - 0.485) / 0.229);
 });
 

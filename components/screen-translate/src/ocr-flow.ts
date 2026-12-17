@@ -8,7 +8,7 @@ import { decode, REC_MIN_SCORE } from './ocr-ctc.ts';
 import { boxesOf } from './ocr-db.ts';
 import type { Nets } from './ocr-engine.ts';
 import { enhancing } from './ocr-enhance.ts';
-import { detSize, detTensor, REC_BATCH, recTensor, recWidth, resize, warp } from './ocr-image.ts';
+import { detSize, detTensor, REC_BATCH, recTensor, recWidth, warp } from './ocr-image.ts';
 import type { Line, Quad, Reader } from './ocr-protocol.ts';
 import type { Enhance } from './settings.ts';
 
@@ -30,7 +30,7 @@ export async function readText(nets: Nets, original: Bitmap, reader: Reader, enh
   }
   const bitmap = step.value;
   const size = detSize(bitmap.width, bitmap.height);
-  const map = nets.net(reader.det).run(detTensor(resize(bitmap, size.width, size.height)));
+  const map = nets.net(reader.det).run(detTensor(bitmap, size.width, size.height));
   // 检测模型的输出是 [1, 1, 高, 宽] 的概率图，和输入同宽高
   const [count, channels, height, width] = map.dims;
   if (map.dims.length !== 4 || count !== 1 || channels !== 1 || height !== size.height || width !== size.width) {
