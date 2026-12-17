@@ -14,6 +14,7 @@ import { errorText } from '../shared/util.ts';
 import { handles } from './handles.ts';
 import { Owned } from './owned.ts';
 import { ServedTable } from './served.ts';
+import { loadNative, XrHost } from './xr.ts';
 import type { DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
 
 const port = process.parentPort;
@@ -437,6 +438,26 @@ const canvasFor = (comp: string, owner: Owned): CanvasHostService => ({
   },
 });
 
+// 组件的 ctx.xr：原生库在第一次交来段时加载(只加载一次)
+let xrNative: ReturnType<typeof loadNative> | null = null;
+const xr = new XrHost({
+  native: () => (xrNative ??= loadNative()),
+  post,
+  log: (id, text, level) => post({ t: 'log', id, text, level }),
+  guard,
+  now: () => performance.now(),
+  wall: () => performance.timeOrigin + performance.now(),
+  every(ms, fn) {
+    const timer = setInterval(fn, ms);
+    return () => clearInterval(timer);
+  },
+  after(ms, fn) {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  },
+  delay: ms => new Promise(resolve => setTimeout(resolve, ms)),
+});
+
 interface Loaded {
   sig: string;          // 组件条目(含设置、入口文件修改时间)
   fiber: Fiber | null;
@@ -466,6 +487,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     diagnostics: diagnosticsFor(c.id, owned),
     panels: panelsFor(c.id, owned),
     canvas: canvasFor(c.id, owned),
+    xr: xr.serviceFor(c.id, owned),
     relay: relayFor(c.id, owned),
     app: appFor(c.id, owned),
   });
@@ -609,6 +631,11 @@ port.on('message', ({ data }: { data: ToProcess }) => {
       return;
     case 'rvInvoke':
       invoke(data);
+      return;
+    case 'xrLink':
+    case 'xrDown':
+    case 'xrFailed':
+      xr.receive(data);
       return;
     case 'reply': {
       const p = pending.get(data.req);

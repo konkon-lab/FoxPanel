@@ -1,8 +1,14 @@
 // VR 通道的原生部分(koffi)：建、打开、映射、关闭不命名的共享内存段和事件，把句柄复制进别的进程，等事件。
 // 运行时的工作线程和组件进程各用一份；koffi 的命名类型按线程各一份，这里只用不命名的声明。
+// koffi 在第一次调原生函数时才加载(组件进程不用 VR 时不加载)。
 
-import koffi from 'koffi';
+import { createRequire } from 'node:module';
+import type KoffiLib from 'koffi';
 import type { Memory } from './xr-channel.ts';
+
+const nodeRequire = createRequire(import.meta.url);
+let koffiLib: typeof KoffiLib | null = null;
+const koffi = (): typeof KoffiLib => (koffiLib ??= nodeRequire('koffi') as typeof KoffiLib);
 
 const PAGE_READWRITE = 0x04;
 const FILE_MAP_ALL_ACCESS = 0xf001f;
@@ -44,8 +50,8 @@ let fenceHead: unknown = null;
 
 function api(): Native {
   if (native) return native;
-  const k = koffi.load('kernel32.dll');
-  const c = koffi.load('ucrtbase.dll');
+  const k = koffi().load('kernel32.dll');
+  const c = koffi().load('ucrtbase.dll');
   native = {
     createMapping: k.func('uint64 __stdcall CreateFileMappingW(intptr file, void *sa, uint32 protect, uint32 hi, uint32 lo, void *name)') as Native['createMapping'],
     map: k.func('void * __stdcall MapViewOfFile(uint64 h, uint32 access, uint32 hi, uint32 lo, size_t bytes)') as Native['map'],
@@ -80,7 +86,7 @@ export class MappedMemory implements Memory {
     this.handle = handle;
     this.view = view;
     this.size = size;
-    this.addr = koffi.address(view);
+    this.addr = koffi().address(view);
   }
 
   // 建一段 size 字节的不命名共享内存并映射；失败时抛出
@@ -103,8 +109,8 @@ export class MappedMemory implements Memory {
     return new MappedMemory(handle, view, size);
   }
 
-  u32(offset: number): number { return koffi.decode(this.view, offset, 'uint32') as number; }
-  setU32(offset: number, value: number): void { koffi.encode(this.view, offset, 'uint32', value >>> 0); }
+  u32(offset: number): number { return koffi().decode(this.view, offset, 'uint32') as number; }
+  setU32(offset: number, value: number): void { koffi().encode(this.view, offset, 'uint32', value >>> 0); }
   read(offset: number, into: Uint8Array, length: number): void { if (length > 0) api().fromMap(into, this.addr + BigInt(offset), length); }
   write(offset: number, data: Uint8Array): void { if (data.length > 0) api().toMap(this.addr + BigInt(offset), data, data.length); }
 
