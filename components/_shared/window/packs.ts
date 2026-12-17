@@ -1,4 +1,4 @@
-// 组合包在主窗口各页共用的规则：领头的组件、组件属于哪个包、组件页里包那一层的 key，和组件显示的名字。
+// 组合包在主窗口各页共用的规则：组件属于哪个包、组件页里包那一层的 key，和组件显示的名字。
 // 名字三种：自己的名字；「选用了哪个组件」的地方显示的名字(子组件显示主组件的)；脱离层级平铺列出时的名字(子组件前面带主组件的)。
 
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
@@ -6,9 +6,6 @@ import type { ComponentRow, Locale, PackInfo } from '@konkon-lab/foxpanel-sdk';
 
 // 组件页里组合包那一层的 key(nav.group 用它)
 export const packKey = (name: string): string => `p:${name}`;
-
-// 领头的组件 id：主组件，没有主组件时是第一个成员；包里一个组件都没有时为 undefined
-export const packLead = (p: PackInfo): string | undefined => p.main ?? p.ids[0];
 
 // 组件属于的组合包；不属于组合包时为 undefined
 export function packOf(row: Pick<ComponentRow, 'pack'>, packs: readonly PackInfo[]): PackInfo | undefined {

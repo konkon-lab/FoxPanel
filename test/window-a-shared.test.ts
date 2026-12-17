@@ -8,7 +8,7 @@ import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 const { formName, formNameIn, formText, textFrom } = await import('../components/_shared/window/i18n.ts');
 const { default: shared } = await import('../components/_shared/window/locales.ts');
 const { optionsOf, providerOptions, selectOptions, shownValue } = await import('../components/_shared/window/comp-fields.ts');
-const { chosenName, chosenNameIn, listedName, listedNameIn, listedNameOfId, mainOf, ownName, packKey, packLead, packOf } = await import('../components/_shared/window/packs.ts');
+const { chosenName, chosenNameIn, listedName, listedNameIn, listedNameOfId, mainOf, ownName, packKey, packOf } = await import('../components/_shared/window/packs.ts');
 
 test('textFrom：一条文案在各语言下的文字', () => {
   const text = textFrom(shared, 'comp.cancel');
@@ -158,13 +158,8 @@ function packed(): void {
 }
 const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? ({ id, name: id } as ComponentRow);
 
-test('组合包的规则：领头的组件、组件属于的包、组件页中组合包层级的 key', () => {
+test('组合包的规则：组件属于的包、组件页中组合包层级的 key', () => {
   packed();
-  const [a, b] = store.comps.packs;
-  assert.ok(a && b);
-  assert.equal(packLead(a), 'p.main');
-  assert.equal(packLead(b), 'q.tts');
-  assert.equal(packLead({ ...b, ids: [] }), undefined);
   assert.equal(packOf(rowOf('p.tts'), store.comps.packs)?.name, 'pack-a');
   assert.equal(packOf(rowOf('solo'), store.comps.packs), undefined);
   assert.equal(packOf({ pack: 'gone' }, store.comps.packs), undefined);

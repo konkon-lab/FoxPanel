@@ -11,7 +11,7 @@ import { nameOf, packFolded, packTitle, setFolded, type TreeRows } from './comp-
 import FoldCaret from './FoldCaret.vue';
 import { itemLead, type PackNode } from './pack-tree.ts';
 import { dragging, draggingGroup, dropRow, endDrag, lineOf, over } from './tree-drag.ts';
-import { packKey, packLead } from '../../_shared/window/packs.ts';
+import { packKey } from '../../_shared/window/packs.ts';
 
 const props = defineProps<{ seg: TreeRows; top?: boolean }>();
 
@@ -30,7 +30,7 @@ function openPack(p: PackNode): void {
 const packOn = (p: PackNode): boolean => (p.main ? nav.component === p.main.id : nav.group === keyOf(p));
 // 开始拖组合包：拖动的图是整个包(标题行和下面的组件)
 function startPack(p: PackNode, e: DragEvent): void {
-  dragging.value = packLead(p.info) ?? null;
+  dragging.value = p.info.lead;
   const box = (e.currentTarget as HTMLElement).parentElement;
   if (box && e.dataTransfer) e.dataTransfer.setDragImage(box, e.offsetX, e.offsetY);
 }

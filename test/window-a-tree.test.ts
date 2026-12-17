@@ -363,7 +363,6 @@ test('列表里的开关和卸载整个组合包', async () => {
 
   assert.equal(await removePack(PACKS[0]!), true);
   assert.equal(await removePack(PACKS[1]!), true);
-  assert.equal(await removePack({ ...PACKS[1]!, ids: [] }), false);
   assert.deepEqual(removed, ['m', 'p']);
   reply.next = { ok: false, error: '卸不掉' };
   assert.equal(await removePack(PACKS[0]!), false);

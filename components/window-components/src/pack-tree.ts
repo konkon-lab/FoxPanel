@@ -2,7 +2,6 @@
 // 组合包的位置以领头组件为准、成员紧随其后；拖动以块为单位(单个组件或组合包的全部成员)，子组件不可单独移动。
 
 import type { ComponentGroup, ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
-import { packLead } from '../../_shared/window/packs.ts';
 import { dropsAfter, moveNear } from './values.ts';
 
 // 树里的一个组合包
@@ -23,18 +22,14 @@ export function indexPacks(packs: readonly PackInfo[], rows: readonly ComponentR
   const installed = new Set(rows.map(r => r.id));
   const index = new Map<string, PackInfo>();
   for (const p of packs) {
-    const lead = packLead(p);
-    if (lead === undefined || !installed.has(lead)) continue;
+    if (!installed.has(p.lead)) continue;
     for (const id of p.ids) if (installed.has(id)) index.set(id, p);
   }
   return index;
 }
 
 // 与 id 一同移动的块的领头组件：属于组合包时为包的领头组件，否则为其自身
-export const leadOf = (id: string, index: PackIndex): string => {
-  const p = index.get(id);
-  return (p && packLead(p)) ?? id;
-};
+export const leadOf = (id: string, index: PackIndex): string => index.get(id)?.lead ?? id;
 
 // 是否为随领头组件移动的成员(不可单独移动)
 export const isFollower = (id: string, index: PackIndex): boolean => leadOf(id, index) !== id;
@@ -67,7 +62,7 @@ export function itemsOf(ids: readonly string[], byId: ReadonlyMap<string, Compon
 }
 
 // 一项的领头组件 id：组合包取包信息中的领头组件，与搜索后 all 中保留的成员无关
-export const itemLead = (it: TreeItem): string => (it.kind === 'row' ? it.row.id : packLead(it.pack.info) ?? '');
+export const itemLead = (it: TreeItem): string => (it.kind === 'row' ? it.row.id : it.pack.info.lead);
 
 // 各项里的全部组件，平铺
 export const flatRows = (items: readonly TreeItem[]): ComponentRow[] => items.flatMap(it => (it.kind === 'row' ? [it.row] : it.pack.all));

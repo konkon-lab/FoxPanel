@@ -3,7 +3,6 @@
 import { ref } from 'vue';
 import { fox } from '@konkon-lab/foxpanel-window';
 import type { ComponentPatch, ComponentResult, ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
-import { packLead } from '../../_shared/window/packs.ts';
 
 // 最近一次操作的错误，空 = 没有
 export const lastError = ref('');
@@ -33,6 +32,5 @@ export const isOn = (r: Pick<ComponentRow, 'single' | 'active' | 'on'>): boolean
 
 // 卸载整个组合包(对领头的组件发卸载)；返回是否成功
 export function removePack(p: PackInfo): Promise<boolean> {
-  const lead = packLead(p);
-  return lead === undefined ? Promise.resolve(false) : run(fox.compRemove(lead));
+  return run(fox.compRemove(p.lead));
 }
