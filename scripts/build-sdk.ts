@@ -1,5 +1,6 @@
-// 生成组件 SDK 类型包 release/sdk/(@konkon-lab/foxpanel-sdk)：tsc 只出声明，相对导入的 .ts 换成 .js，加 package.json、说明和许可证。
-// 包里也带主窗口模块 @konkon-lab/foxpanel-window 的类型(子路径 ./window，外加一份 declare module)，安装 SDK 后即可 import 该模块。
+// 生成组件 SDK 类型包 release/sdk/(@konkon-lab/foxpanel-sdk)：vue-tsc 只出声明，相对导入的 .ts 换成 .js，加 package.json、说明和许可证。
+// 包里也带主窗口模块 @konkon-lab/foxpanel-window 的类型(子路径 ./window，外加一份 declare module)，安装 SDK 后即可 import 该模块；
+// 它导出的 .vue 组件(SettingControl)由 vue-tsc 出成旁边的 X.vue.d.ts，带 props 和事件的类型。
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, 'release', 'sdk');
 fs.rmSync(out, { recursive: true, force: true });
-execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', path.join(root, 'sdk', 'build.tsconfig.json')], { stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(root, 'node_modules', 'vue-tsc', 'bin', 'vue-tsc.js'), '-p', path.join(root, 'sdk', 'build.tsconfig.json')], { stdio: 'inherit' });
 
 // 声明里的 './x.ts' → './x.js'(按 .d.ts 解析)
 function rewrite(dir: string): void {

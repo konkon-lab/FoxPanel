@@ -286,7 +286,7 @@ zip 的安装见 [组件管理](component-manager.md)；npm 包的 `package.json
 
 `npm run build:sdk` 生成 `release/sdk/`，包名 `@konkon-lab/foxpanel-sdk`，只有类型：
 
-- `tsc` 按 `sdk/build.tsconfig.json` 只出声明文件到 `release/sdk/types/`：入口 `sdk/index.ts`(声明是 `types/sdk/index.d.ts`)和主窗口模块 `src/renderer/window-api.ts`，它们引用的 `src/` 里的类型也一起生成。
+- `vue-tsc` 按 `sdk/build.tsconfig.json` 只出声明文件到 `release/sdk/types/`：入口 `sdk/index.ts`(声明是 `types/sdk/index.d.ts`)和主窗口模块 `src/renderer/window-api.ts`，它们引用的 `src/` 里的类型也一起生成；主窗口模块导出的 `.vue` 组件(`SettingControl`)出成旁边的 `X.vue.d.ts`，带 props 和事件的类型(普通 `tsc` 读不了 `.vue`)。
 - 声明里相对导入的 `.ts` 扩展名换成 `.js`。
 - 主窗口模块：`types/window-module.d.ts` 写 `declare module '@konkon-lab/foxpanel-window'`，内容取子路径 `@konkon-lab/foxpanel-sdk/window`；入口的声明开头引用它，所以装了 SDK 就能 `import` 这个模块。
 - `package.json`：`version` 是程序版本，`type` 是 `module`，`exports` 有 `.` 和 `./window` 两个类型入口，`files` 是 `types`、`README.md`、`LICENSE`，`license` 是 `MIT`，`repository` 是程序的仓库，`publishConfig.access` 是 `public`；`peerDependencies` 里的 `cordis` 和程序用的版本一样，`vue` 是可选的(只有主窗口组件要)。
