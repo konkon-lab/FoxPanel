@@ -2,9 +2,9 @@
 // 算出新的状态和要做的事(发给页面的指点事件、圆点放哪、面板的姿态和宽度、松手后记进布局的位置和宽度、开关面板)。全是纯函数。
 
 import type { DisplayOptions, PanelAnchor, PanelInput } from '@konkon-lab/foxpanel-sdk';
-import type { Button } from '../../_shared/openvr/api.ts';
 import { anchorPose, clampToQuad, dotPose, nearestHit, relativeTo, rigid, settlePose, type QuadHit } from './geometry.ts';
 import { distance, position, type Mat34 } from '../../_shared/openvr/mat.ts';
+import type { Button } from './xr.ts';
 
 const STRETCH_MIN_DISTANCE = 0.05;   // 缩放时两手距离的下限(米)：小于该值时按该值计算，以避免除数接近 0
 const METERS_GRAIN = 100;            // 缩放结束时宽度取整到厘米：一米分成这么多格

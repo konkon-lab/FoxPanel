@@ -113,7 +113,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 | 主进程 | 装配各部分、注册 IPC、开窗口、起组件进程 | `src/main/main.ts` | 本篇 |
 | 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.canvas`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/main.ts`，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
 | 面板页面 | 一块面板的根组件、插槽里的部件、弹层；VR 里看到的每块面板各是这样一页 | `src/panel/main.ts`，核心一侧 `src/main/panels.ts`、`panel-window.ts` | [面板页面](panel-page.md) |
-| 画布页面 | 主进程组件用 `ctx.canvas` 开的离屏页面：只跑这个组件包里的一个入口，画出的帧只交给它；面板目录里没有它 | `src/panel/canvas.ts`，核心一侧和面板页面同一份 | [面板页面](panel-page.md#画布页面)、[组件进程](component-process.md#画布页面) |
+| 画布页面 | 主进程组件用 `ctx.canvas` 开的离屏页面：只跑这个组件包里的一个入口，画出的帧交给它，它的悬浮层以 `{ canvas }` 为来源时交给 VR 运行时；面板目录里没有它 | `src/panel/canvas.ts`，核心一侧和面板页面同一份 | [面板页面](panel-page.md#画布页面)、[组件进程](component-process.md#画布页面) |
 | 媒体页面 | 组件的 `media` 入口：播放音频、打开麦克风或摄像头；没有插槽 | `src/panel/media.ts` | [面板页面](panel-page.md#媒体页面)、[语音合成、语音输入、翻译](voice.md) |
 | 主窗口 | 无边框窗口；宿主只做主题、加载组件、跳转和文案表，外壳和各页都是组件 | `src/renderer/` | [主窗口](main-window.md) |
 

@@ -65,14 +65,12 @@ test('动作清单的文件：读组件包的 vr/ 文件夹；写到数据文件
   assert.deepEqual(fs.readdirSync(out), ['actions.json']);
 });
 
-test('应用清单：名字和说明和 resources/vr/manifest.vrmanifest 的一样；源码运行时带启动参数，没有时不写', () => {
-  const file = new URL('../resources/vr/manifest.vrmanifest', import.meta.url);
-  const shipped = JSON.parse(fs.readFileSync(file, 'utf8')) as { applications: { strings: unknown }[] };
-  assert.deepEqual(shipped.applications[0]?.strings, APP_STRINGS);
+test('应用清单：带名字和说明；源码运行时带启动参数，没有时不写', () => {
   const base = { appKey: 'k', exe: 'C:/x.exe', actions: 'C:/data/xr/actions.json' };
   const withArgs = appManifest({ ...base, args: 'D:/app' }) as { applications: Record<string, unknown>[] };
   assert.equal(withArgs.applications[0]?.['arguments'], 'D:/app');
   assert.equal(withArgs.applications[0]?.['is_dashboard_overlay'], true);
+  assert.deepEqual(withArgs.applications[0]?.['strings'], APP_STRINGS);
   const bare = appManifest({ ...base, args: '' }) as { applications: Record<string, unknown>[] };
   assert.equal('arguments' in (bare.applications[0] ?? {}), false);
 });

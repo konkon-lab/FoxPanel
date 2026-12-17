@@ -14,7 +14,7 @@
     "en": "Shows panels as overlays in SteamVR: point and click with controllers, grip to move, both hands to scale, a button to stow and restore",
     "ko": "SteamVR에서 패널을 오버레이로 표시: 컨트롤러로 가리켜 클릭, 잡아서 이동, 양손으로 크기 조절, 버튼으로 넣기와 복원"
   },
-  "version": "1.0.28",
+  "version": "1.1.1",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
@@ -382,11 +382,11 @@
                 "ko": "포인터 위치 계산"
               },
               "hint": {
-                "zh-Hans": "指针落点不准确时可改用 SteamVR 计算；使用 SteamVR 计算时，竖长面板的上下两端无法点击",
-                "zh-Hant": "指標落點不準確時可改用 SteamVR 計算；使用 SteamVR 計算時，豎長面板的上下兩端無法點擊",
-                "ja": "ポインターの位置がずれるときは SteamVR での計算を試してください。縦長のパネルは SteamVR で計算すると上下の端が押せません",
-                "en": "Try SteamVR if the pointer lands in the wrong place. With SteamVR, the top and bottom of tall panels cannot be reached",
-                "ko": "포인터 위치가 어긋나면 SteamVR 계산을 써 보세요. 세로로 긴 패널은 SteamVR 계산에서 위아래 끝을 누를 수 없습니다"
+                "zh-Hans": "指针落点不准确时可改用 SteamVR 计算；使用 SteamVR 计算时，落点比手柄的移动晚一至两帧，竖长面板的上下两端无法点击",
+                "zh-Hant": "指標落點不準確時可改用 SteamVR 計算；使用 SteamVR 計算時，落點比手把的移動晚一至兩幀，豎長面板的上下兩端無法點擊",
+                "ja": "ポインターの位置がずれるときは SteamVR での計算を試してください。SteamVR で計算すると、位置はコントローラーの動きより 1〜2 フレーム遅れ、縦長のパネルは上下の端が押せません",
+                "en": "Try SteamVR if the pointer lands in the wrong place. With SteamVR, the pointer trails the controller by one or two frames, and the top and bottom of tall panels cannot be reached",
+                "ko": "포인터 위치가 어긋나면 SteamVR 계산을 써 보세요. SteamVR 계산에서는 위치가 컨트롤러 움직임보다 1~2프레임 늦고, 세로로 긴 패널은 위아래 끝을 누를 수 없습니다"
               },
               "role": "radio",
               "default": "js"

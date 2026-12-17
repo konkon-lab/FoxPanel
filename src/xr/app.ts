@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Vr } from './backend.ts';
 
-// SteamVR 里显示的名字和说明(和 resources/vr/manifest.vrmanifest 的一样)
+// SteamVR 里显示的名字和说明
 export const APP_STRINGS = {
   en_us: { name: 'FoxPanel', description: 'Pluggable VR overlay panel platform; the keyboard and input method come as a preinstalled panel' },
   zh_cn: { name: 'FoxPanel', description: '可拔插的 VR 悬浮面板平台，键盘和输入法是预装的一块面板' },

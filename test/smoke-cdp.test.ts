@@ -10,10 +10,10 @@ import { applyCommand, type PanelsCommand } from '../components/_shared/panels/c
 import { emptyLayout, readSettings, shownSet, withCatalog } from '../components/_shared/panels/layout.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, ray, rayQuad } from '../components/steamvr/src/geometry.ts';
 import { axis, mul, position, type Mat34 } from '../components/_shared/openvr/mat.ts';
-import { aimPose, encodePng, parseScript } from '../components/steamvr/src/sim.ts';
+import { aimPose, encodePng, parseScript } from '../src/xr/sim.ts';
 import {
   Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,
-  simWheels, stepLines, summary, wristPoses,
+  stepLines, summary, wristPoses,
 } from '../scripts/smoke.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 import { sortByOrder } from '../src/main/components/settings.ts';
@@ -195,15 +195,15 @@ test('退出码：全部通过为 0，存在失败或未执行任何步骤为 1'
   assert.equal(summary([]).code, 1);
 });
 
-test('离屏方式的模拟脚本：符合 SteamVR 组件识别的格式；依次设置头部和左手指尖、以总开关显示面板、右手点击键盘中心、左手点击时钟中心后抓取并向右移动、向时钟发送一次向下的滚轮、抬起左手、左手扣扳机、右手点击手腕时钟中心、放下左手，按时间顺序排列，结果写入指定文件夹', () => {
+test('离屏方式的模拟脚本：符合 VR 运行时模拟模式的格式；依次设置头部和左手指尖、以总开关显示面板、右手点击键盘中心、左手点击时钟中心后抓取并向右移动、右手指着时钟中心按住扳机往上拖、抬起左手、左手扣扳机、右手点击手腕时钟中心、放下左手，按时间顺序排列，结果写入指定文件夹', () => {
   const out = path.resolve('sim-out');
   const script = parseScript(simScript(out), path.resolve('elsewhere'));
   assert.equal(script.out, out);
+  const short = (action: string): string => action.replace('/actions/main/in/', '');
   const line = (s: (typeof script.steps)[number]): string => {
     if (s.kind === 'head') return 'head';
-    if (s.kind === 'press') return `${s.hand} ${s.action} ${s.down}`;
-    if (s.kind === 'aim') return `${s.hand} aim ${String(s.panel)} ${s.x},${s.y}`;
-    if (s.kind === 'wheel') return `wheel ${s.panel} ${s.x},${s.y} ${s.dx},${s.dy}`;
+    if (s.kind === 'press') return `${s.hand} ${short(s.action)} ${s.down}`;
+    if (s.kind === 'aim') return `${s.hand} aim ${s.layer} ${s.x},${s.y}`;
     if (s.kind === 'tip') return `${s.hand} tip`;
     if (s.kind === 'tilt') return `${s.hand} tilt ${s.x},${s.y}`;
     if (s.kind === 'snap') return `snap ${s.name}`;
@@ -211,37 +211,40 @@ test('离屏方式的模拟脚本：符合 SteamVR 组件识别的格式；依�
   };
   assert.deepEqual(script.steps.map(line), [
     'head', 'left tip',
-    'right toggle true', 'right toggle false',
-    'right aim yanuo.shell-classic 0.5,0.5', 'right click true', 'right click false',
-    'left aim yanuo.panel-clock 0.5,0.5', 'left click true', 'left click false',
-    'left grab true', 'left move 0.3,0,0', 'left grab false',
-    'wheel yanuo.panel-clock 0.5,0.5 0,120',
-    'left pose', 'left click true', 'left click false',
-    'right aim yanuo.panel-wrist 0.5,0.5', 'right click true', 'right click false', 'right pose none',
+    'right OverlayToggle true', 'right OverlayToggle false',
+    'right aim panel.yanuo.shell-classic 0.5,0.5', 'right OverlayInteract true', 'right OverlayInteract false',
+    'left aim panel.yanuo.panel-clock 0.5,0.5', 'left OverlayInteract true', 'left OverlayInteract false',
+    'left OverlayGrab true', 'left move 0.3,0,0', 'left OverlayGrab false',
+    'right aim panel.yanuo.panel-clock 0.5,0.5', 'right OverlayInteract true', 'right move 0,0.05,0', 'right OverlayInteract false',
+    'left pose', 'left OverlayInteract true', 'left OverlayInteract false',
+    'right aim panel.yanuo.panel-wrist 0.5,0.5', 'right OverlayInteract true', 'right OverlayInteract false', 'right pose none',
     'left pose',
   ]);
   assert.ok(script.end > (script.steps.at(-1)?.at ?? 0));
-  // 头部和左手指尖在第一帧提供(组件在手柄首次出现时读取指尖)
+  // 头部和左手指尖在第一帧提供
   assert.deepEqual(script.steps.slice(0, 2).map(s => s.at), [0, 0]);
   const at = (text: string): number => script.steps.find(s => line(s) === text)?.at ?? NaN;
   // 显示面板后预留页面加载和连接页面的时间
-  assert.ok(at('right aim yanuo.shell-classic 0.5,0.5') - at('right toggle true') >= 5000);
+  assert.ok(at('right aim panel.yanuo.shell-classic 0.5,0.5') - at('right OverlayToggle true') >= 5000);
   // 握把按住半秒以上才移动手柄(超过抓取延迟)，移动完成后保持一秒以上再松开
-  assert.ok(at('left move 0.3,0,0') - at('left grab true') >= 500);
-  assert.ok(at('left grab false') - at('left move 0.3,0,0') >= 1000);
-  // 滚轮位于松手之后、脚本结束之前，预留页面滚动的时间
-  assert.ok(at('wheel yanuo.panel-clock 0.5,0.5 0,120') > at('left grab false'));
-  assert.ok(script.end - at('wheel yanuo.panel-clock 0.5,0.5 0,120') >= 500);
-  // 抬手在滚轮之后；左手扳机在右手指向之前完成按压；右手点击并移开后才放下左手；放下后保持一秒以上脚本才结束
+  assert.ok(at('left move 0.3,0,0') - at('left OverlayGrab true') >= 500);
+  assert.ok(at('left OverlayGrab false') - at('left move 0.3,0,0') >= 1000);
+  // 往上拖：松开握把之后指着时钟，按住扳机之后才抬手，抬手之后才松开，都在抬起左手之前
+  const from = script.steps.findIndex(s => line(s) === 'right aim panel.yanuo.panel-clock 0.5,0.5');
+  const drag = script.steps.slice(from, from + 4).map(s => s.at);
+  assert.ok(drag.every((t, i) => t > (i === 0 ? at('left OverlayGrab false') : drag[i - 1] ?? NaN)));
+  assert.ok((drag[3] ?? NaN) < (script.steps.find(s => s.kind === 'hand' && s.hand === 'left')?.at ?? NaN));
+  // 抬手在松手之后；左手扳机在右手指向之前完成按压；右手点击并移开后才放下左手；放下后保持一秒以上脚本才结束
   const poses = script.steps.filter(s => s.kind === 'hand' && s.hand === 'left').map(s => s.at);
   const [raised = NaN, lowered = NaN] = poses;
   assert.equal(poses.length, 2);
-  assert.ok(raised > at('wheel yanuo.panel-clock 0.5,0.5 0,120'));
-  const leftClicks = script.steps.filter(s => s.kind === 'press' && s.hand === 'left' && s.action === 'click' && s.at > raised).map(s => s.at);
+  assert.ok(raised > at('left OverlayGrab false'));
+  const click = '/actions/main/in/OverlayInteract';
+  const leftClicks = script.steps.filter(s => s.kind === 'press' && s.hand === 'left' && s.action === click && s.at > raised).map(s => s.at);
   assert.equal(leftClicks.length, 2);
-  assert.ok(leftClicks.every(t => t > raised && t < at('right aim yanuo.panel-wrist 0.5,0.5')));
-  const rightClicks = script.steps.filter(s => s.kind === 'press' && s.hand === 'right' && s.action === 'click' && s.at > raised).map(s => s.at);
-  assert.ok(rightClicks.length === 2 && rightClicks.every(t => t - at('right aim yanuo.panel-wrist 0.5,0.5') >= 500 && t < at('right pose none')));
+  assert.ok(leftClicks.every(t => t > raised && t < at('right aim panel.yanuo.panel-wrist 0.5,0.5')));
+  const rightClicks = script.steps.filter(s => s.kind === 'press' && s.hand === 'right' && s.action === click && s.at > raised).map(s => s.at);
+  assert.ok(rightClicks.length === 2 && rightClicks.every(t => t - at('right aim panel.yanuo.panel-wrist 0.5,0.5') >= 500 && t < at('right pose none')));
   assert.ok(lowered - at('right pose none') >= 500 && script.end - lowered >= 1000);
 });
 
@@ -359,90 +362,55 @@ test('窗口方式中收起按钮和总开关各步骤的预期结果：显示�
   assert.deepEqual(after({ kind: 'toggleAll' }), [four, false, [true, true, true, true, true]]);
 });
 
-test('模拟脚本的记录：每块面板均有画面，纹理与清单尺寸相差不超过 1 像素，悬浮窗口处于显示状态(以绝对位置放置、仅显示一次)，中心仅有一次按下及随后的松开方为正确；各类错误均能指出对应面板', () => {
-  const kb = {
-    id: 'a.kb', image: 'C:/out/a.kb.png', texture: { width: 1400, height: 490 },
-    overlay: { visible: true, meters: 0.8, pose: [1, 0, 0, 0, 0, 1, 0, 1.3, 0, 0, 1, -0.55], device: null }, shows: [{ at: 3020, on: true }],
-    inputs: [{ kind: 'move', x: 700, y: 245, held: false, at: 11000 }, { kind: 'down', x: 701, y: 246, at: 12000 }, { kind: 'move', x: 701, y: 246, held: true, at: 12010 }, { kind: 'up', x: 701, y: 246, at: 12100 }],
-  };
-  const clock = {
-    id: 'a.clock', image: 'C:/out/a.clock.png', texture: { width: 480, height: 200 },
-    overlay: { visible: true, meters: 0.3, pose: [1, 0, 0, 0.29, 0, 1, 0, 1.55, 0, 0, 1, -0.65], device: null }, shows: [{ at: 3030, on: true }],
-    inputs: [{ kind: 'down', x: 240, y: 100, at: 15000 }, { kind: 'up', x: 240, y: 100, at: 15100 }, { kind: 'leave', at: 16000 }],
-  };
+// 运行时的模拟模式记下的一个悬浮层
+const simLayerOf = (id: string, patch: Record<string, unknown>): Record<string, unknown> => ({
+  key: `yanuo.foxpanel:yanuo.steamvr:panel.${id}`, visible: true, meters: 0.3, sort: 0, pose: [1, 0, 0, 0, 0, 1, 0, 1.5, 0, 0, 1, -0.6],
+  origin: 'raw', device: null, size: { width: 480, height: 200 }, image: `C:/out/${id}.png`, shows: [{ at: 3020, on: true }], ...patch,
+});
+
+test('模拟脚本的记录：每块面板的悬浮层都有画面，纹理与清单尺寸相差不超过 1 像素，显示着(以绝对位置放置、仅显示一次)方为正确；各类错误均能指出对应面板', () => {
+  const kb = simLayerOf('a.kb', { meters: 0.8, pose: [1, 0, 0, 0, 0, 1, 0, 1.3, 0, 0, 1, -0.55], size: { width: 1400, height: 490 } });
+  const clock = simLayerOf('a.clock', { pose: [1, 0, 0, 0.29, 0, 1, 0, 1.55, 0, 0, 1, -0.65] });
+  const dot = { ...simLayerOf('a.kb', {}), key: 'yanuo.foxpanel:yanuo.steamvr:pointer.left' };
   const wants = [{ id: 'a.kb', width: 1400, height: 490 }, { id: 'a.clock', width: 480, height: 200 }];
-  const good = { panels: [kb, clock] };
+  const good = { layers: [dot, kb, clock] };
   assert.deepEqual(simProblems(good, wants), []);
-  assert.deepEqual(simProblems({ panels: [clock, { ...kb, texture: { width: 1401, height: 489 } }] }, wants), []);
-  const bad = (patch: Record<string, unknown>): string => simProblems({ panels: [{ ...kb, ...patch }, clock] }, wants).join('|');
+  assert.deepEqual(simProblems({ layers: [clock, { ...kb, size: { width: 1401, height: 489 } }] }, wants), []);
+  const bad = (patch: Record<string, unknown>): string => simProblems({ layers: [{ ...kb, ...patch }, clock] }, wants).join('|');
   assert.match(bad({ image: null }), /^a\.kb：没有读回画面$/);
-  assert.match(bad({ texture: null }), /^a\.kb：面板没有纹理/);
-  assert.match(bad({ texture: { width: 1402, height: 490 } }), /^a\.kb：面板的纹理是 1402×490/);
-  assert.match(bad({ texture: { width: 1400, height: 488 } }), /^a\.kb：面板的纹理是 1400×488/);
-  assert.match(bad({ texture: { width: 480, height: 200 } }), /^a\.kb：面板的纹理是 480×200/);
-  assert.match(bad({ overlay: { visible: false, device: null } }), /^a\.kb：悬浮窗口没有显示着$/);
-  assert.match(bad({ overlay: null }), /^a\.kb：悬浮窗口没有显示着$/);
-  // 留在空间中的面板不应以相对设备的方式放置，也不应在中途被隐藏
-  assert.match(bad({ overlay: { ...kb.overlay, device: 0 } }), /^a\.kb：悬浮窗口最后一次不是用绝对位置放的\(相对 0 号设备\)$/);
-  assert.match(bad({ overlay: { visible: true, meters: 0.8 } }), /^a\.kb：悬浮窗口最后一次不是用绝对位置放的/);
-  assert.match(bad({ shows: [{ at: 3020, on: true }, { at: 9000, on: false }, { at: 9100, on: true }] }), /^a\.kb：悬浮窗口该只显示一次、不隐藏：show 3020、hide 9000、show 9100$/);
-  assert.match(bad({ shows: [] }), /^a\.kb：悬浮窗口该只显示一次、不隐藏：没显示过$/);
-  assert.match(bad({ inputs: [] }), /^a\.kb：指点事件里没有落在面板正中的按下/);
-  assert.match(bad({ inputs: [{ kind: 'down', x: 10, y: 10 }, { kind: 'up', x: 10, y: 10 }] }), /^a\.kb：指点事件里没有落在面板正中的按下/);
-  assert.match(bad({ inputs: [{ kind: 'up', x: 700, y: 245 }, { kind: 'down', x: 700, y: 245 }] }), /^a\.kb：按下之后没有松开$/);
-  assert.match(bad({ inputs: 'none' }), /^a\.kb：指点事件里没有落在面板正中的按下/);
-  // 另一只手的按下同样落在该面板上
-  assert.match(bad({ inputs: [...kb.inputs, { kind: 'down', x: 240, y: 100 }, { kind: 'up', x: 240, y: 100 }] }), /^a\.kb：收到 2 次按下/);
-  // 时钟的问题记在时钟名下；少了一块面板
-  assert.deepEqual(simProblems({ panels: [kb, { ...clock, image: null }] }, wants), ['a.clock：没有读回画面']);
-  assert.deepEqual(simProblems({ panels: [kb] }, wants), ['a.clock：记录里没有这块面板(没开过页面)']);
-  assert.equal(simProblems({ panels: [{ id: 'a.kb' }, { id: 'a.clock' }] }, wants).length, 10);
+  assert.match(bad({ size: null }), /^a\.kb：悬浮层没有纹理/);
+  assert.match(bad({ size: { width: 1402, height: 490 } }), /^a\.kb：悬浮层的纹理是 1402×490/);
+  assert.match(bad({ size: { width: 480, height: 200 } }), /^a\.kb：悬浮层的纹理是 480×200/);
+  assert.match(bad({ visible: false }), /^a\.kb：悬浮层没有显示着$/);
+  assert.match(bad({ device: 0 }), /^a\.kb：悬浮层不是用绝对位置放的\(相对 0 号设备\)$/);
+  assert.match(bad({ shows: [{ at: 3020, on: true }, { at: 9000, on: false }, { at: 9100, on: true }] }), /^a\.kb：悬浮层该只显示一次、不隐藏：show 3020、hide 9000、show 9100$/);
+  assert.match(bad({ shows: [] }), /^a\.kb：悬浮层该只显示一次、不隐藏：没显示过$/);
+  assert.match(bad({ key: 'yanuo.foxpanel:yanuo.steamvr:panel.a.kbd' }), /^a\.kb：记录里没有这块面板的悬浮层$/);
+  assert.deepEqual(simProblems({ layers: [kb] }, wants), ['a.clock：记录里没有这块面板的悬浮层']);
   assert.equal(simProblems({}, wants).length, 2);
   assert.deepEqual(simProblems(null, wants), ['记录不是对象']);
 
   // 一块面板比另一块偏右多少
   assert.ok(Math.abs((simOffset(good, 'a.clock', 'a.kb') ?? NaN) - 0.29) < 1e-12);
-  assert.equal(simOffset({ panels: [kb, { ...clock, overlay: null }] }, 'a.clock', 'a.kb'), null);
-  assert.equal(simOffset({ panels: [kb] }, 'a.clock', 'a.kb'), null);
+  assert.equal(simOffset({ layers: [kb] }, 'a.clock', 'a.kb'), null);
   assert.equal(simOffset(null, 'a.clock', 'a.kb'), null);
-
-  // 发给一块面板的滚轮
-  const scrolled = { panels: [kb, { ...clock, inputs: [...clock.inputs, { kind: 'wheel', x: 240, y: 100, dx: 0, dy: 120, at: 21000 }, { kind: 'wheel', x: 240, y: 100, dx: 5, dy: -40, at: 21500 }] }] };
-  assert.deepEqual(simWheels(scrolled, 'a.clock'), [120, -40]);
-  assert.deepEqual([simWheels(scrolled, 'a.kb'), simWheels(good, 'a.clock'), simWheels(scrolled, 'a.none'), simWheels(null, 'a.clock')], [[], [], [], []]);
-  // 滚轮不计为按下：时钟仍仅收到一次按下
-  assert.deepEqual(simProblems(scrolled, wants), []);
 });
 
-test('模拟脚本记录中附着在手上、抬手才显示的面板：悬浮窗口相对该设备放置，抬手后显示一次、放下后隐藏，另一只手指向之前无指点事件方为正确', () => {
-  const wrist = {
-    id: 'a.wrist', image: 'C:/out/a.wrist.png', texture: { width: 240, height: 120 },
-    overlay: { visible: false, meters: 0.12, pose: [0, -0.64, -0.77, -0.05, 0, -0.77, 0.64, 0, -1, 0, 0, 0.12], device: 1 },
-    shows: [{ at: 22011, on: true }, { at: 25511, on: false }],
-    inputs: [{ kind: 'move', x: 120, y: 60, held: false, at: 23011 }, { kind: 'down', x: 120, y: 60, at: 24011 }, { kind: 'up', x: 120, y: 60, at: 24111 }, { kind: 'leave', at: 25011 }],
-  };
+test('模拟脚本记录中附着在手上、抬手才显示的面板：悬浮层相对该设备放置，抬手后、另一只手指上来之前显示一次，放下后隐藏方为正确', () => {
+  const wrist = simLayerOf('a.wrist', { visible: false, meters: 0.12, origin: null, device: 1, size: { width: 240, height: 120 }, shows: [{ at: 22011, on: true }, { at: 25511, on: false }] });
   const wants = [{ id: 'a.wrist', width: 240, height: 120, worn: { device: 1, raised: 22000, aimed: 23000, lowered: 25500 } }];
-  assert.deepEqual(simProblems({ panels: [wrist] }, wants), []);
-  const bad = (patch: Record<string, unknown>): string => simProblems({ panels: [{ ...wrist, ...patch }] }, wants).join('|');
-  assert.match(bad({ overlay: { ...wrist.overlay, device: null } }), /^a\.wrist：悬浮窗口最后一次不是相对 1 号设备放的\(绝对位置\)$/);
-  assert.match(bad({ overlay: { ...wrist.overlay, device: 2 } }), /^a\.wrist：悬浮窗口最后一次不是相对 1 号设备放的\(2 号设备\)$/);
-  assert.match(bad({ overlay: { ...wrist.overlay, visible: true } }), /^a\.wrist：手放下以后悬浮窗口还显示着$/);
-  assert.match(bad({ overlay: null }), /^a\.wrist：没有悬浮窗口$/);
-  // 显示和隐藏：从未显示、抬手前已显示、另一只手指向后才显示、未隐藏、放下前已隐藏、出现短暂反复
+  assert.deepEqual(simProblems({ layers: [wrist] }, wants), []);
+  const bad = (patch: Record<string, unknown>): string => simProblems({ layers: [{ ...wrist, ...patch }] }, wants).join('|');
+  assert.match(bad({ device: null }), /^a\.wrist：悬浮层不是相对 1 号设备放的\(绝对位置\)$/);
+  assert.match(bad({ device: 2 }), /^a\.wrist：悬浮层不是相对 1 号设备放的\(2 号设备\)$/);
+  assert.match(bad({ visible: true }), /^a\.wrist：手放下以后悬浮层还显示着$/);
   for (const shows of [
     [], [{ at: 3000, on: true }, { at: 25511, on: false }], [{ at: 23500, on: true }, { at: 25511, on: false }], [{ at: 22011, on: true }],
     [{ at: 22011, on: true }, { at: 24500, on: false }], [{ at: 22011, on: true }, { at: 22500, on: false }, { at: 22600, on: true }, { at: 25511, on: false }],
-  ]) assert.match(bad({ shows }), /^a\.wrist：悬浮窗口该在抬手\(22000 毫秒\)之后显示、放下\(25500 毫秒\)之后隐藏，各一次：/, JSON.stringify(shows));
-  // 附着侧手柄的射线命中该面板：另一只手指向之前已出现事件
-  assert.match(bad({ inputs: [{ kind: 'move', x: 120, y: 60, held: false, at: 22100 }, ...wrist.inputs] }), /^a\.wrist：另一只手指上来\(23000 毫秒\)之前就有指点事件/);
-  assert.match(
-    bad({ inputs: [{ kind: 'down', x: 120, y: 60, at: 22500 }, { kind: 'up', x: 120, y: 60, at: 22600 }, ...wrist.inputs] }),
-    /另一只手指上来\(23000 毫秒\)之前就有指点事件.*\|a\.wrist：收到 2 次按下/,
-  );
-  assert.match(bad({ inputs: [] }), /^a\.wrist：指点事件里没有落在面板正中的按下/);
+  ]) assert.match(bad({ shows }), /^a\.wrist：悬浮层该在抬手\(22000 毫秒\)之后显示、放下\(25500 毫秒\)之后隐藏，各一次：/, JSON.stringify(shows));
   assert.match(bad({ image: null }), /^a\.wrist：没有读回画面$/);
-  // 按附着面板的规则检查留在空间中的面板、按留在空间中的规则检查附着面板，均不通过
-  assert.match(simProblems({ panels: [wrist] }, [{ id: 'a.wrist', width: 240, height: 120 }]).join('|'), /悬浮窗口没有显示着.*悬浮窗口该只显示一次、不隐藏/);
+  // 按留在空间中的规则检查附着面板：不通过
+  assert.match(simProblems({ layers: [wrist] }, [{ id: 'a.wrist', width: 240, height: 120 }]).join('|'), /悬浮层没有显示着.*悬浮层该只显示一次、不隐藏/);
 });
 
 test('页面收到的鼠标事件：中心附近的按下及其后的松开方视为点击成功', () => {
@@ -459,9 +427,9 @@ test('页面收到的鼠标事件：中心附近的按下及其后的松开方�
 test('读回的画面：量出宽高和不透明的像素数；全透明的是 0；不是 PNG、被截断的抛出', () => {
   // 3×2：一行不透明、一行透明(BGRA，预乘)
   const bgra = Buffer.from([10, 20, 30, 255, 0, 0, 0, 255, 5, 5, 5, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(pngAlpha(encodePng(3, 2, bgra)), { width: 3, height: 2, opaque: 3 });
-  assert.deepEqual(pngAlpha(encodePng(4, 4, Buffer.alloc(64))), { width: 4, height: 4, opaque: 0 });
-  assert.deepEqual(pngAlpha(encodePng(2, 1, Buffer.alloc(8, 255))), { width: 2, height: 1, opaque: 2 });
+  assert.deepEqual(pngAlpha(encodePng(3, 2, bgra, true)), { width: 3, height: 2, opaque: 3 });
+  assert.deepEqual(pngAlpha(encodePng(4, 4, Buffer.alloc(64), true)), { width: 4, height: 4, opaque: 0 });
+  assert.deepEqual(pngAlpha(encodePng(2, 1, Buffer.alloc(8, 255), true)), { width: 2, height: 1, opaque: 2 });
   assert.throws(() => pngAlpha(Buffer.from('not a png at all')), /PNG/);
-  assert.throws(() => pngAlpha(encodePng(3, 2, bgra).subarray(0, 40)), /PNG/);
+  assert.throws(() => pngAlpha(encodePng(3, 2, bgra, true).subarray(0, 40)), /PNG/);
 });

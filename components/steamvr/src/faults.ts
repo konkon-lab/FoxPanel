@@ -2,7 +2,7 @@
 
 const FAULT_WINDOW_MS = 10_000;        // 统计出错次数的时长(毫秒)
 const FAULT_LIMIT = 3;                 // 该时长内出错达到该次数即停用
-const FAULT_REST_MS = 1000;            // 出错后暂停的时长(毫秒)：期间不打开页面、不操作悬浮窗口、不提交纹理
+const FAULT_REST_MS = 1000;            // 出错后暂停的时长(毫秒)：期间不打开页面、不操作悬浮层
 
 export class Faults {
   private times: number[] = [];        // FAULT_WINDOW_MS 内各次出错的时间(ms)

@@ -12,11 +12,11 @@
 // 每一步核对 panels 的状态、各窗口在系统里显示没有、页面得到的显示通知；
 // 在可滚动区域按住拖动时内容随之滚动，且不视为点击；面板页面跳不到外站、开不了新窗口；再把主窗口侧栏的每一页点开，
 // 查各页面的报错和运行日志；恢复语音输入的原设置(媒体页面随之关闭，并检查此期间新增的报错和 error 级日志)；结束时关掉程序、删掉临时文件夹。
-// 之后再启动一次，查离屏方式的整条链路：不带 FOXPANEL_PANELS、带 FOXPANEL_VR_SIM(模拟脚本)，SteamVR 组件作为显示方，
-// 键盘面板、时钟面板和手腕时钟(附着在左手上、抬手才显示；后两块这一次一开始就开着)离屏渲染、每一帧的句柄复制进组件进程、
-// 贴进各自的纹理；脚本按总开关键显示面板、分别指着键盘和时钟的正中扣一下扳机、抓住时钟挪到一边、往时钟的页面发一次往下的滚轮，
-// 再把左手抬到眼前、右手指着手腕时钟扣一下扳机、放下左手，查各块读回的画面、纹理的大小、指点事件落在哪块上、各页面收到的按下和松开、
-// 时钟的位置、时钟页面里的内容往下滚了、手腕时钟的悬浮窗口是相对左手放的、抬手时显示放下后隐藏、左手的射线点不到它、运行日志。
+// 之后再启动一次，查离屏方式的整条链路：不带 FOXPANEL_PANELS、带 FOXPANEL_VR_SIM(VR 运行时的模拟脚本)，SteamVR 组件作为显示方经 VR 运行时显示面板，
+// 键盘面板、时钟面板和手腕时钟(附着在左手上、抬手才显示；后两块这一次一开始就开着)离屏渲染、每一帧交给运行时、
+// 贴进各自悬浮层的纹理；脚本按总开关键显示面板、分别指着键盘和时钟的正中扣一下扳机、抓住时钟挪到一边，
+// 再把左手抬到眼前、左手扣一下扳机、右手指着手腕时钟扣一下扳机、放下左手，查各块读回的画面、纹理的大小、各页面收到的按下和松开(各一次)、
+// 时钟的位置、手腕时钟的悬浮层是相对左手放的、抬手时显示放下后隐藏、左手的射线点不到它、运行日志。
 // 调试协议只用 Node 自带的 fetch 和 WebSocket；窗口在系统里显示没有经 koffi 问 user32。按步骤打印通过或失败，有失败时退出码为 1。
 // 用法：node scripts/smoke.ts [--boundary]；--boundary 加查页面的权限边界：面板页面和媒体页面的 window.fox 上有哪些接口、
 // 开发用的显示方在不在组件列表里、面板页面读写别的组件的数据(键盘面板和时钟面板互相也读写不了)、卸载组件、
@@ -38,6 +38,8 @@ import type { PanelsState } from '@konkon-lab/foxpanel-sdk';
 import { PROCESS_ONLY } from '../components/_shared/ime-services.ts';
 import { MIC as ASR_MIC } from '../components/asr/src/channels.ts';
 import { anchorDefault, facing } from '../components/steamvr/src/geometry.ts';
+import { ACTIONS } from '../components/steamvr/src/session.ts';
+import { panelKey } from '../components/steamvr/src/surface.ts';
 import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
 import type { LogEntry, PageApi } from '../src/shared/types.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
@@ -117,11 +119,11 @@ const VEIL_REDEPLOYS = 3;                     // 部署提示没看全时，最�
 const FRAME_FILE = 'smoke-frame.html';        // 查联网时放进时钟组件包里的网页：若被嵌入面板页面，它会向父页面发送消息并请求外部地址
 const FRAME_MS = 1500;                        // 嵌了网页之后等它跑起来的时间(毫秒)
 
-const SIM_ENV = 'FOXPANEL_VR_SIM';            // 环境变量：SteamVR 组件的模拟脚本
+const SIM_ENV = 'FOXPANEL_VR_SIM';            // 环境变量：VR 运行时的模拟脚本
 const SIM_SHOW_MS = 3000;                     // 模拟脚本：连上之后多久按总开关键显示面板(毫秒；留给面板目录到齐的时间)
 const SIM_AIM_MS = SIM_SHOW_MS + 10_000;      // 模拟脚本：连上之后多久开始指着面板(毫秒；预留页面加载和本脚本连接页面的时间)
-const SIM_WHEEL_MS = SIM_AIM_MS + 8000;       // 模拟脚本：连上之后多久往时钟的页面发滚轮(毫秒)
-const SIM_WHEEL = 120;                        // 模拟脚本：滚轮往下滚多少(像素)
+const SIM_SCROLL_MS = SIM_AIM_MS + 7500;      // 模拟脚本：连上之后多久右手指着时钟面板的正中，按住扳机往上拖(毫秒)
+const SIM_SCROLL_LIFT = 0.05;                 // 模拟脚本：按住扳机时右手往上抬多少(米)
 const SIM_WRIST_MS = SIM_AIM_MS + 9000;       // 模拟脚本：连上之后多久把左手抬到眼前(毫秒)
 const SIM_WRIST_AIM_MS = SIM_WRIST_MS + 1000; // 模拟脚本：连上之后多久右手指上手腕时钟(毫秒)；这之前只有左手的射线打在它上面
 const SIM_WRIST_DOWN_MS = SIM_WRIST_MS + 3500;   // 模拟脚本：连上之后多久放下左手(毫秒)
@@ -136,6 +138,9 @@ const SIM_MOVE = 0.3;                         // 模拟脚本：抓住时钟往�
 const SIM_MOVE_SLACK = 0.05;                  // 时钟挪到的位置和该到的最多差这么多(米)
 const SIM_WAIT_MS = SIM_END_MS + 60_000;      // 等模拟脚本跑完写出记录(毫秒)
 const SIM_HZ = 90;                            // 模拟脚本里头显的刷新率(Hz)
+const SIM_PRESS = { toggle: ACTIONS.toggle, click: ACTIONS.click, grab: ACTIONS.grab } as const;   // 模拟脚本里按的键 → 动作的完整路径
+// 一块面板的悬浮层在模拟脚本和运行时的记录里的键(运行时的键以「:」加它结尾)
+const simLayerKey = (id: string): string => panelKey(id);
 const FRAME_SLACK = 1;                        // 离屏页面的纹理比清单写的每边最多差这么多像素
 const AIM_SLACK = 3;                          // 指点事件的落点离面板正中最多差这么多像素
 const PNG_HEAD = 8;                           // PNG 文件开头的标记有这么多字节
@@ -385,11 +390,13 @@ export function wristPoses(): { tip: Mat34; raised: Mat34; lowered: Mat34 } {
 }
 
 // 模拟脚本：一开始给头的姿态和左手的指尖；连上之后过 SIM_SHOW_MS 按一下右手的总开关键显示面板；到 SIM_AIM_MS，右手指着键盘面板纹理的正中
-// 扣一下扳机，左手指着时钟面板的正中扣一下扳机，再握住握把把时钟往右挪 SIM_MOVE 米后松开；到 SIM_WHEEL_MS 往时钟的页面正中发一次往下的滚轮；
+// 扣一下扳机，左手指着时钟面板的正中扣一下扳机，再握住握把把时钟往右挪 SIM_MOVE 米后松开；到 SIM_SCROLL_MS 右手指着时钟面板的正中，
+// 按住扳机往上抬 SIM_SCROLL_LIFT 米再松开(页面里按住拖动来滚动)；
 // 到 SIM_WRIST_MS 把左手抬到眼前(手腕时钟显示出来)，左手扣一下扳机(射线打在自己手上的面板上，不该点到)，到 SIM_WRIST_AIM_MS 右手指着
-// 手腕时钟的正中扣一下扳机再移开，到 SIM_WRIST_DOWN_MS 放下左手；跑完的记录写进 out 文件夹
+// 手腕时钟的正中扣一下扳机再移开，到 SIM_WRIST_DOWN_MS 放下左手；跑完的记录写进 out 文件夹。
+// 格式是 VR 运行时的模拟脚本(src/xr/sim.ts)：按键写动作的完整路径，指着的悬浮层写显示方给它的键
 export function simScript(out: string): Record<string, unknown> {
-  const press = (at: number, hand: string, action: string, down: boolean): Record<string, unknown> => ({ at, hand, press: action, down });
+  const press = (at: number, hand: string, action: keyof typeof SIM_PRESS, down: boolean): Record<string, unknown> => ({ at, hand, press: SIM_PRESS[action], down });
   const wrist = wristPoses();
   return {
     out, hz: SIM_HZ, end: SIM_END_MS,
@@ -397,17 +404,20 @@ export function simScript(out: string): Record<string, unknown> {
       { at: 0, head: [1, 0, 0, SIM_EYE[0], 0, 1, 0, SIM_EYE[1], 0, 0, 1, SIM_EYE[2]] },
       { at: 0, hand: 'left', tip: wrist.tip },
       press(SIM_SHOW_MS, 'right', 'toggle', true), press(SIM_SHOW_MS + 100, 'right', 'toggle', false),
-      { at: SIM_AIM_MS, hand: 'right', aim: [0.5, 0.5], panel: KEYBOARD_PANEL },
+      { at: SIM_AIM_MS, hand: 'right', aim: [0.5, 0.5], layer: simLayerKey(KEYBOARD_PANEL) },
       press(SIM_AIM_MS + 1000, 'right', 'click', true), press(SIM_AIM_MS + 1100, 'right', 'click', false),
-      { at: SIM_AIM_MS + 2000, hand: 'left', aim: [0.5, 0.5], panel: CLOCK_ID },
+      { at: SIM_AIM_MS + 2000, hand: 'left', aim: [0.5, 0.5], layer: simLayerKey(CLOCK_ID) },
       press(SIM_AIM_MS + 3000, 'left', 'click', true), press(SIM_AIM_MS + 3100, 'left', 'click', false),
       press(SIM_AIM_MS + 4000, 'left', 'grab', true),
       { at: SIM_AIM_MS + 5000, hand: 'left', move: [SIM_MOVE, 0, 0] },
       press(SIM_AIM_MS + 7000, 'left', 'grab', false),
-      { at: SIM_WHEEL_MS, panel: CLOCK_ID, wheel: [0, SIM_WHEEL] },
+      { at: SIM_SCROLL_MS, hand: 'right', aim: [0.5, 0.5], layer: simLayerKey(CLOCK_ID) },
+      press(SIM_SCROLL_MS + 300, 'right', 'click', true),
+      { at: SIM_SCROLL_MS + 600, hand: 'right', move: [0, SIM_SCROLL_LIFT, 0] },
+      press(SIM_SCROLL_MS + 900, 'right', 'click', false),
       { at: SIM_WRIST_MS, hand: 'left', pose: wrist.raised },
       press(SIM_WRIST_MS + 500, 'left', 'click', true), press(SIM_WRIST_MS + 600, 'left', 'click', false),
-      { at: SIM_WRIST_AIM_MS, hand: 'right', aim: [0.5, 0.5], panel: WRIST_ID },
+      { at: SIM_WRIST_AIM_MS, hand: 'right', aim: [0.5, 0.5], layer: simLayerKey(WRIST_ID) },
       press(SIM_WRIST_AIM_MS + 1000, 'right', 'click', true), press(SIM_WRIST_AIM_MS + 1100, 'right', 'click', false),
       { at: SIM_WRIST_AIM_MS + 2000, hand: 'right', pose: null },
       { at: SIM_WRIST_DOWN_MS, hand: 'left', pose: wrist.lowered },
@@ -429,74 +439,54 @@ export interface SimWant {
   worn?: { device: number; raised: number; aimed: number; lowered: number };
 }
 
-// 记录里的一块面板
-function simPanel(record: unknown, id: string): Record<string, unknown> | undefined {
-  const panels = isObject(record) && Array.isArray(record['panels']) ? (record['panels'] as unknown[]).filter(isObject) : [];
-  return panels.find(p => p['id'] === id);
+// 记录(VR 运行时的模拟模式写的 result.json)里一块面板的悬浮层：键以「:」加显示方给它的键结尾的那一个
+export function simLayer(record: unknown, id: string): Record<string, unknown> | undefined {
+  const layers = isObject(record) && Array.isArray(record['layers']) ? (record['layers'] as unknown[]).filter(isObject) : [];
+  return layers.findLast(l => typeof l['key'] === 'string' && l['key'].endsWith(`:${simLayerKey(id)}`));
 }
 
-// 记录里一块面板的悬浮窗口每次显示和隐藏，写成「show 毫秒」「hide 毫秒」
-function simShows(panel: Record<string, unknown>): string[] {
-  const shows = Array.isArray(panel['shows']) ? (panel['shows'] as unknown[]).filter(isObject) : [];
+// 记录里一个悬浮层每次显示和隐藏，写成「show 毫秒」「hide 毫秒」
+export function simShows(layer: Record<string, unknown>): string[] {
+  const shows = Array.isArray(layer['shows']) ? (layer['shows'] as unknown[]).filter(isObject) : [];
   return shows.map(e => `${e['on'] === true ? 'show' : 'hide'} ${String(e['at'])}`);
 }
 
-// 模拟脚本跑完写的记录(result.json 解出来的值)哪里不对。wants 里的每块面板：有画面；纹理每边和 width×height 差不超过 FRAME_SLACK；
-// 发给它的页面的指点事件里只有一次按下，落在纹理正中，之后有一次松开。
-// 留在空间里的面板：悬浮窗口显示着，最后一次是用绝对位置放的，只显示过一次、没隐藏过。
-// 附着在手上、抬手才显示的面板(worn)：悬浮窗口最近一次相对该设备放置；只在抬手之后、另一只手指上来之前显示出来一次，
-// 放下手之后隐藏，跑完时隐藏着；另一只手指上来之前没有指点事件(这只手的射线点不到它)。都对时为空
+// 模拟脚本跑完写的记录哪里不对。wants 里的每块面板：有悬浮层、有画面；纹理每边和 width×height 差不超过 FRAME_SLACK。
+// 留在空间里的面板：悬浮层显示着，用的是绝对位置，只显示过一次、没隐藏过。
+// 附着在手上、抬手才显示的面板(worn)：悬浮层相对该设备放置；只在抬手之后、另一只手指上来之前显示出来一次，
+// 放下手之后隐藏，跑完时隐藏着。都对时为空。指点事件在页面一侧查(clickedCenter)
 export function simProblems(record: unknown, wants: readonly SimWant[]): string[] {
   if (!isObject(record)) return ['记录不是对象'];
   return wants.flatMap(({ id, width, height, worn }) => {
-    const panel = simPanel(record, id);
-    if (!panel) return [`${id}：记录里没有这块面板(没开过页面)`];
+    const layer = simLayer(record, id);
+    if (!layer) return [`${id}：记录里没有这块面板的悬浮层`];
     const problems: string[] = [];
-    const { image, texture, overlay, inputs } = panel;
+    const { image, size } = layer;
     if (typeof image !== 'string' || !image) problems.push('没有读回画面');
-    const [w, h] = isObject(texture) ? [texture['width'], texture['height']] : [];
-    if (typeof w !== 'number' || typeof h !== 'number') problems.push('面板没有纹理(一帧都没贴上)');
-    else if (Math.abs(w - width) > FRAME_SLACK || Math.abs(h - height) > FRAME_SLACK) problems.push(`面板的纹理是 ${w}×${h}，清单写的是 ${width}×${height}`);
-    const events = Array.isArray(inputs) ? (inputs as unknown[]).filter(isObject) : [];
-    const shows = simShows(panel);
+    const [w, h] = isObject(size) ? [size['width'], size['height']] : [];
+    if (typeof w !== 'number' || typeof h !== 'number') problems.push('悬浮层没有纹理(一帧都没贴上)');
+    else if (Math.abs(w - width) > FRAME_SLACK || Math.abs(h - height) > FRAME_SLACK) problems.push(`悬浮层的纹理是 ${w}×${h}，清单写的是 ${width}×${height}`);
+    const shows = simShows(layer);
     const showAt = (i: number): number => Number(shows[i]?.split(' ')[1]);
     if (!worn) {
-      if (!isObject(overlay) || overlay['visible'] !== true) problems.push('悬浮窗口没有显示着');
-      else if (overlay['device'] !== null) problems.push(`悬浮窗口最后一次不是用绝对位置放的(相对 ${String(overlay['device'])} 号设备)`);
-      if (shows.length !== 1 || !shows[0]?.startsWith('show ')) problems.push(`悬浮窗口该只显示一次、不隐藏：${shows.join('、') || '没显示过'}`);
+      if (layer['visible'] !== true) problems.push('悬浮层没有显示着');
+      else if (layer['device'] !== null) problems.push(`悬浮层不是用绝对位置放的(相对 ${String(layer['device'])} 号设备)`);
+      if (shows.length !== 1 || !shows[0]?.startsWith('show ')) problems.push(`悬浮层该只显示一次、不隐藏：${shows.join('、') || '没显示过'}`);
     } else {
-      if (!isObject(overlay)) problems.push('没有悬浮窗口');
-      else {
-        if (overlay['device'] !== worn.device) problems.push(`悬浮窗口最后一次不是相对 ${worn.device} 号设备放的(${overlay['device'] === null ? '绝对位置' : `${String(overlay['device'])} 号设备`})`);
-        if (overlay['visible'] !== false) problems.push('手放下以后悬浮窗口还显示着');
-      }
+      if (layer['device'] !== worn.device) problems.push(`悬浮层不是相对 ${worn.device} 号设备放的(${layer['device'] === null ? '绝对位置' : `${String(layer['device'])} 号设备`})`);
+      if (layer['visible'] !== false) problems.push('手放下以后悬浮层还显示着');
       const raisedOk = shows.length === 2 && shows[0]?.startsWith('show ') === true && shows[1]?.startsWith('hide ') === true
         && showAt(0) >= worn.raised && showAt(0) < worn.aimed && showAt(1) >= worn.lowered;
-      if (!raisedOk) problems.push(`悬浮窗口该在抬手(${worn.raised} 毫秒)之后显示、放下(${worn.lowered} 毫秒)之后隐藏，各一次：${shows.join('、') || '没显示过'}`);
-      const early = events.filter(e => typeof e['at'] !== 'number' || e['at'] < worn.aimed);
-      if (early.length) problems.push(`另一只手指上来(${worn.aimed} 毫秒)之前就有指点事件(附着的那只手的射线点到了它)：${JSON.stringify(early)}`);
+      if (!raisedOk) problems.push(`悬浮层该在抬手(${worn.raised} 毫秒)之后显示、放下(${worn.lowered} 毫秒)之后隐藏，各一次：${shows.join('、') || '没显示过'}`);
     }
-    const downs = events.filter(e => e['kind'] === 'down');
-    const down = events.findIndex(e => e['kind'] === 'down' && nearCenter(e['x'], e['y'], width, height));
-    if (down < 0) problems.push(`指点事件里没有落在面板正中的按下：${JSON.stringify(events.filter(e => e['kind'] !== 'move'))}`);
-    else if (!events.slice(down + 1).some(e => e['kind'] === 'up')) problems.push('按下之后没有松开');
-    if (downs.length > 1) problems.push(`收到 ${downs.length} 次按下，该只有指着它的那一次`);
     return problems.map(text => `${id}：${text}`);
   });
 }
 
-// 记录里发给一块面板的滚轮事件的 dy，按先后
-export function simWheels(record: unknown, id: string): number[] {
-  const inputs = simPanel(record, id)?.['inputs'];
-  const events = Array.isArray(inputs) ? (inputs as unknown[]).filter(isObject) : [];
-  return events.flatMap(e => (e['kind'] === 'wheel' && typeof e['dy'] === 'number' ? [e['dy']] : []));
-}
-
-// 记录里一块面板的悬浮窗口比另一块偏右多少米(面板空间的 x)；有一块没有悬浮窗口时为 null
+// 记录里一块面板的悬浮层比另一块偏右多少米(x)；有一块没有悬浮层时为 null
 export function simOffset(record: unknown, id: string, from: string): number | null {
   const x = (panel: string): number | null => {
-    const overlay = simPanel(record, panel)?.['overlay'];
-    const pose: unknown = isObject(overlay) ? overlay['pose'] : null;
+    const pose: unknown = simLayer(record, panel)?.['pose'];
     const value: unknown = Array.isArray(pose) ? pose[3] : null;
     return typeof value === 'number' ? value : null;
   };
@@ -1306,6 +1296,23 @@ function watchMouse(): void {
   }
 }
 
+// 在页面上盖一块透明的、能往下滚的区域(内容 5000 像素高)，看按住拖动能不能滚动它
+function addScrollBox(): void {
+  if (document.getElementById('smoke-scroll')) return;
+  const box = document.createElement('div');
+  box.id = 'smoke-scroll';
+  box.style.cssText = 'position:fixed;inset:0;overflow-y:auto;opacity:0;z-index:99999';
+  const rest = document.createElement('div');
+  rest.style.height = '5000px';
+  box.append(rest);
+  document.body.append(box);
+}
+
+// addScrollBox 盖的那块区域滚到哪；没有时为 -1
+function scrollTop(): number {
+  return document.getElementById('smoke-scroll')?.scrollTop ?? -1;
+}
+
 // watchMouse 之后收到的鼠标事件
 function mouseSeen(): string[] {
   return (window as unknown as { smokeMouse?: string[] }).smokeMouse ?? [];
@@ -1355,22 +1362,6 @@ function probeView(): { top: number; clicks: number; button: { x: number; y: num
     clicks: Number(button?.dataset['clicks'] ?? 0),
     button: r?.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null,
   };
-}
-
-// 在页面最上面盖一块看不见、能竖着滚的区域(里面是很高的一段空白)，滚轮落在它上面时它跟着滚
-function addWheelBox(): void {
-  const box = document.createElement('div');
-  box.id = 'smoke-wheel';
-  box.style.cssText = 'position:fixed;inset:0;overflow-y:auto;opacity:0;z-index:99999';
-  const rest = document.createElement('div');
-  rest.style.height = '5000px';
-  box.append(rest);
-  document.body.append(box);
-}
-
-// addWheelBox 盖的那块区域滚到哪；没有时为 -1
-function wheelTop(): number {
-  return document.getElementById('smoke-wheel')?.scrollTop ?? -1;
 }
 
 // 让页面跳到 url
@@ -2778,7 +2769,7 @@ function panelTexture(dir: string): { width: number; height: number } {
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 
-// 离屏方式的一次启动：SteamVR 组件跑模拟脚本(不连 SteamVR)，是生效的显示方；键盘面板、时钟面板和手腕时钟离屏渲染，每一帧经句柄复制交给它
+// 离屏方式的一次启动：VR 运行时跑模拟脚本(不连 SteamVR)，SteamVR 组件是生效的显示方；键盘面板、时钟面板和手腕时钟离屏渲染，每一帧交给运行时
 async function framesRun(step: RunStep, failed: () => boolean, options: Options): Promise<void> {
   const app = await step('离屏方式：带模拟脚本启动程序，SteamVR 组件作为显示方，时钟和手腕时钟两个示例开着', () => start(framesMode, options.exe), a => `${options.exe ? `程序 ${options.exe}，` : ''}数据文件夹 ${a.dir}`);
   if (!app) return;
@@ -2805,7 +2796,7 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         const shown = await page.run(previewed);
         if (shown.plan || shown.marked) throw new Error(`离屏的${page.name}被当成了显示在普通窗口里`);
       }
-      await clock.run(addWheelBox);
+      await clock.run(addScrollBox);
       attached = true;
       return { win, kb, clock, wrist };
     }, () => `调试端口 ${app.port}`);
@@ -2817,7 +2808,9 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         { id: CLOCK_ID, page: clock, ...panelTexture(path.join(ROOT, 'examples', 'panel-clock')) },
         { id: WRIST_ID, page: wrist, ...panelTexture(path.join(ROOT, 'examples', 'panel-wrist')), worn },
       ];
-      await live('离屏方式：三块面板的帧各贴进自己的纹理，分别指着正中扣扳机，各自的页面收到按下和松开；抓住时钟挪到一边；滚轮往下滚；手腕时钟相对左手放，抬手才显示，左手的射线点不到它', async () => {
+      // 各页面该收到几次按下：时钟面板多一次按住拖动
+      const presses = (id: string): number => (id === CLOCK_ID ? 2 : 1);
+      await live('离屏方式：三块面板的帧各贴进自己悬浮层的纹理，分别指着正中扣扳机，各自的页面收到按下和松开；抓住时钟挪到一边；按住扳机往上拖，时钟页面里的内容往下滚；手腕时钟相对左手放，抬手才显示，左手的射线点不到它', async () => {
         const file = simResult(app.dir);
         await until(app, '模拟脚本跑完', SIM_WAIT_MS, () => fs.existsSync(file));
         const record: unknown = await until(app, '模拟脚本的记录写完', STEP_MS, () => JSON.parse(fs.readFileSync(file, 'utf8')) as unknown, isObject);
@@ -2825,26 +2818,23 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         if (problems.length) throw new Error(problems.join('；'));
         const notes: string[] = [];
         for (const want of wants) {
-          const image = simPanel(record, want.id)?.['image'];
+          const image = simLayer(record, want.id)?.['image'];
           const picture = pngAlpha(fs.readFileSync(typeof image === 'string' ? image : ''));
           if (Math.abs(picture.width - want.width) > FRAME_SLACK || Math.abs(picture.height - want.height) > FRAME_SLACK) throw new Error(`${want.id} 读回的画面是 ${picture.width}×${picture.height}`);
           // 键盘面板铺满整页：读回的画面里大半像素不是透明的；时钟面板、手腕时钟有绘制内容即可
           const enough = want.id === KEYBOARD_PANEL ? picture.width * picture.height / 2 : 0;
           if (picture.opaque <= enough) throw new Error(`${want.id} 读回的画面 ${picture.width}×${picture.height} 里只有 ${picture.opaque} 个像素不透明`);
           const seen = await until(app, `${want.page.name}收到按下和松开`, STEP_MS, () => want.page.run(mouseSeen), list => clickedCenter(list, want.width, want.height));
-          if (seen.filter(line => line.startsWith('mousedown')).length !== 1) throw new Error(`${want.page.name}收到的按下不是一次：${seen.join('、')}`);
+          if (seen.filter(line => line.startsWith('mousedown')).length !== presses(want.id)) throw new Error(`${want.page.name}收到的按下不是 ${presses(want.id)} 次：${seen.join('、')}`);
           notes.push(`${want.id}：纹理和画面 ${picture.width}×${picture.height}，${picture.opaque} 个像素不透明；页面收到 ${seen.join('、')}`);
         }
-        const shows = simShows(simPanel(record, WRIST_ID) ?? {});
-        notes.push(`手腕时钟的悬浮窗口相对 ${SIM_LEFT_DEVICE} 号设备(左手)放：${shows.join('、')}(${SIM_WRIST_MS} 毫秒抬手，${SIM_WRIST_DOWN_MS} 毫秒放下)；${SIM_WRIST_AIM_MS} 毫秒右手指上来之前没有指点事件`);
+        const shows = simShows(simLayer(record, WRIST_ID) ?? {});
+        notes.push(`手腕时钟的悬浮层相对 ${SIM_LEFT_DEVICE} 号设备(左手)放：${shows.join('、')}(${SIM_WRIST_MS} 毫秒抬手，${SIM_WRIST_DOWN_MS} 毫秒放下)；左手抬起后扣的扳机没有点到它`);
         const offset = simOffset(record, CLOCK_ID, KEYBOARD_PANEL);
         if (offset === null || Math.abs(offset - SIM_MOVE) > SIM_MOVE_SLACK) throw new Error(`时钟面板比键盘面板偏右 ${String(offset)} 米，该是 ${SIM_MOVE} 米左右`);
         notes.push(`时钟面板被抓着挪到键盘面板右边 ${offset.toFixed(3)} 米`);
-        // 滚轮：指点事件里 dy 为正，页面里的内容往下滚
-        const wheels = simWheels(record, CLOCK_ID);
-        if (wheels.join() !== String(SIM_WHEEL)) throw new Error(`发给时钟面板的滚轮不是一次 dy ${SIM_WHEEL}：${wheels.join('、') || '没有'}`);
-        const top = await until(app, '时钟页面里的内容往下滚', STEP_MS, () => clock.run(wheelTop), v => v > 0);
-        notes.push(`往时钟面板发 dy ${SIM_WHEEL} 的滚轮，页面里的内容往下滚了 ${top} 像素`);
+        const top = await until(app, '时钟页面里的内容往下滚', STEP_MS, () => clock.run(scrollTop), v => v > 0);
+        notes.push(`右手按住扳机往上抬 ${SIM_SCROLL_LIFT} 米，时钟页面里的内容往下滚了 ${top} 像素`);
         return notes;
       }, notes => ({ detail: '', notes }));
       await live('离屏方式：各页面没有报错，运行日志里没有 error，也没有面板页面的警告', async () => {
@@ -2853,9 +2843,10 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         const lines = await win.run(() => window.fox.logList());
         const problems = logProblems(lines);
         if (problems.errors.length) throw new Error(problems.errors.join('；'));
-        const about = problems.warns.filter(w => /panel|frame|vr sim|hit check/i.test(w));
+        const about = problems.warns.filter(w => /panel|frame|vr: sim|hit check/i.test(w));
         if (about.length) throw new Error(about.join('；'));
-        if (!lines.some(l => l.text.startsWith('vr sim finished'))) throw new Error('运行日志里没有模拟脚本跑完的那一行');
+        // VR 运行时记的行以「vr: 」开头
+        if (!lines.some(l => l.text.startsWith('vr: sim finished'))) throw new Error('运行日志里没有模拟脚本跑完的那一行');
         return problems.warns;
       }, warns => ({ detail: warns.length ? `有 ${warns.length} 行 warn` : '', notes: warns.map(w => `warn  ${w}`) }));
     }

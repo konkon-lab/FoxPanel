@@ -5,8 +5,10 @@ import zlib from 'node:zlib';
 import { arrange, dotPose, facing, filteredPose, filterPose, uvToPixel, withinReach, type PoseFilter } from '../components/steamvr/src/geometry.ts';
 import { axis, IDENTITY, invert, mul, position, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { decodePng } from '../components/steamvr/src/png.ts';
-import { needTip, nextDotShown, tipNote } from '../components/steamvr/src/pointer.ts';
-import { encodePng } from '../components/steamvr/src/sim.ts';
+import { tipNote } from '../components/steamvr/src/pointer.ts';
+import { encodePng } from '../src/xr/sim.ts';
+import { appManifest } from '../src/xr/app.ts';
+import { APP_KEY } from '../src/main/xr-thread.ts';
 
 const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => [m[0], m[1], m[2], m[3] + dx, m[4], m[5], m[6], m[7] + dy, m[8], m[9], m[10], m[11] + dz];
 const near = (a: readonly number[], b: readonly number[], eps = 1e-6): void =>
@@ -122,104 +124,19 @@ test('射线落点：正方形面板 v 占满，尺寸为 0 时没有落点', ()
   assert.equal(uvToPixel(0.5, 0.5, 1400, 0), null);
 });
 
-// 逐帧喂「这一帧指没指着键盘」，记下对 SteamVR 的显示 / 隐藏调用；ok(第几次调用) 决定那次调用成不成功
-function dotFrames(frames: readonly boolean[], ok: (call: number) => boolean = () => true): { calls: string[]; shown: boolean } {
-  const calls: string[] = [];
-  let shown = false;
-  for (const on of frames) {
-    shown = nextDotShown(shown, on, want => {
-      calls.push(want ? 'show' : 'hide');
-      return ok(calls.length);
-    });
-  }
-  return { calls, shown };
-}
-
-test('圆点：连续指着只显示一次，移开只隐藏一次', () => {
-  assert.deepEqual(dotFrames([false, false]), { calls: [], shown: false });   // 没指着过：不调用
-  assert.deepEqual(dotFrames([true, true, true]), { calls: ['show'], shown: true });
-  assert.deepEqual(dotFrames([true, true, false, false, false]), { calls: ['show', 'hide'], shown: false });
-  assert.deepEqual(dotFrames([true, false, true, true, false]), { calls: ['show', 'hide', 'show', 'hide'], shown: false });
-});
-
-test('圆点：显示或隐藏没成功时下一帧重试，成功后停下', () => {
-  // 第 1、2 次调用失败
-  assert.deepEqual(dotFrames([true, true, true, true], n => n > 2), { calls: ['show', 'show', 'show'], shown: true });
-  // 显示成功，随后隐藏的第 1 次(总第 2 次)失败
-  assert.deepEqual(dotFrames([true, false, false, false], n => n !== 2), { calls: ['show', 'hide', 'hide'], shown: false });
-  // 显示一直失败时记着的状态保持「没显示」，移开时不调隐藏
-  assert.deepEqual(dotFrames([true, true, false], () => false), { calls: ['show', 'show'], shown: false });
-});
-
-// 一只手逐帧取指尖：frame(设备序号, 时间 ms, 手柄模型里有没有指尖) 照 needTip 的结论取，fetched 记下每次取的时间
-function tipFrames(): { frame(device: number, now: number, available: boolean): void; fetched: number[]; hasTip(): boolean } {
-  const fetched: number[] = [];
-  let prev = -1, tip = false, tipAt = 0;
-  return {
-    fetched,
-    hasTip: () => tip,
-    frame(device, now, available) {
-      const valid = device >= 1;
-      if (!needTip(prev, device, valid, tip, now, tipAt)) return;
-      prev = device;
-      tip = valid && available;
-      tipAt = now;
-      fetched.push(now);
-    },
-  };
-}
-
-test('指尖：取不到时满 1 秒才重取，取到后停下', () => {
-  const hand = tipFrames();
-  for (const now of [5000, 5011, 5500, 5999]) hand.frame(3, now, false);
-  assert.deepEqual(hand.fetched, [5000]);          // 序号变了取一次，之后 1 秒内不取
-  hand.frame(3, 6000, false);
-  hand.frame(3, 6999, false);
-  assert.deepEqual(hand.fetched, [5000, 6000]);    // 间隔从最近一次取算起
-  hand.frame(3, 7000, true);
-  assert.equal(hand.hasTip(), true);
-  for (const now of [7011, 8000, 20000]) hand.frame(3, now, false);
-  assert.deepEqual(hand.fetched, [5000, 6000, 7000]);
-});
-
-test('指尖：取到了记模型名；模型里没有指尖、读不到模型名各记一行错误', () => {
+test('指尖：取到了不记(模型名由运行时记)；模型里没有指尖、读不到模型名各记一行错误', () => {
   const mat = IDENTITY;
-  assert.deepEqual(tipNote('left', { model: 'some_controller', mat }), { text: 'vr: left controller model some_controller', level: undefined });
+  assert.equal(tipNote('left', { model: 'some_controller', mat }), null);
   assert.deepEqual(tipNote('right', { model: 'some_controller', mat: null }), {
-    text: 'vr: right controller model some_controller has no tip, this hand cannot point', level: 'error',
+    text: 'right controller model some_controller has no tip, this hand cannot point', level: 'error',
   });
   assert.deepEqual(tipNote('left', { model: '', mat: null }), {
-    text: 'vr: left controller has no render model name, this hand cannot point', level: 'error',
+    text: 'left controller has no render model name, this hand cannot point', level: 'error',
   });
 });
 
-test('指尖：设备序号变了立即取，序号无效时不重取', () => {
-  const hand = tipFrames();
-  hand.frame(-1, 100, false);
-  hand.frame(-1, 5000, false);
-  assert.deepEqual(hand.fetched, []);              // 手柄没开：序号没变、也无效
-  hand.frame(3, 5011, false);
-  hand.frame(4, 5022, true);                       // 刚取过也立即取
-  assert.deepEqual(hand.fetched, [5011, 5022]);
-  hand.frame(4, 9000, true);
-  hand.frame(5, 9011, true);                       // 已经有指尖，换了设备照样取
-  hand.frame(-1, 9022, true);                      // 手柄关了：序号变了，清掉指尖
-  assert.deepEqual(hand.fetched, [5011, 5022, 9011, 9022]);
-  assert.equal(hand.hasTip(), false);
-  hand.frame(-1, 60000, true);
-  assert.deepEqual(hand.fetched, [5011, 5022, 9011, 9022]);
-});
-
-test('指尖：needTip 的各个分支', () => {
-  assert.equal(needTip(-1, 3, true, false, 0, 0), true);         // 序号变了
-  assert.equal(needTip(3, 3, true, true, 99999, 0), false);      // 有指尖
-  assert.equal(needTip(3, 3, true, false, 1999, 1000), false);   // 差 1ms 不到 1 秒
-  assert.equal(needTip(3, 3, true, false, 2000, 1000), true);    // 正好 1 秒
-  assert.equal(needTip(0, 0, false, false, 99999, 0), false);    // 序号无效
-});
-
-test('指针圆点的图像：随程序带的 pointer.png 解出 128 × 128 的 RGBA 像素，白色实心圆加 #4f5bd5 描边，圆外透明', () => {
-  const { width, height, rgba } = decodePng(fs.readFileSync(new URL('../resources/vr/pointer.png', import.meta.url)));
+test('指针圆点的图像：组件文件夹里的 pointer.png 解出 128 × 128 的 RGBA 像素，白色实心圆加 #4f5bd5 描边，圆外透明', () => {
+  const { width, height, rgba } = decodePng(fs.readFileSync(new URL('../components/steamvr/pointer.png', import.meta.url)));
   assert.deepEqual([width, height, rgba.length], [128, 128, 128 * 128 * 4]);
   const at = (x: number, y: number): number[] => [...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
   assert.deepEqual(at(64, 64), [255, 255, 255, 255]);   // 圆心
@@ -271,19 +188,18 @@ test('PNG 解码：不是 PNG、文件不完整时抛出错误', () => {
 
 test('PNG 解码：模拟模式存的 PNG 解回来和存进去的像素一样', () => {
   // 存进去的是 BGRA(预乘透明度)：不透明的蓝、不透明的红
-  const png = encodePng(2, 1, Buffer.from([255, 0, 0, 255, 0, 0, 255, 255]));
+  const png = encodePng(2, 1, Buffer.from([255, 0, 0, 255, 0, 0, 255, 255]), true);
   assert.deepEqual(decodePng(png), { width: 2, height: 1, rgba: Uint8Array.from([0, 0, 255, 255, 255, 0, 0, 255]) });
 });
 
-test('程序的描述：package.json 描述为组件平台，SteamVR 应用清单描述为面板平台；应用键、启动方式、动作清单不变', () => {
-  const read = (file: string): unknown => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
-  const pkg = read('package.json') as { description: string };
+test('程序的描述：package.json 描述为组件平台，SteamVR 应用清单描述为面板平台；应用键、启动方式不变', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { description: string };
   assert.match(pkg.description, /组件平台/);
   assert.match(pkg.description, /VRChat/);
-  const manifest = read('resources/vr/manifest.vrmanifest') as { applications: { app_key: string; launch_type: string; is_dashboard_overlay: boolean; action_manifest_path: string; strings: Record<string, { name: string; description: string }> }[] };
+  const manifest = appManifest({ appKey: APP_KEY, exe: 'C:/FoxPanel.exe', args: '', actions: 'C:/data/xr/actions.json' }) as { applications: { app_key: string; launch_type: string; is_dashboard_overlay: boolean; action_manifest_path: string; strings: Record<string, { name: string; description: string }> }[] };
   assert.equal(manifest.applications.length, 1);
   const app = manifest.applications[0];
-  assert.deepEqual([app?.app_key, app?.launch_type, app?.is_dashboard_overlay, app?.action_manifest_path], ['yanuo.foxpanel', 'binary', true, 'actions.json']);
+  assert.deepEqual([app?.app_key, app?.launch_type, app?.is_dashboard_overlay, app?.action_manifest_path], ['yanuo.foxpanel', 'binary', true, 'C:/data/xr/actions.json']);
   assert.deepEqual(Object.keys(app?.strings ?? {}), ['en_us', 'zh_cn']);
   assert.deepEqual([app?.strings['en_us']?.name, app?.strings['zh_cn']?.name], ['FoxPanel', 'FoxPanel']);
   assert.match(app?.strings['zh_cn']?.description ?? '', /面板平台/);
@@ -306,7 +222,7 @@ interface BindingFile {
     haptics?: { output: string; path: string }[];
   }>;
 }
-const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(new URL(`../resources/vr/${file}`, import.meta.url), 'utf8'));
+const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(new URL(`../components/steamvr/vr/${file}`, import.meta.url), 'utf8'));
 
 test('动作清单：原有四个动作的路径不变，加两个快捷位键(1 号建议绑、2 号可选)；两种语言的文案说的是面板', () => {
   const actions = readJson('actions.json') as ActionManifest;

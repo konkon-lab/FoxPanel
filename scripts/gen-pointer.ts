@@ -1,4 +1,4 @@
-// 画 VR 指针圆点的贴图到 resources/vr/pointer.png：白色实心圆加主色描边，边缘抗锯齿。
+// 画 VR 指针圆点的贴图到 components/steamvr/pointer.png：白色实心圆加主色描边，边缘抗锯齿。
 // 用法：node scripts/gen-pointer.ts
 
 import fs from 'node:fs';
@@ -64,6 +64,6 @@ function png(rgba: Buffer, w: number, h: number): Buffer {
   return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-const out = path.resolve(import.meta.dirname, '..', 'resources', 'vr', 'pointer.png');
+const out = path.resolve(import.meta.dirname, '..', 'components', 'steamvr', 'pointer.png');
 fs.writeFileSync(out, png(draw(), SIZE, SIZE));
 console.log(`已生成 ${out}`);
