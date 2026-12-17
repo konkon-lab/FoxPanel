@@ -23,17 +23,18 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 ## 核心和组件
 
-核心是主进程(`src/main/`)加上各运行环境里的宿主代码(`src/component-host/`、`src/panel/`、`src/renderer/`)，只有五块：
+核心是主进程(`src/main/`、`src/xr/`)加上各运行环境里的宿主代码(`src/component-host/`、`src/panel/`、`src/renderer/`)，只有六块：
 
 | 部分 | 内容 | 源码 |
 |---|---|---|
 | 加载器 | 扫描和校验清单、把预装组件装进组件项目、安装和卸载、开发文件夹监视；开关、顺序、按 `provides` / `requires` 解析依赖，在主窗口打开一个组件时连带打开它依赖的组件；把组件装进组件进程、面板页面、媒体页面、主窗口这几种运行环境，组件变了重载、进程崩了重启 | `src/main/components/`、`src/shared/manifest.ts` |
 | 配置的存取 | 读写 `config.json`；组件的设置按清单的 Schema 补默认值、校验、夹在范围内 | `src/main/settings.ts`、`src/main/components/settings.ts`、`src/shared/schema.ts` |
 | 安全边界 | 见「安全边界」 | `src/main/senders.ts`、`src/main/ipc.ts` |
-| 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给显示方)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证、页面渲染用哪块显卡。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts`、`graphics.ts` |
+| 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给开它的组件或 VR 运行时)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证、页面渲染用哪块显卡。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts`、`graphics.ts` |
+| VR 运行时 | 和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成、手柄动作、组件的逐帧通道(`ctx.xr`)；跑在主进程的一个工作线程里，第一个组件取用时才起，意外退出后隔 5 秒重起，一分钟里退出 3 次就停下，状态栏显示一项，点击重启；组件的取用跨重起和重启一直有效，运行时起来时宿主替组件重新取用 | `src/xr/`、`src/main/xr-thread.ts` |
 | 公共底座 | 每个运行环境的 Cordis 根上下文和宿主服务；运行环境之间的总线、组件数据、远程服务的通道；应用信息和主进程组件的通用请求(开关一个组件、剪贴板)；运行日志的内存缓冲和分发；界面语言和面板外观；共享库；崩溃转储 | `src/main/relay.ts`、`app.ts`、`page-bus.ts`、`logs.ts`、`src/shared/component-services.ts` |
 
-核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OpenVR、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是语音合成、语音输入、翻译三个组件各定的远程服务(约定在 `sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)；远程服务的状态和参数、清单 `data` 指的数据文件(布局 JSON)、清单 `contributes` 里给各服务的数据这些内容核心只转交，格式由对应的组件校验。
+核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是语音合成、语音输入、翻译三个组件各定的远程服务(约定在 `sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)；远程服务的状态和参数、清单 `data` 指的数据文件(布局 JSON)、清单 `contributes` 里给各服务的数据这些内容核心只转交，格式由对应的组件校验。
 
 其余都是组件。预装组件源码放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`。它们各是一个 npm 包(`@konkon-lab/foxpanel-component-<文件夹名>`)；百炼和 DeepSeek 的各四个组件是两个组合包(`components/bailian/`、`components/deepseek/`，npm 包 `@konkon-lab/foxpanel-pack-<文件夹名>`，一个包带几个组件、一起安装更新卸载，见 [组件格式](components.md#组合包的-packjson))。这些包安装包里带一份，启动时装进数据文件夹的组件项目，之后和从市场装的包一样能关、能卸载、能在依赖管理页单独换版本(见 [组件管理](component-manager.md#预装组件))。
 
@@ -94,6 +95,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 ```
 主进程(dist/main.js)
+├─ VR 运行时(工作线程，dist/xr-worker.js)：有组件取用 ctx.xr 时才有
 ├─ 组件进程(utilityProcess，dist/component-host.js)
 │   ├─ 共用进程：没写 process 的主进程组件都在这一个里
 │   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间、截图翻译，本地的识别服务、翻译服务、合成服务)
@@ -122,6 +124,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 - 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面、画布页面和媒体页面使用精简版 `src/preload/page.ts`(接口 `PageApi`，只有取计划和外观、换深色、收起自己、组件数据、总线、写日志、远程服务)。两份接口和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
 - 能调哪些由主进程决定：每个窗口建好、加载地址之前登记成主窗口、媒体页面、面板页面或画布页面(`src/main/senders.ts`)，页面发来的 IPC 都经 `src/main/ipc.ts` 注册，每个通道哪几种页面能调写在它的 `POLICY` 里，见「安全边界」。
 - 主进程和组件进程之间用 `parentPort` 传消息，格式在 `src/shared/host-protocol.ts`。
+- VR 运行时的工作线程和主线程之间只走一个专用的 `MessagePort`(主线程建 `MessageChannel`，经 `workerData.port` 交给线程)，消息格式在 `src/shared/xr-thread.ts`；组件进程和运行时之间逐帧的数据走每个组件一段的共享内存，取用和放掉经主线程转交，见 [组件进程](component-process.md#vr-运行时)。
 
 ### VR 运行时
 
@@ -151,13 +154,13 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 1. 开崩溃转储(只存本地)，子进程退出和未捕获的异常写进运行日志。
 2. 读 `config.json`(`src/main/settings.ts`)。设置了以管理员身份运行而当前实例没有管理员权限时，以管理员身份启动新实例并退出；用户拒绝 UAC 时以普通权限继续。
 3. 主题遵循设置，为会话设置限制(权限白名单、取消下载)。
-4. 创建面板页面、组件管理、远程服务、应用信息、组件进程、更新各部分并相互连接。
+4. 创建面板页面、组件管理、远程服务、应用信息、组件进程、VR 运行时的适配、更新各部分并相互连接。
 5. 组件管理启动：把预装组件装进组件项目(从源码运行时不装，直接读构建产物)、准备组件项目、扫描组件目录；按在用的组件算出面板目录。
 6. 注册 `fox://` 协议的处理，按当前的组件起组件进程和媒体页面。
 7. 注册 IPC，开主窗口。
 8. 每 2 秒把 CPU、内存和组件上报的状态栏项推给主窗口；开着自动检查更新时 10 秒后检查一次。
 
-程序是单实例的，再次启动只把主窗口显示到前面；正在退出时再次启动的，退出后自动重新启动。主窗口关掉(不是关到托盘)就退出：停定时器、托盘、面板页面、组件管理、媒体页面、组件进程；各组件进程卸载完组件后(最多等 5 秒，见 [组件进程](component-process.md))程序才结束。
+程序是单实例的，再次启动只把主窗口显示到前面；正在退出时再次启动的，退出后自动重新启动。主窗口关掉(不是关到托盘)就退出：停定时器、托盘、组件管理、媒体页面、组件进程、VR 运行时、面板页面；各组件进程先卸载完组件(最多等 5 秒，见 [组件进程](component-process.md)，卸载时还能用 VR 运行时和面板页面)，运行时的线程再收尾(最多等 3 秒)，之后销毁面板页面，程序才结束。
 
 ### fox:// 协议和共享库
 
@@ -308,7 +311,8 @@ src/
 │   ├─ relay.ts          远程服务的通道
 │   ├─ payload.ts        远程调用的参数和总线消息的大小
 │   ├─ app.ts            应用信息和主进程组件的通用请求
-│   ├─ panels.ts         面板页面和画布页面：按页面 id 持有页面、把帧交给开它的组件、保留期
+│   ├─ panels.ts         面板页面和画布页面：按页面 id 持有页面、把帧交给开它的组件或 VR 运行时、保留期
+│   ├─ xr-thread.ts      VR 运行时的工作线程在主线程一侧的适配：起线程、转交取用和放掉、重起和停下
 │   ├─ panel-window.ts   页面窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32)
 │   ├─ title-bar.ts      不取得焦点的面板窗口的标题栏(挪窗口、关窗口)
 │   ├─ page-bus.ts       总线在页面一侧的登记和投递
@@ -350,7 +354,7 @@ resources/             程序图标、SteamVR 的清单和绑定
 vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地识别服务的模型、本地合成服务的引擎、识别文字用的运行库和字典；
                        onnxruntime/ 是 ONNX Runtime 的 C 头文件(生成代码和测试读它，不进安装包)
 test/                  单元测试(node:test)
-dist/                  构建产物：main.js、component-host.js、preload.cjs、preload-page.cjs、yarn-host.cjs、
+dist/                  构建产物：main.js、xr-worker.js、component-host.js、preload.cjs、preload-page.cjs、yarn-host.cjs、
                        host/(宿主页面、lib/ 共享库、window/ 主窗口)、components/<id>/、dev/<名字>/、icons/、
                        THIRD_PARTY_LICENSES.txt(打进产物的 npm 包的许可证全文)
 release/               安装包、组件包、SDK 类型包

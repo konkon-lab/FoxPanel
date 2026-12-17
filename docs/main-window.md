@@ -187,7 +187,7 @@
 - **顶栏**(`components/window-shell/src/TitleBar.vue`，32px)：左边等宽字 `FoxPanel`，右边三个圆点——黄色最小化、绿色最大化或还原、红色关闭。整条是窗口的拖动区，双击切换最大化。
 - **侧栏**(`components/window-shell/src/SideNav.vue`)：顶上是收起 / 展开按钮，下面是登记表里的页面。展开 196px 带文字，收起 64px 只显示图标；收起状态经 `fox.setApp({ navCollapsed })` 交给宿主保存。
 - **内容区**：当前页面，可以上下滚动。
-- **状态栏**(`components/window-shell/src/StatusBar.vue`，30px，靠右)：组件上报的项，最后是 `CPU n%  MEM n%`。
+- **状态栏**(`components/window-shell/src/StatusBar.vue`，30px，靠右)：组件上报的项，VR 运行时停下了时的一项，最后是 `CPU n%  MEM n%`。
 
 ### 状态栏
 
@@ -195,6 +195,7 @@
 
 - `cpu`、`mem`：FoxPanel 全部进程的 CPU(占全部核心的百分比)和内存(工作集占物理内存的百分比)。
 - `items`：主进程组件用 `ctx.status.set(项)` 上报的项，每个组件一项，按组件顺序，只取开着的组件。项的格式见 [SDK](sdk.md)，校验在 `src/shared/status.ts`。
+- `vrStopped`：VR 运行时连续退出后停下了(见 [组件进程](component-process.md#vr-运行时))。为真时组件的项后面多一项「VR 运行时已停止」(黄灯)，点它调 `fox.xrRestart()` 重启运行时。
 
 每一项画成「灯 名字 数」：灯 `ok` 绿、`wait` 黄、`idle` 灰。项里有 `state` 或 `rows` 时带一张卡片(标题行是灯、名字、状态文字，下面是各行)：悬停弹出，点一下固定住，再点一下、点别处或按 Esc 收起。预装组件里 OSC 服务和 SteamVR 悬浮面板各上报一项，见 [OSC 服务](osc.md)、[SteamVR 悬浮面板](steamvr.md)；本地的翻译服务、合成服务和截图翻译在下载模型时上报进度，合成服务被选用时另报模型加载没有。
 
