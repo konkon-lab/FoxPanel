@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { ORT_API_METHODS, ORT_API_VERSION } from '../components/screen-translate/src/ort-api.ts';
-import { BASE_METHODS, directmlDll, ENTRY_PROTO, loadRuntime, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_ENABLE_ALL, ORT_LOGGING_LEVEL_ERROR, ORT_SEQUENTIAL, PROTOS } from '../components/screen-translate/src/ort.ts';
+import { BASE_METHODS, CRT_DLL, directmlDll, ENTRY_PROTO, MEMCPY_PROTO, loadRuntime, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_ENABLE_ALL, ORT_LOGGING_LEVEL_ERROR, ORT_SEQUENTIAL, PROTOS } from '../components/screen-translate/src/ort.ts';
 
 const PTR_SIZE = 8;   // 函数表每项的字节数
 
@@ -25,6 +25,7 @@ interface Faults {
 }
 
 let worlds = 0;
+let latest: { calls: string[]; live: Set<Handle> } | null = null;   // 最近打开的实例
 
 // 模拟运行库：calls 为对函数表的调用(函数名)，live 为已创建未释放的对象，twice 为重复释放或未创建即释放的对象
 function world(faults: Faults = {}) {
@@ -52,7 +53,7 @@ function world(faults: Faults = {}) {
   const base = { table: 'base' };
   const api = { table: 'api' };
   const allocator = { kind: 'allocator' };
-  const output = faults.output ?? { dims: [1, 2, 2], data: [1, 2, 3, 4] };
+  let output = faults.output ?? { dims: [1, 2, 2], data: [1, 2, 3, 4] };
 
   const functions: Record<string, (...args: unknown[]) => unknown> = {
     GetVersionString: () => '1.24.4',
@@ -130,6 +131,23 @@ function world(faults: Faults = {}) {
         calls.push('load DirectML');
         if (faults.directml !== undefined) throw new Error(faults.directml);
       }
+      // memcpy：源是输出张量的内存，目标是普通内存里的 Float32Array，复制 size 字节。
+      // C 运行库按路径缓存，各实例共用第一次加载的函数，所以函数转到最近打开的实例
+      if (file === CRT_DLL) {
+        return {
+          func: (decl: string) => {
+            assert.equal(decl, MEMCPY_PROTO);
+            return (dst: Float32Array, src: { kind: string; value?: Handle }, size: number) => {
+              const { calls, live } = latest ?? assert.fail('no runtime is open');
+              calls.push('memcpy');
+              assert.ok(dst instanceof Float32Array && src.kind === 'memory of' && src.value && live.has(src.value));
+              assert.equal(size, dst.byteLength);
+              dst.set((src.value.data ?? new Float32Array(0)).subarray(0, size / 4));
+              return dst;
+            };
+          },
+        };
+      }
       return {
         func: (decl: string) => {
           assert.equal(decl, ENTRY_PROTO);
@@ -146,17 +164,11 @@ function world(faults: Faults = {}) {
         const entry: Entry = pointer === base ? { table: 'base', name: BASE_METHODS[index] ?? '' } : { table: 'api', name: ORT_API_METHODS[index] ?? '' };
         return entry;
       }
-      const handle = pointer as { kind: string; text?: string; value?: Handle };
-      if (handle.kind === 'name') {
-        assert.deepEqual(rest, ['char', -1]);
-        assert.ok(live.has(handle));
-        return handle.text;
-      }
-      assert.equal(handle.kind, 'memory of');
-      assert.ok(handle.value && live.has(handle.value));
-      const [type, count] = rest;
-      assert.deepEqual([type, count], ['float', output.data.length]);
-      return new Float32Array(handle.value.data ?? []);
+      const handle = pointer as { kind: string; text?: string };
+      assert.equal(handle.kind, 'name');
+      assert.deepEqual(rest, ['char', -1]);
+      assert.ok(live.has(handle as Handle));
+      return handle.text;
     },
     type: (name: string): never => { throw new Error(`no type ${name}`); },
     proto: (decl: string) => ({ decl }),
@@ -168,8 +180,12 @@ function world(faults: Faults = {}) {
       return fn(...args);
     },
   };
-  const open = () => loadRuntime(koffi as unknown as Parameters<typeof loadRuntime>[0], dll);
-  return { open, calls, seen, twice, kinds: (): string[] => [...live].map(h => h.kind).sort(), count: (name: string): number => calls.filter(c => c === name).length };
+  const open = () => {
+    latest = { calls, live };
+    return loadRuntime(koffi as unknown as Parameters<typeof loadRuntime>[0], dll);
+  };
+  const setOutput = (next: { dims: number[]; data: number[] }): void => { output = next; };
+  return { open, calls, seen, twice, setOutput, kinds: (): string[] => [...live].map(h => h.kind).sort(), count: (name: string): number => calls.filter(c => c === name).length };
 }
 
 const INPUT = { data: new Float32Array([1, 2, 3, 4, 5, 6]), dims: [1, 3, 1, 2] };
@@ -190,7 +206,7 @@ test('运行一次模型：创建的选项、张量、形状信息、名字各�
   assert.deepEqual([w.seen.shape, w.seen.bytes], [[1, 3, 1, 2], 24]);
   assert.deepEqual(w.calls, [
     'CreateTensorWithDataAsOrtValue', 'Run', 'GetTensorTypeAndShape', 'GetTensorElementType', 'GetDimensionsCount', 'GetDimensions',
-    'GetTensorMutableData', 'ReleaseTensorTypeAndShapeInfo', 'ReleaseValue', 'ReleaseValue',
+    'GetTensorMutableData', 'memcpy', 'ReleaseTensorTypeAndShapeInfo', 'ReleaseValue', 'ReleaseValue',
   ]);
   assert.deepEqual(w.kinds(), ['env', 'memory', 'session']);
   net.run(INPUT);
@@ -202,6 +218,25 @@ test('运行一次模型：创建的选项、张量、形状信息、名字各�
   runtime.close();
   assert.deepEqual([w.kinds(), w.twice], [[], []]);
   assert.deepEqual(w.calls.slice(-2), ['ReleaseMemoryInfo', 'ReleaseEnv']);
+});
+
+test('输出复制进本模型共用的缓冲区：较小的输出用其前段，较大的输出换一块够大的并留作此后使用；各模型的缓冲区互不相干', () => {
+  const w = world();
+  const runtime = w.open();
+  const net = runtime.open('rec.onnx', 2, false);
+  const other = runtime.open('det.onnx', 2, false);
+  const first = net.run(INPUT).data;
+  const elsewhere = other.run(INPUT).data;
+  assert.notEqual(elsewhere.buffer, first.buffer);
+  w.setOutput({ dims: [1, 2], data: [7, 8] });
+  const smaller = net.run(INPUT).data;
+  assert.deepEqual([smaller.buffer === first.buffer, [...smaller], [...first]], [true, [7, 8], [7, 8, 3, 4]]);
+  assert.deepEqual([...elsewhere], [1, 2, 3, 4]);
+  w.setOutput({ dims: [6], data: [1, 2, 3, 4, 5, 6] });
+  const larger = net.run(INPUT).data;
+  assert.deepEqual([larger.buffer === first.buffer, [...larger]], [false, [1, 2, 3, 4, 5, 6]]);
+  w.setOutput({ dims: [3], data: [9, 9, 9] });
+  assert.equal(net.run(INPUT).data.buffer, larger.buffer);
 });
 
 test('运行库的接口版本不够时抛出', () => {

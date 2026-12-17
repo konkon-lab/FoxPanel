@@ -28,6 +28,9 @@ export const OrtMemTypeDefault = 0;                         // OrtMemType
 
 // dll 导出的入口函数
 export const ENTRY_PROTO = 'void *__stdcall OrtGetApiBase()';
+// 复制输出张量用的 C 运行库函数：目标是普通内存里的 Float32Array，koffi 直接传入它的地址
+export const CRT_DLL = 'ucrtbase.dll';
+export const MEMCPY_PROTO = 'void *memcpy(void *dst, const void *src, size_t size)';
 // OrtApiBase 里的函数名，按声明顺序(第 i 个在偏移 i × PTR_SIZE 处)
 export const BASE_METHODS = ['GetApi', 'GetVersionString'] as const;
 export const BASE_PROTOS = {
@@ -82,7 +85,7 @@ export interface Tensor {
 
 // 一个加载好的模型(一个输入、一个输出)
 export interface Net {
-  run(input: Tensor): Tensor;   // 返回的 data 是新的一份
+  run(input: Tensor): Tensor;   // 返回的 data 在本模型下一次 run 之前有效：各次 run 共用一块缓冲区
   close(): void;
 }
 
@@ -123,6 +126,7 @@ export function loadRuntime(koffi: Koffi, dll: string): Runtime {
     const type = proto(koffi, decl);
     return (...args) => koffi.call(pointer, type, ...args) as unknown;
   };
+  const memcpy = loadLib(koffi, CRT_DLL).func(MEMCPY_PROTO) as (dst: Float32Array, src: Pointer, size: number) => Pointer;
   const base = loadLib(koffi, dll).func(ENTRY_PROTO)() as Pointer;
   const inBase = (name: (typeof BASE_METHODS)[number]): Call => at(base, BASE_METHODS.indexOf(name), BASE_PROTOS[name]);
   const version = String(inBase('GetVersionString')());
@@ -165,8 +169,9 @@ export function loadRuntime(koffi: Koffi, dll: string): Runtime {
     }
   };
 
-  // 一个输出张量的内容：koffi 解码结果为复制到普通内存的副本(Electron 里不许用原生内存做缓冲区)
-  const read = (value: Pointer): Tensor => {
+  // 一个输出张量的内容，用 memcpy 复制进 buffer(容量不足时换一块够大的)，返回 buffer 中的那一段。
+  // Electron 里不许用原生内存做缓冲区，因此复制到普通内存
+  const read = (value: Pointer, buffer: Float32Array): Tensor => {
     const info = out('GetTensorTypeAndShape', value);
     try {
       const type = out<number>('GetTensorElementType', info);
@@ -175,9 +180,10 @@ export function loadRuntime(koffi: Koffi, dll: string): Runtime {
       const raw = new Array<number | bigint>(rank).fill(0);
       ok('GetDimensions', info, raw, rank);
       const dims = raw.map(Number);
-      const data = out('GetTensorMutableData', value);
       const count = sizeOf(dims);
-      return { dims, data: count ? koffi.decode(data, 'float', count) as Float32Array : new Float32Array(0) };
+      const data = count > buffer.length ? new Float32Array(count) : buffer.subarray(0, count);
+      if (count) memcpy(data, out('GetTensorMutableData', value), data.byteLength);
+      return { dims, data };
     } finally {
       fn('ReleaseTensorTypeAndShapeInfo')(info);
     }
@@ -217,6 +223,7 @@ export function loadRuntime(koffi: Koffi, dll: string): Runtime {
         throw e;
       }
       let open = true;
+      let buffer: Float32Array = new Float32Array(0);   // 输出张量复制到的缓冲区，按用过的最大输出保留
       return {
         run(input) {
           if (!open) throw new Error('onnxruntime: the model is closed');
@@ -227,7 +234,9 @@ export function loadRuntime(koffi: Koffi, dll: string): Runtime {
             const results: unknown[] = [null];
             ok('Run', session, null, [inputName], [value], 1, [outputName], 1, results);
             try {
-              return read(results[0]);
+              const output = read(results[0], buffer);
+              if (output.data.length > buffer.length) buffer = output.data;
+              return output;
             } finally {
               fn('ReleaseValue')(results[0]);
             }
