@@ -233,7 +233,7 @@ export class Rig {
     this.control = new Control({
       serve: calls => {
         this.impl = calls;
-        return { active: true, watch: () => () => undefined, publish: state => { this.published.push(state); }, close: () => undefined };
+        return { active: true, watch: () => () => undefined, used: false, watchUsed: () => () => undefined, publish: state => { this.published.push(state); }, close: () => undefined };
       },
       storage: { set: (key, value) => { this.stored.push(key === 'layout' ? value : [key, value]); return Promise.resolve(); } },
       log,

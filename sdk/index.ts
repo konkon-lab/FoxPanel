@@ -126,6 +126,11 @@ export interface Serving<S> {
   // 待命时(排在后面)、宿主尚未通知时、撤销之后为 false；待命的登记仅能接收用 every 的组件指定给它的调用
   readonly active: boolean;
   watch(fn: (active: boolean) => void): () => void;   // 是否生效发生变化时回调(登记时不调用)；返回取消函数，撤销登记或组件卸载时自动取消
+  // 这个登记被用着：登记生效，并且有在用的组件在清单 uses 或 requires 里写了这个名字(按清单算，不看实际订阅)。
+  // 宿主尚未通知时、撤销之后为 false
+  readonly used: boolean;
+  // used 变了时回调(登记时不调用，订阅后自己读一次 used)；返回取消函数，撤销登记或组件卸载时自动取消
+  watchUsed(fn: (used: boolean) => void): () => void;
   // 发布状态(整份)：生效时发给 use 的订阅方，待命期间发布的状态，在生效后由订阅方接收最近一份；用 every 的组件在名单里随时看得到。
   // 发到订阅方的每次发布，订阅方的 watch 各回调一次，按发布的先后；宿主不合并、不比较内容
   publish(state: S): void;

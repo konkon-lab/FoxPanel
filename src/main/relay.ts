@@ -174,8 +174,9 @@ export class ServiceRelay {
     }
   }
 
-  // 有组件进程或页面订阅着 name 的状态(页面须仍处于登记状态且有权访问该服务)
-  private used(name: string): boolean {
+  // 有组件进程或页面用 use 订阅着 name 的状态(页面须仍处于登记状态且有权访问该服务)。
+  // 只数实际的订阅，不看清单、不数 every；和提供方把手上的 Serving.used(组件进程按清单 uses、requires 算)不是一回事
+  private subscribed(name: string): boolean {
     if (this.hostUsers.get(name)?.size) return true;
     for (const id of this.pageUsers.get(name) ?? []) {
       const info = this.deps.senders.get(id);
@@ -201,9 +202,9 @@ export class ServiceRelay {
           this.deps.toPage(id, name, this.state(name), this.provider(name));
         }
       }
-      const used = this.used(name);
-      if (used === this.inUse.has(name)) continue;
-      if (used) this.inUse.add(name);
+      const subscribed = this.subscribed(name);
+      if (subscribed === this.inUse.has(name)) continue;
+      if (subscribed) this.inUse.add(name);
       else this.inUse.delete(name);
       moved = true;
     }
@@ -216,7 +217,7 @@ export class ServiceRelay {
     const out = new Map<string, string[]>();
     for (const name of this.registered.keys()) {
       const serving = this.serving.get(name);
-      if (!serving || !this.used(name)) continue;
+      if (!serving || !this.subscribed(name)) continue;
       for (const p of this.every(name)) if (p !== serving) out.set(p.component, [...out.get(p.component) ?? [], name]);
     }
     return out;

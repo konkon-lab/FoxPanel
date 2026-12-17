@@ -93,6 +93,8 @@ function rig(t: TestContext, list: PanelInfo[], config: Record<string, unknown> 
             watchers.add(fn);
             return () => { watchers.delete(fn); };
           },
+          used: false,
+          watchUsed: () => () => undefined,
           publish: state => { states.push(state as PanelsState); },
           close: () => undefined,
         };

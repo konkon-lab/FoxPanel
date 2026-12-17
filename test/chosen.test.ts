@@ -26,6 +26,8 @@ function rig(provider: string, first: Provider[] = [], withStopped = true) {
     const serving: Serving<object> = {
       active: true,
       watch: () => () => undefined,
+      used: false,
+      watchUsed: () => () => undefined,
       publish: () => undefined,
       close: () => { events.push('close'); },
     };

@@ -302,7 +302,7 @@ src/
 │   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts)、
 │                        npm 组件(yarn、market)
-├─ component-host/     组件进程(入口 main.ts；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄)
+├─ component-host/     组件进程(入口 main.ts；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
 ├─ yarn-host/          跑 yarn 的进程
 ├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面(显示状态的通知在 visible.ts)
 ├─ panel/              面板页面、画布页面和媒体页面的宿主

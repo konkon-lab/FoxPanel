@@ -15,7 +15,7 @@ test('探测 SteamVR：一直连不上时同一个错误只记一次，状态不
   const logs: { text: string; level: string | undefined }[] = [];
   let changed = 0;
   const board = new Control({
-    serve: () => ({ active: true, watch: () => () => undefined, publish: () => undefined, close: () => undefined }),
+    serve: () => ({ active: true, watch: () => () => undefined, used: false, watchUsed: () => () => undefined, publish: () => undefined, close: () => undefined }),
     storage: { set: () => Promise.resolve() },
     log: () => undefined,
     display: 'SteamVR',

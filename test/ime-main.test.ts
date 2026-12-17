@@ -173,7 +173,7 @@ class Host {
         serve: (name, impl) => {
           this.servedNames.push(name);
           this.calls = impl as Served<KeyboardCalls>;
-          return { active: true, watch: () => () => undefined, publish: s => { this.states.push(s as KeyboardState); }, close: () => undefined };
+          return { active: true, watch: () => () => undefined, used: false, watchUsed: () => () => undefined, publish: s => { this.states.push(s as KeyboardState); }, close: () => undefined };
         },
         every: name => (name === 'output' ? outputs : assert.fail(`every ${name}`)) as never,
         use: name => (name === 'dictation' ? dictation : name === 'translation' ? translation : name === 'keyboard-engine' ? engine

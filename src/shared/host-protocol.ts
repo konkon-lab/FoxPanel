@@ -160,7 +160,7 @@ export type ToProcess =
   // 订阅了的远程服务：生效的提供方的组件 id(没有时 null)和它的状态(没有提供方、它还没发布过时 null)
   | { t: 'rvState'; name: string; state: unknown; provider: string | null }
   | { t: 'rvList'; name: string; list: RelayProvider[] }      // 订阅了全部提供方的远程服务：登记了的提供方，按组件顺序
-  // 本进程里 component 对 name 的登记生效没有：同名提供者中排序最前者生效，on 为假表示待命。登记时发一次，之后变了才发
+  // 本进程里 component 对 name 的登记生效没有：生效的是同名提供者中被选用的那个(见 relay.ts)，on 为假表示没生效。登记时发一次，之后变了才发
   | { t: 'rvActive'; name: string; component: string; on: boolean }
   // 远程服务的一次调用：component = 本进程里的提供方，caller = 宿主填的调用者；带 req 的要回 rvResult
   | { t: 'rvInvoke'; req?: number; name: string; component: string; method: string; args: unknown[]; caller: Caller }

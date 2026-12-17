@@ -13,6 +13,7 @@ import { LOG_KEEP, type Caller, type PanelInfo } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 import { handles } from './handles.ts';
 import { Owned } from './owned.ts';
+import { ServedTable } from './served.ts';
 import type { DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
 
 const port = process.parentPort;
@@ -108,17 +109,8 @@ interface EveryEntry {
 }
 const everies = new Map<string, EveryEntry>();
 
-// 远程服务(提供侧)：本进程里组件的一个登记。impl 是实现，active 是宿主说的生效没有(没说之前为假)，
-// watchers 为生效状态变化时调用的回调
-interface ServedEntry {
-  impl: Readonly<Record<string, unknown>>;
-  active: boolean;
-  watchers: Set<(active: boolean) => void>;
-}
-
-// 本进程里的登记，键是服务名加组件 id(两者里都没有换行)
-const served = new Map<string, ServedEntry>();
-const servedKey = (name: string, id: string): string => `${name}\n${id}`;
+// 远程服务(提供侧)：本进程里组件的登记
+const served = new ServedTable(appInfo, guard);
 
 // 一个组件开始用 name：本进程第一个用它的向宿主订阅
 function subscribe(name: string): RemoteEntry {
@@ -234,25 +226,12 @@ function relayFor(id: string, owner: Owned): RelayService {
     return held.core;
   };
   const serve = (name: string, impl: Readonly<Record<string, unknown>>): Serving<unknown> => {
-    const key = servedKey(name, id);
-    const entry: ServedEntry = { impl, active: false, watchers: new Set() };
-    served.set(key, entry);
-    post({ t: 'rvServe', component: id, name });
-    // 同一个组件对同一个名字再登记一次之后，前一次的把手不起作用
-    const close = owner.add(() => {
-      if (served.get(key) !== entry) return;
-      served.delete(key);
-      post({ t: 'rvClose', component: id, name });
+    const serving = served.serve(name, id, impl, owner, {
+      publish: state => post({ t: 'rvState', component: id, name, state }),
+      close: () => post({ t: 'rvClose', component: id, name }),
     });
-    return {
-      get active() { return served.get(key) === entry && entry.active; },
-      watch(fn) {
-        entry.watchers.add(fn);
-        return owner.add(() => entry.watchers.delete(fn));
-      },
-      publish: s => { if (served.get(key) === entry) post({ t: 'rvState', component: id, name, state: s }); },
-      close,
-    };
+    post({ t: 'rvServe', component: id, name });
+    return serving;
   };
   return relayOver(use, serve, every);
 }
@@ -266,14 +245,14 @@ function invoke(m: Extract<ToProcess, { t: 'rvInvoke' }>): void {
   const { req } = m;
   const failed = (e: unknown): void => {
     if (req !== undefined) return post({ t: 'rvResult', req, error: errorText(e) || '出错' });
-    const key = servedKey(m.name, m.component);
+    const key = `${m.name}\n${m.component}`;
     const now = Date.now();
     const last = tellLogged.get(key);
     if (last !== undefined && Math.abs(now - last) < TELL_LOG_MS) return;
     tellLogged.set(key, now);
     logError(m.component, `${m.name}.${m.method}`, e);
   };
-  const impl = served.get(servedKey(m.name, m.component))?.impl;
+  const impl = served.impl(m.name, m.component);
   const fn = impl && Object.hasOwn(impl, m.method) ? impl[m.method] : undefined;
   if (typeof fn !== 'function') return failed(new Error(impl ? `${m.name} 不存在方法 ${m.method}` : `该组件未提供 ${m.name}`));
   const method = fn as (caller: Caller, ...args: unknown[]) => unknown;
@@ -541,6 +520,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     case 'load':
       run = data.run;
       appInfo = data.info;
+      served.setInfo(data.info);
       panelList = data.panels;
       dataDir = data.dataDir;
       appDir = data.appDir;
@@ -606,6 +586,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     }
     case 'info':
       appInfo = data.info;
+      served.setInfo(data.info);
       for (const l of [...appListeners]) guard(l.id, 'app info', () => l.fn(data.info));
       return;
     case 'rvState': {
@@ -623,14 +604,9 @@ port.on('message', ({ data }: { data: ToProcess }) => {
       for (const w of [...entry.watchers]) guard(w.id, `relay ${data.name}`, () => w.fn(entry.list));
       return;
     }
-    case 'rvActive': {
-      const entry = served.get(servedKey(data.name, data.component));
-      const on = data.on === true;
-      if (!entry || entry.active === on) return;
-      entry.active = on;
-      for (const fn of [...entry.watchers]) guard(data.component, `relay ${data.name}`, () => fn(on));
+    case 'rvActive':
+      served.setActive(data.name, data.component, data.on === true);
       return;
-    }
     case 'rvInvoke':
       invoke(data);
       return;
