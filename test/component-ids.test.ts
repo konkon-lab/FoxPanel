@@ -18,6 +18,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   'components/steamvr/component.json': ['yanuo.pad-input', 'yanuo.shell-classic'],              // 手柄输入面板、1 号快捷位的默认值
   'components/steamvr/src/surface.ts': ['yanuo.foxpanel'],                                      // SteamVR 里的应用键，不是组件 id
   'dev/display-desktop/component.json': ['yanuo.shell-classic'],                                // 1 号快捷位的默认值
+  'src/main/xr-thread.ts': ['yanuo.foxpanel'],                                                  // SteamVR 里的应用键，不是组件 id
 };
 
 // 一个文件夹：组件(owner 是它的 id)，或者核心、SDK、几个组件共用的代码(owner 为 null)
