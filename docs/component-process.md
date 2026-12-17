@@ -1,18 +1,21 @@
 # 组件进程
 
-组件的主进程代码(清单的 `main` 入口)跑在组件进程里。本文介绍组件进程的划分、怎么加载和重载组件、崩溃后怎么办，和核心之间传递的消息，以及核心替组件做的几件事：推应用信息，在提供方和使用方之间转发远程服务的状态和调用，代显示方打开面板页面、替主进程组件开它自己的画布页面，把页面的帧交给开它的组件。组件能用的接口见 [SDK](sdk.md)。
+组件的主进程代码(清单的 `main` 入口)跑在组件进程里。本文介绍组件进程的划分、怎么加载和重载组件、崩溃后怎么办，和核心之间传递的消息，以及核心替组件做的几件事：推应用信息，在提供方和使用方之间转发远程服务的状态和调用，代显示方打开面板页面、替主进程组件开它自己的画布页面，把页面的帧交给开它的组件，转发 VR 运行时的取用和放掉。组件能用的接口见 [SDK](sdk.md)。
 
 ## 源码
 
 | 文件 | 内容 |
 |---|---|
 | `src/component-host/main.ts` | 组件进程的入口：Cordis 根上下文、给组件的服务、加载和卸载 |
-| `src/component-host/owned.ts` | 组件占用的资源(监听、面板页面、状态栏项、远程服务的登记和订阅)：卸载时逐个释放 |
+| `src/component-host/owned.ts` | 组件占用的资源(监听、面板页面、状态栏项、远程服务的登记和订阅、VR 运行时的取用)：卸载时逐个释放 |
 | `src/component-host/handles.ts` | 关闭核心复制进本进程但无组件接收的 NT 句柄 |
 | `src/component-host/served.ts` | 本进程里组件登记的远程服务：实现、生效没有、被用着没有(`used`，按生效状态和应用信息算)和各自的回调 |
+| `src/component-host/xr.ts` | `XrHost`：组件的 `ctx.xr`(取用和放掉、映射运行时交来的段、等快照事件、读快照和事件、写期望状态和指令、心跳)；原生部分是注入项 |
 | `src/main/components/host.ts` | `ComponentHost`：核心侧管理单个组件进程，负责启动、重启、收发消息 |
 | `src/main/components/hosts.ts` | `ComponentHosts`：统一管理多个组件进程 |
 | `src/shared/host-protocol.ts` | 核心和组件进程之间的消息 |
+| `src/shared/xr-thread.ts` | VR 运行时的低频控制消息(`XrRequest`、`XrToProcess`，并进 `host-protocol.ts` 的两个联合) |
+| `src/shared/xr-channel.ts`、`xr-codec.ts`、`xr-memory.ts` | VR 通道：一段共享内存的布局和读写、四种消息的编解码、映射和等待的原生部分 |
 | `src/shared/component-services.ts` | 各运行环境共用的总线、组件数据接口和 `ctx.relay` 的外形(`relayOver`) |
 | `src/main/relay.ts` | `ServiceRelay`：远程服务的通道 |
 | `src/main/app.ts` | `AppBridge`：应用信息和主进程组件的通用请求 |
@@ -139,6 +142,7 @@
 | `rvState`、`rvList`、`rvActive`、`rvInvoke` | 订阅了的远程服务的状态和生效的提供方、订阅了全部提供方的远程服务的名单、本进程里一个登记生效没有、交给本进程里提供方的一次调用，见「远程服务」 |
 | `pnList` | 新的面板目录 |
 | `pnFrame`、`pnDrop`、`pnSize`、`pnState` | 面板页面、画布页面的一帧、核心放掉了的一帧、纹理大小、页面的状态，都带 `component`(本进程里开这一页的组件)和 `id`(页面 id：面板 id，或画布页面的「组件 id/入口路径」)，见「面板页面」「画布页面」 |
+| `xrLink`、`xrFailed` | VR 运行时把段和快照事件复制进了本进程(句柄值、段的字节数、带不带大图区)、取用失败，见「VR 运行时的通道」 |
 
 组件进程 → 核心(`FromProcess`)：
 
@@ -154,6 +158,7 @@
 | `rvServe`、`rvClose`、`rvState`、`rvUse`、`rvEvery`、`rvCall`、`rvResult` | 远程服务(`RelayRequest`)，见「远程服务」 |
 | `pnOpen`、`pnClose`、`pnRelease`、`pnInput`、`pnPaint`、`pnFps` | 显示方对面板页面的操作(`PanelRequest`)，都带 `component`(发消息的组件)和 `id`(面板 id)，见「面板页面」；后五条画布页面也用，`id` 是画布页面的 id |
 | `pnCanvas`、`pnResize` | 开本组件自己的画布页面、改它的宽高(也是 `PanelRequest`)，见「画布页面」 |
+| `xrAcquire`、`xrRelease` | 组件取用、放掉 VR 运行时(`XrRequest`，带 `component`)，见「VR 运行时的通道」 |
 
 ## 应用信息和通用请求
 
@@ -325,3 +330,33 @@
 - 页面加载失败、页面的进程退出：状态变 `failed`，原因记在开它的组件上(组件页显示)。
 
 这一页发的 IPC 按画布页面这一类查(`src/main/senders.ts`、`src/main/ipc.ts`)：组件数据、日志只能用开它的组件的 id，总线只能收发「组件 id/…」的频道和收核心的通知，远程服务只能用清单里写了的名字，调用者是 `{ component: 组件 id, where: 'canvas' }`；面板页面才有的通道(`setDark`、`hide`、`resize`)画布页面无法使用。页面宿主见 [面板页面](panel-page.md#画布页面)。
+
+## VR 运行时的通道
+
+VR 运行时在主进程的一个工作线程里。组件经 `ctx.xr`(见 [SDK](sdk.md#vr-运行时ctxxr))使用它：取用和放掉这类低频控制经核心转发，逐帧的数据、事件和结果都走运行时给这个组件建的一段共享内存，不经核心。
+
+**取用和放掉**：
+
+| 消息 | 组件调的 | 说明 |
+|---|---|---|
+| `xrAcquire { component, options }` | `ctx.xr.acquire(options)` | `options` 补全后发出(`spaces` 去重、按 `standing`、`raw`、`anchored` 的顺序，`frames` 默认真，`eyes` 默认假)；同一个组件已有把手时先发 `xrRelease` |
+| `xrRelease { component }` | 把手的 `release()`，组件卸载时自动 | 组件一侧同时叫醒等待、收尾这一段 |
+| `xrLink { component, mapping, event, size, eyes }` | — | 运行时建好段和快照事件、复制进本进程：`mapping`、`event` 是句柄值(十进制)，`size` 是段的字节数，`eyes` = 带大图区。运行时重起后为仍取用着的组件再发一次 |
+| `xrFailed { component, reason }` | — | 取用失败：组件一侧记一行 warn |
+
+**段**(`src/shared/xr-channel.ts`)：段头(标记、版本、大小、有没有大图区)，组件写的心跳，运行时写的快照(单槽 seqlock，64 KB)，组件写的期望状态(单槽 seqlock，64 KB)，运行时写的事件和结果(环形队列，256 KB)，组件写的一次性指令(环形队列，1 MB)，要了眼睛图像时的大图区(3 槽，每槽 24 MB，占用字加最新槽号)。消息用 FlatBuffers(`src/shared/xr-protocol.fbs`，编解码在 `xr-codec.ts`)。
+
+**组件一侧**(`src/component-host/xr.ts` 的 `XrHost`)：
+
+- 收到 `xrLink`：第一次时加载原生部分(`xr-memory.ts`，koffi)，映射段并核对段头(`checkHeader`，带不带大图区要和取用时一样)，不对时关掉交来的句柄、记一行 warn。把手已经放掉、等加载期间又来了新的 `xrLink` 时，旧的这一份直接关掉句柄。
+- 映射好后：写当前的期望状态、重新上传用过的图像，写一次心跳，之后每 500 毫秒(`BEAT_MS`)写一次(组件进程自己的单调时钟)，起等待循环。
+- 等待循环：在 libuv 线程池里 `WaitForMultipleObjects(快照事件, 自己建的退出事件)`，最多等 1 秒(`WAIT_MS`)。快照事件有信号时读快照(序号变了才解码，交给 `onFrame`)、读完事件队列(事件交给 `onEvent`，结果按请求号交给等着的 Promise，种类对不上的不用；眼睛图像的结果从大图区按槽号和序号拷进新的缓冲)；超时醒来只读事件队列。等待出错时记一行 warn，隔 1 秒再等。
+- 期望状态：`setLayers` / `setActionSets` 合成一份，按运行时的规则(`decodeDesired`)读一遍，不合格的抛给组件，合格的立即写进期望状态区。
+- 一次性指令：同样先读一遍(`decodeCommand`)，写进指令队列；满了时丢掉这一条，等结果的回空，满着的这一段只记一行 warn。没有段时(还没交来)不等结果的丢掉，等结果的回空，期望状态和图像留到交来段时写。
+- 图像：宽高最多 256(`IMAGE_SIDE_MAX`，一张不超过一条指令的上限)，按名字覆盖，最多 64 个名字(`IMAGES_MAX`，运行时一侧同样)，超了抛出。图像记在组件一侧，按先后逐张写进指令队列，写不下的留到下一次醒来再写。
+- 换段(运行时重起)：旧段的等待循环叫醒、退出后解除映射、关掉两个事件；等着结果的回空；新段上重写期望状态、重新上传图像(同样逐张写)。
+- 放掉：发 `xrRelease`，Set 退出事件，等着结果的回空，循环退出后解除映射、关掉句柄；回调都撤掉。组件卸载时经占用记录(`owned.ts`)自动放掉。
+- 运行时那一侧判组件死了靠三路信号：核心转告的进程退出、进程句柄有信号、心跳 5 秒没变。
+- 等待占 libuv 线程池的一条线程，核心 fork 组件进程时把 `UV_THREADPOOL_SIZE` 设成 8。
+
+测试 `test/xr-host.test.ts` 用 `BufferMemory` 和不碰原生库的事件演运行时那一侧。

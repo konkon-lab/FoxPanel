@@ -766,6 +766,62 @@ export default {
 
 类型是 `CanvasHostService`、`CanvasOptions`、`CanvasFeed`、`CanvasContext`。消息和宿主一侧的规则见 [组件进程](component-process.md#画布页面)，页面宿主见 [面板页面](panel-page.md#画布页面)。
 
+### VR 运行时：ctx.xr
+
+VR 运行时在核心里(主进程的一个工作线程)：连 SteamVR、跑每帧循环、合成悬浮层、读手柄动作。主进程组件经 `ctx.xr` 使用它：运行时每帧把快照写给取用了的组件，组件写期望状态(有哪些悬浮层、激活哪些动作集)和一次性指令，**最早下一帧生效**。坐标是右手系、Y 朝上、单位米，矩阵是行主序 3×4(12 个数，同 OpenVR 的 `HmdMatrix34_t`)。类型在 `sdk/xr.ts`(`XrService`、`XrHandle`、`XrFrame`、`XrLayer`…)。
+
+`ctx.xr.acquire(options?)` 取用，返回把手(`XrHandle`)。有组件取用时运行时才探测和连接 SteamVR，全部放掉 2 秒后还没人取用时断开。一个组件同时只有一个把手，再 `acquire` 时放掉之前的；组件卸载时自动放掉。
+
+| `options` | 说明 |
+|---|---|
+| `spaces` | 快照里给哪几个空间的姿态：`standing` 站立空间(随游戏世界移动)、`raw` 驱动的原始空间、`anchored` 锚定空间(固定在真实房间里，别的程序挪动游玩空间时不动)。默认 `['standing']`，不认识的空间抛出 |
+| `frames` | 每帧都要快照(默认 `true`)。为 `false` 时只在有事件和结果时醒来，醒来时读到最新的一帧 |
+| `eyes` | 要眼睛图像(默认 `false`)。为真时这个组件的共享内存段多出约 72 MB 的大图区(3 槽 × 24 MB) |
+
+把手：
+
+| 成员 | 说明 |
+|---|---|
+| `session` | `off` 没连 SteamVR / `tracking` 连着(取自最近的一帧；还没有、收到 `disconnected` 之后到下一帧之前、运行时停着、取用结束了时是 `off`) |
+| `frame` | 最近的一帧(`XrFrame`)，还没有时为 `null` |
+| `onFrame(fn)`、`onEvent(fn)` | 每帧、每个事件回调，返回取消函数。帧里有帧序号、时间(运行时取姿态时的墙上时间，毫秒，`performance.timeOrigin + performance.now()`，各进程之间可比)、刷新率、头显型号、系统菜单开着没有、各空间里头显和两只手的姿态、两只手柄的设备序号和指尖变换、本组件动作在两只手上的读数、本组件各悬浮层的纹理大小(页面的帧复制进纹理之后才有，之前为 0)和显示着没有。事件：`connected`、`disconnected`、`universe`(头显的追踪空间编号换成了另一个；连上后第一次报出编号时不发)、`standingReset`(重新居中)、`roomSetup`(房间设置写进了配置)、`overflow`(事件丢了一些，组件按需重新同步) |
+| `setLayers(layers)` | 本组件的全部悬浮层(整份覆盖)。每层：`key`(本组件里的键，不重复)、`source`(`{ panel }` 面板页面、`{ canvas }` 本组件的画布页面、`{ image }` 本组件上传的图像)、`bounds`(只显示纹理里的一块，0–1)、`place`(所选空间里的绝对位置，或相对 `head` / `left` / `right` 由运行时每帧贴在设备上；`null` = 还没放)、`meters`(宽度，0–100 米)、`fullWidth`、`sort`、`shown`、`standby`、`everyFrame`。最多 64 层 |
+| `setActionSets(sets)` | 激活的动作集(整份覆盖)：`name` 是完整路径，`block` = 挡住游戏。最多 16 个 |
+| `image(name, width, height, rgba)` | 上传或更换一张图像(宽高 1–256，不预乘透明度)，悬浮层用 `{ image: name }` 引用。按名字覆盖，一个组件最多 64 个名字，超了抛出 `TypeError` |
+| `pulse(hand, action, seconds, strength)` | 用振动动作让一只手的手柄振动(时长最多 10 秒，强度 0–1) |
+| `hit(layer, source, dir, space)` | SteamVR 对本组件的一个悬浮层求交，得到 `{ u, v, point }`，没打中为 `null` |
+| `bindings(set)` | 在桌面上打开手柄按键绑定界面，初始显示动作集 `set` |
+| `room()`、`preview(room)`、`commit()`、`revert()` | 游玩空间：读工作副本(站立空间的原点和安全边界，都在原始空间里)、改工作副本并立即生效(不写配置)、写进配置、还原并收起预览。`preview` 的 `bounds` 为空时现有的安全边界留在真实房间里(按新旧原点重新换算)；原点要是刚体变换，否则不做并记一行 warn。组件放掉、进程退出、断开时还在预览的，运行时还原 |
+| `eye(eye, box, space)` | 读回一只眼睛(0 左、1 右)图像里的一块(像素，左上含、右下不含)，得到 RGBA 像素、整只眼的宽高、视锥、眼睛相对头显的变换、取图这一帧头显在 `space` 里的姿态；没要 `eyes`、取不到时为 `null` |
+| `release()` | 放掉；之后的调用不做什么，等结果的回空 |
+
+- **等结果的调用**(`hit`、`room`、`commit`、`eye`)最多等 5 秒，到时回空；收到 `overflow`(事件丢了，结果可能也在其中)时等着的都回空。
+- **断开期间**写的期望状态在连上后生效；断开时运行时写一份 `session: 'off'` 的快照，并发 `disconnected`。
+- **运行时停了又起来**：把手在组件放掉之前一直有效。运行时的线程意外退出(5 秒后自动重起)、一分钟里退出 3 次而停下(等状态栏里点重启)期间，组件一侧交给组件一份 `session: 'off'` 的快照并发 `disconnected`(最近一帧本来就没连着时不发)，等着结果的回空(`null` / `false`)，不等结果的指令丢掉，期望状态照常收下。运行时再起来时宿主用同样的选项重新取用，组件一侧换用新的段，期望状态和上传过的图像自动重写一次，之后照常有帧和 `connected`；组件不用另外处理。运行时停着时 `acquire` 照样返回把手(`session` 为 `off`)，重启后生效。
+- **取用结束**：选项不合格时 `acquire` 抛出 `TypeError`；取用不成(进程打不开、建不了段)时这次取用结束了：运行日志里记一行 warn，等着结果的回空，`session` 一直是 `off`，之后没有新的帧，组件要用时自己再 `acquire`。
+- **不合格的期望状态和指令**(键重复、宽度不对、矩阵里有非有限数、图像大小和像素数对不上…)在调用时抛出 `TypeError`(返回 Promise 的拒绝)，按运行时的同一套规则判断，已写的期望状态保持不变。
+- **指令队列满了**(1 MB)时这一条丢掉，等结果的回空，运行日志里记一行 warn。图像也走指令队列，写不下的不丢，留到下一次醒来再写。
+- **动作和默认绑定**不经 `ctx.xr`：组件包里的 `vr/actions.json` 和 `vr/bindings_<手柄种类>.json`(OpenVR 的格式)由运行时读取，和别的组件的合在应用身份 `yanuo.foxpanel` 下。动作集的名字只有一级(`/actions/<名字>`，字母、数字、`_`、`-`)，按本组件起名，不和别的组件重名：和排在前面的组件的动作集重名时(不分大小写)，本组件的动作和绑定整份不收，运行日志里记一行 warn。动作写在自己的动作集下(`<动作集>/in/<名字>`、`<动作集>/out/<名字>`)。快照的 `actions` 里是本组件声明的动作(完整路径) → 两只手上的读数。
+- 回调里拿到的帧和事件是普通对象，可以留着；`eye` 的像素是新分配的 `Uint8Array`。
+
+期望状态只在变了时写：每次写都要编码一遍，不必在 `onFrame` 里每帧写同样的一份。
+
+```js
+const vr = ctx.xr.acquire({ spaces: ['standing'] });
+vr.setActionSets([{ name: '/actions/my_tool', block: false }]);
+const hello = shown => [{ key: 'hello', source: { canvas: 'canvas.js' }, place: { device: 'head', mat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1] }, meters: 0.5, shown }];
+let shown = false;
+vr.onFrame(frame => {
+  const tracked = frame.poses.standing?.head.valid === true;
+  if (tracked === shown) return;
+  shown = tracked;
+  vr.setLayers(hello(shown));   // 头显追踪状态变了才写
+});
+vr.onEvent(e => { if (e.kind === 'disconnected') ctx.log('SteamVR disconnected'); });
+```
+
+通道和组件进程一侧的规则见 [组件进程](component-process.md#vr-运行时的通道)。
+
 ### ctx.exposed
 
 清单 `requires` 的服务交出的设置：`{ 服务名: { 设置键: 值 } }`，只读，值按 `unknown` 收窄。只有主进程组件有，见「读别的组件交出的设置」。
