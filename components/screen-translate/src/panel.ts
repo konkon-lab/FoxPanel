@@ -1,9 +1,10 @@
 // 截图翻译的结果面板：本次截图的进度，识别出的各段原文和译文；清空，和面板附着在左手还是留在空间里的切换。
-// 状态由主进程部分发送，面板加载完成时请求一次；清空经总线交给它，附着在哪经远程服务 panels 交给显示方。
+// 状态是主进程部分经 ctx.state 发布的(收窄失败或为 null 时保留上一份)；清空经总线交给它，附着在哪经远程服务 panels 交给显示方。
 
-import { shallowRef, watchEffect } from 'vue';
+import { watchEffect } from 'vue';
 import type { PageContext, Text } from '@konkon-lab/foxpanel-sdk';
-import { GET, OP, STATE, type Op } from './channels.ts';
+import { keptState } from '../../_shared/window/remote-state.ts';
+import { OP, type Op } from './channels.ts';
 import { readState, type Item, type Shared } from './state.ts';
 
 const T = {
@@ -63,12 +64,9 @@ export default {
   name: 'yanuo.screen-translate',
   inject: ['i18n'],
   apply(ctx: PageContext): void {
-    const state = shallowRef<Shared | null>(null);
-    ctx.bus.on(STATE, raw => {
-      const s = readState(raw);
-      if (s) state.value = s;
-    });
-    ctx.bus.send(GET);
+    const kept = keptState(readState, ctx.state);
+    ctx.effect(() => kept.stop);
+    const state = kept.local;
     const send = (op: Op): void => ctx.bus.send(OP, op);
     const panels = ctx.relay.use('panels');
 

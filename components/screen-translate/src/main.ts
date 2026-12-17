@@ -16,7 +16,7 @@ import { activeTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
 import type { SnapBackend, SnapLink } from './api.ts';
-import { DRAWN, GET, MODELS, OP, PROMPT, readDrawn, readModels, readOp, readPromptPatch, SHEET, SHEET_READY, STATE } from './channels.ts';
+import { DRAWN, MODELS, OP, PROMPT, readDrawn, readModels, readOp, readPromptPatch, SHEET, SHEET_READY } from './channels.ts';
 import { textPlane } from './depth.ts';
 import { Grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
@@ -91,7 +91,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   };
   const changed = (): void => {
     if (closed) return;
-    ctx.bus.send(STATE, state());
+    ctx.state.set(state());
     ctx.status.set(status());
   };
   // 出错的记一行日志；组件停用之后的不算出错
@@ -240,7 +240,6 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   });
   translator.watch(changed);
 
-  ctx.bus.on(GET, changed);
   ctx.bus.on(OP, v => {
     if (readOp(v)) shot.clear();
   });

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
-import { DRAWN, GET, MODELS, OP, PROMPT, SHEET, SHEET_READY, STATE } from '../components/screen-translate/src/channels.ts';
+import { DRAWN, MODELS, OP, PROMPT, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
 import { FakeSnapBackend } from '../components/screen-translate/src/fake.ts';
 import { IDLE_MS, mount, SHEET_ENTRY } from '../components/screen-translate/src/main.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
@@ -26,6 +26,7 @@ import { placeholder, tempDir } from './tts-local-helpers.ts';
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
 const RAW: unknown = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8'));
 const OTHER = 'x.mt';   // 测试里生效的翻译服务
+const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记作这个频道名，和总线消息排在一起
 
 // 等待 ok 为真：定时器由手动推进，此处逐轮让出执行权，等待磁盘操作完成
 async function until(what: string, ok: () => boolean): Promise<void> {
@@ -42,7 +43,7 @@ test('清单：合格；装上时关着、自己一个进程、带面板(附着�
   const r = parseManifest(RAW);
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.0.2', false, 'main.js', 'own', 'window.js']);
+  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.0.3', false, 'main.js', 'own', 'window.js']);
   assert.deepEqual([m.uses, m.provides, m.requires], [['translator', 'panels'], undefined, undefined]);
   assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
   assert.deepEqual(m.sections.map(s => [s.title === undefined ? undefined : textOf(s.title, 'zh-Hans'), s.keys]), [
@@ -160,7 +161,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     appDir,
     modelDir,
     logs: [] as string[],
-    sent: [] as [string, unknown][],              // 发到总线上的，按次序
+    sent: [] as [string, unknown][],              // 发到总线上的和发布的状态，按次序
     storage,
     feeds: [] as FakeFeed[],
     opened: [] as [string, CanvasOptions][],
@@ -263,6 +264,9 @@ function rig(t: TestContext, setup: RigSetup = {}) {
         return () => undefined;
       },
     },
+    state: {
+      set: (data: unknown) => { r.sent.push([STATE, structuredClone(data)]); },
+    },
     storage: {
       get: (key: string) => Promise.resolve(storage.get(key) ?? null),
       set: (key: string, value: unknown) => { storage.set(key, value); return Promise.resolve(); },
@@ -330,9 +334,6 @@ test('加载：连上 SteamVR，应用清单和动作清单在组件包的 vr �
   assert.deepEqual(s.packs.map(p => [p.pack, p.ready]), PACKS.map(pack => [pack, pack === 'standard']));
   assert.deepEqual(s.translator, { id: OTHER, name: null, prompt: true });
   assert.deepEqual([r.overlay.visible, r.opened, r.setups], [false, [], []]);
-  const sent = r.sent.length;
-  r.emit(GET);
-  assert.equal(r.sent.length, sent + 1);
   await r.finish();
 });
 

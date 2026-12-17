@@ -511,7 +511,7 @@
 | `components/_shared/model-library.ts` | 一个文件夹里的几组模型文件：哪些组已下载齐全、下载进度，下载、取消、删除 |
 | `components/_shared/download-fault.ts` | 下载失败的原因在状态里的写法(磁盘空间不足时附带剩余与所需的字节数)，主进程部分和主窗口部分都用 |
 | `components/_shared/window/ModelFiles.vue`、`model-files.ts` | 「模型文件」一节的界面和文案 |
-| `components/_shared/window/remote-state.ts` | 主窗口里看组件主进程部分的状态：接收其推送的状态、请求当前状态、向其发送消息；各组件的 `view.ts` 用 |
+| `components/_shared/window/remote-state.ts` | 主进程部分经 `ctx.state` 发布的状态的收窄(`keptState`)：收窄失败或为 `null` 时保留上一份；各组件的 `view.ts` 用 |
 
 - 每个文件带自己的下载地址(`ModelFile.urls`，依次试)：ModelScope、Hugging Face、hf-mirror，地址中的提交固定。
 - 同时只下一组。下载前看磁盘，下载完成后剩余空间不足 512 MB 时不下载，组件详情中显示剩余空间和所需空间。

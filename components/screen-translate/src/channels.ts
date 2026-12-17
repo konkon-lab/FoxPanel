@@ -1,14 +1,10 @@
-// 本组件各部分之间的总线频道，和收到之后的收窄
+// 本组件各部分之间的总线频道，和收到之后的收窄；给结果面板和主窗口的状态(Shared)经 ctx.state 发布
 
 import { isObject } from '../../_shared/util.ts';
 import type { Pack } from './ocr-models.ts';
 import { isPack } from './state.ts';
 
-// 主进程 → 结果面板、主窗口
-export const STATE = 'yanuo.screen-translate/state';         // 状态(Shared)
-
 // 结果面板、主窗口 → 主进程
-export const GET = 'yanuo.screen-translate/get';             // 请求当前状态
 export const OP = 'yanuo.screen-translate/op';               // 结果面板上的操作：{ op: 'clear' }
 export const MODELS = 'yanuo.screen-translate/models';       // 模型文件：{ action: 'cancel' } 或 { action: 'download' | 'remove', pack }
 export const PROMPT = 'yanuo.screen-translate/prompt';       // 提示词：{ text } 保存并启用该提示词；null = 恢复默认提示词

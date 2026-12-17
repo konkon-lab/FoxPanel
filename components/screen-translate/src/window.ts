@@ -14,6 +14,6 @@ export default {
     defineAll(ctx, ...messages);
     ctx.window.slot({ type: 'component-details', component: ModelSection, order: -20 });
     ctx.window.slot({ type: 'component-details', component: PromptSection, order: -10 });
-    connect(ctx.bus);
+    connect(ctx);
   },
 };

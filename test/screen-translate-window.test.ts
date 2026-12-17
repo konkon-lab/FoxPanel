@@ -1,12 +1,12 @@
-// 截图翻译的主窗口部分和结果面板：连接总线接收状态、发送操作；文案中引用的名称与其自身写法一致；面板依据状态显示。
+// 截图翻译的主窗口部分和结果面板：读本组件的状态、经总线发送操作；文案中引用的名称与其自身写法一致；面板依据状态显示。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { nextTick, reactive } from 'vue';
+import { nextTick, reactive, shallowRef } from 'vue';
 import './window-a-stub.ts';
 import type { BusService, Locale, PageContext, PanelsState, Text } from '@konkon-lab/foxpanel-sdk';
-import { GET, MODELS, OP, PROMPT, STATE } from '../components/screen-translate/src/channels.ts';
+import { MODELS, OP, PROMPT } from '../components/screen-translate/src/channels.ts';
 import { PACKS } from '../components/screen-translate/src/ocr-models.ts';
 import panel from '../components/screen-translate/src/panel.ts';
 import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
@@ -29,19 +29,19 @@ const STATE_OK: Shared = {
   translator: { id: null, name: null, prompt: null },
 };
 
-test('主窗口部分：连接总线时请求当前状态，收到的状态校验通过后才采用；操作发送给主进程部分', () => {
+test('主窗口部分：读本组件的状态，校验通过后才采用；操作发送给主进程部分', () => {
   const sent: [string, unknown][] = [];
-  let listener: (data: unknown) => void = () => assert.fail('没听状态');
-  view.send(MODELS, 'early');   // 尚未连接时不发送
+  const value = shallowRef<unknown>(null);
+  const listener = (data: unknown): void => { value.value = data; };
+  view.send(MODELS, 'early');   // 尚未接上时不发送
   view.connect({
-    on: (channel: string, fn: (data: unknown) => void) => {
-      assert.equal(channel, STATE);
-      listener = fn;
-      return () => undefined;
-    },
-    send: (channel: string, data?: unknown) => { sent.push([channel, data]); },
-  } as unknown as BusService);
-  assert.deepEqual([view.SELF, sent, view.local.value], [APP, [[GET, undefined]], null]);
+    state: { value },
+    bus: {
+      on: () => assert.fail('不听总线'),
+      send: (channel: string, data?: unknown) => { sent.push([channel, data]); },
+    } as unknown as BusService,
+  });
+  assert.deepEqual([view.SELF, sent, view.local.value], [APP, [], null]);
   listener(STATE_OK);
   listener({ ...STATE_OK, reader: 'latin' });
   listener({ packs: 'x' });
@@ -50,7 +50,7 @@ test('主窗口部分：连接总线时请求当前状态，收到的状态校�
   assert.deepEqual(view.local.value?.translator, { id: 'x.mt', name: { en: 'X' }, prompt: false });
   view.send(PROMPT, { text: 'be brief' });
   view.send(MODELS, { action: 'download', pack: 'korean' });
-  assert.deepEqual(sent.slice(1), [[PROMPT, { text: 'be brief' }], [MODELS, { action: 'download', pack: 'korean' }]]);
+  assert.deepEqual(sent, [[PROMPT, { text: 'be brief' }], [MODELS, { action: 'download', pack: 'korean' }]]);
 });
 
 test('文案：各组模型的名字和清单里 reader 的选项名一样；reader 的说明里「模型文件」一节的名字和那一节的标题一样', () => {
@@ -111,13 +111,14 @@ function mountPanel(locale: Locale = 'zh-Hans') {
   (globalThis as { document?: unknown }).document = { createElement: (tag: string) => new FakeElement(tag) };
   const root = new FakeElement('div');
   const look = reactive({ locale, panels: null as PanelsState | null });
+  const value = shallowRef<unknown>(null);   // 本组件的状态(ctx.state.value)
   const p = {
     root,
     look,
     sent: [] as [string, unknown][],
     told: [] as unknown[][],
     hides: 0,
-    push: (_state: unknown): void => assert.fail('面板没听状态'),
+    push: (state: unknown): void => { value.value = state; },
     status: (): string => root.one('st-status').textContent,
     buttons: (): FakeElement[] => root.one('st-acts').children,
     rows: (): string[][] => root.all('st-item').map(row => row.children.map(c => `${c.className}: ${c.textContent}`)),
@@ -128,13 +129,10 @@ function mountPanel(locale: Locale = 'zh-Hans') {
   };
   panel.apply({
     bus: {
-      on: (channel: string, fn: (data: unknown) => void) => {
-        assert.equal(channel, STATE);
-        p.push = fn;
-        return () => undefined;
-      },
+      on: () => assert.fail('面板不听总线'),
       send: (channel: string, data?: unknown) => { p.sent.push([channel, data]); },
     },
+    state: { value },
     relay: { use: (name: string) => ({ get state() { return look.panels; }, tell: (...args: unknown[]) => { p.told.push([name, ...args]); } }) },
     effect: (fn: () => () => void) => { fn(); },
     slot: { el: root, mount: (render: (el: FakeElement) => (() => void) | void) => render(root) ?? (() => undefined) },
@@ -147,9 +145,9 @@ function mountPanel(locale: Locale = 'zh-Hans') {
 const shot = (phase: ShotState['phase'], items: Item[] = [], fault: ShotState['fault'] = null): Shared => ({ ...STATE_OK, shot: { phase, fault, items, original: false } });
 const item = (original: string, status: Item['status'], more: Partial<Item> = {}): Item => ({ original, translated: null, status, fault: null, detail: null, ...more });
 
-test('面板：加载完成时请求当前状态；状态行显示本次截图的进度，失败时显示原因', async () => {
+test('面板：读本组件的状态，没收到过时等组件响应；状态行显示本次截图的进度，失败时显示原因', async () => {
   const p = mountPanel();
-  assert.deepEqual([p.sent, p.status(), p.root.one('st-title').textContent], [[[GET, undefined]], '正在等待组件响应', '截图翻译']);
+  assert.deepEqual([p.sent, p.status(), p.root.one('st-title').textContent], [[], '正在等待组件响应', '截图翻译']);
   const says = async (state: Shared): Promise<string> => {
     p.push(state);
     await nextTick();
@@ -165,6 +163,10 @@ test('面板：加载完成时请求当前状态；状态行显示本次截图�
   const done = shot('done', [item('a', 'done', { translated: '甲' })]);
   assert.equal(await says({ ...done, shot: { ...done.shot, original: true } }), '翻译完成 · 当前显示原文');
   assert.equal(await says(shot('done')), '未识别到文字');
+  // 主进程部分重载期间(状态清空)：保留上一份
+  p.push(null);
+  await nextTick();
+  assert.equal(p.status(), '未识别到文字');
   assert.equal(await says(shot('failed', [], 'view')), '截图范围不在视野内');
   assert.equal(await says(shot('failed', [], 'image')), '未取得画面，请稍后重试');
   assert.equal(await says(shot('failed', [], 'ocr')), '文字识别失败。请确认模型已下载；已开启「显卡加速」时可关闭后重试。原因见运行日志');
@@ -205,7 +207,7 @@ test('面板：清空操作发送给主进程部分(尚未截图时不可用)；
   assert.deepEqual([clear.textContent, clear.disabled, move.disabled], ['清空', true, true]);
   clear.click();
   move.click();
-  assert.deepEqual([p.sent.length, p.told], [1, []]);
+  assert.deepEqual([p.sent.length, p.told], [0, []]);
   p.push(shot('done'));
   p.anchored('left');
   await nextTick();
