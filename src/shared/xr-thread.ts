@@ -1,0 +1,71 @@
+// VR 运行时的低频控制消息：组件进程 ↔ 核心(经组件进程的端口)，主线程 ↔ 运行时工作线程(经专用的 MessagePort)。
+// 逐帧的数据不走这里，走每个组件一段的共享内存(xr-channel.ts)。
+
+import type { LogLevel, XrOptions } from '@konkon-lab/foxpanel-sdk';
+
+// ---------- 组件进程 ↔ 核心 ----------
+
+// 组件进程 → 核心。component = 发这条消息的组件；lease = 取用编号(组件进程里按取用递增)，同一个组件的各次取用按它区分
+export type XrRequest =
+  | { t: 'xrAcquire'; component: string; lease: number; options: XrOptions }
+  | { t: 'xrRelease'; component: string; lease: number };
+
+// 核心 → 组件进程，lease 是所属的那次取用。取用在组件放掉之前一直算数，运行时停了又起来时核心为它重新取用。
+// xrLink：段和快照事件已复制进本进程(句柄值，十进制)；size 是段的字节数，eyes = 带大图区。
+// 运行时重起后会为仍取用着的组件再发一次，组件换用新的段；不是当前取用的，组件关掉交来的句柄。
+// xrDown：运行时的线程退出了(随后重起，或连续退出后停下、等手动重启)，交来过的段之后没人写；组件停用它，等下一次 xrLink。
+// xrFailed：这次取用结束了(选项不合格、进程打不开这类取用不成的情况)，之后不会再有它的 xrLink；组件要用时重新取用
+export type XrToProcess =
+  | { t: 'xrLink'; component: string; lease: number; mapping: string; event: string; size: number; eyes: boolean }
+  | { t: 'xrDown'; component: string; lease: number }
+  | { t: 'xrFailed'; component: string; lease: number; reason: string };
+
+// ---------- 主线程 ↔ 运行时工作线程 ----------
+
+// 一个组件包里的动作声明(vr/actions.json 和 vr/bindings_*.json 所在的文件夹)
+export interface XrFragment {
+  component: string;
+  dir: string;           // 组件文件夹(绝对路径)
+}
+
+// 运行时开始时要的
+export interface XrStart {
+  appKey: string;        // 应用键
+  appDir: string;        // 程序目录
+  dataDir: string;       // 数据文件夹：合成的动作清单、应用清单写在它的 xr/ 下
+  exe: string;           // 程序的可执行文件(登记应用清单用)
+  args: string;          // 启动参数(源码运行时是程序目录)；没有时为空串
+  dll: string;           // openvr_api.dll 的路径
+  sim: string | null;    // 模拟模式的脚本(FOXPANEL_VR_SIM)；null = 连真的 SteamVR
+  fragments: XrFragment[];
+}
+
+// 主线程 → 工作线程
+export type ToRuntime =
+  | { t: 'start'; start: XrStart }
+  // 组件 component 的第 lease 次取用：pid、created 是它所在进程的 pid 和创建时间(FILETIME，十进制)
+  | { t: 'acquire'; component: string; lease: number; pid: number; created: string; options: XrOptions }
+  | { t: 'release'; component: string; lease: number }
+  // 组件进程停了：在停止(卸载完组件后才真的退出)或已退出，这个进程里的取用都不算了
+  | { t: 'left'; pid: number }
+  | { t: 'fragments'; fragments: XrFragment[] }                    // 装着的组件变了
+  // 页面的一帧：id 是页面 id(面板 id，或画布页面的「组件 id/入口路径」)，handle 是共享纹理的 NT 句柄(本进程里的，十进制)
+  | { t: 'frame'; id: string; seq: number; handle: string; width: number; height: number }
+  | { t: 'gone'; id: string }                                      // 页面没了，它的帧不会再来
+  | { t: 'stop' };                                                 // 收尾后退出
+
+// 运行时要的一个页面：component 取用了它(面板页面须是这个组件开的，画布页面须是这个组件自己的)
+export interface XrWanted {
+  component: string;
+  id: string;
+}
+
+// 工作线程 → 主线程
+export type FromRuntime =
+  | { t: 'linked'; component: string; lease: number; mapping: string; event: string; size: number; eyes: boolean }   // 句柄已复制进组件的进程
+  | { t: 'failed'; component: string; lease: number; reason: string }
+  | { t: 'wanted'; pages: XrWanted[] }                             // 现在要哪些页面的帧(整份)
+  | { t: 'release'; id: string; seq: number }                      // 这一帧用完了
+  | { t: 'log'; text: string; level: LogLevel; component?: string }
+  | { t: 'state'; connected: boolean; headset: string }            // 连接状态变了
+  | { t: 'stopped' };

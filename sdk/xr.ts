@@ -168,6 +168,7 @@ export interface XrHandle {
 
 // VR 运行时(ctx.xr)
 export interface XrService {
-  // 取用：有组件取用时运行时才探测和连接 SteamVR，全部放掉时断开。一个组件同时只有一个把手，再取用时放掉原来的
+  // 取用：有组件取用时运行时才探测和连接 SteamVR，全部放掉时断开。一个组件同时只有一个把手，再取用时放掉原来的。
+  // 取用不成、运行时停下时这次取用结束：等结果的回空，session 一直为 off；运行时不替组件重新取用，组件要用时再取用
   acquire(options?: XrOptions): XrHandle;
 }

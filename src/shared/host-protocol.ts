@@ -3,6 +3,7 @@
 import type { Caller, LogEntry, LogLevel, Locale, PanelInfo } from './types.ts';
 import type { Manifest, Text } from './manifest.ts';
 import { isObject } from './util.ts';
+import type { XrToProcess, XrRequest } from './xr-thread.ts';
 
 // 宿主诊断摘要。栈帧只保留入口文件和行列号。
 export interface Diagnostic {
@@ -162,7 +163,8 @@ export type ToProcess =
   // 本进程里 component 对 name 的登记生效没有：同名提供者中排序最前者生效，on 为假表示待命。登记时发一次，之后变了才发
   | { t: 'rvActive'; name: string; component: string; on: boolean }
   // 远程服务的一次调用：component = 本进程里的提供方，caller = 宿主填的调用者；带 req 的要回 rvResult
-  | { t: 'rvInvoke'; req?: number; name: string; component: string; method: string; args: unknown[]; caller: Caller };
+  | { t: 'rvInvoke'; req?: number; name: string; component: string; method: string; args: unknown[]; caller: Caller }
+  | XrToProcess;
 
 // 组件进程 → 宿主
 export type FromProcess =
@@ -176,4 +178,5 @@ export type FromProcess =
   | { t: 'status'; id: string; item: unknown }                // 组件上报的状态栏一项，null = 去掉
   | PanelRequest
   | AppRequest
-  | RelayRequest;
+  | RelayRequest
+  | XrRequest;
