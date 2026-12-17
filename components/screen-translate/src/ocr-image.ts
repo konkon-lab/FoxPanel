@@ -19,7 +19,9 @@ const DET_STD = [0.229, 0.224, 0.225] as const;      // 检测模型各通道除
 // 同一换算写成 (像素值 − 均值 × 255) × 1 / (标准差 × 255)
 const DET_MEAN_255 = [DET_MEAN[0] * 255, DET_MEAN[1] * 255, DET_MEAN[2] * 255] as const;
 const DET_SCALE = [1 / (DET_STD[0] * 255), 1 / (DET_STD[1] * 255), 1 / (DET_STD[2] * 255)] as const;
-const BGR = [2, 1, 0] as const;                      // 模型的第 0、1、2 个通道取位图一个像素里的第几个字节
+// 识别模型：(像素值 / 255 − 0.5) / 0.5
+const REC_MEAN_255 = [127.5, 127.5, 127.5] as const;
+const REC_SCALE = [1 / 127.5, 1 / 127.5, 1 / 127.5] as const;
 
 const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
 
@@ -43,19 +45,6 @@ function sample(bitmap: Bitmap, x: number, y: number, out: Uint8Array, at: numbe
     const bottom = (rgba[c + k] ?? 0) * (1 - tx) + (rgba[d + k] ?? 0) * tx;
     out[at + k] = Math.round(top * (1 - ty) + bottom * ty);
   }
-}
-
-// 缩放到 width × height(像素)，双线性；有一边为 0 时得到 0 × 0 的位图
-export function resize(bitmap: Bitmap, width: number, height: number): Bitmap {
-  if (!bitmap.width || !bitmap.height || width <= 0 || height <= 0) return { width: 0, height: 0, rgba: new Uint8Array(0) };
-  if (width === bitmap.width && height === bitmap.height) return { width, height, rgba: bitmap.rgba.slice() };
-  const rgba = new Uint8Array(width * height * CHANNELS);
-  const sx = bitmap.width / width;
-  const sy = bitmap.height / height;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) sample(bitmap, (x + 0.5) * sx - 0.5, (y + 0.5) * sy - 0.5, rgba, (y * width + x) * CHANNELS);
-  }
-  return { width, height, rgba };
 }
 
 // 缩放时一个方向上的取样表：目标第 i 个取源的 near[i]、far[i] 两处(已乘以 bytes 的偏移)，far 一处的权重是 weight[i]。
@@ -196,15 +185,7 @@ export function recTensor(lines: readonly Bitmap[]): Tensor {
   const plane = REC_HEIGHT * width;
   const data = new Float32Array(lines.length * 3 * plane);
   for (const [n, line] of lines.entries()) {
-    const own = widths[n] ?? 0;
-    const { rgba } = resize(line, own, REC_HEIGHT);
-    for (let c = 0; c < 3; c++) {
-      const byte = BGR[c] ?? 0;
-      const base = (n * 3 + c) * plane;
-      for (let y = 0; y < REC_HEIGHT; y++) {
-        for (let x = 0; x < own; x++) data[base + y * width + x] = ((rgba[(y * own + x) * CHANNELS + byte] ?? 0) / 255 - 0.5) / 0.5;
-      }
-    }
+    writePlanes(line, widths[n] ?? 0, REC_HEIGHT, { data, at: n * 3 * plane, plane, stride: width }, REC_MEAN_255, REC_SCALE);
   }
   return { data, dims: [lines.length, 3, REC_HEIGHT, width] };
 }

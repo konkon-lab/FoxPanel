@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import {
-  DET_MAX_SIDE, DET_MIN_SIDE, DET_STRIDE, detSize, detTensor, REC_BATCH, REC_HEIGHT, REC_MAX_WIDTH, REC_MIN_WIDTH, recTensor, recWidth, resize, warp,
+  DET_MAX_SIDE, DET_MIN_SIDE, DET_STRIDE, detSize, detTensor, REC_BATCH, REC_HEIGHT, REC_MAX_WIDTH, REC_MIN_WIDTH, recTensor, recWidth, warp,
 } from '../components/screen-translate/src/ocr-image.ts';
 
 // 每个像素的红是 x、绿是 y、蓝是 x + y、透明度 255
@@ -22,20 +22,6 @@ function plain(width: number, height: number, color: readonly [number, number, n
 }
 const pixel = (b: Bitmap, x: number, y: number): number[] => [...b.rgba.subarray((y * b.width + x) * 4, (y * b.width + x) * 4 + 4)];
 const near = (a: number, b: number): void => assert.ok(Math.abs(a - b) < 1e-5, `${a} ≠ ${b}`);
-
-test('缩放：双线性，取样点是 (i + 0.5) × 比例 − 0.5，图外取边上的像素；同样大小时是复制的一份', () => {
-  const source: Bitmap = { width: 2, height: 2, rgba: Uint8Array.from([0, 0, 0, 255, 100, 0, 0, 255, 0, 200, 0, 255, 100, 200, 0, 255]) };
-  const big = resize(source, 4, 4);
-  assert.deepEqual([big.width, big.height], [4, 4]);
-  assert.deepEqual([0, 1, 2, 3].map(x => pixel(big, x, 0)[0]), [0, 25, 75, 100]);
-  assert.deepEqual([0, 1, 2, 3].map(y => pixel(big, 0, y)[1]), [0, 50, 150, 200]);
-  assert.deepEqual(pixel(big, 3, 3), [100, 200, 0, 255]);
-  const copy = resize(source, 2, 2);
-  assert.deepEqual(copy, source);
-  assert.notEqual(copy.rgba, source.rgba);
-  assert.deepEqual(resize(gradient(4, 4), 2, 2).width, 2);
-  assert.deepEqual(resize(source, 0, 4), { width: 0, height: 0, rgba: new Uint8Array(0) });
-});
 
 // 伪随机的位图(各字节 0–255)
 function noise(width: number, height: number, seed = 1): Bitmap {
@@ -181,4 +167,24 @@ test('识别模型的输入：高固定，宽不小于下限、不大于上限�
   assert.ok(two.data.every(v => v >= -1 && v <= 1));
   assert.deepEqual(recTensor([plain(10000, 10, [0, 0, 0])]).dims, [1, 3, REC_HEIGHT, REC_MAX_WIDTH]);
   assert.ok(REC_BATCH > 0);
+});
+
+test('识别模型的输入：各行和先缩放成取整的位图再换算的结果相差不超过取整误差，各行右边补的是 0', () => {
+  // 放大、缩小、高度正好是 REC_HEIGHT 的行；取整最多差半个灰度，换算后是 0.5 / 127.5
+  const lines = [noise(37, 11, 3), noise(500, 90, 4), noise(200, REC_HEIGHT, 5)];
+  const out = recTensor(lines);
+  const width = out.dims[3] ?? 0;
+  let worst = 0;
+  for (const [n, line] of lines.entries()) {
+    const own = recWidth(line);
+    const at = twoPass(line, own, REC_HEIGHT);
+    for (let c = 0; c < 3; c++) {
+      for (let y = 0; y < REC_HEIGHT; y++) {
+        const row = ((n * 3 + c) * REC_HEIGHT + y) * width;
+        for (let x = 0; x < own; x++) worst = Math.max(worst, Math.abs((out.data[row + x] ?? NaN) - ((at(x, y, BGR[c] ?? 0)) / 255 - 0.5) / 0.5) * 127.5);
+        assert.ok(out.data.subarray(row + own, row + width).every(v => v === 0));
+      }
+    }
+  }
+  assert.ok(worst <= 0.5 + 1e-4, `差 ${worst} 个灰度`);
 });
