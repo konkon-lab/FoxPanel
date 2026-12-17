@@ -351,7 +351,7 @@ interface Timer {
 }
 let timer: Timer | null = null;
 
-function sleep(ms: number): void {
+export function sleep(ms: number): void {
   if (!timer) {
     const k = loadLib('kernel32.dll');
     const create = k.func('uint64 __stdcall CreateWaitableTimerExW(void *sa, void *name, uint32 flags, uint32 access)') as (sa: null, name: null, flags: number, access: number) => bigint;
