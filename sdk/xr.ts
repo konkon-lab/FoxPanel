@@ -141,7 +141,7 @@ export interface XrEyeImage {
 export type XrEvent =
   | { kind: 'connected' }                 // 连上 SteamVR
   | { kind: 'disconnected' }              // 断开
-  | { kind: 'universe' }                  // 头显的追踪空间换了一个
+  | { kind: 'universe' }                  // 头显的追踪空间编号换成了另一个(连上后第一次报出编号时不发)
   | { kind: 'standingReset' }             // 站立空间的原点重置了(重新居中)
   | { kind: 'roomSetup' }                 // 房间设置写进了配置
   | { kind: 'overflow' };                 // 事件太多丢了一些，组件按需重新同步

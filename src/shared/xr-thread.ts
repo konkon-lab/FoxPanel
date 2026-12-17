@@ -66,6 +66,6 @@ export type FromRuntime =
   | { t: 'failed'; component: string; lease: number; reason: string }
   | { t: 'wanted'; pages: XrWanted[] }                             // 现在要哪些页面的帧(整份)
   | { t: 'release'; id: string; seq: number }                      // 这一帧用完了
-  | { t: 'log'; text: string; level: LogLevel; component?: string }
+  | { t: 'log'; text: string; level: LogLevel; component?: string }   // text 不带「vr: 」，主线程记日志时加上
   | { t: 'state'; connected: boolean; headset: string }            // 连接状态变了
   | { t: 'stopped' };
