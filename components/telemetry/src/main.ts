@@ -5,7 +5,6 @@ import crypto from 'node:crypto';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { postBeat, startBeats } from './beat.ts';
-import { GET, STATE } from './channels.ts';
 import { deviceId, randomDevice, readMachineGuid } from './device.ts';
 import { reportDiagnostics } from './diagnostics.ts';
 import { ENDPOINT } from './endpoint.ts';
@@ -82,7 +81,7 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
         stop = () => { cancel(); unwatch(); };
       };
 
-      // 获取设备标识后：满足发送条件时开始发送，开启诊断时订阅诊断摘要，将状态通知主窗口，此后按主窗口的请求提供。
+      // 获取设备标识后：满足发送条件时开始发送，开启诊断时订阅诊断摘要，经 ctx.state 发布状态。
       // 未开启诊断时清除订阅进度
       const start = async (): Promise<void> => {
         const report = state().off === null && ctx.config['diagnostics'] === true;
@@ -96,8 +95,7 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
           unsubscribe = reportDiagnostics(source, deps.endpoint, device, () => ctx.log('diagnostic not sent', 'warn'));
         }
         ctx.log(s.off === null ? 'heartbeat on' : `heartbeat off: ${s.off}`);
-        ctx.bus.on(GET, () => ctx.bus.send(STATE, state()));
-        ctx.bus.send(STATE, s);
+        ctx.state.set(s);
       };
 
       ctx.effect(() => {

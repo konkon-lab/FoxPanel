@@ -4,7 +4,6 @@ import crypto from 'node:crypto';
 import { Context, type Plugin } from 'cordis';
 import type { DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
 import { EVERY_MS, postBeat, startBeats, type Beat } from '../components/telemetry/src/beat.ts';
-import { GET, STATE } from '../components/telemetry/src/channels.ts';
 import { deviceId, parseMachineGuid, randomDevice } from '../components/telemetry/src/device.ts';
 import { ENDPOINT } from '../components/telemetry/src/endpoint.ts';
 import { telemetry, type TelemetryDeps } from '../components/telemetry/src/main.ts';
@@ -128,10 +127,9 @@ test('卸载组件时中止未完成的请求，此后不再发送，也不记�
 interface Rig {
   posted: Beat[];
   logs: string[];
-  states: TelemetryState[];           // 组件经总线发布的状态
+  states: TelemetryState[];           // 组件经 ctx.state 发布的状态
   store: Map<string, unknown>;        // 组件数据
   fail: { on: boolean };              // 发送失败
-  emit(channel: string, data?: unknown): void;   // 总线上来一条消息
   settle(): Promise<void>;            // 等组件的异步启动做完
   dispose(): Promise<void>;
 }
@@ -147,13 +145,8 @@ async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unk
   const logs: string[] = [];
   const states: TelemetryState[] = [];
   const fail = { on: false };
-  const listeners = new Map<string, (data: unknown) => void>();
-  const bus = {
-    send: (channel: string, data?: unknown): void => {
-      const s = channel === STATE ? readState(data) : null;
-      if (s) states.push(s);
-    },
-    on: (channel: string, fn: (data: unknown) => void): (() => void) => { listeners.set(channel, fn); return () => listeners.delete(channel); },
+  const state = {
+    set: (data: unknown): void => { states.push(readState(structuredClone(data)) ?? assert.fail('状态的格式不对')); },
   };
   const storage = {
     get: (key: string): Promise<unknown> => Promise.resolve(store.get(key) ?? null),
@@ -172,14 +165,14 @@ async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unk
   const settle = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
   const root = new Context();
   const fiber = await root.extend({
-    id: 'yanuo.telemetry', config, bus, storage,
+    id: 'yanuo.telemetry', config, state, storage,
     ...(diagnostics ? { diagnostics } : {}),
     relay: { use: () => ({ state: null, watch: () => () => {} }) },
     app: { info: { components: [], version: '1.2.3', packaged } },
     log: (text: string, level = 'info'): void => { logs.push(`${level} ${text}`); },
   }).plugin(plugin as Plugin);
   await settle();
-  return { posted, logs, states, store, fail, emit: (channel, data) => listeners.get(channel)?.(data), settle, dispose: async () => { await fiber.dispose(); } };
+  return { posted, logs, states, store, fail, settle, dispose: async () => { await fiber.dispose(); } };
 }
 
 test('遥测组件：加载后按间隔发送心跳，包含设备标识、会话标识和程序版本；状态提供给主窗口；卸载后不再发送', async t => {
@@ -197,10 +190,7 @@ test('遥测组件：加载后按间隔发送心跳，包含设备标识、会�
   t.mock.timers.tick(EVERY_MS * 2);
   assert.equal(r.posted.length, 3);
   assert.equal(new Set(r.posted.map(b => b.session)).size, 1);
-  // 主窗口请求当前状态
-  r.emit(GET);
-  assert.equal(r.states.length, 2);
-  assert.deepEqual(r.states[1], r.states[0]);
+  assert.equal(r.states.length, 1);
   await r.dispose();
   t.mock.timers.tick(EVERY_MS * 2);
   assert.equal(r.posted.length, 3);
