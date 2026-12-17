@@ -51,8 +51,8 @@ export async function initStore(): Promise<void> {
   store.ready = true;
 }
 
-// 组件的名字(按界面语言)；没有这个组件时显示 id
+// 组件的名字：重命名过的优先，否则是清单里按界面语言的名字；没有这个组件时显示 id
 export const componentName = (id: string, locale: Locale): string => {
   const row = store.comps.rows.find(r => r.id === id);
-  return row ? textOf(row.name, locale) : id;
+  return row ? store.settings.components.names[id] || textOf(row.name, locale) : id;
 };

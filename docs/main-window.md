@@ -110,7 +110,7 @@
 | `nav`、`openPage`、`openComponent`、`openGroup`、`beforeNavigate` | 跳转与离开检查 |
 | `windows` | 登记表：`pages`、`slots`、`settings` |
 | `money`、`amount` | 金额(不到 1 元显示 4 位小数，否则 2 位)和用量数字(带千分位)的显示 |
-| `componentName` | 组件按界面语言的名字 |
+| `componentName` | 组件的名字：用户重命名过的优先，否则是清单里按界面语言的名字(和组件页显示的一致)；没有这个组件时是 id |
 | `textOf`、`isVisible`、`shapeOf`、`defineMessages` | 多语言文字取值、配置项的显示条件、由清单确定组件的形式、定义文案表 |
 
 ### 加载组件
