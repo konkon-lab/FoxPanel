@@ -14,7 +14,7 @@ import { LowMemory, Stage, type StageDeps } from '../components/tts-local/src/st
 import { SIZES } from '../components/tts-local/src/state.ts';
 import { clean, framesFor, languageOf, LANGUAGES, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
 import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
-import { audible, fromWav, level, toWav } from '../components/tts-local/src/wav.ts';
+import { audible, fromWav, level, loudness, TARGET, toWav } from '../components/tts-local/src/wav.ts';
 import { sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -100,18 +100,29 @@ test('WAV：写入的数据可读回，超出范围的值限定在范围边界�
   assert.deepEqual([new Float32Array(0), new Float32Array(100), Float32Array.from({ length: 100 }, (_, i) => Math.sin(i) / 10)].map(audible), [false, false, true]);
 });
 
-test('参考音频的响度：调到一样响，停顿不算在内；放大后的峰值不超过 0.95；没声音的不动', () => {
+test('参考音频的响度：BS.1770 的积分响度，997 Hz 满幅正弦约为 -3.01 LUFS，K 加权使高频比低频响', () => {
+  const sine = (hz: number, amp: number, seconds = 2): Float32Array => Float32Array.from({ length: RATE * seconds }, (_, i) => amp * Math.sin(2 * Math.PI * hz * i / RATE));
+  const near = (a: number | null, b: number, within: number): void => { assert.ok(a !== null && Math.abs(a - b) < within, `${a} ${b}`); };
+  near(loudness(sine(997, 1)), -3.01, 0.1);
+  near(loudness(sine(997, 0.1)), -23.01, 0.1);
+  assert.ok((loudness(sine(4000, 0.1)) ?? 0) > (loudness(sine(100, 0.1)) ?? 0) + 3);
+  // 太短、没有声音时测不出
+  assert.equal(loudness(new Float32Array(RATE / 4)), null);
+  assert.equal(loudness(new Float32Array(RATE)), null);
+});
+
+test('参考音频的响度：调到一样响，停顿不算在内；放大后的峰值不超过 0.95；测不出的不动', () => {
   const tone = (n: number, amp: number): number[] => Array.from({ length: n }, (_, i) => amp * Math.sin(i / 3));
-  const loudness = (s: Float32Array): number => Math.sqrt(s.reduce((sum, v) => sum + v * v, 0) / s.length);
-  const near = (a: number, b: number): void => { assert.ok(Math.abs(a - b) < 0.002, `${a} ${b}`); };
-  near(loudness(level(Float32Array.from(tone(RATE, 0.02)))), 0.1);
-  near(loudness(level(Float32Array.from(tone(RATE, 0.9)))), 0.1);
-  // 一半是停顿：出声的那一半调到 0.1
-  near(loudness(level(Float32Array.from([...tone(RATE, 0.02), ...tone(RATE, 0)])).subarray(0, RATE)), 0.1);
+  const near = (a: number | null, b: number, within = 0.01): void => { assert.ok(a !== null && Math.abs(a - b) < within, `${a} ${b}`); };
+  near(loudness(level(Float32Array.from(tone(RATE, 0.02)))), TARGET);
+  near(loudness(level(Float32Array.from(tone(RATE, 0.9)))), TARGET);
+  // 一半是停顿：出声的那一半调到目标响度(交界处的块只计入一部分)
+  const paused = level(Float32Array.from([...tone(2 * RATE, 0.02), ...tone(2 * RATE, 0)]));
+  near(loudness(paused.subarray(0, 2 * RATE)), TARGET, 0.5);
   // 中间有一下很响：放大到峰值 0.95 为止
-  const spiky = Float32Array.from(tone(RATE, 0.06));
+  const spiky = Float32Array.from(tone(RATE, 0.02));
   spiky[RATE / 2] = 0.5;
-  near(level(spiky).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 0.95);
+  near(level(spiky).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 0.95, 0.002);
   assert.deepEqual(level(new Float32Array(100)), new Float32Array(100));
 });
 
