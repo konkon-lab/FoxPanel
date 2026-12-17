@@ -1,7 +1,7 @@
-<!-- 状态栏：组件上报的项(按组件顺序，有卡片的项悬停时弹出，单击后固定，单击别处或按 Esc 时收起)；CPU 和内存 -->
+<!-- 状态栏：组件上报的项(按组件顺序，有卡片的项悬停时弹出，单击后固定，单击别处或按 Esc 时收起)；VR 运行时停下了时的一项(点击重启)；CPU 和内存 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
+import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 
@@ -24,6 +24,8 @@ const onKey = (e: KeyboardEvent): void => {
 const toggle = (id: string): void => {
   pinned.value = pinned.value === id ? '' : id;
 };
+// VR 运行时停下了时的那一项：点击重启
+const restartVr = (): void => void fox.xrRestart();
 onMounted(() => {
   document.addEventListener('pointerdown', onDown, true);
   document.addEventListener('keydown', onKey);
@@ -51,6 +53,11 @@ onBeforeUnmount(() => {
           </template>
         </dl>
       </span>
+    </span>
+    <span v-if="store.stats.vrStopped" class="item">
+      <button type="button" class="it itembtn" :title="t('shell.vrRestart')" :aria-label="t('shell.vrStoppedAria')" @click="restartVr">
+        <i class="led wait" aria-hidden="true" />{{ t('shell.vrStopped') }}
+      </button>
     </span>
     <span class="it" :title="t('shell.usageTip')">CPU {{ store.stats.cpu }}%&nbsp;&nbsp;MEM {{ store.stats.mem }}%</span>
   </footer>

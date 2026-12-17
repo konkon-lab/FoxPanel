@@ -362,14 +362,14 @@ async function loadHost(): Promise<void> {
   media.sync(mediaPlan());
 }
 
-// 状态栏：CPU、内存；组件上报的项按组件顺序
+// 状态栏：CPU、内存；组件上报的项按组件顺序；VR 运行时停下了没有
 function sendStats(): void {
   const reported = host.items;
   const items = components.store.active(settings.components).flatMap(c => {
     const item = reported.get(c.manifest.id);
     return item ? [{ id: c.manifest.id, item }] : [];
   });
-  const stats: SysStats = { ...appUsage(), items };
+  const stats: SysStats = { ...appUsage(), items, vrStopped: xr.halted };
   mainWindow.send(IPC.statsEvent, stats);
 }
 
@@ -462,6 +462,8 @@ function registerIpc(): void {
   ipc.handle(IPC.updateState, POLICY.updateState, () => updater.state);
   ipc.handle(IPC.updateCheck, POLICY.updateCheck, () => updater.check(true));
   ipc.handle(IPC.updateInstall, POLICY.updateInstall, () => updater.install());
+  // 状态栏里点「VR 运行时已停止」那一项
+  ipc.handle(IPC.xrRestart, POLICY.xrRestart, () => xr.restart());
 }
 
 function openDiagnostics(): Diagnostics {

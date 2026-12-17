@@ -34,6 +34,7 @@ export const POLICY: Record<Channel, readonly SenderKind[]> = {
   compRemoveBroken: WINDOW,
   compOpenFolder: WINDOW,
   compHostRestart: WINDOW,
+  xrRestart: WINDOW,
   storageCall: ALL,
   busSend: ALL,
   busEvent: NONE,

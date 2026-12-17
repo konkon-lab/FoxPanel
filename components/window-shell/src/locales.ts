@@ -10,6 +10,9 @@ export default defineMessages({
   'shell.navExpand': '展开导航',
   'shell.statusAria': '状态栏',
   'shell.usageTip': 'FoxPanel 全部进程的 CPU 和内存占用',
+  'shell.vrRestart': '点击重新启动 VR 运行时',
+  'shell.vrStopped': 'VR 运行时已停止',
+  'shell.vrStoppedAria': 'VR 运行时已停止，点击重新启动',
 }, {
   'zh-Hant': {
     'shell.close': '關閉',
@@ -20,6 +23,9 @@ export default defineMessages({
     'shell.navExpand': '展開導覽',
     'shell.statusAria': '狀態列',
     'shell.usageTip': 'FoxPanel 全部程序的 CPU 和記憶體使用率',
+    'shell.vrRestart': '按一下重新啟動 VR 執行環境',
+    'shell.vrStopped': 'VR 執行環境已停止',
+    'shell.vrStoppedAria': 'VR 執行環境已停止，按一下重新啟動',
   },
   ja: {
     'shell.close': '閉じる',
@@ -30,6 +36,9 @@ export default defineMessages({
     'shell.navExpand': 'ナビゲーションを展開',
     'shell.statusAria': 'ステータスバー',
     'shell.usageTip': 'FoxPanel 全プロセスの CPU とメモリ使用率',
+    'shell.vrRestart': 'クリックして VR ランタイムを再起動',
+    'shell.vrStopped': 'VR ランタイムが停止しました',
+    'shell.vrStoppedAria': 'VR ランタイムが停止しました。クリックして再起動',
   },
   en: {
     'shell.close': 'Close',
@@ -40,6 +49,9 @@ export default defineMessages({
     'shell.navExpand': 'Expand navigation',
     'shell.statusAria': 'Status bar',
     'shell.usageTip': 'CPU and memory used by all FoxPanel processes',
+    'shell.vrRestart': 'Click to restart the VR runtime',
+    'shell.vrStopped': 'VR runtime stopped',
+    'shell.vrStoppedAria': 'VR runtime stopped, click to restart',
   },
   ko: {
     'shell.close': '닫기',
@@ -50,5 +62,8 @@ export default defineMessages({
     'shell.navExpand': '탐색 펼치기',
     'shell.statusAria': '상태 표시줄',
     'shell.usageTip': 'FoxPanel 전체 프로세스의 CPU 및 메모리 사용률',
+    'shell.vrRestart': '클릭하여 VR 런타임 다시 시작',
+    'shell.vrStopped': 'VR 런타임 중지됨',
+    'shell.vrStoppedAria': 'VR 런타임 중지됨, 클릭하여 다시 시작',
   },
 });

@@ -60,7 +60,7 @@ const GRANTED: Record<string, readonly Name[]> = {
   '': ['settingsEvent', 'compListEvent', 'busEvent', 'updateEvent', 'windowPlanEvent', 'logEvent', 'closeAsk', 'statsEvent', 'relayEvent', 'lookEvent', 'visibleEvent', 'padEvent', 'stateEvent'],
   'window': [
     'init', 'language', 'setApp', 'graphics',
-    'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm',
+    'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm', 'xrRestart',
     'marketSearch', 'marketInfo', 'windowPlan',
     'updateState', 'updateCheck', 'updateInstall',
     'winMinimize', 'winMaximize', 'winClose', 'closeAnswer', 'closeHandler',

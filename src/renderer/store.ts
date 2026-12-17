@@ -24,7 +24,7 @@ export const store = reactive<Store>({
   update: { state: 'idle' },
   version: '',
   dataDir: '',
-  stats: { cpu: 0, mem: 0, items: [] },
+  stats: { cpu: 0, mem: 0, items: [], vrStopped: false },
   logs: [],
 });
 

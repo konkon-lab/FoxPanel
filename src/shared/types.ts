@@ -263,11 +263,12 @@ export interface StatusItem {
   rows?: { label: Text; value: Text }[];   // 卡片里的行
 }
 
-// 状态栏：全部进程的 CPU(%) 和内存(占物理内存 %)、组件上报的项(按组件顺序)
+// 状态栏：全部进程的 CPU(%) 和内存(占物理内存 %)、组件上报的项(按组件顺序)、VR 运行时停下了没有(停下了时显示一项，点击重启)
 export interface SysStats {
   cpu: number;
   mem: number;
   items: { id: string; item: StatusItem }[];
+  vrStopped: boolean;
 }
 
 // 页面要加载的组件：各种页面都有的字段
@@ -390,6 +391,7 @@ export const IPC = {
   compRemoveBroken: 'components:remove-broken',
   compOpenFolder: 'components:open-folder',
   compHostRestart: 'components:host-restart',
+  xrRestart: 'xr:restart',
   storageCall: 'storage:call',
   busSend: 'bus:send',
   busEvent: 'bus:event',
@@ -497,6 +499,7 @@ export interface FoxApi {
   compDevAdd(): Promise<ComponentResult>;              // 选一个文件夹按开发中的组件加载
   compOpenFolder(folder: string): Promise<void>;
   compHostRestart(): Promise<void>;                   // 重新启动组件进程
+  xrRestart(): Promise<void>;                         // 重新启动停下了的 VR 运行时
   storageCall(id: string, call: StorageOp): Promise<unknown>;   // 组件的数据
   busSend(channel: string, data: unknown): void;
   onBus(fn: (channel: string, data: unknown) => void): void;

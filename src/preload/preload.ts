@@ -18,6 +18,7 @@ const fox: FoxApi = {
   compDevAdd: () => ipcRenderer.invoke(IPC.compDevAdd) as Promise<ComponentResult>,
   compOpenFolder: folder => ipcRenderer.invoke(IPC.compOpenFolder, folder) as Promise<void>,
   compHostRestart: () => ipcRenderer.invoke(IPC.compHostRestart) as Promise<void>,
+  xrRestart: () => ipcRenderer.invoke(IPC.xrRestart) as Promise<void>,
   storageCall: (id, call) => ipcRenderer.invoke(IPC.storageCall, id, call) as Promise<unknown>,
   busSend: (channel, data) => ipcRenderer.send(IPC.busSend, channel, data),
   updateState: () => ipcRenderer.invoke(IPC.updateState) as Promise<UpdateState>,
