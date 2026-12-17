@@ -1,5 +1,5 @@
 // 构建到 dist/：
-// 主进程、组件进程(ESM)、yarn-host 和两个 preload(CJS，沙箱仅支持 CJS；preload.cjs 给主窗口，preload-page.cjs 给面板页面、媒体页面和画布页面)用 esbuild；主窗口(Vue)用 Vite；
+// 主进程、组件进程、VR 运行时的工作线程(ESM)、yarn-host 和两个 preload(CJS，沙箱仅支持 CJS；preload.cjs 给主窗口，preload-page.cjs 给面板页面、媒体页面和画布页面)用 esbuild；主窗口(Vue)用 Vite；
 // 面板宿主页、媒体页面和画布宿主页(src/panel) → dist/host，主窗口 → dist/host/window；共享库(src/shared/libs.ts)不打进去，由 import map 指向 dist/host/lib；
 // 预装组件 components/<名字> → dist/components/<id>/：src/page.ts 打成 page.js、src/media.ts 打成 media.js、src/panel.ts 打成 panel.js、src/canvas.ts 打成 canvas.js、
 // src/window.ts 打成 window.js(Vite 库模式，样式由脚本注入)，
@@ -254,6 +254,8 @@ function writeImportMap(html: string, libs: Readonly<Record<string, string>>): v
 await Promise.all([
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/main/main.ts')], outfile: path.join(dist, 'main.js'), format: 'esm', packages: 'external' }),
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/component-host/main.ts')], outfile: path.join(dist, 'component-host.js'), format: 'esm', packages: 'external' }),
+  // VR 运行时的工作线程(在主进程里)：npm 包(koffi、flatbuffers)不打进去，从 node_modules 加载
+  bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/xr/worker.ts')], outfile: path.join(dist, 'xr-worker.js'), format: 'esm', packages: 'external' }),
   // 在 utilityProcess 中运行 yarn.cjs 的入口(CJS，要 require yarn.cjs)
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/yarn-host/main.ts')], outfile: path.join(dist, 'yarn-host.cjs'), format: 'cjs' }),
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/preload/preload.ts')], outfile: path.join(dist, 'preload.cjs'), format: 'cjs', external: ['electron'] }),

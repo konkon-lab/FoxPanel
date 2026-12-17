@@ -1,8 +1,9 @@
 // 组件进程的宿主端：启动、组件列表变了时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、存储、总线、日志；
-// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面的消息和组件的通用请求交给宿主对应的部分。
+// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息和组件的通用请求交给宿主对应的部分。
 
 import { utilityProcess, type UtilityProcess } from 'electron';
 import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess } from '../../shared/host-protocol.ts';
+import type { XrRequest } from '../../shared/xr-thread.ts';
 import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem } from '../../shared/types.ts';
 import { parseStatusItem } from '../../shared/status.ts';
 import { errorText } from '../../shared/util.ts';
@@ -13,6 +14,8 @@ const RESTART_MS = 1000;          // 进程意外退出后等这么久重启(毫
 const CRASH_WINDOW_MS = 60_000;   // 连续崩溃按这段时间内的退出次数算(毫秒)
 const CRASH_MAX = 3;              // CRASH_WINDOW_MS 内退出达到此次数即停止，需手动重启
 const STOP_MS = 5000;             // 停止进程时等待其组件卸载的最长时间(毫秒)，超过后直接结束进程
+// 组件进程的 libuv 线程池的线程数：ctx.xr 等 VR 运行时的事件时各占一条，默认的 4 条不够用时文件读写会被卡住
+const THREADPOOL = '8';
 
 export interface HostDeps {
   file: string;            // 组件进程入口(dist/component-host.js)
@@ -33,6 +36,7 @@ export interface HostDeps {
   info(): AppInfo;                                              // 当前的应用信息(进程启动时带给它)
   relay(m: RelayRequest, host: ComponentHost): void;            // 远程服务的消息
   request(m: AppRequest, host: ComponentHost): void;            // 组件要宿主做的事(带 req 的用 host.reply 回)
+  xr(m: XrRequest, host: ComponentHost): void;                  // 组件取用、放掉 VR 运行时
 }
 
 export class ComponentHost {
@@ -169,7 +173,9 @@ export class ComponentHost {
   }
 
   private spawn(): void {
-    const p = utilityProcess.fork(this.deps.file, [], { serviceName: this.deps.name, stdio: 'pipe' });
+    const p = utilityProcess.fork(this.deps.file, [], {
+      serviceName: this.deps.name, stdio: 'pipe', env: { ...process.env, UV_THREADPOOL_SIZE: THREADPOOL },
+    });
     this.proc = p;
     this.status = 'running';
     p.stdout?.on('data', (b: Buffer) => this.deps.log(`component host: ${b.toString().trimEnd()}`));
@@ -272,6 +278,8 @@ export class ComponentHost {
         return this.deps.relay(m, this);
       case 'setOn': case 'clipRead': case 'clipWrite':
         return this.deps.request(m, this);
+      case 'xrAcquire': case 'xrRelease':
+        return this.deps.xr(m, this);
     }
   }
 

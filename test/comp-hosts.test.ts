@@ -10,6 +10,7 @@ import { ComponentStorage } from '../src/main/components/storage.ts';
 import { Diagnostics } from '../src/main/diagnostics.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, RelayRequest } from '../src/shared/host-protocol.ts';
 import type { PanelInfo } from '../src/shared/types.ts';
+import type { XrRequest } from '../src/shared/xr-thread.ts';
 
 // host.ts 导入 electron：在假接口装好之后加载
 const { ComponentHosts } = await import('../src/main/components/hosts.ts');
@@ -29,7 +30,8 @@ interface Rig {
   relay: [RelayRequest, ComponentHost][];     // deps.relay 收到的消息和发它的进程
   requests: [AppRequest, ComponentHost][];    // deps.request 收到的消息和发它的进程
   panels: [PanelRequest, ComponentHost][];    // deps.panels 收到的消息和发它的进程
-  logged: string[];               // 运行日志里的行：「级别 来源 内容」
+  xr: [XrRequest, ComponentHost][];           // deps.xr 收到的消息和发它的进程
+  logged: string[];              // 运行日志里的行：「级别 来源 内容」
 }
 
 // 进程启动时带给它的应用信息
@@ -53,6 +55,7 @@ function rig(t: TestContext): Rig {
   const relay: Rig['relay'] = [];
   const requests: Rig['requests'] = [];
   const panels: Rig['panels'] = [];
+  const xr: Rig['xr'] = [];
   const logged: string[] = [];
   const hosts = new ComponentHosts({
     diagnostics: new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败')),
@@ -61,13 +64,14 @@ function rig(t: TestContext): Rig {
     logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
     bus: (channel, data) => bus.push([channel, data]), state: (id, value) => states.push([id, value]), changed: () => { changed++; }, gone: h => gone.push(h),
     info: () => info, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
+    xr: (m, h) => xr.push([m, h]),
   });
   t.after(() => {
     void hosts.stop();
     for (const p of electron.forked) p.emit('exit', 0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, logged };
+  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, xr, logged };
 }
 
 test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划中不存在的独立进程予以停止并发出通知，其上报的状态栏项不再计入', t => {
@@ -350,4 +354,18 @@ test('远程服务的消息和通用请求：原样转交宿主对应的部分�
   // 组件列表变化：进程识别的组件随之更新
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   assert.deepEqual([sharedHost.runs('a.x'), sharedHost.runs('a.y')], [true, false]);
+});
+
+test('VR 运行时：取用和放掉原样转交宿主并附带发送方进程；组件进程的线程池调大到 8 条', t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.own', true)]);
+  const [shared, own] = electron.forked;
+  assert.deepEqual(electron.forked.map(p => p.env?.['UV_THREADPOOL_SIZE']), ['8', '8']);
+  const asked: XrRequest[] = [{ t: 'xrAcquire', component: 'a.own', lease: 1, options: { spaces: ['raw'] } }, { t: 'xrRelease', component: 'a.own', lease: 1 }];
+  for (const m of asked) say(own, m);
+  say(shared, { t: 'xrAcquire', component: 'a.x', lease: 1, options: {} });
+  assert.deepEqual(r.xr.map(([m]) => m), [...asked, { t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }]);
+  const [ownHost, sharedHost] = [r.xr[0]?.[1], r.xr[2]?.[1]];
+  assert.ok(ownHost && sharedHost && ownHost !== sharedHost && r.xr[1]?.[1] === ownHost);
+  assert.deepEqual([r.relay.length, r.requests.length, r.panels.length], [0, 0, 0]);
 });

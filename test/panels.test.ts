@@ -6,6 +6,7 @@ import {
 } from '../src/main/panels.ts';
 import { canvasId, isCanvasEntry, type PanelMode, type PanelRequest, type ToProcess } from '../src/shared/host-protocol.ts';
 import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelInfo, type PanelPlan } from '../src/shared/types.ts';
+import type { ToRuntime } from '../src/shared/xr-thread.ts';
 
 // 模拟的面板窗口：记录对其执行的每项操作、发给页面的 IPC 和输入事件；窗口事件由测试调用 events 中的函数触发
 class FakeWindow implements PageWindow {
@@ -120,6 +121,7 @@ interface Rig {
   trail: string[];                           // 登记和注销各发生在窗口的哪些操作之后：「adopt 页面: 操作,…」「dropped 页面: 操作,…」
   restarted: number[];                       // 报了重新加载的页面
   lists: string[][];                         // 通知出去的面板目录(各项的 id)
+  runtime: ToRuntime[];                      // 交给 VR 运行时的消息
   native: { calls: string[]; process: bigint | null; copied: bigint | null; fail: string };   // 句柄操作：记下调用；process = 打开进程的结果，copied = 复制的结果，fail 不空时复制抛这个错
   state: { display: string | undefined; failed: number; adoptError: string; windowError: string; dropError: string; now: number };
   // 以 host 的身份发一条消息
@@ -140,6 +142,7 @@ function rig(specs: PanelSpec[] = [specOf('a.clock')]): Rig {
   const done = (page: number): string => windows.find(w => w.id === page)?.calls.join(',') ?? '';
   const restarted: number[] = [];
   const lists: string[][] = [];
+  const runtime: ToRuntime[] = [];
   const native: Rig['native'] = { calls: [], process: 700n, copied: 4242n, fail: '' };
   const state: Rig['state'] = { display: DISPLAY, failed: 0, adoptError: '', windowError: '', dropError: '', now: 1_000_000 };
   const pages = new PanelPages({
@@ -180,6 +183,7 @@ function rig(specs: PanelSpec[] = [specOf('a.clock')]): Rig {
     },
     listed: list => { lists.push(list.map(p => p.id)); },
     failed: () => { state.failed++; },
+    toRuntime: m => void runtime.push(m),
     log: (text, level = 'info', source = '') => { logs.push(`${level} ${source}: ${text}`); },
     now: () => state.now,
   });
@@ -191,7 +195,7 @@ function rig(specs: PanelSpec[] = [specOf('a.clock')]): Rig {
     assert.ok(last, `no window for ${id}`);
     return last;
   };
-  return { pages, windows, timers, logs, adopted, canvased, canvases, dropped, trail, restarted, lists, native, state, say, open };
+  return { pages, windows, timers, logs, adopted, canvased, canvases, dropped, trail, restarted, lists, runtime, native, state, say, open };
 }
 
 // 一个面板页面(webContents 的 id)的计划；没有这一页、不是面板页面时为 null
@@ -1706,4 +1710,105 @@ test('外观通知和退出：sendAll 同样发给画布页面；stop 同时销�
   r.pages.stop();
   assert.deepEqual([sheet.destroyed, clock.destroyed, r.dropped.sort()], [true, true, [sheet.id, clock.id].sort()]);
   assert.equal(r.pages.planOf(sheet.id), null);
+});
+
+// host 收到的 pnFrame 的序号
+const framesOf = (host: FakeHost): number[] => host.take().flatMap(m => (m.t === 'pnFrame' ? [m.seq] : []));
+
+test('VR 运行时要的面板页面：要它的是开这一页的显示方时，帧的句柄交给运行时、不进显示方的进程；回执后才释放，别的序号不理', () => {
+  const r = rig();
+  const host = displayHost();
+  const win = r.open(host, 'a.clock');
+  win.events.loaded();
+  host.take();
+  win.take();
+  // 要它的组件不是开这一页的：照旧交给进程
+  r.pages.want([{ component: 'a.other', id: 'a.clock' }]);
+  assert.deepEqual(win.take(), []);
+  win.events.paint(frameOf(1n));
+  assert.deepEqual([framesOf(host), r.runtime], [[1], []]);
+  // 开这一页的显示方要它：在画的页面重画一帧，之后的帧交给运行时
+  r.pages.want([{ component: DISPLAY, id: 'a.clock' }]);
+  assert.deepEqual(win.take(), ['invalidate']);
+  const frame = frameOf(0x1234n, 'frame', 960, 400);
+  win.events.paint(frame);
+  assert.deepEqual(r.runtime, [{ t: 'frame', id: 'a.clock', seq: 1, handle: String(0x1234), width: 960, height: 400 }]);
+  assert.deepEqual([framesOf(host), r.native.calls.filter(c => c.startsWith('dup')).length], [[], 1]);
+  r.pages.runtimeRelease('a.clock', 9);
+  r.pages.runtimeRelease('a.none', 1);
+  assert.equal(frame.released, 0);
+  r.pages.runtimeRelease('a.clock', 1);
+  r.pages.runtimeRelease('a.clock', 1);
+  assert.equal(frame.released, 1);
+  // 名单里没有了：重画一帧，帧回到进程
+  r.pages.want([]);
+  assert.deepEqual(win.take(), ['invalidate']);
+  win.events.paint(frameOf(5n));
+  assert.deepEqual(framesOf(host), [2]);
+  assert.equal(r.runtime.length, 1);
+});
+
+test('VR 运行时要的画布页面：要它的须是这一页所属的组件；停画时的帧照旧释放，不交给运行时', () => {
+  const r = canvasRig();
+  const host = ownerHost();
+  const win = openCanvas(r, host);
+  win.events.loaded();
+  host.take();
+  r.pages.want([{ component: 'a.other', id: SHEET }, { component: OWNER, id: 'a.clock' }]);
+  win.events.paint(frameOf(1n));
+  assert.deepEqual([framesOf(host), r.runtime.length], [[1], 0]);
+  r.pages.want([{ component: OWNER, id: SHEET }]);
+  win.events.paint(frameOf(2n));
+  assert.deepEqual(r.runtime.map(m => (m.t === 'frame' ? m.seq : -1)), [1]);
+  r.say(host, { t: 'pnPaint', component: OWNER, id: SHEET, on: false });
+  const idle = frameOf(3n);
+  win.events.paint(idle);
+  assert.deepEqual([idle.released, r.runtime.length], [1, 1]);
+});
+
+test('VR 运行时一页已有上限数的帧没回执时，新来的帧直接释放、不交给它，写一行警告；线程没了时释放全部没回执的帧，之后的帧回到进程', () => {
+  const r = rig();
+  const host = displayHost();
+  const win = r.open(host, 'a.clock');
+  host.take();
+  r.pages.want([{ component: DISPLAY, id: 'a.clock' }]);
+  const frames = Array.from({ length: HELD_MAX + 2 }, (_, i) => frameOf(BigInt(i + 1)));
+  for (const f of frames) win.events.paint(f);
+  assert.deepEqual(frames.map(f => f.released), [...Array<number>(HELD_MAX).fill(0), 1, 1]);
+  assert.equal(r.runtime.length, HELD_MAX);
+  assert.deepEqual(r.logs, ['warn a.clock: panel page frames are not released by the VR runtime, skipping new frames']);
+  r.pages.runtimeGone();
+  assert.ok(frames.every(f => f.released === 1));
+  r.pages.runtimeRelease('a.clock', 1);
+  assert.equal(frames[0]?.released, 1, '线程没了之后的回执不理');
+  win.events.paint(frameOf(9n));
+  assert.deepEqual(framesOf(host), [1]);
+  assert.equal(r.runtime.length, HELD_MAX);
+});
+
+test('VR 运行时要的页面没了：告诉运行时，它没回执的帧等回执后释放；名单里没有的页面不发；同一个 id 重开的页面照常交帧', () => {
+  const r = rig([specOf('a.clock'), specOf('a.notes')]);
+  const host = displayHost();
+  const clock = r.open(host, 'a.clock');
+  r.open(host, 'a.notes');
+  r.pages.want([{ component: DISPLAY, id: 'a.clock' }]);
+  const frame = frameOf(1n);
+  clock.events.paint(frame);
+  r.runtime.splice(0);
+  r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.clock', linger: false });
+  r.say(host, { t: 'pnClose', component: DISPLAY, id: 'a.notes', linger: false });
+  assert.deepEqual(r.runtime, [{ t: 'gone', id: 'a.clock' }]);
+  assert.equal(frame.released, 0);
+  // 重开同一块面板：新的帧序号接着往后，旧帧的回执照样释放旧帧
+  const again = r.open(host, 'a.clock');
+  const next = frameOf(2n);
+  again.events.paint(next);
+  assert.deepEqual(r.runtime.at(-1), { t: 'frame', id: 'a.clock', seq: 2, handle: '2', width: 480, height: 200 });
+  r.pages.runtimeRelease('a.clock', 1);
+  assert.deepEqual([frame.released, next.released], [1, 0]);
+  // 退出时销毁页面也不释放运行时手里的帧，线程退出后统一释放
+  r.pages.stop();
+  assert.equal(next.released, 0);
+  r.pages.runtimeGone();
+  assert.equal(next.released, 1);
 });

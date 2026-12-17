@@ -2,6 +2,8 @@
 // 画布页面是主进程组件自己开的离屏页面，id 是「组件 id/入口路径」(一个入口一页)，只有这个组件所在的进程能开。
 // 离屏方式下每一帧把 GPU 共享纹理的 NT 句柄复制进收帧的进程交给它，收帧方使用完毕并释放(pnRelease)后，核心才释放该帧；
 // 窗口方式下页面是一个普通窗口(只有面板页面有)。
+// VR 运行时要的页面(wanted 名单里、要它的组件就是开这一页的组件)的帧不进收帧的进程，句柄直接交给运行时，运行时回执(release)后才释放；
+// 页面销毁、重建时告诉运行时(gone)，交给它的帧照样等回执；运行时的线程没了时停止交给它并释放它没回执的帧。
 // 收帧的进程退出或开它的组件停用时页面停画并保留一段时间，保留期内再次打开时复用原页面。
 // 面板页面的宽高一开始是清单里的，页面可以自己改(resize)；画布页面的宽高由开它的组件给、由它改(pnResize)：
 // 窗口同步调整大小，收帧方获得新的纹理像素。
@@ -13,8 +15,9 @@ import {
 import { isInnerPath, PANEL_FPS_MAX, PANEL_SCALES, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
 import { PAGE_IPC, type CanvasPlan, type Log, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
 import { errorText, isObject } from '../shared/util.ts';
+import type { ToRuntime, XrWanted } from '../shared/xr-thread.ts';
 
-export const HELD_MAX = 4;             // 核心为每页持有的帧数上限(超出时释放最早的帧并通知收帧方，以免页面无纹理可绘制)
+export const HELD_MAX = 4;             // 核心为每页持有的帧数上限：收帧方超出时释放最早的帧并通知它(以免页面无纹理可绘制)；VR 运行时已有这么多帧没回执时新来的帧不交给它
 export const LINGER_MS = 120_000;      // 收帧方不存在后页面的保留时长(毫秒)
 export const PANEL_PAGES_MAX = 12;     // 同时存在的面板页面数上限
 export const CANVAS_PER_OWNER = 2;     // 一个组件同时存在的画布页面数上限(保留期里的也算)
@@ -108,6 +111,7 @@ export interface PanelPagesDeps {
   setTimer(fn: () => void, ms: number): () => void;                     // 过 ms 毫秒调 fn；返回取消函数
   listed(list: readonly PanelInfo[]): void;                             // 面板目录变了
   failed(): void;                                                       // 出错的页面(errors)变了
+  toRuntime(m: Extract<ToRuntime, { t: 'frame' | 'gone' }>): void;      // 交给 VR 运行时的一帧、它要的页面没了
   log: Log;
   now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
 }
@@ -259,6 +263,10 @@ export class PanelPages {
   private readonly procs = new Map<PanelHost, { pid: number; handle: bigint }>();      // 收帧的进程 → 它的进程句柄(复制句柄用)
   private readonly failures = new Map<string, { owner: string; detail: string }>();    // 页面 id → 出错页面所属的组件 id 及原因
   private readonly warned = new Map<string, number>();                                 // 警告的内容 → 上次写它的时间
+  private wanted = new Map<string, Set<string>>();                                     // VR 运行时要的页面：页面 id → 要它的组件 id
+  // 已交给 VR 运行时且它还没回执的帧：页面 id → 序号 → 帧。按 id 记，页面销毁、重建后照样等回执
+  private readonly runtimeHeld = new Map<string, Map<number, SharedFrame>>();
+  private runtimeSeq = 0;                                                              // 交给运行时的帧的序号(各页共用，只增)
 
   constructor(deps: PanelPagesDeps) {
     this.deps = deps;
@@ -511,12 +519,15 @@ export class PanelPages {
     return page;
   }
 
-  // 当前收帧方释放页面，next 为新的收帧方：释放已交付的帧，原收帧方不是 next 时通知其页面已转交；此后该页无收帧方
+  // 当前收帧方释放页面，next 为新的收帧方：释放已交付的帧，原收帧方不是 next 时通知其页面已转交；此后该页无收帧方。
+  // 交帧的去向因此变了(VR 运行时要不要这一页)时，在画的离屏页面重画一帧
   private unhand(page: Page, next: Receiver): void {
     const old = page.receiver;
+    const routed = this.routed(page);
     this.releaseFrames(page);
     if (old && !sameReceiver(old, next)) old.host.post({ t: 'pnState', component: old.component, id: page.id, state: 'gone', detail: 'taken over' });
     page.receiver = null;
+    if (routed !== this.routed(page) && page.painting && page.mode === 'frames') page.win.invalidate();
   }
 
   // 把收帧方换成 receiver：原收帧方释放(见 unhand)；向新收帧方发送大小和状态，开始画并重画一帧
@@ -609,6 +620,7 @@ export class PanelPages {
     const nt = frame.textureInfo.handle.ntHandle;
     const receiver = page.receiver;
     if (!receiver || !page.painting || !nt || frame.textureInfo.widgetType !== 'frame') return frame.release();
+    if (this.routed(page)) return this.toRuntime(page, frame, nt);
     let handle: bigint | null = null;
     try {
       const proc = this.processOf(receiver.host);
@@ -627,6 +639,54 @@ export class PanelPages {
     }
     const { width, height } = frame.textureInfo.codedSize;
     receiver.host.post({ t: 'pnFrame', component: receiver.component, id: page.id, seq, handle: handle.toString(), width, height });
+  }
+
+  // VR 运行时要不要这一页的帧：名单里要它的组件是开这一页的组件(面板页面是当前收帧方，画布页面是它所属的组件)
+  private routed(page: Page): boolean {
+    const opener = page.canvas?.component ?? page.receiver?.component;
+    return opener !== undefined && (this.wanted.get(page.id)?.has(opener) ?? false);
+  }
+
+  // 一帧交给 VR 运行时(句柄是本进程里的)，回执前一直持有；这一页已有 HELD_MAX 帧没回执时这一帧直接释放、不交，写一行警告(限频)
+  private toRuntime(page: Page, frame: SharedFrame, nt: Buffer): void {
+    let held = this.runtimeHeld.get(page.id);
+    if (held && held.size >= HELD_MAX) {
+      frame.release();
+      this.warn(`${titleOf(page)} frames are not released by the VR runtime, skipping new frames`, page.owner);
+      return;
+    }
+    if (!held) this.runtimeHeld.set(page.id, held = new Map<number, SharedFrame>());
+    const seq = ++this.runtimeSeq;
+    held.set(seq, frame);
+    const { width, height } = frame.textureInfo.codedSize;
+    this.deps.toRuntime({ t: 'frame', id: page.id, seq, handle: nt.readBigUInt64LE(0).toString(), width, height });
+  }
+
+  // VR 运行时要哪些页面的帧(整份)。交帧的去向因此变了的、在画的离屏页面重画一帧，新的去向马上有画面
+  want(pages: readonly XrWanted[]): void {
+    const before = new Map([...this.pages.values()].map(p => [p, this.routed(p)]));
+    this.wanted = new Map();
+    for (const { component, id } of pages) this.wanted.set(id, (this.wanted.get(id) ?? new Set()).add(component));
+    for (const [page, was] of before) {
+      if (was !== this.routed(page) && page.painting && page.mode === 'frames') page.win.invalidate();
+    }
+  }
+
+  // VR 运行时用完了一页的一帧(页面可能已经销毁)；不认识的回执不理
+  runtimeRelease(id: string, seq: number): void {
+    const held = this.runtimeHeld.get(id);
+    const frame = held?.get(seq);
+    if (!held || !frame) return;
+    frame.release();
+    held.delete(seq);
+    if (!held.size) this.runtimeHeld.delete(id);
+  }
+
+  // VR 运行时的线程没了：不再把帧交给它，释放它没回执的帧
+  runtimeGone(): void {
+    this.wanted = new Map();
+    for (const held of this.runtimeHeld.values()) for (const f of held.values()) f.release();
+    this.runtimeHeld.clear();
   }
 
   // 离屏页面画出的大小(帧的像素 ÷ 纹理倍数)与页面宽高相差若干像素时，按差值反向调整窗口大小，使绘制尺寸恰为页面宽高。
@@ -678,9 +738,11 @@ export class PanelPages {
     }, LINGER_MS);
   }
 
-  // 移除页面：释放帧、从表中删除并注销；destroy 为 true 时销毁窗口(窗口已关闭时无需销毁)
+  // 移除页面：释放交给收帧方的帧，VR 运行时要这一页或手里有它的帧时告诉它页面没了(它的帧等它回执后释放)，
+  // 从表中删除并注销；destroy 为 true 时销毁窗口(窗口已关闭时无需销毁)
   private remove(page: Page, destroy: boolean): void {
     this.releaseFrames(page);
+    if (this.wanted.has(page.id) || this.runtimeHeld.has(page.id)) this.deps.toRuntime({ t: 'gone', id: page.id });
     page.cancelLinger?.();
     page.cancelLinger = null;
     this.pages.delete(page.id);
@@ -761,7 +823,7 @@ export class PanelPages {
     this.deps.listed(this.list);
   }
 
-  // 退出：销毁全部页面，关掉进程句柄
+  // 退出：销毁全部页面，关掉进程句柄。交给 VR 运行时的帧在它的线程退出后释放(runtimeGone)，所以先停运行时
   stop(): void {
     for (const page of [...this.pages.values()]) this.destroy(page);
     for (const proc of this.procs.values()) this.deps.closeHandle(proc.handle);

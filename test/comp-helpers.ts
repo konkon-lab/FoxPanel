@@ -16,6 +16,7 @@ export class FakeProcess extends EventEmitter {
   readonly sent: unknown[] = [];
   killed = false;
   name = '';   // fork 时给的 serviceName
+  env: Readonly<Record<string, string | undefined>> | undefined;   // fork 时给的环境变量
 
   postMessage(m: unknown): void {
     this.sent.push(m);
@@ -27,12 +28,13 @@ export class FakeProcess extends EventEmitter {
   }
 }
 
-type Fork = (file: string, args: readonly string[], opts: { serviceName?: string; cwd?: string }) => FakeProcess;
+type Fork = (file: string, args: readonly string[], opts: { serviceName?: string; cwd?: string; env?: Record<string, string | undefined> }) => FakeProcess;
 
 // 启动一个模拟进程并记录到 electron.forked
 const fork: Fork = (_file, _args, opts) => {
   const p = new FakeProcess();
   p.name = opts.serviceName ?? '';
+  p.env = opts.env;
   electron.forked.push(p);
   return p;
 };

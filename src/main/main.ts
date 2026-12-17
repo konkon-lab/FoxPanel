@@ -1,4 +1,4 @@
-// 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、更新组装在一起，注册核心自己的 IPC，启动和退出。
+// 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、VR 运行时、更新组装在一起，注册核心自己的 IPC，启动和退出。
 
 import { app, clipboard, crashReporter, ipcMain, session, shell, webContents } from 'electron';
 import { createRequire } from 'node:module';
@@ -23,6 +23,7 @@ import { ComponentStates } from './states.ts';
 import { isLanguage, loadSettings, readApp, saveSettings } from './settings.ts';
 import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
+import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
 import { ComponentHosts } from './components/hosts.ts';
 import { ComponentManager } from './components/manager.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
@@ -33,8 +34,10 @@ import {
   type PageSize, type PanelPlan, type Settings, type SysStats,
 } from '../shared/types.ts';
 import { errorText, isObject, matchLocale } from '../shared/util.ts';
+import { closeHandle as closePeer, openPeer } from '../shared/xr-memory.ts';
 
 const DIST = import.meta.dirname;                  // 打包产物的目录(dist/)
+const APP_DIR = path.join(DIST, '..');             // 程序目录(vendor 等随程序带的文件在这里)
 const PRELOAD = path.join(DIST, 'preload.cjs');
 const PAGE_PRELOAD = path.join(DIST, 'preload-page.cjs');   // 面板页面和媒体页面的窄 preload(只有 PageApi)
 const PRE_DIR = path.join(DIST, 'components');     // 预装组件和预装组件列表所在的目录
@@ -105,6 +108,7 @@ let appBridge: AppBridge;
 let panels: PanelPages;
 let components: ComponentManager;
 let host: ComponentHosts;
+let xr: XrThread;
 let diagnostics: Diagnostics;
 let updater: Updater;
 
@@ -193,6 +197,40 @@ function newPanels(): PanelPages {
     },
     listed: list => host.panels([...list]),
     failed: () => components.hostChanged(),
+    toRuntime: m => xr.send(m),
+    log,
+  });
+}
+
+// VR 运行时的工作线程：第一个组件取用时起；它要的页面的帧由面板页面直接交给它，线程没了时面板页面停止交帧
+function newXr(): XrThread {
+  const sim = process.env['FOXPANEL_VR_SIM'];
+  return new XrThread({
+    spawn: () => spawnWorker(path.join(DIST, 'xr-worker.js')),
+    start: () => ({
+      appKey: APP_KEY, appDir: APP_DIR, dataDir: dataDir(), exe: process.execPath, args: app.isPackaged ? '' : app.getAppPath(),
+      dll: path.join(APP_DIR, 'vendor', 'openvr', 'openvr_api.dll'), sim: sim ? sim : null,
+    }),
+    created: pid => {
+      try {
+        const peer = openPeer(pid);
+        if (!peer) return null;
+        closePeer(peer.handle);
+        return peer.created.toString();
+      } catch (e) {
+        log(`vr: cannot open process ${pid}: ${errorText(e)}`, 'warn');
+        return null;
+      }
+    },
+    wanted: pages => panels.want(pages),
+    release: (id, seq) => panels.runtimeRelease(id, seq),
+    lost: () => panels.runtimeGone(),
+    changed: () => sendStats(),
+    setTimer: (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+    now: () => Date.now(),
     log,
   });
 }
@@ -258,12 +296,13 @@ function newComponents(): ComponentManager {
 }
 
 // 组件变了：媒体页面能用的组件 id 和远程服务随新计划更新，面板页面(重载计划有变化的页面)、
-// 远程服务的提供方、应用信息、组件进程、媒体页面按新组件更新
+// 远程服务的提供方、应用信息、组件进程、媒体页面、VR 运行时的动作声明按新组件更新
 function componentsChanged(): void {
   const plan = mediaPlan();
   senders.loadMedia(mediaIds(plan), plan.remotes);
   panels.sync(panelSpecs());
   relay.sync();
+  xr.fragments(components.store.xrFragments(settings.components));
   appBridge.refresh();
   void loadHost();
 }
@@ -283,7 +322,7 @@ function newHost(): ComponentHosts {
     dataDir: dataDir(),
     storage: components.storage,
     log,
-    appDir: path.join(DIST, '..'),
+    appDir: APP_DIR,
     bus: busToPages,
     state: (id, value) => states.set(id, value),
     changed: () => components.hostChanged(),
@@ -292,12 +331,14 @@ function newHost(): ComponentHosts {
     gone: h => {
       relay.hostGone(h);
       panels.hostGone(h);
+      xr.hostGone(h);
     },
     panels: (m, h) => panels.message(m, h),
     panelList: () => panels.list,
     info: () => appBridge.info(),
     relay: (m, h) => relay.message(m, h),
     request: (m, h) => appBridge.message(m, h),
+    xr: (m, h) => xr.message(m, h),
   });
 }
 
@@ -308,6 +349,7 @@ function assemble(): void {
   relay = newRelay();
   appBridge = newAppBridge();
   host = newHost();
+  xr = newXr();
   updater = new Updater(s => mainWindow.send(IPC.updateEvent, s), log, () => mainWindow.allowQuit());
 }
 
@@ -498,6 +540,7 @@ async function boot(): Promise<void> {
   components.start();
   lookSig = JSON.stringify(pageLook());
   panels.sync(panelSpecs());
+  xr.fragments(components.store.xrFragments(settings.components));
   logComponents();
   handleScheme(HOST_DIR, (id, rel) => components.store.resolve(id, rel));
   void loadHost();
@@ -508,16 +551,19 @@ async function boot(): Promise<void> {
   if (settings.app.autoCheck) setTimeout(() => void updater.check(false), UPDATE_DELAY_MS);
 }
 
-// 清理并退出：停止定时器、托盘、面板页面、组件管理、媒体页面、组件进程；组件进程卸载完组件后程序才退出
+// 清理并退出：停止定时器、托盘、组件管理、媒体页面、组件进程、VR 运行时、面板页面；组件进程卸载完组件、运行时收尾后程序才退出。
+// 组件进程先停：组件卸载时还用得上运行时(放掉悬浮层、写进游玩空间的偏移)和面板页面；
+// 运行时在它们之后停，它的线程退出后交给它的帧才统一释放，之后销毁页面
 async function shutdown(): Promise<void> {
   if (stopped) return;
   stopped = true;
   clearInterval(statsTimer);
   mainWindow.stop();
-  panels.stop();
   components.stop();
   media.stop();
   await host.stop();
+  await xr.stop();
+  panels.stop();
   logs.stop();
   ended = true;
   if (again) app.relaunch();
