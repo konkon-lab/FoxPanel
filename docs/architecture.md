@@ -98,6 +98,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 │   ├─ 共用进程：没写 process 的主进程组件都在这一个里
 │   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间、截图翻译，本地的识别服务、翻译服务、合成服务)
 │   └─ 具名进程：清单的 process 写了同一个进程名的组件共用一个
+├─ VR 运行时(工作线程，dist/xr-worker.js)：有主进程组件经 ctx.xr 取用时才有
 ├─ yarn 进程(utilityProcess，dist/yarn-host.cjs)：从 npm 装、卸组件时才有
 ├─ 主窗口          fox://host/window/index.html
 ├─ 面板页面        fox://<面板 id>.panel/panel.html(每块开着的面板一页；离屏窗口)
@@ -121,6 +122,27 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 - 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面、画布页面和媒体页面使用精简版 `src/preload/page.ts`(接口 `PageApi`，只有取计划和外观、换深色、收起自己、组件数据、总线、写日志、远程服务)。两份接口和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
 - 能调哪些由主进程决定：每个窗口建好、加载地址之前登记成主窗口、媒体页面、面板页面或画布页面(`src/main/senders.ts`)，页面发来的 IPC 都经 `src/main/ipc.ts` 注册，每个通道哪几种页面能调写在它的 `POLICY` 里，见「安全边界」。
 - 主进程和组件进程之间用 `parentPort` 传消息，格式在 `src/shared/host-protocol.ts`。
+
+### VR 运行时
+
+主进程的一个工作线程(`src/xr/`，入口 `worker.ts`)连 SteamVR、跑每帧循环、合成悬浮窗口；主进程组件经 `ctx.xr` 取用它。
+
+| 文件 | 内容 |
+|---|---|
+| `runtime.ts` | 取用了的组件、连接(按取用计数：有组件取用时每 3 秒探测一次，全部放掉 2 秒后还没人取用时断开；断开后隔探测间隔再连)、每帧循环、指令的执行、要哪些页面的帧 |
+| `clients.ts` | 每个取用了的组件一段不命名的共享内存和快照事件(复制进它的进程)；读它写的期望状态和指令，写快照和事件；判它死没死(主线程转告进程停了、进程句柄有信号、心跳 5 秒不变) |
+| `layers.ts` | 悬浮窗口和内容来源(页面的帧、上传的图像)；悬浮窗口在 SteamVR 里的键是「应用键:组件 id:组件给的键」，超过 100 字节截断并接完整键的哈希 |
+| `spaces.ts` | 站立、原始、锚定三种空间的换算；锚定空间的基准跨连接记在模块里 |
+| `actions.ts`、`app.ts` | 合成各组件包 `vr/` 里的动作声明，写数据文件夹的 `xr/`；应用清单的登记和认领本进程 |
+| `backend.ts`、`native.ts`、`fake.ts` | 原生能力的接口、原生实现(`native/` 下是 OpenVR、D3D11 的声明)、不碰原生库的实现 |
+| `sim.ts` | 模拟模式(`FOXPANEL_VR_SIM=<脚本>`)：假的 SteamVR 加真的显卡设备，结束时存各悬浮窗口的画面和状态 |
+
+- 帧循环不回事件循环：主线程的消息都走 `workerData.port` 这一个端口，连着时每帧先等合成器(`WaitFrameSync`，出错或超时的那一帧用高精度计时器按刷新率补、下一帧再试，连续 30 次都不成时改用计时器，之后每 5 秒再试一次、最多等一帧的时长，成了就回到它；头显刚连上、合成器还没出画面时等帧会一直超时)，再用 `receiveMessageOnPort` 取完消息、跑一帧；没连着时回到事件循环，每秒判一次组件死没死。
+- 每帧：取事件和姿态 → 读各组件的期望状态 → 激活动作集 → 执行指令(同一帧写的动作集已激活) → 复制页面的帧 → 核对悬浮窗口 → 求交、读回眼睛图像 → 写快照和事件、叫醒组件(要每帧快照的每帧叫，别的只在有事件时叫)。组件写的期望状态最早下一帧生效。
+- 页面的帧只留最新一帧，同一帧隔 30 ms 再复制一次后还给主线程；没有显示着或待命的悬浮窗口用一个页面时，它的帧来了就还；页面没了(`gone`)时手里的帧都还(正在复制的复制完再还)。主线程只在收到还帧或线程退出后释放帧，线程收尾时不逐帧还。
+- 组件放掉、死了、断开时收回它的悬浮窗口；它预览着游玩空间时先还原工作副本并收起预览。
+- 帧循环里 SteamVR 的调用失败、显卡设备丢失时断开，按探测间隔重连；动作清单变了时断开并马上重连。没接住的错误收尾后以非 0 退出，由主线程重起。
+- 日志用宿主的身份、以 `vr:` 开头。
 
 ### 主进程的启动和退出
 
@@ -270,6 +292,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `screen-translate/` | 下载的识别模型(`models/`) | 截图翻译组件，见 [截图翻译](screen-translate.md#识别文字) |
 | `usage.json` | 用量账本 | 用量组件，见 [用量和费用](usage.md) |
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
+| `xr/` | 合成的动作清单 `actions.json` 和各种手柄的绑定 `bindings_<种类>.json`，SteamVR 应用清单 `app.vrmanifest` | 核心，VR 运行时 |
 
 随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)、`resources/vr`(SteamVR 应用清单、按键绑定、指针贴图)。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
 
@@ -303,6 +326,7 @@ src/
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts)、
 │                        npm 组件(yarn、market)
 ├─ component-host/     组件进程(入口 main.ts；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
+├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native/ 是 OpenVR、D3D11 的声明)
 ├─ yarn-host/          跑 yarn 的进程
 ├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面(显示状态的通知在 visible.ts)
 ├─ panel/              面板页面、画布页面和媒体页面的宿主
