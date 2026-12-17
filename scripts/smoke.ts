@@ -40,7 +40,7 @@ import { MIC as ASR_MIC } from '../components/asr/src/channels.ts';
 import { anchorDefault, facing } from '../components/steamvr/src/geometry.ts';
 import { ACTIONS } from '../components/steamvr/src/session.ts';
 import { panelKey } from '../components/steamvr/src/surface.ts';
-import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import type { LogEntry, PageApi } from '../src/shared/types.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 

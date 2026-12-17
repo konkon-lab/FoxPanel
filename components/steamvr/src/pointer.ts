@@ -1,7 +1,7 @@
 // 手柄指针：取不到指尖时记的那一行日志。
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
-import type { Mat34 } from '../../_shared/openvr/mat.ts';
+import type { Mat34 } from '../../_shared/mat.ts';
 
 // 一只手柄的模型和模型里的指尖
 export interface Tip {

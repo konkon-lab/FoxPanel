@@ -4,7 +4,7 @@
 import type { DisplayOptions, PanelAnchor, PanelSpawn } from '@konkon-lab/foxpanel-sdk';
 import {
   add, applyDir, applyPoint, axis,cross, distance, dot, invert, length, mul, position, scale, sub, unit, UNIT_EPSILON, type Mat34, type Vec3,
-} from '../../_shared/openvr/mat.ts';
+} from '../../_shared/mat.ts';
 
 type Quat = [number, number, number, number];   // x y z w
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MainContext, XrActionSet, XrActionValue, XrEvent, XrFrame, XrHand, XrHandle, XrOptions, XrRoom } from '@konkon-lab/foxpanel-sdk';
-import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
 import { mount, readKeep, readOptions } from '../components/playspace/src/main.ts';
 import { Room, type Frame, type FrameHand } from '../components/playspace/src/room.ts';

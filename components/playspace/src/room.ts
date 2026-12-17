@@ -2,7 +2,7 @@
 // 指令按顺序执行，读配置和写配置的结果晚几帧到；结果到之前断开或重新开始了的，结果不用。
 
 import type { LogLevel, XrHandle } from '@konkon-lab/foxpanel-sdk';
-import { mul, position, type Mat34 } from '../../_shared/openvr/mat.ts';
+import { mul, position, type Mat34 } from '../../_shared/mat.ts';
 import { drag, NO_GRIPS, rise, type Grip, type Grips } from './gesture.ts';
 import { canSave, inReach, sameOrigin, sameStart, SAVE_REACH, startOf, type Start } from './space.ts';
 

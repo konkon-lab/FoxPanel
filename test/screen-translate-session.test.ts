@@ -11,7 +11,7 @@ import { ACK_MS, FRAME_MS, Layer, LINGER_MS, RESULT_SORT, SHEET_FPS, SHOW_MS, SI
 import { BUSY_COLOR, cornerBitmap, MARK_IMAGES, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, ACTION_STICK, MOVE_SET, STICK_MIN } from '../components/screen-translate/src/session.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
-import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
+import { IDENTITY, type Mat34 } from '../components/_shared/mat.ts';
 import { mergeActions, readFragment } from '../src/xr/actions.ts';
 import { APP, at, connected, defaultRect, FakeEyes, FakeFeed, HEAD, LEFT, near, Rig, RIGHT, settle, testImage } from './screen-translate-helpers.ts';
 

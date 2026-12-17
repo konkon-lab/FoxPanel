@@ -4,7 +4,7 @@
 
 import type { XrActionSet, XrController, XrDevice, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrLayerState, XrMat, XrSpace } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { el, IDENTITY, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { el, IDENTITY, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 
 export const MAIN_SET = '/actions/main';   // 平常的动作集
 export const PAD_SET = '/actions/pad';     // 手柄输入的动作集

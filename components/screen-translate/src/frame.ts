@@ -2,7 +2,7 @@
 // 坐标都在站立空间里：Y 朝上，单位米；眼睛坐标系 X 朝右、Y 朝上、朝 -Z 看。眼睛图像的像素从左上角起，x 朝右、y 朝下。
 
 import type { XrBox as Box, XrEyeImage, XrMat } from '@konkon-lab/foxpanel-sdk';
-import { add, applyDir, applyPoint, axis, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { add, applyDir, applyPoint, axis, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import { median } from './median.ts';
 
 export const MIN_SIDE = 0.04;         // 取景矩形每边的最小长度(米)

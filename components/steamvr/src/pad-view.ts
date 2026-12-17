@@ -5,7 +5,7 @@
 // 出错(页面出错)仅影响该面板自身：暂停后重试，短时间内多次出错则停用，直到面板更换或重新连接。
 
 import type { LogLevel, PadInput, PanelFeed, PanelInfo, PanelPiece } from '@konkon-lab/foxpanel-sdk';
-import { position } from '../../_shared/openvr/mat.ts';
+import { position } from '../../_shared/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import { Faults } from './faults.ts';
 import { piecePose } from './geometry.ts';

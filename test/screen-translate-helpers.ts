@@ -7,7 +7,7 @@ import type {
   XrLayerState, XrOptions, XrRoom, XrService, XrSession,
 } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
-import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
+import { IDENTITY, type Mat34 } from '../components/_shared/mat.ts';
 import { frameRect, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { GestureEvent } from '../components/screen-translate/src/gesture.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, Session } from '../components/screen-translate/src/session.ts';

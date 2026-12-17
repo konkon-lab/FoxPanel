@@ -8,7 +8,7 @@
 
 import type { XrBox as Box, XrEye, XrEyeImage } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { mul, type Mat34 } from '../../_shared/openvr/mat.ts';
+import { mul, type Mat34 } from '../../_shared/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import { asMat, cropBox, pairBox, type EyeView, type Rect } from './frame.ts';
 

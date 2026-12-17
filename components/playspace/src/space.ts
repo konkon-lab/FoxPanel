@@ -2,7 +2,7 @@
 // 长度的单位是米，角度是弧度；竖直轴是 Y，从上往下看逆时针转为正。
 
 import type { XrMat, XrRoom } from '@konkon-lab/foxpanel-sdk';
-import { length, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { length, position, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 
 export type Quad = [Vec3, Vec3, Vec3, Vec3];   // 安全边界的一面墙的四个角(原始空间里)
 

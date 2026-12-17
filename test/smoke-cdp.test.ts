@@ -9,7 +9,7 @@ import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, type PanelsCommand } from '../components/_shared/panels/calls.ts';
 import { emptyLayout, readSettings, shownSet, withCatalog } from '../components/_shared/panels/layout.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, ray, rayQuad } from '../components/steamvr/src/geometry.ts';
-import { axis, mul, position, type Mat34 } from '../components/_shared/openvr/mat.ts';
+import { axis, mul, position, type Mat34 } from '../components/_shared/mat.ts';
 import { aimPose, encodePng, parseScript } from '../src/xr/sim.ts';
 import {
   Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,

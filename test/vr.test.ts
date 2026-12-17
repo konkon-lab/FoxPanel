@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { arrange, dotPose, facing, filteredPose, filterPose, uvToPixel, withinReach, type PoseFilter } from '../components/steamvr/src/geometry.ts';
-import { axis, IDENTITY, invert, mul, position, type Mat34 } from '../components/_shared/openvr/mat.ts';
+import { axis, IDENTITY, invert, mul, position, type Mat34 } from '../components/_shared/mat.ts';
 import { decodePng } from '../components/steamvr/src/png.ts';
 import { tipNote } from '../components/steamvr/src/pointer.ts';
 import { encodePng } from '../src/xr/sim.ts';

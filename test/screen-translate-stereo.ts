@@ -1,6 +1,6 @@
 // 合成的双眼画面：若干平面上绘有模拟文字的图案，按两只眼的姿态和视锥逐像素求交并超采样，得到图像。
 import type { Bitmap } from '../components/_shared/bitmap.ts';
-import { add, applyDir, applyPoint, cross, dot, invert, mul, position, scale, sub, unit, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import { add, applyDir, applyPoint, cross, dot, invert, mul, position, scale, sub, unit, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import { cropBox, pairBox, toPixel, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { EyeShot } from '../components/screen-translate/src/grab.ts';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';

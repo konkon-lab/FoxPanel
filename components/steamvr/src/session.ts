@@ -8,7 +8,7 @@
 
 import type { ControllerKind, DisplayOptions, LogLevel, PadKey, PanelInfo, XrActionSet, XrFrame, XrHand, XrHandle, XrService, XrSpace } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { distance, mul, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { distance, mul, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import type { Board } from './control.ts';
 import { filteredPose, ray, rayQuad, uvToPixel, type PoseFilter, type QuadHit } from './geometry.ts';

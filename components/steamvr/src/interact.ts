@@ -3,7 +3,7 @@
 
 import type { DisplayOptions, PanelAnchor, PanelInput } from '@konkon-lab/foxpanel-sdk';
 import { anchorPose, clampToQuad, dotPose, nearestHit, relativeTo, rigid, settlePose, type QuadHit } from './geometry.ts';
-import { distance, position, type Mat34 } from '../../_shared/openvr/mat.ts';
+import { distance, position, type Mat34 } from '../../_shared/mat.ts';
 import type { Button } from './xr.ts';
 
 const STRETCH_MIN_DISTANCE = 0.05;   // 缩放时两手距离的下限(米)：小于该值时按该值计算，以避免除数接近 0

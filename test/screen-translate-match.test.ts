@@ -1,7 +1,7 @@
 // 双眼匹配(components/screen-translate/src/match.ts)：合成的双眼画面上各窗口的距离倒数。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Vec3 } from '../components/_shared/openvr/mat.ts';
+import type { Vec3 } from '../components/_shared/mat.ts';
 import { Matcher } from '../components/screen-translate/src/match.ts';
 import { HEAD } from './screen-translate-helpers.ts';
 import { board, capture, frameAt, glyphs, linesOn } from './screen-translate-stereo.ts';

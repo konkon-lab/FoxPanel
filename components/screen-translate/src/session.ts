@@ -4,7 +4,7 @@
 // 快照里的连接状态由 off 变为 tracking 时算连上，变回 off 或收到断开事件时算断开。
 
 import type { LogLevel, XrActionValue, XrBox, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrLayer, XrLayerState, XrService } from '@konkon-lab/foxpanel-sdk';
-import type { Mat34 } from '../../_shared/openvr/mat.ts';
+import type { Mat34 } from '../../_shared/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import { asMat, frameRect } from './frame.ts';
 import { blocks, REST, stepGesture, type GestureEvent, type GestureState, type Grip } from './gesture.ts';

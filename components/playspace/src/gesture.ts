@@ -1,7 +1,7 @@
 // 手柄拖动和高度切换对应的游戏世界运动(纯函数)：结果为原始空间中的刚体变换，null = 不移动。
 // 使用者向某一方向移动或旋转，相当于世界向相反方向移动或旋转。
 
-import { add, distance, mul, scale, sub, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { add, distance, mul, scale, sub, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import { shift, turnAbout } from './space.ts';
 
 const JUMP = 0.5;           // 单帧内手部位移超过此值(米)视为追踪跳变

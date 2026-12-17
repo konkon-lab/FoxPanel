@@ -4,7 +4,7 @@
 // 计算两处像素的相关系数(不受两只眼亮度差异的影响)，取最高的一级。
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { applyDir, invert, mul, position, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { applyDir, invert, mul, position, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import { RGBA_BYTES } from './palette.ts';
 import { NEAREST, projection, sightOf, type EyeView } from './frame.ts';
 import type { EyeShot } from './grab.ts';

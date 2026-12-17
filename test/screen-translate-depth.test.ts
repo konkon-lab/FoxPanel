@@ -1,7 +1,7 @@
 // 文字所在平面的计算(components/screen-translate/src/depth.ts)：合成的双眼画面，平面的距离和倾斜已知。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cross, dot, position, sub, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import { cross, dot, position, sub, type Vec3 } from '../components/_shared/mat.ts';
 import { FARTHEST, textPlane } from '../components/screen-translate/src/depth.ts';
 import type { Rect } from '../components/screen-translate/src/frame.ts';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';

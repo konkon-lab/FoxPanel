@@ -4,7 +4,7 @@ import {
   asMat, cornerPoses, cropBox, frameRect, inView, MARK_METERS, NEAREST, PAGE_LONG, PAGE_SHORT_MIN, pairBox, quadOf, rectOn, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
   type EyeView, type Rect,
 } from '../components/screen-translate/src/frame.ts';
-import { applyPoint, axis, cross, distance, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
+import { applyPoint, axis, cross, distance, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import type { XrEyeImage } from '@konkon-lab/foxpanel-sdk';
 import { at, HEAD, LEFT, near, RIGHT } from './screen-translate-helpers.ts';
 

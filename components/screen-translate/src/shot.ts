@@ -5,7 +5,7 @@
 
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { position, type Mat34 } from '../../_shared/openvr/mat.ts';
+import { position, type Mat34 } from '../../_shared/mat.ts';
 import { errorText } from '../../_shared/util.ts';
 import { sideOf, spotOf, type Block, type Side, type Spot } from './blocks.ts';
 import { quadOf, resultQuad, sheetSize, type Placement, type Rect } from './frame.ts';

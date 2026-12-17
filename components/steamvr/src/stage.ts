@@ -13,7 +13,7 @@ import { errorText } from '../../_shared/util.ts';
 import type { Board } from './control.ts';
 import { Faults } from './faults.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, needsArrange, relativeTo } from './geometry.ts';
-import { position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { position, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import type { Command, PanelShape } from './interact.ts';
 import { panelKey, Surface } from './surface.ts';
 import type { Vr } from './xr.ts';

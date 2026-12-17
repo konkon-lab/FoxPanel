@@ -1,7 +1,7 @@
 // 文字所在的平面(不依赖原生库)：由各窗口的匹配结果拟合平面，窗口随平面倾斜后重新匹配并拟合，
 // 再将各行文字沿视线投影到平面上，得到译文覆盖的矩形。
 
-import { applyDir, dot, invert, length, position, scale, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { applyDir, dot, invert, length, position, scale, type Vec3 } from '../../_shared/mat.ts';
 import { rectOn, sightOf, type Rect } from './frame.ts';
 import type { EyeShot } from './grab.ts';
 import { Matcher, type Match } from './match.ts';

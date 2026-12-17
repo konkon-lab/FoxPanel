@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
 import { SLOTS as WHEEL_SLOTS } from '../components/pad-input/src/view.ts';
 import { PAD_SLOTS } from '../src/shared/host-protocol.ts';
-import { position } from '../components/_shared/openvr/mat.ts';
+import { position } from '../components/_shared/mat.ts';
 import { piecePose } from '../components/steamvr/src/geometry.ts';
 import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SLOTS, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadState, type Side } from '../components/steamvr/src/pad.ts';
 import { pieceKey, RING_KEY } from '../components/steamvr/src/pad-view.ts';

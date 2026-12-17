@@ -15,7 +15,7 @@ import {
   TEXTURE_DIRECTX, TRACKING_OK,
 } from '../components/_shared/openvr/structs.ts';
 import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../components/_shared/openvr/protos.ts';
-import type { Mat34 } from '../components/_shared/openvr/mat.ts';
+import type { Mat34 } from '../components/_shared/mat.ts';
 import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION, IVRChaperoneSetup_METHODS, IVRChaperoneSetup_VERSION,

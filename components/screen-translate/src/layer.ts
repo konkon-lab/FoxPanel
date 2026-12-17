@@ -6,7 +6,7 @@
 // 撤掉悬浮层；页面无法打开或被宿主回收时释放把手(悬浮层留着最后的画面)，下次截图时重新打开。
 
 import type { CanvasFeed, LogLevel, XrLayer, XrLayerState, XrPlace } from '@konkon-lab/foxpanel-sdk';
-import type { Mat34 } from '../../_shared/openvr/mat.ts';
+import type { Mat34 } from '../../_shared/mat.ts';
 import type { Block, Sheet } from './blocks.ts';
 import type { Drawn } from './channels.ts';
 import { inView, type Placement } from './frame.ts';

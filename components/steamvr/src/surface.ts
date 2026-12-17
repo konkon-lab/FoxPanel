@@ -5,7 +5,7 @@
 // 待命(standby)的层不显示时运行时也照常复制页面的帧：显示时即为最新画面。
 
 import type { PanelFeed, XrDevice, XrSource } from '@konkon-lab/foxpanel-sdk';
-import type { Mat34 } from '../../_shared/openvr/mat.ts';
+import type { Mat34 } from '../../_shared/mat.ts';
 import type { Layers } from './xr.ts';
 
 // 一块面板的悬浮层在本组件里的键(运行时加上应用键和组件 id)

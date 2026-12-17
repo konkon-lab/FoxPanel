@@ -2,7 +2,7 @@
 // 左右眼匹配的误差换算成距离倒数后各点相同，因此直接在距离倒数上拟合。
 // 以截断的残差平方降低离群点的影响：截断由平缓逐步收紧，每一步按残差更新各点的权重，重新求解加权最小二乘。
 
-import { cross, dot, type Vec3 } from '../../_shared/openvr/mat.ts';
+import { cross, dot, type Vec3 } from '../../_shared/mat.ts';
 
 // 一个点：x、y 为视线的正切，w 为距离的倒数(1/米)
 export interface Sample {

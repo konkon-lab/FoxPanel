@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
-import type { Mat34 } from '../components/_shared/openvr/mat.ts';
+import type { Mat34 } from '../components/_shared/mat.ts';
 import type { Block } from '../components/screen-translate/src/blocks.ts';
 import { cropBox, quadOf, sheetSize, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { GrabStep } from '../components/screen-translate/src/grab.ts';
