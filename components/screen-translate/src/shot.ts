@@ -33,7 +33,7 @@ export class ReadTimeout extends Error {
 
 // 进行中的一次取图
 export interface Capture {
-  step(): GrabStep;   // 每帧一次；显卡设备丢了时抛出
+  step(): GrabStep;   // 每帧一次
   cancel(): void;
 }
 
@@ -121,7 +121,7 @@ export class Shot {
     if (!on && this.current.phase === 'reading') this.mark(this.rect);
   }
 
-  // 每个显示帧调用一次。显卡设备丢失时本次截图记为失败(image)并抛出该错误
+  // 每个显示帧调用一次
   tick(): void {
     const { rect } = this;
     if (!rect) return;
@@ -135,14 +135,7 @@ export class Shot {
       this.set({ ...this.current, phase: 'grabbing' });
     }
     if (this.current.phase !== 'grabbing' || !this.grabbing) return;
-    let step: GrabStep;
-    try {
-      step = this.grabbing.step();
-    } catch (e) {
-      this.grabbing = null;
-      this.fail('image', errorText(e));
-      throw e;
-    }
+    const step = this.grabbing.step();
     if (step.kind === 'pending') return;
     this.grabbing = null;
     if (step.kind === 'failed') return this.fail(step.fault, step.detail);
@@ -185,16 +178,16 @@ export class Shot {
     this.set(IDLE_SHOT);
   }
 
-  // 与 SteamVR 的连接即将断开：尚未取得图像的本次截图记为失败(image)，释放进行中的取图。
+  // 与 SteamVR 的连接即将断开(或一帧出错后从头开始，reason 是写进日志的原因)：尚未取得图像的本次截图记为失败(image)，释放进行中的取图。
   // 已取得图像的照常识别和翻译，已有结果予以保留，译文页随连接关闭，不再视为显示原文；组件停用后不执行任何操作
-  detached(): void {
+  detached(reason = 'steamvr disconnected'): void {
     const { phase, original } = this.current;
     if (this.stopped) return;
     this.hidden = true;
     if (original) this.set({ ...this.current, original: false });
     if (phase !== 'settling' && phase !== 'grabbing') return;
     this.halt();
-    this.deps.log('capture failed (image): steamvr disconnected', 'warn');
+    this.deps.log(`capture failed (image): ${reason}`, 'warn');
     this.set({ ...this.current, phase: 'failed', fault: 'image' });
   }
 

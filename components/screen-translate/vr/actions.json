@@ -21,54 +21,54 @@
   ],
   "actions": [
     {
-      "name": "/actions/capture/in/Frame",
+      "name": "/actions/screen-translate/in/Frame",
       "requirement": "mandatory",
       "type": "boolean"
     },
     {
-      "name": "/actions/capture/in/Squeeze",
+      "name": "/actions/screen-translate/in/Squeeze",
       "requirement": "optional",
       "type": "vector1"
     },
     {
-      "name": "/actions/capture/in/Shoot",
+      "name": "/actions/screen-translate/in/Shoot",
       "requirement": "mandatory",
       "type": "boolean"
     },
     {
-      "name": "/actions/move/in/Stick",
+      "name": "/actions/screen-translate-move/in/Stick",
       "requirement": "optional",
       "type": "vector2"
     }
   ],
   "action_sets": [
     {
-      "name": "/actions/capture",
+      "name": "/actions/screen-translate",
       "usage": "leftright"
     },
     {
-      "name": "/actions/move",
+      "name": "/actions/screen-translate-move",
       "usage": "leftright"
     }
   ],
   "localization": [
     {
       "language_tag": "zh_cn",
-      "/actions/capture": "FoxPanel 截图翻译",
-      "/actions/capture/in/Frame": "取景(双手同时按住)",
-      "/actions/capture/in/Squeeze": "取景握把的力度",
-      "/actions/capture/in/Shoot": "截图",
-      "/actions/move": "FoxPanel 截图翻译：移动",
-      "/actions/move/in/Stick": "推动时收起译文"
+      "/actions/screen-translate": "FoxPanel 截图翻译",
+      "/actions/screen-translate/in/Frame": "取景(双手同时按住)",
+      "/actions/screen-translate/in/Squeeze": "取景握把的力度",
+      "/actions/screen-translate/in/Shoot": "截图",
+      "/actions/screen-translate-move": "FoxPanel 截图翻译：移动",
+      "/actions/screen-translate-move/in/Stick": "推动时收起译文"
     },
     {
       "language_tag": "en_us",
-      "/actions/capture": "FoxPanel Screenshot Translation",
-      "/actions/capture/in/Frame": "Frame (hold on both hands)",
-      "/actions/capture/in/Squeeze": "Frame grip force",
-      "/actions/capture/in/Shoot": "Capture",
-      "/actions/move": "FoxPanel Screenshot Translation: Movement",
-      "/actions/move/in/Stick": "Hides the translation when pushed"
+      "/actions/screen-translate": "FoxPanel Screenshot Translation",
+      "/actions/screen-translate/in/Frame": "Frame (hold on both hands)",
+      "/actions/screen-translate/in/Squeeze": "Frame grip force",
+      "/actions/screen-translate/in/Shoot": "Capture",
+      "/actions/screen-translate-move": "FoxPanel Screenshot Translation: Movement",
+      "/actions/screen-translate-move/in/Stick": "Hides the translation when pushed"
     }
   ]
 }

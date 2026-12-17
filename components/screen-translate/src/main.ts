@@ -1,5 +1,5 @@
 // 截图翻译(主进程部分)：两只手柄框出画面的一块，截下那只眼的图像，在本机识别文字，交给生效的翻译服务翻译，
-// 译文画在原文的位置上，结果也列在面板里。此处组装以下各部分：和 SteamVR 的会话、截图流程、译文的悬浮窗口、
+// 译文画在原文的位置上，结果也列在面板里。此处组装以下各部分：经 ctx.xr 的会话、截图流程、译文的悬浮层、
 // 识别文字的工作线程、模型文件、翻译服务、总线频道和状态。
 
 import fs from 'node:fs';
@@ -11,16 +11,13 @@ import type { Bitmap } from '../../_shared/bitmap.ts';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { loadLib } from '../../_shared/ffi.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
-import { useOpenVrDll } from '../../_shared/openvr/entry.ts';
 import { activeTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
-import type { SnapBackend, SnapLink } from './api.ts';
 import { DRAWN, MODELS, OP, PROMPT, readDrawn, readModels, readOp, readPromptPatch, SHEET, SHEET_READY } from './channels.ts';
 import { textPlane } from './depth.ts';
 import { Grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
-import { NATIVE } from './native.ts';
 import { connect, type Link, type OcrPort } from './ocr-client.ts';
 import { DICTS, MODELS_FOLDER, PACKS, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
 import type { Reader, Seen, Setup } from './ocr-protocol.ts';
@@ -31,14 +28,14 @@ import { ReadTimeout, Shot } from './shot.ts';
 import type { Shared } from './state.ts';
 
 export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
+export const SHEET_KEY = 'result';        // 译文悬浮层的键
 export const CACHE_SIZE = 200;            // 缓存的译文条数上限，相同原文不重复翻译
 export const IDLE_MS = 5 * 60_000;        // 闲置超过该时长(毫秒)后工作线程释放模型
 const STATUS_LABEL = { 'zh-Hans': '截图翻译', 'zh-Hant': '截圖翻譯', ja: 'スクリーンショット翻訳', en: 'Screenshot translation', ko: '스크린샷 번역' };
 
 // 涉及原生库、工作线程、网络和磁盘的依赖项，测试中以模拟实现替代
 export interface MountOptions {
-  backend?: SnapBackend;                    // 探测和连接 SteamVR 的方式，不给时用原生的
-  dir?: string;                             // 组件包的文件夹(vr/ 和 worker.js 在里面)，不给时是这个文件所在的
+  dir?: string;                             // 组件包的文件夹(worker.js 在里面)，不给时是这个文件所在的
   worker?: (setup: Setup) => Link;          // 起识别文字的工作线程，不给时起 worker.js
   koffi?: () => string;                     // 程序自带的 koffi 模块的地址，不给时照模块名找
   pin?: (dll: string) => void;              // 在本线程加载运行库并常驻；未提供时用 koffi 加载
@@ -47,7 +44,6 @@ export interface MountOptions {
 }
 
 export function mount(ctx: MainContext, options: MountOptions = {}): void {
-  useOpenVrDll(path.join(ctx.appDir, 'vendor', 'openvr', 'openvr_api.dll'));
   const dir = options.dir ?? path.dirname(fileURLToPath(import.meta.url));
   const log: MainContext['log'] = (text, level) => ctx.log(text, level);
   const modelDir = path.join(ctx.dataDir, ...MODELS_FOLDER);
@@ -56,7 +52,6 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   let prompt = DEFAULT_PROMPT;
   let edited = false;                     // 本次加载中提示词已修改：读取到的已保存提示词不予采用
   let closed = false;
-  let link: SnapLink | null = null;       // 连着的这次连接
   let port: OcrPort | null = null;        // 识别文字的工作线程；首次识别时启动
   const retired: Promise<void>[] = [];    // 已替换的各工作线程的结束过程
   let idle: NodeJS.Timeout | undefined;   // 到期后令工作线程释放模型
@@ -153,29 +148,25 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   const layer = new Layer({
     now: () => performance.now(),
     log,
-    key: `${ctx.id}:result`,
+    key: SHEET_KEY,
+    entry: SHEET_ENTRY,
     open: size => ctx.canvas.open(SHEET_ENTRY, { ...size, scale: 1, fps: SHEET_FPS }),
     send: sheet => ctx.bus.send(SHEET, sheet),
     display: () => settings.display,
+    set: layers => session.layers('sheet', layers),
+    state: () => session.layerState(SHEET_KEY),
   });
 
   const session: Session = new Session({
+    xr: ctx.xr,
     log,
-    appKey: ctx.id,
-    appManifest: path.join(dir, 'vr', 'manifest.vrmanifest'),
-    actionManifest: path.join(dir, 'vr', 'actions.json'),
     blockInput: () => settings.blockInput,
     framing: () => settings.framing,
     changed,
-    attach: next => {
-      link = next;
-      layer.attach(next.vr, next.gpu);
-    },
-    // 进行中的取图和译文纹理须在显卡设备释放之前释放
-    detach: () => {
-      shot.detached();
+    attach: () => layer.attach(),
+    detach: reason => {
+      shot.detached(reason);
       layer.detach();
-      link = null;
     },
     gesture: event => {
       if (event.kind === 'show') shot.framing(true);
@@ -193,13 +184,12 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       shot.tick();
       layer.tick();
     },
-  }, options.backend ?? NATIVE);
+  });
 
   const shot: Shot = new Shot({
-    grab: rect => {
-      const gpu = link?.gpu;
-      return gpu ? new Grab({ now: () => performance.now(), gpu, view: (eye, width, height) => session.view(eye, width, height) }, settings.eye, rect) : null;
-    },
+    grab: rect => (session.connected
+      ? new Grab({ now: () => performance.now(), eye: (eye, box) => session.eye(eye, box), head: () => session.headPose() }, settings.eye, rect)
+      : null),
     read,
     surface: async (grabbed, lines, rect) => {
       // 跟随视线的译文不贴合原文

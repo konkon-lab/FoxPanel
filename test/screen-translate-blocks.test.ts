@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
-import { EYE_LEFT, EYE_RIGHT } from '../components/_shared/openvr/structs.ts';
+import type { XrEye } from '@konkon-lab/foxpanel-sdk';
 import { readSheet, sideOf, spotOf, type Block } from '../components/screen-translate/src/blocks.ts';
 import { readDrawn, readModels, readOp, readPromptPatch } from '../components/screen-translate/src/channels.ts';
 import { hexOf, rgbOf, withOpacity } from '../components/screen-translate/src/color.ts';
@@ -17,6 +17,9 @@ import { ALIGNS, PINS, readSettings, TARGETS, type Settings } from '../component
 import { skipOf } from '../components/screen-translate/src/skip.ts';
 import { IDLE_SHOT, readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultRect, VIEW } from './screen-translate-helpers.ts';
+
+const EYE_LEFT: XrEye = 0;
+const EYE_RIGHT: XrEye = 1;
 
 // ---------- 不翻译的段 ----------
 

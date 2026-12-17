@@ -41,7 +41,7 @@ function rig() {
     drawn: [] as Block[][],                      // 各次 draw 的内容
     heads: [] as Mat34[],                        // 各次 open 给的头显的姿态
     published: 0,
-    steps: [DONE] as (GrabStep | Error)[],
+    steps: [DONE] as GrabStep[],
     grabs: 0,                                    // 开始过几次取图
     stepped: 0,                                  // 取图走过几步
     cancelled: 0,
@@ -82,7 +82,6 @@ function rig() {
         step: () => {
           r.stepped++;
           const step = r.steps.length > 1 ? r.steps.shift() : r.steps[0];
-          if (step instanceof Error) throw step;
           return step ?? PENDING;
         },
         cancel: () => { r.cancelled++; },
@@ -164,17 +163,6 @@ test('取图失败：取景矩形超出图像(view)、未取得图像(image)、�
   off.shot.capture(RECT);
   off.tick(SETTLE_TICKS + 1);
   assert.deepEqual([off.phases(), off.logs], ['failed image', ['error: capture failed (image): steamvr is not connected']]);
-});
-
-test('取图时显卡设备丢失：本次截图视为失败(image)，并抛出该错误', () => {
-  const r = rig();
-  r.steps = [new Error('device removed')];
-  r.shot.capture(RECT);
-  r.tick(SETTLE_TICKS);
-  assert.throws(() => r.tick(), /device removed/);
-  assert.deepEqual([r.phases(), r.logs], ['failed image', ['error: capture failed (image): device removed']]);
-  r.tick(3);
-  assert.equal(r.stepped, 1);
 });
 
 test('识别出错视为失败(ocr)；未识别到文字时直接完成，不生成段落', async () => {

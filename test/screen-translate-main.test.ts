@@ -1,4 +1,4 @@
-// 截图翻译的主进程部分(components/screen-translate/src/main.ts)和清单：SteamVR、显卡、识别文字的工作线程、翻译服务、
+// 截图翻译的主进程部分(components/screen-translate/src/main.ts)和清单：ctx.xr、识别文字的工作线程、翻译服务、
 // 译文页都用假的，从取景手势走到译文显示出来。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,8 +7,8 @@ import path from 'node:path';
 import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
 import { DRAWN, MODELS, OP, PROMPT, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
-import { FakeSnapBackend } from '../components/screen-translate/src/fake.ts';
-import { IDLE_MS, mount, SHEET_ENTRY } from '../components/screen-translate/src/main.ts';
+import { SHOW_MS } from '../components/screen-translate/src/layer.ts';
+import { IDLE_MS, mount, SHEET_ENTRY, SHEET_KEY } from '../components/screen-translate/src/main.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
 import { PACKS, packsOf, READERS, RTL_PACKS, type Pack } from '../components/screen-translate/src/ocr-models.ts';
 import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-translate/src/ocr-protocol.ts';
@@ -20,7 +20,7 @@ import { READ_MS, SETTLE_TICKS } from '../components/screen-translate/src/shot.t
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
-import { APP, DEVICE, FakeFeed, fakeClock, HEAD, LEFT, RIGHT, ROLE, settle, SOURCE, TICK } from './screen-translate-helpers.ts';
+import { APP, FakeFeed, fakeClock, FakeVr, settle, TICK } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
@@ -43,7 +43,7 @@ test('清单：合格；装上时关着、自己一个进程、带面板(附着�
   const r = parseManifest(RAW);
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.0.5', false, 'main.js', 'own', 'window.js']);
+  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.1.1', false, 'main.js', 'own', 'window.js']);
   assert.deepEqual([m.uses, m.provides, m.requires], [['translator', 'panels'], undefined, undefined]);
   assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
   assert.deepEqual(m.sections.map(s => [s.title === undefined ? undefined : textOf(s.title, 'zh-Hans'), s.keys]), [
@@ -143,21 +143,13 @@ function rig(t: TestContext, setup: RigSetup = {}) {
   if (setup.runtime !== false) placeholder(path.join(appDir, 'vendor', 'ocr'), 'onnxruntime.dll', 1);
   if (setup.models !== false) for (const f of packsOf()[setup.pack ?? 'standard']) placeholder(modelDir, f.name, f.bytes);
 
-  const backend = new FakeSnapBackend();
-  backend.hz = 100;
-  backend.prepare = vr => {
-    vr.setPose(0, HEAD);
-    vr.setRole(ROLE.left, DEVICE.left);
-    vr.setRole(ROLE.right, DEVICE.right);
-    vr.setPose(DEVICE.left, LEFT);
-    vr.setPose(DEVICE.right, RIGHT);
-  };
+  const xr = new FakeVr();
 
   const listeners = new Map<string, ((data: unknown) => void)[]>();
   const storage = new Map<string, unknown>(setup.saved === undefined ? [] : [[PROMPT_KEY, setup.saved]]);
   const info: AppInfo = { version: '0.3.0', packaged: false, locale: setup.locale ?? 'ja', components: [] };
   const r = {
-    backend,
+    xr,
     appDir,
     modelDir,
     logs: [] as string[],
@@ -178,10 +170,9 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     down: (_error: string | null): void => {},
     watchers: [] as (() => void)[],               // 翻译服务的状态的订阅
     appWatchers: [] as ((info: AppInfo) => void)[],
-    get vr() { return backend.links.at(-1)?.vr ?? assert.fail('没连上'); },
-    get gpu() { return backend.links.at(-1)?.gpu ?? assert.fail('没连上'); },
     get feed() { return r.feeds.at(-1) ?? assert.fail('译文页没开'); },
-    get overlay() { return r.vr.find(`${APP}:result`) ?? assert.fail('没有译文的悬浮窗口'); },
+    // 译文的悬浮层显示着
+    get visible(): boolean { return xr.handle.layer(SHEET_KEY)?.shown === true; },
     // 页面或主窗口发来一条总线消息
     emit(channel: string, data?: unknown): void {
       for (const fn of listeners.get(channel) ?? []) fn(data);
@@ -194,32 +185,41 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     sheets: (): Sheet[] => r.sent.filter(([channel]) => channel === SHEET).map(([, data]) => data as Sheet),
     // 走 n 帧
     step(n = 1): void {
-      for (let i = 0; i < n; i++) {
-        clock.now += TICK;
-        t.mock.timers.tick(TICK);
-      }
+      for (let i = 0; i < n; i++) r.wait(TICK);
     },
+    // 时间走 ms 毫秒，之后来一帧
     wait(ms: number): void {
       clock.now += ms;
       t.mock.timers.tick(ms);
+      xr.frame();
     },
-    // 两只握把按住到取景框出现，按一下扳机截图，推进至取图的帧；松开全部按键
-    capture(): void {
-      for (const side of ['left', 'right'] as const) r.vr.press(ACTION_FRAME, SOURCE[side], true);
+    // 两只握把按住到取景框出现，按一下扳机截图，推进到取图做完(最多 10 帧，每帧之间让读回回来)；松开全部按键
+    async capture(): Promise<void> {
+      for (const side of ['left', 'right'] as const) xr.press(ACTION_FRAME, side, true);
       r.step(26);
-      r.vr.press(ACTION_SHOOT, SOURCE.right, true);
+      xr.press(ACTION_SHOOT, 'right', true);
       r.step(1);
-      for (const side of ['left', 'right'] as const) r.vr.press(ACTION_FRAME, SOURCE[side], false);
-      r.vr.press(ACTION_SHOOT, SOURCE.right, false);
+      for (const side of ['left', 'right'] as const) xr.press(ACTION_FRAME, side, false);
+      xr.press(ACTION_SHOOT, 'right', false);
       r.step(SETTLE_TICKS + 1);
+      for (let i = 0; i < 10 && ['settling', 'grabbing'].includes(r.state().shot.phase); i++) {
+        await settle();
+        r.step(1);
+      }
     },
     // 截图并走到识别：工作线程收到的那一条
     async toReading(): Promise<Extract<ToWorker, { kind: 'read' }>> {
-      r.capture();
-      r.step(1);
+      const before = r.posts.length;
+      await r.capture();
       await settle();
-      const read = r.posts.findLast(m => m.kind === 'read');
+      const read = r.posts.slice(before).findLast(m => m.kind === 'read');
       return read ?? assert.fail(`没开始识别：${r.logs.join(' | ')}`);
+    },
+    // 译文页回执最近一版、运行时那里有了这一版的纹理，过 SHOW_MS 显示
+    present(): void {
+      r.emit(DRAWN, { rev: r.sheets().at(-1)?.rev, width: 1280, height: 853 });
+      xr.textures.set(SHEET_KEY, { width: 1280, height: 853 });
+      r.wait(SHOW_MS);
     },
     // 截图并识别出这几行，推进至首段交给翻译服务
     async toTranslating(lines: Line[]): Promise<void> {
@@ -297,9 +297,9 @@ function rig(t: TestContext, setup: RigSetup = {}) {
       },
     },
     effect: (fn: () => () => Promise<void>) => { r.dispose = fn(); },
+    xr,
   };
   mount(ctx as unknown as MainContext, {
-    backend,
     dir: DIR,
     worker: s => {
       // 起工作线程之前主线程先加载运行库
@@ -315,6 +315,8 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     fetch: () => Promise.reject(new Error('offline')),
     space: () => Promise.resolve(1024 ** 4),
   });
+  // 运行时写来第一帧：连上了
+  xr.frame();
   return r;
 }
 
@@ -323,17 +325,15 @@ const line = (text: string, row: number): Line => {
   return { text, score: 1, rtl: false, quad: [12, top, 70, top, 70, top + 2, 12, top + 2] };
 };
 
-test('加载：连上 SteamVR，应用清单和动作清单在组件包的 vr 文件夹里；发布一份状态', async t => {
+test('加载：取用 VR 运行时(站立空间的姿态、眼睛图像)，第一帧后算连上；发布一份状态', async t => {
   const r = rig(t);
   await settle();
-  const [options] = r.backend.options;
-  assert.deepEqual([options?.appKey, options?.appManifest, options?.actionManifest], [APP, path.join(DIR, 'vr', 'manifest.vrmanifest'), path.join(DIR, 'vr', 'actions.json')]);
-  assert.ok(fs.existsSync(options?.appManifest ?? '') && fs.existsSync(options?.actionManifest ?? ''));
+  assert.deepEqual(r.xr.options, [{ spaces: ['standing'], eyes: true }]);
   const s = r.state();
   assert.deepEqual([s.connected, s.shot.phase, s.reader, s.downloading, s.downloadFault, s.engineFault, s.prompt, s.promptIsDefault], [true, 'idle', 'standard', null, null, null, DEFAULT_PROMPT, true]);
   assert.deepEqual(s.packs.map(p => [p.pack, p.ready]), PACKS.map(pack => [pack, pack === 'standard']));
   assert.deepEqual(s.translator, { id: OTHER, name: null, prompt: true });
-  assert.deepEqual([r.overlay.visible, r.opened, r.setups], [false, [], []]);
+  assert.deepEqual([r.xr.handle.layer(SHEET_KEY), r.opened, r.setups], [undefined, [], []]);
   await r.finish();
 });
 
@@ -363,12 +363,11 @@ test('从取景到译文：截图、识别、逐段翻译，目标语言跟着�
   assert.deepEqual([s.shot.phase, s.shot.items.map(i => i.translated)], ['done', ['こんにちは', null, '世界']]);
   const sheet = r.sheets().at(-1);
   assert.deepEqual([sheet?.width, sheet?.height, sheet?.blocks.map(b => b.text)], [1280, 853, ['こんにちは', '世界']]);
-  // 回执和它之后的一帧到了，译文显示在取景矩形后面 1.5 米处
-  assert.equal(r.overlay.visible, false);
-  r.emit(DRAWN, { rev: sheet?.rev, width: 1280, height: 853 });
-  r.feed.push(1, 1280, 853);
-  r.step(2);
-  assert.deepEqual([r.overlay.visible, r.feed.released, Math.round(r.overlay.pose[11] * 100) / 100], [true, [1], -1.5]);
+  // 回执到了、运行时那里有了这一版的纹理，译文显示在取景矩形后面 1.5 米处；来源是包里的 canvas.js
+  assert.equal(r.visible, false);
+  r.present();
+  const place = r.xr.layer(SHEET_KEY).place;
+  assert.deepEqual([r.visible, r.xr.layer(SHEET_KEY).source, place && 'space' in place && Math.round((place.mat[11] ?? 0) * 100) / 100], [true, { canvas: SHEET_ENTRY }, -1.5]);
   // 同样的原文再截一次：用缓存里的译文，不再交给翻译服务
   await r.toTranslating([line('Hello', 0)]);
   await settle();
@@ -395,19 +394,17 @@ async function shown(r: ReturnType<typeof rig>): Promise<void> {
   await r.toTranslating([line('Hello', 0)]);
   r.calls.at(-1)?.resolve('こんにちは');
   await settle();
-  r.emit(DRAWN, { rev: r.sheets().at(-1)?.rev, width: 1280, height: 853 });
-  r.feed.push(1, 1280, 853);
-  r.step(2);
-  assert.equal(r.overlay.visible, true);
+  r.present();
+  assert.equal(r.visible, true);
 }
 
 test('扳机切换：启用且显示译文时按扳机，译文页改为显示原文、状态随之更新，再次按下切回译文；未显示译文时按下不计，截图时的那次按键不计', async t => {
   const r = rig(t, { config: { merge: 'none', triggerToggle: true } });
   await settle();
   const pull = (): void => {
-    r.vr.press(ACTION_SHOOT, SOURCE.left, true);
+    r.xr.press(ACTION_SHOOT, 'left', true);
     r.step();
-    r.vr.press(ACTION_SHOOT, SOURCE.left, false);
+    r.xr.press(ACTION_SHOOT, 'left', false);
     r.step();
   };
   const now = (): unknown[] => [r.state().shot.original, r.sheets().at(-1)?.blocks.map(b => b.text)];
@@ -416,7 +413,7 @@ test('扳机切换：启用且显示译文时按扳机，译文页改为显示�
   await shown(r);
   assert.deepEqual(now(), [false, ['こんにちは']]);
   pull();
-  assert.deepEqual([now(), r.overlay.visible, r.vr.priority], [[true, ['Hello']], true, 0]);
+  assert.deepEqual([now(), r.visible, r.xr.blocked], [[true, ['Hello']], true, false]);
   pull();
   assert.deepEqual(now(), [false, ['こんにちは']]);
   r.emit(OP, { op: 'clear' });
@@ -432,9 +429,9 @@ test('扳机切换：译文页被宿主回收后按扳机不切换，状态仍�
   await shown(r);
   r.feed.tell('gone', 'crashed');
   const sheets = r.sheets().length;
-  r.vr.press(ACTION_SHOOT, SOURCE.left, true);
+  r.xr.press(ACTION_SHOOT, 'left', true);
   r.step(2);
-  assert.deepEqual([r.overlay.visible, r.state().shot.original, r.sheets().length], [true, false, sheets]);
+  assert.deepEqual([r.visible, r.state().shot.original, r.sheets().length], [true, false, sheets]);
   await r.finish();
 });
 
@@ -443,9 +440,9 @@ test('移动时收起译文：默认启用；关闭时、跟随视线时不收�
     const r = rig(t, { config: { merge: 'none', ...config } });
     await settle();
     await shown(r);
-    r.vr.tilt(ACTION_STICK, SOURCE.left, { x: 0, y: 1 });
+    r.xr.tilt(ACTION_STICK, 'left', { x: 0, y: 1 });
     r.step(2);
-    assert.deepEqual([r.overlay.visible, r.state().shot.phase, r.state().shot.items[0]?.translated], [stays, 'done', 'こんにちは']);
+    assert.deepEqual([r.visible, r.state().shot.phase, r.state().shot.items[0]?.translated], [stays, 'done', 'こんにちは']);
     await r.finish();
     t.mock.reset();
     t.mock.timers.reset();
@@ -457,7 +454,7 @@ test('扳机切换：关着(默认)时按扳机什么都不变', async t => {
   await settle();
   await shown(r);
   const sheets = r.sheets().length;
-  r.vr.press(ACTION_SHOOT, SOURCE.left, true);
+  r.xr.press(ACTION_SHOOT, 'left', true);
   r.step(2);
   assert.deepEqual([r.state().shot.original, r.sheets().length], [false, sheets]);
   await r.finish();
@@ -467,7 +464,9 @@ test('跟随视线：译文跟着头显，在视野正中 1.5 米处；底色的
   const r = rig(t, { config: { merge: 'none', pin: 'head', backdrop: 0.5 } });
   await settle();
   await shown(r);
-  assert.deepEqual([r.overlay.device, r.overlay.pose.map(v => Math.round(v * 100) / 100 + 0), r.sheets().at(-1)?.backdrop], [0, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1.5], 0.5]);
+  const place = r.xr.layer(SHEET_KEY).place;
+  assert.ok(place && 'device' in place);
+  assert.deepEqual([place.device, place.mat.map(v => Math.round(v * 100) / 100 + 0), r.sheets().at(-1)?.backdrop], ['head', [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1.5], 0.5]);
   await r.finish();
 });
 
@@ -554,7 +553,7 @@ test('译文页加载好时把现在的内容再发一次；面板上清空后�
   r.emit(OP, { op: 'wipe' });
   assert.equal(r.state().shot.phase, 'done');
   r.emit(OP, { op: 'clear' });
-  assert.deepEqual([r.state().shot, r.sheets().at(-1)?.blocks, r.overlay.visible], [{ phase: 'idle', fault: null, items: [], original: false }, [], false]);
+  assert.deepEqual([r.state().shot, r.sheets().at(-1)?.blocks, r.visible], [{ phase: 'idle', fault: null, items: [], original: false }, [], false]);
   await r.finish();
 });
 
@@ -591,8 +590,7 @@ test('主线程加载不了运行库时记一行警告，工作线程照常起(�
 test('无法识别：该组模型未下载完整、运行库缺失时本次截图失败(ocr)，记录一行日志，不改用其他组、不启动工作线程', async t => {
   const missing = rig(t, { models: false });
   await settle();
-  missing.capture();
-  missing.step(1);
+  await missing.capture();
   await settle();
   assert.deepEqual([missing.state().shot.phase, missing.state().shot.fault, missing.setups.length], ['failed', 'ocr', 0]);
   assert.ok(missing.logs.includes('error: capture failed (ocr): the standard models are not downloaded'), missing.logs.join(' | '));
@@ -604,27 +602,26 @@ test('识别不了：运行库不在时状态里写着原因', async t => {
   await settle();
   const file = path.join(r.appDir, 'vendor', 'ocr', 'onnxruntime.dll');
   assert.equal(r.state().engineFault, `${file} is missing`);
-  r.capture();
-  r.step(1);
+  await r.capture();
   await settle();
   assert.deepEqual([r.state().shot.fault, r.setups.length], ['ocr', 0]);
   assert.ok(r.logs.includes(`error: capture failed (ocr): ${file} is missing`));
   await r.finish();
 });
 
-test('取图途中断开：眼睛图像已释放，本次截图失败(image)；显卡设备随后释放', async t => {
+test('取图途中断开：本次截图失败(image)，之后回来的读回不用', async t => {
   const r = rig(t);
   await settle();
-  const { gpu, vr } = r;
-  gpu.busy = true;
-  r.capture();
-  assert.deepEqual([r.state().shot.phase, gpu.images.map(i => i.closed)], ['grabbing', [false, false]]);
-  const calls = r.backend.calls.length;
-  vr.emit(700);   // VREvent_Quit
-  r.step(1);
-  assert.deepEqual([gpu.images.map(i => i.closed), gpu.disposed, gpu.live(), r.state().connected, r.state().shot.fault], [[true, true], true, [], false, 'image']);
-  const after = r.backend.calls.slice(calls).map(c => c.name);
-  assert.ok(after.indexOf('dispose') > after.lastIndexOf('release'));
+  r.xr.eyes.held = true;
+  await r.capture();
+  assert.deepEqual([r.state().shot.phase, r.xr.eyes.asks.length], ['grabbing', 2]);
+  r.xr.disconnect();
+  assert.deepEqual([r.state().connected, r.state().shot.phase, r.state().shot.fault], [false, 'failed', 'image']);
+  r.xr.eyes.flush();
+  await settle();
+  r.xr.tracking = true;
+  r.step(3);
+  assert.deepEqual([r.state().shot.fault, r.xr.eyes.asks.length, r.posts], ['image', 2, []]);
   await r.finish();
 });
 
@@ -651,7 +648,7 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
   assert.equal(r.posts.at(-1)?.kind, 'close');
   r.down(null);
   await closing;
-  assert.equal(r.backend.links[0]?.gpu.disposed, true);
+  assert.equal(r.xr.handle.released, true);
 });
 
 test('识别工作线程出错后：下一次截图改用新线程；识别超时的线程同样予以替换', async t => {

@@ -42,9 +42,10 @@ export interface EyeView {
   height: number;
 }
 
-// 运行时给的矩阵(行主序 12 个数)；缺的数按 0
+// 运行时给的矩阵(行主序 12 个数)；不是 12 个有限数时抛出
 export function asMat(m: XrMat): Mat34 {
-  const at = (i: number): number => m[i] ?? 0;
+  if (m.length !== 12 || !m.every(Number.isFinite)) throw new Error(`malformed matrix: ${m.length} numbers`);
+  const at = (i: number): number => m[i] ?? NaN;
   return [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10), at(11)];
 }
 

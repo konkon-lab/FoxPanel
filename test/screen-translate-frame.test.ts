@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cornerPoses, cropBox, frameRect, inView, MARK_METERS, NEAREST, PAGE_LONG, PAGE_SHORT_MIN, pairBox, quadOf, rectOn, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
+  asMat, cornerPoses, cropBox, frameRect, inView, MARK_METERS, NEAREST, PAGE_LONG, PAGE_SHORT_MIN, pairBox, quadOf, rectOn, rectPoint, RESULT_METERS, resultQuad, sheetPoint, sheetSize, toPixel, toRect,
   type EyeView, type Rect,
 } from '../components/screen-translate/src/frame.ts';
 import { applyPoint, axis, cross, distance, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/openvr/mat.ts';
-import type { EyeFrustum } from '../components/_shared/openvr/eye.ts';
+import type { XrEyeImage } from '@konkon-lab/foxpanel-sdk';
 import { at, HEAD, LEFT, near, RIGHT } from './screen-translate-helpers.ts';
+
+type EyeFrustum = XrEyeImage['frustum'];
 
 // 头显在原点朝 -Z 看时的一只眼：视锥左右不对称，图像 2000 × 1000
 const VIEW: EyeView = { head: IDENTITY, pose: IDENTITY, frustum: { left: -1.2, right: 0.8, top: -1.1, bottom: 0.9 }, width: 2000, height: 1000 };
@@ -40,6 +42,12 @@ test('跟随头显：无论取景框位于视野哪一侧，译文均位于视�
 });
 
 // ---------- 取景矩形 ----------
+
+test('运行时给的矩阵：12 个有限数照用，个数不对或有非有限数时抛出', () => {
+  assert.deepEqual(asMat(HEAD), HEAD);
+  assert.throws(() => asMat(HEAD.slice(0, 11)), /malformed matrix: 11 numbers/);
+  assert.throws(() => asMat([...HEAD.slice(0, 11), NaN]), /malformed matrix/);
+});
 
 test('取景矩形：两只手是一对对角，平面正对头显，上边照头显的上方', () => {
   const r = rect(HEAD, LEFT, RIGHT);
