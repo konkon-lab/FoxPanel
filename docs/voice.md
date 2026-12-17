@@ -174,7 +174,7 @@
 
 - `activeTranslator` 提供生效服务的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的服务发生变更、其状态变为 `null` 时清空缓存。
 - 有组件用 `use` 订阅着 `translator` 时，开着但没被选用的翻译服务在组件页标成待命(规则见 [组件进程](component-process.md#远程服务))。
-- 本地的翻译服务按「登记生效着、有开着的组件清单 `uses` 或 `requires` 里写了 `translator`」提前加载模型(`components/_shared/used.ts`)：截图翻译开着、选中的是它时模型加载着。
+- 本地的翻译服务按提供方把手上的 `used`(登记生效着、有在用的组件清单 `uses` 或 `requires` 里写了 `translator`，见 [SDK](sdk.md))提前加载模型：截图翻译开着、选中的是它时模型加载着。
 
 ## 百炼的三个组件
 
@@ -213,7 +213,6 @@
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务和本地的合成服务用 |
-| `used.ts` | 登记的远程服务当前是否被使用(登记生效着、有开着的组件清单里写了这个服务名)；本地的合成服务、翻译服务据此提前加载和释放模型 |
 | `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地的合成服务、翻译服务的时限用 |
 | `int-setting.ts` | 设置里整数的收窄(线程数) |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |

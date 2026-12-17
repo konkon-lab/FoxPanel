@@ -18,6 +18,9 @@ import { localTranslator } from '../components/mt-local/src/main.ts';
 import { MODEL, SOURCES, threadsOf } from '../components/mt-local/src/models.ts';
 import { promptFor } from '../components/mt-local/src/prompt.ts';
 import { readState, type LocalState } from '../components/mt-local/src/state.ts';
+import { Owned } from '../src/component-host/owned.ts';
+import { ServedTable } from '../src/component-host/served.ts';
+import type { AppInfo } from '../src/shared/host-protocol.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'mt-local');
@@ -209,15 +212,10 @@ function mount(t: TestContext, o: Mounted = {}) {
   const on = new Map<string, (v: unknown) => void>();
   const disposers: (() => unknown)[] = [];
   let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
-  let follow: (active: boolean) => void = () => undefined;
   let appChanged: () => void = () => undefined;
   const info = { components: [USER] };
-  const serving = {
-    active: o.active ?? false,
-    watch: (fn: (active: boolean) => void) => { follow = fn; return () => undefined; },
-    publish: (state: unknown) => { m.published.push(state); },
-    close: () => undefined,
-  };
+  // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
+  const served = new ServedTable(info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
   const m = {
     at, model,
     published: [] as unknown[],
@@ -226,8 +224,12 @@ function mount(t: TestContext, o: Mounted = {}) {
     status: null as unknown,
     translate: (text: unknown, target: unknown = 'ja', prompt: unknown = '', caller: Caller = MT): Promise<unknown> => Promise.resolve().then(() => impl['translate']?.(caller, text, target, prompt)),
     send: (channel: string, v?: unknown): void => { on.get(channel)?.(v); },
-    select: (active: boolean): void => { serving.active = active; follow(active); },
-    components: (list: typeof info.components): void => { info.components = list; appChanged(); },
+    select: (active: boolean): void => { served.setActive('translator', 'yanuo.mt-local', active); },
+    components: (list: typeof info.components): void => {
+      info.components = list;
+      served.setInfo(info as unknown as AppInfo);
+      appChanged();
+    },
     dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },
   };
   const ctx = {
@@ -244,7 +246,13 @@ function mount(t: TestContext, o: Mounted = {}) {
     },
     state: { set: (v: unknown) => { m.states.push(readState(structuredClone(v)) ?? assert.fail('状态的格式不对')); } },
     status: { set: (item: unknown) => { m.status = item; } },
-    relay: { serve: (name: string, served: typeof impl) => { assert.equal(name, 'translator'); impl = served; return serving; } },
+    relay: {
+      serve: (name: string, calls: typeof impl) => {
+        assert.equal(name, 'translator');
+        impl = calls;
+        return served.serve(name, 'yanuo.mt-local', calls, new Owned(), { publish: state => { m.published.push(state); }, close: () => undefined });
+      },
+    },
     log: (text: string) => { m.logs.push(text); },
     effect: (make: () => () => unknown) => { disposers.push(make()); },
   };
@@ -252,6 +260,7 @@ function mount(t: TestContext, o: Mounted = {}) {
     load: model.load, file: FILE, space: () => Promise.resolve(o.space ?? PLENTY), deadline: o.deadline ?? (() => never),
     fetch: o.fetch ?? (() => Promise.resolve(new Response(CONTENT))),
   }).apply(ctx as unknown as MainContext);
+  if (o.active) m.select(true);
   t.after(m.dispose);
   return m;
 }

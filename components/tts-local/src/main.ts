@@ -9,7 +9,6 @@ import type { Locale, MainContext, StatusItem, SynthesizedAudio } from '@konkon-
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
-import { followUsed, isUsed } from '../../_shared/used.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from './channels.ts';
 import { Design } from './design.ts';
@@ -32,7 +31,6 @@ const SYNTHESIZE_MS = 40_000;      // 单句从接收到合成完成的时限(�
 const DESIGN_IDLE_MS = 2 * 60_000; // 音色设计模型空闲超过此时长后释放(毫秒)；说话模型的空闲时长由设置决定
 const MAX_IDLE_MIN = 120;          // 设置中闲置时长的上限(分钟)
 const DEFAULT_IDLE_MIN = 10;       // 闲置时长超出范围时采用的默认值(分钟)
-const SERVICE = 'synthesizer';
 const VOICE_KEY = 'voice';         // 组件数据里的键：选用的音色的 id
 const ENGINE = ['vendor', 'tts', 'qwen.dll'];   // 引擎在程序目录里的位置
 
@@ -170,7 +168,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
           const { total, have } = library.progress(library.downloading);
           return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
         }
-        if (!isUsed(ctx, serving, SERVICE)) return null;
+        if (!serving.used) return null;
         if (stage.state.loading) return { led: 'wait', label: STATUS_LABEL };
         return { led: stage.state.pack === 'speak' ? 'ok' : 'idle', label: STATUS_LABEL };
       };
@@ -197,7 +195,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
 
       // 服务被使用且说话模型下载完整时预先加载，避免首句等待；无法加载的原因见状态和日志
       const prepare = (): void => {
-        if (!isUsed(ctx, serving, SERVICE) || !library.ready('speak')) return;
+        if (!serving.used || !library.ready('speak')) return;
         stage.run('speak', async speaker => { await timbreOf(speaker, voice()); }).catch((e: unknown) => failed('cannot load the model', e));
       };
 
@@ -277,17 +275,18 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         changed();
       });
 
-      // 读取选用的音色；此后服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)；
-      // 继续下载上次卸载时未完成的模型组
+      // 读取选用的音色；此后服务开始被使用时加载模型，不再被使用时释放(因闲置释放后不因其他变化重新加载)，
+      // 读取音色期间已被使用的随即加载；继续下载上次卸载时未完成的模型组
       tell('starting', async () => {
         const stored = await ctx.storage.get(VOICE_KEY);
         if (typeof stored === 'string') picked = stored;
         if (closed) return;
-        followUsed(ctx, serving, SERVICE, used => {
+        serving.watchUsed(used => {
           if (used) prepare();
           else stage.release().catch((e: unknown) => failed('cannot unload the model', e));
           changed();
         });
+        if (serving.used) prepare();
         changed();
         if (await library.resume()) prepare();
       });

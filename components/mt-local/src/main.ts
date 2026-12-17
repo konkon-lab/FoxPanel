@@ -7,7 +7,6 @@ import { downloadFault } from '../../_shared/download-fault.ts';
 import { textWeight } from '../../_shared/language.ts';
 import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { serveTranslator } from '../../_shared/translation.ts';
-import { followUsed, isUsed } from '../../_shared/used.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { MODELS } from './channels.ts';
 import { Desk } from './desk.ts';
@@ -20,7 +19,6 @@ import type { LocalState } from './state.ts';
 const MAX_WEIGHT = 500;            // 单次翻译的工作量上限(见 textWeight)：250 个汉字或 500 个字母，空闲的处理器上可在时限内完成
 const ANSWER_MS = 10_000;          // 单句从接收到翻译完成的时限(毫秒)，含排队和加载模型的时间
 const IDLE_MS = 10 * 60_000;       // 闲置超过此时长后释放模型(毫秒)
-const SERVICE = 'translator';
 const PACK = 'model';              // 唯一的一组模型文件
 const STATUS_LABEL = { 'zh-Hans': '本地翻译', 'zh-Hant': '本機翻譯', ja: 'ローカル翻訳', en: 'Local translation', ko: '로컬 번역' };
 
@@ -89,10 +87,10 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       };
       // 服务被使用且模型下载完整时预先加载，使首句无需等待
       const prepare = (): void => {
-        if (isUsed(ctx, serving, SERVICE) && library.ready(PACK)) tell('cannot load the model', () => desk.prepare());
+        if (serving.used && library.ready(PACK)) tell('cannot load the model', () => desk.prepare());
       };
       // 由未使用变为使用时加载，由使用变为未使用时释放；闲置释放后不因其他变化重新加载
-      followUsed(ctx, serving, SERVICE, used => {
+      serving.watchUsed(used => {
         if (used) prepare();
         else tell('cannot unload the model', () => desk.release());
       });

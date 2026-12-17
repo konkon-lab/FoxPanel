@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, MainContext, Serving, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
 import { folderSetting, idleSetting, localSynthesizer, memoryFault, sizeSetting } from '../components/tts-local/src/main.ts';
@@ -12,6 +12,9 @@ import { packsOf } from '../components/tts-local/src/models.ts';
 import { LowMemory } from '../components/tts-local/src/stage.ts';
 import { readState, samePlaying, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
+import { Owned } from '../src/component-host/owned.ts';
+import { ServedTable } from '../src/component-host/served.ts';
+import type { AppInfo } from '../src/shared/host-protocol.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
 const PRESETS = path.join(import.meta.dirname, '..', 'components', 'tts-local', 'voices');
@@ -56,16 +59,12 @@ async function mount(t: TestContext, o: Options = {}) {
   }
   const disposers: (() => unknown)[] = [];
   const handlers = new Map<string, (data?: unknown) => void>();
-  const watchers: { serving: ((on: boolean) => void)[]; app: (() => void)[] } = { serving: [], app: [] };
   const stored = new Map<string, unknown>(o.stored === undefined ? [] : [['voice', o.stored]]);
   const components = [{ active: o.used !== false, manifest: { uses: ['synthesizer'] } }];
   const info = { locale: 'zh-Hans', components };
-  const serving = {
-    active: o.active === true,
-    watch: (fn: (on: boolean) => void) => { watchers.serving.push(fn); return () => undefined; },
-    publish: () => undefined,
-    close: () => undefined,
-  };
+  // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
+  const served = new ServedTable(info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
+  let following = false;   // 组件订阅了被用着没有的变化(读完组件数据之后)
   let synthesize: (caller: Caller, text: unknown) => unknown = () => assert.fail('没登记');
   const m = {
     dir, models, stored, info,
@@ -81,12 +80,11 @@ async function mount(t: TestContext, o: Options = {}) {
     synth: async (text: unknown): Promise<SynthesizedAudio> => await (synthesize(TTS, text) as Promise<SynthesizedAudio>),
     tell: (channel: string, data?: unknown): void => { (handlers.get(channel) ?? assert.fail(`没人听 ${channel}`))(data); },
     activate(on: boolean): void {
-      serving.active = on;
-      for (const fn of watchers.serving) fn(on);
+      served.setActive('synthesizer', 'yanuo.tts-local', on);
     },
     use(on: boolean): void {
       components[0] = { active: on, manifest: { uses: ['synthesizer'] } };
-      for (const fn of watchers.app) fn();
+      served.setInfo(info as unknown as AppInfo);
     },
     // 最近发布的状态；经宿主复制和界面侧收窄后内容不变
     state(): LocalState {
@@ -117,12 +115,23 @@ async function mount(t: TestContext, o: Options = {}) {
       delete: async (key: string) => { stored.delete(key); },
     },
     status: { set: (item: typeof m.status) => { m.status = item; } },
-    app: { info, watch: (fn: () => void) => { watchers.app.push(fn); return () => undefined; } },
+    app: { info, watch: () => () => undefined },
     relay: {
-      serve: (name: string, impl: { synthesize: typeof synthesize }) => {
+      serve: (name: string, impl: { synthesize: typeof synthesize }): Serving<unknown> => {
         assert.equal(name, 'synthesizer');
         synthesize = impl.synthesize.bind(impl);
-        return serving;
+        const serving = served.serve(name, 'yanuo.tts-local', impl, new Owned(), { publish: () => undefined, close: () => undefined });
+        return {
+          get active() { return serving.active; },
+          get used() { return serving.used; },
+          watch: fn => serving.watch(fn),
+          watchUsed(fn) {
+            following = true;
+            return serving.watchUsed(fn);
+          },
+          publish: state => { serving.publish(state); },
+          close: () => { serving.close(); },
+        };
       },
     },
     effect: (make: () => () => unknown) => { disposers.push(make()); },
@@ -157,7 +166,8 @@ async function mount(t: TestContext, o: Options = {}) {
     presets: PRESETS,
     deadline: o.deadline ?? (() => NEVER),
   }).apply(ctx as unknown as MainContext);
-  await until(() => watchers.app.length > 0);
+  if (o.active === true) m.activate(true);
+  await until(() => following);
   return m;
 }
 
