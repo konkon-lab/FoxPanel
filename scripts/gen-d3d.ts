@@ -1,4 +1,4 @@
-// 从 Windows SDK 头文件生成 components/_shared/d3d/vtables.ts：用到的 COM 接口方法在虚表里的顺序。
+// 从 Windows SDK 头文件生成 components/_shared/d3d/vtables.ts 和 src/xr/native/vtables.ts(内容相同)：用到的 COM 接口方法在虚表里的顺序。
 // 用法：node scripts/gen-d3d.ts [SDK Include 版本目录]
 
 import fs from 'node:fs';
@@ -28,5 +28,7 @@ for (const [name, file] of INTERFACES) {
   for (let i = 0; i < methods.length; i += 4) out.push(`  ${methods.slice(i, i + 4).map(m => `'${m}'`).join(', ')},`);
   out.push('] as const;', '');
 }
-fs.writeFileSync(path.join(root, 'components/_shared/d3d/vtables.ts'), out.join('\n'));
-console.log(`已从 ${sdk} 生成 components/_shared/d3d/vtables.ts`);
+for (const file of ['components/_shared/d3d/vtables.ts', 'src/xr/native/vtables.ts']) {
+  fs.writeFileSync(path.join(root, file), out.join('\n'));
+  console.log(`已从 ${sdk} 生成 ${file}`);
+}

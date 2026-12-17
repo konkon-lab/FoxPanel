@@ -1,6 +1,7 @@
 // 拿 vendor/openvr/openvr_capi.h 核对 components/_shared/openvr/ 里手写的 koffi 声明(structs.ts 的结构体和常量、protos.ts 的函数原型)：
 // 每个结构体的大小、对齐、字段(名字、偏移、类型)，每条函数原型的调用约定、参数个数、各参数和返回值的基本类型，
 // 以及 fntables.ts 里的方法顺序。按 64 位 Windows 的布局算(头文件里的 #pragma pack 只对 Linux 和 macOS 生效)。
+// VR 运行时 src/xr/native/ 里的同一套声明和这里的逐个比对，多出的原型单独核对。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,6 +25,7 @@ import {
 import { OpenVrSpace } from '../components/playspace/src/vr.ts';
 import type { Quad } from '../components/playspace/src/space.ts';
 import { proto } from '../components/_shared/ffi.ts';
+import * as XR from '../src/xr/native/protos.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件
@@ -1369,4 +1371,37 @@ test('包装：眼睛的图像向合成器要、用完还给它；错误码不�
   assert.equal(failed(() => eyes.mirror(EYE_LEFT, device)).code, 0);
   // 获取失败时无需释放
   assert.deepEqual(taken().map(c => c[0]), ['IVRCompositor.GetMirrorTextureD3D11', 'IVRCompositor.GetMirrorTextureD3D11']);
+});
+
+// ---------- VR 运行时(src/xr/native/)里的同一套声明 ----------
+
+// 去掉导入语句后的源码
+const body = (text: string): string => text.replace(/^import[\s\S]*?;\n/gm, '');
+
+test('VR 运行时：fntables.ts 和这里的一字不差，structs.ts、table.ts、entry.ts、eye.ts、mat.ts 除导入外一样', () => {
+  assert.equal(read('../src/xr/native/fntables.ts'), read('../components/_shared/openvr/fntables.ts'));
+  for (const name of ['structs', 'table', 'entry', 'eye', 'mat']) {
+    assert.equal(body(read(`../src/xr/native/${name}.ts`)), body(read(`../components/_shared/openvr/${name}.ts`)), name);
+  }
+});
+
+test('VR 运行时：函数表的键 actions 是 IVRInput，其余和这里的一样；多出的原型只有 WaitFrameSync', () => {
+  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', actions: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor', chaperone: 'IVRChaperoneSetup' } as const;
+  assert.deepEqual(Object.keys(XR.INTERFACES), Object.keys(pairs));
+  for (const [name, iface] of Object.entries(pairs)) {
+    const spec = XR.INTERFACES[name as keyof typeof pairs];
+    assert.equal(spec.version, TABLES[iface].version, name);
+    assert.deepEqual([...spec.methods], [...TABLES[iface].methods], name);
+    assert.equal(spec.protos, XR.PROTOS[iface], name);
+  }
+  const { WaitFrameSync, ...overlay } = XR.PROTOS.IVROverlay;
+  assert.deepEqual({ ...XR.PROTOS, IVROverlay: overlay }, PROTOS);
+  assert.equal(WaitFrameSync, 'int __stdcall vrWaitFrameSync(uint32 timeoutMs)');
+  assert.deepEqual(XR.ENTRY_PROTOS, ENTRY_PROTOS);
+});
+
+test('VR 运行时：原型 IVROverlay.WaitFrameSync 的参数和返回值和头文件一样', () => {
+  const want = fnTable('IVROverlay').get('WaitFrameSync');
+  assert.ok(want);
+  assert.deepEqual(protoProblems(XR.PROTOS.IVROverlay.WaitFrameSync, signature(want), TABLE_CONVENTION), []);
 });
