@@ -45,13 +45,14 @@ export interface XrActionValue {
 export interface XrOptions {
   spaces?: readonly XrSpace[];   // 快照里给哪几个空间的姿态；默认 ['standing']
   frames?: boolean;              // 每帧都要快照；为假时只在有事件时醒来(快照照样写，醒来时读到最新的)；默认 true
-  eyes?: boolean;                // 要眼睛图像(取用时才分配大图区，约 66 MB)；默认 false
+  eyes?: boolean;                // 要眼睛图像(取用时才分配大图区，3 槽 × 24 MB，约 72 MB)；默认 false
 }
 
 // 连接的状态：off 没连 SteamVR；tracking 连着
 export type XrSession = 'off' | 'tracking';
 
-// 本组件的一个悬浮层这一帧的情况：纹理的像素(还没有画面时为 0)、实际宽度(米)、SteamVR 里显示着没有
+// 本组件的一个悬浮层这一帧的情况：纹理里画面的像素(页面的帧复制进纹理之后才有，之前为 0；换了大小的帧复制完之前是上一帧的)、
+// 实际宽度(米)、SteamVR 里显示着没有
 export interface XrLayerState {
   width: number;
   height: number;
@@ -62,7 +63,7 @@ export interface XrLayerState {
 // 每帧的快照
 export interface XrFrame {
   seq: number;                   // 帧序号
-  time: number;                  // 运行时取姿态时的时间(毫秒，performance.timeOrigin 起算的单调时钟)
+  time: number;                  // 运行时取姿态时的墙上时间(毫秒，performance.timeOrigin + performance.now()，各进程之间可比)
   hz: number;                    // 头显刷新率
   session: XrSession;
   headset: string;               // 头显型号；不知道时为空串
@@ -146,7 +147,7 @@ export type XrEvent =
   | { kind: 'roomSetup' }                 // 房间设置写进了配置
   | { kind: 'overflow' };                 // 事件太多丢了一些，组件按需重新同步
 
-// 取用的把手。期望状态整份覆盖，写了就在下一帧生效；一次性指令按顺序执行。断开期间写的期望状态在连上后生效
+// 取用的把手。期望状态整份覆盖，写了就在下一帧生效；一次性指令按顺序执行。断开期间、运行时停着时写的期望状态在连上后生效
 export interface XrHandle {
   readonly session: XrSession;
   readonly frame: XrFrame | null;                         // 最近的一帧；还没有时为 null
@@ -159,7 +160,7 @@ export interface XrHandle {
   hit(layer: string, source: XrVec3, dir: XrVec3, space: XrSpace): Promise<XrHit | null>;   // SteamVR 求交
   bindings(set: string): void;                            // 在桌面上打开手柄按键绑定界面，初始显示动作集 set
   room(): Promise<XrRoom | null>;                         // 读工作副本(没有时读生效的配置)；读不到时为 null
-  preview(room: XrRoom): void;                            // 工作副本改成 room 并立即生效，不写配置
+  preview(room: XrRoom): void;                            // 工作副本设为 room 并立即生效，不写配置；bounds 为空时现有的安全边界留在真实房间里
   commit(): Promise<boolean>;                             // 工作副本写进配置
   revert(): void;                                         // 工作副本恢复成生效的配置并收起预览
   eye(eye: XrEye, box: XrBox, space: XrSpace): Promise<XrEyeImage | null>;   // 读回一块眼睛图像；没要 eyes、取不到时为 null
@@ -168,7 +169,9 @@ export interface XrHandle {
 
 // VR 运行时(ctx.xr)
 export interface XrService {
-  // 取用：有组件取用时运行时才探测和连接 SteamVR，全部放掉时断开。一个组件同时只有一个把手，再取用时放掉原来的。
-  // 取用不成、运行时停下时这次取用结束：等结果的回空，session 一直为 off；运行时不替组件重新取用，组件要用时再取用
+  // 取用：有组件取用时运行时才探测和连接 SteamVR，全部放掉 2 秒后还没人取用时断开。一个组件同时只有一个把手，再取用时放掉之前的。
+  // 把手在组件放掉(或卸载)之前一直有效：运行时的线程退出、连续退出后停下等手动重启期间，快照的 session 为 off(连着时先发 disconnected)，
+  // 等结果的回空；运行时再起来时宿主用同样的选项重新取用，期望状态和上传过的图像自动重写，组件不用另外处理。运行时停着时取用照样返回把手。
+  // 选项不合格时抛出 TypeError；进程打不开这类取用不成的情况这次取用结束(session 一直为 off，等结果的回空)，组件要用时再取用
   acquire(options?: XrOptions): XrHandle;
 }
