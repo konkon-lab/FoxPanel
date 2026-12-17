@@ -265,7 +265,7 @@ ctx.effect(() => kb.watch(state => { … }));     // 输入状态变了；输入
 
 主进程组件要播放声音、用麦克风时，再写一个 `media` 入口：它跑在隐藏的媒体页面里，两边用 `ctx.bus` 发消息，频道名以组件 id 加 `/` 开头(页面里发别的频道送不出去，别的组件的频道也收不到)。预装的语音合成和语音输入即采用此方式(源码在仓库 `components/tts`、`components/asr`；播放在 `components/tts/src/media.ts`，麦克风采集在 `components/_shared/media/mic.ts`)。
 
-主进程组件要把一段 HTML 画成纹理自己用(比如贴到自己建的 SteamVR 悬浮窗口上)时，开一张画布页面：`ctx.canvas.open('canvas.js', { width, height, scale, fps })` 加载组件文件夹里的 `canvas.js`，画出的帧只交给这个组件，两边同样用 `ctx.bus` 的「组件 id/…」频道往来。入口文件不写在清单里；打包时整个文件夹都进包，该文件随之打包。骨架见 [sdk.md](sdk.md#画布页面ctxcanvas)，预装的截图翻译组件用它画译文(源码在仓库 `components/screen-translate`，页面是 `src/canvas.ts`，收帧和贴纹理在 `src/layer.ts`)。
+主进程组件要把一段 HTML 画成纹理(比如经 `ctx.xr` 显示成 SteamVR 里的悬浮层)时，开一张画布页面：`ctx.canvas.open('canvas.js', { width, height, scale, fps })` 加载组件文件夹里的 `canvas.js`，画出的帧交给这个组件(它把这一页当作悬浮层的来源时，帧直接交给 VR 运行时)，两边同样用 `ctx.bus` 的「组件 id/…」频道往来。入口文件不写在清单里；打包时整个文件夹都进包，该文件随之打包。骨架见 [sdk.md](sdk.md#画布页面ctxcanvas)，预装的截图翻译组件用它画译文，并经 `ctx.xr` 把它当作悬浮层的来源(`{ canvas: 'canvas.js' }`)，帧由 VR 运行时直接贴到悬浮层上(源码在仓库 `components/screen-translate`，页面是 `src/canvas.ts`，悬浮层在 `src/layer.ts`)。
 
 ## 打包和发布
 

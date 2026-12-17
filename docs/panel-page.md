@@ -337,7 +337,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 ## 画布页面
 
-画布页面(`fox://<组件 id>.canvas/canvas.html`，`src/panel/canvas.ts`)是主进程组件用 `ctx.canvas.open(入口, 选项)` 开的离屏页面：只加载这个组件包里的一个入口，画出的帧只交给它。面板目录里没有它，没有窗口方式。谁能开、上限、保留期见 [组件进程](component-process.md#画布页面)，接口见 [SDK](sdk.md#画布页面ctxcanvas)。预装的截图翻译组件用它画译文(见 [截图翻译](screen-translate.md#译文页和悬浮窗口))。
+画布页面(`fox://<组件 id>.canvas/canvas.html`，`src/panel/canvas.ts`)是主进程组件用 `ctx.canvas.open(入口, 选项)` 开的离屏页面：只加载这个组件包里的一个入口，画出的帧交给它；它经 `ctx.xr` 把这一页当作悬浮层的来源(`{ canvas: 入口 }`)时，帧直接交给 VR 运行时。面板目录里没有它，没有窗口方式。谁能开、上限、保留期见 [组件进程](component-process.md#画布页面)，接口见 [SDK](sdk.md#画布页面ctxcanvas)。预装的截图翻译组件用它画译文(见 [截图翻译](screen-translate.md#译文页和悬浮层))。
 
 - 每个组件的主机名不同，各是一个源，和面板页面、主窗口都分开；一个组件的几张画布页面同一个源。这一页是谁的由核心按窗口识别，不看地址。
 - 计划(`CanvasPlan`，`src/main/components/store.ts` 的 `canvasPlan`)：开它的组件 id、这个入口(地址带入口文件的修改时间，带这个组件的设置)、可访问的远程服务名(它清单 `requires`、`uses` 里的)。计划变了核心让这一页重载；深色和界面语言变了只换外观。
