@@ -4,7 +4,7 @@
 import koffi from 'koffi';
 import { isObject } from '../../shared/util.ts';
 import { struct } from './ffi.ts';
-import { isRigid, type Mat34 } from './mat.ts';
+import { isRigid, type Mat34 } from '../../shared/xr-mat.ts';
 
 export const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12) });
 const HmdVector3 = struct('HmdVector3_t', { v: koffi.array('float', 3) });

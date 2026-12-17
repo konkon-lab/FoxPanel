@@ -10,7 +10,7 @@ import { isObject } from '../shared/util.ts';
 import type { Backend, Gpu, Handle, NativeHit, Vr } from './backend.ts';
 import { FakeMirrorError, FakeVr, type FakeOverlay } from './fake.ts';
 import { GpuLost } from './native/com.ts';
-import { applyDir, applyPoint, IDENTITY, invert, mul, type Mat34, type Vec3 } from './native/mat.ts';
+import { applyDir, applyPoint, IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
 
 export const SIM_ENV = 'FOXPANEL_VR_SIM';   // 环境变量：模拟脚本的路径

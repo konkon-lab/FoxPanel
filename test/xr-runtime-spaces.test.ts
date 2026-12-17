@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeVr } from '../src/xr/fake.ts';
-import { applyPoint, invert, mul, type Mat34 } from '../src/xr/native/mat.ts';
+import { applyPoint, invert, mul, type Mat34 } from '../src/shared/xr-mat.ts';
 import { levelBetween, Spaces, type SpaceMemory } from '../src/xr/spaces.ts';
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];

@@ -9,7 +9,7 @@ import { D3D } from './native/device.ts';
 import { closeOpenVr, openTables, runtimeRunning, useOpenVrDll } from './native/entry.ts';
 import { EyeSource, MirrorError } from './native/eye.ts';
 import { loadLib } from './native/ffi.ts';
-import { IDENTITY, invert, type Mat34, type Vec3 } from './native/mat.ts';
+import { IDENTITY, invert, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import type { Tables } from './native/protos.ts';
 import {
   CONFIG_LIVE, DEFAULT_HZ, EVENTS_MAX, FLAG_PREMULTIPLIED, HMD_DEVICE, HmdQuad, matrixOf, MAX_DEVICES, ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE,

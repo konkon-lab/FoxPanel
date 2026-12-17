@@ -4,7 +4,7 @@
 
 import type { Memory } from '../shared/xr-channel.ts';
 import type { Bitmap, Box, Reading, TextureInfo } from './native/device.ts';
-import type { Mat34, Vec3 } from './native/mat.ts';
+import type { Mat34, Vec3 } from '../shared/xr-mat.ts';
 
 export type { Bitmap, Box, Reading, TextureInfo };
 

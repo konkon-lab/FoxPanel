@@ -2,7 +2,7 @@
 // 测试和模拟模式(sim.ts)用。站立空间的姿态由外部设定，原始空间的按「原始空间到站立空间的变换」(base)换算。
 
 import type { ActiveSet, Analog, Backend, Bitmap, Box, Digital, Frustum, Gpu, Handle, NativeHit, Origin, Pose, Quad, Reading, TextureInfo, Tip, Vr } from './backend.ts';
-import { IDENTITY, invert, mul, type Mat34, type Vec3 } from './native/mat.ts';
+import { IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 
 // 一次调用：哪个对象、方法名、参数
 export interface Call {

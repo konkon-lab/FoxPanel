@@ -1,6 +1,6 @@
 // 眼睛的图像：SteamVR 合成好的单眼画面(镜像纹理)，和它对应的视锥、眼睛相对头显的位置。
 
-import type { Mat34 } from './mat.ts';
+import type { Mat34 } from '../../shared/xr-mat.ts';
 import type { Tables } from './protos.ts';
 import { COMPOSITOR_OK, matrixOf, type Eye } from './structs.ts';
 

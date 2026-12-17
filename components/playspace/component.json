@@ -14,7 +14,7 @@
     "en": "Drags and turns the SteamVR play space with the controllers and switches view height; restored on exit. Buttons are set in the SteamVR controller bindings",
     "ko": "컨트롤러로 SteamVR의 플레이 공간을 끌어 옮기고 회전하며, 시점 높이를 전환합니다. 종료 시 되돌립니다. 버튼은 SteamVR 컨트롤러 바인딩 화면에서 설정합니다"
   },
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

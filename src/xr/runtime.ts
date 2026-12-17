@@ -14,7 +14,7 @@ import { register, writeAppManifest, type AppSpec } from './app.ts';
 import type { Backend, Bitmap, Gpu, Handle, Ipc, Quad, Reading, Vr } from './backend.ts';
 import { Client, HEARTBEAT_MS, wantsOf } from './clients.ts';
 import { LayerSet, pageId, PageFeed } from './layers.ts';
-import { add, applyPoint, invert, isRigid, mul, scale, unit, type Mat34, type Vec3 } from './native/mat.ts';
+import { add, applyPoint, invert, isRigid, mul, scale, unit, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
 import { forgetSpace, Spaces, type FramePoses } from './spaces.ts';
 

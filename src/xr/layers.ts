@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import type { LogLevel, XrDevice, XrLayer, XrLayerState } from '@konkon-lab/foxpanel-sdk';
 import type { Gpu, Handle, Vr } from './backend.ts';
 import type { Image } from './clients.ts';
-import type { Mat34 } from './native/mat.ts';
+import type { Mat34 } from '../shared/xr-mat.ts';
 import type { Spaces } from './spaces.ts';
 
 export const SETTLE_MS = 30;          // 同一帧复制第二次前等的时间(毫秒)

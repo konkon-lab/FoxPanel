@@ -6,7 +6,7 @@ import path from 'node:path';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import type { FromRuntime } from '../src/shared/xr-thread.ts';
 import { FakeGpu } from '../src/xr/fake.ts';
-import type { Mat34 } from '../src/xr/native/mat.ts';
+import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { Runtime } from '../src/xr/runtime.ts';
 import { aimPose, createSim, encodePng, parseScript, squareHit, type SimGpu, type SimResult } from '../src/xr/sim.ts';
 import { FakeIpc, rig, Side, simpleActions, writeActions } from './xr-runtime-helpers.ts';

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { encodeDesired } from '../src/shared/xr-codec.ts';
 import { HEARTBEAT_MS } from '../src/xr/clients.ts';
-import type { Mat34 } from '../src/xr/native/mat.ts';
+import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_UNIVERSE_CHANGED, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { CHECK_MS, EYE_MS, LINGER_MS, PROBE_MS, SYNC_FAILS, SYNC_RETRY_MS, toRuntimeOf } from '../src/xr/runtime.ts';
 import { FakeGpuLost } from '../src/xr/fake.ts';

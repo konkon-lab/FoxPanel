@@ -1378,9 +1378,9 @@ test('包装：眼睛的图像向合成器要、用完还给它；错误码不�
 // 去掉导入语句后的源码
 const body = (text: string): string => text.replace(/^import[\s\S]*?;\n/gm, '');
 
-test('VR 运行时：fntables.ts 和这里的一字不差，structs.ts、table.ts、entry.ts、eye.ts、mat.ts 除导入外一样', () => {
+test('VR 运行时：fntables.ts 和这里的一字不差，structs.ts、table.ts、entry.ts、eye.ts 除导入外一样', () => {
   assert.equal(read('../src/xr/native/fntables.ts'), read('../components/_shared/openvr/fntables.ts'));
-  for (const name of ['structs', 'table', 'entry', 'eye', 'mat']) {
+  for (const name of ['structs', 'table', 'entry', 'eye']) {
     assert.equal(body(read(`../src/xr/native/${name}.ts`)), body(read(`../components/_shared/openvr/${name}.ts`)), name);
   }
 });

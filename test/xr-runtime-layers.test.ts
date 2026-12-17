@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { XrLayer } from '@konkon-lab/foxpanel-sdk';
 import { overlayKey, SETTLE_MS } from '../src/xr/layers.ts';
-import { invert, mul, type Mat34 } from '../src/xr/native/mat.ts';
+import { invert, mul, type Mat34 } from '../src/shared/xr-mat.ts';
 import { ROLE_LEFT } from '../src/xr/native/structs.ts';
 import { forgetSpace } from '../src/xr/spaces.ts';
 import type { FakeVr } from '../src/xr/fake.ts';

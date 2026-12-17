@@ -6,7 +6,7 @@
 
 import type { XrSpace } from '@konkon-lab/foxpanel-sdk';
 import type { Origin, Pose, Vr } from './backend.ts';
-import { applyDir, applyPoint, distance, invert, mul, position, sub, type Mat34, type Vec3 } from './native/mat.ts';
+import { applyDir, applyPoint, distance, invert, mul, position, sub, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { HMD_DEVICE } from './native/structs.ts';
 
 // 基准和它所在的追踪空间(编号，0 = 不知道)
