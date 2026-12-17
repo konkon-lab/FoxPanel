@@ -236,7 +236,7 @@
 
 ## 面板页面
 
-面板页面由核心持有(`PanelPages`，`src/main/panels.ts`)：按面板 id 一块面板一页，由显示方打开，核心把页面的帧交给它。离屏渲染、复制句柄只能在 Electron 主进程里做，核心把它们做成给显示方的接口 `ctx.panels`(成员见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))。页面本身见 [面板页面](panel-page.md)，预装的显示方见 [SteamVR 悬浮面板](steamvr.md)。
+面板页面由核心持有(`PanelPages`，`src/main/panels.ts`)：按面板 id 一块面板一页，由显示方打开；显示方经 `ctx.xr` 把这块面板当作悬浮层的来源时核心把页面的帧交给 VR 运行时(预装的 SteamVR 组件是这样)，不然交给显示方。离屏渲染、复制句柄只能在 Electron 主进程里做，核心把它们做成给显示方的接口 `ctx.panels`(成员见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))。页面本身见 [面板页面](panel-page.md)，预装的显示方见 [SteamVR 悬浮面板](steamvr.md)。
 
 **面板目录**：在用的组件声明的全部面板(`PanelInfo`)，按组件顺序。随 `load` 给每个新起的进程，变了用 `pnList` 推给全部组件进程；组件从 `ctx.panels.list` 读、`ctx.panels.watch` 收变化。页面出过错的面板(加载失败、页面的进程退出)连同原因显示在组件页这个组件上。
 

@@ -5,7 +5,7 @@
 ## 页面
 
 - 地址是 `fox://<面板 id>.panel/panel.html`(`fox://` 协议见 [组件管理](component-manager.md#fox-协议))。每块面板的主机名不同，各是一个源：localStorage、IndexedDB 互不相通，也和主窗口(`fox://host`)分开。这一页是哪块面板由核心按窗口识别，不看地址。
-- 窗口由核心建(`src/main/panel-window.ts`)，显示方式由显示方决定：离屏窗口(画面是 GPU 共享纹理，一帧一帧交给显示方)或普通窗口(开发用的显示方)。两种都在沙箱里，preload 是权限受限的那一份(`src/preload/page.ts` → `dist/preload-page.cjs`)，`window.fox` 上只有 `PageApi`(`src/shared/types.ts`)的 18 个接口。
+- 窗口由核心建(`src/main/panel-window.ts`)，显示方式由显示方决定：离屏窗口(画面是 GPU 共享纹理，一帧一帧交出去：显示方把这块面板当作悬浮层的来源时交给 VR 运行时，预装的 SteamVR 组件是这样；不然交给显示方)或普通窗口(开发用的显示方)。两种都在沙箱里，preload 是权限受限的那一份(`src/preload/page.ts` → `dist/preload-page.cjs`)，`window.fox` 上只有 `PageApi`(`src/shared/types.ts`)的 18 个接口。
 - 页面登记为面板页面(`src/main/senders.ts`)：能调的 IPC 只有取计划和外观、换深色、请显示方收起自己、远程服务的订阅和调用、总线、组件数据、写日志，并且只能用这一页加载的组件的 id、频道和它们声明了的远程服务；无法获得任何权限，不能导航到别的地址、不能开新窗口(见 [总体结构](architecture.md#安全边界))。
 - 内容安全策略(`src/panel/panel.html`)：脚本、样式、图片、字体只能来自页面自己和 `fox:`(图片、字体另外允许 `data:`，样式允许内联)；没有放行任何外站，页面无法访问外部地址；不能嵌框架(`iframe`)、不能开 worker、不能嵌插件。要联网的事放在组件的 `main` 部分。
 - 共享库：页面的 import map 把 `vue`、`cordis` 映射至宿主提供的同一文件(名单在 `src/shared/libs.ts` 的 `PANEL_LIBS`，import map 由 `scripts/build.ts` 生成)。组件 `import` 这两个模块时获得与宿主相同的模块，别的依赖自行打包进入口。

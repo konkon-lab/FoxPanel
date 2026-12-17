@@ -108,7 +108,7 @@
 | `gen-openvr.ts` | `vendor/openvr/openvr_capi.h` | `components/_shared/openvr/fntables.ts`：各接口函数表里的方法顺序和接口版本。换头文件后重新生成，`test/vr-abi.test.ts` 依据头文件核对它，和 `components/_shared/openvr/` 的 `protos.ts`、`structs.ts`、游玩空间组件的 `vr.ts` 里手写的函数原型、结构体、常量 |
 | `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写用装着的最新版) | `components/_shared/d3d/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它，装着 Windows SDK 时依据头文件逐项比对 |
 | `gen-ort.ts` | `vendor/onnxruntime/onnxruntime_c_api.h` | `components/screen-translate/src/ort-api.ts`：ONNX Runtime 的接口版本号和 `OrtApi` 函数表里的函数名顺序。换头文件(换运行库的版本)后重新生成，`test/ort-abi.test.ts` 依据头文件核对它和 `ort.ts` 里手写的函数原型，并核对 `scripts/vendor-ocr.ts` 下载的运行库的次版本号就是头文件的接口版本 |
-| `gen-pointer.ts` | | `resources/vr/pointer.png`：VR 指针圆点，128 像素 |
+| `gen-pointer.ts` | | `components/steamvr/pointer.png`：VR 指针圆点，128 像素 |
 | `gen-logo.ts` | `resources/icon.png` | `components/window-shell/src/logo.png`：主窗口侧栏的标志，192 像素 |
 
 ## 许可证
@@ -249,7 +249,7 @@ npm 包的许可证全文：
 
 - 安装目录整个删掉。向导选目录时，路径里不含 `FoxPanel` 的会在后面加一层 `FoxPanel` 文件夹，包含的则作为安装目录，所以选一个名字里带 `FoxPanel` 的现成文件夹时，里面原有的文件在卸载和覆盖安装时一并删除。
 - 数据文件夹 `%APPDATA%\FoxPanel` 不删，重新安装后可继续使用。
-- SteamVR 里登记的应用清单保持不变(见 [SteamVR 悬浮面板](steamvr.md#连接))。
+- SteamVR 里登记的应用清单保持不变(VR 运行时登记的，见 [组件进程](component-process.md#vr-运行时))。
 
 ### 预装组件的版本号
 
@@ -408,10 +408,10 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 - 用仓库里装的 Electron 启动，`--user-data-dir` 指向系统临时目录下新建的 `foxpanel-smoke-…` 文件夹(每次启动各一个)，不影响日常使用的数据文件夹；调试端口由系统分配。
 - 启动时带环境变量 `FOXPANEL_NO_TELEMETRY=1`，检查时启动的程序不发在线记录(见 [在线统计](telemetry.md#不发的情况))。
 - 第一次是窗口方式：环境变量 `FOXPANEL_PANELS=1`，开发用的显示方把每块显示着的面板开成普通窗口，它的同时显示的上限设成 4。数据文件夹里预先放这些组件，均默认停用或放在开发文件夹里：时钟面板(`examples/panel-clock`)放进组件目录、先关着；一个只给检查用的侧栏页 `smoke.side-note`(由脚本生成的，带一项设置 `send`)放在一个开发文件夹里，开发者模式开着；三块只给检查用的面板(由脚本生成的，先关着)——`smoke.probe`(清单写了 `requires: ["panels"]`，页面里有一块能滚动的区域和一个按钮)和两块占位用的 `zsmoke.fill-a`、`zsmoke.fill-b`(组件顺序排在时钟后面，用于达到上限)。
-- 第二次是离屏方式：不带 `FOXPANEL_PANELS`，带 `FOXPANEL_VR_SIM=<脚本>`，SteamVR 组件不连 SteamVR、跑模拟脚本(见 [SteamVR 悬浮面板](steamvr.md#模拟模式))，它是生效的显示方；时钟(`examples/panel-clock`)和手腕时钟(`examples/panel-wrist`，附着在左手上、抬手才显示)两个示例的组件一开始就开着，所以有键盘、时钟、手腕时钟三块面板。离屏渲染、句柄复制进组件进程、D3D 复制、指点回页面这一段仅在这次启动中覆盖；要一块能建 D3D11 设备的显卡。
+- 第二次是离屏方式：不带 `FOXPANEL_PANELS`，带 `FOXPANEL_VR_SIM=<脚本>`，VR 运行时不连 SteamVR、跑模拟脚本(见 [SteamVR 悬浮面板](steamvr.md#模拟模式))，SteamVR 组件是生效的显示方、照常取用运行时；时钟(`examples/panel-clock`)和手腕时钟(`examples/panel-wrist`，附着在左手上、抬手才显示)两个示例的组件一开始就开着，所以有键盘、时钟、手腕时钟三块面板。离屏渲染、帧交给运行时、D3D 复制和贴到悬浮层、组件的指点回页面这一段仅在这次启动中覆盖；查运行时写的记录(各悬浮层的画面、纹理大小、位置、显示和隐藏的时间)和各页面收到的鼠标事件；要一块能建 D3D11 设备的显卡。
 - 启动时带两个开关(`--disable-backgrounding-occluded-windows`、`--disable-features=CalculateNativeWinOcclusion`)：窗口被其他窗口遮挡时页面照常算可见。未添加时面板的窗口被遮挡后，调试协议发的鼠标事件要等几秒才到页面，打字那几步会超时。
 - 要先有 `vendor/rime`(`npm run vendor:rime`)，不需要 SteamVR。全新的数据文件夹要部署词库，约二十秒(最多等 120 秒)；整轮约两分钟。只能在 Windows 上跑：窗口在系统里显示没有是经 koffi 问 user32 的 `IsWindowVisible`。
-- SteamVR 正在运行时：第一次启动里 SteamVR 组件(预装，默认开着)不是生效的显示方，处于待命状态：不连接 SteamVR、不开面板页面，SteamVR 自己的配置不会被修改(见 [SteamVR 悬浮面板](steamvr.md#连接和断开))。第二次启动跑的是模拟脚本，也不连 SteamVR。
+- SteamVR 正在运行时：第一次启动里 SteamVR 组件(预装，默认开着)不是生效的显示方，处于待命状态：不取用 VR 运行时、不开面板页面，SteamVR 自己的配置不会被修改(见 [SteamVR 悬浮面板](steamvr.md#取用和连接))。第二次启动跑的是模拟脚本，也不连 SteamVR。
 - 每一步打印「通过」或「失败」和原因。退出码：全部通过是 0，有步骤失败是 1，参数不认识是 2。
 - 中途失败、程序自己退出、按 Ctrl+C 时也会结束程序、删掉临时文件夹；结束程序只按自己启动的那个进程号。
 
