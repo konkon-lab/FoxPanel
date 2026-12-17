@@ -176,6 +176,7 @@ export type FromProcess =
   | { t: 'bus'; channel: string; data: unknown }
   | { t: 'log'; id: string; text: string; level?: LogLevel }
   | { t: 'status'; id: string; item: unknown }                // 组件上报的状态栏一项，null = 去掉
+  | { t: 'state'; id: string; value: unknown }                // 组件发布的自己的状态(整份)，null = 清空(组件卸载完时发)
   | PanelRequest
   | AppRequest
   | RelayRequest

@@ -25,6 +25,8 @@ const fox: PageApi = {
   relayUse: (name, on) => ipcRenderer.invoke(PAGE_IPC.relayUse, name, on) as Promise<void>,
   onRelay: fn => { ipcRenderer.on(PAGE_IPC.relayEvent, (_e, name: string, state: unknown, provider: string | null) => fn(name, state, provider)); },
   relayCall: (name, method, args, wait) => ipcRenderer.invoke(PAGE_IPC.relayCall, name, method, args, wait) as Promise<unknown>,
+  stateList: () => ipcRenderer.invoke(PAGE_IPC.stateList) as Promise<unknown>,
+  onState: fn => { ipcRenderer.on(PAGE_IPC.stateEvent, (_e, id: string, value: unknown) => fn(id, value)); },
 };
 
 contextBridge.exposeInMainWorld('fox', fox);

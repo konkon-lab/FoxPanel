@@ -5,7 +5,7 @@
 ## 页面
 
 - 地址是 `fox://<面板 id>.panel/panel.html`(`fox://` 协议见 [组件管理](component-manager.md#fox-协议))。每块面板的主机名不同，各是一个源：localStorage、IndexedDB 互不相通，也和主窗口(`fox://host`)分开。这一页是哪块面板由核心按窗口识别，不看地址。
-- 窗口由核心建(`src/main/panel-window.ts`)，显示方式由显示方决定：离屏窗口(画面是 GPU 共享纹理，一帧一帧交给显示方)或普通窗口(开发用的显示方)。两种都在沙箱里，preload 是权限受限的那一份(`src/preload/page.ts` → `dist/preload-page.cjs`)，`window.fox` 上只有 `PageApi`(`src/shared/types.ts`)的 15 个接口。
+- 窗口由核心建(`src/main/panel-window.ts`)，显示方式由显示方决定：离屏窗口(画面是 GPU 共享纹理，一帧一帧交给显示方)或普通窗口(开发用的显示方)。两种都在沙箱里，preload 是权限受限的那一份(`src/preload/page.ts` → `dist/preload-page.cjs`)，`window.fox` 上只有 `PageApi`(`src/shared/types.ts`)的 18 个接口。
 - 页面登记为面板页面(`src/main/senders.ts`)：能调的 IPC 只有取计划和外观、换深色、请显示方收起自己、远程服务的订阅和调用、总线、组件数据、写日志，并且只能用这一页加载的组件的 id、频道和它们声明了的远程服务；无法获得任何权限，不能导航到别的地址、不能开新窗口(见 [总体结构](architecture.md#安全边界))。
 - 内容安全策略(`src/panel/panel.html`)：脚本、样式、图片、字体只能来自页面自己和 `fox:`(图片、字体另外允许 `data:`，样式允许内联)；没有放行任何外站，页面无法访问外部地址；不能嵌框架(`iframe`)、不能开 worker、不能嵌插件。要联网的事放在组件的 `main` 部分。
 - 共享库：页面的 import map 把 `vue`、`cordis` 映射至宿主提供的同一文件(名单在 `src/shared/libs.ts` 的 `PANEL_LIBS`，import map 由 `scripts/build.ts` 生成)。组件 `import` 这两个模块时获得与宿主相同的模块，别的依赖自行打包进入口。
@@ -51,7 +51,7 @@
 
 `src/panel/main.ts`：
 
-1. 取外观和计划。
+1. 取外观和计划；取这一页加载的组件的状态(`ctx.state`，`state:list`)。
 2. 有皮肤时把它的 `<link>` 加在公共样式之后；`#root` 的宽高与本页宽高一致(一开始是计划里的)；计划的 `sound` 为真时装按键音。
 3. 给每个部件建好元素(这时还没放进页面)，根组件一加载就能从 `ctx.panel.parts(插槽名)` 看到有哪些部件。
 4. 建 Cordis 根上下文，提供 `i18n`、`overlay`。
@@ -63,7 +63,7 @@
 
 **面板大小随内容调整**：部件用 `ctx.slot.prefer({ width?, height? })` 报自己想要的大小(收窄在 `parts.ts` 的 `partSize`)，根组件在 `ctx.panel.parts(插槽名)` 每一项的 `preferred` 里看到(响应式)，自己决定怎么排、要不要调 `ctx.panel.resize(宽, 高)` 改这一页的宽高。`resize` 经 `window.fox.resize` 交给核心，核心返回调整后的宽高，宿主据此修改 `#root` 的大小和 `ctx.panel.width` / `height`；核心那边窗口同步调整大小、显示方得到新的纹理像素(见 [组件进程](component-process.md#面板页面))。宽高记在核心的页面上：页面重载后还是改后的，页面关闭后重新打开时恢复为清单的宽高。
 
-加载一个组件(`src/panel/services.ts` 的 `loadPlugin`)：从根上下文分出带 `id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel` 的子上下文，`import()` 入口取默认导出，`ctx.plugin(入口, config)`。入口没有默认导出、导入或启动出错时：取消它登记的总线监听，往运行日志记一行 `page load failed: …`，在它的元素里放 `.fox-notice.fox-failed`(「⚠ 组件名」)；别的组件照常加载。宿主自己没有别的文字。
+加载一个组件(`src/panel/services.ts` 的 `loadPlugin`)：从根上下文分出带 `id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel`(面板页面里另有 `state`)的子上下文，`import()` 入口取默认导出，`ctx.plugin(入口, config)`。入口没有默认导出、导入或启动出错时：取消它登记的总线监听，往运行日志记一行 `page load failed: …`，在它的元素里放 `.fox-notice.fox-failed`(「⚠ 组件名」)；别的组件照常加载。宿主自己没有别的文字。
 
 没有页面代码的部件(清单写了 `data` 和 `renderer`)没有入口，宿主替它生成一个插件：`inject` 只写清单 `renderer` 的该服务名，启动时调这个服务的 `mount(部件的上下文, 数据)`，由其绘制；服务没有 `mount` 时抛出 `service "<名>" cannot render data`，按加载出错处理。宿主不识别具体服务：只有布局 JSON 的布局组件写的是 `keys`，由按键渲染服务来画(见下面「按键渲染」)。
 
@@ -83,6 +83,7 @@
 | `slot` | 每个组件一份：根组件的是 `#root`，部件的是它在插槽里的元素，服务组件的是一个不在页面里的元素 | `src/panel/slot.ts` |
 | `panel` | 这一页的组件共用一份：面板 id、页面宽高和改宽高、深色、显示状态、各插槽的部件和这一刻用哪个、收起自己 | `src/panel/main.ts` |
 | `relay` | 远程服务(只能用，不能提供)；这一页的组件共用一份订阅 | `src/panel/relay.ts` |
+| `state` | 每个组件一份：它的主进程部分发布的状态(`ShallowRef<unknown>`，没有时为 `null`)；媒体页面、画布页面里没有 | `src/panel/main.ts`、`src/shared/state-refs.ts` |
 | 组件提供的服务(如 `kb`、`keys`) | 服务组件在页面代码里 `ctx.provide`：`kb` 来自输入法组件，`keys` 来自按键渲染 | 各服务组件 |
 
 各服务的成员见 [SDK](sdk.md)。
@@ -90,6 +91,7 @@
 - `relay` 仅能访问计划 `remotes` 中的名称：订阅或调用别的名字被主进程拒绝，页面控制台里记一行错误。
 - `storage` 读写的是主进程维护的组件数据(见 [组件管理](component-manager.md))；`log` 写进运行日志(见 [运行日志](logs.md))。两者均仅限用于这一页加载的组件。
 - `bus`：消息在页面里的监听之间直接送达，同时经主进程转给组件进程和别的页面。发的频道、收的频道都要以这一页加载的某个组件 id 加 `/` 开头(另外能收核心的 `core/` 频道)；页面里有监听的频道向核心登记，核心只把登记了的频道送来(见 [总体结构](architecture.md#各部分之间怎么往来))。
+- `state`：核心只把这一页加载的组件的状态发来(`state:event`)，页面加载时用 `state:list` 取一次当前的(取的期间推来的变化不被这一份盖掉)；媒体页面、画布页面调 `state:list` 被拒绝。见 [组件进程](component-process.md#总线组件数据日志状态栏组件的状态)。
 - `panel.hide()`：核心替页面调远程服务 `panels` 的 `open(这块面板的 id, false)`，调用者是这块面板。没有显示方时无效。收起后视为关闭，位置和大小保留：按总开关显示面板时它将一并恢复；它的组件关掉再打开时也重新出现。
 - `panel.onPad(fn)`：手柄输入的事件。显示方经 `PanelFeed.input({ kind: 'pad', pad })` 发送，核心收窄后仅转交给清单声明了 `panel.pieces` 的面板的页面(页面 IPC `page:pad-event`，preload 的 `onPad`)，页面宿主再次收窄后交给已登记的回调。画布页面不接收。
 - `panel.visible`：显示方让这一页画着。显示方停画时为假，页面不出帧；用它停掉定时器和动画。窗口方式下窗口最小化或被别的窗口完全遮住时它不变，页面由浏览器节流。留在空间里的面板等于正被显示着；附着在头显或手柄上的面板应显示但设备不可用、没抬手时显示方不停画，这时它也是真。preload 里记着最近一次的显示状态，登记回调时先补一次(`src/preload/visible.ts`)。
@@ -361,6 +363,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | `src/preload/page.ts`、`visible.ts` | 面板页面、画布页面和媒体页面的 preload(`PageApi`)；显示状态的记着和补发(不导入 electron) |
 | `src/main/panels.ts`、`panel-window.ts` | 核心持有的面板页面和画布页面、页面窗口的适配 |
 | `src/main/page-bus.ts` | 总线在页面一侧的登记和投递 |
+| `src/main/states.ts`、`src/shared/state-refs.ts` | 组件的状态：核心记着各组件最新的一份并发给读得到的页面；页面一侧每个组件一个响应式的值(主窗口也用) |
 | `src/main/pages.ts` | 媒体页面窗口 |
 | `src/main/senders.ts`、`src/main/ipc.ts` | 各窗口是哪种页面的登记、权限和页面限制；页面 IPC 的注册和每个通道谁能调 |
 | `sdk/keyboard.ts` | 输入状态、操作、语言、键盘设置、页面 `kb` 服务的类型(输入法组件的约定) |

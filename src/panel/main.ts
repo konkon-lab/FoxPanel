@@ -7,6 +7,7 @@ import { Context, type Plugin } from 'cordis';
 import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
 import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '@konkon-lab/foxpanel-sdk';
 import { readPad, type PadInput } from '../shared/host-protocol.ts';
+import { stateRefs } from '../shared/state-refs.ts';
 import type { PageComponent, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
@@ -30,6 +31,8 @@ fox.onPad(raw => {
   const pad = readPad(raw);
   if (pad) for (const fn of padListeners) fn(pad);
 });
+// 这一页加载的组件的主进程部分发布的状态
+const states = stateRefs(fox);
 
 // 弹层：每次打开建一层，盖住整个页面或根组件里指定的区域
 const overlayService: OverlayService = {
@@ -154,7 +157,8 @@ async function start(plan: PanelPlan): Promise<void> {
   root.provide('overlay', overlayService);
   // 加载一个组件，el 是它的元素(ctx.slot)；失败时在 el 里放标记
   const load = (c: PageComponent, el: HTMLElement): Promise<void> => (
-    loadPlugin(root, c, { slot: slotService(el, preferred.get(el)), panel: panelService }, 'data' in c ? dataPlugin(c.id, c.renderer, c.data) : undefined).catch(() => failed(el, c))
+    loadPlugin(root, c, { slot: slotService(el, preferred.get(el)), panel: panelService, state: { value: states.of(c.id) } }, 'data' in c ? dataPlugin(c.id, c.renderer, c.data) : undefined)
+      .catch(() => failed(el, c))
   );
   // 服务组件的页面部分：不占插槽，排在根组件和部件前面加载(别的组件用 inject 等它们)
   for (const c of plan.services) void load(c, document.createElement('div'));
@@ -179,6 +183,7 @@ followLook(document.documentElement, [rootEl, overlayEl]);
 Object.assign(look, await fox.look());
 const plan = await fox.plan();
 if (plan.kind !== 'panel') throw new Error('这一页不是面板页面');
+await states.start();
 // 页面的标题是面板的名字(显示在普通窗口里时是窗口标题)
 watchEffect(() => { document.title = i18nService.text(plan.root.name); });
 await start(plan);

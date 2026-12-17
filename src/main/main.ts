@@ -18,7 +18,8 @@ import { MediaPage } from './pages.ts';
 import { closeHandle, createPanelWindow, duplicate, openProcess } from './panel-window.ts';
 import { PanelPages, planIds, type PanelSpec } from './panels.ts';
 import { ServiceRelay } from './relay.ts';
-import { adopt, limitPermissions, Senders } from './senders.ts';
+import { adopt, limitPermissions, readsState, Senders } from './senders.ts';
+import { ComponentStates } from './states.ts';
 import { isLanguage, loadSettings, readApp, saveSettings } from './settings.ts';
 import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
@@ -82,6 +83,17 @@ const pageBus = new PageBus({
   send: (page, channel, data) => {
     const wc = webContents.fromId(page);
     if (wc && !wc.isDestroyed()) wc.send(IPC.busEvent, channel, data);
+  },
+});
+
+// 组件自己的状态：发给主窗口和加载了该组件的面板页面
+const states = new ComponentStates({
+  log,
+  send: (id, value) => {
+    for (const page of senders.readers(id)) {
+      const wc = webContents.fromId(page);
+      if (wc && !wc.isDestroyed()) wc.send(IPC.stateEvent, id, value);
+    }
   },
 });
 
@@ -273,6 +285,7 @@ function newHost(): ComponentHosts {
     log,
     appDir: path.join(DIST, '..'),
     bus: busToPages,
+    state: (id, value) => states.set(id, value),
     changed: () => components.hostChanged(),
     logs: () => logs.list,
     diagnostics,
@@ -327,6 +340,11 @@ function registerIpc(): void {
     busToPages(channel, data, e.sender.id);
   });
   ipc.on(IPC.busListen, POLICY.busListen, (e, channel, on) => pageBus.listen(e.sender.id, channel, on));
+  // 主窗口、面板页面加载时取读得到的各组件的状态
+  ipc.handle(IPC.stateList, POLICY.stateList, (e): Record<string, unknown> => {
+    const info = senders.get(e.sender.id);
+    return info ? states.list(id => readsState(info, id)) : {};
+  });
   // 面板页面、媒体页面、画布页面取自己的计划
   ipc.handle(PAGE_IPC.plan, POLICY.plan, (e): PanelPlan | MediaPlan | CanvasPlan => {
     if (senders.get(e.sender.id)?.kind === 'media') return mediaPlan();

@@ -25,6 +25,8 @@ const fox: FoxApi = {
   updateCheck: () => ipcRenderer.invoke(IPC.updateCheck) as Promise<void>,
   updateInstall: () => ipcRenderer.invoke(IPC.updateInstall) as Promise<void>,
   onBus: fn => { ipcRenderer.on(IPC.busEvent, (_e, channel: string, data: unknown) => fn(channel, data)); },
+  stateList: () => ipcRenderer.invoke(IPC.stateList) as Promise<unknown>,
+  onState: fn => { ipcRenderer.on(IPC.stateEvent, (_e, id: string, value: unknown) => fn(id, value)); },
   windowPlan: () => ipcRenderer.invoke(IPC.windowPlan) as Promise<CodeComponent[]>,
   onWindowPlan: fn => { ipcRenderer.on(IPC.windowPlanEvent, (_e, plan: CodeComponent[]) => fn(plan)); },
   logList: () => ipcRenderer.invoke(IPC.logList) as Promise<LogEntry[]>,

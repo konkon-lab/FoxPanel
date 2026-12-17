@@ -422,6 +422,8 @@ export const IPC = {
   relayUse: 'relay:use',
   relayCall: 'relay:call',
   relayEvent: 'relay:event',
+  stateList: 'state:list',
+  stateEvent: 'state:event',
 } as const;
 
 // 面板页面和媒体页面的 preload 用的通道；和 IPC 同名的键是同一个通道
@@ -442,6 +444,8 @@ export const PAGE_IPC = {
   relayUse: IPC.relayUse,
   relayCall: IPC.relayCall,
   relayEvent: IPC.relayEvent,
+  stateList: IPC.stateList,
+  stateEvent: IPC.stateEvent,
 } as const;
 
 // 页面的宽高(CSS 像素)
@@ -471,6 +475,9 @@ export interface PageApi {
   onRelay(fn: (name: string, state: unknown, provider: string | null) => void): void;
   // 调用远程服务的一个方法。wait 为 true 时等待结果；为 false 时提交至核心后立即返回
   relayCall(name: string, method: string, args: unknown[], wait: boolean): Promise<unknown>;
+  // 这一页加载的组件的状态：组件 id → 它的主进程部分最新发布的状态(没发布过的不在里面)；只有面板页面能调
+  stateList(): Promise<unknown>;
+  onState(fn: (id: string, value: unknown) => void): void;   // 这一页加载的一个组件的状态变了；null = 清空
 }
 
 // 主窗口的 window.fox(dist/preload.cjs)
@@ -492,6 +499,8 @@ export interface FoxApi {
   storageCall(id: string, call: StorageOp): Promise<unknown>;   // 组件的数据
   busSend(channel: string, data: unknown): void;
   onBus(fn: (channel: string, data: unknown) => void): void;
+  stateList(): Promise<unknown>;                      // 各组件的状态：组件 id → 主进程部分最新发布的状态(没发布过的不在里面)
+  onState(fn: (id: string, value: unknown) => void): void;   // 一个组件的状态变了；null = 清空
   updateState(): Promise<UpdateState>;
   onUpdate(fn: (s: UpdateState) => void): void;
   updateCheck(): Promise<void>;

@@ -9,6 +9,7 @@
 // 翻译组件定的 translator 在 translation.ts，语音输入组件定的 recognizer 在 dictation.ts，这里一并导出。
 
 import type { Context } from 'cordis';
+import type { ShallowRef } from 'vue';
 import type { RecognizerCalls, RecognizerState } from './dictation.ts';
 import type {
   DictationCalls, DictationState, KbEvents, KbService, KeyboardCalls, KeyboardEngineCalls, KeyboardEngineState, KeyboardState, OutputCalls, OutputState, TranslationCalls, TranslationState,
@@ -54,6 +55,12 @@ export interface StorageService {
 export interface BusService {
   send(channel: string, data?: unknown): void;
   on(channel: string, fn: (data: unknown) => void): () => void;   // 返回取消函数；组件卸载时自动取消
+}
+
+// 本组件的状态(主窗口、面板页面里读)：主进程部分用 ctx.state.set 发布的最新一份，响应式；
+// 没发布过、主进程部分不在(没加载、卸载了、进程退出了)时为 null。值是 unknown，自己收窄。媒体页面、画布页面里没有
+export interface ReadStateService {
+  readonly value: ShallowRef<unknown>;
 }
 
 // ---------- 远程服务 ----------
@@ -323,6 +330,7 @@ export interface PageServices {
   config: Record<string, unknown>;   // 设置(已补默认值，不含 secret)
   log(text: string, level?: LogLevel): void;   // 写进运行日志；级别默认 info
   relay: RelayService;       // 只有 use；名字要在本组件清单的 requires 或 uses 里
+  state: ReadStateService;   // 本组件主进程部分发布的状态
 }
 
 export type PageContext = Context & PageServices;
@@ -378,6 +386,13 @@ export interface OscService {
 // 状态栏里本组件的一项：null = 去掉；组件停用时自动去掉
 export interface StatusService {
   set(item: StatusItem | null): void;
+}
+
+// 本组件的状态：发布整份(能存成 JSON 的值，不超过 256 KB，超过的丢弃并记一行警告)，宿主记着最新的一份，
+// 交给本组件在主窗口和面板页面里的部分(ctx.state.value)，不给别的组件。和总线消息按发出的先后送达，宿主不合并、不节流。
+// 组件卸载完、进程退出时宿主清空(读的一方得到 null)
+export interface StateService {
+  set(value: unknown): void;
 }
 
 // 运行日志：接收每一行(首先推送内存中已有的行)，返回取消函数
@@ -459,6 +474,7 @@ export interface MainServices {
   app: AppService;
   usage: UsageService;                          // 组件提供，见上
   status: StatusService;
+  state: StateService;                          // 本组件的状态，主窗口、面板页面里的部分读
   logs: LogsService;
   diagnostics: DiagnosticsService;
   osc: OscService;                              // 组件提供，要 inject
@@ -561,6 +577,7 @@ export interface WindowServices {
   window: WindowService;
   i18n: WindowI18nService;
   bus: BusService;
+  state: ReadStateService;           // 本组件主进程部分发布的状态
   usage: WindowUsageService;         // 组件提供，要 inject
   components: WindowComponentsService;   // 组件管理提供，要 inject
   settings: WindowSettingsService;   // 设置组件提供，要 inject

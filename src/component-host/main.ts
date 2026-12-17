@@ -5,7 +5,7 @@ import { Context, type Fiber, type Plugin } from 'cordis';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type {
-  AppService, CanvasHostService, LogEntry, LogsService, PanelFeed, PanelFrame, PanelsHostService, RelayService, RemoteOptions, Serving, StatusService,
+  AppService, CanvasHostService, LogEntry, LogsService, PanelFeed, PanelFrame, PanelsHostService, RelayService, RemoteOptions, Serving, StateService, StatusService,
 } from '@konkon-lab/foxpanel-sdk';
 import { createBus, relayOver, storageOver, WAIT_LOG_MS, waitingFor, waitingText, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
 import { canvasId, type AppInfo, type FromProcess, type HostComponent, type PanelPageState, type RelayProvider, type ToProcess } from '../shared/host-protocol.ts';
@@ -300,6 +300,22 @@ function statusFor(id: string, owner: Owned): StatusService {
   };
 }
 
+// 发布过状态的组件：卸载完时发清空
+const stated = new Set<string>();
+
+// 组件自己的状态：发给宿主，宿主转给本组件在主窗口和面板页面里的部分；组件卸载之后不再发
+function stateFor(id: string, owner: Owned): StateService {
+  let live = true;
+  owner.add(() => { live = false; });
+  return {
+    set(value) {
+      if (!live) return;
+      stated.add(id);
+      post({ t: 'state', id, value: value ?? null });
+    },
+  };
+}
+
 let run = '';
 let nextToken = 0;
 type DiagnosticListener = Parameters<DiagnosticsService['on']>[0];
@@ -466,6 +482,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     storage: storageOver(call => ask(req => ({ t: 'storage', id: c.id, req, call }))),
     bus: mine.bus,
     status: statusFor(c.id, owned),
+    state: stateFor(c.id, owned),
     logs: logsFor(owned),
     diagnostics: diagnosticsFor(c.id, owned),
     panels: panelsFor(c.id, owned),
@@ -503,6 +520,7 @@ async function unload(id: string): Promise<void> {
     logError(id, 'unload', e);
   }
   entry.owned.release(fn => guard(id, 'unload', fn));
+  if (stated.delete(id)) post({ t: 'state', id, value: null });
 }
 
 // 按新的组件列表：卸载有变化和已移除的组件，按列表顺序加载新增和有变化的组件

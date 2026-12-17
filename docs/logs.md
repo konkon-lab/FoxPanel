@@ -29,6 +29,7 @@
 | 组件加载 5 秒后还在等服务；面板的根组件里始终不存在部件所需的插槽元素 | `waiting for service: <服务名>`、`not loaded: the panel has no element for slot <插槽名>`(warn) | 组件 id |
 | 面板页面加载失败、页面的进程退出；面板页面建不出来 | `panel page failed: …`、`panel page not opened: …`(error) | 面板 id |
 | 页面发来、不转发的总线消息(频道名不合格、`core/` 的频道、太大、带普通数据以外的值) | 宿主记一行 `bus message … dropped: …`(warn)，同一种原因 10 秒一行(`src/main/page-bus.ts`) | 空 |
+| 主进程组件发布的、丢弃的状态(存成 JSON 超过 256 KB、带普通数据以外的值) | 宿主记一行 `state dropped: …`(warn)，同一个组件的同一种原因 10 秒一行(`src/main/states.ts`) | 组件 id |
 | 页面发来、主进程不处理的 IPC | 宿主记一行 `ipc <通道> refused: …`(warn)，同一个通道的同一个原因 10 秒一行(`src/main/ipc.ts`) | 空 |
 | 进程异常 | 子进程退出(warn)、页面进程退出(error)、主进程未捕获的异常(error) | 空 |
 

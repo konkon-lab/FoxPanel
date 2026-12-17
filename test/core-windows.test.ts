@@ -47,6 +47,8 @@ Object.assign(globalThis, {
     logWrite: (source: string, text: string, level?: string): void => { logs.push(`${source} [${level ?? 'info'}] ${text}`); },
     busSend: (): void => undefined,
     onBus: (): void => undefined,
+    stateList: (): Promise<unknown> => Promise.resolve({}),
+    onState: (): void => undefined,
     onWindowPlan: (fn: (p: CodeComponent[]) => void): void => { pushPlan = fn; },
     windowPlan: (): Promise<CodeComponent[]> => Promise.resolve(plan()),
   } },

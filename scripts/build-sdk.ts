@@ -48,7 +48,7 @@ fs.writeFileSync(path.join(out, 'package.json'), `${JSON.stringify({
   repository: pkg.repository,
   publishConfig: { access: 'public' },
   peerDependencies: { cordis: pkg.dependencies['cordis'], vue: `^${pkg.dependencies['vue'] ?? pkg.devDependencies['vue'] ?? ''}` },
-  // 仅在编写主窗口组件、使用 @konkon-lab/foxpanel-window 时需要 vue
+  // 仅在编写主窗口组件、使用 @konkon-lab/foxpanel-window、读 ctx.state 时需要 vue
   peerDependenciesMeta: { vue: { optional: true } },
 }, null, 2)}\n`);
 fs.copyFileSync(path.join(root, 'docs', 'sdk.md'), path.join(out, 'README.md'));

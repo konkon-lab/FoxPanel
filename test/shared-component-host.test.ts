@@ -187,6 +187,53 @@ test('总线：已卸载的组件不再接收后续消息，重载的组件仅�
   assert.deepEqual(logsOf(() => send({ t: 'bus', channel: 'ch', data: 'y' })), ['t.b bus y']);
 });
 
+// 发布状态的组件：加载时发布设置里的 state，并在总线上发一条；把手记在 globalThis 上，卸载后还能调
+fs.writeFileSync(path.join(dir, 'state.mjs'), `export default {
+  name: 'state-probe',
+  apply(ctx) {
+    globalThis.stateOf = globalThis.stateOf ?? {};
+    globalThis.stateOf[ctx.id] = ctx.state;
+    if (ctx.config.state === undefined) return;
+    ctx.state.set(ctx.config.state);
+    ctx.bus.send(ctx.id + '/after', 1);
+    ctx.state.set(undefined);
+  },
+};
+`);
+const stateComp = (name: string, config: Record<string, unknown> = {}): HostComponent => (
+  { id: `t.${name}`, file: path.join(dir, 'state.mjs'), mtime: 1, config, exposed: {} }
+);
+const stateOf = (id: string): { set(value: unknown): void } | undefined => (globalThis as { stateOf?: Record<string, { set(value: unknown): void }> }).stateOf?.[id];
+// 进程发出的状态和总线消息
+const stateMessages = (list: readonly FromProcess[]): unknown[] => list.flatMap(m => (m.t === 'state' || (m.t === 'bus' && m.channel.endsWith('/after')) ? [m] : []));
+
+test('组件的状态：set 发给宿主(undefined 按 null)，和总线消息按发出的先后；卸载完时发清空，没发布过的不发；卸载后的把手不再发', async () => {
+  await start([]);
+  let from = posted.length;
+  await apply([stateComp('s', { state: { n: 1 } }), stateComp('quiet')]);
+  assert.deepEqual(stateMessages(posted.slice(from)), [
+    { t: 'state', id: 't.s', value: { n: 1 } },
+    { t: 'bus', channel: 't.s/after', data: 1 },
+    { t: 'state', id: 't.s', value: null },
+  ]);
+  // 重载：卸载完清空，加载后发布新的
+  from = posted.length;
+  await apply([stateComp('s', { state: 2 }), stateComp('quiet')]);
+  assert.deepEqual(stateMessages(posted.slice(from)).filter(m => (m as FromProcess).t === 'state'), [
+    { t: 'state', id: 't.s', value: null },
+    { t: 'state', id: 't.s', value: 2 },
+    { t: 'state', id: 't.s', value: null },
+  ]);
+  const old = stateOf('t.s');
+  from = posted.length;
+  await apply([]);
+  assert.deepEqual(stateMessages(posted.slice(from)), [{ t: 'state', id: 't.s', value: null }]);
+  from = posted.length;
+  old?.set(3);
+  stateOf('t.quiet')?.set(4);
+  assert.deepEqual(posted.slice(from), []);
+});
+
 // 把读到的 ctx.exposed、apply 收到的设置、ctx.config 写进日志的组件
 const EXPOSED_PLUGIN = `export default {
   name: 'exposed-probe',

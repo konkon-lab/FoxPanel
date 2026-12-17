@@ -1,5 +1,5 @@
 // 组件进程的宿主端：启动、组件列表变了时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、存储、总线、日志；
-// 接收组件上报的状态栏项；远程服务、面板页面的消息和组件的通用请求交给宿主对应的部分。
+// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面的消息和组件的通用请求交给宿主对应的部分。
 
 import { utilityProcess, type UtilityProcess } from 'electron';
 import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess } from '../../shared/host-protocol.ts';
@@ -24,6 +24,7 @@ export interface HostDeps {
   diagnostics: Diagnostics;
   log: Log;
   bus(channel: string, data: unknown): void;           // 组件进程发出的总线消息 → 页面
+  state(id: string, value: unknown): void;             // 组件的状态(null = 清空) → 该组件在主窗口和面板页面里的部分
   changed(): void;                                     // 状态、加载错误变了
   logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
   gone(host: ComponentHost): void;                     // 该进程已停止或退出
@@ -55,9 +56,10 @@ export class ComponentHost {
     const sig = JSON.stringify(components);
     if (sig === this.signature && (this.proc || this.status === 'crashed')) return;
     this.signature = sig;
+    const ids = new Set(components.map(c => c.id));
+    for (const c of this.components) if (!ids.has(c.id)) this.deps.state(c.id, null);
     this.components = components;
     if (this.proc && components.length) {
-      const ids = new Set(components.map(c => c.id));
       for (const id of [...this.errors.keys()]) if (!ids.has(id)) this.errors.delete(id);
       for (const id of [...this.items.keys()]) if (!ids.has(id)) this.items.delete(id);
       this.post({ t: 'apply', components });
@@ -110,9 +112,12 @@ export class ComponentHost {
     });
   }
 
-  // 进程已退出或正在停止：清除其上报的状态栏项，通知宿主
+  // 进程已退出或正在停止：清除其上报的状态栏项和其组件的状态，通知宿主
   private detach(): void {
-    for (const c of this.components) this.deps.diagnostics.stop(c.id);
+    for (const c of this.components) {
+      this.deps.diagnostics.stop(c.id);
+      this.deps.state(c.id, null);
+    }
     this.proc = null;
     this.items.clear();
     this.deps.gone(this);
@@ -257,6 +262,10 @@ export class ComponentHost {
         else this.items.delete(m.id);
         return;
       }
+      // 只收这个进程正在运行的组件发的；已移出列表的组件卸载时发的清空也不收(移出时已清空)
+      case 'state':
+        if (this.runs(m.id)) this.deps.state(m.id, m.value ?? null);
+        return;
       case 'pnOpen': case 'pnCanvas': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps': case 'pnResize':
         return this.deps.panels(m, this);
       case 'rvServe': case 'rvClose': case 'rvState': case 'rvUse': case 'rvEvery': case 'rvCall': case 'rvResult':

@@ -25,6 +25,7 @@ interface Rig {
   changed(): number;              // deps.changed 被调了几次
   gone: ComponentHost[];          // deps.gone 收到的进程
   bus: [string, unknown][];       // 转给页面的总线消息
+  states: [string, unknown][];    // deps.state 收到的组件状态
   relay: [RelayRequest, ComponentHost][];     // deps.relay 收到的消息和发它的进程
   requests: [AppRequest, ComponentHost][];    // deps.request 收到的消息和发它的进程
   panels: [PanelRequest, ComponentHost][];    // deps.panels 收到的消息和发它的进程
@@ -48,6 +49,7 @@ function rig(t: TestContext): Rig {
   let info = INFO;
   const gone: ComponentHost[] = [];
   const bus: [string, unknown][] = [];
+  const states: [string, unknown][] = [];
   const relay: Rig['relay'] = [];
   const requests: Rig['requests'] = [];
   const panels: Rig['panels'] = [];
@@ -57,7 +59,7 @@ function rig(t: TestContext): Rig {
     file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
     log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
     logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
-    bus: (channel, data) => bus.push([channel, data]), changed: () => { changed++; }, gone: h => gone.push(h),
+    bus: (channel, data) => bus.push([channel, data]), state: (id, value) => states.push([id, value]), changed: () => { changed++; }, gone: h => gone.push(h),
     info: () => info, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
   });
   t.after(() => {
@@ -65,7 +67,7 @@ function rig(t: TestContext): Rig {
     for (const p of electron.forked) p.emit('exit', 0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, relay, requests, panels, logged };
+  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, logged };
 }
 
 test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划中不存在的独立进程予以停止并发出通知，其上报的状态栏项不再计入', t => {
@@ -235,6 +237,36 @@ test('一个进程发的总线消息转给别的进程和页面，不发回它�
   assert.deepEqual(own?.sent.at(-1), { t: 'bus', channel: 'c', data: 1 });
   assert.ok(!kinds(shared).includes('bus'));
   assert.deepEqual(r.bus, [['c', 1]]);
+});
+
+test('组件的状态：只收进程正在运行的组件发的，按收到的先后交给宿主；组件移出列表、进程退出时清空，之后迟到的不收', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.y'), comp('a.own', true)]);
+  const [shared, own] = electron.forked;
+  say(shared, { t: 'state', id: 'a.x', value: { n: 1 } });
+  say(shared, { t: 'bus', channel: 'a.x/c', data: 1 });
+  say(shared, { t: 'state', id: 'a.own', value: 'not here' });
+  say(own, { t: 'state', id: 'a.own', value: 2 });
+  // 重载期间：卸载完发清空，加载后发新的
+  say(shared, { t: 'state', id: 'a.x', value: null });
+  say(shared, { t: 'state', id: 'a.x', value: { n: 2 } });
+  assert.deepEqual(r.states, [['a.x', { n: 1 }], ['a.own', 2], ['a.x', null], ['a.x', { n: 2 }]]);
+  assert.deepEqual(r.bus, [['a.x/c', 1]]);
+
+  r.states.length = 0;
+  r.hosts.load([comp('a.y'), comp('a.own', true)]);
+  assert.deepEqual(r.states, [['a.x', null]]);
+  say(shared, { t: 'state', id: 'a.x', value: { n: 3 } });
+  say(shared, { t: 'state', id: 'a.x', value: null });
+  assert.deepEqual(r.states, [['a.x', null]]);
+
+  r.states.length = 0;
+  own?.emit('exit', 1);
+  assert.deepEqual(r.states, [['a.own', null]]);
+  r.states.length = 0;
+  void r.hosts.stop();
+  assert.deepEqual(r.states, [['a.y', null]]);
 });
 
 test('进程启动时 load 携带运行标识、应用信息和面板目录，之后应用信息和面板目录变化时发送至全部进程', t => {

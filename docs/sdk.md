@@ -150,7 +150,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 ## 主窗口页面组件(WindowContext)
 
-主窗口里的代码(清单的 `window` 入口，哪种组件都能写)获得 `WindowContext`：`id`、`config`(不含 secret)、`log`、`bus`、`window`、`i18n`，没有 `ctx.storage`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
+主窗口里的代码(清单的 `window` 入口，哪种组件都能写)获得 `WindowContext`：`id`、`config`(不含 secret)、`log`、`bus`、`state`(本组件主进程部分的状态，见「ctx.state」)、`window`、`i18n`，没有 `ctx.storage`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
 
 `ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`component-details` 组件详情里的一节、`app` 整个窗口上的内容、`layout` 铺满窗口的外壳、`dashboard` 仪表盘上的一张卡片(`area` 写 `left` / `right` 选列，不写是左列))；`ctx.window.settings({ id, title, order?, keys?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
 
@@ -162,7 +162,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 ## 页面组件(PageContext)
 
-面板页面里的组件(根组件、部件、服务组件的页面部分)都获得 `PageContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`panel`，全局服务 `i18n`、`overlay`(要 `inject`)。媒体页面里的组件只有 `id`、`config`、`storage`、`bus`、`log`、`relay`；画布页面里的那个入口获得 `CanvasContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`i18n`，没有 `panel`、`overlay`。页面的 `window.fox` 是宿主用的，组件不要直接用它(它的回调不能返回值：返回值无法跨越页面和 preload 之间的边界)。
+面板页面里的组件(根组件、部件、服务组件的页面部分)都获得 `PageContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`state`、`slot`、`panel`，全局服务 `i18n`、`overlay`(要 `inject`)。媒体页面里的组件只有 `id`、`config`、`storage`、`bus`、`log`、`relay`；画布页面里的那个入口获得 `CanvasContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`i18n`，没有 `panel`、`overlay`。页面的 `window.fox` 是宿主用的，组件不要直接用它(它的回调不能返回值：返回值无法跨越页面和 preload 之间的边界)。
 
 ### ctx.panel
 
@@ -791,6 +791,22 @@ ctx.bus.send('me.hello/ping', { n: 1 });
 | 频道 | 数据 | 说明 |
 |---|---|---|
 | `core/component-removed` | 组件 id | 一个组件卸载完成(它的设置、secret、`ctx.storage` 数据已删)；替别的组件存了数据的组件在这时清理 |
+
+### ctx.state
+
+组件自己的状态：主进程部分写，同一个组件在主窗口和面板页面里的部分读。用来把主进程部分的进度、设备、模型文件这类情况交给自己的界面，不用再在总线上拼「推状态 + 要一次」。
+
+- 主进程组件(`MainContext`)：`ctx.state.set(value)` 发布整份状态。`value` 是普通数据(同总线消息)，存成 JSON 不超过 256 KB，超过的或不是普通数据的丢弃并记一行警告。宿主记着最新的一份；和 `ctx.bus` 发的消息按发出的先后送达，不合并、不节流。要分开的几样放进同一个对象的不同字段。
+- 主窗口组件(`WindowContext`)和面板页面里的组件(`PageContext`)：`ctx.state.value` 是 Vue 的 `ShallowRef<unknown>`，值是本组件主进程部分最新发布的那份；没发布过、主进程部分不在(没加载、卸载了、组件进程退出了)时为 `null`。页面晚于主进程部分加载时，加载时就拿到当前的一份。值没经过收窄，自己收窄；主进程部分重载时会先变成 `null` 再变成新的一份，不想让界面闪一下时，收窄失败或为 `null` 时保留上一份。
+- 只给本组件：面板页面里只有加载了这个组件的那几页读得到；媒体页面、画布页面里没有 `ctx.state`，用 `ctx.bus`。这不是权限隔离(主窗口里的组件同在一页，主窗口收得到全部总线消息)。
+- 页面发给主进程部分的操作(下载、删除、试听等)照旧走 `ctx.bus`。
+
+```js
+// 主进程部分
+ctx.state.set({ downloading: 0.4, models: ['small'] });
+// 主窗口里
+const view = computed(() => readMyState(ctx.state.value.value));
+```
 
 ### 事件
 

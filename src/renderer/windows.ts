@@ -11,6 +11,7 @@ import { createPlanRunner } from './plan.ts';
 import type { Text } from '../shared/manifest.ts';
 import type { CodeComponent, LogLevel } from '../shared/types.ts';
 import { createBus } from '../shared/component-services.ts';
+import { stateRefs } from '../shared/state-refs.ts';
 import { errorText, isObject } from '../shared/util.ts';
 
 export interface RegisteredPage {
@@ -84,6 +85,9 @@ const hub = createBus((channel, data) => fox.busSend(channel, data), (channel, e
 fox.onBus(hub.deliver);
 const unloads = new Map<string, () => Promise<void>>();   // 组件 id → 卸载它(停掉插件、取消总线监听)
 
+// 各组件的主进程部分发布的状态：组件重新加载时拿到的是同一个响应式的值
+const states = stateRefs(fox);
+
 // 加载一个组件：apply 中的登记暂存于 pending，加载完成后整批写入登记表(重新加载时旧的登记到这时才被替换)；之后登记的直接进表
 async function load(c: CodeComponent, index: number): Promise<void> {
   let pending: Registry | null = { pages: [], slots: [], settings: [] };
@@ -127,7 +131,7 @@ async function load(c: CodeComponent, index: number): Promise<void> {
       return add(r => r.settings, { id, title, order: orderOf(o['order']), owner: c.id, index, keys, component: isComponent(component) ? markRaw(component) : null });
     },
   };
-  const ctx = root.extend({ id: c.id, config: c.config, log, bus, window: service, i18n: { define } });
+  const ctx = root.extend({ id: c.id, config: c.config, log, bus, state: { value: states.of(c.id) }, window: service, i18n: { define } });
   try {
     const plugin = (await import(/* @vite-ignore */ c.url) as { default?: Plugin }).default;
     if (!plugin) throw new Error('入口没有默认导出');
@@ -156,6 +160,7 @@ export async function startWindows(): Promise<void> {
     failed: (id, e) => fox.logWrite(id, `page reload failed: ${errorText(e)}`, 'error'),
   });
   fox.onWindowPlan(runner.next);
+  await states.start();
   await runner.start(await fox.windowPlan());
   windows.ready = true;
 }

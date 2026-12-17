@@ -1,4 +1,4 @@
-// 页面的边界：每个窗口是哪种页面(登记表)、它能用哪些组件 id、总线频道和远程服务、可获得哪些权限、
+// 页面的边界：每个窗口是哪种页面(登记表)、它能用哪些组件 id、总线频道和远程服务、读得到哪些组件的状态、可获得哪些权限、
 // 它的页面限制(不能去别的地址、子框架不能加载地址、不能开新窗口、WebRTC 不发 UDP 包)、会话的限制(权限白名单、不能下载)。
 // 只有数据和函数，不导入 electron。
 
@@ -51,6 +51,11 @@ export class Senders {
     return this.pages.get(id);
   }
 
+  // 读得到这个组件的状态的窗口(webContents 的 id)
+  readers(component: string): number[] {
+    return [...this.pages].flatMap(([id, info]) => (readsState(info, component) ? [id] : []));
+  }
+
   // 媒体页面的加载列表变了：以新的组件 id 和远程服务名整体替换
   loadMedia(ids: Iterable<string>, remotes: Iterable<string> = []): void {
     const next: SenderInfo = { kind: 'media', ids: new Set(ids), remotes: new Set(remotes) };
@@ -61,6 +66,11 @@ export class Senders {
 // 页面能不能用这个组件 id 名下的数据和日志：主窗口都可以，媒体页面、面板页面、画布页面只能用自己加载的组件
 export function ownsComponent(info: SenderInfo, component: unknown): boolean {
   return info.kind === 'window' || (typeof component === 'string' && info.ids.has(component));
+}
+
+// 页面能不能读这个组件的状态：主窗口都可以，面板页面只能读自己加载的组件的；媒体页面、画布页面不可以
+export function readsState(info: SenderInfo, component: unknown): boolean {
+  return (info.kind === 'window' || info.kind === 'panel') && ownsComponent(info, component);
 }
 
 // 页面能不能往这个总线频道发：主窗口都可以，媒体页面、面板页面、画布页面的频道要以自己加载的某个组件 id 加「/」开头

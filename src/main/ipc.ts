@@ -11,6 +11,7 @@ const WARN_MS = 10_000;   // 同一个原因的警告日志最少隔这么久写
 const NONE: readonly SenderKind[] = [];                              // 主进程推给页面的通道：页面不能往里发
 const WINDOW: readonly SenderKind[] = ['window'];
 const PANEL: readonly SenderKind[] = ['panel'];
+const READERS: readonly SenderKind[] = ['window', 'panel'];          // 读得到组件状态的两种页面
 const PAGES: readonly SenderKind[] = ['media', 'panel', 'canvas'];    // 用窄 preload 的三种页面
 const ALL: readonly SenderKind[] = ['window', 'media', 'panel', 'canvas'];
 
@@ -66,6 +67,8 @@ export const POLICY: Record<Channel, readonly SenderKind[]> = {
   relayUse: PAGES,
   relayCall: PAGES,
   relayEvent: NONE,
+  stateList: READERS,
+  stateEvent: NONE,
   plan: PAGES,
   look: PAGES,
   lookEvent: NONE,

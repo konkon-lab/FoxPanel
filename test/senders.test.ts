@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adopt, limitPermissions, lockDown, mayCheck, mayRequest, hearsChannel, ownsChannel, ownsComponent, Senders, usesRemote, type SenderInfo } from '../src/main/senders.ts';
+import { adopt, limitPermissions, lockDown, mayCheck, mayRequest, hearsChannel, ownsChannel, ownsComponent, readsState, Senders, usesRemote, type SenderInfo } from '../src/main/senders.ts';
 
 const ids = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.ids] : null);
 const remotes = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.remotes] : null);
@@ -62,6 +62,24 @@ test('组件 id：主窗口都能用，媒体页面和面板页面只能用自�
   assert.deepEqual([owns(3, 'a.shell'), owns(3, 'a.tts'), owns(3, ['a.shell'])], [true, false, false]);
   s.loadMedia(['a.asr']);
   assert.deepEqual([owns(2, 'a.tts'), owns(2, 'a.asr')], [false, true]);
+});
+
+test('组件的状态：主窗口读得到全部，面板页面只读得到自己加载的组件的；媒体页面、画布页面读不到；readers 列出读得到的窗口', () => {
+  const s = new Senders();
+  s.add(1, 'window');
+  s.add(2, 'media', ['a.tts']);
+  s.addPanel(3, 'a.shell', ['a.shell', 'a.result'], []);
+  s.addPanel(4, 'a.clock', ['a.clock'], []);
+  s.addCanvas(5, 'a.result', []);
+  const reads = (page: number, id: unknown): boolean => {
+    const info = s.get(page);
+    return !!info && readsState(info, id);
+  };
+  assert.deepEqual([reads(1, 'a.tts'), reads(1, 'a.result'), reads(3, 7)], [true, true, false]);
+  assert.deepEqual([reads(2, 'a.tts'), reads(3, 'a.result'), reads(3, 'a.clock'), reads(4, 'a.clock'), reads(5, 'a.result')], [false, true, false, true, false]);
+  assert.deepEqual([s.readers('a.result'), s.readers('a.tts'), s.readers('a.clock')], [[1, 3], [1], [1, 4]]);
+  s.remove(3);
+  assert.deepEqual(s.readers('a.result'), [1]);
 });
 
 test('总线频道：主窗口都能发，媒体页面和面板页面只能发以自己加载的组件 id 加「/」开头的', () => {

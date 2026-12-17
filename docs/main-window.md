@@ -119,11 +119,11 @@
 
 `windows.ts` 对每一项：
 
-1. 从 Cordis 根上下文分出一个子上下文，带上 `id`、`config`、`log`、`bus`、`window`、`i18n`(类型 `WindowContext`，见 [SDK](sdk.md))。
+1. 从 Cordis 根上下文分出一个子上下文，带上 `id`、`config`、`log`、`bus`、`state`、`window`、`i18n`(类型 `WindowContext`，见 [SDK](sdk.md))。
 2. `import` 入口，把默认导出当插件装上。入口没有默认导出或加载出错时写一行错误日志 `page load failed: …`，别的组件照常。
 3. `apply` 里登记的页面、插槽、设置页内容先暂存，加载完整批放进登记表；之后登记的直接进表。登记函数都返回撤销函数，组件卸载时全部移除。
 
-`ctx.bus` 的消息在主窗口的组件之间直接送达，同时经宿主转给组件进程，和登记了这个频道的面板页面、媒体页面；别处发的总线消息主窗口均可接收。组件之间的服务用 Cordis 的 `ctx.provide` / `inject`，只在主窗口这一个页面里有效。
+`ctx.bus` 的消息在主窗口的组件之间直接送达，同时经宿主转给组件进程，和登记了这个频道的面板页面、媒体页面；别处发的总线消息主窗口均可接收。`ctx.state.value` 是这个组件的主进程部分发布的状态(各组件一个响应式的值，组件重新加载时还是同一个；`src/shared/state-refs.ts`)：主窗口加载组件之前用 `fox.stateList()` 一次取到当前的全部状态(整页重新加载后也一样)，之后的变化经 `fox.onState` 推来。组件之间的服务用 Cordis 的 `ctx.provide` / `inject`，只在主窗口这一个页面里有效。
 
 加载列表变了(组件开关、顺序、设置变化)，主进程把新的推过来(`plan.ts`)：
 
