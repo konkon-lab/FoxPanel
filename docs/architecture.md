@@ -1,6 +1,6 @@
 # 总体结构
 
-FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具体功能，VR 悬浮面板、OSC 收发、外部设备都由组件接入，任何组件都能提供自己的面板，键盘和输入法是预装的一块面板。核心只做加载器、配置存取、安全边界、特权能力的 API 和公共底座，面板、把面板显示进 VR 的显示方、输入法、发送目标、主窗口的每一页都是组件。本文介绍面板相关概念、核心与组件的分工、组件代码运行于哪些进程和页面、它们之间怎么往来、源码放在哪。
+FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都能提供自己的面板，键盘和输入法是预装的一块面板。核心做加载器、配置存取、安全边界、特权能力的 API、公共底座，以及 VR 运行时(和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成、手柄动作)；面板怎么摆、怎么交互，以及截图翻译、游玩空间这些功能，仍由组件提供。面板、把面板显示进 VR 的显示方、输入法、发送目标、OSC 收发、主窗口的每一页都是组件。本文介绍面板相关概念、核心与组件的分工、组件代码运行于哪些进程和页面、它们之间怎么往来、源码放在哪。
 
 ## 面板和显示方
 
@@ -16,7 +16,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 三层开关相互独立：组件开关(核心的 `config.json`) → 面板打开 / 收起(显示方的布局) → 页面在不在、画不画(核心按显示方的要求)。面板进目录时算打开，随显示方的总开关一同显示；如需隐藏某块面板，在组件页停用其组件。程序里没有单独管理面板的界面。
 
-- 核心不主动开面板页面：生效的显示方通过 `ctx.panels.open(面板 id)` 请求核心打开，核心离屏渲染这一页，把每一帧的 GPU 共享纹理交给它；预装的 SteamVR 组件把每块显示着的面板各贴成一块悬浮窗口(留在空间里，或随头显、手柄移动；附着在手上的可以抬手才显示)，把手柄的指点换成页面的鼠标事件，用手柄抓住移动和缩放(见 [SteamVR 悬浮面板](steamvr.md))。
+- 核心不主动开面板页面：生效的显示方通过 `ctx.panels.open(面板 id)` 请求核心打开，核心离屏渲染这一页。预装的 SteamVR 组件经 `ctx.xr` 用 VR 运行时：它写「这块悬浮层显示那块面板」，页面的帧由核心直接交给 VR 运行时贴上去，不进组件进程；组件管每块面板留在空间里还是随头显、手柄移动(附着在手上的可以抬手才显示)，把手柄的指点换成页面的鼠标事件，用手柄抓住移动和缩放(见 [SteamVR 悬浮面板](steamvr.md))。
 - 页面的生命周期不依附于显示方：显示方的进程退出或它停用时页面停画并保留一段时间，保留期内再次打开时复用原页面，页面里的状态还在(见 [组件进程](component-process.md#面板页面))。
 - 键盘是其中一块面板：经典外壳是根组件，候选栏、输入框、键区、侧栏是部件，输入状态来自输入法组件提供的远程服务 `keyboard`(见 [面板页面](panel-page.md#键盘面板))。
 - 写一块面板见 [写一个组件](develop.md#二写一块面板)。
@@ -53,7 +53,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 | 层 | 是什么 | 例子 |
 |---|---|---|
-| 核心基座 | 上面五块，不带业务 | 远程服务的通道、总线、组件数据、媒体页面 |
+| 核心基座 | 上面六块，不带业务 | 远程服务的通道、总线、组件数据、媒体页面 |
 | 定接口的组件 | 自己提供一项功能，把要别的组件做的事定成远程服务的约定(状态和方法，类型写在 SDK 里)，清单的 `uses` 里写这些名字 | 输入法组件：提供 `keyboard`，定 `output`(发送目标)、`dictation`(语音输入)、`translation`(翻译)。语音合成组件：实现 `output`，定 `synthesizer`(合成服务)。语音输入组件：实现 `dictation`，定 `recognizer`(识别服务)。翻译组件：实现 `translation`，定 `translator`(翻译服务) |
 | 实现接口的组件 | 清单的 `provides` 里写接口名，主进程代码里用 `ctx.relay.serve` 登记 | 聊天框和语音合成(`output`)、语音输入(`dictation`)、翻译(`translation`)，百炼和 DeepSeek 的合成服务(`synthesizer`)、识别服务(`recognizer`)、翻译服务(`translator`) |
 
@@ -210,7 +210,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：核心不带具�
 
 **组件数据**(`ctx.storage`)。组件进程、面板页面和媒体页面里的读写都交给主进程，存成数据文件夹的 `component-data/<id>.json`。媒体页面和面板页面只能读写这一页加载的组件的数据。
 
-**面板页面和帧**(`ctx.panels`，`src/main/panels.ts`)。核心把面板目录推给全部组件进程；生效的显示方开面板页面、收帧、发指点事件、停画和恢复，见 [组件进程](component-process.md#面板页面)。
+**面板页面和帧**(`ctx.panels`，`src/main/panels.ts`)。核心把面板目录推给全部组件进程；生效的显示方开面板页面、发指点事件、停画和恢复，页面的帧交给开它的组件，或者(开它的组件把它当作悬浮层的来源时)交给 VR 运行时，见 [组件进程](component-process.md#面板页面)。
 
 **运行日志**。宿主和组件写的每一行进主进程的内存缓冲，再推给主窗口和各组件进程，见 [运行日志](logs.md)。
 
@@ -297,7 +297,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 | `xr/` | 合成的动作清单 `actions.json` 和各种手柄的绑定 `bindings_<种类>.json`，SteamVR 应用清单 `app.vrmanifest` | 核心，VR 运行时 |
 
-随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)、`resources/vr`(SteamVR 应用清单、按键绑定、指针贴图)。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
+随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)。SteamVR 的应用清单由 VR 运行时写在数据文件夹的 `xr/` 里(`src/xr/app.ts`)。组件自己的动作声明和默认绑定在组件文件夹的 `vr/` 里(见 [SDK](sdk.md))。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
 
 ## 目录结构
 
@@ -343,7 +343,7 @@ components/            预装组件
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
 │                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧，
 │                        translator-client.ts 是翻译服务的使用侧，chosen.ts 随所选提供者登记和注销，download.ts 下载模型这类大文件，
-│                        openvr/ 是 OpenVR C 接口的绑定(函数表、结构体、矩阵运算、连接的公共部分、眼睛的图像)，d3d/ 是 D3D11 的设备、共享纹理的复制和纹理的读回，
+│                        openvr/ 是 OpenVR C 接口的绑定(函数表、结构体、连接的公共部分、眼睛的图像；矩阵运算 mat.ts 转出核心的 src/shared/xr-mat.ts)，d3d/ 是 D3D11 的设备、共享纹理的复制和纹理的读回，
 │                        bitmap.ts 是位图的类型，ffi.ts 是 koffi 的公共部分
 ├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
 └─ deepseek/             组合包：account/(DeepSeek)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码

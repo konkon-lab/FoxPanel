@@ -12,7 +12,7 @@
 
 ### 优先考虑以组件实现
 
-FoxPanel 的功能都由组件提供。想加的功能如果能写成组件，就不用改核心：按照 [写一个组件](../docs/develop.md) 完成并发布到 npm 后，其他用户即可在主窗口的市场页安装。只有组件做不到、需要核心提供新能力时，才需要改这个仓库。
+核心做加载器、配置存取、安全边界、特权能力的 API、公共底座，以及 VR 运行时(和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成、手柄动作)；面板怎么摆、怎么交互，以及截图翻译、游玩空间这些功能，仍由组件提供。想加的功能如果能写成组件，就不用改核心：按照 [写一个组件](../docs/develop.md) 完成并发布到 npm 后，其他用户即可在主窗口的市场页安装。只有组件做不到、需要核心提供新能力时，才需要改这个仓库。
 
 ### 报告 Bug
 
@@ -76,7 +76,7 @@ npm start
 - promise 必须 `await`、`.catch()`，或用 `void` 标明不关心结果。
 - 主进程、preload、页面共用的类型和 IPC 通道名只在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条。
 - 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里(面板窗口标题栏的逻辑在 `title-bar.ts`)。
-- 调 OpenVR、D3D11 的声明在 `components/_shared/openvr/`、`components/_shared/d3d/`，几个组件共用；手写的函数原型、结构体由 `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` 依据头文件核对，改了要跑这两个测试。
+- 组件只经 `ctx.xr` 用 SteamVR，不自己加载 OpenVR、不自己建悬浮层。调 OpenVR、D3D11 的声明在 VR 运行时的 `src/xr/native/`，`components/_shared/openvr/`、`components/_shared/d3d/` 里的和它保持一致；手写的函数原型、结构体由 `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` 依据头文件核对，改了要跑这两个测试。矩阵运算只有一份源文件 `src/shared/xr-mat.ts`。
 - 核心里不放某一种组件专属的代码，功能由组件提供；预装组件和别的组件用同一套接口。
 - 组件的源码和清单里不写别的组件的 id，核心的源码和 `components/_shared/` 里不写任何组件的 id；确实要写的地方登记在 `test/component-ids.test.ts` 的 `ALLOWED` 里。
 - 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。改了 `components/_shared/` 里的代码，内联了它的预装组件都要升。
