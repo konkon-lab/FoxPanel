@@ -194,20 +194,26 @@ test('流程：检测模型的输出不是 [1, 1, 高, 宽] 时抛出', async ()
 // 工作线程中的消息接收端，记录其返回的消息
 function runs(f = fakeNets()) {
   const posted: FromWorker[] = [];
-  const handle = runsOf(f.nets, m => { posted.push(m); }, () => { f.calls.push('exit'); });
-  return { ...f, posted, handle, kinds: (): string[] => posted.map(m => ('job' in m ? `${m.kind} ${m.job}` : m.kind)) };
+  const transfers: (readonly unknown[])[] = [];
+  const handle = runsOf(f.nets, (m, transfer = []) => { posted.push(m); transfers.push(transfer); }, () => { f.calls.push('exit'); });
+  return { ...f, posted, transfers, handle, kinds: (): string[] => posted.map(m => ('job' in m ? `${m.kind} ${m.job}` : m.kind)) };
 }
-const read = (job: number, rows: number, reader = READER, enhance = PLAIN): ToWorker => ({ kind: 'read', job, bitmap: sheet(rows), reader, enhance });
+const read = (job: number, rows: number, reader = READER, enhance = PLAIN): Extract<ToWorker, { kind: 'read' }> => ({ kind: 'read', job, bitmap: sheet(rows), reader, enhance });
 
-test('线程：识别返回 lines，包含各行和两个阶段的耗时(毫秒)；多次识别按顺序依次执行', async () => {
+test('线程：识别返回 lines，包含各行、交回的位图(像素随消息转移)和两个阶段的耗时(毫秒)；多次识别按顺序依次执行', async () => {
   const r = runs();
-  r.handle(read(1, 2));
+  const task = read(1, 2, READER, { ...PLAIN, contrast: true });
+  const pixels = task.bitmap.rgba.slice();
+  r.handle(task);
   r.handle(read(2, 1));
   r.handle(read(3, 0));
   await settle();
   assert.deepEqual(r.kinds(), ['lines 1', 'lines 2', 'lines 3']);
   const [first] = r.posted;
   assert.ok(first?.kind === 'lines');
+  assert.equal(first.bitmap, task.bitmap);
+  assert.deepEqual(first.bitmap.rgba, pixels);
+  assert.deepEqual(r.transfers[0], [task.bitmap.rgba.buffer]);
   assert.deepEqual(first.lines.map(l => l.text), ['a', 'b']);
   assert.deepEqual([typeof first.detMs, typeof first.recMs], ['number', 'number']);
   assert.deepEqual(r.calls.filter(c => c.startsWith('run')), ['run det.onnx', 'run rec.onnx', 'run det.onnx', 'run rec.onnx', 'run det.onnx']);
@@ -444,12 +450,14 @@ test('用显卡：处理器也无法加载的模型按处理器的错误抛出�
 // 假的连接：发给线程的消息、终止线程都按先后记下来，线程回的消息由测试给
 function fakeLink() {
   const posted: ToWorker[] = [];
+  const transfers: (readonly unknown[])[] = [];
   let message: (m: FromWorker) => void = () => {};
   const events: string[] = [];
   let down: (error: string | null) => void = () => {};
   const link: Link = {
-    post: m => {
+    post: (m, transfer = []) => {
       posted.push(m);
+      transfers.push(transfer);
       events.push(`post ${m.kind}`);
     },
     onMessage: fn => { message = fn; },
@@ -459,7 +467,7 @@ function fakeLink() {
       return Promise.resolve();
     },
   };
-  return { link, posted, events, say: (m: FromWorker) => message(m), down: (error: string | null) => down(error), closed: () => events.filter(e => e === 'terminate').length };
+  return { link, posted, transfers, events, say: (m: FromWorker) => message(m), down: (error: string | null) => down(error), closed: () => events.filter(e => e === 'terminate').length };
 }
 function client(closeMs?: number) {
   const l = fakeLink();
@@ -470,20 +478,28 @@ function client(closeMs?: number) {
 }
 const never = new AbortController().signal;
 const LINE = { quad: [0, 0, 9, 0, 9, 5, 0, 5], text: 'hi', score: 0.9, rtl: false } as const;
-// promise 的最终状态
-const outcome = (p: Promise<unknown>): Promise<string> => p.then(v => `ok ${JSON.stringify(v)}`, (e: unknown) => `failed ${e instanceof Error ? e.message : String(e)}`);
+// promise 的最终状态；识别的结果只写各行
+const outcome = (p: Promise<unknown>): Promise<string> => p.then(
+  v => `ok ${JSON.stringify(v !== null && typeof v === 'object' && 'lines' in v ? v.lines : v)}`,
+  (e: unknown) => `failed ${e instanceof Error ? e.message : String(e)}`,
+);
 
-test('调用端：每次识别分配一个编号，将位图和所用模型组发给线程；lines 返回给对应的识别，failed 使对应的识别失败', async () => {
+test('调用端：每次识别分配一个编号，将位图(像素随消息转移)和所用模型组发给线程；lines 连同交回的位图返回给对应的识别，failed 使对应的识别失败', async () => {
   const c = client();
   const bitmap = sheet(1);
-  const first = outcome(c.port.read(bitmap, READER, PLAIN, never));
-  const second = outcome(c.port.read(bitmap, OTHER, PLAIN, never));
-  assert.deepEqual(c.posted, [{ kind: 'read', job: 1, bitmap, reader: READER, enhance: PLAIN }, { kind: 'read', job: 2, bitmap, reader: OTHER, enhance: PLAIN }]);
+  const other = sheet(1);
+  const first = c.port.read(bitmap, READER, PLAIN, never);
+  const second = outcome(c.port.read(other, OTHER, PLAIN, never));
+  assert.deepEqual(c.posted, [{ kind: 'read', job: 1, bitmap, reader: READER, enhance: PLAIN }, { kind: 'read', job: 2, bitmap: other, reader: OTHER, enhance: PLAIN }]);
+  assert.deepEqual(c.transfers, [[bitmap.rgba.buffer], [other.rgba.buffer]]);
   c.say({ kind: 'ready', version: '1.24.4' });
   c.say({ kind: 'failed', job: 2, error: 'cannot open other.onnx' });
-  c.say({ kind: 'lines', job: 1, lines: [{ ...LINE }], detMs: 12, recMs: 34 });
-  c.say({ kind: 'lines', job: 1, lines: [], detMs: 0, recMs: 0 });
-  assert.equal(await first, `ok ${JSON.stringify([LINE])}`);
+  const back = sheet(1);
+  c.say({ kind: 'lines', job: 1, lines: [{ ...LINE }], bitmap: back, detMs: 12, recMs: 34 });
+  c.say({ kind: 'lines', job: 1, lines: [], bitmap: sheet(0), detMs: 0, recMs: 0 });
+  const seen = await first;
+  assert.deepEqual(seen.lines, [LINE]);
+  assert.equal(seen.bitmap, back);
   assert.equal(await second, 'failed cannot open other.onnx');
   assert.deepEqual(c.logs, ['info: onnxruntime 1.24.4 loaded', 'info: read 1 lines: detection 12 ms, recognition 34 ms']);
   assert.deepEqual([c.port.fault, c.changes()], [null, 0]);
@@ -497,13 +513,13 @@ test('调用端：中止时发送 cancel，该次识别以中止原因失败，�
   assert.equal(await running, 'failed a newer shot');
   assert.deepEqual(c.posted.map(m => m.kind), ['read', 'cancel']);
   assert.deepEqual(c.posted[1], { kind: 'cancel', job: 1 });
-  c.say({ kind: 'lines', job: 1, lines: [], detMs: 0, recMs: 0 });
+  c.say({ kind: 'lines', job: 1, lines: [], bitmap: sheet(0), detMs: 0, recMs: 0 });
   assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, stop.signal)), 'failed a newer shot');
   assert.equal(c.posted.length, 2);
   // 出了结果之后才中止的不发 cancel
   const later = new AbortController();
   const done = outcome(c.port.read(sheet(1), READER, PLAIN, later.signal));
-  c.say({ kind: 'lines', job: 2, lines: [], detMs: 0, recMs: 0 });
+  c.say({ kind: 'lines', job: 2, lines: [], bitmap: sheet(0), detMs: 0, recMs: 0 });
   await done;
   later.abort();
   assert.deepEqual(c.posted.map(m => m.kind), ['read', 'cancel', 'read']);
@@ -528,7 +544,7 @@ test('调用端：线程报告显卡不可用时记录一条警告，识别正�
   const c = client();
   const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
   c.say({ kind: 'noGpu', error: 'no device' });
-  c.say({ kind: 'lines', job: 1, lines: [], detMs: 1, recMs: 2 });
+  c.say({ kind: 'lines', job: 1, lines: [], bitmap: sheet(0), detMs: 1, recMs: 2 });
   assert.equal(await running, 'ok []');
   assert.deepEqual([c.port.fault, c.changes(), c.logs], [null, 0, [
     'warn: cannot use the graphics card, recognition runs on the processor: no device', 'info: read 0 lines: detection 1 ms, recognition 2 ms',
@@ -650,7 +666,7 @@ test('调用端与线程联合测试：识别、取消、释放模型、停止',
   await tick();
   stop.abort(new Error('dropped'));
   assert.equal(await dropped, 'failed dropped');
-  assert.deepEqual((await kept).map(l => l.text), ['a', 'b']);
+  assert.deepEqual((await kept).lines.map(l => l.text), ['a', 'b']);
   await port.unload();
   assert.equal(f.calls.at(-1), 'unload');
   assert.ok(f.runs('rec.onnx') < Math.ceil(8 / REC_BATCH) + 1);

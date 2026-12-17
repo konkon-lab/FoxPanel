@@ -88,8 +88,9 @@ function rig() {
         cancel: () => { r.cancelled++; },
       };
     },
-    read: (_bitmap, signal) => new Promise((resolve, reject) => {
-      r.reads.push({ args: signal, resolve, reject });
+    // 识别出的各行由测试给，交回的位图是发去识别的那一张
+    read: (bitmap, signal) => new Promise((resolve, reject) => {
+      r.reads.push({ args: signal, resolve: lines => resolve({ lines, bitmap }), reject });
       signal.addEventListener('abort', () => reject(signal.reason as Error));
     }),
     surface: (_grabbed, lines) => {

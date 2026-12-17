@@ -14,7 +14,7 @@
     "en": "Hold both grips to frame part of the view and pull the trigger to capture it. Text is recognized on this computer, translated, and shown over the original; translation is done by the provider chosen in Translation",
     "ko": "양손 그립을 쥐어 화면을 지정하고 트리거로 캡처합니다. 글자를 이 컴퓨터에서 인식해 번역하고 번역문을 원문 위치에 표시합니다. 번역은 「번역」에서 선택한 번역 서비스가 수행합니다"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

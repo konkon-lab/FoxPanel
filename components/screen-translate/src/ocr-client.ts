@@ -7,7 +7,7 @@
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { leave, type WorkerLink } from '../../_shared/worker-link.ts';
-import type { FromWorker, Line, Reader, ToWorker } from './ocr-protocol.ts';
+import { type FromWorker, type Reader, type Seen, type ToWorker, transferOf } from './ocr-protocol.ts';
 import type { Enhance } from './settings.ts';
 
 export const CLOSE_MS = 10_000;   // 停止时等待线程自行退出的最长时间(毫秒)
@@ -19,15 +19,15 @@ export type Link = WorkerLink<ToWorker, FromWorker>;
 export interface OcrPort {
   readonly fault: string | null;   // 线程不能用的原因；能用时为 null
   readonly crashed: boolean;       // 线程在运行库加载好之后出错或退出了：换一个新的线程能再用
-  // 识别一张位图里的文字(位图发给线程的是复制的一份，传入的不动)，enhance 指定线程识别前对位图执行的处理项。signal 中止时这一次作废并按 signal 的原因失败；
-  // 模型加载不了、识别出错、线程不能用时也失败
-  read(bitmap: Bitmap, reader: Reader, enhance: Enhance, signal: AbortSignal): Promise<Line[]>;
+  // 识别一张位图里的文字，enhance 指定线程识别前对位图执行的处理项。位图的像素转移给线程，此后传入的 bitmap 不可再用，
+  // 成功时结果里交回同一份像素。signal 中止时这一次作废并按 signal 的原因失败；模型加载不了、识别出错、线程不能用时也失败
+  read(bitmap: Bitmap, reader: Reader, enhance: Enhance, signal: AbortSignal): Promise<Seen>;
   unload(): Promise<void>;         // 令线程释放已加载的模型；释放完成(或线程已不可用)后返回
   stop(): Promise<void>;           // 停止线程：进行中的各次返回失败，线程释放模型和运行库后退出；线程退出后返回
 }
 
 interface Waiting {
-  resolve(lines: Line[]): void;
+  resolve(seen: Seen): void;
   reject(reason: unknown): void;
 }
 
@@ -70,7 +70,7 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
       if (m.kind === 'failed') job.reject(new Error(m.error));
       else {
         log(`read ${m.lines.length} lines: detection ${m.detMs} ms, recognition ${m.recMs} ms`);
-        job.resolve(m.lines);
+        job.resolve({ lines: m.lines, bitmap: m.bitmap });
       }
     }
   });
@@ -103,7 +103,7 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
       if (stopped) return Promise.reject(new Error('recognition thread stopped'));
       if (signal.aborted) return Promise.reject(signal.reason);
       const job = ++next;
-      return new Promise<Line[]>((resolve, reject) => {
+      return new Promise<Seen>((resolve, reject) => {
         const abort = (): void => {
           if (!jobs.delete(job)) return;
           link.post({ kind: 'cancel', job });
@@ -115,7 +115,7 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
           fn(v);
         };
         jobs.set(job, { resolve: settle(resolve), reject: settle(reject) });
-        link.post({ kind: 'read', job, bitmap, reader, enhance });
+        link.post({ kind: 'read', job, bitmap, reader, enhance }, transferOf(bitmap));
       });
     },
     unload() {

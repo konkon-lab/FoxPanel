@@ -14,7 +14,7 @@
     "en": "Mandarin recognition that runs on this computer, with no network or key needed; used when chosen in Voice input",
     "ko": "이 컴퓨터에서 실행되는 표준 중국어 인식 서비스. 네트워크와 키가 필요 없으며 「음성 입력」에서 선택해 사용합니다"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

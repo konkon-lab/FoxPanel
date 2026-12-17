@@ -2,10 +2,11 @@
 // 相邻两次识别所用模型组不同时，先释放前一组。识别出错时同样释放该组，下次重新加载：显卡设备丢失后，此前的会话不可再用。
 // 关闭：排队中和进行中的识别均作废，执行时在线程内释放模型和运行库并返回 closed，随后线程退出，后续消息忽略。
 
+import type { TransferListItem } from 'node:worker_threads';
 import { errorText } from '../../_shared/util.ts';
 import type { Nets } from './ocr-engine.ts';
 import { readText } from './ocr-flow.ts';
-import type { FromWorker, Reader, ToWorker } from './ocr-protocol.ts';
+import { type FromWorker, type Reader, type ToWorker, transferOf } from './ocr-protocol.ts';
 
 type Task = Extract<ToWorker, { kind: 'read' | 'unload' | 'close' }>;
 
@@ -14,8 +15,8 @@ const same = (a: Reader, b: Reader): boolean => a.det === b.det && a.rec === b.r
 // 让出线程一次：排着的消息(取消、关掉)先处理
 const breathe = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
 
-// 返回处理一条消息的函数。exit 让线程退出：回了 closed 之后调一次
-export function runsOf(nets: Nets, post: (m: FromWorker) => void, exit: () => void): (m: ToWorker) => void {
+// 返回处理一条消息的函数。post 发消息给主进程部分，transfer 里的缓冲区随之转移；exit 让线程退出：回了 closed 之后调一次
+export function runsOf(nets: Nets, post: (m: FromWorker, transfer?: readonly TransferListItem[]) => void, exit: () => void): (m: ToWorker) => void {
   const queue: Task[] = [];
   const waiting = new Set<number>();     // 排着的和正在做的识别的编号
   const cancelled = new Set<number>();   // 其中取消了的
@@ -33,7 +34,7 @@ export function runsOf(nets: Nets, post: (m: FromWorker) => void, exit: () => vo
         await breathe();
         return !cancelled.has(job);
       });
-      if (result && !cancelled.has(job)) post({ kind: 'lines', job, ...result });
+      if (result && !cancelled.has(job)) post({ kind: 'lines', job, ...result, bitmap: task.bitmap }, transferOf(task.bitmap));
     } catch (e) {
       if (!cancelled.has(job)) post({ kind: 'failed', job, error: errorText(e) });
       nets.unload();

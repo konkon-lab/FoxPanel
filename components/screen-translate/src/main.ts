@@ -23,7 +23,7 @@ import { Layer, SHEET_FPS } from './layer.ts';
 import { NATIVE } from './native.ts';
 import { connect, type Link, type OcrPort } from './ocr-client.ts';
 import { DICTS, MODELS_FOLDER, PACKS, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
-import type { Line, Reader, Setup } from './ocr-protocol.ts';
+import type { Reader, Seen, Setup } from './ocr-protocol.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_KEY, readPrompt } from './prompt.ts';
 import { Session } from './session.ts';
 import { readSettings } from './settings.ts';
@@ -116,7 +116,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
 
   // 使用设置中选定的模型组识别位图中的文字，识别前按设置处理位图；运行库缺失或该组模型未下载完整时返回失败，不改用其他模型组。
   // 出错或已退出的工作线程改用新线程；识别超时的线程同样替换(可能已无响应)
-  const read = (bitmap: Bitmap, signal: AbortSignal): Promise<Line[]> => {
+  const read = (bitmap: Bitmap, signal: AbortSignal): Promise<Seen> => {
     const pack = settings.reader;
     if (!fs.existsSync(runtime)) return Promise.reject(new Error(`${runtime} is missing`));
     if (!library.ready(pack)) return Promise.reject(new Error(`the ${pack} models are not downloaded`));

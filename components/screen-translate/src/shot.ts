@@ -10,7 +10,7 @@ import { errorText } from '../../_shared/util.ts';
 import { sideOf, spotOf, type Block, type Side, type Spot } from './blocks.ts';
 import { quadOf, resultQuad, sheetSize, type Placement, type Rect } from './frame.ts';
 import type { Grabbed, GrabStep } from './grab.ts';
-import type { Line } from './ocr-protocol.ts';
+import type { Line, Seen } from './ocr-protocol.ts';
 import { palette } from './palette.ts';
 import { paragraphsOf } from './paragraphs.ts';
 import type { Settings } from './settings.ts';
@@ -48,7 +48,7 @@ export interface SheetPort {
 
 export interface ShotDeps {
   grab(rect: Rect): Capture | null;                                // 开始取眼睛的图像；未连接 SteamVR 时为 null
-  read(bitmap: Bitmap, signal: AbortSignal): Promise<Line[]>;      // 识别位图里的文字；signal 中止时这一次作废、按 signal 的原因失败
+  read(bitmap: Bitmap, signal: AbortSignal): Promise<Seen>;        // 识别位图里的文字，传入的位图此后不可再用，结果里交回同一份像素；signal 中止时这一次作废、按 signal 的原因失败
   after(ms: number, run: () => void): () => void;                  // ms 毫秒后调 run；返回的函数取消它
   surface(grabbed: Grabbed, lines: readonly Line[], rect: Rect): Promise<Rect | null>;   // 文字所在平面上容纳各行文字的矩形；无须计算或无法计算时为 null
   unavailable(): string | null;                                    // 当前无法翻译的原因(写入日志的英文)；可翻译时为 null
@@ -236,13 +236,14 @@ export class Shot {
 
   // 识别、合并段落、逐段翻译；epoch 为开始时的编号，中途编号不符即终止。
   // 识别超过 READ_MS 记为失败(ocr)；译文无法绘制或状态无法发布记为失败(show)
-  private async run(epoch: number, grabbed: Grabbed, rect: Rect): Promise<void> {
+  private async run(epoch: number, sent: Grabbed, rect: Rect): Promise<void> {
     const reading = this.reading = new AbortController();
     const untimed = this.deps.after(READ_MS, () => reading.abort(new ReadTimeout()));
     let target: string;
     try {
-      const lines = await this.deps.read(grabbed.bitmap, reading.signal);
+      const { lines, bitmap } = await this.deps.read(sent.bitmap, reading.signal);
       if (epoch !== this.epoch) return;
+      const grabbed = { ...sent, bitmap };
       this.reading = null;
       const found = lines.length ? await this.deps.surface(grabbed, lines, rect) : null;
       if (epoch !== this.epoch) return;
