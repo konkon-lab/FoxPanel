@@ -12,6 +12,7 @@ import type { AppInfo } from '../../shared/host-protocol.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
 import type { BrokenComponent, CanvasPlan, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PackInfo, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
+import type { XrFragment } from '../../shared/xr-thread.ts';
 import { configOf, isPick, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
 
 export interface Installed {
@@ -68,6 +69,7 @@ const MANIFEST = 'component.json';
 const STAGING = '.staging';            // 组件目录下存放待确认 zip 解压内容的文件夹
 const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件夹
 const NO_PACK_HERE = '暂不支持以 zip 安装组合包';
+const XR_ACTIONS = path.join('vr', 'actions.json');   // 组件包里的动作声明
 
 // 一个 JSON 文件的内容；无法读取时为 undefined
 function readJson(file: string): unknown {
@@ -684,6 +686,13 @@ export class ComponentStore {
     const picks = this.picksIn(s, active);
     const components = active.flatMap(c => (c.manifest.media ? [codeEntry(c, c.manifest.media, s, picks)] : []));
     return { kind: 'media', components, remotes: this.remotesOf(components.map(c => c.id)) };
+  }
+
+  // 装着的组件(不管开关，含只在这次运行加载的)里带动作声明(包里有 vr/actions.json)的，按组件顺序；VR 运行时据此合成动作清单
+  xrFragments(s: ComponentSettings): XrFragment[] {
+    return this.sorted(this.list, s.order)
+      .filter(c => fs.existsSync(path.join(c.dir, XR_ACTIONS)))
+      .map(c => ({ component: c.manifest.id, dir: c.dir }));
   }
 
   // 组件自行打开的画布页面需加载的内容：包里 entry 这个入口。组件没在用、没有 main 入口、

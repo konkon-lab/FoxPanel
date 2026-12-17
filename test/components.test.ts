@@ -145,6 +145,24 @@ test('开关和顺序：关掉的不加载；单选插槽的部件有选用记�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('动作声明的名单：装着的组件里包中有 vr/actions.json 的，不管开关，按组件顺序', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  for (const id of ['yanuo.a', 'yanuo.b', 'yanuo.c']) component(dir, id);
+  for (const id of ['yanuo.a', 'yanuo.c']) {
+    fs.mkdirSync(path.join(dir, id, 'vr'));
+    fs.writeFileSync(path.join(dir, id, 'vr', 'actions.json'), '{}');
+  }
+  fs.mkdirSync(path.join(dir, 'yanuo.b', 'vr'));
+  store.scan([]);
+  const s = { ...EMPTY, order: ['yanuo.c', 'yanuo.b', 'yanuo.a'], off: ['yanuo.c'] };
+  assert.deepEqual(store.xrFragments(s), [
+    { component: 'yanuo.c', dir: path.join(dir, 'yanuo.c') },
+    { component: 'yanuo.a', dir: path.join(dir, 'yanuo.a') },
+  ]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('文件路径不越出组件目录', () => {
   const { root, store } = setup();
   component(path.join(root, 'installed'), 'yanuo.x');
