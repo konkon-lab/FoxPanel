@@ -16,7 +16,7 @@ const MEMBERS = [summary('v.main', 'service', false, '某家'), summary('v.tts',
 const PACK = item('foxpanel-pack-voice', MEMBERS[0]!, {
   pack: { name: { 'zh-Hans': '某家语音', en: 'Voice' }, description: '包的简介', main: 'v.main', components: MEMBERS },
 });
-const INFO: PackInfo = { name: PACK.name, title: '某家语音', version: '1.2.0', main: 'v.main', ids: ['v.main', 'v.tts', 'v.asr'] };
+const INFO: PackInfo = { name: PACK.name, title: '某家语音', version: '1.2.0', main: 'v.main', ids: ['v.main', 'v.tts', 'v.asr'], lead: 'v.main' };
 const packRows = (version: string): ComponentRow[] => INFO.ids.map(id => row(id, { npm: PACK.name, pack: PACK.name, version }));
 const src = (rows: ComponentRow[] = [], packs: PackInfo[] = []) => ({ rows, packs, locale: 'zh-Hans' as const });
 

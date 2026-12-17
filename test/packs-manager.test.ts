@@ -113,7 +113,7 @@ test('从 npm 安装组合包：包内组件全部安装，按包内顺序排在
   assert.deepEqual(list.rows.map(x => [x.id, x.pack, x.npm, x.on]), [
     ['test.main', PACK, PACK, true], ['test.tts', PACK, PACK, false], ['test.asr', PACK, PACK, true], ['test.old', undefined, undefined, true],
   ]);
-  assert.deepEqual(list.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: 'test.main', ids: IDS }]);
+  assert.deepEqual(list.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: 'test.main', ids: IDS, lead: 'test.main' }]);
   assert.equal(r.manager.store.get('test.tts')?.dir, path.join(r.dir, 'node_modules', PACK, 'tts'));
   assert.deepEqual(r.bus, []);
 });

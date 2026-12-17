@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled, readPackage } from '../src/main/components/preinstalled.ts';
-import { applyPatch, leadToMembers, packedGroups, packLead, withoutComponents } from '../src/main/components/settings.ts';
+import { applyPatch, leadToMembers, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
 import { ComponentStore, TAR } from '../src/main/components/store.ts';
 import type { ComponentGroup, ComponentSettings, PackInfo } from '../src/shared/types.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
@@ -50,7 +50,7 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
     ...IDS.map(id => [id, PACK, PACK, path.join(moduleDir(r.dir, PACK), id.split('.')[1] ?? '')]),
     ['test.solo', 'foxpanel-component-solo', undefined, moduleDir(r.dir, 'foxpanel-component-solo')],
   ]);
-  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', description: 'D', version: '1.0.0', license: 'MIT', main: 'test.main', ids: IDS }]);
+  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', description: 'D', version: '1.0.0', license: 'MIT', main: 'test.main', ids: IDS, lead: 'test.main' }]);
   assert.deepEqual(s.broken, []);
   assert.equal(s.resolve('test.tts', 'page.js'), path.join(moduleDir(r.dir, PACK), 'tts', 'page.js'));
   assert.equal(s.resolve('test.tts', '../main/page.js'), null);
@@ -59,7 +59,7 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
   // 没写主组件
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
   s.scan([], { [PACK]: '1.0.0' });
-  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: null, ids: IDS }]);
+  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: null, ids: IDS, lead: 'test.main' }]);
 });
 
 test('扫描：组合包内任一组件不合格时，整包记为一项加载失败，包内组件均不加载', async t => {
@@ -104,7 +104,7 @@ test('扫描：从源码运行时读取构建产物中的组合包，不被同 i
   ]);
   assert.equal(s.get('test.tts')?.dir, path.join(r.packs, 'x', 'tts'));
   // 同一标识读取到两份：信息以后读取的为准，组件合并
-  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '0.9.0', main: 'test.main', ids: ['test.mt', ...IDS] }]);
+  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '0.9.0', main: 'test.main', ids: ['test.mt', ...IDS], lead: 'test.main' }]);
   // 安装版不读构建产物
   const packed = store(r);
   packed.scan([], { [PACK]: '0.9.0' });
@@ -114,7 +114,7 @@ test('扫描：从源码运行时读取构建产物中的组合包，不被同 i
   const dev = writePack(path.join(r.root, 'dev-pack'), { version: '2.0.0', members: ['test.tts', 'test.new'], pkg: null });
   s.scan([dev], { [PACK]: '0.9.0' });
   assert.deepEqual(['test.tts', 'test.new'].map(id => [s.get(id)?.dev, s.get(id)?.pack, s.get(id)?.manifest.version]), [[true, 'dev-pack', '2.0.0'], [true, 'dev-pack', '2.0.0']]);
-  assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids]), [[PACK, 'test.main', ['test.mt', 'test.main', 'test.asr']], ['dev-pack', null, ['test.tts', 'test.new']]]);
+  assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids, p.lead]), [[PACK, 'test.main', ['test.mt', 'test.main', 'test.asr'], 'test.main'], ['dev-pack', null, ['test.tts', 'test.new'], 'test.tts']]);
   // 不合格的开发文件夹
   fs.rmSync(path.join(dev, 'new', 'component.json'));
   s.scan([dev], {});
@@ -204,14 +204,11 @@ test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除�
   assert.equal(s.install().id, 'test.tts');
 });
 
-const pack = (ids: string[], main: string | null = null): PackInfo => ({ name: 'p', title: 'P', version: '1.0.0', main, ids });
+const pack = (ids: [string, ...string[]], main: string | null = null): PackInfo => ({ name: 'p', title: 'P', version: '1.0.0', main, ids, lead: main ?? ids[0] });
 const group = (id: string, ids: string[]): ComponentGroup => ({ id, name: id, ids });
 
 test('分组规整：组合包内其余组件紧随领头组件之后、按包内顺序排列；领头组件不在分组中时其余组件也不在分组中', () => {
   const p = pack(['p.a', 'p.main', 'p.b'], 'p.main');
-  assert.equal(packLead(p), 'p.main');
-  assert.equal(packLead(pack(['p.a', 'p.b'])), 'p.a');
-  assert.equal(packLead(pack([])), undefined);
   // 分散在两个分组中：合并到领头组件所在的分组
   assert.deepEqual(packedGroups([group('service', ['x.1', 'p.main', 'x.2']), group('output', ['p.b', 'x.3', 'p.a'])], [p]),
     [group('service', ['x.1', 'p.main', 'p.a', 'p.b', 'x.2']), group('output', ['x.3'])]);
@@ -258,7 +255,7 @@ test('领头组件移至包内其余组件所在的分组：插入其中最靠�
   assert.deepEqual(leadToMembers([group('g', ['p.a']), group('h', ['p.b'])], [pack(['p.a', 'p.b'])]), [group('g', []), group('h', ['p.a', 'p.b'])]);
   const plain = [group('g', ['p.a']), group('h', ['p.b'])];
   assert.equal(leadToMembers(plain, []), plain);
-  assert.equal(leadToMembers(plain, [pack(['p.a']), pack([])]), plain);
+  assert.equal(leadToMembers(plain, [pack(['p.a'])]), plain);
   // 多个组合包分别处理
   const q: PackInfo = { ...pack(['q.main', 'q.a'], 'q.main'), name: 'q' };
   assert.deepEqual(leadToMembers([group('service', ['p.main', 'q.main']), group('output', ['q.a', 'p.a'])], [p, q]),

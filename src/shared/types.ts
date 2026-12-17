@@ -139,6 +139,7 @@ export interface PackInfo {
   license?: string;
   main: string | null;      // 主组件的 id；没有主组件时为 null
   ids: string[];            // 包里装着的组件的 id，顺序同 pack.json
+  lead: string;             // 领头的组件 id：主组件，没有主组件时是 ids 的第一个
 }
 
 export interface ComponentList {

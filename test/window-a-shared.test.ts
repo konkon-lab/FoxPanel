@@ -150,8 +150,8 @@ function packed(): void {
   const row = (id: string, name: string, pack?: string): ComponentRow => ({ id, name, provides: ['synthesizer'], ...(pack ? { pack } : {}) }) as ComponentRow;
   store.comps.rows = [row('p.main', '账号', 'pack-a'), row('p.tts', '语音合成', 'pack-a'), row('p.asr', '语音输入', 'pack-a'), row('q.tts', '语音合成', 'pack-b'), row('solo', '单个')];
   store.comps.packs = [
-    { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'p.main', ids: ['p.main', 'p.tts', 'p.asr'] },
-    { name: 'pack-b', title: '包乙', version: '1.0.0', main: null, ids: ['q.tts'] },
+    { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'p.main', ids: ['p.main', 'p.tts', 'p.asr'], lead: 'p.main' },
+    { name: 'pack-b', title: '包乙', version: '1.0.0', main: null, ids: ['q.tts'], lead: 'q.tts' },
   ];
   store.settings.components.names = { 'p.main': '甲家', 'p.asr': '听' };
   locale.value = 'zh-Hans';
@@ -183,7 +183,7 @@ test('名字：被选用的地方子组件显示主组件的名字，平铺列�
   assert.equal(chosenName(rowOf('p.tts')), '语音合成');
   assert.equal(listedName(rowOf('p.tts')), '语音合成');
   // 不看 store 的写法：按给的组件列表、组合包、重命名表和语言
-  const src = { rows: [rowOf('p.tts'), { id: 'm', name: { 'zh-Hans': '主', en: 'Main' } } as ComponentRow], packs: [{ name: 'pack-a', title: '包', version: '1.0.0', main: 'm', ids: ['m', 'p.tts'] }], names: {}, locale: 'en' as const };
+  const src = { rows: [rowOf('p.tts'), { id: 'm', name: { 'zh-Hans': '主', en: 'Main' } } as ComponentRow], packs: [{ name: 'pack-a', title: '包', version: '1.0.0', main: 'm', ids: ['m', 'p.tts'], lead: 'm' }], names: {}, locale: 'en' as const };
   assert.equal(chosenNameIn(rowOf('p.tts'), src), 'Main');
   assert.equal(listedNameIn(rowOf('p.tts'), src), 'Main · 语音合成');
   assert.equal(mainOf(rowOf('p.tts'), src)?.id, 'm');

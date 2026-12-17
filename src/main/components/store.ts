@@ -379,13 +379,16 @@ export class ComponentStore {
     const infos = new Map<string, PackInfo>();
     for (const { name, pack, items } of packs) {
       const ids = items.filter(item => byId.get(item.manifest.id) === item).map(item => item.manifest.id);
-      if (!ids.length) continue;
+      const first = ids[0];
+      if (first === undefined) continue;
       const earlier = infos.get(name);
       const { name: title, description, version, license } = pack.manifest;
+      const main = pack.main !== null && ids.includes(pack.main) ? pack.main : earlier?.main ?? null;
       infos.set(name, {
         name, title, ...(description === undefined ? {} : { description }), version, ...(license === undefined ? {} : { license }),
-        main: pack.main !== null && ids.includes(pack.main) ? pack.main : earlier?.main ?? null,
+        main,
         ids: [...ids, ...earlier?.ids ?? []],
+        lead: main ?? first,
       });
     }
     this.list = [...byId.values()];

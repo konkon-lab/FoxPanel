@@ -71,10 +71,11 @@
 | `title` `description` `version` `license` | `pack.json` 的 `name`、`description`、`version`、`license` |
 | `main` | 主组件的 id；没写 `main`，或主组件被别的来源的同 id 组件盖住时为 `null` |
 | `ids` | 列表里算这个包的组件，按 `pack.json` 的顺序；被其他来源覆盖的不计入，成员全部被覆盖的包不列出 |
+| `lead` | 领头的组件 id：`main`，为 `null` 时是 `ids` 的第一个 |
 
 组件行的 `pack` 等于 `PackInfo.name`，当且仅当它的 id 在这个包的 `ids` 里。同一个标识读到两份时(构建产物和同名的 npm 包)合成一条：名字、简介、版本、许可证取后读取的一份，`ids` 合并。
 
-**分组里的位置**(`settings.ts` 的 `packLead`、`packedGroups`)。包里领头的组件是主组件，没有主组件时是 `ids` 的第一个。组合包的位置以领头的组件在 `groups` 里的位置为准：
+**分组里的位置**(`settings.ts` 的 `packedGroups`)。包里领头的组件是 `PackInfo.lead`：主组件，没有主组件时是 `ids` 的第一个。组合包的位置以领头的组件在 `groups` 里的位置为准：
 
 - 包里别的组件紧跟在领头的后面，按 `pack.json` 的顺序；领头的不在任何分组里时，别的也都不在分组里。
 - 每次扫描之后、每次 `groups` 改动归并时都这样规整并保存。主窗口发来的将子组件单独移至别处的 `groups`，保存结果仍将其置于领头组件之后。

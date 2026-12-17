@@ -182,8 +182,8 @@ test('操作的错误：开始时清掉上一次的，出错时记下，返回�
 // 组合包「包甲」：主组件 m，子组件 x、y(都是服务)；「包乙」没有主组件，成员 p、q
 const PACK_ROWS = [row('m', 'service'), row('x', 'service'), row('y', 'service'), row('p', 'skin'), row('q', 'skin')].map(r => ({ ...r, pack: ['p', 'q'].includes(r.id) ? 'pack-b' : 'pack-a' }));
 const PACKS: PackInfo[] = [
-  { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'm', ids: ['m', 'x', 'y'] },
-  { name: 'pack-b', title: { 'zh-Hans': '包乙', en: 'Pack B' }, version: '2.0.0', main: null, ids: ['p', 'q'] },
+  { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'm', ids: ['m', 'x', 'y'], lead: 'm' },
+  { name: 'pack-b', title: { 'zh-Hans': '包乙', en: 'Pack B' }, version: '2.0.0', main: null, ids: ['p', 'q'], lead: 'p' },
 ];
 // 分组甲：a、包甲、b；分组乙：d；包乙和 c、e、f、g、h 在顶层
 function resetPacks(): void {

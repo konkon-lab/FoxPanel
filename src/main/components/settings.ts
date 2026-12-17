@@ -82,17 +82,14 @@ export function readGroups(v: unknown): ComponentGroup[] {
   return out;
 }
 
-// 组合包里领头的组件：主组件，没有主组件时是包里第一个；包里一个组件都没有时为 undefined
-export const packLead = (p: PackInfo): string | undefined => p.main ?? p.ids[0];
-
 // 分组里组合包的位置以领头的组件为准：包里别的组件紧跟在它后面、按包里的顺序；它不在分组里时别的也都不在。
 // 无需调整时返回原 groups
 export function packedGroups(groups: ComponentGroup[], packs: readonly PackInfo[]): ComponentGroup[] {
   // 领头组件 id → 排列在其后的组件
   const followers = new Map<string, string[]>();
   for (const p of packs) {
-    const lead = packLead(p);
-    if (lead !== undefined && p.ids.length > 1) followers.set(lead, p.ids.filter(id => id !== lead));
+    const { lead } = p;
+    if (p.ids.length > 1) followers.set(lead, p.ids.filter(id => id !== lead));
   }
   if (!followers.size) return groups;
   const moved = new Set([...followers.values()].flat());
@@ -107,8 +104,7 @@ export function packedGroups(groups: ComponentGroup[], packs: readonly PackInfo[
 export function leadToMembers(groups: ComponentGroup[], packs: readonly PackInfo[]): ComponentGroup[] {
   let out = groups;
   for (const p of packs) {
-    const lead = packLead(p);
-    if (lead === undefined) continue;
+    const { lead } = p;
     const members = new Set(p.ids.filter(id => id !== lead));
     const homes = out.filter(g => g.ids.some(id => members.has(id)));
     const home = homes[0];

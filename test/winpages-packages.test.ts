@@ -23,7 +23,7 @@ test('依赖管理：保护名单里的组件(外壳、组件管理)没有移除
 
 test('依赖管理：一个组合包的全部组件合成一行，排在它第一个组件的位置，组件按包里的顺序', () => {
   const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({ id, version: '1.0.0', dev: false, ...more }) as ComponentRow;
-  const pack: PackInfo = { name: 'foxpanel-pack-demo', title: '演示包', version: '2.1.0', main: 'p.main', ids: ['p.main', 'p.tts', 'p.asr'] };
+  const pack: PackInfo = { name: 'foxpanel-pack-demo', title: '演示包', version: '2.1.0', main: 'p.main', ids: ['p.main', 'p.tts', 'p.asr'], lead: 'p.main' };
   const rows = [
     row('a.one', { npm: 'foxpanel-component-one' }),
     row('p.asr', { npm: pack.name, pack: pack.name, version: '2.1.0' }),
