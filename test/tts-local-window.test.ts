@@ -1,11 +1,12 @@
-// 本地的合成服务的主窗口部分：连接总线以接收状态、发送操作；提示里引用的设置项和按钮的名字和它们自己的写法一样；字节数的写法。
+// 本地的合成服务的主窗口部分：读本组件的状态、经总线发送操作；提示里引用的设置项和按钮的名字和它们自己的写法一样；字节数的写法。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import './window-a-stub.ts';
 import type { BusService } from '@konkon-lab/foxpanel-sdk';
-import { GET, MODELS, STATE } from '../components/tts-local/src/channels.ts';
+import { shallowRef } from 'vue';
+import { MODELS } from '../components/tts-local/src/channels.ts';
 import { PACKS, type LocalState } from '../components/tts-local/src/state.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
@@ -14,19 +15,19 @@ const { default: own } = await import('../components/tts-local/src/locales.ts');
 const { gb } = await import('../components/_shared/window/model-files.ts');
 const view = await import('../components/tts-local/src/view.ts');
 
-test('主窗口部分：连接总线时请求当前状态，收到的状态校验通过后才更新；操作发给主进程部分', () => {
+test('主窗口部分：读本组件的状态，校验通过后才更新，不合格或为 null 时保留上一份；操作发给主进程部分', () => {
   const sent: [string, unknown][] = [];
-  let listener: (data: unknown) => void = () => assert.fail('没听状态');
-  view.send(MODELS, 'early');   // 未连接总线时不发送
+  const value = shallowRef<unknown>(null);
+  const listener = (data: unknown): void => { value.value = data; };
+  view.send(MODELS, 'early');   // 未接上时不发送
   view.connect({
-    on: (channel: string, fn: (data: unknown) => void) => {
-      assert.equal(channel, STATE);
-      listener = fn;
-      return () => undefined;
-    },
-    send: (channel: string, data?: unknown) => { sent.push([channel, data]); },
-  } as unknown as BusService);
-  assert.deepEqual([sent, view.local.value], [[[GET, undefined]], null]);
+    state: { value },
+    bus: {
+      on: () => assert.fail('不听总线'),
+      send: (channel: string, data?: unknown) => { sent.push([channel, data]); },
+    } as unknown as BusService,
+  });
+  assert.deepEqual([sent, view.local.value], [[], null]);
   const state: LocalState = {
     size: '1.7b', packs: PACKS.map(pack => ({ pack, total: 2, have: 1, ready: false, removable: true })), downloading: 'speak', downloadFault: null, loading: false, engineFault: null, engineFaultPack: null,
     voices: [{ id: 'a', name: '甲', description: '', preset: true }], voice: 'a', designing: false, takes: 0, designFault: null, playing: null,
@@ -36,6 +37,7 @@ test('主窗口部分：连接总线时请求当前状态，收到的状态校�
   listener({ packs: 'x' });
   listener({ ...state, takes: '3' });
   listener({ ...state, packs: [{ pack: 'speak', total: 2, have: 1, ready: false }] });
+  listener(null);
   assert.deepEqual(view.local.value, state);
   listener({ ...state, playing: { take: 1 }, designFault: { kind: 'memory', free: 1, need: 2 } });
   assert.deepEqual([view.local.value?.playing, view.local.value?.designFault], [{ take: 1 }, { kind: 'memory', free: 1, need: 2 }]);

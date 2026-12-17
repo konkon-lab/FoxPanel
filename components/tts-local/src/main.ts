@@ -11,7 +11,7 @@ import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
-import { AUDIO, DESIGN, GET, KEEP, MODELS, PLAY, PLAYED, STATE, VOICE } from './channels.ts';
+import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from './channels.ts';
 import { Design } from './design.ts';
 import type { LoadModel, Timbre } from './engine.ts';
 import { windowsGpu, type Gpu } from './gpu.ts';
@@ -126,7 +126,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
 
       const changed = (): void => {
         if (closed) return;
-        ctx.bus.send(STATE, state());
+        ctx.state.set(state());
         ctx.status.set(status());
       };
       // 出错时记录一行日志；组件停用导致的中断不计为错误
@@ -260,7 +260,6 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const tell = (what: string, run: () => void | Promise<void>): void => {
         Promise.resolve().then(run).catch((e: unknown) => failed(`${what} failed`, e));
       };
-      ctx.bus.on(GET, changed);
       ctx.bus.on(MODELS, v => tell('models', () => onModels(v)));
       ctx.bus.on(DESIGN, v => {
         const description = isObject(v) && typeof v['description'] === 'string' ? [...v['description'].trim()].slice(0, DESCRIPTION_CHARS).join('') : '';

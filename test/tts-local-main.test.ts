@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Caller, MainContext, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
-import { AUDIO, DESIGN, GET, KEEP, MODELS, PLAY, PLAYED, STATE, VOICE } from '../components/tts-local/src/channels.ts';
+import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
 import { folderSetting, idleSetting, localSynthesizer, memoryFault, sizeSetting } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
@@ -74,6 +74,7 @@ async function mount(t: TestContext, o: Options = {}) {
     lines: [] as Line[],
     timbres: [] as string[],
     sent: [] as [string, unknown][],
+    states: [] as unknown[],             // 经 ctx.state 发布的状态
     logs: [] as string[],
     status: undefined as { led: string; value?: string } | null | undefined,
     asked: 0,                            // 请求过几次下载
@@ -87,9 +88,9 @@ async function mount(t: TestContext, o: Options = {}) {
       components[0] = { active: on, manifest: { uses: ['synthesizer'] } };
       for (const fn of watchers.app) fn();
     },
-    // 最近发布的状态；经总线复制和界面侧收窄后内容不变
+    // 最近发布的状态；经宿主复制和界面侧收窄后内容不变
     state(): LocalState {
-      const last = m.sent.findLast(([c]) => c === STATE)?.[1];
+      const last = m.states.at(-1);
       const read = readState(structuredClone(last)) ?? assert.fail('没发过状态');
       assert.deepEqual(read, last);
       return read;
@@ -109,6 +110,7 @@ async function mount(t: TestContext, o: Options = {}) {
       send: (channel: string, data?: unknown) => { m.sent.push([channel, data]); },
       on: (channel: string, fn: (data?: unknown) => void) => { handlers.set(channel, fn); return () => undefined; },
     },
+    state: { set: (data: unknown) => { m.states.push(data); } },
     storage: {
       get: async (key: string) => stored.get(key) ?? null,
       set: async (key: string, value: unknown) => { stored.set(key, value); },
@@ -156,7 +158,6 @@ async function mount(t: TestContext, o: Options = {}) {
     deadline: o.deadline ?? (() => NEVER),
   }).apply(ctx as unknown as MainContext);
   await until(() => watchers.app.length > 0);
-  m.tell(GET);
   return m;
 }
 
@@ -235,7 +236,7 @@ test('提前加载：选中了它、并且有开着的组件用合成服务时�
   m.use(true);
   await until(() => m.status?.led === 'ok');
   assert.deepEqual([m.loads, m.state().loading], [['base'], false]);
-  assert.ok(m.sent.some(([c, s]) => c === STATE && (s as LocalState).loading), '加载的时候状态里写着正在加载');
+  assert.ok(m.states.some(s => (s as LocalState).loading),'加载的时候状态里写着正在加载');
   // 仍在使用时，其他变化不产生影响
   m.use(true);
   m.activate(true);

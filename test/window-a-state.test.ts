@@ -20,6 +20,13 @@ test('组件状态的收窄：接上之前和没收到过时为 null；收窄失
   assert.deepEqual(kept.local.value, { n: 1 });
   value.value = { n: 2 };
   assert.deepEqual(kept.local.value, { n: 2 });
+  // 中间没人读：到来时就记下
+  value.value = { n: 5 };
+  value.value = null;
+  assert.deepEqual(kept.local.value, { n: 5 });
+  kept.stop();
+  value.value = { n: 6 };
+  assert.deepEqual(kept.local.value, { n: 5 });
 });
 
 test('组件状态的收窄：给了状态时直接接上；一开始就不合格时为 null', () => {
