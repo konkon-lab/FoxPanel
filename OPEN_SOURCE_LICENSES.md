@@ -8,6 +8,7 @@
 | Naive UI | MIT | https://github.com/tusen-ai/naive-ui |
 | Lucide | ISC | https://github.com/lucide-icons/lucide |
 | koffi | MIT | https://github.com/Koromix/koffi |
+| FlatBuffers 25.9.23 | Apache-2.0 | https://github.com/google/flatbuffers |
 | node-osc | Apache-2.0 | https://github.com/MylesBorins/node-osc |
 | bonjour-service | MIT | https://github.com/onlxltd/bonjour-service |
 | electron-updater | MIT | https://github.com/electron-userland/electron-builder |

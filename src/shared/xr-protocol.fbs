@@ -1,0 +1,139 @@
+// VR 运行时和组件进程之间逐帧通道里的四种消息：快照(Frame)、事件和结果(Event)、期望状态(Desired)、一次性指令(Command)。
+// 各种「kind」「space」等取值是 ubyte，取值表在 src/shared/xr-codes.ts(不用 enum：生成的 TypeScript 会带 enum)。
+// 改了这个文件要用 scripts/gen-xr-protocol.ts 重新生成 xr-protocol.ts；新字段只加在末尾。
+
+namespace xr;
+
+struct Mat34 { m:[float:12]; }
+struct Vec3 { x:float; y:float; z:float; }
+struct Pose { valid:bool; mat:Mat34; }
+struct Bounds { left:float; top:float; right:float; bottom:float; }
+struct Box { left:uint32; top:uint32; right:uint32; bottom:uint32; }
+struct ActionValue { bound:bool; down:bool; changed:bool; x:float; y:float; origin:uint32; }
+
+// ---------- 快照 ----------
+
+table SpacePoses {
+  space:ubyte;
+  head:Pose;
+  left:Pose;
+  right:Pose;
+}
+
+table Controller {
+  hand:ubyte;
+  index:int;
+  model:string;
+  has_tip:bool;
+  tip:Mat34;
+}
+
+table Action {
+  name:string;
+  left:ActionValue;
+  right:ActionValue;
+}
+
+table LayerState {
+  key:string;
+  width:uint32;
+  height:uint32;
+  span:float;
+  shown:bool;
+}
+
+table Frame {
+  seq:uint32;
+  time:double;
+  hz:float;
+  session:ubyte;
+  headset:string;
+  dashboard:bool;
+  poses:[SpacePoses];
+  controllers:[Controller];
+  actions:[Action];
+  layers:[LayerState];
+}
+
+// ---------- 事件和结果 ----------
+
+table Room {
+  standing:Mat34;
+  bounds:[Vec3];
+}
+
+table EyeInfo {
+  eye:ubyte;
+  box:Box;
+  width:uint32;
+  height:uint32;
+  slot:uint32;
+  slot_seq:uint32;
+  frustum_left:float;
+  frustum_right:float;
+  frustum_top:float;
+  frustum_bottom:float;
+  eye_to_head:Mat34;
+  head:Pose;
+}
+
+table Event {
+  kind:ubyte;
+  request:uint32;
+  found:bool;
+  u:float;
+  v:float;
+  point:Vec3;
+  room:Room;
+  eye:EyeInfo;
+}
+
+// ---------- 期望状态 ----------
+
+table Layer {
+  key:string;
+  name:string;
+  source_kind:ubyte;
+  source:string;
+  has_bounds:bool;
+  bounds:Bounds;
+  place_kind:ubyte;
+  place_target:ubyte;
+  mat:Mat34;
+  meters:float;
+  full_width:uint32;
+  sort:uint32;
+  shown:bool;
+  standby:bool;
+  every_frame:bool;
+}
+
+table ActionSet {
+  name:string;
+  block:bool;
+}
+
+table Desired {
+  layers:[Layer];
+  sets:[ActionSet];
+}
+
+// ---------- 一次性指令 ----------
+
+table Command {
+  kind:ubyte;
+  request:uint32;
+  name:string;
+  width:uint32;
+  height:uint32;
+  pixels:[ubyte];
+  hand:ubyte;
+  seconds:float;
+  strength:float;
+  source:Vec3;
+  dir:Vec3;
+  space:ubyte;
+  room:Room;
+  eye:ubyte;
+  box:Box;
+}

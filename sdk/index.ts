@@ -15,6 +15,7 @@ import type {
 } from './keyboard.ts';
 import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
 import type { TranslatorCalls, TranslatorState } from './translation.ts';
+import type { XrService } from './xr.ts';
 import type { Manifest, PanelAnchor, PanelScale, SettingDef, Text } from '../src/shared/manifest.ts';
 import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem } from '../src/shared/types.ts';
 import type { AppInfo, Diagnostic, PadInput, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
@@ -28,6 +29,10 @@ export type {
 export type { SynthesizedAudio, SynthesizerCalls, SynthesizerState } from './speech.ts';
 export type { TranslatorCalls, TranslatorState } from './translation.ts';
 export type { RecognizerCalls, RecognizerState } from './dictation.ts';
+export type {
+  XrActionSet, XrActionValue, XrBox, XrController, XrDevice, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrLayerState, XrMat, XrOptions, XrPlace,
+  XrPose, XrRoom, XrService, XrSession, XrSource, XrSpace, XrVec3,
+} from './xr.ts';
 export type { Text } from '../src/shared/manifest.ts';
 export type { AppInfo, PadInput, PadKey, PanelInput,PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
@@ -449,6 +454,7 @@ export interface PanelsHostService {
 export interface MainServices {
   panels: PanelsHostService;
   canvas: CanvasHostService;
+  xr: XrService;                                // VR 运行时，见 xr.ts
   relay: RelayService;
   app: AppService;
   usage: UsageService;                          // 组件提供，见上
