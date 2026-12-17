@@ -214,13 +214,67 @@ function slerp(a: Quat, b: Quat, t: number): Quat {
   return a.map((v, i) => v * ka + (bb[i] ?? 0) * kb) as Quat;
 }
 
-// 向目标靠近：时间常数 tau 秒的指数平滑，位置线性、旋转球面插值
-export function approach(cur: Mat34, target: Mat34, dt: number, tau: number): Mat34 {
-  const k = 1 - Math.exp(-Math.max(0, dt) / tau);
-  const p = position(cur);
-  const q = position(target);
-  return fromQuat(slerp(toQuat(cur), toQuat(target), k), add(p, scale(sub(q, p), k)));
+// 1€ 滤波(One Euro Filter)：一阶低通的截止频率随速度提高，慢时滤得重、快时几乎不滞后。
+// 截止频率 = MIN_CUTOFF + BETA × 滤过的速度；速度本身按 SPEED_CUTOFF 低通
+const POSITION_MIN_CUTOFF = 2;   // 位置静止时的截止频率(Hz)
+const POSITION_BETA = 20;        // 位置每快 1 米/秒，截止频率提高多少(Hz)
+const ROTATION_MIN_CUTOFF = 2;   // 朝向静止时的截止频率(Hz)
+const ROTATION_BETA = 3;         // 朝向每快 1 弧度/秒，截止频率提高多少(Hz)
+const SPEED_CUTOFF = 1;          // 速度的截止频率(Hz)
+
+// 截止频率 cutoff(Hz)的一阶低通在一步 dt(秒)里的系数
+const smoothing = (cutoff: number, dt: number): number => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+
+// 一个姿态的滤波状态：滤过的位置和朝向，滤过的线速度(米/秒)和角速度(转动向量，弧度/秒)。
+// 速度都按带方向的向量滤，来回的抖动互相抵消，不会抬高截止频率
+export interface PoseFilter {
+  position: Vec3;
+  rotation: Quat;
+  velocity: Vec3;
+  spin: Vec3;
 }
+
+// 从单位四元数 a 转到 b 的转动向量(在 a 的坐标系里，方向是转轴，长度是转角，弧度)，走较短的一侧
+function turnBetween(a: Quat, b: Quat): Vec3 {
+  const [ax, ay, az, aw] = a;
+  const [bx, by, bz, bw] = b;
+  // a 的共轭乘 b
+  let x = aw * bx - ax * bw - ay * bz + az * by;
+  let y = aw * by + ax * bz - ay * bw - az * bx;
+  let z = aw * bz - ax * by + ay * bx - az * bw;
+  let w = aw * bw + ax * bx + ay * by + az * bz;
+  if (w < 0) [x, y, z, w] = [-x, -y, -z, -w];
+  const s = Math.hypot(x, y, z);
+  if (s < UNIT_EPSILON) return [2 * x, 2 * y, 2 * z];
+  const angle = 2 * Math.atan2(s, w);
+  return [x / s * angle, y / s * angle, z / s * angle];
+}
+
+// 姿态的 1€ 滤波走一步：上一步的状态(没有时这一步原样采用)、这一帧的姿态、距上一帧的秒数(不大于 0 时保持不变)
+export function filterPose(prev: PoseFilter | null, raw: Mat34, dt: number): PoseFilter {
+  const rotation = toQuat(raw);
+  const n = Math.hypot(...rotation) || 1;
+  const unitRotation = rotation.map(v => v / n) as Quat;
+  if (!prev) return { position: position(raw), rotation: unitRotation, velocity: [0, 0, 0], spin: [0, 0, 0] };
+  if (!(dt > 0)) return prev;
+  const speedK = smoothing(SPEED_CUTOFF, dt);
+  const moved = sub(position(raw), prev.position);
+  const velocity = add(prev.velocity, scale(sub(scale(moved, 1 / dt), prev.velocity), speedK));
+  const positionK = smoothing(POSITION_MIN_CUTOFF + POSITION_BETA * length(velocity), dt);
+  const spin = add(prev.spin, scale(sub(scale(turnBetween(prev.rotation, unitRotation), 1 / dt), prev.spin), speedK));
+  const rotationK = smoothing(ROTATION_MIN_CUTOFF + ROTATION_BETA * length(spin), dt);
+  const turned = slerp(prev.rotation, unitRotation, rotationK);
+  const m = Math.hypot(...turned) || 1;
+  return {
+    position: add(prev.position, scale(moved, positionK)),
+    rotation: turned.map(v => v / m) as Quat,
+    velocity,
+    spin,
+  };
+}
+
+// 滤波状态里的姿态
+export const filteredPose = (f: PoseFilter): Mat34 => fromQuat(f.rotation, f.position);
 
 // 只保留旋转和位置(不含缩放)
 export const rigid = (m: Mat34): Mat34 => fromQuat(toQuat(m), position(m));

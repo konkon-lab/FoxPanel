@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { approach, arrange, dotPose, facing, uvToPixel, withinReach } from '../components/steamvr/src/geometry.ts';
+import { arrange, dotPose, facing, filteredPose, filterPose, uvToPixel, withinReach, type PoseFilter } from '../components/steamvr/src/geometry.ts';
 import { axis, IDENTITY, invert, mul, position, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { decodePng } from '../components/steamvr/src/png.ts';
 import { needTip, nextDotShown, tipNote } from '../components/steamvr/src/pointer.ts';
 import { encodePng } from '../components/steamvr/src/sim.ts';
 
+const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => [m[0], m[1], m[2], m[3] + dx, m[4], m[5], m[6], m[7] + dy, m[8], m[9], m[10], m[11] + dz];
 const near = (a: readonly number[], b: readonly number[], eps = 1e-6): void =>
   a.forEach((v, i) => assert.ok(Math.abs(v - (b[i] ?? NaN)) < eps, `${a.map(x => x.toFixed(4)).join(',')} ≠ ${b.join(',')}`));
 
@@ -48,13 +49,47 @@ test('还在面前：身后、太远、背对着都不算', () => {
   assert.equal(withinReach(facing([0.3, 1.3, -0.6], eye), HEAD), true);
 });
 
-test('平滑：dt=0 不动，dt 很大到达目标，中间仍是纯旋转', () => {
+test('1€ 滤波：第一帧原样采用；dt 不大于 0 时不变；结果仍是纯旋转', () => {
   const a = spawnPose(HEAD);
   const b = facing([1, 1, -1], [0, 1.6, 0]);
-  near(approach(a, b, 0, 0.04), a, 1e-9);
-  near(approach(a, b, 10, 0.04), b, 1e-6);
-  const m = approach(a, b, 0.02, 0.04);
+  const first = filterPose(null, a, 0.01);
+  near(filteredPose(first), a, 1e-9);
+  assert.equal(filterPose(first, b, 0), first);
+  const m = filteredPose(filterPose(first, b, 0.01));
   for (const c of [0, 1, 2] as const) near([Math.hypot(...axis(m, c))], [1], 1e-9);
+});
+
+// 100 Hz 下逐帧滤一串姿态，返回各帧滤过的姿态
+function filtered(poses: readonly Mat34[]): Mat34[] {
+  let state: PoseFilter | null = null;
+  return poses.map(p => filteredPose(state = filterPose(state, p, 0.01)));
+}
+
+test('1€ 滤波：手静止时的抖动大大减小，指向的角度抖动同样', () => {
+  // 位置在 ±1 毫米、朝向在 ±0.3° 之间来回跳
+  const jitter = (i: number): Mat34 => {
+    const s = i % 2 ? 1 : -1;
+    const turned = facing([0, 1.3, -1], [s * 0.005, 1.3, 0]);
+    return shifted(turned, s * 0.001, 0, 0);
+  };
+  const out = filtered(Array.from({ length: 200 }, (_, i) => jitter(i))).slice(100);
+  const spread = (values: readonly number[]): number => Math.max(...values) - Math.min(...values);
+  assert.ok(spread(out.map(m => position(m)[0])) < 0.0002, String(spread(out.map(m => position(m)[0]))));
+  assert.ok(spread(out.map(m => axis(m, 2)[0])) < 0.001, String(spread(out.map(m => axis(m, 2)[0]))));
+});
+
+test('1€ 滤波：手快速移动时滞后很小，慢慢移动时滤得多', () => {
+  const lag = (speed: number): number => {
+    const poses = Array.from({ length: 100 }, (_, i) => shifted(IDENTITY, speed * i * 0.01, 0, 0));
+    const last = filtered(poses).at(-1) ?? IDENTITY;
+    return (position(poses.at(-1) ?? IDENTITY)[0] - position(last)[0]) / speed;   // 落后的时间(秒)
+  };
+  // 很慢时截止约 2 Hz，100 Hz 下一阶低通落后约 0.05 秒；1 米/秒时截止约 22 Hz，落后约 0.01 秒
+  assert.ok(lag(0.01) > 0.04, String(lag(0.01)));
+  assert.ok(lag(1) < 0.012, String(lag(1)));
+  // 停下后收敛到最后的位置
+  const stop = filtered([...Array.from({ length: 50 }, (_, i) => shifted(IDENTITY, i * 0.01, 0, 0)), ...Array<Mat34>(200).fill(shifted(IDENTITY, 0.49, 0, 0))]);
+  near(position(stop.at(-1) ?? IDENTITY), [0.49, 0, 0], 1e-5);
 });
 
 test('指针圆点：沿面板正面抬起 2 毫米，朝向和面板相同', () => {

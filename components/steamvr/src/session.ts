@@ -15,7 +15,7 @@ import { EVENT_QUIT, HMD_DEVICE, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RI
 import { errorText } from '../../_shared/util.ts';
 import type { Gpu, Vr, VrBackend } from './api.ts';
 import type { Board } from './control.ts';
-import { ray, rayQuad, uvToPixel, type QuadHit } from './geometry.ts';
+import { filteredPose, ray, rayQuad, uvToPixel, type PoseFilter, type QuadHit } from './geometry.ts';
 import { blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type HandAim, type HandIndex, type HandInput, type State } from './interact.ts';
 import { OpenVR, steamVrRunning } from './openvr.ts';
 import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SIDES, type PadButtons, type PadFrame, type PadState } from './pad.ts';
@@ -43,6 +43,7 @@ export interface SessionDeps {
   board: Board;
   hit: HitSettings;
   follow: boolean;                 // 面板空间跟着游玩空间(见 api.ts 的 ConnectOptions)
+  smooth(prev: PoseFilter | null, raw: Mat34, dt: number): PoseFilter;   // 指尖姿态的滤波走一步(geometry.ts 的 filterPose)
   changed(): void;                 // 连接状态变了
   actionManifest: string;          // 动作清单(actions.json)的路径
   appManifest: string;             // SteamVR 应用清单的路径
@@ -59,6 +60,7 @@ interface Hand {
   tip: Mat34 | null;                 // 手柄坐标系里的指尖
   tipAt: number;                     // 最近一次取指尖的时间(ms)
   tipNoted: string;                  // 最近一次记录的指尖获取结果日志；内容相同时不重复记录
+  aim: PoseFilter | null;            // 指尖在面板空间里的姿态的滤波状态；取不到指尖时为 null
   model: string;                     // 最近一次获取的手柄模型名；尚未获取时为空串
   dot: Handle;
   dotShown: boolean;                 // 圆点正显示着
@@ -204,7 +206,7 @@ export class Session {
     const err = pointer ? vr.setPixels(dot, pointer.rgba, pointer.width, pointer.height) : 0;
     if (err !== 0) this.deps.log(`pointer texture failed: ${err}`, 'warn');
     const source = vr.handle('source', `/user/hand/${name}`);
-    return { name, role, source, device: -1, tip: null, tipAt: 0, tipNoted: '', model: '', dot, dotShown: false };
+    return { name, role, source, device: -1, tip: null, tipAt: 0, tipNoted: '', aim: null, model: '', dot, dotShown: false };
   }
 
   // 释放本次连接的全部资源(面板页面保留并停止绘制：为按下的扳机补发抬起，为指向的面板发送移出)；未连接时返回 false
@@ -252,7 +254,7 @@ export class Session {
       if (vr.events().includes(EVENT_QUIT)) return this.disconnect();
       const pose = vr.poses();
       const head = pose(HMD_DEVICE);
-      const hands = [this.locate(vr, left, pose, now), this.locate(vr, right, pose, now)] as const;
+      const hands = [this.locate(vr, left, pose, now, dt), this.locate(vr, right, pose, now, dt)] as const;
       const mounts: Mounts = { head: head.valid ? { device: HMD_DEVICE, pose: head.mat } : null, left: hands[0].mount, right: hands[1].mount };
       const shapes = stage.reconcile(head.mat, mounts);
       const { options } = board.settings;
@@ -317,18 +319,21 @@ export class Session {
     }
   }
 
-  // 一只手这一帧在面板空间里的姿态：手柄的和指尖的；无设备或姿态无效时均为 null，无法获取指尖时指尖为 null
-  private locate(vr: Vr, h: Hand, pose: (i: number) => Pose, now: number): Located {
+  // 一只手这一帧在面板空间里的姿态：手柄的和指尖的；无设备或姿态无效时均为 null，无法获取指尖时指尖为 null。
+  // 指尖的姿态经滤波(smooth)，射线的求交、圆点和抓着的面板都用滤过的；换了设备或取不到时从头滤
+  private locate(vr: Vr, h: Hand, pose: (i: number) => Pose, now: number, dt: number): Located {
     const device = vr.roleIndex(h.role);
     const valid = device >= 1 && device < MAX_DEVICES;
     if (needTip(h.device, device, valid, h.tip !== null, now, h.tipAt)) {
+      if (device !== h.device) h.aim = null;
       h.device = device;
       h.tip = valid ? this.findTip(vr, h, device) : null;
       h.tipAt = now;
     }
     const p = valid ? pose(device) : null;
     const mount = p?.valid ? { device, pose: p.mat } : null;
-    return { tip: mount && h.tip ? mul(mount.pose, h.tip) : null, mount };
+    h.aim = mount && h.tip ? this.deps.smooth(h.aim, mul(mount.pose, h.tip), dt) : null;
+    return { tip: h.aim && filteredPose(h.aim), mount };
   }
 
   // 获取一只手的指尖，并将结果记录为一行日志(模型名；获取失败时为错误)，与该手上次记录相同时不再记录

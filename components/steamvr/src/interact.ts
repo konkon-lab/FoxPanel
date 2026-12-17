@@ -3,10 +3,9 @@
 
 import type { DisplayOptions, PanelAnchor, PanelInput } from '@konkon-lab/foxpanel-sdk';
 import type { Button } from '../../_shared/openvr/api.ts';
-import { anchorPose, approach, clampToQuad, dotPose, nearestHit, relativeTo, rigid, settlePose, type QuadHit } from './geometry.ts';
+import { anchorPose, clampToQuad, dotPose, nearestHit, relativeTo, rigid, settlePose, type QuadHit } from './geometry.ts';
 import { distance, position, type Mat34 } from '../../_shared/openvr/mat.ts';
 
-const FOLLOW_TAU = 0.04;             // 被抓取的面板跟随手部移动的平滑时间常数(秒)
 const STRETCH_MIN_DISTANCE = 0.05;   // 缩放时两手距离的下限(米)：小于该值时按该值计算，以避免除数接近 0
 const METERS_GRAIN = 100;            // 缩放结束时宽度取整到厘米：一米分成这么多格
 
@@ -234,7 +233,7 @@ export function planGrab(state: State, frame: Frame, dt: number): { grabs: [Grab
     led.add(grab.id);
     const shape = shapeOf(grab.id);
     const tip = frame.hands[h].tip;
-    if (shape && tip) commands.push({ kind: 'pose', id: grab.id, pose: approach(shape.pose, rigid(anchorPose(tip, grab.grip)), dt, FOLLOW_TAU) });
+    if (shape && tip) commands.push({ kind: 'pose', id: grab.id, pose: rigid(anchorPose(tip, grab.grip)) });
   }
   for (const id of released) {
     const shape = shapeOf(id);

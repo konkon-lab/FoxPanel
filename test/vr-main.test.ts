@@ -19,6 +19,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 // 随程序带的圆点图像
 const POINTER_PNG = fs.readFileSync(path.join(ROOT, 'resources', 'vr', 'pointer.png'));
 const WHO: Caller = { component: 'a.list', where: 'panel' };
+const STEADY = 200;   // 手停住后等指尖的滤波收敛的帧数：静止时截止 2 Hz，2 秒后的偏差远小于一个像素
 // 组件的设置：默认值，1 号快捷位指向键盘
 const CONFIG = { quick1: 'a.kb', quick2: '', limit: 8, recenter: 'away', blockInput: true, grabDelay: '0.15', stretch: true, snap: true, hitTest: 'js', hitCheck: false };
 
@@ -260,12 +261,13 @@ class Rig {
     this.frame();
   }
 
-  // 一只手指着一块面板纹理上 (x, y) 这个像素的正中
+  // 一只手指着一块面板纹理上 (x, y) 这个像素的正中，并停住等指尖的滤波收敛(STEADY 帧)
   aim(side: Side, id: string, x: number, y: number): void {
     const o = this.panel(id);
     const item = this.list.find(p => p.id === id);
     assert.ok(item);
     this.vr.setPose(DEVICE[side], aimPose(o.pose, o.meters, item.height / item.width, (x + 0.5) / item.width, (y + 0.5) / item.height));
+    this.frame(STEADY);
   }
 }
 

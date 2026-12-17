@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { DEFAULT_SETTINGS, emptyLayout } from '../components/_shared/panels/layout.ts';
 import { Control } from '../components/steamvr/src/control.ts';
+import { filterPose } from '../components/steamvr/src/geometry.ts';
 import { useOpenVrDll } from '../components/_shared/openvr/entry.ts';
 import { PadView } from '../components/steamvr/src/pad-view.ts';
 import { Session } from '../components/steamvr/src/session.ts';
@@ -32,6 +33,7 @@ test('探测 SteamVR：一直连不上时同一个错误只记一次，状态不
     stage, board,
     hit: { check: false, native: false },
     follow: true,
+    smooth: filterPose,
     changed: () => { changed++; },
     actionManifest: '',
     appManifest: '',

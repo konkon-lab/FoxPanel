@@ -16,6 +16,7 @@ import { readLayout, readSettings, type Layout } from '../../_shared/panels/layo
 import { errorText, isObject } from '../../_shared/util.ts';
 import type { VrBackend } from './api.ts';
 import { Control, LAYOUT_KEY } from './control.ts';
+import { filterPose } from './geometry.ts';
 import { PadView } from './pad-view.ts';
 import { decodePng } from './png.ts';
 import { Session, type HitSettings } from './session.ts';
@@ -128,6 +129,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       log, stage, board,
       hit: readHit(ctx.config),
       follow: readFollow(ctx.config),
+      smooth: filterPose,
       changed: () => board.link(),
       actionManifest: path.join(res, 'actions.json'),
       appManifest: path.join(res, appManifestName(ctx.appDir, options.exe ?? process.execPath)),

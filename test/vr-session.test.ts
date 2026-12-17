@@ -9,7 +9,7 @@ import { axis, position } from '../components/_shared/openvr/mat.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../components/_shared/openvr/structs.ts';
 import { squareHit } from '../components/steamvr/src/sim.ts';
 import {
-  ACTION, APP, at, BLOCK, CLOCK, connected, DEVICE, DOT, HUD, K, KB, LEFT, near, POINTER, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, TIPS, turned, WRIST,
+  ACTION, APP, at, BLOCK, CLOCK, connected, DEVICE, DOT, HUD, KB, LEFT, near, POINTER, PROBE, Rig, settingsWith, shifted, shown, SOURCE, textures, TIPS, turned, WRIST,
   type RigOptions, type Side,
 } from './vr-helpers.ts';
 
@@ -523,7 +523,7 @@ test('抓：按下握把时须指向面板才能抓取，面板平滑地随该�
   near(overlay.pose, start);                       // 手没动，面板不动
   rig.hand('right', shifted(hand, 0.1, 0.05, 0));  // 抓取后无需持续指向面板
   rig.frame();
-  near(overlay.pose, shifted(start, 0.1 * K, 0.05 * K, 0));   // 一帧走时间常数 0.04 秒的指数平滑的一步
+  near(overlay.pose, shifted(start, 0.1, 0.05, 0));   // 面板直接跟着指尖
   rig.frame(200);
   near(overlay.pose, shifted(start, 0.1, 0.05, 0), 1e-6);
   assert.deepEqual(rig.stored.length, 1);          // 第一次放到面前时存过一次；抓着的时候不存
@@ -741,9 +741,11 @@ test('屏蔽游戏按键：该设置开启时，手指向面板、按住扳机�
   rig.press('grab', side, true);
   rig.frame(2);
   rig.hand(side, shifted(hand, 0, 1, 0));
-  rig.frame(3);                                    // 抓取中，射线已离开面板
+  rig.frame(3);                                    // 抓取中，面板跟着手挪到了射线下
   rig.press('grab', side, false);
-  rig.frame(2);
+  rig.frame();                                     // 松开：仍指着面板
+  rig.away(side);
+  rig.frame();                                     // 移开
   assert.deepEqual(rig.priorities().slice(10), [BLOCK, BLOCK, BLOCK, BLOCK, BLOCK, BLOCK, 0]);
   assert.equal(rig.args('activate').every(([a]) => (a as ActiveSet).set === rig.vr.id('set', '/actions/main')), true);
   rig.session.stop();
@@ -1068,7 +1070,7 @@ test('附着在手上的面板抓取延迟固定 0.4 秒(设置选了「无」�
   head.frame();
   head.hand('right', shifted(grip, 0.1, 0, 0));
   head.frame();
-  near(head.where('a.hud'), at(0.1 * K, 1.4, -0.6));   // 按下握把即抓取，下一帧开始随手移动
+  near(head.where('a.hud'), at(0.1, 1.4, -0.6));   // 按下握把即抓取，下一帧随手移动
   head.session.stop();
 });
 
@@ -1084,11 +1086,10 @@ test('抓取并移动附着于头显的面板：面板随手移动，相对头�
   // 手往右 0.1 米、往上 0.05 米，再绕射线的方向滚 5°
   const c = Math.cos(5 * Math.PI / 180);
   const s = Math.sin(5 * Math.PI / 180);
+  const placed = rig.count('placeOn', o);
   rig.hand('right', [c, -s, 0, hand[3] + 0.1, s, c, 0, hand[7] + 0.05, 0, 0, 1, hand[11]]);
   rig.frame();
-  const placed = rig.count('placeOn', o);
-  rig.frame(200);
-  assert.ok(rig.count('placeOn', o) > placed);     // 抓着的时候相对变换每帧告诉 SteamVR
+  assert.ok(rig.count('placeOn', o) > placed);     // 抓着的时候相对变换随手告诉 SteamVR
   near(rig.where('a.hud'), [c, -s, 0, 0.1, s, c, 0, 1.45, 0, 0, 1, -0.6], 1e-3);
   assert.deepEqual(rig.control.layout.panels['a.hud']?.pose, at(0, -0.2, -0.6));   // 抓着的时候不记进布局
   assert.equal(rig.stored.length, 0);
@@ -1327,8 +1328,8 @@ test('抓取附着面板时其被重置：自默认位置起向手的位置靠�
   rig.frame(2);
   void rig.remote.reset(WHO, 'a.hud');
   rig.frame();
-  // 头显上的默认位置是眼睛前方 0.45 米、下方 0.25 米；抓着它的手要它留在 (0, 1.4, -0.6)：一帧靠近 K
-  near(position(rig.where('a.hud')), [0, 1.35 + 0.05 * K, -0.45 - 0.15 * K], 1e-9);
+  // 头显上的默认位置是眼睛前方 0.45 米、下方 0.25 米；抓着它的手要它留在 (0, 1.4, -0.6)：下一帧就在那里
+  near(position(rig.where('a.hud')), [0, 1.4, -0.6], 1e-9);
   rig.frame(200);
   near(position(rig.where('a.hud')), [0, 1.4, -0.6], 1e-6);
   rig.session.stop();

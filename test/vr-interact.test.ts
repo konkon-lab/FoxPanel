@@ -29,7 +29,6 @@ const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => {
 const LEFT = 0;
 const RIGHT = 1;
 const DT = 0.01;                        // 一帧的秒数
-const K = 1 - Math.exp(-0.25);          // 跟手时一帧(10 毫秒)靠近目标的比例：时间常数 0.04 秒
 
 // 一块面板：交互用的形状加纹理的像素
 interface Panel extends PanelShape {
@@ -384,7 +383,7 @@ test('抓取延迟：握把在面板上按住满 0.15 秒后面板才随手移�
   near(b.panel('a.one').pose, start);                           // 抓起来的那一刻不跳
   b.tips[RIGHT] = hand(0.3, 1.35);
   b.frame();
-  near(b.panel('a.one').pose, shifted(start, 0.1 * K, 0.05 * K, 0));   // 一帧走时间常数 0.04 秒的指数平滑的一步
+  near(b.panel('a.one').pose, shifted(start, 0.1, 0.05, 0));   // 面板直接跟着指尖
 
   // 未满延迟即移开：不计，移回后也不继续计时
   const c = new Bench(first());
@@ -456,7 +455,7 @@ test('抓：抓取后射线离开面板也不释放，面板平滑地随手移�
   b.tips[RIGHT] = hand(1.1, 1.35);                              // 手一下挪出 1 米，射线早就不在面板上了
   const c = b.frame();
   assert.deepEqual(kinds(c), ['input', 'pose']);                // 移出，加这一帧的姿态
-  near(b.panel('a.one').pose, shifted(start, K, 0.05 * K, 0));
+  near(b.panel('a.one').pose, shifted(start, 1, 0.05, 0));
   b.frames(200);
   near(b.panel('a.one').pose, shifted(start, 1, 0.05, 0), 1e-6);
   b.grab[RIGHT] = false;
@@ -674,8 +673,12 @@ test('屏蔽游戏按键的条件：有手指向面板正面、扳机在面板�
   b.tips[LEFT] = hand(2, 1.3);
   b.frame();
   assert.equal(block(), true);
+  // 松开：面板跟到了手的射线下，仍指着它；手移开后不再屏蔽
   b.grab[LEFT] = false;
-  b.frames(2);
+  b.frame();
+  assert.equal(block(), true);
+  b.tips[LEFT] = hand(5, 1.3);
+  b.frame();
   assert.equal(block(), false);
   // 在面板外按下握把：不抓取，也不屏蔽
   b.grab[LEFT] = true;
@@ -864,7 +867,7 @@ test('自身手上的面板加入双手缩放也须按满其抓取延迟(0.4 秒
   assert.deepEqual([b.grabbing(LEFT), b.state.stretch], [{ id: 'a.worn', held: b.grabbing(LEFT)?.held ?? NaN, grip: null }, null]);
   near([b.grabbing(LEFT)?.held ?? NaN], [0.29]);
   b.tips[RIGHT] = hand(0.4, 1.3);                               // 右手挪开：面板跟着右手，宽度不变
-  assert.deepEqual(kinds(b.frames(5)), ['pose']);
+  assert.deepEqual(kinds(b.frames(5)), ['input', 'pose']);   // 射线仍落在抓住的那一点上
   b.grab[LEFT] = false;                                         // 没按满就松开
   assert.deepEqual(saved(b.frame()), []);
   assert.deepEqual([b.grabbing(LEFT), b.state.stretch, b.panel('a.worn').meters], [null, null, 0.2]);

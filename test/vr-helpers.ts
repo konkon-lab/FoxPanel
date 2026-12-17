@@ -12,6 +12,7 @@ import { FAKE_MODEL, FakeGpu, FakeVr } from '../components/steamvr/src/fake.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/openvr/mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../components/_shared/openvr/structs.ts';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
+import { filterPose, type PoseFilter } from '../components/steamvr/src/geometry.ts';
 import { PadView } from '../components/steamvr/src/pad-view.ts';
 import { Session, type HitSettings } from '../components/steamvr/src/session.ts';
 import { aimPose } from '../components/steamvr/src/sim.ts';
@@ -165,7 +166,6 @@ export const HEAD = at(0, 1.6, 0);
 // 双手初始位于身体两侧、指向身后，不指向任何面板
 export const LEFT = turned(-0.2, 1.2, 0.3);
 export const RIGHT = turned(0.2, 1.2, 0.3);
-export const K = 1 - Math.exp(-0.25);         // 抓着面板时一帧(10 毫秒)靠近目标的比例：时间常数 0.04 秒
 // 测试里指针圆点的图像：2 × 2，四个像素各不相同
 export const POINTER: Bitmap = { width: 2, height: 2, rgba: Uint8Array.from({ length: 16 }, (_, i) => i * 16) };
 
@@ -183,6 +183,7 @@ export interface RigOptions {
   everyFrame?: boolean;         // 纹理每个显示帧都交给 SteamVR，默认是
   native?: boolean;             // 附着的面板交给 SteamVR 带着设备走，默认是
   follow?: boolean;             // 面板空间跟着游玩空间，默认是
+  smooth?: (prev: PoseFilter | null, raw: Mat34, dt: number) => PoseFilter;   // 指尖的滤波，默认不滤(每帧原样采用)
   layout?: Layout;              // 一开始的布局，默认是空的、总开关收起着
   backend?: VrBackend;          // 探测和建连接的方式，默认是这里的假 SteamVR 和假显卡
   tap?: (feed: PanelFeed) => PanelFeed;   // 打开的页面经其包装后交给面板表
@@ -260,6 +261,7 @@ export class Rig {
       log, stage: this.stage, board: this.control,
       hit: options.hit ?? { check: false, native: false },
       follow: options.follow ?? true,
+      smooth: options.smooth ?? ((_, raw) => filterPose(null, raw, 0)),
       changed: () => {
         this.changed++;
         this.control.link();
