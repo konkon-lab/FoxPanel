@@ -1,5 +1,6 @@
-// 从截图里一块区域取译文的底色和字色：底色是这块区域里最多的颜色，字色为与底色亮度差异较大的像素的平均值；
-// 取不出字色、或字色在底色上看不清时，字色按底色的亮度用黑或白。指定的颜色直接采用；取自截图的字色依译文底色判断是否清晰可辨。
+// 从截图里一块区域取译文的底色和字色：底色是这块区域里最多的颜色；区域里的亮度由大津法分为两类，
+// 字色为与底色不在同一类的像素的平均值。取不出字色、或字色在底色上看不清时，字色按底色的亮度用黑或白。
+// 指定的颜色直接采用；取自截图的字色依译文底色判断是否清晰可辨。
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import type { Box } from '../../_shared/d3d/device.ts';
@@ -8,7 +9,7 @@ import { hexOf, type Rgb } from './color.ts';
 const RGBA_BYTES = 4;        // 一个像素的字节数
 const SAMPLES = 4096;        // 单块区域采样像素数上限，超出时间隔采样
 const BUCKET_BITS = 4;       // 统计主色时每个通道保留的位数
-const INK_DIFF = 0.25;       // 亮度(0–1)和底色差得超过它的像素算字的笔画
+const LEVELS = 256;          // 分类时亮度的级数
 const CONTRAST_MIN = 4.5;    // 字色与底色的最低对比度，未达到时字色改用黑色或白色
 
 // 指定的颜色；null = 取自截图
@@ -35,6 +36,34 @@ function luminance(c: Rgb): number {
 export function contrast(a: Rgb, b: Rgb): number {
   const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
+}
+
+// 亮度的级(0 – LEVELS − 1)
+const levelOf = (c: Rgb): number => Math.min(LEVELS - 1, Math.round(luma(c) * (LEVELS - 1)));
+
+// 大津法：使两类之间方差最大的分界级，级数不大于它的为暗的一类；各像素同一亮度时无法分类，为 null
+export function otsu(levels: readonly number[]): number | null {
+  const histogram = new Float64Array(LEVELS);
+  for (const v of levels) histogram[v] = (histogram[v] ?? 0) + 1;
+  const total = levels.length;
+  const sum = histogram.reduce((s, n, v) => s + n * v, 0);
+  let best: number | null = null;
+  let most = 0;
+  let darkCount = 0;
+  let darkSum = 0;
+  for (let t = 0; t < LEVELS - 1; t++) {
+    darkCount += histogram[t] ?? 0;
+    darkSum += t * (histogram[t] ?? 0);
+    const lightCount = total - darkCount;
+    if (!darkCount || !lightCount) continue;
+    const gap = darkSum / darkCount - (sum - darkSum) / lightCount;
+    const between = darkCount * lightCount * gap * gap;
+    if (between > most) {
+      most = between;
+      best = t;
+    }
+  }
+  return best;
 }
 
 // 几个颜色的平均
@@ -84,7 +113,10 @@ export function palette(bitmap: Bitmap, box: Box, chosen: Chosen): Colors {
   let most: Rgb[] = [];
   for (const group of groups.values()) if (group.length > most.length) most = group;
   const ground = mean(most);
-  const ink = pixels.filter(p => Math.abs(luma(p) - luma(ground)) > INK_DIFF);
+  const levels = pixels.map(levelOf);
+  const split = otsu(levels);
+  const darkGround = split !== null && levelOf(ground) <= split;
+  const ink = split === null ? [] : pixels.filter((_, i) => ((levels[i] ?? 0) <= split) !== darkGround);
   const bg = chosen.background ?? ground;
   return { bg: hexOf(bg), fg: hexOf(inkOn(bg, ink.length ? mean(ink) : null, chosen.text)) };
 }

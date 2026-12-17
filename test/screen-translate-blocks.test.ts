@@ -10,7 +10,7 @@ import { fitSize, FONT_MIN } from '../components/screen-translate/src/fit.ts';
 import { cropBox, sheetSize } from '../components/screen-translate/src/frame.ts';
 import { HOLD_MS } from '../components/screen-translate/src/gesture.ts';
 import type { Line, Quad } from '../components/screen-translate/src/ocr-protocol.ts';
-import { contrast, palette as paletteOf, type Chosen } from '../components/screen-translate/src/palette.ts';
+import { contrast, otsu, palette as paletteOf, type Chosen } from '../components/screen-translate/src/palette.ts';
 import { customThresholds, paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_CHARS, readPrompt } from '../components/screen-translate/src/prompt.ts';
 import { ALIGNS, PINS, readSettings, TARGETS, type Settings } from '../components/screen-translate/src/settings.ts';
@@ -75,6 +75,22 @@ test('取色：已指定的颜色直接采用；仅指定底色时，取自截�
 test('取色：底色是最多的颜色，字色是和它亮度差得多的像素的平均', () => {
   const bitmap = bitmapOf(40, 20, (x, y) => (y >= 8 && y < 12 && x % 4 === 0 ? [250, 240, 230] : [20, 30, 40]));
   assert.deepEqual(palette(bitmap, { left: 0, top: 0, right: 40, bottom: 20 }), { bg: '#141e28', fg: '#faf0e6' });
+});
+
+test('取色：大津法的分界落在两团亮度之间，各像素同一亮度时没有分界', () => {
+  const split = otsu([...Array<number>(90).fill(30), ...Array<number>(10).fill(200)]);
+  assert.ok(split !== null && split >= 30 && split < 200, String(split));
+  assert.equal(otsu(Array<number>(50).fill(128)), null);
+  assert.equal(otsu([]), null);
+});
+
+test('取色：笔画和底色的分界随区域里的亮度而定', () => {
+  // 浅灰底上的中灰字：亮度差不大，字色仍取自笔画
+  const bitmap = bitmapOf(40, 20, (x, y) => (y >= 8 && y < 12 && x % 4 === 0 ? [20, 20, 20] : [190, 190, 190]));
+  assert.deepEqual(palette(bitmap, { left: 0, top: 0, right: 40, bottom: 20 }), { bg: '#bebebe', fg: '#141414' });
+  // 底色有明暗渐变、字比渐变亮得多：字色只取笔画
+  const ramp = bitmapOf(40, 20, (x, y) => (y >= 8 && y < 12 && x % 4 === 0 ? [255, 255, 255] : x < 30 ? [20, 20, 20] : [60, 60, 60]));
+  assert.deepEqual(palette(ramp, { left: 0, top: 0, right: 40, bottom: 20 }), { bg: '#141414', fg: '#ffffff' });
 });
 
 test('取色：整块一个颜色时字色按底色的亮度用黑或白；字色在底色上看不清时也用黑或白', () => {
