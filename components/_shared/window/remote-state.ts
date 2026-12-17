@@ -1,7 +1,23 @@
-// 主窗口里看组件主进程部分的状态：主进程部分推送的状态(响应式)，和发给它的消息。
+// 本组件主进程部分的状态(ctx.state)的收窄：收窄失败或值为 null 时保留上一份，主进程部分重载、进程重启期间界面不闪；
+// 一份都没收到过时为 null。
 
-import { shallowRef, type ShallowRef } from 'vue';
-import type { BusService } from '@konkon-lab/foxpanel-sdk';
+import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
+import type { BusService, ReadStateService } from '@konkon-lab/foxpanel-sdk';
+
+export interface KeptState<T> {
+  local: ComputedRef<T | null>;                 // 收窄后的状态
+  connect(state: ReadStateService): void;       // 接上本组件的状态(组件加载时)
+}
+
+// read 收窄主进程部分发布的值，格式不符时给 null；给了 state 时直接接上
+export function keptState<T>(read: (v: unknown) => T | null, state?: ReadStateService): KeptState<T> {
+  const source = shallowRef<ReadStateService | null>(state ?? null);
+  const local = computed<T | null>(prev => {
+    const raw = source.value?.value.value ?? null;
+    return (raw === null ? null : read(raw)) ?? prev ?? null;
+  });
+  return { local, connect: s => { source.value = s; } };
+}
 
 export interface RemoteState<T> {
   local: ShallowRef<T | null>;                   // 主进程部分的状态；没收到之前为 null

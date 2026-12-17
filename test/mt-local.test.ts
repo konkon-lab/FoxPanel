@@ -11,7 +11,7 @@ import { PART } from '../components/_shared/download.ts';
 import { PROCESS_ONLY } from '../components/_shared/ime-services.ts';
 import { languageName } from '../components/_shared/language.ts';
 import type { ModelFile } from '../components/_shared/model-library.ts';
-import { GET, MODELS, STATE } from '../components/mt-local/src/channels.ts';
+import { MODELS } from '../components/mt-local/src/channels.ts';
 import { Desk, NO_MODEL } from '../components/mt-local/src/desk.ts';
 import type { Engine } from '../components/mt-local/src/engine.ts';
 import { localTranslator } from '../components/mt-local/src/main.ts';
@@ -240,11 +240,9 @@ function mount(t: TestContext, o: Mounted = {}) {
     app: { info, watch: (fn: () => void) => { appChanged = fn; return () => undefined; } },
     bus: {
       on: (channel: string, fn: (v: unknown) => void) => { on.set(channel, fn); },
-      send: (channel: string, v: unknown) => {
-        assert.equal(channel, STATE);
-        m.states.push(readState(structuredClone(v)) ?? assert.fail('状态的格式不对'));
-      },
+      send: (channel: string) => assert.fail(`总线上不发 ${channel}`),
     },
+    state: { set: (v: unknown) => { m.states.push(readState(structuredClone(v)) ?? assert.fail('状态的格式不对')); } },
     status: { set: (item: unknown) => { m.status = item; } },
     relay: { serve: (name: string, served: typeof impl) => { assert.equal(name, 'translator'); impl = served; return serving; } },
     log: (text: string) => { m.logs.push(text); },
@@ -381,14 +379,4 @@ test('下载：取消后保留部分下载的文件，不视为出错；磁盘�
   await until('报错', () => full.states.at(-1)?.downloadFault != null);
   const fault = full.states.at(-1)?.downloadFault;
   assert.ok(fault?.kind === 'disk' && fault.free === 5 && fault.need > FILE.bytes);
-});
-
-test('主窗口请求状态时发送当前状态；停用后不再发送', t => {
-  const m = mount(t);
-  const before = m.states.length;
-  m.send(GET);
-  assert.equal(m.states.length, before + 1);
-  void m.dispose();
-  m.send(GET);
-  assert.equal(m.states.length, before + 1);
 });

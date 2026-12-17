@@ -14,7 +14,7 @@
     "en": "Translation that runs on this computer, with no key needed and no network once the model is downloaded; used when chosen in Translation",
     "ko": "이 컴퓨터에서 실행되는 번역 서비스. 키가 필요 없고 모델을 내려받은 뒤에는 네트워크도 필요 없으며 「번역」에서 선택해 사용합니다"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

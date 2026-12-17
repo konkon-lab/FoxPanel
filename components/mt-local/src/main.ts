@@ -9,7 +9,7 @@ import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-
 import { serveTranslator } from '../../_shared/translation.ts';
 import { followUsed, isUsed } from '../../_shared/used.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
-import { GET, MODELS, STATE } from './channels.ts';
+import { MODELS } from './channels.ts';
 import { Desk } from './desk.ts';
 import type { LoadEngine } from './engine.ts';
 import { llamaEngine } from './llama.ts';
@@ -43,7 +43,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
 
       const changed = (): void => {
         if (closed) return;
-        ctx.bus.send(STATE, state());
+        ctx.state.set(state());
         ctx.status.set(status());
       };
       const library = new Library({
@@ -101,7 +101,6 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       const fetched = (run: () => Promise<boolean>): void => tell('download', async () => {
         if (await run()) prepare();
       });
-      ctx.bus.on(GET, changed);
       ctx.bus.on(MODELS, v => {
         const action = isObject(v) ? v['action'] : undefined;
         if (action === 'cancel') library.cancel();
