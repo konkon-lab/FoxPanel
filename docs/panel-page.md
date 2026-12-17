@@ -320,7 +320,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - 输入法未就绪时由输入栏提示，输入法组件的整页遮盖(部署提示)不用在手柄输入面板上(`ctx.panel.pad` 为真)。
 - 设置 `hints`(显示按键提示，默认开启)：关闭时不显示两块按键牌。
 
-文件：`src/panel.ts`(根组件：接入 `kb`、`ctx.panel.onPad`、显示状态和语言)，`src/flow.ts`(规则)，`src/view.ts`(画面，配色和尺寸在文件顶部)，`src/words.ts`(页面上的文字)，`src/state.ts`(远程服务 `panels` 的状态收窄为是否已连接和手柄的种类)。主进程部分 `src/main.ts` 将显示方的状态经总线 `yanuo.pad-input/state` 推送给主窗口部分，收到 `yanuo.pad-input/bindings` 时调用 `panels` 的 `bindings()`；主窗口部分 `src/window.ts` 在本组件的详情中添加「按键」一节(`src/KeysSection.vue`：双手的按键对照表、摇杆的用法、「打开绑定界面」——连接 SteamVR 后可用；手柄为 Vive 时开头显示说明)。测试 `test/pad-input.test.ts`。
+文件：`src/panel.ts`(根组件：接入 `kb`、`ctx.panel.onPad`、显示状态和语言)，`src/flow.ts`(规则)，`src/view.ts`(画面，配色和尺寸在文件顶部)，`src/words.ts`(页面上的文字)，`src/state.ts`(远程服务 `panels` 的状态收窄为是否已连接和手柄的种类)。主进程部分 `src/main.ts` 将显示方的状态经 `ctx.state` 发布给主窗口部分(`src/host.ts`，没收到过时按未连接显示)，收到 `yanuo.pad-input/bindings` 时调用 `panels` 的 `bindings()`；主窗口部分 `src/window.ts` 在本组件的详情中添加「按键」一节(`src/KeysSection.vue`：双手的按键对照表、摇杆的用法、「打开绑定界面」——连接 SteamVR 后可用；手柄为 Vive 时开头显示说明)。测试 `test/pad-input.test.ts`。
 
 ## 媒体页面
 

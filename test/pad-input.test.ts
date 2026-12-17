@@ -162,6 +162,7 @@ test('主进程部分：按面板的显示状态切换语言，待切回的语�
   const packs = [pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')];
   const data = new Map<string, unknown>();
   const acts: unknown[] = [];
+  const published: unknown[] = [];   // 经 ctx.state 发布的显示方状态
   const state = { lang: 'a.zh', packs };
   const load = async (): Promise<(on: boolean) => void> => {
     const listeners = new Map<string, (v: unknown) => void>();
@@ -177,6 +178,7 @@ test('主进程部分：按面板的显示状态切换语言，待切回的语�
     padMain.apply({
       relay: { use: (name: string) => (name === 'keyboard' ? keyboard : { state: null, watch() { /* 没有显示方 */ }, tell() { /* 没有显示方 */ } }) },
       bus: { on: (channel: string, fn: (v: unknown) => void) => { listeners.set(channel, fn); }, send() { /* 页面不在测试范围内 */ } },
+      state: { set: (v: unknown) => { published.push(v); } },
       storage: { get: async (k: string) => data.get(k) ?? null, set: async (k: string, v: unknown) => { data.set(k, v); }, delete: async (k: string) => { data.delete(k); } },
       log: (text: string) => assert.fail(text),
       effect: (fn: () => unknown) => { fn(); },
@@ -185,6 +187,7 @@ test('主进程部分：按面板的显示状态切换语言，待切回的语�
     return on => listeners.get(SHOWN)?.(on);
   };
   const first = await load();
+  assert.deepEqual(published, [hostOf(null)]);
   first(true);
   assert.deepEqual([acts, [...data.values()]], [[{ kind: 'lang', lang: 'a.t9' }], ['a.zh']]);
   // 手柄输入期间主进程部分重新加载：页面答复之前不切换，答复后仍为手柄输入，退出时切回

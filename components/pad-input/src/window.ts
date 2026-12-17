@@ -12,6 +12,6 @@ export default {
   apply(ctx: WindowContext) {
     defineAll(ctx, ...messages);
     ctx.window.slot({ type: 'component-details', component: KeysSection, order: 10 });
-    connect(ctx.bus);
+    connect(ctx);
   },
 };
