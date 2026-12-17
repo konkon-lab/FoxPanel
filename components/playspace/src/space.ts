@@ -1,11 +1,12 @@
 // 游玩空间的换算(纯函数)。原点 = 站立空间原点在原始空间中的姿态；移动 = 在原始空间中对游戏世界施加的刚体变换，左乘在原点上。
 // 长度的单位是米，角度是弧度；竖直轴是 Y，从上往下看逆时针转为正。
 
-import { applyPoint, invert, length, mul, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
+import type { XrMat, XrRoom } from '@konkon-lab/foxpanel-sdk';
+import { length, position, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 
-export type Quad = [Vec3, Vec3, Vec3, Vec3];   // 安全边界的一面墙的四个角
+export type Quad = [Vec3, Vec3, Vec3, Vec3];   // 安全边界的一面墙的四个角(原始空间里)
 
-// 起点：建立连接时配置中的原点及以站立空间表示的安全边界
+// 起点：读到的配置中的原点和安全边界(都在原始空间里)
 export interface Start {
   origin: Mat34;
   bounds: readonly Quad[];
@@ -38,8 +39,21 @@ export const sameStart = (a: Start, b: Start): boolean => close(a.origin, b.orig
 export const inReach = (origin: Mat34): boolean => length(position(origin)) <= REACH;
 export const canSave = (origin: Mat34): boolean => length(position(origin)) <= SAVE_REACH;
 
-// 起点的安全边界换算到现在的原点下：墙在原始空间里的位置不变
-export function wallsAt(start: Start, now: Mat34): Quad[] {
-  const m = mul(invert(now), start.origin);
-  return start.bounds.map(([a, b, c, d]): Quad => [applyPoint(m, a), applyPoint(m, b), applyPoint(m, c), applyPoint(m, d)]);
+// 运行时给的矩阵：12 个有限数；不是时为 null
+export function matOf(m: XrMat): Mat34 | null {
+  if (m.length !== 12 || !m.every(Number.isFinite)) return null;
+  const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, i = 0, j = 0, k = 0, l = 0] = m;
+  return [a, b, c, d, e, f, g, h, i, j, k, l];
+}
+
+// 运行时读到的配置换成起点；读不到、原点不合格时为 null，角数不是 4 或坐标不是有限数的墙不要
+export function startOf(room: XrRoom | null): Start | null {
+  const origin = room && matOf(room.standing);
+  if (!room || !origin) return null;
+  const bounds = room.bounds.flatMap((q): Quad[] => {
+    const corners = q.flatMap((c): Vec3[] => (c.every(Number.isFinite) ? [[c[0], c[1], c[2]]] : []));
+    const [a, b, c, d] = corners;
+    return corners.length === 4 && a && b && c && d ? [[a, b, c, d]] : [];
+  });
+  return { origin, bounds };
 }
