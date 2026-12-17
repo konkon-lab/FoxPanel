@@ -1,35 +1,35 @@
-// 拿 vendor/openvr/openvr_capi.h 核对 components/_shared/openvr/ 里手写的 koffi 声明(structs.ts 的结构体和常量、protos.ts 的函数原型)：
+// 拿 vendor/openvr/openvr_capi.h 核对 VR 运行时 src/xr/native/ 里手写的 koffi 声明(structs.ts 的结构体和常量、protos.ts 的函数原型)：
 // 每个结构体的大小、对齐、字段(名字、偏移、类型)，每条函数原型的调用约定、参数个数、各参数和返回值的基本类型，
 // 以及 fntables.ts 里的方法顺序。按 64 位 Windows 的布局算(头文件里的 #pragma pack 只对 Linux 和 macOS 生效)。
-// VR 运行时 src/xr/native/ 里的同一套声明和这里的逐个比对，多出的原型单独核对。
+// 后半部分把 src/xr/native.ts 的 NativeVr 和 eye.ts 的 EyeSource 接在假函数表上，核对交给原生函数的参数和缓冲。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import koffi, { type TypeObject } from 'koffi';
-import { OpenVrBase, OpenVrCore } from '../components/_shared/openvr/base.ts';
-import { EyeSource, MirrorError } from '../components/_shared/openvr/eye.ts';
+import { NativeVr } from '../src/xr/native.ts';
+import type { Quad } from '../src/xr/backend.ts';
+import { EyeSource, MirrorError } from '../src/xr/native/eye.ts';
 import {
   APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, CONFIG_LIVE, EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EVENT_UNIVERSE_CHANGED, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES,
   ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK, PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT,
   TEXTURE_DIRECTX, TRACKING_OK,
-} from '../components/_shared/openvr/structs.ts';
-import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../components/_shared/openvr/protos.ts';
-import type { Mat34 } from '../components/_shared/mat.ts';
+} from '../src/xr/native/structs.ts';
+import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../src/xr/native/protos.ts';
+import type { Mat34 } from '../src/shared/xr-mat.ts';
 import {
   IVRApplications_METHODS, IVRApplications_VERSION, IVRInput_METHODS, IVRInput_VERSION, IVROverlay_METHODS, IVROverlay_VERSION,
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION, IVRChaperoneSetup_METHODS, IVRChaperoneSetup_VERSION,
   IVRCompositor_METHODS, IVRCompositor_VERSION,
-} from '../components/_shared/openvr/fntables.ts';
-import { proto } from '../components/_shared/ffi.ts';
-import * as XR from '../src/xr/native/protos.ts';
+} from '../src/xr/native/fntables.ts';
+import { proto } from '../src/xr/native/ffi.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件
 const code = read('../vendor/openvr/openvr_capi.h').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-const structSource = read('../components/_shared/openvr/structs.ts');   // 结构体和常量
-const protoSource = read('../components/_shared/openvr/protos.ts');     // 函数原型
-const entrySource = read('../components/_shared/openvr/entry.ts');      // DLL 入口
+const structSource = read('../src/xr/native/structs.ts');   // 结构体和常量
+const protoSource = read('../src/xr/native/protos.ts');     // 函数原型
+const entrySource = read('../src/xr/native/entry.ts');      // DLL 入口
 
 const POINTER_BYTES = 8;   // 64 位进程里指针的字节数
 
@@ -320,7 +320,7 @@ test('常量：左右眼、合成器没有出错的错误码、悬浮窗口应�
 });
 
 test('函数表：能取的接口各自的版本、方法顺序、原型与 fntables.ts 和 PROTOS 中同一接口的一致', () => {
-  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', input: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor', chaperone: 'IVRChaperoneSetup' } as const;
+  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', actions: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor', chaperone: 'IVRChaperoneSetup' } as const;
   assert.deepEqual(Object.keys(INTERFACES), Object.keys(pairs));
   for (const [name, iface] of Object.entries(pairs)) {
     const spec = INTERFACES[name as keyof typeof pairs];
@@ -361,11 +361,11 @@ for (const name of STRUCTS) {
   });
 }
 
-test('原型：带调用约定的声明都在 protos.ts 的 PROTOS 和 ENTRY_PROTOS 里，结构体、入口、包装的文件里没有', () => {
+test('原型：带调用约定的声明都在 protos.ts 的 PROTOS 和 ENTRY_PROTOS 里，结构体、入口、函数表、眼睛图像的文件里没有', () => {
   const convention = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g;
   const listed = Object.values(PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(ENTRY_PROTOS).length;
   assert.equal(protoSource.match(convention)?.length, listed);
-  const others = [structSource, entrySource, read('../components/_shared/openvr/base.ts'), read('../components/_shared/openvr/eye.ts')];
+  const others = [structSource, entrySource, read('../src/xr/native/table.ts'), read('../src/xr/native/eye.ts')];
   for (const text of others) assert.equal(text.match(convention), null);
 });
 
@@ -389,7 +389,7 @@ for (const [name, decl] of Object.entries<string>(ENTRY_PROTOS)) {
   });
 }
 
-// ---------- 公共部分(components/_shared/openvr)的常量和姿态的缓冲 ----------
+// ---------- 常量(运行时的事件、空间配置) ----------
 
 test('常量：空间配置变化的事件、追踪正常、生效的配置和头文件一样', () => {
   assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneUniverseHasChanged'), EVENT_UNIVERSE_CHANGED);
@@ -399,61 +399,7 @@ test('常量：空间配置变化的事件、追踪正常、生效的配置和�
   assert.equal(enumValues.get('EChaperoneConfigFile_Live'), CONFIG_LIVE);
 });
 
-// 基类接在假函数表上：记录调用的方法名，按 answers 返回结果，未指定的返回 0
-function coreVr(answers: Record<string, (...args: unknown[]) => unknown>, close: () => void = () => {}): { vr: OpenVrCore; calls: string[] } {
-  const calls: string[] = [];
-  const table = {
-    fn: <A extends unknown[], R>(method: string) => (...args: A): R => {
-      calls.push(method);
-      return (answers[method]?.(...args) ?? 0) as R;
-    },
-  };
-  return { vr: new OpenVrCore({ system: table, input: table }, close), calls };
-}
-
-// 记下 koffi.alloc 分出、还没有用 koffi.free 释放的指针；释放没分出过的或释放两次时报错
-function heldMemory(t: TestContext): Set<unknown> {
-  const held = new Set<unknown>();
-  const { alloc, free } = koffi;
-  t.mock.method(koffi, 'alloc', (...args: Parameters<typeof koffi.alloc>): unknown => {
-    const p: unknown = alloc(...args);
-    held.add(p);
-    return p;
-  });
-  t.mock.method(koffi, 'free', (p: unknown): void => {
-    assert.ok(held.delete(p), '释放了没有分配着的指针');
-    free(p);
-  });
-  return held;
-}
-
-test('姿态的缓冲：首次取姿态时分配，断开时释放，之后不再读它、不再取姿态；重复断开只结束一次', t => {
-  const held = heldMemory(t);
-  const step = size('TrackedDevicePose_t');
-  let closed = 0;
-  const { vr, calls } = coreVr({
-    GetDeviceToAbsoluteTrackingPose: (origin, _predict, buf, count) => {
-      assert.deepEqual([origin, count], [ORIGIN_RAW, MAX_DEVICES]);
-      koffi.encode(buf, 3 * step, 'TrackedDevicePose_t', {
-        mDeviceToAbsoluteTracking: { m: POSE }, vVelocity: { v: [0, 0, 0] }, vAngularVelocity: { v: [0, 0, 0] }, eTrackingResult: TRACKING_OK, bPoseIsValid: true, bDeviceIsConnected: true,
-      });
-    },
-  }, () => { closed++; });
-  assert.equal(held.size, 0);
-  const pose = vr.posesIn(ORIGIN_RAW);
-  assert.deepEqual([pose(3).valid, [...pose(3).mat]], [true, POSE]);
-  assert.equal(vr.posesIn(ORIGIN_RAW)(3).valid, true);
-  assert.equal(held.size, 1);
-  vr.shutdown();
-  vr.shutdown();
-  assert.deepEqual([held.size, closed], [0, 1]);
-  calls.length = 0;
-  assert.equal(pose(3).valid, false);
-  assert.equal(vr.posesIn(ORIGIN_RAW)(3).valid, false);
-  assert.deepEqual(calls, []);
-});
-
-// ---------- 各悬浮窗口应用共用的包装(components/_shared/openvr) ----------
+// ---------- 原生实现(src/xr/native.ts、eye.ts)接在假函数表上 ----------
 
 type Fake = (...args: unknown[]) => unknown;
 const size = (name: string): number => layout(name).size;
@@ -479,45 +425,91 @@ function recorded(): { tables: Tables; answers: Map<string, unknown>; taken(): u
     },
   });
   const tables: Tables = {
-    system: table('IVRSystem'), overlay: table('IVROverlay'), input: table('IVRInput'),
+    system: table('IVRSystem'), overlay: table('IVROverlay'), actions: table('IVRInput'),
     applications: table('IVRApplications'), renderModels: table('IVRRenderModels'), compositor: table('IVRCompositor'),
     chaperone: table('IVRChaperoneSetup'),
   };
   return { tables, answers, taken: () => calls.splice(0).map(c => [c.name, ...c.args]) };
 }
 
-test('包装：基类按给的空间一次取满全部设备的姿态；悬浮窗口按给的空间放；动作集的优先级原样交给 SteamVR', () => {
+// 记下 koffi.alloc 分出、还没有用 koffi.free 释放的指针；释放没分出过的或释放两次时报错
+function heldMemory(t: TestContext): Set<unknown> {
+  const held = new Set<unknown>();
+  const { alloc, free } = koffi;
+  t.mock.method(koffi, 'alloc', (...args: Parameters<typeof koffi.alloc>): unknown => {
+    const p: unknown = alloc(...args);
+    held.add(p);
+    return p;
+  });
+  t.mock.method(koffi, 'free', (p: unknown): void => {
+    assert.ok(held.delete(p), '释放了没有分配着的指针');
+    free(p);
+  });
+  return held;
+}
+
+// 一个设备的姿态，按 TrackedDevicePose_t 写进缓冲
+const rawPose = (tracking: number, connected = true) => ({
+  mDeviceToAbsoluteTracking: { m: POSE }, vVelocity: { v: [0, 0, 0] }, vAngularVelocity: { v: [0, 0, 0] }, eTrackingResult: tracking, bPoseIsValid: true, bDeviceIsConnected: connected,
+});
+
+test('姿态的缓冲：首次取姿态时分配，断开时释放，之后不再读它、不再取姿态；重复断开只结束一次', t => {
+  const held = heldMemory(t);
   const { tables, answers, taken } = recorded();
-  const vr = new OpenVrBase(tables);
-  const raw = { mDeviceToAbsoluteTracking: { m: POSE }, vVelocity: { v: [0, 0, 0] }, vAngularVelocity: { v: [0, 0, 0] }, eTrackingResult: 200 };
+  let closed = 0;
+  const vr = new NativeVr(tables, () => { closed++; });
+  answers.set('IVRSystem.GetDeviceToAbsoluteTrackingPose', (origin: unknown, _predict: unknown, buf: unknown, count: unknown) => {
+    assert.deepEqual([origin, count], [ORIGIN_RAW, MAX_DEVICES]);
+    koffi.encode(buf, 3 * size('TrackedDevicePose_t'), 'TrackedDevicePose_t', rawPose(TRACKING_OK));
+  });
+  assert.equal(held.size, 0);
+  const pose = vr.poses('raw');
+  assert.deepEqual([pose(3).valid, [...pose(3).mat]], [true, POSE]);
+  assert.equal(vr.poses('raw')(3).valid, true);
+  assert.equal(held.size, 1);
+  vr.shutdown();
+  vr.shutdown();
+  assert.deepEqual([held.size, closed], [0, 1]);
+  taken();
+  assert.equal(pose(3).valid, false);
+  assert.equal(vr.poses('raw')(3).valid, false);
+  assert.deepEqual(taken(), []);
+});
+
+test('包装：按给的空间一次取满全部设备的姿态，追踪不正常、没连着的无效；悬浮窗口按给的空间放；动作集的优先级原样交给 SteamVR', () => {
+  const { tables, answers, taken } = recorded();
+  const vr = new NativeVr(tables, () => {});
   const step = size('TrackedDevicePose_t');
   answers.set('IVRSystem.GetDeviceToAbsoluteTrackingPose', (_origin: unknown, _predict: unknown, buf: unknown) => {
-    koffi.encode(buf, 0, 'TrackedDevicePose_t', { ...raw, bPoseIsValid: true, bDeviceIsConnected: true });
-    koffi.encode(buf, 2 * step, 'TrackedDevicePose_t', { ...raw, bPoseIsValid: true, bDeviceIsConnected: false });
+    koffi.encode(buf, 0, 'TrackedDevicePose_t', rawPose(TRACKING_OK));
+    koffi.encode(buf, 2 * step, 'TrackedDevicePose_t', rawPose(TRACKING_OK, false));
+    koffi.encode(buf, 4 * step, 'TrackedDevicePose_t', rawPose(201));
   });
-  for (const origin of [ORIGIN_STANDING, ORIGIN_RAW]) {
-    const pose = vr.posesIn(origin);
+  for (const [origin, code] of [['standing', ORIGIN_STANDING], ['raw', ORIGIN_RAW]] as const) {
+    const pose = vr.poses(origin);
     const calls = taken();
     assert.equal(calls.length, 1);
-    assert.deepEqual([calls[0]?.[0], calls[0]?.[1], calls[0]?.[2], calls[0]?.[4]], ['IVRSystem.GetDeviceToAbsoluteTrackingPose', origin, 0, MAX_DEVICES]);
+    assert.deepEqual([calls[0]?.[0], calls[0]?.[1], calls[0]?.[2], calls[0]?.[4]], ['IVRSystem.GetDeviceToAbsoluteTrackingPose', code, 0, MAX_DEVICES]);
     assert.deepEqual([pose(HMD_DEVICE).valid, [...pose(HMD_DEVICE).mat]], [true, POSE]);
-    assert.deepEqual([pose(2).valid, pose(1).valid], [false, false]);
+    assert.deepEqual([pose(1).valid, pose(2).valid, pose(4).valid], [false, false, false]);
     assert.deepEqual([pose(-1), pose(MAX_DEVICES)], [{ valid: false, mat: UNIT }, { valid: false, mat: UNIT }]);
   }
 
-  vr.setTransform(77, ORIGIN_RAW, POSE);
-  vr.setTransform(77, ORIGIN_STANDING, UNIT);
+  vr.place(77, 'raw', POSE);
+  vr.place(77, 'standing', UNIT);
   assert.deepEqual(taken(), [
     ['IVROverlay.SetOverlayTransformAbsolute', 77, ORIGIN_RAW, { m: POSE }],
     ['IVROverlay.SetOverlayTransformAbsolute', 77, ORIGIN_STANDING, { m: UNIT }],
   ]);
 
-  vr.activate({ set: 5, priority: PRIORITY_BLOCK });
+  vr.activate([{ set: 5, priority: PRIORITY_BLOCK }]);
   assert.deepEqual(taken(), [[
     'IVRInput.UpdateActionState', [{ ulActionSet: 5, ulRestrictedToDevice: 0, ulSecondaryActionSet: 0, unPadding: 0, nPriority: 0x01ffffff }], size('VRActiveActionSet_t'), 1,
   ]]);
+  vr.activate([]);
+  assert.deepEqual(taken(), [['IVRInput.UpdateActionState', null, size('VRActiveActionSet_t'), 0]]);
   // 同时激活两个动作集：原生函数按结构体的大小依次读取各项
-  vr.activate({ set: 5, priority: PRIORITY_BLOCK }, { set: 6, priority: 0 });
+  vr.activate([{ set: 5, priority: PRIORITY_BLOCK }, { set: 6, priority: 0 }]);
   const [call] = taken();
   const seen: unknown[] = [];
   const type = proto(PROTOS.IVRInput.UpdateActionState);
@@ -543,55 +535,68 @@ test('包装：基类按给的空间一次取满全部设备的姿态；悬浮�
   assert.deepEqual(vr.events(), [EVENT_QUIT, 1700]);
   assert.deepEqual(taken().map(c => [c[0], c[2]]), Array.from({ length: 3 }, () => ['IVRSystem.PollNextEvent', size('VREvent_t')]));
 
-  // 销毁成功后才释放该键
+  // 键已被占用时找到它、先藏起来再用；别的错误抛出
   answers.set('IVROverlay.CreateOverlay', (_key: unknown, _name: unknown, out: unknown[]) => {
     out[0] = 9;
     return 0;
   });
   assert.equal(vr.overlay('app:mark', 'Mark'), 9);
-  vr.destroy(9);
   answers.set('IVROverlay.CreateOverlay', OVERLAY_KEY_IN_USE);
-  assert.throws(() => vr.overlay('app:mark', 'Mark'), /创建悬浮窗口 app:mark 失败 17/);
-  assert.deepEqual(taken().map(c => c[0]), ['IVROverlay.CreateOverlay', 'IVROverlay.DestroyOverlay', 'IVROverlay.CreateOverlay']);
+  answers.set('IVROverlay.FindOverlay', (_key: unknown, out: unknown[]) => {
+    out[0] = 12;
+    return 0;
+  });
+  assert.equal(vr.overlay('app:mark', 'Mark'), 12);
+  answers.set('IVROverlay.CreateOverlay', 3);
+  assert.throws(() => vr.overlay('app:mark', 'Mark'), /创建悬浮窗口 app:mark 失败 3/);
+  assert.deepEqual(taken().map(c => [c[0], c[1]]), [
+    ['IVROverlay.CreateOverlay', 'app:mark'], ['IVROverlay.CreateOverlay', 'app:mark'], ['IVROverlay.FindOverlay', 'app:mark'], ['IVROverlay.HideOverlay', 12],
+    ['IVROverlay.CreateOverlay', 'app:mark'],
+  ]);
 });
 
-test('包装：读一维模拟动作传的是自己结构体的大小，给出 x；返回错误码、没绑按键时是 null', () => {
-  const { tables, answers, taken } = recorded();
-  const vr = new OpenVrBase(tables);
-  const analog = (data: Record<string, unknown>) => (_action: unknown, d: Record<string, unknown>): number => {
-    Object.assign(d, data);
-    return 0;
-  };
-  answers.set('IVRInput.GetAnalogActionData', 7);
-  assert.equal(vr.axis(2, 3), null);
-  assert.deepEqual(taken(), [['IVRInput.GetAnalogActionData', 2, {}, size('InputAnalogActionData_t'), 3]]);
-  answers.set('IVRInput.GetAnalogActionData', analog({ bActive: false, x: 0.5 }));
-  assert.equal(vr.axis(2, 3), null);
-  answers.set('IVRInput.GetAnalogActionData', analog({ bActive: true, x: 0.5, y: 0.1, z: 0.2, deltaX: 0.3 }));
-  assert.equal(vr.axis(2, 3), 0.5);
-  answers.set('IVRInput.GetAnalogActionData', analog({ bActive: true, x: 0 }));
-  assert.equal(vr.axis(2, 3), 0);
-});
+test('安全边界：各个角按 HmdQuad_t 的布局写、照样读回；读写完、返回假、出错时都释放内存', t => {
+  const held = heldMemory(t);
+  const floats = size('HmdQuad_t') / 4;
+  const walls: Quad[] = [0, 100].map((b): Quad => [[b + 1, b + 2, b + 3], [b + 4, b + 5, b + 6], [b + 7, b + 8, b + 9], [b + 10, b + 11, b + 12]]);
+  let stored: number[] = [];
+  let readable = true;
+  let broken = false;
+  const given: unknown[] = [];
+  const { tables, answers } = recorded();
+  answers.set('IVRChaperoneSetup.SetWorkingCollisionBoundsInfo', (buf: unknown, count: unknown) => {
+    if (broken) throw new Error('断了');
+    given.push([buf === null, count]);
+    stored = buf === null ? [] : [...koffi.decode(buf, koffi.array('float', Number(count) * floats)) as Iterable<number>];
+  });
+  answers.set('IVRChaperoneSetup.GetWorkingCollisionBoundsInfo', (buf: unknown, count: number[]) => {
+    count[0] = stored.length / floats;
+    if (buf === null) return false;                    // 只问有几面
+    if (readable) koffi.encode(buf, koffi.array('float', stored.length), stored);
+    return readable;
+  });
+  const vr = new NativeVr(tables, () => {});
+  const idle = held.size;
 
-test('包装：动作的状态来自哪个按键，数字的和模拟的各读自己的结构体；返回错误码、没绑按键、SteamVR 没给出时是 null', () => {
-  const { tables, answers, taken } = recorded();
-  const vr = new OpenVrBase(tables);
-  const gives = (data: Record<string, unknown>) => (_action: unknown, d: Record<string, unknown>): number => {
-    Object.assign(d, data);
-    return 0;
-  };
-  for (const [kind, fn, struct] of [['digital', 'GetDigitalActionData', 'InputDigitalActionData_t'], ['analog', 'GetAnalogActionData', 'InputAnalogActionData_t']] as const) {
-    answers.set(`IVRInput.${fn}`, 7);
-    assert.equal(vr.origin(kind, 2, 3), null);
-    assert.deepEqual(taken(), [[`IVRInput.${fn}`, 2, {}, size(struct), 3]]);
-    answers.set(`IVRInput.${fn}`, gives({ bActive: false, activeOrigin: 5 }));
-    assert.equal(vr.origin(kind, 2, 3), null);
-    answers.set(`IVRInput.${fn}`, gives({ bActive: true, activeOrigin: 0 }));
-    assert.equal(vr.origin(kind, 2, 3), null);
-    answers.set(`IVRInput.${fn}`, gives({ bActive: true, activeOrigin: 0x2000000000000001n }));
-    assert.equal(vr.origin(kind, 2, 3), 0x2000000000000001n);
-    taken();
-  }
+  vr.setBounds(walls);
+  assert.deepEqual(stored, walls.flat(2));
+  assert.equal(held.size, idle);
+  assert.deepEqual(vr.bounds(), walls);
+  assert.equal(held.size, idle);
+
+  readable = false;
+  assert.deepEqual(vr.bounds(), []);
+  assert.equal(held.size, idle);
+
+  broken = true;
+  assert.throws(() => vr.setBounds(walls), /断了/);
+  assert.equal(held.size, idle);
+
+  broken = false;
+  vr.setBounds([]);
+  assert.deepEqual(given, [[false, 2], [true, 0]]);
+  assert.deepEqual(vr.bounds(), []);
+  assert.equal(held.size, idle);
 });
 
 test('包装：眼睛的视锥是 GetProjectionRaw 给的四个值，原样不换符号', () => {
@@ -660,35 +665,37 @@ test('包装：眼睛的图像向合成器要、用完还给它；错误码不�
   assert.deepEqual(taken().map(c => c[0]), ['IVRCompositor.GetMirrorTextureD3D11', 'IVRCompositor.GetMirrorTextureD3D11']);
 });
 
-// ---------- VR 运行时(src/xr/native/)里的同一套声明 ----------
+test('动作：按 InputDigitalActionData_t、InputAnalogActionData_t 的大小取；没激活、出错时没绑定；64 位的按键标识换成这次连接里的小编号，低位不同的分得开', () => {
+  const { tables, answers, taken } = recorded();
+  const vr = new NativeVr(tables, () => {});
+  const near = 0x2000000000000001n;                  // 只差最低位的两个标识，转成 number 会变成同一个
+  const far = 0x2000000000000002n;
+  let digital: Record<string, unknown> = {};
+  let code = 0;
+  answers.set('IVRInput.GetDigitalActionData', (_a: unknown, out: Record<string, unknown>) => { Object.assign(out, digital); return code; });
+  answers.set('IVRInput.GetAnalogActionData', (_a: unknown, out: Record<string, unknown>) => { Object.assign(out, { bActive: true, activeOrigin: far, x: 0.5, y: -0.25 }); return 0; });
 
-// 去掉导入语句后的源码
-const body = (text: string): string => text.replace(/^import[\s\S]*?;\n/gm, '');
+  digital = { bActive: true, activeOrigin: near, bState: true, bChanged: false };
+  const a = vr.digital(5, 9);
+  digital = { bActive: true, activeOrigin: far, bState: false, bChanged: true };
+  const b = vr.digital(5, 9);
+  const c = vr.analog(6, 9);
+  assert.deepEqual([a, b, c], [
+    { bound: true, down: true, changed: false, origin: 1 },
+    { bound: true, down: false, changed: true, origin: 2 },
+    { bound: true, x: 0.5, y: -0.25, origin: 2 },
+  ]);
+  const sizes = taken().map(call => [call[0], call[3]]);
+  assert.deepEqual(sizes, [
+    ['IVRInput.GetDigitalActionData', size('InputDigitalActionData_t')],
+    ['IVRInput.GetDigitalActionData', size('InputDigitalActionData_t')],
+    ['IVRInput.GetAnalogActionData', size('InputAnalogActionData_t')],
+  ]);
 
-test('VR 运行时：fntables.ts 和这里的一字不差，structs.ts、table.ts、entry.ts、eye.ts 除导入外一样', () => {
-  assert.equal(read('../src/xr/native/fntables.ts'), read('../components/_shared/openvr/fntables.ts'));
-  for (const name of ['structs', 'table', 'entry', 'eye']) {
-    assert.equal(body(read(`../src/xr/native/${name}.ts`)), body(read(`../components/_shared/openvr/${name}.ts`)), name);
-  }
-});
-
-test('VR 运行时：函数表的键 actions 是 IVRInput，其余和这里的一样；多出的原型只有 WaitFrameSync', () => {
-  const pairs = { system: 'IVRSystem', overlay: 'IVROverlay', actions: 'IVRInput', applications: 'IVRApplications', renderModels: 'IVRRenderModels', compositor: 'IVRCompositor', chaperone: 'IVRChaperoneSetup' } as const;
-  assert.deepEqual(Object.keys(XR.INTERFACES), Object.keys(pairs));
-  for (const [name, iface] of Object.entries(pairs)) {
-    const spec = XR.INTERFACES[name as keyof typeof pairs];
-    assert.equal(spec.version, TABLES[iface].version, name);
-    assert.deepEqual([...spec.methods], [...TABLES[iface].methods], name);
-    assert.equal(spec.protos, XR.PROTOS[iface], name);
-  }
-  const { WaitFrameSync, ...overlay } = XR.PROTOS.IVROverlay;
-  assert.deepEqual({ ...XR.PROTOS, IVROverlay: overlay }, PROTOS);
-  assert.equal(WaitFrameSync, 'int __stdcall vrWaitFrameSync(uint32 timeoutMs)');
-  assert.deepEqual(XR.ENTRY_PROTOS, ENTRY_PROTOS);
-});
-
-test('VR 运行时：原型 IVROverlay.WaitFrameSync 的参数和返回值和头文件一样', () => {
-  const want = fnTable('IVROverlay').get('WaitFrameSync');
-  assert.ok(want);
-  assert.deepEqual(protoProblems(XR.PROTOS.IVROverlay.WaitFrameSync, signature(want), TABLE_CONVENTION), []);
+  digital = { bActive: false, activeOrigin: near, bState: true, bChanged: true };
+  assert.deepEqual(vr.digital(5, 9), { bound: false, down: false, changed: false, origin: 0 });
+  digital = { bActive: true, activeOrigin: 0n, bState: true, bChanged: false };
+  assert.equal(vr.digital(5, 9).origin, 0);
+  code = 3;
+  assert.deepEqual(vr.digital(5, 9), { bound: false, down: false, changed: false, origin: 0 });
 });

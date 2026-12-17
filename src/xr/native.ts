@@ -100,16 +100,19 @@ function bind(t: XrTables) {
   };
 }
 
-class NativeVr implements Vr {
+// 一次连接：tables 是取到的函数表，close 结束这次初始化(测试接在假函数表上时传入)
+export class NativeVr implements Vr {
   private readonly f: ReturnType<typeof bind>;
   private readonly eyes: EyeSource;
+  private readonly close: () => void;
   private readonly buffers = new Map<Origin, unknown>();   // 两种空间各一块姿态的缓冲，断开时释放
   private readonly origins = new Map<string, number>();    // SteamVR 的按键标识(64 位) → 这次连接里的小编号，从 1 起
   private ended = false;
 
-  constructor(tables: XrTables) {
+  constructor(tables: XrTables, close: () => void = closeOpenVr) {
     this.f = bind(tables);
     this.eyes = new EyeSource(tables);
+    this.close = close;
   }
 
   shutdown(): void {
@@ -117,7 +120,7 @@ class NativeVr implements Vr {
     this.ended = true;
     for (const buf of this.buffers.values()) koffi.free(buf);
     this.buffers.clear();
-    closeOpenVr();
+    this.close();
   }
 
   // ---------- 系统 ----------

@@ -2,7 +2,6 @@
 
 import koffi from 'koffi';
 import { Com, guid, releaseCom } from '../../_shared/d3d/com.ts';
-import { IDXGIAdapter1_METHODS, IDXGIFactory4_METHODS } from '../../_shared/d3d/vtables.ts';
 import { loadLib, PTR_SIZE, struct } from '../../_shared/ffi.ts';
 import { errorText } from '../../_shared/util.ts';
 
@@ -22,6 +21,15 @@ const PRIORITY_IDLE = 0;      // D3DKMT_SCHEDULINGPRIORITYCLASS：空闲
 const PRIORITY_NORMAL = 2;    // 同上：正常
 
 const IID_FACTORY4 = guid('1bc6ea02-ef36-464f-bf0c-21ca39e5168a');   // IDXGIFactory4
+// 用到的 DXGI 接口的虚表顺序：IDXGIFactory4 取到 EnumAdapters1 为止，IDXGIAdapter1 是全部；test/d3d-abi.test.ts 拿 Windows SDK 头文件生成的虚表核对
+export const FACTORY_METHODS = [
+  'QueryInterface', 'AddRef', 'Release', 'SetPrivateData', 'SetPrivateDataInterface', 'GetPrivateData', 'GetParent',
+  'EnumAdapters', 'MakeWindowAssociation', 'GetWindowAssociation', 'CreateSwapChain', 'CreateSoftwareAdapter', 'EnumAdapters1',
+] as const;
+export const ADAPTER_METHODS = [
+  'QueryInterface', 'AddRef', 'Release', 'SetPrivateData', 'SetPrivateDataInterface', 'GetPrivateData', 'GetParent',
+  'EnumOutputs', 'GetDesc', 'CheckInterfaceSupport', 'GetDesc1',
+] as const;
 const DESC1_BYTES = 312;           // DXGI_ADAPTER_DESC1 的大小，下面两个是它的字段的位置
 const DESC1_MEMORY = 272;
 const DESC1_LUID = 296;
@@ -39,11 +47,11 @@ const ITEM = struct('FoxPdhItem', { name: 'char16_t *', status: 'uint32_t', valu
 function biggestAdapter(): { total: number; instance: string } | null {
   const out: unknown[] = [null];
   if (loadLib('dxgi.dll').func(CREATE_FACTORY)(IID_FACTORY4, out) !== 0) return null;
-  const factory = new Com(out[0], IDXGIFactory4_METHODS);
+  const factory = new Com(out[0], FACTORY_METHODS);
   let best: { total: number; instance: string } | null = null;
   // 枚举完时返回错误码，不视为出错
   for (let i = 0; factory.call('EnumAdapters1', ENUM_ADAPTERS, i, out) === 0; i++) {
-    const adapter = new Com(out[0], IDXGIAdapter1_METHODS);
+    const adapter = new Com(out[0], ADAPTER_METHODS);
     const desc = Buffer.alloc(DESC1_BYTES);
     if (adapter.call('GetDesc1', GET_DESC, desc) === 0) {
       const total = Number(desc.readBigUInt64LE(DESC1_MEMORY));

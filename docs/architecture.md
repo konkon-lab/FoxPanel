@@ -330,7 +330,7 @@ src/
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts)、
 │                        npm 组件(yarn、market)
 ├─ component-host/     组件进程(入口 main.ts；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
-├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native/ 是 OpenVR、D3D11 的声明)
+├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
 ├─ yarn-host/          跑 yarn 的进程
 ├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面(显示状态的通知在 visible.ts)
 ├─ panel/              面板页面、画布页面和媒体页面的宿主
@@ -343,7 +343,7 @@ components/            预装组件
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
 │                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧，
 │                        translator-client.ts 是翻译服务的使用侧，chosen.ts 随所选提供者登记和注销，download.ts 下载模型这类大文件，
-│                        openvr/ 是 OpenVR C 接口的绑定(函数表、结构体、连接的公共部分、眼睛的图像；矩阵运算 mat.ts 转出核心的 src/shared/xr-mat.ts)，d3d/ 是 D3D11 的设备、共享纹理的复制和纹理的读回，
+│                        mat.ts 是矩阵运算(转出核心的 src/shared/xr-mat.ts)，d3d/com.ts 是 COM 对象的调用(本地合成服务读显存用)，
 │                        bitmap.ts 是位图的类型，ffi.ts 是 koffi 的公共部分
 ├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
 └─ deepseek/             组合包：account/(DeepSeek)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码

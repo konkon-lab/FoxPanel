@@ -32,7 +32,7 @@
 | `src/ring.ts` | 进度圆环的像素 |
 | `src/png.ts` | PNG 解码(`decodePng`)：用 pngjs 把一张 PNG 解成 8 位的 RGBA 像素，不是 PNG、文件不完整时抛出带原因的错误 |
 
-矩阵运算在核心的 `src/shared/xr-mat.ts`，组件经 `components/_shared/openvr/mat.ts` 用它，构建时内联。
+矩阵运算在核心的 `src/shared/xr-mat.ts`，组件经 `components/_shared/mat.ts` 用它，构建时内联。
 
 组件与以下各项交互：`ctx.xr`(姿态、手柄、按键、悬浮层、动作集)、`ctx.panels`(面板目录、面板页面的指点事件和停画)、远程服务 `panels`(自己提供)、`ctx.storage`(存布局)、`ctx.config`(组件的设置)、`ctx.status`(状态栏)、总线上核心发的 `core/component-removed`。它不用远程服务 `keyboard`：键盘面板在它这里和别的面板一样。面板页面本身见 [面板页面](panel-page.md)。
 

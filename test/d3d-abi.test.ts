@@ -1,15 +1,15 @@
-// 核对 components/_shared/d3d/ 里手写的 koffi 结构体和 vtables.ts 里各 COM 接口的方法顺序；
-// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。VR 运行时 src/xr/native/ 里的同一套声明和这里的逐个比对。
+// 核对 VR 运行时 src/xr/native/ 里手写的 koffi 结构体和 vtables.ts 里各 COM 接口的方法顺序；
+// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。组件共用的 components/_shared/d3d/com.ts 和本地合成服务用到的 DXGI 虚表也在这里核对。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import koffi from 'koffi';
-import { READ_FORMATS } from '../components/_shared/d3d/device.ts';
-import { IUNKNOWN_METHODS } from '../components/_shared/d3d/com.ts';
-import * as VTABLES from '../components/_shared/d3d/vtables.ts';
-import { READ_FORMATS as XR_READ_FORMATS } from '../src/xr/native/device.ts';
+import { READ_FORMATS } from '../src/xr/native/device.ts';
+import { IUNKNOWN_METHODS } from '../src/xr/native/com.ts';
+import * as VTABLES from '../src/xr/native/vtables.ts';
+import { ADAPTER_METHODS, FACTORY_METHODS } from '../components/tts-local/src/gpu.ts';
 
 const KITS = 'C:/Program Files (x86)/Windows Kits/10/Include';   // Windows SDK 头文件的位置
 
@@ -104,18 +104,17 @@ test('读回：格式号和 Windows SDK 头文件里的名字对得上', t => {
   ], [27, 28, 29, 87, 90, 91]);
 });
 
-// ---------- VR 运行时(src/xr/native/)里的同一套声明 ----------
+// ---------- 组件一侧(components/_shared/d3d/com.ts、本地合成服务的 DXGI 虚表) ----------
 
 const source = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const body = (text: string): string => text.replace(/^import[\s\S]*?;\n/gm, '');
-// 源码里的结构体定义和带调用约定的声明
-const decls = (text: string): string[] => [...text.matchAll(/struct\('\w+', \{[\s\S]*?\}\);|'[^'\n]*__stdcall[^'\n]*'/g)].map(m => m[0]);
 
-test('VR 运行时：vtables.ts 和这里的一字不差，com.ts 除导入外一样，device.ts 的结构体、声明和读回的格式一样', () => {
-  assert.equal(source('../src/xr/native/vtables.ts'), source('../components/_shared/d3d/vtables.ts'));
-  assert.equal(body(source('../src/xr/native/com.ts')), body(source('../components/_shared/d3d/com.ts')));
-  const mine = decls(source('../src/xr/native/device.ts'));
-  assert.ok(mine.length >= 15, `只找到 ${mine.length} 条`);
-  assert.deepEqual(mine, decls(source('../components/_shared/d3d/device.ts')));
-  assert.deepEqual(XR_READ_FORMATS, READ_FORMATS);
+test('组件一侧：components/_shared/d3d/com.ts 和 VR 运行时的 com.ts 除导入外一样', () => {
+  assert.equal(body(source('../components/_shared/d3d/com.ts')), body(source('../src/xr/native/com.ts')));
+});
+
+test('组件一侧：本地合成服务的 DXGI 虚表是生成的虚表开头的一段', () => {
+  assert.deepEqual([...FACTORY_METHODS], VTABLES.IDXGIFactory4_METHODS.slice(0, FACTORY_METHODS.length));
+  assert.deepEqual([...ADAPTER_METHODS], VTABLES.IDXGIAdapter1_METHODS.slice(0, ADAPTER_METHODS.length));
+  assert.deepEqual([FACTORY_METHODS.indexOf('EnumAdapters1'), ADAPTER_METHODS.indexOf('GetDesc1')], [12, 10]);
 });
