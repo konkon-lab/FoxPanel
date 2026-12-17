@@ -41,7 +41,7 @@ const COPIED_PACKAGES = ['node_modules/vue'];        // 文件原样复制进 di
 // 程序版本：预装组件的包要的宿主版本按它写
 const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
 
-// 进安装包的各个 esbuild 产物的 metafile：收集许可证时据此找出打包进产物的 npm 包
+// 进安装包的各个产物的 metafile(Vite 打包的页面代码换成同样的形状)：收集许可证时据此找出打包进产物的 npm 包
 const metas: BundleMeta[] = [];
 
 // esbuild 打包一份代码，返回它的 metafile；进安装包的(shipped)记下 metafile
@@ -80,9 +80,21 @@ async function eachLimit<T>(items: readonly T[], limit: number, run: (item: T) =
   await Promise.all(Array.from({ length: limit }, worker));
 }
 
-// 组件的页面代码：打成 dest/<name>.js，shared 里的共享库留给 import map
-async function buildPageCode(entry: string, dest: string, name: string, shared: string[]): Promise<void> {
-  await viteBuild({
+// Vite 打包的结果里每个块由哪些模块组成，写成 metafile 的形状(模块路径相对仓库根目录)，收集许可证用
+function viteMeta(result: Awaited<ReturnType<typeof viteBuild>>): BundleMeta {
+  const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : [];
+  const meta: BundleMeta = { outputs: {} };
+  for (const chunk of outputs.flatMap(o => o.output)) {
+    if (chunk.type !== 'chunk') continue;
+    const inputs = Object.entries(chunk.modules).map(([id, m]) => [path.relative(root, id.replace(/^\0/, '').replace(/\?.*$/, '')), { bytesInOutput: m.renderedLength }] as const);
+    meta.outputs[chunk.fileName] = { inputs: Object.fromEntries(inputs) };
+  }
+  return meta;
+}
+
+// 组件的页面代码：打成 dest/<name>.js，shared 里的共享库留给 import map；进安装包的(shipped)记下打进去的模块
+async function buildPageCode(entry: string, dest: string, name: string, shared: string[], shipped: boolean): Promise<void> {
+  const result = await viteBuild({
     configFile: false,
     logLevel: 'warn',
     plugins: [vue(), inlineCss()],
@@ -96,6 +108,7 @@ async function buildPageCode(entry: string, dest: string, name: string, shared: 
       rollupOptions: { external: shared },
     },
   });
+  if (shipped) metas.push(viteMeta(result));
 }
 
 // 组件的工作线程。宿主提供的模块地址仅能在组件进程的主线程中解析，工作线程中按名称 import 无法找到：
@@ -116,14 +129,14 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
   const banner = { js: "import { createRequire as __foxRequire } from 'node:module'; const require = __foxRequire(import.meta.url);" };
   await Promise.all([
     // 面板页面中的代码
-    has('page') && buildPageCode(entry('page'), dest, 'page', PANEL_SHARED),
+    has('page') && buildPageCode(entry('page'), dest, 'page', PANEL_SHARED, shipped),
     // 媒体页面中的代码
-    has('media') && buildPageCode(entry('media'), dest, 'media', PANEL_SHARED),
+    has('media') && buildPageCode(entry('media'), dest, 'media', PANEL_SHARED, shipped),
     // 面板的根组件
-    has('panel') && buildPageCode(entry('panel'), dest, 'panel', PANEL_SHARED),
+    has('panel') && buildPageCode(entry('panel'), dest, 'panel', PANEL_SHARED, shipped),
     // 画布页面中的代码(主进程代码用 ctx.canvas.open('canvas.js', …) 打开)
-    has('canvas') && buildPageCode(entry('canvas'), dest, 'canvas', PANEL_SHARED),
-    has('window') && buildPageCode(entry('window'), dest, 'window', WINDOW_SHARED),
+    has('canvas') && buildPageCode(entry('canvas'), dest, 'canvas', PANEL_SHARED, shipped),
+    has('window') && buildPageCode(entry('window'), dest, 'window', WINDOW_SHARED, shipped),
     has('main') && bundle({ ...componentCode, entryPoints: [entry('main')], outfile: path.join(dest, 'main.js'), external: HOST_SHARED, banner }),
     // 主进程代码用的工作线程
     has('worker') && buildWorker(entry('worker'), path.join(dest, 'worker.js'), shipped),
