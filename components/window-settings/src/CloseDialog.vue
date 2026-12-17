@@ -2,9 +2,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { NButton, NCheckbox, NModal } from 'naive-ui';
-import { fox } from '@konkon-lab/foxpanel-window';
+import { fox, setConfig } from '@konkon-lab/foxpanel-window';
 import type { CloseAction } from '@konkon-lab/foxpanel-sdk';
-import { setConfig } from '../../_shared/window/comp-fields.ts';
 import { asking } from './ask.ts';
 import { t } from './i18n.ts';
 

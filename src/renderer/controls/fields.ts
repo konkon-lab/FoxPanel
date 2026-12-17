@@ -1,11 +1,12 @@
-// 组件设置的控件数据：下拉选项(清单里的 + 取自 list 设置的各行)、音频设备列表、能选用的组件，改一项设置；组件详情、设置页和仪表盘共用。
+// 设置项控件的数据：下拉选项(清单里的 + 取自 list 设置的各行)、音频设备列表、能选用的组件，改一项设置并保存。
+// setConfig 经 @konkon-lab/foxpanel-window 交给组件，其余是 SettingControl 的内部实现。
 
 import { ref } from 'vue';
-import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
-import type { SettingDef } from '@konkon-lab/foxpanel-sdk';
-import { t } from './i18n.ts';
+import { fox, store } from '../store.ts';
+import { locale, t } from '../i18n/index.ts';
+import { textOf, type SettingDef } from '../../shared/manifest.ts';
 import type { DropOption } from './drop-option.ts';
-import { chosenName, listedName } from './packs.ts';
+import { chosenNameIn, listedNameIn, type NameSource } from './names.ts';
 
 // 选项标签「名字 · 说明」分成名字和小字
 function split(label: string): { label: string; sub?: string } {
@@ -23,10 +24,10 @@ export function selectOptions(d: SettingDef, config: Record<string, unknown>): D
   const sub = from?.sub;
   const custom: DropOption[] = from && Array.isArray(rows)
     ? (rows as Record<string, string>[]).filter(r => r[from.value] && !preset.some(o => o.value === r[from.value]))
-      .map(r => ({ value: r[from.value] ?? '', label: r[from.label] || (r[from.value] ?? ''), ...(sub ? { sub: r[sub] || t('cp.auto') } : {}) }))
+      .map(r => ({ value: r[from.value] ?? '', label: r[from.label] || (r[from.value] ?? ''), ...(sub ? { sub: r[sub] || t('core.auto') } : {}) }))
     : [];
   if (!custom.length) return preset;
-  return [...custom.map(o => ({ ...o, group: t('cp.customGroup') })), ...preset.map(o => ({ ...o, group: t('cp.presetGroup') }))];
+  return [...custom.map(o => ({ ...o, group: t('core.customGroup') })), ...preset.map(o => ({ ...o, group: t('core.presetGroup') }))];
 }
 
 // 音频设备(主窗口能列出来，不能打开)；变了自动刷新
@@ -45,18 +46,19 @@ export function deviceOptions(kind: 'audioOutput' | 'audioInput'): DropOption[] 
   }
   const want = kind === 'audioOutput' ? 'audiooutput' : 'audioinput';
   const list = devices.value.filter(x => x.kind === want && x.deviceId !== 'default' && x.deviceId !== 'communications');
-  return [{ value: '', label: t('comp.systemDefault') }, ...list.map(x => ({ value: x.deviceId, label: x.label || x.deviceId.slice(0, 8) }))];
+  return [{ value: '', label: t('core.systemDefault') }, ...list.map(x => ({ value: x.deviceId, label: x.label || x.deviceId.slice(0, 8) }))];
 }
 
 // 选用组件的选项：装着的、清单 provides 里有这个服务的组件，按组件顺序，不列 owner(设置项属于的组件)自己；空值 = 未选择。
 // 组合包的子组件显示主组件的名字；这样显示出来有重名的几项各显示「主组件的名字 · 自己的名字」
 export function providerOptions(service: string, owner: string): DropOption[] {
-  const rows = store.comps.rows.filter(r => r.id !== owner && r.provides?.includes(service));
-  const labels = rows.map(chosenName);
+  const src: NameSource = { rows: store.comps.rows, packs: store.comps.packs, names: store.settings.components.names, locale: locale.value };
+  const rows = src.rows.filter(r => r.id !== owner && r.provides?.includes(service));
+  const labels = rows.map(r => chosenNameIn(r, src));
   const repeated = (label: string): boolean => labels.indexOf(label) !== labels.lastIndexOf(label);
-  return [{ value: '', label: t('comp.unpicked') }, ...rows.map((r, i) => {
+  return [{ value: '', label: t('core.unpicked') }, ...rows.map((r, i) => {
     const label = labels[i] ?? '';
-    return { value: r.id, label: repeated(label) ? listedName(r) : label };
+    return { value: r.id, label: repeated(label) ? listedNameIn(r, src) : label };
   })];
 }
 
@@ -73,7 +75,7 @@ export function shownValue(d: SettingDef, value: unknown, options: readonly Drop
   return d.type === 'provider' && !options.some(o => o.value === text) ? '' : text;
 }
 
-// 改组件的一项设置
+// 改组件 id 的一项设置并保存
 export function setConfig(id: string, key: string, value: unknown): void {
   void fox.compSet({ kind: 'configs', id, values: { [key]: value } });
 }

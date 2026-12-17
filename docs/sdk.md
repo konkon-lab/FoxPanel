@@ -164,6 +164,28 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 组件只从 `@konkon-lab/foxpanel-sdk` 获取类型(组件行 `ComponentRow`、装着的组合包 `PackInfo`、市场里的包 `MarketItem` 和它是组合包时的 `MarketPack`、清单 `Manifest`、配置项 `SettingDef`、文案表 `Messages` 等)，从 `@konkon-lab/foxpanel-window` 获取宿主的数据和函数(`store`、`fox`、`t`、`textOf`、`isVisible`、`shapeOf`、`defineMessages` 等)，不引用程序的源码。
 
+在自己的页面里放设置项，用 `@konkon-lab/foxpanel-window` 的 `SettingControl` 和 `setConfig`，控件和组件页的一样：
+
+```vue
+<script setup lang="ts">
+import { computed } from 'vue';
+import { setConfig, SettingControl, store } from '@konkon-lab/foxpanel-window';
+
+const ID = 'me.demo';
+const row = computed(() => store.comps.rows.find(r => r.id === ID));
+const def = computed(() => row.value?.settings.find(d => d.key === 'voice'));
+</script>
+
+<template>
+  <setting-control
+    v-if="row && def" :owner="ID" :def="def" :value="row.config[def.key]" :config="row.config"
+    @update="(v: boolean | number | string) => setConfig(ID, 'voice', v)"
+  />
+</template>
+```
+
+`SettingControl` 的 props 是 `owner`(设置项属于的组件 id)、`def`(设置项定义)、`value`(要画的值)、`config`(这个组件的整份设置)，可选的 `width`(下拉框宽度，px)和 `dropOnly`(开关以外都画成下拉)；它只发 `update`、不保存，要先改草稿的页面把值放进草稿，立即保存的调 `setConfig(组件 id, 键, 值)`。能画的类型和各 prop 见 [主窗口](main-window.md#settingcontrol)。
+
 ## 页面组件(PageContext)
 
 面板页面里的组件(根组件、部件、服务组件的页面部分)都获得 `PageContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`state`、`slot`、`panel`，全局服务 `i18n`、`overlay`(要 `inject`)。媒体页面里的组件只有 `id`、`config`、`storage`、`bus`、`log`、`relay`；画布页面里的那个入口获得 `CanvasContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`、`i18n`，没有 `panel`、`overlay`。页面的 `window.fox` 是宿主用的，组件不要直接用它(它的回调不能返回值：返回值无法跨越页面和 preload 之间的边界)。

@@ -5,7 +5,7 @@
 import { computed, ref } from 'vue';
 import { NDropdown, NInput } from 'naive-ui';
 import { Ellipsis, Plus } from '@lucide/vue';
-import { locale, textOf } from '@konkon-lab/foxpanel-window';
+import { locale, SettingControl, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { clone } from './values.ts';
@@ -15,7 +15,6 @@ import RowButton from './RowButton.vue';
 import SecretField from './SecretField.vue';
 import TagsField from './TagsField.vue';
 import DirPicker from '../../_shared/window/DirPicker.vue';
-import SettingControl from '../../_shared/window/SettingControl.vue';
 
 // secret = 这一项 secret 的草稿(没改过是 undefined，空字符串 = 清除)
 const props = defineProps<{ row: ComponentRow; def: SettingDef; draft: Record<string, unknown>; dirty: boolean; secret?: string | undefined }>();
@@ -73,7 +72,7 @@ function onMenu(key: string): void {
         @set="(v: string) => emit('set', v)" @error="(text: string) => secretError = text"
       />
       <button v-else-if="def.type === 'list'" type="button" class="add" @click="addRow"><plus :size="14" />{{ t('comp.addRow') }}</button>
-      <setting-control v-else :owner="row.id" :def="def" :value="value" :config="draft" :width="240" custom @update="(v: boolean | number | string) => emit('set', v)" />
+      <setting-control v-else :owner="row.id" :def="def" :value="value" :config="draft" :width="240" @update="(v: boolean | number | string) => emit('set', v)" />
     </div>
     <n-dropdown trigger="click" :options="menu" placement="bottom-end" @select="onMenu">
       <row-button :title="t('cp.more', { name: label })"><ellipsis :size="16" /></row-button>

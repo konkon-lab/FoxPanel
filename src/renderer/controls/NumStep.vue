@@ -1,7 +1,7 @@
 <!-- 数字步进器：左「−」、中间数字、右「+」；按 step 加减，夹在 min / max 内；直接输入时回车或离开后生效 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { t } from './i18n.ts';
+import { t } from '../i18n/index.ts';
 
 const props = defineProps<{ value: number | null; min?: number | undefined; max?: number | undefined; step?: number | undefined; label: string }>();
 const emit = defineEmits<{ update: [value: number] }>();
@@ -31,9 +31,9 @@ function commit(): void {
 
 <template>
   <span class="step">
-    <button type="button" :disabled="value !== null && min !== undefined && value <= min" :aria-label="t('cp.stepDown', { name: label })" @click="add(-1)">−</button>
+    <button type="button" :disabled="value !== null && min !== undefined && value <= min" :aria-label="t('core.stepDown', { name: label })" @click="add(-1)">−</button>
     <input v-model="text" :aria-label="label" inputmode="decimal" @keydown.enter="commit" @blur="commit">
-    <button type="button" :disabled="value !== null && max !== undefined && value >= max" :aria-label="t('cp.stepUp', { name: label })" @click="add(1)">+</button>
+    <button type="button" :disabled="value !== null && max !== undefined && value >= max" :aria-label="t('core.stepUp', { name: label })" @click="add(1)">+</button>
   </span>
 </template>
 

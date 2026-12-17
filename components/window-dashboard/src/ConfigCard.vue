@@ -3,9 +3,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NSwitch } from 'naive-ui';
-import { fox, locale, openComponent, store, textOf } from '@konkon-lab/foxpanel-window';
-import { setConfig } from '../../_shared/window/comp-fields.ts';
-import SettingControl from '../../_shared/window/SettingControl.vue';
+import { fox, locale, openComponent, setConfig, SettingControl, store, textOf } from '@konkon-lab/foxpanel-window';
 
 const props = defineProps<{ id: string; title: string; keys: readonly string[]; toggle?: string | undefined; link?: string | undefined; grow?: boolean }>();
 
@@ -24,7 +22,7 @@ const setOn = (on: boolean): void => void fox.compSet({ kind: 'on', id: props.id
     <div v-for="d in fields" :key="d.key" class="form-row">
       <span>{{ textOf(d.label, locale) }}</span>
       <setting-control
-        :owner="id" :def="d" :value="row.config[d.key]" :config="row.config" :width="200" custom drop-only
+        :owner="id" :def="d" :value="row.config[d.key]" :config="row.config" :width="200" drop-only
         @update="(v: boolean | number | string) => setConfig(id, d.key, v)"
       />
     </div>

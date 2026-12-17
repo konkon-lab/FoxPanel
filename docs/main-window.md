@@ -87,7 +87,8 @@
 | `windows.ts` | 加载组件，页面、插槽、设置页登记表 `windows` |
 | `plan.ts` | 加载列表变了时重新加载哪些组件 |
 | `nav.ts` | 当前页面和组件页的选中项，跳转函数 |
-| `i18n/` | 文案表、`define`、`t`；宿主自己的两条文案在 `core.ts` |
+| `i18n/` | 文案表、`define`、`t`；宿主自己的文案(没有外壳时的提示、设置项控件的选项和按钮)在 `core.ts` |
+| `controls/` | 设置项控件 `SettingControl.vue` 和它用的下拉、分段按钮、步进器、滑块(`DropSelect.vue`、`SegButtons.vue`、`NumStep.vue`、`SliderControl.vue`，滑块停下后才交出值的 `settle.ts`)；`fields.ts` 算下拉选项(清单里的和取自表格的、音频设备、能选用的组件 `providerOptions`)、下拉里显示的值 `shownValue`，改一项设置并保存 `setConfig` |
 | `theme.ts`、`style.css` | Naive UI 主题、CSS 变量 |
 | `money.ts` | 金额和用量数字的显示 |
 | `window-api.ts` | `@konkon-lab/foxpanel-window` 导出的对象 |
@@ -112,6 +113,23 @@
 | `money`、`amount` | 金额(不到 1 元显示 4 位小数，否则 2 位)和用量数字(带千分位)的显示 |
 | `componentName` | 组件的名字：用户重命名过的优先，否则是清单里按界面语言的名字(和组件页显示的一致)；没有这个组件时是 id |
 | `textOf`、`isVisible`、`shapeOf`、`defineMessages` | 多语言文字取值、配置项的显示条件、由清单确定组件的形式、定义文案表 |
+| `SettingControl` | 按 Schema 画一项设置的控件，和组件页的一样(见下) |
+| `setConfig(id, key, value)` | 改组件 `id` 的一项设置并保存 |
+
+#### SettingControl
+
+一项设置的控件，按类型画：开关(`toggle`)、分段按钮(`select` 的 `radio`)、滑块(`number` 的 `slider`)、步进器(`number`)、下拉(`select`、`audioOutput`、`audioInput`、`provider`)；别的类型不画，由调用方自己处理。清单写了 `custom` 的 `select` 下拉底部能自填。
+
+| prop | 说明 |
+|---|---|
+| `owner` | 设置项属于的组件 id；选用组件(`provider`)的下拉不列它自己 |
+| `def` | 设置项定义(`SettingDef`) |
+| `value` | 要画的值；组件页传草稿里的值 |
+| `config` | 这个组件的整份设置；下拉选项取自表格(`optionsFrom`)时从这里读 |
+| `width` | 可选，下拉框的宽度(px)，默认 220 |
+| `dropOnly` | 可选，为真时开关以外的类型都画成下拉(窄的卡片用，仪表盘的快捷设置卡) |
+
+只发 `update`(新值：`boolean`、`number` 或 `string`)，不保存：立即保存的地方在 `update` 里调 `setConfig`(设置页、仪表盘)，先改草稿的地方把值放进草稿(组件页)。
 
 ### 加载组件
 
@@ -186,7 +204,7 @@
 
 - 标题旁是每日一言(`components/window-dashboard/src/quote.ts`)：从一言接口 `https://v1.hitokoto.cn` 取一句(文学、诗词、哲学三类，超时 5 秒)，当天的那一句缓存在 `localStorage` 的 `foxpanel.quote`；取不到时按日期从内置的 7 句里选。
 - 下面两列卡片，左列宽(1.7 : 1)，两列等高，左列底部保留一处空位。每列的卡片有两种来源，放在一起按 `order` 排：
-  - 组件清单的 `dashboard` 声明(格式见 [组件格式](components.md))：一张快捷设置卡(`components/window-dashboard/src/ConfigCard.vue`)。标题旁按声明放组件开关(`toggle`)或「前往设置 →」(`link`，跳到组件详情)，下面按 `keys` 列出这个组件的设置项，开关画成开关，其余都画成下拉；改了立即保存。组件关着时卡片也显示。
+  - 组件清单的 `dashboard` 声明(格式见 [组件格式](components.md))：一张快捷设置卡(`components/window-dashboard/src/ConfigCard.vue`)。标题旁按声明放组件开关(`toggle`)或「前往设置 →」(`link`，跳到组件详情)，下面按 `keys` 列出这个组件的设置项，开关画成开关，其余都画成下拉(`custom: true` 的选择项能输入值)；改了立即保存。组件关着时卡片也显示。
   - 别的组件用插槽 `dashboard` 放进来的卡片。
 
 预装组件给仪表盘的卡片：
@@ -258,7 +276,7 @@
 - 包里任何一个组件标题行的卸载按钮都是「卸载组合包」(开发文件夹里的包是「移除组合包」)，包里有保护名单里的组件时不可点击。确认框(`PackRemove.vue`)标题是「卸载组合包「包名」」，逐行列出一并卸载的全部组件和各自已启用还是未启用，下面一行小字说明只停用一个组件时关闭其开关即可；确认后对领头的组件发卸载，主进程卸载整个包。
 - 停用主组件不改变子组件的开关，子组件按「必需服务 (未加载)」的提示显示。
 
-组件显示的名字(`components/_shared/window/packs.ts`)：
+组件显示的名字(`components/_shared/window/packs.ts` 按主窗口当前的数据取；规则是宿主 `src/renderer/controls/names.ts` 里的纯函数，宿主的选用组件下拉也用这一份)：
 
 | 用在哪 | 名字 |
 |---|---|
@@ -368,7 +386,7 @@
 - 只显示开着的组件的登记；配置项的显示条件遵循组件页的规则。
 - 顶部搜索按节标题、配置项的名字和说明过滤；自定义内容在没搜索或节标题匹配时显示。
 
-配置项在设置页改了立即保存到登记它的组件的配置(文字框在离开或回车时保存)。设置页能画开关、选择(下拉或分段按钮)、数字(步进器或滑块)、文字四种；别的类型显示成「在组件页设置」按钮。登记了、设置页又能画的项只在设置页改，组件详情里不显示(服务 `settings` 的 `edits(组件 id, 配置项)`)。
+配置项在设置页改了立即保存到登记它的组件的配置(文字框在离开或回车时保存)。设置页能画开关、选择(下拉或分段按钮)、数字(步进器或滑块)、文字四种，控件和组件页的一样(`SettingControl`)：清单写了 `custom: true` 的选择项，下拉底部能输入值，输入的值不在选项里时照样显示；别的类型显示成「在组件页设置」按钮。登记了、设置页又能画的项只在设置页改，组件详情里不显示(服务 `settings` 的 `edits(组件 id, 配置项)`)。
 
 设置组件提供主窗口服务 `settings`，其中 `sections` 是常规、外观、更新与关于三个节的 id、标题和顺序，其他组件据此放置自身配置；显卡是设置组件单独登记的一节：
 
@@ -393,7 +411,7 @@
 
 界面语言五种：`zh-Hans`、`zh-Hant`、`ja`、`en`、`ko`。
 
-- 文案表在宿主(`src/renderer/i18n/index.ts`)，每种语言一张「键 → 文字」的表。组件在 `apply` 里用 `ctx.i18n.define(语言, { 键: 文字 })` 向其中添加，同名键覆盖；宿主自己只有没有外壳时用的两条。
+- 文案表在宿主(`src/renderer/i18n/index.ts`)，每种语言一张「键 → 文字」的表。组件在 `apply` 里用 `ctx.i18n.define(语言, { 键: 文字 })` 向其中添加，同名键覆盖；宿主自己的(`src/renderer/i18n/core.ts`，键都以 `core.` 开头)只有没有外壳时用的两条和设置项控件(`SettingControl`)的选项、按钮文字。
 - 页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取：文字里的 `{名字}` 用参数替换；当前语言没有这个键时用简体中文的，都没有时显示键本身。
 - 页面标题、节标题、清单里的名字和说明这类是 `Text`(一个字符串，或按语言分的对象)，用 `textOf(值, locale)` 取。
 
@@ -415,9 +433,6 @@
 | `PageHead.vue`、`ActionHead.vue`、`IconAction.vue` | 页面的标题行和标题行里的图标按钮 |
 | `DetailSection.vue`、`DetailRow.vue`、`Notice.vue` | 详情页的一节、一行、提示条 |
 | `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。本地的合成服务、翻译服务用 |
-| `SettingControl.vue`、`DropSelect.vue`、`SegButtons.vue`、`NumStep.vue`、`SliderControl.vue` | 按设置类型画控件：下拉、分段按钮、步进器、滑块。`SettingControl` 的 `owner` 是这个设置项属于的组件 id(选用组件的下拉据此排除自身) |
-| `comp-fields.ts` | 下拉选项(含选用组件的 `providerOptions`)、音频设备列表、改一项设置 |
 | `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示 |
 | `components-service.ts` | 保存组件管理的 `components` 服务给页面用 |
 | `protect.ts` | 保护名单 |
-| `settle.ts` | 停止操作一段时间后提交最新值(滑块用) |

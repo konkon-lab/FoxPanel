@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSettle } from '../components/_shared/window/settle.ts';
+import { createSettle } from '../src/renderer/controls/settle.ts';
 
 test('待交的值：输入停止足够时长后才提交，仅提交最新值', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

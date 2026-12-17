@@ -1,12 +1,10 @@
 <!-- 设置页的一行：左边名字和说明，右边控件；改了立即保存到登记它的组件的配置。
-     控件：开关、下拉(不能自填)、分段按钮(role: radio)、滑块(role: slider)、步进器、文字框；其他类型显示「去组件页设置」 -->
+     控件：开关、下拉、分段按钮(role: radio)、滑块(role: slider)、步进器、文字框；其他类型显示「去组件页设置」 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NInput } from 'naive-ui';
-import { locale, openComponent, textOf } from '@konkon-lab/foxpanel-window';
+import { locale, openComponent, setConfig, SettingControl, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
-import { setConfig } from '../../_shared/window/comp-fields.ts';
-import SettingControl from '../../_shared/window/SettingControl.vue';
 import SettingLine from './SettingLine.vue';
 import { t } from './i18n.ts';
 
