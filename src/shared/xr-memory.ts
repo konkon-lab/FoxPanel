@@ -6,6 +6,7 @@ import type { Memory } from './xr-channel.ts';
 
 const PAGE_READWRITE = 0x04;
 const FILE_MAP_ALL_ACCESS = 0xf001f;
+const DUPLICATE_CLOSE_SOURCE = 0x1;
 const DUPLICATE_SAME_ACCESS = 0x2;
 const PROCESS_DUP_HANDLE = 0x40;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -163,6 +164,15 @@ export function duplicateTo(peer: Peer, handle: bigint): bigint | null {
   const n = api();
   const out = [0n];
   return n.duplicate(n.self(), handle, peer.handle, out, 0, false, DUPLICATE_SAME_ACCESS) ? BigInt(out[0] ?? 0n) : null;
+}
+
+// 关掉 peer 里的句柄(复制回本进程时让它关掉源句柄，再关掉复制回来的这个)；返回关掉没有
+export function closeIn(peer: Peer, handle: bigint): boolean {
+  const n = api();
+  const out = [0n];
+  if (!n.duplicate(peer.handle, handle, n.self(), out, 0, false, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE)) return false;
+  n.close(BigInt(out[0] ?? 0n));
+  return true;
 }
 
 // 在 libuv 线程池里等几个事件之一，最多 ms 毫秒：返回有信号的那个的序号，超时或出错时为 -1
