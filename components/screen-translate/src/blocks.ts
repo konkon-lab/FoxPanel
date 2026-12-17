@@ -1,7 +1,7 @@
 // 译文页上的块：一段文字在页面里占的位置、对齐、底色、字色和要画的文字。由主进程部分计算后发送给译文页，译文页收窄后据此绘制。
 // 主进程部分与译文页共用，本文件不依赖 Node 和页面 API。
 
-import type { Box } from '../../_shared/d3d/device.ts';
+import type { XrBox as Box } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 import { sheetPoint, sheetSize, toRect, type EyeView, type Rect } from './frame.ts';
 import { median } from './median.ts';

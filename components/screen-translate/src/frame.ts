@@ -1,8 +1,7 @@
 // 取景框的几何(均为纯函数)：由两只手柄确定的取景矩形、矩形与单眼图像之间的换算、两只眼图像之间的对应范围、译文平面、四个角标的姿态、译文页的尺寸。
 // 坐标都在站立空间里：Y 朝上，单位米；眼睛坐标系 X 朝右、Y 朝上、朝 -Z 看。眼睛图像的像素从左上角起，x 朝右、y 朝下。
 
-import type { Box } from '../../_shared/d3d/device.ts';
-import type { EyeFrustum } from '../../_shared/openvr/eye.ts';
+import type { XrBox as Box, XrEyeImage, XrMat } from '@konkon-lab/foxpanel-sdk';
 import { add, applyDir, applyPoint, axis, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
 import { median } from './median.ts';
 
@@ -38,9 +37,15 @@ export interface Rect {
 export interface EyeView {
   head: Mat34;
   pose: Mat34;
-  frustum: EyeFrustum;
+  frustum: XrEyeImage['frustum'];
   width: number;
   height: number;
+}
+
+// 运行时给的矩阵(行主序 12 个数)；缺的数按 0
+export function asMat(m: XrMat): Mat34 {
+  const at = (i: number): number => m[i] ?? 0;
+  return [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10), at(11)];
 }
 
 // 长度足以确定方向时返回单位向量，否则为 null

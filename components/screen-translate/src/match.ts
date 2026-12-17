@@ -5,7 +5,7 @@
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { applyDir, invert, mul, position, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/openvr/mat.ts';
-import { RGBA_BYTES } from '../../_shared/openvr/structs.ts';
+import { RGBA_BYTES } from './palette.ts';
 import { NEAREST, projection, sightOf, type EyeView } from './frame.ts';
 import type { EyeShot } from './grab.ts';
 import type { Line, Quad } from './ocr-protocol.ts';

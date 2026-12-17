@@ -1,7 +1,6 @@
 // 设置的收窄：将清单 config 的各项规整为 Settings。无效值采用清单默认值，数值限定在清单规定的范围内。
 
-import type { Locale } from '@konkon-lab/foxpanel-sdk';
-import { EYE_LEFT, EYE_RIGHT, type Eye } from '../../_shared/openvr/structs.ts';
+import type { Locale, XrEye } from '@konkon-lab/foxpanel-sdk';
 import { rgbOf, type Rgb } from './color.ts';
 import { HOLD_MS } from './gesture.ts';
 import { packOf, threadsOf, type Pack } from './ocr-models.ts';
@@ -73,7 +72,7 @@ export interface Enhance {
 
 export interface Settings {
   target: string;             // 目标语言(语言标签)；设置是 auto 时是界面语言
-  eye: Eye;                   // 截图取哪只眼的图像
+  eye: XrEye;                 // 截图取哪只眼的图像
   merge: Thresholds | null;   // 相邻的行并成段落的条件；null = 不并
   reader: Pack;               // 识别用哪组模型
   blockInput: boolean;        // 取景框显示期间握把和扳机不传给游戏
@@ -116,7 +115,7 @@ export function readSettings(config: Config, locale: Locale): Settings {
   const target = config['target'];
   return {
     target: typeof target === 'string' && TARGETS.includes(target) ? target : locale,
-    eye: config['eye'] === 'right' ? EYE_RIGHT : EYE_LEFT,
+    eye: config['eye'] === 'right' ? 1 : 0,
     merge: mergeOf(config),
     reader: packOf(config['reader']),
     blockInput: config['blockInput'] !== false,
