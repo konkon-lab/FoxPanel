@@ -11,14 +11,16 @@ export type XrRequest =
   | { t: 'xrRelease'; component: string; lease: number };
 
 // 核心 → 组件进程，lease 是所属的那次取用。取用在组件放掉之前一直算数，运行时停了又起来时核心为它重新取用。
-// xrLink：段和快照事件已复制进本进程(句柄值，十进制)；size 是段的字节数，eyes = 带大图区。
+// xrLink：段和快照事件已复制进本进程(句柄值，十进制)；size 是段的字节数。
 // 运行时重起后会为仍取用着的组件再发一次，组件换用新的段；不是当前取用的，组件关掉交来的句柄。
 // xrDown：运行时的线程退出了(随后重起，或连续退出后停下、等手动重启)，交来过的段之后没人写；组件停用它，等下一次 xrLink。
-// xrFailed：这次取用结束了(选项不合格、进程打不开这类取用不成的情况)，之后不会再有它的 xrLink；组件要用时重新取用
+// xrFailed：这次取用结束了(选项不合格、进程打不开这类取用不成的情况)，之后不会再有它的 xrLink；组件要用时重新取用。
+// xrReleased：组件放掉的这次取用运行时已经收掉，它的事件队列之后没人写；组件读完队列里剩下的(关掉交来的图像段)再关掉段
 export type XrToProcess =
-  | { t: 'xrLink'; component: string; lease: number; mapping: string; event: string; size: number; eyes: boolean }
+  | { t: 'xrLink'; component: string; lease: number; mapping: string; event: string; size: number }
   | { t: 'xrDown'; component: string; lease: number }
-  | { t: 'xrFailed'; component: string; lease: number; reason: string };
+  | { t: 'xrFailed'; component: string; lease: number; reason: string }
+  | { t: 'xrReleased'; component: string; lease: number };
 
 // ---------- 主线程 ↔ 运行时工作线程 ----------
 
@@ -62,8 +64,9 @@ export interface XrWanted {
 
 // 工作线程 → 主线程
 export type FromRuntime =
-  | { t: 'linked'; component: string; lease: number; mapping: string; event: string; size: number; eyes: boolean }   // 句柄已复制进组件的进程
+  | { t: 'linked'; component: string; lease: number; mapping: string; event: string; size: number }   // 句柄已复制进组件的进程
   | { t: 'failed'; component: string; lease: number; reason: string }
+  | { t: 'released'; component: string; lease: number }            // 放掉(release)处理完了：这次取用的事件队列之后不再写
   | { t: 'wanted'; pages: XrWanted[] }                             // 现在要哪些页面的帧(整份)
   | { t: 'release'; id: string; seq: number }                      // 这一帧用完了
   | { t: 'log'; text: string; level: LogLevel; component?: string }   // text 不带「vr: 」，主线程记日志时加上

@@ -1,7 +1,8 @@
 // 不碰原生库的 Vr 和 Gpu：每次调用都记下来，悬浮窗口、动作、空间配置、纹理放在内存里；设备姿态、按键、哪个方法出错由外部设定。
 // 测试和模拟模式(sim.ts)用。站立空间的姿态由外部设定，原始空间的按「原始空间到站立空间的变换」(base)换算。
 
-import type { ActiveSet, Analog, Backend, Bitmap, Block, Box, Digital, Frustum, Gpu, Handle, NativeHit, Origin, Pose, Quad, Reading, TextureInfo, Tip, Vr } from './backend.ts';
+import { isObject } from '../shared/util.ts';
+import type { ActiveSet, Analog, Backend, Block, Box, Digital, Frustum, Gpu, Handle, Mapped, NativeHit, Origin, Pose, Quad, ReadFormat, TextureInfo, Tip, Vr } from './backend.ts';
 import { IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 
 // 一次调用：哪个对象、方法名、参数
@@ -409,23 +410,45 @@ export class FakeVr extends Recorder implements Vr {
   releaseMirror(view: unknown): void { this.note('releaseMirror', view); this.eyeViews.delete(view); }
 }
 
-// 显卡设备的对象
+// 显卡设备的对象。texture 的 mirror 是它是哪只眼的镜像纹理(不是镜像纹理时为 null)；
+// staging 的 data 是它的内容(每行 pitch 字节)，block 是映射着时的范围
 export type FakeGpuObject =
   | { kind: 'query'; id: number; released: boolean }
-  | { kind: 'texture'; id: number; released: boolean; width: number; height: number; frames: bigint[] }
+  | { kind: 'texture'; id: number; released: boolean; width: number; height: number; frames: bigint[]; mirror: 0 | 1 | null }
   | { kind: 'source'; id: number; released: boolean; handle: bigint }
-  | { kind: 'staging'; id: number; released: boolean; width: number; height: number };
+  | { kind: 'staging'; id: number; released: boolean; width: number; height: number; format: number; pitch: number; data: Uint8Array; block: Block | null };
+
+// 假的读回用纹理每行多出的字节里填的值
+export const FAKE_PADDING = 0xee;
+
+// 假的镜像纹理第 frame 帧里 eye 这只眼 (x, y) 处的像素在内存里的 4 个字节
+export function fakeEyePixel(eye: 0 | 1, frame: number, x: number, y: number): [number, number, number, number] {
+  return [x & 0xff, y & 0xff, (eye * 100 + frame) & 0xff, 0xff];
+}
+
+// 假的显卡设备能读回的格式(DXGI_FORMAT) → 读回用纹理的格式和通道次序
+const FAKE_READ_FORMATS: Readonly<Record<number, ReadFormat>> = {
+  27: { format: 28, order: 'rgba' }, 28: { format: 28, order: 'rgba' }, 87: { format: 87, order: 'bgra' },
+};
 
 export class FakeGpu extends Recorder implements Gpu {
-  busy = false;                             // 为真时提交了的命令一直没做完
+  busy = false;                             // 为真时提交了的命令一直没做完，读回用纹理映射不了
   lost = false;                             // 为真时各方法抛出 FakeGpuLost
   disposed = false;
   eyeSize = { width: 64, height: 48 };      // 镜像纹理的像素
+  format = 28;                              // 镜像纹理的格式(DXGI_FORMAT)
+  samples = 1;                              // 镜像纹理每像素的采样数
+  shared = false;                           // 两只眼的镜像是同一张纹理
+  pad = 0;                                  // 读回用纹理每行在像素之后多出的字节
+  frame = 0;                                // 镜像纹理现在的内容是第几帧
   readonly objects: FakeGpuObject[] = [];
   readonly device = { fake: 'device' };
+  private readonly heap: FakeHeap;
 
-  constructor(calls: Call[] = []) {
+  // heap：读回用纹理映射时登记在哪
+  constructor(calls: Call[] = [], heap = new FakeHeap()) {
     super('gpu', calls);
+    this.heap = heap;
   }
 
   live(): FakeGpuObject[] { return this.objects.filter(o => !o.released); }
@@ -451,7 +474,7 @@ export class FakeGpu extends Recorder implements Gpu {
   createTexture(width: number, height: number): unknown {
     this.note('createTexture', width, height);
     this.working();
-    return this.add({ kind: 'texture', id: this.objects.length + 1, released: false, width, height, frames: [] });
+    return this.add({ kind: 'texture', id: this.objects.length + 1, released: false, width, height, frames: [], mirror: null });
   }
 
   beginCopy(handle: bigint, dst: unknown, query: unknown): unknown {
@@ -475,6 +498,7 @@ export class FakeGpu extends Recorder implements Gpu {
     const o = this.own(obj);
     if (!o) return;
     if (o.released) throw new Error(`${o.kind} ${o.id} 被重复释放`);
+    if (o.kind === 'staging' && o.block) throw new Error(`staging ${o.id} 还映射着就被释放`);
     o.released = true;
   }
 
@@ -483,35 +507,85 @@ export class FakeGpu extends Recorder implements Gpu {
     this.disposed = true;
   }
 
+  // 镜像纹理：视图是 FakeVr.mirror 给的 { eye }；每次给一个新的引用，是不是同一张纹理由 same 回答
   textureOf(view: unknown): unknown {
     this.note('textureOf', view);
     this.working();
-    return this.add({ kind: 'texture', id: this.objects.length + 1, released: false, ...this.eyeSize, frames: [] });
+    const eye = isObject(view) && view['eye'] === 1 ? 1 : 0;
+    return this.add({ kind: 'texture', id: this.objects.length + 1, released: false, ...this.eyeSize, frames: [], mirror: eye });
   }
 
   describe(texture: unknown): TextureInfo {
     this.note('describe', texture);
     const t = this.own(texture);
-    return t?.kind === 'texture' ? { width: t.width, height: t.height, format: 28, samples: 1 } : { width: 0, height: 0, format: 0, samples: 0 };
+    if (t?.kind !== 'texture') return { width: 0, height: 0, format: 0, samples: 0 };
+    return { width: t.width, height: t.height, format: t.mirror === null ? 87 : this.format, samples: t.mirror === null ? 1 : this.samples };
   }
 
-  beginRead(texture: unknown, box: Box, query: unknown): Reading {
-    this.note('beginRead', texture, box, query);
+  same(a: unknown, b: unknown): boolean {
+    const x = this.own(a);
+    const y = this.own(b);
+    if (x?.kind !== 'texture' || y?.kind !== 'texture' || x.mirror === null || y.mirror === null) return a === b;
+    return this.shared || x.mirror === y.mirror;
+  }
+
+  readFormat(format: number): ReadFormat | null {
+    return FAKE_READ_FORMATS[format] ?? null;
+  }
+
+  createStaging(width: number, height: number, format: number): unknown {
+    this.note('createStaging', width, height, format);
     this.working();
-    const info = this.describe(texture);
-    if (box.right > info.width || box.bottom > info.height) throw new Error(`区域不在 ${info.width}×${info.height} 的纹理里`);
-    const width = box.right - box.left;
-    const height = box.bottom - box.top;
-    return { staging: this.add({ kind: 'staging', id: this.objects.length + 1, released: false, width, height }), width, height, order: 'rgba' };
+    const pitch = width * 4 + this.pad;
+    return this.add({
+      kind: 'staging', id: this.objects.length + 1, released: false, width, height, format, pitch,
+      data: new Uint8Array(pitch * height).fill(FAKE_PADDING), block: null,
+    });
   }
 
-  // 读回的像素：第 i 个字节是 (i + 左上角的 x) 的低 8 位
-  finishRead(reading: Reading): Bitmap | null {
-    this.note('finishRead', reading);
+  // 复制马上做完：dst 里是 src 这时的内容(镜像纹理的内容按现在的帧号)
+  copyBox(dst: unknown, src: unknown, box: Box): void {
+    this.note('copyBox', dst, src, box);
+    this.working();
+    const from = this.own(src);
+    const into = this.own(dst);
+    if (from?.kind !== 'texture' || from.released || from.mirror === null) throw new Error('复制的来源不是可用的镜像纹理');
+    if (into?.kind !== 'staging' || into.released || into.block) throw new Error('复制的目标不是可用的、没映射着的读回用纹理');
+    if (box.right > from.width || box.bottom > from.height) throw new Error(`区域不在 ${from.width}×${from.height} 的纹理里`);
+    if (box.right - box.left !== into.width || box.bottom - box.top !== into.height) throw new Error('区域和读回用纹理的大小不一样');
+    for (let y = 0; y < into.height; y++) {
+      for (let x = 0; x < into.width; x++) into.data.set(fakeEyePixel(from.mirror, this.frame, box.left + x, box.top + y), y * into.pitch + x * 4);
+    }
+  }
+
+  submit(query: unknown): void {
+    this.note('submit', query);
+    this.working();
+  }
+
+  map(staging: unknown): Mapped | null {
+    this.note('map', staging);
+    this.working();
+    const s = this.own(staging);
+    if (s?.kind !== 'staging' || s.released) throw new Error('映射的不是可用的读回用纹理');
+    if (s.block) throw new Error(`staging ${s.id} 已经映射着`);
     if (this.busy) return null;
-    const rgba = new Uint8Array(reading.width * reading.height * 4);
-    for (let i = 0; i < rgba.length; i++) rgba[i] = i & 0xff;
-    return { width: reading.width, height: reading.height, rgba };
+    s.block = this.heap.map(s.data, true);
+    return { block: s.block, pitch: s.pitch };
+  }
+
+  // 设备丢了也能解除映射
+  unmap(staging: unknown): void {
+    this.note('unmap', staging);
+    const s = this.own(staging);
+    if (s?.kind !== 'staging' || !s.block) throw new Error('解除映射的不是映射着的读回用纹理');
+    this.heap.unmap(s.block);
+    s.block = null;
+  }
+
+  check(): void {
+    this.note('check');
+    this.working();
   }
 }
 
@@ -540,7 +614,7 @@ export class FakeBackend implements Backend {
   }
 
   gpu(): Gpu {
-    const gpu = new FakeGpu(this.calls);
+    const gpu = new FakeGpu(this.calls, this.heap);
     this.gpus.push(gpu);
     return gpu;
   }

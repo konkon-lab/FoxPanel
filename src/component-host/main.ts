@@ -635,6 +635,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     case 'xrLink':
     case 'xrDown':
     case 'xrFailed':
+    case 'xrReleased':
       xr.receive(data);
       return;
     case 'reply': {

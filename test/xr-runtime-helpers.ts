@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { XrFrame } from '@konkon-lab/foxpanel-sdk';
-import { beat, BufferMemory, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, EyeArea, Ring, Slot, SNAPSHOT_MAX, type Layout } from '../src/shared/xr-channel.ts';
+import { beat, BufferMemory, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, Ring, Slot, SNAPSHOT_MAX, type Layout } from '../src/shared/xr-channel.ts';
 import { decodeFrame, decodeIncoming, encodeCommand, encodeDesired, type XrCommand, type XrDesired, type XrIncoming } from '../src/shared/xr-codec.ts';
 import type { FromRuntime, XrFragment, XrStart } from '../src/shared/xr-thread.ts';
 import type { Block, Ipc, Peer, Section, Segment } from '../src/xr/backend.ts';
+import { EYE_LIMITS, type EyeLimits } from '../src/xr/eyes.ts';
 import { FakeBackend, FakeHeap } from '../src/xr/fake.ts';
 import { Runtime } from '../src/xr/runtime.ts';
 
@@ -195,25 +196,25 @@ export class FakeIpc implements Ipc {
   exited(peer: Peer): boolean { return this.dead.has(this.pidOf(peer)); }
 }
 
-// 组件那一侧
+// 组件那一侧；pid 是它所在的进程(交给它的图像段在 FakeIpc 的这个进程里)
 export class Side {
   readonly mem: BufferMemory;
+  readonly pid: number;
   readonly at: Layout;
   private readonly snapshot: Slot;
   private readonly wish: Slot;
   private readonly events: Ring;
   private readonly commands: Ring;
-  readonly eyes: EyeArea | null;
   private readonly buf = { bytes: new Uint8Array(1024) };
 
-  constructor(mem: BufferMemory, eyes: boolean) {
+  constructor(mem: BufferMemory, pid: number) {
     this.mem = mem;
-    this.at = checkHeader(mem, eyes);
+    this.pid = pid;
+    this.at = checkHeader(mem);
     this.snapshot = new Slot(mem, this.at.snapshot, SNAPSHOT_MAX);
     this.wish = new Slot(mem, this.at.desired, DESIRED_MAX);
     this.events = new Ring(mem, this.at.events, EVENTS_BYTES);
     this.commands = new Ring(mem, this.at.commands, COMMANDS_BYTES);
-    this.eyes = eyes ? new EyeArea(mem, this.at) : null;
   }
 
   // 最新的快照；还没有时为 null
@@ -268,7 +269,8 @@ export interface Rig {
 
 let count = 0;
 
-export function rig(fragments: (root: string) => XrFragment[] = () => [], start: Partial<XrStart> = {}): Rig {
+// eyeLimits：眼睛图像读回的上限里要改的几项
+export function rig(fragments: (root: string) => XrFragment[] = () => [], start: Partial<XrStart> = {}, eyeLimits: Partial<EyeLimits> = {}): Rig {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-runtime-'));
   const backend = new FakeBackend();
   const ipc = new FakeIpc(backend.heap);
@@ -276,7 +278,7 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
   const clock = { t: 1000 };
   const runtime = new Runtime({
     appKey: APP_KEY, appDir: dir, dataDir: path.join(dir, 'data'), exe: 'C:/app/app.exe', args: '', dll: '', sim: null, fragments: fragments(dir), ...start,
-  }, { backend, ipc, post: m => posts.push(m), now: () => clock.t, timeOrigin: 1_700_000_000_000, pid: 4242 });
+  }, { backend, ipc, post: m => posts.push(m), now: () => clock.t, timeOrigin: 1_700_000_000_000, pid: 4242, eyeLimits: { ...EYE_LIMITS, ...eyeLimits } });
   const leases = new Map<string, number>();
   return {
     runtime, backend, ipc, posts, dir, clock,
@@ -288,7 +290,7 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
       runtime.receive({ t: 'acquire', component, lease, pid, created: '77', options });
       const linked = posts.findLast(p => p.t === 'linked' && p.component === component && p.lease === lease);
       if (linked?.t !== 'linked') throw new Error(`${component} 没有 linked`);
-      return new Side(ipc.memoryOf(pid, BigInt(linked.mapping)), linked.eyes);
+      return new Side(ipc.memoryOf(pid, BigInt(linked.mapping)), pid);
     },
     release(component) {
       runtime.receive({ t: 'release', component, lease: leases.get(component) ?? 0 });

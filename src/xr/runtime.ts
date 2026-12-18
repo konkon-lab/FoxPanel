@@ -11,16 +11,16 @@ import type { FromRuntime, ToRuntime, XrFragment, XrStart, XrWanted } from '../s
 import { errorText, isObject } from '../shared/util.ts';
 import { mergeActions, readFragment, writeMerged, type Fragment, type Merged } from './actions.ts';
 import { register, writeAppManifest, type AppSpec } from './app.ts';
-import type { Backend, Bitmap, Gpu, Handle, Ipc, Quad, Reading, Vr } from './backend.ts';
+import type { Backend, Gpu, Handle, Ipc, Quad, Vr } from './backend.ts';
 import { Client, HEARTBEAT_MS, wantsOf } from './clients.ts';
+import { EyeReads, type EyeLimits } from './eyes.ts';
 import { LayerSet, pageId, PageFeed } from './layers.ts';
 import { add, applyPoint, invert, isRigid, mul, scale, unit, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
-import { forgetSpace, Spaces, type FramePoses } from './spaces.ts';
+import { forgetSpace, Spaces } from './spaces.ts';
 
 export const PROBE_MS = 3000;         // 没连上时探测 SteamVR 的间隔(毫秒)
 export const CHECK_MS = 250;          // 判组件死没死的间隔(毫秒)
-export const EYE_MS = 2000;           // 眼睛图像这么久没读回就按失败回(毫秒)
 export const LINGER_MS = 2000;        // 最后一个组件放掉后这么久没人取用才断开(毫秒)
 const SYNC_MS = 100;                  // WaitFrameSync 最多等这么久(毫秒)
 export const SYNC_FAILS = 30;         // WaitFrameSync 连续出错或超时这么多次后改用计时器定拍
@@ -45,6 +45,7 @@ export interface RuntimeDeps {
   now(): number;                      // 单调时钟(毫秒)
   timeOrigin: number;                 // now() 的 0 是什么时刻(Unix 毫秒)；快照的时间是 timeOrigin + now()
   pid: number;                        // 本进程(认作应用的进程)
+  eyeLimits: EyeLimits;               // 眼睛图像读回的上限
 }
 
 // 一只手的手柄：设备序号(-1 = 没有)、最近一次取指尖的时间、指尖、模型名、记过的日志
@@ -54,26 +55,6 @@ interface HandInfo {
   tip: Mat34 | null;
   model: string;
   noted: string;
-}
-
-// 进行中的一次眼睛图像读回
-interface EyeRead {
-  client: Client;
-  request: number;
-  eye: 0 | 1;
-  box: { left: number; top: number; right: number; bottom: number };
-  view: unknown;
-  texture: unknown;
-  query: unknown;
-  reading: Reading;
-  width: number;
-  height: number;
-  until: number;
-  frustum: { left: number; right: number; top: number; bottom: number };
-  eyeToHead: Mat34;
-  head: XrPose;
-  bitmap: Bitmap | null;                // 读回的像素；还没读回时为 null
-  freed: boolean;                       // 镜像纹理、读回纹理和查询已放掉
 }
 
 // 一次连接
@@ -90,7 +71,7 @@ interface Link {
   controllers: Record<XrHand, HandInfo>;
   handles: Map<string, Handle | null>;   // 「种类 名字」→ 动作集、动作的句柄；null = 取不到
   layers: Map<string, LayerSet>;        // 组件 → 它的悬浮窗口
-  reads: EyeRead[];
+  eyes: EyeReads;                       // 眼睛图像的读回
   seq: number;
 }
 
@@ -220,8 +201,10 @@ export class Runtime {
     switch (m.t) {
       case 'start': return;
       case 'acquire': return this.acquire(m.component, m.lease, m.pid, m.created, m.options);
+      // 放掉后回 released：这次取用的事件队列之后不再写
       case 'release':
         if (this.clients.get(m.component)?.lease === m.lease) this.drop(m.component, null);
+        this.deps.post({ t: 'released', component: m.component, lease: m.lease });
         return;
       case 'left':
         for (const c of [...this.clients.values()]) if (c.pid === m.pid) this.drop(c.component, 'its process stopped');
@@ -255,7 +238,7 @@ export class Runtime {
     if (!this.link) this.idle();
   }
 
-  // 放掉一个组件(reason 不为 null 时记一行)：收回它的悬浮窗口、还原它预览着的游玩空间、放掉段；
+  // 放掉一个组件(reason 不为 null 时记一行)：收回它的悬浮窗口、还原它预览着的游玩空间、放弃它的眼睛图像读回、放掉段；
   // 没人取用时过 LINGER_MS 还没人取用才断开(同一个组件放掉再取用时不断开)
   private drop(component: string, reason: string | null): void {
     const c = this.clients.get(component);
@@ -267,8 +250,7 @@ export class Runtime {
         link.layers.get(component)?.dispose(link.vr);
       } catch { /* SteamVR 已退出 */ }
       link.layers.delete(component);
-      for (const r of link.reads.filter(r => r.client === c)) this.endRead(link, r, false);
-      link.reads = link.reads.filter(r => r.client !== c);
+      link.eyes.drop(c);
     }
     c.previewing = false;
     c.close();
@@ -415,7 +397,11 @@ export class Runtime {
         vr, gpu, spaces: new Spaces(text => this.log(text)), hz: vr.refreshRate(), headset: vr.headset(), sync: true, syncFails: 0, syncRetry: 0,
         hands: { left: vr.handle('hand', '/user/hand/left'), right: vr.handle('hand', '/user/hand/right') },
         controllers: { left: hand(), right: hand() },
-        handles: new Map(), layers: new Map(), reads: [], seq: 0,
+        handles: new Map(), layers: new Map(), seq: 0,
+        eyes: new EyeReads({
+          vr, gpu, ipc: this.deps.ipc, limits: this.deps.eyeLimits, now: this.deps.now, lost: e => backend.lost(e), mirrorError: e => backend.mirrorError(e),
+          log: this.logFn, warnOnce: text => this.warnOnce(text),
+        }),
       };
     } catch (e) {
       try { gpu?.dispose(); } catch { /* 设备已丢失 */ }
@@ -431,8 +417,8 @@ export class Runtime {
     }
   }
 
-  // 断开：还原预览着的游玩空间、拆掉悬浮窗口、还掉帧(giveBack 为假时不还，见 abort)、放掉显卡设备和连接，告诉组件；
-  // 过探测间隔再重连
+  // 断开：放弃没结束的眼睛图像读回(按没有回)、还原预览着的游玩空间、拆掉悬浮窗口、还掉帧(giveBack 为假时不还，见 abort)、
+  // 放掉显卡设备和连接，告诉组件；过探测间隔再重连
   private disconnect(giveBack = true): void {
     const { link } = this;
     if (!link) return;
@@ -440,7 +426,7 @@ export class Runtime {
     this.lingerUntil = null;
     this.nextProbe = this.deps.now() + PROBE_MS;
     const { vr, gpu } = link;
-    for (const r of link.reads) this.endRead(link, r);
+    link.eyes.dispose();
     try {
       if ([...this.clients.values()].some(c => c.previewing)) this.restore(vr);
     } catch { /* SteamVR 已退出 */ }
@@ -568,7 +554,7 @@ export class Runtime {
     for (const c of this.clients.values()) c.drainCommands(cmd => void drained.push([c, cmd]), this.logFn);
     for (const [c, cmd] of drained) if (isAsk(cmd)) this.owed.set(`${c.component} ${cmd.kind} ${cmd.request}`, { c, cmd });
     const later: (() => void)[] = [];
-    for (const [c, cmd] of drained) this.command(link, c, cmd, poses, later, now);
+    for (const [c, cmd] of drained) this.command(link, c, cmd, later, now);
 
     for (const feed of this.feeds.values()) feed.step(now);
 
@@ -579,7 +565,7 @@ export class Runtime {
       states.set(c.component, set.apply(c.desired.layers, { vr, spaces: link.spaces, devices, feeds: this.feeds, images: c.images, log: this.logFn }));
     }
     for (const fn of later) fn();
-    this.pollEyes(link, now);
+    link.eyes.step(now, poses);
 
     link.seq++;
     for (const c of this.clients.values()) {
@@ -685,7 +671,7 @@ export class Runtime {
   }
 
   // 一条指令；求交要等悬浮窗口核对完，放进 later
-  private command(link: Link, c: Client, cmd: XrCommand, poses: FramePoses, later: (() => void)[], now: number): void {
+  private command(link: Link, c: Client, cmd: XrCommand, later: (() => void)[], now: number): void {
     const { vr } = link;
     switch (cmd.kind) {
       case 'image': return this.image(c, cmd.name, cmd.width, cmd.height, cmd.pixels);
@@ -745,99 +731,13 @@ export class Runtime {
         this.restore(vr);
         c.previewing = false;
         return;
-      case 'eye': return this.startEye(link, c, cmd, poses, now);
+      // 没许它读眼睛图像的按没有回；许了的交给读回，由读回回它
+      case 'eye':
+        if (!c.wants.eyes) return this.answer(c, noAnswer(cmd));
+        this.owed.delete(`${c.component} eye ${cmd.request}`);
+        link.eyes.request(c, cmd, now);
+        return;
     }
-  }
-
-  // 开始读回一块眼睛图像(进了读回名单的由读回的收尾回复)；取不到时按没有回
-  private startEye(link: Link, c: Client, cmd: Extract<XrCommand, { kind: 'eye' }>, poses: FramePoses, now: number): void {
-    const fail = (): void => this.answer(c, noAnswer(cmd));
-    if (!c.eyes) return fail();
-    const { vr, gpu } = link;
-    const { backend } = this.deps;
-    let view: unknown;
-    try {
-      view = vr.mirror(cmd.eye, gpu.device);
-    } catch (e) {
-      const code = backend.mirrorError(e);
-      if (code === null) throw e;
-      this.warnOnce(`eye image is not available: ${code}`);
-      return fail();
-    }
-    let texture: unknown = null;
-    let query: unknown = null;
-    let reading: Reading | null = null;
-    try {
-      texture = gpu.textureOf(view);
-      const info = gpu.describe(texture);
-      query = gpu.createQuery();
-      reading = gpu.beginRead(texture, cmd.box, query);
-      link.reads.push({
-        client: c, request: cmd.request, eye: cmd.eye, box: cmd.box, view, texture, query, reading, width: info.width, height: info.height, until: now + EYE_MS,
-        frustum: vr.frustum(cmd.eye), eyeToHead: vr.eyeToHead(cmd.eye), head: poses[cmd.space](0), bitmap: null, freed: false,
-      });
-      this.owed.delete(`${c.component} eye ${cmd.request}`);
-    } catch (e) {
-      try {
-        if (reading) gpu.release(reading.staging);
-        gpu.release(query);
-        gpu.release(texture);
-        vr.releaseMirror(view);
-      } catch { /* 设备已丢失或 SteamVR 已退出 */ }
-      if (backend.lost(e)) throw e;
-      this.log(`${c.component} eye image: ${errorText(e)}`, 'warn');
-      fail();
-    }
-  }
-
-  // 读回做完的写进组件的大图区并告诉它；像素一到内存就放掉镜像纹理、读回纹理和查询；
-  // 大图区的槽都还没被组件读完时留到下一帧再写；超时的按没有回。
-  // 结束了的一次读回先从名单里拿掉再收尾，中途出错(设备丢失)断开时只收尾还在名单里的
-  private pollEyes(link: Link, now: number): void {
-    for (const r of [...link.reads]) {
-      if (!r.bitmap && link.gpu.done(r.query)) {
-        r.bitmap = link.gpu.finishRead(r.reading);
-        if (r.bitmap) this.freeRead(link, r);
-      }
-      const { bitmap } = r;
-      const area = r.client.eyes;
-      if ((!bitmap || area?.ready() === false) && now < r.until) continue;
-      link.reads = link.reads.filter(x => x !== r);
-      try {
-        const published = bitmap && area ? area.publish(bitmap.rgba.length, offset => r.client.memory.write(offset, bitmap.rgba)) : null;
-        if (!bitmap) this.log(`${r.client.component} eye image not read back in ${EYE_MS} ms`, 'warn');
-        else if (!published) {
-          const why = area?.ready() === false ? `no eye slot was free in ${EYE_MS} ms` : `${bitmap.rgba.length} bytes do not fit an eye slot`;
-          this.log(`${r.client.component} eye image read back but dropped: ${why}`, 'warn');
-        }
-        r.client.push({
-          kind: 'eye', request: r.request, eye: published && {
-            eye: r.eye, box: r.box, width: r.width, height: r.height, slot: published.slot, slotSeq: published.seq,
-            frustum: r.frustum, eyeToHead: r.eyeToHead, head: r.head,
-          },
-        }, this.logFn);
-      } finally {
-        this.endRead(link, r, false);
-      }
-    }
-  }
-
-  // 放掉一次读回用的显卡和 SteamVR 的东西(只放一次)
-  private freeRead(link: Link, r: EyeRead): void {
-    if (r.freed) return;
-    r.freed = true;
-    try {
-      link.gpu.release(r.reading.staging);
-      link.gpu.release(r.query);
-      link.gpu.release(r.texture);
-      link.vr.releaseMirror(r.view);
-    } catch { /* 设备已丢失或 SteamVR 已退出 */ }
-  }
-
-  // 收尾一次读回；answer 为真时按没有回
-  private endRead(link: Link, r: EyeRead, answer = true): void {
-    this.freeRead(link, r);
-    if (answer) r.client.push({ kind: 'eye', request: r.request, eye: null }, this.logFn);
   }
 
   // 按各组件的期望状态建和拆页面的收帧方，名单变了告诉主线程

@@ -6,6 +6,7 @@
 import { MessagePort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 import type { FromRuntime, XrStart } from '../shared/xr-thread.ts';
 import { errorText, isObject } from '../shared/util.ts';
+import { EYE_LIMITS } from './eyes.ts';
 import { NativeGpu, nativeBackend, nativeIpc, sleep } from './native.ts';
 import { Runtime, toRuntimeOf } from './runtime.ts';
 import { loadSim } from './sim.ts';
@@ -28,7 +29,7 @@ function create(start: XrStart): Runtime {
     sleep,
     log: (text, level) => log(text, level),
   });
-  return new Runtime(start, { backend, ipc: nativeIpc(), post, now: () => performance.now(), timeOrigin: performance.timeOrigin, pid: process.pid });
+  return new Runtime(start, { backend, ipc: nativeIpc(), post, now: () => performance.now(), timeOrigin: performance.timeOrigin, pid: process.pid, eyeLimits: EYE_LIMITS });
 }
 
 function handle(message: unknown): void {

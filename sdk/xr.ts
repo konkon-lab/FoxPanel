@@ -45,7 +45,7 @@ export interface XrActionValue {
 export interface XrOptions {
   spaces?: readonly XrSpace[];   // 快照里给哪几个空间的姿态；默认 ['standing']
   frames?: boolean;              // 每帧都要快照；为假时只在有事件时醒来(快照照样写，醒来时读到最新的)；默认 true
-  eyes?: boolean;                // 要眼睛图像(取用时才分配大图区，3 槽 × 24 MB，约 72 MB)；默认 false
+  eyes?: boolean;                // 要眼睛图像：为真时 eye() 才读得到(只是许可，取用时不预留内存)；默认 false
 }
 
 // 连接的状态：off 没连 SteamVR；tracking 连着

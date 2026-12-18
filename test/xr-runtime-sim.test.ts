@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import type { FromRuntime } from '../src/shared/xr-thread.ts';
+import { EYE_LIMITS } from '../src/xr/eyes.ts';
 import { FakeGpu } from '../src/xr/fake.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { Runtime } from '../src/xr/runtime.ts';
@@ -67,11 +68,11 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
   const ipc = new FakeIpc();
   ipc.processes.set(9, 1n);
   const runtime = new Runtime({ appKey: 'k', appDir: r.dir, dataDir: r.dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [{ component: 'a.one', dir: `${r.dir}/a.one` }] },
-    { backend, ipc, post: m => posts.push(m), now: () => performance.now(), timeOrigin: 0, pid: 1 });
+    { backend, ipc, post: m => posts.push(m), now: () => performance.now(), timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
   runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: {} });
   const linked = posts.find(p => p.t === 'linked');
   assert.ok(linked?.t === 'linked');
-  const side = new Side(ipc.memoryOf(9, BigInt(linked.mapping)), false);
+  const side = new Side(ipc.memoryOf(9, BigInt(linked.mapping)), 9);
   side.send({ kind: 'image', name: 'dot', width: 1, height: 1, pixels: new Uint8Array([255, 0, 0, 255]) });
   side.desire({ layers: [{ key: 'dot', source: { image: 'dot' }, place: { space: 'standing', mat: SPOT }, meters: 0.25, shown: true }], sets: [{ name: '/actions/one', block: false }] });
   assert.ok(runtime.live);

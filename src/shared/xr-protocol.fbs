@@ -67,8 +67,10 @@ table EyeInfo {
   box:Box;
   width:uint32;
   height:uint32;
-  slot:uint32;
-  slot_seq:uint32;
+  handle:uint64;
+  bytes:uint32;
+  pitch:uint32;
+  order:ubyte;
   frustum_left:float;
   frustum_right:float;
   frustum_top:float;

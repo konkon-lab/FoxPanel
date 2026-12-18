@@ -1,33 +1,44 @@
 // 组件进程一侧的 ctx.xr：取用和放掉经宿主转给 VR 运行时；运行时交来的共享内存段(xr-channel.ts)在这里映射，
 // 等快照事件、读快照和事件队列、写期望状态和一次性指令、按时写心跳。原生部分(映射、事件、等待)经注入项，测试换成不碰原生库的。
+// 眼睛图像各在一段单独的共享内存里，句柄随结果到：结果一到这个句柄就归本进程，读出像素后关掉；没人等的、不合格的直接关掉。
+// 把手放掉(或用着的段读不了)后段还留着，接着读事件队列、关掉迟到的图像段，到运行时回话(xrReleased)或运行时停下(xrDown)为止；
+// 回话一直没到时过 RETIRE_MS 关掉并记一行 warn。
 
 import type {
   LogLevel, XrActionSet, XrBox, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrOptions, XrRoom, XrService, XrSession, XrSpace, XrVec3,
 } from '@konkon-lab/foxpanel-sdk';
-import { beat, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, EyeArea, Ring, Slot, SNAPSHOT_MAX, type Layout, type Memory } from '../shared/xr-channel.ts';
+import { beat, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, Ring, Slot, SNAPSHOT_MAX, type Layout, type Memory } from '../shared/xr-channel.ts';
 import {
-  BadMessage, decodeCommand, decodeDesired, decodeFrame, decodeIncoming, encodeCommand, encodeDesired, IMAGES_MAX, type EyeSlot, type XrCommand, type XrDesired, type XrIncoming, type XrResult,
+  BadMessage, decodeCommand, decodeDesired, decodeFrame, decodeIncoming, encodeCommand, encodeDesired, EYE_BYTES_MAX, IMAGES_MAX,
+  type EyeSection, type XrCommand, type XrDesired, type XrIncoming, type XrResult,
 } from '../shared/xr-codec.ts';
 import { SPACES } from '../shared/xr-codes.ts';
+import type { Rows } from '../shared/xr-memory.ts';
 import type { XrRequest, XrToProcess } from '../shared/xr-thread.ts';
 import { errorText } from '../shared/util.ts';
 
 export const BEAT_MS = 500;            // 心跳的间隔(毫秒)
 export const WAIT_MS = 1000;           // 一次等待最多这么久(毫秒)，到时再等
 export const ASK_MS = 5000;            // 等结果的指令(求交、游玩空间、写入、眼睛图像)最多等这么久(毫秒)，到时回空
+// 把手放掉后段留到运行时回话；回话一直没到时过这么久(毫秒)关掉段并记一行 warn。只是兜底：远大于运行时读回一张图的时限
+// (等 GPU 2 秒、拷贝 2 秒)，到这时运行时不会再往这一段交图像
+export const RETIRE_MS = 30_000;
+const PIXEL_BYTES = 4;
 
 // 映射着的段：读写之外还能解除映射并关掉句柄
 export interface XrSegment extends Memory {
   close(): void;
 }
 
-// 原生能力：映射复制进来的段、建事件、Set 事件、关句柄、在线程池里等几个事件之一(返回有信号的序号，超时或出错为 -1)
+// 原生能力：映射复制进来的段、建事件、Set 事件、关句柄、在线程池里等几个事件之一(返回有信号的序号，超时或出错为 -1)、
+// 只读地读出一段图像的各行像素(成功或失败都关掉句柄，失败时抛出)
 export interface XrNative {
   open(mapping: bigint, size: number): XrSegment;
   createEvent(): bigint;
   setEvent(handle: bigint): boolean;
   closeHandle(handle: bigint): boolean;
   waitAny(handles: readonly bigint[], ms: number): Promise<number>;
+  readRows(handle: bigint, shape: Rows, into: Uint8Array): void;
 }
 
 // 注入项：原生能力(第一次用到时加载)、发给宿主、记日志、调组件的回调(出错只记日志)、时钟和计时器
@@ -57,7 +68,17 @@ export async function loadNative(): Promise<XrNative> {
     setEvent: m.setEvent,
     closeHandle: m.closeHandle,
     waitAny: m.waitAny,
+    readRows: m.readRows,
   };
+}
+
+// 每个像素的第 1、3 个字节对调(BGRA 换成 RGBA)；pixels 是新分配的、长度为 4 的倍数
+function swapRedBlue(pixels: Uint8Array): void {
+  const words = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / PIXEL_BYTES);
+  for (let i = 0; i < words.length; i++) {
+    const v = words[i] ?? 0;
+    words[i] = (v & 0xff00ff00) | ((v & 0xff) << 16) | ((v >>> 16) & 0xff);
+  }
 }
 
 // 取用的选项收窄成完整的一份(经结构化克隆交给宿主)；空间不认识时抛出
@@ -91,7 +112,6 @@ class Link {
   private readonly desired: Slot;
   private readonly events: Ring;
   private readonly commands: Ring;
-  private readonly area: EyeArea | null;
   private readonly at: Layout;
   private readonly native: XrNative;
   private readonly deps: XrHostDeps;
@@ -106,6 +126,7 @@ class Link {
   private stopBeat: () => void = () => undefined;
   private waitFailed = false;
   private full = false;                // 指令队列满着(记过 warn)
+  private retired = false;             // 把手放掉了：只读事件队列、关掉交来的图像段
   stopping = false;
 
   constructor(client: Client, native: XrNative, deps: XrHostDeps, mem: XrSegment, at: Layout, event: bigint) {
@@ -119,7 +140,6 @@ class Link {
     this.desired = new Slot(mem, at.desired, DESIRED_MAX);
     this.events = new Ring(mem, at.events, EVENTS_BYTES);
     this.commands = new Ring(mem, at.commands, COMMANDS_BYTES);
-    this.area = at.eye >= 0 ? new EyeArea(mem, at) : null;
     this.exit = native.createEvent();
   }
 
@@ -180,7 +200,15 @@ class Link {
     for (const w of waiting) w.done(null);
   }
 
-  // 停下：叫醒等待循环(循环退出后关掉段和句柄)，等着结果的都收 null
+  // 把手放掉了：停心跳，等着结果的都收 null；等待循环照常转，只读事件队列、关掉交来的图像段，直到 stop
+  retire(): void {
+    if (this.stopping || this.retired) return;
+    this.retired = true;
+    this.stopBeat();
+    this.dropWaiting();
+  }
+
+  // 停下：叫醒等待循环(循环退出时关掉事件队列里剩下的图像段，再关掉段和句柄)，等着结果的都收 null
   stop(): void {
     if (this.stopping) return;
     this.stopping = true;
@@ -190,7 +218,7 @@ class Link {
   }
 
   // 等待循环：快照事件有信号时读快照和事件；超时时只读事件；退出事件有信号或停下时收尾。
-  // 读的时候出错：记一行 warn，停下(停心跳、等着的回空)，把手停用这一段
+  // 读的时候出错：记一行 warn，把手停用这一段并按放掉收尾(见 Client.broken)
   private async run(): Promise<void> {
     try {
       while (!this.stopping) {
@@ -207,17 +235,39 @@ class Link {
           await this.deps.delay(WAIT_MS);
           if (this.stopping) break;
         }
-        this.pump(r === 0);
+        try {
+          this.pump(r === 0);
+        } catch (e) {
+          // 已经在收尾的段读不了时没有能关的图像段，照旧等运行时回话
+          if (this.retired) continue;
+          this.client.warn(`vr: channel failed: ${errorText(e)}`);
+          this.client.broken(this);
+        }
       }
-    } catch (e) {
-      this.client.warn(`vr: channel failed: ${errorText(e)}`);
-      this.client.unlink(this);
-      this.stop();
     } finally {
+      try {
+        this.sweep();
+      } catch { /* 段读不了：里面的图像段随进程退出关掉 */ }
       this.mem.close();
       this.native.closeHandle(this.event);
       this.native.closeHandle(this.exit);
     }
+  }
+
+  // 读完事件队列，交来的图像段都关掉(没人等它们)
+  private sweep(): void {
+    this.events.drain(this.eventBuf, record => {
+      let item: XrIncoming | null = null;
+      try {
+        item = decodeIncoming(record);
+      } catch { /* 读不出的一条里没有能关的句柄 */ }
+      if (item?.kind === 'eye' && item.eye) this.discard(item.eye);
+    });
+  }
+
+  // 关掉一段不用的图像
+  private discard(s: EyeSection): void {
+    if (s.handle > 0n) this.native.closeHandle(s.handle);
   }
 
   // 等待出错只记一行
@@ -228,8 +278,9 @@ class Link {
   }
 
   // 读一次：frames 为真时读最新的快照(序号变了才解码；读到一半被改写时再读一次)，再读完事件队列；
-  // 读完后交给组件(事件溢出时等着的结果都回空)，再写上次没写下的图像
+  // 读完后交给组件(事件溢出时等着的结果都回空)，再写上次没写下的图像。把手放掉后只关掉交来的图像段
   pump(frames: boolean): void {
+    if (this.retired) return this.sweep();
     let frame: XrFrame | null = null;
     if (frames) {
       const seq = this.snapshot.current;
@@ -269,29 +320,49 @@ class Link {
     this.client.sendImages();
   }
 
-  // 一条结果交给等着它的指令(种类对不上的不用；没人要的眼睛图像告诉运行时这一槽可以再写)
+  // 一条结果交给等着它的指令(种类对不上的不用；没人等的眼睛图像关掉它的段)
   private settle(result: XrResult): void {
     const w = this.waiting.get(result.request);
     if (!w || w.kind !== result.kind) {
-      if (result.kind === 'eye' && result.eye) this.area?.skip(result.eye.slot, result.eye.slotSeq);
+      if (result.kind === 'eye' && result.eye) this.discard(result.eye);
       return;
     }
     this.waiting.delete(result.request);
     w.done(result);
   }
 
-  // 从大图区拷出一块眼睛图像；槽已被改写、大小对不上时为 null
-  eyeImage(s: EyeSlot): XrEyeImage | null {
-    if (!this.area) return null;
+  // 读出一块眼睛图像：核对句柄、区域、通道次序、像素的字节数(不超过 EYE_BYTES_MAX)、行距和段的字节数，分配「区域宽 × 高 × 4」字节，只读地映射段、逐行拷出像素(去掉每行多出的字节)，
+  // BGRA 的换成 RGBA。段的句柄在这里关掉；不合格、读不出时记一行 warn、为 null
+  eyeImage(s: EyeSection): XrEyeImage | null {
     const w = s.box.right - s.box.left;
     const h = s.box.bottom - s.box.top;
-    if (!(w > 0 && h > 0)) {
-      this.area.skip(s.slot, s.slotSeq);
+    const row = w * PIXEL_BYTES;
+    const why = !(s.handle > 0n) ? 'no handle'
+      : !(w > 0 && h > 0) ? 'empty box'
+        : s.order === null ? 'unknown pixel order'
+          : row * h > EYE_BYTES_MAX ? `${w}x${h} pixels are over the limit`
+            : s.pitch < row ? `row pitch ${s.pitch} does not hold ${w} pixels`
+              : s.bytes !== s.pitch * h ? `${s.bytes} bytes are not ${h} rows of ${s.pitch}` : null;
+    if (why !== null) {
+      this.discard(s);
+      this.client.warn(`vr: eye image dropped: ${why}`);
       return null;
     }
-    const rgba = new Uint8Array(w * h * 4);
-    const got = this.area.read(s.slot, s.slotSeq, rgba);
-    if (!got || got.length !== rgba.length) return null;
+    let rgba: Uint8Array;
+    try {
+      rgba = new Uint8Array(row * h);
+    } catch (e) {
+      this.discard(s);
+      this.client.warn(`vr: eye image dropped: ${errorText(e)}`);
+      return null;
+    }
+    try {
+      this.native.readRows(s.handle, { pitch: s.pitch, row, rows: h }, rgba);
+    } catch (e) {
+      this.client.warn(`vr: eye image dropped: ${errorText(e)}`);
+      return null;
+    }
+    if (s.order === 'bgra') swapRedBlue(rgba);
     return { eye: s.eye, box: s.box, rgba, width: s.width, height: s.height, frustum: s.frustum, eyeToHead: s.eyeToHead, head: s.head };
   }
 }
@@ -423,7 +494,7 @@ class Client implements XrHandle {
     this.held?.forget();
     this.host.forget(this);
     this.deps.post({ t: 'xrRelease', component: this.component, lease: this.lease });
-    this.link?.stop();
+    if (this.link) this.host.retire(this, this.link);
     this.link = null;
     this.latest = null;
     this.frameFns.clear();
@@ -464,9 +535,15 @@ class Client implements XrHandle {
     });
   }
 
-  // 一段用不了了(读的时候出错)：把手停用它
-  unlink(link: Link): void {
-    if (this.link === link) this.link = null;
+  // 用着的段读不了了：这次取用到此结束，和放掉一样收尾——告诉运行时放掉(它不再往这一段交图像)，段留到它回话。
+  // 把手之后一直是 off，组件要用时重新取用
+  broken(link: Link): void {
+    if (this.link !== link) return link.stop();
+    this.link = null;
+    this.ended = true;
+    this.gen++;
+    this.deps.post({ t: 'xrRelease', component: this.component, lease: this.lease });
+    this.host.retire(this, link);
   }
 
   warn(text: string): void {
@@ -533,7 +610,7 @@ class Client implements XrHandle {
     }
     let at: Layout;
     try {
-      at = checkHeader(mem, this.options.eyes);
+      at = checkHeader(mem);
     } catch (e) {
       mem.close();
       native.closeHandle(event);
@@ -561,6 +638,7 @@ class Client implements XrHandle {
 export class XrHost {
   private readonly deps: XrHostDeps;
   private readonly clients = new Map<string, Client>();   // 组件 id → 它现在的把手
+  private readonly retiring = new Map<string, () => void>();   // 「组件 id 取用编号」→ 停下这个已放掉的把手留着的段
   private nextLease = 0;                                   // 本进程里上一次取用的编号
 
   constructor(deps: XrHostDeps) {
@@ -588,10 +666,29 @@ export class XrHost {
     if (this.clients.get(client.component) === client) this.clients.delete(client.component);
   }
 
-  // 宿主转来的 xrLink、xrDown、xrFailed；只认组件当前取用的
+  // 把手放掉了(或它的段读不了)，段 link 留着：运行时在处理放掉之前写进事件队列的图像段由它关掉。
+  // 运行时回话(xrReleased)或运行时停下(xrDown)时停下这一段；回话过 RETIRE_MS 还没到时记一行 warn 后停下
+  retire(client: Client, link: Link): void {
+    const key = `${client.component} ${client.lease}`;
+    link.retire();
+    const end = (): void => {
+      cancel();
+      this.retiring.delete(key);
+      link.stop();
+    };
+    const cancel = this.deps.after(RETIRE_MS, () => {
+      client.warn(`vr: the runtime did not confirm the release in ${RETIRE_MS / 1000} s, closing the channel`);
+      end();
+    });
+    this.retiring.set(key, end);
+  }
+
+  // 宿主转来的 xrLink、xrDown、xrFailed、xrReleased；前三种只认组件当前取用的
   receive(m: XrToProcess): void {
     const found = this.clients.get(m.component);
     const client = found?.lease === m.lease ? found : null;
+    if (m.t === 'xrReleased' || m.t === 'xrDown') this.retiring.get(`${m.component} ${m.lease}`)?.();
+    if (m.t === 'xrReleased') return;
     if (m.t === 'xrDown') {
       client?.pause();
       return;

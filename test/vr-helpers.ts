@@ -23,6 +23,7 @@ import { IDENTITY, type Mat34 } from '../src/shared/xr-mat.ts';
 import type { FromRuntime } from '../src/shared/xr-thread.ts';
 import { FAKE_MODEL, FakeBackend, type Call, type FakeOverlay, type FakeVr } from '../src/xr/fake.ts';
 import type { ActiveSet } from '../src/xr/backend.ts';
+import { EYE_LIMITS } from '../src/xr/eyes.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { PROBE_MS, Runtime } from '../src/xr/runtime.ts';
 import { aimPose } from '../src/xr/sim.ts';
@@ -297,7 +298,7 @@ export class Bench {
     this.runtime = new Runtime({
       appKey: APP, appDir: STEAMVR_DIR, dataDir: DATA_DIR,
       exe: 'C:/app/app.exe', args: '', dll: '', sim: null, fragments: [{ component: COMPONENT, dir: STEAMVR_DIR }],
-    }, { backend: this.backend, ipc: this.ipc, post: m => this.posts.push(m), now: () => this.clock.now, timeOrigin: 0, pid: 4242 });
+    }, { backend: this.backend, ipc: this.ipc, post: m => this.posts.push(m), now: () => this.clock.now, timeOrigin: 0, pid: 4242, eyeLimits: EYE_LIMITS });
   }
 
   readonly xr: XrService = {
@@ -309,7 +310,7 @@ export class Bench {
       const linked = this.posts.findLast(p => p.t === 'linked' && p.lease === lease);
       assert.ok(linked?.t === 'linked', '运行时没有交来段');
       const mem = this.ipc.memoryOf(1000, BigInt(linked.mapping));
-      const handle = new Handle(new Channel(mem, linked.eyes), () => this.runtime.receive({ t: 'release', component: COMPONENT, lease }));
+      const handle = new Handle(new Channel(mem, 1000), () => this.runtime.receive({ t: 'release', component: COMPONENT, lease }));
       this.handles.push(handle);
       handle.pump();
       return handle;

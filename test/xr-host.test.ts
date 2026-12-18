@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import type { LogLevel, XrFrame, XrLayer } from '@konkon-lab/foxpanel-sdk';
-import { BufferMemory, EVENTS_BYTES, EyeArea, layout, Ring, Slot, COMMANDS_BYTES, DESIRED_MAX, SNAPSHOT_MAX, heartbeatOf, writeHeader, type Layout } from '../src/shared/xr-channel.ts';
-import { decodeCommand, decodeDesired, encodeFrame, encodeIncoming, IMAGES_MAX, type XrCommand, type XrDesired, type XrIncoming } from '../src/shared/xr-codec.ts';
+import type { LogLevel, XrEyeImage, XrFrame, XrHandle, XrLayer } from '@konkon-lab/foxpanel-sdk';
+import { BufferMemory, EVENTS_BYTES, layout, Ring, Slot, COMMANDS_BYTES, DESIRED_MAX, SNAPSHOT_MAX, heartbeatOf, writeHeader, type Layout } from '../src/shared/xr-channel.ts';
+import { decodeCommand, decodeDesired, encodeFrame, encodeIncoming, EYE_BYTES_MAX, IMAGES_MAX, type EyeSection, type XrCommand, type XrDesired, type XrIncoming } from '../src/shared/xr-codec.ts';
+import type { Rows } from '../src/shared/xr-memory.ts';
 import type { XrRequest, XrToProcess } from '../src/shared/xr-thread.ts';
 import { Owned } from '../src/component-host/owned.ts';
-import { ASK_MS, BEAT_MS, XrHost, type XrNative, type XrSegment } from '../src/component-host/xr.ts';
+import { ASK_MS, BEAT_MS, RETIRE_MS, XrHost, type XrNative, type XrSegment } from '../src/component-host/xr.ts';
+import { EYE_COPY_MS, EYE_WAIT_MS } from '../src/xr/eyes.ts';
+
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 // 不碰原生库的段：关掉时记下；broken 为真时读写抛出
 class FakeSegment extends BufferMemory implements XrSegment {
@@ -19,10 +23,14 @@ class FakeSegment extends BufferMemory implements XrSegment {
   }
 }
 
-// 不碰原生库的事件和等待：自动复位；timeout() 让挂着的等待都超时
+// 不碰原生库的事件和等待：自动复位；timeout() 让挂着的等待都超时。
+// 交来的图像段记在 images 里，读出或关掉时拿走；已经拿走的再关、再读记进 misused
 class FakeNative implements XrNative {
   readonly segments = new Map<bigint, FakeSegment>();
   readonly closed = new Set<bigint>();
+  readonly images = new Map<bigint, Uint8Array>();
+  readonly misused: bigint[] = [];
+  readError: string | null = null;   // 不为 null 时 readRows 关掉句柄后抛出它
   private readonly signaled = new Set<bigint>();
   private waiters: { handles: readonly bigint[]; resolve: (r: number) => void }[] = [];
   private next = 100n;
@@ -59,8 +67,31 @@ class FakeNative implements XrNative {
   }
 
   closeHandle(h: bigint): boolean {
-    this.closed.add(h);
+    this.take(h);
     return true;
+  }
+
+  // 交来一段图像(运行时交进本进程的)，返回它的句柄
+  image(data: Uint8Array): bigint {
+    const h = this.handle();
+    this.images.set(h, data);
+    return h;
+  }
+
+  // 关掉句柄；是图像段时返回它的内容
+  private take(h: bigint): Uint8Array | undefined {
+    const data = this.images.get(h);
+    if (this.closed.has(h)) this.misused.push(h);
+    this.images.delete(h);
+    this.closed.add(h);
+    return data;
+  }
+
+  readRows(handle: bigint, shape: Rows, into: Uint8Array): void {
+    const data = this.take(handle);
+    if (this.readError !== null) throw new Error(this.readError);
+    if (!data) throw new Error(`no image ${handle}`);
+    for (let y = 0; y < shape.rows; y++) into.set(data.subarray(y * shape.pitch, y * shape.pitch + shape.row), y * shape.row);
   }
 
   waitAny(handles: readonly bigint[], _ms: number): Promise<number> {
@@ -100,9 +131,9 @@ class Side {
   private readonly commandRing: Ring;
   private readonly buf = { bytes: new Uint8Array(16) };
 
-  constructor(native: FakeNative, eyes = false) {
+  constructor(native: FakeNative) {
     this.native = native;
-    this.at = layout(eyes);
+    this.at = layout();
     this.mem = new FakeSegment(this.at.size);
     writeHeader(this.mem, this.at);
     this.mapping = native.handle();
@@ -115,7 +146,20 @@ class Side {
   }
 
   link(component: string, lease = 1): Extract<XrToProcess, { t: 'xrLink' }> {
-    return { t: 'xrLink', component, lease, mapping: String(this.mapping), event: String(this.event), size: this.at.size, eyes: this.at.eye >= 0 };
+    return { t: 'xrLink', component, lease, mapping: String(this.mapping), event: String(this.event), size: this.at.size };
+  }
+
+  // 交一段图像给组件的进程并把结果写进事件队列；fields 改结果里的几项
+  sendEye(request: number, box: EyeSection['box'], data: Uint8Array, fields: Partial<EyeSection> = {}, wake = true): bigint {
+    const handle = this.native.image(data);
+    const rows = box.bottom - box.top;
+    this.send({
+      kind: 'eye', request, eye: {
+        eye: 1, box, width: 100, height: 80, handle, bytes: data.length, pitch: data.length / rows, order: 'rgba',
+        frustum: { left: -1, right: 1, top: 1, bottom: -1 }, eyeToHead: IDENTITY, head: { valid: true, mat: IDENTITY }, ...fields,
+      },
+    }, wake);
+    return handle;
   }
 
   frame(f: XrFrame): void {
@@ -194,7 +238,6 @@ function setup(load?: () => Promise<XrNative>): {
   return { host, native, posts, logs, clock, beats, owner: new Owned(), timers, fire };
 }
 
-const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 const frameOf = (seq: number): XrFrame => ({
   seq, time: seq * 10, hz: 90, session: 'tracking', headset: 'X', dashboard: false,
   poses: { standing: { head: { valid: true, mat: IDENTITY }, left: { valid: false, mat: IDENTITY }, right: { valid: false, mat: IDENTITY } } },
@@ -366,7 +409,7 @@ test('运行时重起再交来段：等着的回空，换用新段，重写期�
   assert.equal(native.waiting, 1);
 });
 
-test('放掉：发给宿主、叫醒等待后关掉段和句柄，之后的调用不做什么；组件卸载时自动放掉', async () => {
+test('放掉：发给宿主、等着的回空，运行时回话后关掉段和句柄，之后的调用不做什么；组件卸载时自动放掉', async () => {
   const { host, native, posts, owner } = setup();
   const xr = host.serviceFor('a', owner);
   const handle = xr.acquire();
@@ -378,6 +421,8 @@ test('放掉：发给宿主、叫醒等待后关掉段和句柄，之后的调�
   assert.equal(await waiting, null);
   await settle();
   assert.deepEqual(posts.at(-1), { t: 'xrRelease', component: 'a', lease: 1 });
+  host.receive({ t: 'xrReleased', component: 'a', lease: 1 });
+  await settle();
   assert.ok(side.mem.closed);
   assert.ok(native.closed.has(side.event));
   assert.equal(native.waiting, 0);
@@ -394,53 +439,176 @@ test('放掉：发给宿主、叫醒等待后关掉段和句柄，之后的调�
   owner.release(fn => { fn(); });
   await settle();
   assert.deepEqual(posts.at(-1), { t: 'xrRelease', component: 'a', lease: 2 });
+  host.receive({ t: 'xrReleased', component: 'a', lease: 2 });
+  await settle();
   assert.ok(side2.mem.closed);
   assert.equal(await again.commit(), false);
 });
 
-test('眼睛图像：从大图区拷出这一块；没要 eyes 时回空', async () => {
+// 取用了眼睛图像、交来了段的把手
+async function eyeRig(): Promise<ReturnType<typeof setup> & { handle: XrHandle; side: Side }> {
+  const s = setup();
+  const handle = s.host.serviceFor('a', s.owner).acquire({ eyes: true });
+  const side = new Side(s.native);
+  s.host.receive(side.link('a'));
+  await settle();
+  return { ...s, handle, side };
+}
+
+// 发一条读眼睛图像的指令，返回等着的结果和运行时收到的请求号
+function askEye(handle: XrHandle, side: Side, box: EyeSection['box']): { pending: Promise<XrEyeImage | null>; request: number } {
+  const pending = handle.eye(1, box, 'raw');
+  const cmd = side.commands().at(-1);
+  assert.ok(cmd?.kind === 'eye');
+  return { pending, request: cmd.request };
+}
+
+const BOX = { left: 10, top: 20, right: 12, bottom: 22 };   // 2 × 2 像素
+
+test('眼睛图像：只读地读出段里各行的像素(去掉每行多出的字节)，读完句柄已关；BGRA 的换成 RGBA；没要 eyes 时回空', async () => {
   const plain = setup();
   assert.equal(await plain.host.serviceFor('a', plain.owner).acquire().eye(0, { left: 0, top: 0, right: 1, bottom: 1 }, 'standing'), null);
 
-  const { host, native, owner } = setup();
-  const handle = host.serviceFor('a', owner).acquire({ eyes: true });
-  const side = new Side(native, true);
-  host.receive(side.link('a'));
+  const { native, handle, side, logs } = await eyeRig();
+  const padded = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 99, 99, 99, 99, 11, 12, 13, 14, 15, 16, 17, 18, 99, 99, 99, 99]);
+  const first = askEye(handle, side, BOX);
+  const section = side.sendEye(first.request, BOX, padded);
   await settle();
-  const box = { left: 10, top: 20, right: 12, bottom: 21 };
-  const pending = handle.eye(1, box, 'raw');
-  const [cmd] = side.commands();
-  assert.equal(cmd?.kind, 'eye');
-  const pixels = Uint8Array.from({ length: 8 }, (_, i) => i + 1);
-  const published = new EyeArea(side.mem, side.at).publish(pixels.length, offset => side.mem.write(offset, pixels));
-  assert.ok(published && cmd?.kind === 'eye');
-  side.send({
-    kind: 'eye', request: cmd.request, eye: {
-      eye: 1, box, width: 100, height: 80, slot: published.slot, slotSeq: published.seq,
-      frustum: { left: -1, right: 1, top: 1, bottom: -1 }, eyeToHead: IDENTITY, head: { valid: true, mat: IDENTITY },
-    },
-  });
-  await settle();
-  const image = await pending;
-  assert.deepEqual(image?.rgba, pixels);
-  assert.equal(image?.width, 100);
-  assert.deepEqual(image?.box, box);
+  const image = await first.pending;
+  assert.deepEqual([...(image?.rgba ?? [])], [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18]);
+  assert.deepEqual([image?.width, image?.height, image?.box], [100, 80, BOX]);
+  assert.ok(native.closed.has(section) && native.images.size === 0);
 
-  // 没人等的(请求号不认识)也记下读完，运行时能再写那些槽
-  const area = new EyeArea(side.mem, side.at);
-  const held: { slot: number; seq: number }[] = [];
-  for (let got = area.publish(1, () => undefined); got; got = area.publish(1, () => undefined)) held.push(got);
-  assert.equal(area.ready(), false);
-  for (const { slot, seq } of held) {
-    side.send({
-      kind: 'eye', request: 999, eye: {
-        eye: 1, box, width: 100, height: 80, slot, slotSeq: seq, frustum: { left: -1, right: 1, top: 1, bottom: -1 }, eyeToHead: IDENTITY, head: { valid: true, mat: IDENTITY },
-      },
-    });
-  }
+  const second = askEye(handle, side, BOX);
+  side.sendEye(second.request, BOX, Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18]), { order: 'bgra' });
   await settle();
-  assert.equal(area.ready(), true);
-  assert.ok(area.publish(1, () => undefined));
+  assert.deepEqual([...((await second.pending)?.rgba ?? [])], [3, 2, 1, 4, 7, 6, 5, 8, 13, 12, 11, 14, 17, 16, 15, 18]);
+  assert.deepEqual([native.images.size, native.misused, logs], [0, [], []]);
+});
+
+test('眼睛图像：结果不合格(字节数和行距对不上、行距放不下一行、次序不认识、像素超过上限、没有句柄)时关掉句柄、回空、记一行', async () => {
+  const { native, handle, side, logs } = await eyeRig();
+  const data = new Uint8Array(16);
+  // 上限量的是像素的字节数：8192 × 4097 × 4 刚超过，每行多出的字节不计
+  const huge = { left: 0, top: 0, right: 8192, bottom: EYE_BYTES_MAX / (8192 * 4) + 1 };
+  const cases: [Partial<EyeSection>, RegExp][] = [
+    [{ bytes: 20 }, /20 bytes are not 2 rows of 8/],
+    [{ pitch: 4, bytes: 8 }, /row pitch 4 does not hold 2 pixels/],
+    [{ order: null }, /unknown pixel order/],
+    [{ box: huge, pitch: 8192 * 4, bytes: 8192 * 4 * huge.bottom }, /8192x4097 pixels are over the limit/],
+  ];
+  for (const [fields, why] of cases) {
+    const { pending, request } = askEye(handle, side, BOX);
+    const section = side.sendEye(request, BOX, data, fields);
+    await settle();
+    assert.equal(await pending, null);
+    assert.ok(native.closed.has(section), String(why));
+    assert.match(logs.at(-1)?.text ?? '', why);
+  }
+  const none = askEye(handle, side, BOX);
+  side.sendEye(none.request, BOX, data, { handle: 0n });
+  await settle();
+  assert.equal(await none.pending, null);
+  assert.match(logs.at(-1)?.text ?? '', /no handle/);
+  assert.equal(logs.length, cases.length + 1);
+  assert.ok(logs.every(l => l.level === 'warn'));
+  assert.deepEqual(native.misused, []);
+});
+
+test('眼睛图像：段读不出时回空、记一行；没人等的结果(请求号不认识、超时之后才到)只关掉句柄', async () => {
+  const { native, handle, side, logs, fire } = await eyeRig();
+  native.readError = 'MapViewOfFile 失败 5';
+  const broken = askEye(handle, side, BOX);
+  const section = side.sendEye(broken.request, BOX, new Uint8Array(16));
+  await settle();
+  assert.equal(await broken.pending, null);
+  assert.ok(native.closed.has(section));
+  assert.match(logs.at(-1)?.text ?? '', /eye image dropped: MapViewOfFile 失败 5/);
+  native.readError = null;
+
+  const stray = side.sendEye(999, BOX, new Uint8Array(16));
+  await settle();
+  assert.ok(native.closed.has(stray));
+
+  const late = askEye(handle, side, BOX);
+  fire(ASK_MS);
+  assert.equal(await late.pending, null);
+  const after = side.sendEye(late.request, BOX, new Uint8Array(16));
+  await settle();
+  assert.ok(native.closed.has(after));
+  assert.deepEqual([native.images.size, native.misused, logs.length], [0, [], 1]);
+});
+
+test('放掉之后：段留着接着读事件队列、关掉迟到的图像段，等着的回空；运行时回话后读完剩下的再关掉段', async () => {
+  const { host, native, handle, side, beats } = await eyeRig();
+  const waiting = askEye(handle, side, BOX);
+  const frames: number[] = [];
+  handle.onFrame(f => frames.push(f.seq));
+  handle.release();
+  assert.equal(await waiting.pending, null);
+  assert.equal(beats.length, 0, '心跳停了');
+  await settle();
+  assert.ok(!side.mem.closed, '段还留着');
+  // 运行时处理放掉之前写进来的结果和快照
+  const first = side.sendEye(waiting.request, BOX, new Uint8Array(16));
+  side.frame(frameOf(7));
+  await settle();
+  assert.ok(native.closed.has(first));
+  assert.deepEqual(frames, [], '放掉后不再交给组件');
+  // 写进来了但没叫醒的：回话到了时读完再关
+  const last = side.sendEye(waiting.request, BOX, new Uint8Array(16), {}, false);
+  host.receive({ t: 'xrReleased', component: 'a', lease: 1 });
+  await settle();
+  assert.ok(native.closed.has(last));
+  assert.ok(side.mem.closed && native.closed.has(side.event));
+  assert.deepEqual([native.images.size, native.misused], [0, []]);
+});
+
+test('放掉之后：运行时回话得晚(超过 1 秒)时段一直留着，期间交来的图像段照样关掉；回话一直没到时过 30 秒关掉并记一行；运行时停了(xrDown)时马上关；不是这次取用的回话不理', async () => {
+  assert.ok(RETIRE_MS >= 5 * (EYE_WAIT_MS + EYE_COPY_MS), '兜底的时限远大于运行时读回一张图的时限');
+  const slow = await eyeRig();
+  slow.handle.release();
+  slow.host.receive({ t: 'xrReleased', component: 'a', lease: 9 });
+  slow.host.receive({ t: 'xrReleased', component: 'b', lease: 1 });
+  for (let i = 0; i < 5; i++) {
+    slow.native.timeout();
+    await settle();
+  }
+  assert.ok(!slow.side.mem.closed, '过了 5 秒，运行时还没回话：段留着');
+  const late = slow.side.sendEye(1, BOX, new Uint8Array(16));
+  await settle();
+  assert.ok(slow.native.closed.has(late), '这时才交来的图像段照样关掉');
+  slow.host.receive({ t: 'xrReleased', component: 'a', lease: 1 });
+  await settle();
+  assert.ok(slow.side.mem.closed);
+  assert.deepEqual([slow.native.misused, slow.logs], [[], []]);
+
+  const timed = await eyeRig();
+  timed.handle.release();
+  const stuck = timed.side.sendEye(1, BOX, new Uint8Array(16), {}, false);
+  timed.fire(RETIRE_MS);
+  await settle();
+  assert.ok(timed.side.mem.closed && timed.native.closed.has(stuck));
+  assert.deepEqual(timed.logs.map(l => `${l.level} ${l.text}`), ['warn vr: the runtime did not confirm the release in 30 s, closing the channel']);
+  timed.host.receive({ t: 'xrReleased', component: 'a', lease: 1 });
+  assert.deepEqual(timed.native.misused, []);
+
+  const down = await eyeRig();
+  down.handle.release();
+  down.host.receive({ t: 'xrDown', component: 'a', lease: 1 });
+  await settle();
+  assert.ok(down.side.mem.closed);
+  down.fire(RETIRE_MS);
+  assert.deepEqual(down.native.misused, []);
+});
+
+test('换段、运行时停下时：事件队列里还没读的图像段一并关掉', async () => {
+  const { host, native, side } = await eyeRig();
+  const unread = side.sendEye(5, BOX, new Uint8Array(16), {}, false);
+  host.receive({ t: 'xrDown', component: 'a', lease: 1 });
+  await settle();
+  assert.ok(side.mem.closed && native.closed.has(unread));
+  assert.deepEqual([native.images.size, native.misused], [0, []]);
 });
 
 test('事件队列坏了：记一行，补一条 overflow；段头不对、没有把手时关掉交来的句柄；xrFailed 记 warn', async () => {
@@ -456,11 +624,12 @@ test('事件队列坏了：记一行，补一条 overflow；段头不对、没�
   assert.deepEqual(events, ['overflow']);
   assert.ok(logs.some(l => /event queue broken/.test(l.text)));
 
-  const eyes = new Side(native, true);   // 取用时没要 eyes：段头对不上
-  host.receive(eyes.link('a'));
+  const odd = new Side(native);   // 段头的标记不对
+  odd.mem.setU32(odd.at.header, 0);
+  host.receive(odd.link('a'));
   await settle();
-  assert.ok(eyes.mem.closed);
-  assert.ok(native.closed.has(eyes.event));
+  assert.ok(odd.mem.closed);
+  assert.ok(native.closed.has(odd.event));
   assert.ok(logs.some(l => l.level === 'warn' && /段不对/.test(l.text)));
 
   const stray = new Side(native);
@@ -566,8 +735,8 @@ test('事件溢出：等着的结果都回空，overflow 照常交给组件', as
   assert.deepEqual(events, ['overflow']);
 });
 
-test('读段时出错：记一行 warn，停心跳，等着的回空，把手停用这一段', async () => {
-  const { host, native, logs, beats, owner } = setup();
+test('读段时出错：记一行 warn，停心跳，等着的回空，把手停用这一段并告诉运行时放掉；段留到运行时回话，期间交来的图像段照样关掉', async () => {
+  const { host, native, logs, beats, owner, posts } = setup();
   const handle = host.serviceFor('a', owner).acquire();
   const side = new Side(native);
   host.receive(side.link('a'));
@@ -580,15 +749,33 @@ test('读段时出错：记一行 warn，停心跳，等着的回空，把手停
   side.frame(frameOf(2));
   await settle();
   assert.equal(await waiting, null);
-  assert.ok(logs.some(l => l.level === 'warn' && l.text === 'vr: channel failed: segment gone'));
+  assert.deepEqual(logs.map(l => `${l.level} ${l.text}`), ['warn vr: channel failed: segment gone']);
   assert.equal(beats.length, 0);
   assert.equal(handle.session, 'off');
-  assert.ok(side.mem.closed);
-  assert.ok(native.closed.has(side.event));
+  assert.deepEqual(posts.at(-1), { t: 'xrRelease', component: 'a', lease: 1 });
+  assert.ok(!side.mem.closed, '运行时回话之前段留着');
+  // 段还读不了的时候醒来：不再记，照旧等
+  side.frame(frameOf(3));
+  await settle();
+  assert.equal(logs.length, 1);
   side.mem.broken = false;
   handle.setLayers([layer('late')]);
   assert.deepEqual(side.desired?.layers, [], '停用的段不写');
   assert.equal(await handle.room(), null);
+  // 运行时处理放掉之前交来的图像段
+  const late = side.sendEye(7, BOX, new Uint8Array(16));
+  await settle();
+  assert.ok(native.closed.has(late));
+  host.receive({ t: 'xrReleased', component: 'a', lease: 1 });
+  await settle();
+  assert.ok(side.mem.closed);
+  assert.ok(native.closed.has(side.event));
+  // 这次取用结束了：之后交来的段不用
+  const next = new Side(native);
+  host.receive(next.link('a'));
+  await settle();
+  assert.ok(native.closed.has(next.mapping) && native.closed.has(next.event));
+  assert.deepEqual(native.misused, []);
 });
 
 test('建退出事件失败：关掉段和快照事件，记一行 warn', async () => {

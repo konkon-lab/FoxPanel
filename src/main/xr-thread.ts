@@ -100,12 +100,13 @@ const isSeq = (v: unknown): v is number => typeof v === 'number' && Number.isSaf
 // 工作线程发来的消息收窄；格式不对时为 null
 export function readFromRuntime(raw: unknown): FromRuntime | null {
   if (!isObject(raw)) return null;
-  const { component, lease, reason, mapping, event, size, eyes, pages, id, seq, text, level, connected, headset } = raw;
+  const { component, lease, reason, mapping, event, size, pages, id, seq, text, level, connected, headset } = raw;
   switch (raw['t']) {
     case 'linked':
-      return isText(component) && isSeq(lease) && isText(mapping) && isText(event) && isSeq(size) && typeof eyes === 'boolean'
-        ? { t: 'linked', component, lease, mapping, event, size, eyes } : null;
+      return isText(component) && isSeq(lease) && isText(mapping) && isText(event) && isSeq(size)
+        ? { t: 'linked', component, lease, mapping, event, size } : null;
     case 'failed': return isText(component) && isSeq(lease) && isText(reason) ? { t: 'failed', component, lease, reason } : null;
+    case 'released': return isText(component) && isSeq(lease) ? { t: 'released', component, lease } : null;
     case 'wanted':
       if (!Array.isArray(pages)) return null;
       return { t: 'wanted', pages: pages.flatMap((p: unknown) => (isObject(p) && isText(p['component']) && isText(p['id']) ? [{ component: p['component'], id: p['id'] }] : [])) };
@@ -124,6 +125,8 @@ export class XrThread {
   private link: XrLink | null = null;
   private readonly leases = new Map<string, Lease>();   // 组件 id → 它现在的取用
   private readonly hosts = new Map<string, XrHost>();   // 组件 id → 它最近发来消息的进程(交回已放掉的取用的句柄用)
+  // 「组件 id 取用编号」→ 让运行时放掉了、等它回话的一次取用和它所在的进程
+  private readonly releasing = new Map<string, { host: XrHost; component: string; lease: number }>();
   private fragmentList: XrFragment[] = [];
   private fragmentSig = '[]';
   private crashes: number[] = [];
@@ -148,7 +151,7 @@ export class XrThread {
     const old = this.leases.get(component);
     if (old) {
       this.leases.delete(component);
-      this.send({ t: 'release', component, lease: old.lease });
+      this.dismiss(component, old.lease, old.host);
     }
     const fail = (reason: string): void => host.post({ t: 'xrFailed', component, lease, reason });
     const options = readOptions((m as { options: unknown }).options);
@@ -167,7 +170,22 @@ export class XrThread {
     const had = this.leases.get(component);
     if (had?.host !== host || had.lease !== lease) return;
     this.leases.delete(component);
+    this.dismiss(component, lease, host);
+  }
+
+  // 让运行时放掉一次取用，记下等它回话的进程：运行时回 released 或线程退出时给这个进程发 xrReleased；线程没在跑时直接发
+  private dismiss(component: string, lease: number, host: XrHost): void {
+    if (!this.link) return host.post({ t: 'xrReleased', component, lease });
+    this.releasing.set(`${component} ${lease}`, { host, component, lease });
     this.send({ t: 'release', component, lease });
+  }
+
+  // 一次放掉有了着落(运行时回话了，或线程退出了)：告诉等着的进程
+  private released(key: string): void {
+    const waiting = this.releasing.get(key);
+    if (!waiting) return;
+    this.releasing.delete(key);
+    waiting.host.post({ t: 'xrReleased', component: waiting.component, lease: waiting.lease });
   }
 
   // 一个组件进程在停止或退出了：它的取用都不算了，告诉运行时这个进程停了(left)
@@ -179,6 +197,7 @@ export class XrThread {
       pids.add(lease.pid);
     }
     for (const [component, h] of this.hosts) if (h === host) this.hosts.delete(component);
+    for (const [key, waiting] of this.releasing) if (waiting.host === host) this.releasing.delete(key);
     for (const pid of pids) this.send({ t: 'left', pid });
   }
 
@@ -258,6 +277,7 @@ export class XrThread {
       this.connected = false;
       this.headset = '';
       this.deps.lost();
+      for (const key of [...this.releasing.keys()]) this.released(key);
     }
     if (this.ended) return;
     if (link) for (const [component, { host, lease }] of this.leases) host.post({ t: 'xrDown', component, lease });
@@ -293,6 +313,7 @@ export class XrThread {
         lease.host.post({ t: 'xrFailed', component: m.component, lease: m.lease, reason: m.reason });
         return;
       }
+      case 'released': return this.released(`${m.component} ${m.lease}`);
       case 'wanted': return this.deps.wanted(m.pages);
       case 'release': return this.deps.release(m.id, m.seq);
       case 'log': return this.deps.log(`${LOG_PREFIX}${m.text}`, m.level, m.component ?? '');

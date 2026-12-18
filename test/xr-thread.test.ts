@@ -114,10 +114,10 @@ test('选项的收窄：空间去重并按固定次序，不认识的空间、�
 });
 
 test('线程消息的收窄：各种消息逐字段检查，wanted 里格式不对的项跳过', () => {
-  assert.deepEqual(readFromRuntime({ t: 'linked', component: 'a.x', lease: 2, mapping: '12', event: '16', size: 4096, eyes: false }),
-    { t: 'linked', component: 'a.x', lease: 2, mapping: '12', event: '16', size: 4096, eyes: false });
-  assert.equal(readFromRuntime({ t: 'linked', component: 'a.x', lease: 2, mapping: 12, event: '16', size: 4096, eyes: false }), null);
-  assert.equal(readFromRuntime({ t: 'linked', component: 'a.x', mapping: '12', event: '16', size: 4096, eyes: false }), null);
+  assert.deepEqual(readFromRuntime({ t: 'linked', component: 'a.x', lease: 2, mapping: '12', event: '16', size: 4096 }),
+    { t: 'linked', component: 'a.x', lease: 2, mapping: '12', event: '16', size: 4096 });
+  assert.equal(readFromRuntime({ t: 'linked', component: 'a.x', lease: 2, mapping: 12, event: '16', size: 4096 }), null);
+  assert.equal(readFromRuntime({ t: 'linked', component: 'a.x', mapping: '12', event: '16', size: 4096 }), null);
   assert.deepEqual(readFromRuntime({ t: 'failed', component: 'a.x', lease: 2, reason: 'x' }), { t: 'failed', component: 'a.x', lease: 2, reason: 'x' });
   assert.deepEqual(readFromRuntime({ t: 'wanted', pages: [{ component: 'a.x', id: 'a.clock' }, { id: 3 }] }), { t: 'wanted', pages: [{ component: 'a.x', id: 'a.clock' }] });
   assert.deepEqual(readFromRuntime({ t: 'release', id: 'a.clock', seq: 3 }), { t: 'release', id: 'a.clock', seq: 3 });
@@ -190,13 +190,13 @@ test('线程的回话：段复制好了转给取用它的进程，失败的取�
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
   r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, host);
   const { port } = r.last();
-  port.reply({ t: 'linked', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096, eyes: false });
-  port.reply({ t: 'linked', component: 'a.none', lease: 1, mapping: '12', event: '16', size: 4096, eyes: false });
+  port.reply({ t: 'linked', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096 });
+  port.reply({ t: 'linked', component: 'a.none', lease: 1, mapping: '12', event: '16', size: 4096 });
   port.reply({ t: 'failed', component: 'a.y', lease: 9, reason: 'old' });
   port.reply({ t: 'failed', component: 'a.y', lease: 2, reason: 'no memory' });
   port.reply({ t: 'failed', component: 'a.y', lease: 2, reason: 'again' });
   assert.deepEqual(host.sent, [
-    { t: 'xrLink', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096, eyes: false },
+    { t: 'xrLink', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096 },
     { t: 'xrFailed', component: 'a.y', lease: 2, reason: 'no memory' },
   ]);
   port.reply({ t: 'wanted', pages: [{ component: 'a.x', id: 'a.clock' }] });
@@ -221,13 +221,19 @@ test('取用编号：再取用时先放掉原来的；已放掉的取用的段�
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: {} }, host);
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 3, options: {} }, host);
   assert.deepEqual(port.sent.map(m => (m.t === 'acquire' || m.t === 'release' ? `${m.t} ${m.lease}` : m.t)), ['release 1', 'acquire 2', 'release 2', 'acquire 3']);
-  port.reply({ t: 'linked', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096, eyes: false });
+  port.reply({ t: 'linked', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096 });
   port.reply({ t: 'failed', component: 'a.x', lease: 2, reason: 'late' });
-  port.reply({ t: 'linked', component: 'a.x', lease: 3, mapping: '13', event: '17', size: 4096, eyes: false });
+  port.reply({ t: 'linked', component: 'a.x', lease: 3, mapping: '13', event: '17', size: 4096 });
   assert.deepEqual(host.sent.map(m => (m.t === 'xrLink' ? `link ${m.lease}` : m.t)), ['link 1', 'link 3']);
+  // 放掉处理完的回话转给这个组件所在的进程
+  port.reply({ t: 'released', component: 'a.x', lease: 1 });
+  assert.deepEqual(host.sent.at(-1), { t: 'xrReleased', component: 'a.x', lease: 1 });
+  assert.deepEqual(readFromRuntime({ t: 'released', component: 'a.x', lease: 1 }), { t: 'released', component: 'a.x', lease: 1 });
+  assert.equal(readFromRuntime({ t: 'released', component: 'a.x' }), null);
+  host.sent.pop();
   // 进程停了之后，迟到的段不交
   r.xr.hostGone(host);
-  port.reply({ t: 'linked', component: 'a.x', lease: 3, mapping: '14', event: '18', size: 4096, eyes: false });
+  port.reply({ t: 'linked', component: 'a.x', lease: 3, mapping: '14', event: '18', size: 4096 });
   assert.equal(host.sent.length, 2);
 });
 
@@ -248,9 +254,36 @@ test('线程意外退出：立刻释放没回执的帧、告诉取用着的组�
   assert.notEqual(second, first);
   assert.deepEqual(second.port.sent.map(m => m.t), ['start', 'acquire']);
   assert.deepEqual(second.port.sent[1], { t: 'acquire', component: 'a.x', lease: 4, pid: 41, created: '133000000000000000', options: { eyes: true } });
-  first.port.reply({ t: 'linked', component: 'a.x', lease: 4, mapping: '1', event: '2', size: 1, eyes: true });
+  first.port.reply({ t: 'linked', component: 'a.x', lease: 4, mapping: '1', event: '2', size: 1 });
   first.worker.exit(1);
   assert.deepEqual([host.sent.length, r.state.lost], [1, 1]);
+});
+
+test('放掉的回话：运行时回 released 时转给发放掉的进程，各回一次；线程在回话之前退出时由主线程回；进程停了的不回；线程没在跑时再取用，原来的取用直接回', () => {
+  const r = rig();
+  const host = new FakeHost(41, ['a.x', 'a.y']);
+  const gone = new FakeHost(42, ['a.z']);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 3, options: {} }, gone);
+  const { port, worker } = r.last();
+  r.xr.message({ t: 'xrRelease', component: 'a.x', lease: 1 }, host);
+  port.reply({ t: 'released', component: 'a.x', lease: 1 });
+  port.reply({ t: 'released', component: 'a.x', lease: 1 });
+  port.reply({ t: 'released', component: 'a.x', lease: 8 });
+  assert.deepEqual(host.sent, [{ t: 'xrReleased', component: 'a.x', lease: 1 }]);
+  // a.y 再取用：原来的取用等回话；a.z 放掉后进程停了
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 5, options: {} }, host);
+  r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 3 }, gone);
+  r.xr.hostGone(gone);
+  host.sent.splice(0);
+  worker.exit(1);
+  assert.deepEqual(host.sent, [{ t: 'xrReleased', component: 'a.y', lease: 2 }, { t: 'xrDown', component: 'a.y', lease: 5 }]);
+  assert.deepEqual(gone.sent, []);
+  // 线程没在跑(等着重起)时再取用：原来的取用没有运行时在写，直接回
+  host.sent.splice(0);
+  r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 6, options: {} }, host);
+  assert.deepEqual(host.sent, [{ t: 'xrReleased', component: 'a.y', lease: 5 }]);
 });
 
 test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发一次 xrDown)，停下期间的取用也记下、不起线程；手动重启时为它们重新取用', () => {
@@ -273,8 +306,8 @@ test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发�
   assert.deepEqual([r.xr.halted, r.state.changed, r.links.length], [false, 2, CRASH_MAX + 1]);
   assert.deepEqual(r.last().port.sent.map(m => (m.t === 'acquire' ? `${m.component} ${m.lease}` : m.t)), ['start', 'a.x 1', 'a.y 2']);
   // 运行时交回的段照常转给组件
-  r.last().port.reply({ t: 'linked', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096, eyes: false });
-  assert.deepEqual(host.sent.at(-1), { t: 'xrLink', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096, eyes: false });
+  r.last().port.reply({ t: 'linked', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096 });
+  assert.deepEqual(host.sent.at(-1), { t: 'xrLink', component: 'a.x', lease: 1, mapping: '12', event: '16', size: 4096 });
   // 停下期间组件全放掉了：重启时不起线程，等下一次取用
   const q = rig();
   q.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, host);
@@ -284,6 +317,7 @@ test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发�
     if (i < CRASH_MAX - 1) q.fire(RESTART_MS);
   }
   q.xr.message({ t: 'xrRelease', component: 'a.x', lease: 1 }, host);
+  assert.deepEqual(host.sent.at(-1), { t: 'xrReleased', component: 'a.x', lease: 1 }, '线程没在跑时放掉，直接回话');
   q.xr.restart();
   assert.equal(q.links.length, CRASH_MAX);
   q.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: {} }, host);

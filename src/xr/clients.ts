@@ -1,9 +1,10 @@
-// 取用了运行时的一个组件：它的一段共享内存和快照事件(复制进它的进程)、读它写的期望状态和指令、写快照和事件、判它死没死、放掉时的清理。
+// 取用了运行时的一个组件：它的一段共享内存和快照事件(复制进它的进程)、读它写的期望状态和指令、写快照和事件、
+// 把图像段交给它的进程、判它死没死、放掉时的清理。
 // 共享内存、事件、进程句柄经 Ipc 接口(原生实现在 native.ts 的 nativeIpc，测试用 BufferMemory)。
 
 import type { LogLevel, XrFrame, XrOptions, XrSpace } from '@konkon-lab/foxpanel-sdk';
 import type { Ipc, Peer, Segment } from './backend.ts';
-import { COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, EyeArea, heartbeatOf, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader, type Layout, type Memory } from '../shared/xr-channel.ts';
+import { COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, heartbeatOf, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader, type Layout } from '../shared/xr-channel.ts';
 import { BadMessage, decodeCommand, decodeDesired, encodeFrame, encodeIncoming, IMAGES_MAX, type XrCommand, type XrDesired, type XrIncoming } from '../shared/xr-codec.ts';
 import { isObject } from '../shared/util.ts';
 
@@ -17,7 +18,7 @@ export interface Image {
   version: number;
 }
 
-// 取用的选项补上默认值
+// 取用的选项补上默认值；eyes = 许它读回眼睛图像
 export interface Wants {
   spaces: readonly XrSpace[];
   frames: boolean;
@@ -42,7 +43,7 @@ export class Client {
   readonly lease: number;                 // 取用编号
   readonly pid: number;
   readonly wants: Wants;
-  readonly linked: { mapping: string; event: string; size: number; eyes: boolean };
+  readonly linked: { mapping: string; event: string; size: number };
   readonly images = new Map<string, Image>();
   desired: XrDesired = EMPTY;
   previewing = false;                     // 预览着游玩空间(还原时要收)
@@ -56,7 +57,6 @@ export class Client {
   private readonly wish: Slot;
   private readonly events: Ring;
   private readonly commands: Ring;
-  readonly eyes: EyeArea | null;
   private readonly buf = { bytes: new Uint8Array(4096) };
   private wishSeq = 0;                    // 读过的期望状态的序号
   private badWish = '';                   // 记过的期望状态不合格的原因
@@ -75,13 +75,12 @@ export class Client {
     this.segment = segment;
     this.event = event;
     this.linked = linked;
-    this.at = layout(wants.eyes);
+    this.at = layout();
     const mem = segment.mem;
     this.snapshot = new Slot(mem, this.at.snapshot, SNAPSHOT_MAX);
     this.wish = new Slot(mem, this.at.desired, DESIRED_MAX);
     this.events = new Ring(mem, this.at.events, EVENTS_BYTES);
     this.commands = new Ring(mem, this.at.commands, COMMANDS_BYTES);
-    this.eyes = wants.eyes ? new EyeArea(mem, this.at) : null;
     this.beatValue = heartbeatOf(mem, this.at);
     this.beatAt = now;
   }
@@ -100,7 +99,7 @@ export class Client {
         throw new Error(`bad creation time ${created}`);
       }
       if (peer.created !== expected) throw new Error(`process ${pid} is not the one that asked`);
-      const at = layout(wants.eyes);
+      const at = layout();
       const segment = ipc.segment(at.size);
       undo.push(() => segment.close());
       writeHeader(segment.mem, at);
@@ -113,15 +112,22 @@ export class Client {
         ipc.closeIn(peer, mapping);
         throw new Error(`cannot hand the channel to process ${pid}`);
       }
-      return new Client(component, lease, pid, wants, ipc, peer, segment, event, { mapping: String(mapping), event: String(theirs), size: at.size, eyes: wants.eyes }, now);
+      return new Client(component, lease, pid, wants, ipc, peer, segment, event, { mapping: String(mapping), event: String(theirs), size: at.size }, now);
     } catch (e) {
       for (const fn of undo.reverse()) fn();
       throw e;
     }
   }
 
-  get memory(): Memory {
-    return this.segment.mem;
+  // 把一张图像所在的段交给组件的进程(只读)：handle 是 Section.detach 交出的句柄，成功或失败本进程都不再有它。
+  // 返回组件进程里的句柄值；失败时为 null
+  handOver(handle: bigint): bigint | null {
+    return this.ipc.handOver(this.peer, handle);
+  }
+
+  // 关掉交进组件进程、结果却没写进事件队列的图像段句柄(组件不知道有它)
+  takeBack(theirs: bigint): void {
+    this.ipc.closeIn(this.peer, theirs);
   }
 
   // 读组件新写的期望状态；有新的一份并且合格时换上，返回 true。不合格的一份不用，原因(和上次不同时)交给 log

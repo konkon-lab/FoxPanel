@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  BufferMemory, checkHeader, COMMANDS_BYTES, EVENTS_BYTES, EYE_SLOT_BYTES, EyeArea, heartbeatOf, beat, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader,
+  BufferMemory, checkHeader, COMMANDS_BYTES, EVENTS_BYTES, heartbeatOf, beat, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader,
 } from '../src/shared/xr-channel.ts';
 import {
   BadMessage, decodeCommand, decodeDesired, decodeFrame, decodeIncoming, encodeCommand, encodeDesired, encodeFrame, encodeIncoming, type XrCommand, type XrIncoming,
@@ -13,23 +13,28 @@ import type { XrFrame, XrLayer } from '@konkon-lab/foxpanel-sdk';
 
 const bytes = (n: number, fill = 1): Uint8Array => new Uint8Array(n).fill(fill);
 
-test('通道的布局：各区按缓存行对齐、互不重叠，大图区只在要眼睛图像时有', () => {
-  const plain = layout(false);
-  const eyes = layout(true);
-  assert.equal(plain.eye, -1);
-  assert.ok(eyes.eye > 0 && eyes.size > plain.size + 3 * EYE_SLOT_BYTES);
+test('通道的布局：各区按缓存行对齐、互不重叠，一段不到 2 MB；段头对不上的不认', () => {
+  const plain = layout();
+  assert.ok(plain.size < 2 * 1024 * 1024);
   const starts = [plain.header, plain.heartbeat, plain.snapshot, plain.desired, plain.events, plain.commands];
   for (const s of starts) assert.equal(s % 64, 0);
   assert.ok(starts.every((s, i) => i === 0 || s > (starts[i - 1] ?? 0)));
   assert.ok(plain.commands + COMMANDS_BYTES < plain.size);
   const mem = new BufferMemory(plain.size);
   writeHeader(mem, plain);
-  assert.deepEqual(checkHeader(mem, false), plain);
-  assert.throws(() => checkHeader(mem, true));
+  assert.deepEqual(checkHeader(mem), plain);
+  mem.setU32(plain.header + 4, 1);
+  assert.throws(() => checkHeader(mem));
+  assert.throws(() => checkHeader(new BufferMemory(plain.size)));
+});
+
+test('眼睛图像的结果：通道次序不认识的解成 null', () => {
+  const eye = { eye: 0 as const, box: { left: 0, top: 0, right: 2, bottom: 2 }, width: 8, height: 8, handle: 44n, bytes: 16, pitch: 8, frustum: { left: -1, right: 1, top: -1, bottom: 1 }, eyeToHead: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], head: { valid: false, mat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] } };
+  for (const order of ['rgba', 'bgra', null] as const) assert.deepEqual(decodeIncoming(encodeIncoming({ kind: 'eye', request: 1, eye: { ...eye, order } })), { kind: 'eye', request: 1, eye: { ...eye, order } });
 });
 
 test('单槽：读到最新写的一份；没写过、写到一半、读的时候被改都读不到', () => {
-  const at = layout(false);
+  const at = layout();
   const mem = new BufferMemory(at.size);
   const slot = new Slot(mem, at.snapshot, SNAPSHOT_MAX);
   const reader = new Slot(mem, at.snapshot, SNAPSHOT_MAX);
@@ -54,7 +59,7 @@ test('单槽：读到最新写的一份；没写过、写到一半、读的时�
 });
 
 test('环形队列：按顺序读出、回绕、放不下时拒绝而不覆盖', () => {
-  const at = layout(false);
+  const at = layout();
   const mem = new BufferMemory(at.size);
   const w = new Ring(mem, at.events, EVENTS_BYTES);
   const r = new Ring(mem, at.events, EVENTS_BYTES);
@@ -80,7 +85,7 @@ test('环形队列：按顺序读出、回绕、放不下时拒绝而不覆盖',
 });
 
 test('环形队列：长度被改坏时丢掉剩下的并报告', () => {
-  const at = layout(false);
+  const at = layout();
   const mem = new BufferMemory(at.size);
   const ring = new Ring(mem, at.commands, COMMANDS_BYTES);
   ring.push(bytes(8));
@@ -90,57 +95,12 @@ test('环形队列：长度被改坏时丢掉剩下的并报告', () => {
 });
 
 test('心跳：组件写、运行时读', () => {
-  const at = layout(false);
+  const at = layout();
   const mem = new BufferMemory(at.size);
   beat(mem, at, 1234.7);
   assert.equal(heartbeatOf(mem, at), 1234);
   beat(mem, at, 2 ** 32 + 5);
   assert.equal(heartbeatOf(mem, at), 5);
-});
-
-test('大图区：生产者不写被占用的槽、最新的槽和还没读完的槽；读的时候被改写就不要这一份', () => {
-  const at = layout(true);
-  const mem = new BufferMemory(at.size);
-  const producer = new EyeArea(mem, at);
-  const consumer = new EyeArea(mem, at);
-  const write = (fill: number, length: number) => (offset: number): void => mem.write(offset, bytes(length, fill));
-  const a = producer.publish(16, write(7, 16));
-  assert.ok(a);
-  const into = new Uint8Array(64);
-  assert.deepEqual([...(consumer.read(a.slot, a.seq, into) ?? [])], Array(16).fill(7));
-  const b = producer.publish(16, write(8, 16));
-  const c = producer.publish(16, write(9, 16));
-  assert.ok(b && c && a.slot !== b.slot && b.slot !== c.slot);
-  // 读 c 的时候生产者又发了两张：第一张写进没用过的槽，第二张没有能写的槽(c 占着、b 没读、第一张是最新的)
-  const read = mem.read.bind(mem);
-  let published: ({ slot: number; seq: number } | null)[] = [];
-  mem.read = (offset, target, length) => {
-    published = [producer.publish(16, write(1, 16)), producer.publish(16, write(2, 16))];
-    read(offset, target, length);
-  };
-  assert.deepEqual([...(consumer.read(c.slot, c.seq, into) ?? [])], Array(16).fill(9));
-  mem.read = read;
-  const [d, none] = published;
-  assert.ok(d && d.slot !== c.slot && d.slot !== b.slot);
-  assert.equal(none, null);
-  // c 读完了：写进 c 那一槽；之后 b、d 没读，没有能写的槽
-  const e = producer.publish(16, write(3, 16));
-  assert.equal(e?.slot, c.slot);
-  assert.equal(producer.ready(), false);
-  assert.equal(producer.publish(16, write(4, 16)), null);
-  // b 读完了，那一槽能再写
-  assert.ok(consumer.read(b.slot, b.seq, into));
-  assert.equal(producer.ready(), true);
-  const f = producer.publish(16, write(5, 16));
-  assert.equal(f?.slot, b.slot);
-  // 不要的一份(没人等它)也放开那一槽
-  assert.equal(producer.ready(), false);
-  consumer.skip(d.slot, d.seq);
-  assert.equal(producer.ready(), true);
-  // 序号对不上(槽已被改写)
-  assert.equal(consumer.read(a.slot, a.seq, into), null);
-  assert.equal(producer.publish(EYE_SLOT_BYTES + 1, () => undefined), null);
-  assert.throws(() => new EyeArea(new BufferMemory(layout(false).size), layout(false)));
 });
 
 const FRAME: XrFrame = {
@@ -164,7 +124,7 @@ test('事件和结果编码后解码不变', () => {
     { kind: 'hit', request: 3, hit: { u: 0.25, v: 0.5, point: [1, 2, 3] } }, { kind: 'hit', request: 4, hit: null },
     { kind: 'room', request: 5, room: { standing: [1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 2], bounds: [[[0, 0, 0], [1, 0, 0], [1, 2, 0], [0, 2, 0]]] } },
     { kind: 'room', request: 6, room: null }, { kind: 'commit', request: 7, ok: true },
-    { kind: 'eye', request: 8, eye: { eye: 1, box: { left: 1, top: 2, right: 30, bottom: 40 }, width: 2000, height: 2200, slot: 2, slotSeq: 9, frustum: { left: -1, right: 1, top: -1.25, bottom: 1 }, eyeToHead: [1, 0, 0, 0.03125, 0, 1, 0, 0, 0, 0, 1, 0], head: { valid: true, mat: [1, 0, 0, 0, 0, 1, 0, 1.5, 0, 0, 1, 0] } } },
+    { kind: 'eye', request: 8, eye: { eye: 1, box: { left: 1, top: 2, right: 30, bottom: 40 }, width: 2000, height: 2200, handle: 0x1_0000_0abcn, bytes: 4680, pitch: 120, order: 'bgra', frustum: { left: -1, right: 1, top: -1.25, bottom: 1 }, eyeToHead: [1, 0, 0, 0.03125, 0, 1, 0, 0, 0, 0, 1, 0], head: { valid: true, mat: [1, 0, 0, 0, 0, 1, 0, 1.5, 0, 0, 1, 0] } } },
     { kind: 'eye', request: 9, eye: null },
   ];
   for (const e of all) assert.deepEqual(decodeIncoming(encodeIncoming(e)), e);

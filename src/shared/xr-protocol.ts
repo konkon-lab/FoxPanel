@@ -1,5 +1,5 @@
 // 由 scripts/gen-xr-protocol.ts 从 src/shared/xr-protocol.fbs 生成(flatc 25.9.23)，请勿手动修改。
-// schema sha256: da5566275a738f21be408dc0775bccfa6c8315bb02b24435e936d6c7a23c52c2
+// schema sha256: 64e68d8257e9109683a2b8f5eb94d60d4fddae507bcfe65e977ab4759d58b3ad
 /* eslint-disable */
 
 import * as flatbuffers from 'flatbuffers';
@@ -738,48 +738,58 @@ height():number {
   return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
 }
 
-slot():number {
+handle():bigint {
   const offset = this.bb!.__offset(this.bb_pos, 12);
-  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
+  return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
 }
 
-slotSeq():number {
+bytes():number {
   const offset = this.bb!.__offset(this.bb_pos, 14);
   return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
 }
 
-frustumLeft():number {
+pitch():number {
   const offset = this.bb!.__offset(this.bb_pos, 16);
-  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
 }
 
-frustumRight():number {
+order():number {
   const offset = this.bb!.__offset(this.bb_pos, 18);
-  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
 }
 
-frustumTop():number {
+frustumLeft():number {
   const offset = this.bb!.__offset(this.bb_pos, 20);
   return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
 }
 
-frustumBottom():number {
+frustumRight():number {
   const offset = this.bb!.__offset(this.bb_pos, 22);
   return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
 }
 
-eyeToHead(obj?:Mat34):Mat34|null {
+frustumTop():number {
   const offset = this.bb!.__offset(this.bb_pos, 24);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+frustumBottom():number {
+  const offset = this.bb!.__offset(this.bb_pos, 26);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+eyeToHead(obj?:Mat34):Mat34|null {
+  const offset = this.bb!.__offset(this.bb_pos, 28);
   return offset ? (obj || new Mat34()).__init(this.bb_pos + offset, this.bb!) : null;
 }
 
 head(obj?:Pose):Pose|null {
-  const offset = this.bb!.__offset(this.bb_pos, 26);
+  const offset = this.bb!.__offset(this.bb_pos, 30);
   return offset ? (obj || new Pose()).__init(this.bb_pos + offset, this.bb!) : null;
 }
 
 static startEyeInfo(builder:flatbuffers.Builder) {
-  builder.startObject(12);
+  builder.startObject(14);
 }
 
 static addEye(builder:flatbuffers.Builder, eye:number) {
@@ -798,36 +808,44 @@ static addHeight(builder:flatbuffers.Builder, height:number) {
   builder.addFieldInt32(3, height, 0);
 }
 
-static addSlot(builder:flatbuffers.Builder, slot:number) {
-  builder.addFieldInt32(4, slot, 0);
+static addHandle(builder:flatbuffers.Builder, handle:bigint) {
+  builder.addFieldInt64(4, handle, BigInt('0'));
 }
 
-static addSlotSeq(builder:flatbuffers.Builder, slotSeq:number) {
-  builder.addFieldInt32(5, slotSeq, 0);
+static addBytes(builder:flatbuffers.Builder, bytes:number) {
+  builder.addFieldInt32(5, bytes, 0);
+}
+
+static addPitch(builder:flatbuffers.Builder, pitch:number) {
+  builder.addFieldInt32(6, pitch, 0);
+}
+
+static addOrder(builder:flatbuffers.Builder, order:number) {
+  builder.addFieldInt8(7, order, 0);
 }
 
 static addFrustumLeft(builder:flatbuffers.Builder, frustumLeft:number) {
-  builder.addFieldFloat32(6, frustumLeft, 0.0);
+  builder.addFieldFloat32(8, frustumLeft, 0.0);
 }
 
 static addFrustumRight(builder:flatbuffers.Builder, frustumRight:number) {
-  builder.addFieldFloat32(7, frustumRight, 0.0);
+  builder.addFieldFloat32(9, frustumRight, 0.0);
 }
 
 static addFrustumTop(builder:flatbuffers.Builder, frustumTop:number) {
-  builder.addFieldFloat32(8, frustumTop, 0.0);
+  builder.addFieldFloat32(10, frustumTop, 0.0);
 }
 
 static addFrustumBottom(builder:flatbuffers.Builder, frustumBottom:number) {
-  builder.addFieldFloat32(9, frustumBottom, 0.0);
+  builder.addFieldFloat32(11, frustumBottom, 0.0);
 }
 
 static addEyeToHead(builder:flatbuffers.Builder, eyeToHeadOffset:flatbuffers.Offset) {
-  builder.addFieldStruct(10, eyeToHeadOffset, 0);
+  builder.addFieldStruct(12, eyeToHeadOffset, 0);
 }
 
 static addHead(builder:flatbuffers.Builder, headOffset:flatbuffers.Offset) {
-  builder.addFieldStruct(11, headOffset, 0);
+  builder.addFieldStruct(13, headOffset, 0);
 }
 
 static endEyeInfo(builder:flatbuffers.Builder):flatbuffers.Offset {

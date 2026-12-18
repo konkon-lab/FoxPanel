@@ -1,7 +1,8 @@
-// D3D11(koffi 调 COM 虚表)：在头显所在显卡上创建设备；把共享纹理复制到常驻纹理；把一张纹理里的一块区域读回内存。
-// 复制和读回都不阻塞：提交后通过事件查询轮询 GPU 是否完成(帧循环不能阻塞等待)。
+// D3D11(koffi 调 COM 虚表)：在头显所在显卡上创建设备；把共享纹理复制到常驻纹理；把一张纹理里的一块区域复制进读回用纹理并映射进内存。
+// 复制和读回都不阻塞：提交后通过事件查询轮询 GPU 是否完成(帧循环不能阻塞等待)。读回的像素留在映射的原生内存里，不复制进 JS。
 
 import koffi from 'koffi';
+import type { PixelOrder } from '../../shared/xr-codes.ts';
 import { check, Com, deviceLost, guid, IUNKNOWN_METHODS, QUERY_INTERFACE, RELEASE, releaseCom } from './com.ts';
 import { loadLib, struct } from './ffi.ts';
 import {
@@ -40,11 +41,9 @@ const MAP_DO_NOT_WAIT = 0x100000;    // D3D11_MAP_FLAG：GPU 还没做完时 Map
 const WAS_STILL_DRAWING = 0x887a000a; // DXGI_ERROR_WAS_STILL_DRAWING：GPU 还没做完
 const PIXEL_BYTES = 4;               // 能读回的格式一个像素的字节数
 
-// 通道在内存里的次序
-type Order = 'rgba' | 'bgra';
 // 能读回的纹理格式(DXGI_FORMAT) → 读回用的纹理的格式和通道次序。27 R8G8B8A8_TYPELESS、28 R8G8B8A8_UNORM、29 R8G8B8A8_UNORM_SRGB、
 // 87 B8G8R8A8_UNORM、90 B8G8R8A8_TYPELESS、91 B8G8R8A8_UNORM_SRGB；都是每像素 4 字节
-export const READ_FORMATS: Readonly<Record<number, readonly [format: number, order: Order]>> = {
+export const READ_FORMATS: Readonly<Record<number, readonly [format: number, order: PixelOrder]>> = {
   27: [28, 'rgba'], 28: [28, 'rgba'], 29: [29, 'rgba'], 87: [87, 'bgra'], 90: [87, 'bgra'], 91: [91, 'bgra'],
 };
 
@@ -62,13 +61,6 @@ type DeviceMethod = typeof ID3D11Device1_METHODS[number];
 type ContextMethod = typeof ID3D11DeviceContext_METHODS[number];
 type FactoryMethod = typeof IDXGIFactory4_METHODS[number];
 
-// 读回内存的一张图：rgba 自上而下逐行，每像素 4 字节
-export interface Bitmap {
-  width: number;
-  height: number;
-  rgba: Uint8Array;
-}
-
 // 一张纹理的尺寸(像素)、格式(DXGI_FORMAT)、每像素的采样数
 export interface TextureInfo {
   width: number;
@@ -85,12 +77,11 @@ export interface Box {
   bottom: number;
 }
 
-// 一次进行中的读回：staging 是存放该区域的纹理(读取后由调用方释放)，width × height 是区域的大小，order 是它的通道次序
-export interface Reading {
-  staging: unknown;
-  width: number;
-  height: number;
-  order: Order;
+// 映射着的读回用纹理：address 处自上而下逐行，每行占 pitch 字节，共 bytes 字节
+export interface MappedTexture {
+  address: bigint;
+  pitch: number;
+  bytes: number;
 }
 
 // LUID 对应的显卡(IDXGIAdapter)；找不到时为 null
@@ -211,55 +202,19 @@ export class D3D {
     return { width: desc.Width ?? 0, height: desc.Height ?? 0, format: desc.Format ?? 0, samples: desc.SampleCount ?? 0 };
   }
 
-  // 开始把 texture 里 box 这块区域读回内存：建一张区域大小的读回用纹理，提交复制并在 query 上标记；
-  // done(query) 为真后用 finishRead 取像素。格式不在 READ_FORMATS 里、多重采样、区域是空的或超出纹理时抛出
-  beginRead(texture: unknown, box: Box, query: unknown): Reading {
-    const info = this.describe(texture);
-    const target = READ_FORMATS[info.format];
-    if (!target) throw new Error(`不支持读回格式为 ${info.format} 的纹理`);
-    if (info.samples !== 1) throw new Error(`不支持读回多重采样纹理(格式 ${info.format}，采样数 ${info.samples})`);
-    const { left, top, right, bottom } = box;
-    const inside = [left, top, right, bottom].every(Number.isInteger) && left >= 0 && top >= 0 && right > left && bottom > top && right <= info.width && bottom <= info.height;
-    if (!inside) throw new Error(`区域 ${left},${top}–${right},${bottom} 不在 ${info.width}×${info.height} 的纹理里`);
-    const [format, order] = target;
-    const width = right - left;
-    const height = bottom - top;
-    const staging = this.createStaging(width, height, format);
-    this.ctx.call('CopySubresourceRegion', COPY_REGION, staging, 0, 0, 0, 0, texture, 0, { left, top, front: 0, right, bottom, back: 1 });
-    this.ctx.call('End', END, query);
-    this.ctx.call('Flush', FLUSH);
-    return { staging, width, height, order };
+  // 两个 COM 对象的指针相同
+  same(a: unknown, b: unknown): boolean {
+    return koffi.address(a) === koffi.address(b);
   }
 
-  // 取 beginRead 读回的像素(RGBA，自上而下逐行)；GPU 尚未完成时为 null，稍后重试；不释放 reading.staging
-  finishRead(reading: Reading): Bitmap | null {
-    const { staging, width, height, order } = reading;
-    const rgba = this.pixels(staging, width, height, MAP_DO_NOT_WAIT);
-    if (rgba && order === 'bgra') {
-      for (let i = 0; i < rgba.length; i += PIXEL_BYTES) {
-        const blue = rgba[i] ?? 0;
-        rgba[i] = rgba[i + 2] ?? 0;
-        rgba[i + 2] = blue;
-      }
-    }
-    return rgba && { width, height, rgba };
+  // 格式为 format 的纹理读回时用的格式和通道次序；不在 READ_FORMATS 里时为 null
+  readFormat(format: number): { format: number; order: PixelOrder } | null {
+    const target = READ_FORMATS[format];
+    return target ? { format: target[0], order: target[1] } : null;
   }
 
-  // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。仅供模拟模式使用：等待 GPU 执行完先前提交的命令后返回
-  readback(texture: unknown, width: number, height: number): Uint8Array {
-    const staging = this.createStaging(width, height, FORMAT_B8G8R8A8_UNORM);
-    try {
-      this.ctx.call('CopyResource', COPY_RESOURCE, staging, texture);
-      const bgra = this.pixels(staging, width, height, 0);
-      if (!bgra) throw new Error('Map 未返回像素');
-      return bgra;
-    } finally {
-      releaseCom(staging);
-    }
-  }
-
-  // 能读回内存的 width×height 纹理
-  private createStaging(width: number, height: number, format: number): unknown {
+  // 能映射进内存的 width×height 读回用纹理
+  createStaging(width: number, height: number, format: number): unknown {
     const out: unknown[] = [null];
     check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
       Width: width, Height: height, MipLevels: 1, ArraySize: 1, Format: format,
@@ -268,23 +223,61 @@ export class D3D {
     return out[0];
   }
 
-  // 读回用纹理里的像素：每行 width×4 字节，自上而下，逐行复制到 JS 内存(本进程无法创建直接映射显存的缓冲区)。
-  // flags 为 MAP_DO_NOT_WAIT 时不等待，GPU 尚未完成时为 null
-  private pixels(staging: unknown, width: number, height: number, flags: number): Uint8Array | null {
+  // 排一条复制命令：src 里 box 这块区域复制到 dst 的左上角。两张纹理的格式须属同一组，box 须在 src 里、不大于 dst；不提交
+  copyBox(dst: unknown, src: unknown, box: Box): void {
+    const { left, top, right, bottom } = box;
+    this.ctx.call('CopySubresourceRegion', COPY_REGION, dst, 0, 0, 0, 0, src, 0, { left, top, front: 0, right, bottom, back: 1 });
+  }
+
+  // 在 query 上标记并提交排着的命令；done(query) 为真时此前的命令均已完成
+  submit(query: unknown): void {
+    this.ctx.call('End', END, query);
+    this.ctx.call('Flush', FLUSH);
+  }
+
+  // 映射读回用纹理(不等待)，像素留在原生内存里；GPU 尚未完成时为 null。用完调 unmap
+  map(staging: unknown): MappedTexture | null {
     const mapped: { pData?: unknown; RowPitch?: number } = {};
-    const hr = this.ctx.call('Map', MAP, staging, 0, MAP_READ, flags, mapped);
+    const hr = this.ctx.call('Map', MAP, staging, 0, MAP_READ, MAP_DO_NOT_WAIT, mapped);
     if (Number(hr) >>> 0 === WAS_STILL_DRAWING) return null;
     check(hr, 'Map');
+    const pitch = mapped.RowPitch ?? 0;
+    if (!mapped.pData || pitch <= 0) {
+      this.unmap(staging);
+      throw new Error(`Map 返回的行距 ${pitch} 无效`);
+    }
+    return { address: koffi.address(mapped.pData), pitch, bytes: pitch * this.describe(staging).height };
+  }
+
+  unmap(staging: unknown): void {
+    this.ctx.call('Unmap', UNMAP, staging, 0);
+  }
+
+  // 设备已被移除或重置时抛出 GpuLost
+  alive(): void {
+    check(this.device.call('GetDeviceRemovedReason', 'int __stdcall GetDeviceRemovedReason(void *self)'), 'GetDeviceRemovedReason');
+  }
+
+  // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。仅供模拟模式使用：等待 GPU 执行完先前提交的命令后返回
+  readback(texture: unknown, width: number, height: number): Uint8Array {
+    const staging = this.createStaging(width, height, FORMAT_B8G8R8A8_UNORM);
     try {
-      const row = width * PIXEL_BYTES;
-      const pitch = mapped.RowPitch ?? 0;
-      if (!mapped.pData || pitch < row) throw new Error(`Map 返回的行距 ${pitch} 无效`);
-      const line = koffi.array('uint8', row, 'Typed');
-      const out = new Uint8Array(row * height);
-      for (let y = 0; y < height; y++) out.set(koffi.decode(mapped.pData, y * pitch, line) as Uint8Array, y * row);
-      return out;
+      this.ctx.call('CopyResource', COPY_RESOURCE, staging, texture);
+      const mapped: { pData?: unknown; RowPitch?: number } = {};
+      check(this.ctx.call('Map', MAP, staging, 0, MAP_READ, 0, mapped), 'Map');
+      try {
+        const row = width * PIXEL_BYTES;
+        const pitch = mapped.RowPitch ?? 0;
+        if (!mapped.pData || pitch < row) throw new Error(`Map 返回的行距 ${pitch} 无效`);
+        const line = koffi.array('uint8', row, 'Typed');
+        const out = new Uint8Array(row * height);
+        for (let y = 0; y < height; y++) out.set(koffi.decode(mapped.pData, y * pitch, line) as Uint8Array, y * row);
+        return out;
+      } finally {
+        this.unmap(staging);
+      }
     } finally {
-      this.ctx.call('Unmap', UNMAP, staging, 0);
+      releaseCom(staging);
     }
   }
 }

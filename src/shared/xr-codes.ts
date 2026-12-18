@@ -17,7 +17,12 @@ export const EVENT_KINDS: readonly XrEvent['kind'][] = ['connected', 'disconnect
 export const RESULT_HIT = 100;       // hit 的结果：found、u、v、point
 export const RESULT_ROOM = 101;      // room 的结果：found、room
 export const RESULT_COMMIT = 102;    // commit 的结果：found = 写进去了
-export const RESULT_EYE = 103;       // eye 的结果：found、eye(图像在大图区的槽里)
+export const RESULT_EYE = 103;       // eye 的结果：found、eye(图像所在的共享内存段和它的参数)
+
+// EyeInfo.order：像素四个通道在内存里的次序
+export type PixelOrder = 'rgba' | 'bgra';
+export const ORDERS: readonly PixelOrder[] = ['rgba', 'bgra'];
+export const ORDER_UNKNOWN = 255;    // 不认识的次序(解码成 null)
 
 // Layer.source_kind
 export const SOURCE_PANEL = 0;

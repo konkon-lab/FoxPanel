@@ -21,8 +21,6 @@ const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const SYNCHRONIZE = 0x100000;
 const WAIT_OBJECT_0 = 0;
 const INVALID_HANDLE = -1;
-const SLIST_BYTES = 16;              // SLIST_HEADER 的大小(x64)
-const SLIST_ALIGN = 16;              // SLIST_HEADER 要 16 字节对齐
 
 interface Native {
   createMapping(file: number, sa: null, protect: number, hi: number, lo: number, name: null): bigint;
@@ -43,13 +41,9 @@ interface Native {
   toMap(dst: bigint, src: Uint8Array, n: number): unknown;
   fromMap(dst: Uint8Array, src: bigint, n: number): unknown;
   move(dst: bigint, src: bigint, n: number): unknown;
-  alignedAlloc(bytes: number, align: number): unknown;
-  initList(head: unknown): void;
-  flushList(head: unknown): unknown;
 }
 
 let native: Native | null = null;
-let fenceHead: unknown = null;
 
 function api(): Native {
   if (native) return native;
@@ -72,9 +66,6 @@ function api(): Native {
     toMap: c.func('void * memcpy(uintptr dst, const uint8 *src, size_t n)') as Native['toMap'],
     fromMap: c.func('void * memcpy(_Out_ uint8 *dst, uintptr src, size_t n)') as Native['fromMap'],
     move: c.func('void * memcpy(uintptr dst, uintptr src, size_t n)') as Native['move'],
-    alignedAlloc: c.func('void * _aligned_malloc(size_t bytes, size_t align)') as Native['alignedAlloc'],
-    initList: k.func('void __stdcall InitializeSListHead(void *head)') as Native['initList'],
-    flushList: k.func('void * __stdcall InterlockedFlushSList(void *head)') as Native['flushList'],
   };
   return native;
 }
@@ -117,15 +108,6 @@ export class MappedMemory implements Memory {
   setU32(offset: number, value: number): void { koffi().encode(this.view, offset, 'uint32', value >>> 0); }
   read(offset: number, into: Uint8Array, length: number): void { if (length > 0) api().fromMap(into, this.addr + BigInt(offset), length); }
   write(offset: number, data: Uint8Array): void { if (data.length > 0) api().toMap(this.addr + BigInt(offset), data, data.length); }
-
-  fence(): void {
-    const n = api();
-    if (!fenceHead) {
-      fenceHead = n.alignedAlloc(SLIST_BYTES, SLIST_ALIGN);
-      n.initList(fenceHead);
-    }
-    n.flushList(fenceHead);
-  }
 
   // 映射的起始地址
   get address(): bigint {

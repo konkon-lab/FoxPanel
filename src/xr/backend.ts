@@ -3,10 +3,11 @@
 // 位置、姿态、射线所在的空间用 Origin 指明：standing 站立空间、raw 驱动的原始空间；锚定空间由 spaces.ts 换算成这两种。
 
 import type { Memory } from '../shared/xr-channel.ts';
-import type { Bitmap, Box, Reading, TextureInfo } from './native/device.ts';
+import type { PixelOrder } from '../shared/xr-codes.ts';
+import type { Box, TextureInfo } from './native/device.ts';
 import type { Mat34, Vec3 } from '../shared/xr-mat.ts';
 
-export type { Bitmap, Box, Reading, TextureInfo };
+export type { Box, TextureInfo };
 
 // 悬浮窗口、动作集、动作、手的句柄(uint64；小的数是 number，大的是 bigint)
 export type Handle = number | bigint;
@@ -143,8 +144,28 @@ export interface Gpu {
   dispose(): void;
   textureOf(view: unknown): unknown;             // 着色器资源视图背后的纹理(调用方释放)
   describe(texture: unknown): TextureInfo;
-  beginRead(texture: unknown, box: Box, query: unknown): Reading;   // 提交读回一块区域
-  finishRead(reading: Reading): Bitmap | null;  // 取读回的 RGBA；还没做完时为 null
+  same(a: unknown, b: unknown): boolean;         // 两个纹理是同一个对象
+
+  // ---------- 读回 ----------
+  readFormat(format: number): ReadFormat | null; // 这种格式的纹理读回时用的格式和通道次序；不能读回时为 null
+  createStaging(width: number, height: number, format: number): unknown;   // 能映射进内存的读回用纹理
+  copyBox(dst: unknown, src: unknown, box: Box): void;   // 排一条命令：src 里 box 这一块复制到 dst 的左上角
+  submit(query: unknown): void;                  // 在 query 上标记并提交排着的命令
+  map(staging: unknown): Mapped | null;          // 映射读回用纹理(不等)；GPU 还没做完时为 null
+  unmap(staging: unknown): void;
+  check(): void;                                 // 设备丢了时抛出
+}
+
+// 读回用纹理的格式(DXGI_FORMAT)和像素的通道次序
+export interface ReadFormat {
+  format: number;
+  order: PixelOrder;
+}
+
+// 映射着的读回用纹理：自上而下逐行，每行占 pitch 字节
+export interface Mapped {
+  block: Block;
+  pitch: number;
 }
 
 // 一段共享内存

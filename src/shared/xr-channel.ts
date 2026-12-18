@@ -1,7 +1,8 @@
-// VR 运行时和一个组件进程之间的一段共享内存：布局、单槽 seqlock、单生产者单消费者环形队列、大图区的多槽租约、心跳。
+// VR 运行时和一个组件进程之间的一段共享内存：布局、单槽 seqlock、单生产者单消费者环形队列、心跳。
 // 两侧都按这里的偏移读写；内存本身经 Memory 接口访问(原生实现在 xr-memory.ts，测试用 ArrayBuffer 的实现)。
 // 序号、指针这类 32 位字只用 u32 / setU32 读写，数据只用 read / write(ucrt 的 memcpy)。x64 上写不和写乱序、读不和读乱序，
-// 每次原生调用对编译器不透明，所以单槽 seqlock 和环形队列不需要屏障；只有大图区的租约交接要全屏障(fence)。
+// 每次原生调用对编译器不透明，所以单槽 seqlock 和环形队列不需要屏障。
+// 眼睛图像不在这一段里：每张图一段单独的共享内存，句柄随结果经事件队列交给组件(xr-codec.ts 的 EyeSection)。
 
 export interface Memory {
   readonly size: number;
@@ -9,37 +10,34 @@ export interface Memory {
   setU32(offset: number, value: number): void;
   read(offset: number, into: Uint8Array, length: number): void;   // 从 offset 拷 length 字节到 into 的开头
   write(offset: number, data: Uint8Array): void;
-  fence(): void;                                                  // 全屏障
 }
 
 const LINE = 64;                       // 一个缓存行；各个序号、指针各占一行
 
 export const MAGIC = 0x46585231;       // 段头的标记 'FXR1'
+const VERSION = 2;                     // 段的布局的版本
 export const SNAPSHOT_MAX = 64 * 1024;   // 一帧快照最多这么多字节
 export const DESIRED_MAX = 64 * 1024;    // 一份期望状态最多这么多字节
 export const EVENTS_BYTES = 256 * 1024;  // 事件和结果队列的大小
 export const COMMANDS_BYTES = 1024 * 1024;   // 一次性指令队列的大小(图像也走它)
-export const EYE_SLOTS = 3;             // 大图区的槽数：一个消费者 + 2
-export const EYE_SLOT_BYTES = 24 * 1024 * 1024;   // 每槽最多这么多字节的像素
 const RECORD_HEAD = 4;                 // 队列里每条记录前的长度
 const WRAP = 0xffffffff;               // 队列里「从头接着读」的标记
 
 // 段里各区的偏移
 export interface Layout {
   size: number;
-  header: number;        // 标记、版本、段大小、有没有大图区
+  header: number;        // 标记、版本、段大小
   heartbeat: number;     // 组件写的心跳(毫秒，组件自己的时钟)
   snapshot: number;      // 序号行 + 长度 + 数据
   desired: number;
   events: number;        // 写指针行 + 读指针行 + 数据
   commands: number;
-  eye: number;           // 占用行 + 最新槽行 + 槽；没有大图区时为 -1
 }
 
 const align = (n: number): number => Math.ceil(n / LINE) * LINE;
 
-// 段的布局；eyes 为真时带大图区
-export function layout(eyes: boolean): Layout {
+// 段的布局
+export function layout(): Layout {
   let at = 0;
   const take = (bytes: number): number => {
     const start = at;
@@ -52,22 +50,20 @@ export function layout(eyes: boolean): Layout {
   const desired = take(LINE + 4 + DESIRED_MAX);
   const events = take(2 * LINE + EVENTS_BYTES);
   const commands = take(2 * LINE + COMMANDS_BYTES);
-  const eye = eyes ? take(2 * LINE + EYE_SLOTS * (LINE + EYE_SLOT_BYTES)) : -1;
-  return { size: at, header, heartbeat, snapshot, desired, events, commands, eye };
+  return { size: at, header, heartbeat, snapshot, desired, events, commands };
 }
 
 // 写段头(运行时建段时)
 export function writeHeader(mem: Memory, at: Layout): void {
   mem.setU32(at.header, MAGIC);
-  mem.setU32(at.header + 4, 1);
+  mem.setU32(at.header + 4, VERSION);
   mem.setU32(at.header + 8, at.size);
-  mem.setU32(at.header + 12, at.eye >= 0 ? 1 : 0);
 }
 
 // 核对段头(组件打开段时)；不对时抛出
-export function checkHeader(mem: Memory, eyes: boolean): Layout {
-  const at = layout(eyes);
-  if (mem.size < at.size || mem.u32(at.header) !== MAGIC || mem.u32(at.header + 8) !== at.size || (mem.u32(at.header + 12) === 1) !== eyes) {
+export function checkHeader(mem: Memory): Layout {
+  const at = layout();
+  if (mem.size < at.size || mem.u32(at.header) !== MAGIC || mem.u32(at.header + 4) !== VERSION || mem.u32(at.header + 8) !== at.size) {
     throw new Error('VR 通道的共享内存段不对');
   }
   return at;
@@ -220,98 +216,6 @@ export function heartbeatOf(mem: Memory, at: Layout): number {
   return mem.u32(at.heartbeat);
 }
 
-// ---------- 大图区 ----------
-
-// 大图区：占用行(消费者写：开头是占着的槽号 + 1，0 = 没占；其后每槽一个字，是这一槽里消费者读完或不要了的那一份的序号)、
-// 最新行(生产者写，最新发布的槽号 + 1)；每槽前一行是槽的序号和像素的字节数。
-// 生产者不写被占用的槽、最新发布的槽和消费者还没读完的槽；都不能写时等消费者读完
-export class EyeArea {
-  private readonly mem: Memory;
-  private readonly base: number;
-  private seq = 0;                     // 生产者：上一次发布的序号
-
-  constructor(mem: Memory, at: Layout) {
-    if (at.eye < 0) throw new Error('这一段没有大图区');
-    this.mem = mem;
-    this.base = at.eye;
-  }
-
-  private slotAt(slot: number): number {
-    return this.base + 2 * LINE + slot * (LINE + EYE_SLOT_BYTES);
-  }
-
-  // 消费者读完或不要了的一槽的序号所在的字
-  private doneAt(slot: number): number {
-    return this.base + 4 + 4 * slot;
-  }
-
-  // 生产者：挑一个能写的槽(不是被占用的、不是最新发布的、里面那一份没写过或消费者已经读完)；没有时为 -1
-  private free(): number {
-    const claimed = this.mem.u32(this.base) - 1;
-    const latest = this.mem.u32(this.base + LINE) - 1;
-    for (let slot = 0; slot < EYE_SLOTS; slot++) {
-      if (slot === claimed || slot === latest) continue;
-      const seq = this.mem.u32(this.slotAt(slot));
-      if (seq === 0 || this.mem.u32(this.doneAt(slot)) === seq) return slot;
-    }
-    return -1;
-  }
-
-  // 生产者：现在有能写的槽
-  ready(): boolean {
-    this.mem.fence();
-    return this.free() >= 0;
-  }
-
-  // 生产者：写一张图并发布，返回槽号和序号；像素超过一槽、没有能写的槽时返回 null。write 把像素写到给的偏移处(可以直接 memcpy 进段)
-  publish(bytes: number, write: (offset: number) => void): { slot: number; seq: number } | null {
-    if (bytes > EYE_SLOT_BYTES) return null;
-    this.mem.fence();
-    const slot = this.free();
-    if (slot < 0) return null;
-    const at = this.slotAt(slot);
-    this.seq = (this.seq + 1) >>> 0 || 1;
-    this.mem.setU32(at, 0);
-    write(at + LINE);
-    this.mem.fence();
-    this.mem.setU32(at + 4, bytes);
-    this.mem.setU32(at, this.seq);
-    this.mem.setU32(this.base + LINE, slot + 1);
-    this.mem.fence();
-    return { slot, seq: this.seq };
-  }
-
-  // 消费者：占住 slot 并核对它的序号是 seq，拷出像素后记下读完、放开；槽已被改写(序号对不上)时为 null
-  read(slot: number, seq: number, into: Uint8Array): Uint8Array | null {
-    if (slot < 0 || slot >= EYE_SLOTS) return null;
-    const at = this.slotAt(slot);
-    this.mem.setU32(this.base, slot + 1);
-    this.mem.fence();
-    try {
-      if (this.mem.u32(at) !== seq) return null;
-      const bytes = this.mem.u32(at + 4);
-      if (bytes > EYE_SLOT_BYTES || bytes > into.length) {
-        this.mem.setU32(this.doneAt(slot), seq);
-        return null;
-      }
-      this.mem.read(at + LINE, into, bytes);
-      this.mem.fence();
-      if (this.mem.u32(at) !== seq) return null;
-      this.mem.setU32(this.doneAt(slot), seq);
-      return into.subarray(0, bytes);
-    } finally {
-      this.mem.setU32(this.base, 0);
-    }
-  }
-
-  // 消费者：不要 slot 里序号为 seq 的那一份(没人等它的结果)，生产者可以再写这一槽
-  skip(slot: number, seq: number): void {
-    if (slot < 0 || slot >= EYE_SLOTS) return;
-    this.mem.setU32(this.doneAt(slot), seq);
-    this.mem.fence();
-  }
-}
-
 // ---------- 测试和不碰原生库的实现 ----------
 
 // ArrayBuffer 上的 Memory(测试、同进程里的假通道)
@@ -329,5 +233,4 @@ export class BufferMemory implements Memory {
   setU32(offset: number, value: number): void { this.view.setUint32(offset, value >>> 0, true); }
   read(offset: number, into: Uint8Array, length: number): void { into.set(this.bytes.subarray(offset, offset + length)); }
   write(offset: number, data: Uint8Array): void { this.bytes.set(data, offset); }
-  fence(): void { /* 单线程里不需要 */ }
 }

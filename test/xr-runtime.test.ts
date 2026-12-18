@@ -6,8 +6,7 @@ import { encodeDesired } from '../src/shared/xr-codec.ts';
 import { HEARTBEAT_MS } from '../src/xr/clients.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_UNIVERSE_CHANGED, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
-import { CHECK_MS, EYE_MS, LINGER_MS, PROBE_MS, SYNC_FAILS, SYNC_RETRY_MS, toRuntimeOf } from '../src/xr/runtime.ts';
-import { FakeGpuLost } from '../src/xr/fake.ts';
+import { CHECK_MS, LINGER_MS, PROBE_MS, SYNC_FAILS, SYNC_RETRY_MS, toRuntimeOf } from '../src/xr/runtime.ts';
 import { forgetSpace } from '../src/xr/spaces.ts';
 import { APP_KEY, rig, simpleActions, writeActions } from './xr-runtime-helpers.ts';
 
@@ -20,7 +19,6 @@ test('取用：建段、复制进组件的进程并告诉主线程；有人取�
   const a = r.acquire('a.one');
   const linked = r.posts.find(p => p.t === 'linked');
   assert.ok(linked?.t === 'linked');
-  assert.equal(linked.eyes, false);
   assert.equal(linked.size, a.mem.size);
   assert.ok(r.runtime.live, '取用后马上探测并连上');
   assert.deepEqual(r.posts.filter(p => p.t === 'state'), [{ t: 'state', connected: true, headset: '' }]);
@@ -29,7 +27,9 @@ test('取用：建段、复制进组件的进程并告诉主线程；有人取�
   assert.deepEqual(b.drain(), [{ kind: 'connected' }]);
   r.runtime.receive({ t: 'release', component: 'a.one', lease: 0 });
   assert.deepEqual(r.runtime.users, ['a.one', 'b.two'], '不是当前取用的放掉不理');
+  assert.deepEqual(r.posts.at(-1), { t: 'released', component: 'a.one', lease: 0 }, '放掉处理完都回一次');
   r.release('a.one');
+  assert.equal(r.posts.at(-1)?.t, 'released');
   assert.ok(r.runtime.live, '还有人取用');
   r.release('b.two');
   r.frame(LINGER_MS - 100);
@@ -67,12 +67,12 @@ test('取用：进程的创建时间对不上、打不开、复制不进去时�
   assert.equal(r.posts.filter(p => p.t === 'failed').length, 4);
 });
 
-test('取用：同一个组件再取用时放掉原来的段；要眼睛图像的才有大图区', () => {
+test('取用：同一个组件再取用时放掉原来的段；要不要眼睛图像段都一样大', () => {
   const r = rig();
   const first = r.acquire('a.one');
   const second = r.acquire('a.one', { eyes: true });
   assert.notEqual(first.mem, second.mem);
-  assert.ok(second.eyes);
+  assert.equal(first.mem.size, second.mem.size);
   assert.deepEqual(r.runtime.users, ['a.one']);
   assert.ok(r.runtime.live);
   // 唯一的组件放掉再取用：不断开 SteamVR
@@ -385,127 +385,6 @@ test('动作：激活组件期望的动作集(挡住游戏的用最高优先级)
   assert.equal(f.actions['/actions/one/in/Stick']?.left.y, -0.25);
   // b 的动作集没激活，读数都没绑定
   assert.equal(b.frame()?.actions['/actions/two/in/Click']?.left.bound, false);
-});
-
-test('眼睛图像：读回不阻塞，做完写进组件的大图区并带视锥、眼睛相对头显和头显姿态；超时、没要 eyes 的按没有回', () => {
-  forgetSpace();
-  const r = rig();
-  r.backend.setup = vr => vr.setPose(0, HEAD);
-  const a = r.acquire('a.one', { eyes: true });
-  const plain = r.acquire('b.two');
-  a.drain();
-  plain.drain();
-  const gpu = (): NonNullable<typeof r.backend.gpuNow> => r.backend.gpuNow ?? assert.fail('没有显卡设备');
-  gpu().busy = true;
-  a.send({ kind: 'eye', request: 5, eye: 1, box: { left: 2, top: 3, right: 6, bottom: 5 }, space: 'standing' });
-  plain.send({ kind: 'eye', request: 6, eye: 0, box: { left: 0, top: 0, right: 2, bottom: 2 }, space: 'standing' });
-  r.frame();
-  assert.deepEqual(plain.drain(), [{ kind: 'eye', request: 6, eye: null }]);
-  assert.deepEqual(a.drain(), []);
-  gpu().busy = false;
-  r.frame();
-  const got = a.drain()[0];
-  assert.ok(got?.kind === 'eye' && got.eye);
-  const e = got.eye;
-  assert.deepEqual({ eye: e.eye, box: e.box, width: e.width, height: e.height }, { eye: 1, box: { left: 2, top: 3, right: 6, bottom: 5 }, width: 64, height: 48 });
-  assert.equal(e.head.valid, true);
-  assert.ok(Math.abs((e.eyeToHead[3] ?? 0) - 0.032) < 1e-6);
-  assert.ok(Math.abs(e.frustum.top + 1.1) < 1e-6);
-  const pixels = a.eyes?.read(e.slot, e.slotSeq, new Uint8Array(4 * 2 * 4));
-  assert.ok(pixels);
-  assert.equal(pixels.length, 32);
-  assert.equal(pixels[5], 5);
-  // 用过的都放掉
-  assert.deepEqual(gpu().live().filter(o => o.kind !== 'texture' || o.frames.length > 0), []);
-  assert.equal(r.backend.vr?.eyeViews.size, 0);
-  // 超时
-  gpu().busy = true;
-  a.send({ kind: 'eye', request: 7, eye: 0, box: { left: 0, top: 0, right: 2, bottom: 2 }, space: 'standing' });
-  r.frame();
-  r.frame(EYE_MS);
-  assert.deepEqual(a.drain(), [{ kind: 'eye', request: 7, eye: null }]);
-  assert.equal(r.backend.vr?.eyeViews.size, 0);
-  // 取不到镜像纹理：记一次
-  const vr = r.backend.vr;
-  assert.ok(vr);
-  vr.mirrorCode = 106;
-  a.send({ kind: 'eye', request: 8, eye: 0, box: { left: 0, top: 0, right: 2, bottom: 2 }, space: 'standing' });
-  r.frame();
-  assert.deepEqual(a.drain(), [{ kind: 'eye', request: 8, eye: null }]);
-  assert.ok(r.logs('warn').includes('eye image is not available: 106'));
-});
-
-test('眼睛图像：同一帧做完的几次读回，大图区的槽都没读完时留到组件读完再写；一直没读完的到时按没有回', () => {
-  forgetSpace();
-  const r = rig();
-  r.backend.setup = vr => vr.setPose(0, HEAD);
-  const a = r.acquire('a.one', { eyes: true });
-  a.drain();
-  const box = { left: 0, top: 0, right: 2, bottom: 2 };
-  for (const request of [1, 2, 3, 4]) a.send({ kind: 'eye', request, eye: 0, box, space: 'standing' });
-  r.frame();
-  r.frame();
-  const first = a.drain();
-  assert.deepEqual(first.map(e => e.kind === 'eye' && e.request), [1, 2, 3]);
-  const slots = first.map(e => (e.kind === 'eye' && e.eye ? e.eye.slot : -1));
-  assert.equal(new Set(slots).size, 3);
-  r.frame();
-  assert.deepEqual(a.drain(), []);
-  // 等槽的第四份：像素已在内存里，镜像纹理、读回纹理和查询都已放掉
-  const gpu = r.backend.gpuNow ?? assert.fail('没有显卡设备');
-  assert.deepEqual(gpu.live().filter(o => o.kind === 'staging' || o.kind === 'query'), []);
-  assert.equal(r.backend.vr?.eyeViews.size, 0);
-  // 组件读完第一份：第四份写进那一槽
-  const one = first[0];
-  assert.ok(one?.kind === 'eye' && one.eye);
-  assert.ok(a.eyes?.read(one.eye.slot, one.eye.slotSeq, new Uint8Array(16)));
-  r.frame();
-  const fourth = a.drain()[0];
-  assert.ok(fourth?.kind === 'eye' && fourth.request === 4 && fourth.eye);
-  assert.equal(fourth.eye.slot, one.eye.slot);
-  // 都没读：下一次读回到时按没有回
-  a.send({ kind: 'eye', request: 5, eye: 0, box, space: 'standing' });
-  r.frame();
-  r.frame(EYE_MS);
-  assert.deepEqual(a.drain(), [{ kind: 'eye', request: 5, eye: null }]);
-  assert.deepEqual(r.logs('warn'), [`a.one eye image read back but dropped: no eye slot was free in ${EYE_MS} ms`]);
-});
-
-test('眼睛图像：读回途中显卡设备丢了，做完的那一次只收尾一次，没做完的按没有回；开始读回后出错时放掉暂存纹理', () => {
-  forgetSpace();
-  const r = rig();
-  r.backend.setup = vr => vr.setPose(0, HEAD);
-  const a = r.acquire('a.one', { eyes: true });
-  a.drain();
-  const gpu = r.backend.gpuNow ?? assert.fail('没有显卡设备');
-  const vr = r.backend.vr ?? assert.fail('没有连接');
-  // 视锥取不到：这一次按没有回，用到的都放掉
-  vr.fail('frustum', 'no frustum');
-  a.send({ kind: 'eye', request: 1, eye: 0, box: { left: 0, top: 0, right: 2, bottom: 2 }, space: 'standing' });
-  r.frame();
-  vr.fail('frustum', null);
-  assert.deepEqual(a.drain(), [{ kind: 'eye', request: 1, eye: null }]);
-  assert.deepEqual(gpu.live().filter(o => o.kind === 'staging' || o.kind === 'query'), []);
-  assert.equal(vr.eyeViews.size, 0);
-  // 两次读回：第一次做完后设备丢了
-  gpu.busy = true;
-  a.send({ kind: 'eye', request: 2, eye: 0, box: { left: 0, top: 0, right: 2, bottom: 2 }, space: 'standing' });
-  a.send({ kind: 'eye', request: 3, eye: 1, box: { left: 0, top: 0, right: 2, bottom: 2 }, space: 'standing' });
-  r.frame();
-  gpu.busy = false;
-  const done = gpu.done.bind(gpu);
-  let polls = 0;
-  gpu.done = (query: unknown): boolean => {
-    if (++polls === 2) throw new FakeGpuLost('lost');
-    return done(query);
-  };
-  r.frame();
-  assert.equal(r.runtime.live, false);
-  const replies = a.drain().filter(e => e.kind === 'eye');
-  assert.deepEqual(replies.map(e => e.kind === 'eye' && [e.request, e.eye !== null]), [[2, true], [3, false]]);
-  const released = gpu.args('release').map(([o]) => o).filter(o => o !== null && o !== undefined);
-  assert.equal(new Set(released).size, released.length, '没有放掉两次的');
-  assert.deepEqual(gpu.objects.filter(o => o.kind === 'staging' && !o.released), []);
 });
 
 test('一帧出错：断开，这一帧取出了的等结果的指令(执行到一半的、还没执行的、等着求交的)都按没有回，各回一次', () => {

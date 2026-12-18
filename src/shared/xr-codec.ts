@@ -7,8 +7,8 @@ import type {
   XrActionSet, XrActionValue, XrBox, XrController, XrDevice, XrEvent, XrEye, XrFrame, XrHand, XrHit, XrLayer, XrLayerState, XrMat, XrPlace, XrPose, XrRoom, XrSource, XrSpace, XrVec3,
 } from '@konkon-lab/foxpanel-sdk';
 import {
-  CMD_BINDINGS, CMD_COMMIT, CMD_EYE, CMD_HIT, CMD_IMAGE, CMD_PREVIEW, CMD_PULSE, CMD_REVERT, CMD_ROOM, codeOf, DEVICES, EVENT_KINDS, HANDS, PLACE_DEVICE, PLACE_NONE, PLACE_SPACE,
-  RESULT_COMMIT, RESULT_EYE, RESULT_HIT, RESULT_ROOM, SESSIONS, SOURCE_CANVAS, SOURCE_IMAGE, SOURCE_PANEL, SPACES, valueOf,
+  CMD_BINDINGS, CMD_COMMIT, CMD_EYE, CMD_HIT, CMD_IMAGE, CMD_PREVIEW, CMD_PULSE, CMD_REVERT, CMD_ROOM, codeOf, DEVICES, EVENT_KINDS, HANDS, ORDER_UNKNOWN, ORDERS, PLACE_DEVICE, PLACE_NONE, PLACE_SPACE,
+  RESULT_COMMIT, RESULT_EYE, RESULT_HIT, RESULT_ROOM, SESSIONS, SOURCE_CANVAS, SOURCE_IMAGE, SOURCE_PANEL, SPACES, valueOf, type PixelOrder,
 } from './xr-codes.ts';
 import * as fb from './xr-protocol.ts';
 
@@ -18,18 +18,25 @@ export const NAME_MAX = 256;           // 键、名字、动作路径等字符�
 export const IMAGE_SIDE_MAX = 256;     // 上传的图像宽高最多这么多像素(256 × 256 × 4 = 256 KB，小于一条指令的上限 512 KB)
 export const IMAGES_MAX = 64;          // 一个组件最多这么多个图像名(按名字覆盖)
 export const BOUNDS_QUADS_MAX = 256;   // 安全边界最多这么多块
+// 一块眼睛图像的像素最多这么多字节(区域宽 × 高 × 4；5200 × 5200 的一张约 108 MB)。运行时收到指令时、组件读出之前都按这个量核对；
+// 段里每行可能比像素多出几个字节(行距)，段的字节数「行距 × 区域高」不受它约束
+export const EYE_BYTES_MAX = 128 * 1024 * 1024;
 
 // 组件写来的数据不合格
 export class BadMessage extends Error {}
 
-// 眼睛图像在大图区里的位置和它的参数
-export interface EyeSlot {
+// 一块眼睛图像所在的共享内存段和它的参数。handle 是组件进程里的句柄值(只读的段，归组件，由组件关掉)；
+// 段里自上而下逐行，每行占 pitch 字节、前「区域宽 × 4」字节是像素，共 bytes = pitch × 区域高 字节；
+// order 是像素的通道次序，不认识时为 null
+export interface EyeSection {
   eye: XrEye;
   box: XrBox;
   width: number;
   height: number;
-  slot: number;
-  slotSeq: number;
+  handle: bigint;
+  bytes: number;
+  pitch: number;
+  order: PixelOrder | null;
   frustum: { left: number; right: number; top: number; bottom: number };
   eyeToHead: XrMat;
   head: XrPose;
@@ -40,7 +47,7 @@ export type XrResult =
   | { kind: 'hit'; request: number; hit: XrHit | null }
   | { kind: 'room'; request: number; room: XrRoom | null }
   | { kind: 'commit'; request: number; ok: boolean }
-  | { kind: 'eye'; request: number; eye: EyeSlot | null };
+  | { kind: 'eye'; request: number; eye: EyeSection | null };
 
 // 事件队列里的一条
 export type XrIncoming = XrEvent | XrResult;
@@ -236,8 +243,10 @@ export function encodeIncoming(e: XrIncoming): Uint8Array {
     fb.EyeInfo.addBox(b, fb.Box.createBox(b, s.box.left, s.box.top, s.box.right, s.box.bottom));
     fb.EyeInfo.addWidth(b, s.width);
     fb.EyeInfo.addHeight(b, s.height);
-    fb.EyeInfo.addSlot(b, s.slot);
-    fb.EyeInfo.addSlotSeq(b, s.slotSeq);
+    fb.EyeInfo.addHandle(b, s.handle);
+    fb.EyeInfo.addBytes(b, s.bytes);
+    fb.EyeInfo.addPitch(b, s.pitch);
+    fb.EyeInfo.addOrder(b, s.order === null ? ORDER_UNKNOWN : codeOf(ORDERS, s.order));
     fb.EyeInfo.addFrustumLeft(b, s.frustum.left);
     fb.EyeInfo.addFrustumRight(b, s.frustum.right);
     fb.EyeInfo.addFrustumTop(b, s.frustum.top);
@@ -301,7 +310,7 @@ export function decodeIncoming(bytes: Uint8Array): XrIncoming | null {
         kind: 'eye', request, eye: {
           eye: s.eye() === 1 ? 1 : 0,
           box: { left: box?.left() ?? 0, top: box?.top() ?? 0, right: box?.right() ?? 0, bottom: box?.bottom() ?? 0 },
-          width: s.width(), height: s.height(), slot: s.slot(), slotSeq: s.slotSeq(),
+          width: s.width(), height: s.height(), handle: s.handle(), bytes: s.bytes(), pitch: s.pitch(), order: valueOf(ORDERS, s.order()),
           frustum: { left: s.frustumLeft(), right: s.frustumRight(), top: s.frustumTop(), bottom: s.frustumBottom() },
           eyeToHead: mat(s.eyeToHead()), head: pose(s.head()),
         },

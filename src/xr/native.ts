@@ -3,7 +3,7 @@
 import koffi from 'koffi';
 import { isObject } from '../shared/util.ts';
 import { closeHandle, closeIn, copyBetween, createEvent, duplicateTo, exited, handOver, MappedMemory, openPeer, setEvent } from '../shared/xr-memory.ts';
-import type { ActiveSet, Analog, Backend, Block, Digital, Gpu, Handle, Ipc, NativeHit, Origin, Pose, Quad, Tip, Vr } from './backend.ts';
+import type { ActiveSet, Analog, Backend, Block, Box, Digital, Gpu, Handle, Ipc, Mapped, NativeHit, Origin, Pose, Quad, ReadFormat, Tip, Vr } from './backend.ts';
 import { GpuLost } from './native/com.ts';
 import { D3D } from './native/device.ts';
 import { closeOpenVr, openTables, runtimeRunning, useOpenVrDll } from './native/entry.ts';
@@ -340,8 +340,17 @@ export class NativeGpu implements Gpu {
   dispose(): void { this.d3d.dispose(); }
   textureOf(view: unknown): unknown { return this.d3d.textureOf(view); }
   describe(texture: unknown) { return this.d3d.describe(texture); }
-  beginRead(texture: unknown, box: Parameters<D3D['beginRead']>[1], query: unknown) { return this.d3d.beginRead(texture, box, query); }
-  finishRead(reading: Parameters<D3D['finishRead']>[0]) { return this.d3d.finishRead(reading); }
+  same(a: unknown, b: unknown): boolean { return this.d3d.same(a, b); }
+  readFormat(format: number): ReadFormat | null { return this.d3d.readFormat(format); }
+  createStaging(width: number, height: number, format: number): unknown { return this.d3d.createStaging(width, height, format); }
+  copyBox(dst: unknown, src: unknown, box: Box): void { this.d3d.copyBox(dst, src, box); }
+  submit(query: unknown): void { this.d3d.submit(query); }
+  map(staging: unknown): Mapped | null {
+    const m = this.d3d.map(staging);
+    return m && { block: { address: m.address, bytes: m.bytes }, pitch: m.pitch };
+  }
+  unmap(staging: unknown): void { this.d3d.unmap(staging); }
+  check(): void { this.d3d.alive(); }
   // 把一张 BGRA 纹理读回内存(等 GPU 做完)；模拟模式存结果用
   readback(texture: unknown, width: number, height: number): Uint8Array { return this.d3d.readback(texture, width, height); }
 }

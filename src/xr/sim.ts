@@ -373,8 +373,14 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
         },
         textureOf: view => inner.textureOf(view),
         describe: texture => inner.describe(texture),
-        beginRead: (texture, box, query) => inner.beginRead(texture, box, query),
-        finishRead: reading => inner.finishRead(reading),
+        same: (a, b) => inner.same(a, b),
+        readFormat: format => inner.readFormat(format),
+        createStaging: (width, height, format) => inner.createStaging(width, height, format),
+        copyBox: (dst, src, box) => inner.copyBox(dst, src, box),
+        submit: query => inner.submit(query),
+        map: staging => inner.map(staging),
+        unmap: staging => inner.unmap(staging),
+        check: () => inner.check(),
       };
       return wrapped;
     },
