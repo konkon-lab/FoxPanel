@@ -7,7 +7,7 @@ import { decodeCommand, decodeDesired, encodeFrame, encodeIncoming, EYE_BYTES_MA
 import type { Rows } from '../src/shared/xr-memory.ts';
 import type { XrRequest, XrToProcess } from '../src/shared/xr-thread.ts';
 import { Owned } from '../src/component-host/owned.ts';
-import { ASK_MS, BEAT_MS, RETIRE_MS, XrHost, type XrNative, type XrSegment } from '../src/component-host/xr.ts';
+import { ASK_MS, BEAT_MS, BREAK_MAX, BREAK_WINDOW_MS, REACQUIRE_MS, RETIRE_MS, XrHost, type XrNative, type XrSegment } from '../src/component-host/xr.ts';
 import { EYE_COPY_MS, EYE_WAIT_MS } from '../src/xr/eyes.ts';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
@@ -735,9 +735,13 @@ test('事件溢出：等着的结果都回空，overflow 照常交给组件', as
   assert.deepEqual(events, ['overflow']);
 });
 
-test('读段时出错：记一行 warn，停心跳，等着的回空，把手停用这一段并告诉运行时放掉；段留到运行时回话，期间交来的图像段照样关掉', async () => {
-  const { host, native, logs, beats, owner, posts } = setup();
-  const handle = host.serviceFor('a', owner).acquire();
+test('读段时出错：记一行 warn，停心跳，等着的回空，把手停用这一段并告诉运行时放掉；段留到运行时回话，期间交来的图像段照样关掉；收尾完后用原来的选项自动重新取用，把手照旧有效', async () => {
+  const { host, native, logs, beats, owner, posts, fire } = setup();
+  const handle = host.serviceFor('a', owner).acquire({ spaces: ['raw'], frames: false });
+  const seen: string[] = [];
+  handle.onFrame(f => seen.push(`frame ${f.session}`));
+  handle.onEvent(e => seen.push(e.kind));
+  handle.image('dot', 1, 1, new Uint8Array(4));
   const side = new Side(native);
   host.receive(side.link('a'));
   await settle();
@@ -752,6 +756,7 @@ test('读段时出错：记一行 warn，停心跳，等着的回空，把手停
   assert.deepEqual(logs.map(l => `${l.level} ${l.text}`), ['warn vr: channel failed: segment gone']);
   assert.equal(beats.length, 0);
   assert.equal(handle.session, 'off');
+  assert.deepEqual(seen, ['frame tracking', 'frame off', 'disconnected'], '组件拿到没连着的快照和断开事件');
   assert.deepEqual(posts.at(-1), { t: 'xrRelease', component: 'a', lease: 1 });
   assert.ok(!side.mem.closed, '运行时回话之前段留着');
   // 段还读不了的时候醒来：不再记，照旧等
@@ -770,12 +775,128 @@ test('读段时出错：记一行 warn，停心跳，等着的回空，把手停
   await settle();
   assert.ok(side.mem.closed);
   assert.ok(native.closed.has(side.event));
-  // 这次取用结束了：之后交来的段不用
-  const next = new Side(native);
-  host.receive(next.link('a'));
+  // 放掉的那一次取用迟到的段不用
+  const stale = new Side(native);
+  host.receive(stale.link('a'));
   await settle();
-  assert.ok(native.closed.has(next.mapping) && native.closed.has(next.event));
+  assert.ok(native.closed.has(stale.mapping) && native.closed.has(stale.event));
+  // 过 1 秒重新取用：新的取用编号、原来的选项
+  assert.equal(posts.filter(p => p.t === 'xrAcquire').length, 1);
+  fire(REACQUIRE_MS);
+  assert.deepEqual(posts.at(-1), { t: 'xrAcquire', component: 'a', lease: 2, options: { spaces: ['raw'], frames: false, eyes: false } });
+  const next = new Side(native);
+  host.receive(next.link('a', 2));
+  await settle();
+  assert.deepEqual(next.desired?.layers.map(l => l.key), ['late'], '期望状态重写');
+  assert.deepEqual(next.commands().map(c => c.kind), ['image'], '图像重新上传');
+  next.frame(frameOf(5));
+  await settle();
+  assert.equal(handle.session, 'tracking');
+  assert.equal(seen.at(-1), 'frame tracking');
+  assert.equal(logs.length, 1);
   assert.deepEqual(native.misused, []);
+});
+
+// 让把手用着的段读不了一次，并让运行时回话
+async function breakOnce(r: ReturnType<typeof setup>, side: Side, lease: number): Promise<void> {
+  side.mem.broken = true;
+  side.frame(frameOf(9));
+  await settle();
+  r.host.receive({ t: 'xrReleased', component: 'a', lease });
+  await settle();
+}
+
+test('段接连读不了：重新取用前等的时间逐次加长，一分钟里第 3 次时不再取用并记一行 error；隔得久的不累计', async () => {
+  assert.deepEqual([REACQUIRE_MS, BREAK_WINDOW_MS, BREAK_MAX], [1000, 60_000, 3]);
+  const r = setup();
+  const handle = r.host.serviceFor('a', r.owner).acquire();
+  const acquires = (): number => r.posts.filter(p => p.t === 'xrAcquire').length;
+  const first = new Side(r.native);
+  r.host.receive(first.link('a', 1));
+  await settle();
+  await breakOnce(r, first, 1);
+  r.fire(REACQUIRE_MS);
+  assert.equal(acquires(), 2);
+  const second = new Side(r.native);
+  r.host.receive(second.link('a', 2));
+  await settle();
+  await breakOnce(r, second, 2);
+  assert.deepEqual(r.timers.filter(t => !t.cancelled).map(t => t.ms), [2 * REACQUIRE_MS], '第二次等 2 秒');
+  assert.equal(acquires(), 2);
+  r.fire(2 * REACQUIRE_MS);
+  assert.equal(acquires(), 3);
+  const third = new Side(r.native);
+  r.host.receive(third.link('a', 3));
+  await settle();
+  await breakOnce(r, third, 3);
+  assert.deepEqual(r.timers.filter(t => !t.cancelled), [], '没有等着的重新取用');
+  assert.equal(acquires(), 3, '不再取用');
+  assert.deepEqual(r.logs.at(-1), { id: 'a', text: 'vr: channel failed 3 times in 60 s, not acquiring again', level: 'error' });
+  assert.equal(handle.session, 'off');
+  assert.ok(third.mem.closed);
+  // 之后交来的段不用
+  const late = new Side(r.native);
+  r.host.receive(late.link('a', 3));
+  await settle();
+  assert.ok(r.native.closed.has(late.mapping));
+
+  // 两次之间隔了一分钟以上：各算各的
+  const q = setup();
+  q.host.serviceFor('a', q.owner).acquire();
+  for (const lease of [1, 2, 3, 4]) {
+    const side = new Side(q.native);
+    q.host.receive(side.link('a', lease));
+    await settle();
+    await breakOnce(q, side, lease);
+    q.fire(REACQUIRE_MS);
+    q.clock.ms += BREAK_WINDOW_MS;
+  }
+  assert.equal(q.posts.filter(p => p.t === 'xrAcquire').length, 5);
+  assert.ok(q.logs.every(l => l.level === 'warn'));
+});
+
+test('段读不了之后组件主动放掉：不重新取用，收尾照常；运行时停下(xrDown)结束收尾的照样重新取用', async () => {
+  const r = setup();
+  const handle = r.host.serviceFor('a', r.owner).acquire();
+  const side = new Side(r.native);
+  r.host.receive(side.link('a'));
+  await settle();
+  side.mem.broken = true;
+  side.frame(frameOf(2));
+  await settle();
+  handle.release();
+  assert.equal(r.posts.filter(p => p.t === 'xrRelease').length, 1, '已经放掉过的那一次不再发');
+  r.host.receive({ t: 'xrReleased', component: 'a', lease: 1 });
+  await settle();
+  assert.ok(side.mem.closed);
+  r.fire(REACQUIRE_MS);
+  assert.equal(r.posts.filter(p => p.t === 'xrAcquire').length, 1);
+
+  // 等着重新取用时放掉：取消
+  const w = setup();
+  const waiting = w.host.serviceFor('a', w.owner).acquire();
+  const one = new Side(w.native);
+  w.host.receive(one.link('a'));
+  await settle();
+  await breakOnce(w, one, 1);
+  waiting.release();
+  w.fire(REACQUIRE_MS);
+  assert.equal(w.posts.filter(p => p.t === 'xrAcquire').length, 1);
+
+  // 运行时停下结束收尾
+  const d = setup();
+  d.host.serviceFor('a', d.owner).acquire();
+  const two = new Side(d.native);
+  d.host.receive(two.link('a'));
+  await settle();
+  two.mem.broken = true;
+  two.frame(frameOf(2));
+  await settle();
+  d.host.receive({ t: 'xrDown', component: 'a', lease: 1 });
+  await settle();
+  assert.ok(two.mem.closed);
+  d.fire(REACQUIRE_MS);
+  assert.deepEqual(d.posts.at(-1), { t: 'xrAcquire', component: 'a', lease: 2, options: { spaces: ['standing'], frames: true, eyes: false } });
 });
 
 test('建退出事件失败：关掉段和快照事件，记一行 warn', async () => {

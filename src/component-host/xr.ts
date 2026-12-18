@@ -2,7 +2,7 @@
 // 等快照事件、读快照和事件队列、写期望状态和一次性指令、按时写心跳。原生部分(映射、事件、等待)经注入项，测试换成不碰原生库的。
 // 眼睛图像各在一段单独的共享内存里，句柄随结果到：结果一到这个句柄就归本进程，读出像素后关掉；没人等的、不合格的直接关掉。
 // 把手放掉(或用着的段读不了)后段还留着，接着读事件队列、关掉迟到的图像段，到运行时回话(xrReleased)或运行时停下(xrDown)为止；
-// 回话一直没到时过 RETIRE_MS 关掉并记一行 warn。
+// 回话一直没到时过 RETIRE_MS 关掉并记一行 warn。段读不了的把手收尾完后自动重新取用，接连读不了时隔得越来越久、到 BREAK_MAX 次停下。
 
 import type {
   LogLevel, XrActionSet, XrBox, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrOptions, XrRoom, XrService, XrSession, XrSpace, XrVec3,
@@ -23,6 +23,10 @@ export const ASK_MS = 5000;            // 等结果的指令(求交、游玩空�
 // 把手放掉后段留到运行时回话；回话一直没到时过这么久(毫秒)关掉段并记一行 warn。只是兜底：远大于运行时读回一张图的时限
 // (等 GPU 2 秒、拷贝 2 秒)，到这时运行时不会再往这一段交图像
 export const RETIRE_MS = 30_000;
+export const REACQUIRE_MS = 1000;      // 用着的段读不了、收尾完之后，等这么久(毫秒)乘以 BREAK_WINDOW_MS 里读不了的次数再重新取用
+export const BREAK_WINDOW_MS = 60_000; // 段接连读不了按这段时间(毫秒)里的次数算
+export const BREAK_MAX = 3;            // BREAK_WINDOW_MS 里读不了达到这么多次就不再重新取用
+const NO_LEASE = 0;                    // 没有取用着(取用编号从 1 起)
 const PIXEL_BYTES = 4;
 
 // 映射着的段：读写之外还能解除映射并关掉句柄
@@ -367,12 +371,12 @@ class Link {
   }
 }
 
-// 一个组件的一次取用(把手)
+// 一个组件的把手：组件放掉之前一直有效。向运行时的取用可以不止一次——用着的段读不了时放掉那一次、过一会儿用原来的选项再取用
 class Client implements XrHandle {
   private readonly host: XrHost;
   private readonly deps: XrHostDeps;
   readonly component: string;
-  readonly lease: number;              // 取用编号
+  lease = NO_LEASE;                    // 现在这一次取用的编号(acquire 时换新的)；两次取用之间为 NO_LEASE
   readonly options: Required<XrOptions>;
   private readonly frameFns = new Set<(frame: XrFrame) => void>();
   private readonly eventFns = new Set<(event: XrEvent) => void>();
@@ -384,16 +388,23 @@ class Client implements XrHandle {
   private link: Link | null = null;
   private gen = 0;                     // 交来段、运行时停下的次数：等原生库加载期间又交来新的段或运行时停了时，先交来的不用
   private down = false;                // 收到断开事件后还没有新的快照
-  private ended = false;               // 收到 xrFailed：这次取用结束了，之后交来的段都不用
+  private ended = false;               // 不再取用了(收到 xrFailed，或段接连读不了)：之后交来的段都不用
+  private breaks: number[] = [];       // 最近 BREAK_WINDOW_MS 里各次段读不了的时刻(deps.now)
+  private cancelRetry: () => void = () => undefined;   // 取消等着的那一次重新取用
   released = false;
   held: { forget(): void } | null = null;
 
-  constructor(host: XrHost, deps: XrHostDeps, component: string, lease: number, options: Required<XrOptions>) {
+  constructor(host: XrHost, deps: XrHostDeps, component: string, options: Required<XrOptions>) {
     this.host = host;
     this.deps = deps;
     this.component = component;
-    this.lease = lease;
     this.options = options;
+  }
+
+  // 向运行时取用一次：换一个新的取用编号，选项是把手的选项
+  acquire(): void {
+    this.lease = this.host.newLease();
+    this.deps.post({ t: 'xrAcquire', component: this.component, lease: this.lease, options: this.options });
   }
 
   get session(): XrSession {
@@ -491,10 +502,11 @@ class Client implements XrHandle {
   release(): void {
     if (this.released) return;
     this.released = true;
+    this.cancelRetry();
     this.held?.forget();
     this.host.forget(this);
-    this.deps.post({ t: 'xrRelease', component: this.component, lease: this.lease });
-    if (this.link) this.host.retire(this, this.link);
+    if (this.lease !== NO_LEASE) this.deps.post({ t: 'xrRelease', component: this.component, lease: this.lease });
+    if (this.link) this.host.retire(this, this.lease, this.link);
     this.link = null;
     this.latest = null;
     this.frameFns.clear();
@@ -535,15 +547,45 @@ class Client implements XrHandle {
     });
   }
 
-  // 用着的段读不了了：这次取用到此结束，和放掉一样收尾——告诉运行时放掉(它不再往这一段交图像)，段留到它回话。
-  // 把手之后一直是 off，组件要用时重新取用
+  // 用着的段读不了了：这一次取用和放掉一样收尾——告诉运行时放掉(它不再往这一段交图像)，段留到它回话；
+  // 组件拿到一份没连着的快照和断开事件。收尾完了自动重新取用(见 retry)，把手照旧有效，期望状态和图像留着、交来新段时重写。
+  // BREAK_WINDOW_MS 里读不了 BREAK_MAX 次时不再取用，记一行 error，把手之后一直是 off
   broken(link: Link): void {
     if (this.link !== link) return link.stop();
     this.link = null;
-    this.ended = true;
     this.gen++;
-    this.deps.post({ t: 'xrRelease', component: this.component, lease: this.lease });
-    this.host.retire(this, link);
+    const lease = this.lease;
+    this.lease = NO_LEASE;
+    this.deps.post({ t: 'xrRelease', component: this.component, lease });
+    const now = this.deps.now();
+    this.breaks = [...this.breaks.filter(t => now - t < BREAK_WINDOW_MS), now];
+    const again = this.breaks.length < BREAK_MAX;
+    if (!again) {
+      this.ended = true;
+      this.deps.log(this.component, `vr: channel failed ${BREAK_MAX} times in ${BREAK_WINDOW_MS / 1000} s, not acquiring again`, 'error');
+    }
+    this.host.retire(this, lease, link, again ? () => this.retry() : undefined);
+    this.offline();
+  }
+
+  // 读不了的段收尾完了：等 REACQUIRE_MS × 时间窗里读不了的次数，再取用
+  private retry(): void {
+    if (this.released) return;
+    this.cancelRetry = this.deps.after(REACQUIRE_MS * this.breaks.length, () => {
+      if (!this.released) this.acquire();
+    });
+  }
+
+  // 最近一帧连着时交给组件一份没连着的快照和断开事件
+  private offline(): void {
+    const latest = this.latest;
+    if (!latest || latest.session === 'off') return;
+    const was = !this.down;
+    this.frameIn({
+      seq: 0, time: this.deps.wall(), hz: 0, session: 'off', headset: '', dashboard: false,
+      poses: {}, controllers: { left: null, right: null }, actions: {}, layers: {},
+    });
+    if (was) this.eventIn({ kind: 'disconnected' });
   }
 
   warn(text: string): void {
@@ -577,14 +619,7 @@ class Client implements XrHandle {
     this.gen++;
     this.link?.stop();
     this.link = null;
-    const latest = this.latest;
-    if (!latest || latest.session === 'off') return;
-    const was = !this.down;
-    this.frameIn({
-      seq: 0, time: this.deps.wall(), hz: 0, session: 'off', headset: '', dashboard: false,
-      poses: {}, controllers: { left: null, right: null }, actions: {}, layers: {},
-    });
-    if (was) this.eventIn({ kind: 'disconnected' });
+    this.offline();
   }
 
   // 运行时交来段(第一次，或运行时重起后再交一次)：换用新段，等着结果的收 null，重写期望状态、重新上传图像
@@ -651,14 +686,18 @@ export class XrHost {
       acquire: options => {
         const normal = normalize(options);
         this.clients.get(component)?.release();
-        const lease = ++this.nextLease;
-        const client = new Client(this, this.deps, component, lease, normal);
+        const client = new Client(this, this.deps, component, normal);
         this.clients.set(component, client);
         client.held = owner.hold(() => client.release());
-        this.deps.post({ t: 'xrAcquire', component, lease, options: normal });
+        client.acquire();
         return client;
       },
     };
+  }
+
+  // 一个新的取用编号(本进程里每次加 1)
+  newLease(): number {
+    return ++this.nextLease;
   }
 
   // 把手放掉了
@@ -667,14 +706,15 @@ export class XrHost {
   }
 
   // 把手放掉了(或它的段读不了)，段 link 留着：运行时在处理放掉之前写进事件队列的图像段由它关掉。
-  // 运行时回话(xrReleased)或运行时停下(xrDown)时停下这一段；回话过 RETIRE_MS 还没到时记一行 warn 后停下
-  retire(client: Client, link: Link): void {
-    const key = `${client.component} ${client.lease}`;
+  // 运行时回话(xrReleased)或运行时停下(xrDown)时停下这一段；回话过 RETIRE_MS 还没到时记一行 warn 后停下。停下之后调 then
+  retire(client: Client, lease: number, link: Link, then?: () => void): void {
+    const key = `${client.component} ${lease}`;
     link.retire();
     const end = (): void => {
       cancel();
       this.retiring.delete(key);
       link.stop();
+      then?.();
     };
     const cancel = this.deps.after(RETIRE_MS, () => {
       client.warn(`vr: the runtime did not confirm the release in ${RETIRE_MS / 1000} s, closing the channel`);
