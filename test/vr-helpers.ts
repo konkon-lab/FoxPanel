@@ -284,7 +284,7 @@ export class Handle implements XrHandle {
 // 真的运行时(假后端、假的共享内存)和给组件的 ctx.xr：取用时运行时建段，把手直接读写这段内存。clock 是 performance.now 和运行时共用的时钟
 export class Bench {
   readonly backend = new FakeBackend();
-  readonly ipc = new FakeIpc();
+  readonly ipc = new FakeIpc(this.backend.heap);
   readonly runtime: Runtime;
   readonly posts: FromRuntime[] = [];    // 运行时发给主线程的
   readonly handles: Handle[] = [];       // 每次取用一个
@@ -308,8 +308,7 @@ export class Bench {
       this.runtime.receive({ t: 'acquire', component: COMPONENT, lease, pid: 1000, created: '77', options });
       const linked = this.posts.findLast(p => p.t === 'linked' && p.lease === lease);
       assert.ok(linked?.t === 'linked', '运行时没有交来段');
-      const mem = this.ipc.segments.get(BigInt(linked.mapping) - 10000n);
-      assert.ok(mem);
+      const mem = this.ipc.memoryOf(1000, BigInt(linked.mapping));
       const handle = new Handle(new Channel(mem, linked.eyes), () => this.runtime.receive({ t: 'release', component: COMPONENT, lease }));
       this.handles.push(handle);
       handle.pump();

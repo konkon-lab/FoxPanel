@@ -1,7 +1,7 @@
 // 不碰原生库的 Vr 和 Gpu：每次调用都记下来，悬浮窗口、动作、空间配置、纹理放在内存里；设备姿态、按键、哪个方法出错由外部设定。
 // 测试和模拟模式(sim.ts)用。站立空间的姿态由外部设定，原始空间的按「原始空间到站立空间的变换」(base)换算。
 
-import type { ActiveSet, Analog, Backend, Bitmap, Box, Digital, Frustum, Gpu, Handle, NativeHit, Origin, Pose, Quad, Reading, TextureInfo, Tip, Vr } from './backend.ts';
+import type { ActiveSet, Analog, Backend, Bitmap, Block, Box, Digital, Frustum, Gpu, Handle, NativeHit, Origin, Pose, Quad, Reading, TextureInfo, Tip, Vr } from './backend.ts';
 import { IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 
 // 一次调用：哪个对象、方法名、参数
@@ -37,6 +37,44 @@ class Recorder {
     this.calls.push({ on: this.on, name, args });
     const message = this.failures.get(name);
     if (message !== undefined) throw new Error(message);
+  }
+}
+
+// 假的原生内存：映射着的块按地址登记。拷贝时两头都要在登记着的块里、目标不能是只读的块，否则抛出(真的内存上是访问违例)；
+// 没登记的块解除映射时也抛出
+export class FakeHeap {
+  private next = 0x10000n;
+  private readonly blocks = new Map<bigint, { data: Uint8Array; readOnly: boolean }>();
+
+  // 登记一块映射着的内存，返回它的范围；readOnly 为真的不能写
+  map(data: Uint8Array, readOnly = false): Block {
+    const address = this.next;
+    this.next += BigInt(data.length) + 0x10000n;
+    this.blocks.set(address, { data, readOnly });
+    return { address, bytes: data.length };
+  }
+
+  unmap(block: Block): void {
+    if (!this.blocks.delete(block.address)) throw new Error(`地址 ${block.address} 处没有映射着的内存`);
+  }
+
+  // 现在映射着几块
+  get mapped(): number {
+    return this.blocks.size;
+  }
+
+  private at(block: Block, offset: number, bytes: number): { data: Uint8Array; readOnly: boolean } {
+    const found = this.blocks.get(block.address);
+    if (!found) throw new Error(`访问了没映射的内存 ${block.address}`);
+    if (!(offset >= 0 && bytes >= 0 && offset + bytes <= found.data.length && offset + bytes <= block.bytes)) throw new Error(`访问超出了内存块的范围：${offset} + ${bytes} > ${found.data.length}`);
+    return found;
+  }
+
+  copy(into: Block, at: number, from: Block, offset: number, bytes: number): void {
+    const dst = this.at(into, at, bytes);
+    const src = this.at(from, offset, bytes);
+    if (dst.readOnly) throw new Error(`写了只读的内存 ${into.address}`);
+    dst.data.set(src.data.subarray(offset, offset + bytes), at);
   }
 }
 
@@ -482,6 +520,7 @@ export class FakeBackend implements Backend {
   up = true;                                         // running 的返回值
   connectError: string | null = null;
   readonly calls: Call[] = [];
+  readonly heap = new FakeHeap();                    // 这个后端的显卡设备映射的内存都登记在这里
   readonly vrs: FakeVr[] = [];
   readonly gpus: FakeGpu[] = [];
   slept = 0;                                         // sleep 一共等了多少毫秒

@@ -154,6 +154,19 @@ export interface Segment {
   close(): void;
 }
 
+// 映射着的一块原生内存(地址和字节数)。内容只经 Ipc.copy 在原生内存之间拷，不进 JS
+export interface Block {
+  readonly address: bigint;
+  readonly bytes: number;
+}
+
+// 交给组件进程的一张图像所在的共享内存段：建好时映射着
+export interface Section {
+  readonly block: Block;                        // 映射的范围；detach、close 之后不能再用
+  detach(): bigint;                             // 解除映射并交出句柄(交给 Ipc.handOver)；之后 close 不做什么
+  close(): void;                                // 解除映射并关掉句柄；交出过句柄、关过时不做什么
+}
+
 // 别的进程：handle 是本进程里打开它的句柄，created 是它的创建时间(FILETIME)
 export interface Peer {
   handle: bigint;
@@ -163,6 +176,11 @@ export interface Peer {
 // 和组件进程之间的通道用的原生能力：共享内存、事件、进程句柄
 export interface Ipc {
   segment(size: number): Segment;               // 建一段不命名的共享内存并映射
+  section(bytes: number): Section;              // 建一段 bytes 字节的不命名共享内存并映射；失败时抛出
+  // 从 from 的 offset 处拷 bytes 字节到 into 的 at 处；超出任何一块的范围时抛出
+  copy(into: Block, at: number, from: Block, offset: number, bytes: number): void;
+  // 把 Section.detach 交出的句柄交给 peer(那边只能读)；本进程的句柄成功或失败都已关掉。返回那边的句柄值，失败时为 null
+  handOver(peer: Peer, handle: bigint): bigint | null;
   event(): bigint;                              // 自动复位的不命名事件
   signal(event: bigint): void;
   close(handle: bigint): void;

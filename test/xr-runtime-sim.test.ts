@@ -71,7 +71,7 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
   runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: {} });
   const linked = posts.find(p => p.t === 'linked');
   assert.ok(linked?.t === 'linked');
-  const side = new Side(ipc.segments.get(BigInt(linked.mapping) - 10000n) ?? assert.fail('没有段'), false);
+  const side = new Side(ipc.memoryOf(9, BigInt(linked.mapping)), false);
   side.send({ kind: 'image', name: 'dot', width: 1, height: 1, pixels: new Uint8Array([255, 0, 0, 255]) });
   side.desire({ layers: [{ key: 'dot', source: { image: 'dot' }, place: { space: 'standing', mat: SPOT }, meters: 0.25, shown: true }], sets: [{ name: '/actions/one', block: false }] });
   assert.ok(runtime.live);

@@ -2,8 +2,8 @@
 
 import koffi from 'koffi';
 import { isObject } from '../shared/util.ts';
-import { closeHandle, closeIn, createEvent, duplicateTo, exited, MappedMemory, openPeer, setEvent } from '../shared/xr-memory.ts';
-import type { ActiveSet, Analog, Backend, Digital, Gpu, Handle, Ipc, NativeHit, Origin, Pose, Quad, Tip, Vr } from './backend.ts';
+import { closeHandle, closeIn, copyBetween, createEvent, duplicateTo, exited, handOver, MappedMemory, openPeer, setEvent } from '../shared/xr-memory.ts';
+import type { ActiveSet, Analog, Backend, Block, Digital, Gpu, Handle, Ipc, NativeHit, Origin, Pose, Quad, Tip, Vr } from './backend.ts';
 import { GpuLost } from './native/com.ts';
 import { D3D } from './native/device.ts';
 import { closeOpenVr, openTables, runtimeRunning, useOpenVrDll } from './native/entry.ts';
@@ -371,6 +371,10 @@ export function sleep(ms: number): void {
   timer.wait(timer.handle, INFINITE);
 }
 
+// 从 offset 起的 bytes 字节都在 block 里
+const holds = (block: Block, offset: number, bytes: number): boolean =>
+  Number.isSafeInteger(offset) && Number.isSafeInteger(bytes) && offset >= 0 && bytes >= 0 && offset + bytes <= block.bytes;
+
 // 原生的共享内存、事件、进程句柄
 export function nativeIpc(): Ipc {
   return {
@@ -378,6 +382,15 @@ export function nativeIpc(): Ipc {
       const mem = MappedMemory.create(size);
       return { mem, handle: mem.handle, close: () => mem.close() };
     },
+    section: bytes => {
+      const mem = MappedMemory.create(bytes);
+      return { block: { address: mem.address, bytes }, detach: () => mem.detach(), close: () => mem.close() };
+    },
+    copy: (into, at, from, offset, bytes) => {
+      if (!holds(into, at, bytes) || !holds(from, offset, bytes)) throw new RangeError(`拷贝 ${bytes} 字节超出了内存块的范围`);
+      copyBetween(into.address + BigInt(at), from.address + BigInt(offset), bytes);
+    },
+    handOver,
     event: createEvent,
     signal: h => { setEvent(h); },
     close: h => { closeHandle(h); },

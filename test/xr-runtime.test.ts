@@ -41,6 +41,7 @@ test('取用：建段、复制进组件的进程并告诉主线程；有人取�
   assert.deepEqual(r.posts.filter(p => p.t === 'state').at(-1), { t: 'state', connected: false, headset: '' });
   // 两个组件的段、事件、进程句柄都放掉了
   assert.equal(r.ipc.closed.length, 6);
+  assert.deepEqual(r.ipc.open(), []);
 });
 
 test('取用：进程的创建时间对不上、打不开、复制不进去时回 failed，不连接', () => {
@@ -54,15 +55,15 @@ test('取用：进程的创建时间对不上、打不开、复制不进去时�
   assert.equal(r.runtime.live, false);
   assert.equal(r.backend.vrs.length, 0);
   // 建了一半的段和事件都放掉
-  assert.equal(r.ipc.segments.size, 1);
   assert.equal(r.ipc.closed.length, 4);
+  assert.deepEqual(r.ipc.open(), []);
   assert.deepEqual(r.ipc.closedIn, []);
   // 段复制进去了、事件没复制进去：关掉已复制进对方进程的段
   r.ipc.refuse = false;
   r.ipc.refuseAfter = 1;
   r.runtime.receive({ t: 'acquire', component: 'a.four', lease: 4, pid: 7, created: '1', options: {} });
-  const segment = [...r.ipc.segments.keys()].at(-1) ?? assert.fail('没有段');
-  assert.deepEqual(r.ipc.closedIn, [segment + 10000n]);
+  assert.equal(r.ipc.closedIn.length, 1);
+  assert.deepEqual([r.ipc.open(), r.ipc.open(7)], [[], []]);
   assert.equal(r.posts.filter(p => p.t === 'failed').length, 4);
 });
 

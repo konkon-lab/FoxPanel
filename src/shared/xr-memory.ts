@@ -1,4 +1,5 @@
-// VR 通道的原生部分(koffi)：建、打开、映射、关闭不命名的共享内存段和事件，把句柄复制进别的进程，等事件。
+// VR 通道的原生部分(koffi)：建、打开、映射、关闭不命名的共享内存段和事件，把句柄复制进或交给别的进程，等事件，
+// 原生内存之间的拷贝，只读地读出别的进程交来的段。
 // 运行时的工作线程和组件进程各用一份；koffi 的命名类型按线程各一份，这里只用不命名的声明。
 // koffi 在第一次调原生函数时才加载(组件进程不用 VR 时不加载)。
 
@@ -12,6 +13,7 @@ const koffi = (): typeof KoffiLib => (koffiLib ??= nodeRequire('koffi') as typeo
 
 const PAGE_READWRITE = 0x04;
 const FILE_MAP_ALL_ACCESS = 0xf001f;
+const FILE_MAP_READ = 0x4;
 const DUPLICATE_CLOSE_SOURCE = 0x1;
 const DUPLICATE_SAME_ACCESS = 0x2;
 const PROCESS_DUP_HANDLE = 0x40;
@@ -40,6 +42,7 @@ interface Native {
   lastError(): number;
   toMap(dst: bigint, src: Uint8Array, n: number): unknown;
   fromMap(dst: Uint8Array, src: bigint, n: number): unknown;
+  move(dst: bigint, src: bigint, n: number): unknown;
   alignedAlloc(bytes: number, align: number): unknown;
   initList(head: unknown): void;
   flushList(head: unknown): unknown;
@@ -68,6 +71,7 @@ function api(): Native {
     lastError: k.func('uint32 __stdcall GetLastError()') as Native['lastError'],
     toMap: c.func('void * memcpy(uintptr dst, const uint8 *src, size_t n)') as Native['toMap'],
     fromMap: c.func('void * memcpy(_Out_ uint8 *dst, uintptr src, size_t n)') as Native['fromMap'],
+    move: c.func('void * memcpy(uintptr dst, uintptr src, size_t n)') as Native['move'],
     alignedAlloc: c.func('void * _aligned_malloc(size_t bytes, size_t align)') as Native['alignedAlloc'],
     initList: k.func('void __stdcall InitializeSListHead(void *head)') as Native['initList'],
     flushList: k.func('void * __stdcall InterlockedFlushSList(void *head)') as Native['flushList'],
@@ -83,7 +87,7 @@ export class MappedMemory implements Memory {
   private readonly addr: bigint;
 
   private constructor(handle: bigint, view: unknown, size: number) {
-    this.handle = handle;
+    this.handle = BigInt(handle);   // koffi 把放得进 number 的 uint64 读成 number
     this.view = view;
     this.size = size;
     this.addr = koffi().address(view);
@@ -123,13 +127,59 @@ export class MappedMemory implements Memory {
     n.flushList(fenceHead);
   }
 
-  // 解除映射并关掉句柄；再调不做什么
+  // 映射的起始地址
+  get address(): bigint {
+    return this.addr;
+  }
+
+  // 解除映射并交出句柄(由调用方交给别的进程或关掉)，之后 close 不做什么；已解除映射时抛出
+  detach(): bigint {
+    if (!this.view) throw new Error('这一段已经解除映射');
+    api().unmap(this.view);
+    this.view = null;
+    return this.handle;
+  }
+
+  // 解除映射并关掉句柄；再调、交出过句柄时不做什么
   close(): void {
     if (!this.view) return;
     const n = api();
     n.unmap(this.view);
     n.close(this.handle);
     this.view = null;
+  }
+}
+
+// 原生内存之间拷 bytes 字节(两块不重叠)；地址和长度由调用方保证在各自映射着的范围里
+export function copyBetween(dst: bigint, src: bigint, bytes: number): void {
+  if (bytes > 0) api().move(dst, src, bytes);
+}
+
+// 段里的一张图：每行占 pitch 字节，其中前 row 字节是像素，共 rows 行
+export interface Rows {
+  pitch: number;
+  row: number;
+  rows: number;
+}
+
+// 只读地映射 handle 的段，把各行的像素依次拷进 into(至少 row × rows 字节)，再解除映射；
+// 成功或失败都关掉 handle，失败时抛出
+export function readRows(handle: bigint, shape: Rows, into: Uint8Array): void {
+  const n = api();
+  const { pitch, row, rows } = shape;
+  try {
+    if (into.length < row * rows) throw new Error(`缓冲 ${into.length} 字节，放不下 ${row * rows} 字节的像素`);
+    const view = n.map(handle, FILE_MAP_READ, 0, 0, (rows - 1) * pitch + row);
+    if (!view) throw new Error(`MapViewOfFile 失败 ${n.lastError()}`);
+    try {
+      const addr = koffi().address(view);
+      if (pitch === row) n.fromMap(into, addr, row * rows);
+      else for (let y = 0; y < rows; y++) n.fromMap(into.subarray(y * row, (y + 1) * row), addr + BigInt(y * pitch), row);
+    } finally {
+      n.unmap(view);
+    }
+  } finally {
+    n.close(handle);
   }
 }
 
@@ -170,6 +220,14 @@ export function duplicateTo(peer: Peer, handle: bigint): bigint | null {
   const n = api();
   const out = [0n];
   return n.duplicate(n.self(), handle, peer.handle, out, 0, false, DUPLICATE_SAME_ACCESS) ? BigInt(out[0] ?? 0n) : null;
+}
+
+// 把本进程里段的句柄交给 peer，那边只能读(FILE_MAP_READ)；本进程的这个句柄成功或失败都被关掉，调用方不能再用、不能再关。
+// 返回那边的句柄值；失败时为 null
+export function handOver(peer: Peer, handle: bigint): bigint | null {
+  const n = api();
+  const out = [0n];
+  return n.duplicate(n.self(), handle, peer.handle, out, FILE_MAP_READ, false, DUPLICATE_CLOSE_SOURCE) ? BigInt(out[0] ?? 0n) : null;
 }
 
 // 关掉 peer 里的句柄(复制回本进程时让它关掉源句柄，再关掉复制回来的这个)；返回关掉没有

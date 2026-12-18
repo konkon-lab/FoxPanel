@@ -7,8 +7,8 @@ import type { XrFrame } from '@konkon-lab/foxpanel-sdk';
 import { beat, BufferMemory, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, EyeArea, Ring, Slot, SNAPSHOT_MAX, type Layout } from '../src/shared/xr-channel.ts';
 import { decodeFrame, decodeIncoming, encodeCommand, encodeDesired, type XrCommand, type XrDesired, type XrIncoming } from '../src/shared/xr-codec.ts';
 import type { FromRuntime, XrFragment, XrStart } from '../src/shared/xr-thread.ts';
-import type { Ipc, Peer, Segment } from '../src/xr/backend.ts';
-import { FakeBackend } from '../src/xr/fake.ts';
+import type { Block, Ipc, Peer, Section, Segment } from '../src/xr/backend.ts';
+import { FakeBackend, FakeHeap } from '../src/xr/fake.ts';
 import { Runtime } from '../src/xr/runtime.ts';
 
 export const APP_KEY = 'test.app';
@@ -35,42 +35,164 @@ export function simpleActions(set: string): unknown {
   };
 }
 
-// 假的共享内存、事件和进程
+// 句柄指着的东西
+type Kernel =
+  | { kind: 'segment'; mem: BufferMemory }
+  | { kind: 'section'; data: Uint8Array }
+  | { kind: 'event' }
+  | { kind: 'process'; pid: number };
+
+const SELF = 0;   // 运行时所在进程在句柄表里的编号
+
+// 假的共享内存、事件和进程。每个进程一张句柄表(句柄值全局不重复)：用没开着的句柄、关两次都抛出，
+// 测试据此查漏掉没关的和关了两次的句柄
 export class FakeIpc implements Ipc {
-  readonly segments = new Map<bigint, BufferMemory>();
+  readonly heap: FakeHeap;
   readonly signals: bigint[] = [];
-  readonly closed: bigint[] = [];
+  readonly closed: bigint[] = [];                   // 运行时在本进程里关掉的句柄
+  readonly closedIn: bigint[] = [];                 // 运行时在别的进程里关掉的句柄
   readonly processes = new Map<number, bigint>();   // pid → 创建时间
   readonly dead = new Set<number>();                // 进程句柄有信号的 pid
-  refuse = false;                                   // 复制句柄失败
-  refuseAfter = Infinity;                           // 再复制这么多次之后失败
-  readonly closedIn: bigint[] = [];                 // 在别的进程里关掉的句柄
+  refuse = false;                                   // 把句柄复制进、交给别的进程失败
+  refuseAfter = Infinity;                           // 再成功这么多次之后失败
   private next = 100n;
-  private readonly peers = new Map<bigint, number>();
+  private readonly tables = new Map<number, Map<bigint, Kernel>>([[SELF, new Map()]]);
+
+  // heap：映射着的内存登记在哪(和假的显卡设备用同一个时两边的内存能互相拷)
+  constructor(heap = new FakeHeap()) {
+    this.heap = heap;
+  }
+
+  private table(pid: number): Map<bigint, Kernel> {
+    let t = this.tables.get(pid);
+    if (!t) this.tables.set(pid, t = new Map<bigint, Kernel>());
+    return t;
+  }
+
+  private add(pid: number, object: Kernel): bigint {
+    const handle = this.next++;
+    this.table(pid).set(handle, object);
+    return handle;
+  }
+
+  private take(pid: number, handle: bigint): Kernel {
+    const t = this.table(pid);
+    const object = t.get(handle);
+    if (!object) throw new Error(`进程 ${pid} 里句柄 ${handle} 没开着`);
+    t.delete(handle);
+    return object;
+  }
+
+  private pidOf(peer: Peer): number {
+    const p = this.table(SELF).get(peer.handle);
+    if (p?.kind !== 'process') throw new Error(`${peer.handle} 不是开着的进程句柄`);
+    return p.pid;
+  }
+
+  private refused(): boolean {
+    return this.refuse || this.refuseAfter-- <= 0;
+  }
+
+  // ---------- 测试用 ----------
+
+  // 进程 pid(不给时是运行时所在的进程)里开着的句柄
+  open(pid = SELF): bigint[] {
+    return [...this.table(pid).keys()];
+  }
+
+  // 进程 pid 里开着的某一种句柄
+  openOf(kind: Kernel['kind'], pid = SELF): bigint[] {
+    return [...this.table(pid)].filter(([, o]) => o.kind === kind).map(([h]) => h);
+  }
+
+  // 进程 pid 里的句柄 handle 指着的通道段
+  memoryOf(pid: number, handle: bigint): BufferMemory {
+    const o = this.table(pid).get(handle);
+    if (o?.kind !== 'segment') throw new Error(`进程 ${pid} 里 ${handle} 不是开着的通道段`);
+    return o.mem;
+  }
+
+  // 进程 pid 里的句柄 handle 指着的图像段的内容
+  bytesOf(pid: number, handle: bigint): Uint8Array {
+    const o = this.table(pid).get(handle);
+    if (o?.kind !== 'section') throw new Error(`进程 ${pid} 里 ${handle} 不是开着的图像段`);
+    return o.data;
+  }
+
+  // 进程 pid 自己关掉句柄
+  closeAt(pid: number, handle: bigint): void {
+    this.take(pid, handle);
+  }
+
+  // ---------- Ipc ----------
 
   segment(size: number): Segment {
     const mem = new BufferMemory(size);
-    const handle = this.next++;
-    this.segments.set(handle, mem);
-    return { mem, handle, close: () => { this.closed.push(handle); } };
+    const handle = this.add(SELF, { kind: 'segment', mem });
+    return { mem, handle, close: () => this.close(handle) };
   }
-  event(): bigint { return this.next++; }
+
+  section(bytes: number): Section {
+    const data = new Uint8Array(bytes);
+    const handle = this.add(SELF, { kind: 'section', data });
+    const block = this.heap.map(data);
+    let mapped = true;
+    const unmap = (): void => {
+      this.heap.unmap(block);
+      mapped = false;
+    };
+    return {
+      block,
+      detach: () => {
+        if (!mapped) throw new Error(`图像段 ${handle} 已经解除映射`);
+        unmap();
+        return handle;
+      },
+      close: () => {
+        if (!mapped) return;
+        unmap();
+        this.close(handle);
+      },
+    };
+  }
+
+  copy(into: Block, at: number, from: Block, offset: number, bytes: number): void {
+    this.heap.copy(into, at, from, offset, bytes);
+  }
+
+  handOver(peer: Peer, handle: bigint): bigint | null {
+    const pid = this.pidOf(peer);
+    const object = this.take(SELF, handle);
+    return this.refused() ? null : this.add(pid, object);
+  }
+
+  event(): bigint { return this.add(SELF, { kind: 'event' }); }
   signal(event: bigint): void { this.signals.push(event); }
-  close(handle: bigint): void { this.closed.push(handle); }
+
+  close(handle: bigint): void {
+    this.take(SELF, handle);
+    this.closed.push(handle);
+  }
+
   peer(pid: number): Peer | null {
     const created = this.processes.get(pid);
     if (created === undefined) return null;
-    const handle = this.next++;
-    this.peers.set(handle, pid);
-    return { handle, created };
+    return { handle: this.add(SELF, { kind: 'process', pid }), created };
   }
-  // 复制进别的进程的句柄是原句柄加 10000
-  duplicate(_peer: Peer, handle: bigint): bigint | null {
-    if (this.refuse || this.refuseAfter-- <= 0) return null;
-    return handle + 10000n;
+
+  duplicate(peer: Peer, handle: bigint): bigint | null {
+    const pid = this.pidOf(peer);
+    const object = this.table(SELF).get(handle);
+    if (!object) throw new Error(`复制了没开着的句柄 ${handle}`);
+    return this.refused() ? null : this.add(pid, object);
   }
-  closeIn(_peer: Peer, handle: bigint): void { this.closedIn.push(handle); }
-  exited(peer: Peer): boolean { return this.dead.has(this.peers.get(peer.handle) ?? -1); }
+
+  closeIn(peer: Peer, handle: bigint): void {
+    this.take(this.pidOf(peer), handle);
+    this.closedIn.push(handle);
+  }
+
+  exited(peer: Peer): boolean { return this.dead.has(this.pidOf(peer)); }
 }
 
 // 组件那一侧
@@ -149,7 +271,7 @@ let count = 0;
 export function rig(fragments: (root: string) => XrFragment[] = () => [], start: Partial<XrStart> = {}): Rig {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-runtime-'));
   const backend = new FakeBackend();
-  const ipc = new FakeIpc();
+  const ipc = new FakeIpc(backend.heap);
   const posts: FromRuntime[] = [];
   const clock = { t: 1000 };
   const runtime = new Runtime({
@@ -166,9 +288,7 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
       runtime.receive({ t: 'acquire', component, lease, pid, created: '77', options });
       const linked = posts.findLast(p => p.t === 'linked' && p.component === component && p.lease === lease);
       if (linked?.t !== 'linked') throw new Error(`${component} 没有 linked`);
-      const mem = ipc.segments.get(BigInt(linked.mapping) - 10000n);
-      if (!mem) throw new Error('没有段');
-      return new Side(mem, linked.eyes);
+      return new Side(ipc.memoryOf(pid, BigInt(linked.mapping)), linked.eyes);
     },
     release(component) {
       runtime.receive({ t: 'release', component, lease: leases.get(component) ?? 0 });
