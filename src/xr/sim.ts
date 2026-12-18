@@ -375,6 +375,7 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
         describe: texture => inner.describe(texture),
         same: (a, b) => inner.same(a, b),
         readFormat: format => inner.readFormat(format),
+        createSnapshot: (width, height, format) => inner.createSnapshot(width, height, format),
         createStaging: (width, height, format) => inner.createStaging(width, height, format),
         copyBox: (dst, src, box) => inner.copyBox(dst, src, box),
         submit: query => inner.submit(query),

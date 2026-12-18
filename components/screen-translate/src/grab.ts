@@ -3,8 +3,9 @@
 // SteamVR 刚启动时可能无法提供图像，间隔 GRAB_RETRY_MS 重试，最多 GRAB_TRIES 次。每帧调用一次 step，各步骤均不阻塞。
 //
 // 文字取自主眼的图像；另一只眼的图像用于计算文字的距离，须与主眼取自同一帧。游戏每帧更新两只眼的图像，依次复制期间画面可能已更新，
-// 因此同一时刻按主眼、另一只眼、主眼、另一只眼的次序请求四次读回(运行时在同一帧里依次开始)，两遍的像素均相同即为同一帧；
-// 否则重新读取，最多 PAIR_TRIES 次。
+// 因此一轮里同一时刻依次请求：主眼的整块、另一只眼的整块，再各读两只眼区域里均匀分布的 STRIPS 行(每行一次读回)。
+// 运行时把同一帧收到的请求按次序挨着复制，各行排在两个整块之后；各行的像素与整块里对应的行均相同，即两个整块取自同一帧，
+// 否则重新读取一轮，最多 PAIR_TRIES 轮。
 
 import type { XrBox as Box, XrEye, XrEyeImage } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
@@ -15,7 +16,18 @@ import { asMat, cropBox, pairBox, type EyeView, type Rect } from './frame.ts';
 export const GRAB_RETRY_MS = 200;   // 无法获取眼睛图像时的重试间隔(毫秒)
 export const GRAB_TRIES = 10;       // 获取眼睛图像的最大尝试次数
 export const PAIR_TRIES = 4;        // 为取得同一帧的两只眼，请求读回的最大轮数
+export const STRIPS = 8;            // 每只眼的整块之后再读回的行数，用于核对整块取自同一帧
 export const PROBE: Box = { left: 0, top: 0, right: 1, bottom: 1 };   // 了解一只眼的图像时读回的区域
+
+// 区域 box 里用于核对的各行(每行是一个单行的区域)：均匀分布，区域不足 STRIPS 行时每行一个
+export function stripsOf(box: Box): Box[] {
+  const height = box.bottom - box.top;
+  const count = Math.min(STRIPS, height);
+  return Array.from({ length: count }, (_, i) => {
+    const top = box.top + Math.floor((i + 0.5) * height / count);
+    return { left: box.left, top, right: box.right, bottom: top + 1 };
+  });
+}
 
 // 一只眼的图像：bitmap 为眼睛图像中 box 区域的像素，view 为获取图像那一帧该眼的姿态、视锥和图像宽高
 export interface EyeShot {
@@ -40,6 +52,7 @@ export interface GrabDeps {
   now(): number;                                         // 现在的时间(毫秒)
   eye(eye: XrEye, box: Box): Promise<XrEyeImage | null>; // 读回一只眼图像里的一块(姿态在站立空间里)；取不到时为 null
   head(): Mat34 | null;                                  // 最新一帧头显的姿态；无效时为 null
+  log(text: string): void;                               // 取到图像时记一行：读了几轮、有没有同一帧的另一只眼
 }
 
 const PENDING: GrabStep = { kind: 'pending' };
@@ -71,7 +84,13 @@ function shotOf(image: XrEyeImage | null): EyeShot | Unusable {
 
 const usable = (shot: EyeShot | Unusable | undefined): EyeShot | null => (shot && 'bitmap' in shot ? shot : null);
 
-const samePixels = (a: EyeShot, b: EyeShot | null): boolean => b !== null && Buffer.compare(a.bitmap.rgba, b.bitmap.rgba) === 0;
+// 单行的读回 strip 与整块 full 里同一行的像素相同；strip 用不了、不在整块里时为 false
+function sameRow(full: EyeShot, strip: EyeShot | null): boolean {
+  if (!strip || strip.box.left !== full.box.left || strip.box.right !== full.box.right || strip.box.top < full.box.top || strip.box.bottom > full.box.bottom) return false;
+  const row = full.bitmap.width * 4;
+  const from = (strip.box.top - full.box.top) * row;
+  return Buffer.compare(full.bitmap.rgba.subarray(from, from + strip.bitmap.rgba.length), strip.bitmap.rgba) === 0;
+}
 
 // 进行中的一步：等着的读回和收到结果后要做的事
 interface Waiting {
@@ -165,30 +184,43 @@ export class Grab {
     }
     const other = head && eyes.other && pairBox(view, viewOf(eyes.other, head), box);
     this.rounds++;
-    const reads = other ? [this.deps.eye(this.eye, box), this.deps.eye(this.mate, other), this.deps.eye(this.eye, box), this.deps.eye(this.mate, other)] : [this.deps.eye(this.eye, box)];
-    return this.wait(Promise.all(reads).then(images => this.compare(images.map(shotOf), other !== null)));
+    const rows = stripsOf(box);
+    const mainRead = this.deps.eye(this.eye, box);
+    if (!other) return this.wait(mainRead.then(image => this.settle(shotOf(image), null, false)));
+    const otherRead = this.deps.eye(this.mate, other);
+    const mainRows = rows.map(row => this.deps.eye(this.eye, row));
+    const otherRows = stripsOf(other).map(row => this.deps.eye(this.mate, row));
+    return this.wait(Promise.all([mainRead, otherRead, Promise.all(mainRows), Promise.all(otherRows)]).then(([main, mate, mainStrips, mateStrips]) => {
+      const pair = usable(shotOf(mate));
+      const mainShot = shotOf(main);
+      const full = usable(mainShot);
+      const steady = full !== null && pair !== null
+        && mainStrips.every(s => sameRow(full, usable(shotOf(s)))) && mateStrips.every(s => sameRow(pair, usable(shotOf(s))));
+      return this.settle(mainShot, steady ? pair : null, true);
+    }));
   }
 
   // 一轮读回的结果：主眼的用不了时取图失败(原因是主眼那一块的)，重读时用第一轮的主眼图像；
-  // 有另一只眼的一轮两遍像素都相同时完成，否则再读一轮(轮数用完时只给主眼的图像)
-  private compare(shots: (EyeShot | Unusable)[], paired: boolean): GrabStep | null {
-    const [first, ...rest] = shots;
+  // pair 是核对过与主眼同一帧的另一只眼(没有时为 null)。要另一只眼(paired)却没有时再读一轮，轮数用完时只给主眼的图像
+  private settle(first: EyeShot | Unusable, pair: EyeShot | null, paired: boolean): GrabStep | null {
     const main = usable(first);
     if (!main) {
       if (this.first) return { kind: 'done', ...this.first, pair: null };
-      const why = first && !('bitmap' in first) ? first : { fault: 'image' as const, detail: 'the eye image was not read back' };
+      const why = 'bitmap' in first ? { fault: 'image' as const, detail: 'the eye image was not read back' } : first;
       return { kind: 'failed', fault: why.fault, detail: why.detail };
     }
-    const [other = null, again = null, otherAgain = null] = rest.map(usable);
     this.first ??= main;
-    const steady = other !== null && samePixels(main, again) && samePixels(other, otherAgain);
-    if (paired && !steady && this.rounds < PAIR_TRIES) return null;
-    return { kind: 'done', ...main, pair: steady ? other : null };
+    if (paired && !pair && this.rounds < PAIR_TRIES) return null;
+    return { kind: 'done', ...main, pair };
   }
 
-  // 记录结果
+  // 记录结果；取到图像时记一行日志
   private end(result: GrabStep): GrabStep {
     this.ended = result;
+    if (result.kind === 'done') {
+      const { rounds } = this;
+      this.deps.log(`eye image read in ${rounds} ${rounds === 1 ? 'round' : 'rounds'}, ${result.pair ? 'both eyes are from the same frame' : 'no image of the other eye from the same frame'}`);
+    }
     return result;
   }
 }

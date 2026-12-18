@@ -342,6 +342,7 @@ export class NativeGpu implements Gpu {
   describe(texture: unknown) { return this.d3d.describe(texture); }
   same(a: unknown, b: unknown): boolean { return this.d3d.same(a, b); }
   readFormat(format: number): ReadFormat | null { return this.d3d.readFormat(format); }
+  createSnapshot(width: number, height: number, format: number): unknown { return this.d3d.createSnapshot(width, height, format); }
   createStaging(width: number, height: number, format: number): unknown { return this.d3d.createStaging(width, height, format); }
   copyBox(dst: unknown, src: unknown, box: Box): void { this.d3d.copyBox(dst, src, box); }
   submit(query: unknown): void { this.d3d.submit(query); }

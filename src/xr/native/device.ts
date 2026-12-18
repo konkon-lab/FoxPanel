@@ -213,6 +213,16 @@ export class D3D {
     return target ? { format: target[0], order: target[1] } : null;
   }
 
+  // 显存里的 width×height 纹理，格式为 format(可以是无类型的)：存放从别的纹理复制来的一块，显存之间的复制不经过系统内存
+  createSnapshot(width: number, height: number, format: number): unknown {
+    const out: unknown[] = [null];
+    check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
+      Width: width, Height: height, MipLevels: 1, ArraySize: 1, Format: format,
+      SampleCount: 1, SampleQuality: 0, Usage: 0, BindFlags: BIND_SHADER_RESOURCE, CPUAccessFlags: 0, MiscFlags: 0,
+    }, null, out), 'CreateTexture2D');
+    return out[0];
+  }
+
   // 能映射进内存的 width×height 读回用纹理
   createStaging(width: number, height: number, format: number): unknown {
     const out: unknown[] = [null];

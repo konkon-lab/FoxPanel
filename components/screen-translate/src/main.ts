@@ -188,7 +188,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
 
   const shot: Shot = new Shot({
     grab: rect => (session.connected
-      ? new Grab({ now: () => performance.now(), eye: (eye, box) => session.eye(eye, box), head: () => session.headPose() }, settings.eye, rect)
+      ? new Grab({ now: () => performance.now(), eye: (eye, box) => session.eye(eye, box), head: () => session.headPose(), log }, settings.eye, rect)
       : null),
     read,
     surface: async (grabbed, lines, rect) => {

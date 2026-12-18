@@ -1,10 +1,15 @@
-// 一次连接里眼睛图像的读回。组件要的一块图像按到的先后排队，在途的字节数有余量时开始：取镜像纹理、把这一块复制进读回用纹理；
-// GPU 做完后放掉镜像纹理，映射读回用纹理，建一段和它一样大的共享内存，每帧在原生内存之间拷不超过 chunk 字节(各组件的读回合用这个量，
-// 先到的先拷)；拷完核对一次显卡设备，解除映射、读回用纹理还回池里，把段的句柄交给组件的进程，结果写进它的事件队列。像素不进 JS。
+// 一次连接里眼睛图像的读回。组件要的一块图像按到的先后排队，在途的字节数有余量时开始：取镜像纹理，同一帧开始的各块先挨着
+// 各自复制进显存里的一张快照纹理(显存之间的复制快，各块取自合成器的同一帧画面的机会大)，再从快照复制进读回用纹理；
+// GPU 做完后放掉镜像纹理和快照，映射读回用纹理，建一段和它一样大的共享内存，每帧在原生内存之间拷不超过 chunk 字节(各组件的读回合用这个量，
+// 先到的先拷)；拷完核对一次显卡设备，解除映射、放掉读回用纹理，把段的句柄交给组件的进程，结果写进它的事件队列。像素不进 JS。
+// 快照和读回用纹理每次读回各建一张、用完就放：各次要的区域大小不同，留着也复用不上，还占着内存；
+// 建纹理的用时记在交出时的日志里(setup)，独立显卡上实测不到 1 毫秒。
+// 两只眼共用一张镜像纹理时不读：一只眼在纹理里占哪一块不知道。
 //
 // 归属：结果写进事件队列之后，段归组件(组件读完关掉句柄)，运行时不再碰它；写不进去时运行时立刻关掉交过去的句柄。
-// 放弃一次读回(组件放掉了、断开、超时、出错)只动运行时自己的东西，次序是 解除映射 → 放掉读回用纹理 → 关掉段，哪一步出错都接着做下一步。
-// 设备丢失这类错误照常抛给帧循环，由它断开；断开时 dispose 放弃全部读回。
+// 放弃一次读回(组件放掉了、断开、超时、出错)只动运行时自己的东西，次序是 解除映射 → 放掉快照 → 放掉读回用纹理 → 关掉段，
+// 哪一步出错都接着做下一步。
+// 显卡设备丢失照常抛给帧循环，由它断开，断开时 dispose 放弃全部读回；别的错误只让出错的那一次(或那一批)读回按没有回。
 
 import type { LogLevel, XrBox, XrEye, XrPose, XrSpace } from '@konkon-lab/foxpanel-sdk';
 import { EYE_BYTES_MAX, type EyeSection } from '../shared/xr-codec.ts';
@@ -17,12 +22,12 @@ import type { FramePoses } from './spaces.ts';
 
 export const EYE_WAIT_MS = 2000;      // 一次读回从指令到 GPU 做完(排队也算)最多这么久(毫秒)，到时按没有回
 export const EYE_COPY_MS = 2000;      // GPU 做完后到交给组件最多这么久(毫秒)，到时按没有回；两段加一帧要短于组件等结果的时限
-export const POOL_IDLE_MS = 5000;     // 读回用纹理闲了这么久就放掉(毫秒)
 export const SLOW_COPY_MS = 8;        // 一帧里为一次读回拷像素超过这么久时记一行(毫秒)
 export const LARGE_BYTES = 1024 * 1024;   // 像素不少于这么多字节的读回算大图：交出单占一帧，交出时记各段的用时
 const PIXEL_BYTES = 4;
 
-// 读回的上限(字节)：chunk 一帧里最多拷这么多，flight 在途的读回(已开始、还没交给组件)的像素合计最多这么多，image 一张图最多这么多
+// 读回的上限(字节)：chunk 一帧里最多拷这么多，flight 在途的读回(已开始、还没交给组件)的像素合计最多这么多，image 一张图的像素最多这么多。
+// flight、image 量的都是像素的字节数(区域宽 × 高 × 4)，读回用纹理每行多出的字节不计
 export interface EyeLimits {
   chunk: number;
   flight: number;
@@ -59,19 +64,12 @@ interface Mirror {
   info: TextureInfo;
 }
 
-// 同一帧里开始的几次读回：复制命令一起提交，query 上看 GPU 做完没有；做完(或都放弃了)时放掉查询和镜像纹理
+// 同一帧里开始的几次读回：复制命令一起提交，query 上看 GPU 做完没有；做完(或都放弃了)时放掉查询和镜像纹理，做完时各次的快照也放掉
 interface Batch {
   query: unknown;
   mirrors: Mirror[];
   missing: Set<XrEye>;        // 这一批里取不到镜像纹理的眼
   reads: Read[];              // 还在等 GPU 的读回
-}
-
-// 读回用纹理的规格
-interface StagingKind {
-  width: number;
-  height: number;
-  format: number;
 }
 
 // 映射之后：拷进段里的进度和用时
@@ -90,14 +88,15 @@ interface Copying {
 // 开始之后的一次读回
 interface Shot {
   batch: Batch | null;        // 等 GPU 的那一批；GPU 做完后为 null
-  staging: unknown;
-  kind: StagingKind;
+  snapshot: unknown;          // 显存里这一块的快照；GPU 做完后放掉、为 null
+  staging: unknown;           // 这一块大小的读回用纹理，这次读回结束时放掉
   order: PixelOrder;
   image: { width: number; height: number };   // 整只眼图像的像素
   frustum: Frustum;
   eyeToHead: Mat34;
   head: XrPose;
   started: number;
+  setupMs: number;            // 建快照和读回用纹理用了多久(毫秒)
   ready: number;              // GPU 做完的时刻
   copy: Copying | null;
 }
@@ -112,6 +111,12 @@ interface Read extends EyeRequest {
   shot: Shot | null;
 }
 
+// 一帧里推进一次读回的结果：copied 拷了多少字节，last 为真时这一帧不再推进后面的读回
+interface Turn {
+  copied: number;
+  last: boolean;
+}
+
 // 出错也接着做下一步的收尾
 function quiet(fn: () => void): void {
   try {
@@ -121,55 +126,21 @@ function quiet(fn: () => void): void {
 
 const ms = (n: number): string => n.toFixed(1);
 
-// 闲着的读回用纹理：规格相同的接着用，闲了 POOL_IDLE_MS 的放掉
-class StagingPool {
-  private readonly gpu: Gpu;
-  private idle: { staging: unknown; kind: StagingKind; since: number }[] = [];
-
-  constructor(gpu: Gpu) {
-    this.gpu = gpu;
-  }
-
-  take(kind: StagingKind): unknown {
-    const i = this.idle.findIndex(e => e.kind.width === kind.width && e.kind.height === kind.height && e.kind.format === kind.format);
-    const found = i < 0 ? undefined : this.idle.splice(i, 1)[0];
-    return found ? found.staging : this.gpu.createStaging(kind.width, kind.height, kind.format);
-  }
-
-  give(staging: unknown, kind: StagingKind, now: number): void {
-    this.idle.push({ staging, kind, since: now });
-  }
-
-  sweep(now: number): void {
-    const old = this.idle.filter(e => now - e.since >= POOL_IDLE_MS);
-    if (old.length === 0) return;
-    this.idle = this.idle.filter(e => !old.includes(e));
-    for (const e of old) this.gpu.release(e.staging);
-  }
-
-  dispose(): void {
-    for (const e of this.idle.splice(0)) quiet(() => this.gpu.release(e.staging));
-  }
-}
+const SHARED = 'eye images cannot be read: both eyes share one texture, which is not supported';
 
 export class EyeReads {
   private readonly deps: EyeDeps;
-  private readonly pool: StagingPool;
   private reads: Read[] = [];              // 没结束的读回，按到的先后
   private batches: Batch[] = [];
   private described = false;               // 这次连接记过镜像纹理的样子
+  private shared: boolean | null = null;   // 两只眼的镜像是同一张纹理；两只眼都取到过才知道，之前为 null
 
   constructor(deps: EyeDeps) {
     this.deps = deps;
-    this.pool = new StagingPool(deps.gpu);
   }
 
-  // 没结束的读回有几次
-  get pending(): number {
-    return this.reads.length;
-  }
-
-  // 组件 client 要一块图像：排进队里，之后一定回它一次(它被放掉时除外)；这一块超过一张图的上限时马上按没有回
+  // 组件 client 要一块图像：排进队里，之后一定回它一次(它被放掉时除外)。这一块的像素超过一张图的上限、
+  // 已知两只眼共用一张镜像纹理(一只眼在纹理里占哪一块不知道，不猜)时马上按没有回
   request(client: Client, req: EyeRequest, now: number): void {
     const width = req.box.right - req.box.left;
     const height = req.box.bottom - req.box.top;
@@ -179,16 +150,20 @@ export class EyeReads {
       this.answer(read, null);
       return;
     }
+    if (this.shared) {
+      this.deps.warnOnce(SHARED);
+      this.answer(read, null);
+      return;
+    }
     this.reads.push(read);
   }
 
-  // 一帧：到时的按没有回 → 开始排着的 → 看 GPU 做完没有 → 拷像素、交给组件 → 放掉闲久了的读回用纹理
+  // 一帧：到时的按没有回 → 开始排着的 → 看 GPU 做完没有 → 拷像素、交给组件
   step(now: number, poses: FramePoses): void {
     this.expire(now);
     this.admit(now, poses);
     this.poll(now);
-    this.copy(now);
-    this.pool.sweep(now);
+    this.copy();
   }
 
   // 组件被放掉了：它的读回都放弃，不回
@@ -196,11 +171,16 @@ export class EyeReads {
     for (const r of this.reads.filter(r => r.client === client)) this.end(r, false);
   }
 
-  // 断开：没结束的读回都放弃并按没有回，读回用纹理都放掉
+  // 断开：没结束的读回都放弃并按没有回
   dispose(): void {
     for (const r of [...this.reads]) this.end(r, true);
     for (const b of [...this.batches]) this.closeBatch(b);
-    this.pool.dispose();
+  }
+
+  // 一次读回或一批读回出错(不是设备丢失)：记一行，由调用方把它们按没有回；设备丢了的抛给帧循环
+  private failed(e: unknown, who: string): void {
+    if (this.deps.lost(e)) throw e;
+    this.deps.log(`${who}eye image: ${errorText(e)}`, 'warn');
   }
 
   // 回一次读回的结果(null = 没有)；返回写进组件的事件队列没有
@@ -220,7 +200,7 @@ export class EyeReads {
     if (answer) this.answer(r, null);
   }
 
-  // 放掉一次读回占着的：解除映射 → 放掉读回用纹理 → 关掉段；它那一批没有读回在等了时收掉那一批
+  // 放掉一次读回占着的：解除映射 → 放掉快照 → 放掉读回用纹理 → 关掉段；它那一批没有读回在等了时收掉那一批
   private free(r: Read): void {
     const { shot } = r;
     if (!shot) return;
@@ -228,6 +208,7 @@ export class EyeReads {
     const { gpu } = this.deps;
     const { copy, batch } = shot;
     if (copy) quiet(() => gpu.unmap(shot.staging));
+    quiet(() => gpu.release(shot.snapshot));
     quiet(() => gpu.release(shot.staging));
     if (copy?.section) quiet(() => copy.section?.close());
     if (!batch) return;
@@ -261,8 +242,9 @@ export class EyeReads {
     }
   }
 
-  // 按先后开始排着的读回，在途的量放不下排在最前的那一次时停下。这一帧开始的是一批：取镜像纹理、排复制命令、一起提交。
-  // 中途出错时这一批都按没有回、用到的都放掉；设备丢了的再抛给帧循环
+  // 按先后开始排着的读回，在途的量放不下排在最前的那一次时停下。这一帧开始的是一批：取镜像纹理、建好各自的快照和读回用纹理，
+  // 看两只眼是不是共用一张镜像纹理(共用时这一批都按没有回)，再挨着排「镜像纹理 → 快照」的复制(中间不建纹理、不提交)，
+  // 然后排「快照 → 读回用纹理」的复制，一起提交。中途出错时这一批都按没有回、用到的都放掉；设备丢了的再抛给帧循环
   private admit(now: number, poses: FramePoses): void {
     const picked: Read[] = [];
     let flight = this.flight();
@@ -277,27 +259,40 @@ export class EyeReads {
     const batch: Batch = { query: null, mirrors: [], missing: new Set(), reads: [] };
     this.batches.push(batch);
     try {
-      for (const r of picked) this.begin(batch, r, now, poses);
+      const begun = picked.flatMap(r => {
+        const mirror = this.begin(batch, r, now, poses);
+        return mirror && r.shot ? [{ r, shot: r.shot, mirror }] : [];
+      });
+      this.inspect(batch);
+      if (this.shared) {
+        this.deps.warnOnce(SHARED);
+        for (const { r } of begun) this.end(r, true);
+      } else {
+        for (const { r, shot, mirror } of begun) gpu.copyBox(shot.snapshot, mirror.texture, r.box);
+        for (const { r, shot } of begun) gpu.copyBox(shot.staging, shot.snapshot, { left: 0, top: 0, right: r.width, bottom: r.height });
+      }
       if (batch.reads.length > 0) {
         batch.query = gpu.createQuery();
         gpu.submit(batch.query);
       }
-      this.describe(batch);
     } catch (e) {
       for (const r of picked) if (this.reads.includes(r)) this.end(r, true);
       this.closeBatch(batch);
-      if (this.deps.lost(e)) throw e;
-      this.deps.log(`eye image: ${errorText(e)}`, 'warn');
+      this.failed(e, '');
       return;
     }
     if (batch.reads.length === 0) this.closeBatch(batch);
   }
 
-  // 开始一次读回：这一块复制进读回用纹理(只排命令)。取不到镜像纹理、读不了这种纹理、区域不在图像里时按没有回
-  private begin(batch: Batch, r: Read, now: number, poses: FramePoses): void {
+  // 开始一次读回：建它的快照(格式和镜像纹理相同)和读回用纹理，记下视锥和头显姿态，返回要复制的镜像纹理。
+  // 取不到镜像纹理、读不了这种纹理、区域不在图像里时按没有回，返回 null
+  private begin(batch: Batch, r: Read, now: number, poses: FramePoses): Mirror | null {
     const { vr, gpu } = this.deps;
     const mirror = this.mirrorOf(batch, r.eye);
-    if (!mirror) return this.end(r, true);
+    if (!mirror) {
+      this.end(r, true);
+      return null;
+    }
     const { info } = mirror;
     const target = gpu.readFormat(info.format);
     const { left, top, right, bottom } = r.box;
@@ -307,17 +302,21 @@ export class EyeReads {
           : null;
     if (!target || why) {
       this.deps.log(`${r.client.component} eye image: ${why}`, 'warn');
-      return this.end(r, true);
+      this.end(r, true);
+      return null;
     }
     const frustum = vr.frustum(r.eye);
     const eyeToHead = vr.eyeToHead(r.eye);
-    const kind: StagingKind = { width: r.width, height: r.height, format: target.format };
+    const at = this.deps.now();
+    const snapshot = gpu.createSnapshot(r.width, r.height, info.format);
     r.shot = {
-      batch, staging: this.pool.take(kind), kind, order: target.order, image: { width: info.width, height: info.height },
-      frustum, eyeToHead, head: poses[r.space](0), started: now, ready: 0, copy: null,
+      batch, snapshot, staging: null, order: target.order, image: { width: info.width, height: info.height },
+      frustum, eyeToHead, head: poses[r.space](0), started: now, setupMs: 0, ready: 0, copy: null,
     };
     batch.reads.push(r);
-    gpu.copyBox(r.shot.staging, mirror.texture, r.box);
+    r.shot.staging = gpu.createStaging(r.width, r.height, target.format);
+    r.shot.setupMs = this.deps.now() - at;
+    return mirror;
   }
 
   // 这一批里 eye 这只眼的镜像纹理(一批里每只眼取一次)；取不到时记一次、为 null
@@ -346,12 +345,11 @@ export class EyeReads {
     return mirror;
   }
 
-  // 每次连接记一行镜像纹理的样子：尺寸、格式和通道次序、两只眼是不是同一张纹理、再取一次给的是不是同一张。
-  // 为此另取的镜像纹理记完就还；出错时只记一行(设备丢了的照常抛出)
-  private describe(batch: Batch): void {
+  // 看镜像纹理的样子：两只眼是不是同一张纹理(两只眼都取得到时才知道，知道之后不再看)；每次连接第一次看时记一行
+  // 尺寸、格式和通道次序、两只眼是不是同一张、再取一次给的是不是同一张。为此另取的镜像纹理看完就还
+  private inspect(batch: Batch): void {
     const first = batch.mirrors[0];
-    if (this.described || !first) return;
-    this.described = true;
+    if (this.shared !== null || !first) return;
     const { gpu } = this.deps;
     const extra: Mirror[] = [];
     const again = (eye: XrEye): Mirror | null => {
@@ -365,29 +363,42 @@ export class EyeReads {
     try {
       const mate: XrEye = first.eye === 0 ? 1 : 0;
       const other = batch.mirrors.find(m => m.eye === mate) ?? again(mate);
+      if (other) this.shared = gpu.same(first.texture, other.texture);
+      if (this.described) return;
+      this.described = true;
       const repeat = again(first.eye);
       const { info } = first;
       const order = gpu.readFormat(info.format)?.order ?? 'not readable';
       const samples = info.samples === 1 ? '' : `, ${info.samples} samples`;
-      const shared = !other ? 'the other eye is not available' : gpu.same(first.texture, other.texture) ? 'both eyes share one texture' : 'each eye has its own texture';
+      const pair = this.shared === null ? 'the other eye is not available' : this.shared ? 'both eyes share one texture' : 'each eye has its own texture';
       const stable = !repeat ? 'a second request failed' : gpu.same(first.texture, repeat.texture) ? 'a second request returns the same texture' : 'a second request returns another texture';
-      this.deps.log(`eye image ${info.width}x${info.height}, format ${info.format} (${order})${samples}; ${shared}; ${stable}`);
-    } catch (e) {
-      if (this.deps.lost(e)) throw e;
-      this.deps.log(`eye image could not be described: ${errorText(e)}`, 'warn');
+      this.deps.log(`eye image ${info.width}x${info.height}, format ${info.format} (${order})${samples}; ${pair}; ${stable}`);
     } finally {
       this.returnMirrors(extra);
     }
   }
 
-  // GPU 做完的一批：放掉查询和镜像纹理，它的读回等着拷
+  // GPU 做完的一批：放掉各次的快照、查询和镜像纹理，它的读回等着拷。查询出错(不是设备丢失)的一批都按没有回
   private poll(now: number): void {
     for (const batch of [...this.batches]) {
-      if (!this.deps.gpu.done(batch.query)) continue;
+      let done: boolean;
+      try {
+        done = this.deps.gpu.done(batch.query);
+      } catch (e) {
+        for (const r of [...batch.reads]) this.end(r, true);
+        this.closeBatch(batch);
+        this.failed(e, '');
+        continue;
+      }
+      if (!done) continue;
       for (const r of batch.reads) {
-        if (!r.shot) continue;
-        r.shot.batch = null;
-        r.shot.ready = now;
+        const { shot } = r;
+        if (!shot) continue;
+        shot.batch = null;
+        shot.ready = now;
+        const { snapshot } = shot;
+        shot.snapshot = null;
+        this.deps.gpu.release(snapshot);
       }
       batch.reads = [];
       this.closeBatch(batch);
@@ -396,73 +407,75 @@ export class EyeReads {
 
   // 这一帧拷像素：按先后给 GPU 做完的读回映射、建段、拷，合计不超过 chunk 字节；拷完的交给组件。
   // 排在最前的还映射不了时停下，下一帧再试。大图(不少于 LARGE_BYTES)的交出要解除一大段内存的映射、耗时几毫秒：
-  // 拷完的下一帧才交出，交出的那一帧不再做别的读回
-  private copy(now: number): void {
-    const { gpu, ipc, limits } = this.deps;
-    let budget = limits.chunk;
+  // 拷完的下一帧才交出，交出的那一帧不再做别的读回。一次读回出错(映射不了、建不了段，不是设备丢失)时只有它按没有回
+  private copy(): void {
+    let budget = this.deps.limits.chunk;
     for (const r of [...this.reads]) {
       const shot = r.shot;
       if (!shot || shot.batch) continue;
       if (budget <= 0) break;
-      if (!shot.copy) {
-        const at = this.deps.now();
-        const mapped = gpu.map(shot.staging);
-        if (!mapped) break;
-        const row = r.width * PIXEL_BYTES;
-        const total = (r.height - 1) * mapped.pitch + row;
-        shot.copy = { mapped, section: null, total, done: 0, mapMs: 0, copyMs: 0, frames: 0, longest: 0, slow: false };
-        const size = mapped.pitch * r.height;
-        const why = mapped.pitch < row || mapped.block.bytes < total ? `row pitch ${mapped.pitch} does not hold ${r.width} pixels`
-          : size > limits.image ? `${size} bytes are over the limit of ${limits.image} bytes` : null;
-        if (why === null) {
-          try {
-            shot.copy.section = ipc.section(size);
-          } catch (e) {
-            this.deps.log(`${r.client.component} eye image: ${errorText(e)}`, 'warn');
-          }
-        } else this.deps.log(`${r.client.component} eye image: ${why}`, 'warn');
-        if (!shot.copy.section) {
-          this.end(r, true);
-          continue;
-        }
-        shot.copy.mapMs = this.deps.now() - at;
+      let turn: Turn;
+      try {
+        turn = this.advance(r, shot, budget);
+      } catch (e) {
+        if (this.reads.includes(r)) this.end(r, true);
+        this.failed(e, `${r.client.component} `);
+        continue;
       }
-      const { copy } = shot;
-      const { section } = copy;
-      if (!section) continue;
-      const large = r.bytes >= LARGE_BYTES;
-      if (copy.done < copy.total) {
-        const n = Math.min(budget, copy.total - copy.done);
-        const at = this.deps.now();
-        ipc.copy(section.block, copy.done, copy.mapped.block, copy.done, n);
-        const took = this.deps.now() - at;
-        copy.done += n;
-        budget -= n;
-        copy.frames++;
-        copy.copyMs += took;
-        copy.longest = Math.max(copy.longest, took);
-        if (took > SLOW_COPY_MS && !copy.slow) {
-          copy.slow = true;
-          this.deps.log(`${r.client.component} eye image: copying ${n} bytes took ${ms(took)} ms in one frame`, 'warn');
-        }
-        // 没拷完的下一帧接着拷；大图拷完的这一帧不交出
-        if (copy.done < copy.total || large) break;
-      }
-      this.publish(r, shot, copy, section, now);
-      if (large) break;
+      budget -= turn.copied;
+      if (turn.last) break;
     }
   }
 
-  // 拷完的一次读回交给组件：核对设备 → 解除映射、读回用纹理还回池里 → 段的句柄交给组件的进程 → 结果写进事件队列。
-  // 核对和解除映射出错时这次读回还在名单里，由断开收尾；从名单里拿掉之后的每一步只做一次
-  private publish(r: Read, shot: Shot, copy: Copying, section: Section, now: number): void {
+  // 推进一次 GPU 做完的读回：没映射的先映射、建段(映射不了时等下一帧)；没拷完的拷至多 budget 字节；拷完的交给组件
+  private advance(r: Read, shot: Shot, budget: number): Turn {
+    const { gpu, ipc } = this.deps;
+    if (!shot.copy) {
+      const at = this.deps.now();
+      const mapped = gpu.map(shot.staging);
+      if (!mapped) return { copied: 0, last: true };
+      const row = r.width * PIXEL_BYTES;
+      const total = (r.height - 1) * mapped.pitch + row;
+      shot.copy = { mapped, section: null, total, done: 0, mapMs: 0, copyMs: 0, frames: 0, longest: 0, slow: false };
+      if (mapped.pitch < row || mapped.block.bytes < total) throw new Error(`row pitch ${mapped.pitch} does not hold ${r.width} pixels`);
+      shot.copy.section = ipc.section(mapped.pitch * r.height);
+      shot.copy.mapMs = this.deps.now() - at;
+    }
+    const { copy } = shot;
+    const { section } = copy;
+    if (!section) throw new Error('the image has no shared memory');
+    const large = r.bytes >= LARGE_BYTES;
+    let copied = 0;
+    if (copy.done < copy.total) {
+      copied = Math.min(budget, copy.total - copy.done);
+      const at = this.deps.now();
+      ipc.copy(section.block, copy.done, copy.mapped.block, copy.done, copied);
+      const took = this.deps.now() - at;
+      copy.done += copied;
+      copy.frames++;
+      copy.copyMs += took;
+      copy.longest = Math.max(copy.longest, took);
+      if (took > SLOW_COPY_MS && !copy.slow) {
+        copy.slow = true;
+        this.deps.log(`${r.client.component} eye image: copying ${copied} bytes took ${ms(took)} ms in one frame`, 'warn');
+      }
+      // 没拷完的下一帧接着拷；大图拷完的这一帧不交出
+      if (copy.done < copy.total || large) return { copied, last: true };
+    }
+    this.publish(r, shot, copy, section);
+    return { copied, last: large };
+  }
+
+  // 拷完的一次读回交给组件：核对设备 → 解除映射、放掉读回用纹理 → 段的句柄交给组件的进程 → 结果写进事件队列。
+  // 核对和解除映射出错时这次读回还在名单里，由调用方或断开收尾；从名单里拿掉之后的每一步只做一次
+  private publish(r: Read, shot: Shot, copy: Copying, section: Section): void {
     const { gpu } = this.deps;
     const at = this.deps.now();
     gpu.check();
     gpu.unmap(shot.staging);
     this.reads = this.reads.filter(x => x !== r);
     r.shot = null;
-    this.pool.give(shot.staging, shot.kind, now);
+    quiet(() => gpu.release(shot.staging));
     const bytes = copy.mapped.pitch * r.height;
     const theirs = r.client.handOver(section.detach());
     if (theirs === null) {
@@ -480,7 +493,7 @@ export class EyeReads {
       return;
     }
     if (r.bytes < LARGE_BYTES) return;
-    this.deps.log(`${r.client.component} eye ${r.eye} image ${r.width}x${r.height}, ${bytes} bytes: queued ${ms(shot.started - r.asked)} ms, gpu ${ms(shot.ready - shot.started)} ms, `
+    this.deps.log(`${r.client.component} eye ${r.eye} image ${r.width}x${r.height}, ${bytes} bytes: queued ${ms(shot.started - r.asked)} ms, setup ${ms(shot.setupMs)} ms, gpu ${ms(shot.ready - shot.started)} ms, `
       + `map ${ms(copy.mapMs)} ms, copy ${ms(copy.copyMs)} ms in ${copy.frames} frames (longest ${ms(copy.longest)} ms), publish ${ms(this.deps.now() - at)} ms`);
   }
 }

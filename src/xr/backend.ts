@@ -148,6 +148,7 @@ export interface Gpu {
 
   // ---------- 读回 ----------
   readFormat(format: number): ReadFormat | null; // 这种格式的纹理读回时用的格式和通道次序；不能读回时为 null
+  createSnapshot(width: number, height: number, format: number): unknown;  // 显存里的一张纹理，存放复制来的一块图像(格式和来源相同)
   createStaging(width: number, height: number, format: number): unknown;   // 能映射进内存的读回用纹理
   copyBox(dst: unknown, src: unknown, box: Box): void;   // 排一条命令：src 里 box 这一块复制到 dst 的左上角
   submit(query: unknown): void;                  // 在 query 上标记并提交排着的命令

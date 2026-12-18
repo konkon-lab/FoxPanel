@@ -411,10 +411,12 @@ export class FakeVr extends Recorder implements Vr {
 }
 
 // 显卡设备的对象。texture 的 mirror 是它是哪只眼的镜像纹理(不是镜像纹理时为 null)；
+// snapshot 是显存里存一块图像的纹理，data 是复制进来的内容(每像素 4 字节，没复制过时全 0)；
 // staging 的 data 是它的内容(每行 pitch 字节)，block 是映射着时的范围
 export type FakeGpuObject =
   | { kind: 'query'; id: number; released: boolean }
   | { kind: 'texture'; id: number; released: boolean; width: number; height: number; frames: bigint[]; mirror: 0 | 1 | null }
+  | { kind: 'snapshot'; id: number; released: boolean; width: number; height: number; format: number; data: Uint8Array }
   | { kind: 'source'; id: number; released: boolean; handle: bigint }
   | { kind: 'staging'; id: number; released: boolean; width: number; height: number; format: number; pitch: number; data: Uint8Array; block: Block | null };
 
@@ -518,6 +520,7 @@ export class FakeGpu extends Recorder implements Gpu {
   describe(texture: unknown): TextureInfo {
     this.note('describe', texture);
     const t = this.own(texture);
+    if (t?.kind === 'snapshot') return { width: t.width, height: t.height, format: t.format, samples: 1 };
     if (t?.kind !== 'texture') return { width: 0, height: 0, format: 0, samples: 0 };
     return { width: t.width, height: t.height, format: t.mirror === null ? 87 : this.format, samples: t.mirror === null ? 1 : this.samples };
   }
@@ -543,18 +546,30 @@ export class FakeGpu extends Recorder implements Gpu {
     });
   }
 
-  // 复制马上做完：dst 里是 src 这时的内容(镜像纹理的内容按现在的帧号)
+  createSnapshot(width: number, height: number, format: number): unknown {
+    this.note('createSnapshot', width, height, format);
+    this.working();
+    return this.add({ kind: 'snapshot', id: this.objects.length + 1, released: false, width, height, format, data: new Uint8Array(width * height * 4) });
+  }
+
+  // 复制马上做完：dst 里是 src 这时的内容(镜像纹理的内容按现在的帧号)。来源是镜像纹理或存图像的纹理，目标是存图像的纹理或读回用纹理
   copyBox(dst: unknown, src: unknown, box: Box): void {
     this.note('copyBox', dst, src, box);
     this.working();
     const from = this.own(src);
     const into = this.own(dst);
-    if (from?.kind !== 'texture' || from.released || from.mirror === null) throw new Error('复制的来源不是可用的镜像纹理');
-    if (into?.kind !== 'staging' || into.released || into.block) throw new Error('复制的目标不是可用的、没映射着的读回用纹理');
+    const mirror = from?.kind === 'texture' ? from.mirror : null;
+    if (!from || from.released || !(from.kind === 'snapshot' || (from.kind === 'texture' && mirror !== null))) throw new Error('复制的来源不是可用的镜像纹理或存图像的纹理');
+    if (!into || into.released || !(into.kind === 'snapshot' || (into.kind === 'staging' && !into.block))) throw new Error('复制的目标不是可用的存图像的纹理或没映射着的读回用纹理');
     if (box.right > from.width || box.bottom > from.height) throw new Error(`区域不在 ${from.width}×${from.height} 的纹理里`);
-    if (box.right - box.left !== into.width || box.bottom - box.top !== into.height) throw new Error('区域和读回用纹理的大小不一样');
+    if (box.right - box.left !== into.width || box.bottom - box.top !== into.height) throw new Error('区域和目标纹理的大小不一样');
+    const pitch = into.kind === 'staging' ? into.pitch : into.width * 4;
     for (let y = 0; y < into.height; y++) {
-      for (let x = 0; x < into.width; x++) into.data.set(fakeEyePixel(from.mirror, this.frame, box.left + x, box.top + y), y * into.pitch + x * 4);
+      for (let x = 0; x < into.width; x++) {
+        const at = ((box.top + y) * from.width + box.left + x) * 4;
+        const pixel = from.kind === 'snapshot' ? from.data.subarray(at, at + 4) : fakeEyePixel(mirror ?? 0, this.frame, box.left + x, box.top + y);
+        into.data.set(pixel, y * pitch + x * 4);
+      }
     }
   }
 

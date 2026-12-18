@@ -4,8 +4,8 @@ import { ASK_MS } from '../src/component-host/xr.ts';
 import { EVENTS_BYTES, Ring } from '../src/shared/xr-channel.ts';
 import type { EyeSection, XrIncoming } from '../src/shared/xr-codec.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
-import { EYE_COPY_MS, EYE_WAIT_MS, POOL_IDLE_MS, type EyeLimits } from '../src/xr/eyes.ts';
-import { fakeEyePixel, FakeGpuLost, type FakeGpu, type FakeGpuObject, type FakeVr } from '../src/xr/fake.ts';
+import { EYE_COPY_MS, EYE_WAIT_MS, type EyeLimits } from '../src/xr/eyes.ts';
+import { fakeEyePixel, FakeGpuLost, FakeMirrorError, type FakeGpu, type FakeGpuObject, type FakeVr } from '../src/xr/fake.ts';
 import { forgetSpace } from '../src/xr/spaces.ts';
 import { rig, type Rig, type Side } from './xr-runtime-helpers.ts';
 
@@ -77,7 +77,7 @@ test('读回：不阻塞；GPU 做完后像素拷进一段新的共享内存、�
   r.frame();
   assert.deepEqual(plain.drain(), [{ kind: 'eye', request: 6, eye: null }], '没许眼睛图像的按没有回');
   assert.deepEqual(a.drain(), []);
-  assert.deepEqual(kinds(gpu).sort(), ['query', 'staging', 'texture']);
+  assert.deepEqual(kinds(gpu).sort(), ['query', 'snapshot', 'staging', 'texture']);
   gpu.busy = false;
   r.frame();
   const e = sectionOf(a.drain()[0]);
@@ -87,8 +87,8 @@ test('读回：不阻塞；GPU 做完后像素拷进一段新的共享内存、�
   assert.ok(Math.abs((e.eyeToHead[3] ?? 0) - 0.032) < 1e-6);
   assert.ok(Math.abs(e.frustum.top + 1.1) < 1e-6);
   assert.deepEqual(pixelsOf(r, a, e), expected(1, 0, box));
-  // 查询和镜像纹理放掉了，读回用纹理留着下次用；段只在组件的进程里
-  assert.deepEqual(kinds(gpu), ['staging']);
+  // 查询、镜像纹理、快照、读回用纹理都放掉了；段只在组件的进程里
+  assert.deepEqual(kinds(gpu), []);
   clean(r, vr);
   assert.deepEqual(r.ipc.openOf('section', a.pid), [e.handle]);
   assert.deepEqual(r.ipc.closedIn, []);
@@ -149,9 +149,8 @@ test('读回：BGRA 的镜像纹理原样交出并标明次序，无类型的 RG
   clean(r, vr);
 });
 
-test('读回：同一帧到的几次合成一批，每只眼的镜像纹理只取一次；两只眼共用一张纹理时照实记下', () => {
+test('读回：同一帧到的几次合成一批，每只眼的镜像纹理只取一次；镜像纹理的样子每次连接只看一次', () => {
   const { r, a, gpu, vr } = setup();
-  gpu.shared = true;
   for (const [request, eye] of [[1, 0], [2, 1], [3, 0], [4, 1]] as const) ask(a, request, eye, SMALL);
   r.frame();
   assert.deepEqual(replies(a.drain()), [[1, true], [2, true], [3, true], [4, true]]);
@@ -159,10 +158,76 @@ test('读回：同一帧到的几次合成一批，每只眼的镜像纹理只�
   assert.equal(vr.args('mirror').length, 3);
   assert.equal(gpu.args('createQuery').length, 1);
   assert.equal(gpu.args('submit').length, 1);
-  assert.ok(r.logs('info').includes('eye image 64x48, format 28 (rgba); both eyes share one texture; a second request returns the same texture'));
   ask(a, 5, 0, SMALL);
   r.frame();
-  assert.equal(vr.args('mirror').length, 4, '镜像纹理的样子每次连接只记一次');
+  assert.equal(vr.args('mirror').length, 4);
+  assert.equal(r.logs('info').filter(l => l.startsWith('eye image 64x48')).length, 1);
+  clean(r, vr);
+});
+
+test('两只眼共用一张镜像纹理：不读，这一批和之后的都按没有回，原因记一次；只取得到一只眼时照常读，取得到另一只后再判断', () => {
+  const { r, a, gpu, vr } = setup();
+  gpu.shared = true;
+  ask(a, 1, 0, SMALL);
+  ask(a, 2, 1, BLOCK);
+  r.frame();
+  assert.deepEqual(replies(a.drain()), [[1, false], [2, false]]);
+  assert.ok(r.logs('info').includes('eye image 64x48, format 28 (rgba); both eyes share one texture; a second request returns the same texture'));
+  assert.deepEqual(gpu.args('copyBox'), [], '没有排复制');
+  assert.deepEqual(kinds(gpu), []);
+  clean(r, vr);
+  const mirrors = vr.args('mirror').length;
+  ask(a, 3, 0, SMALL);
+  r.frame();
+  assert.deepEqual(replies(a.drain()), [[3, false]]);
+  assert.equal(vr.args('mirror').length, mirrors, '之后的不再取镜像纹理');
+  assert.deepEqual(r.logs('warn'), ['eye images cannot be read: both eyes share one texture, which is not supported']);
+
+  // 另一只眼取不到：照常读取得到的那只；之后取得到了，发现共用
+  const one = setup();
+  one.gpu.shared = true;
+  const mirror = one.vr.mirror.bind(one.vr);
+  let blind = true;
+  one.vr.mirror = (eye, device) => {
+    if (eye === 1 && blind) throw new FakeMirrorError(106);
+    return mirror(eye, device);
+  };
+  ask(one.a, 1, 0, SMALL);
+  one.r.frame();
+  assert.deepEqual(replies(one.a.drain()), [[1, true]]);
+  assert.ok(one.r.logs('info').includes('eye image 64x48, format 28 (rgba); the other eye is not available; a second request returns the same texture'));
+  blind = false;
+  ask(one.a, 2, 0, SMALL);
+  one.r.frame();
+  assert.deepEqual(replies(one.a.drain()), [[2, false]]);
+  clean(one.r, one.vr);
+});
+
+test('快照：同一帧开始的各块先挨着复制进各自的快照(格式和镜像纹理相同)，再从快照复制进读回用纹理；之后镜像纹理变了不影响读回的内容', () => {
+  const { r, a, gpu, vr } = setup();
+  gpu.format = 27;
+  gpu.frame = 5;
+  gpu.busy = true;
+  const strip = { left: 4, top: 9, right: 12, bottom: 10 };
+  ask(a, 1, 0, BLOCK);
+  ask(a, 2, 1, BLOCK);
+  ask(a, 3, 0, strip);
+  r.frame();
+  const kindOf = (o: unknown): string => gpu.objects.find(x => x === o)?.kind ?? '';
+  assert.deepEqual(gpu.args('copyBox').map(([dst, src]) => `${kindOf(src)} → ${kindOf(dst)}`), [
+    'texture → snapshot', 'texture → snapshot', 'texture → snapshot', 'snapshot → staging', 'snapshot → staging', 'snapshot → staging',
+  ]);
+  assert.deepEqual(gpu.args('createSnapshot'), [[8, 8, 27], [8, 8, 27], [8, 1, 27]]);
+  assert.deepEqual(gpu.args('createStaging'), [[8, 8, 28], [8, 8, 28], [8, 1, 28]]);
+  gpu.frame = 6;
+  gpu.busy = false;
+  r.frame();
+  const [main, other, row] = a.drain().map(sectionOf);
+  assert.ok(main && other && row);
+  assert.deepEqual(pixelsOf(r, a, main), expected(0, 5, BLOCK));
+  assert.deepEqual(pixelsOf(r, a, other), expected(1, 5, BLOCK));
+  assert.deepEqual(pixelsOf(r, a, row), expected(0, 5, strip));
+  assert.deepEqual(kinds(gpu), [], '快照在 GPU 做完后放掉，读回用纹理在交出后放掉');
   clean(r, vr);
 });
 
@@ -185,13 +250,14 @@ test('分帧拷：一帧里各次读回合计不超过 chunk 字节，先到的�
   assert.deepEqual(pixelsOf(r, a, sectionOf(second[0])), expected(1, 0, SMALL));
   assert.equal(r.ipc.openOf('section', a.pid).length, 2);
   clean(r, vr);
-  assert.deepEqual(kinds(gpu), ['staging', 'staging']);
+  assert.deepEqual(kinds(gpu), []);
 });
 
-test('在途的量：放不下排在最前的那一次时后面的都等着，交出一次后接着开始；一张图超过上限的马上按没有回', () => {
+test('在途的量：放不下排在最前的那一次时后面的都等着，交出一次后接着开始；一张图的像素超过上限的马上按没有回，每行多出的字节不计', () => {
   const { r, a, gpu, vr } = setup({ flight: 300, image: 256 });
   const b = r.acquire('b.two', { eyes: true });
   b.drain();
+  gpu.pad = 12;
   gpu.busy = true;
   ask(a, 1, 0, BLOCK);
   ask(b, 2, 1, BLOCK);
@@ -203,7 +269,9 @@ test('在途的量：放不下排在最前的那一次时后面的都等着，�
   assert.equal(gpu.args('createStaging').length, 1, '只开始了第一次');
   gpu.busy = false;
   r.frame();
-  assert.deepEqual(replies(a.drain()), [[1, true]]);
+  const first = a.drain();
+  assert.deepEqual(replies(first), [[1, true]]);
+  assert.deepEqual([sectionOf(first[0]).pitch, sectionOf(first[0]).bytes], [44, 352], '像素正好 256 字节，段里连每行多出的共 352 字节');
   assert.deepEqual(b.drain(), []);
   r.frame();
   assert.deepEqual(replies(b.drain()), [[2, true], [3, true]]);
@@ -353,26 +421,55 @@ test('放弃：行距放不下一行像素、段建不出来的按没有回', ()
   assert.equal(vr.eyeViews.size, 0);
 });
 
-test('读回用纹理：同样大小的接着用，闲了一阵的放掉，断开时都放掉', () => {
+test('出错：映射读回用纹理出错(不是设备丢失)时只有这一次按没有回，不断开，后面的照常读；设备丢失时断开', () => {
+  const { r, a, gpu, vr } = setup();
+  const map = gpu.map.bind(gpu);
+  let calls = 0;
+  gpu.map = staging => {
+    if (++calls === 1) throw new Error('Map 失败 0x80070057');
+    return map(staging);
+  };
+  ask(a, 1, 0, SMALL);
+  ask(a, 2, 1, BLOCK);
+  r.frame();
+  assert.deepEqual(replies(a.drain()), [[1, false], [2, true]]);
+  assert.deepEqual(r.logs('warn'), ['a.one eye image: Map 失败 0x80070057']);
+  assert.ok(r.runtime.live);
+  assert.deepEqual(kinds(gpu), []);
+  clean(r, vr);
+  gpu.map = () => { throw new FakeGpuLost('removed'); };
+  ask(a, 3, 0, SMALL);
+  r.frame();
+  assert.equal(r.runtime.live, false);
+  assert.deepEqual(replies(a.drain()), [[3, false]]);
+  assert.deepEqual(gpu.objects.filter(o => o.kind === 'staging' && !o.released), []);
+});
+
+test('出错：查 GPU 做完没有出错(不是设备丢失)时这一批按没有回，用到的都放掉，不断开', () => {
+  const { r, a, gpu, vr } = setup();
+  gpu.fail('done', 'GetData 失败 0x80004005');
+  ask(a, 1, 0, SMALL);
+  ask(a, 2, 1, SMALL);
+  r.frame();
+  gpu.fail('done', null);
+  assert.deepEqual(replies(a.drain()), [[1, false], [2, false]]);
+  assert.deepEqual(r.logs('warn'), ['eye image: GetData 失败 0x80004005']);
+  assert.ok(r.runtime.live);
+  assert.deepEqual(kinds(gpu), []);
+  clean(r, vr);
+  ask(a, 3, 0, SMALL);
+  r.frame();
+  assert.deepEqual(replies(a.drain()), [[3, true]]);
+});
+
+test('读回用纹理：每次读回各建一张，交出或放弃时放掉，不留着', () => {
   const { r, a, gpu } = setup();
   for (const request of [1, 2]) {
     ask(a, request, 0, SMALL);
     r.frame();
   }
-  ask(a, 3, 0, BLOCK);
-  r.frame();
-  assert.deepEqual(replies(a.drain()), [[1, true], [2, true], [3, true]]);
-  assert.deepEqual(gpu.args('createStaging'), [[2, 2, 28], [8, 8, 28]]);
-  a.beat(1);
-  r.frame(POOL_IDLE_MS - 100);
-  assert.deepEqual(kinds(gpu), ['staging', 'staging']);
-  a.beat(2);
-  r.frame(100);
-  assert.deepEqual(kinds(gpu), []);
-  ask(a, 4, 0, SMALL);
-  r.frame();
-  assert.deepEqual(kinds(gpu), ['staging']);
-  r.runtime.receive({ t: 'stop' });
+  assert.deepEqual(replies(a.drain()), [[1, true], [2, true]]);
+  assert.deepEqual(gpu.args('createStaging'), [[2, 2, 28], [2, 2, 28]]);
   assert.deepEqual(gpu.objects.filter(o => !o.released), []);
 });
 
@@ -394,5 +491,5 @@ test('大图：不小于 1 MB 的读回拷完的下一帧才交出，交出的�
   r.frame();
   assert.deepEqual(replies(a.drain()), [[2, true]]);
   assert.deepEqual(r.logs('warn'), ['a.one eye image: copying 1048576 bytes took 9.0 ms in one frame', 'a.one eye image: copying 16 bytes took 9.0 ms in one frame'], '一次读回最多记一行');
-  assert.ok(r.logs('info').includes('a.one eye 1 image 640x512, 1310720 bytes: queued 0.0 ms, gpu 0.0 ms, map 0.0 ms, copy 18.0 ms in 2 frames (longest 9.0 ms), publish 0.0 ms'));
+  assert.ok(r.logs('info').includes('a.one eye 1 image 640x512, 1310720 bytes: queued 0.0 ms, setup 0.0 ms, gpu 0.0 ms, map 0.0 ms, copy 18.0 ms in 2 frames (longest 9.0 ms), publish 0.0 ms'));
 });
