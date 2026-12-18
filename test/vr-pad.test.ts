@@ -133,10 +133,10 @@ test('进度圆环：自正上方起顺时针填充，已完成的部分为蓝�
   assert.deepEqual(pixel(ringImage(0, size), 51, 8).slice(0, 3), [20, 24, 30]);
 });
 
-test('手柄的种类：按 SteamVR 提供的模型名分为 Touch、Index、Vive 和其他', () => {
-  const kinds = ['oculus_quest2_controller_left', 'meta_quest_3_controller_right', 'valve_controller_knu_1_0_left', '{indexcontroller}valve_controller_knu_1_0_right',
-    'vr_controller_vive_1_5', 'windows_mixed_reality_controller_left', ''].map(controllerKind);
-  assert.deepEqual(kinds, ['touch', 'touch', 'index', 'index', 'vive', 'other', 'other']);
+test('手柄的种类：按 SteamVR 提供的模型名分为 Touch(含 PICO)、Index、Vive 和其他', () => {
+  const kinds = ['oculus_quest2_controller_left', 'meta_quest_3_controller_right', '{pico}/rendermodels/pico_4s_leftcontroller', 'valve_controller_knu_1_0_left',
+    '{indexcontroller}valve_controller_knu_1_0_right', 'vr_controller_vive_1_5', 'windows_mixed_reality_controller_left', ''].map(controllerKind);
+  assert.deepEqual(kinds, ['touch', 'touch', 'touch', 'index', 'index', 'vive', 'other', 'other']);
 });
 
 

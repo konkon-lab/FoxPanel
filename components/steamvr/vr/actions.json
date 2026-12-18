@@ -11,6 +11,10 @@
       "binding_url": "bindings_oculus_touch.json"
     },
     {
+      "controller_type": "pico_controller",
+      "binding_url": "bindings_pico_controller.json"
+    },
+    {
       "controller_type": "vive_controller",
       "binding_url": "bindings_vive_controller.json"
     }

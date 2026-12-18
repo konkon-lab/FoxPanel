@@ -238,6 +238,7 @@ test('动作清单：原有四个动作的路径不变，加两个快捷位键(1
   assert.deepEqual(actions.default_bindings, [
     { controller_type: 'knuckles', binding_url: 'bindings_knuckles.json' },
     { controller_type: 'oculus_touch', binding_url: 'bindings_oculus_touch.json' },
+    { controller_type: 'pico_controller', binding_url: 'bindings_pico_controller.json' },
     { controller_type: 'vive_controller', binding_url: 'bindings_vive_controller.json' },
   ]);
   // 每个动作在两种语言里都有文案
@@ -262,10 +263,11 @@ test('动作清单：原有四个动作的路径不变，加两个快捷位键(1
   ]);
 });
 
-// 三种手柄的默认绑定：总开关和 1 号快捷位各用哪个键。pad 为手柄输入所用的左手上方按键、下方按键和摇杆的名称；null 表示该手柄不绑定
+// 四种手柄的默认绑定：总开关和 1 号快捷位各用哪个键。pad 为手柄输入所用的左手上方按键、下方按键和摇杆的名称；null 表示该手柄不绑定
 const BOUND = [
   { file: 'bindings_knuckles.json', type: 'knuckles', toggle: 'b', quick: 'b', pad: { high: 'b', low: 'a', stick: 'thumbstick' } },
   { file: 'bindings_oculus_touch.json', type: 'oculus_touch', toggle: 'b', quick: 'y', pad: { high: 'y', low: 'x', stick: 'joystick' } },
+  { file: 'bindings_pico_controller.json', type: 'pico_controller', toggle: 'b', quick: 'y', pad: { high: 'y', low: 'x', stick: 'joystick' } },
   { file: 'bindings_vive_controller.json', type: 'vive_controller', toggle: 'application_menu', quick: 'application_menu', pad: null },
 ] as const;
 

@@ -79,12 +79,13 @@ export function padStep(state: PadState, frame: PadFrame, dt: number): { state: 
   return { state: { on: true, keys, slot, centred }, events };
 }
 
-// 手柄的种类：依据 SteamVR 提供的手柄模型名判断(如 oculus_quest2_controller_left、valve_controller_knu_1_0_left、vr_controller_vive_1_5)
+// 手柄的种类：依据 SteamVR 提供的手柄模型名判断(如 oculus_quest2_controller_left、valve_controller_knu_1_0_left、vr_controller_vive_1_5、
+// {pico}/rendermodels/pico_4s_leftcontroller)；PICO 手柄的按键布局和 Touch 相同，算作 touch
 export function controllerKind(model: string): ControllerKind {
   const m = model.toLowerCase();
   if (m.includes('knu') || m.includes('index')) return 'index';
   if (m.includes('vr_controller_vive') || m.includes('vive_controller')) return 'vive';
-  if (m.includes('oculus') || m.includes('meta') || m.includes('quest') || m.includes('touch')) return 'touch';
+  if (m.includes('oculus') || m.includes('meta') || m.includes('quest') || m.includes('touch') || m.includes('pico')) return 'touch';
   return 'other';
 }
 

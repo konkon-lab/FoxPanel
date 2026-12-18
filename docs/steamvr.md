@@ -259,7 +259,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 
 ### 手柄的种类和绑定界面
 
-- 远程服务 `panels` 的状态中的 `controller` 依据双手中首个有模型名的手柄判断(`pad.ts` 的 `controllerKind`)：含 `knu`、`index` 的为 `index`，含 `vr_controller_vive`、`vive_controller` 的为 `vive`，含 `oculus`、`meta`、`quest`、`touch` 的为 `touch`，其余为 `other`；未连接或没有模型名时为 `null`。种类变化时重新发布一次状态。
+- 远程服务 `panels` 的状态中的 `controller` 依据双手中首个有模型名的手柄判断(`pad.ts` 的 `controllerKind`)：含 `knu`、`index` 的为 `index`，含 `vr_controller_vive`、`vive_controller` 的为 `vive`，含 `oculus`、`meta`、`quest`、`touch`、`pico` 的为 `touch`(PICO 手柄的按键布局和 Touch 相同)，其余为 `other`；未连接或没有模型名时为 `null`。种类变化时重新发布一次状态。
 - 调用 `bindings()` 时经运行时在桌面上打开本程序(应用键 `yanuo.foxpanel`)的绑定界面，初始显示动作集 `/actions/pad`；未连接时不执行，出错时运行时记一行警告。
 
 ### 需佩戴头显确认的项目
@@ -357,8 +357,8 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 
 | 文件 | 内容 |
 |---|---|
-| `actions.json` | 动作清单：动作集 `/actions/main`(`usage: leftright`，七个动作)和手柄输入的 `/actions/pad`(七个动作)、三份默认绑定、动作名的 `zh_cn` / `en_us` 文案 |
-| `bindings_knuckles.json`、`bindings_oculus_touch.json`、`bindings_vive_controller.json` | Index、Quest(Touch)、Vive 手柄的默认绑定 |
+| `actions.json` | 动作清单：动作集 `/actions/main`(`usage: leftright`，七个动作)和手柄输入的 `/actions/pad`(七个动作)、四份默认绑定、动作名的 `zh_cn` / `en_us` 文案 |
+| `bindings_knuckles.json`、`bindings_oculus_touch.json`、`bindings_pico_controller.json`、`bindings_vive_controller.json` | Index、Quest(Touch)、PICO、Vive 手柄的默认绑定；PICO 的和 Touch 的一样 |
 
 动作：
 
@@ -377,7 +377,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 
 默认绑定：
 
-| 动作 | Index(`knuckles`) | Quest(`oculus_touch`) | Vive(`vive_controller`) |
+| 动作 | Index(`knuckles`) | Quest(`oculus_touch`)、PICO(`pico_controller`) | Vive(`vive_controller`) |
 |---|---|---|---|
 | 收起 / 恢复面板 | 右手 B 双击 | 右手 B 双击 | 右手菜单键双击 |
 | 快捷面板 1 | 左手 B 双击 | 左手 Y 双击 | 左手菜单键双击 |

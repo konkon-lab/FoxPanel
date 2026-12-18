@@ -207,7 +207,7 @@ export interface PanelsState {
   controller: ControllerKind | null;   // 已连接手柄的种类；未连接、没有手柄或显示方不区分种类时为 null
 }
 
-// 手柄的种类：touch = Meta(Oculus) Touch，index = Valve Index，vive = HTC Vive，other = 其他
+// 手柄的种类：touch = Meta(Oculus) Touch 和按键布局相同的 PICO 手柄，index = Valve Index，vive = HTC Vive，other = 其他
 export type ControllerKind = 'touch' | 'index' | 'vive' | 'other';
 
 // 一块面板能改的项
