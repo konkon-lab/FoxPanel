@@ -10,9 +10,9 @@ import { applyCommand, type PanelsCommand } from '../components/_shared/panels/c
 import { emptyLayout, readSettings, shownSet, withCatalog } from '../components/_shared/panels/layout.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, ray, rayQuad } from '../components/steamvr/src/geometry.ts';
 import { axis, mul, position, type Mat34 } from '../components/_shared/mat.ts';
-import { aimPose, encodePng, parseScript } from '../src/xr/sim.ts';
+import { aimPose, encodePng, parseScript, simEyeColor } from '../src/xr/sim.ts';
 import {
-  Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,
+  Cdp, clickedCenter, consoleError, displayConfig, evalValue, exceptionText, eyeCopyTimes, eyeProblems, launchArgs, logProblems, pageCount, pageTargets, panelUrls, parseArgs, pngAlpha, seedPanels, simOffset, simProblems, simScript,
   stepLines, summary, wristPoses,
 } from '../scripts/smoke.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
@@ -246,6 +246,31 @@ test('离屏方式的模拟脚本：符合 VR 运行时模拟模式的格式；�
   const rightClicks = script.steps.filter(s => s.kind === 'press' && s.hand === 'right' && s.action === click && s.at > raised).map(s => s.at);
   assert.ok(rightClicks.length === 2 && rightClicks.every(t => t - at('right aim panel.yanuo.panel-wrist 0.5,0.5') >= 500 && t < at('right pose none')));
   assert.ok(lowered - at('right pose none') >= 500 && script.end - lowered >= 1000);
+});
+
+test('眼睛图像探针的结果：模拟脚本带两只眼的大尺寸镜像纹理；状态里的大小、字节的和、两角的颜色、帧号、同一帧逐项核对；日志里取一帧拷像素最久的用时', () => {
+  const big = parseScript(simScript(path.resolve('sim-out')), path.resolve('elsewhere')).eyes;
+  assert.deepEqual(big, { width: 5200, height: 5200, formats: [27, 87] });
+  const eyes = { width: 300, height: 7, formats: [27, 87] as [number, number] };
+  const report = (eye: 0 | 1, frame: number) => {
+    let sum = 0;
+    for (let y = 0; y < eyes.height; y++) for (let x = 0; x < eyes.width; x++) sum += simEyeColor(eye, frame, x, y).reduce((a, b) => a + b, 0);
+    return { width: 300, height: 7, bytes: 8400, sum, first: simEyeColor(eye, frame, 0, 0), last: simEyeColor(eye, frame, 299, 6) };
+  };
+  const good = { phase: 'done', eyes: [report(0, 9), report(1, 9)], steady: true, ms: 80 };
+  assert.deepEqual(eyeProblems(good, eyes), []);
+  assert.match(eyeProblems({ phase: 'failed', reason: 'no eye image' }, eyes).join(), /没有读到/);
+  assert.match(eyeProblems({ ...good, steady: false }, eyes).join(), /正中的一行/);
+  assert.match(eyeProblems({ ...good, eyes: [report(0, 9), report(1, 10)] }, eyes).join(), /不是同一帧的：帧号 9 和 10/);
+  assert.match(eyeProblems({ ...good, eyes: [report(0, 9), { ...report(1, 9), sum: 1 }] }, eyes).join(), /右眼读回的是/);
+  const [r, g, b, a] = simEyeColor(0, 9, 299, 6);
+  assert.match(eyeProblems({ ...good, eyes: [{ ...report(0, 9), last: [b, g, r, a] }, report(1, 9)] }, eyes).join(), /左眼读回的是/);
+  assert.deepEqual(eyeCopyTimes([
+    'vr: a.b eye 0 image 5200x5200, 108492800 bytes: queued 0.0 ms, setup 0.3 ms, gpu 12.0 ms, map 0.1 ms, copy 51.0 ms in 7 frames (longest 8.5 ms), publish 0.2 ms',
+    'vr: a.b eye 1 image 5200x5200, 108492800 bytes: queued 0.0 ms, setup 0.3 ms, gpu 12.0 ms, map 0.1 ms, copy 49.0 ms in 7 frames (longest 7.25 ms), publish 0.2 ms',
+    'vr: c.d eye 1 image 64x64, 16384 bytes: queued 0.0 ms, setup 0.3 ms, gpu 1.0 ms, map 0.1 ms, copy 1.0 ms in 1 frames (longest 99.0 ms), publish 0.2 ms',
+    'vr: eye image 5200x5200, format 27 (rgba); each eye has its own texture; a second request returns the same texture',
+  ], 'a.b'), [8.5, 7.25]);
 });
 
 test('模拟脚本中手腕时钟的姿态：左手抬起时面板正对眼睛(显示)，放下时背对(不显示)；左手射线始终从正面命中自身手上面板的中心；左手指向时钟及抓取移动期间面板均不朝向眼睛', () => {

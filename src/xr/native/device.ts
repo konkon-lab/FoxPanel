@@ -15,6 +15,7 @@ struct('D3D11_TEXTURE2D_DESC', {
 });
 struct('D3D11_QUERY_DESC', { Query: 'uint32', MiscFlags: 'uint32' });
 struct('D3D11_MAPPED_SUBRESOURCE', { pData: 'void *', RowPitch: 'uint32', DepthPitch: 'uint32' });
+struct('D3D11_SUBRESOURCE_DATA', { pSysMem: 'void *', SysMemPitch: 'uint32', SysMemSlicePitch: 'uint32' });
 struct('D3D11_BOX', { left: 'uint32', top: 'uint32', front: 'uint32', right: 'uint32', bottom: 'uint32', back: 'uint32' });
 
 // 用到的接口 ID
@@ -266,6 +267,19 @@ export class D3D {
   // 设备已被移除或重置时抛出 GpuLost
   alive(): void {
     check(this.device.call('GetDeviceRemovedReason', 'int __stdcall GetDeviceRemovedReason(void *self)'), 'GetDeviceRemovedReason');
+  }
+
+  // 显存里一张 width×height、格式为 format 的纹理，内容是 pixels(自上而下逐行，每行 width×4 字节，按该格式在内存里的通道次序)。
+  // 仅供模拟模式使用：充当眼睛的镜像纹理
+  createFilled(width: number, height: number, format: number, pixels: Uint8Array): unknown {
+    if (pixels.length !== width * height * PIXEL_BYTES) throw new Error(`像素 ${pixels.length} 字节，不是 ${width}×${height} 的纹理`);
+    const out: unknown[] = [null];
+    const init = koffi.as({ pSysMem: pixels, SysMemPitch: width * PIXEL_BYTES, SysMemSlicePitch: 0 }, 'D3D11_SUBRESOURCE_DATA *');
+    check(this.device.call('CreateTexture2D', CREATE_TEXTURE, {
+      Width: width, Height: height, MipLevels: 1, ArraySize: 1, Format: format,
+      SampleCount: 1, SampleQuality: 0, Usage: 0, BindFlags: BIND_SHADER_RESOURCE, CPUAccessFlags: 0, MiscFlags: 0,
+    }, init, out), 'CreateTexture2D');
+    return out[0];
   }
 
   // 把一张 width×height 的 BGRA 纹理读回内存：每行 width×4 字节，从上到下。仅供模拟模式使用：等待 GPU 执行完先前提交的命令后返回

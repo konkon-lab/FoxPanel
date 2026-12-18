@@ -139,7 +139,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | `spaces.ts` | 站立、原始、锚定三种空间的换算；锚定空间的基准跨连接记在模块里 |
 | `actions.ts`、`app.ts` | 合成各组件包 `vr/` 里的动作声明，写数据文件夹的 `xr/`；应用清单的登记和认领本进程 |
 | `backend.ts`、`native.ts`、`fake.ts` | 原生能力的接口、原生实现(`native/` 下是 OpenVR、D3D11 的声明)、不碰原生库的实现 |
-| `sim.ts` | 模拟模式(`FOXPANEL_VR_SIM=<脚本>`)：假的 SteamVR 加真的显卡设备，结束时存各悬浮窗口的画面和状态 |
+| `sim.ts` | 模拟模式(`FOXPANEL_VR_SIM=<脚本>`)：假的 SteamVR 加真的显卡设备，结束时存各悬浮窗口的画面和状态；脚本写了 `eyes` 时两只眼各有一张带内容的镜像纹理 |
 
 - 帧循环不回事件循环：主线程的消息都走 `workerData.port` 这一个端口，连着时每帧先等合成器(`WaitFrameSync`，出错或超时的那一帧用高精度计时器按刷新率补、下一帧再试，连续 30 次都不成时改用计时器，之后每 5 秒再试一次、最多等一帧的时长，成了就回到它；头显刚连上、合成器还没出画面时等帧会一直超时)，再用 `receiveMessageOnPort` 取完消息、跑一帧；没连着时回到事件循环，每秒判一次组件死没死。
 - 每帧：取事件和姿态 → 读各组件的期望状态 → 激活动作集 → 执行指令(同一帧写的动作集已激活) → 复制页面的帧 → 核对悬浮窗口 → 求交、眼睛图像的读回(开始排着的、看 GPU 做完没有、拷不超过 8 MB 的像素、交出拷完的) → 写快照和事件、叫醒组件(要每帧快照的每帧叫，别的只在有事件时叫)。组件写的期望状态最早下一帧生效。
@@ -348,7 +348,7 @@ components/            预装组件
 │                        bitmap.ts 是位图的类型，ffi.ts 是 koffi 的公共部分
 ├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
 └─ deepseek/             组合包：account/(DeepSeek)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
-dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)，不进预装列表和安装包
+dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)、eye-probe(读回眼睛图像的探针，冒烟检查用)，不进预装列表和安装包
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
 resources/             程序图标、SteamVR 的清单和绑定

@@ -1,0 +1,16 @@
+{
+  "id": "yanuo.eye-probe",
+  "name": {
+    "zh-Hans": "眼睛图像探针",
+    "en": "Eye image probe"
+  },
+  "description": {
+    "zh-Hans": "开发用：连上 VR 运行时后读回两只眼的整张图像，把大小、校验和、两角的颜色和是否取自同一帧发布为状态",
+    "en": "For development: reads back both whole eye images once the VR runtime is connected and publishes their size, checksum, corner colours and whether they come from one frame"
+  },
+  "version": "1.0.0",
+  "author": "yanuo",
+  "license": "MIT",
+  "main": "main.js",
+  "process": "own"
+}

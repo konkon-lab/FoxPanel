@@ -354,6 +354,8 @@ export class NativeGpu implements Gpu {
   check(): void { this.d3d.alive(); }
   // 把一张 BGRA 纹理读回内存(等 GPU 做完)；模拟模式存结果用
   readback(texture: unknown, width: number, height: number): Uint8Array { return this.d3d.readback(texture, width, height); }
+  // 建一张带内容的纹理；模拟模式充当眼睛的镜像纹理
+  createFilled(width: number, height: number, format: number, pixels: Uint8Array): unknown { return this.d3d.createFilled(width, height, format, pixels); }
 }
 
 // 高精度可等待计时器：首次用到时建，线程结束时随进程回收

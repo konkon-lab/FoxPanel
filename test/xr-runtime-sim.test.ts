@@ -9,7 +9,7 @@ import { EYE_LIMITS } from '../src/xr/eyes.ts';
 import { FakeGpu } from '../src/xr/fake.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { Runtime } from '../src/xr/runtime.ts';
-import { aimPose, createSim, encodePng, parseScript, squareHit, type SimGpu, type SimResult } from '../src/xr/sim.ts';
+import { aimPose, createSim, encodePng, fillSimEye, parseScript, simEyeColor, squareHit, type SimGpu, type SimResult } from '../src/xr/sim.ts';
 import { FakeIpc, rig, Side, simpleActions, writeActions } from './xr-runtime-helpers.ts';
 
 const SPOT: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.5, 0, 0, 1, -1];
@@ -49,6 +49,78 @@ test('PNG：预乘的 BGRA 换成不预乘的 RGBA；RGBA 原样', () => {
   assert.ok(encodePng(2, 1, new Uint8Array(8), false).length > 40);
 });
 
+// 假的显卡设备加上模拟模式要的两样：读回纹理(全 0)、建带内容的纹理(假设备里存图像的纹理，内容是给的像素)
+function simGpu(gpu: FakeGpu): SimGpu {
+  return Object.assign(gpu, {
+    readback: (_t: unknown, w: number, h: number) => new Uint8Array(w * h * 4),
+    createFilled: (width: number, height: number, format: number, pixels: Uint8Array): unknown => {
+      const texture = gpu.createSnapshot(width, height, format);
+      const made = gpu.objects.find(o => o === texture);
+      if (made?.kind === 'snapshot') made.data.set(pixels);
+      return texture;
+    },
+  });
+}
+
+test('模拟的眼睛图像：脚本里 eyes 的收窄；像素按格式在内存里的通道次序写，红是 x、绿是 y、蓝是帧号', () => {
+  const script = (eyes: unknown): unknown => parseScript({ end: 0, steps: [], eyes }, '.').eyes;
+  assert.equal(parseScript({ end: 0, steps: [] }, '.').eyes, null);
+  assert.deepEqual(script({ width: 5200, height: 5200, formats: [27, 87] }), { width: 5200, height: 5200, formats: [27, 87] });
+  assert.throws(() => script({ width: 0, height: 4, formats: [27, 87] }), /width、height/);
+  assert.throws(() => script({ width: 4, height: 4, formats: [27, 10] }), /formats/);
+  assert.throws(() => script({ width: 4, height: 4, formats: [27] }), /formats/);
+  const eyes = { width: 3, height: 2, formats: [28, 87] as [number, number] };
+  const left = new Uint8Array(24);
+  fillSimEye(left, eyes, 0, 5);
+  assert.deepEqual([...left], [0, 0, 5, 255, 1, 0, 5, 255, 2, 0, 5, 255, 0, 1, 5, 255, 1, 1, 5, 255, 2, 1, 5, 255]);
+  const right = new Uint8Array(24);
+  fillSimEye(right, eyes, 1, 5);
+  assert.deepEqual([...right.subarray(4, 8)], [5, 64, 1, 255], '右眼是 BGRA：蓝、绿、红、透明度');
+  assert.deepEqual(simEyeColor(1, 261, 258, 200), [2, 8, 5, 255]);
+});
+
+test('模拟的眼睛图像：运行时读回两只眼，内容是同一帧的；镜像纹理按引用计数放掉，同一帧里再取给同一张', () => {
+  const gpus: FakeGpu[] = [];
+  const backend = createSim(parseScript({ hz: 1000, end: 60_000, steps: [], eyes: { width: 8, height: 6, formats: [27, 87] } }, 'C:/out'), {
+    gpu: () => {
+      const gpu = new FakeGpu([], ipc.heap);
+      gpus.push(gpu);
+      return simGpu(gpu);
+    },
+    save: () => {},
+    sleep: () => {},
+    log: () => {},
+  });
+  const posts: FromRuntime[] = [];
+  const ipc = new FakeIpc();
+  ipc.processes.set(9, 1n);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-sim-eyes-'));
+  const runtime = new Runtime({ appKey: 'k', appDir: dir, dataDir: dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [] },
+    { backend, ipc, post: m => posts.push(m), now: () => performance.now(), timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
+  runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: { eyes: true } });
+  const linked = posts.find(p => p.t === 'linked');
+  assert.ok(linked?.t === 'linked');
+  const side = new Side(ipc.memoryOf(9, BigInt(linked.mapping)), 9);
+  side.drain();
+  const box = { left: 1, top: 2, right: 5, bottom: 4 };
+  side.send({ kind: 'eye', request: 1, eye: 0, box, space: 'standing' });
+  side.send({ kind: 'eye', request: 2, eye: 1, box, space: 'standing' });
+  runtime.tick();
+  const [left, right] = side.drain().map(e => (e.kind === 'eye' ? e.eye : null));
+  assert.ok(left && right);
+  assert.deepEqual([left.order, right.order, left.width, left.height], ['rgba', 'bgra', 8, 6]);
+  const bytes = (e: typeof left): number[] => [...ipc.bytesOf(9, e.handle).subarray(0, 4)];
+  const frame = bytes(left)[2] ?? -1;
+  assert.deepEqual(bytes(left), simEyeColor(0, frame, 1, 2));
+  const [r, g, b, a] = simEyeColor(1, frame, 1, 2);
+  assert.deepEqual(bytes(right), [b, g, r, a], '两只眼取自同一帧');
+  assert.ok(posts.some(p => p.t === 'log' && p.text === 'eye image 8x6, format 27 (rgba); each eye has its own texture; a second request returns the same texture'));
+  const gpu = gpus[0] ?? assert.fail('没有显卡设备');
+  assert.deepEqual(gpu.live().filter(o => o.kind === 'snapshot'), [], '镜像纹理和快照都放掉了');
+  assert.equal(gpu.args('createSnapshot').filter(([w, h]) => w === 8 && h === 6).length, 2, '每只眼这一帧只建一张镜像纹理');
+  runtime.receive({ t: 'stop' });
+});
+
 test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按键；到时间存各悬浮窗口的画面和状态，只跑一次', () => {
   const saved = new Map<string, Buffer | string>();
   const logs: string[] = [];
@@ -58,7 +130,7 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
       { at: 0, hand: 'right', press: '/actions/one/in/Click', down: true },
     ],
   }, 'C:/out'), {
-    gpu: () => Object.assign(new FakeGpu(), { readback: (_t: unknown, w: number, h: number) => new Uint8Array(w * h * 4) }) satisfies SimGpu,
+    gpu: () => simGpu(new FakeGpu()),
     save: (file, data) => saved.set(file, data),
     sleep: () => {},
     log: text => logs.push(text),

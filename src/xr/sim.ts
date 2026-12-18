@@ -1,5 +1,6 @@
 // 模拟模式：环境变量 FOXPANEL_VR_SIM 给一个脚本(JSON)时，运行时不连 SteamVR，用不碰原生库的 Vr(fake.ts)和真的显卡设备跑这个脚本。
 // 脚本按时间给头和手的姿态、指尖相对手柄的变换、动作的按下和摇杆，也能让一只手指着一个悬浮窗口上的一点；
+// 写了 eyes 时两只眼各有一张镜像纹理(真的显卡设备上带内容的纹理，内容每帧不同)，没写时取不到眼睛图像；
 // 结束时把每个贴着纹理或图像的悬浮窗口的画面存成 PNG，各悬浮窗口(位置、宽度、显示和隐藏的时间)记成 JSON。脚本只跑一次。
 // 面板级的东西(哪块面板、指点事件)不在这里，由用运行时的组件自己记。
 
@@ -46,11 +47,43 @@ export type SimStep =
   | { at: number; kind: 'tilt'; hand: Side; action: string; x: number; y: number }
   | { at: number; kind: 'snap'; name: string };                                // 存各悬浮窗口这时的画面「name-键.png」
 
+// 模拟的眼睛图像：两只眼的镜像纹理的像素和各自的格式(DXGI_FORMAT，SIM_EYE_FORMATS 里的)
+export interface SimEyes {
+  width: number;
+  height: number;
+  formats: [number, number];
+}
+
 export interface SimScript {
   out: string;
   hz: number;
   end: number;
   steps: SimStep[];
+  eyes: SimEyes | null;   // 没写时取不到镜像纹理
+}
+
+// 模拟的镜像纹理能用的格式：27 R8G8B8A8_TYPELESS、28 R8G8B8A8_UNORM、87 B8G8R8A8_UNORM
+export const SIM_EYE_FORMATS: readonly number[] = [27, 28, 87];
+const BGRA_FORMAT = 87;
+const EYE_SIDE_MAX = 8192;             // 模拟的眼睛图像宽高的上限(像素)
+
+// 模拟的镜像纹理第 frame 帧里 eye 这只眼 (x, y) 处的颜色(RGBA)：红是 x、绿是 y(右眼加 64)、蓝是帧号，各取低 8 位
+export function simEyeColor(eye: 0 | 1, frame: number, x: number, y: number): [number, number, number, number] {
+  return [x & 0xff, (y + 64 * eye) & 0xff, frame & 0xff, 0xff];
+}
+
+// 把一只眼第 frame 帧的整张图像按 format 在内存里的通道次序写进 into(width × height × 4 字节，起点按 4 字节对齐)
+export function fillSimEye(into: Uint8Array, eyes: SimEyes, eye: 0 | 1, frame: number): void {
+  const { width, height } = eyes;
+  const bgra = eyes.formats[eye] === BGRA_FORMAT;
+  const words = new Uint32Array(into.buffer, into.byteOffset, width * height);
+  const row = Uint32Array.from({ length: width }, (_, x) => (bgra ? (x & 0xff) << 16 : x & 0xff));
+  for (let y = 0; y < height; y++) {
+    const [, green, blue] = simEyeColor(eye, frame, 0, y);
+    const rest = (0xff000000 | (green << 8) | (bgra ? blue : blue << 16)) >>> 0;
+    const at = y * width;
+    for (let x = 0; x < width; x++) words[at + x] = (row[x] ?? 0) | rest;
+  }
 }
 
 const isSide = (v: unknown): v is Side => (SIDES as readonly unknown[]).includes(v);
@@ -94,7 +127,7 @@ function parseStep(raw: unknown, index: number): SimStep {
 // 脚本收窄；dir = 脚本所在的文件夹，out 为相对路径时相对于它，没写时就是它
 export function parseScript(raw: unknown, dir: string): SimScript {
   if (!isObject(raw)) throw new Error('模拟脚本应为对象');
-  const { out, hz, end, steps } = raw;
+  const { out, hz, end, steps, eyes } = raw;
   if (out !== undefined && typeof out !== 'string') throw new Error('模拟脚本：out 应为文件夹路径');
   if (hz !== undefined && !(isNumber(hz) && hz >= HZ_MIN && hz <= HZ_MAX)) throw new Error(`模拟脚本：hz 应为 ${HZ_MIN}–${HZ_MAX} 之间的数`);
   if (!Array.isArray(steps)) throw new Error('模拟脚本：steps 应为数组');
@@ -104,7 +137,17 @@ export function parseScript(raw: unknown, dir: string): SimScript {
   });
   const last = list.at(-1)?.at ?? 0;
   if (!isNumber(end) || end < last) throw new Error('模拟脚本：end 应为不小于最后一步的毫秒数');
-  return { out: path.resolve(dir, out ?? '.'), hz: hz ?? HZ, end, steps: list };
+  return { out: path.resolve(dir, out ?? '.'), hz: hz ?? HZ, end, steps: list, eyes: eyes === undefined ? null : parseEyes(eyes) };
+}
+
+// 脚本里的 eyes 收窄；格式不对时抛出
+function parseEyes(raw: unknown): SimEyes {
+  const side = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= EYE_SIDE_MAX;
+  const { width, height, formats } = isObject(raw) ? raw : {};
+  const [left, right] = pair(formats);
+  if (!side(width) || !side(height)) throw new Error(`模拟脚本：eyes 的 width、height 应为 1–${EYE_SIDE_MAX} 的整数`);
+  if (!isNumber(left) || !isNumber(right) || !SIM_EYE_FORMATS.includes(left) || !SIM_EYE_FORMATS.includes(right)) throw new Error(`模拟脚本：eyes 的 formats 应为两个格式(${SIM_EYE_FORMATS.join('、')})`);
+  return { width, height, formats: [left, right] };
 }
 
 const el = (v: readonly number[], i: number): number => v[i] ?? 0;
@@ -182,8 +225,19 @@ export interface SimResult {
   layers: SimLayer[];
 }
 
-// 显卡设备加上读回纹理(BGRA，每行 width×4 字节)
-export type SimGpu = Gpu & { readback(texture: unknown, width: number, height: number): Uint8Array };
+// 显卡设备加上读回纹理(BGRA，每行 width×4 字节)、建一张带内容的纹理(pixels 按 format 在内存里的通道次序，每行 width×4 字节)
+export type SimGpu = Gpu & {
+  readback(texture: unknown, width: number, height: number): Uint8Array;
+  createFilled(width: number, height: number, format: number, pixels: Uint8Array): unknown;
+};
+
+// 模拟的一张镜像纹理：某只眼某一帧的图像。refs 是没还的视图和纹理引用的个数，到 0 时放掉纹理
+interface SimMirror {
+  eye: 0 | 1;
+  frame: number;
+  texture: unknown;
+  refs: number;
+}
 
 export interface SimDeps {
   gpu(luid: bigint): SimGpu;
@@ -192,17 +246,25 @@ export interface SimDeps {
   log(text: string, level?: 'warn' | 'error'): void;
 }
 
-// 推进脚本的 Vr：每帧开头(取事件时)做到了时间的步骤；定拍按脚本的刷新率睡；显示或隐藏成功时告诉 seen
+// 镜像纹理的来源：取一只眼的视图(取不到时抛出 FakeMirrorError)、还视图
+interface SimMirrors {
+  take(eye: 0 | 1): unknown;
+  give(view: unknown): void;
+}
+
+// 推进脚本的 Vr：每帧开头(取事件时)做到了时间的步骤；定拍按脚本的刷新率睡；显示或隐藏成功时告诉 seen；镜像纹理取自 mirrors
 class SimVr extends FakeVr {
   private readonly onFrame: (vr: SimVr) => void;
   private readonly seen: (overlay: FakeOverlay, on: boolean) => void;
   private readonly nap: (ms: number) => void;
+  private readonly mirrors: SimMirrors;
 
-  constructor(onFrame: (vr: SimVr) => void, seen: (overlay: FakeOverlay, on: boolean) => void, nap: (ms: number) => void) {
+  constructor(onFrame: (vr: SimVr) => void, seen: (overlay: FakeOverlay, on: boolean) => void, nap: (ms: number) => void, mirrors: SimMirrors) {
     super();
     this.onFrame = onFrame;
     this.seen = seen;
     this.nap = nap;
+    this.mirrors = mirrors;
   }
 
   override events(): number[] {
@@ -218,10 +280,8 @@ class SimVr extends FakeVr {
   override show(h: Handle): boolean { return this.changed(h, true, super.show(h)); }
   override hide(h: Handle): boolean { return this.changed(h, false, super.hide(h)); }
 
-  // 模拟模式里没有合成器的画面
-  override mirror(): unknown {
-    throw new FakeMirrorError(NO_MIRROR);
-  }
+  override mirror(eye: 0 | 1): unknown { return this.mirrors.take(eye); }
+  override releaseMirror(view: unknown): void { this.mirrors.give(view); }
 
   private changed(h: Handle, on: boolean, ok: boolean): boolean {
     const overlay = ok ? this.overlays.findLast(o => o.handle === h && !o.destroyed) : undefined;
@@ -240,6 +300,46 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
   const textures = new Map<unknown, { width: number; height: number }>();   // 还没放掉的常驻纹理 → 像素
   const shows = new Map<string, SimLayer['shows']>();
   const tips = new Map<Side, Mat34>();
+  let frames = 0;                                   // 跑过的帧数：镜像纹理的内容每帧不同
+  const latest = new Map<0 | 1, SimMirror>();       // 每只眼最近建的镜像纹理
+  const views = new Map<unknown, SimMirror>();      // 没还的视图 → 它的镜像纹理
+  const held = new Map<unknown, SimMirror>();       // 镜像纹理的指针 → 它(还有引用的)
+  let scratch: Uint8Array | null = null;            // 建镜像纹理时放像素的缓冲(建纹理时内容已拷进显存)
+
+  // 少一个引用；没有引用了时放掉纹理
+  const unref = (m: SimMirror): void => {
+    if (--m.refs > 0) return;
+    held.delete(m.texture);
+    if (latest.get(m.eye) === m) latest.delete(m.eye);
+    device?.release(m.texture);
+  };
+
+  // 模拟的镜像纹理：脚本写了 eyes 时每只眼每帧一张带内容的纹理(同一帧里再取给同一张)；没写、还没有显卡设备时取不到
+  const mirrors: SimMirrors = {
+    take: eye => {
+      const { eyes } = script;
+      if (!eyes || !device) throw new FakeMirrorError(NO_MIRROR);
+      let m = latest.get(eye);
+      if (m?.frame !== frames) {
+        const bytes = eyes.width * eyes.height * 4;
+        if (scratch?.length !== bytes) scratch = new Uint8Array(bytes);
+        fillSimEye(scratch, eyes, eye, frames);
+        m = { eye, frame: frames, texture: device.createFilled(eyes.width, eyes.height, eyes.formats[eye], scratch), refs: 0 };
+        latest.set(eye, m);
+        held.set(m.texture, m);
+      }
+      m.refs++;
+      const view = { mirror: eye };
+      views.set(view, m);
+      return view;
+    },
+    give: view => {
+      const m = views.get(view);
+      if (!m) return;
+      views.delete(view);
+      unref(m);
+    },
+  };
 
   const sizeOf = (o: FakeOverlay): { width: number; height: number } | null => {
     if (o.image) return { width: o.image.width, height: o.image.height };
@@ -317,6 +417,7 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
 
   const frame = (vr: SimVr): void => {
     vr.calls.length = 0;
+    frames++;
     if (finished) return;
     const elapsed = performance.now() - since;
     for (let s = script.steps[next]; s && s.at <= elapsed; s = script.steps[++next]) apply(vr, s);
@@ -335,7 +436,7 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
         const list = shows.get(o.key) ?? [];
         shows.set(o.key, list);
         list.push({ at: Math.round(performance.now() - since), on });
-      }, deps.sleep);
+      }, deps.sleep, mirrors);
       vr.hz = script.hz;
       vr.setPose(0, HEAD);
       for (const side of SIDES) {
@@ -348,7 +449,7 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
       };
       return vr;
     },
-    // 显卡设备经此包装：记下各常驻纹理的像素
+    // 显卡设备经此包装：记下各常驻纹理的像素；模拟的镜像纹理的视图换成它的纹理，释放时按引用计数
     gpu: luid => {
       const inner = deps.gpu(luid);
       device = inner;
@@ -363,15 +464,26 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
         beginCopy: (handle, dst, query) => inner.beginCopy(handle, dst, query),
         done: query => inner.done(query),
         release: obj => {
+          const mirror = held.get(obj);
+          if (mirror) return unref(mirror);
           textures.delete(obj);
           inner.release(obj);
         },
         dispose: () => {
+          for (const m of held.values()) inner.release(m.texture);
+          held.clear();
+          views.clear();
+          latest.clear();
           device = null;
           textures.clear();
           inner.dispose();
         },
-        textureOf: view => inner.textureOf(view),
+        textureOf: view => {
+          const mirror = views.get(view);
+          if (!mirror) return inner.textureOf(view);
+          mirror.refs++;
+          return mirror.texture;
+        },
         describe: texture => inner.describe(texture),
         same: (a, b) => inner.same(a, b),
         readFormat: format => inner.readFormat(format),

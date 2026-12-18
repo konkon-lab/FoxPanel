@@ -17,6 +17,8 @@
 // 贴进各自悬浮层的纹理；脚本按总开关键显示面板、分别指着键盘和时钟的正中扣一下扳机、抓住时钟挪到一边，
 // 再把左手抬到眼前、左手扣一下扳机、右手指着手腕时钟扣一下扳机、放下左手，查各块读回的画面、纹理的大小、各页面收到的按下和松开(各一次)、
 // 时钟的位置、手腕时钟的悬浮层是相对左手放的、抬手时显示放下后隐藏、左手的射线点不到它、运行日志。
+// 这一次模拟脚本里还有两只眼 5200 × 5200 的镜像纹理(左眼 RGBA、右眼 BGRA)，数据文件夹里装着开发用的眼睛图像探针(dist/dev/eye-probe)：
+// 它读回两只眼的整张图像，查字节数、全部字节的和、两角的颜色、两只眼取自同一帧，和运行时记的一帧里拷像素最久用了多久。
 // 调试协议只用 Node 自带的 fetch 和 WebSocket；窗口在系统里显示没有经 koffi 问 user32。按步骤打印通过或失败，有失败时退出码为 1。
 // 用法：node scripts/smoke.ts [--boundary]；--boundary 加查页面的权限边界：面板页面和媒体页面的 window.fox 上有哪些接口、
 // 开发用的显示方在不在组件列表里、面板页面读写别的组件的数据(键盘面板和时钟面板互相也读写不了)、卸载组件、
@@ -43,6 +45,7 @@ import { panelKey } from '../components/steamvr/src/surface.ts';
 import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import type { LogEntry, PageApi } from '../src/shared/types.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
+import { simEyeColor, type SimEyes } from '../src/xr/sim.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const WINDOW_URL = 'fox://host/window/index.html';
@@ -139,6 +142,10 @@ const SIM_MOVE_SLACK = 0.05;                  // 时钟挪到的位置和该到�
 const SIM_WAIT_MS = SIM_END_MS + 60_000;      // 等模拟脚本跑完写出记录(毫秒)
 const SIM_HZ = 90;                            // 模拟脚本里头显的刷新率(Hz)
 const SIM_PRESS = { toggle: ACTIONS.toggle, click: ACTIONS.click, grab: ACTIONS.grab } as const;   // 模拟脚本里按的键 → 动作的完整路径
+const EYE_PROBE_ID = 'yanuo.eye-probe';        // 开发用的眼睛图像探针：只在离屏方式的这次启动里装进数据文件夹
+const SIM_EYES: SimEyes = { width: 5200, height: 5200, formats: [27, 87] };   // 模拟脚本里两只眼的镜像纹理：高分辨率头显的大小，左眼 RGBA、右眼 BGRA
+const EYE_PROBE_MS = 60_000;                   // 等探针读回两只眼的图像最多这么久(毫秒)
+const EYE_COPY_MS_MAX = 100;                   // 运行时一帧里拷眼睛图像最久不该超过这么久(毫秒；平常几毫秒，留足余量)
 // 一块面板的悬浮层在模拟脚本和运行时的记录里的键(运行时的键以「:」加它结尾)
 const simLayerKey = (id: string): string => panelKey(id);
 const FRAME_SLACK = 1;                        // 离屏页面的纹理比清单写的每边最多差这么多像素
@@ -342,6 +349,41 @@ export function logProblems(entries: readonly LogEntry[]): { errors: string[]; w
   };
 }
 
+// 探针发布的状态 state 和模拟的眼睛图像 eyes 对不上的地方(空 = 都对)：读到了，每只眼的宽高、字节数、全部字节的和(按 2³² 回绕)、
+// 左上角和右下角的颜色(RGBA，BGRA 的那只眼也换成了 RGBA)都是模拟的图样，两只眼的帧号相同，各自正中的一行和整张图相同
+export function eyeProblems(state: unknown, eyes: SimEyes): string[] {
+  if (!isObject(state) || state['phase'] !== 'done') return [`探针没有读到眼睛图像：${JSON.stringify(state)}`];
+  const list: unknown[] = Array.isArray(state['eyes']) ? state['eyes'] : [];
+  const problems: string[] = [];
+  const { width, height } = eyes;
+  const frames: unknown[] = [];
+  for (const eye of [0, 1] as const) {
+    const got = list[eye];
+    const first: unknown[] = isObject(got) && Array.isArray(got['first']) ? got['first'] : [];
+    const frame = typeof first[2] === 'number' ? first[2] : 0;
+    frames.push(first[2]);
+    let sum = (frame + 0xff) * width * height;
+    for (let x = 0; x < width; x++) sum += simEyeColor(eye, frame, x, 0)[0] * height;
+    for (let y = 0; y < height; y++) sum += simEyeColor(eye, frame, 0, y)[1] * width;
+    const want = {
+      width, height, bytes: width * height * 4, sum: sum % 2 ** 32,
+      first: simEyeColor(eye, frame, 0, 0), last: simEyeColor(eye, frame, width - 1, height - 1),
+    };
+    if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(`${eye === 0 ? '左' : '右'}眼读回的是 ${JSON.stringify(got)}，该是 ${JSON.stringify(want)}`);
+  }
+  if (frames[0] !== frames[1]) problems.push(`两只眼的图像不是同一帧的：帧号 ${String(frames[0])} 和 ${String(frames[1])}`);
+  if (state['steady'] !== true) problems.push('正中的一行和整张图不是同一帧的');
+  return problems;
+}
+
+// 运行时为组件 component 记的各次大图读回里，一帧里拷像素最久各用了多久(毫秒)；lines 是运行日志的各行
+export function eyeCopyTimes(lines: readonly string[], component: string): number[] {
+  return lines.flatMap(line => {
+    const found = line.startsWith(`vr: ${component} eye `) ? /\(longest ([\d.]+) ms\)/.exec(line) : null;
+    return found ? [Number(found[1])] : [];
+  });
+}
+
 // PNG(8 位 RGBA、每行不滤波，模拟模式存的就是这种)的宽高和不透明度不是 0 的像素数；不是这种 PNG 时抛出异常
 export function pngAlpha(png: Buffer): { width: number; height: number; opaque: number } {
   let width = 0;
@@ -399,7 +441,7 @@ export function simScript(out: string): Record<string, unknown> {
   const press = (at: number, hand: string, action: keyof typeof SIM_PRESS, down: boolean): Record<string, unknown> => ({ at, hand, press: SIM_PRESS[action], down });
   const wrist = wristPoses();
   return {
-    out, hz: SIM_HZ, end: SIM_END_MS,
+    out, hz: SIM_HZ, end: SIM_END_MS, eyes: SIM_EYES,
     steps: [
       { at: 0, head: [1, 0, 0, SIM_EYE[0], 0, 1, 0, SIM_EYE[1], 0, 0, 1, SIM_EYE[2]] },
       { at: 0, hand: 'left', tip: wrist.tip },
@@ -659,10 +701,14 @@ type Prepare = (dir: string) => { env: Record<string, string>; devFolder: string
 // 窗口方式：开发用的显示方把面板开成普通窗口；数据文件夹里预先放示例组件
 const windowMode: Prepare = dir => ({ env: { FOXPANEL_PANELS: '1' }, devFolder: seedExamples(dir) });
 
-// 离屏方式：SteamVR 组件跑模拟脚本，脚本和它的结果都放在数据文件夹的 sim 文件夹里；时钟和手腕时钟两个示例装在组件目录里、开着
+// 离屏方式：SteamVR 组件跑模拟脚本，脚本和它的结果都放在数据文件夹的 sim 文件夹里；时钟和手腕时钟两个示例、
+// 构建好的眼睛图像探针装在组件目录里、开着
 const simDir = (dir: string): string => path.join(dir, 'sim');
 const simResult = (dir: string): string => path.join(simDir(dir), 'result.json');
 const framesMode: Prepare = dir => {
+  const probe = path.join(ROOT, 'dist', 'dev', 'eye-probe');
+  if (!fs.existsSync(path.join(probe, 'main.js'))) throw new Error(`没有 ${probe}，要 npm run build`);
+  fs.cpSync(probe, path.join(dir, 'components', EYE_PROBE_ID), { recursive: true });
   fs.cpSync(path.join(ROOT, 'examples', 'panel-clock'), path.join(dir, 'components', CLOCK_ID), { recursive: true });
   fs.cpSync(path.join(ROOT, 'examples', 'panel-wrist'), path.join(dir, 'components', WRIST_ID), { recursive: true });
   const script = path.join(simDir(dir), 'script.json');
@@ -2837,13 +2883,31 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         notes.push(`右手按住扳机往上抬 ${SIM_SCROLL_LIFT} 米，时钟页面里的内容往下滚了 ${top} 像素`);
         return notes;
       }, notes => ({ detail: '', notes }));
+      await live(`离屏方式：眼睛图像探针读回两只眼 ${SIM_EYES.width}×${SIM_EYES.height} 的整张图像(左眼 RGBA、右眼 BGRA)，内容、大小和帧号都对，运行时一帧里拷像素没有卡住`, async () => {
+        const state = await until(app, '探针读完眼睛图像', EYE_PROBE_MS, async () => {
+          const states = await win.run(() => window.fox.stateList());
+          return isObject(states) ? states[EYE_PROBE_ID] : null;
+        }, s => isObject(s) && s['phase'] !== 'reading');
+        const problems = eyeProblems(state, SIM_EYES);
+        if (problems.length) throw new Error(problems.join('；'));
+        const lines = (await win.run(() => window.fox.logList())).map(l => l.text);
+        const mirror = lines.find(l => l.startsWith(`vr: eye image ${SIM_EYES.width}x${SIM_EYES.height}, format ${SIM_EYES.formats[0]} (rgba)`));
+        if (!mirror) throw new Error('运行日志里没有镜像纹理的那一行');
+        const times = eyeCopyTimes(lines, EYE_PROBE_ID);
+        if (times.length < 2) throw new Error(`运行日志里只有 ${times.length} 行大图读回的用时，该有两只眼各一行`);
+        const longest = Math.max(...times);
+        if (longest > EYE_COPY_MS_MAX) throw new Error(`运行时一帧里拷眼睛图像最久用了 ${longest} 毫秒，超过 ${EYE_COPY_MS_MAX} 毫秒`);
+        const ms = isObject(state) ? state['ms'] : null;
+        return [mirror, `两只眼各 ${SIM_EYES.width * SIM_EYES.height * 4} 字节，从请求到都读到 ${String(ms)} 毫秒；运行时一帧里拷像素最久 ${longest} 毫秒`];
+      }, notes => ({ detail: '', notes }));
       await live('离屏方式：各页面没有报错，运行日志里没有 error，也没有面板页面的警告', async () => {
         const errors = pageErrors(all);
         if (errors.length) throw new Error(errors.join('；'));
         const lines = await win.run(() => window.fox.logList());
         const problems = logProblems(lines);
         if (problems.errors.length) throw new Error(problems.errors.join('；'));
-        const about = problems.warns.filter(w => /panel|frame|vr: sim|hit check/i.test(w));
+        // 拷眼睛图像的一帧超过 8 毫秒时运行时记的那一行不算(上一步按更宽的上限查过)
+        const about = problems.warns.filter(w => /panel|frame|vr: sim|hit check/i.test(w) && !/eye image: copying \d+ bytes took/.test(w));
         if (about.length) throw new Error(about.join('；'));
         // VR 运行时记的行以「vr: 」开头
         if (!lines.some(l => l.text.startsWith('vr: sim finished'))) throw new Error('运行日志里没有模拟脚本跑完的那一行');
