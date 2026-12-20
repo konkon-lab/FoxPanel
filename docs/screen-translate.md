@@ -15,6 +15,7 @@
 | 动作的声明 | `vr/` | 动作清单 `actions.json`(动作集 `/actions/screen-translate`、`/actions/screen-translate-move`)、四种手柄的默认绑定(Index、Touch、PICO、Vive)。运行时把它和别的组件的合成一份，挂在核心的应用身份下(见 [SDK](sdk.md#vr-运行时ctxxr))；组件自己不登记应用清单 |
 | 运行库和字典 | `vendor/ocr/`(程序目录) | `onnxruntime.dll`(带 DirectML)、用显卡时它要的 `DirectML.dll` 和七份识别模型的字典，`npm run vendor:ocr` 下载(见 [打包和更新](release.md#识别文字用的运行库和字典)) |
 | 识别模型 | `<数据文件夹>/screen-translate/models/` | 由用户在组件详情的「模型文件」一节下载 |
+| 测距样本 | `<数据文件夹>/screen-translate/failures/` | 设置 `keepFailures` 开启时保存的无法测距的截图(见「文字所在的平面」) |
 
 清单写 `process: own`：主进程部分在本进程里加载 `onnxruntime.dll` 并保持到进程结束(见「识别文字」)，识别线程出错时被终止的线程池也留在这个进程里，不和别的组件共用。
 
@@ -31,6 +32,7 @@
 | `depth.ts` | `textPlane`：计算文字所在平面的距离和倾斜，得到译文覆盖的矩形(纯计算) |
 | `match.ts` | `Matcher`：在各行文字上选取窗口，在另一只眼的图像中匹配对应的位置，得到距离(纯计算) |
 | `plane.ts` | `fitPlane`：由若干点的距离倒数拟合平面，剔除离群点(纯函数) |
+| `sample.ts` | `saveSample`：将无法测距的一次截图保存为测距样本，仅保留最近 5 份 |
 | `shot.ts` | `Shot`：一次截图的流程(隐藏后等待数帧 → 取图 → 识别 → 计算文字所在的平面 → 并成段落 → 逐段翻译)，取图、识别、翻译、角标、译文页、计时都是注入的 |
 | `layer.ts` | `Layer`：译文的悬浮层。把内容发给译文页，按回执和运行时报的纹理决定显示没有 |
 | `blocks.ts` | 译文页上的块：一段在页面里的位置(`spotOf`)、原文是怎么对齐的(`sideOf`)、发给译文页的一版内容的格式和收窄 |
@@ -115,6 +117,8 @@
 5. **采用的条件**：支持该平面的窗口不少于可用窗口的 35%；仅有一两个窗口时相关系数不低于 0.9。平面与视线的夹角过小(法线偏离视线超过 75°)时平面的朝向与取景矩形一致。超过 20 米(`FARTHEST`)的平面放在 20 米处。
 
 之后将各行文字沿视线投影到该平面上，取容纳它们的矩形，四周留有余量供译文延伸(`rectOn`)；译文页、各段的位置均按该矩形计算，因此从截图所用的眼睛观察，文字的位置不变。矩形按文字的范围确定，与取景框的大小无关：平面大幅倾斜时，取景框边缘的投影可能延伸到很远处。无法计算时记录一行警告，译文留在 1.5 米处。计算在主进程部分进行，每处理一个窗口让出一次线程，合成画面上共约 20–50 毫秒。
+
+**测距样本**(设置 `keepFailures`，默认关，`sample.ts`)：取得了两只眼的图像而无法测距时，将这次截图保存到 `<数据文件夹>/screen-translate/failures/<年月日-时分秒毫秒>/`，供离线重算。内容是两只眼的图像 `main.png`、`other.png`(区域与读回的相同，不含透明通道)，和 `shot.json`：无法测距的原因、取景矩形、各行文字的四个角，以及两张图像各自的区域、视锥和姿态，即 `textPlane` 所需的全部输入；识别出的文字不写入。仅保留最近 5 份(`SAMPLES_KEPT`)，不上传。保存不阻塞识别和翻译，组件停用时等待写入完成。
 
 两只眼的图像须取自同一帧：一轮里同一时刻依次请求主眼的整块、另一只眼的整块，再各读两只眼区域里均匀分布的 8 行(`STRIPS`，每行一次读回，区域不足 8 行时每行一次)。VR 运行时把同一帧收到的请求按次序挨着复制进显存里的快照，各行排在两个整块之后；各行的像素与整块里对应的行均相同，即两个整块取自同一帧，否则重新读取一轮，最多 4 轮(`PAIR_TRIES`)。一轮读回的像素约为两个整块的 1.01 倍。取到图像时记一行日志(`eye image read in <n> rounds, …`)。无法取得另一只眼的图像时不计算平面，识别不受影响。
 
@@ -314,6 +318,7 @@
 | `backColor`、`backColorValue` | 单选、文字框 | `auto`、`#ffffff` | 底色：`auto` 取自截图，`custom` 用 `backColorValue` |
 | `hideOnMove` | 开关 | 开 | 推动摇杆时收起译文；`pin` 是 `world` 时才显示 |
 | `triggerToggle` | 开关 | 关 | 取景框没显示时按扳机，译文在原文和译文之间切换 |
+| `keepFailures` | 开关 | 关 | 无法测得文字的距离时保存两只眼的图像(见「文字所在的平面」)；`pin` 是 `world` 时才显示 |
 
 取景：
 
@@ -363,6 +368,8 @@
 | `read <n> lines: detection <毫秒> ms, recognition <毫秒> ms` | info | 一次识别完成 |
 | `text is <米> m away, tilted <度> deg: <n> of <n> windows, <毫秒> ms` | info | 测得文字所在的平面：距离、与取景矩形的夹角、支持该平面的窗口数 |
 | `cannot measure the distance to the text: <原因>` | warn | 无法计算文字所在的平面，译文留在 1.5 米处 |
+| `the images of both eyes are saved in <文件夹>` | info | 设置 `keepFailures` 开启，测距样本已保存 |
+| `cannot save the images of both eyes: <错误>` | warn | 测距样本写入失败 |
 | `the player moved, translation hidden` | info | 推动摇杆，译文收起 |
 | `read <n> segments, translating to <目标语言>` | info | 并成段落，开始翻译 |
 | `<n> segments found, only the first 40 are kept` | warn | 段落多过上限 |
@@ -390,6 +397,7 @@
 | `test/screen-translate-plane.test.ts` | 由距离倒数拟合平面：离群点、远近两层、点数不足 |
 | `test/screen-translate-match.test.ts` | 双眼匹配：窗口的选取、首次匹配和细化、重复的图案 |
 | `test/screen-translate-depth.test.ts` | 文字所在的平面：已知距离和倾斜的文字。合成的双眼画面在 `test/screen-translate-stereo.ts` |
+| `test/screen-translate-sample.test.ts` | 测距样本：由保存的文件重算出相同的平面、保留的份数 |
 | `test/screen-translate-session.test.ts` | 取用、连上和断开、手势和屏蔽、角标、取图(`Grab`)、动作清单和绑定文件(含运行时能合成)、译文的悬浮层(`Layer`)，都用假的把手 |
 | `test/screen-translate-shot.test.ts` | 截图流程：各阶段、作废、各种没做成、识别的时限、连着出错、断开 |
 | `test/screen-translate-blocks.test.ts` | 跳过、取色、字号、译文页上的块、设置和提示词的收窄、频道和状态的收窄 |

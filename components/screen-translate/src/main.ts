@@ -22,6 +22,7 @@ import { connect, type Link, type OcrPort } from './ocr-client.ts';
 import { DICTS, MODELS_FOLDER, PACKS, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
 import type { Reader, Seen, Setup } from './ocr-protocol.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_KEY, readPrompt } from './prompt.ts';
+import { sampleName, SAMPLES_FOLDER, saveSample, type Sample } from './sample.ts';
 import { Session } from './session.ts';
 import { readSettings } from './settings.ts';
 import { ReadTimeout, Shot } from './shot.ts';
@@ -55,6 +56,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   let port: OcrPort | null = null;        // 识别文字的工作线程；首次识别时启动
   const retired: Promise<void>[] = [];    // 已替换的各工作线程的结束过程
   let idle: NodeJS.Timeout | undefined;   // 到期后令工作线程释放模型
+  let saving = Promise.resolve();         // 各份测距样本依次保存
 
   const translator = activeTranslator(ctx, CACHE_SIZE);
 
@@ -145,6 +147,15 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     return work;
   };
 
+  // 保存一份测距样本；截图流程不等待它完成
+  const keep = (sample: Sample): void => {
+    const name = sampleName(new Date());
+    saving = saving.then(() => saveSample(path.join(ctx.dataDir, ...SAMPLES_FOLDER), name, sample)).then(
+      folder => log(`the images of both eyes are saved in ${folder}`),
+      (e: unknown) => log(`cannot save the images of both eyes: ${errorText(e)}`, 'warn'),
+    );
+  };
+
   const layer = new Layer({
     now: () => performance.now(),
     log,
@@ -201,7 +212,9 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
         log(`text is ${meters.toFixed(2)} m away, tilted ${tilt.toFixed(0)} deg: ${used} of ${windows} windows, ${Math.round(performance.now() - started)} ms`);
         return plane;
       } catch (e) {
-        log(`cannot measure the distance to the text: ${errorText(e)}`, 'warn');
+        const reason = errorText(e);
+        log(`cannot measure the distance to the text: ${reason}`, 'warn');
+        if (settings.keepFailures && grabbed.pair) keep({ main: grabbed, pair: grabbed.pair, lines, rect, reason });
         return null;
       }
     },
@@ -276,7 +289,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     shot.stop();
     session.stop();
     layer.close();
-    await Promise.all([library.close(), port?.stop(), ...retired]);
+    await Promise.all([library.close(), port?.stop(), saving, ...retired]);
   });
 }
 

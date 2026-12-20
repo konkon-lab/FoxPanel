@@ -14,7 +14,7 @@
     "en": "Hold both grips to frame part of the view and pull the trigger to capture it. Text is recognized on this computer, translated, and shown over the original; translation is done by the provider chosen in Translation",
     "ko": "양손 그립을 쥐어 화면을 지정하고 트리거로 캡처합니다. 글자를 이 컴퓨터에서 인식해 번역하고 번역문을 원문 위치에 표시합니다. 번역은 「번역」에서 선택한 번역 서비스가 수행합니다"
   },
-  "version": "1.1.2",
+  "version": "1.1.3",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
@@ -857,6 +857,29 @@
                 "ja": "枠が表示されていないときにどちらかのトリガーを引くと、表示を原文と訳文の間で切り替えます",
                 "en": "When the capture frame is not shown, pulling either trigger switches the overlay between the original text and the translation",
                 "ko": "프레임이 표시되지 않을 때 어느 쪽 트리거든 당기면 원문과 번역문 표시가 전환됩니다"
+              },
+              "default": false
+            }
+          },
+          "keepFailures": {
+            "type": "boolean",
+            "meta": {
+              "description": {
+                "zh-Hans": "保存测距失败的截图",
+                "zh-Hant": "儲存測距失敗的截圖",
+                "ja": "距離を測定できなかった画像を保存する",
+                "en": "Save captures whose distance cannot be measured",
+                "ko": "거리를 측정하지 못한 캡처 저장"
+              },
+              "hint": {
+                "zh-Hans": "用于排查译文位置不准：无法测得文字的距离时，将取景框内左右眼的画面保存到数据文件夹的 screen-translate\\failures，保留最近 5 次，不会上传。画面可能包含他人的形象和聊天内容",
+                "zh-Hant": "用於排查譯文位置不準：無法測得文字的距離時，將取景框內左右眼的畫面儲存到資料資料夾的 screen-translate\\failures，保留最近 5 次，不會上傳。畫面可能包含他人的形象和聊天內容",
+                "ja": "訳文の位置のずれを調べるための設定です。文字までの距離を測定できなかったときに、枠内の左右の目の画像をデータフォルダーの screen-translate\\failures に保存します。直近 5 回分を保持し、送信はしません。画像には他の人の姿やチャットの内容が含まれる場合があります",
+                "en": "For diagnosing misplaced translations. When the distance to the text cannot be measured, the images of both eyes inside the frame are saved to screen-translate\\failures in the data folder. The last 5 are kept and nothing is uploaded. The images may show other people and chat messages",
+                "ko": "번역문 위치가 어긋나는 문제를 조사하기 위한 설정입니다. 글자까지의 거리를 측정하지 못하면 프레임 안의 양쪽 눈 화면을 데이터 폴더의 screen-translate\\failures에 저장합니다. 최근 5회분을 보관하며 업로드하지 않습니다. 화면에 다른 사람의 모습과 채팅 내용이 포함될 수 있습니다"
+              },
+              "visible": {
+                "pin": "world"
               },
               "default": false
             }

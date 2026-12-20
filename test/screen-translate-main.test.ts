@@ -43,12 +43,12 @@ test('清单：合格；装上时关着、自己一个进程、带面板(附着�
   const r = parseManifest(RAW);
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.1.2', false, 'main.js', 'own', 'window.js']);
+  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.1.3', false, 'main.js', 'own', 'window.js']);
   assert.deepEqual([m.uses, m.provides, m.requires], [['translator', 'panels'], undefined, undefined]);
   assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
   assert.deepEqual(m.sections.map(s => [s.title === undefined ? undefined : textOf(s.title, 'zh-Hans'), s.keys]), [
     [undefined, ['target', 'eye', 'merge', 'reader', 'blockInput', 'threads']],
-    ['译文显示', ['pin', 'hideOnMove', 'backdrop', 'align', 'textColor', 'textColorValue', 'backColor', 'backColorValue', 'triggerToggle']],
+    ['译文显示', ['pin', 'hideOnMove', 'backdrop', 'align', 'textColor', 'textColorValue', 'backColor', 'backColorValue', 'triggerToggle', 'keepFailures']],
     ['取景', ['markColor', 'markOpacity', 'gripForce', 'holdMs']],
     ['识别', ['contrast', 'sharpen', 'denoise', 'gpu', 'mergeLineGap', 'mergeSameRow', 'mergeTilt', 'mergeVerticalRatio']],
   ]);
@@ -108,6 +108,7 @@ test('清单：数字的范围和默认值、颜色的默认值，和源码里�
     hideOnMove: { pin: ['world'] },
     textColorValue: { textColor: ['custom'] },
     backColorValue: { backColor: ['custom'] },
+    keepFailures: { pin: ['world'] },
     mergeLineGap: { merge: ['custom'] }, mergeSameRow: { merge: ['custom'] }, mergeTilt: { merge: ['custom'] }, mergeVerticalRatio: { merge: ['custom'] },
   });
   // 清单的默认值收窄出来和什么都没设置时一样
@@ -576,6 +577,35 @@ test('显卡加速：设置开启时交给工作线程的配置为使用显卡�
   const dll = path.join(on.appDir, 'vendor', 'ocr', 'onnxruntime.dll');
   assert.deepEqual([on.setups.map(s => [s.dll, s.gpu]), on.pinned], [[[dll, true]], [dll]]);
   await on.finish();
+});
+
+// 两只假的眼睛位置相同，没有视差，测距必然失败；返回保存图像的文件夹
+async function unmeasured(r: ReturnType<typeof rig>): Promise<string> {
+  await settle();
+  await r.toTranslating([line('Hello', 0)]);
+  assert.ok(r.logs.some(l => l.startsWith('warn: cannot measure the distance to the text: ')), r.logs.join(' | '));
+  assert.equal(r.calls.length, 1, '译文照常处理');
+  await r.finish();
+  return path.join(path.dirname(r.modelDir), 'failures');
+}
+
+test('无法测距：默认不保存图像', async t => {
+  assert.equal(fs.existsSync(await unmeasured(rig(t))), false);
+});
+
+test('无法测距：开启保存时将两只眼的图像写入数据文件夹并记录位置，停用时等待写入完成', async t => {
+  const r = rig(t, { config: { merge: 'none', keepFailures: true } });
+  const dir = await unmeasured(r);
+  const [name = assert.fail('没有保存')] = fs.readdirSync(dir);
+  assert.deepEqual(fs.readdirSync(path.join(dir, name)).sort(), ['main.png', 'other.png', 'shot.json']);
+  assert.ok(r.logs.includes(`the images of both eyes are saved in ${path.join(dir, name)}`), r.logs.join(' | '));
+});
+
+test('无法测距：图像写入失败时记一行警告', async t => {
+  const r = rig(t, { config: { merge: 'none', keepFailures: true } });
+  placeholder(path.dirname(r.modelDir), 'failures', 1);
+  await unmeasured(r);
+  assert.ok(r.logs.some(l => l.startsWith('warn: cannot save the images of both eyes: ')), r.logs.join(' | '));
 });
 
 test('主线程加载不了运行库时记一行警告，工作线程照常起(加载不了的原因由它报)', async t => {

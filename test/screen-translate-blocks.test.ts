@@ -222,7 +222,7 @@ test('译文页收到的内容：合格的原样使用；缺项、非有限数�
 
 // 清单里的默认值收窄出来的
 const DEFAULTS: Settings = {
-  target: 'en', eye: EYE_LEFT, merge: PRESETS.standard, reader: 'standard', blockInput: true, threads: 4, gpu: false,
+  target: 'en', eye: EYE_LEFT, merge: PRESETS.standard, reader: 'standard', blockInput: true, threads: 4, gpu: false, keepFailures: false,
   display: { pin: 'world', backdrop: 1, align: 'auto', text: null, background: null, hideOnMove: true, triggerToggle: false },
   framing: { markColor: [255, 255, 255], markOpacity: 1, gripForce: 0.5, holdMs: HOLD_MS },
   enhance: { contrast: false, sharpen: false, denoise: false },
@@ -254,11 +254,11 @@ test('设置：译文显示、取景、识别前的处理、显卡各项', () =>
   for (const align of ALIGNS) assert.equal(readSettings({ align }, 'en').display.align, align);
   const s = readSettings({
     backdrop: 0.4, textColor: 'custom', textColorValue: '#102030', backColor: 'custom', backColorValue: '#FFEEDD', triggerToggle: true,
-    markColor: '#00ff00', markOpacity: 0.3, gripForce: 0.8, holdMs: 400, contrast: true, sharpen: true, denoise: true, gpu: true,
+    markColor: '#00ff00', markOpacity: 0.3, gripForce: 0.8, holdMs: 400, contrast: true, sharpen: true, denoise: true, gpu: true, keepFailures: true,
   }, 'en');
   assert.deepEqual(s.display, { pin: 'world', backdrop: 0.4, align: 'auto', text: [16, 32, 48], background: [255, 238, 221], hideOnMove: true, triggerToggle: true });
   assert.deepEqual(s.framing, { markColor: [0, 255, 0], markOpacity: 0.3, gripForce: 0.8, holdMs: 400 });
-  assert.deepEqual([s.enhance, s.gpu], [{ contrast: true, sharpen: true, denoise: true }, true]);
+  assert.deepEqual([s.enhance, s.gpu, s.keepFailures], [{ contrast: true, sharpen: true, denoise: true }, true, true]);
   // 颜色为自动时忽略填写的颜色；格式不正确的颜色使用默认值
   assert.equal(readSettings({ textColor: 'auto', textColorValue: '#102030' }, 'en').display.text, null);
   const bad = readSettings({ textColor: 'custom', textColorValue: 'black', backColor: 'custom', backColorValue: '#fff', markColor: '' }, 'en');

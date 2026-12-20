@@ -78,6 +78,7 @@ export interface Settings {
   blockInput: boolean;        // 取景框显示期间握把和扳机不传给游戏
   threads: number;            // 识别用的线程数
   gpu: boolean;               // 识别在显卡上运行
+  keepFailures: boolean;      // 无法测得文字的距离时，将两只眼的图像保存到数据文件夹
   display: Display;
   framing: Framing;
   enhance: Enhance;
@@ -121,6 +122,7 @@ export function readSettings(config: Config, locale: Locale): Settings {
     blockInput: config['blockInput'] !== false,
     threads: threadsOf(config['threads']),
     gpu: config['gpu'] === true,
+    keepFailures: config['keepFailures'] === true,
     display: {
       pin: PINS.find(p => p === config['pin']) ?? 'world',
       backdrop: numberOf(config, 'backdrop'),
