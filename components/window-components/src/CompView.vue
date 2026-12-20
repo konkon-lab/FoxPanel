@@ -5,11 +5,11 @@
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
-import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openGroup, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
+import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, useChosen } from './chosen.ts';
-import { chosenNameOfId, nameOf, packName, packRows } from './comp-tree.ts';
+import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { lastError, patch, removePack, run } from './ops.ts';
 import { inSettings } from './settings.ts';
@@ -25,7 +25,7 @@ import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
 import { formName } from '../../_shared/window/i18n.ts';
-import { chosenName, packKey, packOf } from '../../_shared/window/packs.ts';
+import { chosenName, packOf } from '../../_shared/window/packs.ts';
 import { hasProtected, isProtected } from '../../_shared/window/protect.ts';
 
 const props = defineProps<{ row: ComponentRow }>();
@@ -119,18 +119,6 @@ const pack = computed(() => packOf(props.row, store.comps.packs));
 const packMembers = computed(() => (pack.value ? packRows(pack.value) : []));
 const isMain = computed(() => pack.value?.main === props.row.id);
 const packChildren = computed(() => packMembers.value.filter(r => r.id !== pack.value?.main));
-// 子组件顶部的提示：所属组合包，以及前往主组件(无主组件时前往组合包页)的链接
-const packNote = computed(() => {
-  const p = pack.value;
-  if (!p || isMain.value) return null;
-  const name = packName(p);
-  const main = p.main;
-  if (main === null) {
-    return { text: t('cp.pack.memberOf', { name, n: packMembers.value.length - 1 }), link: t('cp.pack.view'), open: () => openGroup(packKey(p.name)) };
-  }
-  const others = packChildren.value.length - 1;
-  return { text: others > 0 ? t('cp.pack.childOf', { name, n: others }) : t('cp.pack.childOnly', { name }), link: t('cp.pack.viewMain'), open: () => openComponent(main) };
-});
 
 const renaming = ref(false);
 const removing = ref(false);
@@ -215,7 +203,7 @@ const ownPages = computed(() => windows.pages.filter(p => p.owner === props.row.
 const hostDown = computed(() => store.comps.host === 'crashed' && props.row.code);
 const hasNotices = computed(() => {
   const r = props.row;
-  return Boolean(packNote.value || r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || r.features?.length || ownPages.value.length);
+  return Boolean(r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || r.features?.length || ownPages.value.length);
 });
 </script>
 
@@ -228,10 +216,6 @@ const hasNotices = computed(() => {
     </div>
 
     <div v-if="hasNotices" class="notices">
-      <notice v-if="packNote" tone="info">
-        <span>{{ packNote.text }}</span>
-        <button type="button" class="link" @click="packNote.open()">{{ packNote.link }}</button>
-      </notice>
       <notice v-if="row.error" tone="error"><span :title="row.error">{{ t('cp.loadFailed') }}</span></notice>
       <notice v-if="hostDown" tone="warn">
         <span>{{ t('comp.hostCrashed') }}</span>
