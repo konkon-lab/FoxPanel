@@ -8,7 +8,7 @@
 |---|---|
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
-| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组里组合包的位置(`packedGroups`)、组合包取代组件包时领头组件的位置(`leadToMembers`) |
+| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组里组合包的位置(`packedGroups`) |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
@@ -81,8 +81,6 @@
 - 每次扫描之后、每次 `groups` 改动归并时都这样规整并保存。主窗口发来的将子组件单独移至别处的 `groups`，保存结果仍将其置于领头组件之后。
 - `groups` 的格式不变，里面只有组件 id；哪些组件归为一层由已安装的包决定，不写进配置。`order`(全部组件的顺序)不因此改动。
 - 位置只是显示的位置：挪动不改开关和设置；换版本、重启后位置照旧。
-- 预装的组合包取代组件包的那一次启动，规整之前先定领头的组件的位置(`leadToMembers`，见「预装组件」)。
-
 **安装、换版本、卸载**都以包为单位：
 
 | 来源 | 装上 | 卸载 |
@@ -101,12 +99,11 @@
 ```json
 [
   { "group": "basic", "ids": ["yanuo.shell-classic", "yanuo.candidates"] },
-  "yanuo.some-component",
-  { "replaces": { "@konkon-lab/foxpanel-pack-some": ["@konkon-lab/foxpanel-component-a", "@konkon-lab/foxpanel-component-b"] } }
+  "yanuo.some-component"
 ]
 ```
 
-顶层的每一项是一个组件 id、一个分组 `{ group, ids }`，或一项 `{ replaces }`。全部 id 的先后是默认顺序；分组是首次启动(配置里还没有 `groups`)时的分组，分组的 id 和名字都取 `group`。`replaces` 写预装的组合包取代哪些包：键是组合包的包名，值是它取代的各个组件包的包名(组件 id 相同)(`readPreinstalled` 读出来；构建时检查键是预装的组合包的包名)。
+顶层的每一项是一个组件 id，或一个分组 `{ group, ids }`。全部 id 的先后是默认顺序；分组是首次启动(配置里还没有 `groups`)时的分组，分组的 id 和名字都取 `group`(`readPreinstalled` 读出来)。
 
 打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
 
@@ -124,20 +121,13 @@
 
 版本只比 `x.y.z` 三段，预发布后缀不算。程序自带版本的清单不合格、id 和文件夹名不一致、没有合格的 `package.json`、两处版本不一样时，记一行错误日志并跳过；组合包是 `pack.json` 或包里任何一个组件不合格、包名不是组合包的、`package.json` 和 `pack.json` 的版本不一样时跳过。
 
-装上或换上一个预装的组合包时，组件项目里别的 npm 包提供着它里面的组件的，这些包直接从 `node_modules`、依赖清单和 `preinstalled-versions.json` 中移除，不按卸载清理：这些 id 的设置、密钥、组件数据、选用记录、顺序和分组里的位置都不动，由组合包中的同 id 组件继续使用。组合包取代同 id 的组件包时，用户的数据因此保留。表里「不动」的几种情况(用户卸掉的组合包、装着的版本不比程序带的旧)不复制组合包，别的包也不拿掉。
+装上或换上一个预装的组合包时，组件项目里别的 npm 包提供着它里面的组件的，这些包直接从 `node_modules`、依赖清单和 `preinstalled-versions.json` 中移除，不按卸载清理：这些 id 的设置、密钥、组件数据、选用记录和顺序都不动，由组合包中的同 id 组件继续使用；分组里的位置照常规整(见「组合包」)。组合包取代同 id 的组件包时，用户的数据因此保留。表里「不动」的几种情况(用户卸掉的组合包、装着的版本不比程序带的旧)不复制组合包，别的包也不拿掉。
 
-`installPreinstalled` 返回 `{ added, replaced }`：`added` 是新装上的组件 id(更新组合包时，是新版本里增加的组件)，`replaced` 是这一次复制进来并且拿掉了至少一个别的包的组合包的包名。`replaced` 里的组合包在这次启动扫描之后、分组规整之前定一次领头组件的位置(`settings.ts` 的 `leadToMembers`)，让整包留在子组件所在的分组：
-
-- 包里除领头外的组件，在 `groups` 里的那些都在同一个分组、领头的不在这个分组(在别的分组，或不在任何分组)时，将领头组件从原分组移除，插入该分组中最靠前的成员之前；随后的规整把别的组件排到它后面。
-- 它们分在几个分组、或一个都不在分组里时不动，照常规整(以领头组件为准)。
-- 只改 `groups`；`order`、开关、设置、密钥、选用记录不动。
-- 只在取代发生的那一次启动做：之后的启动 `replaced` 为空，用户挪过的位置不再改。首次启动没有可取代的包，分组照预装列表。
-
-预装列表的 `replaces` 里写了取代哪些包的组合包，在表里「没有这个包、依赖清单里没有」这一行之前额外检查一项：它取代的包在记录里都有、在依赖清单里一个都没有(用户已全部卸载)时，组合包不装，只记下版本，组件目录里同 id 的文件夹也不删；之后它按「记录里有、依赖清单里没有」处理，程序带的版本升了也不重新安装。取代的包只卸载了一部分、或记录里不全时，整个组合包照常装上。组合包处理过之后(装了或没装)，它取代的包在记录里的条目都删掉。
+`installPreinstalled` 返回新装上的组件 id(更新组合包时，是新版本里增加的组件)。
 
 所以：
 
-- 用户卸载的预装组件不会被重新安装，组合包取代的组件包全部被卸载时，组合包也不装；用户换成旧版本的，程序带的版本不变时一直保留。
+- 用户卸载的预装组件不会被重新安装；用户换成旧版本的，程序带的版本不变时一直保留。
 - 程序升级后，带的版本比上次装的新的预装组件自动更新，别的不动。
 - 组件的设置(`config.json`)、密钥(`secrets.json`)、组件数据(`component-data/<id>.json`)、rime 用户目录都在包的文件夹外面，换包的文件夹时不受影响。
 - 新版本的列表里没有的组件留在组件项目里，照常加载；如需移除，须由用户自行卸载。

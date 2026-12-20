@@ -1,5 +1,5 @@
 // 组件设置(ComponentSettings)：从配置文件和预装列表读出来并收窄、按清单给出各组件的设置值、把主窗口的改动并进去、
-// 打开一个组件依赖的组件、卸载组件后清除其设置、按装着的组合包规整分组、组合包取代组件包时领头的组件在分组里的位置。
+// 打开一个组件依赖的组件、卸载组件后清除其设置、按装着的组合包规整分组。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,30 +37,26 @@ export function readMarket(v: unknown): MarketSettings {
   return { registry, scripts: o['scripts'] === true };
 }
 
-// 预装列表 preinstalled.json：顶层是组件 id、{ group, ids } 分组，或 { replaces }(组合包的包名 → 它取代的包的包名)；
-// ids 是全部预装组件(按默认顺序)，groups 是首次启动时的分组，replaces 为各项 replaces 的合并结果
-export function readPreinstalled(dir: string): { ids: string[]; groups: ComponentGroup[]; replaces: Record<string, string[]> } {
+// 预装列表 preinstalled.json：顶层是组件 id 或 { group, ids } 分组；
+// ids 是全部预装组件(按默认顺序)，groups 是首次启动时的分组
+export function readPreinstalled(dir: string): { ids: string[]; groups: ComponentGroup[] } {
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(path.join(dir, 'preinstalled.json'), 'utf8'));
   } catch {
-    return { ids: [], groups: [], replaces: {} };
+    return { ids: [], groups: [] };
   }
   const ids: string[] = [];
   const groups: unknown[] = [];
-  const replaces: Record<string, string[]> = {};
-  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((i): i is string => typeof i === 'string') : []);
   for (const x of Array.isArray(raw) ? raw : []) {
     if (typeof x === 'string') ids.push(x);
-    else if (isObject(x) && isObject(x['replaces'])) {
-      for (const [pack, names] of Object.entries(x['replaces'])) replaces[pack] = strings(names);
-    } else if (isObject(x)) {
-      const members = strings(x['ids']);
+    else if (isObject(x)) {
+      const members = Array.isArray(x['ids']) ? x['ids'].filter((i): i is string => typeof i === 'string') : [];
       ids.push(...members);
       groups.push({ id: x['group'], name: x['group'], ids: members });
     }
   }
-  return { ids, groups: readGroups(groups), replaces };
+  return { ids, groups: readGroups(groups) };
 }
 
 // 自建分组：id 不重复、名字不空，一个组件只在一个分组里
@@ -96,23 +92,6 @@ export function packedGroups(groups: ComponentGroup[], packs: readonly PackInfo[
   const out = groups.map(g => ({ ...g, ids: g.ids.filter(id => !moved.has(id)).flatMap(id => [id, ...followers.get(id) ?? []]) }));
   const same = out.every((g, i) => g.ids.length === groups[i]?.ids.length && g.ids.every((id, k) => id === groups[i]?.ids[k]));
   return same ? groups : out;
-}
-
-// 将组合包的领头组件移至包内其他组件所在的分组：别的组件里在分组里的都在同一个分组、领头的不在这个分组时，
-// 领头组件从原分组移除，插入该分组中位置最靠前的成员之前；它们分在几个分组、或都不在分组里时不动。
-// 无需调整时返回原 groups
-export function leadToMembers(groups: ComponentGroup[], packs: readonly PackInfo[]): ComponentGroup[] {
-  let out = groups;
-  for (const p of packs) {
-    const { lead } = p;
-    const members = new Set(p.ids.filter(id => id !== lead));
-    const homes = out.filter(g => g.ids.some(id => members.has(id)));
-    const home = homes[0];
-    if (homes.length !== 1 || !home || home.ids.includes(lead)) continue;
-    const at = home.ids.findIndex(id => members.has(id));
-    out = out.map(g => (g === home ? { ...g, ids: [...g.ids.slice(0, at), lead, ...g.ids.slice(at)] } : g.ids.includes(lead) ? { ...g, ids: g.ids.filter(id => id !== lead) } : g));
-  }
-  return out;
 }
 
 // secret 的存储位置：共享的存于 share:<名字>/value，否则 <组件id>/<key>

@@ -305,11 +305,6 @@ export class ComponentStore {
     return readPreinstalled(this.deps.preinstalled).ids;
   }
 
-  // 预装的组合包各取代哪些包：组合包的包名 → 包名
-  preinstalledReplaces(): Record<string, string[]> {
-    return readPreinstalled(this.deps.preinstalled).replaces;
-  }
-
   // 扫描组件目录、预装的构建产物(从源码运行时)、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。
   // 同一 id 后读取的覆盖先读取的，仅构建产物不被 npm 包覆盖。不合格的组合包里的组件一个都不加载
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {

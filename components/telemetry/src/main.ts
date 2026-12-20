@@ -1,7 +1,6 @@
 // 遥测组件的主进程部分(独立进程)：发送启动、运行环境和心跳事件，用于统计在线、活跃和留存；诊断上报由设置 diagnostics 控制(diagnostics.ts)。
 // 是否发送由 state.ts 的 whyOff 判断；状态经总线传给主窗口部分。发送失败的启动、运行环境和心跳事件不保留、不补发。
 
-import crypto from 'node:crypto';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { postBeat, startBeats } from './beat.ts';
@@ -12,9 +11,6 @@ import { environment, headsetModel } from './environment.ts';
 import { whyOff, type TelemetryState } from './state.ts';
 
 const DEVICE_KEY = 'device';   // 组件数据里的键：读不到 MachineGuid 时用的随机设备标识
-
-// 宿主未提供诊断接口时使用的会话标识：组件进程每次启动生成一个，只在内存里
-const FALLBACK_SESSION = crypto.randomUUID();
 
 export interface TelemetryDeps {
   endpoint: string;                                     // 接收地址，空 = 不发送
@@ -27,8 +23,8 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
   return {
     name: 'yanuo.telemetry',
     apply(ctx) {
-      const source = 'diagnostics' in ctx ? ctx.diagnostics : undefined;
-      const session = source?.run ?? FALLBACK_SESSION;
+      const source = ctx.diagnostics;
+      const session = source.run;
       const enabled = ctx.config['enabled'] !== false;
       let device = '';
       let stop: (() => void) | null = null;          // 停止心跳并取消对显示方的订阅；null = 未在发送
@@ -85,13 +81,13 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
       // 未开启诊断时清除订阅进度
       const start = async (): Promise<void> => {
         const report = state().off === null && ctx.config['diagnostics'] === true;
-        if (!report) source?.reset();
+        if (!report) source.reset();
         const id = await loadDevice();
         if (closing.signal.aborted) return;
         device = id;
         const s = state();
-        if (s.off === null) begin(report && !!source);
-        if (report && source) {
+        if (s.off === null) begin(report);
+        if (report) {
           unsubscribe = reportDiagnostics(source, deps.endpoint, device, () => ctx.log('diagnostic not sent', 'warn'));
         }
         ctx.log(s.off === null ? 'heartbeat on' : `heartbeat off: ${s.off}`);

@@ -139,8 +139,11 @@ function fakeTimers(t: TestContext): void {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
 }
 
+// 不产生诊断事件的诊断服务
+const silent = (): DiagnosticsService => ({ run: crypto.randomUUID(), on: () => () => undefined, reset: () => undefined });
+
 // 装上遥测组件：over 是替换掉的依赖，config 是组件设置，packaged 是应用信息里的那一项，store 是已有的组件数据
-async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unknown> = { enabled: true }, packaged = true, store = new Map<string, unknown>(), diagnostics?: DiagnosticsService): Promise<Rig> {
+async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unknown> = { enabled: true }, packaged = true, store = new Map<string, unknown>(), diagnostics = silent()): Promise<Rig> {
   const posted: Beat[] = [];
   const logs: string[] = [];
   const states: TelemetryState[] = [];
@@ -165,8 +168,7 @@ async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unk
   const settle = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
   const root = new Context();
   const fiber = await root.extend({
-    id: 'yanuo.telemetry', config, state, storage,
-    ...(diagnostics ? { diagnostics } : {}),
+    id: 'yanuo.telemetry', config, state, storage, diagnostics,
     relay: { use: () => ({ state: null, watch: () => () => {} }) },
     app: { info: { components: [], version: '1.2.3', packaged } },
     log: (text: string, level = 'info'): void => { logs.push(`${level} ${text}`); },

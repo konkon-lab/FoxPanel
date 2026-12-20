@@ -173,8 +173,7 @@ function writePackage(dir: string, dest: string): void {
 async function buildComponents(): Promise<void> {
   const src = path.join(root, 'components');
   const out = path.join(dist, 'components');
-  // 预装列表：组件 id、{ group, ids } 分组，或 { replaces }(组合包取代的包)
-  const { ids, replaces } = readPreinstalled(src);
+  const { ids } = readPreinstalled(src);
   const sources = componentSources(src);
   const packs = new Set<string>();
   const jobs: (() => Promise<void>)[] = [];
@@ -194,11 +193,6 @@ async function buildComponents(): Promise<void> {
   }
   for (const [id, source] of sources) {
     if (source.pack !== undefined && packs.has(source.pack) && !ids.includes(id)) throw new Error(`${source.pack} 里的 ${id} 不在预装列表里`);
-  }
-  // replaces 的键要是预装的组合包的包名
-  const packNames = new Set([...packs].map(dir => ownPackage(dir)['name']));
-  for (const name of Object.keys(replaces)) {
-    if (!packNames.has(name)) throw new Error(`预装列表 replaces 里的 ${name} 不是预装的组合包`);
   }
   await eachLimit(jobs, COMPONENT_JOBS, job => job());
   fs.copyFileSync(path.join(src, 'preinstalled.json'), path.join(out, 'preinstalled.json'));

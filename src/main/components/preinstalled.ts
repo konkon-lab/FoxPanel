@@ -4,8 +4,6 @@
 // preinstalled-versions.json 记录每个包上次安装的版本：未记录的为新预装包，予以安装；已记录的仅在程序附带的版本较新时更新；
 // 用户已卸载或自行更换过版本的保持不变。
 // 装上一个组合包时，组件项目里别的包提供了它里面的组件的，移除这些包(组件的设置和数据保持不变)。
-// 预装列表的 replaces 列出组合包取代的包：这些包均有记录、依赖清单中均不存在(均已被用户卸载)时，组合包不装、只记版本；
-// 处理过组合包之后，它取代的包的记录都删掉。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +21,6 @@ export interface PreinstalledDeps {
   bundled: string;                 // 程序附带的预装组件所在目录(每个预装组件一个文件夹，文件夹名是组件 id)
   packs?: string;                  // 程序带的组合包所在的目录(每个包一个文件夹)
   ids: readonly string[];          // 预装组件的 id，按默认顺序
-  replaces?: Readonly<Record<string, readonly string[]>>;   // 组合包的包名 → 它取代的包的包名(预装列表的 replaces)
   dir: string;                     // 组件项目(数据文件夹的 components/)
   log: Log;
 }
@@ -99,14 +96,8 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   return units;
 }
 
-// 装一次预装的包的结果
-export interface PreinstallResult {
-  added: string[];      // 新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
-  replaced: string[];   // 安装时移除了其他包的组合包的包名
-}
-
-// 把预装的包装进组件项目
-export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
+// 把预装的包装进组件项目；返回新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
+export function installPreinstalled(deps: PreinstalledDeps): string[] {
   const modules = path.join(deps.dir, NODE_MODULES);
   const recordFile = path.join(deps.dir, RECORD);
   const projectFile = path.join(deps.dir, PACKAGE_JSON);
@@ -114,7 +105,6 @@ export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
   const wanted = readMap(projectFile, 'dependencies');
   const folderOf = (name: string): string => path.join(modules, ...name.split('/'));
   const added: string[] = [];
-  const replacing: string[] = [];
   let changed = false;
   for (const unit of bundledUnits(deps)) {
     const dest = folderOf(unit.name);
@@ -123,25 +113,19 @@ export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
     if (!fresh && compareVersions(unit.version, recorded) <= 0) continue;
     const listed = Object.hasOwn(wanted, unit.name);
     const cur = readPackage(dest);
-    const replaced = unit.pack ? deps.replaces?.[unit.name] ?? [] : [];
-    // 没记过的组合包，其取代的包均有记录、依赖清单里一个都没有：表明用户已卸载这些包，组合包视同已被卸载
-    const removed = fresh && !listed && replaced.length > 0
-      && replaced.every(name => Object.hasOwn(record, name)) && !replaced.some(name => Object.hasOwn(wanted, name));
     try {
       // 组件目录里同 id 的文件夹删掉：预装组件只以包的形式装着，若保留该文件夹，卸载包后它会被视为仍已安装的组件
-      if (fresh && !removed) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
+      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
       // 有记录而依赖清单中没有的为用户已卸载的包，不重新安装；装着的版本不比程序带的旧时不动
-      const keep = removed || (!fresh && !listed) || (listed && cur !== null && compareVersions(unit.version, cur.version) <= 0);
+      const keep = (!fresh && !listed) || (listed && cur !== null && compareVersions(unit.version, cur.version) <= 0);
       if (!keep) {
         // 组合包里的组件在组件项目里由其他包提供时，从 node_modules 和依赖清单中移除这些包
-        let dropped = false;
         for (const other of unit.pack ? Object.keys(wanted) : []) {
           if (other === unit.name || !ComponentStore.idsIn(folderOf(other)).some(id => unit.ids.includes(id))) continue;
           fs.rmSync(folderOf(other), { recursive: true, force: true });
           delete wanted[other];
           delete record[other];
           changed = true;
-          dropped = true;
           deps.log(`${other} replaced by ${unit.name}`, 'info', unit.label);
         }
         // 更新组合包时，新版本中增加的组件同样计为新装上的
@@ -150,7 +134,6 @@ export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
         fs.cpSync(unit.src, dest, { recursive: true });
         wanted[unit.name] = unit.version;
         added.push(...unit.ids.filter(id => !had.includes(id)));
-        if (dropped) replacing.push(unit.name);
         deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}`, 'info', unit.label);
       }
     } catch (e) {
@@ -158,8 +141,6 @@ export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
       continue;
     }
     record[unit.name] = unit.version;
-    // 组合包取代的包的记录由组合包这一条接替
-    for (const name of replaced) delete record[name];
     changed = true;
   }
   // 依赖清单只写 dependencies：项目名等别的字段由 Yarn.prepare 写(组件管理启动时随即调用)
@@ -173,5 +154,5 @@ export function installPreinstalled(deps: PreinstalledDeps): PreinstallResult {
     const at = deps.ids.indexOf(id);
     return at < 0 ? deps.ids.length : at;
   };
-  return { added: added.map((id, at) => ({ id, at })).sort((a, b) => rank(a.id) - rank(b.id) || a.at - b.at).map(x => x.id), replaced: replacing };
+  return added.map((id, at) => ({ id, at })).sort((a, b) => rank(a.id) - rank(b.id) || a.at - b.at).map(x => x.id);
 }

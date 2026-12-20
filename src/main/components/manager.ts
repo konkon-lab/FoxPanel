@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ComponentStore, type SettingsPart } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
-import { applyPatch, dependencyOwner, leadToMembers, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
+import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
 import { Yarn } from './yarn.ts';
 import { Market } from './market.ts';
@@ -111,13 +111,13 @@ export class ComponentManager {
   // 预装组件装进组件项目(从源码运行时不装，直接读构建产物)，扫描，开始监视开发文件夹；尚未列入顺序的预装组件追加到末尾
   start(): void {
     const ids = this.store.preinstalledIds();
-    // 这次新装上的预装组件、取代了别的包的组合包；从源码运行时不装
-    const { added: installed, replaced } = this.deps.workspace ? { added: [], replaced: [] } : installPreinstalled({
+    // 这次新装上的预装组件；从源码运行时不装
+    const installed = this.deps.workspace ? [] : installPreinstalled({
       bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
-      ids, replaces: this.store.preinstalledReplaces(), dir: path.join(this.deps.userData, 'components'), log: this.deps.log,
+      ids, dir: path.join(this.deps.userData, 'components'), log: this.deps.log,
     });
     this.yarn.prepare();
-    this.rescan(replaced);
+    this.rescan();
     const s = this.deps.get();
     // 可能要排进顺序的：这次新装上的；从源码运行时是全部预装组件，和预装的组合包里不在预装列表里的组件
     const candidates = this.deps.workspace
@@ -162,11 +162,11 @@ export class ComponentManager {
     return { rows, packs: [...this.store.packs], broken: [...this.store.broken], devMode: s.devMode, host: host.status };
   }
 
-  // 重新扫描，规整设置，重新监视；replaced 是这次启动取代了别的包的组合包的包名
-  private rescan(replaced: readonly string[] = []): void {
+  // 重新扫描，规整设置，重新监视
+  private rescan(): void {
     const sole = this.store.sole(this.deps.get());
     this.read();
-    this.adopt(sole, replaced);
+    this.adopt(sole);
   }
 
   // 读磁盘上的组件(开发文件夹只在开发者模式下读)；不动设置
@@ -175,16 +175,13 @@ export class ComponentManager {
     this.store.scan(s.devMode ? s.dev : [], this.yarn.dependencies());
   }
 
-  // 按读到的组件规整设置并保存，重新监视开发文件夹；sole 是读之前各个键下唯一的候选(见 ComponentStore.sole)，
-  // replaced 是取代了别的包的组合包的包名
-  private adopt(sole: ReadonlyMap<string, string>, replaced: readonly string[] = []): void {
+  // 按读到的组件规整设置并保存，重新监视开发文件夹；sole 是读之前各个键下唯一的候选(见 ComponentStore.sole)
+  private adopt(sole: ReadonlyMap<string, string>): void {
     const s = this.deps.get();
     // 安装了同名服务的提供者：将此前唯一的提供者登记为选用项
     const kept = this.store.kept(sole, s);
-    // 取代了其他包的组合包：将领头组件移至包内其他组件所在的分组
-    const placed = replaced.length ? leadToMembers(kept.groups, this.store.packs.filter(p => replaced.includes(p.name))) : kept.groups;
     // 分组中组合包的组件排列在领头组件之后
-    const groups = packedGroups(placed, this.store.packs);
+    const groups = packedGroups(kept.groups, this.store.packs);
     if (kept !== s || groups !== kept.groups) this.deps.save({ ...kept, groups });
     this.unwatch();
     if (!s.devMode) return;

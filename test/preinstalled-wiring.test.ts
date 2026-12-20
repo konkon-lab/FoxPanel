@@ -139,15 +139,3 @@ test('输入法会用的服务：清单 uses 里的每个名字，预装组件�
     'keyboard-engine': ['yanuo.windows-ime'],
   });
 });
-
-test('预装列表的 replaces：键是 components/ 下组合包的包名，取代的都是组件包的包名、互不重复', () => {
-  const { replaces } = readPreinstalled(PRE);
-  const names = [...packs.keys()].map(dir => ownPackage(dir)['name']);
-  assert.ok(Object.keys(replaces).length > 0);
-  for (const [pack, old] of Object.entries(replaces)) {
-    assert.ok(names.includes(pack), `${pack} 不是预装的组合包`);
-    assert.ok(old.length > 0 && old.every(name => /^@konkon-lab\/foxpanel-component-[a-z0-9-]+$/.test(name)), `${pack} 取代的包名`);
-  }
-  const all = Object.values(replaces).flat();
-  assert.equal(new Set(all).size, all.length);
-});

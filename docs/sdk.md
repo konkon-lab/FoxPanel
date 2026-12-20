@@ -624,7 +624,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 ### ctx.diagnostics
 
-主进程组件通过 `ctx.diagnostics.run` 取得本次应用运行的随机 UUID。组件进程重启不改变它。兼容旧宿主时用 `'diagnostics' in ctx` 判断接口是否存在。
+主进程组件通过 `ctx.diagnostics.run` 取得本次应用运行的随机 UUID。组件进程重启不改变它。
 
 - `on((event, ack) => { … })` 订阅结构化诊断。每个组件限一个订阅，首次订阅只接收之后发生的事件。处理完调用 `ack()` 确认这一条，宿主才交付下一条。
 - 返回的函数取消监听并保留进度。未确认的事件在重新订阅时可能再次送达，按 `event.id` 去重。进程重启后仍可续读。
