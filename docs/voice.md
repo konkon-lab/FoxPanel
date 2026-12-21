@@ -181,7 +181,7 @@
 | 组件 | id | 提供 | 入口 | 装上时 | 做什么 |
 |---|---|---|---|---|---|
 | 语音合成 | `yanuo.tts-bailian` | `synthesizer` | `main` | 关着 | 合成服务：使用 CosyVoice 将一句文字合成为 mp3 并返回 |
-| 语音输入 | `yanuo.asr-bailian` | `recognizer` | `main` | 关着 | 识别服务：使用 Fun-ASR 实时识别收到的音频，在说话过程中输出半句和整句 |
+| 语音输入 | `yanuo.asr-bailian` | `recognizer` | `main` | 关着 | 识别服务：使用百炼的实时识别模型识别收到的音频，在说话过程中输出半句和整句 |
 | 翻译 | `yanuo.mt-bailian` | `translator` | `main` | 关着 | 翻译服务：把一句文字用 Qwen-MT 翻译成目标语言 |
 
 它们和阿里云组件(`yanuo.aliyun`)在同一个组合包里(`components/bailian/`，npm 包 `@konkon-lab/foxpanel-pack-bailian`，子文件夹 `account`、`tts`、`asr`、`mt`)：阿里云组件是主组件，这三个是它下面的子组件，组件页里列在「阿里云」下面，语音合成、语音输入、翻译三个组件选用它们的下拉里显示的是「阿里云」(见 [主窗口](main-window.md#组合包))。四个组件一起安装、更新、卸载，各自单独开关和设置。
@@ -195,7 +195,7 @@
 | `account.ts` | 从 `aliyun` 服务交出的设置里取密钥和接口地址(`bailianAccount(ctx)`) |
 | `endpoints.ts` | 接入域名 → 合成、识别、翻译的接口地址 |
 | `tts.ts` | CosyVoice 流式合成(SSE 分事件、帧解析、自定义音色选模型) |
-| `asr.ts` | Fun-ASR 实时识别(WebSocket 会话、消息解析、断线重连) |
+| `asr.ts` | 实时识别(WebSocket 会话、各模型的 `run-task` 参数、消息解析、断线重连) |
 | `translate.ts` | Qwen-MT 翻译(请求体、取译文、取 Token 用量) |
 | `pricing.ts` | 单价和计费函数，见 [用量和费用](usage.md) |
 
@@ -274,7 +274,7 @@
 
 | key | 控件 | 默认 | 说明 |
 |---|---|---|---|
-| `model` | 下拉，可直接输入 | `fun-asr-realtime` | 识别模型 |
+| `model` | 下拉，可直接输入 | `qwen-audio-3.1-asr-flash-message` | 识别模型，选项：`qwen-audio-3.1-asr-flash-message`、`qwen-audio-3.1-asr-flash-streaming`、`qwen-audio-3.0-asr-flash-streaming`、`fun-asr-realtime`、`fun-asr-realtime-2026-02-28`、`paraformer-realtime-v2`；都是实时识别的模型，直接输入的模型名也按实时识别的接口调用 |
 | `language` | 下拉 | `zh` | 识别语言：`zh` 中文、`en` 英语、`ja` 日语 |
 
 麦克风、跟随静音键、说完自动发送是语音输入组件的设置。
@@ -284,10 +284,10 @@
 `components/bailian/asr/src/main.ts`：
 
 1. 登记成识别服务(远程服务 `recognizer`，`components/_shared/recognition.ts` 的 `serveRecognizer`)并发布状态。语音输入组件选中它时，每次语音输入发 `begin`、一帧帧的 `audio`、`end` 或 `cancel`；页面发来的调用、编号不合格的调用予以忽略。
-2. 每次识别(`begin`)开一个识别会话(`AsrStream`)：连接识别地址后发 `run-task` 指令：`format: "pcm"`、`sample_rate: 16000`、`language_hints: [语言]`、`max_sentence_silence: 400`(停顿 400 毫秒算一句结束)、`semantic_punctuation_enabled: false`、`heartbeat: true`。收到 `task-started` 后开始发音频帧；此前的帧暂存于缓存，最多 50 帧(5 秒)，超出时丢弃最早的帧。
+2. 每次识别(`begin`)开一个识别会话(`AsrStream`)：连接识别地址后发 `run-task` 指令：`format: "pcm"`、`sample_rate: 16000`、`language_hints: [语言]`、`max_sentence_silence: 400`(停顿 400 毫秒算一句结束)、`heartbeat: true`；`qwen-audio-3.1-asr-flash-message` 和 `qwen-audio-3.1-asr-flash-streaming` 另带 `vad_model: "near_meeting_16k"`(近距离拾音的断句模型)，前者再带 `intermediate_result_enabled: true`(它默认只出整句)，这两项在 `asr.ts` 的 `MODEL_PARAMETERS`。收到 `task-started` 后开始发音频帧；此前的帧暂存于缓存，最多 50 帧(5 秒)，超出时丢弃最早的帧。
 3. 服务端的 `result-generated` 消息带一句的文字和是否说完(`sentence_end`)：每条作为这一次识别的一条结果写进状态(没说完的 `final` 为假，说完的为真)，语音输入组件按上面的规则显示和插入。每说完一句记一行 `recognized <秒数>s of audio`。心跳消息、空文字忽略；仅处理当前连接的消息，已断开连接的迟到消息予以丢弃。
 4. `end`(说话结束)和 `cancel`(放弃)都是断开连接、把还没记的识别时长记进用量；断开时尚未结束的半句不转为整句。
-5. 连接断开而这一次还在收音频时，隔 1 秒重连；连续 5 次连接都没进入 `task-started` 就放弃：写日志(`recognize: …`)、记用量，把这一次标成自己停了(状态的 `failed`)，语音输入组件关麦克风并结束语音输入。`task-failed` 的原因写进组件日志(`recognize: …`)，然后断开这条连接，按上面的规则重连。
+5. 连接断开而这一次还在收音频时，隔 1 秒重连；连续 5 次连接都没进入 `task-started` 就放弃：写日志(`recognize: …`)、记用量，把这一次标成自己停了(状态的 `failed`)，语音输入组件关麦克风并结束语音输入。`task-failed` 的原因写进组件日志(`recognize: …`)：在 `task-started` 之前收到的(模型名不对、所选模型在这个接入域名下不可用)不重连，这一次直接按放弃处理，不换别的模型；在 `task-started` 之后收到的断开这条连接，按上面的规则重连。
 
 用量按实际发给服务端的音频字节算时长(缓存中被丢弃的部分不计)，各次识别累计，满 10 秒记一笔，停下时记余下的。
 

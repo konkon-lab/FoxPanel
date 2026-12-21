@@ -87,7 +87,7 @@
 | 翻译 | `qwen-mt-flash` | 输入 0.7、输出 1.95 元 / 百万 Token |
 | | `qwen-mt-plus` | 输入 1.8、输出 5.4 元 / 百万 Token |
 
-表里没有的模型(`qwen-mt-lite`、`qwen-mt-turbo`、手填的模型名)只记用量，不算费用。接入域名填别的站点时也按这张表算，所以界面上写明费用是估算、以服务商账单为准。
+表里没有的模型(`qwen-mt-lite`、`qwen-mt-turbo`、`fun-asr-realtime` 以外的识别模型、手填的模型名)只记用量，不算费用。接入域名填别的站点时也按这张表算，所以界面上写明费用是估算、以服务商账单为准。
 
 `components/deepseek/shared/pricing.ts`，DeepSeek 的标价，人民币；限时折扣不算：
 
