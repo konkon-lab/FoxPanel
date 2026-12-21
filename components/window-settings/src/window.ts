@@ -1,5 +1,6 @@
 // 设置组件：注册侧栏入口「设置」(排在最后)和设置页，提供 settings 服务(三节、配置项是否在设置页编辑)；本组件的配置(界面语言、关闭窗口时、以管理员身份运行、主题、缩放、更新)
-// 分别登记到「常规」「外观」「更新与关于」，加载时把值交给宿主；「更新与关于」还放版本和检查更新、数据文件夹；关闭询问对话框和新版本弹窗放在整个窗口上(插槽 app)。
+// 分别登记到「常规」「外观」「更新与关于」，加载时将值交给宿主；「显卡」一节选择页面渲染所用的显卡，「虚拟麦克风」一节显示虚拟麦克风的情况、安装和录音音量；
+// 「更新与关于」另含版本和检查更新、数据文件夹；关闭询问对话框和新版本弹窗置于整个窗口之上(插槽 app)。
 
 import { Settings } from '@lucide/vue';
 import { fox, store, windows } from '@konkon-lab/foxpanel-window';
@@ -12,6 +13,7 @@ import SettingsPage from './SettingsPage.vue';
 import DataDir from './DataDir.vue';
 import GraphicsRow from './GraphicsRow.vue';
 import UpdateRow from './UpdateRow.vue';
+import VirtualMicRows from './VirtualMicRows.vue';
 import CloseDialog from './CloseDialog.vue';
 import UpdateDialog from './UpdateDialog.vue';
 
@@ -38,6 +40,7 @@ export default {
     ctx.window.page({ id: 'settings', title: textFrom(own, 'settings.title'), icon: Settings, component: SettingsPage, order: 100 });
     ctx.window.settings({ ...GENERAL, keys: ['language', 'closeAction', 'admin'] });
     ctx.window.settings({ id: 'graphics', title: textFrom(own, 'graphics.title'), order: 5, keys: [], component: GraphicsRow });
+    ctx.window.settings({ id: 'virtual-mic', title: textFrom(own, 'vm.title'), order: 6, keys: [], component: VirtualMicRows });
     ctx.window.settings({ ...LOOK, keys: ['theme', 'zoom'] });
     ctx.window.settings({ ...ABOUT, keys: ['autoCheck', 'autoDownload', 'prerelease'], component: UpdateRow });
     ctx.window.settings({ ...ABOUT, order: ABOUT.order + 1, keys: [], component: DataDir });
