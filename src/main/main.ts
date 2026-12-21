@@ -27,8 +27,9 @@ import { MainWindow } from './window.ts';
 import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
 import { ComponentHosts } from './components/hosts.ts';
 import type { MicBackend } from './virtual-mic/backend.ts';
-import { cableBackend, cablePresent, cableSystem } from './virtual-mic/cable.ts';
+import { cableBackend, cablePresent, cableSystem, isCableInterface } from './virtual-mic/cable.ts';
 import { installCable, SETUP_FILE, spawnHidden, systemRootOf } from './virtual-mic/cable-install.ts';
+import { defaultEndpoints, keepDefaults, setDefaultEndpoint } from './virtual-mic/defaults.ts';
 import { noBackend } from './virtual-mic/none.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { ComponentManager } from './components/manager.ts';
@@ -209,17 +210,19 @@ function newPanels(): PanelPages {
   });
 }
 
-// 虚拟麦克风的后端：Windows 上是 VB-CABLE，安装程序在程序目录的 vendor/vbcable 里；别的系统上没有驱动
+// 虚拟麦克风的后端：Windows 上是 VB-CABLE，安装程序在程序目录的 vendor/vbcable 里；别的系统上没有驱动。
+// 安装前后的默认播放设备、默认录音设备保持不变
 function micBackend(): MicBackend {
   if (process.platform !== 'win32') return noBackend();
+  const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
   const setup = path.join(APP_DIR, 'vendor', 'vbcable', SETUP_FILE);
   return cableBackend({
     included: fs.existsSync(setup),
     ...cableSystem,
-    install: () => installCable(
+    install: () => keepDefaults(() => installCable(
       { systemRoot: systemRootOf(process.env['SystemRoot']), exe: setup, hwnd: mainWindow.nativeHandle() },
-      { spawn: spawnHidden, present: () => cablePresent(cableSystem.list), wait: ms => new Promise(resolve => setTimeout(resolve, ms)) },
-    ),
+      { spawn: spawnHidden, present: () => cablePresent(cableSystem.list), wait },
+    ), { read: defaultEndpoints, set: setDefaultEndpoint, taken: isCableInterface, wait, log }),
   });
 }
 

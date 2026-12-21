@@ -59,7 +59,8 @@ export function launcherScript(run: CableInstallRun): string {
     'function Report($value) { [Console]::Out.Write(($value | ConvertTo-Json -Compress)) }',
     'try {',
     `    $exe = ${quoted(run.exe)}`,
-    `    $installed = Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq ${quoted(CABLE_INTERFACE)} }`,
+    // -PresentOnly：卸载后系统留着的、不在系统里的设备不算
+    `    $installed = Get-PnpDevice -Class MEDIA -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq ${quoted(CABLE_INTERFACE)} }`,
     "    if ($installed) { Report @{ result = 'present' }; exit 0 }",
     '    $signature = Get-AuthenticodeSignature -LiteralPath $exe',
     '    $subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { \'\' }',
@@ -77,7 +78,7 @@ export function launcherScript(run: CableInstallRun): string {
     '    $process = [System.Diagnostics.Process]::Start($start)',
     "    if ($null -eq $process) { throw 'no process was started' }",
     '    $process.WaitForExit()',
-    `    $after = Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq ${quoted(CABLE_INTERFACE)} }`,
+    `    $after = Get-PnpDevice -Class MEDIA -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq ${quoted(CABLE_INTERFACE)} }`,
     "    Report @{ result = 'ran'; installed = [bool]$after }",
     '} catch {',
     '    $failure = $_.Exception.GetBaseException()',

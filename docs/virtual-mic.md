@@ -28,6 +28,7 @@
 | `endpoints.ts` | Windows 的音频端点(MMDevice API)：列出播放或录音的端点(状态、设备接口的名字、显示的名字、外形、音量和静音)，把一个在用的端点的音量设成 0 dB 并取消静音 |
 | `cable.ts` | VB-CABLE 的后端：端点的辨认、线在系统里的情况、接上和断开、出错后的重新连接 |
 | `cable-install.ts` | 安装 VB-CABLE：启动脚本、结果的收窄、安装程序退出后等端点出现 |
+| `defaults.ts` | 系统的默认播放设备和默认录音设备：读出、设置，安装前后保持不变 |
 
 装配在 `src/main/main.ts`：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `included`)，别的系统上用 `noBackend`；程序启动时 `start()`，退出时 `stop()`。
 
@@ -189,12 +190,14 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 
 流程：不提权、不出窗口地起一个 Windows PowerShell(`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`，`-NoProfile -NonInteractive -ExecutionPolicy Bypass`，启动脚本经 `-EncodedCommand` 交给它)，脚本把结果写成一行 JSON 到标准输出。脚本依次：
 
-1. **驱动是不是已经装着**：`Get-PnpDevice -Class MEDIA` 里有名字是 `VB-Audio Virtual Cable` 的设备时不运行安装程序。
+1. **驱动是不是已经装着**：`Get-PnpDevice -Class MEDIA -PresentOnly` 里有名字是 `VB-Audio Virtual Cable` 的设备时不运行安装程序(卸载后系统留着的、不在系统里的设备不算)。
 2. **安装程序的数字签名**：`Get-AuthenticodeSignature` 的状态是 `Valid`，并且签名证书的主题以 `CN=BUREL VINCENT Entrepreneur individuel,` 开头，否则不运行。
 3. **运行**：经 `ShellExecute` 的 `runas` 起 `VBCABLE_Setup_x64.exe`，系统显示确认窗口(窗口的所有者是主窗口)；用户选「是」之后在 VB-Audio 的安装窗口里点「Install Driver」，装完关掉窗口。脚本等安装程序退出。
 4. **装上没有**：安装程序退出后再查一次驱动的设备。
 
 驱动的设备出现后，核心隔 500 毫秒看一次这条线的端点，最多等 8 秒。
+
+**默认设备**(`defaults.ts`)：装上一个音频驱动时 Windows 会把它的端点当成默认播放设备和默认录音设备，系统的声音就都进了这条线。`keepDefaults` 在运行安装之前读一遍两个方向、三种用途(一般、多媒体、通信)的默认端点，结果是 `done` 且不用重启时等 1 秒再读一遍，被这条线的端点占去的各项(`restorable`)用 `IPolicyConfig` 的 `SetDefaultEndpoint` 改回安装前的那个端点，记一行 `default audio devices restored after the driver install: <几项>`。读不了、改不了只记警告，安装的结果不变。要重启才生效的那一种不处理；用户自己装的 VB-CABLE 也不处理。
 
 | 结果 | 什么时候 | 含义 |
 |---|---|---|
@@ -350,7 +353,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 
 - 设置页「虚拟麦克风」一节只在驱动运行着的状态下看过；未安装、正在安装、需要重启、被禁用、正在重新连接几种状态和「安装」「恢复」两个按钮只有单元测试。
 - 程序里的安装流程在一台没装过 VB-CABLE 的机器上从头到尾走一遍(系统确认窗口、VB-Audio 的安装窗口、装完后端点出现或要重启)；在装着驱动的机器上只确认过它在检查那一步停下、不运行安装程序。
-- 卸载 VB-CABLE 之后系统里留不留这个驱动的设备节点；留着的话程序会一直当作已安装。
+- 安装之后默认设备改回去这一步：读默认端点、用现有的值调 `SetDefaultEndpoint` 在实机上试过，跟着一次真的安装走没有试过。安装后要重启才生效时，重启后默认设备会不会被这条线占去没有处理。
 - 语音合成送进麦克风的声音在 VRChat 里听到的效果，以及真的合成服务(百炼、DeepSeek、本地)交回的音频；程序里只用一个交回正弦的合成服务走过。
 - 主进程长时间忙(安装组件、同步读写大文件)时声音的连续性。
 - ARM 上的 Windows。
