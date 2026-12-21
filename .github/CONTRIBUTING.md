@@ -14,6 +14,8 @@
 
 核心做加载器、配置存取、安全边界、特权能力的 API、公共底座，以及 VR 运行时(和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成、手柄动作)；面板怎么摆、怎么交互，以及截图翻译、游玩空间这些功能，仍由组件提供。想加的功能如果能写成组件，就不用改核心：按照 [写一个组件](../docs/develop.md) 完成并发布到 npm 后，其他用户即可在主窗口的市场页安装。只有组件做不到、需要核心提供新能力时，才需要改这个仓库。
 
+组件分层，只往下依赖(见 [总体结构](../docs/architecture.md#五层))：功能层(键盘和它的扩展、截图翻译和游玩空间这样的独立功能)、能力层(翻译服务、合成服务、识别服务)、接入层(一家云服务的密钥和接入地址)、平台服务层(显示方、OSC、用量、在线统计、主窗口)、核心。同层的组件互不依赖，功能开出的扩展点除外(键盘的扩展属于键盘这个功能，除了实现扩展点还用键盘自己的服务：远程服务 `keyboard`、页面里的 `kb`、`full-keys` 这样的布局名；互不依赖指的是不同的功能之间，和扩展彼此之间)；翻译服务、合成服务、识别服务的约定在 SDK 里，任何功能都能用；一种能力全程序只选用一家，用它的功能各在自己的设置里放一个选用组件的设置项(`role: "provider"`)，读写的是同一条选用记录。
+
 ### 报告 Bug
 
 在 [Issues](https://github.com/konkon-lab/FoxPanel/issues) 里用「报告 Bug」模板新建一个，尽量写清楚：
@@ -65,6 +67,8 @@ npm start
 
 截图翻译组件识别文字用的运行库和字典也不在仓库里：`npm run vendor:ocr` 下载到 `vendor/ocr/`(两个包合计约 205 MB，来自 api.nuget.org，字典和许可证来自 raw.githubusercontent.com，下载的文件保存在 `node_modules/.cache/foxpanel-ocr`)。不使用该组件时可不下载，组件详情会列出缺少的文件；执行 `npm run pack` 前须下载。识别模型由用户在程序里下载。
 
+虚拟麦克风的驱动包 VB-CABLE(VB-Audio 的捐赠软件，不是开源软件)同样不在仓库里：`npm run vendor:vbcable` 下载到 `vendor/vbcable/`(约 1.3 MB，来自 download.vb-audio.com)。没有它时程序里装不了驱动，系统里已装着 VB-CABLE 的照常使用。虚拟麦克风在核心里的结构、驱动的安装和许可见 [docs/virtual-mic.md](../docs/virtual-mic.md)。
+
 ## 代码约定
 
 ### 代码
@@ -81,6 +85,7 @@ npm start
 - naive-ui 弹窗(`<n-modal>`)里的第一个元素用 `div`：它的焦点锁只把 div 当成弹窗内容，别的标签做根时里面的输入框得不到焦点(`test/window-modals.test.ts` 检查)。
 - 核心里不放某一种组件专属的代码，功能由组件提供；预装组件和别的组件用同一套接口。
 - 组件的源码和清单里不写别的组件的 id，核心的源码和 `components/_shared/` 里不写任何组件的 id；确实要写的地方登记在 `test/component-ids.test.ts` 的 `ALLOWED` 里。
+- 组件只依赖同层的扩展点和下面的层(五层和四条规则见 [总体结构](../docs/architecture.md#五层))：要翻译、合成、识别的功能直接用 SDK 里的 `translator`、`synthesizer`、`recognizer`，不经过别的功能组件；清单里放一个 `role: "provider"` 的设置项来显示和更改选用的那一家。
 - 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。改了 `components/_shared/` 里的代码，内联了它的预装组件都要升。
 - 几个组件一起发布的组合包是 `components/<包文件夹>/`：根目录有 `pack.json`(格式见 [组件格式](../docs/components.md#组合包的-packjson))和写包名的 `package.json`(`@konkon-lab/foxpanel-pack-<名字>`)，每个组件一个子文件夹，包内共用的源码放 `shared/`。包里各 `component.json` 的 `version` 和 `pack.json` 的一样，任一个组件或 `shared/` 变了就一起升；`components/preinstalled.json` 里仍逐个写各组件的 id，同一包的组件位于同一组且相邻排列，主组件在前。
 - 组合包的子组件在清单里只写它在包里是什么(如「语音合成」)；主窗口里显示组件名字时用 `components/_shared/window/packs.ts` 的函数(选用处 `chosenName`，平铺列出处 `listedName`)，不自行拼接。
@@ -130,6 +135,7 @@ feat/fix/ui：简短标题
 | `npm run vendor:asr` | 下载本地识别服务的模型到 `vendor/asr/` |
 | `npm run vendor:tts` | 从源码构建本地合成服务的引擎到 `vendor/tts/` |
 | `npm run vendor:ocr` | 下载截图翻译识别文字用的运行库和字典到 `vendor/ocr/` |
+| `npm run vendor:vbcable` | 下载虚拟麦克风的驱动包 VB-CABLE 到 `vendor/vbcable/` |
 | `npm run typecheck` | 类型检查(vue-tsc，含 .vue) |
 | `npm run lint` | ESLint |
 | `npm test` | 单元测试(node:test，直接跑 .ts) |

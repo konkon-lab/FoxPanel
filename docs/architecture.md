@@ -30,15 +30,15 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | 加载器 | 扫描和校验清单、把预装组件装进组件项目、安装和卸载、开发文件夹监视；开关、顺序、按 `provides` / `requires` 解析依赖，在主窗口打开一个组件时连带打开它依赖的组件；把组件装进组件进程、面板页面、媒体页面、主窗口这几种运行环境，组件变了重载、进程崩了重启 | `src/main/components/`、`src/shared/manifest.ts` |
 | 配置的存取 | 读写 `config.json`；组件的设置按清单的 Schema 补默认值、校验、夹在范围内 | `src/main/settings.ts`、`src/main/components/settings.ts`、`src/shared/schema.ts` |
 | 安全边界 | 见「安全边界」 | `src/main/senders.ts`、`src/main/ipc.ts` |
-| 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给开它的组件或 VR 运行时)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证、页面渲染用哪块显卡。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts`、`graphics.ts` |
+| 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给开它的组件或 VR 运行时)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证、页面渲染用哪块显卡、虚拟麦克风(把主进程组件送来的声音写进系统里的一支虚拟麦克风，别的程序把麦克风选成它就录得到；驱动的安装只在用户要求时做，见 [虚拟麦克风](virtual-mic.md))。只给能力，界面和策略在组件 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts`、`graphics.ts`、`virtual-mic/` |
 | VR 运行时 | 和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成、手柄动作、组件的逐帧通道(`ctx.xr`)；跑在主进程的一个工作线程里，第一个组件取用时才起，意外退出后隔 5 秒重起，一分钟里退出 3 次就停下，状态栏显示一项，点击重启；组件的取用跨重起和重启一直有效，运行时起来时宿主替组件重新取用 | `src/xr/`、`src/main/xr-thread.ts` |
 | 公共底座 | 每个运行环境的 Cordis 根上下文和宿主服务；运行环境之间的总线、组件数据、远程服务的通道；应用信息和主进程组件的通用请求(开关一个组件、剪贴板)；运行日志的内存缓冲和分发；界面语言和面板外观；共享库；崩溃转储 | `src/main/relay.ts`、`app.ts`、`page-bus.ts`、`logs.ts`、`src/shared/component-services.ts` |
 
-核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是语音合成、语音输入、翻译三个组件各定的远程服务(约定在 `sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)；远程服务的状态和参数、清单 `data` 指的数据文件(布局 JSON)、清单 `contributes` 里给各服务的数据这些内容核心只转交，格式由对应的组件校验。
+核心里没有输入法、没有键盘的页面、状态和操作、没有发送目标、语音输入、翻译和语音合成、没有面板的摆放和布局、没有 OSC、没有主窗口的页面，也不认识任何一个组件或面板的 id。键盘的状态和操作由输入法组件经远程服务 `keyboard` 发布和接收，发送目标、语音输入、翻译是它定的三个远程服务(约定的类型都在 `sdk/keyboard.ts`，核心的源码不引用它)，合成服务、识别服务、翻译服务是 SDK 里的三份能力约定(`sdk/speech.ts`、`sdk/dictation.ts`、`sdk/translation.ts`)，不属于哪一个功能，要用的功能都能用；远程服务的状态和参数、清单 `data` 指的数据文件(布局 JSON)、清单 `contributes` 里给各服务的数据这些内容核心只转交，格式由对应的组件校验。
 
 其余都是组件。预装组件源码放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`。它们各是一个 npm 包(`@konkon-lab/foxpanel-component-<文件夹名>`)；百炼和 DeepSeek 的各四个组件是两个组合包(`components/bailian/`、`components/deepseek/`，npm 包 `@konkon-lab/foxpanel-pack-<文件夹名>`，一个包带几个组件、一起安装更新卸载，见 [组件格式](components.md#组合包的-packjson))。这些包安装包里带一份，启动时装进数据文件夹的组件项目，之后和从市场装的包一样能关、能卸载、能在依赖管理页单独换版本(见 [组件管理](component-manager.md#预装组件))。
 
-默认分组按层次排：底座、键盘面板、功能、提供服务的组件、主窗口。键盘面板的 `keyboard` 组里直接放外壳和部件，侧栏 `sidebar`、语言 `lang` 是它的两个子分组。
+默认分组的次序(和层的对应见「五层」)：底座、键盘、独立功能、提供能力的组件、主窗口。键盘的 `keyboard` 组里直接放外壳和部件，侧栏 `sidebar`、语言 `lang`、扩展 `extension` 是它的三个子分组；独立功能在 `feature` 组，能力层和接入层的组件在 `provider` 组。
 
 | 分组 | 预装组件 | 做什么 |
 |---|---|---|
@@ -46,27 +46,46 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | keyboard | `shell-classic`、`candidates`、`textfield`、`layout-d68`、`layout-t9` | 键盘面板的根组件(经典外壳)、候选栏、输入框、D68 布局、九宫格键盘 |
 | keyboard / sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | keyboard / lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
-| feature | `chatbox`、`tts`、`asr`、`mt`、`windows-ime`、`pad-input`、`playspace`、`screen-translate` | VRChat 聊天框，语音合成、语音输入、翻译(各自选用 provider 组里的一家来做)，Windows 输入法(外接输入引擎，装上时关着)，手柄输入(长按左摇杆后使用手柄按键输入九宫格拼音，一块手柄输入面板，装上时关着，见 [面板页面](panel-page.md#手柄输入面板))，游玩空间(用手柄挪动和旋转游玩空间、切换高度，装上时关着，见 [游玩空间](playspace.md))，截图翻译(框选画面、识别文字并翻译，带一块面板，装上时关着，见 [截图翻译](screen-translate.md)) |
-| provider | `aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`tts-local`、`asr-local`、`mt-local` | 百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的合成服务、识别服务、翻译服务 |
+| keyboard / extension | `chatbox`、`tts`、`asr`、`mt`、`windows-ime`、`pad-input` | 键盘的扩展，接在键盘开出的扩展点上：VRChat 聊天框，语音合成、语音输入、翻译(各用 provider 组里选用的一家来做)，Windows 输入法(外接输入引擎，装上时关着)，手柄输入(长按左摇杆后使用手柄按键输入九宫格拼音，一块手柄输入面板，装上时关着，见 [面板页面](panel-page.md#手柄输入面板)) |
+| feature | `playspace`、`screen-translate` | 独立功能，不依赖键盘：游玩空间(用手柄挪动和旋转游玩空间、切换高度，装上时关着，见 [游玩空间](playspace.md))，截图翻译(框选画面、识别文字并翻译，翻译用 provider 组里选用的翻译服务，带一块面板，装上时关着，见 [截图翻译](screen-translate.md)) |
+| provider | `aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`tts-local`、`asr-local`、`mt-local` | 百炼组合包(百炼的密钥和接入域名，和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的合成服务、识别服务、翻译服务 |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
 
-### 三层
+### 五层
 
-功能分三层组织，上一层只认识下一层给的接口：
+整个程序分五层，上面的层只依赖下面的层：
 
-| 层 | 是什么 | 例子 |
+| 层 | 是什么 | 有哪些 |
 |---|---|---|
-| 核心基座 | 上面六块，不带业务 | 远程服务的通道、总线、组件数据、媒体页面 |
-| 定接口的组件 | 自己提供一项功能，把要别的组件做的事定成远程服务的约定(状态和方法，类型写在 SDK 里)，清单的 `uses` 里写这些名字 | 输入法组件：提供 `keyboard`，定 `output`(发送目标)、`dictation`(语音输入)、`translation`(翻译)。语音合成组件：实现 `output`，定 `synthesizer`(合成服务)。语音输入组件：实现 `dictation`，定 `recognizer`(识别服务)。翻译组件：实现 `translation`，定 `translator`(翻译服务) |
-| 实现接口的组件 | 清单的 `provides` 里写接口名，主进程代码里用 `ctx.relay.serve` 登记 | 聊天框和语音合成(`output`)、语音输入(`dictation`)、翻译(`translation`)，百炼和 DeepSeek 的合成服务(`synthesizer`)、识别服务(`recognizer`)、翻译服务(`translator`) |
+| 功能层 | 用户开关的功能。功能的开关只管这个功能自己 | 键盘：输入法、按键渲染、外壳、候选栏、输入框、布局、侧栏、语言。键盘的扩展：聊天框、语音合成、语音输入、翻译、Windows 输入法、手柄输入，接在键盘开出的扩展点上。独立功能：截图翻译、游玩空间 |
+| 能力层 | 按同一份约定提供一种能力的组件，不知道谁在用它 | 翻译服务 `translator`、合成服务 `synthesizer`、识别服务 `recognizer`，各有百炼、DeepSeek 和本地的三家 |
+| 接入层 | 一家云服务的密钥和接入地址，这一家的三个能力组件共用 | 阿里云组件 `yanuo.aliyun`、DeepSeek 组件 `yanuo.deepseek`，各是所在组合包的主组件；本地的能力组件没有这一层 |
+| 平台服务层 | 全程序只有一份的服务 | SteamVR 显示方(`panels`)、OSC、用量、在线统计，主窗口的外壳和各页 |
+| 核心 | 上面六块：加载器、配置的存取、安全边界、特权能力的 API、VR 运行时、公共底座。不认识任何组件和功能 | 远程服务的通道、总线、组件数据、媒体页面 |
 
-同一个接口有几个组件实现时，使用方式由定义接口的组件决定，三种做法：
+四条规则：
 
-- `ctx.relay.use`：仅使用生效的提供者(同名提供者中被选用者)，其余处于待命。语音输入、翻译、显示方是这样。
-- `ctx.relay.every`，全部都用：读全部提供方的名单，逐个指定调用。发送目标是这样。
-- `ctx.relay.every`，只用选中的一个：定接口的组件在清单里放一个选用组件的设置项(`role: "provider"`)，用户在其设置中选择一个提供者，代码仅调用该提供者。合成服务、识别服务、翻译服务是这样：所选提供者就绪(已登记并发布状态)后，定接口的组件才登记自己实现的那个接口。
+1. **只往下依赖。**组件清单的 `requires`、`uses` 和选用的组件只指向同层的扩展点(见第 2 条)或下面的层；能力层的组件不引用功能，接入层的组件不引用能力层的组件。
+2. **同层的组件互不依赖，功能开出的扩展点除外。**键盘开出的扩展点是输入法组件定的四个远程服务——发送目标 `output`、语音输入 `dictation`、翻译 `translation`、外接输入引擎 `keyboard-engine`(约定在 `sdk/keyboard.ts`)——和键盘面板的插槽；键盘的扩展实现这些接口或挂进这些插槽，键盘不认识它们。别的面板的插槽同理。键盘的扩展属于键盘这个功能：除了实现扩展点，它还用键盘自己的服务——远程服务 `keyboard`、页面里的 `kb` 服务、`full-keys` 这样的布局名。「互不依赖」说的是不同的功能之间(键盘、截图翻译、游玩空间)，和扩展彼此之间。
+3. **能力的约定属于平台的 SDK，不属于哪一个功能。**`translator`、`synthesizer`、`recognizer` 的状态和方法写在 `sdk/translation.ts`、`sdk/speech.ts`、`sdk/dictation.ts` 里，任何功能都能用。语音合成、语音输入、翻译三个组件是键盘的扩展，各用其中一种能力来实现键盘的一个扩展点；截图翻译直接用 `translator`，不经过翻译组件。
+4. **一种能力全程序只选用一次。**选用的结果是配置文件里的选用记录(服务名 → 选用的提供者，一个服务名一条)。用到一种能力的每个功能都在自己的设置里放一个选用组件的设置项(`role: "provider"`)，这些设置项读写的是同一条记录：在一处改，别处显示的随之改变。在用的提供者恰好一个、没有记录时它就是选用的，不必选择。
 
-哪个登记生效只看选用记录和在用的提供者，和有没有组件用 `every` 无关。核心仅负责通道，这些名字里它只认识 `panels`：显示方是核心定的约定，核心按它找生效的显示方来开面板页面。
+预装组件的默认分组和层的对应：`keyboard` 组(含三个子分组)和 `feature` 组是功能层，`provider` 组是能力层和接入层(组合包里主组件在前)，`console` 组是平台服务层里主窗口的部分；`base` 组放别的组件普遍依赖的几个——平台服务层的显示方、OSC、用量、在线统计，和键盘里提供 `keyboard`、`keys` 的输入法、按键渲染。
+
+接口的两种角色：
+
+| 角色 | 怎么写 | 例子 |
+|---|---|---|
+| 使用接口的组件 | 清单的 `uses`(没有也能工作)或 `requires`(必须有)里写接口名，主进程代码里用 `ctx.relay.use` 或 `ctx.relay.every` | 输入法组件用 `output`、`dictation`、`translation`、`keyboard-engine`；语音合成组件用 `synthesizer`，语音输入组件用 `recognizer`，翻译组件和截图翻译组件用 `translator` |
+| 实现接口的组件 | 清单的 `provides` 里写接口名，主进程代码里用 `ctx.relay.serve` 登记 | 聊天框和语音合成(`output`)、语音输入(`dictation`)、翻译(`translation`)、Windows 输入法(`keyboard-engine`)，百炼、DeepSeek 和本地的合成服务(`synthesizer`)、识别服务(`recognizer`)、翻译服务(`translator`) |
+
+同一个接口有几个组件实现时，使用方有三种做法：
+
+- `ctx.relay.use`：仅使用生效的提供者(同名提供者中被选用者)，其余处于待命。输入法组件对语音输入、翻译、外接输入引擎，截图翻译组件对翻译服务，核心对显示方是这样。
+- `ctx.relay.every`，全部都用：读全部提供方的名单，逐个指定调用。输入法组件对发送目标是这样。
+- `ctx.relay.every`，只用选中的一个：按自己那个选用组件的设置项(`role: "provider"`)的值指定提供者调用。语音合成、语音输入、翻译三个组件对合成服务、识别服务、翻译服务是这样：所选提供者就绪(已登记并发布状态)后，它们才登记自己实现的那个扩展点。
+
+选用组件的设置项的值就是那个服务的选用记录，所以第一种和第三种做法用到的是同一个提供者，同一种能力不会在两个功能里各用一家。哪个登记生效只看选用记录和在用的提供者，和有没有组件用 `every` 无关。核心仅负责通道，这些名字里它只认识 `panels`：显示方是核心定的约定，核心按它找生效的显示方来开面板页面。
 
 ## 组件的形式和内容
 
@@ -114,7 +133,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | | 是什么 | 宿主代码 | 细节 |
 |---|---|---|---|
 | 主进程 | 装配各部分、注册 IPC、开窗口、起组件进程 | `src/main/main.ts` | 本篇 |
-| 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.canvas`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/main.ts`，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
+| 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.canvas`、`ctx.xr`、`ctx.virtualMic`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/main.ts`，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
 | 面板页面 | 一块面板的根组件、插槽里的部件、弹层；VR 里看到的每块面板各是这样一页 | `src/panel/main.ts`，核心一侧 `src/main/panels.ts`、`panel-window.ts` | [面板页面](panel-page.md) |
 | 画布页面 | 主进程组件用 `ctx.canvas` 开的离屏页面：只跑这个组件包里的一个入口，画出的帧交给它，它的悬浮层以 `{ canvas }` 为来源时交给 VR 运行时；面板目录里没有它 | `src/panel/canvas.ts`，核心一侧和面板页面同一份 | [面板页面](panel-page.md#画布页面)、[组件进程](component-process.md#画布页面) |
 | 媒体页面 | 组件的 `media` 入口：播放音频、打开麦克风或摄像头；没有插槽 | `src/panel/media.ts` | [面板页面](panel-page.md#媒体页面)、[语音合成、语音输入、翻译](voice.md) |
@@ -158,13 +177,13 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 1. 开崩溃转储(只存本地)，子进程退出和未捕获的异常写进运行日志。
 2. 读 `config.json`(`src/main/settings.ts`)。设置了以管理员身份运行而当前实例没有管理员权限时，以管理员身份启动新实例并退出；用户拒绝 UAC 时以普通权限继续。
 3. 主题遵循设置，为会话设置限制(权限白名单、取消下载)。
-4. 创建面板页面、组件管理、远程服务、应用信息、组件进程、VR 运行时的适配、更新各部分并相互连接。
+4. 创建面板页面、组件管理、远程服务、应用信息、组件进程、VR 运行时的适配、虚拟麦克风、更新各部分并相互连接。
 5. 组件管理启动：把预装组件装进组件项目(从源码运行时不装，直接读构建产物)、准备组件项目、扫描组件目录；按在用的组件算出面板目录。
-6. 注册 `fox://` 协议的处理，按当前的组件起组件进程和媒体页面。
+6. 注册 `fox://` 协议的处理，虚拟麦克风开始查看系统里的麦克风，按当前的组件起组件进程和媒体页面。
 7. 注册 IPC，开主窗口。
 8. 每 2 秒把 CPU、内存和组件上报的状态栏项推给主窗口；开着自动检查更新时 10 秒后检查一次。
 
-程序是单实例的，再次启动只把主窗口显示到前面；正在退出时再次启动的，退出后自动重新启动。主窗口关掉(不是关到托盘)就退出：停定时器、托盘、组件管理、媒体页面、组件进程、VR 运行时、面板页面；各组件进程先卸载完组件(最多等 5 秒，见 [组件进程](component-process.md)，卸载时还能用 VR 运行时和面板页面)，运行时的线程再收尾(最多等 3 秒)，之后销毁面板页面，程序才结束。
+程序是单实例的，再次启动只把主窗口显示到前面；正在退出时再次启动的，退出后自动重新启动。主窗口关掉(不是关到托盘)就退出：停定时器、托盘、组件管理、媒体页面、虚拟麦克风、组件进程、VR 运行时、面板页面；各组件进程先卸载完组件(最多等 5 秒，见 [组件进程](component-process.md)，卸载时还能用 VR 运行时和面板页面)，运行时的线程再收尾(最多等 3 秒)，之后销毁面板页面，程序才结束。
 
 ### fox:// 协议和共享库
 
@@ -204,7 +223,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - 主进程组件还能用 `ctx.relay.every(名字)` 订阅这个名字的全部提供方：拿到登记了的提供方和各自的状态，按组件 id 指定调用哪一个。名单按组件顺序排，不看选用记录；未生效的登记仅能通过此方式调用，且仅订阅了该名称的进程发出的指定调用可以送达；别的组件订阅不订阅，都不改变哪个登记生效。
 - 页面仅能访问本页组件在清单 `requires`、`uses` 中声明的名称，只能用生效的那个提供方；主窗口不接远程服务。
 
-预装的输入法组件提供 `keyboard`：发布键盘状态(`KeyboardState`)，接收按键等操作、插入文字、识别结果。键盘上的部件经输入法组件的页面部分提供的 `kb` 服务用它，语音输入组件在自己的进程里直接用，见 [输入法](input-method.md)。发送目标、语音输入、翻译是输入法组件定的三个远程服务 `output`、`dictation`、`translation`：发送目标通过 `every` 全部使用，语音输入和翻译各用生效的那个；外接输入引擎 `keyboard-engine` 也是它定的，生效的提供方给键盘添上自己的输入语言(预装的 Windows 输入法组件)；合成服务 `synthesizer`、识别服务 `recognizer`、翻译服务 `translator` 分别是语音合成、语音输入、翻译三个组件定的，它们用 `every` 仅调用设置中所选的提供者。这七个接口的提供方都仅接受主进程组件的调用，不执行页面发起的调用，见 [语音合成、语音输入、翻译](voice.md)。显示方提供 `panels`：发布每块面板打开没有、显示没有、常显、锁、宽度(`PanelsState`)，收打开、关掉、整组收起、到面前、改宽度和锁等调用(见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))；面板页面的 `ctx.panel.hide()` 由核心替它调这个服务。消息的格式和各种失败见 [组件进程](component-process.md#远程服务)。
+预装的输入法组件提供 `keyboard`：发布键盘状态(`KeyboardState`)，接收按键等操作、插入文字、识别结果。键盘上的部件经输入法组件的页面部分提供的 `kb` 服务用它，语音输入组件在自己的进程里直接用，见 [输入法](input-method.md)。发送目标、语音输入、翻译是输入法组件定的三个远程服务 `output`、`dictation`、`translation`：发送目标通过 `every` 全部使用，语音输入和翻译各用生效的那个；外接输入引擎 `keyboard-engine` 也是它定的，生效的提供方给键盘添上自己的输入语言(预装的 Windows 输入法组件)；合成服务 `synthesizer`、识别服务 `recognizer`、翻译服务 `translator` 是 SDK 里的能力约定，语音合成、语音输入、翻译三个组件用 `every` 仅调用设置中所选的提供者，截图翻译组件用 `use` 调生效的翻译服务(两种用法落在同一个提供者上，见「五层」)。这七个接口的提供方都仅接受主进程组件的调用，不执行页面发起的调用，见 [语音合成、语音输入、翻译](voice.md)。显示方提供 `panels`：发布每块面板打开没有、显示没有、常显、锁、宽度(`PanelsState`)，收打开、关掉、整组收起、到面前、改宽度和锁等调用(见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))；面板页面的 `ctx.panel.hide()` 由核心替它调这个服务。消息的格式和各种失败见 [组件进程](component-process.md#远程服务)。
 
 **应用信息和通用请求**(`ctx.app`，`src/main/app.ts`)。核心把程序版本、是不是安装包里的程序、界面语言、装着的全部组件(开关、在不在用、生效着提供的服务名、清单)合成一份 `AppInfo`，发生变化时推送给全部组件进程。主进程组件要核心做的事也经它：开关一个组件(只能开关提供了自己清单 `requires`、`uses` 里写的服务的组件)、读写系统剪贴板。
 
@@ -215,6 +234,8 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 **组件数据**(`ctx.storage`)。组件进程、面板页面和媒体页面里的读写都交给主进程，存成数据文件夹的 `component-data/<id>.json`。媒体页面和面板页面只能读写这一页加载的组件的数据。
 
 **面板页面和帧**(`ctx.panels`，`src/main/panels.ts`)。核心把面板目录推给全部组件进程；生效的显示方开面板页面、发指点事件、停画和恢复，页面的帧交给开它的组件，或者(开它的组件把它当作悬浮层的来源时)交给 VR 运行时，见 [组件进程](component-process.md#面板页面)。
+
+**虚拟麦克风**(`ctx.virtualMic`，`src/main/virtual-mic/`)。核心把系统里各支虚拟麦克风的状态推给全部组件进程；主进程组件把声音一段段送来(48 kHz 单声道 16 位 PCM)，核心收窄后排队、混音，写进驱动在运行的那一支。主窗口经三个 IPC 通道读情况、恢复录音音量、安装驱动。预装的使用方是语音合成组件，见 [虚拟麦克风](virtual-mic.md)。
 
 **运行日志**。宿主和组件写的每一行进主进程的内存缓冲，再推给主窗口和各组件进程，见 [运行日志](logs.md)。
 
@@ -229,7 +250,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
 - **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
 - **组件仅从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)获取核心提供的内容**，不引用 `src/` 下的源码。
-- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的辅助代码——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用定接口的那个组件)，`chosen.ts` 使定义接口的组件随所选提供者登记和注销，`exposed.ts` 读别的组件交出的设置；它们在打包时内联进各组件。组合包里各组件共用的代码放在包文件夹的 `shared/` 下(百炼三个组件的接口代码在 `components/bailian/shared/`，DeepSeek 三个组件的在 `components/deepseek/shared/`)，同样在打包时内联，不进包。
+- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的辅助代码——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用使用这个接口的组件)，`chosen.ts` 使语音合成、语音输入、翻译这类组件随所选提供者登记和注销，`exposed.ts` 读别的组件交出的设置；它们在打包时内联进各组件。组合包里各组件共用的代码放在包文件夹的 `shared/` 下(百炼三个组件的接口代码在 `components/bailian/shared/`，DeepSeek 三个组件的在 `components/deepseek/shared/`)，同样在打包时内联，不进包。
 
 Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进程、每个页面各有自己的根上下文)。跨运行环境用别的组件的功能走远程服务(`ctx.relay`)；同一个组件的几部分之间走自己的总线频道。同一块面板里的根组件、部件和服务组件的页面部分在同一个根上下文里，互相能 `inject`；不同面板的页面之间只能走远程服务。
 
@@ -247,7 +268,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `translation` | `yanuo.mt` | 远程服务：翻译，同名提供者中被选用者生效；翻译组件在所选翻译服务就绪后才登记 | 输入法组件(`uses`) |
 | `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek`、`yanuo.tts-local` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(`uses`，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
 | `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek`、`yanuo.asr-local` | 远程服务：识别服务，接收逐帧音频(状态中声明不需要音频的除外)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(`uses`，`ctx.relay.every('recognizer')`)，仅调用设置 `provider` 中所选的提供者 |
-| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek`、`yanuo.mt-local` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家 |
+| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek`、`yanuo.mt-local` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家；截图翻译组件(`uses`，`ctx.relay.use('translator')`)，调生效的那一家。两处选用的是同一家 |
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、语音输入(可选)，见 [OSC 服务](osc.md) |
 | `aliyun` | `yanuo.aliyun` | 没有服务对象：密钥和接入域名两项设置写了 `expose`，使用方在 `ctx.exposed.aliyun` 里读 | 百炼三个组件(`requires`) |
@@ -263,12 +284,13 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 - **页面的身份**：主窗口、媒体页面、面板页面(离屏的和普通窗口里的)、画布页面在窗口建好、加载地址之前登记是哪一种，面板页面记录其所属面板，画布页面记着它是哪个组件开的(这一页加载的组件只有它)，媒体页面、面板页面和画布页面还记着这一页加载的组件 id 和这些组件可访问的远程服务名，计划变化时随之更新；窗口销毁时注销(`src/main/senders.ts` 的 `Senders`、`adopt`)。下面的 IPC、权限、组件 id、总线频道、远程服务的限制都按它判断，没登记的窗口什么都调不了。
 - **窄 preload**：面板页面、画布页面和媒体页面的 `window.fox` 上只有 `PageApi` 的接口，组件管理、应用设置、更新、目录、市场、窗口控制的接口这三种页面上均不提供(`src/preload/page.ts`)。
 - **每块面板一个源**：面板页面的主机名是 `<面板 id>.panel`，画布页面的是 `<组件 id>.canvas`，各块面板、各组件的画布页面和主窗口的 localStorage、IndexedDB 互不相通。页面的地址只能是核心拼的宿主页，组件不能给地址(画布页面的组件给的是包里入口文件的相对路径，由宿主页加载)。
-- **IPC**：每个通道只处理名单里那几种页面、并且是页面主框架发来的消息(`src/main/ipc.ts` 的 `POLICY`，按 `IPC` 和 `PAGE_IPC` 的键列全)。组件管理、应用设置和界面语言、更新、窗口控制、目录浏览、市场、打开外部链接、读日志只有主窗口能调；取计划和外观、登记总线频道、远程服务的订阅和调用只有媒体页面、面板页面和画布页面能调；换深色、请显示方收起自己、改自己的宽高只有面板页面能调；取组件的状态(`state:list`)只有主窗口和面板页面能调，面板页面只拿到这一页加载的组件的(`readsState`)；发总线消息、组件数据、写日志四种页面都能调。不处理时 `invoke` 的调用方得到错误、`send` 的消息丢掉，运行日志里记一行警告 `ipc <通道> refused: …`(同一个通道的同一个原因 10 秒一行)。
+- **IPC**：每个通道只处理名单里那几种页面、并且是页面主框架发来的消息(`src/main/ipc.ts` 的 `POLICY`，按 `IPC` 和 `PAGE_IPC` 的键列全)。组件管理、应用设置和界面语言、更新、窗口控制、目录浏览、市场、打开外部链接、读日志、虚拟麦克风(读情况 `virtualMic`、恢复录音音量和安装驱动 `virtualMicAct`；推送 `virtualMicEvent` 哪种页面都不能往里发)只有主窗口能调；取计划和外观、登记总线频道、远程服务的订阅和调用只有媒体页面、面板页面和画布页面能调；换深色、请显示方收起自己、改自己的宽高只有面板页面能调；取组件的状态(`state:list`)只有主窗口和面板页面能调，面板页面只拿到这一页加载的组件的(`readsState`)；发总线消息、组件数据、写日志四种页面都能调。不处理时 `invoke` 的调用方得到错误、`send` 的消息丢掉，运行日志里记一行警告 `ipc <通道> refused: …`(同一个通道的同一个原因 10 秒一行)。
 - **组件 id 和总线频道**：媒体页面、面板页面和画布页面读写组件数据、写日志时只能用这一页加载的组件 id；发总线消息的频道、登记收的频道都必须以这一页加载的某个组件 id 加 `/` 开头(登记另外放行核心的 `core/` 频道)；主窗口不限(`ownsComponent`、`ownsChannel`、`hearsChannel`)。页面发的总线消息里频道名不合格的、`core/` 的、太大的、带普通数据以外的值的不转发(`src/main/page-bus.ts`)；这几种拒绝各自 10 秒记一行警告，警告的多少不随页面给的频道名变。
 - **远程服务**：媒体页面、面板页面和画布页面只能订阅、调用这一页的组件在清单 `requires`、`uses` 里写了的名字(`usesRemote`)；一个组件的清单写了某个名字，该页的全部组件均可访问。提供方须在清单 `provides` 中声明该名称、在用且位于发出消息的进程中。每次调用带着核心填的调用者：主进程组件发的是核对过的组件 id，面板页面发的是面板 id，画布页面发的是开它的组件 id，媒体页面发的只有页面的种类。方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的；参数只收普通数据(普通对象、数组、基本类型、二进制缓冲)，存成 JSON 不超过 64 KB；不合格的不转给提供方，记一行警告(同一个调用方同一个原因 10 秒一行)。订阅全部提供方、指定提供方的调用只有组件进程能发。是否接受页面发来的调用由提供方根据调用者决定：发送目标、语音输入、翻译和合成服务、识别服务、翻译服务这六个接口的提供方仅接受主进程组件发的调用。核心替主进程组件开关组件时仅限提供了它清单 `requires`、`uses` 里写的服务的组件，并且只动那一个组件的开关(主窗口里打开组件时连带打开依赖的规则不用在这条路上)。
 - **权限**：按白名单给，默认拒绝(`limitPermissions`)。`media` 中的麦克风(`audio`)和摄像头(`video`)分别授权：两者都只允许媒体页面采集，媒体页面和主窗口可以查询设备信息；主窗口不能打开麦克风或摄像头。采集请求的 `mediaTypes` 中每一种都要获准，同时申请音频和视频时也逐项检查；查询按 `mediaType` 判定，媒体类型缺失、为空或不认识时拒绝。剪贴板、HID、串口、USB、蓝牙等其余权限都不给。
 - **面板页面只有显示方能开**：`ctx.panels.open` 仅接受当前生效的显示方、并且它就在发消息的那个进程里；开了之后对这一页的操作(收帧、还帧、指点、停画、关掉)仅接受打开该页面的组件。同时存在的面板页面最多 12 个。
 - **画布页面只有开它的组件能开**：`ctx.canvas.open` 只认发消息的那个进程里在用的、有 `main` 入口的组件，开的是它自己包里的文件(入口路径是包内的相对路径、只有一种写法)；宽高、纹理倍数、帧率不合格的不开；一个组件最多 2 页，全部组件最多 8 页。开了之后对这一页的操作只认开它的那个组件。
+- **虚拟麦克风**：只有主进程组件能送声音(页面的 `window.fox` 上没有这个接口)；组件进程转来的调用只认这个进程加载的组件发的，编号、麦克风、采样由核心收窄，不合格的不收；一个组件最多同时有 256 段、排 2 分钟的采样，组件卸载、重新加载或进程退出时它排着的都丢掉。主窗口发来的操作同样由核心收窄。安装驱动只在用户在设置页点「安装」时做：查过驱动没装着、核对安装程序的数字签名(状态有效、签名证书的主题是记着的那一个)之后，以管理员身份运行 VB-Audio 自己的安装程序，系统显示确认窗口；程序自己的安装包不安装驱动(见 [虚拟麦克风](virtual-mic.md#安装))。
 - **页面限制**：全部窗口里的页面都不能导航到别的地址(重新加载当前地址可以)、不能被重定向、页面里的子框架不能加载任何地址、不能开新窗口、不能嵌 webview、选不到蓝牙设备、WebRTC 不发 UDP 包(`lockDown`)；页面发起的下载一律取消。
 - **面板页面、画布页面和媒体页面的联网**：内容安全策略只放行页面自己和 `fox:`，没有外站，页面里 `fetch`、WebSocket、图片、脚本都取不了外面的地址；不能嵌框架、不能开 worker、不能嵌插件。组件文件的响应另带一条内容安全策略(只能取 `fox:`、不能嵌框架)，被当成文档或 worker 加载时也联不了网。要联网的事放在组件的 `main` 部分。WebRTC 是此项限制中尚未完全封闭的一处：UDP(含 STUN)已经关掉，经 TCP 连 TURN 服务器和它带出的域名查询无法拦截。
 - **组件文件**：`fox://component/<id>/` 只读得到这个组件文件夹里的文件；清单里的路径不能是绝对路径、不能有 `..`。
@@ -301,7 +323,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 | `xr/` | 合成的动作清单 `actions.json` 和各种手柄的绑定 `bindings_<种类>.json`，SteamVR 应用清单 `app.vrmanifest` | 核心，VR 运行时 |
 
-随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)。SteamVR 的应用清单由 VR 运行时写在数据文件夹的 `xr/` 里(`src/xr/app.ts`)。组件自己的动作声明和默认绑定在组件文件夹的 `vr/` 里(见 [SDK](sdk.md))。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
+随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)、`vendor/vbcable`(虚拟麦克风的驱动包 VB-CABLE，VB-Audio 的捐赠软件，原样带着；发版时仓库变量 `BUNDLE_VBCABLE` 为 true 才带，没有它时程序里装不了驱动，系统里装着的照常用)。SteamVR 的应用清单由 VR 运行时写在数据文件夹的 `xr/` 里(`src/xr/app.ts`)。组件自己的动作声明和默认绑定在组件文件夹的 `vr/` 里(见 [SDK](sdk.md))。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
 
 ## 目录结构
 
@@ -330,6 +352,10 @@ src/
 │   ├─ graphics-native.ts  经 DXGI 枚举硬件显卡的适配
 │   ├─ updater.ts        检查和安装更新
 │   ├─ dev.ts            只在这次运行加载的组件文件夹(开发用的显示方)
+│   ├─ virtual-mic/      虚拟麦克风：virtual-mic.ts(查麦克风、接缓冲、续写的节拍、两份状态)、router.ts(组件调用的收窄)、feed.ts(续写)、
+│   │                    layout.ts(声音缓冲的布局)、mics.ts、port.ts、backend.ts(一种驱动的接口)、none.ts(没有驱动)、
+│   │                    cable.ts 和 cable-install.ts(VB-CABLE 的后端和安装)、soft-line.ts、render.ts(软件线和送进播放端点)、
+│   │                    audio-client.ts、endpoints.ts(WASAPI 的流、音频端点)
 │   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts)、
 │                        npm 组件(yarn、market)
@@ -351,11 +377,12 @@ components/            预装组件
 │                        bitmap.ts 是位图的类型，ffi.ts 是 koffi 的公共部分
 ├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
 └─ deepseek/             组合包：account/(DeepSeek)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码
-dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)、eye-probe(读回眼睛图像的探针，冒烟检查用)，不进预装列表和安装包
+dev/                   开发用的组件：display-desktop(把面板显示成普通窗口的显示方)、eye-probe(读回眼睛图像的探针，冒烟检查用)，不进预装列表和安装包；
+                       虚拟麦克风的探针 audio-probe.ts、cable-probe.ts、mic-e2e.ts、audio-capture.ts(直接用 Node 跑，见 virtual-mic.md)
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
 resources/             程序图标、SteamVR 的清单和绑定
-vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地识别服务的模型、本地合成服务的引擎、识别文字用的运行库和字典；
+vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地识别服务的模型、本地合成服务的引擎、识别文字用的运行库和字典、虚拟麦克风的驱动包；
                        onnxruntime/ 是 ONNX Runtime 的 C 头文件(生成代码和测试读它，不进安装包)
 test/                  单元测试(node:test)
 dist/                  构建产物：main.js、xr-worker.js、component-host.js、preload.cjs、preload-page.cjs、yarn-host.cjs、

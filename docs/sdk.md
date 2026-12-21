@@ -41,7 +41,7 @@ export default {
 - 宿主共享 `vue`(页面)和 `cordis`(两边)：可直接 `import { ref } from 'vue'`、`import { Context } from 'cordis'`。其他依赖自行打包进入口。
 - 主窗口和页面里交给宿主的值(总线消息、组件数据、远程服务的参数、设置)由宿主先逐层转成普通数据再发出，`reactive`、`ref` 里的对象和数组可以直接传；二进制缓冲和它的视图原样发出。Map、Set 不转，照样不收。
 - `config` 和 `ctx.config` 是组件自己的设置(已补默认值)；页面无法获取 secret，主进程可获取解密后的 secret。别的组件交出的设置在主进程组件的 `ctx.exposed` 里(见「读别的组件交出的设置」)。
-- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可选依赖使用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`exposed`(只有主进程组件有)、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`status`、`logs`、`log` 是给每个组件单独的，可直接使用。
+- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可选依赖使用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`exposed`(只有主进程组件有)、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`virtualMic`(只有主进程组件有)、`status`、`logs`、`log` 是给每个组件单独的，可直接使用。
 - 插件 `inject` 里的服务始终不可用时，组件不启动；加载 5 秒后仍在等待的，运行日志里每个服务记一行 `waiting for service: <服务名>`(来源是这个组件)。等待服务的组件不阻塞后续组件。
 
 ## 提供和使用服务
@@ -151,7 +151,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 }
 ```
 
-预装的输入法组件提供 `keyboard`(状态 `KeyboardState`，方法 `KeyboardCalls`)，见「键盘(远程服务 keyboard)」；其规定的 `output`、`dictation`、`translation` 由别的组件提供，见「输入法组件规定的三个接口」，其规定的 `keyboard-engine`(状态 `KeyboardEngineState`，方法 `KeyboardEngineCalls`)见「外接输入引擎(远程服务 keyboard-engine)」；预装的语音合成组件规定的 `synthesizer`(状态 `SynthesizerState`，方法 `SynthesizerCalls`)由合成服务提供，见「语音合成组件规定的接口」；预装的翻译组件规定的 `translator`(状态 `TranslatorState`，方法 `TranslatorCalls`)由翻译服务提供，预装的语音输入组件规定的 `recognizer`(状态 `RecognizerState`，方法 `RecognizerCalls`)由识别服务提供，见「翻译组件规定的接口」「语音输入组件规定的接口」；显示方提供 `panels`(状态 `PanelsState`，方法 `PanelsCalls`)，见「显示方」。消息和各种失败的细节见 [组件进程](component-process.md#远程服务)。
+预装的输入法组件提供 `keyboard`(状态 `KeyboardState`，方法 `KeyboardCalls`)，见「键盘(远程服务 keyboard)」；其规定的 `output`、`dictation`、`translation` 由别的组件提供，见「输入法组件规定的三个接口」，其规定的 `keyboard-engine`(状态 `KeyboardEngineState`，方法 `KeyboardEngineCalls`)见「外接输入引擎(远程服务 keyboard-engine)」；平台的三份能力约定——`synthesizer`(状态 `SynthesizerState`，方法 `SynthesizerCalls`)由合成服务提供，`translator`(状态 `TranslatorState`，方法 `TranslatorCalls`)由翻译服务提供，`recognizer`(状态 `RecognizerState`，方法 `RecognizerCalls`)由识别服务提供，不属于哪一个组件，任何功能都能用，见「合成服务的约定」「翻译服务的约定」「识别服务的约定」；显示方提供 `panels`(状态 `PanelsState`，方法 `PanelsCalls`)，见「显示方」。消息和各种失败的细节见 [组件进程](component-process.md#远程服务)。
 
 ## 主窗口页面组件(WindowContext)
 
@@ -354,7 +354,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 
 发送目标、语音输入、翻译是预装的输入法组件规定的三个远程服务，由别的组件实现：清单的 `provides` 里写接口名，主进程代码里 `ctx.relay.serve` 登记并发布状态(发布状态后方视为可用)。输入法组件关着时不会有调用方。
 
-预装的实现：聊天框(`yanuo.chatbox`)和语音合成(`yanuo.tts`)是发送目标，语音输入(`yanuo.asr`)实现 `dictation`，翻译(`yanuo.mt`)实现 `translation`。后三个自己不合成、不识别、不翻译，各规定一个接口交给选用的组件做(见后面三节)：仅需接入新的合成、识别、翻译服务时实现那三个接口，不用实现这里的三个。
+预装的实现：聊天框(`yanuo.chatbox`)和语音合成(`yanuo.tts`)是发送目标，语音输入(`yanuo.asr`)实现 `dictation`，翻译(`yanuo.mt`)实现 `translation`。后三个自己不合成、不识别、不翻译，各把这件事交给选用的合成服务、识别服务、翻译服务(平台的三份能力约定，见后面三节)：仅需接入新的合成、识别、翻译服务时实现那三个接口，不用实现这里的三个。
 
 | 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
 |---|---|---|---|
@@ -389,15 +389,15 @@ ctx.relay.serve('translation', {
 
 发送空文字表示清空显示(VRChat 聊天框即如此)；朗读之类的发送目标自己忽略空文字。只往输入框里送字的组件不用登记成语音输入，可直接调用 `ctx.relay.use('keyboard').tell('insert', text)`。类型是 `OutputPayload`、`OutputState`、`OutputCalls`、`DictationCalls`、`TranslationCalls`。
 
-### 语音合成组件规定的接口(synthesizer)
+### 合成服务的约定(synthesizer)
 
-预装的语音合成组件(`yanuo.tts`)是一个发送目标，它自己不合成：合成交给实现远程服务 `synthesizer` 的组件(合成服务)，播放、播放设备和本地监听由其负责。约定的类型(`SynthesizerState`、`SynthesizerCalls`、`SynthesizedAudio`)在 `sdk/speech.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
+合成服务是平台的一份能力约定：实现远程服务 `synthesizer` 的组件把一句文字合成音频，不知道谁在用它，任何功能都能用。预装的使用方是语音合成组件(`yanuo.tts`，一个发送目标)：它自己不合成，播放、播放设备和本地监听由其负责。用哪一家全程序只选用一次(`synthesizer` 的选用记录)，使用方各在自己的设置里放一个 `role: "provider"`、`service: "synthesizer"` 的设置项，读写的是同一条记录。约定的类型(`SynthesizerState`、`SynthesizerCalls`、`SynthesizedAudio`)在 `sdk/speech.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
 
 | 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
 |---|---|---|---|
 | `synthesizer` 合成服务 | 可以同时开着几个；语音合成组件用 `every` 只调它的设置「合成服务」(`provider`)里所选合成服务，没选中的不收调用 | 空对象，发布状态后方视为可用 | `synthesize(text)`：把一句文字合成音频，返回 `{ audio: Uint8Array, mime }`(`audio` 是整段音频文件的内容，`mime` 如 `audio/mpeg`、`audio/wav`；可以是 Promise)，出错时抛出异常。等结果的调用 |
 
-- 清单的 `provides` 里写 `synthesizer`；装上后出现在语音合成组件「合成服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 清单的 `provides` 里写 `synthesizer`；装上后出现在各使用方「合成服务」的下拉里(预装的是语音合成组件)。要先填密钥的写 `enabled: false`。
 - 密钥只有这个组件用时写成自己的 `role: "secret"` 设置项，读 `ctx.config`；放在另一个服务组件里、几个组件一起用时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(那个组件要在密钥上写 `expose`，见「读别的组件交出的设置」)。
 - 语音合成组件等一次合成最多 45 秒；返回的不是 `{ audio: Uint8Array, mime: 字符串 }` 时这一句不播放。句子的长度上限、计费由合成服务自行负责。
 - 和上面三个接口同样仅接受主进程组件的调用：`caller.where` 不是 `'process'` 的，`synthesize` 抛出异常。
@@ -416,15 +416,15 @@ ctx.relay.serve('synthesizer', {
 }).publish({});
 ```
 
-### 翻译组件规定的接口(translator)
+### 翻译服务的约定(translator)
 
-预装的翻译组件(`yanuo.mt`)是翻译(远程服务 `translation`)，它自己不翻译：翻译交给实现远程服务 `translator` 的组件(翻译服务)，目标语言和最近译文的缓存由其负责。约定的类型(`TranslatorState`、`TranslatorCalls`)在 `sdk/translation.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
+翻译服务是平台的一份能力约定：实现远程服务 `translator` 的组件把一段文字翻译成给定的目标语言，不知道谁在用它，任何功能都能用。预装的使用方有两个：翻译组件(`yanuo.mt`，实现键盘的 `translation`，它自己不翻译，目标语言和最近译文的缓存由其负责)和截图翻译组件(`yanuo.screen-translate`，直接用翻译服务，不经过翻译组件)。用哪一家全程序只选用一次(`translator` 的选用记录)：两个使用方各在自己的设置里有一项「翻译服务」(`role: "provider"`、`service: "translator"`)，读写的是同一条记录，在一处改，另一处随之改变；在用的翻译服务恰好一个、没有记录时用的就是它。约定的类型(`TranslatorState`、`TranslatorCalls`)在 `sdk/translation.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
 
 | 名字 | 同名有几个时 | 状态 | 方法(第一个参数是调用者，下面不写) |
 |---|---|---|---|
-| `translator` 翻译服务 | 可以同时开着几个；翻译组件用 `every` 只调它的设置「翻译服务」(`provider`)里所选翻译服务；别的组件用 `use` 调生效的翻译服务(预装的截图翻译组件这样用) | `TranslatorState`：`{ prompt }`，发布状态后方视为可用。`prompt` 为真 = `translate` 的提示词会用上，为假 = 该服务忽略提示词。状态里没有布尔值的 `prompt` 时使用方视为不可用 | `translate(text, target, prompt)`：把一段文字翻译成 `target`，返回译文(字符串，可以是 Promise)，出错、不支持该目标语言时抛出异常。`prompt` 是调用方给的附加要求(纯文字)，空串 = 没有。等结果的调用 |
+| `translator` 翻译服务 | 可以同时开着几个，只有选用的那一家收到调用；翻译组件用 `every` 指定它的设置「翻译服务」(`provider`)里所选翻译服务，别的组件用 `use` 调生效的翻译服务(预装的截图翻译组件这样用)，两种用法落在同一家上 | `TranslatorState`：`{ prompt }`，发布状态后方视为可用。`prompt` 为真 = `translate` 的提示词会用上，为假 = 该服务忽略提示词。状态里没有布尔值的 `prompt` 时使用方视为不可用 | `translate(text, target, prompt)`：把一段文字翻译成 `target`，返回译文(字符串，可以是 Promise)，出错、不支持该目标语言时抛出异常。`prompt` 是调用方给的附加要求(纯文字)，空串 = 没有。等结果的调用 |
 
-- 清单的 `provides` 里写 `translator`；装上后出现在翻译组件「翻译服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 清单的 `provides` 里写 `translator`；装上后出现在各使用方「翻译服务」的下拉里(预装的是翻译组件和截图翻译组件)。要先填密钥的写 `enabled: false`。
 - **调用方**：翻译组件(每句一次，提示词总是空串)，和用生效的翻译服务的别的主进程组件(预装的截图翻译组件：每段一次，状态的 `prompt` 为真时带它的提示词，为假时给空串)。两种调用的参数个数一样。
 - **提示词**：状态的 `prompt` 写该服务是否使用提示词，登记时就要发布、之后如实发布。用得上的把它当成对译文的附加要求，自己的固定要求(只输出译文之类)仍然生效；用不上的视为未提供处理，不报错。长度由调用方负责(预装的截图翻译组件最多 1000 个字)。
 - 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
@@ -449,11 +449,11 @@ ctx.relay.serve('translator', {
 
 使用侧的共用代码在 `components/_shared/translator-client.ts`：`translatorClient(port, size)` 把一段交给调用方指定的翻译服务，计时 12 秒(`ANSWER_MS`)、把交回来的收窄成非空文字、按「目标语言、提示词、原文」缓存最近 `size` 条(失败的不留)；`activeTranslator(ctx, size)` 用生效的翻译服务(`ctx.relay.use('translator')`)，给出它的组件 id `provider`、收窄过的状态 `state` 和 `watch`，生效的翻译服务更换或它的状态变成 `null` 时清空缓存，没有生效的、它的状态不合约定时 `translate` 抛出异常。
 
-### 语音输入组件规定的接口(recognizer)
+### 识别服务的约定(recognizer)
 
-预装的语音输入组件(`yanuo.asr`)实现远程服务 `dictation`，它自己不识别：识别交给实现远程服务 `recognizer` 的组件(识别服务)，麦克风、跟随静音键、说完自动发送由其负责。它把采集的音频逐帧发送给所选识别服务(该服务在状态里写了不要音频时不开麦克风、不发送)；识别结果不是调用的返回值，写在该服务发布的状态里，每出一条结果发布一次。约定的类型(`RecognizerState`、`RecognizerCalls`)在 `sdk/dictation.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
+识别服务是平台的一份能力约定：实现远程服务 `recognizer` 的组件把一段段声音识别成文字，不知道谁在用它，任何功能都能用；用哪一家全程序只选用一次(`recognizer` 的选用记录)，使用方各在自己的设置里放一个 `role: "provider"`、`service: "recognizer"` 的设置项，读写的是同一条记录。预装的使用方是语音输入组件(`yanuo.asr`，实现键盘的 `dictation`)：它自己不识别，麦克风、跟随静音键、说完自动发送由其负责。它把采集的音频逐帧发送给所选识别服务(该服务在状态里写了不要音频时不开麦克风、不发送)；识别结果不是调用的返回值，写在该服务发布的状态里，每出一条结果发布一次。约定的类型(`RecognizerState`、`RecognizerCalls`)在 `sdk/dictation.ts`，从 `@konkon-lab/foxpanel-sdk` 导入。
 
-音频是 16 kHz 单声道 16 位 PCM(小端)，一帧 100 毫秒(3200 字节)。同一时间只有语音输入组件一个使用方；可以同时开着几个识别服务，它用 `every` 只调设置「识别服务」(`provider`)里所选识别服务。
+音频是 16 kHz 单声道 16 位 PCM(小端)，一帧 100 毫秒(3200 字节)。预装的组件里只有语音输入组件一个使用方，同一时间收音频的识别最多一次；可以同时开着几个识别服务，它用 `every` 只调设置「识别服务」(`provider`)里所选识别服务。
 
 方法(第一个参数是调用者，下面不写；都是不等结果的调用)。`session` 是这一次识别的编号：正整数，后一次比前一次大。
 
@@ -483,7 +483,7 @@ ctx.relay.serve('translator', {
 | 等结果 | `end` 之后 | 到此为止 | 照常以它自己的编号发布(整段识别的结果这时才出)；后面开始的各次不影响它 |
 | 作废 | `cancel` 过，或没 `end` 就来了下一个 `begin` | 丢弃 | 从此不发布 |
 
-- 清单的 `provides` 里写 `recognizer`；装上后出现在语音输入组件「识别服务」的下拉里。要先填密钥的写 `enabled: false`。
+- 清单的 `provides` 里写 `recognizer`；装上后出现在各使用方「识别服务」的下拉里(预装的是语音输入组件)。要先填密钥的写 `enabled: false`。
 - 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
 - **仅接受主进程组件的调用。**媒体页面也可访问这个名字(语音输入组件有媒体页部分，它的清单 `uses` 里写着)，所以 `caller.where` 不是 `'process'` 的调用予以忽略。编号不是正的安全整数的同样忽略。
 - **结果怎么用由语音输入组件决定**：当前这一次、还在语音输入时出的结果，没说完的显示在输入框光标处，说完的清除显示中的半句后插入；已经 `end` 的那一次只用说完的一句，直接插入。实时输出的实现两种都发布；整段识别的实现只发布说完的一句(`final` 为 `true`)，一般在 `end` 之后才出，录音分段送出的(预装的 DeepSeek 识别服务满 100 秒送一段)前面几段在 `end` 之前就发布，按当前这一次说完的一句用。
@@ -822,6 +822,58 @@ vr.onEvent(e => { if (e.kind === 'disconnected') ctx.log('SteamVR disconnected')
 ```
 
 通道和组件进程一侧的规则见 [组件进程](component-process.md#vr-运行时的通道)。
+
+### 虚拟麦克风：ctx.virtualMic
+
+虚拟麦克风在核心里：把声音送进系统里的一支虚拟麦克风，VRChat、Discord 这类程序把麦克风选成它即可录到。只有主进程组件有，不用写进 `inject`，清单里也不用声明。声音按片段送：`begin` 开始一段，`audio` 一块块送采样，`end` 表示送完了，`cancel` 表示不要了。同一个组件的各段按 `begin` 的先后接着放，不同组件的声音混在一起。类型是 `VirtualMicService`、`VirtualMicState`。
+
+| 成员 | 说明 |
+|---|---|
+| `state` | 最新的状态(`VirtualMicState`)；核心告诉之前为 `null` |
+| `watch(fn)` | 状态变了回调(登记时不调)，返回取消函数，组件卸载时自动取消 |
+| `begin(clip, mic)` | 开始一段，送进编号是 `mic` 的那支。得到 `Promise<boolean>`：核心收下了为 `true`；编号还在用(取消了还在淡出的也算)、那支不能用、参数不合格、排满了为 `false` |
+| `audio(clip, pcm)` | 这一段的下一块采样(`Uint8Array`) |
+| `end(clip)` | 这一段送完了，放完为止 |
+| `cancel(clip)` | 这一段不要了：还没放的丢掉，正在放的淡出；之后送来的采样丢掉，不记日志 |
+
+状态 `state.mics` 是系统里有设备的几支麦克风，按编号排，一支都没有时是空数组：
+
+| 字段 | 内容 |
+|---|---|
+| `index` | 编号(0 起)，`begin` 的 `mic` 用它 |
+| `name` | 录音设备显示的名字，别的程序按它选这支麦克风 |
+| `ready` | 能送声音：驱动在运行，声音缓冲接上了 |
+| `capturing` | 有程序在录这支麦克风；驱动不提供这一项时为 `null` |
+
+- **只有 `ready` 为真的那几支能送声音**，别的 `begin` 得到 `false`。Windows 上用的驱动是 VB-CABLE，只有编号 0 一支；别的系统上一支都没有。
+- **`begin` 得到 `true` 表示核心收下了这一段**，不表示有程序录到了它。
+- **`capturing`**：是布尔值时，没有程序在录那支麦克风，送来的声音丢掉，不留到以后。为 `null` 时驱动不提供这一项，声音一直送进麦克风。VB-CABLE 下一直是 `null`。
+- **采样**是 48 kHz 单声道 16 位 PCM(小端)。一块的字节数是偶数，不超过 48000 字节(0.5 秒)；不合格的一块丢掉。
+- **`clip`** 是组件自己定的编号，安全正整数。一段放完(或取消后淡出完)之前这个编号不能再 `begin`。
+- **时间**：从静音开始放时核心约 70 毫秒后把声音写进麦克风，留出的余量让边产生边送、按实时送到的采样也能连续；核心最多领先麦克风 250 毫秒往里写，送得更快的采样排着等。`cancel` 之后核心约 30 毫秒内淡出(淡出 5 毫秒)。驱动自己的缓冲另算，别的程序录到的时刻更晚(VB-CABLE 下从送出到录到约 0.26 秒)。
+- **一段还没送完、排着的采样放完了**：末尾淡出，后面的采样到了再淡入接着放；这样停着超过 30 秒，这一段按送完处理。
+- **上限**：一个组件最多同时有 256 段、排 2 分钟还没写出的采样。超出的 `begin` 得到 `false`，超出的那一块丢掉。
+- **被拒绝的调用**在运行日志里记一行警告，来源是本组件，同一个原因 10 秒内只记一行。
+- **组件卸载、重新加载或进程退出时**，它排着的声音全部丢掉，正在放的淡出；卸载之后 `begin` 得到 `false`，别的调用不做什么。重新加载的那一份的编号和之前那一份的不冲突。
+
+```js
+const mic = ctx.virtualMic;
+let clip = 0;
+
+// samples：48 kHz 单声道的 Int16Array
+async function play(samples) {
+  if (!mic.state?.mics.some(m => m.index === 0 && m.ready)) return ctx.log('virtual microphone is not ready', 'warn');
+  const id = ++clip;
+  if (!await mic.begin(id, 0)) return;
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  for (let at = 0; at < bytes.length; at += 48000) mic.audio(id, bytes.subarray(at, at + 48000));
+  mic.end(id);
+}
+
+ctx.effect(() => mic.watch(state => ctx.log(`virtual microphones: ${state.mics.filter(m => m.ready).length} ready`)));
+```
+
+核心一侧的结构、驱动和安装见 [虚拟麦克风](virtual-mic.md)，消息见 [组件进程](component-process.md#虚拟麦克风)。
 
 ### ctx.exposed
 
