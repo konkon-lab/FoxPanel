@@ -6,10 +6,11 @@ import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type {
   AppService, CanvasHostService, LogEntry, LogsService, PanelFeed, PanelFrame, PanelsHostService, RelayService, RemoteOptions, Serving, StateService, StatusService,
+  VirtualMicService,
 } from '@konkon-lab/foxpanel-sdk';
 import { createBus, relayOver, storageOver, WAIT_LOG_MS, waitingFor, waitingText, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
 import { canvasId, type AppInfo, type FromProcess, type HostComponent, type PanelPageState, type RelayProvider, type ToProcess } from '../shared/host-protocol.ts';
-import { LOG_KEEP, type Caller, type PanelInfo } from '../shared/types.ts';
+import { LOG_KEEP, type Caller, type PanelInfo, type VirtualMicState } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 import { handles } from './handles.ts';
 import { Owned } from './owned.ts';
@@ -24,6 +25,8 @@ let appInfo: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', compon
 const appListeners = new Set<{ id: string; fn: (info: AppInfo) => void }>();   // 应用信息变化时调用的回调，id 为登记该回调的组件
 let panelList: readonly PanelInfo[] = [];   // 宿主推来的面板目录
 const panelListeners = new Set<{ id: string; fn: (list: readonly PanelInfo[]) => void }>();   // 面板目录变化时调用的回调，id 为登记该回调的组件
+let micState: VirtualMicState | null = null;   // 宿主推来的虚拟麦克风状态(第一条 vmState 到之前为 null)
+const micListeners = new Set<{ id: string; fn: (state: VirtualMicState) => void }>();   // 虚拟麦克风状态变化时调用的回调，id 为登记该回调的组件
 let dataDir = '';
 let appDir = '';
 const logLines: LogEntry[] = [];   // 宿主转发的日志行(最近 LOG_KEEP 行)，保留以补发给新的监听者
@@ -90,6 +93,51 @@ const appFor = (id: string, owner: Owned): AppService => ({
     write: text => post({ t: 'clipWrite', text: String(text) }),
   },
 });
+
+// 组件提交的一块采样 → 仅含该段字节的 Uint8Array(原样传递视图会将整个底层缓冲区一并传给宿主)；
+// 非二进制数据、底层缓冲区已转移(detached)时为 null
+function pcmBytes(data: unknown): Uint8Array | null {
+  try {
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+    if (data instanceof ArrayBuffer) return new Uint8Array(data).slice();
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+// 虚拟麦克风：state 是宿主推送的最新状态；开始一段、发送采样、结束、取消原样转发给宿主，参数由宿主收窄。
+// 调用过 begin 的组件卸载时发送 vmForget：它排在该组件此前发出的消息之后、重新加载的实例发出的消息之前到达宿主，
+// 宿主据此丢弃其排队中的声音。卸载后上述调用不再发出，begin 返回 false
+function virtualMicFor(id: string, owner: Owned): VirtualMicService {
+  let live = true;
+  let used = false;   // 已调用过 begin
+  owner.add(() => {
+    live = false;
+    if (used) post({ t: 'vmForget', component: id });
+  });
+  return {
+    get state() { return micState; },
+    watch(fn) {
+      const mine = { id, fn };
+      micListeners.add(mine);
+      return owner.add(() => micListeners.delete(mine));
+    },
+    // 宿主的回复不是 true(含返回错误)、回复在卸载后才到达的均视为未接受
+    begin(clip, mic) {
+      if (!live) return Promise.resolve(false);
+      used = true;
+      return ask(req => ({ t: 'vmBegin', component: id, req, clip, mic })).then(ok => ok === true && live, () => false);
+    },
+    audio(clip, pcm) {
+      if (!live) return;
+      const bytes = pcmBytes(pcm);
+      if (bytes) post({ t: 'vmAudio', component: id, clip, pcm: bytes });
+    },
+    end: clip => { if (live) post({ t: 'vmEnd', component: id, clip }); },
+    cancel: clip => { if (live) post({ t: 'vmCancel', component: id, clip }); },
+  };
+}
 
 // 远程服务(使用侧)：本进程订阅了的一个名字。state 是宿主发来的最新状态，provider 是宿主发来的生效提供方的组件 id(没有时 null)，
 // watchers 为收到上述两项时调用的回调(id 是登记它的组件)，users 是在用它的组件数
@@ -490,6 +538,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     xr: xr.serviceFor(c.id, owned),
     relay: relayFor(c.id, owned),
     app: appFor(c.id, owned),
+    virtualMic: virtualMicFor(c.id, owned),
   });
   try {
     // 入口文件变了时换一个地址重新 import(同一地址 import 返回的是缓存)
@@ -610,6 +659,10 @@ port.on('message', ({ data }: { data: ToProcess }) => {
       appInfo = data.info;
       served.setInfo(data.info);
       for (const l of [...appListeners]) guard(l.id, 'app info', () => l.fn(data.info));
+      return;
+    case 'vmState':
+      micState = data.state;
+      for (const l of [...micListeners]) guard(l.id, 'virtual mic', () => l.fn(data.state));
       return;
     case 'rvState': {
       const entry = remotes.get(data.name);

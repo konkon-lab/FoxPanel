@@ -4,9 +4,10 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { VirtualMicService } from '@konkon-lab/foxpanel-sdk';
 import { handles } from '../src/component-host/handles.ts';
 import type { AppInfo, FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
-import type { PanelInfo } from '../src/shared/types.ts';
+import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 
 // 模拟的 parentPort：记录组件进程发出的消息(与实际一样按结构化克隆传递，无法传递的抛出异常)，每发出一条即通知所有等待中的监听
 const posted: FromProcess[] = [];
@@ -1137,4 +1138,178 @@ test('画布页面：把手上的操作发成对应的消息，resize 发 pnResi
     { t: 'pnClose', component: 't.cv-b', id: 't.cv-b/second.js', linger: true },
     { t: 'pnClose', component: 't.cv-b', id: 't.cv-b/canvas.js', linger: true },
   ]);
+});
+
+// ---- 虚拟麦克风(ctx.virtualMic) ----
+
+// 使用虚拟麦克风的组件：加载时把读到的状态写入日志，状态变化时同样写入(附带把手上读到的是否为同一份)；
+// 设置中 clip 为数值时加载时即开始该段；把手记录在 globalThis.micHandles 中，由测试直接调用
+const VM_PLUGIN = `export default {
+  name: 'vm-probe',
+  apply(ctx) {
+    ctx.log('state ' + JSON.stringify(ctx.virtualMic.state));
+    ctx.virtualMic.watch(s => ctx.log('watch ' + JSON.stringify(s) + ' ' + (ctx.virtualMic.state === s)));
+    (globalThis.micHandles ??= {})[ctx.id] = ctx.virtualMic;
+    if (typeof ctx.config.clip === 'number') void ctx.virtualMic.begin(ctx.config.clip, 0);
+  },
+};
+`;
+for (const name of ['vm-a', 'vm-b']) fs.writeFileSync(path.join(dir, `${name}.mjs`), VM_PLUGIN);
+const vmComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
+
+// 组件最近一次加载时拿到的 ctx.virtualMic
+function micOf(id: string): VirtualMicService {
+  const all = (globalThis as unknown as { micHandles?: Record<string, VirtualMicService> }).micHandles;
+  return all?.[id] ?? assert.fail(`${id} 未加载过`);
+}
+
+// 第 from 条起组件进程发出的虚拟麦克风消息
+const vmPosted = (from: number): FromProcess[] => posted.slice(from).filter(m => m.t.startsWith('vm'));
+
+// 宿主推来的虚拟麦克风状态：一支麦克风，capturing 为是否有程序在录音
+const mics = (capturing: boolean): VirtualMicState => ({ mics: [{ index: 0, name: 'Test Mic', ready: true, capturing }] });
+
+// 虚拟麦克风消息写成「类型 组件 片段」，vmBegin 附带麦克风，vmForget 只有组件
+const vmShown = (list: readonly FromProcess[]): unknown[][] => list.flatMap(m => {
+  if (m.t === 'vmBegin') return [[m.t, m.component, m.clip, m.mic]];
+  if (m.t === 'vmForget') return [[m.t, m.component]];
+  return m.t === 'vmAudio' || m.t === 'vmEnd' || m.t === 'vmCancel' ? [[m.t, m.component, m.clip]] : [];
+});
+
+test('虚拟麦克风：宿主告知之前 state 为 null；vmState 到达后组件读取最新的一份并调用每个组件的回调；已取消的、已卸载组件的回调不调用，重载的组件读取最新的一份', async () => {
+  const first = await start([vmComp('vm-a'), vmComp('vm-b')]);
+  assert.deepEqual(first.logs, ['t.vm-a state null', 't.vm-b state null']);
+  const on = mics(true);
+  const text = JSON.stringify(on);
+  assert.deepEqual(logsOf(() => send({ t: 'vmState', state: on })), [`t.vm-a watch ${text} true`, `t.vm-b watch ${text} true`]);
+  assert.deepEqual([micOf('t.vm-a').state, micOf('t.vm-b').state], [on, on]);
+  // watch 返回的取消函数：取消后不调用
+  const heard: boolean[] = [];
+  const stop = micOf('t.vm-a').watch(s => heard.push(s.mics[0]?.capturing === true));
+  send({ t: 'vmState', state: mics(false) });
+  stop();
+  send({ t: 'vmState', state: on });
+  assert.deepEqual(heard, [false]);
+  // vm-a 卸载、vm-b 重载：重载的组件读取最新的一份；之后仅调用新加载那一份的回调
+  micOf('t.vm-b').watch(() => heard.push(true));
+  const r = await apply([vmComp('vm-b', { n: 1 })]);
+  assert.deepEqual(r.logs, [`t.vm-b state ${text}`]);
+  const off = mics(false);
+  assert.deepEqual(logsOf(() => send({ t: 'vmState', state: off })), [`t.vm-b watch ${JSON.stringify(off)} true`]);
+  assert.deepEqual(heard, [false]);
+});
+
+test('虚拟麦克风：begin 发送 vmBegin(附带组件 id、req，参数原样)并等待宿主答复；答复为 true 才算收下，其他值和错误均算未收下', async () => {
+  await start([vmComp('vm-a'), vmComp('vm-b')]);
+  const at = posted.length;
+  const answers = [
+    micOf('t.vm-a').begin(1, 0), micOf('t.vm-b').begin(1, 2), micOf('t.vm-a').begin(2, 0), micOf('t.vm-a').begin(-1.5, 9), micOf('t.vm-b').begin(3, 0),
+  ];
+  const asked = vmPosted(at).flatMap(m => (m.t === 'vmBegin' ? [m] : []));
+  assert.equal(asked.length, vmPosted(at).length);
+  assert.deepEqual(asked.map(m => [m.component, m.clip, m.mic, typeof m.req]), [
+    ['t.vm-a', 1, 0, 'number'], ['t.vm-b', 1, 2, 'number'], ['t.vm-a', 2, 0, 'number'], ['t.vm-a', -1.5, 9, 'number'], ['t.vm-b', 3, 0, 'number'],
+  ]);
+  const reqs = asked.map(m => m.req);
+  assert.equal(new Set(reqs).size, reqs.length);
+  // 答复的先后与发送的不同：按 req 各自对应
+  send({ t: 'reply', req: reqs[1] ?? -1, value: false });
+  send({ t: 'reply', req: reqs[0] ?? -1, value: true });
+  send({ t: 'reply', req: reqs[2] ?? -1, value: 1 });
+  send({ t: 'reply', req: reqs[3] ?? -1, value: null, error: 'bad clip' });
+  send({ t: 'reply', req: reqs[4] ?? -1, value: 'true' });
+  assert.deepEqual(await Promise.all(answers), [true, false, false, false, false]);
+});
+
+test('虚拟麦克风：audio 把该块的字节复制到长度恰好的 Uint8Array 中发送(视图仅取其自身那一段)；非二进制数据不发送；end、cancel 附带组件 id 发送', async () => {
+  await start([vmComp('vm-a')]);
+  const mic = micOf('t.vm-a');
+  const at = posted.length;
+  const big = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  // Uint8Array 的一段、其他类型的视图、DataView、ArrayBuffer、共用一大块内存的 Buffer、空的(由宿主收窄)
+  const binary: unknown[] = [big.subarray(2, 6), new Int16Array([1, -2]), new DataView(big.buffer, 7, 2), new Uint8Array([5, 6]).buffer, Buffer.from([10, 11]), new Uint8Array(0)];
+  for (const pcm of binary) mic.audio(7, pcm as Uint8Array);
+  for (const pcm of ['ab', [1, 2], null, undefined, { length: 2 }, 3]) mic.audio(7, pcm as unknown as Uint8Array);
+  mic.end(7);
+  mic.cancel(8);
+  // 每条消息：类型、组件、片段，采样写成「构造函数 起点 底层缓冲区的字节数 内容」
+  const shown = vmPosted(at).map(m => (m.t === 'vmAudio' ? [m.t, m.component, m.clip, m.pcm.constructor.name, m.pcm.byteOffset, m.pcm.buffer.byteLength, [...m.pcm]] : m));
+  assert.deepEqual(shown, [
+    ['vmAudio', 't.vm-a', 7, 'Uint8Array', 0, 4, [2, 3, 4, 5]],
+    ['vmAudio', 't.vm-a', 7, 'Uint8Array', 0, 4, [1, 0, 254, 255]],
+    ['vmAudio', 't.vm-a', 7, 'Uint8Array', 0, 2, [7, 8]],
+    ['vmAudio', 't.vm-a', 7, 'Uint8Array', 0, 2, [5, 6]],
+    ['vmAudio', 't.vm-a', 7, 'Uint8Array', 0, 2, [10, 11]],
+    ['vmAudio', 't.vm-a', 7, 'Uint8Array', 0, 0, []],
+    { t: 'vmEnd', component: 't.vm-a', clip: 7 },
+    { t: 'vmCancel', component: 't.vm-a', clip: 8 },
+  ]);
+});
+
+test('虚拟麦克风：组件卸载后其把手不再发送消息，begin 得到 false；重新加载的那一份正常发送', async () => {
+  await start([vmComp('vm-a')]);
+  const old = micOf('t.vm-a');
+  await apply([vmComp('vm-a', { n: 1 })]);
+  const fresh = micOf('t.vm-a');
+  assert.notEqual(old, fresh);
+  const at = posted.length;
+  old.audio(1, new Uint8Array(2));
+  old.end(1);
+  old.cancel(1);
+  assert.equal(await old.begin(1, 0), false);
+  assert.deepEqual(vmPosted(at), []);
+  fresh.end(1);
+  assert.deepEqual(vmPosted(at), [{ t: 'vmEnd', component: 't.vm-a', clip: 1 }]);
+});
+
+test('虚拟麦克风：调用过 begin 的组件卸载时发送一条 vmForget，排在其先前发送的消息之后、重新加载那一份发送的消息之前；未调用过的不发送；答复在卸载后才到达的 begin 得到 false', async () => {
+  await start([vmComp('vm-a'), vmComp('vm-b')]);
+  const old = micOf('t.vm-a');
+  const at = posted.length;
+  const late = old.begin(3, 0);
+  const early = old.begin(1, 0);
+  old.audio(1, new Uint8Array([1, 2]));
+  old.end(1);
+  // 仅调用过 end、cancel 的 vm-b 不算使用过
+  micOf('t.vm-b').end(4);
+  micOf('t.vm-b').cancel(4);
+  const reqs = vmPosted(at).flatMap(m => (m.t === 'vmBegin' ? [m.req] : []));
+  send({ t: 'reply', req: reqs[1] ?? -1, value: true });
+  assert.equal(await early, true);
+  // vm-a 重新加载(新的一份加载时即开始第 1 段)；vm-b 同样重新加载
+  await apply([vmComp('vm-a', { clip: 1 }), vmComp('vm-b', { n: 1 })]);
+  assert.deepEqual(vmShown(vmPosted(at)), [
+    ['vmBegin', 't.vm-a', 3, 0], ['vmBegin', 't.vm-a', 1, 0], ['vmAudio', 't.vm-a', 1], ['vmEnd', 't.vm-a', 1],
+    ['vmEnd', 't.vm-b', 4], ['vmCancel', 't.vm-b', 4],
+    // 卸载
+    ['vmForget', 't.vm-a'],
+    // 重新加载的那一份
+    ['vmBegin', 't.vm-a', 1, 0],
+  ]);
+  send({ t: 'reply', req: reqs[0] ?? -1, value: true });
+  assert.equal(await late, false);
+});
+
+test('虚拟麦克风：组件从列表中移除时同样发送 vmForget；无法传递的采样(底层缓冲区已转走)不发送、不抛出', async () => {
+  await start([vmComp('vm-a')]);
+  const mic = micOf('t.vm-a');
+  void mic.begin(1, 0);
+  const gone = new Uint8Array(8);
+  structuredClone(gone.buffer, { transfer: [gone.buffer] });
+  const at = posted.length;
+  mic.audio(1, gone);
+  mic.audio(1, gone.buffer as unknown as Uint8Array);
+  assert.deepEqual(vmPosted(at), []);
+  await apply([]);
+  assert.deepEqual(vmShown(vmPosted(at)), [['vmForget', 't.vm-a']]);
+});
+
+test('虚拟麦克风：进程停止时调用过 begin 的组件各发送一条 vmForget，均在 stopped 之前', async () => {
+  await start([vmComp('vm-a'), vmComp('vm-b', { clip: 2 })]);
+  void micOf('t.vm-a').begin(1, 0);
+  const at = posted.length;
+  send({ t: 'stop' });
+  const end = await seen(m => m.t === 'stopped', at);
+  assert.deepEqual(vmShown(posted.slice(at, end)).sort(), [['vmForget', 't.vm-a'], ['vmForget', 't.vm-b']]);
+  assert.deepEqual(vmPosted(end), []);
 });
