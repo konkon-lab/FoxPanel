@@ -1,4 +1,4 @@
-// 翻译组件规定的远程服务 translator 的提供侧：登记、发布状态，收到的文字、目标语言和提示词收窄后交给组件自己的翻译函数。
+// 翻译服务的约定(平台的能力约定，远程服务 translator)的提供侧：登记、发布状态，收到的文字、目标语言和提示词收窄后交由组件自身的翻译函数处理。
 // 仅接受主进程组件的调用；清单的 provides 须声明 translator。
 
 import type { MainContext, Serving, TranslatorState } from '@konkon-lab/foxpanel-sdk';

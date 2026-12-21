@@ -1,4 +1,4 @@
-// 语音输入组件规定的远程服务 recognizer 的提供侧：登记、发布状态，把一次次识别(begin 给的编号)分开，
+// 识别服务的约定(平台的能力约定，远程服务 recognizer)的提供侧：登记、发布状态，将各次识别(以 begin 给出的编号区分)分开处理，
 // 收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态。仅接受主进程组件的调用；清单的 provides 须声明 recognizer。
 
 import type { Caller, MainContext, RecognizerState, Serving } from '@konkon-lab/foxpanel-sdk';

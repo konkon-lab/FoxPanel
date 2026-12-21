@@ -5,8 +5,8 @@
 // 服务组件用 ctx.provide(名字, 对象) 提供服务，名字写进清单的 provides；用它的组件在清单写 requires、在插件写 inject。
 // 跨进程、跨页面用的服务走远程服务(ctx.relay)：提供方是主进程组件，名字同样写进清单的 provides；
 // 页面里的组件要用，清单的 requires(必须有)或 uses(没有也能工作)里要有这个名字。
-// 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面里的 kb 服务，和它定的 output、dictation、translation、keyboard-engine 四个远程服务)在 keyboard.ts，语音合成组件定的 synthesizer 在 speech.ts，
-// 翻译组件定的 translator 在 translation.ts，语音输入组件定的 recognizer 在 dictation.ts，这里一并导出。
+// 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面中的 kb 服务，及其定义的 output、dictation、translation、keyboard-engine 四个远程服务)位于 keyboard.ts；
+// 平台的三份能力约定(任何功能均可使用)：合成服务 synthesizer 位于 speech.ts，翻译服务 translator 位于 translation.ts，识别服务 recognizer 位于 dictation.ts，均由本文件一并导出。
 
 import type { Context } from 'cordis';
 import type { ShallowRef } from 'vue';
@@ -355,25 +355,25 @@ export interface AppService {
   clipboard: { read(): Promise<string>; write(text: string): void };   // 系统剪贴板的文字；读不了时为空串
 }
 
-// 虚拟麦克风(核心提供)：把声音送进系统里的虚拟麦克风，VRChat、Discord 这类程序选它作为麦克风即可录到。
-// 声音按片段送：begin 开始一段，audio 一块块送采样，end 表示送完了，cancel 表示不要了。clip 是组件自己定的编号(安全正整数)。
-// 同一个组件的各段按 begin 的先后接着放，不同组件的声音混在一起。采样是 48 kHz 单声道 16 位 PCM(小端)。
-// - 只有 state.mics 里 ready 为真的那几支能送声音。begin 返回 true 表示核心收下了这一段，不表示有程序录到了它。
-// - 麦克风的 capturing 是布尔值时：没有程序在录那支麦克风，送来的声音丢掉，不留到以后。capturing 为 null 时驱动不提供这一项，
-//   声音一直送进麦克风。
-// - 从静音开始放时核心约 70 毫秒后把声音写进麦克风：留出的余量让边产生边送、按实时送到的采样也能连续；核心最多领先麦克风 250 毫秒往里写，
-//   送得更快的采样排着等。cancel 之后核心约 30 毫秒内淡出(淡出 5 毫秒)。驱动自己的缓冲另算，录到的时刻比这些更晚。
-// - 一段还没送完、排着的采样放完了：末尾淡出，后面的采样到了再淡入接着放；这样停着超过 30 秒，这一段按送完处理。
-// - 一个组件最多同时排 256 段、2 分钟的采样，超出的 begin 返回 false、超出的那一块丢掉并记一行日志(来源是本组件)。
-// - 组件卸载、重新加载或进程退出时，它排着的声音全部丢掉，正在放的淡出；重新加载的那一份的编号和之前那一份的不冲突。
+// 虚拟麦克风(核心提供)：将声音写入系统中的虚拟麦克风，VRChat、Discord 等程序选择它作为麦克风即可录到。
+// 声音按片段发送：begin 开始一段，audio 逐块发送采样，end 表示发送完毕，cancel 表示取消。clip 是组件自行指定的编号(安全正整数)。
+// 同一组件的各段按 begin 的先后依次播放，不同组件的声音混合在一起。采样为 48 kHz 单声道 16 位 PCM(小端)。
+// - 仅 state.mics 中 ready 为真的麦克风可写入声音。begin 返回 true 表示核心已接受该段，不表示有程序录到了它。
+// - 麦克风的 capturing 为布尔值时：无程序录制该麦克风时，送来的声音被丢弃，不保留到以后。capturing 为 null 时驱动不提供此项，
+//   声音始终写入麦克风。
+// - 从静音开始播放时核心约 70 毫秒后将声音写入麦克风：预留的余量使边生成边发送、按实时速度到达的采样也能连续；核心最多领先麦克风 250 毫秒写入，
+//   发送更快的采样排队等待。cancel 后核心约 30 毫秒内淡出(淡出 5 毫秒)。驱动自身的缓冲另计，录到的时刻比上述时间更晚。
+// - 一段尚未发送完毕、排队的采样已播放完：末尾淡出，后续采样到达时淡入并继续播放；此种停顿超过 30 秒时，该段按发送完毕处理。
+// - 一个组件最多同时排队 256 段、2 分钟的采样，超出的 begin 返回 false、超出的采样块被丢弃并记录一行日志(来源为本组件)。
+// - 组件卸载、重新加载或进程退出时，其排队中的声音全部丢弃，正在播放的淡出；重新加载的实例与此前实例的编号互不冲突。
 export interface VirtualMicService {
-  readonly state: Readonly<VirtualMicState> | null;   // 核心告诉之前为 null
-  watch(fn: (state: Readonly<VirtualMicState>) => void): () => void;   // 变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  // 开始一段，送进编号是 mic 的那支：收下了为 true；编号在用(取消了还在淡出的也算)、那支不能用、排满了为 false
+  readonly state: Readonly<VirtualMicState> | null;   // 核心告知之前为 null
+  watch(fn: (state: Readonly<VirtualMicState>) => void): () => void;   // 状态变化时回调(登记时不调用)；返回取消函数，组件卸载时自动取消
+  // 开始一段，写入编号为 mic 的麦克风：已接受为 true；编号已占用(已取消但仍在淡出的也计入)、该麦克风不可用、队列已满时为 false
   begin(clip: number, mic: number): Promise<boolean>;
-  audio(clip: number, pcm: Uint8Array): void;           // 这一段的下一块采样：字节数是偶数，一块不超过 48000 字节(0.5 秒)
-  end(clip: number): void;                              // 这一段送完了，放完为止
-  cancel(clip: number): void;                           // 这一段不要了：还没放的丢掉，正在放的淡出；之后送来的采样丢掉，不记日志
+  audio(clip: number, pcm: Uint8Array): void;           // 该段的下一块采样：字节数为偶数，一块不超过 48000 字节(0.5 秒)
+  end(clip: number): void;                              // 该段发送完毕，播放至结束
+  cancel(clip: number): void;                           // 取消该段：尚未播放的丢弃，正在播放的淡出；此后送来的采样丢弃，不记录日志
 }
 
 // 一项的累计：各用量、次数、费用；cost 为 null = 有用量但不知道价格

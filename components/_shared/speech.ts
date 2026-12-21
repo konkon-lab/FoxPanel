@@ -1,4 +1,4 @@
-// 语音合成组件规定的远程服务 synthesizer 的提供侧：登记、发布状态，收到的文字收窄后交给组件自己的合成函数。
+// 合成服务的约定(平台的能力约定，远程服务 synthesizer)的提供侧：登记、发布状态，收到的文字收窄后交由组件自身的合成函数处理。
 // 仅接受主进程组件的调用；清单的 provides 须声明 synthesizer。
 
 import type { MainContext, Serving, SynthesizedAudio, SynthesizerState } from '@konkon-lab/foxpanel-sdk';

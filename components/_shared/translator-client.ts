@@ -1,4 +1,4 @@
-// 翻译组件规定的远程服务 translator 的使用侧：把一段文字交给一个翻译服务，计时、收窄返回的结果、缓存最近的译文。
+// 平台的能力约定 translator(翻译服务)的使用侧，供使用翻译服务的功能共用：将一段文字交给一个翻译服务，计时、收窄返回的结果、缓存最近的译文。
 // translatorClient 由调用方指定翻译服务；activeTranslator 使用当前生效的翻译服务。
 
 import type { MainContext, TranslatorState } from '@konkon-lab/foxpanel-sdk';
