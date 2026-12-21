@@ -42,7 +42,7 @@
 
 ## 组件的状态
 
-主进程部分取得设备标识后经 `ctx.state` 发布一次状态 `{ device, session, off }`：设备标识、会话标识、不发送的原因。主窗口部分读 `ctx.state.value`(`src/view.ts`，收窄失败或为 `null` 时保留上一份)；没收到过时「在线记录」一节不显示。
+主进程取得设备标识或心跳间隔变化时，通过 `ctx.state` 发布 `{ device, session, heartbeatMinutes, off }`。主窗口的「在线记录」显示最近一次有效状态。统计开启时显示发送间隔，关闭时显示原因。
 
 ## 诊断摘要
 

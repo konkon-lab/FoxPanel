@@ -8,11 +8,11 @@
     "ko": "온라인 통계"
   },
   "description": {
-    "zh-Hans": "运行期间定期发送在线记录，用于统计在线和活跃用户数",
-    "zh-Hant": "執行期間定期傳送線上記錄，用於統計線上和活躍使用者數",
-    "ja": "実行中にオンライン記録を定期的に送信し、オンライン数とアクティブユーザー数を集計します",
-    "en": "Sends a periodic online record while running, used to count online and active users",
-    "ko": "실행 중 온라인 기록을 주기적으로 전송하여 온라인 및 활성 사용자 수를 집계합니다"
+    "zh-Hans": "统计在线设备数、活跃度和留存率",
+    "zh-Hant": "統計線上裝置數、活躍度與留存率",
+    "ja": "オンライン端末数、利用状況、継続率を集計します",
+    "en": "Tracks online devices, activity and retention",
+    "ko": "온라인 기기 수, 활동 및 유지율을 집계합니다"
   },
   "version": "2.0.6",
   "uses": ["panels"],
@@ -38,11 +38,11 @@
             "ko": "온라인 통계 전송"
           },
           "hint": {
-            "zh-Hans": "发送设备标识、程序版本和系统硬件概况，用于统计活跃和留存。",
-            "zh-Hant": "傳送裝置識別碼、程式版本和系統硬體概況，用於統計活躍和留存。",
-            "en": "Sends a device ID, app version and basic system and hardware info to measure activity and retention.",
-            "ja": "利用・継続状況の集計のため、デバイス ID、アプリバージョン、システムとハードウェアの概要を送信します。",
-            "ko": "활성 및 유지율 통계를 위해 기기 ID, 앱 버전, 시스템 및 하드웨어 개요를 전송합니다."
+            "zh-Hans": "包括设备标识、会话标识、程序版本、系统和硬件信息。",
+            "zh-Hant": "包含裝置識別碼、工作階段識別碼、程式版本、系統與硬體資訊。",
+            "en": "Includes device and session IDs, app version, and system and hardware details.",
+            "ja": "デバイス ID、セッション ID、アプリのバージョン、システムとハードウェアの情報を送信します。",
+            "ko": "기기 및 세션 ID, 앱 버전, 시스템 및 하드웨어 정보를 전송합니다."
           },
           "default": true
         }

@@ -1,5 +1,4 @@
-<!-- 组件详情里的「在线记录」一节(插槽 component-details)：只在本组件的详情里显示。列出发送状态(正在发送，或不发送的原因)
-     和一条记录里的三项：设备标识、会话标识、程序版本；两个标识默认打码，点击「显示」查看全文(可选中复制)。主进程部分尚未提供状态时不显示 -->
+<!-- 组件详情里的在线记录。设备标识和会话标识默认隐藏。 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { NButton } from 'naive-ui';
@@ -25,7 +24,7 @@ const idText = (id: string): string => (shown.value ? id : MASK);
 
 <template>
   <detail-section v-if="state" :title="t('tm.record')" legend="RECORD">
-    <detail-row :title="t('tm.status')" :desc="t('tm.statusDesc', { n: state.heartbeatMinutes })">
+    <detail-row :title="t('tm.status')" :desc="status.on ? t('tm.statusDesc', { n: state.heartbeatMinutes }) : ''">
       <span class="badge" :class="{ on: status.on }">{{ status.text }}</span>
     </detail-row>
     <detail-row :title="t('tm.device')" :desc="t('tm.deviceDesc')">
@@ -34,7 +33,7 @@ const idText = (id: string): string => (shown.value ? id : MASK);
     <detail-row :title="t('tm.session')" :desc="t('tm.sessionDesc')">
       <span class="value" :class="{ shown }">{{ idText(state.session) }}</span>
     </detail-row>
-    <detail-row :title="t('tm.version')" :desc="t('tm.versionDesc')">
+    <detail-row :title="t('tm.version')">
       <span class="value shown">{{ store.version }}</span>
     </detail-row>
     <template #body>
