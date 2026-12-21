@@ -1,12 +1,13 @@
-// 组件进程的宿主端：启动、组件列表变了时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、存储、总线、日志；
-// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息和组件的通用请求交给宿主对应的部分。
+// 组件进程的宿主端：启动、组件列表变了时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
+// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交给宿主对应的部分。
 
 import { utilityProcess, type UtilityProcess } from 'electron';
-import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess } from '../../shared/host-protocol.ts';
+import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess, VirtualMicRequest } from '../../shared/host-protocol.ts';
 import type { XrRequest } from '../../shared/xr-thread.ts';
-import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem } from '../../shared/types.ts';
+import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
 import { parseStatusItem } from '../../shared/status.ts';
 import { errorText } from '../../shared/util.ts';
+import type { VirtualMicPort } from '../virtual-mic/port.ts';
 import type { ComponentStorage } from './storage.ts';
 import { exceptionSummary, type Diagnostics } from '../diagnostics.ts';
 
@@ -37,12 +38,15 @@ export interface HostDeps {
   relay(m: RelayRequest, host: ComponentHost): void;            // 远程服务的消息
   request(m: AppRequest, host: ComponentHost): void;            // 组件要宿主做的事(带 req 的用 host.reply 回)
   xr(m: XrRequest, host: ComponentHost): void;                  // 组件取用、放掉 VR 运行时
+  virtualMic: VirtualMicPort;                                   // 组件的虚拟麦克风调用交给核心；组件不在进程里跑了时 forget 它
+  virtualMicState(): VirtualMicState;                           // 当前的虚拟麦克风状态(进程启动时带给它)
 }
 
 export class ComponentHost {
   private readonly deps: HostDeps;
   private proc: UtilityProcess | null = null;
   private components: HostComponent[] = [];
+  private running = new Map<string, string>();   // 进程在跑的组件：id → 交给进程的条目(JSON，进程按它判断要不要重新加载)；进程没在跑时为空
   private signature = '';
   private crashes: number[] = [];
   private restartTimer: NodeJS.Timeout | undefined;
@@ -67,6 +71,7 @@ export class ComponentHost {
       for (const id of [...this.errors.keys()]) if (!ids.has(id)) this.errors.delete(id);
       for (const id of [...this.items.keys()]) if (!ids.has(id)) this.items.delete(id);
       this.post({ t: 'apply', components });
+      this.setRunning(components);
       this.deps.changed();
       return;
     }
@@ -116,7 +121,7 @@ export class ComponentHost {
     });
   }
 
-  // 进程已退出或正在停止：清除其上报的状态栏项和其组件的状态，通知宿主
+  // 进程已退出或正在停止：清除其上报的状态栏项和其组件的状态，其组件排着的虚拟麦克风声音丢掉，通知宿主
   private detach(): void {
     for (const c of this.components) {
       this.deps.diagnostics.stop(c.id);
@@ -124,7 +129,15 @@ export class ComponentHost {
     }
     this.proc = null;
     this.items.clear();
+    this.setRunning([]);
     this.deps.gone(this);
+  }
+
+  // 记下进程按 list 加载的组件：之前在跑、不在 list 里或条目变了(进程会重新加载)的组件，交给核心丢掉它排着的虚拟麦克风声音
+  private setRunning(list: readonly HostComponent[]): void {
+    const next = new Map(list.map(c => [c.id, JSON.stringify(c)]));
+    for (const [id, sig] of this.running) if (next.get(id) !== sig) this.deps.virtualMic.forget(id);
+    this.running = next;
   }
 
   // 停止进程：令其卸载全部组件，卸载完成或超过 STOP_MS 后结束进程。期间仅处理其组件数据、日志和异常消息
@@ -207,6 +220,8 @@ export class ComponentHost {
       t: 'load', components: this.components, info: this.deps.info(), panels: this.deps.panelList(), run: this.deps.diagnostics.run,
       shared: this.deps.shared, dataDir: this.deps.dataDir, appDir: this.deps.appDir,
     });
+    this.setRunning(this.components);
+    this.post({ t: 'vmState', state: this.deps.virtualMicState() });
     this.post({ t: 'logs', lines: this.deps.logs() });
   }
 
@@ -280,12 +295,33 @@ export class ComponentHost {
         return this.deps.request(m, this);
       case 'xrAcquire': case 'xrRelease':
         return this.deps.xr(m, this);
+      case 'vmBegin': case 'vmAudio': case 'vmEnd': case 'vmCancel': case 'vmForget':
+        return this.micCall(m);
+    }
+  }
+
+  // 组件的虚拟麦克风调用交给核心：只认这个进程加载的组件发的；vmBegin 回核心给的结果，不认的组件回 false。
+  // vmForget 是组件在进程里卸载了：重新加载时宿主交出新列表之后、旧的那一份卸载之前收下的段由它丢掉
+  private micCall(m: VirtualMicRequest): void {
+    const port = this.deps.virtualMic;
+    if (m.t === 'vmBegin') return this.reply(m.req, this.runs(m.component) && port.begin(m.component, m.clip, m.mic));
+    if (!this.runs(m.component)) return;
+    switch (m.t) {
+      case 'vmAudio': return port.audio(m.component, m.clip, m.pcm);
+      case 'vmEnd': return port.end(m.component, m.clip);
+      case 'vmCancel': return port.cancel(m.component, m.clip);
+      case 'vmForget': return port.forget(m.component);
     }
   }
 
   // 应用信息变了
   info(info: AppInfo): void {
     this.post({ t: 'info', info });
+  }
+
+  // 虚拟麦克风的状态变了
+  virtualMicState(state: VirtualMicState): void {
+    this.post({ t: 'vmState', state });
   }
 
   // 面板目录变了

@@ -125,10 +125,10 @@ test('没装：只列编号 0 那一支(absent，名字是后端给的默认名�
   r.mic.stop();
 });
 
-test('程序里没有驱动的安装包：记一行警告，driverIncluded 为假', t => {
+test('程序里没有驱动的安装包：driverIncluded 为假，不记日志', t => {
   const r = rig(t, { included: false });
   assert.equal(r.mic.view().driverIncluded, false);
-  assert.ok(r.logs.some(l => l.level === 'warn' && l.text === 'virtual microphone: no driver package is included'));
+  assert.deepEqual(r.logs, []);
   r.mic.stop();
 });
 

@@ -25,6 +25,8 @@ import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
 import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
 import { ComponentHosts } from './components/hosts.ts';
+import { noBackend } from './virtual-mic/none.ts';
+import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { ComponentManager } from './components/manager.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
 import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
@@ -109,6 +111,7 @@ let panels: PanelPages;
 let components: ComponentManager;
 let host: ComponentHosts;
 let xr: XrThread;
+let virtualMic: VirtualMic;
 let diagnostics: Diagnostics;
 let updater: Updater;
 
@@ -199,6 +202,18 @@ function newPanels(): PanelPages {
     failed: () => components.hostChanged(),
     toRuntime: m => xr.send(m),
     log,
+  });
+}
+
+// 虚拟麦克风：给组件的状态变了时发给各组件进程；给主窗口的状态没有页面显示
+function newVirtualMic(): VirtualMic {
+  return new VirtualMic({
+    backend: noBackend(),
+    now: () => performance.now(),
+    pid: process.pid,
+    log,
+    stateChanged: state => host.virtualMicState(state),
+    viewChanged: () => undefined,
   });
 }
 
@@ -314,7 +329,7 @@ function hostLibs(): Record<string, string> {
   return Object.fromEntries(HOST_LIBS.map(name => [name, pathToFileURL(at(name)).href]));
 }
 
-// 组件进程：主进程组件在此运行；它发的总线消息转给各页面，面板页面、远程服务的消息和通用请求交给对应的部分
+// 组件进程：主进程组件在此运行；它发的总线消息转给各页面，面板页面、远程服务的消息、通用请求和虚拟麦克风调用交给对应的部分
 function newHost(): ComponentHosts {
   return new ComponentHosts({
     file: path.join(DIST, 'component-host.js'),
@@ -339,6 +354,8 @@ function newHost(): ComponentHosts {
     relay: (m, h) => relay.message(m, h),
     request: (m, h) => appBridge.message(m, h),
     xr: (m, h) => xr.message(m, h),
+    virtualMic,
+    virtualMicState: () => virtualMic.state(),
   });
 }
 
@@ -348,6 +365,7 @@ function assemble(): void {
   components = newComponents();
   relay = newRelay();
   appBridge = newAppBridge();
+  virtualMic = newVirtualMic();
   host = newHost();
   xr = newXr();
   updater = new Updater(s => mainWindow.send(IPC.updateEvent, s), log, () => mainWindow.allowQuit());
@@ -545,6 +563,7 @@ async function boot(): Promise<void> {
   xr.fragments(components.store.xrFragments(settings.components));
   logComponents();
   handleScheme(HOST_DIR, (id, rel) => components.store.resolve(id, rel));
+  virtualMic.start();
   void loadHost();
   updater.configure(settings.app);
   registerIpc();
@@ -563,6 +582,7 @@ async function shutdown(): Promise<void> {
   mainWindow.stop();
   components.stop();
   media.stop();
+  virtualMic.stop();
   await host.stop();
   await xr.stop();
   panels.stop();

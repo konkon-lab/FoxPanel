@@ -9,7 +9,7 @@ import type { HostsComponent } from '../src/main/components/hosts.ts';
 import { ComponentStorage } from '../src/main/components/storage.ts';
 import { Diagnostics } from '../src/main/diagnostics.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, RelayRequest } from '../src/shared/host-protocol.ts';
-import type { PanelInfo } from '../src/shared/types.ts';
+import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { XrRequest } from '../src/shared/xr-thread.ts';
 
 // host.ts 导入 electron：在假接口装好之后加载
@@ -32,7 +32,13 @@ interface Rig {
   panels: [PanelRequest, ComponentHost][];    // deps.panels 收到的消息和发它的进程
   xr: [XrRequest, ComponentHost][];           // deps.xr 收到的消息和发它的进程
   logged: string[];              // 运行日志里的行：「级别 来源 内容」
+  mic: unknown[][];              // 交给核心的虚拟麦克风调用：[方法, 组件, 参数…]
+  world: { state: VirtualMicState; accept: boolean };   // deps.virtualMicState 的返回值、核心的 begin 的返回值
 }
+
+// 虚拟麦克风的状态：一支麦克风，capturing 为真时有程序在录
+const mics = (capturing: boolean): VirtualMicState => ({ mics: [{ index: 0, name: 'Test Mic', ready: true, capturing }] });
+const MICS = mics(false);
 
 // 进程启动时带给它的应用信息
 const INFO: AppInfo = { version: '1.2.3', packaged: false, locale: 'ja', components: [] };
@@ -57,6 +63,8 @@ function rig(t: TestContext): Rig {
   const panels: Rig['panels'] = [];
   const xr: Rig['xr'] = [];
   const logged: string[] = [];
+  const mic: unknown[][] = [];
+  const world = { state: MICS, accept: true };
   const hosts = new ComponentHosts({
     diagnostics: new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败')),
     file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
@@ -65,13 +73,24 @@ function rig(t: TestContext): Rig {
     bus: (channel, data) => bus.push([channel, data]), state: (id, value) => states.push([id, value]), changed: () => { changed++; }, gone: h => gone.push(h),
     info: () => info, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
     xr: (m, h) => xr.push([m, h]),
+    virtualMic: {
+      begin: (component, clip, n) => {
+        mic.push(['begin', component, clip, n]);
+        return world.accept;
+      },
+      audio: (component, clip, pcm) => void mic.push(['audio', component, clip, pcm]),
+      end: (component, clip) => void mic.push(['end', component, clip]),
+      cancel: (component, clip) => void mic.push(['cancel', component, clip]),
+      forget: component => void mic.push(['forget', component]),
+    },
+    virtualMicState: () => world.state,
   });
   t.after(() => {
     void hosts.stop();
     for (const p of electron.forked) p.emit('exit', 0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, xr, logged };
+  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, xr, logged, mic, world };
 }
 
 test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划中不存在的独立进程予以停止并发出通知，其上报的状态栏项不再计入', t => {
@@ -79,7 +98,7 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
   assert.deepEqual(electron.forked.map(p => p.name), ['FoxPanel 组件', 'FoxPanel a.own']);
-  assert.deepEqual([kinds(shared), kinds(own)], [['load', 'logs'], ['load', 'logs']]);
+  assert.deepEqual([kinds(shared), kinds(own)], [['load', 'vmState', 'logs'], ['load', 'vmState', 'logs']]);
   assert.equal(r.hosts.status, 'running');
   say(own, { t: 'status', id: 'a.own', item: { text: 'ok' } });
 
@@ -183,7 +202,7 @@ test('诊断订阅仅能代表本进程的组件，独立进程重启后可收�
   second?.emit('exit', 0);
   await new Promise(resolve => { setImmediate(resolve); });
   say(electron.forked[3], watch);
-  assert.deepEqual(kinds(electron.forked[3]), ['load', 'logs']);
+  assert.deepEqual(kinds(electron.forked[3]), ['load', 'vmState', 'logs']);
 });
 
 test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内第 3 次崩溃时停止，等待手动重启', t => {
@@ -225,7 +244,7 @@ test('组件数据的请求：结果和错误都回 reply', t => {
   // 组件进程发来的操作不认识
   p?.emit('message', { t: 'storage', id: 'a.x', req: 3, call: { op: 'clear', key: 'k' } });
   say(p, { t: 'storage', id: '../x', req: 4, call: { op: 'get', key: 'k' } });
-  assert.deepEqual(p?.sent.slice(2), [
+  assert.deepEqual(p?.sent.slice(3), [
     { t: 'reply', req: 1, value: null },
     { t: 'reply', req: 2, value: 1 },
     { t: 'reply', req: 3, value: null, error: '操作无效' },
@@ -368,4 +387,186 @@ test('VR 运行时：取用和放掉原样转交宿主并附带发送方进程�
   const [ownHost, sharedHost] = [r.xr[0]?.[1], r.xr[2]?.[1]];
   assert.ok(ownHost && sharedHost && ownHost !== sharedHost && r.xr[1]?.[1] === ownHost);
   assert.deepEqual([r.relay.length, r.requests.length, r.panels.length], [0, 0, 0]);
+});
+
+// ---- 虚拟麦克风 ----
+
+test('虚拟麦克风的状态：进程启动时紧随 load 发送一次当时的状态；之后变化时发送至全部运行中的进程，等待重启的进程不发送，重启时携带当时的状态', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.own', true)]);
+  const [shared, own] = electron.forked;
+  assert.deepEqual([shared?.sent[1], own?.sent[1]], [{ t: 'vmState', state: MICS }, { t: 'vmState', state: MICS }]);
+  const on = mics(true);
+  r.world.state = on;
+  r.hosts.virtualMicState(on);
+  assert.deepEqual([shared?.sent.at(-1), own?.sent.at(-1)], [{ t: 'vmState', state: on }, { t: 'vmState', state: on }]);
+  // 独立进程崩溃后等待重启：仅发送至运行中的进程
+  own?.emit('exit', 1);
+  const kept = own?.sent.length;
+  r.world.state = MICS;
+  r.hosts.virtualMicState(MICS);
+  assert.deepEqual([shared?.sent.at(-1), own?.sent.length], [{ t: 'vmState', state: MICS }, kept]);
+  // 重启的进程携带当时的状态
+  t.mock.timers.tick(1000);
+  const again = electron.forked[2];
+  assert.deepEqual([kinds(again), again?.sent[1]], [['load', 'vmState', 'logs'], { t: 'vmState', state: MICS }]);
+});
+
+test('虚拟麦克风调用：发送方进程加载着该组件时才交给核心，参数原样交出；vmBegin 回复核心给出的结果，不在该进程里的组件回复 false', t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.y'), comp('a.own', true)]);
+  const [shared, own] = electron.forked;
+  say(shared, { t: 'vmBegin', component: 'a.x', req: 1, clip: 1, mic: 0 });
+  r.world.accept = false;
+  say(shared, { t: 'vmBegin', component: 'a.y', req: 2, clip: 1, mic: 3 });
+  r.world.accept = true;
+  // 别的进程的组件、任何进程都没有的组件、组件 id 不是字符串：回复 false，不交给核心
+  say(shared, { t: 'vmBegin', component: 'a.own', req: 3, clip: 2, mic: 0 });
+  say(own, { t: 'vmBegin', component: 'a.x', req: 4, clip: 2, mic: 0 });
+  say(shared, { t: 'vmBegin', component: 'a.none', req: 5, clip: 2, mic: 0 });
+  shared?.emit('message', { t: 'vmBegin', component: 7, req: 6, clip: 2, mic: 0 });
+  // 参数由核心收窄，此处原样交出
+  say(own, { t: 'vmBegin', component: 'a.own', req: 7, clip: -1.5, mic: 9 });
+  assert.deepEqual(r.mic, [['begin', 'a.x', 1, 0], ['begin', 'a.y', 1, 3], ['begin', 'a.own', -1.5, 9]]);
+  assert.deepEqual(shared?.sent.slice(3), [
+    { t: 'reply', req: 1, value: true }, { t: 'reply', req: 2, value: false }, { t: 'reply', req: 3, value: false },
+    { t: 'reply', req: 5, value: false }, { t: 'reply', req: 6, value: false },
+  ]);
+  assert.deepEqual(own?.sent.slice(3), [{ t: 'reply', req: 4, value: false }, { t: 'reply', req: 7, value: true }]);
+  // 采样、结束、取消、组件已卸载
+  const pcm = new Uint8Array([1, 2, 3, 4]);
+  r.mic.length = 0;
+  say(shared, { t: 'vmAudio', component: 'a.x', clip: 1, pcm });
+  say(shared, { t: 'vmEnd', component: 'a.x', clip: 1 });
+  say(shared, { t: 'vmCancel', component: 'a.y', clip: 1 });
+  say(own, { t: 'vmAudio', component: 'a.own', clip: 2, pcm });
+  say(own, { t: 'vmCancel', component: 'a.own', clip: 2 });
+  say(shared, { t: 'vmForget', component: 'a.y' });
+  // 不在发送方进程里的组件：不交给核心，也不回复
+  say(own, { t: 'vmAudio', component: 'a.x', clip: 1, pcm });
+  say(own, { t: 'vmEnd', component: 'a.y', clip: 1 });
+  say(shared, { t: 'vmCancel', component: 'a.own', clip: 2 });
+  say(shared, { t: 'vmEnd', component: 'a.none', clip: 1 });
+  say(own, { t: 'vmForget', component: 'a.x' });
+  shared?.emit('message', { t: 'vmAudio', component: null, clip: 1, pcm });
+  assert.deepEqual(r.mic, [
+    ['audio', 'a.x', 1, pcm], ['end', 'a.x', 1], ['cancel', 'a.y', 1], ['audio', 'a.own', 2, pcm], ['cancel', 'a.own', 2], ['forget', 'a.y'],
+  ]);
+  assert.equal(r.mic[0]?.[3], pcm);
+  assert.deepEqual([shared?.sent.length, own?.sent.length], [8, 5]);
+  // 未被当成其他种类的消息
+  assert.deepEqual([r.relay.length, r.requests.length, r.panels.length, r.xr.length], [0, 0, 0, 0]);
+});
+
+test('组件不再由进程运行时交给核心 forget：移出列表的、条目有变化(进程将重新加载)的，进程退出或停止时其全部组件；无变化的、仅顺序变化的不计入', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const r = rig(t);
+  const forgot = (): unknown[] => r.mic.flatMap(c => (c[0] === 'forget' ? [c[1]] : []));
+  r.hosts.load([comp('a.x'), comp('a.y'), comp('a.z'), comp('a.w'), comp('a.own', true)]);
+  assert.deepEqual(forgot(), []);
+  // a.x 移出，a.y 的设置有变化，a.z 的入口文件有变化，a.w 和独立进程的 a.own 无变化
+  const y = { ...comp('a.y'), config: { n: 1 } };
+  const z = { ...comp('a.z'), mtime: 5 };
+  r.hosts.load([y, z, comp('a.w'), comp('a.own', true)]);
+  assert.deepEqual(forgot(), ['a.x', 'a.y', 'a.z']);
+  // 仅顺序变化：不计入
+  r.hosts.load([comp('a.w'), z, y, comp('a.own', true)]);
+  assert.deepEqual(forgot(), ['a.x', 'a.y', 'a.z']);
+  // 独立进程意外退出：其组件全部计入；重启后不再计入
+  electron.forked[1]?.emit('exit', 1);
+  assert.deepEqual(forgot().slice(3), ['a.own']);
+  t.mock.timers.tick(1000);
+  assert.equal(electron.forked.length, 3);
+  assert.deepEqual(forgot().slice(3), ['a.own']);
+  // 独立进程不在计划中(开始停止时即计入，不等进程退出)，共用进程移出 a.w
+  r.hosts.load([z, y]);
+  assert.deepEqual([electron.forked[2]?.killed, forgot().slice(3)], [false, ['a.own', 'a.own', 'a.w']]);
+  // 进程卸载完成后退出：不重复计入
+  say(electron.forked[2], { t: 'stopped' });
+  electron.forked[2]?.emit('exit', 0);
+  assert.equal(forgot().length, 6);
+  // 共用进程的组件全部移出：进程开始停止，运行中的组件全部计入
+  r.hosts.load([]);
+  assert.deepEqual(forgot().slice(6), ['a.z', 'a.y']);
+  void r.hosts.stop();
+  assert.equal(forgot().length, 8);
+});
+
+test('正在停止的进程发来的消息：虚拟麦克风调用不交给核心、不回复，远程服务、面板页面、通用请求、总线不处理；日志和组件数据照常处理，进程退出后亦然', t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.own', true)]);
+  const [shared, own] = electron.forked;
+  // a.own 停用：其进程开始停止，交给核心 forget
+  r.hosts.load([comp('a.x')]);
+  assert.deepEqual([kinds(own).at(-1), own?.killed, r.mic], ['stop', false, [['forget', 'a.own']]]);
+  const sent = [shared?.sent.length, own?.sent.length];
+  const logged = r.logged.length;
+  const calls: FromProcess[] = [
+    { t: 'vmBegin', component: 'a.own', req: 1, clip: 7, mic: 0 },
+    { t: 'vmAudio', component: 'a.own', clip: 7, pcm: new Uint8Array(4) },
+    { t: 'vmEnd', component: 'a.own', clip: 7 },
+    { t: 'vmCancel', component: 'a.own', clip: 7 },
+    { t: 'vmForget', component: 'a.own' },
+  ];
+  const late: FromProcess[] = [
+    ...calls,
+    { t: 'rvServe', component: 'a.own', name: 'keyboard' },
+    { t: 'pnOpen', component: 'a.own', id: 'a.clock', mode: 'frames' },
+    { t: 'setOn', component: 'a.own', id: 'a.x', on: false },
+    { t: 'bus', channel: 'c', data: 1 },
+    { t: 'log', id: 'a.own', text: 'bye', level: 'warn' },
+  ];
+  for (const m of late) say(own, m);
+  assert.deepEqual(r.mic, [['forget', 'a.own']]);
+  assert.deepEqual([r.relay, r.panels, r.requests, r.bus], [[], [], [], []]);
+  assert.deepEqual([shared?.sent.length, own?.sent.length], sent);
+  assert.deepEqual(r.logged.slice(logged), ['warn a.own bye']);
+  // 组件数据的请求回复至该进程自身
+  say(own, { t: 'storage', id: 'a.own', req: 2, call: { op: 'get', key: 'k' } });
+  assert.deepEqual([shared?.sent.length, own?.sent.slice(sent[1])], [sent[0], [{ t: 'reply', req: 2, value: null, error: '组件已卸载' }]]);
+  // 卸载完成、进程退出之后发来的虚拟麦克风调用同样不处理
+  say(own, { t: 'stopped' });
+  own?.emit('exit', 0);
+  assert.equal(own?.killed, true);
+  for (const m of calls) say(own, m);
+  assert.deepEqual(r.mic, [['forget', 'a.own']]);
+  assert.deepEqual([shared?.sent.length, own?.sent.length], [sent[0], (sent[1] ?? 0) + 1]);
+});
+
+test('共用进程的组件全部移出后再次加入：旧进程迟到的消息不交给核心、不回复至新进程，状态栏项和加载错误不记录；新进程的消息照常处理', async t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.x')]);
+  const [first] = electron.forked;
+  r.hosts.load([]);
+  assert.deepEqual([kinds(first).at(-1), first?.killed, r.hosts.status], ['stop', false, 'idle']);
+  const late = { led: 'wait', label: 'late' };
+  say(first, { t: 'status', id: 'a.x', item: late });
+  say(first, { t: 'loaded', id: 'a.x', error: 'late' });
+  assert.deepEqual([[...r.hosts.items], [...r.hosts.errors]], [[], []]);
+  // 旧进程退出之前不启动新进程，期间旧进程的虚拟麦克风调用不交给核心、不回复
+  r.hosts.load([comp('a.x')]);
+  r.mic.length = 0;
+  const before = first?.sent.length ?? 0;
+  say(first, { t: 'vmBegin', component: 'a.x', req: 1, clip: 7, mic: 0 });
+  assert.deepEqual([electron.forked.length, r.mic, first?.sent.length], [1, [], before]);
+  say(first, { t: 'stopped' });
+  first?.emit('exit', 0);
+  await new Promise(resolve => { setImmediate(resolve); });
+  const second = electron.forked[1];
+  assert.deepEqual([first?.killed, electron.forked.length, r.mic], [true, 2, []]);
+  // 两个进程的请求编号各自从 1 起计：旧进程的回复不得发送至新进程
+  say(first, { t: 'vmBegin', component: 'a.x', req: 1, clip: 7, mic: 0 });
+  say(first, { t: 'storage', id: 'a.x', req: 2, call: { op: 'get', key: 'k' } });
+  say(first, { t: 'status', id: 'a.x', item: late });
+  assert.deepEqual(r.mic, []);
+  assert.deepEqual(kinds(second), ['load', 'vmState', 'logs']);
+  assert.deepEqual(first?.sent.slice(before), [{ t: 'reply', req: 2, value: null, error: '组件已卸载' }]);
+  assert.deepEqual([...r.hosts.items], []);
+  say(second, { t: 'vmBegin', component: 'a.x', req: 1, clip: 7, mic: 0 });
+  const ok = { led: 'ok', label: 'ok' };
+  say(second, { t: 'status', id: 'a.x', item: ok });
+  assert.deepEqual(r.mic, [['begin', 'a.x', 7, 0]]);
+  assert.deepEqual(second?.sent.slice(3), [{ t: 'reply', req: 1, value: true }]);
+  assert.deepEqual([...r.hosts.items], [['a.x', ok]]);
 });

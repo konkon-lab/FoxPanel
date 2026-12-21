@@ -74,11 +74,10 @@ export class VirtualMic implements VirtualMicPort {
     });
   }
 
-  // 开始查各支麦克风、续写；程序没带驱动的安装包时记一行
+  // 开始查各支麦克风、续写
   start(): void {
     if (this.running) return;
     this.running = true;
-    if (!this.backend.included) this.deps.log('virtual microphone: no driver package is included', 'warn');
     this.refresh();
     this.publish();
     this.schedule(0);

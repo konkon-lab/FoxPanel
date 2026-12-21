@@ -1,6 +1,6 @@
 // 宿主(主进程)和组件进程之间的消息。
 
-import type { Caller, LogEntry, LogLevel, Locale, PanelInfo } from './types.ts';
+import type { Caller, LogEntry, LogLevel, Locale, PanelInfo, VirtualMicState } from './types.ts';
 import type { Manifest, Text } from './manifest.ts';
 import { isObject } from './util.ts';
 import type { XrToProcess, XrRequest } from './xr-thread.ts';
@@ -52,6 +52,14 @@ export type AppRequest =
   | { t: 'setOn'; component: string; id: string; on: boolean }
   | { t: 'clipRead'; req: number }                                // 返回剪贴板中的文字，无法读取时返回空串
   | { t: 'clipWrite'; text: string };
+
+// 虚拟麦克风：组件进程发给宿主的消息，由组件的 ctx.virtualMic 调用原样转发，参数由宿主收窄。component = 发送该消息的组件 id
+export type VirtualMicRequest =
+  | { t: 'vmBegin'; component: string; req: number; clip: number; mic: number }   // 以 reply 回复：已接受为 true
+  | { t: 'vmAudio'; component: string; clip: number; pcm: Uint8Array }
+  | { t: 'vmEnd'; component: string; clip: number }
+  | { t: 'vmCancel'; component: string; clip: number }
+  | { t: 'vmForget'; component: string };   // 调用过 begin 的组件已卸载：其排队中的声音全部丢弃(排在其发出的其他消息之后)
 
 // 远程服务：组件进程发给宿主的。component = 发这条消息的组件 id
 export type RelayRequest =
@@ -151,6 +159,7 @@ export type ToProcess =
   | { t: 'reply'; req: number; value: unknown; error?: string }
   | { t: 'logs'; lines: LogEntry[] }                          // 新的日志行(启动时先补发已有的)
   | { t: 'info'; info: AppInfo }                              // 应用信息变了
+  | { t: 'vmState'; state: VirtualMicState }                  // 虚拟麦克风的状态(进程启动时发送一次，此后仅在变化时发送)
   | { t: 'pnList'; panels: PanelInfo[] }                      // 面板目录变了
   // 以下四条是面板页面、画布页面的；component = 本进程里开这一页的组件，id = 页面 id(面板 id 或画布页面的 id)
   | { t: 'pnFrame'; component: string; id: string; seq: number; handle: string; width: number; height: number }   // 一帧：handle = 复制进本进程的 NT 句柄(十进制)，宽高是这一帧纹理的像素
@@ -179,5 +188,6 @@ export type FromProcess =
   | { t: 'state'; id: string; value: unknown }                // 组件发布的自己的状态(整份)，null = 清空(组件卸载完时发)
   | PanelRequest
   | AppRequest
+  | VirtualMicRequest
   | RelayRequest
   | XrRequest;
