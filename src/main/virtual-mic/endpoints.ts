@@ -245,9 +245,15 @@ export function describeEndpoint(flow: Flow, device: Device): AudioEndpoint {
   return { flow, state, ...facts, ...level };
 }
 
-// flow 方向的全部端点。音频服务不可用等调用失败时抛出
-export function listEndpoints(flow: Flow): AudioEndpoint[] {
-  return scanEndpoints(flow, device => describeEndpoint(flow, device));
+// 端点所在设备接口的名字；没有这一项时为 null
+export function interfaceNameOf(device: Device): string | null {
+  return withObject(objectCall(device, 'OpenPropertyStore', OPEN_STORE, CONSTANTS.STGM_READ), METHODS.IPropertyStore,
+    store => property(store, KEYS.interfaceName, variantText));
+}
+
+// flow 方向的端点；给了 wanted 时只列设备接口的名字被它认下的(别的端点只读名字，不读其余各项)。音频服务不可用等调用失败时抛出
+export function listEndpoints(flow: Flow, wanted?: (interfaceName: string | null) => boolean): AudioEndpoint[] {
+  return scanEndpoints(flow, device => (!wanted || wanted(interfaceNameOf(device)) ? describeEndpoint(flow, device) : null));
 }
 
 // flow 方向里 pick 认下的、在用的端点：音量设成 0 dB 并取消静音；一个都没有时为 false。调用失败时抛出
