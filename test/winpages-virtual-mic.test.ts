@@ -406,10 +406,10 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   const zh = (key: string): string => entries.find(e => e.key === key)?.text ?? '';
   assert.equal(zh('vm.descUsage'), '在需要使用麦克风的程序(如 VRChat)中，将麦克风选为「{name}」');
   assert.equal(zh('vm.credit'), '虚拟麦克风由 VB-Audio 的 VB-CABLE 提供。VB-CABLE 为捐赠软件');
-  assert.match(zh('vm.installNote'), /管理员权限.*VB-CABLE.*「Install Driver」.*关闭该窗口.*重启/);
-  assert.match(zh('vm.descInstalling'), /「Install Driver」.*关闭该窗口/);
-  // 安装窗口里的按钮名、播放设备的名字各语言都原样写着，两处安装的说明都写了关闭窗口
-  const CLOSE = /关闭该窗口|關閉該視窗|ウィンドウを閉じて|close that window|창을 닫아/;
+  assert.match(zh('vm.installNote'), /管理员权限.*VB-CABLE.*「Install Driver」.*点击「确定」.*重启/);
+  assert.match(zh('vm.descInstalling'), /「Install Driver」.*点击「确定」/);
+  // 安装窗口里的按钮名、播放设备的名字各语言都原样写着，两处安装的说明都写了完成的提示里点确定
+  const CLOSE = /点击「确定」|按一下「確定」|「OK」をクリック|click "OK"|"확인"을 클릭/;
   for (const { key, text } of entries) {
     if (key === 'vm.descInstalling' || key === 'vm.installNote') {
       assert.match(text, /Install Driver/, key);
