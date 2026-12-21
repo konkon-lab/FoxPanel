@@ -1,5 +1,5 @@
-// 组件进程的宿主端：启动、组件列表变了时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
-// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交给宿主对应的部分。
+// 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
+// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交由宿主对应的部分处理。
 
 import { utilityProcess, type UtilityProcess } from 'electron';
 import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess, VirtualMicRequest } from '../../shared/host-protocol.ts';
@@ -38,15 +38,15 @@ export interface HostDeps {
   relay(m: RelayRequest, host: ComponentHost): void;            // 远程服务的消息
   request(m: AppRequest, host: ComponentHost): void;            // 组件要宿主做的事(带 req 的用 host.reply 回)
   xr(m: XrRequest, host: ComponentHost): void;                  // 组件取用、放掉 VR 运行时
-  virtualMic: VirtualMicPort;                                   // 组件的虚拟麦克风调用交给核心；组件不在进程里跑了时 forget 它
-  virtualMicState(): VirtualMicState;                           // 当前的虚拟麦克风状态(进程启动时带给它)
+  virtualMic: VirtualMicPort;                                   // 组件的虚拟麦克风调用交由核心处理；组件不再在进程中运行时对其调用 forget
+  virtualMicState(): VirtualMicState;                           // 当前的虚拟麦克风状态(进程启动时一并发送)
 }
 
 export class ComponentHost {
   private readonly deps: HostDeps;
   private proc: UtilityProcess | null = null;
   private components: HostComponent[] = [];
-  private running = new Map<string, string>();   // 进程在跑的组件：id → 交给进程的条目(JSON，进程按它判断要不要重新加载)；进程没在跑时为空
+  private running = new Map<string, string>();   // 进程中运行的组件：id → 交给进程的条目(JSON，进程据此判断是否重新加载)；进程未运行时为空
   private signature = '';
   private crashes: number[] = [];
   private restartTimer: NodeJS.Timeout | undefined;
@@ -64,10 +64,9 @@ export class ComponentHost {
     const sig = JSON.stringify(components);
     if (sig === this.signature && (this.proc || this.status === 'crashed')) return;
     this.signature = sig;
-    const ids = new Set(components.map(c => c.id));
-    for (const c of this.components) if (!ids.has(c.id)) this.deps.state(c.id, null);
     this.components = components;
     if (this.proc && components.length) {
+      const ids = new Set(components.map(c => c.id));
       for (const id of [...this.errors.keys()]) if (!ids.has(id)) this.errors.delete(id);
       for (const id of [...this.items.keys()]) if (!ids.has(id)) this.items.delete(id);
       this.post({ t: 'apply', components });
@@ -121,22 +120,26 @@ export class ComponentHost {
     });
   }
 
-  // 进程已退出或正在停止：清除其上报的状态栏项和其组件的状态，其组件排着的虚拟麦克风声音丢掉，通知宿主
+  // 进程已退出或正在停止：清除其上报的状态栏项，其中运行的组件按不再运行处理，通知宿主
   private detach(): void {
-    for (const c of this.components) {
-      this.deps.diagnostics.stop(c.id);
-      this.deps.state(c.id, null);
-    }
     this.proc = null;
     this.items.clear();
     this.setRunning([]);
     this.deps.gone(this);
   }
 
-  // 记下进程按 list 加载的组件：之前在跑、不在 list 里或条目变了(进程会重新加载)的组件，交给核心丢掉它排着的虚拟麦克风声音
+  // 记录进程按 list 加载的组件。此前运行、不在 list 中的组件：停止其诊断订阅，清空其状态；
+  // 不在 list 中或条目有变化(进程将重新加载)的组件，由核心丢弃其排队中的虚拟麦克风声音
   private setRunning(list: readonly HostComponent[]): void {
     const next = new Map(list.map(c => [c.id, JSON.stringify(c)]));
-    for (const [id, sig] of this.running) if (next.get(id) !== sig) this.deps.virtualMic.forget(id);
+    for (const [id, sig] of this.running) {
+      const now = next.get(id);
+      if (now === undefined) {
+        this.deps.diagnostics.stop(id);
+        this.deps.state(id, null);
+      }
+      if (now !== sig) this.deps.virtualMic.forget(id);
+    }
     this.running = next;
   }
 
@@ -300,8 +303,8 @@ export class ComponentHost {
     }
   }
 
-  // 组件的虚拟麦克风调用交给核心：只认这个进程加载的组件发的；vmBegin 回核心给的结果，不认的组件回 false。
-  // vmForget 是组件在进程里卸载了：重新加载时宿主交出新列表之后、旧的那一份卸载之前收下的段由它丢掉
+  // 组件的虚拟麦克风调用交由核心处理：仅接受本进程加载的组件发出的调用；vmBegin 返回核心给出的结果，不接受的组件返回 false。
+  // vmForget 表示组件已在进程中卸载：重新加载时宿主交出新列表之后、旧实例卸载之前接受的段由它丢弃
   private micCall(m: VirtualMicRequest): void {
     const port = this.deps.virtualMic;
     if (m.t === 'vmBegin') return this.reply(m.req, this.runs(m.component) && port.begin(m.component, m.clip, m.mic));
@@ -319,7 +322,7 @@ export class ComponentHost {
     this.post({ t: 'info', info });
   }
 
-  // 虚拟麦克风的状态变了
+  // 虚拟麦克风的状态发生变化
   virtualMicState(state: VirtualMicState): void {
     this.post({ t: 'vmState', state });
   }

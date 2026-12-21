@@ -32,6 +32,7 @@ interface Rig {
   panels: [PanelRequest, ComponentHost][];    // deps.panels 收到的消息和发它的进程
   xr: [XrRequest, ComponentHost][];           // deps.xr 收到的消息和发它的进程
   logged: string[];              // 运行日志里的行：「级别 来源 内容」
+  unwatched: string[];           // 宿主整个停掉诊断订阅(不带订阅编号)的组件 id
   mic: unknown[][];              // 交给核心的虚拟麦克风调用：[方法, 组件, 参数…]
   world: { state: VirtualMicState; accept: boolean };   // deps.virtualMicState 的返回值、核心的 begin 的返回值
 }
@@ -65,8 +66,15 @@ function rig(t: TestContext): Rig {
   const logged: string[] = [];
   const mic: unknown[][] = [];
   const world = { state: MICS, accept: true };
+  const unwatched: string[] = [];
+  const diagnostics = new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败'));
+  const stop = diagnostics.stop.bind(diagnostics);
+  diagnostics.stop = (id, token) => {
+    if (token === undefined) unwatched.push(id);
+    stop(id, token);
+  };
   const hosts = new ComponentHosts({
-    diagnostics: new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败')),
+    diagnostics,
     file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
     log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
     logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
@@ -90,8 +98,12 @@ function rig(t: TestContext): Rig {
     for (const p of electron.forked) p.emit('exit', 0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, xr, logged, mic, world };
+  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, xr, logged, unwatched, mic, world };
 }
+
+// 状态栏项
+const OK = { led: 'ok', label: 'ok' } as const;
+const LATE = { led: 'wait', label: 'late' } as const;
 
 test('分进程：共用进程和 process: own 的各一个，写了同一个进程名的在同一个进程里；计划中不存在的独立进程予以停止并发出通知，其上报的状态栏项不再计入', t => {
   const r = rig(t);
@@ -100,7 +112,8 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   assert.deepEqual(electron.forked.map(p => p.name), ['FoxPanel 组件', 'FoxPanel a.own']);
   assert.deepEqual([kinds(shared), kinds(own)], [['load', 'vmState', 'logs'], ['load', 'vmState', 'logs']]);
   assert.equal(r.hosts.status, 'running');
-  say(own, { t: 'status', id: 'a.own', item: { text: 'ok' } });
+  say(own, { t: 'status', id: 'a.own', item: OK });
+  assert.deepEqual([...r.hosts.items], [['a.own', OK]]);
 
   const before = r.changed();
   r.hosts.load([comp('a.x')]);
@@ -133,13 +146,16 @@ test('停止进程：等待组件卸载期间处理其组件数据和日志，�
   r.info(info);
   r.hosts.load([comp('a.own', true), comp('a.gone', false, 'a.own')]);
   const own = electron.forked.at(-1);
+  say(own, { t: 'status', id: 'a.own', item: OK });
+  assert.deepEqual([...r.hosts.items], [['a.own', OK]]);
   r.hosts.load([]);
+  assert.deepEqual([...r.hosts.items], []);
   say(own, { t: 'storage', id: 'a.own', req: 1, call: { op: 'set', key: 'k', value: 2 } });
   say(own, { t: 'storage', id: 'a.gone', req: 2, call: { op: 'set', key: 'k', value: 2 } });
   assert.deepEqual(own?.sent.slice(-2), [{ t: 'reply', req: 1, value: null }, { t: 'reply', req: 2, value: null, error: '组件已卸载' }]);
   say(own, { t: 'log', id: 'a.own', text: 'saved' });
   say(own, { t: 'bus', channel: 'a.own/x', data: 1 });
-  say(own, { t: 'status', id: 'a.own', item: { text: 'late' } });
+  say(own, { t: 'status', id: 'a.own', item: LATE });
   assert.deepEqual([r.logged, r.bus, [...r.hosts.items]], [['info a.own saved'], [], []]);
   t.mock.timers.tick(4999);
   assert.equal(own?.killed, false);
@@ -210,7 +226,8 @@ test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内�
   const r = rig(t);
   r.hosts.load([comp('a.x')]);
   const first = electron.forked[0];
-  say(first, { t: 'status', id: 'a.x', item: { text: 'ok' } });
+  say(first, { t: 'status', id: 'a.x', item: OK });
+  assert.deepEqual([...r.hosts.items], [['a.x', OK]]);
   say(first, { t: 'loaded', id: 'a.x', error: 'boom' });
   assert.equal(r.hosts.errors.get('a.x'), 'boom');
   assert.deepEqual(r.logged, ['error a.x load failed: boom']);
@@ -290,6 +307,28 @@ test('组件的状态：只收进程正在运行的组件发的，按收到的�
   r.states.length = 0;
   void r.hosts.stop();
   assert.deepEqual(r.states, [['a.y', null]]);
+});
+
+test('组件不再由进程运行时停掉其诊断订阅、清空其状态，各一次：移出列表的、改到别的进程的，进程停止或意外退出时其全部组件；留在进程里的不计入', t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.y'), comp('a.z'), comp('a.own', true)]);
+  const [, own] = electron.forked;
+  // a.own 订阅着诊断记录，改到共用进程：独立进程停止，计划里仍有它
+  say(own, { t: 'diagnostics', id: 'a.own', action: 'watch', token: 1 });
+  r.hosts.load([comp('a.x'), comp('a.y'), comp('a.z'), comp('a.own')]);
+  assert.deepEqual([kinds(own).at(-1), r.unwatched, r.states], ['stop', ['a.own'], [['a.own', null]]]);
+  // a.y 改到独立进程：共用进程不重启，只有它计入
+  r.unwatched.length = r.states.length = 0;
+  r.hosts.load([comp('a.x'), comp('a.y', true), comp('a.z'), comp('a.own')]);
+  assert.deepEqual([r.unwatched, r.states], [['a.y'], [['a.y', null]]]);
+  // 共用进程的组件全部移出：进程停止，运行中的组件全部计入(订阅过的 a.own 不在计划里，记录的进度清掉时另停一次)
+  r.unwatched.length = r.states.length = 0;
+  r.hosts.load([comp('a.y', true)]);
+  assert.deepEqual([r.unwatched, r.states], [['a.own', 'a.x', 'a.z', 'a.own'],[['a.x', null], ['a.z', null], ['a.own', null]]]);
+  // 进程意外退出
+  r.unwatched.length = r.states.length = 0;
+  electron.forked[2]?.emit('exit', 1);
+  assert.deepEqual([r.unwatched, r.states], [['a.y'], [['a.y', null]]]);
 });
 
 test('进程启动时 load 携带运行标识、应用信息和面板目录，之后应用信息和面板目录变化时发送至全部进程', t => {
