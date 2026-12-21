@@ -1,4 +1,4 @@
-// 主进程、组件进程、页面都用的小函数：外部输入的收窄、错误转文字、系统语言对到界面语言。
+// 主进程、组件进程、页面都用的小函数：外部输入的收窄、错误转文字、系统语言对到界面语言、页面交给宿主的值转成普通数据。
 
 import { LOCALES, type Locale } from './types.ts';
 
@@ -16,4 +16,38 @@ export function matchLocale(tag: string): Locale {
   if (l.startsWith('ja')) return 'ja';
   if (l.startsWith('ko')) return 'ko';
   return 'en';
+}
+
+// 普通对象：原型是 Object.prototype 或 null
+const isPlain = (v: object): boolean => {
+  const proto: unknown = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+
+// 数组和普通对象逐层重建一份，其余的值(二进制、函数、Date 等)原样交出；同一个对象出现几次时重建的也是同一份。
+// 响应式代理按普通对象读，重建出来的不再是代理，能过页面的 contextBridge
+export function plainData(v: unknown, seen = new Map<object, unknown>()): unknown {
+  if (typeof v !== 'object' || v === null) return v;
+  const had = seen.get(v);
+  if (had !== undefined) return had;
+  if (Array.isArray(v)) {
+    const out: unknown[] = [];
+    seen.set(v, out);
+    for (const x of v as unknown[]) out.push(plainData(x, seen));
+    return out;
+  }
+  if (!isPlain(v)) return v;
+  const out: Record<string, unknown> = {};
+  seen.set(v, out);
+  for (const [k, x] of Object.entries(v)) out[k] = plainData(x, seen);
+  return out;
+}
+
+// 页面里用的宿主接口(window.fox)：每个方法的参数先经 plainData 再交给 preload
+export function plainApi<T extends object>(api: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, fn] of Object.entries(api)) {
+    out[k] = typeof fn === 'function' ? (...args: unknown[]): unknown => (fn as (...a: unknown[]) => unknown)(...args.map(x => plainData(x))) : fn;
+  }
+  return out as T;
 }

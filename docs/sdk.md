@@ -39,6 +39,7 @@ export default {
 ```
 
 - 宿主共享 `vue`(页面)和 `cordis`(两边)：可直接 `import { ref } from 'vue'`、`import { Context } from 'cordis'`。其他依赖自行打包进入口。
+- 主窗口和页面里交给宿主的值(总线消息、组件数据、远程服务的参数、设置)由宿主先逐层转成普通数据再发出，`reactive`、`ref` 里的对象和数组可以直接传；二进制缓冲和它的视图原样发出。Map、Set 不转，照样不收。
 - `config` 和 `ctx.config` 是组件自己的设置(已补默认值)；页面无法获取 secret，主进程可获取解密后的 secret。别的组件交出的设置在主进程组件的 `ctx.exposed` 里(见「读别的组件交出的设置」)。
 - 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可选依赖使用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`exposed`(只有主进程组件有)、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`status`、`logs`、`log` 是给每个组件单独的，可直接使用。
 - 插件 `inject` 里的服务始终不可用时，组件不启动；加载 5 秒后仍在等待的，运行日志里每个服务记一行 `waiting for service: <服务名>`(来源是这个组件)。等待服务的组件不阻塞后续组件。

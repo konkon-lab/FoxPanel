@@ -5,10 +5,10 @@ import type { StorageService } from '@konkon-lab/foxpanel-sdk';
 import { createRelay } from './relay.ts';
 import { createBus, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
 import type { LogLevel, PageApi, PageComponent } from '../shared/types.ts';
-import { errorText } from '../shared/util.ts';
+import { errorText, plainApi } from '../shared/util.ts';
 
-// 这几种页面的 window.fox 是窄 preload 挂上去的 PageApi
-export const fox = (window as unknown as { fox: PageApi }).fox;
+// 这几种页面的 window.fox 是窄 preload 挂上去的 PageApi；参数先转成普通数据，响应式的值也能直接传
+export const fox = plainApi((window as unknown as { fox: PageApi }).fox);
 
 // 组件写日志：进主窗口的运行日志
 const logService = (id: string) => (text: string, level?: LogLevel): void => fox.logWrite(id, String(text), level);

@@ -77,6 +77,7 @@ npm start
 - 主进程、preload、页面共用的类型和 IPC 通道名只在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条。
 - 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里(面板窗口标题栏的逻辑在 `title-bar.ts`)。
 - 组件只经 `ctx.xr` 用 SteamVR，不自己加载 OpenVR、不自己建悬浮层。调 OpenVR、D3D11 的声明只在 VR 运行时的 `src/xr/native/`；手写的函数原型、结构体由 `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` 依据头文件核对，改了要跑这两个测试。组件共用的 `components/_shared/d3d/com.ts`(COM 调用)和运行时的 `com.ts` 除导入外保持一样，`test/d3d-abi.test.ts` 也核对它。矩阵运算只有一份源文件 `src/shared/xr-mat.ts`，组件经 `components/_shared/mat.ts` 用它。
+- 主窗口和页面里的 `fox` 经 `src/shared/util.ts` 的 `plainApi` 包一层，参数先转成普通数据(响应式代理过不了 contextBridge)；宿主里用 `window.fox` 时也取这一份。
 - 核心里不放某一种组件专属的代码，功能由组件提供；预装组件和别的组件用同一套接口。
 - 组件的源码和清单里不写别的组件的 id，核心的源码和 `components/_shared/` 里不写任何组件的 id；确实要写的地方登记在 `test/component-ids.test.ts` 的 `ALLOWED` 里。
 - 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。改了 `components/_shared/` 里的代码，内联了它的预装组件都要升。
