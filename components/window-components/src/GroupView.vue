@@ -3,14 +3,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
-import { FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
+import { Folder, FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
 import { fox, nav, openGroup, store } from '@konkon-lab/foxpanel-window';
-import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { BROKEN_KEY, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { patch, run } from './ops.ts';
-import { itemLead, type PackNode } from './pack-tree.ts';
+import { itemKey, type PackNode } from './pack-tree.ts';
 import FoldCaret from './FoldCaret.vue';
 import MemberRow from './MemberRow.vue';
 import PaneView from './PaneView.vue';
@@ -65,12 +64,12 @@ function saveName(): void {
   else name.value = g.name;
 }
 
-// 当前拖动项的领头组件 id；放置到组件上时调整顺序(组合包整体移动，放置到包内组件上视为放置到该组合包)
+// 当前拖动项的 key(组件 id、组合包的领头组件或分组的 key)；放置到 target 这一项上时调整顺序(组合包和分组整体移动)
 const dragging = ref<string | null>(null);
-function drop(target: ComponentRow | undefined): void {
-  const id = dragging.value;
+function drop(target: string): void {
+  const key = dragging.value;
   dragging.value = null;
-  if (id && target && id !== target.id) dropOn(id, target, props.groupKey);
+  if (key && key !== target) dropOn(key, target, props.groupKey);
 }
 
 // 列表里收起着的组合包(包的标识 → 是否收起，不保存)
@@ -109,17 +108,28 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
         <template #body>
           <p class="meta">{{ t('cp.groupMembersDesc') }}</p>
           <div v-if="node.items.length" class="list">
-            <template v-for="it in node.items" :key="itemLead(it)">
+            <template v-for="it in node.items" :key="itemKey(it)">
               <member-row
                 v-if="it.kind === 'row'" :row="it.row" :class="{ drag: dragging === it.row.id }" draggable="true"
-                @dragstart="dragging = it.row.id" @dragend="dragging = null" @dragover.prevent @drop.prevent="drop(it.row)"
+                @dragstart="dragging = it.row.id" @dragend="dragging = null" @dragover.prevent @drop.prevent="drop(it.row.id)"
               >
                 <template #lead><grip-vertical class="grip" :size="16" :aria-label="t('cp.dragHint')" /></template>
               </member-row>
-              <div v-else class="pack" :class="{ drag: dragging === itemLead(it) }" @dragover.prevent @drop.prevent="drop(it.pack.all[0])">
+              <member-row
+                v-else-if="it.kind === 'group'" :title="it.group.title" :tag="t('cp.groupTag', { n: it.group.all.length })"
+                :class="{ drag: dragging === it.group.key }" draggable="true"
+                @dragstart="dragging = it.group.key" @dragend="dragging = null" @dragover.prevent @drop.prevent="drop(it.group.key)"
+                @open="openGroup(it.group.key)"
+              >
+                <template #lead>
+                  <grip-vertical class="grip" :size="16" :aria-label="t('cp.dragHint')" />
+                  <folder class="folder" :size="16" aria-hidden="true" />
+                </template>
+              </member-row>
+              <div v-else class="pack" :class="{ drag: dragging === itemKey(it) }" @dragover.prevent @drop.prevent="drop(itemKey(it))">
                 <member-row
                   :row="it.pack.main ?? undefined" :title="packName(it.pack.info)" :sub="it.pack.info.name" :tag="tagOf(it.pack)" draggable="true"
-                  @dragstart="dragging = itemLead(it)" @dragend="dragging = null" @open="openGroup(packKey(it.pack.info.name))"
+                  @dragstart="dragging = itemKey(it)" @dragend="dragging = null" @open="openGroup(packKey(it.pack.info.name))"
                 >
                   <template #lead>
                     <grip-vertical class="grip" :size="16" :aria-label="t('cp.dragHint')" />
@@ -172,6 +182,10 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
 }
 .fold {
   margin: 0 -6px;
+}
+.folder {
+  flex: none;
+  color: var(--text-secondary);
 }
 .empty {
   margin-top: 12px;

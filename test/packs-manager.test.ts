@@ -99,7 +99,7 @@ function registry(t: TestContext, versions: Record<string, readonly string[]>, m
 }
 
 const add = (version = '1.0.0'): Promise<unknown> => invoke(IPC.compNpm, { op: 'add', name: PACK, version });
-const group = (id: string, ids: string[]): ComponentGroup => ({ id, name: id, ids });
+const group = (id: string, items: string[]): ComponentGroup => ({ id, name: id, items });
 
 test('从 npm 安装组合包：包内组件全部安装，按包内顺序排在末尾，清单声明默认停用的组件保持停用；仅发布一次', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.old'));
@@ -333,7 +333,7 @@ test('分组中的位置：页面单独移动子组件时恢复到领头组件�
   registry(t, { '1.0.0': IDS }, 'test.main');
   electron.fork = fakeYarn({ members: IDS, main: 'test.main' });
   assert.deepEqual(await add(), { ok: true });
-  // 刚装上的不在任何分组里
+  // 刚装上的不在分组树里
   assert.deepEqual(r.settings().groups, [group('a', ['test.old']), group('b', [])]);
   const set = (groups: ComponentGroup[]): Promise<unknown> => invoke(IPC.compSet, { kind: 'groups', groups });
   // 只拖了子组件进分组：领头的不在分组里，子组件也不在

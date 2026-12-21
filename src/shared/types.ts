@@ -18,8 +18,8 @@ export interface ComponentSettings {
   chosen: Record<string, string>;   // 服务名 → 选用的提供者(组件 id)
   dev: string[];
   devMode: boolean;
-  groups: ComponentGroup[];
-  folded: string[];                 // 默认折叠的分组 key(u:分组 id)
+  groups: GroupItem[];              // 组件树顶层的各项；哪里都没列的组件排在顶层最后
+  folded: string[];               // 默认折叠的分组 key(u:分组 id)
   names: Record<string, string>;    // 组件 id → 显示名
   market: MarketSettings;
 }
@@ -71,12 +71,15 @@ export interface MarketPackage {
 // 组件项目中 npm 包的变更：安装(或更换版本)、卸载
 export type NpmOp = { op: 'add'; name: string; version: string } | { op: 'remove'; name: string };
 
-// 分组：数组顺序是组件树里的顺序，成员按 ids 的顺序；不在分组里的组件在树的顶层
+// 分组：items 是成员，顺序即组件树里的顺序；成员是组件或分组，分组最多套 GROUP_DEPTH 层(src/shared/groups.ts)
 export interface ComponentGroup {
   id: string;
   name: string;
-  ids: string[];
+  items: GroupItem[];
 }
+
+// 分组树里的一项：组件 id，或一个分组
+export type GroupItem = string | ComponentGroup;
 
 // 组件管理里的一行
 export interface ComponentRow {
@@ -174,7 +177,7 @@ export type ComponentPatch =
   | { kind: 'choose'; service: string; id: string }               // 选用一个服务的提供者；id 为空串 = 不选
   | { kind: 'devMode'; on: boolean }
   | { kind: 'market'; market: MarketSettings }
-  | { kind: 'groups'; groups: ComponentGroup[] }                  // 自建分组整个换掉
+  | { kind: 'groups'; groups: GroupItem[] }                       // 分组树整个换掉
   | { kind: 'fold'; key: string; folded: boolean }
   | { kind: 'name'; id: string; name: string }                    // 空字符串 = 用清单里的名字
   | { kind: 'none'; key: string };                               // 该类均不启用：key 为皮肤、单选插槽在选用记录中的键

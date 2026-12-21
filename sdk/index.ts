@@ -36,7 +36,7 @@ export type {
 } from './xr.ts';
 export type { Text } from '../src/shared/manifest.ts';
 export type { AppInfo, PadInput, PadKey, PanelInput,PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
-export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
+export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
 export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
 export type { Messages } from '../src/shared/messages.ts';

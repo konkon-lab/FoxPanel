@@ -1,22 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { patches, removed, reply, store } from './window-a-stub.ts';
-import type { ComponentForm, ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
-import type { PackNode, TreeItem } from '../components/window-components/src/pack-tree.ts';
+import type { ComponentForm, ComponentRow, GroupItem, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import type { PackNode, TreeGroup, TreeItem } from '../components/window-components/src/pack-tree.ts';
 
 const tree = await import('../components/window-components/src/comp-tree.ts');
-const { dropLine, filterItems, indexPacks, itemLead, moveUnit } = await import('../components/window-components/src/pack-tree.ts');
+const { dropLine, filterItems, groupsOf, itemKey } = await import('../components/window-components/src/pack-tree.ts');
 const { isOn, lastError, patch, removePack, run, setOn } = await import('../components/window-components/src/ops.ts');
 
 const row = (id: string, form: ComponentForm, of?: string): ComponentRow => ({ id, form, ...(of === undefined ? {} : { of }), name: id.toUpperCase(), on: true, active: true }) as ComponentRow;
 // a、b、d 是服务，c 是皮肤；e、f 是挂进 side 的部件，g 是挂进 top 的部件，h 是给 side 数据的
 const ROWS = [row('a', 'service'), row('b', 'service'), row('c', 'skin'), row('d', 'service'), row('e', 'part', 'side'), row('f', 'part', 'side'), row('g', 'part', 'top'), row('h', 'data', 'side')];
-const find = (id: string): ComponentRow => ROWS.find(r => r.id === id) ?? row(id, 'skin');
+const group = (id: string, name: string, items: GroupItem[]): GroupItem => ({ id, name, items });
 
-// 分组甲里有 a、b、一个没装的 gone、c；分组乙里有 d，默认折叠；e、f、g、h 在顶层；b 重命名过
+// 分组甲里有 a、b、一个没装的 gone、c；分组乙里有 d，默认折叠；e、f、g、h 哪里都没列；b 重命名过
 function reset(): void {
   store.comps.rows = [...ROWS];
-  store.settings.components.groups = [{ id: 'g1', name: '甲', ids: ['a', 'b', 'gone', 'c'] }, { id: 'g2', name: '乙', ids: ['d'] }];
+  store.comps.packs = [];
+  store.settings.components.groups = [group('g1', '甲', ['a', 'b', 'gone', 'c']), group('g2', '乙', ['d'])];
   store.settings.components.folded = ['u:g2'];
   store.settings.components.names = { b: '改名' };
   patches.length = 0;
@@ -25,40 +26,78 @@ function reset(): void {
   tree.query.value = '';
   tree.resetFolded();
 }
-// 最近一次保存的分组：各组的成员
-const savedGroups = (): Record<string, string[]> => {
+// 分组树的样子：组件是 id，分组是 { 分组 id: 成员 }
+type Brief = string | { [id: string]: Brief[] };
+const brief = (items: readonly GroupItem[]): Brief[] => items.map(it => (typeof it === 'string' ? it : { [it.id]: brief(it.items) }));
+// 最近一次保存的分组树
+function saved(): Brief[] {
   const last = patches.findLast(p => p.kind === 'groups');
   assert.ok(last?.kind === 'groups');
-  return Object.fromEntries(last.groups.map(g => [g.id, g.ids]));
-};
+  return brief(last.groups);
+}
 const ids = (rows: readonly ComponentRow[]): string[] => rows.map(r => r.id);
+// 搜索后的各级分组
+const shownGroups = (): TreeGroup[] => groupsOf(tree.visibleRoot.value.items);
 
-test('组件树：分组按设置的顺序，没装的成员跳过，不在分组里的在顶层', () => {
+test('组件树：分组按设置的顺序，没装的成员跳过，哪里都没列的组件排在顶层最后', () => {
   reset();
-  assert.deepEqual(tree.tree.value.map(g => [g.key, g.title, ids(g.rows), g.folded, g.defaultFolded]), [
-    ['u:g1', '甲', ['a', 'b', 'c'], false, false],
-    ['u:g2', '乙', ['d'], true, true],
+  assert.deepEqual(tree.tree.value.map(g => [g.key, g.title, ids(g.rows), g.folded, g.defaultFolded, g.depth, g.parent]), [
+    ['u:g1', '甲', ['a', 'b', 'c'], false, false, 1, null],
+    ['u:g2', '乙', ['d'], true, true, 1, null],
   ]);
   assert.equal(tree.root.value.key, tree.ROOT_KEY);
+  assert.deepEqual(tree.root.value.items.map(itemKey), ['u:g1', 'u:g2', 'e', 'f', 'g', 'h']);
   assert.deepEqual(ids(tree.root.value.rows), ['e', 'f', 'g', 'h']);
   assert.equal(tree.groupKey('g1'), 'u:g1');
   assert.equal(tree.findGroup('u:g2')?.group.id, 'g2');
   assert.equal(tree.findGroup(tree.BROKEN_KEY), undefined);
-  assert.equal(tree.nameOf(find('a')), 'A');
-  assert.equal(tree.nameOf(find('b')), '改名');
+  assert.equal(tree.nameOf(ROWS[0]!), 'A');
+  assert.equal(tree.nameOf(ROWS[1]!), '改名');
+});
+
+// 顶层：e、分组甲(a、分组丙(b、分组丁(c)))、f、分组乙(d)；g、h 哪里都没列
+function resetNested(): void {
+  reset();
+  store.settings.components.groups = ['e', group('g1', '甲', ['a', group('g3', '丙', ['b', group('g4', '丁', ['c'])])]), 'f', group('g2', '乙', ['d'])];
+  store.settings.components.folded = [];
+}
+
+test('嵌套分组：同一层里组件和分组交错；分组带层数、上级，直接的成员和连同各级分组里的全部组件', () => {
+  resetNested();
+  assert.deepEqual(tree.root.value.items.map(itemKey), ['e', 'u:g1', 'f', 'u:g2', 'g', 'h']);
+  assert.deepEqual(tree.tree.value.map(g => [g.key, g.depth, g.parent, g.items.map(itemKey), ids(g.rows), ids(g.all)]), [
+    ['u:g1', 1, null, ['a', 'u:g3'], ['a'], ['a', 'b', 'c']],
+    ['u:g3', 2, 'u:g1', ['b', 'u:g4'], ['b'], ['b', 'c']],
+    ['u:g4', 3, 'u:g3', ['c'], ['c'], ['c']],
+    ['u:g2', 1, null, ['d'], ['d'], ['d']],
+  ]);
+  assert.deepEqual(tree.tree.value.map(tree.canNest), [true, true, false, true]);
 });
 
 test('搜索：按名字和 id 过滤并展开，分组名匹配的分组留着', () => {
   reset();
   tree.query.value = ' D ';
-  assert.deepEqual(tree.visibleTree.value.map(g => [g.key, ids(g.rows), g.folded]), [['u:g2', ['d'], false]]);
+  assert.deepEqual(shownGroups().map(g => [g.key, ids(g.rows), g.folded]), [['u:g2', ['d'], false]]);
   assert.deepEqual(ids(tree.visibleRoot.value.rows), []);
   tree.query.value = '甲';
-  assert.deepEqual(tree.visibleTree.value.map(g => [g.key, ids(g.rows)]), [['u:g1', []]]);
+  assert.deepEqual(shownGroups().map(g => [g.key, ids(g.rows)]), [['u:g1', []]]);
   tree.query.value = '改名';
-  assert.deepEqual(tree.visibleTree.value.map(g => [g.key, ids(g.rows)]), [['u:g1', ['b']]]);
+  assert.deepEqual(shownGroups().map(g => [g.key, ids(g.rows)]), [['u:g1', ['b']]]);
   tree.query.value = 'e';
   assert.deepEqual(ids(tree.visibleRoot.value.rows), ['e']);
+});
+
+test('搜索嵌套的分组：里面有留下的项时上级分组留着并展开', () => {
+  resetNested();
+  store.settings.components.folded = ['u:g1', 'u:g3'];
+  tree.query.value = 'c';
+  assert.deepEqual(tree.visibleRoot.value.items.map(itemKey), ['u:g1']);
+  assert.deepEqual(shownGroups().map(g => [g.key, g.items.map(itemKey), ids(g.all), g.folded]), [
+    ['u:g1', ['u:g3'], ['c'], false], ['u:g3', ['u:g4'], ['c'], false], ['u:g4', ['c'], ['c'], false],
+  ]);
+  tree.query.value = '丙';
+  assert.deepEqual(shownGroups().map(g => [g.key, g.items.map(itemKey)]), [['u:g1', ['u:g3']], ['u:g3', []]]);
+  tree.query.value = '';
 });
 
 test('折叠：树里展开收起不保存，默认折叠会保存，树的折叠状态随之更新', () => {
@@ -75,79 +114,143 @@ test('折叠：树里展开收起不保存，默认折叠会保存，树的折�
 
 test('拖到同一分组的组件上：调成员顺序，同类的还调显示次序', () => {
   reset();
-  tree.dropOn('a', find('c'), 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['b', 'gone', 'c', 'a'], g2: ['d'] });
+  tree.dropOn('a', 'c', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['b', 'gone', 'c', 'a'] }, { g2: ['d'] }]);
   assert.equal(patches.some(p => p.kind === 'order'), false);
 
   reset();
-  tree.dropOn('a', find('b'), 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['b', 'a', 'gone', 'c'], g2: ['d'] });
+  tree.dropOn('a', 'b', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['b', 'a', 'gone', 'c'] }, { g2: ['d'] }]);
   assert.deepEqual(patches.filter(p => p.kind === 'order'), [{ kind: 'order', ids: ['b', 'a', 'd'] }]);
 
   reset();
-  tree.dropOn('c', find('a'), 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['c', 'a', 'b', 'gone'], g2: ['d'] });
+  tree.dropOn('c', 'a', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['c', 'a', 'b', 'gone'] }, { g2: ['d'] }]);
 });
 
-test('拖到别的分组或顶层的组件上：移过去排在它前面；顶层里只调同类的顺序', () => {
+test('拖到别的分组或顶层的组件上：移过去排在它前面；移到顶层时顶层显示的顺序一并记下', () => {
   reset();
-  tree.dropOn('e', find('b'), 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'e', 'b', 'gone', 'c'], g2: ['d'] });
+  tree.dropOn('e', 'b', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['a', 'e', 'b', 'gone', 'c'] }, { g2: ['d'] }]);
   assert.equal(patches.length, 1);
 
   reset();
-  tree.dropOn('a', find('e'), tree.ROOT_KEY);
-  assert.deepEqual(savedGroups(), { g1: ['b', 'gone', 'c'], g2: ['d'] });
+  tree.dropOn('a', 'e', tree.ROOT_KEY);
+  assert.deepEqual(saved(), [{ g1: ['b', 'gone', 'c'] }, { g2: ['d'] }, 'a', 'e', 'f', 'g', 'h']);
   assert.equal(patches.length, 1);
 
+  // 顶层里换位置：同类的还调显示次序
   reset();
-  tree.dropOn('e', find('f'), tree.ROOT_KEY);
-  assert.deepEqual(patches, [{ kind: 'order', ids: ['f', 'e'] }]);
+  tree.dropOn('e', 'f', tree.ROOT_KEY);
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c'] }, { g2: ['d'] }, 'f', 'e', 'g', 'h']);
+  assert.deepEqual(patches.filter(p => p.kind === 'order'), [{ kind: 'order', ids: ['f', 'e'] }]);
 });
 
 test('同类：形式和 of 都相同才调显示次序', () => {
   // 都是部件、挂进的插槽不同
   reset();
-  tree.dropOn('e', find('g'), tree.ROOT_KEY);
-  assert.deepEqual(patches, []);
+  tree.dropOn('e', 'g', tree.ROOT_KEY);
+  assert.deepEqual(patches.filter(p => p.kind === 'order'), []);
   // of 相同、形式不同
   reset();
-  tree.dropOn('e', find('h'), tree.ROOT_KEY);
-  assert.deepEqual(patches, []);
+  tree.dropOn('e', 'h', tree.ROOT_KEY);
+  assert.deepEqual(patches.filter(p => p.kind === 'order'), []);
   // 没有 of 的形式只比形式
   reset();
   store.settings.components.groups = [];
-  tree.dropOn('d', find('a'), tree.ROOT_KEY);
-  assert.deepEqual(patches, [{ kind: 'order', ids: ['d', 'a', 'b'] }]);
+  tree.dropOn('d', 'a', tree.ROOT_KEY);
+  assert.deepEqual(saved(), ['d', 'a', 'b', 'c', 'e', 'f', 'g', 'h']);
+  assert.deepEqual(patches.filter(p => p.kind === 'order'), [{ kind: 'order', ids: ['d', 'a', 'b'] }]);
 });
 
-test('移进分组、移到顶层、分组换位置', () => {
+test('移进分组、移到顶层；位置没变、没有这一段时不保存', () => {
   reset();
   tree.moveTo('e', 'u:g2');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'b', 'gone', 'c'], g2: ['d', 'e'] });
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c'] }, { g2: ['d', 'e'] }]);
   tree.moveTo('a', 'u:g2', 'd');
-  assert.deepEqual(savedGroups(), { g1: ['b', 'gone', 'c'], g2: ['a', 'd'] });
+  assert.deepEqual(saved(), [{ g1: ['b', 'gone', 'c'] }, { g2: ['a', 'd'] }]);
+  tree.moveTo('a', 'u:g2', 'd', true);
+  assert.deepEqual(saved(), [{ g1: ['b', 'gone', 'c'] }, { g2: ['d', 'a'] }]);
   tree.moveTo('d', tree.ROOT_KEY);
-  assert.deepEqual(savedGroups(), { g1: ['a', 'b', 'gone', 'c'], g2: [] });
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c'] }, { g2: [] }, 'e', 'f', 'g', 'h', 'd']);
 
   patches.length = 0;
   tree.moveTo('e', 'u:none');
-  tree.moveGroup('u:none', null);
+  tree.moveTo('u:none', 'u:g1');
+  tree.moveTo('d', 'u:g2');
+  tree.moveTo('h', tree.ROOT_KEY);
   assert.equal(patches.length, 0);
-  tree.moveGroup('u:g2', 'u:g1');
-  assert.deepEqual(Object.keys(savedGroups()), ['g2', 'g1']);
-  tree.moveGroup('u:g1', null);
-  assert.deepEqual(Object.keys(savedGroups()), ['g2', 'g1']);
+});
+
+test('拖到分组标题上：上段排在它前面，中间移进它里面，下段排在它后面', () => {
+  reset();
+  tree.dropOnGroup('u:g2', 'u:g1', 'before');
+  assert.deepEqual(saved(), [{ g2: ['d'] }, { g1: ['a', 'b', 'gone', 'c'] }, 'e', 'f', 'g', 'h']);
+  tree.dropOnGroup('u:g1', 'u:g2', 'after');
+  assert.deepEqual(saved(), [{ g2: ['d'] }, { g1: ['a', 'b', 'gone', 'c'] }, 'e', 'f', 'g', 'h']);
+  tree.dropOnGroup('u:g2', 'u:g1', 'into');
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c', { g2: ['d'] }] }]);
+  tree.dropOnGroup('e', 'u:g1', 'into');
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c', 'e'] }, { g2: ['d'] }]);
+  tree.dropOnGroup('d', 'u:g2', 'before');
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c'] }, 'd', { g2: [] }, 'e', 'f', 'g', 'h']);
+
+  // 嵌套的分组里：落在它上级的那一段里
+  resetNested();
+  tree.dropOnGroup('d', 'u:g4', 'after');
+  assert.deepEqual(saved(), ['e', { g1: ['a', { g3: ['b', { g4: ['c'] }, 'd'] }] }, 'f', { g2: [] }]);
+  tree.dropOnGroup('u:g4', 'u:g3', 'before');
+  assert.deepEqual(saved(), ['e', { g1: ['a', { g4: ['c'] }, { g3: ['b'] }] }, 'f', { g2: ['d'] }]);
+});
+
+test('分组拖到组件上：和组件一样分前后，整个分组一起移动', () => {
+  reset();
+  tree.dropOn('u:g2', 'b', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['a', { g2: ['d'] }, 'b', 'gone', 'c'] }]);
+  assert.equal(patches.length, 1);
+  resetNested();
+  tree.dropOn('u:g1', 'f', tree.ROOT_KEY);
+  assert.deepEqual(saved(), ['e', 'f', { g1: ['a', { g3: ['b', { g4: ['c'] }] }] }, { g2: ['d'] }, 'g', 'h']);
+  tree.dropOn('u:g3', 'a', 'u:g1');
+  assert.deepEqual(saved(), ['e', { g1: [{ g3: ['b', { g4: ['c'] }] }, 'a'] }, 'f', { g2: ['d'] }]);
+});
+
+test('不能放的位置：自己和自己里面、放进去超过 3 层、已是直接成员的分组、自己的标题', () => {
+  resetNested();
+  const allowed = (key: string, target: string): boolean[] => (['before', 'into', 'after'] as const).map(zone => tree.zoneAllowed(key, target, zone));
+  // 甲(3 层高)只能在顶层
+  assert.deepEqual(allowed('u:g1', 'u:g2'), [true, false, true]);
+  assert.deepEqual(allowed('u:g1', 'u:g3'), [false, false, false]);
+  assert.deepEqual(allowed('u:g1', 'u:g1'), [false, false, false]);
+  // 乙(1 层高)能进甲、丙，进不了丁；能排在丁的前后(第 3 层)
+  assert.deepEqual(allowed('u:g2', 'u:g1'), [true, true, true]);
+  assert.deepEqual(allowed('u:g2', 'u:g3'), [true, true, true]);
+  assert.deepEqual(allowed('u:g2', 'u:g4'), [true, false, true]);
+  // 丙(2 层高)能进乙，也能排在乙的前后(顶层)
+  assert.deepEqual(allowed('u:g3', 'u:g2'), [true, true, true]);
+  // 组件哪一层都能放；已是直接成员的不再移进
+  assert.deepEqual(allowed('d', 'u:g4'), [true, true, true]);
+  assert.deepEqual(allowed('a', 'u:g1'), [true, false, true]);
+  assert.deepEqual(allowed('nope', 'u:none'), [false, false, false]);
+  assert.deepEqual([tree.canPlace('u:g1', 'u:g4'), tree.canPlace('u:g2', 'u:g3'), tree.canPlace('u:g4', tree.ROOT_KEY)], [false, true, true]);
+
+  patches.length = 0;
+  tree.dropOnGroup('u:g1', 'u:g4', 'into');
+  tree.dropOnGroup('u:g2', 'u:g4', 'into');
+  tree.dropOnGroup('u:g3', 'u:g3', 'before');
+  tree.dropOn('u:g1', 'b', 'u:g3');
+  tree.moveTo('u:g1', 'u:g4');
+  assert.deepEqual(patches, []);
 });
 
 test('新建、重命名、移除分组；新建分组保存失败时不返回 key', async () => {
   reset();
   const key = await tree.newGroup();
   assert.match(key ?? '', /^u:g[0-9a-z]+$/);
-  assert.deepEqual(Object.keys(savedGroups()).length, 3);
   const made = patches.at(-1);
   assert.ok(made?.kind === 'groups');
-  assert.deepEqual(made.groups.at(-1), { id: key?.slice(2), name: 'cp.newGroupName', ids: [] });
+  assert.equal(made.groups.length, 3);
+  assert.deepEqual(made.groups.at(-1), { id: key?.slice(2), name: 'cp.newGroupName', items: [] });
 
   reply.next = { ok: false, error: '存不上' };
   assert.equal(await tree.newGroup(), null);
@@ -157,12 +260,32 @@ test('新建、重命名、移除分组；新建分组保存失败时不返回 k
   tree.renameGroup('g1', '  新名  ');
   const renamed = patches.at(-1);
   assert.ok(renamed?.kind === 'groups');
-  assert.deepEqual(renamed.groups.map(g => g.name), ['新名', '乙']);
+  assert.deepEqual(renamed.groups.map(g => (typeof g === 'string' ? g : g.name)), ['新名', '乙']);
   patches.length = 0;
   tree.renameGroup('g1', '   ');
   assert.equal(patches.length, 0);
   tree.removeGroup('g1');
-  assert.deepEqual(savedGroups(), { g2: ['d'] });
+  assert.deepEqual(saved(), ['a', 'b', 'gone', 'c', { g2: ['d'] }]);
+});
+
+test('嵌套分组的新建、重命名、移除：新建在指定分组的最后，最深一层里不能再建；移除后成员留在原位置、并入上一层', async () => {
+  resetNested();
+  const key = await tree.newGroup('u:g3');
+  const id = key?.slice(2) ?? '';
+  assert.deepEqual(saved(), ['e', { g1: ['a', { g3: ['b', { g4: ['c'] }, { [id]: [] }] }] }, 'f', { g2: ['d'] }]);
+  patches.length = 0;
+  assert.equal(await tree.newGroup('u:g4'), null);
+  assert.equal(await tree.newGroup('u:none'), null);
+  assert.equal(patches.length, 0);
+
+  tree.renameGroup('g4', '新名');
+  const renamed = patches.at(-1);
+  assert.ok(renamed?.kind === 'groups');
+  assert.deepEqual(tree.tree.value.map(g => g.title), ['甲', '丙', '丁', '乙']);
+  tree.removeGroup('g3');
+  assert.deepEqual(saved(), ['e', { g1: ['a', 'b', { g4: ['c'] }] }, 'f', { g2: ['d'] }]);
+  tree.removeGroup('g1');
+  assert.deepEqual(saved(), ['e', 'a', { g3: ['b', { g4: ['c'] }] }, 'f', { g2: ['d'] }]);
 });
 
 test('操作的错误：开始时清掉上一次的，出错时记下，返回是否成功', async () => {
@@ -185,17 +308,24 @@ const PACKS: PackInfo[] = [
   { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'm', ids: ['m', 'x', 'y'], lead: 'm' },
   { name: 'pack-b', title: { 'zh-Hans': '包乙', en: 'Pack B' }, version: '2.0.0', main: null, ids: ['p', 'q'], lead: 'p' },
 ];
-// 分组甲：a、包甲、b；分组乙：d；包乙和 c、e、f、g、h 在顶层
+// 分组甲：a、包甲、b；分组乙：d；包乙和 c、e、f、g、h 哪里都没列
 function resetPacks(): void {
   reset();
   store.comps.rows = [...ROWS, ...PACK_ROWS];
   store.comps.packs = PACKS;
-  store.settings.components.groups = [{ id: 'g1', name: '甲', ids: ['a', 'm', 'x', 'y', 'b'] }, { id: 'g2', name: '乙', ids: ['d'] }];
+  store.settings.components.groups = [group('g1', '甲', ['a', 'm', 'x', 'y', 'b']), group('g2', '乙', ['d'])];
   store.settings.components.folded = [];
   store.settings.components.names = {};
 }
-// 一段里的各项：单个组件是 id，组合包是 [标题行的组件 id 或 null, 下面各行的 id]
-const shape = (items: readonly TreeItem[]): unknown[] => items.map(it => (it.kind === 'row' ? it.row.id : [it.pack.main?.id ?? null, ids(it.pack.rows)]));
+// 一段里不是分组的各项：单个组件是 id，组合包是 [标题行的组件 id 或 null, 下面各行的 id]
+function shape(items: readonly TreeItem[]): unknown[] {
+  return items.flatMap((it): unknown[] => {
+    if (it.kind === 'group') return [];
+    return [it.kind === 'row' ? it.row.id : [it.pack.main?.id ?? null, ids(it.pack.rows)]];
+  });
+}
+// 一段里的组合包
+const packsIn = (items: readonly TreeItem[]): PackNode[] => items.flatMap(it => (it.kind === 'pack' ? [it.pack] : []));
 
 test('组合包在所在的分组里自成一层：标题行是主组件，子组件按包里的顺序；没有主组件的成员平级', () => {
   resetPacks();
@@ -205,11 +335,11 @@ test('组合包在所在的分组里自成一层：标题行是主组件，子�
   assert.deepEqual(ids(g1.rows), ['a', 'm', 'x', 'y', 'b']);
   assert.deepEqual(shape(tree.root.value.items), ['c', 'e', 'f', 'g', 'h', [null, ['p', 'q']]]);
   assert.deepEqual(ids(tree.root.value.rows), ['c', 'e', 'f', 'g', 'h', 'p', 'q']);
-  const [, a] = g1.items;
-  const b = tree.root.value.items.at(-1);
-  assert.ok(a?.kind === 'pack' && b?.kind === 'pack');
-  assert.equal(tree.packTitle(a.pack), 'M');
-  assert.equal(tree.packTitle(b.pack), '包乙');
+  const [a] = packsIn(g1.items);
+  const [b] = packsIn(tree.root.value.items);
+  assert.ok(a && b);
+  assert.equal(tree.packTitle(a), 'M');
+  assert.equal(tree.packTitle(b), '包乙');
   assert.equal(tree.findPack('p:pack-b')?.name, 'pack-b');
   assert.equal(tree.findPack('u:g1'), undefined);
   assert.deepEqual(ids(tree.packRows(PACKS[0]!)), ['m', 'x', 'y']);
@@ -217,11 +347,11 @@ test('组合包在所在的分组里自成一层：标题行是主组件，子�
 
 test('组合包的位置以领头的组件为准：子组件没写进分组、写在别的分组里时仍跟着主组件', () => {
   resetPacks();
-  store.settings.components.groups = [{ id: 'g1', name: '甲', ids: ['y', 'a'] }, { id: 'g2', name: '乙', ids: ['d', 'm'] }];
+  store.settings.components.groups = [group('g1', '甲', ['y', 'a']), group('g2', '乙', ['d', 'm'])];
   assert.deepEqual(tree.tree.value.map(g => shape(g.items)), [['a'], ['d', ['m', ['x', 'y']]]]);
   assert.deepEqual(ids(tree.root.value.rows), ['b', 'c', 'e', 'f', 'g', 'h', 'p', 'q']);
-  // 主组件不在分组里：整个包在顶层
-  store.settings.components.groups = [{ id: 'g1', name: '甲', ids: ['x', 'a'] }];
+  // 主组件不在分组树里：整个包在顶层
+  store.settings.components.groups = [group('g1', '甲', ['x', 'a'])];
   assert.deepEqual(shape(tree.tree.value[0]?.items ?? []), ['a']);
   assert.deepEqual(shape(tree.root.value.items).filter(Array.isArray), [['m', ['x', 'y']], [null, ['p', 'q']]]);
 });
@@ -238,44 +368,46 @@ test('领头的组件没装着的组合包不成层；被别的来源盖住、�
 test('拖组合包：整个包一起移到别的分组、顶层，分组内和别的组件换位置时成员保持相邻', () => {
   resetPacks();
   tree.moveTo('m', 'u:g2');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'b'], g2: ['d', 'm', 'x', 'y'] });
+  assert.deepEqual(saved(), [{ g1: ['a', 'b'] }, { g2: ['d', 'm', 'x', 'y'] }]);
   tree.moveTo('m', 'u:g2', 'd');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'b'], g2: ['m', 'x', 'y', 'd'] });
+  assert.deepEqual(saved(), [{ g1: ['a', 'b'] }, { g2: ['m', 'x', 'y', 'd'] }]);
   tree.moveTo('m', tree.ROOT_KEY);
-  assert.deepEqual(savedGroups(), { g1: ['a', 'b'], g2: ['d'] });
+  assert.deepEqual(saved().slice(0, 2), [{ g1: ['a', 'b'] }, { g2: ['d'] }]);
+  assert.deepEqual(saved().slice(-3), ['m', 'x', 'y']);
   // 没有主组件的包：拖的是第一个成员
   tree.moveTo('p', 'u:g1', 'b');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'm', 'x', 'y', 'p', 'q', 'b'], g2: ['d'] });
+  assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', 'p', 'q', 'b'] }, { g2: ['d'] }]);
 
   resetPacks();
-  tree.dropOn('m', find('b'), 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'b', 'm', 'x', 'y'], g2: ['d'] });
+  tree.dropOn('m', 'b', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'm', 'x', 'y'] }, { g2: ['d'] }]);
   resetPacks();
-  tree.dropOn('m', find('a'), 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['m', 'x', 'y', 'a', 'b'], g2: ['d'] });
+  tree.dropOn('m', 'a', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['m', 'x', 'y', 'a', 'b'] }, { g2: ['d'] }]);
   // 组合包里的组件不调显示次序(a、m 都是服务)
   assert.equal(patches.some(p => p.kind === 'order'), false);
 });
 
 test('拖到组合包里的组件上：按落在这个包上算，不落进两个子组件之间', () => {
   resetPacks();
-  const x = store.comps.rows.find(r => r.id === 'x');
-  const y = store.comps.rows.find(r => r.id === 'y');
-  assert.ok(x && y);
-  tree.dropOn('a', y, 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['m', 'x', 'y', 'a', 'b'], g2: ['d'] });
+  tree.dropOn('a', 'y', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['m', 'x', 'y', 'a', 'b'] }, { g2: ['d'] }]);
   resetPacks();
-  tree.dropOn('b', x, 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'b', 'm', 'x', 'y'], g2: ['d'] });
+  tree.dropOn('b', 'x', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['a', 'b', 'm', 'x', 'y'] }, { g2: ['d'] }]);
   resetPacks();
-  tree.dropOn('d', x, 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'd', 'm', 'x', 'y', 'b'], g2: [] });
+  tree.dropOn('d', 'x', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['a', 'd', 'm', 'x', 'y', 'b'] }, { g2: [] }]);
   resetPacks();
   tree.moveTo('e', 'u:g1', 'y');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'e', 'm', 'x', 'y', 'b'], g2: ['d'] });
+  assert.deepEqual(saved(), [{ g1: ['a', 'e', 'm', 'x', 'y', 'b'] }, { g2: ['d'] }]);
+  // 分组排在组合包后面：落在包的最后一个成员后面
+  resetPacks();
+  tree.moveTo('u:g2', 'u:g1', 'x', true);
+  assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', { g2: ['d'] }, 'b'] }]);
   // 包拖到自己的子组件上：不动
   resetPacks();
-  tree.dropOn('m', y, 'u:g1');
+  tree.dropOn('m', 'y', 'u:g1');
   assert.deepEqual(patches, []);
 });
 
@@ -284,12 +416,12 @@ test('子组件不能单独移动：拖到别的分组、分组标题、顶层�
   tree.moveTo('x', 'u:g2');
   tree.moveTo('x', tree.ROOT_KEY);
   tree.moveTo('q', 'u:g1');
-  tree.dropOn('x', find('d'), 'u:g2');
-  tree.dropOn('x', find('a'), 'u:g1');
-  tree.dropOn('y', find('e'), tree.ROOT_KEY);
-  const y = store.comps.rows.find(r => r.id === 'y');
-  assert.ok(y);
-  tree.dropOn('x', y, 'u:g1');
+  tree.dropOnGroup('x', 'u:g2', 'into');
+  tree.dropOnGroup('x', 'u:g2', 'before');
+  tree.dropOn('x', 'd', 'u:g2');
+  tree.dropOn('x', 'a', 'u:g1');
+  tree.dropOn('y', 'e', tree.ROOT_KEY);
+  tree.dropOn('x', 'y', 'u:g1');
   assert.deepEqual(patches, []);
 });
 
@@ -297,18 +429,18 @@ test('搜索命中子组件时连同标题行一起显示；命中主组件或�
   resetPacks();
   tree.setFolded('p:pack-a', true);
   const packA = (): PackNode => {
-    const it = tree.visibleTree.value[0]?.items.find(x => x.kind === 'pack');
-    assert.ok(it?.kind === 'pack');
-    return it.pack;
+    const [p] = packsIn(shownGroups()[0]?.items ?? []);
+    assert.ok(p);
+    return p;
   };
   assert.equal(tree.packFolded(packA()), true);
   tree.query.value = 'y';
-  assert.deepEqual(tree.visibleTree.value.map(g => [g.key, shape(g.items), ids(g.rows)]), [['u:g1', [['m', ['y']]], ['m', 'y']]]);
+  assert.deepEqual(shownGroups().map(g => [g.key, shape(g.items), ids(g.rows)]), [['u:g1', [['m', ['y']]], ['m', 'y']]]);
   assert.equal(tree.packFolded(packA()), false);
   tree.query.value = 'm';
-  assert.deepEqual(shape(tree.visibleTree.value[0]?.items ?? []), [['m', ['x', 'y']]]);
+  assert.deepEqual(shape(shownGroups()[0]?.items ?? []), [['m', ['x', 'y']]]);
   tree.query.value = '包乙';
-  assert.deepEqual(tree.visibleTree.value, []);
+  assert.deepEqual(shownGroups(), []);
   assert.deepEqual(shape(tree.visibleRoot.value.items), [[null, ['p', 'q']]]);
   tree.query.value = 'q';
   assert.deepEqual(shape(tree.visibleRoot.value.items), [[null, ['q']]]);
@@ -319,29 +451,31 @@ test('搜索命中子组件时连同标题行一起显示；命中主组件或�
 
 test('搜索后没有主组件的组合包：领头仍是包的领头，按它能挪动整个包', () => {
   resetPacks();
-  const index = indexPacks(PACKS, store.comps.rows);
+  const never = (): boolean => false;
   const packB = tree.root.value.items.filter(it => it.kind === 'pack');
   // 只留 q：领头 p 不在留着的成员里
-  const [kept] = filterItems(packB, r => r.id === 'q', () => false);
+  const [kept] = filterItems(packB, { match: r => r.id === 'q', titled: never, named: never });
   assert.ok(kept?.kind === 'pack');
   assert.deepEqual(ids(kept.pack.all), ['q']);
-  assert.equal(itemLead(kept), 'p');
-  const groups = store.settings.components.groups;
-  assert.deepEqual(moveUnit(groups, itemLead(kept), 'g2', 'd', index)?.map(g => g.ids), [['a', 'm', 'x', 'y', 'b'], ['p', 'q', 'd']]);
+  assert.equal(itemKey(kept), 'p');
+  tree.moveTo(itemKey(kept), 'u:g2', 'd');
+  assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', 'b'] }, { g2: ['p', 'q', 'd'] }]);
   // 保留的成员不能单独移动
-  assert.equal(moveUnit(groups, 'q', 'g2', 'd', index), null);
+  patches.length = 0;
+  tree.moveTo('q', 'u:g2', 'd');
+  assert.deepEqual(patches, []);
   // 有主组件的包只留子组件时领头是主组件
-  const [a] = filterItems(tree.findGroup('u:g1')?.items ?? [], r => r.id === 'y', () => false);
+  const [a] = filterItems(tree.findGroup('u:g1')?.items ?? [], { match: r => r.id === 'y', titled: never, named: never });
   assert.ok(a?.kind === 'pack');
-  assert.equal(itemLead(a), 'm');
+  assert.equal(itemKey(a), 'm');
 
   // 搜索着的树里按领头拖到分组的组件上
   tree.query.value = 'q';
   const shown = tree.visibleRoot.value.items[0];
   assert.ok(shown?.kind === 'pack');
-  assert.equal(itemLead(shown), 'p');
-  tree.dropOn(itemLead(shown), find('b'), 'u:g1');
-  assert.deepEqual(savedGroups(), { g1: ['a', 'm', 'x', 'y', 'p', 'q', 'b'], g2: ['d'] });
+  assert.equal(itemKey(shown), 'p');
+  tree.dropOn(itemKey(shown), 'b', 'u:g1');
+  assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', 'p', 'q', 'b'] }, { g2: ['d'] }]);
   tree.query.value = '';
 });
 
@@ -350,6 +484,7 @@ test('落点线：同一段里往下拖画在目标后面，其余画在前面�
   assert.equal(dropLine(['a', 'm', 'b'], 'b', 'm'), 'before');
   assert.equal(dropLine(['a', 'm', 'b'], 'e', 'm'), 'before');
   assert.equal(dropLine(['a', 'm', 'b'], 'm', 'm'), null);
+  assert.equal(dropLine(['a', 'u:g', 'b'], 'u:g', 'b'), 'after');
 });
 
 test('列表里的开关和卸载整个组合包', async () => {

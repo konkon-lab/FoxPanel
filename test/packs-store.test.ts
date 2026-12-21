@@ -9,7 +9,7 @@ import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled, readPackage } from '../src/main/components/preinstalled.ts';
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
 import { ComponentStore, TAR } from '../src/main/components/store.ts';
-import type { ComponentGroup, ComponentSettings, PackInfo } from '../src/shared/types.ts';
+import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/types.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
 
 const PACK = '@test/foxpanel-pack-x';
@@ -205,7 +205,7 @@ test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除�
 });
 
 const pack = (ids: [string, ...string[]], main: string | null = null): PackInfo => ({ name: 'p', title: 'P', version: '1.0.0', main, ids, lead: main ?? ids[0] });
-const group = (id: string, ids: string[]): ComponentGroup => ({ id, name: id, ids });
+const group = (id: string, items: GroupItem[]): ComponentGroup => ({ id, name: id, items });
 
 test('分组规整：组合包内其余组件紧随领头组件之后、按包内顺序排列；领头组件不在分组中时其余组件也不在分组中', () => {
   const p = pack(['p.a', 'p.main', 'p.b'], 'p.main');
@@ -227,8 +227,13 @@ test('分组规整：组合包内其余组件紧随领头组件之后、按包�
   // 仅移动领头组件：其余组件随之移动
   assert.deepEqual(packedGroups([group('service', ['x.1', 'p.a', 'p.b']), group('output', ['p.main', 'x.3'])], [p]),
     [group('service', ['x.1']), group('output', ['p.main', 'p.a', 'p.b', 'x.3'])]);
-  // 领头的不在任何分组里
+  // 领头的不在树里
   assert.deepEqual(packedGroups([group('service', ['x.1', 'p.a']), group('output', ['p.b'])], [p]), [group('service', ['x.1']), group('output', [])]);
+  // 各层都规整：领头的在顶层、在里面一层的分组里时，别处的成员都跟过去
+  assert.deepEqual(packedGroups(['p.b', group('service', ['x.1', group('voice', ['p.main', 'x.2']), 'p.a'])], [p]),
+    [group('service', ['x.1', group('voice', ['p.main', 'p.a', 'p.b', 'x.2'])])]);
+  assert.deepEqual(packedGroups(['x.1', 'p.main', group('service', ['p.b', group('voice', ['p.a'])])], [p]),
+    ['x.1', 'p.main', 'p.a', 'p.b', group('service', [group('voice', [])])]);
   // 没有主组件：第一个领头；没有组合包、只有一个组件的包不动
   assert.deepEqual(packedGroups([group('g', ['p.b', 'x.1', 'p.a'])], [pack(['p.a', 'p.b'])]), [group('g', ['x.1', 'p.a', 'p.b'])]);
   const plain = [group('g', ['x.1', 'p.a'])];

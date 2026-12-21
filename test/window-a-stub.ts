@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import { reactive, ref } from 'vue';
 import { textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
-import type { ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, Locale, PackInfo } from '../src/shared/types.ts';
+import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, Locale, PackInfo } from '../src/shared/types.ts';
 
 export { defineMessages, textOf };
 
@@ -12,7 +12,7 @@ export const t = (key: string): string => key;
 
 export const store = reactive({
   comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[] },
-  settings: { components: { groups: [] as ComponentGroup[], folded: [] as string[], names: {} as Record<string, string> } },
+  settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string> } },
 });
 
 // fox.compSet 收到的改动、fox.compRemove 收到的组件 id，和它们下一次的答复

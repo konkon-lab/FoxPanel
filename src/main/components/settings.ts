@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultConfig, needsOf, ownerKey, singleKey, singleSlots, type Manifest, type SettingDef } from '../../shared/manifest.ts';
-import { DEFAULT_MARKET, type ComponentGroup, type ComponentPatch, type ComponentSettings, type MarketSettings, type PackInfo } from '../../shared/types.ts';
+import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
+import { DEFAULT_MARKET, type ComponentPatch, type ComponentSettings, type GroupItem, type MarketSettings, type PackInfo } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import type { Installed } from './store.ts';
 
@@ -38,8 +39,8 @@ export function readMarket(v: unknown): MarketSettings {
 }
 
 // 预装列表 preinstalled.json：顶层是组件 id 或 { group, ids } 分组；
-// ids 是全部预装组件(按默认顺序)，groups 是首次启动时的分组
-export function readPreinstalled(dir: string): { ids: string[]; groups: ComponentGroup[] } {
+// ids 是全部预装组件(按默认顺序)，groups 是首次启动时的分组树(顶层各项的顺序与文件一致)
+export function readPreinstalled(dir: string): { ids: string[]; groups: GroupItem[] } {
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(path.join(dir, 'preinstalled.json'), 'utf8'));
@@ -49,38 +50,50 @@ export function readPreinstalled(dir: string): { ids: string[]; groups: Componen
   const ids: string[] = [];
   const groups: unknown[] = [];
   for (const x of Array.isArray(raw) ? raw : []) {
-    if (typeof x === 'string') ids.push(x);
-    else if (isObject(x)) {
+    if (typeof x === 'string') {
+      ids.push(x);
+      groups.push(x);
+    } else if (isObject(x)) {
       const members = Array.isArray(x['ids']) ? x['ids'].filter((i): i is string => typeof i === 'string') : [];
       ids.push(...members);
-      groups.push({ id: x['group'], name: x['group'], ids: members });
+      groups.push({ id: x['group'], name: x['group'], items: members });
     }
   }
   return { ids, groups: readGroups(groups) };
 }
 
-// 自建分组：id 不重复、名字不空，一个组件只在一个分组里
-export function readGroups(v: unknown): ComponentGroup[] {
-  if (!Array.isArray(v)) return [];
+// 分组树：每一项是组件 id 或分组 { id, name, items }。分组的 id 全树不重复、名字不空，不合格的分组连同成员舍弃；
+// 一个组件只算第一次出现的位置；超过 GROUP_DEPTH 层的分组不成层，成员并入上一层的原位置
+export function readGroups(v: unknown): GroupItem[] {
   const seen = new Set<string>();
   const used = new Set<string>();
-  const out: ComponentGroup[] = [];
-  for (const g of v) {
-    if (!isObject(g)) continue;
-    const id = typeof g['id'] === 'string' ? g['id'] : '';
-    const name = typeof g['name'] === 'string' ? g['name'].trim().slice(0, NAME_MAX) : '';
-    if (!GROUP_ID.test(id) || !name || seen.has(id)) continue;
-    seen.add(id);
-    const ids = Array.isArray(g['ids']) ? g['ids'].filter((x): x is string => typeof x === 'string' && !used.has(x)) : [];
-    for (const x of ids) used.add(x);
-    out.push({ id, name, ids });
-  }
-  return out;
+  const read = (list: unknown, depth: number): GroupItem[] => {
+    const out: GroupItem[] = [];
+    for (const x of Array.isArray(list) ? list : []) {
+      if (typeof x === 'string') {
+        if (!used.has(x)) out.push(x);
+        used.add(x);
+        continue;
+      }
+      if (!isObject(x)) continue;
+      const id = typeof x['id'] === 'string' ? x['id'] : '';
+      const name = typeof x['name'] === 'string' ? x['name'].trim().slice(0, NAME_MAX) : '';
+      if (!GROUP_ID.test(id) || !name || seen.has(id)) continue;
+      if (depth > GROUP_DEPTH) {
+        out.push(...read(x['items'], depth));
+        continue;
+      }
+      seen.add(id);
+      out.push({ id, name, items: read(x['items'], depth + 1) });
+    }
+    return out;
+  };
+  return read(v, 1);
 }
 
-// 分组里组合包的位置以领头的组件为准：包里别的组件紧跟在它后面、按包里的顺序；它不在分组里时别的也都不在。
+// 分组树里组合包的位置以领头的组件为准：包里别的组件紧跟在它后面、按包里的顺序；它不在树里时别的也都不在。
 // 无需调整时返回原 groups
-export function packedGroups(groups: ComponentGroup[], packs: readonly PackInfo[]): ComponentGroup[] {
+export function packedGroups(groups: GroupItem[], packs: readonly PackInfo[]): GroupItem[] {
   // 领头组件 id → 排列在其后的组件
   const followers = new Map<string, string[]>();
   for (const p of packs) {
@@ -89,9 +102,11 @@ export function packedGroups(groups: ComponentGroup[], packs: readonly PackInfo[
   }
   if (!followers.size) return groups;
   const moved = new Set([...followers.values()].flat());
-  const out = groups.map(g => ({ ...g, ids: g.ids.filter(id => !moved.has(id)).flatMap(id => [id, ...followers.get(id) ?? []]) }));
-  const same = out.every((g, i) => g.ids.length === groups[i]?.ids.length && g.ids.every((id, k) => id === groups[i]?.ids[k]));
-  return same ? groups : out;
+  const out = rewrite(groups, list => list.flatMap((it): GroupItem[] => {
+    if (isGroup(it)) return [it];
+    return moved.has(it) ? [] : [it, ...followers.get(it) ?? []];
+  }));
+  return sameTree(out, groups) ? groups : out;
 }
 
 // secret 的存储位置：共享的存于 share:<名字>/value，否则 <组件id>/<key>

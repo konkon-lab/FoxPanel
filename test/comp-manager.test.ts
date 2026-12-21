@@ -144,7 +144,7 @@ test('修改设置、保存 secret 不触发重新扫描，仍正常发布；格
     { kind: 'configs', id: 'test.a', values: { n: 2 } },
     { kind: 'name', id: 'test.a', name: '甲' },
     { kind: 'order', ids: ['test.a'] },
-    { kind: 'groups', groups: [{ id: 'g', name: '组', ids: ['test.a'] }] },
+    { kind: 'groups', groups: [{ id: 'g', name: '组', items: ['test.a'] }] },
     { kind: 'market', market: { registry: 'https://example.com', scripts: false } },
     { kind: 'none', key: 'skin:' },
   ];

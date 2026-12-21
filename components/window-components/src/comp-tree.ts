@@ -1,33 +1,24 @@
-// 组件页的组件树：设置里的分组按顺序排，不在分组里的组件在顶层排在分组后面，加载失败的放最后；
-// 组合包在所属段内单独构成一层(位置以领头组件为准)；以及分组的增删改、折叠、拖动。
+// 组件页的组件树：顶层和各分组里的项按设置里的分组树排(组件、组合包、分组可交错，分组最多套 GROUP_DEPTH 层)，
+// 哪里都没列的组件排在顶层最后；组合包在所属段内单独构成一层(位置以领头组件为准)；以及分组的增删改、折叠、拖动。
 
 import { computed, ref } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentGroup, ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow, GroupItem, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import { GROUP_DEPTH, idsIn, sameTree } from '../../../src/shared/groups.ts';
+import { addGroup, dissolved, fits, move, renamed, type Block } from './group-tree.ts';
 import { t } from './i18n.ts';
 import { patch } from './ops.ts';
-import { filterItems, flatRows, indexPacks, isFollower, itemsOf, leadOf, moveUnit, reorderUnit, type PackNode, type TreeItem } from './pack-tree.ts';
+import { dropLine, filterItems, flatRows, groupKey, groupsOf, indexPacks, isFollower, isGroupKey, itemKey, itemsOf, leadOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
 import { moveNear } from './values.ts';
 import { chosenName, ownName, packKey } from '../../_shared/window/packs.ts';
 
-// 树里各段的 key(nav.group 和设置里的 folded 用它)：分组是 groupKey(id)，其余两段不属于分组；组合包所在层级的 key 为 packKey(包标识)
-export const groupKey = (id: string): string => `u:${id}`;
+// 树里各段的 key(nav.group 用它)：分组是 groupKey(id)，其余两段不属于分组；组合包所在层级的 key 为 packKey(包标识)
+export { groupKey };
 export const BROKEN_KEY = 'd:broken';   // 「加载失败」
 export const ROOT_KEY = 'd:root';       // 树的顶层
 
-// 树里的一段组件行：一个分组，或顶层
-export interface TreeRows {
-  key: string;
-  rows: ComponentRow[];   // 这一段的全部组件，平铺
-  items: TreeItem[];      // 这一段的各项：单个组件，或一个组合包
-}
-
-export interface TreeGroup extends TreeRows {
-  title: string;
-  group: ComponentGroup;  // 设置里的这个分组
-  folded: boolean;        // 组件树里是否收起着
-  defaultFolded: boolean; // 打开组件页时是否收起(分组设置里的「默认折叠」)
-}
+// 分组标题上的落点：排在它前面、移进它里面、排在它后面
+export type Zone = 'before' | 'into' | 'after';
 
 export const query = ref('');
 
@@ -52,54 +43,37 @@ export const packTitle = (p: PackNode): string => (p.main ? nameOf(p.main) : pac
 // 组件 id → 它属于的组合包
 const packIndex = computed(() => indexPacks(store.comps.packs, store.comps.rows));
 
-// 分组(不过滤)
-export const tree = computed<TreeGroup[]>(() => {
-  const s = store.settings.components;
-  const byId = new Map(store.comps.rows.map(r => [r.id, r]));
-  const folded = new Set(s.folded);
-  return s.groups.map(g => {
-    const key = groupKey(g.id);
-    const items = itemsOf(g.ids, byId, packIndex.value);
-    return { key, title: g.name, group: g, items, rows: flatRows(items), folded: foldedInTree.value[key] ?? folded.has(key), defaultFolded: folded.has(key) };
-  });
+// 顶层显示的列表：设置里的分组树，其后是树里哪里都没列的组件(按组件顺序；组合包看领头的组件列没列)
+const shown = computed<GroupItem[]>(() => {
+  const groups = store.settings.components.groups;
+  const listed = new Set(idsIn(groups));
+  const index = packIndex.value;
+  return [...groups, ...store.comps.rows.filter(r => !listed.has(leadOf(r.id, index))).map(r => r.id)];
 });
 
-// 顶层：不在任何分组里的组件，按组件顺序；组合包看领头的组件在不在分组里
+// 顶层(不过滤)：各项里的分组逐层往下
 export const root = computed<TreeRows>(() => {
-  const grouped = new Set(store.settings.components.groups.flatMap(g => g.ids));
-  const index = packIndex.value;
-  const loose = store.comps.rows.filter(r => !grouped.has(leadOf(r.id, index)));
-  const items = itemsOf(loose.map(r => r.id), new Map(loose.map(r => [r.id, r])), index);
+  const folds: Folds = { shown: foldedInTree.value, saved: new Set(store.settings.components.folded) };
+  const items = itemsOf(shown.value, new Map(store.comps.rows.map(r => [r.id, r])), packIndex.value, folds);
   return { key: ROOT_KEY, items, rows: flatRows(items) };
 });
 
-// 搜索的字过滤一段里的各项：按名字和 id；组合包还按包名
-function search(items: readonly TreeItem[], q: string): TreeItem[] {
-  const has = (text: string): boolean => text.toLowerCase().includes(q);
-  return filterItems(items, r => has(nameOf(r)) || r.id.includes(q), p => has(packName(p.info)));
-}
+// 各级的全部分组(不过滤)，按树里从上到下的顺序
+export const tree = computed<TreeGroup[]>(() => groupsOf(root.value.items));
 
-// 搜索后的树：按名字和 id 过滤，搜索时都展开
-export const visibleTree = computed<TreeGroup[]>(() => {
-  const q = query.value.trim().toLowerCase();
-  if (!q) return tree.value;
-  return tree.value
-    .map(g => {
-      const items = search(g.items, q);
-      return { ...g, folded: false, items, rows: flatRows(items) };
-    })
-    .filter(g => g.rows.length || g.title.toLowerCase().includes(q));
-});
-
-// 搜索后的顶层
+// 搜索后的顶层：按名字和 id 过滤，组合包还按包名，分组还按分组名；搜索时分组都展开
 export const visibleRoot = computed<TreeRows>(() => {
   const q = query.value.trim().toLowerCase();
   if (!q) return root.value;
-  const items = search(root.value.items, q);
+  const has = (text: string): boolean => text.toLowerCase().includes(q);
+  const items = filterItems(root.value.items, { match: r => has(nameOf(r)) || r.id.includes(q), titled: p => has(packName(p.info)), named: g => has(g.title) });
   return { key: ROOT_KEY, items, rows: flatRows(items) };
 });
 
 export const findGroup = (key: string): TreeGroup | undefined => tree.value.find(g => g.key === key);
+
+// 树里的一段(不过滤)：顶层或一个分组
+const segment = (key: string): TreeRows | undefined => (key === ROOT_KEY ? root.value : findGroup(key));
 
 // 已安装的组合包(key 为其所在层级的 key)
 export const findPack = (key: string): PackInfo | undefined => store.comps.packs.find(p => packKey(p.name) === key);
@@ -109,7 +83,7 @@ export function packRows(p: PackInfo): ComponentRow[] {
   return p.ids.flatMap(id => store.comps.rows.find(r => r.id === id && r.pack === p.name) ?? []);
 }
 
-const saveGroups = (groups: ComponentGroup[]): Promise<boolean> => patch({ kind: 'groups', groups });
+const saveGroups = (groups: GroupItem[]): Promise<boolean> => patch({ kind: 'groups', groups });
 
 // 组件树里展开 / 收起一个分组或组合包(不保存)
 export function setFolded(key: string, folded: boolean): void {
@@ -130,43 +104,63 @@ export function setDefaultFolded(key: string, folded: boolean): void {
   void patch({ kind: 'fold', key, folded });
 }
 
-// 把分组拖到另一个分组前面(before 为空时放到最后)
-export function moveGroup(key: string, before: string | null): void {
-  const all = store.settings.components.groups;
-  const moving = all.find(g => groupKey(g.id) === key);
-  if (!moving) return;
-  const rest = all.filter(g => g !== moving);
-  const at = before ? rest.findIndex(g => groupKey(g.id) === before) : -1;
-  rest.splice(at < 0 ? rest.length : at, 0, moving);
-  void saveGroups(rest);
-}
+// 分组里还能不能再建分组：最深一层的不能
+export const canNest = (g: TreeGroup): boolean => g.depth < GROUP_DEPTH;
 
-// 新建分组并返回其 key；保存失败时返回 null
-export async function newGroup(): Promise<string | null> {
+// 新建分组并返回其 key：建在分组 parent 里的最后，不给时建在顶层最后；建不了或保存失败时返回 null
+export async function newGroup(parent?: string): Promise<string | null> {
+  const to = parent === undefined ? null : findGroup(parent)?.group.id;
+  if (to === undefined) return null;
   const id = `g${Date.now().toString(36)}`;
-  const ok = await saveGroups([...store.settings.components.groups, { id, name: t('cp.newGroupName'), ids: [] }]);
-  return ok ? groupKey(id) : null;
+  const groups = addGroup(store.settings.components.groups, { id, name: t('cp.newGroupName'), items: [] }, to);
+  return groups && await saveGroups(groups) ? groupKey(id) : null;
 }
 
 export function renameGroup(id: string, name: string): void {
   const n = name.trim();
-  if (!n) return;
-  void saveGroups(store.settings.components.groups.map(g => (g.id === id ? { ...g, name: n } : g)));
+  if (n) void saveGroups(renamed(store.settings.components.groups, id, n));
 }
 
-// 移除分组：里面的组件到树的顶层
+// 移除分组：里面的各项留在原位置，并入上一层
 export function removeGroup(id: string): void {
-  void saveGroups(store.settings.components.groups.filter(g => g.id !== id));
+  void saveGroups(dissolved(store.settings.components.groups, id));
 }
 
-// 把组件移进分组(key 是 ROOT_KEY 时移到顶层)；before = 排在这个组件前面。
-// 组合包整体移动(id 为其领头组件)；子组件不可单独移动
-export function moveTo(id: string, key: string, before?: string): void {
-  const all = store.settings.components.groups;
-  const to = key === ROOT_KEY ? null : all.find(g => groupKey(g.id) === key)?.id;
-  if (to === undefined) return;
-  const groups = moveUnit(all, id, to, before, packIndex.value);
-  if (groups) void saveGroups(groups);
+// 树里一项的 key → 被拖动的一块：分组，或组件所在的块(组合包整体移动)；组合包的子组件不可单独移动，为 null
+function draggedBlock(key: string): Block | null {
+  if (isGroupKey(key)) {
+    const g = findGroup(key);
+    return g ? { kind: 'group', id: g.group.id } : null;
+  }
+  return isFollower(key, packIndex.value) ? null : { kind: 'rows', ids: unitOf(key, packIndex.value) };
+}
+
+// 落点旁边的那一块：key 是分组的 key，或组件 id(组合包里的任一组件都代表整个包)
+function nearBlock(key: string): Block | undefined {
+  if (!isGroupKey(key)) return { kind: 'rows', ids: unitOf(key, packIndex.value) };
+  const g = findGroup(key);
+  return g && { kind: 'group', id: g.group.id };
+}
+
+// 一段的 key → 分组 id(顶层为 null)；没有这一段时为 undefined
+const containerOf = (segKey: string): string | null | undefined => (segKey === ROOT_KEY ? null : findGroup(segKey)?.group.id);
+
+// key 这一项能否放进 segKey 这一段(见 group-tree.ts 的 fits)
+export function canPlace(key: string, segKey: string): boolean {
+  const block = draggedBlock(key);
+  const to = containerOf(segKey);
+  return block !== null && to !== undefined && fits(store.settings.components.groups, block, to);
+}
+
+// 把一项(组件、组合包的领头组件或分组)移进一段(segKey 是 ROOT_KEY 时为顶层)，排在 near 那一项的前面(after 为真时排在后面)；
+// 不给 near 时排在最后。移到顶层时，顶层显示的顺序一并记进设置。位置没变时不保存
+export function moveTo(key: string, segKey: string, near?: string, after = false): void {
+  const block = draggedBlock(key);
+  const to = containerOf(segKey);
+  if (!block || to === undefined) return;
+  const from = to === null ? shown.value : store.settings.components.groups;
+  const groups = move(from, block, to, near === undefined ? undefined : nearBlock(near), after);
+  if (groups && !sameTree(groups, from)) void saveGroups(groups);
 }
 
 // 两个组件同类：形式和 of 都相同
@@ -182,16 +176,33 @@ function reorderAlike(id: string, target: string): void {
   void patch({ kind: 'order', ids: moveNear(same, id, target) });
 }
 
-// 拖放到某组件上(key 为其所在段)：同一分组内调整成员顺序，同类组件同时调整显示次序；跨分组(含顶层)时移入目标分组。
-// 组合包整体移动，放置到其他组合包的成员上时视为放置到该组合包；子组件不可单独移动；组合包内的组件不调整显示次序
-export function dropOn(id: string, target: ComponentRow, key: string): void {
+// 把 key 这一项拖放到 segKey 段里的 target 上(target 是分组的 key，或组件 id；组合包里的组件代表整个包)：
+// 同一段内调整顺序(向下拖动置于其后，向上拖动置于其前)，两个单个的同类组件同时调整显示次序；从别的段拖来时移入该段、置于其前。
+// 组合包和分组整体移动；子组件不可单独移动
+export function dropOn(key: string, target: string, segKey: string): void {
+  const seg = segment(segKey);
+  if (!seg) return;
   const index = packIndex.value;
-  if (isFollower(id, index) || leadOf(target.id, index) === id) return;
-  const from = tree.value.find(g => g.rows.some(r => r.id === id));
-  if ((from?.key ?? ROOT_KEY) !== key) return moveTo(id, key, target.id);
-  if (from) {
-    const ids = reorderUnit(from.group.ids, id, target.id, index);
-    if (ids) void saveGroups(store.settings.components.groups.map(g => (g.id === from.group.id ? { ...g, ids } : g)));
-  }
-  if (!index.has(id) && !index.has(target.id)) reorderAlike(id, target.id);
+  const near = isGroupKey(target) ? target : leadOf(target, index);
+  const keys = seg.items.map(itemKey);
+  const side = dropLine(keys, key, near);
+  if (!side) return;
+  moveTo(key, segKey, near, side === 'after');
+  if (keys.includes(key) && ![key, near].some(k => isGroupKey(k) || index.has(k))) reorderAlike(key, near);
+}
+
+// key 这一项能否落在分组 target(分组的 key)标题的这一段上：不能落在自己上；移进时要还不是它直接的成员；放得进落点所在的那一段
+export function zoneAllowed(key: string, target: string, zone: Zone): boolean {
+  const g = findGroup(target);
+  if (!g || key === g.key) return false;
+  if (zone !== 'into') return canPlace(key, g.parent ?? ROOT_KEY);
+  return !g.items.some(it => itemKey(it) === key) && canPlace(key, g.key);
+}
+
+// 把 key 这一项拖放到分组 target 的标题上：移进这个分组(排在最后)，或排在它的前面、后面
+export function dropOnGroup(key: string, target: string, zone: Zone): void {
+  const g = findGroup(target);
+  if (!g || !zoneAllowed(key, target, zone)) return;
+  if (zone === 'into') moveTo(key, g.key);
+  else moveTo(key, g.parent ?? ROOT_KEY, g.key, zone === 'after');
 }

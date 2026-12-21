@@ -60,13 +60,13 @@ function setup(extra: string[] = []): { root: string; pre: string; store: Compon
   return { root, pre, store, logs };
 }
 
-test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组照写的顺序，id 不合格的分组不要', () => {
+test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组树的顶层照写的顺序，id 不合格的分组不要', () => {
   const { root, pre, store } = setup();
   fs.mkdirSync(pre, { recursive: true });
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['yanuo.b', 'yanuo.a']));
   assert.deepEqual(store.preinstalledIds(), ['yanuo.b', 'yanuo.a']);
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.b'] }, 'yanuo.a', { group: 'BAD!', ids: [] }]));
-  assert.deepEqual(readPreinstalled(pre), { ids: ['yanuo.b', 'yanuo.a'], groups: [{ id: 'basic', name: 'basic', ids: ['yanuo.b'] }] });
+  assert.deepEqual(readPreinstalled(pre), { ids: ['yanuo.b', 'yanuo.a'], groups: [{ id: 'basic', name: 'basic', items: ['yanuo.b'] }, 'yanuo.a'] });
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -400,8 +400,8 @@ test('分组和名字：自建分组去重、一个组件只在一个分组；�
   component(dir, 'yanuo.p2');
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, order: ['yanuo.p1', 'yanuo.p2'] };
-  s = applyPatch(s, { kind: 'groups', groups: [{ id: 'a', name: ' 常用 ', ids: ['yanuo.p1', 'yanuo.p2'] }, { id: 'a', name: '重复', ids: [] }, { id: 'b', name: '', ids: [] }, { id: 'c', name: '第二', ids: ['yanuo.p1'] }] }, store.all);
-  assert.deepEqual(s.groups, [{ id: 'a', name: '常用', ids: ['yanuo.p1', 'yanuo.p2'] }, { id: 'c', name: '第二', ids: [] }]);
+  s = applyPatch(s, { kind: 'groups', groups: [{ id: 'a', name: ' 常用 ', items: ['yanuo.p1', 'yanuo.p2'] }, { id: 'a', name: '重复', items: [] }, { id: 'b', name: '', items: [] }, { id: 'c', name: '第二', items: ['yanuo.p1'] }] }, store.all);
+  assert.deepEqual(s.groups, [{ id: 'a', name: '常用', items: ['yanuo.p1', 'yanuo.p2'] }, { id: 'c', name: '第二', items: [] }]);
   s = applyPatch(s, { kind: 'fold', key: 'u:a', folded: true }, store.all);
   s = applyPatch(s, { kind: 'fold', key: 'u:a', folded: true }, store.all);
   assert.deepEqual(s.folded, ['u:a']);
@@ -992,7 +992,7 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
 test('配置文件里的组件设置：缺的项用默认值，格式错误的项予以舍弃；没有 groups 时用预装列表的分组', () => {
   const pre = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-pre-'));
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.a'] }]));
-  assert.deepEqual(readComponents(undefined, pre), { ...EMPTY, groups: [{ id: 'basic', name: 'basic', ids: ['yanuo.a'] }] });
+  assert.deepEqual(readComponents(undefined, pre), { ...EMPTY, groups: [{ id: 'basic', name: 'basic', items: ['yanuo.a'] }] });
   assert.deepEqual(readComponents([], pre).order, []);
   const s = readComponents({
     order: ['yanuo.a', 1], off: 'x', devMode: 1, groups: [], folded: ['u:a', null],

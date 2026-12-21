@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
+import { groupsIn, isGroup } from '../src/shared/groups.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 import { isPackName } from '../src/shared/market.ts';
 
@@ -63,7 +64,7 @@ test('预装的组合包：百炼和 DeepSeek 各四个组件，包名是组合�
     assert.equal(source.members.find(m => m.folder === source.pack.main)?.manifest.id, ids[0], `${name} 的主组件`);
     const at = listed.indexOf(ids[0] ?? '');
     assert.deepEqual(listed.slice(at, at + ids.length), ids, `${name} 在预装列表里的位置`);
-    assert.deepEqual(groups.filter(g => g.ids.some(id => ids.includes(id))).map(g => g.ids.filter(id => ids.includes(id))), [ids], `${name} 所在的分组`);
+    assert.deepEqual(groupsIn(groups).map(g => g.items.filter(it => !isGroup(it) && ids.includes(it))).filter(own => own.length), [ids], `${name} 所在的分组`);
     // 包里的文件夹：pack.json 列的组件之外只有共用的源码，它里面没有清单
     const inner = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
     assert.deepEqual(inner, [...source.pack.components, 'shared'].sort(), name);
