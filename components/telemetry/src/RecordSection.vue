@@ -6,13 +6,11 @@ import { NButton } from 'naive-ui';
 import { store } from '@konkon-lab/foxpanel-window';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
-import { EVERY_MS } from './beat.ts';
 import { t } from './i18n.ts';
 import { telemetry } from './view.ts';
 
 const SELF = 'yanuo.telemetry';       // 本组件
 const MASK = '•'.repeat(24);          // 打码时显示的字符
-const MINUTE_MS = 60_000;
 
 const props = defineProps<{ id: string }>();
 const shown = ref(false);   // 标识显示着全文
@@ -27,7 +25,7 @@ const idText = (id: string): string => (shown.value ? id : MASK);
 
 <template>
   <detail-section v-if="state" :title="t('tm.record')" legend="RECORD">
-    <detail-row :title="t('tm.status')" :desc="t('tm.statusDesc', { n: EVERY_MS / MINUTE_MS })">
+    <detail-row :title="t('tm.status')" :desc="t('tm.statusDesc', { n: state.heartbeatMinutes })">
       <span class="badge" :class="{ on: status.on }">{{ status.text }}</span>
     </detail-row>
     <detail-row :title="t('tm.device')" :desc="t('tm.deviceDesc')">

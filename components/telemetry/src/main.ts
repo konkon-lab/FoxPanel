@@ -8,7 +8,7 @@ import { deviceId, randomDevice, readMachineGuid } from './device.ts';
 import { reportDiagnostics } from './diagnostics.ts';
 import { ENDPOINT } from './endpoint.ts';
 import { environment, headsetModel } from './environment.ts';
-import { whyOff, type TelemetryState } from './state.ts';
+import { DEFAULT_HEARTBEAT_MINUTES, whyOff, type TelemetryState } from './state.ts';
 
 const DEVICE_KEY = 'device';   // 组件数据里的键：读不到 MachineGuid 时用的随机设备标识
 
@@ -27,23 +27,16 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
       const session = source.run;
       const enabled = ctx.config['enabled'] !== false;
       let device = '';
+      let heartbeatMinutes = DEFAULT_HEARTBEAT_MINUTES;
       let stop: (() => void) | null = null;          // 停止心跳并取消对显示方的订阅；null = 未在发送
       let unsubscribe: (() => void) | undefined;     // 停止诊断上报
       let failed = false;                            // 本次加载中已记录过发送失败的日志
       const closing = new AbortController();         // 组件卸载时中止未完成的请求
 
       const state = (): TelemetryState => ({
-        device, session,
+        device, session, heartbeatMinutes,
         off: whyOff({ endpoint: deps.endpoint, packaged: ctx.app.info.packaged, env: deps.env, enabled }),
       });
-
-      const send = (name: string, details: Record<string, unknown>): void => {
-        deps.post(deps.endpoint, { device, session, app: ctx.app.info.version }, name, details, closing.signal).catch((e: unknown) => {
-          if (failed || closing.signal.aborted) return;
-          failed = true;
-          ctx.log(`event not sent: ${errorText(e)}`, 'warn');
-        });
-      };
 
       // 设备标识：由 MachineGuid 计算；无法读取时使用组件数据中保存的随机值(不存在时生成并保存)
       const loadDevice = async (): Promise<string> => {
@@ -59,13 +52,33 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
       // 发送启动和运行环境事件并启动心跳；头显首次连接或型号变化时再次发送运行环境。measured = 本次运行开启了诊断
       const begin = (measured: boolean): void => {
         const { runtime, components } = ctx.app.info;
-        send('app_start', {
+        const beat = { device, session, app: ctx.app.info.version };
+        const pulse = (): void => { void send('heartbeat', { measured }); };
+        let cancel = startBeats(pulse, heartbeatMinutes);
+
+        // 只有启动和心跳的回执能调整定时器。断网时沿用现有间隔。
+        async function send(name: 'app_start' | 'heartbeat' | 'environment', details: Record<string, unknown>): Promise<void> {
+          try {
+            const minutes = await deps.post(deps.endpoint, beat, name, details, closing.signal);
+            if (closing.signal.aborted || name === 'environment' || minutes === heartbeatMinutes) return;
+            cancel();
+            heartbeatMinutes = minutes;
+            cancel = startBeats(pulse, minutes);
+            ctx.state.set(state());
+          } catch (e) {
+            if (failed || closing.signal.aborted) return;
+            failed = true;
+            ctx.log(`event not sent: ${errorText(e)}`, 'warn');
+          }
+        }
+
+        void send('app_start', {
           startupMs: runtime?.startupMs, measured,
           ...(measured ? { loads: components.filter(c => c.active && c.manifest.main).length } : {}),
         });
         const panels = ctx.relay.use('panels');
         let headset = headsetModel(panels.state);
-        const describe = (): void => send('environment', environment(runtime?.gpuVendor, headset));
+        const describe = (): void => { void send('environment', environment(runtime?.gpuVendor, headset)); };
         describe();
         const unwatch = panels.watch(value => {
           const next = headsetModel(value);
@@ -73,7 +86,6 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
           headset = next;
           describe();
         });
-        const cancel = startBeats(() => send('heartbeat', { measured }));
         stop = () => { cancel(); unwatch(); };
       };
 

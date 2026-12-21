@@ -2,6 +2,13 @@
 
 import { isObject } from '../../_shared/util.ts';
 
+// 只接受整分钟的心跳间隔。旧接收端不返回间隔，使用默认值。
+export const DEFAULT_HEARTBEAT_MINUTES = 10;
+export function heartbeatMinutes(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 15
+    ? value : DEFAULT_HEARTBEAT_MINUTES;
+}
+
 // 不发送的原因
 export const OFFS = [
   'unconfigured',   // 这个版本没有接收地址
@@ -14,6 +21,7 @@ export type Off = typeof OFFS[number];
 export interface TelemetryState {
   device: string;     // 设备标识
   session: string;    // 会话标识
+  heartbeatMinutes: number;   // 当前心跳间隔(分钟)
   off: Off | null;    // 不发送的原因；null = 在发送
 }
 
@@ -41,5 +49,5 @@ export function readState(v: unknown): TelemetryState | null {
   if (!isObject(v)) return null;
   const { device, session, off } = v;
   if (typeof device !== 'string' || typeof session !== 'string') return null;
-  return { device, session, off: OFFS.find(o => o === off) ?? null };
+  return { device, session, heartbeatMinutes: heartbeatMinutes(v['heartbeatMinutes']), off: OFFS.find(o => o === off) ?? null };
 }

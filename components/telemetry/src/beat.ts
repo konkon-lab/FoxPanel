@@ -1,8 +1,7 @@
 // 心跳的间隔和各事件的公共字段。
 
 import { sendEvent } from './events.ts';
-
-export const EVERY_MS = 300_000;   // 心跳的间隔(毫秒)
+import { DEFAULT_HEARTBEAT_MINUTES } from './state.ts';
 
 // 每个事件都携带的标识
 export interface Beat {
@@ -12,13 +11,13 @@ export interface Beat {
 }
 
 // 按间隔调用 send；返回用于停止的函数
-export function startBeats(send: () => void): () => void {
-  const every = setInterval(send, EVERY_MS);
+export function startBeats(send: () => void, minutes = DEFAULT_HEARTBEAT_MINUTES): () => void {
+  const every = setInterval(send, minutes * 60_000);
   return () => clearInterval(every);
 }
 
 // 发送一个名为 name 的事件，details 是该事件特有的字段；接收端未受理或 cancel 中止时抛出异常
-export function postBeat(endpoint: string, beat: Beat, name: string, details: Record<string, unknown>, cancel: AbortSignal): Promise<void> {
+export function postBeat(endpoint: string, beat: Beat, name: string, details: Record<string, unknown>, cancel: AbortSignal): Promise<number> {
   return sendEvent(endpoint, {
     type: 'track', payload: { name, profileId: beat.device, properties: { session: beat.session, app: beat.app, ...details } },
   }, cancel);

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { Context, type Plugin } from 'cordis';
 import type { DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
-import { EVERY_MS, postBeat, startBeats, type Beat } from '../components/telemetry/src/beat.ts';
+import { postBeat, startBeats, type Beat } from '../components/telemetry/src/beat.ts';
 import { deviceId, parseMachineGuid, randomDevice } from '../components/telemetry/src/device.ts';
 import { ENDPOINT } from '../components/telemetry/src/endpoint.ts';
 import { telemetry, type TelemetryDeps } from '../components/telemetry/src/main.ts';
 import { readState, whyOff, type Gate, type TelemetryState } from '../components/telemetry/src/state.ts';
 
+const EVERY_MS = 10 * 60_000;
 const GUID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
 const REG_OUT = `\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    ${GUID.toUpperCase()}\r\n\r\n`;
 const URL = 'https://t.example/track';
@@ -44,15 +45,14 @@ test('接收地址：为空，或为一个 https 地址', () => {
 });
 
 test('总线上的状态收窄：缺少字段的予以排除，无法识别的原因视为正在发送', () => {
-  const s: TelemetryState = { device: 'd', session: 's', off: 'dev' };
+  const s: TelemetryState = { device: 'd', session: 's', heartbeatMinutes: 10, off: 'dev' };
   assert.deepEqual(readState(s), s);
   assert.deepEqual(readState({ ...s, off: null }), { ...s, off: null });
   assert.deepEqual(readState({ ...s, off: 'what' }), { ...s, off: null });
   for (const bad of [null, 'x', [], { device: 'd' }, { device: 1, session: 's' }]) assert.equal(readState(bad), null);
 });
 
-test('心跳的间隔：每 5 分钟一条，停下后不再发', t => {
-  assert.equal(EVERY_MS, 300_000);
+test('心跳默认每 10 分钟一条，停下后不再发', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   let n = 0;
   const stop = startBeats(() => { n++; });
@@ -75,14 +75,14 @@ test('心跳的间隔：每 5 分钟一条，停下后不再发', t => {
 test('发送一条心跳：通过 SDK 发送一个事件；接收端未接受时失败', async t => {
   const calls: { url: string; init: RequestInit }[] = [];
   let status = 200;
-  let receipt = { deviceId: 'd', sessionId: 'native' };
+  let receipt: Record<string, unknown> = { deviceId: 'd', sessionId: 'native' };
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
     calls.push({ url, init });
     return Promise.resolve(Response.json(receipt, { status }));
   });
   const beat: Beat = { device: 'd', session: 's', app: '1.2.3' };
   const send = () => postBeat(URL, beat, 'heartbeat', { measured: false }, new AbortController().signal);
-  await send();
+  assert.equal(await send(), 10);
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.url, URL);
   assert.equal(calls[0]?.init.method, 'POST');
@@ -94,6 +94,14 @@ test('发送一条心跳：通过 SDK 发送一个事件；接收端未接受时
   assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), {
     type: 'track', payload: { name: 'heartbeat', profileId: 'd', properties: { session: 's', app: '1.2.3', measured: false } },
   });
+  for (const minutes of [1, 4, 15]) {
+    receipt['heartbeatMinutes'] = minutes;
+    assert.equal(await send(), minutes);
+  }
+  for (const invalid of [0, -1, 16, 2.5, null, '1', true, {}]) {
+    receipt['heartbeatMinutes'] = invalid;
+    assert.equal(await send(), 10);
+  }
   receipt = { deviceId: 'other', sessionId: 'native' };
   await assert.rejects(send(), /event not accepted/);
   receipt = { deviceId: 'd', sessionId: '' };
@@ -159,9 +167,9 @@ async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unk
   const plugin = telemetry({
     endpoint: URL, env: {}, machineGuid: () => Promise.resolve(GUID),
     post: (_url, beat, name) => {
-      if (name !== 'heartbeat') return Promise.resolve();
+      if (name !== 'heartbeat') return Promise.resolve(10);
       posted.push(beat);
-      return fail.on ? Promise.reject(new Error('offline')) : Promise.resolve();
+      return fail.on ? Promise.reject(new Error('offline')) : Promise.resolve(10);
     },
     ...over,
   });
@@ -181,7 +189,7 @@ test('遥测组件：加载后按间隔发送心跳，包含设备标识、会�
   fakeTimers(t);
   const r = await rig();
   assert.deepEqual(r.logs, ['info heartbeat on']);
-  assert.deepEqual(r.states, [{ device: deviceId(GUID), session: r.states[0]?.session, off: null }]);
+  assert.deepEqual(r.states, [{ device: deviceId(GUID), session: r.states[0]?.session, heartbeatMinutes: 10, off: null }]);
   assert.equal(r.store.size, 0);
   assert.equal(r.posted.length, 0);
   t.mock.timers.tick(EVERY_MS);
@@ -227,7 +235,7 @@ test('独立授权才订阅诊断，在线统计总开关、开发版和环境�
 test('启动事件和设备环境各发一次，定时器只补心跳，停用后没有后续事件', async t => {
   fakeTimers(t);
   const events: string[] = [];
-  const r = await rig({ post: async (_url, _beat, name) => { events.push(name); } });
+  const r = await rig({ post: async (_url, _beat, name) => { events.push(name); return 10; } });
   assert.deepEqual(events, ['app_start', 'environment']);
   t.mock.timers.tick(EVERY_MS);
   await r.dispose();
@@ -236,6 +244,34 @@ test('启动事件和设备环境各发一次，定时器只补心跳，停用�
   const disabled = await rig({ post: async () => { assert.fail('未授权的事件'); } }, { enabled: false });
   assert.equal(disabled.logs.length, 1);
   await disabled.dispose();
+});
+
+test('启动和心跳回执调整下次间隔，环境回执和卸载后到达的回执无效', async t => {
+  fakeTimers(t);
+  let release!: (minutes: number) => void;
+  const pending = new Promise<number>(resolve => { release = resolve; });
+  let beats = 0;
+  const r = await rig({ post: async (_url, _beat, name) => {
+    if (name === 'app_start') return 3;
+    if (name === 'environment') return 1;
+    return ++beats === 1 ? 12 : pending;
+  } });
+  assert.equal(r.states.at(-1)?.heartbeatMinutes, 3);
+  t.mock.timers.tick(3 * 60_000 - 1);
+  assert.equal(beats, 0);
+  t.mock.timers.tick(1);
+  await r.settle();
+  assert.equal(r.states.at(-1)?.heartbeatMinutes, 12);
+  t.mock.timers.tick(12 * 60_000 - 1);
+  assert.equal(beats, 1);
+  t.mock.timers.tick(1);
+  assert.equal(beats, 2);
+  await r.dispose();
+  release(1);
+  await r.settle();
+  t.mock.timers.tick(20 * 60_000);
+  assert.equal(beats, 2);
+  assert.equal(r.states.at(-1)?.heartbeatMinutes, 12);
 });
 
 test('遥测组件：发送失败时仅记录一行日志，心跳不补发', async t => {
