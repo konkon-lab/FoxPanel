@@ -38,13 +38,16 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 其余都是组件。预装组件源码放在 `components/`(id 为 `yanuo.<文件夹名>`)，列表、默认顺序和默认分组在 `components/preinstalled.json`。它们各是一个 npm 包(`@konkon-lab/foxpanel-component-<文件夹名>`)；百炼和 DeepSeek 的各四个组件是两个组合包(`components/bailian/`、`components/deepseek/`，npm 包 `@konkon-lab/foxpanel-pack-<文件夹名>`，一个包带几个组件、一起安装更新卸载，见 [组件格式](components.md#组合包的-packjson))。这些包安装包里带一份，启动时装进数据文件夹的组件项目，之后和从市场装的包一样能关、能卸载、能在依赖管理页单独换版本(见 [组件管理](component-manager.md#预装组件))。
 
+默认分组按层次排：底座、键盘面板(外壳和部件、侧栏、语言)、功能、提供服务的组件、主窗口。
+
 | 分组 | 预装组件 | 做什么 |
 |---|---|---|
-| basic | `shell-classic`、`candidates`、`textfield`、`keys`、`layout-d68`、`layout-t9`、`pad-input` | 键盘面板的根组件(经典外壳)、候选栏、输入框、按键渲染、D68 布局、九宫格键盘、手柄输入(长按左摇杆后使用手柄按键输入九宫格拼音，一块手柄输入面板，装上时关着，见 [面板页面](panel-page.md#手柄输入面板)) |
+| base | `ime`、`keys`、`steamvr`、`osc`、`usage`、`telemetry` | 底座：输入法和键盘流程、按键渲染、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、在线统计(见 [在线统计](telemetry.md))，别的组件用它们提供的服务 |
+| keyboard | `shell-classic`、`candidates`、`textfield`、`layout-d68`、`layout-t9` | 键盘面板的根组件(经典外壳)、候选栏、输入框、D68 布局、九宫格键盘 |
 | sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
-| service | `ime`、`windows-ime`、`steamvr`、`playspace`、`screen-translate`、`osc`、`usage`、`telemetry` | 输入法和键盘流程、Windows 输入法(外接输入引擎，装上时关着)、显示方(SteamVR 悬浮面板)、游玩空间(用手柄挪动和旋转游玩空间、切换高度，装上时关着，见 [游玩空间](playspace.md))、截图翻译(框选画面、识别文字并翻译，带一块面板，装上时关着，见 [截图翻译](screen-translate.md))、OSC 收发、用量账本、在线统计(见 [在线统计](telemetry.md)) |
-| output | `chatbox`、`tts`、`asr`、`mt`、`aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`tts-local`、`asr-local`、`mt-local` | VRChat 聊天框，语音合成、语音输入、翻译，百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的合成服务、识别服务、翻译服务 |
+| feature | `chatbox`、`tts`、`asr`、`mt`、`windows-ime`、`pad-input`、`playspace`、`screen-translate` | VRChat 聊天框，语音合成、语音输入、翻译(各自选用 provider 组里的一家来做)，Windows 输入法(外接输入引擎，装上时关着)，手柄输入(长按左摇杆后使用手柄按键输入九宫格拼音，一块手柄输入面板，装上时关着，见 [面板页面](panel-page.md#手柄输入面板))，游玩空间(用手柄挪动和旋转游玩空间、切换高度，装上时关着，见 [游玩空间](playspace.md))，截图翻译(框选画面、识别文字并翻译，带一块面板，装上时关着，见 [截图翻译](screen-translate.md)) |
+| provider | `aliyun`、`tts-bailian`、`asr-bailian`、`mt-bailian`、`deepseek`、`tts-deepseek`、`asr-deepseek`、`mt-deepseek`、`tts-local`、`asr-local`、`mt-local` | 百炼组合包(百炼密钥和它的合成服务、识别服务、翻译服务)，DeepSeek 组合包(DeepSeek 密钥和它的三个服务)，本地的合成服务、识别服务、翻译服务 |
 | console | `window-shell`、`window-dashboard`、`window-components`、`window-market`、`window-packages`、`window-deps`、`window-logs`、`window-settings` | 主窗口的外壳和各页 |
 
 ### 三层

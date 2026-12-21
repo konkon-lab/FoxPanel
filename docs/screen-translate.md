@@ -6,7 +6,7 @@
 
 | 部分 | 位置 | 做什么 |
 |---|---|---|
-| 组件 | `components/screen-translate/` | 清单 `main` + `window` + `panel`，`process: own`，`uses: ["translator", "panels"]`；预装列表里在 `service` 组、游玩空间之后 |
+| 组件 | `components/screen-translate/` | 清单 `main` + `window` + `panel`，`process: own`，`uses: ["translator", "panels"]`；预装列表里在 `feature` 组、游玩空间之后 |
 | 主进程部分 | `src/main.ts` | 经 `ctx.xr` 使用核心的 VR 运行时(不经显示方)：读手柄、写角标和译文的悬浮层、读回眼睛的图像；启动识别文字的工作线程；用生效的翻译服务；开译文页 |
 | 译文页 | `src/canvas.ts` → `canvas.js` | 本组件的画布页面(见 [面板页面](panel-page.md#画布页面))：依据主进程部分发送的内容绘制译文；它的帧由 VR 运行时直接贴到译文的悬浮层上 |
 | 结果面板 | `src/panel.ts` → `panel.js` | 一块面板(清单 `panel`：420 × 520，宽 0.22 米，默认附着在左手、抬手才显示)，由显示方显示 |

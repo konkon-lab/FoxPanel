@@ -1,12 +1,18 @@
 [
-  { "group": "basic", "ids": [
+  { "group": "base", "ids": [
+    "yanuo.ime",
+    "yanuo.keys",
+    "yanuo.steamvr",
+    "yanuo.osc",
+    "yanuo.usage",
+    "yanuo.telemetry"
+  ] },
+  { "group": "keyboard", "ids": [
     "yanuo.shell-classic",
     "yanuo.candidates",
     "yanuo.textfield",
-    "yanuo.keys",
     "yanuo.layout-d68",
-    "yanuo.layout-t9",
-    "yanuo.pad-input"
+    "yanuo.layout-t9"
   ] },
   { "group": "sidebar", "ids": [
     "yanuo.side-quick",
@@ -24,21 +30,17 @@
     "yanuo.lang-t9",
     "yanuo.lang-xiaohe"
   ] },
-  { "group": "service", "ids": [
-    "yanuo.ime",
-    "yanuo.windows-ime",
-    "yanuo.steamvr",
-    "yanuo.playspace",
-    "yanuo.screen-translate",
-    "yanuo.osc",
-    "yanuo.usage",
-    "yanuo.telemetry"
-  ] },
-  { "group": "output", "ids": [
+  { "group": "feature", "ids": [
     "yanuo.chatbox",
     "yanuo.tts",
     "yanuo.asr",
     "yanuo.mt",
+    "yanuo.windows-ime",
+    "yanuo.pad-input",
+    "yanuo.playspace",
+    "yanuo.screen-translate"
+  ] },
+  { "group": "provider", "ids": [
     "yanuo.aliyun",
     "yanuo.tts-bailian",
     "yanuo.asr-bailian",

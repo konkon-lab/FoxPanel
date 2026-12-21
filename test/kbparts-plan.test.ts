@@ -140,7 +140,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
       if ('data' in c) assert.equal(c.renderer, 'keys');
     }
   }
-  assert.deepEqual(plan.services.map(c => c.id), ['yanuo.keys', IME]);
+  assert.deepEqual(plan.services.map(c => c.id), [IME, 'yanuo.keys']);
   for (const c of plan.services) assert.match(c.url, /\/page\.js\?t=\d+$/, c.id);
   // 可访问的远程服务以该页面组件清单的声明为准，供输入法主进程使用的服务由提供方检查调用者
   assert.deepEqual([...plan.remotes].sort(), ['dictation', 'keyboard', 'keyboard-engine', 'keys', 'output', 'translation']);
