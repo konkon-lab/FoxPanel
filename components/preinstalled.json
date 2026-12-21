@@ -12,23 +12,23 @@
     "yanuo.candidates",
     "yanuo.textfield",
     "yanuo.layout-d68",
-    "yanuo.layout-t9"
-  ] },
-  { "group": "sidebar", "ids": [
-    "yanuo.side-quick",
-    "yanuo.side-numpad",
-    "yanuo.side-symbols",
-    "yanuo.side-phrases",
-    "yanuo.button-paste",
-    "yanuo.button-theme"
-  ] },
-  { "group": "lang", "ids": [
-    "yanuo.lang-zh",
-    "yanuo.lang-en",
-    "yanuo.lang-ja",
-    "yanuo.lang-ko",
-    "yanuo.lang-t9",
-    "yanuo.lang-xiaohe"
+    "yanuo.layout-t9",
+    { "group": "sidebar", "ids": [
+      "yanuo.side-quick",
+      "yanuo.side-numpad",
+      "yanuo.side-symbols",
+      "yanuo.side-phrases",
+      "yanuo.button-paste",
+      "yanuo.button-theme"
+    ] },
+    { "group": "lang", "ids": [
+      "yanuo.lang-zh",
+      "yanuo.lang-en",
+      "yanuo.lang-ja",
+      "yanuo.lang-ko",
+      "yanuo.lang-t9",
+      "yanuo.lang-xiaohe"
+    ] }
   ] },
   { "group": "feature", "ids": [
     "yanuo.chatbox",

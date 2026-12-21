@@ -70,6 +70,20 @@ test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('预装组件列表：分组里能再写分组，子分组里的 id 按写的先后算进默认顺序', () => {
+  const { root, pre } = setup();
+  fs.mkdirSync(pre, { recursive: true });
+  fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([
+    { group: 'keyboard', ids: ['yanuo.a', { group: 'lang', ids: ['yanuo.b', 'yanuo.c'] }, 'yanuo.d'] },
+    'yanuo.e',
+  ]));
+  assert.deepEqual(readPreinstalled(pre), {
+    ids: ['yanuo.a', 'yanuo.b', 'yanuo.c', 'yanuo.d', 'yanuo.e'],
+    groups: [{ id: 'keyboard', name: 'keyboard', items: ['yanuo.a', { id: 'lang', name: 'lang', items: ['yanuo.b', 'yanuo.c'] }, 'yanuo.d'] }, 'yanuo.e'],
+  });
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('扫描：清单有误或文件夹名和 id 不一致的跳过', () => {
   const { root, store, logs } = setup();
   const dir = path.join(root, 'installed');

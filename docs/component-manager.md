@@ -98,12 +98,15 @@
 
 ```json
 [
-  { "group": "basic", "ids": ["yanuo.shell-classic", "yanuo.candidates"] },
+  { "group": "keyboard", "ids": [
+    "yanuo.shell-classic",
+    { "group": "lang", "ids": ["yanuo.lang-zh"] }
+  ] },
   "yanuo.some-component"
 ]
 ```
 
-顶层的每一项是一个组件 id，或一个分组 `{ group, ids }`。全部 id 的先后是默认顺序；这份列表也是首次启动(配置里还没有 `groups`)时的分组树：顶层各项的顺序和文件一致，分组的 id 和名字都取 `group`、成员是 `ids`(`readPreinstalled` 读出来)。
+每一层的每一项是一个组件 id，或一个分组 `{ group, ids }`，分组的 `ids` 里也能再写分组。全部 id 按写的先后是默认顺序；这份列表也是首次启动(配置里还没有 `groups`)时的分组树：各项的顺序和文件一致，分组的 id 和名字都取 `group`、成员是 `ids`(`readPreinstalled` 读出来，层数和别的规则同配置里的 `groups`)。
 
 打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
 

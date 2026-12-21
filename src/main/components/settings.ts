@@ -38,8 +38,8 @@ export function readMarket(v: unknown): MarketSettings {
   return { registry, scripts: o['scripts'] === true };
 }
 
-// 预装列表 preinstalled.json：顶层是组件 id 或 { group, ids } 分组；
-// ids 是全部预装组件(按默认顺序)，groups 是首次启动时的分组树(顶层各项的顺序与文件一致)
+// 预装列表 preinstalled.json：每一层的各项是组件 id 或 { group, ids } 分组，分组的 ids 里同样可以再写分组；
+// ids 是全部预装组件(按写的先后，即默认顺序)，groups 是首次启动时的分组树(各项的顺序与文件一致)
 export function readPreinstalled(dir: string): { ids: string[]; groups: GroupItem[] } {
   let raw: unknown;
   try {
@@ -48,17 +48,15 @@ export function readPreinstalled(dir: string): { ids: string[]; groups: GroupIte
     return { ids: [], groups: [] };
   }
   const ids: string[] = [];
-  const groups: unknown[] = [];
-  for (const x of Array.isArray(raw) ? raw : []) {
+  // 一层的各项 → 分组树的写法 { id, name, items }，组件 id 依次记进 ids
+  const level = (list: unknown): unknown[] => (Array.isArray(list) ? list : []).flatMap((x): unknown[] => {
     if (typeof x === 'string') {
       ids.push(x);
-      groups.push(x);
-    } else if (isObject(x)) {
-      const members = Array.isArray(x['ids']) ? x['ids'].filter((i): i is string => typeof i === 'string') : [];
-      ids.push(...members);
-      groups.push({ id: x['group'], name: x['group'], items: members });
+      return [x];
     }
-  }
+    return isObject(x) ? [{ id: x['group'], name: x['group'], items: level(x['ids']) }] : [];
+  });
+  const groups = level(raw);
   return { ids, groups: readGroups(groups) };
 }
 
