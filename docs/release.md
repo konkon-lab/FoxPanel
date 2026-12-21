@@ -1,8 +1,8 @@
 # 打包和更新
 
-从源码到安装包的各个环节：构建 `dist/`、下载输入法引擎和词库、下载本地识别服务的模型、构建本地合成服务的引擎、下载截图翻译识别文字用的运行库和字典、生成 Windows 安装包、打包组件、生成 SDK 类型包、发布一个版本的步骤，以及已安装的程序怎么检查和安装更新。脚本都在 `scripts/`，是 TypeScript，用 Node 直接运行。
+从源码到安装包的各个环节：构建 `dist/`、下载输入法引擎和词库、下载本地识别服务的模型、构建本地合成服务的引擎、下载截图翻译识别文字用的运行库和字典、下载虚拟麦克风的驱动包、生成 Windows 安装包、打包组件、生成 SDK 类型包、发布一个版本的步骤，以及已安装的程序怎么检查和安装更新。脚本都在 `scripts/`，是 TypeScript，用 Node 直接运行。
 
-环境：64 位的 Windows 10 或 11，Node.js 24 或更新(`package.json` 的 `engines`)，Git；除 npm 仓库外要能连 GitHub(`vendor:rime` 的下载、Electron 的程序文件)；`vendor:asr` 要能连 Hugging Face 或它的镜像，`vendor:tts` 要带 C++ 工具集的 Visual Studio，并下载 CMake、Ninja、Vulkan SDK(见下面两节)；`vendor:ocr` 从 api.nuget.org 和 raw.githubusercontent.com 下载。细节见 [贡献指南](../.github/CONTRIBUTING.md#开发环境)。`npm install` 时的 `prepare`(`scripts/prepare.ts`)在有 `.git` 的仓库里把提交钩子的目录设成 `.githooks`，没有 `.git` 或没装 Git 时不执行任何操作、不报错。
+环境：64 位的 Windows 10 或 11，Node.js 24 或更新(`package.json` 的 `engines`)，Git；除 npm 仓库外要能连 GitHub(`vendor:rime` 的下载、Electron 的程序文件)；`vendor:asr` 要能连 Hugging Face 或它的镜像，`vendor:tts` 要带 C++ 工具集的 Visual Studio，并下载 CMake、Ninja、Vulkan SDK(见下面两节)；`vendor:ocr` 从 api.nuget.org 和 raw.githubusercontent.com 下载；`vendor:vbcable` 从 download.vb-audio.com 下载。细节见 [贡献指南](../.github/CONTRIBUTING.md#开发环境)。`npm install` 时的 `prepare`(`scripts/prepare.ts`)在有 `.git` 的仓库里把提交钩子的目录设成 `.githooks`，没有 `.git` 或没装 Git 时不执行任何操作、不报错。
 
 | 命令 | 脚本 | 产物 |
 |---|---|---|
@@ -12,6 +12,7 @@
 | `npm run vendor:asr` | `scripts/vendor-asr.ts` | `vendor/asr/` |
 | `npm run vendor:tts` | `scripts/vendor-tts.ts` | `vendor/tts/` |
 | `npm run vendor:ocr` | `scripts/vendor-ocr.ts` | `vendor/ocr/` |
+| `npm run vendor:vbcable` | `scripts/vendor-vbcable.ts` | `vendor/vbcable/` |
 | `npm run pack` | `npm run build`，再 `electron-builder --win --x64 --publish never` | `release/FoxPanel-Setup-<版本>.exe`、`.exe.blockmap`、`release/win-unpacked/` |
 | `npm run publish:components` | `npm run build`，再 `scripts/publish-components.ts`，见「预装组件发到 npm」 | `release/components/<包名>-<版本>.tgz`，并发布到 npm |
 | `npm run pack:component` | `scripts/pack-component.ts` | `release/components/` 下的 `.zip` 或 `.tgz` |
@@ -21,7 +22,7 @@
 
 程序版本以 `package.json` 的 `version` 为准：安装包的文件名、SDK 类型包的版本、npm 组件包要的宿主版本范围都取它。`package-lock.json` 里另有两处记录(最外层和 `packages[""]`)，用 `npm version <版本> --no-git-tag-version` 三处同步修改。
 
-`dist/`、`release/`、`vendor/rime/`、`vendor/asr/`、`vendor/tts/`、`vendor/ocr/` 不进 git。
+`dist/`、`release/`、`vendor/rime/`、`vendor/asr/`、`vendor/tts/`、`vendor/ocr/`、`vendor/vbcable/` 不进 git。
 
 ## 构建
 
@@ -115,7 +116,7 @@
 
 - FoxPanel 自己的代码是 MIT：全文在根目录的 `LICENSE`，`package.json` 的 `license` 写 `MIT`；`LICENSE` 经 `build.files` 进安装包，安装后在安装目录的 `resources/app/` 下。
 - 预装组件、开发用的显示方、示例的清单和 SDK 类型包写的也是 MIT。预装的小鹤双拼(`components/lang-xiaohe`)例外：方案文件带着 LGPL-3.0 的拼写规则，清单写 `LGPL-3.0-only`，许可证全文是组件文件夹里的 `LICENSE`，随组件包分发。
-- 第三方文件分别遵循各自的许可证，见 `OPEN_SOURCE_LICENSES.md` 和下面一节。
+- 第三方文件分别遵循各自的许可证，见 `OPEN_SOURCE_LICENSES.md` 和下面一节。其中两项不是开源软件，按各自厂商的条款随程序分发：DirectML(微软的软件许可条款)、VB-CABLE(VB-Audio 的许可条款，捐赠软件)。
 - 官方的 `rime.dll` 带着 GPL-3.0 的 librime-octagram：MIT 和它相容，再分发整个安装包时还要满足 GPL-3.0 的条件。换许可证时要保持和 GPL-3.0 相容，或改用不含此插件的 `rime.dll`(`scripts/vendor-rime.ts` 的 `SOURCES`)。
 
 ## 随程序分发的第三方文件
@@ -127,6 +128,7 @@
 | `vendor/tts/` | 本地合成服务的引擎 `qwen.dll`(约 46 MB)、来源说明和许可证；模型不带 | `npm run vendor:tts` 从源码构建 |
 | `vendor/ocr/` | 截图翻译识别文字用的 `onnxruntime.dll` 和用显卡时它要的 `DirectML.dll`(合计约 34 MB)、七个识别模型的字典、来源说明和许可证；识别模型不带 | `npm run vendor:ocr` 下载 |
 | `vendor/onnxruntime/` | `onnxruntime_c_api.h`(安装包不带 `.h`)和 ONNX Runtime 的许可证 | 提交在仓库里 |
+| `vendor/vbcable/` | 虚拟麦克风的驱动包 VB-CABLE(Pack 46，VB-Audio 的捐赠软件，不是开源软件)的全部 31 个文件(约 3.5 MB，安装程序是 `VBCABLE_Setup_x64.exe`)和来源说明 | `npm run vendor:vbcable` 下载 |
 | `node_modules/sherpa-onnx-node/`、`node_modules/sherpa-onnx-win-x64/` | 本地识别服务的原生库(sherpa-onnx、ONNX Runtime，约 24 MB) | 程序的 npm 依赖 |
 | `node_modules/node-llama-cpp/`、`node_modules/@node-llama-cpp/win-x64/` | 本地翻译服务的运行库(llama.cpp，只带处理器用的那份；CUDA、Vulkan、arm64 的二进制和 llama.cpp 的源码包在 `package.json` 的 `build.files` 里排除) | 程序的 npm 依赖 |
 | `vendor/openvr/` | `openvr_api.dll`、`openvr_capi.h`、许可证 | 提交在仓库里 |
@@ -180,7 +182,7 @@ npm 包的许可证全文：
 
 - 模型文件的仓库、提交、字节数、sha256 写在 `components/asr-local/src/models.ts`，地址是 `<下载源>/<仓库>/resolve/<提交>/<文件名>`；下载源依次是 `huggingface.co`、`hf-mirror.com`，一个 30 秒没有回应或数据时换下一个，后续文件优先使用已成功的下载源。
 - 下载用的是程序下载模型所用的同一份代码(`components/_shared/download.ts`)：边写边算 sha256，字节数和 sha256 均一致后才移至最终的位置，没下完的留在 `.part` 文件里、下次继续下载。已存在且内容一致的文件不重复下载。
-- 许可证的地址按版本号或提交固定，下载后核对 sha256，已存在且一致的不重复下载(`scripts/fetch-verified.ts`，三个 vendor 脚本共用)；许可证和来源说明在模型之前处理。
+- 许可证的地址按版本号或提交固定，下载后核对 sha256，已存在且一致的不重复下载(`scripts/fetch-verified.ts`，各 vendor 脚本共用)；许可证和来源说明在模型之前处理。
 - 全部下好后，`vendor/asr/` 里模型表、许可证、来源说明以外的文件予以删除(模型表换过文件后留下的、没下完的)：这个文件夹整个进安装包。
 - 原生库不在这里：`sherpa-onnx-node` 是程序的依赖(锁定版本)，在宿主交给组件进程的模块名单里(`src/shared/libs.ts` 的 `HOST_LIBS`，地址由 `src/main/main.ts` 的 `hostLibs` 给)，组件进程里 `import` 它的组件获得的是程序自带的版本。
 
@@ -219,9 +221,26 @@ npm 包的许可证全文：
 - DirectML 按微软的许可条款分发(`licenses/DirectML.txt`)，不是开源软件：只能随应用在 Windows 和 Xbox 上分发，不能单独提供。
 - 换 ONNX Runtime 的版本：改脚本里的 `ORT`、`DIRECTML`(新的包写明要的版本)、字节数和各项 sha256，把同一个包里的 `build/native/include/onnxruntime_c_api.h` 和 `LICENSE`(换行改成 LF) 替换至 `vendor/onnxruntime/`，跑 `node scripts/gen-ort.ts`，再跑 `node --test test/ort-abi.test.ts test/vendor-ocr.test.ts`。
 
+### 虚拟麦克风的驱动包
+
+`npm run vendor:vbcable`(`scripts/vendor-vbcable.ts`)把虚拟麦克风用的驱动包 VB-CABLE 下载到 `vendor/vbcable/`：
+
+| 放到 `vendor/vbcable/` 下 | 内容 |
+|---|---|
+| 驱动包里的 31 个文件 | VB-CABLE 驱动包 Pack 46 的全部文件，都在最外层、未作修改：安装程序 `VBCABLE_Setup_x64.exe`(64 位系统用，程序运行的是它)和 `VBCABLE_Setup.exe`、`VBCABLE_ControlPanel.exe`、各版本 Windows 的驱动(`.sys`)、安装信息(`.inf`)和签名(`.cat`)、两个图标、`readme.txt`(包里自带的说明和最终用户许可协议) |
+| `NOTICE.txt` | 来源说明：产品和作者、驱动包的版本和地址、捐赠软件、许可条款的地址、产品页面 |
+
+- 驱动包按固定的地址取(https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip ，约 1.3 MB)，核对字节数和 sha256，下好的留在 `node_modules/.cache/foxpanel-vbcable`。这个服务器常在 TLS 握手时断开连接：一次失败后等 5 秒重试，最多 12 次，没下完的部分留着续传。
+- 用 Windows 自带的 `tar.exe` 解压全部文件，解出的文件名单和脚本里记着的不一致(多了或少了)时报错退出，每个文件再各对一次 sha256。`vendor/vbcable/` 里已齐全且一致的不重复下载。
+- 全部备齐后，`vendor/vbcable/` 里名单以外的文件予以删除：这个文件夹整个进安装包。
+- VB-CABLE 是 VB-Audio Software(Vincent Burel)的捐赠软件，不是开源软件，按 VB-Audio 的许可条款(https://vb-audio.com/Services/licensing.htm )分发：驱动包原样、完整地带，不改、不删其中的文件；让用户看得到它是 VB-Audio 的产品、是捐赠软件，并给出捐赠的入口(产品页面 https://vb-cable.com )。VB-CABLE A+B、VB-CABLE C+D 不带。
+- 驱动不随 FoxPanel 的安装程序安装：用户在程序里确认后，程序以管理员身份运行 `VBCABLE_Setup_x64.exe`，由用户在 VB-Audio 自己的安装窗口里点安装；已装着驱动时不运行。
+- 驱动包自带的最终用户许可协议(`readme.txt`)写明：未经作者同意，不得把 VB-CABLE 的包并入别的软件的安装过程。FoxPanel 的安装程序不安装、不运行它；带着 `vendor/vbcable/` 发正式版之前，须经 VB-Audio 的联系页面(https://vb-audio.com/Services/contact.htm )向作者确认这种分发方式。发版工作流只在仓库变量 `BUNDLE_VBCABLE` 为 true 时运行 `npm run vendor:vbcable`；没有这个文件夹的安装包里设置页显示未附带驱动，系统里已装着 VB-CABLE 的照常使用。
+- 换驱动包的版本：改脚本里的 `PACK`、字节数、sha256 和文件名单里各项的 sha256(包里的文件有增减时名单跟着改)，再跑 `node --test test/vendor-vbcable.test.ts`。
+
 ## 安装包
 
-`npm run pack` 先构建，再由 electron-builder 按 `package.json` 的 `build` 打 Windows x64 的包。需先运行 `npm run vendor:rime`、`npm run vendor:asr`、`npm run vendor:tts` 和 `npm run vendor:ocr`：`vendor/` 整个进安装包，没有 `vendor/rime/` 的安装包里没有输入法引擎，没有 `vendor/asr/`、`vendor/tts/`、`vendor/ocr/` 的安装包里本地识别服务、本地合成服务、截图翻译的文字识别用不了。
+`npm run pack` 先构建，再由 electron-builder 按 `package.json` 的 `build` 打 Windows x64 的包。需先运行 `npm run vendor:rime`、`npm run vendor:asr`、`npm run vendor:tts`、`npm run vendor:ocr` 和 `npm run vendor:vbcable`：`vendor/` 整个进安装包，没有 `vendor/rime/` 的安装包里没有输入法引擎，没有 `vendor/asr/`、`vendor/tts/`、`vendor/ocr/` 的安装包里本地识别服务、本地合成服务、截图翻译的文字识别用不了，没有 `vendor/vbcable/` 的安装包里装不了虚拟麦克风的驱动。
 
 | 配置 | 值 | 说明 |
 |---|---|---|
@@ -355,7 +374,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 1. 工作区干净。正式版在 `master` 上；测试版可以在任何分支上。
 2. 确定版本号：`npm version <版本> --no-git-tag-version`。写更新日志：正式版必须有 `changelog/<版本>.md`；测试版可以写 `changelog/<版本>.md`，不写时用正式版本号的那份(见下面第 7 步)。
 3. 内容变了的预装组件升各自 `component.json` 的 `version`。`node scripts/publish-components.ts --dry-run`(先构建)列出哪些版本还没在 npm 上、哪些内容变了而版本号没升(见「预装组件发到 npm」)。
-4. 在本地依次运行：`npm run vendor:rime`、`npm run vendor:asr`、`npm run vendor:tts`、`npm run vendor:ocr`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
+4. 在本地依次运行：`npm run vendor:rime`、`npm run vendor:asr`、`npm run vendor:tts`、`npm run vendor:ocr`、`npm run vendor:vbcable`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
 5. 把版本号、更新日志、预装组件的版本号的改动一起提交。
 6. 打 tag `v<版本>`(和 `package.json` 的 `version` 一致)，推送提交和 tag。
 7. 发版工作流的第一步 `prepare`(核对，不打包)：

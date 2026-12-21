@@ -78,6 +78,8 @@ jobs:
       - run: npm run vendor:asr
       - run: npm run vendor:tts
       - run: npm run vendor:ocr
+      - run: npm run vendor:vbcable
+        if: vars.BUNDLE_VBCABLE == 'true'
       - run: npm run check
       - name: 将预装组件发布到 npm
         if: vars.PUBLISH_COMPONENTS == 'true'

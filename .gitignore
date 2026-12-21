@@ -4,6 +4,7 @@ vendor/rime/
 vendor/asr/
 vendor/tts/
 vendor/ocr/
+vendor/vbcable/
 release/
 coverage/
 icon-gen-*/

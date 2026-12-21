@@ -67,6 +67,7 @@
 | reflink | MIT | https://github.com/pnpm/reflink |
 | Hy-MT3-1.8B | Apache-2.0 | https://huggingface.co/tencent/Hy-MT3-1.8B |
 | PP-OCRv6、PP-OCRv5 的文字检测和识别模型、识别模型的字典 | Apache-2.0 | https://github.com/PaddlePaddle/PaddleOCR |
+| VB-CABLE(驱动包 Pack 46) | VB-Audio 的许可条款(捐赠软件，不是开源软件) | https://vb-cable.com |
 
 输入法引擎 `rime.dll` 包含 GPL-3.0 许可的 librime-octagram，再分发整个安装包时须遵守 GPL-3.0 的条件。
 
@@ -105,3 +106,9 @@ DirectML 不是开源软件，按微软的软件许可条款随应用分发，�
 | PP-OCRv5 mobile 识别(阿拉伯字母) | https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx `14aaedcd75825982689ecf5cd64ab33ee083215a` |
 | PP-OCRv5 mobile 识别(希腊文) | https://huggingface.co/PaddlePaddle/el_PP-OCRv5_mobile_rec_onnx `8152b89d2ee0e1d4c92decab75fe75e5e3d836b6` |
 | PP-OCRv5 mobile 识别(泰文) | https://huggingface.co/PaddlePaddle/th_PP-OCRv5_mobile_rec_onnx `1d4adbbafb1034a2fd6618498575b81ea7b69f69` |
+
+虚拟麦克风用的驱动是 VB-CABLE，VB-Audio Software(Vincent Burel)的产品。VB-CABLE 是捐赠软件(donationware)，不是开源软件，按 VB-Audio 的许可条款
+( https://vb-audio.com/Services/licensing.htm )原样随安装包分发(`vendor/vbcable/`)：驱动包 Pack 46( https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip )里的全部文件，未作修改，
+来源写在 `vendor/vbcable/NOTICE.txt`，包里自带的说明和最终用户许可协议是 `vendor/vbcable/readme.txt`。驱动由用户在程序里确认后经 VB-Audio 自己的安装程序安装。
+可在产品页面 https://vb-cable.com 向作者捐赠。VB-CABLE A+B、VB-CABLE C+D 不在其中。
+驱动包自带的最终用户许可协议写明，未经作者同意不得把 VB-CABLE 的包并入别的软件的安装过程：本程序的安装程序不安装、不运行它。
