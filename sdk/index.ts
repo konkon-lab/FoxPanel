@@ -544,7 +544,8 @@ export interface WindowI18nService {
 export interface ComponentTreeGroup {
   key: string;
   title: string;
-  rows: ComponentRow[];
+  parent: string | null;   // 上级分组的 key；顶层的分组为 null
+  rows: ComponentRow[];    // 直接在这个分组里的组件，不含里面的分组的
 }
 export interface PendingInstall {
   manifest: Manifest;
@@ -552,7 +553,7 @@ export interface PendingInstall {
   replaces: string | null;    // 要替换的已装版本
 }
 export interface WindowComponentsService {
-  readonly tree: readonly ComponentTreeGroup[];   // 组件页的分组树
+  readonly tree: readonly ComponentTreeGroup[];   // 组件页各级的全部分组，按树里从上到下的顺序(上级排在前面)
   nameOf(row: ComponentRow): string;              // 显示名(重命名过的优先)
   error: string;                                  // 最近一次操作的错误，空 = 没有
   readonly installMenu: readonly { key: string; label: string }[];   // 「安装组件」菜单

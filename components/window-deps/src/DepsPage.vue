@@ -1,4 +1,4 @@
-<!-- 依赖图：只画正在运行的组件。力导向布局，宿主 → 分组 → 组件是实线，提供服务的组件 → 必需或选用它的组件是虚线(同一对组件一条)；
+<!-- 依赖图：只画正在运行的组件。力导向布局，宿主 → 分组(→ 里面的分组) → 组件是实线，提供服务的组件 → 必需或选用它的组件是虚线(同一对组件一条)；
      提供服务的节点中间画「+」，分组和宿主是空心圆环。名字用组件 id 和 Group [分组]。节点可以拖动，点击不跳转；
      悬停节点高亮它往上的整条链，悬停连线高亮该连线，其余淡化；提示框随鼠标移动 -->
 <script setup lang="ts">
@@ -54,11 +54,21 @@ function build(): void {
   const ns: GNode[] = [root];
   const ls: GLink[] = [];
   const byId = new Map<string, GNode>();
-  const running = tree.value.map(g => ({ key: g.key, title: g.title, rows: g.rows.filter(r => r.active && !r.error) })).filter(g => g.rows.length);
+  const live = tree.value.map(g => ({ key: g.key, title: g.title, parent: g.parent, rows: g.rows.filter(r => r.active && !r.error) }));
+  // 画进图里的分组：自己有运行中的组件的，和它的各级上级分组
+  const parents = new Map(live.map(g => [g.key, g.parent]));
+  const shown = new Set<string>();
+  for (const g of live) {
+    if (!g.rows.length) continue;
+    for (let key: string | null = g.key; key !== null && !shown.has(key); key = parents.get(key) ?? null) shown.add(key);
+  }
+  const running = live.filter(g => shown.has(g.key));
+  const groups = new Map<string, GNode>();
   for (const g of running) {
     const gn = make(`g:${g.key}`, 'group', `Group [${g.title}]`);
     ns.push(gn);
-    ls.push({ source: root, target: gn, weight: 1, type: 'solid' });
+    groups.set(g.key, gn);
+    ls.push({ source: (g.parent === null ? undefined : groups.get(g.parent)) ?? root, target: gn, weight: 1, type: 'solid' });
     for (const r of g.rows) {
       const cn = make(r.id, 'component', r.id, r.provides ?? []);
       ns.push(cn);
