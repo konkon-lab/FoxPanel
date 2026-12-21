@@ -28,15 +28,17 @@
       "yanuo.lang-ko",
       "yanuo.lang-t9",
       "yanuo.lang-xiaohe"
+    ] },
+    { "group": "extension", "ids": [
+      "yanuo.chatbox",
+      "yanuo.tts",
+      "yanuo.asr",
+      "yanuo.mt",
+      "yanuo.windows-ime",
+      "yanuo.pad-input"
     ] }
   ] },
   { "group": "feature", "ids": [
-    "yanuo.chatbox",
-    "yanuo.tts",
-    "yanuo.asr",
-    "yanuo.mt",
-    "yanuo.windows-ime",
-    "yanuo.pad-input",
     "yanuo.playspace",
     "yanuo.screen-translate"
   ] },
