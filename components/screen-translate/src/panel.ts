@@ -28,7 +28,7 @@ const T = {
   show: { 'zh-Hans': '无法显示结果，请重新截图', 'zh-Hant': '無法顯示結果，請重新截圖', ja: '結果を表示できませんでした。もう一度取り込んでください', en: 'The result could not be shown. Capture again', ko: '결과를 표시하지 못했습니다. 다시 캡처하세요' },
   skipped: { 'zh-Hans': '无需翻译', 'zh-Hant': '無需翻譯', ja: '翻訳不要', en: 'No translation needed', ko: '번역 불필요' },
   long: { 'zh-Hans': '文字过长，未翻译', 'zh-Hant': '文字過長，未翻譯', ja: '長すぎるため翻訳していません', en: 'Too long, not translated', ko: '너무 길어 번역하지 않았습니다' },
-  translator: { 'zh-Hans': '没有可用的翻译服务，请在「翻译」中选择', 'zh-Hant': '沒有可用的翻譯服務，請在「翻譯」中選擇', ja: '利用できる翻訳サービスがありません。「翻訳」で選択してください', en: 'No translation provider is available. Choose one in Translation', ko: '사용할 수 있는 번역 서비스가 없습니다. 「번역」에서 선택하세요' },
+  translator: { 'zh-Hans': '没有可用的翻译服务，请在「截图翻译」的设置中选择', 'zh-Hant': '沒有可用的翻譯服務，請在「截圖翻譯」的設定中選擇', ja: '利用できる翻訳サービスがありません。「スクリーンショット翻訳」の設定で選択してください', en: 'No translation provider is available. Choose one in the Screenshot translation settings', ko: '사용할 수 있는 번역 서비스가 없습니다. 「스크린샷 번역」 설정에서 선택하세요' },
   error: { 'zh-Hans': '翻译失败：{detail}', 'zh-Hant': '翻譯失敗：{detail}', ja: '翻訳に失敗しました：{detail}', en: 'Translation failed: {detail}', ko: '번역하지 못했습니다: {detail}' },
 } satisfies Record<string, Text>;
 

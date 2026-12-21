@@ -193,7 +193,7 @@ test('面板：每段一条，显示原文和译文；无需翻译、待翻译�
     ['st-original: 12:30', 'st-note: 无需翻译'],
     ['st-original: World', 'st-note: …'],
     ['st-original: Long…', 'st-note: 文字过长，未翻译'],
-    ['st-original: Bye', 'st-note: 没有可用的翻译服务，请在「翻译」中选择'],
+    ['st-original: Bye', 'st-note: 没有可用的翻译服务，请在「截图翻译」的设置中选择'],
     ['st-original: Oops', 'st-note: 翻译失败：x.mt did not answer in 12s'],
   ]);
 });
