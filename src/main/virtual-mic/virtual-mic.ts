@@ -1,6 +1,6 @@
-// 虚拟麦克风(核心)：定时经后端查几支麦克风在系统里的情况，接上驱动在运行的那几支的声音缓冲；
-// 组件经宿主转来的声音由 Router 交给各支的 Feed 续写进去。给组件的状态、给主窗口的状态变了时经依赖告诉出去；
-// 主窗口要的恢复录音音量、安装和重新安装驱动交给后端做。不导入 electron，驱动相关的调用都在后端(backend.ts)，时钟由依赖给。
+// 虚拟麦克风(核心)：定时经后端查询各支麦克风在系统中的情况，连接驱动处于运行状态的各支的声音缓冲；
+// 组件经宿主转来的声音由 Router 交给各支的 Feed 续写。给组件的状态、给主窗口的状态变化时经依赖通知；
+// 主窗口请求的恢复录音音量、安装和重新安装驱动交由后端执行。不导入 electron，驱动相关的调用均在后端(backend.ts)，时钟由依赖提供。
 
 import type {
   Log, LogLevel, VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicState, VirtualMicView,
@@ -13,22 +13,22 @@ import { MAX_MICS, MIC_INDEXES } from './mics.ts';
 import type { VirtualMicPort } from './port.ts';
 import { Router } from './router.ts';
 
-const SCAN_MS = 3000;         // 隔多久查一次各支麦克风(毫秒)
-const IDLE_MS = 500;          // 没有声音排着时续写的间隔(毫秒)：只看有没有程序在录
-const PUMP_MS = 20;           // 有声音排着时续写的间隔(毫秒)，比领先量 250 毫秒短得多
-const LATE_LOG_MS = 10_000;   // 续写没赶上的警告至少隔这么久记一次(毫秒)
-const START_STEP = 'start';   // 后端的 install 抛出时，失败记在这一步
+const SCAN_MS = 3000;         // 查询各支麦克风的间隔(毫秒)
+const IDLE_MS = 500;          // 无声音排队时续写的间隔(毫秒)：仅检查是否有程序在录
+const PUMP_MS = 20;           // 有声音排队时续写的间隔(毫秒)，远小于领先量 250 毫秒
+const LATE_LOG_MS = 10_000;   // 续写未赶上的警告的最小记录间隔(毫秒)
+const START_STEP = 'start';   // 后端的 install 抛出时，失败记在该步骤
 
 export interface VirtualMicDeps {
   backend: MicBackend;
   now(): number;                                // 单调时钟(毫秒)
   pid: number;                                  // 本进程的进程号
-  log: Log;                                     // 组件的调用引起的警告来源是那个组件，别的来源是核心
-  stateChanged(state: VirtualMicState): void;   // 给组件的状态变了
-  viewChanged(view: VirtualMicView): void;      // 给主窗口的状态变了
+  log: Log;                                     // 组件的调用引起的警告来源为该组件，其余来源为核心
+  stateChanged(state: VirtualMicState): void;   // 给组件的状态已变化
+  viewChanged(view: VirtualMicView): void;      // 给主窗口的状态已变化
 }
 
-// 主窗口发来的一件事收窄：install、reinstall 不带别的字段，gain 带麦克风的编号；格式不对时为 null
+// 收窄主窗口发来的一项操作：install、reinstall 不带其他字段，gain 带麦克风的编号；格式不符时为 null
 function readAct(v: unknown): VirtualMicAct | null {
   if (!isObject(v)) return null;
   const { action, mic } = v;
@@ -37,7 +37,7 @@ function readAct(v: unknown): VirtualMicAct | null {
   return typeof mic === 'number' && Number.isInteger(mic) && mic >= 0 && mic < MAX_MICS ? { action, mic } : null;
 }
 
-// 装驱动的结果写进日志用的说法
+// 安装驱动的结果写入日志时的用词
 const SETUP_WORDS: Readonly<Record<VirtualMicSetupAction, { did: string; doing: string }>> = {
   install: { did: 'installed', doing: 'install' },
   reinstall: { did: 'reinstalled', doing: 'reinstall' },
@@ -50,12 +50,12 @@ export class VirtualMic implements VirtualMicPort {
   private readonly deps: VirtualMicDeps;
   private readonly backend: MicBackend;
   private readonly feeds = MIC_INDEXES.map(() => new Feed());
-  private readonly lines: (Memory | null)[] = MIC_INDEXES.map(() => null);   // 各支接上的声音缓冲
+  private readonly lines: (Memory | null)[] = MIC_INDEXES.map(() => null);   // 各支已连接的声音缓冲
   private readonly capturing = MIC_INDEXES.map(() => false);
   private readonly router: Router;
-  private readonly reported = new Set<string>();   // 记过一次就不再记的日志
-  private mics: BackendMic[] = [];                 // 上一次查到的各支
-  private setup: VirtualMicSetup = { running: null, last: null };   // 装驱动：正在做的、上一次的结果
+  private readonly reported = new Set<string>();   // 只记录一次的日志
+  private mics: BackendMic[] = [];                 // 上一次查询到的各支
+  private setup: VirtualMicSetup = { running: null, last: null };   // 安装驱动：正在执行的操作、上一次的结果
   private lateLogged = -Infinity;
   private running = false;
   private pumpTimer: ReturnType<typeof setTimeout> | null = null;
@@ -74,7 +74,7 @@ export class VirtualMic implements VirtualMicPort {
     });
   }
 
-  // 开始查各支麦克风、续写
+  // 开始查询各支麦克风并续写
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -87,7 +87,7 @@ export class VirtualMic implements VirtualMicPort {
     }, SCAN_MS);
   }
 
-  // 停下：计时器停掉，声音缓冲都断开
+  // 停止：停止计时器，断开全部声音缓冲
   stop(): void {
     this.running = false;
     if (this.pumpTimer) clearTimeout(this.pumpTimer);
@@ -120,7 +120,7 @@ export class VirtualMic implements VirtualMicPort {
 
   // ---------- 状态 ----------
 
-  // 给组件的状态：装着的几支
+  // 给组件的状态：系统中存在设备的各支
   state(): VirtualMicState {
     return {
       mics: this.rows().filter(r => r.device !== 'absent').map(r => ({ index: r.index, name: r.name, ready: r.ready, capturing: r.capturing })),
@@ -132,7 +132,7 @@ export class VirtualMic implements VirtualMicPort {
     return { driverIncluded: this.backend.included, mics: this.rows(), setup: { ...this.setup } };
   }
 
-  // 主窗口要做的事：录音音量恢复为 0 dB 并取消静音；安装、重新安装驱动(不等装完，结果在给主窗口的状态里)。格式不对的记一行
+  // 主窗口请求的操作：录音音量恢复为 0 dB 并取消静音；安装、重新安装驱动(不等待完成，结果在给主窗口的状态中)。格式不符时记一行日志
   act(raw: unknown): void {
     const a = readAct(raw);
     if (!a) return this.deps.log('virtual microphone: act ignored: bad message', 'warn');
@@ -150,8 +150,8 @@ export class VirtualMic implements VirtualMicPort {
     this.publish();
   }
 
-  // 安装或重新安装驱动：已经在装、或程序没带安装包时不做，记一行。开始时清掉上一次的结果；装完记日志，在状态里记下结果，
-  // 重查各支麦克风。后端的 install 抛出算失败。停下之后才装完的只记结果和日志，不再查
+  // 安装或重新安装驱动：已在安装、或程序未附带安装包时不执行，记一行日志。开始时清除上一次的结果；完成后记日志，在状态中记录结果，
+  // 重新查询各支麦克风。后端的 install 抛出视为失败。停止之后才完成的仅记录结果和日志，不再查询
   private async setupDriver(action: VirtualMicSetupAction): Promise<void> {
     const words = SETUP_WORDS[action];
     const busy = this.setup.running;
@@ -170,19 +170,20 @@ export class VirtualMic implements VirtualMicPort {
       last: {
         action,
         outcome: outcome.kind,
+        step: outcome.kind === 'failed' ? outcome.step : '',
         code: outcome.kind === 'failed' ? outcome.code : 0,
         reboot: outcome.kind === 'done' && outcome.reboot,
       },
     };
     if (outcome.kind === 'done') this.deps.log(`virtual microphone: driver ${words.did}${outcome.reboot ? ', a restart is needed' : ''}`);
-    else if (outcome.kind === 'cancelled') this.deps.log(`virtual microphone: driver ${words.doing} declined at the UAC prompt`, 'warn');
+    else if (outcome.kind === 'cancelled') this.deps.log(`virtual microphone: driver ${words.doing} cancelled`, 'warn');
     else this.deps.log(`virtual microphone: driver ${words.doing} failed at ${outcome.step}: ${outcome.error}${outcome.code === 0 ? '' : ` (code ${hex(outcome.code)})`}`, 'error');
     if (!this.running) return;
     this.refresh();
     this.publish();
   }
 
-  // 各支麦克风，按编号排：编号 0 那一支一直列着(系统里没有时是 absent)，别的系统里有才列
+  // 各支麦克风，按编号排列：编号 0 的一支始终列出(系统中不存在时为 absent)，其余仅在系统中存在时列出
   private rows(): VirtualMicRow[] {
     return MIC_INDEXES.flatMap(index => {
       const found = this.mics.find(m => m.index === index);
@@ -199,7 +200,7 @@ export class VirtualMic implements VirtualMicPort {
     });
   }
 
-  // 两份状态有变化的告诉出去
+  // 两份状态中有变化的发出通知
   private publish(): void {
     if (!this.running) return;
     const state = this.state();
@@ -218,9 +219,9 @@ export class VirtualMic implements VirtualMicPort {
     this.deps.log(text, level);
   }
 
-  // ---------- 查各支麦克风，接声音缓冲 ----------
+  // ---------- 查询各支麦克风，连接声音缓冲 ----------
 
-  // 查一遍各支麦克风：驱动在运行的接上缓冲，别的断开。查不了时沿用上一次查到的，记一行。停下之后不查
+  // 查询一遍各支麦克风：驱动在运行的连接缓冲，其余断开。无法查询时沿用上一次的结果，记一行日志。停止之后不查询
   private refresh(): void {
     if (!this.running) return;
     try {
@@ -301,6 +302,12 @@ export class VirtualMic implements VirtualMicPort {
         this.deps.log(`virtual microphone ${index} ran dry while audio was waiting: writing fell behind`, 'warn');
       }
       busy ||= feed.busy;
+    }
+    try {
+      this.backend.service(now);
+      this.reported.delete('service');
+    } catch (e) {
+      this.once('service', `virtual microphone: the driver side failed: ${errorText(e)}`, 'error');
     }
     this.router.sweep();
     this.publish();

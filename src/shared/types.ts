@@ -252,13 +252,14 @@ export interface VirtualMicRow {
   endpoint: VirtualMicEndpoint | null;   // 录音端点；系统里还没有时为 null
 }
 
-// 程序里装驱动：install 安装；reinstall 重新安装
+// 程序里装驱动：install 安装；reinstall 重新安装(驱动不支持时按失败回)
 export type VirtualMicSetupAction = 'install' | 'reinstall';
 
-// 程序里装驱动的一次结果：done 装好了，cancelled 没在系统确认窗口中选「是」，failed 出错
+// 程序里装驱动的一次结果：done 装好了，cancelled 没在系统确认窗口中选「是」、或没装就关掉了安装程序，failed 出错
 export interface VirtualMicSetupResult {
   action: VirtualMicSetupAction;
   outcome: 'done' | 'cancelled' | 'failed';
+  step: string;      // failed 时失败的那一步；别的结果是空串
   code: number;      // failed 时的错误码(无符号 32 位)；没有时为 0
   reboot: boolean;   // 装好了、重启计算机后才生效时为真
 }
@@ -276,7 +277,7 @@ export interface VirtualMicView {
   setup: VirtualMicSetup;
 }
 
-// 主窗口要做的事：gain = 这支麦克风的录音音量恢复为 0 dB 并取消静音；install、reinstall = 以管理员身份装驱动
+// 主窗口要做的事：gain = 这支麦克风的录音音量恢复为 0 dB 并取消静音；install、reinstall = 以管理员身份安装、重新安装驱动
 export type VirtualMicAct = { action: 'gain'; mic: number } | { action: VirtualMicSetupAction };
 
 // 主窗口：关闭时的操作、管理员权限、主题、缩放、页面渲染的显卡、更新、侧栏收起

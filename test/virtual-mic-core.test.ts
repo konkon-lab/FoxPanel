@@ -46,7 +46,11 @@ function rig(t: TestContext, setup: { mics?: BackendMic[]; included?: boolean; r
   const gains: number[] = [];
   const installs: PendingInstall[] = [];
   // scans：查了几次；scanError 不为 null 时 scan 抛出它；opens、closes：编号 0 那一支接上、断开了几次
-  const world = { mics: setup.mics ?? [], gainThrows: false, scans: 0, scanError: setup.scanError ?? null, opens: 0, closes: 0 };
+  // services：续写之后后端被叫了几次；serviceError 不为 null 时 service 抛出它
+  const world = {
+    mics: setup.mics ?? [], gainThrows: false, scans: 0, scanError: setup.scanError ?? null, opens: 0, closes: 0,
+    services: 0, serviceError: null as Error | null,
+  };
   const vm = new VirtualMic({
     backend: {
       included: setup.included !== false,
@@ -70,6 +74,10 @@ function rig(t: TestContext, setup: { mics?: BackendMic[]; included?: boolean; r
         if (index !== 0) return;
         world.closes++;
         driver.mem.close();
+      },
+      service: () => {
+        world.services++;
+        if (world.serviceError) throw world.serviceError;
       },
       resetGain: index => {
         if (world.gainThrows) throw new Error('SetMasterVolumeLevel 失败 0x80070005');
@@ -291,7 +299,7 @@ test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗�
   const scans = r.world.scans;
   r.installs[0]?.finish({ kind: 'done', reboot: false });
   await settle();
-  const done: VirtualMicSetup = { running: null, last: { action: 'install', outcome: 'done', code: 0, reboot: false } };
+  const done: VirtualMicSetup = { running: null, last: { action: 'install', outcome: 'done', step: '', code: 0, reboot: false } };
   assert.deepEqual(r.mic.view().setup, done);
   assert.equal(r.views.length, 3, '装完告诉一次');
   assert.deepEqual(r.views.at(-1), {
@@ -309,22 +317,22 @@ test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗�
 const OUTCOMES: { name: string; action: VirtualMicSetupAction; outcome: InstallOutcome; last: VirtualMicSetup['last']; log: [string, string] }[] = [
   {
     name: '重新装好了，要重启', action: 'reinstall', outcome: { kind: 'done', reboot: true },
-    last: { action: 'reinstall', outcome: 'done', code: 0, reboot: true },
+    last: { action: 'reinstall', outcome: 'done', step: '', code: 0, reboot: true },
     log: ['info', 'virtual microphone: driver reinstalled, a restart is needed'],
   },
   {
     name: '确认窗口里没选「是」', action: 'install', outcome: { kind: 'cancelled' },
-    last: { action: 'install', outcome: 'cancelled', code: 0, reboot: false },
-    log: ['warn', 'virtual microphone: driver install declined at the UAC prompt'],
+    last: { action: 'install', outcome: 'cancelled', step: '', code: 0, reboot: false },
+    log: ['warn', 'virtual microphone: driver install cancelled'],
   },
   {
     name: '装驱动出错', action: 'install', outcome: { kind: 'failed', step: 'install', error: 'the setup program exited with 1', code: 0xe000022f },
-    last: { action: 'install', outcome: 'failed', code: 0xe000022f, reboot: false },
+    last: { action: 'install', outcome: 'failed', step: 'install', code: 0xe000022f, reboot: false },
     log: ['error', 'virtual microphone: driver install failed at install: the setup program exited with 1 (code 0xE000022F)'],
   },
   {
     name: '出错而没有错误码(日志里不写)', action: 'reinstall', outcome: { kind: 'failed', step: 'elevate', error: 'PowerShell exited with code 1', code: 0 },
-    last: { action: 'reinstall', outcome: 'failed', code: 0, reboot: false },
+    last: { action: 'reinstall', outcome: 'failed', step: 'elevate', code: 0, reboot: false },
     log: ['error', 'virtual microphone: driver reinstall failed at elevate: PowerShell exited with code 1'],
   },
 ];
@@ -350,7 +358,7 @@ test('装驱动：后端的 install 抛出算 start 这一步失败，错误码 
   r.mic.act({ action: 'reinstall' });
   r.installs[0]?.fail(new Error('spawn EPERM'));
   await settle();
-  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'failed', code: 0, reboot: false } });
+  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'failed', step: 'start', code: 0, reboot: false } });
   assert.ok(r.logs.some(l => l.level === 'error' && l.text === 'virtual microphone: driver reinstall failed at start: spawn EPERM'));
   r.mic.stop();
 });
@@ -377,7 +385,7 @@ test('装驱动：正在装时再要装、要重新装都不做，各记一行�
   assert.deepEqual(r.views.at(-1)?.setup, { running: 'reinstall', last: null });
   r.installs[1]?.finish({ kind: 'done', reboot: false });
   await settle();
-  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'done', code: 0, reboot: false } });
+  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'done', step: '', code: 0, reboot: false } });
   r.mic.stop();
 });
 
@@ -405,7 +413,7 @@ test('装驱动：停下之后才装完，只记下结果和日志，不再查�
   r.world.mics = [mic(0, 'running')];
   r.installs[0]?.finish({ kind: 'done', reboot: true });
   await settle();
-  assert.deepEqual(r.mic.view().setup.last, { action: 'install', outcome: 'done', code: 0, reboot: true });
+  assert.deepEqual(r.mic.view().setup.last, { action: 'install', outcome: 'done', step: '', code: 0, reboot: true });
   assert.ok(r.logs.some(l => l.text === 'virtual microphone: driver installed, a restart is needed'));
   assert.equal(r.views.length, views);
   assert.equal(r.world.scans, scans);
@@ -524,6 +532,22 @@ test('续写没赶上(有声音排着时驱动取空了)：记一行 warn，来�
   r.tick(5000);
   starve();
   assert.equal(late().length, 2, '隔了 10 秒又记一行');
+  r.mic.stop();
+});
+
+test('每次续写之后叫后端一次；后端抛出时记一行，同一个错误只记一次，续写照常', t => {
+  const r = rig(t, { mics: [mic(0, 'running')] });
+  r.tick(0);
+  const before = r.world.services;
+  r.tick(500);
+  assert.equal(r.world.services, before + 1);
+  r.world.serviceError = new Error('IAudioClient.GetCurrentPadding 失败 0x88890004');
+  r.tick(1500);
+  assert.equal(r.logs.filter(l => l.level === 'error' && l.text.includes('the driver side failed') && l.text.includes('0x88890004')).length, 1);
+  assert.equal(r.mic.begin('comp', 1, 0), true);
+  r.mic.audio('comp', 1, pcm(4800, 1000));
+  r.tick(0);
+  assert.ok(r.driver.written > 0n);
   r.mic.stop();
 });
 
