@@ -1,7 +1,7 @@
 // 主窗口的 preload：把主进程的 IPC 封装成 window.fox(FoxApi)。
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type CodeComponent, type ComponentList, type ComponentPreview, type ComponentResult, type DirListing, type FoxApi, type InitPayload, type LogEntry, type SecretReveal, type Settings, type SysStats, type UpdateState } from '../shared/types.ts';
+import { IPC, type CodeComponent, type ComponentList, type ComponentPreview, type ComponentResult, type DirListing, type FoxApi, type InitPayload, type LogEntry, type SecretReveal, type Settings, type SysStats, type UpdateState, type VirtualMicView } from '../shared/types.ts';
 
 const fox: FoxApi = {
   init: () => ipcRenderer.invoke(IPC.init) as Promise<InitPayload>,
@@ -50,6 +50,9 @@ const fox: FoxApi = {
   closeAnswer: action => ipcRenderer.send(IPC.closeAnswer, action),
   setApp: patch => ipcRenderer.invoke(IPC.setApp, patch) as Promise<void>,
   graphics: () => ipcRenderer.invoke(IPC.graphics) as ReturnType<FoxApi['graphics']>,
+  virtualMic: () => ipcRenderer.invoke(IPC.virtualMic) as Promise<VirtualMicView>,
+  virtualMicAct: act => ipcRenderer.invoke(IPC.virtualMicAct, act) as Promise<void>,
+  onVirtualMic: fn => { ipcRenderer.on(IPC.virtualMicEvent, (_e, view: VirtualMicView) => fn(view)); },
   openDataDir: (rel?: string) => ipcRenderer.invoke(IPC.openDataDir, rel ?? '') as Promise<void>,
   onStats: fn => { ipcRenderer.on(IPC.statsEvent, (_e, s: SysStats) => fn(s)); },
 };

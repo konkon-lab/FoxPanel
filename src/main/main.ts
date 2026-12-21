@@ -2,6 +2,7 @@
 
 import { app, clipboard, crashReporter, ipcMain, session, shell, webContents } from 'electron';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AppBridge } from './app.ts';
@@ -25,6 +26,9 @@ import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
 import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
 import { ComponentHosts } from './components/hosts.ts';
+import type { MicBackend } from './virtual-mic/backend.ts';
+import { cableBackend, cablePresent, cableSystem } from './virtual-mic/cable.ts';
+import { installCable, SETUP_FILE, spawnHidden, systemRootOf } from './virtual-mic/cable-install.ts';
 import { noBackend } from './virtual-mic/none.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { ComponentManager } from './components/manager.ts';
@@ -205,15 +209,29 @@ function newPanels(): PanelPages {
   });
 }
 
-// 虚拟麦克风：给组件的状态变了时发给各组件进程；给主窗口的状态没有页面显示
+// 虚拟麦克风的后端：Windows 上是 VB-CABLE，安装程序在程序目录的 vendor/vbcable 里；别的系统上没有驱动
+function micBackend(): MicBackend {
+  if (process.platform !== 'win32') return noBackend();
+  const setup = path.join(APP_DIR, 'vendor', 'vbcable', SETUP_FILE);
+  return cableBackend({
+    included: fs.existsSync(setup),
+    ...cableSystem,
+    install: () => installCable(
+      { systemRoot: systemRootOf(process.env['SystemRoot']), exe: setup, hwnd: mainWindow.nativeHandle() },
+      { spawn: spawnHidden, present: () => cablePresent(cableSystem.list), wait: ms => new Promise(resolve => setTimeout(resolve, ms)) },
+    ),
+  });
+}
+
+// 虚拟麦克风：给组件的状态变了时发给各组件进程，给主窗口的状态变了时发给主窗口
 function newVirtualMic(): VirtualMic {
   return new VirtualMic({
-    backend: noBackend(),
+    backend: micBackend(),
     now: () => performance.now(),
     pid: process.pid,
     log,
     stateChanged: state => host.virtualMicState(state),
-    viewChanged: () => undefined,
+    viewChanged: view => mainWindow.send(IPC.virtualMicEvent, view),
   });
 }
 
@@ -460,6 +478,11 @@ function registerIpc(): void {
   });
   ipc.handle(IPC.graphics, POLICY.graphics, () => graphics?.read() ?? {
     adapters: [], selected: settings.app.gpu, applied: 'system', preferred: '', error: '',
+  });
+  // 设置页的虚拟麦克风一节：读情况；恢复录音音量、安装驱动(发来的内容由 VirtualMic 收窄)
+  ipc.handle(IPC.virtualMic, POLICY.virtualMic, () => virtualMic.view());
+  ipc.handle(IPC.virtualMicAct, POLICY.virtualMicAct, (_e, act) => {
+    virtualMic.act(act);
   });
   ipc.handle(IPC.openExternal, POLICY.openExternal, async (_e, url) => {
     if (isWebUrl(url)) await shell.openExternal(url);

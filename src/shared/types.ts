@@ -492,6 +492,9 @@ export const IPC = {
   closeHandler: 'win:close-handler',
   setApp: 'app:set',
   graphics: 'app:graphics',
+  virtualMic: 'app:virtual-mic',
+  virtualMicAct: 'app:virtual-mic-act',
+  virtualMicEvent: 'app:virtual-mic-event',
   openDataDir: 'app:open-data-dir',
   statsEvent: 'app:stats-event',
   relayUse: 'relay:use',
@@ -600,6 +603,9 @@ export interface FoxApi {
   closeAnswer(action: CloseAction | null): void;     // null = 取消
   setApp(patch: Partial<AppSettings>): Promise<void>;
   graphics(): Promise<GraphicsState>;
+  virtualMic(): Promise<VirtualMicView>;              // 虚拟麦克风的情况
+  virtualMicAct(act: VirtualMicAct): Promise<void>;   // 恢复录音音量、安装驱动(结果经 onVirtualMic 推来)
+  onVirtualMic(fn: (view: VirtualMicView) => void): void;   // 虚拟麦克风的情况变了
   openDataDir(rel?: string): Promise<void>;           // 打开数据文件夹或其中的路径(/ 分隔)
   onStats(fn: (s: SysStats) => void): void;
 }

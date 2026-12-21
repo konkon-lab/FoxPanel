@@ -57,9 +57,9 @@ function rig(): Rig {
 
 // 每个通道授权的页面类别(按类别的固定顺序，逗号分隔；空 = 页面不可发送)
 const GRANTED: Record<string, readonly Name[]> = {
-  '': ['settingsEvent', 'compListEvent', 'busEvent', 'updateEvent', 'windowPlanEvent', 'logEvent', 'closeAsk', 'statsEvent', 'relayEvent', 'lookEvent', 'visibleEvent', 'padEvent', 'stateEvent'],
+  '': ['settingsEvent', 'compListEvent', 'busEvent', 'updateEvent', 'windowPlanEvent', 'logEvent', 'closeAsk', 'statsEvent', 'relayEvent', 'lookEvent', 'visibleEvent', 'padEvent', 'stateEvent', 'virtualMicEvent'],
   'window': [
-    'init', 'language', 'setApp', 'graphics',
+    'init', 'language', 'setApp', 'graphics', 'virtualMic', 'virtualMicAct',
     'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm', 'xrRestart',
     'marketSearch', 'marketInfo', 'windowPlan',
     'updateState', 'updateCheck', 'updateInstall',
