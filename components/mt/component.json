@@ -1,11 +1,11 @@
 {
   "id": "yanuo.mt",
   "name": {
-    "zh-Hans": "翻译",
-    "zh-Hant": "翻譯",
-    "ja": "翻訳",
-    "en": "Translation",
-    "ko": "번역"
+    "zh-Hans": "键盘翻译",
+    "zh-Hant": "鍵盤翻譯",
+    "ja": "キーボード翻訳",
+    "en": "Keyboard translation",
+    "ko": "키보드 번역"
   },
   "description": {
     "zh-Hans": "发送前翻译为目标语言；翻译由所选的翻译服务完成",

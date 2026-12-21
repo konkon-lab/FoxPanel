@@ -41,7 +41,7 @@
 | `<组件 id> stopped` | 警告 | 所选服务由可用变为不可用，本组件撤销登记 |
 | `<组件 id> is not running` | 警告 | 已选择服务，但加载后 5 秒(`SETTLE_MS`)内始终不可用；每次加载最多记录一次 |
 
-「语音输入」「翻译」开着但没选服务、或所选服务不可用时，`dictation` / `translation` 没有它的登记。这时 `dictation` / `translation` 选用的是它的话，其他同名提供者不会替代(远程服务仅采用被选用的提供者，见 [组件进程](component-process.md#远程服务))：没有语音输入、发送时不翻译。自己提供 `dictation` 或 `translation` 的组件要起作用，须被选用为该服务的提供者。
+「语音输入」「键盘翻译」开着但没选服务、或所选服务不可用时，`dictation` / `translation` 没有它的登记。这时 `dictation` / `translation` 选用的是它的话，其他同名提供者不会替代(远程服务仅采用被选用的提供者，见 [组件进程](component-process.md#远程服务))：没有语音输入、发送时不翻译。自己提供 `dictation` 或 `translation` 的组件要起作用，须被选用为该服务的提供者。
 
 键盘状态的 `outputs`(「发送到」里的开关)是按清单列的，语音合成已启用但不可用时仍列于其中，发送内容无法送达该目标。
 

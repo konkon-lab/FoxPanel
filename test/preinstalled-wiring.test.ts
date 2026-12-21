@@ -73,11 +73,14 @@ test('预装的组合包：百炼和 DeepSeek 各四个组件，包名是组合�
   }
 });
 
-test('组合包里子组件的名字：和语音合成、语音输入、翻译三个组件各语言的名字一样', () => {
+test('组合包里子组件的名字：合成、识别的和语音合成、语音输入两个组件各语言的名字一样；翻译的两家同名，键盘翻译另有自己的名字', () => {
   const nameOf = (id: string): unknown => folders.get(id)?.name ?? assert.fail(id);
-  for (const kind of ['tts', 'asr', 'mt']) {
+  for (const kind of ['tts', 'asr']) {
     for (const vendor of ['bailian', 'deepseek']) assert.deepEqual(nameOf(`yanuo.${kind}-${vendor}`), nameOf(`yanuo.${kind}`), `${kind}-${vendor}`);
   }
+  assert.deepEqual(nameOf('yanuo.mt-bailian'), nameOf('yanuo.mt-deepseek'));
+  assert.deepEqual(nameOf('yanuo.mt'), { 'zh-Hans': '键盘翻译', 'zh-Hant': '鍵盤翻譯', ja: 'キーボード翻訳', en: 'Keyboard translation', ko: '키보드 번역' });
+  assert.notDeepEqual(nameOf('yanuo.mt'), nameOf('yanuo.mt-bailian'));
 });
 
 test('预装列表的默认顺序：语言组件里拼音排最前(没选过语言时用第一个开着的)', () => {

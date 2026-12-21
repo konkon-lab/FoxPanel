@@ -365,7 +365,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 - **仅接受主进程组件的调用。**这三个接口的方法仅应由输入法组件来调。键盘面板的页面也可访问这三个名字(输入法组件的清单 `uses` 里写着)，页面发来的调用送得到提供方，所以实现需自行检查调用者：`caller.where` 不是 `'process'` 的，`send`、`typing`、`clear`、`start`、`stop` 忽略，`translate` 抛出异常(按失败回)。
 - **生效的语音输入的提供方换了**(含没了)时，输入法组件把正在进行的语音输入视为已停止；同一个提供方再发布一次状态不算。输入法组件重载时如果正在语音输入，会调一次 `stop`；它关了、它的进程停了时发不出 `stop`，所以 `dictation` 的实现要订阅远程服务 `keyboard`，状态变成 `null` 时自行停止。
 - 键盘状态的 `outputs` 是装着的发送目标(清单 `provides` 里有 `output` 的组件)，和登记没登记无关：组件开着但没登记(或没发布状态)时照样列在「发送到」里，发送无法到达该组件。
-- **和预装的「语音输入」「翻译」同名。**`dictation`、`translation` 各只有选用的那个提供者生效。预装的语音输入、翻译组件开着但没选服务、或所选服务未就绪时不登记，这时选用的是它的话其他同名提供者不替代。自己提供 `dictation` 或 `translation` 的组件，要被选用成这个服务的提供者才生效(改动 `choose`，见 [组件管理](component-manager.md#改动))。
+- **和预装的「语音输入」「键盘翻译」提供同一个接口。**`dictation`、`translation` 各只有选用的那个提供者生效。预装的语音输入、翻译组件开着但没选服务、或所选服务未就绪时不登记，这时选用的是它的话其他同名提供者不替代。自己提供 `dictation` 或 `translation` 的组件，要被选用成这个服务的提供者才生效(改动 `choose`，见 [组件管理](component-manager.md#改动))。
 
 ```js
 const fromProcess = caller => caller.where === 'process';
