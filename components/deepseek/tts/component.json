@@ -8,13 +8,13 @@
     "ko": "음성 합성"
   },
   "description": {
-    "zh-Hans": "DeepSeek 合成服务，由「语音合成」组件选用",
-    "zh-Hant": "DeepSeek 合成服務，由「語音合成」元件選用",
-    "ja": "DeepSeek の合成サービス。「音声合成」コンポーネントで選択して使用します",
-    "en": "DeepSeek synthesis, used when chosen in the Text to speech component",
-    "ko": "DeepSeek 합성 서비스. 「음성 합성」 컴포넌트에서 선택해 사용합니다"
+    "zh-Hans": "DeepSeek 合成服务，由使用合成服务的功能选用",
+    "zh-Hant": "DeepSeek 合成服務，由使用合成服務的功能選用",
+    "ja": "DeepSeek の合成サービス。合成サービスを使用する機能で選択して使用します",
+    "en": "DeepSeek synthesis, used when chosen in a feature that uses a synthesis provider",
+    "ko": "DeepSeek 합성 서비스. 합성 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

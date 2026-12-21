@@ -13,7 +13,7 @@
     "en": "Alibaba Cloud Bailian synthesis, recognition and translation, sharing one key",
     "ko": "Alibaba Cloud Bailian의 합성, 인식, 번역 서비스. 키 하나를 함께 사용합니다"
   },
-  "version": "1.12.0",
+  "version": "1.12.1",
   "author": "yanuo",
   "license": "MIT",
   "components": [

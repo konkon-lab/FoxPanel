@@ -8,13 +8,13 @@
     "ko": "로컬 번역"
   },
   "description": {
-    "zh-Hans": "在本机运行的翻译服务，无需密钥，模型下载后无需联网，由「翻译」选用",
-    "zh-Hant": "在本機執行的翻譯服務，無需金鑰，模型下載後無需連線，由「翻譯」選用",
-    "ja": "このパソコン上で動作する翻訳サービス。キーは不要で、モデルのダウンロード後はネット接続も不要です。「翻訳」で選択して使用します",
-    "en": "Translation that runs on this computer, with no key needed and no network once the model is downloaded; used when chosen in Translation",
-    "ko": "이 컴퓨터에서 실행되는 번역 서비스. 키가 필요 없고 모델을 내려받은 뒤에는 네트워크도 필요 없으며 「번역」에서 선택해 사용합니다"
+    "zh-Hans": "在本机运行的翻译服务，无需密钥，模型下载后无需联网，由使用翻译服务的功能选用",
+    "zh-Hant": "在本機執行的翻譯服務，無需金鑰，模型下載後無需連線，由使用翻譯服務的功能選用",
+    "ja": "このパソコン上で動作する翻訳サービス。キーは不要で、モデルのダウンロード後はネット接続も不要です。翻訳サービスを使用する機能で選択して使用します",
+    "en": "Translation that runs on this computer, with no key needed and no network once the model is downloaded; used when chosen in a feature that uses a translation provider",
+    "ko": "이 컴퓨터에서 실행되는 번역 서비스. 키가 필요 없고 모델을 내려받은 뒤에는 네트워크도 필요 없으며 번역 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

@@ -8,13 +8,13 @@
     "ko": "로컬 음성"
   },
   "description": {
-    "zh-Hans": "在本机显卡上运行的合成服务，音色可按文字描述设计，无需密钥，由「语音合成」选用",
-    "zh-Hant": "在本機顯示卡上執行的合成服務，音色可依文字描述設計，無需金鑰，由「語音合成」選用",
-    "ja": "このパソコンの GPU で動作する合成サービス。声は文章で説明して作成でき、キーは不要です。「音声合成」で選択して使用します",
-    "en": "Synthesis that runs on this computer's graphics card, with voices designed from a written description and no key needed; used when chosen in Text to speech",
-    "ko": "이 컴퓨터의 그래픽 카드에서 실행되는 합성 서비스. 음색을 글로 설명해 만들 수 있고 키가 필요 없으며 「음성 합성」에서 선택해 사용합니다"
+    "zh-Hans": "在本机显卡上运行的合成服务，音色可按文字描述设计，无需密钥，由使用合成服务的功能选用",
+    "zh-Hant": "在本機顯示卡上執行的合成服務，音色可依文字描述設計，無需金鑰，由使用合成服務的功能選用",
+    "ja": "このパソコンの GPU で動作する合成サービス。声は文章で説明して作成でき、キーは不要です。合成サービスを使用する機能で選択して使用します",
+    "en": "Synthesis that runs on this computer's graphics card, with voices designed from a written description and no key needed; used when chosen in a feature that uses a synthesis provider",
+    "ko": "이 컴퓨터의 그래픽 카드에서 실행되는 합성 서비스. 음색을 글로 설명해 만들 수 있고 키가 필요 없으며 합성 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

@@ -8,13 +8,13 @@
     "ko": "음성 입력"
   },
   "description": {
-    "zh-Hans": "阿里云百炼实时识别服务，由「语音输入」组件选用",
-    "zh-Hant": "阿里雲百煉即時辨識服務，由「語音輸入」元件選用",
-    "ja": "Alibaba Cloud Bailian のリアルタイム認識サービス。「音声入力」コンポーネントで選択して使用します",
-    "en": "Alibaba Cloud Bailian real-time recognition, used when chosen in the Voice input component",
-    "ko": "Alibaba Cloud Bailian 실시간 인식 서비스. 「음성 입력」 컴포넌트에서 선택해 사용합니다"
+    "zh-Hans": "阿里云百炼实时识别服务，由使用识别服务的功能选用",
+    "zh-Hant": "阿里雲百煉即時辨識服務，由使用辨識服務的功能選用",
+    "ja": "Alibaba Cloud Bailian のリアルタイム認識サービス。認識サービスを使用する機能で選択して使用します",
+    "en": "Alibaba Cloud Bailian real-time recognition, used when chosen in a feature that uses a recognition provider",
+    "ko": "Alibaba Cloud Bailian 실시간 인식 서비스. 인식 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.12.0",
+  "version": "1.12.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

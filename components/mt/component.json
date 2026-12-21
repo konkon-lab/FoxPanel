@@ -14,7 +14,7 @@
     "en": "Translates into the target language before sending; translation is done by the chosen provider",
     "ko": "보내기 전에 대상 언어로 번역합니다. 번역은 선택한 번역 서비스가 수행합니다"
   },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
@@ -39,11 +39,11 @@
             "ko": "번역 서비스"
           },
           "hint": {
-            "zh-Hans": "文字由所选组件翻译",
-            "zh-Hant": "文字由所選元件翻譯",
-            "ja": "選択したコンポーネントがテキストを翻訳します",
-            "en": "The selected component translates the text",
-            "ko": "선택한 컴포넌트가 텍스트를 번역합니다"
+            "zh-Hans": "文字由所选组件翻译；此项由所有使用翻译服务的功能共用，在任一处更改后各处同时生效",
+            "zh-Hant": "文字由所選元件翻譯；此項由所有使用翻譯服務的功能共用，在任一處變更後各處同時生效",
+            "ja": "選択したコンポーネントがテキストを翻訳します。この項目は翻訳サービスを使用するすべての機能で共通であり、いずれかで変更するとすべてに反映されます",
+            "en": "The selected component translates the text. This choice is shared by every feature that uses a translation provider; changing it in one place changes it everywhere",
+            "ko": "선택한 컴포넌트가 텍스트를 번역합니다. 이 항목은 번역 서비스를 사용하는 모든 기능이 공유하며, 한 곳에서 변경하면 모든 곳에 적용됩니다"
           },
           "role": "provider",
           "service": "translator"

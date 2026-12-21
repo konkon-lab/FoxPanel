@@ -93,7 +93,7 @@ test('翻译的清单：所选翻译服务为一个 provider 设置项，服务�
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
-  assert.deepEqual([m.id, shapeOf(m).form, m.version, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', '1.0.2', false, 'main.js', undefined, undefined]);
+  assert.deepEqual([m.id, shapeOf(m).form, m.version, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', '1.0.3', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires, m.uses], [['translation'], undefined, ['translator']]);
   assert.deepEqual(m.settings.map(d => d.key), ['provider', 'target']);
   const provider = m.settings.find(d => d.key === 'provider');

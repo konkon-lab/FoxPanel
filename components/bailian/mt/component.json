@@ -8,13 +8,13 @@
     "ko": "번역"
   },
   "description": {
-    "zh-Hans": "阿里云百炼 Qwen-MT 翻译服务，由「翻译」组件选用",
-    "zh-Hant": "阿里雲百煉 Qwen-MT 翻譯服務，由「翻譯」元件選用",
-    "ja": "Alibaba Cloud Bailian Qwen-MT の翻訳サービス。「翻訳」コンポーネントで選択して使用します",
-    "en": "Alibaba Cloud Bailian Qwen-MT translation, used when chosen in the Translation component",
-    "ko": "Alibaba Cloud Bailian Qwen-MT 번역 서비스. 「번역」 컴포넌트에서 선택해 사용합니다"
+    "zh-Hans": "阿里云百炼 Qwen-MT 翻译服务，由使用翻译服务的功能选用",
+    "zh-Hant": "阿里雲百煉 Qwen-MT 翻譯服務，由使用翻譯服務的功能選用",
+    "ja": "Alibaba Cloud Bailian Qwen-MT の翻訳サービス。翻訳サービスを使用する機能で選択して使用します",
+    "en": "Alibaba Cloud Bailian Qwen-MT translation, used when chosen in a feature that uses a translation provider",
+    "ko": "Alibaba Cloud Bailian Qwen-MT 번역 서비스. 번역 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.12.0",
+  "version": "1.12.1",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
