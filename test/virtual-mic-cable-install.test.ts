@@ -1,0 +1,111 @@
+// 安装 VB-CABLE 的流程(src/main/virtual-mic/cable-install.ts)：启动脚本的内容，脚本结果的收窄，各种结果对到的安装结果，
+// 安装程序退出后等端点出现。起进程、查端点、等待都用假的。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  type CableInstallIo, encodeCommand, installCable, launcherScript, powershellOf, readLaunched, SIGNER, type Spawned, systemRootOf,
+} from '../src/main/virtual-mic/cable-install.ts';
+
+const RUN = { systemRoot: 'C:\\Windows', exe: 'C:\\app\\vendor\\vbcable\\VBCABLE_Setup_x64.exe', hwnd: 0x1234n };
+
+// 假的依赖：spawned 是起进程的结果；presentAfter 次查询之后端点才出现(Infinity = 一直没有)
+function io(spawned: Spawned | Error, presentAfter = 0): CableInstallIo & { calls: [string, readonly string[]][]; waited: number; asked: number } {
+  const state = {
+    calls: [] as [string, readonly string[]][], waited: 0, asked: 0,
+    spawn(file: string, args: readonly string[]): Promise<Spawned> {
+      state.calls.push([file, args]);
+      return spawned instanceof Error ? Promise.reject(spawned) : Promise.resolve(spawned);
+    },
+    present: (): boolean => ++state.asked > presentAfter,
+    wait(ms: number): Promise<void> {
+      state.waited += ms;
+      return Promise.resolve();
+    },
+  };
+  return state;
+}
+
+const out = (value: unknown): Spawned => ({ code: 0, stdout: JSON.stringify(value), stderr: '' });
+
+test('SystemRoot 的收窄和 PowerShell 的路径', () => {
+  assert.equal(systemRootOf('D:\\Win'), 'D:\\Win');
+  assert.equal(systemRootOf(undefined), 'C:\\Windows');
+  assert.equal(systemRootOf('Windows'), 'C:\\Windows');
+  assert.equal(powershellOf('C:\\Windows'), 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+});
+
+test('启动脚本：先查驱动装着没有，再核对签名，最后以管理员身份起安装程序并等它退出；路径里的单引号写两遍，句柄按有符号 64 位写', () => {
+  const script = launcherScript({ ...RUN, exe: "C:\\it's\\VBCABLE_Setup_x64.exe", hwnd: 0xffff_ffff_ffff_fff0n });
+  const at = (text: string): number => script.indexOf(text);
+  assert.ok(at("$exe = 'C:\\it''s\\VBCABLE_Setup_x64.exe'") > 0);
+  assert.ok(at("$_.FriendlyName -eq 'VB-Audio Virtual Cable'") > 0);
+  assert.ok(at('Get-PnpDevice') < at('Get-AuthenticodeSignature'));
+  assert.ok(at('Get-AuthenticodeSignature') < at("$start.Verb = 'runas'"));
+  assert.ok(at(`$subject.StartsWith('${SIGNER}')`) > 0);
+  assert.ok(at('[IntPtr][long]-16') > 0);
+  assert.ok(at('$process.WaitForExit()') > at('[System.Diagnostics.Process]::Start($start)'));
+  assert.ok(at("Report @{ result = 'ran'; installed = [bool]$after }") > at('$process.WaitForExit()'));
+  assert.ok(at('NativeErrorCode -eq 1223') > 0);
+});
+
+test('脚本结果的收窄：五种结果，unsigned、failed 要带说明；BOM 和首尾空白不算；别的为 null', () => {
+  assert.deepEqual(readLaunched('{"result":"present"}'), { result: 'present' });
+  assert.deepEqual(readLaunched('\uFEFF {"result":"ran","installed":true}\r\n'), { result: 'ran', installed: true });
+  assert.deepEqual(readLaunched('{"installed":false,"result":"ran"}'), { result: 'ran', installed: false });
+  assert.deepEqual(readLaunched('{"result":"cancelled","message":"x"}'), { result: 'cancelled' });
+  assert.deepEqual(readLaunched('{"result":"unsigned","message":"NotSigned "}'), { result: 'unsigned', message: 'NotSigned ' });
+  assert.deepEqual(readLaunched('{"message":"denied","result":"failed"}'), { result: 'failed', message: 'denied' });
+  for (const bad of ['', 'ran', '[]', 'null', '{"result":"done"}', '{"result":"ran"}', '{"result":"ran","installed":1}', '{"result":"failed"}', '{"result":"unsigned","message":1}']) {
+    assert.equal(readLaunched(bad), null, bad);
+  }
+});
+
+test('安装：不提权地起 PowerShell，脚本经 -EncodedCommand 交给它', async () => {
+  const fake = io(out({ result: 'ran', installed: true }));
+  await installCable(RUN, fake);
+  const [file, args] = fake.calls[0] ?? ['', []];
+  assert.equal(file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  assert.deepEqual(args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand']);
+  assert.equal(args[5], encodeCommand(launcherScript(RUN)));
+  assert.equal(fake.calls.length, 1);
+});
+
+test('安装：安装程序退出后端点已经有了是装好了；过一会儿才出现也是；一直没有算装好了、要重启', async () => {
+  assert.deepEqual(await installCable(RUN, io(out({ result: 'ran', installed: true }))), { kind: 'done', reboot: false });
+  const slow = io(out({ result: 'ran', installed: true }), 3);
+  assert.deepEqual(await installCable(RUN, slow), { kind: 'done', reboot: false });
+  assert.equal(slow.waited, 1500);
+  const never = io(out({ result: 'ran', installed: true }), Infinity);
+  assert.deepEqual(await installCable(RUN, never), { kind: 'done', reboot: true });
+  assert.equal(never.waited, 8000);
+});
+
+test('安装：安装程序退出后系统里没有这个驱动的设备，算没装，不等端点', async () => {
+  const fake = io(out({ result: 'ran', installed: false }));
+  assert.deepEqual(await installCable(RUN, fake), { kind: 'cancelled' });
+  assert.deepEqual([fake.asked, fake.waited], [0, 0]);
+});
+
+test('安装：驱动已经装着、签名不对、确认窗口里没选「是」、起不来，各对到一种结果，都不等端点', async () => {
+  const cases: [unknown, unknown][] = [
+    [{ result: 'present' }, { kind: 'failed', step: 'check', error: 'the driver is already installed', code: 0 }],
+    [{ result: 'unsigned', message: 'NotSigned ' }, { kind: 'failed', step: 'signature', error: 'the setup program is not signed by VB-Audio: NotSigned', code: 0 }],
+    [{ result: 'cancelled' }, { kind: 'cancelled' }],
+    [{ result: 'failed', message: 'The system cannot find the file specified' }, { kind: 'failed', step: 'elevate', error: 'The system cannot find the file specified', code: 0 }],
+  ];
+  for (const [told, want] of cases) {
+    const fake = io(out(told));
+    assert.deepEqual(await installCable(RUN, fake), want);
+    assert.deepEqual([fake.asked, fake.waited], [0, 0]);
+  }
+});
+
+test('安装：PowerShell 起不来、抛出、没给出结果时算 elevate 这一步失败；路径带双引号时不起进程', async () => {
+  assert.deepEqual(await installCable(RUN, io({ error: 'spawn ENOENT' })), { kind: 'failed', step: 'elevate', error: 'spawn ENOENT', code: 0 });
+  assert.deepEqual(await installCable(RUN, io(new Error('spawn EPERM'))), { kind: 'failed', step: 'elevate', error: 'spawn EPERM', code: 0 });
+  assert.deepEqual(await installCable(RUN, io({ code: 1, stdout: '', stderr: ' policy blocked \n' })), { kind: 'failed', step: 'elevate', error: 'policy blocked', code: 0 });
+  assert.deepEqual(await installCable(RUN, io({ code: null, stdout: 'garbage', stderr: '' })), { kind: 'failed', step: 'elevate', error: 'PowerShell exited without an exit code', code: 0 });
+  const quoted = io(out({ result: 'ran', installed: true }));
+  assert.equal((await installCable({ ...RUN, exe: 'C:\\a"b.exe' }, quoted)).kind, 'failed');
+  assert.equal(quoted.calls.length, 0);
+});

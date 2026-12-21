@@ -40,6 +40,11 @@ export class MainWindow {
     return this.window?.webContents ?? null;
   }
 
+  // 窗口的原生句柄(Windows 上是 HWND)，按无符号 64 位读取；窗口未打开或已关闭时为 0
+  nativeHandle(): bigint {
+    return this.window?.getNativeWindowHandle().readBigUInt64LE(0) ?? 0n;
+  }
+
   send(channel: string, ...args: unknown[]): void {
     this.webContents?.send(channel, ...args);
   }

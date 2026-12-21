@@ -65,6 +65,13 @@ class FakeBrowserWindow extends EventEmitter {
 
   setBackgroundColor(): void { /* 底色不在这里测 */ }
 
+  // 原生句柄：8 个字节，最高位是 1(按无符号读才对)
+  getNativeWindowHandle(): Buffer {
+    const handle = Buffer.alloc(8);
+    handle.writeBigUInt64LE(0x8000_0000_0001_0000n + BigInt(this.n));
+    return handle;
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
@@ -155,6 +162,13 @@ function mainWindow(): Rig {
   assert.ok(win);
   return { main, win, app, closed, ended };
 }
+
+test('主窗口：原生句柄按无符号 64 位读；关了时是 0', () => {
+  const { main, win } = mainWindow();
+  assert.equal(main.nativeHandle(), 0x8000_0000_0001_0000n + BigInt(win.n));
+  win.destroy();
+  assert.equal(main.nativeHandle(), 0n);
+});
 
 test('主窗口：建好后在加载页面之前交给 opened；用的是给它的 preload', () => {
   const { win } = mainWindow();
