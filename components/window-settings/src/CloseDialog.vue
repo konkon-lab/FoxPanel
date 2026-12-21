@@ -19,7 +19,7 @@ function answer(action: CloseAction | null): void {
 
 <template>
   <n-modal :show="asking" :mask-closable="true" :auto-focus="false" @update:show="(v: boolean) => !v && answer(null)">
-    <section class="dialog" role="dialog" aria-labelledby="close-title" aria-modal="true">
+    <div class="dialog" role="dialog" aria-labelledby="close-title" aria-modal="true">
       <h2 id="close-title">{{ t('tray.closeTitle') }}</h2>
       <p>{{ t('tray.closeBody') }}</p>
       <footer>
@@ -29,7 +29,7 @@ function answer(action: CloseAction | null): void {
         <n-button @click="answer('quit')">{{ t('tray.quit') }}</n-button>
         <n-button type="primary" @click="answer('tray')">{{ t('tray.minimizeToTray') }}</n-button>
       </footer>
-    </section>
+    </div>
   </n-modal>
 </template>
 

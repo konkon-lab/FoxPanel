@@ -232,7 +232,7 @@ async function install(): Promise<void> {
     </main>
 
     <n-modal v-model:show="show" @after-leave="confirming = null">
-      <section v-if="confirming" class="dialog" role="dialog" :aria-label="t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version })">
+      <div v-if="confirming" class="dialog" role="dialog" :aria-label="t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version })">
         <h2>{{ t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version }) }}</h2>
         <p class="meta">{{ t('mk.from', { pkg: confirming.item.name, license: confirming.pkg.license || '—', who: confirming.item.publisher || '—' }) }}</p>
         <p v-if="replaces !== null" class="meta">{{ t('mk.replaces', { version: replaces }) }}</p>
@@ -255,7 +255,7 @@ async function install(): Promise<void> {
           <n-button quaternary @click="show = false">{{ t('mk.cancel') }}</n-button>
           <n-button type="primary" :disabled="blocked" @click="install">{{ t('mk.install') }}</n-button>
         </footer>
-      </section>
+      </div>
     </n-modal>
   </div>
 </template>

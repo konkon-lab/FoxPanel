@@ -39,7 +39,7 @@ function onButton(): void {
 
 <template>
   <n-modal :show="show" :mask-closable="true" :auto-focus="false" @update:show="(v: boolean) => !v && later()">
-    <section class="dialog" role="dialog" aria-labelledby="update-title" aria-modal="true">
+    <div class="dialog" role="dialog" aria-labelledby="update-title" aria-modal="true">
       <header>
         <div class="head">
           <h2 id="update-title">{{ t('upd.found', { v: store.update.version ?? '' }) }}</h2>
@@ -71,7 +71,7 @@ function onButton(): void {
         <n-button size="large" quaternary @click="later">{{ t('upd.later') }}</n-button>
         <n-button size="large" type="primary" :disabled="button.disabled" @click="onButton">{{ t(button.text) }}</n-button>
       </footer>
-    </section>
+    </div>
   </n-modal>
 </template>
 

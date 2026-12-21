@@ -23,7 +23,7 @@ function confirm(): void {
 
 <template>
   <n-modal v-model:show="show" :auto-focus="input !== undefined">
-    <section class="dialog" role="dialog" :aria-label="title">
+    <div class="dialog" role="dialog" :aria-label="title">
       <h2>{{ title }}</h2>
       <p v-if="body">{{ body }}</p>
       <ul v-if="items?.length" class="items">
@@ -35,7 +35,7 @@ function confirm(): void {
         <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>
         <n-button :type="danger ? 'error' : 'primary'" @click="confirm">{{ ok }}</n-button>
       </footer>
-    </section>
+    </div>
   </n-modal>
 </template>
 

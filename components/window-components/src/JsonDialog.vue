@@ -29,7 +29,7 @@ function apply(): void {
 
 <template>
   <n-modal v-model:show="show" :auto-focus="false">
-    <section class="dialog" role="dialog" :aria-label="t('cp.editJson')">
+    <div class="dialog" role="dialog" :aria-label="t('cp.editJson')">
       <h2>{{ t('cp.editJson') }} · {{ label }}</h2>
       <n-input v-model:value="text" type="textarea" class="mono" :autosize="{ minRows: 4, maxRows: 16 }" :status="bad ? 'error' : 'success'" />
       <p v-if="bad" class="error">{{ t('cp.jsonError') }}</p>
@@ -37,7 +37,7 @@ function apply(): void {
         <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>
         <n-button type="primary" @click="apply">{{ t('cp.apply') }}</n-button>
       </footer>
-    </section>
+    </div>
   </n-modal>
 </template>
 

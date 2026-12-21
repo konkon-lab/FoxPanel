@@ -69,9 +69,8 @@ function ok(): void {
 </script>
 
 <template>
-  <!-- 不锁焦点：Naive 的焦点锁会使新建文件夹的原生输入框失去焦点 -->
-  <n-modal :show="show" :auto-focus="false" :trap-focus="false" @update:show="(v: boolean) => emit('update:show', v)">
-    <section class="picker" role="dialog" :aria-label="title">
+  <n-modal :show="show" :auto-focus="false" @update:show="(v: boolean) => emit('update:show', v)">
+    <div class="picker" role="dialog" :aria-label="title">
       <header>
         <h2>{{ title }}</h2>
         <button type="button" class="x" :title="t('comp.cancel')" :aria-label="t('comp.cancel')" @click="close"><x :size="16" /></button>
@@ -103,7 +102,7 @@ function ok(): void {
           <n-button type="primary" @click="ok">{{ t('cp.apply') }}</n-button>
         </span>
       </footer>
-    </section>
+    </div>
   </n-modal>
 </template>
 
