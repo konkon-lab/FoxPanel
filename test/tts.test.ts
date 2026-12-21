@@ -99,7 +99,21 @@ test('语音合成的清单：选用哪个合成服务是一个 provider 设置�
   const def = r.manifest.settings.find(d => d.key === 'provider');
   assert.deepEqual([def?.type, def?.type === 'provider' && def.service], ['provider', 'synthesizer']);
   assert.deepEqual([r.manifest.window, r.manifest.provides, r.manifest.uses], [undefined, ['output'], ['synthesizer']]);
-  assert.deepEqual(r.manifest.dashboard?.keys, ['provider', 'outputDevice', 'monitor', 'monitorDevice']);
+  assert.deepEqual(r.manifest.dashboard?.keys, ['provider', 'output', 'outputDevice', 'monitor', 'monitorDevice']);
+});
+
+test('语音合成的清单：输出到哪里是分段按钮，默认播放设备；播放设备一项只在输出到播放设备时显示，本地监听和监听设备一直显示', () => {
+  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts', 'component.json'), 'utf8'));
+  const r = parseManifest(raw);
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
+  const settings = r.manifest.settings;
+  assert.deepEqual(settings.map(d => d.key), ['provider', 'output', 'outputDevice', 'monitor', 'monitorDevice']);
+  const output = settings.find(d => d.key === 'output');
+  assert.deepEqual(
+    output?.type === 'select' && [output.radio, output.default, output.options.map(o => o.value)],
+    [true, 'device', ['device', 'virtualMic']],
+  );
+  assert.deepEqual(settings.map(d => d.visible), [undefined, undefined, { output: ['device'] }, undefined, undefined]);
 });
 
 test('语音合成：订阅合成服务的全部提供方，等结果最多 45 秒；选用的合成服务可用后才登记为仅接收发送的发送目标', async () => {

@@ -8,13 +8,13 @@
     "ko": "음성 합성"
   },
   "description": {
-    "zh-Hans": "发送时朗读译文，播放到选定设备；合成由所选的合成服务完成",
-    "zh-Hant": "傳送時朗讀譯文，播放到選定的裝置；合成由所選的合成服務完成",
-    "ja": "送信時に訳文を読み上げ、選択したデバイスで再生します。合成は選択した合成サービスが行います",
-    "en": "Reads the translation aloud when sending and plays it on the selected device; synthesis is done by the chosen provider",
-    "ko": "보낼 때 번역문을 읽어 주고 선택한 장치로 재생합니다. 합성은 선택한 합성 서비스가 수행합니다"
+    "zh-Hans": "发送时朗读译文，播放到选定设备或送入虚拟麦克风；合成由所选的合成服务完成",
+    "zh-Hant": "傳送時朗讀譯文，播放到選定的裝置或送入虛擬麥克風；合成由所選的合成服務完成",
+    "ja": "送信時に訳文を読み上げ、選択したデバイスで再生するか仮想マイクに送ります。合成は選択した合成サービスが行います",
+    "en": "Reads the translation aloud when sending and plays it on the selected device or sends it into the virtual microphone; synthesis is done by the chosen provider",
+    "ko": "보낼 때 번역문을 읽어 주고 선택한 장치로 재생하거나 가상 마이크로 보냅니다. 합성은 선택한 합성 서비스가 수행합니다"
   },
-  "version": "1.0.2",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
@@ -50,6 +50,55 @@
           "service": "synthesizer"
         }
       },
+      "output": {
+        "type": "union",
+        "list": [
+          {
+            "type": "const",
+            "value": "device",
+            "meta": {
+              "description": {
+                "zh-Hans": "播放设备",
+                "zh-Hant": "播放裝置",
+                "ja": "再生先",
+                "en": "Playback device",
+                "ko": "재생 장치"
+              }
+            }
+          },
+          {
+            "type": "const",
+            "value": "virtualMic",
+            "meta": {
+              "description": {
+                "zh-Hans": "虚拟麦克风",
+                "zh-Hant": "虛擬麥克風",
+                "ja": "仮想マイク",
+                "en": "Virtual microphone",
+                "ko": "가상 마이크"
+              }
+            }
+          }
+        ],
+        "meta": {
+          "description": {
+            "zh-Hans": "输出到",
+            "zh-Hant": "輸出到",
+            "ja": "出力先",
+            "en": "Output to",
+            "ko": "출력 대상"
+          },
+          "hint": {
+            "zh-Hans": "选择虚拟麦克风时，其他程序将合成的语音作为麦克风输入接收；须先在「设置 → 虚拟麦克风」中安装虚拟麦克风",
+            "zh-Hant": "選擇虛擬麥克風時，其他程式將合成的語音作為麥克風輸入接收；須先在「設定 → 虛擬麥克風」中安裝虛擬麥克風",
+            "ja": "仮想マイクを選択すると、合成した音声が他のアプリにマイク入力として届きます。あらかじめ「設定 → 仮想マイク」で仮想マイクをインストールしてください",
+            "en": "With the virtual microphone, other programs receive the synthesized speech as microphone input; install the virtual microphone first under Settings → Virtual microphone",
+            "ko": "가상 마이크를 선택하면 합성된 음성이 다른 프로그램에 마이크 입력으로 전달됩니다. 먼저 「설정 → 가상 마이크」에서 가상 마이크를 설치해야 합니다"
+          },
+          "role": "radio",
+          "default": "device"
+        }
+      },
       "outputDevice": {
         "type": "string",
         "meta": {
@@ -67,7 +116,10 @@
             "en": "Audio output device",
             "ko": "소리 출력 장치"
           },
-          "role": "audioOutput"
+          "role": "audioOutput",
+          "visible": {
+            "output": "device"
+          }
         }
       },
       "monitor": {
@@ -115,6 +167,7 @@
     },
     "keys": [
       "provider",
+      "output",
       "outputDevice",
       "monitor",
       "monitorDevice"
