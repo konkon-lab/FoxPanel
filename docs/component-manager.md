@@ -8,7 +8,7 @@
 |---|---|
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
-| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组里组合包的位置(`packedGroups`) |
+| `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组树的收窄(`readGroups`)、分组树里组合包的位置(`packedGroups`) |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
@@ -75,11 +75,11 @@
 
 组件行的 `pack` 等于 `PackInfo.name`，当且仅当它的 id 在这个包的 `ids` 里。同一个标识读到两份时(构建产物和同名的 npm 包)合成一条：名字、简介、版本、许可证取后读取的一份，`ids` 合并。
 
-**分组里的位置**(`settings.ts` 的 `packedGroups`)。包里领头的组件是 `PackInfo.lead`：主组件，没有主组件时是 `ids` 的第一个。组合包的位置以领头的组件在 `groups` 里的位置为准：
+**分组里的位置**(`settings.ts` 的 `packedGroups`)。包里领头的组件是 `PackInfo.lead`：主组件，没有主组件时是 `ids` 的第一个。组合包的位置以领头的组件在分组树 `groups` 里的位置为准，树的各层(顶层和各级分组)都这样规整：
 
-- 包里别的组件紧跟在领头的后面，按 `pack.json` 的顺序；领头的不在任何分组里时，别的也都不在分组里。
+- 包里别的组件紧跟在领头的后面，按 `pack.json` 的顺序；领头的不在分组树里时，别的也都不在。
 - 每次扫描之后、每次 `groups` 改动归并时都这样规整并保存。主窗口发来的将子组件单独移至别处的 `groups`，保存结果仍将其置于领头组件之后。
-- `groups` 的格式不变，里面只有组件 id；哪些组件归为一层由已安装的包决定，不写进配置。`order`(全部组件的顺序)不因此改动。
+- `groups` 里没有组合包这一层，包的成员就是相邻的几个组件 id；哪些组件归为一层由已安装的包决定，不写进配置。`order`(全部组件的顺序)不因此改动。
 - 位置只是显示的位置：挪动不改开关和设置；换版本、重启后位置照旧。
 **安装、换版本、卸载**都以包为单位：
 
@@ -103,7 +103,7 @@
 ]
 ```
 
-顶层的每一项是一个组件 id，或一个分组 `{ group, ids }`。全部 id 的先后是默认顺序；分组是首次启动(配置里还没有 `groups`)时的分组，分组的 id 和名字都取 `group`(`readPreinstalled` 读出来)。
+顶层的每一项是一个组件 id，或一个分组 `{ group, ids }`。全部 id 的先后是默认顺序；这份列表也是首次启动(配置里还没有 `groups`)时的分组树：顶层各项的顺序和文件一致，分组的 id 和名字都取 `group`、成员是 `ids`(`readPreinstalled` 读出来)。
 
 打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
 
@@ -154,12 +154,12 @@
 | `chosen` | `{ 键: 组件 id }` | 选用记录。键有四种：服务名(这个服务选用的提供者)、`slot:<插槽名>`(单选插槽选用的部件)、`skin:`(选用的皮肤)、`panel:<插槽名>`(几块面板都声明了这个插槽时，部件所装入的面板)。写进去的时候：改动 `choose`、`use`、保存选用组件的设置项(`provider`)；一次改动或安装让一个键下开着的组件(服务的提供者、单选插槽的部件、皮肤、声明同一个插槽的面板)从一个变成几个时，将原有组件记为选用；改动 `none`、卸载被选用的组件时去掉 |
 | `dev` | `string[]` | 登记的开发文件夹(绝对路径) |
 | `devMode` | `boolean` | 开发者模式 |
-| `groups` | `{ id, name, ids }[]` | 组件页的分组：数组顺序是分组的顺序，`ids` 是成员的顺序；不在分组里的组件在顶层。组合包中的组件排在领头组件之后(见「组合包」) |
+| `groups` | `GroupItem[]` | 组件页的分组树：顶层各项的数组，每一项是组件 id 或分组 `{ id, name, items }`，`items` 里同样是组件 id 或分组，数组顺序是树里的顺序；哪里都没列的组件排在顶层最后。组合包中的组件排在领头组件之后(见「组合包」) |
 | `folded` | `string[]` | 折叠着的分组，写成 `u:<分组 id>` |
 | `names` | `{ 组件 id: 显示名 }` | 用户起的显示名，没有时用清单的 `name` |
 | `market` | `{ registry, scripts }` | 组件市场：仓库地址(只认 http / https，默认 `https://registry.npmmirror.com`)、是否执行包里的安装脚本(默认 `false`) |
 
-读取时缺的项用默认值，格式不对的项丢掉。分组的规则：id 是 1–32 个小写字母、数字和 `-`，不能重复；名字不能为空，最长 40 个字符；一个组件只算在第一个列出它的分组里。显示名也最长 40 个字符。
+读取时缺的项用默认值，格式不对的项丢掉。分组树的规则(`readGroups`)：分组的 id 是 1–32 个小写字母、数字和 `-`，全树不能重复；名字不能为空，最长 40 个字符；不合格的分组连同它的成员丢掉。一个组件只算第一次出现的位置(从上到下)。分组最多套 3 层(`src/shared/groups.ts` 的 `GROUP_DEPTH`)，更深的分组不成层，成员并入上一层的原位置。分组的成员只认 `items`。显示名也最长 40 个字符。
 
 ## 开着的组件
 
@@ -204,7 +204,7 @@
 | `choose` | `service`、`id` | 选用一个服务的提供者：`id` 要是装着的、清单 `provides` 里有这个服务的组件(只在这次运行加载的不算)，记进选用记录并打开它，连带打开它依赖的组件；`id` 是空字符串时去掉这个服务的选用记录。`service` 写 `panel:<插槽名>` 时选的是这个插槽的部件装进哪块面板，`id` 要是清单 `panel.slots` 里写了这个插槽的面板 |
 | `devMode` | `on` | 开关开发者模式 |
 | `market` | `market` | 组件市场的仓库地址和安装脚本开关 |
-| `groups` | `groups` | 整体替换分组；组合包中的组件规整至领头组件之后(见「组合包」) |
+| `groups` | `groups` | 整体替换分组树(按上面的规则收窄)；组合包中的组件规整至领头组件之后(见「组合包」) |
 | `fold` | `key`、`folded` | 折叠或展开一个分组 |
 | `name` | `id`、`name` | 显示名；空字符串 = 用清单的名字 |
 
