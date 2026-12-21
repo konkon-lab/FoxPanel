@@ -1,12 +1,13 @@
-<!-- 分组页：标题行(停用分组、重命名、移除分组、新建分组、安装组件)；分组设置(名字、默认折叠)；组件列表(拖动排序、开关)。
+<!-- 分组页：标题行(停用分组、重命名、移除分组、新建子分组、新建分组、安装组件)；分组设置(名字、默认折叠)；
+     成员列表(组件、组合包和分组交错，拖动排序；组件带开关，分组占一行、点名字打开它的分组页)。停用和保护名单按各级分组里的全部组件算。
      「加载失败」页面列出清单有误的文件夹 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
-import { Folder, FolderPlus, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
+import { Folder, FolderPlus, FolderTree, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
 import { fox, nav, openGroup, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
-import { BROKEN_KEY, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
+import { BROKEN_KEY, canNest, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { patch, run } from './ops.ts';
 import { itemKey, type PackNode } from './pack-tree.ts';
@@ -27,31 +28,48 @@ const broken = computed(() => props.groupKey === BROKEN_KEY);
 const node = computed(() => findGroup(props.groupKey));
 const title = computed(() => t('cp.groupTitle', { name: broken.value ? t('cp.group.broken') : node.value?.title ?? '' }));
 
-// 可在此停用的成员：已启用且非单选类别
-const running = computed(() => (node.value?.rows ?? []).filter(r => r.on && r.single === undefined));
+// 可在此停用的成员(含各级分组里的)：已启用且非单选类别
+const running = computed(() => (node.value?.all ?? []).filter(r => r.on && r.single === undefined));
 async function disableAll(): Promise<void> {
   for (const r of running.value) await patch({ kind: 'on', id: r.id, on: false });
 }
-async function addGroup(): Promise<void> {
-  const key = await newGroup();
+// 新建分组并打开它的分组页：inside 为真时建在此分组里，否则建在顶层
+async function addGroup(inside: boolean): Promise<void> {
+  const key = await newGroup(inside ? props.groupKey : undefined);
   if (key) nav.group = key;
 }
 
-// 分组里有保护名单里的组件时不能停用、不能删
-const locked = computed(() => hasProtected(node.value?.rows ?? []));
+// 分组里(含各级分组里)有保护名单里的组件时不能停用、不能删
+const locked = computed(() => hasProtected(node.value?.all ?? []));
 const renaming = ref(false);
 const removing = ref(false);
 const actions = computed<HeadAction[]>(() => [
   { title: t('cp.disableGroup'), icon: Square, disabled: locked.value || !running.value.length, run: () => void disableAll() },
   { title: t('cp.rename'), icon: Pencil, disabled: !node.value, run: () => { renaming.value = true; } },
   { title: t('cp.removeGroup'), icon: Trash2, disabled: !node.value || locked.value, run: () => { removing.value = true; } },
-  { title: t('cp.newGroup'), icon: FolderPlus, run: () => void addGroup() },
+  { title: t('cp.newSubgroup'), icon: FolderTree, disabled: !node.value || !canNest(node.value), run: () => void addGroup(true) },
+  { title: t('cp.newGroup'), icon: FolderPlus, run: () => void addGroup(false) },
 ]);
 function remove(): void {
   if (!node.value) return;
   removeGroup(node.value.group.id);
   nav.group = null;
 }
+
+// 直接在此分组里的分组数
+const inner = computed(() => (node.value?.items ?? []).filter(it => it.kind === 'group').length);
+// 移除确认框的正文：直接在此分组里的组件和分组移到哪里；分组是空的时只有问句
+const removal = computed(() => {
+  const g = node.value;
+  if (!g) return '';
+  const ask = t('cp.removeConfirm', { name: g.group.name });
+  const n = g.rows.length;
+  const m = inner.value;
+  if (!n && !m) return ask;
+  const parent = g.parent === null ? undefined : findGroup(g.parent);
+  const to = parent ? t('cp.removeToGroup', { name: parent.title }) : t('cp.removeToTop');
+  return ask + t(n && m ? 'cp.removeMovesBoth' : n ? 'cp.removeMovesRows' : 'cp.removeMovesGroups', { n, m, to });
+});
 
 // 名称输入框的文本：与分组名称同步，失去焦点或按回车时保存；清空或未修改时恢复分组名称
 const name = ref('');
@@ -90,8 +108,6 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
       </notice>
     </template>
     <template v-else-if="node">
-      <notice tone="info">{{ t('cp.groupUser') }}</notice>
-
       <detail-section :title="t('cp.groupSettings')" legend="GROUP" tight>
         <detail-row :title="t('cp.groupName')" :desc="t('cp.groupNameDesc')">
           <n-input
@@ -104,7 +120,7 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
         </detail-row>
       </detail-section>
 
-      <detail-section :title="t('cp.groupMembers')" :legend="node.rows.length" tight>
+      <detail-section :title="t('cp.groupMembers')" :legend="node.rows.length + inner" tight>
         <template #body>
           <p class="meta">{{ t('cp.groupMembersDesc') }}</p>
           <div v-if="node.items.length" class="list">
@@ -152,7 +168,7 @@ const removeBroken = (folder: string): void => void run(fox.compRemoveBroken(fol
 
     <template #dialogs>
       <ask-dialog v-if="node" v-model:show="renaming" :title="t('cp.rename')" :input="node.group.name" :ok="t('cp.apply')" @ok="(v: string) => renameGroup(node!.group.id, v)" />
-      <ask-dialog v-if="node" v-model:show="removing" :title="t('cp.removeGroup')" :body="t('cp.removeConfirm', { name: node.group.name })" :ok="t('cp.removeGroup')" danger @ok="remove" />
+      <ask-dialog v-if="node" v-model:show="removing" :title="t('cp.removeGroup')" :body="removal" :foot="t('cp.removeKeeps')" :ok="t('cp.removeGroup')" danger @ok="remove" />
     </template>
   </pane-view>
 </template>
