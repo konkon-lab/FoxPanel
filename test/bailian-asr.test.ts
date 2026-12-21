@@ -103,7 +103,7 @@ test('识别连接：地址、请求头和 run-task 指令；task-started 之前
   const taskId = /"task_id":"([0-9a-f]{32})"/.exec(runTask)?.[1];
   assert.ok(taskId);
   assert.equal(runTask, `{"header":{"action":"run-task","task_id":"${taskId}","streaming":"duplex"},"payload":{"task_group":"audio","task":"asr","function":"recognition",`
-    + '"model":"fun-asr-realtime","parameters":{"format":"pcm","sample_rate":16000,"semantic_punctuation_enabled":false,"max_sentence_silence":400,'
+    + '"model":"fun-asr-realtime","parameters":{"format":"pcm","sample_rate":16000,"max_sentence_silence":400,'
     + '"heartbeat":true,"language_hints":["zh"]},"input":{}}}');
 
   for (let i = 0; i < 60; i++) asr.push(frame());
@@ -207,6 +207,38 @@ test('识别连接：仅处理当前连接的消息——停止后、重新开�
   asr.stop();
 });
 
+test('识别连接：task-started 之前收到 task-failed 时报出原因并放弃，不重连；之后的音频不发送', t => {
+  useFakes(t);
+  let sent = 0;
+  let gaveUp = 0;
+  const errors: string[] = [];
+  const asr = new AsrStream({ text: () => undefined, sent: n => { sent += n; }, gaveUp: () => gaveUp++, error: m => errors.push(m) });
+  asr.start('sk-test', OPTS);
+  const ws = last();
+  ws.readyState = FakeSocket.OPEN;
+  ws.emit('open');
+  asr.push(frame());
+  ws.emit('message', { data: '{"header":{"event":"task-failed","error_code":"ModelNotFound","error_message":"Model not exist."}}' });
+  assert.deepEqual([errors, gaveUp, ws.readyState], [['Model not exist.'], 1, 3]);
+  t.mock.timers.tick(RECONNECT_MS);
+  asr.push(frame());
+  assert.deepEqual([FakeSocket.all.length, sent], [1, 0]);
+});
+
+test('识别连接：task-started 之后收到 task-failed 时报出原因，断开后重连', t => {
+  useFakes(t);
+  const errors: string[] = [];
+  const asr = new AsrStream({ text: () => undefined, sent: () => undefined, gaveUp: () => assert.fail('不该放弃'), error: m => errors.push(m) });
+  asr.start('sk-test', OPTS);
+  const ws = last();
+  ws.begin();
+  ws.emit('message', { data: '{"header":{"event":"task-failed","error_message":"timeout"}}' });
+  assert.deepEqual([errors, ws.readyState], [['timeout'], 3]);
+  t.mock.timers.tick(RECONNECT_MS);
+  assert.equal(FakeSocket.all.length, 2);
+  asr.stop();
+});
+
 // ---------- 组件 ----------
 
 // 组件自己的设置
@@ -223,6 +255,12 @@ test('百炼识别服务的清单：提供 recognizer，由语音输入选用；
   assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-bailian', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires, m.uses], [['recognizer'], ['aliyun'], ['usage']]);
   assert.deepEqual(m.settings.map(d => d.key), ['model', 'language']);
+  const model = m.settings.find(d => d.key === 'model');
+  assert.ok(model?.type === 'select');
+  assert.deepEqual([model.default, model.options.map(o => o.value)], ['qwen-audio-3.1-asr-flash-message', [
+    'qwen-audio-3.1-asr-flash-message', 'qwen-audio-3.1-asr-flash-streaming', 'qwen-audio-3.0-asr-flash-streaming',
+    'fun-asr-realtime', 'fun-asr-realtime-2026-02-28', 'paraformer-realtime-v2',
+  ]]);
   const language = m.settings.find(d => d.key === 'language');
   assert.ok(language?.type === 'select');
   assert.deepEqual([language.default, language.options.map(o => o.value)], ['zh', ['zh', 'en', 'ja']]);
@@ -273,6 +311,19 @@ test('百炼识别服务：密钥和接入域名依据 aliyun 服务提供的设
   for (let i = 0; i < 10; i++) asr.audio(1);
   asr.end(1);
   assert.deepEqual(asr.usage, [{ item: 'my-asr', amount: { seconds: 1 } }]);
+});
+
+test('百炼识别服务：模型在服务端不可用时，本次识别发布 failed，日志里是服务端给的原因，不重连', t => {
+  useFakes(t);
+  const asr = mountRecognizer(asrPlugin, { model: 'paraformer-realtime-v2', language: 'zh' }, EXPOSED);
+  asr.begin(1);
+  const ws = last();
+  ws.readyState = FakeSocket.OPEN;
+  ws.emit('open');
+  ws.emit('message', { data: '{"header":{"event":"task-failed","error_code":"ModelNotFound","error_message":"Model not exist."}}' });
+  t.mock.timers.tick(RECONNECT_MS);
+  assert.deepEqual([asr.failed(), asr.logs, FakeSocket.all.length, asr.usage], [1, ['warn recognize: Model not exist.'], 1, []]);
+  asr.end(1);
 });
 
 test('百炼识别服务：断线后等待重连期间说话结束，本次到期不再重连；下一次仅使用其自身的连接', t => {

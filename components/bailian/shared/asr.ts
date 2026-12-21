@@ -1,4 +1,4 @@
-// 阿里云百炼 Fun-ASR 实时识别(双工 WebSocket)：持续发送 16 kHz PCM，按句回调识别文本。
+// 阿里云百炼实时识别(双工 WebSocket)：持续发送 16 kHz PCM，按句回调识别文本。
 
 import crypto from 'node:crypto';
 import { isObject } from '../../_shared/util.ts';
@@ -63,6 +63,12 @@ export function parseAsrMessage(raw: string): AsrEvent {
   }
 }
 
+// 个别模型在 run-task 里多带的参数：半句的输出(该模型默认只出整句)、近距离拾音的断句模型
+const MODEL_PARAMETERS: Readonly<Record<string, Readonly<Record<string, boolean | string>>>> = {
+  'qwen-audio-3.1-asr-flash-message': { intermediate_result_enabled: true, vad_model: 'near_meeting_16k' },
+  'qwen-audio-3.1-asr-flash-streaming': { vad_model: 'near_meeting_16k' },
+};
+
 // run-task 指令：PCM 16 kHz，按停顿断句
 export function runTaskMessage(taskId: string, opts: AsrOptions): string {
   return JSON.stringify({
@@ -70,8 +76,8 @@ export function runTaskMessage(taskId: string, opts: AsrOptions): string {
     payload: {
       task_group: 'audio', task: 'asr', function: 'recognition', model: opts.model,
       parameters: {
-        format: 'pcm', sample_rate: ASR_SAMPLE_RATE, semantic_punctuation_enabled: false,
-        max_sentence_silence: SENTENCE_SILENCE_MS, heartbeat: true, language_hints: [opts.language],
+        format: 'pcm', sample_rate: ASR_SAMPLE_RATE, max_sentence_silence: SENTENCE_SILENCE_MS,
+        heartbeat: true, language_hints: [opts.language], ...MODEL_PARAMETERS[opts.model],
       },
       input: {},
     },
@@ -156,11 +162,22 @@ export class AsrStream {
     } else if (ev.kind === 'text') {
       if (ev.text) this.handlers.text(ev.text, ev.final);
     } else if (ev.kind === 'failed') {
-      this.handlers.error(ev.message);
-      ws.close();
+      if (this.started) {
+        this.handlers.error(ev.message);
+        ws.close();
+      } else {
+        this.abandon(ev.message);
+      }
     } else if (ev.kind === 'finished') {
       ws.close();
     }
+  }
+
+  // 报出原因、断开连接，不再重连
+  private abandon(message: string): void {
+    this.handlers.error(message);
+    this.stop();
+    this.handlers.gaveUp();
   }
 
   // 连接断开：还要识别就隔 RECONNECT_MS 重连；连续 MAX_FAILS 次没进入 task-started 就放弃
@@ -171,9 +188,7 @@ export class AsrStream {
     this.started = false;
     if (!this.wanted) return;
     if (this.fails >= MAX_FAILS) {
-      this.wanted = false;
-      this.handlers.error('识别连接连续失败，已停止(请检查 API Key 和网络)');
-      this.handlers.gaveUp();
+      this.abandon('识别连接连续失败，已停止(请检查 API Key 和网络)');
       return;
     }
     setTimeout(() => { if (this.wanted && !this.ws) this.connect(); }, RECONNECT_MS);

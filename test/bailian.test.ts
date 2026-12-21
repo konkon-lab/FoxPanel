@@ -65,6 +65,16 @@ test('run-task 指令带模型、16 kHz PCM 和识别语言', () => {
   assert.deepEqual(m.payload.parameters.language_hints, ['ja']);
 });
 
+test('run-task 指令的参数：各模型共用五项；qwen-audio-3.1 的两个模型另带近距离拾音的断句模型，其中 message 模型打开半句输出', () => {
+  const parameters = (model: string): unknown => (JSON.parse(runTaskMessage('abc', { url: 'wss://x', model, language: 'zh' })) as { payload: { parameters: unknown } }).payload.parameters;
+  const common = { format: 'pcm', sample_rate: 16000, max_sentence_silence: 400, heartbeat: true, language_hints: ['zh'] };
+  for (const model of ['qwen-audio-3.0-asr-flash-streaming', 'fun-asr-realtime', 'fun-asr-realtime-2026-02-28', 'paraformer-realtime-v2', 'my-asr']) {
+    assert.deepEqual(parameters(model), common, model);
+  }
+  assert.deepEqual(parameters('qwen-audio-3.1-asr-flash-streaming'), { ...common, vad_model: 'near_meeting_16k' });
+  assert.deepEqual(parameters('qwen-audio-3.1-asr-flash-message'), { ...common, intermediate_result_enabled: true, vad_model: 'near_meeting_16k' });
+});
+
 test('自定义音色绑定了模型时用它的模型，其他音色用设置里的模型', () => {
   const customVoices = [{ name: '我的声音', id: 'cosyvoice-v3.5-plus-abc', model: 'cosyvoice-v3.5-plus' }, { name: '没绑模型', id: 'x1', model: '' }];
   assert.equal(modelFor({ model: 'cosyvoice-v3-flash', voice: 'cosyvoice-v3.5-plus-abc', customVoices }), 'cosyvoice-v3.5-plus');
