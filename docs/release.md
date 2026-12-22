@@ -234,7 +234,7 @@ npm 包的许可证全文：
 - 用 Windows 自带的 `tar.exe` 解压全部文件，解出的文件名单和脚本里记着的不一致(多了或少了)时报错退出，每个文件再各对一次 sha256。`vendor/vbcable/` 里已齐全且一致的不重复下载。
 - 全部备齐后，`vendor/vbcable/` 里名单以外的文件予以删除：这个文件夹整个进安装包。
 - VB-CABLE 是 VB-Audio Software(Vincent Burel)的捐赠软件，不是开源软件，按 VB-Audio 的许可条款(https://vb-audio.com/Services/licensing.htm )分发：驱动包原样、完整地带，不改、不删其中的文件；让用户看得到它是 VB-Audio 的产品、是捐赠软件，并给出捐赠的入口(产品页面 https://vb-cable.com )。VB-CABLE A+B、VB-CABLE C+D 不带。
-- 安装包在全新安装时装驱动、卸载程序在卸载时卸掉驱动(`scripts/installer.nsh`，由 `build.nsis.include` 引入)：两处都是以 `--virtual-mic-driver=install` / `=uninstall` 启动程序，程序以管理员身份静默运行 `VBCABLE_Setup_x64.exe`(系统显示一次确认窗口)。已装着驱动时不装，程序里的更新不装；细节见 [虚拟麦克风](virtual-mic.md#安装包和卸载程序)。
+- 安装包装驱动(每个用户只做一次：全新安装时，或没带这一步的旧版本更新上来时)、卸载程序在卸载时卸掉驱动(`scripts/installer.nsh`，由 `build.nsis.include` 引入)：两处都是以 `--virtual-mic-driver=install` / `=uninstall` 启动程序，程序以管理员身份静默运行 `VBCABLE_Setup_x64.exe`(系统显示一次确认窗口)。已装着驱动时不装，做过一次之后的更新不再装；细节见 [虚拟麦克风](virtual-mic.md#安装包和卸载程序)。
 - 驱动包自带的最终用户许可协议(`readme.txt`)写明：未经作者同意，不得把 VB-CABLE 的包并入别的软件的安装过程。VB-Audio 的许可条款(上面的地址，「VB-CABLE Distribution with another product」一节)给出了这份同意和条件：驱动包可以原样随免费或商业软件分发，也可以放进安装程序、静默安装，只要用户认得出它是 VB-Audio 的产品并有机会捐赠——文档、安装程序、网站或程序里至少写明来源、www.vb-cable.com 和它是捐赠软件。分发到用户认不出它、也无从捐赠的单位环境时，分发方要向 VB-Audio 购买许可。FoxPanel 这三样写在设置页、使用说明和 `OPEN_SOURCE_LICENSES.md` 里。许可条款有变时以 VB-Audio 的页面为准。
 - 发版工作流默认运行 `npm run vendor:vbcable`、把驱动包带进安装包；仓库变量 `BUNDLE_VBCABLE` 设为 false 时不带，这样的安装包里设置页显示未附带驱动，系统里已装着 VB-CABLE 的照常使用。
 - 换驱动包的版本：改脚本里的 `PACK`、字节数、sha256 和文件名单里各项的 sha256(包里的文件有增减时名单跟着改)，再跑 `node --test test/vendor-vbcable.test.ts`。
