@@ -12,7 +12,7 @@ import path from 'node:path';
 import { parseManifest, textOf, type Manifest } from '../src/shared/manifest.ts';
 import { KEYWORD, PACK_NAME, PACKAGE_NAME, packSummaryOf, SDK_PACKAGE, summaryOf } from '../src/shared/market.ts';
 import { PACK_FILE, type PackManifest, type PackMember } from '../src/shared/pack.ts';
-import { ComponentStore, hasCode, TAR } from '../src/main/components/store.ts';
+import { ComponentStore, hasCode, missingFiles, TAR } from '../src/main/components/store.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -160,6 +160,8 @@ const appVersion = (): string => (JSON.parse(fs.readFileSync(path.join(root, 'pa
 // 把一个组合包文件夹打成 npm 包放进 dest：各组件的子文件夹里不带 src/、node_modules/ 和 package.json
 function packPack(dir: string, dest: string): string {
   const source = readPack(dir);
+  const missing = source.members.flatMap(m => missingFiles(m.manifest, path.join(dir, m.folder)).map(text => `${m.folder}：${text}`));
+  if (missing.length) throw new Error(missing.join('；'));
   const pkg = packPackageOf(ownPackage(dir), path.basename(dir), source, packFiles(dir, source.pack), packCode(dir, source.members), appVersion());
   const loose = packFiles(dir, source.pack).filter(f => !source.pack.components.includes(f));
   const inMembers = source.pack.components.flatMap(folder => fs.readdirSync(path.join(dir, folder)).filter(f => !SKIP.has(f)).map(f => path.join(folder, f)));
@@ -174,6 +176,8 @@ export function pack(dir: string, npm: boolean, dest = out): string {
   }
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')));
   if (!r.ok) throw new Error(r.errors.join('；'));
+  const missing = missingFiles(r.manifest, dir);
+  if (missing.length) throw new Error(missing.join('；'));
   const files = fs.readdirSync(dir).filter(f => !SKIP.has(f));
   if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), r.manifest, files, hasCode(r.manifest, dir, files), appVersion()), r.manifest.version, dest);
   const file = path.join(dest, `${r.manifest.id}.zip`);

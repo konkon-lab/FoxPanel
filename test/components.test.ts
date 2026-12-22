@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { ComponentStore, hasCode, insideDir, TAR } from '../src/main/components/store.ts';
+import { ComponentStore, hasCode, insideDir, missingFiles, TAR } from '../src/main/components/store.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentSettings } from '../src/shared/types.ts';
-import type { SettingDef } from '../src/shared/manifest.ts';
+import { parseManifest, type SettingDef } from '../src/shared/manifest.ts';
 
 const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
@@ -242,6 +242,20 @@ test('带代码：page / window / main 入口或包里的 Lua 脚本；只有主
   assert.ok(ok.ok && ok.code);
   store.discard();
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('清单指向的文件：各入口、图标、皮肤、数据里不在文件夹下的各报一句，都在时为空', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-missing-'));
+  const r = parseManifest({
+    id: 'a.part', name: 'a', version: '1.0.0', author: 'a', license: 'MIT', slot: 'layout', data: 'layout.json', renderer: 'keys', requires: ['keys'],
+    icon: 'icon.svg', main: 'main.js', window: 'window.js',
+  });
+  if (!r.ok) assert.fail(r.errors.join('；'));
+  fs.writeFileSync(path.join(dir, 'main.js'), '');
+  assert.deepEqual(missingFiles(r.manifest, dir), ['window 指向的 window.js 不在包里', 'icon 指向的 icon.svg 不在包里', 'data 指向的 layout.json 不在包里']);
+  for (const name of ['window.js', 'icon.svg', 'layout.json']) fs.writeFileSync(path.join(dir, name), '');
+  assert.deepEqual(missingFiles(r.manifest, dir), []);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('卸载：id 不是「作者.名字」格式的不拼成路径，组件目录外和 node_modules 里的文件夹不动', () => {

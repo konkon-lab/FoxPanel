@@ -22,8 +22,8 @@ import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, type BundleMeta } from './licenses.ts';
 import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, SKIP } from './pack-component.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
-import { hasCode } from '../src/main/components/store.ts';
+import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { hasCode, missingFiles } from '../src/main/components/store.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -120,7 +120,7 @@ async function buildWorker(entry: string, outfile: string, shipped: boolean): Pr
   if (bare.length) throw new Error(`${entry}：工作线程里不能按名字 import ${bare.join('、')}，要按主线程传来的地址加载`);
 }
 
-// 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)；shipped = 包含在安装包中(打包进产物的 npm 包需收集许可证)
+// 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)，产物和清单对照(checkEntries)；shipped = 包含在安装包中(打包进产物的 npm 包需收集许可证)
 async function buildComponent(dir: string, dest: string, shipped: boolean): Promise<void> {
   const bundle = shipped ? bundleCode : build;
   const entry = (name: string): string => path.join(dir, 'src', `${name}.ts`);
@@ -142,6 +142,23 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
     has('worker') && buildWorker(entry('worker'), path.join(dest, 'worker.js'), shipped),
   ]);
   fs.cpSync(dir, dest, { recursive: true, filter: f => path.relative(dir, f).split(path.sep)[0] !== 'src' });
+  checkEntries(dir, dest, ENTRY_NAMES.filter(has));
+}
+
+// 按文件名打成入口、要在清单里写着的源文件(src/<名字>.ts → <名字>.js)，和清单里写它的字段；canvas、worker 由组件的代码自己加载，清单里不写
+const ENTRY_FIELDS = {
+  page: (m: Manifest) => m.page, media: (m: Manifest) => m.media, panel: (m: Manifest) => m.panel?.page, window: (m: Manifest) => m.window, main: (m: Manifest) => m.main,
+};
+type EntryName = keyof typeof ENTRY_FIELDS;
+const ENTRY_NAMES: readonly EntryName[] = ['page', 'media', 'panel', 'window', 'main'];
+
+// 构建产物和清单对照：清单指向的文件都在产物里，打成入口的源文件(built)清单里都写着；有不符的抛出异常
+function checkEntries(dir: string, dest: string, built: readonly EntryName[]): void {
+  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dest, 'component.json'), 'utf8')));
+  if (!r.ok) throw new Error(`${dir}：${r.errors.join('；')}`);
+  const unlisted = built.filter(name => ENTRY_FIELDS[name](r.manifest) !== `${name}.js`).map(name => `src/${name}.ts 打成了入口 ${name}.js，清单里没有写它`);
+  const problems = [...missingFiles(r.manifest, dest), ...unlisted];
+  if (problems.length) throw new Error(`${dir}：${problems.join('；')}`);
 }
 
 // 一个预装的组合包：pack.json 列的每个组件打到 dest 下同名的子文件夹，根目录的文件原样复制，再写包的 package.json。

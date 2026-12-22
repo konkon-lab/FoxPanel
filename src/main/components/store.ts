@@ -126,6 +126,12 @@ function hasLua(dir: string, only?: readonly string[]): boolean {
   return false;
 }
 
+// 清单里指向包内文件的各项(各入口、图标、皮肤、数据)里文件不在 dir 下的：每项一句「字段 指向的 路径 不在包里」；都在时为空
+export function missingFiles(m: Manifest, dir: string): string[] {
+  const paths = [['page', m.page], ['media', m.media], ['panel.page', m.panel?.page], ['window', m.window], ['main', m.main], ['icon', m.icon], ['skin', m.skin], ['data', m.data]] as const;
+  return paths.flatMap(([key, file]) => (file !== undefined && !fs.existsSync(path.join(dir, file)) ? [`${key} 指向的 ${file} 不在包里`] : []));
+}
+
 // 带代码：有页面入口、媒体页面入口、面板入口、主窗口入口、主进程入口，或包里有 Lua 脚本；only = 包里只有最外层的这些文件和文件夹(打包脚本用)
 export const hasCode = (m: Manifest, dir: string, only?: readonly string[]): boolean =>
   m.page !== undefined || m.media !== undefined || m.panel !== undefined || m.window !== undefined || m.main !== undefined || hasLua(dir, only);
@@ -784,9 +790,8 @@ export class ComponentStore {
       if (!r.ok) throw new Error(r.errors.join('；'));
       const m = r.item.manifest;
       this.refusePacked(m.id);
-      for (const [k, p] of [['page', m.page], ['media', m.media], ['panel.page', m.panel?.page], ['window', m.window], ['main', m.main], ['icon', m.icon], ['skin', m.skin]] as const) {
-        if (p !== undefined && !fs.existsSync(path.join(root, p))) throw new Error(`${k} 指向的 ${p} 不在包里`);
-      }
+      const [missing] = missingFiles(m, root);
+      if (missing !== undefined) throw new Error(missing);
       const old = ComponentStore.read(path.join(this.deps.dir, m.id));
       this.staged = { root, manifest: m };
       return { ok: true, manifest: m, code: r.item.code, replaces: old.ok ? old.manifest.version : null };
