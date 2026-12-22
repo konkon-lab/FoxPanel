@@ -98,7 +98,7 @@ export interface PanelSpec {
 }
 
 export interface PanelPagesDeps {
-  display(): string | undefined;                                        // 当前生效的显示方：远程服务 panels 的提供者中组件顺序最前且已启用的一个
+  display(): string | undefined;                                        // 当前生效的显示方：远程服务 panels 生效的提供者
   canvas(component: string, entry: string): CanvasPlan | null;          // 组件自身画布页面需加载的内容；无法打开(组件未启用或包内无此入口)时为 null
   createWindow(spec: PanelWindowSpec, events: PageEvents): PageWindow;  // 建窗口(不加载地址)；建不了时抛出异常
   // 窗口建好(加载地址之前)或它的计划变了：登记这一页是哪块面板或哪个组件的画布页面、能用哪些组件 id 和远程服务；抛出异常时这一页不开
