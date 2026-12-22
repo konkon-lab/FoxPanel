@@ -26,10 +26,11 @@ import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
 import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
 import { ComponentHosts } from './components/hosts.ts';
-import type { MicBackend } from './virtual-mic/backend.ts';
+import type { InstallOutcome, MicBackend } from './virtual-mic/backend.ts';
 import { cableBackend, cablePresent, cableSystem, isCableInterface } from './virtual-mic/cable.ts';
-import { installCable, SETUP_FILE, spawnHidden, systemRootOf } from './virtual-mic/cable-install.ts';
+import { type CableAction, type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRootOf, uninstallCable } from './virtual-mic/cable-install.ts';
 import { defaultEndpoints, keepDefaults, setDefaultEndpoint } from './virtual-mic/defaults.ts';
+import { EXIT, isMarked, markerFile, runDriverSetup, setMarked, setupAction } from './virtual-mic/driver-setup.ts';
 import { noBackend } from './virtual-mic/none.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { ComponentManager } from './components/manager.ts';
@@ -210,19 +211,38 @@ function newPanels(): PanelPages {
   });
 }
 
-// 虚拟麦克风的后端：Windows 上是 VB-CABLE，安装程序在程序目录的 vendor/vbcable 里；别的系统上没有驱动。
-// 安装前后的默认播放设备、默认录音设备保持不变
+const CABLE_SETUP = path.join(APP_DIR, 'vendor', 'vbcable', SETUP_FILE);   // 程序带的 VB-CABLE 安装程序
+const driverMarker = (): string => markerFile(dataDir());
+const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+// 装、卸驱动时启动脚本要的东西；hwnd 是系统确认窗口的所有者
+const cableRun = (hwnd: bigint): CableInstallRun => ({ systemRoot: systemRootOf(process.env['SystemRoot']), exe: CABLE_SETUP, hwnd });
+
+// 安装 VB-CABLE：安装前后的默认播放设备、默认录音设备保持不变，装好了记下驱动是本程序装的
+async function installDriver(hwnd: bigint): Promise<InstallOutcome> {
+  const outcome = await keepDefaults(
+    () => installCable(cableRun(hwnd), { spawn: spawnHidden, present: () => cablePresent(cableSystem.list), wait }),
+    { read: defaultEndpoints, set: setDefaultEndpoint, taken: isCableInterface, wait, log },
+  );
+  if (outcome.kind === 'done') setMarked(driverMarker(), true);
+  return outcome;
+}
+
+// 虚拟麦克风的后端：Windows 上是 VB-CABLE，安装程序在程序目录的 vendor/vbcable 里；别的系统上没有驱动
 function micBackend(): MicBackend {
   if (process.platform !== 'win32') return noBackend();
-  const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
-  const setup = path.join(APP_DIR, 'vendor', 'vbcable', SETUP_FILE);
-  return cableBackend({
-    included: fs.existsSync(setup),
-    ...cableSystem,
-    install: () => keepDefaults(() => installCable(
-      { systemRoot: systemRootOf(process.env['SystemRoot']), exe: setup, hwnd: mainWindow.nativeHandle() },
-      { spawn: spawnHidden, present: () => cablePresent(cableSystem.list), wait },
-    ), { read: defaultEndpoints, set: setDefaultEndpoint, taken: isCableInterface, wait, log }),
+  return cableBackend({ included: fs.existsSync(CABLE_SETUP), ...cableSystem, install: () => installDriver(mainWindow.nativeHandle()) });
+}
+
+// 带着装、卸驱动的开关启动时：不开窗口，做完以结果作退出码
+function driverSetup(action: CableAction): Promise<number> {
+  if (process.platform !== 'win32') return Promise.resolve(EXIT.skipped);
+  return runDriverSetup(action, {
+    included: fs.existsSync(CABLE_SETUP),
+    marked: () => isMarked(driverMarker()),
+    mark: on => setMarked(driverMarker(), on),
+    install: () => installDriver(0n),
+    uninstall: () => uninstallCable(cableRun(0n), { spawn: spawnHidden }),
   });
 }
 
@@ -618,14 +638,17 @@ async function shutdown(): Promise<void> {
   app.quit();
 }
 
-registerScheme();
-if (!app.requestSingleInstanceLock()) {
+const setupRequested = setupAction(process.argv);
+if (setupRequested) {
+  void driverSetup(setupRequested).then(code => app.exit(code), () => app.exit(EXIT.failed));
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
     if (stopped) again = true;
     else mainWindow.show();
   });
+  registerScheme();
   app.on('window-all-closed', () => void shutdown());
   void boot();
 }
