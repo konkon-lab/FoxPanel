@@ -6,6 +6,7 @@ import type { LogLevel, XrFrame, XrOptions, XrSpace } from '@konkon-lab/foxpanel
 import type { Ipc, Peer, Segment } from './backend.ts';
 import { COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, heartbeatOf, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader, type Layout } from '../shared/xr-channel.ts';
 import { BadMessage, decodeCommand, decodeDesired, encodeFrame, encodeIncoming, IMAGES_MAX, type XrCommand, type XrDesired, type XrIncoming } from '../shared/xr-codec.ts';
+import { SPACES } from '../shared/xr-codes.ts';
 import { isObject } from '../shared/util.ts';
 
 export const HEARTBEAT_MS = 5000;     // 心跳这么久没变就判组件死了
@@ -25,13 +26,11 @@ export interface Wants {
   eyes: boolean;
 }
 
-const SPACE_NAMES: readonly XrSpace[] = ['standing', 'raw', 'anchored'];
-
 // 组件给的取用选项(经主线程转来，按外部输入收窄)补上默认值
 export function wantsOf(options: unknown): Wants {
   const o = isObject(options) ? options : {};
   const list = o['spaces'];
-  const spaces = Array.isArray(list) ? SPACE_NAMES.filter(s => list.includes(s)) : ['standing' as const];
+  const spaces = Array.isArray(list) ? SPACES.filter(s => list.includes(s)) : ['standing' as const];
   return { spaces, frames: o['frames'] !== false, eyes: o['eyes'] === true };
 }
 
