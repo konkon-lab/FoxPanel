@@ -3,7 +3,7 @@
 import type { Context, Fiber, Plugin } from 'cordis';
 import type { StorageService } from '@konkon-lab/foxpanel-sdk';
 import { createRelay } from './relay.ts';
-import { createBus, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
+import { createBus, importPlugin, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
 import type { LogLevel, PageApi, PageComponent } from '../shared/types.ts';
 import { errorText, plainApi } from '../shared/util.ts';
 
@@ -37,7 +37,7 @@ export async function loadPlugin(root: Context, c: PageComponent, extra: Record<
   const { bus: own, close } = bus.open();
   const ctx = root.extend({ id: c.id, config: c.config, storage: storageService(c.id), bus: own, log: logService(c.id), relay, ...extra });
   try {
-    const entry = plugin ?? ('url' in c ? (await import(/* @vite-ignore */ c.url) as { default?: Plugin }).default : undefined);
+    const entry = plugin ?? ('url' in c ? await importPlugin(c.url) : undefined);
     if (!entry) throw new Error('入口没有默认导出');
     const fiber = ctx.plugin(entry, c.config);
     loaded.push({ id: c.id, fiber });

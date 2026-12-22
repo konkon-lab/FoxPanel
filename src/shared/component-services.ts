@@ -1,7 +1,7 @@
 // 组件服务里和运行环境无关的部分：总线的监听表、组件数据的读写接口、远程服务的接口、组件在等哪些服务。
 // 组件进程、面板页面、媒体页面、主窗口共用。
 
-import type { Context, Fiber } from 'cordis';
+import type { Context, Fiber, Plugin } from 'cordis';
 import type { BusService, RelayService, RemoteOptions, Serving, StorageService } from '@konkon-lab/foxpanel-sdk';
 import type { RelayProvider, StorageOp } from './host-protocol.ts';
 
@@ -134,7 +134,14 @@ export function relayOver(
   };
 }
 
-export const WAIT_LOG_MS = 5000;   // 组件加载后超过该时长仍在等待服务时，在运行日志中记录一行(毫秒)
+// import 一个组件的入口(地址)，取默认导出的插件；没有默认导出时抛出
+export async function importPlugin(url: string): Promise<Plugin> {
+  const plugin = (await import(/* @vite-ignore */ url) as { default?: Plugin }).default;
+  if (!plugin) throw new Error('入口没有默认导出');
+  return plugin;
+}
+
+export const WAIT_LOG_MS = 5000;  // 组件加载后超过该时长仍在等待服务时，在运行日志中记录一行(毫秒)
 
 // 一个组件的插件还在等的服务：它的 inject 里写了、根上下文里还没有的名字；都有了时为空
 export function waitingFor(root: Context, fiber: Fiber): string[] {

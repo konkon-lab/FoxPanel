@@ -4,13 +4,13 @@
 // 计划变了怎么处理(重新加载哪些组件、什么时候整页重新加载)在 ./plan.ts。
 
 import { markRaw, reactive, type Component } from 'vue';
-import { Context, type Plugin } from 'cordis';
+import { Context } from 'cordis';
 import { fox } from './store.ts';
 import { define } from './i18n/index.ts';
 import { createPlanRunner } from './plan.ts';
 import type { Text } from '../shared/manifest.ts';
 import type { CodeComponent, LogLevel } from '../shared/types.ts';
-import { createBus } from '../shared/component-services.ts';
+import { createBus, importPlugin, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
 import { stateRefs } from '../shared/state-refs.ts';
 import { errorText, isObject } from '../shared/util.ts';
 
@@ -133,10 +133,15 @@ async function load(c: CodeComponent, index: number): Promise<void> {
   };
   const ctx = root.extend({ id: c.id, config: c.config, log, bus, state: { value: states.of(c.id) }, window: service, i18n: { define } });
   try {
-    const plugin = (await import(/* @vite-ignore */ c.url) as { default?: Plugin }).default;
-    if (!plugin) throw new Error('入口没有默认导出');
-    const fiber = await ctx.plugin(plugin, c.config);
-    unloads.set(c.id, () => fiber.dispose().finally(close));
+    const fiber = await ctx.plugin(await importPlugin(c.url), c.config);
+    // 超过等待时限仍在等待服务时，为每个等待中的服务记录一行日志
+    const timer = setTimeout(() => {
+      for (const name of waitingFor(root, fiber)) log(waitingText(name), 'warn');
+    }, WAIT_LOG_MS);
+    unloads.set(c.id, () => {
+      clearTimeout(timer);
+      return fiber.dispose().finally(close);
+    });
   } catch (e) {
     close();
     log(`page load failed: ${errorText(e)}`, 'error');

@@ -1,14 +1,14 @@
 // 组件进程(utilityProcess)：全部主进程组件在此运行，Cordis 根上下文 + 宿主服务；和宿主之间用 parentPort 传消息。
 // 组件列表变化时仅卸载、加载、重载有变化的组件(设置或入口文件变化即视为变化)，其他组件保持不变。
 
-import { Context, type Fiber, type Plugin } from 'cordis';
+import { Context, type Fiber } from 'cordis';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type {
   AppService, CanvasHostService, LogEntry, LogsService, PanelFeed, PanelFrame, PanelsHostService, RelayService, RemoteOptions, Serving, StateService, StatusService,
   VirtualMicService,
 } from '@konkon-lab/foxpanel-sdk';
-import { createBus, relayOver, storageOver, WAIT_LOG_MS, waitingFor, waitingText, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
+import { createBus, importPlugin, relayOver, storageOver, WAIT_LOG_MS, waitingFor, waitingText, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
 import { canvasId, type AppInfo, type FromProcess, type HostComponent, type PanelPageState, type RelayProvider, type ToProcess } from '../shared/host-protocol.ts';
 import { LOG_KEEP, type Caller, type PanelInfo, type VirtualMicState } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
@@ -542,9 +542,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
   });
   try {
     // 入口文件变了时换一个地址重新 import(同一地址 import 返回的是缓存)
-    const mod = await import(`${pathToFileURL(c.file).href}?t=${c.mtime}`) as { default?: Plugin };
-    if (!mod.default) throw new Error('入口没有默认导出');
-    const fiber = ctx.plugin(mod.default, c.config);
+    const fiber = ctx.plugin(await importPlugin(`${pathToFileURL(c.file).href}?t=${c.mtime}`), c.config);
     entry.fiber = fiber;
     // 插件等待 inject 的服务时此处不等待(服务就绪后插件自行启动)，后续组件正常加载
     await fiber;
