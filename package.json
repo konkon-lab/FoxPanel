@@ -117,7 +117,8 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "FoxPanel",
-      "artifactName": "FoxPanel-Setup-${version}.exe"
+      "artifactName": "FoxPanel-Setup-${version}.exe",
+      "include": "scripts/installer.nsh"
     }
   }
 }
