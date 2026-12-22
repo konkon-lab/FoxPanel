@@ -133,7 +133,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | | 是什么 | 宿主代码 | 细节 |
 |---|---|---|---|
 | 主进程 | 装配各部分、注册 IPC、开窗口、起组件进程 | `src/main/main.ts` | 本篇 |
-| 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.canvas`、`ctx.xr`、`ctx.virtualMic`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/main.ts`，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
+| 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.canvas`、`ctx.xr`、`ctx.virtualMic`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/`(入口 `main.ts`)，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
 | 面板页面 | 一块面板的根组件、插槽里的部件、弹层；VR 里看到的每块面板各是这样一页 | `src/panel/main.ts`，核心一侧 `src/main/panels.ts`、`panel-window.ts` | [面板页面](panel-page.md) |
 | 画布页面 | 主进程组件用 `ctx.canvas` 开的离屏页面：只跑这个组件包里的一个入口，画出的帧交给它，它的悬浮层以 `{ canvas }` 为来源时交给 VR 运行时；面板目录里没有它 | `src/panel/canvas.ts`，核心一侧和面板页面同一份 | [面板页面](panel-page.md#画布页面)、[组件进程](component-process.md#画布页面) |
 | 媒体页面 | 组件的 `media` 入口：播放音频、打开麦克风或摄像头；没有插槽 | `src/panel/media.ts` | [面板页面](panel-page.md#媒体页面)、[语音合成、语音输入、翻译](voice.md) |
@@ -250,7 +250,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
 - **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
 - **组件仅从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)获取核心提供的内容**，不引用 `src/` 下的源码。预装组件和 `components/_shared/` 另可导入 `src/shared/` 里登记的几个纯模块——分组树 `groups.ts`、组合包里组件显示的名字 `names.ts`、矩阵运算 `xr-mat.ts`——打包时内联进组件，运行时和核心没有往来；名单由 `test/component-ids.test.ts` 的 `INLINED` 限定。
-- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的辅助代码——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用使用这个接口的组件)，`chosen.ts` 使语音合成、语音输入、翻译这类组件随所选提供者登记和注销，`exposed.ts` 读别的组件交出的设置；它们在打包时内联进各组件。组合包里各组件共用的代码放在包文件夹的 `shared/` 下(百炼三个组件的接口代码在 `components/bailian/shared/`，DeepSeek 三个组件的在 `components/deepseek/shared/`)，同样在打包时内联，不进包。
+- **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的辅助代码——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用使用这个接口的组件)，`chosen.ts` 使语音合成、语音输入、翻译这类组件随所选提供者登记和注销，`exposed.ts` 读别的组件交出的设置，`pad.ts` 是手柄输入的键名、方向数和事件的收窄(显示方和手柄输入面板共用)；它们在打包时内联进各组件。组合包里各组件共用的代码放在包文件夹的 `shared/` 下(百炼三个组件的接口代码在 `components/bailian/shared/`，DeepSeek 三个组件的在 `components/deepseek/shared/`)，同样在打包时内联，不进包。
 
 Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进程、每个页面各有自己的根上下文)。跨运行环境用别的组件的功能走远程服务(`ctx.relay`)；同一个组件的几部分之间走自己的总线频道。同一块面板里的根组件、部件和服务组件的页面部分在同一个根上下文里，互相能 `inject`；不同面板的页面之间只能走远程服务。
 
@@ -359,7 +359,7 @@ src/
 │   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts)、
 │                        npm 组件(yarn、market)
-├─ component-host/     组件进程(入口 main.ts；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
+├─ component-host/     组件进程(入口 main.ts；link.ts 是和核心之间的连接；relay.ts、pages.ts、virtual-mic.ts、diagnostics.ts、xr.ts 是 ctx.relay、ctx.panels 和 ctx.canvas、ctx.virtualMic、ctx.diagnostics、ctx.xr；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
 ├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
 ├─ native/             COM 调用和 koffi 的公共部分(VR 运行时和虚拟麦克风共用)
 ├─ yarn-host/          跑 yarn 的进程
@@ -367,7 +367,7 @@ src/
 ├─ panel/              面板页面、画布页面和媒体页面的宿主
 ├─ renderer/           主窗口的宿主
 └─ shared/             各处共用的类型、IPC 通道名、清单和 Schema 的校验、进程间消息格式、共享库表
-sdk/                   组件 SDK 的类型(@konkon-lab/foxpanel-sdk)：index.ts，键盘的约定 keyboard.ts，合成服务、识别服务、翻译服务的约定 speech.ts、dictation.ts、translation.ts
+sdk/                   组件 SDK 的类型(@konkon-lab/foxpanel-sdk)：index.ts，键盘的约定 keyboard.ts，合成服务、识别服务、翻译服务的约定 speech.ts、dictation.ts、translation.ts，手柄输入的约定 pad.ts，VR 运行时的约定 xr.ts
 components/            预装组件
 ├─ preinstalled.json     预装列表、默认顺序、默认分组
 ├─ <名字>/               component.json，src/page.ts、media.ts、panel.ts、canvas.ts、window.ts、main.ts、worker.ts(各入口)

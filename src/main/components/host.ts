@@ -71,15 +71,16 @@ export class ComponentHost {
   private running = new Map<string, string>();   // 进程中运行的组件：id → 交给进程的条目(JSON，进程据此判断是否重新加载)；进程未运行时为空
   private signature = '';
   private crashes: number[] = [];
-  private cancelRestart: (() => void) | null = null;   // 取消已排定的一次重启；没有排定时为 null
+  private cancelRestart: (() => void) | null = null;   // 取消最近一次排定的重启；从未排定时为 null
   private leaving: Promise<void> | null = null;   // 上一个进程正在停止，退出后完成；没有时为 null
-  private readonly fresh = throttle(WARN_MS);     // 一种格式不对的消息的警告这一次是否写(限频)
+  private readonly fresh: (key: string) => boolean;   // 一种格式不对的消息的警告这一次是否写(限频)
   errors = new Map<string, string>();   // 组件 id → 加载错误
   items = new Map<string, StatusItem>(); // 组件 id → 状态栏项
   status: HostStatus = 'idle';
 
   constructor(deps: HostDeps) {
     this.deps = deps;
+    this.fresh = throttle(WARN_MS, deps.now);
   }
 
   // 要加载的组件变了(含设置、入口文件修改时间)：进程运行中时交由其仅重载有变化的组件，未运行时启动；无组件时停止

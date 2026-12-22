@@ -89,7 +89,7 @@ test('组件、示例和共用的代码导入核心源码只限登记的几个�
   const found: Record<string, string[]> = {};
   for (const { dir } of folders.filter(f => !['src', 'sdk'].includes(path.relative(ROOT, f.dir)))) {
     for (const file of sources(dir)) {
-      const specs = [...fs.readFileSync(file, 'utf8').matchAll(/\b(?:from|import\()\s*['"](\.[^'"]*)['"]/g)].flatMap(m => m[1] ?? []);
+      const specs = [...fs.readFileSync(file, 'utf8').matchAll(/\b(?:from\s*|import\s*\(?\s*|require\s*\(\s*)['"`](\.[^'"`]*)['"`]/g)].flatMap(m => m[1] ?? []);
       const targets = specs.map(spec => path.relative(ROOT, path.resolve(path.dirname(file), spec)).split(path.sep).join('/')).filter(target => target.startsWith('src/'));
       for (const target of targets) found[target] = [...found[target] ?? [], path.relative(ROOT, file).split(path.sep).join('/')];
     }

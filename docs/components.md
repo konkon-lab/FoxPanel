@@ -118,7 +118,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 }
 ```
 
-**手柄输入面板**：声明了 `pieces` 的面板不与其他面板一同显示，仅在显示方的手柄输入期间显示(SteamVR 组件：长按左摇杆，由设置 `padPanel` 指定；见 [SteamVR 悬浮面板](steamvr.md#手柄输入))。显示方将页面切分为 1–8 块，每块声明：`rect` 是页面上的范围(左、上、宽、高，CSS 像素，须位于页面内)，`anchor` 是跟随的设备(`head` / `left` / `right`)，`at` 是该块的中心在该设备坐标系中的位置(米，X 向右、Y 向上、Z 向后，各在 ±1 米以内)，`meters` 是该块的宽度(0.05–3 米)；每块的正面朝向眼睛。手柄输入的按键和右摇杆经 `ctx.panel.onPad` 传入该页(见 [SDK](sdk.md#ctxpanel))；一页包含全部各块，块之间的空白区域透明。预装的是 `components/pad-input`。
+**手柄输入面板**：声明了 `pieces` 的面板不与其他面板一同显示，仅在显示方的手柄输入期间显示(SteamVR 组件：长按左摇杆，由设置 `padPanel` 指定；见 [SteamVR 悬浮面板](steamvr.md#手柄输入))。显示方将页面切分为 1–8 块，每块声明：`rect` 是页面上的范围(左、上、宽、高，CSS 像素，须位于页面内)，`anchor` 是跟随的设备(`head` / `left` / `right`)，`at` 是该块的中心在该设备坐标系中的位置(米，X 向右、Y 向上、Z 向后，各在 ±1 米以内)，`meters` 是该块的宽度(0.05–3 米)；每块的正面朝向眼睛。手柄输入的按键和右摇杆由显示方经 `PanelFeed.input({ kind: 'signal', data })` 发送，页面用 `ctx.panel.onSignal` 接收并自行收窄(约定是 `sdk/pad.ts` 的 `PadInput`)(见 [SDK](sdk.md#ctxpanel))；一页包含全部各块，块之间的空白区域透明。预装的是 `components/pad-input`。
 
 校验(`src/shared/manifest.ts` 的 `parsePanel`)：写了的值不合格一律报错，不自动替换为合格的值。
 

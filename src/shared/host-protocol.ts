@@ -190,7 +190,7 @@ const ENVELOPES: Record<FromProcess['t'], Envelope> = {
 };
 const ENVELOPE_OF = new Map<unknown, Envelope>(Object.entries(ENVELOPES));
 
-// 组件进程发来的值是不是一条消息：种类认识，写发送组件的字段是字符串，必带的请求号是整数。
+// 组件进程发来的值是否为一条消息：种类认识，写发送组件的字段是字符串，必带的请求号是整数。
 // 只核对信封；其余字段的内容由处理这条消息的部分按外部输入收窄
 export function isFromProcess(raw: unknown): raw is FromProcess {
   if (!isObject(raw)) return false;

@@ -128,6 +128,9 @@ test('安装：下载完成后才安装；main.ts 在程序为安装更新退出
   assert.deepEqual(calls, ['quitAndInstall']);
   const main = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'main', 'main.ts'), 'utf8');
   assert.match(main, /autoUpdater\.on\('before-quit-for-update', \(\) => mainWindow\.allowQuit\(\)\);/);
+  // 发这个事件的是 electron 自己的 autoUpdater，不是 electron-updater 的
+  assert.match(main, /import \{[^}]*\bautoUpdater\b[^}]*\} from 'electron';/);
+  assert.match(main, /import electronUpdater from 'electron-updater';/);
 });
 
 test('发布说明：有新版本时解析为条目并写入状态，下载中和下载完成后均保留；没有发布说明时状态里没有这一项', async t => {

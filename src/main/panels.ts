@@ -214,7 +214,7 @@ export function planIds(plan: PanelPlan): string[] {
   return [...new Set([plan.root, ...Object.values(plan.parts).flat(), ...plan.services].map(c => c.id))];
 }
 
-// 组件进程发来的指点事件(进程消息)收窄；格式不对时为 null。给页面的消息(signal)只看大小和是不是普通数据
+// 组件进程发来的指点事件(进程消息)收窄；格式不对时为 null。给页面的消息(signal)只看大小和是否为普通数据
 export function parseInput(raw: unknown): PanelInput | null {
   if (!isObject(raw)) return null;
   const { kind, x, y, dx, dy, held } = raw;

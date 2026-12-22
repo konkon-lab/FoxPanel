@@ -560,7 +560,7 @@ test('进程发来的值先按信封收窄：种类不认识、发送组件不�
   // 带请求号：按失败回
   shared?.emit('message', { t: 'rvCall', component: 7, req: 9, name: 'keyboard', method: 'm', args: [] });
   assert.deepEqual(shared?.sent.slice(sent), [{ t: 'reply', req: 9, value: null, error: MALFORMED }]);
-  // 信封合格的照常处理；内容由处理它的部分收窄
+  // 信封合格的仍处理；内容由处理它的部分收窄
   say(shared, { t: 'rvUse', name: 'keyboard', on: true });
   assert.equal(r.relay.length, 1);
 });

@@ -208,7 +208,7 @@ function apply(list: readonly HostComponent[]): void {
   syncing = syncing.then(() => sync(list)).catch((e: unknown) => logError('', 'apply', e));
 }
 
-// 应用信息变了：提供方的把手跟着重算，告诉登记了的回调(notify 为假时不告诉)
+// 应用信息变了：提供方的把手随之重算，告诉登记了的回调(notify 为假时不告诉)
 function setInfo(info: AppInfo, notify: boolean): void {
   appInfo = info;
   relay.setInfo(info);

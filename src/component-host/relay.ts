@@ -45,7 +45,7 @@ const waitOf = (held: Held<unknown>): { wait?: number } => (held.wait === undefi
 
 export interface RelayPart {
   serviceFor(id: string, owner: Owned): RelayService;               // 一个组件的 ctx.relay；owner 记录卸载时需释放的资源
-  setInfo(info: AppInfo): void;                                      // 应用信息变了(提供方的把手按它算有没有组件在用)
+  setInfo(info: AppInfo): void;                                      // 应用信息变了(提供方的把手按它计算是否有组件在用)
   state(name: string, state: unknown, provider: unknown): void;      // 宿主发来订阅着的名字的状态和生效的提供方
   list(name: string, list: readonly RelayProvider[]): void;          // 宿主发来订阅了全部提供方的名字的名单
   active(name: string, component: string, on: boolean): void;        // 宿主告知本进程里一个登记生效没有
