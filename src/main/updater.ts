@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import updater from 'electron-updater';
 import type { AppSettings, Log, UpdateState } from '../shared/types.ts';
-import { notesOf, releaseDay, releasePage } from '../shared/update-notes.ts';
+import { notesOf, releaseDay, releasePage } from './update-notes.ts';
 
 const { autoUpdater } = updater;
 

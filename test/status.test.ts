@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStatusItem } from '../src/shared/status.ts';
+import { parseStatusItem } from '../src/main/status.ts';
 
 test('状态栏项：指示灯和名称为必填；多余及格式错误的字段予以丢弃；卡片中的行仅保留文字', () => {
   assert.equal(parseStatusItem(null), null);

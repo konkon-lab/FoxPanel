@@ -1,8 +1,8 @@
-// 将新版本的发布说明解析为条目(src/shared/update-notes.ts)：仅保留小标题、列表项、段落的文字；发布日期和发布页地址的收窄。
+// 将新版本的发布说明解析为条目(src/main/update-notes.ts)：仅保留小标题、列表项、段落的文字；发布日期和发布页地址的收窄。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { notesOf, releaseDay, releasePage } from '../src/shared/update-notes.ts';
+import { notesOf, releaseDay, releasePage } from '../src/main/update-notes.ts';
 
 // 更新源给的发布说明的样子：段落、小标题、列表，末尾一行安装包的校验值
 const FEED = [

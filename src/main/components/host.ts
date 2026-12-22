@@ -5,7 +5,7 @@ import { utilityProcess, type UtilityProcess } from 'electron';
 import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess, VirtualMicRequest } from '../../shared/host-protocol.ts';
 import type { XrRequest } from '../../shared/xr-thread.ts';
 import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
-import { parseStatusItem } from '../../shared/status.ts';
+import { parseStatusItem } from '../status.ts';
 import { errorText } from '../../shared/util.ts';
 import type { VirtualMicPort } from '../virtual-mic/port.ts';
 import type { ComponentStorage } from './storage.ts';
