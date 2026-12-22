@@ -1,6 +1,6 @@
 // 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、VR 运行时、更新组装在一起，注册核心自己的 IPC，启动和退出。
 
-import { app, clipboard, crashReporter, ipcMain, session, shell, webContents } from 'electron';
+import { app, clipboard, crashReporter, ipcMain, session, shell, utilityProcess, webContents } from 'electron';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -182,6 +182,12 @@ function pushLook(): void {
   media.webContents?.send(PAGE_IPC.lookEvent, look);
 }
 
+// 过 ms 毫秒调 fn；返回取消函数(各部分的计时注入项)
+function setTimer(fn: () => void, ms: number): () => void {
+  const timer = setTimeout(fn, ms);
+  return () => clearTimeout(timer);
+}
+
 // 面板页面：只有生效的显示方所在的进程能开；页面登记成面板页面，附带其计划中的组件 id 和远程服务。
 // 画布页面：只有开它的组件所在的进程能开；页面登记成这个组件的画布页面，附带其可访问的远程服务
 function newPanels(): PanelPages {
@@ -200,10 +206,7 @@ function newPanels(): PanelPages {
     },
     restarted: page => pageBus.drop(page),
     openProcess, duplicate, closeHandle,
-    setTimer: (fn, ms) => {
-      const timer = setTimeout(fn, ms);
-      return () => clearTimeout(timer);
-    },
+    setTimer,
     listed: list => host.panels([...list]),
     failed: () => components.hostChanged(),
     toRuntime: m => xr.send(m),
@@ -277,10 +280,7 @@ function newXr(): XrThread {
     release: (id, seq) => panels.runtimeRelease(id, seq),
     lost: () => panels.runtimeGone(),
     changed: () => sendStats(),
-    setTimer: (fn, ms) => {
-      const timer = setTimeout(fn, ms);
-      return () => clearTimeout(timer);
-    },
+    setTimer,
     now: () => Date.now(),
     log,
   });
@@ -368,6 +368,9 @@ function hostLibs(): Record<string, string> {
 // 组件进程：主进程组件在此运行；其发出的总线消息转发给各页面，面板页面、远程服务的消息、通用请求和虚拟麦克风调用交由对应的部分处理
 function newHost(): ComponentHosts {
   return new ComponentHosts({
+    fork: (file, { name, env }) => utilityProcess.fork(file, [], { serviceName: name, stdio: 'pipe', env }),
+    setTimer,
+    now: () => Date.now(),
     file: path.join(DIST, 'component-host.js'),
     shared: hostLibs(),
     dataDir: dataDir(),

@@ -4,17 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { electron, resetElectron, type FakeProcess } from './comp-helpers.ts';
-import type { ComponentHost } from '../src/main/components/host.ts';
-import type { HostsComponent } from '../src/main/components/hosts.ts';
+import { MALFORMED, type ComponentHost } from '../src/main/components/host.ts';
+import { ComponentHosts, type HostsComponent } from '../src/main/components/hosts.ts';
 import { ComponentStorage } from '../src/main/components/storage.ts';
 import { Diagnostics } from '../src/main/diagnostics.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, RelayRequest } from '../src/shared/host-protocol.ts';
 import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { XrRequest } from '../src/shared/xr-thread.ts';
-
-// host.ts 导入 electron：在假接口装好之后加载
-const { ComponentHosts } = await import('../src/main/components/hosts.ts');
-const { MALFORMED } = await import('../src/main/components/host.ts');
 
 // 一个主进程组件；own 为真时独占一个进程，指定 group 时运行于同名进程
 const comp = (id: string, own = false, group = own ? id : ''): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, group });
@@ -22,7 +18,7 @@ const say = (p: FakeProcess | undefined, m: FromProcess): void => void p?.emit('
 const kinds = (p: FakeProcess | undefined): unknown[] => (p?.sent ?? []).map(m => (m as { t: string }).t);
 
 interface Rig {
-  hosts: InstanceType<typeof ComponentHosts>;
+  hosts: ComponentHosts;
   info(next: AppInfo): void;      // 更换 deps.info 的返回值
   changed(): number;              // deps.changed 被调了几次
   gone: ComponentHost[];          // deps.gone 收到的进程
@@ -75,6 +71,12 @@ function rig(t: TestContext): Rig {
     stop(id, token);
   };
   const hosts = new ComponentHosts({
+    fork: (file, { name, env }) => electron.fork(file, [], { serviceName: name, env }),
+    setTimer: (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+    now: () => Date.now(),
     diagnostics,
     file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
     log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),

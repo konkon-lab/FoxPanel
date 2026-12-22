@@ -471,7 +471,8 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   // 句柄复制用适配文件里的 kernel32 调用；保留期用真的计时(返回取消函数)；面板目录变了推给组件进程，出错的页面变了让组件列表重发
   assert.match(panelDeps, /\n    openProcess, duplicate, closeHandle,\n/);
   assert.match(main, /import \{ closeHandle, createPanelWindow, duplicate, openProcess \} from '\.\/panel-window\.ts';/);
-  assert.match(panelDeps, /setTimer: \(fn, ms\) => \{\n\s+const timer = setTimeout\(fn, ms\);\n\s+return \(\) => clearTimeout\(timer\);\n\s+\},/);
+  assert.match(panelDeps, /\n    setTimer,\n/);
+  assert.match(functionSource(main, 'setTimer'), /const timer = setTimeout\(fn, ms\);\n\s+return \(\) => clearTimeout\(timer\);/);
   assert.match(panelDeps, /listed: list => host\.panels\(\[\.\.\.list\]\),/);
   assert.match(panelDeps, /failed: \(\) => components\.hostChanged\(\),/);
   assert.match(functionSource(main, 'newComponents'), /pageErrors: \(\) => panels\.errors,/);

@@ -1,7 +1,6 @@
 // 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
 // 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交由宿主对应的部分处理。
 
-import { utilityProcess, type UtilityProcess } from 'electron';
 import { isFromProcess, type AppInfo, type AppRequest, type FromProcess, type HostComponent, type PanelRequest, type RelayRequest, type ToProcess, type VirtualMicRequest } from '../../shared/host-protocol.ts';
 import type { XrRequest } from '../../shared/xr-thread.ts';
 import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
@@ -21,7 +20,27 @@ const THREADPOOL = '8';
 const KIND_MAX = 40;              // 警告里写的消息种类最多这么多个字符
 export const MALFORMED = '消息格式无效';   // 带请求号但不是消息的值按失败回时的错误
 
+// 起好的一个组件进程里用到的部分
+export interface HostProcess {
+  readonly pid: number | undefined;
+  readonly stdout: HostOutput | null;
+  readonly stderr: HostOutput | null;
+  on(event: 'message', fn: (m: unknown) => void): unknown;
+  on(event: 'exit', fn: (code: number) => void): unknown;
+  postMessage(m: ToProcess): void;
+  kill(): boolean;
+}
+
+// 进程的一路输出
+export interface HostOutput {
+  on(event: 'data', fn: (chunk: Buffer) => void): unknown;
+}
+
 export interface HostDeps {
+  // 起一个组件进程：file 是入口，name 是进程名，env 是它的环境变量；输出经管道交回
+  fork(file: string, options: { name: string; env: NodeJS.ProcessEnv }): HostProcess;
+  setTimer(fn: () => void, ms: number): () => void;   // 过 ms 毫秒调 fn；返回取消函数
+  now(): number;                                      // 当前时间(毫秒)
   file: string;            // 组件进程入口(dist/component-host.js)
   name: string;            // 进程名(任务管理器里显示)
   shared: Record<string, string>;   // 组件 import 时解析为宿主提供的模块：名字 → 地址(file://)，如 cordis、koffi
@@ -47,12 +66,12 @@ export interface HostDeps {
 
 export class ComponentHost {
   private readonly deps: HostDeps;
-  private proc: UtilityProcess | null = null;
+  private proc: HostProcess | null = null;
   private components: HostComponent[] = [];
   private running = new Map<string, string>();   // 进程中运行的组件：id → 交给进程的条目(JSON，进程据此判断是否重新加载)；进程未运行时为空
   private signature = '';
   private crashes: number[] = [];
-  private restartTimer: NodeJS.Timeout | undefined;
+  private cancelRestart: (() => void) | null = null;   // 取消已排定的一次重启；没有排定时为 null
   private leaving: Promise<void> | null = null;   // 上一个进程正在停止，退出后完成；没有时为 null
   private readonly fresh = throttle(WARN_MS);     // 一种格式不对的消息的警告这一次是否写(限频)
   errors = new Map<string, string>();   // 组件 id → 加载错误
@@ -84,7 +103,7 @@ export class ComponentHost {
 
   // 启动进程，并停止正在运行的进程；无组件时仅停止。load() 和连续崩溃停下后的手动重启都走这里
   restart(): void {
-    clearTimeout(this.restartTimer);
+    this.cancelRestart?.();
     this.end();
     this.errors.clear();
     if (!this.components.length) {
@@ -97,7 +116,7 @@ export class ComponentHost {
 
   // 停止进程，此后不再启动；进程退出后完成
   async stop(): Promise<void> {
-    clearTimeout(this.restartTimer);
+    this.cancelRestart?.();
     this.end();
     this.components = [];
     this.signature = '';
@@ -153,19 +172,19 @@ export class ComponentHost {
     if (!p) return;
     this.detach();
     const leaving = new Promise<void>(resolve => {
-      const timer = setTimeout(() => {
+      const cancel = this.deps.setTimer(() => {
         this.deps.log(`component host did not unload in ${STOP_MS / 1000}s, killing it`, 'warn');
         p.kill();
       }, STOP_MS);
       p.on('message', (raw: unknown) => {
         const m = this.read(raw);
         if (m?.t === 'stopped') {
-          clearTimeout(timer);
+          cancel();
           p.kill();
         } else if (m) this.onLeaving(p, m);
       });
       p.on('exit', () => {
-        clearTimeout(timer);
+        cancel();
         resolve();
       });
     });
@@ -183,7 +202,7 @@ export class ComponentHost {
   }
 
   // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入
-  private onLeaving(p: UtilityProcess, m: FromProcess): void {
+  private onLeaving(p: HostProcess, m: FromProcess): void {
     if (m.t === 'log') this.deps.log(m.text, m.level ?? 'info', m.id);
     else if (m.t === 'exception') this.deps.diagnostics.add({ type: 'error', process: 'component', ...exceptionSummary(m.stack) });
     else if (m.t === 'storage') {
@@ -202,9 +221,7 @@ export class ComponentHost {
   }
 
   private spawn(): void {
-    const p = utilityProcess.fork(this.deps.file, [], {
-      serviceName: this.deps.name, stdio: 'pipe', env: { ...process.env, UV_THREADPOOL_SIZE: THREADPOOL },
-    });
+    const p = this.deps.fork(this.deps.file, { name: this.deps.name, env: { ...process.env, UV_THREADPOOL_SIZE: THREADPOOL } });
     this.proc = p;
     this.status = 'running';
     p.stdout?.on('data', (b: Buffer) => this.deps.log(`component host: ${b.toString().trimEnd()}`));
@@ -225,7 +242,7 @@ export class ComponentHost {
         type: 'crash', process: 'component', reason: 'unexpected-exit', exitCode: code,
         ...this.source(this.components.length === 1 ? this.components[0]?.id : undefined),
       });
-      const now = Date.now();
+      const now = this.deps.now();
       this.crashes = [...this.crashes.filter(t => now - t < CRASH_WINDOW_MS), now];
       if (this.crashes.length >= CRASH_MAX) {
         this.status = 'crashed';
@@ -233,7 +250,7 @@ export class ComponentHost {
       } else {
         this.status = 'restarting';
         this.deps.log(`component host exited (${code}), restarting in ${RESTART_MS / 1000}s`, 'warn');
-        this.restartTimer = setTimeout(() => this.spawn(), RESTART_MS);
+        this.cancelRestart = this.deps.setTimer(() => this.spawn(), RESTART_MS);
       }
       this.deps.changed();
     });
