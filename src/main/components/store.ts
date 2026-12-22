@@ -534,13 +534,24 @@ export class ComponentStore {
     return m => this.pickValues(m, s, active);
   }
 
-  // 组件的 provider 设置项的值：该服务选用记录中的组件(装着、能选的，见 isPick)；没有记录时是生效的提供者；都没有时是空串
+  // 组件 owner 为服务 service 选用的组件 id：选用记录中的组件(装着、能选的，见 isPick)；没有记录时是生效的提供者；都没有时是空串
+  private selected(service: string, owner: string, s: ComponentSettings, active: readonly Installed[]): string {
+    const p = this.byId.get(s.chosen[service] ?? '') ?? this.serving(service, s, active);
+    return p && isPick(p, service, owner) ? p.manifest.id : '';
+  }
+
+  // 交给组件代码的 provider 设置项的值：生效的提供者是只在这次运行加载的组件(不是自己)时为它，与 serving 一致；别的时候是 selected
   private pickValues(m: Manifest, s: ComponentSettings, active: readonly Installed[]): Record<string, string> {
     return Object.fromEntries(m.settings.flatMap(d => {
       if (d.type !== 'provider') return [];
-      const p = this.byId.get(s.chosen[d.service] ?? '') ?? this.serving(d.service, s, active);
-      return [[d.key, p && isPick(p, d.service, m.id) ? p.manifest.id : '']];
+      const serving = this.serving(d.service, s, active);
+      return [[d.key, serving?.extra && serving.manifest.id !== m.id ? serving.manifest.id : this.selected(d.service, m.id, s, active)]];
     }));
+  }
+
+  // 组件列表里 provider 设置项的值：selected(只在这次运行加载的组件不能选，不显示)
+  private listedPicks(m: Manifest, s: ComponentSettings, active: readonly Installed[]): Record<string, string> {
+    return Object.fromEntries(m.settings.flatMap(d => (d.type === 'provider' ? [[d.key, this.selected(d.service, m.id, s, active)]] : [])));
   }
 
   // 一个组件选用的组件：清单里每个 provider 设置项一条，服务名、选中的组件 id(没选、值不是能选的组件(见 isPick)时为 null)、
@@ -721,7 +732,7 @@ export class ComponentStore {
       const row: ComponentRow = {
         id: m.id, ...shape, ...(label === undefined ? {} : { label }), ...(single === null ? {} : { single }), name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
         active: active.has(m.id), on: !s.off.includes(m.id), code, dev,
-        settings: m.settings, sections: m.sections, config: { ...configOf(m, s), ...this.pickValues(m, s, list) },
+        settings: m.settings, sections: m.sections, config: { ...configOf(m, s), ...this.listedPicks(m, s, list) },
         secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
         secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
       };

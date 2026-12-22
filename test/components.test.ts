@@ -525,6 +525,21 @@ test('选用组件的设置项(provider)：仅接受已安装、提供该服务�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('选用组件的设置项：同名提供者里有只在这次运行加载的组件时，交给组件代码的值是它，组件列表里仍是选用记录中的组件', () => {
+  const { root, store } = setup(['dev/dev.synth']);
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.tts', serviceOf('output', { page: undefined, main: 'page.js', fields: [pickField('synth')] }));
+  component(dir, 'a.synth', serviceOf('synth'));
+  component(path.join(root, 'dev'), 'dev.synth', serviceOf('synth', { page: undefined, main: 'page.js', fields: [pickField('synth')] }));
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, order: ['a.tts', 'a.synth'], chosen: { synth: 'a.synth' } };
+  assert.equal(mainOf(store, s, 'a.tts')?.config['provider'], 'dev.synth');
+  assert.equal(store.rows(s, () => false).find(r => r.id === 'a.tts')?.config['provider'], 'a.synth');
+  // 它自己的设置项不指向自己
+  assert.equal(mainOf(store, s, 'dev.synth')?.config['provider'], 'a.synth');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('开关、选用的改动仅修改指定的组件：其必需服务与选用组件处于停用时不启用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
