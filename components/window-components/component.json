@@ -20,6 +20,9 @@
   "provides": [
     "components"
   ],
+  "uses": [
+    "settings"
+  ],
   "window": "window.js",
   "config": {
     "type": "object",
