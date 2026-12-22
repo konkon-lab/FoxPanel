@@ -191,3 +191,32 @@ export type FromProcess =
   | VirtualMicRequest
   | RelayRequest
   | XrRequest;
+
+// 一种消息的信封：by = 写着发送它的组件 id 的字段(没有的不带组件)，req = 必带请求号
+interface Envelope {
+  by?: 'id' | 'component';
+  req?: true;
+}
+
+const BY_ID: Envelope = { by: 'id' };
+const BY_COMPONENT: Envelope = { by: 'component' };
+
+const ENVELOPES: Record<FromProcess['t'], Envelope> = {
+  diagnostics: BY_ID, exception: BY_ID, loaded: BY_ID, stopped: {}, storage: { by: 'id', req: true }, bus: {}, log: BY_ID, status: BY_ID, state: BY_ID,
+  pnOpen: BY_COMPONENT, pnCanvas: BY_COMPONENT, pnResize: BY_COMPONENT, pnClose: BY_COMPONENT, pnRelease: BY_COMPONENT, pnInput: BY_COMPONENT, pnPaint: BY_COMPONENT, pnFps: BY_COMPONENT,
+  setOn: BY_COMPONENT, clipRead: { req: true }, clipWrite: {},
+  vmBegin: { by: 'component', req: true }, vmAudio: BY_COMPONENT, vmEnd: BY_COMPONENT, vmCancel: BY_COMPONENT, vmForget: BY_COMPONENT,
+  rvServe: BY_COMPONENT, rvClose: BY_COMPONENT, rvState: BY_COMPONENT, rvUse: {}, rvEvery: {}, rvCall: BY_COMPONENT, rvResult: { req: true },
+  xrAcquire: BY_COMPONENT, xrRelease: BY_COMPONENT,
+};
+const ENVELOPE_OF = new Map<unknown, Envelope>(Object.entries(ENVELOPES));
+
+// 组件进程发来的值是不是一条消息：种类认识，写发送组件的字段是字符串，必带的请求号是整数。
+// 只核对信封；其余字段的内容由处理这条消息的部分按外部输入收窄
+export function isFromProcess(raw: unknown): raw is FromProcess {
+  if (!isObject(raw)) return false;
+  const envelope = ENVELOPE_OF.get(raw['t']);
+  if (!envelope) return false;
+  if (envelope.by && typeof raw[envelope.by] !== 'string') return false;
+  return !envelope.req || Number.isSafeInteger(raw['req']);
+}

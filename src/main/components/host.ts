@@ -2,11 +2,12 @@
 // 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交由宿主对应的部分处理。
 
 import { utilityProcess, type UtilityProcess } from 'electron';
-import type { AppInfo, AppRequest, FromProcess, HostComponent, PanelRequest, RelayRequest, ToProcess, VirtualMicRequest } from '../../shared/host-protocol.ts';
+import { isFromProcess, type AppInfo, type AppRequest, type FromProcess, type HostComponent, type PanelRequest, type RelayRequest, type ToProcess, type VirtualMicRequest } from '../../shared/host-protocol.ts';
 import type { XrRequest } from '../../shared/xr-thread.ts';
 import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
 import { parseStatusItem } from '../status.ts';
-import { errorText } from '../../shared/util.ts';
+import { errorText, isObject } from '../../shared/util.ts';
+import { throttle, WARN_MS } from '../throttle.ts';
 import type { VirtualMicPort } from '../virtual-mic/port.ts';
 import type { ComponentStorage } from './storage.ts';
 import { exceptionSummary, type Diagnostics } from '../diagnostics.ts';
@@ -17,6 +18,8 @@ const CRASH_MAX = 3;              // CRASH_WINDOW_MS 内退出达到此次数即
 const STOP_MS = 5000;             // 停止进程时等待其组件卸载的最长时间(毫秒)，超过后直接结束进程
 // 组件进程的 libuv 线程池的线程数：ctx.xr 等 VR 运行时的事件时各占一条，默认的 4 条不够用时文件读写会被卡住
 const THREADPOOL = '8';
+const KIND_MAX = 40;              // 警告里写的消息种类最多这么多个字符
+export const MALFORMED = '消息格式无效';   // 带请求号但不是消息的值按失败回时的错误
 
 export interface HostDeps {
   file: string;            // 组件进程入口(dist/component-host.js)
@@ -51,6 +54,7 @@ export class ComponentHost {
   private crashes: number[] = [];
   private restartTimer: NodeJS.Timeout | undefined;
   private leaving: Promise<void> | null = null;   // 上一个进程正在停止，退出后完成；没有时为 null
+  private readonly fresh = throttle(WARN_MS);     // 一种格式不对的消息的警告这一次是否写(限频)
   errors = new Map<string, string>();   // 组件 id → 加载错误
   items = new Map<string, StatusItem>(); // 组件 id → 状态栏项
   status: HostStatus = 'idle';
@@ -153,11 +157,12 @@ export class ComponentHost {
         this.deps.log(`component host did not unload in ${STOP_MS / 1000}s, killing it`, 'warn');
         p.kill();
       }, STOP_MS);
-      p.on('message', (m: FromProcess) => {
-        if (m.t === 'stopped') {
+      p.on('message', (raw: unknown) => {
+        const m = this.read(raw);
+        if (m?.t === 'stopped') {
           clearTimeout(timer);
           p.kill();
-        } else this.onLeaving(p, m);
+        } else if (m) this.onLeaving(p, m);
       });
       p.on('exit', () => {
         clearTimeout(timer);
@@ -167,6 +172,14 @@ export class ComponentHost {
     this.leaving = leaving;
     void leaving.then(() => { if (this.leaving === leaving) this.leaving = null; });
     p.postMessage({ t: 'stop' } satisfies ToProcess);
+  }
+
+  // 进程发来的值按消息的信封收窄(见 isFromProcess)；不是消息的丢弃并写一行警告(同一种 WARN_MS 内一行)
+  private read(raw: unknown): FromProcess | null {
+    if (isFromProcess(raw)) return raw;
+    const kind = isObject(raw) && typeof raw['t'] === 'string' ? raw['t'].slice(0, KIND_MAX) : '';
+    if (this.fresh(kind)) this.deps.log(`component host sent a malformed message${kind ? ` (${kind})` : ''}`, 'warn');
+    return null;
   }
 
   // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入
@@ -196,8 +209,13 @@ export class ComponentHost {
     this.status = 'running';
     p.stdout?.on('data', (b: Buffer) => this.deps.log(`component host: ${b.toString().trimEnd()}`));
     p.stderr?.on('data', (b: Buffer) => this.deps.log(`component host: ${b.toString().trimEnd()}`, 'warn'));
-    p.on('message', (m: FromProcess) => {
-      if (p === this.proc) this.onMessage(m);
+    p.on('message', (raw: unknown) => {
+      if (p !== this.proc) return;
+      const m = this.read(raw);
+      if (m) return this.onMessage(m);
+      // 不是消息但带请求号：按失败回，等结果的一方不至于一直等
+      const req = isObject(raw) ? raw['req'] : undefined;
+      if (typeof req === 'number' && Number.isSafeInteger(req)) this.reply(req, null, MALFORMED);
     });
     // 意外退出(end() 停止的进程在这之前已经不是 this.proc)
     p.on('exit', code => {
@@ -281,6 +299,7 @@ export class ComponentHost {
       case 'bus': return this.deps.bus(m.channel, m.data);
       case 'log': return this.deps.log(m.text, m.level ?? 'info', m.id);
       case 'status': {
+        if (!this.runs(m.id)) return;
         const item = parseStatusItem(m.item);
         if (item) this.items.set(m.id, item);
         else this.items.delete(m.id);

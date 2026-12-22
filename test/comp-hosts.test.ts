@@ -14,6 +14,7 @@ import type { XrRequest } from '../src/shared/xr-thread.ts';
 
 // host.ts 导入 electron：在假接口装好之后加载
 const { ComponentHosts } = await import('../src/main/components/hosts.ts');
+const { MALFORMED } = await import('../src/main/components/host.ts');
 
 // 一个主进程组件；own 为真时独占一个进程，指定 group 时运行于同名进程
 const comp = (id: string, own = false, group = own ? id : ''): HostsComponent => ({ id, file: `${id}.js`, mtime: 0, config: {}, exposed: {}, group });
@@ -460,7 +461,7 @@ test('虚拟麦克风调用：发送方进程加载着该组件时才交给核�
   r.world.accept = false;
   say(shared, { t: 'vmBegin', component: 'a.y', req: 2, clip: 1, mic: 3 });
   r.world.accept = true;
-  // 别的进程的组件、任何进程都没有的组件、组件 id 不是字符串：回复 false，不交给核心
+  // 别的进程的组件、任何进程都没有的组件：回复 false，不交给核心；组件 id 不是字符串的不是消息，按失败回
   say(shared, { t: 'vmBegin', component: 'a.own', req: 3, clip: 2, mic: 0 });
   say(own, { t: 'vmBegin', component: 'a.x', req: 4, clip: 2, mic: 0 });
   say(shared, { t: 'vmBegin', component: 'a.none', req: 5, clip: 2, mic: 0 });
@@ -470,7 +471,7 @@ test('虚拟麦克风调用：发送方进程加载着该组件时才交给核�
   assert.deepEqual(r.mic, [['begin', 'a.x', 1, 0], ['begin', 'a.y', 1, 3], ['begin', 'a.own', -1.5, 9]]);
   assert.deepEqual(shared?.sent.slice(3), [
     { t: 'reply', req: 1, value: true }, { t: 'reply', req: 2, value: false }, { t: 'reply', req: 3, value: false },
-    { t: 'reply', req: 5, value: false }, { t: 'reply', req: 6, value: false },
+    { t: 'reply', req: 5, value: false }, { t: 'reply', req: 6, value: null, error: MALFORMED },
   ]);
   assert.deepEqual(own?.sent.slice(3), [{ t: 'reply', req: 4, value: false }, { t: 'reply', req: 7, value: true }]);
   // 采样、结束、取消、组件已卸载
@@ -530,6 +531,36 @@ test('组件不再由进程运行时交给核心 forget：移出列表的、条�
   assert.deepEqual(forgot().slice(6), ['a.z', 'a.y']);
   void r.hosts.stop();
   assert.equal(forgot().length, 8);
+});
+
+test('进程发来的值先按信封收窄：种类不认识、发送组件不是字符串、缺请求号的不处理，各写一行警告(同一种限频)；带请求号的按失败回', t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.x')]);
+  const [shared] = electron.forked;
+  const sent = shared?.sent.length ?? 0;
+  const bad: unknown[] = [
+    null, 'text', 7, [], {}, { t: 5 }, { t: 'nope', component: 'a.x' },
+    { t: 'rvServe', component: 7, name: 'keyboard' }, { t: 'rvServe', name: 'keyboard' },
+    { t: 'pnOpen', id: 'a.clock', mode: 'frames' }, { t: 'state', id: null, value: 1 }, { t: 'log', text: 'hi' },
+    { t: 'storage', id: 'a.x', call: { op: 'get', key: 'k' } }, { t: 'clipRead', req: 1.5 }, { t: 'rvResult', req: '3' },
+    { t: 'xrAcquire', component: {}, lease: 1, options: {} },
+  ];
+  for (const m of bad) shared?.emit('message', m);
+  assert.deepEqual([r.relay, r.panels, r.requests, r.states, r.xr, r.bus], [[], [], [], [], [], []]);
+  assert.equal(shared?.sent.length, sent);
+  assert.deepEqual(r.logged.filter(x => x.includes('malformed')), [
+    'warn  component host sent a malformed message', 'warn  component host sent a malformed message (nope)',
+    'warn  component host sent a malformed message (rvServe)', 'warn  component host sent a malformed message (pnOpen)',
+    'warn  component host sent a malformed message (state)', 'warn  component host sent a malformed message (log)',
+    'warn  component host sent a malformed message (storage)', 'warn  component host sent a malformed message (clipRead)',
+    'warn  component host sent a malformed message (rvResult)', 'warn  component host sent a malformed message (xrAcquire)',
+  ]);
+  // 带请求号：按失败回
+  shared?.emit('message', { t: 'rvCall', component: 7, req: 9, name: 'keyboard', method: 'm', args: [] });
+  assert.deepEqual(shared?.sent.slice(sent), [{ t: 'reply', req: 9, value: null, error: MALFORMED }]);
+  // 信封合格的照常处理；内容由处理它的部分收窄
+  say(shared, { t: 'rvUse', name: 'keyboard', on: true });
+  assert.equal(r.relay.length, 1);
 });
 
 test('正在停止的进程发来的消息：虚拟麦克风调用不交给核心、不回复，远程服务、面板页面、通用请求、总线不处理；日志和组件数据照常处理，进程退出后亦然', t => {
