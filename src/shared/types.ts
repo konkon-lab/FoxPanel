@@ -211,26 +211,26 @@ export interface GraphicsState {
   error: string;
 }
 
-// ---------- 虚拟麦克风(由核心管)：给组件的状态、给主窗口的状态和操作 ----------
+// ---------- 虚拟麦克风(由核心管理)：提供给组件的状态、提供给主窗口的状态和操作 ----------
 
-// 一支虚拟麦克风(给组件的)
+// 一支虚拟麦克风(提供给组件)
 export interface VirtualMic {
-  index: number;               // 编号(0 起)，begin 时用它指定送进哪一支
-  name: string;                // 录音设备显示的名字，别的程序按它选这支麦克风
-  ready: boolean;              // 能送声音：驱动在运行，声音缓冲接上了
-  capturing: boolean | null;   // 有程序在录这支麦克风；驱动不提供这一项时为 null
+  index: number;               // 编号(从 0 起)，begin 时以此指定写入的麦克风
+  name: string;                // 录音设备显示的名称，其他程序据此选择该麦克风
+  ready: boolean;              // 可写入声音：驱动正在运行，声音缓冲已连接
+  capturing: boolean | null;   // 是否有程序正在录制该麦克风；驱动不提供此项时为 null
 }
 
-// 给组件的虚拟麦克风状态
+// 提供给组件的虚拟麦克风状态
 export interface VirtualMicState {
-  mics: VirtualMic[];   // 系统里有设备的几支，按编号排；一支都没有时是空的。ready 为真的才能送声音
+  mics: VirtualMic[];   // 系统中存在设备的各支，按编号排列；均不存在时为空数组。仅 ready 为真的可写入声音
 }
 
-// 一支麦克风的设备在系统里的情况：没装、设备在但驱动没装上、被停用、要重启电脑、别的问题(看问题码)、驱动在运行
+// 一支麦克风的设备在系统中的情况：未安装、设备存在但驱动未安装、已停用、需重启计算机、其他问题(见问题码)、驱动正在运行
 export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'running'] as const;
 export type VirtualMicDevice = typeof VIRTUAL_MIC_DEVICES[number];
 
-// 录音端点在系统声音设置里的情况：在用、被停用、不在系统里、插孔没插
+// 录音端点在系统声音设置中的情况：在用、已停用、不在系统中、插孔未连接
 export const VIRTUAL_MIC_ENDPOINTS = ['active', 'disabled', 'notpresent', 'unplugged'] as const;
 export type VirtualMicEndpointState = typeof VIRTUAL_MIC_ENDPOINTS[number];
 
@@ -241,43 +241,43 @@ export interface VirtualMicEndpoint {
   mute: boolean | null;   // 静音；端点不在用时为 null
 }
 
-// 主窗口看到的一支麦克风
+// 主窗口显示的一支麦克风
 export interface VirtualMicRow {
   index: number;
-  name: string;                          // 录音设备显示的名字
+  name: string;                          // 录音设备显示的名称
   device: VirtualMicDevice;
-  problem: number;                       // 设备的问题码；device 是 problem 时才看
-  ready: boolean;                        // 声音缓冲接上了
-  capturing: boolean | null;             // 有程序在录这支麦克风；驱动不提供这一项时为 null
-  endpoint: VirtualMicEndpoint | null;   // 录音端点；系统里还没有时为 null
+  problem: number;                       // 设备的问题码；仅 device 为 problem 时有效
+  ready: boolean;                        // 声音缓冲已连接
+  capturing: boolean | null;             // 是否有程序正在录制该麦克风；驱动不提供此项时为 null
+  endpoint: VirtualMicEndpoint | null;   // 录音端点；系统中尚不存在时为 null
 }
 
-// 程序里装驱动：install 安装；reinstall 重新安装(驱动不支持时按失败回)
+// 程序内安装驱动：install 安装；reinstall 重新安装(驱动不支持时按失败返回)
 export type VirtualMicSetupAction = 'install' | 'reinstall';
 
-// 程序里装驱动的一次结果：done 装好了，cancelled 没在系统确认窗口中选「是」、或没装就关掉了安装程序，failed 出错
+// 程序内安装驱动的一次结果：done 安装完成，cancelled 未在系统确认窗口中选择「是」，failed 发生错误
 export interface VirtualMicSetupResult {
   action: VirtualMicSetupAction;
   outcome: 'done' | 'cancelled' | 'failed';
-  step: string;      // failed 时失败的那一步；别的结果是空串
-  code: number;      // failed 时的错误码(无符号 32 位)；没有时为 0
-  reboot: boolean;   // 装好了、重启计算机后才生效时为真
+  step: string;      // failed 时失败的步骤；其他结果为空串
+  code: number;      // failed 时的错误码(无符号 32 位)；无错误码时为 0
+  reboot: boolean;   // 安装完成、需重启计算机后才生效时为真
 }
 
-// 程序里装驱动的情况
+// 程序内安装驱动的情况
 export interface VirtualMicSetup {
-  running: VirtualMicSetupAction | null;   // 正在做的；没有时为 null
-  last: VirtualMicSetupResult | null;      // 这次运行里上一次的结果；没做过、或正在做时为 null
+  running: VirtualMicSetupAction | null;   // 正在执行的操作；不存在时为 null
+  last: VirtualMicSetupResult | null;      // 本次运行中上一次的结果；未执行过或正在执行时为 null
 }
 
-// 主窗口看到的虚拟麦克风
+// 主窗口显示的虚拟麦克风
 export interface VirtualMicView {
-  driverIncluded: boolean;   // 程序带着驱动的安装包
-  mics: VirtualMicRow[];     // 编号 0 那一支一直列着，别的系统里有设备才列，按编号排
+  driverIncluded: boolean;   // 程序附带驱动的安装包
+  mics: VirtualMicRow[];     // 编号 0 的一支始终列出，其余仅在系统中存在设备时列出，按编号排列
   setup: VirtualMicSetup;
 }
 
-// 主窗口要做的事：gain = 这支麦克风的录音音量恢复为 0 dB 并取消静音；install、reinstall = 以管理员身份安装、重新安装驱动
+// 主窗口请求的操作：gain = 将该麦克风的录音音量恢复为 0 dB 并取消静音；install、reinstall = 以管理员身份安装、重新安装驱动
 export type VirtualMicAct = { action: 'gain'; mic: number } | { action: VirtualMicSetupAction };
 
 // 主窗口：关闭时的操作、管理员权限、主题、缩放、页面渲染的显卡、更新、侧栏收起
@@ -604,8 +604,8 @@ export interface FoxApi {
   setApp(patch: Partial<AppSettings>): Promise<void>;
   graphics(): Promise<GraphicsState>;
   virtualMic(): Promise<VirtualMicView>;              // 虚拟麦克风的情况
-  virtualMicAct(act: VirtualMicAct): Promise<void>;   // 恢复录音音量、安装驱动(结果经 onVirtualMic 推来)
-  onVirtualMic(fn: (view: VirtualMicView) => void): void;   // 虚拟麦克风的情况变了
+  virtualMicAct(act: VirtualMicAct): Promise<void>;   // 恢复录音音量、安装驱动(结果经 onVirtualMic 推送)
+  onVirtualMic(fn: (view: VirtualMicView) => void): void;   // 虚拟麦克风的情况发生变化
   openDataDir(rel?: string): Promise<void>;           // 打开数据文件夹或其中的路径(/ 分隔)
   onStats(fn: (s: SysStats) => void): void;
 }
