@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
 import { PART } from '../components/_shared/download.ts';
-import { PROCESS_ONLY } from '../components/_shared/ime-services.ts';
+import { PROCESS_ONLY } from '../components/_shared/caller.ts';
 import { languageName } from '../components/_shared/language.ts';
 import type { ModelFile } from '../components/_shared/model-library.ts';
 import { MODELS } from '../components/mt-local/src/channels.ts';

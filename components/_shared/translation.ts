@@ -2,7 +2,7 @@
 // 仅接受主进程组件的调用；清单的 provides 须声明 translator。
 
 import type { MainContext, Serving, TranslatorState } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess, PROCESS_ONLY } from './ime-services.ts';
+import { fromProcess, PROCESS_ONLY } from './caller.ts';
 
 // 一个翻译服务的实现
 export interface TranslatorImpl {

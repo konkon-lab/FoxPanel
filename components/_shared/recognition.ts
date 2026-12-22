@@ -2,7 +2,7 @@
 // 收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态。仅接受主进程组件的调用；清单的 provides 须声明 recognizer。
 
 import type { Caller, MainContext, RecognizerState, Serving } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess } from './ime-services.ts';
+import { fromProcess } from './caller.ts';
 import { frameBytes } from './pcm.ts';
 import { errorText } from './util.ts';
 

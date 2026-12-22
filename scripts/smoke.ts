@@ -37,7 +37,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import koffi from 'koffi';
 import type { PanelsState } from '@konkon-lab/foxpanel-sdk';
-import { PROCESS_ONLY } from '../components/_shared/ime-services.ts';
+import { PROCESS_ONLY } from '../components/_shared/caller.ts';
 import { MIC as ASR_MIC } from '../components/asr/src/channels.ts';
 import { anchorDefault, facing } from '../components/steamvr/src/geometry.ts';
 import { ACTIONS } from '../components/steamvr/src/session.ts';

@@ -1,7 +1,8 @@
 // 输入法组件规定的三个远程服务(output、dictation、translation)的提供侧：登记、发布状态，收到的调用收窄后交给组件自己的实现。
 // 仅接受主进程组件的调用，忽略页面的调用；清单的 provides 中须声明对应名称。
 
-import type { Caller, DictationState, MainContext, OutputPayload, OutputState, Serving, TranslationState } from '@konkon-lab/foxpanel-sdk';
+import type { DictationState, MainContext, OutputPayload, OutputState, Serving, TranslationState } from '@konkon-lab/foxpanel-sdk';
+import { fromProcess, PROCESS_ONLY } from './caller.ts';
 import { isObject } from './util.ts';
 
 // 一个发送目标
@@ -18,12 +19,6 @@ export interface Dictation {
   stop(): void;       // 再次按下；未处于语音输入时调用亦不报错
   standby?(): void;   // 该登记转为待命；未提供时调用 stop
 }
-
-// 等待结果的调用并非来自主进程组件时返回的错误
-export const PROCESS_ONLY = '仅接受主进程组件的调用';
-
-// 调用是主进程组件发的(面板页面、媒体页面发的不算)
-export const fromProcess = (caller: Caller): boolean => caller.where === 'process';
 
 // 调用方发来的一句收窄；格式不对时为 null
 function readPayload(raw: unknown): OutputPayload | null {

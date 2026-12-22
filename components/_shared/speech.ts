@@ -2,7 +2,7 @@
 // 仅接受主进程组件的调用；清单的 provides 须声明 synthesizer。
 
 import type { MainContext, Serving, SynthesizedAudio, SynthesizerState } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess, PROCESS_ONLY } from './ime-services.ts';
+import { fromProcess, PROCESS_ONLY } from './caller.ts';
 
 // 登记成合成服务：synthesize 返回合成好的音频，出错时抛出异常；页面发起的调用或非文本参数均返回失败
 export function serveSynthesizer(ctx: MainContext, synthesize: (text: string) => Promise<SynthesizedAudio>): Serving<SynthesizerState> {

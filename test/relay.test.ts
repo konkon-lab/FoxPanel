@@ -5,7 +5,7 @@ import { ARGS_MAX, CALL_MAX_MS, CALL_MS, ServiceRelay, type RelayHost } from '..
 import { Senders } from '../src/main/senders.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
 import { IPC } from '../src/shared/types.ts';
-import { fromProcess } from '../components/_shared/ime-services.ts';
+import { fromProcess } from '../components/_shared/caller.ts';
 
 type Invoke = Extract<ToProcess, { t: 'rvInvoke' }>;
 

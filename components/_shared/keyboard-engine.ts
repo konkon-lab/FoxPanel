@@ -2,7 +2,7 @@
 // 仅接受主进程组件的调用，清单的 provides 须声明 keyboard-engine。续取候选参数的收窄，输入法组件接收页面调用时亦使用。
 
 import type { Caller, CandidateSlice, KeyboardEngineResult, KeyboardEngineState, KeyCode, MainContext, Serving } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess, PROCESS_ONLY } from './ime-services.ts';
+import { fromProcess, PROCESS_ONLY } from './caller.ts';
 import { isKeyCode } from './keyboard.ts';
 import { errorText } from './util.ts';
 
