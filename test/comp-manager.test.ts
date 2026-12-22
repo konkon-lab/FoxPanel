@@ -4,15 +4,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { BrowserWindow } from 'electron';
-import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, settled, until, writeComponent } from './comp-helpers.ts';
+import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, settled, system, until, writeComponent } from './comp-helpers.ts';
 import { POLICY } from '../src/main/ipc.ts';
+import { ComponentManager } from '../src/main/components/manager.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { TAR } from '../src/main/components/store.ts';
 import { BUS_COMPONENT_REMOVED, IPC, type ComponentList, type ComponentPatch, type ComponentSettings } from '../src/shared/types.ts';
-
-// manager.ts 导入 electron：在假接口装好之后加载
-const { ComponentManager } = await import('../src/main/components/manager.ts');
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
 const config = (share?: string, expose = false): object => ({
@@ -82,17 +79,16 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   const hostErrors = new Map<string, string>();
   const pageErrors = new Map<string, string>();
   const standby = new Map<string, string[]>();
-  // 主窗口只用到这两个成员
-  const win = { isDestroyed: () => false, webContents: { send: (channel: string, data: unknown) => sent.push([channel, data]) } } as unknown as BrowserWindow;
   const manager = new ComponentManager({
-    userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', yarnHost: 'yarn-host.cjs', version: '0.1.0',
+    ...system,
+    userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', version: '0.1.0',
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => {
       settings = s;
       saves++;
     },
     host: () => ({ status: 'idle', errors: hostErrors, restart: () => undefined }), standby: () => standby,
-    window: () => win, pageErrors: () => pageErrors, log: () => undefined,
+    send: (channel, data) => sent.push([channel, data]) > 0, pageErrors: () => pageErrors, log: () => undefined,
   });
   let scans = 0;
   const scan = manager.store.scan.bind(manager.store);

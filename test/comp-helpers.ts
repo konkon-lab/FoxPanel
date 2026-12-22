@@ -1,10 +1,9 @@
-// 组件管理测试共用：代替 electron 模块的假接口(行为由各测试填)、写一个组件文件夹。
-// 被测模块须在导入本文件之后以 await import() 加载，'electron' 方可解析为模拟接口。
+// 组件管理测试共用：代替系统接口的假实现(行为由各测试填)、写一个组件文件夹。
 
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
-import { registerHooks } from 'node:module';
 import path from 'node:path';
+import type { ManagerDeps } from '../src/main/components/manager.ts';
 import { createIpc, type IpcEvent, type IpcHandler } from '../src/main/ipc.ts';
 import { Senders } from '../src/main/senders.ts';
 
@@ -41,11 +40,11 @@ const fork: Fork = (_file, _args, opts) => {
 
 export const electron = {
   handlers: new Map<string, IpcHandler>(),   // 经 ipc 登记的处理函数(handle 和 on 都记在这里)
-  forked: [] as FakeProcess[],            // utilityProcess.fork 起的进程
+  forked: [] as FakeProcess[],            // 起过的进程
   fork,                                   // 启动进程；测试可整体替换(例如模拟的 yarn)
-  picked: { canceled: true, filePaths: [] as string[] },   // 下一次 showOpenDialog 的结果
-  opened: [] as string[],                                   // shell.openPath 打开过的路径
-  decrypts: 0,                                              // safeStorage 解密的次数
+  picked: { canceled: true, filePaths: [] as string[] },   // 下一次打开对话框的结果
+  opened: [] as string[],                                   // 在资源管理器里打开过的路径
+  decrypts: 0,                                              // 解密的次数
 };
 
 // 回到初始状态(每个测试开头调)
@@ -88,29 +87,24 @@ export async function invokeFrom(sender: number, channel: string, ...args: unkno
 // 以主窗口的身份调
 export const invoke = (channel: string, ...args: unknown[]): Promise<unknown> => invokeFrom(WINDOW, channel, ...args);
 
-const KEY = Symbol.for('foxpanel.test.electron');
-Object.assign(globalThis, {
-  [KEY]: {
-    app: {}, Menu: {}, nativeImage: {}, Tray: {},
-    dialog: { showOpenDialog: () => Promise.resolve(electron.picked) },
-    shell: { openPath: (p: string) => { electron.opened.push(p); return Promise.resolve(''); } },
-    utilityProcess: { fork: (...args: Parameters<Fork>) => electron.fork(...args) },
-    // "加密" = 原文的 base64
-    safeStorage: {
-      isAsyncEncryptionAvailable: () => Promise.resolve(true),
-      encryptStringAsync: (text: string) => Promise.resolve(Buffer.from(text)),
-      decryptStringAsync: (b: Buffer) => { electron.decrypts++; return Promise.resolve({ result: b.toString() }); },
+// 组件管理的系统注入项(起 yarn 的进程、加密、打开对话框、打开文件夹、安全验证)：行为取自 electron 里的记录
+export const system: Pick<ManagerDeps, 'fork' | 'cipher' | 'pickPaths' | 'openPath' | 'verifyUser'> = {
+  fork: (script, args, opts) => electron.fork('yarn-host.cjs', [script, ...args], { cwd: opts.cwd, env: opts.env, serviceName: 'FoxPanel yarn' }),
+  // "加密" = 原文的 base64
+  cipher: {
+    encrypt: text => Promise.resolve(Buffer.from(text).toString('base64')),
+    decrypt: stored => {
+      electron.decrypts++;
+      return Promise.resolve(Buffer.from(stored, 'base64').toString());
     },
   },
-});
-
-const NAMES = ['app', 'Menu', 'nativeImage', 'Tray', 'dialog', 'shell', 'utilityProcess', 'safeStorage'];
-const SOURCE = `const e = globalThis[Symbol.for('foxpanel.test.electron')];\n${NAMES.map(n => `export const ${n} = e.${n};`).join('\n')}`;
-const STUB = `data:text/javascript,${encodeURIComponent(SOURCE)}`;
-
-registerHooks({
-  resolve: (specifier, context, nextResolve) => (specifier === 'electron' ? { url: STUB, shortCircuit: true } : nextResolve(specifier, context)),
-});
+  pickPaths: () => Promise.resolve(electron.picked),
+  openPath: folder => {
+    electron.opened.push(folder);
+    return Promise.resolve('');
+  },
+  verifyUser: () => Promise.resolve(null),
+};
 
 // 写一个组件文件夹 root/<folder>：清单(默认是带 page 入口、挂进 sidepage 插槽的侧栏页；extra 写了 slot、provides 或 page 是 undefined 时不带默认的 slot)和入口文件
 export function writeComponent(root: string, id: string, extra: Record<string, unknown> = {}, folder = id): string {

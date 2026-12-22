@@ -2,25 +2,36 @@
 // 改动保存后发布：新列表推给主窗口，随后通知宿主(面板页面、媒体页面、远程服务、应用信息、组件进程随之更新)。
 // 只有磁盘上要读的组件会变的操作(安装、卸载、npm、开发文件夹的增减和改动、开发者模式开关)重新扫描组件目录。
 
-import { dialog, safeStorage, shell, utilityProcess, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ComponentStore, type SettingsPart } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
-import { Yarn } from './yarn.ts';
+import { Yarn, type YarnFork } from './yarn.ts';
 import { Market } from './market.ts';
 import { isPackageName } from '../../shared/market.ts';
-import { SecretStore } from './secrets.ts';
+import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
 import type { ComponentForm, Manifest } from '../../shared/manifest.ts';
-import { verifyUser } from '../desktop.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
-import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentRow, type Log, type SecretReveal, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentSettings, type HostStatus, type NpmOp } from '../../shared/types.ts';
+import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentRow, type Log, type SecretReveal, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentSettings, type HostStatus, type NpmOp, type VerifyError } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 
 const RELOAD_MS = 300;   // 开发文件夹改动后等这么久再重载(毫秒；合并连续的保存)
+
+// 打开对话框的选项：标题、选文件还是选文件夹、文件类型
+export interface PickOptions {
+  title: string;
+  properties: ('openFile' | 'openDirectory')[];
+  filters?: { name: string; extensions: string[] }[];
+}
+
+// 打开对话框的结果
+export interface Picked {
+  canceled: boolean;
+  filePaths: string[];
+}
 
 export interface ManagerDeps {
   userData: string;
@@ -29,8 +40,9 @@ export interface ManagerDeps {
   workspace?: boolean;                    // 从源码运行：预装组件不装进组件项目，直接读构建产物
   extra?: readonly string[];              // 只在这次运行加载的组件文件夹(开发用的显示方)
   yarn: string;                           // 自带的 yarn.cjs
-  yarnHost: string;                       // 在 utilityProcess 中运行 yarn.cjs 的入口(dist/yarn-host.cjs)
-  version: string;                        // 程序版本(组件包要的宿主版本按它比)
+  fork: YarnFork;                         // 起子进程运行 yarn.cjs
+  cipher: Cipher;                         // secret 的加密和解密(系统凭据)
+  version: string;                       // 程序版本(组件包要的宿主版本按它比)
   get(): ComponentSettings;
   save(s: ComponentSettings): void;       // 保存设置
   changed(): void;                        // 组件或设置变了：面板页面、媒体页面、远程服务、应用信息、组件进程需随之更新
@@ -38,7 +50,10 @@ export interface ManagerDeps {
   // 组件进程：状态、加载出错的组件
   host(): { status: HostStatus; errors: ReadonlyMap<string, string>; restart(): void };
   standby(): ReadonlyMap<string, readonly string[]>;    // 登记了远程服务、正待命的组件：组件 id → 服务名
-  window(): BrowserWindow | null;
+  send(channel: string, data: unknown): boolean;        // 发给主窗口；主窗口不在时不发，返回 false
+  pickPaths(options: PickOptions): Promise<Picked>;     // 系统的打开对话框(以主窗口为父窗口)
+  openPath(folder: string): Promise<unknown>;           // 在资源管理器里打开一个文件夹
+  verifyUser(reason: string): Promise<VerifyError | null>;   // 系统的安全验证：通过为 null，否则为原因
   pageErrors?(): ReadonlyMap<string, string>;   // 面板页面出错的组件：组件 id → 原因(列表里显示在这个组件上)
   log: Log;
 }
@@ -93,19 +108,12 @@ export class ComponentManager {
     });
     this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'));
     this.yarn = new Yarn({
-      dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log,
-      fork: (script, args, o) => utilityProcess.fork(deps.yarnHost, [script, ...args], { cwd: o.cwd, env: o.env, stdio: 'pipe', serviceName: 'FoxPanel yarn' }),
+      dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
       registry: () => deps.get().market.registry, scripts: () => deps.get().market.scripts,
       trusted: () => preinstalledPackages(path.join(deps.userData, 'components')),
     });
     this.market = new Market(() => deps.get().market.registry, deps.version);
-    this.secrets = new SecretStore(path.join(deps.userData, 'secrets.json'), {
-      encrypt: async text => {
-        if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('系统加密不可用，不能保存');
-        return (await safeStorage.encryptStringAsync(text)).toString('base64');
-      },
-      decrypt: async stored => (await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))).result,
-    });
+    this.secrets = new SecretStore(path.join(deps.userData, 'secrets.json'), deps.cipher);
   }
 
   // 预装组件装进组件项目(从源码运行时不装，直接读构建产物)，扫描，开始监视开发文件夹；尚未列入顺序的预装组件追加到末尾
@@ -216,8 +224,7 @@ export class ComponentManager {
   private pushList(): void {
     clearImmediate(this.listTimer);
     this.listTimer = undefined;
-    const w = this.deps.window();
-    if (w && !w.isDestroyed()) w.webContents.send(IPC.compListEvent, this.list());
+    this.deps.send(IPC.compListEvent, this.list());
   }
 
   // 主进程组件要加载的列表：自己的设置和 requires 的服务交出的设置中均附带解密后的 secret(同一个 secret 只解密一次)
@@ -265,13 +272,9 @@ export class ComponentManager {
   // 发布组件和设置的最新状态：列表推给主窗口，主窗口的页面组件变了另外通知，再通知宿主
   private publish(): void {
     this.pushList();
-    const w = this.deps.window();
-    if (w && !w.isDestroyed()) {
-      const plan = this.windowComponents();
-      const sig = JSON.stringify(plan);
-      if (sig !== this.windowSignature) w.webContents.send(IPC.windowPlanEvent, plan);
-      this.windowSignature = sig;
-    }
+    const plan = this.windowComponents();
+    const sig = JSON.stringify(plan);
+    if (sig !== this.windowSignature && this.deps.send(IPC.windowPlanEvent, plan)) this.windowSignature = sig;
     this.deps.changed();
   }
 
@@ -387,14 +390,9 @@ export class ComponentManager {
     else this.publish();
   }
 
-  private openDialog(opts: Electron.OpenDialogOptions): Promise<Electron.OpenDialogReturnValue> {
-    const w = this.deps.window();
-    return w ? dialog.showOpenDialog(w, opts) : dialog.showOpenDialog(opts);
-  }
-
   // 选择组件 zip，解压并检查，确认后安装
   private async pick(): Promise<ComponentPreview> {
-    const r = await this.openDialog({ title: '安装组件', filters: [{ name: '组件', extensions: ['zip'] }], properties: ['openFile'] });
+    const r = await this.deps.pickPaths({ title: '安装组件', filters: [{ name: '组件', extensions: ['zip'] }], properties: ['openFile'] });
     const file = r.filePaths[0];
     if (r.canceled || !file) return { ok: false, cancelled: true };
     const preview = this.store.stage(file);
@@ -463,14 +461,14 @@ export class ComponentManager {
   private async revealSecret(id: string, key: string): Promise<SecretReveal> {
     const def = this.secretDef(id, key);
     if (!def || !this.secrets.has(...secretKey(id, def))) return { ok: false, error: 'noKey' };
-    const denied = await verifyUser('显示 API Key');
+    const denied = await this.deps.verifyUser('显示 API Key');
     if (denied) return { ok: false, error: denied };
     return { ok: true, value: await this.secrets.get(...secretKey(id, def)) };
   }
 
   // 选一个文件夹按开发中的组件加载：登记到 dev 并追加到顺序末尾；文件夹为组合包时其中组件全部加入顺序
   private async addDevFolder(): Promise<void> {
-    const r = await this.openDialog({ title: '从文件夹加载组件', properties: ['openDirectory'] });
+    const r = await this.deps.pickPaths({ title: '从文件夹加载组件', properties: ['openDirectory'] });
     const dir = r.filePaths[0];
     if (r.canceled || !dir) return;
     let ids: string[];
@@ -492,7 +490,7 @@ export class ComponentManager {
   // 在资源管理器里打开一个文件夹；只打开登记过的组件文件夹
   private async openFolder(folder: string): Promise<void> {
     const known = this.store.all.some(c => c.dir === folder) || this.store.broken.some(b => b.folder === folder);
-    if (known) await shell.openPath(folder);
+    if (known) await this.deps.openPath(folder);
   }
 
   // 各通道经 ipc 注册(调用权限见 POLICY)：参数收窄后交给上面的方法

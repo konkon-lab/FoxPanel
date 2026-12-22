@@ -79,7 +79,7 @@ npm start
 - 相对导入写完整的 `.ts` 扩展名。
 - promise 必须 `await`、`.catch()`，或用 `void` 标明不关心结果。
 - 主进程、preload、页面共用的类型和 IPC 通道名只在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条。
-- 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里(面板窗口标题栏的逻辑在 `title-bar.ts`)。
+- 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里(面板窗口标题栏的逻辑在 `title-bar.ts`)。`src/main/` 里导入 electron 的只有入口 `main.ts` 和适配文件 `window.ts`、`pages.ts`、`panel-window.ts`、`desktop.ts`、`components/protocol.ts`，起进程、对话框、系统加密、更新源由 `main.ts` 注入，`test/ipc.test.ts` 核对这份名单。
 - 组件只经 `ctx.xr` 用 SteamVR，不自己加载 OpenVR、不自己建悬浮层。调 OpenVR、D3D11 的声明只在 VR 运行时的 `src/xr/native/`；手写的函数原型、结构体由 `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` 依据头文件核对，改了要跑这两个测试。COM 调用和 koffi 的公共部分在 `src/native/`(VR 运行时和虚拟麦克风共用)；组件共用的 `components/_shared/d3d/com.ts`(COM 调用)和 `src/native/com.ts` 除导入外保持一样，`test/d3d-abi.test.ts` 也核对它。矩阵运算只有一份源文件 `src/shared/xr-mat.ts`，组件经 `components/_shared/mat.ts` 用它。
 - 主窗口和页面里的 `fox` 经 `src/shared/util.ts` 的 `plainApi` 包一层，参数先转成普通数据(响应式代理过不了 contextBridge)；宿主里用 `window.fox` 时也取这一份。
 - naive-ui 弹窗(`<n-modal>`)里的第一个元素用 `div`：它的焦点锁只把 div 当成弹窗内容，别的标签做根时里面的输入框得不到焦点(`test/window-modals.test.ts` 检查)。

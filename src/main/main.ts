@@ -1,6 +1,7 @@
 // 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、VR 运行时、更新组装在一起，注册核心自己的 IPC，启动和退出。
 
-import { app, clipboard, crashReporter, ipcMain, session, shell, utilityProcess, webContents } from 'electron';
+import { app, autoUpdater, clipboard, crashReporter, dialog, ipcMain, safeStorage, session, shell, utilityProcess, webContents } from 'electron';
+import electronUpdater from 'electron-updater';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { AppBridge } from './app.ts';
 import { dataPath, listDirs, makeDir } from './datadir.ts';
 import { devComponents } from './dev.ts';
-import { appUsage, isElevated, relaunchElevated } from './desktop.ts';
+import { appUsage, isElevated, relaunchElevated, verifyUser } from './desktop.ts';
 import { Graphics } from './graphics.ts';
 import { listGraphicsAdapters } from './graphics-native.ts';
 import { createIpc, POLICY } from './ipc.ts';
@@ -327,7 +328,16 @@ function newComponents(): ComponentManager {
   return new ComponentManager({
     userData: dataDir(), preinstalled: PRE_DIR, packs: PACKS_DIR, workspace: !app.isPackaged, log,
     extra: devComponents(process.env, app.isPackaged, DEV_DISPLAY),
-    yarn: path.join(app.getAppPath(), 'vendor', 'yarn', 'yarn.cjs'), yarnHost: path.join(DIST, 'yarn-host.cjs'), version: app.getVersion(),
+    yarn: path.join(app.getAppPath(), 'vendor', 'yarn', 'yarn.cjs'), version: app.getVersion(),
+    // yarn.cjs 由 dist/yarn-host.cjs 在 utilityProcess 里运行
+    fork: (script, args, o) => utilityProcess.fork(path.join(DIST, 'yarn-host.cjs'), [script, ...args], { cwd: o.cwd, env: o.env, stdio: 'pipe', serviceName: 'FoxPanel yarn' }),
+    cipher: {
+      encrypt: async text => {
+        if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('系统加密不可用，不能保存');
+        return (await safeStorage.encryptStringAsync(text)).toString('base64');
+      },
+      decrypt: async stored => (await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))).result,
+    },
     get: () => settings.components,
     save: s => {
       settings.components = s;
@@ -341,7 +351,18 @@ function newComponents(): ComponentManager {
     },
     host: () => host,
     standby: () => relay.standby(),
-    window: () => mainWindow.window,
+    send: (channel, data) => {
+      const w = mainWindow.window;
+      if (!w || w.isDestroyed()) return false;
+      w.webContents.send(channel, data);
+      return true;
+    },
+    pickPaths: options => {
+      const w = mainWindow.window;
+      return w ? dialog.showOpenDialog(w, options) : dialog.showOpenDialog(options);
+    },
+    openPath: folder => shell.openPath(folder),
+    verifyUser,
     pageErrors: () => panels.errors,
   });
 }
@@ -407,7 +428,12 @@ function assemble(): void {
   virtualMic = newVirtualMic();
   host = newHost();
   xr = newXr();
-  updater = new Updater(s => mainWindow.send(IPC.updateEvent, s), log, () => mainWindow.allowQuit());
+  updater = new Updater({
+    source: electronUpdater.autoUpdater, packaged: app.isPackaged, feedFile: path.join(process.resourcesPath, 'app-update.yml'),
+    emit: s => mainWindow.send(IPC.updateEvent, s), log,
+  });
+  // 安装程序已启动、程序即将为安装更新退出：本次退出不被关闭询问或关闭到托盘阻止
+  autoUpdater.on('before-quit-for-update', () => mainWindow.allowQuit());
 }
 
 // 组件进程和媒体页面按当前的组件加载。解密 secret 需要等待：等待期间再次调用时，仅最后一次生效

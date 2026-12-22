@@ -5,15 +5,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { BrowserWindow } from 'electron';
+import { ComponentManager } from '../src/main/components/manager.ts';
 import { TAR } from '../src/main/components/store.ts';
-import { electron, FakeProcess, invoke, ipc, resetElectron, writeComponent } from './comp-helpers.ts';
+import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeComponent } from './comp-helpers.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { BUS_COMPONENT_REMOVED, IPC, type ComponentGroup, type ComponentList, type ComponentSettings } from '../src/shared/types.ts';
 import { packSummary, writePack, type PackFixture } from './pack-helpers.ts';
-
-// manager.ts 导入 electron：在假接口装好之后加载
-const { ComponentManager } = await import('../src/main/components/manager.ts');
 
 const PACK = 'foxpanel-pack-x';
 const IDS = ['test.main', 'test.tts', 'test.asr'];
@@ -45,14 +42,13 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
   let settings = readComponents({ groups: [], ...saved }, pre);
   const changed: number[] = [];
   const bus: [string, unknown][] = [];
-  // 主窗口只用到这两个成员
-  const win = { isDestroyed: () => false, webContents: { send: () => undefined } } as unknown as BrowserWindow;
   const manager = new ComponentManager({
-    userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, yarn: 'yarn.cjs', yarnHost: 'yarn-host.cjs', version: '0.1.0',
+    ...system,
+    userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, yarn: 'yarn.cjs', version: '0.1.0',
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => { settings = s; },
     host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }), standby: () => new Map(),
-    window: () => win, log: () => undefined,
+    send: () => true, log: () => undefined,
   });
   resetElectron();
   manager.registerIpc(ipc);
