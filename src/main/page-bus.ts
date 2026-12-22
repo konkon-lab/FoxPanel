@@ -3,12 +3,12 @@
 
 import { plainSize } from './payload.ts';
 import { CORE_PREFIX, type Senders } from './senders.ts';
+import { throttle, WARN_MS } from './throttle.ts';
 import type { Log } from '../shared/types.ts';
 
 export const BUS_MAX = 256 * 1024;      // 页面发的一条总线消息存成 JSON 的大小上限(字节；二进制缓冲按字节数加上)
 export const CHANNELS_MAX = 256;        // 一个页面最多登记这么多个频道
 export const CHANNEL_LENGTH_MAX = 200;  // 频道名最长这么多个字符(登记的和页面发消息用的)
-const WARN_MS = 10_000;                 // 同一个原因的警告日志最少隔这么久写一行(毫秒)
 
 // 频道名是否有效：不是空串、不超过 CHANNEL_LENGTH_MAX 个字符的字符串
 const isChannel = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= CHANNEL_LENGTH_MAX;
@@ -23,19 +23,16 @@ export interface PageBusDeps {
 export class PageBus {
   private readonly deps: PageBusDeps;
   private readonly listening = new Map<number, Set<string>>();   // 页面(webContents 的 id) → 它登记的频道
-  private readonly warned = new Map<string, number>();           // 警告的原因 → 上次写它的时间
+  private readonly fresh: (key: string) => boolean;              // 一种原因的警告这一次是否写(限频)
 
   constructor(deps: PageBusDeps) {
     this.deps = deps;
+    this.fresh = throttle(WARN_MS, deps.now);
   }
 
   // 写一行警告；同一种原因(why)WARN_MS 内只写一次，文字里的频道名不算进去(频道名是页面给的)
   private warn(why: string, text: string): void {
-    const now = (this.deps.now ?? Date.now)();
-    const last = this.warned.get(why);
-    if (last !== undefined && now - last < WARN_MS) return;
-    this.warned.set(why, now);
-    this.deps.log(text, 'warn');
+    if (this.fresh(why)) this.deps.log(text, 'warn');
   }
 
   // 页面登记 / 取消登记一个频道；频道名不合格，或这个页面登记的已经到上限时不登记

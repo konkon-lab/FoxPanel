@@ -5,13 +5,13 @@
 import { POLICY, type Ipc } from './ipc.ts';
 import { plainSize } from './payload.ts';
 import { usesRemote, type Senders } from './senders.ts';
+import { throttle, WARN_MS } from './throttle.ts';
 import type { RelayProvider, RelayRequest, ToProcess } from '../shared/host-protocol.ts';
 import { IPC, type Caller, type Log } from '../shared/types.ts';
 
 export const CALL_MS = 15_000;       // 等待结果的调用的默认超时(毫秒)；调用指定的等待时间短于此值时按此值计算
 export const CALL_MAX_MS = 60_000;   // 等结果的调用最长等这么久(毫秒)
 export const ARGS_MAX = 64 * 1024;   // 一次调用的参数存成 JSON 的大小上限(字节；二进制缓冲按字节数加上)
-const WARN_MS = 10_000;              // 同一个来源的同一句警告最少隔这么久写一行(毫秒)
 const LATE_KEEP = 256;               // 超时调用记录的数量上限(用于提供方延迟返回结果时写警告)
 
 // 这里用到的组件进程接口
@@ -92,11 +92,12 @@ export class ServiceRelay {
   private readonly missed = new Map<string, Set<number>>();           // 服务名 → 无权访问该服务期间未收到状态的页面
   private readonly pending = new Map<number, Pending>();              // 请求号 → 等结果的调用
   private readonly late = new Map<number, Late>();                    // 请求号 → 超时了的调用，按超时的先后
-  private readonly warned = new Map<string, number>();                // 警告的内容 → 上次写它的时间
+  private readonly fresh: (key: string) => boolean;                   // 一句警告这一次是否写(限频)
   private nextReq = 0;
 
   constructor(deps: RelayDeps) {
     this.deps = deps;
+    this.fresh = throttle(WARN_MS, deps.now);
   }
 
   // name 的状态；没有生效的提供方、或它还没发布过时为 null
@@ -257,12 +258,7 @@ export class ServiceRelay {
 
   // 写一行警告；同样的内容 WARN_MS 内只写一次
   private warn(text: string, source: string): void {
-    const now = (this.deps.now ?? Date.now)();
-    const key = `${source} ${text}`;
-    const last = this.warned.get(key);
-    if (last !== undefined && now - last < WARN_MS) return;
-    this.warned.set(key, now);
-    this.deps.log(text, 'warn', source);
+    if (this.fresh(`${source} ${text}`)) this.deps.log(text, 'warn', source);
   }
 
   // 登记提供方：组件要在这个进程里、开着、清单 provides 里有这个名字，否则不登记并写警告。

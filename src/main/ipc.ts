@@ -4,9 +4,8 @@
 // 都不处理，并写一行警告日志。
 
 import { hearsChannel, ownsChannel, ownsComponent, usesRemote, type SenderInfo, type SenderKind, type Senders } from './senders.ts';
+import { throttle, WARN_MS } from './throttle.ts';
 import { IPC, type Log, type PAGE_IPC } from '../shared/types.ts';
-
-const WARN_MS = 10_000;   // 同一个原因的警告日志最少隔这么久写一行(毫秒)
 
 const NONE: readonly SenderKind[] = [];                              // 主进程推给页面的通道：页面不能往里发
 const WINDOW: readonly SenderKind[] = ['window'];
@@ -136,20 +135,13 @@ function refusal(channel: string, kinds: readonly SenderKind[], info: SenderInfo
 }
 
 export function createIpc(deps: IpcDeps): Ipc {
-  const now = deps.now ?? Date.now;
-  const warned = new Map<string, number>();   // 原因 → 上次为它写警告的时间
+  const fresh = throttle(WARN_MS, deps.now);
 
   // 检查消息是否可处理；不可处理时写入警告(同一个通道的同一个原因限频)并返回 false
   const allowed = (channel: string, kinds: readonly SenderKind[], e: IpcEvent, args: readonly unknown[]): boolean => {
     const why = refusal(channel, kinds, deps.senders.get(e.sender.id), e, args);
     if (why === null) return true;
-    const key = `${channel} ${why}`;
-    const time = now();
-    const last = warned.get(key);
-    if (last === undefined || time - last >= WARN_MS) {
-      warned.set(key, time);
-      deps.log(`ipc ${channel} refused: ${why}`, 'warn');
-    }
+    if (fresh(`${channel} ${why}`)) deps.log(`ipc ${channel} refused: ${why}`, 'warn');
     return false;
   };
 

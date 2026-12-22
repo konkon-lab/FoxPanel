@@ -3,9 +3,8 @@
 
 import { BUS_MAX } from './page-bus.ts';
 import { plainSize } from './payload.ts';
+import { throttle, WARN_MS } from './throttle.ts';
 import type { Log } from '../shared/types.ts';
-
-const WARN_MS = 10_000;   // 同一个组件的同一种警告最少隔这么久写一行(毫秒)
 
 export interface StatesDeps {
   send(id: string, value: unknown): void;   // 一个组件的状态变了(null = 清空)：发给读得到它的页面
@@ -16,10 +15,11 @@ export interface StatesDeps {
 export class ComponentStates {
   private readonly deps: StatesDeps;
   private readonly values = new Map<string, unknown>();   // 组件 id → 最新的状态
-  private readonly warned = new Map<string, number>();    // 组件 id 和原因 → 上次写警告的时间
+  private readonly fresh: (key: string) => boolean;       // 一个组件的一种警告这一次是否写(限频)
 
   constructor(deps: StatesDeps) {
     this.deps = deps;
+    this.fresh = throttle(WARN_MS, deps.now);
   }
 
   // 组件 id 的状态写成 value(null = 清空)：超过大小上限或不是普通数据的丢弃；清空没有状态的组件时不发
@@ -43,11 +43,6 @@ export class ComponentStates {
   }
 
   private warn(id: string, why: string, text: string): void {
-    const key = `${id} ${why}`;
-    const now = (this.deps.now ?? Date.now)();
-    const last = this.warned.get(key);
-    if (last !== undefined && now - last < WARN_MS) return;
-    this.warned.set(key, now);
-    this.deps.log(`state dropped: ${text}`, 'warn', id);
+    if (this.fresh(`${id} ${why}`)) this.deps.log(`state dropped: ${text}`, 'warn', id);
   }
 }

@@ -12,6 +12,7 @@
 import {
   canvasId, isCanvasEntry, PANEL_MODES, readPad, type CanvasShape, type PanelInput, type PanelMode, type PanelPageState, type PanelRequest, type ToProcess,
 } from '../shared/host-protocol.ts';
+import { throttle, WARN_MS } from './throttle.ts';
 import { isInnerPath, PANEL_FPS_MAX, PANEL_SCALES, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
 import { PAGE_IPC, type CanvasPlan, type Log, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
 import { errorText, isObject } from '../shared/util.ts';
@@ -23,7 +24,6 @@ export const PANEL_PAGES_MAX = 12;     // 同时存在的面板页面数上限
 export const CANVAS_PER_OWNER = 2;     // 一个组件同时存在的画布页面数上限(保留期里的也算)
 export const CANVAS_PAGES_MAX = 8;     // 全部组件的画布页面数上限
 const SIZE_SLACK = 4;                  // 系统把离屏窗口改到和登记的尺寸差多少像素以内不算被改
-const WARN_MS = 10_000;                // 同样内容的警告日志最少隔这么久写一行(毫秒)
 const FIT_TRIES = 2;                   // 为使画面与登记尺寸一致，每页离屏窗口调整大小的次数上限
 
 // 页面画出的一帧(GPU 共享纹理)里用到的部分
@@ -262,7 +262,7 @@ export class PanelPages {
   private listSig = '[]';                                                              // 上次通知出去的面板目录(JSON)
   private readonly procs = new Map<PanelHost, { pid: number; handle: bigint }>();      // 收帧的进程 → 它的进程句柄(复制句柄用)
   private readonly failures = new Map<string, { owner: string; detail: string }>();    // 页面 id → 出错页面所属的组件 id 及原因
-  private readonly warned = new Map<string, number>();                                 // 警告的内容 → 上次写它的时间
+  private readonly fresh: (key: string) => boolean;                                    // 一句警告这一次是否写(限频)
   private wanted = new Map<string, Set<string>>();                                     // VR 运行时要的页面：页面 id → 要它的组件 id
   // 已交给 VR 运行时且它还没回执的帧：页面 id → 序号 → 帧。按 id 记，页面销毁、重建后照样等回执
   private readonly runtimeHeld = new Map<string, Map<number, SharedFrame>>();
@@ -270,6 +270,7 @@ export class PanelPages {
 
   constructor(deps: PanelPagesDeps) {
     this.deps = deps;
+    this.fresh = throttle(WARN_MS, deps.now);
   }
 
   // 面板目录，按组件顺序
@@ -311,12 +312,7 @@ export class PanelPages {
 
   // 写一行警告；同样的内容 WARN_MS 内只写一次
   private warn(text: string, source = ''): void {
-    const now = (this.deps.now ?? Date.now)();
-    const key = `${source} ${text}`;
-    const last = this.warned.get(key);
-    if (last !== undefined && now - last < WARN_MS) return;
-    this.warned.set(key, now);
-    this.deps.log(text, 'warn', source);
+    if (this.fresh(`${source} ${text}`)) this.deps.log(text, 'warn', source);
   }
 
   // 组件进程发来的消息。pnOpen、pnCanvas 以外的消息仅接受该页当前收帧方(对应进程中的对应组件)发送的
