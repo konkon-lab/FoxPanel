@@ -3,11 +3,12 @@
 
 import type { ControllerKind, PadKey } from '@konkon-lab/foxpanel-sdk';
 import type { Axis } from './xr.ts';
+import { PAD_SLOTS } from '../../_shared/pad.ts';
 
 const HOLD_SECONDS = 0.4;     // 进入所需的左摇杆按住时长(秒)
 const TILT_ON = 0.6;          // 右摇杆偏离中心达到该值时视为推向一侧(0–1)
 const TILT_OFF = 0.35;        // 已推动的右摇杆偏离中心小于该值时视为回中
-export const SLOTS = 8;       // 右摇杆的方向数，0 为正上方，按顺时针编号；与宿主收窄事件的 PAD_SLOTS 一致
+export const SLOTS = PAD_SLOTS;   // 右摇杆的方向数，0 为正上方，按顺时针编号
 
 export const SIDES = ['left', 'right'] as const;
 export type Side = typeof SIDES[number];

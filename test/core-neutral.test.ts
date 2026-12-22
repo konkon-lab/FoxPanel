@@ -63,6 +63,14 @@ test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心�
   assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator|ComponentKind)\b/);
 });
 
+test('手柄输入：约定在 sdk/pad.ts，核心的源码里没有它的事件、键名和专用通道，注释里也不提', () => {
+  const pad = fs.readFileSync(path.join(ROOT, 'sdk', 'pad.ts'), 'utf8');
+  for (const name of ['PadKey', 'PadInput']) assert.match(pad, new RegExp(`export type ${name}\\b`));
+  for (const file of sources(path.join(ROOT, 'src'))) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\b(?:PadInput|PadKey|PAD_KEYS|PAD_SLOTS|readPad|padEvent|onPad|takesPad)\b|手柄输入/, path.relative(ROOT, file));
+  }
+});
+
 test('键盘的约定：@konkon-lab/foxpanel-sdk 再导出 sdk/keyboard.ts 的全部类型', () => {
   const index = fs.readFileSync(path.join(ROOT, 'sdk', 'index.ts'), 'utf8');
   const block = /export type \{([^}]+)\} from '\.\/keyboard\.ts';/.exec(index)?.[1] ?? assert.fail('sdk/index.ts 没有从 keyboard.ts 再导出');

@@ -77,7 +77,7 @@ export const POLICY: Record<Channel, readonly SenderKind[]> = {
   lookEvent: NONE,
   setDark: PANEL,
   visibleEvent: NONE,
-  padEvent: NONE,
+  signalEvent: NONE,
   hide: PANEL,
   resize: PANEL,
 };

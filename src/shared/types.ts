@@ -373,7 +373,7 @@ export interface PanelInfo {
   spawn: PanelSpawn;                 // 第一次出现的位置
   glance: boolean;                   // 附着在手上时只在正面朝向眼睛时显示
   keep: boolean;                     // 收起后页面不关
-  pieces: PanelPiece[];              // 手柄输入面板的各块(见清单的 panel.pieces)；不是手柄输入面板时为空
+  pieces: PanelPiece[];              // 页面切成的各块(见清单的 panel.pieces)；整页显示的面板为空
 }
 
 // 一块面板的页面需加载的内容。入口地址附带入口文件的修改时间(?t=)，文件变更时整个计划随之更新
@@ -389,7 +389,7 @@ export interface PanelPlan {
   sound: boolean;                    // 页面出声(按键音)
   focusable: boolean;                // 桌面窗口可以取得键盘焦点；为假的窗口点它不改变桌面的前台，始终在别的窗口上面、不能最小化
   preview: boolean;                  // 页面显示在普通窗口里
-  pad: boolean;                      // 是手柄输入面板(清单声明了 panel.pieces)
+  pieced: boolean;                   // 页面切成几块显示(清单声明了 panel.pieces)
 }
 
 // 媒体页面要加载的东西：清单写了 media 入口的组件的那份代码
@@ -511,7 +511,7 @@ export const PAGE_IPC = {
   lookEvent: 'page:look-event',
   setDark: 'page:dark',
   visibleEvent: 'page:visible-event',
-  padEvent: 'page:pad-event',
+  signalEvent: 'page:signal-event',
   hide: 'page:hide',
   resize: 'page:resize',
   storageCall: IPC.storageCall,
@@ -539,7 +539,7 @@ export interface PageApi {
   onLook(fn: (look: PageLook) => void): void;           // 深色或界面语言变了
   setDark(on: boolean): void;                           // 全部面板一起换深色 / 浅色；只有面板页面能调
   onVisible(fn: (on: boolean) => void): void;           // 这块面板正被显示(false 时页面不出帧)；登记时按当前的值调一次
-  onPad(fn: (pad: unknown) => void): void;              // 手柄输入的一个事件(仅手柄输入面板会收到；见 host-protocol.ts 的 PadInput)
+  onSignal(fn: (data: unknown) => void): void;          // 显示方给这块面板的一条消息(内容由显示方和面板约定)；只有面板页面会收到
   hide(): void;                                         // 请显示方收起这块面板；只有面板页面能调，没有显示方时无效
   // 改这一页的宽高(CSS 像素，null = 清单里的值)，返回改成的宽高；只有面板页面能调
   resize(width: number | null, height: number | null): Promise<PageSize>;

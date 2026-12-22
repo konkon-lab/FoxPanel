@@ -1,8 +1,9 @@
-// 手柄输入面板的根组件：显示方仅在手柄输入期间显示此页(切分为按键牌、轮盘、输入栏)，手柄的按键和右摇杆经 ctx.panel.onPad 传入。
+// 手柄输入面板的根组件：显示方仅在手柄输入期间显示此页(切分为按键牌、轮盘、输入栏)，手柄的按键和右摇杆经 ctx.panel.onSignal 传入，收窄后使用。
 // 语言的切换由主进程部分执行，此处仅通知显示状态；规则在 flow.ts，画面在 view.ts。
 
 import { shallowRef, watch, watchEffect } from 'vue';
 import type { CandidateItem, PageContext } from '@konkon-lab/foxpanel-sdk';
+import { readPad } from '../../_shared/pad.ts';
 import { errorText } from '../../_shared/util.ts';
 import { ASK, SHOWN } from './channels.ts';
 import { composing, FLOW, needed, padInput, sceneOf, t9Of, type Flow, type KbView } from './flow.ts';
@@ -72,7 +73,9 @@ export default {
         fill();
       });
 
-      const stopPad = ctx.panel.onPad(e => {
+      const stopPad = ctx.panel.onSignal(raw => {
+        const e = readPad(raw);
+        if (!e) return;
         const step = padInput(flow.value, view(), e);
         flow.value = step.flow;
         for (const a of step.acts) kb.act(a);

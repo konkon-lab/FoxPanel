@@ -93,7 +93,7 @@
 - `bus`：消息在页面里的监听之间直接送达，同时经主进程转给组件进程和别的页面。发的频道、收的频道都要以这一页加载的某个组件 id 加 `/` 开头(另外能收核心的 `core/` 频道)；页面里有监听的频道向核心登记，核心只把登记了的频道送来(见 [总体结构](architecture.md#各部分之间怎么往来))。
 - `state`：核心只把这一页加载的组件的状态发来(`state:event`)，页面加载时用 `state:list` 取一次当前的(取的期间推来的变化不被这一份盖掉)；媒体页面、画布页面调 `state:list` 被拒绝。见 [组件进程](component-process.md#总线组件数据日志状态栏组件的状态)。
 - `panel.hide()`：核心替页面调远程服务 `panels` 的 `open(这块面板的 id, false)`，调用者是这块面板。没有显示方时无效。收起后视为关闭，位置和大小保留：按总开关显示面板时它将一并恢复；它的组件关掉再打开时也重新出现。
-- `panel.onPad(fn)`：手柄输入的事件。显示方经 `PanelFeed.input({ kind: 'pad', pad })` 发送，核心收窄后仅转交给清单声明了 `panel.pieces` 的面板的页面(页面 IPC `page:pad-event`，preload 的 `onPad`)，页面宿主再次收窄后交给已登记的回调。画布页面不接收。
+- `panel.onSignal(fn)`：显示方给这块面板的消息。显示方经 `PanelFeed.input({ kind: 'signal', data })` 发送，内容由显示方和面板约定；核心只看是不是普通数据和大小，经页面 IPC `page:signal-event`(preload 的 `onSignal`)交给面板页面，页面宿主原样交给已登记的回调，由组件自己收窄。画布页面不接收。手柄输入的事件用这条通道，约定是 SDK 的 `PadInput`(`sdk/pad.ts`)，收窄在 `components/_shared/pad.ts` 的 `readPad`。
 - `panel.visible`：显示方让这一页画着。显示方停画时为假，页面不出帧；用它停掉定时器和动画。窗口方式下窗口最小化或被别的窗口完全遮住时它不变，页面由浏览器节流。留在空间里的面板等于正被显示着；附着在头显或手柄上的面板应显示但设备不可用、没抬手时显示方不停画，这时它也是真。preload 里记着最近一次的显示状态，登记回调时先补一次(`src/preload/visible.ts`)。
 
 主进程按窗口核对上面每一条：不满足的调用不处理，运行日志里记一行警告。
@@ -317,10 +317,10 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - **右摇杆**：推向一格时选中该格(候选在输入栏中预览)，回中时确认；保持推动时可切换到其他格；推向空格子时忽略。
 - **轮盘**：未拼字时为「，。？！」、发送(正下方，与首选候选的方向相反)、～、空格、123；拼字时第一批 7 个候选、左上为「更多」，之后每批 6 个、正左为「返回」，没有更多候选时左上为空；数字页为 1、0、.、:、发送、-、空格、拼音。选择候选、输入或删除字母后回到第一批。候选不足一批时页面用 `kb.candidateSlice` 续取。
 - **语言**(`src/lang.ts`，由主进程部分执行)：页面在加载时和 `ctx.panel.visible` 变化时经总线 `yanuo.pad-input/shown` 通知显示状态。显示时，当前语言不是九宫格拼音(已启用的语言中 rime 方案为 `t9_pinyin` 的一种)的切换到该语言，隐藏时若仍为九宫格拼音则切回原来的语言。待切回的语言存在组件数据的 `previousLang` 键里，手柄输入期间页面重载、程序退出后仍可切回。主进程部分加载后先向页面询问显示状态(`yanuo.pad-input/ask`)，得到答复或 3 秒没有答复(视为未显示)之后才切换。九宫格拼音不可用时(语言或它用的九宫格键盘未启用)输入栏提示需要启用两者。
-- 输入法未就绪时由输入栏提示，输入法组件的整页遮盖(部署提示)不用在手柄输入面板上(`ctx.panel.pad` 为真)。
+- 输入法未就绪时由输入栏提示，输入法组件的整页遮盖(部署提示)不用在切成几块显示的面板上(`ctx.panel.pieced` 为真)。
 - 设置 `hints`(显示按键提示，默认开启)：关闭时不显示两块按键牌。
 
-文件：`src/panel.ts`(根组件：接入 `kb`、`ctx.panel.onPad`、显示状态和语言)，`src/flow.ts`(规则)，`src/view.ts`(画面，配色和尺寸在文件顶部)，`src/words.ts`(页面上的文字)，`src/state.ts`(远程服务 `panels` 的状态收窄为是否已连接和手柄的种类)。主进程部分 `src/main.ts` 将显示方的状态经 `ctx.state` 发布给主窗口部分(`src/host.ts`，没收到过时按未连接显示)，收到 `yanuo.pad-input/bindings` 时调用 `panels` 的 `bindings()`；主窗口部分 `src/window.ts` 在本组件的详情中添加「按键」一节(`src/KeysSection.vue`：双手的按键对照表、摇杆的用法、「打开绑定界面」——连接 SteamVR 后可用；手柄为 Vive 时开头显示说明)。测试 `test/pad-input.test.ts`。
+文件：`src/panel.ts`(根组件：接入 `kb`、`ctx.panel.onSignal`(收到的值用 `readPad` 收窄)、显示状态和语言)，`src/flow.ts`(规则)，`src/view.ts`(画面，配色和尺寸在文件顶部)，`src/words.ts`(页面上的文字)，`src/state.ts`(远程服务 `panels` 的状态收窄为是否已连接和手柄的种类)。主进程部分 `src/main.ts` 将显示方的状态经 `ctx.state` 发布给主窗口部分(`src/host.ts`，没收到过时按未连接显示)，收到 `yanuo.pad-input/bindings` 时调用 `panels` 的 `bindings()`；主窗口部分 `src/window.ts` 在本组件的详情中添加「按键」一节(`src/KeysSection.vue`：双手的按键对照表、摇杆的用法、「打开绑定界面」——连接 SteamVR 后可用；手柄为 Vive 时开头显示说明)。测试 `test/pad-input.test.ts`。
 
 ## 媒体页面
 

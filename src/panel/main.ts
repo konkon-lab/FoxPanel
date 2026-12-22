@@ -6,7 +6,6 @@
 import { Context, type Plugin } from 'cordis';
 import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
 import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '@konkon-lab/foxpanel-sdk';
-import { readPad, type PadInput } from '../shared/host-protocol.ts';
 import { stateRefs } from '../shared/state-refs.ts';
 import type { PageComponent, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
@@ -25,11 +24,10 @@ fox.onLook(next => { Object.assign(look, next); });
 // 这块面板是不是正被显示
 const visible = ref(true);
 fox.onVisible(on => { visible.value = on; });
-// 手柄输入的事件：收窄后交给已登记的组件
-const padListeners = new Set<(pad: PadInput) => void>();
-fox.onPad(raw => {
-  const pad = readPad(raw);
-  if (pad) for (const fn of padListeners) fn(pad);
+// 显示方给这块面板的消息：原样交给已登记的组件(内容由组件收窄)
+const signalListeners = new Set<(data: unknown) => void>();
+fox.onSignal(data => {
+  for (const fn of signalListeners) fn(data);
 });
 // 这一页加载的组件的主进程部分发布的状态
 const states = stateRefs(fox);
@@ -141,14 +139,14 @@ async function start(plan: PanelPlan): Promise<void> {
     setDark: on => fox.setDark(on === true),
     get visible() { return visible.value; },
     preview: plan.preview,
-    pad: plan.pad,
+    pieced: plan.pieced,
     parts: slot => parts[slot] ?? [],
     select: (slot, id) => { selected[slot] = typeof id === 'string' ? id : null; },
     selected: slot => selected[slot] ?? null,
     hide: () => fox.hide(),
-    onPad: fn => {
-      padListeners.add(fn);
-      return () => void padListeners.delete(fn);
+    onSignal: fn => {
+      signalListeners.add(fn);
+      return () => void signalListeners.delete(fn);
     },
   };
 

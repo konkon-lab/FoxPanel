@@ -12,7 +12,7 @@ type HostContext = Pick<PageContext, 'relay' | 'overlay' | 'i18n'> & {
   provide(name: string, value: unknown): void;
   effect(fn: () => () => void): void;
   emit(name: string, ...args: unknown[]): void;
-  panel: Pick<PageContext['panel'], 'select'> & { visible: boolean; pad: boolean };
+  panel: Pick<PageContext['panel'], 'select'> & { visible: boolean; pieced: boolean };
 };
 
 // 模拟面板页面：远程服务使用页面宿主的实现，连接到模拟的 window.fox；push 按宿主的方式推送状态(每次均为新对象)
@@ -63,7 +63,7 @@ function rig(): Rig {
     provide: (name, value) => { provided.set(name, value); },
     effect: fn => { disposers.push(fn()); },
     emit: (name, ...args) => { events.push([name, ...args]); },
-    panel: reactive({ select: (slot: string, id: string | null) => { selects.push([slot, id]); }, visible: true, pad: false }),
+    panel: reactive({ select: (slot: string, id: string | null) => { selects.push([slot, id]); }, visible: true, pieced: false }),
   };
   return {
     ctx, used, called, events, failures, veils, selects,
@@ -215,9 +215,9 @@ test('输入法的页面部分：未部署完成(无状态或 ready 为假)期�
   assert.deepEqual(r.veils.slice(2), ['open {"dismiss":false}', 'close']);
 });
 
-test('输入法的页面部分：手柄输入面板不显示部署提示', () => {
+test('输入法的页面部分：切成几块显示的面板不显示部署提示', () => {
   const r = rig();
-  r.ctx.panel.pad = true;
+  r.ctx.panel.pieced = true;
   r.load();
   r.push(keyboard({ ready: false }));
   assert.deepEqual(r.veils, []);

@@ -57,7 +57,7 @@ function rig(): Rig {
 
 // 每个通道授权的页面类别(按类别的固定顺序，逗号分隔；空 = 页面不可发送)
 const GRANTED: Record<string, readonly Name[]> = {
-  '': ['settingsEvent', 'compListEvent', 'busEvent', 'updateEvent', 'windowPlanEvent', 'logEvent', 'closeAsk', 'statsEvent', 'relayEvent', 'lookEvent', 'visibleEvent', 'padEvent', 'stateEvent', 'virtualMicEvent'],
+  '': ['settingsEvent', 'compListEvent', 'busEvent', 'updateEvent', 'windowPlanEvent', 'logEvent', 'closeAsk', 'statsEvent', 'relayEvent', 'lookEvent', 'visibleEvent', 'signalEvent', 'stateEvent', 'virtualMicEvent'],
   'window': [
     'init', 'language', 'setApp', 'graphics', 'virtualMic', 'virtualMicAct',
     'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm', 'xrRestart',
@@ -421,7 +421,7 @@ test('窄 preload：window.fox 上只有 PageApi 的接口，没有组件管理�
   const body = /const fox: PageApi = \{([\s\S]*?)\n\};/.exec(source)?.[1] ?? assert.fail('page.ts 里没有 fox 对象');
   const keys = [...body.matchAll(/^ {2}(\w+):/gm)].flatMap(m => (m[1] ? [m[1]] : []));
   assert.deepEqual(keys.sort(), [
-    'busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onPad', 'onRelay', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall',
+    'busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onSignal', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall',
   ]);
   assert.match(source, /contextBridge\.exposeInMainWorld\('fox', fox\);/);
   assert.equal([...source.matchAll(/exposeInMainWorld/g)].length, 1);

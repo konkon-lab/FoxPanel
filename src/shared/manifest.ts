@@ -56,11 +56,11 @@ export type PanelSpawn = typeof PANEL_SPAWNS[number];
 export const PANEL_SCALES = [1, 1.5, 2] as const;
 export type PanelScale = typeof PANEL_SCALES[number];
 
-// 手柄输入面板的一块所跟随的设备：头显、左手、右手
+// 切成几块显示的面板里一块所跟随的设备：头显、左手、右手
 export const PIECE_ANCHORS = ['head', 'left', 'right'] as const;
 export type PieceAnchor = typeof PIECE_ANCHORS[number];
 
-// 手柄输入面板的一块：手柄输入期间显示方将页面切分为若干块，各块跟随一个设备，正面朝向眼睛
+// 切成几块显示的面板的一块：显示方将页面切分为若干块，各块跟随一个设备，正面朝向眼睛
 export interface PanelPiece {
   rect: [number, number, number, number];   // 页面上的范围：左、上、宽、高(CSS 像素)
   anchor: PieceAnchor;                      // 跟随的设备
@@ -90,7 +90,7 @@ export interface PanelDecl {
   slots: string[];            // 根组件有哪些插槽(名字)
   single: string[];           // slots 里只放一个部件的那些插槽(清单里写 { "single": true })
   names: Record<string, Text>;   // 起了名字的插槽：插槽名 → 名字(界面上当挂进它的部件的类别)
-  pieces: PanelPiece[];       // 手柄输入面板的各块：显示方仅在手柄输入期间显示该面板；未声明时为空数组
+  pieces: PanelPiece[];       // 页面切成的各块：声明了的面板不在平常显示的面板里，何时显示由显示方定；未声明时为空数组
 }
 
 // 清单最外层认的字段
@@ -272,7 +272,7 @@ export function parsePanel(raw: unknown, errors: string[]): PanelDecl | undefine
   return { page, width, height, scale, fps, meters, minMeters, maxMeters, anchor, spawn, glance, keep, sound, focusable, slots: list, single, names, pieces };
 }
 
-// panel.pieces：手柄输入面板的各块；page 是页面的宽高(宽高不合格时为 null，不检查范围)。格式无效时为 null
+// panel.pieces：页面切成的各块；page 是页面的宽高(宽高不合格时为 null，不检查范围)。格式无效时为 null
 function parsePieces(raw: unknown, page: { width: number; height: number } | null): PanelPiece[] | null {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > PANEL_PIECES_MAX) return null;
   const list: PanelPiece[] = [];

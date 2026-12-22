@@ -85,36 +85,15 @@ export type PanelMode = typeof PANEL_MODES[number];
 
 // 发给面板页面的指点事件。坐标是纹理像素(窗口方式下是页面像素)，宿主换成页面像素；
 // move 的 held = 左键按着；wheel 的 dx、dy 是内容滚动的像素，dy 为正往下滚、dx 为正往右滚；leave = 指针移出了面板
-// pad = 手柄输入的一个事件，仅发送给手柄输入面板(清单声明了 panel.pieces)的页面
+// signal = 显示方给这块面板的页面的一条消息：内容由显示方和面板约定，核心不看，只限大小(SIGNAL_MAX)；页面自己收窄
 export type PanelInput =
   | { kind: 'move'; x: number; y: number; held: boolean }
   | { kind: 'down' | 'up'; x: number; y: number }
   | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { kind: 'leave' }
-  | { kind: 'pad'; pad: PadInput };
+  | { kind: 'signal'; data: unknown };
 
-// 手柄输入使用的键：扳机、握把、正面上方的键、正面下方的键、按下摇杆
-export const PAD_KEYS = ['trigger', 'grip', 'high', 'low', 'stick'] as const;
-export type PadKey = typeof PAD_KEYS[number];
-export const PAD_SLOTS = 8;   // 右摇杆的方向数
-
-// 手柄输入的一个事件：一只手按下或松开一个键；右摇杆推向一个方向(0 为正上方，按顺时针编号至 PAD_SLOTS - 1)，null = 回中
-export type PadInput =
-  | { kind: 'key'; hand: 'left' | 'right'; key: PadKey; down: boolean }
-  | { kind: 'tilt'; slot: number | null };
-
-// 手柄输入的一个事件(进程消息、页面 IPC)收窄；格式无效时为 null
-export function readPad(raw: unknown): PadInput | null {
-  if (!isObject(raw)) return null;
-  const { kind, hand, key, down, slot } = raw;
-  if (kind === 'key') {
-    const k = PAD_KEYS.find(x => x === key);
-    return (hand === 'left' || hand === 'right') && k && typeof down === 'boolean' ? { kind, hand, key: k, down } : null;
-  }
-  if (kind !== 'tilt') return null;
-  if (slot === null) return { kind, slot };
-  return typeof slot === 'number' && Number.isInteger(slot) && slot >= 0 && slot < PAD_SLOTS ? { kind, slot } : null;
-}
+export const SIGNAL_MAX = 4096;   // 显示方给页面的一条消息存成 JSON 的大小上限(字节)
 
 // 面板页面、画布页面的状态：在加载、加载好了、出错了(加载失败、渲染进程退出、开不了)、
 // 页面已失效(面板不在目录中、打开画布页面的组件已停用、窗口已关闭或已转交其他进程)

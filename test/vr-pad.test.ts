@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
 import { SLOTS as WHEEL_SLOTS } from '../components/pad-input/src/view.ts';
-import { PAD_SLOTS } from '../src/shared/host-protocol.ts';
+import { PAD_KEYS, PAD_SLOTS, readPad } from '../components/_shared/pad.ts';
 import { position } from '../components/_shared/mat.ts';
 import { piecePose } from '../components/steamvr/src/geometry.ts';
 import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SLOTS, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadState, type Side } from '../components/steamvr/src/pad.ts';
@@ -12,8 +12,19 @@ import { BLOCK, connected, DOT, HEAD, info, KB, layerKey, LEFT, near, RIGHT, set
 
 // ---------- 判断 ----------
 
-test('右摇杆的方向数：显示方、宿主收窄事件、手柄输入面板的轮盘三处一致', () => {
-  assert.deepEqual([SLOTS, WHEEL_SLOTS], [PAD_SLOTS, PAD_SLOTS]);
+test('右摇杆的方向数：显示方、手柄输入面板的轮盘都取约定里的 8 个', () => {
+  assert.deepEqual([SLOTS, WHEEL_SLOTS, PAD_SLOTS], [8, 8, 8]);
+});
+
+test('手柄输入的事件收窄：键要是约定里的五个、手是左右、方向是 0–7 的整数或 null；别的为 null', () => {
+  for (const key of PAD_KEYS) assert.deepEqual(readPad({ kind: 'key', hand: 'left', key, down: true, extra: 1 }), { kind: 'key', hand: 'left', key, down: true });
+  assert.deepEqual(readPad({ kind: 'tilt', slot: null }), { kind: 'tilt', slot: null });
+  assert.deepEqual(readPad({ kind: 'tilt', slot: 7 }), { kind: 'tilt', slot: 7 });
+  const bad: unknown[] = [
+    null, 'key', [], {}, { kind: 'key', hand: 'right', key: 'menu', down: true }, { kind: 'key', hand: 'both', key: 'low', down: true },
+    { kind: 'key', hand: 'left', key: 'low', down: 1 }, { kind: 'tilt' }, { kind: 'tilt', slot: 8 }, { kind: 'tilt', slot: -1 }, { kind: 'tilt', slot: 1.5 },
+  ];
+  for (const raw of bad) assert.equal(readPad(raw), null, JSON.stringify(raw));
 });
 
 const REST: Record<PadKey, boolean> = { trigger: false, grip: false, high: false, low: false, stick: false };
@@ -173,7 +184,7 @@ function leave(rig: Rig): void {
 }
 const padShown = (t: TestContext): Rig => shown(t, { list: [KB], pad: PAD });
 // 手柄输入面板的页面收到的手柄输入
-const padInputs = (rig: Rig): PadInput[] => rig.page('a.pad').inputs.flatMap(e => (e.kind === 'pad' ? [e.pad] : []));
+const padInputs = (rig: Rig): PadInput[] => rig.page('a.pad').inputs.flatMap(e => (e.kind === 'signal' ? [readPad(e.data) ?? assert.fail('不是手柄输入的事件')] : []));
 // 各块的悬浮窗口
 const pieces = (rig: Rig) => PAD.pieces.map((_, i) => {
   const o = rig.vr.find(layerKey(pieceKey(PAD.id, i)));

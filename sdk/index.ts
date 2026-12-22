@@ -7,6 +7,7 @@
 // 页面里的组件要用，清单的 requires(必须有)或 uses(没有也能工作)里要有这个名字。
 // 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面中的 kb 服务，及其定义的 output、dictation、translation、keyboard-engine 四个远程服务)位于 keyboard.ts；
 // 平台的三份能力约定(任何功能均可使用)：合成服务 synthesizer 位于 speech.ts，翻译服务 translator 位于 translation.ts，识别服务 recognizer 位于 dictation.ts，均由本文件一并导出。
+// 手柄输入的约定(显示方交给手柄输入面板的事件)位于 pad.ts。
 
 import type { Context } from 'cordis';
 import type { ShallowRef } from 'vue';
@@ -19,7 +20,7 @@ import type { TranslatorCalls, TranslatorState } from './translation.ts';
 import type { XrService } from './xr.ts';
 import type { Manifest, PanelAnchor, PanelScale, SettingDef, Text } from '../src/shared/manifest.ts';
 import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem, VirtualMicState } from '../src/shared/types.ts';
-import type { AppInfo, Diagnostic, PadInput, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+import type { AppInfo, Diagnostic, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Diagnostic } from '../src/shared/host-protocol.ts';
 
 export type {
@@ -35,7 +36,8 @@ export type {
   XrPose, XrRoom, XrService, XrSession, XrSource, XrSpace, XrVec3,
 } from './xr.ts';
 export type { Text } from '../src/shared/manifest.ts';
-export type { AppInfo, PadInput, PadKey, PanelInput,PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
+export type { PadInput, PadKey } from './pad.ts';
+export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
 export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
@@ -308,7 +310,7 @@ export interface PanelPageService {
   // 设备不在、没抬手时也是 true(这一刻在不在显示看远程服务 panels 的 PanelView.visible)
   readonly visible: boolean;
   readonly preview: boolean;                     // 显示在普通窗口里
-  readonly pad: boolean;                         // 是手柄输入面板(清单声明了 panel.pieces)：页面切成几块显示，不宜整页遮盖
+  readonly pieced: boolean;                      // 页面切成几块显示(清单声明了 panel.pieces)，不宜整页遮盖
   parts(slot: string): readonly PanelPart[];     // 这个插槽里的部件，按组件顺序；根组件用它画页签、判断缺件
   // 指定该插槽当前使用的部件(组件 id；null = 不指定)。本页的组件均可指定，以最后一次指定为准；显示哪个由根组件决定
   // (输入法组件的页面部分按当前语言指定键区 layout 使用的布局)
@@ -316,9 +318,9 @@ export interface PanelPageService {
   selected(slot: string): string | null;         // 该插槽当前指定的部件(响应式)；未指定时为 null
   // 请求显示方收起该面板(关闭并保留位置和大小)；没有显示方时无效。通过总开关显示面板时一并恢复
   hide(): void;
-  // 手柄输入的事件(按下或松开一个键、右摇杆推向一个方向)。仅手柄输入面板(清单声明了 panel.pieces)会收到：
-  // 显示方在手柄输入期间显示该面板(visible 为真)，退出时隐藏。返回取消函数
-  onPad(fn: (pad: PadInput) => void): () => void;
+  // 显示方给这块面板的消息(显示方的 feed.input({ kind: 'signal', data }))：内容由显示方和面板约定，宿主只限大小，
+  // 收到的值按外部输入收窄(手柄输入的约定见 pad.ts)。返回取消函数
+  onSignal(fn: (data: unknown) => void): () => void;
 }
 
 // 媒体页面里的组件(清单写了 media 入口的)只有 id、config、storage、bus、log、relay

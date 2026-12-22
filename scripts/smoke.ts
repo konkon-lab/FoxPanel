@@ -153,7 +153,7 @@ const AIM_SLACK = 3;                          // 指点事件的落点离面板�
 const PNG_HEAD = 8;                           // PNG 文件开头的标记有这么多字节
 
 // 面板页面和媒体页面的 window.fox 上该有的接口(PageApi)，一个不多一个不少
-const PAGE_API = ['busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onPad', 'onRelay', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall'];
+const PAGE_API = ['busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onSignal', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall'];
 // 只有主窗口有的接口里挑出来点名查的：组件管理、应用设置、更新、目录、市场、窗口控制
 const WINDOW_ONLY = [
   'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm',

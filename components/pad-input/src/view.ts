@@ -3,9 +3,10 @@
 // 配色：深灰底色(不透明度 70%)，按下的键和选中的格为蓝色；文字不透明。页面其余部分透明。
 
 import type { Text } from '@konkon-lab/foxpanel-sdk';
+import { PAD_SLOTS } from '../../_shared/pad.ts';
 import { WORDS, type Word } from './words.ts';
 
-export const SLOTS = 8;                    // 轮盘的格数
+export const SLOTS = PAD_SLOTS;            // 轮盘的格数：右摇杆的每个方向一格
 
 // 四块在页面上的位置(CSS 像素)，和清单的 panel.pieces 对应
 const PLATE_X = [6, 166];                  // 左右手按键牌的左边界

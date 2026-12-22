@@ -204,11 +204,11 @@ const def = computed(() => row.value?.settings.find(d => d.key === 'voice'));
 | `setDark(on)` | 换深色 / 浅色：全部面板一起变，存进应用设置 |
 | `visible` | 显示方让这一页画着(响应式)；为假时页面不出帧，用它停掉定时器和动画。留在空间里的面板等于正被显示；附着在头显或手柄上的面板应显示但设备不可用、没抬手时也是真(这一刻在不在显示看远程服务 `panels` 的 `visible`) |
 | `preview` | 页面显示在普通窗口里(开发用的显示方)，不是在 VR 里 |
-| `pad` | 这块面板是手柄输入面板(清单声明了 `panel.pieces`)。它的页面切成几块分别显示，服务组件不宜在上面打开遮盖整页的弹层 |
+| `pieced` | 这块面板的页面切成几块分别显示(清单声明了 `panel.pieces`)，服务组件不宜在上面打开遮盖整页的弹层 |
 | `parts(slot)` | 这个插槽里的部件，按组件顺序：`{ id, slot, name, icon?, el, preferred }`(`slot` 是它挂进的插槽名，宿主给它的元素带类名 `fox-part` 和 `fox-<插槽名>`)。列表在根组件加载之前就定好，`name` 随界面语言变化、`preferred` 随部件声明变化(都是响应式)；字段只读，`el` 是宿主放进插槽元素里的该元素，根组件可以改它的 `hidden`；`preferred` 是这个部件用 `ctx.slot.prefer` 报的想要的大小(`{ width?, height? }`，没报是 `null`) |
 | `select(slot, id)` / `selected(slot)` | 指定该插槽这一刻用哪个部件(组件 id，`null` 是不指定) / 读它(响应式，未指定时为 `null`)。这一页的组件均可指定，以最后指定者为准；显示哪个由根组件决定。输入法组件的页面部分按当前语言指定键区 `layout` 用哪个布局 |
 | `hide()` | 请显示方收起这块面板；没有显示方时无效。按总开关显示面板时它一并恢复显示；它的组件关掉再打开时也重新出现 |
-| `onPad(fn)` | 接收手柄输入的事件(`PadInput`)，返回取消函数。仅手柄输入面板(清单声明了 `panel.pieces`)会收到：显示方在手柄输入期间显示该面板(`visible` 为真)，退出时隐藏。`{ kind: 'key', hand: 'left' / 'right', key, down }`：一只手按下(`down` 为真)或松开一个键，`key` 是 `trigger`(扳机)、`grip`(握把)、`high` / `low`(正面上方 / 下方的键)、`stick`(按下摇杆；左摇杆用于退出，不转交)；`{ kind: 'tilt', slot }`：右摇杆推向一个方向(0 为正上方，按顺时针编号至 7)，`null` = 回中 |
+| `onSignal(fn)` | 接收显示方给这块面板的消息，返回取消函数。内容由显示方和面板约定，宿主只限大小(存成 JSON 不超过 4096 字节)、不看内容，收到的值按外部输入收窄。手柄输入的约定是 `PadInput`(`sdk/pad.ts`)：显示方在手柄输入期间显示手柄输入面板(`visible` 为真)、把事件发给它，退出时隐藏。`{ kind: 'key', hand: 'left' / 'right', key, down }`：一只手按下(`down` 为真)或松开一个键，`key` 是 `trigger`(扳机)、`grip`(握把)、`high` / `low`(正面上方 / 下方的键)、`stick`(按下摇杆；左摇杆用于退出，不转交)；`{ kind: 'tilt', slot }`：右摇杆推向一个方向(0 为正上方，按顺时针编号至 7)，`null` = 回中 |
 
 VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内容比它大)通过按住拖动滚动，宿主给每个面板页面都装了(见 [面板页面](panel-page.md#拖动滚动))。拖过 8 像素的那一次按下不算点击，但宿主仅能拦截 `click`：放在能滚动的区域里的按钮要监听 `click`，不要监听 `mousedown`。
 
@@ -658,7 +658,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | `onDrop(fn)` | 宿主已释放该帧(每页最多保留 4 帧，收到新帧时释放最早的一帧)：不能再用，关掉句柄，不用 `release` |
 | `onSize(fn)`、`onState(fn)` | 纹理大小变了；页面的状态变了：`loading`、`ready`、`failed`(加载失败、页面的进程退出、开不了，`detail` 是原因)、`gone`(面板不在目录里了、窗口被关、被其他显示方接管) |
 | `release(seq)` | 这一帧用完了 |
-| `input(event)` | 指点事件(`PanelInput`)，坐标是纹理像素(窗口方式下是页面像素)：`{ kind: 'move', x, y, held }`(`held` = 左键按着)、`{ kind: 'down' / 'up', x, y }`、`{ kind: 'wheel', x, y, dx, dy }`(内容滚动的像素，`dy` 为正往下滚、`dx` 为正往右滚)、`{ kind: 'leave' }`(指针移出了面板)；`{ kind: 'pad', pad }` 是手柄输入的一个事件(`PadInput`，见 `ctx.panel.onPad`)，宿主仅转交给手柄输入面板的页面，平常的面板和画布页面不接收 |
+| `input(event)` | 指点事件(`PanelInput`)，坐标是纹理像素(窗口方式下是页面像素)：`{ kind: 'move', x, y, held }`(`held` = 左键按着)、`{ kind: 'down' / 'up', x, y }`、`{ kind: 'wheel', x, y, dx, dy }`(内容滚动的像素，`dy` 为正往下滚、`dx` 为正往右滚)、`{ kind: 'leave' }`(指针移出了面板)；`{ kind: 'signal', data }` 是给这块面板的一条消息(内容由显示方和面板约定，见 `ctx.panel.onSignal`)，宿主只限大小，原样转交给面板页面，画布页面不接收 |
 | `setPainting(on)` | 停画 / 恢复：停画时页面不出帧、`ctx.panel.visible` 为假，恢复时宿主让页面重画一帧；窗口方式下是隐藏 / 显示窗口 |
 | `setFrameRate(fps)` | 改帧率，不超过面板清单里的上限 |
 | `close()` | 关掉页面(页面里的状态没了)。组件停用时不用调：宿主自动释放其打开的页面，页面留 120 秒，期间再 `open` 重新连接原页面 |

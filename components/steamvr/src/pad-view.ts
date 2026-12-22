@@ -98,7 +98,7 @@ export class PadView {
 
   // 向页面发送一个手柄输入的事件
   send(pad: PadInput): void {
-    this.feed?.input({ kind: 'pad', pad });
+    this.feed?.input({ kind: 'signal', data: pad });
   }
 
   // 每个显示帧调用一次：info 是手柄输入面板(不存在时为 null)；on 表示处于手柄输入；progress 是进入前长按的进度(0–1)；mounts 是各设备本帧的状态
