@@ -4,11 +4,11 @@ import koffi from 'koffi';
 import { isObject } from '../shared/util.ts';
 import { closeHandle, closeIn, copyBetween, createEvent, duplicateTo, exited, handOver, MappedMemory, openPeer, setEvent } from '../shared/xr-memory.ts';
 import type { ActiveSet, Analog, Backend, Block, Box, Digital, Gpu, Handle, Ipc, Mapped, NativeHit, Origin, Pose, Quad, ReadFormat, Tip, Vr } from './backend.ts';
-import { GpuLost } from './native/com.ts';
+import { GpuLost } from '../native/com.ts';
 import { D3D } from './native/device.ts';
 import { closeOpenVr, openTables, runtimeRunning, useOpenVrDll } from './native/entry.ts';
 import { EyeSource, MirrorError } from './native/eye.ts';
-import { loadLib } from './native/ffi.ts';
+import { loadLib } from '../native/ffi.ts';
 import { IDENTITY, invert, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import type { Tables } from './native/protos.ts';
 import {

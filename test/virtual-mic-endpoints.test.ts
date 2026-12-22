@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import koffi, { type TypeObject } from 'koffi';
 import type { VirtualMicEndpointState } from '../src/shared/types.ts';
-import { Com, IUNKNOWN_METHODS } from '../src/xr/native/com.ts';
-import { loadLib, PTR_SIZE } from '../src/xr/native/ffi.ts';
+import { Com, IUNKNOWN_METHODS } from '../src/native/com.ts';
+import { loadLib, PTR_SIZE } from '../src/native/ffi.ts';
 import {
   CONSTANTS, endpointState, IDS, METHODS, numberCall, objectCall, plainInterfaceName, readVolume, setVolume, variantNumber, variantText,
   withObject, type Volume,

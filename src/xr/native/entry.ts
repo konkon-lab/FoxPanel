@@ -1,6 +1,6 @@
 // openvr_api.dll 的入口：检测 SteamVR 是否正在运行、以悬浮窗口应用身份初始化并取各接口的函数表、结束。
 
-import { loadLib } from './ffi.ts';
+import { loadLib } from '../../native/ffi.ts';
 import { ENTRY_PROTOS, INTERFACES, type TableName, type Tables } from './protos.ts';
 import { APP_BACKGROUND, APP_OVERLAY } from './structs.ts';
 import { FnTable, type Table } from './table.ts';

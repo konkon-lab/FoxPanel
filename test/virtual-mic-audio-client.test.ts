@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import koffi, { type TypeObject } from 'koffi';
-import { Com, IUNKNOWN_METHODS } from '../src/xr/native/com.ts';
-import { loadLib, PTR_SIZE } from '../src/xr/native/ffi.ts';
+import { Com, IUNKNOWN_METHODS } from '../src/native/com.ts';
+import { loadLib, PTR_SIZE } from '../src/native/ffi.ts';
 import { CONSTANTS as MM, METHODS as MM_METHODS, type Device } from '../src/main/virtual-mic/endpoints.ts';
 import {
   BUFFER_MS, CONSTANTS, IDS, METHODS, mixFormat, openRender, readWaveFormat, waveFormatBytes, WAVEFORMATEX_BYTES,

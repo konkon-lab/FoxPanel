@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import koffi from 'koffi';
 import { READ_FORMATS } from '../src/xr/native/device.ts';
-import { IUNKNOWN_METHODS } from '../src/xr/native/com.ts';
+import { IUNKNOWN_METHODS } from '../src/native/com.ts';
 import * as VTABLES from '../src/xr/native/vtables.ts';
 import { ADAPTER_METHODS, FACTORY_METHODS } from '../components/tts-local/src/gpu.ts';
 
@@ -109,8 +109,8 @@ test('读回：格式号和 Windows SDK 头文件里的名字对得上', t => {
 const source = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const body = (text: string): string => text.replace(/^import[\s\S]*?;\n/gm, '');
 
-test('组件一侧：components/_shared/d3d/com.ts 和 VR 运行时的 com.ts 除导入外一样', () => {
-  assert.equal(body(source('../components/_shared/d3d/com.ts')), body(source('../src/xr/native/com.ts')));
+test('组件一侧：components/_shared/d3d/com.ts 和核心的 com.ts 除导入外一样', () => {
+  assert.equal(body(source('../components/_shared/d3d/com.ts')), body(source('../src/native/com.ts')));
 });
 
 test('组件一侧：本地合成服务的 DXGI 虚表是生成的虚表开头的一段', () => {

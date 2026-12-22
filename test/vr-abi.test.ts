@@ -22,7 +22,7 @@ import {
   IVRRenderModels_METHODS, IVRRenderModels_VERSION, IVRSystem_METHODS, IVRSystem_VERSION, IVRChaperoneSetup_METHODS, IVRChaperoneSetup_VERSION,
   IVRCompositor_METHODS, IVRCompositor_VERSION,
 } from '../src/xr/native/fntables.ts';
-import { proto } from '../src/xr/native/ffi.ts';
+import { proto } from '../src/native/ffi.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件

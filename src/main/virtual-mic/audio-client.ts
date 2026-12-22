@@ -1,8 +1,8 @@
 // 向一个播放端点写入声音(WASAPI 共享模式，经 koffi 调用 COM)：48 kHz 单声道 16 位 PCM，由系统的混音器转换为端点自身的格式。
 // 流打开后端点被停用、拔出或格式变更时，各调用以带 HRESULT 的错误抛出，由调用方关闭该流。
 
-import { check, Com, guid, IUNKNOWN_METHODS, releaseCom } from '../../xr/native/com.ts';
-import { loadLib } from '../../xr/native/ffi.ts';
+import { check, Com, guid, IUNKNOWN_METHODS, releaseCom } from '../../native/com.ts';
+import { loadLib } from '../../native/ffi.ts';
 import { CONSTANTS as MM, type Device, numberCall, objectCall } from './endpoints.ts';
 import { BITS, CHANNELS, SAMPLE_BYTES, SAMPLE_RATE } from './layout.ts';
 

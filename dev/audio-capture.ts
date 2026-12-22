@@ -1,7 +1,7 @@
 // 开发用：从指定的录音端点录音(WASAPI 共享模式，48 kHz 单声道 16 位)，供端到端检查使用。
 
-import { check, Com, guid, IUNKNOWN_METHODS, releaseCom } from '../src/xr/native/com.ts';
-import { loadLib } from '../src/xr/native/ffi.ts';
+import { check, Com, guid, IUNKNOWN_METHODS, releaseCom } from '../src/native/com.ts';
+import { loadLib } from '../src/native/ffi.ts';
 import { CONSTANTS as AUDIO, IDS, METHODS, waveFormatBytes } from '../src/main/virtual-mic/audio-client.ts';
 import { CONSTANTS as MM, type Device, numberCall, objectCall } from '../src/main/virtual-mic/endpoints.ts';
 import { BITS, CHANNELS, SAMPLE_BYTES, SAMPLE_RATE } from '../src/main/virtual-mic/layout.ts';

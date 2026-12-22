@@ -10,7 +10,7 @@ import zlib from 'node:zlib';
 import { isObject } from '../shared/util.ts';
 import type { Backend, Gpu, Handle, NativeHit, Vr } from './backend.ts';
 import { FakeMirrorError, FakeVr, type FakeOverlay } from './fake.ts';
-import { GpuLost } from './native/com.ts';
+import { GpuLost } from '../native/com.ts';
 import { applyDir, applyPoint, IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
 

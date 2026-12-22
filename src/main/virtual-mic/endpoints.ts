@@ -4,8 +4,8 @@
 
 import koffi from 'koffi';
 import type { VirtualMicEndpointState as EndpointState } from '../../shared/types.ts';
-import { check, Com, guid, IUNKNOWN_METHODS, releaseCom } from '../../xr/native/com.ts';
-import { loadLib, struct } from '../../xr/native/ffi.ts';
+import { check, Com, guid, IUNKNOWN_METHODS, releaseCom } from '../../native/com.ts';
+import { loadLib, struct } from '../../native/ffi.ts';
 
 // 端点的方向：render 播放，capture 录音
 export type Flow = 'render' | 'capture';

@@ -1,7 +1,7 @@
 // OpenVR 接口的函数表：VR_GetGenericInterface('FnTable:<版本>') 给出的函数指针数组，第 i 个方法在偏移 i × PTR_SIZE。
 
 import koffi from 'koffi';
-import { proto, PTR_SIZE } from './ffi.ts';
+import { proto, PTR_SIZE } from '../../native/ffi.ts';
 
 // 一个接口的函数表里按方法名取函数
 export interface Table<P extends string> {

@@ -3,7 +3,7 @@
 // 设置默认设备使用 Windows 的 IPolicyConfig(系统的声音设置所用的接口，不在 Windows SDK 的头文件中)。
 
 import { errorText } from '../../shared/util.ts';
-import { check, type Com, guid, IUNKNOWN_METHODS } from '../../xr/native/com.ts';
+import { check, type Com, guid, IUNKNOWN_METHODS } from '../../native/com.ts';
 import type { InstallOutcome } from './backend.ts';
 import { createObject, endpointId, type Flow, flowCode, interfaceNameOf, METHODS, withEnumerator, withObject } from './endpoints.ts';
 

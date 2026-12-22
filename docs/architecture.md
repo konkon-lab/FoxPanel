@@ -239,7 +239,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 **运行日志**。宿主和组件写的每一行进主进程的内存缓冲，再推给主窗口和各组件进程，见 [运行日志](logs.md)。
 
-**状态栏项**。主进程组件用 `ctx.status.set` 上报，主进程按组件顺序汇总后和 CPU、内存一起推给主窗口(校验在 `src/shared/status.ts`)。
+**状态栏项**。主进程组件用 `ctx.status.set` 上报，主进程按组件顺序汇总后和 CPU、内存一起推给主窗口(校验在 `src/main/status.ts`)。
 
 ## 组件之间只经声明的服务往来
 
@@ -361,6 +361,7 @@ src/
 │                        npm 组件(yarn、market)
 ├─ component-host/     组件进程(入口 main.ts；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
 ├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
+├─ native/             COM 调用和 koffi 的公共部分(VR 运行时和虚拟麦克风共用)
 ├─ yarn-host/          跑 yarn 的进程
 ├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面(显示状态的通知在 visible.ts)
 ├─ panel/              面板页面、画布页面和媒体页面的宿主

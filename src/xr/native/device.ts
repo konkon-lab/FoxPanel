@@ -3,8 +3,8 @@
 
 import koffi from 'koffi';
 import type { PixelOrder } from '../../shared/xr-codes.ts';
-import { check, Com, deviceLost, guid, IUNKNOWN_METHODS, QUERY_INTERFACE, RELEASE, releaseCom } from './com.ts';
-import { loadLib, struct } from './ffi.ts';
+import { check, Com, deviceLost, guid, IUNKNOWN_METHODS, QUERY_INTERFACE, RELEASE, releaseCom } from '../../native/com.ts';
+import { loadLib, struct } from '../../native/ffi.ts';
 import {
   ID3D11Device1_METHODS, ID3D11DeviceContext_METHODS, ID3D11ShaderResourceView_METHODS, ID3D11Texture2D_METHODS, IDXGIFactory4_METHODS,
 } from './vtables.ts';

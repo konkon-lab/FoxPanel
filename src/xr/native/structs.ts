@@ -3,7 +3,7 @@
 
 import koffi from 'koffi';
 import { isObject } from '../../shared/util.ts';
-import { struct } from './ffi.ts';
+import { struct } from '../../native/ffi.ts';
 import { isRigid, type Mat34 } from '../../shared/xr-mat.ts';
 
 export const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12) });
