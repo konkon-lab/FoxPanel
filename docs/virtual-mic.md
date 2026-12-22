@@ -268,7 +268,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 ## 分发和许可
 
 - VB-CABLE 是 VB-Audio 的捐赠软件(https://vb-cable.com )，不是开源软件。`npm run vendor:vbcable`(`scripts/vendor-vbcable.ts`)把驱动包 Pack 46 原样下载到 `vendor/vbcable/`，包里的文件一个不少、不作修改，另写一份来源说明 `NOTICE.txt`；细节见 [打包和更新](release.md#虚拟麦克风的驱动包)，来源和许可写在 `OPEN_SOURCE_LICENSES.md`。
-- 驱动包自带的许可说明写明：未经作者同意，不得把这个包并入别的软件的安装过程。所以程序的安装包不安装它；发版工作流只在仓库变量 `BUNDLE_VBCABLE` 为 `true` 时才运行 `npm run vendor:vbcable`、把这个文件夹带进安装包。
+- VB-Audio 的许可条款(https://vb-audio.com/Services/licensing.htm )允许把驱动包原样随别的软件分发，也允许放进安装程序，条件是用户认得出它是 VB-Audio 的产品并有机会捐赠。程序的安装包带着它但不安装它，驱动由用户在设置页点「安装」时装；发版工作流默认运行 `npm run vendor:vbcable`，仓库变量 `BUNDLE_VBCABLE` 设为 `false` 时不带。
 - 没有 `vendor/vbcable/VBCABLE_Setup_x64.exe` 时，设置页说明此版本未附带驱动、不给「安装」；系统里已经装着的 VB-CABLE 照常使用。
 - 设置页「虚拟麦克风」一节最下面一直写着虚拟麦克风由 VB-Audio 的 VB-CABLE 提供、VB-CABLE 为捐赠软件，带一个打开 https://vb-cable.com 的链接。
 

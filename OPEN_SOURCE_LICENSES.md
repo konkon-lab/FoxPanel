@@ -111,4 +111,4 @@ DirectML 不是开源软件，按微软的软件许可条款随应用分发，�
 ( https://vb-audio.com/Services/licensing.htm )原样随安装包分发(`vendor/vbcable/`)：驱动包 Pack 46( https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip )里的全部文件，未作修改，
 来源写在 `vendor/vbcable/NOTICE.txt`，包里自带的说明和最终用户许可协议是 `vendor/vbcable/readme.txt`。驱动由用户在程序里确认后经 VB-Audio 自己的安装程序安装。
 可在产品页面 https://vb-cable.com 向作者捐赠。VB-CABLE A+B、VB-CABLE C+D 不在其中。
-驱动包自带的最终用户许可协议写明，未经作者同意不得把 VB-CABLE 的包并入别的软件的安装过程：本程序的安装程序不安装、不运行它。
+VB-Audio 的许可条款允许驱动包原样随别的软件分发，条件是用户认得出它是 VB-Audio 的产品并有机会捐赠；本程序的安装程序不安装、不运行它。
