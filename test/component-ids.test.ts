@@ -82,6 +82,21 @@ test('组件的源码和清单里只出现自己的 id，核心的源码、SDK �
   assert.deepEqual(found, ALLOWED);
 });
 
+// 组件、示例和共用的代码能导入的核心源码：src/shared 里的这几个纯模块(打包时内联进组件，运行时没有往来)
+const INLINED = ['src/shared/groups.ts', 'src/shared/names.ts', 'src/shared/xr-mat.ts'];
+
+test('组件、示例和共用的代码导入核心源码只限登记的几个纯模块', () => {
+  const found: Record<string, string[]> = {};
+  for (const { dir } of folders.filter(f => !['src', 'sdk'].includes(path.relative(ROOT, f.dir)))) {
+    for (const file of sources(dir)) {
+      const specs = [...fs.readFileSync(file, 'utf8').matchAll(/\b(?:from|import\()\s*['"](\.[^'"]*)['"]/g)].flatMap(m => m[1] ?? []);
+      const targets = specs.map(spec => path.relative(ROOT, path.resolve(path.dirname(file), spec)).split(path.sep).join('/')).filter(target => target.startsWith('src/'));
+      for (const target of targets) found[target] = [...found[target] ?? [], path.relative(ROOT, file).split(path.sep).join('/')];
+    }
+  }
+  assert.deepEqual(Object.keys(found).sort(), INLINED, JSON.stringify(found));
+});
+
 test('预装的 SteamVR 组件和开发用的显示方的设置默认值：1 号快捷位指向键盘面板，2 号是空位', () => {
   const keyboard = idOf(path.join(ROOT, 'components', 'shell-classic'));
   assert.equal(typeof keyboard, 'string');

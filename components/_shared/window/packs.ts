@@ -1,9 +1,9 @@
 // 组合包在主窗口各页共用的规则：组件属于哪个包、组件页里包那一层的 key，和按主窗口当前的数据取组件显示的名字。
-// 名字的规则在宿主的 src/renderer/controls/names.ts(宿主的选用组件下拉也用它)。
+// 名字的规则在核心的 src/shared/names.ts(宿主的选用组件下拉也用它)。
 
 import { locale, store } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
-import { chosenNameIn, listedNameIn, ownNameIn, type NameSource } from '../../../src/renderer/controls/names.ts';
+import { chosenNameIn, listedNameIn, ownNameIn, type NameSource } from '../../../src/shared/names.ts';
 
 // 组件页里组合包那一层的 key(nav.group 用它)
 export const packKey = (name: string): string => `p:${name}`;

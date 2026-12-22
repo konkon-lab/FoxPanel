@@ -6,7 +6,7 @@ import { fox, store } from '../store.ts';
 import { locale, t } from '../i18n/index.ts';
 import { textOf, type SettingDef } from '../../shared/manifest.ts';
 import type { DropOption } from './drop-option.ts';
-import { chosenNameIn, listedNameIn, type NameSource } from './names.ts';
+import { chosenNameIn, listedNameIn, type NameSource } from '../../shared/names.ts';
 
 // 选项标签「名字 · 说明」分成名字和小字
 function split(label: string): { label: string; sub?: string } {

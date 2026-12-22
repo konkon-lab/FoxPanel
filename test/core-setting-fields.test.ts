@@ -5,7 +5,7 @@ import { locale, store } from './window-a-stub.ts';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 
 const { optionsOf, providerOptions, selectOptions, shownValue } = await import('../src/renderer/controls/fields.ts');
-const { chosenNameIn, listedNameIn, mainOf } = await import('../src/renderer/controls/names.ts');
+const { chosenNameIn, listedNameIn, mainOf } = await import('../src/shared/names.ts');
 
 type SelectDef = Extract<SettingDef, { type: 'select' }>;
 const voice = (optionsFrom?: SelectDef['optionsFrom']): SettingDef => ({
