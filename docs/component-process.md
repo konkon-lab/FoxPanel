@@ -6,7 +6,12 @@
 
 | 文件 | 内容 |
 |---|---|
-| `src/component-host/main.ts` | 组件进程的入口：Cordis 根上下文、给组件的服务、加载和卸载 |
+| `src/component-host/main.ts` | 组件进程的入口：Cordis 根上下文，装配给组件的各项服务，加载和卸载，分发核心发来的消息；`ctx.app`、`ctx.status`、`ctx.state`、`ctx.logs` 在这里 |
+| `src/component-host/link.ts` | 和核心之间的连接：发消息、发要回复的请求(`ask`)、调组件的代码(出错只记日志，`guard`) |
+| `src/component-host/relay.ts` | `ctx.relay`：订阅(生效的提供方、全部提供方)、调用、登记成提供方、接核心转来的调用 |
+| `src/component-host/pages.ts` | `ctx.panels`、`ctx.canvas`：面板目录、本进程开着的页面、核心交来的帧 |
+| `src/component-host/virtual-mic.ts` | `ctx.virtualMic`：状态、调用原样转成 `vm*` 消息 |
+| `src/component-host/diagnostics.ts` | `ctx.diagnostics`：订阅和确认诊断摘要 |
 | `src/component-host/owned.ts` | 组件占用的资源(监听、面板页面、状态栏项、远程服务的登记和订阅、VR 运行时的取用)：卸载时逐个释放 |
 | `src/component-host/handles.ts` | 关闭核心复制进本进程但无组件接收的 NT 句柄 |
 | `src/component-host/served.ts` | 本进程里组件登记的远程服务：实现、生效没有、被用着没有(`used`，按生效状态和应用信息算)和各自的回调 |
@@ -296,7 +301,7 @@
 
 显示方的进程里可以开着好几块面板的页面；哪些面板开页面、什么时候停画和关掉由显示方按自己的布局定(预装的 SteamVR 组件见 [SteamVR 悬浮面板](steamvr.md#面板表与布局同步))。
 
-组件进程一侧(`src/component-host/main.ts`)：页面按「开它的组件、页面 id」记，核心发来的四种消息按这两项找到把手。显示方待命时(把手的 `active` 为假)不开页面，所以平时不会被拒绝。同一个进程里两个组件开同一块面板分别记录：不是生效显示方的那个得到 `failed`，它关掉自己的把手不影响另一个组件的页面。
+组件进程一侧(`src/component-host/pages.ts`)：页面按「开它的组件、页面 id」记，核心发来的四种消息按这两项找到把手。显示方待命时(把手的 `active` 为假)不开页面，所以平时不会被拒绝。同一个进程里两个组件开同一块面板分别记录：不是生效显示方的那个得到 `failed`，它关掉自己的把手不影响另一个组件的页面。
 
 ## 画布页面
 

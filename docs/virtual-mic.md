@@ -45,11 +45,11 @@
 ## 一次调用怎么走
 
 ```
-组件 ctx.virtualMic ─→ 组件进程(virtualMicFor) ─ vmBegin / vmAudio / vmEnd / vmCancel / vmForget ─→
+组件 ctx.virtualMic ─→ 组件进程(micPart) ─ vmBegin / vmAudio / vmEnd / vmCancel / vmForget ─→
 宿主端(ComponentHost.micCall) ─→ VirtualMic(VirtualMicPort) ─→ Router ─→ 那支麦克风的 Feed ─→ 声音缓冲 ─→ 后端 ─→ 驱动
 ```
 
-- **组件进程**(`src/component-host/main.ts` 的 `virtualMicFor`)：调用原样转成消息，参数不在这里收窄；`audio` 的采样复制成 `Uint8Array` 再发，不是二进制数据的不发。`begin` 等宿主回话，回的不是 `true`、回话在组件卸载之后才到的都算没收下。调过 `begin` 的组件卸载时发 `vmForget`；卸载之后这几个调用不再发出，`begin` 得到 `false`。状态是宿主推来的最新一份 `vmState`，第一条到之前 `state` 为 `null`。
+- **组件进程**(`src/component-host/virtual-mic.ts` 的 `micPart`)：调用原样转成消息，参数不在这里收窄；`audio` 的采样复制成 `Uint8Array` 再发，不是二进制数据的不发。`begin` 等宿主回话，回的不是 `true`、回话在组件卸载之后才到的都算没收下。调过 `begin` 的组件卸载时发 `vmForget`；卸载之后这几个调用不再发出，`begin` 得到 `false`。状态是宿主推来的最新一份 `vmState`，第一条到之前 `state` 为 `null`。
 - **宿主端**(`src/main/components/host.ts`)：只认这个进程加载的组件发的，别的 `vmBegin` 回 `false`、其余不理；组件不在进程里跑了时调 `forget`，见 [组件进程](component-process.md#虚拟麦克风)。
 - **`Router`**：编号、麦克风、采样在这里收窄(见下)，收下的一段记在「组件的这一次加载」名下。`begin` 收下、`audio` 收下、`cancel`、`forget` 之后让续写立刻跑一次。
 - **`Feed`**：各段排着的采样由 `VirtualMic.pump()` 定时写进声音缓冲。

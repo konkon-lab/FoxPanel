@@ -962,7 +962,7 @@ test('面板页面：同一进程的两个组件打开同一面板时分别记�
 });
 
 test('面板页面：自行关闭的页面不保留在组件占用的资源中(反复开关不会累积)', () => {
-  const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'component-host', 'main.ts'), 'utf8');
+  const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'component-host', 'pages.ts'), 'utf8');
   assert.match(source, /const held = owner\.hold\(\(\) => close\(true\)\);/);
   assert.match(source, /close: \(\) => \{\n\s+close\(false\);\n\s+held\.forget\(\);\n\s+\},/);
 });
