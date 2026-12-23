@@ -19,11 +19,12 @@
 | `src/component-host/handles.ts` | 关闭核心复制进本进程但无组件接收的 NT 句柄 |
 | `src/component-host/served.ts` | 本进程里组件登记的远程服务：实现、生效没有、被用着没有(`used`，按生效状态和应用信息算)和各自的回调 |
 | `src/component-host/xr.ts` | `XrHost`：组件的 `ctx.xr`(取用和放掉、映射运行时交来的段、等快照事件、读快照和事件、写期望状态和指令、心跳)；原生部分是注入项 |
-| `src/main/components/host.ts` | `ComponentHost`：核心侧管理单个组件进程，负责启动、重启、收发消息 |
-| `src/main/components/hosts.ts` | `ComponentHosts`：统一管理多个组件进程 |
+| `src/main/components/host.ts` | `ComponentHost`：核心侧的一个组件进程，进程的生命周期(启动、停止、崩溃后重启)和消息的转交 |
+| `src/main/components/hosts.ts` | `ComponentHosts`：全部组件进程，按组件清单分进程，发给全部进程的消息(`broadcast`) |
 | `src/main/components/part.ts` | `HostPart`：宿主端处理一项能力的部分的接口，见「宿主端的各部分」 |
+| `src/main/status.ts`、`states.ts`、`diagnostics.ts` | `StatusItems`、`ComponentStates`、`Diagnostics`：组件上报的状态栏项、组件自己的状态、诊断摘要和订阅 |
 | `src/shared/host-protocol.ts` | 核心和组件进程之间的消息 |
-| `src/shared/xr-thread.ts` | VR 运行时的低频控制消息(`XrRequest`、`XrToProcess`，并进 `host-protocol.ts` 的两个联合) |
+| `src/shared/xr-thread.ts` | VR 运行时的低频控制消息：组件进程和核心之间的(`XrRequest`、`XrToProcess`，并进 `host-protocol.ts` 的两个联合)、主线程和运行时工作线程之间的 |
 | `src/shared/xr-channel.ts`、`xr-codec.ts`、`xr-memory.ts` | VR 通道：一段共享内存的布局和读写、四种消息的编解码、映射和等待的原生部分(含图像段的交接和只读读出) |
 | `src/shared/component-services.ts` | 各运行环境共用的总线、组件数据接口和 `ctx.relay` 的外形(`relayOver`) |
 | `src/main/relay.ts` | `ServiceRelay`：远程服务的通道 |
@@ -33,7 +34,6 @@
 | `src/main/title-bar.ts` | 不取得焦点的面板窗口的标题栏：按住标题挪窗口、按关闭按钮关窗口 |
 | `src/main/xr-thread.ts` | `XrThread`：VR 运行时的工作线程在主线程一侧的适配(起线程、转交取用和放掉、重起和停下) |
 | `src/main/virtual-mic/port.ts` | `VirtualMicPort`：组件进程转来的虚拟麦克风调用交给核心的几个方法；实现是 `virtual-mic.ts` 的 `VirtualMic`，见 [虚拟麦克风](virtual-mic.md) |
-| `src/shared/xr-thread.ts` | 组件进程和核心之间、主线程和运行时工作线程之间关于 VR 运行时的消息 |
 
 ## 进程
 
@@ -94,6 +94,8 @@
 | `relay` | 远程服务：用别的组件提供的(生效的那个，或全部提供方)、登记成提供方 | 取消它的状态回调，退订(本进程没有别的组件在用时)，注销其登记 |
 | `app` | 应用信息、开关一个组件、系统剪贴板 | 取消它的回调 |
 | `panels` | 面板目录；开面板页面(仅生效的显示方可以打开) | 取消它的回调；释放其打开的页面(页面由核心保留一段时间) |
+| `canvas` | 开本组件自己的画布页面 | 释放其打开的页面(页面由核心保留一段时间) |
+| `xr` | 取用 VR 运行时：读快照和事件，写悬浮层和动作集，读眼睛的图像 | 放掉它的取用 |
 | `virtualMic` | 虚拟麦克风：读状态，把声音一段段送进去 | 取消它的回调；调过 `begin` 的发 `vmForget`，核心丢掉它排着的声音；之后 `begin` 得到 `false`，别的调用不发 |
 
 各服务的用法见 [SDK](sdk.md)。
@@ -149,10 +151,12 @@
 |---|---|
 | `load` | 进程启动时加载组件：组件列表、共享模块表、数据文件夹、程序目录、本次运行的标识。排在 `info`、`pnList`、`vmState`、`logs` 各一条之后，见「加载组件」 |
 | `apply` | 新的组件列表 |
+| `stop` | 卸载全部组件，完成后回 `stopped` |
 | `info` | 应用信息，启动时发一次，之后变了才发，见「应用信息和通用请求」 |
 | `bus` | 别处发来的总线消息 |
 | `reply` | 对进程请求的回话：`value`；失败时带 `error`(有这个字段就算失败，文字可以是空的) |
 | `logs` | 运行日志的行；进程启动时把内存里已有的行发一遍 |
+| `diagnostic` | 交给一个订阅者的一条诊断摘要：组件 id、订阅号、内容，见 [诊断接口](sdk.md#ctxdiagnostics) |
 | `rvState`、`rvList`、`rvActive`、`rvInvoke` | 订阅了的远程服务的状态和生效的提供方、订阅了全部提供方的远程服务的名单、本进程里一个登记生效没有、交给本进程里提供方的一次调用，见「远程服务」 |
 | `vmState` | 虚拟麦克风的状态(`VirtualMicState`)：启动时发一次，之后变了才发，见「虚拟麦克风」 |
 | `pnList` | 面板目录，启动时发一次，之后变了才发，见「面板页面」 |
@@ -166,10 +170,13 @@
 
 | `t` | 内容 |
 |---|---|
-| `loaded` | 一个组件加载完了；失败时带 `error` |
+| `loaded` | 一个组件加载完了；失败时带 `error` 和出错位置的栈 `stack` |
+| `stopped` | 收到 `stop` 之后全部组件已卸载 |
 | `storage` | 组件数据的一次读写(带 `req`) |
 | `bus` | 组件发的总线消息 |
 | `log` | 一行运行日志：组件 id、文字、级别 |
+| `exception` | 一次异常的栈，用于诊断摘要：组件 id(来自进程自身时为空串)、`stack` |
+| `diagnostics` | 诊断摘要的订阅：`action` 为 `watch`(订阅)、`stop`(停止)、`reset`(清除进度)、`ack`(确认一条)，见 [诊断接口](sdk.md#ctxdiagnostics) |
 | `status` | 组件上报的状态栏项，`null` = 去掉 |
 | `state` | 组件发布的自己的状态(整份)，`null` = 清空 |
 | `setOn`、`clipRead`、`clipWrite` | 组件要核心做的事(`AppRequest`)，见「应用信息和通用请求」 |
@@ -210,7 +217,8 @@
 | `version` | 程序版本 |
 | `packaged` | 是安装包里的程序；从源码启动时为假 |
 | `locale` | 界面语言 |
-| `components` | 装着的全部组件，按组件顺序：`id`、`name`、`dir`(文件夹)、`manifest`(清单)、`on`(开关开着)、`active`(在用) |
+| `components` | 装着的全部组件，按组件顺序：`id`、`name`、`dir`(文件夹)、`manifest`(清单)、`on`(开关开着)、`active`(在用)、`serves`(清单 `provides` 里它正在提供着的服务名：只用一个提供者的，它是生效的那个；全部提供者都用的，它在用) |
+| `runtime` | 启动耗时 `startupMs`(毫秒)和首选显卡的厂商编号 `gpuVendor`(读不到时为 `null`) |
 
 组件要核心做的事(`AppRequest`)，带 `req` 的核心用 `reply` 回：
 
