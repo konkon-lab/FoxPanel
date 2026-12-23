@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { componentSources } from '../scripts/pack-component.ts';
+import { ComponentStore } from '../src/main/components/store.ts';
+import { wantsOf } from '../src/shared/manifest.ts';
 
 // 用仓库里的源码查：键盘的约定(状态、设置、语言包、操作、能调的方法)只在 sdk/keyboard.ts，是输入法组件的服务约定；
 // 核心的源码(src/ 下)不引用它，组件可经 @konkon-lab/foxpanel-sdk 获取全部类型。
@@ -61,6 +64,29 @@ test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心�
   }
   const sdk = fs.readFileSync(path.join(ROOT, 'sdk', 'index.ts'), 'utf8');
   assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator|ComponentKind)\b/);
+});
+
+// 核心认识的服务名：显示方的约定由核心定，核心按它找生效的显示方；含它的文件只有这两个(settings.ts 里的是配置键)
+const KNOWN = 'panels';
+const KNOWN_IN = ['src/main/main.ts', 'src/main/settings.ts'];
+// 同时是目录名、配置键、清单字段的普通词，不查
+const PLAIN = ['components', 'keys', 'settings', 'usage'];
+
+test('核心不认识组件之间的服务：预装清单里声明的服务名不以带引号的字符串出现在核心的源码里，panels 只在登记的两个文件里', () => {
+  const declared = new Set([...componentSources(path.join(ROOT, 'components')).values()].flatMap(({ dir }) => {
+    const r = ComponentStore.read(dir);
+    if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);
+    const m = r.manifest;
+    return [...m.provides ?? [], ...wantsOf(m), ...m.settings.flatMap(d => (d.type === 'provider' ? [d.service] : []))];
+  }));
+  assert.ok(declared.size >= 15, '扫到的服务名太少');
+  for (const name of [KNOWN, ...PLAIN]) assert.ok(declared.has(name), `清单里没有声明 ${name}`);
+  const quoted = (name: string): string[] => sources(path.join(ROOT, 'src'))
+    .filter(file => new RegExp(`(['"\`])${name}\\1`).test(fs.readFileSync(file, 'utf8')))
+    .map(file => path.relative(ROOT, file).split(path.sep).join('/'));
+  for (const name of declared) {
+    if (!PLAIN.includes(name)) assert.deepEqual(quoted(name).sort(), name === KNOWN ? KNOWN_IN : [], name);
+  }
 });
 
 test('手柄输入：约定在 sdk/pad.ts，核心的源码里没有它的事件、键名和专用通道，注释里也不提', () => {
