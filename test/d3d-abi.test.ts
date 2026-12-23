@@ -1,11 +1,12 @@
 // 核对 VR 运行时 src/xr/native/ 里手写的 koffi 结构体和 src/native/vtables.ts 里各 COM 接口的方法顺序；
-// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。组件共用的 components/_shared/d3d/com.ts 和本地合成服务用到的 DXGI 虚表也在这里核对。
+// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。主进程的显卡目录、组件共用的 components/_shared/d3d/com.ts 和本地合成服务用到的 DXGI 虚表也在这里核对。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import koffi from 'koffi';
+import { CONSTANTS, IDS, listGraphicsAdapters } from '../src/main/graphics-native.ts';
 import { READ_FORMATS } from '../src/xr/native/device.ts';
 import { IUNKNOWN_METHODS } from '../src/native/com.ts';
 import * as VTABLES from '../src/native/vtables.ts';
@@ -18,6 +19,7 @@ const HEADERS: Readonly<Record<string, string>> = {
   ID3D11Device1: 'um/d3d11_1.h',
   ID3D11DeviceContext: 'um/d3d11.h',
   IDXGIFactory4: 'shared/dxgi1_4.h',
+  IDXGIFactory6: 'shared/dxgi1_6.h',
   IDXGIAdapter1: 'shared/dxgi.h',
   ID3D11ShaderResourceView: 'um/d3d11.h',
   ID3D11Texture2D: 'um/d3d11.h',
@@ -27,6 +29,7 @@ const METHODS: Readonly<Record<string, readonly string[]>> = {
   ID3D11Device1: VTABLES.ID3D11Device1_METHODS,
   ID3D11DeviceContext: VTABLES.ID3D11DeviceContext_METHODS,
   IDXGIFactory4: VTABLES.IDXGIFactory4_METHODS,
+  IDXGIFactory6: VTABLES.IDXGIFactory6_METHODS,
   IDXGIAdapter1: VTABLES.IDXGIAdapter1_METHODS,
   ID3D11ShaderResourceView: VTABLES.ID3D11ShaderResourceView_METHODS,
   ID3D11Texture2D: VTABLES.ID3D11Texture2D_METHODS,
@@ -62,10 +65,11 @@ test('虚表：用到的方法在各接口里的序号', () => {
     copyRegion: at('ID3D11DeviceContext', 'CopySubresourceRegion'), copyResource: at('ID3D11DeviceContext', 'CopyResource'),
     flush: at('ID3D11DeviceContext', 'Flush'),
     createTexture: at('ID3D11Device1', 'CreateTexture2D'), createQuery: at('ID3D11Device1', 'CreateQuery'), openShared: at('ID3D11Device1', 'OpenSharedResource1'),
-    enumAdapter: at('IDXGIFactory4', 'EnumAdapterByLuid'),
+    enumAdapter: at('IDXGIFactory4', 'EnumAdapterByLuid'), enumByPreference: at('IDXGIFactory6', 'EnumAdapterByGpuPreference'),
+    adapterDesc: at('IDXGIAdapter1', 'GetDesc1'),
   }, {
     srvGetResource: 7, textureGetDesc: 10, map: 14, unmap: 15, end: 28, getData: 29, copyRegion: 46, copyResource: 47, flush: 111,
-    createTexture: 5, createQuery: 24, openShared: 48, enumAdapter: 26,
+    createTexture: 5, createQuery: 24, openShared: 48, enumAdapter: 26, enumByPreference: 29, adapterDesc: 10,
   });
   // 每个接口开头都是 IUnknown 的三个方法
   for (const [iface, methods] of Object.entries(METHODS)) assert.deepEqual(methods.slice(0, IUNKNOWN_METHODS.length), [...IUNKNOWN_METHODS], iface);
@@ -102,6 +106,50 @@ test('读回：格式号和 Windows SDK 头文件里的名字对得上', t => {
     value('DXGI_FORMAT_R8G8B8A8_TYPELESS'), value('DXGI_FORMAT_R8G8B8A8_UNORM'), value('DXGI_FORMAT_R8G8B8A8_UNORM_SRGB'),
     value('DXGI_FORMAT_B8G8R8A8_UNORM'), value('DXGI_FORMAT_B8G8R8A8_TYPELESS'), value('DXGI_FORMAT_B8G8R8A8_UNORM_SRGB'),
   ], [27, 28, 29, 87, 90, 91]);
+});
+
+// ---------- 显卡目录(src/main/graphics-native.ts) ----------
+
+test('显卡目录：各结构体的大小和读写的字段的位置', () => {
+  const at = (name: string, ...fields: string[]): number[] => [koffi.sizeof(name), ...fields.map(f => koffi.offsetof(name, f))];
+  assert.deepEqual(at('DXGI_ADAPTER_DESC1', 'VendorId', 'DedicatedVideoMemory', 'AdapterLuid', 'Flags'), [312, 256, 272, 296, 304]);
+  assert.deepEqual(at('D3DKMT_OPENADAPTERFROMLUID', 'hAdapter'), [12, 8]);
+  assert.deepEqual(at('D3DKMT_QUERY_PHYSICAL_ADAPTER_PNP_KEY', 'pDest', 'pCchDest'), [24, 8, 16]);
+  assert.deepEqual(at('D3DKMT_QUERYADAPTERINFO', 'pPrivateDriverData', 'PrivateDriverDataSize'), [24, 8, 16]);
+});
+
+test('显卡目录：接口 ID 和常量与 Windows SDK 头文件一样', t => {
+  const dxgi = sdkHeader('shared/dxgi.h');
+  if (dxgi === null) {
+    t.skip('这台机器没装 Windows SDK');
+    return;
+  }
+  const dxgi6 = sdkHeader('shared/dxgi1_6.h') ?? '';
+  const thunks = sdkHeader('shared/d3dkmthk.h') ?? '';
+  const errors = sdkHeader('shared/winerror.h') ?? '';
+  const id = (text: string, name: string): string | undefined => new RegExp(`MIDL_INTERFACE\\("([\\w-]+)"\\)\\s*${name}\\s*:`).exec(text)?.[1]?.toLowerCase();
+  assert.deepEqual({ IDXGIFactory6: id(dxgi6, 'IDXGIFactory6'), IDXGIAdapter1: id(dxgi, 'IDXGIAdapter1') }, IDS);
+  const value = (text: string, name: string): number => Number(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`).exec(text)?.[1]);
+  // DXGI_GPU_PREFERENCE 的成员写成「前一个成员 + 1」，值取成员的次序
+  const preferences = [...(/enum DXGI_GPU_PREFERENCE\s*\{([\s\S]*?)\}/.exec(dxgi6)?.[1] ?? '').matchAll(/(DXGI_GPU_PREFERENCE_\w+)\s*=\s/g)].map(m => m[1]);
+  assert.deepEqual({
+    DXGI_ERROR_NOT_FOUND: Number(/#define DXGI_ERROR_NOT_FOUND\s+_HRESULT_TYPEDEF_\((0x[0-9A-F]+)L\)/.exec(errors)?.[1]),
+    DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE: preferences.indexOf('DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE'),
+    DXGI_ADAPTER_FLAG_REMOTE: value(dxgi, 'DXGI_ADAPTER_FLAG_REMOTE'),
+    DXGI_ADAPTER_FLAG_SOFTWARE: value(dxgi, 'DXGI_ADAPTER_FLAG_SOFTWARE'),
+    KMTQAITYPE_PHYSICALADAPTERPNPKEY: value(thunks, 'KMTQAITYPE_PHYSICALADAPTERPNPKEY'),
+    D3DKMT_PNP_KEY_HARDWARE: value(thunks, 'D3DKMT_PNP_KEY_HARDWARE'),
+  }, CONSTANTS);
+});
+
+test('显卡目录：在本机枚举一次，每项的标识、LUID、名字均有效，首选为空或为其中一项', { skip: process.platform !== 'win32' }, () => {
+  const { adapters, preferred } = listGraphicsAdapters();
+  for (const a of adapters) {
+    assert.match(a.id, /^gpu:[0-9a-f]{64}$/);
+    assert.match(a.luid, /^-?\d+,\d+$/);
+    assert.ok(a.name);
+  }
+  assert.ok(preferred === '' || adapters.some(a => a.id === preferred));
 });
 
 // ---------- 组件一侧(components/_shared/d3d/com.ts、本地合成服务的 DXGI 虚表) ----------

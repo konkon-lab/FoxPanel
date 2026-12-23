@@ -58,6 +58,17 @@ export const IDXGIFactory4_METHODS = [
   'CreateSwapChainForComposition', 'GetCreationFlags', 'EnumAdapterByLuid', 'EnumWarpAdapter',
 ] as const;
 
+export const IDXGIFactory6_METHODS = [
+  'QueryInterface', 'AddRef', 'Release', 'SetPrivateData',
+  'SetPrivateDataInterface', 'GetPrivateData', 'GetParent', 'EnumAdapters',
+  'MakeWindowAssociation', 'GetWindowAssociation', 'CreateSwapChain', 'CreateSoftwareAdapter',
+  'EnumAdapters1', 'IsCurrent', 'IsWindowedStereoEnabled', 'CreateSwapChainForHwnd',
+  'CreateSwapChainForCoreWindow', 'GetSharedResourceAdapterLuid', 'RegisterStereoStatusWindow', 'RegisterStereoStatusEvent',
+  'UnregisterStereoStatus', 'RegisterOcclusionStatusWindow', 'RegisterOcclusionStatusEvent', 'UnregisterOcclusionStatus',
+  'CreateSwapChainForComposition', 'GetCreationFlags', 'EnumAdapterByLuid', 'EnumWarpAdapter',
+  'CheckFeatureSupport', 'EnumAdapterByGpuPreference',
+] as const;
+
 export const IDXGIAdapter1_METHODS = [
   'QueryInterface', 'AddRef', 'Release', 'SetPrivateData',
   'SetPrivateDataInterface', 'GetPrivateData', 'GetParent', 'EnumOutputs',

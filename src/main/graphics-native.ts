@@ -1,41 +1,48 @@
 // Windows 显卡目录：按高性能优先枚举硬件适配器，用设备实例键生成稳定标识，LUID 只供本次启动使用。
 
 import { createHash } from 'node:crypto';
-import koffi, { type LibraryHandle, type TypeObject } from 'koffi';
+import koffi from 'koffi';
+import { check, Com, guid, releaseCom } from '../native/com.ts';
+import { loadLib, struct } from '../native/ffi.ts';
+import { IDXGIAdapter1_METHODS, IDXGIFactory6_METHODS } from '../native/vtables.ts';
 import type { GraphicsAdapter, GraphicsCatalog } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 
-const PTR_BYTES = koffi.sizeof('void *');
+// 用到的接口 ID
+export const IDS = {
+  IDXGIFactory6: 'c1b6694f-ff09-44a9-b03c-77900a0a1d17',
+  IDXGIAdapter1: '29038f61-3839-4626-91fd-086879011a05',
+} as const;
+
+// Windows SDK 头文件里的常量
+export const CONSTANTS = {
+  DXGI_ERROR_NOT_FOUND: 0x887a0002,              // 已经枚举完
+  DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE: 2,
+  DXGI_ADAPTER_FLAG_REMOTE: 1,
+  DXGI_ADAPTER_FLAG_SOFTWARE: 2,
+  KMTQAITYPE_PHYSICALADAPTERPNPKEY: 41,
+  D3DKMT_PNP_KEY_HARDWARE: 1,
+} as const;
+
 const WCHAR_BYTES = 2;
 const KEY_CHARS = 4096;                 // 设备实例键缓冲区的 UTF-16 字符数
-const NOT_FOUND = 0x887a0002;          // DXGI_ERROR_NOT_FOUND：已经枚举完
-const HIGH_PERFORMANCE = 2;            // DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE
-const NON_HARDWARE = 0x3;              // DXGI_ADAPTER_FLAG_REMOTE | DXGI_ADAPTER_FLAG_SOFTWARE
-const PHYSICAL_ADAPTER_PNP_KEY = 41;    // KMTQAITYPE_PHYSICALADAPTERPNPKEY
-const PNP_HARDWARE = 1;                // D3DKMT_PNP_KEY_HARDWARE
+const NON_HARDWARE = CONSTANTS.DXGI_ADAPTER_FLAG_REMOTE | CONSTANTS.DXGI_ADAPTER_FLAG_SOFTWARE;
 
-// COM 接口 IID 的内存表示：IDXGIFactory6、IDXGIAdapter1
-const FACTORY_IID = Buffer.from('4f69b6c109ffa944b03c77900a0a1d17', 'hex');
-const ADAPTER_IID = Buffer.from('618f03293938264691fd086879011a05', 'hex');
-
-const LUID = koffi.struct({ LowPart: 'uint32', HighPart: 'int32' });
-const DESC = koffi.struct({
+const DESC = struct('DXGI_ADAPTER_DESC1', {
   Description: koffi.array('uint16', 128),
   VendorId: 'uint32', DeviceId: 'uint32', SubSysId: 'uint32', Revision: 'uint32',
   DedicatedVideoMemory: 'size_t', DedicatedSystemMemory: 'size_t', SharedSystemMemory: 'size_t',
-  AdapterLuid: LUID, Flags: 'uint32',
+  AdapterLuid: 'LUID', Flags: 'uint32',
 });
-const OPEN_ADAPTER = koffi.struct({ AdapterLuid: LUID, hAdapter: 'uint32' });
-const PNP_KEY = koffi.struct({ PhysicalAdapterIndex: 'uint32', PnPKeyType: 'uint32', pDest: 'void *', pCchDest: 'void *' });
-const QUERY_INFO = koffi.struct({ hAdapter: 'uint32', Type: 'uint32', pPrivateDriverData: 'void *', PrivateDriverDataSize: 'uint32' });
+const OPEN_ADAPTER = struct('D3DKMT_OPENADAPTERFROMLUID', { AdapterLuid: 'LUID', hAdapter: 'uint32' });
+const PNP_KEY = struct('D3DKMT_QUERY_PHYSICAL_ADAPTER_PNP_KEY', { PhysicalAdapterIndex: 'uint32', PnPKeyType: 'uint32', pDest: 'void *', pCchDest: 'void *' });
+const QUERY_INFO = struct('D3DKMT_QUERYADAPTERINFO', { hAdapter: 'uint32', Type: 'uint32', pPrivateDriverData: 'void *', PrivateDriverDataSize: 'uint32' });
 
-const RELEASE = koffi.proto('uint32 __stdcall FoxGraphicsRelease(void *self)');
-const ENUM_ADAPTER = koffi.proto('int32 __stdcall FoxGraphicsEnumAdapter(void *self, uint32 index, uint32 preference, const void *iid, _Out_ void **adapter)');
-const GET_DESC = koffi.proto('int32 __stdcall FoxGraphicsGetDesc(void *self, void *desc)');
+const ENUM_BY_PREFERENCE = 'int __stdcall DxgiEnumAdapterByGpuPreference(void *self, uint32 index, uint32 preference, const GUID *riid, _Out_ void **adapter)';
+const GET_DESC1 = 'int __stdcall DxgiAdapterGetDesc1(void *self, void *desc)';
 
 type NativeCall = (...args: unknown[]) => unknown;
 interface Native {
-  libraries: readonly LibraryHandle[];   // 保留 DLL 句柄，函数指针使用期间不卸载
   createFactory: NativeCall;
   openAdapter: NativeCall;
   queryAdapter: NativeCall;
@@ -46,11 +53,10 @@ let native: Native | undefined;
 // 原生库和入口延迟加载；非 Windows 不加载 DLL
 function bindings(): Native {
   if (native) return native;
-  const dxgi = koffi.load('dxgi.dll');
-  const gdi = koffi.load('gdi32.dll');
+  const dxgi = loadLib('dxgi.dll');
+  const gdi = loadLib('gdi32.dll');
   native = {
-    libraries: [dxgi, gdi],
-    createFactory: dxgi.func('int32 __stdcall CreateDXGIFactory1(const void *iid, _Out_ void **factory)') as NativeCall,
+    createFactory: dxgi.func('int __stdcall CreateDXGIFactory1(const GUID *riid, _Out_ void **factory)') as NativeCall,
     openAdapter: gdi.func('int32 __stdcall D3DKMTOpenAdapterFromLuid(void *data)') as NativeCall,
     queryAdapter: gdi.func('int32 __stdcall D3DKMTQueryAdapterInfo(const void *data)') as NativeCall,
     closeAdapter: gdi.func('int32 __stdcall D3DKMTCloseAdapter(const void *data)') as NativeCall,
@@ -58,25 +64,10 @@ function bindings(): Native {
   return native;
 }
 
-// 原生 HRESULT / NTSTATUS 的有符号返回值转成无符号错误码
-function code(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff) {
-    throw new Error('显卡接口返回了无效的状态码');
-  }
-  return value >>> 0;
-}
-
-function check(value: unknown, operation: string): void {
-  const status = code(value);
-  if (status >= 0x80000000) throw new Error(`${operation} 失败 0x${status.toString(16)}`);
-}
-
-// 按 Windows SDK 的 COM 虚表槽位调用；返回值交给调用处收窄
-function call(object: unknown, slot: number, type: TypeObject, ...args: unknown[]): unknown {
-  if (!object) throw new Error('显卡接口返回了空对象');
-  const table: unknown = koffi.decode(object, 'void *');
-  const fn: unknown = koffi.decode(table, slot * PTR_BYTES, 'void *');
-  return koffi.call(fn, type, object, ...args) as unknown;
+// 输出参数里的对象指针；为空时抛出
+function objectOf(out: readonly unknown[]): unknown {
+  if (!out[0]) throw new Error('显卡接口返回了空对象');
+  return out[0];
 }
 
 // 读取以零结尾的 UTF-16 文本；缓冲区必须包含终止符
@@ -99,9 +90,9 @@ function adapterId(api: Native, low: number, high: number): string {
     const length = Buffer.alloc(4);
     length.writeUInt32LE(KEY_CHARS);
     const key = Buffer.alloc(koffi.sizeof(PNP_KEY));
-    koffi.encode(key, PNP_KEY, { PhysicalAdapterIndex: 0, PnPKeyType: PNP_HARDWARE, pDest: text, pCchDest: length });
+    koffi.encode(key, PNP_KEY, { PhysicalAdapterIndex: 0, PnPKeyType: CONSTANTS.D3DKMT_PNP_KEY_HARDWARE, pDest: text, pCchDest: length });
     const query = Buffer.alloc(koffi.sizeof(QUERY_INFO));
-    koffi.encode(query, QUERY_INFO, { hAdapter: handle, Type: PHYSICAL_ADAPTER_PNP_KEY, pPrivateDriverData: key, PrivateDriverDataSize: key.length });
+    koffi.encode(query, QUERY_INFO, { hAdapter: handle, Type: CONSTANTS.KMTQAITYPE_PHYSICALADAPTERPNPKEY, pPrivateDriverData: key, PrivateDriverDataSize: key.length });
     check(api.queryAdapter(query), 'D3DKMTQueryAdapterInfo(PnP)');
     const chars = length.readUInt32LE();
     if (chars === 0 || chars > KEY_CHARS) throw new Error('显卡接口返回了无效的设备实例键长度');
@@ -120,22 +111,21 @@ export function listGraphicsAdapters(): GraphicsCatalog {
   if (process.platform !== 'win32') return { adapters: [], preferred: '', error: '' };
   const api = bindings();
   const out: unknown[] = [null];
-  check(api.createFactory(FACTORY_IID, out), 'CreateDXGIFactory1(IDXGIFactory6)');
-  const factory = out[0];
+  check(api.createFactory(guid(IDS.IDXGIFactory6), out), 'CreateDXGIFactory1(IDXGIFactory6)');
   const adapters: GraphicsAdapter[] = [];
   const errors: string[] = [];
   let preferred = '';
   let pendingPreference = true;   // 还未遇到排序中的首块硬件，且前面的设备都已确认不是硬件
   try {
+    const factory = new Com(objectOf(out), IDXGIFactory6_METHODS);
     for (let index = 0; ; index++) {
       const found: unknown[] = [null];
-      const status = code(call(factory, 29, ENUM_ADAPTER, index, HIGH_PERFORMANCE, ADAPTER_IID, found));
-      if (status === NOT_FOUND) return { adapters, preferred, error: errors.join('; ') };
+      const status = Number(factory.call('EnumAdapterByGpuPreference', ENUM_BY_PREFERENCE, index, CONSTANTS.DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, guid(IDS.IDXGIAdapter1), found)) >>> 0;
+      if (status === CONSTANTS.DXGI_ERROR_NOT_FOUND) return { adapters, preferred, error: errors.join('; ') };
       check(status, 'EnumAdapterByGpuPreference');
-      const adapter = found[0];
       try {
         const desc = Buffer.alloc(koffi.sizeof(DESC));
-        check(call(adapter, 10, GET_DESC, desc), 'GetDesc1');
+        check(new Com(objectOf(found), IDXGIAdapter1_METHODS).call('GetDesc1', GET_DESC1, desc), 'GetDesc1');
         if ((desc.readUInt32LE(koffi.offsetof(DESC, 'Flags')) & NON_HARDWARE) !== 0) continue;
         const isPreferred = pendingPreference;
         pendingPreference = false;
@@ -154,10 +144,10 @@ export function listGraphicsAdapters(): GraphicsCatalog {
         pendingPreference = false;
         errors.push(`显卡 ${index + 1}: ${errorText(e)}`);
       } finally {
-        if (adapter) call(adapter, 2, RELEASE);
+        releaseCom(found[0]);
       }
     }
   } finally {
-    if (factory) call(factory, 2, RELEASE);
+    releaseCom(out[0]);
   }
 }

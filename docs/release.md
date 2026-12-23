@@ -109,7 +109,7 @@
 | 脚本 | 读 | 写 |
 |---|---|---|
 | `gen-openvr.ts` | `vendor/openvr/openvr_capi.h` | `src/xr/native/fntables.ts`：各接口函数表里的方法顺序和接口版本。换头文件后重新生成，`test/vr-abi.test.ts` 依据头文件核对它，和 `src/xr/native/` 的 `protos.ts`、`structs.ts` 里手写的函数原型、结构体、常量 |
-| `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写用装着的最新版) | `src/native/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它(装着 Windows SDK 时依据头文件逐项比对)，并核对本地合成服务 `components/tts-local/src/gpu.ts` 里的 DXGI 虚表是它开头的一段 |
+| `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写用装着的最新版) | `src/native/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它(装着 Windows SDK 时依据头文件逐项比对)，并核对显卡目录 `src/main/graphics-native.ts` 的接口 ID、常量和结构体，本地合成服务 `components/tts-local/src/gpu.ts` 里的 DXGI 虚表是它开头的一段 |
 | `gen-ort.ts` | `vendor/onnxruntime/onnxruntime_c_api.h` | `components/screen-translate/src/ort-api.ts`：ONNX Runtime 的接口版本号和 `OrtApi` 函数表里的函数名顺序。换头文件(换运行库的版本)后重新生成，`test/ort-abi.test.ts` 依据头文件核对它和 `ort.ts` 里手写的函数原型，并核对 `scripts/vendor-ocr.ts` 下载的运行库的次版本号就是头文件的接口版本 |
 | `gen-pointer.ts` | | `components/steamvr/pointer.png`：VR 指针圆点，128 像素 |
 | `gen-logo.ts` | `resources/icon.png` | `components/window-shell/src/logo.png`：主窗口侧栏的标志，192 像素 |
