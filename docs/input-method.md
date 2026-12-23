@@ -4,7 +4,7 @@
 
 ## 结构
 
-清单：`provides: ["keyboard"]`，`accepts` 里把别的组件在 `contributes` 里给 `keyboard` 的数据叫「语言」，`"process": "own"`(主进程代码单独一个组件进程，见 [组件进程](component-process.md))，入口有 `main`(组件进程)、`page`(键盘面板的页面里提供 `kb` 服务、盖部署提示)和 `window`(主窗口里的一小部分)。它的页面部分用自己提供的远程服务 `keyboard`，清单不用为此写 `uses`：页面部分只在有部件 `requires` 了 `keyboard` 的面板里加载，该页面已可访问它(见 [组件格式](components.md#服务))。
+清单：`provides: ["keyboard"]`，`accepts` 里把别的组件在 `contributes` 里给 `keyboard` 的数据叫「语言」，`"process": "own"`(主进程代码单独一个组件进程，见 [组件进程](component-process.md))，入口有 `main`(组件进程)、`page`(键盘面板的页面里提供 `kb` 服务、盖部署提示)和 `window`(主窗口里的一小部分)。它的页面部分用自己提供的远程服务 `keyboard`，清单不用为此写依赖：页面部分只在有部件 `requires` 了 `keyboard` 的面板里加载，该页面已可访问它(见 [组件格式](components.md#服务))。
 
 ```
 键盘上的部件 ── ctx.kb.act ──▶ 页面部分 page.ts ── tell('act') ──▶ 核心的远程服务通道 ──▶ served.ts 收窄 ──▶ 键盘服务 keyboard.ts
@@ -130,7 +130,7 @@
 
 ## Windows 输入法
 
-`components/windows-ime`(`yanuo.windows-ime`，装上时关着，独立进程)是预装的外接输入引擎：Windows 里启用着的输入法各是一种语言，列在键盘的语言面板上。清单 `requires: ["full-keys"]`，所以它的语言用全键盘布局。组件加载时查一次，在 Windows 里添加了输入法后需重新启用组件。
+`components/windows-ime`(`yanuo.windows-ime`，装上时关着，独立进程)是预装的外接输入引擎：Windows 里启用着的输入法各是一种语言，列在键盘的语言面板上。清单的 `requires` 里写着 `"full-keys": {}`，所以它的语言用全键盘布局。组件加载时查一次，在 Windows 里添加了输入法后需重新启用组件。
 
 - **系统里的输入法**(`tsf.ts` 的 `usableInputs`)：枚举 Windows 里启用着的键盘输入法，只要把候选交给程序的(自行绘制候选窗的输入法无法接入)。名字用系统登记的(随 Windows 显示语言)，文字语言按输入法所属的语言定(中文按简繁分 `zh-Hans` / `zh-Hant`)。
 - **名单**(`methods.ts` 的 `VERIFIED`)：实机验证过的输入法，一行一种，写它的 TSF 档案、语言 id、语言键上的字，和不同于通用键位的项。名单里有搜狗拼音(一批读 4 页)和微软拼音(在 Windows 11 上验证)。
@@ -238,7 +238,7 @@ rime 有四个状态：没启动、部署中、能用、初始化失败。当前
 - 八个字母键各对应三至四个字母(`abc` `def` `ghi` `jkl` `mno` `pqrs` `tuv` `wxyz`)，按下发这一组的第一个字母。方案的拼写规则把全拼的每个字母换成它那一组的第一个字母，所以按 `mg gam` 出「你好」；只打声母也出词。
 - 输入串显示首选的拼音(`ni hao`)：方案让候选的注释带读音，Lua 过滤器按它把每个音节按下的键换成读音里对应的字母。
 - 输入中：空格、回车上屏首选(回车交给方案)；`'` 分开音节(`xi'an`)；Delete 清除输入串；`,` `.` `?` `!` 上屏首选，后面跟全角的标点。
-- 清单写 `requires: ["t9-keys"]`，用的是 `components/layout-t9` 的九宫格键盘；字母的分组在方案 `speller/algebra` 的最后一条 `xlit` 和 `speller/alphabet` 里，须与九宫格键盘字母键发出的键位一致(`test/t9.test.ts` 检查)。
+- 清单写 `requires: { "t9-keys": {} }`，用的是 `components/layout-t9` 的九宫格键盘；字母的分组在方案 `speller/algebra` 的最后一条 `xlit` 和 `speller/alphabet` 里，须与九宫格键盘字母键发出的键位一致(`test/t9.test.ts` 检查)。
 
 小鹤双拼只带一个方案文件 `rime/xiaohe.schema.yaml`：拼写规则把全拼换成小鹤双拼的两键，词库用内置的四叶草拼音，输入串显示成全拼；用全键盘。方案文件按 LGPL-3.0 发布，许可证全文是组件文件夹里的 `LICENSE`。
 
@@ -311,7 +311,7 @@ Tab 在哪种语言下都一样：输入中的内容先上屏，再插入四个�
 
 ## 发送、自动送出、PIN
 
-`outbox.ts`。发送目标是远程服务 `output` 的提供方(清单 `provides` 里写 `output` 的组件)，分两种：只收发送的，和也收实时内容的(状态里 `live` 为真，见 [SDK](sdk.md#输入法组件规定的三个接口))。发送目标、语音输入、翻译和外接输入引擎这四个接口由输入法组件规定，清单的 `uses` 里写着 `output`、`dictation`、`translation`、`keyboard-engine`；它们的提供方只收主进程组件发的调用，键盘面板页面直接调用无效。
+`outbox.ts`。发送目标是远程服务 `output` 的提供方(清单 `provides` 里写 `output` 的组件)，分两种：只收发送的，和也收实时内容的(状态里 `live` 为真，见 [SDK](sdk.md#输入法组件规定的三个接口))。发送目标、语音输入、翻译和外接输入引擎这四个接口由输入法组件规定，在它的清单里均为可选的依赖(`output`、`dictation`、`translation`、`keyboard-engine`)；它们的提供方只收主进程组件发的调用，键盘面板页面直接调用无效。
 
 | 功能 | 规则 |
 |---|---|
@@ -323,7 +323,7 @@ Tab 在哪种语言下都一样：输入中的内容先上屏，再插入四个�
 
 自动送出和 PIN 的文字在翻译回来时如果输入框已经变了，这一次不发。
 
-`clearOutputs` 操作让能清除的发送目标清除显示的内容(聊天气泡)；`output` 操作开关一个发送目标的组件：只对应用信息里装着的发送目标做，组件调 `ctx.app.setOn`，由核心改组件的开关(核心只让它开关提供了它清单 `uses` 里那几个服务的组件，只动这一个：发送目标必需的服务、它选用的组件关着时不会一并启用)。状态里的 `outputs` 列的是装着的发送目标和它们的开关，和登记没登记无关。聊天框见 [OSC 服务](osc.md)，语音合成见 [语音合成、语音输入、翻译](voice.md)。
+`clearOutputs` 操作让能清除的发送目标清除显示的内容(聊天气泡)；`output` 操作开关一个发送目标的组件：只对应用信息里装着的发送目标做，组件调 `ctx.app.setOn`，由核心改组件的开关(核心只让它开关提供了它清单 `requires` 里那几个服务的组件，只动这一个：发送目标必需的服务、它选用的组件关着时不会一并启用)。状态里的 `outputs` 列的是装着的发送目标和它们的开关，和登记没登记无关。聊天框见 [OSC 服务](osc.md)，语音合成见 [语音合成、语音输入、翻译](voice.md)。
 
 ## 语音输入
 

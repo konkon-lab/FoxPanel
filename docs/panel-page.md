@@ -35,7 +35,7 @@
 | `root` | 根组件：清单的 `panel.page`，铺满整页 |
 | `parts` | 插槽名 → 这个插槽里的部件，按组件顺序。插槽名来自清单的 `panel.slots`；部件是在用的、清单 `slot` 等于插槽名的组件(有 `page` 入口的，或没有页面代码、清单写了 `data` 和 `renderer` 的部件，如只有布局 JSON 的布局组件) |
 | `services` | 根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者，按组件顺序 |
-| `remotes` | 这一页够得着的远程服务名：这一页各组件清单 `requires`、`uses` 写了的名字合在一起 |
+| `remotes` | 这一页够得着的远程服务名：这一页各组件清单 `requires` 写了的名字合在一起，可选的也算 |
 | `skin` | 在用的皮肤 css 地址；没有皮肤时为 `null` |
 | `sound` | 页面出不出声(清单的 `panel.sound`)；为真时宿主装按键音 |
 | `focusable` | 桌面窗口能否取得键盘焦点。经典外壳设为 `false`：点键帽时焦点留在原来的窗口，窗口始终在别的窗口上面、不能最小化，能拖标题栏挪动 |
@@ -164,16 +164,16 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | `components/textfield` | `textfield` | 输入框和清空、复制、语音输入、发送按钮 |
 | `components/keys` | 服务 | 按键渲染：提供 `keys` 服务，按布局 JSON 画键区和语言面板 |
 | `components/ime`(页面部分) | 服务 | 输入法组件在面板页面里的部分：提供 `kb` 服务，输入法没部署好时覆盖一层提示；不占插槽 |
-| `components/layout-d68` | `layout` | D68 布局，只有 `layout.json`(五行)，清单写 `data: "layout.json"`、`renderer: "keys"`、`requires: ["keys"]` |
+| `components/layout-d68` | `layout` | D68 布局，只有 `layout.json`(五行)，清单写 `data: "layout.json"`、`renderer: "keys"`、`requires: { "keys": {} }` |
 | `components/side-quick` | `sidepage` | 快捷设置 |
 | `components/side-numpad` | `sidepage` | 小键盘 |
-| `components/layout-t9` | `layout` | 九宫格键盘：没有布局文件，页面代码 `src/page.ts` 自己画键，`provides: ["t9-keys"]`，`requires: ["keyboard", "keys"]` |
+| `components/layout-t9` | `layout` | 九宫格键盘：没有布局文件，页面代码 `src/page.ts` 自己画键，`provides: ["t9-keys"]`，`requires: { "keyboard": {}, "keys": {} }` |
 | `components/side-symbols` | `sidepage` | 特殊符号 |
 | `components/side-phrases` | `sidepage` | 常用语，带设置 |
 | `components/button-paste` | `sidebutton` | 粘贴 |
 | `components/button-theme` | `sidebutton` | 日夜切换 |
 
-除了经典外壳、日夜切换和 D68 布局，上面的部件都在清单写 `requires: ["keyboard"]`(布局通过 `keys` 间接依赖它)。它们都用 Vue 渲染，共用 `components/_shared/vue.ts`(把一个 Vue 组件挂进插槽或弹层、取上下文、按界面语言取文字)；键盘上的文字在各组件的 `src/words.ts`。
+除了经典外壳、日夜切换和 D68 布局，上面的部件都在清单写 `requires: { "keyboard": {} }`(布局通过 `keys` 间接依赖它)。它们都用 Vue 渲染，共用 `components/_shared/vue.ts`(把一个 Vue 组件挂进插槽或弹层、取上下文、按界面语言取文字)；键盘上的文字在各组件的 `src/words.ts`。
 
 ### 输入状态和操作
 
@@ -184,14 +184,14 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 键盘上的部件 ctx.kb.act ──▶ 输入法的页面部分 ── tell('act') ──▶ 核心(检查本页能否访问 keyboard、填写调用者) ──▶ 输入法组件(收窄字段、处理)
 ```
 
-- 用 `kb` 的部件在清单写 `requires: ["keyboard"]`、在插件写 `inject: ['kb']`。输入法组件关着时它们不在计划里，键盘面板还在(经典外壳没写 `requires`)，候选栏、输入框、键区的位置显示「缺少…组件」。
+- 用 `kb` 的部件在清单写 `requires: { "keyboard": {} }`、在插件写 `inject: ['kb']`。输入法组件关着时它们不在计划里，键盘面板还在(经典外壳没写 `requires`)，候选栏、输入框、键区的位置显示「缺少…组件」。
 - 每次推送来的是整份状态。页面的远程服务(`src/panel/relay.ts`)逐个字段比较内容，只给内容变了的字段赋值，输入法的页面部分再把换了值的字段写进 `kb.state`，所以没变的字段不触发依赖它的计算和渲染；随后发 `kb/change` 事件。
 - `kb.state` 始终是同一个响应式对象。输入法组件开着、但它的进程未运行(在重启)或 rime 在部署时内容是空状态或 `ready` 为假：输入法的页面部分(`components/ime/src/veil.ts`)以弹层覆盖整页，显示「输入法部署中…」(文字跟界面语言，在 `components/ime/src/words.ts`)；覆盖期间无法点击下方按键。
 - `ctx.kb.act` 交给宿主后立即返回，不等输入法处理完；同一页发的操作按先后送到。
 - `ctx.kb.page(dir)` 不出页面：发 `kb/page` 事件，候选栏收到后翻页。
 - `ctx.kb.candidateSlice(after, limit?)` 往后续取候选(状态里的 `candidatesNext` 不是 `null` 时候选没给全)，等输入法的结果。
 - `ctx.kb.setOutput(id, on)` 等于发 `{ kind: 'output', id, on }`。
-- 输入法组件的清单 `uses` 里写着 `output`、`dictation`、`translation`、`keyboard-engine`，它的页面部分在这一页里，所以这一页的组件也可访问这四个名称。它们的提供方仅接受主进程组件发的调用：页面直接调发送、语音输入、翻译、外接输入引擎不起作用，发送、开始或停止语音输入、按键、选候选通过 `ctx.kb.act` 实现。
+- 输入法组件的清单 `requires` 里写着 `output`、`dictation`、`translation`、`keyboard-engine`，它的页面部分在这一页里，所以这一页的组件也可访问这四个名称。它们的提供方仅接受主进程组件发的调用：页面直接调发送、语音输入、翻译、外接输入引擎不起作用，发送、开始或停止语音输入、按键、选候选通过 `ctx.kb.act` 实现。
 - 输入语言的字形：候选栏、展开的候选、输入框各自把输入语言(当前模式的 `lang`，模式没写时用语言的 `lang`)写在自己元素的 `lang` 上。候选栏和输入框在 `#root` 里，只在输入语言是日文、韩文时换字体；展开的候选在弹层里，四种语言都按输入语言选字体(繁体模式用繁体字体)。
 
 状态的字段、操作的种类见 [SDK](sdk.md)，类型在 `sdk/keyboard.ts`；输入法组件怎么处理每个操作见 [输入法](input-method.md)。
@@ -252,7 +252,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 ### 按键渲染
 
-`components/keys` 是服务组件，页面代码提供 `keys` 服务，两个方法：`mount(part, raw)` 校验布局 JSON(`raw`)、画进部件 `part` 的插槽，返回卸载函数——键区用按键渲染组件自己的上下文画(键盘状态、文案)，部件的上下文只用它的 `slot` 和 `log`，语言键的处理经属性 `langKey` 传给键区组件 `Keys.vue`；`langKey(key)` 是语言键按下时做的事(见下面的语言键)，`key` 是按下的那个键的元素。只有布局 JSON 的布局组件在清单里写 `data`、`renderer: "keys"` 和 `requires: ["keys"]`，按键渲染没开时布局组件不生效，键区的位置显示「缺少键盘布局组件」。
+`components/keys` 是服务组件，页面代码提供 `keys` 服务，两个方法：`mount(part, raw)` 校验布局 JSON(`raw`)、画进部件 `part` 的插槽，返回卸载函数——键区用按键渲染组件自己的上下文画(键盘状态、文案)，部件的上下文只用它的 `slot` 和 `log`，语言键的处理经属性 `langKey` 传给键区组件 `Keys.vue`；`langKey(key)` 是语言键按下时做的事(见下面的语言键)，`key` 是按下的那个键的元素。只有布局 JSON 的布局组件在清单里写 `data`、`renderer: "keys"` 和 `requires: { "keys": {} }`，按键渲染没开时布局组件不生效，键区的位置显示「缺少键盘布局组件」。
 
 布局 JSON 的格式和限制见 [组件格式](components.md)，校验在 `components/keys/src/layout.ts`。不合格时往运行日志记 `layout is invalid: …`，插槽里显示第一条原因。
 
@@ -265,7 +265,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - 当前语言有键帽(`keycaps`)时，字母键中间印键帽的字，左上角印拉丁字母，右上角印 Shift 的字；Shift 按下时中间和右上角对调。
 - `pgup` / `pgdn` 调 `ctx.kb.page(-1)` / `ctx.kb.page(1)`。
 
-语言键(`fn: "lang"`)按开着的语言数量变。按下后的行为仅由服务统一实现(`ctx.keys.langKey`，规则在 `src/lang-key.ts`)：按布局 JSON 画的键盘调它，自己画键的布局组件的语言键也调它(清单写 `requires: ["keys"]`、插件写 `inject: ['keys']`)，所以哪种键盘上语言键都是一个行为。
+语言键(`fn: "lang"`)按开着的语言数量变。按下后的行为仅由服务统一实现(`ctx.keys.langKey`，规则在 `src/lang-key.ts`)：按布局 JSON 画的键盘调它，自己画键的布局组件的语言键也调它(清单写 `requires: { "keys": {} }`、插件写 `inject: ['keys']`)，所以哪种键盘上语言键都是一个行为。
 
 | 开着的语言 | 语言键 |
 |---|---|
@@ -300,7 +300,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 ## 手柄输入面板
 
-预装组件 `components/pad-input`(`yanuo.pad-input`，装上时关着)：一块手柄输入面板(清单声明了 `panel.pieces`)，长按左摇杆后使用手柄按键输入九宫格拼音。清单 `requires: ["keyboard"]`(页面中使用 `kb`)、`uses: ["panels"]`(读取已连接手柄的种类)。显示方的切分方式和跟随设备的方式见 [SteamVR 悬浮面板](steamvr.md#手柄输入)。
+预装组件 `components/pad-input`(`yanuo.pad-input`，装上时关着)：一块手柄输入面板(清单声明了 `panel.pieces`)，长按左摇杆后使用手柄按键输入九宫格拼音。清单的 `requires` 里 `keyboard` 为必需(页面中使用 `kb`)，`panels` 为可选(读取已连接手柄的种类)。显示方的切分方式和跟随设备的方式见 [SteamVR 悬浮面板](steamvr.md#手柄输入)。
 
 页面 600 × 340(纹理 2 倍)，包含四块，与清单的 `pieces` 一一对应：
 
@@ -330,7 +330,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - 和面板页面用同一份窄 preload 和 `src/panel/services.ts`：每个组件有 `id`、`config`、`storage`、`bus`、`log`、`relay`。根上下文上没有全局服务：没有插槽、弹层、`i18n`、`panel`。组件的页面部分和自己的主进程部分用 `ctx.bus` 通信。
 - 生命周期(`src/main/pages.ts` 的 `MediaPage`)：有要加载的组件时才开窗口，一个都没有时关掉；计划(含各组件的设置)变了就重载页面。重载是整页的：别的组件的设置变了，这一页里每个组件的媒体页部分都重新加载，开着的麦克风、正在播放的声音随之停止，主进程部分不知道；需要恢复工作的组件让媒体页部分加载好时经总线报一次，由主进程部分重新开启所需功能(预装的语音输入组件这样做)。面板页面重载、有没有显示方都不影响它。窗口关掉了后台节流，隐藏时定时器和音频仍正常运行。
 - 麦克风(`audio`)和摄像头(`video`)的权限分别判定，只允许这个窗口采集；同时申请两者时逐项检查。主窗口只能查询设备信息(设置里选设备用)，面板页面查不到也申请不到。`media` 请求和查询必须带明确的媒体类型，其余权限对哪个页面都一律拒绝(`src/main/senders.ts` 的 `limitPermissions`)。
-- 窗口登记为媒体页面：能调的 IPC 只有取计划和外观、远程服务的订阅和调用、总线、组件数据、写日志；组件数据、日志、总线频道、远程服务的限制和面板页面一样，按这一页加载的组件算。可访问的远程服务按清单算，不分这个名字是组件的主进程部分还是页面部分在用：预装的语音输入组件清单写了 `uses: ["recognizer", "keyboard", "osc"]`(它的主进程部分用)，它开着时媒体页面里的组件同样可访问 `keyboard` 和 `recognizer`；语音合成组件写了 `uses: ["synthesizer"]`，它开着时媒体页面也可访问 `synthesizer`(合成服务、识别服务不收页面发的调用，键盘的识别结果仅接受生效的语音输入提供方的主进程部分发的)。
+- 窗口登记为媒体页面：能调的 IPC 只有取计划和外观、远程服务的订阅和调用、总线、组件数据、写日志；组件数据、日志、总线频道、远程服务的限制和面板页面一样，按这一页加载的组件算。可访问的远程服务按清单算，不分这个名字是组件的主进程部分还是页面部分在用：预装的语音输入组件清单写了 `recognizer`、`keyboard`、`osc`(它的主进程部分用)，它开着时媒体页面里的组件同样可访问 `keyboard` 和 `recognizer`；语音合成组件写了 `synthesizer`，它开着时媒体页面也可访问 `synthesizer`(合成服务、识别服务不收页面发的调用，键盘的识别结果仅接受生效的语音输入提供方的主进程部分发的)。
 - 内容安全策略(`src/panel/media.html`)另外允许 `blob:` 脚本和 `blob:` / `data:` 媒体：语音输入组件的音频处理脚本(AudioWorklet)、语音合成组件播放的音频都是 `blob:` 地址。同样没有放行外站，不能嵌框架、不能开 worker。
 
 播放和麦克风的具体流程见 [语音合成、语音输入、翻译](voice.md)。
@@ -340,7 +340,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 画布页面(`fox://<组件 id>.canvas/canvas.html`，`src/panel/canvas.ts`)是主进程组件用 `ctx.canvas.open(入口, 选项)` 开的离屏页面：只加载这个组件包里的一个入口，画出的帧交给它；它经 `ctx.xr` 把这一页当作悬浮层的来源(`{ canvas: 入口 }`)时，帧直接交给 VR 运行时。面板目录里没有它，没有窗口方式。谁能开、上限、保留期见 [组件进程](component-process.md#画布页面)，接口见 [SDK](sdk.md#画布页面ctxcanvas)。预装的截图翻译组件用它画译文(见 [截图翻译](screen-translate.md#译文页和悬浮层))。
 
 - 每个组件的主机名不同，各是一个源，和面板页面、主窗口都分开；一个组件的几张画布页面同一个源。这一页是谁的由核心按窗口识别，不看地址。
-- 计划(`CanvasPlan`，`src/main/components/store.ts` 的 `canvasPlan`)：开它的组件 id、这个入口(地址带入口文件的修改时间，带这个组件的设置)、可访问的远程服务名(它清单 `requires`、`uses` 里的)。计划变了核心让这一页重载；深色和界面语言变了只换外观。
+- 计划(`CanvasPlan`，`src/main/components/store.ts` 的 `canvasPlan`)：开它的组件 id、这个入口(地址带入口文件的修改时间，带这个组件的设置)、可访问的远程服务名(它清单 `requires` 里的)。计划变了核心让这一页重载；深色和界面语言变了只换外观。
 - 宿主页里只有一个元素 `#root`(类 `fox-canvas fox-theme`)：铺满整页，底是透明的，即入口的 `ctx.slot.el`。没有弹层容器、插槽和部件、按键音、拖动滚动。
 - 入口拿到 `CanvasContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`，全局服务只有 `i18n`。没有 `panel`、`overlay`，也没有别的组件在面板页面里提供的服务(`kb`、`keys`)。
 - 和面板页面用同一份窄 preload、同一份内容安全策略(无法访问外部地址，不能嵌框架、不能开 worker)和 `src/panel/services.ts`；页面登记为画布页面(`src/main/senders.ts`)：能调的 IPC 只有取计划和外观、远程服务的订阅和调用、总线、组件数据、写日志，都只能用开它的组件的 id、频道和它声明了的远程服务。换深色、收起自己、改自己的宽高是面板页面才有的。

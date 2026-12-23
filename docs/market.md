@@ -43,7 +43,7 @@ npm 包有两种：组件包带一个组件，组合包带几个组件(见下面
 | `name` | 是 | 名字，字符串或按界面语言的对象 |
 | `description` | | 简介，写法同 `name` |
 | `code` | | `true` = 带代码(有 `page` / `media` / `window` / `main` 入口，或包里有 `.lua`) |
-| `provides` `requires` | | 提供、要用的服务名 |
+| `provides` `requires` | | 提供的、必需的服务名，均为数组(可选的服务不写进摘要) |
 
 代码文件要是构建好的：
 

@@ -65,7 +65,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 四条规则：
 
-1. **只往下依赖。**组件清单的 `requires`、`uses`、`contributes` 和选用组件的设置项(`role: "provider"`)里的服务名，其提供者在下面的层，或在同一层里第 2 条允许的范围内，不在上面的层：能力层的组件不引用功能，接入层的组件不引用能力层的组件，平台服务层的组件不使用上面三层提供的服务。
+1. **只往下依赖。**组件清单的 `requires`、`contributes` 和选用组件的设置项(`role: "provider"`)里的服务名，其提供者在下面的层，或在同一层里第 2 条允许的范围内，不在上面的层：能力层的组件不引用功能，接入层的组件不引用能力层的组件，平台服务层的组件不使用上面三层提供的服务。
 2. **同一层之内能依赖什么，按层约定。**
    - 功能层：不同的功能(键盘、截图翻译、游玩空间)互不依赖，一个功能自己的组件之间可以依赖。功能可以开出扩展点：键盘开出的是输入法组件定的四个远程服务——发送目标 `output`、语音输入 `dictation`、翻译 `translation`、外接输入引擎 `keyboard-engine`(约定在 `sdk/keyboard.ts`)——和键盘面板的插槽，别的面板的插槽同理。功能只经扩展点使用扩展，不认识它们。扩展属于它所扩展的功能：除了实现扩展点，还可以使用这个功能自己的服务(远程服务 `keyboard`、页面里的 `kb` 服务、`full-keys` 这样的布局名)；扩展彼此之间互不依赖。
    - 能力层、接入层：同层的组件互不依赖。
@@ -81,7 +81,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 | 角色 | 怎么写 | 例子 |
 |---|---|---|
-| 使用接口的组件 | 清单的 `uses`(没有也能工作)或 `requires`(必须有)里写接口名，主进程代码里用 `ctx.relay.use` 或 `ctx.relay.every` | 输入法组件用 `output`、`dictation`、`translation`、`keyboard-engine`；语音合成组件用 `synthesizer`，语音输入组件用 `recognizer`，翻译组件和截图翻译组件用 `translator` |
+| 使用接口的组件 | 清单的 `requires` 里写接口名(没有也能工作的写 `"optional": true`)，主进程代码里用 `ctx.relay.use` 或 `ctx.relay.every` | 输入法组件用 `output`、`dictation`、`translation`、`keyboard-engine`；语音合成组件用 `synthesizer`，语音输入组件用 `recognizer`，翻译组件和截图翻译组件用 `translator` |
 | 实现接口的组件 | 清单的 `provides` 里写接口名，主进程代码里用 `ctx.relay.serve` 登记 | 聊天框和语音合成(`output`)、语音输入(`dictation`)、翻译(`translation`)、Windows 输入法(`keyboard-engine`)，百炼、DeepSeek 和本地的合成服务(`synthesizer`)、识别服务(`recognizer`)、翻译服务(`translator`) |
 
 同一个接口有几个组件实现时，使用方有三种做法：
@@ -225,11 +225,11 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - 状态只发给订阅了这个名字的组件进程和页面，连同生效的提供方是哪个组件(`Remote.provider`)；核心保留最新状态，供后订阅者获取。没有生效的提供方(组件关着、进程没在跑)时状态是 `null`。
 - 调用附带核心填写的调用者(`Caller`：哪个主进程组件、哪块面板的页面，或媒体页面)，提供方据此决定是否接受。等结果的调用默认等 15 秒，主进程组件取把手时最长可设为 60 秒(`waitMs`)，超时未返回则以失败返回；不等结果的按到达的先后交给提供方。参数有大小上限，结果没有，原样交回。
 - 主进程组件还能用 `ctx.relay.every(名字)` 订阅这个名字的全部提供方：拿到登记了的提供方和各自的状态，按组件 id 指定调用哪一个。名单按组件顺序排，不看选用记录；未生效的登记仅能通过此方式调用，且仅订阅了该名称的进程发出的指定调用可以送达；别的组件订阅不订阅，都不改变哪个登记生效。
-- 页面仅能访问本页组件在清单 `requires`、`uses` 中声明的名称，只能用生效的那个提供方；主窗口不接远程服务。
+- 页面仅能访问本页组件在清单 `requires` 中声明的名称(可选的也算)，只能用生效的那个提供方；主窗口不接远程服务。
 
 预装的输入法组件提供 `keyboard`：发布键盘状态(`KeyboardState`)，接收按键等操作、插入文字、识别结果。键盘上的部件经输入法组件的页面部分提供的 `kb` 服务用它，语音输入组件在自己的进程里直接用，见 [输入法](input-method.md)。发送目标、语音输入、翻译是输入法组件定的三个远程服务 `output`、`dictation`、`translation`：发送目标通过 `every` 全部使用，语音输入和翻译各用生效的那个；外接输入引擎 `keyboard-engine` 也是它定的，生效的提供方给键盘添上自己的输入语言(预装的 Windows 输入法组件)；合成服务 `synthesizer`、识别服务 `recognizer`、翻译服务 `translator` 是 SDK 里的能力约定，语音合成、语音输入、翻译三个组件用 `every` 仅调用设置中所选的提供者，截图翻译组件用 `use` 调生效的翻译服务(两种用法落在同一个提供者上，见「五层」)。这七个接口的提供方都仅接受主进程组件的调用，不执行页面发起的调用，见 [语音合成、语音输入、翻译](voice.md)。显示方提供 `panels`：发布每块面板打开没有、显示没有、常显、锁、宽度(`PanelsState`)，收打开、关掉、整组收起、到面前、改宽度和锁等调用(见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))；面板页面的 `ctx.panel.hide()` 由核心替它调这个服务。消息的格式和各种失败见 [组件进程](component-process.md#远程服务)。
 
-**应用信息和通用请求**(`ctx.app`，`src/main/app.ts`)。核心把程序版本、是不是安装包里的程序、界面语言、装着的全部组件(开关、在不在用、生效着提供的服务名、清单)合成一份 `AppInfo`，发生变化时推送给全部组件进程。主进程组件要核心做的事也经它：开关一个组件(只能开关提供了自己清单 `requires`、`uses` 里写的服务的组件)、读写系统剪贴板。
+**应用信息和通用请求**(`ctx.app`，`src/main/app.ts`)。核心把程序版本、是不是安装包里的程序、界面语言、装着的全部组件(开关、在不在用、生效着提供的服务名、清单)合成一份 `AppInfo`，发生变化时推送给全部组件进程。主进程组件要核心做的事也经它：开关一个组件(只能开关提供了自己清单 `requires` 里写的服务的组件)、读写系统剪贴板。
 
 **总线**(`ctx.bus`，`src/shared/component-services.ts`)。`send(频道, 数据)` 先送给本运行环境里的监听，再经主进程转给别的运行环境：全部组件进程和主窗口都收；媒体页面和面板页面只收自己登记了的频道(页面里有监听的频道由宿主自动登记，`src/main/page-bus.ts`)。核心自己只发一个通知：`core/component-removed`，数据是卸载完的组件 id。媒体页面和面板页面发的、登记收的频道都必须以这一页加载的某个组件 id 加 `/` 开头(登记另外放行 `core/` 的频道)，所以它们发不了 `core/` 的频道，也听不到别的组件的频道(语音输入的麦克风音频、合成的语音都走各自组件的频道)；主窗口和主进程组件不限。页面发的一条消息：频道名最长 200 个字符，数据只能是普通数据、存成 JSON 不超过 256 KB，`core/` 的频道主窗口也发不了。
 
@@ -249,7 +249,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 每个组件只认识核心的 API 和它在清单里声明的服务，不认识别的组件的 id、总线频道、源码和数据格式。卸载或替换组件时，用到它的地方要么照常工作(同一个服务有另一个提供者)，要么相应部分不显示。组件 id 这一条由 `test/component-ids.test.ts` 检查：组件的源码和清单里只出现自己的 id，核心的源码和共用的代码里一个都没有，确实要写的地方逐条登记在它的 `ALLOWED` 里。源码的导入范围由 ESLint 检查(`eslint.config.js` 的导入边界，配置本身由 `test/lint-boundaries.test.ts` 用样例核对)：组件仅导入自己的文件、`components/_shared/`、所在组合包的 `shared/` 和登记的几个核心模块。
 
-- **要用别的组件的功能就声明服务。**提供方在清单写 `provides`，在代码里 `ctx.provide(名字, 对象)`(同一个运行环境里用)或 `ctx.relay.serve(名字, 实现)`(跨运行环境用)；使用方在清单写 `requires`(没有在用的提供者时不加载)或 `uses`(没有也照常加载)，在插件写 `inject`、可有可无的服务用 `ctx.inject`，远程服务用 `ctx.relay.use`(几个提供方都要用、或者要指定其中一个时用 `ctx.relay.every`)。服务的接口类型在 `sdk/`。远程服务名的声明由 `test/remote-names.test.ts` 按入口核对：代码里用到的名字在清单里，登记的名字在 `provides` 里。
+- **要用别的组件的功能就声明服务。**提供方在清单写 `provides`，在代码里 `ctx.provide(名字, 对象)`(同一个运行环境里用)或 `ctx.relay.serve(名字, 实现)`(跨运行环境用)；使用方在清单的 `requires` 里写服务名(没有在用的提供者时不加载；没有也能工作的写 `"optional": true`)，在插件写 `inject`、可有可无的服务用 `ctx.inject`，远程服务用 `ctx.relay.use`(几个提供方都要用、或者要指定其中一个时用 `ctx.relay.every`)。服务的接口类型在 `sdk/`。远程服务名的声明由 `test/remote-names.test.ts` 按入口核对：代码里用到的名字在清单里，登记的名字在 `provides` 里。
 - **要读别的组件的设置也经服务。**一个组件的设置仅组件本身可读取；提供方在要交出的设置项上写 `expose`(清单要有 `provides`)，使用方在清单 `requires` 那个服务名，主进程代码里读 `ctx.exposed["<服务名>"]`，获得的仅为标注了 `expose` 的设置项(见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))。
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
 - **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
@@ -262,22 +262,22 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 
 | 服务 | 提供者 | 在哪里 | 谁在用 |
 |---|---|---|---|
-| `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `renderer: "keys"`、`requires: ["keys"]`，宿主把它包成等 `keys` 的插件、把数据交给 `keys.mount`)；九宫格键盘(`requires`，在页面里 `inject` `keys`) |
+| `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `renderer: "keys"`、`requires: { "keys": {} }`，宿主把它包成等 `keys` 的插件、把数据交给 `keys.mount`)；九宫格键盘(`requires`，在页面里 `inject` `keys`) |
 | `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的用选用的那个(规则和别的服务名一样) | 预装的拼音、英文、日文、韩文、小鹤双拼五种语言和 Windows 输入法组件(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
 | `t9-keys` | `yanuo.layout-t9` | 没有服务对象：布局名(九宫格)。页面代码自己画键 | 预装的九宫格拼音(`requires`) |
-| `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮、九宫格键盘(`requires`，在页面里 `inject: ['kb']`)；手柄输入(`requires`，在面板页面里 `inject` `kb`，在组件进程里 `ctx.relay.use('keyboard')`)；语音输入、Windows 输入法(`uses`，在组件进程里 `ctx.relay.use('keyboard')`) |
-| `output` | `yanuo.chatbox`、`yanuo.tts` | 远程服务：发送目标，登记了的同时都在用 | 输入法组件(`uses`，`ctx.relay.every('output')`) |
-| `keyboard-engine` | `yanuo.windows-ime` | 远程服务：外接输入引擎，同名的提供者里选用的那个生效 | 输入法组件(`uses`，`ctx.relay.use('keyboard-engine')`) |
-| `dictation` | `yanuo.asr` | 远程服务：语音输入，同名提供者中被选用者生效；语音输入组件在所选识别服务就绪后才登记 | 输入法组件(`uses`) |
-| `translation` | `yanuo.mt` | 远程服务：翻译，同名提供者中被选用者生效；翻译组件在所选翻译服务就绪后才登记 | 输入法组件(`uses`) |
-| `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek`、`yanuo.tts-local` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(`uses`，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
-| `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek`、`yanuo.asr-local` | 远程服务：识别服务，接收逐帧音频(状态中声明不需要音频的除外)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(`uses`，`ctx.relay.every('recognizer')`)，仅调用设置 `provider` 中所选的提供者 |
-| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek`、`yanuo.mt-local` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(`uses`，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家；截图翻译组件(`uses`，`ctx.relay.use('translator')`)，调生效的那一家。两处选用的是同一家 |
-| `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `uses: ["panels"]` |
+| `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮、九宫格键盘(`requires`，在页面里 `inject: ['kb']`)；手柄输入(`requires`，在面板页面里 `inject` `kb`，在组件进程里 `ctx.relay.use('keyboard')`)；语音输入、Windows 输入法(可选，在组件进程里 `ctx.relay.use('keyboard')`) |
+| `output` | `yanuo.chatbox`、`yanuo.tts` | 远程服务：发送目标，登记了的同时都在用 | 输入法组件(可选，`ctx.relay.every('output')`) |
+| `keyboard-engine` | `yanuo.windows-ime` | 远程服务：外接输入引擎，同名的提供者里选用的那个生效 | 输入法组件(可选，`ctx.relay.use('keyboard-engine')`) |
+| `dictation` | `yanuo.asr` | 远程服务：语音输入，同名提供者中被选用者生效；语音输入组件在所选识别服务就绪后才登记 | 输入法组件(可选) |
+| `translation` | `yanuo.mt` | 远程服务：翻译，同名提供者中被选用者生效；翻译组件在所选翻译服务就绪后才登记 | 输入法组件(可选) |
+| `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek`、`yanuo.tts-local` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(可选，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
+| `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek`、`yanuo.asr-local` | 远程服务：识别服务，接收逐帧音频(状态中声明不需要音频的除外)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(可选，`ctx.relay.every('recognizer')`)，仅调用设置 `provider` 中所选的提供者 |
+| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek`、`yanuo.mt-local` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(可选，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家；截图翻译组件(可选，`ctx.relay.use('translator')`)，调生效的那一家。两处选用的是同一家 |
+| `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `requires: { "panels": { "optional": true } }` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、语音输入(可选)，见 [OSC 服务](osc.md) |
 | `aliyun` | `yanuo.aliyun` | 没有服务对象：密钥和接入域名两项设置写了 `expose`，使用方在 `ctx.exposed.aliyun` 里读 | 百炼三个组件(`requires`) |
 | `deepseek` | `yanuo.deepseek` | 没有服务对象：密钥这一项设置写了 `expose`，使用方在 `ctx.exposed.deepseek` 里读 | DeepSeek 三个组件(`requires`) |
-| `usage` | `yanuo.usage` | 共用的组件进程(记账)、主窗口(账本) | 百炼和 DeepSeek 的六个组件记用量(清单 `uses`，代码里 `ctx.get('usage')`，没有提供者时不记)；组件详情的用量一节和仪表盘的费用卡片由用量组件自己放进插槽 |
+| `usage` | `yanuo.usage` | 共用的组件进程(记账)、主窗口(账本) | 百炼和 DeepSeek 的六个组件记用量(清单里可选，代码里 `ctx.get('usage')`，没有提供者时不记)；组件详情的用量一节和仪表盘的费用卡片由用量组件自己放进插槽 |
 | `telemetry` | `yanuo.telemetry` | 没有服务对象：组件自己按间隔发在线记录 | 没有 |
 | `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`) |
 | `settings` | `yanuo.window-settings` | 主窗口 | 往设置页登记配置的组件 |
@@ -290,7 +290,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 - **每块面板一个源**：面板页面的主机名是 `<面板 id>.panel`，画布页面的是 `<组件 id>.canvas`，各块面板、各组件的画布页面和主窗口的 localStorage、IndexedDB 互不相通。页面的地址只能是核心拼的宿主页，组件不能给地址(画布页面的组件给的是包里入口文件的相对路径，由宿主页加载)。
 - **IPC**：每个通道只处理名单里那几种页面、并且是页面主框架发来的消息(`src/main/ipc.ts` 的 `POLICY`，按 `IPC` 和 `PAGE_IPC` 的键列全)。组件管理、应用设置和界面语言、更新、窗口控制、目录浏览、市场、打开外部链接、读日志、虚拟麦克风(读情况 `virtualMic`、恢复录音音量和安装驱动 `virtualMicAct`；推送 `virtualMicEvent` 哪种页面都不能往里发)只有主窗口能调；取计划和外观、登记总线频道、远程服务的订阅和调用只有媒体页面、面板页面和画布页面能调；换深色、请显示方收起自己、改自己的宽高只有面板页面能调；取组件的状态(`state:list`)只有主窗口和面板页面能调，面板页面只拿到这一页加载的组件的(`readsState`)；发总线消息、组件数据、写日志四种页面都能调。不处理时 `invoke` 的调用方得到错误、`send` 的消息丢掉，运行日志里记一行警告 `ipc <通道> refused: …`(同一个通道的同一个原因 10 秒一行)。
 - **组件 id 和总线频道**：媒体页面、面板页面和画布页面读写组件数据、写日志时只能用这一页加载的组件 id；发总线消息的频道、登记收的频道都必须以这一页加载的某个组件 id 加 `/` 开头(登记另外放行核心的 `core/` 频道)；主窗口不限(`ownsComponent`、`ownsChannel`、`hearsChannel`)。页面发的总线消息里频道名不合格的、`core/` 的、太大的、带普通数据以外的值的不转发(`src/main/page-bus.ts`)；这几种拒绝各自 10 秒记一行警告，警告的多少不随页面给的频道名变。
-- **远程服务**：媒体页面、面板页面和画布页面只能订阅、调用这一页的组件在清单 `requires`、`uses` 里写了的名字(`usesRemote`)；一个组件的清单写了某个名字，该页的全部组件均可访问。提供方须在清单 `provides` 中声明该名称、在用且位于发出消息的进程中。每次调用带着核心填的调用者：主进程组件发的是核对过的组件 id，面板页面发的是面板 id，画布页面发的是开它的组件 id，媒体页面发的只有页面的种类。方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的；参数只收普通数据(普通对象、数组、基本类型、二进制缓冲)，存成 JSON 不超过 64 KB；不合格的不转给提供方，记一行警告(同一个调用方同一个原因 10 秒一行)。订阅全部提供方、指定提供方的调用只有组件进程能发。是否接受页面发来的调用由提供方根据调用者决定：发送目标、语音输入、翻译和合成服务、识别服务、翻译服务这六个接口的提供方仅接受主进程组件发的调用。核心替主进程组件开关组件时仅限提供了它清单 `requires`、`uses` 里写的服务的组件，并且只动那一个组件的开关(主窗口里打开组件时连带打开依赖的规则不用在这条路上)。
+- **远程服务**：媒体页面、面板页面和画布页面只能订阅、调用这一页的组件在清单 `requires` 里写了的名字(`usesRemote`，可选的也算)；一个组件的清单写了某个名字，该页的全部组件均可访问。提供方须在清单 `provides` 中声明该名称、在用且位于发出消息的进程中。每次调用带着核心填的调用者：主进程组件发的是核对过的组件 id，面板页面发的是面板 id，画布页面发的是开它的组件 id，媒体页面发的只有页面的种类。方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的；参数只收普通数据(普通对象、数组、基本类型、二进制缓冲)，存成 JSON 不超过 64 KB；不合格的不转给提供方，记一行警告(同一个调用方同一个原因 10 秒一行)。订阅全部提供方、指定提供方的调用只有组件进程能发。是否接受页面发来的调用由提供方根据调用者决定：发送目标、语音输入、翻译和合成服务、识别服务、翻译服务这六个接口的提供方仅接受主进程组件发的调用。核心替主进程组件开关组件时仅限提供了它清单 `requires` 里写的服务的组件，并且只动那一个组件的开关(主窗口里打开组件时连带打开依赖的规则不用在这条路上)。
 - **权限**：按白名单给，默认拒绝(`limitPermissions`)。`media` 中的麦克风(`audio`)和摄像头(`video`)分别授权：两者都只允许媒体页面采集，媒体页面和主窗口可以查询设备信息；主窗口不能打开麦克风或摄像头。采集请求的 `mediaTypes` 中每一种都要获准，同时申请音频和视频时也逐项检查；查询按 `mediaType` 判定，媒体类型缺失、为空或不认识时拒绝。剪贴板、HID、串口、USB、蓝牙等其余权限都不给。
 - **面板页面只有显示方能开**：`ctx.panels.open` 仅接受当前生效的显示方、并且它就在发消息的那个进程里；开了之后对这一页的操作(收帧、还帧、指点、停画、关掉)仅接受打开该页面的组件。同时存在的面板页面最多 12 个。
 - **画布页面只有开它的组件能开**：`ctx.canvas.open` 只认发消息的那个进程里在用的、有 `main` 入口的组件，开的是它自己包里的文件(入口路径是包内的相对路径、只有一种写法)；宽高、纹理倍数、帧率不合格的不开；一个组件最多 2 页，全部组件最多 8 页。开了之后对这一页的操作只认开它的那个组件。

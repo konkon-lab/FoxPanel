@@ -28,7 +28,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "author": "yanuo",
   "license": "MIT",
   "provides": ["full-keys"],
-  "requires": ["keys"],
+  "requires": { "keys": {} },
   "data": "layout.json",
   "renderer": "keys"
 }
@@ -60,8 +60,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `enabled` | | `false` 表示安装后默认停用(例如需先填写 API Key 的组件)，默认 `true` |
 | `repository` `bugs` | | 存储库、问题反馈的网址(http / https)，组件详情里显示成按钮 |
 | `provides` | | 提供的服务名(小写字母、数字和 `-`)，哪种组件都能写；布局写的是给语言依赖的布局名。见「服务」 |
-| `requires` | | 必须有的服务名；没有在用的组件提供时这个组件不加载。提供者在设置项上写了 `expose` 的那些项，主进程组件按 `ctx.exposed["<服务名>"]` 读(见「交出设置和共用密钥」) |
-| `uses` | | 会用、但没有也能工作的服务名；哪种组件都能写，不影响这个组件加不加载。页面中的组件声明后才能访问该名称的远程服务 |
+| `requires` | | 用到的服务：`{ "<服务名>": {} }`，哪种组件都能写。默认为必需，没有在用的组件提供时这个组件不加载；没有提供者也能工作的写 `{ "optional": true }`。页面中的组件声明后才能访问该名称的远程服务。必需的服务的提供者在设置项上写了 `expose` 的那些项，主进程组件按 `ctx.exposed["<服务名>"]` 读(见「交出设置和共用密钥」)。见「服务」 |
 | `usage` | | 记用量的组件：`{ "currency": "CNY", "units": { "chars": "字符", "calls": "句" } }`，主窗口按它显示用量和费用(`calls` 是宿主自动记的次数) |
 | `dashboard` | | 仪表盘上的快捷设置卡：`{ "title": 文案, "keys": [config 里的键], "area": "left" / "right", "order": 数字, "toggle": 开关说明, "link": true, "grow": true }`。组件关着时也显示(`toggle` 在标题旁放组件开关，`link` 放「前往设置」)，`grow` 撑满所在列的剩余高度；和插槽 `dashboard` 里的卡片按 `order` 一起排 |
 
@@ -87,9 +86,9 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - `accepts` 不合格(不是对象、名字格式不对、服务名不在清单的 `provides` 里)时报 `accepts 应为 { 服务名: 名字 }，且服务名须在清单的 provides 中`。
 - 写了 `slot` 的组件是部件：挂进清单 `panel.slots` 里写了这个插槽名的面板(面板自己起名的插槽也一样能挂部件)。一个插槽名在几块在用的面板里都写了时，这些部件仅装入被选用的面板(选用记录的键 `panel:<插槽名>`)，无记录时不装入任何面板；和组件顺序无关。
 - 同类里只用一个的组件是皮肤(清单有 `skin`)和挂进单选插槽的部件(面板在 `panel.slots` 里给那个插槽写了 `single`)：有选用记录时仅记录中的组件在用，它关着时这一类没有在用的；无记录时唯一已启用者即为在用者，不止一个时都不在用。和组件顺序无关(见 [组件管理](component-manager.md#开着的组件))。
-- 没有页面代码的部件在清单里写 `data`(数据文件)和 `renderer`(画它的服务名，`requires` 里也要写)。只有布局 JSON 的布局组件由按键渲染组件来画：`"data": "layout.json"`、`"renderer": "keys"`、`"requires": ["keys"]`。校验报的错：`data 与 renderer 须同时声明`；`data 为无页面代码部件的数据，不能与 page 同时声明`；`renderer 应为清单 requires 中声明的服务名`。
+- 没有页面代码的部件在清单里写 `data`(数据文件)和 `renderer`(画它的服务名，须为 `requires` 里必需的服务)。只有布局 JSON 的布局组件由按键渲染组件来画：`"data": "layout.json"`、`"renderer": "keys"`、`"requires": { "keys": {} }`。校验报的错：`data 与 renderer 须同时声明`；`data 为无页面代码部件的数据，不能与 page 同时声明`；`renderer 应为清单 requires 中声明的必需服务名`。
 - `slot` 校验报的错：`slot 应为插槽名(小写字母、数字和 -)`；`声明 slot 的组件须提供 page 入口或 data 数据文件`；`data 须与 slot 同时声明`；`皮肤不挂载到插槽，skin 与 slot 不能同时声明`；`page 为面板页面代码：须与 slot 同时声明(部件)，或清单声明 provides(在面板页面中提供服务)；主窗口代码应声明于 window`。
-- `contributes` 里写了的服务名和 `requires` 一样算必需的：组件列表的「必需服务」一栏、主窗口打开组件时连带打开的依赖都按两处合起来算。键不是服务名、或整个不是对象时报 `contributes 应为 { 服务名: 数据 }`。
+- `contributes` 里写了的服务名也算必需的：组件列表的「必需服务」一栏、主窗口打开组件时连带打开的依赖都按两处合起来算。键不是服务名、或整个不是对象时报 `contributes 应为 { 服务名: 数据 }`。
 - **布局和语言**：布局组件在 `provides` 里写一个布局名，说的是它是哪一类键盘——预装的 D68 是全键盘 `full-keys`，预装的九宫格键盘是 `t9-keys`。语言组件在 `requires` 里写它用的那一类；外接输入引擎的组件(清单 `provides` 里有 `keyboard-engine`)也一样，它给的语言都用那一类。布局可以同时开几个：键区显示当前语言所需的布局，切换语言时随之更换；同一个名字有几个布局在用时，用的是这个名字被选用的布局(布局名是服务名，规则和别的服务一样：有选用记录时是记录中的布局；没有记录、在用的不止一个时没有生效的，要这个名字的语言不出现在语言列表里)。在组件页里布局组件的详情上选用。语言要的布局名没有在用的布局提供时，这种语言不算在用、不出现在语言列表里；语言的数据写在 `contributes` 的 `keyboard` 下，提供 `keyboard` 的输入法组件关着时语言组件同样不算在用；`requires` 里一个布局名都没写的语言不加载，输入法在运行日志里记一行错误。
 - 把面板显示出来的显示方是提供 `panels` 的服务组件：`provides` 里写 `panels`，见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)。
 
@@ -145,14 +144,43 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 ### 服务
 
-`provides`、`requires`、`uses` 都是服务名数组，重复的只留一个。
+`provides` 是服务名数组，重复的只留一个。`requires` 是对象，每个服务名下写对它的要求：
+
+```json
+"requires": { "aliyun": {}, "usage": { "optional": true } }
+```
+
+标记只有 `"optional": true` 一种，不需要时不写；数组写法、不认识的标记、`"optional": false` 均报错。
 
 - `provides`：这个组件提供的服务。带代码的在同一个运行环境里用 `ctx.provide` 给出服务对象，跨进程、跨页面用的在主进程代码里用 `ctx.relay.serve` 登记成远程服务(见 [SDK](sdk.md#远程服务ctxrelay))。同名的远程服务有几个提供者在用时，被选用者生效(记录在配置文件的选用记录中；没有记录时没有生效的)，其余已登记者处于待命；几个提供者同时都要用的接口，由使用方用 `ctx.relay.every` 读全部提供方的名单、指定组件调用(未生效者仅能通过此方式调用)。别处定的接口也写在这里：发送目标写 `output`，语音输入写 `dictation`，翻译写 `translation`(输入法组件定的键盘扩展点，见 [SDK](sdk.md#输入法组件规定的三个接口))；合成服务写 `synthesizer`，识别服务写 `recognizer`，翻译服务写 `translator`(平台 SDK 里的三份能力约定，任何功能都能用，见 [SDK](sdk.md#合成服务的约定synthesizer)、[识别服务](sdk.md#识别服务的约定recognizer)、[翻译服务](sdk.md#翻译服务的约定translator))。
-- `requires`：没有在用的提供者时，这个组件整个不算在用，哪个运行环境都不加载它。这一条沿着提供者传下去：提供者自己因为缺服务不算在用时，要它的组件也不算。组件页的详情里列出每个必需的服务有没有在用的提供者。
-- `uses`：只是声明会用，没有提供者时照常加载，代码里按服务不在的情况处理(远程服务的状态是 `null`，同一个运行环境里的服务用 `ctx.get(名字)` 拿到的是 `undefined`)。
-- 面板页面、媒体页面里的组件仅能访问清单 `requires`、`uses` 里写了的远程服务，按整页算：这一页的组件里有一个写了某个名字，这一页的组件均可访问它。主进程组件用远程服务不受清单限制，写上是为了说明依赖、使停用提供者时的行为与声明一致。
+- 必需的服务(`{}`)：没有在用的提供者时，这个组件整个不算在用，哪个运行环境都不加载它。这一条沿着提供者传下去：提供者自己因为缺服务不算在用时，要它的组件也不算。组件页的详情里列出每个必需的服务有没有在用的提供者。
+- 可选的服务(`{ "optional": true }`)：没有提供者时仍加载，代码里按服务不在的情况处理(远程服务的状态是 `null`，同一个运行环境里的服务用 `ctx.get(名字)` 拿到的是 `undefined`)。
+- 面板页面、媒体页面里的组件仅能访问清单 `requires` 里写了的远程服务，必需、可选均可，按整页算：这一页的组件里有一个写了某个名字，这一页的组件均可访问它。主进程组件用远程服务不受清单限制，写上是为了说明依赖、使停用提供者时的行为与声明一致。
 
-预装组件里：用页面 `kb` 服务的候选栏、输入框、按键渲染、四个侧栏页、粘贴按钮写 `requires: ["keyboard"]`(输入法组件关着时它们不加载，经典外壳在空缺位置显示缺件提示)；日夜切换按钮只用 `ctx.panel`，不写；D68 布局写 `requires: ["keys"]`、`provides: ["full-keys"]`，拼音、英文、日文、韩文、小鹤双拼五种语言写 `requires: ["full-keys"]`，Windows 输入法组件写 `provides: ["keyboard-engine"]`、`requires: ["full-keys"]`；九宫格键盘写 `requires: ["keyboard", "keys"]`、`provides: ["t9-keys"]`，九宫格拼音写 `requires: ["t9-keys"]`；SteamVR 组件写 `provides: ["panels"]`，不用 `keyboard`；语音合成组件写 `provides: ["output"]`、`uses: ["synthesizer"]`，语音输入组件写 `provides: ["dictation"]`、`uses: ["recognizer", "keyboard", "osc"]`(没有输入法时照常加载)，翻译组件写 `provides: ["translation"]`、`uses: ["translator"]`，截图翻译组件写 `uses: ["translator", "panels"]`(合成服务、识别服务、翻译服务是在设置里选的，不写进 `requires`)；百炼和 DeepSeek 的合成服务、识别服务、翻译服务写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]` 和 `uses: ["usage"]`(用量组件关着时不记用量)，百炼的三个另写 `requires: ["aliyun"]`，DeepSeek 的三个另写 `requires: ["deepseek"]`；阿里云组件写 `provides: ["aliyun"]`，API Key 和接入域名两项设置写 `expose`，DeepSeek 组件写 `provides: ["deepseek"]`，API Key 一项写 `expose`(见「交出设置和共用密钥」)。
+键盘和语音相关的预装组件的写法：
+
+| 组件 | 提供 | 必需 | 可选 |
+|---|---|---|---|
+| 候选栏、输入框、四个侧栏页、粘贴按钮 | | `keyboard` | |
+| 按键渲染 | `keys` | `keyboard` | |
+| D68 布局 | `full-keys` | `keys` | |
+| 九宫格键盘 | `t9-keys` | `keyboard`、`keys` | |
+| 拼音、英文、日文、韩文、小鹤双拼 | | `full-keys` | |
+| 九宫格拼音 | | `t9-keys` | |
+| 输入法组件 | `keyboard` | | `output`、`dictation`、`translation`、`keyboard-engine` |
+| Windows 输入法 | `keyboard-engine` | `full-keys` | `keyboard` |
+| SteamVR 组件 | `panels` | | |
+| 语音合成 | `output` | | `synthesizer` |
+| 语音输入 | `dictation` | | `recognizer`、`keyboard`、`osc` |
+| 翻译 | `translation` | | `translator` |
+| 截图翻译 | | | `translator`、`panels` |
+| 百炼的合成服务、识别服务、翻译服务 | `synthesizer`、`recognizer`、`translator` 各一个 | `aliyun` | `usage` |
+| DeepSeek 的合成服务、识别服务、翻译服务 | `synthesizer`、`recognizer`、`translator` 各一个 | `deepseek` | `usage` |
+| 阿里云、DeepSeek | `aliyun`、`deepseek` | | |
+
+- 输入法组件关着时，必需 `keyboard` 的组件不加载，经典外壳在空缺位置显示缺件提示。日夜切换按钮只用 `ctx.panel`，不写依赖。
+- 合成服务、识别服务、翻译服务是在设置里选用的，写成可选。
+- 阿里云的 API Key 和接入域名、DeepSeek 的 API Key 写了 `expose`(见「交出设置和共用密钥」)。
 
 带代码的组件(有 `panel` / `page` / `media` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。
 
@@ -223,11 +251,11 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 |---|---|---|
 | 作用 | 读取范围：把本组件的一项设置交给别的组件 | 存储位置：几个清单各自声明的密钥存成一份 |
 | 写在哪 | 任何设置项的 `meta`，清单要有 `provides` | `role: "secret"` 的设置项的 `meta`，值是一个名字(小写字母、数字和 `-`) |
-| 谁读得到 | 清单 `requires` 里写了本组件所提供服务的主进程组件，按 `ctx.exposed["<服务名>"]` 读 | 声明它的每个组件的主进程部分，各自在自己的 `ctx.config` 里读 |
+| 谁读得到 | 清单 `requires` 里把本组件所提供服务写成必需的主进程组件，按 `ctx.exposed["<服务名>"]` 读 | 声明它的每个组件的主进程部分，各自在自己的 `ctx.config` 里读 |
 | 没写时 | 这一项只有本组件读得到 | 密钥按「组件 id / 设置键」单独存，卸载这个组件时删掉 |
 
 - 交出的项里密钥是解密后的明文，没填时是空字符串；别的项是已补默认值的当前值。
-- 只交给主进程组件：页面里的组件、仅声明 `uses` 的组件无法获取。同一个服务名有几个提供者在用时，仅以生效的提供者为准(即被选用者；没有选用记录时没有生效的，无法获取)。读法和各种情形见 [SDK](sdk.md#读别的组件交出的设置ctxexposed)。
+- 只交给主进程组件：页面里的组件、把这个服务写成可选的组件无法获取。同一个服务名有几个提供者在用时，仅以生效的提供者为准(即被选用者；没有选用记录时没有生效的，无法获取)。读法和各种情形见 [SDK](sdk.md#读别的组件交出的设置ctxexposed)。
 - `share` 不把设置交给别的组件：未在清单中声明该密钥的组件无法读取。
 
 编写向其他组件提供密钥的服务组件时，用 `expose`：清单写 `provides`，密钥那一项写 `"role": "secret"` 和 `"expose": true`；用它的组件在清单写 `requires`。预装的阿里云组件(`provides: ["aliyun"]`)的两项设置是这样写的，DeepSeek 组件(`provides: ["deepseek"]`)的 `apiKey` 同样：
@@ -242,7 +270,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 }
 ```
 
-示例里的 `share` 只决定密钥存在哪(卸载组件后密钥仍保留)，向使用方提供依赖 `expose`；做这样的服务组件不必写 `share`。百炼的三个组件清单写 `requires: ["aliyun"]`，主进程代码里读 `ctx.exposed.aliyun` 的 `apiKey`、`domain`。
+示例里的 `share` 只决定密钥存在哪(卸载组件后密钥仍保留)，向使用方提供依赖 `expose`；做这样的服务组件不必写 `share`。百炼的三个组件清单的 `requires` 里写 `"aliyun": {}`，主进程代码里读 `ctx.exposed.aliyun` 的 `apiKey`、`domain`。
 
 ## 键盘布局 JSON
 
@@ -278,7 +306,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `repeat` | 按住连发 |
 | `spacer` | 空位，只占宽度 |
 
-布局组件也可以不用布局文件：清单写 `page`、不写 `data` 和 `renderer`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: ["keyboard"]`)，键的大小、颜色、分页均由组件自行决定；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板宽度随之调整。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: ["t9-keys"]`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
+布局组件也可以不用布局文件：清单写 `page`、不写 `data` 和 `renderer`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: { "keyboard": {} }`)，键的大小、颜色、分页均由组件自行决定；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板宽度随之调整。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: { "t9-keys": {} }`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
 
 ## 皮肤
 
@@ -312,7 +340,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "version": "1.0.0",
   "author": "yanuo",
   "license": "LGPL-3.0-only",
-  "requires": ["full-keys"],
+  "requires": { "full-keys": {} },
   "contributes": {
     "keyboard": {
       "short": "鹤",
@@ -364,7 +392,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - 面板的根组件铺满整页，用 `data-slot="<插槽名>"` 标出插槽(名字要写在清单的 `panel.slots` 里)，用 `data-region="<名字>"` 标出给弹层盖的区域。经典外壳的插槽是 `candidates` / `textfield` / `layout` / `sidepage` / `sidebutton`，主体区域是 `body`。
 - 根组件用 `ctx.panel.parts(插槽名)` 知道插槽里有哪些部件(画页签、显示缺件提示)。
 - 发送目标、语音输入、翻译和合成服务、识别服务、翻译服务是服务组件：清单的 `provides` 里写 `output`、`dictation`、`translation`、`synthesizer`、`recognizer`、`translator`，主进程代码里用 `ctx.relay.serve` 登记并发布状态，只收主进程组件发来的调用；只往输入框送字的用 `ctx.relay.use('keyboard').tell('insert', 文字)`。
-- 面板页面里用输入状态的组件(候选栏、输入框、侧栏页、侧栏按钮、带 `page` 的布局)在清单写 `requires: ["keyboard"]`，在插件写 `inject: ['kb']`。
+- 面板页面里用输入状态的组件(候选栏、输入框、侧栏页、侧栏按钮、带 `page` 的布局)在清单写 `requires: { "keyboard": {} }`，在插件写 `inject: ['kb']`。
 - 要播放音频、打开麦克风的组件再写一个 `media` 入口：它跑在**媒体页面**(隐藏窗口，没有插槽)，和自己的 `main` 部分用 `ctx.bus` 通信。
 - 主进程代码要把一段 HTML 画成纹理自己用时开**画布页面**：`ctx.canvas.open('<包里的入口文件>', { width, height, scale, fps })`，那个入口也是 ES 模块、默认导出 Cordis 插件。它不写在清单里(清单没有对应的字段)，装 zip 时不检查它在不在包里；包中缺少该文件时打开的页面状态为 `failed`。见 [sdk.md](sdk.md#画布页面ctxcanvas)。
 

@@ -67,7 +67,7 @@ ctx.inject(['osc'], sub => { sub.effect(() => sub.osc.on('/avatar/parameters/Mut
 - **使用方**在清单 `requires` 里写这个服务名，主进程代码里按 `ctx.exposed["<服务名>"]["<设置键>"]` 读。
 
 ```js
-// 使用方(清单 requires: ["my-cloud"])；提供 my-cloud 的组件在 apiKey 这一项上写了 "expose": true
+// 使用方(清单 requires: { "my-cloud": {} })；提供 my-cloud 的组件在 apiKey 这一项上写了 "expose": true
 const apiKey = ctx.exposed['my-cloud']?.apiKey;
 if (typeof apiKey !== 'string') throw new Error('service "my-cloud" does not expose "apiKey"');
 // apiKey 是解密后的明文；用户还没填时是空串
@@ -80,7 +80,7 @@ if (typeof apiKey !== 'string') throw new Error('service "my-cloud" does not exp
 | 提供者写了 `expose` 的项 | 都在 `ctx.exposed["<服务名>"]` 里：密钥是解密后的明文，别的项是已补默认值的当前值；没写的项不在 |
 | 写了 `expose` 的密钥没填、解密不了 | 该项为空串 |
 | 同一个服务名有几个提供者在用 | 仅包含生效(选用)的提供者交出的项，忽略其他提供者；没有选用记录时没有生效的，没有这个服务名 |
-| 清单里只写了 `uses` 的服务 | 不给，没有这个服务名 |
+| 清单里写成可选的服务 | 不给，没有这个服务名 |
 | 面板页面、媒体页面、主窗口里的组件 | `ctx` 上没有 `exposed` 这个成员；需要这些值的逻辑放在 `main` 部分 |
 
 - 交出的内容由其他组件的清单决定，类型是 `unknown`，自行收窄。无法读取所需项时抛出异常：组件加载失败，原因显示在组件页、记进运行日志(`load failed: …`)；不得改用默认值继续运行。
@@ -101,9 +101,9 @@ const serving = ctx.relay.serve('clock', {
 serving.publish({ offset: 0 });          // 发布状态(整份)
 serving.active;                          // 这个登记生效着没有；同名提供者中选用的不是它时处于待命状态
 serving.watch(active => { … });          // 生效没有变了回调(登记时不调)，返回取消函数
-serving.used;                            // 被用着没有：生效着，并且有在用的组件清单 uses 或 requires 里写了 "clock"
+serving.used;                            // 被用着没有：生效着，并且有在用的组件清单 requires 里写了 "clock"
 serving.watchUsed(used => { … });        // used 变了回调(登记时不调)，返回取消函数
-// 使用(主进程组件直接用；页面里的组件清单 requires 或 uses 里要有 "clock")
+// 使用(主进程组件直接用；页面里的组件清单 requires 里要有 "clock")
 const clock = ctx.relay.use('clock');
 clock.state;                             // 最新的状态；没有提供者、或它还没发布过时为 null
 clock.provider;                          // 生效的提供方的组件 id；没有时为 null
@@ -133,12 +133,12 @@ await all.call('a.clock', 'now');        // 指定组件，等结果
 | `serve(name, impl)` | 只有主进程组件能调：登记成提供方，返回把手 `{ active, watch(fn), used, watchUsed(fn), publish(state), close() }`，组件卸载时自动取消登记。`impl` 是一个普通对象，方法是它自己的属性 |
 | 把手的 `active` | 这个登记生效着：本组件是同名的提供者(开着、清单 `provides` 里有这个名字的组件)里选用的提供者，或者没有选用记录、同名的提供者只有它一个。生效的登记发布的状态 `use` 的订阅方看得到，没指定提供方的调用都交给它；别的组件用没用 `every` 订阅不影响它。待命时(生效的不是它)、宿主还没告诉时(刚登记)、取消登记后为假；待命的登记仅能接收用 `every` 的组件指定给它的调用 |
 | 把手的 `watch(fn)` | 生效没有变了回调，登记时不调：刚登记时 `active` 是假，宿主告诉它生效了才回调一次。返回取消函数，取消登记或组件卸载时自动取消 |
-| 把手的 `used` | 这个登记被用着：`active` 为真，并且应用信息里有在用的组件在清单 `uses` 或 `requires` 里写了这个名字。按清单算，不看谁实际订阅了、用的是 `use` 还是 `every`；没被选用的登记不生效，所以别的组件声明了这个名字、选的却是别家时它不算被用着。宿主还没告诉生效没有时、取消登记后为假。适合决定要不要提前加载模型这类占资源的准备 |
+| 把手的 `used` | 这个登记被用着：`active` 为真，并且应用信息里有在用的组件在清单 `requires` 里写了这个名字(可选的也算)。按清单算，不看谁实际订阅了、用的是 `use` 还是 `every`；没被选用的登记不生效，所以别的组件声明了这个名字、选的却是别家时它不算被用着。宿主还没告诉生效没有时、取消登记后为假。适合决定要不要提前加载模型这类占资源的准备 |
 | 把手的 `watchUsed(fn)` | `used` 变了回调，没变不回调，登记时不调；晚于登记才订阅的，订阅后自己读一次 `used`。返回取消函数，取消登记或组件卸载时自动取消 |
 | 把手的 `publish(state)`、`close()` | 发布状态(整份)：生效时发给 `use` 的订阅方，待命期间发布的，生效时订阅方收到最近的一份；用 `every` 的组件在名单里随时看得到。发到订阅方的每次发布，订阅方的 `watch` 各回调一次，按发布的先后；宿主不合并、不比较内容，连续发布多次就回调多次。`close()` 取消登记 |
 
 - **谁能提供**：清单 `provides` 里有这个名字、在用的主进程组件。同名的提供者有几个时，选用的那个生效(用户选用的记在配置文件的选用记录里；一个名字的提供者从一个变成几个时，该提供者被记录为选用者)，其余登记处于待命状态，被选用后才生效；没有选用记录时一个都不生效。选用的那个关着、停用了、开着但没登记上(加载出错、还没加载完、它的进程停着)时其他提供者不替代，这个名字没有提供方。自己生效没有从把手上看(`active`、`watch`)；只用生效的那个提供方的接口(互斥的，比如显示方)，待命的提供方应延后的工作(连设备、开页面)等生效了再做。同一个组件未取消登记即对同一个名字再 `serve` 一次时，前一次的把手不起作用，状态从 `null` 起。
-- **谁能用**：主进程组件都能用(清单里写 `uses` 或 `requires` 说明依赖)；页面中的组件仅能访问这一页的组件在清单 `requires`、`uses` 里写了的名字，别的名字宿主拒绝。`requires` 是没有在用的提供者时这个组件不加载，`uses` 是没有也照常加载。
+- **谁能用**：主进程组件都能用(清单的 `requires` 里写上说明依赖)；页面中的组件仅能访问这一页的组件在清单 `requires` 里写了的名字，别的名字宿主拒绝。没有在用的提供者时，必需它(`{}`)的组件不加载，写成可选(`{ "optional": true }`)的仍加载。
 - **调用者**(`Caller`)：`{ component, where }`。主进程组件发的 `where` 是 `'process'`、`component` 是宿主核对过的组件 id；面板页面发的 `where` 是 `'panel'`、`component` 是面板 id(一页里的根组件和部件分不开)；画布页面发的 `where` 是 `'canvas'`、`component` 是开它的组件 id；媒体页面发的 `where` 是 `'media'`、`component` 是空串。提供方据此决定是否接受：页面可访问某名称，只说明它发的调用送得到提供方，是否执行由提供方决定。
 - **方法名和参数**：方法名由字母、数字、下划线、`$` 组成，不以数字开头，最长 64 个字符。参数是普通数据(普通对象、数组、基本类型、BigInt、二进制缓冲和它的视图)，存成 JSON 不超过 64 KB(二进制按字节数算)；带 Map、Set、Error 之类的对象或循环引用的调用宿主不予转发。
 - **结果**：等结果的调用的返回值按结构化克隆原样交回，宿主不看内容、不设大小上限(合成服务把整段音频当结果交回)。结果是别的组件给的，使用方按 `unknown` 收窄后再用。
@@ -216,7 +216,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 
 ### ctx.kb(预装的输入法组件提供，要 inject)
 
-键盘面板的页面里的输入状态和操作，由输入法组件的页面部分提供(它把远程服务 `keyboard` 包成页面里的服务)。用它的组件在清单写 `requires: ["keyboard"]`、在插件写 `inject: ['kb']`；输入法组件关着时这些组件不加载。别的面板的页面和媒体页面里没有 `kb`：要读键盘状态的组件用远程服务 `keyboard`(清单写 `uses` 或 `requires`)。
+键盘面板的页面里的输入状态和操作，由输入法组件的页面部分提供(它把远程服务 `keyboard` 包成页面里的服务)。用它的组件在清单写 `requires: { "keyboard": {} }`、在插件写 `inject: ['kb']`；输入法组件关着时这些组件不加载。别的面板的页面和媒体页面里没有 `kb`：要读键盘状态的组件用远程服务 `keyboard`(清单的 `requires` 里写上)。
 
 | 成员 | 说明 |
 |---|---|
@@ -229,7 +229,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 
 ### ctx.relay
 
-页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 或 `uses` 里；`every`、`serve` 调了会抛出异常，`use` 的 `options` 不看。页面可访问的名称里，`output`、`dictation`、`translation`、`keyboard-engine`、`synthesizer`、`recognizer`、`translator` 的提供方不收页面发的调用(面板页面、画布页面、媒体页面发的都不收)：发送、语音输入、按键通过 `ctx.kb.act` 实现。
+页面里只有 `use`(见「远程服务」)，名字要在这一页某个组件清单的 `requires` 里；`every`、`serve` 调了会抛出异常，`use` 的 `options` 不看。页面可访问的名称里，`output`、`dictation`、`translation`、`keyboard-engine`、`synthesizer`、`recognizer`、`translator` 的提供方不收页面发的调用(面板页面、画布页面、媒体页面发的都不收)：发送、语音输入、按键通过 `ctx.kb.act` 实现。
 
 ### ctx.slot
 
@@ -263,7 +263,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 
 ### 键盘(远程服务 keyboard)
 
-主进程组件经 `ctx.relay.use('keyboard')` 读键盘状态、发操作(清单写 `uses: ["keyboard"]`；缺少输入法时不应加载的组件声明 `requires`)：
+主进程组件经 `ctx.relay.use('keyboard')` 读键盘状态、发操作(清单写 `requires: { "keyboard": { "optional": true } }`；缺少输入法时不应加载的组件写 `"keyboard": {}`)：
 
 | 用法 | 说明 |
 |---|---|
@@ -347,7 +347,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 |---|---|
 | `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest`、`on` 开关开着、`active` 在用、`serves` 清单 `provides` 里它生效着提供的服务名；组件的形式取决于清单中的字段) |
 | `watch(fn)` | 应用信息变了回调(登记时不调)，返回取消函数 |
-| `setOn(id, on)` | 开关一个装着的组件：只能开关清单 `provides` 里有本组件清单 `requires`、`uses` 里写的服务名的组件，其他组件不在此开关范围内，传了不处理。只动这一个组件的开关：打开时它必需的服务、它在设置里选用的组件处于停用状态时保持停用(主窗口的组件页打开一个组件时才一并启用这些)。把这个能力转给页面的组件要自行收窄 `id`(输入法组件仅接受装着的发送目标) |
+| `setOn(id, on)` | 开关一个装着的组件：只能开关清单 `provides` 里有本组件清单 `requires` 里写的服务名的组件，其他组件不在此开关范围内，传了不处理。只动这一个组件的开关：打开时它必需的服务、它在设置里选用的组件处于停用状态时保持停用(主窗口的组件页打开一个组件时才一并启用这些)。把这个能力转给页面的组件要自行收窄 `id`(输入法组件仅接受装着的发送目标) |
 | `clipboard.read()` / `clipboard.write(text)` | 系统剪贴板的文字；读不了时得到空串 |
 
 ### 输入法组件规定的三个接口
@@ -362,7 +362,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 | `dictation` 语音输入 | 选用的那个生效，其余处于待命状态；它开着但没登记上时没有语音输入 | 空对象 | `start()` 语音输入按钮按下，`stop()` 再按一次(没在语音输入时也可能被调)。识别结果用 `ctx.relay.use('keyboard').tell('dictated', text, final)` 返回，不是按钮停下的用 `tell('dictationEnded')` 告诉；这两个调用输入法组件仅接受生效的提供方发的，`dictated` 还仅在语音输入中时接受。说完的一句也可以用 `tell('insert', text)` 交：停下之后才出的、键盘刚停下时出的那一句通过 `dictated` 提交会被丢弃，`insert` 仍会接受(预装的语音输入组件说完的一句都用 `insert` 交：语音输入中出的那一句前面先发 `dictated('', false)` 清除显示中的半句，停下之后才出的只 `insert`)。登记变成待命时、远程服务 `keyboard` 的状态变成 `null`(输入法组件关了、停了)时自行停止 |
 | `translation` 翻译 | 选用的那个生效，其余处于待命状态 | 空对象 | `translate(text)` 返回译文(可以是 Promise)。发送、自动送出、PIN 前输入法组件先调它；出错、超过 15 秒、返回的不是字符串时这一句用原文，输入法组件的日志里记 `translate failed: …`。发送目标拿到的 `spoken` 就是译文 |
 
-- **仅接受主进程组件的调用。**这三个接口的方法仅应由输入法组件来调。键盘面板的页面也可访问这三个名字(输入法组件的清单 `uses` 里写着)，页面发来的调用送得到提供方，所以实现需自行检查调用者：`caller.where` 不是 `'process'` 的，`send`、`typing`、`clear`、`start`、`stop` 忽略，`translate` 抛出异常(按失败回)。
+- **仅接受主进程组件的调用。**这三个接口的方法仅应由输入法组件来调。键盘面板的页面也可访问这三个名字(输入法组件的清单 `requires` 里写着)，页面发来的调用送得到提供方，所以实现需自行检查调用者：`caller.where` 不是 `'process'` 的，`send`、`typing`、`clear`、`start`、`stop` 忽略，`translate` 抛出异常(按失败回)。
 - **生效的语音输入的提供方换了**(含没了)时，输入法组件把正在进行的语音输入视为已停止；同一个提供方再发布一次状态不算。输入法组件重载时如果正在语音输入，会调一次 `stop`；它关了、它的进程停了时发不出 `stop`，所以 `dictation` 的实现要订阅远程服务 `keyboard`，状态变成 `null` 时自行停止。
 - 键盘状态的 `outputs` 是装着的发送目标(清单 `provides` 里有 `output` 的组件)，和登记没登记无关：组件开着但没登记(或没发布状态)时照样列在「发送到」里，发送无法到达该组件。
 - **和预装的「语音输入」「键盘翻译」提供同一个接口。**`dictation`、`translation` 各只有选用的那个提供者生效。预装的语音输入、翻译组件开着但没选服务、或所选服务未就绪时不登记，这时选用的是它的话其他同名提供者不替代。自己提供 `dictation` 或 `translation` 的组件，要被选用成这个服务的提供者才生效(改动 `choose`，见 [组件管理](component-manager.md#改动))。
@@ -485,7 +485,7 @@ ctx.relay.serve('translator', {
 
 - 清单的 `provides` 里写 `recognizer`；装上后出现在各使用方「识别服务」的下拉里(预装的是语音输入组件)。要先填密钥的写 `enabled: false`。
 - 密钥放在另一个服务组件里时，清单 `requires` 那个服务名，读 `ctx.exposed["<服务名>"]`(见「读别的组件交出的设置」)；自己的密钥读 `ctx.config`。
-- **仅接受主进程组件的调用。**媒体页面也可访问这个名字(语音输入组件有媒体页部分，它的清单 `uses` 里写着)，所以 `caller.where` 不是 `'process'` 的调用予以忽略。编号不是正的安全整数的同样忽略。
+- **仅接受主进程组件的调用。**媒体页面也可访问这个名字(语音输入组件有媒体页部分，它的清单 `requires` 里写着)，所以 `caller.where` 不是 `'process'` 的调用予以忽略。编号不是正的安全整数的同样忽略。
 - **结果怎么用由语音输入组件决定**：当前这一次、还在语音输入时出的结果，没说完的显示在输入框光标处，说完的清除显示中的半句后插入；已经 `end` 的那一次只用说完的一句，直接插入。实时输出的实现两种都发布；整段识别的实现只发布说完的一句(`final` 为 `true`)，一般在 `end` 之后才出，录音分段送出的(预装的 DeepSeek 识别服务满 100 秒送一段)前面几段在 `end` 之前就发布，按当前这一次说完的一句用。
 - **序号只增。**语音输入组件按 `seq` 去重：名单在别的提供方发布、顺序变了时会把同一份状态再次提供；`seq` 不大于已记录序号的状态不予采用。发布 `failed` 时别的字段保持，`seq` 不动。
 - **自行停止时须告知。**连不上服务、没填密钥、识别中途中止时，把状态的 `failed` 写成这一次的编号并发布：语音输入组件关麦克风、让键盘结束语音输入。若不发布，麦克风一直开着。
@@ -594,7 +594,7 @@ export default {
 
 ### ctx.usage(预装的用量组件提供)
 
-用量组件没开时没有这个服务，清单写 `uses: ["usage"]`，代码里写 `ctx.get('usage')?.add(...)`。`add({ item, amount, cost? })`：记一笔用量(调用 AI 服务这类按量计费的组件用)。`item` 一般是模型名；`amount` 是各用量的数，单位在清单的 `usage.units` 里声明；`cost` 是这一笔的费用，按组件自己的价格表算，不知道价格时不写。用量组件按天、按项汇总(每笔自动加一次 `calls`)，自己往组件详情放「用量」一节(今天、最近 7 天、本月)、往仪表盘放费用卡片；账本的类型 `UsageBook` 在 SDK，主窗口组件要读账本时 `inject` 主窗口的 `usage` 服务。
+用量组件没开时没有这个服务，清单写 `requires: { "usage": { "optional": true } }`，代码里写 `ctx.get('usage')?.add(...)`。`add({ item, amount, cost? })`：记一笔用量(调用 AI 服务这类按量计费的组件用)。`item` 一般是模型名；`amount` 是各用量的数，单位在清单的 `usage.units` 里声明；`cost` 是这一笔的费用，按组件自己的价格表算，不知道价格时不写。用量组件按天、按项汇总(每笔自动加一次 `calls`)，自己往组件详情放「用量」一节(今天、最近 7 天、本月)、往仪表盘放费用卡片；账本的类型 `UsageBook` 在 SDK，主窗口组件要读账本时 `inject` 主窗口的 `usage` 服务。
 
 ```js
 const { mp3, characters } = await synthesize(text);
@@ -713,7 +713,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 - 提供方按 `unknown` 收参数、自行收窄：参数不对、目录里没有这块面板的调用不做任何事。
 - 预装的 SteamVR 组件和开发用的显示方用的是同一个布局状态机(`components/_shared/panels/layout.ts`)和同一份调用的收窄(`calls.ts`)，都是纯函数；SteamVR 组件在连着时把一帧里的调用合成一次，下一帧见效(见 [SteamVR 悬浮面板](steamvr.md))。附着和抬手才显示仅 SteamVR 组件实际生效；开发用的显示方仍记录到布局、出现在状态里、`set` 能改，窗口不随之变化。
-- 页面里的 `ctx.panel.hide()` 即宿主代为调用 `open(这块面板的 id, false)`，调用者是 `{ component: 面板 id, where: 'panel' }`。这样收起的面板，按总开关显示面板时一并恢复显示。要读面板状态、开关别的面板的组件在清单写 `uses: ["panels"]`，用 `ctx.relay.use('panels')`。
+- 页面里的 `ctx.panel.hide()` 即宿主代为调用 `open(这块面板的 id, false)`，调用者是 `{ component: 面板 id, where: 'panel' }`。这样收起的面板，按总开关显示面板时一并恢复显示。要读面板状态、开关别的面板的组件在清单写 `requires: { "panels": { "optional": true } }`，用 `ctx.relay.use('panels')`。
 
 ### 画布页面：ctx.canvas
 
@@ -743,7 +743,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 - **保留期**：组件停用、它的进程退出时页面留 120 秒，期间再次 `open` 将连接原页面；`close()` 是销毁。
 - **重载**：组件的设置、入口文件变了时这一页重新加载，页面里的状态没了；需保留内容的组件让页面加载好时向主进程部分请求当前内容(经总线)。深色和界面语言变了只换外观，不重载。
 
-画布页面里(`CanvasContext`)：`slot.el` 是整页的根元素(透明底，铺满页面)，`slot.prefer` 不起作用；`relay` 只有 `use`，名字要在本组件清单的 `requires` 或 `uses` 里，调用者是 `{ component: 开它的组件 id, where: 'canvas' }`；`bus` 只能收发「本组件 id/…」的频道和收核心的通知；全局服务只有 `i18n`。和自己的主进程部分经 `ctx.bus` 往来。
+画布页面里(`CanvasContext`)：`slot.el` 是整页的根元素(透明底，铺满页面)，`slot.prefer` 不起作用；`relay` 只有 `use`，名字要在本组件清单的 `requires` 里，调用者是 `{ component: 开它的组件 id, where: 'canvas' }`；`bus` 只能收发「本组件 id/…」的频道和收核心的通知；全局服务只有 `i18n`。和自己的主进程部分经 `ctx.bus` 往来。
 
 ```js
 // 主进程部分(main.js)
@@ -1000,7 +1000,7 @@ ctx.on('kb/change', state => { … });
 
 输入框空着(没有文字、没有在拼的输入串、没有语音输入中的字)时按退格或方向键，对输入框不产生作用。输入法组件把最近一次这样的按键写在键盘状态的 `idleKey` 里：`{ seq, key, repeat }`(`IdleKeyNotice`)，`key` 是 `Backspace`、`ArrowLeft`、`ArrowRight`、`ArrowUp`、`ArrowDown` 之一，`repeat` 为真 = 按住连发的，`seq` 每按一次加 1(从 1 起)，一次都没按过时整栏是 `null`。从有字按住删到空的那一次不算，松开再按才算。
 
-别的组件订阅远程服务 `keyboard` 的状态(清单写 `uses: ["keyboard"]`)，`idleKey.seq` 变了就在自身一侧删除、移动。记录已使用的最后序号；首次收到的状态(订阅时已有的，或状态从 `null` 回来后的第一份)仅记录序号、不予处理：
+别的组件订阅远程服务 `keyboard` 的状态(清单写 `requires: { "keyboard": { "optional": true } }`)，`idleKey.seq` 变了就在自身一侧删除、移动。记录已使用的最后序号；首次收到的状态(订阅时已有的，或状态从 `null` 回来后的第一份)仅记录序号、不予处理：
 
 ```js
 const kb = ctx.relay.use('keyboard');

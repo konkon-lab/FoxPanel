@@ -13,7 +13,7 @@
 三样功能都分两层(层次见 [总体结构](architecture.md#五层))：
 
 - 上面三个组件是键盘的扩展(功能层)，各实现输入法组件定的一个远程服务(`output`、`dictation`、`translation`，约定见 [SDK](sdk.md#输入法组件规定的三个接口))。它们自己不合成、不识别、不翻译：播放和播放设备、麦克风和跟随静音键、目标语言和译文缓存由这三个组件负责，其余工作交由所选用的服务完成。
-- 合成服务、识别服务、翻译服务(能力层)是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三份约定在平台的 SDK 里(见 [SDK](sdk.md#合成服务的约定synthesizer))，不属于上面三个组件：任何功能在清单 `uses` 里写上名字都能用，预装的截图翻译组件也用 `translator`(见「别的组件用翻译服务」)。预装的是百炼和 DeepSeek 各三个，加上本地的合成服务、识别服务、翻译服务，其他组件按约定实现后同样可供选用。同一种服务可以同时开着几个，仅被选用的服务接收调用。
+- 合成服务、识别服务、翻译服务(能力层)是实现远程服务 `synthesizer`、`recognizer`、`translator` 的组件。这三份约定在平台的 SDK 里(见 [SDK](sdk.md#合成服务的约定synthesizer))，不属于上面三个组件：任何功能在清单 `requires` 里写上名字都能用，预装的截图翻译组件也用 `translator`(见「别的组件用翻译服务」)。预装的是百炼和 DeepSeek 各三个，加上本地的合成服务、识别服务、翻译服务，其他组件按约定实现后同样可供选用。同一种服务可以同时开着几个，仅被选用的服务接收调用。
 - 一种服务全程序只选用一次：用到它的每个功能在自己的设置里显示同一项选用，在一处改，别处随之改变(见下一节)。
 
 ### 选用和开关
@@ -117,7 +117,7 @@
 | `yanuo.asr/error` | 媒体页 → 主进程 | 麦克风打不开的原因 |
 | `yanuo.asr/ready` | 媒体页 → 主进程 | 没有数据：媒体页部分加载好了，麦克风关着 |
 
-1. 主进程部分用 `ctx.relay.every('recognizer')` 订阅全部识别服务的名单，用 `ctx.relay.use('keyboard')` 读键盘状态、把结果交给输入法组件(清单 `uses: ["recognizer", "keyboard", "osc"]`)。所选服务可用时登记为 `dictation` 的提供方(`components/_shared/ime-services.ts` 的 `serveDictation`)，不可用时撤销登记，见上文「服务可用状态」。它的登记生效着时输入状态的 `canDictate` 为真，语音输入按钮才起作用。`start`、`stop` 仅接受主进程组件的调用，页面发来的调用予以忽略。
+1. 主进程部分用 `ctx.relay.every('recognizer')` 订阅全部识别服务的名单，用 `ctx.relay.use('keyboard')` 读键盘状态、把结果交给输入法组件(清单里 `recognizer`、`keyboard`、`osc` 均为可选)。所选服务可用时登记为 `dictation` 的提供方(`components/_shared/ime-services.ts` 的 `serveDictation`)，不可用时撤销登记，见上文「服务可用状态」。它的登记生效着时输入状态的 `canDictate` 为真，语音输入按钮才起作用。`start`、`stop` 仅接受主进程组件的调用，页面发来的调用予以忽略。
 2. 每次识别有一个编号(`session`)：从加载时的毫秒时间起，每次开始加 1。发给识别服务的每个调用都带着它，识别服务出的每条结果也带着它。
 3. 按下语音输入按钮调 `start`：编号加 1，向所选服务发送 `begin(session)`，它状态里的 `audio` 为真时让媒体页部分开麦克风，为假时不开(下面第 4 步没有，其余各步照旧，关麦克风的消息照发)。此时若所选服务不可用或其状态不符合约定，则不开始，发 `dictationEnded` 让键盘结束语音输入。
 4. 媒体页部分(`components/_shared/media/mic.ts`)用 `getUserMedia` 打开 `micDevice`(单声道，开回声消除和降噪)，在 16000 Hz 的 `AudioContext` 里用 AudioWorklet 把浮点采样转成 16 位 PCM，累积满一帧后发回主进程部分。开和关排成一队依次做。主进程部分在麦克风开着时将每一帧发送给所选服务：`audio(session, pcm)`；其余时间收到的帧予以丢弃。
@@ -186,13 +186,13 @@
 
 ### 别的组件用翻译服务
 
-翻译服务 `translator` 是平台 SDK 里的能力约定，任何功能都能用，不必经过翻译组件：主进程组件在清单 `uses` 里写 `translator`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调用生效的翻译服务(`ctx.relay.use('translator')`)。预装的截图翻译组件这样用(见 [截图翻译](screen-translate.md))，它给的提示词仅在该服务的状态为 `prompt: true` 时附带；翻译组件关着、没装时它照常翻译。
+翻译服务 `translator` 是平台 SDK 里的能力约定，任何功能都能用，不必经过翻译组件：主进程组件在清单 `requires` 里写 `"translator": { "optional": true }`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调用生效的翻译服务(`ctx.relay.use('translator')`)。预装的截图翻译组件这样用(见 [截图翻译](screen-translate.md))，它给的提示词仅在该服务的状态为 `prompt: true` 时附带；翻译组件关着、没装时它照常翻译。
 
 用哪一家全程序只选用一次，记在 `translator` 的选用记录里。用翻译服务的功能各在自己的设置里放一个选用组件的设置项(`role: "provider"`，`service: "translator"`)：翻译组件的「翻译服务」和截图翻译组件的「翻译服务」读写的都是这条记录，在一处改，另一处显示的随之改变，生效的翻译服务就是这一家。没选过、而开着的翻译服务恰好一个时用的是它，不必选择；所选服务没开时没有生效的。在主窗口保存这项设置时，所选的翻译服务连同它必需的服务一并打开(规则同上文「选用和开关」，以保存的那个功能开着为前提)。
 
 - `activeTranslator` 提供生效服务的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的服务发生变更、其状态变为 `null` 时清空缓存。
 - 有组件用 `use` 订阅着 `translator` 时，开着但没被选用的翻译服务在组件页标成待命(规则见 [组件进程](component-process.md#远程服务))。
-- 本地的翻译服务按提供方把手上的 `used`(登记生效着、有在用的组件清单 `uses` 或 `requires` 里写了 `translator`，见 [SDK](sdk.md))提前加载模型：截图翻译开着、选中的是它时模型加载着。
+- 本地的翻译服务按提供方把手上的 `used`(登记生效着、有在用的组件清单 `requires` 里写了 `translator`，见 [SDK](sdk.md))提前加载模型：截图翻译开着、选中的是它时模型加载着。
 
 ## 百炼的三个组件
 
@@ -204,7 +204,7 @@
 
 它们和阿里云组件(`yanuo.aliyun`)在同一个组合包里(`components/bailian/`，npm 包 `@konkon-lab/foxpanel-pack-bailian`，子文件夹 `account`、`tts`、`asr`、`mt`)：阿里云组件是主组件，这三个是它下面的子组件，组件页里列在「阿里云」下面，语音合成、语音输入、翻译三个组件选用它们的下拉里显示的是「阿里云」(见 [主窗口](main-window.md#组合包))。四个组件一起安装、更新、卸载，各自单独开关和设置。
 
-三个都是服务组件，只有主进程入口，运行于组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，被选中后才接收调用。清单都写 `requires: ["aliyun"]`：阿里云组件(`yanuo.aliyun`)停用或未安装时它们不加载。三个组件都不往仪表盘放卡片。
+三个都是服务组件，只有主进程入口，运行于组件进程([组件进程](component-process.md))。「提供」一栏是清单 `provides` 里写的名字，分别由语音合成、语音输入、翻译三个组件选用，被选中后才接收调用。清单的 `requires` 里都写 `"aliyun": {}`：阿里云组件(`yanuo.aliyun`)停用或未安装时它们不加载。三个组件都不往仪表盘放卡片。
 
 接口代码三个组件共用，放在 `components/bailian/shared/`，打包时内联进各组件：
 
@@ -339,7 +339,7 @@
 
 它们和 DeepSeek 组件(`yanuo.deepseek`)在同一个组合包里(`components/deepseek/`，npm 包 `@konkon-lab/foxpanel-pack-deepseek`)：DeepSeek 组件是主组件，这三个是子组件，下拉里显示的是「DeepSeek」。
 
-三个组件的清单都写 `requires: ["deepseek"]`：DeepSeek 组件(`yanuo.deepseek`)停用或未安装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/deepseek/shared/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；未填写密钥时仍正常登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
+三个组件的清单 `requires` 里都写 `"deepseek": {}`：DeepSeek 组件(`yanuo.deepseek`)停用或未安装时它们不加载。密钥是 DeepSeek 组件的设置 `apiKey`(密钥，`share: "deepseek"`，写了 `expose`)，三个组件的主进程部分从 `ctx.exposed.deepseek` 读(`components/deepseek/shared/account.ts` 的 `deepseekKey`)，读不到时和百炼的一样加载失败；改了密钥，三个组件里在用的重新加载。请求都带 `Authorization: Bearer <密钥>`；未填写密钥时仍正常登记、不发请求，各处的日志和百炼的一样，文字是 `deepseek api key not set`。三个组件都不往仪表盘放卡片。
 
 接口代码在 `components/deepseek/shared/`，打包时内联进各组件：
 
@@ -549,4 +549,4 @@
 
 ## 用量
 
-百炼和 DeepSeek 的六个组件每次调用都经用量组件(`yanuo.usage`)提供的 `usage` 服务记一笔(清单写 `uses: ["usage"]`，用量组件关着时不记)，记什么、单价多少、在哪里显示见 [用量和费用](usage.md)。语音合成、语音输入、翻译三个组件自己不记用量。
+百炼和 DeepSeek 的六个组件每次调用都经用量组件(`yanuo.usage`)提供的 `usage` 服务记一笔(清单里为可选，用量组件关着时不记)，记什么、单价多少、在哪里显示见 [用量和费用](usage.md)。语音合成、语音输入、翻译三个组件自己不记用量。

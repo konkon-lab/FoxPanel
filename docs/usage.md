@@ -23,7 +23,7 @@
 记用量的组件做两件事：
 
 - 清单写 `usage`：币种(三个大写字母)和各用量的单位名，格式见 [组件格式](components.md)。主窗口按它显示；没声明的组件记了账也不显示「用量」一节。
-- 清单写 `uses: ["usage"]`：说明会用这个服务，用量组件关着时照常加载。
+- 清单的 `requires` 里写 `"usage": { "optional": true }`：说明会用这个服务，用量组件关着时仍加载。
 - 主进程代码里每用一次记一笔：`ctx.get('usage')?.add({ item, amount, cost })`，接口见 [SDK](sdk.md)；预装组件用 `components/_shared/usage.ts` 的 `recordUsage`。`usage` 服务在共用的组件进程里；清单写了 `"process": "own"` 的组件无法使用该服务(见 [SDK](sdk.md) 的「提供和使用服务」)。
 
 `usage` 服务按调用方的组件上下文认出是哪个组件，记到它的 id 下。一笔的校验(`components/usage/src/meter.ts`)：

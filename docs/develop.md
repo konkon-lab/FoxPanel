@@ -29,7 +29,7 @@ PowerShell 和 cmd 里设的变量在这个终端里一直有效：进入 VR 前
 
 - 它只在这次运行里加载，对 `panels` 直接生效、不看选用记录，是生效的显示方(SteamVR 组件处于待命状态：不连 SteamVR、不显示面板)；不出现在组件页、市场、依赖管理里，安装包不带。它同样依据此信号工作：登记没生效时一个窗口都不开、状态视为未连接。
 - 面板进目录就打开(和 SteamVR 组件用的是同一个布局状态机，没有总开关收起着的初始状态)，因此开发中的面板加载后即出现窗口。收起一块面板是隐藏它的窗口；清单没写 `keep` 的隐藏满 60 秒关掉页面，再打开时重新加载。关掉窗口等于收起这块面板。收起的面板在别的面板调 `toggleAll` 时一并恢复显示，和 VR 里按总开关键一样。
-- 它提供完整的远程服务 `panels`(`open`、`toggleAll`、`summon`、`reset`、`set`、`lockAll`)：清单写了 `uses: ["panels"]` 的面板能在这里把开关别的面板、常显、锁、改宽度、换附着对象均可测试。宽度、锁、位置、附着在哪、抬手才显示在窗口上没有效果，仍记录到布局中、进状态；布局只在内存里，不存盘。页面出错一次这块面板就出错停用(SteamVR 组件是 10 秒里 3 次)。
+- 它提供完整的远程服务 `panels`(`open`、`toggleAll`、`summon`、`reset`、`set`、`lockAll`)：清单的 `requires` 里写了 `panels` 的面板能在这里把开关别的面板、常显、锁、改宽度、换附着对象均可测试。宽度、锁、位置、附着在哪、抬手才显示在窗口上没有效果，仍记录到布局中、进状态；布局只在内存里，不存盘。页面出错一次这块面板就出错停用(SteamVR 组件是 10 秒里 3 次)。
 - 同时显示的上限和两个快捷位是它的设置(`limit`、`quick1`、`quick2`)，它不显示在组件页中，如需修改请写入数据文件夹 `config.json` 的 `settings.components.config["yanuo.display-desktop"]`。
 - 窗口方式和 VR 里不一样的地方：
 
@@ -149,8 +149,8 @@ export default {
 使用限制：
 
 - **页面不能联网**：`fetch`、WebSocket 均不可用，无法获取外站的图片和脚本，也不能嵌 `iframe`、开 worker。要联网的事写在组件的 `main` 部分(组件进程，Node)，两边用 `ctx.bus` 发消息(频道名以组件 id 加 `/` 开头)，或由 `main` 提供一个远程服务给页面用。
-- **VR 里只有指、点、按住拖**：没有右键、没有滚轮、没有键盘焦点、没有原生的下拉框，要弹出来的东西用 `ctx.overlay.open` 画(插件写 `inject: ['overlay']`)。内容比区域大时把区域的 `overflow` 设成 `auto`：宿主让它能按住拖动来滚(见 [面板页面](panel-page.md#拖动滚动))；放在能滚动的区域里的按钮监听 `click`，不要监听 `mousedown`(拖动过的那一次按下宿主仅能拦截 `click`)。要用键盘面板的输入框：清单写 `uses: ["keyboard"]`，用 `ctx.relay.use('keyboard')` 读输入状态、往输入框插字(`tell('insert', 文字)`)。
-- **仅能访问已声明的资源**：别的组件的数据、总线频道读写不了；远程服务要在清单的 `requires` 或 `uses` 里写了才能用。
+- **VR 里只有指、点、按住拖**：没有右键、没有滚轮、没有键盘焦点、没有原生的下拉框，要弹出来的东西用 `ctx.overlay.open` 画(插件写 `inject: ['overlay']`)。内容比区域大时把区域的 `overflow` 设成 `auto`：宿主让它能按住拖动来滚(见 [面板页面](panel-page.md#拖动滚动))；放在能滚动的区域里的按钮监听 `click`，不要监听 `mousedown`(拖动过的那一次按下宿主仅能拦截 `click`)。要用键盘面板的输入框：清单写 `requires: { "keyboard": { "optional": true } }`，用 `ctx.relay.use('keyboard')` 读输入状态、往输入框插字(`tell('insert', 文字)`)。
+- **仅能访问已声明的资源**：别的组件的数据、总线频道读写不了；远程服务要在清单的 `requires` 里写了才能用。
 
 如需让面板容纳其他组件的部件，在清单的 `panel.slots` 里写插槽名(`"slots": { "widgets": { "name": "小部件" } }`，插槽名自行命名；`name` 是给插槽起的名字，界面上当挂进它的部件的类别；只放一个部件的插槽另写 `"single": true`)，在根组件画的内容里放 `data-slot="<插槽名>"` 的元素，用 `ctx.panel.parts(插槽名)` 知道挂了哪些(见 [面板页面](panel-page.md#插槽和部件))。预装的键盘面板即属于此类面板，源码在 `components/shell-classic`。
 
@@ -167,7 +167,7 @@ export default {
   "author": "me",
   "license": "MIT",
   "page": "page.js",
-  "requires": ["keyboard"],
+  "requires": { "keyboard": {} },
   "config": {
     "type": "object",
     "dict": {
@@ -194,7 +194,7 @@ export default {
 };
 ```
 
-- `ctx.kb` 是预装的输入法组件在键盘面板的页面里提供的服务(输入状态和操作)：清单写 `requires: ["keyboard"]`，插件写 `inject: ['kb']`。输入法组件停用时此组件不加载。
+- `ctx.kb` 是预装的输入法组件在键盘面板的页面里提供的服务(输入状态和操作)：清单写 `requires: { "keyboard": {} }`，插件写 `inject: ['kb']`。输入法组件停用时此组件不加载。
 - `ctx.slot.el` 是宿主给这个组件的元素(对侧栏页而言即侧栏区域)，大小由面板的根组件定，按它的大小排版。
 - `ctx.effect(() => 清理函数)`：组件卸载时自动清理；用 `ctx.slot.mount` 渲染，卸载时宿主清空元素。
 - 用宿主的 `.card`、`.key`、`.icon-btn` 类和颜色变量，换皮肤会跟着变。
@@ -253,7 +253,7 @@ export default {
 
 自己的组件要让用户在几个实现里选一个时，在清单的 `config` 里放一个选用组件的设置项(`"role": "provider"`，`"service": "<服务名>"`)，代码里用 `ctx.relay.every('<服务名>')` 仅调用 `ctx.config` 中选定的组件(见 [组件格式](components.md#设置config))。
 
-主进程组件要读键盘状态、往输入框送字时用远程服务 `keyboard`(预装的输入法组件提供)，清单写 `"uses": ["keyboard"]`：
+主进程组件要读键盘状态、往输入框送字时用远程服务 `keyboard`(预装的输入法组件提供)，清单写 `"requires": { "keyboard": { "optional": true } }`：
 
 ```js
 const kb = ctx.relay.use('keyboard');
@@ -335,4 +335,4 @@ npm publish release\components\foxpanel-pack-somecloud-1.0.0.tgz
 - 写上 `license`，附 `LICENSE` 文件。
 - 带代码(有 `panel`、`page`、`media`、`window` 或 `main` 入口，或包里带 `.lua`)的组件，安装时会提示能运行任意程序。需填写密钥方可使用的组件写 `"enabled": false`，安装后默认停用。
 - 要别人填的密钥用 `string` 加 `role: "secret"` 的设置，系统凭据加密保存，主进程代码在 `ctx.config` 里读。
-- 几个组件用同一个 key 时，创建仅含设置的服务组件存放密钥：清单写 `provides: ["<服务名>"]`，密钥那一项另写 `"expose": true`；用它的组件清单写 `requires: ["<服务名>"]`，主进程代码按 `ctx.exposed["<服务名>"]` 读、读不到时抛出，用户只在那个服务组件里填一次(见 [组件格式](components.md#交出设置和共用密钥)、[sdk.md](sdk.md#读别的组件交出的设置ctxexposed))。`share` 用于另一用途：几个清单各自声明了密钥、写同一个 `share` 名字时，它们存的是同一份，各自读取自己的 `ctx.config`。
+- 几个组件用同一个 key 时，创建仅含设置的服务组件存放密钥：清单写 `provides: ["<服务名>"]`，密钥那一项另写 `"expose": true`；用它的组件清单写 `requires: { "<服务名>": {} }`，主进程代码按 `ctx.exposed["<服务名>"]` 读、读不到时抛出，用户只在那个服务组件里填一次(见 [组件格式](components.md#交出设置和共用密钥)、[sdk.md](sdk.md#读别的组件交出的设置ctxexposed))。`share` 用于另一用途：几个清单各自声明了密钥、写同一个 `share` 名字时，它们存的是同一份，各自读取自己的 `ctx.config`。
