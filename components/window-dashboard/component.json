@@ -20,5 +20,6 @@
   "provides": [
     "dashboard"
   ],
+  "requires": { "components": { "optional": true } },
   "window": "window.js"
 }

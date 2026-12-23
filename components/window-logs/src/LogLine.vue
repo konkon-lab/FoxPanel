@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ArrowRight } from '@lucide/vue';
-import { openComponent } from '@konkon-lab/foxpanel-window';
+import { comps } from '../../_shared/window/components-service.ts';
 import { t } from './i18n.ts';
 import type { LogEntry } from '@konkon-lab/foxpanel-sdk';
 
@@ -47,7 +47,7 @@ function parts(text: string): { text: string; hot: boolean }[] {
     <span class="lv">[{{ LEVEL[line.level] }}]</span>
     <b class="src">{{ short(line.source) }}</b>
     <span class="text"><span v-for="(p, i) in parts(line.text)" :key="i" :class="{ hot: p.hot }">{{ p.text }}</span></span>
-    <button v-if="linked" type="button" class="go" :title="gotoText" :aria-label="gotoText" @click="openComponent(line.source)">
+    <button v-if="linked" type="button" class="go" :title="gotoText" :aria-label="gotoText" @click="comps?.openComponent(line.source)">
       <arrow-right :size="14" />
     </button>
   </div>

@@ -3,6 +3,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { store } from '@konkon-lab/foxpanel-window';
+import { comps } from '../../_shared/window/components-service.ts';
 import { t } from './i18n.ts';
 import LogLine from './LogLine.vue';
 import type { LogEntry } from '@konkon-lab/foxpanel-sdk';
@@ -11,8 +12,8 @@ const props = defineProps<{ lines: readonly LogEntry[]; compact?: boolean }>();
 
 const STICK_PX = 24;            // 距底部小于该像素数时视为贴底，新行到达时自动滚动
 
-// 这一行右边有没有跳转箭头：日志页里、来源是列表里有的组件
-const knownIds = computed(() => new Set(store.comps.rows.map(r => r.id)));
+// 这一行右边有没有跳转箭头：日志页里、组件管理启用着、来源是列表里有的组件
+const knownIds = computed(() => new Set(comps.value ? store.comps.rows.map(r => r.id) : []));
 const linked = (l: LogEntry): boolean => !props.compact && knownIds.value.has(l.source);
 
 // 贴底：显示的最后一行变化(按行号；行数达上限后不再变化)且用户未向上滚动时滚动至底部

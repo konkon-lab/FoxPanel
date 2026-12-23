@@ -1,10 +1,11 @@
 <!-- 设置页的一行：左边名字和说明，右边控件；改了立即保存到登记它的组件的配置。
-     控件：开关、下拉、分段按钮(role: radio)、滑块(role: slider)、步进器、文字框；其他类型显示「去组件页设置」 -->
+     控件：开关、下拉、分段按钮(role: radio)、滑块(role: slider)、步进器、文字框；其他类型显示「在组件页设置」(组件管理启用时才有) -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NInput } from 'naive-ui';
-import { locale, openComponent, setConfig, SettingControl, textOf } from '@konkon-lab/foxpanel-window';
+import { locale, setConfig, SettingControl, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+import { comps } from '../../_shared/window/components-service.ts';
 import SettingLine from './SettingLine.vue';
 import { t } from './i18n.ts';
 
@@ -31,7 +32,7 @@ const saveText = (): void => {
       @update="set"
     />
     <n-input v-else-if="def.type === 'text'" v-model:value="text" class="text" :aria-label="label" @blur="saveText" @keydown.enter="saveText" />
-    <n-button v-else @click="openComponent(row.id)">{{ t('settings.inComponent') }}</n-button>
+    <n-button v-else-if="comps" @click="comps.openComponent(row.id)">{{ t('settings.inComponent') }}</n-button>
   </setting-line>
 </template>
 

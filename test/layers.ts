@@ -47,9 +47,12 @@ export const PLATFORM_EDGES: readonly (readonly [user: string, service: string])
   ['yanuo.usage', 'components'],
   ['yanuo.usage', 'dashboard'],
   ['yanuo.window-components', 'settings'],
+  ['yanuo.window-dashboard', 'components'],
+  ['yanuo.window-market', 'components'],
   ['yanuo.window-packages', 'components'],
   ['yanuo.window-deps', 'components'],
   ['yanuo.window-logs', 'components'],
+  ['yanuo.window-settings', 'components'],
 ];
 
 // 一个组件在哪里：功能层的带上所属的功能、是不是扩展

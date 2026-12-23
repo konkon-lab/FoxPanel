@@ -6,10 +6,11 @@
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NModal, NSelect } from 'naive-ui';
 import { Download, Package, Puzzle, RefreshCcw, Search } from '@lucide/vue';
-import { fox, locale, openComponent, openGroup, store, textOf } from '@konkon-lab/foxpanel-window';
+import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type Category, type State, type Target } from './cards.ts';
+import { comps } from '../../_shared/window/components-service.ts';
 import { formText } from '../../_shared/window/i18n.ts';
 import { listedName } from '../../_shared/window/packs.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
@@ -141,10 +142,11 @@ const blocked = computed(() => {
   return !c || invalid.value || !c.pkg.compatible || c.pkg.readyAt !== undefined || conflicts.value.length > 0;
 });
 
+// 打开已安装的组件或组合包的详情；组件管理没有启用时页面上没有对应的按钮
 function go(to: Target | null): void {
   if (!to) return;
-  if ('component' in to) openComponent(to.component);
-  else openGroup(to.group);
+  if ('component' in to) comps.value?.openComponent(to.component);
+  else comps.value?.openGroup(to.group);
 }
 
 async function install(): Promise<void> {
@@ -199,7 +201,7 @@ async function install(): Promise<void> {
               <span class="icon" aria-hidden="true"><package v-if="pack" :size="20" /><puzzle v-else :size="20" /></span>
               <div class="who">
                 <h2>
-                  <button v-if="open" type="button" class="name" @click="go(open)">{{ name }}</button>
+                  <button v-if="open && comps" type="button" class="name" @click="go(open)">{{ name }}</button>
                   <template v-else>{{ name }}</template>
                   <span v-if="st !== 'notInstalled'" class="mark" :class="st">{{ stateName(st) }}</span>
                 </h2>
@@ -221,7 +223,7 @@ async function install(): Promise<void> {
                 <span class="dl"><download :size="12" aria-hidden="true" />{{ t('mk.perMonth', { n: count(item.downloads) }) }}</span>
               </span>
               <n-button v-if="working === item.name" size="small" loading disabled>{{ t('mk.working') }}</n-button>
-              <n-button v-else-if="st === 'installed'" size="small" @click="go(open)">{{ t('mk.open') }}</n-button>
+              <template v-else-if="st === 'installed'"><n-button v-if="comps" size="small" @click="go(open)">{{ t('mk.open') }}</n-button></template>
               <n-button v-else-if="st === 'updatable'" size="small" type="primary" :disabled="working !== null" @click="ask(item)">{{ t('mk.updateShort') }}</n-button>
               <n-button v-else size="small" type="primary" :disabled="working !== null" @click="ask(item)">{{ t('mk.install') }}</n-button>
             </div>

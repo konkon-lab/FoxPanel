@@ -5,6 +5,7 @@
 import { Settings } from '@lucide/vue';
 import { fox, store, windows } from '@konkon-lab/foxpanel-window';
 import type { CloseAction, LanguageSetting, SettingDef, ThemeMode, WindowContext, WindowSettingsService } from '@konkon-lab/foxpanel-sdk';
+import { holdComponents } from '../../_shared/window/components-service.ts';
 import { defineAll, textFrom } from '../../_shared/window/i18n.ts';
 import { ABOUT, GENERAL, LOOK } from './sections.ts';
 import { messages } from './i18n.ts';
@@ -37,6 +38,7 @@ export default {
       edits: (owner: string, def: SettingDef) => DRAWN.includes(def.type) && windows.settings.some(s => s.owner === owner && (s.keys === null || s.keys.includes(def.key))),
     };
     ctx.provide('settings', service);
+    ctx.inject(['components'], inner => holdComponents(inner as WindowContext));
     ctx.window.page({ id: 'settings', title: textFrom(own, 'settings.title'), icon: Settings, component: SettingsPage, order: 100 });
     ctx.window.settings({ ...GENERAL, keys: ['language', 'closeAction', 'admin'] });
     ctx.window.settings({ id: 'graphics', title: textFrom(own, 'graphics.title'), order: 5, keys: [], component: GraphicsRow });

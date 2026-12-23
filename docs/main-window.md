@@ -25,7 +25,7 @@
 | `yanuo.window-logs` 日志 | `logs` | 4 | | 见 [运行日志](logs.md) |
 | `yanuo.window-settings` 设置 | `settings` | 100 | `settings` | 设置页和应用设置 |
 
-依赖管理和依赖图在清单里写了 `requires: { "components": {} }`，组件管理没开时它们不加载。
+依赖管理和依赖图在清单里写了 `requires: { "components": {} }`，组件管理没开时它们不加载。仪表盘、市场、日志、设置把 `components` 写为可选，用它打开组件详情：组件管理没开时，仪表盘的「前往设置」、市场的「打开」、日志行的箭头、设置页的「在组件页设置」不显示，其余功能不受影响。
 
 ## 窗口
 
@@ -489,5 +489,5 @@
 | `DetailSection.vue`、`DetailRow.vue`、`Notice.vue` | 详情页的一节、一行、提示条 |
 | `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。本地的合成服务、翻译服务用 |
 | `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示 |
-| `components-service.ts` | 保存组件管理的 `components` 服务给页面用 |
+| `components-service.ts` | 保存组件管理的 `components` 服务给页面用，组件管理没有启用时为 null |
 | `protect.ts` | 保护名单 |

@@ -2,6 +2,7 @@
 
 import { Gauge } from '@lucide/vue';
 import type { WindowContext, WindowDashboardService } from '@konkon-lab/foxpanel-sdk';
+import { holdComponents } from '../../_shared/window/components-service.ts';
 import { defineAll } from '../../_shared/window/i18n.ts';
 import { cards } from './cards.ts';
 import { messages } from './i18n.ts';
@@ -14,6 +15,7 @@ export default {
   apply(ctx: WindowContext) {
     defineAll(ctx, ...messages);
     ctx.provide('dashboard', service);
+    ctx.inject(['components'], inner => holdComponents(inner as WindowContext));
     ctx.window.page({ id: 'home', title: { 'zh-Hans': '仪表盘', 'zh-Hant': '儀表板', ja: 'ダッシュボード', en: 'Dashboard', ko: '대시보드' }, icon: Gauge, component: HomePage, order: 0 });
   },
 };

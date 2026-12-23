@@ -279,7 +279,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `deepseek` | `yanuo.deepseek` | 没有服务对象：密钥这一项设置写了 `expose`，使用方在 `ctx.exposed.deepseek` 里读 | DeepSeek 三个组件(`requires`) |
 | `usage` | `yanuo.usage` | 共用的组件进程(记账)、主窗口(账本) | 百炼和 DeepSeek 的六个组件记用量(清单里可选，代码里 `ctx.get('usage')`，没有提供者时不记)；组件详情的用量一节和仪表盘的费用卡片由用量组件自己登记 |
 | `telemetry` | `yanuo.telemetry` | 没有服务对象：组件自己按间隔发在线记录 | 没有 |
-| `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`)；往组件详情里放内容的日志、输入法、用量、在线统计、截图翻译、手柄输入组件和本地的合成、翻译服务(可选) |
+| `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`)；打开组件详情的仪表盘、市场、日志、设置(可选)；往组件详情里放内容的日志、输入法、用量、在线统计、截图翻译、手柄输入组件和本地的合成、翻译服务(可选) |
 | `settings` | `yanuo.window-settings` | 主窗口 | 往设置页登记配置的组件 |
 | `dashboard` | `yanuo.window-dashboard` | 主窗口 | 往仪表盘放卡片的用量组件(可选) |
 

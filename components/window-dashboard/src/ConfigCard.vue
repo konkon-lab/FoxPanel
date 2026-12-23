@@ -1,9 +1,10 @@
-<!-- 仪表盘上的快捷设置卡(组件清单的 dashboard 声明)：标题旁是组件开关或「前往设置」，下面按 keys 列出组件的设置项(下拉、设备、开关)；
+<!-- 仪表盘上的快捷设置卡(组件清单的 dashboard 声明)：标题旁是组件开关或「前往设置」(组件管理启用时才有)，下面按 keys 列出组件的设置项(下拉、设备、开关)；
      grow 时撑满所在列的剩余高度 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NSwitch } from 'naive-ui';
-import { fox, locale, openComponent, setConfig, SettingControl, store, textOf } from '@konkon-lab/foxpanel-window';
+import { fox, locale, setConfig, SettingControl, store, textOf } from '@konkon-lab/foxpanel-window';
+import { comps } from '../../_shared/window/components-service.ts';
 
 const props = defineProps<{ id: string; title: string; keys: readonly string[]; toggle?: string | undefined; link?: string | undefined; grow?: boolean }>();
 
@@ -17,7 +18,7 @@ const setOn = (on: boolean): void => void fox.compSet({ kind: 'on', id: props.id
     <div class="card-head">
       <h2>{{ title }}</h2>
       <n-switch v-if="toggle" :value="row.on" :aria-label="toggle" @update:value="setOn" />
-      <button v-if="link" type="button" class="link" @click="openComponent(id)">{{ link }}</button>
+      <button v-if="link && comps" type="button" class="link" @click="comps.openComponent(id)">{{ link }}</button>
     </div>
     <div v-for="d in fields" :key="d.key" class="form-row">
       <span>{{ textOf(d.label, locale) }}</span>

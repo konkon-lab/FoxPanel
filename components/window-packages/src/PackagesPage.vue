@@ -6,7 +6,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { NButton, NDropdown, NSelect } from 'naive-ui';
 import { Check, Plus, RefreshCcw, Rocket } from '@lucide/vue';
-import { fox, locale, openComponent, openGroup, store, textOf } from '@konkon-lab/foxpanel-window';
+import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
@@ -16,7 +16,7 @@ import AskDialog from '../../_shared/window/AskDialog.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
 import InstallFloat from '../../_shared/window/InstallFloat.vue';
 
-// 组件管理提供的显示名、安装流程和错误
+// 组件管理提供的显示名、打开详情、安装流程和错误
 const nameOf = (r: ComponentRow): string => comps.value?.nameOf(r) ?? r.id;
 const pending = computed(() => comps.value?.pending ?? null);
 const installMenu = computed(() => [...comps.value?.installMenu ?? []]);
@@ -35,8 +35,8 @@ function titleOf(e: Entry): string {
 // 点名字：打开组件的详情；组合包打开主组件，没有主组件时打开组合包页
 function open(e: Entry): void {
   const id = e.pack ? e.pack.main : e.key;
-  if (id === null) openGroup(e.key);
-  else openComponent(id);
+  if (id === null) comps.value?.openGroup(e.key);
+  else comps.value?.openComponent(id);
 }
 
 const rows = computed(() => entriesOf(store.comps.rows, store.comps.packs).sort((a, b) => titleOf(a).localeCompare(titleOf(b), locale.value)));

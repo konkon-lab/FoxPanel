@@ -15,13 +15,11 @@ import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { ComponentRow, Locale, LogEntry, VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/types.ts';
 
-// 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」，openComponent 仅记录跳转目标组件
+// 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」
 export { defineMessages, textIn as textOf };
 export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string, params: Readonly<Record<string, string | number>> = {}): string => [locale.value, key, ...Object.values(params)].join(' ');
 export const store = reactive({ comps: { rows: [] as ComponentRow[] } });
-export const opened: string[] = [];
-export const openComponent = (id: string): void => { opened.push(id); };
 
 // 虚拟麦克风一节拿的 fox：读情况一直不应答(情况都经推送来)，推送的监听、发出的操作、打开的地址记下来
 const micListeners: ((view: VirtualMicView) => void)[] = [];
@@ -180,10 +178,13 @@ test('日志框：每行的内容和分段；头部裁剪、尾部新增行时�
   assert.equal(total(), 7);
 });
 
-test('日志框：来源为列表中的组件时显示跳转箭头(compact 时不显示)，文字随界面语言切换', async () => {
+test('日志框：组件管理启用、来源为列表中的组件时显示跳转箭头(compact 时不显示)，点击后经 components 服务打开详情；文字随界面语言切换', async () => {
   const LogLines = await load('../components/window-logs/src/LogLines.vue');
+  const opened: string[] = [];
+  const service = { openComponent(id: string): void { opened.push(id); } } as unknown as WindowComponentsService;
+  comps.value = service;
+  undo.push(() => { comps.value = null; });
   drawn.clear();
-  opened.length = 0;
   store.comps.rows = [];
   locale.value = 'zh-Hans';
   const compact = ref(false);
@@ -206,6 +207,14 @@ test('日志框：来源为列表中的组件时显示跳转箭头(compact 时�
   locale.value = 'en';
   await flush();
   assert.equal(byClass(root, 'go')[0]?.props['title'], 'en log.goto demo');
+
+  // 组件管理停用时没有箭头，重新启用后恢复
+  comps.value = null;
+  await flush();
+  assert.equal(byClass(root, 'go').length, 0);
+  comps.value = service;
+  await flush();
+  assert.equal(byClass(root, 'go').length, 1);
 
   compact.value = true;
   await flush();
