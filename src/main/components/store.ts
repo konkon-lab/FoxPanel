@@ -661,7 +661,7 @@ export class ComponentStore {
   }
 
   // 这些组件要用的服务，沿提供者的 requires 逐层取，其中有页面入口的提供者，按组件顺序。
-  // 每个服务名取生效的提供者
+  // 每个服务名取生效的提供者。部件(清单写了 slot)的页面代码只在所属面板的插槽里加载：不作为服务带进页面，也不沿它的 requires 往下取
   private pageServices(users: readonly Installed[], active: readonly Installed[], s: ComponentSettings): CodeComponent[] {
     const names = users.flatMap(c => needsOf(c.manifest));
     const seen = new Set<string>();
@@ -670,7 +670,7 @@ export class ComponentStore {
       if (seen.has(name)) continue;
       seen.add(name);
       const p = this.serving(name, s, active);
-      if (!p) continue;
+      if (!p || p.manifest.slot !== undefined) continue;
       found.add(p);
       names.push(...needsOf(p.manifest));
     }

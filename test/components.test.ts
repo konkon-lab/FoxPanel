@@ -1353,6 +1353,29 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('面板的计划：部件提供的名字不把它的页面代码作为服务带进页面，也不沿它的 requires 往下取；它只在所属面板的插槽里加载，名字仍在可访问的远程服务里', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  panelComponent(dir, 'a.kb', { slots: { layout: {}, sidepage: {} } });
+  panelComponent(dir, 'a.pad', {}, { requires: { nine: {}, keyboard: {} } });
+  // 键盘面板的布局部件，提供布局名、要按键渲染；侧栏页要同一块面板里的这个布局名
+  component(dir, 'a.nine', { slot: 'layout', provides: ['nine'], requires: { keys: {} } });
+  component(dir, 'a.side', { slot: 'sidepage', requires: { nine: {} } });
+  component(dir, 'a.keys', { provides: ['keys'] });
+  component(dir, 'a.ime', { provides: ['keyboard'] });
+  store.scan([]);
+  const s = { ...EMPTY, order: ['a.kb', 'a.pad', 'a.nine', 'a.side', 'a.keys', 'a.ime'] };
+  const ids = (list: readonly { id: string }[] | undefined): string[] | undefined => list?.map(c => c.id);
+  const [kb, pad] = store.panelPlans(s);
+  // 别的面板的根组件要这个名字：部件和它要的按键渲染都不进该面板的页面
+  assert.deepEqual([pad?.parts, ids(pad?.services), pad?.remotes], [{}, ['a.ime'], ['nine', 'keyboard']]);
+  // 部件自己所在的面板：部件只在插槽里，它要的服务照常加载
+  assert.deepEqual([ids(kb?.parts['layout']), ids(kb?.parts['sidepage']), ids(kb?.services)], [['a.nine'], ['a.side'], ['a.keys']]);
+  // 部件停用：要这个名字的组件不算开着
+  assert.deepEqual(ids(store.panelPlans({ ...s, off: ['a.nine'] })), ['a.kb']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('媒体页面的计划：开着的组件里清单写了 media 入口的，按组件顺序，部件、皮肤、服务都算；够得着的远程服务按这些组件算', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');

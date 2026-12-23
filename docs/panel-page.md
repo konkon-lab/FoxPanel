@@ -34,7 +34,7 @@
 | `id`、`size` | 面板 id；这一页这一刻的宽高(CSS 像素)：清单 `panel` 里写的，或页面自己改成的(页面重载后保持不变) |
 | `root` | 根组件：清单的 `panel.page`，铺满整页 |
 | `parts` | 插槽名 → 这个插槽里的部件，按组件顺序。插槽名来自清单的 `panel.slots`；部件是在用的、清单 `slot` 等于插槽名的组件(有 `page` 入口的，或没有页面代码、清单写了 `data` 和 `renderer` 的部件，如只有布局 JSON 的布局组件) |
-| `services` | 根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者，按组件顺序 |
+| `services` | 根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口的提供者，按组件顺序。部件(清单写了 `slot`)除外：它的页面代码只在所属面板的插槽里加载，也不沿它的 `requires` 往下取 |
 | `remotes` | 这一页够得着的远程服务名：这一页各组件清单 `requires` 写了的名字合在一起，可选的也算 |
 | `skin` | 在用的皮肤 css 地址；没有皮肤时为 `null` |
 | `sound` | 页面出不出声(清单的 `panel.sound`)；为真时宿主装按键音 |

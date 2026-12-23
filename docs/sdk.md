@@ -57,7 +57,7 @@ export default { name: 'me.user', inject: ['clock'], apply(ctx) { ctx.log(String
 ctx.inject(['osc'], sub => { sub.effect(() => sub.osc.on('/avatar/parameters/MuteSelf', v => { … })); });
 ```
 
-服务对象只在提供它的那个运行环境里能 `inject`：共用的组件进程、每个独立的组件进程(`"process": "own"`)、每块面板的页面、媒体页面、主窗口各有自己的 Cordis 根上下文。面板页面里只加载这块面板的根组件、它插槽里的部件，和这些组件 `requires` 的服务里有 `page` 入口的提供者。独立进程里的组件无法 `inject` 共用进程里的服务(如 `osc`)。跨运行环境使用别的组件的功能通过远程服务实现(下一节)；同一个组件的几部分之间用 `ctx.bus`。
+服务对象只在提供它的那个运行环境里能 `inject`：共用的组件进程、每个独立的组件进程(`"process": "own"`)、每块面板的页面、媒体页面、主窗口各有自己的 Cordis 根上下文。面板页面里只加载这块面板的根组件、它插槽里的部件，和这些组件 `requires` 的服务里有 `page` 入口的提供者(部件除外，它只在自己的插槽里加载)。独立进程里的组件无法 `inject` 共用进程里的服务(如 `osc`)。跨运行环境使用别的组件的功能通过远程服务实现(下一节)；同一个组件的几部分之间用 `ctx.bus`。
 
 ### 读别的组件交出的设置(ctx.exposed)
 
