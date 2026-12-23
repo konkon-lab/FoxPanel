@@ -174,7 +174,7 @@ export function coreRig(t: TestContext, config: Record<string, unknown> = {}, ov
   return {
     core, clock, trail, toWindow, toMedia, toPages, processes, panels, toRuntime, contents, dist, data,
     start: async () => {
-      core.start(new Diagnostics(path.join(data, 'diagnostics.json'), platform.version, () => assert.fail('写入诊断记录失败')));
+      core.start(new Diagnostics(path.join(data, 'diagnostics.json'), platform.version, () => assert.fail('写入诊断记录失败'), clock.now));
       await settled();
     },
     exitRuntime: () => { runtime.emit('exit', 0); },

@@ -82,7 +82,7 @@ function rig(t: TestContext): Rig {
   const logged: string[] = [];
   const mic: unknown[][] = [];
   const world = { state: MICS, accept: true };
-  const diagnostics = new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败'));
+  const diagnostics = new Diagnostics(path.join(dir, 'diagnostics.json'), INFO.version, () => assert.fail('写入诊断记录失败'), () => Date.now());
   const log: Log = (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`);
   const hosts = new ComponentHosts({
     fork: (file, { name, env }) => electron.fork(file, [], { serviceName: name, env }),

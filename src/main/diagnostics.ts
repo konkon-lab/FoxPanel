@@ -87,14 +87,17 @@ export class Diagnostics {
   private seq = 0;                                         // 最近一条记录的序号
   private closed = false;
   private readonly warn: () => void;
+  private readonly now: () => number;
   private warned = false;
   private errors = 0;
   private windowEnd = 0;
 
-  constructor(file: string, appVersion: string, warn: () => void) {
+  // warn 在第一次无法写入记录时调用，now 是当前时间(毫秒)
+  constructor(file: string, appVersion: string, warn: () => void, now: () => number) {
     this.file = file;
     this.current = { run: this.run, version: appVersion };
     this.warn = warn;
+    this.now = now;
     let previous: unknown;
     try {
       const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -119,7 +122,7 @@ export class Diagnostics {
 
   // 删除超过保留期和条数上限的记录；时间晚于当前(系统时间回拨)的同样按保留期计算
   private prune(): void {
-    const now = Date.now();
+    const now = this.now();
     this.entries = this.entries.filter(e => Math.abs(now - e.event.time) < TTL).slice(-KEEP);
   }
 
@@ -153,7 +156,7 @@ export class Diagnostics {
   add(input: Issue, source: Run = this.current): void {
     const issue = readIssue(input);
     if (this.closed || !issue) return;
-    const time = Date.now();
+    const time = this.now();
     // 每帧抛错时限制同步写盘，进程退出和组件加载失败单独记录。
     if (issue.type === 'error') {
       // 系统时间回拨时同样重新计数

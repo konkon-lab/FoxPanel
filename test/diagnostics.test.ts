@@ -17,7 +17,8 @@ function rig(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-diagnostics-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'diagnostics.json');
-  const open = (v = '1.0.0-beta.2'): Diagnostics => new Diagnostics(file, v, () => assert.fail('写入失败'));
+  const clock = { now: Date.now() };   // 从当前时间起：上报的组件按系统时间舍弃过期的记录
+  const open = (v = '1.0.0-beta.2'): Diagnostics => new Diagnostics(file, v, () => assert.fail('写入失败'), () => clock.now);
   const book = open();
   const source: DiagnosticsService = {
     run: book.run,
@@ -27,7 +28,7 @@ function rig(t: TestContext) {
     },
     reset: () => book.reset(ID),
   };
-  return { file, open, book, source };
+  return { file, open, book, source, clock };
 }
 
 test('异常摘要只保留异常类别和入口行列号，过滤目录、消息、用户数据和附加字段', t => {
@@ -154,8 +155,7 @@ test('异常中断属于上次运行，正常关闭不多记一次；损坏的�
 });
 
 test('诊断最多保留 128 条，超过七天的记录不再交付', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
-  const { book, open } = rig(t);
+  const { book, open, clock } = rig(t);
   book.watch(ID, 1, () => {});
   book.stop(ID);
   for (let i = 0; i < 130; i++) book.gone('renderer', 'crashed', i);
@@ -164,14 +164,13 @@ test('诊断最多保留 128 条，超过七天的记录不再交付', t => {
   const seen: Diagnostic[] = [];
   next.watch(ID, 2, e => seen.push(e));
   assert.equal(seen[0]?.exitCode, 2);
-  t.mock.timers.tick(7 * 86_400_000);
+  clock.now += 7 * 86_400_000;
   next.ack(ID, 2, seen[0]!.id);
   assert.equal(seen.length, 1);
 });
 
 test('系统时间回拨：已确认和订阅之前的记录不重发，未确认的记录照常交付，错误计数重新开始', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: 10 * 86_400_000 });
-  const { book, open } = rig(t);
+  const { book, open, clock } = rig(t);
   const codes: (number | undefined)[] = [];
   book.gone('gpu', 'crashed', 0);                       // 订阅之前
   book.watch(ID, 1, e => { codes.push(e.exitCode); book.ack(ID, 1, e.id); });
@@ -180,7 +179,7 @@ test('系统时间回拨：已确认和订阅之前的记录不重发，未确�
   assert.equal(codes.length, 21);
   book.stop(ID);
   book.gone('gpu', 'crashed', 2);                       // 尚未交付
-  t.mock.timers.setTime(9 * 86_400_000);
+  clock.now -= 86_400_000;
   book.close();
   const next = open();
   const later: Diagnostic[] = [];
@@ -191,27 +190,25 @@ test('系统时间回拨：已确认和订阅之前的记录不重发，未确�
 });
 
 test('系统时间回拨后同一次运行中的错误计数重新开始', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: 10 * 86_400_000 });
-  const { book, source } = rig(t);
+  const { book, source, clock } = rig(t);
   let n = 0;
   source.on((_e, ack) => { n++; ack(); });
   for (let i = 0; i < 30; i++) book.add(error);
   assert.equal(n, 20);
-  t.mock.timers.setTime(9 * 86_400_000);
+  clock.now -= 86_400_000;
   book.add(error);
   assert.equal(n, 21);
 });
 
 test('同一分钟的错误风暴限制写盘，崩溃仍然记录', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
-  const { book, source } = rig(t);
+  const { book, source, clock } = rig(t);
   const seen: Diagnostic[] = [];
   source.on((e, ack) => { seen.push(e); ack(); });
   for (let i = 0; i < 100; i++) book.add(error);
   book.gone('gpu', 'crashed', 1);
   assert.equal(seen.length, 21);
   assert.equal(seen.at(-1)?.process, 'gpu');
-  t.mock.timers.tick(60_000);
+  clock.now += 60_000;
   book.add(error);
   assert.equal(seen.length, 22);
 });

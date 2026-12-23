@@ -7,7 +7,7 @@ import { STATS_MS, UPDATE_DELAY_MS } from '../src/main/core.ts';
 import { PANELS_ENV } from '../src/main/dev.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
 import { IPC, PAGE_IPC, type ComponentList } from '../src/shared/types.ts';
-import { until, writeComponent, type FakeProcess } from './comp-helpers.ts';
+import { writeComponent, type FakeProcess } from './comp-helpers.ts';
 import { BOARD, coreRig, DISPLAY, MEDIA, settled, SVC, VOICE, WINDOW, type CoreRig } from './core-rig.ts';
 
 const PANEL = 10;   // 第一个面板页面的 webContents 的 id
@@ -58,7 +58,8 @@ test('组件进程启动时依次收到应用信息、面板目录、虚拟麦�
   const started = posted(r, 'logs')[0]?.lines.map(l => [l.source, l.text]) ?? [];
   assert.deepEqual(started.slice(0, 3), [['', 'loaded 4 components'], [DISPLAY, 'service panels started'], [SVC, 'service svc started']]);
   r.core.log('later', 'warn', SVC);
-  await until(() => posted(r, 'logs').length > 1);
+  assert.equal(posted(r, 'logs').length, 1);
+  r.clock.advance(300);
   for (const lines of [posted(r, 'logs').at(-1)?.lines, inWindow(r, IPC.logEvent).at(-1)]) {
     assert.deepEqual((lines as { text: string }[]).at(-1)?.text, 'later');
   }

@@ -267,7 +267,7 @@ export function createCore(platform: Platform): Core {
   const logs = new LogBook(lines => {
     parts?.window.send(IPC.logEvent, lines);
     parts?.hosts.broadcast({ t: 'logs', lines });
-  });
+  }, clock);
   // 写一行运行日志；source = 组件 id，空 = 宿主
   const log: Log = (text, level = 'info', source = '') => logs.add(source, text, level);
 

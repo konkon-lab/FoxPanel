@@ -113,7 +113,7 @@ function createPlatform(): Platform {
 }
 
 function openDiagnostics({ log }: Core): Diagnostics {
-  return diagnostics = new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'));
+  return diagnostics = new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'), systemClock.now);
 }
 
 // 记录正常退出并关闭诊断；已关闭时不做

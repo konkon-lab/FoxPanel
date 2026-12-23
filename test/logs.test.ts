@@ -6,18 +6,22 @@ import path from 'node:path';
 import { LogBook } from '../src/main/logs.ts';
 import { LogFiles, type LogFileOptions } from '../components/window-logs/src/files.ts';
 import type { LogEntry, LogLevel } from '../src/shared/types.ts';
+import { ManualClock } from './manual-clock.ts';
 
 const opts = (dir: string, extra: Partial<LogFileOptions> = {}): LogFileOptions => ({ level: 'info', dir, maxAge: 14, maxSize: 1024 * 1024, ...extra });
 let id = 0;
 const line = (text: string, level: LogLevel = 'info'): LogEntry => ({ id: ++id, time: Date.now(), level, source: '', text });
 
-test('日志：每一行都记进内存(不分等级)，新行合并后推一次', async () => {
+test('日志：每一行都记进内存(不分等级)，新行合并后推一次', () => {
   const pushed: LogEntry[][] = [];
-  const book = new LogBook(lines => pushed.push(lines));
+  const clock = new ManualClock();
+  const book = new LogBook(lines => pushed.push(lines), clock);
   book.add('', 'started');
   book.add('yanuo.tts', 'synthesize failed', 'warn');
   assert.deepEqual(book.list.map(l => [l.source, l.level, l.text]), [['', 'info', 'started'], ['yanuo.tts', 'warn', 'synthesize failed']]);
-  await new Promise(r => setTimeout(r, 400));
+  clock.advance(299);
+  assert.equal(pushed.length, 0);
+  clock.advance(1);
   assert.equal(pushed.length, 1);
   assert.equal(pushed[0]?.length, 2);
   book.stop();
