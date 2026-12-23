@@ -202,15 +202,43 @@ export class ComponentHost {
   // 进程发来的值按消息的信封收窄(见 isFromProcess)；不是消息的丢弃并写一行警告(同一种 WARN_MS 内一行)
   private read(raw: unknown): FromProcess | null {
     if (isFromProcess(raw)) return raw;
-    const kind = isObject(raw) && typeof raw['t'] === 'string' ? raw['t'].slice(0, KIND_MAX) : '';
-    if (this.fresh(kind)) this.deps.log(`component host sent a malformed message${kind ? ` (${kind})` : ''}`, 'warn');
+    this.malformed(isObject(raw) && typeof raw['t'] === 'string' ? raw['t'].slice(0, KIND_MAX) : '');
     return null;
+  }
+
+  // 丢弃一条种类为 kind(无法得知时为空串)、格式无效的消息：写一行警告(同一种 WARN_MS 内一行)
+  private malformed(kind: string): void {
+    if (this.fresh(kind)) this.deps.log(`component host sent a malformed message${kind ? ` (${kind})` : ''}`, 'warn');
+  }
+
+  // 组件的一行日志：文字不是字符串时丢弃，级别不认识时按 info
+  private logged({ id, text, level }: { id: string; text: unknown; level?: unknown }): void {
+    if (typeof text !== 'string') return this.malformed('log');
+    this.deps.log(text, level === 'warn' || level === 'error' ? level : 'info', id);
+  }
+
+  // 一个组件的加载结果：仅接受本进程加载的组件发出的；error 为非空字符串时是加载失败，有值而不是字符串时丢弃
+  private loaded({ id, error, stack }: { id: string; error?: unknown; stack?: unknown }): void {
+    if (!this.runs(id)) return;
+    if (error !== undefined && typeof error !== 'string') return this.malformed('loaded');
+    if (error) {
+      this.deps.diagnostics.add({ type: 'load-failed', process: 'component', ...this.source(id), ...exceptionSummary(stack) });
+      this.errors.set(id, error);
+      this.deps.log(`load failed: ${error}`, 'error', id);
+    } else this.errors.delete(id);
+    this.deps.changed();
+  }
+
+  // 组件发出的总线消息：频道不是字符串时丢弃
+  private onBus({ channel, data }: { channel: unknown; data: unknown }): void {
+    if (typeof channel === 'string') this.deps.bus(channel, data);
+    else this.malformed('bus');
   }
 
   // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入。
   // exited 为真表示进程已退出：其取用已失效，迟到的放掉不转交(各进程的取用编号均从 1 起，本宿主随后启动的进程可能有同编号的取用)
   private onLeaving(p: HostProcess, m: FromProcess, exited: boolean): void {
-    if (m.t === 'log') this.deps.log(m.text, m.level ?? 'info', m.id);
+    if (m.t === 'log') this.logged(m);
     else if (m.t === 'exception') this.deps.diagnostics.add({ type: 'error', process: 'component', ...exceptionSummary(m.stack) });
     else if (m.t === 'xrRelease') {
       if (!exited) this.deps.xr(m, this);
@@ -314,17 +342,11 @@ export class ComponentHost {
       case 'exception':
         this.deps.diagnostics.add({ type: 'error', process: 'component', ...this.source(m.id), ...exceptionSummary(m.stack) });
         return;
-      case 'loaded':
-        if (m.error) {
-          this.deps.diagnostics.add({ type: 'load-failed', process: 'component', ...this.source(m.id), ...exceptionSummary(m.stack) });
-          this.errors.set(m.id, m.error);
-          this.deps.log(`load failed: ${m.error}`, 'error', m.id);
-        } else this.errors.delete(m.id);
-        return this.deps.changed();
+      case 'loaded': return this.loaded(m);
       case 'storage': return this.post(this.stored(m));
       case 'stopped': return;   // 仅正在停止的进程会发，由 end() 处理
-      case 'bus': return this.deps.bus(m.channel, m.data);
-      case 'log': return this.deps.log(m.text, m.level ?? 'info', m.id);
+      case 'bus': return this.onBus(m);
+      case 'log': return this.logged(m);
       case 'status': {
         if (!this.runs(m.id)) return;
         const item = parseStatusItem(m.item);

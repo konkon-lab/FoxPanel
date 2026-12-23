@@ -596,6 +596,46 @@ test('进程发来的值先按信封收窄：种类不认识、发送组件不�
   assert.equal(r.relay.length, 1);
 });
 
+test('信封合格而内容不合格的日志、加载结果、总线消息：文字不是字符串的日志、错误不是字符串的加载结果、频道不是字符串的总线消息丢弃并写警告；日志的级别不认识时按 info', t => {
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.own', true)]);
+  const [shared, own] = electron.forked;
+  const malformed = (kind: string): string => `warn  component host sent a malformed message (${kind})`;
+  for (const level of [undefined, 'warn', 'error', 'debug', '', 7, {}]) shared?.emit('message', { t: 'log', id: 'a.x', text: `level ${JSON.stringify(level)}`, level });
+  assert.deepEqual(r.logged, [
+    'info a.x level undefined', 'warn a.x level "warn"', 'error a.x level "error"',
+    'info a.x level "debug"', 'info a.x level ""', 'info a.x level 7', 'info a.x level {}',
+  ]);
+
+  r.logged.length = 0;
+  shared?.emit('message', { t: 'log', id: 'a.x', text: { a: 1 }, level: 'error' });
+  assert.deepEqual(r.logged, [malformed('log')]);
+
+  // 加载结果：错误的类型不对时已记录的错误保持不变
+  say(shared, { t: 'loaded', id: 'a.x', error: 'boom' });
+  const changed = r.changed();
+  r.logged.length = 0;
+  for (const error of [{ message: 'x' }, 5, null]) shared?.emit('message', { t: 'loaded', id: 'a.x', error });
+  assert.deepEqual([r.logged, [...r.hosts.errors], r.changed()], [[malformed('loaded')], [['a.x', 'boom']], changed]);
+  // 不在本进程列表里的组件的加载结果不处理
+  say(shared, { t: 'loaded', id: 'a.own', error: 'not here' });
+  assert.deepEqual([r.logged.length, [...r.hosts.errors], r.changed()], [1, [['a.x', 'boom']], changed]);
+  say(shared, { t: 'loaded', id: 'a.x' });
+  assert.deepEqual([[...r.hosts.errors], r.changed()], [[], changed + 1]);
+
+  r.logged.length = 0;
+  const sent = own?.sent.length;
+  shared?.emit('message', { t: 'bus', channel: 5, data: 1 });
+  assert.deepEqual([r.logged, r.bus, own?.sent.length], [[malformed('bus')], [], sent]);
+
+  // 正在停止的进程的日志按同样的规则
+  r.hosts.load([comp('a.x')]);
+  r.logged.length = 0;
+  own?.emit('message', { t: 'log', id: 'a.own', text: 'bye', level: 7 });
+  own?.emit('message', { t: 'log', id: 'a.own', text: 7 });
+  assert.deepEqual(r.logged, ['info a.own bye', malformed('log')]);
+});
+
 test('正在停止的进程发来的消息：虚拟麦克风调用不交给核心、不回复，远程服务、面板页面、通用请求、总线不处理；日志和组件数据照常处理，进程退出后亦然', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
