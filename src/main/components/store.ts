@@ -14,6 +14,7 @@ import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shar
 import type { BrokenComponent, CanvasPlan, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PackInfo, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import type { XrFragment } from '../../shared/xr-thread.ts';
+import { insideDir } from '../paths.ts';
 import { configOf, isPick, readPreinstalled, secretKey, sortByOrder } from './settings.ts';
 
 export interface Installed {
@@ -111,12 +112,6 @@ const mtimeOf = (file: string): number => {
     return 0;
   }
 };
-
-// 目录内的文件 root/rel；越出目录时为 null
-export function insideDir(root: string, rel: string): string | null {
-  const file = path.resolve(root, rel);
-  return file.startsWith(root + path.sep) ? file : null;
-}
 
 // 文件夹里有 Lua 脚本(rime 用)；only = 最外层只看这些名字
 function hasLua(dir: string, only?: readonly string[]): boolean {

@@ -37,7 +37,7 @@ registerHooks({
 
 // protocol.ts 导入 electron：在假模块装好之后加载
 const { COMPONENT_CSP, handleScheme, resolveFox } = await import('../src/main/components/protocol.ts');
-const { insideDir } = await import('../src/main/components/store.ts');
+const { insideDir } = await import('../src/main/paths.ts');
 
 test('地址解析：fox://host 是页面宿主的文件，路径不带开头的斜杠、解了码，忽略 ? 和 # 之后的部分', () => {
   assert.deepEqual(resolveFox('fox://host/media.html'), { kind: 'host', rel: 'media.html' });

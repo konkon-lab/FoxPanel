@@ -6,7 +6,7 @@
 import { net, protocol } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { isComponentId } from '../../shared/manifest.ts';
-import { insideDir } from './store.ts';
+import { insideDir } from '../paths.ts';
 
 const SCHEME = 'fox';
 const PANEL_SUFFIX = '.panel';   // 面板页面的主机名：面板 id 加这个后缀

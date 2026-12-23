@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ComponentResult, DirListing } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
+import { insideDir } from './paths.ts';
 
 const OUTSIDE = '路径不在数据文件夹里';
 
@@ -13,8 +14,8 @@ const relOf = (rel: unknown): string => (typeof rel === 'string' ? rel : '');
 // 数据文件夹里的路径(rel 用 / 分隔，空 = 数据文件夹本身)；越出数据文件夹时为 null
 export function dataPath(root: string, rel: unknown): string | null {
   const base = path.resolve(root);
-  const file = path.resolve(base, relOf(rel));
-  return file === base || file.startsWith(base + path.sep) ? file : null;
+  const inner = relOf(rel);
+  return path.resolve(base, inner) === base ? base : insideDir(base, inner);
 }
 
 // rel 下的子文件夹，按名字排序
