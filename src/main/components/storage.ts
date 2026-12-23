@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { StorageOp } from '../../shared/host-protocol.ts';
+import type { StorageOp } from '../../shared/public/services.ts';
 import { isComponentId } from '../../shared/manifest.ts';
 import { isObject } from '../../shared/util.ts';
 

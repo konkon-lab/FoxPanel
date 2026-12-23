@@ -1,10 +1,10 @@
 // 组件的 ctx.relay(组件进程一侧)：用远程服务(生效的提供方或全部提供方)、登记成提供方、接宿主转来的调用。
 
-import type { RelayService, RemoteOptions, Serving } from '@konkon-lab/foxpanel-sdk';
 import { relayOver, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
 import type { AppInfo, RelayProvider, ToProcess } from '../shared/host-protocol.ts';
 import { everyServices } from '../shared/manifest.ts';
 import type { Caller } from '../shared/public/base.ts';
+import type { RelayService, RemoteOptions, Serving } from '../shared/public/services.ts';
 import { errorText } from '../shared/util.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';

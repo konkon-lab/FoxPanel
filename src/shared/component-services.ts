@@ -2,8 +2,8 @@
 // 组件进程、面板页面、媒体页面、主窗口共用。
 
 import type { Context, Fiber, Plugin } from 'cordis';
-import type { BusService, RelayService, RemoteOptions, Serving, StorageService } from '@konkon-lab/foxpanel-sdk';
-import type { RelayProvider, StorageOp } from './host-protocol.ts';
+import type { RelayProvider } from './host-protocol.ts';
+import type { BusService, RelayService, RemoteOptions, Serving, StorageOp, StorageService } from './public/services.ts';
 
 // 组件自己的数据：每次读写交给 call(组件进程发消息给宿主，页面走 IPC)
 export function storageOver(call: (op: StorageOp) => Promise<unknown>): StorageService {

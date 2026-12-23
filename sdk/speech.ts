@@ -17,3 +17,9 @@ export interface SynthesizerCalls {
   // 将一句文字合成为音频；出错时调用失败。预装的语音合成组件最多等待 45 秒，返回值不是 { audio: Uint8Array, mime: 字符串 } 时该句不播放
   synthesize(text: string): SynthesizedAudio;
 }
+
+declare module '../src/shared/public/services.ts' {
+  interface RemoteMap {
+    synthesizer: { state: SynthesizerState; calls: SynthesizerCalls };
+  }
+}

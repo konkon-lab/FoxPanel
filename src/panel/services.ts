@@ -1,10 +1,10 @@
 // 面板页面、媒体页面、画布页面共用的组件服务和组件加载：日志、组件自己的数据、总线、远程服务。
 
 import type { Context, Fiber, Plugin } from 'cordis';
-import type { StorageService } from '@konkon-lab/foxpanel-sdk';
 import { createRelay } from './relay.ts';
 import { createBus, importPlugin, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
 import type { LogLevel } from '../shared/public/base.ts';
+import type { StorageService } from '../shared/public/services.ts';
 import type { PageApi, PageComponent } from '../shared/types.ts';
 import { errorText, plainApi } from '../shared/util.ts';
 

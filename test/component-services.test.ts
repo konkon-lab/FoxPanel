@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBus, storageOver } from '../src/shared/component-services.ts';
-import type { StorageOp } from '../src/shared/host-protocol.ts';
+import type { StorageOp } from '../src/shared/public/services.ts';
 
 test('总线：send 送给本环境的监听并转发；转来的消息只送本环境；一个监听出错不影响别的', () => {
   const forwarded: [string, unknown][] = [];

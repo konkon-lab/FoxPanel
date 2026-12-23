@@ -28,3 +28,9 @@ export interface RecognizerCalls {
   end(session: number): void;                      // 说完了，音频到此为止；停下之后才出结果的实现这时把结果出完
   cancel(session: number): void;                   // 取消本次及之前的所有识别：其结果不再发布
 }
+
+declare module '../src/shared/public/services.ts' {
+  interface RemoteMap {
+    recognizer: { state: RecognizerState; calls: RecognizerCalls };
+  }
+}

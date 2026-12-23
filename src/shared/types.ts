@@ -1,11 +1,11 @@
 // 主进程、preload、页面共用的类型和 IPC 通道名。
 
-import type { StorageOp } from './host-protocol.ts';
 import type { LanguageSetting, Locale, LogEntry, LogLevel, StatusItem, Text } from './public/base.ts';
 import type {
   ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentSettings, MarketItem, MarketPackage, MarketSettings, NpmOp,
 } from './public/components.ts';
 import type { PanelAnchor, PanelPiece, PanelSpawn } from './public/manifest.ts';
+import type { StorageOp } from './public/services.ts';
 
 export const DEFAULT_MARKET: MarketSettings = { registry: 'https://registry.npmmirror.com', scripts: false };
 

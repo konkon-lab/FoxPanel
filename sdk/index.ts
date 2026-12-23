@@ -7,20 +7,15 @@
 // 页面里的组件要用，清单的 requires 里要有这个名字(没有提供者也能工作的写 { "optional": true })。
 // 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面中的 kb 服务，及其定义的 output、dictation、translation、keyboard-engine 四个远程服务)位于 keyboard.ts；
 // 平台的三份能力约定(任何功能均可使用)：合成服务 synthesizer 位于 speech.ts，翻译服务 translator 位于 translation.ts，识别服务 recognizer 位于 dictation.ts，均由本文件一并导出。
-// 手柄输入的约定(显示方交给手柄输入面板的事件)位于 pad.ts。
+// 显示方的约定(远程服务 panels)位于 panels.ts；手柄输入的约定(显示方交给手柄输入面板的事件)位于 pad.ts。
 
 import type { Context } from 'cordis';
-import type { ShallowRef } from 'vue';
-import type { RecognizerCalls, RecognizerState } from './dictation.ts';
-import type {
-  DictationCalls, DictationState, KbEvents, KbService, KeyboardCalls, KeyboardEngineCalls, KeyboardEngineState, KeyboardState, OutputCalls, OutputState, TranslationCalls, TranslationState,
-} from './keyboard.ts';
-import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
-import type { TranslatorCalls, TranslatorState } from './translation.ts';
+import type { KbEvents, KbService } from './keyboard.ts';
 import type { XrService } from './xr.ts';
-import type { Caller, Locale, LogEntry, LogLevel, StatusItem, Text } from '../src/shared/public/base.ts';
-import type { Manifest, PanelAnchor, PanelScale, SettingDef } from '../src/shared/public/manifest.ts';
+import type { Locale, LogEntry, LogLevel, StatusItem, Text } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';
+import type { Manifest, PanelScale, SettingDef } from '../src/shared/public/manifest.ts';
+import type { BusService, ReadStateService, RelayService, StorageService } from '../src/shared/public/services.ts';
 import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { AppInfo, Diagnostic, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Diagnostic } from '../src/shared/host-protocol.ts';
@@ -38,6 +33,10 @@ export type {
   XrPose, XrRoom, XrService, XrSession, XrSource, XrSpace, XrVec3,
 } from './xr.ts';
 export type { Caller, LanguageSetting, Locale, LogEntry, LogLevel, Messages, StatusItem, Text } from '../src/shared/public/base.ts';
+export type {
+  BusService, Provided, ReadStateService, RelayService, Remote, RemoteEvery, RemoteMap, RemoteOptions, Served, Serving, StorageService,
+} from '../src/shared/public/services.ts';
+export type { ControllerKind, DisplayOptions, PanelPatch, PanelsCalls, PanelsState, PanelView } from './panels.ts';
 export type { PadInput, PadKey } from './pad.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { CloseAction, PanelInfo, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
@@ -45,206 +44,6 @@ export type {
   ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, MarketItem, MarketPack, MarketPackage, MarketSettings, MarketSummary, NpmOp, PackInfo,
 } from '../src/shared/public/components.ts';
 export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/public/manifest.ts';
-
-// ---------- 两边都有 ----------
-
-// 组件自己的数据(JSON 值)，页面和主进程两侧是同一份；卸载组件时删除
-export interface StorageService {
-  get<T = unknown>(key: string): Promise<T | null>;
-  set(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<void>;
-}
-
-// 页面和主进程组件之间的消息；频道名用「组件id/名字」。面板页面和媒体页面里只能发、只能收这一页加载的组件的频道，
-// 一条消息存成 JSON 不超过 256 KB。core/ 开头的频道是核心发的通知(页面也能收)：core/component-removed = 一个组件卸载完了，数据是它的 id
-export interface BusService {
-  send(channel: string, data?: unknown): void;
-  on(channel: string, fn: (data: unknown) => void): () => void;   // 返回取消函数；组件卸载时自动取消
-}
-
-// 本组件的状态(主窗口、面板页面里读)：主进程部分用 ctx.state.set 发布的最新一份，响应式；
-// 没发布过、主进程部分不在(没加载、卸载了、进程退出了)时为 null。值是 unknown，自己收窄。媒体页面、画布页面里没有
-export interface ReadStateService {
-  readonly value: ShallowRef<unknown>;
-}
-
-// ---------- 远程服务 ----------
-
-// 约定好的远程服务：名字 → 状态和能调的方法。别的组件用声明合并往里加自己的：
-// declare module '@konkon-lab/foxpanel-sdk' { interface RemoteMap { 名字: { state: …; calls: … } } }
-export interface RemoteMap {
-  keyboard: { state: KeyboardState; calls: KeyboardCalls };
-  'keyboard-engine': { state: KeyboardEngineState; calls: KeyboardEngineCalls };
-  panels: { state: PanelsState; calls: PanelsCalls };
-  output: { state: OutputState; calls: OutputCalls };
-  dictation: { state: DictationState; calls: DictationCalls };
-  translation: { state: TranslationState; calls: TranslationCalls };
-  synthesizer: { state: SynthesizerState; calls: SynthesizerCalls };
-  translator: { state: TranslatorState; calls: TranslatorCalls };
-  recognizer: { state: RecognizerState; calls: RecognizerCalls };
-}
-
-// 一个方法的参数和结果(结果是 promise 时取它给出的值)
-type CallArgs<F> = F extends (...args: infer A) => unknown ? A : never;
-type CallResult<F> = F extends (...args: never[]) => infer R ? Awaited<R> : never;
-
-// 用一个远程服务：读它的状态、调它的方法。S 是状态，M 是方法表。
-// 方法名由字母、数字、下划线、$ 组成，不以数字开头，最长 64 个字符；参数是普通数据(普通对象、数组、基本类型、BigInt、二进制缓冲和它的视图)，
-// 存成 JSON 不超过 64 KB(二进制按字节数算)。不合格的调用宿主不转给提供方。结果按结构化克隆原样交回，宿主不看内容、不限大小
-export interface Remote<S, M> {
-  readonly state: Readonly<S> | null;             // 没有提供者、或它还没发布过时为 null；页面里是响应式的(Vue)
-  readonly provider: string | null;               // 生效的提供方的组件 id，没有生效的提供方时为 null；页面里是响应式的(Vue)
-  // 生效的提供方发布了状态、或生效的提供方换了时回调(登记时不调)：每次发布各回调一次，按发布的先后，内容和上一份一样的也回调。
-  // 返回取消函数，组件卸载时自动取消
-  watch(fn: (state: Readonly<S> | null) => void): () => void;
-  // 等结果：方法名或参数不合格、没有提供者、方法不存在、提供方出错或已停止、生效的提供方变更、超时(默认 15 秒，见 RemoteOptions)未返回时失败
-  call<K extends keyof M>(method: K, ...args: CallArgs<M[K]>): Promise<CallResult<M[K]>>;
-  // 不等结果：交给宿主就返回，同一个组件进程或页面发的按先后送到提供方；无法送达(没有提供者、方法名或参数不合格)时忽略
-  tell<K extends keyof M>(method: K, ...args: CallArgs<M[K]>): void;
-}
-
-// 远程服务的一个提供方：组件 id 和它发布的状态(还没发布过时为 null)
-export interface Provided<S> {
-  readonly component: string;
-  readonly state: Readonly<S> | null;
-}
-
-// 用一个远程服务的全部提供方(同一个名字由几个组件各自实现、同时都在用的服务；清单 requires 里给它写 { "every": true })：
-// 读名单和各自的状态，指定组件调它的方法。方法名和参数的要求同 Remote；component 不在名单里时等结果的调用失败、不等结果的调用予以忽略。
-// 等结果的调用在该提供方撤销或重新登记、其组件停用或停止、超时未返回时失败；生效的提供方换了不影响它
-export interface RemoteEvery<S, M> {
-  readonly list: readonly Provided<S>[];          // 登记了的提供方，按组件顺序；宿主通知之前为空
-  // 名单变了、或哪个提供方发布了状态时回调(登记时不调)：每次发布各回调一次，按发布的先后，内容和上一份一样的也回调；
-  // 其他提供方发布时，同一份状态会随名单再次回调。返回取消函数，组件卸载时自动取消
-  watch(fn: (list: readonly Provided<S>[]) => void): () => void;
-  call<K extends keyof M>(component: string, method: K, ...args: CallArgs<M[K]>): Promise<CallResult<M[K]>>;
-  tell<K extends keyof M>(component: string, method: K, ...args: CallArgs<M[K]>): void;
-}
-
-// 提供方的实现：一个普通对象，方法是它自己的属性；第一个参数是宿主填的调用者，其余参数以 unknown 接收，由实现自行收窄
-export type Served<M> = { [K in keyof M]: (caller: Caller, ...args: unknown[]) => unknown };
-
-// 提供方手里的把手
-export interface Serving<S> {
-  // 这个登记生效着。只用一个的服务：本组件是这个名字选用的提供者；没有选用记录时，同名的提供者(在用、清单 provides 里有这个名字的组件)
-  // 只有它一个。这样的登记发布的状态 use 的订阅方看得到，调用都交给它。
-  // 全部提供者都用的服务(有装着的组件在清单 requires 里给它写了 { "every": true })：登记均生效。
-  // 待命时(选用的不是它)、宿主尚未通知时、撤销之后为 false
-  readonly active: boolean;
-  watch(fn: (active: boolean) => void): () => void;   // 是否生效发生变化时回调(登记时不调用)；返回取消函数，撤销登记或组件卸载时自动取消
-  // 这个登记被用着：登记生效，并且有在用的组件在清单 requires 里写了这个名字(按清单算，不看实际订阅)。
-  // 宿主尚未通知时、撤销之后为 false
-  readonly used: boolean;
-  // used 变了时回调(登记时不调用，订阅后自己读一次 used)；返回取消函数，撤销登记或组件卸载时自动取消
-  watchUsed(fn: (used: boolean) => void): () => void;
-  // 发布状态(整份)：生效时发给 use 的订阅方，待命期间发布的状态，在生效后由订阅方接收最近一份；用 every 的组件在名单里随时看得到。
-  // 发到订阅方的每次发布，订阅方的 watch 各回调一次，按发布的先后；宿主不合并、不比较内容
-  publish(state: S): void;
-  close(): void;                                  // 撤销登记；组件卸载时自动撤销
-}
-
-// 取一个远程服务的把手时的选项
-export interface RemoteOptions {
-  // 这个把手发的等结果的调用(call)等多久(毫秒)：宿主夹在 15 秒到 60 秒之间，不写时 15 秒
-  waitMs?: number;
-}
-
-export interface RelayService {
-  // 使用生效的提供方，用于只用一个的服务；全部提供者都用的服务取到的状态和 provider 一直是 null，调用失败。
-  // options 仅在主进程组件中起作用，页面中的组件传入也会被忽略(页面发的调用都等 15 秒)。
-  // 同一个组件对同一个名字再取一次时，后一次给的 waitMs 对这个名字起作用，没给时沿用之前给的
-  use<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调(页面里调会抛出异常)：这个名字的全部提供方，名字在清单 requires 里写 { "every": true }。options 同 use，和 use 的把手各记各的
-  every<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): RemoteEvery<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调，清单的 provides 里要有 name。全部提供者都用的服务，登记均生效。
-  // 只用一个的服务，同名的提供者有几个在用时，所选用的提供者生效，其余处于待命状态：
-  // 用户选用了别的才换；所选用的提供者停用或未登记(加载出错、尚未加载完成)时，其他提供者不替代生效，没有选用记录而在用的不止一个时都不生效。
-  // 是否生效通过返回的把手查询(active、watch)
-  serve<N extends keyof RemoteMap>(name: N, impl: Served<RemoteMap[N]['calls']>): Serving<RemoteMap[N]['state']>;
-}
-
-// ---------- 显示方的约定(远程服务 panels) ----------
-
-// 显示方：把面板页面显示出来并处理交互的主进程组件。每块面板是否打开、位置、附着对象、宽度、是否锁定均由显示方管理，存在它自己的组件数据里。
-// 选项、同时显示的上限、两个快捷位指向哪块面板是显示方自己的设置(在组件页改)，状态里照设置给出。
-// 面板进目录时(显示方第一次见到它，或者它的组件关掉后又打开)算打开；如需隐藏某块面板，请停用其组件
-
-// 一块面板在显示方那里的状态
-export interface PanelView {
-  id: string;                      // 面板 id(等于组件 id)
-  name: Text;
-  icon?: string;                   // 图标地址(svg)
-  // 打开着；被总开关收起着的也算。面板用自己的收起按钮(ctx.panel.hide)收起后是 false，通过总开关显示面板时(toggleAll)一并恢复
-  open: boolean;
-  // 这一刻在显示：打开着、没被总开关收起、显示方连着、没超过同时显示的上限；附着在头显或手上的还要那个设备在，
-  // 抬手才显示的还要正面朝向眼睛
-  visible: boolean;
-  pinned: boolean;                 // 常显：总开关不收起它
-  locked: boolean;                 // 锁定：不能抓、不能缩放，点击照常
-  // 附着在哪：world = 留在空间里，head = 跟着头显，left / right = 跟着左手 / 右手的手柄。面板第一次出现时取清单的值，
-  // 清单写附着在手上的一开始锁着
-  anchor: PanelAnchor;
-  glance: boolean;                 // 抬手才显示：附着在手上时只在正面朝向眼睛时显示；附着在别处时不起作用
-  meters: number;                  // 宽度(米)，在 minMeters 和 maxMeters 之间：页面是清单里的宽度时的，页面改了自己的宽度的，显示出来的等比变
-  minMeters: number;               // 能缩放到的宽度范围(米)，清单里声明的
-  maxMeters: number;
-  quick: 0 | 1 | 2;                // 显示方的设置里指向它的快捷位，0 = 没有
-  error?: string;                  // 出错停用的原因；出错的面板算关着(open 为 false)，再打开、总开关显示面板、显示方重新连上时重试
-}
-
-// 显示方的选项
-export interface DisplayOptions {
-  blockInput: boolean;             // 指着或抓着面板时挡住游戏按键
-  grabDelay: 0 | 0.15 | 0.4;       // 抓取延迟(秒)：握把按住这么久面板才跟手；附着在手上的面板固定 0.4 秒
-  stretch: boolean;                // 双手缩放
-  snap: boolean;                   // 松手时吸正
-  // 面板由不显示变成显示时(总开关恢复、快捷位键、打开、重连后重建都算)的摆放：不动 / 只拉回不在面前的 / 每次重排；
-  // 仅作用于留在空间中的面板，附着在头显或手上的不受影响
-  recenter: 'never' | 'away' | 'always';
-}
-
-export interface PanelsState {
-  headset?: string;                // 显示方连接的头显型号
-  display: Text;                   // 显示方的名字
-  connected: boolean;              // 显示方连上了；没连上时面板都不在显示，布局照常能改
-  stowed: boolean;                 // 有面板被总开关收起着：toggleAll 会恢复它们
-  locked: boolean;                 // 全局锁：所有面板都不能抓、不能缩放
-  limit: number;                   // 同时显示的上限(块)；打开着的面板多过它时快捷位指向的面板优先占用名额，其余的只显示目录里靠前的
-  options: DisplayOptions;
-  panels: PanelView[];             // 面板目录里的每一块，按组件顺序
-  controller: ControllerKind | null;   // 已连接手柄的种类；未连接、没有手柄或显示方不区分种类时为 null
-}
-
-// 手柄的种类：touch = Meta(Oculus) Touch 和按键布局相同的 PICO 手柄，index = Valve Index，vive = HTC Vive，other = 其他
-export type ControllerKind = 'touch' | 'index' | 'vive' | 'other';
-
-// 一块面板能改的项
-export type PanelPatch = Partial<Pick<PanelView, 'pinned' | 'locked' | 'meters' | 'anchor' | 'glance'>>;
-
-// 参数不对、目录里没有这块面板的调用不做任何事；结果都从状态里看
-export interface PanelsCalls {
-  // 打开或关掉一块面板，不动别的。有面板被总开关收起着时打开的这一块单独显示；显示着的已到上限时打不开(快捷位指向的面板除外)。
-  // 关闭后保留位置和大小；已关闭的面板在总开关显示面板时一并恢复
-  open(id: string, on: boolean): void;
-  // 总开关：有面板藏着 → 全部显示；否则把打开着的非常显面板整组收起；两样都没有时不做任何事(出错停用的面板重试)。
-  // 隐藏状态 = 存在被总开关收起的面板(状态里的 stowed)，或者目录里有关着的面板(用自己的收起按钮、快捷位键、open(id, false) 关掉的；
-  // 有没有快捷位指向它都算)。
-  // 全部显示 = 恢复被收起的那一组，关着的面板都打开，出错停用的重试；打开着的多过上限时照上限的规则显示：
-  // 快捷位指向的面板占着位置，其余的只显示目录里靠前的。
-  // 出错停用的面板(没被关掉、只是带着 error 停用着)不算藏着，别的面板显示着时照样整组收起
-  toggleAll(): void;
-  // 到面前：打开这块面板并按清单的 spawn 重新放到面前；不写 id = 显示着的面板都重新放。附着在头显或手上的面板位置不动
-  summon(id?: string): void;
-  // 回到清单的默认值：附着在哪、抬手才显示、宽度照清单，位置回到默认(留在空间里的按清单的 spawn 放到面前，附着的回到那个设备的默认位置)，
-  // 锁定照清单的附着对象(在手上的锁着，别的不锁)；常显不动
-  reset(id: string): void;
-  // 改一块面板，只改给了的项。meters 夹在这块面板的 minMeters 和 maxMeters 之间；设为常显的面板被总开关收起着时显示出来。
-  // anchor 变了时位置回到新附着对象的默认位置(world 是放到面前)；变成 left / right 时抬手才显示、锁着，宽度超过 0.3 米的缩到 0.3 米
-  // (不小于 minMeters)——同一次调用中指定的 glance、locked、meters 按指定值生效
-  set(id: string, patch: PanelPatch): void;
-  lockAll(on: boolean): void;      // 全局锁
-  bindings(): void;                // 在桌面上打开显示方的手柄按键绑定界面；未连接或显示方没有该界面时不执行任何操作
-}
 
 // ---------- 页面组件 ----------
 

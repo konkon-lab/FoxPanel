@@ -3,8 +3,8 @@
 // 内容没变的字段不触发依赖它的计算和渲染。
 
 import { reactive, shallowRef, toRaw } from 'vue';
-import type { RelayService } from '@konkon-lab/foxpanel-sdk';
 import { relayOver, type RemoteCore } from '../shared/component-services.ts';
+import type { RelayService } from '../shared/public/services.ts';
 import type { PageApi } from '../shared/types.ts';
 import { isObject } from '../shared/util.ts';
 

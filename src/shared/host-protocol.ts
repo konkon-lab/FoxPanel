@@ -2,6 +2,7 @@
 
 import type { Caller, Locale, LogEntry, LogLevel, Text } from './public/base.ts';
 import type { Manifest } from './public/manifest.ts';
+import type { StorageOp } from './public/services.ts';
 import type { PanelInfo, VirtualMicState } from './types.ts';
 import { isObject } from './util.ts';
 import type { XrToProcess, XrRequest } from './xr-thread.ts';
@@ -33,11 +34,6 @@ export interface HostComponent {
 
 // 一个组件条目的签名：条目的任一项有变化(设置、交出的设置、入口文件的修改时间等)时不同。组件进程据此重新加载组件，宿主据此得知哪些组件将重新加载
 export const signatureOf = (c: HostComponent): string => JSON.stringify(c);
-
-export type StorageOp =
-  | { op: 'get'; key: string }
-  | { op: 'set'; key: string; value: unknown }
-  | { op: 'delete'; key: string };
 
 // 宿主推给全部组件进程的应用信息
 export interface AppInfo {

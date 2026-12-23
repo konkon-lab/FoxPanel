@@ -15,3 +15,9 @@ export interface TranslatorCalls {
   // 出错、不会这个目标语言时调用失败。须在 10 秒内返回，调用方最多等待 12 秒；返回非空文字以外的结果也视为失败
   translate(text: string, target: string, prompt: string): string;
 }
+
+declare module '../src/shared/public/services.ts' {
+  interface RemoteMap {
+    translator: { state: TranslatorState; calls: TranslatorCalls };
+  }
+}

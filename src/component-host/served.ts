@@ -1,9 +1,9 @@
 // 组件进程里组件登记的远程服务(提供侧)：实现、宿主说的生效没有、有没有人用，和两者变化时的回调。
 // 有没有人用由本进程按生效状态和应用信息算出，不经宿主
 
-import type { Serving } from '@konkon-lab/foxpanel-sdk';
 import type { AppInfo } from '../shared/host-protocol.ts';
 import { wantsOf } from '../shared/manifest.ts';
+import type { Serving } from '../shared/public/services.ts';
 import type { Owned } from './owned.ts';
 
 // 调组件的代码：出错只记日志；id 是组件 id，what 是当时在做的事

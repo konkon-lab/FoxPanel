@@ -49,8 +49,9 @@ test('每个入口用到的远程服务名在清单里，提供的在 provides �
   }
   assert.deepEqual(problems, []);
   assert.ok(count >= 25, `只扫到 ${count} 处调用`);
-  const map = /export interface RemoteMap \{([\s\S]*?)\n\}/.exec(fs.readFileSync(path.join(ROOT, 'sdk', 'index.ts'), 'utf8'))?.[1] ?? assert.fail('sdk/index.ts 里没有 RemoteMap');
-  assert.deepEqual([...names].sort(), [...map.matchAll(/^ {2}'?([\w-]+)'?:/gm)].map(m => m[1]).sort());
+  // SDK 的名单由 sdk-exports.test.ts 按类型核对
+  const { RemoteMap } = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'sdk-exports.json'), 'utf8')) as { RemoteMap: string[] };
+  assert.deepEqual([...names].sort(), RemoteMap);
 });
 
 test('预装组件里全部提供者都用的服务只有发送目标', () => {

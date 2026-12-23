@@ -247,3 +247,13 @@ export interface KeyboardEngineCalls {
   cancel(input: string): KeyboardEngineResult;                   // 丢弃未完成的输入
   reset(): KeyboardEngineResult;                                 // 键盘不用这个引擎了(换了语言、面板收起)：结束会话，释放占用的资源
 }
+
+declare module '../src/shared/public/services.ts' {
+  interface RemoteMap {
+    keyboard: { state: KeyboardState; calls: KeyboardCalls };
+    'keyboard-engine': { state: KeyboardEngineState; calls: KeyboardEngineCalls };
+    output: { state: OutputState; calls: OutputCalls };
+    dictation: { state: DictationState; calls: DictationCalls };
+    translation: { state: TranslationState; calls: TranslationCalls };
+  }
+}
