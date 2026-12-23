@@ -1,17 +1,25 @@
+import assert from 'node:assert/strict';
 import { Active, kept as keptOf, singleOf as singleKeyOf, withoutEvery as dropEvery } from '../src/main/components/active.ts';
 import type { Installed } from '../src/main/components/package.ts';
 import * as plans from '../src/main/components/plans.ts';
 import { componentRows } from '../src/main/components/rows.ts';
 import type { ComponentStore } from '../src/main/components/store.ts';
 import type { AppInfo } from '../src/shared/host-protocol.ts';
-import type { Manifest } from '../src/shared/manifest.ts';
+import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 import type { CanvasPlan, CodeComponent, ComponentRow, ComponentSettings, MediaPlan, PanelInfo, PanelPlan } from '../src/shared/types.ts';
 import type { XrFragment } from '../src/shared/xr-thread.ts';
 
-// 测试用：按一个组件目录的扫描结果和一份设置，取在用与生效的各项判定、组件管理的列表和各运行环境的计划。
+// 测试用：按一个组件目录的扫描结果和一份设置，取在用与生效的各项判定、组件管理的列表和各运行环境的计划；内存里的组件。
 
 // 没有任何内容的组件设置
 export const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+
+// 一个装着的组件，由清单直接得出，不读磁盘；extra 是清单里的其他字段
+export function installed(id: string, extra: Record<string, unknown> = {}): Installed {
+  const r = parseManifest({ id, name: id, version: '1.0.0', author: 'test', license: 'MIT', ...extra });
+  if (!r.ok) assert.fail(`${id}: ${r.errors.join('; ')}`);
+  return { dir: `/components/${id}`, manifest: r.manifest, dev: false, code: true };
+}
 
 export const viewOf = (store: ComponentStore, s: ComponentSettings): Active => new Active(store.loaded, s);
 

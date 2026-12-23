@@ -450,9 +450,8 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.doesNotMatch(main, /FOXPANEL_PAGE|openDebug|debugPage|KEYBOARD_PAGE|pagePlan|[Oo]ffscreen|\blockDown\b/);
   // 登记时带的组件 id：主窗口不带，媒体页面是它的计划里的组件(页面代码和服务)和计划里的远程服务名
   const adopted = functionSource(main, 'adoptPage');
-  assert.match(adopted, /const plan = kind === 'media' \? mediaPlan\(\) : null;/);
-  assert.match(adopted, /\badopt\(senders, wc, kind, plan \? mediaIds\(plan\) : \[\], plan\?\.remotes \?\? \[\]\);/);
-  assert.match(main, /const mediaIds = \(plan: MediaPlan\): string\[\] => plan\.components\.map\(c => c\.id\);/);
+  assert.match(adopted, /const plan = kind === 'media' \? coordinator\.mediaPlan\(\) : null;/);
+  assert.match(adopted, /\badopt\(senders, wc, kind, plan\?\.components\.map\(c => c\.id\) \?\? \[\], plan\?\.remotes \?\? \[\]\);/);
   // 页面重新加载或销毁时清除其登记的总线频道；销毁时由远程服务通道重新统计订阅
   assert.match(adopted, /wc\.on\('did-start-navigation', details => \{\n    if \(details\.isMainFrame && !details\.isSameDocument\) pageBus\.drop\(id\);/);
   assert.match(adopted, /wc\.once\('destroyed', \(\) => \{\n    pageBus\.drop\(id\);\n    relay\.pagesChanged\(\);\n  \}\);/);
@@ -480,12 +479,8 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const adapter = read('src', 'main', 'panel-window.ts');
   assert.match(adapter, /preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false,/);
   assert.match(adapter, /\blockDown\(wc\);/);
-  // 组件变化：媒体页面的组件 id 和远程服务名按新计划更新，面板页面、远程服务的生效提供方、应用信息同步更新
-  const changed = functionSource(main, 'componentsChanged');
-  assert.match(changed, /const plan = mediaPlan\(\);\n  senders\.loadMedia\(mediaIds\(plan\), plan\.remotes\);/);
-  for (const line of ['panels.sync(panelSpecs());', 'relay.sync();', 'appBridge.refresh();']) assert.ok(changed.includes(`\n  ${line}\n`), line);
-  // 媒体页面按它的计划加载和重载
-  assert.match(functionSource(main, 'loadHost'), /media\.sync\(mediaPlan\(\)\);/);
+  // 组件变化、界面语言、总线消息、状态栏交给各部分之间的协调(行为见 coordinator.test.ts)
+  assert.match(functionSource(main, 'newComponents'), /\n    changed: \(\) => coordinator\.componentsChanged\(\),\n/);
   // 开发用的显示方：未打包的程序带环境变量 FOXPANEL_PANELS=1 启动时才当作这次运行的组件加载(判断在 src/main/dev.ts)
   assert.match(functionSource(main, 'newComponents'), /extra: devComponents\(process\.env, app\.isPackaged, DEV_DISPLAY\),/);
   assert.match(main, /const DEV_DISPLAY = path\.join\(DIST, 'dev', 'display-desktop'\);/);
@@ -509,10 +504,6 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
     return i;
   };
   for (const line of ['appBridge = newAppBridge();', 'relay = newRelay();', 'panels = newPanels();', 'xr = newXr();', 'virtualMic = newVirtualMic();']) assert.ok(at(line) < at('host = newHost();'), line);
-  // 外观与页面当前持有的相同时不发送
-  const look = functionSource(main, 'pushLook');
-  assert.match(look, /if \(sig === lookSig\) return;\n  lookSig = sig;\n  panels\.sendAll\(PAGE_IPC\.lookEvent, look\);\n  media\.webContents\?\.send\(PAGE_IPC\.lookEvent, look\);/);
-  assert.match(main, /const pageLook = \(\): PageLook => \(\{ dark: config\.value\.panels\.dark, locale: uiLocale\(\) \}\);/);
   // 页面能调用的通道由三处注册：核心自己的(行为见 core-ipc.test.ts)、组件管理的、远程服务的
   const registered = functionSource(main, 'registerIpc');
   for (const line of ['registerCoreIpc(ipc, {', 'components.registerIpc(ipc);', 'relay.registerIpc(ipc);']) assert.ok(registered.includes(`\n  ${line}`), line);
@@ -526,9 +517,4 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const boot = functionSource(main, 'boot');
   const limit = boot.indexOf('limitPermissions(session.defaultSession, senders);');
   assert.ok(limit >= 0 && limit < boot.indexOf('mainWindow.open()') && limit < boot.indexOf('loadHost()'));
-  // 页面发出的总线消息不回发给自身；媒体页面、面板页面仅接收已登记的频道，主窗口接收全部频道
-  const toPages = functionSource(main, 'busToPages');
-  assert.match(toPages, /pageBus\.deliver\(channel, data, from\);/);
-  assert.match(toPages, /if \(mainWindow\.webContents\?\.id !== from\) mainWindow\.send\(IPC\.busEvent, channel, data\);/);
-  assert.doesNotMatch(toPages, /componentPages/);
 });

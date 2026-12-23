@@ -195,7 +195,7 @@
 
 ### 状态栏
 
-主进程每 2 秒把状态栏的数据推给主窗口(`src/main/main.ts` 的 `sendStats`)：
+主进程每 2 秒把状态栏的数据推给主窗口(`src/main/coordinator.ts` 的 `sendStats`)：
 
 - `cpu`、`mem`：FoxPanel 全部进程的 CPU(占全部核心的百分比)和内存(工作集占物理内存的百分比)。
 - `items`：主进程组件用 `ctx.status.set(项)` 上报的项，每个组件一项，按组件顺序，只取开着的组件。项的格式见 [SDK](sdk.md)，校验在 `src/main/status.ts`。

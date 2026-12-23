@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AppBridge } from './app.ts';
+import { Coordinator } from './coordinator.ts';
 import { registerCoreIpc } from './core-ipc.ts';
 import { devComponents } from './dev.ts';
 import { appUsage, isElevated, relaunchElevated, verifyUser } from './desktop.ts';
@@ -18,7 +19,7 @@ import { Diagnostics, exceptionSummary } from './diagnostics.ts';
 import { PageBus } from './page-bus.ts';
 import { MediaPage } from './pages.ts';
 import { closeHandle, createPanelWindow, duplicate, openProcess } from './panel-window.ts';
-import { PanelPages, planIds, type PanelSpec } from './panels.ts';
+import { PanelPages, planIds } from './panels.ts';
 import { ServiceRelay } from './relay.ts';
 import { adopt, limitPermissions, Senders } from './senders.ts';
 import { ComponentStates } from './states.ts';
@@ -41,8 +42,8 @@ import * as plans from './components/plans.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
 import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
 import { textOf } from '../shared/manifest.ts';
-import { IPC, PAGE_IPC, type Locale, type Log, type MediaPlan, type PageLook, type SysStats } from '../shared/types.ts';
-import { errorText, matchLocale } from '../shared/util.ts';
+import { IPC, type Log } from '../shared/types.ts';
+import { errorText } from '../shared/util.ts';
 import { closeHandle as closePeer, openPeer } from '../shared/xr-memory.ts';
 
 const DIST = import.meta.dirname;                  // 打包产物的目录(dist/)
@@ -67,7 +68,7 @@ const senders = new Senders();
 const mainWindow = new MainWindow({
   url: WINDOW_PAGE, preload: PRELOAD, icon: path.join(DIST, 'icons', 'icon.ico'),
   app: () => config.value.app,
-  locale: () => uiLocale(),
+  locale: () => coordinator.locale(),
   opened: wc => adoptPage(wc, 'window'),
   // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
   closed: () => void shutdown(),
@@ -123,33 +124,18 @@ let virtualMic: VirtualMic;
 let diagnostics: Diagnostics;
 let updater: Updater;
 
+let coordinator: Coordinator;
+
 let statsTimer: NodeJS.Timeout | undefined;
-let lookSig = '';        // 发给面板页面和媒体页面的最近一份外观(JSON)
-let hostLoadTurn = 0;    // loadHost 的调用次数：等待解密期间出现新调用时，旧调用作废
 let stopped = false;     // 已进入退出流程
 let ended = false;       // 组件进程均已退出，程序可以结束
 let again = false;       // 退出流程中用户再次启动了程序：结束后重新启动
 
-// 界面语言：跟随系统时按系统语言选择
-function uiLocale(): Locale {
-  const { language } = config.value;
-  return language === 'system' ? matchLocale(app.getLocale()) : language;
-}
-
-// 面板页面和媒体页面的外观和界面语言
-const pageLook = (): PageLook => ({ dark: config.value.panels.dark, locale: uiLocale() });
-
-// 媒体页面的计划：清单写了 media 入口的组件及其可访问的远程服务
-const mediaPlan = (): MediaPlan => plans.mediaPlan(components.active);
-
-// 媒体页面的计划里的组件 id
-const mediaIds = (plan: MediaPlan): string[] => plan.components.map(c => c.id);
-
 // 主窗口或媒体页面的窗口建好(加载地址之前)：登记它是哪种页面(媒体页面附带其加载的组件 id 和可访问的远程服务)，加上页面限制；
 // 页面重新加载或销毁时清除其登记的总线频道，销毁时其远程服务订阅不再计入
 function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
-  const plan = kind === 'media' ? mediaPlan() : null;
-  adopt(senders, wc, kind, plan ? mediaIds(plan) : [], plan?.remotes ?? []);
+  const plan = kind === 'media' ? coordinator.mediaPlan() : null;
+  adopt(senders, wc, kind, plan?.components.map(c => c.id) ?? [], plan?.remotes ?? []);
   const id = wc.id;
   wc.on('did-start-navigation', details => {
     if (details.isMainFrame && !details.isSameDocument) pageBus.drop(id);
@@ -158,32 +144,6 @@ function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
     pageBus.drop(id);
     relay.pagesChanged();
   });
-}
-
-// 面板目录和各块面板页面需加载的内容
-function panelSpecs(): PanelSpec[] {
-  const active = components.active;
-  const byId = new Map(plans.panelPlans(active).map(p => [p.id, p]));
-  return plans.panelInfos(active).flatMap(info => {
-    const plan = byId.get(info.id);
-    return plan ? [{ info, plan }] : [];
-  });
-}
-
-// 总线消息发给页面：媒体页面、面板页面里登记了这个频道的，以及主窗口(接收全部)；from = 发出它的页面(webContents 的 id)，不回发给发送方
-function busToPages(channel: string, data: unknown, from?: number): void {
-  pageBus.deliver(channel, data, from);
-  if (mainWindow.webContents?.id !== from) mainWindow.send(IPC.busEvent, channel, data);
-}
-
-// 外观(深色、界面语言)与页面当前持有的不一致时发送给全部面板页面、画布页面和媒体页面
-function pushLook(): void {
-  const look = pageLook();
-  const sig = JSON.stringify(look);
-  if (sig === lookSig) return;
-  lookSig = sig;
-  panels.sendAll(PAGE_IPC.lookEvent, look);
-  media.webContents?.send(PAGE_IPC.lookEvent, look);
 }
 
 // 过 ms 毫秒调 fn；返回取消函数(各部分的计时注入项)
@@ -198,7 +158,7 @@ function newPanels(): PanelPages {
   return new PanelPages({
     display: () => components.active.servingId('panels'),
     canvas: (component, entry) => plans.canvasPlan(components.active, component, entry),
-    createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, uiLocale()), events),
+    createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, coordinator.locale()), events),
     adopt: (page, plan) => {
       if (plan.kind === 'panel') senders.addPanel(page, plan.id, planIds(plan), plan.remotes);
       else senders.addCanvas(page, plan.id, plan.remotes);
@@ -279,7 +239,7 @@ function newXr(): XrThread {
     wanted: pages => panels.want(pages),
     release: (id, seq) => panels.runtimeRelease(id, seq),
     lost: () => panels.runtimeGone(),
-    changed: () => sendStats(),
+    changed: () => coordinator.sendStats(),
     setTimer,
     now: () => Date.now(),
     log,
@@ -308,7 +268,7 @@ function newAppBridge(): AppBridge {
     version: app.getVersion(),
     runtime: { startupMs: Math.round(process.uptime() * 1000), gpuVendor: graphics?.vendor ?? null },
     packaged: app.isPackaged,
-    locale: uiLocale,
+    locale: () => coordinator.locale(),
     components: () => plans.appComponents(components.active),
     setOn: (id, on) => {
       try {
@@ -338,10 +298,10 @@ function newComponents(): ComponentManager {
     },
     get: () => config.value.components,
     save: s => config.update({ components: s }),
-    changed: componentsChanged,
+    changed: () => coordinator.componentsChanged(),
     bus: (channel, data) => {
       host.broadcast({ t: 'bus', channel, data });
-      busToPages(channel, data);
+      coordinator.busToPages(channel, data);
     },
     host: () => host,
     send: (channel, data) => {
@@ -358,18 +318,6 @@ function newComponents(): ComponentManager {
     verifyUser,
     pageErrors: () => panels.errors,
   });
-}
-
-// 组件变了：媒体页面能用的组件 id 和远程服务随新计划更新，面板页面(重载计划有变化的页面)、
-// 远程服务的提供方、应用信息、组件进程、媒体页面、VR 运行时的动作声明按新组件更新
-function componentsChanged(): void {
-  const plan = mediaPlan();
-  senders.loadMedia(mediaIds(plan), plan.remotes);
-  panels.sync(panelSpecs());
-  relay.sync();
-  xr.fragments(plans.xrFragments(components.active));
-  appBridge.refresh();
-  void loadHost();
 }
 
 // 交给组件进程的模块各在哪：模块名 → 文件地址
@@ -391,7 +339,7 @@ function newHost(): ComponentHosts {
     storage: components.storage,
     log,
     appDir: APP_DIR,
-    bus: busToPages,
+    bus: (channel, data) => coordinator.busToPages(channel, data),
     changed: () => components.hostChanged(),
     diagnostics,
     info: () => appBridge.info(),
@@ -420,25 +368,13 @@ function assemble(): void {
   });
   // 安装程序已启动、程序即将为安装更新退出：本次退出不被关闭询问或关闭到托盘阻止
   autoUpdater.on('before-quit-for-update', () => mainWindow.allowQuit());
-}
-
-// 组件进程和媒体页面按当前的组件加载。解密 secret 需要等待：等待期间再次调用时，仅最后一次生效
-async function loadHost(): Promise<void> {
-  const turn = ++hostLoadTurn;
-  const list = await components.mainComponents();
-  if (turn !== hostLoadTurn || stopped) return;
-  host.load(list);
-  media.sync(mediaPlan());
-}
-
-// 状态栏：CPU、内存；组件上报的项按组件顺序；VR 运行时停下了没有
-function sendStats(): void {
-  const items = components.active.list.flatMap(c => {
-    const item = statusItems.items.get(c.manifest.id);
-    return item ? [{ id: c.manifest.id, item }] : [];
+  coordinator = new Coordinator({
+    config, components, senders, pageBus, relay, panels, hosts: host, xr, appBridge, status: statusItems,
+    window: mainWindow, media,
+    usage: appUsage,
+    systemLocale: () => app.getLocale(),
+    stopped: () => stopped,
   });
-  const stats: SysStats = { ...appUsage(), items, vrStopped: xr.halted };
-  mainWindow.send(IPC.statsEvent, stats);
 }
 
 // 页面能调用的通道：核心自己的、组件管理的、远程服务的
@@ -446,7 +382,7 @@ function registerIpc(): void {
   registerCoreIpc(ipc, {
     config, senders, pageBus, states, hosts: host, panels, relay, appBridge, updater, graphics, virtualMic, xr, logs, log,
     window: mainWindow,
-    pages: { busToPages, mediaPlan, look: pageLook, pushLook },
+    pages: coordinator,
     version: app.getVersion(),
     dataDir: dataDir(),
     openExternal: url => shell.openExternal(url),
@@ -535,17 +471,16 @@ async function boot(): Promise<void> {
   limitPermissions(session.defaultSession, senders);
   assemble();
   components.start();
-  lookSig = JSON.stringify(pageLook());
-  panels.sync(panelSpecs());
+  panels.sync(coordinator.panelSpecs());
   xr.fragments(plans.xrFragments(components.active));
   logComponents();
   handleScheme(HOST_DIR, (id, rel) => components.store.resolve(id, rel));
   virtualMic.start();
-  void loadHost();
+  void coordinator.loadHost();
   updater.configure(config.value.app);
   registerIpc();
   mainWindow.open();
-  statsTimer = setInterval(sendStats, STATS_MS);
+  statsTimer = setInterval(() => coordinator.sendStats(), STATS_MS);
   if (config.value.app.autoCheck) setTimeout(() => void updater.check(false), UPDATE_DELAY_MS);
 }
 

@@ -1,0 +1,121 @@
+// 核心各部分之间的协调：界面语言和外观发给各页面，总线消息发给各页面，媒体页面和面板的计划，组件变化后各部分的更新，
+// 组件进程和媒体页面的加载，状态栏数据的汇总。不导入 electron，窗口按用到的成员声明。
+
+import type { AppBridge } from './app.ts';
+import type { ComponentHosts } from './components/hosts.ts';
+import type { ComponentManager } from './components/manager.ts';
+import * as plans from './components/plans.ts';
+import type { PageBus } from './page-bus.ts';
+import type { PanelPages, PanelSpec } from './panels.ts';
+import type { ServiceRelay } from './relay.ts';
+import type { Senders } from './senders.ts';
+import type { Config } from './settings.ts';
+import type { StatusItems } from './status.ts';
+import type { XrThread } from './xr-thread.ts';
+import { IPC, PAGE_IPC, type Locale, type MediaPlan, type PageLook, type SysStats } from '../shared/types.ts';
+import { matchLocale } from '../shared/util.ts';
+
+export interface CoordinatorDeps {
+  config: Pick<Config, 'value'>;
+  components: Pick<ComponentManager, 'active' | 'mainComponents'>;
+  senders: Pick<Senders, 'loadMedia'>;
+  pageBus: Pick<PageBus, 'deliver'>;
+  relay: Pick<ServiceRelay, 'sync'>;
+  panels: Pick<PanelPages, 'sync' | 'sendAll'>;
+  hosts: Pick<ComponentHosts, 'load'>;
+  xr: Pick<XrThread, 'fragments' | 'halted'>;
+  appBridge: Pick<AppBridge, 'refresh'>;
+  status: Pick<StatusItems, 'items'>;
+  // 主窗口；窗口不在时 webContents 为 null、send 不发送
+  window: { readonly webContents: { readonly id: number } | null; send(channel: string, ...args: unknown[]): void };
+  // 媒体页面；没有组件需要它时 webContents 为 null
+  media: { readonly webContents: { send(channel: string, ...args: unknown[]): void } | null; sync(plan: MediaPlan): void };
+  usage(): Pick<SysStats, 'cpu' | 'mem'>;
+  systemLocale(): string;   // 系统的界面语言
+  stopped(): boolean;       // 已进入退出流程
+}
+
+export class Coordinator {
+  private readonly deps: CoordinatorDeps;
+  private lookSig: string;        // 各页面当前持有的外观(JSON)
+  private hostLoadTurn = 0;       // loadHost 的调用次数：等待解密期间出现新调用时，旧调用作废
+
+  constructor(deps: CoordinatorDeps) {
+    this.deps = deps;
+    this.lookSig = JSON.stringify(this.look());
+  }
+
+  // 界面语言：跟随系统时按系统语言选择
+  locale(): Locale {
+    const { language } = this.deps.config.value;
+    return language === 'system' ? matchLocale(this.deps.systemLocale()) : language;
+  }
+
+  // 面板页面、画布页面和媒体页面的外观和界面语言
+  look(): PageLook {
+    return { dark: this.deps.config.value.panels.dark, locale: this.locale() };
+  }
+
+  // 外观(深色、界面语言)与页面当前持有的不一致时发送给全部面板页面、画布页面和媒体页面
+  pushLook(): void {
+    const look = this.look();
+    const sig = JSON.stringify(look);
+    if (sig === this.lookSig) return;
+    this.lookSig = sig;
+    this.deps.panels.sendAll(PAGE_IPC.lookEvent, look);
+    this.deps.media.webContents?.send(PAGE_IPC.lookEvent, look);
+  }
+
+  // 总线消息发给页面：媒体页面、面板页面里登记了这个频道的，以及主窗口(接收全部)；from = 发出它的页面(webContents 的 id)，不回发给发送方
+  busToPages(channel: string, data: unknown, from?: number): void {
+    this.deps.pageBus.deliver(channel, data, from);
+    if (this.deps.window.webContents?.id !== from) this.deps.window.send(IPC.busEvent, channel, data);
+  }
+
+  // 媒体页面的计划：清单写了 media 入口的组件及其可访问的远程服务
+  mediaPlan(): MediaPlan {
+    return plans.mediaPlan(this.deps.components.active);
+  }
+
+  // 面板目录和各块面板页面需加载的内容
+  panelSpecs(): PanelSpec[] {
+    const { active } = this.deps.components;
+    const byId = new Map(plans.panelPlans(active).map(p => [p.id, p]));
+    return plans.panelInfos(active).flatMap(info => {
+      const plan = byId.get(info.id);
+      return plan ? [{ info, plan }] : [];
+    });
+  }
+
+  // 组件变了：媒体页面能用的组件 id 和远程服务随新计划更新，面板页面(重载计划有变化的页面)、
+  // 远程服务的提供方、VR 运行时的动作声明、应用信息、组件进程、媒体页面按新组件更新
+  componentsChanged(): void {
+    const plan = this.mediaPlan();
+    this.deps.senders.loadMedia(plan.components.map(c => c.id), plan.remotes);
+    this.deps.panels.sync(this.panelSpecs());
+    this.deps.relay.sync();
+    this.deps.xr.fragments(plans.xrFragments(this.deps.components.active));
+    this.deps.appBridge.refresh();
+    void this.loadHost();
+  }
+
+  // 组件进程和媒体页面按当前的组件加载。解密 secret 需要等待：等待期间再次调用时，仅最后一次生效
+  async loadHost(): Promise<void> {
+    const turn = ++this.hostLoadTurn;
+    const list = await this.deps.components.mainComponents();
+    if (turn !== this.hostLoadTurn || this.deps.stopped()) return;
+    this.deps.hosts.load(list);
+    this.deps.media.sync(this.mediaPlan());
+  }
+
+  // 状态栏：CPU、内存；组件上报的项按组件顺序；VR 运行时停下了没有
+  sendStats(): void {
+    const { items: reported } = this.deps.status;
+    const items = this.deps.components.active.list.flatMap(c => {
+      const item = reported.get(c.manifest.id);
+      return item ? [{ id: c.manifest.id, item }] : [];
+    });
+    const stats: SysStats = { ...this.deps.usage(), items, vrStopped: this.deps.xr.halted };
+    this.deps.window.send(IPC.statsEvent, stats);
+  }
+}

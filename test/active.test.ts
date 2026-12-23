@@ -2,18 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Active, inOrder, kept, singleOf, withoutEvery } from '../src/main/components/active.ts';
 import type { Installed } from '../src/main/components/package.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import type { ComponentSettings } from '../src/shared/types.ts';
-import { EMPTY } from './store-views.ts';
+import { EMPTY, installed } from './store-views.ts';
 
 // 在用与生效的判定：组件在内存里，由清单直接得出，不读磁盘。
-
-// 一个装着的组件；extra 是清单里的其他字段
-function installed(id: string, extra: Record<string, unknown> = {}): Installed {
-  const r = parseManifest({ id, name: id, version: '1.0.0', author: 'test', license: 'MIT', ...extra });
-  if (!r.ok) assert.fail(`${id}: ${r.errors.join('; ')}`);
-  return { dir: `/components/${id}`, manifest: r.manifest, dev: false, code: true };
-}
 
 // 只在这次运行加载的组件
 const extraOf = (id: string, extra: Record<string, unknown>): Installed => ({ ...installed(id, extra), extra: true });
