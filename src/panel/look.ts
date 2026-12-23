@@ -2,8 +2,8 @@
 // 此处不访问 window：宿主页自行向宿主获取外观并接收外观通知，写进 look。
 
 import { reactive, watchEffect } from 'vue';
-import type { I18nService } from '@konkon-lab/foxpanel-sdk';
 import { textOf } from '../shared/manifest.ts';
+import type { I18nService } from '../shared/public/page.ts';
 import type { PageLook } from '../shared/types.ts';
 
 // 该页的外观：宿主发送新外观时更新

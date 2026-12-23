@@ -257,3 +257,13 @@ declare module '../src/shared/public/services.ts' {
     translation: { state: TranslationState; calls: TranslationCalls };
   }
 }
+
+declare module '../src/shared/public/page.ts' {
+  interface PageServices {
+    kb: KbService;   // 要 inject
+  }
+}
+
+declare module 'cordis' {
+  interface Events extends KbEvents {}
+}

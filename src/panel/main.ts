@@ -5,7 +5,7 @@
 
 import { Context, type Plugin } from 'cordis';
 import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
-import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '@konkon-lab/foxpanel-sdk';
+import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '../shared/public/page.ts';
 import { stateRefs } from '../shared/state-refs.ts';
 import type { PageComponent, PanelPlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
