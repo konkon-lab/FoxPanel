@@ -224,8 +224,9 @@ export interface VirtualMicState {
   mics: VirtualMic[];   // 系统中存在设备的各支，按编号排列；均不存在时为空数组。仅 ready 为真的可写入声音
 }
 
-// 一支麦克风的设备在系统中的情况：未安装、设备存在但驱动未安装、已停用、需重启计算机、其他问题(见问题码)、驱动正在运行
-export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'running'] as const;
+// 一支麦克风的设备在系统中的情况：未安装、设备存在但驱动未安装、已停用、需重启计算机、其他问题(见问题码)、
+// 输送声音的通路出错而核心正在重新连接、驱动正在运行
+export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'reconnecting', 'running'] as const;
 export type VirtualMicDevice = typeof VIRTUAL_MIC_DEVICES[number];
 
 // 录音端点在系统声音设置中的情况：在用、已停用、不在系统中、插孔未连接

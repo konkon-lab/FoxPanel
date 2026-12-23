@@ -477,7 +477,7 @@ test('设置页的虚拟麦克风：正在装而设备在运行时照运行中�
 test('设置页的虚拟麦克风：出错和正在重新连接时只有标签和说明，没有按钮', async () => {
   let root = await showMic({ device: 'problem', problem: 10 });
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc'), byTag(root, 'button').length], [['zh-Hans vm.error'], ['zh-Hans vm.descProblem 10'], 0]);
-  root = await showMic({ device: 'problem', problem: 0 });
+  root = await showMic({ device: 'reconnecting' });
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc'), byTag(root, 'button').length], [['zh-Hans vm.reconnecting'], ['zh-Hans vm.descReconnecting'], 0]);
 });
 

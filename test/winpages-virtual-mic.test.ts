@@ -189,8 +189,12 @@ test('设备被禁用：录音端点在用时说明是播放设备「CABLE Input
   for (const endpoint of others) assert.deepEqual(lines(endpoint), off('vm.descEndpointOff'), JSON.stringify(endpoint));
 });
 
-test('问题码 0：是「正在重新连接」和连接中断的说明，不写问题代码，没有按钮', () => {
-  assert.deepEqual(linesOf(viewOf({ device: 'problem', problem: 0 })), {
+test('别的问题一律写出问题代码，问题码为 0 时也一样', () => {
+  assert.deepEqual(linesOf(viewOf({ device: 'problem', problem: 0 })).desc, { key: 'vm.descProblem', params: { code: 0 } });
+});
+
+test('正在重新连接：说明是连接中断，不写问题代码，没有按钮', () => {
+  assert.deepEqual(linesOf(viewOf({ device: 'reconnecting' })), {
     index: 0,
     name: NAME,
     tags: [tag('warn', 'vm.reconnecting')],
@@ -289,7 +293,7 @@ test('行下的提示：已取消是注意；安装程序的签名不符是出�
 test('行下的提示：这一行不给「安装」时不显示(在运行、端点被禁用、出错、要重启、被禁用、没带安装包)', () => {
   for (const setup of [CANCELLED, failed('elevate', 5), failed('check'), failed('signature')]) {
     const label = JSON.stringify(setup.last);
-    for (const device of ['running', 'nodriver', 'problem', 'restart', 'disabled'] as const) assert.equal(linesOf(viewOf({ device }, { setup })).notice, null, `${label} ${device}`);
+    for (const device of ['running', 'nodriver', 'problem', 'reconnecting', 'restart', 'disabled'] as const) assert.equal(linesOf(viewOf({ device }, { setup })).notice, null, `${label} ${device}`);
     assert.equal(linesOf(viewOf({ device: 'disabled', endpoint: null }, { setup })).notice, null, label);
     assert.equal(linesOf(viewOf({ endpoint: { state: 'disabled', db: null, mute: null } }, { setup })).notice, null, label);
     assert.equal(linesOf(viewOf({ device: 'absent' }, { setup, driverIncluded: false })).notice, null, label);

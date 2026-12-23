@@ -56,7 +56,7 @@ export function cableMic(render: readonly AudioEndpoint[], capture: readonly Aud
   };
 }
 
-// VB-CABLE 的后端。输送声音的流出错时(端点被停用、格式变更)，下一次 scan 将该支报为 problem，核心据此断开；再下一次 scan 正常上报，核心重新连接
+// VB-CABLE 的后端。输送声音的流出错时(端点被停用、格式变更)，下一次 scan 将该支报为 reconnecting，核心据此断开；再下一次 scan 正常上报，核心重新连接
 export function cableBackend(deps: CableDeps): MicBackend {
   let render: LineRender | null = null;   // 已连接时的线和流
   let broken = false;                     // 流已出错，尚未经 scan 告知核心
@@ -70,7 +70,7 @@ export function cableBackend(deps: CableDeps): MicBackend {
       const failed = broken;
       broken = false;
       if (!mic) return [];
-      return [failed ? { ...mic, device: 'problem' } : mic];
+      return [failed ? { ...mic, device: 'reconnecting' } : mic];
     },
     open(index) {
       if (index !== MIC) return null;

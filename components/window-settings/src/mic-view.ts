@@ -111,11 +111,8 @@ function statusOf(view: MicView, row: MicRow): Status {
         ? only(tag('idle', 'vm.absent'), desc('vm.descAbsent'), { key: 'vm.install', primary: true, disabled: false })
         : only(tag('idle', 'vm.absent'), desc('vm.descNoPackage'));
     case 'nodriver': return only(tag('bad', 'vm.error'), desc('vm.descNoDriver'));
-    case 'problem':
-      // 问题码 0：播放一侧出错，核心正在重新连接
-      return row.problem === 0
-        ? only(tag('warn', 'vm.reconnecting'), desc('vm.descReconnecting'))
-        : only(tag('bad', 'vm.error'), desc('vm.descProblem', { code: row.problem }));
+    case 'problem': return only(tag('bad', 'vm.error'), desc('vm.descProblem', { code: row.problem }));
+    case 'reconnecting': return only(tag('warn', 'vm.reconnecting'), desc('vm.descReconnecting'));
     case 'restart': return restart;
     // 录音端点在用时被禁用的是播放一侧(CABLE Input)，否则为录音端点(麦克风)
     case 'disabled': return only(tag('warn', 'vm.disabled'), desc(row.endpoint?.state === 'active' ? 'vm.descPlaybackOff' : 'vm.descEndpointOff'));

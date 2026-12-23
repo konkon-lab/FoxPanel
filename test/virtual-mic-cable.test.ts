@@ -206,7 +206,7 @@ test('系统里有没有这条线：有它的端点、并且不全是不在系�
   assert.equal(cablePresent(() => [endpoint('render', 'VB-Audio Voicemeeter VAIO', 1)]), false);
 });
 
-test('后端：流出错之后线从系统里没了，再回来时照常报，不多报一次 problem', () => {
+test('后端：流出错之后线从系统里没了，再回来时照常报，不多报一次 reconnecting', () => {
   const { backend, world } = rig();
   const line = backend.open(0);
   assert.ok(line);
@@ -232,7 +232,7 @@ test('后端：没有在用的播放端点时 open 为 null', () => {
   assert.equal(backend.open(0), null);
 });
 
-test('后端：流出错时 service 抛出一次，之后不再碰流；下一次 scan 报 problem，再下一次照常报', () => {
+test('后端：流出错时 service 抛出一次，之后不再碰流；下一次 scan 报 reconnecting，再下一次照常报', () => {
   const { backend, world } = rig();
   const line = backend.open(0);
   assert.ok(line);
@@ -245,7 +245,7 @@ test('后端：流出错时 service 抛出一次，之后不再碰流；下一�
   stream.fail = new Error('IAudioClient.GetCurrentPadding 失败 0x88890004');
   assert.throws(() => backend.service(20), /cannot write to the playback endpoint.*0x88890004/);
   backend.service(40);
-  assert.deepEqual(backend.scan().map(m => m.device), ['problem']);
+  assert.deepEqual(backend.scan().map(m => m.device), ['reconnecting']);
   backend.close(0);
   assert.equal(stream.calls.at(-1), 'close');
   assert.deepEqual(backend.scan().map(m => m.device), ['running']);
