@@ -8,7 +8,7 @@ import { MALFORMED, type ComponentHost } from '../src/main/components/host.ts';
 import { ComponentHosts, type HostsComponent } from '../src/main/components/hosts.ts';
 import { ComponentStorage } from '../src/main/components/storage.ts';
 import { Diagnostics } from '../src/main/diagnostics.ts';
-import type { AppInfo, AppRequest, FromProcess, PanelRequest, RelayRequest } from '../src/shared/host-protocol.ts';
+import type { AppInfo, AppRequest, FromProcess, PanelRequest, Received, RelayRequest } from '../src/shared/host-protocol.ts';
 import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { XrRequest } from '../src/shared/xr-thread.ts';
 
@@ -25,10 +25,10 @@ interface Rig {
   exited: ComponentHost[];        // deps.exited 收到的进程
   bus: [string, unknown][];       // 转给页面的总线消息
   states: [string, unknown][];    // deps.state 收到的组件状态
-  relay: [RelayRequest, ComponentHost][];     // deps.relay 收到的消息和发它的进程
-  requests: [AppRequest, ComponentHost][];    // deps.request 收到的消息和发它的进程
-  panels: [PanelRequest, ComponentHost][];    // deps.panels 收到的消息和发它的进程
-  xr: [XrRequest, ComponentHost][];           // deps.xr 收到的消息和发它的进程
+  relay: [Received, ComponentHost][];      // deps.relay 收到的消息和发它的进程
+  requests: [Received, ComponentHost][];   // deps.request 收到的消息和发它的进程
+  panels: [Received, ComponentHost][];     // deps.panels 收到的消息和发它的进程
+  xr: [Received, ComponentHost][];         // deps.xr 收到的消息和发它的进程
   logged: string[];              // 运行日志里的行：「级别 来源 内容」
   unwatched: string[];           // 宿主整个停掉诊断订阅(不带订阅编号)的组件 id
   mic: unknown[][];              // 交给核心的虚拟麦克风调用：[方法, 组件, 参数…]

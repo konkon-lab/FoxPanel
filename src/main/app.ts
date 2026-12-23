@@ -3,7 +3,7 @@
 
 import type { ComponentHost } from './components/host.ts';
 import type { ComponentHosts } from './components/hosts.ts';
-import type { AppInfo, AppRequest } from '../shared/host-protocol.ts';
+import type { AppInfo, KindOf, Received } from '../shared/host-protocol.ts';
 import { wantsOf } from '../shared/manifest.ts';
 import type { Locale } from '../shared/types.ts';
 
@@ -47,8 +47,8 @@ export class AppBridge {
 
   // asker 能不能开关 target：asker 在发请求的进程里，target 的清单 provides 里有 asker 用到的服务名(wantsOf)。
   // 其他组件的启停由组件管理(主窗口)负责；页面能经远程服务让提供方发这个请求，所以在这里限制
-  private switches(asker: unknown, target: unknown, host: Asker): boolean {
-    if (typeof asker !== 'string' || typeof target !== 'string' || !host.runs(asker)) return false;
+  private switches(asker: string, target: string, host: Asker): boolean {
+    if (!host.runs(asker)) return false;
     const all = this.deps.components();
     const mine = all.find(c => c.id === asker)?.manifest;
     if (!mine) return false;
@@ -57,18 +57,22 @@ export class AppBridge {
   }
 
   // 组件进程发来的请求；带 req 的用 host.reply 回
-  message(m: AppRequest, host: Asker): void {
+  message(m: Received<KindOf<'app'>>, host: Asker): void {
     switch (m.t) {
-      case 'setOn':
-        if (this.switches(m.component, m.id, host)) this.deps.setOn(m.id, m.on === true);
+      case 'setOn': {
+        const target = m['id'];
+        if (typeof target === 'string' && this.switches(m.component, target, host)) this.deps.setOn(target, m['on'] === true);
         return;
+      }
       case 'clipRead':
         // 读不了时回空
         this.deps.clipboard.readText().then(t => host.reply(m.req, t), () => host.reply(m.req, ''));
         return;
-      case 'clipWrite':
-        if (typeof m.text === 'string') this.deps.clipboard.writeText(m.text).catch(() => undefined);
+      case 'clipWrite': {
+        const text = m['text'];
+        if (typeof text === 'string') this.deps.clipboard.writeText(text).catch(() => undefined);
         return;
+      }
     }
   }
 }

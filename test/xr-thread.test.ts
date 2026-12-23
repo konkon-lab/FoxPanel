@@ -6,7 +6,6 @@ import {
   type XrHost, type XrLink, type XrPort, type XrWorker,
 } from '../src/main/xr-thread.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
-import type { XrOptions } from '@konkon-lab/foxpanel-sdk';
 import type { ToRuntime, XrWanted } from '../src/shared/xr-thread.ts';
 
 // 假的工作线程：退出由测试调 exit 触发，terminate 记次数
@@ -153,7 +152,7 @@ test('取用的核对：组件不在发消息的进程里时不理，选项不�
   const host = new FakeHost(41, ['a.x']);
   r.xr.message({ t: 'xrAcquire', component: 'a.other', lease: 1, options: {} }, host);
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: -1, options: {} }, host);
-  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: { spaces: ['nowhere'] } as unknown as XrOptions }, host);
+  r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 2, options: { spaces: ['nowhere'] } }, host);
   r.state.created = null;
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 3, options: {} }, host);
   assert.equal(r.links.length, 0);

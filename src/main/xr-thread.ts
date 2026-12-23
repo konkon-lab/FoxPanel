@@ -6,11 +6,11 @@
 
 import { MessageChannel, Worker } from 'node:worker_threads';
 import type { XrOptions, XrSpace } from '@konkon-lab/foxpanel-sdk';
-import type { ToProcess } from '../shared/host-protocol.ts';
+import type { KindOf, Received, ToProcess } from '../shared/host-protocol.ts';
 import type { Log } from '../shared/types.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import { SPACES } from '../shared/xr-codes.ts';
-import type { FromRuntime, ToRuntime, XrFragment, XrRequest, XrStart, XrWanted } from '../shared/xr-thread.ts';
+import type { FromRuntime, ToRuntime, XrFragment, XrStart, XrWanted } from '../shared/xr-thread.ts';
 
 export const APP_KEY = 'yanuo.foxpanel';   // SteamVR 里的应用键
 export const RESTART_MS = 5000;            // 线程意外退出后等这么久重起(毫秒)
@@ -144,9 +144,9 @@ export class XrThread {
   // 组件进程发来的取用、放掉。取用的组件要在这个进程里，新的取用替掉这个组件之前的取用；
   // 放掉只核对是否为这个进程的当前取用：组件已移出进程的组件列表(卸载中、进程在停止)时仍处理。
   // 取用的选项不合格、进程打不开时回 xrFailed，这次取用不记；运行时停下了时照常记下，手动重启时为它取用
-  message(m: XrRequest, host: XrHost): void {
-    const { component, lease } = m as { component: unknown; lease: unknown };
-    if (typeof component !== 'string' || !isSeq(lease)) return;
+  message(m: Received<KindOf<'xr'>>, host: XrHost): void {
+    const { component, lease } = m;
+    if (!isSeq(lease)) return;
     if (m.t === 'xrRelease') return this.release(component, lease, host);
     if (!host.runs(component)) return;
     this.hosts.set(component, host);
@@ -156,7 +156,7 @@ export class XrThread {
       this.dismiss(component, old.lease, old.host);
     }
     const fail = (reason: string): void => host.post({ t: 'xrFailed', component, lease, reason });
-    const options = readOptions((m as { options: unknown }).options);
+    const options = readOptions(m['options']);
     if (!options) return fail('bad options');
     const pid = host.pid;
     const created = pid === undefined ? null : this.deps.created(pid);

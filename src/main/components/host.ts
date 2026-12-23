@@ -1,8 +1,7 @@
 // 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
 // 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交由宿主对应的部分处理。
 
-import { isFromProcess, type AppInfo, type AppRequest, type FromProcess, type HostComponent, type PanelRequest, type RelayRequest, type ToProcess, type VirtualMicRequest } from '../../shared/host-protocol.ts';
-import type { XrRequest } from '../../shared/xr-thread.ts';
+import { isReceived, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess, type VirtualMicRequest } from '../../shared/host-protocol.ts';
 import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
 import { parseStatusItem } from '../status.ts';
 import { errorText, isObject } from '../../shared/util.ts';
@@ -55,14 +54,14 @@ export interface HostDeps {
   logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
   gone(host: ComponentHost): void;                     // 该进程开始停止或已意外退出：其远程服务、面板页面不再有效
   exited(host: ComponentHost): void;                   // 该进程已退出(停止的进程在卸载完组件、退出之后)：其对 VR 运行时的取用不再有效
-  panels(m: PanelRequest, host: ComponentHost): void;           // 组件对面板页面、画布页面的操作
-  panelList(): PanelInfo[];                                     // 当前的面板目录(进程启动时带给它)
-  info(): AppInfo;                                              // 当前的应用信息(进程启动时带给它)
-  relay(m: RelayRequest, host: ComponentHost): void;            // 远程服务的消息
-  request(m: AppRequest, host: ComponentHost): void;            // 组件要宿主做的事(带 req 的用 host.reply 回)
-  xr(m: XrRequest, host: ComponentHost): void;                  // 组件取用、放掉 VR 运行时
-  virtualMic: VirtualMicPort;                                   // 组件的虚拟麦克风调用交由核心处理；组件不再在进程中运行时对其调用 forget
-  virtualMicState(): VirtualMicState;                           // 当前的虚拟麦克风状态(进程启动时一并发送)
+  panels(m: Received<KindOf<'pages'>>, host: ComponentHost): void;   // 组件对面板页面、画布页面的操作
+  panelList(): PanelInfo[];                                          // 当前的面板目录(进程启动时带给它)
+  info(): AppInfo;                                                   // 当前的应用信息(进程启动时带给它)
+  relay(m: Received<KindOf<'relay'>>, host: ComponentHost): void;    // 远程服务的消息
+  request(m: Received<KindOf<'app'>>, host: ComponentHost): void;    // 组件要宿主做的事(带 req 的用 host.reply 回)
+  xr(m: Received<KindOf<'xr'>>, host: ComponentHost): void;          // 组件取用、放掉 VR 运行时
+  virtualMic: VirtualMicPort;                                        // 组件的虚拟麦克风调用交由核心处理；组件不再在进程中运行时对其调用 forget
+  virtualMicState(): VirtualMicState;                                // 当前的虚拟麦克风状态(进程启动时一并发送)
 }
 
 export class ComponentHost {
@@ -199,9 +198,9 @@ export class ComponentHost {
     p.postMessage({ t: 'stop' } satisfies ToProcess);
   }
 
-  // 进程发来的值按消息的信封收窄(见 isFromProcess)；不是消息的丢弃并写一行警告(同一种 WARN_MS 内一行)
-  private read(raw: unknown): FromProcess | null {
-    if (isFromProcess(raw)) return raw;
+  // 进程发来的值按消息的信封收窄(见 isReceived)；不是消息的丢弃并写一行警告(同一种 WARN_MS 内一行)
+  private read(raw: unknown): Received | null {
+    if (isReceived(raw)) return raw;
     this.malformed(isObject(raw) && typeof raw['t'] === 'string' ? raw['t'].slice(0, KIND_MAX) : '');
     return null;
   }
@@ -212,13 +211,13 @@ export class ComponentHost {
   }
 
   // 组件的一行日志：文字不是字符串时丢弃，级别不认识时按 info
-  private logged({ component, text, level }: { component: string; text: unknown; level?: unknown }): void {
+  private logged({ component, text, level }: Received<'log'>): void {
     if (typeof text !== 'string') return this.malformed('log');
     this.deps.log(text, level === 'warn' || level === 'error' ? level : 'info', component);
   }
 
   // 一个组件的加载结果：仅接受本进程加载的组件发出的；error 为非空字符串时是加载失败，有值而不是字符串时丢弃
-  private loaded({ component, error, stack }: { component: string; error?: unknown; stack?: unknown }): void {
+  private loaded({ component, error, stack }: Received<'loaded'>): void {
     if (!this.runs(component)) return;
     if (error !== undefined && typeof error !== 'string') return this.malformed('loaded');
     if (error) {
@@ -230,16 +229,16 @@ export class ComponentHost {
   }
 
   // 组件发出的总线消息：频道不是字符串时丢弃
-  private onBus({ channel, data }: { channel: unknown; data: unknown }): void {
+  private onBus({ channel, data }: Received<'bus'>): void {
     if (typeof channel === 'string') this.deps.bus(channel, data);
     else this.malformed('bus');
   }
 
   // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入。
   // exited 为真表示进程已退出：其取用已失效，迟到的放掉不转交(各进程的取用编号均从 1 起，本宿主随后启动的进程可能有同编号的取用)
-  private onLeaving(p: HostProcess, m: FromProcess, exited: boolean): void {
+  private onLeaving(p: HostProcess, m: Received, exited: boolean): void {
     if (m.t === 'log') this.logged(m);
-    else if (m.t === 'exception') this.deps.diagnostics.add({ type: 'error', process: 'component', ...exceptionSummary(m.stack) });
+    else if (m.t === 'exception') this.deps.diagnostics.add({ type: 'error', process: 'component', ...exceptionSummary(m['stack']) });
     else if (m.t === 'xrRelease') {
       if (!exited) this.deps.xr(m, this);
     } else if (m.t === 'storage') {
@@ -249,7 +248,7 @@ export class ComponentHost {
   }
 
   // 执行一次组件数据的读写，返回给进程的回复
-  private stored({ component, req, call }: Extract<FromProcess, { t: 'storage' }>): ToProcess {
+  private stored({ component, req, call }: Received<'storage'>): ToProcess {
     try {
       return { t: 'reply', req, value: this.deps.storage.call(component, call) };
     } catch (e) {
@@ -327,11 +326,11 @@ export class ComponentHost {
     return version ? { component: id, componentVersion: version } : { component: id };
   }
 
-  private onMessage(m: FromProcess): void {
+  private onMessage(m: Received): void {
     switch (m.t) {
       case 'diagnostics': {
         const { component, token, action, event } = m;
-        if (!this.runs(component) || !Number.isSafeInteger(token)) return;
+        if (!this.runs(component) || typeof token !== 'number' || !Number.isSafeInteger(token)) return;
         const book = this.deps.diagnostics;
         if (action === 'watch') book.watch(component, token, entry => this.post({ t: 'diagnostic', component, token, event: entry }));
         if (action === 'ack' && typeof event === 'string') book.ack(component, token, event);
@@ -340,7 +339,7 @@ export class ComponentHost {
         return;
       }
       case 'exception':
-        this.deps.diagnostics.add({ type: 'error', process: 'component', ...this.source(m.component), ...exceptionSummary(m.stack) });
+        this.deps.diagnostics.add({ type: 'error', process: 'component', ...this.source(m.component), ...exceptionSummary(m['stack']) });
         return;
       case 'loaded': return this.loaded(m);
       case 'storage': return this.post(this.stored(m));
@@ -349,14 +348,14 @@ export class ComponentHost {
       case 'log': return this.logged(m);
       case 'status': {
         if (!this.runs(m.component)) return;
-        const item = parseStatusItem(m.item);
+        const item = parseStatusItem(m['item']);
         if (item) this.items.set(m.component, item);
         else this.items.delete(m.component);
         return;
       }
       // 只收这个进程正在运行的组件发的；已移出列表的组件卸载时发的清空也不收(移出时已清空)
       case 'state':
-        if (this.runs(m.component)) this.deps.state(m.component, m.value ?? null);
+        if (this.runs(m.component)) this.deps.state(m.component, m['value'] ?? null);
         return;
       case 'pnOpen': case 'pnCanvas': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps': case 'pnResize':
         return this.deps.panels(m, this);
@@ -373,14 +372,14 @@ export class ComponentHost {
 
   // 组件的虚拟麦克风调用交由核心处理：仅接受本进程加载的组件发出的调用；vmBegin 返回核心给出的结果，不接受的组件返回 false。
   // vmForget 表示组件已在进程中卸载：重新加载时宿主交出新列表之后、旧实例卸载之前接受的段由它丢弃
-  private micCall(m: VirtualMicRequest): void {
+  private micCall(m: Received<VirtualMicRequest['t']>): void {
     const port = this.deps.virtualMic;
-    if (m.t === 'vmBegin') return this.reply(m.req, this.runs(m.component) && port.begin(m.component, m.clip, m.mic));
+    if (m.t === 'vmBegin') return this.reply(m.req, this.runs(m.component) && port.begin(m.component, m['clip'], m['mic']));
     if (!this.runs(m.component)) return;
     switch (m.t) {
-      case 'vmAudio': return port.audio(m.component, m.clip, m.pcm);
-      case 'vmEnd': return port.end(m.component, m.clip);
-      case 'vmCancel': return port.cancel(m.component, m.clip);
+      case 'vmAudio': return port.audio(m.component, m['clip'], m['pcm']);
+      case 'vmEnd': return port.end(m.component, m['clip']);
+      case 'vmCancel': return port.cancel(m.component, m['clip']);
       case 'vmForget': return port.forget(m.component);
     }
   }

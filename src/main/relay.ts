@@ -7,7 +7,7 @@ import { POLICY, type Ipc } from './ipc.ts';
 import { plainSize } from './payload.ts';
 import { usesRemote, type SenderInfo, type Senders } from './senders.ts';
 import { throttle, WARN_MS } from './throttle.ts';
-import type { RelayProvider, RelayRequest, ToProcess } from '../shared/host-protocol.ts';
+import type { KindOf, Received, RelayProvider, ToProcess } from '../shared/host-protocol.ts';
 import { IPC, type Caller, type Log } from '../shared/types.ts';
 
 export const CALL_MS = 15_000;       // 等待结果的调用的默认超时(毫秒)；调用指定的等待时间短于此值时按此值计算
@@ -360,26 +360,31 @@ export class ServiceRelay {
   }
 
   // 组件进程发来的消息
-  message(m: RelayRequest, host: RelayHost): void {
+  message(m: Received<KindOf<'relay'>>, host: RelayHost): void {
+    const name = m['name'];
     switch (m.t) {
       case 'rvServe':
-        if (typeof m.component === 'string' && typeof m.name === 'string') this.serve(m.component, m.name, host);
+        if (typeof name === 'string') this.serve(m.component, name, host);
         return;
-      case 'rvClose': return this.close(m.component, m.name, host);
-      case 'rvState': return this.publish(m.component, m.name, m.state, host);
+      case 'rvClose':
+        if (typeof name === 'string') this.close(m.component, name, host);
+        return;
+      case 'rvState':
+        if (typeof name === 'string') this.publish(m.component, name, m['state'], host);
+        return;
       case 'rvUse':
-        if (typeof m.name === 'string') this.use(m.name, m.on === true, host);
+        if (typeof name === 'string') this.use(name, m['on'] === true, host);
         return;
       case 'rvEvery':
-        if (typeof m.name === 'string') this.useEvery(m.name, m.on === true, host);
+        if (typeof name === 'string') this.useEvery(name, m['on'] === true, host);
         return;
       case 'rvCall': {
-        const req = m.req;
+        const { component, req, to, method, args, wait } = m;
         const done = typeof req === 'number' ? (value: unknown, error?: string): void => host.reply(req, value, error) : null;
-        if (typeof m.component !== 'string' || !host.runs(m.component)) return void done?.(null, '参数无效');
-        return this.call(m, { component: m.component, where: 'process' }, host, done);
+        if (!host.runs(component)) return void done?.(null, '参数无效');
+        return this.call({ name, to, method, args, wait }, { component, where: 'process' }, host, done);
       }
-      case 'rvResult': return this.result(m.req, m.value, m.error, host);
+      case 'rvResult': return this.result(m.req, m['value'], m['error'], host);
     }
   }
 

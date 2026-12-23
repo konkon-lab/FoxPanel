@@ -10,7 +10,7 @@
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
 import {
-  canvasId, isCanvasEntry, PANEL_MODES, SIGNAL_MAX, type CanvasShape, type PanelInput, type PanelMode, type PanelPageState, type PanelRequest, type ToProcess,
+  canvasId, isCanvasEntry, PANEL_MODES, SIGNAL_MAX, type CanvasShape, type KindOf, type PanelInput, type PanelMode, type PanelPageState, type Received, type ToProcess,
 } from '../shared/host-protocol.ts';
 import { plainSize } from './payload.ts';
 import { throttle, WARN_MS } from './throttle.ts';
@@ -318,32 +318,38 @@ export class PanelPages {
   }
 
   // 组件进程发来的消息。pnOpen、pnCanvas 以外的消息仅接受该页当前收帧方(对应进程中的对应组件)发送的
-  message(m: PanelRequest, host: PanelHost): void {
+  message(m: Received<KindOf<'pages'>>, host: PanelHost): void {
     if (m.t === 'pnCanvas') return this.openCanvas(host, m);
-    if (typeof m.id !== 'string') return;
-    if (m.t === 'pnOpen') return this.open(host, m.component, m.id, m.mode);
-    const page = this.pages.get(m.id);
+    const id = m['id'];
+    if (typeof id !== 'string') return;
+    if (m.t === 'pnOpen') return this.open(host, m.component, id, m['mode']);
+    const page = this.pages.get(id);
     if (!page || page.receiver?.host !== host || page.receiver.component !== m.component) return;
     switch (m.t) {
-      case 'pnClose': return m.linger === true ? this.detach(page) : this.destroy(page);
-      case 'pnRelease':
-        page.frames.get(m.seq)?.release();
-        page.frames.delete(m.seq);
+      case 'pnClose': return m['linger'] === true ? this.detach(page) : this.destroy(page);
+      case 'pnRelease': {
+        const seq = m['seq'];
+        if (typeof seq !== 'number') return;
+        page.frames.get(seq)?.release();
+        page.frames.delete(seq);
         return;
+      }
       case 'pnInput': {
-        const e = parseInput(m.event);
+        const e = parseInput(m['event']);
         // 显示方给页面的消息经页面 IPC 交给面板页面(画布页面不接收)；指点事件转换为鼠标事件
         if (e?.kind === 'signal') {
           if (page.canvas === null) page.win.send(PAGE_IPC.signalEvent, e.data);
         } else if (e) for (const event of toInputEvents(e, page.scale)) page.win.sendInputEvent(event);
         return;
       }
-      case 'pnPaint': return this.paint(page, m.on === true);
-      case 'pnFps':
+      case 'pnPaint': return this.paint(page, m['on'] === true);
+      case 'pnFps': {
         // 帧率不超过这一页声明的上限
-        if (page.mode === 'frames' && isCoord(m.fps)) page.win.setFrameRate(Math.min(page.shape.fps, Math.max(1, Math.round(m.fps))));
+        const fps = m['fps'];
+        if (page.mode === 'frames' && isCoord(fps)) page.win.setFrameRate(Math.min(page.shape.fps, Math.max(1, Math.round(fps))));
         return;
-      case 'pnResize': return this.resizeCanvas(page, m.width, m.height);
+      }
+      case 'pnResize': return this.resizeCanvas(page, m['width'], m['height']);
     }
   }
 
@@ -356,9 +362,9 @@ export class PanelPages {
 
   // 开一块面板的页面。发起的组件要是当前生效的显示方、在这个进程里，面板要在目录里，否则回 failed。
   // 页面已存在且显示方式相同时转交当前收帧方(包括其他收帧方已打开的及处于保留期的页面)；显示方式不同或页面出过错时销毁重建
-  private open(host: PanelHost, component: unknown, id: string, mode: unknown): void {
-    const refuse = (detail: string): void => host.post({ t: 'pnState', component: typeof component === 'string' ? component : '', id, state: 'failed', detail });
-    if (typeof component !== 'string' || !isMode(mode)) return refuse('bad request');
+  private open(host: PanelHost, component: string, id: string, mode: unknown): void {
+    const refuse = (detail: string): void => host.post({ t: 'pnState', component, id, state: 'failed', detail });
+    if (!isMode(mode)) return refuse('bad request');
     if (component !== this.deps.display() || !host.runs(component)) {
       this.warn(`cannot open panel ${id}: only the active display component can open panel pages`, component);
       return refuse('not the active display');
@@ -386,13 +392,11 @@ export class PanelPages {
   // 开一个组件自己的画布页面(pnCanvas)。发起的组件要在这个进程里、在用、包里有这个入口，入口路径要是唯一的写法(见 isCanvasEntry)，
   // 宽高、纹理倍数、帧率要合格(见 canvasShape)，否则回 failed。页面已存在且纹理倍数相同时转交当前收帧方(含处于保留期的页面)，
   // 宽高、帧率、计划以本次请求为准，大小和状态仅通知收帧方一次；倍数不同或页面出过错时销毁重建
-  private openCanvas(host: PanelHost, m: { component: unknown; entry: unknown; width: unknown; height: unknown; scale: unknown; fps: unknown }): void {
-    const { component, entry } = m;
-    const named = typeof component === 'string' && typeof entry === 'string';
-    const id = named ? canvasId(component, entry) : '';
-    const refuse = (detail: string): void => host.post({ t: 'pnState', component: typeof component === 'string' ? component : '', id, state: 'failed', detail });
-    const shape = canvasShape(m);
-    if (!named || !isInnerPath(entry) || !isCanvasEntry(entry) || !shape) return refuse('bad request');
+  private openCanvas(host: PanelHost, { component, entry, width, height, scale, fps }: Received<'pnCanvas'>): void {
+    const id = typeof entry === 'string' ? canvasId(component, entry) : '';
+    const refuse = (detail: string): void => host.post({ t: 'pnState', component, id, state: 'failed', detail });
+    const shape = canvasShape({ width, height, scale, fps });
+    if (typeof entry !== 'string' || !isInnerPath(entry) || !isCanvasEntry(entry) || !shape) return refuse('bad request');
     if (!host.runs(component)) {
       this.warn(`cannot open canvas page ${entry}: the component is not in this process`, component);
       return refuse('not in this process');

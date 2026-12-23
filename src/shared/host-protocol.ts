@@ -171,27 +171,48 @@ export type FromProcess =
   | RelayRequest
   | XrRequest;
 
-// 一种消息的信封：sender = 必带发送它的组件的 id(component)，req = 必带请求号
+// 组件进程发给宿主的一种消息
+export type Kind = FromProcess['t'];
+
+// 一种消息的信封：part = 宿主端处理它的部分(host = 组件进程的宿主端自身)，sender = 必带发送它的组件的 id(component)，req = 必带请求号
 interface Envelope {
-  sender?: true;
-  req?: true;
+  readonly part: string;
+  readonly sender?: true;
+  readonly req?: true;
 }
 
-const SENDER: Envelope = { sender: true };
+const HOST = { part: 'host', sender: true } as const;
+const PAGES = { part: 'pages', sender: true } as const;
+const RELAY = { part: 'relay', sender: true } as const;
+const XR = { part: 'xr', sender: true } as const;
 
-const ENVELOPES: Record<FromProcess['t'], Envelope> = {
-  diagnostics: SENDER, exception: SENDER, loaded: SENDER, stopped: {}, storage: { sender: true, req: true }, bus: {}, log: SENDER, status: SENDER, state: SENDER,
-  pnOpen: SENDER, pnCanvas: SENDER, pnResize: SENDER, pnClose: SENDER, pnRelease: SENDER, pnInput: SENDER, pnPaint: SENDER, pnFps: SENDER,
-  setOn: SENDER, clipRead: { req: true }, clipWrite: {},
-  vmBegin: { sender: true, req: true }, vmAudio: SENDER, vmEnd: SENDER, vmCancel: SENDER, vmForget: SENDER,
-  rvServe: SENDER, rvClose: SENDER, rvState: SENDER, rvUse: {}, rvEvery: {}, rvCall: SENDER, rvResult: { req: true },
-  xrAcquire: SENDER, xrRelease: SENDER,
-};
+export const ENVELOPES = {
+  loaded: HOST, stopped: { part: 'host' }, storage: { part: 'host', sender: true, req: true }, bus: { part: 'host' }, log: HOST, exception: HOST,
+  diagnostics: HOST, status: HOST, state: HOST,
+  pnOpen: PAGES, pnCanvas: PAGES, pnResize: PAGES, pnClose: PAGES, pnRelease: PAGES, pnInput: PAGES, pnPaint: PAGES, pnFps: PAGES,
+  setOn: { part: 'app', sender: true }, clipRead: { part: 'app', req: true }, clipWrite: { part: 'app' },
+  vmBegin: { part: 'host', sender: true, req: true }, vmAudio: HOST, vmEnd: HOST, vmCancel: HOST, vmForget: HOST,
+  rvServe: RELAY, rvClose: RELAY, rvState: RELAY, rvUse: { part: 'relay' }, rvEvery: { part: 'relay' }, rvCall: RELAY, rvResult: { part: 'relay', req: true },
+  xrAcquire: XR, xrRelease: XR,
+} as const satisfies Record<Kind, Envelope>;
 const ENVELOPE_OF = new Map<unknown, Envelope>(Object.entries(ENVELOPES));
+
+// 宿主端处理消息的部分，和其中一个部分处理的各种消息
+export type PartName = typeof ENVELOPES[Kind]['part'];
+export type KindOf<P extends PartName> = { [K in Kind]: typeof ENVELOPES[K]['part'] extends P ? K : never }[Kind];
+
+// 核对过信封的一种消息：仅列出核对过的字段，其余字段为 unknown
+type Checked<K extends Kind> = { readonly t: K }
+  & (typeof ENVELOPES[K] extends { readonly sender: true } ? { readonly component: string } : unknown)
+  & (typeof ENVELOPES[K] extends { readonly req: true } ? { readonly req: number } : unknown)
+  & { readonly [field: string]: unknown };
+
+// 宿主收到的消息。接收方的形参写作 Received<KindOf<部分名>>：信封表里把一种消息改归其他部分时，接收方的代码随之报错
+export type Received<K extends Kind = Kind> = { [P in K]: Checked<P> }[K];
 
 // 组件进程发来的值是否为一条消息：种类认识，发送组件的 id 是字符串，必带的请求号是整数。
 // 只核对信封；其余字段的内容由处理这条消息的部分按外部输入收窄
-export function isFromProcess(raw: unknown): raw is FromProcess {
+export function isReceived(raw: unknown): raw is Received {
   if (!isObject(raw)) return false;
   const envelope = ENVELOPE_OF.get(raw['t']);
   if (!envelope) return false;

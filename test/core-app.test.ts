@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AppBridge, type AppBridgeDeps } from '../src/main/app.ts';
-import type { AppInfo, AppRequest } from '../src/shared/host-protocol.ts';
+import type { AppInfo, KindOf, Received } from '../src/shared/host-protocol.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { Locale } from '../src/shared/types.ts';
 
@@ -25,7 +25,7 @@ interface Rig {
   done: string[];                 // 交给组件管理做的事
   clip: { text: string; fail: boolean };   // 系统剪贴板里的文字；fail = 读写都失败
   replies: unknown[][];           // 回给发请求的进程的
-  ask(m: AppRequest): void;
+  ask(m: Received<KindOf<'app'>>): void;
 }
 
 function rig(over: Partial<AppBridgeDeps> = {}): Rig {
@@ -148,13 +148,10 @@ test('通用请求：开关组件的请求里写的组件要在发请求的那�
   assert.deepEqual(r.done, []);
   // 组件进程发来的内容不可信：按 unknown 收窄
   r.state.runs = ['a.ime'];
-  const raw = (m: Record<string, unknown>): void => r.ask(m as unknown as AppRequest);
-  raw({ t: 'setOn', id: 'a.out', on: false });
-  raw({ t: 'setOn', component: 5, id: 'a.out', on: false });
-  raw({ t: 'setOn', component: 'a.ime', id: 5, on: true });
+  r.ask({ t: 'setOn', component: 'a.ime', id: 5, on: true });
   assert.deepEqual(r.done, []);
   // on 不是 true 的都算关
-  raw({ t: 'setOn', component: 'a.ime', id: 'a.out', on: 'yes' });
+  r.ask({ t: 'setOn', component: 'a.ime', id: 'a.out', on: 'yes' });
   assert.deepEqual(r.done, ['setOn a.out false']);
   assert.deepEqual(r.replies, []);
 });
@@ -176,6 +173,6 @@ test('通用请求：剪贴板读到文字回给发请求的进程，读取失�
   assert.equal(r.clip.text, 'new');
   // 文字不是字符串的不写
   r.clip.fail = false;
-  r.ask({ t: 'clipWrite', text: 5 } as unknown as AppRequest);
+  r.ask({ t: 'clipWrite', text: 5 });
   assert.equal(r.clip.text, 'new');
 });

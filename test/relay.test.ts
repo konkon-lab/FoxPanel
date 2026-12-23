@@ -832,8 +832,13 @@ test('指定提供方的调用：交给所指定组件的登记，结果返回�
   assert.equal(a.invokes().length, 1);
   r.relay.message({ t: 'rvResult', req: sent?.req ?? -1, value: ['ok'] }, b);
   assert.deepEqual(user.replies.slice(1), [[2, ['ok']]]);
+  // 服务名不是字符串的登记、撤销、发布、订阅均不处理
+  const before = [b.posted.length, user.posted.length, r.logs.length];
+  for (const t of ['rvServe', 'rvClose', 'rvState'] as const) r.relay.message({ t, component: 'b.ime', name: 5, state: 1 }, b);
+  for (const t of ['rvUse', 'rvEvery'] as const) r.relay.message({ t, name: 5, on: true }, user);
+  assert.deepEqual([b.posted.length, user.posted.length, r.logs.length], before);
   // to 不是字符串、组件没登记这个名字
-  r.relay.message({ t: 'rvCall', component: 'a.user', req: 3, name: 'keyboard', to: 5 as never, method: 'send', args: [] }, user);
+  r.relay.message({ t: 'rvCall', component: 'a.user', req: 3, name: 'keyboard', to: 5, method: 'send', args: [] }, user);
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 4, name: 'keyboard', to: 'a.clock', method: 'send', args: [] }, user);
   assert.deepEqual(user.replies.slice(2), [[3, null, '参数无效'], [4, null, '没有提供 keyboard 的组件']]);
   // 等待结果期间提供方撤销登记：按失败返回

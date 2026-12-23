@@ -4,7 +4,7 @@ import {
   CANVAS_PAGES_MAX, CANVAS_PER_OWNER, canvasShape, HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, pageSize, parseInput, planIds, toInputEvents,
   type PageEvents, type PageInputEvent, type PageWindow, type PanelHost, type PanelSpec, type PanelWindowSpec, type SharedFrame,
 } from '../src/main/panels.ts';
-import { canvasId, isCanvasEntry, SIGNAL_MAX, type PanelMode, type PanelRequest, type ToProcess } from '../src/shared/host-protocol.ts';
+import { canvasId, isCanvasEntry, SIGNAL_MAX, type KindOf, type PanelMode, type Received, type ToProcess } from '../src/shared/host-protocol.ts';
 import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelInfo, type PanelPlan } from '../src/shared/types.ts';
 import type { ToRuntime } from '../src/shared/xr-thread.ts';
 
@@ -125,7 +125,7 @@ interface Rig {
   native: { calls: string[]; process: bigint | null; copied: bigint | null; fail: string };   // 句柄操作：记下调用；process = 打开进程的结果，copied = 复制的结果，fail 不空时复制抛这个错
   state: { display: string | undefined; failed: number; adoptError: string; windowError: string; dropError: string; now: number };
   // 以 host 的身份发一条消息
-  say(host: FakeHost, m: PanelRequest): void;
+  say(host: FakeHost, m: Received<KindOf<'pages'>>): void;
   // 使 host 中的显示方打开一块面板，返回该面板当前的窗口
   open(host: FakeHost, id: string, mode?: PanelMode): FakeWindow;
 }
@@ -243,8 +243,8 @@ test('一页加载的组件 id：根组件、各插槽的部件、服务，重�
 test('打开页面：仅当前生效的显示方在其所在进程中可以打开；其他组件、其他进程、不在目录中的面板、无法识别的显示方式均返回 failed，不创建窗口', () => {
   const r = rig();
   const host = displayHost();
-  const refused = (h: FakeHost, m: Record<string, unknown>): unknown => {
-    r.say(h, { t: 'pnOpen', ...m } as PanelRequest);
+  const refused = (h: FakeHost, m: { component: string; id: string; mode: string }): unknown => {
+    r.say(h, { t: 'pnOpen', ...m });
     const got = h.take();
     assert.equal(got.length, 1);
     const [first] = got;
@@ -256,12 +256,11 @@ test('打开页面：仅当前生效的显示方在其所在进程中可以打�
   assert.deepEqual(refused(new FakeHost(9, ['a.evil']), { component: DISPLAY, id: 'a.clock', mode: 'frames' }), ['a.clock', 'failed', 'not the active display']);
   assert.deepEqual(refused(host, { component: DISPLAY, id: 'a.none', mode: 'frames' }), ['a.none', 'failed', 'no such panel']);
   assert.deepEqual(refused(host, { component: DISPLAY, id: 'a.clock', mode: 'popup' }), ['a.clock', 'failed', 'bad request']);
-  assert.deepEqual(refused(host, { component: 5, id: 'a.clock', mode: 'frames' }), ['a.clock', 'failed', 'bad request']);
   // 无显示方时任何组件均无法打开
   r.state.display = undefined;
   assert.deepEqual(refused(host, { component: DISPLAY, id: 'a.clock', mode: 'frames' }), ['a.clock', 'failed', 'not the active display']);
   // 舍弃面板 id 不是字符串的消息
-  r.say(host, { t: 'pnOpen', component: DISPLAY, id: 7, mode: 'frames' } as unknown as PanelRequest);
+  r.say(host, { t: 'pnOpen', component: DISPLAY, id: 7, mode: 'frames' });
   assert.deepEqual(host.take(), []);
   assert.equal(r.windows.length, 0);
   // 越权打开时记录警告，记在发起的组件名下；相同警告 10 秒内仅记录一次
@@ -550,7 +549,7 @@ test('帧率：不超过清单中的上限、不低于 1；非数值的忽略', 
   const host = displayHost();
   const win = r.open(host, 'a.clock');
   win.take();
-  for (const fps of [15, 90, 0, 12.6, Number.NaN, '10']) r.say(host, { t: 'pnFps', component: DISPLAY, id: 'a.clock', fps } as PanelRequest);
+  for (const fps of [15, 90, 0, 12.6, Number.NaN, '10']) r.say(host, { t: 'pnFps', component: DISPLAY, id: 'a.clock', fps });
   assert.deepEqual(win.take(), ['setFrameRate 15', 'setFrameRate 30', 'setFrameRate 1', 'setFrameRate 13']);
 });
 
@@ -560,7 +559,7 @@ test('指点事件：收帧方发送的事件转换为页面像素后交给页�
   const win = r.open(host, 'a.clock');
   r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'move', x: 200, y: 100, held: false } });
   r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'down', x: 200, y: 100 } });
-  r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'bad' } } as unknown as PanelRequest);
+  r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'bad' } });
   r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'up', x: 200, y: 100 } });
   r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'leave' } });
   r.say(host, { t: 'pnInput', component: DISPLAY, id: 'a.none', event: { kind: 'leave' } });
@@ -735,10 +734,9 @@ test('同一进程中的其他组件：其 pnOpen 被拒后发送的 pnClose、p
   r.say(host, { t: 'pnFps', component: 'a.other', id: 'a.clock', fps: 5 });
   r.say(host, { t: 'pnClose', component: 'a.other', id: 'a.clock', linger: true });
   r.say(host, { t: 'pnClose', component: 'a.other', id: 'a.clock', linger: false });
-  // 未注明组件的同样无效
-  r.say(host, { t: 'pnClose', id: 'a.clock', linger: false } as unknown as PanelRequest);
+  // 生效的显示方自己的，帧的序号不是数时同样无效
+  r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: '1' });
   assert.deepEqual([win.take(), win.inputs, win.destroyed, held.released, r.timers.length, r.dropped, host.take()], [[], [], false, 0, 0, [], []]);
-  // 生效的显示方自己的照常
   r.say(host, { t: 'pnRelease', component: DISPLAY, id: 'a.clock', seq: 1 });
   assert.equal(held.released, 1);
 });
@@ -1241,13 +1239,13 @@ function canvasRig(specs: PanelSpec[] = [specOf('a.clock')]): Rig {
 }
 
 // 一条 pnCanvas；over 里可以放不合格的值
-const canvasAsk = (over: Record<string, unknown> = {}): PanelRequest => ({ t: 'pnCanvas', component: OWNER, entry: ENTRY, ...SHAPE, ...over }) as PanelRequest;
+const canvasAsk = (over: Record<string, unknown> = {}): Received<'pnCanvas'> => ({ t: 'pnCanvas', component: OWNER, entry: ENTRY, ...SHAPE, ...over });
 
 // 使 host 中的组件打开其画布页面，返回该页当前的窗口
 function openCanvas(r: Rig, host: FakeHost, over: Record<string, unknown> = {}): FakeWindow {
   const ask = canvasAsk(over);
   r.say(host, ask);
-  const id = ask.t === 'pnCanvas' ? canvasId(ask.component, ask.entry) : '';
+  const id = canvasId(ask.component, String(ask['entry']));
   const last = r.windows.findLast(w => w.spec.id === id && !w.destroyed);
   assert.ok(last, `no window for ${id}`);
   return last;
@@ -1265,11 +1263,11 @@ test('显示方给页面的消息：经页面 IPC 原样交给面板页面，画
   const sent = [key, 'text', 7, null, [1, 2]];
   for (const data of [...sent, new Map(), { text: 'x'.repeat(SIGNAL_MAX) }]) {
     const event = { kind: 'signal', data };
-    r.say(display, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event } as PanelRequest);
-    r.say(owner, { t: 'pnInput', component: OWNER, id: SHEET, event } as PanelRequest);
+    r.say(display, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event });
+    r.say(owner, { t: 'pnInput', component: OWNER, id: SHEET, event });
   }
   // 没有 data 的不是普通数据
-  r.say(display, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'signal' } } as PanelRequest);
+  r.say(display, { t: 'pnInput', component: DISPLAY, id: 'a.clock', event: { kind: 'signal' } });
   const got = (w: FakeWindow): unknown[][] => w.sent.filter(m => m[0] === PAGE_IPC.signalEvent);
   assert.deepEqual(got(windows.panel), sent.map(data => [PAGE_IPC.signalEvent, data]));
   assert.deepEqual(got(windows.canvas), []);
@@ -1348,10 +1346,9 @@ test('打开画布页面：组件不在该进程中、包中无该入口、入�
     r.say(host, canvasAsk(over));
     assert.deepEqual(statesOf(host), [[OWNER, SHEET, 'failed', 'bad request']], JSON.stringify(over));
   }
-  // 组件 id、入口不是文字
-  r.say(host, canvasAsk({ component: 5 }));
+  // 入口不是文字
   r.say(host, canvasAsk({ entry: null }));
-  assert.deepEqual(statesOf(host), [['', '', 'failed', 'bad request'], [OWNER, '', 'failed', 'bad request']]);
+  assert.deepEqual(statesOf(host), [[OWNER, '', 'failed', 'bad request']]);
   assert.deepEqual([r.windows.length, r.canvased, r.logs.length], [0, [], 1]);
 });
 
@@ -1510,7 +1507,7 @@ test('修改画布页面的宽高(pnResize)：窗口调整大小并通知收帧�
   // 不合格：纹理像素超限、超出范围、不是整数、不是数
   r.logs.length = 0;
   const bad: [unknown, unknown][] = [[2049, 2048], [63, 400], [800, 4097], [800.5, 400], ['800', 400], [null, 400]];
-  for (const [width, height] of bad) r.say(host, { t: 'pnResize', component: OWNER, id: SHEET, width, height } as PanelRequest);
+  for (const [width, height] of bad) r.say(host, { t: 'pnResize', component: OWNER, id: SHEET, width, height });
   assert.deepEqual([win.take(), host.take().filter(m => m.t === 'pnSize')], [[], []]);
   assert.deepEqual(r.logs, [`warn ${OWNER}: canvas page canvas.js not resized: the size is out of range`]);
   // 再开一次时窗口按新的宽高

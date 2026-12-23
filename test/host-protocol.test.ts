@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ENVELOPES, isReceived, type Kind } from '../src/shared/host-protocol.ts';
+
+// 组件进程发给宿主的消息的信封：各种类归哪一部分处理，必带的字段缺少或类型不对时不是消息。
+
+const kinds = Object.keys(ENVELOPES) as Kind[];
+const sends = (t: Kind): boolean => 'sender' in ENVELOPES[t];
+const asks = (t: Kind): boolean => 'req' in ENVELOPES[t];
+
+// 一条信封合格的消息；over 里的字段替换原有的
+const envelope = (t: Kind, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  t, ...(sends(t) ? { component: 'a.x' } : {}), ...(asks(t) ? { req: 1 } : {}), ...over,
+});
+
+test('信封合格的消息：每一种都接受，其余字段不核对', () => {
+  for (const t of kinds) {
+    assert.equal(isReceived(envelope(t)), true, t);
+    assert.equal(isReceived(envelope(t, { id: 5, name: null, more: {} })), true, t);
+  }
+  // 日志和异常来自进程自身时组件 id 是空串
+  assert.equal(isReceived({ t: 'log', component: '', text: 'x' }), true);
+});
+
+test('发送组件的 id 不是字符串、必带的请求号不是整数的不接受；不带组件、不必带请求号的种类不核对这两个字段', () => {
+  for (const t of kinds) {
+    for (const component of [undefined, 5, null, {}]) assert.equal(isReceived(envelope(t, { component })), !sends(t), `${t} ${String(component)}`);
+    for (const req of [undefined, '1', 1.5, Number.NaN, null]) assert.equal(isReceived(envelope(t, { req })), !asks(t), `${t} ${String(req)}`);
+  }
+});
+
+test('不是消息的值、种类不认识的不接受', () => {
+  for (const raw of [null, undefined, 'log', 5, [], {}, { t: 5 }, { t: 'nope', component: 'a.x' }, { t: 'toString' }, { t: '__proto__' }]) assert.equal(isReceived(raw), false);
+});
+
+test('各种类归属的部分：远程服务、页面、应用信息和通用请求、VR 运行时各处理自己的消息，其余由组件进程的宿主端处理', () => {
+  const of = (part: string): Kind[] => kinds.filter(t => ENVELOPES[t].part === part).sort();
+  assert.deepEqual(of('relay'), ['rvCall', 'rvClose', 'rvEvery', 'rvResult', 'rvServe', 'rvState', 'rvUse']);
+  assert.deepEqual(of('pages'), ['pnCanvas', 'pnClose', 'pnFps', 'pnInput', 'pnOpen', 'pnPaint', 'pnRelease', 'pnResize']);
+  assert.deepEqual(of('app'), ['clipRead', 'clipWrite', 'setOn']);
+  assert.deepEqual(of('xr'), ['xrAcquire', 'xrRelease']);
+  assert.deepEqual(of('host'), [
+    'bus', 'diagnostics', 'exception', 'loaded', 'log', 'state', 'status', 'stopped', 'storage', 'vmAudio', 'vmBegin', 'vmCancel', 'vmEnd', 'vmForget',
+  ]);
+});
