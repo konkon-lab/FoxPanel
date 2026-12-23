@@ -460,7 +460,7 @@ test('设置页的虚拟麦克风：正在装时标签转圈、按钮点不了�
   assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice warn', 'zh-Hans vm.cancelled']]);
 });
 
-test('设置页的虚拟麦克风：正在装而设备在运行时照运行中画；安装在 check 这一步被拒绝时是「需要重启计算机」，没有按钮和提示；设备被禁用、录音端点在用时说明是播放设备被禁用', async () => {
+test('设置页的虚拟麦克风：正在装而设备在运行时照运行中画；安装在 check 这一步被拒绝时是「需要重启计算机」，没有按钮和提示；播放设备被禁用时说明写出它的名称，麦克风被禁用时说明是麦克风', async () => {
   let root = await showMic({}, { running: 'install', last: null });
   assert.deepEqual([textsOf(root, 'tag'), byClass(root, 'spin').length, byTag(root, 'button').length, byClass(root, 'volume').length], [['zh-Hans vm.usable'], 0, 0, 1]);
 
@@ -468,8 +468,8 @@ test('设置页的虚拟麦克风：正在装而设备在运行时照运行中�
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc')], [['zh-Hans vm.restart'], ['zh-Hans vm.descRestart']]);
   assert.deepEqual([byTag(root, 'button').length, byClass(root, 'note').length, byClass(root, 'notice').length], [0, 0, 0]);
 
-  root = await showMic({ device: { kind: 'disabled' } });
-  assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc'), byTag(root, 'button').length], [['zh-Hans vm.disabled'], ['zh-Hans vm.descPlaybackOff'], 0]);
+  root = await showMic({ device: { kind: 'playbackoff', playback: 'CABLE Input' } });
+  assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc'), byTag(root, 'button').length], [['zh-Hans vm.disabled'], ['zh-Hans vm.descPlaybackOff CABLE Input'], 0]);
   root = await showMic({ device: { kind: 'disabled' }, endpoint: { state: 'disabled', db: null, mute: null } });
   assert.deepEqual(textsOf(root, 'desc'), ['zh-Hans vm.descEndpointOff']);
 });

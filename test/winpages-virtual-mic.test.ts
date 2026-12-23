@@ -58,9 +58,12 @@ async function loadModule(): Promise<typeof VirtualMicModule> {
 // 等排着的 promise 跑完
 const flush = (): Promise<void> => new Promise(r => setImmediate(r));
 
-// 一种设备情况；problem 的问题码为 10
+// 一种设备情况；problem 的问题码为 10，playbackoff 的播放设备为 Test Playback
 type Kind = Row['device']['kind'];
-const deviceOf = (kind: Kind): Row['device'] => (kind === 'problem' ? { kind, code: 10 } : { kind });
+function deviceOf(kind: Kind): Row['device'] {
+  if (kind === 'problem') return { kind, code: 10 };
+  return kind === 'playbackoff' ? { kind, playback: 'Test Playback' } : { kind };
+}
 const ABSENT = deviceOf('absent');
 
 // 编号 0 那一支：驱动在运行、录音端点在用、0 dB、驱动不报有没有程序在录；row、more 改其中几项
@@ -171,7 +174,7 @@ test('设备不在运行时只有第一行：未安装给「安装」(主按钮)
   assert.deepEqual(first(lines('nodriver')), { tags: [tag('bad', 'vm.error')], desc: { key: 'vm.descNoDriver', params: {} }, button: null, note: null });
   assert.deepEqual(first(lines('problem')), { tags: [tag('bad', 'vm.error')], desc: { key: 'vm.descProblem', params: { code: 10 } }, button: null, note: null });
   assert.deepEqual(first(lines('restart')), { tags: [tag('warn', 'vm.restart')], desc: { key: 'vm.descRestart', params: {} }, button: null, note: null });
-  assert.deepEqual(first(lines('disabled')), { tags: [tag('warn', 'vm.disabled')], desc: { key: 'vm.descPlaybackOff', params: {} }, button: null, note: null });
+  assert.deepEqual(first(lines('disabled')), { tags: [tag('warn', 'vm.disabled')], desc: { key: 'vm.descEndpointOff', params: {} }, button: null, note: null });
   for (const kind of VIRTUAL_MIC_DEVICES) {
     const l = lines(kind);
     assert.equal(l.volume === null, kind !== 'running', kind);
@@ -179,19 +182,21 @@ test('设备不在运行时只有第一行：未安装给「安装」(主按钮)
   }
 });
 
-test('设备被禁用：录音端点在用时说明是播放设备「CABLE Input」被禁用，录音端点不在用或没有时说明是这支麦克风被禁用；都是「已禁用」，没有按钮和录音音量', () => {
-  const lines = (endpoint: Row['endpoint']): MicLines => linesOf(viewOf({ device: deviceOf('disabled'), endpoint }));
-  const off = (key: string): unknown => ({ index: 0, name: NAME, tags: [tag('warn', 'vm.disabled')], desc: { key, params: {} }, button: null, note: null, notice: null, volume: null });
-  for (const endpoint of [{ state: 'active', db: 0, mute: false }, { state: 'active', db: null, mute: null }] as const) {
-    assert.deepEqual(lines(endpoint), off('vm.descPlaybackOff'), JSON.stringify(endpoint));
-  }
-  const others: Row['endpoint'][] = [
+test('被禁用：disabled 说明这支麦克风被禁用，playbackoff 说明播放设备被禁用并写出其名称，和录音端点的状态无关；都是「已禁用」，没有按钮和录音音量', () => {
+  const off = (desc: MicLines['desc']): unknown => ({ index: 0, name: NAME, tags: [tag('warn', 'vm.disabled')], desc, button: null, note: null, notice: null, volume: null });
+  const endpoints: Row['endpoint'][] = [
     null,
+    { state: 'active', db: 0, mute: false },
+    { state: 'active', db: null, mute: null },
     { state: 'disabled', db: null, mute: null },
     { state: 'unplugged', db: null, mute: null },
     { state: 'notpresent', db: null, mute: null },
   ];
-  for (const endpoint of others) assert.deepEqual(lines(endpoint), off('vm.descEndpointOff'), JSON.stringify(endpoint));
+  for (const endpoint of endpoints) {
+    const label = JSON.stringify(endpoint);
+    assert.deepEqual(linesOf(viewOf({ device: deviceOf('disabled'), endpoint })), off({ key: 'vm.descEndpointOff', params: {} }), label);
+    assert.deepEqual(linesOf(viewOf({ device: deviceOf('playbackoff'), endpoint })), off({ key: 'vm.descPlaybackOff', params: { name: 'Test Playback' } }), label);
+  }
 });
 
 test('别的问题一律写出问题代码，问题码为 0 时也一样', () => {
@@ -398,7 +403,7 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   const entries = [...locales.matchAll(/'(vm\.\w+)': '([^']*)'/g)].map(m => ({ key: m[1] ?? '', text: m[2] ?? '' }));
   assert.deepEqual([...new Set(entries.map(e => e.key))].sort(), [...used].sort());
   for (const key of used) assert.equal(entries.filter(e => e.key === key).length, 5, key);
-  const PARAMS: Record<string, string> = { 'vm.descUsage': 'name', 'vm.descProblem': 'code', 'vm.failed': 'detail' };
+  const PARAMS: Record<string, string> = { 'vm.descUsage': 'name', 'vm.descPlaybackOff': 'name', 'vm.descProblem': 'code', 'vm.failed': 'detail' };
   for (const { key, text } of entries) {
     assert.deepEqual([...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]), PARAMS[key] === undefined ? [] : [PARAMS[key]], key);
     assert.doesNotMatch(text, /[。.]$/, key);
@@ -410,16 +415,15 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   assert.equal(zh('vm.credit'), '虚拟麦克风由 VB-Audio 的 VB-CABLE 提供。VB-CABLE 为捐赠软件');
   assert.match(zh('vm.installNote'), /管理员权限.*选择「是」.*自动完成.*重启/);
   assert.match(zh('vm.descInstalling'), /选择「是」.*自动安装/);
-  // 播放设备的名字各语言都原样写着；两处安装的说明都写了在系统确认窗口里选「是」，不提安装程序的窗口
+  // 两处安装的说明都写了在系统确认窗口里选「是」，不提安装程序的窗口
   const YES = /选择「是」|選擇「是」|「はい」を選択|select "Yes"|"예"를 선택/i;
   for (const { key, text } of entries) {
     if (key === 'vm.descInstalling' || key === 'vm.installNote') {
       assert.match(text, YES, key);
       assert.doesNotMatch(text, /Install Driver/, key);
     }
-    if (key === 'vm.descPlaybackOff') assert.match(text, /CABLE Input/, key);
   }
-  assert.match(zh('vm.descPlaybackOff'), /播放设备「CABLE Input」.*系统声音设置.*启用/);
+  assert.match(zh('vm.descPlaybackOff'), /播放设备「\{name\}」.*系统声音设置.*启用/);
   assert.equal(zh('vm.cancelled'), '已取消');
   assert.equal(zh('vm.badSignature'), '安装程序的数字签名不符，未运行');
   assert.equal(zh('vm.reconnecting'), '正在重新连接');

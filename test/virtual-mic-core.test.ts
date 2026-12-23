@@ -14,7 +14,7 @@ import { FakeDriver } from './virtual-mic-helpers.ts';
 const nameOf = (index: number): string => (index === 0 ? 'Test Mic' : `Test Mic ${index + 1}`);
 
 // 第 index 支在系统中的情况(不附带其他值的几种)
-const mic = (index: number, kind: Exclude<VirtualMicDeviceKind, 'problem'>, endpoint: VirtualMicEndpoint | null = null): BackendMic => ({
+const mic = (index: number, kind: Exclude<VirtualMicDeviceKind, 'problem' | 'playbackoff'>, endpoint: VirtualMicEndpoint | null = null): BackendMic => ({
   index, name: nameOf(index), device: { kind }, driver: '', endpoint,
 });
 

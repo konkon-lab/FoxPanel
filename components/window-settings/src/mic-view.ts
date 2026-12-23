@@ -16,7 +16,7 @@ export interface MicTag {
   spin: boolean;   // 文字前显示旋转指示(正在安装)
 }
 
-// 第一行的说明：文案的键和参数(麦克风的名称 name、问题码 code)
+// 第一行的说明：文案的键和参数(麦克风或播放设备的名称 name、问题码 code)
 export interface MicDesc {
   key: 'vm.descUsage' | 'vm.descIdle' | 'vm.descInstalling' | 'vm.descAbsent' | 'vm.descNoPackage' | 'vm.descNoDriver'
     | 'vm.descProblem' | 'vm.descReconnecting' | 'vm.descRestart' | 'vm.descEndpointOff' | 'vm.descPlaybackOff';
@@ -115,8 +115,8 @@ function statusOf(view: MicView, row: MicRow): Status {
     case 'problem': return only(tag('bad', 'vm.error'), desc('vm.descProblem', { code: device.code }));
     case 'reconnecting': return only(tag('warn', 'vm.reconnecting'), desc('vm.descReconnecting'));
     case 'restart': return restart;
-    // 录音端点在用时被禁用的是播放一侧(CABLE Input)，否则为录音端点(麦克风)
-    case 'disabled': return only(tag('warn', 'vm.disabled'), desc(row.endpoint?.state === 'active' ? 'vm.descPlaybackOff' : 'vm.descEndpointOff'));
+    case 'disabled': return only(tag('warn', 'vm.disabled'), desc('vm.descEndpointOff'));
+    case 'playbackoff': return only(tag('warn', 'vm.disabled'), desc('vm.descPlaybackOff', { name: device.playback }));
   }
 }
 

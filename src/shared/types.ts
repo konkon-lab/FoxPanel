@@ -224,13 +224,15 @@ export interface VirtualMicState {
   mics: VirtualMic[];   // 系统中存在设备的各支，按编号排列；均不存在时为空数组。仅 ready 为真的可写入声音
 }
 
-// 一支麦克风的设备在系统中的情况：未安装、设备存在但驱动未安装、已停用、需重启计算机、其他问题(附带问题码)、
-// 输送声音的通路出错而核心正在重新连接、驱动正在运行
-export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'reconnecting', 'running'] as const;
+// 一支麦克风的设备在系统中的情况：absent 未安装；nodriver 设备存在但驱动未安装；disabled 设备已停用，或其录音端点不在用
+// (已停用、已拔出、不存在)；restart 需重启计算机；problem 其他问题；reconnecting 输送声音的通路出错，核心正在重新连接；
+// playbackoff 录音端点在用，而写入声音所经的播放端点不在用；running 驱动正在运行
+export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'reconnecting', 'playbackoff', 'running'] as const;
 export type VirtualMicDeviceKind = typeof VIRTUAL_MIC_DEVICES[number];
 export type VirtualMicDevice =
-  | { kind: Exclude<VirtualMicDeviceKind, 'problem'> }
-  | { kind: 'problem'; code: number };   // 设备的问题码
+  | { kind: Exclude<VirtualMicDeviceKind, 'problem' | 'playbackoff'> }
+  | { kind: 'problem'; code: number }            // 设备的问题码
+  | { kind: 'playbackoff'; playback: string };   // 该播放端点的名称
 
 // 录音端点在系统声音设置中的情况：在用、已停用、不在系统中、插孔未连接
 export const VIRTUAL_MIC_ENDPOINTS = ['active', 'disabled', 'notpresent', 'unplugged'] as const;

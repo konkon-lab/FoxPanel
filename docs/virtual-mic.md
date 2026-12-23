@@ -133,7 +133,7 @@
 | `resetGain(index)` | 录音音量恢复为 0 dB 并取消静音；没有在用的录音端点时为 `false`，出错时抛出 |
 | `install(action)` | 以管理员身份安装或重新安装驱动，等它结束，给出 `InstallOutcome` |
 
-`scan()` 给的每一支(`BackendMic`)：编号、录音设备此刻显示的名字、设备的情况 `device`(`{ kind }`，`problem` 另带问题码 `code`)、驱动的版本(读不到时为空串)、录音端点(状态、音量、静音)。核心按 `device.kind` 行事：`running` 的接上缓冲，别的都断开。
+`scan()` 给的每一支(`BackendMic`)：编号、录音设备此刻显示的名字、设备的情况 `device`(`{ kind }`，`problem` 另带问题码 `code`，`playbackoff` 另带播放端点的名称 `playback`)、驱动的版本(读不到时为空串)、录音端点(状态、音量、静音)。核心按 `device.kind` 行事：`running` 的接上缓冲，别的都断开。
 
 ## VB-CABLE 后端
 
@@ -153,7 +153,8 @@
 |---|---|---|
 | 一个端点都没有，或有的都不在系统里(卸载后系统留着的) | 不给出这一支，主窗口显示成 `absent` | 断开 |
 | 播放端点和录音端点都在用 | `running` | 接上 |
-| 有端点被停用、拔掉，或只有一个方向有 | `disabled` | 断开 |
+| 录音端点不在用(被停用、拔掉、没有) | `disabled` | 断开 |
+| 录音端点在用，写声音的播放端点不在用(被停用、拔掉、没有；只有 16 声道的那个播放端点时也算没有) | `playbackoff`，`playback` 是「CABLE Input」 | 断开 |
 | 送声音的流出过错之后的那一次 `scan` | `reconnecting` | 断开；下一次 `scan` 照常给出，重新接上 |
 
 驱动的版本一直是空串。`endpoint` 是录音端点的状态、音量和静音，音量和静音只在端点在用时读。
@@ -245,7 +246,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | 字段 | 内容 |
 |---|---|
 | `driverIncluded` | 程序带着驱动的安装包 |
-| `mics[]` | 编号 0 那一支一直列着(系统里没有时 `device` 是 `absent`)，别的系统里有才列。每支：`index`、`name`、`device`(`kind` 是 `absent` / `nodriver` / `disabled` / `restart` / `problem` / `reconnecting` / `running`，`problem` 另带问题码 `code`)、`ready`、`capturing`、`endpoint`(录音端点的状态 `active` / `disabled` / `notpresent` / `unplugged`、音量 dB、静音；系统里还没有时为 `null`) |
+| `mics[]` | 编号 0 那一支一直列着(系统里没有时 `device` 是 `absent`)，别的系统里有才列。每支：`index`、`name`、`device`(`kind` 是 `absent` / `nodriver` / `disabled` / `restart` / `problem` / `reconnecting` / `playbackoff` / `running`，`problem` 另带问题码 `code`，`playbackoff` 另带播放端点的名称 `playback`)、`ready`、`capturing`、`endpoint`(录音端点的状态 `active` / `disabled` / `notpresent` / `unplugged`、音量 dB、静音；系统里还没有时为 `null`) |
 | `setup` | `running`：正在做的安装(没有时为 `null`)；`last`：这次运行里上一次的结果，没做过或正在做时为 `null`：`action` 和 `outcome`，`outcome` 为 `done` 时带 `reboot`，为 `failed` 时带失败的步骤 `step` 和错误码 `code`(没有时为 0)，为 `cancelled` 时不带别的 |
 
 主窗口的三个通道(`src/shared/types.ts` 的 `IPC`，策略在 `src/main/ipc.ts`，只有主窗口能用)：

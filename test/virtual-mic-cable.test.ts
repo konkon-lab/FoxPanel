@@ -78,11 +78,15 @@ test('线在系统里的情况：没有这条线的端点、或只有不在系�
   assert.equal(cableMic([input('notpresent')], [output('notpresent')]), null);
 });
 
-test('线在系统里的情况：有端点被停用、拔掉，或只剩一个方向时是 disabled；没有录音端点时名字是默认的', () => {
+test('线在系统里的情况：录音端点不在用时是 disabled，没有录音端点时名字是默认的；录音端点在用而播放端点不在用时是 playbackoff，带播放端点的名称', () => {
   const DISABLED = { kind: 'disabled' };
-  assert.deepEqual(cableMic([input()], [output('disabled')])?.device, DISABLED);
-  assert.deepEqual(cableMic([input('disabled')], [output()])?.device, DISABLED);
-  assert.deepEqual(cableMic([wide], [output()])?.device, DISABLED, '只有 16 声道的播放端点');
+  const PLAYBACK_OFF = { kind: 'playbackoff', playback: 'CABLE Input' };
+  for (const off of ['disabled', 'unplugged', 'notpresent'] as const) {
+    assert.deepEqual(cableMic([input()], [output(off)])?.device, DISABLED, off);
+    assert.deepEqual(cableMic([input(off)], [output()])?.device, PLAYBACK_OFF, off);
+  }
+  assert.deepEqual(cableMic([input('disabled')], [output('disabled')])?.device, DISABLED, '两侧均不在用');
+  assert.deepEqual(cableMic([wide], [output()])?.device, PLAYBACK_OFF, '只有 16 声道的播放端点');
   const lone = cableMic([input()], []);
   assert.deepEqual([lone?.device, lone?.name, lone?.endpoint], [DISABLED, CABLE_NAME, null]);
   assert.deepEqual(cableMic([input('notpresent'), input()], [output('notpresent'), output()])?.device, { kind: 'running' }, '同一方向有几个时取能用的');
