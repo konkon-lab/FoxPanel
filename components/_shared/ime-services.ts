@@ -45,7 +45,7 @@ export function serveOutput(ctx: MainContext, output: Output): Serving<OutputSta
   return serving;
 }
 
-// 登记成语音输入；忽略页面发起的调用。登记转为待命(同名提供者中另有组件优先)时调用 standby，未提供时调用 stop
+// 登记成语音输入；忽略页面发起的调用。登记转为待命(不再是生效的提供者)时调用 standby，未提供时调用 stop
 export function serveDictation(ctx: MainContext, dictation: Dictation): Serving<DictationState> {
   const serving = ctx.relay.serve('dictation', {
     start(caller) {

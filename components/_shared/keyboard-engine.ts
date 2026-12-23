@@ -33,7 +33,7 @@ export interface KeyboardEngine {
   reset(): KeyboardEngineResult | Promise<KeyboardEngineResult>;
 }
 
-// 登记成外接输入引擎：页面发起的调用、格式无效的参数返回失败；登记转为待命(同名提供者中另有组件优先)时结束会话。
+// 登记成外接输入引擎：页面发起的调用、格式无效的参数返回失败；登记转为待命(不再是生效的提供者)时结束会话。
 // 状态(提供哪些语言、自己发生的变化)由组件用返回的把手发布
 export function serveKeyboardEngine(ctx: MainContext, engine: KeyboardEngine): Serving<KeyboardEngineState> {
   const inputOf = (caller: Caller, input: unknown): string => {
