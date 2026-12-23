@@ -230,7 +230,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `failed`，`step` 是 `unsupported` | 主窗口发了 `reinstall`；没有驱动的后端收到任何安装 | 后端不提供该操作，未执行 |
 | `failed`，`step` 是 `start` | 后端的 `install` 抛出(由核心填写) | 没装 |
 
-步骤的名称是 `src/shared/types.ts` 的 `VirtualMicSetupStep`，后端、核心、设置页共用。
+步骤的名称是 `src/shared/public/fox.ts` 的 `VirtualMicSetupStep`，后端、核心、设置页共用。
 
 不提供重新安装。装完(不论结果)核心重查一遍各支麦克风。
 

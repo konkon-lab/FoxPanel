@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Config, isLanguage, loadSettings, readApp, readPanels, readSettings, saveSettings } from '../src/main/settings.ts';
 import type { LogLevel } from '../src/shared/public/base.ts';
-import { DEFAULT_APP, type Settings } from '../src/shared/types.ts';
+import type { Settings } from '../src/shared/public/fox.ts';
+import { DEFAULT_APP } from '../src/shared/types.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-config-'));
 

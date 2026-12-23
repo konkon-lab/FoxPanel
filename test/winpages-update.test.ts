@@ -31,7 +31,7 @@ test('按钮：下载完成时为重启并安装，有新版本未下载时为�
 
 test('各更新状态与共用类型一致；徽标和按钮使用的文案五种语言齐全，失败的文案不限于检查失败', () => {
   // 状态的名单和共用类型里的一样
-  const types = fs.readFileSync(path.resolve(import.meta.dirname, '../src/shared/types.ts'), 'utf8');
+  const types = fs.readFileSync(path.resolve(import.meta.dirname, '../src/shared/public/fox.ts'), 'utf8');
   const union = /export interface UpdateState \{\n {2}state: ([^;]+);/.exec(types)?.[1] ?? '';
   assert.deepEqual([...union.matchAll(/'([a-z]+)'/g)].map(m => m[1]), STATES);
   const keys = new Set<string>();

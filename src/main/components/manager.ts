@@ -21,10 +21,11 @@ import { ComponentStorage } from './storage.ts';
 import type {
   ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentRow, ComponentSettings, HostStatus, NpmOp,
 } from '../../shared/public/components.ts';
+import type { CodeComponent, SecretReveal, VerifyError } from '../../shared/public/fox.ts';
 import type { ComponentForm, Manifest } from '../../shared/public/manifest.ts';
 import type { Clock } from '../clock.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
-import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type SecretReveal, type VerifyError } from '../../shared/types.ts';
+import { BUS_COMPONENT_REMOVED, IPC } from '../../shared/types.ts';
 import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 

@@ -3,9 +3,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { LogEntry } from '../shared/public/base.ts';
 import type { ComponentList, ComponentPreview, ComponentResult } from '../shared/public/components.ts';
-import {
-  IPC, type CodeComponent, type DirListing, type FoxApi, type InitPayload, type SecretReveal, type Settings, type SysStats, type UpdateState, type VirtualMicView,
-} from '../shared/types.ts';
+import type { CodeComponent, DirListing, FoxApi, InitPayload, SecretReveal, Settings, SysStats, UpdateState, VirtualMicView } from '../shared/public/fox.ts';
+import { IPC } from '../shared/types.ts';
 
 const fox: FoxApi = {
   init: () => ipcRenderer.invoke(IPC.init) as Promise<InitPayload>,

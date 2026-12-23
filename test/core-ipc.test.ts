@@ -7,7 +7,8 @@ import path from 'node:path';
 import { registerCoreIpc, type CoreIpcDeps } from '../src/main/core-ipc.ts';
 import { readSettings } from '../src/main/settings.ts';
 import type { LogEntry } from '../src/shared/public/base.ts';
-import { DEFAULT_APP, IPC, PAGE_IPC, type GraphicsState, type MediaPlan, type PanelPlan, type Settings, type UpdateState, type VirtualMicView } from '../src/shared/types.ts';
+import type { GraphicsState, Settings, UpdateState, VirtualMicView } from '../src/shared/public/fox.ts';
+import { DEFAULT_APP, IPC, PAGE_IPC, type MediaPlan, type PanelPlan } from '../src/shared/types.ts';
 import { invoke, invokeFrom, ipc, senders, WINDOW } from './comp-helpers.ts';
 
 // 除主窗口以外的三种页面(webContents 的 id)

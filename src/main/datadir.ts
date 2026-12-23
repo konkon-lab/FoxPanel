@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ComponentResult } from '../shared/public/components.ts';
-import type { DirListing } from '../shared/types.ts';
+import type { DirListing } from '../shared/public/fox.ts';
 import { errorText } from '../shared/util.ts';
 import { insideDir } from './paths.ts';
 

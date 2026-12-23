@@ -5,7 +5,7 @@
 // 另一类经播放端点写入声音，缓冲由后端自建：可给出 reconnecting、playbackoff，capturing 为 null。
 // disabled、running 两类均可给出，absent 由核心在系统中不存在编号 0 的一支时填写。cable.ts 属于后一类；none.ts 用于无驱动可用时。
 
-import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/types.ts';
+import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/public/fox.ts';
 import type { Memory } from './layout.ts';
 
 // 一次安装或卸载的结果：done 已完成，reboot 为真时重启计算机后才生效；cancelled 系统确认窗口中未选择「是」；

@@ -43,6 +43,7 @@ test('导入边界：组件、组合包、示例、共用代码、核心各自�
     ['开发用的组件 → 组件', 'dev/display-desktop/src/main.ts', "import { x } from '../../../components/tts/src/gate.ts';"],
     ['示例 → 共用代码', 'examples/output-discord/main.js', "import { x } from '../../components/_shared/util.ts';"],
     ['核心 → 组件', 'src/shared/util.ts', "import { x } from '../../components/tts/src/gate.ts';"],
+    ['SDK → 公开类型以外的核心模块', 'sdk/index.ts', "export type { x } from '../src/shared/types.ts';"],
     ['核心 → SDK', 'src/component-host/app.ts', "import type { x } from '@konkon-lab/foxpanel-sdk';"],
     ['核心 → SDK(相对路径)', 'src/shared/types.ts', "import type { x } from '../../sdk/keyboard.ts';"],
     ['主窗口宿主的 .vue → SDK', 'src/renderer/App.vue', "<script setup lang=\"ts\">\nimport type { x } from '@konkon-lab/foxpanel-sdk';\n</script>"],
@@ -62,7 +63,7 @@ test('导入边界：允许的不报——自己的文件、共用代码、本�
     ['components/_shared/mat.ts', "export * from '../../src/shared/xr-mat.ts';"],
     ['dev/display-desktop/src/main.ts', "import { a } from '../../../components/_shared/panels/layout.ts';"],
     ['components/asr/src/main.ts', "import type { a } from '@konkon-lab/foxpanel-sdk';"],
-    ['sdk/index.ts', "import type { a } from '../src/shared/types.ts';\nimport type { b } from './keyboard.ts';"],
+    ['sdk/index.ts', "import type { a } from '../src/shared/public/base.ts';\nimport type { b } from './keyboard.ts';"],
     ['src/main/app.ts', "import type { a } from './components/host.ts';\nimport { b } from '../shared/manifest.ts';"],
     ['src/main/window.ts', "import { app } from 'electron';"],
   ];

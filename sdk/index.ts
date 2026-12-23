@@ -14,7 +14,7 @@ export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelD
 export type {
   ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, MarketItem, MarketPack, MarketPackage, MarketSettings, MarketSummary, NpmOp, PackInfo,
 } from '../src/shared/public/components.ts';
-export type { CloseAction, ThemeMode } from '../src/shared/types.ts';
+export type { CloseAction, ThemeMode } from '../src/shared/public/fox.ts';
 // 组件数据、总线、组件的状态、远程服务
 export type {
   BusService, Provided, ReadStateService, RelayService, Remote, RemoteEvery, RemoteMap, RemoteOptions, Served, Serving, StorageService,

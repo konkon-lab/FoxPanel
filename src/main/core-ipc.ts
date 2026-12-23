@@ -18,7 +18,8 @@ import type { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import type { XrThread } from './xr-thread.ts';
 import { isComponentId, isWebUrl } from '../shared/manifest.ts';
 import type { ComponentResult } from '../shared/public/components.ts';
-import { IPC, PAGE_IPC, type CanvasPlan, type DirListing, type InitPayload, type MediaPlan, type PageLook, type PageSize, type PanelPlan } from '../shared/types.ts';
+import type { DirListing, InitPayload } from '../shared/public/fox.ts';
+import { IPC, PAGE_IPC, type CanvasPlan, type MediaPlan, type PageLook, type PageSize, type PanelPlan } from '../shared/types.ts';
 import { isObject } from '../shared/util.ts';
 
 const LOG_MAX = 2000;   // 页面组件一行日志的最大长度(字符)

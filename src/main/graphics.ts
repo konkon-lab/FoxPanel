@@ -1,6 +1,6 @@
 // 页面渲染的显卡选择：启动时把持久设备标识映射到本次 LUID，设备缺失时用高性能显卡。
 
-import type { GraphicsState } from '../shared/types.ts';
+import type { GraphicsState } from '../shared/public/fox.ts';
 import { errorText } from '../shared/util.ts';
 import type { Log } from './logs.ts';
 

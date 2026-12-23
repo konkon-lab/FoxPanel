@@ -3,7 +3,7 @@
 // 设备接口的名字由驱动写入，用户重命名端点时保持不变。端点 ID 不保留到下一次调用(驱动更新后会变化)。
 
 import koffi from 'koffi';
-import type { VirtualMicEndpointState as EndpointState } from '../../shared/types.ts';
+import type { VirtualMicEndpointState as EndpointState } from '../../shared/public/fox.ts';
 import { check, Com, guid, IUNKNOWN_METHODS, releaseCom } from '../../native/com.ts';
 import { loadLib, struct } from '../../native/ffi.ts';
 

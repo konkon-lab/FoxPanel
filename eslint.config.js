@@ -61,7 +61,7 @@ const boundaryRules = {
       part('core', 'src'),
       part('sdk', 'sdk'),
     ],
-    'boundaries/files': [{ pattern: INLINED, category: 'inlined' }, { pattern: ELECTRON, category: 'electron' }],
+    'boundaries/files': [{ pattern: INLINED, category: 'inlined' }, { pattern: ELECTRON, category: 'electron' }, { pattern: 'src/shared/public/*.ts', category: 'public' }],
   },
   rules: {
     'boundaries/dependencies': ['error', {
@@ -75,8 +75,8 @@ const boundaryRules = {
         { from: { element: { type: PARTS } }, allow: { to: { element: { type: 'common' } } } },
         { from: { element: { type: 'member' } }, allow: { to: { element: { type: 'packShared', captured: { pack: '{{ from.element.captured.pack }}' } } } } },
         { from: { element: { type: ['common', ...PARTS] } }, allow: { to: { file: { categories: 'inlined' } } } },
-        { from: { element: { type: 'sdk' } }, allow: { to: { element: { type: 'core' } } } },
-        // 核心用的公开类型取自 src/shared/public/，不经 SDK
+        // 公开类型在 src/shared/public/：SDK 只从那里导入核心的类型，核心自己也从那里取，不经 SDK
+        { from: { element: { type: 'sdk' } }, allow: { to: { file: { categories: 'public' } } } },
         { from: { element: { type: 'core' } }, disallow: { to: { module: { source: '@konkon-lab/foxpanel-sdk' } } } },
         // electron 只给登记的文件
         { from: { element: { type: 'core' } }, disallow: { to: { module: { source: ELECTRON_PACKAGES } } } },

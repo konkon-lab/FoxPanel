@@ -3,7 +3,8 @@
 import { BrowserWindow, nativeTheme, screen, type Tray } from 'electron';
 import { createTray, setTrayMenu } from './desktop.ts';
 import type { Locale } from '../shared/public/base.ts';
-import { IPC, type AppSettings, type CloseAction } from '../shared/types.ts';
+import type { AppSettings, CloseAction } from '../shared/public/fox.ts';
+import { IPC } from '../shared/types.ts';
 
 const DEFAULT_SIZE = { width: 1440, height: 900 };   // 默认大小(像素)，超出工作区时缩小至工作区内
 const MIN_SIZE = { width: 960, height: 600 };        // 最小大小(像素)

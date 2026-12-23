@@ -2,7 +2,7 @@
 // 组件增减或换了入口时整页重新加载。同一组件的重新加载依次执行，结果总是最后一份计划；
 // 首次加载完成前收到的计划仅保留最新一份，加载完成后处理。
 
-import type { CodeComponent } from '../shared/types.ts';
+import type { CodeComponent } from '../shared/public/fox.ts';
 
 export interface PlanDeps {
   load(c: CodeComponent, index: number): Promise<void>;   // 加载一个组件；加载失败由它自己记日志，不抛出

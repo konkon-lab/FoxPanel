@@ -5,7 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import type { Locale } from '../shared/public/base.ts';
-import type { VerifyError } from '../shared/types.ts';
+import type { VerifyError } from '../shared/public/fox.ts';
 
 // 托盘菜单的文字
 const TRAY_TEXT: Readonly<Record<Locale, { show: string; quit: string }>> = {

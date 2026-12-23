@@ -1,7 +1,7 @@
 // 主窗口宿主的跳转：当前页面和页面里的位置。页面取自登记表，位置只按文字保存和比较；离开检查可以暂缓跳转。
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { CodeComponent } from '../src/shared/types.ts';
+import type { CodeComponent } from '../src/shared/public/fox.ts';
 
 const mod = (body: string): string => `data:text/javascript,${encodeURIComponent(body)}`;
 // 注册一个页面 id 为 config.page 的组件；加载次数记在 globalThis.__loads

@@ -1,7 +1,7 @@
 // 新版本的发布说明(更新源提供的 HTML)整理为若干条文字：小标题、列表项、段落，仅保留文字，舍弃标签和属性。
 // 主窗口依据这些条目自行渲染，不将更新源提供的 HTML 放入页面。另包含发布日期和发布页地址的收窄。
 
-import type { UpdateNote } from '../shared/types.ts';
+import type { UpdateNote } from '../shared/public/fox.ts';
 
 const NOTES_MAX = 60;         // 最多留这么多条
 const NOTE_CHARS_MAX = 500;   // 每条的最大字数，超出部分截断

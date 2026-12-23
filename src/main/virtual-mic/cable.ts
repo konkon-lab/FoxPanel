@@ -3,7 +3,7 @@
 // 线无法得知是否有程序在录音，其他程序也可向同一播放端点播放。端点按驱动写入的设备接口名字识别，不受用户重命名端点影响。
 // 设备的情况仅有 running、disabled、playbackoff、reconnecting 四种，系统中不存在该线时不列出；capturing 为 null；不提供重新安装。
 
-import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpointState as EndpointState, VirtualMicSetupAction } from '../../shared/types.ts';
+import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpointState as EndpointState, VirtualMicSetupAction } from '../../shared/public/fox.ts';
 import { errorText } from '../../shared/util.ts';
 import { openRender, type RenderStream } from './audio-client.ts';
 import type { BackendMic, InstallOutcome, MicBackend } from './backend.ts';

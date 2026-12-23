@@ -10,7 +10,7 @@ import { registerHooks } from 'node:module';
 import { dbText, hexCode, micCredit, micLines, type MicLines, type MicView } from '../components/window-settings/src/mic-view.ts';
 import type * as VirtualMicModule from '../components/window-settings/src/virtual-mic.ts';
 import { LOOK } from '../components/window-settings/src/sections.ts';
-import { VIRTUAL_MIC_DEVICES, VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/types.ts';
+import { VIRTUAL_MIC_DEVICES, VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/public/fox.ts';
 
 type Row = MicView['mics'][number];
 type Setup = MicView['setup'];

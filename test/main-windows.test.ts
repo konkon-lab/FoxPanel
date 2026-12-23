@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { registerHooks } from 'node:module';
-import { DEFAULT_APP, IPC, type AppSettings, type CodeComponent, type MediaPlan } from '../src/shared/types.ts';
+import type { AppSettings, CodeComponent } from '../src/shared/public/fox.ts';
+import { DEFAULT_APP, IPC, type MediaPlan } from '../src/shared/types.ts';
 
 // 各窗口做过的事，按先后(「窗口序号 做了什么」)
 const steps: string[] = [];

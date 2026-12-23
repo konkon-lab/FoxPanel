@@ -10,7 +10,7 @@ import { define } from './i18n/index.ts';
 import { createPlanRunner } from './plan.ts';
 import { addTo, beginLoad, endLoad, newTable, type Entry } from './table.ts';
 import type { LogLevel, Text } from '../shared/public/base.ts';
-import type { CodeComponent } from '../shared/types.ts';
+import type { CodeComponent } from '../shared/public/fox.ts';
 import { createBus, importPlugin, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
 import { stateRefs } from '../shared/state-refs.ts';
 import { errorText, isObject } from '../shared/util.ts';

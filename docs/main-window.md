@@ -33,13 +33,13 @@
 
 - 无边框(`frame: false`)，顶栏由页面画。默认 1440×900，主显示器的工作区放不下时缩小至工作区范围内；最小 960×600。
 - 窗口底色和页面底色一致：浅色 `#f5f6f8`，深色 `#16171b`。
-- 页面地址 `fox://host/window/index.html`，preload 是 `dist/preload.cjs`(只给主窗口用，接口 `FoxApi` 在 `src/shared/types.ts`；面板页面和媒体页面使用另一份权限受限的 preload，没有这些接口)。主窗口不接入远程服务，`FoxApi` 上没有订阅和调用远程服务的接口。
+- 页面地址 `fox://host/window/index.html`，preload 是 `dist/preload.cjs`(只给主窗口用，接口 `FoxApi` 在 `src/shared/public/fox.ts`；面板页面和媒体页面使用另一份权限受限的 preload，没有这些接口)。主窗口不接入远程服务，`FoxApi` 上没有订阅和调用远程服务的接口。
 - 窗口建好、加载地址之前登记为主窗口并加上页面限制：页面不能导航到别的地址(整页重新加载可以)、不能开新窗口、不能嵌 webview、不能下载。组件管理、应用设置、更新、窗口控制、目录浏览、市场、打开外部链接、读日志这些 IPC 只有登记为主窗口的页面能调(见 [总体结构](architecture.md#安全边界))。
 - 主窗口关掉，程序退出。程序已经在运行时再启动一次，把主窗口显示到前面。
 
 ### 应用设置
 
-应用设置是 `AppSettings`(`src/shared/types.ts`)，存在数据文件夹 `config.json` 的 `settings.app` 里；界面语言存在 `settings.language`。面板的深色(全部面板共用)存在 `settings.panels.dark`，由面板页面改(日夜切换按钮)，主窗口没有改它的界面；它变了时主窗口通过 `fox.onSettings` 获取新设置。
+应用设置是 `AppSettings`(`src/shared/public/fox.ts`，默认值 `DEFAULT_APP` 在 `src/shared/types.ts`)，存在数据文件夹 `config.json` 的 `settings.app` 里；界面语言存在 `settings.language`。面板的深色(全部面板共用)存在 `settings.panels.dark`，由面板页面改(日夜切换按钮)，主窗口没有改它的界面；它变了时主窗口通过 `fox.onSettings` 获取新设置。
 
 | 键 | 默认 | 说明 |
 |---|---|---|

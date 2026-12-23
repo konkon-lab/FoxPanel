@@ -1,0 +1,234 @@
+// 组件看得到的类型：主窗口的主进程接口(@konkon-lab/foxpanel-window 的 fox，即主窗口的 window.fox)和它收发的数据：
+// 应用设置、更新、显卡、虚拟麦克风的情况等。
+
+import type { LanguageSetting, LogEntry, LogLevel, StatusItem, Text } from './base.ts';
+import type {
+  ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentSettings, MarketItem, MarketPackage, NpmOp,
+} from './components.ts';
+import type { StorageOp } from './services.ts';
+
+// 显示 secret 明文：没通过验证时给原因代码
+export type VerifyError = 'noKey' | 'canceled' | 'noDevice' | 'notConfigured' | 'disabled' | 'busy' | 'retries' | 'failed';
+export type SecretReveal = { ok: true; value: string } | { ok: false; error: VerifyError };
+
+// 数据文件夹里一个文件夹的子文件夹；rel 是相对数据文件夹的路径(/ 分隔，空 = 数据文件夹本身)
+export type DirListing = { ok: true; rel: string; dirs: string[] } | { ok: false; error: string };
+
+export const CLOSE_ACTIONS = ['ask', 'tray', 'quit'] as const;
+export type CloseAction = typeof CLOSE_ACTIONS[number];
+export const THEME_MODES = ['light', 'dark', 'system'] as const;
+export type ThemeMode = typeof THEME_MODES[number];
+
+// 显卡设置页：可用设备(id 是设备的持久标识)、启动时的选择和实际应用的选择
+export interface GraphicsState {
+  adapters: { id: string; name: string }[];
+  selected: string;
+  applied: string;
+  preferred: string;
+  error: string;
+}
+
+// ---------- 虚拟麦克风(由核心管理)：提供给主窗口的状态和操作 ----------
+
+// 一支麦克风的设备在系统中的情况：absent 未安装；nodriver 设备存在但驱动未安装；disabled 设备已停用，或其录音端点不在用
+// (已停用、已拔出、不存在)；restart 需重启计算机；problem 其他问题；reconnecting 输送声音的通路出错，核心正在重新连接；
+// playbackoff 录音端点在用，而写入声音所经的播放端点不在用；running 驱动正在运行。
+// nodriver、restart、problem 仅由读取设备节点状态的后端给出，reconnecting、playbackoff 仅由经播放端点写入声音的后端给出
+export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'reconnecting', 'playbackoff', 'running'] as const;
+export type VirtualMicDeviceKind = typeof VIRTUAL_MIC_DEVICES[number];
+export type VirtualMicDevice =
+  | { kind: Exclude<VirtualMicDeviceKind, 'problem' | 'playbackoff'> }
+  | { kind: 'problem'; code: number }            // 设备的问题码
+  | { kind: 'playbackoff'; playback: string };   // 该播放端点的名称
+
+// 录音端点在系统声音设置中的情况：在用、已停用、不在系统中、插孔未连接
+export const VIRTUAL_MIC_ENDPOINTS = ['active', 'disabled', 'notpresent', 'unplugged'] as const;
+export type VirtualMicEndpointState = typeof VIRTUAL_MIC_ENDPOINTS[number];
+
+// 一支麦克风的录音端点
+export interface VirtualMicEndpoint {
+  state: VirtualMicEndpointState;
+  db: number | null;      // 录音音量(dB)；端点不在用时为 null
+  mute: boolean | null;   // 静音；端点不在用时为 null
+}
+
+// 主窗口显示的一支麦克风
+export interface VirtualMicRow {
+  index: number;
+  name: string;                          // 录音设备显示的名称
+  device: VirtualMicDevice;
+  ready: boolean;                        // 声音缓冲已连接
+  capturing: boolean | null;             // 是否有程序正在录制该麦克风；驱动不提供此项时为 null
+  endpoint: VirtualMicEndpoint | null;   // 录音端点；系统中尚不存在时为 null
+}
+
+// 程序内安装驱动：install 安装；reinstall 重新安装，仅由提供该操作的后端执行，其余后端以 unsupported 失败
+export type VirtualMicSetupAction = 'install' | 'reinstall';
+
+// 安装、卸载驱动失败的步骤：unsupported 后端不提供该操作，未执行；start 后端的 install 抛出；check 前置检查未通过
+// (安装时驱动已在系统中，卸载时不在)，未运行安装程序；signature 安装程序的数字签名不符，未运行；elevate 无法启动安装程序；
+// setup 安装程序已运行并退出，驱动未安装成功(卸载时为未卸载成功)
+export const VIRTUAL_MIC_SETUP_STEPS = ['unsupported', 'start', 'check', 'signature', 'elevate', 'setup'] as const;
+export type VirtualMicSetupStep = typeof VIRTUAL_MIC_SETUP_STEPS[number];
+
+// 程序内安装驱动的一次结果：done 安装完成，reboot 为真时重启计算机后才生效；cancelled 未在系统确认窗口中选择「是」；
+// failed 发生错误，code 为错误码(无符号 32 位)，无错误码时为 0
+export type VirtualMicSetupResult = { action: VirtualMicSetupAction } & (
+  | { outcome: 'done'; reboot: boolean }
+  | { outcome: 'cancelled' }
+  | { outcome: 'failed'; step: VirtualMicSetupStep; code: number }
+);
+
+// 程序内安装驱动的情况
+export interface VirtualMicSetup {
+  running: VirtualMicSetupAction | null;   // 正在执行的操作；不存在时为 null
+  last: VirtualMicSetupResult | null;      // 本次运行中上一次的结果；未执行过或正在执行时为 null
+}
+
+// 驱动的分发方式：donationware 捐赠软件
+export type VirtualMicDriverTerms = 'donationware';
+
+// 提供虚拟麦克风的驱动
+export interface VirtualMicDriver {
+  name: string;
+  vendor: string;                 // 出品方
+  site: string;                   // 网站：http 或 https 的地址
+  terms: VirtualMicDriverTerms;
+  included: boolean;              // 程序附带其安装包
+}
+
+// 主窗口显示的虚拟麦克风
+export interface VirtualMicView {
+  driver: VirtualMicDriver | null;   // 本系统上无驱动可用时为 null
+  mics: VirtualMicRow[];             // 编号 0 的一支始终列出，其余仅在系统中存在设备时列出，按编号排列
+  setup: VirtualMicSetup;
+}
+
+// 主窗口请求的操作：gain = 将该麦克风的录音音量恢复为 0 dB 并取消静音；install、reinstall = 以管理员身份安装、重新安装驱动
+export type VirtualMicAct = { action: 'gain'; mic: number } | { action: VirtualMicSetupAction };
+
+// ---------- 设置 ----------
+
+// 主窗口：关闭时的操作、管理员权限、主题、缩放、页面渲染的显卡、更新
+export interface AppSettings {
+  closeAction: CloseAction;
+  admin: boolean;          // 启动时请求管理员权限
+  theme: ThemeMode;
+  zoom: number;            // 主窗口缩放 0.5–1.5
+  gpu: string;             // high-performance、system 或显卡的持久标识
+  autoCheck: boolean;      // 启动时检查更新
+  autoDownload: boolean;   // 发现新版本时在后台下载
+  prerelease: boolean;     // 也接收测试版
+}
+
+// 面板的外观：全部面板共用深色 / 浅色
+export interface PanelSettings {
+  dark: boolean;
+}
+
+export interface Settings {
+  language: LanguageSetting;   // 主窗口和面板的界面语言
+  components: ComponentSettings;
+  app: AppSettings;
+  panels: PanelSettings;
+}
+
+// 状态栏：全部进程的 CPU(%) 和内存(占物理内存 %)、组件上报的项(按组件顺序)、VR 运行时停下了没有(停下了时显示一项，点击重启)
+export interface SysStats {
+  cpu: number;
+  mem: number;
+  items: { id: string; item: StatusItem }[];
+  vrStopped: boolean;
+}
+
+// ---------- 页面要加载的组件 ----------
+
+// 各种页面都有的字段
+export interface PageBase {
+  id: string;
+  name: Text;
+  icon?: string;
+  config: Record<string, unknown>;   // 设置(已补默认值)
+}
+
+// 页面(面板页面、媒体页面、画布页面、主窗口)要加载的一个带入口的组件：url 是入口 fox://component/<id>/…
+export type CodeComponent = PageBase & { url: string };
+
+// ---------- 更新 ----------
+
+// 新版本发布说明里的一条：小标题、列表项、段落，只有文字
+export interface UpdateNote {
+  kind: 'heading' | 'item' | 'text';
+  text: string;
+}
+
+// 更新：dev = 开发版不检查，unconfigured = 没配置更新源
+export interface UpdateState {
+  state: 'idle' | 'dev' | 'unconfigured' | 'checking' | 'latest' | 'available' | 'downloading' | 'downloaded' | 'error';
+  version?: string;
+  percent?: number;
+  message?: string;
+  notes?: UpdateNote[];   // 新版本的发布说明；有新版本、下载中、下载完成时提供，更新源未提供时缺省
+  date?: string;          // 新版本的发布日期(本地的 YYYY-MM-DD)；更新源没给时没有
+  url?: string;           // 新版本的发布页(https 地址)；更新源不是 GitHub 时没有
+}
+
+// ---------- 接口 ----------
+
+export interface InitPayload {
+  settings: Settings;
+  version: string;
+  dataDir: string;
+}
+
+// 主窗口的 window.fox(dist/preload.cjs)
+export interface FoxApi {
+  init(): Promise<InitPayload>;
+  setLanguage(lang: LanguageSetting): Promise<void>;
+  onSettings(fn: (s: Settings) => void): void;          // 设置在其他位置被修改(如面板页面切换深色)
+  compList(): Promise<ComponentList>;
+  onCompList(fn: (list: ComponentList) => void): void;
+  compPick(): Promise<ComponentPreview>;               // 选一个组件 zip，解开检查后等确认
+  compInstall(confirm: boolean): Promise<ComponentResult>;   // 安装选好的组件；false = 放弃
+  compRemove(id: string): Promise<ComponentResult>;    // 卸载；开发中的组件只移除文件夹登记
+  compRemoveBroken(folder: string): Promise<ComponentResult>;
+  compSet(patch: ComponentPatch): Promise<ComponentResult>;
+  compSecret(id: string, key: string, value: string): Promise<ComponentResult>;   // 空字符串 = 清除
+  compDevAdd(): Promise<ComponentResult>;              // 选一个文件夹按开发中的组件加载
+  compOpenFolder(folder: string): Promise<void>;
+  compHostRestart(): Promise<void>;                   // 重新启动组件进程
+  xrRestart(): Promise<void>;                         // 重新启动停下了的 VR 运行时
+  storageCall(id: string, call: StorageOp): Promise<unknown>;   // 组件的数据
+  busSend(channel: string, data: unknown): void;
+  onBus(fn: (channel: string, data: unknown) => void): void;
+  stateList(): Promise<unknown>;                      // 各组件的状态：组件 id → 主进程部分最新发布的状态(没发布过的不在里面)
+  onState(fn: (id: string, value: unknown) => void): void;   // 一个组件的状态变了；null = 清空
+  updateState(): Promise<UpdateState>;
+  onUpdate(fn: (s: UpdateState) => void): void;
+  updateCheck(): Promise<void>;
+  updateInstall(): Promise<void>;                     // 退出并安装下载好的新版本
+  windowPlan(): Promise<CodeComponent[]>;             // 主窗口要加载的页面组件
+  onWindowPlan(fn: (plan: CodeComponent[]) => void): void;
+  logList(): Promise<LogEntry[]>;                     // 内存里的最近日志
+  onLog(fn: (lines: LogEntry[]) => void): void;       // 新的几行
+  dirList(rel: string): Promise<DirListing>;          // 数据文件夹里某个文件夹的子文件夹(目录设置的选择框用)
+  dirMake(rel: string, name: string): Promise<ComponentResult>;   // 在数据文件夹里新建文件夹
+  logWrite(source: string, text: string, level?: LogLevel): void;   // 页面组件写日志
+  compSecretReveal(id: string, key: string): Promise<SecretReveal>;   // 先过 Windows 安全验证
+  compNpm(op: NpmOp): Promise<ComponentResult>;        // 从 npm 装上、换版本或卸载组件
+  marketSearch(refresh: boolean): Promise<{ ok: true; items: MarketItem[] } | { ok: false; error: string }>;
+  marketInfo(name: string, version?: string): Promise<{ ok: true; pkg: MarketPackage } | { ok: false; error: string }>;
+  openExternal(url: string): Promise<void>;           // 用浏览器打开 http / https 地址
+  winMinimize(): void;
+  winMaximize(): void;                                // 最大化 / 还原
+  winClose(): void;                                   // 按「关闭窗口时」的设置处理
+  onCloseAsk(fn: () => void): void;                   // 关闭方式为每次询问时点击关闭；仅在有组件处理该事件时询问
+  closeAnswer(action: CloseAction | null): void;     // null = 取消
+  setApp(patch: Partial<AppSettings>): Promise<void>;
+  graphics(): Promise<GraphicsState>;
+  virtualMic(): Promise<VirtualMicView>;              // 虚拟麦克风的情况
+  virtualMicAct(act: VirtualMicAct): Promise<void>;   // 恢复录音音量、安装驱动(结果经 onVirtualMic 推送)
+  onVirtualMic(fn: (view: VirtualMicView) => void): void;   // 虚拟麦克风的情况发生变化
+  openDataDir(rel?: string): Promise<void>;           // 打开数据文件夹或其中的路径(/ 分隔)
+  onStats(fn: (s: SysStats) => void): void;
+}

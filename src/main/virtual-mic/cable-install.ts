@@ -6,7 +6,7 @@
 
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import type { VirtualMicSetupStep } from '../../shared/types.ts';
+import type { VirtualMicSetupStep } from '../../shared/public/fox.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import type { InstallOutcome } from './backend.ts';
 import { CABLE_INTERFACE } from './cable.ts';

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { watch } from 'vue';
 import type { StorageService } from '@konkon-lab/foxpanel-sdk';
-import type { CodeComponent } from '../src/shared/types.ts';
+import type { CodeComponent } from '../src/shared/public/fox.ts';
 
 // 组件入口：data: 地址的模块，经 globalThis.__win 和测试互通
 const mod = (body: string): string => `data:text/javascript,${encodeURIComponent(body)}`;

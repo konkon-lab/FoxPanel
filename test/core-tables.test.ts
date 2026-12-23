@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRenderer, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component, type Ref } from 'vue';
 import type { WindowTable } from '@konkon-lab/foxpanel-sdk';
-import type { CodeComponent } from '../src/shared/types.ts';
+import type { CodeComponent } from '../src/shared/public/fox.ts';
 
 const mod = (body: string): string => `data:text/javascript,${encodeURIComponent(body)}`;
 

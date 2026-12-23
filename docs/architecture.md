@@ -146,7 +146,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - 画布页面由开它的组件经 `ctx.canvas.open` 让核心开，仅该组件所在的进程可以打开；一个组件最多 2 页，全部组件最多 8 页。
 - 媒体页面在有组件要它时才开，没有时关掉。
 - 输入法的 rime 引擎在输入法组件进程里的工作线程，见 [输入法](input-method.md)。
-- 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面、画布页面和媒体页面使用精简版 `src/preload/page.ts`(接口 `PageApi`，只有取计划和外观、换深色、收起自己、组件数据、总线、写日志、远程服务)。两份接口和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
+- 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面、画布页面和媒体页面使用精简版 `src/preload/page.ts`(接口 `PageApi`，只有取计划和外观、换深色、收起自己、组件数据、总线、写日志、远程服务)。`FoxApi` 是组件看得到的类型，定义在 `src/shared/public/fox.ts`；`PageApi` 和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
 - 能调哪些由主进程决定：每个窗口建好、加载地址之前登记成主窗口、媒体页面、面板页面或画布页面(`src/main/senders.ts`)，页面发来的 IPC 都经 `src/main/ipc.ts` 注册，每个通道哪几种页面能调写在它的 `POLICY` 里，见「安全边界」。
 - 主进程和组件进程之间用 `parentPort` 传消息，格式在 `src/shared/host-protocol.ts`。
 - VR 运行时的工作线程和主线程之间只走一个专用的 `MessagePort`(主线程建 `MessageChannel`，经 `workerData.port` 交给线程)，消息格式在 `src/shared/xr-thread.ts`；组件进程和运行时之间逐帧的数据走每个组件一段的共享内存，取用和放掉经主线程转交，见 [组件进程](component-process.md#vr-运行时)。

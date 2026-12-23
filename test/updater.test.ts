@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Updater } from '../src/main/updater.ts';
-import { DEFAULT_APP, type UpdateState } from '../src/shared/types.ts';
+import type { UpdateState } from '../src/shared/public/fox.ts';
+import { DEFAULT_APP } from '../src/shared/types.ts';
 
 // 各假接口被调的先后
 const calls: string[] = [];

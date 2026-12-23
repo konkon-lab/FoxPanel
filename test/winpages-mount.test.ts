@@ -15,7 +15,7 @@ import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale, LogEntry } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';
-import type { VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/types.ts';
+import type { VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/public/fox.ts';
 
 // 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」
 export { defineMessages, textIn as textOf };

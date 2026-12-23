@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Plugin } from 'cordis';
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
-import type { CodeComponent } from '../src/shared/types.ts';
+import type { CodeComponent } from '../src/shared/public/fox.ts';
 
 // 模拟 window.fox：记录页面发给宿主的总线消息、频道登记和日志；deliver 模拟宿主向页面投递一条总线消息
 const calls: unknown[][] = [];

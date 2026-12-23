@@ -3,8 +3,8 @@
 // 后端用假的(缓冲关掉之后读写都抛出，装驱动由测试决定什么时候、以什么结果装完)，计时用手动推进的时钟。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { VirtualMicDeviceKind, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetup, VirtualMicSetupAction, VirtualMicView } from '../src/shared/public/fox.ts';
 import type { VirtualMicState } from '../src/shared/public/main.ts';
-import type { VirtualMicDeviceKind, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetup, VirtualMicSetupAction, VirtualMicView } from '../src/shared/types.ts';
 import type { BackendMic, InstallOutcome } from '../src/main/virtual-mic/backend.ts';
 import { FADE_SAMPLES } from '../src/main/virtual-mic/feed.ts';
 import { OFFSET } from '../src/main/virtual-mic/layout.ts';

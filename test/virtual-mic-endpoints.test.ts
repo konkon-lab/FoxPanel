@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import koffi, { type TypeObject } from 'koffi';
-import type { VirtualMicEndpointState } from '../src/shared/types.ts';
+import type { VirtualMicEndpointState } from '../src/shared/public/fox.ts';
 import { Com, IUNKNOWN_METHODS } from '../src/native/com.ts';
 import { loadLib, PTR_SIZE } from '../src/native/ffi.ts';
 import {

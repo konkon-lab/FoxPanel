@@ -6,7 +6,8 @@ import { readManifest } from '../src/main/components/package.ts';
 import { isLanguage, readApp } from '../src/main/settings.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
 import { defaultConfig } from '../src/shared/schema.ts';
-import { CLOSE_ACTIONS, DEFAULT_APP, DEFAULT_MARKET, THEME_MODES } from '../src/shared/types.ts';
+import { CLOSE_ACTIONS, THEME_MODES } from '../src/shared/public/fox.ts';
+import { DEFAULT_APP, DEFAULT_MARKET } from '../src/shared/types.ts';
 
 function settingsOf(name: string): readonly SettingDef[] {
   const r = readManifest(path.join(import.meta.dirname, '..', 'components', name));

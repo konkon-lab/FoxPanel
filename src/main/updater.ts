@@ -3,7 +3,7 @@
 // 更新源(electron-updater 的 autoUpdater)是注入项，这里不导入 electron。
 
 import fs from 'node:fs';
-import type { AppSettings, UpdateState } from '../shared/types.ts';
+import type { AppSettings, UpdateState } from '../shared/public/fox.ts';
 import type { Log } from './logs.ts';
 import { notesOf, releaseDay, releasePage } from './update-notes.ts';
 

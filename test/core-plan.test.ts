@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPlanRunner, type PlanRunner } from '../src/renderer/plan.ts';
-import type { CodeComponent } from '../src/shared/types.ts';
+import type { CodeComponent } from '../src/shared/public/fox.ts';
 
 const comp = (id: string, config: Record<string, unknown> = {}, url = `fox://component/${id}/window.js`): CodeComponent => ({ id, name: id, config, url });
 const tick = (): Promise<void> => new Promise(r => setTimeout(r, 0));
