@@ -210,7 +210,7 @@
 
 - 标题旁是每日一言(`components/window-dashboard/src/quote.ts`)：从一言接口 `https://v1.hitokoto.cn` 取一句(文学、诗词、哲学三类，超时 5 秒)，当天的那一句缓存在 `localStorage` 的 `foxpanel.quote`；取不到时按日期从内置的 7 句里选。
 - 下面两列卡片，左列宽(1.7 : 1)，两列等高，左列底部保留一处空位。每列的卡片有两种来源，放在一起按 `order` 排：
-  - 组件清单的 `dashboard` 声明(格式见 [组件格式](components.md))：一张快捷设置卡(`components/window-dashboard/src/ConfigCard.vue`)。标题旁按声明放组件开关(`toggle`)或「前往设置 →」(`link`，跳到组件详情)，下面按 `keys` 列出这个组件的设置项，开关画成开关，其余都画成下拉(`custom: true` 的选择项能输入值)；改了立即保存。组件关着时卡片也显示。
+  - 组件清单 `contributes.dashboard` 里的声明(格式见下面「快捷设置卡」)：一张快捷设置卡(`components/window-dashboard/src/ConfigCard.vue`)。标题旁按声明放组件开关(`toggle`)或「前往设置 →」(`link`，跳到组件详情)，下面按 `keys` 列出这个组件的设置项，开关画成开关，其余都画成下拉(`custom: true` 的选择项能输入值)；改了立即保存。组件关着时卡片也显示。
   - 别的组件放进来的卡片：仪表盘提供主窗口服务 `dashboard`(`WindowDashboardService`)，`cards` 是一张登记表(见「登记表」)，用 `ctx.window.add(sub.dashboard.cards, { component, area?, order? })` 往里放一张，`area` 是 `left` / `right` 列(没写为 `left`)。卡片的根元素写 class `dash-card`，底色、边线、圆角、内边距和标题 `h2` 的样式由仪表盘给出；要撑满剩余高度的卡片自己设 `flex: 1`。登记方清单写 `requires: { "dashboard": { "optional": true } }`。
 
 预装组件给仪表盘的卡片：
@@ -221,7 +221,30 @@
 | 左 | 10 | 费用 · 近 14 天 | 同上 |
 | 右 | 0 | 本月费用 | 同上 |
 | 右 | 10 | 翻译：翻译服务、目标语言，标题旁是翻译组件的开关 | `yanuo.mt` 的清单 |
-| 右 | 20 | 语音：合成服务、播放设备、本地监听、监听设备，带「前往设置 →」，撑满剩余高度 | `yanuo.tts` 的清单 |
+| 右 | 20 | 语音：合成服务、输出到、播放设备、本地监听、监听设备，带「前往设置 →」，撑满剩余高度 | `yanuo.tts` 的清单 |
+
+### 快捷设置卡
+
+组件不写主窗口代码也能在仪表盘上放一张卡片，列出自己的几个设置项。清单里写：
+
+```json
+"requires": { "dashboard": { "optional": true } },
+"contributes": { "dashboard": { "title": "翻译", "keys": ["provider", "target"], "area": "right", "order": 10 } }
+```
+
+`contributes.dashboard` 的字段(SDK 的类型 `DashboardCard`)：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `title` | ✓ | 标题 |
+| `keys` | ✓ | 卡片上列出的设置项，均为清单 `config` 里的键 |
+| `area` | | 放在哪一列：`left`(默认)、`right` |
+| `order` | | 同列从小到大，默认 0，和别的组件放进来的卡片一起排 |
+| `toggle` | | 标题旁放组件的开关，值是开关的说明 |
+| `link` | | `true` = 标题旁放「前往设置 →」 |
+| `grow` | | `true` = 撑满所在列的剩余高度 |
+
+声明由仪表盘校验(`components/window-dashboard/src/setting-cards.ts`)，不合格时不显示这张卡片，运行日志记一行 `invalid dashboard card: <组件 id>`(error)。
 
 ## 组件页
 

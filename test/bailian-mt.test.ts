@@ -74,7 +74,7 @@ test('百炼翻译服务的清单：提供 translator，设置只有模型，没
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.provides, m.requires, m.enabled], [['translator'], { aliyun: {}, usage: { optional: true } }, false]);
-  assert.deepEqual([m.settings.map(d => d.key), m.dashboard], [['model'], undefined]);
+  assert.deepEqual([m.settings.map(d => d.key), Object.keys(m.contributes ?? {})], [['model'], ['usage']]);
   assert.deepEqual(m.name, { 'zh-Hans': '翻译', 'zh-Hant': '翻譯', ja: '翻訳', en: 'Translation', ko: '번역' });
 });
 

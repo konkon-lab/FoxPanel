@@ -281,7 +281,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `telemetry` | `yanuo.telemetry` | 没有服务对象：组件自己按间隔发在线记录 | 没有 |
 | `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`)；打开组件详情的仪表盘、市场、日志、设置(可选)；往组件详情里放内容的日志、输入法、用量、在线统计、截图翻译、手柄输入组件和本地的合成、翻译服务(可选) |
 | `settings` | `yanuo.window-settings` | 主窗口 | 往设置页登记配置的组件 |
-| `dashboard` | `yanuo.window-dashboard` | 主窗口 | 往仪表盘放卡片的用量组件(可选) |
+| `dashboard` | `yanuo.window-dashboard` | 主窗口 | 往仪表盘放卡片的用量组件，在清单 `contributes` 里声明快捷设置卡的键盘翻译、语音合成(均可选) |
 
 ## 安全边界
 

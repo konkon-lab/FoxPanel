@@ -752,7 +752,6 @@ export class ComponentStore {
       if (m.description !== undefined) row.description = m.description;
       if (m.icon) row.icon = componentUrl(m.id, m.icon);
       if (m.contributes) row.contributes = m.contributes;
-      if (m.dashboard) row.dashboard = m.dashboard;
       if (m.repository) row.repository = m.repository;
       if (m.bugs) row.bugs = m.bugs;
       if (m.provides) row.provides = m.provides;

@@ -94,7 +94,7 @@ test('翻译的清单：所选翻译服务为一个 provider 设置项，服务�
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.id, shapeOf(m).form, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', false, 'main.js', undefined, undefined]);
-  assert.deepEqual([m.provides, m.requires], [['translation'], { translator: { optional: true } }]);
+  assert.deepEqual([m.provides, m.requires], [['translation'], { translator: { optional: true }, dashboard: { optional: true } }]);
   assert.deepEqual(m.settings.map(d => d.key), ['provider', 'target']);
   const provider = m.settings.find(d => d.key === 'provider');
   assert.deepEqual([provider?.type, provider?.type === 'provider' && provider.service], ['provider', 'translator']);
@@ -103,7 +103,6 @@ test('翻译的清单：所选翻译服务为一个 provider 设置项，服务�
   assert.deepEqual([target.default, target.custom], ['ja', undefined]);
   assert.deepEqual(target.options.map(o => o.value), ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko', 'yue', 'fr', 'de', 'es', 'ru']);
   for (const o of target.options) assert.deepEqual(typeof o.label === 'object' && Object.keys(o.label).sort(), LOCALES, o.value);
-  assert.deepEqual([m.dashboard?.keys, m.dashboard?.area, m.dashboard?.order, typeof m.dashboard?.toggle], [['provider', 'target'], 'right', 10, 'object']);
 });
 
 test('翻译：未选翻译服务时不登记，仅记录一条日志；所选翻译服务已登记但未发布状态时也不登记，不改用其他服务，加载后超时仍未就绪时记录一条日志', async t => {

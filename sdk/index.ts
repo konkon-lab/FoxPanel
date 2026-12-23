@@ -40,7 +40,7 @@ export type { PadInput, PadKey } from './pad.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
-export type { ComponentForm, ComponentShape, DashboardCard, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
+export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
 export type { Messages } from '../src/shared/messages.ts';
 
 // ---------- 两边都有 ----------
@@ -617,6 +617,17 @@ export interface WindowComponentsService {
 // 同列按 order 从小到大；卡片要撑满剩余高度时自己设 flex: 1
 export interface WindowDashboardService {
   readonly cards: WindowTable;
+}
+
+// 清单 contributes.dashboard：仪表盘上的快捷设置卡，列出组件自己的几个设置项；组件停用时也显示
+export interface DashboardCard {
+  title: Text;
+  keys: string[];              // 卡片上列出的设置项(清单 config 里的键)
+  area?: 'left' | 'right';     // 放在哪一列，没写为 left
+  order?: number;              // 同列从小到大，和登记表 cards 里的卡片一起排，没写为 0
+  toggle?: Text;               // 标题旁放组件的开关，这是开关的说明
+  link?: boolean;              // 标题旁放「前往设置」
+  grow?: boolean;              // 撑满所在列的剩余高度
 }
 
 // 设置页(预装的设置页组件提供，要 inject)：节和配置项在不在设置页改

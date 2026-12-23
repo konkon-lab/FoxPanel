@@ -3,18 +3,19 @@
 <script setup lang="ts">
 import { computed, onMounted, type Component } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentRow, DashboardCard } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { keyed } from '../../_shared/window/keyed.ts';
 import { cards } from './cards.ts';
 import { t } from './i18n.ts';
 import ConfigCard from './ConfigCard.vue';
 import { loadQuote, quote } from './quote.ts';
+import { settingCards, type SettingCard } from './setting-cards.ts';
 
-type Card = { key: string; order: number; slot: Component } | { key: string; order: number; row: ComponentRow; card: DashboardCard };
+type Card = { key: string; order: number; slot: Component } | { key: string; order: number; row: ComponentRow; card: SettingCard };
 
 // 一列的卡片：清单声明的卡片(组件停用时亦显示)和登记表中的卡片，按 order 排序
 const cardsOf = (area: string): Card[] => [
-  ...store.comps.rows.flatMap(row => (row.dashboard?.area === area ? [{ key: row.id, order: row.dashboard.order, row, card: row.dashboard }] : [])),
+  ...settingCards(store.comps.rows).filter(c => c.card.area === area).map(({ row, card }) => ({ key: row.id, order: card.order, row, card })),
   ...keyed(cards.entries).filter(e => (e.area || 'left') === area).map(e => ({ key: e.key, order: e.order, slot: e.component })),
 ].sort((a, b) => a.order - b.order);
 // 两列；spare 表示底部预留空位

@@ -97,7 +97,7 @@ export interface PanelDecl {
 // 清单最外层认的字段
 const FIELDS: ReadonlySet<string> = new Set([
   'id', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
-  'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'dashboard', 'provides', 'requires',
+  'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'provides', 'requires',
 ]);
 
 // 对一个服务的依赖：默认为必需，没有提供者时组件不加载；optional 表示没有提供者也能工作
@@ -136,20 +136,8 @@ export interface Manifest {
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
   enabled: boolean;                               // 安装后默认启用；false 表示默认停用，需在组件页启用
-  dashboard?: DashboardCard;                      // 仪表盘上的快捷设置卡
   provides?: string[];                            // 提供的服务名；布局组件写的是给语言组件依赖的布局名
   requires?: Record<string, Need>;                // 用到的服务：服务名 → 是否必需；页面中的组件声明后方可访问该远程服务
-}
-
-// 仪表盘上的快捷设置卡：组件关着时也显示(开关在卡片上)
-export interface DashboardCard {
-  title: Text;
-  keys: string[];             // 卡片上列出的配置项
-  area: 'left' | 'right';     // 放在哪一列
-  order: number;              // 同列从小到大，和插槽 dashboard 里的卡片一起排
-  toggle?: Text;              // 标题旁放组件的开关，这是开关的说明
-  link: boolean;              // 标题旁放「前往设置」
-  grow: boolean;              // 撑满所在列的剩余高度
 }
 
 export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; errors: string[] };
@@ -291,28 +279,6 @@ function parsePieces(raw: unknown, page: { width: number; height: number } | nul
   return list;
 }
 
-// dashboard：仪表盘卡片，keys 应为 config 中的设置项；格式无效时为 null
-function readDashboard(raw: unknown, settings: readonly SettingDef[]): DashboardCard | null {
-  if (!isObject(raw)) return null;
-  const { title, keys, toggle, link, grow } = raw;
-  const area = raw['area'] ?? 'left';
-  const order = raw['order'] ?? 0;
-  const isSettingKey = (k: unknown): k is string => typeof k === 'string' && settings.some(d => d.key === k);
-  if (!isText(title) || !Array.isArray(keys) || !keys.every(isSettingKey)) return null;
-  if ((area !== 'left' && area !== 'right') || typeof order !== 'number' || !Number.isFinite(order)) return null;
-  if ((toggle !== undefined && !isText(toggle)) || (link !== undefined && typeof link !== 'boolean') || (grow !== undefined && typeof grow !== 'boolean')) return null;
-  const card: DashboardCard = { title, keys, area, order, link: link === true, grow: grow === true };
-  if (isText(toggle)) card.toggle = toggle;
-  return card;
-}
-
-function parseDashboard(raw: unknown, settings: readonly SettingDef[], errors: string[]): DashboardCard | undefined {
-  if (raw === undefined) return undefined;
-  const card = readDashboard(raw, settings);
-  if (!card) errors.push('dashboard 应为 { title, keys: [config 中的键], area?: left / right, order?, toggle?, link?, grow? }');
-  return card ?? undefined;
-}
-
 // 校验 component.json 的内容
 export function parseManifest(raw: unknown): ManifestResult {
   if (!isObject(raw)) return { ok: false, errors: ['component.json 不是对象'] };
@@ -378,7 +344,6 @@ export function parseManifest(raw: unknown): ManifestResult {
   const { settings, sections } = parseConfig(raw['config'], errors);
   const exposed = settings.find(d => d.expose);
   if (exposed && !provides?.length) errors.push(`config 中的 ${exposed.key} 声明了 expose，清单须声明 provides`);
-  const dashboard = parseDashboard(raw['dashboard'], settings, errors);
   if (errors.length) return { ok: false, errors };
 
   const manifest: Manifest = { id, name, version, author, license, settings, sections, enabled: enabled !== false };
@@ -399,7 +364,6 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (paths.data !== undefined && isServiceName(renderer)) Object.assign(manifest, { data: paths.data, renderer });
   if (paths.skin !== undefined) manifest.skin = paths.skin;
   if (isObject(contributes)) manifest.contributes = contributes;
-  if (dashboard) manifest.dashboard = dashboard;
   return { ok: true, manifest };
 }
 

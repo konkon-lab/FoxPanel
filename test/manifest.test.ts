@@ -41,7 +41,7 @@ test('清单没有 kind 字段；清单最外层不认识的字段各报一条',
   // 已识别字段的值有误时报告各自的错误
   const known = [
     'id', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
-    'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'dashboard', 'provides', 'requires',
+    'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'provides', 'requires',
   ];
   const all = parseManifest(Object.fromEntries(known.map(key => [key, 0])));
   assert.ok(!all.ok);
@@ -238,13 +238,13 @@ test('config：报错写明位置，一个设置项只报第一处', () => {
 });
 
 test('清单：几处不合格时按字段顺序全部报出', () => {
-  const r = parseManifest({ id: 'a.b', slot: 'sidepage', name: 'n', version: '1.0.0', author: 'a', license: 'MIT', page: '../p.js', provides: 'x', process: 'own', dashboard: [] });
+  const r = parseManifest({ id: 'a.b', slot: 'sidepage', name: 'n', version: '1.0.0', author: 'a', license: 'MIT', page: '../p.js', provides: 'x', process: 'own', contributes: { osc: 1 } });
   assert.ok(!r.ok);
   assert.deepEqual(r.errors, [
     'provides 应为服务名数组(小写字母、数字和 -)',
     'process 须与 main 入口同时声明',
     'page 应为组件包内的相对路径',
-    'dashboard 应为 { title, keys: [config 中的键], area?: left / right, order?, toggle?, link?, grow? }',
+    'contributes 中的服务名须同时写在 requires 中',
   ]);
 });
 
@@ -262,15 +262,6 @@ test('config：分段按钮(union role radio)和滑块(number role slider，要�
   bad({ type: 'number', meta: { description: 'z', default: 1, role: 'slider' } });
   bad({ type: 'number', meta: { description: 'z', default: 1, role: 'knob' } });
   bad({ ...dict.theme, meta: { ...dict.theme.meta, role: 'tabs' } });
-});
-
-test('仪表盘卡片：keys 要是 config 里的键；area 默认 left，order 默认 0', () => {
-  const cfg = { type: 'object', dict: { target: { type: 'string', meta: { description: '目标', default: 'ja' } } } };
-  const ok = parseManifest({ ...base, config: cfg, dashboard: { title: '翻译', keys: ['target'], toggle: '朗读前翻译' } });
-  assert.ok(ok.ok);
-  assert.deepEqual(ok.manifest.dashboard, { title: '翻译', keys: ['target'], area: 'left', order: 0, link: false, grow: false, toggle: '朗读前翻译' });
-  assert.ok(!parseManifest({ ...base, config: cfg, dashboard: { title: '翻译', keys: ['nope'] } }).ok);
-  assert.ok(!parseManifest({ ...base, config: cfg, dashboard: { title: '翻译', keys: ['target'], area: 'top' } }).ok);
 });
 
 test('存储库、问题反馈、设置项说明', () => {

@@ -23,7 +23,7 @@
   "provides": [
     "output"
   ],
-  "requires": { "synthesizer": { "optional": true } },
+  "requires": { "synthesizer": { "optional": true }, "dashboard": { "optional": true } },
   "config": {
     "type": "object",
     "dict": {
@@ -155,24 +155,14 @@
       }
     }
   },
-  "dashboard": {
-    "title": {
-      "zh-Hans": "语音",
-      "zh-Hant": "語音",
-      "ja": "音声",
-      "en": "Voice",
-      "ko": "음성"
-    },
-    "keys": [
-      "provider",
-      "output",
-      "outputDevice",
-      "monitor",
-      "monitorDevice"
-    ],
-    "area": "right",
-    "order": 20,
-    "link": true,
-    "grow": true
+  "contributes": {
+    "dashboard": {
+      "title": { "zh-Hans": "语音", "zh-Hant": "語音", "ja": "音声", "en": "Voice", "ko": "음성" },
+      "keys": ["provider", "output", "outputDevice", "monitor", "monitorDevice"],
+      "area": "right",
+      "order": 20,
+      "link": true,
+      "grow": true
+    }
   }
 }

@@ -1,7 +1,7 @@
 // 主进程、preload、页面共用的类型和 IPC 通道名。
 
 import type { StorageOp } from './host-protocol.ts';
-import type { ComponentForm, ConfigSection, DashboardCard, Manifest, PanelAnchor, PanelPiece, PanelSpawn, SettingDef, Text } from './manifest.ts';
+import type { ComponentForm, ConfigSection, Manifest, PanelAnchor, PanelPiece, PanelSpawn, SettingDef, Text } from './manifest.ts';
 import type { MarketSummary } from './market.ts';
 
 // 界面语言
@@ -108,7 +108,6 @@ export interface ComponentRow {
   secretHints: Record<string, string>;      // secret 的预览(前 4 位和后 2 位)；没设时为空
   error?: string;                           // 主进程组件加载出错
   contributes?: Record<string, unknown>;    // 清单里给服务的数据：服务名 → 数据，由提供那个服务的组件校验
-  dashboard?: DashboardCard;                // 仪表盘上的快捷设置卡
   repository?: string;
   bugs?: string;
   provides?: string[];                      // 提供的服务

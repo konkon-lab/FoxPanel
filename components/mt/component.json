@@ -22,7 +22,7 @@
   "provides": [
     "translation"
   ],
-  "requires": { "translator": { "optional": true } },
+  "requires": { "translator": { "optional": true }, "dashboard": { "optional": true } },
   "config": {
     "type": "object",
     "dict": {
@@ -194,26 +194,13 @@
       }
     }
   },
-  "dashboard": {
-    "title": {
-      "zh-Hans": "翻译",
-      "zh-Hant": "翻譯",
-      "ja": "翻訳",
-      "en": "Translation",
-      "ko": "번역"
-    },
-    "keys": [
-      "provider",
-      "target"
-    ],
-    "area": "right",
-    "order": 10,
-    "toggle": {
-      "zh-Hans": "朗读前翻译",
-      "zh-Hant": "朗讀前翻譯",
-      "ja": "読み上げ前に翻訳",
-      "en": "Translate before speaking",
-      "ko": "읽기 전에 번역"
+  "contributes": {
+    "dashboard": {
+      "title": { "zh-Hans": "翻译", "zh-Hant": "翻譯", "ja": "翻訳", "en": "Translation", "ko": "번역" },
+      "keys": ["provider", "target"],
+      "area": "right",
+      "order": 10,
+      "toggle": { "zh-Hans": "朗读前翻译", "zh-Hant": "朗讀前翻譯", "ja": "読み上げ前に翻訳", "en": "Translate before speaking", "ko": "읽기 전에 번역" }
     }
   }
 }

@@ -59,7 +59,7 @@
 | `monitor` | 开关 | 开 | 本地监听：同时在监听设备上播放一份 |
 | `monitorDevice` | 音频输出设备 | 系统默认 | 监听设备 |
 
-清单的 `dashboard` 把这五项放成仪表盘上的「语音」卡(右列)。
+清单的 `contributes.dashboard` 把这五项放成仪表盘上的「语音」卡(右列)。
 
 ### 流程
 
@@ -168,7 +168,7 @@
 | `provider` | 选用组件(`role: "provider"`，`service: "translator"`) | 空 | 翻译服务：下拉里是装着的、清单 `provides` 里有 `translator` 的组件(显示的名字同合成服务)；空 = 没选 |
 | `target` | 下拉 | `ja` | 目标语言，值是语言标签：`ja` 日语、`en` 英语、`zh-Hans` 简体中文、`zh-Hant` 繁体中文、`ko` 韩语、`yue` 粤语、`fr` 法语、`de` 德语、`es` 西班牙语、`ru` 俄语 |
 
-翻译模型是各家翻译服务自己的设置。清单的 `dashboard` 把 `provider`、`target` 放成仪表盘上的「翻译」卡(右列)，标题旁带组件开关。
+翻译模型是各家翻译服务自己的设置。清单的 `contributes.dashboard` 把 `provider`、`target` 放成仪表盘上的「翻译」卡(右列)，标题旁带组件开关。
 
 ### 流程
 
