@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isComponentId, isInnerPath, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
+import { isComponentId, isInnerPath, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, wantsOf, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
 import type { BrokenComponent, CanvasPlan, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PackInfo, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
@@ -582,7 +582,7 @@ export class ComponentStore {
     const names = new Set<string>();
     for (const id of ids) {
       const m = this.byId.get(id)?.manifest;
-      for (const name of [...m ? needsOf(m) : [], ...m?.uses ?? []]) names.add(name);
+      for (const name of m ? wantsOf(m) : []) names.add(name);
     }
     return [...names];
   }

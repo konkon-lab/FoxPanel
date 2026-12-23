@@ -102,6 +102,9 @@ const FIELDS: ReadonlySet<string> = new Set([
 // 组件必需的服务名：清单 requires 里的，加上 contributes 里给了数据的
 export const needsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[] => [...new Set([...m.requires ?? [], ...Object.keys(m.contributes ?? {})])];
 
+// 组件用到的全部服务名：必需的，加上清单 uses 里的(没有提供者也能工作)
+export const wantsOf = (m: Pick<Manifest, 'requires' | 'uses' | 'contributes'>): string[] => [...new Set([...needsOf(m), ...m.uses ?? []])];
+
 export interface Manifest {
   id: string;
   name: Text;

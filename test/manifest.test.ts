@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPONENT_FORMS, defaultConfig, isInnerPath, isVisible, needsOf, parseManifest, parsePanel, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf } from '../src/shared/manifest.ts';
+import { COMPONENT_FORMS, defaultConfig, isInnerPath, isVisible, needsOf, parseManifest, parsePanel, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf, wantsOf } from '../src/shared/manifest.ts';
 
 const base = { id: 'yanuo.side-numpad', slot: 'sidepage', name: { 'zh-Hans': '小键盘', en: 'Numpad' }, version: '1.0.0', author: 'yanuo', license: 'MIT', page: 'page.js' };
 // 由 base 派生非部件清单时移除的两项
@@ -368,6 +368,9 @@ test('contributes：{ 服务名: 数据 }，数据原样留在清单里；这些
   // 必需的服务名：requires 在前，contributes 的键跟在后面，重复的只留一个
   assert.deepEqual(needsOf(ok.manifest), ['keys', 'keyboard', 'full-keys', 'osc']);
   assert.deepEqual([needsOf({}), needsOf({ requires: ['a'] }), needsOf({ contributes: { b: 1 } })], [[], ['a'], ['b']]);
+  // 用到的全部服务名：必需的在前，uses 里的跟在后面，重复的只留一个
+  assert.deepEqual(wantsOf({ requires: ['a'], uses: ['c', 'b', 'a'], contributes: { b: 1 } }), ['a', 'b', 'c']);
+  assert.deepEqual([wantsOf({}), wantsOf({ uses: ['c'] }), needsOf({ uses: ['c'] } as Parameters<typeof wantsOf>[0])], [[], ['c'], []]);
   const empty = parseManifest({ ...base, contributes: {} });
   assert.ok(empty.ok);
   assert.deepEqual([empty.manifest.contributes, needsOf(empty.manifest)], [{}, []]);

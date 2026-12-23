@@ -4,6 +4,7 @@
 import type { ComponentHost } from './components/host.ts';
 import type { ComponentHosts } from './components/hosts.ts';
 import type { AppInfo, AppRequest } from '../shared/host-protocol.ts';
+import { wantsOf } from '../shared/manifest.ts';
 import type { Locale } from '../shared/types.ts';
 
 // 这里用到的组件进程接口：全部进程，以及发出请求的进程
@@ -44,14 +45,15 @@ export class AppBridge {
     this.deps.hosts().info(info);
   }
 
-  // asker 能不能开关 target：asker 在发请求的进程里，target 的清单 provides 里有 asker 的清单 requires、uses 里写了的服务名。
+  // asker 能不能开关 target：asker 在发请求的进程里，target 的清单 provides 里有 asker 用到的服务名(wantsOf)。
   // 其他组件的启停由组件管理(主窗口)负责；页面能经远程服务让提供方发这个请求，所以在这里限制
   private switches(asker: unknown, target: unknown, host: Asker): boolean {
     if (typeof asker !== 'string' || typeof target !== 'string' || !host.runs(asker)) return false;
     const all = this.deps.components();
     const mine = all.find(c => c.id === asker)?.manifest;
-    const wanted = new Set([...mine?.requires ?? [], ...mine?.uses ?? []]);
-    return all.find(c => c.id === target)?.manifest.provides?.some(name => wanted.has(name)) === true;
+    if (!mine) return false;
+    const wanted = wantsOf(mine);
+    return all.find(c => c.id === target)?.manifest.provides?.some(name => wanted.includes(name)) === true;
   }
 
   // 组件进程发来的请求；带 req 的用 host.reply 回

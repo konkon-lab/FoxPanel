@@ -3,6 +3,7 @@
 
 import type { Serving } from '@konkon-lab/foxpanel-sdk';
 import type { AppInfo } from '../shared/host-protocol.ts';
+import { wantsOf } from '../shared/manifest.ts';
 import type { Owned } from './owned.ts';
 
 // 调组件的代码：出错只记日志；id 是组件 id，what 是当时在做的事
@@ -29,10 +30,8 @@ export interface ServeLink {
 // 键是服务名加组件 id(两者里都没有换行)
 const keyOf = (name: string, component: string): string => `${name}\n${component}`;
 
-// 应用信息里有在用的组件在清单 uses 或 requires 里写了 name
-function declared(info: AppInfo, name: string): boolean {
-  return info.components.some(c => c.active && (c.manifest.uses?.includes(name) === true || c.manifest.requires?.includes(name) === true));
-}
+// 应用信息里有在用的组件在清单里写了要用 name
+const declared = (info: AppInfo, name: string): boolean => info.components.some(c => c.active && wantsOf(c.manifest).includes(name));
 
 export class ServedTable {
   private readonly entries = new Map<string, Entry>();
