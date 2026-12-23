@@ -150,7 +150,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 标记有 `"optional": true`(没有提供者也能工作)和 `"every": true`(用这个远程服务的全部提供者)两种，可以同时写，不需要时不写；数组写法、不认识的标记、值不是 `true` 的标记均报错。
 
-- `provides`：这个组件提供的服务。带代码的在同一个运行环境里用 `ctx.provide` 给出服务对象，跨进程、跨页面用的在主进程代码里用 `ctx.relay.serve` 登记成远程服务(见 [SDK](sdk.md#远程服务ctxrelay))。同名的远程服务有几个提供者在用时，被选用者生效(记录在配置文件的选用记录中；没有记录时没有生效的)，其余已登记者处于待命；几个提供者同时都要用的接口，由使用方用 `ctx.relay.every` 读全部提供方的名单、指定组件调用(未生效者仅能通过此方式调用)。别处定的接口也写在这里：发送目标写 `output`，语音输入写 `dictation`，翻译写 `translation`(输入法组件定的键盘扩展点，见 [SDK](sdk.md#输入法组件规定的三个接口))；合成服务写 `synthesizer`，识别服务写 `recognizer`，翻译服务写 `translator`(平台 SDK 里的三份能力约定，任何功能都能用，见 [SDK](sdk.md#合成服务的约定synthesizer)、[识别服务](sdk.md#识别服务的约定recognizer)、[翻译服务](sdk.md#翻译服务的约定translator))。
+- `provides`：这个组件提供的服务。带代码的在同一个运行环境里用 `ctx.provide` 给出服务对象，跨进程、跨页面用的在主进程代码里用 `ctx.relay.serve` 登记成远程服务(见 [SDK](sdk.md#远程服务ctxrelay))。同名的远程服务有几个提供者在用时，被选用者生效(记录在配置文件的选用记录中；没有记录时没有生效的)，其余已登记者处于待命；几个提供者同时都要用的接口(使用方在 `requires` 里给它写 `"every": true`，如 `output`)，登记均生效，由使用方用 `ctx.relay.every` 读全部提供方的名单、指定组件调用。别处定的接口也写在这里：发送目标写 `output`，语音输入写 `dictation`，翻译写 `translation`(输入法组件定的键盘扩展点，见 [SDK](sdk.md#输入法组件规定的三个接口))；合成服务写 `synthesizer`，识别服务写 `recognizer`，翻译服务写 `translator`(平台 SDK 里的三份能力约定，任何功能都能用，见 [SDK](sdk.md#合成服务的约定synthesizer)、[识别服务](sdk.md#识别服务的约定recognizer)、[翻译服务](sdk.md#翻译服务的约定translator))。
 - 必需的服务(`{}`)：没有在用的提供者时，这个组件整个不算在用，哪个运行环境都不加载它。这一条沿着提供者传下去：提供者自己因为缺服务不算在用时，要它的组件也不算。组件页的详情里列出每个必需的服务有没有在用的提供者。
 - 可选的服务(`{ "optional": true }`)：没有提供者时仍加载，代码里按服务不在的情况处理(远程服务的状态是 `null`，同一个运行环境里的服务用 `ctx.get(名字)` 拿到的是 `undefined`)。
 - 全部提供者都用的服务(`{ "every": true }`)：这个组件用 `ctx.relay.every` 使用这个远程服务的全部提供者。这个标记和是否必需无关，不可缺少时单独写，没有提供者也能工作时连同 `"optional": true` 一起写。用法属于服务名、全程序一致：装着的组件里有一个写了 `every`(停用的也算)，这个服务名在用的提供者就均生效，没有选用记录，不能写成选用它的设置项(`role: "provider"`)。
@@ -166,7 +166,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | 九宫格键盘 | `t9-keys` | `keyboard`、`keys` | |
 | 拼音、英文、日文、韩文、小鹤双拼 | | `full-keys`、`keyboard` | |
 | 九宫格拼音 | | `t9-keys`、`keyboard` | |
-| 输入法组件 | `keyboard` | | `output`、`dictation`、`translation`、`keyboard-engine`、`components` |
+| 输入法组件 | `keyboard` | | `output`(`every`)、`dictation`、`translation`、`keyboard-engine`、`components` |
 | Windows 输入法 | `keyboard-engine` | `full-keys` | `keyboard` |
 | SteamVR 组件 | `panels` | | |
 | 语音合成 | `output` | | `synthesizer`、`dashboard` |

@@ -106,8 +106,8 @@ export interface Provided<S> {
   readonly state: Readonly<S> | null;
 }
 
-// 用一个远程服务的全部提供方(同一个名字由几个组件各自实现、同时都在用的服务)：读名单和各自的状态，指定组件调它的方法；
-// 排在后面(未生效)的提供方仅能通过此方式调用。方法名和参数的要求同 Remote；component 不在名单里时等结果的调用失败、不等结果的调用予以忽略。
+// 用一个远程服务的全部提供方(同一个名字由几个组件各自实现、同时都在用的服务；清单 requires 里给它写 { "every": true })：
+// 读名单和各自的状态，指定组件调它的方法。方法名和参数的要求同 Remote；component 不在名单里时等结果的调用失败、不等结果的调用予以忽略。
 // 等结果的调用在该提供方撤销或重新登记、其组件停用或停止、超时未返回时失败；生效的提供方换了不影响它
 export interface RemoteEvery<S, M> {
   readonly list: readonly Provided<S>[];          // 登记了的提供方，按组件顺序；宿主通知之前为空
@@ -123,9 +123,10 @@ export type Served<M> = { [K in keyof M]: (caller: Caller, ...args: unknown[]) =
 
 // 提供方手里的把手
 export interface Serving<S> {
-  // 这个登记生效着：本组件是这个名字选用的提供者；没有选用记录时，同名的提供者(在用、清单 provides 里有这个名字的组件)只有它一个。
-  // 生效的登记发布的状态 use 的订阅方看得到，没指定提供方的调用都交给它；别的组件用没用 every 订阅不影响它。
-  // 待命时(排在后面)、宿主尚未通知时、撤销之后为 false；待命的登记仅能接收用 every 的组件指定给它的调用
+  // 这个登记生效着。只用一个的服务：本组件是这个名字选用的提供者；没有选用记录时，同名的提供者(在用、清单 provides 里有这个名字的组件)
+  // 只有它一个。这样的登记发布的状态 use 的订阅方看得到，调用都交给它。
+  // 全部提供者都用的服务(有装着的组件在清单 requires 里给它写了 { "every": true })：登记均生效。
+  // 待命时(选用的不是它)、宿主尚未通知时、撤销之后为 false
   readonly active: boolean;
   watch(fn: (active: boolean) => void): () => void;   // 是否生效发生变化时回调(登记时不调用)；返回取消函数，撤销登记或组件卸载时自动取消
   // 这个登记被用着：登记生效，并且有在用的组件在清单 requires 里写了这个名字(按清单算，不看实际订阅)。
@@ -146,12 +147,14 @@ export interface RemoteOptions {
 }
 
 export interface RelayService {
-  // 使用生效的提供方。options 仅在主进程组件中起作用，页面中的组件传入也会被忽略(页面发的调用都等 15 秒)。
+  // 使用生效的提供方，用于只用一个的服务；全部提供者都用的服务取到的状态和 provider 一直是 null，调用失败。
+  // options 仅在主进程组件中起作用，页面中的组件传入也会被忽略(页面发的调用都等 15 秒)。
   // 同一个组件对同一个名字再取一次时，后一次给的 waitMs 对这个名字起作用，没给时沿用之前给的
   use<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调(页面里调会抛出异常)：这个名字的全部提供方。options 同 use，和 use 的把手各记各的
+  // 只有主进程组件能调(页面里调会抛出异常)：这个名字的全部提供方，名字在清单 requires 里写 { "every": true }。options 同 use，和 use 的把手各记各的
   every<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): RemoteEvery<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调，清单的 provides 里要有 name。同名的提供者有几个在用时，所选用的提供者生效，其余处于待命状态：
+  // 只有主进程组件能调，清单的 provides 里要有 name。全部提供者都用的服务，登记均生效。
+  // 只用一个的服务，同名的提供者有几个在用时，所选用的提供者生效，其余处于待命状态：
   // 用户选用了别的才换；所选用的提供者停用或未登记(加载出错、尚未加载完成)时，其他提供者不替代生效，没有选用记录而在用的不止一个时都不生效。
   // 是否生效通过返回的把手查询(active、watch)
   serve<N extends keyof RemoteMap>(name: N, impl: Served<RemoteMap[N]['calls']>): Serving<RemoteMap[N]['state']>;

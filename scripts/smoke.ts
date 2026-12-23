@@ -116,6 +116,7 @@ const RECOGNIZER_ID = 'yanuo.asr-deepseek';   // 查语音输入时选的识别�
 const MT_ID = 'yanuo.mt';                     // 翻译：翻译(translation)的提供方，翻译服务是它的 provider 设置项；预装时关着
 const TRANSLATOR_ID = 'yanuo.mt-deepseek';    // 查翻译时选的翻译服务(清单 provides 里有 translator)；预装时关着，没填密钥也登记
 const DIRECT_TEXT = 'smoke-direct';           // 用于检查直接调用远程服务时发送的文本
+const NAME_PROVIDER = '调用须指定提供方';       // 核心拒绝未指定提供方的调用(提供者全部都用的服务)的原因里的一段
 const MIC_MARK = '';                          // 主窗口往语音输入开关麦克风的频道发的记号：空串，媒体页面里按关麦克风处理，和语音输入自己发的 true、false 分得开
 const MIC_MARK_LINE = `${ASR_MIC} ${JSON.stringify(MIC_MARK)}`;   // 媒体页面记下的总线消息里这个记号的那一行
 const VEIL_REDEPLOYS = 3;                     // 部署提示没看全时，最多关掉再打开输入法组件这么多次让它重新部署
@@ -2590,9 +2591,10 @@ async function relayBoundary(pages: Pages): Promise<string> {
   return `键盘面板能用 ${declared}，${UNDECLARED_REMOTE} 被拒绝；主窗口用 ${declared} 被拒绝(${win.use})`;
 }
 
-// 键盘面板的页面直接调远程服务 output、dictation、translation(输入法组件的清单写了这三个名字，本页可访问)：
-// 调用送达生效的提供方，提供方仅接受主进程组件的调用，均不执行。运行日志的对照在语音输入可用(dictation 生效的提供方为语音输入组件)之后获取。
-// output.send(不等结果的和等结果的各一次)：运行日志里没有发送目标发出这一句的行；
+// 键盘面板的页面直接调远程服务 output、dictation、translation(输入法组件的清单写了这三个名字，本页可访问)，均不执行：
+// output 的提供者全部都用，页面的调用不指定提供方，由核心按失败返回；后两个的调用送达生效的提供方，提供方仅接受主进程组件的调用。
+// output.send(不等结果的和等结果的各一次)：等结果的失败，原因是须指定提供方；运行日志里没有发送目标发出这一句的行。核心为此写警告，
+// 所以运行日志的对照在它之后、语音输入可用(dictation 生效的提供方为语音输入组件)之后获取；
 // dictation.start(等结果)：语音输入没有往开麦克风的总线频道发 true——媒体页面记下它收到的总线消息，调用回来之后主窗口往同一个频道
 // 发一个记号(空串，媒体页面里按关麦克风处理)，记号到了而它前面没有 true；运行日志里没有多出 warn 或 error；
 // 打开翻译并保存它的翻译服务，translation 生效的提供方是翻译之后调用 translation.translate：返回失败，原因是仅接受主进程组件的调用；
@@ -2603,38 +2605,35 @@ async function directCalls(app: Running, pages: Pages): Promise<string> {
   const provider = async (name: string): Promise<string> => (
     await until(app, `键盘面板看到 ${name} 生效的提供方`, STEP_MS, () => kb.run(remoteProvider, name), p => p !== null) ?? ''
   );
-  // 发一个调用；调用失败(本页无权访问该名称、没有提供方)时抛出异常
-  const call = async (name: string, method: string, args: unknown[], wait: boolean): Promise<void> => {
-    const r = await kb.run(callRemote, name, method, args, wait);
-    if (r.error !== null) throw new Error(`键盘面板调 ${name}.${method} 没有交到提供方：${r.error}`);
-  };
   const translators = [MT_ID, TRANSLATOR_ID];
   const on = await win.run(enabledIds);
   const early = translators.filter(id => on.includes(id));
   if (early.length) throw new Error(`${early.join('、')} 一开始就开着，查不了`);
-  const output = await provider('output');
+
+  const payload = { text: DIRECT_TEXT, spoken: DIRECT_TEXT, notify: false };
+  await kb.run(callRemote, 'output', 'send', [payload], false);
+  // 同一个页面发的调用按先后处理：等结果的这一次回来时，前一次也已经处理过了
+  const direct = await kb.run(callRemote, 'output', 'send', [payload], true);
+  if (direct.error === null) throw new Error('键盘面板直接调 output.send 没有被拒绝');
+  if (!direct.error.includes(NAME_PROVIDER)) throw new Error(`键盘面板直接调 output.send 失败的原因不是「${NAME_PROVIDER}」：${direct.error}`);
+  const sent = (await win.run(logLines)).filter(line => line.includes(DIRECT_TEXT));
+  if (sent.length) throw new Error(`键盘面板直接调用 output.send，仍有发送目标执行了发送：${sent.join('；')}`);
+
   const dictation = await provider('dictation');
   if (dictation !== ASR_ID) throw new Error(`dictation 生效的提供方是 ${dictation}，不是 ${ASR_ID}，查不了`);
   const before = await win.run(troubleLines);
-
-  const payload = { text: DIRECT_TEXT, spoken: DIRECT_TEXT, notify: false };
-  await call('output', 'send', [payload], false);
-  // 同一个页面发的调用按先后交给提供方：等结果的这一次回来时，前一次也已经处理过了
-  await call('output', 'send', [payload], true);
-  const sent = (await win.run(logLines)).filter(line => line.includes(DIRECT_TEXT));
-  if (sent.length) throw new Error(`键盘面板直接调用 output.send，${output} 仍执行了发送：${sent.join('；')}`);
-
   await media.run(watchBus);
   // 这之前媒体页面记下的不算
   const from = (await media.run(busSeen)).length;
-  await call('dictation', 'start', [], true);
+  const start = await kb.run(callRemote, 'dictation', 'start', [], true);
+  if (start.error !== null) throw new Error(`键盘面板调 dictation.start 没有交到提供方：${start.error}`);
   // 若语音输入执行了该调用，打开麦克风的消息会在调用结果之前发出，先于此标记到达媒体页面
   await win.run(busSend, ASR_MIC, MIC_MARK);
   const heard = await until(app, `媒体页面收到 ${ASR_MIC} 上的记号`, STEP_MS, async () => (await media.run(busSeen)).slice(from), list => list.includes(MIC_MARK_LINE));
   const opened = heard.filter(line => line === `${ASR_MIC} true`);
   if (opened.length) throw new Error(`键盘面板直接调 dictation.start，${dictation} 执行了该调用，向 ${ASR_MIC} 发送了打开麦克风的消息：${heard.join('；')}`);
   const fresh = (await win.run(troubleLines)).slice(before.length);
-  if (fresh.length) throw new Error(`键盘面板直接调 output.send、dictation.start 之后运行日志里多了：${fresh.join('；')}`);
+  if (fresh.length) throw new Error(`键盘面板直接调 dictation.start 之后运行日志里多了：${fresh.join('；')}`);
 
   let unset: string | null;
   try {
@@ -2651,7 +2650,7 @@ async function directCalls(app: Running, pages: Pages): Promise<string> {
     await switchOn(win, TRANSLATOR_ID, false);
   }
   if (unset !== null) throw new Error(`${MT_ID} 的翻译服务改不回空的：${unset}`);
-  return `${output} 没有发出 output.send 的那一句；${dictation} 没有往 ${ASR_MIC} 发开麦克风(媒体页面只收到记号)，日志里没有多出 warn 或 error；${MT_ID} 的 translate 返回失败(${PROCESS_ONLY})`;
+  return `output.send 返回失败(${NAME_PROVIDER})，没有发送目标发出那一句；${dictation} 没有往 ${ASR_MIC} 发开麦克风(媒体页面只收到记号)，日志里没有多出 warn 或 error；${MT_ID} 的 translate 返回失败(${PROCESS_ONLY})`;
 }
 
 // 键盘面板查到的麦克风权限是拒绝，申请打开也打不开

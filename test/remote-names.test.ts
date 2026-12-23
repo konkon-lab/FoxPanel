@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { EntryName } from '../src/shared/entries.ts';
-import { wantsOf } from '../src/shared/manifest.ts';
+import { everyServices, wantsOf } from '../src/shared/manifest.ts';
 import { bundleEntry, componentCodes, relayCalls } from './component-bundles.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -48,4 +48,8 @@ test('每个入口用到的远程服务名在清单里，提供的在 provides �
   assert.ok(count >= 25, `只扫到 ${count} 处调用`);
   const map = /export interface RemoteMap \{([\s\S]*?)\n\}/.exec(fs.readFileSync(path.join(ROOT, 'sdk', 'index.ts'), 'utf8'))?.[1] ?? assert.fail('sdk/index.ts 里没有 RemoteMap');
   assert.deepEqual([...names].sort(), [...map.matchAll(/^ {2}'?([\w-]+)'?:/gm)].map(m => m[1]).sort());
+});
+
+test('预装组件里全部提供者都用的服务只有发送目标', () => {
+  assert.deepEqual([...everyServices(componentCodes().map(c => c.manifest))], ['output']);
 });

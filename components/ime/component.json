@@ -30,7 +30,7 @@
     }
   },
   "requires": {
-    "output": { "optional": true },
+    "output": { "optional": true, "every": true },
     "dictation": { "optional": true },
     "translation": { "optional": true },
     "keyboard-engine": { "optional": true },

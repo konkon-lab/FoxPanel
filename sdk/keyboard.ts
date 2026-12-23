@@ -163,7 +163,7 @@ export interface KbEvents {
 
 // ---------- 输入法组件定的接口：由别的组件实现，输入法组件来用 ----------
 // 实现的组件清单写 provides: ["output"] 等，主进程代码里用 ctx.relay.serve 登记并发布状态(发布后视为可用)。
-// output 可以同时有几个，输入法组件通过 ctx.relay.every 使用全部提供方；dictation、translation、keyboard-engine 只用生效的提供者：
+// output 可以同时有几个，登记均生效，输入法组件通过 ctx.relay.every 使用全部提供方；dictation、translation、keyboard-engine 只用生效的提供者：
 // 启用的提供者恰为一个时是它，不止一个时是选用的那个，没有选用时均不生效。
 // 四个接口仅接受主进程组件的调用(调用者的 where 是 process)：面板页面、媒体页面发的，实现应忽略，等待结果的调用返回失败
 
