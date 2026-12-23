@@ -1,15 +1,14 @@
 // 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
-// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息和组件的通用请求按信封交给对应的部分(见 part.ts)，虚拟麦克风调用交由核心处理。
+// 转交组件发布的状态(进程退出、组件移出列表时清空)；各项能力的消息按信封交给对应的部分(见 part.ts)，虚拟麦克风调用交由核心处理。
 
 import {
   ENVELOPES, envelopeOf, isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess, type VirtualMicRequest,
 } from '../../shared/host-protocol.ts';
-import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
-import { parseStatusItem } from '../status.ts';
+import type { HostStatus, Log, LogEntry, PanelInfo, VirtualMicState } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { throttle, WARN_MS } from '../throttle.ts';
 import type { VirtualMicPort } from '../virtual-mic/port.ts';
-import type { HostPart, HostParts, PartHost } from './part.ts';
+import type { HostPart, HostParts, LeaveReason, PartHost } from './part.ts';
 import type { ComponentStorage } from './storage.ts';
 import { exceptionSummary, type Diagnostics } from '../diagnostics.ts';
 
@@ -78,7 +77,6 @@ export class ComponentHost implements PartHost {
   private leaving: Promise<void> | null = null;   // 上一个进程正在停止，退出后完成；没有时为 null
   private readonly fresh: (key: string) => boolean;   // 一种格式不对的消息的警告这一次是否写(限频)
   errors = new Map<string, string>();   // 组件 id → 加载错误
-  items = new Map<string, StatusItem>(); // 组件 id → 状态栏项
   status: HostStatus = 'idle';
 
   constructor(deps: HostDeps) {
@@ -94,9 +92,7 @@ export class ComponentHost implements PartHost {
     this.signature = sig;
     this.components = components;
     if (this.proc && components.length) {
-      const ids = new Set(components.map(c => c.id));
-      for (const id of [...this.errors.keys()]) if (!ids.has(id)) this.errors.delete(id);
-      for (const id of [...this.items.keys()]) if (!ids.has(id)) this.items.delete(id);
+      for (const id of [...this.errors.keys()]) if (!this.runs(id)) this.errors.delete(id);
       this.post({ t: 'apply', components });
       this.setRunning(components);
       this.deps.changed();
@@ -148,10 +144,9 @@ export class ComponentHost implements PartHost {
     });
   }
 
-  // 进程已意外退出或开始停止：清除其上报的状态栏项，其中运行的组件按不再运行处理，通知各部分
+  // 进程已意外退出或开始停止：其中运行的组件按不再运行处理，通知各部分
   private detach(): void {
     this.proc = null;
-    this.items.clear();
     this.setRunning([]);
     for (const part of this.parts) part.hostGone?.(this);
   }
@@ -161,17 +156,20 @@ export class ComponentHost implements PartHost {
     for (const part of this.parts) part.hostExited?.(this);
   }
 
-  // 记录进程按 list 加载的组件。此前运行、不在 list 中的组件：停止其诊断订阅，清空其状态；
-  // 不在 list 中或条目有变化(进程将重新加载)的组件，由核心丢弃其排队中的虚拟麦克风声音
+  // 记录进程按 list 加载的组件。此前运行、不在 list 中或条目有变化(进程将重新加载)的组件逐个通知各部分；
+  // 不在 list 中的停止其诊断订阅，清空其状态，两者均由核心丢弃其排队中的虚拟麦克风声音
   private setRunning(list: readonly HostComponent[]): void {
     const next = new Map(list.map(c => [c.id, signatureOf(c)]));
     for (const [id, sig] of this.running) {
       const now = next.get(id);
-      if (now === undefined) {
+      if (now === sig) continue;
+      const why: LeaveReason = now === undefined ? 'removed' : 'reloading';
+      if (why === 'removed') {
         this.deps.diagnostics.stop(id);
         this.deps.state(id, null);
       }
-      if (now !== sig) this.deps.virtualMic.forget(id);
+      for (const part of this.parts) part.componentLeft?.(id, why);
+      this.deps.virtualMic.forget(id);
     }
     this.running = next;
   }
@@ -357,13 +355,6 @@ export class ComponentHost implements PartHost {
       case 'stopped': return;   // 仅正在停止的进程会发，由 end() 处理
       case 'bus': return this.onBus(m);
       case 'log': return this.logged(m);
-      case 'status': {
-        if (!this.runs(m.component)) return;
-        const item = parseStatusItem(m['item']);
-        if (item) this.items.set(m.component, item);
-        else this.items.delete(m.component);
-        return;
-      }
       // 只收这个进程正在运行的组件发的；已移出列表的组件卸载时发的清空也不收(移出时已清空)
       case 'state':
         if (this.runs(m.component)) this.deps.state(m.component, m['value'] ?? null);

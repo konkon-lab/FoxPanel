@@ -22,6 +22,7 @@ import { PanelPages, planIds, type PanelSpec } from './panels.ts';
 import { ServiceRelay } from './relay.ts';
 import { adopt, limitPermissions, readsState, Senders } from './senders.ts';
 import { ComponentStates } from './states.ts';
+import { StatusItems } from './status.ts';
 import { isLanguage, loadSettings, readApp, saveSettings } from './settings.ts';
 import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
@@ -108,6 +109,9 @@ const states = new ComponentStates({
     }
   },
 });
+
+// 组件上报的状态栏项
+const statusItems = new StatusItems();
 
 // boot() 读出设置、assemble() 创建以下对象之后，才开始有 IPC、窗口和定时器用到它们
 let settings: Settings;
@@ -398,7 +402,7 @@ function newHost(): ComponentHosts {
     logs: () => logs.list,
     diagnostics,
     // 按这里的次序通知：进程停止时先撤销其远程服务，再处理其面板页面
-    parts: { app: appBridge, relay, pages: panels, xr },
+    parts: { app: appBridge, relay, pages: panels, xr, status: statusItems },
     panelList: () => panels.list,
     info: () => appBridge.info(),
     virtualMic,
@@ -435,9 +439,8 @@ async function loadHost(): Promise<void> {
 
 // 状态栏：CPU、内存；组件上报的项按组件顺序；VR 运行时停下了没有
 function sendStats(): void {
-  const reported = host.items;
   const items = components.store.active(settings.components).flatMap(c => {
-    const item = reported.get(c.manifest.id);
+    const item = statusItems.items.get(c.manifest.id);
     return item ? [{ id: c.manifest.id, item }] : [];
   });
   const stats: SysStats = { ...appUsage(), items, vrStopped: xr.halted };

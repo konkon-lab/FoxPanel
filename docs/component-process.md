@@ -186,9 +186,11 @@
 | `relay` | `rv*` | `ServiceRelay` | 开始停止或意外退出时(`hostGone`)撤销其登记和订阅，见「远程服务」 |
 | `pages` | `pn*` | `PanelPages` | 开始停止或意外退出时(`hostGone`)停画其收帧的页面并进入保留期，见「面板页面」 |
 | `xr` | `xrAcquire`、`xrRelease` | `XrThread` | 退出时(`hostExited`)收回其取用，见「VR 运行时」 |
+| `status` | `status` | `StatusItems` | |
 
 - 一种消息归哪一部分由信封表 `ENVELOPES` 的 `part` 写明(`host` 是 `ComponentHost` 自身)，`ComponentHost` 按它转交，不写任何能力的消息种类。
 - 部分收到的消息附带发来的进程(`PartHost`)：发消息、回复请求、核对一个组件是否在该进程里。发送组件是否在该进程里由各部分核对，不在时的回复各不相同(`rvCall` 按失败回，`pnOpen`、`pnCanvas` 回 `failed`)。
+- 组件不再由所在的进程运行时，各部分收到 `componentLeft`：不在该进程的列表里(移出、改到别的进程、进程停止或意外退出)为 `removed`，条目有变化、进程将重新加载它为 `reloading`。`StatusItems` 在 `removed` 时移除该组件的状态栏项。
 - 进程停止期间仍处理的种类在信封表里标 `stopping`：组件数据、日志、异常、`xrRelease`。进程退出之后才到达的，归其他部分的不转交。
 - 各部分在 `src/main/main.ts` 的 `parts` 里接入，通知按其中的次序逐个发出。信封表里写了新的部分名而 `parts` 里没有时，类型检查报错。
 
@@ -260,7 +262,7 @@
 - **总线**：`ctx.bus.send` 先送给本进程里的监听，同时发给核心；核心转给其他组件进程、主窗口，和登记了这个频道的面板页面、媒体页面。页面发的消息由核心转给全部组件进程和别的页面；媒体页面和面板页面发的、登记收的频道都要以这一页加载的某个组件 id 加 `/` 开头(登记另外放行 `core/`)，否则核心不处理并记一行警告日志，主窗口和组件进程发的不限。页面发的消息里频道名超过 200 个字符的、`core/` 的、数据不是普通数据或存成 JSON 超过 256 KB 的不转发。一个监听抛出异常不影响别的监听。
 - **组件数据**：`ctx.storage` 的每次读写是一条 `storage` 请求，核心读写文件后回 `reply`。文件和限制见 [组件管理](component-manager.md) 的「组件数据」。
 - **日志**：`ctx.log` 发 `log`，核心记进运行日志。核心把新的日志行发给全部组件进程，进程里留最近 2000 行，`ctx.logs.on` 登记的监听先收到已有的行。见 [运行日志](logs.md)。
-- **状态栏**：`ctx.status.set` 发 `status`，核心按格式检查后记下，每个组件一项，格式不对的当作去掉。状态栏的显示见 [主窗口](main-window.md)。
+- **状态栏**：`ctx.status.set` 发 `status`，核心(`src/main/status.ts` 的 `StatusItems`)按格式检查后记录，每个组件一项，格式不对的按移除处理。状态栏的显示见 [主窗口](main-window.md)。
 - **组件的状态**：`ctx.state.set` 发 `state`，和 `bus` 走同一个进程端口，核心按收到的先后转发，不合并、不节流。核心(`src/main/states.ts` 的 `ComponentStates`)只收这个进程正在运行的组件发的(`runs(id)`)，存成 JSON 超过 256 KB(`BUS_MAX`)或不是普通数据的丢弃，同一个组件的同一种原因 10 秒记一行警告(`state dropped: …`)；收下的记着最新的一份，发给主窗口和加载了这个组件的面板页面(`state:event`，`senders.ts` 的 `readsState`)；媒体页面、画布页面不发。组件卸载完(资源释放之后)进程发清空；组件移出这个进程的列表、进程停掉或意外退出时核心自己清空，之后迟到的不收。主窗口、面板页面加载时用 `state:list` 取读得到的全部状态(取的期间推来的变化不被这一份盖掉，`src/shared/state-refs.ts`)。
 
 ## 面板页面
