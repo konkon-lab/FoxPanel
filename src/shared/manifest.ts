@@ -1,6 +1,7 @@
 // 组件清单 component.json：类型和校验。主进程读清单、页面显示名字都用这里的类型。
 
 import type { Locale } from './types.ts';
+import { TOP_ENTRIES } from './entries.ts';
 import { isText, KEY, parseConfig, SLUG, type ConfigSection, type SettingDef, type Text } from './schema.ts';
 import { isObject } from './util.ts';
 
@@ -161,7 +162,7 @@ export const isComponentId = (v: unknown): v is string => typeof v === 'string' 
 export const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const CURRENCY = /^[A-Z]{3}$/;   // 币种代码
 // 清单里写组件包内相对路径的字段
-const PATH_KEYS = ['page', 'media', 'window', 'main', 'icon', 'data', 'skin'] as const;
+const PATH_KEYS = [...TOP_ENTRIES, 'icon', 'data', 'skin'] as const;
 
 // 网页地址：只认 http / https
 export function isWebUrl(u: unknown): u is string {

@@ -22,7 +22,8 @@ import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, type BundleMeta } from './licenses.ts';
 import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, SKIP } from './pack-component.ts';
-import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { ENTRY_NAMES, entryFile, LISTED_ENTRIES, type EntryName, type ListedEntry } from '../src/shared/entries.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
 import { hasCode, missingFiles } from '../src/main/components/store.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 
@@ -123,40 +124,31 @@ async function buildWorker(entry: string, outfile: string, shipped: boolean): Pr
 // 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)，产物和清单对照(checkEntries)；shipped = 包含在安装包中(打包进产物的 npm 包需收集许可证)
 async function buildComponent(dir: string, dest: string, shipped: boolean): Promise<void> {
   const bundle = shipped ? bundleCode : build;
-  const entry = (name: string): string => path.join(dir, 'src', `${name}.ts`);
-  const has = (name: string): boolean => fs.existsSync(entry(name));
+  const entry = (name: EntryName): string => path.join(dir, 'src', `${name}.ts`);
+  const has = (name: EntryName): boolean => fs.existsSync(entry(name));
+  const page = (name: EntryName, shared: string[]): Promise<void> => buildPageCode(entry(name), dest, name, shared, shipped);
   // 打包进 main.js 的 CommonJS 依赖需要 require：在 ESM 中定义 require
   const banner = { js: "import { createRequire as __foxRequire } from 'node:module'; const require = __foxRequire(import.meta.url);" };
-  await Promise.all([
-    // 面板页面中的代码
-    has('page') && buildPageCode(entry('page'), dest, 'page', PANEL_SHARED, shipped),
-    // 媒体页面中的代码
-    has('media') && buildPageCode(entry('media'), dest, 'media', PANEL_SHARED, shipped),
-    // 面板的根组件
-    has('panel') && buildPageCode(entry('panel'), dest, 'panel', PANEL_SHARED, shipped),
-    // 画布页面中的代码(主进程代码用 ctx.canvas.open('canvas.js', …) 打开)
-    has('canvas') && buildPageCode(entry('canvas'), dest, 'canvas', PANEL_SHARED, shipped),
-    has('window') && buildPageCode(entry('window'), dest, 'window', WINDOW_SHARED, shipped),
-    has('main') && bundle({ ...componentCode, entryPoints: [entry('main')], outfile: path.join(dest, 'main.js'), external: HOST_SHARED, banner }),
-    // 主进程代码用的工作线程
-    has('worker') && buildWorker(entry('worker'), path.join(dest, 'worker.js'), shipped),
-  ]);
+  // 每种入口(src/shared/entries.ts)怎么打包
+  const make: Record<EntryName, () => Promise<unknown>> = {
+    page: () => page('page', PANEL_SHARED),
+    media: () => page('media', PANEL_SHARED),
+    panel: () => page('panel', PANEL_SHARED),
+    canvas: () => page('canvas', PANEL_SHARED),
+    window: () => page('window', WINDOW_SHARED),
+    main: () => bundle({ ...componentCode, entryPoints: [entry('main')], outfile: path.join(dest, 'main.js'), external: HOST_SHARED, banner }),
+    worker: () => buildWorker(entry('worker'), path.join(dest, 'worker.js'), shipped),
+  };
+  await Promise.all(ENTRY_NAMES.filter(has).map(name => make[name]()));
   fs.cpSync(dir, dest, { recursive: true, filter: f => path.relative(dir, f).split(path.sep)[0] !== 'src' });
-  checkEntries(dir, dest, ENTRY_NAMES.filter(has));
+  checkEntries(dir, dest, LISTED_ENTRIES.filter(has));
 }
 
-// 按文件名打成入口、要在清单里写着的源文件(src/<名字>.ts → <名字>.js)，和清单里写它的字段；canvas、worker 由组件的代码自己加载，清单里不写
-const ENTRY_FIELDS = {
-  page: (m: Manifest) => m.page, media: (m: Manifest) => m.media, panel: (m: Manifest) => m.panel?.page, window: (m: Manifest) => m.window, main: (m: Manifest) => m.main,
-};
-type EntryName = keyof typeof ENTRY_FIELDS;
-const ENTRY_NAMES: readonly EntryName[] = ['page', 'media', 'panel', 'window', 'main'];
-
 // 构建产物和清单对照：清单指向的文件都在产物里，打成入口的源文件(built)清单里都写着；有不符的抛出异常
-function checkEntries(dir: string, dest: string, built: readonly EntryName[]): void {
+function checkEntries(dir: string, dest: string, built: readonly ListedEntry[]): void {
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dest, 'component.json'), 'utf8')));
   if (!r.ok) throw new Error(`${dir}：${r.errors.join('；')}`);
-  const unlisted = built.filter(name => ENTRY_FIELDS[name](r.manifest) !== `${name}.js`).map(name => `src/${name}.ts 打成了入口 ${name}.js，清单里没有写它`);
+  const unlisted = built.filter(name => entryFile(r.manifest, name) !== `${name}.js`).map(name => `src/${name}.ts 打成了入口 ${name}.js，清单里没有写它`);
   const problems = [...missingFiles(r.manifest, dest), ...unlisted];
   if (problems.length) throw new Error(`${dir}：${problems.join('；')}`);
 }

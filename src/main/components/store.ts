@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ENTRIES, entryFile, LISTED_ENTRIES } from '../../shared/entries.ts';
 import { isComponentId, isInnerPath, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, wantsOf, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
@@ -126,15 +127,19 @@ function hasLua(dir: string, only?: readonly string[]): boolean {
   return false;
 }
 
-// 清单里指向包内文件的各项(各入口、图标、皮肤、数据)里文件不在 dir 下的：每项一句「字段 指向的 路径 不在包里」；都在时为空
-export function missingFiles(m: Manifest, dir: string): string[] {
-  const paths = [['page', m.page], ['media', m.media], ['panel.page', m.panel?.page], ['window', m.window], ['main', m.main], ['icon', m.icon], ['skin', m.skin], ['data', m.data]] as const;
-  return paths.flatMap(([key, file]) => (file !== undefined && !fs.existsSync(path.join(dir, file)) ? [`${key} 指向的 ${file} 不在包里`] : []));
+// 清单里指向包内文件的各项(各入口、图标、皮肤、数据)：[字段, 包内路径]，没写的不在里面
+export function fileRefs(m: Manifest): [field: string, file: string][] {
+  const refs = [...LISTED_ENTRIES.map(name => [ENTRIES[name], entryFile(m, name)] as const), ['icon', m.icon], ['skin', m.skin], ['data', m.data]] as const;
+  return refs.flatMap(([field, file]) => (file === undefined ? [] : [[field, file]]));
 }
 
-// 带代码：有页面入口、媒体页面入口、面板入口、主窗口入口、主进程入口，或包里有 Lua 脚本；only = 包里只有最外层的这些文件和文件夹(打包脚本用)
+// 清单指向的文件里不在 dir 下的：每项一句「字段 指向的 路径 不在包里」；都在时为空
+export const missingFiles = (m: Manifest, dir: string): string[] =>
+  fileRefs(m).flatMap(([field, file]) => (fs.existsSync(path.join(dir, file)) ? [] : [`${field} 指向的 ${file} 不在包里`]));
+
+// 带代码：清单里写了入口，或包里有 Lua 脚本；only = 包里只有最外层的这些文件和文件夹(打包脚本用)
 export const hasCode = (m: Manifest, dir: string, only?: readonly string[]): boolean =>
-  m.page !== undefined || m.media !== undefined || m.panel !== undefined || m.window !== undefined || m.main !== undefined || hasLua(dir, only);
+  LISTED_ENTRIES.some(name => entryFile(m, name) !== undefined) || hasLua(dir, only);
 
 // 一个组件的 provider 设置项的值(见 ComponentStore.pickValues)
 type Picks = (m: Manifest) => Record<string, string>;
