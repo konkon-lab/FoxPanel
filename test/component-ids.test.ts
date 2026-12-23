@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readSettings } from '../components/_shared/panels/layout.ts';
 import { defaultConfig, parseManifest } from '../src/shared/manifest.ts';
+import { bundleEntry, componentCodes } from './component-bundles.ts';
 
 // 用仓库里的文件查：组件的源码和清单里只出现自己的 id，核心的源码、SDK 和几个组件共用的代码里一个组件 id 都没有；
 // 例外逐条列在 ALLOWED 里。
@@ -80,6 +81,16 @@ test('组件的源码和清单里只出现自己的 id，核心的源码、SDK �
     }
   }
   assert.deepEqual(found, ALLOWED);
+});
+
+test('组件不自己加载 OpenVR：源码和清单里没有 openvr_api；预装的显示方各入口打包后的代码里没有 koffi', async () => {
+  const loading = folders.filter(f => !['src', 'sdk'].includes(path.relative(ROOT, f.dir))).flatMap(f => sources(f.dir)).filter(file => /openvr_api/i.test(fs.readFileSync(file, 'utf8')));
+  assert.deepEqual(loading.map(file => path.relative(ROOT, file)), []);
+  const displays = componentCodes(['components']).filter(c => c.manifest.provides?.includes('panels'));
+  assert.ok(displays.length > 0);
+  for (const { manifest, entries } of displays) {
+    for (const [name, file] of entries) assert.doesNotMatch((await bundleEntry(file)).text, /koffi/, `${manifest.id} 的 ${name} 入口`);
+  }
 });
 
 test('预装的 SteamVR 组件和开发用的显示方的设置默认值：1 号快捷位指向键盘面板，2 号是空位', () => {
