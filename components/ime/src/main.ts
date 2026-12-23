@@ -105,7 +105,7 @@ export default {
         const layout = layoutOf(requires.get(p.id) ?? [], layouts);
         if (layout !== null) {
           unlaid.delete(p.id);
-          return [{ ...p, layout }];
+          return [{ ...p, layout: layout.id, layoutName: layout.name }];
         }
         if (!unlaid.has(p.id)) log(`${p.id} skipped: no keyboard layout in requires`, 'error');
         unlaid.add(p.id);
@@ -134,7 +134,10 @@ export default {
       enginePacks = provider === null || layout === null ? [] : inputs.map((input): ImePack => {
         const id = enginePackId(provider, input.id);
         engineInputs.set(id, input.id);
-        return { id, engine: 'external', name: input.name, short: input.short, lang: input.lang, layout, modes: [{ id: 'default', label: input.name }] };
+        return {
+          id, engine: 'external', name: input.name, short: input.short, lang: input.lang, layout: layout.id, layoutName: layout.name,
+          modes: [{ id: 'default', label: input.name }],
+        };
       });
       const sig = JSON.stringify(enginePacks);
       const changed = sig !== engineSig;

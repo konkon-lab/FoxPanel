@@ -19,14 +19,25 @@ export interface LayoutOffer {
 // 清单 requires 里必需的服务名：语言组件和外接输入引擎的组件把布局名写在其中
 export const requiredOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entries(m.requires ?? {}).filter(([, need]) => !need.optional).map(([name]) => name);
 
-// 一种语言用的键盘布局：必需的服务名 requires 由哪个布局组件生效着提供；一个都没有时为 null
-export function layoutOf(requires: readonly string[], layouts: readonly LayoutOffer[]): string | null {
-  return layouts.find(l => l.provides.some(name => requires.includes(name)))?.id ?? null;
+// 一种语言用的键盘布局：布局组件的 id 和语言在 requires 里写的布局名
+export interface LayoutMatch {
+  id: string;
+  name: string;
+}
+
+// 一种语言用的键盘布局：必需的服务名 requires 由哪个布局组件生效着提供，取排在最前的布局组件；
+// 它提供了 requires 中的几个名字时取 requires 里排在最前的；一个都没有时为 null
+export function layoutOf(requires: readonly string[], layouts: readonly LayoutOffer[]): LayoutMatch | null {
+  for (const { id, provides } of layouts) {
+    const name = requires.find(x => provides.includes(x));
+    if (name !== undefined) return { id, name };
+  }
+  return null;
 }
 
 // 一种语言都没有时用：直接打字母
 export const FALLBACK_PACK: ImePack = {
-  id: '', name: 'ABC', short: 'A', lang: 'en', engine: 'rime', schema: '', enter: 'raw', latin: false, layout: '',
+  id: '', name: 'ABC', short: 'A', lang: 'en', engine: 'rime', schema: '', enter: 'raw', latin: false, layout: '', layoutName: '',
   modes: [{ id: 'direct', direct: true, label: 'ABC' }],
 };
 

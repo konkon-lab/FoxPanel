@@ -51,6 +51,7 @@ export type ImePack = (ImeDef | ExternalDef) & {
   // 这种语言用的键盘布局：布局组件的 id。清单的 requires 里写布局名(语言组件、外接输入引擎的提供方都一样)，
   // 值是这个名字生效的提供者(同名的布局启用了几个时是选用的那个)；一种语言都没有时(直接打字母)是空串
   layout: string;
+  layoutName: string;         // 这种语言用的是哪一类键盘：清单 requires 里写的、由 layout 这个布局组件提供的布局名；一种语言都没有时是空串
 };
 
 export interface KeyboardSettings {

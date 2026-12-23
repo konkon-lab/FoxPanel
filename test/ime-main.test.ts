@@ -444,9 +444,13 @@ test('输入法组件：每种语言用清单 requires 里写的键盘布局—�
   assert.equal(h.last.pack.layout, 'test.keys');
   await h.act({ kind: 'lang', lang: 'test.nine' });
   assert.deepEqual([h.last.pack.id, h.last.pack.layout], ['test.nine', 'test.nine-keys']);
-  // 另一个全键盘布局排在前面：依赖全键盘的语言改用该布局
+  // 语言包带着布局名：语言在清单里写的、由该布局提供的名字
+  const names = (): string[] => h.last.packs.map(p => p.layoutName);
+  assert.deepEqual([names(), h.last.pack.layoutName], [['full-keys', 't9-keys', 'full-keys'], 't9-keys']);
+  // 另一个全键盘布局排在前面：依赖全键盘的语言改用该布局，布局名不变
   await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys']), KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(layouts(), [['test.zh', 'test.wide'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.wide']]);
+  assert.deepEqual(names(), ['full-keys', 't9-keys', 'full-keys']);
   // 排在前面的布局停用：改用后面的布局
   await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys'], false), KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.keys']]);
@@ -494,7 +498,7 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   await h.engine('a.engine', { inputs: [...inputs, { id: 'Bad Id', name: 'x', short: 'x', lang: 'en' }, 5, { ...inputs[0], name: '重复' }], update: null });
   assert.deepEqual(h.last.packs.map(p => [p.id, p.engine, p.layout]), [['test.zh', 'rime', 'test.keys'], ['a.engine:pinyin', 'external', 'test.keys']]);
   assert.deepEqual(h.last.packs[1], {
-    id: 'a.engine:pinyin', engine: 'external', name: '外接拼音', short: '外', lang: 'zh-Hans', layout: 'test.keys', modes: [{ id: 'default', label: '外接拼音' }],
+    id: 'a.engine:pinyin', engine: 'external', name: '外接拼音', short: '外', lang: 'zh-Hans', layout: 'test.keys', layoutName: 'full-keys', modes: [{ id: 'default', label: '外接拼音' }],
   });
   // 同一份语言再发布：不推新状态
   const count = h.states.length;

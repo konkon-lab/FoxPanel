@@ -234,7 +234,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 | 成员 | 说明 |
 |---|---|
 | `state` | 输入状态(Vue 响应式，见「输入状态」)，始终是同一个对象；每次推送只有内容变了的字段被赋值，`packs`、`pack`、`mode`、`candidates`、`outputs`、`settings` 内容没变时还是同一个对象；输入法进程未运行时内容是空状态(`ready` 为假、没有语言)；每次推送都发 `kb/change` 事件 |
-| `pack` / `mode` | 当前语言和模式(输入法组件算好放在状态里)。语言包的 `layout` 是这种语言用的键盘布局(布局组件的 id) |
+| `pack` / `mode` | 当前语言和模式(输入法组件算好放在状态里)。语言包的 `layout` 是这种语言用的键盘布局(布局组件的 id)，`layoutName` 是它用的布局名(清单 `requires` 里写的、由该布局提供的名字，如 `full-keys`)，要认出某一类键盘的语言时按它找；一种语言都没有时两项都是空串 |
 | `act(action)` | 发操作(见「操作」)；交给宿主后立即返回，同一页发的按先后送到 |
 | `page(dir)` | 候选翻页：发 `kb/page` 事件给候选栏，`dir` 为 `-1` / `1` |
 | `candidateSlice(after, limit?)` | 续取候选(Promise)：状态里的 `candidatesNext` 不是 `null` 时候选没给全，把它当 `after` 传，回 `{ items, next }`，`next` 是再往后取时传的位置，`null` 是取完了。`limit` 不写是 200，上限 200。候选已经换了一批时回空的一段 |

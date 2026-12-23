@@ -9,7 +9,7 @@ import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 import { LangFiles, writeIfChanged } from '../components/ime/src/langs.ts';
 import { jamoOf } from '../components/ime/src/hangul.ts';
 
-const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys' });
+const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys', layoutName: 'full-keys' });
 
 test('当前语言：没选过、不在开着的里时用第一个，一个都没有时用直接打字母；模式不认识时用第一个', () => {
   const ja = pack('yanuo.lang-ja', { schema: 'jaroomaji', modes: [{ id: 'kanji', key: '漢', label: '漢字' }, { id: 'hiragana', key: 'あ', label: 'ひらがな' }] });
@@ -189,11 +189,12 @@ test('语言用的键盘布局：取提供清单里必需的服务名的布局�
   // 可选的服务名不参与匹配
   assert.deepEqual([requiredOf({}), requiredOf({ requires: { 'full-keys': {}, 't9-keys': { optional: true }, osc: {} } })], [[], ['full-keys', 'osc']]);
   const layouts = [{ id: 'a.wide', provides: ['full-keys'] }, { id: 'a.d68', provides: ['full-keys', 'legacy'] }, { id: 'a.nine', provides: ['t9-keys'] }];
-  assert.equal(layoutOf(['full-keys'], layouts), 'a.wide');
-  assert.equal(layoutOf(['osc', 't9-keys'], layouts), 'a.nine');
-  assert.equal(layoutOf(['legacy'], layouts), 'a.d68');
-  // 写了两个布局名：取排在前面的布局
-  assert.equal(layoutOf(['t9-keys', 'legacy'], layouts), 'a.d68');
+  assert.deepEqual(layoutOf(['full-keys'], layouts), { id: 'a.wide', name: 'full-keys' });
+  assert.deepEqual(layoutOf(['osc', 't9-keys'], layouts), { id: 'a.nine', name: 't9-keys' });
+  assert.deepEqual(layoutOf(['legacy'], layouts), { id: 'a.d68', name: 'legacy' });
+  // 写了两个布局名：取排在前面的布局，名字是它提供的那个；它两个都提供时取清单里写在前面的
+  assert.deepEqual(layoutOf(['t9-keys', 'legacy'], layouts), { id: 'a.d68', name: 'legacy' });
+  assert.deepEqual(layoutOf(['legacy', 'full-keys'], layouts.slice(1)), { id: 'a.d68', name: 'legacy' });
   assert.deepEqual([layoutOf([], layouts), layoutOf(['keyboard'], layouts), layoutOf(['full-keys'], [])], [null, null, null]);
-  assert.equal(FALLBACK_PACK.layout, '');
+  assert.deepEqual([FALLBACK_PACK.layout, FALLBACK_PACK.layoutName], ['', '']);
 });

@@ -90,7 +90,7 @@ class FakeIme implements ImePort {
   }
 }
 
-const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys' });
+const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys', layoutName: 'full-keys' });
 const ZH = pack('zh', { schema: 'clover', modes: [{ id: 'simp', label: '简', switches: { s2t: false } }, { id: 'trad', label: '繁', switches: { s2t: true } }] });
 const EN = pack('en', { schema: 'easy_en', latin: true, modes: [{ id: 'word', label: 'w' }, { id: 'letter', label: 'l', direct: true }] });
 const JA = pack('ja', {
@@ -99,7 +99,7 @@ const JA = pack('ja', {
 });
 const KO = pack('ko', { engine: 'hangul', modes: [{ id: 'hangul', label: '한글' }, { id: 'hanja', label: '한자' }] });
 // 外接输入引擎的一种语言
-const EXT: ImePack = { id: 'test.engine:pinyin', engine: 'external', name: '外接', short: '外', lang: 'zh-Hans', layout: 'a.keys', modes: [{ id: 'default', label: '外接' }] };
+const EXT: ImePack = { id: 'test.engine:pinyin', engine: 'external', name: '外接', short: '外', lang: 'zh-Hans', layout: 'a.keys', layoutName: 'full-keys', modes: [{ id: 'default', label: '外接' }] };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-ime-'));
 const hanjaFile = path.join(tmp, 'hanja.txt');
