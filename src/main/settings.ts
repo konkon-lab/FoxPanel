@@ -36,7 +36,7 @@ export function readApp(v: unknown): AppSettings {
     theme: oneOf(THEME_MODES, o['theme'], DEFAULT_APP.theme),
     gpu: readGpu(o['gpu']),
     zoom: typeof zoom === 'number' && Number.isFinite(zoom) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) : DEFAULT_APP.zoom,
-    autoCheck: flag('autoCheck'), autoDownload: flag('autoDownload'), prerelease: flag('prerelease'), navCollapsed: flag('navCollapsed'),
+    autoCheck: flag('autoCheck'), autoDownload: flag('autoDownload'), prerelease: flag('prerelease'),
   };
 }
 

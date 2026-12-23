@@ -279,7 +279,7 @@ export interface VirtualMicView {
 // 主窗口请求的操作：gain = 将该麦克风的录音音量恢复为 0 dB 并取消静音；install、reinstall = 以管理员身份安装、重新安装驱动
 export type VirtualMicAct = { action: 'gain'; mic: number } | { action: VirtualMicSetupAction };
 
-// 主窗口：关闭时的操作、管理员权限、主题、缩放、页面渲染的显卡、更新、侧栏收起
+// 主窗口：关闭时的操作、管理员权限、主题、缩放、页面渲染的显卡、更新
 export interface AppSettings {
   closeAction: CloseAction;
   admin: boolean;          // 启动时请求管理员权限
@@ -289,10 +289,9 @@ export interface AppSettings {
   autoCheck: boolean;      // 启动时检查更新
   autoDownload: boolean;   // 发现新版本时在后台下载
   prerelease: boolean;     // 也接收测试版
-  navCollapsed: boolean;   // 侧栏只显示图标
 }
 
-export const DEFAULT_APP: AppSettings = { closeAction: 'ask', admin: false, theme: 'system', zoom: 1, gpu: 'high-performance', autoCheck: true, autoDownload: true, prerelease: true, navCollapsed: true };
+export const DEFAULT_APP: AppSettings = { closeAction: 'ask', admin: false, theme: 'system', zoom: 1, gpu: 'high-performance', autoCheck: true, autoDownload: true, prerelease: true };
 
 // 面板的外观：全部面板共用深色 / 浅色
 export interface PanelSettings {

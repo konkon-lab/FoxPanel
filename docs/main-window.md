@@ -51,9 +51,8 @@
 | `autoCheck` | `true` | 启动时检查更新 |
 | `autoDownload` | `true` | 发现新版本时在后台下载 |
 | `prerelease` | `true` | 也接收测试版 |
-| `navCollapsed` | `true` | 侧栏只显示图标 |
 
-宿主只保存这些值并用于自身功能；改它们的界面在设置组件和外壳组件里，经 `fox.setApp(改动)`、`fox.setLanguage(语言)` 交给宿主。`fox.setApp` 合并改动、校验(`src/main/settings.ts` 的 `readApp`)、存盘、把新设置推给主窗口，主题或缩放变了立即生效。更新相关的三项见 [打包和更新](release.md)。
+宿主只保存这些值并用于自身功能；改它们的界面在设置组件里，经 `fox.setApp(改动)`、`fox.setLanguage(语言)` 交给宿主。`fox.setApp` 合并改动、校验(`src/main/settings.ts` 的 `readApp`)、存盘、把新设置推给主窗口，主题或缩放变了立即生效。更新相关的三项见 [打包和更新](release.md)。
 
 - 主题：主进程按 `theme` 设 `nativeTheme.themeSource`，页面的 `prefers-color-scheme` 随之变化；页面里 Naive UI 按系统配色选浅色或深色主题(`src/renderer/theme.ts`)，CSS 变量在 `src/renderer/style.css`。
 - 缩放：页面每次加载完按 `zoom` 设缩放系数。
@@ -190,7 +189,7 @@
 `components/window-shell`，用插槽 `layout` 登记一个铺满窗口的 Vue 组件(`components/window-shell/src/Layout.vue`)。
 
 - **顶栏**(`components/window-shell/src/TitleBar.vue`，32px)：左边等宽字 `FoxPanel`，右边三个圆点——黄色最小化、绿色最大化或还原、红色关闭。整条是窗口的拖动区，双击切换最大化。
-- **侧栏**(`components/window-shell/src/SideNav.vue`)：顶上是收起 / 展开按钮，下面是登记表里的页面。展开 196px 带文字，收起 64px 只显示图标；收起状态经 `fox.setApp({ navCollapsed })` 交给宿主保存。
+- **侧栏**(`components/window-shell/src/SideNav.vue`)：顶上是收起 / 展开按钮，下面是登记表里的页面。展开 196px 带文字，收起 64px 只显示图标；收起状态存在外壳组件自己的数据里(键 `collapsed`，没有保存过时收起)，外壳读出它之后才登记，窗口首次显示即为保存的样子(`components/window-shell/src/collapsed.ts`)。
 - **内容区**：当前页面，可以上下滚动。
 - **状态栏**(`components/window-shell/src/StatusBar.vue`，30px，靠右)：组件上报的项，VR 运行时停下了时的一项，最后是 `CPU n%  MEM n%`。
 
@@ -475,7 +474,7 @@
 
 ### 设置组件的配置
 
-设置组件自己的配置(清单 `config`)是界面语言 `language`(默认 `system` 跟随系统，另有简体中文、繁體中文、日本語、English、한국어)，加上「窗口」一节「应用设置」表里除 `navCollapsed`、`gpu` 以外的七项，键名和默认值相同。界面缩放画成 50%–150%、步长 5% 的滑块；以管理员身份运行在下次启动生效。显卡是动态设备列表，由 `GraphicsRow.vue` 经 `fox.setApp({ gpu })` 直接保存到应用设置，不放进组件的静态配置清单；默认显示高性能显卡的名称，选中的显卡不在列表里时保留缺失提示。
+设置组件自己的配置(清单 `config`)是界面语言 `language`(默认 `system` 跟随系统，另有简体中文、繁體中文、日本語、English、한국어)，加上「窗口」一节「应用设置」表里除 `gpu` 以外的七项，键名和默认值相同。界面缩放画成 50%–150%、步长 5% 的滑块；以管理员身份运行在下次启动生效。显卡是动态设备列表，由 `GraphicsRow.vue` 经 `fox.setApp({ gpu })` 直接保存到应用设置，不放进组件的静态配置清单；默认显示高性能显卡的名称，选中的显卡不在列表里时保留缺失提示。
 
 组件加载时把这些值交给宿主：界面语言与宿主记录的值不同时调 `fox.setLanguage`，其余各项有不一样的就调 `fox.setApp`。在设置页改一项 → 保存到组件配置 → 主窗口按新的加载列表重新加载设置组件 → 组件把新值交给宿主。宿主保存最后一次传入的值，用在开窗口之前就要知道的地方(主题、缩放、管理员、托盘菜单的语言、更新检查)。
 
