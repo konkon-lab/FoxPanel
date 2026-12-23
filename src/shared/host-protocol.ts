@@ -194,7 +194,7 @@ export const ENVELOPES = {
   loaded: HOST, stopped: { part: 'host' }, bus: { part: 'host' },
   storage: { part: 'host', sender: true, req: true, stopping: true },
   log: { part: 'host', sender: true, stopping: true }, exception: { part: 'host', sender: true, stopping: true },
-  diagnostics: HOST, status: { part: 'status', sender: true }, state: { part: 'state', sender: true },
+  diagnostics: { part: 'diagnostics', sender: true }, status: { part: 'status', sender: true }, state: { part: 'state', sender: true },
   pnOpen: PAGES, pnCanvas: PAGES, pnResize: PAGES, pnClose: PAGES, pnRelease: PAGES, pnInput: PAGES, pnPaint: PAGES, pnFps: PAGES,
   setOn: { part: 'app', sender: true }, clipRead: { part: 'app', req: true }, clipWrite: { part: 'app' },
   vmBegin: { part: 'host', sender: true, req: true }, vmAudio: HOST, vmEnd: HOST, vmCancel: HOST, vmForget: HOST,

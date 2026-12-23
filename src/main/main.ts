@@ -401,7 +401,7 @@ function newHost(): ComponentHosts {
     logs: () => logs.list,
     diagnostics,
     // 按这里的次序通知：进程停止时先撤销其远程服务，再处理其面板页面
-    parts: { app: appBridge, relay, pages: panels, xr, state: states, status: statusItems },
+    parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems },
     panelList: () => panels.list,
     info: () => appBridge.info(),
     virtualMic,

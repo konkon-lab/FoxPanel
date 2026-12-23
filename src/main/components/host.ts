@@ -8,7 +8,7 @@ import type { HostStatus, Log, LogEntry, PanelInfo, VirtualMicState } from '../.
 import { errorText, isObject } from '../../shared/util.ts';
 import { throttle, WARN_MS } from '../throttle.ts';
 import type { VirtualMicPort } from '../virtual-mic/port.ts';
-import type { HostPart, HostParts, LeaveReason, PartHost } from './part.ts';
+import type { HostPart, HostParts, PartHost } from './part.ts';
 import type { ComponentStorage } from './storage.ts';
 import { exceptionSummary, type Diagnostics } from '../diagnostics.ts';
 
@@ -48,7 +48,7 @@ export interface HostDeps {
   dataDir: string;         // 数据文件夹
   appDir: string;          // 程序目录(vendor 等随程序带的文件在这里)
   storage: ComponentStorage;
-  diagnostics: Diagnostics;
+  diagnostics: Pick<Diagnostics, 'add' | 'run'>;       // 记录进程的异常、加载失败和意外退出；run = 本次运行的标识
   log: Log;
   bus(channel: string, data: unknown): void;           // 组件进程发出的总线消息 → 页面
   changed(): void;                                     // 状态、加载错误变了
@@ -155,16 +155,14 @@ export class ComponentHost implements PartHost {
     for (const part of this.parts) part.hostExited?.(this);
   }
 
-  // 记录进程按 list 加载的组件。此前运行、不在 list 中或条目有变化(进程将重新加载)的组件逐个通知各部分；
-  // 不在 list 中的停止其诊断订阅，两者均由核心丢弃其排队中的虚拟麦克风声音
+  // 记录进程按 list 加载的组件。此前运行、不在 list 中或条目有变化(进程将重新加载)的组件逐个通知各部分，
+  // 并由核心丢弃其排队中的虚拟麦克风声音
   private setRunning(list: readonly HostComponent[]): void {
     const next = new Map(list.map(c => [c.id, signatureOf(c)]));
     for (const [id, sig] of this.running) {
       const now = next.get(id);
       if (now === sig) continue;
-      const why: LeaveReason = now === undefined ? 'removed' : 'reloading';
-      if (why === 'removed') this.deps.diagnostics.stop(id);
-      for (const part of this.parts) part.componentLeft?.(id, why);
+      for (const part of this.parts) part.componentLeft?.(id, now === undefined ? 'removed' : 'reloading');
       this.deps.virtualMic.forget(id);
     }
     this.running = next;
@@ -332,16 +330,6 @@ export class ComponentHost implements PartHost {
 
   private own(m: Own, p: HostProcess): void {
     switch (m.t) {
-      case 'diagnostics': {
-        const { component, token, action, event } = m;
-        if (!this.runs(component) || typeof token !== 'number' || !Number.isSafeInteger(token)) return;
-        const book = this.deps.diagnostics;
-        if (action === 'watch') book.watch(component, token, entry => this.post({ t: 'diagnostic', component, token, event: entry }));
-        if (action === 'ack' && typeof event === 'string') book.ack(component, token, event);
-        if (action === 'stop') book.stop(component, token);
-        if (action === 'reset') book.reset(component);
-        return;
-      }
       case 'exception':
         // 正在停止的进程的异常不注明组件：其组件已不在运行
         this.deps.diagnostics.add({ type: 'error', process: 'component', ...(p === this.proc ? this.source(m.component) : {}), ...exceptionSummary(m['stack']) });

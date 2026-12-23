@@ -21,6 +21,7 @@ export interface HostPart<K extends Kind = Kind> {
   componentLeft?(id: string, why: LeaveReason): void;   // 组件不再由所在的进程运行
   hostGone?(host: PartHost): void;                      // 进程开始停止或已意外退出；其组件的 componentLeft 在此之前发出
   hostExited?(host: PartHost): void;                    // 进程已退出
+  planned?(ids: ReadonlySet<string>): void;             // 全部进程要运行的组件有变化
 }
 
 // 宿主端的全部部分：信封表里出现的每个部分名各一项

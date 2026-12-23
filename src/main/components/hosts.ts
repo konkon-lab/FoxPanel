@@ -2,6 +2,7 @@
 // (崩溃时仅重启该进程)；组件变化时各进程仅重载有变化的组件，不重启进程。对外与单个 ComponentHost 相同：总线、日志、应用信息、面板目录、虚拟麦克风的状态均汇总或分发。
 
 import { ComponentHost, type HostDeps } from './host.ts';
+import type { HostPart } from './part.ts';
 import type { AppInfo, HostComponent } from '../../shared/host-protocol.ts';
 import type { HostStatus, LogEntry, PanelInfo, VirtualMicState } from '../../shared/types.ts';
 
@@ -39,7 +40,9 @@ export class ComponentHosts {
 
   // 按计划分进程；计划里没有的进程停掉，它退出之前保留在 hosts 里，期间组件再次启用时等它退出后再启动
   load(list: readonly HostsComponent[]): void {
-    this.deps.diagnostics.retain(new Set(list.map(c => c.id)));
+    const ids = new Set(list.map(c => c.id));
+    const parts: readonly HostPart[] = Object.values(this.deps.parts);
+    for (const part of parts) part.planned?.(ids);
     const groups = new Map<string, HostComponent[]>([[SHARED, []]]);
     for (const { group, ...c } of list) groups.set(group, [...groups.get(group) ?? [], c]);
     for (const [key, h] of this.hosts) {

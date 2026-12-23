@@ -186,12 +186,14 @@
 | `relay` | `rv*` | `ServiceRelay` | 开始停止或意外退出时(`hostGone`)撤销其登记和订阅，见「远程服务」 |
 | `pages` | `pn*` | `PanelPages` | 开始停止或意外退出时(`hostGone`)停画其收帧的页面并进入保留期，见「面板页面」 |
 | `xr` | `xrAcquire`、`xrRelease` | `XrThread` | 退出时(`hostExited`)收回其取用，见「VR 运行时」 |
+| `diagnostics` | `diagnostics` | `Diagnostics` | |
 | `state` | `state` | `ComponentStates` | |
 | `status` | `status` | `StatusItems` | |
 
 - 一种消息归哪一部分由信封表 `ENVELOPES` 的 `part` 写明(`host` 是 `ComponentHost` 自身)，`ComponentHost` 按它转交，不写任何能力的消息种类。
 - 部分收到的消息附带发来的进程(`PartHost`)：发消息、回复请求、核对一个组件是否在该进程里。发送组件是否在该进程里由各部分核对，不在时的回复各不相同(`rvCall` 按失败回，`pnOpen`、`pnCanvas` 回 `failed`)。
-- 组件不再由所在的进程运行时，各部分收到 `componentLeft`：不在该进程的列表里(移出、改到别的进程、进程停止或意外退出)为 `removed`，条目有变化、进程将重新加载它为 `reloading`。`ComponentStates` 在 `removed` 时清空该组件的状态，`StatusItems` 在 `removed` 时移除其状态栏项。
+- 组件不再由所在的进程运行时，各部分收到 `componentLeft`：不在该进程的列表里(移出、改到别的进程、进程停止或意外退出)为 `removed`，条目有变化、进程将重新加载它为 `reloading`。`removed` 时 `Diagnostics` 停止该组件的订阅(保留进度)，`ComponentStates` 清空其状态，`StatusItems` 移除其状态栏项。
+- 全部进程要运行的组件有变化时，各部分先收到 `planned`(这些组件的 id)。`Diagnostics` 清除不在其中的组件的订阅和进度。
 - 进程停止期间仍处理的种类在信封表里标 `stopping`：组件数据、日志、异常、`xrRelease`。进程退出之后才到达的，归其他部分的不转交。
 - 各部分在 `src/main/main.ts` 的 `parts` 里接入，通知按其中的次序逐个发出。信封表里写了新的部分名而 `parts` 里没有时，类型检查报错。
 

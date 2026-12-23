@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Diagnostics, exceptionSummary } from '../src/main/diagnostics.ts';
 import { reportBody, reportDiagnostics } from '../components/telemetry/src/diagnostics.ts';
+import type { ToProcess } from '../src/shared/host-protocol.ts';
 import type { Diagnostic, DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
 
 const ID = 't.reader';
@@ -80,7 +81,7 @@ test('订阅从启用后开始，未确认的记录重启后续读，旧订阅�
   next.ack(ID, 2, seen[0]!.id);
   assert.equal(seen[2]?.reason, 'oom');
   assert.equal(seen[2]?.version, '1.0.0-beta.2');
-  next.retain(new Set());
+  next.planned(new Set());
   next.add(error);
   next.watch(ID, 3, receive);
   next.reset(ID);
@@ -89,6 +90,50 @@ test('订阅从启用后开始，未确认的记录重启后续读，旧订阅�
   assert.equal(seen.length, 3);
   next.add(error);
   assert.equal(seen[3]?.run, next.run);
+});
+
+test('组件进程发来的订阅操作：记录逐条交付给该进程，确认后交付下一条；编号不合格的、不在该进程里的组件的不处理', t => {
+  const { book } = rig(t);
+  const posted: ToProcess[] = [];
+  const host = { runs: (id: string) => id !== 'a.away', post: (m: ToProcess) => void posted.push(m) };
+  const say = (component: string, action: unknown, over: Record<string, unknown> = {}): void => book.message({ t: 'diagnostics', component, token: 1, action, ...over }, host);
+  say('a.away', 'watch');
+  for (const token of ['1', 1.5, null]) say(ID, 'watch', { token });
+  book.add(error);
+  assert.equal(posted.length, 0);
+  say(ID, 'watch');
+  book.add({ ...error, reason: 'RangeError' });
+  book.add({ ...error, reason: 'SyntaxError' });
+  const given = (): unknown[] => posted.map(m => (m.t === 'diagnostic' ? [m.component, m.token, m.event.reason] : m.t));
+  assert.deepEqual(given(), [[ID, 1, 'RangeError']]);
+  const [first] = posted;
+  assert.ok(first?.t === 'diagnostic');
+  say(ID, 'ack', { event: 5 });
+  say(ID, 'ack', { event: first.event.id });
+  assert.deepEqual(given().slice(1), [[ID, 1, 'SyntaxError']]);
+});
+
+test('组件不再运行时停止其订阅、保留进度，重新加载时不处理；不再启用的组件清除进度', t => {
+  const { book } = rig(t);
+  const seen: (string | undefined)[] = [];
+  const watch = (token: number): void => book.watch(ID, token, e => {
+    seen.push(e.reason);
+    book.ack(ID, token, e.id);
+  });
+  watch(1);
+  book.componentLeft(ID, 'reloading');
+  book.add(error);
+  book.componentLeft(ID, 'removed');
+  book.add({ ...error, reason: 'RangeError' });
+  assert.deepEqual(seen, ['TypeError']);
+  book.planned(new Set([ID]));
+  watch(2);
+  assert.deepEqual(seen, ['TypeError', 'RangeError']);
+  book.componentLeft(ID, 'removed');
+  book.planned(new Set());
+  book.add({ ...error, reason: 'SyntaxError' });
+  watch(3);
+  assert.deepEqual(seen, ['TypeError', 'RangeError']);
 });
 
 test('异常中断属于上次运行，正常关闭不多记一次；损坏的文件可以恢复', t => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import type { Diagnostic } from '../shared/host-protocol.ts';
+import type { LeaveReason, PartHost } from './components/part.ts';
+import type { Diagnostic, Received } from '../shared/host-protocol.ts';
 import { isComponentId } from '../shared/manifest.ts';
 import { isObject } from '../shared/util.ts';
 
@@ -208,7 +209,23 @@ export class Diagnostics {
     if (this.cursors.delete(id)) this.save();
   }
 
-  retain(active: ReadonlySet<string>): void {
+  // 组件对诊断订阅的一次操作(组件进程宿主端转来)：仅接受该进程正在运行的组件的，记录交付给该进程
+  message(m: Received<'diagnostics'>, host: Pick<PartHost, 'post' | 'runs'>): void {
+    const { component, token, action, event } = m;
+    if (!host.runs(component) || typeof token !== 'number' || !Number.isSafeInteger(token)) return;
+    if (action === 'watch') this.watch(component, token, entry => host.post({ t: 'diagnostic', component, token, event: entry }));
+    if (action === 'ack' && typeof event === 'string') this.ack(component, token, event);
+    if (action === 'stop') this.stop(component, token);
+    if (action === 'reset') this.reset(component);
+  }
+
+  // 组件不再运行时停止其订阅，保留进度；重新加载时由组件进程在卸载时停止
+  componentLeft(id: string, why: LeaveReason): void {
+    if (why === 'removed') this.stop(id);
+  }
+
+  // 清除不再启用的组件的订阅和进度
+  planned(active: ReadonlySet<string>): void {
     for (const id of this.cursors.keys()) if (!active.has(id)) this.reset(id);
   }
 }
