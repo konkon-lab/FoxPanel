@@ -11,11 +11,11 @@
 // 按键渲染的约定(页面中的 keys 服务)位于 keys.ts。
 
 import type { Context } from 'cordis';
-import type { XrService } from './xr.ts';
 import type { Locale, LogEntry, LogLevel, StatusItem, Text } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';
 import type { Manifest, PanelScale, SettingDef } from '../src/shared/public/manifest.ts';
 import type { BusService, ReadStateService, RelayService, StorageService } from '../src/shared/public/services.ts';
+import type { XrService } from '../src/shared/public/xr.ts';
 import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { AppInfo, Diagnostic, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Diagnostic } from '../src/shared/host-protocol.ts';
@@ -31,7 +31,7 @@ export type { RecognizerCalls, RecognizerState } from './dictation.ts';
 export type {
   XrActionSet, XrActionValue, XrBox, XrController, XrDevice, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrLayerState, XrMat, XrOptions, XrPlace,
   XrPose, XrRoom, XrService, XrSession, XrSource, XrSpace, XrVec3,
-} from './xr.ts';
+} from '../src/shared/public/xr.ts';
 export type { Caller, LanguageSetting, Locale, LogEntry, LogLevel, Messages, StatusItem, Text } from '../src/shared/public/base.ts';
 export type {
   BusService, Provided, ReadStateService, RelayService, Remote, RemoteEvery, RemoteMap, RemoteOptions, Served, Serving, StorageService,

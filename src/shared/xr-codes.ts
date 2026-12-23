@@ -1,6 +1,6 @@
 // VR 运行时通道里各 ubyte 字段的取值(xr-protocol.fbs 里的 kind、space、place_kind 等)，和 SDK 里的字符串之间的换算。
 
-import type { XrDevice, XrEvent, XrHand, XrSession, XrSpace } from '@konkon-lab/foxpanel-sdk';
+import type { XrDevice, XrEvent, XrHand, XrSession, XrSpace } from './public/xr.ts';
 
 export const SPACES: readonly XrSpace[] = ['standing', 'raw', 'anchored'];
 export const DEVICES: readonly XrDevice[] = ['head', 'left', 'right'];

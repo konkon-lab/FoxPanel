@@ -6,9 +6,10 @@
 // 每个组件的悬浮窗口按它的期望状态建、改、拆：位置、宽度、上下次序、显示范围、显示和隐藏变了才告诉 SteamVR。
 
 import { createHash } from 'node:crypto';
-import type { LogLevel, XrDevice, XrLayer, XrLayerState } from '@konkon-lab/foxpanel-sdk';
 import type { Gpu, Handle, Vr } from './backend.ts';
 import type { Image } from './clients.ts';
+import type { LogLevel } from '../shared/public/base.ts';
+import type { XrDevice, XrLayer, XrLayerState } from '../shared/public/xr.ts';
 import type { Mat34 } from '../shared/xr-mat.ts';
 import type { Spaces } from './spaces.ts';
 

@@ -4,7 +4,8 @@
 // 帧循环里出错(SteamVR 的调用失败、显卡设备丢失)时断开，按探测间隔重连。
 
 import path from 'node:path';
-import type { LogLevel, XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, XrOptions, XrPose, XrRoom, XrSpace } from '@konkon-lab/foxpanel-sdk';
+import type { LogLevel } from '../shared/public/base.ts';
+import type { XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, XrOptions, XrPose, XrRoom, XrSpace } from '../shared/public/xr.ts';
 import { HANDS } from '../shared/xr-codes.ts';
 import type { XrCommand, XrResult } from '../shared/xr-codec.ts';
 import type { FromRuntime, ToRuntime, XrFragment, XrStart, XrWanted } from '../shared/xr-thread.ts';

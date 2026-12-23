@@ -782,7 +782,7 @@ export default {
 
 ### VR 运行时：ctx.xr
 
-VR 运行时在核心里(主进程的一个工作线程)：连 SteamVR、跑每帧循环、合成悬浮层、读手柄动作。主进程组件经 `ctx.xr` 使用它：运行时每帧把快照写给取用了的组件，组件写期望状态(有哪些悬浮层、激活哪些动作集)和一次性指令，**最早下一帧生效**。坐标是右手系、Y 朝上、单位米，矩阵是行主序 3×4(12 个数，同 OpenVR 的 `HmdMatrix34_t`)。类型在 `sdk/xr.ts`(`XrService`、`XrHandle`、`XrFrame`、`XrLayer`…)。
+VR 运行时在核心里(主进程的一个工作线程)：连 SteamVR、跑每帧循环、合成悬浮层、读手柄动作。主进程组件经 `ctx.xr` 使用它：运行时每帧把快照写给取用了的组件，组件写期望状态(有哪些悬浮层、激活哪些动作集)和一次性指令，**最早下一帧生效**。坐标是右手系、Y 朝上、单位米，矩阵是行主序 3×4(12 个数，同 OpenVR 的 `HmdMatrix34_t`)。类型在 `src/shared/public/xr.ts`(`XrService`、`XrHandle`、`XrFrame`、`XrLayer`…)。
 
 `ctx.xr.acquire(options?)` 取用，返回把手(`XrHandle`)。有组件取用时运行时才探测和连接 SteamVR，全部放掉 2 秒后还没人取用时断开。一个组件同时只有一个把手，再 `acquire` 时放掉之前的；组件卸载时自动放掉。
 

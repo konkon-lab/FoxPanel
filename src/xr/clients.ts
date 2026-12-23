@@ -2,8 +2,9 @@
 // 把图像段交给它的进程、判它死没死、放掉时的清理。
 // 共享内存、事件、进程句柄经 Ipc 接口(原生实现在 native.ts 的 nativeIpc，测试用 BufferMemory)。
 
-import type { LogLevel, XrFrame, XrOptions, XrSpace } from '@konkon-lab/foxpanel-sdk';
 import type { Ipc, Peer, Segment } from './backend.ts';
+import type { LogLevel } from '../shared/public/base.ts';
+import type { XrFrame, XrOptions, XrSpace } from '../shared/public/xr.ts';
 import { COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, heartbeatOf, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader, type Layout } from '../shared/xr-channel.ts';
 import { BadMessage, decodeCommand, decodeDesired, encodeFrame, encodeIncoming, IMAGES_MAX, type XrCommand, type XrDesired, type XrIncoming } from '../shared/xr-codec.ts';
 import { SPACES } from '../shared/xr-codes.ts';

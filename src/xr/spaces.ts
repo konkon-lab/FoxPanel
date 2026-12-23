@@ -4,8 +4,8 @@
 // 放在锚定空间里的悬浮窗口和射线乘基准的逆、按原始空间交给 SteamVR；基准还没定时锚定空间就是站立空间。
 // 基准跨连接记在本模块里：重新连接时追踪空间没变就沿用，免得位置跳变；SteamVR 退出、没在运行时清掉。
 
-import type { XrSpace } from '@konkon-lab/foxpanel-sdk';
 import type { Origin, Pose, Vr } from './backend.ts';
+import type { XrSpace } from '../shared/public/xr.ts';
 import { applyDir, applyPoint, distance, invert, mul, position, sub, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { HMD_DEVICE } from './native/structs.ts';
 

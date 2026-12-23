@@ -4,9 +4,10 @@
 // 把手放掉(或用着的段读不了)后段还留着，接着读事件队列、关掉迟到的图像段，到运行时回话(xrReleased)或运行时停下(xrDown)为止；
 // 回话一直没到时过 RETIRE_MS 关掉并记一行 warn。段读不了的把手收尾完后自动重新取用，接连读不了时隔得越来越久、到 BREAK_MAX 次停下。
 
+import type { LogLevel } from '../shared/public/base.ts';
 import type {
-  LogLevel, XrActionSet, XrBox, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrOptions, XrRoom, XrService, XrSession, XrSpace, XrVec3,
-} from '@konkon-lab/foxpanel-sdk';
+  XrActionSet, XrBox, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrOptions, XrRoom, XrService, XrSession, XrSpace, XrVec3,
+} from '../shared/public/xr.ts';
 import { beat, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, Ring, Slot, SNAPSHOT_MAX, type Layout, type Memory } from '../shared/xr-channel.ts';
 import {
   BadMessage, decodeCommand, decodeDesired, decodeFrame, decodeIncoming, encodeCommand, encodeDesired, EYE_BYTES_MAX, IMAGES_MAX,

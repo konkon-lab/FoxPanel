@@ -5,9 +5,9 @@
 // 这里不导入 electron。
 
 import { MessageChannel, Worker } from 'node:worker_threads';
-import type { XrOptions, XrSpace } from '@konkon-lab/foxpanel-sdk';
 import type { PartHost } from './components/part.ts';
 import type { KindOf, Received } from '../shared/host-protocol.ts';
+import type { XrOptions, XrSpace } from '../shared/public/xr.ts';
 import type { Log } from './logs.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import { SPACES } from '../shared/xr-codes.ts';

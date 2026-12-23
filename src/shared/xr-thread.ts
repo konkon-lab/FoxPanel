@@ -1,7 +1,8 @@
 // VR 运行时的低频控制消息：组件进程 ↔ 核心(经组件进程的端口)，主线程 ↔ 运行时工作线程(经专用的 MessagePort)。
 // 逐帧的数据不走这里，走每个组件一段的共享内存(xr-channel.ts)。
 
-import type { LogLevel, XrOptions } from '@konkon-lab/foxpanel-sdk';
+import type { LogLevel } from './public/base.ts';
+import type { XrOptions } from './public/xr.ts';
 
 // ---------- 组件进程 ↔ 核心 ----------
 

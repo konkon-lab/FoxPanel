@@ -11,7 +11,8 @@
 // 哪一步出错都接着做下一步。
 // 显卡设备丢失照常抛给帧循环，由它断开，断开时 dispose 放弃全部读回；别的错误只让出错的那一次(或那一批)读回按没有回。
 
-import type { LogLevel, XrBox, XrEye, XrPose, XrSpace } from '@konkon-lab/foxpanel-sdk';
+import type { LogLevel } from '../shared/public/base.ts';
+import type { XrBox, XrEye, XrPose, XrSpace } from '../shared/public/xr.ts';
 import { EYE_BYTES_MAX, type EyeSection } from '../shared/xr-codec.ts';
 import type { PixelOrder } from '../shared/xr-codes.ts';
 import { errorText } from '../shared/util.ts';
