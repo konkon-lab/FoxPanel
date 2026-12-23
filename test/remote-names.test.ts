@@ -26,7 +26,8 @@ test('取远程服务的调用：只认直接带字面量的写法，其余记�
   }
 });
 
-test('每个入口用到的远程服务名在清单里，提供的在 provides 里；扫描到的名字和 SDK 的 RemoteMap 一致', async () => {
+test('每个入口用到的远程服务名在清单里，提供的在 provides 里；用 every 的在清单里写了 every，反之用 use；扫描到的名字和 SDK 的 RemoteMap 一致', async () => {
+  const every = everyServices(componentCodes().map(c => c.manifest));
   const entries = componentCodes().flatMap(c => [...c.entries].map(([entry, file]) => ({ manifest: c.manifest, entry, file })));
   assert.ok(entries.length >= 55, '扫到的入口太少');
   const problems: string[] = [];
@@ -42,6 +43,8 @@ test('每个入口用到的远程服务名在清单里，提供的在 provides �
       count++;
       names.add(name);
       if (how === 'serve' ? !own.includes(name) : !usable.includes(name)) problems.push(`${at}：${how}('${name}') 在清单里没有声明`);
+      if (how === 'every' && manifest.requires?.[name]?.every !== true) problems.push(`${at}：every('${name}') 在清单的 requires 里没有写 every`);
+      if (how === 'use' && every.has(name)) problems.push(`${at}：use('${name}') 用的是全部提供者都用的服务`);
     }
   }
   assert.deepEqual(problems, []);

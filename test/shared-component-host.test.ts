@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { VirtualMicService } from '@konkon-lab/foxpanel-sdk';
 import { handles } from '../src/component-host/handles.ts';
 import type { AppInfo, FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
+import type { Need } from '../src/shared/manifest.ts';
 import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 
 // 模拟的 parentPort：记录组件进程发出的消息(与实际一样按结构化克隆传递，无法传递的抛出异常)，每发出一条即通知所有等待中的监听
@@ -372,6 +373,14 @@ for (const name of ['app-a', 'app-b']) fs.writeFileSync(path.join(dir, `${name}.
 const rvComp = (name: string, config: Record<string, unknown>): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
 const appComp = (name: string, config: Record<string, unknown> = {}): HostComponent => ({ id: `t.${name}`, file: path.join(dir, `${name}.mjs`), mtime: 1, config, exposed: {} });
 
+// 应用信息里的一个组件：requires 是它的清单里的
+const infoRow = (id: string, requires: Record<string, Need> = {}): AppInfo['components'][number] => ({
+  id, name: id, dir: '', on: true, active: true, serves: [],
+  manifest: { id, name: id, version: '1.0.0', author: 'x', license: 'MIT', settings: [], sections: [], enabled: true, requires },
+});
+// 发送应用信息：t.rv-a、t.rv-b 的清单给 clock 写了 every
+const declareEvery = (): void => send({ t: 'info', info: { ...BOOT_INFO, components: ['t.rv-a', 't.rv-b'].map(id => infoRow(id, { clock: { every: true } })) } });
+
 // 第 from 条起组件进程发出的远程服务消息
 const rvPosted = (from: number): FromProcess[] => posted.slice(from).filter(m => m.t.startsWith('rv'));
 // 让组件做一件事
@@ -466,7 +475,9 @@ test('远程服务(使用侧)：宿主发来的生效提供方记录在把手上
   assert.deepEqual(logsOf(() => rv('t.rv-a', 'provider')), ['t.rv-a provider null']);
 });
 
-test('远程服务(使用侧)：获取把手时给出的 waitMs 附带在该把手等待结果的调用中，未给出的不附带；再次获取时以后给出的为准，未给出或非数值时沿用；use 与 every 的把手分别记录', async () => {
+test('远程服务(使用侧)：获取把手时给出的 waitMs 附带在该把手等待结果的调用中，未给出的不附带；再次获取时以后给出的为准，未给出或非数值时沿用；use 与 every 的把手分别记录', async t => {
+  declareEvery();
+  t.after(() => send({ t: 'info', info: BOOT_INFO }));
   await start([rvComp('rv-a', { use: 'keyboard', every: 'clock', wait: 45_000 }), rvComp('rv-b', { use: 'keyboard', every: 'clock' })]);
   // run 期间发出的调用：发它的组件、指定的提供方、等不等结果、带的 wait(没带为 none)
   const callsOf = (run: () => void): unknown[][] => {
@@ -506,7 +517,9 @@ test('远程服务(使用侧)：获取把手时给出的 waitMs 附带在该把�
   assert.deepEqual(callsOf(() => each('t.rv-a')).map(c => c[3]), ['none', 'none', 'none', 'none']);
 });
 
-test('远程服务(全部提供方)：本进程首个使用的组件订阅一次，最后一个停止使用后才退订；名单到达时调用每个组件的回调；调用附带指定的组件', async () => {
+test('远程服务(全部提供方)：本进程首个使用的组件订阅一次，最后一个停止使用后才退订；名单到达时调用每个组件的回调；调用附带指定的组件', async t => {
+  declareEvery();
+  t.after(() => send({ t: 'info', info: BOOT_INFO }));
   await apply([]);
   let at = posted.length;
   await apply([rvComp('rv-a', { every: 'clock' }), rvComp('rv-b', { every: 'clock' })]);
@@ -537,6 +550,35 @@ test('远程服务(全部提供方)：本进程首个使用的组件订阅一次
   at = posted.length;
   await apply([]);
   assert.deepEqual(rvPosted(at), [{ t: 'rvEvery', name: 'clock', on: false }]);
+});
+
+test('远程服务(全部提供方)：本组件的清单没给这个名字写 every 时抛出异常，组件加载失败且不订阅；其他组件写了不算，写了才能用', async t => {
+  t.after(() => send({ t: 'info', info: BOOT_INFO }));
+  await apply([]);
+  for (const rows of [[], [infoRow('t.rv-a', { clock: {} }), infoRow('t.rv-b', { clock: { every: true } })], [infoRow('t.rv-a', { keyboard: { every: true } })]]) {
+    send({ t: 'info', info: { ...BOOT_INFO, components: rows } });
+    const during = await exchange({ t: 'apply', components: [rvComp('rv-a', { every: 'clock' })] });
+    const errors = during.flatMap(m => (m.t === 'loaded' && m.id === 't.rv-a' ? [m.error] : []));
+    assert.match(errors[0] ?? '', /使用 clock 的全部提供方，须在清单的 requires 中写 "clock": \{ "every": true \}/);
+    assert.deepEqual(during.filter(m => m.t === 'rvEvery'), []);
+    await apply([]);
+  }
+  declareEvery();
+  const at = posted.length;
+  await apply([rvComp('rv-a', { every: 'clock' })]);
+  assert.deepEqual(rvPosted(at), [{ t: 'rvEvery', name: 'clock', on: true }]);
+});
+
+test('远程服务(使用侧)：use 全部提供者都用的名字时记一行警告，照常订阅；同一个组件再次获取不重复记录', async t => {
+  t.after(() => send({ t: 'info', info: BOOT_INFO }));
+  await apply([]);
+  declareEvery();
+  const at = posted.length;
+  const r = await apply([rvComp('rv-c', { use: 'clock' })]);
+  assert.deepEqual(r.logs, ['t.rv-c uses clock, but all its providers are used: the state stays null']);
+  assert.deepEqual(posted.slice(at).flatMap(m => (m.t === 'log' && m.id === 't.rv-c' ? [m.level] : [])), ['warn']);
+  assert.deepEqual(rvPosted(at), [{ t: 'rvUse', name: 'clock', on: true }]);
+  assert.deepEqual(logsOf(() => rv('t.rv-c', 'state')), ['t.rv-c state null']);
 });
 
 test('远程服务(提供侧)：登记、发布、撤销均附带组件 id；宿主转发的调用交由实现处理，第一个参数为调用者；结果和错误返回宿主', async t => {
