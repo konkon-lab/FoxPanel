@@ -1,4 +1,4 @@
-// 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、VR 运行时、更新组装在一起，注册核心自己的 IPC，启动和退出。
+// 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、VR 运行时、更新组装在一起，启动和退出。
 
 import { app, autoUpdater, clipboard, crashReporter, dialog, ipcMain, safeStorage, session, shell, utilityProcess, webContents } from 'electron';
 import electronUpdater from 'electron-updater';
@@ -7,12 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AppBridge } from './app.ts';
-import { dataPath, listDirs, makeDir } from './datadir.ts';
+import { registerCoreIpc } from './core-ipc.ts';
 import { devComponents } from './dev.ts';
 import { appUsage, isElevated, relaunchElevated, verifyUser } from './desktop.ts';
 import { Graphics } from './graphics.ts';
 import { listGraphicsAdapters } from './graphics-native.ts';
-import { createIpc, POLICY } from './ipc.ts';
+import { createIpc } from './ipc.ts';
 import { LogBook } from './logs.ts';
 import { Diagnostics, exceptionSummary } from './diagnostics.ts';
 import { PageBus } from './page-bus.ts';
@@ -20,10 +20,10 @@ import { MediaPage } from './pages.ts';
 import { closeHandle, createPanelWindow, duplicate, openProcess } from './panel-window.ts';
 import { PanelPages, planIds, type PanelSpec } from './panels.ts';
 import { ServiceRelay } from './relay.ts';
-import { adopt, limitPermissions, readsState, Senders } from './senders.ts';
+import { adopt, limitPermissions, Senders } from './senders.ts';
 import { ComponentStates } from './states.ts';
 import { StatusItems } from './status.ts';
-import { Config, isLanguage, readApp } from './settings.ts';
+import { Config } from './settings.ts';
 import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
 import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
@@ -40,12 +40,9 @@ import { ComponentManager } from './components/manager.ts';
 import * as plans from './components/plans.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
 import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
-import { isComponentId, isWebUrl, textOf } from '../shared/manifest.ts';
-import {
-  IPC, PAGE_IPC, type CanvasPlan, type ComponentResult, type DirListing, type InitPayload, type Locale, type Log, type MediaPlan, type PageLook,
-  type PageSize, type PanelPlan, type SysStats,
-} from '../shared/types.ts';
-import { errorText, isObject, matchLocale } from '../shared/util.ts';
+import { textOf } from '../shared/manifest.ts';
+import { IPC, PAGE_IPC, type Locale, type Log, type MediaPlan, type PageLook, type SysStats } from '../shared/types.ts';
+import { errorText, matchLocale } from '../shared/util.ts';
 import { closeHandle as closePeer, openPeer } from '../shared/xr-memory.ts';
 
 const DIST = import.meta.dirname;                  // 打包产物的目录(dist/)
@@ -61,7 +58,6 @@ const MEDIA_PAGE = 'fox://host/media.html';
 const WINDOW_PAGE = 'fox://host/window/index.html';
 const UPDATE_DELAY_MS = 10_000;   // 启动后多久检查更新
 const STATS_MS = 2000;            // 状态栏 CPU、内存、组件上报的项的刷新间隔
-const LOG_MAX = 2000;             // 页面组件一行日志的最大长度(字符)
 
 const dataDir = (): string => app.getPath('userData');
 
@@ -445,97 +441,19 @@ function sendStats(): void {
   mainWindow.send(IPC.statsEvent, stats);
 }
 
-// 核心自己的 IPC(组件管理的在 ComponentManager.registerIpc)；各通道的调用权限见 ipc.ts 的 POLICY
+// 页面能调用的通道：核心自己的、组件管理的、远程服务的
 function registerIpc(): void {
-  // 页面组件发的总线消息：转给组件进程和别的页面(媒体页面、面板页面只能发自己组件的频道)；核心频道和超出大小上限的消息不转发
-  ipc.on(IPC.busSend, POLICY.busSend, (e, channel, data) => {
-    if (!pageBus.accepts(channel, data)) return;
-    host.broadcast({ t: 'bus', channel, data });
-    busToPages(channel, data, e.sender.id);
-  });
-  ipc.on(IPC.busListen, POLICY.busListen, (e, channel, on) => pageBus.listen(e.sender.id, channel, on));
-  // 主窗口、面板页面加载时取读得到的各组件的状态
-  ipc.handle(IPC.stateList, POLICY.stateList, (e): Record<string, unknown> => {
-    const info = senders.get(e.sender.id);
-    return info ? states.list(id => readsState(info, id)) : {};
-  });
-  // 面板页面、媒体页面、画布页面取自己的计划
-  ipc.handle(PAGE_IPC.plan, POLICY.plan, (e): PanelPlan | MediaPlan | CanvasPlan => {
-    if (senders.get(e.sender.id)?.kind === 'media') return mediaPlan();
-    const plan = panels.planOf(e.sender.id);
-    if (!plan) throw new Error('没有这一页的计划');
-    return plan;
-  });
-  ipc.handle(PAGE_IPC.look, POLICY.look, (): PageLook => pageLook());
-  // 面板页面换深色 / 浅色：存进设置，全部面板页面一起换
-  ipc.on(PAGE_IPC.setDark, POLICY.setDark, (_e, on) => {
-    const dark = on === true;
-    if (config.value.panels.dark === dark) return;
-    config.update({ panels: { dark } });
-    pushLook();
-  });
-  // 面板页面请求显示方隐藏自身：由核心代为调用远程服务 panels 的 open(面板 id, false)
-  ipc.on(PAGE_IPC.hide, POLICY.hide, e => {
-    const info = senders.get(e.sender.id);
-    if (info?.kind === 'panel') relay.tell('panels', 'open', [info.panel, false], { component: info.panel, where: 'panel' });
-  });
-  // 面板页面改自己的宽高
-  ipc.handle(PAGE_IPC.resize, POLICY.resize, (e, width, height): PageSize => {
-    const size = panels.resize(e.sender.id, width, height);
-    if (!size) throw new Error('该页面不是面板页面');
-    return size;
-  });
-  ipc.handle(IPC.init, POLICY.init, (): InitPayload => ({ settings: config.value, version: app.getVersion(), dataDir: dataDir() }));
-  ipc.handle(IPC.language, POLICY.language, (_e, lang) => {
-    if (!isLanguage(lang)) return;
-    config.update({ language: lang });
-    appBridge.refresh();
-    pushLook();
-    mainWindow.localeChanged();
-  });
-  ipc.on(IPC.winMinimize, POLICY.winMinimize, () => mainWindow.minimize());
-  ipc.on(IPC.winMaximize, POLICY.winMaximize, () => mainWindow.toggleMaximize());
-  ipc.on(IPC.winClose, POLICY.winClose, () => mainWindow.close());
-  ipc.on(IPC.closeAnswer, POLICY.closeAnswer, (_e, action) => {
-    if (action === 'tray' || action === 'quit') mainWindow.answerClose(action);
-  });
-  ipc.on(IPC.closeHandler, POLICY.closeHandler, e => mainWindow.closeHandledBy(e.sender.id));
-  ipc.handle(IPC.setApp, POLICY.setApp, (_e, patch) => {
-    const old = config.value.app;
-    const next = readApp({ ...old, ...(isObject(patch) ? patch : {}) });
-    config.update({ app: next });
-    if (next.theme !== old.theme || next.zoom !== old.zoom) mainWindow.applyLook();
-    updater.configure(next);
-  });
-  ipc.handle(IPC.graphics, POLICY.graphics, () => graphics?.read() ?? {
-    adapters: [], selected: config.value.app.gpu, applied: 'system', preferred: '', error: '',
-  });
-  // 设置页的虚拟麦克风一节：读取情况；恢复录音音量、安装驱动(传入的内容由 VirtualMic 收窄)
-  ipc.handle(IPC.virtualMic, POLICY.virtualMic, () => virtualMic.view());
-  ipc.handle(IPC.virtualMicAct, POLICY.virtualMicAct, (_e, act) => {
-    virtualMic.act(act);
-  });
-  ipc.handle(IPC.openExternal, POLICY.openExternal, async (_e, url) => {
-    if (isWebUrl(url)) await shell.openExternal(url);
-  });
-  ipc.on(IPC.logWrite, POLICY.logWrite, (_e, source, text, level) => {
-    if (isComponentId(source) && typeof text === 'string') log(text.slice(0, LOG_MAX), level === 'warn' || level === 'error' ? level : 'info', source);
-  });
-  ipc.handle(IPC.logList, POLICY.logList, () => logs.list);
-  // 数据文件夹的目录浏览(目录设置的选择框)和打开文件夹：路径限制在数据文件夹里
-  ipc.handle(IPC.dirList, POLICY.dirList, (_e, rel): DirListing => listDirs(dataDir(), rel));
-  ipc.handle(IPC.dirMake, POLICY.dirMake, (_e, rel, name): ComponentResult => makeDir(dataDir(), rel, name));
-  ipc.handle(IPC.openDataDir, POLICY.openDataDir, async (_e, rel) => {
-    const dir = dataPath(dataDir(), rel);
-    if (dir !== null) await shell.openPath(dir);
+  registerCoreIpc(ipc, {
+    config, senders, pageBus, states, hosts: host, panels, relay, appBridge, updater, graphics, virtualMic, xr, logs, log,
+    window: mainWindow,
+    pages: { busToPages, mediaPlan, look: pageLook, pushLook },
+    version: app.getVersion(),
+    dataDir: dataDir(),
+    openExternal: url => shell.openExternal(url),
+    openPath: dir => shell.openPath(dir),
   });
   components.registerIpc(ipc);
   relay.registerIpc(ipc);
-  ipc.handle(IPC.updateState, POLICY.updateState, () => updater.state);
-  ipc.handle(IPC.updateCheck, POLICY.updateCheck, () => updater.check(true));
-  ipc.handle(IPC.updateInstall, POLICY.updateInstall, () => updater.install());
-  // 状态栏里点「VR 运行时已停止」那一项
-  ipc.handle(IPC.xrRestart, POLICY.xrRestart, () => xr.restart());
 }
 
 function openDiagnostics(): Diagnostics {

@@ -67,13 +67,13 @@ test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心�
   assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator|ComponentKind)\b/);
 });
 
-// 核心认识的服务名：显示方的约定由核心定，核心按它找生效的显示方；含它的文件只有这两个(settings.ts 里的是配置键)
+// 核心认识的服务名：显示方的约定由核心定，核心按它找生效的显示方、代面板页面请求收起；含它的文件只有这几个(settings.ts 里的是配置键)
 const KNOWN = 'panels';
-const KNOWN_IN = ['src/main/main.ts', 'src/main/settings.ts'];
+const KNOWN_IN = ['src/main/core-ipc.ts', 'src/main/main.ts', 'src/main/settings.ts'];
 // 同时是目录名、配置键、清单字段、原生接口名的普通词，不查
 const PLAIN = ['components', 'dashboard', 'keys', 'market', 'settings', 'usage'];
 
-test('核心不认识组件之间的服务：预装清单里声明的服务名不以带引号的字符串出现在核心的源码里，panels 只在登记的两个文件里', () => {
+test('核心不认识组件之间的服务：预装清单里声明的服务名不以带引号的字符串出现在核心的源码里，panels 只在登记的几个文件里', () => {
   const declared = new Set([...componentSources(path.join(ROOT, 'components')).values()].flatMap(({ dir }) => {
     const r = readManifest(dir);
     if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);

@@ -367,7 +367,7 @@ npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删
 
 ## IPC
 
-`ComponentManager.registerIpc(ipc)` 处理的通道(名字在 `src/shared/types.ts` 的 `IPC`)，都经 `src/main/ipc.ts` 注册，参数都当 `unknown` 收窄后再用。哪种页面能调写在 `ipc.ts` 的 `POLICY` 里：`storage:call` 三种页面都能调(媒体页面和面板页面限这一页加载的组件 id)，其余只有主窗口能调；别的页面调了得到错误(见 [总体结构](architecture.md#安全边界))。远程服务的 `relay:use`、`relay:call` 由 `ServiceRelay.registerIpc` 处理，只有媒体页面和面板页面能调，服务名限这一页够得着的(见 [组件进程](component-process.md#远程服务))。面板页面和媒体页面取自己的计划和外观的 `page:plan`、`page:look` 等通道(`PAGE_IPC`)在 `src/main/main.ts` 注册，见 [面板页面](panel-page.md#计划和外观)。
+`ComponentManager.registerIpc(ipc)` 处理的通道(名字在 `src/shared/types.ts` 的 `IPC`)，都经 `src/main/ipc.ts` 注册，参数都当 `unknown` 收窄后再用。哪种页面能调写在 `ipc.ts` 的 `POLICY` 里：`storage:call` 三种页面都能调(媒体页面和面板页面限这一页加载的组件 id)，其余只有主窗口能调；别的页面调了得到错误(见 [总体结构](architecture.md#安全边界))。远程服务的 `relay:use`、`relay:call` 由 `ServiceRelay.registerIpc` 处理，只有媒体页面和面板页面能调，服务名限这一页够得着的(见 [组件进程](component-process.md#远程服务))。面板页面和媒体页面取自己的计划和外观的 `page:plan`、`page:look` 等通道(`PAGE_IPC`)和核心自己的其他通道(窗口控制、应用设置、日志、数据文件夹、更新等)在 `src/main/core-ipc.ts` 的 `registerCoreIpc` 注册，见 [面板页面](panel-page.md#计划和外观)。
 
 | 通道 | 作用 |
 |---|---|

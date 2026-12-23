@@ -509,19 +509,14 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
     return i;
   };
   for (const line of ['appBridge = newAppBridge();', 'relay = newRelay();', 'panels = newPanels();', 'xr = newXr();', 'virtualMic = newVirtualMic();']) assert.ok(at(line) < at('host = newHost();'), line);
-  // 界面语言变化：应用信息、面板页面和媒体页面的外观同步更新
-  assert.match(main, /ipc\.handle\(IPC\.language, POLICY\.language, \(_e, lang\) => \{\n    if \(!isLanguage\(lang\)\) return;\n    config\.update\(\{ language: lang \}\);\n    appBridge\.refresh\(\);\n    pushLook\(\);/);
-  // 深色：保存到设置，变化时才通知；外观与页面当前持有的相同时不发送
-  assert.match(main, /ipc\.on\(PAGE_IPC\.setDark, POLICY\.setDark, \(_e, on\) => \{\n    const dark = on === true;\n    if \(config\.value\.panels\.dark === dark\) return;\n    config\.update\(\{ panels: \{ dark \} \}\);\n    pushLook\(\);/);
+  // 外观与页面当前持有的相同时不发送
   const look = functionSource(main, 'pushLook');
   assert.match(look, /if \(sig === lookSig\) return;\n  lookSig = sig;\n  panels\.sendAll\(PAGE_IPC\.lookEvent, look\);\n  media\.webContents\?\.send\(PAGE_IPC\.lookEvent, look\);/);
   assert.match(main, /const pageLook = \(\): PageLook => \(\{ dark: config\.value\.panels\.dark, locale: uiLocale\(\) \}\);/);
-  // 页面获取计划：媒体页面获取媒体页面的计划，面板页面获取自身面板的计划，其他页面无法获取
-  assert.match(main, /ipc\.handle\(PAGE_IPC\.plan, POLICY\.plan, \(e\): PanelPlan \| MediaPlan \| CanvasPlan => \{\n    if \(senders\.get\(e\.sender\.id\)\?\.kind === 'media'\) return mediaPlan\(\);\n    const plan = panels\.planOf\(e\.sender\.id\);\n    if \(!plan\) throw new Error/);
-  // 面板页面请求显示方收起自身：仅能收起自身所在的面板，调用者为核心填写的面板 id
-  assert.match(main, /if \(info\?\.kind === 'panel'\) relay\.tell\('panels', 'open', \[info\.panel, false\], \{ component: info\.panel, where: 'panel' \}\);/);
-  // 远程服务的状态只发给登记着的页面，页面一侧的通道由 ServiceRelay 经 ipc 注册
-  assert.match(main, /relay\.registerIpc\(ipc\);/);
+  // 页面能调用的通道由三处注册：核心自己的(行为见 core-ipc.test.ts)、组件管理的、远程服务的
+  const registered = functionSource(main, 'registerIpc');
+  for (const line of ['registerCoreIpc(ipc, {', 'components.registerIpc(ipc);', 'relay.registerIpc(ipc);']) assert.ok(registered.includes(`\n  ${line}`), line);
+  // 远程服务的状态只发给登记着的页面
   const relayDeps = functionSource(main, 'newRelay');
   assert.match(relayDeps, /\bsenders,\n/);
   assert.match(relayDeps, /\n    isEvery: name => components\.active\.isEvery\(name\),\n/);
@@ -536,8 +531,4 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(toPages, /pageBus\.deliver\(channel, data, from\);/);
   assert.match(toPages, /if \(mainWindow\.webContents\?\.id !== from\) mainWindow\.send\(IPC\.busEvent, channel, data\);/);
   assert.doesNotMatch(toPages, /componentPages/);
-  assert.match(main, /busToPages\(channel, data, e\.sender\.id\);/);
-  // 页面发的总线消息：核心的频道和太大的不转发；登记频道交给页面总线
-  assert.match(main, /ipc\.on\(IPC\.busSend, POLICY\.busSend, \(e, channel, data\) => \{\n    if \(!pageBus\.accepts\(channel, data\)\) return;\n    host\.broadcast\(\{ t: 'bus', channel, data \}\);/);
-  assert.match(main, /ipc\.on\(IPC\.busListen, POLICY\.busListen, \(e, channel, on\) => pageBus\.listen\(e\.sender\.id, channel, on\)\);/);
 });

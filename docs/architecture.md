@@ -135,7 +135,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 | | 是什么 | 宿主代码 | 细节 |
 |---|---|---|---|
-| 主进程 | 装配各部分、注册 IPC、开窗口、起组件进程 | `src/main/main.ts` | 本篇 |
+| 主进程 | 装配各部分、注册 IPC、开窗口、起组件进程 | `src/main/main.ts`，核心自己的通道 `src/main/core-ipc.ts` | 本篇 |
 | 组件进程 | 跑主进程组件；Cordis 根上下文和 `ctx.relay`、`ctx.app`、`ctx.panels`、`ctx.canvas`、`ctx.xr`、`ctx.virtualMic`、`ctx.storage`、`ctx.bus` 等服务 | `src/component-host/`(入口 `main.ts`)，宿主端 `src/main/components/host.ts`、`hosts.ts` | [组件进程](component-process.md) |
 | 面板页面 | 一块面板的根组件、插槽里的部件、弹层；VR 里看到的每块面板各是这样一页 | `src/panel/main.ts`，核心一侧 `src/main/panels.ts`、`panel-window.ts` | [面板页面](panel-page.md) |
 | 画布页面 | 主进程组件用 `ctx.canvas` 开的离屏页面：只跑这个组件包里的一个入口，画出的帧交给它，它的悬浮层以 `{ canvas }` 为来源时交给 VR 运行时；面板目录里没有它 | `src/panel/canvas.ts`，核心一侧和面板页面同一份 | [面板页面](panel-page.md#画布页面)、[组件进程](component-process.md#画布页面) |
@@ -183,7 +183,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 4. 创建面板页面、组件管理、远程服务、应用信息、组件进程、VR 运行时的适配、虚拟麦克风、更新各部分并相互连接。
 5. 组件管理启动：把预装组件装进组件项目(从源码运行时不装，直接读构建产物)、准备组件项目、扫描组件目录；按在用的组件算出面板目录。
 6. 注册 `fox://` 协议的处理，虚拟麦克风开始查看系统里的麦克风，按当前的组件起组件进程和媒体页面。
-7. 注册 IPC，开主窗口。
+7. 注册 IPC(核心自己的 `registerCoreIpc`、组件管理的 `ComponentManager.registerIpc`、远程服务的 `ServiceRelay.registerIpc`)，开主窗口。
 8. 每 2 秒把 CPU、内存和组件上报的状态栏项推给主窗口；开着自动检查更新时 10 秒后检查一次。
 
 程序是单实例的，再次启动只把主窗口显示到前面；正在退出时再次启动的，退出后自动重新启动。主窗口关掉(不是关到托盘)就退出：停定时器、托盘、组件管理、媒体页面、虚拟麦克风、组件进程、VR 运行时、面板页面；各组件进程先卸载完组件(最多等 5 秒，见 [组件进程](component-process.md)，卸载时仍可使用 VR 运行时)，运行时的线程再收尾(最多等 3 秒)，之后销毁面板页面，程序才结束。
@@ -335,7 +335,8 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 ```
 src/
 ├─ main/               主进程
-│   ├─ main.ts           入口：装配、IPC、启动和退出
+│   ├─ main.ts           入口：装配、启动和退出
+│   ├─ core-ipc.ts       核心自己的通道：总线、组件状态、页面的计划和外观、窗口控制、应用设置、日志、数据文件夹、更新
 │   ├─ senders.ts        各窗口是哪种页面(主窗口、媒体页面、面板页面、画布页面)的登记表、组件 id 和总线频道的归属、权限白名单、页面限制、会话的限制
 │   ├─ ipc.ts            页面 IPC 的注册和策略表
 │   ├─ window.ts         主窗口(无边框、主题和缩放、关闭处理、托盘)
