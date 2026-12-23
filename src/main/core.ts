@@ -165,6 +165,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
   const virtualMic = new VirtualMic({
     backend: platform.micBackend(log),
     now: platform.monotonic,
+    setTimer: clock.setTimer,
     pid: platform.pid,
     log,
     stateChanged: state => hosts.broadcast({ t: 'vmState', state }),

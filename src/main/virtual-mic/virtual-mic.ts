@@ -21,7 +21,8 @@ const LATE_LOG_MS = 10_000;   // 续写未赶上的警告的最小记录间隔(�
 export interface VirtualMicDeps {
   backend: MicBackend;
   now(): number;                                // 单调时钟(毫秒)
-  pid: number;                                  // 本进程的进程号
+  setTimer(fn: () => void, ms: number): () => void;   // 过 ms 毫秒调 fn；返回取消函数
+  pid: number;                                 // 本进程的进程号
   log: Log;                                     // 组件的调用引起的警告来源为该组件，其余来源为核心
   stateChanged(state: VirtualMicState): void;   // 给组件的状态已变化
   viewChanged(view: VirtualMicView): void;      // 给主窗口的状态已变化
@@ -66,8 +67,8 @@ export class VirtualMic implements VirtualMicPort {
   private setup: VirtualMicSetup = { running: null, last: null };   // 安装驱动：正在执行的操作、上一次的结果
   private lateLogged = -Infinity;
   private running = false;
-  private pumpTimer: ReturnType<typeof setTimeout> | null = null;
-  private scanTimer: ReturnType<typeof setInterval> | null = null;
+  private cancelPump: (() => void) | null = null;   // 取消已排定的一次续写
+  private cancelScan: (() => void) | null = null;   // 取消已排定的一次查询
   private lastState = '';
   private lastView = '';
 
@@ -89,18 +90,24 @@ export class VirtualMic implements VirtualMicPort {
     this.refresh();
     this.publish();
     this.schedule(0);
-    this.scanTimer = setInterval(() => {
+    this.scheduleScan();
+  }
+
+  // 每隔 SCAN_MS 查询一次；下一次在本次查询之前排定，本次抛出时后续的查询仍进行
+  private scheduleScan(): void {
+    this.cancelScan = this.deps.setTimer(() => {
+      this.scheduleScan();
       this.refresh();
       this.publish();
     }, SCAN_MS);
   }
 
-  // 停止：停止计时器，断开全部声音缓冲
+  // 停止：取消计时，断开全部声音缓冲
   stop(): void {
     this.running = false;
-    if (this.pumpTimer) clearTimeout(this.pumpTimer);
-    if (this.scanTimer) clearInterval(this.scanTimer);
-    this.pumpTimer = this.scanTimer = null;
+    this.cancelPump?.();
+    this.cancelScan?.();
+    this.cancelPump = this.cancelScan = null;
     for (const index of MIC_INDEXES) this.disconnect(index);
   }
 
@@ -282,12 +289,12 @@ export class VirtualMic implements VirtualMicPort {
 
   private schedule(delay: number): void {
     if (!this.running) return;
-    if (this.pumpTimer) clearTimeout(this.pumpTimer);
-    this.pumpTimer = setTimeout(() => this.pump(), delay);
+    this.cancelPump?.();
+    this.cancelPump = this.deps.setTimer(() => this.pump(), delay);
   }
 
   private pump(): void {
-    this.pumpTimer = null;
+    this.cancelPump = null;
     const now = this.deps.now();
     let busy = false;
     for (const index of MIC_INDEXES) {

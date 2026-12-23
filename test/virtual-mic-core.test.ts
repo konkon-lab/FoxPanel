@@ -1,13 +1,14 @@
 // 虚拟麦克风的协调部分(src/main/virtual-mic/virtual-mic.ts)：查各支麦克风、接上和断开声音缓冲、给组件和主窗口的状态、
 // 组件转来的声音(取消、重新加载、几个组件一起送)、续写没赶上的警告、主窗口要的恢复录音音量、安装和重新安装驱动、停下。
-// 后端用假的(缓冲关掉之后读写都抛出，装驱动由测试决定什么时候、以什么结果装完)，计时器用 node:test 的假计时器。
-import test, { type TestContext } from 'node:test';
+// 后端用假的(缓冲关掉之后读写都抛出，装驱动由测试决定什么时候、以什么结果装完)，计时用手动推进的时钟。
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { VirtualMicDeviceKind, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetup, VirtualMicSetupAction, VirtualMicState, VirtualMicView } from '../src/shared/types.ts';
 import type { BackendMic, InstallOutcome } from '../src/main/virtual-mic/backend.ts';
 import { FADE_SAMPLES } from '../src/main/virtual-mic/feed.ts';
 import { OFFSET } from '../src/main/virtual-mic/layout.ts';
 import { VirtualMic } from '../src/main/virtual-mic/virtual-mic.ts';
+import { ManualClock } from './manual-clock.ts';
 import { FakeDriver } from './virtual-mic-helpers.ts';
 
 // 第 index 支的录音设备默认显示的名字
@@ -33,14 +34,13 @@ interface PendingInstall {
   fail(error: Error): void;
 }
 
-// 等 install 装完之后的那几步做完(假计时器不管 setImmediate)
+// 等 install 装完之后的那几步做完
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 // 起一个 VirtualMic：麦克风 0 的缓冲是一个假驱动的(断开之后再接上的是同一块)，别的还没准备好(openError 给了时抛出它)。
 // mics 是 scan 给出的各支，不给时一支都没有
-function rig(t: TestContext, setup: { mics?: BackendMic[]; driver?: VirtualMicDriver | null; readsCapture?: boolean; openError?: Error; scanError?: Error } = {}) {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const clock = { now: 0 };
+function rig(setup: { mics?: BackendMic[]; driver?: VirtualMicDriver | null; readsCapture?: boolean; openError?: Error; scanError?: Error } = {}) {
+  const clock = new ManualClock(0);
   const driver = new FakeDriver();
   const logs: LogLine[] = [];
   const states: VirtualMicState[] = [];
@@ -89,18 +89,15 @@ function rig(t: TestContext, setup: { mics?: BackendMic[]; driver?: VirtualMicDr
       install: action => new Promise<InstallOutcome>((finish, fail) => void installs.push({ action, finish, fail })),
       uninstall: () => assert.fail('核心不卸载驱动'),
     },
-    now: () => clock.now,
+    now: clock.now,
+    setTimer: clock.setTimer,
     pid: 42,
     log: (text, level = 'info', source = '') => void logs.push({ text, level, source }),
     stateChanged: s => void states.push(s),
     viewChanged: v => void views.push(v),
   });
   vm.start();
-  const tick = (ms: number): void => {
-    clock.now += ms;
-    t.mock.timers.tick(ms);
-  };
-  return { mic: vm, driver, logs, states, views, gains, installs, world, tick };
+  return { mic: vm, driver, logs, states, views, gains, installs, world, clock, tick: (ms: number): void => clock.advance(ms) };
 }
 
 type Rig = ReturnType<typeof rig>;
@@ -122,8 +119,8 @@ const falling = (tape: readonly number[], from: number, to: number): boolean => 
 // 记过的 warn：[来源, 内容]
 const warns = (r: Rig): [string, string][] => r.logs.filter(l => l.level === 'warn').map(l => [l.source, l.text]);
 
-test('没装：只列编号 0 那一支(absent，名字是后端给的默认名字)，给组件的状态里没有麦克风，两份状态各告诉一次', t => {
-  const r = rig(t);
+test('没装：只列编号 0 那一支(absent，名字是后端给的默认名字)，给组件的状态里没有麦克风，两份状态各告诉一次', () => {
+  const r = rig();
   assert.deepEqual(r.mic.view(), {
     driver: DRIVER,
     mics: [{ index: 0, name: 'Test Mic', device: { kind: 'absent' }, ready: false, capturing: false, endpoint: null }],
@@ -136,15 +133,15 @@ test('没装：只列编号 0 那一支(absent，名字是后端给的默认名�
   r.mic.stop();
 });
 
-test('没有驱动可用：给主窗口的状态里 driver 为 null，不记日志', t => {
-  const r = rig(t, { driver: null });
+test('没有驱动可用：给主窗口的状态里 driver 为 null，不记日志', () => {
+  const r = rig({ driver: null });
   assert.equal(r.mic.view().driver, null);
   assert.deepEqual(r.logs, []);
   r.mic.stop();
 });
 
-test('驱动在运行：接上声音缓冲(写进程号)，有程序在录时 capturing 为真；停止录音后跟着变；停下时断开', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('驱动在运行：接上声音缓冲(写进程号)，有程序在录时 capturing 为真；停止录音后跟着变；停下时断开', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   assert.equal(r.driver.mem.u32(OFFSET.writerPid), 42);
   assert.ok(r.logs.some(l => l.text === 'virtual microphone 0 connected'));
   r.tick(600);
@@ -157,8 +154,8 @@ test('驱动在运行：接上声音缓冲(写进程号)，有程序在录时 ca
   assert.equal(r.driver.mem.closed, true);
 });
 
-test('后端不提供「有程序在录」时：给组件和主窗口的 capturing 都是 null，声音照常续写', t => {
-  const r = rig(t, { mics: [mic(0, 'running')], readsCapture: false });
+test('后端不提供「有程序在录」时：给组件和主窗口的 capturing 都是 null，声音照常续写', () => {
+  const r = rig({ mics: [mic(0, 'running')], readsCapture: false });
   r.tick(600);
   assert.deepEqual(r.mic.state(), { mics: [{ index: 0, name: 'Test Mic', ready: true, capturing: null }] });
   assert.equal(r.mic.view().mics[0]?.capturing, null);
@@ -169,8 +166,8 @@ test('后端不提供「有程序在录」时：给组件和主窗口的 capturi
   r.mic.stop();
 });
 
-test('第一次就查不了：照样列出编号 0 那一支(absent)，记一行；之后查到了就接上', t => {
-  const r = rig(t, { scanError: new Error('CM_Locate_DevNodeW failed with CONFIGRET 0x13') });
+test('第一次就查不了：照样列出编号 0 那一支(absent)，记一行；之后查到了就接上', () => {
+  const r = rig({ scanError: new Error('CM_Locate_DevNodeW failed with CONFIGRET 0x13') });
   assert.deepEqual(r.mic.view().mics, [{ index: 0, name: 'Test Mic', device: { kind: 'absent' }, ready: false, capturing: false, endpoint: null }]);
   assert.equal(r.logs.filter(l => l.level === 'error' && l.text.includes('cannot read the devices')).length, 1);
   r.world.scanError = null;
@@ -180,8 +177,8 @@ test('第一次就查不了：照样列出编号 0 那一支(absent)，记一行
   r.mic.stop();
 });
 
-test('这次查不了时沿用上一次的结果，连接不断，同一个错误只记一行', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('这次查不了时沿用上一次的结果，连接不断，同一个错误只记一行', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.world.scanError = new Error('CM_Get_DevNode_Status failed with CONFIGRET 0x1d');
   r.tick(6000);
   assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], [{ kind: 'running' }, true]);
@@ -193,8 +190,8 @@ test('这次查不了时沿用上一次的结果，连接不断，同一个错�
   r.mic.stop();
 });
 
-test('设备停用、要重启时不接声音缓冲；设备从运行变成没装时断开，又在运行时重新接上', t => {
-  const r = rig(t, { mics: [mic(0, 'disabled')] });
+test('设备停用、要重启时不接声音缓冲；设备从运行变成没装时断开，又在运行时重新接上', () => {
+  const r = rig({ mics: [mic(0, 'disabled')] });
   assert.deepEqual(r.mic.view().mics[0]?.device, { kind: 'disabled' });
   assert.equal(r.driver.mem.u32(OFFSET.writerPid), 0);
   r.world.mics = [mic(0, 'restart')];
@@ -220,28 +217,28 @@ test('设备停用、要重启时不接声音缓冲；设备从运行变成没�
   assert.deepEqual([r.world.opens, r.world.closes], [2, 2]);
 });
 
-test('接上时日志里带上驱动的版本', t => {
-  const r = rig(t, { mics: [{ ...mic(0, 'running'), driver: '1.2.0.0' }] });
+test('接上时日志里带上驱动的版本', () => {
+  const r = rig({ mics: [{ ...mic(0, 'running'), driver: '1.2.0.0' }] });
   assert.ok(r.logs.some(l => l.text === 'virtual microphone 0 connected (driver 1.2.0.0)'));
   r.mic.stop();
 });
 
-test('第二支装着但缓冲还没准备好：列出来、不算能用、不记错误', t => {
-  const r = rig(t, { mics: [mic(0, 'running'), mic(1, 'running')] });
+test('第二支装着但缓冲还没准备好：列出来、不算能用、不记错误', () => {
+  const r = rig({ mics: [mic(0, 'running'), mic(1, 'running')] });
   assert.deepEqual(r.mic.view().mics.map(m => [m.index, m.name, m.ready]), [[0, 'Test Mic', true], [1, 'Test Mic 2', false]]);
   assert.equal(r.logs.filter(l => l.level === 'error').length, 0);
   r.mic.stop();
 });
 
-test('缓冲接不上并抛出：记一行，同一个错误只记一次', t => {
-  const r = rig(t, { mics: [mic(1, 'running')], openError: new Error('OpenFileMappingW failed with 5') });
+test('缓冲接不上并抛出：记一行，同一个错误只记一次', () => {
+  const r = rig({ mics: [mic(1, 'running')], openError: new Error('OpenFileMappingW failed with 5') });
   r.tick(6000);
   assert.equal(r.logs.filter(l => l.level === 'error' && l.text.includes('microphone 1') && l.text.includes('failed with 5')).length, 1);
   r.mic.stop();
 });
 
-test('头部不对的缓冲不接：每次查到都断开刚接上的那一块，同一个错误只记一行', t => {
-  const r = rig(t);
+test('头部不对的缓冲不接：每次查到都断开刚接上的那一块，同一个错误只记一行', () => {
+  const r = rig();
   r.driver.mem.setU32(OFFSET.magic, 0x12345678);
   r.world.mics = [mic(0, 'running')];
   r.tick(9000);
@@ -254,8 +251,8 @@ test('头部不对的缓冲不接：每次查到都断开刚接上的那一块�
   r.mic.stop();
 });
 
-test('录音端点照后端给的列出；恢复音量交给后端并马上重查，失败记一行', t => {
-  const r = rig(t, { mics: [mic(0, 'running', { state: 'active', db: 30, mute: true })] });
+test('录音端点照后端给的列出；恢复音量交给后端并马上重查，失败记一行', () => {
+  const r = rig({ mics: [mic(0, 'running', { state: 'active', db: 30, mute: true })] });
   assert.deepEqual(r.mic.view().mics[0]?.endpoint, { state: 'active', db: 30, mute: true });
   r.world.mics = [mic(0, 'running', { state: 'active', db: 0, mute: false })];
   const scans = r.world.scans;
@@ -269,8 +266,8 @@ test('录音端点照后端给的列出；恢复音量交给后端并马上重�
   r.mic.stop();
 });
 
-test('主窗口发来格式不对的事：记一行，不做', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('主窗口发来格式不对的事：记一行，不做', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.mic.act({ action: 'tone', mic: 0 });
   r.mic.act({ action: 'gain', mic: 9 });
   r.mic.act(null);
@@ -279,8 +276,8 @@ test('主窗口发来格式不对的事：记一行，不做', t => {
   r.mic.stop();
 });
 
-test('主窗口发来格式不对的装驱动：install、reinstall 带了别的字段，不认识的动作，不是对象：各记一行，不装', t => {
-  const r = rig(t);
+test('主窗口发来格式不对的装驱动：install、reinstall 带了别的字段，不认识的动作，不是对象：各记一行，不装', () => {
+  const r = rig();
   const bad: unknown[] = [{ action: 'install', mic: 0 }, { action: 'reinstall', force: true }, { action: 'uninstall' }, { action: 'check' }, { action: 'Install' }, 'install', ['install']];
   for (const act of bad) r.mic.act(act);
   assert.equal(r.logs.filter(l => l.level === 'warn' && l.text === 'virtual microphone: act ignored: bad message').length, bad.length);
@@ -290,8 +287,8 @@ test('主窗口发来格式不对的装驱动：install、reinstall 带了别的
   r.mic.stop();
 });
 
-test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗口)；装好后记下结果，马上重查、接上声音缓冲，再告诉一次', async t => {
-  const r = rig(t);
+test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗口)；装好后记下结果，马上重查、接上声音缓冲，再告诉一次', async () => {
+  const r = rig();
   r.mic.act({ action: 'install' });
   assert.deepEqual(r.installs.map(i => i.action), ['install']);
   const running: VirtualMicSetup = { running: 'install', last: null };
@@ -341,8 +338,8 @@ const OUTCOMES: { name: string; action: VirtualMicSetupAction; outcome: InstallO
 ];
 
 for (const c of OUTCOMES) {
-  test(`装驱动的结果——${c.name}：状态里记下这一次的结果，记一行日志，重查并告诉主窗口`, async t => {
-    const r = rig(t, { mics: [{ ...mic(0, 'absent'), device: { kind: 'problem', code: 10 } }] });
+  test(`装驱动的结果——${c.name}：状态里记下这一次的结果，记一行日志，重查并告诉主窗口`, async () => {
+    const r = rig({ mics: [{ ...mic(0, 'absent'), device: { kind: 'problem', code: 10 } }] });
     r.mic.act({ action: c.action });
     assert.deepEqual(r.mic.view().setup, { running: c.action, last: null });
     const scans = r.world.scans;
@@ -356,8 +353,8 @@ for (const c of OUTCOMES) {
   });
 }
 
-test('装驱动：后端的 install 抛出算 start 这一步失败，错误码 0(日志里不写错误码)', async t => {
-  const r = rig(t);
+test('装驱动：后端的 install 抛出算 start 这一步失败，错误码 0(日志里不写错误码)', async () => {
+  const r = rig();
   r.mic.act({ action: 'reinstall' });
   r.installs[0]?.fail(new Error('spawn EPERM'));
   await settle();
@@ -366,8 +363,8 @@ test('装驱动：后端的 install 抛出算 start 这一步失败，错误码 
   r.mic.stop();
 });
 
-test('装驱动：正在装时再要装、要重新装都不做，各记一行；装完之后能再装，开始时清掉上一次的结果', async t => {
-  const r = rig(t);
+test('装驱动：正在装时再要装、要重新装都不做，各记一行；装完之后能再装，开始时清掉上一次的结果', async () => {
+  const r = rig();
   r.mic.act({ action: 'install' });
   const views = r.views.length;
   r.mic.act({ action: 'reinstall' });
@@ -393,8 +390,8 @@ test('装驱动：正在装时再要装、要重新装都不做，各记一行�
 });
 
 for (const driver of [null, { ...DRIVER, included: false }]) {
-  test(`装驱动：${driver ? '程序没带安装包' : '没有驱动可用'}时不装，记一行`, t => {
-    const r = rig(t, { driver });
+  test(`装驱动：${driver ? '程序没带安装包' : '没有驱动可用'}时不装，记一行`, () => {
+    const r = rig({ driver });
     const views = r.views.length;
     r.mic.act({ action: 'install' });
     r.mic.act({ action: 'reinstall' });
@@ -409,8 +406,8 @@ for (const driver of [null, { ...DRIVER, included: false }]) {
   });
 }
 
-test('装驱动：停下之后才装完，只记下结果和日志，不再查、不接声音缓冲、不告诉主窗口', async t => {
-  const r = rig(t);
+test('装驱动：停下之后才装完，只记下结果和日志，不再查、不接声音缓冲、不告诉主窗口', async () => {
+  const r = rig();
   r.mic.act({ action: 'install' });
   r.mic.stop();
   const views = r.views.length;
@@ -426,8 +423,8 @@ test('装驱动：停下之后才装完，只记下结果和日志，不再查�
   assert.ok(!r.logs.some(l => l.text.includes('connected')));
 });
 
-test('组件转来的声音：begin 收下、续写进声音缓冲；那支没接上时 begin 为 false，记一行 warn，来源是组件', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('组件转来的声音：begin 收下、续写进声音缓冲；那支没接上时 begin 为 false，记一行 warn，来源是组件', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.tick(600);
   assert.equal(r.mic.begin('comp', 1, 1), false);
   assert.deepEqual(warns(r), [['comp', 'virtual microphone: microphone 1 is not ready']]);
@@ -442,8 +439,8 @@ test('组件转来的声音：begin 收下、续写进声音缓冲；那支没�
   r.mic.stop();
 });
 
-test('取消一段：写出的马上从能改的地方淡出截断，淡出完之前编号还在用；取消之后才到的采样不理会、不记日志', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('取消一段：写出的马上从能改的地方淡出截断，淡出完之前编号还在用；取消之后才到的采样不理会、不记日志', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.tick(600);
   assert.equal(r.mic.begin('comp', 1, 0), true);
   r.mic.audio('comp', 1, pcm(24000, 1000));
@@ -465,8 +462,8 @@ test('取消一段：写出的马上从能改的地方淡出截断，淡出完�
   r.mic.stop();
 });
 
-test('组件重新加载(forget)：旧的那一份的段淡出，之后到的旧调用不理会；新的一份马上能用同样的编号，声音不串', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('组件重新加载(forget)：旧的那一份的段淡出，之后到的旧调用不理会；新的一份马上能用同样的编号，声音不串', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.tick(600);
   assert.equal(r.mic.begin('comp', 1, 0), true);
   r.mic.audio('comp', 1, pcm(24000, 1000));
@@ -489,8 +486,8 @@ test('组件重新加载(forget)：旧的那一份的段淡出，之后到的旧
 });
 
 for (const drop of ['forget', 'cancel'] as const) {
-  test(`两个组件一起送声音：一个${drop === 'forget' ? '卸载了' : '取消了它的一段'}，淡出之后只剩另一个的，另一个照常放完`, t => {
-    const r = rig(t, { mics: [mic(0, 'running')] });
+  test(`两个组件一起送声音：一个${drop === 'forget' ? '卸载了' : '取消了它的一段'}，淡出之后只剩另一个的，另一个照常放完`, () => {
+    const r = rig({ mics: [mic(0, 'running')] });
     r.tick(600);
     assert.equal(r.mic.begin('a', 1, 0), true);
     assert.equal(r.mic.begin('b', 1, 0), true);
@@ -517,8 +514,8 @@ for (const drop of ['forget', 'cancel'] as const) {
   });
 }
 
-test('续写没赶上(有声音排着时驱动取空了)：记一行 warn，来源是核心；10 秒内最多一行', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('续写没赶上(有声音排着时驱动取空了)：记一行 warn，来源是核心；10 秒内最多一行', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.tick(600);
   assert.equal(r.mic.begin('comp', 1, 0), true);
   for (let i = 0; i < 8; i++) r.mic.audio('comp', 1, pcm(24000, 1000));
@@ -540,8 +537,8 @@ test('续写没赶上(有声音排着时驱动取空了)：记一行 warn，来�
   r.mic.stop();
 });
 
-test('每次续写之后叫后端一次；后端抛出时记一行，同一个错误只记一次，续写照常', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('每次续写之后叫后端一次；后端抛出时记一行，同一个错误只记一次，续写照常', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.tick(0);
   const before = r.world.services;
   r.tick(500);
@@ -556,8 +553,8 @@ test('每次续写之后叫后端一次；后端抛出时记一行，同一个�
   r.mic.stop();
 });
 
-test('停下之后：forget、还在路上的调用和主窗口要的恢复音量都不碰已断开的声音缓冲，begin 为 false，不再续写、不再查、不再告诉状态', t => {
-  const r = rig(t, { mics: [mic(0, 'running')] });
+test('停下之后：forget、还在路上的调用和主窗口要的恢复音量都不碰已断开的声音缓冲，begin 为 false，不再续写、不再查、不再告诉状态', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
   r.tick(600);
   r.mic.begin('a', 1, 0);
   r.mic.audio('a', 1, pcm(24000, 1000));
@@ -567,6 +564,7 @@ test('停下之后：forget、还在路上的调用和主窗口要的恢复音�
   const written = r.driver.written;
   r.mic.stop();
   assert.equal(r.driver.mem.closed, true);
+  assert.equal(r.clock.pending, 0);
   const states = r.states.length;
   const views = r.views.length;
   const scans = r.world.scans;

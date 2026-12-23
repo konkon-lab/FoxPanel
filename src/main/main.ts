@@ -107,7 +107,7 @@ function createPlatform(): Platform {
     verifyUser,
     handles: { openProcess, duplicate, closeHandle },
     graphics: process.platform === 'win32' ? { list: listGraphicsAdapters, commandLine: app.commandLine } : null,
-    micBackend: log => systemMicBackend({ appDir: APP_DIR, owner: () => mainWindow?.nativeHandle() ?? 0n, log }),
+    micBackend: log => systemMicBackend({ appDir: APP_DIR, owner: () => mainWindow?.nativeHandle() ?? 0n, setTimer: systemClock.setTimer, log }),
     updateSource: () => electronUpdater.autoUpdater,
   };
 }
@@ -189,7 +189,7 @@ async function shutdown(): Promise<void> {
 // 附带安装、卸载驱动的开关启动时：不打开窗口，系统确认窗口无所有者，完成后以结果作为退出码
 const setupRequested = setupAction(process.argv);
 if (setupRequested) {
-  const backend = systemMicBackend({ appDir: APP_DIR, owner: () => 0n, log: text => console.log(text) });
+  const backend = systemMicBackend({ appDir: APP_DIR, owner: () => 0n, setTimer: systemClock.setTimer, log: text => console.log(text) });
   void runDriverSetup(setupRequested, backend).then(code => app.exit(code), () => app.exit(EXIT.failed));
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();

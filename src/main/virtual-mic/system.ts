@@ -12,13 +12,13 @@ import { noBackend } from './none.ts';
 export interface SystemMicOptions {
   appDir: string;    // 程序目录，附带的 VB-CABLE 安装程序在其 vendor/vbcable 中
   owner(): bigint;   // 系统确认窗口的所有者(窗口的句柄)，无所有者时为 0
+  setTimer(fn: () => void, ms: number): () => void;   // 过 ms 毫秒调 fn；返回取消函数
   log: Log;
 }
 
-const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
-
-export function systemMicBackend({ appDir, owner, log }: SystemMicOptions): MicBackend {
+export function systemMicBackend({ appDir, owner, setTimer, log }: SystemMicOptions): MicBackend {
   if (process.platform !== 'win32') return noBackend();
+  const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimer(resolve, ms); });
   const exe = path.join(appDir, 'vendor', 'vbcable', SETUP_FILE);
   const run = (): CableInstallRun => ({ systemRoot: systemRootOf(process.env['SystemRoot']), exe, hwnd: owner() });
   return cableBackend({

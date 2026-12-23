@@ -2,6 +2,7 @@
 // 输出录得片段的时长、其间是否存在中断(连续的静音)及响度。声音仅进入虚拟线。用法：node dev/mic-e2e.ts [卡顿毫秒]
 // 指定卡顿毫秒时，每隔 1 秒让本线程忙等相应时长，检验送入声音的一侧能否承受。
 
+import { systemClock } from '../src/main/clock.ts';
 import { cableBackend, cableSystem, isCable } from '../src/main/virtual-mic/cable.ts';
 import { describeEndpoint, scanEndpoints } from '../src/main/virtual-mic/endpoints.ts';
 import { SAMPLE_RATE } from '../src/main/virtual-mic/layout.ts';
@@ -28,6 +29,7 @@ const mic = new VirtualMic({
     uninstall: () => Promise.resolve({ kind: 'cancelled' }),
   }),
   now: () => performance.now(),
+  setTimer: systemClock.setTimer,
   pid: process.pid,
   log: (text, level = 'info') => void logs.push(`${level} ${text}`),
   stateChanged: () => undefined,
