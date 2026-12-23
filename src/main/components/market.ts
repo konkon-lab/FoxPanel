@@ -1,7 +1,7 @@
 // 组件市场的数据：列表用 npm 官方的搜索接口(镜像大多不支持搜索)，包信息和版本从设置里的仓库读。结果短时缓存。
 
-import { isPackageName, isPackName, KEYWORD, parsePackSummary, parseSummary, SDK_PACKAGE, type MarketSummary } from '../../shared/market.ts';
-import type { MarketItem, MarketPack, MarketPackage } from '../../shared/types.ts';
+import { isPackageName, isPackName, KEYWORD, parsePackSummary, parseSummary, SDK_PACKAGE } from '../../shared/market.ts';
+import type { MarketItem, MarketPack, MarketPackage, MarketSummary } from '../../shared/public/components.ts';
 import { isObject } from '../../shared/util.ts';
 import { compareVersions, satisfies } from '../../shared/version.ts';
 

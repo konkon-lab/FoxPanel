@@ -4,9 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultConfig, everyServices, needsOf, ownerKey, singleKey, singleSlots } from '../../shared/manifest.ts';
+import type { ComponentPatch, ComponentSettings, GroupItem, MarketSettings, PackInfo } from '../../shared/public/components.ts';
 import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
 import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
-import { DEFAULT_MARKET, type ComponentPatch, type ComponentSettings, type GroupItem, type MarketSettings, type PackInfo } from '../../shared/types.ts';
+import { DEFAULT_MARKET } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
 import type { Installed } from './package.ts';
 

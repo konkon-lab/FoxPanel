@@ -20,7 +20,8 @@ import type { TranslatorCalls, TranslatorState } from './translation.ts';
 import type { XrService } from './xr.ts';
 import type { Caller, Locale, LogEntry, LogLevel, StatusItem, Text } from '../src/shared/public/base.ts';
 import type { Manifest, PanelAnchor, PanelScale, SettingDef } from '../src/shared/public/manifest.ts';
-import type { ComponentRow, PanelInfo, VirtualMicState } from '../src/shared/types.ts';
+import type { ComponentRow } from '../src/shared/public/components.ts';
+import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { AppInfo, Diagnostic, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Diagnostic } from '../src/shared/host-protocol.ts';
 
@@ -39,8 +40,10 @@ export type {
 export type { Caller, LanguageSetting, Locale, LogEntry, LogLevel, Messages, StatusItem, Text } from '../src/shared/public/base.ts';
 export type { PadInput, PadKey } from './pad.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
-export type { CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
-export type { MarketSummary } from '../src/shared/market.ts';
+export type { CloseAction, PanelInfo, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
+export type {
+  ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, MarketItem, MarketPack, MarketPackage, MarketSettings, MarketSummary, NpmOp, PackInfo,
+} from '../src/shared/public/components.ts';
 export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/public/manifest.ts';
 
 // ---------- 两边都有 ----------

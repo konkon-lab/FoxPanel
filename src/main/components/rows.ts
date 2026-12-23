@@ -2,8 +2,8 @@
 
 import { needsOf, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { Text } from '../../shared/public/base.ts';
+import type { ComponentRow } from '../../shared/public/components.ts';
 import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
-import type { ComponentRow } from '../../shared/types.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
 import { componentUrl, secretsOf } from './plans.ts';

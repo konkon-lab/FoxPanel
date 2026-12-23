@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Active, inOrder, kept, singleOf, withoutEvery } from '../src/main/components/active.ts';
 import type { Installed } from '../src/main/components/package.ts';
-import type { ComponentSettings } from '../src/shared/types.ts';
+import type { ComponentSettings } from '../src/shared/public/components.ts';
 import { EMPTY, installed } from './store-views.ts';
 
 // 在用与生效的判定：组件在内存里，由清单直接得出，不读磁盘。

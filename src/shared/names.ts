@@ -3,7 +3,7 @@
 
 import { textOf } from './manifest.ts';
 import type { Locale } from './public/base.ts';
-import type { ComponentRow, PackInfo } from './types.ts';
+import type { ComponentRow, PackInfo } from './public/components.ts';
 
 // 确定名称所依据的数据：组件列表、组合包、重命名表和界面语言
 export interface NameSource {

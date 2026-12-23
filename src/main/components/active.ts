@@ -2,8 +2,8 @@
 // 不读磁盘；结果只取决于传入的两份内容，一次操作要用几项结果时共用一个 Active。
 
 import { everyServices, needsOf, ownerKey, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
+import type { ComponentSettings } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
-import type { ComponentSettings } from '../../shared/types.ts';
 import type { Installed } from './package.ts';
 import { isPick, sortByOrder } from './settings.ts';
 

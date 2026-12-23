@@ -11,7 +11,8 @@ import { ComponentManager, RELOAD_MS } from '../src/main/components/manager.ts';
 import { panelPlans } from '../src/main/components/plans.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { TAR } from '../src/main/components/package.ts';
-import { BUS_COMPONENT_REMOVED, IPC, type ComponentList, type ComponentPatch, type ComponentSettings } from '../src/shared/types.ts';
+import type { ComponentList, ComponentPatch, ComponentSettings } from '../src/shared/public/components.ts';
+import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
 const config = (share?: string, expose = false): object => ({

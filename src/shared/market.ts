@@ -3,6 +3,7 @@
 import { isComponentId, needsOf, shapeOf } from './manifest.ts';
 import type { PackManifest, PackMember } from './pack.ts';
 import type { Text } from './public/base.ts';
+import type { MarketSummary } from './public/components.ts';
 import { COMPONENT_FORMS, type ComponentForm, type Manifest } from './public/manifest.ts';
 import { isText, SLUG } from './schema.ts';
 import { isObject } from './util.ts';
@@ -16,18 +17,6 @@ export const PACK_NAME = /^(@[a-z0-9][a-z0-9._~-]*\/)?foxpanel-pack-[a-z0-9][a-z
 export const isPackName = (v: unknown): v is string => typeof v === 'string' && PACK_NAME.test(v);
 // 是组件包或组合包的包名
 export const isPackageName = (v: unknown): v is string => typeof v === 'string' && (PACKAGE_NAME.test(v) || PACK_NAME.test(v));
-
-// package.json 的 foxpanel 字段
-export interface MarketSummary {
-  id: string;
-  form: ComponentForm;      // 组件的形式(见 shapeOf)
-  of?: string;              // 部件挂进的插槽名、数据给的服务名
-  name: Text;
-  description?: Text;
-  code: boolean;            // 带代码
-  provides?: string[];
-  requires?: string[];      // 必需的服务名(可选的不列)
-}
 
 const strings = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every(x => typeof x === 'string') ? v as string[] : undefined);
 const isForm = (v: unknown): v is ComponentForm => (COMPONENT_FORMS as readonly unknown[]).includes(v);

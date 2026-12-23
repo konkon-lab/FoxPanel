@@ -4,7 +4,8 @@ import { markRaw, reactive } from 'vue';
 import { ownNameIn } from '../shared/names.ts';
 import { plainApi } from '../shared/util.ts';
 import type { Locale, LogEntry } from '../shared/public/base.ts';
-import { DEFAULT_APP, DEFAULT_MARKET, LOG_KEEP, type ComponentList, type Settings, type SysStats, type UpdateState } from '../shared/types.ts';
+import type { ComponentList } from '../shared/public/components.ts';
+import { DEFAULT_APP, DEFAULT_MARKET, LOG_KEEP, type Settings, type SysStats, type UpdateState } from '../shared/types.ts';
 
 // 主窗口里组件和宿主用的 window.fox：参数先转成普通数据，响应式的值也能直接传
 export const fox = plainApi(window.fox);

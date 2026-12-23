@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ComponentRow } from '../src/shared/types.ts';
+import type { ComponentRow } from '../src/shared/public/components.ts';
 
 // store.ts 加载时读 window.fox：放一个空的假对象之后导入
 Object.assign(globalThis, { window: { fox: {} } });

@@ -1,0 +1,178 @@
+// 组件看得到的类型：组件的配置、组件管理的列表和改动、组件市场、组合包。
+
+import type { Text } from './base.ts';
+import type { ComponentForm, ConfigSection, Manifest, SettingDef } from './manifest.ts';
+
+// 组件：顺序(按安装先后，可调整)、已停用的组件、各组件的设置、开发者模式加载的文件夹、
+// 自建分组、折叠的分组、改过的显示名、组件市场
+export interface ComponentSettings {
+  order: string[];
+  off: string[];
+  config: Record<string, Record<string, unknown>>;
+  chosen: Record<string, string>;   // 服务名 → 选用的提供者(组件 id)
+  dev: string[];
+  devMode: boolean;
+  groups: GroupItem[];              // 组件树顶层的各项；哪里都没列的组件排在顶层最后
+  folded: string[];               // 默认折叠的分组 key(u:分组 id)
+  names: Record<string, string>;    // 组件 id → 显示名
+  market: MarketSettings;
+}
+
+// 组件市场：下载组件的仓库、是否执行包里的安装脚本
+export interface MarketSettings {
+  registry: string;
+  scripts: boolean;
+}
+
+// 组件包的摘要：package.json 的 foxpanel 字段
+export interface MarketSummary {
+  id: string;
+  form: ComponentForm;      // 组件的形式
+  of?: string;              // 部件挂进的插槽名、数据给的服务名
+  name: Text;
+  description?: Text;
+  code: boolean;            // 带代码
+  provides?: string[];
+  requires?: string[];      // 必需的服务名(可选的不列)
+}
+
+// 市场里一个组合包的内容
+export interface MarketPack {
+  name: Text;
+  description?: Text;
+  main: string | null;        // 主组件的 id；没有主组件时为 null
+  components: MarketSummary[];   // 包里各组件的摘要，顺序同 pack.json
+}
+
+// 市场列表里的一个组件包或组合包
+export interface MarketItem {
+  name: string;               // npm 包名
+  version: string;            // 最新版本
+  description: string;
+  date: string;               // 最新版本的发布时间
+  publisher: string;
+  downloads: number;          // 最近一个月的下载量
+  repository: string;
+  component: MarketSummary;   // 组合包时是主组件的摘要，没有主组件时是包里第一个组件的
+  pack?: MarketPack;          // 组合包
+}
+
+// 一个组件包或组合包的详情
+export interface MarketPackage {
+  name: string;
+  version: string;            // 当前查看的版本
+  versions: string[];         // 全部版本，新的在前
+  // 这个版本的 foxpanel 字段；没有或不合格时为 null。组合包时是主组件的摘要，没有主组件时是包里第一个组件的
+  component: MarketSummary | null;
+  pack?: MarketPack;          // 组合包
+  license: string;
+  readme: string;
+  sdk?: string;               // 要的宿主版本范围
+  compatible: boolean;        // 能装：摘要合格、宿主版本在范围里
+  readyAt?: string;           // 这个版本发布不满一天时：能装的时间(ISO)；没有发布时间时为空字符串
+}
+
+// 组件项目中 npm 包的变更：安装(或更换版本)、卸载
+export type NpmOp = { op: 'add'; name: string; version: string } | { op: 'remove'; name: string };
+
+// 分组：items 是成员，顺序即组件树里的顺序；成员是组件或分组，分组最多套 GROUP_DEPTH 层(src/shared/groups.ts)
+export interface ComponentGroup {
+  id: string;
+  name: string;
+  items: GroupItem[];
+}
+
+// 分组树里的一项：组件 id，或一个分组
+export type GroupItem = string | ComponentGroup;
+
+// 组件管理里的一行
+export interface ComponentRow {
+  id: string;
+  form: ComponentForm;                      // 形式(界面上作为类别显示)：由清单字段决定
+  of?: string;                              // 部件挂进的插槽名、数据给的服务名
+  label?: Text;                             // 该插槽或该类数据的名称(由开放此扩展点的组件命名)；未命名时缺省
+  single?: string;                          // 同类里只用一个的组件(皮肤、单选插槽的部件)：它在选用记录里的键
+  name: Text;
+  version: string;
+  author: string;
+  license: string;
+  description?: Text;
+  icon?: string;                            // fox:// 地址
+  folder: string;
+  active: boolean;                          // 已启用：处于开启状态且必需的服务齐备；皮肤和单选插槽的部件还须为选用的组件
+  on: boolean;                              // 开关
+  code: boolean;                            // 带代码：page / window / main 入口，或包里有 Lua 脚本
+  dev: boolean;                             // 开发者模式从文件夹加载的
+  npm?: string;                             // 从 npm 装的：包名
+  pack?: string;                            // 属于组合包：包的标识(PackInfo.name)
+  settings: SettingDef[];
+  sections: ConfigSection[];                 // 设置的分节
+  config: Record<string, unknown>;          // 已补默认值
+  secrets: Record<string, boolean>;         // secret 是否已设置
+  secretHints: Record<string, string>;      // secret 的预览(前 4 位和后 2 位)；没设时为空
+  error?: string;                           // 主进程组件加载出错
+  contributes?: Record<string, unknown>;    // 清单里给服务的数据：服务名 → 数据，由提供那个服务的组件校验
+  repository?: string;
+  bugs?: string;
+  provides?: string[];                      // 提供的服务
+  // 提供的每个服务：serving = 本组件正在提供它(只用一个的服务是它生效的提供者，全部提供者都用的服务是它在用)；
+  // rivals = 在用的别的提供者有几个(有而没有一个 serving 时要用户选用)
+  serves?: { name: string; serving: boolean; rivals: number }[];
+  requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
+  picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
+  // 正在提供的功能(按运行状态)：panel = 它的面板在面板目录里；part / skin / data = 它是这种形式并且在用
+  features?: ComponentForm[];
+}
+
+// 清单有误、不能加载的组件文件夹
+export interface BrokenComponent {
+  folder: string;
+  name: string;      // 文件夹名
+  errors: string[];
+  dev: boolean;
+}
+
+// 组件进程：无主进程组件 / 运行中 / 退出后等待重启 / 连续崩溃已停下
+export type HostStatus = 'idle' | 'running' | 'restarting' | 'crashed';
+
+// 已安装的一个组合包
+export interface PackInfo {
+  name: string;             // 包的标识：npm 包名；从文件夹读的包是它 package.json 里的包名，没有时是文件夹名
+  title: Text;              // pack.json 的 name
+  description?: Text;
+  version: string;
+  license?: string;
+  main: string | null;      // 主组件的 id；没有主组件时为 null
+  ids: string[];            // 包里装着的组件的 id，顺序同 pack.json
+  lead: string;             // 领头的组件 id：主组件，没有主组件时是 ids 的第一个
+}
+
+export interface ComponentList {
+  rows: ComponentRow[];
+  packs: PackInfo[];
+  broken: BrokenComponent[];
+  devMode: boolean;
+  host: HostStatus;
+}
+
+// 选定 zip 后的预览：用户确认后安装
+export type ComponentPreview =
+  | { ok: true; manifest: Manifest; code: boolean; replaces: string | null }   // replaces = 已装的旧版本
+  | { ok: false; cancelled: true }
+  | { ok: false; error: string };
+
+export type ComponentResult = { ok: true } | { ok: false; error: string };
+
+// 主窗口对组件的改动
+export type ComponentPatch =
+  | { kind: 'on'; id: string; on: boolean }
+  | { kind: 'use'; id: string }                                   // 单选类别：选用
+  | { kind: 'order'; ids: string[] }                              // 同类组件的新顺序
+  | { kind: 'configs'; id: string; values: Record<string, unknown> }   // 保存一项或几项设置
+  | { kind: 'choose'; service: string; id: string }               // 选用一个服务的提供者；id 为空串 = 不选
+  | { kind: 'devMode'; on: boolean }
+  | { kind: 'market'; market: MarketSettings }
+  | { kind: 'groups'; groups: GroupItem[] }                       // 分组树整个换掉
+  | { kind: 'fold'; key: string; folded: boolean }
+  | { kind: 'name'; id: string; name: string }                    // 空字符串 = 用清单里的名字
+  | { kind: 'none'; key: string };                               // 该类均不启用：key 为皮肤、单选插槽在选用记录中的键

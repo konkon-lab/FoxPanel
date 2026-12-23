@@ -18,13 +18,13 @@ import { Market } from './market.ts';
 import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
+import type {
+  ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentRow, ComponentSettings, HostStatus, NpmOp,
+} from '../../shared/public/components.ts';
 import type { ComponentForm, Manifest } from '../../shared/public/manifest.ts';
 import type { Clock } from '../clock.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
-import {
-  BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentRow, type ComponentSettings,
-  type HostStatus, type NpmOp, type SecretReveal, type VerifyError,
-} from '../../shared/types.ts';
+import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type SecretReveal, type VerifyError } from '../../shared/types.ts';
 import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 

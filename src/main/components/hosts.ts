@@ -4,7 +4,7 @@
 import { ComponentHost, type HostDeps } from './host.ts';
 import type { HostPart } from './part.ts';
 import type { HostComponent, ToProcess } from '../../shared/host-protocol.ts';
-import type { HostStatus } from '../../shared/types.ts';
+import type { HostStatus } from '../../shared/public/components.ts';
 
 const SHARED = '';   // 共用进程的键；独立进程的键是组件 id，指定了进程名的为该进程名
 // 几个进程的状态合成一个：取排在最前面的

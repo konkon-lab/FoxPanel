@@ -2,9 +2,9 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import type { LogEntry } from '../shared/public/base.ts';
+import type { ComponentList, ComponentPreview, ComponentResult } from '../shared/public/components.ts';
 import {
-  IPC, type CodeComponent, type ComponentList, type ComponentPreview, type ComponentResult, type DirListing, type FoxApi, type InitPayload, type SecretReveal, type Settings,
-  type SysStats, type UpdateState, type VirtualMicView,
+  IPC, type CodeComponent, type DirListing, type FoxApi, type InitPayload, type SecretReveal, type Settings, type SysStats, type UpdateState, type VirtualMicView,
 } from '../shared/types.ts';
 
 const fox: FoxApi = {

@@ -9,7 +9,8 @@ import { ComponentManager } from '../src/main/components/manager.ts';
 import { TAR } from '../src/main/components/package.ts';
 import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeComponent } from './comp-helpers.ts';
 import { readComponents } from '../src/main/components/settings.ts';
-import { BUS_COMPONENT_REMOVED, IPC, type ComponentGroup, type ComponentList, type ComponentSettings } from '../src/shared/types.ts';
+import type { ComponentGroup, ComponentList, ComponentSettings } from '../src/shared/public/components.ts';
+import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 import { ManualClock } from './manual-clock.ts';
 import { packSummary, writePack, type PackFixture } from './pack-helpers.ts';
 

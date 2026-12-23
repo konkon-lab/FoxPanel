@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPatch, parsePatch, readGroups, sortByOrder } from '../src/main/components/settings.ts';
 import { groupsIn, heightOf, idsIn } from '../src/shared/groups.ts';
-import type { ComponentPatch } from '../src/shared/types.ts';
+import type { ComponentPatch } from '../src/shared/public/components.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 import { EMPTY } from './store-views.ts';
 

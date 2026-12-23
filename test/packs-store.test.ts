@@ -12,7 +12,7 @@ import { applyPatch, packedGroups, withoutComponents } from '../src/main/compone
 import { packageIds, TAR } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
-import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/types.ts';
+import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
 import { EMPTY, rowsOf } from './store-views.ts';
 

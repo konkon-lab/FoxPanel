@@ -24,7 +24,8 @@
 | `src/shared/public/manifest.ts` | 清单、面板声明和设置项的类型 |
 | `src/shared/manifest.ts`、`src/shared/schema.ts` | 清单和 `config` 声明的校验 |
 | `src/shared/pack.ts` | 组合包的 `pack.json` 和包里各组件的检查 |
-| `src/shared/types.ts` | `ComponentSettings`、`ComponentRow`、`PackInfo`、`ComponentPatch`、`PanelInfo`、`PanelPlan`、`MediaPlan`、IPC 通道名 |
+| `src/shared/public/components.ts` | `ComponentSettings`、`ComponentRow`、`PackInfo`、`ComponentPatch`、组件市场的类型 |
+| `src/shared/types.ts` | `PanelInfo`、`PanelPlan`、`MediaPlan`、IPC 通道名 |
 
 ## 数据文件夹
 

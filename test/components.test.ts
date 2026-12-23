@@ -10,7 +10,7 @@ import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { insideDir } from '../src/main/paths.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
-import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/types.ts';
+import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/public/components.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
 import {

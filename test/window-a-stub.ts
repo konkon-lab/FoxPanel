@@ -4,7 +4,7 @@ import { reactive, ref } from 'vue';
 import { textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale } from '../src/shared/public/base.ts';
-import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, PackInfo } from '../src/shared/types.ts';
+import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 
 export { createTable } from '../src/renderer/table.ts';
 export { defineMessages, textOf };

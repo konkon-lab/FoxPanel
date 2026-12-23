@@ -1,6 +1,6 @@
 // 组件页的分组树(设置里的 groups)上的纯函数：层数上限、遍历、改写、分组的层数。主进程和组件页共用。
 
-import type { ComponentGroup, GroupItem } from './types.ts';
+import type { ComponentGroup, GroupItem } from './public/components.ts';
 
 export const GROUP_DEPTH = 3;   // 分组最多套几层(顶层的分组是第 1 层)
 

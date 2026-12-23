@@ -6,7 +6,8 @@ import path from 'node:path';
 import { STATS_MS, UPDATE_DELAY_MS } from '../src/main/core.ts';
 import { PANELS_ENV } from '../src/main/dev.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
-import { IPC, PAGE_IPC, type ComponentList } from '../src/shared/types.ts';
+import type { ComponentList } from '../src/shared/public/components.ts';
+import { IPC, PAGE_IPC } from '../src/shared/types.ts';
 import { writeComponent, type FakeProcess } from './comp-helpers.ts';
 import { BOARD, coreRig, DISPLAY, MEDIA, settled, SVC, VOICE, WINDOW, type CoreRig } from './core-rig.ts';
 
