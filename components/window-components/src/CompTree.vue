@@ -2,10 +2,11 @@
      组件行带状态灯；组件、组合包、分组都能拖：拖到别的项上调顺序或换分组，拖到树的空白处移到顶层的最后 -->
 <script setup lang="ts">
 import { Search } from '@lucide/vue';
-import { nav, openGroup, store } from '@konkon-lab/foxpanel-window';
+import { store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import { BROKEN_KEY, moveTo, query, resetFolded, root, ROOT_KEY, visibleRoot } from './comp-tree.ts';
 import { itemKey } from './pack-tree.ts';
+import { openGroup, selection } from './selection.ts';
 import { dragging, endDrag } from './tree-drag.ts';
 import TreeItems from './TreeItems.vue';
 
@@ -28,7 +29,7 @@ function dropRoot(): void {
     <div role="tree" :aria-label="t('comp.title')">
       <tree-items :seg="visibleRoot" />
       <div v-if="store.comps.broken.length" role="group" :aria-label="t('cp.group.broken')">
-        <div class="group" :class="{ on: nav.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="openGroup(BROKEN_KEY)" @keydown.enter="openGroup(BROKEN_KEY)">
+        <div class="group" :class="{ on: selection.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="openGroup(BROKEN_KEY)" @keydown.enter="openGroup(BROKEN_KEY)">
           <span class="title">{{ t('cp.groupTitle', { name: t('cp.group.broken') }) }}</span>
         </div>
       </div>

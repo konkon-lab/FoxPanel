@@ -1,4 +1,4 @@
-<!-- 主窗口外壳：顶栏 + 侧栏 + 当前页(各组件注册的页面，找不到时用第一个) + 状态栏 -->
+<!-- 主窗口外壳：顶栏 + 侧栏 + 当前页(各组件注册的页面) + 状态栏 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { nav, windows } from '@konkon-lab/foxpanel-window';
@@ -6,7 +6,7 @@ import TitleBar from './TitleBar.vue';
 import SideNav from './SideNav.vue';
 import StatusBar from './StatusBar.vue';
 
-const current = computed(() => windows.pages.find(p => p.id === nav.page) ?? windows.pages[0] ?? null);
+const current = computed(() => windows.pages.find(p => p.id === nav.page) ?? null);
 </script>
 
 <template>

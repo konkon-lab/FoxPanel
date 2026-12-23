@@ -5,6 +5,7 @@ import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { wantsOf } from '../src/shared/manifest.ts';
+import { WINDOW_API_NAMES } from '../src/shared/window-api.ts';
 
 // 用仓库里的源码查：键盘的约定(状态、设置、语言包、操作、能调的方法)只在 sdk/keyboard.ts，是输入法组件的服务约定；
 // 核心的源码(src/ 下)不引用它，组件可经 @konkon-lab/foxpanel-sdk 获取全部类型。
@@ -133,6 +134,22 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
   // 根元素和弹层的类名
   const html = fs.readFileSync(path.join(dir, 'panel.html'), 'utf8');
   assert.match(html, /<div id="root" class="fox-panel fox-theme"><\/div>\s*<div id="overlay" class="fox-theme"><\/div>/);
+});
+
+// 主窗口宿主导出给页面组件的名字。增减导出时在这里同时改动，并在更新日志里写明
+const WINDOW_API = [
+  'SettingControl', 'amount', 'beforeNavigate', 'componentName', 'createTable', 'defineMessages', 'fox', 'isVisible', 'locale', 'money', 'nav', 'openPage',
+  'setConfig', 'shapeOf', 'store', 't', 'textOf', 'windows',
+];
+
+test('主窗口宿主：导出的名字与名单完全相同；源码里没有页面组件的页面 id', () => {
+  assert.deepEqual([...WINDOW_API_NAMES].sort(), WINDOW_API);
+  const dir = path.join(ROOT, 'src', 'renderer');
+  const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => /\.(?:ts|vue|css|html)$/.test(f));
+  assert.ok(files.length > 20);
+  for (const file of files) {
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, file), 'utf8'), /(['"`])(?:home|components|market|packages|deps|logs|dashboard|component-details)\1/, file);
+  }
 });
 
 test('画布页面宿主：只认 kind 是 canvas 的计划，根上下文只提供 i18n，只加载计划里的那一个入口(它的元素是整页的根元素)；外观来自宿主', () => {

@@ -5,7 +5,7 @@
 
 import { componentName, fox, store } from './store.ts';
 import { locale, text as t } from './i18n/index.ts';
-import { beforeNavigate, nav, openComponent, openGroup, openPage } from './nav.ts';
+import { beforeNavigate, nav, openPage } from './nav.ts';
 import { amount, money } from './money.ts';
 import { createTable } from './table.ts';
 import { windows } from './windows.ts';
@@ -15,10 +15,10 @@ import { WINDOW_API_GLOBAL, type WindowApiName } from '../shared/window-api.ts';
 import { isVisible, shapeOf, textOf } from '../shared/manifest.ts';
 import { defineMessages } from '../shared/messages.ts';
 
-export { amount, beforeNavigate, componentName, createTable, defineMessages, fox, isVisible, locale, money, nav, openComponent, openGroup, openPage, setConfig, SettingControl, shapeOf, store, t, textOf, windows };
+export { amount, beforeNavigate, componentName, createTable, defineMessages, fox, isVisible, locale, money, nav, openPage, setConfig, SettingControl, shapeOf, store, t, textOf, windows };
 
 const api: Record<WindowApiName, unknown> = {
-  store, fox, t, locale, nav, openPage, openComponent, openGroup, beforeNavigate, money, amount, componentName, windows, createTable, textOf, isVisible, shapeOf, defineMessages, SettingControl, setConfig,
+  store, fox, t, locale, nav, openPage, beforeNavigate, money, amount, componentName, windows, createTable, textOf, isVisible, shapeOf, defineMessages, SettingControl, setConfig,
 };
 
 export function installWindowApi(): void {

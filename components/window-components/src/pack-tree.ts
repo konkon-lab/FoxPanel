@@ -34,7 +34,7 @@ export interface TreeGroup extends TreeRows {
 // 一段里的一项
 export type TreeItem = { kind: 'row'; row: ComponentRow } | { kind: 'pack'; pack: PackNode } | { kind: 'group'; group: TreeGroup };
 
-// 分组在树里的 key(nav.group 和设置里的 folded 用它)；组件 id 里没有冒号，和它不会重复
+// 分组在树里的 key(selection.group 和设置里的 folded 用它)；组件 id 里没有冒号，和它不会重复
 export const groupKey = (id: string): string => `u:${id}`;
 export const isGroupKey = (key: string): boolean => key.startsWith('u:');
 

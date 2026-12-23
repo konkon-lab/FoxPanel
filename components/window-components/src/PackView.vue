@@ -3,11 +3,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { Trash2 } from '@lucide/vue';
-import { locale, nav, textOf } from '@konkon-lab/foxpanel-window';
+import { locale, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import { findPack, packName, packRows } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { removePack } from './ops.ts';
+import { select, selection } from './selection.ts';
 import MemberRow from './MemberRow.vue';
 import PackFacts from './PackFacts.vue';
 import PackRemove from './PackRemove.vue';
@@ -30,7 +31,7 @@ const actions = computed<HeadAction[]>(() => [
 // 卸载整个组合包；失败时停留在当前页，错误显示于右栏上方
 async function remove(): Promise<void> {
   const key = props.packKey;
-  if (pack.value && await removePack(pack.value) && nav.group === key) nav.group = null;
+  if (pack.value && await removePack(pack.value) && selection.group === key) select(null);
 }
 </script>
 

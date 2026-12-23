@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
-import { beforeNavigate, fox, isVisible, locale, nav, openComponent, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
+import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, useChosen } from './chosen.ts';
@@ -13,6 +13,7 @@ import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { lastError, patch, removePack, run } from './ops.ts';
 import { sections as addedSections } from './sections.ts';
+import { openComponent, PAGE, select, selection } from './selection.ts';
 import { inSettings } from './settings.ts';
 import { clone, same, writeDraft } from './values.ts';
 import { errorText } from '../../_shared/util.ts';
@@ -97,7 +98,7 @@ async function saveAndLeave(): Promise<void> {
   finishLeave(await save());
 }
 onBeforeUnmount(beforeNavigate((next, proceed) => {
-  if (next.page === 'components' && next.component === props.row.id) return proceed();
+  if (next.page === PAGE && next.at === props.row.id) return proceed();
   if (pendingLeave.value) return;
   if (!unsaved.value && !saving.value) return proceed();
   pendingLeave.value = proceed;
@@ -141,9 +142,9 @@ async function remove(): Promise<void> {
   const p = pack.value;
   const gone = p ? p.ids : [props.row.id];
   const ok = p ? await removePack(p) : await run(fox.compRemove(props.row.id));
-  if (ok && nav.component !== null && gone.includes(nav.component)) {
+  if (ok && selection.component !== null && gone.includes(selection.component)) {
     resetDraft();
-    nav.component = null;
+    select(null);
   }
 }
 

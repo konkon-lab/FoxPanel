@@ -2,10 +2,10 @@
      传入 row 时表示组件(名称、id、形式、开关均取自 row)；未传入时表示标题行(title、sub)，点名字发 open。child 时缩进一层 -->
 <script setup lang="ts">
 import { NSwitch } from 'naive-ui';
-import { openComponent } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { nameOf } from './comp-tree.ts';
 import { isOn, setOn } from './ops.ts';
+import { openComponent } from './selection.ts';
 import { formName } from '../../_shared/window/i18n.ts';
 import { isProtected } from '../../_shared/window/protect.ts';
 

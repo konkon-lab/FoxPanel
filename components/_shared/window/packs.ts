@@ -5,7 +5,7 @@ import { locale, store } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
 import { chosenNameIn, listedNameIn, ownNameIn, type NameSource } from '../../../src/shared/names.ts';
 
-// 组件页里组合包那一层的 key(nav.group 用它)
+// 组件页里组合包那一层的 key，也是组件页选中组合包时的位置
 export const packKey = (name: string): string => `p:${name}`;
 
 // 组件属于的组合包；不属于组合包时为 undefined

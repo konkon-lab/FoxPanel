@@ -5,12 +5,13 @@
 import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
 import { Folder, FolderPlus, FolderTree, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
-import { fox, nav, openGroup, store } from '@konkon-lab/foxpanel-window';
+import { fox, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import { BROKEN_KEY, canNest, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { patch, run } from './ops.ts';
 import { itemKey, type PackNode } from './pack-tree.ts';
+import { openGroup, select } from './selection.ts';
 import FoldCaret from './FoldCaret.vue';
 import MemberRow from './MemberRow.vue';
 import PaneView from './PaneView.vue';
@@ -36,7 +37,7 @@ async function disableAll(): Promise<void> {
 // 新建分组并打开它的分组页：inside 为真时建在此分组里，否则建在顶层
 async function addGroup(inside: boolean): Promise<void> {
   const key = await newGroup(inside ? props.groupKey : undefined);
-  if (key) nav.group = key;
+  if (key) select(key);
 }
 
 // 分组里(含各级分组里)有保护名单里的组件时不能停用、不能删
@@ -53,7 +54,7 @@ const actions = computed<HeadAction[]>(() => [
 function remove(): void {
   if (!node.value) return;
   removeGroup(node.value.group.id);
-  nav.group = null;
+  select(null);
 }
 
 // 直接在此分组里的分组数

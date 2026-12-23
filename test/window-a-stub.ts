@@ -16,6 +16,12 @@ export const store = reactive({
   settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string> } },
 });
 
+// 当前页面和页面里的位置，没有离开检查
+export const nav = reactive({ page: '', at: null as string | null });
+export function openPage(page: string, at: string | null = null): void {
+  Object.assign(nav, { page, at });
+}
+
 // fox.compSet 收到的改动、fox.compRemove 收到的组件 id，和它们下一次的答复
 export const patches: ComponentPatch[] = [];
 export const removed: string[] = [];

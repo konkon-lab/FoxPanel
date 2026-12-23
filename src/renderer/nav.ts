@@ -1,18 +1,29 @@
-// 当前页面和组件页的选中项(给页面组件的跳转 API)。'home'、'components' 是预装的仪表盘、组件管理注册的页面 id。
+// 当前页面和页面里的位置(给页面组件的跳转 API)。位置是一段由该页解释的文字，宿主只保存和比较；
+// 页面以登记表为准，起始页是其中第一个。
 
-import { reactive, shallowRef } from 'vue';
+import { computed, reactive, shallowReactive, shallowRef } from 'vue';
+import { windows } from './windows.ts';
 
-// component = 组件页选中的组件 id，group = 选中的分组 key(两者最多一个)
 interface Destination {
-  page: string;
-  component: string | null;
-  group: string | null;
+  page: string;        // 页面 id；一个页面都没有登记时为空串
+  at: string | null;   // 页面里的位置；没有选中内容时为 null
 }
 
 type NavigationGuard = (next: Readonly<Destination>, proceed: () => void) => void;
 
-const current = shallowRef<Destination>({ page: 'home', component: null, group: null });
+const wanted = shallowRef('');                                      // 最近一次跳转到的页面 id
+const places = shallowReactive(new Map<string, string | null>());   // 各页面最近一次的位置，切到别的页面再回来时保留
 let guard: NavigationGuard | undefined;
+
+const placeOf = (page: string): string | null => places.get(page) ?? null;
+
+// 显示着的页面和位置：最近一次跳转到的页面没有登记时取登记表的第一个
+const here = computed<Destination>(() => {
+  const page = (windows.pages.find(p => p.id === wanted.value) ?? windows.pages[0])?.id ?? '';
+  return { page, at: placeOf(page) };
+});
+// 按值比较：登记表整批替换后 here 是新的对象，页面和位置不变
+const isHere = (d: Destination): boolean => here.value.page === d.page && here.value.at === d.at;
 
 // 当前详情可暂缓跳转，卸载时移除自身的检查。
 export function beforeNavigate(check: NavigationGuard): () => void {
@@ -20,45 +31,28 @@ export function beforeNavigate(check: NavigationGuard): () => void {
   return () => { if (guard === check) guard = undefined; };
 }
 
-// 页面与选中项一起更新，过期的确认不再执行。
+// 页面与位置一起更新，过期的确认不再执行。
 function navigate(next: Destination): void {
-  const from = current.value;
-  if (from.page === next.page && from.component === next.component && from.group === next.group) return;
+  const write = (): void => {
+    wanted.value = next.page;
+    places.set(next.page, next.at);
+  };
   const check = guard;
-  if (!check) {
-    current.value = next;
-    return;
-  }
+  if (!check || isHere(next)) return write();
+  const from = here.value;
   check(next, () => {
-    if (guard === check && current.value === from) current.value = next;
+    if (guard === check && isHere(from)) write();
   });
 }
 
-export const nav = reactive<Destination>({
-  get page() { return current.value.page; },
-  set page(id) { openPage(id); },
-  get component() { return current.value.component; },
-  set component(id) {
-    const from = current.value;
-    navigate({ ...from, component: id, group: id === null ? from.group : null });
-  },
-  get group() { return current.value.group; },
-  set group(key) {
-    const from = current.value;
-    navigate({ ...from, group: key, component: key === null ? from.component : null });
-  },
+export const nav = reactive({
+  get page(): string { return here.value.page; },
+  set page(id: string) { openPage(id); },
+  get at(): string | null { return here.value.at; },
 });
 
-export function openPage(id: string): void {
-  navigate({ ...current.value, page: id });
-}
-
-// 打开组件页并选中一个组件
-export function openComponent(id: string | null): void {
-  navigate({ page: 'components', component: id, group: null });
-}
-
-// 打开组件页并选中一个分组
-export function openGroup(key: string): void {
-  navigate({ page: 'components', component: null, group: key });
+// 切到一个页面；at 是页面里的位置，不写时沿用该页最近一次的位置。页面没有登记时抛出
+export function openPage(id: string, at: string | null = placeOf(id)): void {
+  if (!windows.pages.some(p => p.id === id)) throw new Error(`page ${id} is not registered`);
+  navigate({ page: id, at });
 }

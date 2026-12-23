@@ -87,7 +87,7 @@
 | `windows.ts` | 加载组件，页面、插槽、设置页登记表 `windows` |
 | `table.ts` | 登记表的排序、归属和整批替换；页面组件建表的 `createTable` |
 | `plan.ts` | 加载列表变了时重新加载哪些组件 |
-| `nav.ts` | 当前页面和组件页的选中项，跳转函数 |
+| `nav.ts` | 当前页面和页面里的位置，跳转函数和离开检查 |
 | `i18n/` | 文案表、`define`、`t`；宿主自己的文案(没有外壳时的提示、设置项控件的选项和按钮)在 `core.ts` |
 | `controls/` | 设置项控件 `SettingControl.vue` 和它用的下拉、分段按钮、步进器、滑块(`DropSelect.vue`、`SegButtons.vue`、`NumStep.vue`、`SliderControl.vue`，滑块停下后才交出值的 `settle.ts`)；`fields.ts` 算下拉选项(清单里的和取自表格的、音频设备、能选用的组件 `providerOptions`)、下拉里显示的值 `shownValue`，改一项设置并保存 `setConfig` |
 | `theme.ts`、`style.css` | Naive UI 主题、CSS 变量 |
@@ -109,7 +109,7 @@
 | `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、清单有误的 `broken`、`devMode`、组件进程状态 `host`)、`update`(更新状态)、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
 | `fox` | 主进程接口(`FoxApi`) |
 | `t`、`locale` | 取文案、当前界面语言 |
-| `nav`、`openPage`、`openComponent`、`openGroup`、`beforeNavigate` | 跳转与离开检查 |
+| `nav`、`openPage`、`beforeNavigate` | 跳转与离开检查 |
 | `windows` | 宿主的登记表：`pages`、`slots`、`settings` |
 | `createTable()` | 建一张登记表，交给别的组件往里放内容(见「登记表」) |
 | `money`、`amount` | 金额(不到 1 元显示 4 位小数，否则 2 位)和用量数字(带千分位)的显示 |
@@ -178,16 +178,14 @@
 
 ### 跳转
 
-`nav` 是 `{ page, component, group }`：当前页面 id、组件页选中的组件 id、选中的分组 key(后两个最多一个)。启动时 `page` 是 `home`。
+`nav` 是 `{ page, at }`：当前页面 id 和页面里的位置。位置是一段文字，由该页自己解释(组件页用它记选中的组件或分组)，没有选中内容时为 null；宿主只保存和比较，每个页面最近一次的位置在切走再回来时保留。启动时的页面是登记表里的第一个；最近一次跳转到的页面不再登记时，也取第一个。一个页面都没有登记时 `page` 为空串。
 
 | 函数 | 作用 |
 |---|---|
-| `openPage(id)` | 切到一个页面 |
-| `openComponent(id)` | 切到 `components` 页并选中这个组件 |
-| `openGroup(key)` | 切到 `components` 页并选中这个分组 |
-| `beforeNavigate((next, proceed) => …)` | 登记当前详情的离开检查，调用 `proceed()` 才继续跳转；返回撤销登记的函数 |
+| `openPage(id, at?)` | 切到一个页面和它里面的位置，`at` 不写时沿用该页最近一次的位置；页面没有登记时抛出错误。写 `nav.page` 与只写 `id` 相同 |
+| `beforeNavigate((next, proceed) => …)` | 登记当前详情的离开检查，`next` 是目标 `{ page, at }`，调用 `proceed()` 才继续跳转；返回撤销登记的函数。等待期间页面、位置或检查变了时，`proceed()` 不再起作用 |
 
-`nav.page` 指的页面没有登记时，外壳显示登记表里的第一个页面。
+打开组件或分组的详情经组件管理的 `components` 服务(见「组件页」)，宿主不认识任何页面的 id。
 
 ## 外壳
 
@@ -231,7 +229,9 @@
 
 `components/window-components`，页面 `components`。左边是组件树(`components/window-components/src/CompTree.vue`，宽 228px)，右边是选中的组件(同目录的 `CompView.vue`)或分组(`GroupView.vue`)。本页仅负责界面：开关、顺序、分组、设置、安装和卸载的规则在主进程，见 [组件管理](component-manager.md)。
 
-它提供主窗口服务 `components`(`WindowComponentsService`：各级的全部分组 `tree`(每个带上级分组的 key 和直接在它里面的组件)、显示名、打开一个组件或分组的详情 `openComponent` / `openGroup`、组件详情各节的登记表 `sections`、安装菜单和流程、最近一次操作的错误)，依赖管理、依赖图和往组件详情里放内容的组件用它。
+它提供主窗口服务 `components`(`WindowComponentsService`：各级的全部分组 `tree`(每个带上级分组的 key 和直接在它里面的组件)、显示名、打开一个组件或分组的详情 `openComponent` / `openGroup`、组件详情各节的登记表 `sections`、安装菜单和流程、最近一次操作的错误)，依赖管理、依赖图、打开组件详情的各页和往组件详情里放内容的组件用它。
+
+选中项在 `selection.ts`，由页面里的位置(`nav.at`，见「跳转」)得出：带冒号的是分组、组合包或「加载失败」的 key(`u:`、`p:`、`d:` 开头)，其余是组件 id。
 
 ### 组件树
 
@@ -264,7 +264,7 @@
 
 - 位置以领头的组件为准：主组件，没有主组件时是包里第一个组件。其余成员不看自己写在哪个分组里，都跟在它下面、按包里的顺序。
 - 有主组件的包：标题行是主组件(三角、包的图标、名字、状态灯)，点它打开主组件的详情；子组件缩进一层，左边一条细线。
-- 没有主组件的包：标题行是包名和组件数，点它打开组合包页(`PackView.vue`，`nav.group` 是 `p:<包的标识>`)；成员平级缩进在下面。
+- 没有主组件的包：标题行是包名和组件数，点它打开组合包页(`PackView.vue`，页面里的位置是 `p:<包的标识>`)；成员平级缩进在下面。
 - 点三角展开或收起，只记在内存里，默认展开，打开组件页时都展开。
 - 包里的组件行不能拖；拖标题行是拖整个包。
 - 搜索命中主组件或包名时保留整个包，只命中子组件时显示标题行和命中的子组件。搜索时拖标题行仍是拖整个包：拖的是包的领头组件，领头的没命中、没显示时也一样。

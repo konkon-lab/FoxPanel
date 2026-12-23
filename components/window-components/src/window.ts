@@ -2,7 +2,7 @@
 // 有设置组件时把开发者模式登记到设置页「常规」；加载时把开发者模式交给宿主。
 
 import { Puzzle } from '@lucide/vue';
-import { fox, openComponent, openGroup, store } from '@konkon-lab/foxpanel-window';
+import { fox, store } from '@konkon-lab/foxpanel-window';
 import type { WindowComponentsService, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { defineAll } from '../../_shared/window/i18n.ts';
 import { messages } from './i18n.ts';
@@ -10,6 +10,7 @@ import { nameOf, tree } from './comp-tree.ts';
 import { confirmInstall, installMenu, onInstallMenu, pending } from './install.ts';
 import { lastError } from './ops.ts';
 import { sections } from './sections.ts';
+import { openComponent, openGroup, PAGE } from './selection.ts';
 import { settingsService } from './settings.ts';
 import ComponentsPage from './ComponentsPage.vue';
 
@@ -32,7 +33,7 @@ export default {
   apply(ctx: WindowContext) {
     defineAll(ctx, ...messages);
     ctx.provide('components', service);
-    ctx.window.page({ id: 'components', title: { 'zh-Hans': '组件', 'zh-Hant': '元件', ja: 'コンポーネント', en: 'Components', ko: '컴포넌트' }, icon: Puzzle, component: ComponentsPage, order: 1 });
+    ctx.window.page({ id: PAGE,title: { 'zh-Hans': '组件', 'zh-Hant': '元件', ja: 'コンポーネント', en: 'Components', ko: '컴포넌트' }, icon: Puzzle, component: ComponentsPage, order: 1 });
     ctx.inject(['settings'], inner => {
       const sub = inner as WindowContext;
       const general = sub.settings.sections.general;

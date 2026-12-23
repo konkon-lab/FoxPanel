@@ -7,12 +7,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Package } from '@lucide/vue';
-import { nav, openComponent, openGroup } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { nameOf, packFolded, packTitle, setFolded } from './comp-tree.ts';
 import FoldCaret from './FoldCaret.vue';
 import { itemKey, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
+import { openComponent, openGroup, selection } from './selection.ts';
 import { dragging, dropGroup, dropRow, endDrag, lineOf, over, overGroup, startBlock, zoneOf } from './tree-drag.ts';
 import { packKey } from '../../_shared/window/packs.ts';
 
@@ -30,7 +30,7 @@ function openPack(p: PackNode): void {
   if (p.main) openComponent(p.main.id);
   else openGroup(keyOf(p));
 }
-const packOn = (p: PackNode): boolean => (p.main ? nav.component === p.main.id : nav.group === keyOf(p));
+const packOn = (p: PackNode): boolean => (p.main ? selection.component === p.main.id : selection.group === keyOf(p));
 // 放到组合包上：视为放到该包上(任一可见成员均代表该包)
 function dropPack(p: PackNode): void {
   const lead = p.all[0];
@@ -49,8 +49,8 @@ function edgeOf(g: TreeGroup): 'before' | 'after' | null {
   <div class="items" :style="{ '--depth': depth }">
     <template v-for="it in seg.items" :key="itemKey(it)">
       <div
-        v-if="it.kind === 'row'" class="node" :class="[{ moving, on: nav.component === it.row.id, off: !it.row.on, drag: dragging === it.row.id }, lineOf(it.row.id, seg)]"
-        role="treeitem" tabindex="0" draggable="true" :aria-current="nav.component === it.row.id ? 'page' : undefined"
+        v-if="it.kind === 'row'" class="node" :class="[{ moving, on: selection.component === it.row.id, off: !it.row.on, drag: dragging === it.row.id }, lineOf(it.row.id, seg)]"
+        role="treeitem" tabindex="0" draggable="true" :aria-current="selection.component === it.row.id ? 'page' : undefined"
         @click="openComponent(it.row.id)" @keydown.enter="openComponent(it.row.id)"
         @dragstart.stop="dragging = it.row.id" @dragend="endDrag"
         @dragover.prevent.stop="over = it.row.id" @drop.prevent.stop="dropRow(it.row.id, seg)"
@@ -64,8 +64,8 @@ function edgeOf(g: TreeGroup): 'before' | 'after' | null {
       >
         <div
           class="group" role="treeitem" tabindex="0" draggable="true"
-          :class="{ moving, on: nav.group === it.group.key, inner: zoneOf(it.group) === 'into' }"
-          :aria-expanded="!it.group.folded" :aria-current="nav.group === it.group.key ? 'page' : undefined"
+          :class="{ moving, on: selection.group === it.group.key, inner: zoneOf(it.group) === 'into' }"
+          :aria-expanded="!it.group.folded" :aria-current="selection.group === it.group.key ? 'page' : undefined"
           @click="openGroup(it.group.key)" @keydown.enter="openGroup(it.group.key)"
           @dragstart.stop="startBlock(it.group.key, $event)" @dragend="endDrag"
           @dragover.prevent.stop="overGroup(it.group, $event)" @dragleave="over = null" @drop.prevent.stop="dropGroup(it.group)"
@@ -93,8 +93,8 @@ function edgeOf(g: TreeGroup): 'before' | 'after' | null {
         </div>
         <div v-if="!packFolded(it.pack)" class="kids">
           <div
-            v-for="r in it.pack.rows" :key="r.id" class="node child" :class="{ on: nav.component === r.id, off: !r.on }"
-            role="treeitem" tabindex="0" draggable="false" :aria-current="nav.component === r.id ? 'page' : undefined"
+            v-for="r in it.pack.rows" :key="r.id" class="node child" :class="{ on: selection.component === r.id, off: !r.on }"
+            role="treeitem" tabindex="0" draggable="false" :aria-current="selection.component === r.id ? 'page' : undefined"
             @click="openComponent(r.id)" @keydown.enter="openComponent(r.id)"
           >
             <span class="name">{{ nameOf(r) }}</span>
