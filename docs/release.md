@@ -75,7 +75,7 @@
 | `src/worker.ts` | `worker.js` | esbuild，Node ESM；同一张名单里的模块不打进去 |
 | `src/` 以外的文件 | 原样复制 | `component.json`、布局、皮肤、语言数据等 |
 
-入口按源文件名认。每个组件打完后和清单对照(`scripts/build.ts` 的 `checkEntries`)：清单的各入口、图标、皮肤、数据指向的文件都要在产物里；`src/` 下名为 `page.ts`、`media.ts`、`panel.ts`、`window.ts`、`main.ts` 的文件清单里要写着对应的 `<名字>.js`。有不符的构建失败。`npm run pack:component` 打包前也核对清单指向的文件在不在。
+入口按源文件名认，名单在 `src/shared/entries.ts`。每个组件打包前和清单对照(`scripts/component-entries.ts` 的 `entryProblems`)：清单的各入口、图标、皮肤、数据指向的文件都要在产物里；`src/` 下名为 `page.ts`、`media.ts`、`panel.ts`、`window.ts`、`main.ts` 的文件清单里要写着对应的 `<名字>.js`。有不符的构建失败。单元测试(`test/entries.test.ts`)用同一个函数核对，并核对画布页面、工作线程由主进程代码引用，工作线程不按名字导入宿主提供的模块。`npm run pack:component` 打包前也核对清单指向的文件在不在。
 
 每个预装组件的构建产物里还有一份 npm 包的 `package.json`：包名取组件文件夹里那份 `package.json` 写的(`@konkon-lab/foxpanel-component-<名字>`)，其余字段按清单生成(`scripts/pack-component.ts` 的 `packageOf`，见 [组件市场](market.md#打包时生成的-packagejson))。
 

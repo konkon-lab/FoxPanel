@@ -22,9 +22,10 @@ import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, type BundleMeta } from './licenses.ts';
 import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, SKIP } from './pack-component.ts';
-import { ENTRY_NAMES, entryFile, LISTED_ENTRIES, type EntryName, type ListedEntry } from '../src/shared/entries.ts';
+import { entryProblems, hostImports } from './component-entries.ts';
+import { ENTRY_NAMES, type EntryName } from '../src/shared/entries.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
-import { hasCode, missingFiles } from '../src/main/components/store.ts';
+import { ComponentStore, hasCode } from '../src/main/components/store.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -115,14 +116,16 @@ async function buildPageCode(entry: string, dest: string, name: string, shared: 
 // 组件的工作线程。宿主提供的模块地址仅能在组件进程的主线程中解析，工作线程中按名称 import 无法找到：
 // 这些模块不打进去，产物里留着按名字的 import、require(含它们的子路径)时报错(工作线程按主线程传来的地址加载，类型用 import type)
 async function buildWorker(entry: string, outfile: string, shipped: boolean): Promise<void> {
-  const meta = await bundleCode({ ...componentCode, entryPoints: [entry], outfile, external: HOST_SHARED }, shipped);
-  const left = Object.values(meta.outputs).flatMap(o => o.imports).filter(i => i.external === true).map(i => i.path);
-  const bare = [...new Set(left.filter(p => HOST_SHARED.some(name => p === name || p.startsWith(`${name}/`))))];
+  const bare = hostImports(await bundleCode({ ...componentCode, entryPoints: [entry], outfile, external: HOST_SHARED }, shipped));
   if (bare.length) throw new Error(`${entry}：工作线程里不能按名字 import ${bare.join('、')}，要按主线程传来的地址加载`);
 }
 
-// 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)，产物和清单对照(checkEntries)；shipped = 包含在安装包中(打包进产物的 npm 包需收集许可证)
+// 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)；入口和清单不符时抛出异常(entryProblems)；
+// shipped = 包含在安装包中(打包进产物的 npm 包需收集许可证)
 async function buildComponent(dir: string, dest: string, shipped: boolean): Promise<void> {
+  const r = ComponentStore.read(dir);
+  const problems = r.ok ? entryProblems(r.manifest, dir) : r.errors;
+  if (problems.length) throw new Error(`${dir}：${problems.join('；')}`);
   const bundle = shipped ? bundleCode : build;
   const entry = (name: EntryName): string => path.join(dir, 'src', `${name}.ts`);
   const has = (name: EntryName): boolean => fs.existsSync(entry(name));
@@ -141,16 +144,6 @@ async function buildComponent(dir: string, dest: string, shipped: boolean): Prom
   };
   await Promise.all(ENTRY_NAMES.filter(has).map(name => make[name]()));
   fs.cpSync(dir, dest, { recursive: true, filter: f => path.relative(dir, f).split(path.sep)[0] !== 'src' });
-  checkEntries(dir, dest, LISTED_ENTRIES.filter(has));
-}
-
-// 构建产物和清单对照：清单指向的文件都在产物里，打成入口的源文件(built)清单里都写着；有不符的抛出异常
-function checkEntries(dir: string, dest: string, built: readonly ListedEntry[]): void {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dest, 'component.json'), 'utf8')));
-  if (!r.ok) throw new Error(`${dir}：${r.errors.join('；')}`);
-  const unlisted = built.filter(name => entryFile(r.manifest, name) !== `${name}.js`).map(name => `src/${name}.ts 打成了入口 ${name}.js，清单里没有写它`);
-  const problems = [...missingFiles(r.manifest, dest), ...unlisted];
-  if (problems.length) throw new Error(`${dir}：${problems.join('；')}`);
 }
 
 // 一个预装的组合包：pack.json 列的每个组件打到 dest 下同名的子文件夹，根目录的文件原样复制，再写包的 package.json。
