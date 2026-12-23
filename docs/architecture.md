@@ -42,7 +42,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 | 分组 | 预装组件 | 做什么 |
 |---|---|---|
-| base | `ime`、`keys`、`steamvr`、`osc`、`usage`、`telemetry` | 底座：输入法和键盘流程、按键渲染、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本、在线统计(见 [在线统计](telemetry.md))，别的组件用它们提供的服务 |
+| base | `ime`、`keys`、`steamvr`、`osc`、`usage`、`telemetry` | 底座：输入法和键盘流程、按键渲染、显示方(SteamVR 悬浮面板)、OSC 收发、用量账本，别的组件使用它们提供的服务；在线统计(见 [在线统计](telemetry.md))也在这一组，没有组件使用它 |
 | keyboard | `shell-classic`、`candidates`、`textfield`、`layout-d68`、`layout-t9` | 键盘面板的根组件(经典外壳)、候选栏、输入框、D68 布局、九宫格键盘 |
 | keyboard / sidebar | `side-quick`、`side-numpad`、`side-symbols`、`side-phrases`、`button-paste`、`button-theme` | 侧栏页(快捷设置、小键盘、特殊符号、常用语)和侧栏按钮(粘贴、日夜切换) |
 | keyboard / lang | `lang-zh`、`lang-en`、`lang-ja`、`lang-ko`、`lang-t9`、`lang-xiaohe` | 拼音、英文、日文、韩文、九宫格拼音、小鹤双拼 |
@@ -53,7 +53,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 ### 五层
 
-整个程序分五层，上面的层只依赖下面的层：
+整个程序分五层，上面的层只依赖下面的层；同一层之内能依赖什么按层约定(第 2 条)：
 
 | 层 | 是什么 | 有哪些 |
 |---|---|---|
@@ -65,8 +65,11 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 四条规则：
 
-1. **只往下依赖。**组件清单的 `requires`、`uses` 和选用的组件只指向同层的扩展点(见第 2 条)或下面的层；能力层的组件不引用功能，接入层的组件不引用能力层的组件。
-2. **同层的组件互不依赖，功能开出的扩展点除外。**键盘开出的扩展点是输入法组件定的四个远程服务——发送目标 `output`、语音输入 `dictation`、翻译 `translation`、外接输入引擎 `keyboard-engine`(约定在 `sdk/keyboard.ts`)——和键盘面板的插槽；键盘的扩展实现这些接口或挂进这些插槽，键盘不认识它们。别的面板的插槽同理。键盘的扩展属于键盘这个功能：除了实现扩展点，它还用键盘自己的服务——远程服务 `keyboard`、页面里的 `kb` 服务、`full-keys` 这样的布局名。「互不依赖」说的是不同的功能之间(键盘、截图翻译、游玩空间)，和扩展彼此之间。
+1. **只往下依赖。**组件清单的 `requires`、`uses`、`contributes` 和选用组件的设置项(`role: "provider"`)里的服务名，其提供者在下面的层，或在同一层里第 2 条允许的范围内，不在上面的层：能力层的组件不引用功能，接入层的组件不引用能力层的组件，平台服务层的组件不使用上面三层提供的服务。
+2. **同一层之内能依赖什么，按层约定。**
+   - 功能层：不同的功能(键盘、截图翻译、游玩空间)互不依赖，一个功能自己的组件之间可以依赖。功能可以开出扩展点：键盘开出的是输入法组件定的四个远程服务——发送目标 `output`、语音输入 `dictation`、翻译 `translation`、外接输入引擎 `keyboard-engine`(约定在 `sdk/keyboard.ts`)——和键盘面板的插槽，别的面板的插槽同理。功能只经扩展点使用扩展，不认识它们。扩展属于它所扩展的功能：除了实现扩展点，还可以使用这个功能自己的服务(远程服务 `keyboard`、页面里的 `kb` 服务、`full-keys` 这样的布局名)；扩展彼此之间互不依赖。
+   - 能力层、接入层：同层的组件互不依赖。
+   - 平台服务层：同层之间只有逐条登记的几处依赖，如主窗口的一页使用另一页提供的服务；此外互不依赖。
 3. **能力的约定属于平台的 SDK，不属于哪一个功能。**`translator`、`synthesizer`、`recognizer` 的状态和方法写在 `sdk/translation.ts`、`sdk/speech.ts`、`sdk/dictation.ts` 里，任何功能都能用。语音合成、语音输入、翻译三个组件是键盘的扩展，各用其中一种能力来实现键盘的一个扩展点；截图翻译直接用 `translator`，不经过翻译组件。
 4. **一种能力全程序只选用一次。**选用的结果是配置文件里的选用记录(服务名 → 选用的提供者，一个服务名一条)。用到一种能力的每个功能都在自己的设置里放一个选用组件的设置项(`role: "provider"`)，这些设置项读写的是同一条记录：在一处改，别处显示的随之改变。在用的提供者恰好一个、没有记录时它就是选用的，不必选择。
 
@@ -257,10 +260,10 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 
 | 服务 | 提供者 | 在哪里 | 谁在用 |
 |---|---|---|---|
-| `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `renderer: "keys"`、`requires: ["keys"]`，宿主把它包成等 `keys` 的插件、把数据交给 `keys.mount`) |
+| `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `renderer: "keys"`、`requires: ["keys"]`，宿主把它包成等 `keys` 的插件、把数据交给 `keys.mount`)；九宫格键盘(`requires`，在页面里 `inject` `keys`) |
 | `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的用选用的那个(规则和别的服务名一样) | 预装的拼音、英文、日文、韩文、小鹤双拼五种语言和 Windows 输入法组件(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
 | `t9-keys` | `yanuo.layout-t9` | 没有服务对象：布局名(九宫格)。页面代码自己画键 | 预装的九宫格拼音(`requires`) |
-| `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮(`requires`，在页面里 `inject: ['kb']`)；语音输入(`uses`，在组件进程里 `ctx.relay.use('keyboard')`) |
+| `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮、九宫格键盘(`requires`，在页面里 `inject: ['kb']`)；手柄输入(`requires`，在面板页面里 `inject` `kb`，在组件进程里 `ctx.relay.use('keyboard')`)；语音输入、Windows 输入法(`uses`，在组件进程里 `ctx.relay.use('keyboard')`) |
 | `output` | `yanuo.chatbox`、`yanuo.tts` | 远程服务：发送目标，登记了的同时都在用 | 输入法组件(`uses`，`ctx.relay.every('output')`) |
 | `keyboard-engine` | `yanuo.windows-ime` | 远程服务：外接输入引擎，同名的提供者里选用的那个生效 | 输入法组件(`uses`，`ctx.relay.use('keyboard-engine')`) |
 | `dictation` | `yanuo.asr` | 远程服务：语音输入，同名提供者中被选用者生效；语音输入组件在所选识别服务就绪后才登记 | 输入法组件(`uses`) |
