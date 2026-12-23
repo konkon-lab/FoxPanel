@@ -98,7 +98,7 @@ test('语音合成的清单：选用哪个合成服务是一个 provider 设置�
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const def = r.manifest.settings.find(d => d.key === 'provider');
   assert.deepEqual([def?.type, def?.type === 'provider' && def.service], ['provider', 'synthesizer']);
-  assert.deepEqual([r.manifest.window, r.manifest.provides, r.manifest.uses], [undefined, ['output'], ['synthesizer']]);
+  assert.deepEqual([r.manifest.window, r.manifest.provides, r.manifest.requires], [undefined, ['output'], { synthesizer: { optional: true } }]);
   assert.deepEqual(r.manifest.dashboard?.keys, ['provider', 'output', 'outputDevice', 'monitor', 'monitorDevice']);
 });
 

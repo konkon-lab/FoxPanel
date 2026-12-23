@@ -14,14 +14,12 @@
     "en": "Shows keys and the language panel from layout files",
     "ko": "레이아웃 파일로 키와 언어 패널을 표시"
   },
-  "version": "1.0.14",
+  "version": "1.0.15",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
     "keys"
   ],
-  "requires": [
-    "keyboard"
-  ],
+  "requires": { "keyboard": {} },
   "page": "page.js"
 }

@@ -519,7 +519,7 @@ test('组件进程状态变化：同一轮内多次变化仅推送一次列表�
 });
 
 test('主进程组件的设置：提供者开放的设置连同解密后的 secret 位于 exposed 中该服务名之下，config 中仅含自身设置；同一 secret 每次加载仅解密一次', async t => {
-  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud'] };
+  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: { cloud: {} } };
   const r = rig(t, dir => {
     writeComponent(dir, 'test.cloud', { page: undefined, provides: ['cloud'], config: config('cloud', true) });
     for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, { ...out, process: 'outs' });
@@ -543,7 +543,7 @@ test('主进程组件的设置：提供者开放的设置连同解密后的 secr
 });
 
 test('主进程组件的设置：自身设置项与提供者开放的 secret 同名时各自保留独立的值；提供者没写 expose 的服务不在 exposed 里，它的 secret 不解密', async t => {
-  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: ['cloud', 'vault'] };
+  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: { cloud: {}, vault: {} } };
   // 自己的 apiKey 是普通的文字设置
   const plain = { type: 'object', dict: { apiKey: { type: 'string', meta: { description: 'k', default: 'plain-text' } } } };
   const r = rig(t, dir => {
@@ -622,7 +622,7 @@ test('正在提供的功能：已启用且声明面板的组件有 panel；启�
     writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { sidepage: {} } } });
     writeComponent(dir, 'test.both', { page: undefined, main: 'main.js', provides: ['clock'], panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.side');
-    writeComponent(dir, 'test.needy', { requires: ['cloud'] });
+    writeComponent(dir, 'test.needy', { requires: { cloud: {} } });
     writeComponent(dir, 'test.off', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
     fs.writeFileSync(path.join(writeComponent(dir, 'test.skin', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
     writeComponent(dir, 'test.zone', { page: undefined, contributes: { clock: { zone: 'UTC' } } });
@@ -675,10 +675,10 @@ test('主窗口发起的变更同时启用依赖：启用或选用一个组件�
   const ids = ['test.cand', 'test.cloud', 'test.ime', 'test.synth', 'test.synth-b', 'test.tts'];
   const r = rig(t, dir => {
     writeComponent(dir, 'test.tts', serviceOf('output', { config: pickConfig }));
-    writeComponent(dir, 'test.synth', serviceOf('synth', { requires: ['cloud'] }));
+    writeComponent(dir, 'test.synth', serviceOf('synth', { requires: { cloud: {} } }));
     writeComponent(dir, 'test.synth-b', serviceOf('synth'));
     writeComponent(dir, 'test.cloud', serviceOf('cloud'));
-    writeComponent(dir, 'test.cand', { slot: 'candidates', requires: ['keyboard'] });
+    writeComponent(dir, 'test.cand', { slot: 'candidates', requires: { keyboard: {} } });
     writeComponent(dir, 'test.ime', serviceOf('keyboard'));
     // 候选栏插槽仅容纳一个部件的面板，始终启用
     writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true } } } });
@@ -730,7 +730,7 @@ test('主窗口打开一个组件：它必需的服务有只在这次运行加�
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const extra = writeComponent(root, 'dev.display', serviceOf('panels'));
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.pan', { requires: ['panels'] });
+    writeComponent(dir, 'test.pan', { requires: { panels: {} } });
     writeComponent(dir, 'test.vr', serviceOf('panels'));
   }, [extra]);
   r.manager.start();

@@ -74,7 +74,7 @@ test('DeepSeek 翻译服务的清单：提供 translator，设置只有模型，
   const r = parseManifest(raw);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
-  assert.deepEqual([m.provides, m.requires, m.uses, m.enabled], [['translator'], ['deepseek'], ['usage'], false]);
+  assert.deepEqual([m.provides, m.requires, m.enabled], [['translator'], { deepseek: {}, usage: { optional: true } }, false]);
   assert.deepEqual([m.settings.map(d => d.key), m.dashboard], [['model'], undefined]);
 });
 

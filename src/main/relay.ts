@@ -176,7 +176,7 @@ export class ServiceRelay {
   }
 
   // 有组件进程或页面用 use 订阅着 name 的状态(页面须仍处于登记状态且有权访问该服务)。
-  // 只数实际的订阅，不看清单、不数 every；和提供方把手上的 Serving.used(组件进程按清单 uses、requires 算)不是一回事
+  // 只数实际的订阅，不看清单、不数 every；和提供方把手上的 Serving.used(组件进程按清单 requires 算)不是一回事
   private subscribed(name: string): boolean {
     if (this.hostUsers.get(name)?.size) return true;
     for (const id of this.pageUsers.get(name) ?? []) {

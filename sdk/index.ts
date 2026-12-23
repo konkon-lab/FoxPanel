@@ -4,7 +4,7 @@
 // 全局服务(overlay、i18n，以及组件提供的服务如 kb、keys、osc)要在插件的 inject 里声明；其余挂在 ctx 上的直接可用。
 // 服务组件用 ctx.provide(名字, 对象) 提供服务，名字写进清单的 provides；用它的组件在清单写 requires、在插件写 inject。
 // 跨进程、跨页面用的服务走远程服务(ctx.relay)：提供方是主进程组件，名字同样写进清单的 provides；
-// 页面里的组件要用，清单的 requires(必须有)或 uses(没有也能工作)里要有这个名字。
+// 页面里的组件要用，清单的 requires 里要有这个名字(没有提供者也能工作的写 { "optional": true })。
 // 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面中的 kb 服务，及其定义的 output、dictation、translation、keyboard-engine 四个远程服务)位于 keyboard.ts；
 // 平台的三份能力约定(任何功能均可使用)：合成服务 synthesizer 位于 speech.ts，翻译服务 translator 位于 translation.ts，识别服务 recognizer 位于 dictation.ts，均由本文件一并导出。
 // 手柄输入的约定(显示方交给手柄输入面板的事件)位于 pad.ts。
@@ -40,7 +40,7 @@ export type { PadInput, PadKey } from './pad.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
-export type { ComponentForm, ComponentShape, DashboardCard, Manifest, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
+export type { ComponentForm, ComponentShape, DashboardCard, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
 export type { Messages } from '../src/shared/messages.ts';
 
 // ---------- 两边都有 ----------
@@ -128,7 +128,7 @@ export interface Serving<S> {
   // 待命时(排在后面)、宿主尚未通知时、撤销之后为 false；待命的登记仅能接收用 every 的组件指定给它的调用
   readonly active: boolean;
   watch(fn: (active: boolean) => void): () => void;   // 是否生效发生变化时回调(登记时不调用)；返回取消函数，撤销登记或组件卸载时自动取消
-  // 这个登记被用着：登记生效，并且有在用的组件在清单 uses 或 requires 里写了这个名字(按清单算，不看实际订阅)。
+  // 这个登记被用着：登记生效，并且有在用的组件在清单 requires 里写了这个名字(按清单算，不看实际订阅)。
   // 宿主尚未通知时、撤销之后为 false
   readonly used: boolean;
   // used 变了时回调(登记时不调用，订阅后自己读一次 used)；返回取消函数，撤销登记或组件卸载时自动取消
@@ -276,7 +276,7 @@ export interface I18nService {
   text(t: Text): string;     // 按界面语言取文案
 }
 
-// 按键渲染(预装的按键渲染组件提供，要 inject；清单写 requires: ["keys"])
+// 按键渲染(预装的按键渲染组件提供，要 inject；清单写 requires: { "keys": {} })
 export interface KeysService {
   // 把布局 JSON 画进布局组件 part 的插槽，返回卸载函数；layout = 布局组件的 JSON，由按键渲染校验
   mount(part: PageContext, layout: unknown): () => void;
@@ -336,7 +336,7 @@ export interface PageServices {
   bus: BusService;
   config: Record<string, unknown>;   // 设置(已补默认值，不含 secret)
   log(text: string, level?: LogLevel): void;   // 写进运行日志；级别默认 info
-  relay: RelayService;       // 只有 use；名字要在本组件清单的 requires 或 uses 里
+  relay: RelayService;       // 只有 use；名字要在本组件清单的 requires 里
   state: ReadStateService;   // 本组件主进程部分发布的状态
 }
 
@@ -352,7 +352,7 @@ export type CanvasContext = Context & Pick<PageServices, 'id' | 'config' | 'stor
 export interface AppService {
   readonly info: AppInfo;                       // 最新的一份
   watch(fn: (info: AppInfo) => void): () => void;   // 变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  // 开关一个装着的组件：仅操作该组件，不一并启用其必需的服务和选用的组件。只能开关提供了本组件清单 requires、uses 里写的服务的组件，其他组件不在此接口的控制范围内
+  // 开关一个装着的组件：仅操作该组件，不一并启用其必需的服务和选用的组件。只能开关提供了本组件清单 requires 里写的服务的组件，其他组件不在此接口的控制范围内
   setOn(id: string, on: boolean): void;
   clipboard: { read(): Promise<string>; write(text: string): void };   // 系统剪贴板的文字；读不了时为空串
 }
@@ -396,7 +396,7 @@ export interface UsageEntry {
 export type UsageBook = Record<string, Record<string, Record<string, UsageTotal>>>;
 
 // 用量(预装的用量组件提供)：记一笔，按天、按项汇总，主窗口在组件详情里显示；用量单位和币种写在清单的 usage 里。
-// 用量组件没开时没有这个服务，记用量的组件在清单写 uses: ["usage"]，用 ctx.get('usage')?.add(...)
+// 用量组件没开时没有这个服务，记用量的组件在清单写 requires: { "usage": { "optional": true } }，用 ctx.get('usage')?.add(...)
 export interface UsageService {
   add(entry: UsageEntry): void;
 }
@@ -511,8 +511,8 @@ export interface MainServices {
   bus: BusService;
   id: string;                                   // 本组件 id
   config: Record<string, unknown>;              // 本组件的设置，含解密后的 secret
-  // 清单 requires 的服务交出的设置：服务名 → 提供它的组件在设置项上写了 expose 的那些项(secret 是解密后的，没填是空串)；
-  // 提供者一项都没写的服务名不在里面，uses 的服务不给
+  // 清单 requires 里必需的服务交出的设置：服务名 → 提供它的组件在设置项上写了 expose 的那些项(secret 是解密后的，没填是空串)；
+  // 提供者一项都没写的服务名不在里面，可选的服务不给
   exposed: { readonly [service: string]: Readonly<Record<string, unknown>> | undefined };
   dataDir: string;                              // 数据文件夹(绝对路径)
   appDir: string;                               // 程序目录(随程序带的 vendor 等)

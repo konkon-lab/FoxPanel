@@ -1,6 +1,6 @@
 // npm 上的组件包和组合包(docs/market.md)：包名、关键词、package.json 的 foxpanel 字段(市场用的摘要)。
 
-import { COMPONENT_FORMS, isComponentId, shapeOf, type ComponentForm, type Manifest } from './manifest.ts';
+import { COMPONENT_FORMS, isComponentId, needsOf, shapeOf, type ComponentForm, type Manifest } from './manifest.ts';
 import type { PackManifest, PackMember } from './pack.ts';
 import { isText, SLUG, type Text } from './schema.ts';
 import { isObject } from './util.ts';
@@ -24,7 +24,7 @@ export interface MarketSummary {
   description?: Text;
   code: boolean;            // 带代码
   provides?: string[];
-  requires?: string[];
+  requires?: string[];      // 必需的服务名(可选的不列)
 }
 
 const strings = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every(x => typeof x === 'string') ? v as string[] : undefined);
@@ -54,7 +54,8 @@ export function summaryOf(m: Manifest, code: boolean): MarketSummary {
   const out: MarketSummary = { id: m.id, ...shapeOf(m), name: m.name, code };
   if (m.description !== undefined) out.description = m.description;
   if (m.provides) out.provides = m.provides;
-  if (m.requires) out.requires = m.requires;
+  const requires = needsOf({ requires: m.requires ?? {} });
+  if (requires.length) out.requires = requires;
   return out;
 }
 

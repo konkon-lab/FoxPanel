@@ -624,7 +624,7 @@ const FILL_PAGE = (id: string): string => `export default {
 // 检查用的侧栏页的清单：要 keyboard 服务，有一项开关设置 send
 const NOTE_MANIFEST = {
   id: NOTE_ID, slot: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT',
-  requires: ['keyboard'], page: 'page.js', icon: 'icon.svg',
+  requires: { keyboard: {} }, page: 'page.js', icon: 'icon.svg',
   config: { type: 'object', dict: { send: { type: 'boolean', meta: { description: 'Send', default: false } } } },
 };
 const NOTE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5z"/></svg>';
@@ -654,14 +654,13 @@ export const displayConfig = (): Record<string, unknown> => ({ limit: PANELS_LIM
 
 // 仅供本检查使用的三块面板：一块在清单里写了 requires panels(其页面可访问远程服务 panels)，另两块填充用面板不依赖任何服务
 export function seedPanels(): SeedPanel[] {
-  const manifest = (id: string, name: string, requires: string[]): Record<string, unknown> => ({
-    id, name, version: '1.0.0', author: 'smoke', license: 'MIT',
-    ...(requires.length ? { requires } : {}),
+  const manifest = (id: string, name: string, requires: Record<string, object>): Record<string, unknown> => ({
+    id, name, version: '1.0.0', author: 'smoke', license: 'MIT', requires,
     panel: { page: 'panel.js', width: 320, height: 240 },
   });
   return [
-    { id: PROBE_ID, manifest: manifest(PROBE_ID, 'Smoke probe', ['panels']), page: PROBE_PAGE },
-    ...FILL_IDS.map((id, i) => ({ id, manifest: manifest(id, `Smoke fill ${i + 1}`, []), page: FILL_PAGE(id) })),
+    { id: PROBE_ID, manifest: manifest(PROBE_ID, 'Smoke probe', { panels: {} }), page: PROBE_PAGE },
+    ...FILL_IDS.map((id, i) => ({ id, manifest: manifest(id, `Smoke fill ${i + 1}`, {}), page: FILL_PAGE(id) })),
   ];
 }
 

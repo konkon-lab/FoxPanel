@@ -253,7 +253,7 @@ test('百炼识别服务的清单：提供 recognizer，由语音输入选用；
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-bailian', false, 'main.js', undefined, undefined]);
-  assert.deepEqual([m.provides, m.requires, m.uses], [['recognizer'], ['aliyun'], ['usage']]);
+  assert.deepEqual([m.provides, m.requires], [['recognizer'], { aliyun: {}, usage: { optional: true } }]);
   assert.deepEqual(m.settings.map(d => d.key), ['model', 'language']);
   const model = m.settings.find(d => d.key === 'model');
   assert.ok(model?.type === 'select');

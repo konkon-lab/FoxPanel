@@ -197,7 +197,7 @@ interface Mounted {
 }
 
 // 开着、清单里写了用翻译服务的组件
-const USER = { id: 'yanuo.mt', active: true, manifest: { uses: ['translator'] } };
+const USER = { id: 'yanuo.mt', active: true, manifest: { requires: { translator: { optional: true } } } };
 
 // 主进程部分运行于模拟上下文：translate 模拟翻译组件发起调用，send 模拟主窗口发送总线消息，select 切换是否被选用，
 // components 换装着的组件，dispose 像宿主那样卸载、等清理做完；published 是它发布过的状态

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { groupsIn, isGroup } from '../src/shared/groups.ts';
-import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { isPackName } from '../src/shared/market.ts';
 
 // 用仓库里的预装列表和预装组件的清单查：components/ 下的组件(含组合包里的)与预装列表一一对应；
@@ -87,10 +87,10 @@ test('预装列表的默认顺序：语言组件里拼音排最前(没选过语�
   assert.equal(listed.find(id => folders.get(id)?.contributes?.['keyboard'] !== undefined), 'yanuo.lang-zh');
 });
 
-test('预装组件必需的服务：清单 requires 里的每个名字，预装组件里都有别的组件提供', () => {
+test('预装组件必需的服务：清单 requires 里没写 optional 的每个名字，预装组件里都有别的组件提供', () => {
   let checked = 0;
   for (const m of manifests) {
-    for (const name of m.requires ?? []) {
+    for (const name of needsOf(m)) {
       checked++;
       assert.notDeepEqual(providersOf(name, m.id), [], `${m.id} 必需的 ${name} 没有预装组件提供`);
     }
@@ -121,7 +121,7 @@ test('交出设置的服务：aliyun 的提供者交出 apiKey、domain，deepse
     assert.deepEqual(exposedKeys(provider), keys, `${provider.id} 交出的设置项`);
     // 密钥是 secret，交出的是解密后的值
     assert.equal(provider.settings.find(d => d.key === 'apiKey')?.type, 'secret', `${provider.id} 的 apiKey`);
-    const using = manifests.filter(m => m.requires?.includes(name));
+    const using = manifests.filter(m => needsOf(m).includes(name));
     users[name] = using.map(m => m.id).sort();
     for (const m of using) assert.ok(m.main, `${m.id} requires ${name}，要有 main 入口才读得到交出的设置`);
   }
@@ -133,10 +133,10 @@ test('交出设置的服务：aliyun 的提供者交出 apiKey、domain，deepse
   assert.deepEqual(manifests.filter(m => exposedKeys(m).length).map(m => m.id).sort(), ['yanuo.aliyun', 'yanuo.deepseek']);
 });
 
-test('输入法会用的服务：清单 uses 里的每个名字，预装组件里都有组件提供', () => {
+test('输入法会用的服务：清单 requires 里均为可选，每个名字在预装组件里都有组件提供', () => {
   const ime = manifests.find(m => m.id === IME) ?? assert.fail('预装列表里没有输入法组件');
-  assert.deepEqual(ime.uses, ['output', 'dictation', 'translation', 'keyboard-engine']);
-  assert.deepEqual(Object.fromEntries((ime.uses ?? []).map(name => [name, providersOf(name, IME).sort()])), {
+  assert.deepEqual(needsOf(ime), []);
+  assert.deepEqual(Object.fromEntries(wantsOf(ime).map(name => [name, providersOf(name, IME).sort()])), {
     output: ['yanuo.chatbox', 'yanuo.tts'],
     dictation: ['yanuo.asr'],
     translation: ['yanuo.mt'],

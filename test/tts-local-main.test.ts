@@ -60,7 +60,7 @@ async function mount(t: TestContext, o: Options = {}) {
   const disposers: (() => unknown)[] = [];
   const handlers = new Map<string, (data?: unknown) => void>();
   const stored = new Map<string, unknown>(o.stored === undefined ? [] : [['voice', o.stored]]);
-  const components = [{ active: o.used !== false, manifest: { uses: ['synthesizer'] } }];
+  const components = [{ active: o.used !== false, manifest: { requires: { synthesizer: { optional: true } } } }];
   const info = { locale: 'zh-Hans', components };
   // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
   const served = new ServedTable(info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
@@ -83,7 +83,7 @@ async function mount(t: TestContext, o: Options = {}) {
       served.setActive('synthesizer', 'yanuo.tts-local', on);
     },
     use(on: boolean): void {
-      components[0] = { active: on, manifest: { uses: ['synthesizer'] } };
+      components[0] = { active: on, manifest: { requires: { synthesizer: { optional: true } } } };
       served.setInfo(info as unknown as AppInfo);
     },
     // 最近发布的状态；经宿主复制和界面侧收窄后内容不变

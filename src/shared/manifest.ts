@@ -97,14 +97,20 @@ export interface PanelDecl {
 // 清单最外层认的字段
 const FIELDS: ReadonlySet<string> = new Set([
   'id', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
-  'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires', 'uses',
+  'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires',
 ]);
 
-// 组件必需的服务名：清单 requires 里的，加上 contributes 里给了数据的
-export const needsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[] => [...new Set([...m.requires ?? [], ...Object.keys(m.contributes ?? {})])];
+// 对一个服务的依赖：默认为必需，没有提供者时组件不加载；optional 表示没有提供者也能工作
+export interface Need {
+  optional?: true;
+}
 
-// 组件用到的全部服务名：必需的，加上清单 uses 里的(没有提供者也能工作)
-export const wantsOf = (m: Pick<Manifest, 'requires' | 'uses' | 'contributes'>): string[] => [...new Set([...needsOf(m), ...m.uses ?? []])];
+// 组件必需的服务名：清单 requires 里没写 optional 的，加上 contributes 里给了数据的
+export const needsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[] =>
+  [...new Set([...Object.entries(m.requires ?? {}).filter(([, need]) => !need.optional).map(([name]) => name), ...Object.keys(m.contributes ?? {})])];
+
+// 组件用到的全部服务名：必需的在前，可选的在后
+export const wantsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[] => [...new Set([...needsOf(m), ...Object.keys(m.requires ?? {})])];
 
 export interface Manifest {
   id: string;
@@ -124,7 +130,7 @@ export interface Manifest {
   icon?: string;                                  // 图标(svg)，组件包内的相对路径
   slot?: string;                                  // 部件：挂进面板清单 panel.slots 里这个名字的插槽，要有 page 或 data
   data?: string;                                  // 没有页面代码的部件的数据(JSON)，组件包内的相对路径；由 renderer 这个服务来画
-  renderer?: string;                              // 画 data 的服务名(清单 requires 里有)
+  renderer?: string;                              // 画 data 的服务名(清单 requires 里必需的)
   skin?: string;                                  // 皮肤 css，组件包内的相对路径
   contributes?: Record<string, unknown>;          // 给服务的数据：服务名 → 数据(格式由提供那个服务的组件校验)；这些服务名和 requires 一样算必需的
   accepts?: Record<string, Text>;                 // 别的组件在 contributes 里给本组件提供的服务的数据叫什么：服务名 → 名字(界面上当那些组件的类别)
@@ -134,8 +140,7 @@ export interface Manifest {
   usage?: UsageDecl;                              // 记用量的组件：币种和用量单位
   dashboard?: DashboardCard;                      // 仪表盘上的快捷设置卡
   provides?: string[];                            // 提供的服务名；布局组件写的是给语言组件依赖的布局名
-  requires?: string[];                            // 要用的服务名；没有开着的服务组件提供时不加载
-  uses?: string[];                                // 会用的服务名：没有提供者也照常加载，页面中的组件声明后方可访问该远程服务
+  requires?: Record<string, Need>;                // 用到的服务：服务名 → 是否必需；页面中的组件声明后方可访问该远程服务
 }
 
 // 仪表盘上的快捷设置卡：组件关着时也显示(开关在卡片上)
@@ -198,12 +203,21 @@ const PANEL_ZOOM_MAX = 2;
 const isPanelSide = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= PANEL_SIDE_MIN && v <= PANEL_SIDE_MAX;
 const isPanelMeters = (v: unknown): v is number => typeof v === 'number' && v >= PANEL_METERS_MIN && v <= PANEL_METERS_MAX;
 
-// provides / requires / uses：服务名数组，重复的只留一个；没写时为 undefined
-function parseServices(raw: unknown, key: string, errors: string[]): string[] | undefined {
+// provides：服务名数组，重复的只留一个；没写时为 undefined
+function parseProvides(raw: unknown, errors: string[]): string[] | undefined {
   if (raw === undefined) return undefined;
   if (Array.isArray(raw) && raw.every(isServiceName)) return [...new Set(raw)];
-  errors.push(`${key} 应为服务名数组(小写字母、数字和 -)`);
+  errors.push('provides 应为服务名数组(小写字母、数字和 -)');
   return undefined;
+}
+
+// requires：用到的服务，每个服务名下是 {} 或 { "optional": true }；没写时为空
+function parseRequires(raw: unknown, errors: string[]): Record<string, Need> {
+  if (raw === undefined) return {};
+  const isNeed = (v: unknown): v is Need => isObject(v) && Object.entries(v).every(([key, on]) => key === 'optional' && on === true);
+  if (isObject(raw) && Object.keys(raw).every(isServiceName) && Object.values(raw).every(isNeed)) return raw as Record<string, Need>;
+  errors.push('requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)');
+  return {};
 }
 
 // usage：币种和各用量的单位名；没写时为 undefined
@@ -339,9 +353,8 @@ export function parseManifest(raw: unknown): ManifestResult {
   const { description, repository, bugs, enabled } = raw;
   if (description !== undefined && !isText(description)) errors.push('description 格式无效');
 
-  const provides = parseServices(raw['provides'], 'provides', errors);
-  const requires = parseServices(raw['requires'], 'requires', errors);
-  const uses = parseServices(raw['uses'], 'uses', errors);
+  const provides = parseProvides(raw['provides'], errors);
+  const requires = parseRequires(raw['requires'], errors);
   if (repository !== undefined && !isWebUrl(repository)) errors.push('repository 应为 http / https 地址');
   if (bugs !== undefined && !isWebUrl(bugs)) errors.push('bugs 应为 http / https 地址');
   if (enabled !== undefined && typeof enabled !== 'boolean') errors.push('enabled 应为 true / false');
@@ -366,11 +379,11 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (slot === undefined && has('data')) errors.push('data 须与 slot 同时声明');
   if (slot !== undefined && has('skin')) errors.push('皮肤不挂载到插槽，skin 与 slot 不能同时声明');
   if (slot === undefined && has('page') && !provides?.length) errors.push('page 为面板页面代码：须与 slot 同时声明(部件)，或清单声明 provides(在面板页面中提供服务)；主窗口代码应声明于 window');
-  // 没有页面代码的部件：数据交给 requires 里的一个服务来画
+  // 没有页面代码的部件：数据交给 requires 里必需的一个服务来画
   const renderer = raw['renderer'];
   if (has('data') !== has('renderer')) errors.push('data 与 renderer 须同时声明');
   else if (has('data') && has('page')) errors.push('data 为无页面代码部件的数据，不能与 page 同时声明');
-  else if (renderer !== undefined && !(isServiceName(renderer) && requires?.includes(renderer))) errors.push('renderer 应为清单 requires 中声明的服务名');
+  else if (renderer !== undefined && !(isServiceName(renderer) && needsOf({ requires }).includes(renderer))) errors.push('renderer 应为清单 requires 中声明的必需服务名');
   const contributes = raw['contributes'];
   if (contributes !== undefined && !(isObject(contributes) && Object.keys(contributes).every(isServiceName))) errors.push('contributes 应为 { 服务名: 数据 }');
   // 别的组件给本组件提供的服务的数据叫什么
@@ -394,8 +407,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (isWebUrl(repository)) manifest.repository = repository;
   if (isWebUrl(bugs)) manifest.bugs = bugs;
   if (provides) manifest.provides = provides;
-  if (requires?.length) manifest.requires = requires;
-  if (uses?.length) manifest.uses = uses;
+  if (Object.keys(requires).length) manifest.requires = requires;
   if (paths.page !== undefined) manifest.page = paths.page;
   if (paths.media !== undefined) manifest.media = paths.media;
   if (paths.window !== undefined) manifest.window = paths.window;

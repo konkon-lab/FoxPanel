@@ -10,7 +10,7 @@ import { synthesize } from '../components/deepseek/shared/tts.ts';
 import { wavFile } from '../components/_shared/wav.ts';
 import asrPlugin from '../components/deepseek/asr/src/main.ts';
 import ttsPlugin from '../components/deepseek/tts/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { needsOf, parseManifest } from '../src/shared/manifest.ts';
 import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
 interface Sent {
@@ -172,7 +172,7 @@ test('DeepSeek 组件的清单：提供 deepseek，密钥写了 expose；三个 
   for (const name of ['tts', 'asr', 'mt']) {
     const user = parseManifest(readManifest(name));
     assert.ok(user.ok, name);
-    assert.deepEqual(user.manifest.requires, ['deepseek'], name);
+    assert.deepEqual(needsOf(user.manifest), ['deepseek'], name);
     assert.deepEqual(user.manifest.settings.filter(d => d.key === 'apiKey' || d.expose), [], name);
   }
 });
@@ -262,7 +262,7 @@ test('DeepSeek 识别服务的清单：提供 recognizer，由语音输入选用
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-deepseek', false, 'main.js', undefined, undefined]);
-  assert.deepEqual([m.provides, m.requires, m.uses], [['recognizer'], ['deepseek'], ['usage']]);
+  assert.deepEqual([m.provides, m.requires], [['recognizer'], { deepseek: {}, usage: { optional: true } }]);
   // 清单里没有 config：密钥读 deepseek 服务交出的
   assert.equal('config' in (raw as object), false);
 });

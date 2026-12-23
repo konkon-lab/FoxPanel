@@ -144,7 +144,7 @@ export interface IdleKeyNotice {
   repeat: boolean;
 }
 
-// 页面里的输入状态和操作(输入法组件的页面部分提供，要 inject；清单里写 requires: ["keyboard"])
+// 页面里的输入状态和操作(输入法组件的页面部分提供，要 inject；清单里写 requires: { "keyboard": {} })
 export interface KbService {
   readonly state: Readonly<KeyboardState>;   // 响应式(Vue reactive)，用 Vue 的组件可以直接在 computed 里读；也可以监听 kb/change
   readonly pack: ImePack;                    // 当前语言

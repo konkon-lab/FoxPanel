@@ -26,7 +26,7 @@ export interface HostComponent {
   file: string;                       // main 入口的绝对路径
   mtime: number;                      // 入口文件的修改时间(毫秒)，读不到时 0
   config: Record<string, unknown>;    // 本组件的设置，含解密后的 secret
-  // 清单 requires 的服务交出的设置：服务名 → 设置项(含解密后的 secret)；提供者一项都没交出的服务名不在里面
+  // 清单 requires 里必需的服务交出的设置：服务名 → 设置项(含解密后的 secret)；提供者一项都没交出的服务名不在里面
   exposed: Record<string, Record<string, unknown>>;
 }
 
@@ -48,7 +48,7 @@ export interface AppInfo {
 
 // 主进程组件要宿主做的事(带 req 的要回 reply)：开关一个组件、读写系统剪贴板
 export type AppRequest =
-  // component = 发这条消息的组件；id 的清单 provides 里要有 component 的清单 requires、uses 里写了的服务名，否则不执行
+  // component = 发这条消息的组件；id 的清单 provides 里要有 component 的清单 requires 里写了的服务名，否则不执行
   | { t: 'setOn'; component: string; id: string; on: boolean }
   | { t: 'clipRead'; req: number }                                // 返回剪贴板中的文字，无法读取时返回空串
   | { t: 'clipWrite'; text: string };

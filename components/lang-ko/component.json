@@ -2,10 +2,10 @@
   "id": "yanuo.lang-ko",
   "name": "두벌식",
   "description": { "zh-Hans": "韩文输入法语言包", "zh-Hant": "韓文輸入法語言包", "ja": "韓国語入力の言語パック", "en": "Korean input language pack", "ko": "한국어 입력 언어 팩" },
-  "version": "1.0.5",
+  "version": "1.0.6",
   "author": "yanuo",
   "license": "MIT",
-  "requires": ["full-keys"],
+  "requires": { "full-keys": {} },
   "contributes": {
     "keyboard": {
       "short": "두",

@@ -14,7 +14,7 @@ const MEDIA_PERMISSIONS: Record<'audio' | 'video', { request: readonly SenderKin
   video: { request: ['media'], check: ['media', 'window'] },
 };
 
-// 一个窗口是谁；ids 是这一页加载的组件 id，remotes 是这些组件可访问的远程服务名(清单 requires 和 uses 里的)；panel 是面板 id，
+// 一个窗口是谁；ids 是这一页加载的组件 id，remotes 是这些组件可访问的远程服务名(清单 requires 里的)；panel 是面板 id，
 // 画布页面的 component 是开它的组件 id(ids 里只有它)
 export type SenderInfo =
   | { kind: 'window' }

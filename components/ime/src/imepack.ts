@@ -1,6 +1,6 @@
 // 输入语言：语言组件清单里给 keyboard 服务的数据(contributes.keyboard)的校验，当前语言和模式，用到的 rime 方案。
 
-import type { ImeDef, ImePack, Labels, PackMode, Text, UiLang } from '@konkon-lab/foxpanel-sdk';
+import type { ImeDef, ImePack, Labels, Manifest, PackMode, Text, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 import { HANGUL_KEYS } from './hangul.ts';
 
@@ -16,7 +16,10 @@ export interface LayoutOffer {
   provides: readonly string[];
 }
 
-// 一种语言用的键盘布局：清单 requires 里的名字由哪个布局组件生效着提供；一个都没有时为 null
+// 清单 requires 里必需的服务名：语言组件和外接输入引擎的组件把布局名写在其中
+export const requiredOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entries(m.requires ?? {}).filter(([, need]) => !need.optional).map(([name]) => name);
+
+// 一种语言用的键盘布局：必需的服务名 requires 由哪个布局组件生效着提供；一个都没有时为 null
 export function layoutOf(requires: readonly string[], layouts: readonly LayoutOffer[]): string | null {
   return layouts.find(l => l.provides.some(name => requires.includes(name)))?.id ?? null;
 }

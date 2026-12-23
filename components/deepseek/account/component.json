@@ -8,7 +8,7 @@
     "en": "Wraps the DeepSeek key for other components",
     "ko": "다른 컴포넌트에 DeepSeek 키를 제공하는 서비스"
   },
-  "version": "1.4.1",
+  "version": "1.4.2",
   "author": "yanuo",
   "license": "MIT",
   "provides": [

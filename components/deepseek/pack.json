@@ -7,7 +7,7 @@
     "en": "DeepSeek synthesis, recognition and translation, sharing one key",
     "ko": "DeepSeek의 합성, 인식, 번역 서비스. 키 하나를 함께 사용합니다"
   },
-  "version": "1.4.1",
+  "version": "1.4.2",
   "author": "yanuo",
   "license": "MIT",
   "components": [

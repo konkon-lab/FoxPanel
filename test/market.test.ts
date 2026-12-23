@@ -41,15 +41,15 @@ test('foxpanel 字段的 of：部件和数据须包含合格的插槽名、服�
   assert.deepEqual(parseSummary({ ...base, form: 'skin' }), { ...base, form: 'skin' });
 });
 
-test('foxpanel 字段由清单生成：形式和 of 依据 shapeOf，包含说明、provides、requires；读取结果与原值一致', () => {
+test('foxpanel 字段由清单生成：形式和 of 依据 shapeOf，包含说明、provides、requires 里必需的服务名；读取结果与原值一致', () => {
   const base = { name: 'x', version: '1.0.0', author: 'a', license: 'MIT' };
   const cases: [Record<string, unknown>, Record<string, unknown>][] = [
-    [{ id: 'a.side', slot: 'sidepage', page: 'page.js', requires: ['keyboard'] }, { form: 'part', of: 'sidepage', requires: ['keyboard'] }],
-    [{ id: 'a.zh', contributes: { keyboard: {} }, requires: ['full-keys'] }, { form: 'data', of: 'keyboard', requires: ['full-keys'] }],
+    [{ id: 'a.side', slot: 'sidepage', page: 'page.js', requires: { usage: { optional: true }, keyboard: {} } }, { form: 'part', of: 'sidepage', requires: ['keyboard'] }],
+    [{ id: 'a.zh', contributes: { keyboard: {} }, requires: { 'full-keys': {} } }, { form: 'data', of: 'keyboard', requires: ['full-keys'] }],
     [{ id: 'a.clock', panel: { page: 'panel.js', width: 480, height: 200 } }, { form: 'panel' }],
     [{ id: 'a.warm', skin: 'skin.css', description: '暖色' }, { form: 'skin', description: '暖色' }],
     [{ id: 'a.win', window: 'window.js' }, { form: 'window' }],
-    [{ id: 'a.out', main: 'main.js', provides: ['output'] }, { form: 'service', provides: ['output'] }],
+    [{ id: 'a.out', main: 'main.js', provides: ['output'], requires: { usage: { optional: true } } }, { form: 'service', provides: ['output'] }],
   ];
   for (const [fields, more] of cases) {
     const r = parseManifest({ ...base, ...fields });

@@ -14,7 +14,7 @@
     "en": "Core of the input method",
     "ko": "입력기의 핵심 컴포넌트"
   },
-  "version": "1.2.3",
+  "version": "1.2.4",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
@@ -29,12 +29,12 @@
       "ko": "언어"
     }
   },
-  "uses": [
-    "output",
-    "dictation",
-    "translation",
-    "keyboard-engine"
-  ],
+  "requires": {
+    "output": { "optional": true },
+    "dictation": { "optional": true },
+    "translation": { "optional": true },
+    "keyboard-engine": { "optional": true }
+  },
   "main": "main.js",
   "page": "page.js",
   "window": "window.js",

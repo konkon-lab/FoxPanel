@@ -7,9 +7,9 @@ import type { AppInfo } from '../src/shared/host-protocol.ts';
 
 type Row = AppInfo['components'][number];
 
-// 应用信息里的一个组件：active 是在用，uses、requires 是清单里写的服务名
-function row(id: string, active: boolean, manifest: { uses?: string[]; requires?: string[] } = {}): Row {
-  return { id, name: id, dir: '', manifest: { id, name: id, version: '1.0.0', ...manifest }, on: active, active, serves: [] } as unknown as Row;
+// 应用信息里的一个组件：active 是在用，requires 是清单里写的服务
+function row(id: string, active: boolean, requires: NonNullable<Row['manifest']['requires']> = {}): Row {
+  return { id, name: id, dir: '', manifest: { id, name: id, version: '1.0.0', requires }, on: active, active, serves: [] } as unknown as Row;
 }
 const infoOf = (...components: Row[]): AppInfo => ({ version: '0.0.0', packaged: false, locale: 'zh-Hans', components });
 
@@ -35,14 +35,14 @@ function rig(info: AppInfo = infoOf()) {
   return { table, owner, link, serving, events, errors };
 }
 
-const USER = row('b.user', true, { uses: ['translator'] });
+const USER = row('b.user', true, { translator: { optional: true } });
 
-test('被用着：生效并且有在用的组件在清单 uses 或 requires 里写了这个名字；宿主没通知生效之前为假，登记时不回调', () => {
+test('被用着：生效并且有在用的组件在清单 requires 里写了这个名字(必需、可选均算)；宿主没通知生效之前为假，登记时不回调', () => {
   const r = rig(infoOf(USER));
   assert.deepEqual([r.serving.active, r.serving.used, r.events], [false, false, []]);
   r.table.setActive('translator', 'a.local', true);
   assert.deepEqual([r.serving.active, r.serving.used, r.events], [true, true, ['active true', 'used true']]);
-  r.table.setInfo(infoOf(row('c.req', true, { requires: ['translator'] })));
+  r.table.setInfo(infoOf(row('c.req', true, { translator: {} })));
   assert.deepEqual([r.serving.used, r.events.length], [true, 2]);
 });
 
@@ -50,12 +50,12 @@ test('开关使用方：在用的使用方从有到无、从无到有时回调�
   const r = rig(infoOf());
   r.table.setActive('translator', 'a.local', true);
   assert.deepEqual([r.serving.used, r.events], [false, ['active true']]);
-  r.table.setInfo(infoOf(row('b.user', false, { uses: ['translator'] }), row('c.other', true, { uses: ['synthesizer'] })));
+  r.table.setInfo(infoOf(row('b.user', false, { translator: { optional: true } }), row('c.other', true, { synthesizer: { optional: true } })));
   assert.deepEqual([r.serving.used, r.events.length], [false, 1]);
   r.table.setInfo(infoOf(USER));
-  r.table.setInfo(infoOf(USER, row('c.req', true, { requires: ['translator'] })));
+  r.table.setInfo(infoOf(USER, row('c.req', true, { translator: {} })));
   assert.deepEqual([r.serving.used, r.events], [true, ['active true', 'used true']]);
-  r.table.setInfo(infoOf(row('b.user', false, { uses: ['translator'] })));
+  r.table.setInfo(infoOf(row('b.user', false, { translator: { optional: true } })));
   assert.deepEqual([r.serving.used, r.events.at(-1), r.events.length], [false, 'used false', 3]);
 });
 
@@ -68,7 +68,7 @@ test('换选用、转为待命：不生效时不算被用着；生效没有的�
   r.table.setActive('translator', 'a.local', false);
   assert.deepEqual(r.events, ['active true', 'used true', 'active false', 'used false']);
   assert.deepEqual(seen, ['true true', 'false false']);
-  r.table.setInfo(infoOf(USER, row('c.req', true, { requires: ['translator'] })));
+  r.table.setInfo(infoOf(USER, row('c.req', true, { translator: {} })));
   assert.deepEqual([r.serving.used, r.events.length], [false, 4]);
 });
 
@@ -121,6 +121,6 @@ test('回调抛出的异常交给 guard 记下，别的登记照常回调', () =
   other.watchUsed(used => seen.push(used));
   r.table.setActive('translator', 'a.local', true);
   r.table.setActive('synthesizer', 'a.local', true);
-  r.table.setInfo(infoOf(row('b.user', true, { uses: ['translator', 'synthesizer'] })));
+  r.table.setInfo(infoOf(row('b.user', true, { translator: { optional: true }, synthesizer: { optional: true } })));
   assert.deepEqual([r.errors, seen], [['a.local relay translator Error: boom'], [true]]);
 });

@@ -14,7 +14,7 @@ import { isObject } from '../../_shared/util.ts';
 import { GET, LANGS, MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
 import { ImeClient } from './client.ts';
 import { readEngineState } from './external.ts';
-import { layoutOf, PINYIN_SCHEMA, type Lang, type LayoutOffer } from './imepack.ts';
+import { layoutOf, PINYIN_SCHEMA, requiredOf, type Lang, type LayoutOffer } from './imepack.ts';
 import { KeyboardService } from './keyboard.ts';
 import { LangFiles, writeIfChanged } from './langs.ts';
 import { keyboardCalls } from './served.ts';
@@ -87,7 +87,7 @@ export default {
     const engineInputs = new Map<string, string>();   // enginePacks 中的语言 id → 提供方一侧的语言 id
     let engineSig = '';
     let layouts: LayoutOffer[] = [];   // 在用的布局组件和各自生效着提供的布局名
-    let engineRequires = new Map<string, readonly string[]>();   // 装着的外接输入引擎组件 → 清单 requires
+    let engineRequires = new Map<string, readonly string[]>();   // 装着的外接输入引擎组件 → 清单里必需的服务名
     let installedSig = '';
     const unlaid = new Set<string>();   // 没有键盘布局、已经记过日志的语言和外接输入引擎
     // 语言组件有变：已装的变了才同步进 rime 用户目录(返回用户目录有没有变，变了要重新部署)；开关、顺序、在用的布局只重排 packs。
@@ -100,7 +100,7 @@ export default {
         ({ packs: allPacks, changed } = files.apply(installed, log));
         announce();
       }
-      const requires = new Map(installed.map(c => [c.manifest.id, c.manifest.requires ?? []]));
+      const requires = new Map(installed.map(c => [c.manifest.id, requiredOf(c.manifest)]));
       packs = active.flatMap(id => allPacks.filter(p => p.id === id)).flatMap((p): ImePack[] => {
         const layout = layoutOf(requires.get(p.id) ?? [], layouts);
         if (layout !== null) {
@@ -241,7 +241,7 @@ export default {
       const active = langs.filter(c => c.active).map(c => c.id);
       const offers = next.components.filter(c => c.manifest.slot === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.serves }));
       const targets = outputsIn(next.components).map(c => [c.id, c.name, c.on]);
-      const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine')).map(c => [c.id, c.manifest.requires ?? []] as const);
+      const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine')).map(c => [c.id, requiredOf(c.manifest)] as const);
       const sig = JSON.stringify([next.locale, targets, installed, active, offers, engines]);
       if (sig === infoSig) return;
       infoSig = sig;

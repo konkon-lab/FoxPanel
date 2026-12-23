@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
 import mtPlugin from '../components/bailian/mt/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { needsOf, parseManifest } from '../src/shared/manifest.ts';
 
 const CALLER: Caller = { component: 'yanuo.mt', where: 'process' };
 const MT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
@@ -73,7 +73,7 @@ test('百炼翻译服务的清单：提供 translator，设置只有模型，没
   const r = parseManifest(readManifest('mt'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
-  assert.deepEqual([m.provides, m.requires, m.uses, m.enabled], [['translator'], ['aliyun'], ['usage'], false]);
+  assert.deepEqual([m.provides, m.requires, m.enabled], [['translator'], { aliyun: {}, usage: { optional: true } }, false]);
   assert.deepEqual([m.settings.map(d => d.key), m.dashboard], [['model'], undefined]);
   assert.deepEqual(m.name, { 'zh-Hans': '翻译', 'zh-Hant': '翻譯', ja: '翻訳', en: 'Translation', ko: '번역' });
 });
@@ -86,7 +86,7 @@ test('阿里云组件的清单：提供 aliyun，密钥和接入域名写了 exp
   for (const name of ['tts', 'asr', 'mt']) {
     const user = parseManifest(readManifest(name));
     assert.ok(user.ok, name);
-    assert.deepEqual(user.manifest.requires, ['aliyun'], name);
+    assert.deepEqual(needsOf(user.manifest), ['aliyun'], name);
     assert.deepEqual(user.manifest.settings.filter(d => d.key === 'apiKey' || d.key === 'domain' || d.expose), [], name);
   }
 });

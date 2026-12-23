@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ImeDef, ImePack } from '@konkon-lab/foxpanel-sdk';
-import { currentPack, FALLBACK_PACK, layoutOf, modeOf, parseIme, schemasOf, type Lang } from '../components/ime/src/imepack.ts';
+import { currentPack, FALLBACK_PACK, layoutOf, modeOf, parseIme, requiredOf, schemasOf, type Lang } from '../components/ime/src/imepack.ts';
 import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
 import { LangFiles, writeIfChanged } from '../components/ime/src/langs.ts';
 import { jamoOf } from '../components/ime/src/hangul.ts';
@@ -185,7 +185,9 @@ test('writeIfChanged：内容一样时不写，修改时间不变', () => {
   }
 });
 
-test('语言用的键盘布局：取提供 requires 中所列名称的布局，多个布局均提供时取排在前面的；均不提供时为 null', () => {
+test('语言用的键盘布局：取提供清单里必需的服务名的布局，多个布局均提供时取排在前面的；均不提供时为 null', () => {
+  // 可选的服务名不参与匹配
+  assert.deepEqual([requiredOf({}), requiredOf({ requires: { 'full-keys': {}, 't9-keys': { optional: true }, osc: {} } })], [[], ['full-keys', 'osc']]);
   const layouts = [{ id: 'a.wide', provides: ['full-keys'] }, { id: 'a.d68', provides: ['full-keys', 'legacy'] }, { id: 'a.nine', provides: ['t9-keys'] }];
   assert.equal(layoutOf(['full-keys'], layouts), 'a.wide');
   assert.equal(layoutOf(['osc', 't9-keys'], layouts), 'a.nine');

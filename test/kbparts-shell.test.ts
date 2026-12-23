@@ -18,7 +18,7 @@ test('经典外壳的清单：形式是面板，入口在 panel.page，声明五
   const r = parseManifest(JSON.parse(read('component.json')));
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, shapeOf(m), m.page, m.requires, m.uses, m.provides], ['yanuo.shell-classic', { form: 'panel' }, undefined, undefined, undefined, undefined]);
+  assert.deepEqual([m.id, shapeOf(m), m.page, m.requires, m.provides], ['yanuo.shell-classic', { form: 'panel' }, undefined, undefined, undefined]);
   const { names, ...panel } = m.panel ?? assert.fail('没有 panel');
   assert.deepEqual(Object.keys(names), panel.slots);
   for (const [slot, name] of Object.entries(names)) assert.deepEqual(Object.keys(isObject(name) ? name : {}), [...LOCALES], slot);

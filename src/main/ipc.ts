@@ -91,7 +91,7 @@ export const OWN_CHANNEL: ReadonlySet<string> = new Set([IPC.busSend]);
 // 第一个参数为待登记接收的总线频道的通道：媒体页面、面板页面、画布页面只能登记自己加载的组件的频道和核心的通知(core/ 开头)
 export const HEARD_CHANNEL: ReadonlySet<string> = new Set([IPC.busListen]);
 
-// 第一个参数是远程服务名的通道：媒体页面、面板页面、画布页面只能用自己加载的组件在清单 requires、uses 里写了的名字
+// 第一个参数是远程服务名的通道：媒体页面、面板页面、画布页面只能用自己加载的组件在清单 requires 里写了的名字
 export const OWN_REMOTE: ReadonlySet<string> = new Set([IPC.relayUse, IPC.relayCall]);
 
 // 一条消息里用到的部分：发来的窗口(webContents 的 id 和主框架)、消息所在的框架

@@ -72,7 +72,7 @@ test('扫描：组合包内任一组件不合格时，整包记为一项加载�
     ['pack.json 不合格', at => fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ name: 'P', version: '1.0.0', components: ['main'], extra: 1 })), /pack\.json：未知字段 extra/],
     ['pack.json 无法读取',at => fs.writeFileSync(path.join(at, 'pack.json'), '{'), /无法读取 pack\.json/],
     ['数据文件无法读取',at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({
-      id: 'test.tts', name: 'T', version: '1.0.0', author: 'test', license: 'MIT', slot: 'sidepage', data: 'data.json', renderer: 'main', requires: ['main'],
+      id: 'test.tts', name: 'T', version: '1.0.0', author: 'test', license: 'MIT', slot: 'sidepage', data: 'data.json', renderer: 'main', requires: { main: {} },
     })), /tts：无法读取 data\.json/],
   ];
   for (const [name, breakIt, error] of cases) {

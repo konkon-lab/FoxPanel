@@ -43,8 +43,8 @@ test('清单：合格；装上时关着、自己一个进程、带面板(附着�
   const r = parseManifest(RAW);
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.version, m.enabled, m.main, m.process, m.window], [APP, '1.1.4', false, 'main.js', 'own', 'window.js']);
-  assert.deepEqual([m.uses, m.provides, m.requires], [['translator', 'panels'], undefined, undefined]);
+  assert.deepEqual([m.id, m.enabled, m.main, m.process, m.window], [APP, false, 'main.js', 'own', 'window.js']);
+  assert.deepEqual([m.provides, m.requires], [undefined, { translator: { optional: true }, panels: { optional: true } }]);
   assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
   assert.deepEqual(m.sections.map(s => [s.title === undefined ? undefined : textOf(s.title, 'zh-Hans'), s.keys]), [
     [undefined, ['provider', 'target', 'eye', 'merge', 'reader', 'blockInput', 'threads']],

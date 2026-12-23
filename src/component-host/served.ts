@@ -9,7 +9,7 @@ import type { Owned } from './owned.ts';
 // 调组件的代码：出错只记日志；id 是组件 id，what 是当时在做的事
 type Guard = (id: string, what: string, fn: () => unknown) => void;
 
-// 一个登记。active 是宿主说的生效没有(没说之前为假)；used 是 active 并且应用信息里有在用的组件在清单 uses 或 requires 里写了 name；
+// 一个登记。active 是宿主说的生效没有(没说之前为假)；used 是 active 并且应用信息里有在用的组件在清单 requires 里写了 name；
 // watchers、usedWatchers 分别在两者变化时调用
 interface Entry {
   name: string;

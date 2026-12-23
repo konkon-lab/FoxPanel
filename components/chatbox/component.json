@@ -14,14 +14,12 @@
     "en": "Sends to the VRChat chatbox over OSC, shown as “original (translation)”",
     "ko": "OSC로 VRChat 채팅창에 보내고 「원문(번역문)」 형식으로 표시합니다"
   },
-  "version": "1.4.2",
+  "version": "1.4.3",
   "author": "yanuo",
   "license": "MIT",
   "main": "main.js",
   "provides": [
     "output"
   ],
-  "requires": [
-    "osc"
-  ]
+  "requires": { "osc": {} }
 }

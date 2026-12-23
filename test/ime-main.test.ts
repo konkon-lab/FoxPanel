@@ -50,9 +50,12 @@ function layout(id: string, provides: string[], active = true, serves = active ?
 }
 const KEYS = layout('test.keys', ['full-keys']);   // 语言默认依赖的全键盘布局
 
-// 一个外接输入引擎的组件：requires 是它清单里依赖的服务
+// 清单的 requires：names 都是必需的服务
+const needing = (names: readonly string[]): Record<string, object> => Object.fromEntries(names.map(name => [name, {}]));
+
+// 一个外接输入引擎的组件：requires 是它清单里必需的服务
 function engineOf(id: string, requires: string[]): AppInfo['components'][number] {
-  const manifest = manifestOf({ id, name: id, main: 'main.js', provides: ['keyboard-engine'], requires });
+  const manifest = manifestOf({ id, name: id, main: 'main.js', provides: ['keyboard-engine'], requires: needing(requires) });
   return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: true, active: true, serves: manifest.provides ?? [] };
 }
 
@@ -193,12 +196,12 @@ class Host {
     await ime.apply(ctx as unknown as MainContext);
   }
 
-  // 一个语言组件：files = 它 rime/ 里的文件，requires = 清单里依赖的服务(默认是全键盘布局)
+  // 一个语言组件：files = 它 rime/ 里的文件，requires = 清单里必需的服务(默认是全键盘布局)
   lang(id: string, imeField: object, files: Record<string, string> = {}, requires: string[] = ['full-keys']): Lang {
     const dir = path.join(this.root, 'langs', id);
     fs.mkdirSync(path.join(dir, 'rime'), { recursive: true });
     for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, 'rime', name), text);
-    return { dir, manifest: manifestOf({ id, name: id, contributes: { keyboard: imeField }, ...(requires.length ? { requires } : {}) }) };
+    return { dir, manifest: manifestOf({ id, name: id, contributes: { keyboard: imeField }, requires: needing(requires) }) };
   }
 
   // 一份应用信息：installed = 已装的语言(按组件顺序)，active = 其中开着的(默认全开)；more 里的 components 是别的组件，排在语言后面，

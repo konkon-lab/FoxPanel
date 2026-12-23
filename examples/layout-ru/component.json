@@ -12,15 +12,13 @@
     "zh-Hans": "ЙЦУКЕН 布局，字母键直接输入俄文字母",
     "en": "ЙЦУКЕН layout; letter keys type Cyrillic directly"
   },
-  "version": "1.1.1",
+  "version": "1.1.2",
   "author": "yanuo",
   "license": "MIT",
   "provides": [
     "full-keys"
   ],
-  "requires": [
-    "keys"
-  ],
+  "requires": { "keys": {} },
   "data": "layout.json",
   "renderer": "keys"
 }

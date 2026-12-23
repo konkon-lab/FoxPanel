@@ -338,10 +338,10 @@ test('检查用的面板组件：三块均为合格的面板清单，仅一块�
     if (!r.ok) assert.fail(r.errors.join('；'));
     return r.manifest;
   });
-  assert.deepEqual(manifests.map(m => [m.id, shapeOf(m).form, m.requires, m.uses, m.panel?.page]), [
-    ['smoke.probe', 'panel', ['panels'], undefined, 'panel.js'],
-    ['zsmoke.fill-a', 'panel', undefined, undefined, 'panel.js'],
-    ['zsmoke.fill-b', 'panel', undefined, undefined, 'panel.js'],
+  assert.deepEqual(manifests.map(m => [m.id, shapeOf(m).form, m.requires, m.panel?.page]), [
+    ['smoke.probe', 'panel', { panels: {} }, 'panel.js'],
+    ['zsmoke.fill-a', 'panel', undefined, 'panel.js'],
+    ['zsmoke.fill-b', 'panel', undefined, 'panel.js'],
   ]);
   assert.deepEqual(seeds.map(seed => seed.id), manifests.map(m => m.id));
   // 页面是一个默认导出插件的模块，名字是组件 id

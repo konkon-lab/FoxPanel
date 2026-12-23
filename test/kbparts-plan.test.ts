@@ -6,7 +6,7 @@ import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
 
@@ -75,25 +75,25 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
     if ((!m.page && !m.panel) || id === IME) continue;
     if (!usesKb(path.join(dir, 'src'))) continue;
     using.push(id);
-    assert.ok(m.requires?.includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
+    assert.ok(needsOf(m).includes('keyboard'), `${id} 用了 kb，清单里没有 requires keyboard`);
   }
   assert.deepEqual(using.sort(), [
     'yanuo.button-paste', 'yanuo.candidates', 'yanuo.keys', 'yanuo.layout-t9', 'yanuo.pad-input', 'yanuo.side-numpad', 'yanuo.side-phrases', 'yanuo.side-quick', 'yanuo.side-symbols',
     'yanuo.textfield',
   ]);
   const theme = manifestIn(preinstalled.get('yanuo.button-theme') ?? assert.fail('预装列表里没有日夜切换'));
-  assert.deepEqual([theme.requires, theme.uses], [undefined, undefined]);
+  assert.equal(theme.requires, undefined);
 
-  // 输入法的页面部分由面板的服务带进来；uses 里是由别的组件实现的远程服务
+  // 输入法的页面部分由面板的服务带进来；清单里只有可选的服务，由别的组件实现
   const ime = manifestIn(preinstalled.get(IME) ?? assert.fail('预装列表里没有输入法组件'));
-  assert.deepEqual([ime.provides, ime.requires, ime.uses, ime.page], [['keyboard'], undefined, ['output', 'dictation', 'translation', 'keyboard-engine'], 'page.js']);
+  assert.deepEqual([ime.provides, needsOf(ime), wantsOf(ime), ime.page], [['keyboard'], [], ['output', 'dictation', 'translation', 'keyboard-engine'], 'page.js']);
   assert.ok(fs.existsSync(path.join(preinstalled.get(IME) ?? '', 'src', 'page.ts')));
 
   // 示例组件
   for (const name of fs.readdirSync(path.join(ROOT, 'examples'))) {
     const dir = path.join(ROOT, 'examples', name);
     if (!fs.existsSync(path.join(dir, 'component.json')) || !usesKb(dir)) continue;
-    assert.ok(manifestIn(dir).requires?.includes('keyboard'), `示例 ${name} 用了 kb，清单里没有 requires keyboard`);
+    assert.ok(needsOf(manifestIn(dir)).includes('keyboard'), `示例 ${name} 用了 kb，清单里没有 requires keyboard`);
   }
 });
 
@@ -103,9 +103,9 @@ test('键盘面板里的组件：没有页面代码的布局把数据交给按�
     .map(manifestIn)
     .filter(m => m.slot === 'layout' && !m.page);
   assert.ok(layouts.length > 0);
-  for (const m of layouts) assert.deepEqual([m.data, m.renderer, m.requires?.includes('keys')], ['layout.json', 'keys', true], m.id);
+  for (const m of layouts) assert.deepEqual([m.data, m.renderer, needsOf(m).includes('keys')], ['layout.json', 'keys', true], m.id);
   const keys = [...preinstalled.values()].map(manifestIn).filter(m => m.provides?.includes('keys'));
-  assert.deepEqual(keys.map(m => m.requires), [['keyboard']]);
+  assert.deepEqual(keys.map(m => m.requires), [{ keyboard: {} }]);
 });
 
 test('预装组件的面板：只有键盘一块，根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分，可访问 keyboard 和输入法清单中声明的远程服务', t => {

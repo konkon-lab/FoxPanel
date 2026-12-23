@@ -532,7 +532,7 @@ export class ComponentStore {
     return all.find(c => c.manifest.id === s.chosen[name]) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
   }
 
-  // 一个组件要用的服务：服务名、提供它的组件 id、它是否生效着；active = 在用的组件
+  // 一个组件必需的服务：服务名、提供它的组件 id、它是否生效着；active = 在用的组件
   private services(m: Manifest, s: ComponentSettings, active: readonly Installed[]): { name: string; id: string | null; on: boolean }[] {
     return needsOf(m).map(name => {
       const p = this.provider(name, s, active);
@@ -582,7 +582,7 @@ export class ComponentStore {
     return this.active(s).filter(c => c.manifest.provides?.includes(name)).map(c => c.manifest.id);
   }
 
-  // 这些组件可访问的远程服务名：各自清单 requires、contributes 和 uses 中名字的并集
+  // 这些组件可访问的远程服务名：各自清单 requires、contributes 中名字的并集，可选的也算
   remotesOf(ids: Iterable<string>): string[] {
     const names = new Set<string>();
     for (const id of ids) {
@@ -615,7 +615,7 @@ export class ComponentStore {
   }
 
   // 组件进程要加载的组件：开着的、有 main 入口的(设置不含 secret，由调用方填)；mtime 是入口文件的修改时间。
-  // exposed：必需的每个服务名(清单 requires 和 contributes 里的)下，生效的提供者写了 expose 的设置项；它一项都没写时没有这个服务名
+  // exposed：必需的每个服务名(见 needsOf)下，生效的提供者写了 expose 的设置项；它一项都没写时没有这个服务名
   mainComponents(s: ComponentSettings): MainComponent[] {
     const list = this.active(s);
     return list.flatMap(({ dir, manifest: m }): MainComponent[] => {
@@ -762,7 +762,8 @@ export class ComponentStore {
           rivals: list.filter(c => c.manifest.id !== m.id && c.manifest.provides?.includes(name)).length,
         }));
       }
-      if (m.requires) row.requires = this.services(m, s, list);
+      const requires = this.services(m, s, list);
+      if (requires.length) row.requires = requires;
       const picks = this.picks(m, row.config, active);
       if (picks.length) row.picks = picks;
       return row;

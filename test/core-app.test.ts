@@ -5,7 +5,7 @@ import type { AppInfo, AppRequest } from '../src/shared/host-protocol.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { Locale } from '../src/shared/types.ts';
 
-// 应用信息里的一个组件：清单是按最少的字段校验出来的，fields 是它自己的字段(入口、slot、provides、requires、uses、contributes 等)
+// 应用信息里的一个组件：清单是按最少的字段校验出来的，fields 是它自己的字段(入口、slot、provides、requires、contributes 等)
 function comp(id: string, fields: Record<string, unknown>, on = true, active = on): AppInfo['components'][number] {
   const r = parseManifest({ id, name: { en: id }, version: '1.0.0', author: 'test', license: 'MIT', ...fields });
   assert.ok(r.ok, id);
@@ -33,10 +33,10 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
     locale: 'zh-Hans',
     components: [
       comp('a.shell', { slot: 'sidepage', page: 'page.js' }),
-      comp('a.ime', service(['keyboard'], { uses: ['output', 'dictation'] })),
+      comp('a.ime', service(['keyboard'], { requires: { output: { optional: true }, dictation: { optional: true } } })),
       comp('a.out', service(['output'])),
       comp('b.out', service(['output']), false),
-      comp('a.mic', service(['dictation'], { uses: ['keyboard'] })),
+      comp('a.mic', service(['dictation'], { requires: { keyboard: { optional: true } } })),
       comp('a.osc', service(['osc'])),
       comp('a.zh', { contributes: { keyboard: {} } }),
     ],
@@ -98,7 +98,7 @@ test('应用信息：变了才推给组件进程，内容没变不推', () => {
   assert.deepEqual(r.pushed.slice(1).map(i => [i.locale, i.components.find(c => c.id === 'b.out')?.on]), [['ja', false], ['ja', true]]);
 });
 
-test('通用请求：开关的只能是提供了发请求的组件清单 requires、uses 里写的服务的组件(关着的、没在用的也算)，其他及未安装的 id 不予处理', () => {
+test('通用请求：开关的只能是提供了发请求的组件清单 requires 里写的服务的组件(关着的、没在用的也算)，其他及未安装的 id 不予处理', () => {
   const r = rig();
   r.state.components = [...r.state.components, comp('a.win', { window: 'window.js' }), comp('c.out', service(['output']), true, false)];
   // 页面部件、自己、语言、提供别的服务的、主窗口页面、没装的组件、空串
@@ -118,8 +118,8 @@ test('通用请求：开关的只能是提供了发请求的组件清单 require
   r.state.components = r.state.components.filter(c => c.id !== 'b.out');
   r.ask({ t: 'setOn', component: 'a.ime', id: 'b.out', on: false });
   assert.equal(r.done.length, 4);
-  // 服务名只写在 requires 里的请求方同样算：能开关提供它的，开关不了别的
-  r.state.components = [...r.state.components, comp('a.chat', service(['output'], { requires: ['osc'] }))];
+  // 服务是必需的请求方同样算：能开关提供它的，开关不了别的
+  r.state.components = [...r.state.components, comp('a.chat', service(['output'], { requires: { osc: {} } }))];
   r.state.runs = [...r.state.runs, 'a.chat'];
   r.ask({ t: 'setOn', component: 'a.chat', id: 'a.out', on: false });
   r.ask({ t: 'setOn', component: 'a.chat', id: 'a.osc', on: false });
@@ -131,7 +131,7 @@ test('通用请求：打开一个组件只交给组件管理开关那一个，�
   r.state.components = [
     ...r.state.components.filter(c => c.id !== 'a.osc'),
     comp('a.osc', service(['osc']), false),
-    comp('a.chat', service(['output'], { requires: ['osc'] }), false),
+    comp('a.chat', service(['output'], { requires: { osc: {} } }), false),
   ];
   r.ask({ t: 'setOn', component: 'a.ime', id: 'a.chat', on: true });
   assert.deepEqual(r.done, ['setOn a.chat true']);

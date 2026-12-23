@@ -75,7 +75,7 @@ test('示例组件：都能打成 zip 和 npm 包；时钟面板的包里有清�
 
 test('时钟面板的清单：形式是面板，只写了入口、页面宽高和默认宽度，别的用默认值；不要任何服务；两项开关设置', () => {
   const m = manifestIn(CLOCK);
-  assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [CLOCK_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
+  assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.provides, m.icon], [CLOCK_ID, 'panel', undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 480, height: 200, scale: 1, fps: 30, meters: 0.3, minMeters: 0.1, maxMeters: 2,
     anchor: 'world', spawn: 'front', glance: false, keep: false, sound: false, focusable: true, slots: [], single: [], names: {}, pieces: [],
@@ -305,7 +305,7 @@ test('时钟面板未显示时停止计时，重新显示后立即绘制；收�
 
 test('手腕时钟的清单：形式是面板，附着在左手上、抬手才显示，页面 240×120、宽 0.12 米，别的用默认值；不要任何服务；一项开关设置', () => {
   const m = manifestIn(WRIST);
-  assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.uses, m.provides, m.icon], [WRIST_ID, 'panel', undefined, undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
+  assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.provides, m.icon], [WRIST_ID, 'panel', undefined, undefined, undefined, undefined, undefined, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 240, height: 120, scale: 1, fps: 30, meters: 0.12, minMeters: 0.1, maxMeters: 2,
     anchor: 'left', spawn: 'front', glance: true, keep: false, sound: false, focusable: true, slots: [], single: [], names: {}, pieces: [],

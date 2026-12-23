@@ -247,7 +247,7 @@ test('带代码：page / window / main 入口或包里的 Lua 脚本；只有主
 test('清单指向的文件：各入口、图标、皮肤、数据里不在文件夹下的各报一句，都在时为空', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-missing-'));
   const r = parseManifest({
-    id: 'a.part', name: 'a', version: '1.0.0', author: 'a', license: 'MIT', slot: 'layout', data: 'layout.json', renderer: 'keys', requires: ['keys'],
+    id: 'a.part', name: 'a', version: '1.0.0', author: 'a', license: 'MIT', slot: 'layout', data: 'layout.json', renderer: 'keys', requires: { keys: {} },
     icon: 'icon.svg', main: 'main.js', window: 'window.js',
   });
   if (!r.ok) assert.fail(r.errors.join('；'));
@@ -345,7 +345,7 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
     fs.writeFileSync(path.join(dir, id, 'component.json'), JSON.stringify({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', ...extra }));
     for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, id, f), text);
   };
-  const keys = { slot: 'layout', provides: ['full-keys'], requires: ['keys'], data: 'layout.json', renderer: 'keys' };
+  const keys = { slot: 'layout', provides: ['full-keys'], requires: { keys: {} }, data: 'layout.json', renderer: 'keys' };
   data('t.ru', keys, { 'layout.json': JSON.stringify({ rows: [[{ id: 'a', text: ['й', 'Й'] }]] }) });
   data('t.bad', keys, { 'layout.json': '{ rows: ' });
   data('t.keys', { provides: ['keys'] });
@@ -461,7 +461,7 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
     ],
   });
   component(dir, 'yanuo.out', {
-    page: undefined, main: 'page.js', process: 'own', provides: ['output'], requires: ['cloud'],
+    page: undefined, main: 'page.js', process: 'own', provides: ['output'], requires: { cloud: {} },
     fields: [{ key: 'x', type: 'text', label: 'x', default: 'own' }, { key: 'apiKey', type: 'secret', label: 'k' }],
   });
   store.scan([]);
@@ -502,7 +502,7 @@ test('选用组件的设置项(provider)：仅接受已安装、提供该服务�
   const { root, store } = setup(['dev/dev.synth']);
   const dir = path.join(root, 'installed');
   component(dir, 'a.tts', serviceOf('output', { fields: [pickField('synth')] }));
-  component(dir, 'a.synth', serviceOf('synth', { requires: ['cloud'] }));
+  component(dir, 'a.synth', serviceOf('synth', { requires: { cloud: {} } }));
   component(dir, 'b.synth', serviceOf('synth'));
   // 提供这个服务、自己又带这个服务的 provider 设置项
   component(dir, 'c.synth', serviceOf('synth', { fields: [pickField('synth')] }));
@@ -557,8 +557,8 @@ test('选用组件的设置项：同名提供者里有只在这次运行加载�
 test('开关、选用的改动仅修改指定的组件：其必需服务与选用组件处于停用时不启用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
-  component(dir, 'a.user', { requires: ['cloud'], fields: [pickField('synth')] });
-  component(dir, 'a.cand', { slot: 'candidates', requires: ['cloud'] });
+  component(dir, 'a.user', { requires: { cloud: {} }, fields: [pickField('synth')] });
+  component(dir, 'a.cand', { slot: 'candidates', requires: { cloud: {} } });
   component(dir, 'a.cloud', serviceOf('cloud'));
   component(dir, 'a.synth', serviceOf('synth'));
   component(dir, 'a.kb', { page: undefined, panel: { page: 'page.js', width: 480, height: 200, slots: { candidates: { single: true } } } });
@@ -574,23 +574,23 @@ test('开关、选用的改动仅修改指定的组件：其必需服务与选�
 test('打开一个组件依赖的组件：必需的服务的提供者和保存着的选用的组件，逐层向下；该组件自身停用时不做任何改动', () => {
   const { root, store } = setup(['dev/dev.display']);
   const dir = path.join(root, 'installed');
-  component(dir, 'a.user', { requires: ['cloud'], fields: [pickField('synth')] });
-  component(dir, 'a.cloud', serviceOf('cloud', { requires: ['net'] }));
+  component(dir, 'a.user', { requires: { cloud: {} }, fields: [pickField('synth')] });
+  component(dir, 'a.cloud', serviceOf('cloud', { requires: { net: {} } }));
   component(dir, 'b.cloud', serviceOf('cloud'));
   component(dir, 'a.net', serviceOf('net'));
-  component(dir, 'a.synth', serviceOf('synth', { requires: ['key'] }));
+  component(dir, 'a.synth', serviceOf('synth', { requires: { key: {} } }));
   component(dir, 'b.synth', serviceOf('synth', { fields: [pickField('voice')] }));
   component(dir, 'a.key', serviceOf('key'));
   component(dir, 'a.voice', serviceOf('voice'));
   // 互相要对方提供的服务
-  component(dir, 'a.x', serviceOf('x', { requires: ['y'] }));
-  component(dir, 'a.y', serviceOf('y', { requires: ['x'] }));
+  component(dir, 'a.x', serviceOf('x', { requires: { y: {} } }));
+  component(dir, 'a.y', serviceOf('y', { requires: { x: {} } }));
   // 要的服务没有组件提供
-  component(dir, 'a.lone', { requires: ['nothing'] });
+  component(dir, 'a.lone', { requires: { nothing: {} } });
   // 只在这次运行加载的显示方和装着的显示方提供同一个服务
-  component(dir, 'a.pan', { requires: ['panels'] });
+  component(dir, 'a.pan', { requires: { panels: {} } });
   component(dir, 'a.vr', serviceOf('panels'));
-  component(path.join(root, 'dev'), 'dev.display', serviceOf('panels', { requires: ['net'] }));
+  component(path.join(root, 'dev'), 'dev.display', serviceOf('panels', { requires: { net: {} } }));
   // 清单 contributes 里给了数据的服务
   component(dir, 'a.zh', { page: undefined, contributes: { net: {} } });
   store.scan([]);
@@ -784,7 +784,7 @@ test('交出的设置：提供者一项都没写 expose 或没有设置项时，
   const dir = path.join(root, 'installed');
   component(dir, 'a.cloud', serviceOf('cloud', { fields: [{ key: 'domain', type: 'text', label: 'd', default: 'a.com' }, { key: 'apiKey', type: 'secret', label: 'k', share: 'cloud' }] }));
   component(dir, 'a.bare', serviceOf('bare'));
-  component(dir, 'a.out', serviceOf('output', { requires: ['cloud', 'bare'] }));
+  component(dir, 'a.out', serviceOf('output', { requires: { cloud: {}, bare: {} } }));
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.bare', 'a.out'] };
   assert.deepEqual(store.mainComponents(s).map(c => [c.id, c.config, c.secrets, c.exposed]), [
@@ -804,7 +804,7 @@ test('交出的设置：requires 几个服务时各在各的服务名下，同�
   }));
   component(dir, 'a.twin', serviceOf('left', { provides: ['left', 'right'], fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.twin', expose: true }] }));
   component(dir, 'a.out', serviceOf('output', {
-    requires: ['key', 'cloud', 'left', 'right'],
+    requires: { key: {}, cloud: {}, left: {}, right: {} },
     fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.out' }, { key: 'apiKey', type: 'secret', label: 'k' }],
   }));
   store.scan([]);
@@ -830,9 +830,9 @@ test('交出的设置：同名提供者仅取选用的组件，它没写 expose 
   const fill = (dir: string): void => {
     component(dir, 'a.cloud', serviceOf('cloud', { fields: [{ key: 'from', type: 'text', label: 'f', default: 'a.cloud' }] }));
     component(dir, 'b.cloud', exposing('b.cloud', 'cloud'));
-    component(dir, 'c.cloud', exposing('c.cloud', 'cloud', { requires: ['net'] }));
+    component(dir, 'c.cloud', exposing('c.cloud', 'cloud', { requires: { net: {} } }));
     component(dir, 'a.net', serviceOf('net'));
-    component(dir, 'a.out', serviceOf('output', { requires: ['cloud'] }));
+    component(dir, 'a.out', serviceOf('output', { requires: { cloud: {} } }));
   };
   // [必需服务一栏, a.out 获得的 exposed(a.out 不在用时是 undefined)]
   const seen = (store: ComponentStore, x: ComponentSettings): unknown[] =>
@@ -887,7 +887,7 @@ test('单选的类里不是选用的那个不算在用：依赖其服务的组�
   // 两个皮肤，其中一个还提供 paint 服务；两个候选栏，其中一个要 paint
   component(dir, 'a.skin', { page: undefined, skin: 'page.js' });
   component(dir, 'b.skin', { page: undefined, skin: 'page.js', provides: ['paint'] });
-  component(dir, 'a.cand', { slot: 'candidates', requires: ['paint'] });
+  component(dir, 'a.cand', { slot: 'candidates', requires: { paint: {} } });
   component(dir, 'b.cand', { slot: 'candidates' });
   store.scan([]);
   const used = (chosen: ComponentSettings['chosen']): string[] => store.active({ ...EMPTY, chosen }).map(c => c.manifest.id).sort();
@@ -901,13 +901,13 @@ test('单选的类里不是选用的那个不算在用：依赖其服务的组�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('交出的设置：只给清单 requires 里的服务，uses 里的不给', () => {
+test('交出的设置：只给清单 requires 里必需的服务，可选的不给', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.cloud', exposing('a.cloud', 'cloud'));
   component(dir, 'a.key', exposing('a.key', 'key'));
-  component(dir, 'a.out', serviceOf('output', { requires: ['key'], uses: ['cloud'] }));
-  component(dir, 'b.out', serviceOf('output', { uses: ['cloud', 'key'] }));
+  component(dir, 'a.out', serviceOf('output', { requires: { key: {}, cloud: { optional: true } } }));
+  component(dir, 'b.out', serviceOf('output', { requires: { cloud: { optional: true }, key: { optional: true } } }));
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['a.cloud', 'a.key', 'a.out', 'b.out'] };
   assert.deepEqual(mainOf(store, s, 'a.out')?.exposed, { key: partFrom('a.key') });
@@ -919,13 +919,13 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.ime', { provides: ['keyboard'] });
-  component(dir, 'a.keys', { provides: ['keys'], requires: ['keyboard'] });
-  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: ['keys'] });
-  component(dir, 'a.deep', { requires: ['d68-extra'] });
-  component(dir, 'a.extra', { provides: ['d68-extra'], requires: ['keys', 'keyboard'] });
+  component(dir, 'a.keys', { provides: ['keys'], requires: { keyboard: {} } });
+  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: { keys: {} } });
+  component(dir, 'a.deep', { requires: { 'd68-extra': {} } });
+  component(dir, 'a.extra', { provides: ['d68-extra'], requires: { keys: {}, keyboard: {} } });
   component(dir, 'a.shell', { page: undefined, panel: { page: 'page.js', width: 100, height: 64, slots: { layout: {}, sidepage: {} } } });
-  component(dir, 'a.self', { provides: ['self'], requires: ['self'] });
-  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } }, requires: ['self'] });
+  component(dir, 'a.self', { provides: ['self'], requires: { self: {} } });
+  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } }, requires: { self: {} } });
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['a.d68', 'a.deep', 'a.extra', 'a.keys', 'a.ime', 'a.shell', 'a.self', 'a.zh'] };
   const ids = (x: ComponentSettings): string[] => store.active(x).map(c => c.manifest.id);
@@ -965,7 +965,7 @@ test('远程服务的提供者：开着的组件里清单 provides 有这个名�
   const dir = path.join(root, 'installed');
   component(dir, 'a.vr', { page: undefined, main: 'page.js', provides: ['panels'] });
   component(dir, 'b.desk', { page: undefined, main: 'page.js', provides: ['panels', 'desk'] });
-  component(dir, 'c.needy', { page: undefined, main: 'page.js', provides: ['panels'], requires: ['cloud'] });
+  component(dir, 'c.needy', { page: undefined, main: 'page.js', provides: ['panels'], requires: { cloud: {} } });
   component(dir, 'd.side', {});
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, order: ['a.vr', 'b.desk', 'c.needy', 'd.side'] };
@@ -979,15 +979,15 @@ test('远程服务的提供者：开着的组件里清单 provides 有这个名�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('一个页面可访问的远程服务：这一页加载的组件清单 requires 和 uses 里的名字合在一起；uses 不影响组件算不算开着', () => {
+test('一个页面可访问的远程服务：这一页加载的组件清单 requires 里的名字合在一起，可选的也算；可选的服务不影响组件算不算开着', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.ime', { provides: ['keyboard'] });
-  component(dir, 'a.keys', { provides: ['keys'], requires: ['keyboard'] });
-  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: ['keys'] });
-  component(dir, 'a.side', { uses: ['keyboard', 'panels'] });
+  component(dir, 'a.keys', { provides: ['keys'], requires: { keyboard: {} } });
+  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: { keys: {} } });
+  component(dir, 'a.side', { requires: { keyboard: { optional: true }, panels: { optional: true } } });
   component(dir, 'a.plain', {});
-  component(dir, 'a.asr', { page: undefined, media: 'page.js', main: 'page.js', provides: ['dictation'], uses: ['keyboard'], requires: ['keys'] });
+  component(dir, 'a.asr', { page: undefined, media: 'page.js', main: 'page.js', provides: ['dictation'], requires: { keyboard: { optional: true }, keys: {} } });
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain', 'a.asr'] };
   // 一页加载的组件各自写的名字，重复的只留一个；没写的组件不带来名字
@@ -997,7 +997,7 @@ test('一个页面可访问的远程服务：这一页加载的组件清单 requ
   // 媒体页面按自己加载的组件(清单写了 media 入口的)算，不包含其他页面的组件
   const media = store.mediaPlan(s);
   assert.deepEqual([media.components.map(c => c.id), media.remotes], [['a.asr'], ['keys', 'keyboard']]);
-  // uses 里的服务没有提供者：组件照常开着(requires 的没有时才不算)
+  // 可选的服务没有提供者：组件仍算开着(必需的没有时才不算)
   assert.ok(store.active(s).some(c => c.manifest.id === 'a.side'));
   const off = { ...s, off: ['a.ime'] };
   const left = store.active(off).map(c => c.manifest.id);
@@ -1009,7 +1009,7 @@ test('一个页面可访问的远程服务：这一页加载的组件清单 requ
 test('应用信息里的组件：装着的全部，按设置顺序，带目录、清单、开关和是否正在用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
-  component(dir, 'a.out', { page: undefined, main: 'page.js', provides: ['output'], requires: ['cloud'] });
+  component(dir, 'a.out', { page: undefined, main: 'page.js', provides: ['output'], requires: { cloud: {} } });
   component(dir, 'a.cloud', { page: undefined, provides: ['cloud'] });
   component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } } });
   component(dir, 'a.ime', { page: undefined, provides: ['keyboard'] });
@@ -1084,7 +1084,7 @@ test('面板目录：开着的组件声明的面板，按组件顺序，带清�
   panelComponent(dir, 'a.clock', {}, { icon: 'icon.svg', name: { en: 'Clock' } });
   panelComponent(dir, 'a.kb', { width: 1400, height: 490, scale: 2, fps: 60, meters: 0.8, minMeters: 0.4, maxMeters: 1.6, spawn: 'low', keep: true, sound: true, slots: { layout: {} } });
   panelComponent(dir, 'a.wrist', { anchor: 'left', meters: 0.14 });
-  panelComponent(dir, 'a.needy', {}, { requires: ['weather'] });
+  panelComponent(dir, 'a.needy', {}, { requires: { weather: {} } });
   // 提供服务的组件也能声明面板
   panelComponent(dir, 'a.svc', {}, { provides: ['notes'], main: 'main.js' });
   component(dir, 'a.side');
@@ -1114,7 +1114,7 @@ test('面板的计划：根是 panel.page，地址带入口文件的修改时间
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   panelComponent(dir, 'a.clock', { sound: true }, { icon: 'icon.svg', config: { type: 'object', dict: { h24: { type: 'boolean', meta: { description: '24', default: true } } } } });
-  component(dir, 'a.side', { requires: ['keyboard'] });
+  component(dir, 'a.side', { requires: { keyboard: {} } });
   component(dir, 'a.skin', { skin: 'skin.css', page: undefined });
   touch(path.join(dir, 'a.clock', 'panel.js'), 1700);
   fs.writeFileSync(path.join(dir, 'a.skin', 'skin.css'), '');
@@ -1147,8 +1147,8 @@ test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺
   component(dir, 'a.wide', { slot: 'layout', provides: ['full-keys'] });
   component(dir, 'a.nine', { slot: 'layout', provides: ['t9-keys'] });
   component(dir, 'a.ime', { page: undefined, provides: ['keyboard'], accepts: { keyboard: languages } });
-  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { schema: 'clover' } }, requires: ['full-keys'] });
-  component(dir, 'a.t9', { page: undefined, contributes: { keyboard: { schema: 't9' } }, requires: ['t9-keys'] });
+  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { schema: 'clover' } }, requires: { 'full-keys': {} } });
+  component(dir, 'a.t9', { page: undefined, contributes: { keyboard: { schema: 't9' } }, requires: { 't9-keys': {} } });
   store.scan([]);
   const ids = (s: ComponentSettings): string[] => store.active(s).map(c => c.manifest.id);
   const parts = (s: ComponentSettings): string[] => (store.panelPlans(s)[0]?.parts['layout'] ?? []).map(c => c.id);
@@ -1189,7 +1189,7 @@ test('面板的计划：各插槽里是在用的、清单 slot 等于插槽名�
   component(dir, 'a.numpad', { icon: 'n.svg' });
   component(dir, 'a.off');
   component(dir, 'a.text', { slot: 'textfield' });
-  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: ['keys'], data: 'layout.json', renderer: 'keys', page: undefined });
+  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: { keys: {} }, data: 'layout.json', renderer: 'keys', page: undefined });
   fs.writeFileSync(path.join(dir, 'a.d68', 'layout.json'), JSON.stringify({ rows: 5 }));
   component(dir, 'a.keys', { provides: ['keys'] });
   component(dir, 'a.svc', { provides: ['wrist'] });
@@ -1262,18 +1262,18 @@ test('面板的计划：几块面板写了同一个插槽名时仅属于选用�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('面板的计划：服务是根组件和部件要用的服务沿提供者的 requires 逐层获取的、有页面入口的提供者；可访问的远程服务是这一页各组件 requires 和 uses 的合集', () => {
+test('面板的计划：服务是根组件和部件要用的服务沿提供者的 requires 逐层获取的、有页面入口的提供者；可访问的远程服务是这一页各组件 requires 的合集，可选的也算', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
-  panelComponent(dir, 'a.kb', { slots: { layout: {}, sidepage: {} } }, { uses: ['panels'] });
+  panelComponent(dir, 'a.kb', { slots: { layout: {}, sidepage: {} } }, { requires: { panels: { optional: true } } });
   panelComponent(dir, 'a.clock');
-  panelComponent(dir, 'a.notes', {}, { requires: ['notes'] });
-  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: ['keys'] });
-  component(dir, 'a.side', { requires: ['keyboard'], uses: ['usage'] });
+  panelComponent(dir, 'a.notes', {}, { requires: { notes: {} } });
+  component(dir, 'a.d68', { slot: 'layout', provides: ['full-keys'], requires: { keys: {} } });
+  component(dir, 'a.side', { requires: { keyboard: {}, usage: { optional: true } } });
   // 有页面入口的服务：按键渲染要 keyboard；输入法(页面部分)自己再要一个只有主进程代码的服务
-  component(dir, 'a.keys', { provides: ['keys'], requires: ['keyboard'] });
-  component(dir, 'a.ime', { provides: ['keyboard'], requires: ['dict'], uses: ['clock'], main: 'main.js' });
-  component(dir, 'a.dict', { provides: ['dict'], requires: ['deep'], main: 'main.js', page: undefined });
+  component(dir, 'a.keys', { provides: ['keys'], requires: { keyboard: {} } });
+  component(dir, 'a.ime', { provides: ['keyboard'], requires: { dict: {}, clock: { optional: true } }, main: 'main.js' });
+  component(dir, 'a.dict', { provides: ['dict'], requires: { deep: {} }, main: 'main.js', page: undefined });
   component(dir, 'a.deep', { provides: ['deep'] });
   // 这一页用不到的服务、主窗口组件提供的服务(只有 window 入口)、没选用的同名提供者
   component(dir, 'a.unused', { provides: ['unused'] });
@@ -1311,13 +1311,13 @@ test('面板的计划：服务是根组件和部件要用的服务沿提供者�
 test('媒体页面的计划：开着的组件里清单写了 media 入口的，按组件顺序，部件、皮肤、服务都算；够得着的远程服务按这些组件算', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
-  component(dir, 'a.tts', { page: undefined, main: 'main.js', media: 'media.js', provides: ['output'], requires: ['cloud'] });
-  component(dir, 'a.asr', { page: undefined, main: 'main.js', media: 'media.js', provides: ['dictation'], uses: ['keyboard'] });
+  component(dir, 'a.tts', { page: undefined, main: 'main.js', media: 'media.js', provides: ['output'], requires: { cloud: {} } });
+  component(dir, 'a.asr', { page: undefined, main: 'main.js', media: 'media.js', provides: ['dictation'], requires: { keyboard: { optional: true } } });
   // 没有 media 入口的不进媒体页面，它的 page 也不算
-  component(dir, 'a.chat', { page: undefined, main: 'main.js', provides: ['output'], requires: ['osc'] });
-  component(dir, 'a.cloud', { provides: ['cloud'], uses: ['usage'], main: 'main.js' });
+  component(dir, 'a.chat', { page: undefined, main: 'main.js', provides: ['output'], requires: { osc: {} } });
+  component(dir, 'a.cloud', { provides: ['cloud'], requires: { usage: { optional: true } }, main: 'main.js' });
   component(dir, 'a.osc', { page: undefined, provides: ['osc'] });
-  component(dir, 'a.side', { media: 'media.js', uses: ['panels'] });
+  component(dir, 'a.side', { media: 'media.js', requires: { panels: { optional: true } } });
   for (const id of ['a.tts', 'a.asr', 'a.chat', 'a.cloud']) fs.writeFileSync(path.join(dir, id, 'main.js'), '');
   for (const id of ['a.tts', 'a.asr', 'a.side']) {
     fs.writeFileSync(path.join(dir, id, 'media.js'), '');
@@ -1416,7 +1416,7 @@ test('画布页面的计划：在用的、有 main 入口的组件给出包里�
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.snap', {
-    page: undefined, main: 'main.js', requires: ['cloud'], uses: ['translator', 'panels'], contributes: { notes: {} },
+    page: undefined, main: 'main.js', requires: { cloud: {}, translator: { optional: true }, panels: { optional: true } }, contributes: { notes: {} },
     fields: [{ key: 'note', type: 'text', label: 'n', default: '' }, { key: 'apiKey', type: 'secret', label: 'k' }, pickField('translator')],
   });
   component(dir, 'a.cloud', serviceOf('cloud'));
