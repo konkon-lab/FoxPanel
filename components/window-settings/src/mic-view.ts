@@ -93,7 +93,7 @@ function runningOf(row: MicRow): Status {
 // 上一次安装后驱动已存在于系统中、需重启才生效：设备仍为未安装，而安装已完成且需要重启，或在 check 步骤被拒绝(驱动的设备已存在)
 function awaitsRestart(view: MicView, row: MicRow): boolean {
   const last = view.setup.last;
-  if (!last || row.device !== 'absent') return false;
+  if (!last || row.device.kind !== 'absent') return false;
   if (last.outcome === 'done') return last.reboot;
   return last.outcome === 'failed' && last.step === 'check';
 }
@@ -101,17 +101,18 @@ function awaitsRestart(view: MicView, row: MicRow): boolean {
 // 第一行：驱动在运行(安装尚未收尾时亦然) → 正在安装 → 驱动已存在于系统中、需重启 → 设备的其余情况
 function statusOf(view: MicView, row: MicRow): Status {
   const only = (head: MicTag, text: MicDesc, button: MicButton | null = null): Status => ({ tags: [head], desc: text, button, live: false });
-  if (row.device === 'running') return runningOf(row);
+  const { device } = row;
+  if (device.kind === 'running') return runningOf(row);
   if (view.setup.running) return only(tag('idle', 'vm.installing', true), desc('vm.descInstalling'), { key: 'vm.install', primary: false, disabled: true });
   const restart = only(tag('warn', 'vm.restart'), desc('vm.descRestart'));
   if (awaitsRestart(view, row)) return restart;
-  switch (row.device) {
+  switch (device.kind) {
     case 'absent':
       return view.driverIncluded
         ? only(tag('idle', 'vm.absent'), desc('vm.descAbsent'), { key: 'vm.install', primary: true, disabled: false })
         : only(tag('idle', 'vm.absent'), desc('vm.descNoPackage'));
     case 'nodriver': return only(tag('bad', 'vm.error'), desc('vm.descNoDriver'));
-    case 'problem': return only(tag('bad', 'vm.error'), desc('vm.descProblem', { code: row.problem }));
+    case 'problem': return only(tag('bad', 'vm.error'), desc('vm.descProblem', { code: device.code }));
     case 'reconnecting': return only(tag('warn', 'vm.reconnecting'), desc('vm.descReconnecting'));
     case 'restart': return restart;
     // 录音端点在用时被禁用的是播放一侧(CABLE Input)，否则为录音端点(麦克风)

@@ -131,7 +131,7 @@ export class VirtualMic implements VirtualMicPort {
   // 给组件的状态：系统中存在设备的各支
   state(): VirtualMicState {
     return {
-      mics: this.rows().filter(r => r.device !== 'absent').map(r => ({ index: r.index, name: r.name, ready: r.ready, capturing: r.capturing })),
+      mics: this.rows().filter(r => r.device.kind !== 'absent').map(r => ({ index: r.index, name: r.name, ready: r.ready, capturing: r.capturing })),
     };
   }
 
@@ -190,8 +190,7 @@ export class VirtualMic implements VirtualMicPort {
       return [{
         index,
         name: found?.name ?? this.backend.name(index),
-        device: found?.device ?? 'absent',
-        problem: found?.problem ?? 0,
+        device: found?.device ?? { kind: 'absent' },
         ready: this.lines[index] != null,
         capturing: this.backend.readsCapture ? this.capturing[index] === true : null,
         endpoint: found?.endpoint ?? null,
@@ -229,7 +228,7 @@ export class VirtualMic implements VirtualMicPort {
     } catch (e) {
       this.once('scan', `virtual microphone: cannot read the devices: ${errorText(e)}`, 'error');
     }
-    const running = new Set(this.mics.filter(m => m.device === 'running').map(m => m.index));
+    const running = new Set(this.mics.filter(m => m.device.kind === 'running').map(m => m.index));
     for (const index of MIC_INDEXES) {
       if (running.has(index)) this.connect(index);
       else this.disconnect(index);

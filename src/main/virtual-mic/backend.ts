@@ -16,7 +16,6 @@ export interface BackendMic {
   index: number;                         // 编号：0 … MAX_MICS - 1
   name: string;                          // 录音设备当前显示的名称
   device: VirtualMicDevice;
-  problem: number;                       // 设备的问题码；无问题时为 0
   driver: string;                        // 驱动的版本；无法读取时为空串
   endpoint: VirtualMicEndpoint | null;   // 录音端点；系统中尚不存在、或本次无法读取时为 null
 }

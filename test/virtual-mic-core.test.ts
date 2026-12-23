@@ -3,7 +3,7 @@
 // 后端用假的(缓冲关掉之后读写都抛出，装驱动由测试决定什么时候、以什么结果装完)，计时器用 node:test 的假计时器。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { VirtualMicDevice, VirtualMicEndpoint, VirtualMicSetup, VirtualMicSetupAction, VirtualMicState, VirtualMicView } from '../src/shared/types.ts';
+import type { VirtualMicDeviceKind, VirtualMicEndpoint, VirtualMicSetup, VirtualMicSetupAction, VirtualMicState, VirtualMicView } from '../src/shared/types.ts';
 import type { BackendMic, InstallOutcome } from '../src/main/virtual-mic/backend.ts';
 import { FADE_SAMPLES } from '../src/main/virtual-mic/feed.ts';
 import { OFFSET } from '../src/main/virtual-mic/layout.ts';
@@ -13,9 +13,9 @@ import { FakeDriver } from './virtual-mic-helpers.ts';
 // 第 index 支的录音设备默认显示的名字
 const nameOf = (index: number): string => (index === 0 ? 'Test Mic' : `Test Mic ${index + 1}`);
 
-// 第 index 支在系统里的情况
-const mic =(index: number, device: VirtualMicDevice, endpoint: VirtualMicEndpoint | null = null, problem = 0): BackendMic => ({
-  index, name: nameOf(index), device, problem, driver: '', endpoint,
+// 第 index 支在系统中的情况(不附带其他值的几种)
+const mic = (index: number, kind: Exclude<VirtualMicDeviceKind, 'problem'>, endpoint: VirtualMicEndpoint | null = null): BackendMic => ({
+  index, name: nameOf(index), device: { kind }, driver: '', endpoint,
 });
 
 interface LogLine {
@@ -123,7 +123,7 @@ test('没装：只列编号 0 那一支(absent，名字是后端给的默认名�
   const r = rig(t);
   assert.deepEqual(r.mic.view(), {
     driverIncluded: true,
-    mics: [{ index: 0, name: 'Test Mic', device: 'absent', problem: 0, ready: false, capturing: false, endpoint: null }],
+    mics: [{ index: 0, name: 'Test Mic', device: { kind: 'absent' }, ready: false, capturing: false, endpoint: null }],
     setup: { running: null, last: null },
   });
   assert.deepEqual(r.states, [{ mics: [] }]);
@@ -168,12 +168,12 @@ test('后端不提供「有程序在录」时：给组件和主窗口的 capturi
 
 test('第一次就查不了：照样列出编号 0 那一支(absent)，记一行；之后查到了就接上', t => {
   const r = rig(t, { scanError: new Error('CM_Locate_DevNodeW failed with CONFIGRET 0x13') });
-  assert.deepEqual(r.mic.view().mics, [{ index: 0, name: 'Test Mic', device: 'absent', problem: 0, ready: false, capturing: false, endpoint: null }]);
+  assert.deepEqual(r.mic.view().mics, [{ index: 0, name: 'Test Mic', device: { kind: 'absent' }, ready: false, capturing: false, endpoint: null }]);
   assert.equal(r.logs.filter(l => l.level === 'error' && l.text.includes('cannot read the devices')).length, 1);
   r.world.scanError = null;
   r.world.mics = [mic(0, 'running')];
   r.tick(3000);
-  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], ['running', true]);
+  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], [{ kind: 'running' }, true]);
   r.mic.stop();
 });
 
@@ -181,7 +181,7 @@ test('这次查不了时沿用上一次的结果，连接不断，同一个错�
   const r = rig(t, { mics: [mic(0, 'running')] });
   r.world.scanError = new Error('CM_Get_DevNode_Status failed with CONFIGRET 0x1d');
   r.tick(6000);
-  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], ['running', true]);
+  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], [{ kind: 'running' }, true]);
   assert.ok(!r.logs.some(l => l.text.includes('disconnected')));
   assert.equal(r.logs.filter(l => l.level === 'error' && l.text.includes('cannot read the devices') && l.text.includes('0x1d')).length, 1);
   r.world.scanError = null;
@@ -191,19 +191,19 @@ test('这次查不了时沿用上一次的结果，连接不断，同一个错�
 });
 
 test('设备停用、要重启时不接声音缓冲；设备从运行变成没装时断开，又在运行时重新接上', t => {
-  const r = rig(t, { mics: [mic(0, 'disabled', null, 22)] });
-  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.problem], ['disabled', 22]);
+  const r = rig(t, { mics: [mic(0, 'disabled')] });
+  assert.deepEqual(r.mic.view().mics[0]?.device, { kind: 'disabled' });
   assert.equal(r.driver.mem.u32(OFFSET.writerPid), 0);
   r.world.mics = [mic(0, 'restart')];
   r.tick(3000);
-  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], ['restart', false]);
+  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], [{ kind: 'restart' }, false]);
   assert.equal(r.driver.mem.u32(OFFSET.writerPid), 0);
   r.world.mics = [mic(0, 'running')];
   r.tick(3000);
   assert.equal(r.mic.view().mics[0]?.ready, true);
   r.world.mics = [];
   r.tick(3000);
-  assert.equal(r.mic.view().mics[0]?.device, 'absent');
+  assert.deepEqual(r.mic.view().mics[0]?.device, { kind: 'absent' });
   assert.equal(r.driver.mem.closed, true);
   assert.deepEqual([r.world.opens, r.world.closes], [1, 1]);
   r.world.mics = [mic(0, 'running')];
@@ -304,7 +304,7 @@ test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗�
   assert.equal(r.views.length, 3, '装完告诉一次');
   assert.deepEqual(r.views.at(-1), {
     driverIncluded: true,
-    mics: [{ index: 0, name: 'Test Mic', device: 'running', problem: 0, ready: true, capturing: false, endpoint: { state: 'active', db: 0, mute: false } }],
+    mics: [{ index: 0, name: 'Test Mic', device: { kind: 'running' }, ready: true, capturing: false, endpoint: { state: 'active', db: 0, mute: false } }],
     setup: done,
   });
   assert.equal(r.world.scans, scans + 1);
@@ -339,7 +339,7 @@ const OUTCOMES: { name: string; action: VirtualMicSetupAction; outcome: InstallO
 
 for (const c of OUTCOMES) {
   test(`装驱动的结果——${c.name}：状态里记下这一次的结果，记一行日志，重查并告诉主窗口`, async t => {
-    const r = rig(t, { mics: [mic(0, 'problem', null, 10)] });
+    const r = rig(t, { mics: [{ ...mic(0, 'absent'), device: { kind: 'problem', code: 10 } }] });
     r.mic.act({ action: c.action });
     assert.deepEqual(r.mic.view().setup, { running: c.action, last: null });
     const scans = r.world.scans;

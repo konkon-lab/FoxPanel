@@ -67,7 +67,7 @@ test('认端点：按设备接口的名字认(去掉 Windows 加的序号)；写
 
 test('线在系统里的情况：两个端点都在用是 running，名字和录音端点的情况取自录音端点', () => {
   assert.deepEqual(cableMic([wide, input()], [output()]), {
-    index: 0, name: 'CABLE Output (VB-Audio Virtual Cable)', device: 'running', problem: 0, driver: '',
+    index: 0, name: 'CABLE Output (VB-Audio Virtual Cable)', device: { kind: 'running' }, driver: '',
     endpoint: { state: 'active', db: 0, mute: false },
   });
 });
@@ -79,12 +79,13 @@ test('线在系统里的情况：没有这条线的端点、或只有不在系�
 });
 
 test('线在系统里的情况：有端点被停用、拔掉，或只剩一个方向时是 disabled；没有录音端点时名字是默认的', () => {
-  assert.equal(cableMic([input()], [output('disabled')])?.device, 'disabled');
-  assert.equal(cableMic([input('disabled')], [output()])?.device, 'disabled');
-  assert.equal(cableMic([wide], [output()])?.device, 'disabled', '只有 16 声道的播放端点');
+  const DISABLED = { kind: 'disabled' };
+  assert.deepEqual(cableMic([input()], [output('disabled')])?.device, DISABLED);
+  assert.deepEqual(cableMic([input('disabled')], [output()])?.device, DISABLED);
+  assert.deepEqual(cableMic([wide], [output()])?.device, DISABLED, '只有 16 声道的播放端点');
   const lone = cableMic([input()], []);
-  assert.deepEqual([lone?.device, lone?.name, lone?.endpoint], ['disabled', CABLE_NAME, null]);
-  assert.equal(cableMic([input('notpresent'), input()], [output('notpresent'), output()])?.device, 'running', '同一方向有几个时取能用的');
+  assert.deepEqual([lone?.device, lone?.name, lone?.endpoint], [DISABLED, CABLE_NAME, null]);
+  assert.deepEqual(cableMic([input('notpresent'), input()], [output('notpresent'), output()])?.device, { kind: 'running' }, '同一方向有几个时取能用的');
 });
 
 test('渲染：线里有采样才开始，先垫 AHEAD_SAMPLES 个静音再 start，这时不从线里取；之后设备取走多少就从线里取多少，线里不够的是静音', () => {
@@ -167,7 +168,7 @@ function rig(setup: { render?: AudioEndpoint[]; capture?: AudioEndpoint[] } = {}
 test('后端：只有编号 0 这一支，读不到有没有程序在录；系统里没有这条线时 scan 是空的', () => {
   const { backend, world } = rig();
   assert.deepEqual([backend.readsCapture, backend.included, backend.name(0)], [false, true, CABLE_NAME]);
-  assert.deepEqual(backend.scan().map(m => [m.index, m.device]), [[0, 'running']]);
+  assert.deepEqual(backend.scan().map(m => [m.index, m.device]), [[0, { kind: 'running' }]]);
   world.render = [];
   world.capture = [];
   assert.deepEqual(backend.scan(), []);
@@ -223,7 +224,7 @@ test('后端：流出错之后线从系统里没了，再回来时照常报，�
   assert.deepEqual(backend.scan(), []);
   world.render = [input()];
   world.capture = [output()];
-  assert.deepEqual(backend.scan().map(m => m.device), ['running']);
+  assert.deepEqual(backend.scan().map(m => m.device.kind), ['running']);
 });
 
 test('后端：没有在用的播放端点时 open 为 null', () => {
@@ -245,10 +246,10 @@ test('后端：流出错时 service 抛出一次，之后不再碰流；下一�
   stream.fail = new Error('IAudioClient.GetCurrentPadding 失败 0x88890004');
   assert.throws(() => backend.service(20), /cannot write to the playback endpoint.*0x88890004/);
   backend.service(40);
-  assert.deepEqual(backend.scan().map(m => m.device), ['reconnecting']);
+  assert.deepEqual(backend.scan().map(m => m.device.kind), ['reconnecting']);
   backend.close(0);
   assert.equal(stream.calls.at(-1), 'close');
-  assert.deepEqual(backend.scan().map(m => m.device), ['running']);
+  assert.deepEqual(backend.scan().map(m => m.device.kind), ['running']);
   assert.ok(backend.open(0));
   assert.equal(world.streams.length, 2);
 });

@@ -58,11 +58,16 @@ async function loadModule(): Promise<typeof VirtualMicModule> {
 // 等排着的 promise 跑完
 const flush = (): Promise<void> => new Promise(r => setImmediate(r));
 
+// 一种设备情况；problem 的问题码为 10
+type Kind = Row['device']['kind'];
+const deviceOf = (kind: Kind): Row['device'] => (kind === 'problem' ? { kind, code: 10 } : { kind });
+const ABSENT = deviceOf('absent');
+
 // 编号 0 那一支：驱动在运行、录音端点在用、0 dB、驱动不报有没有程序在录；row、more 改其中几项
 function viewOf(row: Partial<Row> = {}, more: Partial<MicView> = {}): MicView {
   return {
     driverIncluded: true,
-    mics: [{ index: 0, name: NAME, device: 'running', problem: 0, ready: true, capturing: null, endpoint: { state: 'active', db: 0, mute: false }, ...row }],
+    mics: [{ index: 0, name: NAME, device: deviceOf('running'), ready: true, capturing: null, endpoint: { state: 'active', db: 0, mute: false }, ...row }],
     setup: { running: null, last: null },
     ...more,
   };
@@ -160,22 +165,22 @@ test('录音音量：没有录音端点、端点不在用、读不出音量时�
 
 test('设备不在运行时只有第一行：未安装给「安装」(主按钮)和安装说明；驱动没装上、别的问题是「出错」，要重启、被禁用是注意，都没有按钮', () => {
   // 都带着在用的录音端点和高于 0 dB 的音量：设备不在运行时照样不显示录音音量
-  const lines = (device: Row['device']): MicLines => linesOf(viewOf({ device, problem: 10, endpoint: { state: 'active', db: 30, mute: false } }));
+  const lines = (kind: Kind): MicLines => linesOf(viewOf({ device: deviceOf(kind), endpoint: { state: 'active', db: 30, mute: false } }));
   const first = (l: MicLines): unknown => ({ tags: l.tags, desc: l.desc, button: l.button, note: l.note });
   assert.deepEqual(first(lines('absent')), { tags: [tag('idle', 'vm.absent')], desc: { key: 'vm.descAbsent', params: {} }, button: INSTALL, note: 'vm.installNote' });
   assert.deepEqual(first(lines('nodriver')), { tags: [tag('bad', 'vm.error')], desc: { key: 'vm.descNoDriver', params: {} }, button: null, note: null });
   assert.deepEqual(first(lines('problem')), { tags: [tag('bad', 'vm.error')], desc: { key: 'vm.descProblem', params: { code: 10 } }, button: null, note: null });
   assert.deepEqual(first(lines('restart')), { tags: [tag('warn', 'vm.restart')], desc: { key: 'vm.descRestart', params: {} }, button: null, note: null });
   assert.deepEqual(first(lines('disabled')), { tags: [tag('warn', 'vm.disabled')], desc: { key: 'vm.descPlaybackOff', params: {} }, button: null, note: null });
-  for (const device of VIRTUAL_MIC_DEVICES) {
-    const l = lines(device);
-    assert.equal(l.volume === null, device !== 'running', device);
-    assert.equal(l.notice, null, device);
+  for (const kind of VIRTUAL_MIC_DEVICES) {
+    const l = lines(kind);
+    assert.equal(l.volume === null, kind !== 'running', kind);
+    assert.equal(l.notice, null, kind);
   }
 });
 
 test('设备被禁用：录音端点在用时说明是播放设备「CABLE Input」被禁用，录音端点不在用或没有时说明是这支麦克风被禁用；都是「已禁用」，没有按钮和录音音量', () => {
-  const lines = (endpoint: Row['endpoint']): MicLines => linesOf(viewOf({ device: 'disabled', endpoint }));
+  const lines = (endpoint: Row['endpoint']): MicLines => linesOf(viewOf({ device: deviceOf('disabled'), endpoint }));
   const off = (key: string): unknown => ({ index: 0, name: NAME, tags: [tag('warn', 'vm.disabled')], desc: { key, params: {} }, button: null, note: null, notice: null, volume: null });
   for (const endpoint of [{ state: 'active', db: 0, mute: false }, { state: 'active', db: null, mute: null }] as const) {
     assert.deepEqual(lines(endpoint), off('vm.descPlaybackOff'), JSON.stringify(endpoint));
@@ -190,11 +195,11 @@ test('设备被禁用：录音端点在用时说明是播放设备「CABLE Input
 });
 
 test('别的问题一律写出问题代码，问题码为 0 时也一样', () => {
-  assert.deepEqual(linesOf(viewOf({ device: 'problem', problem: 0 })).desc, { key: 'vm.descProblem', params: { code: 0 } });
+  assert.deepEqual(linesOf(viewOf({ device: { kind: 'problem', code: 0 } })).desc, { key: 'vm.descProblem', params: { code: 0 } });
 });
 
 test('正在重新连接：说明是连接中断，不写问题代码，没有按钮', () => {
-  assert.deepEqual(linesOf(viewOf({ device: 'reconnecting' })), {
+  assert.deepEqual(linesOf(viewOf({ device: deviceOf('reconnecting') })), {
     index: 0,
     name: NAME,
     tags: [tag('warn', 'vm.reconnecting')],
@@ -207,20 +212,20 @@ test('正在重新连接：说明是连接中断，不写问题代码，没有�
 });
 
 test('程序没带驱动的安装包：未安装时说明此版本未附带驱动；哪种情况都没有按钮和安装说明', () => {
-  const lines = (device: Row['device']): MicLines => linesOf(viewOf({ device, problem: 10 }, { driverIncluded: false }));
+  const lines = (kind: Kind): MicLines => linesOf(viewOf({ device: deviceOf(kind) }, { driverIncluded: false }));
   const absent = lines('absent');
   assert.deepEqual([absent.tags, absent.desc], [[tag('idle', 'vm.absent')], { key: 'vm.descNoPackage', params: {} }]);
-  for (const device of VIRTUAL_MIC_DEVICES) assert.deepEqual([lines(device).button, lines(device).note], [null, null], device);
+  for (const kind of VIRTUAL_MIC_DEVICES) assert.deepEqual([lines(kind).button, lines(kind).note], [null, null], kind);
 });
 
 test('正在安装：设备不在运行时是转圈的「正在安装」和两个窗口里怎么点、点完关闭窗口的说明，按钮点不了，没有安装说明、提示和录音音量', () => {
-  for (const device of VIRTUAL_MIC_DEVICES) {
-    if (device === 'running') continue;
-    const l = linesOf(viewOf({ device }, { setup: { running: 'install', last: null } }));
-    assert.deepEqual(l.tags, [tag('idle', 'vm.installing', true)], device);
-    assert.deepEqual(l.desc, { key: 'vm.descInstalling', params: {} }, device);
-    assert.deepEqual(l.button, { key: 'vm.install', primary: false, disabled: true }, device);
-    assert.deepEqual([l.note, l.notice, l.volume], [null, null, null], device);
+  for (const kind of VIRTUAL_MIC_DEVICES) {
+    if (kind === 'running') continue;
+    const l = linesOf(viewOf({ device: deviceOf(kind) }, { setup: { running: 'install', last: null } }));
+    assert.deepEqual(l.tags, [tag('idle', 'vm.installing', true)], kind);
+    assert.deepEqual(l.desc, { key: 'vm.descInstalling', params: {} }, kind);
+    assert.deepEqual(l.button, { key: 'vm.install', primary: false, disabled: true }, kind);
+    assert.deepEqual([l.note, l.notice, l.volume], [null, null, null], kind);
   }
 });
 
@@ -242,17 +247,17 @@ test('正在安装：设备在运行时照运行中显示(标签、说明、录�
 test('驱动已经在系统里：设备是未安装、上一次安装在 check 这一步被拒绝时是「需要重启计算机」，没有按钮、安装说明和提示；没带安装包时也一样，别的设备情况照旧', () => {
   const setup = failed('check');
   const restart = { index: 0, name: NAME, tags: [tag('warn', 'vm.restart')], desc: { key: 'vm.descRestart', params: {} }, button: null, note: null, notice: null, volume: null };
-  assert.deepEqual(linesOf(viewOf({ device: 'absent', endpoint: null }, { setup })), restart);
-  assert.deepEqual(linesOf(viewOf({ device: 'absent' }, { setup, driverIncluded: false })), restart);
-  for (const device of VIRTUAL_MIC_DEVICES) {
-    if (device === 'absent') continue;
-    assert.deepEqual(linesOf(viewOf({ device, problem: 10 }, { setup })), linesOf(viewOf({ device, problem: 10 })), device);
+  assert.deepEqual(linesOf(viewOf({ device: ABSENT, endpoint: null }, { setup })), restart);
+  assert.deepEqual(linesOf(viewOf({ device: ABSENT }, { setup, driverIncluded: false })), restart);
+  for (const kind of VIRTUAL_MIC_DEVICES) {
+    if (kind === 'absent') continue;
+    assert.deepEqual(linesOf(viewOf({ device: deviceOf(kind) }, { setup })), linesOf(viewOf({ device: deviceOf(kind) })), kind);
   }
 });
 
 test('装好了要重启：设备还是未安装时是「需要重启计算机」，没有按钮、提示和录音音量；设备是别的情况时照那种情况显示；装好了不用重启时照设备的情况', () => {
   const setup = done(true);
-  assert.deepEqual(linesOf(viewOf({ device: 'absent', endpoint: null }, { setup })), {
+  assert.deepEqual(linesOf(viewOf({ device: ABSENT, endpoint: null }, { setup })), {
     index: 0,
     name: NAME,
     tags: [tag('warn', 'vm.restart')],
@@ -262,21 +267,17 @@ test('装好了要重启：设备还是未安装时是「需要重启计算机�
     notice: null,
     volume: null,
   });
-  for (const device of VIRTUAL_MIC_DEVICES) {
-    if (device === 'absent') continue;
-    for (const problem of [0, 10]) {
-      assert.deepEqual(linesOf(viewOf({ device, problem }, { setup })), linesOf(viewOf({ device, problem })), `${device} ${problem}`);
-    }
-  }
-  for (const device of VIRTUAL_MIC_DEVICES) {
-    assert.deepEqual(linesOf(viewOf({ device, problem: 10 }, { setup: done() })), linesOf(viewOf({ device, problem: 10 })), device);
+  for (const kind of VIRTUAL_MIC_DEVICES) {
+    const device = deviceOf(kind);
+    if (kind !== 'absent') assert.deepEqual(linesOf(viewOf({ device }, { setup })), linesOf(viewOf({ device })), kind);
+    assert.deepEqual(linesOf(viewOf({ device }, { setup: done() })), linesOf(viewOf({ device })), kind);
   }
 });
 
 // ---------- 行下的提示 ----------
 
 test('行下的提示：已取消是注意；安装程序的签名不符是出错；其他失败写出对应的步骤，有错误码时一并写出；在 check 这一步被拒绝时没有提示', () => {
-  const notice = (setup: Setup): MicLines['notice'] => linesOf(viewOf({ device: 'absent', endpoint: null }, { setup })).notice;
+  const notice = (setup: Setup): MicLines['notice'] => linesOf(viewOf({ device: ABSENT, endpoint: null }, { setup })).notice;
   assert.deepEqual(notice(CANCELLED), { tone: 'warn', key: 'vm.cancelled', params: {} });
   assert.equal(notice(failed('check')), null);
   assert.deepEqual(notice(failed('signature')), { tone: 'bad', key: 'vm.badSignature', params: {} });
@@ -287,16 +288,16 @@ test('行下的提示：已取消是注意；安装程序的签名不符是出�
   }
   assert.equal(notice(done()), null);
   // 有提示时仍显示安装说明
-  assert.equal(linesOf(viewOf({ device: 'absent' }, { setup: CANCELLED })).note, 'vm.installNote');
+  assert.equal(linesOf(viewOf({ device: ABSENT }, { setup: CANCELLED })).note, 'vm.installNote');
 });
 
 test('行下的提示：这一行不给「安装」时不显示(在运行、端点被禁用、出错、要重启、被禁用、没带安装包)', () => {
   for (const setup of [CANCELLED, failed('elevate', 5), failed('check'), failed('signature')]) {
     const label = JSON.stringify(setup.last);
-    for (const device of ['running', 'nodriver', 'problem', 'reconnecting', 'restart', 'disabled'] as const) assert.equal(linesOf(viewOf({ device }, { setup })).notice, null, `${label} ${device}`);
-    assert.equal(linesOf(viewOf({ device: 'disabled', endpoint: null }, { setup })).notice, null, label);
+    for (const kind of VIRTUAL_MIC_DEVICES) if (kind !== 'absent') assert.equal(linesOf(viewOf({ device: deviceOf(kind) }, { setup })).notice, null, `${label} ${kind}`);
+    assert.equal(linesOf(viewOf({ device: deviceOf('disabled'), endpoint: null }, { setup })).notice, null, label);
     assert.equal(linesOf(viewOf({ endpoint: { state: 'disabled', db: null, mute: null } }, { setup })).notice, null, label);
-    assert.equal(linesOf(viewOf({ device: 'absent' }, { setup, driverIncluded: false })).notice, null, label);
+    assert.equal(linesOf(viewOf({ device: ABSENT }, { setup, driverIncluded: false })).notice, null, label);
   }
 });
 
@@ -309,7 +310,7 @@ test('错误码：0x 加 8 位大写十六进制，按无符号 32 位', () => {
 
 test('只列编号 0 那一支：别的几支不画，名字取主进程给的；没有编号 0 时什么都不画', () => {
   const base = viewOf();
-  const second: Row = { index: 1, name: 'Second', device: 'problem', problem: 10, ready: false, capturing: null, endpoint: null };
+  const second: Row = { index: 1, name: 'Second', device: deviceOf('problem'), ready: false, capturing: null, endpoint: null };
   const lines = linesOf({ ...base, mics: [second, ...base.mics] });
   assert.deepEqual([lines.index, lines.name, lines.tags], [0, NAME, [tag('ok', 'vm.usable')]]);
   assert.equal(micLines({ ...base, mics: [second] }), null);
@@ -327,13 +328,13 @@ test('情况的读取：推送只接一次、读一次；没推来过时用读�
   answers[0]?.resolve(read);
   await flush();
   assert.equal(a.micView.value, read);
-  const pushed = viewOf({ device: 'disabled' });
+  const pushed = viewOf({ device: deviceOf('disabled') });
   listeners[0]?.(pushed);
   assert.equal(a.micView.value, pushed);
 
   // 推来在前：之后读回来的那一份不用
   const b = await loadModule();
-  const problem = viewOf({ device: 'problem', problem: 10 });
+  const problem = viewOf({ device: deviceOf('problem') });
   listeners[1]?.(problem);
   answers[1]?.resolve(viewOf());
   await flush();
@@ -377,15 +378,13 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
     { running: null, last: null }, { running: 'install', last: null },
     done(true), CANCELLED, ...VIRTUAL_MIC_SETUP_STEPS.map(step => failed(step)), failed('elevate', 5),
   ];
-  for (const device of VIRTUAL_MIC_DEVICES) {
+  for (const kind of VIRTUAL_MIC_DEVICES) {
     for (const capturing of [null, false, true]) {
       for (const endpoint of endpoints) {
         for (const setup of setups) {
           for (const driverIncluded of [true, false]) {
-            for (const problem of [0, 10]) {
-              const l = linesOf(viewOf({ device, capturing, endpoint, problem }, { setup, driverIncluded }));
-              for (const key of [...l.tags.map(x => x.key), l.desc.key, l.button?.key, l.note, l.notice?.key, l.volume?.desc, l.volume?.fix]) if (key) used.add(key);
-            }
+            const l = linesOf(viewOf({ device: deviceOf(kind), capturing, endpoint }, { setup, driverIncluded }));
+            for (const key of [...l.tags.map(x => x.key), l.desc.key, l.button?.key, l.note, l.notice?.key, l.volume?.desc, l.volume?.fix]) if (key) used.add(key);
           }
         }
       }

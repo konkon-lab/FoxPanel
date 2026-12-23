@@ -224,10 +224,13 @@ export interface VirtualMicState {
   mics: VirtualMic[];   // 系统中存在设备的各支，按编号排列；均不存在时为空数组。仅 ready 为真的可写入声音
 }
 
-// 一支麦克风的设备在系统中的情况：未安装、设备存在但驱动未安装、已停用、需重启计算机、其他问题(见问题码)、
+// 一支麦克风的设备在系统中的情况：未安装、设备存在但驱动未安装、已停用、需重启计算机、其他问题(附带问题码)、
 // 输送声音的通路出错而核心正在重新连接、驱动正在运行
 export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'reconnecting', 'running'] as const;
-export type VirtualMicDevice = typeof VIRTUAL_MIC_DEVICES[number];
+export type VirtualMicDeviceKind = typeof VIRTUAL_MIC_DEVICES[number];
+export type VirtualMicDevice =
+  | { kind: Exclude<VirtualMicDeviceKind, 'problem'> }
+  | { kind: 'problem'; code: number };   // 设备的问题码
 
 // 录音端点在系统声音设置中的情况：在用、已停用、不在系统中、插孔未连接
 export const VIRTUAL_MIC_ENDPOINTS = ['active', 'disabled', 'notpresent', 'unplugged'] as const;
@@ -245,7 +248,6 @@ export interface VirtualMicRow {
   index: number;
   name: string;                          // 录音设备显示的名称
   device: VirtualMicDevice;
-  problem: number;                       // 设备的问题码；仅 device 为 problem 时有效
   ready: boolean;                        // 声音缓冲已连接
   capturing: boolean | null;             // 是否有程序正在录制该麦克风；驱动不提供此项时为 null
   endpoint: VirtualMicEndpoint | null;   // 录音端点；系统中尚不存在时为 null

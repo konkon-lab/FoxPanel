@@ -419,7 +419,7 @@ const MIC_NAME = 'CABLE Output (VB-Audio Virtual Cable)';
 // 挂载虚拟麦克风一节，推来编号 0 那一支的情况(row 改其中几项)和安装的情况，等它画好
 async function showMic(row: Partial<VirtualMicRow>, setup: VirtualMicView['setup'] = { running: null, last: null }): Promise<FakeNode> {
   const root = mount(await load('../components/window-settings/src/VirtualMicRows.vue'));
-  const mic: VirtualMicRow = { index: 0, name: MIC_NAME, device: 'running', problem: 0, ready: true, capturing: null, endpoint: { state: 'active', db: 0, mute: false }, ...row };
+  const mic: VirtualMicRow = { index: 0, name: MIC_NAME, device: { kind: 'running' }, ready: true, capturing: null, endpoint: { state: 'active', db: 0, mute: false }, ...row };
   for (const fn of micListeners) fn({ driverIncluded: true, mics: [mic], setup });
   await flush();
   micActs.length = 0;
@@ -429,7 +429,7 @@ async function showMic(row: Partial<VirtualMicRow>, setup: VirtualMicView['setup
 const textsOf = (root: FakeNode, name: string): string[] => byClass(root, name).map(textOf);
 
 test('设置页的虚拟麦克风：未安装时第一行是「未安装」、说明和主按钮「安装」，下面是安装说明，点了发 install；没有行下提示和录音音量', async () => {
-  const root = await showMic({ device: 'absent', endpoint: null });
+  const root = await showMic({ device: { kind: 'absent' }, endpoint: null });
   assert.deepEqual(textsOf(root, 'tag'), ['zh-Hans vm.absent']);
   assert.deepEqual(textsOf(root, 'desc'), ['zh-Hans vm.descAbsent']);
   assert.deepEqual(textsOf(root, 'note'), ['zh-Hans vm.installNote']);
@@ -442,7 +442,7 @@ test('设置页的虚拟麦克风：未安装时第一行是「未安装」、�
 });
 
 test('设置页的虚拟麦克风：正在装时标签转圈、按钮点不了、没有安装说明；已取消、装不上时行下有提示，装不上的带那一步和错误码', async () => {
-  let root = await showMic({ device: 'absent', endpoint: null }, { running: 'install', last: null });
+  let root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: 'install', last: null });
   const [tag] = byClass(root, 'tag');
   assert.ok(tag);
   assert.deepEqual([textOf(tag), byClass(tag, 'spin').length, byClass(root, 'note').length], ['zh-Hans vm.installing', 1, 0]);
@@ -452,11 +452,11 @@ test('设置页的虚拟麦克风：正在装时标签转圈、按钮点不了�
   fire(busy, 'onClick');
   assert.deepEqual(micActs, []);
 
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'elevate', code: 0xe000022f } });
+  root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'elevate', code: 0xe000022f } });
   assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice bad', 'zh-Hans vm.failed elevate 0xE000022F']]);
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'setup', code: 0 } });
+  root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'setup', code: 0 } });
   assert.deepEqual(textsOf(root, 'notice'), ['zh-Hans vm.failed setup']);
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'cancelled' } });
+  root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: null, last: { action: 'install', outcome: 'cancelled' } });
   assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice warn', 'zh-Hans vm.cancelled']]);
 });
 
@@ -464,20 +464,20 @@ test('设置页的虚拟麦克风：正在装而设备在运行时照运行中�
   let root = await showMic({}, { running: 'install', last: null });
   assert.deepEqual([textsOf(root, 'tag'), byClass(root, 'spin').length, byTag(root, 'button').length, byClass(root, 'volume').length], [['zh-Hans vm.usable'], 0, 0, 1]);
 
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'check', code: 0 } });
+  root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'check', code: 0 } });
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc')], [['zh-Hans vm.restart'], ['zh-Hans vm.descRestart']]);
   assert.deepEqual([byTag(root, 'button').length, byClass(root, 'note').length, byClass(root, 'notice').length], [0, 0, 0]);
 
-  root = await showMic({ device: 'disabled' });
+  root = await showMic({ device: { kind: 'disabled' } });
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc'), byTag(root, 'button').length], [['zh-Hans vm.disabled'], ['zh-Hans vm.descPlaybackOff'], 0]);
-  root = await showMic({ device: 'disabled', endpoint: { state: 'disabled', db: null, mute: null } });
+  root = await showMic({ device: { kind: 'disabled' }, endpoint: { state: 'disabled', db: null, mute: null } });
   assert.deepEqual(textsOf(root, 'desc'), ['zh-Hans vm.descEndpointOff']);
 });
 
 test('设置页的虚拟麦克风：出错和正在重新连接时只有标签和说明，没有按钮', async () => {
-  let root = await showMic({ device: 'problem', problem: 10 });
+  let root = await showMic({ device: { kind: 'problem', code: 10 } });
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc'), byTag(root, 'button').length], [['zh-Hans vm.error'], ['zh-Hans vm.descProblem 10'], 0]);
-  root = await showMic({ device: 'reconnecting' });
+  root = await showMic({ device: { kind: 'reconnecting' } });
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc'), byTag(root, 'button').length], [['zh-Hans vm.reconnecting'], ['zh-Hans vm.descReconnecting'], 0]);
 });
 
@@ -508,7 +508,7 @@ test('设置页的虚拟麦克风：运行中是「可用」和带名字的用�
 test('设置页的虚拟麦克风：驱动的来源一直显示(情况还没读到时也在)，链接点了用浏览器打开 VB-CABLE 的网站', async () => {
   const root = mount(await load('../components/window-settings/src/VirtualMicRows.vue'));
   await flush();
-  for (const shown of [root, await showMic({ device: 'absent', endpoint: null }), await showMic({})]) {
+  for (const shown of [root, await showMic({ device: { kind: 'absent' }, endpoint: null }), await showMic({})]) {
     assert.deepEqual(textsOf(shown, 'credit'), ['zh-Hans vm.creditzh-Hans vm.creditLink']);
   }
   const [site] = byClass(root, 'site');

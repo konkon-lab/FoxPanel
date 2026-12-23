@@ -49,9 +49,9 @@ export function cableMic(render: readonly AudioEndpoint[], capture: readonly Aud
   const record = best(capture.filter(e => e.flow === 'capture' && isCable(e)));
   const states = [play, record].flatMap(e => (e ? [e.state] : []));
   if (!states.some(s => s !== 'notpresent')) return null;
-  const device: VirtualMicDevice = play?.state === 'active' && record?.state === 'active' ? 'running' : 'disabled';
+  const device: VirtualMicDevice = { kind: play?.state === 'active' && record?.state === 'active' ? 'running' : 'disabled' };
   return {
-    index: MIC, name: record?.name ?? CABLE_NAME, device, problem: 0, driver: '',
+    index: MIC, name: record?.name ?? CABLE_NAME, device, driver: '',
     endpoint: record ? { state: record.state, db: record.db, mute: record.mute } : null,
   };
 }
@@ -70,7 +70,7 @@ export function cableBackend(deps: CableDeps): MicBackend {
       const failed = broken;
       broken = false;
       if (!mic) return [];
-      return [failed ? { ...mic, device: 'reconnecting' } : mic];
+      return [failed ? { ...mic, device: { kind: 'reconnecting' } } : mic];
     },
     open(index) {
       if (index !== MIC) return null;
