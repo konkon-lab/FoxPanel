@@ -4,11 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { nextTick, reactive } from 'vue';
+import { T9_DIGITS, T9_GROUPS, T9_KEYS } from '../components/_shared/t9-keys.ts';
 import { parseIme, schemasOf } from '../components/ime/src/imepack.ts';
+import { FLOW, keyRows, padInput, type KbView } from '../components/pad-input/src/flow.ts';
 import { parseManifest, shapeOf, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
 
 // 九宫格(components/lang-t9、components/layout-t9)：语言清单的 contributes.keyboard 和它带的 rime 文件；布局的清单和页面代码
-// (以模拟的元素和上下文运行：每个键发送的内容、数字页、语言键和模式键、退格连发、向根组件报告的宽度、卸载)；页面的字母键与方案的字母分组一致。
+// (以模拟的元素和上下文运行：每个键发送的内容、数字页、语言键和模式键、退格连发、向根组件报告的宽度、卸载)；键位的对照表(components/_shared/t9-keys.ts)与九宫格键盘、手柄输入、方案文件一致。
 
 const COMPONENTS = path.resolve(import.meta.dirname, '..', 'components');
 const LANG = path.join(COMPONENTS, 'lang-t9');
@@ -243,9 +245,9 @@ test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin
 
 test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入口、无数据文件，提供布局名 t9-keys，依赖 keyboard 和 keys 服务；插件注入 kb、i18n 和 keys', async () => {
   const m = manifestIn(LAYOUT);
-  assert.deepEqual([m.id, m.slot, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, ['t9-keys'], { keyboard: {}, keys: {} }]);
+  assert.deepEqual([m.id, m.slot, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, [T9_KEYS], { keyboard: {}, keys: {} }]);
   // 九宫格拼音依赖的正是该组件提供的布局名
-  assert.deepEqual(manifestIn(LANG).requires, { 't9-keys': {}, keyboard: {} });
+  assert.deepEqual(manifestIn(LANG).requires, { [T9_KEYS]: {}, keyboard: {} });
   assert.ok(fs.existsSync(PAGE));
   const b = await mountBoard([PINYIN, T9], T9.id);
   const mod = await import(pathToFileURL(PAGE).href) as { default: Plugin };
@@ -363,18 +365,29 @@ test('九宫格向根组件报告的宽度：插槽高度 × 1.67(向上取整)�
   assert.deepEqual([b.preferred.at(-1), FakeResizeObserver.all.size], [null, 0]);
 });
 
-test('九宫格的键与方案一致：方案的字母表为八个字母键发送的字母，拼写规则将每个字母替换为标注该字母的键所发送的字母；方案将输入中的回车、Delete 分别作为上屏首选和清除输入串', async () => {
-  const text = schemaText();
+test('布局名 t9-keys 的键位：2–9 各一组，八组不重不漏地覆盖 a–z，各发本组的第一个字母；九宫格键盘和手柄输入的八个字母键都与对照表一致', async () => {
+  assert.deepEqual(T9_DIGITS, ['2', '3', '4', '5', '6', '7', '8', '9']);
+  assert.equal(T9_DIGITS.map(d => T9_GROUPS[d].letters).join(''), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  for (const d of T9_DIGITS) assert.equal(T9_GROUPS[d].code, `Key${T9_GROUPS[d].letters[0]}`);
+  // 数字、键上的字、发出的键位
+  const table = T9_DIGITS.map(d => [d, T9_GROUPS[d].letters, T9_GROUPS[d].code]);
   const b = await mountBoard([PINYIN, T9], T9.id);
-  const [, ...keys] = b.main();
-  // [发的字母, 键上印的那一组字母(小写)]
-  const letters = keys.map((k): [string, string] => {
-    const code = String(b.press(k)[0]?.['code']);
-    return [code.replace(/^Key/, '').toLowerCase(), (k.children[0]?.textContent ?? '').toLowerCase()];
-  });
+  assert.deepEqual(b.main().slice(1).map(k => [k.children[1]?.textContent, k.children[0]?.textContent, b.press(k)[0]?.['code']]), table);
   b.dispose();
-  assert.deepEqual(letters.map(([, group]) => group), ['abc', 'def', 'ghi', 'jkl', 'mno', 'pqrs', 'tuv', 'wxyz']);
-  for (const [sent, group] of letters) assert.equal(sent, group[0]);
+  const kb: KbView = { ready: true, composition: '', candidates: [], more: false, text: '' };
+  const pad = (['left', 'right'] as const).flatMap(hand => keyRows(hand, null).map(({ key, text, digit }) => {
+    const down = { kind: 'key', hand, key, down: true } as const;
+    assert.deepEqual(padInput({ ...FLOW, digits: true }, kb, down).acts, [{ kind: 'text', text: digit }]);
+    const [act] = padInput(FLOW, kb, down).acts;
+    return [digit, text, act?.kind === 'key' ? act.code : ''];
+  }));
+  assert.deepEqual(pad.sort(), table);
+});
+
+test('布局名 t9-keys 的键位与方案一致：方案的字母表为八组各自发送的字母，拼写规则将每个字母替换为该组所发送的字母；方案将输入中的回车、Delete 分别作为上屏首选和清除输入串', () => {
+  const text = schemaText();
+  // [发的字母, 该组字母(小写)]
+  const letters = T9_DIGITS.map((d): [string, string] => [T9_GROUPS[d].code.replace(/^Key/, '').toLowerCase(), T9_GROUPS[d].letters.toLowerCase()]);
   const alphabet = /^ {2}alphabet: ([a-z]+)$/m.exec(text)?.[1] ?? assert.fail('方案里没有字母表');
   assert.deepEqual([...alphabet].sort(), letters.map(([sent]) => sent).sort());
   const xlit = /^ {4}- xlit\/([a-z]+)\/([a-z]+)\/$/m.exec(text) ?? assert.fail('方案里没有换字母的规则');

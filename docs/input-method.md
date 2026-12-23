@@ -238,7 +238,7 @@ rime 有四个状态：没启动、部署中、能用、初始化失败。当前
 - 八个字母键各对应三至四个字母(`abc` `def` `ghi` `jkl` `mno` `pqrs` `tuv` `wxyz`)，按下发这一组的第一个字母。方案的拼写规则把全拼的每个字母换成它那一组的第一个字母，所以按 `mg gam` 出「你好」；只打声母也出词。
 - 输入串显示首选的拼音(`ni hao`)：方案让候选的注释带读音，Lua 过滤器按它把每个音节按下的键换成读音里对应的字母。
 - 输入中：空格、回车上屏首选(回车交给方案)；`'` 分开音节(`xi'an`)；Delete 清除输入串；`,` `.` `?` `!` 上屏首选，后面跟全角的标点。
-- 清单写 `requires: { "t9-keys": {} }`，用的是 `components/layout-t9` 的九宫格键盘；字母的分组在方案 `speller/algebra` 的最后一条 `xlit` 和 `speller/alphabet` 里，须与九宫格键盘字母键发出的键位一致(`test/t9.test.ts` 检查)。
+- 清单写 `requires: { "t9-keys": {} }`，用的是 `components/layout-t9` 的九宫格键盘；字母的分组在方案 `speller/algebra` 的最后一条 `xlit` 和 `speller/alphabet` 里，须与布局名 `t9-keys` 约定的键位(`components/_shared/t9-keys.ts` 的对照表)一致，九宫格键盘和手柄输入均取自该表(`test/t9.test.ts` 核对)。
 
 小鹤双拼只带一个方案文件 `rime/xiaohe.schema.yaml`：拼写规则把全拼换成小鹤双拼的两键，词库用内置的四叶草拼音，输入串显示成全拼；用全键盘。方案文件按 LGPL-3.0 发布，许可证全文是组件文件夹里的 `LICENSE`。
 

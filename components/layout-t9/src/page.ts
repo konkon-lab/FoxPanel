@@ -4,16 +4,16 @@
 
 import { watchEffect } from 'vue';
 import type { KeyboardAction, KeyCode, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
+import { T9_DIGITS, T9_GROUPS } from '../../_shared/t9-keys.ts';
 
 const REPEAT_DELAY_MS = 420;   // 退格按住超过此时长后开始连发
 const REPEAT_EVERY_MS = 55;    // 连发的间隔
 const BOARD_WIDTH = 167;       // 键区的宽(高是 100 时)
 
-// 中间九个键：[键上的字, 右上角的数字, 发给输入法的键位]
+// 中间九个键：[键上的字, 右上角的数字, 发给输入法的键位]，自左而右、自上而下
 const MAIN: readonly (readonly [label: string, digit: string, code: KeyCode])[] = [
-  ['分词', '1', 'Quote'], ['ABC', '2', 'KeyA'], ['DEF', '3', 'KeyD'],
-  ['GHI', '4', 'KeyG'], ['JKL', '5', 'KeyJ'], ['MNO', '6', 'KeyM'],
-  ['PQRS', '7', 'KeyP'], ['TUV', '8', 'KeyT'], ['WXYZ', '9', 'KeyW'],
+  ['分词', '1', 'Quote'],
+  ...T9_DIGITS.map(digit => [T9_GROUPS[digit].letters, digit, T9_GROUPS[digit].code] as const),
 ];
 // 左边一列的标点：直接插入
 const PUNCT = ['，', '。', '？', '！'];
