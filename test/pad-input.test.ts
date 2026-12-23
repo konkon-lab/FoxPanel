@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ImePack, KeyboardAction, MainContext, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
+import { T9_KEYS } from '../components/_shared/t9-keys.ts';
 import { SHOWN } from '../components/pad-input/src/channels.ts';
 import { langStep, type LangState } from '../components/pad-input/src/lang.ts';
 import padMain from '../components/pad-input/src/main.ts';
@@ -124,17 +125,18 @@ test('未拼字时：标点直接插入，空格插入空格，发送；123 切�
   assert.equal(sceneOf(run(IDLE, [tilt(0)]).flow, IDLE, true, true).preview, '');
 });
 
-test('画面：未启用九宫格拼音或输入法未就绪时输入栏显示提示；关闭按键提示时不显示按键牌', () => {
+test('画面：没有启用九宫格语言或输入法未就绪时输入栏显示提示；关闭按键提示时不显示按键牌', () => {
   assert.deepEqual([sceneOf(FLOW, IDLE, true, false).notice, sceneOf(FLOW, { ...IDLE, ready: false }, true, true).notice, sceneOf(FLOW, IDLE, true, true).notice], ['noT9', 'notReady', null]);
   assert.equal(sceneOf(FLOW, IDLE, false, true).hints, false);
 });
 
-const pack = (id: string, schema: string): ImePack => ({
-  id, name: id, layout: '', short: id, lang: 'zh-Hans', modes: [], engine: 'rime', schema, enter: 'rime', latin: false,
-} as unknown as ImePack);
+// 一种语言：所用的布局名、rime 方案
+const pack = (id: string, layoutName: string, schema = 'clover'): ImePack => ({
+  id, name: id, layout: `${layoutName}.a`, layoutName, short: id, lang: 'zh-Hans', modes: [{ id: '', label: id }], engine: 'rime', schema, enter: 'rime', latin: false,
+});
 
-test('语言：进入时切换到九宫格拼音，退出时切回；已是九宫格拼音、九宫格拼音未启用时不切换', () => {
-  const packs = [pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')];
+test('语言：进入时切换到九宫格语言，退出时切回；已是九宫格语言、没有启用九宫格语言时不切换', () => {
+  const packs = [pack('a.zh', 'full-keys'), pack('a.t9', T9_KEYS)];
   const idle: LangState = { shown: false, entered: false, kept: null };
   const entered = langStep({ ...idle, shown: true }, { lang: 'a.zh', packs });
   assert.deepEqual(entered, { state: { shown: true, entered: true, kept: 'a.zh' }, lang: 'a.t9' });
@@ -148,8 +150,17 @@ test('语言：进入时切换到九宫格拼音，退出时切回；已是九�
   assert.deepEqual(langStep({ ...idle, shown: true }, { lang: 'a.zh', packs: packs.slice(0, 1) }), { state: { ...idle, shown: true }, lang: null });
 });
 
+test('语言：九宫格语言有几种时，当前已是其中一种则不切换，否则切换到第一种；期间换成另一种九宫格语言，退出时仍切回', () => {
+  const packs = [pack('a.zh', 'full-keys'), pack('a.t9', T9_KEYS), pack('b.t9', T9_KEYS)];
+  const idle: LangState = { shown: false, entered: false, kept: null };
+  assert.deepEqual(langStep({ ...idle, shown: true }, { lang: 'b.t9', packs }), { state: { shown: true, entered: true, kept: null }, lang: null });
+  const entered = langStep({ ...idle, shown: true }, { lang: 'a.zh', packs });
+  assert.deepEqual([entered.lang, entered.state.kept], ['a.t9', 'a.zh']);
+  assert.deepEqual(langStep({ ...entered.state, shown: false }, { lang: 'b.t9', packs }), { state: idle, lang: 'a.zh' });
+});
+
 test('语言：键盘状态未就绪时保留待切回的语言；重新加载后仍处于手柄输入时不覆盖它', () => {
-  const packs = [pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')];
+  const packs = [pack('a.zh', 'full-keys'), pack('a.t9', T9_KEYS)];
   const saved: LangState = { shown: false, entered: false, kept: 'a.zh' };
   for (const kb of [null, { lang: '', packs: [] }]) assert.deepEqual(langStep(saved, kb), { state: saved, lang: null });
   const again = langStep({ ...saved, shown: true }, { lang: 'a.t9', packs });
@@ -159,8 +170,8 @@ test('语言：键盘状态未就绪时保留待切回的语言；重新加载�
 
 test('主进程部分：按面板的显示状态切换语言，待切回的语言保存在组件数据中；重新加载后仍可切回', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const packs = [pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')];
-  const data = new Map<string, unknown>();
+  const packs = [pack('a.zh', 'full-keys'), pack('a.t9', T9_KEYS)];
+  const data =new Map<string, unknown>();
   const acts: unknown[] = [];
   const published: unknown[] = [];   // 经 ctx.state 发布的显示方状态
   const state = { lang: 'a.zh', packs };
@@ -206,9 +217,11 @@ test('主进程部分：按面板的显示状态切换语言，待切回的语�
   assert.deepEqual([state.lang, data.size], ['a.zh', 0]);
 });
 
-test('九宫格拼音：按 rime 方案 t9_pinyin 查找，未启用时为 null', () => {
-  assert.equal(t9Of([pack('a.zh', 'rime_ice'), pack('a.t9', 't9_pinyin')])?.id, 'a.t9');
-  assert.equal(t9Of([pack('a.zh', 'rime_ice')]), null);
+test('九宫格语言：按布局名 t9-keys 查找，与 rime 方案和输入引擎无关；当前语言是其中一种时为它，否则为第一种；一种都没有时为 null', () => {
+  const outside: ImePack = { id: 'x.engine:nine', name: '九', layout: 'a.nine', layoutName: T9_KEYS, short: '九', lang: 'zh-Hans', modes: [{ id: 'default', label: '九' }], engine: 'external' };
+  const packs = [pack('a.zh', 'full-keys', 't9_pinyin'), pack('a.t9', T9_KEYS), outside];
+  assert.deepEqual(['a.zh', 'a.t9', outside.id, ''].map(lang => t9Of(packs, lang)?.id), ['a.t9', 'a.t9', outside.id, 'a.t9']);
+  assert.equal(t9Of(packs.slice(0, 1), 'a.zh'), null);
 });
 
 test('清单：手柄输入面板切分为输入栏(跟随头显)、左手按键牌、右手按键牌和轮盘(均跟随右手)四块，各块的范围与画面中的位置一致；安装后默认停用', () => {

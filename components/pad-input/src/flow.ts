@@ -5,10 +5,9 @@
 // 数字页为 1、0、.、:、发送、-、空格和「拼音」。输入或删除字母后回到第一批。
 
 import type { CandidateItem, ControllerKind, ImePack, KeyboardAction, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
-import { T9_GROUPS, type T9Digit } from '../../_shared/t9-keys.ts';
+import { T9_GROUPS, T9_KEYS, type T9Digit } from '../../_shared/t9-keys.ts';
 import { SLOTS, type PlateRow, type Scene, type WheelSlot } from './view.ts';
 
-export const T9_SCHEMA = 't9_pinyin';     // 九宫格拼音的 rime 方案
 const FIRST = 7;                           // 第一批候选的个数
 const LATER = 6;                           // 之后每批的个数
 const MORE_SLOT = 7;                       // 「更多」位于左上
@@ -138,8 +137,12 @@ export function platesOf(flow: Flow, controller: ControllerKind | null = null): 
   return [plate('left'), plate('right')];
 }
 
-// 九宫格拼音：已启用的语言中方案为 t9_pinyin 的一种；未启用时为 null
-export const t9Of = (packs: readonly ImePack[]): ImePack | null => packs.find(p => p.engine === 'rime' && p.schema === T9_SCHEMA) ?? null;
+// 手柄输入使用的语言：packs(已启用的语言)中布局名为 t9-keys 的；当前语言 lang 是其中一种时为它，
+// 否则为语言面板顺序中的第一种；一种都没有时为 null
+export function t9Of(packs: readonly ImePack[], lang: string): ImePack | null {
+  const all = packs.filter(p => p.layoutName === T9_KEYS);
+  return all.find(p => p.id === lang) ?? all[0] ?? null;
+}
 
 // 当前的画面；controller 为已连接手柄的种类
 export function sceneOf(flow: Flow, kb: KbView, hints: boolean, t9: boolean, controller: ControllerKind | null = null): Scene {

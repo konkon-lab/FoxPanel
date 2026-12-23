@@ -5,8 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { nextTick, reactive } from 'vue';
 import { T9_DIGITS, T9_GROUPS, T9_KEYS } from '../components/_shared/t9-keys.ts';
-import { parseIme, schemasOf } from '../components/ime/src/imepack.ts';
-import { FLOW, keyRows, padInput, type KbView } from '../components/pad-input/src/flow.ts';
+import { layoutOf, parseIme, requiredOf, schemasOf } from '../components/ime/src/imepack.ts';
+import { FLOW, keyRows, padInput, t9Of, type KbView } from '../components/pad-input/src/flow.ts';
 import { parseManifest, shapeOf, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
 
 // 九宫格(components/lang-t9、components/layout-t9)：语言清单的 contributes.keyboard 和它带的 rime 文件；布局的清单和页面代码
@@ -246,8 +246,12 @@ test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin
 test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入口、无数据文件，提供布局名 t9-keys，依赖 keyboard 和 keys 服务；插件注入 kb、i18n 和 keys', async () => {
   const m = manifestIn(LAYOUT);
   assert.deepEqual([m.id, m.slot, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, [T9_KEYS], { keyboard: {}, keys: {} }]);
-  // 九宫格拼音依赖的正是该组件提供的布局名
-  assert.deepEqual(manifestIn(LANG).requires, { [T9_KEYS]: {}, keyboard: {} });
+  // 九宫格拼音依赖的正是该组件提供的布局名，手柄输入据此找到这种语言
+  const lang = manifestIn(LANG);
+  assert.deepEqual(lang.requires, { [T9_KEYS]: {}, keyboard: {} });
+  const layout = layoutOf(requiredOf(lang), [{ id: m.id, provides: m.provides ?? [] }]) ?? assert.fail('九宫格拼音没有布局');
+  const pack = { ...parseIme(lang.contributes?.['keyboard'], lang.name), id: lang.id, name: lang.name, layout: layout.id, layoutName: layout.name };
+  assert.equal(t9Of([pack], '')?.id, lang.id);
   assert.ok(fs.existsSync(PAGE));
   const b = await mountBoard([PINYIN, T9], T9.id);
   const mod = await import(pathToFileURL(PAGE).href) as { default: Plugin };

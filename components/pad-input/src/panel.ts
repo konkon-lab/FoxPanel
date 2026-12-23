@@ -69,7 +69,7 @@ export default {
       };
 
       const stopDraw = watchEffect(() => {
-        draw(sceneOf(flow.value, view(), hints, t9Of(kb.state.packs) !== null, hostOf(panels.state).controller));
+        draw(sceneOf(flow.value, view(), hints, t9Of(kb.state.packs, kb.state.lang) !== null, hostOf(panels.state).controller));
         fill();
       });
 
