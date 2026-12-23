@@ -142,7 +142,7 @@ const WINDOW_API = [
   'setConfig', 'shapeOf', 'store', 't', 'textOf', 'windows',
 ];
 
-test('主窗口宿主：导出的名字与名单完全相同；源码里没有页面组件的页面 id，也没有金额和用量的显示', () => {
+test('主窗口宿主：导出的名字与名单完全相同；源码里没有页面组件的页面 id、卡片样式，也没有金额和用量的显示', () => {
   assert.deepEqual([...WINDOW_API_NAMES].sort(), WINDOW_API);
   const dir = path.join(ROOT, 'src', 'renderer');
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => /\.(?:ts|vue|css|html)$/.test(f));
@@ -150,7 +150,7 @@ test('主窗口宿主：导出的名字与名单完全相同；源码里没有�
   for (const file of files) {
     const text = fs.readFileSync(path.join(dir, file), 'utf8');
     assert.doesNotMatch(text, /(['"`])(?:home|components|market|packages|deps|logs|dashboard|component-details)\1/, file);
-    assert.doesNotMatch(text, /金额|费用|用量/, file);
+    assert.doesNotMatch(text, /金额|费用|用量|仪表盘|组件页|dash-card/, file);
   }
 });
 

@@ -34,6 +34,28 @@ const setOn = (on: boolean): void => void fox.compSet({ kind: 'on', id: props.id
 .grow {
   flex: 1;
 }
+/* 标题行：左标题，右操作 */
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  margin-bottom: 4px;
+}
+/* 一个设置项：左边名称，右边控件 */
+.form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.form-row > :deep(:last-child) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .link {
   padding: 0;
   border: 0;

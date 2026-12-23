@@ -211,7 +211,7 @@
 - 标题旁是每日一言(`components/window-dashboard/src/quote.ts`)：从一言接口 `https://v1.hitokoto.cn` 取一句(文学、诗词、哲学三类，超时 5 秒)，当天的那一句缓存在 `localStorage` 的 `foxpanel.quote`；取不到时按日期从内置的 7 句里选。
 - 下面两列卡片，左列宽(1.7 : 1)，两列等高，左列底部保留一处空位。每列的卡片有两种来源，放在一起按 `order` 排：
   - 组件清单的 `dashboard` 声明(格式见 [组件格式](components.md))：一张快捷设置卡(`components/window-dashboard/src/ConfigCard.vue`)。标题旁按声明放组件开关(`toggle`)或「前往设置 →」(`link`，跳到组件详情)，下面按 `keys` 列出这个组件的设置项，开关画成开关，其余都画成下拉(`custom: true` 的选择项能输入值)；改了立即保存。组件关着时卡片也显示。
-  - 别的组件放进来的卡片：仪表盘提供主窗口服务 `dashboard`(`WindowDashboardService`)，`cards` 是一张登记表(见「登记表」)，用 `ctx.window.add(sub.dashboard.cards, { component, area?, order? })` 往里放一张，`area` 是 `left` / `right` 列(没写为 `left`)，要撑满剩余高度的卡片自己设 `flex: 1`。登记方清单写 `requires: { "dashboard": { "optional": true } }`。
+  - 别的组件放进来的卡片：仪表盘提供主窗口服务 `dashboard`(`WindowDashboardService`)，`cards` 是一张登记表(见「登记表」)，用 `ctx.window.add(sub.dashboard.cards, { component, area?, order? })` 往里放一张，`area` 是 `left` / `right` 列(没写为 `left`)。卡片的根元素写 class `dash-card`，底色、边线、圆角、内边距和标题 `h2` 的样式由仪表盘给出；要撑满剩余高度的卡片自己设 `flex: 1`。登记方清单写 `requires: { "dashboard": { "optional": true } }`。
 
 预装组件给仪表盘的卡片：
 

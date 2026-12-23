@@ -110,6 +110,19 @@ h1 {
   flex-direction: column;
   gap: 16px;
 }
+/* 卡片：白底、细边、6px 圆角。登记表里各组件的卡片在根元素上写 class dash-card，共用这一份 */
+:global(.dash-card) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 18px 20px;
+  min-width: 0;
+}
+:global(.dash-card h2) {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
 /* 左列最下面的空位：不画出来，只占高度(284px，和右列的翻译、语音卡对齐) */
 .spare {
   flex: none;
