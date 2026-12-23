@@ -5,7 +5,8 @@ import * as plans from '../src/main/components/plans.ts';
 import { componentRows } from '../src/main/components/rows.ts';
 import type { ComponentStore } from '../src/main/components/store.ts';
 import type { AppInfo } from '../src/shared/host-protocol.ts';
-import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import type { CanvasPlan, CodeComponent, ComponentRow, ComponentSettings, MediaPlan, PanelInfo, PanelPlan } from '../src/shared/types.ts';
 import type { XrFragment } from '../src/shared/xr-thread.ts';
 

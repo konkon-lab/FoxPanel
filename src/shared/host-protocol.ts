@@ -1,8 +1,8 @@
 // 宿主(主进程)和组件进程之间的消息。
 
 import type { Caller, Locale, LogEntry, LogLevel, Text } from './public/base.ts';
+import type { Manifest } from './public/manifest.ts';
 import type { PanelInfo, VirtualMicState } from './types.ts';
-import type { Manifest } from './manifest.ts';
 import { isObject } from './util.ts';
 import type { XrToProcess, XrRequest } from './xr-thread.ts';
 

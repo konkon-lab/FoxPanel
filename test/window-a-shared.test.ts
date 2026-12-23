@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { nextTick, ref } from 'vue';
 import { locale, store } from './window-a-stub.ts';
 import { logInvalid } from '../components/_shared/window/invalid-data.ts';
-import { COMPONENT_FORMS } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
+import { COMPONENT_FORMS } from '../src/shared/public/manifest.ts';
 import type { ComponentRow, WindowContext } from '@konkon-lab/foxpanel-sdk';
 
 const { formName, formNameIn, formText, textFrom } = await import('../components/_shared/window/i18n.ts');

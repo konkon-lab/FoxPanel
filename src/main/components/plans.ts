@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/host-protocol.ts';
-import { isInnerPath, needsOf, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { isInnerPath, needsOf } from '../../shared/manifest.ts';
+import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
 import type { CanvasPlan, CodeComponent, ComponentSettings, MediaPlan, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
 import type { XrFragment } from '../../shared/xr-thread.ts';
 import { insideDir } from '../paths.ts';

@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest, wantsOf } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import { FEATURES, placedIds, PLATFORM_EDGES, placeOf, verdict, type Edge } from './layers.ts';
 
 const PRE = path.resolve(import.meta.dirname, '..', 'components');

@@ -10,9 +10,10 @@ import { pack } from '../scripts/pack-component.ts';
 import { TAR } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
-import { parseManifest, shapeOf, textOf, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest, shapeOf, textOf } from '../src/shared/manifest.ts';
 import { parseSummary } from '../src/shared/market.ts';
 import { LOCALES, type Locale, type Text } from '../src/shared/public/base.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
 import { EMPTY, panelInfos, panelPlans } from './store-views.ts';
 

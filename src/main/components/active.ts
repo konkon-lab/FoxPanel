@@ -1,7 +1,8 @@
 // 在用与生效的判定：由装着的组件和组件设置得出哪些组件在用、各服务生效的提供者、插槽所属的面板、provider 设置项的值。
 // 不读磁盘；结果只取决于传入的两份内容，一次操作要用几项结果时共用一个 Active。
 
-import { everyServices, needsOf, ownerKey, singleKey, singleSlots, wantsOf, type Manifest } from '../../shared/manifest.ts';
+import { everyServices, needsOf, ownerKey, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
+import type { Manifest } from '../../shared/public/manifest.ts';
 import type { ComponentSettings } from '../../shared/types.ts';
 import type { Installed } from './package.ts';
 import { isPick, sortByOrder } from './settings.ts';

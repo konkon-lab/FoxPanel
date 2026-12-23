@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readManifest } from '../src/main/components/package.ts';
-import { needsOf, wantsOf, type Manifest } from '../src/shared/manifest.ts';
+import { needsOf, wantsOf } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import { bundleEntry, componentCodes, relayCalls } from './component-bundles.ts';
 
 // 用仓库里预装组件和示例组件的源码查：主进程部分(main 入口打包后的代码)需要键盘状态和操作时经由远程服务 keyboard；

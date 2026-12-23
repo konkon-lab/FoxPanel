@@ -1,6 +1,6 @@
 // 组件的入口种类：源文件 src/<名字>.ts 打成 <名字>.js。清单校验、组件目录、构建脚本和测试都按这张表。
 
-import type { Manifest } from './manifest.ts';
+import type { Manifest } from './public/manifest.ts';
 
 // 值是清单里写它的字段；null = 清单里不写，由组件的主进程代码自己加载(画布页面、工作线程)
 export const ENTRIES = {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileRefs } from '../src/main/components/package.ts';
 import { ENTRY_NAMES, entryFile, LISTED_ENTRIES } from '../src/shared/entries.ts';
 import { HOST_LIBS } from '../src/shared/libs.ts';
-import type { Manifest } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 
 // dir 是组件的源文件夹。产物由 src/ 以外的文件和 src/<名字>.ts 打成的 <名字>.js 组成；与清单不符的每处一句，相符时为空
 export function entryProblems(m: Manifest, dir: string): string[] {

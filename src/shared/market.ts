@@ -1,8 +1,9 @@
 // npm 上的组件包和组合包(docs/market.md)：包名、关键词、package.json 的 foxpanel 字段(市场用的摘要)。
 
-import { COMPONENT_FORMS, isComponentId, needsOf, shapeOf, type ComponentForm, type Manifest } from './manifest.ts';
+import { isComponentId, needsOf, shapeOf } from './manifest.ts';
 import type { PackManifest, PackMember } from './pack.ts';
 import type { Text } from './public/base.ts';
+import { COMPONENT_FORMS, type ComponentForm, type Manifest } from './public/manifest.ts';
 import { isText, SLUG } from './schema.ts';
 import { isObject } from './util.ts';
 

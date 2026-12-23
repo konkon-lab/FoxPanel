@@ -9,9 +9,10 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseManifest, textOf, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest, textOf } from '../src/shared/manifest.ts';
 import { KEYWORD, PACK_NAME, PACKAGE_NAME, packSummaryOf, SDK_PACKAGE, summaryOf } from '../src/shared/market.ts';
 import { PACK_FILE, type PackManifest, type PackMember } from '../src/shared/pack.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import { hasCode, isPack, loadPackage, missingFiles, readManifest, TAR } from '../src/main/components/package.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
 import { readManifest } from '../src/main/components/package.ts';
 import { ENTRY_NAMES, entryFile, LISTED_ENTRIES, type EntryName } from '../src/shared/entries.ts';
-import type { Manifest } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 

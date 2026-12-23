@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyPatch, parsePatch, readGroups, sortByOrder } from '../src/main/components/settings.ts';
 import { groupsIn, heightOf, idsIn } from '../src/shared/groups.ts';
 import type { ComponentPatch } from '../src/shared/types.ts';
-import type { Manifest } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import { EMPTY } from './store-views.ts';
 
 test('分组树：分组和组件可交错，分组 id 不重复，一个组件只算第一次出现的位置，不合格的分组连同成员舍弃', () => {

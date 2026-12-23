@@ -7,7 +7,8 @@ import path from 'node:path';
 import { entryProblems, hostImports } from '../scripts/component-entries.ts';
 import { ENTRY_NAMES, LISTED_ENTRIES, TOP_ENTRIES } from '../src/shared/entries.ts';
 import { HOST_LIBS } from '../src/shared/libs.ts';
-import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import { bundleEntry, componentCodes } from './component-bundles.ts';
 
 const codes = componentCodes();

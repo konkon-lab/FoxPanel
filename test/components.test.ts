@@ -11,7 +11,8 @@ import { ZipComponents } from '../src/main/components/zip.ts';
 import { insideDir } from '../src/main/paths.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/types.ts';
-import { parseManifest, type SettingDef } from '../src/shared/manifest.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+import type { SettingDef } from '../src/shared/public/manifest.ts';
 import {
   active, appComponents, canvasPlan, EMPTY, kept, mainComponents, mediaPlan, panelInfos, panelPlans, providers, rowsOf, servingId, singleOf, sole, viewOf,
   windowComponents, withoutEvery, xrFragments,

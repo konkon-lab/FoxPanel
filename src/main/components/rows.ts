@@ -1,7 +1,8 @@
 // 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供。
 
-import { needsOf, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest } from '../../shared/manifest.ts';
+import { needsOf, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { Text } from '../../shared/public/base.ts';
+import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
 import type { ComponentRow } from '../../shared/types.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';

@@ -2,48 +2,8 @@
 // 这里校验它并转成一组设置项和分节。配置存成一层，各节的键合在一起。
 
 import type { Text } from './public/base.ts';
+import type { ConfigSection, OptionsFrom, SettingBase, SettingDef, SettingValue } from './public/manifest.ts';
 import { isLocale, isObject } from './util.ts';
-
-export type SettingValue = string | number | boolean;
-
-interface SettingBase {
-  key: string;
-  label: Text;                                  // 名字(meta.description)
-  description?: Text;                           // 名字下面的一行说明(meta.hint)
-  visible?: Record<string, SettingValue[]>;     // 这些设置等于这些值时才显示
-  expose?: true;                                // 此项供清单 requires 中声明了本组件所提供服务的主进程组件读取(meta.expose)
-}
-
-// 下拉的选项另外取自一个 list 设置的各行：value / label / sub 为该表格中的列，sub 列显示为选项旁的小字
-export interface OptionsFrom {
-  setting: string;
-  value: string;
-  label: string;
-  sub?: string;
-}
-
-export type SettingDef =
-  | SettingBase & { type: 'toggle'; default: boolean }
-  | SettingBase & {
-    type: 'select'; default: string; options: { value: string; label: Text }[];
-    custom?: boolean;             // 也能直接输入选项以外的值
-    radio?: boolean;              // role: radio，画成分段按钮
-    optionsFrom?: OptionsFrom;
-  }
-  | SettingBase & { type: 'number'; default: number; min?: number; max?: number; step?: number; slider?: boolean }   // slider：role: slider，画成滑块
-  | SettingBase & { type: 'text'; default: string }
-  | SettingBase & { type: 'list'; default: Record<string, string>[]; fields: { key: string; label: Text }[] }   // 多行表格，每行几个文字字段
-  | SettingBase & { type: 'tags'; item: 'number' | 'string'; default: (number | string)[]; min?: number; max?: number }   // 数字或文字的列表
-  | SettingBase & { type: 'audioOutput' | 'audioInput'; default: '' }                                          // 音频设备 deviceId，空 = 系统默认
-  | SettingBase & { type: 'directory'; default: string }                                                     // 数据文件夹里的一个文件夹(相对路径，/ 分隔)
-  | SettingBase & { type: 'provider'; service: string; default: '' }   // 选用一个提供 service 这个服务的组件：值为另一个已安装组件的 id，空 = 未选择
-  | SettingBase & { type: 'secret'; share?: string };   // share：同名的 secret 几个组件共用一份
-
-// 一节设置：title 没有时第一节叫「基础设置」
-export interface ConfigSection {
-  title?: Text;
-  keys: string[];
-}
 
 export interface ParsedConfig {
   settings: SettingDef[];

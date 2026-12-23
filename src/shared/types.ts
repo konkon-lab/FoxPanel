@@ -1,9 +1,9 @@
 // 主进程、preload、页面共用的类型和 IPC 通道名。
 
 import type { StorageOp } from './host-protocol.ts';
-import type { ComponentForm, ConfigSection, Manifest, PanelAnchor, PanelPiece, PanelSpawn, SettingDef } from './manifest.ts';
 import type { MarketSummary } from './market.ts';
 import type { LanguageSetting, Locale, LogEntry, LogLevel, StatusItem, Text } from './public/base.ts';
+import type { ComponentForm, ConfigSection, Manifest, PanelAnchor, PanelPiece, PanelSpawn, SettingDef } from './public/manifest.ts';
 
 // 组件：顺序(按安装先后，可调整)、已停用的组件、各组件的设置、开发者模式加载的文件夹、
 // 自建分组、折叠的分组、改过的显示名、组件市场

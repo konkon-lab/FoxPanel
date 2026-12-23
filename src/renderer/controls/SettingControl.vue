@@ -5,7 +5,8 @@
 import { computed } from 'vue';
 import { NSwitch } from 'naive-ui';
 import { locale, t } from '../i18n/index.ts';
-import { textOf, type SettingDef } from '../../shared/manifest.ts';
+import { textOf } from '../../shared/manifest.ts';
+import type { SettingDef } from '../../shared/public/manifest.ts';
 import { optionsOf, shownValue } from './fields.ts';
 import DropSelect from './DropSelect.vue';
 import NumStep from './NumStep.vue';

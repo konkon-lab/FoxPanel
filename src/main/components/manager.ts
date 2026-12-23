@@ -18,7 +18,7 @@ import { Market } from './market.ts';
 import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
-import type { ComponentForm, Manifest } from '../../shared/manifest.ts';
+import type { ComponentForm, Manifest } from '../../shared/public/manifest.ts';
 import type { Clock } from '../clock.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
 import {

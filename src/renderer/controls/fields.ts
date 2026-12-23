@@ -4,7 +4,8 @@
 import { ref } from 'vue';
 import { fox, store } from '../store.ts';
 import { locale, t } from '../i18n/index.ts';
-import { textOf, type SettingDef } from '../../shared/manifest.ts';
+import { textOf } from '../../shared/manifest.ts';
+import type { SettingDef } from '../../shared/public/manifest.ts';
 import type { DropOption } from './drop-option.ts';
 import { chosenNameIn, listedNameIn, type NameSource } from '../../shared/names.ts';
 

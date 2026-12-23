@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ImeDef, ImePack } from '@konkon-lab/foxpanel-sdk';
 import { currentPack, FALLBACK_PACK, layoutOf, modeOf, parseIme, requiredOf, schemasOf, type Lang } from '../components/ime/src/imepack.ts';
-import { parseManifest, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest } from '../src/shared/manifest.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 import { LangFiles, writeIfChanged } from '../components/ime/src/langs.ts';
 import { jamoOf } from '../components/ime/src/hangul.ts';
 

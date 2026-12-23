@@ -7,8 +7,9 @@ import { nextTick, reactive } from 'vue';
 import { T9_DIGITS, T9_GROUPS, T9_KEYS } from '../components/_shared/t9-keys.ts';
 import { layoutOf, parseIme, requiredOf, schemasOf } from '../components/ime/src/imepack.ts';
 import { FLOW, keyRows, padInput, t9Of, type KbView } from '../components/pad-input/src/flow.ts';
-import { parseManifest, shapeOf, textOf, type Manifest } from '../src/shared/manifest.ts';
+import { parseManifest, shapeOf, textOf } from '../src/shared/manifest.ts';
 import type { Text } from '../src/shared/public/base.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 
 // 九宫格(components/lang-t9、components/layout-t9)：语言清单的 contributes.keyboard 和它带的 rime 文件；布局的清单和页面代码
 // (以模拟的元素和上下文运行：每个键发送的内容、数字页、语言键和模式键、退格连发、向根组件报告的宽度、卸载)；键位的对照表(components/_shared/t9-keys.ts)与九宫格键盘、手柄输入、方案文件一致。

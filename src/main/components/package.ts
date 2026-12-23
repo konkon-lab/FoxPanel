@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENTRIES, entryFile, LISTED_ENTRIES } from '../../shared/entries.ts';
-import { isComponentId, parseManifest, type Manifest } from '../../shared/manifest.ts';
+import { isComponentId, parseManifest } from '../../shared/manifest.ts';
+import type { Manifest } from '../../shared/public/manifest.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { insideDir } from '../paths.ts';

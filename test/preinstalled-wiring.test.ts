@@ -5,8 +5,9 @@ import path from 'node:path';
 import { componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { groupsIn, isGroup } from '../src/shared/groups.ts';
-import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
+import { needsOf, parseManifest, wantsOf } from '../src/shared/manifest.ts';
 import { isPackName } from '../src/shared/market.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
 
 // 用仓库里的预装列表和预装组件的清单查：components/ 下的组件(含组合包里的)与预装列表一一对应；
 // 清单里必需的服务、选用组件的设置项要的服务、输入法会用的服务，预装组件里都有提供的。
