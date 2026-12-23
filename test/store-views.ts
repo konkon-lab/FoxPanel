@@ -6,6 +6,9 @@ import type { ComponentSettings } from '../src/shared/types.ts';
 
 // 测试用：按一个组件目录的扫描结果和一份设置，取在用与生效的各项判定。
 
+// 没有任何内容的组件设置
+export const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+
 export const viewOf = (store: ComponentStore, s: ComponentSettings): Active => new Active(store.loaded, s);
 
 export const active = (store: ComponentStore, s: ComponentSettings): readonly Installed[] => viewOf(store, s).list;

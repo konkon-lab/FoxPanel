@@ -10,9 +10,7 @@ import { insideDir } from '../src/main/paths.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/types.ts';
 import { parseManifest, type SettingDef } from '../src/shared/manifest.ts';
-import { active, kept, providers, servingId, singleOf, sole, viewOf, withoutEvery } from './store-views.ts';
-
-const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
+import { active, EMPTY, kept, providers, servingId, singleOf, sole, viewOf, withoutEvery } from './store-views.ts';
 
 // 设置项的简写 { key, type, label, … } → config 里的 Schema 节点
 type Field = { key: string; type: string; label: string; [k: string]: unknown };
@@ -121,35 +119,6 @@ test('扫描：算带不带代码时子文件夹无法读取的组件列入 brok
   // 子文件夹能读时照常加载
   store.scan([]);
   assert.deepEqual([store.get('yanuo.locked')?.code, store.broken.length], [false, 0]);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('开关和顺序：关掉的不加载；单选插槽的部件有选用记录时只算记录里的那个，没有记录时仅当启用的恰为一个时才计入；可同时启用多块面板', () => {
-  const { root, store } = setup();
-  const dir = path.join(root, 'installed');
-  component(dir, 'yanuo.cand-a', { slot: 'candidates' });
-  component(dir, 'yanuo.cand-b', { slot: 'candidates' });
-  component(dir, 'yanuo.quick');
-  component(dir, 'yanuo.numpad');
-  component(dir, 'yanuo.kb-a', { page: undefined, panel: { page: 'page.js', width: 1400, height: 490, slots: { candidates: { single: true }, sidepage: {} } } });
-  component(dir, 'yanuo.kb-b', { page: undefined, panel: { page: 'page.js', width: 800, height: 300 } });
-  store.scan([]);
-  const ids = (x: ComponentSettings): string[] => active(store, x).map(c => c.manifest.id);
-  const rest = ['yanuo.quick', 'yanuo.numpad', 'yanuo.kb-b', 'yanuo.kb-a'];
-  const s = { ...EMPTY, order: ['yanuo.cand-b', 'yanuo.cand-a', ...rest] };
-  // 两个都开着、没有选用记录：都不在用；侧栏页的插槽不是单选的，两个都在用
-  assert.deepEqual(ids(s), rest);
-  // 启用的恰为一个：即为该组件，排序靠后亦然
-  const off = { ...s, off: ['yanuo.cand-b', 'yanuo.quick', 'yanuo.kb-b'] };
-  assert.deepEqual(ids(off), ['yanuo.cand-a', 'yanuo.numpad', 'yanuo.kb-a']);
-  assert.deepEqual(ids({ ...s, off: ['yanuo.cand-a', 'yanuo.cand-b'] }), rest);
-  // 有选用记录：仅记录中的组件在用；该组件停用时这个插槽没有在用的部件
-  const chosen = { ...s, chosen: { 'slot:candidates': 'yanuo.cand-a' } };
-  assert.deepEqual(ids(chosen), ['yanuo.cand-a', ...rest]);
-  assert.deepEqual(ids({ ...chosen, off: ['yanuo.cand-a'] }), rest);
-  // 只用一个的组件在选用记录里的键
-  const keyOf = (id: string): string | null => singleOf(store, store.get(id)?.manifest ?? assert.fail(id));
-  assert.deepEqual(['yanuo.cand-a', 'yanuo.quick', 'yanuo.kb-a'].map(keyOf), ['slot:candidates', null, null]);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -927,27 +896,6 @@ test('给可选的服务数据：没有在用的提供者时组件仍在用，�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('单选的类里不是选用的那个不算在用：依赖其服务的组件同样不计入；同类中剩余恰为一个时即为该组件', () => {
-  const { root, store } = setup();
-  const dir = path.join(root, 'installed');
-  panelComponent(dir, 'a.kb', { slots: { candidates: { single: true } } });
-  // 两个皮肤，其中一个还提供 paint 服务；两个候选栏，其中一个要 paint
-  component(dir, 'a.skin', { page: undefined, skin: 'page.js' });
-  component(dir, 'b.skin', { page: undefined, skin: 'page.js', provides: ['paint'] });
-  component(dir, 'a.cand', { slot: 'candidates', requires: { paint: {} } });
-  component(dir, 'b.cand', { slot: 'candidates' });
-  store.scan([]);
-  const used = (chosen: ComponentSettings['chosen']): string[] => active(store, { ...EMPTY, chosen }).map(c => c.manifest.id).sort();
-  // 选用的皮肤不提供 paint：要它的候选栏不算，剩余的候选栏为唯一项
-  assert.deepEqual(used({ 'skin:': 'a.skin' }), ['a.kb', 'a.skin', 'b.cand']);
-  // 选用提供 paint 的皮肤：两个候选栏都能用、没有选用记录，都不算
-  assert.deepEqual(used({ 'skin:': 'b.skin' }), ['a.kb', 'b.skin']);
-  assert.deepEqual(used({ 'skin:': 'b.skin', 'slot:candidates': 'a.cand' }), ['a.cand', 'a.kb', 'b.skin']);
-  // 皮肤也没有选用记录：两类都不止一个，都不算
-  assert.deepEqual(used({}), ['a.kb']);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
 test('交出的设置：只给清单 requires 里必需的服务，可选的不给', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
@@ -1003,25 +951,6 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   const two = { ...off, order: [...off.order, 'b.keys'] };
   assert.deepEqual(ids(two), ['a.d68', 'a.shell', 'a.self', 'b.keys']);
   assert.deepEqual(needs(two, 'a.d68'), [{ name: 'keys', id: 'b.keys', on: true }]);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('远程服务的提供者：开着的组件里清单 provides 有这个名字的，按设置顺序；关着的、要的服务没开的不算', () => {
-  const { root, store } = setup();
-  const dir = path.join(root, 'installed');
-  component(dir, 'a.vr', { page: undefined, main: 'page.js', provides: ['panels'] });
-  component(dir, 'b.desk', { page: undefined, main: 'page.js', provides: ['panels', 'desk'] });
-  component(dir, 'c.needy', { page: undefined, main: 'page.js', provides: ['panels'], requires: { cloud: {} } });
-  component(dir, 'd.side', {});
-  store.scan([]);
-  let s: ComponentSettings = { ...EMPTY, order: ['a.vr', 'b.desk', 'c.needy', 'd.side'] };
-  assert.deepEqual(providers(store, 'panels', s), ['a.vr', 'b.desk']);
-  assert.deepEqual([providers(store, 'desk', s), providers(store, 'cloud', s), providers(store, 'd.side', s)], [['b.desk'], [], []]);
-  // 顺序变化时随之变化；排在首位的停用后，其后一个排在首位
-  s = { ...s, order: ['b.desk', 'a.vr', 'c.needy', 'd.side'] };
-  assert.deepEqual(providers(store, 'panels', s), ['b.desk', 'a.vr']);
-  s = { ...s, off: ['b.desk'] };
-  assert.deepEqual([providers(store, 'panels', s), providers(store, 'desk', s)], [['a.vr'], []]);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

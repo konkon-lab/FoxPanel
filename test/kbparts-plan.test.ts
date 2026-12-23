@@ -9,7 +9,7 @@ import { openDependencies, readPreinstalled } from '../src/main/components/setti
 import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
-import { viewOf } from './store-views.ts';
+import { EMPTY, viewOf } from './store-views.ts';
 
 // 用仓库里预装组件和示例组件的清单查：键盘面板里用 kb 的组件，清单里都写了要远程服务 keyboard(kb 由输入法组件的页面部分提供)；
 // 键盘面板的计划：根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分；关掉输入法后这些部件不进面板。
@@ -17,7 +17,6 @@ import { viewOf } from './store-views.ts';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PRE = path.join(ROOT, 'components');
 const IME = 'yanuo.ime';
-const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
 // 组件源码里用了页面的 kb 服务：读 ctx.kb，或在 inject 里写了 'kb'
 const USES_KB = /\bctx\.kb\b|'kb'/;
