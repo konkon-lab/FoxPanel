@@ -84,9 +84,23 @@ const boundaryRules = {
   },
 };
 
+// 主进程的逻辑文件不直接用全局计时器和当前时间，由依赖给出(Clock)，测试里用手动推进的时钟；入口、适配文件和系统时钟除外
+const TIMERS = ['setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'clearImmediate'];
+const CLOCK = 'src/main/clock.ts';
+const clockMessage = '主进程里的计时和当前时间由依赖给出(src/main/clock.ts 的 Clock)';
+const clockRules = {
+  files: ['src/main/**/*.ts'],
+  ignores: [...ELECTRON, CLOCK],
+  rules: {
+    'no-restricted-globals': ['error', { globals: TIMERS.map(name => ({ name, message: clockMessage })), checkGlobalObject: true }],
+    'no-restricted-properties': ['error', ...['Date', 'performance'].map(object => ({ object, property: 'now', message: clockMessage }))],
+  },
+};
+
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**'] },
   boundaryRules,
+  clockRules,
   // .vue 模板规则：只开能抓错的 essential 级别
   ...pluginVue.configs['flat/essential'],
   {

@@ -11,7 +11,7 @@ import type { Log } from '../shared/types.ts';
 export interface StatesDeps {
   send(id: string, value: unknown): void;   // 一个组件的状态变了(null = 清空)：发给读得到它的页面
   log: Log;
-  now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
+  now(): number;   // 当前时间(毫秒)，警告的限频用
 }
 
 export class ComponentStates {

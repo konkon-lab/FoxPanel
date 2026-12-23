@@ -79,11 +79,12 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
   const media = platform.createMedia(wc => coordinator.opened(wc, 'media'));
 
   // 总线在页面一侧的投递：媒体页面、面板页面仅接收自身登记的频道
-  const pageBus = new PageBus({ senders, log, send: (page, channel, data) => platform.sendTo(page, IPC.busEvent, channel, data) });
+  const pageBus = new PageBus({ senders, log, now: clock.now, send: (page, channel, data) => platform.sendTo(page, IPC.busEvent, channel, data) });
 
   // 组件自己的状态：发给主窗口和加载了该组件的面板页面
   const states = new ComponentStates({
     log,
+    now: clock.now,
     send: (id, value) => {
       for (const page of senders.readers(id)) platform.sendTo(page, IPC.stateEvent, id, value);
     },
@@ -102,6 +103,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
     restarted: page => coordinator.restarted(page),
     ...platform.handles,
     setTimer: clock.setTimer,
+    now: clock.now,
     listed: list => hosts.broadcast({ t: 'pnList', panels: [...list] }),
     failed: () => components.hostChanged(),
     toRuntime: m => xr.send(m),
@@ -233,7 +235,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
 
   // 页面能调用的通道：核心自己的、组件管理的、远程服务的；按发送方是哪种页面决定处理不处理
   const registerIpc = (): void => {
-    const ipc = createIpc({ ipcMain: platform.ipcMain, senders, log });
+    const ipc = createIpc({ ipcMain: platform.ipcMain, senders, log, now: clock.now });
     registerCoreIpc(ipc, {
       config, senders, pageBus, states, hosts, panels, relay, appBridge, updater, graphics, virtualMic, xr, logs, log, window, version,
       pages: coordinator,

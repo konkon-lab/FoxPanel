@@ -113,7 +113,7 @@ export interface IpcDeps {
   ipcMain: IpcMainLike;
   senders: Senders;
   log: Log;
-  now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
+  now(): number;   // 当前时间(毫秒)，警告的限频用
 }
 
 export interface Ipc {

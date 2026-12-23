@@ -73,6 +73,7 @@ export const ipc = createIpc({
   },
   senders,
   log: text => refused.push(text),
+  now: () => Date.now(),
 });
 
 // 以 sender 这个窗口的身份(从它的主框架)调一个登记了的 IPC 处理函数；处理函数抛出的异常和 ipcMain.handle 一样变成拒绝

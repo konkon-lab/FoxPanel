@@ -114,7 +114,7 @@ function rig(t: TestContext): Rig {
       pages: { message: (m, h) => void panels.push([m, h]) },
       xr: { message: (m, h) => void xr.push([m, h]), hostExited: h => void exited.push(h) },
       diagnostics,
-      state: new ComponentStates({ send: (id, value) => void states.push([id, value]), log }),
+      state: new ComponentStates({ send: (id, value) => void states.push([id, value]), log, now: () => Date.now() }),
       status,
       virtualMic: micHostPart({
         begin: (component, clip, n) => {

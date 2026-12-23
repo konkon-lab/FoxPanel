@@ -111,7 +111,7 @@ export interface PanelPagesDeps {
   failed(): void;                                                       // 出错的页面(errors)变了
   toRuntime(m: Extract<ToRuntime, { t: 'frame' | 'gone' }>): void;      // 交给 VR 运行时的一帧、它要的页面没了
   log: Log;
-  now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
+  now(): number;   // 当前时间(毫秒)，警告的限频用
 }
 
 // 收帧方：开这一页的组件和它所在的进程

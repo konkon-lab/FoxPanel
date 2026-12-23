@@ -17,7 +17,7 @@ export interface PageBusDeps {
   senders: Senders;                                          // 登记着的页面：销毁了的页面不投递
   send(page: number, channel: string, data: unknown): void;  // 把一条消息发给一个页面(webContents 的 id)
   log: Log;
-  now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
+  now(): number;   // 当前时间(毫秒)，警告的限频用
 }
 
 export class PageBus {

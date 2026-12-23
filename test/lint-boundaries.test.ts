@@ -1,4 +1,4 @@
-// 导入边界：用仓库自己的 ESLint 配置核对，越界的写法均报出，允许的不报；配置里登记的文件名单不留空项。
+// 导入边界和主进程的计时：用仓库自己的 ESLint 配置核对，越界的写法均报出，允许的不报；配置里登记的文件名单不留空项。
 // 插件的根目录或文件夹模式写错时一条都不报，只看 lint 通过发现不了，所以用样例核对
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,12 +10,12 @@ import { parse } from 'vue/compiler-sfc';
 import { isObject } from '../src/shared/util.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const RULE = 'boundaries/dependencies';
+const RULES = ['boundaries/dependencies', 'no-restricted-globals', 'no-restricted-properties'];
 
-// 只跑导入边界这一条规则，不建类型程序
+// 只跑导入边界和计时的规则，不建类型程序
 const eslint = new ESLint({
   cwd: ROOT,
-  ruleFilter: ({ ruleId }) => ruleId === RULE,
+  ruleFilter: ({ ruleId }) => RULES.includes(ruleId),
   overrideConfig: { languageOptions: { parserOptions: { projectService: false } } },
 });
 
@@ -23,7 +23,7 @@ const eslint = new ESLint({
 async function violations(file: string, code: string): Promise<number> {
   const [result] = await eslint.lintText(code, { filePath: path.join(ROOT, file) });
   const messages = result?.messages ?? assert.fail(file);
-  assert.deepEqual(messages.filter(m => m.ruleId !== RULE), [], `${file} 解析失败`);
+  assert.deepEqual(messages.filter(m => !m.ruleId || !RULES.includes(m.ruleId)), [], `${file} 解析失败`);
   return messages.length;
 }
 
@@ -63,6 +63,17 @@ test('导入边界：允许的不报——自己的文件、共用代码、本�
     ['src/main/window.ts', "import { app } from 'electron';"],
   ];
   for (const [file, code] of cases) assert.equal(await violations(file, code), 0, `${file}：${code}`);
+});
+
+test('主进程的计时：逻辑文件直接用全局计时器、当前时间时报出，入口、适配文件、系统时钟和主进程以外的源码不报', async () => {
+  const uses = ['setTimeout(f, 1);', 'setInterval(f, 1);', 'setImmediate(f);', 'clearTimeout(x);', 'globalThis.setTimeout(f, 1);', 'Date.now();', 'const now = Date.now;', 'performance.now();'];
+  for (const file of ['src/main/relay.ts', 'src/main/components/yarn.ts', 'src/main/virtual-mic/system.ts']) {
+    for (const code of uses) assert.equal(await violations(file, code), 1, `${file}：${code}`);
+  }
+  assert.equal(await violations('src/main/relay.ts', 'deps.setTimer(f, 1);\ndeps.now();'), 0);
+  for (const file of ['src/main/main.ts', 'src/main/panel-window.ts', 'src/main/components/protocol.ts', 'src/main/clock.ts', 'src/xr/worker.ts', 'components/asr/src/main.ts']) {
+    assert.equal(await violations(file, uses.join('\n')), 0, file);
+  }
 });
 
 // 配置 boundaries/files 里一类文件的名单
