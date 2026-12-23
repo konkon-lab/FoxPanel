@@ -135,6 +135,19 @@
 
 `scan()` 给的每一支(`BackendMic`)：编号、录音设备此刻显示的名字、设备的情况 `device`(`{ kind }`，`problem` 另带问题码 `code`，`playbackoff` 另带播放端点的名称 `playback`)、驱动的版本(读不到时为空串)、录音端点(状态、音量、静音)。核心按 `device.kind` 行事：`running` 的接上缓冲，别的都断开。
 
+后端分两类，能给出的取值不同：
+
+| | 和核心共用声音缓冲的驱动 | 经播放端点写声音的线 |
+|---|---|---|
+| 声音缓冲 | 驱动的，驱动自己取采样 | 后端自己建的，在 `service` 里取采样、送进播放端点 |
+| 情况的来源 | 设备节点的状态和录音端点 | 播放端点和录音端点 |
+| `device.kind` | `running`、`disabled`、`nodriver`、`restart`、`problem` | `running`、`disabled`、`playbackoff`、`reconnecting` |
+| `capturing` | 真或假 | `null` |
+| 编号 | 0 到 3 里的几支 | VB-CABLE 只有 0 |
+| 重新安装(`reinstall`) | 可以提供 | VB-CABLE 不提供，按 `unsupported` 失败 |
+
+程序里现有的是后一类的 VB-CABLE(`cable.ts`)和没有驱动时的 `none.ts`，前一类没有实现；类型、主窗口的显示和文案两类都覆盖。系统里没有编号 0 那一支时，`absent` 由核心填。
+
 ## VB-CABLE 后端
 
 `cable.ts`。只有一支麦克风，编号 0；`readsCapture` 为假。

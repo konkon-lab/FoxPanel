@@ -1,6 +1,7 @@
 // 以 VB-CABLE 为后端的虚拟麦克风：一条虚拟线，写入其播放端点「CABLE Input」的声音，可由其他程序从录音端点「CABLE Output」录得。
 // 仅有一支麦克风(编号 0)。核心续写至一条软件线(soft-line.ts)，本文件按节拍将线中的采样送入播放端点的流(render.ts)。
 // 线无法得知是否有程序在录音，其他程序也可向同一播放端点播放。端点按驱动写入的设备接口名字识别，不受用户重命名端点影响。
+// 设备的情况仅有 running、disabled、playbackoff、reconnecting 四种，系统中不存在该线时不列出；capturing 为 null；不提供重新安装。
 
 import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpointState as EndpointState, VirtualMicSetupAction } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';

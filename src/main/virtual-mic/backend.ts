@@ -1,5 +1,9 @@
 // 虚拟麦克风的后端：一种驱动在核心中的一半。查询各支麦克风在系统中的情况、连接和断开其声音缓冲、
 // 恢复录音音量、安装驱动。核心(virtual-mic.ts)仅经此接口使用驱动，续写(feed.ts)仅读写已连接的缓冲。
+// 后端分两类：
+// 一类的驱动与核心共用声音缓冲，后端读取设备节点的状态：可给出 nodriver、restart、problem，capturing 为布尔值，可有多支麦克风，可提供重新安装；
+// 另一类经播放端点写入声音，缓冲由后端自建：可给出 reconnecting、playbackoff，capturing 为 null。
+// disabled、running 两类均可给出，absent 由核心在系统中不存在编号 0 的一支时填写。cable.ts 属于后一类；none.ts 用于无驱动可用时。
 
 import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/types.ts';
 import type { Memory } from './layout.ts';
