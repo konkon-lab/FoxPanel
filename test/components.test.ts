@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ComponentStore, hasCode, insideDir, missingFiles, TAR } from '../src/main/components/store.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
-import type { ComponentPatch, ComponentSettings } from '../src/shared/types.ts';
+import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/types.ts';
 import { parseManifest, type SettingDef } from '../src/shared/manifest.ts';
 
 const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
@@ -666,6 +666,53 @@ test('一个服务生效的提供者：有选用记录时只认它，没有时�
   // 未新增、已有记录或此前的提供者已停用：不登记，设置原样返回
   const same = [s, { ...s, off: [], chosen: { synth: 'b.synth' } }, { ...s, off: ['a.synth'] }];
   for (const x of same) assert.equal(store.kept(before, x), x);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('全部提供者都用的服务名：在用的提供者均算正在提供，没有唯一的一个，不登记选用项，选用它的改动被拒绝；写了 every 的组件停用时同样如此，卸载后恢复为只用一个', () => {
+  const { root, store, logs } = setup();
+  const dir = path.join(root, 'installed');
+  const bare = { page: undefined, main: 'page.js' };
+  component(dir, 'a.out', { ...bare, provides: ['notes', 'other'] });
+  component(dir, 'b.out', { ...bare, provides: ['notes'], fields: [{ key: 'open', type: 'text', label: 'o', default: 'x', expose: true }] });
+  component(dir, 'c.out', { ...bare, provides: ['notes'] });
+  component(dir, 'a.user', { ...bare, provides: ['ime'], requires: { notes: { every: true } } });
+  component(dir, 'a.pick', { ...bare, provides: ['x'], requires: { notes: { optional: true } }, fields: [{ key: 'one', type: 'provider', label: 'p', service: 'notes' }] });
+  store.scan([]);
+  const s: ComponentSettings = { ...EMPTY, order: ['b.out', 'a.out', 'c.out', 'a.user', 'a.pick'], off: ['c.out'] };
+  assert.deepEqual(['notes', 'other', 'ime'].map(name => store.isEvery(name)), [true, false, false]);
+  assert.ok(logs.some(l => l.includes('setting one selects a provider of notes')));
+  // 没有唯一的一个：不交出设置，provider 设置项为空；全部提供者、应用信息和列表里在用的都算
+  assert.equal(store.servingId('notes', s), undefined);
+  assert.deepEqual(store.providers('notes', s), ['b.out', 'a.out']);
+  assert.deepEqual(Object.fromEntries(store.appComponents(s).map(c => [c.id, c.serves])), {
+    'b.out': ['notes'], 'a.out': ['notes', 'other'], 'c.out': [], 'a.user': ['ime'], 'a.pick': ['x'],
+  });
+  assert.deepEqual(store.mainComponents(s).find(c => c.id === 'a.user')?.exposed, {});
+  assert.deepEqual(store.mainComponents(s).find(c => c.id === 'a.pick')?.config, { one: '' });
+  const row = (id: string, x = s): ComponentRow => store.rows(x, () => false).find(r => r.id === id) ?? assert.fail(id);
+  assert.deepEqual([row('a.out').serves, row('c.out').serves], [
+    [{ name: 'notes', serving: true, rivals: 1 }, { name: 'other', serving: true, rivals: 0 }], [{ name: 'notes', serving: false, rivals: 2 }],
+  ]);
+  assert.deepEqual(row('a.user').requires, [{ name: 'notes', id: 'b.out', on: true }]);
+  assert.deepEqual(row('a.user', { ...s, off: ['a.out', 'b.out', 'c.out'] }).requires, [{ name: 'notes', id: 'b.out', on: false }]);
+  // 在用的由一个变为多个：不登记；已有的记录移除，别的记录保留；没有这样的记录时原样返回
+  const one = { ...s, off: ['a.out', 'c.out'] };
+  assert.deepEqual(Object.fromEntries(store.sole(one)), { ime: 'a.user', x: 'a.pick' });
+  assert.equal(store.kept(store.sole(one), s), s);
+  assert.deepEqual(store.withoutEvery({ ...s, chosen: { notes: 'a.out', other: 'a.out' } }).chosen, { other: 'a.out' });
+  assert.equal(store.withoutEvery(s), s);
+  // 选用它的提供者、保存选用它的设置项：拒绝
+  for (const id of ['a.out', '']) assert.throws(() => applyPatch(s, { kind: 'choose', service: 'notes', id }, store.all), /该服务的提供者全部都用，不需选用/, id);
+  assert.throws(() => applyPatch(s, { kind: 'configs', id: 'a.pick', values: { one: 'a.out' } }, store.all), /该服务的提供者全部都用，不需选用/);
+  // 写了 every 的组件停用：仍是全部都用
+  assert.deepEqual(row('a.out', { ...s, off: [...s.off, 'a.user'] }).serves?.[0], { name: 'notes', serving: true, rivals: 1 });
+  // 卸载它：恢复为只用一个
+  fs.rmSync(path.join(dir, 'a.user'), { recursive: true });
+  store.scan([]);
+  assert.equal(store.isEvery('notes'), false);
+  assert.equal(store.servingId('notes', one), 'b.out');
+  assert.deepEqual(store.kept(store.sole(one), s).chosen, { notes: 'b.out' });
   fs.rmSync(root, { recursive: true, force: true });
 });
 

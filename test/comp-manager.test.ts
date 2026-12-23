@@ -799,6 +799,27 @@ test('一个服务启用中的提供者由一个变为多个：保存该变更�
   assert.deepEqual(r.settings().chosen, { synth: 'test.b' });
 });
 
+test('全部提供者都用的服务名：启用第二个提供者不登记选用项；装上写了 every 的组件时移除已有的记录，选用它的改动被拒绝', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.a', serviceOf('notes'));
+    writeComponent(dir, 'test.b', serviceOf('notes'));
+  });
+  r.manager.start();
+  const on = (id: string, value: boolean): Promise<unknown> => invoke(IPC.compSet, { kind: 'on', id, on: value });
+  await on('test.b', false);
+  await on('test.b', true);
+  assert.deepEqual(r.settings().chosen, { notes: 'test.a' });
+  await installZip(r, 'test.user', serviceOf('ime', { requires: { notes: { optional: true, every: true } } }));
+  assert.deepEqual(r.settings().chosen, {});
+  await on('test.b', false);
+  await on('test.b', true);
+  assert.deepEqual([r.settings().chosen, r.settings().off], [{}, []]);
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'notes', id: 'test.a' }), { ok: false, error: '该服务的提供者全部都用，不需选用' });
+  assert.deepEqual((await r.list()).rows.filter(row => row.provides?.includes('notes')).map(row => row.serves), [
+    [{ name: 'notes', serving: true, rivals: 1 }], [{ name: 'notes', serving: true, rivals: 1 }],
+  ]);
+});
+
 test('安装同名服务的提供者：按安装后的开关登记选用项——默认停用的不登记，启用它时才登记；默认启用的安装时即登记；每次安装保存一次、发布一次', async t => {
   const r = rig(t, dir => { writeComponent(dir, 'test.a', serviceOf('synth')); });
   r.manager.start();

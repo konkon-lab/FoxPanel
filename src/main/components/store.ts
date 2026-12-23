@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENTRIES, entryFile, LISTED_ENTRIES } from '../../shared/entries.ts';
-import { isComponentId, isInnerPath, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, wantsOf, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
+import { everyServices, isComponentId, isInnerPath, needsOf, ownerKey, parseManifest, shapeOf, singleKey, singleSlots, wantsOf, type ComponentShape, type Manifest, type SettingDef, type Text } from '../../shared/manifest.ts';
 import type { AppInfo } from '../../shared/host-protocol.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
 import type { BrokenComponent, CanvasPlan, CodeComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, MediaPlan, PackInfo, PageComponent, PanelInfo, PanelPlan } from '../../shared/types.ts';
@@ -173,6 +173,8 @@ export class ComponentStore {
   private byId = new Map<string, Installed>();   // list 按 id 查
   private bad: BrokenComponent[] = [];
   private packList: PackInfo[] = [];
+  // 全部提供者都用的服务名(见 everyServices)：看装着的全部组件的清单，停用的也算，开关一个组件不改变选用记录的含义
+  private everyNames: ReadonlySet<string> = new Set();
   // 组件 id → 组件目录里提供它的来源：npm 包名，文件夹(zip 装的)是空串；被其他来源覆盖的也一并记录
   private held = new Map<string, string[]>();
   private npmPacks = new Set<string>();   // 组件项目里是组合包的 npm 包的包名
@@ -405,6 +407,17 @@ export class ComponentStore {
     this.held = held;
     this.npmPacks = npmPacks;
     this.packList = [...infos.values()];
+    this.everyNames = everyServices(this.list.map(c => c.manifest));
+    for (const { manifest: m } of this.list) {
+      for (const d of m.settings) {
+        if (d.type === 'provider' && this.isEvery(d.service)) this.deps.log(`setting ${d.key} selects a provider of ${d.service}, but all its providers are used`, 'error', m.id);
+      }
+    }
+  }
+
+  // 服务 name 的提供者全部都用：在用的均生效，没有选用记录
+  isEvery(name: string): boolean {
+    return this.everyNames.has(name);
   }
 
   // list 里必需的服务都有提供者的组件(提供者因缺少服务而被排除时，依赖它的组件同样排除)
@@ -474,11 +487,19 @@ export class ComponentStore {
   }
 
   // 服务 name 生效的提供者(active = 在用的组件)：只在这次运行加载的提供者；否则为选用记录中的组件，该组件未启用时不存在；
-  // 没有记录时，启用中的提供者恰为一个时取该提供者，不止一个时没有。没有时为 null。
-  // 交出设置的、带进面板页面的、远程服务生效的、组件页中显示的提供者均以此为准
+  // 没有记录时，启用中的提供者恰为一个时取该提供者，不止一个时没有。没有时为 null；全部提供者都用的名字没有唯一的一个，同样为 null。
+  // 交出设置的、带进面板页面的提供者，provider 设置项的值，用 use 的使用方取得的提供者均以此为准
   private serving(name: string, s: ComponentSettings, active: readonly Installed[]): Installed | null {
+    if (this.isEvery(name)) return null;
     const providers = active.filter(c => c.manifest.provides?.includes(name));
     return providers.find(c => c.extra) ?? ComponentStore.picked(s, name, providers);
+  }
+
+  // 服务 name 正在提供着的组件(active = 在用的组件)，按设置顺序：全部提供者都用的名字是在用的全部提供者，别的名字是 serving 给的那一个
+  private effective(name: string, s: ComponentSettings, active: readonly Installed[]): Installed[] {
+    if (this.isEvery(name)) return active.filter(c => c.manifest.provides?.includes(name));
+    const one = this.serving(name, s, active);
+    return one ? [one] : [];
   }
 
   // 同类里只用一个的组件(皮肤、单选插槽的部件)在选用记录里的键；别的组件为 null
@@ -486,11 +507,12 @@ export class ComponentStore {
     return singleKey(m, singleSlots(this.list.map(c => c.manifest)));
   }
 
-  // 选用记录的各个键下的候选：服务名 → 在用的提供者；皮肤、单选插槽 → 已启用的组件(都不算只在这次运行加载的)
+  // 选用记录的各个键下的候选：服务名 → 在用的提供者(全部提供者都用的名字没有选用记录，不在里面)；
+  // 皮肤、单选插槽 → 已启用的组件(都不算只在这次运行加载的)
   private candidates(s: ComponentSettings): Map<string, Installed[]> {
     const out = new Map<string, Installed[]>();
     const active = this.active(s).filter(c => !c.extra);
-    for (const name of new Set(active.flatMap(c => c.manifest.provides ?? []))) out.set(name, active.filter(c => c.manifest.provides?.includes(name)));
+    for (const name of new Set(active.flatMap(c => c.manifest.provides ?? []))) if (!this.isEvery(name)) out.set(name, active.filter(c => c.manifest.provides?.includes(name)));
     for (const [key, group] of this.singles(this.open(s))) out.set(key, group.filter(c => !c.extra));
     for (const slot of new Set(active.flatMap(c => c.manifest.panel?.slots ?? []))) {
       out.set(ownerKey(slot), active.filter(c => c.manifest.panel?.slots.includes(slot)));
@@ -498,7 +520,13 @@ export class ComponentStore {
     return out;
   }
 
-  // 服务 name 生效的提供者的组件 id；没有时为 undefined
+  // 移除全部提供者都用的服务名的选用记录；没有这样的记录时返回原 s
+  withoutEvery(s: ComponentSettings): ComponentSettings {
+    if (!Object.keys(s.chosen).some(key => this.isEvery(key))) return s;
+    return { ...s, chosen: Object.fromEntries(Object.entries(s.chosen).filter(([key]) => !this.isEvery(key))) };
+  }
+
+  // 服务 name 生效的提供者的组件 id；没有、或这个名字的提供者全部都用时为 undefined
   servingId(name: string, s: ComponentSettings): string | undefined {
     return this.serving(name, s, this.active(s))?.manifest.id;
   }
@@ -524,10 +552,10 @@ export class ComponentStore {
     return Object.keys(added).length ? { ...s, chosen: { ...s.chosen, ...added } } : s;
   }
 
-  // 组件页里显示的提供某个服务的组件：生效的提供者；无生效者时依次取选用记录中的、已启用的、已安装的，按设置顺序。active = 在用的组件
+  // 组件页里显示的提供某个服务的组件：正在提供着的(不止一个时取最前者)；没有时依次取选用记录中的、已启用的、已安装的，按设置顺序。active = 在用的组件
   private provider(name: string, s: ComponentSettings, active: readonly Installed[]): Installed | null {
-    const serving = this.serving(name, s, active);
-    if (serving) return serving;
+    const [first] = this.effective(name, s, active);
+    if (first) return first;
     const all = this.sorted(this.list.filter(c => c.manifest.provides?.includes(name)), s.order);
     return all.find(c => c.manifest.id === s.chosen[name]) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
   }
@@ -536,7 +564,7 @@ export class ComponentStore {
   private services(m: Manifest, s: ComponentSettings, active: readonly Installed[]): { name: string; id: string | null; on: boolean }[] {
     return needsOf(m).map(name => {
       const p = this.provider(name, s, active);
-      return { name, id: p?.manifest.id ?? null, on: p !== null && this.serving(name, s, active) === p };
+      return { name, id: p?.manifest.id ?? null, on: p !== null && this.effective(name, s, active).includes(p) };
     });
   }
 
@@ -598,7 +626,7 @@ export class ComponentStore {
     const active = new Set(list.map(c => c.manifest.id));
     return sortByOrder(this.all, s.order).map(({ dir, manifest: m }) => ({
       id: m.id, name: m.name, dir, manifest: m, on: !s.off.includes(m.id), active: active.has(m.id),
-      serves: (m.provides ?? []).filter(name => this.serving(name, s, list)?.manifest.id === m.id),
+      serves: (m.provides ?? []).filter(name => this.effective(name, s, list).some(c => c.manifest.id === m.id)),
     }));
   }
 
@@ -757,7 +785,7 @@ export class ComponentStore {
       if (m.provides) row.provides = m.provides;
       if (m.provides?.length) {
         row.serves = m.provides.map(name => ({
-          name, serving: this.serving(name, s, list)?.manifest.id === m.id,
+          name, serving: this.effective(name, s, list).some(c => c.manifest.id === m.id),
           rivals: list.filter(c => c.manifest.id !== m.id && c.manifest.provides?.includes(name)).length,
         }));
       }

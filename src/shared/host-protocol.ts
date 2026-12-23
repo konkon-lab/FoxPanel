@@ -42,7 +42,7 @@ export interface AppInfo {
   packaged: boolean;                                                                     // 是安装包里的程序，不是从源码启动的
   locale: Locale;                                                                        // 界面语言
   // 装着的全部组件，按组件顺序；on = 开关开着，active = 正在用(开着、必需的服务都有，皮肤和单选插槽的部件还须为被选用者)，
-  // serves = 清单 provides 里它是生效的提供者的那些服务名
+  // serves = 清单 provides 里它正在提供着的那些服务名：只用一个的，它是生效的提供者；全部提供者都用的(见 everyServices)，它在用
   components: { id: string; name: Text; dir: string; manifest: Manifest; on: boolean; active: boolean; serves: string[] }[];
 }
 

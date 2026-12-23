@@ -188,10 +188,11 @@ export class ComponentManager {
     return this.store.sole(this.deps.get());
   }
 
-  // 保存组件设置，各处改动均经由此处：before 是改动之前 sole 给的，改动让其中的键候选多出来时，将此前唯一的组件登记为选用项；
+  // 保存组件设置，各处改动均经由此处：移除全部提供者都用的服务名的选用记录；
+  // before 是改动之前 sole 给的，改动让其中的键候选多出来时，将此前唯一的组件登记为选用项；
   // 分组中组合包的组件排列在领头组件之后。next 就是现在的设置、又无需规整时不保存
   private save(before: ReadonlyMap<string, string>, next: ComponentSettings): void {
-    const kept = this.store.kept(before, next);
+    const kept = this.store.kept(before, this.store.withoutEvery(next));
     const groups = packedGroups(kept.groups, this.store.packs);
     const s = groups === kept.groups ? kept : { ...kept, groups };
     if (s !== this.deps.get()) this.deps.save(s);

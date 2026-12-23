@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultConfig, needsOf, ownerKey, singleKey, singleSlots, type Manifest, type SettingDef } from '../../shared/manifest.ts';
+import { defaultConfig, everyServices, needsOf, ownerKey, singleKey, singleSlots, type Manifest, type SettingDef } from '../../shared/manifest.ts';
 import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
 import { DEFAULT_MARKET, type ComponentPatch, type ComponentSettings, type GroupItem, type MarketSettings, type PackInfo } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
@@ -11,6 +11,7 @@ import type { Installed } from './store.ts';
 
 const NAME_MAX = 40;                      // 分组名、显示名的最大长度(字符)
 const GROUP_ID = /^[a-z0-9-]{1,32}$/;     // 分组 id 的格式
+const ALL_USED = '该服务的提供者全部都用，不需选用';   // 选用这类服务(见 everyServices)的提供者时的错误
 
 // secret 类型的设置项
 export type SecretDef = Extract<SettingDef, { type: 'secret' }>;
@@ -289,6 +290,7 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
     if (!c) throw new Error('组件不存在');
     return c;
   };
+  const every = everyServices(all.map(x => x.manifest));
   switch (patch.kind) {
     case 'on': {
       find(patch.id);
@@ -327,6 +329,7 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
         const v = checkValue(def, value);
         if (v === undefined) throw new Error(`设置值无效：${key}`);
         if (def.type !== 'provider') next[key] = v;
+        else if (every.has(def.service)) throw new Error(ALL_USED);
         else if (v !== '' && !all.some(x => x.manifest.id === v && isPick(x, def.service, patch.id))) throw new Error(`设置值无效：${key}`);
         else chosen = chosenWith({ ...s, chosen }, def.service, String(v));
       }
@@ -335,6 +338,7 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
     case 'choose': {
       // 选用的要是装着的(不含只在这次运行加载的)：服务名下是清单 provides 里有它的组件；
       // 「panel:<插槽名>」(同名插槽所属的面板)下是清单 panel.slots 里有这个插槽的面板
+      if (every.has(patch.service)) throw new Error(ALL_USED);
       const fits = (m: Manifest): boolean => m.provides?.includes(patch.service) === true || m.panel?.slots.some(slot => ownerKey(slot) === patch.service) === true;
       if (patch.id && !all.some(x => x.manifest.id === patch.id && !x.extra && fits(x.manifest))) throw new Error('该组件不提供此服务');
       return { ...s, chosen: chosenWith(s, patch.service, patch.id), off: s.off.filter(x => x !== patch.id) };

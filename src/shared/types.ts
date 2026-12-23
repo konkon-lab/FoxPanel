@@ -111,7 +111,8 @@ export interface ComponentRow {
   repository?: string;
   bugs?: string;
   provides?: string[];                      // 提供的服务
-  // 提供的每个服务：serving = 本组件是它生效的提供者；rivals = 在用的别的提供者有几个(有而没有一个生效时要用户选用)
+  // 提供的每个服务：serving = 本组件正在提供它(只用一个的服务是它生效的提供者，全部提供者都用的服务是它在用)；
+  // rivals = 在用的别的提供者有几个(有而没有一个 serving 时要用户选用)
   serves?: { name: string; serving: boolean; rivals: number }[];
   requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
   picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
