@@ -82,7 +82,7 @@ const media = new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, wc => adoptPage(wc, 'media
 // 运行日志：新行推给主窗口和组件进程；组件进程建好之前的行在它启动时补发
 const logs = new LogBook(lines => {
   mainWindow.send(IPC.logEvent, lines);
-  host?.logs(lines);
+  host?.broadcast({ t: 'logs', lines });
 });
 
 // 写一行运行日志；source = 组件 id，空 = 宿主
@@ -213,7 +213,7 @@ function newPanels(): PanelPages {
     restarted: page => pageBus.drop(page),
     openProcess, duplicate, closeHandle,
     setTimer,
-    listed: list => host.panels([...list]),
+    listed: list => host.broadcast({ t: 'pnList', panels: [...list] }),
     failed: () => components.hostChanged(),
     toRuntime: m => xr.send(m),
     log,
@@ -253,7 +253,7 @@ function newVirtualMic(): VirtualMic {
     now: () => performance.now(),
     pid: process.pid,
     log,
-    stateChanged: state => host.virtualMicState(state),
+    stateChanged: state => host.broadcast({ t: 'vmState', state }),
     viewChanged: view => mainWindow.send(IPC.virtualMicEvent, view),
   });
 }
@@ -346,7 +346,7 @@ function newComponents(): ComponentManager {
     },
     changed: componentsChanged,
     bus: (channel, data) => {
-      host.bus(channel, data);
+      host.broadcast({ t: 'bus', channel, data });
       busToPages(channel, data);
     },
     host: () => host,
@@ -451,7 +451,7 @@ function registerIpc(): void {
   // 页面组件发的总线消息：转给组件进程和别的页面(媒体页面、面板页面只能发自己组件的频道)；核心频道和超出大小上限的消息不转发
   ipc.on(IPC.busSend, POLICY.busSend, (e, channel, data) => {
     if (!pageBus.accepts(channel, data)) return;
-    host.bus(channel, data);
+    host.broadcast({ t: 'bus', channel, data });
     busToPages(channel, data, e.sender.id);
   });
   ipc.on(IPC.busListen, POLICY.busListen, (e, channel, on) => pageBus.listen(e.sender.id, channel, on));

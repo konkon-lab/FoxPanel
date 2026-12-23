@@ -338,28 +338,4 @@ export class ComponentHost implements PartHost {
       default: m satisfies never;
     }
   }
-
-  // 应用信息变了
-  info(info: AppInfo): void {
-    this.post({ t: 'info', info });
-  }
-
-  // 虚拟麦克风的状态发生变化
-  virtualMicState(state: VirtualMicState): void {
-    this.post({ t: 'vmState', state });
-  }
-
-  // 面板目录变了
-  panels(list: PanelInfo[]): void {
-    this.post({ t: 'pnList', panels: list });
-  }
-
-  // 新的日志行
-  logs(lines: LogEntry[]): void {
-    this.post({ t: 'logs', lines });
-  }
-
-  bus(channel: string, data: unknown): void {
-    this.post({ t: 'bus', channel, data });
-  }
 }

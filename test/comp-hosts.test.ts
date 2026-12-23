@@ -12,7 +12,7 @@ import { Diagnostics } from '../src/main/diagnostics.ts';
 import { ComponentStates } from '../src/main/states.ts';
 import { StatusItems } from '../src/main/status.ts';
 import { micHostPart } from '../src/main/virtual-mic/port.ts';
-import type { AppInfo, AppRequest, FromProcess, PanelRequest, Received, RelayRequest } from '../src/shared/host-protocol.ts';
+import type { AppInfo, AppRequest, FromProcess, PanelRequest, Received, RelayRequest, ToProcess } from '../src/shared/host-protocol.ts';
 import type { Log, PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { XrRequest } from '../src/shared/xr-thread.ts';
 
@@ -374,7 +374,7 @@ test('要运行的组件有变化时，各部分先得到全部进程的组件 i
   assert.deepEqual(r.trail, ['planned', 'planned', 'left a.own']);
 });
 
-test('进程启动时 load 携带运行标识、应用信息和面板目录，之后应用信息和面板目录变化时发送至全部进程', t => {
+test('进程启动时 load 携带运行标识、应用信息和面板目录', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
@@ -384,12 +384,21 @@ test('进程启动时 load 携带运行标识、应用信息和面板目录，�
     assert.deepEqual(load.panels, PANELS);
     assert.deepEqual(Object.keys(load).sort(), ['appDir', 'components', 'dataDir', 'info', 'panels', 'run', 'shared', 't']);
   }
-  const next: AppInfo = { ...INFO, locale: 'en', packaged: true };
-  r.hosts.info(next);
-  assert.deepEqual([shared?.sent.at(-1), own?.sent.at(-1)], [{ t: 'info', info: next }, { t: 'info', info: next }]);
-  const list = [CLOCK, { ...CLOCK, id: 'a.notes' }];
-  r.hosts.panels(list);
-  assert.deepEqual([shared?.sent.at(-1), own?.sent.at(-1)], [{ t: 'pnList', panels: list }, { t: 'pnList', panels: list }]);
+});
+
+test('发给全部进程的消息：运行中的进程各收到一份，等待重启的进程不接收', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const r = rig(t);
+  r.hosts.load([comp('a.x'), comp('a.own', true)]);
+  const [shared, own] = electron.forked;
+  const info: ToProcess = { t: 'info', info: { ...INFO, locale: 'en', packaged: true } };
+  r.hosts.broadcast(info);
+  assert.deepEqual([shared?.sent.at(-1), own?.sent.at(-1)], [info, info]);
+  own?.emit('exit', 1);
+  const kept = own?.sent.length;
+  const list: ToProcess = { t: 'pnList', panels: [CLOCK, { ...CLOCK, id: 'a.notes' }] };
+  r.hosts.broadcast(list);
+  assert.deepEqual([shared?.sent.at(-1), own?.sent.length], [list, kept]);
 });
 
 test('面板页面的消息：原样转交宿主的面板页面部分，并附带发送方进程', t => {
@@ -501,26 +510,18 @@ test('VR 运行时的取用保留到进程退出：停止进程时不通知已�
 
 // ---- 虚拟麦克风 ----
 
-test('虚拟麦克风的状态：进程启动时紧随 load 发送一次当时的状态；之后变化时发送至全部运行中的进程，等待重启的进程不发送，重启时携带当时的状态', t => {
+test('虚拟麦克风的状态：进程启动时紧随 load 发送一次当时的状态，重启时携带当时的状态', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
   assert.deepEqual([shared?.sent[1], own?.sent[1]], [{ t: 'vmState', state: MICS }, { t: 'vmState', state: MICS }]);
+  own?.emit('exit', 1);
   const on = mics(true);
   r.world.state = on;
-  r.hosts.virtualMicState(on);
-  assert.deepEqual([shared?.sent.at(-1), own?.sent.at(-1)], [{ t: 'vmState', state: on }, { t: 'vmState', state: on }]);
-  // 独立进程崩溃后等待重启：仅发送至运行中的进程
-  own?.emit('exit', 1);
-  const kept = own?.sent.length;
-  r.world.state = MICS;
-  r.hosts.virtualMicState(MICS);
-  assert.deepEqual([shared?.sent.at(-1), own?.sent.length], [{ t: 'vmState', state: MICS }, kept]);
-  // 重启的进程携带当时的状态
   t.mock.timers.tick(1000);
   const again = electron.forked[2];
-  assert.deepEqual([kinds(again), again?.sent[1]], [['load', 'vmState', 'logs'], { t: 'vmState', state: MICS }]);
+  assert.deepEqual([kinds(again), again?.sent[1]], [['load', 'vmState', 'logs'], { t: 'vmState', state: on }]);
 });
 
 test('虚拟麦克风调用：发送方进程加载着该组件时才交给核心，参数原样交出；vmBegin 回复核心给出的结果，不在该进程里的组件回复 false', t => {

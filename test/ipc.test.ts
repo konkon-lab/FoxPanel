@@ -471,7 +471,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(main, /import \{ closeHandle, createPanelWindow, duplicate, openProcess \} from '\.\/panel-window\.ts';/);
   assert.match(panelDeps, /\n    setTimer,\n/);
   assert.match(functionSource(main, 'setTimer'), /const timer = setTimeout\(fn, ms\);\n\s+return \(\) => clearTimeout\(timer\);/);
-  assert.match(panelDeps, /listed: list => host\.panels\(\[\.\.\.list\]\),/);
+  assert.match(panelDeps, /listed: list => host\.broadcast\(\{ t: 'pnList', panels: \[\.\.\.list\] \}\),/);
   assert.match(panelDeps, /failed: \(\) => components\.hostChanged\(\),/);
   assert.match(functionSource(main, 'newComponents'), /pageErrors: \(\) => panels\.errors,/);
   assert.match(main, /const PAGE_PRELOAD = path\.join\(DIST, 'preload-page\.cjs'\);/);
@@ -532,6 +532,6 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.doesNotMatch(toPages, /componentPages/);
   assert.match(main, /busToPages\(channel, data, e\.sender\.id\);/);
   // 页面发的总线消息：核心的频道和太大的不转发；登记频道交给页面总线
-  assert.match(main, /ipc\.on\(IPC\.busSend, POLICY\.busSend, \(e, channel, data\) => \{\n    if \(!pageBus\.accepts\(channel, data\)\) return;\n    host\.bus\(channel, data\);/);
+  assert.match(main, /ipc\.on\(IPC\.busSend, POLICY\.busSend, \(e, channel, data\) => \{\n    if \(!pageBus\.accepts\(channel, data\)\) return;\n    host\.broadcast\(\{ t: 'bus', channel, data \}\);/);
   assert.match(main, /ipc\.on\(IPC\.busListen, POLICY\.busListen, \(e, channel, on\) => pageBus\.listen\(e\.sender\.id, channel, on\)\);/);
 });

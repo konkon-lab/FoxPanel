@@ -47,7 +47,7 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
   const replies: unknown[][] = [];
   const clip = { text: 'copied', fail: false };
   const bridge = new AppBridge({
-    hosts: () => ({ info: info => { pushed.push(info); } }),
+    hosts: () => ({ broadcast: m => { if (m.t === 'info') pushed.push(m.info); } }),
     version: '1.2.3',
     packaged: true,
     locale: () => state.locale,

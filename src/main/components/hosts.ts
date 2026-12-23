@@ -1,10 +1,10 @@
 // 统一管理多个组件进程：大多数主进程组件共用一个进程，清单写了 process: "own" 的组件各自一个进程，写了同一个进程名的共用一个
-// (崩溃时仅重启该进程)；组件变化时各进程仅重载有变化的组件，不重启进程。对外与单个 ComponentHost 相同：总线、日志、应用信息、面板目录、虚拟麦克风的状态均汇总或分发。
+// (崩溃时仅重启该进程)；组件变化时各进程仅重载有变化的组件，不重启进程。各进程的状态和加载错误在此汇总，发给组件进程的消息在此分发。
 
 import { ComponentHost, type HostDeps } from './host.ts';
 import type { HostPart } from './part.ts';
-import type { AppInfo, HostComponent } from '../../shared/host-protocol.ts';
-import type { HostStatus, LogEntry, PanelInfo, VirtualMicState } from '../../shared/types.ts';
+import type { HostComponent, ToProcess } from '../../shared/host-protocol.ts';
+import type { HostStatus } from '../../shared/types.ts';
 
 const SHARED = '';   // 共用进程的键；独立进程的键是组件 id，指定了进程名的为该进程名
 // 几个进程的状态合成一个：取排在最前面的
@@ -31,7 +31,7 @@ export class ComponentHosts {
       ...this.deps,
       name: key === SHARED ? 'FoxPanel 组件' : `FoxPanel ${key}`,
       bus: (channel, data) => {
-        for (const h of this.hosts.values()) if (h !== host) h.bus(channel, data);
+        for (const h of this.hosts.values()) if (h !== host) h.post({ t: 'bus', channel, data });
         this.deps.bus(channel, data);
       },
     });
@@ -80,24 +80,8 @@ export class ComponentHosts {
     await Promise.all(this.all.map(h => h.stop()));
   }
 
-  info(info: AppInfo): void {
-    for (const h of this.all) h.info(info);
-  }
-
-  panels(list: PanelInfo[]): void {
-    for (const h of this.all) h.panels(list);
-  }
-
-  // 虚拟麦克风的状态发生变化：发送给运行中的进程(未运行的进程启动时附带当时的状态)
-  virtualMicState(state: VirtualMicState): void {
-    for (const h of this.all) h.virtualMicState(state);
-  }
-
-  logs(lines: LogEntry[]): void {
-    for (const h of this.all) h.logs(lines);
-  }
-
-  bus(channel: string, data: unknown): void {
-    for (const h of this.all) h.bus(channel, data);
+  // 发给全部运行中的进程；未运行的进程不接收，启动时取得当时的状态
+  broadcast(m: ToProcess): void {
+    for (const h of this.all) h.post(m);
   }
 }

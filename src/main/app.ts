@@ -8,7 +8,7 @@ import { wantsOf } from '../shared/manifest.ts';
 import type { Locale } from '../shared/types.ts';
 
 // 这里用到的组件进程接口：全部进程，以及发出请求的进程
-type Hosts = Pick<ComponentHosts, 'info'>;
+type Hosts = Pick<ComponentHosts, 'broadcast'>;
 type Asker = Pick<PartHost, 'reply' | 'runs'>;
 
 export interface AppBridgeDeps {
@@ -42,7 +42,7 @@ export class AppBridge {
     const sig = JSON.stringify(info);
     if (sig === this.sig) return;
     this.sig = sig;
-    this.deps.hosts().info(info);
+    this.deps.hosts().broadcast({ t: 'info', info });
   }
 
   // asker 能不能开关 target：asker 在发请求的进程里，target 的清单 provides 里有 asker 用到的服务名(wantsOf)。
