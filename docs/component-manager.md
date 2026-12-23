@@ -10,7 +10,8 @@
 | `src/main/components/active.ts` | 在用与生效的判定 `Active`：按装着的组件和组件设置给出开着的组件、各服务生效的提供者、插槽所属的面板、provider 设置项的值；不读磁盘。组件管理的 `active` 每次取用时按现在的组件和设置新建一份 |
 | `src/main/components/plans.ts` | 各运行环境的计划：按 `Active` 给出组件进程、面板页面、媒体页面、画布页面、主窗口要加载的内容，应用信息里的组件一栏，面板目录，动作声明的名单 |
 | `src/main/components/rows.ts` | 推给主窗口的组件列表：装着的每个组件一行 `ComponentRow` |
-| `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、zip 的解开和安装、卸载 |
+| `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描组件目录、预装的构建产物、npm 包和开发文件夹，按 id 查询，列出组合包和不能加载的文件夹 |
+| `src/main/components/zip.ts` | 以 zip 安装的组件 `ZipComponents`：解压检查、安装、卸载和删除组件目录里的文件夹 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
 | `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组树的收窄(`readGroups`)、分组树里组合包的位置(`packedGroups`) |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |

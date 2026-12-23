@@ -9,6 +9,7 @@ import { nextTick, reactive, ref } from 'vue';
 import { pack } from '../scripts/pack-component.ts';
 import { TAR } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
+import { ZipComponents } from '../src/main/components/zip.ts';
 import { parseManifest, shapeOf, textOf, type Manifest, type Text } from '../src/shared/manifest.ts';
 import { parseSummary } from '../src/shared/market.ts';
 import { LOCALES, type Locale } from '../src/shared/types.ts';
@@ -94,9 +95,10 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const zip = pack(CLOCK, false, root);
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const preview = store.stage(zip);
+  const zips = new ZipComponents(path.join(root, 'installed'), store);
+  const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, CLOCK_ID, true]);
-  store.install();
+  zips.install();
   store.scan([]);
   assert.deepEqual(store.broken, []);
   const info = panelInfos(store, EMPTY)[0];
@@ -333,9 +335,10 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   assert.deepEqual([summary?.id, summary?.form, summary?.code], [WRIST_ID, 'panel', true]);
 
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const preview = store.stage(zip);
+  const zips = new ZipComponents(path.join(root, 'installed'), store);
+  const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, WRIST_ID, true]);
-  store.install();
+  zips.install();
   store.scan([]);
   assert.deepEqual(store.broken, []);
   const info = panelInfos(store, EMPTY)[0];

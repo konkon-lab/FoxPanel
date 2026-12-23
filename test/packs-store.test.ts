@@ -10,6 +10,7 @@ import { installPreinstalled, readPackage } from '../src/main/components/preinst
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
 import { packageIds, TAR } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
+import { ZipComponents } from '../src/main/components/zip.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/types.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
 import { EMPTY, rowsOf } from './store-views.ts';
@@ -139,13 +140,14 @@ test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 z
   writePack(path.join(r.dir, 'test.folder'), { members: IDS, pkg: null });
   const s = store(r);
   s.scan([]);
+  const zips = new ZipComponents(r.dir, s);
   assert.deepEqual([s.all.length, s.broken.map(b => [b.name, b.errors])], [0, [['test.folder', ['暂不支持以 zip 安装组合包']]]]);
   for (const nested of [false, true]) {
     const src = writePack(path.join(r.root, `zip-${nested}`, 'inner'), { members: IDS, pkg: null });
     const zip = path.join(r.root, `pack-${nested}.zip`);
     execFileSync(TAR, ['-a', '-cf', zip, '-C', nested ? path.dirname(src) : src, '.'], { windowsHide: true });
-    assert.deepEqual(s.stage(zip), { ok: false, error: '暂不支持以 zip 安装组合包' });
-    assert.equal(s.stagedId, null);
+    assert.deepEqual(zips.stage(zip), { ok: false, error: '暂不支持以 zip 安装组合包' });
+    assert.equal(zips.stagedId, null);
   }
 });
 
@@ -187,21 +189,22 @@ test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除�
   const staging = path.join(r.dir, '.staging');
   const s = store(r);
   s.scan([]);
+  const zips = new ZipComponents(r.dir, s);
   // 选定时组合包尚未安装
-  assert.equal(s.stage(zip('test.tts')).ok, true);
+  assert.equal(zips.stage(zip('test.tts')).ok, true);
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
   s.scan([], { [PACK]: '1.0.0' });
-  assert.throws(() => s.install(), { message: refused });
-  assert.deepEqual([s.stagedId, fs.existsSync(staging), fs.existsSync(path.join(r.dir, 'test.tts'))], [null, false, false]);
-  assert.deepEqual(s.stage(zip('test.tts')), { ok: false, error: refused });
-  assert.deepEqual([s.stagedId, fs.existsSync(staging)], [null, false]);
+  assert.throws(() => zips.install(), { message: refused });
+  assert.deepEqual([zips.stagedId, fs.existsSync(staging), fs.existsSync(path.join(r.dir, 'test.tts'))], [null, false, false]);
+  assert.deepEqual(zips.stage(zip('test.tts')), { ok: false, error: refused });
+  assert.deepEqual([zips.stagedId, fs.existsSync(staging)], [null, false]);
   // 其他 id 正常安装
-  assert.equal(s.stage(zip('test.free')).ok, true);
-  assert.equal(s.install().id, 'test.free');
+  assert.equal(zips.stage(zip('test.free')).ok, true);
+  assert.equal(zips.install().id, 'test.free');
   // 开发文件夹登记的组合包：同 id 的 zip 能装
   s.scan([writePack(path.join(r.root, 'dev-pack'), { members: IDS, pkg: null })], {});
-  assert.equal(s.stage(zip('test.tts')).ok, true);
-  assert.equal(s.install().id, 'test.tts');
+  assert.equal(zips.stage(zip('test.tts')).ok, true);
+  assert.equal(zips.install().id, 'test.tts');
 });
 
 const pack = (ids: [string, ...string[]], main: string | null = null): PackInfo => ({ name: 'p', title: 'P', version: '1.0.0', main, ids, lead: main ?? ids[0] });

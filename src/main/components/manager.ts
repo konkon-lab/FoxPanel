@@ -13,6 +13,7 @@ import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
 import { Yarn, type YarnFork } from './yarn.ts';
+import { ZipComponents } from './zip.ts';
 import { Market } from './market.ts';
 import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
@@ -97,6 +98,7 @@ export class ComponentManager {
   readonly yarn: Yarn;
   readonly market: Market;
   private readonly deps: ManagerDeps;
+  private readonly zip: ZipComponents;
   private watchers: fs.FSWatcher[] = [];
   private reloadTimer: NodeJS.Timeout | undefined;
   private listTimer: NodeJS.Immediate | undefined;   // 已排队的一次「向主窗口推送列表」
@@ -109,6 +111,7 @@ export class ComponentManager {
       ...(deps.packs === undefined ? {} : { packs: deps.packs }),
       ...(deps.workspace ? { workspace: true } : {}), ...(deps.extra ? { extra: deps.extra } : {}),
     });
+    this.zip = new ZipComponents(path.join(deps.userData, 'components'), this.store);
     this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'));
     this.yarn = new Yarn({
       dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
@@ -411,7 +414,7 @@ export class ComponentManager {
     const r = await this.deps.pickPaths({ title: '安装组件', filters: [{ name: '组件', extensions: ['zip'] }], properties: ['openFile'] });
     const file = r.filePaths[0];
     if (r.canceled || !file) return { ok: false, cancelled: true };
-    const preview = this.store.stage(file);
+    const preview = this.zip.stage(file);
     if (preview.ok) this.deps.log(`unpacked ${preview.manifest.id} ${preview.manifest.version} (${file})`);
     else this.deps.log(`cannot unpack ${file}: ${'error' in preview ? preview.error : ''}`, 'warn');
     return preview;
@@ -419,11 +422,11 @@ export class ComponentManager {
 
   // 安装已选择的 zip；confirm 为 false 时放弃
   private async confirmInstall(confirm: boolean): Promise<void> {
-    if (!confirm) return this.store.discard();
-    const id = this.store.stagedId;
+    if (!confirm) return this.zip.discard();
+    const id = this.zip.stagedId;
     const fresh = !(id && this.store.get(id));
     const before = this.active.sole();
-    const m = await this.onDisk(() => this.store.install());
+    const m = await this.onDisk(() => this.zip.install());
     this.deps.log(`installed ${m.version}`, 'info', m.id);
     this.read();
     this.settle(before, [m], () => fresh);
@@ -442,7 +445,7 @@ export class ComponentManager {
       return;
     }
     const before = this.active.sole();
-    await this.onDisk(() => this.store.remove(id));
+    await this.onDisk(() => this.zip.remove(id));
     this.deps.log('uninstalled', 'info', id);
     this.read();
     this.forget(before, [id]);
@@ -454,7 +457,7 @@ export class ComponentManager {
     const pkg = this.store.broken.find(b => b.folder === folder && !b.dev && Object.hasOwn(packages, b.name));
     if (pkg) return this.npm({ op: 'remove', name: pkg.name });
     if (this.deps.get().dev.includes(folder)) return this.dropDev(folder);
-    await this.onDisk(() => this.store.removeBroken(folder));
+    await this.onDisk(() => this.zip.removeBroken(folder));
     this.refresh();
   }
 

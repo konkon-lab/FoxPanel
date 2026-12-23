@@ -3,14 +3,12 @@
 // 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。从源码运行时预装组件直接读构建产物，优先于已安装的 npm 包。
 // 一个包文件夹是一个组件(根目录有 component.json)，或一个组合包(根目录有 pack.json，各组件在子文件夹里；见 loadPackage)。
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { everyServices, isComponentId, type Manifest } from '../../shared/manifest.ts';
-import type { BrokenComponent, ComponentPreview, Log, PackInfo } from '../../shared/types.ts';
-import { errorText } from '../../shared/util.ts';
+import { everyServices } from '../../shared/manifest.ts';
+import type { BrokenComponent, Log, PackInfo } from '../../shared/types.ts';
 import { insideDir } from '../paths.ts';
-import { isPack, loadComponent, loadPackage, MANIFEST, missingFiles, NO_PACK_HERE, packDirs, packName, readManifest, TAR, type Installed, type PackageContent } from './package.ts';
+import { isPack, loadComponent, loadPackage, NO_PACK_HERE, packDirs, packName, type Installed, type PackageContent } from './package.ts';
 import { readPreinstalled } from './settings.ts';
 
 export interface ComponentStoreDeps {
@@ -23,7 +21,6 @@ export interface ComponentStoreDeps {
   log: Log;
 }
 
-const STAGING = '.staging';            // 组件目录下存放待确认 zip 解压内容的文件夹
 const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件夹
 
 export class ComponentStore {
@@ -35,7 +32,6 @@ export class ComponentStore {
   // 组件 id → 组件目录里提供它的来源：npm 包名，文件夹(zip 装的)是空串；被其他来源覆盖的也一并记录
   private held = new Map<string, string[]>();
   private npmPacks = new Set<string>();   // 组件项目里是组合包的 npm 包的包名
-  private staged: { root: string; manifest: Manifest } | null = null;
 
   constructor(deps: ComponentStoreDeps) {
     this.deps = deps;
@@ -77,14 +73,8 @@ export class ComponentStore {
   }
 
   // 提供组件 id 的 npm 组合包(except 以外的)的包名；没有时为 undefined
-  private packOf(id: string, except = ''): string | undefined {
+  packOf(id: string, except = ''): string | undefined {
     return this.held.get(id)?.find(source => source !== except && this.npmPacks.has(source));
-  }
-
-  // 组件 id 由装着的 npm 组合包提供时抛出异常：这样的组件不能再以 zip 装一份
-  private refusePacked(id: string): void {
-    const pack = this.packOf(id);
-    if (pack !== undefined) throw new Error(`${id} 属于已安装的组合包 ${pack}，不能以 zip 安装；需先卸载该组合包`);
   }
 
   // 预装组件的 id(按默认顺序)
@@ -193,76 +183,5 @@ export class ComponentStore {
   resolve(id: string, rel: string): string | null {
     const c = this.byId.get(id);
     return c ? insideDir(c.dir, rel) : null;
-  }
-
-  // 解压 .zip 并检查，确认后安装；component.json 可以在最外层或唯一的子文件夹里。
-  // 组合包不支持以此方式安装；id 属于装着的 npm 组合包的组件也不能
-  stage(zip: string): ComponentPreview {
-    this.discard();
-    const tmp = path.join(this.deps.dir, STAGING);
-    try {
-      fs.mkdirSync(tmp, { recursive: true });
-      execFileSync(TAR, ['-xf', zip, '-C', tmp], { windowsHide: true });
-      let root = tmp;
-      if (isPack(root)) throw new Error(NO_PACK_HERE);
-      if (!fs.existsSync(path.join(root, MANIFEST))) {
-        const [sub, ...more] = fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory());
-        if (sub && !more.length && isPack(path.join(root, sub.name))) throw new Error(NO_PACK_HERE);
-        if (!sub || more.length || !fs.existsSync(path.join(root, sub.name, MANIFEST))) throw new Error(`包里没有 ${MANIFEST}`);
-        root = path.join(root, sub.name);
-      }
-      const r = loadComponent(root, false);
-      if (!r.ok) throw new Error(r.errors.join('；'));
-      const m = r.item.manifest;
-      this.refusePacked(m.id);
-      const [missing] = missingFiles(m, root);
-      if (missing !== undefined) throw new Error(missing);
-      const old = readManifest(path.join(this.deps.dir, m.id));
-      this.staged = { root, manifest: m };
-      return { ok: true, manifest: m, code: r.item.code, replaces: old.ok ? old.manifest.version : null };
-    } catch (e) {
-      this.discard();
-      return { ok: false, error: errorText(e) };
-    }
-  }
-
-  // 已选择、待确认的组件 id
-  get stagedId(): string | null {
-    return this.staged?.manifest.id ?? null;
-  }
-
-  discard(): void {
-    this.staged = null;
-    fs.rmSync(path.join(this.deps.dir, STAGING), { recursive: true, force: true });
-  }
-
-  // 安装已选择的组件：删除同 id 的旧版本；返回已安装组件的清单。id 属于装着的 npm 组合包时不装
-  install(): Manifest {
-    const s = this.staged;
-    if (!s) throw new Error('尚未选择组件');
-    try {
-      this.refusePacked(s.manifest.id);
-      const dest = path.join(this.deps.dir, s.manifest.id);
-      fs.rmSync(dest, { recursive: true, force: true });
-      fs.cpSync(s.root, dest, { recursive: true });
-      return s.manifest;
-    } finally {
-      this.discard();
-    }
-  }
-
-  // 卸载组件目录里的组件(不动开发文件夹和 npm 包)；id 格式无效时不构造路径
-  remove(id: string): void {
-    if (!isComponentId(id)) throw new Error('组件不存在');
-    const dir = path.join(this.deps.dir, id);
-    if (!readManifest(dir).ok && !this.bad.some(b => b.folder === dir)) throw new Error('组件不存在');
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-
-  // 删掉组件目录里一个不能加载的文件夹
-  removeBroken(folder: string): void {
-    const b = this.bad.find(x => x.folder === folder && !x.dev);
-    if (!b) throw new Error('文件夹不存在');
-    fs.rmSync(folder, { recursive: true, force: true });
   }
 }

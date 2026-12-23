@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { hasCode, missingFiles, readManifest, TAR } from '../src/main/components/package.ts';
 import type { MainComponent } from '../src/main/components/plans.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
+import { ZipComponents } from '../src/main/components/zip.ts';
 import { insideDir } from '../src/main/paths.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/types.ts';
@@ -57,12 +58,12 @@ function component(root: string, id: string, extra: Record<string, unknown> = {}
 }
 
 // extra = 只在这次运行加载的组件文件夹(相对 root)
-function setup(extra: string[] = []): { root: string; pre: string; store: ComponentStore; logs: string[] } {
+function setup(extra: string[] = []): { root: string; pre: string; store: ComponentStore; zips: ZipComponents; logs: string[] } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-comp-'));
   const pre = path.join(root, 'pre');
   const logs: string[] = [];
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t), extra: extra.map(x => path.join(root, x)) });
-  return { root, pre, store, logs };
+  return { root, pre, store, zips: new ZipComponents(path.join(root, 'installed'), store), logs };
 }
 
 test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组树的顶层照写的顺序，id 不合格的分组不要', () => {
@@ -165,29 +166,29 @@ function zip(dir: string, out: string, inner = false): string {
 }
 
 test('安装 zip：清单在最外层或唯一子文件夹；同 id 替换；入口文件要在包里；带代码标记', () => {
-  const { root, store } = setup();
+  const { root, store, zips } = setup();
   const src = path.join(root, 'src');
   component(src, 'test.a');
-  const r1 = store.stage(zip(path.join(src, 'test.a'), path.join(root, 'a.zip')));
+  const r1 = zips.stage(zip(path.join(src, 'test.a'), path.join(root, 'a.zip')));
   assert.ok(r1.ok);
   assert.equal(r1.code, true);
   assert.equal(r1.replaces, null);
-  store.install();
+  zips.install();
   component(src, 'test.a', { version: '1.2.0' });
-  const r2 = store.stage(zip(path.join(src, 'test.a'), path.join(root, 'a2.zip'), true));
+  const r2 = zips.stage(zip(path.join(src, 'test.a'), path.join(root, 'a2.zip'), true));
   assert.ok(r2.ok && r2.replaces === '1.0.0');
-  store.install();
+  zips.install();
   store.scan([]);
   assert.equal(store.all[0]?.manifest.version, '1.2.0');
   fs.rmSync(path.join(src, 'test.a', 'page.js'));
-  const r3 = store.stage(zip(path.join(src, 'test.a'), path.join(root, 'a3.zip')));
+  const r3 = zips.stage(zip(path.join(src, 'test.a'), path.join(root, 'a3.zip')));
   assert.ok(!r3.ok && 'error' in r3 && r3.error.includes('page.js'));
   assert.ok(!fs.existsSync(path.join(root, 'installed', '.staging')));
   fs.rmSync(root, { recursive: true, force: true });
 });
 
 test('带代码：page / window / main 入口或包里的 Lua 脚本；只有主窗口入口的也算，入口文件要在包里', () => {
-  const { root, store } = setup();
+  const { root, store, zips } = setup();
   const src = path.join(root, 'src');
   const skin = { skin: 'skin.css', page: undefined };
   component(src, 'test.data', skin);
@@ -211,12 +212,12 @@ test('带代码：page / window / main 入口或包里的 Lua 脚本；只有主
   store.scan([path.join(src, 'test.data')]);
   assert.equal(store.get('test.data')?.code, false);
   // 主窗口入口文件不在包里：安装预览报错；在包里时标成带代码
-  const missing = store.stage(zip(path.join(src, 'test.win'), path.join(root, 'w.zip')));
+  const missing = zips.stage(zip(path.join(src, 'test.win'), path.join(root, 'w.zip')));
   assert.ok(!missing.ok && 'error' in missing && missing.error.includes('window.js'));
   fs.writeFileSync(path.join(src, 'test.win', 'window.js'), '');
-  const ok = store.stage(zip(path.join(src, 'test.win'), path.join(root, 'w2.zip')));
+  const ok = zips.stage(zip(path.join(src, 'test.win'), path.join(root, 'w2.zip')));
   assert.ok(ok.ok && ok.code);
-  store.discard();
+  zips.discard();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -235,7 +236,7 @@ test('清单指向的文件：各入口、图标、皮肤、数据里不在文�
 });
 
 test('卸载：id 不是「作者.名字」格式的不拼成路径，组件目录外和 node_modules 里的文件夹不动', () => {
-  const { root, store } = setup();
+  const { root, store, zips } = setup();
   const installed = path.join(root, 'installed');
   component(installed, 'test.x');
   component(root, 'outside');
@@ -244,12 +245,12 @@ test('卸载：id 不是「作者.名字」格式的不拼成路径，组件目�
   assert.equal(store.get('test.x')?.manifest.id, 'test.x');
   assert.equal(store.get('test.none'), undefined);
   for (const id of ['../outside', 'node_modules/foxpanel-component-x', 'node_modules\foxpanel-component-x', '.', '']) {
-    assert.throws(() => store.remove(id), /组件不存在/, id);
+    assert.throws(() => zips.remove(id), /组件不存在/, id);
   }
   assert.ok(fs.existsSync(path.join(root, 'outside', 'component.json')));
   assert.ok(fs.existsSync(path.join(installed, 'node_modules', 'foxpanel-component-x', 'component.json')));
-  assert.throws(() => store.remove('test.none'), /组件不存在/);
-  store.remove('test.x');
+  assert.throws(() => zips.remove('test.none'), /组件不存在/);
+  zips.remove('test.x');
   assert.ok(!fs.existsSync(path.join(installed, 'test.x')));
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -1343,7 +1344,7 @@ test('媒体页面的计划：开着的组件里清单写了 media 入口的，�
 });
 
 test('带代码和安装：只有面板入口的组件算带代码；panel.page 指的文件要在包里', () => {
-  const { root, store } = setup();
+  const { root, zips } = setup();
   const src = path.join(root, 'src');
   panelComponent(src, 'a.clock');
   const manifest = readManifest(path.join(src, 'a.clock'));
@@ -1351,33 +1352,33 @@ test('带代码和安装：只有面板入口的组件算带代码；panel.page 
   assert.deepEqual([manifest.manifest.page, manifest.manifest.main, hasCode(manifest.manifest, path.join(src, 'a.clock'))], [undefined, undefined, true]);
   const zip = path.join(root, 'clock.zip');
   execFileSync(TAR, ['-a', '-cf', zip, '-C', path.join(src, 'a.clock'), '.'], { windowsHide: true });
-  const ok = store.stage(zip);
+  const ok = zips.stage(zip);
   assert.ok(ok.ok && ok.code);
-  store.discard();
+  zips.discard();
   fs.rmSync(path.join(src, 'a.clock', 'panel.js'));
   fs.rmSync(zip);
   execFileSync(TAR, ['-a', '-cf', zip, '-C', path.join(src, 'a.clock'), '.'], { windowsHide: true });
-  const missing = store.stage(zip);
+  const missing = zips.stage(zip);
   assert.ok(!missing.ok && 'error' in missing);
   assert.match(missing.error, /panel\.page 指向的 panel\.js 不在包里/);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
 test('带代码和安装：只有媒体页面入口的组件算带代码；media 指的文件要在包里', () => {
-  const { root, store } = setup();
+  const { root, zips } = setup();
   const src = path.join(root, 'src');
   component(src, 'a.voice', { page: undefined, skin: 'skin.css', media: 'media.js' });
   fs.writeFileSync(path.join(src, 'a.voice', 'skin.css'), '');
   const manifest = readManifest(path.join(src, 'a.voice'));
   assert.ok(manifest.ok);
   assert.deepEqual([manifest.manifest.page, manifest.manifest.media, hasCode(manifest.manifest, path.join(src, 'a.voice'))], [undefined, 'media.js', true]);
-  const missing = store.stage(zip(path.join(src, 'a.voice'), path.join(root, 'voice.zip')));
+  const missing = zips.stage(zip(path.join(src, 'a.voice'), path.join(root, 'voice.zip')));
   assert.ok(!missing.ok && 'error' in missing);
   assert.match(missing.error, /^media 指向的 media\.js 不在包里$/);
   fs.writeFileSync(path.join(src, 'a.voice', 'media.js'), '');
-  const ok = store.stage(zip(path.join(src, 'a.voice'), path.join(root, 'voice2.zip')));
+  const ok = zips.stage(zip(path.join(src, 'a.voice'), path.join(root, 'voice2.zip')));
   assert.ok(ok.ok && ok.code);
-  store.discard();
+  zips.discard();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
