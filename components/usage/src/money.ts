@@ -1,4 +1,4 @@
-// 金额和用量的显示。
+// 金额和用量数字的显示。
 
 const SYMBOL: Readonly<Record<string, string>> = { CNY: '¥', USD: '$', EUR: '€', JPY: '¥' };
 

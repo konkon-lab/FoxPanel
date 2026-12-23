@@ -1,21 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import type { ComponentRow, UsageBook, UsageTotal } from '@konkon-lab/foxpanel-sdk';
-import { locale, store, textOf } from './window-a-stub.ts';
+import { store } from './window-a-stub.ts';
+import { amount } from '../components/usage/src/money.ts';
 import { ledger, today } from '../components/usage/src/state.ts';
-import { amount, money } from '../src/renderer/money.ts';
 
-// cost.ts 从 @konkon-lab/foxpanel-window 导入的内容：store、locale、textOf 是 window-a-stub.ts 的，金额和用量数字是宿主的实现
-export { amount, locale, money, store, textOf };
-
-// 之后加载的模块里的 @konkon-lab/foxpanel-window 解析到本文件(排在 window-a-stub.ts 的钩子前面)；cost.ts 在各条测试里用 import() 加载
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === '@konkon-lab/foxpanel-window') return { url: import.meta.url, shortCircuit: true };
-    return nextResolve(specifier, context);
-  },
-});
+// 在各条测试里加载：此时 @konkon-lab/foxpanel-window 已解析到 window-a-stub.ts
 const load = () => import('../components/usage/src/cost.ts');
 
 const total = (amount: Record<string, number>, calls: number, cost: number | null): UsageTotal => ({ amount, calls, cost });

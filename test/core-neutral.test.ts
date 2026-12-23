@@ -138,17 +138,19 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
 
 // 主窗口宿主导出给页面组件的名字。增减导出时在这里同时改动，并在更新日志里写明
 const WINDOW_API = [
-  'SettingControl', 'amount', 'beforeNavigate', 'componentName', 'createTable', 'defineMessages', 'fox', 'isVisible', 'locale', 'money', 'nav', 'openPage',
+  'SettingControl', 'beforeNavigate', 'componentName', 'createTable', 'defineMessages', 'fox', 'isVisible', 'locale', 'nav', 'openPage',
   'setConfig', 'shapeOf', 'store', 't', 'textOf', 'windows',
 ];
 
-test('主窗口宿主：导出的名字与名单完全相同；源码里没有页面组件的页面 id', () => {
+test('主窗口宿主：导出的名字与名单完全相同；源码里没有页面组件的页面 id，也没有金额和用量的显示', () => {
   assert.deepEqual([...WINDOW_API_NAMES].sort(), WINDOW_API);
   const dir = path.join(ROOT, 'src', 'renderer');
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => /\.(?:ts|vue|css|html)$/.test(f));
   assert.ok(files.length > 20);
   for (const file of files) {
-    assert.doesNotMatch(fs.readFileSync(path.join(dir, file), 'utf8'), /(['"`])(?:home|components|market|packages|deps|logs|dashboard|component-details)\1/, file);
+    const text = fs.readFileSync(path.join(dir, file), 'utf8');
+    assert.doesNotMatch(text, /(['"`])(?:home|components|market|packages|deps|logs|dashboard|component-details)\1/, file);
+    assert.doesNotMatch(text, /金额|费用|用量/, file);
   }
 });
 

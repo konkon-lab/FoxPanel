@@ -1,9 +1,10 @@
 // 仪表盘费用卡片和「用量」一节的数据：从账本按组件算今天、昨天、近 RECENT_DAYS 天和本月的费用，一个组件的主要用量。
 
 import { computed } from 'vue';
-import { amount, locale, money, store, textOf } from '@konkon-lab/foxpanel-window';
+import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { listedNameOfId } from '../../_shared/window/packs.ts';
 import { dayCosts, lastDays, monthDays, summarize } from './book.ts';
+import { amount, money } from './money.ts';
 import { ledger, today } from './state.ts';
 
 // 系列颜色，按本月费用从高到低分配

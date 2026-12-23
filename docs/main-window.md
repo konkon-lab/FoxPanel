@@ -91,7 +91,6 @@
 | `i18n/` | 文案表、`define`、`t`；宿主自己的文案(没有外壳时的提示、设置项控件的选项和按钮)在 `core.ts` |
 | `controls/` | 设置项控件 `SettingControl.vue` 和它用的下拉、分段按钮、步进器、滑块(`DropSelect.vue`、`SegButtons.vue`、`NumStep.vue`、`SliderControl.vue`，滑块停下后才交出值的 `settle.ts`)；`fields.ts` 算下拉选项(清单里的和取自表格的、音频设备、能选用的组件 `providerOptions`)、下拉里显示的值 `shownValue`，改一项设置并保存 `setConfig` |
 | `theme.ts`、`style.css` | Naive UI 主题、CSS 变量 |
-| `money.ts` | 金额和用量数字的显示 |
 | `window-api.ts` | `@konkon-lab/foxpanel-window` 导出的对象 |
 
 没有外壳组件时，窗口里只有一行「主窗口外壳组件缺失，主窗口显示失败」和一个关闭按钮，整个窗口可以拖动。
@@ -112,7 +111,6 @@
 | `nav`、`openPage`、`beforeNavigate` | 跳转与离开检查 |
 | `windows` | 宿主的登记表：`pages`、`slots`、`settings` |
 | `createTable()` | 建一张登记表，交给别的组件往里放内容(见「登记表」) |
-| `money`、`amount` | 金额(不到 1 元显示 4 位小数，否则 2 位)和用量数字(带千分位)的显示 |
 | `componentName` | 组件的名字：用户重命名过的优先，否则是清单里按界面语言的名字(和组件页显示的一致)；没有这个组件时是 id |
 | `textOf`、`isVisible`、`shapeOf`、`defineMessages` | 多语言文字取值、配置项的显示条件、由清单确定组件的形式、定义文案表 |
 | `SettingControl` | 按 Schema 画一项设置的控件，和组件页的一样(见下) |

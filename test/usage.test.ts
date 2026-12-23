@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { dayCosts, lastDays, parseBook, summarize } from '../components/usage/src/book.ts';
 import { UsageMeter } from '../components/usage/src/meter.ts';
+import { money } from '../components/usage/src/money.ts';
 import { tickStep } from '../components/usage/src/ticks.ts';
-import { money } from '../src/renderer/money.ts';
 
 test('用量：按天、组件、项累计，次数自增；任一记录价格未知时该项不计费用；坏数据忽略', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-usage-'));

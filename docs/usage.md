@@ -13,6 +13,7 @@
 | 账本计算 | `components/usage/src/book.ts` | 日期、累计的合并、按组件和天汇总、读进来的账本的校验 |
 | 主窗口部分 | `components/usage/src/window.ts` | 收账本，提供主窗口的 `usage` 服务，往组件详情和仪表盘放内容 |
 | 费用数据 | `components/usage/src/cost.ts`、`components/usage/src/ticks.ts` | 今天、昨天、近 14 天、本月的费用，一个组件的主要用量，柱形图刻度 |
+| 金额 | `components/usage/src/money.ts` | 金额和用量数字的显示 |
 | 界面 | `components/usage/src/` 下的 `UsageSection.vue`、`CostToday.vue`、`CostBars.vue`、`CostMonth.vue` | 「用量」一节和三张费用卡片 |
 | 频道 | `components/usage/src/channels.ts` | 两部分之间的总线频道名 |
 
@@ -130,7 +131,7 @@
 
 ## 显示
 
-金额的写法(`src/renderer/money.ts`)：币种符号 `CNY` ¥、`USD` $、`EUR` €、`JPY` ¥，别的币种写代码加空格；用量数字整数原样、小数留 1 位，带千分位。
+金额的写法(`components/usage/src/money.ts`)：币种符号 `CNY` ¥、`USD` $、`EUR` €、`JPY` ¥，别的币种写代码加空格；没有指定小数位时，不到 1 元显示 4 位小数，否则 2 位；用量数字整数原样、小数留 1 位，带千分位。
 
 ### 组件详情的「用量」一节
 
