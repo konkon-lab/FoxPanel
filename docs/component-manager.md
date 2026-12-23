@@ -277,7 +277,7 @@
 | `serves` | 提供的每个服务(清单 `provides` 里的)：服务名 `name`、本组件是否正在提供它 `serving`(只用一个的服务是它生效的提供者，全部提供者都用的服务是它开着)、在用的别的提供者有几个 `rivals`(有别的提供者而没有一个在提供时要用户选用) |
 | `features` | 正在提供的功能，值是形式名：面板在面板目录里的有 `panel`；形式是 `part`、`skin`、`data` 并且在用的有它的形式 |
 
-组件进程的状态、加载错误、面板页面的错误变化时，列表重新推给主窗口(`ComponentManager.hostChanged`)；同一轮事件循环里的多次变化只推一次。
+组件进程的状态、加载错误、面板页面的错误变化时，列表重新推给主窗口(`ComponentManager.hostChanged`)；推送之前的多次变化只推一次。
 
 只在这次运行加载的组件(`ComponentManager` 的 `extra`：未打包的程序带 `FOXPANEL_PANELS=1` 启动时的开发用显示方 `dist/dev/display-desktop`，由 `src/main/dev.ts` 给出)不在这份列表里，也不在应用信息、市场、依赖管理里；它排在全部组件之前，不能停用，卸载被拒绝，不写进设置。
 

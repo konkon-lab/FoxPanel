@@ -7,7 +7,7 @@ import { check, Com, deviceLost, guid, IUNKNOWN_METHODS, QUERY_INTERFACE, RELEAS
 import { loadLib, struct } from '../../native/ffi.ts';
 import {
   ID3D11Device1_METHODS, ID3D11DeviceContext_METHODS, ID3D11ShaderResourceView_METHODS, ID3D11Texture2D_METHODS, IDXGIFactory4_METHODS,
-} from './vtables.ts';
+} from '../../native/vtables.ts';
 
 struct('D3D11_TEXTURE2D_DESC', {
   Width: 'uint32', Height: 'uint32', MipLevels: 'uint32', ArraySize: 'uint32', Format: 'uint32',

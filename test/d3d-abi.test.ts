@@ -1,4 +1,4 @@
-// 核对 VR 运行时 src/xr/native/ 里手写的 koffi 结构体和 vtables.ts 里各 COM 接口的方法顺序；
+// 核对 VR 运行时 src/xr/native/ 里手写的 koffi 结构体和 src/native/vtables.ts 里各 COM 接口的方法顺序；
 // 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。组件共用的 components/_shared/d3d/com.ts 和本地合成服务用到的 DXGI 虚表也在这里核对。
 
 import test from 'node:test';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import koffi from 'koffi';
 import { READ_FORMATS } from '../src/xr/native/device.ts';
 import { IUNKNOWN_METHODS } from '../src/native/com.ts';
-import * as VTABLES from '../src/xr/native/vtables.ts';
+import * as VTABLES from '../src/native/vtables.ts';
 import { ADAPTER_METHODS, FACTORY_METHODS } from '../components/tts-local/src/gpu.ts';
 
 const KITS = 'C:/Program Files (x86)/Windows Kits/10/Include';   // Windows SDK 头文件的位置
