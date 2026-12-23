@@ -1,10 +1,11 @@
 // 远程服务的通道：一个主进程组件登记成某个名字的提供方，发布一份状态、接收调用；别的组件进程和页面订阅状态、发调用。
 // 使用方有两种用法：仅使用生效的提供方(同名提供者中被选用者，由 deps.serving 确定)，或订阅全部提供方、指定组件发调用(只有组件进程能这样用)。
+// 全部提供者都用的名字(deps.isEvery)的登记均生效，没有唯一的一个：前一种用法取到的状态是 null，调用须指定提供方。
 // 核心不检查状态和参数的内容，仅负责确定生效的提供方、订阅方及调用来源；每个登记生效没有也告诉提供方自己。
 
 import { POLICY, type Ipc } from './ipc.ts';
 import { plainSize } from './payload.ts';
-import { usesRemote, type Senders } from './senders.ts';
+import { usesRemote, type SenderInfo, type Senders } from './senders.ts';
 import { throttle, WARN_MS } from './throttle.ts';
 import type { RelayProvider, RelayRequest, ToProcess } from '../shared/host-protocol.ts';
 import { IPC, type Caller, type Log } from '../shared/types.ts';
@@ -23,7 +24,8 @@ export interface RelayHost {
 
 export interface RelayDeps {
   providers(name: string): readonly string[];                 // 在用的组件里清单 provides 有这个名字的，按组件顺序
-  serving(name: string): string | undefined;                  // 这个名字生效的提供者(组件 id)；没有时为 undefined
+  serving(name: string): string | undefined;                  // 这个名字唯一生效的提供者(组件 id)；没有时为 undefined
+  isEvery(name: string): boolean;                             // 这个名字的提供者全部都用：均生效，serving 给 undefined
   senders: Senders;                                           // 各页面可访问的远程服务
   // 把状态和生效提供方的组件 id(没有时 null)发给一个页面(webContents 的 id)
   toPage(id: number, name: string, state: unknown, provider: string | null): void;
@@ -78,6 +80,9 @@ function waitMs(wait: unknown): number {
   if (typeof wait !== 'number' || !Number.isFinite(wait) || wait <= 0) return CALL_MS;
   return Math.min(Math.max(wait, CALL_MS), CALL_MAX_MS);
 }
+
+// 一个页面所属的组件 id：面板页面是面板 id，画布页面是打开它的组件；媒体页面无法区分具体组件，为空串
+const ownerOf = (info: SenderInfo | undefined): string => (info?.kind === 'panel' ? info.panel : info?.kind === 'canvas' ? info.component : '');
 
 export class ServiceRelay {
   private readonly deps: RelayDeps;
@@ -158,13 +163,14 @@ export class ServiceRelay {
     }
   }
 
-  // name 的每个登记生效没有，和上次告诉它的不一样时发给它所在的进程(只发给那一个进程)；
+  // name 的每个登记生效没有(全部提供者都用的名字，全部提供方均生效)，和上次告诉它的不一样时发给它所在的进程(只发给那一个进程)；
   // 转为待命的通知先于转为生效的通知发送
   private announce(name: string): void {
     const serving = this.serving.get(name);
-    const changed = (this.registered.get(name) ?? []).filter(p => p.told !== (p === serving));
-    for (const p of [...changed.filter(p => p !== serving), ...changed.filter(p => p === serving)]) {
-      p.told = p === serving;
+    const active = new Set(this.deps.isEvery(name) ? this.every(name) : serving ? [serving] : []);
+    const changed = (this.registered.get(name) ?? []).filter(p => p.told !== active.has(p));
+    for (const p of [...changed.filter(p => !active.has(p)), ...changed.filter(p => active.has(p))]) {
+      p.told = active.has(p);
       p.host.post({ t: 'rvActive', name, component: p.component, on: p.told });
     }
   }
@@ -289,6 +295,7 @@ export class ServiceRelay {
 
   // 将一次调用转交 name 的某个提供方，并附带调用者。to 没写时交给生效的那个；写了时交给这个组件的登记：
   // 发起的进程 from 订阅着这个名字的全部提供方时，可送达全部提供方；未订阅时(页面和核心发起的 from 为 null)仅可送达生效的提供方。
+  // 全部提供者都用的名字没写 to 时按失败回，并写警告。
   // done 不为 null 时等结果：方法名不合格、没有提供方、参数过大或算不出大小、交不到提供方了、等够了时间(见 waitMs)还没回，都按失败回；
   // 为 null 时不等待结果，按到达顺序转交提供方，无法送达时丢弃
   private call(ask: CallAsk, caller: Caller, from: RelayHost | null, done: Done | null): void {
@@ -298,6 +305,10 @@ export class ServiceRelay {
     if (!METHOD.test(method)) {
       this.warn(`call to ${name} refused: bad method name`, caller.component);
       return void done?.(null, '参数无效');
+    }
+    if (to === undefined && this.deps.isEvery(name)) {
+      this.warn(`call to ${name} refused: all its providers are used, the call must name one`, caller.component);
+      return void done?.(null, `${name} 的提供方全部都用，调用须指定提供方`);
     }
     const serving = this.serving.get(name);
     const direct = to !== undefined && from !== null && this.everyUsers.get(name)?.has(from) === true;
@@ -400,9 +411,11 @@ export class ServiceRelay {
     }
   }
 
-  // 页面订阅 / 退订 name 的状态；订阅时把当前的状态和生效的提供方发给它
+  // 页面订阅 / 退订 name 的状态；订阅时把当前的状态和生效的提供方发给它。
+  // 全部提供者都用的名字对页面一直是 null，订阅时写警告
   private pageUse(id: number, name: string, on: boolean): void {
     if (on) {
+      if (this.deps.isEvery(name)) this.warn(`a page uses ${name}, but all its providers are used: its state stays null there`, ownerOf(this.deps.senders.get(id)));
       const users = this.pageUsers.get(name) ?? new Set();
       this.pageUsers.set(name, users.add(id));
       this.deps.toPage(id, name, this.state(name), this.provider(name));
@@ -421,10 +434,7 @@ export class ServiceRelay {
     ipc.handle(IPC.relayCall, POLICY.relayCall, (e, name, method, args, wait) => {
       const info = this.deps.senders.get(e.sender.id);
       if (!info || info.kind === 'window') throw new Error('参数无效');
-      // 面板页面的调用附带面板 id，画布页面附带打开它的组件 id；媒体页面无法区分具体组件，不附带
-      const caller: Caller = info.kind === 'panel' ? { component: info.panel, where: 'panel' }
-        : info.kind === 'canvas' ? { component: info.component, where: 'canvas' }
-        : { component: '', where: 'media' };
+      const caller: Caller = { component: ownerOf(info), where: info.kind };
       const ask: CallAsk = { name, method, args };
       if (wait !== true) return this.call(ask, caller, null, null);
       return new Promise((resolve, reject) => {

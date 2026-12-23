@@ -513,6 +513,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(main, /relay\.registerIpc\(ipc\);/);
   const relayDeps = functionSource(main, 'newRelay');
   assert.match(relayDeps, /\bsenders,\n/);
+  assert.match(relayDeps, /\n    isEvery: name => components\.store\.isEvery\(name\),\n/);
   // 发给页面的状态附带生效提供方的组件 id
   assert.match(relayDeps, /toPage: \(id, name, state, provider\) => \{\n\s+const wc = webContents\.fromId\(id\);\n\s+if \(wc && !wc\.isDestroyed\(\)\) wc\.send\(IPC\.relayEvent, name, state, provider\);/);
   // 会话的限制在开任何窗口之前装上

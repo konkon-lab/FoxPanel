@@ -292,6 +292,7 @@ function newRelay(): ServiceRelay {
   return new ServiceRelay({
     providers: name => components.store.providers(name, settings.components),
     serving: name => components.store.servingId(name, settings.components),
+    isEvery: name => components.store.isEvery(name),
     senders,
     toPage: (id, name, state, provider) => {
       const wc = webContents.fromId(id);

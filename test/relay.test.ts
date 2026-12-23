@@ -44,6 +44,7 @@ interface Rig {
   senders: Senders;
   order: string[];                           // 开着的组件，按组件顺序
   provides: Record<string, string[]>;        // 组件 id → 清单的 provides
+  every: Set<string>;                        // 全部提供者都用的服务名
   logs: string[];                            // 写出的日志(「级别 来源: 内容」)
   clock: { now: number };
   pageStates: [number, string, unknown][];   // 发给页面的状态(页面、名字、状态)
@@ -59,15 +60,17 @@ function rig(): Rig {
   senders.add(MEDIA, 'media', ['a.asr'], ['keyboard', 'clock']);
   const order = ['a.ime', 'b.ime', 'a.clock', 'a.user'];
   const provides: Record<string, string[]> = { 'a.ime': ['keyboard'], 'b.ime': ['keyboard'], 'a.clock': ['clock'] };
+  const every = new Set<string>();
   const logs: string[] = [];
   const clock = { now: 1_000_000 };
   const pageStates: [number, string, unknown][] = [];
   const pageWho: (string | null)[] = [];
-  const log =(text: string, level = 'info', source = ''): void => { logs.push(`${level} ${source}: ${text}`); };
+  const log = (text: string, level = 'info', source = ''): void => { logs.push(`${level} ${source}: ${text}`); };
   const relay = new ServiceRelay({
     providers: name => order.filter(id => provides[id]?.includes(name)),
     // 此测试环境中生效的提供者为顺序最前者
-    serving: name => order.find(id => provides[id]?.includes(name)),
+    serving: name => (every.has(name) ? undefined : order.find(id => provides[id]?.includes(name))),
+    isEvery: name => every.has(name),
     senders, log, now: () => clock.now,
     toPage: (id, name, state, provider) => {
       pageStates.push([id, name, state]);
@@ -86,7 +89,7 @@ function rig(): Rig {
     const e: IpcEvent = { sender: { id: sender, mainFrame: frame }, senderFrame: frame };
     return fn(e, ...args);
   };
-  return { relay, senders, order, provides, logs, clock, pageStates, pageWho, fire };
+  return { relay, senders, order, provides, every, logs, clock, pageStates, pageWho, fire };
 }
 
 // host 收到的 name 的提供方名单
@@ -752,6 +755,54 @@ test('生效信号：有进程订阅全部提供方不影响生效的登记—�
   r.order.splice(r.order.indexOf('a.ime'), 1);
   r.relay.sync();
   assert.deepEqual([a.actives().slice(1), b.actives().slice(2)], [['keyboard a.ime off'], ['keyboard b.ime on']]);
+});
+
+test('全部提供者都用的名字：登记均生效，停用的转为待命；订阅状态的一方得到 null；未指定提供方的调用按失败返回并写警告；改为只用一个时重新认定', async () => {
+  const r = rig();
+  r.every.add('keyboard');
+  const a = fakeHost('a.ime');
+  const b = fakeHost('b.ime');
+  const user = fakeHost('a.user');
+  r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, user);
+  r.relay.message({ t: 'rvEvery', name: 'keyboard', on: true }, user);
+  serve(r, a, 'a.ime', 'keyboard', { n: 1 });
+  serve(r, b, 'b.ime', 'keyboard', { n: 2 });
+  assert.deepEqual([a.actives(), b.actives()], [['keyboard a.ime on'], ['keyboard b.ime on']]);
+  assert.deepEqual(user.seen('keyboard'), [[null, null]]);
+  assert.deepEqual(lists(user, 'keyboard').at(-1), [{ component: 'a.ime', state: { n: 1 } }, { component: 'b.ime', state: { n: 2 } }]);
+  // 指定了提供方：两个都到得了
+  for (const to of ['a.ime', 'b.ime']) r.relay.message({ t: 'rvCall', component: 'a.user', to, name: 'keyboard', method: 'act', args: [to] }, user);
+  assert.deepEqual([a.invokes().map(m => m.args), b.invokes().map(m => m.args)], [[['a.ime']], [['b.ime']]]);
+  // 没指定：进程和页面发的均按失败返回，不转交；不等结果的丢弃。同一个来源的警告限频
+  r.relay.message({ t: 'rvCall', component: 'a.user', req: 1, name: 'keyboard', method: 'act', args: [] }, user);
+  r.relay.message({ t: 'rvCall', component: 'a.user', name: 'keyboard', method: 'act', args: [] }, user);
+  assert.deepEqual(user.replies, [[1, null, 'keyboard 的提供方全部都用，调用须指定提供方']]);
+  await assert.rejects(async () => r.fire(IPC.relayCall, SHELL, 'keyboard', 'act', [], true), /^Error: keyboard 的提供方全部都用，调用须指定提供方$/);
+  assert.deepEqual([a.invokes().length, b.invokes().length], [1, 1]);
+  // 页面订阅：状态一直是 null，写警告；退订不写
+  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
+  r.fire(IPC.relayUse, MEDIA, 'keyboard', true);
+  r.fire(IPC.relayUse, SHELL, 'keyboard', false);
+  assert.deepEqual([r.pageStates, r.pageWho], [[[SHELL, 'keyboard', null], [MEDIA, 'keyboard', null]], [null, null]]);
+  assert.deepEqual(r.logs, [
+    'warn a.user: call to keyboard refused: all its providers are used, the call must name one',
+    'warn a.shell: call to keyboard refused: all its providers are used, the call must name one',
+    'warn a.shell: a page uses keyboard, but all its providers are used: its state stays null there',
+    'warn : a page uses keyboard, but all its providers are used: its state stays null there',
+  ]);
+  // 停用一个：它转为待命，另一个不受影响；重新启用后恢复
+  r.order.splice(r.order.indexOf('a.ime'), 1);
+  r.relay.sync();
+  assert.deepEqual([a.actives(), b.actives()], [['keyboard a.ime on', 'keyboard a.ime off'], ['keyboard b.ime on']]);
+  r.order.unshift('a.ime');
+  r.relay.sync();
+  assert.deepEqual(a.actives().at(-1), 'keyboard a.ime on');
+  // 改为只用一个：生效的只剩一个，状态发给订阅方
+  r.every.clear();
+  r.relay.sync();
+  assert.deepEqual([a.actives().length, b.actives()], [3, ['keyboard b.ime on', 'keyboard b.ime off']]);
+  assert.deepEqual(user.seen('keyboard').at(-1), [{ n: 1 }, 'a.ime']);
+  assert.deepEqual([r.pageStates.at(-1), r.pageWho.at(-1)], [[MEDIA, 'keyboard', { n: 1 }], 'a.ime']);
 });
 
 test('指定提供方的调用：交给所指定组件的登记，结果返回发起方；发起进程自身订阅全部提供方时方可送达排在后面的提供方，未订阅的仅能送达生效者；未登记、已停用、已撤销的按失败返回', () => {
