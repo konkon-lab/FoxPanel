@@ -1,11 +1,8 @@
 // 设置页「虚拟麦克风」一节的数据：主进程提供的虚拟麦克风情况(加载时读取一次，其后随推送更新；推送仅订阅一次)，
-// 以及恢复录音音量、安装驱动、打开 VB-CABLE 的网站
+// 以及恢复录音音量、安装驱动、打开驱动的网站
 import { shallowRef } from 'vue';
 import { fox } from '@konkon-lab/foxpanel-window';
 import type { MicView } from './mic-view.ts';
-
-// VB-CABLE 的网站：介绍和捐赠均在此处
-export const CABLE_SITE = 'https://vb-cable.com';
 
 // 最新的情况；尚未读到时为 null
 export const micView = shallowRef<MicView | null>(null);
@@ -36,7 +33,7 @@ export function install(): void {
   void fox.virtualMicAct({ action: 'install' });
 }
 
-// 在浏览器中打开 VB-CABLE 的网站
-export function openSite(): void {
-  void fox.openExternal(CABLE_SITE);
+// 在浏览器中打开驱动的网站
+export function openSite(site: string): void {
+  void fox.openExternal(site);
 }

@@ -417,11 +417,11 @@ test('依赖图：首次获得画布尺寸时执行一次收拢；此后尺寸�
 const MIC_NAME = 'CABLE Output (VB-Audio Virtual Cable)';
 const MIC_DRIVER: VirtualMicView['driver'] = { name: 'Test Driver', vendor: 'Test Vendor', site: 'https://driver.example', terms: 'donationware', included: true };
 
-// 挂载虚拟麦克风一节，推来编号 0 那一支的情况(row 改其中几项)和安装的情况，等它画好
-async function showMic(row: Partial<VirtualMicRow>, setup: VirtualMicView['setup'] = { running: null, last: null }): Promise<FakeNode> {
+// 挂载虚拟麦克风一节，推来编号 0 那一支的情况(row 改其中几项)、安装的情况和驱动的信息，等它画好
+async function showMic(row: Partial<VirtualMicRow>, setup: VirtualMicView['setup'] = { running: null, last: null }, driver: VirtualMicView['driver'] = MIC_DRIVER): Promise<FakeNode> {
   const root = mount(await load('../components/window-settings/src/VirtualMicRows.vue'));
   const mic: VirtualMicRow = { index: 0, name: MIC_NAME, device: { kind: 'running' }, ready: true, capturing: null, endpoint: { state: 'active', db: 0, mute: false }, ...row };
-  for (const fn of micListeners) fn({ driver: MIC_DRIVER, mics: [mic], setup });
+  for (const fn of micListeners) fn({ driver, mics: [mic], setup });
   await flush();
   micActs.length = 0;
   return root;
@@ -506,17 +506,17 @@ test('设置页的虚拟麦克风：运行中是「可用」和带名字的用�
   assert.deepEqual(micActs, [{ action: 'gain', mic: 0 }]);
 });
 
-test('设置页的虚拟麦克风：驱动的来源一直显示(情况还没读到时也在)，链接点了用浏览器打开 VB-CABLE 的网站', async () => {
-  const root = mount(await load('../components/window-settings/src/VirtualMicRows.vue'));
-  await flush();
-  for (const shown of [root, await showMic({ device: { kind: 'absent' }, endpoint: null }), await showMic({})]) {
-    assert.deepEqual(textsOf(shown, 'credit'), ['zh-Hans vm.creditzh-Hans vm.creditLink']);
+test('设置页的虚拟麦克风：有驱动信息时哪种情况都显示驱动的来源，没有驱动可用时不显示；链接点了用浏览器打开状态给的网站', async () => {
+  for (const row of [{ device: { kind: 'absent' }, endpoint: null }, {}] satisfies Partial<VirtualMicRow>[]) {
+    assert.deepEqual(textsOf(await showMic(row), 'credit'), ['zh-Hans vm.creditDonationware Test Vendor Test Driverzh-Hans vm.donateLink driver.example']);
   }
+  const root = await showMic({});
   const [site] = byClass(root, 'site');
   assert.ok(site);
-  assert.equal(site.props['href'], 'https://vb-cable.com');
+  assert.equal(site.props['href'], 'https://driver.example');
   micUrls.length = 0;
   let prevented = 0;
   fire(site, 'onClick', { preventDefault: () => { prevented += 1; } });
-  assert.deepEqual([micUrls, prevented], [['https://vb-cable.com'], 1]);
+  assert.deepEqual([micUrls, prevented], [['https://driver.example'], 1]);
+  assert.deepEqual(byClass(await showMic({}, undefined, null), 'credit'), []);
 });

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { registerHooks } from 'node:module';
-import { dbText, hexCode, micLines, type MicLines, type MicView } from '../components/window-settings/src/mic-view.ts';
+import { dbText, hexCode, micCredit, micLines, type MicLines, type MicView } from '../components/window-settings/src/mic-view.ts';
 import type * as VirtualMicModule from '../components/window-settings/src/virtual-mic.ts';
 import { LOOK } from '../components/window-settings/src/sections.ts';
 import { VIRTUAL_MIC_DEVICES, VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/types.ts';
@@ -328,6 +328,17 @@ test('只列编号 0 那一支：别的几支不画，名字取主进程给的�
   assert.equal(micLines({ ...base, mics: [second] }), null);
 });
 
+test('驱动的来源：说明带出品方和驱动的名称，链接写网站的主机名、打开状态给的地址；程序没带安装包时一样，没有驱动可用时没有这一行', () => {
+  const credit = {
+    text: { key: 'vm.creditDonationware', params: { vendor: 'Test Vendor', name: 'Test Driver' } },
+    link: { key: 'vm.donateLink', params: { site: 'driver.example' } },
+    href: 'https://driver.example/',
+  };
+  assert.deepEqual(micCredit(viewOf()), credit);
+  assert.deepEqual(micCredit(viewOf({}, { driver: NO_PACKAGE })), credit);
+  assert.equal(micCredit(viewOf({}, { driver: null })), null);
+});
+
 // ---------- 情况的读取和操作 ----------
 
 test('情况的读取：推送只接一次、读一次；没推来过时用读回来的，推来过之后读回来的不用，读不出时等推送', async () => {
@@ -362,16 +373,15 @@ test('情况的读取：推送只接一次、读一次；没推来过时用读�
   assert.equal(listeners.length, 3);
 });
 
-test('操作：恢复录音音量、安装各发一条给主进程；打开网站用浏览器开 VB-CABLE 的地址', async () => {
-  const { CABLE_SITE, install, openSite, resetGain } = await loadModule();
+test('操作：恢复录音音量、安装各发一条给主进程；打开网站用浏览器开给的地址', async () => {
+  const { install, openSite, resetGain } = await loadModule();
   acts.length = 0;
   urls.length = 0;
   resetGain(0);
   install();
-  openSite();
+  openSite(DRIVER.site);
   assert.deepEqual(acts, [{ action: 'gain', mic: 0 }, { action: 'install' }]);
-  assert.equal(CABLE_SITE, 'https://vb-cable.com');
-  assert.deepEqual(urls, [CABLE_SITE]);
+  assert.deepEqual(urls, [DRIVER.site]);
 });
 
 // ---------- 文案和登记 ----------
@@ -402,6 +412,9 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
       }
     }
   }
+  const credit = micCredit(viewOf());
+  assert.ok(credit);
+  used.add(credit.text.key).add(credit.link.key);
   // 界面和登记里直接写的键
   for (const file of ['VirtualMicRows.vue', 'window.ts']) {
     for (const m of fs.readFileSync(path.join(SRC, file), 'utf8').matchAll(/'(vm\.\w+)'/g)) used.add(m[1] ?? '');
@@ -410,16 +423,19 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   const entries = [...locales.matchAll(/'(vm\.\w+)': '([^']*)'/g)].map(m => ({ key: m[1] ?? '', text: m[2] ?? '' }));
   assert.deepEqual([...new Set(entries.map(e => e.key))].sort(), [...used].sort());
   for (const key of used) assert.equal(entries.filter(e => e.key === key).length, 5, key);
-  const PARAMS: Record<string, string> = { 'vm.descUsage': 'name', 'vm.descAbsent': 'driver', 'vm.descPlaybackOff': 'name', 'vm.descProblem': 'code', 'vm.failed': 'detail' };
+  const PARAMS: Record<string, string[]> = {
+    'vm.descUsage': ['name'], 'vm.descAbsent': ['driver'], 'vm.descPlaybackOff': ['name'], 'vm.descProblem': ['code'], 'vm.failed': ['detail'],
+    'vm.creditDonationware': ['name', 'vendor'], 'vm.donateLink': ['site'],
+  };
   for (const { key, text } of entries) {
-    assert.deepEqual([...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]), PARAMS[key] === undefined ? [] : [PARAMS[key]], key);
+    assert.deepEqual([...new Set([...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]))].sort(), PARAMS[key] ?? [], key);
     assert.doesNotMatch(text, /[。.]$/, key);
     assert.doesNotMatch(text, /重新安装|重新安裝|再インストール|[Rr]einstall|재설치/, key);
   }
   // 简体中文(每个键第一次出现的那一条)
   const zh = (key: string): string => entries.find(e => e.key === key)?.text ?? '';
   assert.equal(zh('vm.descUsage'), '在需要使用麦克风的程序(如 VRChat)中，将麦克风选为「{name}」');
-  assert.equal(zh('vm.credit'), '虚拟麦克风由 VB-Audio 的 VB-CABLE 提供。VB-CABLE 为捐赠软件');
+  assert.equal(zh('vm.creditDonationware'), '虚拟麦克风由 {vendor} 的 {name} 提供。{name} 为捐赠软件');
   assert.match(zh('vm.installNote'), /管理员权限.*选择「是」.*自动完成.*重启/);
   assert.match(zh('vm.descInstalling'), /选择「是」.*自动安装/);
   // 两处安装的说明都写了在系统确认窗口里选「是」，不提安装程序的窗口
@@ -438,14 +454,20 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   assert.match(zh('vm.descEndpointOff'), /系统声音设置/);
 });
 
-test('界面：驱动的来源和网站的链接不在情况的判断里(一直显示)，链接经 openSite 用浏览器打开', () => {
+test('界面：驱动的来源和网站的链接取自 micCredit，不在麦克风情况的判断里，链接经 openSite 用浏览器打开', () => {
   const rows = fs.readFileSync(path.join(SRC, 'VirtualMicRows.vue'), 'utf8');
   const template = /<template>\n([\s\S]*)\n<\/template>/.exec(rows)?.[1] ?? '';
   const guarded = /<template v-if="lines">[\s\S]*?\n {4}<\/template>/.exec(template)?.[0] ?? '';
   assert.ok(guarded.length > 0);
-  assert.doesNotMatch(guarded, /vm\.credit/);
-  assert.match(template, /<p class="credit">\s*<span>\{\{ t\('vm\.credit'\) \}\}<\/span>\s*<a class="site" :href="CABLE_SITE" @click\.prevent="openSite">\{\{ t\('vm\.creditLink'\) \}\}<\/a>/);
+  assert.doesNotMatch(guarded, /credit/);
+  assert.match(template, /<p v-if="credit" class="credit">\s*<span>\{\{ t\(credit\.text\.key, credit\.text\.params\) \}\}<\/span>\s*<a class="site" :href="credit\.href" @click\.prevent="openSite\(credit\.href\)">\{\{ t\(credit\.link\.key, credit\.link\.params\) \}\}<\/a>/);
   assert.doesNotMatch(rows, /v-html|innerHTML/);
+});
+
+test('设置组件的源码里不写具体驱动的名称、端点名和网址', () => {
+  for (const file of fs.readdirSync(SRC)) {
+    assert.doesNotMatch(fs.readFileSync(path.join(SRC, file), 'utf8'), /VB-?CABLE|VB-Audio|CABLE (?:In|Out)put/i, file);
+  }
 });
 
 test('登记：「虚拟麦克风」一节只有自定义内容，排在「显卡」之后、「外观」之前', () => {

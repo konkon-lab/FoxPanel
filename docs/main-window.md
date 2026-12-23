@@ -472,7 +472,7 @@
 
 驱动在运行、录音端点在用并且读得出音量时，第二行是录音音量：数值(绝对值不到 0.05 dB 时写 0 dB，其余带正负号和一位小数)；高于 0 dB 时用注意的颜色并给「恢复为 0 dB」，静音时显示「已静音」并给「取消静音」，两个按钮都发 `{ action: 'gain', mic }`(设为 0 dB 并取消静音)。
 
-整节最下面一直写着「虚拟麦克风由 VB-Audio 的 VB-CABLE 提供。VB-CABLE 为捐赠软件」和一个链接，链接经 `fox.openExternal` 用浏览器打开 `https://vb-cable.com`(介绍和捐赠)；情况还没读到时这一行也在。文案在 `locales.ts` 的 `vm.*`，五种语言。测试 `test/winpages-virtual-mic.test.ts`、`test/winpages-mount.test.ts`。
+整节最下面是驱动的来源和一个链接，内容由 `micCredit` 按状态的 `driver` 给出：VB-CABLE 的是「虚拟麦克风由 VB-Audio 的 VB-CABLE 提供。VB-CABLE 为捐赠软件」和「前往 vb-cable.com 了解与捐赠」，链接经 `fox.openExternal` 用浏览器打开驱动的网站。来源的写法按驱动的分发方式(`driver.terms`)取，哪种麦克风情况都显示；情况还没读到、或没有驱动可用时没有这一行。组件的源码里不写具体驱动的名称和网址。文案在 `locales.ts` 的 `vm.*`，五种语言。测试 `test/winpages-virtual-mic.test.ts`、`test/winpages-mount.test.ts`。
 
 ### 设置组件的配置
 

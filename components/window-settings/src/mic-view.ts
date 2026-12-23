@@ -1,5 +1,5 @@
 // 设置页「虚拟麦克风」一节的显示内容(仅列出编号 0 的一支)：将主进程提供的情况对应为第一行的标签、说明、按钮、按钮下的安装说明和行下的提示，
-// 以及第二行录音音量的数值、颜色和按钮。仅做对应，界面在 VirtualMicRows.vue。
+// 第二行录音音量的数值、颜色和按钮，以及最下方驱动的来源。仅做对应，界面在 VirtualMicRows.vue。
 
 import type { fox } from '@konkon-lab/foxpanel-window';
 
@@ -139,6 +139,30 @@ function noticeOf(view: MicView, button: MicButton | null): MicNotice | null {
   const { step, code } = last;
   if (step === 'signature') return { tone: 'bad', key: 'vm.badSignature', params: {} };
   return { tone: 'bad', key: 'vm.failed', params: { detail: code === 0 ? step : `${step} ${hexCode(code)}` } };
+}
+
+// 驱动的来源：说明(参数为出品方 vendor、驱动的名称 name)和打开其网站 href 的链接(参数 site 为网站的主机名)
+export interface MicCredit {
+  text: { key: 'vm.creditDonationware'; params: { vendor: string; name: string } };
+  link: { key: 'vm.donateLink'; params: { site: string } };
+  href: string;
+}
+
+// 各种分发方式对应的来源说明和链接
+const CREDIT = {
+  donationware: { text: 'vm.creditDonationware', link: 'vm.donateLink' },
+} as const satisfies Record<NonNullable<MicView['driver']>['terms'], { text: string; link: string }>;
+
+// 驱动的来源；无驱动可用时为 null
+export function micCredit(view: MicView): MicCredit | null {
+  const { driver } = view;
+  if (!driver) return null;
+  const { text, link } = CREDIT[driver.terms];
+  return {
+    text: { key: text, params: { vendor: driver.vendor, name: driver.name } },
+    link: { key: link, params: { site: new URL(driver.site).host } },
+    href: driver.site,
+  };
 }
 
 // 编号为 index 的一支的两行；情况中不含该支时为 null

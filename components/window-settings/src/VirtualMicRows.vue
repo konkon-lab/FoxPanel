@@ -1,17 +1,19 @@
 <!-- 设置页「虚拟麦克风」一节(仅列出编号 0 的一支)：第一行为该麦克风的情况(标签、说明)和「安装」，提供「安装」时行下为安装说明，
-     已取消或安装失败时行下显示提示；驱动在运行且录音端点在用时第二行为录音音量和恢复按钮；最下方始终显示驱动的来源及其网站。
+     已取消或安装失败时行下显示提示；驱动在运行且录音端点在用时第二行为录音音量和恢复按钮；最下方为驱动的来源及其网站，
+     不随该麦克风的情况隐藏，尚未读到情况或无驱动可用时不显示。
      显示内容见 mic-view.ts -->
 <script setup lang="ts">
 import { computed, useId } from 'vue';
 import { NButton, useThemeVars } from 'naive-ui';
 import { t } from './i18n.ts';
-import { micLines } from './mic-view.ts';
-import { CABLE_SITE, install, micView, openSite, resetGain } from './virtual-mic.ts';
+import { micCredit, micLines } from './mic-view.ts';
+import { install, micView, openSite, resetGain } from './virtual-mic.ts';
 
 const descId = useId();
 const noteId = useId();
 const theme = useThemeVars();
 const lines = computed(() => (micView.value ? micLines(micView.value) : null));
+const credit = computed(() => (micView.value ? micCredit(micView.value) : null));
 // 出错的颜色随主题而定(日间、夜间各一种)
 const look = computed(() => ({ '--bad': theme.value.errorColor }));
 
@@ -60,9 +62,9 @@ function onGain(): void {
         </span>
       </div>
     </template>
-    <p class="credit">
-      <span>{{ t('vm.credit') }}</span>
-      <a class="site" :href="CABLE_SITE" @click.prevent="openSite">{{ t('vm.creditLink') }}</a>
+    <p v-if="credit" class="credit">
+      <span>{{ t(credit.text.key, credit.text.params) }}</span>
+      <a class="site" :href="credit.href" @click.prevent="openSite(credit.href)">{{ t(credit.link.key, credit.link.params) }}</a>
     </p>
   </div>
 </template>
