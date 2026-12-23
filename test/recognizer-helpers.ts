@@ -21,6 +21,7 @@ export function mountRecognizer(
   exposed: Record<string, Record<string, unknown>> = {},
 ) {
   const disposers: (() => void)[] = [];
+  const watchers = new Set<(active: boolean) => void>();   // 把手的 watch 的回调
   let impl: Impl = {};
   const m = {
     states: [] as RecognizerState[],
@@ -37,6 +38,8 @@ export function mountRecognizer(
     )),
     // 最近发布的状态里的 failed
     failed: (): number | undefined => m.states.at(-1)?.failed,
+    // 宿主告知登记生效没有
+    active: (on: boolean): void => { for (const fn of [...watchers]) fn(on); },
     dispose: (): void => { for (const d of disposers.splice(0)) d(); },
   };
   const ctx = {
@@ -53,7 +56,10 @@ export function mountRecognizer(
         impl = served;
         return {
           active: true,
-          watch: () => () => undefined,
+          watch: (fn: (active: boolean) => void) => {
+            watchers.add(fn);
+            return () => { watchers.delete(fn); };
+          },
           publish: (state: RecognizerState) => { m.states.push({ ...state }); },
           close: () => undefined,
         };

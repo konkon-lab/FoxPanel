@@ -320,6 +320,28 @@ test('识别服务：去掉首尾空白后是空的结果不发布，序号不�
   assert.deepEqual(r.results(), [[1, 1, ' 你好 ', true], [2, 1, '再见', true]]);
 });
 
+test('识别服务：登记转为待命时取消正在接收音频的识别，之后的结果不发布；已 end 的照常发布，重新生效后可再次开始', () => {
+  const r = rig();
+  r.active(true);
+  r.begin(1);
+  r.end(1);
+  r.begin(2);
+  r.audio(2);
+  r.active(false);
+  assert.deepEqual([r.take(1).got, r.take(2).got], [['end'], [`audio ${FRAME_BYTES}`, 'cancel']]);
+  r.audio(2);
+  r.end(2);
+  r.take(2).hearing.text('迟到的', true);
+  r.take(1).hearing.text('说完的', true);
+  assert.deepEqual([r.take(2).got.length, r.results()], [2, [[1, 1, '说完的', true]]]);
+
+  r.active(true);
+  r.begin(3);
+  r.take(3).hearing.text('你好', true);
+  assert.deepEqual(r.results().at(-1), [2, 3, '你好', true]);
+  assert.deepEqual(r.logs, []);
+});
+
 test('识别服务：组件卸载时取消正在接收音频的识别；已 end 或未在接收音频的不受影响', () => {
   const r = rig();
   r.begin(1);

@@ -33,7 +33,7 @@ interface Run {
 const sessionOf = (raw: unknown): number | null => (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : null);
 
 // 登记成要音频的识别服务(状态的 audio 为真)：每次识别调一次 listen，实现通过 hearing 提交结果，返回的 Listening 接收本次识别的音频、结束和取消。
-// 页面发的调用、编号非安全正整数的调用予以忽略；组件卸载时取消正在接收音频的识别
+// 页面发的调用、编号非安全正整数的调用予以忽略；登记转为待命、组件卸载时取消正在接收音频的识别
 export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => Listening): Serving<RecognizerState> {
   let state: RecognizerState = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
   let recording: Run | null = null;   // 正在接收音频的识别(已 begin、尚未 end)，同时最多一个
@@ -116,6 +116,8 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
       if (recording && recording.session <= dropped) discard(recording);
     },
   });
+  // 登记转为待命：选用的是别的识别服务，使用方的取消送不到本组件，自行取消正在接收音频的识别
+  serving.watch(active => { if (!active && recording) discard(recording); });
   serving.publish(state);
   ctx.effect(() => () => { if (recording) discard(recording); });
   return serving;
