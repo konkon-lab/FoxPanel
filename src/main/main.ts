@@ -34,6 +34,7 @@ import { type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRoot
 import { defaultEndpoints, keepDefaults, setDefaultEndpoint } from './virtual-mic/defaults.ts';
 import { EXIT, runDriverSetup, setupAction } from './virtual-mic/driver-setup.ts';
 import { noBackend } from './virtual-mic/none.ts';
+import { micHostPart } from './virtual-mic/port.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { ComponentManager } from './components/manager.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
@@ -401,10 +402,9 @@ function newHost(): ComponentHosts {
     logs: () => logs.list,
     diagnostics,
     // 按这里的次序通知：进程停止时先撤销其远程服务，再处理其面板页面
-    parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems },
+    parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems, virtualMic: micHostPart(virtualMic) },
     panelList: () => panels.list,
     info: () => appBridge.info(),
-    virtualMic,
     virtualMicState: () => virtualMic.state(),
   });
 }

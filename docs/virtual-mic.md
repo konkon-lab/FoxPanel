@@ -19,7 +19,7 @@
 | `feed.ts` | `Feed`：往一支麦克风的声音缓冲里续写(排队、混音、淡入淡出、取消)，一支一个。只读写 `Memory`，不调用系统 |
 | `layout.ts` | 声音缓冲的布局：头部各字段的偏移、环形缓冲的大小、头部的核对(`headerProblem`)、读驱动发布的状态(`readDriverState`) |
 | `mics.ts` | 麦克风的编号：最多 4 支(`MAX_MICS`)，从 0 数起 |
-| `port.ts` | `VirtualMicPort`：组件进程转来的调用交给核心的几个方法(宿主端 `src/main/components/host.ts` 用) |
+| `port.ts` | `micHostPart`：组件的调用在组件进程宿主端的部分；`VirtualMicPort`：它把调用交给核心的几个方法 |
 | `backend.ts` | `MicBackend`：一种驱动在核心里的那一半要实现的接口，和安装结果 `InstallOutcome` |
 | `none.ts` | 没有驱动可用时的后端：一支麦克风都没有，`driver` 为 `null`，不做安装 |
 | `soft-line.ts` | `SoftLine`：进程里的一块声音缓冲，按 `layout.ts` 的布局带着头部，由后端充当驱动把采样取走 |
@@ -46,11 +46,11 @@
 
 ```
 组件 ctx.virtualMic ─→ 组件进程(micPart) ─ vmBegin / vmAudio / vmEnd / vmCancel / vmForget ─→
-宿主端(ComponentHost.micCall) ─→ VirtualMic(VirtualMicPort) ─→ Router ─→ 那支麦克风的 Feed ─→ 声音缓冲 ─→ 后端 ─→ 驱动
+宿主端(ComponentHost → micHostPart) ─→ VirtualMic(VirtualMicPort) ─→ Router ─→ 那支麦克风的 Feed ─→ 声音缓冲 ─→ 后端 ─→ 驱动
 ```
 
 - **组件进程**(`src/component-host/virtual-mic.ts` 的 `micPart`)：调用原样转成消息，参数不在这里收窄；`audio` 的采样复制成 `Uint8Array` 再发，不是二进制数据的不发。`begin` 等宿主回话，回的不是 `true`、回话在组件卸载之后才到的都算没收下。调过 `begin` 的组件卸载时发 `vmForget`；卸载之后这几个调用不再发出，`begin` 得到 `false`。状态是宿主推来的最新一份 `vmState`，第一条到之前 `state` 为 `null`。
-- **宿主端**(`src/main/components/host.ts`)：只认这个进程加载的组件发的，别的 `vmBegin` 回 `false`、其余不理；组件不在进程里跑了时调 `forget`，见 [组件进程](component-process.md#虚拟麦克风)。
+- **宿主端**(`port.ts` 的 `micHostPart`)：仅接受发来的进程加载的组件的调用，其他的 `vmBegin` 返回 `false`、其余不处理；组件不再由该进程运行或将重新加载时调用 `forget`，见 [组件进程](component-process.md#虚拟麦克风)。
 - **`Router`**：编号、麦克风、采样在这里收窄(见下)，收下的一段记在「组件的这一次加载」名下。`begin` 收下、`audio` 收下、`cancel`、`forget` 之后让续写立刻跑一次。
 - **`Feed`**：各段排着的采样由 `VirtualMic.pump()` 定时写进声音缓冲。
 - **后端**：每次续写之后核心调一次 `service(now)`，自己从缓冲里取采样的后端在这里取。

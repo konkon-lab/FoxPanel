@@ -494,7 +494,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const hostDeps = functionSource(main, 'newHost');
   assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
   assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
-  for (const line of ['info: () => appBridge.info(),', 'panelList: () => panels.list,', 'parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
+  for (const line of ['info: () => appBridge.info(),', 'panelList: () => panels.list,', 'parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems, virtualMic: micHostPart(virtualMic) },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
   // parts 取的是对象本身：各项在 newHost() 之前创建
   const assembled = functionSource(main, 'assemble');
   const at = (line: string): number => {
@@ -502,7 +502,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
     assert.ok(i >= 0, line);
     return i;
   };
-  for (const line of ['appBridge = newAppBridge();', 'relay = newRelay();', 'panels = newPanels();', 'xr = newXr();']) assert.ok(at(line) < at('host = newHost();'), line);
+  for (const line of ['appBridge = newAppBridge();', 'relay = newRelay();', 'panels = newPanels();', 'xr = newXr();', 'virtualMic = newVirtualMic();']) assert.ok(at(line) < at('host = newHost();'), line);
   // 界面语言变化：应用信息、面板页面和媒体页面的外观同步更新
   assert.match(main, /ipc\.handle\(IPC\.language, POLICY\.language, \(_e, lang\) => \{[^}]*?\n    appBridge\.refresh\(\);\n    pushLook\(\);/);
   // 深色：保存到设置，变化时才通知；外观与页面当前持有的相同时不发送

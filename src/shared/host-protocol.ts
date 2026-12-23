@@ -186,18 +186,18 @@ export interface Envelope {
   readonly stopping?: true;
 }
 
-const HOST = { part: 'host', sender: true } as const;
+const MIC = { part: 'virtualMic', sender: true } as const;
 const PAGES = { part: 'pages', sender: true } as const;
 const RELAY = { part: 'relay', sender: true } as const;
 
 export const ENVELOPES = {
-  loaded: HOST, stopped: { part: 'host' }, bus: { part: 'host' },
+  loaded: { part: 'host', sender: true }, stopped: { part: 'host' }, bus: { part: 'host' },
   storage: { part: 'host', sender: true, req: true, stopping: true },
   log: { part: 'host', sender: true, stopping: true }, exception: { part: 'host', sender: true, stopping: true },
   diagnostics: { part: 'diagnostics', sender: true }, status: { part: 'status', sender: true }, state: { part: 'state', sender: true },
   pnOpen: PAGES, pnCanvas: PAGES, pnResize: PAGES, pnClose: PAGES, pnRelease: PAGES, pnInput: PAGES, pnPaint: PAGES, pnFps: PAGES,
   setOn: { part: 'app', sender: true }, clipRead: { part: 'app', req: true }, clipWrite: { part: 'app' },
-  vmBegin: { part: 'host', sender: true, req: true }, vmAudio: HOST, vmEnd: HOST, vmCancel: HOST, vmForget: HOST,
+  vmBegin: { part: 'virtualMic', sender: true, req: true }, vmAudio: MIC, vmEnd: MIC, vmCancel: MIC, vmForget: MIC,
   rvServe: RELAY, rvClose: RELAY, rvState: RELAY, rvUse: { part: 'relay' }, rvEvery: { part: 'relay' }, rvCall: RELAY, rvResult: { part: 'relay', req: true },
   xrAcquire: { part: 'xr', sender: true }, xrRelease: { part: 'xr', sender: true, stopping: true },
 } as const satisfies Record<Kind, Envelope>;

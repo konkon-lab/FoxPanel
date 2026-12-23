@@ -189,10 +189,11 @@
 | `diagnostics` | `diagnostics` | `Diagnostics` | |
 | `state` | `state` | `ComponentStates` | |
 | `status` | `status` | `StatusItems` | |
+| `virtualMic` | `vm*` | `micHostPart`(`src/main/virtual-mic/port.ts`)，调用交给 `VirtualMic` | |
 
 - 一种消息归哪一部分由信封表 `ENVELOPES` 的 `part` 写明(`host` 是 `ComponentHost` 自身)，`ComponentHost` 按它转交，不写任何能力的消息种类。
 - 部分收到的消息附带发来的进程(`PartHost`)：发消息、回复请求、核对一个组件是否在该进程里。发送组件是否在该进程里由各部分核对，不在时的回复各不相同(`rvCall` 按失败回，`pnOpen`、`pnCanvas` 回 `failed`)。
-- 组件不再由所在的进程运行时，各部分收到 `componentLeft`：不在该进程的列表里(移出、改到别的进程、进程停止或意外退出)为 `removed`，条目有变化、进程将重新加载它为 `reloading`。`removed` 时 `Diagnostics` 停止该组件的订阅(保留进度)，`ComponentStates` 清空其状态，`StatusItems` 移除其状态栏项。
+- 组件不再由所在的进程运行时，各部分收到 `componentLeft`：不在该进程的列表里(移出、改到别的进程、进程停止或意外退出)为 `removed`，条目有变化、进程将重新加载它为 `reloading`。`removed` 时 `Diagnostics` 停止该组件的订阅(保留进度)，`ComponentStates` 清空其状态，`StatusItems` 移除其状态栏项；两种原因下虚拟麦克风均丢弃其排队的声音。
 - 全部进程要运行的组件有变化时，各部分先收到 `planned`(这些组件的 id)。`Diagnostics` 清除不在其中的组件的订阅和进度。
 - 进程停止期间仍处理的种类在信封表里标 `stopping`：组件数据、日志、异常、`xrRelease`。进程退出之后才到达的，归其他部分的不转交。
 - 各部分在 `src/main/main.ts` 的 `parts` 里接入，通知按其中的次序逐个发出。信封表里写了新的部分名而 `parts` 里没有时，类型检查报错。
@@ -393,8 +394,7 @@
 - **参数由核心收窄**(`Router`)：编号、麦克风、采样不合格的不收，记一行警告，来源是那个组件。
 - **`begin` 的结果**：宿主回的不是 `true`(含回了错误)、回话在组件卸载之后才到的，组件拿到的都是 `false`。
 - **什么时候忘掉一个组件**(`VirtualMicPort.forget`：它在各支麦克风上的段都取消，之后的调用算它的下一次加载，编号从空的起)：
-  - 核心给进程的组件列表里没有它了，或它的条目变了(进程会重新加载它)：宿主端在记下新列表时调(`setRunning`)。
-  - 进程停掉或意外退出：它的组件都调一遍。
+  - 组件不再由所在的进程运行，或条目有变化、进程将重新加载它：宿主端的部分收到 `componentLeft` 时调用(见「宿主端的各部分」)。进程停止或意外退出时，其全部组件各调用一次。
   - 收到 `vmForget`：调过 `begin` 的组件在进程里卸载时发，跟在它之前发的消息后面。重新加载时，宿主交出新列表之后、旧的那一份卸载之前收下的段由这一条丢掉。
 
 ## VR 运行时

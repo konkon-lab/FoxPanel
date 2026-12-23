@@ -11,6 +11,7 @@ import { ComponentStorage } from '../src/main/components/storage.ts';
 import { Diagnostics } from '../src/main/diagnostics.ts';
 import { ComponentStates } from '../src/main/states.ts';
 import { StatusItems } from '../src/main/status.ts';
+import { micHostPart } from '../src/main/virtual-mic/port.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, Received, RelayRequest } from '../src/shared/host-protocol.ts';
 import type { Log, PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { XrRequest } from '../src/shared/xr-thread.ts';
@@ -110,16 +111,16 @@ function rig(t: TestContext): Rig {
       diagnostics,
       state: new ComponentStates({ send: (id, value) => void states.push([id, value]), log }),
       status,
-    },
-    virtualMic: {
-      begin: (component, clip, n) => {
-        mic.push(['begin', component, clip, n]);
-        return world.accept;
-      },
-      audio: (component, clip, pcm) => void mic.push(['audio', component, clip, pcm]),
-      end: (component, clip) => void mic.push(['end', component, clip]),
-      cancel: (component, clip) => void mic.push(['cancel', component, clip]),
-      forget: component => void mic.push(['forget', component]),
+      virtualMic: micHostPart({
+        begin: (component, clip, n) => {
+          mic.push(['begin', component, clip, n]);
+          return world.accept;
+        },
+        audio: (component, clip, pcm) => void mic.push(['audio', component, clip, pcm]),
+        end: (component, clip) => void mic.push(['end', component, clip]),
+        cancel: (component, clip) => void mic.push(['cancel', component, clip]),
+        forget: component => void mic.push(['forget', component]),
+      }),
     },
     virtualMicState: () => world.state,
   });
