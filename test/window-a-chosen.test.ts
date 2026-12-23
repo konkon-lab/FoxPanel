@@ -223,69 +223,65 @@ test('保存着的选用关系都就绪：每一条都选了、选中的在用�
   assert.equal(picksReady(distinctPicks([on, on]), all), true);
 });
 
-test('清单 provides 里各服务名的提示：没在用、待命、提供了三种；选用关系没有都就绪时「提供了」的不出，另两种照出', () => {
-  const service = (more: Partial<ComponentRow>): ComponentRow => row('s', { provides: ['output', 'extra'], ...more });
+test('清单 provides 里各服务名的提示：没在用、提供了两种；选用关系没有都就绪时「提供了」的不出，没在用的仍显示', () => {
+  const service = (more: Partial<ComponentRow>): ComponentRow => row('s', { provides: ['synth', 'extra'], ...more });
   const provided = (name: string) => ({ name, text: 'cp.providesService', tone: 'ok' });
   const will = (name: string) => ({ name, text: 'cp.willProvide', tone: 'info' });
-  const standby = (name: string) => ({ name, text: 'cp.standby', tone: 'info' });
-  assert.deepEqual(serviceNotices(service({ active: true }), true, []), [provided('output'), provided('extra')]);
+  assert.deepEqual(serviceNotices(service({ active: true }), true, []), [provided('synth'), provided('extra')]);
   assert.deepEqual(serviceNotices(service({ active: true }), false, []), []);
-  assert.deepEqual(serviceNotices(service({ active: false }), true, []), [will('output'), will('extra')]);
-  assert.deepEqual(serviceNotices(service({ active: false }), false, []), [will('output'), will('extra')]);
-  assert.deepEqual(serviceNotices(service({ active: true, standby: ['extra'] }), true, []), [provided('output'), standby('extra')]);
-  assert.deepEqual(serviceNotices(service({ active: true, standby: ['extra'] }), false, []), [standby('extra')]);
+  assert.deepEqual(serviceNotices(service({ active: false }), true, []), [will('synth'), will('extra')]);
+  assert.deepEqual(serviceNotices(service({ active: false }), false, []), [will('synth'), will('extra')]);
   assert.deepEqual(serviceNotices(row('plain', { active: true }), true, []), []);
 });
 
-// 提供 output 的三个组件：s 为当前查看的组件，r1、r2 是别的提供者
+// 提供 synth 的三个组件：s 为当前查看的组件，r1、r2 是别的提供者
 const serving = (name: string, on: boolean, rivals: number) => ({ name, serving: on, rivals });
-const output = (id: string, more: Partial<ComponentRow>): ComponentRow => row(id, { provides: ['output'], active: true, ...more });
+const synth = (id: string, more: Partial<ComponentRow>): ComponentRow => row(id, { provides: ['synth'], active: true, ...more });
 
 test('服务没有别的在用的提供者：生效时是「提供了」；没生效(选用记录里是一个没在用的组件)时是警告色调的「当前选用的不是此组件」，带选用', () => {
-  const alone = output('s', { serves: [serving('output', true, 0)] });
-  assert.deepEqual(serviceNotices(alone, true, [alone]), [{ name: 'output', text: 'cp.providesService', tone: 'ok' }]);
+  const alone = synth('s', { serves: [serving('synth', true, 0)] });
+  assert.deepEqual(serviceNotices(alone, true, [alone]), [{ name: 'synth', text: 'cp.providesService', tone: 'ok' }]);
   assert.deepEqual(serviceNotices(alone, false, [alone]), []);
-  const idle = output('s', { serves: [serving('output', false, 0)], standby: ['output'] });
-  assert.deepEqual(serviceNotices(idle, true, [idle]), [{ name: 'output', text: 'cp.notChosen', tone: 'warn', choose: { kind: 'choose', service: 'output', id: 's' } }]);
-  const off = output('s', { active: false, serves: [serving('output', false, 0)] });
-  assert.deepEqual(serviceNotices(off, true, [off]), [{ name: 'output', text: 'cp.willProvide', tone: 'info' }]);
+  const idle = synth('s', { serves: [serving('synth', false, 0)] });
+  assert.deepEqual(serviceNotices(idle, true, [idle]), [{ name: 'synth', text: 'cp.notChosen', tone: 'warn', choose: { kind: 'choose', service: 'synth', id: 's' } }]);
+  const off = synth('s', { active: false, serves: [serving('synth', false, 0)] });
+  assert.deepEqual(serviceNotices(off, true, [off]), [{ name: 'synth', text: 'cp.willProvide', tone: 'info' }]);
 });
 
 test('服务有别的在用的提供者、生效的是这个组件：「提供了」，不带选用', () => {
-  const s = output('s', { serves: [serving('output', true, 2)] });
-  const all = [s, output('r1', { serves: [serving('output', false, 2)] }), output('r2', { serves: [serving('output', false, 2)] })];
-  assert.deepEqual(serviceNotices(s, true, all), [{ name: 'output', text: 'cp.providesService', tone: 'ok' }]);
+  const s = synth('s', { serves: [serving('synth', true, 2)] });
+  const all = [s, synth('r1', { serves: [serving('synth', false, 2)] }), synth('r2', { serves: [serving('synth', false, 2)] })];
+  assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.providesService', tone: 'ok' }]);
   assert.deepEqual(serviceNotices(s, false, all), []);
 });
 
-test('服务有别的在用的提供者、生效的是别的组件：「当前选用的不是此组件」带选用它的改动，不显示待命提示', () => {
-  const choose = { kind: 'choose', service: 'output', id: 's' };
-  const s = output('s', { serves: [serving('output', false, 1)] });
-  const all = [output('r1', { serves: [serving('output', true, 1)] }), s];
-  assert.deepEqual(serviceNotices(s, true, all), [{ name: 'output', text: 'cp.notChosen', tone: 'info', choose }]);
-  assert.deepEqual(serviceNotices(s, false, all), [{ name: 'output', text: 'cp.notChosen', tone: 'info', choose }]);
-  assert.deepEqual(serviceNotices({ ...s, standby: ['output'] }, true, all), [{ name: 'output', text: 'cp.notChosen', tone: 'info', choose }]);
+test('服务有别的在用的提供者、生效的是别的组件：「当前选用的不是此组件」带选用它的改动', () => {
+  const choose = { kind: 'choose', service: 'synth', id: 's' };
+  const s = synth('s', { serves: [serving('synth', false, 1)] });
+  const all = [synth('r1', { serves: [serving('synth', true, 1)] }), s];
+  assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.notChosen', tone: 'info', choose }]);
+  assert.deepEqual(serviceNotices(s, false, all), [{ name: 'synth', text: 'cp.notChosen', tone: 'info', choose }]);
 });
 
 test('服务有别的在用的提供者、一个生效的都没有：「尚未选用」是警告的色调，带选用它的改动', () => {
-  const choose = { kind: 'choose', service: 'output', id: 's' };
-  const s = output('s', { serves: [serving('output', false, 1)] });
-  const all = [s, output('r1', { serves: [serving('output', false, 1)] }), row('other', { provides: ['extra'], active: true, serves: [serving('extra', true, 0)] })];
-  assert.deepEqual(serviceNotices(s, true, all), [{ name: 'output', text: 'cp.noneChosen', tone: 'warn', choose }]);
+  const choose = { kind: 'choose', service: 'synth', id: 's' };
+  const s = synth('s', { serves: [serving('synth', false, 1)] });
+  const all = [s, synth('r1', { serves: [serving('synth', false, 1)] }), row('other', { provides: ['extra'], active: true, serves: [serving('extra', true, 0)] })];
+  assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.noneChosen', tone: 'warn', choose }]);
   // 列表中仅其自身一行生效时也视为没有
-  assert.deepEqual(serviceNotices(s, true, [{ ...s, serves: [serving('output', true, 1)] }]), [{ name: 'output', text: 'cp.noneChosen', tone: 'warn', choose }]);
+  assert.deepEqual(serviceNotices(s, true, [{ ...s, serves: [serving('synth', true, 1)] }]), [{ name: 'synth', text: 'cp.noneChosen', tone: 'warn', choose }]);
 });
 
 test('各服务名分别判断：一项需要选用，另一项无需选用，没在用的组件不带选用', () => {
-  const s = row('s', { provides: ['output', 'extra'], active: true, serves: [serving('output', false, 1), serving('extra', true, 0)], standby: ['extra'] });
-  const all = [s, output('r1', { serves: [serving('output', true, 1)] })];
+  const s = row('s', { provides: ['synth', 'extra'], active: true, serves: [serving('synth', false, 1), serving('extra', true, 0)] });
+  const all = [s, synth('r1', { serves: [serving('synth', true, 1)] })];
   assert.deepEqual(serviceNotices(s, true, all), [
-    { name: 'output', text: 'cp.notChosen', tone: 'info', choose: { kind: 'choose', service: 'output', id: 's' } },
-    { name: 'extra', text: 'cp.standby', tone: 'info' },
+    { name: 'synth', text: 'cp.notChosen', tone: 'info', choose: { kind: 'choose', service: 'synth', id: 's' } },
+    { name: 'extra', text: 'cp.providesService', tone: 'ok' },
   ]);
   const off = { ...s, active: false };
   assert.deepEqual(serviceNotices(off, true, [off, all[1] ?? assert.fail()]), [
-    { name: 'output', text: 'cp.willProvide', tone: 'info' },
+    { name: 'synth', text: 'cp.willProvide', tone: 'info' },
     { name: 'extra', text: 'cp.willProvide', tone: 'info' },
   ]);
 });

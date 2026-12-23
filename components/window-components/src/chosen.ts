@@ -152,16 +152,15 @@ export type ChoosePatch = Extract<ComponentPatch, { kind: 'choose' }>;
 // 清单 provides 里一个服务名的提示：文案和色调；choose 是提示行尾「选用」按钮发的改动，没有时不带按钮
 export interface ServiceNotice {
   name: string;
-  text: 'cp.willProvide' | 'cp.standby' | 'cp.providesService' | 'cp.notChosen' | 'cp.noneChosen';
+  text: 'cp.willProvide' | 'cp.providesService' | 'cp.notChosen' | 'cp.noneChosen';
   tone: 'ok' | 'info' | 'warn';
   choose?: ChoosePatch;
 }
 
 // 一个组件清单 provides 里各服务名的提示：组件没在用是「启用后将会提供」；在用而生效的不是它时，
 // 是「当前选用的不是此组件」(rows(组件列表)里别的组件也都没生效时用警告的色调，还有别的在用的提供者时写「尚未选用」)，带选用它的改动；
-// 已登记但同名提供者中排在其前的组件正在提供时为「待命」，否则为「提供了」。
-// ready 表示其保存的选用关系均已就绪；未全部就绪时(各有专门提示)不显示「提供了」提示
-export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provides' | 'standby' | 'serves'>, ready: boolean, rows: readonly ComponentRow[]): ServiceNotice[] {
+// 生效时为「提供了」。ready 表示其保存的选用关系均已就绪；未全部就绪时(各有专门提示)不显示「提供了」提示
+export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provides' | 'serves'>, ready: boolean, rows: readonly ComponentRow[]): ServiceNotice[] {
   return (row.provides ?? []).flatMap((name): ServiceNotice[] => {
     if (!row.active) return [{ name, text: 'cp.willProvide', tone: 'info' }];
     const own = row.serves?.find(s => s.name === name);
@@ -172,7 +171,6 @@ export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provid
       if (served) return [{ name, text: 'cp.notChosen', tone: 'info', choose }];
       return [{ name, text: own.rivals > 0 ? 'cp.noneChosen' : 'cp.notChosen', tone: 'warn', choose }];
     }
-    if (row.standby?.includes(name)) return [{ name, text: 'cp.standby', tone: 'info' }];
     return ready ? [{ name, text: 'cp.providesService', tone: 'ok' }] : [];
   });
 }
