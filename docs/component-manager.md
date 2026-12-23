@@ -25,7 +25,8 @@
 | `src/shared/manifest.ts`、`src/shared/schema.ts` | 清单和 `config` 声明的校验 |
 | `src/shared/pack.ts` | 组合包的 `pack.json` 和包里各组件的检查 |
 | `src/shared/public/components.ts` | `ComponentSettings`、`ComponentRow`、`PackInfo`、`ComponentPatch`、组件市场的类型 |
-| `src/shared/types.ts` | `PanelInfo`、`PanelPlan`、`MediaPlan`、IPC 通道名 |
+| `src/shared/public/main.ts` | 主进程组件的 ctx 的类型，其中有应用信息 `AppInfo`、面板目录的一项 `PanelInfo` |
+| `src/shared/types.ts` | `PanelPlan`、`MediaPlan`、IPC 通道名 |
 
 ## 数据文件夹
 

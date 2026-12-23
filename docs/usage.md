@@ -47,7 +47,7 @@
 
 ## 账本文件
 
-账本存在数据文件夹的 `usage.json`，结构是「日期 → 组件 id → 项(item) → 累计」，类型 `UsageBook` 在 `sdk/index.ts`：
+账本存在数据文件夹的 `usage.json`，结构是「日期 → 组件 id → 项(item) → 累计」，类型 `UsageBook` 在 `sdk/usage.ts`：
 
 ```json
 {

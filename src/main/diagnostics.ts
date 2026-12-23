@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { LeaveReason, PartHost } from './components/part.ts';
-import type { Diagnostic, Received } from '../shared/host-protocol.ts';
+import type { Received } from '../shared/host-protocol.ts';
 import { isComponentId } from '../shared/manifest.ts';
+import type { Diagnostic } from '../shared/public/main.ts';
 import { isObject } from '../shared/util.ts';
 
 const KEEP = 128;

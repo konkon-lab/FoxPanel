@@ -8,17 +8,14 @@
 // 键盘的约定(预装的输入法组件提供的远程服务 keyboard、页面中的 kb 服务，及其定义的 output、dictation、translation、keyboard-engine 四个远程服务)位于 keyboard.ts；
 // 平台的三份能力约定(任何功能均可使用)：合成服务 synthesizer 位于 speech.ts，翻译服务 translator 位于 translation.ts，识别服务 recognizer 位于 dictation.ts，均由本文件一并导出。
 // 显示方的约定(远程服务 panels)位于 panels.ts；手柄输入的约定(显示方交给手柄输入面板的事件，面板用 ctx.panel.onSignal 接收)位于 pad.ts；
-// 按键渲染的约定(页面中的 keys 服务)位于 keys.ts。
+// 按键渲染的约定(页面中的 keys 服务)位于 keys.ts；OSC 和用量的约定(主进程组件的 osc、usage 服务)位于 osc.ts、usage.ts。
 
 import type { Context } from 'cordis';
-import type { Locale, LogEntry, LogLevel, StatusItem, Text } from '../src/shared/public/base.ts';
+import type { UsageBook } from './usage.ts';
+import type { Locale, LogLevel, Text } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';
-import type { Manifest, PanelScale, SettingDef } from '../src/shared/public/manifest.ts';
-import type { BusService, ReadStateService, RelayService, StorageService } from '../src/shared/public/services.ts';
-import type { XrService } from '../src/shared/public/xr.ts';
-import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
-import type { AppInfo, Diagnostic, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
-export type { Diagnostic } from '../src/shared/host-protocol.ts';
+import type { Manifest, SettingDef } from '../src/shared/public/manifest.ts';
+import type { BusService, ReadStateService, StorageService } from '../src/shared/public/services.ts';
 
 export type {
   CandidateItem, CandidateSlice, DictationCalls, DictationState, ExternalDef, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls,
@@ -39,196 +36,20 @@ export type {
 export type {
   CanvasContext, I18nService, OverlayOptions, OverlayService, PageContext, PageServices, PanelPageService, PanelPart, PartSize, SlotService,
 } from '../src/shared/public/page.ts';
+export type {
+  AppInfo, AppService, CanvasFeed, CanvasHostService, CanvasOptions, Diagnostic, DiagnosticsService, LogsService, MainContext, MainServices, PanelFeed, PanelFrame, PanelInfo, PanelInput,
+  PanelMode, PanelPageState, PanelsHostService, StateService, StatusService, VirtualMic, VirtualMicService, VirtualMicState,
+} from '../src/shared/public/main.ts';
 export type { KeysService } from './keys.ts';
 export type { ControllerKind, DisplayOptions, PanelPatch, PanelsCalls, PanelsState, PanelView } from './panels.ts';
 export type { PadInput, PadKey } from './pad.ts';
-export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
-export type { CloseAction, PanelInfo, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
+export type { OscArg, OscNumber, OscSendArg, OscService } from './osc.ts';
+export type { UsageBook, UsageDecl, UsageEntry, UsageService, UsageTotal } from './usage.ts';
+export type { CloseAction, ThemeMode } from '../src/shared/types.ts';
 export type {
   ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, MarketItem, MarketPack, MarketPackage, MarketSettings, MarketSummary, NpmOp, PackInfo,
 } from '../src/shared/public/components.ts';
 export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/public/manifest.ts';
-
-// ---------- 主进程组件 ----------
-
-// 应用信息和对应用的操作
-export interface AppService {
-  readonly info: AppInfo;                       // 最新的一份
-  watch(fn: (info: AppInfo) => void): () => void;   // 变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  // 开关一个装着的组件：仅操作该组件，不一并启用其必需的服务和选用的组件。只能开关提供了本组件清单 requires 里写的服务的组件，其他组件不在此接口的控制范围内
-  setOn(id: string, on: boolean): void;
-  clipboard: { read(): Promise<string>; write(text: string): void };   // 系统剪贴板的文字；读不了时为空串
-}
-
-// 虚拟麦克风(核心提供)：将声音写入系统中的虚拟麦克风，VRChat、Discord 等程序选择它作为麦克风即可录到。
-// 声音按片段发送：begin 开始一段，audio 逐块发送采样，end 表示发送完毕，cancel 表示取消。clip 是组件自行指定的编号(安全正整数)。
-// 同一组件的各段按 begin 的先后依次播放，不同组件的声音混合在一起。采样为 48 kHz 单声道 16 位 PCM(小端)。
-// - 仅 state.mics 中 ready 为真的麦克风可写入声音。begin 返回 true 表示核心已接受该段，不表示有程序录到了它。
-// - 麦克风的 capturing 为布尔值时：无程序录制该麦克风时，送来的声音被丢弃，不保留到以后。capturing 为 null 时驱动不提供此项，
-//   声音始终写入麦克风。
-// - 从静音开始播放时核心约 70 毫秒后将声音写入麦克风：预留的余量使边生成边发送、按实时速度到达的采样也能连续；核心最多领先麦克风 250 毫秒写入，
-//   发送更快的采样排队等待。cancel 后核心约 30 毫秒内淡出(淡出 5 毫秒)。驱动自身的缓冲另计，录到的时刻比上述时间更晚。
-// - 一段尚未发送完毕、排队的采样已播放完：末尾淡出，后续采样到达时淡入并继续播放；此种停顿超过 30 秒时，该段按发送完毕处理。
-// - 一个组件最多同时排队 256 段、2 分钟的采样，超出的 begin 返回 false、超出的采样块被丢弃并记录一行日志(来源为本组件)。
-// - 组件卸载、重新加载或进程退出时，其排队中的声音全部丢弃，正在播放的淡出；重新加载的实例与此前实例的编号互不冲突。
-export interface VirtualMicService {
-  readonly state: Readonly<VirtualMicState> | null;   // 核心告知之前为 null
-  watch(fn: (state: Readonly<VirtualMicState>) => void): () => void;   // 状态变化时回调(登记时不调用)；返回取消函数，组件卸载时自动取消
-  // 开始一段，写入编号为 mic 的麦克风：已接受为 true；编号已占用(已取消但仍在淡出的也计入)、该麦克风不可用、队列已满时为 false
-  begin(clip: number, mic: number): Promise<boolean>;
-  audio(clip: number, pcm: Uint8Array): void;           // 该段的下一块采样：字节数为偶数，一块不超过 48000 字节(0.5 秒)
-  end(clip: number): void;                              // 该段发送完毕，播放至结束
-  cancel(clip: number): void;                           // 取消该段：尚未播放的丢弃，正在播放的淡出；此后送来的采样丢弃，不记录日志
-}
-
-// 一项的累计：各用量、次数、费用；cost 为 null = 有用量但不知道价格
-export interface UsageTotal {
-  amount: Record<string, number>;
-  calls: number;
-  cost: number | null;
-}
-
-// 清单 contributes.usage：记用量的组件的币种和各用量的单位名
-export interface UsageDecl {
-  currency: string;                 // 币种代码，三个大写字母
-  units: Record<string, Text>;      // 用量名(字母开头，字母、数字和 _) → 单位名；calls 是用量组件自动记的次数
-}
-
-// 组件记的一笔
-export interface UsageEntry {
-  item: string;                     // 项，一般是模型名
-  amount: Record<string, number>;   // 用量名(UsageDecl.units 里的键) → 数量
-  cost?: number;                    // 这一笔的费用，不知道价格时不写
-}
-
-// 用量账本：日期(YYYY-MM-DD) → 组件 id → 项(item) → 累计
-export type UsageBook = Record<string, Record<string, Record<string, UsageTotal>>>;
-
-// 用量(预装的用量组件提供)：记一笔，按天、按项汇总，主窗口在组件详情里显示；用量单位和币种写在清单的 contributes.usage 里(UsageDecl)。
-// 用量组件没开时没有这个服务，记用量的组件在清单写 requires: { "usage": { "optional": true } }，用 ctx.get('usage')?.add(...)
-export interface UsageService {
-  add(entry: UsageEntry): void;
-}
-
-// OSC(预装的 OSC 组件提供)：订阅 VRChat 发来的地址、发往 VRChat
-export type OscArg = number | boolean | string;
-// 发送时写明类型的数字：float 编成 float32，int 编成 int32；不写明的数字整数编成 int32、其余编成 float32
-export interface OscNumber { type: 'float' | 'int'; value: number }
-export type OscSendArg = OscArg | OscNumber;
-export interface OscService {
-  on(address: string, fn: (...args: OscArg[]) => void): () => void;   // 返回取消函数
-  send(address: string, args: OscSendArg[]): void;
-}
-
-// 状态栏里本组件的一项：null = 去掉；组件停用时自动去掉
-export interface StatusService {
-  set(item: StatusItem | null): void;
-}
-
-// 本组件的状态：发布整份(能存成 JSON 的值，不超过 256 KB，超过的丢弃并记一行警告)，宿主记着最新的一份，
-// 交给本组件在主窗口和面板页面里的部分(ctx.state.value)，不给别的组件。和总线消息按发出的先后送达，宿主不合并、不节流。
-// 组件卸载完、进程退出时宿主清空(读的一方得到 null)
-export interface StateService {
-  set(value: unknown): void;
-}
-
-// 运行日志：接收每一行(首先推送内存中已有的行)，返回取消函数
-export interface LogsService {
-  on(fn: (line: LogEntry) => void): () => void;
-}
-
-// 每个组件一个订阅，确认后交付下一条。进程重启时续读未确认的记录。
-export interface DiagnosticsService {
-  readonly run: string;
-  on(fn: (event: Diagnostic, ack: () => void) => void): () => void;
-  reset(): void;   // 停止订阅并丢弃本组件的进度
-}
-
-// 面板页面的一帧：GPU 共享纹理的 NT 句柄(已复制进本进程)
-export interface PanelFrame {
-  seq: number;
-  handle: bigint;                               // 用完调 release(seq) 并自己关掉句柄
-  width: number;                                // 这一帧纹理的像素
-  height: number;
-}
-
-// 组件开着的一页(显示方开的面板页面，或组件自己的画布页面)
-export interface PanelFeed {
-  readonly id: string;                          // 面板 id；画布页面的是「组件 id/入口路径」
-  readonly width: number;                       // 纹理像素(窗口方式下是页面像素)；宿主通知之前为 0
-  readonly height: number;
-  readonly state: PanelPageState;
-  onFrame(fn: (f: PanelFrame) => void): void;   // 接收帧；未登记回调时，宿主发来的帧由组件进程关闭句柄并归还
-  onDrop(fn: (seq: number) => void): void;      // 宿主已丢弃该帧(积压的帧过多)：不可再使用，应关闭句柄，无需 release
-  onSize(fn: (width: number, height: number) => void): void;
-  onState(fn: (state: PanelPageState, detail?: string) => void): void;
-  release(seq: number): void;                   // 这一帧用完了
-  input(e: PanelInput): void;                   // 指点事件
-  setPainting(on: boolean): void;               // 停画 / 恢复(恢复时宿主让页面重画一帧)；窗口方式下是隐藏 / 显示窗口
-  setFrameRate(fps: number): void;              // 不超过这一页的帧率上限(面板清单里的，或开画布页面时给的)
-  close(): void;                                // 关掉页面
-}
-
-// 画布页面的宽高(CSS 像素，64–4096 的整数)、纹理倍数、帧率上限(1–60 的整数)；纹理像素(宽 × 高 × scale²)不超过 4 194 304
-export interface CanvasOptions {
-  width: number;
-  height: number;
-  scale: PanelScale;
-  fps: number;
-}
-
-// 组件自己开着的一张画布页面：成员同 PanelFeed，另能改页面的宽高
-export interface CanvasFeed extends PanelFeed {
-  // 改页面的宽高(CSS 像素，要求同 CanvasOptions)：宽高和现在的不一样时纹理像素跟着变，onSize 得到新的；
-  // 和现在的一样时什么都不做，onSize 不触发；不合格的不改，运行日志里有一行警告
-  resize(width: number, height: number): void;
-}
-
-// 画布页面(ctx.canvas)：主进程组件开一张自己的离屏页面，页面里跑本组件包里 entry 这个入口(包内的相对路径，各段用「/」分开、
-// 不写「.」段；ES 模块，默认导出 Cordis 插件，apply 拿到 CanvasContext)，画出的帧只交给本组件。入口不写在清单里。
-// 同一个入口只有一页，再次打开时复用原页面(宽高、帧率照这一次给的；纹理倍数不同时页面重建)；一个组件最多同时有 2 页。
-// options 不合格、包里没有这个入口、页面数到了上限时页面状态是 failed(detail 是原因)。
-// 页面的设置变了时页面重新加载；组件停用时自动放开，页面由宿主留一段时间
-export interface CanvasHostService {
-  open(entry: string, options: CanvasOptions): CanvasFeed;
-}
-
-// 面板目录和面板页面(ctx.panels)
-export interface PanelsHostService {
-  readonly list: readonly PanelInfo[];          // 面板目录：开着的组件声明的面板，按组件顺序
-  watch(fn: (list: readonly PanelInfo[]) => void): () => void;   // 目录变了回调(登记时不调)；返回取消函数，组件卸载时自动取消
-  // 开一块面板的页面：只有当前生效的显示方(清单 provides 里有 panels 的组件里选用的那个)能开，别的组件开了页面状态是 failed；
-  // 显示方从 ctx.relay.serve('panels', …) 返回的把手上查询自身是否生效(active、watch)，待命期间不打开页面。
-  // frames = 离屏渲染并交帧，window = 普通窗口；同一块面板全程序只有一页。组件停用时自动放开，页面由宿主留一段时间
-  open(id: string, mode?: PanelMode): PanelFeed;
-}
-
-export interface MainServices {
-  panels: PanelsHostService;
-  canvas: CanvasHostService;
-  xr: XrService;                                // VR 运行时，见 xr.ts
-  relay: RelayService;
-  app: AppService;
-  virtualMic: VirtualMicService;
-  usage: UsageService;                          // 组件提供，见上
-  status: StatusService;
-  state: StateService;                          // 本组件的状态，主窗口、面板页面里的部分读
-  logs: LogsService;
-  diagnostics: DiagnosticsService;
-  osc: OscService;                              // 组件提供，要 inject
-  storage: StorageService;
-  bus: BusService;
-  id: string;                                   // 本组件 id
-  config: Record<string, unknown>;              // 本组件的设置，含解密后的 secret
-  // 清单 requires 里必需的服务交出的设置：服务名 → 提供它的组件在设置项上写了 expose 的那些项(secret 是解密后的，没填是空串)；
-  // 提供者一项都没写的服务名不在里面，可选的服务不给
-  exposed: { readonly [service: string]: Readonly<Record<string, unknown>> | undefined };
-  dataDir: string;                              // 数据文件夹(绝对路径)
-  appDir: string;                               // 程序目录(随程序带的 vendor 等)
-  log(text: string, level?: LogLevel): void;    // 写进运行日志；级别默认 info
-}
-
-export type MainContext = Context & MainServices;
 
 // ---------- 主窗口页面组件(kind: window) ----------
 

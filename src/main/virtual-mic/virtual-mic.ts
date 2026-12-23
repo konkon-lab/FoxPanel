@@ -3,9 +3,8 @@
 // 主窗口请求的恢复录音音量、安装和重新安装驱动交由后端执行。不导入 electron，驱动相关的调用均在后端(backend.ts)，时钟由依赖提供。
 
 import type { LogLevel } from '../../shared/public/base.ts';
-import type {
-  VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicSetupResult, VirtualMicState, VirtualMicView,
-} from '../../shared/types.ts';
+import type { VirtualMicState } from '../../shared/public/main.ts';
+import type { VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicSetupResult, VirtualMicView } from '../../shared/types.ts';
 import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import type { BackendMic, InstallOutcome, MicBackend } from './backend.ts';

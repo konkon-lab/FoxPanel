@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { VirtualMicService } from '@konkon-lab/foxpanel-sdk';
 import { handles } from '../src/component-host/handles.ts';
-import type { AppInfo, FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
+import type { FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
+import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/main.ts';
 import type { Need } from '../src/shared/public/manifest.ts';
-import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 
 // 模拟的 parentPort：记录组件进程发出的消息(与实际一样按结构化克隆传递，无法传递的抛出异常)，每发出一条即通知所有等待中的监听
 const posted: FromProcess[] = [];

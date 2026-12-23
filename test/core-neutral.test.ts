@@ -67,9 +67,10 @@ test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心�
   assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator|ComponentKind)\b/);
 });
 
-// 核心认识的服务名：显示方的约定由核心定，核心按它找生效的显示方、代面板页面请求收起；含它的文件只有这几个(settings.ts 里的是配置键)
+// 核心认识的服务名：显示方的约定由核心定，核心按它找生效的显示方、代面板页面请求收起；含它的文件只有这几个
+// (settings.ts 里的是配置键，public/main.ts 里的是开面板页面的说明)
 const KNOWN = 'panels';
-const KNOWN_IN = ['src/main/core-ipc.ts', 'src/main/core.ts', 'src/main/settings.ts'];
+const KNOWN_IN = ['src/main/core-ipc.ts', 'src/main/core.ts', 'src/main/settings.ts', 'src/shared/public/main.ts'];
 // 同时是目录名、配置键、清单字段、原生接口名的普通词，不查
 const PLAIN = ['components', 'dashboard', 'keys', 'market', 'settings', 'usage'];
 

@@ -20,8 +20,8 @@ import { promptFor } from '../components/mt-local/src/prompt.ts';
 import { readState, type LocalState } from '../components/mt-local/src/state.ts';
 import { Owned } from '../src/component-host/owned.ts';
 import { ServedTable } from '../src/component-host/served.ts';
-import type { AppInfo } from '../src/shared/host-protocol.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
+import type { AppInfo } from '../src/shared/public/main.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'mt-local');
 const MT: Caller = { component: 'yanuo.mt', where: 'process' };

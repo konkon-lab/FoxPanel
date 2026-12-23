@@ -1,7 +1,6 @@
 // 组件的 ctx.virtualMic：state 是宿主推送的最新状态；开始一段、发送采样、结束、取消原样转发给宿主，参数由宿主收窄。
 
-import type { VirtualMicService } from '@konkon-lab/foxpanel-sdk';
-import type { VirtualMicState } from '../shared/types.ts';
+import type { VirtualMicService, VirtualMicState } from '../shared/public/main.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';
 

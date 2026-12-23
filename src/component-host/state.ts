@@ -1,6 +1,6 @@
 // 组件上报给宿主的两项内容：ctx.status(状态栏的一项)、ctx.state(组件自己的状态，宿主转给本组件在主窗口和面板页面里的部分)。
 
-import type { StateService, StatusService } from '@konkon-lab/foxpanel-sdk';
+import type { StateService, StatusService } from '../shared/public/main.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';
 

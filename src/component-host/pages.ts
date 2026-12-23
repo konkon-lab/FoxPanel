@@ -1,8 +1,7 @@
 // 组件的 ctx.panels 和 ctx.canvas(组件进程一侧)：面板目录、本进程开着的面板页面和画布页面、宿主交来的帧。
 
-import type { CanvasHostService, PanelFeed, PanelFrame, PanelsHostService } from '@konkon-lab/foxpanel-sdk';
-import { canvasId, type FromProcess, type PanelPageState, type ToProcess } from '../shared/host-protocol.ts';
-import type { PanelInfo } from '../shared/types.ts';
+import { canvasId, type FromProcess, type ToProcess } from '../shared/host-protocol.ts';
+import type { CanvasHostService, PanelFeed, PanelFrame, PanelInfo, PanelPageState, PanelsHostService } from '../shared/public/main.ts';
 import { errorText } from '../shared/util.ts';
 import { handles } from './handles.ts';
 import type { Link } from './link.ts';

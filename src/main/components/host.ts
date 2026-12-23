@@ -1,10 +1,9 @@
 // 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；处理加载结果、组件数据、总线、日志、异常；
 // 各项能力的消息按信封交给对应的部分(见 part.ts)。
 
-import {
-  ENVELOPES, envelopeOf, isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess,
-} from '../../shared/host-protocol.ts';
+import { ENVELOPES, envelopeOf, isReceived, signatureOf, type HostComponent, type KindOf, type Received, type ToProcess } from '../../shared/host-protocol.ts';
 import type { HostStatus } from '../../shared/public/components.ts';
+import type { AppInfo } from '../../shared/public/main.ts';
 import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { throttle, WARN_MS } from '../throttle.ts';

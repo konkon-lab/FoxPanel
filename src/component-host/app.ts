@@ -1,7 +1,6 @@
 // 组件的 ctx.app：宿主推来的应用信息，对应用的操作(启停一个组件，可启停的范围由宿主决定；系统剪贴板)。
 
-import type { AppService } from '@konkon-lab/foxpanel-sdk';
-import type { AppInfo } from '../shared/host-protocol.ts';
+import type { AppInfo, AppService } from '../shared/public/main.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';
 

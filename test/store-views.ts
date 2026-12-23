@@ -4,11 +4,11 @@ import type { Installed } from '../src/main/components/package.ts';
 import * as plans from '../src/main/components/plans.ts';
 import { componentRows } from '../src/main/components/rows.ts';
 import type { ComponentStore } from '../src/main/components/store.ts';
-import type { AppInfo } from '../src/shared/host-protocol.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { ComponentRow, ComponentSettings } from '../src/shared/public/components.ts';
+import type { AppInfo, PanelInfo } from '../src/shared/public/main.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
-import type { CanvasPlan, CodeComponent, MediaPlan, PanelInfo, PanelPlan } from '../src/shared/types.ts';
+import type { CanvasPlan, CodeComponent, MediaPlan, PanelPlan } from '../src/shared/types.ts';
 import type { XrFragment } from '../src/shared/xr-thread.ts';
 
 // 测试用：按一个组件目录的扫描结果和一份设置，取在用与生效的各项判定、组件管理的列表和各运行环境的计划；内存里的组件。

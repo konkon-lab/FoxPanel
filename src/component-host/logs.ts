@@ -1,6 +1,7 @@
 // 组件的 ctx.logs：宿主转发的运行日志，保留最近 LOG_KEEP 行，新登记的监听先补发已有的行。
 
-import type { LogEntry, LogsService } from '@konkon-lab/foxpanel-sdk';
+import type { LogEntry } from '../shared/public/base.ts';
+import type { LogsService } from '../shared/public/main.ts';
 import { LOG_KEEP } from '../shared/types.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';

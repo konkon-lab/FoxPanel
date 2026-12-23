@@ -42,7 +42,7 @@ ctx.osc.on(address, (...args) => { … });   // 订阅一个地址，返回取�
 ctx.osc.send(address, args);               // 发往 VRChat
 ```
 
-- 参数只有三种：字符串、布尔、数字(`OscArg`，类型在 `sdk/index.ts`)。
+- 参数只有三种：字符串、布尔、数字(`OscArg`，类型在 `sdk/osc.ts`)。
 - 发送的数字默认整数编成 int、其余编成 float；要固定类型时写 `{ type: 'float' | 'int', value }`(`OscNumber`)。VRChat 的 `/input/Vertical` 这类轴只收 float，发 0 或 1 时要写 `{ type: 'float', value: 0 }`。
 - `on` 的地址按整串比较，没有通配。同一个地址可以有多个订阅，分别接收；一个订阅的回调抛出异常时记一条错误日志，别的订阅照常收到。
 - 组件没开时没有这个服务：清单写了 `requires: { "osc": {} }` 的组件不加载；作为可选依赖使用时清单写 `"osc": { "optional": true }`，代码写 `ctx.inject(['osc'], …)`。

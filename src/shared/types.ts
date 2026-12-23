@@ -4,7 +4,6 @@ import type { LanguageSetting, Locale, LogEntry, LogLevel, StatusItem, Text } fr
 import type {
   ComponentList, ComponentPatch, ComponentPreview, ComponentResult, ComponentSettings, MarketItem, MarketPackage, MarketSettings, NpmOp,
 } from './public/components.ts';
-import type { PanelAnchor, PanelPiece, PanelSpawn } from './public/manifest.ts';
 import type { StorageOp } from './public/services.ts';
 
 export const DEFAULT_MARKET: MarketSettings = { registry: 'https://registry.npmmirror.com', scripts: false };
@@ -30,20 +29,7 @@ export interface GraphicsState {
   error: string;
 }
 
-// ---------- 虚拟麦克风(由核心管理)：提供给组件的状态、提供给主窗口的状态和操作 ----------
-
-// 一支虚拟麦克风(提供给组件)
-export interface VirtualMic {
-  index: number;               // 编号(从 0 起)，begin 时以此指定写入的麦克风
-  name: string;                // 录音设备显示的名称，其他程序据此选择该麦克风
-  ready: boolean;              // 可写入声音：驱动正在运行，声音缓冲已连接
-  capturing: boolean | null;   // 是否有程序正在录制该麦克风；驱动不提供此项时为 null
-}
-
-// 提供给组件的虚拟麦克风状态
-export interface VirtualMicState {
-  mics: VirtualMic[];   // 系统中存在设备的各支，按编号排列；均不存在时为空数组。仅 ready 为真的可写入声音
-}
+// ---------- 虚拟麦克风(由核心管理)：提供给主窗口的状态和操作 ----------
 
 // 一支麦克风的设备在系统中的情况：absent 未安装；nodriver 设备存在但驱动未安装；disabled 设备已停用，或其录音端点不在用
 // (已停用、已拔出、不存在)；restart 需重启计算机；problem 其他问题；reconnecting 输送声音的通路出错，核心正在重新连接；
@@ -172,25 +158,6 @@ export type CodeComponent = PageBase & { url: string };
 
 // 面板页面要加载的一个组件：带入口的，或没有页面代码的部件(data 是它的数据，交给 renderer 这个服务来画)
 export type PageComponent = CodeComponent | (PageBase & { data: unknown; renderer: string });
-
-// 面板目录的一项：已启用组件声明的面板(面板 id 即组件 id)
-export interface PanelInfo {
-  id: string;
-  name: Text;
-  icon?: string;                     // 图标地址(svg)
-  width: number;                     // 清单里的页面宽高(CSS 像素)；页面可自行调整宽高，当前尺寸经页面尺寸通知告知显示方
-  height: number;
-  scale: number;                     // 纹理倍数：纹理像素 = 页面像素 × scale
-  fps: number;                       // 帧率上限
-  meters: number;                    // 默认宽度(米)
-  minMeters: number;                 // 用户能缩放到的宽度范围(米)
-  maxMeters: number;
-  anchor: PanelAnchor;               // 第一次出现时附着在哪
-  spawn: PanelSpawn;                 // 第一次出现的位置
-  glance: boolean;                   // 附着在手上时只在正面朝向眼睛时显示
-  keep: boolean;                     // 收起后页面不关
-  pieces: PanelPiece[];              // 页面切成的各块(见清单的 panel.pieces)；整页显示的面板为空
-}
 
 // 一块面板的页面需加载的内容。入口地址附带入口文件的修改时间(?t=)，文件变更时整个计划随之更新
 export interface PanelPlan {

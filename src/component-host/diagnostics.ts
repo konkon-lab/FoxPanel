@@ -1,7 +1,6 @@
 // 组件的 ctx.diagnostics：订阅宿主的诊断摘要、确认已处理的记录。
 
-import type { DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
-import type { Diagnostic } from '../shared/host-protocol.ts';
+import type { Diagnostic, DiagnosticsService } from '../shared/public/main.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';
 

@@ -4,8 +4,9 @@ import {
   CANVAS_PAGES_MAX, CANVAS_PER_OWNER, canvasShape, HELD_MAX, LINGER_MS, PANEL_PAGES_MAX, PanelPages, pageSize, parseInput, planIds, toInputEvents,
   type PanelHost, type PanelSpec, type SharedFrame,
 } from '../src/main/panels.ts';
-import { canvasId, isCanvasEntry, SIGNAL_MAX, type KindOf, type PanelMode, type Received, type ToProcess } from '../src/shared/host-protocol.ts';
-import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelInfo, type PanelPlan } from '../src/shared/types.ts';
+import { canvasId, isCanvasEntry, SIGNAL_MAX, type KindOf, type Received, type ToProcess } from '../src/shared/host-protocol.ts';
+import type { PanelInfo, PanelMode } from '../src/shared/public/main.ts';
+import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelPlan } from '../src/shared/types.ts';
 import type { ToRuntime } from '../src/shared/xr-thread.ts';
 import { FakeWindow } from './fake-page-window.ts';
 

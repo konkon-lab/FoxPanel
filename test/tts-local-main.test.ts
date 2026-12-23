@@ -14,7 +14,7 @@ import { readState, samePlaying, type LocalState, type Pack } from '../component
 import { fromWav } from '../components/tts-local/src/wav.ts';
 import { Owned } from '../src/component-host/owned.ts';
 import { ServedTable } from '../src/component-host/served.ts';
-import type { AppInfo } from '../src/shared/host-protocol.ts';
+import type { AppInfo } from '../src/shared/public/main.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
 const PRESETS = path.join(import.meta.dirname, '..', 'components', 'tts-local', 'voices');

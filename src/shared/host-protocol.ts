@@ -1,26 +1,10 @@
 // 宿主(主进程)和组件进程之间的消息。
 
-import type { Caller, Locale, LogEntry, LogLevel, Text } from './public/base.ts';
-import type { Manifest } from './public/manifest.ts';
+import type { Caller, LogEntry, LogLevel } from './public/base.ts';
+import type { AppInfo, Diagnostic, PanelInfo, PanelInput, PanelMode, PanelPageState, VirtualMicState } from './public/main.ts';
 import type { StorageOp } from './public/services.ts';
-import type { PanelInfo, VirtualMicState } from './types.ts';
 import { isObject } from './util.ts';
 import type { XrToProcess, XrRequest } from './xr-thread.ts';
-
-// 宿主诊断摘要。栈帧只保留入口文件和行列号。
-export interface Diagnostic {
-  id: string;
-  run: string;
-  time: number;
-  version: string;
-  process: 'main' | 'renderer' | 'component' | 'gpu';
-  type: 'error' | 'load-failed' | 'crash' | 'interrupted' | 'app_exit';
-  reason: string;
-  component?: string;
-  componentVersion?: string;
-  exitCode?: number;
-  frames?: string[];
-}
 
 // 要在组件进程里加载的组件
 export interface HostComponent {
@@ -34,17 +18,6 @@ export interface HostComponent {
 
 // 一个组件条目的签名：条目的任一项有变化(设置、交出的设置、入口文件的修改时间等)时不同。组件进程据此重新加载组件，宿主据此得知哪些组件将重新加载
 export const signatureOf = (c: HostComponent): string => JSON.stringify(c);
-
-// 宿主推给全部组件进程的应用信息
-export interface AppInfo {
-  runtime?: { startupMs: number; gpuVendor: number | null };                             // 启动耗时(毫秒)、首选显卡的厂商编号
-  version: string;                                                                       // 程序版本
-  packaged: boolean;                                                                     // 是安装包里的程序，不是从源码启动的
-  locale: Locale;                                                                        // 界面语言
-  // 装着的全部组件，按组件顺序；on = 开关开着，active = 正在用(开着、必需的服务都有，皮肤和单选插槽的部件还须为被选用者)，
-  // serves = 清单 provides 里它正在提供着的那些服务名：只用一个的，它是生效的提供者；全部提供者都用的(见 everyServices)，它在用
-  components: { id: string; name: Text; dir: string; manifest: Manifest; on: boolean; active: boolean; serves: string[] }[];
-}
 
 // 主进程组件要宿主做的事(带 req 的要回 reply)：开关一个组件、读写系统剪贴板
 export type AppRequest =
@@ -79,25 +52,7 @@ export interface RelayProvider {
   state: unknown;
 }
 
-// 面板页面怎么显示：frames = 离屏渲染、每一帧交给收帧的组件，window = 普通窗口
-export const PANEL_MODES = ['frames', 'window'] as const;
-export type PanelMode = typeof PANEL_MODES[number];
-
-// 发给面板页面的指点事件。坐标是纹理像素(窗口方式下是页面像素)，宿主换成页面像素；
-// move 的 held = 左键按着；wheel 的 dx、dy 是内容滚动的像素，dy 为正往下滚、dx 为正往右滚；leave = 指针移出了面板
-// signal = 显示方给这块面板的页面的一条消息：内容由显示方和面板约定，核心不看，只限大小(SIGNAL_MAX)；页面自己收窄
-export type PanelInput =
-  | { kind: 'move'; x: number; y: number; held: boolean }
-  | { kind: 'down' | 'up'; x: number; y: number }
-  | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
-  | { kind: 'leave' }
-  | { kind: 'signal'; data: unknown };
-
-export const SIGNAL_MAX = 4096;   // 显示方给页面的一条消息存成 JSON 的大小上限(字节)
-
-// 面板页面、画布页面的状态：在加载、加载好了、出错了(加载失败、渲染进程退出、开不了)、
-// 页面已失效(面板不在目录中、打开画布页面的组件已停用、窗口已关闭或已转交其他进程)
-export type PanelPageState = 'loading' | 'ready' | 'failed' | 'gone';
+export const SIGNAL_MAX = 4096;   // 显示方给页面的一条消息(PanelInput 的 signal)存成 JSON 的大小上限(字节)
 
 // 画布页面的 id：开它的组件 id、「/」、入口路径(组件 id 里没有「/」，和面板 id 不会相同)
 export const canvasId = (component: string, entry: string): string => `${component}/${entry}`;

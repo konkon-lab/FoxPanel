@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Owned } from '../src/component-host/owned.ts';
 import { ServedTable } from '../src/component-host/served.ts';
-import type { AppInfo } from '../src/shared/host-protocol.ts';
+import type { AppInfo } from '../src/shared/public/main.ts';
 
 type Row = AppInfo['components'][number];
 

@@ -9,16 +9,15 @@
 // 窗口同步调整大小，收帧方获得新的纹理像素。
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
-import {
-  canvasId, isCanvasEntry, PANEL_MODES, SIGNAL_MAX, type CanvasShape, type KindOf, type PanelInput, type PanelMode, type PanelPageState, type Received,
-} from '../shared/host-protocol.ts';
+import { canvasId, isCanvasEntry, SIGNAL_MAX, type CanvasShape, type KindOf, type Received } from '../shared/host-protocol.ts';
 import type { PartHost } from './components/part.ts';
 import { plainSize } from './payload.ts';
 import { throttle, WARN_MS } from './throttle.ts';
 import { isInnerPath, PANEL_FPS_MAX, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX } from '../shared/manifest.ts';
 import type { Text } from '../shared/public/base.ts';
+import { PANEL_MODES, type PanelInfo, type PanelInput, type PanelMode, type PanelPageState } from '../shared/public/main.ts';
 import { PANEL_SCALES } from '../shared/public/manifest.ts';
-import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
+import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelPlan } from '../shared/types.ts';
 import type { Log } from './logs.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import type { ToRuntime, XrWanted } from '../shared/xr-thread.ts';

@@ -36,7 +36,7 @@
 
 ## 组件的约定
 
-类型是 `VirtualMicService`(`sdk/index.ts`)，只有主进程组件有，成员和规则见 [组件 SDK](sdk.md#虚拟麦克风ctxvirtualmic)。要点：
+类型是 `VirtualMicService`(`src/shared/public/main.ts`)，只有主进程组件有，成员和规则见 [组件 SDK](sdk.md#虚拟麦克风ctxvirtualmic)。要点：
 
 - 声音按片段送：`begin(clip, mic)` 开始一段，`audio(clip, pcm)` 一块块送采样，`end(clip)` 送完，`cancel(clip)` 不要了。
 - 采样是 48 kHz 单声道 16 位小端 PCM，一块最多 48000 字节、字节数是偶数；`clip` 是组件自己定的安全正整数。
