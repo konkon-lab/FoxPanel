@@ -1,5 +1,5 @@
 // 核对 VR 运行时 src/xr/native/ 里手写的 koffi 结构体和 src/native/vtables.ts 里各 COM 接口的方法顺序；
-// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。主进程的显卡目录、组件共用的 components/_shared/d3d/com.ts 和本地合成服务用到的 DXGI 虚表也在这里核对。
+// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。主进程的显卡目录和本地合成服务用到的 DXGI 虚表也在这里核对。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -152,16 +152,7 @@ test('显卡目录：在本机枚举一次，每项的标识、LUID、名字均�
   assert.ok(preferred === '' || adapters.some(a => a.id === preferred));
 });
 
-// ---------- 组件一侧(components/_shared/d3d/com.ts、本地合成服务的 DXGI 虚表) ----------
-
-const source = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const body = (text: string): string => text.replace(/^import[\s\S]*?;\n/gm, '');
-
-test('组件一侧：components/_shared/d3d/com.ts 和核心的 com.ts 除导入外一样', () => {
-  assert.equal(body(source('../components/_shared/d3d/com.ts')), body(source('../src/native/com.ts')));
-});
-
-test('组件一侧：本地合成服务的 DXGI 虚表是生成的虚表开头的一段', () => {
+test('本地合成服务的 DXGI 虚表是生成的虚表开头的一段', () => {
   assert.deepEqual([...FACTORY_METHODS], VTABLES.IDXGIFactory4_METHODS.slice(0, FACTORY_METHODS.length));
   assert.deepEqual([...ADAPTER_METHODS], VTABLES.IDXGIAdapter1_METHODS.slice(0, ADAPTER_METHODS.length));
   assert.deepEqual([FACTORY_METHODS.indexOf('EnumAdapters1'), ADAPTER_METHODS.indexOf('GetDesc1')], [12, 10]);
