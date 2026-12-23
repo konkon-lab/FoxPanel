@@ -45,6 +45,7 @@ export const PLATFORM_EDGES: readonly (readonly [user: string, service: string])
   ['yanuo.telemetry', 'panels'],
   ['yanuo.telemetry', 'components'],
   ['yanuo.usage', 'components'],
+  ['yanuo.usage', 'dashboard'],
   ['yanuo.window-components', 'settings'],
   ['yanuo.window-packages', 'components'],
   ['yanuo.window-deps', 'components'],

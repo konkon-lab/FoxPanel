@@ -39,8 +39,12 @@ export default {
     ctx.provide('usage', usage);
     ctx.bus.send(GET);
     addSections(ctx, { component: UsageSection, order: 0 });
-    ctx.window.slot({ type: 'dashboard', area: 'left', component: CostToday, order: 0 });
-    ctx.window.slot({ type: 'dashboard', area: 'left', component: CostBars, order: 10 });
-    ctx.window.slot({ type: 'dashboard', area: 'right', component: CostMonth, order: 0 });
+    ctx.inject(['dashboard'], inner => {
+      const sub = inner as WindowContext;
+      const { cards } = sub.dashboard;
+      sub.window.add(cards, { component: CostToday, area: 'left', order: 0 });
+      sub.window.add(cards, { component: CostBars, area: 'left', order: 10 });
+      sub.window.add(cards, { component: CostMonth, area: 'right', order: 0 });
+    });
   },
 };

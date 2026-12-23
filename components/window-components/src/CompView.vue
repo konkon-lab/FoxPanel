@@ -12,7 +12,7 @@ import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksRe
 import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { lastError, patch, removePack, run } from './ops.ts';
-import { keyed, sections as addedSections } from './sections.ts';
+import { sections as addedSections } from './sections.ts';
 import { inSettings } from './settings.ts';
 import { clone, same, writeDraft } from './values.ts';
 import { errorText } from '../../_shared/util.ts';
@@ -26,6 +26,7 @@ import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
 import { formName } from '../../_shared/window/i18n.ts';
+import { keyed } from '../../_shared/window/keyed.ts';
 import { chosenName, packOf } from '../../_shared/window/packs.ts';
 import { hasProtected, isProtected } from '../../_shared/window/protect.ts';
 

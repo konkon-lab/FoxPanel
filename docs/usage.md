@@ -145,7 +145,7 @@
 
 ### 仪表盘的费用卡片
 
-三张卡片经插槽 `dashboard` 放进仪表盘(仪表盘怎么排卡片见 [主窗口](main-window.md))。数据都来自 `components/usage/src/cost.ts` 的 `cost`，卡片文件在 `components/usage/src/`：
+三张卡片经 `dashboard` 服务放进仪表盘，仪表盘关着时不放(仪表盘怎么排卡片见 [主窗口](main-window.md))。数据都来自 `components/usage/src/cost.ts` 的 `cost`，卡片文件在 `components/usage/src/`：
 
 | 卡片 | 文件 | 位置 | 内容 |
 |---|---|---|---|

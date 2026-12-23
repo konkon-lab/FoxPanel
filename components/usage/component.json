@@ -20,7 +20,10 @@
   "provides": [
     "usage"
   ],
-  "requires": { "components": { "optional": true } },
+  "requires": {
+    "components": { "optional": true },
+    "dashboard": { "optional": true }
+  },
   "window": "window.js",
   "main": "main.js"
 }

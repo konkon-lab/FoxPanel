@@ -252,7 +252,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - **要用别的组件的功能就声明服务。**提供方在清单写 `provides`，在代码里 `ctx.provide(名字, 对象)`(同一个运行环境里用)或 `ctx.relay.serve(名字, 实现)`(跨运行环境用)；使用方在清单的 `requires` 里写服务名(没有在用的提供者时不加载；没有也能工作的写 `"optional": true`)，在插件写 `inject`、可有可无的服务用 `ctx.inject`，远程服务用 `ctx.relay.use`(几个提供方都要用、或者要指定其中一个时用 `ctx.relay.every`)。服务的接口类型在 `sdk/`。远程服务名的声明由 `test/remote-names.test.ts` 按入口核对：代码里用到的名字在清单里，登记的名字在 `provides` 里。
 - **要读别的组件的设置也经服务。**一个组件的设置仅组件本身可读取；提供方在要交出的设置项上写 `expose`(清单要有 `provides`)，使用方在清单 `requires` 那个服务名，主进程代码里读 `ctx.exposed["<服务名>"]`，获得的仅为标注了 `expose` 的设置项(见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))。
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
-- **汇总页按服务和插槽拼，不按 id 找组件。**仪表盘、组件详情、设置页要显示某个功能的内容时开一个插槽或登记接口，由提供这个功能的组件自己放进去，见 [主窗口](main-window.md)。
+- **汇总页按服务和登记的内容拼，不按 id 找组件。**仪表盘、组件详情、设置页各开一个登记接口，由提供某个功能的组件自己把内容放进去；仪表盘和组件详情的登记表由这两个组件经服务交出，宿主不知道有哪些页面、各页能放什么，见 [主窗口](main-window.md)。
 - **组件仅从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)获取核心提供的内容**，不引用 `src/` 下的源码。预装组件和 `components/_shared/` 另可导入 `src/shared/` 里登记的几个纯模块——分组树 `groups.ts`、组合包里组件显示的名字 `names.ts`、矩阵运算 `xr-mat.ts`——打包时内联进组件，运行时和核心没有往来；名单由 `test/component-ids.test.ts` 的 `INLINED` 限定。
 - **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的辅助代码——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用使用这个接口的组件)，`chosen.ts` 使语音合成、语音输入、翻译这类组件随所选提供者登记和注销，`exposed.ts` 读别的组件交出的设置，`pad.ts` 是手柄输入的键名、方向数和事件的收窄(显示方和手柄输入面板共用)；它们在打包时内联进各组件。组合包里各组件共用的代码放在包文件夹的 `shared/` 下(百炼三个组件的接口代码在 `components/bailian/shared/`，DeepSeek 三个组件的在 `components/deepseek/shared/`)，同样在打包时内联，不进包。
 
@@ -281,6 +281,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `telemetry` | `yanuo.telemetry` | 没有服务对象：组件自己按间隔发在线记录 | 没有 |
 | `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`)；往组件详情里放内容的日志、输入法、用量、在线统计、截图翻译、手柄输入组件和本地的合成、翻译服务(可选) |
 | `settings` | `yanuo.window-settings` | 主窗口 | 往设置页登记配置的组件 |
+| `dashboard` | `yanuo.window-dashboard` | 主窗口 | 往仪表盘放卡片的用量组件(可选) |
 
 ## 安全边界
 

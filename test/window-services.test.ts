@@ -1,13 +1,11 @@
 // 主窗口里的服务：组件的主窗口部分取得、提供的服务名都写在它的清单里(按打包后的入口核对，经 _shared 间接用到的也算)；
-// 组件详情里别的组件放的各节的排法。
-import './window-a-stub.ts';
+// 登记表里的各项画到页面上时的 key。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { WindowTableEntry } from '@konkon-lab/foxpanel-sdk';
+import { keyed } from '../components/_shared/window/keyed.ts';
 import { wantsOf } from '../src/shared/manifest.ts';
 import { bundleEntry, componentCodes } from './component-bundles.ts';
-
-const { keyed } = await import('../components/window-components/src/sections.ts');
 
 // 代码里 ctx.inject([…])、插件的 inject: […] 写的服务名，和 ctx.provide('…') 的服务名
 function services(text: string): { used: string[]; provided: string[] } {
@@ -40,9 +38,10 @@ test('主窗口的服务：每个组件的主窗口部分取得的服务名写�
   assert.deepEqual(problems, []);
   // 往组件详情放内容的八个，和必需它的两个
   assert.equal(users.get('components')?.length, 10);
+  assert.deepEqual(users.get('dashboard'), ['yanuo.usage']);
 });
 
-test('组件详情里别的组件放的各节：key 按登记的组件和它自己的次序，别的组件增减时不变', () => {
+test('登记表里的各项画到页面上时：key 按登记的组件和它自己的次序，别的组件增减时不变', () => {
   const entry = (owner: string, order: number): WindowTableEntry => ({ owner, order, area: '', component: {} });
   const own = [entry('x.b', -20), entry('x.b', -10)];
   assert.deepEqual(keyed([...own, entry('x.c', 0)]).map(s => [s.key, s.order]), [['x.b:0', -20], ['x.b:1', -10], ['x.c:0', 0]]);

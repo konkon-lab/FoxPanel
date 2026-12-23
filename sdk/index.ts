@@ -534,12 +534,10 @@ export interface WindowPage {
 
 // 插槽：往宿主的固定位置放一块 Vue 组件
 // app：放在整个窗口上的内容(对话框之类)；layout：铺满窗口的外壳(顶栏、侧栏、内容区、状态栏)，有几个时用组件顺序最前的
-// dashboard：仪表盘上的一张卡片，area 是放在哪一列(left / right，没写为 left)，同列按 order 从小到大；卡片要撑满剩余高度时自己设 flex: 1
 export interface WindowSlot {
-  type: 'app' | 'layout' | 'dashboard';
+  type: 'app' | 'layout';
   component: unknown;         // Vue 组件
   order?: number;
-  area?: string;
 }
 
 // 设置页的一节：同 id 的合成一节，节里按组件顺序放各组件的自定义内容和配置项
@@ -607,6 +605,12 @@ export interface WindowComponentsService {
   confirm(ok: boolean): Promise<void>;            // 确认或取消
 }
 
+// 仪表盘(预装的仪表盘组件提供，要 inject)：别的组件用 ctx.window.add 往 cards 里放卡片，area 是放在哪一列(left / right，没写为 left)，
+// 同列按 order 从小到大；卡片要撑满剩余高度时自己设 flex: 1
+export interface WindowDashboardService {
+  readonly cards: WindowTable;
+}
+
 // 设置页(预装的设置页组件提供，要 inject)：节和配置项在不在设置页改
 export interface SettingsSection {
   id: string;
@@ -632,6 +636,7 @@ export interface WindowServices {
   usage: WindowUsageService;         // 组件提供，要 inject
   components: WindowComponentsService;   // 组件管理提供，要 inject
   settings: WindowSettingsService;   // 设置组件提供，要 inject
+  dashboard: WindowDashboardService;     // 仪表盘提供，要 inject
   config: Record<string, unknown>;   // 设置(已补默认值，不含 secret)
   log(text: string, level?: LogLevel): void;   // 写进运行日志；级别默认 info
 }

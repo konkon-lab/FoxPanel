@@ -17,7 +17,7 @@
 | 组件 | 页面 id | 侧栏 order | 提供的服务 | 内容 |
 |---|---|---|---|---|
 | `yanuo.window-shell` 主窗口外壳 | | | | 插槽 `layout` |
-| `yanuo.window-dashboard` 仪表盘 | `home` | 0 | | 快捷设置卡和别的组件放进来的卡片 |
+| `yanuo.window-dashboard` 仪表盘 | `home` | 0 | `dashboard` | 快捷设置卡和别的组件放进来的卡片 |
 | `yanuo.window-components` 组件管理 | `components` | 1 | `components` | 分组树、组件详情、分组页 |
 | `yanuo.window-market` 市场 | `market` | 1.5 | | 见 [组件市场](market.md) |
 | `yanuo.window-packages` 依赖管理 | `packages` | 2 | | 组件和版本的表格 |
@@ -158,13 +158,12 @@
 
 **页面**：`ctx.window.page({ id, title, icon, component, order? })`。侧栏按 `order` 从小到大排，相同时按组件顺序；`component` 铺满内容区。页面 `id` 已经被别的组件占用时这次登记不生效，写一行警告日志；同一个组件再次登记同一个 `id` 时替换原来的。
 
-**插槽**：`ctx.window.slot({ type, component, order?, area? })`，同一个插槽里按 `order`、再按组件顺序排。
+**插槽**：`ctx.window.slot({ type, component, order? })`，由宿主画，同一个插槽里按 `order`、再按组件顺序排。各页面里的内容不经插槽，用页面组件自己的登记表(见下)。
 
-| `type` | 位置 | 绘制方 | 预装组件放的内容 |
-|---|---|---|---|
-| `layout` | 铺满窗口的外壳；有几个时用排最前的一个 | 宿主 | 外壳组件的顶栏、侧栏、内容区、状态栏 |
-| `app` | 整个窗口上，全部显示 | 宿主 | 设置组件的关闭询问对话框和新版本弹窗 |
-| `dashboard` | 仪表盘的一张卡片，`area` 是 `left` / `right` 列(没写为 `left`) | 仪表盘 | 用量组件的今日费用(左 0)、费用 · 近 14 天(左 10)、本月费用(右 0) |
+| `type` | 位置 | 预装组件放的内容 |
+|---|---|---|
+| `layout` | 铺满窗口的外壳；有几个时用排最前的一个 | 外壳组件的顶栏、侧栏、内容区、状态栏 |
+| `app` | 整个窗口上，全部显示 | 设置组件的关闭询问对话框和新版本弹窗 |
 
 **设置页**：`ctx.window.settings({ id, title, order?, keys?, component? })`，见下面「设置页」。
 
@@ -174,6 +173,8 @@
 - 同一个组件往同一张表里再次登记同一个 Vue 组件时替换原来的。提供表的组件重新加载后，登记方的 `ctx.inject` 回调会再次运行，登记不重复，内容也不中断。
 - 登记方重新加载时整批替换，画着的内容不重新挂载，里面正在编辑的草稿保留(`test/core-tables.test.ts`)。
 - `component` 缺失，或 `table` 不是 `createTable()` 建的，写一行警告 `invalid registration`，不登记。
+
+预装组件的登记表有两张：组件管理的 `components` 服务里的 `sections`(组件详情里的一节)，仪表盘的 `dashboard` 服务里的 `cards`(仪表盘上的一张卡片)。
 
 ### 跳转
 
@@ -214,13 +215,13 @@
 - 标题旁是每日一言(`components/window-dashboard/src/quote.ts`)：从一言接口 `https://v1.hitokoto.cn` 取一句(文学、诗词、哲学三类，超时 5 秒)，当天的那一句缓存在 `localStorage` 的 `foxpanel.quote`；取不到时按日期从内置的 7 句里选。
 - 下面两列卡片，左列宽(1.7 : 1)，两列等高，左列底部保留一处空位。每列的卡片有两种来源，放在一起按 `order` 排：
   - 组件清单的 `dashboard` 声明(格式见 [组件格式](components.md))：一张快捷设置卡(`components/window-dashboard/src/ConfigCard.vue`)。标题旁按声明放组件开关(`toggle`)或「前往设置 →」(`link`，跳到组件详情)，下面按 `keys` 列出这个组件的设置项，开关画成开关，其余都画成下拉(`custom: true` 的选择项能输入值)；改了立即保存。组件关着时卡片也显示。
-  - 别的组件用插槽 `dashboard` 放进来的卡片。
+  - 别的组件放进来的卡片：仪表盘提供主窗口服务 `dashboard`(`WindowDashboardService`)，`cards` 是一张登记表(见「登记表」)，用 `ctx.window.add(sub.dashboard.cards, { component, area?, order? })` 往里放一张，`area` 是 `left` / `right` 列(没写为 `left`)，要撑满剩余高度的卡片自己设 `flex: 1`。登记方清单写 `requires: { "dashboard": { "optional": true } }`。
 
 预装组件给仪表盘的卡片：
 
 | 列 | order | 卡片 | 来自 |
 |---|---|---|---|
-| 左 | 0 | 今日费用 | 用量组件的插槽，见 [用量和费用](usage.md) |
+| 左 | 0 | 今日费用 | 用量组件，见 [用量和费用](usage.md) |
 | 左 | 10 | 费用 · 近 14 天 | 同上 |
 | 右 | 0 | 本月费用 | 同上 |
 | 右 | 10 | 翻译：翻译服务、目标语言，标题旁是翻译组件的开关 | `yanuo.mt` 的清单 |
@@ -230,7 +231,7 @@
 
 `components/window-components`，页面 `components`。左边是组件树(`components/window-components/src/CompTree.vue`，宽 228px)，右边是选中的组件(同目录的 `CompView.vue`)或分组(`GroupView.vue`)。本页仅负责界面：开关、顺序、分组、设置、安装和卸载的规则在主进程，见 [组件管理](component-manager.md)。
 
-它提供主窗口服务 `components`(`WindowComponentsService`：各级的全部分组 `tree`(每个带上级分组的 key 和直接在它里面的组件)、显示名、安装菜单和流程、最近一次操作的错误)，依赖管理和依赖图用它。
+它提供主窗口服务 `components`(`WindowComponentsService`：各级的全部分组 `tree`(每个带上级分组的 key 和直接在它里面的组件)、显示名、组件详情各节的登记表 `sections`、安装菜单和流程、最近一次操作的错误)，依赖管理、依赖图和往组件详情里放内容的组件用它。
 
 ### 组件树
 
