@@ -655,6 +655,7 @@ export interface WindowServices {
   id: string;                        // 本组件 id
   window: WindowService;
   i18n: WindowI18nService;
+  storage: StorageService;
   bus: BusService;
   state: ReadStateService;           // 本组件主进程部分发布的状态
   usage: WindowUsageService;         // 组件提供，要 inject

@@ -155,7 +155,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 ## 主窗口页面组件(WindowContext)
 
-主窗口里的代码(清单的 `window` 入口，哪种组件都能写)获得 `WindowContext`：`id`、`config`(不含 secret)、`log`、`bus`、`state`(本组件主进程部分的状态，见「ctx.state」)、`window`、`i18n`，没有 `ctx.storage`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
+主窗口里的代码(清单的 `window` 入口，哪种组件都能写)获得 `WindowContext`：`id`、`config`(不含 secret)、`storage`(本组件的数据，见「ctx.storage」)、`log`、`bus`、`state`(本组件主进程部分的状态，见「ctx.state」)、`window`、`i18n`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
 
 `ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`app` 整个窗口上的内容、`layout` 铺满窗口的外壳)；`ctx.window.settings({ id, title, order?, keys?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
 
@@ -913,7 +913,7 @@ ctx.effect(() => mic.watch(state => ctx.log(`virtual microphones: ${state.mics.f
 
 ### ctx.storage
 
-组件自己的数据，键值都是 JSON，页面和主进程两边是同一份，存在 `%APPDATA%\FoxPanel\component-data\<id>.json`，存成 JSON 后最多 1024 × 1024 个字符(UTF-16 码元)，卸载组件时删掉。面板页面、媒体页面和组件进程里的组件有，主窗口组件没有。面板页面和媒体页面里宿主只放行这一页加载的组件的读写，无法读取或修改其他组件的数据。
+组件自己的数据，键值都是 JSON，存在 `%APPDATA%\FoxPanel\component-data\<id>.json`，存成 JSON 后最多 1024 × 1024 个字符(UTF-16 码元)，卸载组件时删除。主窗口、面板页面、画布页面、媒体页面和组件进程里都有，同一个组件读写的是同一份。面板页面、画布页面和媒体页面里宿主只放行这一页加载的组件的读写，无法读取或修改其他组件的数据。
 
 ```js
 await ctx.storage.set('phrases', ['你好', '晚安']);

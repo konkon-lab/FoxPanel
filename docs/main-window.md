@@ -137,7 +137,7 @@
 
 `windows.ts` 对每一项：
 
-1. 从 Cordis 根上下文分出一个子上下文，带上 `id`、`config`、`log`、`bus`、`state`、`window`、`i18n`(类型 `WindowContext`，见 [SDK](sdk.md))。
+1. 从 Cordis 根上下文分出一个子上下文，带上 `id`、`config`、`storage`、`log`、`bus`、`state`、`window`、`i18n`(类型 `WindowContext`，见 [SDK](sdk.md))。
 2. `import` 入口，把默认导出当插件装上。入口没有默认导出或加载出错时写一行错误日志 `page load failed: …`，别的组件照常。
 3. 加载期间的登记(含 `ctx.inject` 回调里经服务做的)暂存，加载完成后整批放进各登记表；之后登记的直接进表。登记函数都返回撤销函数。重新加载的组件从卸载开始到加载完成，表里旧的各项保持不变，撤销它们不起作用，加载完成时整批替换。
 

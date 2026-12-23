@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { watch } from 'vue';
+import type { StorageService } from '@konkon-lab/foxpanel-sdk';
 import type { CodeComponent } from '../src/shared/types.ts';
 
 // 组件入口：data: 地址的模块，经 globalThis.__win 和测试互通
@@ -35,16 +36,23 @@ const S = mod(`export default { name: 's', apply(ctx, config) {
   ctx.provide('settings', {});
   ctx.window.page({ id: 'settings', title: 'S' + config.n, icon: {}, component: {} });
 } }`);
+// x.d：把自己的数据接口交给测试
+const D = mod(`export default { name: 'd', apply(ctx) { globalThis.__win.storage = ctx.storage; } }`);
 
 const logs: string[] = [];
 let reloads = 0;                                             // 整页重新加载的次数
 let pushPlan: (plan: CodeComponent[]) => void = () => undefined;
 const config = { a: 0, c: 0, s: 0 };                         // x.a、x.c、x.s 的设置里的 n
 const comp = (id: string, url: string, cfg: Record<string, unknown> = {}): CodeComponent => ({ id, name: id, config: cfg, url });
-const plan = (): CodeComponent[] => [comp('x.a', A, { n: config.a }), comp('x.b', B), comp('x.c', C, { n: config.c }), comp('x.s', S, { n: config.s })];
+const plan = (): CodeComponent[] => [comp('x.a', A, { n: config.a }), comp('x.b', B), comp('x.c', C, { n: config.c }), comp('x.s', S, { n: config.s }), comp('x.d', D)];
+const stored: unknown[][] = [];                              // 组件数据的调用：[组件 id, 操作]
 
 Object.assign(globalThis, {
   window: { fox: {
+    storageCall: (id: string, op: { op: string }): Promise<unknown> => {
+      stored.push([id, op]);
+      return Promise.resolve(op.op === 'get' ? 7 : undefined);
+    },
     logWrite: (source: string, text: string, level?: string): void => { logs.push(`${source} [${level ?? 'info'}] ${text}`); },
     busSend: (): void => undefined,
     onBus: (): void => undefined,
@@ -70,6 +78,7 @@ const shared = {
   undoB3: null as (() => void) | null,
   runs: 0,                    // x.c 的 inject 回调跑过的次数
   during: [] as string[][],   // x.a 每次 apply 时登记表里的页面
+  storage: null as StorageService | null,   // x.d 的 ctx.storage
   pages,
 };
 Object.assign(globalThis, { __win: shared });
@@ -101,6 +110,19 @@ test('主窗口登记表：两个组件同时加载并争用同一页面 id，�
   assert.deepEqual(slots(), ['layout@x.a']);
   assert.deepEqual(settings(), ['s@x.b', 'general@x.c']);
   assert.deepEqual(logs, ['x.b [warn] page id home is already taken']);
+});
+
+test('主窗口组件的 ctx.storage：读写交给宿主，组件 id 固定为自己的', async () => {
+  const { storage } = shared;
+  assert.ok(storage);
+  assert.equal(await storage.get('n'), 7);
+  await storage.set('n', { a: 1 });
+  await storage.delete('n');
+  assert.deepEqual(stored, [
+    ['x.d', { op: 'get', key: 'n' }],
+    ['x.d', { op: 'set', key: 'n', value: { a: 1 } }],
+    ['x.d', { op: 'delete', key: 'n' }],
+  ]);
 });
 
 test('主窗口登记表：组件重新加载后旧登记整批替换，新的加载完之前旧页面还在', async () => {

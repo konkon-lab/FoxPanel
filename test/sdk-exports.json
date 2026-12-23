@@ -234,6 +234,7 @@
     "market",
     "settings",
     "state",
+    "storage",
     "usage",
     "window"
   ]
