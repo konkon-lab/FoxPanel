@@ -2,7 +2,7 @@
 // 经 levers 模块导入用户词库。只在输入法工作线程里用(部署会阻塞数秒)。
 
 import type { CandidateItem } from '@konkon-lab/foxpanel-sdk';
-import koffi from './koffi.ts';
+import koffi from '../../_shared/worker-koffi.ts';
 
 const Bool = 'int';
 const RimeTraits = koffi.struct('RimeTraits', {

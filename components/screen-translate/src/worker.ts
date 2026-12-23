@@ -3,11 +3,11 @@
 
 import { parentPort, type TransferListItem, workerData } from 'node:worker_threads';
 import { errorText } from '../../_shared/util.ts';
+import koffi from '../../_shared/worker-koffi.ts';
 import { netsOf } from './ocr-onnx.ts';
 import type { FromWorker, Setup, ToWorker } from './ocr-protocol.ts';
 import { runsOf } from './ocr-runs.ts';
 import { loadRuntime } from './ort.ts';
-import koffi from './worker-koffi.ts';
 
 const port = parentPort;
 if (!port) throw new Error('worker.ts must run in a worker thread');

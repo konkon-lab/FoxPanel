@@ -42,7 +42,7 @@
 | `state.ts`、`channels.ts` | 发给结果面板和主窗口部分的状态(`Shared`)的格式和收窄；各部分之间的总线频道 |
 | `ocr-models.ts` | 各组识别模型的文件名、字节数、sha256、下载地址，模型、运行库、字典各在哪个文件夹 |
 | `ocr-client.ts`、`ocr-protocol.ts` | 工作线程的调用端(`connect`、`OcrPort`)；主进程部分和线程之间的消息 |
-| `worker.ts`、`worker-koffi.ts`、`ocr-runs.ts` | 线程入口；线程里按主线程给的地址加载 koffi；线程中的消息接收端(识别、释放模型、关闭按序执行) |
+| `worker.ts`、`ocr-runs.ts` | 线程入口(koffi 由 `components/_shared/worker-koffi.ts` 按主线程给的地址加载)；线程中的消息接收端(识别、释放模型、关闭按序执行) |
 | `ocr-flow.ts`、`ocr-enhance.ts`、`ocr-image.ts`、`ocr-db.ts`、`ocr-ctc.ts` | 一次识别的流程；识别之前对位图的处理；图像的缩放、取出一行、两个模型的输入；检测模型输出的后处理；识别模型输出的解码 |
 | `ocr-engine.ts`、`ocr-onnx.ts`、`ort.ts`、`ort-api.ts` | 模型和字典的持有(`Nets`)和它的实现；ONNX Runtime C 接口的绑定；`OrtApi` 函数表的顺序(`scripts/gen-ort.ts` 生成) |
 | `canvas.ts` | 译文页 |

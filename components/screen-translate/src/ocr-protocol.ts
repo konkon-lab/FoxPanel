@@ -1,12 +1,12 @@
 // 主进程部分和识别文字的工作线程之间的消息。job 是主进程部分给一次识别起的编号(每次加 1)。
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
+import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
 import type { Enhance } from './settings.ts';
 
 // 工作线程启动时获得的参数
-export interface Setup {
-  koffi: string;     // 程序自带的 koffi 模块的地址(file://)：组件装在数据文件夹里，找不到程序的 node_modules
-  dll: string;       // onnxruntime.dll 的路径
+export interface Setup extends KoffiSetup {
+  dll: string;      // onnxruntime.dll 的路径
   threads: number;   // 一个模型里用的线程数
   gpu: boolean;      // 模型在显卡上运行
 }

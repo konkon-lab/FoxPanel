@@ -36,7 +36,7 @@
 | `settings.ts` | 键盘设置的默认值和校验 |
 | `imepack.ts` | 清单 `contributes.keyboard` 的校验，当前语言和模式 |
 | `langs.ts` | 语言组件的 rime 文件同步进用户目录 |
-| `client.ts`、`worker.ts`、`protocol.ts`、`rime.ts`、`koffi.ts` | rime 工作线程：调用端、线程入口、消息、librime 绑定 |
+| `client.ts`、`worker.ts`、`protocol.ts`、`rime.ts` | rime 工作线程：调用端、线程入口、消息、librime 绑定(线程里的 koffi 由 `components/_shared/worker-koffi.ts` 加载) |
 | `hangul.ts`、`korean.ts`、`hanja.ts` | 韩文两套式拼字、韩文输入、韩文汉字词库 |
 | `sogou.ts` | 搜狗用户词库的解析 |
 | `window.ts`、`LangSection.vue`、`state.ts`、`channels.ts`、`locales.ts`、`i18n.ts` | 主窗口部分和它用的总线频道、文案 |

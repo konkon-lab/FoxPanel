@@ -2,6 +2,7 @@
 
 import { Worker } from 'node:worker_threads';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
 import type { ImeMessage, ImeReply, ImeRequest, ImeResult } from './protocol.ts';
 
 // 键盘服务使用的接口(测试中以模拟实现代替)
@@ -20,7 +21,7 @@ export class ImeClient implements ImePort {
 
   // koffi = 程序自带的 koffi 模块地址(工作线程用它加载)
   constructor(file: string, koffi: string, log: MainContext['log']) {
-    this.worker = new Worker(file, { workerData: { koffi } });
+    this.worker = new Worker(file, { workerData: { koffi } satisfies KoffiSetup });
     this.worker.on('message', (m: ImeMessage) => {
       const p = this.pending.get(m.id);
       if (!p) return;
