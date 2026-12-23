@@ -408,7 +408,7 @@ test('一帧出错：断开，这一帧取出了的等结果的指令(执行到�
   ]);
 });
 
-test('组件死了：主线程转告的进程停了、进程句柄有信号、心跳 5 秒没变，三路都收回它的悬浮窗口并放掉段', () => {
+test('组件死了：主线程转告的进程退出了、进程句柄有信号、心跳 5 秒没变，三路都收回它的悬浮窗口并放掉段', () => {
   const r = rig();
   const layer = { key: 'p', source: { image: 'dot' }, place: { space: 'standing' as const, mat: HEAD }, meters: 0.1, shown: true };
   const a = r.acquire('a.one', {}, 501);

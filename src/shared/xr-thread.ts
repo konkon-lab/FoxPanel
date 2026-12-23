@@ -48,7 +48,7 @@ export type ToRuntime =
   // 组件 component 的第 lease 次取用：pid、created 是它所在进程的 pid 和创建时间(FILETIME，十进制)
   | { t: 'acquire'; component: string; lease: number; pid: number; created: string; options: XrOptions }
   | { t: 'release'; component: string; lease: number }
-  // 组件进程停了：在停止(卸载完组件后才真的退出)或已退出，这个进程里的取用都不算了
+  // 组件进程退出了：这个进程里尚未放掉的取用均不再有效
   | { t: 'left'; pid: number }
   | { t: 'fragments'; fragments: XrFragment[] }                    // 装着的组件变了
   // 页面的一帧：id 是页面 id(面板 id，或画布页面的「组件 id/入口路径」)，handle 是共享纹理的 NT 句柄(本进程里的，十进制)

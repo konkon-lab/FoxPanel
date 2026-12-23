@@ -163,20 +163,30 @@ test('取用的核对：组件不在发消息的进程里时不理，选项不�
   ]);
 });
 
-test('放掉和进程退出：只有取用它的进程、当前的取用能放掉；进程停了时发 left，它的取用不再重新取用', () => {
+test('放掉和进程退出：只有取用它的进程、当前的取用能放掉，组件已移出进程的组件列表时仍可放掉；进程退出时发 left，它的取用不再重新取用', () => {
   const r = rig();
   const a = new FakeHost(41, ['a.x', 'a.y']);
   const b = new FakeHost(42, ['a.z']);
+  const other = new FakeHost(43, ['a.z']);
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: {} }, a);
   r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: {} }, a);
   r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 1, options: {} }, b);
   const { worker, port } = r.last();
   port.sent.splice(0);
-  r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 1 }, new FakeHost(43, ['a.z']));
+  r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 1 }, other);
   r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 7 }, b);
+  assert.deepEqual(port.sent, []);
+  // 组件卸载中、进程在停止：组件已不在进程的组件列表里，它的放掉仍转给运行时；这时的取用不理
+  b.ids.delete('a.z');
   r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 1 }, b);
-  r.xr.hostGone(a);
-  r.xr.hostGone(a);
+  r.xr.message({ t: 'xrAcquire', component: 'a.z', lease: 2, options: {} }, b);
+  // 别的进程发来的放掉不改变迟到的段交给谁：仍交给取用它的进程
+  r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 1 }, other);
+  port.reply({ t: 'linked', component: 'a.z', lease: 1, mapping: '12', event: '16', size: 4096 });
+  assert.deepEqual([b.sent.map(m => m.t), other.sent], [['xrLink'], []]);
+  r.xr.hostExited(a);
+  r.xr.hostExited(a);
+  r.xr.hostExited(b);
   assert.deepEqual(port.sent, [{ t: 'release', component: 'a.z', lease: 1 }, { t: 'left', pid: 41 }]);
   // 重起后没有要重新取用的组件，计时到了也不起线程
   worker.exit(1);
@@ -231,8 +241,8 @@ test('取用编号：再取用时先放掉原来的；已放掉的取用的段�
   assert.deepEqual(readFromRuntime({ t: 'released', component: 'a.x', lease: 1 }), { t: 'released', component: 'a.x', lease: 1 });
   assert.equal(readFromRuntime({ t: 'released', component: 'a.x' }), null);
   host.sent.pop();
-  // 进程停了之后，迟到的段不交
-  r.xr.hostGone(host);
+  // 进程退出之后，迟到的段不交
+  r.xr.hostExited(host);
   port.reply({ t: 'linked', component: 'a.x', lease: 3, mapping: '14', event: '18', size: 4096 });
   assert.equal(host.sent.length, 2);
 });
@@ -259,7 +269,7 @@ test('线程意外退出：立刻释放没回执的帧、告诉取用着的组�
   assert.deepEqual([host.sent.length, r.state.lost], [1, 1]);
 });
 
-test('放掉的回话：运行时回 released 时转给发放掉的进程，各回一次；线程在回话之前退出时由主线程回；进程停了的不回；线程没在跑时再取用，原来的取用直接回', () => {
+test('放掉的回话：运行时回 released 时转给发放掉的进程，各回一次；线程在回话之前退出时由主线程回；进程退出了的不回；线程没在跑时再取用，原来的取用直接回', () => {
   const r = rig();
   const host = new FakeHost(41, ['a.x', 'a.y']);
   const gone = new FakeHost(42, ['a.z']);
@@ -272,10 +282,10 @@ test('放掉的回话：运行时回 released 时转给发放掉的进程，各�
   port.reply({ t: 'released', component: 'a.x', lease: 1 });
   port.reply({ t: 'released', component: 'a.x', lease: 8 });
   assert.deepEqual(host.sent, [{ t: 'xrReleased', component: 'a.x', lease: 1 }]);
-  // a.y 再取用：原来的取用等回话；a.z 放掉后进程停了
+  // a.y 再取用：原来的取用等回话；a.z 放掉后进程退出
   r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 5, options: {} }, host);
   r.xr.message({ t: 'xrRelease', component: 'a.z', lease: 3 }, gone);
-  r.xr.hostGone(gone);
+  r.xr.hostExited(gone);
   host.sent.splice(0);
   worker.exit(1);
   assert.deepEqual(host.sent, [{ t: 'xrReleased', component: 'a.y', lease: 2 }, { t: 'xrDown', component: 'a.y', lease: 5 }]);

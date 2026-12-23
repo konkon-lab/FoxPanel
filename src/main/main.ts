@@ -406,8 +406,8 @@ function newHost(): ComponentHosts {
     gone: h => {
       relay.hostGone(h);
       panels.hostGone(h);
-      xr.hostGone(h);
     },
+    exited: h => xr.hostExited(h),
     panels: (m, h) => panels.message(m, h),
     panelList: () => panels.list,
     info: () => appBridge.info(),
@@ -643,7 +643,7 @@ async function boot(): Promise<void> {
 }
 
 // 清理并退出：停止定时器、托盘、组件管理、媒体页面、组件进程、VR 运行时、面板页面；组件进程卸载完组件、运行时收尾后程序才退出。
-// 组件进程先停：组件卸载时还用得上运行时(放掉悬浮层、写进游玩空间的偏移)和面板页面；
+// 组件进程先停：停止中的进程对运行时的取用保留到它放掉或退出，组件卸载时仍可使用运行时(放掉悬浮层、写进游玩空间的偏移)；
 // 运行时在它们之后停，它的线程退出后交给它的帧才统一释放，之后销毁页面
 async function shutdown(): Promise<void> {
   if (stopped) return;

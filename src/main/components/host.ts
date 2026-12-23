@@ -53,7 +53,8 @@ export interface HostDeps {
   state(id: string, value: unknown): void;             // 组件的状态(null = 清空) → 该组件在主窗口和面板页面里的部分
   changed(): void;                                     // 状态、加载错误变了
   logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
-  gone(host: ComponentHost): void;                     // 该进程已停止或退出
+  gone(host: ComponentHost): void;                     // 该进程开始停止或已意外退出：其远程服务、面板页面不再有效
+  exited(host: ComponentHost): void;                   // 该进程已退出(停止的进程在卸载完组件、退出之后)：其对 VR 运行时的取用不再有效
   panels(m: PanelRequest, host: ComponentHost): void;           // 组件对面板页面、画布页面的操作
   panelList(): PanelInfo[];                                     // 当前的面板目录(进程启动时带给它)
   info(): AppInfo;                                              // 当前的应用信息(进程启动时带给它)
@@ -144,7 +145,7 @@ export class ComponentHost {
     });
   }
 
-  // 进程已退出或正在停止：清除其上报的状态栏项，其中运行的组件按不再运行处理，通知宿主
+  // 进程已意外退出或开始停止：清除其上报的状态栏项，其中运行的组件按不再运行处理，通知宿主
   private detach(): void {
     this.proc = null;
     this.items.clear();
@@ -167,12 +168,14 @@ export class ComponentHost {
     this.running = next;
   }
 
-  // 停止进程：令其卸载全部组件，卸载完成或超过 STOP_MS 后结束进程。期间仅处理其组件数据、日志和异常消息
+  // 停止进程：令其卸载全部组件，卸载完成或超过 STOP_MS 后结束进程。期间仅处理其组件数据、日志、异常消息和 VR 运行时取用的放掉；
+  // 进程退出时才通知 exited：组件卸载时仍可使用它取用的 VR 运行时
   private end(): void {
     const p = this.proc;
     if (!p) return;
     this.detach();
     const leaving = new Promise<void>(resolve => {
+      let exited = false;
       const cancel = this.deps.setTimer(() => {
         this.deps.log(`component host did not unload in ${STOP_MS / 1000}s, killing it`, 'warn');
         p.kill();
@@ -182,10 +185,12 @@ export class ComponentHost {
         if (m?.t === 'stopped') {
           cancel();
           p.kill();
-        } else if (m) this.onLeaving(p, m);
+        } else if (m) this.onLeaving(p, m, exited);
       });
       p.on('exit', () => {
         cancel();
+        exited = true;
+        this.deps.exited(this);
         resolve();
       });
     });
@@ -202,11 +207,14 @@ export class ComponentHost {
     return null;
   }
 
-  // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入
-  private onLeaving(p: HostProcess, m: FromProcess): void {
+  // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入。
+  // exited 为真表示进程已退出：其取用已失效，迟到的放掉不转交(各进程的取用编号均从 1 起，本宿主随后启动的进程可能有同编号的取用)
+  private onLeaving(p: HostProcess, m: FromProcess, exited: boolean): void {
     if (m.t === 'log') this.deps.log(m.text, m.level ?? 'info', m.id);
     else if (m.t === 'exception') this.deps.diagnostics.add({ type: 'error', process: 'component', ...exceptionSummary(m.stack) });
-    else if (m.t === 'storage') {
+    else if (m.t === 'xrRelease') {
+      if (!exited) this.deps.xr(m, this);
+    } else if (m.t === 'storage') {
       const installed = this.deps.info().components.some(c => c.id === m.id);
       p.postMessage(installed ? this.stored(m) : { t: 'reply', req: m.req, value: null, error: '组件已卸载' } satisfies ToProcess);
     }
@@ -239,6 +247,7 @@ export class ComponentHost {
     p.on('exit', code => {
       if (this.proc !== p) return;
       this.detach();
+      this.deps.exited(this);
       this.deps.diagnostics.add({
         type: 'crash', process: 'component', reason: 'unexpected-exit', exitCode: code,
         ...this.source(this.components.length === 1 ? this.components[0]?.id : undefined),

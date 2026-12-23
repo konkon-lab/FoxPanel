@@ -495,7 +495,9 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   // 组件进程：退出时撤销其提供的远程服务，状态变化时仅重发组件列表(应用信息不含组件进程上报的内容)；
   // 它发来的远程服务消息和通用请求各交给对应的部分
   const hostDeps = functionSource(main, 'newHost');
-  assert.match(hostDeps, /gone: h => \{\n\s+relay\.hostGone\(h\);\n\s+panels\.hostGone\(h\);/);
+  assert.match(hostDeps, /gone: h => \{\n\s+relay\.hostGone\(h\);\n\s+panels\.hostGone\(h\);\n\s+\},\n/);
+  // VR 运行时的取用保留到组件进程退出：停止中的进程卸载组件时仍可使用运行时
+  assert.match(hostDeps, /\n    exited: h => xr\.hostExited\(h\),\n/);
   assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
   assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
   for (const line of ['info: () => appBridge.info(),', 'relay: (m, h) => relay.message(m, h),', 'request: (m, h) => appBridge.message(m, h),', 'panels: (m, h) => panels.message(m, h),', 'panelList: () => panels.list,']) assert.ok(hostDeps.includes(line), line);

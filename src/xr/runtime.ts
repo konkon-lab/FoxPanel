@@ -207,7 +207,7 @@ export class Runtime {
         this.deps.post({ t: 'released', component: m.component, lease: m.lease });
         return;
       case 'left':
-        for (const c of [...this.clients.values()]) if (c.pid === m.pid) this.drop(c.component, 'its process stopped');
+        for (const c of [...this.clients.values()]) if (c.pid === m.pid) this.drop(c.component, 'its process exited');
         return;
       case 'fragments': return this.setFragments(m.fragments);
       case 'frame': return this.frame(m.id, m.seq, m.handle, m.width, m.height);

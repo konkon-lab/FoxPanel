@@ -1,5 +1,5 @@
 // VR 运行时在主线程一侧的适配：第一个组件取用时起运行时的工作线程，经专用的 MessagePort 交给它开始时要的东西；
-// 组件进程的取用、放掉核对后带上进程的 pid 和创建时间转给它，它复制好的段和事件转回对应的进程；组件进程停了时告诉它。
+// 组件进程的取用、放掉核对后带上进程的 pid 和创建时间转给它，它复制好的段和事件转回对应的进程；组件进程退出时告诉它。
 // 线程意外退出时立刻让面板页面停止交帧、释放没回执的帧，告诉取用着的组件(xrDown)，隔 RESTART_MS 重起并为它们重新取用；
 // CRASH_WINDOW_MS 内退出 CRASH_MAX 次就停下，由状态栏的一项手动重启。停下期间取用照常记下，重启时为它们重新取用。
 // 这里不导入 electron。
@@ -124,7 +124,7 @@ export class XrThread {
   private readonly deps: XrThreadDeps;
   private link: XrLink | null = null;
   private readonly leases = new Map<string, Lease>();   // 组件 id → 它现在的取用
-  private readonly hosts = new Map<string, XrHost>();   // 组件 id → 它最近发来消息的进程(交回已放掉的取用的句柄用)
+  private readonly hosts = new Map<string, XrHost>();   // 组件 id → 它最近一次取用所在的进程(交回已放掉的取用的句柄用)
   // 「组件 id 取用编号」→ 让运行时放掉了、等它回话的一次取用和它所在的进程
   private readonly releasing = new Map<string, { host: XrHost; component: string; lease: number }>();
   private fragmentList: XrFragment[] = [];
@@ -141,13 +141,15 @@ export class XrThread {
     this.deps = deps;
   }
 
-  // 组件进程发来的取用、放掉。组件要在这个进程里；新的取用替掉这个组件之前的取用。
+  // 组件进程发来的取用、放掉。取用的组件要在这个进程里，新的取用替掉这个组件之前的取用；
+  // 放掉只核对是否为这个进程的当前取用：组件已移出进程的组件列表(卸载中、进程在停止)时仍处理。
   // 取用的选项不合格、进程打不开时回 xrFailed，这次取用不记；运行时停下了时照常记下，手动重启时为它取用
   message(m: XrRequest, host: XrHost): void {
     const { component, lease } = m as { component: unknown; lease: unknown };
-    if (typeof component !== 'string' || !host.runs(component) || !isSeq(lease)) return;
-    this.hosts.set(component, host);
+    if (typeof component !== 'string' || !isSeq(lease)) return;
     if (m.t === 'xrRelease') return this.release(component, lease, host);
+    if (!host.runs(component)) return;
+    this.hosts.set(component, host);
     const old = this.leases.get(component);
     if (old) {
       this.leases.delete(component);
@@ -188,8 +190,8 @@ export class XrThread {
     waiting.host.post({ t: 'xrReleased', component: waiting.component, lease: waiting.lease });
   }
 
-  // 一个组件进程在停止或退出了：它的取用都不算了，告诉运行时这个进程停了(left)
-  hostGone(host: XrHost): void {
+  // 一个组件进程退出了：它尚未放掉的取用均不再有效，告诉运行时这个进程退出了(left)
+  hostExited(host: XrHost): void {
     const pids = new Set<number>();
     for (const [component, lease] of this.leases) {
       if (lease.host !== host) continue;

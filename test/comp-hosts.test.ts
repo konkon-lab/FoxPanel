@@ -22,6 +22,7 @@ interface Rig {
   info(next: AppInfo): void;      // 更换 deps.info 的返回值
   changed(): number;              // deps.changed 被调了几次
   gone: ComponentHost[];          // deps.gone 收到的进程
+  exited: ComponentHost[];        // deps.exited 收到的进程
   bus: [string, unknown][];       // 转给页面的总线消息
   states: [string, unknown][];    // deps.state 收到的组件状态
   relay: [RelayRequest, ComponentHost][];     // deps.relay 收到的消息和发它的进程
@@ -54,6 +55,7 @@ function rig(t: TestContext): Rig {
   let changed = 0;
   let info = INFO;
   const gone: ComponentHost[] = [];
+  const exited: ComponentHost[] = [];
   const bus: [string, unknown][] = [];
   const states: [string, unknown][] = [];
   const relay: Rig['relay'] = [];
@@ -82,6 +84,7 @@ function rig(t: TestContext): Rig {
     log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
     logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
     bus: (channel, data) => bus.push([channel, data]), state: (id, value) => states.push([id, value]), changed: () => { changed++; }, gone: h => gone.push(h),
+    exited: h => exited.push(h),
     info: () => info, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
     xr: (m, h) => xr.push([m, h]),
     virtualMic: {
@@ -101,7 +104,7 @@ function rig(t: TestContext): Rig {
     for (const p of electron.forked) p.emit('exit', 0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, info: next => { info = next; }, changed: () => changed, gone, bus, states, relay, requests, panels, xr, logged, unwatched, mic, world };
+  return { hosts, info: next => { info = next; }, changed: () => changed, gone, exited, bus, states, relay, requests, panels, xr, logged, unwatched, mic, world };
 }
 
 // 状态栏项
@@ -126,11 +129,11 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   assert.equal(own?.killed, true);
   assert.equal(shared?.killed, false);
   assert.equal(r.changed(), before + 1);
-  assert.equal(r.gone.length, 1);
+  assert.deepEqual([r.gone.length, r.exited.length], [1, 0]);
   assert.deepEqual([...r.hosts.items], []);
-  // 被停止的进程退出：不视为崩溃，不重启
+  // 被停止的进程退出：不视为崩溃，不重启；这时才通知进程已退出
   own?.emit('exit', 0);
-  assert.deepEqual([electron.forked.length, r.hosts.status, r.gone.length], [2, 'running', 1]);
+  assert.deepEqual([electron.forked.length, r.hosts.status, r.gone.length, r.exited.length], [2, 'running', 1, 1]);
   // 计划没变：不通知
   r.hosts.load([comp('a.x')]);
   assert.equal(r.changed(), before + 1);
@@ -142,7 +145,7 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   assert.equal(r.changed(), before + 1);
 });
 
-test('停止进程：等待组件卸载期间处理其组件数据和日志，其余消息忽略；组件已卸载的数据不写入；超过 5 秒时结束进程', t => {
+test('停止进程：等待组件卸载期间处理其组件数据和日志，总线消息和状态栏项不处理；组件已卸载的数据不写入；超过 5 秒时结束进程', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = rig(t);
   const info: AppInfo = { ...INFO, components: [{ id: 'a.own' } as AppInfo['components'][number]] };
@@ -235,7 +238,7 @@ test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内�
   assert.equal(r.hosts.errors.get('a.x'), 'boom');
   assert.deepEqual(r.logged, ['error a.x load failed: boom']);
   first?.emit('exit', 1);
-  assert.deepEqual([r.hosts.status, [...r.hosts.items], r.gone.length], ['restarting', [], 1]);
+  assert.deepEqual([r.hosts.status, [...r.hosts.items], r.gone.length, r.exited.length], ['restarting', [], 1, 1]);
   assert.equal(r.hosts.errors.get('a.x'), 'boom');
   t.mock.timers.tick(999);
   assert.equal(electron.forked.length, 1);
@@ -429,6 +432,34 @@ test('VR 运行时：取用和放掉原样转交宿主并附带发送方进程�
   const [ownHost, sharedHost] = [r.xr[0]?.[1], r.xr[2]?.[1]];
   assert.ok(ownHost && sharedHost && ownHost !== sharedHost && r.xr[1]?.[1] === ownHost);
   assert.deepEqual([r.relay.length, r.requests.length, r.panels.length], [0, 0, 0]);
+});
+
+test('VR 运行时的取用保留到进程退出：停止进程时不通知已退出，其组件卸载时发来的放掉仍转交、取用不转交；卸载完成、进程退出时通知一次，退出后迟到的放掉不转交；超时被结束的进程同样在退出时通知', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t);
+  r.hosts.load([comp('a.own', true), comp('a.slow', true)]);
+  const [own, slow] = electron.forked;
+  say(own, { t: 'xrAcquire', component: 'a.own', lease: 1, options: {} });
+  const ownHost = r.xr[0]?.[1];
+  r.xr.length = 0;
+  // 两个独立进程的组件停用：进程开始停止，远程服务和面板页面即刻失效，取用保留
+  r.hosts.load([]);
+  assert.deepEqual([kinds(own).at(-1), kinds(slow).at(-1), r.gone.length, r.exited.length], ['stop', 'stop', 2, 0]);
+  say(own, { t: 'xrAcquire', component: 'a.own', lease: 2, options: {} });
+  say(own, { t: 'xrRelease', component: 'a.own', lease: 1 });
+  assert.deepEqual(r.xr, [[{ t: 'xrRelease', component: 'a.own', lease: 1 }, ownHost]]);
+  say(own, { t: 'stopped' });
+  assert.deepEqual([own?.killed, r.exited.length], [true, 0]);
+  own?.emit('exit', 0);
+  assert.deepEqual(r.exited, [ownHost]);
+  say(own, { t: 'xrRelease', component: 'a.own', lease: 1 });
+  assert.equal(r.xr.length, 1);
+  // 另一个进程未在 5 秒内卸载完：被结束，退出时通知
+  t.mock.timers.tick(5000);
+  assert.deepEqual([slow?.killed, r.exited.length], [true, 1]);
+  slow?.emit('exit', 1);
+  assert.equal(r.exited.length, 2);
+  assert.notEqual(r.exited[1], ownHost);
 });
 
 // ---- 虚拟麦克风 ----
