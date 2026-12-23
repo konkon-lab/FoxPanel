@@ -1,5 +1,5 @@
-// 语音合成(主进程部分)：一个发送目标(远程服务 output)。收到发送请求时将文本交由选用的合成服务(远程服务 synthesizer 的一个提供方)合成，
-// 合成完成的音频按顺序交给媒体页部分。选用的合成服务由本组件的设置 provider 指定(组件 id，空表示未选择)。
+// 语音合成(主进程部分)：一个发送目标(远程服务 output)。收到发送请求时将文本交由选用的合成服务(远程服务 synthesizer 生效的提供方)合成，
+// 合成完成的音频按顺序交给媒体页部分。选用的合成服务是本组件的设置 provider(组件 id，空表示未选择)。
 // 所选合成服务可用(已登记并发布状态)时登记为发送目标，未选择或不可用时注销。
 // 设置 output 为 virtualMic 时声音送入虚拟麦克风：每句附带编号交给媒体页部分解码，解码所得的采样由本部分送入虚拟麦克风；
 // 此时登记为发送目标还要求编号 0 的虚拟麦克风可送入声音。
@@ -20,7 +20,7 @@ export default {
   apply(ctx: MainContext) {
     const provider = String(ctx.config['provider'] ?? '');
     const toMic = outputOf(ctx.config) === 'virtualMic';
-    const synthesizers = ctx.relay.every('synthesizer', { waitMs: SYNTHESIZE_WAIT_MS });
+    const synthesizer = ctx.relay.use('synthesizer', { waitMs: SYNTHESIZE_WAIT_MS });
     let queue = Promise.resolve();   // 合成队列，逐句处理；注销后重新登记时队列延续
     let seq = 0;                     // 送入虚拟麦克风的句子编号，从 1 起
     const feed = toMic ? micFeed(ctx.virtualMic, (text, level) => ctx.log(text, level)) : null;
@@ -33,7 +33,7 @@ export default {
     async function speak(text: string): Promise<void> {
       if (!chosen.running()) throw new Error(`${provider} is not running`);
       const started = Date.now();
-      const result: unknown = await synthesizers.call(provider, 'synthesize', text);
+      const result: unknown = await synthesizer.call('synthesize', text);
       if (!isObject(result) || !(result['audio'] instanceof Uint8Array) || typeof result['mime'] !== 'string') {
         throw new Error(`${provider} returned something other than audio`);
       }
@@ -64,7 +64,7 @@ export default {
     // 所选合成服务可用时登记；送入虚拟麦克风时登记取决于虚拟麦克风是否可送入声音，无法送入时撤销并记一行日志
     const chosen = followChosen(ctx, {
       service: 'synthesizer',
-      every: synthesizers,
+      remote: synthesizer,
       provider,
       serve: () => (toMic
         ? gatedServing({

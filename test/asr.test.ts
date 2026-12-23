@@ -8,6 +8,7 @@ import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
 import asrPlugin from '../components/asr/src/main.ts';
 import { readState, Results, type Now, type Step } from '../components/asr/src/results.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
+import { fakeRemote } from './remote-helpers.ts';
 
 const FRAME_BYTES = 3200;   // 100 毫秒的 16 kHz 单声道 16 位 PCM
 const LOADED_AT = 1000;     // 测试里组件加载时的毫秒时间：第一次识别的编号是它加 1
@@ -195,12 +196,6 @@ test('状态中的 failed：处于语音输入且等于当前识别编号时才�
 
 // ---------- 主进程部分 ----------
 
-// 一个识别服务：组件 id 和它发布的状态(null = 登记了还没发布)
-interface Provider {
-  component: string;
-  state: unknown;
-}
-
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
 // 发往键盘的调用：清除当前显示的半句
@@ -210,15 +205,17 @@ const WIPE = ['dictated', '', false];
 const timed = new WeakSet<TestContext>();
 
 // 语音输入组件的主进程部分挂载于模拟上下文(加载时的毫秒时间为 LOADED_AT)：设置中选用的识别服务为 b.asr，config 中的值覆盖默认值；
-// first 为加载时名单中已有的提供方。识别服务名单由 list 更新、b.asr 的状态由 publish 更新(均模拟宿主调用回调)，发往它们的调用记录在 calls 中；
+// first 为加载时 b.asr 已发布的状态(不给 = 尚无生效的识别服务)。生效的识别服务由 set 更新、b.asr 的状态由 publish 更新(均模拟宿主调用回调)，
+// 发往识别服务的调用记录在 calls 中(当时生效的识别服务、方法名、参数)；
 // 发给远程服务 keyboard 的调用记在 tells 里，keyboard 给一份键盘状态并叫回调；组件对 dictation 的登记记在 open(登记着的实现)、
 // served(每次登记发布的状态)、closed(撤销次数)中，last 为最近一次登记的实现(撤销后仍保留)，activate 切换登记的生效状态并调用回调；
 // 总线上发的记在 bus 里，deliver 像媒体页部分那样往总线发；osc 给一个 OSC 值；dispose 做组件卸载时的清理
-function mount(t: TestContext, config: Record<string, unknown> = {}, first: Provider[] = []) {
+function mount(t: TestContext, config: Record<string, unknown> = {}, first?: unknown) {
   if (!timed.has(t)) t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: LOADED_AT });
   timed.add(t);
   const settings: Record<string, unknown> = { provider: 'b.asr', followMute: false, ...config };
-  const everyWatchers = new Set<(list: readonly Provider[]) => void>();
+  const { remote, set } = fakeRemote();
+  if (first !== undefined) set('b.asr', first);
   const keyboardWatchers: ((state: unknown) => void)[] = [];
   const activeWatchers = new Map<Impl, ((on: boolean) => void)[]>();
   const listeners: [string, (data: unknown) => void][] = [];
@@ -226,7 +223,7 @@ function mount(t: TestContext, config: Record<string, unknown> = {}, first: Prov
   const disposers: (() => void)[] = [];
   const effect = (make: () => () => void): void => { disposers.push(make()); };
   const m = {
-    providers: first,
+    set,
     kbState: null as { dictating: boolean } | null,
     active: true,
     open: [] as Impl[],
@@ -237,11 +234,7 @@ function mount(t: TestContext, config: Record<string, unknown> = {}, first: Prov
     logs: [] as string[],
     calls: [] as unknown[][],
     tells: [] as unknown[][],
-    list: (providers: Provider[]): void => {
-      m.providers = providers;
-      for (const fn of [...everyWatchers]) fn(providers);
-    },
-    publish: (state: unknown): void => m.list([{ component: 'a.asr', state: st(50, FIRST, '别家的', true) }, { component: 'b.asr', state }]),
+    publish: (state: unknown): void => set('b.asr', state),
     keyboard: (state: { dictating: boolean } | null): void => {
       m.kbState = state;
       for (const fn of keyboardWatchers) fn(state);
@@ -267,7 +260,14 @@ function mount(t: TestContext, config: Record<string, unknown> = {}, first: Prov
       on: (channel: string, fn: (data: unknown) => void) => { listeners.push([channel, fn]); return () => undefined; },
     },
     relay: {
-      use: (name: string) => {
+      use: (name: string, options?: unknown) => {
+        assert.equal(options, undefined);
+        if (name === 'recognizer') {
+          return Object.assign(remote, {
+            tell: (...call: unknown[]) => { m.calls.push([remote.provider, ...call]); },
+            call: () => assert.fail('语音输入组件不等识别服务的结果'),
+          });
+        }
         assert.equal(name, 'keyboard');
         return {
           get state() { return m.kbState; },
@@ -275,18 +275,6 @@ function mount(t: TestContext, config: Record<string, unknown> = {}, first: Prov
           watch: (fn: (state: unknown) => void) => { keyboardWatchers.push(fn); return () => undefined; },
           tell: (...call: unknown[]) => { m.tells.push(call); },
           call: () => assert.fail('语音输入组件不等键盘的结果'),
-        };
-      },
-      every: (name: string, options?: unknown) => {
-        assert.deepEqual([name, options], ['recognizer', undefined]);
-        return {
-          get list() { return m.providers; },
-          watch: (fn: (list: readonly Provider[]) => void) => {
-            everyWatchers.add(fn);
-            return () => { everyWatchers.delete(fn); };
-          },
-          tell: (...call: unknown[]) => { m.calls.push(call); },
-          call: () => assert.fail('语音输入组件不等识别服务的结果'),
         };
       },
       serve: (name: string, impl: Impl) => {
@@ -340,16 +328,16 @@ function ready(t: TestContext, config: Record<string, unknown> = {}) {
   return asr;
 }
 
-test('语音输入：订阅识别服务的全部提供方；选用的识别服务可用时才登记为语音输入的提供方，未选择或不可用时不登记，也不改用其他提供方', t => {
+test('语音输入：选用的识别服务生效且可用时才登记为语音输入的提供方，未选择、不可用或生效的是其他识别服务时不登记', t => {
   const none = mount(t, { provider: '' });
-  none.list([{ component: 'a.asr', state: EMPTY }, { component: 'b.asr', state: EMPTY }]);
+  none.set('a.asr', EMPTY);
   t.mock.timers.tick(SETTLE_MS);
   assert.deepEqual([none.open.length, none.served, none.logs], [0, [], ['warn no recognizer is selected']]);
 
   const asr = mount(t);
   assert.deepEqual([asr.open.length, asr.logs], [0, []]);
-  asr.list([{ component: 'a.asr', state: EMPTY }]);
-  asr.list([{ component: 'a.asr', state: EMPTY }, { component: 'b.asr', state: null }]);
+  asr.set('a.asr', EMPTY);
+  asr.publish(null);
   assert.equal(asr.open.length, 0);
   t.mock.timers.tick(SETTLE_MS);
   assert.deepEqual(asr.logs, ['warn b.asr is not running']);
@@ -359,7 +347,7 @@ test('语音输入：订阅识别服务的全部提供方；选用的识别服�
   asr.publish(st(1, 5, 'x', true));
   asr.publish(st(2, 5, 'y', true));
   assert.deepEqual([asr.open.length, asr.closed], [1, 0]);
-  asr.list([{ component: 'a.asr', state: EMPTY }]);
+  asr.set(null);
   assert.deepEqual([asr.open.length, asr.closed], [0, 1]);
   asr.publish(EMPTY);
   assert.deepEqual([asr.open.length, asr.served.length, asr.closed], [1, 2, 1]);
@@ -367,8 +355,8 @@ test('语音输入：订阅识别服务的全部提供方；选用的识别服�
   // 未调用键盘和识别服务
   assert.deepEqual([asr.tells, asr.calls], [[], []]);
 
-  // 加载时名单中已包含该服务：立即登记
-  const loaded = mount(t, {}, [{ component: 'b.asr', state: EMPTY }]);
+  // 加载时该服务已生效并已发布状态：立即登记
+  const loaded = mount(t, {}, EMPTY);
   assert.deepEqual([loaded.open.length, loaded.logs], [1, ['using b.asr']]);
 });
 
@@ -480,7 +468,7 @@ test('语音输入：加载时关闭一次麦克风；媒体页部分报告加�
 
 test('语音输入：所选识别服务不可用时收到开始请求——通知键盘语音输入结束，不开启麦克风', t => {
   const asr = ready(t);
-  asr.list([{ component: 'a.asr', state: EMPTY }]);
+  asr.set('a.asr', EMPTY);
   asr.clear();
   // 撤销登记前已发出的 start 调用
   asr.last?.['start']?.(CALLER);
@@ -547,16 +535,14 @@ test('语音输入：说完自动发送——每采用一句非空整句后随�
   assert.deepEqual(plain.tells, [WIPE, ['insert', '一句。'], ['insert', '又一句']]);
 });
 
-test('语音输入：加载时所选识别服务已有的结果不采用；重复序号(名单重发)不采用；不符合约定的状态予以忽略；序号跳增、减小各记录一条警告', t => {
-  const asr = mount(t, {}, [{ component: 'b.asr', state: st(8, FIRST, '加载之前的', true) }]);
+test('语音输入：加载时所选识别服务已有的结果不采用；重复序号不采用；不符合约定的状态予以忽略；序号跳增、减小各记录一条警告', t => {
+  const asr = mount(t, {}, st(8, FIRST, '加载之前的', true));
   assert.deepEqual(asr.tells, []);
   asr.clear();
   asr.start();
   // 加载时的状态视为首次状态：其后的下一条正常采用
   asr.publish(st(9, FIRST, '新的', true));
   asr.publish(st(9, FIRST, '新的', true));
-  // 其他提供方发布、名单顺序变化：同一份状态再次到达
-  asr.list([{ component: 'b.asr', state: st(9, FIRST, '新的', true) }, { component: 'c.asr', state: EMPTY }]);
   assert.deepEqual(asr.tells, [WIPE, ['insert', '新的']]);
 
   for (const junk of ['x', 0, [], {}, { ...st(10, FIRST, '坏的', true), text: 5 }, { ...st(10, FIRST, '坏的', true), seq: -1 }]) asr.publish(junk);
@@ -576,12 +562,12 @@ test('语音输入：所选识别服务停止——关闭麦克风、取消本�
   asr.publish(st(6, FIRST, '第六条', true));
   asr.clear();
 
-  asr.list([{ component: 'a.asr', state: EMPTY }]);
+  // 重新登记但尚未发布
+  asr.publish(null);
   assert.deepEqual([asr.bus, asr.calls, asr.open.length, asr.logs], [[[MIC, false]], [['b.asr', 'cancel', FIRST]], 0, ['warn b.asr stopped']]);
   asr.frame();
   assert.equal(asr.calls.length, 1);
-  // 重新登记但尚未发布，恢复时附带上一次识别的结果
-  asr.list([{ component: 'b.asr', state: null }]);
+  // 恢复时附带上一次识别的结果
   asr.publish(st(2, FIRST, '回来时带着的', true));
   assert.deepEqual([asr.open.length, asr.tells], [1, []]);
   // 上一次识别的结果低于 floor，之后产生的也不采用
@@ -594,6 +580,19 @@ test('语音输入：所选识别服务停止——关闭麦克风、取消本�
   // 小于停止前记录的序号，正常采用
   asr.publish(st(4, FIRST + 1, '回来之后的', true));
   assert.deepEqual([asr.tells, asr.logs], [[WIPE, ['insert', '回来之后的']], []]);
+});
+
+test('语音输入：语音输入期间改选其他识别服务——关闭麦克风、撤销登记，新生效的识别服务的结果不采用，也不向其发送音频', t => {
+  const asr = ready(t);
+  asr.start();
+  asr.bus.length = 0;
+  asr.set('a.asr', st(50, FIRST, '别家的', true));
+  assert.deepEqual([asr.bus, asr.open.length, asr.logs], [[[MIC, false]], 0, ['warn b.asr stopped']]);
+  asr.calls.length = 0;
+  asr.frame();
+  asr.last?.['stop']?.(CALLER);
+  asr.set('a.asr', st(51, FIRST, '别家的又一句', true));
+  assert.deepEqual([asr.calls, asr.tells], [[], []]);
 });
 
 test('语音输入：识别服务自行停止(failed 为当前识别编号)——关闭麦克风、记录一条警告、通知键盘语音输入结束；属于其他识别或非语音输入期间的不计', t => {
@@ -724,7 +723,7 @@ test('语音输入：跟随 VRChat 静音键——取消静音时若未处于语
   assert.deepEqual(asr.tells, [toggle, toggle, toggle]);
 
   // 所选识别服务退出、登记撤销：不作处理；恢复并重新登记后正常处理
-  asr.list([]);
+  asr.set(null);
   asr.osc(MUTE, true);
   assert.deepEqual(asr.tells, [toggle, toggle, toggle]);
   asr.publish(EMPTY);

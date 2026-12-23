@@ -30,14 +30,14 @@ export function readState(raw: unknown): RecognizerState | null {
   return { audio, seq, session, text, final, failed };
 }
 
-// 依次读取所选识别服务的状态。名单因其他提供方发布或顺序变化时会重复给出同一份状态，因此记录已处理到的序号
+// 依次读取所选识别服务的状态。没有新结果的发布(如 failed 变化)序号不变，因此记录已处理到的序号
 export class Results {
   private seq = 0;          // 用到了第几条结果
   private first = true;     // 下一份状态是本次登记后的首份状态：仅记录序号，不采用其结果
   private skipped = false;  // 序号跳了不止 1 的警告记过了
   private back = false;     // 序号变小的警告记过了
 
-  // raw = 所选识别服务在名单中的状态；不在名单中或尚未发布时为 null
+  // raw = 所选识别服务的状态；不可用时为 null
   read(raw: unknown, now: Now): Step[] {
     if (raw === null || raw === undefined) {
       this.seq = 0;

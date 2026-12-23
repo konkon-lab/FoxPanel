@@ -28,9 +28,9 @@
 
 ### 服务可用状态
 
-三个组件的主进程部分都用 `ctx.relay.every(…)` 订阅自己那种服务的全部提供方的名单，根据所选服务的可用状态登记或撤销登记(`components/_shared/chosen.ts` 的 `followChosen`)：
+三个组件的主进程部分都用 `ctx.relay.use(…)` 使用自己那种服务生效的提供方，根据所选服务的可用状态登记或撤销登记(`components/_shared/chosen.ts` 的 `followChosen`)：
 
-- 所选服务**可用**时才登记为 `output` / `dictation` / `translation`：该服务在名单中且已发布状态。名单每次变化时重新判断，状态未变时不作处理。
+- 所选服务**可用**时才登记为 `output` / `dictation` / `translation`：生效的提供方就是设置 `provider` 里的组件，且已发布状态。生效的提供方或其状态变化时重新判断，可用与否未变时不作处理。两者只在改选之后、本组件以新设置重载之前不同，这时按不可用处理，重载后以新的设置登记。
 - 未选择服务或所选服务不可用(已停用、加载出错、它必需的服务关着、它的进程停着)时不登记，已有的登记予以撤销。不换成别的服务。
 - 组件日志里的四句：
 
@@ -65,7 +65,7 @@
 
 主进程部分 `components/tts/src/main.ts`，媒体页部分 `components/tts/src/media.ts`，两边之间的频道在 `components/tts/src/channels.ts`。下面五步是 `output` 为 `device` 时的；`virtualMic` 时前三步相同，其余见「输出到虚拟麦克风」。
 
-1. 主进程部分用 `ctx.relay.every('synthesizer', { waitMs: 45000 })` 订阅全部合成服务的名单。所选服务可用时登记为发送目标(远程服务 `output`，状态里 `live` 为假)，不可用时撤销登记，见上文「服务可用状态」。
+1. 主进程部分用 `ctx.relay.use('synthesizer', { waitMs: 45000 })` 使用生效的合成服务。所选服务可用时登记为发送目标(远程服务 `output`，状态里 `live` 为假)，不可用时撤销登记，见上文「服务可用状态」。
 2. 仅接收发送操作，不接收自动送出和 PIN 的实时内容。收到发送时取 `spoken`(译文，没翻译时等于原文)，去掉首尾空白，空的跳过。
 3. 合成排队，一次一句：调用所选服务的 `synthesize(text)`，最多等 45 秒(`SYNTHESIZE_WAIT_MS`)。轮到该句时所选服务已不可用，记 `synthesize failed: <组件 id> is not running`；交回来的不是 `{ audio: Uint8Array, mime: 字符串 }`，记 `synthesize failed: <组件 id> returned something other than audio`；合成服务报的错、超时未响应同样记为 `synthesize failed: …`。失败的那一句不读，后面的句子照常合成。
 4. 合成成功记一行 `<组件 id> synthesized <字数> chars in <秒数>s`，把 `{ audio, mime }` 经总线频道 `yanuo.tts/play` 发给媒体页部分。
@@ -117,7 +117,7 @@
 | `yanuo.asr/error` | 媒体页 → 主进程 | 麦克风打不开的原因 |
 | `yanuo.asr/ready` | 媒体页 → 主进程 | 没有数据：媒体页部分加载好了，麦克风关着 |
 
-1. 主进程部分用 `ctx.relay.every('recognizer')` 订阅全部识别服务的名单，用 `ctx.relay.use('keyboard')` 读键盘状态、把结果交给输入法组件(清单里 `recognizer`、`keyboard`、`osc` 均为可选)。所选服务可用时登记为 `dictation` 的提供方(`components/_shared/ime-services.ts` 的 `serveDictation`)，不可用时撤销登记，见上文「服务可用状态」。它的登记生效着时输入状态的 `canDictate` 为真，语音输入按钮才起作用。`start`、`stop` 仅接受主进程组件的调用，页面发来的调用予以忽略。
+1. 主进程部分用 `ctx.relay.use('recognizer')` 使用生效的识别服务，用 `ctx.relay.use('keyboard')` 读键盘状态、把结果交给输入法组件(清单里 `recognizer`、`keyboard`、`osc` 均为可选)。所选服务可用时登记为 `dictation` 的提供方(`components/_shared/ime-services.ts` 的 `serveDictation`)，不可用时撤销登记，见上文「服务可用状态」。它的登记生效着时输入状态的 `canDictate` 为真，语音输入按钮才起作用。`start`、`stop` 仅接受主进程组件的调用，页面发来的调用予以忽略。
 2. 每次识别有一个编号(`session`)：从加载时的毫秒时间起，每次开始加 1。发给识别服务的每个调用都带着它，识别服务出的每条结果也带着它。
 3. 按下语音输入按钮调 `start`：编号加 1，向所选服务发送 `begin(session)`，它状态里的 `audio` 为真时让媒体页部分开麦克风，为假时不开(下面第 4 步没有，其余各步照旧，关麦克风的消息照发)。此时若所选服务不可用或其状态不符合约定，则不开始，发 `dictationEnded` 让键盘结束语音输入。
 4. 媒体页部分(`components/_shared/media/mic.ts`)用 `getUserMedia` 打开 `micDevice`(单声道，开回声消除和降噪)，在 16000 Hz 的 `AudioContext` 里用 AudioWorklet 把浮点采样转成 16 位 PCM，累积满一帧后发回主进程部分。开和关排成一队依次做。主进程部分在麦克风开着时将每一帧发送给所选服务：`audio(session, pcm)`；其余时间收到的帧予以丢弃。
@@ -126,10 +126,10 @@
 7. 麦克风打不开时媒体页部分把原因发回来，主进程部分写日志(`cannot open microphone: …`)，若处于语音输入中，则按说话结束处理并发送 `dictationEnded`。
 8. 两部分各自加载时同步一次麦克风状态：主进程部分加载时发一次关麦克风(组件进程重启后，媒体页面里的麦克风可能还开着)；媒体页部分加载好时往 `yanuo.asr/ready` 报一次，主进程部分在麦克风该开着时(在语音输入并且所选服务需要音频)收到就再发一次开麦克风，别的时候不动。媒体页面在语音输入中重载、按下语音输入按钮时媒体页部分还没加载好，麦克风均由此重新开启。
 
-识别结果写在识别服务发布的状态里(`RecognizerState`，见 [SDK](sdk.md#识别服务的约定recognizer))，语音输入组件读取所选服务在名单中的状态：
+识别结果写在识别服务发布的状态里(`RecognizerState`，见 [SDK](sdk.md#识别服务的约定recognizer))，语音输入组件读取所选服务的状态：
 
 - 状态不符合约定(不是对象，`audio`、`final` 不是布尔，`seq`、`session`、`failed` 不是非负的安全整数，`text` 不是字符串)时予以忽略。
-- 按序号 `seq` 去重(名单在别的提供方发布、顺序变了时会把同一份状态再给一次)：`seq` 比记着的大才是一条没用过的结果。所选服务不在名单中或状态为 `null` 时，已记录的序号归零；此后首次读取的状态(包括加载时已存在的状态)仅记录序号，不采用其结果。序号一次跳了不止 1 记一行警告 `<组件 id>: results skipped: seq … -> …`，序号变小记 `<组件 id>: seq went back: … -> …`，不用；两句在一次加载里各只记一次。
+- 按序号 `seq` 去重(没有新结果的发布，如 `failed` 变化，序号不变)：`seq` 比记着的大才是一条没用过的结果。所选服务不可用时，已记录的序号归零；此后首次读取的状态(包括加载时已存在的状态)仅记录序号，不采用其结果。序号一次跳了不止 1 记一行警告 `<组件 id>: results skipped: seq … -> …`，序号变小记 `<组件 id>: seq went back: … -> …`，不用；两句在一次加载里各只记一次。
 - 一条没用过的结果，编号介于放弃时设定的下限与当前编号之间的才予以采用，文字去掉首尾空白：
 
 | 结果是哪一次的 | 没说完的半句(`final` 为假) | 说完的一句(`final` 为真) |
@@ -174,7 +174,7 @@
 
 `components/mt/src/main.ts`：
 
-1. 用 `ctx.relay.every('translator')` 订阅全部翻译服务的名单。所选服务可用时登记为翻译(`components/_shared/ime-services.ts` 的 `serveTranslation`)，不可用时撤销登记，见上文「服务可用状态」。输入法组件在发送、自动送出、PIN 之前调它的 `translate(text)`(见 [输入法](input-method.md))；`translation` 没有生效的提供方时原文直接作为译文。页面发来的调用、不是文字的参数按失败回。
+1. 用 `ctx.relay.use('translator')` 使用生效的翻译服务。所选服务可用时登记为翻译(`components/_shared/ime-services.ts` 的 `serveTranslation`)，不可用时撤销登记，见上文「服务可用状态」。输入法组件在发送、自动送出、PIN 之前调它的 `translate(text)`(见 [输入法](input-method.md))；`translation` 没有生效的提供方时原文直接作为译文。页面发来的调用、不是文字的参数按失败回。
 2. 第 2–5 步在使用侧共用的 `components/_shared/translator-client.ts` 里(`translatorClient`)，翻译组件仅指定交由哪个翻译服务处理。原文去掉首尾空白；空的不翻译，返回空文字。
 3. 缓存：目标语言、提示词、原文 → 还在翻译的或翻译好的译文，最多 50 句(`CACHE`)，满了删最早放进去的。命中的直接用，不发请求；同一句尚在翻译中时再次请求，等待的是同一个请求。失败的条目从缓存中移除。所选服务停止时清空缓存(它重载之后译文可能不一样)。
 4. 调用所选服务的 `translate(text, target, prompt)`，`target` 是设置里的语言标签，`prompt` 总是空串(翻译组件不带提示词)。计时 12 秒(`ANSWER_MS`)：到时按失败回，错误是 `<组件 id> did not answer in 12s`。交回来的去掉首尾空白后不是非空文字的，按失败回：`<组件 id> returned something other than text`。翻译服务报的错原样回。

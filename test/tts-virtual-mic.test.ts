@@ -4,10 +4,10 @@ import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
 import { PCM, PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
 import { LEAD_MS, micFeed } from '../components/tts/src/mic-feed.ts';
+import { fakeRemote } from './remote-helpers.ts';
 
 const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
-const SYNTH = [{ component: 'a.tts', state: {} }];
 
 interface Mic {
   index: number;
@@ -20,15 +20,14 @@ const mic = (ready: boolean, index = 0): Mic => ({ index, name: 'CABLE Output', 
 
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
-// 语音合成组件的主进程部分(设置 output 为 virtualMic，选用 a.tts)接在假的上下文上：合成服务的名单用 list 给，
+// 语音合成组件的主进程部分(设置 output 为 virtualMic，选用 a.tts)接在假的上下文上：合成服务可用与否用 synth 给，
 // 虚拟麦克风的状态用 mics 给(按宿主的方式调用回调)；对虚拟麦克风的调用记在 mic 里(一块采样只记字节数)，begin 的结果由 accept 给；
 // 媒体页部分发来的消息用 pcm 送；组件对 output 的登记数是 open，发送用 send
 function mount(mics?: Mic[]) {
-  const lists = new Set<() => void>();
+  const { remote, set } = fakeRemote();
   const micWatchers = new Set<(state: { mics: Mic[] }) => void>();
   const pcmListeners: ((data: unknown) => void)[] = [];
   const open: Impl[] = [];
-  let providers: { component: string; state: object | null }[] = [];
   let state: { mics: Mic[] } | null = mics ? { mics } : null;
   const m = {
     bus: [] as unknown[],                    // 发到播放频道的
@@ -36,10 +35,7 @@ function mount(mics?: Mic[]) {
     mic: [] as unknown[][],
     accept: (_clip: number): boolean | Promise<boolean> => true,
     get open() { return open.length; },
-    list: (next: typeof providers): void => {
-      providers = next;
-      for (const fn of [...lists]) fn();
-    },
+    synth: (on: boolean): void => { if (on) set('a.tts', {}); else set(null); },
     mics: (next: Mic[]): void => {
       state = { mics: next };
       for (const fn of [...micWatchers]) fn(state);
@@ -65,13 +61,8 @@ function mount(mics?: Mic[]) {
       },
     },
     relay: {
-      every: () => ({
-        get list() { return providers; },
-        watch: (fn: () => void) => {
-          lists.add(fn);
-          return () => { lists.delete(fn); };
-        },
-        call: (_to: string, _method: string, text: string) => Promise.resolve({ audio: new Uint8Array([text.length]), mime: 'audio/wav' }),
+      use: () => Object.assign(remote, {
+        call: (_method: string, text: string) => Promise.resolve({ audio: new Uint8Array([text.length]), mime: 'audio/wav' }),
       }),
       serve: (_name: string, impl: Impl) => {
         open.push(impl);
@@ -115,7 +106,7 @@ const plain = (logs: string[]): string[] => logs.filter(l => !/ synthesized /.te
 test('语音合成送进虚拟麦克风：合成服务可用且编号 0 的虚拟麦克风能送声音时才登记，不能送时撤销并记一行，能送了重新登记', () => {
   const tts = mount();
   // 核心尚未告知虚拟麦克风的状态：不登记，不记虚拟麦克风的日志
-  tts.list(SYNTH);
+  tts.synth(true);
   assert.deepEqual([tts.open, tts.logs], [0, ['using a.tts']]);
   // 没有虚拟麦克风、编号 0 的不能送、能送的不是编号 0：都不登记，只记一行
   tts.mics([]);
@@ -132,24 +123,24 @@ test('语音合成送进虚拟麦克风：合成服务可用且编号 0 的虚�
   assert.deepEqual([tts.open, tts.logs.length], [1, 3]);
 
   // 合成服务不可用时撤销，之后虚拟麦克风的变化不登记；合成服务恢复时按虚拟麦克风当时的情况登记
-  tts.list([]);
+  tts.synth(false);
   tts.mics([mic(false)]);
   tts.mics([mic(true)]);
   assert.deepEqual([tts.open, tts.logs.slice(3)], [0, ['a.tts stopped']]);
-  tts.list(SYNTH);
+  tts.synth(true);
   assert.equal(tts.open, 1);
 });
 
 test('语音合成送进虚拟麦克风：加载时虚拟麦克风已能送声音则合成服务可用时立即登记', () => {
   const tts = mount([mic(true)]);
   assert.equal(tts.open, 0);
-  tts.list(SYNTH);
+  tts.synth(true);
   assert.deepEqual([tts.open, tts.logs], [1, ['using a.tts']]);
 });
 
 test('语音合成送进虚拟麦克风：句子从 1 编号交给媒体页部分；第一块到时开始一段，各块按序送进编号 0 的虚拟麦克风，最后一块之后结束', async () => {
   const tts = mount([mic(true)]);
-  tts.list(SYNTH);
+  tts.synth(true);
   tts.send('one');
   tts.send('three');
   await settle();
@@ -183,7 +174,7 @@ test('语音合成送进虚拟麦克风：句子从 1 编号交给媒体页部�
 
 test('语音合成送进虚拟麦克风：虚拟麦克风没收下的句子记一行，余下的块不送，也不改在播放设备上播；后面的句子照常', async () => {
   const tts = mount([mic(true)]);
-  tts.list(SYNTH);
+  tts.synth(true);
   tts.send('a');
   tts.send('b');
   await settle();
@@ -199,7 +190,7 @@ test('语音合成送进虚拟麦克风：虚拟麦克风没收下的句子记�
 
 test('语音合成送进虚拟麦克风：解码失败的句子不送；没在等的编号、格式不对的消息不处理', async () => {
   const tts = mount([mic(true)]);
-  tts.list(SYNTH);
+  tts.synth(true);
   tts.send('a');
   await settle();
   const chunk = { seq: 1, index: 0, last: true, pcm: new Uint8Array(4) };
@@ -214,7 +205,7 @@ test('语音合成送进虚拟麦克风：解码失败的句子不送；没在�
 
 test('语音合成送进虚拟麦克风：块的序号对不上或采样不合格时这一句作废并记一行，已开始的那一段取消', async () => {
   const tts = mount([mic(true)]);
-  tts.list(SYNTH);
+  tts.synth(true);
   for (const text of ['a', 'b', 'c', 'd', 'e', 'f']) tts.send(text);
   await settle();
   // 第 1 句：序号跳了，已开始的一段取消，后面的块不处理
@@ -242,7 +233,7 @@ test('语音合成送进虚拟麦克风：块的序号对不上或采样不合�
 
 test('语音合成送进虚拟麦克风：后一句的块到时，前面收不齐的句子不等：已开始的那一段结束并记一行，后一句照常送', async () => {
   const tts = mount([mic(true)]);
-  tts.list(SYNTH);
+  tts.synth(true);
   for (const text of ['a', 'b', 'c', 'd', 'e']) tts.send(text);
   await settle();
   // 第 1 句只到了第 0 块，第 2 句整句到了

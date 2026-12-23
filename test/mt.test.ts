@@ -6,40 +6,30 @@ import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import mtPlugin from '../components/mt/src/main.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
+import { fakeRemote } from './remote-helpers.ts';
 
 const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 const LOCALES = ['en', 'ja', 'ko', 'zh-Hans', 'zh-Hant'];
 
-// 一个翻译服务：组件 id 和它发布的状态(null = 登记了还没发布)
-interface Provider {
-  component: string;
-  state: object | null;
-}
-
-const A: Provider = { component: 'a.mt', state: { prompt: false } };
-const B: Provider = { component: 'b.mt', state: { prompt: false } };
+const STATE = { prompt: false };   // 翻译服务发布的状态
 
 type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
-// 翻译组件的主进程部分运行于模拟上下文：provider 是设置里选用的翻译服务，target 是目标语言；翻译服务列表通过 list 更新(与宿主相同地调用回调)，
-// 对它们的调用记在 calls 里(提供方、方法名、原文、目标语言、提示词)、结果由 answer 给；组件对 translation 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤销登记的次数)里，
+// 翻译组件的主进程部分运行于模拟上下文：provider 是设置里选用的翻译服务，target 是目标语言；生效的翻译服务和它的状态通过 set 更新(与宿主相同地调用回调)，
+// 对它的调用记在 calls 里(当时生效的翻译服务、方法名、原文、目标语言、提示词)、结果由 answer 给；组件对 translation 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤销登记的次数)里，
 // translate 像宿主那样把一次调用交给登记着的实现；ctx.effect 的函数仅调用一次，不保留卸载时的清理函数
 function mount(provider: string, target = 'ja') {
-  const watchers = new Set<(list: readonly Provider[]) => void>();
+  const { remote, set } = fakeRemote();
   const m = {
-    providers: [] as Provider[],
-    options: undefined as unknown,         // 取全部提供方的把手时给的选项
+    set,
+    options: undefined as unknown,         // 取把手时给的选项
     open: [] as Impl[],
     served: [] as [string, unknown][],
     closed: 0,
     logs: [] as string[],
     calls: [] as unknown[][],
-    answer: (to: string, text: string, lang: string): unknown => `${to}:${text}>${lang}`,
-    list: (providers: Provider[]): void => {
-      m.providers = providers;
-      for (const fn of [...watchers]) fn(providers);
-    },
+    answer: (to: string | null, text: string, lang: string): unknown => `${to}:${text}>${lang}`,
     translate: (text: string): Promise<unknown> => Promise.resolve().then(() => {
       const impl = m.open[0] ?? assert.fail('没登记成 translation');
       return impl['translate']?.(CALLER, text);
@@ -49,21 +39,17 @@ function mount(provider: string, target = 'ja') {
     id: 'yanuo.mt',
     config: { provider, target },
     relay: {
-      every: (name: string, options?: unknown) => {
+      use: (name: string, options?: unknown) => {
         assert.equal(name, 'translator');
         m.options = options;
-        return {
-          get list() { return m.providers; },
-          watch: (fn: (list: readonly Provider[]) => void) => {
-            watchers.add(fn);
-            return () => { watchers.delete(fn); };
-          },
-          call: (to: string, method: string, text: string, lang: string, prompt: string) => {
+        return Object.assign(remote, {
+          call: (method: string, text: string, lang: string, prompt: string) => {
+            const to = remote.provider;
             m.calls.push([to, method, text, lang, prompt]);
             return Promise.resolve().then(() => m.answer(to, text, lang));
           },
           tell: () => assert.fail('翻译要等结果'),
-        };
+        });
       },
       serve: (name: string, impl: Impl) => {
         assert.equal(name, 'translation');
@@ -109,26 +95,27 @@ test('翻译：未选翻译服务时不登记，仅记录一条日志；所选�
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const none = mount('');
   assert.equal(none.options, undefined);
-  none.list([A, B]);
+  none.set('a.mt', STATE);
   await settle();
   t.mock.timers.tick(SETTLE_MS);
   assert.deepEqual([none.open.length, none.served, none.calls, none.logs], [0, [], [], ['no translator is selected']]);
 
   const mt = mount('b.mt');
-  mt.list([A, { component: 'b.mt', state: null }]);
+  mt.set('a.mt', STATE);
+  mt.set('b.mt', null);
   assert.deepEqual([mt.open.length, mt.logs], [0, []]);
   t.mock.timers.tick(SETTLE_MS);
   assert.deepEqual([mt.open.length, mt.served, mt.calls, mt.logs], [0, [], [], ['b.mt is not running']]);
   // 所选服务发布状态后：完成登记；状态消失后：撤销登记
-  mt.list([A, B]);
+  mt.set('b.mt', STATE);
   assert.deepEqual([mt.open.length, mt.served, mt.closed], [1, [['translation', {}]], 0]);
-  mt.list([A]);
+  mt.set('b.mt', null);
   assert.deepEqual([mt.open.length, mt.closed, mt.logs], [0, 1, ['b.mt is not running', 'using b.mt', 'b.mt stopped']]);
 });
 
 test('翻译：将语句连同目标语言交给所选的翻译服务，原文和译文均移除首尾空白；空白内容不翻译', async () => {
   const mt = mount('b.mt', 'zh-Hant');
-  mt.list([A, B]);
+  mt.set('b.mt', STATE);
   assert.equal(await mt.translate(' 你好 \n'), 'b.mt:你好>zh-Hant');
   assert.deepEqual(mt.calls, [['b.mt', 'translate', '你好', 'zh-Hant', '']]);
   mt.answer = () => '  こんにちは \n';
@@ -142,7 +129,7 @@ test('翻译：将语句连同目标语言交给所选的翻译服务，原文�
 test('翻译：给翻译服务的提示词始终为空，与所选服务状态内容无关；状态为空的服务同样视为已就绪', async () => {
   for (const state of [{ prompt: true }, { prompt: false }, {}]) {
     const mt = mount('a.mt');
-    mt.list([{ component: 'a.mt', state }]);
+    mt.set('a.mt', state);
     assert.equal(await mt.translate('你好'), 'a.mt:你好>ja', JSON.stringify(state));
     assert.deepEqual(mt.calls, [['a.mt', 'translate', '你好', 'ja', '']]);
     assert.deepEqual(mt.logs, ['using a.mt']);
@@ -151,7 +138,7 @@ test('翻译：给翻译服务的提示词始终为空，与所选服务状态�
 
 test('翻译：翻译过的句子用缓存里的译文，不调翻译服务；同一语句翻译期间再次请求时仅调用一次，两次请求获得相同译文', async () => {
   const mt = mount('a.mt');
-  mt.list([A]);
+  mt.set('a.mt', STATE);
   assert.equal(await mt.translate('你好'), 'a.mt:你好>ja');
   assert.equal(await mt.translate('  你好 '), 'a.mt:你好>ja');
   assert.equal(await mt.translate('再见'), 'a.mt:再见>ja');
@@ -170,7 +157,7 @@ test('翻译：翻译过的句子用缓存里的译文，不调翻译服务；�
 
 test('翻译：仅保留最近 50 句，按写入先后淘汰最早的条目；命中缓存不视为重新写入', async () => {
   const mt = mount('a.mt');
-  mt.list([A]);
+  mt.set('a.mt', STATE);
   for (let i = 0; i <= 50; i++) await mt.translate(`s${i}`);
   assert.equal(mt.calls.length, 51);
   await mt.translate('s50');
@@ -187,7 +174,7 @@ test('翻译：仅保留最近 50 句，按写入先后淘汰最早的条目；�
 
 test('翻译：翻译服务出错时调用失败，这一句不留在缓存里，下一次重新翻译', async () => {
   const mt = mount('a.mt');
-  mt.list([A]);
+  mt.set('a.mt', STATE);
   mt.answer = () => { throw new Error('api key not set'); };
   await assert.rejects(mt.translate('你好'), /api key not set/);
   await assert.rejects(mt.translate('你好'), /api key not set/);
@@ -199,7 +186,7 @@ test('翻译：翻译服务出错时调用失败，这一句不留在缓存里�
 
 test('翻译：翻译服务返回的不是非空文字时视为失败，不写入缓存', async () => {
   const mt = mount('a.mt');
-  mt.list([A]);
+  mt.set('a.mt', STATE);
   const answers: unknown[] = [undefined, null, 5, '', ' \n ', { text: 'こんにちは' }, ['こんにちは']];
   for (const answer of answers) {
     mt.answer = () => answer;
@@ -218,7 +205,7 @@ test('翻译：翻译服务 12 秒内未响应视为失败，不写入缓存；�
   t.after(() => { process.off('unhandledRejection', onUnhandled); });
 
   const mt = mount('a.mt');
-  mt.list([A]);
+  mt.set('a.mt', STATE);
   const late: { resolve(text: string): void; reject(e: Error): void }[] = [];
   mt.answer = () => new Promise((resolve, reject) => { late.push({ resolve, reject }); });
   let done = 0;
@@ -248,16 +235,16 @@ test('翻译：翻译服务 12 秒内未响应视为失败，不写入缓存；�
 
 test('翻译：所选翻译服务停止时清空缓存，恢复后重新翻译相同语句；停止前仍在翻译的语句的译文不写入缓存', async () => {
   const mt = mount('a.mt');
-  mt.list([A]);
+  mt.set('a.mt', STATE);
   assert.equal(await mt.translate('你好'), 'a.mt:你好>ja');
   const waiting: ((text: string) => void)[] = [];
   mt.answer = () => new Promise(resolve => { waiting.push(resolve); });
   const pending = mt.translate('慢');
   await settle();
 
-  mt.list([B]);
+  mt.set('b.mt', STATE);
   assert.deepEqual([mt.open.length, mt.closed], [0, 1]);
-  mt.list([A, B]);
+  mt.set('a.mt', STATE);
   assert.deepEqual([mt.open.length, mt.served.length], [1, 2]);
   waiting[0]?.('old');
   assert.equal(await pending, 'old');
@@ -271,7 +258,7 @@ test('翻译：所选翻译服务停止时清空缓存，恢复后重新翻译�
 test('翻译：停止前进行中的翻译此后才失败(翻译服务出错或等满 12 秒)时，仅该次调用失败，重新翻译的同一语句保留在缓存中', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const mt = mount('a.mt');
-  mt.list([A]);
+  mt.set('a.mt', STATE);
   const asked: { resolve(text: string): void; reject(e: Error): void }[] = [];
   mt.answer = () => new Promise((resolve, reject) => { asked.push({ resolve, reject }); });
   const broken = mt.translate('坏');
@@ -280,8 +267,8 @@ test('翻译：停止前进行中的翻译此后才失败(翻译服务出错或�
   t.mock.timers.tick(6000);
 
   // 所选翻译服务停止后恢复，两条语句各再请求一次：各发送第二个请求
-  mt.list([B]);
-  mt.list([A, B]);
+  mt.set(null);
+  mt.set('a.mt', STATE);
   const brokenAgain = mt.translate('坏');
   const slowAgain = mt.translate('慢');
   await settle();

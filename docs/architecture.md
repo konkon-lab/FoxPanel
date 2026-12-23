@@ -84,13 +84,12 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | 使用接口的组件 | 清单的 `requires` 里写接口名(没有也能工作的写 `"optional": true`)，主进程代码里用 `ctx.relay.use` 或 `ctx.relay.every` | 输入法组件用 `output`、`dictation`、`translation`、`keyboard-engine`；语音合成组件用 `synthesizer`，语音输入组件用 `recognizer`，翻译组件和截图翻译组件用 `translator` |
 | 实现接口的组件 | 清单的 `provides` 里写接口名，主进程代码里用 `ctx.relay.serve` 登记 | 聊天框和语音合成(`output`)、语音输入(`dictation`)、翻译(`translation`)、Windows 输入法(`keyboard-engine`)，百炼、DeepSeek 和本地的合成服务(`synthesizer`)、识别服务(`recognizer`)、翻译服务(`translator`) |
 
-同一个接口有几个组件实现时，使用方有三种做法：
+同一个接口有几个组件实现时，服务名有两种用法，全程序一致：
 
-- `ctx.relay.use`：仅使用生效的提供者(同名提供者中被选用者)，其余处于待命。输入法组件对语音输入、翻译、外接输入引擎，截图翻译组件对翻译服务，核心对显示方是这样。
-- `ctx.relay.every`，全部都用：读全部提供方的名单，逐个指定调用。输入法组件对发送目标是这样。
-- `ctx.relay.every`，只用选中的一个：按自己那个选用组件的设置项(`role: "provider"`)的值指定提供者调用。语音合成、语音输入、翻译三个组件对合成服务、识别服务、翻译服务是这样：所选提供者就绪(已登记并发布状态)后，它们才登记自己实现的那个扩展点。
+- 只用一个，`ctx.relay.use`：仅使用生效的提供者(同名提供者中被选用者)，其余处于待命。输入法组件对语音输入、翻译、外接输入引擎，语音合成、语音输入、翻译、截图翻译组件对合成服务、识别服务、翻译服务，核心对显示方是这样。前三个组件在所选提供者就绪(已登记并发布状态)后，才登记自己实现的那个扩展点。
+- 全部都用，`ctx.relay.every`：读全部提供方的名单，逐个指定调用，使用方的清单在 `requires` 里给它写 `"every": true`。输入法组件对发送目标是这样。
 
-选用组件的设置项的值就是那个服务的选用记录，所以第一种和第三种做法用到的是同一个提供者，同一种能力不会在两个功能里各用一家。哪个登记生效只看选用记录和在用的提供者，和有没有组件用 `every` 无关。核心仅负责通道，这些名字里它只认识 `panels`(`test/core-neutral.test.ts` 检查)：显示方是核心定的约定，核心按它找生效的显示方来开面板页面。
+选用组件的设置项(`role: "provider"`)的值就是那个服务的选用记录，所以同一种能力不会在两个功能里各用一家。只用一个的服务，哪个登记生效只看选用记录和在用的提供者。核心仅负责通道，这些名字里它只认识 `panels`(`test/core-neutral.test.ts` 检查)：显示方是核心定的约定，核心按它找生效的显示方来开面板页面。
 
 ## 组件的形式和内容
 
@@ -270,9 +269,9 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `keyboard-engine` | `yanuo.windows-ime` | 远程服务：外接输入引擎，同名的提供者里选用的那个生效 | 输入法组件(可选，`ctx.relay.use('keyboard-engine')`) |
 | `dictation` | `yanuo.asr` | 远程服务：语音输入，同名提供者中被选用者生效；语音输入组件在所选识别服务就绪后才登记 | 输入法组件(可选) |
 | `translation` | `yanuo.mt` | 远程服务：翻译，同名提供者中被选用者生效；翻译组件在所选翻译服务就绪后才登记 | 输入法组件(可选) |
-| `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek`、`yanuo.tts-local` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(可选，`ctx.relay.every('synthesizer')`)，只调设置 `provider` 里选中的那一家 |
-| `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek`、`yanuo.asr-local` | 远程服务：识别服务，接收逐帧音频(状态中声明不需要音频的除外)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(可选，`ctx.relay.every('recognizer')`)，仅调用设置 `provider` 中所选的提供者 |
-| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek`、`yanuo.mt-local` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件(可选，`ctx.relay.every('translator')`)，只调设置 `provider` 里选中的那一家；截图翻译组件(可选，`ctx.relay.use('translator')`)，调生效的那一家。两处选用的是同一家 |
+| `synthesizer` | `yanuo.tts-bailian`、`yanuo.tts-deepseek`、`yanuo.tts-local` | 远程服务：合成服务，把一句文字合成音频；可以同时开着几个 | 语音合成组件(可选，`ctx.relay.use('synthesizer')`)，调生效的那一家 |
+| `recognizer` | `yanuo.asr-bailian`、`yanuo.asr-deepseek`、`yanuo.asr-local` | 远程服务：识别服务，接收逐帧音频(状态中声明不需要音频的除外)，识别结果写在发布的状态里；可以同时开着几个 | 语音输入组件(可选，`ctx.relay.use('recognizer')`)，调生效的那一家 |
+| `translator` | `yanuo.mt-bailian`、`yanuo.mt-deepseek`、`yanuo.mt-local` | 远程服务：翻译服务，把一句文字翻译成给的目标语言；可以同时开着几个 | 翻译组件、截图翻译组件(可选，`ctx.relay.use('translator')`)，调生效的那一家 |
 | `panels` | `yanuo.steamvr` | 远程服务：提供方在独立的组件进程 | 面板页面的 `ctx.panel.hide()`(核心替页面调)；要读面板状态、开关面板的组件在清单写 `requires: { "panels": { "optional": true } }` |
 | `osc` | `yanuo.osc` | 共用的组件进程 | 聊天框(`requires`)、语音输入(可选)，见 [OSC 服务](osc.md) |
 | `aliyun` | `yanuo.aliyun` | 没有服务对象：密钥和接入域名两项设置写了 `expose`，使用方在 `ctx.exposed.aliyun` 里读 | 百炼三个组件(`requires`) |
