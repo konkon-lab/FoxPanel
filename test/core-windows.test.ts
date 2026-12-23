@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { watch } from 'vue';
 import type { CodeComponent } from '../src/shared/types.ts';
 
 // 组件入口：data: 地址的模块，经 globalThis.__win 和测试互通
@@ -22,8 +23,8 @@ const B = mod(`export default { name: 'b', async apply(ctx) {
   ctx.window.settings({ id: 's', title: 'S' });
 } }`);
 // x.c：有 settings 服务时往设置页登记一节，服务没了随之撤销
-const C = mod(`export default { name: 'c', apply(ctx) {
-  ctx.window.page({ id: 'components', title: 'C', icon: {}, component: {} });
+const C = mod(`export default { name: 'c', apply(ctx, config) {
+  ctx.window.page({ id: 'components', title: 'C' + config.n, icon: {}, component: {} });
   ctx.inject(['settings'], sub => {
     globalThis.__win.runs++;
     sub.effect(() => sub.window.settings({ id: 'general', title: 'G', keys: ['devMode'] }));
@@ -38,9 +39,9 @@ const S = mod(`export default { name: 's', apply(ctx, config) {
 const logs: string[] = [];
 let reloads = 0;                                             // 整页重新加载的次数
 let pushPlan: (plan: CodeComponent[]) => void = () => undefined;
-const config = { a: 0, s: 0 };                               // x.a、x.s 的设置里的 n
+const config = { a: 0, c: 0, s: 0 };                         // x.a、x.c、x.s 的设置里的 n
 const comp = (id: string, url: string, cfg: Record<string, unknown> = {}): CodeComponent => ({ id, name: id, config: cfg, url });
-const plan = (): CodeComponent[] => [comp('x.a', A, { n: config.a }), comp('x.b', B), comp('x.c', C), comp('x.s', S, { n: config.s })];
+const plan = (): CodeComponent[] => [comp('x.a', A, { n: config.a }), comp('x.b', B), comp('x.c', C, { n: config.c }), comp('x.s', S, { n: config.s })];
 
 Object.assign(globalThis, {
   window: { fox: {
@@ -132,4 +133,15 @@ test('主窗口登记表：提供服务的组件重新加载，依赖它的组�
   assert.deepEqual(pages(), ['home@x.a', 'b2@x.b', 'components@x.c', 'settings@x.s']);
   assert.equal(reloads, 0);
   assert.deepEqual(logs, ['x.b [warn] page id home is already taken']);
+});
+
+test('主窗口登记表：组件随服务登记的那一项，在它自己重新加载期间保留', async () => {
+  const seen: string[][] = [];
+  const stop = watch(() => windows.settings, () => { seen.push(settings()); }, { flush: 'sync' });
+  config.c = 1;
+  await reload('components', 'C1');
+  await until(() => shared.runs === 4, 'x.c 的 inject 回调再次运行');
+  stop();
+  assert.ok(seen.length > 0);
+  for (const s of [...seen, settings()]) assert.deepEqual(s, ['s@x.b', 'general@x.c']);
 });

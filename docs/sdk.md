@@ -159,7 +159,21 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 `ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`component-details` 组件详情里的一节、`app` 整个窗口上的内容、`layout` 铺满窗口的外壳、`dashboard` 仪表盘上的一张卡片(`area` 写 `left` / `right` 选列，不写是左列))；`ctx.window.settings({ id, title, order?, keys?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
 
-`ctx.window.page` / `slot` / `settings` 都返回撤销函数；在 `ctx.inject` 的回调里登记时写 `sub.effect(() => sub.window.settings(...))`，服务不可用时登记随之移除。
+自己的页面里要让别的组件放内容时，建一张登记表经服务交出：
+
+```ts
+// 提供方(清单 provides: ["board"])：表建在模块里，页面按 table.entries 画，每项的 component 是 Vue 组件
+import { createTable } from '@konkon-lab/foxpanel-window';
+const cards = createTable();
+ctx.provide('board', { cards });
+
+// 登记方(清单 requires: { "board": { "optional": true } })
+ctx.inject(['board'], sub => { sub.window.add(sub.board.cards, { component: Card, order: 10, area: 'left' }); });
+```
+
+`entries` 按 `order`、再按组件顺序排；登记方保存设置后重新加载时，画着的内容保留到新的加载完成，不重新挂载。规则见 [主窗口](main-window.md#登记表)。
+
+`ctx.window.page` / `slot` / `settings` / `add` 都返回撤销函数；在 `ctx.inject` 的回调里登记设置页内容时写 `sub.effect(() => sub.window.settings(...))`，服务不可用时登记随之移除，`add` 直接调用。
 
 预装主窗口组件提供的服务(要 `inject`，或清单写 `requires`)：`components`(组件管理：各级的全部分组 `tree`(上级排在前面，每个带 `key`、`title`、上级分组的 key `parent`(顶层的为 null)、直接在它里面的组件 `rows`)、显示名 `nameOf`、安装菜单和流程 `installMenu` / `install` / `pending` / `confirm`、最近的错误 `error`)；`settings`(设置页：三节 `sections.general` / `look` / `about`，`edits(组件 id, 配置项)` 判断这一项是否在设置页改)；`usage`(用量账本 `book`)。
 

@@ -552,11 +552,30 @@ export interface WindowSettings {
   component?: unknown;        // 放在配置项前面的 Vue 组件
 }
 
-// 登记都返回撤销函数；组件停用时自动全部去掉。在 ctx.inject 回调里登记时用 sub.effect(() => sub.window.xxx(...))，服务失效时随之撤销
+// 登记表：一个主窗口组件用 @konkon-lab/foxpanel-window 的 createTable 建，经自己提供的服务交出；别的组件用 ctx.window.add 往里放内容
+export interface WindowTable {
+  readonly entries: readonly WindowTableEntry[];   // 响应式；按 order、再按组件顺序排
+}
+export interface WindowTableEntry {
+  readonly owner: string;       // 登记它的组件 id
+  readonly component: unknown;  // Vue 组件
+  readonly order: number;       // 没写为 0
+  readonly area: string;        // 没写为空
+}
+export interface WindowEntry {
+  component: unknown;         // Vue 组件；同一个组件往同一张表里再次登记它时替换原来的
+  order?: number;             // 小的在前；相同时按组件顺序
+  area?: string;              // 放在哪里，含义由建表的组件定
+}
+
+// 登记都返回撤销函数；组件停用时自动全部去掉，重新加载时到加载完成才整批替换。
+// settings 在 ctx.inject 回调里登记时用 sub.effect(() => sub.window.settings(...))，服务失效时随之撤销；
+// add 在 ctx.inject 回调里直接调用，提供登记表的组件重新加载时内容不中断
 export interface WindowService {
   page(page: WindowPage): () => void;   // 注册页面
   slot(slot: WindowSlot): () => void;   // 注册插槽内容
   settings(s: WindowSettings): () => void;   // 登记到设置页
+  add(table: WindowTable, entry: WindowEntry): () => void;   // 往别的组件给出的登记表里放一项
 }
 
 // 主窗口文案：加一种语言的一组键；界面用 @konkon-lab/foxpanel-window 的 t 取

@@ -85,6 +85,7 @@
 | `App.vue` | Naive UI 的主题和语言；读取数据和加载组件时显示加载指示；之后显示外壳(插槽 `layout`)和插槽 `app` 的内容 |
 | `store.ts` | 主窗口的数据 `store`，来自主进程并随推送更新 |
 | `windows.ts` | 加载组件，页面、插槽、设置页登记表 `windows` |
+| `table.ts` | 登记表的排序、归属和整批替换；页面组件建表的 `createTable` |
 | `plan.ts` | 加载列表变了时重新加载哪些组件 |
 | `nav.ts` | 当前页面和组件页的选中项，跳转函数 |
 | `i18n/` | 文案表、`define`、`t`；宿主自己的文案(没有外壳时的提示、设置项控件的选项和按钮)在 `core.ts` |
@@ -109,7 +110,8 @@
 | `fox` | 主进程接口(`FoxApi`) |
 | `t`、`locale` | 取文案、当前界面语言 |
 | `nav`、`openPage`、`openComponent`、`openGroup`、`beforeNavigate` | 跳转与离开检查 |
-| `windows` | 登记表：`pages`、`slots`、`settings` |
+| `windows` | 宿主的登记表：`pages`、`slots`、`settings` |
+| `createTable()` | 建一张登记表，交给别的组件往里放内容(见「登记表」) |
 | `money`、`amount` | 金额(不到 1 元显示 4 位小数，否则 2 位)和用量数字(带千分位)的显示 |
 | `componentName` | 组件的名字：用户重命名过的优先，否则是清单里按界面语言的名字(和组件页显示的一致)；没有这个组件时是 id |
 | `textOf`、`isVisible`、`shapeOf`、`defineMessages` | 多语言文字取值、配置项的显示条件、由清单确定组件的形式、定义文案表 |
@@ -139,7 +141,7 @@
 
 1. 从 Cordis 根上下文分出一个子上下文，带上 `id`、`config`、`log`、`bus`、`state`、`window`、`i18n`(类型 `WindowContext`，见 [SDK](sdk.md))。
 2. `import` 入口，把默认导出当插件装上。入口没有默认导出或加载出错时写一行错误日志 `page load failed: …`，别的组件照常。
-3. `apply` 里登记的页面、插槽、设置页内容先暂存，加载完整批放进登记表；之后登记的直接进表。登记函数都返回撤销函数，组件卸载时全部移除。
+3. 加载期间的登记(含 `ctx.inject` 回调里经服务做的)暂存，加载完成后整批放进各登记表；之后登记的直接进表。登记函数都返回撤销函数。重新加载的组件从卸载开始到加载完成，表里旧的各项保持不变，撤销它们不起作用，加载完成时整批替换。
 
 `ctx.bus` 的消息在主窗口的组件之间直接送达，同时经宿主转给组件进程，和登记了这个频道的面板页面、媒体页面；别处发的总线消息主窗口均可接收。`ctx.state.value` 是这个组件的主进程部分发布的状态(各组件一个响应式的值，组件重新加载时还是同一个；`src/shared/state-refs.ts`)：主窗口加载组件之前用 `fox.stateList()` 一次取到当前的全部状态(整页重新加载后也一样)，之后的变化经 `fox.onState` 推来。组件之间的服务用 Cordis 的 `ctx.provide` / `inject`，只在主窗口这一个页面里有效。
 
@@ -154,7 +156,7 @@
 
 ### 登记表
 
-**页面**：`ctx.window.page({ id, title, icon, component, order? })`。侧栏按 `order` 从小到大排，相同时按组件顺序；`component` 铺满内容区。页面 `id` 已经被占用时这次登记不生效，写一行警告日志。
+**页面**：`ctx.window.page({ id, title, icon, component, order? })`。侧栏按 `order` 从小到大排，相同时按组件顺序；`component` 铺满内容区。页面 `id` 已经被别的组件占用时这次登记不生效，写一行警告日志；同一个组件再次登记同一个 `id` 时替换原来的。
 
 **插槽**：`ctx.window.slot({ type, component, order?, area? })`，同一个插槽里按 `order`、再按组件顺序排。
 
@@ -166,6 +168,13 @@
 | `dashboard` | 仪表盘的一张卡片，`area` 是 `left` / `right` 列(没写为 `left`) | 仪表盘 | 用量组件的今日费用(左 0)、费用 · 近 14 天(左 10)、本月费用(右 0) |
 
 **设置页**：`ctx.window.settings({ id, title, order?, keys?, component? })`，见下面「设置页」。
+
+**页面组件自己的登记表**：一个组件在模块里用 `createTable()` 建一张表，经自己提供的服务交出，按 `table.entries` 画出来；别的组件取得服务后用 `ctx.window.add(table, { component, order?, area? })` 往里放一项。宿主不知道有哪些表、画在哪里：
+
+- `entries` 是响应式的，按 `order`、再按组件顺序排，每项有 `owner`、`component`、`order`(没写为 0)、`area`(没写为空)；`area` 的含义由建表的组件定。
+- 同一个组件往同一张表里再次登记同一个 Vue 组件时替换原来的。提供表的组件重新加载后，登记方的 `ctx.inject` 回调会再次运行，登记不重复，内容也不中断。
+- 登记方重新加载时整批替换，画着的内容不重新挂载，里面正在编辑的草稿保留(`test/core-tables.test.ts`)。
+- `component` 缺失，或 `table` 不是 `createTable()` 建的，写一行警告 `invalid registration`，不登记。
 
 ### 跳转
 
