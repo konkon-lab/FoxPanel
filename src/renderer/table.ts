@@ -2,7 +2,7 @@
 // 一个组件(重新)加载期间，它的登记暂存着，表里旧的各项保持不变；加载完成时整批替换，页面上的内容不会短暂缺失。
 
 import { markRaw, shallowRef } from 'vue';
-import type { WindowTable, WindowTableEntry } from '@konkon-lab/foxpanel-sdk';
+import type { WindowTable, WindowTableEntry } from '../shared/public/window.ts';
 
 export interface Entry {
   owner: string;          // 登记它的组件 id

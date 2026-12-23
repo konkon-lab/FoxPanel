@@ -1,4 +1,4 @@
-// 用量的约定：主进程组件的服务 usage(记一笔)和账本的格式，由预装的用量组件提供。
+// 用量的约定：主进程组件的服务 usage(记一笔)、主窗口的服务 usage(读账本)和账本的格式，由预装的用量组件提供。
 
 import type { Text } from '../src/shared/public/base.ts';
 
@@ -31,8 +31,19 @@ export interface UsageService {
   add(entry: UsageEntry): void;
 }
 
+// 主窗口里的用量账本：响应式
+export interface WindowUsageService {
+  readonly book: UsageBook;
+}
+
 declare module '../src/shared/public/main.ts' {
   interface MainServices {
     usage: UsageService;
+  }
+}
+
+declare module '../src/shared/public/window.ts' {
+  interface WindowServices {
+    usage: WindowUsageService;   // 要 inject
   }
 }

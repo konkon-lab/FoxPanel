@@ -39,6 +39,16 @@ test('SDK 导出的名字和四张服务表的成员与名单一致，导出的�
   }
 });
 
+test('SDK 的入口只有 export type { … } from，sdk/ 里的其他文件均由它再导出', () => {
+  const source = ts.createSourceFile(INDEX, fs.readFileSync(INDEX, 'utf8'), ts.ScriptTarget.Latest, true);
+  const from = source.statements.map(s => {
+    const named = ts.isExportDeclaration(s) && s.isTypeOnly && s.exportClause !== undefined && ts.isNamedExports(s.exportClause);
+    return named && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier) ? s.moduleSpecifier.text : assert.fail(s.getText().slice(0, 80));
+  });
+  const files = fs.readdirSync(path.join(ROOT, 'sdk')).filter(name => name.endsWith('.ts') && name !== 'index.ts').map(name => `./${name}`);
+  assert.deepEqual(from.filter(f => f.startsWith('./')).sort(), files.sort());
+});
+
 test('组件按包名做声明合并登记自己的远程服务：relay.use 认得新加的名字，不认识的名字报错', () => {
   const file = path.join(ROOT, 'test', 'sdk-consumer.ts');
   const p = program(file, `

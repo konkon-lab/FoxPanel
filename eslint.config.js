@@ -76,6 +76,8 @@ const boundaryRules = {
         { from: { element: { type: 'member' } }, allow: { to: { element: { type: 'packShared', captured: { pack: '{{ from.element.captured.pack }}' } } } } },
         { from: { element: { type: ['common', ...PARTS] } }, allow: { to: { file: { categories: 'inlined' } } } },
         { from: { element: { type: 'sdk' } }, allow: { to: { element: { type: 'core' } } } },
+        // 核心用的公开类型取自 src/shared/public/，不经 SDK
+        { from: { element: { type: 'core' } }, disallow: { to: { module: { source: '@konkon-lab/foxpanel-sdk' } } } },
         // electron 只给登记的文件
         { from: { element: { type: 'core' } }, disallow: { to: { module: { source: ELECTRON_PACKAGES } } } },
         { from: { file: { categories: 'electron' } }, allow: { to: { module: { source: ELECTRON_PACKAGES } } } },
