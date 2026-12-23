@@ -12,7 +12,7 @@ export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string): string => key;
 
 export const store = reactive({
-  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[] },
+  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], devMode: false },
   settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string> } },
 });
 

@@ -20,7 +20,7 @@
   "provides": [
     "components"
   ],
-  "requires": { "settings": { "optional": true } },
+  "requires": { "settings": { "optional": true }, "market": { "optional": true } },
   "window": "window.js",
   "config": {
     "type": "object",

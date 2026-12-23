@@ -71,7 +71,7 @@ test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心�
 const KNOWN = 'panels';
 const KNOWN_IN = ['src/main/main.ts', 'src/main/settings.ts'];
 // 同时是目录名、配置键、清单字段、原生接口名的普通词，不查
-const PLAIN = ['components', 'dashboard', 'keys', 'settings', 'usage'];
+const PLAIN = ['components', 'dashboard', 'keys', 'market', 'settings', 'usage'];
 
 test('核心不认识组件之间的服务：预装清单里声明的服务名不以带引号的字符串出现在核心的源码里，panels 只在登记的两个文件里', () => {
   const declared = new Set([...componentSources(path.join(ROOT, 'components')).values()].flatMap(({ dir }) => {

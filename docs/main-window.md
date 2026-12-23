@@ -19,7 +19,7 @@
 | `yanuo.window-shell` 主窗口外壳 | | | | 插槽 `layout` |
 | `yanuo.window-dashboard` 仪表盘 | `home` | 0 | `dashboard` | 快捷设置卡和别的组件放进来的卡片 |
 | `yanuo.window-components` 组件管理 | `components` | 1 | `components` | 分组树、组件详情、分组页 |
-| `yanuo.window-market` 市场 | `market` | 1.5 | | 见 [组件市场](market.md) |
+| `yanuo.window-market` 市场 | `market` | 1.5 | `market` | 见 [组件市场](market.md) |
 | `yanuo.window-packages` 依赖管理 | `packages` | 2 | | 组件和版本的表格 |
 | `yanuo.window-deps` 依赖图 | `deps` | 3 | | 正在运行的组件的关系图 |
 | `yanuo.window-logs` 日志 | `logs` | 4 | | 见 [运行日志](logs.md) |
@@ -390,7 +390,7 @@
 
 | 项 | 什么时候有 | 做什么 |
 |---|---|---|
-| 从市场安装 | 登记表里有 `market` 页面 | 跳到市场页 |
+| 从市场安装 | 市场启用着(取得到主窗口服务 `market`) | 经该服务打开市场页 |
 | 安装 zip 包 | 总是有 | 选一个 zip，检查通过后在右栏上方浮出确认条：名字和版本、形式的名字 · 作者 · 许可证、要替换的已装版本、带代码时的提醒，点击「安装」后执行安装 |
 | 从文件夹加载 | 开发者模式开着 | 选一个文件夹按开发中的组件加载 |
 

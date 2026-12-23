@@ -7,7 +7,7 @@ import type { WindowComponentsService, WindowContext } from '@konkon-lab/foxpane
 import { defineAll } from '../../_shared/window/i18n.ts';
 import { messages } from './i18n.ts';
 import { nameOf, tree } from './comp-tree.ts';
-import { confirmInstall, installMenu, onInstallMenu, pending } from './install.ts';
+import { confirmInstall, installMenu, market, onInstallMenu, pending } from './install.ts';
 import { lastError } from './ops.ts';
 import { sections } from './sections.ts';
 import { openComponent, openGroup, PAGE } from './selection.ts';
@@ -33,13 +33,18 @@ export default {
   apply(ctx: WindowContext) {
     defineAll(ctx, ...messages);
     ctx.provide('components', service);
-    ctx.window.page({ id: PAGE,title: { 'zh-Hans': '组件', 'zh-Hant': '元件', ja: 'コンポーネント', en: 'Components', ko: '컴포넌트' }, icon: Puzzle, component: ComponentsPage, order: 1 });
+    ctx.window.page({ id: PAGE, title: { 'zh-Hans': '组件', 'zh-Hant': '元件', ja: 'コンポーネント', en: 'Components', ko: '컴포넌트' }, icon: Puzzle, component: ComponentsPage, order: 1 });
     ctx.inject(['settings'], inner => {
       const sub = inner as WindowContext;
       const general = sub.settings.sections.general;
       sub.effect(() => sub.window.settings({ ...general, order: general.order + 3, keys: ['devMode'] }));
       settingsService.value = sub.settings;
       sub.effect(() => () => { settingsService.value = null; });
+    });
+    ctx.inject(['market'], inner => {
+      const sub = inner as WindowContext;
+      market.value = sub.market;
+      sub.effect(() => () => { market.value = null; });
     });
     const devMode = ctx.config['devMode'] === true;
     if (devMode !== store.comps.devMode) void fox.compSet({ kind: 'devMode', on: devMode });

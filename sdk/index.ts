@@ -630,6 +630,11 @@ export interface DashboardCard {
   grow?: boolean;              // 撑满所在列的剩余高度
 }
 
+// 市场(预装的市场组件提供，要 inject)
+export interface WindowMarketService {
+  open(): void;   // 打开市场页
+}
+
 // 设置页(预装的设置页组件提供，要 inject)：节和配置项在不在设置页改
 export interface SettingsSection {
   id: string;
@@ -656,6 +661,7 @@ export interface WindowServices {
   components: WindowComponentsService;   // 组件管理提供，要 inject
   settings: WindowSettingsService;   // 设置组件提供，要 inject
   dashboard: WindowDashboardService;     // 仪表盘提供，要 inject
+  market: WindowMarketService;       // 市场提供，要 inject
   config: Record<string, unknown>;   // 设置(已补默认值，不含 secret)
   log(text: string, level?: LogLevel): void;   // 写进运行日志；级别默认 info
 }
