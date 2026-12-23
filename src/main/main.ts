@@ -198,7 +198,7 @@ function setTimer(fn: () => void, ms: number): () => void {
 // 画布页面：只有开它的组件所在的进程能开；页面登记成这个组件的画布页面，附带其可访问的远程服务
 function newPanels(): PanelPages {
   return new PanelPages({
-    display: () => components.store.servingId('panels', settings.components),
+    display: () => components.active.servingId('panels'),
     canvas: (component, entry) => components.store.canvasPlan(component, entry, settings.components),
     createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, uiLocale()), events),
     adopt: (page, plan) => {
@@ -291,9 +291,9 @@ function newXr(): XrThread {
 // 远程服务：提供方依据清单的 provides，生效的依据选用记录，状态和生效的提供方发给订阅了的组件进程和页面
 function newRelay(): ServiceRelay {
   return new ServiceRelay({
-    providers: name => components.store.providers(name, settings.components),
-    serving: name => components.store.servingId(name, settings.components),
-    isEvery: name => components.store.isEvery(name),
+    providers: name => components.active.providers(name),
+    serving: name => components.active.servingId(name),
+    isEvery: name => components.active.isEvery(name),
     senders,
     toPage: (id, name, state, provider) => {
       const wc = webContents.fromId(id);
@@ -439,7 +439,7 @@ async function loadHost(): Promise<void> {
 
 // 状态栏：CPU、内存；组件上报的项按组件顺序；VR 运行时停下了没有
 function sendStats(): void {
-  const items = components.store.active(settings.components).flatMap(c => {
+  const items = components.active.list.flatMap(c => {
     const item = statusItems.items.get(c.manifest.id);
     return item ? [{ id: c.manifest.id, item }] : [];
   });
@@ -601,7 +601,7 @@ async function relaunchedAsAdmin(): Promise<boolean> {
 // 启动时装着的组件数和开着的组件提供的服务记进日志
 function logComponents(): void {
   log(`loaded ${components.store.all.length} components`);
-  for (const c of components.store.active(settings.components)) {
+  for (const c of components.active.list) {
     for (const name of c.manifest.provides ?? []) log(`service ${name} started`, 'info', c.manifest.id);
   }
 }

@@ -470,7 +470,7 @@ test('启动时预装组件安装到组件项目，新安装的排在顺序末�
   });
   r.manager.start();
   assert.deepEqual([r.settings().order, r.settings().off], [['test.on', 'test.held'], ['test.held']]);
-  assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['test.on', 'test.old']);
+  assert.deepEqual(r.manager.active.list.map(c => c.manifest.id), ['test.on', 'test.old']);
   assert.deepEqual(r.manager.yarn.dependencies(), { 'foxpanel-component-test-held': '1.0.0', 'foxpanel-component-test-on': '1.0.0' });
   assert.equal(r.manager.store.get('test.on')?.npm, 'foxpanel-component-test-on');
   assert.equal(r.manager.store.get('test.on')?.dir, path.join(r.dir, 'node_modules', 'foxpanel-component-test-on'));
@@ -749,7 +749,7 @@ test('主窗口打开一个组件：它必需的服务有只在这次运行加�
   for (const id of ['test.pan', 'test.vr']) r.manager.apply({ kind: 'on', id, on: false });
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.pan', on: true }), { ok: true });
   assert.deepEqual(r.settings().off, ['test.vr']);
-  assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['dev.display', 'test.pan']);
+  assert.deepEqual(r.manager.active.list.map(c => c.manifest.id), ['dev.display', 'test.pan']);
 });
 
 // 从主窗口以 zip 安装一个组件，清单由 extra 补充
@@ -879,7 +879,7 @@ test('仅本次运行加载的组件：不在列表中，不可卸载，组件�
   r.manager.start();
   assert.deepEqual((await r.list()).rows.map(row => row.id), ['test.a']);
   assert.deepEqual((await r.manager.mainComponents()).map(c => c.id), ['dev.display']);
-  assert.deepEqual(r.manager.store.providers('panels', r.settings()), ['dev.display']);
+  assert.deepEqual(r.manager.active.providers('panels'), ['dev.display']);
   const removed = await invoke(IPC.compRemove, 'dev.display') as { ok: boolean };
   assert.equal(removed.ok, false);
   assert.ok(fs.existsSync(path.join(extra, 'component.json')));

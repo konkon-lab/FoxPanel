@@ -465,7 +465,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(panelDeps, /canvas: \(component, entry\) => components\.store\.canvasPlan\(component, entry, settings\.components\),/);
   assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);\n\s+relay\.pagesChanged\(\);\n\s+\},/);
   assert.match(panelDeps, /restarted: page => pageBus\.drop\(page\),/);
-  assert.match(panelDeps, /display: \(\) => components\.store\.servingId\('panels', settings\.components\),/);
+  assert.match(panelDeps, /display: \(\) => components\.active\.servingId\('panels'\),/);
   // 句柄复制用适配文件里的 kernel32 调用；保留期用真的计时(返回取消函数)；面板目录变了推给组件进程，出错的页面变了让组件列表重发
   assert.match(panelDeps, /\n    openProcess, duplicate, closeHandle,\n/);
   assert.match(main, /import \{ closeHandle, createPanelWindow, duplicate, openProcess \} from '\.\/panel-window\.ts';/);
@@ -524,7 +524,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(main, /relay\.registerIpc\(ipc\);/);
   const relayDeps = functionSource(main, 'newRelay');
   assert.match(relayDeps, /\bsenders,\n/);
-  assert.match(relayDeps, /\n    isEvery: name => components\.store\.isEvery\(name\),\n/);
+  assert.match(relayDeps, /\n    isEvery: name => components\.active\.isEvery\(name\),\n/);
   // 发给页面的状态附带生效提供方的组件 id
   assert.match(relayDeps, /toPage: \(id, name, state, provider\) => \{\n\s+const wc = webContents\.fromId\(id\);\n\s+if \(wc && !wc\.isDestroyed\(\)\) wc\.send\(IPC\.relayEvent, name, state, provider\);/);
   // 会话的限制在开任何窗口之前装上

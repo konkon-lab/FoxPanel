@@ -130,7 +130,7 @@ function withAll(order: readonly string[], all: readonly Installed[]): string[] 
 }
 
 // 组件的设置：默认值上叠保存的值(只认清单里有的非 secret 项)。provider 设置项的值不存在这里，保留默认空串，
-// 由组件目录填入该服务生效的提供者(见 ComponentStore)
+// 由各处按选用的组件填入(见 Active.pickValues、Active.selected)
 export function configOf(m: Manifest, s: ComponentSettings): Record<string, unknown> {
   const saved = s.config[m.id] ?? {};
   const out = defaultConfig(m.settings);

@@ -10,6 +10,7 @@ import { insideDir } from '../src/main/paths.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/types.ts';
 import { parseManifest, type SettingDef } from '../src/shared/manifest.ts';
+import { active, kept, providers, servingId, singleOf, sole, viewOf, withoutEvery } from './store-views.ts';
 
 const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
 
@@ -133,7 +134,7 @@ test('开关和顺序：关掉的不加载；单选插槽的部件有选用记�
   component(dir, 'yanuo.kb-a', { page: undefined, panel: { page: 'page.js', width: 1400, height: 490, slots: { candidates: { single: true }, sidepage: {} } } });
   component(dir, 'yanuo.kb-b', { page: undefined, panel: { page: 'page.js', width: 800, height: 300 } });
   store.scan([]);
-  const ids = (x: ComponentSettings): string[] => store.active(x).map(c => c.manifest.id);
+  const ids = (x: ComponentSettings): string[] => active(store, x).map(c => c.manifest.id);
   const rest = ['yanuo.quick', 'yanuo.numpad', 'yanuo.kb-b', 'yanuo.kb-a'];
   const s = { ...EMPTY, order: ['yanuo.cand-b', 'yanuo.cand-a', ...rest] };
   // 两个都开着、没有选用记录：都不在用；侧栏页的插槽不是单选的，两个都在用
@@ -147,7 +148,7 @@ test('开关和顺序：关掉的不加载；单选插槽的部件有选用记�
   assert.deepEqual(ids(chosen), ['yanuo.cand-a', ...rest]);
   assert.deepEqual(ids({ ...chosen, off: ['yanuo.cand-a'] }), rest);
   // 只用一个的组件在选用记录里的键
-  const keyOf = (id: string): string | null => store.singleOf(store.get(id)?.manifest ?? assert.fail(id));
+  const keyOf = (id: string): string | null => singleOf(store, store.get(id)?.manifest ?? assert.fail(id));
   assert.deepEqual(['yanuo.cand-a', 'yanuo.quick', 'yanuo.kb-a'].map(keyOf), ['slot:candidates', null, null]);
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -323,7 +324,7 @@ test('改动：选用单选插槽的部件(记进选用记录并打开，顺序�
   let s: ComponentSettings = { ...EMPTY, order, off: ['yanuo.cand-b'] };
   s = applyPatch(s, { kind: 'use', id: 'yanuo.cand-b' }, store.all);
   assert.deepEqual([s.chosen, s.off, s.order], [{ 'slot:candidates': 'yanuo.cand-b' }, [], order]);
-  assert.deepEqual(store.active(s).filter(c => c.manifest.slot === 'candidates').map(c => c.manifest.id), ['yanuo.cand-b']);
+  assert.deepEqual(active(store, s).filter(c => c.manifest.slot === 'candidates').map(c => c.manifest.id), ['yanuo.cand-b']);
   s = applyPatch(s, { kind: 'order', ids: ['yanuo.p2', 'yanuo.p1'] }, store.all);
   assert.deepEqual(s.order, ['yanuo.cand-a', 'yanuo.p2', 'yanuo.cand-b', 'yanuo.p1', 'yanuo.kb']);
   s = applyPatch(s, { kind: 'configs', id: 'yanuo.p1', values: { n: 99 } }, store.all);
@@ -368,8 +369,8 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   const skinOf = (x: ComponentSettings): string | null | undefined => store.panelPlans(x)[0]?.skin;
   assert.match(skinOf(s) ?? '', /^fox:\/\/component\/t\.skin\/skin\.css\?t=\d+$/);
   assert.equal(skinOf({ ...s, off: [] }), null);
-  assert.deepEqual(store.active({ ...s, off: [] }).filter(c => c.manifest.skin !== undefined), []);
-  assert.deepEqual([store.singleOf(store.get('t.skin')?.manifest ?? assert.fail('t.skin')), store.singleOf(store.get('t.ru')?.manifest ?? assert.fail('t.ru'))], ['skin:', null]);
+  assert.deepEqual(active(store, { ...s, off: [] }).filter(c => c.manifest.skin !== undefined), []);
+  assert.deepEqual([singleOf(store, store.get('t.skin')?.manifest ?? assert.fail('t.skin')), singleOf(store, store.get('t.ru')?.manifest ?? assert.fail('t.ru'))], ['skin:', null]);
   // 选用一个：记进选用记录并打开，顺序不动，只有它在用；它关着时没有在用的皮肤
   const order = ['t.skin', 't.warm'];
   const warm = applyPatch({ ...s, order }, { kind: 'use', id: 't.warm' }, store.all);
@@ -385,7 +386,7 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   // 布局的插槽没写 single：不能选用，选用记录里没有它的键
   assert.throws(() => applyPatch(s, { kind: 'use', id: 't.ru' }, store.all), /该组件可与同类组件同时启用/);
   for (const key of ['slot:layout', 'layout', 'skin', '']) assert.throws(() => applyPatch(s, { kind: 'none', key }, store.all), /没有这一类组件/, key);
-  assert.ok(store.active(applyPatch(s, { kind: 'on', id: 't.ru', on: false }, store.all)).every(c => c.manifest.slot !== 'layout'));
+  assert.ok(active(store, applyPatch(s, { kind: 'on', id: 't.ru', on: false }, store.all)).every(c => c.manifest.slot !== 'layout'));
   s = applyPatch(s, { kind: 'on', id: 't.zh', on: false }, store.all);
   s = applyPatch(s, { kind: 'on', id: 't.en', on: false }, store.all);
   assert.ok(s.off.includes('t.zh') && s.off.includes('t.en'));
@@ -468,7 +469,7 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
   });
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, order: ['yanuo.cloud', 'yanuo.out'] };
-  assert.deepEqual(store.active(s).map(c => c.manifest.id), ['yanuo.cloud', 'yanuo.out']);
+  assert.deepEqual(active(store, s).map(c => c.manifest.id), ['yanuo.cloud', 'yanuo.out']);
   assert.deepEqual(store.mainComponents(s).map(c => c.id), ['yanuo.out']);
   const [main] = store.mainComponents(s);
   // process 是 own：所在进程的键是组件 id
@@ -489,7 +490,7 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
   assert.deepEqual([again?.config, again?.exposed['cloud']?.config], [{ x: 'mine' }, { domain: 'b.com', x: 'svc' }]);
   assert.deepEqual(store.rows(s, () => false).find(r => r.id === 'yanuo.out')?.requires, [{ name: 'cloud', id: 'yanuo.cloud', on: true }]);
   s = { ...s, off: ['yanuo.cloud'] };
-  assert.deepEqual(store.active(s).map(c => c.manifest.id), []);
+  assert.deepEqual(active(store, s).map(c => c.manifest.id), []);
   assert.equal(store.rows(s, () => false).find(r => r.id === 'yanuo.out')?.requires?.[0]?.on, false);
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -643,31 +644,31 @@ test('一个服务生效的提供者：有选用记录时只认它，没有时�
   const s: ComponentSettings = { ...EMPTY, order: ['b.synth', 'a.synth', 'a.other', 'a.side'], off: ['b.synth'] };
   const serves = (x: ComponentSettings, id: string): unknown => store.rows(x, () => false).find(r => r.id === id)?.serves;
   // 没有记录：在用的恰为一个时即为该提供者；不止一个时没有，和组件顺序无关
-  assert.equal(store.servingId('synth', s), 'a.synth');
-  assert.equal(store.servingId('synth', { ...s, off: [] }), undefined);
-  assert.equal(store.servingId('none', s), undefined);
+  assert.equal(servingId(store, 'synth', s), 'a.synth');
+  assert.equal(servingId(store, 'synth', { ...s, off: [] }), undefined);
+  assert.equal(servingId(store, 'none', s), undefined);
   assert.deepEqual([serves(s, 'a.synth'), serves(s, 'b.synth')], [[{ name: 'synth', serving: true, rivals: 0 }], [{ name: 'synth', serving: false, rivals: 1 }]]);
   for (const id of ['a.synth', 'b.synth']) assert.deepEqual(serves({ ...s, off: [] }, id), [{ name: 'synth', serving: false, rivals: 1 }], id);
   assert.deepEqual([serves(s, 'a.other'), serves(s, 'a.side')], [[{ name: 'other', serving: true, rivals: 0 }], undefined]);
   // 选用：记下并打开它；记录的组件不在用时无生效者，不改用其他组件
   const picked = applyPatch(s, { kind: 'choose', service: 'synth', id: 'b.synth' }, store.all);
   assert.deepEqual([picked.chosen, picked.off], [{ synth: 'b.synth' }, []]);
-  assert.equal(store.servingId('synth', picked), 'b.synth');
+  assert.equal(servingId(store, 'synth', picked), 'b.synth');
   assert.deepEqual([serves(picked, 'b.synth'), serves(picked, 'a.synth')], [[{ name: 'synth', serving: true, rivals: 1 }], [{ name: 'synth', serving: false, rivals: 1 }]]);
-  assert.equal(store.servingId('synth', { ...picked, off: ['b.synth'] }), undefined);
+  assert.equal(servingId(store, 'synth', { ...picked, off: ['b.synth'] }), undefined);
   // 不接受未提供该服务或未安装的组件；空串删除记录
   for (const id of ['a.other', 'x.none']) assert.throws(() => applyPatch(s, { kind: 'choose', service: 'synth', id }, store.all), /该组件不提供此服务/, id);
   assert.deepEqual(applyPatch(picked, { kind: 'choose', service: 'synth', id: '' }, store.all).chosen, {});
   // 没有记录、在用的提供者恰好一个的服务名
-  const before = store.sole(s);
+  const before = sole(store, s);
   assert.deepEqual([...before], [['synth', 'a.synth'], ['other', 'a.other']]);
-  assert.deepEqual([...store.sole({ ...s, off: [] })], [['other', 'a.other']]);
-  assert.deepEqual([...store.sole({ ...s, chosen: { synth: 'a.synth' } })], [['other', 'a.other']]);
+  assert.deepEqual([...sole(store, { ...s, off: [] })], [['other', 'a.other']]);
+  assert.deepEqual([...sole(store, { ...s, chosen: { synth: 'a.synth' } })], [['other', 'a.other']]);
   // 新增在用提供者：此前的提供者登记为选用项
-  assert.deepEqual(store.kept(before, { ...s, off: [] }).chosen, { synth: 'a.synth' });
+  assert.deepEqual(kept(store, before, { ...s, off: [] }).chosen, { synth: 'a.synth' });
   // 未新增、已有记录或此前的提供者已停用：不登记，设置原样返回
   const same = [s, { ...s, off: [], chosen: { synth: 'b.synth' } }, { ...s, off: ['a.synth'] }];
-  for (const x of same) assert.equal(store.kept(before, x), x);
+  for (const x of same) assert.equal(kept(store, before, x), x);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -682,11 +683,11 @@ test('全部提供者都用的服务名：在用的提供者均算正在提供�
   component(dir, 'a.pick', { ...bare, provides: ['x'], requires: { notes: { optional: true } }, fields: [{ key: 'one', type: 'provider', label: 'p', service: 'notes' }] });
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['b.out', 'a.out', 'c.out', 'a.user', 'a.pick'], off: ['c.out'] };
-  assert.deepEqual(['notes', 'other', 'ime'].map(name => store.isEvery(name)), [true, false, false]);
+  assert.deepEqual(['notes', 'other', 'ime'].map(name => viewOf(store, EMPTY).isEvery(name)), [true, false, false]);
   assert.ok(logs.some(l => l.includes('setting one selects a provider of notes')));
   // 没有唯一的一个：不交出设置，provider 设置项为空；全部提供者、应用信息和列表里在用的都算
-  assert.equal(store.servingId('notes', s), undefined);
-  assert.deepEqual(store.providers('notes', s), ['b.out', 'a.out']);
+  assert.equal(servingId(store, 'notes', s), undefined);
+  assert.deepEqual(providers(store, 'notes', s), ['b.out', 'a.out']);
   assert.deepEqual(Object.fromEntries(store.appComponents(s).map(c => [c.id, c.serves])), {
     'b.out': ['notes'], 'a.out': ['notes', 'other'], 'c.out': [], 'a.user': ['ime'], 'a.pick': ['x'],
   });
@@ -700,10 +701,10 @@ test('全部提供者都用的服务名：在用的提供者均算正在提供�
   assert.deepEqual(row('a.user', { ...s, off: ['a.out', 'b.out', 'c.out'] }).requires, [{ name: 'notes', id: 'b.out', on: false }]);
   // 在用的由一个变为多个：不登记；已有的记录移除，别的记录保留；没有这样的记录时原样返回
   const one = { ...s, off: ['a.out', 'c.out'] };
-  assert.deepEqual(Object.fromEntries(store.sole(one)), { ime: 'a.user', x: 'a.pick' });
-  assert.equal(store.kept(store.sole(one), s), s);
-  assert.deepEqual(store.withoutEvery({ ...s, chosen: { notes: 'a.out', other: 'a.out' } }).chosen, { other: 'a.out' });
-  assert.equal(store.withoutEvery(s), s);
+  assert.deepEqual(Object.fromEntries(sole(store, one)), { ime: 'a.user', x: 'a.pick' });
+  assert.equal(kept(store, sole(store, one), s), s);
+  assert.deepEqual(withoutEvery(store, { ...s, chosen: { notes: 'a.out', other: 'a.out' } }).chosen, { other: 'a.out' });
+  assert.equal(withoutEvery(store, s), s);
   // 选用它的提供者、保存选用它的设置项：拒绝
   for (const id of ['a.out', '']) assert.throws(() => applyPatch(s, { kind: 'choose', service: 'notes', id }, store.all), /该服务的提供者全部都用，不需选用/, id);
   assert.throws(() => applyPatch(s, { kind: 'configs', id: 'a.pick', values: { one: 'a.out' } }, store.all), /该服务的提供者全部都用，不需选用/);
@@ -712,9 +713,9 @@ test('全部提供者都用的服务名：在用的提供者均算正在提供�
   // 卸载它：恢复为只用一个
   fs.rmSync(path.join(dir, 'a.user'), { recursive: true });
   store.scan([]);
-  assert.equal(store.isEvery('notes'), false);
-  assert.equal(store.servingId('notes', one), 'b.out');
-  assert.deepEqual(store.kept(store.sole(one), s).chosen, { notes: 'b.out' });
+  assert.equal(viewOf(store, EMPTY).isEvery('notes'), false);
+  assert.equal(servingId(store, 'notes', one), 'b.out');
+  assert.deepEqual(kept(store, sole(store, one), s).chosen, { notes: 'b.out' });
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -730,7 +731,7 @@ test('皮肤和单选插槽的部件：没有选用记录、启用的恰为一�
   component(dir, 'a.kb', { page: undefined, panel: { page: 'page.js', width: 480, height: 200, slots: { candidates: { single: true, name: candidates }, sidepage: {} } } });
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['b.cand', 'a.cand', 'b.skin', 'a.skin', 'a.side', 'a.kb'], off: ['b.cand', 'b.skin'] };
-  const single = (x: ComponentSettings): string[] => store.active(x).map(c => c.manifest.id).filter(id => id.endsWith('.cand') || id.endsWith('.skin'));
+  const single = (x: ComponentSettings): string[] => active(store, x).map(c => c.manifest.id).filter(id => id.endsWith('.cand') || id.endsWith('.skin'));
   // 没起名的插槽的部件没有 label，不是单选的没有 single
   const rows = store.rows(s, () => false);
   assert.deepEqual(Object.fromEntries(rows.map(r => [r.id, [r.form, r.of, r.label, r.single]])), {
@@ -741,22 +742,22 @@ test('皮肤和单选插槽的部件：没有选用记录、启用的恰为一�
   const side = rows.find(r => r.id === 'a.side') ?? assert.fail('a.side');
   assert.ok(!('label' in side) && !('single' in side) && !('kind' in side));
   // 键是 slot:<插槽名> 和 skin:；不是单选的插槽没有键。插槽所属面板的键(panel:<插槽名>)单独计算，仅一块面板声明时即为该面板
-  const before = store.sole(s);
+  const before = sole(store, s);
   const owned = { 'panel:candidates': 'a.kb', 'panel:sidepage': 'a.kb' };
   assert.deepEqual(Object.fromEntries(before), { 'slot:candidates': 'a.cand', 'skin:': 'a.skin', ...owned });
   assert.deepEqual(single(s), ['a.cand', 'a.skin']);
   // 启用的不止一个且已有选用记录：不存在唯一项
-  assert.deepEqual(Object.fromEntries(store.sole({ ...s, off: [] })), owned);
-  assert.deepEqual(Object.fromEntries(store.sole({ ...s, chosen: { 'slot:candidates': 'a.cand' } })), { 'skin:': 'a.skin', ...owned });
+  assert.deepEqual(Object.fromEntries(sole(store, { ...s, off: [] })), owned);
+  assert.deepEqual(Object.fromEntries(sole(store, { ...s, chosen: { 'slot:candidates': 'a.cand' } })), { 'skin:': 'a.skin', ...owned });
   // 多出一个开着的：唯一项登记为选用项，在用的仍为该组件
-  const more = store.kept(before, { ...s, off: [] });
+  const more = kept(store, before, { ...s, off: [] });
   assert.deepEqual(more.chosen, { 'slot:candidates': 'a.cand', 'skin:': 'a.skin' });
   assert.deepEqual(single(more), ['a.cand', 'a.skin']);
   assert.deepEqual(single({ ...s, off: [] }), []);
-  assert.deepEqual(store.kept(before, { ...s, off: ['b.skin'] }).chosen, { 'slot:candidates': 'a.cand' });
+  assert.deepEqual(kept(store, before, { ...s, off: ['b.skin'] }).chosen, { 'slot:candidates': 'a.cand' });
   // 未新增、已有记录或唯一项已停用：不登记，设置原样返回
   const same = [s, { ...s, off: [], chosen: { 'slot:candidates': 'b.cand', 'skin:': 'b.skin' } }, { ...s, off: ['a.cand', 'a.skin'] }];
-  for (const x of same) assert.equal(store.kept(before, x), x);
+  for (const x of same) assert.equal(kept(store, before, x), x);
   // 卸载选用的组件：记录随之删除
   assert.deepEqual(withoutComponents(more, ['a.cand']).chosen, { 'skin:': 'a.skin' });
   fs.rmSync(root, { recursive: true, force: true });
@@ -920,9 +921,9 @@ test('给可选的服务数据：没有在用的提供者时组件仍在用，�
   component(dir, 'a.cloud', exposing('a.cloud', 'cloud'));
   component(dir, 'a.giver', { page: undefined, main: 'page.js', requires: { cloud: { optional: true } }, contributes: { cloud: { x: 1 } } });
   store.scan([]);
-  assert.deepEqual(store.active({ ...EMPTY, off: ['a.cloud'] }).map(c => c.manifest.id), ['a.giver']);
+  assert.deepEqual(active(store, { ...EMPTY, off: ['a.cloud'] }).map(c => c.manifest.id), ['a.giver']);
   assert.deepEqual(mainOf(store, EMPTY, 'a.giver')?.exposed, {});
-  assert.deepEqual(store.remotesOf(['a.giver']), ['cloud']);
+  assert.deepEqual(viewOf(store, EMPTY).remotesOf(['a.giver']), ['cloud']);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -936,7 +937,7 @@ test('单选的类里不是选用的那个不算在用：依赖其服务的组�
   component(dir, 'a.cand', { slot: 'candidates', requires: { paint: {} } });
   component(dir, 'b.cand', { slot: 'candidates' });
   store.scan([]);
-  const used = (chosen: ComponentSettings['chosen']): string[] => store.active({ ...EMPTY, chosen }).map(c => c.manifest.id).sort();
+  const used = (chosen: ComponentSettings['chosen']): string[] => active(store, { ...EMPTY, chosen }).map(c => c.manifest.id).sort();
   // 选用的皮肤不提供 paint：要它的候选栏不算，剩余的候选栏为唯一项
   assert.deepEqual(used({ 'skin:': 'a.skin' }), ['a.kb', 'a.skin', 'b.cand']);
   // 选用提供 paint 的皮肤：两个候选栏都能用、没有选用记录，都不算
@@ -974,7 +975,7 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } }, requires: { self: {}, keyboard: {} } });
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['a.d68', 'a.deep', 'a.extra', 'a.keys', 'a.ime', 'a.shell', 'a.self', 'a.zh'] };
-  const ids = (x: ComponentSettings): string[] => store.active(x).map(c => c.manifest.id);
+  const ids = (x: ComponentSettings): string[] => active(store, x).map(c => c.manifest.id);
   const needs = (x: ComponentSettings, id: string): unknown => store.rows(x, () => false).find(r => r.id === id)?.requires;
   assert.deepEqual(ids(s), s.order);
   assert.deepEqual(needs(s, 'a.d68'), [{ name: 'keys', id: 'a.keys', on: true }]);
@@ -993,8 +994,8 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   // 停用中间层：下层提供者仍在用，依赖它的上层组件不计入
   const mid = { ...s, off: ['a.keys'] };
   assert.deepEqual(ids(mid), ['a.ime', 'a.shell', 'a.self', 'a.zh']);
-  assert.deepEqual(store.providers('keys', mid), []);
-  assert.deepEqual(store.providers('keyboard', mid), ['a.ime']);
+  assert.deepEqual(providers(store, 'keys', mid), []);
+  assert.deepEqual(providers(store, 'keyboard', mid), ['a.ime']);
 
   // 同名的提供者有两个：排前面的缺服务不算时，必需服务一栏指向在用的提供者
   component(dir, 'b.keys', { provides: ['keys'] });
@@ -1014,13 +1015,13 @@ test('远程服务的提供者：开着的组件里清单 provides 有这个名�
   component(dir, 'd.side', {});
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, order: ['a.vr', 'b.desk', 'c.needy', 'd.side'] };
-  assert.deepEqual(store.providers('panels', s), ['a.vr', 'b.desk']);
-  assert.deepEqual([store.providers('desk', s), store.providers('cloud', s), store.providers('d.side', s)], [['b.desk'], [], []]);
+  assert.deepEqual(providers(store, 'panels', s), ['a.vr', 'b.desk']);
+  assert.deepEqual([providers(store, 'desk', s), providers(store, 'cloud', s), providers(store, 'd.side', s)], [['b.desk'], [], []]);
   // 顺序变化时随之变化；排在首位的停用后，其后一个排在首位
   s = { ...s, order: ['b.desk', 'a.vr', 'c.needy', 'd.side'] };
-  assert.deepEqual(store.providers('panels', s), ['b.desk', 'a.vr']);
+  assert.deepEqual(providers(store, 'panels', s), ['b.desk', 'a.vr']);
   s = { ...s, off: ['b.desk'] };
-  assert.deepEqual([store.providers('panels', s), store.providers('desk', s)], [['a.vr'], []]);
+  assert.deepEqual([providers(store, 'panels', s), providers(store, 'desk', s)], [['a.vr'], []]);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -1037,17 +1038,17 @@ test('一个页面可访问的远程服务：这一页加载的组件清单 requ
   const s: ComponentSettings = { ...EMPTY, order: ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain', 'a.asr'] };
   // 一页加载的组件各自写的名字，重复的只留一个；没写的组件不带来名字
   const page = ['a.ime', 'a.keys', 'a.d68', 'a.side', 'a.plain'];
-  assert.deepEqual(store.remotesOf(page), ['keyboard', 'keys', 'panels']);
-  assert.deepEqual([store.remotesOf(['a.plain']), store.remotesOf([]), store.remotesOf(['a.none'])], [[], [], []]);
+  assert.deepEqual(viewOf(store, EMPTY).remotesOf(page), ['keyboard', 'keys', 'panels']);
+  assert.deepEqual([viewOf(store, EMPTY).remotesOf(['a.plain']), viewOf(store, EMPTY).remotesOf([]), viewOf(store, EMPTY).remotesOf(['a.none'])], [[], [], []]);
   // 媒体页面按自己加载的组件(清单写了 media 入口的)算，不包含其他页面的组件
   const media = store.mediaPlan(s);
   assert.deepEqual([media.components.map(c => c.id), media.remotes], [['a.asr'], ['keys', 'keyboard']]);
   // 可选的服务没有提供者：组件仍算开着(必需的没有时才不算)
-  assert.ok(store.active(s).some(c => c.manifest.id === 'a.side'));
+  assert.ok(active(store, s).some(c => c.manifest.id === 'a.side'));
   const off = { ...s, off: ['a.ime'] };
-  const left = store.active(off).map(c => c.manifest.id);
+  const left = active(store, off).map(c => c.manifest.id);
   assert.deepEqual([left.includes('a.keys'), left.includes('a.side'), left.includes('a.plain')], [false, true, true]);
-  assert.deepEqual(store.remotesOf(['a.side', 'a.plain']), ['keyboard', 'panels']);
+  assert.deepEqual(viewOf(store, EMPTY).remotesOf(['a.side', 'a.plain']), ['keyboard', 'panels']);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -1195,7 +1196,7 @@ test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺
   component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { schema: 'clover' } }, requires: { 'full-keys': {}, keyboard: {} } });
   component(dir, 'a.t9', { page: undefined, contributes: { keyboard: { schema: 't9' } }, requires: { 't9-keys': {}, keyboard: {} } });
   store.scan([]);
-  const ids = (s: ComponentSettings): string[] => store.active(s).map(c => c.manifest.id);
+  const ids = (s: ComponentSettings): string[] => active(store, s).map(c => c.manifest.id);
   const parts = (s: ComponentSettings): string[] => (store.panelPlans(s)[0]?.parts['layout'] ?? []).map(c => c.id);
   const all = { ...EMPTY, order: ['a.ime', 'a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9'] };
   assert.deepEqual([parts(all), ids(all)], [['a.nine', 'a.d68', 'a.wide'], ['a.ime', 'a.kb', 'a.nine', 'a.d68', 'a.wide', 'a.zh', 'a.t9']]);
@@ -1465,11 +1466,11 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   assert.deepEqual([store.broken, logs.length], [[], 1]);
   assert.match(logs[0] ?? '', /^missing cannot load: 无法读取 component\.json：/);
   const s: ComponentSettings = { ...EMPTY, order: ['a.vr', 'a.side'] };
-  assert.deepEqual(store.active(s).map(c => c.manifest.id), ['dev.display', 'a.vr', 'a.side']);
-  assert.deepEqual(store.providers('panels', s), ['dev.display', 'a.vr']);
+  assert.deepEqual(active(store, s).map(c => c.manifest.id), ['dev.display', 'a.vr', 'a.side']);
+  assert.deepEqual(providers(store, 'panels', s), ['dev.display', 'a.vr']);
   assert.deepEqual(store.mainComponents(s).map(c => c.id), ['dev.display', 'a.vr']);
   // 在设置中停用后仍保持启用
-  assert.deepEqual(store.providers('panels', { ...s, off: ['dev.display', 'a.vr'] }), ['dev.display']);
+  assert.deepEqual(providers(store, 'panels', { ...s, off: ['dev.display', 'a.vr'] }), ['dev.display']);
   // 用户看得到的地方都没有它
   assert.deepEqual(store.all.map(c => c.manifest.id).sort(), ['a.side', 'a.vr']);
   assert.deepEqual(store.loaded.map(c => c.manifest.id).sort(), ['a.side', 'a.vr', 'dev.display']);

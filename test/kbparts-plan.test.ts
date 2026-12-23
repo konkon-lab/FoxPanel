@@ -9,6 +9,7 @@ import { openDependencies, readPreinstalled } from '../src/main/components/setti
 import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
+import { viewOf } from './store-views.ts';
 
 // 用仓库里预装组件和示例组件的清单查：键盘面板里用 kb 的组件，清单里都写了要远程服务 keyboard(kb 由输入法组件的页面部分提供)；
 // 键盘面板的计划：根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分；关掉输入法后这些部件不进面板。
@@ -162,7 +163,7 @@ test('预装组件的面板：启用手柄输入后多一块它的面板，页�
   // 九宫格键盘是键盘面板的部件：不加载进手柄输入的页面，它要的按键渲染同样不加载
   assert.deepEqual([plan.parts, plan.services.map(c => c.id)], [{}, [IME]]);
   const off: ComponentSettings = { ...on, off: [...on.off, KEYS, LANG] };
-  assert.ok(!store.active(off).some(c => c.manifest.id === PAD));
+  assert.ok(!viewOf(store, off).has(PAD));
   const need = store.rows(off, () => false).find(r => r.id === PAD)?.requires?.find(r => r.name === 't9-keys');
   assert.deepEqual([need?.id, need?.on], [KEYS, false]);
   const opened = openDependencies(off, PAD, store.loaded);
@@ -183,7 +184,7 @@ test('预装组件的面板：停用输入法后键盘面板仍存在，插槽�
   for (const id of [KEYBOARD_PANEL, 'yanuo.button-theme']) assert.ok(!usesKb(path.join(preinstalled.get(id) ?? '', 'src')), id);
   // 面板目录不变；主窗口的组件、输出和服务不受影响
   assert.deepEqual(store.panelInfos(off).map(p => p.id), [KEYBOARD_PANEL]);
-  const active = new Set(store.active(off).map(c => c.manifest.id));
+  const active = viewOf(store, off);
   for (const id of ['yanuo.window-shell', 'yanuo.window-components', 'yanuo.osc', 'yanuo.chatbox']) assert.ok(active.has(id), id);
   // 布局随按键渲染一并停用，依赖该布局的语言也不视为启用
   for (const id of ['yanuo.candidates', 'yanuo.textfield', 'yanuo.keys', 'yanuo.layout-d68', 'yanuo.lang-zh', 'yanuo.side-quick', 'yanuo.button-paste']) assert.ok(!active.has(id), id);

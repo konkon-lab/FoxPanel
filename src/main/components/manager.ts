@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { Active, kept, singleOf, withoutEvery } from './active.ts';
 import { isPack, loadPackage, packageIds, readManifest } from './package.ts';
 import { ComponentStore, type SettingsPart } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
@@ -135,7 +136,7 @@ export class ComponentManager {
     // 新装上的预装组件：清单声明 enabled: false 的默认停用
     const off = added.filter(id => this.store.get(id)?.manifest.enabled === false);
     // 登记选用项时，改动之前的样子是这次新出现的组件均未启用
-    const before = this.store.sole({ ...s, off: [...s.off, ...added] });
+    const before = new Active(this.store.loaded, { ...s, off: [...s.off, ...added] }).sole();
     this.save(before, added.length ? { ...s, order: [...s.order, ...added], off: [...s.off, ...off.filter(id => !s.off.includes(id))] } : s);
     this.watch();
     // secret 解密完，列表里才有预览
@@ -146,6 +147,11 @@ export class ComponentManager {
     this.unwatch();
     clearTimeout(this.reloadTimer);
     clearImmediate(this.listTimer);
+  }
+
+  // 按现在的组件和设置做出的判定，每次取用均重新计算；一次操作要用几项结果时由调用方持有一份
+  get active(): Active {
+    return new Active(this.store.loaded, this.deps.get());
   }
 
   // 主窗口要加载的页面组件
@@ -172,7 +178,7 @@ export class ComponentManager {
 
   // 重新扫描，规整设置，重新监视
   private rescan(): void {
-    const before = this.sole();
+    const before = this.active.sole();
     this.read();
     this.save(before, this.deps.get());
     this.watch();
@@ -184,18 +190,14 @@ export class ComponentManager {
     this.store.scan(s.devMode ? s.dev : [], this.yarn.dependencies());
   }
 
-  // 现在的设置和组件下，各个选用记录的键唯一的候选(见 ComponentStore.sole)；在改动设置或重新读磁盘之前取，交给 save
-  private sole(): Map<string, string> {
-    return this.store.sole(this.deps.get());
-  }
-
   // 保存组件设置，各处改动均经由此处：移除全部提供者都用的服务名的选用记录；
-  // before 是改动之前 sole 给的，改动让其中的键候选多出来时，将此前唯一的组件登记为选用项；
+  // before 是改动设置或重新读磁盘之前 active.sole() 给的，改动让其中的键候选多出来时，将此前唯一的组件登记为选用项；
   // 分组中组合包的组件排列在领头组件之后。next 就是现在的设置、又无需规整时不保存
   private save(before: ReadonlyMap<string, string>, next: ComponentSettings): void {
-    const kept = this.store.kept(before, this.store.withoutEvery(next));
-    const groups = packedGroups(kept.groups, this.store.packs);
-    const s = groups === kept.groups ? kept : { ...kept, groups };
+    const { loaded, packs } = this.store;
+    const chosen = kept(loaded, before, withoutEvery(loaded, next));
+    const groups = packedGroups(chosen.groups, packs);
+    const s = groups === chosen.groups ? chosen : { ...chosen, groups };
     if (s !== this.deps.get()) this.deps.save(s);
   }
 
@@ -274,7 +276,7 @@ export class ComponentManager {
 
   // 保存一个改动得到的设置并发布
   private commit(patch: ComponentPatch, s: ComponentSettings): void {
-    this.save(this.sole(), s);
+    this.save(this.active.sole(), s);
     // 开发者模式的开关决定读不读开发文件夹；别的改动不影响磁盘上要读哪些组件
     if (patch.kind === 'devMode') this.rescan();
     this.publish();
@@ -318,7 +320,7 @@ export class ComponentManager {
     const off = [...s.off];
     for (const m of added) {
       if (!order.includes(m.id)) order.push(m.id);
-      const hold = fresh(m.id) && (!m.enabled || this.store.singleOf(m) !== null);
+      const hold = fresh(m.id) && (!m.enabled || singleOf(this.store.loaded, m) !== null);
       if (hold && !off.includes(m.id)) off.push(m.id);
     }
     this.save(before, { ...s, order, off });
@@ -334,7 +336,7 @@ export class ComponentManager {
   // 取消登记一个开发文件夹(不删文件夹)
   private dropDev(dir: string): void {
     const s = this.deps.get();
-    this.save(this.sole(), { ...s, dev: s.dev.filter(d => d !== dir) });
+    this.save(this.active.sole(), { ...s, dev: s.dev.filter(d => d !== dir) });
     this.refresh();
   }
 
@@ -363,7 +365,7 @@ export class ComponentManager {
     if (taken.length) throw new Error(duplicate(taken));
     const known = new Set(this.store.all.map(c => c.manifest.id));
     const had = info.pack ? this.store.all.filter(c => c.npm === name).map(c => c.manifest.id) : [];
-    const before = this.sole();
+    const before = this.active.sole();
     await this.onDisk(() => this.yarn.run(['add', `${name}@${info.version}`]));
     // 校验通过之前只读磁盘：设置在校验通过之后才按装上的组件规整
     this.read();
@@ -392,7 +394,7 @@ export class ComponentManager {
     // 组合包不合格、扫不出组件时，按包里 pack.json 和各清单写的 id 清理
     const dir = this.packageDir(name);
     if (isPack(dir)) for (const id of packageIds(dir)) ids.add(id);
-    const before = this.sole();
+    const before = this.active.sole();
     await this.onDisk(() => this.yarn.drop(name));
     this.deps.log(`uninstalled ${name}`, 'info', [...ids][0]);
     this.read();
@@ -418,7 +420,7 @@ export class ComponentManager {
     if (!confirm) return this.store.discard();
     const id = this.store.stagedId;
     const fresh = !(id && this.store.get(id));
-    const before = this.sole();
+    const before = this.active.sole();
     const m = await this.onDisk(() => this.store.install());
     this.deps.log(`installed ${m.version}`, 'info', m.id);
     this.read();
@@ -437,7 +439,7 @@ export class ComponentManager {
       this.deps.log(`removed dev folder ${dir}`, 'info', id);
       return;
     }
-    const before = this.sole();
+    const before = this.active.sole();
     await this.onDisk(() => this.store.remove(id));
     this.deps.log('uninstalled', 'info', id);
     this.read();
@@ -496,7 +498,7 @@ export class ComponentManager {
       ids = [read.manifest.id];
     }
     const s = this.deps.get();
-    this.save(this.sole(), { ...s, dev: s.dev.includes(dir) ? s.dev : [...s.dev, dir], order: [...s.order, ...ids.filter(id => !s.order.includes(id))] });
+    this.save(this.active.sole(), { ...s, dev: s.dev.includes(dir) ? s.dev : [...s.dev, dir], order: [...s.order, ...ids.filter(id => !s.order.includes(id))] });
     this.refresh();
     this.deps.log(`loading dev folder ${dir}`, 'info', ids[0]);
   }
