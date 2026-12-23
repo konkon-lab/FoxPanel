@@ -117,10 +117,9 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 ```
 主进程(dist/main.js)
-├─ VR 运行时(工作线程，dist/xr-worker.js)：有组件取用 ctx.xr 时才有
 ├─ 组件进程(utilityProcess，dist/component-host.js)
 │   ├─ 共用进程：没写 process 的主进程组件都在这一个里
-│   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间、截图翻译，本地的识别服务、翻译服务、合成服务)
+│   ├─ 独立进程：清单写 "process": "own" 的组件各一个(预装的输入法、Windows 输入法、SteamVR、游玩空间、截图翻译、在线统计，本地的识别服务、翻译服务、合成服务)
 │   └─ 具名进程：清单的 process 写了同一个进程名的组件共用一个
 ├─ VR 运行时(工作线程，dist/xr-worker.js)：有主进程组件经 ctx.xr 取用时才有
 ├─ yarn 进程(utilityProcess，dist/yarn-host.cjs)：从 npm 装、卸组件时才有

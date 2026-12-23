@@ -41,7 +41,7 @@
 | 独立进程 | 清单写了 `"process": "own"` 的组件，每个一个 | `FoxPanel <组件 id>` |
 | 具名进程 | 清单的 `process` 写了同一个进程名的组件，每个名字一个；里面的组件在同一个 Cordis 根上下文里，服务对象互相能 `inject` | `FoxPanel <进程名>` |
 
-- 预装组件里输入法(`yanuo.ime`)、Windows 输入法(`yanuo.windows-ime`)、SteamVR(`yanuo.steamvr`)、游玩空间(`yanuo.playspace`)、截图翻译(`yanuo.screen-translate`)和本地的识别服务(`yanuo.asr-local`)、翻译服务(`yanuo.mt-local`)、合成服务(`yanuo.tts-local`)是独立进程。
+- 预装组件里输入法(`yanuo.ime`)、Windows 输入法(`yanuo.windows-ime`)、SteamVR(`yanuo.steamvr`)、游玩空间(`yanuo.playspace`)、截图翻译(`yanuo.screen-translate`)、在线统计(`yanuo.telemetry`)和本地的识别服务(`yanuo.asr-local`)、翻译服务(`yanuo.mt-local`)、合成服务(`yanuo.tts-local`)是独立进程。
 - 进程中没有需运行的组件时不启动；运行中的进程内组件全部停用后即停止该进程。
 - 独立进程的组件停用或卸载时，它的进程停掉。
 - 停掉进程(组件全部停用、程序退出)时，核心先发 `stop`：进程卸载全部组件，清理函数返回的 Promise 都完成后回 `stopped`，核心再结束进程；超过 5 秒(`STOP_MS`)仍未完成时直接结束，记一行 warn。期间只处理该进程的组件数据、日志、异常消息和它对 VR 运行时取用的放掉(`xrRelease`)，已从程序中卸载的组件的数据不再写入；它对 VR 运行时的取用保留到放掉或进程退出，组件的清理函数仍可使用运行时(见「VR 运行时」)。
