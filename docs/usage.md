@@ -13,18 +13,26 @@
 | 账本计算 | `components/usage/src/book.ts` | 日期、累计的合并、按组件和天汇总、读进来的账本的校验 |
 | 主窗口部分 | `components/usage/src/window.ts` | 收账本，提供主窗口的 `usage` 服务，往组件详情和仪表盘放内容 |
 | 费用数据 | `components/usage/src/cost.ts`、`components/usage/src/ticks.ts` | 今天、昨天、近 14 天、本月的费用，一个组件的主要用量，柱形图刻度 |
+| 用量声明 | `components/usage/src/decl.ts` | 清单 `contributes.usage` 的校验 |
 | 金额 | `components/usage/src/money.ts` | 金额和用量数字的显示 |
 | 界面 | `components/usage/src/` 下的 `UsageSection.vue`、`CostToday.vue`、`CostBars.vue`、`CostMonth.vue` | 「用量」一节和三张费用卡片 |
 | 频道 | `components/usage/src/channels.ts` | 两部分之间的总线频道名 |
 
-单价和计费函数随记账的组件提供：百炼三个组件的在 `components/bailian/shared/pricing.ts`，DeepSeek 三个组件的在 `components/deepseek/shared/pricing.ts`。单元测试在 `test/usage.test.ts`、`test/usage-service.test.ts`、`test/usage-cost.test.ts`。
+单价和计费函数随记账的组件提供：百炼三个组件的在 `components/bailian/shared/pricing.ts`，DeepSeek 三个组件的在 `components/deepseek/shared/pricing.ts`。单元测试在 `test/usage.test.ts`、`test/usage-service.test.ts`、`test/usage-cost.test.ts`、`test/usage-decl.test.ts`。
 
 ## 声明和记账
 
-记用量的组件做两件事：
+记用量的组件做三件事：
 
-- 清单写 `usage`：币种(三个大写字母)和各用量的单位名，格式见 [组件格式](components.md)。主窗口按它显示；没声明的组件记了账也不显示「用量」一节。
 - 清单的 `requires` 里写 `"usage": { "optional": true }`：说明会用这个服务，用量组件关着时仍加载。
+- 清单的 `contributes` 里写用量声明 `usage`：币种 `currency`(三个大写字母)和各用量的单位名 `units`(键是用量名，字母开头，由字母、数字和 `_` 组成；值是文案)，SDK 的类型是 `UsageDecl`。主窗口按它显示；没有声明的组件记了账也不显示「用量」一节。
+
+  ```json
+  "requires": { "usage": { "optional": true } },
+  "contributes": { "usage": { "currency": "CNY", "units": { "chars": "字符", "calls": "句" } } }
+  ```
+
+  声明由用量组件的主窗口部分校验(`components/usage/src/decl.ts`)，不合格时按没有声明处理，运行日志记一行 `invalid usage declaration: <组件 id>`(error)。
 - 主进程代码里每用一次记一笔：`ctx.get('usage')?.add({ item, amount, cost })`，接口见 [SDK](sdk.md)；预装组件用 `components/_shared/usage.ts` 的 `recordUsage`。`usage` 服务在共用的组件进程里；清单写了 `"process": "own"` 的组件无法使用该服务(见 [SDK](sdk.md) 的「提供和使用服务」)。
 
 `usage` 服务按调用方的组件上下文认出是哪个组件，记到它的 id 下。一笔的校验(`components/usage/src/meter.ts`)：
@@ -35,7 +43,7 @@
 | `amount` | 对象(用量名 → 数量)，只留值是有限数字的键；不是对象的整笔忽略 |
 | `cost` | 有限数字 = 这一笔的费用；没写或不是有限数字 = 不知道价格 |
 
-每一笔自动记一次 `calls`(次数)，清单的 `usage.units` 里写了 `calls` 时它也能当单位显示。
+每一笔自动记一次 `calls`(次数)，用量声明的 `units` 里写了 `calls` 时它也能当单位显示。
 
 ## 账本文件
 
@@ -104,7 +112,7 @@
 
 ## 各组件记什么
 
-| 组件 | `item` | `amount` | 什么时候记 | `usage.units` |
+| 组件 | `item` | `amount` | 什么时候记 | 声明的 `units` |
 |---|---|---|---|---|
 | 合成服务 `yanuo.tts-bailian` | 合成用的模型 | `chars`：计费字符(接口返回的，没返回时按字数) | 每合成成功一句 | `chars` 字符、`calls` 句 |
 | 识别服务 `yanuo.asr-bailian` | 识别模型 | `seconds`：发给服务端的音频时长(字节数 ÷ 32000) | 各次识别累计，满 10 秒记一笔，一次识别停下时记余下的 | `seconds` 秒、`calls` 次 |
@@ -135,12 +143,12 @@
 
 ### 组件详情的「用量」一节
 
-`components/usage/src/UsageSection.vue`，经 `components` 服务放进组件详情(`order: 0`，排在设置各节后面)。清单声明了 `usage` 的组件才显示。
+`components/usage/src/UsageSection.vue`，经 `components` 服务放进组件详情(`order: 0`，排在设置各节后面)。有用量声明的组件才显示。
 
 三格：今天、最近 7 天、本月(1 号到今天)。每格两个数：
 
 - 费用：这几天各项费用的合计，按组件清单的币种，2 位小数。
-- 主要用量：各项的用量按单位合计(次数算在 `calls` 上)，取第一个在清单 `usage.units` 里声明了的单位，如「1,240 字符」；这几天没有用量时显示「暂无用量」。
+- 主要用量：各项的用量按单位合计(次数算在 `calls` 上)，取第一个在用量声明的 `units` 里有的单位，如「1,240 字符」；这几天没有用量时显示「暂无用量」。
 
 一节的最后一行是「费用按各组件的价格表估算，以服务商账单为准」。
 
@@ -157,7 +165,7 @@
 规则和数值：
 
 - 系列：本月和近 14 天里费用大于 0 的组件，按本月费用从高到低排，依次取 7 种颜色(超过 7 个时循环)，名字是组件的显示名。三张卡片用同一组系列和颜色。
-- 币种取组件列表里第一个声明了 `usage` 的组件的，没有时是 `CNY`。
+- 币种取组件列表里第一个有用量声明的组件的，没有时是 `CNY`。
 - 今日费用：和昨天的差不到 0.005 时显示「持平」；今天没有费用时环形图是一圈空环，明细处显示「暂无费用」。
 - 日均 = 本月合计 ÷ 本月已过的天数(含今天)；预计全月 = 日均 × 本月的天数，10 以上显示 1 位小数，其余 2 位。
 - 柱形图的刻度间隔是不超过最高柱一半的最大整档(1、2、2.5、5 乘 10 的整数次方)，画一倍和两倍间隔两条线；14 天都没有费用时间隔是 0.05。最后一根柱标「今天」，其余标「月/日」。

@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { listedNameOfId } from '../../_shared/window/packs.ts';
 import { dayCosts, lastDays, monthDays, summarize } from './book.ts';
+import { declOf } from './decl.ts';
 import { amount, money } from './money.ts';
 import { ledger, today } from './state.ts';
 
@@ -44,7 +45,7 @@ export const cost = computed(() => {
 
   return {
     series,
-    currency: store.comps.rows.find(r => r.usage)?.usage?.currency ?? 'CNY',
+    currency: store.comps.rows.map(declOf).find(decl => decl)?.currency ?? 'CNY',
     today: { by: byDay(todayKey), total: totalOf(todayKey) },
     yesterday: totalOf(yesterdayKey),
     recent: recent.map(day => ({ day, by: byDay(day), total: totalOf(day) })),
@@ -55,11 +56,11 @@ export const cost = computed(() => {
 // 金额：币种取第一个声明了用量的组件的，默认 2 位小数
 export const price = (v: number, digits = 2): string => money(v, cost.value.currency, digits);
 
-// 一个组件几天里的费用和主要用量。主要用量如「1,240 字」：各项按单位合计(次数记在 calls 上)，取清单 usage.units 里有的第一个单位；
+// 一个组件几天里的费用和主要用量。主要用量如「1,240 字」：各项按单位合计(次数记在 calls 上)，取声明的 units 里有的第一个单位；
 // 组件没声明用量或这几天没有用量时为空
 export function usageOf(id: string, days: readonly string[]): { cost: number; main: string } {
   const { items, cost } = summarize(ledger.book, days, id);
-  const units = store.comps.rows.find(r => r.id === id)?.usage?.units ?? {};
+  const units = declOf(store.comps.rows.find(r => r.id === id))?.units ?? {};
   const totals: Record<string, number> = {};
   for (const t of Object.values(items)) {
     for (const [k, v] of Object.entries(t.amount)) totals[k] = (totals[k] ?? 0) + v;

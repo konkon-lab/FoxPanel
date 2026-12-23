@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ComponentRow, UsageBook, UsageTotal } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow, UsageBook, UsageDecl, UsageTotal } from '@konkon-lab/foxpanel-sdk';
 import { store } from './window-a-stub.ts';
 import { amount } from '../components/usage/src/money.ts';
 import { ledger, today } from '../components/usage/src/state.ts';
@@ -25,7 +25,7 @@ const BOOK: UsageBook = {
   },
 };
 
-const row = (id: string, name: ComponentRow['name'], usage?: ComponentRow['usage']): ComponentRow => ({ id, name, ...(usage ? { usage } : {}) }) as ComponentRow;
+const row = (id: string, name: ComponentRow['name'], usage?: UsageDecl): ComponentRow => ({ id, name, contributes: usage ? { usage } : {} }) as Partial<ComponentRow> as ComponentRow;
 // 组件清单：第一个没声明用量；声明了用量的第一个(a.tts)的币种是美元
 const ROWS = [
   row('h.plain', '没有用量'),

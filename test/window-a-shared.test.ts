@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { nextTick, ref } from 'vue';
 import { locale, store } from './window-a-stub.ts';
+import { logInvalid } from '../components/_shared/window/invalid-data.ts';
 import { COMPONENT_FORMS } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/types.ts';
-import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow, WindowContext } from '@konkon-lab/foxpanel-sdk';
 
 const { formName, formNameIn, formText, textFrom } = await import('../components/_shared/window/i18n.ts');
 const { default: shared } = await import('../components/_shared/window/locales.ts');
@@ -72,6 +74,25 @@ function packed(): void {
   locale.value = 'zh-Hans';
 }
 const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? ({ id, name: id } as ComponentRow);
+
+test('服务数据不合格：加载时和之后新出现的各记一行，已记的不重复，恢复合格后再次不合格时重新记；停止后不记', async () => {
+  const bad = ref<string[]>(['a.x']);
+  const logs: string[] = [];
+  let stop = (): void => {};
+  const ctx = { log: (text: string, level: string) => logs.push(`${level} ${text}`), effect: (run: () => () => void) => { stop = run(); } };
+  logInvalid(ctx as unknown as WindowContext, 'card', () => [...bad.value]);
+  assert.deepEqual(logs.splice(0), ['error invalid card: a.x']);
+  const set = async (ids: string[]): Promise<string[]> => {
+    bad.value = ids;
+    await nextTick();
+    return logs.splice(0);
+  };
+  assert.deepEqual(await set(['a.x', 'b.y']), ['error invalid card: b.y']);
+  assert.deepEqual(await set(['b.y']), []);
+  assert.deepEqual(await set(['b.y', 'a.x']), ['error invalid card: a.x']);
+  stop();
+  assert.deepEqual(await set(['c.z']), []);
+});
 
 test('组合包的规则：组件属于的包、组件页中组合包层级的 key', () => {
   packed();

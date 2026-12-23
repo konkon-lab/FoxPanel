@@ -305,22 +305,12 @@
       }
     }
   },
-  "usage": {
-    "currency": "CNY",
-    "units": {
-      "chars": {
-        "zh-Hans": "字符",
-        "zh-Hant": "字符",
-        "ja": "文字",
-        "en": "chars",
-        "ko": "자"
-      },
-      "calls": {
-        "zh-Hans": "句",
-        "zh-Hant": "句",
-        "ja": "文",
-        "en": "sentences",
-        "ko": "문장"
+  "contributes": {
+    "usage": {
+      "currency": "CNY",
+      "units": {
+        "chars": { "zh-Hans": "字符", "zh-Hant": "字符", "ja": "文字", "en": "chars", "ko": "자" },
+        "calls": { "zh-Hans": "句", "zh-Hant": "句", "ja": "文", "en": "sentences", "ko": "문장" }
       }
     }
   }

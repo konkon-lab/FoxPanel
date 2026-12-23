@@ -143,22 +143,12 @@
       }
     }
   },
-  "usage": {
-    "currency": "CNY",
-    "units": {
-      "seconds": {
-        "zh-Hans": "秒",
-        "zh-Hant": "秒",
-        "ja": "秒",
-        "en": "seconds",
-        "ko": "초"
-      },
-      "calls": {
-        "zh-Hans": "次",
-        "zh-Hant": "次",
-        "ja": "回",
-        "en": "times",
-        "ko": "회"
+  "contributes": {
+    "usage": {
+      "currency": "CNY",
+      "units": {
+        "seconds": { "zh-Hans": "秒", "zh-Hant": "秒", "ja": "秒", "en": "seconds", "ko": "초" },
+        "calls": { "zh-Hans": "次", "zh-Hant": "次", "ja": "回", "en": "times", "ko": "회" }
       }
     }
   }

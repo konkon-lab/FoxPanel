@@ -1155,6 +1155,8 @@ test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺
     ['a.nine', 'part', 'layout', undefined], ['a.d68', 'part', 'layout', undefined], ['a.wide', 'part', 'layout', undefined],
     ['a.zh', 'data', 'keyboard', languages], ['a.t9', 'data', 'keyboard', languages],
   ]);
+  // 给服务的数据原样带在行里，没写的没有这一项
+  assert.deepEqual(store.rows(all, () => false).flatMap(r => ('contributes' in r ? [[r.id, r.contributes]] : [])), [['a.zh', { keyboard: { schema: 'clover' } }], ['a.t9', { keyboard: { schema: 't9' } }]]);
   // 九宫格的布局关了：依赖它的语言不算在用，别的不动
   const noNine = applyPatch(all, { kind: 'on', id: 'a.nine', on: false }, store.all);
   assert.deepEqual([parts(noNine), ids(noNine)], [['a.d68', 'a.wide'], ['a.ime', 'a.kb', 'a.d68', 'a.wide', 'a.zh']]);

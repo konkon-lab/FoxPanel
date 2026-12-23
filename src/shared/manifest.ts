@@ -2,7 +2,7 @@
 
 import type { Locale } from './types.ts';
 import { TOP_ENTRIES } from './entries.ts';
-import { isText, KEY, parseConfig, SLUG, type ConfigSection, type SettingDef, type Text } from './schema.ts';
+import { isText, parseConfig, SLUG, type ConfigSection, type SettingDef, type Text } from './schema.ts';
 import { isObject } from './util.ts';
 
 export { defaultConfig, isVisible, type ConfigSection, type SettingDef, type Text } from './schema.ts';
@@ -97,7 +97,7 @@ export interface PanelDecl {
 // 清单最外层认的字段
 const FIELDS: ReadonlySet<string> = new Set([
   'id', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
-  'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'usage', 'dashboard', 'provides', 'requires',
+  'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'dashboard', 'provides', 'requires',
 ]);
 
 // 对一个服务的依赖：默认为必需，没有提供者时组件不加载；optional 表示没有提供者也能工作
@@ -136,7 +136,6 @@ export interface Manifest {
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
   enabled: boolean;                               // 安装后默认启用；false 表示默认停用，需在组件页启用
-  usage?: UsageDecl;                              // 记用量的组件：币种和用量单位
   dashboard?: DashboardCard;                      // 仪表盘上的快捷设置卡
   provides?: string[];                            // 提供的服务名；布局组件写的是给语言组件依赖的布局名
   requires?: Record<string, Need>;                // 用到的服务：服务名 → 是否必需；页面中的组件声明后方可访问该远程服务
@@ -153,18 +152,11 @@ export interface DashboardCard {
   grow: boolean;              // 撑满所在列的剩余高度
 }
 
-// 用量的币种和各用量的单位名(calls 是宿主自动记的次数)
-export interface UsageDecl {
-  currency: string;
-  units: Record<string, Text>;
-}
-
 export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; errors: string[] };
 
 const ID = /^[a-z0-9-]+\.[a-z0-9-]+$/;
 export const isComponentId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
 export const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-const CURRENCY = /^[A-Z]{3}$/;   // 币种代码
 // 清单里写组件包内相对路径的字段
 const PATH_KEYS = [...TOP_ENTRIES, 'icon', 'data', 'skin'] as const;
 
@@ -186,7 +178,6 @@ export function isInnerPath(p: unknown): p is string {
 }
 
 const isServiceName = (v: unknown): v is string => typeof v === 'string' && SLUG.test(v);
-const isUnits = (v: unknown): v is Record<string, Text> => isObject(v) && Object.entries(v).every(([k, name]) => KEY.test(k) && isText(name));
 
 export const PANEL_SIDE_MIN = 64;             // 面板页面宽高的范围(CSS 像素)
 export const PANEL_SIDE_MAX = 4096;
@@ -217,16 +208,6 @@ function parseRequires(raw: unknown, errors: string[]): Record<string, Need> {
   if (isObject(raw) && Object.keys(raw).every(isServiceName) && Object.values(raw).every(isNeed)) return raw as Record<string, Need>;
   errors.push('requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)');
   return {};
-}
-
-// usage：币种和各用量的单位名；没写时为 undefined
-function parseUsage(raw: unknown, errors: string[]): UsageDecl | undefined {
-  if (raw === undefined) return undefined;
-  if (isObject(raw) && typeof raw['currency'] === 'string' && CURRENCY.test(raw['currency']) && isUnits(raw['units'])) {
-    return { currency: raw['currency'], units: raw['units'] };
-  }
-  errors.push('usage 应为 { currency: 三个大写字母, units: { 用量名: 文案 } }');
-  return undefined;
 }
 
 // panel：组件提供的面板。没写时为 undefined；填写的值不合格时一律记录错误，不自动修正为合格值
@@ -357,7 +338,6 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (repository !== undefined && !isWebUrl(repository)) errors.push('repository 应为 http / https 地址');
   if (bugs !== undefined && !isWebUrl(bugs)) errors.push('bugs 应为 http / https 地址');
   if (enabled !== undefined && typeof enabled !== 'boolean') errors.push('enabled 应为 true / false');
-  const usage = parseUsage(raw['usage'], errors);
 
   // 入口和文件
   const proc = raw['process'];
@@ -419,7 +399,6 @@ export function parseManifest(raw: unknown): ManifestResult {
   if (paths.data !== undefined && isServiceName(renderer)) Object.assign(manifest, { data: paths.data, renderer });
   if (paths.skin !== undefined) manifest.skin = paths.skin;
   if (isObject(contributes)) manifest.contributes = contributes;
-  if (usage) manifest.usage = usage;
   if (dashboard) manifest.dashboard = dashboard;
   return { ok: true, manifest };
 }

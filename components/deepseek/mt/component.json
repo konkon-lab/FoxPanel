@@ -61,29 +61,13 @@
       }
     }
   },
-  "usage": {
-    "currency": "CNY",
-    "units": {
-      "input": {
-        "zh-Hans": "输入 Token",
-        "zh-Hant": "輸入 Token",
-        "ja": "入力トークン",
-        "en": "input tokens",
-        "ko": "입력 토큰"
-      },
-      "output": {
-        "zh-Hans": "输出 Token",
-        "zh-Hant": "輸出 Token",
-        "ja": "出力トークン",
-        "en": "output tokens",
-        "ko": "출력 토큰"
-      },
-      "calls": {
-        "zh-Hans": "句",
-        "zh-Hant": "句",
-        "ja": "文",
-        "en": "sentences",
-        "ko": "문장"
+  "contributes": {
+    "usage": {
+      "currency": "CNY",
+      "units": {
+        "input": { "zh-Hans": "输入 Token", "zh-Hant": "輸入 Token", "ja": "入力トークン", "en": "input tokens", "ko": "입력 토큰" },
+        "output": { "zh-Hans": "输出 Token", "zh-Hant": "輸出 Token", "ja": "出力トークン", "en": "output tokens", "ko": "출력 토큰" },
+        "calls": { "zh-Hans": "句", "zh-Hant": "句", "ja": "文", "en": "sentences", "ko": "문장" }
       }
     }
   }

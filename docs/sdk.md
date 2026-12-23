@@ -608,7 +608,7 @@ export default {
 
 ### ctx.usage(预装的用量组件提供)
 
-用量组件没开时没有这个服务，清单写 `requires: { "usage": { "optional": true } }`，代码里写 `ctx.get('usage')?.add(...)`。`add({ item, amount, cost? })`：记一笔用量(调用 AI 服务这类按量计费的组件用)。`item` 一般是模型名；`amount` 是各用量的数，单位在清单的 `usage.units` 里声明；`cost` 是这一笔的费用，按组件自己的价格表算，不知道价格时不写。用量组件按天、按项汇总(每笔自动加一次 `calls`)，自己往组件详情放「用量」一节(今天、最近 7 天、本月)、往仪表盘放费用卡片；账本的类型 `UsageBook` 在 SDK，主窗口组件要读账本时 `inject` 主窗口的 `usage` 服务。
+用量组件没开时没有这个服务，清单写 `requires: { "usage": { "optional": true } }`，代码里写 `ctx.get('usage')?.add(...)`。`add({ item, amount, cost? })`：记一笔用量(调用 AI 服务这类按量计费的组件用)。`item` 一般是模型名；`amount` 是各用量的数，单位和币种在清单的 `contributes.usage` 里声明(`UsageDecl`，见 [用量和费用](usage.md#声明和记账))；`cost` 是这一笔的费用，按组件自己的价格表算，不知道价格时不写。用量组件按天、按项汇总(每笔自动加一次 `calls`)，自己往组件详情放「用量」一节(今天、最近 7 天、本月)、往仪表盘放费用卡片；账本的类型 `UsageBook` 在 SDK，主窗口组件要读账本时 `inject` 主窗口的 `usage` 服务。
 
 ```js
 const { mp3, characters } = await synthesize(text);

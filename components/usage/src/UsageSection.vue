@@ -1,10 +1,11 @@
-<!-- 组件详情里的「用量」一节：今天、最近 7 天、本月的主要用量和费用；清单没声明 usage 的组件不显示 -->
+<!-- 组件详情里的「用量」一节：今天、最近 7 天、本月的主要用量和费用；没有用量声明的组件不显示 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { store } from '@konkon-lab/foxpanel-window';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import { lastDays, monthDays } from './book.ts';
 import { usageOf } from './cost.ts';
+import { declOf } from './decl.ts';
 import { money } from './money.ts';
 import { today } from './state.ts';
 import { t } from './i18n.ts';
@@ -14,7 +15,7 @@ const WEEK_DAYS = 7;   // 「最近 7 天」一格的天数
 const props = defineProps<{ id: string }>();
 
 const cards = computed(() => {
-  const decl = store.comps.rows.find(r => r.id === props.id)?.usage;
+  const decl = declOf(store.comps.rows.find(r => r.id === props.id));
   if (!decl) return [];
   const now = today.value;
   return [

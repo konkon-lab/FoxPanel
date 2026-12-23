@@ -2,11 +2,14 @@
 // 近 14 天、本月费用三张卡片。
 
 import type { WindowContext, WindowUsageService } from '@konkon-lab/foxpanel-sdk';
+import { store } from '@konkon-lab/foxpanel-window';
 import { dayOf, isObject } from '../../_shared/util.ts';
 import { defineAll } from '../../_shared/window/i18n.ts';
+import { logInvalid } from '../../_shared/window/invalid-data.ts';
 import { addSections } from '../../_shared/window/sections.ts';
 import { parseBook } from './book.ts';
 import { BOOK, GET } from './channels.ts';
+import { invalidDecls } from './decl.ts';
 import { messages } from './i18n.ts';
 import { ledger, today } from './state.ts';
 import UsageSection from './UsageSection.vue';
@@ -38,6 +41,7 @@ export default {
     };
     ctx.provide('usage', usage);
     ctx.bus.send(GET);
+    logInvalid(ctx, 'usage declaration', () => invalidDecls(store.comps.rows));
     addSections(ctx, { component: UsageSection, order: 0 });
     ctx.inject(['dashboard'], inner => {
       const sub = inner as WindowContext;
