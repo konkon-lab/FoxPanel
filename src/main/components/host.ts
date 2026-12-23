@@ -1,7 +1,7 @@
 // 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
 // 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交由宿主对应的部分处理。
 
-import { isReceived, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess, type VirtualMicRequest } from '../../shared/host-protocol.ts';
+import { isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess, type VirtualMicRequest } from '../../shared/host-protocol.ts';
 import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
 import { parseStatusItem } from '../status.ts';
 import { errorText, isObject } from '../../shared/util.ts';
@@ -68,7 +68,7 @@ export class ComponentHost {
   private readonly deps: HostDeps;
   private proc: HostProcess | null = null;
   private components: HostComponent[] = [];
-  private running = new Map<string, string>();   // 进程中运行的组件：id → 交给进程的条目(JSON，进程据此判断是否重新加载)；进程未运行时为空
+  private running = new Map<string, string>();   // 进程中运行的组件：id → 交给进程的条目的签名(signatureOf)；进程未运行时为空
   private signature = '';
   private crashes: number[] = [];
   private cancelRestart: (() => void) | null = null;   // 取消最近一次排定的重启；从未排定时为 null
@@ -155,7 +155,7 @@ export class ComponentHost {
   // 记录进程按 list 加载的组件。此前运行、不在 list 中的组件：停止其诊断订阅，清空其状态；
   // 不在 list 中或条目有变化(进程将重新加载)的组件，由核心丢弃其排队中的虚拟麦克风声音
   private setRunning(list: readonly HostComponent[]): void {
-    const next = new Map(list.map(c => [c.id, JSON.stringify(c)]));
+    const next = new Map(list.map(c => [c.id, signatureOf(c)]));
     for (const [id, sig] of this.running) {
       const now = next.get(id);
       if (now === undefined) {

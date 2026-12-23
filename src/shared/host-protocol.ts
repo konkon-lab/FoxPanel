@@ -30,6 +30,9 @@ export interface HostComponent {
   exposed: Record<string, Record<string, unknown>>;
 }
 
+// 一个组件条目的签名：条目的任一项有变化(设置、交出的设置、入口文件的修改时间等)时不同。组件进程据此重新加载组件，宿主据此得知哪些组件将重新加载
+export const signatureOf = (c: HostComponent): string => JSON.stringify(c);
+
 export type StorageOp =
   | { op: 'get'; key: string }
   | { op: 'set'; key: string; value: unknown }

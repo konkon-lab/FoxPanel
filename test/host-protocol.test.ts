@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENVELOPES, isReceived, type Kind } from '../src/shared/host-protocol.ts';
+import { ENVELOPES, isReceived, signatureOf, type HostComponent, type Kind } from '../src/shared/host-protocol.ts';
 
-// 组件进程发给宿主的消息的信封：各种类归哪一部分处理，必带的字段缺少或类型不对时不是消息。
+// 组件进程和宿主之间的约定：发给宿主的消息的信封(各种类归哪一部分处理，必带的字段缺少或类型不对时不是消息)、组件条目的签名。
 
 const kinds = Object.keys(ENVELOPES) as Kind[];
 const sends = (t: Kind): boolean => 'sender' in ENVELOPES[t];
@@ -42,4 +42,14 @@ test('各种类归属的部分：远程服务、页面、应用信息和通用�
   assert.deepEqual(of('host'), [
     'bus', 'diagnostics', 'exception', 'loaded', 'log', 'state', 'status', 'stopped', 'storage', 'vmAudio', 'vmBegin', 'vmCancel', 'vmEnd', 'vmForget',
   ]);
+});
+
+test('组件条目的签名：内容相同的两份条目签名相同；设置、必需的服务交出的设置、入口文件的路径和修改时间变化时签名不同', () => {
+  const entry = (): HostComponent => ({ id: 'a.x', file: 'a.js', mtime: 1, config: { size: 1 }, exposed: { account: { key: 'k' } } });
+  const sig = signatureOf(entry());
+  assert.equal(signatureOf(entry()), sig);
+  const changed: Partial<HostComponent>[] = [
+    { config: { size: 2 } }, { config: {} }, { exposed: { account: { key: 'k2' } } }, { exposed: {} }, { mtime: 2 }, { file: 'b.js' },
+  ];
+  for (const over of changed) assert.notEqual(signatureOf({ ...entry(), ...over }), sig, JSON.stringify(over));
 });

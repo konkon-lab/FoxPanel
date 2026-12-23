@@ -7,7 +7,7 @@ import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { AppService, LogEntry, LogsService, StateService, StatusService } from '@konkon-lab/foxpanel-sdk';
 import { createBus, importPlugin, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
-import type { AppInfo, FromProcess, HostComponent, ToProcess } from '../shared/host-protocol.ts';
+import { signatureOf, type AppInfo, type FromProcess, type HostComponent, type ToProcess } from '../shared/host-protocol.ts';
 import { LOG_KEEP } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 import { diagnosticsPart } from './diagnostics.ts';
@@ -131,7 +131,7 @@ function receiveLogs(lines: LogEntry[]): void {
 }
 
 interface Loaded {
-  sig: string;          // 组件条目(含设置、入口文件修改时间)
+  sig: string;          // 组件条目的签名(signatureOf)
   fiber: Fiber | null;
   owned: Owned;
 }
@@ -197,7 +197,7 @@ async function unload(id: string): Promise<void> {
 
 // 按新的组件列表：卸载有变化和已移除的组件，按列表顺序加载新增和有变化的组件
 async function sync(list: readonly HostComponent[]): Promise<void> {
-  const next = new Map(list.map(c => [c.id, { c, sig: JSON.stringify(c) }] as const));
+  const next = new Map(list.map(c => [c.id, { c, sig: signatureOf(c) }] as const));
   for (const [id, entry] of [...loaded]) if (next.get(id)?.sig !== entry.sig) await unload(id);
   for (const { c, sig } of next.values()) if (!loaded.has(c.id)) await load(c, sig);
 }
