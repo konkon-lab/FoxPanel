@@ -287,13 +287,11 @@ function newXr(): XrThread {
   });
 }
 
-// 远程服务：提供方依据清单的 provides 和组件顺序确定，状态和生效的提供方发给订阅了的组件进程和页面；
-// 登记、生效的提供方、订阅状态变化时随之推送一次组件列表(列表里有待命的登记)
+// 远程服务：提供方依据清单的 provides，生效的依据选用记录，状态和生效的提供方发给订阅了的组件进程和页面
 function newRelay(): ServiceRelay {
   return new ServiceRelay({
     providers: name => components.store.providers(name, settings.components),
     serving: name => components.store.servingId(name, settings.components),
-    changed: () => components.hostChanged(),
     senders,
     toPage: (id, name, state, provider) => {
       const wc = webContents.fromId(id);
@@ -350,7 +348,6 @@ function newComponents(): ComponentManager {
       busToPages(channel, data);
     },
     host: () => host,
-    standby: () => relay.standby(),
     send: (channel, data) => {
       const w = mainWindow.window;
       if (!w || w.isDestroyed()) return false;

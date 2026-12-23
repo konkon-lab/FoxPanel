@@ -48,7 +48,6 @@ interface Rig {
   clock: { now: number };
   pageStates: [number, string, unknown][];   // 发给页面的状态(页面、名字、状态)
   pageWho: (string | null)[];                // 和 pageStates 一一对应：一起发的生效提供方的组件 id
-  changed(): number;                         // changed 被叫的次数
   // 以 sender 这个页面的身份调页面一侧的通道
   fire(channel: string, sender: number, ...args: unknown[]): unknown;
 }
@@ -64,14 +63,12 @@ function rig(): Rig {
   const clock = { now: 1_000_000 };
   const pageStates: [number, string, unknown][] = [];
   const pageWho: (string | null)[] = [];
-  let changes = 0;
-  const log = (text: string, level = 'info', source = ''): void => { logs.push(`${level} ${source}: ${text}`); };
+  const log =(text: string, level = 'info', source = ''): void => { logs.push(`${level} ${source}: ${text}`); };
   const relay = new ServiceRelay({
     providers: name => order.filter(id => provides[id]?.includes(name)),
     // 此测试环境中生效的提供者为顺序最前者
     serving: name => order.find(id => provides[id]?.includes(name)),
     senders, log, now: () => clock.now,
-    changed: () => { changes++; },
     toPage: (id, name, state, provider) => {
       pageStates.push([id, name, state]);
       pageWho.push(provider);
@@ -89,7 +86,7 @@ function rig(): Rig {
     const e: IpcEvent = { sender: { id: sender, mainFrame: frame }, senderFrame: frame };
     return fn(e, ...args);
   };
-  return { relay, senders, order, provides, logs, clock, pageStates, pageWho, changed: () => changes, fire };
+  return { relay, senders, order, provides, logs, clock, pageStates, pageWho, fire };
 }
 
 // host 收到的 name 的提供方名单
@@ -1035,151 +1032,6 @@ test('生效的提供方是谁：和状态一起发给订阅的进程和页面�
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, late);
   r.fire(IPC.relayUse, MEDIA, 'keyboard', true);
   assert.deepEqual([late.seen('keyboard'), r.pageStates.at(-1), r.pageWho.at(-1)], [[[{}, 'a.ime']], [MEDIA, 'keyboard', {}], 'a.ime']);
-});
-
-test('待命：没生效、同名有别的登记在生效、有进程或页面订阅着状态的登记才算；排最前的没登记、只有进程订阅全部提供方时都不算', () => {
-  const r = rig();
-  r.provides['a.ime'] = ['keyboard', 'clock'];
-  r.provides['b.ime'] = ['keyboard', 'clock'];
-  const a = fakeHost('a.ime');
-  const b = fakeHost('b.ime');
-  const user = fakeHost('a.user');
-  const standby = (): [string, string[]][] => [...r.relay.standby()];
-  r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, user);
-  // 排最前的没登记：后面的登记了也不算
-  r.relay.message({ t: 'rvServe', component: 'b.ime', name: 'keyboard' }, b);
-  assert.deepEqual(standby(), []);
-  // 排在最前者完成登记：后一个提供者待命，生效者不计入
-  r.relay.message({ t: 'rvServe', component: 'a.ime', name: 'keyboard' }, a);
-  assert.deepEqual(standby(), [['b.ime', ['keyboard']]]);
-  // 没人订阅状态、只有进程订阅全部提供方：不算
-  r.relay.message({ t: 'rvUse', name: 'keyboard', on: false }, user);
-  assert.deepEqual(standby(), []);
-  r.relay.message({ t: 'rvEvery', name: 'keyboard', on: true }, user);
-  assert.deepEqual(standby(), []);
-  // 页面订阅着状态也算；页面关了就不算
-  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
-  assert.deepEqual(standby(), [['b.ime', ['keyboard']]]);
-  r.senders.remove(SHELL);
-  assert.deepEqual(standby(), []);
-  // 一个组件有几个名字待命
-  r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, user);
-  r.relay.message({ t: 'rvUse', name: 'clock', on: true }, user);
-  r.relay.message({ t: 'rvServe', component: 'a.ime', name: 'clock' }, a);
-  r.relay.message({ t: 'rvServe', component: 'b.ime', name: 'clock' }, b);
-  assert.deepEqual(standby(), [['b.ime', ['keyboard', 'clock']]]);
-  // 待命的组件关了(登记还在)：不算；再打开又算
-  r.order.splice(r.order.indexOf('b.ime'), 1);
-  r.relay.sync();
-  assert.deepEqual(standby(), []);
-  r.order.splice(1, 0, 'b.ime');
-  r.relay.sync();
-  assert.deepEqual(standby(), [['b.ime', ['keyboard', 'clock']]]);
-  // 排在最前者停用：后一个提供者生效，已停用者不计为待命
-  r.order.splice(r.order.indexOf('a.ime'), 1);
-  r.relay.sync();
-  assert.deepEqual(standby(), []);
-  r.order.unshift('a.ime');
-  r.relay.sync();
-  // 待命的撤掉一个名字的登记、它的进程退出
-  r.relay.message({ t: 'rvClose', component: 'b.ime', name: 'keyboard' }, b);
-  assert.deepEqual(standby(), [['b.ime', ['clock']]]);
-  r.relay.hostGone(b);
-  assert.deepEqual(standby(), []);
-  // 生效的那个的进程退出、后面的还登记着：没有谁在提供，不算
-  r.relay.message({ t: 'rvServe', component: 'b.ime', name: 'clock' }, b);
-  assert.deepEqual(standby(), [['b.ime', ['clock']]]);
-  r.relay.hostGone(a);
-  assert.deepEqual(standby(), []);
-});
-
-test('changed：登记、撤销、进程退出、生效者变化、状态订阅和全部提供方订阅由无到有或由有到无时各调用一次；其他情况不调用', () => {
-  const r = rig();
-  const a = fakeHost('a.ime');
-  const b = fakeHost('b.ime');
-  const user = fakeHost('a.user');
-  const other = fakeHost('a.user');
-  // run 期间 changed 被叫的次数
-  const during = (run: () => void): number => {
-    const before = r.changed();
-    run();
-    return r.changed() - before;
-  };
-  const use = (host: FakeHost, on: boolean): number => during(() => r.relay.message({ t: 'rvUse', name: 'keyboard', on }, host));
-  const every = (host: FakeHost, on: boolean): number => during(() => r.relay.message({ t: 'rvEvery', name: 'keyboard', on }, host));
-  const sync = (): number => during(() => r.relay.sync());
-  // 登记(生效的、等着的)各一次；没登记上的不叫
-  assert.equal(during(() => r.relay.message({ t: 'rvServe', component: 'a.ime', name: 'keyboard' }, a)), 1);
-  assert.equal(during(() => r.relay.message({ t: 'rvServe', component: 'b.ime', name: 'keyboard' }, b)), 1);
-  assert.equal(during(() => r.relay.message({ t: 'rvServe', component: 'a.user', name: 'keyboard' }, user)), 0);
-  // 发布状态、调用、没变化的 sync：不叫
-  assert.equal(during(() => r.relay.message({ t: 'rvState', component: 'a.ime', name: 'keyboard', state: 1 }, a)), 0);
-  assert.equal(during(() => r.relay.message({ t: 'rvCall', component: 'a.user', name: 'keyboard', method: 'act', args: [] }, user)), 0);
-  assert.equal(sync(), 0);
-  // 状态的订阅(进程和页面一起算)：从无到有一次，从有到无一次，中间的不叫
-  const page = (on: boolean): number => during(() => r.fire(IPC.relayUse, SHELL, 'keyboard', on));
-  assert.deepEqual([use(user, true), use(other, true), page(true), use(user, false), use(other, false), page(false)], [1, 0, 0, 0, 0, 1]);
-  assert.deepEqual([page(true), page(false)], [1, 1]);
-  // 全部提供方的订阅：同样
-  assert.deepEqual([every(user, true), every(other, true), every(user, false), every(other, false)], [1, 0, 0, 1]);
-  // 顺序换了、生效的换了：一次
-  r.order.splice(0, 2, 'b.ime', 'a.ime');
-  assert.deepEqual([sync(), sync()], [1, 0]);
-  // 待命的登记撤销：调用一次；撤销不存在的登记：不调用；重新登记、未撤销即重新登记：各调用一次
-  const close = (): number => during(() => r.relay.message({ t: 'rvClose', component: 'a.ime', name: 'keyboard' }, a));
-  assert.deepEqual([close(), close()], [1, 0]);
-  assert.equal(during(() => r.relay.message({ t: 'rvServe', component: 'a.ime', name: 'keyboard' }, a)), 1);
-  assert.equal(during(() => r.relay.message({ t: 'rvServe', component: 'a.ime', name: 'keyboard' }, a)), 1);
-  // 待命的组件停用(生效者未变)：调用一次
-  r.order.splice(r.order.indexOf('a.ime'), 1);
-  assert.deepEqual([sync(), sync()], [1, 0]);
-  // 进程退出：有登记或订阅的一次，什么都没有的不叫
-  assert.equal(use(user, true), 1);
-  assert.deepEqual([during(() => r.relay.hostGone(b)), during(() => r.relay.hostGone(b))], [1, 0]);
-  assert.deepEqual([during(() => r.relay.hostGone(user)), during(() => r.relay.hostGone(other))], [1, 0]);
-});
-
-test('changed：订阅状态的页面关闭、页面无权访问该服务名，订阅由有到无时各调用一次，恢复可访问后由无到有也调用一次；仍有其他订阅时不调用', () => {
-  const r = rig();
-  const a = fakeHost('a.ime');
-  const b = fakeHost('b.ime');
-  const user = fakeHost('a.user');
-  const during = (run: () => void): number => {
-    const before = r.changed();
-    run();
-    return r.changed() - before;
-  };
-  const standby = (): [string, string[]][] => [...r.relay.standby()];
-  serve(r, a, 'a.ime', 'keyboard', 1);
-  serve(r, b, 'b.ime', 'keyboard', 2);
-  // 面板页面关了：待命的没了，叫一次；再叫一遍不重复
-  assert.equal(during(() => r.fire(IPC.relayUse, SHELL, 'keyboard', true)), 1);
-  assert.deepEqual(standby(), [['b.ime', ['keyboard']]]);
-  r.senders.remove(SHELL);
-  assert.deepEqual([during(() => r.relay.pagesChanged()), during(() => r.relay.pagesChanged())], [1, 0]);
-  assert.deepEqual(standby(), []);
-  // 媒体页面换了加载列表、无权访问该服务名：在组件变更时的 sync 中调用
-  assert.equal(during(() => r.fire(IPC.relayUse, MEDIA, 'keyboard', true)), 1);
-  r.senders.loadMedia(['a.asr'], ['clock']);
-  assert.deepEqual([during(() => r.relay.sync()), during(() => r.relay.sync())], [1, 0]);
-  assert.deepEqual(standby(), []);
-  // 恢复可访问后：该页面的订阅保留并继续计入
-  r.senders.loadMedia(['a.asr'], ['keyboard', 'clock']);
-  assert.deepEqual([during(() => r.relay.sync()), during(() => r.relay.sync())], [1, 0]);
-  assert.deepEqual(standby(), [['b.ime', ['keyboard']]]);
-  // 媒体页面关了：订阅清掉，同一个 id 的页面登记回来也不算
-  r.senders.remove(MEDIA);
-  assert.deepEqual([during(() => r.relay.pagesChanged()), during(() => r.relay.pagesChanged())], [1, 0]);
-  r.senders.add(MEDIA, 'media', ['a.asr'], ['keyboard', 'clock']);
-  assert.deepEqual([during(() => r.relay.pagesChanged()), during(() => r.relay.sync())], [0, 0]);
-  assert.deepEqual(standby(), []);
-  // 还有进程订阅着：页面关了不叫
-  r.senders.addPanel(SHELL, 'a.shell', ['a.shell'], ['keyboard']);
-  r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, user);
-  assert.equal(during(() => r.fire(IPC.relayUse, SHELL, 'keyboard', true)), 0);
-  r.senders.remove(SHELL);
-  assert.equal(during(() => r.relay.pagesChanged()), 0);
-  assert.deepEqual(standby(), [['b.ime', ['keyboard']]]);
 });
 
 test('页面：无权访问某服务名期间不向其发送，订阅保留；恢复可访问后补发遗漏的当前状态，此后的发布继续收到；页面关闭时才清除订阅', () => {

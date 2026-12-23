@@ -49,7 +49,6 @@ export interface ManagerDeps {
   bus(channel: string, data: unknown): void;   // 核心的通知发到组件总线(组件进程、各页面)
   // 组件进程：状态、加载出错的组件
   host(): { status: HostStatus; errors: ReadonlyMap<string, string>; restart(): void };
-  standby(): ReadonlyMap<string, readonly string[]>;    // 登记了远程服务、正待命的组件：组件 id → 服务名
   send(channel: string, data: unknown): boolean;        // 发给主窗口；主窗口不在时不发，返回 false
   pickPaths(options: PickOptions): Promise<Picked>;     // 系统的打开对话框(以主窗口为父窗口)
   openPath(folder: string): Promise<unknown>;           // 在资源管理器里打开一个文件夹
@@ -157,15 +156,12 @@ export class ComponentManager {
     const errors = host.errors;
     const pageErrors = this.deps.pageErrors?.();
     const panels = new Set(this.store.panelInfos(s).map(p => p.id));
-    const standby = this.deps.standby();
     const rows = this.store.rows(s, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
     for (const r of rows) {
       const error = errors.get(r.id) ?? pageErrors?.get(r.id);
       if (error) r.error = error;
       const features = featuresOf(r, panels);
       if (features.length) r.features = features;
-      const waiting = standby.get(r.id);
-      if (waiting?.length) r.standby = [...waiting];
     }
     return { rows, packs: [...this.store.packs], broken: [...this.store.broken], devMode: s.devMode, host: host.status };
   }
@@ -215,7 +211,7 @@ export class ComponentManager {
     }, RELOAD_MS);
   }
 
-  // 组件进程的状态、面板页面出错的组件、待命的远程服务登记变了：列表推给主窗口；同一轮事件循环里的多次合成一次
+  // 组件进程的状态、面板页面出错的组件变了：列表推给主窗口；同一轮事件循环里的多次合成一次
   hostChanged(): void {
     this.listTimer ??= setImmediate(() => this.pushList());
   }

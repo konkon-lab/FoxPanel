@@ -27,7 +27,6 @@ export interface RelayDeps {
   senders: Senders;                                           // 各页面可访问的远程服务
   // 把状态和生效提供方的组件 id(没有时 null)发给一个页面(webContents 的 id)
   toPage(id: number, name: string, state: unknown, provider: string | null): void;
-  changed(): void;                                            // 登记了的提供方、生效的提供方、有没有人订阅变了(待命的登记可能跟着变)
   log: Log;
   now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
 }
@@ -82,13 +81,12 @@ function waitMs(wait: unknown): number {
 
 export class ServiceRelay {
   private readonly deps: RelayDeps;
-  private readonly registered = new Map<string, Provider[]>();        // 服务名 → 已登记的提供方(含生效的和待命的)
+  private readonly registered = new Map<string, Provider[]>();        // 服务名 → 已登记的提供方(含没生效的)
   private readonly serving = new Map<string, Provider>();             // 服务名 → 生效的提供方
   private readonly hostUsers = new Map<string, Set<RelayHost>>();     // 服务名 → 订阅了状态的组件进程
   private readonly pageUsers = new Map<string, Set<number>>();        // 服务名 → 订阅了状态的页面(webContents 的 id)
   private readonly everyUsers = new Map<string, Set<RelayHost>>();    // 服务名 → 订阅了全部提供方的组件进程
   private readonly listed = new Map<string, string>();                // 服务名 → 最近一份全部提供方的名单(组件 id，JSON)
-  private readonly inUse = new Set<string>();                         // 最近一次数的时候，有人订阅着状态的服务名
   private readonly missed = new Map<string, Set<number>>();           // 服务名 → 无权访问该服务期间未收到状态的页面
   private readonly pending = new Map<number, Pending>();              // 请求号 → 等结果的调用
   private readonly late = new Map<number, Late>();                    // 请求号 → 超时了的调用，按超时的先后
@@ -110,24 +108,22 @@ export class ServiceRelay {
     return this.serving.get(name)?.component ?? null;
   }
 
-  // 组件变了(开关、顺序、装卸)：每个名字重新认生效的提供方，有人订阅着状态的名字重新数
+  // 组件变了(开关、顺序、装卸)：每个名字重新认生效的提供方，重新核对页面的订阅
   sync(): void {
-    let moved = false;
-    for (const name of [...this.registered.keys()]) moved = this.settle(name) || moved;
-    moved = this.recount() || moved;
-    if (moved) this.deps.changed();
+    for (const name of [...this.registered.keys()]) this.settle(name);
+    this.prune();
   }
 
-  // 页面的登记变了(页面关了、它够得着的远程服务换了)：有人订阅着状态的名字重新数
+  // 页面的登记变了(页面关了、它够得着的远程服务换了)：重新核对页面的订阅。已关闭页面的订阅清除；
+  // 无权访问期间未收到状态的页面恢复访问后，重新发送当前状态
   pagesChanged(): void {
-    if (this.recount()) this.deps.changed();
+    this.prune();
   }
 
   // 认 name 生效的提供方：登记了的里面，组件为 deps.serving 指定者；其未登记时该服务无提供方。
   // 无法送达提供方的待结果调用返回失败；状态或生效的提供方变了就发给订阅方；各个登记生效没有告诉它所在的进程；
-  // 全部提供方的名单(组件 id)变了、或 relist 为真时，名单发给订阅了全部提供方的进程。
-  // 返回生效的提供方或名单变了没有
-  private settle(name: string, relist = false): boolean {
+  // 全部提供方的名单(组件 id)变了、或 relist 为真时，名单发给订阅了全部提供方的进程
+  private settle(name: string, relist = false): void {
     const first = this.deps.serving(name);
     const old = this.serving.get(name);
     const next = this.registered.get(name)?.find(p => p.component === first);
@@ -137,9 +133,7 @@ export class ServiceRelay {
     if ((next?.state ?? null) !== (old?.state ?? null) || next?.component !== old?.component) this.broadcast(name);
     this.announce(name);
     const ids = JSON.stringify(this.every(name).map(p => p.component));
-    const reordered = ids !== (this.listed.get(name) ?? '[]');
-    if (reordered || relist) this.list(name);
-    return next !== old || reordered;
+    if (relist || ids !== (this.listed.get(name) ?? '[]')) this.list(name);
   }
 
   // name 的全部提供方：登记了的、组件还在同名提供者里的，按组件顺序
@@ -175,53 +169,22 @@ export class ServiceRelay {
     }
   }
 
-  // 有组件进程或页面用 use 订阅着 name 的状态(页面须仍处于登记状态且有权访问该服务)。
-  // 只数实际的订阅，不看清单、不数 every；和提供方把手上的 Serving.used(组件进程按清单 requires 算)不是一回事
-  private subscribed(name: string): boolean {
-    if (this.hostUsers.get(name)?.size) return true;
-    for (const id of this.pageUsers.get(name) ?? []) {
-      const info = this.deps.senders.get(id);
-      if (info && usesRemote(info, name)) return true;
-    }
-    return false;
-  }
-
-  // 重新数哪些名字有人订阅着状态：清除已关闭页面的订阅；仍已登记但当前无权访问该服务的页面保留订阅，但不计入。
-  // 无权访问期间未收到状态的页面恢复访问后，重新发送当前状态。返回统计结果是否与上次不同
-  private recount(): boolean {
-    let moved = false;
-    for (const name of new Set([...this.hostUsers.keys(), ...this.pageUsers.keys(), ...this.inUse])) {
-      const pages = this.pageUsers.get(name);
+  // 核对页面的订阅：已关闭页面的清除；仍已登记但当前无权访问该服务的保留。
+  // 无权访问期间未收到状态的页面恢复访问后，重新发送当前状态
+  private prune(): void {
+    for (const [name, pages] of this.pageUsers) {
       const missed = this.missed.get(name);
-      for (const id of [...pages ?? []]) {
+      for (const id of [...pages]) {
         const info = this.deps.senders.get(id);
         if (!info) {
-          pages?.delete(id);
+          pages.delete(id);
           missed?.delete(id);
         } else if (missed?.has(id) && usesRemote(info, name)) {
           missed.delete(id);
           this.deps.toPage(id, name, this.state(name), this.provider(name));
         }
       }
-      const subscribed = this.subscribed(name);
-      if (subscribed === this.inUse.has(name)) continue;
-      if (subscribed) this.inUse.add(name);
-      else this.inUse.delete(name);
-      moved = true;
     }
-    return moved;
-  }
-
-  // 待命的登记：组件 id → 服务名。一个登记算待命：它在全部提供方里、没生效，这个名字有别的登记在生效，
-  // 并且有组件进程或页面订阅着这个名字的状态。只被订阅全部提供方的名字、没有登记在生效的名字，都没有待命的
-  standby(): Map<string, string[]> {
-    const out = new Map<string, string[]>();
-    for (const name of this.registered.keys()) {
-      const serving = this.serving.get(name);
-      if (!serving || !this.subscribed(name)) continue;
-      for (const p of this.every(name)) if (p !== serving) out.set(p.component, [...out.get(p.component) ?? [], name]);
-    }
-    return out;
   }
 
   // name 的全部提供方和各自的状态(没发布过、发布的是 undefined 的为 null)
@@ -274,7 +237,6 @@ export class ServiceRelay {
     const others = had.filter(p => p.component !== component);
     this.registered.set(name, [...others, { host, component, state: null, told: null }]);
     this.settle(name, others.length < had.length);
-    this.deps.changed();
   }
 
   // host 这个进程里 component 对 name 的登记；没有时为 undefined
@@ -290,7 +252,6 @@ export class ServiceRelay {
     if (rest.length) this.registered.set(name, rest);
     else this.registered.delete(name);
     this.settle(name);
-    this.deps.changed();
   }
 
   // 提供方发布状态：记下来；它是生效的那个时发给订阅方，它在全部提供方里时名单发给订阅了全部提供方的进程
@@ -311,13 +272,11 @@ export class ServiceRelay {
     } else {
       this.hostUsers.get(name)?.delete(host);
     }
-    if (this.recount()) this.deps.changed();
   }
 
   // 组件进程订阅 / 退订 name 的全部提供方；订阅时把当前的名单发给它，退订时，其发出的指定提供方且仍在等待结果的调用返回失败
   private useEvery(name: string, on: boolean, host: RelayHost): void {
     const users = this.everyUsers.get(name) ?? new Set();
-    const before = users.size > 0;
     if (on) {
       this.everyUsers.set(name, users.add(host));
       host.post({ t: 'rvList', name, list: this.provided(name) });
@@ -326,7 +285,6 @@ export class ServiceRelay {
       if (!users.size) this.everyUsers.delete(name);
       this.drop(name);
     }
-    if (users.size > 0 !== before) this.deps.changed();
   }
 
   // 将一次调用转交 name 的某个提供方，并附带调用者。to 没写时交给生效的那个；写了时交给这个组件的登记：
@@ -428,12 +386,9 @@ export class ServiceRelay {
       clearTimeout(p.timer);
     }
     for (const [req, late] of [...this.late]) if (late.host === host) this.late.delete(req);
-    let touched = false;
     for (const users of [this.hostUsers, this.everyUsers]) {
       for (const [name, hosts] of [...users]) {
-        if (!hosts.delete(host)) continue;
-        if (!hosts.size) users.delete(name);
-        touched = true;
+        if (hosts.delete(host) && !hosts.size) users.delete(name);
       }
     }
     for (const [name, list] of [...this.registered]) {
@@ -442,10 +397,7 @@ export class ServiceRelay {
       if (rest.length) this.registered.set(name, rest);
       else this.registered.delete(name);
       this.settle(name);
-      touched = true;
     }
-    const recounted = this.recount();
-    if (touched || recounted) this.deps.changed();
   }
 
   // 页面订阅 / 退订 name 的状态；订阅时把当前的状态和生效的提供方发给它
@@ -458,7 +410,6 @@ export class ServiceRelay {
       this.pageUsers.get(name)?.delete(id);
     }
     this.missed.get(name)?.delete(id);
-    if (this.recount()) this.deps.changed();
   }
 
   // 页面一侧的通道经 ipc 注册(谁能调见 POLICY)；服务名不在这一页够得着的远程服务里的调用，到这里之前已经被拒。

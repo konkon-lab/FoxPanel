@@ -58,7 +58,6 @@ interface Rig {
   bus: [string, unknown][];
   hostErrors: Map<string, string>;   // 组件进程里加载出错的组件(测试里可以改)
   pageErrors: Map<string, string>;   // 面板页面出错的组件(测试里可以改)
-  standby: Map<string, string[]>;    // 登记了远程服务、正待命的组件(测试里可以改)
   list(): Promise<ComponentList>;
 }
 
@@ -78,7 +77,6 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   const bus: [string, unknown][] = [];
   const hostErrors = new Map<string, string>();
   const pageErrors = new Map<string, string>();
-  const standby = new Map<string, string[]>();
   const manager = new ComponentManager({
     ...system,
     userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', version: '0.1.0',
@@ -87,7 +85,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
       settings = s;
       saves++;
     },
-    host: () => ({ status: 'idle', errors: hostErrors, restart: () => undefined }), standby: () => standby,
+    host: () => ({ status: 'idle', errors: hostErrors, restart: () => undefined }),
     send: (channel, data) => sent.push([channel, data]) > 0, pageErrors: () => pageErrors, log: () => undefined,
   });
   let scans = 0;
@@ -102,7 +100,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
     manager.stop();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return { root, dir, manager, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, hostErrors, pageErrors, standby, list: () => invoke(IPC.compList) as Promise<ComponentList> };
+  return { root, dir, manager, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, hostErrors, pageErrors, list: () => invoke(IPC.compList) as Promise<ComponentList> };
 }
 
 const listEvents = (r: Rig): number => r.sent.filter(([channel]) => channel === IPC.compListEvent).length;
@@ -640,22 +638,6 @@ test('正在提供的功能：已启用且声明面板的组件有 panel；启�
   // 不启用任何皮肤后无此字段
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', key: 'skin:' }), { ok: true });
   assert.ok(!('features' in ((await r.list()).rows.find(row => row.id === 'test.skin') ?? assert.fail('test.skin'))));
-});
-
-test('列表中的待命字段：登记了远程服务且处于待命的组件附带相应服务名，其他组件无此字段', async t => {
-  const r = rig(t, dir => {
-    writeComponent(dir, 'test.a');
-    writeComponent(dir, 'test.b');
-  });
-  r.manager.start();
-  const standby = async (): Promise<Record<string, string[] | undefined>> => Object.fromEntries((await r.list()).rows.map(row => [row.id, row.standby]));
-  assert.deepEqual(await standby(), { 'test.a': undefined, 'test.b': undefined });
-  r.standby.set('test.b', ['dictation', 'translation']);
-  r.standby.set('test.a', []);
-  assert.deepEqual(await standby(), { 'test.a': undefined, 'test.b': ['dictation', 'translation'] });
-  assert.ok((await r.list()).rows.every(row => row.id === 'test.b' || !('standby' in row)));
-  r.standby.clear();
-  assert.deepEqual(await standby(), { 'test.a': undefined, 'test.b': undefined });
 });
 
 // 只有主进程入口的服务组件的清单

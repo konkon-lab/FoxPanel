@@ -47,7 +47,7 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
     userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, yarn: 'yarn.cjs', version: '0.1.0',
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => { settings = s; },
-    host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }), standby: () => new Map(),
+    host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }),
     send: () => true, log: () => undefined,
   });
   resetElectron();

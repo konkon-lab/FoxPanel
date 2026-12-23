@@ -513,10 +513,8 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   assert.match(main, /relay\.registerIpc\(ipc\);/);
   const relayDeps = functionSource(main, 'newRelay');
   assert.match(relayDeps, /\bsenders,\n/);
-  // 发给页面的状态附带生效提供方的组件 id；登记、生效提供方、订阅变化时重发组件列表，列表中的待命登记由远程服务通道提供
+  // 发给页面的状态附带生效提供方的组件 id
   assert.match(relayDeps, /toPage: \(id, name, state, provider\) => \{\n\s+const wc = webContents\.fromId\(id\);\n\s+if \(wc && !wc\.isDestroyed\(\)\) wc\.send\(IPC\.relayEvent, name, state, provider\);/);
-  assert.match(relayDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
-  assert.match(functionSource(main, 'newComponents'), /\n    standby: \(\) => relay\.standby\(\),\n/);
   // 会话的限制在开任何窗口之前装上
   const boot = functionSource(main, 'boot');
   const limit = boot.indexOf('limitPermissions(session.defaultSession, senders);');

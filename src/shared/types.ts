@@ -115,8 +115,6 @@ export interface ComponentRow {
   serves?: { name: string; serving: boolean; rivals: number }[];
   requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
   picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
-  // 待命的远程服务名：这个组件登记了、没生效，同名提供者中排序最前的登记正在生效，并且有组件进程或页面订阅着这个名字的状态(use)
-  standby?: string[];
   // 正在提供的功能(按运行状态)：panel = 它的面板在面板目录里；part / skin / data = 它是这种形式并且在用
   features?: ComponentForm[];
 }
