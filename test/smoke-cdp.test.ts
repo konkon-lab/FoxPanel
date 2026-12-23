@@ -17,7 +17,7 @@ import {
 } from '../scripts/smoke.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 import { sortByOrder } from '../src/main/components/settings.ts';
-import type { LogEntry } from '../src/shared/types.ts';
+import type { LogEntry } from '../src/shared/public/base.ts';
 
 // 一条连接和它发出去的消息(已解析)
 function wire(timeoutMs?: number): { cdp: Cdp; sent: { id: number; method: string; params: unknown }[] } {

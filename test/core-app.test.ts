@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AppBridge, type AppBridgeDeps } from '../src/main/app.ts';
 import type { AppInfo, KindOf, Received } from '../src/shared/host-protocol.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
-import type { Locale } from '../src/shared/types.ts';
+import type { Locale } from '../src/shared/public/base.ts';
 
 // 应用信息里的一个组件：清单是按最少的字段校验出来的，fields 是它自己的字段(入口、slot、provides、requires、contributes 等)
 function comp(id: string, fields: Record<string, unknown>, on = true, active = on): AppInfo['components'][number] {

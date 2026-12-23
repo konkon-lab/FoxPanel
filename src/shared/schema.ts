@@ -1,11 +1,8 @@
 // 组件设置的声明：component.json 的 config 是 Schema 节点(type / dict / list / inner / meta)，
 // 这里校验它并转成一组设置项和分节。配置存成一层，各节的键合在一起。
 
-import type { Locale } from './types.ts';
+import type { Text } from './public/base.ts';
 import { isLocale, isObject } from './util.ts';
-
-// 文案：一个字符串，或按界面语言分的多份
-export type Text = string | Partial<Record<Locale, string>>;
 
 export type SettingValue = string | number | boolean;
 

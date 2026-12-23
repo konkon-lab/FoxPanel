@@ -3,7 +3,7 @@
 
 import { computed, reactive } from 'vue';
 import { store } from '../store.ts';
-import { LOCALES, type Locale } from '../../shared/types.ts';
+import { LOCALES, type Locale } from '../../shared/public/base.ts';
 import { isLocale, isObject, matchLocale } from '../../shared/util.ts';
 import core from './core.ts';
 

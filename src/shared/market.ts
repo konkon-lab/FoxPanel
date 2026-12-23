@@ -2,7 +2,8 @@
 
 import { COMPONENT_FORMS, isComponentId, needsOf, shapeOf, type ComponentForm, type Manifest } from './manifest.ts';
 import type { PackManifest, PackMember } from './pack.ts';
-import { isText, SLUG, type Text } from './schema.ts';
+import type { Text } from './public/base.ts';
+import { isText, SLUG } from './schema.ts';
 import { isObject } from './util.ts';
 
 export const KEYWORD = 'foxpanel-component';

@@ -4,7 +4,7 @@ import type { RelayService, RemoteOptions, Serving } from '@konkon-lab/foxpanel-
 import { relayOver, type EveryCore, type RemoteCore } from '../shared/component-services.ts';
 import type { AppInfo, RelayProvider, ToProcess } from '../shared/host-protocol.ts';
 import { everyServices } from '../shared/manifest.ts';
-import type { Caller } from '../shared/types.ts';
+import type { Caller } from '../shared/public/base.ts';
 import { errorText } from '../shared/util.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';

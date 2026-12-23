@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LOCALES } from '../src/shared/types.ts';
+import { LOCALES } from '../src/shared/public/base.ts';
 import { matchLocale } from '../src/shared/util.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');

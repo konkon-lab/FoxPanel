@@ -9,7 +9,8 @@ import { usesRemote, type SenderInfo, type Senders } from './senders.ts';
 import { throttle, WARN_MS } from './throttle.ts';
 import type { PartHost } from './components/part.ts';
 import type { KindOf, Received, RelayProvider } from '../shared/host-protocol.ts';
-import { IPC, type Caller } from '../shared/types.ts';
+import type { Caller } from '../shared/public/base.ts';
+import { IPC } from '../shared/types.ts';
 import type { Log } from './logs.ts';
 
 export const CALL_MS = 15_000;       // 等待结果的调用的默认超时(毫秒)；调用指定的等待时间短于此值时按此值计算

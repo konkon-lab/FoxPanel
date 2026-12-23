@@ -1,11 +1,11 @@
 // 组件清单 component.json：类型和校验。主进程读清单、页面显示名字都用这里的类型。
 
-import type { Locale } from './types.ts';
 import { TOP_ENTRIES } from './entries.ts';
-import { isText, parseConfig, SLUG, type ConfigSection, type SettingDef, type Text } from './schema.ts';
+import type { Locale, Text } from './public/base.ts';
+import { isText, parseConfig, SLUG, type ConfigSection, type SettingDef } from './schema.ts';
 import { isObject } from './util.ts';
 
-export { defaultConfig, isVisible, type ConfigSection, type SettingDef, type Text } from './schema.ts';
+export { defaultConfig, isVisible, type ConfigSection, type SettingDef } from './schema.ts';
 
 // 组件的形式，界面上当类别显示，由清单写了哪些字段定：面板、挂进插槽的部件、皮肤、只给某个服务数据的、主窗口页面、服务
 export const COMPONENT_FORMS = ['panel', 'part', 'skin', 'data', 'window', 'service'] as const;

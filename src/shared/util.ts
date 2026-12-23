@@ -1,6 +1,6 @@
 // 主进程、组件进程、页面都用的小函数：外部输入的收窄、错误转文字、系统语言对到界面语言、页面交给宿主的值转成普通数据。
 
-import { LOCALES, type Locale } from './types.ts';
+import { LOCALES, type Locale } from './public/base.ts';
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 

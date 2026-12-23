@@ -13,7 +13,8 @@ import type { Attachable, Senders } from './senders.ts';
 import type { UpdateSource } from './updater.ts';
 import type { MicBackend } from './virtual-mic/backend.ts';
 import type { XrThreadDeps } from './xr-thread.ts';
-import type { AppSettings, Locale } from '../shared/types.ts';
+import type { Locale } from '../shared/public/base.ts';
+import type { AppSettings } from '../shared/types.ts';
 import type { Log } from './logs.ts';
 
 // 主窗口

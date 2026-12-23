@@ -13,7 +13,8 @@ import type { WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../components/_shared/window/components-service.ts';
 import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
-import type { ComponentRow, Locale, LogEntry, VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/types.ts';
+import type { Locale, LogEntry } from '../src/shared/public/base.ts';
+import type { ComponentRow, VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/types.ts';
 
 // 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」
 export { defineMessages, textIn as textOf };

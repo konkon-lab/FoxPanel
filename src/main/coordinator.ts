@@ -12,7 +12,8 @@ import { attach, type Attachable, type Senders } from './senders.ts';
 import type { Config } from './settings.ts';
 import type { StatusItems } from './status.ts';
 import type { XrThread } from './xr-thread.ts';
-import { IPC, PAGE_IPC, type CanvasPlan, type Locale, type MediaPlan, type PageLook, type PanelPlan, type SysStats } from '../shared/types.ts';
+import type { Locale } from '../shared/public/base.ts';
+import { IPC, PAGE_IPC, type CanvasPlan, type MediaPlan, type PageLook, type PanelPlan, type SysStats } from '../shared/types.ts';
 import { matchLocale } from '../shared/util.ts';
 
 export interface CoordinatorDeps {

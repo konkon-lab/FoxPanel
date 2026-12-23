@@ -4,7 +4,7 @@
 
 ## 一行日志
 
-类型 `LogEntry`(`src/shared/types.ts`)：
+类型 `LogEntry`(`src/shared/public/base.ts`)：
 
 | 字段 | 说明 |
 |---|---|

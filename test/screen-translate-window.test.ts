@@ -12,7 +12,7 @@ import panel from '../components/screen-translate/src/panel.ts';
 import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
 import { IDLE_SHOT, type Item, type Shared, type ShotState } from '../components/screen-translate/src/state.ts';
 import { parseManifest, textOf } from '../src/shared/manifest.ts';
-import { LOCALES } from '../src/shared/types.ts';
+import { LOCALES } from '../src/shared/public/base.ts';
 import { APP } from './screen-translate-helpers.ts';
 
 const { default: own } = await import('../components/screen-translate/src/locales.ts');

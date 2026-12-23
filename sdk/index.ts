@@ -18,8 +18,9 @@ import type {
 import type { SynthesizerCalls, SynthesizerState } from './speech.ts';
 import type { TranslatorCalls, TranslatorState } from './translation.ts';
 import type { XrService } from './xr.ts';
-import type { Manifest, PanelAnchor, PanelScale, SettingDef, Text } from '../src/shared/manifest.ts';
-import type { Caller, ComponentRow, Locale, LogEntry, LogLevel, PanelInfo, StatusItem, VirtualMicState } from '../src/shared/types.ts';
+import type { Manifest, PanelAnchor, PanelScale, SettingDef } from '../src/shared/manifest.ts';
+import type { Caller, Locale, LogEntry, LogLevel, StatusItem, Text } from '../src/shared/public/base.ts';
+import type { ComponentRow, PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { AppInfo, Diagnostic, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
 export type { Diagnostic } from '../src/shared/host-protocol.ts';
 
@@ -35,13 +36,12 @@ export type {
   XrActionSet, XrActionValue, XrBox, XrController, XrDevice, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrLayerState, XrMat, XrOptions, XrPlace,
   XrPose, XrRoom, XrService, XrSession, XrSource, XrSpace, XrVec3,
 } from './xr.ts';
-export type { Text } from '../src/shared/manifest.ts';
+export type { Caller, LanguageSetting, Locale, LogEntry, LogLevel, Messages, StatusItem, Text } from '../src/shared/public/base.ts';
 export type { PadInput, PadKey } from './pad.ts';
 export type { AppInfo, PanelInput, PanelMode, PanelPageState } from '../src/shared/host-protocol.ts';
-export type { Caller, CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, LanguageSetting, Locale, LogEntry, LogLevel, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, StatusItem, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
+export type { CloseAction, ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, MarketItem, MarketPack, MarketPackage, MarketSettings, NpmOp, PackInfo, PanelInfo, ThemeMode, VirtualMic, VirtualMicState } from '../src/shared/types.ts';
 export type { MarketSummary } from '../src/shared/market.ts';
 export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/manifest.ts';
-export type { Messages } from '../src/shared/messages.ts';
 
 // ---------- 两边都有 ----------
 

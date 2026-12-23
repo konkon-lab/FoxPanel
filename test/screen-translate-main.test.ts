@@ -19,7 +19,7 @@ import { ALIGNS, COLOR_MODES, COLORS, PINS, RANGES, readSettings, TARGETS } from
 import { READ_MS, SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
-import { LOCALES } from '../src/shared/types.ts';
+import { LOCALES } from '../src/shared/public/base.ts';
 import { APP, FakeFeed, fakeClock, FakeVr, settle, TICK } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
 

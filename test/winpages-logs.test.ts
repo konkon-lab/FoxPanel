@@ -8,7 +8,7 @@ import { LogFiles } from '../components/window-logs/src/files.ts';
 import { isAfter, readMark, writeMark } from '../components/window-logs/src/mark.ts';
 import { atLeast, levelOf } from '../components/window-logs/src/rank.ts';
 import type { MainContext } from '../sdk/index.ts';
-import type { LogEntry, LogLevel } from '../src/shared/types.ts';
+import type { LogEntry, LogLevel } from '../src/shared/public/base.ts';
 
 const NOON = new Date().setHours(12, 0, 0, 0);   // 当天中午：各行同一天，不会被当成过期文件
 const entry = (id: number, text: string, level: LogLevel = 'warn', time = NOON + id): LogEntry => ({ id, time, level, source: 'yanuo.demo', text });

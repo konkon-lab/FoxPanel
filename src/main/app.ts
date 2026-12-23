@@ -5,7 +5,7 @@ import type { ComponentHosts } from './components/hosts.ts';
 import type { PartHost } from './components/part.ts';
 import type { AppInfo, KindOf, Received } from '../shared/host-protocol.ts';
 import { wantsOf } from '../shared/manifest.ts';
-import type { Locale } from '../shared/types.ts';
+import type { Locale } from '../shared/public/base.ts';
 
 // 这里用到的组件进程接口：全部进程，以及发出请求的进程
 type Hosts = Pick<ComponentHosts, 'broadcast'>;

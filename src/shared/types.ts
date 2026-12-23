@@ -1,13 +1,9 @@
 // 主进程、preload、页面共用的类型和 IPC 通道名。
 
 import type { StorageOp } from './host-protocol.ts';
-import type { ComponentForm, ConfigSection, Manifest, PanelAnchor, PanelPiece, PanelSpawn, SettingDef, Text } from './manifest.ts';
+import type { ComponentForm, ConfigSection, Manifest, PanelAnchor, PanelPiece, PanelSpawn, SettingDef } from './manifest.ts';
 import type { MarketSummary } from './market.ts';
-
-// 界面语言
-export const LOCALES = ['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'] as const;
-export type Locale = typeof LOCALES[number];
-export type LanguageSetting = 'system' | Locale;
+import type { LanguageSetting, Locale, LogEntry, LogLevel, StatusItem, Text } from './public/base.ts';
 
 // 组件：顺序(按安装先后，可调整)、已停用的组件、各组件的设置、开发者模式加载的文件夹、
 // 自建分组、折叠的分组、改过的显示名、组件市场
@@ -312,30 +308,8 @@ export interface Settings {
   panels: PanelSettings;
 }
 
-// 运行日志的一行：source 为空 = 宿主，否则是组件 id
-export type LogLevel = 'info' | 'warn' | 'error';
-export interface LogEntry {
-  id: number;
-  time: number;
-  level: LogLevel;
-  source: string;
-  text: string;
-}
-
 // 运行日志在内存中保留的行数(仅保留最近的)：主进程、主窗口、各组件进程向新监听方补发的行数均为此值
 export const LOG_KEEP = 2000;
-
-// 状态栏项的灯：绿 / 黄 / 灰
-export const STATUS_LEDS = ['ok', 'wait', 'idle'] as const;
-
-// 状态栏里组件上报的一项：灯、名字、名字后面的数；有 state 或 rows 时悬停弹出卡片
-export interface StatusItem {
-  led: typeof STATUS_LEDS[number];
-  label: Text;
-  value?: Text;
-  state?: Text;                            // 卡片标题行右边的状态文字
-  rows?: { label: Text; value: Text }[];   // 卡片里的行
-}
 
 // 状态栏：全部进程的 CPU(%) 和内存(占物理内存 %)、组件上报的项(按组件顺序)、VR 运行时停下了没有(停下了时显示一项，点击重启)
 export interface SysStats {
@@ -437,14 +411,6 @@ export interface InitPayload {
   settings: Settings;
   version: string;
   dataDir: string;
-}
-
-// 远程服务的一次调用是谁发的，核心填，不由调用方自报。
-// where：process = 主进程组件(component 是它的 id)，panel = 面板页面(component 是面板 id)，
-// canvas = 画布页面(component 是开它的组件 id)，media = 媒体页面(一页里的组件分不开，component 为空串)
-export interface Caller {
-  component: string;
-  where: 'process' | 'panel' | 'canvas' | 'media';
 }
 
 // 核心发到组件总线的通知：一个组件卸载完了(设置、secret、数据已删)，数据是它的 id

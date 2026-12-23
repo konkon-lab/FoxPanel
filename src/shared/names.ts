@@ -2,7 +2,8 @@
 // 宿主的选用组件下拉(src/renderer/controls/fields.ts)和预装组件共用的 components/_shared/window/packs.ts 都用这一份。
 
 import { textOf } from './manifest.ts';
-import type { ComponentRow, Locale, PackInfo } from './types.ts';
+import type { Locale } from './public/base.ts';
+import type { ComponentRow, PackInfo } from './types.ts';
 
 // 确定名称所依据的数据：组件列表、组合包、重命名表和界面语言
 export interface NameSource {

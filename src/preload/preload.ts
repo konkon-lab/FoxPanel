@@ -1,7 +1,11 @@
 // 主窗口的 preload：把主进程的 IPC 封装成 window.fox(FoxApi)。
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type CodeComponent, type ComponentList, type ComponentPreview, type ComponentResult, type DirListing, type FoxApi, type InitPayload, type LogEntry, type SecretReveal, type Settings, type SysStats, type UpdateState, type VirtualMicView } from '../shared/types.ts';
+import type { LogEntry } from '../shared/public/base.ts';
+import {
+  IPC, type CodeComponent, type ComponentList, type ComponentPreview, type ComponentResult, type DirListing, type FoxApi, type InitPayload, type SecretReveal, type Settings,
+  type SysStats, type UpdateState, type VirtualMicView,
+} from '../shared/types.ts';
 
 const fox: FoxApi = {
   init: () => ipcRenderer.invoke(IPC.init) as Promise<InitPayload>,

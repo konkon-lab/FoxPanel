@@ -3,7 +3,8 @@
 
 import fs from 'node:fs';
 import { readComponents } from './components/settings.ts';
-import { CLOSE_ACTIONS, DEFAULT_APP, THEME_MODES, type AppSettings, type LanguageSetting, type PanelSettings, type Settings } from '../shared/types.ts';
+import type { LanguageSetting } from '../shared/public/base.ts';
+import { CLOSE_ACTIONS, DEFAULT_APP, THEME_MODES, type AppSettings, type PanelSettings, type Settings } from '../shared/types.ts';
 import type { Log } from './logs.ts';
 import { errorText, isLocale, isObject } from '../shared/util.ts';
 

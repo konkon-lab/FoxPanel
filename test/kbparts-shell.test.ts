@@ -7,7 +7,7 @@ import { activePage } from '../components/shell-classic/src/tabs.ts';
 import { REQUIRED, TEXT } from '../components/shell-classic/src/words.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
-import { LOCALES } from '../src/shared/types.ts';
+import { LOCALES } from '../src/shared/public/base.ts';
 
 // 经典外壳：键盘面板的根组件。清单、模板里的插槽、缺件提示、页签、面板宽度随键区调整。
 

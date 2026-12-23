@@ -7,7 +7,8 @@ import { Active } from '../src/main/components/active.ts';
 import type { HostsComponent } from '../src/main/components/hosts.ts';
 import { Coordinator, type CoordinatorDeps } from '../src/main/coordinator.ts';
 import { readSettings } from '../src/main/settings.ts';
-import { IPC, PAGE_IPC, type Settings, type StatusItem } from '../src/shared/types.ts';
+import type { StatusItem } from '../src/shared/public/base.ts';
+import { IPC, PAGE_IPC, type Settings } from '../src/shared/types.ts';
 import { FakeContents } from './fake-contents.ts';
 import { EMPTY, installed } from './store-views.ts';
 

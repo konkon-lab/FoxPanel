@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isComponentId } from '../src/shared/manifest.ts';
-import { LOCALES } from '../src/shared/types.ts';
+import { LOCALES } from '../src/shared/public/base.ts';
 import { isProxy, reactive } from 'vue';
 import { errorText, isLocale, isObject, matchLocale, plainApi, plainData } from '../src/shared/util.ts';
 

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { LogBook } from '../src/main/logs.ts';
 import { LogFiles, type LogFileOptions } from '../components/window-logs/src/files.ts';
-import type { LogEntry, LogLevel } from '../src/shared/types.ts';
+import type { LogEntry, LogLevel } from '../src/shared/public/base.ts';
 import { ManualClock } from './manual-clock.ts';
 
 const opts = (dir: string, extra: Partial<LogFileOptions> = {}): LogFileOptions => ({ level: 'info', dir, maxAge: 14, maxSize: 1024 * 1024, ...extra });

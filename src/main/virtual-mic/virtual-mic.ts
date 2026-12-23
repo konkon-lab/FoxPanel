@@ -2,8 +2,9 @@
 // 组件经宿主转来的声音由 Router 交给各支的 Feed 续写。给组件的状态、给主窗口的状态变化时经依赖通知；
 // 主窗口请求的恢复录音音量、安装和重新安装驱动交由后端执行。不导入 electron，驱动相关的调用均在后端(backend.ts)，时钟由依赖提供。
 
+import type { LogLevel } from '../../shared/public/base.ts';
 import type {
-  LogLevel, VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicSetupResult, VirtualMicState, VirtualMicView,
+  VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicSetupResult, VirtualMicState, VirtualMicView,
 } from '../../shared/types.ts';
 import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';

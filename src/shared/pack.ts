@@ -1,7 +1,8 @@
 // 组合包(docs/market.md)：一个包里带几个组件。pack.json 的类型和校验、包内各组件的检查。
 
 import { parseManifest, SEMVER, type Manifest } from './manifest.ts';
-import { isText, type Text } from './schema.ts';
+import type { Text } from './public/base.ts';
+import { isText } from './schema.ts';
 import { isObject } from './util.ts';
 
 // 组合包根目录里的清单文件名

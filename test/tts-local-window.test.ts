@@ -9,7 +9,7 @@ import { shallowRef } from 'vue';
 import { MODELS } from '../components/tts-local/src/channels.ts';
 import { PACKS, type LocalState } from '../components/tts-local/src/state.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
-import { LOCALES } from '../src/shared/types.ts';
+import { LOCALES } from '../src/shared/public/base.ts';
 
 const { default: own } = await import('../components/tts-local/src/locales.ts');
 const { gb } = await import('../components/_shared/window/model-files.ts');

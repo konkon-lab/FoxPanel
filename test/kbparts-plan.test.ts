@@ -7,7 +7,8 @@ import { componentSources } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { openDependencies, readPreinstalled } from '../src/main/components/settings.ts';
 import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
-import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
+import { LOCALES } from '../src/shared/public/base.ts';
+import type { ComponentSettings } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
 import { EMPTY, panelInfos, panelPlans, rowsOf, viewOf } from './store-views.ts';
 

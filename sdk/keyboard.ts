@@ -3,8 +3,7 @@
 // keyboard-engine(外接输入引擎)。
 // 宿主只转发，不看内容。
 
-import type { Text } from '../src/shared/manifest.ts';
-import type { Locale } from '../src/shared/types.ts';
+import type { Locale, Text } from '../src/shared/public/base.ts';
 
 // 键盘上文字的语言，与主窗口的界面语言一致
 export type UiLang = Locale;

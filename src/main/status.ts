@@ -3,7 +3,7 @@
 import type { LeaveReason, PartHost } from './components/part.ts';
 import type { Received } from '../shared/host-protocol.ts';
 import { isText } from '../shared/schema.ts';
-import { STATUS_LEDS, type StatusItem } from '../shared/types.ts';
+import { STATUS_LEDS, type StatusItem } from '../shared/public/base.ts';
 import { isObject } from '../shared/util.ts';
 
 const isLed = (v: unknown): v is StatusItem['led'] => (STATUS_LEDS as readonly unknown[]).includes(v);

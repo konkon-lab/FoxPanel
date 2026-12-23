@@ -43,7 +43,8 @@ import { anchorDefault, facing } from '../components/steamvr/src/geometry.ts';
 import { ACTIONS } from '../components/steamvr/src/session.ts';
 import { panelKey } from '../components/steamvr/src/surface.ts';
 import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
-import type { LogEntry, PageApi } from '../src/shared/types.ts';
+import type { LogEntry } from '../src/shared/public/base.ts';
+import type { PageApi } from '../src/shared/types.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 import { simEyeColor, type SimEyes } from '../src/xr/sim.ts';
 
