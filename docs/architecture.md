@@ -364,7 +364,7 @@ src/
 │   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts，各项能力接入它的接口 part)、
 │                        npm 组件(yarn、market)
-├─ component-host/     组件进程(入口 main.ts；link.ts 是和核心之间的连接；relay.ts、pages.ts、virtual-mic.ts、diagnostics.ts、xr.ts 是 ctx.relay、ctx.panels 和 ctx.canvas、ctx.virtualMic、ctx.diagnostics、ctx.xr；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
+├─ component-host/     组件进程(入口 main.ts；link.ts 是和核心之间的连接；app.ts、state.ts、logs.ts、relay.ts、pages.ts、virtual-mic.ts、diagnostics.ts、xr.ts 是 ctx.app、ctx.status 和 ctx.state、ctx.logs、ctx.relay、ctx.panels 和 ctx.canvas、ctx.virtualMic、ctx.diagnostics、ctx.xr；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
 ├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
 ├─ native/             COM 调用和 koffi 的公共部分(VR 运行时和虚拟麦克风共用)
 ├─ yarn-host/          跑 yarn 的进程

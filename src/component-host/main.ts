@@ -1,20 +1,21 @@
 // 组件进程(utilityProcess)：全部主进程组件在此运行，Cordis 根上下文 + 宿主服务；和宿主之间用 parentPort 传消息。
 // 组件列表变化时仅卸载、加载、重载有变化的组件(设置或入口文件变化即视为变化)，其他组件保持不变。
-// 这里装配各项服务、加载和卸载组件、分发宿主发来的消息；远程服务、面板页面和画布页面、虚拟麦克风、诊断记录、VR 运行时各在自己的文件里。
+// 这里装配各项服务、加载和卸载组件、分发宿主发来的消息；组件的各项服务各在自己的文件里。
 
 import { Context, type Fiber } from 'cordis';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import type { AppService, LogEntry, LogsService, StateService, StatusService } from '@konkon-lab/foxpanel-sdk';
 import { createBus, importPlugin, storageOver, WAIT_LOG_MS, waitingFor, waitingText } from '../shared/component-services.ts';
 import { signatureOf, type AppInfo, type FromProcess, type HostComponent, type ToProcess } from '../shared/host-protocol.ts';
-import { LOG_KEEP } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
+import { appPart } from './app.ts';
 import { diagnosticsPart } from './diagnostics.ts';
 import { createLink, stackOf } from './link.ts';
+import { logsPart } from './logs.ts';
 import { Owned } from './owned.ts';
 import { pagesPart } from './pages.ts';
 import { relayPart } from './relay.ts';
+import { statePart } from './state.ts';
 import { micPart } from './virtual-mic.ts';
 import { loadNative, XrHost } from './xr.ts';
 
@@ -23,13 +24,9 @@ const post = (m: FromProcess): void => port.postMessage(m);
 const link = createLink(post);
 const { ask, guard, logError } = link;
 
-let appInfo: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', components: [] };   // 宿主推来的应用信息(第一条 info 到之前是空的)
-const appListeners = new Set<{ id: string; fn: (info: AppInfo) => void }>();   // 应用信息变化时调用的回调，id 为登记该回调的组件
 let dataDir = '';
 let appDir = '';
 let run = '';   // 本次应用运行的标识
-const logLines: LogEntry[] = [];   // 宿主转发的日志行(最近 LOG_KEEP 行)，保留以补发给新的监听者
-const logListeners = new Set<(line: LogEntry) => void>();
 
 const root = new Context();
 
@@ -39,10 +36,13 @@ const bus = createBus(
   (channel, e) => logError('', `bus ${channel}`, e),
 );
 
-const relay = relayPart(link, appInfo);
+const app = appPart(link);
+const relay = relayPart(link, app.info);
 const pages = pagesPart(link);
 const mic = micPart(link);
 const diagnostics = diagnosticsPart(link);
+const logs = logsPart(link);
+const state = statePart(link);
 
 // 组件的 ctx.xr：原生库在第一次交来段时加载(只加载一次)
 let xrNative: ReturnType<typeof loadNative> | null = null;
@@ -70,66 +70,6 @@ function shareModules(shared: Record<string, string>): void {
   register(`data:text/javascript,${encodeURIComponent(hook)}`);
 }
 
-// 以下是各组件自己的服务：id 是组件 id，owner 记录卸载时需释放的资源
-
-// 应用信息和对应用的操作：启停一个组件(可启停的范围由宿主决定)、系统剪贴板
-const appFor = (id: string, owner: Owned): AppService => ({
-  get info() { return appInfo; },
-  watch(fn) {
-    const mine = { id, fn };
-    appListeners.add(mine);
-    return owner.add(() => appListeners.delete(mine));
-  },
-  setOn: (target, on) => post({ t: 'setOn', component: id, id: String(target), on: on === true }),
-  clipboard: {
-    read: () => ask(req => ({ t: 'clipRead', req })) as Promise<string>,
-    write: text => post({ t: 'clipWrite', text: String(text) }),
-  },
-});
-
-// 状态栏项：上报过的组件卸载时去掉
-function statusFor(id: string, owner: Owned): StatusService {
-  let reported = false;
-  return {
-    set(item) {
-      post({ t: 'status', component: id, item: item ?? null });
-      if (!reported) owner.add(() => post({ t: 'status', component: id, item: null }));
-      reported = true;
-    },
-  };
-}
-
-// 发布过状态的组件：卸载完时发清空
-const stated = new Set<string>();
-
-// 组件自己的状态：发给宿主，宿主转给本组件在主窗口和面板页面里的部分；组件卸载之后不再发
-function stateFor(id: string, owner: Owned): StateService {
-  let live = true;
-  owner.add(() => { live = false; });
-  return {
-    set(value) {
-      if (!live) return;
-      stated.add(id);
-      post({ t: 'state', component: id, value: value ?? null });
-    },
-  };
-}
-
-// 日志：新监听先补发已有的行
-const logsFor = (owner: Owned): LogsService => ({
-  on(fn) {
-    for (const line of logLines) fn(line);
-    logListeners.add(fn);
-    return owner.add(() => logListeners.delete(fn));
-  },
-});
-
-function receiveLogs(lines: LogEntry[]): void {
-  logLines.push(...lines);
-  if (logLines.length > LOG_KEEP) logLines.splice(0, logLines.length - LOG_KEEP);
-  for (const line of lines) for (const fn of logListeners) guard('', 'logs', () => fn(line));
-}
-
 interface Loaded {
   sig: string;          // 组件条目的签名(signatureOf)
   fiber: Fiber | null;
@@ -153,15 +93,15 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     log,
     storage: storageOver(call => ask(req => ({ t: 'storage', component: c.id, req, call }))),
     bus: mine.bus,
-    status: statusFor(c.id, owned),
-    state: stateFor(c.id, owned),
-    logs: logsFor(owned),
+    status: state.statusFor(c.id, owned),
+    state: state.stateFor(c.id, owned),
+    logs: logs.serviceFor(owned),
     diagnostics: diagnostics.serviceFor(c.id, owned, run),
     panels: pages.panelsFor(c.id, owned),
     canvas: pages.canvasFor(c.id, owned),
     xr: xr.serviceFor(c.id, owned),
     relay: relay.serviceFor(c.id, owned),
-    app: appFor(c.id, owned),
+    app: app.serviceFor(c.id, owned),
     virtualMic: mic.serviceFor(c.id, owned),
   });
   try {
@@ -192,7 +132,7 @@ async function unload(id: string): Promise<void> {
     logError(id, 'unload', e);
   }
   entry.owned.release(fn => guard(id, 'unload', fn));
-  if (stated.delete(id)) post({ t: 'state', component: id, value: null });
+  state.unloaded(id);
 }
 
 // 按新的组件列表：卸载有变化和已移除的组件，按列表顺序加载新增和有变化的组件
@@ -208,11 +148,11 @@ function apply(list: readonly HostComponent[]): void {
   syncing = syncing.then(() => sync(list)).catch((e: unknown) => logError('', 'apply', e));
 }
 
-// 应用信息变了：提供方的把手随之重算，告诉登记了的回调
+// 应用信息变了：先记录新的一份，再重算提供方的把手(其间调用的回调读到的已是新的一份)，最后告诉登记了的回调(此时把手已重算)
 function setInfo(info: AppInfo): void {
-  appInfo = info;
+  app.set(info);
   relay.setInfo(info);
-  for (const l of [...appListeners]) guard(l.id, 'app info', () => l.fn(info));
+  app.notify();
 }
 
 port.on('message', ({ data }: { data: ToProcess }) => {
@@ -230,7 +170,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
       return;
     case 'bus': return bus.deliver(data.channel, data.data);
     case 'diagnostic': return diagnostics.receive(data.component, data.token, data.event);
-    case 'logs': return receiveLogs(data.lines);
+    case 'logs': return logs.receive(data.lines);
     case 'pnList': return pages.listed(data.panels);
     case 'pnFrame': case 'pnDrop': case 'pnSize': case 'pnState': return pages.receive(data);
     case 'info': return setInfo(data.info);

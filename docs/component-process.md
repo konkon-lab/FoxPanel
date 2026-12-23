@@ -6,7 +6,10 @@
 
 | 文件 | 内容 |
 |---|---|
-| `src/component-host/main.ts` | 组件进程的入口：Cordis 根上下文，装配给组件的各项服务，加载和卸载，分发核心发来的消息；`ctx.app`、`ctx.status`、`ctx.state`、`ctx.logs` 在这里 |
+| `src/component-host/main.ts` | 组件进程的入口：Cordis 根上下文，装配给组件的各项服务，加载和卸载，分发核心发来的消息 |
+| `src/component-host/app.ts` | `ctx.app`：应用信息、开关一个组件、剪贴板 |
+| `src/component-host/state.ts` | `ctx.status`、`ctx.state`：上报状态栏项，发布组件自己的状态 |
+| `src/component-host/logs.ts` | `ctx.logs`：最近的运行日志，新登记的监听先补发已有的行 |
 | `src/component-host/link.ts` | 和核心之间的连接：发消息、发要回复的请求(`ask`)、调组件的代码(出错只记日志，`guard`) |
 | `src/component-host/relay.ts` | `ctx.relay`：订阅(生效的提供方、全部提供方)、调用、登记成提供方、接核心转来的调用 |
 | `src/component-host/pages.ts` | `ctx.panels`、`ctx.canvas`：面板目录、本进程开着的页面、核心交来的帧 |

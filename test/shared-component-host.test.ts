@@ -745,6 +745,24 @@ test('应用信息：组件读取最新版本，变化时调用回调；已卸�
   assert.deepEqual(logsOf(() => send({ t: 'info', info: { ...next, locale: 'ko' } })), ['t.app-b watch ko true']);
 });
 
+test('应用信息变化的次序：远程服务的把手重算时读到的已是新的应用信息，应用信息的回调调用时把手已重算', async () => {
+  fs.writeFileSync(path.join(dir, 'order.mjs'), `export default {
+  name: 'order-probe',
+  apply(ctx) {
+    ctx.app.watch(info => ctx.log('info ' + info.version + ' ' + handle.used));
+    const handle = ctx.relay.serve('order', {});
+    handle.watchUsed(used => ctx.log('used ' + used + ' ' + ctx.app.info.version));
+  },
+};
+`);
+  send({ t: 'info', info: BOOT_INFO });
+  await start([appComp('order')]);
+  send({ t: 'rvActive', name: 'order', component: 't.order', on: true });
+  const wanted: AppInfo = { ...BOOT_INFO, version: '2.0.0', components: [infoRow('x.user', { order: {} })] };
+  assert.deepEqual(logsOf(() => send({ t: 'info', info: wanted })), ['t.order used true 2.0.0', 't.order info 2.0.0 true']);
+  assert.deepEqual(logsOf(() => send({ t: 'info', info: { ...BOOT_INFO, version: '2.0.1' } })), ['t.order used false 2.0.1', 't.order info 2.0.1 false']);
+});
+
 test('开关组件、剪贴板：发送给宿主的消息中，开关组件的消息附带发起组件的 id；带 req 的等待宿主答复', async () => {
   await start([appComp('app-a')]);
   let at = posted.length;
