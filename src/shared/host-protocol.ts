@@ -133,16 +133,18 @@ export type PanelRequest =
 export type ToProcess =
   // 一条诊断摘要；component = 本进程里订阅的组件，token = 订阅号
   | { t: 'diagnostic'; component: string; token: number; event: Diagnostic }
-  // shared = 指向宿主所提供版本的模块(名字 → 地址)；dataDir = 数据文件夹；panels = 面板目录；run = 本次应用运行的标识
-  | { t: 'load'; components: HostComponent[]; info: AppInfo; panels: PanelInfo[]; shared: Record<string, string>; dataDir: string; appDir: string; run: string }
+  // 进程启动时加载组件，在 info、pnList、vmState、logs 各一条当时的状态之后。
+  // shared = 指向宿主所提供版本的模块(名字 → 地址)；dataDir = 数据文件夹；run = 本次应用运行的标识
+  | { t: 'load'; components: HostComponent[]; shared: Record<string, string>; dataDir: string; appDir: string; run: string }
   | { t: 'apply'; components: HostComponent[] }   // 进程启动后组件列表变了：只加载、卸载、重载变了的
   | { t: 'stop' }                                 // 卸载全部组件，完成后回 stopped；之后宿主结束进程
   | { t: 'bus'; channel: string; data: unknown }
   | { t: 'reply'; req: number; value: unknown; error?: string }
-  | { t: 'logs'; lines: LogEntry[] }                          // 新的日志行(启动时先补发已有的)
-  | { t: 'info'; info: AppInfo }                              // 应用信息变了
-  | { t: 'vmState'; state: VirtualMicState }                  // 虚拟麦克风的状态(进程启动时发送一次，此后仅在变化时发送)
-  | { t: 'pnList'; panels: PanelInfo[] }                      // 面板目录变了
+  // 以下四条在进程启动时各发一条当时的状态，此后仅在变化时发送
+  | { t: 'info'; info: AppInfo }                              // 应用信息
+  | { t: 'pnList'; panels: PanelInfo[] }                      // 面板目录
+  | { t: 'vmState'; state: VirtualMicState }                  // 虚拟麦克风的状态
+  | { t: 'logs'; lines: LogEntry[] }                          // 日志行：启动时为内存里已有的，此后为新的
   // 以下四条是面板页面、画布页面的；component = 本进程里开这一页的组件，id = 页面 id(面板 id 或画布页面的 id)
   | { t: 'pnFrame'; component: string; id: string; seq: number; handle: string; width: number; height: number }   // 一帧：handle = 复制进本进程的 NT 句柄(十进制)，宽高是这一帧纹理的像素
   | { t: 'pnDrop'; component: string; id: string; seq: number }                  // 宿主已释放该帧(持有的帧过多)，不可再使用

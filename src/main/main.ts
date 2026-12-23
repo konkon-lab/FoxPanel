@@ -399,13 +399,14 @@ function newHost(): ComponentHosts {
     appDir: APP_DIR,
     bus: busToPages,
     changed: () => components.hostChanged(),
-    logs: () => logs.list,
     diagnostics,
+    info: () => appBridge.info(),
+    // 进程启动时各项状态当时的一份；此后的变化经 host.broadcast 发给全部进程
+    opening: () => [
+      { t: 'info', info: appBridge.info() }, { t: 'pnList', panels: panels.list }, { t: 'vmState', state: virtualMic.state() }, { t: 'logs', lines: logs.list },
+    ],
     // 按这里的次序通知：进程停止时先撤销其远程服务，再处理其面板页面
     parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems, virtualMic: micHostPart(virtualMic) },
-    panelList: () => panels.list,
-    info: () => appBridge.info(),
-    virtualMicState: () => virtualMic.state(),
   });
 }
 

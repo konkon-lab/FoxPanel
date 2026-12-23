@@ -23,7 +23,7 @@ const post = (m: FromProcess): void => port.postMessage(m);
 const link = createLink(post);
 const { ask, guard, logError } = link;
 
-let appInfo: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', components: [] };   // 宿主推来的应用信息(load 消息到之前是空的)
+let appInfo: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', components: [] };   // 宿主推来的应用信息(第一条 info 到之前是空的)
 const appListeners = new Set<{ id: string; fn: (info: AppInfo) => void }>();   // 应用信息变化时调用的回调，id 为登记该回调的组件
 let dataDir = '';
 let appDir = '';
@@ -208,19 +208,17 @@ function apply(list: readonly HostComponent[]): void {
   syncing = syncing.then(() => sync(list)).catch((e: unknown) => logError('', 'apply', e));
 }
 
-// 应用信息变了：提供方的把手随之重算，告诉登记了的回调(notify 为假时不告诉)
-function setInfo(info: AppInfo, notify: boolean): void {
+// 应用信息变了：提供方的把手随之重算，告诉登记了的回调
+function setInfo(info: AppInfo): void {
   appInfo = info;
   relay.setInfo(info);
-  if (notify) for (const l of [...appListeners]) guard(l.id, 'app info', () => l.fn(info));
+  for (const l of [...appListeners]) guard(l.id, 'app info', () => l.fn(info));
 }
 
 port.on('message', ({ data }: { data: ToProcess }) => {
   switch (data.t) {
     case 'load':
       run = data.run;
-      setInfo(data.info, false);
-      pages.listed(data.panels, false);
       dataDir = data.dataDir;
       appDir = data.appDir;
       shareModules(data.shared);
@@ -233,9 +231,9 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     case 'bus': return bus.deliver(data.channel, data.data);
     case 'diagnostic': return diagnostics.receive(data.component, data.token, data.event);
     case 'logs': return receiveLogs(data.lines);
-    case 'pnList': return pages.listed(data.panels, true);
+    case 'pnList': return pages.listed(data.panels);
     case 'pnFrame': case 'pnDrop': case 'pnSize': case 'pnState': return pages.receive(data);
-    case 'info': return setInfo(data.info, true);
+    case 'info': return setInfo(data.info);
     case 'vmState': return mic.receive(data.state);
     case 'rvState': return relay.state(data.name, data.state, data.provider);
     case 'rvList': return relay.list(data.name, data.list);

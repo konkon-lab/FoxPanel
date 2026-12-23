@@ -1,10 +1,10 @@
-// 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
+// 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；处理加载结果、组件数据、总线、日志、异常；
 // 各项能力的消息按信封交给对应的部分(见 part.ts)。
 
 import {
   ENVELOPES, envelopeOf, isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess,
 } from '../../shared/host-protocol.ts';
-import type { HostStatus, Log, LogEntry, PanelInfo, VirtualMicState } from '../../shared/types.ts';
+import type { HostStatus, Log } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { throttle, WARN_MS } from '../throttle.ts';
 import type { HostPart, HostParts, PartHost } from './part.ts';
@@ -51,11 +51,9 @@ export interface HostDeps {
   log: Log;
   bus(channel: string, data: unknown): void;           // 组件进程发出的总线消息 → 页面
   changed(): void;                                     // 状态、加载错误变了
-  logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
+  opening(): ToProcess[];                              // 进程启动时在 load 之前依次发给它的消息：各项状态当时的一份
+  info(): AppInfo;                                     // 当前的应用信息：查组件的版本、是否仍装着
   parts: HostParts;                                    // 处理各项能力的消息的部分；进程停止、退出时按字面量的次序逐个通知
-  panelList(): PanelInfo[];                            // 当前的面板目录(进程启动时带给它)
-  info(): AppInfo;                                     // 当前的应用信息(进程启动时带给它)
-  virtualMicState(): VirtualMicState;                  // 当前的虚拟麦克风状态(进程启动时一并发送)
 }
 
 // 由宿主端自身处理的消息
@@ -282,13 +280,13 @@ export class ComponentHost implements PartHost {
       }
       this.deps.changed();
     });
+    // 当时的各项状态在组件加载之前到达
+    for (const m of this.deps.opening()) this.post(m);
     this.post({
-      t: 'load', components: this.components, info: this.deps.info(), panels: this.deps.panelList(), run: this.deps.diagnostics.run,
+      t: 'load', components: this.components, run: this.deps.diagnostics.run,
       shared: this.deps.shared, dataDir: this.deps.dataDir, appDir: this.deps.appDir,
     });
     this.setRunning(this.components);
-    this.post({ t: 'vmState', state: this.deps.virtualMicState() });
-    this.post({ t: 'logs', lines: this.deps.logs() });
   }
 
   // 组件进程的 pid(没在跑时 undefined)

@@ -494,7 +494,13 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const hostDeps = functionSource(main, 'newHost');
   assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
   assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
-  for (const line of ['info: () => appBridge.info(),', 'panelList: () => panels.list,', 'parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems, virtualMic: micHostPart(virtualMic) },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
+  // 进程启动时先发各项状态当时的一份：应用信息、面板目录、虚拟麦克风的状态、已有的日志行
+  assert.ok(hostDeps.includes([
+    'opening: () => [',
+    "      { t: 'info', info: appBridge.info() }, { t: 'pnList', panels: panels.list }, { t: 'vmState', state: virtualMic.state() }, { t: 'logs', lines: logs.list },",
+    '    ],',
+  ].join('\n')));
+  for (const line of ['info: () => appBridge.info(),', 'parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems, virtualMic: micHostPart(virtualMic) },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
   // parts 取的是对象本身：各项在 newHost() 之前创建
   const assembled = functionSource(main, 'assemble');
   const at = (line: string): number => {

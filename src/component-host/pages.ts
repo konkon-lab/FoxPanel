@@ -26,7 +26,7 @@ type PageMessage = Extract<ToProcess, { t: 'pnFrame' | 'pnDrop' | 'pnSize' | 'pn
 export interface PagesPart {
   panelsFor(comp: string, owner: Owned): PanelsHostService;   // 一个组件的 ctx.panels；owner 记录卸载时需释放的资源
   canvasFor(comp: string, owner: Owned): CanvasHostService;   // 一个组件的 ctx.canvas
-  listed(list: readonly PanelInfo[], notify: boolean): void;  // 宿主发来的面板目录；notify = 告诉登记了的回调
+  listed(list: readonly PanelInfo[]): void;                   // 宿主发来的面板目录，告诉登记了的回调
   receive(m: PageMessage): void;                              // 宿主发来的一帧、已释放的帧、大小、状态
 }
 
@@ -122,9 +122,9 @@ export function pagesPart({ post, guard, logError }: Link): PagesPart {
         return Object.assign(feed, { resize: (w: number, h: number): void => send({ t: 'pnResize', component: comp, id, width: w, height: h }) });
       },
     }),
-    listed(list, notify) {
+    listed(list) {
       panelList = list;
-      if (notify) for (const l of [...panelListeners]) guard(l.id, 'panel list', () => l.fn(list));
+      for (const l of [...panelListeners]) guard(l.id, 'panel list', () => l.fn(list));
     },
     receive(m) {
       const feed = feeds.get(feedKey(m.component, m.id));

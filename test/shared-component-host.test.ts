@@ -117,7 +117,9 @@ const panelInfo = (id: string): PanelInfo => ({
 });
 const BOOT_PANELS = [panelInfo('a.clock')];
 
-await settle({ t: 'load', components: [], info: BOOT_INFO, panels: BOOT_PANELS, shared: {}, dataDir: dir, appDir: dir, run: 'test-run' });
+send({ t: 'info', info: BOOT_INFO });
+send({ t: 'pnList', panels: BOOT_PANELS });
+await settle({ t: 'load', components: [], shared: {}, dataDir: dir, appDir: dir, run: 'test-run' });
 
 test('只有设置变了：重载那一个组件，别的不动；列表顺序换了不重载', async () => {
   await start([comp('a'), comp('b')]);
