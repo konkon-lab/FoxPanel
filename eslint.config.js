@@ -1,5 +1,8 @@
-// ESLint 扁平配置：只开能抓真 bug 的规则，风格交给 review，类型交给 tsc。
+// ESLint 扁平配置：只开能抓真 bug 的规则和各部分源码的导入边界，风格交给 review，类型交给 tsc。
 
+import fs from 'node:fs';
+import path from 'node:path';
+import boundaries from 'eslint-plugin-boundaries';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import pluginVue from 'eslint-plugin-vue';
@@ -22,8 +25,68 @@ const correctnessRules = {
   'use-isnan': 'error',
 };
 
+// 组件、示例和共用的代码能导入的核心源码：几个纯模块，打包时内联进组件，运行时没有往来
+const INLINED = ['src/shared/groups.ts', 'src/shared/names.ts', 'src/shared/xr-mat.ts'];
+
+// 能导入 electron 的文件：主进程的入口、适配文件和两个 preload
+const ELECTRON = [
+  'src/main/main.ts', 'src/main/window.ts', 'src/main/pages.ts', 'src/main/panel-window.ts', 'src/main/desktop.ts', 'src/main/components/protocol.ts',
+  'src/preload/preload.ts', 'src/preload/page.ts',
+];
+const ELECTRON_PACKAGES = ['electron', 'electron-updater'];
+
+// 组合包的文件夹名：components/ 下带 pack.json 的
+const components = path.join(import.meta.dirname, 'components');
+const packs = `{${fs.readdirSync(components).filter(name => fs.existsSync(path.join(components, name, 'pack.json'))).join(',')},}`;
+
+// 源码的一块：type 类别，pattern 文件夹，capture 是 pattern 里各个 * 的名字
+const part = (type, pattern, capture = []) => ({ type, pattern, capture, partialMatch: false });
+const PARTS = ['component', 'member', 'packShared', 'dev'];
+
+// 导入边界：同一块之内随意；跨块只允许 policies 列出的几种，npm 包和 Node 的模块不限(electron 除外)
+const boundaryRules = {
+  files: ['src/**/*.{ts,vue}', 'sdk/**/*.ts', 'components/**/*.{ts,vue,js}', 'dev/**/*.{ts,js}', 'examples/**/*.js'],
+  plugins: { boundaries },
+  settings: {
+    'import/resolver': { node: { extensions: ['.ts', '.vue', '.js'] } },
+    'boundaries/root-path': import.meta.dirname,
+    'boundaries/legacy-templates': false,
+    'boundaries/elements': [
+      part('common', 'components/_shared'),
+      part('packShared', `components/${packs}/shared`, ['pack']),
+      part('member', `components/${packs}/*`, ['pack', 'name']),
+      part('component', 'components/*', ['name']),
+      part('dev', 'dev/*', ['name']),
+      part('example', 'examples/*', ['name']),
+      part('core', 'src'),
+      part('sdk', 'sdk'),
+    ],
+    'boundaries/files': [{ pattern: INLINED, category: 'inlined' }, { pattern: ELECTRON, category: 'electron' }],
+  },
+  rules: {
+    'boundaries/dependencies': ['error', {
+      default: 'disallow',
+      checkAllOrigins: true,
+      checkInternals: false,
+      message: '这里不能导入它(各部分源码的导入范围见 .github/CONTRIBUTING.md 的「代码约定」)',
+      policies: [
+        { allow: { to: { module: { origin: ['external', 'core'] } } } },
+        // 组件、组合包的共用代码、开发用的组件 → components/_shared；包内组件 → 本包的 shared/；它们都可以用登记的核心模块
+        { from: { element: { type: PARTS } }, allow: { to: { element: { type: 'common' } } } },
+        { from: { element: { type: 'member' } }, allow: { to: { element: { type: 'packShared', captured: { pack: '{{ from.element.captured.pack }}' } } } } },
+        { from: { element: { type: ['common', ...PARTS] } }, allow: { to: { file: { categories: 'inlined' } } } },
+        { from: { element: { type: 'sdk' } }, allow: { to: { element: { type: 'core' } } } },
+        // electron 只给登记的文件
+        { from: { element: { type: 'core' } }, disallow: { to: { module: { source: ELECTRON_PACKAGES } } } },
+        { from: { file: { categories: 'electron' } }, allow: { to: { module: { source: ELECTRON_PACKAGES } } } },
+      ],
+    }],
+  },
+};
+
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**'] },
+  boundaryRules,
   // .vue 模板规则：只开能抓错的 essential 级别
   ...pluginVue.configs['flat/essential'],
   {

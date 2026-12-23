@@ -42,6 +42,4 @@ test('窄 preload：onVisible 使用同一状态对象，宿主的显示通知�
   const source = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'page.ts'), 'utf8');
   assert.match(source, /ipcRenderer\.on\(PAGE_IPC\.visibleEvent, \(_e, on: unknown\) => visible\.receive\(on\)\)/);
   assert.match(source, /onVisible: fn => visible\.watch\(fn\)/);
-  // 不导入 electron 的模块方可直接测试
-  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src', 'preload', 'visible.ts'), 'utf8'), /from 'electron'/);
 });

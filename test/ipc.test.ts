@@ -441,9 +441,6 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
   const makers = files.filter(f => /\bnew BrowserWindow\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.deepEqual(makers.sort(), ['pages.ts', 'panel-window.ts', 'window.ts']);
-  // 只有入口和适配文件导入 electron(含 electron-updater)，逻辑文件都不导入
-  const electronic = files.filter(f => /from 'electron(-updater)?'/.test(fs.readFileSync(path.join(dir, f), 'utf8'))).map(f => f.replaceAll('\\', '/'));
-  assert.deepEqual(electronic.sort(), ['components/protocol.ts', 'desktop.ts', 'main.ts', 'pages.ts', 'panel-window.ts', 'window.ts']);
 
   const main = read('src', 'main', 'main.ts');
   // 主窗口和媒体页面各自登记的类别；媒体页面用窄 preload。窗口都是登记了的：main.ts 自己不建窗口、不单独加页面限制
