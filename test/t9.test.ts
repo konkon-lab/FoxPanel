@@ -245,7 +245,7 @@ test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入
   const m = manifestIn(LAYOUT);
   assert.deepEqual([m.id, m.slot, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, ['t9-keys'], { keyboard: {}, keys: {} }]);
   // 九宫格拼音依赖的正是该组件提供的布局名
-  assert.deepEqual(Object.keys(manifestIn(LANG).requires ?? {}), m.provides);
+  assert.deepEqual(manifestIn(LANG).requires, { 't9-keys': {}, keyboard: {} });
   assert.ok(fs.existsSync(PAGE));
   const b = await mountBoard([PINYIN, T9], T9.id);
   const mod = await import(pathToFileURL(PAGE).href) as { default: Plugin };

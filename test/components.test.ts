@@ -352,8 +352,8 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   data('t.ime', { provides: ['keyboard'] });
   data('t.skin', { skin: 'skin.css' }, { 'skin.css': '' });
   data('t.warm', { skin: 'skin.css' }, { 'skin.css': '' });
-  data('t.zh', { contributes: { keyboard: { schema: 'clover' } } });
-  data('t.en', { contributes: { keyboard: { schema: 'easy_en' } } });
+  data('t.zh', { requires: { keyboard: {} }, contributes: { keyboard: { schema: 'clover' } } });
+  data('t.en', { requires: { keyboard: {} }, contributes: { keyboard: { schema: 'easy_en' } } });
   data('t.kb', { panel: { page: 'panel.js', width: 100, height: 100, slots: { layout: {} } } }, { 'panel.js': '' });
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, off: ['t.warm'] };
@@ -591,10 +591,8 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   component(dir, 'a.pan', { requires: { panels: {} } });
   component(dir, 'a.vr', serviceOf('panels'));
   component(path.join(root, 'dev'), 'dev.display', serviceOf('panels', { requires: { net: {} } }));
-  // 清单 contributes 里给了数据的服务
-  component(dir, 'a.zh', { page: undefined, contributes: { net: {} } });
   store.scan([]);
-  const order = ['a.user', 'a.cloud', 'b.cloud', 'a.net', 'a.synth', 'b.synth', 'a.key', 'a.voice', 'a.x', 'a.y', 'a.lone', 'a.pan', 'a.vr', 'a.zh'];
+  const order = ['a.user', 'a.cloud', 'b.cloud', 'a.net', 'a.synth', 'b.synth', 'a.key', 'a.voice', 'a.x', 'a.y', 'a.lone', 'a.pan', 'a.vr'];
   // 只有 id 开着、别的都关着时，打开它依赖的组件之后被打开的那些
   const opened = (id: string, chosen: ComponentSettings['chosen'] = {}, all = store.loaded): string[] => {
     const off = order.filter(x => x !== id);
@@ -619,8 +617,6 @@ test('打开一个组件依赖的组件：必需的服务的提供者和保存�
   assert.deepEqual(opened('a.x'), ['a.y']);
   // 要的服务没有组件提供：没有要打开的
   assert.deepEqual(opened('a.lone'), []);
-  // contributes 里的服务名和 requires 里的一样算必需的
-  assert.deepEqual(opened('a.zh'), ['a.net']);
   // 这个组件自己关着、没装：设置原样返回
   const closed: ComponentSettings = { ...EMPTY, order, off: order, chosen: { synth: 'a.synth' } };
   assert.equal(openDependencies(closed, 'a.user', store.loaded), closed);
@@ -869,13 +865,14 @@ test('交出的设置：同名提供者仅取选用的组件，它没写 expose 
   fs.rmSync(dev.root, { recursive: true, force: true });
 });
 
-test('contributes 里的服务名和 requires 的一样：提供者交出的设置给它，页面可访问该名称的远程服务', () => {
+test('给可选的服务数据：没有在用的提供者时组件仍在用，提供者交出的设置不给它', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.cloud', exposing('a.cloud', 'cloud'));
-  component(dir, 'a.giver', { page: undefined, main: 'page.js', contributes: { cloud: { x: 1 } } });
+  component(dir, 'a.giver', { page: undefined, main: 'page.js', requires: { cloud: { optional: true } }, contributes: { cloud: { x: 1 } } });
   store.scan([]);
-  assert.deepEqual(mainOf(store, EMPTY, 'a.giver')?.exposed, { cloud: partFrom('a.cloud') });
+  assert.deepEqual(store.active({ ...EMPTY, off: ['a.cloud'] }).map(c => c.manifest.id), ['a.giver']);
+  assert.deepEqual(mainOf(store, EMPTY, 'a.giver')?.exposed, {});
   assert.deepEqual(store.remotesOf(['a.giver']), ['cloud']);
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -915,7 +912,7 @@ test('交出的设置：只给清单 requires 里必需的服务，可选的不�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('服务：提供者自己缺服务不算在用时，要它的组件也不算；清单 contributes 里的服务名一样算必需的；必需服务一栏按提供者在不在用', () => {
+test('服务：提供者自己缺服务不算在用时，要它的组件也不算；必需服务一栏按清单的次序，写明提供者在不在用', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.ime', { provides: ['keyboard'] });
@@ -925,14 +922,13 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   component(dir, 'a.extra', { provides: ['d68-extra'], requires: { keys: {}, keyboard: {} } });
   component(dir, 'a.shell', { page: undefined, panel: { page: 'page.js', width: 100, height: 64, slots: { layout: {}, sidepage: {} } } });
   component(dir, 'a.self', { provides: ['self'], requires: { self: {} } });
-  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } }, requires: { self: {} } });
+  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } }, requires: { self: {}, keyboard: {} } });
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['a.d68', 'a.deep', 'a.extra', 'a.keys', 'a.ime', 'a.shell', 'a.self', 'a.zh'] };
   const ids = (x: ComponentSettings): string[] => store.active(x).map(c => c.manifest.id);
   const needs = (x: ComponentSettings, id: string): unknown => store.rows(x, () => false).find(r => r.id === id)?.requires;
   assert.deepEqual(ids(s), s.order);
   assert.deepEqual(needs(s, 'a.d68'), [{ name: 'keys', id: 'a.keys', on: true }]);
-  // 必需服务一栏：requires 里的在前，contributes 里的跟在后面
   assert.deepEqual(needs(s, 'a.zh'), [{ name: 'self', id: 'a.self', on: true }, { name: 'keyboard', id: 'a.ime', on: true }]);
 
   // 停用最底层的提供者：逐层依赖它的组件均不计入，和它无关的照常；面板还在，插槽里没有部件，也不带服务
@@ -942,7 +938,7 @@ test('服务：提供者自己缺服务不算在用时，要它的组件也不�
   assert.deepEqual(needs(off, 'a.keys'), [{ name: 'keyboard', id: 'a.ime', on: false }]);
   assert.deepEqual(needs(off, 'a.d68'), [{ name: 'keys', id: 'a.keys', on: false }]);
   assert.deepEqual(needs(off, 'a.deep'), [{ name: 'd68-extra', id: 'a.extra', on: false }]);
-  // contributes 里的服务没有在用的提供者：requires 的都有也不算在用
+  // 必需的服务有一个没有在用的提供者：不算在用
   assert.deepEqual(needs(off, 'a.zh'), [{ name: 'self', id: 'a.self', on: true }, { name: 'keyboard', id: 'a.ime', on: false }]);
 
   // 停用中间层：下层提供者仍在用，依赖它的上层组件不计入
@@ -1011,7 +1007,7 @@ test('应用信息里的组件：装着的全部，按设置顺序，带目录�
   const dir = path.join(root, 'installed');
   component(dir, 'a.out', { page: undefined, main: 'page.js', provides: ['output'], requires: { cloud: {} } });
   component(dir, 'a.cloud', { page: undefined, provides: ['cloud'] });
-  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { short: '中' } } });
+  component(dir, 'a.zh', { page: undefined, requires: { keyboard: {} }, contributes: { keyboard: { short: '中' } } });
   component(dir, 'a.ime', { page: undefined, provides: ['keyboard'] });
   component(dir, 'a.skin', { page: undefined, skin: 'page.js' });
   component(dir, 'b.skin', { page: undefined, skin: 'page.js' });
@@ -1138,7 +1134,7 @@ test('面板的计划：根是 panel.page，地址带入口文件的修改时间
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺序；语言要的布局名没有在用的布局提供、contributes 里的服务没有在用的提供者时，这种语言不算在用；列表里语言是数据，名字取自提供者的 accepts', () => {
+test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺序；语言要的布局名没有在用的布局提供、输入法组件没有在用时，这种语言不算在用；列表里语言是数据，名字取自提供者的 accepts', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   const languages = { 'zh-Hans': '语言', en: 'Languages' };
@@ -1147,8 +1143,8 @@ test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺
   component(dir, 'a.wide', { slot: 'layout', provides: ['full-keys'] });
   component(dir, 'a.nine', { slot: 'layout', provides: ['t9-keys'] });
   component(dir, 'a.ime', { page: undefined, provides: ['keyboard'], accepts: { keyboard: languages } });
-  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { schema: 'clover' } }, requires: { 'full-keys': {} } });
-  component(dir, 'a.t9', { page: undefined, contributes: { keyboard: { schema: 't9' } }, requires: { 't9-keys': {} } });
+  component(dir, 'a.zh', { page: undefined, contributes: { keyboard: { schema: 'clover' } }, requires: { 'full-keys': {}, keyboard: {} } });
+  component(dir, 'a.t9', { page: undefined, contributes: { keyboard: { schema: 't9' } }, requires: { 't9-keys': {}, keyboard: {} } });
   store.scan([]);
   const ids = (s: ComponentSettings): string[] => store.active(s).map(c => c.manifest.id);
   const parts = (s: ComponentSettings): string[] => (store.panelPlans(s)[0]?.parts['layout'] ?? []).map(c => c.id);
@@ -1416,7 +1412,7 @@ test('画布页面的计划：在用的、有 main 入口的组件给出包里�
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   component(dir, 'a.snap', {
-    page: undefined, main: 'main.js', requires: { cloud: {}, translator: { optional: true }, panels: { optional: true } }, contributes: { notes: {} },
+    page: undefined, main: 'main.js', requires: { cloud: {}, notes: {}, translator: { optional: true }, panels: { optional: true } }, contributes: { notes: {} },
     fields: [{ key: 'note', type: 'text', label: 'n', default: '' }, { key: 'apiKey', type: 'secret', label: 'k' }, pickField('translator')],
   });
   component(dir, 'a.cloud', serviceOf('cloud'));

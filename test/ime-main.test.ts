@@ -196,12 +196,12 @@ class Host {
     await ime.apply(ctx as unknown as MainContext);
   }
 
-  // 一个语言组件：files = 它 rime/ 里的文件，requires = 清单里必需的服务(默认是全键盘布局)
+  // 一个语言组件：files = 它 rime/ 里的文件，requires = 清单里除 keyboard 外必需的服务(默认是全键盘布局)
   lang(id: string, imeField: object, files: Record<string, string> = {}, requires: string[] = ['full-keys']): Lang {
     const dir = path.join(this.root, 'langs', id);
     fs.mkdirSync(path.join(dir, 'rime'), { recursive: true });
     for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, 'rime', name), text);
-    return { dir, manifest: manifestOf({ id, name: id, contributes: { keyboard: imeField }, requires: needing(requires) }) };
+    return { dir, manifest: manifestOf({ id, name: id, contributes: { keyboard: imeField }, requires: needing([...requires, 'keyboard']) }) };
   }
 
   // 一份应用信息：installed = 已装的语言(按组件顺序)，active = 其中开着的(默认全开)；more 里的 components 是别的组件，排在语言后面，

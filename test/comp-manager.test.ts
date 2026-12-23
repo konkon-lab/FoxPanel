@@ -625,8 +625,8 @@ test('正在提供的功能：已启用且声明面板的组件有 panel；启�
     writeComponent(dir, 'test.needy', { requires: { cloud: {} } });
     writeComponent(dir, 'test.off', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
     fs.writeFileSync(path.join(writeComponent(dir, 'test.skin', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
-    writeComponent(dir, 'test.zone', { page: undefined, contributes: { clock: { zone: 'UTC' } } });
-    writeComponent(dir, 'test.lost', { page: undefined, contributes: { cloud: {} } });
+    writeComponent(dir, 'test.zone', { page: undefined, requires: { clock: {} }, contributes: { clock: { zone: 'UTC' } } });
+    writeComponent(dir, 'test.lost', { page: undefined, requires: { cloud: {} }, contributes: { cloud: {} } });
     writeComponent(dir, 'test.tool', { slot: 'sidepage', panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.svc', { page: undefined, main: 'main.js', provides: ['notes'] });
   });

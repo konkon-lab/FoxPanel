@@ -45,7 +45,7 @@ test('foxpanel 字段由清单生成：形式和 of 依据 shapeOf，包含说�
   const base = { name: 'x', version: '1.0.0', author: 'a', license: 'MIT' };
   const cases: [Record<string, unknown>, Record<string, unknown>][] = [
     [{ id: 'a.side', slot: 'sidepage', page: 'page.js', requires: { usage: { optional: true }, keyboard: {} } }, { form: 'part', of: 'sidepage', requires: ['keyboard'] }],
-    [{ id: 'a.zh', contributes: { keyboard: {} }, requires: { 'full-keys': {} } }, { form: 'data', of: 'keyboard', requires: ['full-keys'] }],
+    [{ id: 'a.zh', contributes: { keyboard: {} }, requires: { 'full-keys': {}, keyboard: {} } }, { form: 'data', of: 'keyboard', requires: ['full-keys', 'keyboard'] }],
     [{ id: 'a.clock', panel: { page: 'panel.js', width: 480, height: 200 } }, { form: 'panel' }],
     [{ id: 'a.warm', skin: 'skin.css', description: '暖色' }, { form: 'skin', description: '暖色' }],
     [{ id: 'a.win', window: 'window.js' }, { form: 'window' }],

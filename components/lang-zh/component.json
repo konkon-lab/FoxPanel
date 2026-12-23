@@ -5,7 +5,7 @@
   "version": "1.0.5",
   "author": "yanuo",
   "license": "MIT",
-  "requires": { "full-keys": {} },
+  "requires": { "full-keys": {}, "keyboard": {} },
   "contributes": {
     "keyboard": {
       "short": "拼",

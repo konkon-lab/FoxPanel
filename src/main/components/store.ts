@@ -582,7 +582,7 @@ export class ComponentStore {
     return this.active(s).filter(c => c.manifest.provides?.includes(name)).map(c => c.manifest.id);
   }
 
-  // 这些组件可访问的远程服务名：各自清单 requires、contributes 中名字的并集，可选的也算
+  // 这些组件可访问的远程服务名：各自清单 requires 中名字的并集，可选的也算
   remotesOf(ids: Iterable<string>): string[] {
     const names = new Set<string>();
     for (const id of ids) {

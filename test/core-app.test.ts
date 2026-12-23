@@ -38,7 +38,7 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
       comp('b.out', service(['output']), false),
       comp('a.mic', service(['dictation'], { requires: { keyboard: { optional: true } } })),
       comp('a.osc', service(['osc'])),
-      comp('a.zh', { contributes: { keyboard: {} } }),
+      comp('a.zh', { requires: { keyboard: {} }, contributes: { keyboard: {} } }),
     ],
     runs: ['a.ime', 'a.mic'],
   };

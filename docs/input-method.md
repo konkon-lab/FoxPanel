@@ -194,7 +194,7 @@ rime 有四个状态：没启动、部署中、能用、初始化失败。当前
 
 ## 语言组件
 
-语言是只给 `keyboard` 服务数据的组件，语言的数据写在清单 `contributes` 的 `keyboard` 下，它和 `rime/` 文件夹的写法见 [组件格式](components.md)。核心不看这些内容；输入法组件从应用信息(`ctx.app.info.components`)里读已装的语言组件(清单 `contributes` 里有 `keyboard` 的组件；目录和清单)和在用的顺序。`contributes` 里的服务名算必需的，输入法组件关着时语言组件不算在用。
+语言是只给 `keyboard` 服务数据的组件，语言的数据写在清单 `contributes` 的 `keyboard` 下，它和 `rime/` 文件夹的写法见 [组件格式](components.md)。核心不看这些内容；输入法组件从应用信息(`ctx.app.info.components`)里读已装的语言组件(清单 `contributes` 里有 `keyboard` 的组件；目录和清单)和在用的顺序。语言组件的清单在 `requires` 里写着 `keyboard`，输入法组件关着时语言组件不算在用。
 
 已装的语言组件(开没开都算)有变时，`langs.ts` 将其同步至 rime 用户目录：
 

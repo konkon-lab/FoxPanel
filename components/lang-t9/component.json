@@ -5,7 +5,7 @@
   "version": "1.0.3",
   "author": "yanuo",
   "license": "MIT",
-  "requires": { "t9-keys": {} },
+  "requires": { "t9-keys": {}, "keyboard": {} },
   "contributes": {
     "keyboard": {
       "short": "九",

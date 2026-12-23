@@ -54,7 +54,7 @@ export function summaryOf(m: Manifest, code: boolean): MarketSummary {
   const out: MarketSummary = { id: m.id, ...shapeOf(m), name: m.name, code };
   if (m.description !== undefined) out.description = m.description;
   if (m.provides) out.provides = m.provides;
-  const requires = needsOf({ requires: m.requires ?? {} });
+  const requires = needsOf(m);
   if (requires.length) out.requires = requires;
   return out;
 }

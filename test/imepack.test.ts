@@ -77,7 +77,7 @@ test('contributes.keyboard：报告错误原因；清单校验不检查其内容
   bad({ schema: 's', modes: [{ id: 'm', label: 'a' }, { id: 'm', label: 'b' }] }, /重复/);
   bad({ schema: 's', modes: [{ id: 'm', label: 'a', output: 'x' }] }, /output/);
   bad({ schema: 's', keycaps: { A: ['a'] } }, /keycaps/);
-  const r = parseManifest({ id: 'a.b', name: 'x', version: '1.0.0', author: 'a', license: 'MIT', contributes: { keyboard: { schema: 'a b' } } });
+  const r = parseManifest({ id: 'a.b', name: 'x', version: '1.0.0', author: 'a', license: 'MIT', requires: { keyboard: {} }, contributes: { keyboard: { schema: 'a b' } } });
   assert.ok(r.ok);
   assert.throws(() => parseIme(r.manifest.contributes?.['keyboard'], r.manifest.name), /方案名/);
 });
@@ -90,7 +90,7 @@ function lang(root: string, id: string, schema: string, files: Record<string, st
     fs.writeFileSync(path.join(dir, 'rime', f), text);
   }
   fs.mkdirSync(dir, { recursive: true });
-  const r = parseManifest({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', contributes: { keyboard: ime } });
+  const r = parseManifest({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', requires: { keyboard: {} }, contributes: { keyboard: ime } });
   assert.ok(r.ok);
   return { dir, manifest: r.manifest, ime: parseIme({ schema }, id) };
 }

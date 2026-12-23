@@ -105,12 +105,11 @@ export interface Need {
   optional?: true;
 }
 
-// 组件必需的服务名：清单 requires 里没写 optional 的，加上 contributes 里给了数据的
-export const needsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[] =>
-  [...new Set([...Object.entries(m.requires ?? {}).filter(([, need]) => !need.optional).map(([name]) => name), ...Object.keys(m.contributes ?? {})])];
+// 组件必需的服务名：清单 requires 里没写 optional 的
+export const needsOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entries(m.requires ?? {}).flatMap(([name, need]) => (need.optional ? [] : [name]));
 
 // 组件用到的全部服务名：必需的在前，可选的在后
-export const wantsOf = (m: Pick<Manifest, 'requires' | 'contributes'>): string[] => [...new Set([...needsOf(m), ...Object.keys(m.requires ?? {})])];
+export const wantsOf = (m: Pick<Manifest, 'requires'>): string[] => [...new Set([...needsOf(m), ...Object.keys(m.requires ?? {})])];
 
 export interface Manifest {
   id: string;
@@ -132,7 +131,7 @@ export interface Manifest {
   data?: string;                                  // 没有页面代码的部件的数据(JSON)，组件包内的相对路径；由 renderer 这个服务来画
   renderer?: string;                              // 画 data 的服务名(清单 requires 里必需的)
   skin?: string;                                  // 皮肤 css，组件包内的相对路径
-  contributes?: Record<string, unknown>;          // 给服务的数据：服务名 → 数据(格式由提供那个服务的组件校验)；这些服务名和 requires 一样算必需的
+  contributes?: Record<string, unknown>;          // 给服务的数据：服务名 → 数据(格式由提供那个服务的组件校验)；服务名要写在 requires 里
   accepts?: Record<string, Text>;                 // 别的组件在 contributes 里给本组件提供的服务的数据叫什么：服务名 → 名字(界面上当那些组件的类别)
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
@@ -386,6 +385,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   else if (renderer !== undefined && !(isServiceName(renderer) && needsOf({ requires }).includes(renderer))) errors.push('renderer 应为清单 requires 中声明的必需服务名');
   const contributes = raw['contributes'];
   if (contributes !== undefined && !(isObject(contributes) && Object.keys(contributes).every(isServiceName))) errors.push('contributes 应为 { 服务名: 数据 }');
+  else if (Object.keys(contributes ?? {}).some(name => !Object.hasOwn(requires, name))) errors.push('contributes 中的服务名须同时写在 requires 中');
   // 别的组件给本组件提供的服务的数据叫什么
   const accepts = raw['accepts'];
   const named = isObject(accepts) && Object.entries(accepts).every(([service, text]) => provides?.includes(service) === true && isText(text));
