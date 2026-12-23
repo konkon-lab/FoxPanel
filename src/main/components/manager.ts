@@ -7,6 +7,7 @@ import path from 'node:path';
 import { Active, kept, singleOf, withoutEvery } from './active.ts';
 import { isPack, loadPackage, packageIds, readManifest } from './package.ts';
 import * as plans from './plans.ts';
+import { componentRows } from './rows.ts';
 import { ComponentStore } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
@@ -161,20 +162,20 @@ export class ComponentManager {
   }
 
   list(): ComponentList {
-    const s = this.deps.get();
+    const active = this.active;
     const host = this.deps.host();
     // 组件进程一侧各项每读一次都从各进程汇总一遍，这里各读一次
     const errors = host.errors;
     const pageErrors = this.deps.pageErrors?.();
-    const panels = new Set(plans.panelInfos(this.active).map(p => p.id));
-    const rows = this.store.rows(s, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
+    const panels = new Set(plans.panelInfos(active).map(p => p.id));
+    const rows = componentRows(active, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
     for (const r of rows) {
       const error = errors.get(r.id) ?? pageErrors?.get(r.id);
       if (error) r.error = error;
       const features = featuresOf(r, panels);
       if (features.length) r.features = features;
     }
-    return { rows, packs: [...this.store.packs], broken: [...this.store.broken], devMode: s.devMode, host: host.status };
+    return { rows, packs: [...this.store.packs], broken: [...this.store.broken], devMode: active.settings.devMode, host: host.status };
   }
 
   // 重新扫描，规整设置，重新监视

@@ -2,19 +2,16 @@
 // 预装组件(见 preinstalled.ts)和从市场装的都在这里；装 zip 得到的组件在 <id>/ 文件夹里，同 id 时 npm 包优先；
 // 开发者模式下另外读登记的文件夹，同 id 时文件夹里的优先。从源码运行时预装组件直接读构建产物，优先于已安装的 npm 包。
 // 一个包文件夹是一个组件(根目录有 component.json)，或一个组合包(根目录有 pack.json，各组件在子文件夹里；见 loadPackage)。
-// 按设置里的开关和顺序给出各种页面和组件进程要加载的组件。
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { everyServices, isComponentId, needsOf, shapeOf, singleKey, singleSlots, type ComponentShape, type Manifest, type Text } from '../../shared/manifest.ts';
-import type { BrokenComponent, ComponentPreview, ComponentRow, ComponentSettings, Log, PackInfo } from '../../shared/types.ts';
+import { everyServices, isComponentId, type Manifest } from '../../shared/manifest.ts';
+import type { BrokenComponent, ComponentPreview, Log, PackInfo } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
 import { insideDir } from '../paths.ts';
-import { Active, inOrder } from './active.ts';
 import { isPack, loadComponent, loadPackage, MANIFEST, missingFiles, NO_PACK_HERE, packDirs, packName, readManifest, TAR, type Installed, type PackageContent } from './package.ts';
-import { componentUrl, secretsOf } from './plans.ts';
-import { configOf, isPick, readPreinstalled, sortByOrder } from './settings.ts';
+import { readPreinstalled } from './settings.ts';
 
 export interface ComponentStoreDeps {
   dir: string;           // 组件目录
@@ -190,90 +187,6 @@ export class ComponentStore {
         if (d.type === 'provider' && every.has(d.service)) this.deps.log(`setting ${d.key} selects a provider of ${d.service}, but all its providers are used`, 'error', m.id);
       }
     }
-  }
-
-  // 组件页里显示的提供某个服务的组件：正在提供着的(不止一个时取最前者)；没有时依次取选用记录中的、已启用的、已安装的，按设置顺序
-  private provider(name: string, a: Active): Installed | null {
-    const [first] = a.effective(name);
-    if (first) return first;
-    const s = a.settings;
-    const all = inOrder(this.list.filter(c => c.manifest.provides?.includes(name)), s.order);
-    return all.find(c => c.manifest.id === s.chosen[name]) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
-  }
-
-  // 一个组件必需的服务：服务名、提供它的组件 id、它是否生效着
-  private services(m: Manifest, a: Active): { name: string; id: string | null; on: boolean }[] {
-    return needsOf(m).map(name => {
-      const p = this.provider(name, a);
-      return { name, id: p?.manifest.id ?? null, on: p !== null && a.effective(name).includes(p) };
-    });
-  }
-
-  // 组件列表里 provider 设置项的值：只在这次运行加载的组件不能选，不显示
-  private listedPicks(m: Manifest, a: Active): Record<string, string> {
-    return Object.fromEntries(m.settings.flatMap(d => (d.type === 'provider' ? [[d.key, a.selected(d.service, m.id)]] : [])));
-  }
-
-  // 一个组件选用的组件：清单里每个 provider 设置项一条，服务名、选中的组件 id(没选、值不是能选的组件(见 isPick)时为 null)、
-  // 它是否在用；config = 这个组件的设置
-  private picks(m: Manifest, config: Readonly<Record<string, unknown>>, a: Active): { name: string; id: string | null; on: boolean }[] {
-    return m.settings.flatMap(d => {
-      if (d.type !== 'provider') return [];
-      const id = String(config[d.key] ?? '');
-      const c = a.get(id);
-      const chosen = c !== undefined && isPick(c, d.service, m.id);
-      return [{ name: d.service, id: chosen ? id : null, on: chosen && a.has(id) }];
-    });
-  }
-
-  // 部件挂进的插槽、数据给的服务的名字：由声明该扩展点的组件命名(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
-  // 多个组件均有命名时取设置顺序最前者；均未命名时为 undefined
-  private labelOf(shape: ComponentShape, s: ComponentSettings): Text | undefined {
-    const { form, of } = shape;
-    if (of === undefined) return undefined;
-    for (const { manifest: m } of sortByOrder(this.all, s.order)) {
-      const text = form === 'part' ? m.panel?.names[of] : form === 'data' ? m.accepts?.[of] : undefined;
-      if (text !== undefined) return text;
-    }
-    return undefined;
-  }
-
-  // 组件管理里的列表，按设置顺序
-  rows(s: ComponentSettings, secretSet: (id: string, key: string) => boolean, secretHint: (id: string, key: string) => string = () => ''): ComponentRow[] {
-    const a = new Active(this.list, s);
-    const singles = singleSlots(this.list.map(c => c.manifest));
-    return sortByOrder(this.all, s.order).map(({ dir, manifest: m, dev, npm, pack, code }) => {
-      const secrets = secretsOf(m.id, m.settings);
-      const shape = shapeOf(m);
-      const label = this.labelOf(shape, s);
-      const single = singleKey(m, singles);
-      const row: ComponentRow = {
-        id: m.id, ...shape, ...(label === undefined ? {} : { label }), ...(single === null ? {} : { single }), name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
-        active: a.has(m.id), on: !s.off.includes(m.id), code, dev,
-        settings: m.settings, sections: m.sections, config: { ...configOf(m, s), ...this.listedPicks(m, a) },
-        secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
-        secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
-      };
-      if (npm) row.npm = npm;
-      if (pack !== undefined) row.pack = pack;
-      if (m.description !== undefined) row.description = m.description;
-      if (m.icon) row.icon = componentUrl(m.id, m.icon);
-      if (m.contributes) row.contributes = m.contributes;
-      if (m.repository) row.repository = m.repository;
-      if (m.bugs) row.bugs = m.bugs;
-      if (m.provides) row.provides = m.provides;
-      if (m.provides?.length) {
-        row.serves = m.provides.map(name => ({
-          name, serving: a.effective(name).some(c => c.manifest.id === m.id),
-          rivals: a.list.filter(c => c.manifest.id !== m.id && c.manifest.provides?.includes(name)).length,
-        }));
-      }
-      const requires = this.services(m, a);
-      if (requires.length) row.requires = requires;
-      const picks = this.picks(m, row.config, a);
-      if (picks.length) row.picks = picks;
-      return row;
-    });
   }
 
   // fox://component/<id>/<路径> → 文件；越出组件目录时为 null

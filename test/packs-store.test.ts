@@ -12,6 +12,7 @@ import { packageIds, TAR } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/types.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
+import { EMPTY, rowsOf } from './store-views.ts';
 
 const PACK = '@test/foxpanel-pack-x';
 const IDS = ['test.main', 'test.tts', 'test.asr'];
@@ -39,8 +40,6 @@ function single(at: string, id: string, version = '1.0.0', pkg?: string): string
 const store = (r: { dir: string; pre: string; packs: string; logs: string[] }, workspace = false): ComponentStore =>
   new ComponentStore({ dir: r.dir, preinstalled: r.pre, packs: r.packs, workspace, log: text => { r.logs.push(text); } });
 
-const SETTINGS: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://example.com', scripts: false } };
-
 test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，各在自己的子文件夹里，带包名和组合包的标识', t => {
   const r = rig(t);
   writePack(moduleDir(r.dir, PACK), { members: IDS, main: 'test.main', pkg: PACK, pack: { description: 'D', license: 'MIT' } });
@@ -55,7 +54,7 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
   assert.deepEqual(s.broken, []);
   assert.equal(s.resolve('test.tts', 'page.js'), path.join(moduleDir(r.dir, PACK), 'tts', 'page.js'));
   assert.equal(s.resolve('test.tts', '../main/page.js'), null);
-  const rows = s.rows({ ...SETTINGS, order: IDS }, () => false);
+  const rows = rowsOf(s, { ...EMPTY, order: IDS }, () => false);
   assert.deepEqual(rows.map(x => [x.id, x.pack, x.npm]), [...IDS.map(id => [id, PACK, PACK]), ['test.solo', undefined, 'foxpanel-component-solo']]);
   // 没写主组件
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
@@ -245,7 +244,7 @@ test('分组规整：组合包内其余组件紧随领头组件之后、按包�
 test('分组的改动按装着的组合包规整；开关、设置、选用记录和顺序不动', () => {
   const p = pack(['p.main', 'p.a'], 'p.main');
   const s: ComponentSettings = {
-    ...SETTINGS, order: ['p.a', 'x.1', 'p.main'], off: ['p.a'], config: { 'p.a': { n: 1 } }, chosen: { tts: 'p.a' },
+    ...EMPTY, order: ['p.a', 'x.1', 'p.main'], off: ['p.a'], config: { 'p.a': { n: 1 } }, chosen: { tts: 'p.a' },
     groups: [group('g', ['p.main', 'p.a']), group('h', ['x.1'])],
   };
   const next = applyPatch(s, { kind: 'groups', groups: [group('g', ['p.main']), group('h', ['x.1', 'p.a'])] }, [], [p]);
@@ -258,7 +257,7 @@ test('分组的改动按装着的组合包规整；开关、设置、选用记�
 
 test('卸载若干组件后的设置：一并删除其设置、顺序、开关及选用记录，保留分组和显示名', () => {
   const s: ComponentSettings = {
-    ...SETTINGS, order: ['p.a', 'x.1', 'p.b'], off: ['p.b', 'x.1'], config: { 'p.a': { n: 1 }, 'x.1': { n: 2 } },
+    ...EMPTY, order: ['p.a', 'x.1', 'p.b'], off: ['p.b', 'x.1'], config: { 'p.a': { n: 1 }, 'x.1': { n: 2 } },
     chosen: { tts: 'p.a', asr: 'p.b', mt: 'x.1' }, groups: [group('g', ['p.a', 'p.b'])], names: { 'p.a': 'A' },
   };
   assert.deepEqual(withoutComponents(s, ['p.a', 'p.b']), { ...s, order: ['x.1'], off: ['x.1'], config: { 'x.1': { n: 2 } }, chosen: { mt: 'x.1' } });

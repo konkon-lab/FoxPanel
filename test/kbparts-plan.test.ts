@@ -9,7 +9,7 @@ import { openDependencies, readPreinstalled } from '../src/main/components/setti
 import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
-import { EMPTY, panelInfos, panelPlans, viewOf } from './store-views.ts';
+import { EMPTY, panelInfos, panelPlans, rowsOf, viewOf } from './store-views.ts';
 
 // 用仓库里预装组件和示例组件的清单查：键盘面板里用 kb 的组件，清单里都写了要远程服务 keyboard(kb 由输入法组件的页面部分提供)；
 // 键盘面板的计划：根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分；关掉输入法后这些部件不进面板。
@@ -145,7 +145,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   // 可访问的远程服务以该页面组件清单的声明为准，供输入法主进程使用的服务由提供方检查调用者；components、keys 不是远程服务，没有提供方
   assert.deepEqual([...plan.remotes].sort(), ['components', 'dictation', 'keyboard', 'keyboard-engine', 'keys', 'output', 'translation']);
   // 组件列表里：各部件带着经典外壳给插槽起的名字，语言带着输入法给这种数据起的名字，五种语言都有
-  const rows = store.rows(on, () => false);
+  const rows = rowsOf(store, on, () => false);
   const named = rows.filter(r => r.form === 'part' || r.form === 'data');
   assert.deepEqual([...new Set(named.map(r => `${r.form} ${r.of ?? ''}`))].sort(), ['data keyboard', 'part candidates', 'part layout', 'part sidebutton', 'part sidepage', 'part textfield']);
   for (const r of named) assert.deepEqual(Object.keys(isObject(r.label) ? r.label : {}).sort(), [...LOCALES].sort(), r.id);
@@ -163,7 +163,7 @@ test('预装组件的面板：启用手柄输入后多一块它的面板，页�
   assert.deepEqual([plan.parts, plan.services.map(c => c.id)], [{}, [IME]]);
   const off: ComponentSettings = { ...on, off: [...on.off, KEYS, LANG] };
   assert.ok(!viewOf(store, off).has(PAD));
-  const need = store.rows(off, () => false).find(r => r.id === PAD)?.requires?.find(r => r.name === 't9-keys');
+  const need = rowsOf(store, off, () => false).find(r => r.id === PAD)?.requires?.find(r => r.name === 't9-keys');
   assert.deepEqual([need?.id, need?.on], [KEYS, false]);
   const opened = openDependencies(off, PAD, store.loaded);
   assert.deepEqual(opened.off, off.off.filter(id => id !== KEYS));
