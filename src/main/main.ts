@@ -23,7 +23,7 @@ import { ServiceRelay } from './relay.ts';
 import { adopt, limitPermissions, readsState, Senders } from './senders.ts';
 import { ComponentStates } from './states.ts';
 import { StatusItems } from './status.ts';
-import { isLanguage, loadSettings, readApp, saveSettings } from './settings.ts';
+import { Config, isLanguage, readApp } from './settings.ts';
 import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
 import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
@@ -43,7 +43,7 @@ import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
 import { isComponentId, isWebUrl, textOf } from '../shared/manifest.ts';
 import {
   IPC, PAGE_IPC, type CanvasPlan, type ComponentResult, type DirListing, type InitPayload, type Locale, type Log, type MediaPlan, type PageLook,
-  type PageSize, type PanelPlan, type Settings, type SysStats,
+  type PageSize, type PanelPlan, type SysStats,
 } from '../shared/types.ts';
 import { errorText, isObject, matchLocale } from '../shared/util.ts';
 import { closeHandle as closePeer, openPeer } from '../shared/xr-memory.ts';
@@ -64,14 +64,13 @@ const STATS_MS = 2000;            // 状态栏 CPU、内存、组件上报的项
 const LOG_MAX = 2000;             // 页面组件一行日志的最大长度(字符)
 
 const dataDir = (): string => app.getPath('userData');
-const configFile = (): string => path.join(dataDir(), 'config.json');
 
 // 各窗口是哪种页面：IPC 的策略和权限按它判断
 const senders = new Senders();
 
 const mainWindow = new MainWindow({
   url: WINDOW_PAGE, preload: PRELOAD, icon: path.join(DIST, 'icons', 'icon.ico'),
-  app: () => settings.app,
+  app: () => config.value.app,
   locale: () => uiLocale(),
   opened: wc => adoptPage(wc, 'window'),
   // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
@@ -115,8 +114,8 @@ const states = new ComponentStates({
 // 组件上报的状态栏项
 const statusItems = new StatusItems();
 
-// boot() 读出设置、assemble() 创建以下对象之后，才开始有 IPC、窗口和定时器用到它们
-let settings: Settings;
+// boot() 创建 config、assemble() 创建其余对象之后，才开始有 IPC、窗口和定时器用到它们
+let config: Config;
 let graphics: Graphics | null = null;
 let relay: ServiceRelay;
 let appBridge: AppBridge;
@@ -135,13 +134,14 @@ let stopped = false;     // 已进入退出流程
 let ended = false;       // 组件进程均已退出，程序可以结束
 let again = false;       // 退出流程中用户再次启动了程序：结束后重新启动
 
-const saveConfig = (): void => saveSettings(configFile(), settings);
-
 // 界面语言：跟随系统时按系统语言选择
-const uiLocale = (): Locale => (settings.language === 'system' ? matchLocale(app.getLocale()) : settings.language);
+function uiLocale(): Locale {
+  const { language } = config.value;
+  return language === 'system' ? matchLocale(app.getLocale()) : language;
+}
 
 // 面板页面和媒体页面的外观和界面语言
-const pageLook = (): PageLook => ({ dark: settings.panels.dark, locale: uiLocale() });
+const pageLook = (): PageLook => ({ dark: config.value.panels.dark, locale: uiLocale() });
 
 // 媒体页面的计划：清单写了 media 入口的组件及其可访问的远程服务
 const mediaPlan = (): MediaPlan => plans.mediaPlan(components.active);
@@ -340,12 +340,8 @@ function newComponents(): ComponentManager {
       },
       decrypt: async stored => (await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))).result,
     },
-    get: () => settings.components,
-    save: s => {
-      settings.components = s;
-      saveConfig();
-      mainWindow.send(IPC.settingsEvent, settings);
-    },
+    get: () => config.value.components,
+    save: s => config.update({ components: s }),
     changed: componentsChanged,
     bus: (channel, data) => {
       host.broadcast({ t: 'bus', channel, data });
@@ -474,10 +470,8 @@ function registerIpc(): void {
   // 面板页面换深色 / 浅色：存进设置，全部面板页面一起换
   ipc.on(PAGE_IPC.setDark, POLICY.setDark, (_e, on) => {
     const dark = on === true;
-    if (settings.panels.dark === dark) return;
-    settings.panels = { dark };
-    saveConfig();
-    mainWindow.send(IPC.settingsEvent, settings);
+    if (config.value.panels.dark === dark) return;
+    config.update({ panels: { dark } });
     pushLook();
   });
   // 面板页面请求显示方隐藏自身：由核心代为调用远程服务 panels 的 open(面板 id, false)
@@ -491,11 +485,10 @@ function registerIpc(): void {
     if (!size) throw new Error('该页面不是面板页面');
     return size;
   });
-  ipc.handle(IPC.init, POLICY.init, (): InitPayload => ({ settings, version: app.getVersion(), dataDir: dataDir() }));
+  ipc.handle(IPC.init, POLICY.init, (): InitPayload => ({ settings: config.value, version: app.getVersion(), dataDir: dataDir() }));
   ipc.handle(IPC.language, POLICY.language, (_e, lang) => {
     if (!isLanguage(lang)) return;
-    settings.language = lang;
-    saveConfig();
+    config.update({ language: lang });
     appBridge.refresh();
     pushLook();
     mainWindow.localeChanged();
@@ -508,16 +501,14 @@ function registerIpc(): void {
   });
   ipc.on(IPC.closeHandler, POLICY.closeHandler, e => mainWindow.closeHandledBy(e.sender.id));
   ipc.handle(IPC.setApp, POLICY.setApp, (_e, patch) => {
-    const old = settings.app;
+    const old = config.value.app;
     const next = readApp({ ...old, ...(isObject(patch) ? patch : {}) });
-    saveSettings(configFile(), { ...settings, app: next });
-    settings.app = next;
-    mainWindow.send(IPC.settingsEvent, settings);
-    if (settings.app.theme !== old.theme || settings.app.zoom !== old.zoom) mainWindow.applyLook();
-    updater.configure(settings.app);
+    config.update({ app: next });
+    if (next.theme !== old.theme || next.zoom !== old.zoom) mainWindow.applyLook();
+    updater.configure(next);
   });
   ipc.handle(IPC.graphics, POLICY.graphics, () => graphics?.read() ?? {
-    adapters: [], selected: settings.app.gpu, applied: 'system', preferred: '', error: '',
+    adapters: [], selected: config.value.app.gpu, applied: 'system', preferred: '', error: '',
   });
   // 设置页的虚拟麦克风一节：读取情况；恢复录音音量、安装驱动(传入的内容由 VirtualMic 收窄)
   ipc.handle(IPC.virtualMic, POLICY.virtualMic, () => virtualMic.view());
@@ -590,7 +581,7 @@ function installCrashLog(): void {
 // 设置了以管理员身份运行而当前实例无管理员权限：放开单实例锁，以管理员身份启动新实例(返回 true，当前实例应退出)；
 // 用户拒绝 UAC 时重新获取锁，以普通权限继续
 async function relaunchedAsAdmin(): Promise<boolean> {
-  if (!settings.app.admin || isElevated()) return false;
+  if (!config.value.app.admin || isElevated()) return false;
   diagnostics.close();
   app.releaseSingleInstanceLock();
   if (await relaunchElevated()) return true;
@@ -610,8 +601,13 @@ function logComponents(): void {
 
 async function boot(): Promise<void> {
   installCrashLog();
-  settings = loadSettings(configFile(), PRE_DIR, log);
-  if (process.platform === 'win32') graphics = new Graphics(settings.app.gpu, { list: listGraphicsAdapters, commandLine: app.commandLine, log });
+  config = new Config({
+    file: path.join(dataDir(), 'config.json'), preinstalled: PRE_DIR, log,
+    changed: settings => {
+      mainWindow.send(IPC.settingsEvent, settings);
+    },
+  });
+  if (process.platform === 'win32') graphics = new Graphics(config.value.app.gpu, { list: listGraphicsAdapters, commandLine: app.commandLine, log });
   await app.whenReady();
   if (await relaunchedAsAdmin()) {
     app.exit(0);
@@ -628,11 +624,11 @@ async function boot(): Promise<void> {
   handleScheme(HOST_DIR, (id, rel) => components.store.resolve(id, rel));
   virtualMic.start();
   void loadHost();
-  updater.configure(settings.app);
+  updater.configure(config.value.app);
   registerIpc();
   mainWindow.open();
   statsTimer = setInterval(sendStats, STATS_MS);
-  if (settings.app.autoCheck) setTimeout(() => void updater.check(false), UPDATE_DELAY_MS);
+  if (config.value.app.autoCheck) setTimeout(() => void updater.check(false), UPDATE_DELAY_MS);
 }
 
 // 清理并退出：停止定时器、托盘、组件管理、媒体页面、组件进程、VR 运行时、面板页面；组件进程卸载完组件、运行时收尾后程序才退出。

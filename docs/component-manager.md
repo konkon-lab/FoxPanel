@@ -19,7 +19,7 @@
 | `src/main/components/storage.ts` | 组件数据 `ComponentStorage` |
 | `src/main/components/protocol.ts` | `fox://` 协议 |
 | `src/main/components/yarn.ts`、`market.ts` | 组件项目和 npm 仓库，见 [组件市场](market.md) |
-| `src/main/settings.ts` | 配置文件 `config.json` 的读写 |
+| `src/main/settings.ts` | 配置文件 `config.json` 的读写；`Config` 持有当前的设置，`update` 保存成功后生效并通知主窗口 |
 | `src/main/datadir.ts` | 数据文件夹的目录浏览 |
 | `src/shared/manifest.ts`、`src/shared/schema.ts` | 清单和 `config` 声明的类型、校验 |
 | `src/shared/pack.ts` | 组合包的 `pack.json` 和包里各组件的检查 |

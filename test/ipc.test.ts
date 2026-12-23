@@ -510,12 +510,12 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   };
   for (const line of ['appBridge = newAppBridge();', 'relay = newRelay();', 'panels = newPanels();', 'xr = newXr();', 'virtualMic = newVirtualMic();']) assert.ok(at(line) < at('host = newHost();'), line);
   // 界面语言变化：应用信息、面板页面和媒体页面的外观同步更新
-  assert.match(main, /ipc\.handle\(IPC\.language, POLICY\.language, \(_e, lang\) => \{[^}]*?\n    appBridge\.refresh\(\);\n    pushLook\(\);/);
+  assert.match(main, /ipc\.handle\(IPC\.language, POLICY\.language, \(_e, lang\) => \{\n    if \(!isLanguage\(lang\)\) return;\n    config\.update\(\{ language: lang \}\);\n    appBridge\.refresh\(\);\n    pushLook\(\);/);
   // 深色：保存到设置，变化时才通知；外观与页面当前持有的相同时不发送
-  assert.match(main, /ipc\.on\(PAGE_IPC\.setDark, POLICY\.setDark, \(_e, on\) => \{\n    const dark = on === true;\n    if \(settings\.panels\.dark === dark\) return;\n    settings\.panels = \{ dark \};\n    saveConfig\(\);\n    mainWindow\.send\(IPC\.settingsEvent, settings\);\n    pushLook\(\);/);
+  assert.match(main, /ipc\.on\(PAGE_IPC\.setDark, POLICY\.setDark, \(_e, on\) => \{\n    const dark = on === true;\n    if \(config\.value\.panels\.dark === dark\) return;\n    config\.update\(\{ panels: \{ dark \} \}\);\n    pushLook\(\);/);
   const look = functionSource(main, 'pushLook');
   assert.match(look, /if \(sig === lookSig\) return;\n  lookSig = sig;\n  panels\.sendAll\(PAGE_IPC\.lookEvent, look\);\n  media\.webContents\?\.send\(PAGE_IPC\.lookEvent, look\);/);
-  assert.match(main, /const pageLook = \(\): PageLook => \(\{ dark: settings\.panels\.dark, locale: uiLocale\(\) \}\);/);
+  assert.match(main, /const pageLook = \(\): PageLook => \(\{ dark: config\.value\.panels\.dark, locale: uiLocale\(\) \}\);/);
   // 页面获取计划：媒体页面获取媒体页面的计划，面板页面获取自身面板的计划，其他页面无法获取
   assert.match(main, /ipc\.handle\(PAGE_IPC\.plan, POLICY\.plan, \(e\): PanelPlan \| MediaPlan \| CanvasPlan => \{\n    if \(senders\.get\(e\.sender\.id\)\?\.kind === 'media'\) return mediaPlan\(\);\n    const plan = panels\.planOf\(e\.sender\.id\);\n    if \(!plan\) throw new Error/);
   // 面板页面请求显示方收起自身：仅能收起自身所在的面板，调用者为核心填写的面板 id

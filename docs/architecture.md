@@ -28,7 +28,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | 部分 | 内容 | 源码 |
 |---|---|---|
 | 加载器 | 扫描和校验清单、把预装组件装进组件项目、安装和卸载、开发文件夹监视；开关、顺序、按 `provides` / `requires` 解析依赖，在主窗口打开一个组件时连带打开它依赖的组件；把组件装进组件进程、面板页面、媒体页面、主窗口这几种运行环境，组件变了重载、进程崩了重启 | `src/main/components/`、`src/shared/manifest.ts` |
-| 配置的存取 | 读写 `config.json`；组件的设置按清单的 Schema 补默认值、校验、夹在范围内 | `src/main/settings.ts`、`src/main/components/settings.ts`、`src/shared/schema.ts` |
+| 配置的存取 | 读写 `config.json`，当前的设置由 `Config` 持有：改动整份保存，成功后生效并通知主窗口；组件的设置按清单的 Schema 补默认值、校验、夹在范围内 | `src/main/settings.ts`、`src/main/components/settings.ts`、`src/shared/schema.ts` |
 | 安全边界 | 见「安全边界」 | `src/main/senders.ts`、`src/main/ipc.ts` |
 | 特权能力的 API | 只有 Electron 主进程能做的事：窗口、面板页面(离屏渲染、把帧交给开它的组件或 VR 运行时)、主题和缩放、托盘、原生对话框、打开文件夹或网址、数据文件夹的目录浏览、剪贴板、以管理员身份重启、退出、更新程序本体、Windows 安全验证、页面渲染用哪块显卡、虚拟麦克风(把主进程组件送来的声音写进系统里的一支虚拟麦克风，别的程序把麦克风选成它就录得到；驱动由安装包在每个用户首次安装或更新时安装一次，用户自行卸载程序时一并卸载，也可在设置页点「安装」，见 [虚拟麦克风](virtual-mic.md#安装包和卸载程序))。只提供能力：界面在组件，是否使用、如何使用这些能力由组件决定。虚拟麦克风驱动有三项行为不经组件，由核心和安装脚本决定：安装包安装驱动，卸载程序卸载驱动，安装驱动后将系统的默认播放设备和默认录音设备恢复为安装前的设备 | `src/main/window.ts`、`panels.ts`、`panel-window.ts`、`desktop.ts`、`datadir.ts`、`updater.ts`、`graphics.ts`、`virtual-mic/` |
 | VR 运行时 | 和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成、手柄动作、组件的逐帧通道(`ctx.xr`)；跑在主进程的一个工作线程里，第一个组件取用时才起，意外退出后隔 5 秒重起，一分钟里退出 3 次就停下，状态栏显示一项，点击重启；组件的取用跨重起和重启一直有效，运行时起来时宿主替组件重新取用 | `src/xr/`、`src/main/xr-thread.ts` |
@@ -349,7 +349,7 @@ src/
 │   ├─ page-bus.ts       总线在页面一侧的登记和投递
 │   ├─ states.ts         组件自己的状态：记着最新的一份，发给主窗口和加载了它的面板页面
 │   ├─ pages.ts          媒体页面
-│   ├─ settings.ts       config.json
+│   ├─ settings.ts       config.json 的读写，当前的设置 Config
 │   ├─ logs.ts           运行日志的内存缓冲
 │   ├─ datadir.ts        数据文件夹的目录浏览
 │   ├─ desktop.ts        托盘、管理员权限、CPU 和内存、Windows 安全验证

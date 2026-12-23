@@ -52,7 +52,7 @@
 | `autoDownload` | `true` | 发现新版本时在后台下载 |
 | `prerelease` | `true` | 也接收测试版 |
 
-宿主只保存这些值并用于自身功能；改它们的界面在设置组件里，经 `fox.setApp(改动)`、`fox.setLanguage(语言)` 交给宿主。`fox.setApp` 合并改动、校验(`src/main/settings.ts` 的 `readApp`)、存盘、把新设置推给主窗口，主题或缩放变了立即生效。更新相关的三项见 [打包和更新](release.md)。
+宿主只保存这些值并用于自身功能；改它们的界面在设置组件里，经 `fox.setApp(改动)`、`fox.setLanguage(语言)` 交给宿主。两者均经 `src/main/settings.ts` 的 `Config.update` 存盘，成功后生效并把新设置推给主窗口。`fox.setApp` 存盘前合并改动并校验(`readApp`)，主题或缩放变了立即生效；`fox.setLanguage` 存盘后更新应用信息、各页面的语言和托盘菜单。更新相关的三项见 [打包和更新](release.md)。
 
 - 主题：主进程按 `theme` 设 `nativeTheme.themeSource`，页面的 `prefers-color-scheme` 随之变化；页面里 Naive UI 按系统配色选浅色或深色主题(`src/renderer/theme.ts`)，CSS 变量在 `src/renderer/style.css`。
 - 缩放：页面每次加载完按 `zoom` 设缩放系数。

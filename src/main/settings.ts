@@ -1,4 +1,5 @@
-// 配置文件 config.json：读取并收窄为 Settings(缺失项使用默认值，格式无效的项予以修正)、整份保存。
+// 配置文件 config.json：读取并收窄为 Settings(缺失项使用默认值，格式无效的项予以修正)、整份保存；
+// 当前的设置由 Config 持有。
 
 import fs from 'node:fs';
 import { readComponents } from './components/settings.ts';
@@ -92,5 +93,35 @@ export function saveSettings(file: string, settings: Settings): void {
     } finally {
       fs.rmSync(tmp, { force: true });
     }
+  }
+}
+
+export interface ConfigDeps {
+  file: string;                          // 配置文件
+  preinstalled: string;                  // 预装列表所在的目录
+  changed(settings: Settings): void;     // 设置已保存并生效：通知主窗口
+  log: Log;
+}
+
+// 当前的设置：构造时读配置文件，此后的改动均经 update
+export class Config {
+  private readonly deps: ConfigDeps;
+  private current: Settings;
+
+  constructor(deps: ConfigDeps) {
+    this.deps = deps;
+    this.current = loadSettings(deps.file, deps.preinstalled, deps.log);
+  }
+
+  get value(): Readonly<Settings> {
+    return this.current;
+  }
+
+  // 改动 patch 里写的几项：整份保存，成功后生效并通知；保存失败时抛出异常，当前的设置不变
+  update(patch: Partial<Settings>): void {
+    const next = { ...this.current, ...patch };
+    saveSettings(this.deps.file, next);
+    this.current = next;
+    this.deps.changed(next);
   }
 }

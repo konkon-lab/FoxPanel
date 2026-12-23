@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isLanguage, loadSettings, readApp, readPanels, readSettings, saveSettings } from '../src/main/settings.ts';
-import { DEFAULT_APP, type LogLevel } from '../src/shared/types.ts';
+import { Config, isLanguage, loadSettings, readApp, readPanels, readSettings, saveSettings } from '../src/main/settings.ts';
+import { DEFAULT_APP, type LogLevel, type Settings } from '../src/shared/types.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-config-'));
 
@@ -110,6 +110,41 @@ test('配置文件：不是 JSON 或内容不是对象时用默认设置，写�
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }
+});
+
+test('当前的设置：改动保存成功后生效并通知一次，没写的键保持原来的引用，通知时文件已写入', t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  const sent: Settings[] = [];
+  const stored: Settings[] = [];
+  const config = new Config({
+    file, preinstalled: dir, log: () => undefined,
+    changed: s => {
+      sent.push(s);
+      stored.push(loadSettings(file, dir, () => undefined));
+    },
+  });
+  const before = config.value;
+  assert.deepEqual([before.language, before.app, fs.existsSync(file)], ['system', DEFAULT_APP, false]);
+  config.update({ language: 'ja', panels: { dark: true } });
+  assert.deepEqual([config.value.language, config.value.panels], ['ja', { dark: true }]);
+  assert.equal(config.value.components, before.components);
+  assert.equal(config.value.app, before.app);
+  assert.equal(before.language, 'system');
+  assert.deepEqual(sent, [config.value]);
+  assert.deepEqual(stored, [config.value]);
+});
+
+test('当前的设置：配置文件所在的文件夹不存在、保存失败时抛出异常，设置不变、不通知', () => {
+  const dir = tmp();
+  let sent = 0;
+  const config = new Config({ file: path.join(dir, 'config.json'), preinstalled: dir, log: () => undefined, changed: () => { sent++; } });
+  const before = config.value;
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.throws(() => config.update({ language: 'en' }), { code: 'ENOENT' });
+  assert.equal(config.value, before);
+  assert.equal(sent, 0);
 });
 
 test('面板的外观：只有写了 true 才是深色，别的都是浅色；存进配置文件后读回来一样', () => {
