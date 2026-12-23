@@ -177,27 +177,31 @@ export type FromProcess =
 // 组件进程发给宿主的一种消息
 export type Kind = FromProcess['t'];
 
-// 一种消息的信封：part = 宿主端处理它的部分(host = 组件进程的宿主端自身)，sender = 必带发送它的组件的 id(component)，req = 必带请求号
-interface Envelope {
+// 一种消息的信封：part = 宿主端处理它的部分(host = 组件进程的宿主端自身)，sender = 必带发送它的组件的 id(component)，req = 必带请求号，
+// stopping = 进程停止期间(组件逐个卸载时)仍处理
+export interface Envelope {
   readonly part: string;
   readonly sender?: true;
   readonly req?: true;
+  readonly stopping?: true;
 }
 
 const HOST = { part: 'host', sender: true } as const;
 const PAGES = { part: 'pages', sender: true } as const;
 const RELAY = { part: 'relay', sender: true } as const;
-const XR = { part: 'xr', sender: true } as const;
 
 export const ENVELOPES = {
-  loaded: HOST, stopped: { part: 'host' }, storage: { part: 'host', sender: true, req: true }, bus: { part: 'host' }, log: HOST, exception: HOST,
+  loaded: HOST, stopped: { part: 'host' }, bus: { part: 'host' },
+  storage: { part: 'host', sender: true, req: true, stopping: true },
+  log: { part: 'host', sender: true, stopping: true }, exception: { part: 'host', sender: true, stopping: true },
   diagnostics: HOST, status: HOST, state: HOST,
   pnOpen: PAGES, pnCanvas: PAGES, pnResize: PAGES, pnClose: PAGES, pnRelease: PAGES, pnInput: PAGES, pnPaint: PAGES, pnFps: PAGES,
   setOn: { part: 'app', sender: true }, clipRead: { part: 'app', req: true }, clipWrite: { part: 'app' },
   vmBegin: { part: 'host', sender: true, req: true }, vmAudio: HOST, vmEnd: HOST, vmCancel: HOST, vmForget: HOST,
   rvServe: RELAY, rvClose: RELAY, rvState: RELAY, rvUse: { part: 'relay' }, rvEvery: { part: 'relay' }, rvCall: RELAY, rvResult: { part: 'relay', req: true },
-  xrAcquire: XR, xrRelease: XR,
+  xrAcquire: { part: 'xr', sender: true }, xrRelease: { part: 'xr', sender: true, stopping: true },
 } as const satisfies Record<Kind, Envelope>;
+export const envelopeOf = (t: Kind): Envelope => ENVELOPES[t];
 const ENVELOPE_OF = new Map<unknown, Envelope>(Object.entries(ENVELOPES));
 
 // 宿主端处理消息的部分，和其中一个部分处理的各种消息

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENVELOPES, isReceived, signatureOf, type HostComponent, type Kind } from '../src/shared/host-protocol.ts';
+import { ENVELOPES, envelopeOf, isReceived, signatureOf, type HostComponent, type Kind } from '../src/shared/host-protocol.ts';
 
 // 组件进程和宿主之间的约定：发给宿主的消息的信封(各种类归哪一部分处理，必带的字段缺少或类型不对时不是消息)、组件条目的签名。
 
 const kinds = Object.keys(ENVELOPES) as Kind[];
-const sends = (t: Kind): boolean => 'sender' in ENVELOPES[t];
-const asks = (t: Kind): boolean => 'req' in ENVELOPES[t];
+const sends = (t: Kind): boolean => envelopeOf(t).sender === true;
+const asks = (t: Kind): boolean => envelopeOf(t).req === true;
 
 // 一条信封合格的消息；over 里的字段替换原有的
 const envelope = (t: Kind, over: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -42,6 +42,10 @@ test('各种类归属的部分：远程服务、页面、应用信息和通用�
   assert.deepEqual(of('host'), [
     'bus', 'diagnostics', 'exception', 'loaded', 'log', 'state', 'status', 'stopped', 'storage', 'vmAudio', 'vmBegin', 'vmCancel', 'vmEnd', 'vmForget',
   ]);
+});
+
+test('进程停止期间仍处理的种类：组件数据、日志、异常、VR 运行时取用的放掉', () => {
+  assert.deepEqual(kinds.filter(t => envelopeOf(t).stopping).sort(), ['exception', 'log', 'storage', 'xrRelease']);
 });
 
 test('组件条目的签名：内容相同的两份条目签名相同；设置、必需的服务交出的设置、入口文件的路径和修改时间变化时签名不同', () => {

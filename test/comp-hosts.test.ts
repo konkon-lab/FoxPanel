@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { electron, resetElectron, type FakeProcess } from './comp-helpers.ts';
-import { MALFORMED, type ComponentHost } from '../src/main/components/host.ts';
+import { MALFORMED } from '../src/main/components/host.ts';
 import { ComponentHosts, type HostsComponent } from '../src/main/components/hosts.ts';
+import type { PartHost } from '../src/main/components/part.ts';
 import { ComponentStorage } from '../src/main/components/storage.ts';
 import { Diagnostics } from '../src/main/diagnostics.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, Received, RelayRequest } from '../src/shared/host-protocol.ts';
@@ -21,14 +22,15 @@ interface Rig {
   hosts: ComponentHosts;
   info(next: AppInfo): void;      // 更换 deps.info 的返回值
   changed(): number;              // deps.changed 被调了几次
-  gone: ComponentHost[];          // deps.gone 收到的进程
-  exited: ComponentHost[];        // deps.exited 收到的进程
+  gone: PartHost[];               // 开始停止或已意外退出的进程(hostGone)
+  exited: PartHost[];             // 已退出的进程(hostExited)
   bus: [string, unknown][];       // 转给页面的总线消息
   states: [string, unknown][];    // deps.state 收到的组件状态
-  relay: [Received, ComponentHost][];      // deps.relay 收到的消息和发它的进程
-  requests: [Received, ComponentHost][];   // deps.request 收到的消息和发它的进程
-  panels: [Received, ComponentHost][];     // deps.panels 收到的消息和发它的进程
-  xr: [Received, ComponentHost][];         // deps.xr 收到的消息和发它的进程
+  // 各部分收到的消息和发它的进程
+  relay: [Received, PartHost][];      // 远程服务
+  requests: [Received, PartHost][];   // 应用信息和通用请求
+  panels: [Received, PartHost][];     // 面板页面和画布页面
+  xr: [Received, PartHost][];         // VR 运行时
   logged: string[];              // 运行日志里的行：「级别 来源 内容」
   unwatched: string[];           // 宿主整个停掉诊断订阅(不带订阅编号)的组件 id
   mic: unknown[][];              // 交给核心的虚拟麦克风调用：[方法, 组件, 参数…]
@@ -54,8 +56,8 @@ function rig(t: TestContext): Rig {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-hosts-'));
   let changed = 0;
   let info = INFO;
-  const gone: ComponentHost[] = [];
-  const exited: ComponentHost[] = [];
+  const gone: PartHost[] = [];
+  const exited: PartHost[] = [];
   const bus: [string, unknown][] = [];
   const states: [string, unknown][] = [];
   const relay: Rig['relay'] = [];
@@ -82,11 +84,15 @@ function rig(t: TestContext): Rig {
     diagnostics,
     file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
     log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
-    logs: () => [], panels: (m, h) => panels.push([m, h]), panelList: () => PANELS,
-    bus: (channel, data) => bus.push([channel, data]), state: (id, value) => states.push([id, value]), changed: () => { changed++; }, gone: h => gone.push(h),
-    exited: h => exited.push(h),
-    info: () => info, relay: (m, h) => relay.push([m, h]), request: (m, h) => requests.push([m, h]),
-    xr: (m, h) => xr.push([m, h]),
+    logs: () => [], panelList: () => PANELS,
+    bus: (channel, data) => bus.push([channel, data]), state: (id, value) => states.push([id, value]), changed: () => { changed++; },
+    info: () => info,
+    parts: {
+      app: { message: (m, h) => void requests.push([m, h]) },
+      relay: { message: (m, h) => void relay.push([m, h]), hostGone: h => void gone.push(h) },
+      pages: { message: (m, h) => void panels.push([m, h]) },
+      xr: { message: (m, h) => void xr.push([m, h]), hostExited: h => void exited.push(h) },
+    },
     virtualMic: {
       begin: (component, clip, n) => {
         mic.push(['begin', component, clip, n]);

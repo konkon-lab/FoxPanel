@@ -1,15 +1,15 @@
 // 应用信息和主进程组件的通用请求：程序版本、界面语言、已安装的组件合成 AppInfo，发生变化时推送给全部组件进程；
 // 组件请求的启停组件、读写系统剪贴板，分别交由组件管理或系统处理。
 
-import type { ComponentHost } from './components/host.ts';
 import type { ComponentHosts } from './components/hosts.ts';
+import type { PartHost } from './components/part.ts';
 import type { AppInfo, KindOf, Received } from '../shared/host-protocol.ts';
 import { wantsOf } from '../shared/manifest.ts';
 import type { Locale } from '../shared/types.ts';
 
 // 这里用到的组件进程接口：全部进程，以及发出请求的进程
 type Hosts = Pick<ComponentHosts, 'info'>;
-type Asker = Pick<ComponentHost, 'reply' | 'runs'>;
+type Asker = Pick<PartHost, 'reply' | 'runs'>;
 
 export interface AppBridgeDeps {
   runtime?: AppInfo['runtime'];

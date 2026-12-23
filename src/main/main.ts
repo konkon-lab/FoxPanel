@@ -380,7 +380,7 @@ function hostLibs(): Record<string, string> {
   return Object.fromEntries(HOST_LIBS.map(name => [name, pathToFileURL(at(name)).href]));
 }
 
-// 组件进程：主进程组件在此运行；其发出的总线消息转发给各页面，面板页面、远程服务的消息、通用请求和虚拟麦克风调用交由对应的部分处理
+// 组件进程：主进程组件在此运行；其发出的总线消息转发给各页面，各项能力的消息交由 parts 里对应的部分处理
 function newHost(): ComponentHosts {
   return new ComponentHosts({
     fork: (file, { name, env }) => utilityProcess.fork(file, [], { serviceName: name, stdio: 'pipe', env }),
@@ -397,31 +397,25 @@ function newHost(): ComponentHosts {
     changed: () => components.hostChanged(),
     logs: () => logs.list,
     diagnostics,
-    gone: h => {
-      relay.hostGone(h);
-      panels.hostGone(h);
-    },
-    exited: h => xr.hostExited(h),
-    panels: (m, h) => panels.message(m, h),
+    // 按这里的次序通知：进程停止时先撤销其远程服务，再处理其面板页面
+    parts: { app: appBridge, relay, pages: panels, xr },
     panelList: () => panels.list,
     info: () => appBridge.info(),
-    relay: (m, h) => relay.message(m, h),
-    request: (m, h) => appBridge.message(m, h),
-    xr: (m, h) => xr.message(m, h),
     virtualMic,
     virtualMicState: () => virtualMic.state(),
   });
 }
 
-// 创建各部分并相互连接：构造函数仅保存依赖，互相的调用在启动之后才发生
+// 创建各部分并相互连接：构造函数仅保存依赖，互相的调用在启动之后才发生。
+// newHost() 的 parts 取的是对象本身，其中各项须在它之前创建
 function assemble(): void {
   panels = newPanels();
   components = newComponents();
   relay = newRelay();
   appBridge = newAppBridge();
   virtualMic = newVirtualMic();
-  host = newHost();
   xr = newXr();
+  host = newHost();
   updater = new Updater({
     source: electronUpdater.autoUpdater, packaged: app.isPackaged, feedFile: path.join(process.resourcesPath, 'app-update.yml'),
     emit: s => mainWindow.send(IPC.updateEvent, s), log,

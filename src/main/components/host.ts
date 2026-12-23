@@ -1,12 +1,15 @@
 // 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
-// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息、组件的通用请求和虚拟麦克风调用交由宿主对应的部分处理。
+// 接收组件上报的状态栏项，转交组件发布的状态(进程退出、组件移出列表时清空)；远程服务、面板页面、VR 运行时的消息和组件的通用请求按信封交给对应的部分(见 part.ts)，虚拟麦克风调用交由核心处理。
 
-import { isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess, type VirtualMicRequest } from '../../shared/host-protocol.ts';
+import {
+  ENVELOPES, envelopeOf, isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess, type VirtualMicRequest,
+} from '../../shared/host-protocol.ts';
 import type { HostStatus, Log, LogEntry, PanelInfo, StatusItem, VirtualMicState } from '../../shared/types.ts';
 import { parseStatusItem } from '../status.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { throttle, WARN_MS } from '../throttle.ts';
 import type { VirtualMicPort } from '../virtual-mic/port.ts';
+import type { HostPart, HostParts, PartHost } from './part.ts';
 import type { ComponentStorage } from './storage.ts';
 import { exceptionSummary, type Diagnostics } from '../diagnostics.ts';
 
@@ -52,20 +55,20 @@ export interface HostDeps {
   state(id: string, value: unknown): void;             // 组件的状态(null = 清空) → 该组件在主窗口和面板页面里的部分
   changed(): void;                                     // 状态、加载错误变了
   logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
-  gone(host: ComponentHost): void;                     // 该进程开始停止或已意外退出：其远程服务、面板页面不再有效
-  exited(host: ComponentHost): void;                   // 该进程已退出(停止的进程在卸载完组件、退出之后)：其对 VR 运行时的取用不再有效
-  panels(m: Received<KindOf<'pages'>>, host: ComponentHost): void;   // 组件对面板页面、画布页面的操作
-  panelList(): PanelInfo[];                                          // 当前的面板目录(进程启动时带给它)
-  info(): AppInfo;                                                   // 当前的应用信息(进程启动时带给它)
-  relay(m: Received<KindOf<'relay'>>, host: ComponentHost): void;    // 远程服务的消息
-  request(m: Received<KindOf<'app'>>, host: ComponentHost): void;    // 组件要宿主做的事(带 req 的用 host.reply 回)
-  xr(m: Received<KindOf<'xr'>>, host: ComponentHost): void;          // 组件取用、放掉 VR 运行时
-  virtualMic: VirtualMicPort;                                        // 组件的虚拟麦克风调用交由核心处理；组件不再在进程中运行时对其调用 forget
-  virtualMicState(): VirtualMicState;                                // 当前的虚拟麦克风状态(进程启动时一并发送)
+  parts: HostParts;                                    // 处理各项能力的消息的部分；进程停止、退出时按字面量的次序逐个通知
+  panelList(): PanelInfo[];                            // 当前的面板目录(进程启动时带给它)
+  info(): AppInfo;                                     // 当前的应用信息(进程启动时带给它)
+  virtualMic: VirtualMicPort;                          // 组件的虚拟麦克风调用交由核心处理；组件不再在进程中运行时对其调用 forget
+  virtualMicState(): VirtualMicState;                  // 当前的虚拟麦克风状态(进程启动时一并发送)
 }
 
-export class ComponentHost {
+// 由宿主端自身处理的消息
+type Own = Received<KindOf<'host'>>;
+const isOwn = (m: Received): m is Own => ENVELOPES[m.t].part === 'host';
+
+export class ComponentHost implements PartHost {
   private readonly deps: HostDeps;
+  private readonly parts: readonly HostPart[];
   private proc: HostProcess | null = null;
   private components: HostComponent[] = [];
   private running = new Map<string, string>();   // 进程中运行的组件：id → 交给进程的条目的签名(signatureOf)；进程未运行时为空
@@ -80,6 +83,7 @@ export class ComponentHost {
 
   constructor(deps: HostDeps) {
     this.deps = deps;
+    this.parts = Object.values(deps.parts);
     this.fresh = throttle(WARN_MS, deps.now);
   }
 
@@ -144,12 +148,17 @@ export class ComponentHost {
     });
   }
 
-  // 进程已意外退出或开始停止：清除其上报的状态栏项，其中运行的组件按不再运行处理，通知宿主
+  // 进程已意外退出或开始停止：清除其上报的状态栏项，其中运行的组件按不再运行处理，通知各部分
   private detach(): void {
     this.proc = null;
     this.items.clear();
     this.setRunning([]);
-    this.deps.gone(this);
+    for (const part of this.parts) part.hostGone?.(this);
+  }
+
+  // 进程已退出：通知各部分(停止的进程在卸载完组件、退出之后)
+  private exited(): void {
+    for (const part of this.parts) part.hostExited?.(this);
   }
 
   // 记录进程按 list 加载的组件。此前运行、不在 list 中的组件：停止其诊断订阅，清空其状态；
@@ -167,8 +176,8 @@ export class ComponentHost {
     this.running = next;
   }
 
-  // 停止进程：令其卸载全部组件，卸载完成或超过 STOP_MS 后结束进程。期间仅处理其组件数据、日志、异常消息和 VR 运行时取用的放掉；
-  // 进程退出时才通知 exited：组件卸载时仍可使用它取用的 VR 运行时
+  // 停止进程：令其卸载全部组件，卸载完成或超过 STOP_MS 后结束进程。期间仅处理信封标明停止期间仍处理的消息(见 onLeaving)；
+  // 进程退出时才通知各部分已退出：组件卸载时仍可使用它取用的 VR 运行时
   private end(): void {
     const p = this.proc;
     if (!p) return;
@@ -184,12 +193,12 @@ export class ComponentHost {
         if (m?.t === 'stopped') {
           cancel();
           p.kill();
-        } else if (m) this.onLeaving(p, m, exited);
+        } else if (m) this.onLeaving(m, p, exited);
       });
       p.on('exit', () => {
         cancel();
         exited = true;
-        this.deps.exited(this);
+        this.exited();
         resolve();
       });
     });
@@ -234,21 +243,15 @@ export class ComponentHost {
     else this.malformed('bus');
   }
 
-  // 正在停止的进程发来的消息；已卸载(不在应用信息里)的组件的数据不再写入。
-  // exited 为真表示进程已退出：其取用已失效，迟到的放掉不转交(各进程的取用编号均从 1 起，本宿主随后启动的进程可能有同编号的取用)
-  private onLeaving(p: HostProcess, m: Received, exited: boolean): void {
-    if (m.t === 'log') this.logged(m);
-    else if (m.t === 'exception') this.deps.diagnostics.add({ type: 'error', process: 'component', ...exceptionSummary(m['stack']) });
-    else if (m.t === 'xrRelease') {
-      if (!exited) this.deps.xr(m, this);
-    } else if (m.t === 'storage') {
-      const installed = this.deps.info().components.some(c => c.id === m.component);
-      p.postMessage(installed ? this.stored(m) : { t: 'reply', req: m.req, value: null, error: '组件已卸载' } satisfies ToProcess);
-    }
+  // 正在停止的进程发来的消息：仅处理信封标明停止期间仍处理的种类。
+  // exited 为真表示进程已退出：迟到的消息中归其他部分的不转交(各进程的取用编号均从 1 起，本宿主随后启动的进程可能有同编号的取用)
+  private onLeaving(m: Received, p: HostProcess, exited: boolean): void {
+    if (envelopeOf(m.t).stopping && (isOwn(m) || !exited)) this.onMessage(m, p);
   }
 
-  // 执行一次组件数据的读写，返回给进程的回复
-  private stored({ component, req, call }: Received<'storage'>): ToProcess {
+  // 执行一次组件数据的读写，返回给进程 p 的回复；p 正在停止时，已从程序中卸载(不在应用信息里)的组件的数据不再写入
+  private stored({ component, req, call }: Received<'storage'>, p: HostProcess): ToProcess {
+    if (p !== this.proc && !this.deps.info().components.some(c => c.id === component)) return { t: 'reply', req, value: null, error: '组件已卸载' };
     try {
       return { t: 'reply', req, value: this.deps.storage.call(component, call) };
     } catch (e) {
@@ -265,7 +268,7 @@ export class ComponentHost {
     p.on('message', (raw: unknown) => {
       if (p !== this.proc) return;
       const m = this.read(raw);
-      if (m) return this.onMessage(m);
+      if (m) return this.onMessage(m, p);
       // 不是消息但带请求号：按失败回，等结果的一方不至于一直等
       const req = isObject(raw) ? raw['req'] : undefined;
       if (typeof req === 'number' && Number.isSafeInteger(req)) this.reply(req, null, MALFORMED);
@@ -274,7 +277,7 @@ export class ComponentHost {
     p.on('exit', code => {
       if (this.proc !== p) return;
       this.detach();
-      this.deps.exited(this);
+      this.exited();
       this.deps.diagnostics.add({
         type: 'crash', process: 'component', reason: 'unexpected-exit', exitCode: code,
         ...this.source(this.components.length === 1 ? this.components[0]?.id : undefined),
@@ -326,7 +329,14 @@ export class ComponentHost {
     return version ? { component: id, componentVersion: version } : { component: id };
   }
 
-  private onMessage(m: Received): void {
+  // 进程 p 发来的一条消息：进程自身的事在 own 处理，其余按信封交给对应的部分
+  private onMessage(m: Received, p: HostProcess): void {
+    if (isOwn(m)) return this.own(m, p);
+    const part: HostPart = this.deps.parts[ENVELOPES[m.t].part];
+    part.message(m, this);
+  }
+
+  private own(m: Own, p: HostProcess): void {
     switch (m.t) {
       case 'diagnostics': {
         const { component, token, action, event } = m;
@@ -339,10 +349,11 @@ export class ComponentHost {
         return;
       }
       case 'exception':
-        this.deps.diagnostics.add({ type: 'error', process: 'component', ...this.source(m.component), ...exceptionSummary(m['stack']) });
+        // 正在停止的进程的异常不注明组件：其组件已不在运行
+        this.deps.diagnostics.add({ type: 'error', process: 'component', ...(p === this.proc ? this.source(m.component) : {}), ...exceptionSummary(m['stack']) });
         return;
       case 'loaded': return this.loaded(m);
-      case 'storage': return this.post(this.stored(m));
+      case 'storage': return p.postMessage(this.stored(m, p));
       case 'stopped': return;   // 仅正在停止的进程会发，由 end() 处理
       case 'bus': return this.onBus(m);
       case 'log': return this.logged(m);
@@ -357,14 +368,6 @@ export class ComponentHost {
       case 'state':
         if (this.runs(m.component)) this.deps.state(m.component, m['value'] ?? null);
         return;
-      case 'pnOpen': case 'pnCanvas': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps': case 'pnResize':
-        return this.deps.panels(m, this);
-      case 'rvServe': case 'rvClose': case 'rvState': case 'rvUse': case 'rvEvery': case 'rvCall': case 'rvResult':
-        return this.deps.relay(m, this);
-      case 'setOn': case 'clipRead': case 'clipWrite':
-        return this.deps.request(m, this);
-      case 'xrAcquire': case 'xrRelease':
-        return this.deps.xr(m, this);
       case 'vmBegin': case 'vmAudio': case 'vmEnd': case 'vmCancel': case 'vmForget':
         return this.micCall(m);
       default: m satisfies never;

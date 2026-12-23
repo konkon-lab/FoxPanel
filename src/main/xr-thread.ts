@@ -6,7 +6,8 @@
 
 import { MessageChannel, Worker } from 'node:worker_threads';
 import type { XrOptions, XrSpace } from '@konkon-lab/foxpanel-sdk';
-import type { KindOf, Received, ToProcess } from '../shared/host-protocol.ts';
+import type { PartHost } from './components/part.ts';
+import type { KindOf, Received } from '../shared/host-protocol.ts';
 import type { Log } from '../shared/types.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import { SPACES } from '../shared/xr-codes.ts';
@@ -39,12 +40,8 @@ export interface XrLink {
   port: XrPort;
 }
 
-// 组件进程里用到的部分
-export interface XrHost {
-  readonly pid: number | undefined;   // 进程未运行时为 undefined
-  post(m: ToProcess): void;
-  runs(id: string): boolean;          // 这个进程里有这个组件
-}
+// 这里用到的组件进程接口
+export type XrHost = Pick<PartHost, 'pid' | 'post' | 'runs'>;
 
 export interface XrThreadDeps {
   spawn(): XrLink;                                  // 起工作线程；起不了时抛出异常

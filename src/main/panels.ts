@@ -10,8 +10,9 @@
 // 建窗口、复制句柄、计时都是注入项，这里不导入 electron。
 
 import {
-  canvasId, isCanvasEntry, PANEL_MODES, SIGNAL_MAX, type CanvasShape, type KindOf, type PanelInput, type PanelMode, type PanelPageState, type Received, type ToProcess,
+  canvasId, isCanvasEntry, PANEL_MODES, SIGNAL_MAX, type CanvasShape, type KindOf, type PanelInput, type PanelMode, type PanelPageState, type Received,
 } from '../shared/host-protocol.ts';
+import type { PartHost } from './components/part.ts';
 import { plainSize } from './payload.ts';
 import { throttle, WARN_MS } from './throttle.ts';
 import { isInnerPath, PANEL_FPS_MAX, PANEL_SCALES, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
@@ -85,12 +86,8 @@ export interface PageWindow {
   send(channel: string, ...args: unknown[]): void;   // 发给页面的 IPC
 }
 
-// 组件进程里用到的部分
-export interface PanelHost {
-  readonly pid: number | undefined;   // 进程未运行时为 undefined
-  post(m: ToProcess): void;
-  runs(id: string): boolean;          // 这个进程里有这个组件
-}
+// 这里用到的组件进程接口
+export type PanelHost = Pick<PartHost, 'pid' | 'post' | 'runs'>;
 
 // 面板目录中的一项及其页面需加载的内容
 export interface PanelSpec {

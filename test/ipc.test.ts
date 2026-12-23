@@ -489,15 +489,20 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   // 开发用的显示方：未打包的程序带环境变量 FOXPANEL_PANELS=1 启动时才当作这次运行的组件加载(判断在 src/main/dev.ts)
   assert.match(functionSource(main, 'newComponents'), /extra: devComponents\(process\.env, app\.isPackaged, DEV_DISPLAY\),/);
   assert.match(main, /const DEV_DISPLAY = path\.join\(DIST, 'dev', 'display-desktop'\);/);
-  // 组件进程：退出时撤销其提供的远程服务，状态变化时仅重发组件列表(应用信息不含组件进程上报的内容)；
-  // 它发来的远程服务消息和通用请求各交给对应的部分
+  // 组件进程：状态变化时仅重发组件列表(应用信息不含组件进程上报的内容)；各项能力的消息和进程停止、退出的通知交给 parts 里的各部分，
+  // 进程停止时先撤销其远程服务，再处理其面板页面
   const hostDeps = functionSource(main, 'newHost');
-  assert.match(hostDeps, /gone: h => \{\n\s+relay\.hostGone\(h\);\n\s+panels\.hostGone\(h\);\n\s+\},\n/);
-  // VR 运行时的取用保留到组件进程退出：停止中的进程卸载组件时仍可使用运行时
-  assert.match(hostDeps, /\n    exited: h => xr\.hostExited\(h\),\n/);
   assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
   assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
-  for (const line of ['info: () => appBridge.info(),', 'relay: (m, h) => relay.message(m, h),', 'request: (m, h) => appBridge.message(m, h),', 'panels: (m, h) => panels.message(m, h),', 'panelList: () => panels.list,']) assert.ok(hostDeps.includes(line), line);
+  for (const line of ['info: () => appBridge.info(),', 'panelList: () => panels.list,', 'parts: { app: appBridge, relay, pages: panels, xr },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
+  // parts 取的是对象本身：各项在 newHost() 之前创建
+  const assembled = functionSource(main, 'assemble');
+  const at = (line: string): number => {
+    const i = assembled.indexOf(`\n  ${line}\n`);
+    assert.ok(i >= 0, line);
+    return i;
+  };
+  for (const line of ['appBridge = newAppBridge();', 'relay = newRelay();', 'panels = newPanels();', 'xr = newXr();']) assert.ok(at(line) < at('host = newHost();'), line);
   // 界面语言变化：应用信息、面板页面和媒体页面的外观同步更新
   assert.match(main, /ipc\.handle\(IPC\.language, POLICY\.language, \(_e, lang\) => \{[^}]*?\n    appBridge\.refresh\(\);\n    pushLook\(\);/);
   // 深色：保存到设置，变化时才通知；外观与页面当前持有的相同时不发送

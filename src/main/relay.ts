@@ -7,7 +7,8 @@ import { POLICY, type Ipc } from './ipc.ts';
 import { plainSize } from './payload.ts';
 import { usesRemote, type SenderInfo, type Senders } from './senders.ts';
 import { throttle, WARN_MS } from './throttle.ts';
-import type { KindOf, Received, RelayProvider, ToProcess } from '../shared/host-protocol.ts';
+import type { PartHost } from './components/part.ts';
+import type { KindOf, Received, RelayProvider } from '../shared/host-protocol.ts';
 import { IPC, type Caller, type Log } from '../shared/types.ts';
 
 export const CALL_MS = 15_000;       // 等待结果的调用的默认超时(毫秒)；调用指定的等待时间短于此值时按此值计算
@@ -16,11 +17,7 @@ export const ARGS_MAX = 64 * 1024;   // 一次调用的参数存成 JSON 的大�
 const LATE_KEEP = 256;               // 超时调用记录的数量上限(用于提供方延迟返回结果时写警告)
 
 // 这里用到的组件进程接口
-export interface RelayHost {
-  post(m: ToProcess): void;
-  reply(req: number, value: unknown, error?: string): void;   // 回这个进程带 req 的请求；error 有值时返回失败
-  runs(id: string): boolean;                                  // 这个进程里有这个组件
-}
+export type RelayHost = Pick<PartHost, 'post' | 'reply' | 'runs'>;
 
 export interface RelayDeps {
   providers(name: string): readonly string[];                 // 在用的组件里清单 provides 有这个名字的，按组件顺序

@@ -18,6 +18,7 @@
 | `src/component-host/xr.ts` | `XrHost`：组件的 `ctx.xr`(取用和放掉、映射运行时交来的段、等快照事件、读快照和事件、写期望状态和指令、心跳)；原生部分是注入项 |
 | `src/main/components/host.ts` | `ComponentHost`：核心侧管理单个组件进程，负责启动、重启、收发消息 |
 | `src/main/components/hosts.ts` | `ComponentHosts`：统一管理多个组件进程 |
+| `src/main/components/part.ts` | `HostPart`：宿主端处理一项能力的部分的接口，见「宿主端的各部分」 |
 | `src/shared/host-protocol.ts` | 核心和组件进程之间的消息 |
 | `src/shared/xr-thread.ts` | VR 运行时的低频控制消息(`XrRequest`、`XrToProcess`，并进 `host-protocol.ts` 的两个联合) |
 | `src/shared/xr-channel.ts`、`xr-codec.ts`、`xr-memory.ts` | VR 通道：一段共享内存的布局和读写、四种消息的编解码、映射和等待的原生部分(含图像段的交接和只读读出) |
@@ -174,6 +175,22 @@
 | `pnCanvas`、`pnResize` | 开本组件自己的画布页面、改它的宽高(也是 `PanelRequest`)，见「画布页面」 |
 | `xrAcquire`、`xrRelease` | 组件取用、放掉 VR 运行时(`XrRequest`，带 `component`)，见「VR 运行时的通道」 |
 | `vmBegin`、`vmAudio`、`vmEnd`、`vmCancel`、`vmForget` | 组件的虚拟麦克风调用(`VirtualMicRequest`，带 `component`)，见「虚拟麦克风」 |
+
+### 宿主端的各部分
+
+核心侧的 `ComponentHost` 只处理进程自身的事：加载结果、停止、日志、异常、组件数据、总线。在主进程里有自己的状态、或替组件执行操作的各项能力各是一个部分，实现 `HostPart`(`src/main/components/part.ts`)：
+
+| 部分名 | 处理的消息 | 实现 | 进程停止、退出时 |
+|---|---|---|---|
+| `app` | `setOn`、`clipRead`、`clipWrite` | `AppBridge` | |
+| `relay` | `rv*` | `ServiceRelay` | 开始停止或意外退出时(`hostGone`)撤销其登记和订阅，见「远程服务」 |
+| `pages` | `pn*` | `PanelPages` | 开始停止或意外退出时(`hostGone`)停画其收帧的页面并进入保留期，见「面板页面」 |
+| `xr` | `xrAcquire`、`xrRelease` | `XrThread` | 退出时(`hostExited`)收回其取用，见「VR 运行时」 |
+
+- 一种消息归哪一部分由信封表 `ENVELOPES` 的 `part` 写明(`host` 是 `ComponentHost` 自身)，`ComponentHost` 按它转交，不写任何能力的消息种类。
+- 部分收到的消息附带发来的进程(`PartHost`)：发消息、回复请求、核对一个组件是否在该进程里。发送组件是否在该进程里由各部分核对，不在时的回复各不相同(`rvCall` 按失败回，`pnOpen`、`pnCanvas` 回 `failed`)。
+- 进程停止期间仍处理的种类在信封表里标 `stopping`：组件数据、日志、异常、`xrRelease`。进程退出之后才到达的，归其他部分的不转交。
+- 各部分在 `src/main/main.ts` 的 `parts` 里接入，通知按其中的次序逐个发出。信封表里写了新的部分名而 `parts` 里没有时，类型检查报错。
 
 ## 应用信息和通用请求
 
