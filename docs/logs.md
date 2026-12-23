@@ -20,7 +20,7 @@
 
 | 来源 | 途径 | `source` |
 |---|---|---|
-| 宿主各部分 | `src/main/main.ts` 的 `log(text, level?, source?)` | 空 |
+| 宿主各部分 | `src/main/core.ts` 的 `log(text, level?, source?)` | 空 |
 | 主进程组件的 `ctx.log` | 组件进程发给宿主的 `log` 消息 | 组件 id |
 | 主进程组件加载出错 | 宿主记一行 `load failed: …`(error) | 组件 id |
 | 组件进程的标准输出和标准错误 | 宿主记成 `component host: …`，标准错误是 warn | 空 |

@@ -3,7 +3,7 @@
 import type { GraphicsAdapter, GraphicsCatalog, GraphicsState, Log } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 
-interface GraphicsDeps {
+export interface GraphicsDeps {
   list(): GraphicsCatalog;
   commandLine: {
     appendSwitch(name: string, value?: string): void;

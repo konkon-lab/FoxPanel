@@ -516,9 +516,7 @@ test('开发用的显示方只给开发用：清单是提供 panels 的服务组
   // 构建脚本将 dev/ 下的组件输出到 dist/dev/，不进 dist/components/
   const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build.ts'), 'utf8');
   assert.match(build, /buildComponent\(path\.join\(src, name\), path\.join\(dist, 'dev', name\), false\)/);
-  // 核心里只有这一处提到它，由环境变量和打包没有决定加不加载(src/main/dev.ts)
-  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.ts'), 'utf8');
-  assert.equal([...main.matchAll(/DEV_DISPLAY/g)].length, 2);
-  assert.match(main, /devComponents\(process\.env, app\.isPackaged, DEV_DISPLAY\)/);
-  assert.doesNotMatch(main, /FOXPANEL_PAGE/);
+  // 核心从该文件夹加载，加不加载由环境变量和是否打包决定(src/main/dev.ts，行为见 core.test.ts)
+  const core = fs.readFileSync(path.join(ROOT, 'src', 'main', 'core.ts'), 'utf8');
+  assert.match(core, /devComponents\(platform\.env, packaged, path\.join\(paths\.dist, 'dev', 'display-desktop'\)\)/);
 });

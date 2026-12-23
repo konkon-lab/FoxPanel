@@ -32,7 +32,7 @@
 | `defaults.ts` | 系统的默认播放设备和默认录音设备：读出、设置，安装前后保持不变 |
 | `system.ts` | 本机使用的后端：各后端的系统接口在此接入 |
 
-`systemMicBackend`(`system.ts`)给出本机使用的后端：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `driver.included`)，别的系统上用 `noBackend`。`VirtualMic` 在 `src/main/main.ts` 创建，程序启动时 `start()`，退出时 `stop()`。带装、卸驱动的开关启动时只建后端，不建 `VirtualMic`。
+`systemMicBackend`(`system.ts`)给出本机使用的后端：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `driver.included`)，别的系统上用 `noBackend`。`VirtualMic` 在 `src/main/core.ts` 创建，程序启动时 `start()`，退出时 `stop()`。带装、卸驱动的开关启动时只建后端，不建 `VirtualMic`。
 
 ## 组件的约定
 

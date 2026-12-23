@@ -1,270 +1,43 @@
-// 主进程入口：把设置、主窗口、组件管理、组件进程、远程服务、应用信息、面板页面、VR 运行时、更新组装在一起，启动和退出。
+// 主进程入口：把 electron 和原生接口接成核心用的系统能力表，启动和退出核心；单实例、以管理员身份重启、崩溃记录、只装卸驱动的启动方式。
 
 import { app, autoUpdater, clipboard, crashReporter, dialog, ipcMain, safeStorage, session, shell, utilityProcess, webContents } from 'electron';
 import electronUpdater from 'electron-updater';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { AppBridge } from './app.ts';
-import { Coordinator } from './coordinator.ts';
-import { registerCoreIpc } from './core-ipc.ts';
-import { devComponents } from './dev.ts';
+import { systemClock } from './clock.ts';
+import { createCore, type Core } from './core.ts';
 import { appUsage, isElevated, relaunchElevated, verifyUser } from './desktop.ts';
-import { Graphics } from './graphics.ts';
-import { listGraphicsAdapters } from './graphics-native.ts';
-import { createIpc } from './ipc.ts';
-import { LogBook } from './logs.ts';
 import { Diagnostics, exceptionSummary } from './diagnostics.ts';
-import { PageBus } from './page-bus.ts';
+import { listGraphicsAdapters } from './graphics-native.ts';
 import { MediaPage } from './pages.ts';
 import { closeHandle, createPanelWindow, duplicate, openProcess } from './panel-window.ts';
-import { PanelPages } from './panels.ts';
-import { ServiceRelay } from './relay.ts';
-import { limitPermissions, Senders } from './senders.ts';
-import { ComponentStates } from './states.ts';
-import { StatusItems } from './status.ts';
-import { Config } from './settings.ts';
-import { Updater } from './updater.ts';
+import type { Platform } from './platform.ts';
+import { limitPermissions } from './senders.ts';
 import { MainWindow } from './window.ts';
-import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
-import { ComponentHosts } from './components/hosts.ts';
-import { EXIT, runDriverSetup, setupAction } from './virtual-mic/driver-setup.ts';
-import { micHostPart } from './virtual-mic/port.ts';
-import { systemMicBackend } from './virtual-mic/system.ts';
-import { VirtualMic } from './virtual-mic/virtual-mic.ts';
-import { ComponentManager } from './components/manager.ts';
-import * as plans from './components/plans.ts';
+import { spawnWorker } from './xr-thread.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
+import { EXIT, runDriverSetup, setupAction } from './virtual-mic/driver-setup.ts';
+import { systemMicBackend } from './virtual-mic/system.ts';
 import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
-import { textOf } from '../shared/manifest.ts';
-import { IPC, type Log } from '../shared/types.ts';
-import { errorText } from '../shared/util.ts';
 import { closeHandle as closePeer, openPeer } from '../shared/xr-memory.ts';
 
 const DIST = import.meta.dirname;                  // 打包产物的目录(dist/)
 const APP_DIR = path.join(DIST, '..');             // 程序目录(vendor 等随程序带的文件在这里)
 const PRELOAD = path.join(DIST, 'preload.cjs');
 const PAGE_PRELOAD = path.join(DIST, 'preload-page.cjs');   // 面板页面和媒体页面的窄 preload(只有 PageApi)
-const PRE_DIR = path.join(DIST, 'components');     // 预装组件和预装组件列表所在的目录
-const PACKS_DIR = path.join(DIST, 'packs');        // 预装的组合包所在的目录
 const HOST_DIR = path.join(DIST, 'host');          // 页面宿主(面板宿主页、媒体页面、主窗口)的目录
-// 开发用的显示方(把每块打开的面板显示成普通窗口)：未打包的程序带环境变量 FOXPANEL_PANELS=1 启动时加载，只在这次运行有效
-const DEV_DISPLAY = path.join(DIST, 'dev', 'display-desktop');
 const MEDIA_PAGE = 'fox://host/media.html';
 const WINDOW_PAGE = 'fox://host/window/index.html';
-const UPDATE_DELAY_MS = 10_000;   // 启动后多久检查更新
-const STATS_MS = 2000;            // 状态栏 CPU、内存、组件上报的项的刷新间隔
 
 const dataDir = (): string => app.getPath('userData');
 
-// 各窗口是哪种页面：IPC 的策略和权限按它判断
-const senders = new Senders();
-
-const mainWindow = new MainWindow({
-  url: WINDOW_PAGE, preload: PRELOAD, icon: path.join(DIST, 'icons', 'icon.ico'),
-  app: () => config.value.app,
-  locale: () => coordinator.locale(),
-  opened: wc => coordinator.opened(wc, 'window'),
-  // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
-  closed: () => void shutdown(),
-  sessionEnd: () => closeDiagnostics(),
-});
-const media = new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, wc => coordinator.opened(wc, 'media'));
-
-// 运行日志：新行推给主窗口和组件进程；组件进程建好之前的行在它启动时补发
-const logs = new LogBook(lines => {
-  mainWindow.send(IPC.logEvent, lines);
-  host?.broadcast({ t: 'logs', lines });
-});
-
-// 写一行运行日志；source = 组件 id，空 = 宿主
-const log: Log = (text, level = 'info', source = '') => logs.add(source, text, level);
-
-// 页面发来的 IPC 都经它注册：按发送方是哪种页面决定处理不处理
-const ipc = createIpc({ ipcMain, senders, log });
-
-// 总线在页面一侧的投递：媒体页面、面板页面仅接收自身登记的频道
-const pageBus = new PageBus({
-  senders, log,
-  send: (page, channel, data) => {
-    const wc = webContents.fromId(page);
-    if (wc && !wc.isDestroyed()) wc.send(IPC.busEvent, channel, data);
-  },
-});
-
-// 组件自己的状态：发给主窗口和加载了该组件的面板页面
-const states = new ComponentStates({
-  log,
-  send: (id, value) => {
-    for (const page of senders.readers(id)) {
-      const wc = webContents.fromId(page);
-      if (wc && !wc.isDestroyed()) wc.send(IPC.stateEvent, id, value);
-    }
-  },
-});
-
-// 组件上报的状态栏项
-const statusItems = new StatusItems();
-
-// boot() 创建 config、assemble() 创建其余对象之后，才开始有 IPC、窗口和定时器用到它们
-let config: Config;
-let graphics: Graphics | null = null;
-let relay: ServiceRelay;
-let appBridge: AppBridge;
-let panels: PanelPages;
-let components: ComponentManager;
-let host: ComponentHosts;
-let xr: XrThread;
-let virtualMic: VirtualMic;
-let diagnostics: Diagnostics;
-let updater: Updater;
-
-let coordinator: Coordinator;
-
-let statsTimer: NodeJS.Timeout | undefined;
+let core: Core | null = null;
+let mainWindow: MainWindow | null = null;
+let diagnostics: Diagnostics | null = null;
 let stopped = false;     // 已进入退出流程
 let ended = false;       // 组件进程均已退出，程序可以结束
 let again = false;       // 退出流程中用户再次启动了程序：结束后重新启动
-
-// 过 ms 毫秒调 fn；返回取消函数(各部分的计时注入项)
-function setTimer(fn: () => void, ms: number): () => void {
-  const timer = setTimeout(fn, ms);
-  return () => clearTimeout(timer);
-}
-
-// 面板页面只有生效的显示方所在的进程能开，画布页面只有开它的组件所在的进程能开；页面的登记和收尾由协调部分处理
-function newPanels(): PanelPages {
-  return new PanelPages({
-    display: () => components.active.servingId('panels'),
-    canvas: (component, entry) => plans.canvasPlan(components.active, component, entry),
-    createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, coordinator.locale()), events),
-    adopt: (page, plan) => coordinator.adopt(page, plan),
-    dropped: page => coordinator.dropped(page),
-    restarted: page => coordinator.restarted(page),
-    openProcess, duplicate, closeHandle,
-    setTimer,
-    listed: list => host.broadcast({ t: 'pnList', panels: [...list] }),
-    failed: () => components.hostChanged(),
-    toRuntime: m => xr.send(m),
-    log,
-  });
-}
-
-// 虚拟麦克风：提供给组件的状态变化时发送给各组件进程，提供给主窗口的状态变化时发送给主窗口
-function newVirtualMic(): VirtualMic {
-  return new VirtualMic({
-    backend: systemMicBackend({ appDir: APP_DIR, owner: () => mainWindow.nativeHandle(), log }),
-    now: () => performance.now(),
-    pid: process.pid,
-    log,
-    stateChanged: state => host.broadcast({ t: 'vmState', state }),
-    viewChanged: view => mainWindow.send(IPC.virtualMicEvent, view),
-  });
-}
-
-// VR 运行时的工作线程：第一个组件取用时起；它要的页面的帧由面板页面直接交给它，线程没了时面板页面停止交帧
-function newXr(): XrThread {
-  const sim = process.env['FOXPANEL_VR_SIM'];
-  return new XrThread({
-    spawn: () => spawnWorker(path.join(DIST, 'xr-worker.js')),
-    start: () => ({
-      appKey: APP_KEY, appDir: APP_DIR, dataDir: dataDir(), exe: process.execPath, args: app.isPackaged ? '' : app.getAppPath(),
-      dll: path.join(APP_DIR, 'vendor', 'openvr', 'openvr_api.dll'), sim: sim ? sim : null,
-    }),
-    created: pid => {
-      try {
-        const peer = openPeer(pid);
-        if (!peer) return null;
-        closePeer(peer.handle);
-        return peer.created.toString();
-      } catch (e) {
-        log(`vr: cannot open process ${pid}: ${errorText(e)}`, 'warn');
-        return null;
-      }
-    },
-    wanted: pages => panels.want(pages),
-    release: (id, seq) => panels.runtimeRelease(id, seq),
-    lost: () => panels.runtimeGone(),
-    changed: () => coordinator.sendStats(),
-    setTimer,
-    now: () => Date.now(),
-    log,
-  });
-}
-
-// 远程服务：提供方依据清单的 provides，生效的依据选用记录，状态和生效的提供方发给订阅了的组件进程和页面
-function newRelay(): ServiceRelay {
-  return new ServiceRelay({
-    providers: name => components.active.providers(name),
-    serving: name => components.active.servingId(name),
-    isEvery: name => components.active.isEvery(name),
-    senders,
-    toPage: (id, name, state, provider) => {
-      const wc = webContents.fromId(id);
-      if (wc && !wc.isDestroyed()) wc.send(IPC.relayEvent, name, state, provider);
-    },
-    log,
-  });
-}
-
-// 应用信息：程序版本、界面语言、装着的组件，推给全部组件进程；组件请求的启停组件、剪贴板操作也经由此对象
-function newAppBridge(): AppBridge {
-  return new AppBridge({
-    hosts: () => host,
-    version: app.getVersion(),
-    runtime: { startupMs: Math.round(process.uptime() * 1000), gpuVendor: graphics?.vendor ?? null },
-    packaged: app.isPackaged,
-    locale: () => coordinator.locale(),
-    components: () => plans.appComponents(components.active),
-    setOn: (id, on) => {
-      try {
-        components.apply({ kind: 'on', id, on });
-      } catch (e) {
-        log(`cannot switch ${id}: ${errorText(e)}`, 'warn');
-      }
-    },
-    clipboard,
-  });
-}
-
-// 组件管理：设置存进配置文件并推给主窗口；核心的通知发到组件进程和各页面
-function newComponents(): ComponentManager {
-  return new ComponentManager({
-    userData: dataDir(), preinstalled: PRE_DIR, packs: PACKS_DIR, workspace: !app.isPackaged, log,
-    extra: devComponents(process.env, app.isPackaged, DEV_DISPLAY),
-    yarn: path.join(app.getAppPath(), 'vendor', 'yarn', 'yarn.cjs'), version: app.getVersion(),
-    // yarn.cjs 由 dist/yarn-host.cjs 在 utilityProcess 里运行
-    fork: (script, args, o) => utilityProcess.fork(path.join(DIST, 'yarn-host.cjs'), [script, ...args], { cwd: o.cwd, env: o.env, stdio: 'pipe', serviceName: 'FoxPanel yarn' }),
-    cipher: {
-      encrypt: async text => {
-        if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('系统加密不可用，不能保存');
-        return (await safeStorage.encryptStringAsync(text)).toString('base64');
-      },
-      decrypt: async stored => (await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))).result,
-    },
-    get: () => config.value.components,
-    save: s => config.update({ components: s }),
-    changed: () => coordinator.componentsChanged(),
-    bus: (channel, data) => {
-      host.broadcast({ t: 'bus', channel, data });
-      coordinator.busToPages(channel, data);
-    },
-    host: () => host,
-    send: (channel, data) => {
-      const w = mainWindow.window;
-      if (!w || w.isDestroyed()) return false;
-      w.webContents.send(channel, data);
-      return true;
-    },
-    pickPaths: options => {
-      const w = mainWindow.window;
-      return w ? dialog.showOpenDialog(w, options) : dialog.showOpenDialog(options);
-    },
-    openPath: folder => shell.openPath(folder),
-    verifyUser,
-    pageErrors: () => panels.errors,
-  });
-}
 
 // 交给组件进程的模块各在哪：模块名 → 文件地址
 function hostLibs(): Record<string, string> {
@@ -273,85 +46,84 @@ function hostLibs(): Record<string, string> {
   return Object.fromEntries(HOST_LIBS.map(name => [name, pathToFileURL(at(name)).href]));
 }
 
-// 组件进程：主进程组件在此运行；其发出的总线消息转发给各页面，各项能力的消息交由 parts 里对应的部分处理
-function newHost(): ComponentHosts {
-  return new ComponentHosts({
-    fork: (file, { name, env }) => utilityProcess.fork(file, [], { serviceName: name, stdio: 'pipe', env }),
-    setTimer,
-    now: () => Date.now(),
-    file: path.join(DIST, 'component-host.js'),
-    shared: hostLibs(),
-    dataDir: dataDir(),
-    storage: components.storage,
-    log,
-    appDir: APP_DIR,
-    bus: (channel, data) => coordinator.busToPages(channel, data),
-    changed: () => components.hostChanged(),
-    diagnostics,
-    info: () => appBridge.info(),
-    // 进程启动时各项状态当时的一份；此后的变化经 host.broadcast 发给全部进程
-    opening: () => [
-      { t: 'info', info: appBridge.info() }, { t: 'pnList', panels: panels.list }, { t: 'vmState', state: virtualMic.state() }, { t: 'logs', lines: logs.list },
-    ],
-    // 按这里的次序通知：进程停止时先撤销其远程服务，再处理其面板页面
-    parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems, virtualMic: micHostPart(virtualMic) },
-  });
-}
-
-// 创建各部分并相互连接：构造函数仅保存依赖，互相的调用在启动之后才发生。
-// newHost() 的 parts 取的是对象本身，其中各项须在它之前创建
-function assemble(): void {
-  panels = newPanels();
-  components = newComponents();
-  relay = newRelay();
-  appBridge = newAppBridge();
-  virtualMic = newVirtualMic();
-  xr = newXr();
-  host = newHost();
-  updater = new Updater({
-    source: electronUpdater.autoUpdater, packaged: app.isPackaged, feedFile: path.join(process.resourcesPath, 'app-update.yml'),
-    emit: s => mainWindow.send(IPC.updateEvent, s), log,
-  });
-  // 安装程序已启动、程序即将为安装更新退出：本次退出不被关闭询问或关闭到托盘阻止
-  autoUpdater.on('before-quit-for-update', () => mainWindow.allowQuit());
-  coordinator = new Coordinator({
-    config, components, senders, pageBus, relay, panels, hosts: host, xr, appBridge, status: statusItems,
-    window: mainWindow, media,
-    usage: appUsage,
-    systemLocale: () => app.getLocale(),
-    stopped: () => stopped,
-  });
-}
-
-// 页面能调用的通道：核心自己的、组件管理的、远程服务的
-function registerIpc(): void {
-  registerCoreIpc(ipc, {
-    config, senders, pageBus, states, hosts: host, panels, relay, appBridge, updater, graphics, virtualMic, xr, logs, log,
-    window: mainWindow,
-    pages: coordinator,
+function createPlatform(): Platform {
+  return {
+    paths: { app: APP_DIR, dist: DIST, data: dataDir(), resources: process.resourcesPath, exe: process.execPath },
     version: app.getVersion(),
-    dataDir: dataDir(),
+    packaged: app.isPackaged,
+    pid: process.pid,
+    env: process.env,
+    systemLocale: () => app.getLocale(),
+    uptime: () => process.uptime() * 1000,
+    usage: appUsage,
+    clock: systemClock,
+    monotonic: () => performance.now(),
+    ipcMain,
+    createWindow: deps => {
+      const w = new MainWindow({
+        ...deps, url: WINDOW_PAGE, preload: PRELOAD, icon: path.join(DIST, 'icons', 'icon.ico'),
+        // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
+        closed: () => void shutdown(),
+        sessionEnd: closeDiagnostics,
+      });
+      // 安装程序已启动、程序即将为安装更新退出：本次退出不被关闭询问或关闭到托盘阻止
+      autoUpdater.on('before-quit-for-update', () => w.allowQuit());
+      mainWindow = w;
+      return w;
+    },
+    createMedia: opened => new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, opened),
+    createPanelWindow: (spec, title, events) => createPanelWindow(spec, PAGE_PRELOAD, title, events),
+    sendTo: (page, channel, ...args) => {
+      const wc = webContents.fromId(page);
+      if (wc && !wc.isDestroyed()) wc.send(channel, ...args);
+    },
+    limitPermissions: senders => limitPermissions(session.defaultSession, senders),
+    serveFiles: component => handleScheme(HOST_DIR, component),
+    hostLibs: hostLibs(),
+    forkHost: (file, { name, env }) => utilityProcess.fork(file, [], { serviceName: name, stdio: 'pipe', env }),
+    // yarn.cjs 由 dist/yarn-host.cjs 在 utilityProcess 里运行
+    forkYarn: (script, args, { cwd, env }) => utilityProcess.fork(path.join(DIST, 'yarn-host.cjs'), [script, ...args], { cwd, env, stdio: 'pipe', serviceName: 'FoxPanel yarn' }),
+    spawnXr: () => spawnWorker(path.join(DIST, 'xr-worker.js')),
+    processCreated: pid => {
+      const peer = openPeer(pid);
+      if (!peer) return null;
+      closePeer(peer.handle);
+      return peer.created.toString();
+    },
+    cipher: {
+      encrypt: async text => {
+        if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('系统加密不可用，不能保存');
+        return (await safeStorage.encryptStringAsync(text)).toString('base64');
+      },
+      decrypt: async stored => (await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))).result,
+    },
+    clipboard,
+    pickPaths: options => {
+      const w = mainWindow?.window;
+      return w ? dialog.showOpenDialog(w, options) : dialog.showOpenDialog(options);
+    },
+    openPath: folder => shell.openPath(folder),
     openExternal: url => shell.openExternal(url),
-    openPath: dir => shell.openPath(dir),
-  });
-  components.registerIpc(ipc);
-  relay.registerIpc(ipc);
+    verifyUser,
+    handles: { openProcess, duplicate, closeHandle },
+    graphics: process.platform === 'win32' ? { list: listGraphicsAdapters, commandLine: app.commandLine } : null,
+    micBackend: log => systemMicBackend({ appDir: APP_DIR, owner: () => mainWindow?.nativeHandle() ?? 0n, log }),
+    updateSource: () => electronUpdater.autoUpdater,
+  };
 }
 
-function openDiagnostics(): Diagnostics {
-  return new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'));
+function openDiagnostics({ log }: Core): Diagnostics {
+  return diagnostics = new Diagnostics(path.join(dataDir(), 'diagnostics.json'), app.getVersion(), () => log('cannot save diagnostics', 'warn'));
 }
 
 // 记录正常退出并关闭诊断；已关闭时不做
 function closeDiagnostics(): void {
-  diagnostics.add({ process: 'main', type: 'app_exit', reason: 'clean-exit' });
-  diagnostics.close();
+  diagnostics?.add({ process: 'main', type: 'app_exit', reason: 'clean-exit' });
+  diagnostics?.close();
 }
 
-// 崩溃转储仅保存在本地(userData/Crashpad)；子进程退出和主进程未捕获的异常写入日志
-function installCrashLog(): void {
-  crashReporter.start({ uploadToServer: false });
-  diagnostics = openDiagnostics();
+// 子进程退出和主进程未捕获的异常写入日志和诊断记录
+function installCrashLog({ log, knows }: Core): void {
   // 退出流程等待组件进程期间不结束程序(安装更新时由 app.quit() 关闭窗口)；等待完成后 shutdown() 再次退出
   app.on('will-quit', e => {
     if (stopped && !ended) e.preventDefault();
@@ -359,92 +131,56 @@ function installCrashLog(): void {
   });
   app.on('web-contents-created', (_e, wc) => {
     wc.on('console-message', d => {
-      if (d.level !== 'error' || !d.message.startsWith('Uncaught ') || !senders.get(wc.id)) return;
+      if (d.level !== 'error' || !d.message.startsWith('Uncaught ') || !knows(wc.id)) return;
       const error = d.message.replace(/^Uncaught (?:\(in promise\) )?/, '');
-      diagnostics.add({ type: 'error', process: 'renderer', ...exceptionSummary(error, { url: d.sourceId, line: d.lineNumber }) });
+      diagnostics?.add({ type: 'error', process: 'renderer', ...exceptionSummary(error, { url: d.sourceId, line: d.lineNumber }) });
     });
   });
   app.on('child-process-gone', (_e, d) => {
     log(`child process gone: ${d.type} ${d.reason} ${d.exitCode}`, 'warn');
-    if (d.type === 'GPU') diagnostics.gone('gpu', d.reason, d.exitCode);
+    if (d.type === 'GPU') diagnostics?.gone('gpu', d.reason, d.exitCode);
   });
   app.on('render-process-gone', (_e, _wc, d) => {
     log(`page process gone: ${d.reason} ${d.exitCode}`, 'error');
-    diagnostics.gone('renderer', d.reason, d.exitCode);
+    diagnostics?.gone('renderer', d.reason, d.exitCode);
   });
   process.on('uncaughtException', e => {
-    diagnostics.add({ type: 'error', process: 'main', ...exceptionSummary(e.stack) });
+    diagnostics?.add({ type: 'error', process: 'main', ...exceptionSummary(e.stack) });
     log(`main process exception: ${e.stack ?? e.message}`, 'error');
   });
 }
 
 // 设置了以管理员身份运行而当前实例无管理员权限：放开单实例锁，以管理员身份启动新实例(返回 true，当前实例应退出)；
-// 用户拒绝 UAC 时重新获取锁，以普通权限继续
-async function relaunchedAsAdmin(): Promise<boolean> {
-  if (!config.value.app.admin || isElevated()) return false;
-  diagnostics.close();
+// 用户拒绝 UAC 时重新获取锁，以普通权限继续。启动新实例期间诊断记录由新实例使用，当前实例先关闭
+async function relaunchedAsAdmin(core: Core): Promise<boolean> {
+  if (!core.config.value.app.admin || isElevated()) return false;
+  diagnostics?.close();
   app.releaseSingleInstanceLock();
   if (await relaunchElevated()) return true;
   app.requestSingleInstanceLock();
-  diagnostics = openDiagnostics();
-  log('no admin rights granted, running as a normal user', 'warn');
+  openDiagnostics(core);
+  core.log('no admin rights granted, running as a normal user', 'warn');
   return false;
 }
 
-// 启动时装着的组件数和开着的组件提供的服务记进日志
-function logComponents(): void {
-  log(`loaded ${components.store.all.length} components`);
-  for (const c of components.active.list) {
-    for (const name of c.manifest.provides ?? []) log(`service ${name} started`, 'info', c.manifest.id);
-  }
-}
-
 async function boot(): Promise<void> {
-  installCrashLog();
-  config = new Config({
-    file: path.join(dataDir(), 'config.json'), preinstalled: PRE_DIR, log,
-    changed: settings => {
-      mainWindow.send(IPC.settingsEvent, settings);
-    },
-  });
-  if (process.platform === 'win32') graphics = new Graphics(config.value.app.gpu, { list: listGraphicsAdapters, commandLine: app.commandLine, log });
+  crashReporter.start({ uploadToServer: false });   // 崩溃转储仅保存在本地(userData/Crashpad)
+  const started = core = createCore(createPlatform());
+  openDiagnostics(started);
+  installCrashLog(started);
   await app.whenReady();
-  if (await relaunchedAsAdmin()) {
+  if (await relaunchedAsAdmin(started)) {
     app.exit(0);
     return;
   }
-  mainWindow.followTheme();
-  limitPermissions(session.defaultSession, senders);
-  assemble();
-  components.start();
-  panels.sync(coordinator.panelSpecs());
-  xr.fragments(plans.xrFragments(components.active));
-  logComponents();
-  handleScheme(HOST_DIR, (id, rel) => components.store.resolve(id, rel));
-  virtualMic.start();
-  void coordinator.loadHost();
-  updater.configure(config.value.app);
-  registerIpc();
-  mainWindow.open();
-  statsTimer = setInterval(() => coordinator.sendStats(), STATS_MS);
-  if (config.value.app.autoCheck) setTimeout(() => void updater.check(false), UPDATE_DELAY_MS);
+  started.start(diagnostics ?? openDiagnostics(started));
 }
 
-// 清理并退出：停止定时器、托盘、组件管理、媒体页面、组件进程、VR 运行时、面板页面；组件进程卸载完组件、运行时收尾后程序才退出。
-// 组件进程先停：停止中的进程对运行时的取用保留到它放掉或退出，组件卸载时仍可使用运行时(放掉悬浮层、写进游玩空间的偏移)；
-// 运行时在它们之后停，它的线程退出后交给它的帧才统一释放，之后销毁页面
+// 核心停止之后程序才退出
 async function shutdown(): Promise<void> {
   if (stopped) return;
   stopped = true;
-  clearInterval(statsTimer);
-  mainWindow.stop();
-  components.stop();
-  media.stop();
-  virtualMic.stop();
-  await host.stop();
-  await xr.stop();
-  panels.stop();
-  logs.stop();
+  await core?.stop();
   ended = true;
   if (again) app.relaunch();
   app.quit();
@@ -453,13 +189,14 @@ async function shutdown(): Promise<void> {
 // 附带安装、卸载驱动的开关启动时：不打开窗口，系统确认窗口无所有者，完成后以结果作为退出码
 const setupRequested = setupAction(process.argv);
 if (setupRequested) {
-  void runDriverSetup(setupRequested, systemMicBackend({ appDir: APP_DIR, owner: () => 0n, log })).then(code => app.exit(code), () => app.exit(EXIT.failed));
+  const backend = systemMicBackend({ appDir: APP_DIR, owner: () => 0n, log: text => console.log(text) });
+  void runDriverSetup(setupRequested, backend).then(code => app.exit(code), () => app.exit(EXIT.failed));
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
     if (stopped) again = true;
-    else mainWindow.show();
+    else core?.show();
   });
   registerScheme();
   app.on('window-all-closed', () => void shutdown());

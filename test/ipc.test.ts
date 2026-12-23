@@ -427,84 +427,22 @@ test('窄 preload：window.fox 上只有 PageApi 的接口，没有组件管理�
   assert.equal([...source.matchAll(/exposeInMainWorld/g)].length, 1);
 });
 
-// 源码里名字是 name 的顶层函数(function 声明)的整段
-function functionSource(source: string, name: string): string {
-  const start = source.search(new RegExp(`^(async )?function ${name}[(]`, 'm'));
-  assert.ok(start >= 0, name);
-  const end = source.indexOf('\n}\n', start);
-  assert.ok(end > start, name);
-  return source.slice(start, end);
-}
-
-test('主进程的源码：窗口只在三个文件里建；入口把窗口、进程和系统能力接给各部分，启动时先装上会话的限制', () => {
+test('主进程的源码：窗口只在三个文件里建；入口给各窗口选用对应的 preload，面板窗口在沙箱里并加上页面限制，会话的限制加在默认会话上', () => {
   const dir = path.join(ROOT, 'src', 'main');
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
   const makers = files.filter(f => /\bnew BrowserWindow\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.deepEqual(makers.sort(), ['pages.ts', 'panel-window.ts', 'window.ts']);
 
   const main = read('src', 'main', 'main.ts');
-  // 主窗口和媒体页面各自登记的类别；媒体页面用窄 preload。窗口都是登记了的：main.ts 自己不建窗口、不单独加页面限制
-  assert.match(main, /new MainWindow\(\{[^;]*?\bopened: wc => coordinator\.opened\(wc, 'window'\),/);
-  assert.match(main, /new MediaPage\(MEDIA_PAGE, PAGE_PRELOAD, wc => coordinator\.opened\(wc, 'media'\)\)/);
-  assert.equal([...main.matchAll(/\bcoordinator\.opened\(wc, /g)].length, 2);
-  assert.doesNotMatch(main, /FOXPANEL_PAGE|openDebug|debugPage|KEYBOARD_PAGE|pagePlan|[Oo]ffscreen|\blockDown\b/);
-  // 面板页面和画布页面：用窄 preload 建窗口，登记和收尾交给协调部分(行为见 coordinator.test.ts)；面板页面只有生效的显示方能开，
-  // 画布页面待加载的内容由 plans.ts 提供
-  const panelDeps = functionSource(main, 'newPanels');
-  assert.match(panelDeps, /createWindow: \(spec, events\) => createPanelWindow\(spec, PAGE_PRELOAD, /);
-  for (const line of ['adopt: (page, plan) => coordinator.adopt(page, plan),', 'dropped: page => coordinator.dropped(page),', 'restarted: page => coordinator.restarted(page),']) assert.ok(panelDeps.includes(`\n    ${line}\n`), line);
-  assert.match(panelDeps, /canvas: \(component, entry\) => plans\.canvasPlan\(components\.active, component, entry\),/);
-  assert.match(panelDeps, /display: \(\) => components\.active\.servingId\('panels'\),/);
-  // 句柄复制用适配文件里的 kernel32 调用；保留期用真的计时(返回取消函数)；面板目录变了推给组件进程，出错的页面变了让组件列表重发
-  assert.match(panelDeps, /\n    openProcess, duplicate, closeHandle,\n/);
-  assert.match(main, /import \{ closeHandle, createPanelWindow, duplicate, openProcess \} from '\.\/panel-window\.ts';/);
-  assert.match(panelDeps, /\n    setTimer,\n/);
-  assert.match(functionSource(main, 'setTimer'), /const timer = setTimeout\(fn, ms\);\n\s+return \(\) => clearTimeout\(timer\);/);
-  assert.match(panelDeps, /listed: list => host\.broadcast\(\{ t: 'pnList', panels: \[\.\.\.list\] \}\),/);
-  assert.match(panelDeps, /failed: \(\) => components\.hostChanged\(\),/);
-  assert.match(functionSource(main, 'newComponents'), /pageErrors: \(\) => panels\.errors,/);
+  // 主窗口用完整的 preload，媒体页面、面板页面和画布页面用窄 preload(登记和启动的次序见 core.test.ts、coordinator.test.ts)
+  assert.match(main, /new MainWindow\(\{\n\s+\.\.\.deps, url: WINDOW_PAGE, preload: PRELOAD,/);
+  assert.match(main, /createMedia: opened => new MediaPage\(MEDIA_PAGE, PAGE_PRELOAD, opened\),/);
+  assert.match(main, /createPanelWindow: \(spec, title, events\) => createPanelWindow\(spec, PAGE_PRELOAD, title, events\),/);
   assert.match(main, /const PAGE_PRELOAD = path\.join\(DIST, 'preload-page\.cjs'\);/);
-  assert.equal([...main.matchAll(/\bPAGE_PRELOAD\b/g)].length, 3);
+  assert.deepEqual([[...main.matchAll(/\bPRELOAD\b/g)].length, [...main.matchAll(/\bPAGE_PRELOAD\b/g)].length], [2, 3]);
+  assert.match(main, /limitPermissions: senders => limitPermissions\(session\.defaultSession, senders\),/);
   // 面板窗口的适配：沙箱、上下文隔离、页面限制
   const adapter = read('src', 'main', 'panel-window.ts');
   assert.match(adapter, /preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false,/);
   assert.match(adapter, /\blockDown\(wc\);/);
-  // 组件变化、界面语言、总线消息、状态栏交给各部分之间的协调(行为见 coordinator.test.ts)
-  assert.match(functionSource(main, 'newComponents'), /\n    changed: \(\) => coordinator\.componentsChanged\(\),\n/);
-  // 开发用的显示方：未打包的程序带环境变量 FOXPANEL_PANELS=1 启动时才当作这次运行的组件加载(判断在 src/main/dev.ts)
-  assert.match(functionSource(main, 'newComponents'), /extra: devComponents\(process\.env, app\.isPackaged, DEV_DISPLAY\),/);
-  assert.match(main, /const DEV_DISPLAY = path\.join\(DIST, 'dev', 'display-desktop'\);/);
-  // 组件进程：状态变化时仅重发组件列表(应用信息不含组件进程上报的内容)；各项能力的消息和进程停止、退出的通知交给 parts 里的各部分，
-  // 进程停止时先撤销其远程服务，再处理其面板页面
-  const hostDeps = functionSource(main, 'newHost');
-  assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
-  assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
-  // 进程启动时先发各项状态当时的一份：应用信息、面板目录、虚拟麦克风的状态、已有的日志行
-  assert.ok(hostDeps.includes([
-    'opening: () => [',
-    "      { t: 'info', info: appBridge.info() }, { t: 'pnList', panels: panels.list }, { t: 'vmState', state: virtualMic.state() }, { t: 'logs', lines: logs.list },",
-    '    ],',
-  ].join('\n')));
-  for (const line of ['info: () => appBridge.info(),', 'parts: { app: appBridge, relay, pages: panels, xr, diagnostics, state: states, status: statusItems, virtualMic: micHostPart(virtualMic) },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
-  // parts 取的是对象本身：各项在 newHost() 之前创建
-  const assembled = functionSource(main, 'assemble');
-  const at = (line: string): number => {
-    const i = assembled.indexOf(`\n  ${line}\n`);
-    assert.ok(i >= 0, line);
-    return i;
-  };
-  for (const line of ['appBridge = newAppBridge();', 'relay = newRelay();', 'panels = newPanels();', 'xr = newXr();', 'virtualMic = newVirtualMic();']) assert.ok(at(line) < at('host = newHost();'), line);
-  // 页面能调用的通道由三处注册：核心自己的(行为见 core-ipc.test.ts)、组件管理的、远程服务的
-  const registered = functionSource(main, 'registerIpc');
-  for (const line of ['registerCoreIpc(ipc, {', 'components.registerIpc(ipc);', 'relay.registerIpc(ipc);']) assert.ok(registered.includes(`\n  ${line}`), line);
-  // 远程服务的状态只发给登记着的页面
-  const relayDeps = functionSource(main, 'newRelay');
-  assert.match(relayDeps, /\bsenders,\n/);
-  assert.match(relayDeps, /\n    isEvery: name => components\.active\.isEvery\(name\),\n/);
-  // 发给页面的状态附带生效提供方的组件 id
-  assert.match(relayDeps, /toPage: \(id, name, state, provider\) => \{\n\s+const wc = webContents\.fromId\(id\);\n\s+if \(wc && !wc\.isDestroyed\(\)\) wc\.send\(IPC\.relayEvent, name, state, provider\);/);
-  // 会话的限制在开任何窗口之前装上
-  const boot = functionSource(main, 'boot');
-  const limit = boot.indexOf('limitPermissions(session.defaultSession, senders);');
-  assert.ok(limit >= 0 && limit < boot.indexOf('mainWindow.open()') && limit < boot.indexOf('loadHost()'));
 });

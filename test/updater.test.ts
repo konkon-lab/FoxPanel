@@ -127,7 +127,7 @@ test('安装：下载完成后才安装；main.ts 在程序为安装更新退出
   r.updater.install();
   assert.deepEqual(calls, ['quitAndInstall']);
   const main = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'main', 'main.ts'), 'utf8');
-  assert.match(main, /autoUpdater\.on\('before-quit-for-update', \(\) => mainWindow\.allowQuit\(\)\);/);
+  assert.match(main, /const w = new MainWindow\(\{[^;]*\}\);[^;]*?\n\s+autoUpdater\.on\('before-quit-for-update', \(\) => w\.allowQuit\(\)\);/);
   // 发这个事件的是 electron 自己的 autoUpdater，不是 electron-updater 的
   assert.match(main, /import \{[^}]*\bautoUpdater\b[^}]*\} from 'electron';/);
   assert.match(main, /import electronUpdater from 'electron-updater';/);
