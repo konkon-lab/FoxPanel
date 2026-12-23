@@ -6,7 +6,7 @@ import { BUS_MAX } from './page-bus.ts';
 import { plainSize } from './payload.ts';
 import { throttle, WARN_MS } from './throttle.ts';
 import type { Received } from '../shared/host-protocol.ts';
-import type { Log } from '../shared/types.ts';
+import type { Log } from './logs.ts';
 
 export interface StatesDeps {
   send(id: string, value: unknown): void;   // 一个组件的状态变了(null = 清空)：发给读得到它的页面

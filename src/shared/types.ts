@@ -185,24 +185,9 @@ export type CloseAction = typeof CLOSE_ACTIONS[number];
 export const THEME_MODES = ['light', 'dark', 'system'] as const;
 export type ThemeMode = typeof THEME_MODES[number];
 
-// 显卡：id 是设备的持久标识，luid 只用于本次 Windows 启动
-export interface GraphicsAdapter {
-  vendor?: number;   // PCI 厂商编号
-  id: string;
-  name: string;
-  luid: string;
-}
-
-// 本次设备枚举：部分设备无法读取时保留其余设备，首选设备无法识别时 preferred 为空
-export interface GraphicsCatalog {
-  adapters: GraphicsAdapter[];
-  preferred: string;
-  error: string;
-}
-
-// 显卡设置页：可用设备、启动时的选择和实际应用的选择
+// 显卡设置页：可用设备(id 是设备的持久标识)、启动时的选择和实际应用的选择
 export interface GraphicsState {
-  adapters: Pick<GraphicsAdapter, 'id' | 'name'>[];
+  adapters: { id: string; name: string }[];
   selected: string;
   applied: string;
   preferred: string;
@@ -339,9 +324,6 @@ export interface LogEntry {
 
 // 运行日志在内存中保留的行数(仅保留最近的)：主进程、主窗口、各组件进程向新监听方补发的行数均为此值
 export const LOG_KEEP = 2000;
-
-// 写一行运行日志：level 默认 info，source 是组件 id(空 = 宿主)
-export type Log = (text: string, level?: LogLevel, source?: string) => void;
 
 // 状态栏项的灯：绿 / 黄 / 灰
 export const STATUS_LEDS = ['ok', 'wait', 'idle'] as const;

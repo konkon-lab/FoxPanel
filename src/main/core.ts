@@ -12,7 +12,7 @@ import { devComponents } from './dev.ts';
 import type { Diagnostics } from './diagnostics.ts';
 import { Graphics } from './graphics.ts';
 import { createIpc } from './ipc.ts';
-import { LogBook } from './logs.ts';
+import { LogBook, type Log } from './logs.ts';
 import { PageBus } from './page-bus.ts';
 import { PanelPages } from './panels.ts';
 import type { Platform, PlatformMedia, PlatformWindow } from './platform.ts';
@@ -26,7 +26,7 @@ import { micHostPart } from './virtual-mic/port.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { APP_KEY, XrThread } from './xr-thread.ts';
 import { textOf } from '../shared/manifest.ts';
-import { IPC, type Log } from '../shared/types.ts';
+import { IPC } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 
 export const UPDATE_DELAY_MS = 10_000;   // 启动后多久检查更新

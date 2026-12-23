@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Log } from '../../shared/types.ts';
+import type { Log } from '../logs.ts';
 import { isObject } from '../../shared/util.ts';
 
 const TIMEOUT_MS = 10 * 60_000;   // 单个 yarn 任务的最长运行时间(毫秒)

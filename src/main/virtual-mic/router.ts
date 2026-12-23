@@ -4,7 +4,7 @@
 // 开始时对应麦克风不可用的一段整段不接受，其后续调用被忽略；已取消的段此后到达的采样同样忽略。
 // 日志的来源为组件 id；同一组件、同一原因在 LOG_MS 内只记一行，重新加载后重新计。
 
-import type { Log } from '../../shared/types.ts';
+import type { Log } from '../logs.ts';
 import type { AudioResult, Feed } from './feed.ts';
 import { MAX_MICS } from './mics.ts';
 

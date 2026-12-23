@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { everyServices } from '../../shared/manifest.ts';
-import type { BrokenComponent, Log, PackInfo } from '../../shared/types.ts';
+import type { BrokenComponent, PackInfo } from '../../shared/types.ts';
+import type { Log } from '../logs.ts';
 import { insideDir } from '../paths.ts';
 import { isPack, loadComponent, loadPackage, NO_PACK_HERE, packDirs, packName, type Installed, type PackageContent } from './package.ts';
 import { readPreinstalled } from './settings.ts';

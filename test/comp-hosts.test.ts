@@ -13,7 +13,8 @@ import { ComponentStates } from '../src/main/states.ts';
 import { StatusItems } from '../src/main/status.ts';
 import { micHostPart } from '../src/main/virtual-mic/port.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, Received, RelayRequest, ToProcess } from '../src/shared/host-protocol.ts';
-import type { Log, PanelInfo, VirtualMicState } from '../src/shared/types.ts';
+import type { Log } from '../src/main/logs.ts';
+import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { XrRequest } from '../src/shared/xr-thread.ts';
 
 // 一个主进程组件；own 为真时独占一个进程，指定 group 时运行于同名进程

@@ -5,7 +5,8 @@
 
 import { hearsChannel, ownsChannel, ownsComponent, usesRemote, type SenderInfo, type SenderKind, type Senders } from './senders.ts';
 import { throttle, WARN_MS } from './throttle.ts';
-import { IPC, type Log, type PAGE_IPC } from '../shared/types.ts';
+import { IPC, type PAGE_IPC } from '../shared/types.ts';
+import type { Log } from './logs.ts';
 
 const NONE: readonly SenderKind[] = [];                              // 主进程推给页面的通道：页面不能往里发
 const WINDOW: readonly SenderKind[] = ['window'];

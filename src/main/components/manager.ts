@@ -21,7 +21,11 @@ import { ComponentStorage } from './storage.ts';
 import type { ComponentForm, Manifest } from '../../shared/manifest.ts';
 import type { Clock } from '../clock.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
-import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentRow, type Log, type SecretReveal, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentSettings, type HostStatus, type NpmOp, type VerifyError } from '../../shared/types.ts';
+import {
+  BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentRow, type ComponentSettings,
+  type HostStatus, type NpmOp, type SecretReveal, type VerifyError,
+} from '../../shared/types.ts';
+import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 
 export const RELOAD_MS = 300;   // 开发文件夹改动后等这么久再重载(毫秒；合并连续的保存)

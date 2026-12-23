@@ -5,6 +5,9 @@ import { LOG_KEEP, type LogEntry, type LogLevel } from '../shared/types.ts';
 
 const PUSH_MS = 300;       // 新行合并推送的间隔
 
+// 写一行运行日志：level 默认 info，source 是组件 id(空 = 宿主)
+export type Log = (text: string, level?: LogLevel, source?: string) => void;
+
 export class LogBook {
   private readonly entries: LogEntry[] = [];
   private pending: LogEntry[] = [];

@@ -3,7 +3,8 @@
 // 更新源(electron-updater 的 autoUpdater)是注入项，这里不导入 electron。
 
 import fs from 'node:fs';
-import type { AppSettings, Log, UpdateState } from '../shared/types.ts';
+import type { AppSettings, UpdateState } from '../shared/types.ts';
+import type { Log } from './logs.ts';
 import { notesOf, releaseDay, releasePage } from './update-notes.ts';
 
 // 更新源给的一个版本：版本号、发布说明、发布日期(后两项按外部输入收窄)

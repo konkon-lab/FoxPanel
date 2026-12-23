@@ -16,7 +16,8 @@ import type { PartHost } from './components/part.ts';
 import { plainSize } from './payload.ts';
 import { throttle, WARN_MS } from './throttle.ts';
 import { isInnerPath, PANEL_FPS_MAX, PANEL_SCALES, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX, type Text } from '../shared/manifest.ts';
-import { PAGE_IPC, type CanvasPlan, type Log, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
+import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelInfo, type PanelPlan } from '../shared/types.ts';
+import type { Log } from './logs.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import type { ToRuntime, XrWanted } from '../shared/xr-thread.ts';
 

@@ -2,7 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Log } from '../../shared/types.ts';
+import type { Log } from '../logs.ts';
 import type { MicBackend } from './backend.ts';
 import { cableBackend, cablePresent, cableSystem, isCableInterface } from './cable.ts';
 import { type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRootOf, uninstallCable } from './cable-install.ts';

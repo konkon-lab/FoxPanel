@@ -4,7 +4,8 @@
 import {
   ENVELOPES, envelopeOf, isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess,
 } from '../../shared/host-protocol.ts';
-import type { HostStatus, Log } from '../../shared/types.ts';
+import type { HostStatus } from '../../shared/types.ts';
+import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { throttle, WARN_MS } from '../throttle.ts';
 import type { HostPart, HostParts, PartHost } from './part.ts';

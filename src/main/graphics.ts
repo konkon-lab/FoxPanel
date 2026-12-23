@@ -1,7 +1,23 @@
 // 页面渲染的显卡选择：启动时把持久设备标识映射到本次 LUID，设备缺失时用高性能显卡。
 
-import type { GraphicsAdapter, GraphicsCatalog, GraphicsState, Log } from '../shared/types.ts';
+import type { GraphicsState } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
+import type { Log } from './logs.ts';
+
+// 显卡：id 是设备的持久标识，luid 只用于本次 Windows 启动
+export interface GraphicsAdapter {
+  vendor?: number;   // PCI 厂商编号
+  id: string;
+  name: string;
+  luid: string;
+}
+
+// 本次设备枚举：部分设备无法读取时保留其余设备，首选设备无法识别时 preferred 为空
+export interface GraphicsCatalog {
+  adapters: GraphicsAdapter[];
+  preferred: string;
+  error: string;
+}
 
 export interface GraphicsDeps {
   list(): GraphicsCatalog;

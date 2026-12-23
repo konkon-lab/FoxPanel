@@ -4,7 +4,7 @@
 import { plainSize } from './payload.ts';
 import { CORE_PREFIX, type Senders } from './senders.ts';
 import { throttle, WARN_MS } from './throttle.ts';
-import type { Log } from '../shared/types.ts';
+import type { Log } from './logs.ts';
 
 export const BUS_MAX = 256 * 1024;      // 页面发的一条总线消息存成 JSON 的大小上限(字节；二进制缓冲按字节数加上)
 export const CHANNELS_MAX = 256;        // 一个页面最多登记这么多个频道

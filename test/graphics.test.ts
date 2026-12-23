@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Graphics } from '../src/main/graphics.ts';
+import { Graphics, type GraphicsAdapter, type GraphicsCatalog } from '../src/main/graphics.ts';
 import { readApp } from '../src/main/settings.ts';
-import type { GraphicsAdapter, GraphicsCatalog } from '../src/shared/types.ts';
 
 const discrete: GraphicsAdapter = { id: `gpu:${'a'.repeat(64)}`, name: 'Discrete GPU', luid: '0,120' };
 const integrated: GraphicsAdapter = { id: `gpu:${'b'.repeat(64)}`, name: 'Integrated GPU', luid: '-1,4294967295' };

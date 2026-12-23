@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isPackageName, isPackName } from '../../shared/market.ts';
-import type { Log } from '../../shared/types.ts';
+import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
 import { loadPackage, packageIds, packDirs, readManifest } from './package.ts';

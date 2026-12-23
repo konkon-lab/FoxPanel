@@ -6,7 +6,7 @@ import type { ComponentHosts } from './components/hosts.ts';
 import { dataPath, listDirs, makeDir } from './datadir.ts';
 import type { Graphics } from './graphics.ts';
 import { POLICY, type Ipc } from './ipc.ts';
-import type { LogBook } from './logs.ts';
+import type { Log, LogBook } from './logs.ts';
 import type { PageBus } from './page-bus.ts';
 import type { PanelPages } from './panels.ts';
 import type { ServiceRelay } from './relay.ts';
@@ -18,7 +18,7 @@ import type { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import type { XrThread } from './xr-thread.ts';
 import { isComponentId, isWebUrl } from '../shared/manifest.ts';
 import {
-  IPC, PAGE_IPC, type CanvasPlan, type ComponentResult, type DirListing, type InitPayload, type Log, type MediaPlan, type PageLook, type PageSize, type PanelPlan,
+  IPC, PAGE_IPC, type CanvasPlan, type ComponentResult, type DirListing, type InitPayload, type MediaPlan, type PageLook, type PageSize, type PanelPlan,
 } from '../shared/types.ts';
 import { isObject } from '../shared/util.ts';
 

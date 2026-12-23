@@ -5,7 +5,7 @@ import koffi from 'koffi';
 import { check, Com, guid, releaseCom } from '../native/com.ts';
 import { loadLib, struct } from '../native/ffi.ts';
 import { IDXGIAdapter1_METHODS, IDXGIFactory6_METHODS } from '../native/vtables.ts';
-import type { GraphicsAdapter, GraphicsCatalog } from '../shared/types.ts';
+import type { GraphicsAdapter, GraphicsCatalog } from './graphics.ts';
 import { errorText } from '../shared/util.ts';
 
 // 用到的接口 ID
