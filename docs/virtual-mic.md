@@ -28,10 +28,10 @@
 | `endpoints.ts` | Windows 的音频端点(MMDevice API)：列出播放或录音的端点(状态、设备接口的名字、显示的名字、外形、音量和静音)，把一个在用的端点的音量设成 0 dB 并取消静音 |
 | `cable.ts` | VB-CABLE 的后端：端点的辨认、线在系统里的情况、接上和断开、出错后的重新连接 |
 | `cable-install.ts` | 静默安装、卸载 VB-CABLE：启动脚本、结果的收窄、安装程序退出后等端点出现 |
-| `driver-setup.ts` | 程序不开窗口地装、卸驱动(安装包和卸载程序这样启动它)：命令行开关、退出码 |
+| `driver-setup.ts` | 程序不开窗口地经后端装、卸驱动(安装包和卸载程序这样启动它)：命令行开关、退出码 |
 | `defaults.ts` | 系统的默认播放设备和默认录音设备：读出、设置，安装前后保持不变 |
 
-装配在 `src/main/main.ts`：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `driver.included`)，别的系统上用 `noBackend`；程序启动时 `start()`，退出时 `stop()`。
+装配在 `src/main/main.ts`：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `driver.included`)，别的系统上用 `noBackend`；程序启动时 `start()`，退出时 `stop()`。带装、卸驱动的开关启动时只建后端，不建 `VirtualMic`。
 
 ## 组件的约定
 
@@ -235,7 +235,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 
 ### 安装包和卸载程序
 
-`driver-setup.ts`、`scripts/installer.nsh`。程序带 `--virtual-mic-driver=install` 或 `=uninstall` 启动时不开窗口、不取单实例锁，只装或卸驱动，做完以结果作退出码退出(`EXIT`：0 做完了，1 确认窗口里没选「是」，2 出错，3 不用做)。安装走的就是上面那一套(默认设备的保持也在里面)，确认窗口没有所有者。
+`driver-setup.ts`、`scripts/installer.nsh`。程序带 `--virtual-mic-driver=install` 或 `=uninstall` 启动时不开窗口、不取单实例锁，只装或卸驱动，做完以结果作退出码退出(`EXIT`：0 做完了，1 确认窗口里没选「是」，2 出错，3 不用做)。装和卸走后端的 `install('install')`、`uninstall()`，安装和主窗口里点「安装」是同一套(默认设备的保持也在里面)，确认窗口没有所有者。没有驱动可用、或程序没带驱动包(`driver.included` 为假)时以 3 退出。
 
 - **安装包**(`customInstall`)：每个用户只做一次，全新安装和程序里的更新都算——没带这一步的旧版本更新上来时补做一次，之后的更新不再做。做没做过记在当前用户的注册表里(`HKCU\Software\konkon-lab\FoxPanel` 的 `VirtualMicDriverOffered`)，做的时候不论结果都记。程序的文件放好之后以 `--virtual-mic-driver=install` 启动程序，等它退出。系统里已经有这个驱动、或安装包没带驱动包时不装。确认窗口里选了否、或驱动没装上，程序照样装好，之后还能在设置页点「安装」。安装的明细里写一行驱动的来源(VB-Audio、捐赠软件、www.vb-cable.com)。
 - **卸载程序**(`customUnInstall`)：用户自己卸载时，删程序的文件之前以 `--virtual-mic-driver=uninstall` 启动程序。系统里装着这个驱动就卸掉，不分是谁装的；没装着时不做。安装包运行旧的卸载程序时(命令行带 `/KEEP_APP_DATA` 或 `--updated`)不动驱动，注册表里的记录也留着。确认窗口里选了否或卸不掉，程序照样卸掉；用户自己卸载时注册表里的记录一并删掉，重新安装时再做一次。

@@ -29,7 +29,7 @@ import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
 import { ComponentHosts } from './components/hosts.ts';
 import type { InstallOutcome, MicBackend } from './virtual-mic/backend.ts';
 import { cableBackend, cablePresent, cableSystem, isCableInterface } from './virtual-mic/cable.ts';
-import { type CableAction, type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRootOf, uninstallCable } from './virtual-mic/cable-install.ts';
+import { type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRootOf, uninstallCable } from './virtual-mic/cable-install.ts';
 import { defaultEndpoints, keepDefaults, setDefaultEndpoint } from './virtual-mic/defaults.ts';
 import { EXIT, runDriverSetup, setupAction } from './virtual-mic/driver-setup.ts';
 import { noBackend } from './virtual-mic/none.ts';
@@ -238,16 +238,6 @@ function micBackend(owner: () => bigint): MicBackend {
     ...cableSystem,
     install: () => installDriver(owner()),
     uninstall: () => uninstallCable(cableRun(owner()), { spawn: spawnHidden }),
-  });
-}
-
-// 附带安装、卸载驱动的开关启动时：不打开窗口，完成后以结果作为退出码
-function driverSetup(action: CableAction): Promise<number> {
-  const backend = micBackend(() => 0n);
-  return runDriverSetup(action, {
-    included: backend.driver?.included === true,
-    install: () => backend.install('install'),
-    uninstall: () => backend.uninstall(),
   });
 }
 
@@ -666,9 +656,10 @@ async function shutdown(): Promise<void> {
   app.quit();
 }
 
+// 附带安装、卸载驱动的开关启动时：不打开窗口，系统确认窗口无所有者，完成后以结果作为退出码
 const setupRequested = setupAction(process.argv);
 if (setupRequested) {
-  void driverSetup(setupRequested).then(code => app.exit(code), () => app.exit(EXIT.failed));
+  void runDriverSetup(setupRequested, micBackend(() => 0n)).then(code => app.exit(code), () => app.exit(EXIT.failed));
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
