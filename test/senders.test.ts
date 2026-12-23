@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adopt, limitPermissions, lockDown, mayCheck, mayRequest, hearsChannel, ownsChannel, ownsComponent, readsState, Senders, usesRemote, type SenderInfo } from '../src/main/senders.ts';
+import { attach, limitPermissions, lockDown, mayCheck, mayRequest, hearsChannel, ownsChannel, ownsComponent, readsState, Senders, usesRemote, type SenderInfo } from '../src/main/senders.ts';
+import { FakeContents, type Stop } from './fake-contents.ts';
 
 const ids = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.ids] : null);
 const remotes = (info: SenderInfo | undefined): string[] | null => (info && info.kind !== 'window' ? [...info.remotes] : null);
@@ -172,65 +173,6 @@ test('权限：麦克风和摄像头分别授权，采集只给媒体页面，�
   }
 });
 
-type Stop = { preventDefault(): void };
-// 监听函数各自的参数不同：登记时不看参数类型
-type Listener = (e: Stop & { isMainFrame: boolean }, ...args: never[]) => void;
-
-// 模拟的 webContents：记录注册的监听和新窗口处理函数；fire 触发一个事件，返回该事件是否被阻止
-class FakeContents {
-  readonly id: number;
-  url = 'fox://yanuo.shell-classic.panel/panel.html';
-  openHandler: (() => { action: 'deny' }) | null = null;
-  private readonly listeners = new Map<string, Listener>();
-
-  constructor(id = 0) {
-    this.id = id;
-  }
-
-  getURL(): string {
-    return this.url;
-  }
-
-  on(event: string, fn: Listener): void {
-    this.listeners.set(event, fn);
-  }
-
-  once(event: string, fn: Listener): void {
-    this.listeners.set(event, fn);
-  }
-
-  // 挂了监听的事件
-  get events(): string[] {
-    return [...this.listeners.keys()].sort();
-  }
-
-  setWindowOpenHandler(fn: () => { action: 'deny' }): void {
-    this.openHandler = fn;
-  }
-
-  rtcPolicy = '';
-  setWebRTCIPHandlingPolicy(policy: string): void {
-    this.rtcPolicy = policy;
-  }
-
-  // 触发子框架或主框架中的一次导航，返回是否被阻止
-  frameNavigate(isMainFrame: boolean): boolean {
-    let stopped = false;
-    const fn = this.listeners.get('will-frame-navigate');
-    assert.ok(fn, 'will-frame-navigate');
-    fn({ preventDefault: () => { stopped = true; }, isMainFrame });
-    return stopped;
-  }
-
-  fire(event: string, ...args: unknown[]): boolean {
-    let stopped = false;
-    const fn = this.listeners.get(event) as ((e: Stop, ...args: unknown[]) => void) | undefined;
-    assert.ok(fn, event);
-    fn({ preventDefault: () => { stopped = true; } }, ...args);
-    return stopped;
-  }
-}
-
 test('页面限制：跳转到其他地址被阻止，重新加载当前地址允许；重定向、webview、新窗口、蓝牙设备都拒绝；子框架中的导航一律阻止；WebRTC 不发 UDP 包', () => {
   const wc = new FakeContents();
   lockDown(wc);
@@ -254,29 +196,20 @@ test('页面限制：跳转到其他地址被阻止，重新加载当前地址�
   assert.deepEqual(wc.openHandler?.(), { action: 'deny' });
 });
 
-test('登记窗口：记下页面的类别、组件 id 和远程服务名，加上页面限制；窗口销毁后注销', () => {
-  const s = new Senders();
-  const win = new FakeContents(11);
-  const kb = new FakeContents(12);
-  const media = new FakeContents(13);
-  adopt(s, win, 'window');
-  adopt(s, kb, 'media', ['a.asr', 'a.tts'], ['keyboard']);
-  adopt(s, media, 'media', ['a.asr']);
-  assert.deepEqual(s.get(11), { kind: 'window' });
-  assert.deepEqual([s.get(12)?.kind, ids(s.get(12)), remotes(s.get(12))], ['media', ['a.asr', 'a.tts'], ['keyboard']]);
-  assert.deepEqual([s.get(13)?.kind, ids(s.get(13)), remotes(s.get(13))], ['media', ['a.asr'], []]);
-  // 登记了的页面都有页面限制
-  for (const wc of [win, kb, media]) {
-    assert.deepEqual(wc.events, ['destroyed', 'select-bluetooth-device', 'will-attach-webview', 'will-frame-navigate', 'will-navigate', 'will-redirect']);
-    assert.equal(wc.rtcPolicy, 'disable_non_proxied_udp');
-    assert.equal(wc.fire('will-navigate', 'https://example.com/'), true);
-    assert.deepEqual(wc.openHandler?.(), { action: 'deny' });
-  }
-  // 已销毁的窗口注销，其他窗口保持登记；同一 id 之后的登记不受影响
-  kb.fire('destroyed');
-  assert.deepEqual([s.get(11)?.kind, s.get(12), s.get(13)?.kind], ['window', undefined, 'media']);
-  adopt(s, new FakeContents(12), 'window');
-  assert.deepEqual(s.get(12), { kind: 'window' });
+test('窗口的页面：加上页面限制；主框架加载新的文档时通知重新加载，子框架的导航和同一文档内的地址变化不通知；销毁时通知一次', () => {
+  const wc = new FakeContents(11);
+  const seen: [string, number][] = [];
+  attach(wc, { restarted: page => seen.push(['restarted', page]), dropped: page => seen.push(['dropped', page]) });
+  assert.deepEqual(wc.events, ['destroyed', 'did-start-navigation', 'select-bluetooth-device', 'will-attach-webview', 'will-frame-navigate', 'will-navigate', 'will-redirect']);
+  assert.equal(wc.rtcPolicy, 'disable_non_proxied_udp');
+  assert.equal(wc.fire('will-navigate', 'https://example.com/'), true);
+  assert.deepEqual(wc.openHandler?.(), { action: 'deny' });
+  wc.startNavigation(false, false);
+  wc.startNavigation(true, true);
+  assert.deepEqual(seen, []);
+  wc.startNavigation(true, false);
+  wc.fire('destroyed');
+  assert.deepEqual(seen, [['restarted', 11], ['dropped', 11]]);
 });
 
 type Asker = { id: number } | null;

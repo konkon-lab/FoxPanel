@@ -1,26 +1,26 @@
-// 核心各部分之间的协调：界面语言和外观发给各页面，总线消息发给各页面，媒体页面和面板的计划，组件变化后各部分的更新，
-// 组件进程和媒体页面的加载，状态栏数据的汇总。不导入 electron，窗口按用到的成员声明。
+// 核心各部分之间的协调：界面语言和外观发给各页面，总线消息发给各页面，媒体页面和面板的计划，四种页面的登记和收尾，
+// 组件变化后各部分的更新，组件进程和媒体页面的加载，状态栏数据的汇总。不导入 electron，窗口按用到的成员声明。
 
 import type { AppBridge } from './app.ts';
 import type { ComponentHosts } from './components/hosts.ts';
 import type { ComponentManager } from './components/manager.ts';
 import * as plans from './components/plans.ts';
 import type { PageBus } from './page-bus.ts';
-import type { PanelPages, PanelSpec } from './panels.ts';
+import { planIds, type PanelPages, type PanelSpec } from './panels.ts';
 import type { ServiceRelay } from './relay.ts';
-import type { Senders } from './senders.ts';
+import { attach, type Attachable, type Senders } from './senders.ts';
 import type { Config } from './settings.ts';
 import type { StatusItems } from './status.ts';
 import type { XrThread } from './xr-thread.ts';
-import { IPC, PAGE_IPC, type Locale, type MediaPlan, type PageLook, type SysStats } from '../shared/types.ts';
+import { IPC, PAGE_IPC, type CanvasPlan, type Locale, type MediaPlan, type PageLook, type PanelPlan, type SysStats } from '../shared/types.ts';
 import { matchLocale } from '../shared/util.ts';
 
 export interface CoordinatorDeps {
   config: Pick<Config, 'value'>;
   components: Pick<ComponentManager, 'active' | 'mainComponents'>;
-  senders: Pick<Senders, 'loadMedia'>;
-  pageBus: Pick<PageBus, 'deliver'>;
-  relay: Pick<ServiceRelay, 'sync'>;
+  senders: Pick<Senders, 'add' | 'addPanel' | 'addCanvas' | 'remove' | 'loadMedia'>;
+  pageBus: Pick<PageBus, 'deliver' | 'drop'>;
+  relay: Pick<ServiceRelay, 'sync' | 'pagesChanged'>;
   panels: Pick<PanelPages, 'sync' | 'sendAll'>;
   hosts: Pick<ComponentHosts, 'load'>;
   xr: Pick<XrThread, 'fragments' | 'halted'>;
@@ -85,6 +85,37 @@ export class Coordinator {
       const plan = byId.get(info.id);
       return plan ? [{ info, plan }] : [];
     });
+  }
+
+  // 登记一个页面，或它的计划变了：主窗口、媒体页面、面板页面、画布页面各附带其加载的组件 id 和可访问的远程服务
+  adopt(page: number, what: { kind: 'window' } | MediaPlan | PanelPlan | CanvasPlan): void {
+    const { senders } = this.deps;
+    switch (what.kind) {
+      case 'window': return senders.add(page, 'window');
+      case 'media': return senders.add(page, 'media', what.components.map(c => c.id), what.remotes);
+      case 'panel': return senders.addPanel(page, what.id, planIds(what), what.remotes);
+      case 'canvas': return senders.addCanvas(page, what.id, what.remotes);
+      default: what satisfies never;
+    }
+  }
+
+  // 页面开始重新加载：清除其登记的总线频道
+  restarted(page: number): void {
+    this.deps.pageBus.drop(page);
+  }
+
+  // 页面的窗口已销毁：注销，清除其登记的总线频道，其远程服务订阅不再计入
+  dropped(page: number): void {
+    this.deps.senders.remove(page);
+    this.deps.pageBus.drop(page);
+    this.deps.relay.pagesChanged();
+  }
+
+  // 主窗口或媒体页面的窗口建好(加载地址之前)：登记，加上页面限制，此后的重新加载和销毁由窗口的事件触发。
+  // 面板页面和画布页面的登记、重新加载和销毁由 panels.ts 触发
+  opened(wc: Attachable, kind: 'window' | 'media'): void {
+    this.adopt(wc.id, kind === 'media' ? this.mediaPlan() : { kind });
+    attach(wc, this);
   }
 
   // 组件变了：媒体页面能用的组件 id 和远程服务随新计划更新，面板页面(重载计划有变化的页面)、

@@ -436,7 +436,7 @@ function functionSource(source: string, name: string): string {
   return source.slice(start, end);
 }
 
-test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口、媒体页面、面板页面登记成对应的页面、附带该页面加载的组件 id，启动时应用会话限制', () => {
+test('主进程的源码：窗口只在三个文件里建；入口把窗口、进程和系统能力接给各部分，启动时先装上会话的限制', () => {
   const dir = path.join(ROOT, 'src', 'main');
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
   const makers = files.filter(f => /\bnew BrowserWindow\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
@@ -444,26 +444,16 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
 
   const main = read('src', 'main', 'main.ts');
   // 主窗口和媒体页面各自登记的类别；媒体页面用窄 preload。窗口都是登记了的：main.ts 自己不建窗口、不单独加页面限制
-  assert.match(main, /new MainWindow\(\{[^;]*?\bopened: wc => adoptPage\(wc, 'window'\),/);
-  assert.match(main, /new MediaPage\(MEDIA_PAGE, PAGE_PRELOAD, wc => adoptPage\(wc, 'media'\)\)/);
-  assert.equal([...main.matchAll(/\badoptPage\(wc, /g)].length, 2);
+  assert.match(main, /new MainWindow\(\{[^;]*?\bopened: wc => coordinator\.opened\(wc, 'window'\),/);
+  assert.match(main, /new MediaPage\(MEDIA_PAGE, PAGE_PRELOAD, wc => coordinator\.opened\(wc, 'media'\)\)/);
+  assert.equal([...main.matchAll(/\bcoordinator\.opened\(wc, /g)].length, 2);
   assert.doesNotMatch(main, /FOXPANEL_PAGE|openDebug|debugPage|KEYBOARD_PAGE|pagePlan|[Oo]ffscreen|\blockDown\b/);
-  // 登记时带的组件 id：主窗口不带，媒体页面是它的计划里的组件(页面代码和服务)和计划里的远程服务名
-  const adopted = functionSource(main, 'adoptPage');
-  assert.match(adopted, /const plan = kind === 'media' \? coordinator\.mediaPlan\(\) : null;/);
-  assert.match(adopted, /\badopt\(senders, wc, kind, plan\?\.components\.map\(c => c\.id\) \?\? \[\], plan\?\.remotes \?\? \[\]\);/);
-  // 页面重新加载或销毁时清除其登记的总线频道；销毁时由远程服务通道重新统计订阅
-  assert.match(adopted, /wc\.on\('did-start-navigation', details => \{\n    if \(details\.isMainFrame && !details\.isSameDocument\) pageBus\.drop\(id\);/);
-  assert.match(adopted, /wc\.once\('destroyed', \(\) => \{\n    pageBus\.drop\(id\);\n    relay\.pagesChanged\(\);\n  \}\);/);
-  // 面板页面：用窄 preload 建窗口，登记成面板页面(带面板 id、计划里的组件 id 和远程服务)，窗口没了时注销；只有生效的显示方能开
+  // 面板页面和画布页面：用窄 preload 建窗口，登记和收尾交给协调部分(行为见 coordinator.test.ts)；面板页面只有生效的显示方能开，
+  // 画布页面待加载的内容由 plans.ts 提供
   const panelDeps = functionSource(main, 'newPanels');
   assert.match(panelDeps, /createWindow: \(spec, events\) => createPanelWindow\(spec, PAGE_PRELOAD, /);
-  assert.match(panelDeps, /if \(plan\.kind === 'panel'\) senders\.addPanel\(page, plan\.id, planIds\(plan\), plan\.remotes\);/);
-  // 画布页面：登记为所属组件的画布页面(附带其可访问的远程服务)，待加载的内容由 plans.ts 提供
-  assert.match(panelDeps, /else senders\.addCanvas\(page, plan\.id, plan\.remotes\);/);
+  for (const line of ['adopt: (page, plan) => coordinator.adopt(page, plan),', 'dropped: page => coordinator.dropped(page),', 'restarted: page => coordinator.restarted(page),']) assert.ok(panelDeps.includes(`\n    ${line}\n`), line);
   assert.match(panelDeps, /canvas: \(component, entry\) => plans\.canvasPlan\(components\.active, component, entry\),/);
-  assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);\n\s+relay\.pagesChanged\(\);\n\s+\},/);
-  assert.match(panelDeps, /restarted: page => pageBus\.drop\(page\),/);
   assert.match(panelDeps, /display: \(\) => components\.active\.servingId\('panels'\),/);
   // 句柄复制用适配文件里的 kernel32 调用；保留期用真的计时(返回取消函数)；面板目录变了推给组件进程，出错的页面变了让组件列表重发
   assert.match(panelDeps, /\n    openProcess, duplicate, closeHandle,\n/);

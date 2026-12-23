@@ -8,6 +8,7 @@ import type { HostsComponent } from '../src/main/components/hosts.ts';
 import { Coordinator, type CoordinatorDeps } from '../src/main/coordinator.ts';
 import { readSettings } from '../src/main/settings.ts';
 import { IPC, PAGE_IPC, type Settings, type StatusItem } from '../src/shared/types.ts';
+import { FakeContents } from './fake-contents.ts';
 import { EMPTY, installed } from './store-views.ts';
 
 const WINDOW = 1;   // 主窗口的 webContents 的 id
@@ -38,9 +39,9 @@ function rig(over: Partial<CoordinatorDeps> = {}): Rig {
       active: new Active(LOADED, { ...EMPTY, order: LOADED.map(c => c.manifest.id) }),
       mainComponents: () => new Promise(resolve => { secrets.push(resolve); }),
     },
-    senders: { loadMedia: note('loadMedia') },
-    pageBus: { deliver: note('deliver') },
-    relay: { sync: note('relay.sync') },
+    senders: { add: note('add'), addPanel: note('addPanel'), addCanvas: note('addCanvas'), remove: note('remove'), loadMedia: note('loadMedia') },
+    pageBus: { deliver: note('deliver'), drop: note('bus.drop') },
+    relay: { sync: note('relay.sync'), pagesChanged: note('pagesChanged') },
     panels: { sync: note('panels.sync'), sendAll: note('sendAll') },
     hosts: { load: note('load') },
     xr: { fragments: note('fragments'), halted: false },
@@ -102,6 +103,35 @@ test('面板目录和计划按面板 id 对应；媒体页面的计划包含写�
     [['a.clock', 'a.clock', [['corner', ['a.badge']]]]]);
   const media = coordinator.mediaPlan();
   assert.deepEqual([media.components.map(c => c.id), media.remotes], [['a.voice'], ['osc']]);
+});
+
+test('登记页面：主窗口不带组件 id，媒体页面、面板页面、画布页面各带其加载的组件 id 和远程服务；计划变化时以新的计划重新登记', () => {
+  const { coordinator, calls } = rig();
+  const plan = coordinator.panelSpecs()[0]?.plan ?? assert.fail('没有面板');
+  coordinator.adopt(1, { kind: 'window' });
+  coordinator.adopt(2, coordinator.mediaPlan());
+  coordinator.adopt(3, plan);
+  coordinator.adopt(3, { ...plan, parts: {}, remotes: ['keyboard'] });
+  coordinator.adopt(4, { kind: 'canvas', id: 'a.osc', component: { id: 'a.osc', name: 'a.osc', url: 'fox://component/a.osc/canvas.js', config: {} }, remotes: ['osc'] });
+  assert.deepEqual(calls, [
+    ['add', 1, 'window'], ['add', 2, 'media', ['a.voice'], ['osc']],
+    ['addPanel', 3, 'a.clock', ['a.clock', 'a.badge'], []], ['addPanel', 3, 'a.clock', ['a.clock'], ['keyboard']],
+    ['addCanvas', 4, 'a.osc', ['osc']],
+  ]);
+});
+
+test('主窗口和媒体页面的窗口建好时登记并加上页面限制；重新加载时清除总线频道；销毁时依次注销、清除总线频道、重新统计远程服务的订阅', () => {
+  const { coordinator, calls } = rig();
+  for (const [wc, kind] of [[new FakeContents(WINDOW), 'window'], [new FakeContents(9), 'media']] as const) {
+    coordinator.opened(wc, kind);
+    assert.deepEqual(calls.splice(0), [kind === 'window' ? ['add', WINDOW, 'window'] : ['add', 9, 'media', ['a.voice'], ['osc']]]);
+    assert.equal(wc.fire('will-navigate', 'https://example.com/'), true);
+    assert.deepEqual(wc.openHandler?.(), { action: 'deny' });
+    wc.startNavigation(true, false);
+    assert.deepEqual(calls.splice(0), [['bus.drop', wc.id]]);
+    wc.fire('destroyed');
+    assert.deepEqual(calls.splice(0), [['remove', wc.id], ['bus.drop', wc.id], ['pagesChanged']]);
+  }
 });
 
 test('组件变化：依次更新媒体页面的登记、面板页面、远程服务、VR 运行时的动作声明、应用信息，最后加载组件进程和媒体页面', async () => {

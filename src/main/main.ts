@@ -19,9 +19,9 @@ import { Diagnostics, exceptionSummary } from './diagnostics.ts';
 import { PageBus } from './page-bus.ts';
 import { MediaPage } from './pages.ts';
 import { closeHandle, createPanelWindow, duplicate, openProcess } from './panel-window.ts';
-import { PanelPages, planIds } from './panels.ts';
+import { PanelPages } from './panels.ts';
 import { ServiceRelay } from './relay.ts';
-import { adopt, limitPermissions, Senders } from './senders.ts';
+import { limitPermissions, Senders } from './senders.ts';
 import { ComponentStates } from './states.ts';
 import { StatusItems } from './status.ts';
 import { Config } from './settings.ts';
@@ -69,12 +69,12 @@ const mainWindow = new MainWindow({
   url: WINDOW_PAGE, preload: PRELOAD, icon: path.join(DIST, 'icons', 'icon.ico'),
   app: () => config.value.app,
   locale: () => coordinator.locale(),
-  opened: wc => adoptPage(wc, 'window'),
+  opened: wc => coordinator.opened(wc, 'window'),
   // 主窗口关闭即退出(不计媒体页面等隐藏窗口)
   closed: () => void shutdown(),
   sessionEnd: () => closeDiagnostics(),
 });
-const media = new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, wc => adoptPage(wc, 'media'));
+const media = new MediaPage(MEDIA_PAGE, PAGE_PRELOAD, wc => coordinator.opened(wc, 'media'));
 
 // 运行日志：新行推给主窗口和组件进程；组件进程建好之前的行在它启动时补发
 const logs = new LogBook(lines => {
@@ -131,44 +131,21 @@ let stopped = false;     // 已进入退出流程
 let ended = false;       // 组件进程均已退出，程序可以结束
 let again = false;       // 退出流程中用户再次启动了程序：结束后重新启动
 
-// 主窗口或媒体页面的窗口建好(加载地址之前)：登记它是哪种页面(媒体页面附带其加载的组件 id 和可访问的远程服务)，加上页面限制；
-// 页面重新加载或销毁时清除其登记的总线频道，销毁时其远程服务订阅不再计入
-function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
-  const plan = kind === 'media' ? coordinator.mediaPlan() : null;
-  adopt(senders, wc, kind, plan?.components.map(c => c.id) ?? [], plan?.remotes ?? []);
-  const id = wc.id;
-  wc.on('did-start-navigation', details => {
-    if (details.isMainFrame && !details.isSameDocument) pageBus.drop(id);
-  });
-  wc.once('destroyed', () => {
-    pageBus.drop(id);
-    relay.pagesChanged();
-  });
-}
-
 // 过 ms 毫秒调 fn；返回取消函数(各部分的计时注入项)
 function setTimer(fn: () => void, ms: number): () => void {
   const timer = setTimeout(fn, ms);
   return () => clearTimeout(timer);
 }
 
-// 面板页面：只有生效的显示方所在的进程能开；页面登记成面板页面，附带其计划中的组件 id 和远程服务。
-// 画布页面：只有开它的组件所在的进程能开；页面登记成这个组件的画布页面，附带其可访问的远程服务
+// 面板页面只有生效的显示方所在的进程能开，画布页面只有开它的组件所在的进程能开；页面的登记和收尾由协调部分处理
 function newPanels(): PanelPages {
   return new PanelPages({
     display: () => components.active.servingId('panels'),
     canvas: (component, entry) => plans.canvasPlan(components.active, component, entry),
     createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, coordinator.locale()), events),
-    adopt: (page, plan) => {
-      if (plan.kind === 'panel') senders.addPanel(page, plan.id, planIds(plan), plan.remotes);
-      else senders.addCanvas(page, plan.id, plan.remotes);
-    },
-    dropped: page => {
-      senders.remove(page);
-      pageBus.drop(page);
-      relay.pagesChanged();
-    },
-    restarted: page => pageBus.drop(page),
+    adopt: (page, plan) => coordinator.adopt(page, plan),
+    dropped: page => coordinator.dropped(page),
+    restarted: page => coordinator.restarted(page),
     openProcess, duplicate, closeHandle,
     setTimer,
     listed: list => host.broadcast({ t: 'pnList', panels: [...list] }),

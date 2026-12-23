@@ -151,18 +151,27 @@ export function lockDown(wc: Lockable): void {
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-// 登记一个窗口用到的 webContents 成员
-export interface Adoptable extends Lockable {
+// 主窗口和媒体页面用到的 webContents 成员
+export type Attachable = Lockable & {
   readonly id: number;
+  on(event: 'did-start-navigation', fn: (details: { readonly isMainFrame: boolean; readonly isSameDocument: boolean }) => void): unknown;
   once(event: 'destroyed', fn: () => void): unknown;
+};
+
+// 一个页面(webContents 的 id)登记之后的变化
+export interface PageLife {
+  restarted(page: number): void;   // 开始重新加载
+  dropped(page: number): void;     // 窗口已销毁
 }
 
-// 窗口建好(加载地址之前)：登记它是哪种页面(ids 是这一页加载的组件 id，remotes 是可访问的远程服务名)，加上页面限制；销毁时注销
-export function adopt(senders: Senders, wc: Adoptable, kind: 'window' | 'media', ids: Iterable<string> = [], remotes: Iterable<string> = []): void {
+// 主窗口或媒体页面的窗口建好(加载地址之前)：加上页面限制，重新加载和销毁时通知 life
+export function attach(wc: Attachable, life: PageLife): void {
   const id = wc.id;
-  senders.add(id, kind, ids, remotes);
   lockDown(wc);
-  wc.once('destroyed', () => senders.remove(id));
+  wc.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) life.restarted(id);
+  });
+  wc.once('destroyed', () => life.dropped(id));
 }
 
 // 权限处理函数里的窗口：只用 webContents 的 id；不是窗口发起的为 null
