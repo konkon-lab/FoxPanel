@@ -533,11 +533,10 @@ export interface WindowPage {
 }
 
 // 插槽：往宿主的固定位置放一块 Vue 组件
-// component-details：组件详情页里的一节，组件拿到 props { id: 组件 id }；order 小于 0 在设置各节前面，其余在后面，同侧按 order 从小到大
 // app：放在整个窗口上的内容(对话框之类)；layout：铺满窗口的外壳(顶栏、侧栏、内容区、状态栏)，有几个时用组件顺序最前的
 // dashboard：仪表盘上的一张卡片，area 是放在哪一列(left / right，没写为 left)，同列按 order 从小到大；卡片要撑满剩余高度时自己设 flex: 1
 export interface WindowSlot {
-  type: 'component-details' | 'app' | 'layout' | 'dashboard';
+  type: 'app' | 'layout' | 'dashboard';
   component: unknown;         // Vue 组件
   order?: number;
   area?: string;
@@ -598,7 +597,10 @@ export interface PendingInstall {
 export interface WindowComponentsService {
   readonly tree: readonly ComponentTreeGroup[];   // 组件页各级的全部分组，按树里从上到下的顺序(上级排在前面)
   nameOf(row: ComponentRow): string;              // 显示名(重命名过的优先)
-  error: string;                                  // 最近一次操作的错误，空 = 没有
+  // 组件详情里由别的组件放的各节：用 ctx.window.add 登记，Vue 组件拿到 props { id }(正在看的组件)；
+  // order 小于 0 的在设置各节前面，其余在后面
+  readonly sections: WindowTable;
+  error: string;                                 // 最近一次操作的错误，空 = 没有
   readonly installMenu: readonly { key: string; label: string }[];   // 「安装组件」菜单
   install(key: string): void;                     // 选了菜单里的一项
   readonly pending: PendingInstall | null;        // 等确认的安装

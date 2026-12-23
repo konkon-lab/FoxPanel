@@ -5,6 +5,7 @@ import { textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, Locale, PackInfo } from '../src/shared/types.ts';
 
+export { createTable } from '../src/renderer/table.ts';
 export { defineMessages, textOf };
 
 export const locale = ref<Locale>('zh-Hans');

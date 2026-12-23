@@ -167,19 +167,21 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | 九宫格键盘 | `t9-keys` | `keyboard`、`keys` | |
 | 拼音、英文、日文、韩文、小鹤双拼 | | `full-keys` | |
 | 九宫格拼音 | | `t9-keys` | |
-| 输入法组件 | `keyboard` | | `output`、`dictation`、`translation`、`keyboard-engine` |
+| 输入法组件 | `keyboard` | | `output`、`dictation`、`translation`、`keyboard-engine`、`components` |
 | Windows 输入法 | `keyboard-engine` | `full-keys` | `keyboard` |
 | SteamVR 组件 | `panels` | | |
 | 语音合成 | `output` | | `synthesizer` |
 | 语音输入 | `dictation` | | `recognizer`、`keyboard`、`osc` |
 | 翻译 | `translation` | | `translator` |
-| 截图翻译 | | | `translator`、`panels` |
+| 截图翻译 | | | `translator`、`panels`、`components` |
+| 本地的合成服务、翻译服务 | `synthesizer`、`translator` 各一个 | | `components` |
 | 百炼的合成服务、识别服务、翻译服务 | `synthesizer`、`recognizer`、`translator` 各一个 | `aliyun` | `usage` |
 | DeepSeek 的合成服务、识别服务、翻译服务 | `synthesizer`、`recognizer`、`translator` 各一个 | `deepseek` | `usage` |
 | 阿里云、DeepSeek | `aliyun`、`deepseek` | | |
 
 - 输入法组件关着时，必需 `keyboard` 的组件不加载，经典外壳在空缺位置显示缺件提示。日夜切换按钮只用 `ctx.panel`，不写依赖。
 - 合成服务、识别服务、翻译服务是在设置里选用的，写成可选。
+- 往组件详情里放内容的组件把 `components`(组件管理提供)写成可选：组件管理关着时不放，其余功能不受影响。
 - 阿里云的 API Key 和接入域名、DeepSeek 的 API Key 写了 `expose`(见「交出设置和共用密钥」)。
 
 带代码的组件(有 `panel` / `page` / `media` / `window` / `main`，或包里带 `.lua`)安装时会提示：能在电脑上运行任意程序，只装信任的来源。

@@ -15,7 +15,10 @@
     "ko": "온라인 기기 수, 활동 및 유지율을 집계합니다"
   },
   "version": "2.0.7",
-  "requires": { "panels": { "optional": true } },
+  "requires": {
+    "panels": { "optional": true },
+    "components": { "optional": true }
+  },
   "author": "yanuo",
   "license": "MIT",
   "provides": [

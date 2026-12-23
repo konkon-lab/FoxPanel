@@ -3,6 +3,7 @@
 import { FileText } from '@lucide/vue';
 import type { WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { defineAll, textFrom } from '../../_shared/window/i18n.ts';
+import { addSections } from '../../_shared/window/sections.ts';
 import { messages } from './i18n.ts';
 import own from './locales.ts';
 import LogsPage from './LogsPage.vue';
@@ -16,6 +17,6 @@ export default {
     defineAll(ctx, ...messages);
     level.value = levelOf(ctx.config['level']);
     ctx.window.page({ id: 'logs', title: textFrom(own, 'log.title'), icon: FileText, component: LogsPage, order: 4 });
-    ctx.window.slot({ type: 'component-details', component: DetailLogs, order: -100 });
+    addSections(ctx, { component: DetailLogs, order: -100 });
   },
 };

@@ -23,7 +23,8 @@
   "window": "window.js",
   "requires": {
     "translator": { "optional": true },
-    "panels": { "optional": true }
+    "panels": { "optional": true },
+    "components": { "optional": true }
   },
   "panel": {
     "page": "panel.js",

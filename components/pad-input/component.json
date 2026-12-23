@@ -20,7 +20,8 @@
   "enabled": false,
   "requires": {
     "keyboard": {},
-    "panels": { "optional": true }
+    "panels": { "optional": true },
+    "components": { "optional": true }
   },
   "main": "main.js",
   "window": "window.js",

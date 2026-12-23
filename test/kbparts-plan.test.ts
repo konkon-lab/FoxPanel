@@ -86,7 +86,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
 
   // 输入法的页面部分由面板的服务带进来；清单里只有可选的服务，由别的组件实现
   const ime = manifestIn(preinstalled.get(IME) ?? assert.fail('预装列表里没有输入法组件'));
-  assert.deepEqual([ime.provides, needsOf(ime), wantsOf(ime), ime.page], [['keyboard'], [], ['output', 'dictation', 'translation', 'keyboard-engine'], 'page.js']);
+  assert.deepEqual([ime.provides, needsOf(ime), wantsOf(ime), ime.page], [['keyboard'], [], ['output', 'dictation', 'translation', 'keyboard-engine', 'components'], 'page.js']);
   assert.ok(fs.existsSync(path.join(preinstalled.get(IME) ?? '', 'src', 'page.ts')));
 
   // 示例组件
@@ -142,8 +142,8 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   }
   assert.deepEqual(plan.services.map(c => c.id), [IME, 'yanuo.keys']);
   for (const c of plan.services) assert.match(c.url, /\/page\.js\?t=\d+$/, c.id);
-  // 可访问的远程服务以该页面组件清单的声明为准，供输入法主进程使用的服务由提供方检查调用者
-  assert.deepEqual([...plan.remotes].sort(), ['dictation', 'keyboard', 'keyboard-engine', 'keys', 'output', 'translation']);
+  // 可访问的远程服务以该页面组件清单的声明为准，供输入法主进程使用的服务由提供方检查调用者；components、keys 不是远程服务，没有提供方
+  assert.deepEqual([...plan.remotes].sort(), ['components', 'dictation', 'keyboard', 'keyboard-engine', 'keys', 'output', 'translation']);
   // 组件列表里：各部件带着经典外壳给插槽起的名字，语言带着输入法给这种数据起的名字，五种语言都有
   const rows = store.rows(on, () => false);
   const named = rows.filter(r => r.form === 'part' || r.form === 'data');

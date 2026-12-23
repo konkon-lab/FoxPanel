@@ -33,7 +33,8 @@
     "output": { "optional": true },
     "dictation": { "optional": true },
     "translation": { "optional": true },
-    "keyboard-engine": { "optional": true }
+    "keyboard-engine": { "optional": true },
+    "components": { "optional": true }
   },
   "main": "main.js",
   "page": "page.js",

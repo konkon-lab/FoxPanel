@@ -141,5 +141,6 @@ test('输入法会用的服务：清单 requires 里均为可选，每个名字�
     dictation: ['yanuo.asr'],
     translation: ['yanuo.mt'],
     'keyboard-engine': ['yanuo.windows-ime'],
+    components: ['yanuo.window-components'],
   });
 });

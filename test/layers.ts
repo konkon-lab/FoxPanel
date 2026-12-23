@@ -43,9 +43,12 @@ export const LOWER: Readonly<Record<Exclude<Layer, 'feature'>, readonly string[]
 // 平台服务层允许的同层依赖：[使用的组件, 服务名]
 export const PLATFORM_EDGES: readonly (readonly [user: string, service: string])[] = [
   ['yanuo.telemetry', 'panels'],
+  ['yanuo.telemetry', 'components'],
+  ['yanuo.usage', 'components'],
   ['yanuo.window-components', 'settings'],
   ['yanuo.window-packages', 'components'],
   ['yanuo.window-deps', 'components'],
+  ['yanuo.window-logs', 'components'],
 ];
 
 // 一个组件在哪里：功能层的带上所属的功能、是不是扩展

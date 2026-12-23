@@ -1,4 +1,4 @@
-<!-- 组件详情里的「用量」一节(插槽 component-details)：今天、最近 7 天、本月的主要用量和费用；清单没声明 usage 的组件不显示 -->
+<!-- 组件详情里的「用量」一节：今天、最近 7 天、本月的主要用量和费用；清单没声明 usage 的组件不显示 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { money, store } from '@konkon-lab/foxpanel-window';

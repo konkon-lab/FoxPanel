@@ -1,6 +1,6 @@
 <!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条(加载出错、必需的服务、
      选用的组件、依赖链上未填写的密钥、提供的服务等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，修改均记入草稿，保存设置时一并提交；
-     其他组件添加的节(插槽 component-details) -->
+     其他组件添加的节(components 服务的登记表 sections) -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { NButton, NModal } from 'naive-ui';
@@ -12,6 +12,7 @@ import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksRe
 import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { lastError, patch, removePack, run } from './ops.ts';
+import { keyed, sections as addedSections } from './sections.ts';
 import { inSettings } from './settings.ts';
 import { clone, same, writeDraft } from './values.ts';
 import { errorText } from '../../_shared/util.ts';
@@ -147,9 +148,10 @@ async function remove(): Promise<void> {
 
 const open = (url: string): void => void fox.openExternal(url);
 
-// 其他组件添加到详情页的内容(插槽 component-details)：order 小于 0 的在设置各节前面，其余在后面
-const slotsBefore = computed(() => windows.slots.filter(x => x.type === 'component-details' && x.order < 0));
-const slotsAfter = computed(() => windows.slots.filter(x => x.type === 'component-details' && x.order >= 0));
+// 其他组件添加到详情页的内容：order 小于 0 的在设置各节前面，其余在后面
+const added = computed(() => keyed(addedSections.entries));
+const addedBefore = computed(() => added.value.filter(x => x.order < 0));
+const addedAfter = computed(() => added.value.filter(x => x.order >= 0));
 
 // 保存着的选用关系(提示条按它画)：未选择的在提示条中注明，已选择的显示其名称；服务名和组件均相同的仅显示一次
 const picks = computed(() => distinctPicks(props.row.picks ?? []));
@@ -256,7 +258,7 @@ const hasNotices = computed(() => {
       </notice>
     </div>
 
-    <component :is="x.component" v-for="(x, i) in slotsBefore" :id="row.id" :key="`before:${i}`" />
+    <component :is="x.component" v-for="x in addedBefore" :id="row.id" :key="x.key" />
 
     <detail-section v-for="sec in sections" :key="sec.title" :title="sec.title" legend="CONFIG">
       <config-row
@@ -275,7 +277,7 @@ const hasNotices = computed(() => {
       </detail-row>
     </detail-section>
 
-    <component :is="x.component" v-for="(x, i) in slotsAfter" :id="row.id" :key="`after:${i}`" />
+    <component :is="x.component" v-for="x in addedAfter" :id="row.id" :key="x.key" />
 
     <detail-section v-if="pack && isMain" :title="t('cp.pack.title')" legend="PACK" tight>
       <template #body>

@@ -1,5 +1,5 @@
 // 主窗口的页面组件：按主进程给的计划 import 各组件入口，在 Cordis 子上下文里 plugin；
-// 组件用 ctx.window.page 注册页面，侧栏和内容区按注册的页面显示；ctx.window.slot 往固定位置(组件详情、整个窗口)放内容；
+// 组件用 ctx.window.page 注册页面，侧栏和内容区按注册的页面显示；ctx.window.slot 往固定位置(整个窗口、仪表盘)放内容；
 // ctx.window.settings 把自己的配置登记到设置页的一节；ctx.window.add 往别的组件经服务给出的登记表里放内容。
 // 登记表的排序和整批替换在 ./table.ts；计划变了怎么处理(重新加载哪些组件、什么时候整页重新加载)在 ./plan.ts。
 
@@ -23,9 +23,9 @@ export interface RegisteredPage extends Entry {
   component: Component;
 }
 
-// component-details：组件详情里的一节；app：放在整个窗口上(对话框之类)；layout：铺满窗口的外壳(用组件顺序最前的)；
+// app：放在整个窗口上(对话框之类)；layout：铺满窗口的外壳(用组件顺序最前的)；
 // dashboard：仪表盘上的一张卡片(area 是 left / right 列)
-const SLOT_TYPES = ['component-details', 'app', 'layout', 'dashboard'] as const;
+const SLOT_TYPES = ['app', 'layout', 'dashboard'] as const;
 export type SlotType = typeof SLOT_TYPES[number];
 
 export interface RegisteredSlot extends Entry {

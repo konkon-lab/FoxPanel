@@ -157,7 +157,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 主窗口里的代码(清单的 `window` 入口，哪种组件都能写)获得 `WindowContext`：`id`、`config`(不含 secret)、`log`、`bus`、`state`(本组件主进程部分的状态，见「ctx.state」)、`window`、`i18n`，没有 `ctx.storage`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
 
-`ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`component-details` 组件详情里的一节、`app` 整个窗口上的内容、`layout` 铺满窗口的外壳、`dashboard` 仪表盘上的一张卡片(`area` 写 `left` / `right` 选列，不写是左列))；`ctx.window.settings({ id, title, order?, keys?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
+`ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`app` 整个窗口上的内容、`layout` 铺满窗口的外壳、`dashboard` 仪表盘上的一张卡片(`area` 写 `left` / `right` 选列，不写是左列))；`ctx.window.settings({ id, title, order?, keys?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
 
 自己的页面里要让别的组件放内容时，建一张登记表经服务交出：
 
@@ -175,7 +175,7 @@ ctx.inject(['board'], sub => { sub.window.add(sub.board.cards, { component: Card
 
 `ctx.window.page` / `slot` / `settings` / `add` 都返回撤销函数；在 `ctx.inject` 的回调里登记设置页内容时写 `sub.effect(() => sub.window.settings(...))`，服务不可用时登记随之移除，`add` 直接调用。
 
-预装主窗口组件提供的服务(要 `inject`，或清单写 `requires`)：`components`(组件管理：各级的全部分组 `tree`(上级排在前面，每个带 `key`、`title`、上级分组的 key `parent`(顶层的为 null)、直接在它里面的组件 `rows`)、显示名 `nameOf`、安装菜单和流程 `installMenu` / `install` / `pending` / `confirm`、最近的错误 `error`)；`settings`(设置页：三节 `sections.general` / `look` / `about`，`edits(组件 id, 配置项)` 判断这一项是否在设置页改)；`usage`(用量账本 `book`)。
+预装主窗口组件提供的服务(要 `inject`，或清单写 `requires`)：`components`(组件管理：各级的全部分组 `tree`(上级排在前面，每个带 `key`、`title`、上级分组的 key `parent`(顶层的为 null)、直接在它里面的组件 `rows`)、显示名 `nameOf`、组件详情各节的登记表 `sections`(用 `ctx.window.add` 往里放一节，Vue 组件拿到 props `{ id }`，`order` 小于 0 的在设置各节前面)、安装菜单和流程 `installMenu` / `install` / `pending` / `confirm`、最近的错误 `error`)；`settings`(设置页：三节 `sections.general` / `look` / `about`，`edits(组件 id, 配置项)` 判断这一项是否在设置页改)；`usage`(用量账本 `book`)。
 
 组件只从 `@konkon-lab/foxpanel-sdk` 获取类型(组件行 `ComponentRow`、装着的组合包 `PackInfo`、市场里的包 `MarketItem` 和它是组合包时的 `MarketPack`、清单 `Manifest`、配置项 `SettingDef`、文案表 `Messages` 等)，从 `@konkon-lab/foxpanel-window` 获取宿主的数据和函数(`store`、`fox`、`t`、`textOf`、`isVisible`、`shapeOf`、`defineMessages` 等)，不引用程序的源码。
 

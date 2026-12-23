@@ -2,6 +2,7 @@
 
 import type { WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { defineAll } from '../../_shared/window/i18n.ts';
+import { addSections } from '../../_shared/window/sections.ts';
 import { GET, LANGS, parseLangsInfo, parseSogouResult, SOGOU_DONE } from './channels.ts';
 import { messages, t } from './i18n.ts';
 import { bus, info, sogou } from './state.ts';
@@ -25,6 +26,6 @@ export default {
     }));
     ctx.bus.send(GET);
     // 运行日志(-100)之后、组件自己的配置之前
-    ctx.window.slot({ type: 'component-details', component: LangSection, order: -50 });
+    addSections(ctx, { component: LangSection, order: -50 });
   },
 };

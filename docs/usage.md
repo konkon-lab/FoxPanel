@@ -134,7 +134,7 @@
 
 ### 组件详情的「用量」一节
 
-`components/usage/src/UsageSection.vue`，放在组件页详情的插槽 `component-details`(`order: 0`，排在设置各节后面)。清单声明了 `usage` 的组件才显示。
+`components/usage/src/UsageSection.vue`，经 `components` 服务放进组件详情(`order: 0`，排在设置各节后面)。清单声明了 `usage` 的组件才显示。
 
 三格：今天、最近 7 天、本月(1 号到今天)。每格两个数：
 

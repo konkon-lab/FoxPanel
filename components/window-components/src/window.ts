@@ -1,4 +1,4 @@
-// 主窗口页面「组件管理」：注册侧栏入口和页面，提供 components 服务(组件树、显示名、安装流程、最近的错误)；
+// 主窗口页面「组件管理」：注册侧栏入口和页面，提供 components 服务(组件树、显示名、组件详情各节的登记表、安装流程、最近的错误)；
 // 有设置组件时把开发者模式登记到设置页「常规」；加载时把开发者模式交给宿主。
 
 import { Puzzle } from '@lucide/vue';
@@ -9,12 +9,14 @@ import { messages } from './i18n.ts';
 import { nameOf, tree } from './comp-tree.ts';
 import { confirmInstall, installMenu, onInstallMenu, pending } from './install.ts';
 import { lastError } from './ops.ts';
+import { sections } from './sections.ts';
 import { settingsService } from './settings.ts';
 import ComponentsPage from './ComponentsPage.vue';
 
 const service: WindowComponentsService = {
   get tree() { return tree.value; },
   nameOf,
+  sections,
   get error() { return lastError.value; },
   set error(v: string) { lastError.value = v; },
   get installMenu() { return installMenu.value; },

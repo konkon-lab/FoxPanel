@@ -39,12 +39,12 @@ async function until(what: string, ok: () => boolean): Promise<void> {
 
 // ---------- 清单 ----------
 
-test('清单：合格；装上时关着、自己一个进程、带面板(附着在左手、抬手才显示)；会用 translator 和 panels，不提供、不必需别的服务', () => {
+test('清单：合格；装上时关着、自己一个进程、带面板(附着在左手、抬手才显示)；会用 translator、panels 和 components，不提供、不必需别的服务', () => {
   const r = parseManifest(RAW);
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
   assert.deepEqual([m.id, m.enabled, m.main, m.process, m.window], [APP, false, 'main.js', 'own', 'window.js']);
-  assert.deepEqual([m.provides, m.requires], [undefined, { translator: { optional: true }, panels: { optional: true } }]);
+  assert.deepEqual([m.provides, m.requires], [undefined, { translator: { optional: true }, panels: { optional: true }, components: { optional: true } }]);
   assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
   assert.deepEqual(m.sections.map(s => [s.title === undefined ? undefined : textOf(s.title, 'zh-Hans'), s.keys]), [
     [undefined, ['provider', 'target', 'eye', 'merge', 'reader', 'blockInput', 'threads']],

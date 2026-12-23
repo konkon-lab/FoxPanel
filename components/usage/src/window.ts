@@ -4,6 +4,7 @@
 import type { WindowContext, WindowUsageService } from '@konkon-lab/foxpanel-sdk';
 import { dayOf, isObject } from '../../_shared/util.ts';
 import { defineAll } from '../../_shared/window/i18n.ts';
+import { addSections } from '../../_shared/window/sections.ts';
 import { parseBook } from './book.ts';
 import { BOOK, GET } from './channels.ts';
 import { messages } from './i18n.ts';
@@ -37,7 +38,7 @@ export default {
     };
     ctx.provide('usage', usage);
     ctx.bus.send(GET);
-    ctx.window.slot({ type: 'component-details', component: UsageSection, order: 0 });
+    addSections(ctx, { component: UsageSection, order: 0 });
     ctx.window.slot({ type: 'dashboard', area: 'left', component: CostToday, order: 0 });
     ctx.window.slot({ type: 'dashboard', area: 'left', component: CostBars, order: 10 });
     ctx.window.slot({ type: 'dashboard', area: 'right', component: CostMonth, order: 0 });
