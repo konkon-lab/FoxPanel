@@ -3,7 +3,6 @@
 import { app, autoUpdater, clipboard, crashReporter, dialog, ipcMain, safeStorage, session, shell, utilityProcess, webContents } from 'electron';
 import electronUpdater from 'electron-updater';
 import { createRequire } from 'node:module';
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AppBridge } from './app.ts';
@@ -29,13 +28,9 @@ import { Updater } from './updater.ts';
 import { MainWindow } from './window.ts';
 import { APP_KEY, spawnWorker, XrThread } from './xr-thread.ts';
 import { ComponentHosts } from './components/hosts.ts';
-import type { InstallOutcome, MicBackend } from './virtual-mic/backend.ts';
-import { cableBackend, cablePresent, cableSystem, isCableInterface } from './virtual-mic/cable.ts';
-import { type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRootOf, uninstallCable } from './virtual-mic/cable-install.ts';
-import { defaultEndpoints, keepDefaults, setDefaultEndpoint } from './virtual-mic/defaults.ts';
 import { EXIT, runDriverSetup, setupAction } from './virtual-mic/driver-setup.ts';
-import { noBackend } from './virtual-mic/none.ts';
 import { micHostPart } from './virtual-mic/port.ts';
+import { systemMicBackend } from './virtual-mic/system.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { ComponentManager } from './components/manager.ts';
 import * as plans from './components/plans.ts';
@@ -155,36 +150,10 @@ function newPanels(): PanelPages {
   });
 }
 
-const CABLE_SETUP = path.join(APP_DIR, 'vendor', 'vbcable', SETUP_FILE);   // 程序附带的 VB-CABLE 安装程序
-const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
-
-// 安装、卸载驱动时启动脚本所需的参数；hwnd 是系统确认窗口的所有者
-const cableRun = (hwnd: bigint): CableInstallRun => ({ systemRoot: systemRootOf(process.env['SystemRoot']), exe: CABLE_SETUP, hwnd });
-
-// 安装 VB-CABLE：安装前后的默认播放设备、默认录音设备保持不变
-function installDriver(hwnd: bigint): Promise<InstallOutcome> {
-  return keepDefaults(
-    () => installCable(cableRun(hwnd), { spawn: spawnHidden, present: () => cablePresent(cableSystem.list), wait }),
-    { read: defaultEndpoints, set: setDefaultEndpoint, taken: isCableInterface, wait, log },
-  );
-}
-
-// 虚拟麦克风的后端：Windows 上为 VB-CABLE，安装程序位于程序目录的 vendor/vbcable 中；其他系统上无驱动。
-// owner 给出系统确认窗口的所有者(窗口的句柄)，无所有者时为 0
-function micBackend(owner: () => bigint): MicBackend {
-  if (process.platform !== 'win32') return noBackend();
-  return cableBackend({
-    included: fs.existsSync(CABLE_SETUP),
-    ...cableSystem,
-    install: () => installDriver(owner()),
-    uninstall: () => uninstallCable(cableRun(owner()), { spawn: spawnHidden }),
-  });
-}
-
 // 虚拟麦克风：提供给组件的状态变化时发送给各组件进程，提供给主窗口的状态变化时发送给主窗口
 function newVirtualMic(): VirtualMic {
   return new VirtualMic({
-    backend: micBackend(() => mainWindow.nativeHandle()),
+    backend: systemMicBackend({ appDir: APP_DIR, owner: () => mainWindow.nativeHandle(), log }),
     now: () => performance.now(),
     pid: process.pid,
     log,
@@ -484,7 +453,7 @@ async function shutdown(): Promise<void> {
 // 附带安装、卸载驱动的开关启动时：不打开窗口，系统确认窗口无所有者，完成后以结果作为退出码
 const setupRequested = setupAction(process.argv);
 if (setupRequested) {
-  void runDriverSetup(setupRequested, micBackend(() => 0n)).then(code => app.exit(code), () => app.exit(EXIT.failed));
+  void runDriverSetup(setupRequested, systemMicBackend({ appDir: APP_DIR, owner: () => 0n, log })).then(code => app.exit(code), () => app.exit(EXIT.failed));
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
