@@ -21,7 +21,7 @@
 | `mics.ts` | 麦克风的编号：最多 4 支(`MAX_MICS`)，从 0 数起 |
 | `port.ts` | `VirtualMicPort`：组件进程转来的调用交给核心的几个方法(宿主端 `src/main/components/host.ts` 用) |
 | `backend.ts` | `MicBackend`：一种驱动在核心里的那一半要实现的接口，和安装结果 `InstallOutcome` |
-| `none.ts` | 没有驱动时的后端：一支麦克风都没有，不带安装包 |
+| `none.ts` | 没有驱动可用时的后端：一支麦克风都没有，`driver` 为 `null`，不做安装 |
 | `soft-line.ts` | `SoftLine`：进程里的一块声音缓冲，按 `layout.ts` 的布局带着头部，由后端充当驱动把采样取走 |
 | `render.ts` | `LineRender`：把软件线里的采样送进播放端点的流，按设备取走采样的速度从线里取 |
 | `audio-client.ts` | 往一个播放端点写声音的流(WASAPI 共享模式，koffi 调 COM)：48 kHz 单声道 16 位，由系统转换成端点自己的格式 |
@@ -31,7 +31,7 @@
 | `driver-setup.ts` | 程序不开窗口地装、卸驱动(安装包和卸载程序这样启动它)：命令行开关、退出码 |
 | `defaults.ts` | 系统的默认播放设备和默认录音设备：读出、设置，安装前后保持不变 |
 
-装配在 `src/main/main.ts`：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `included`)，别的系统上用 `noBackend`；程序启动时 `start()`，退出时 `stop()`。
+装配在 `src/main/main.ts`：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `driver.included`)，别的系统上用 `noBackend`；程序启动时 `start()`，退出时 `stop()`。
 
 ## 组件的约定
 
@@ -123,7 +123,7 @@
 
 | 成员 | 要保证的 |
 |---|---|
-| `included` | 程序带着驱动的安装包。为假时核心不做安装，主窗口说明此版本未附带驱动 |
+| `driver` | 所用的驱动：名称 `name`、出品方 `vendor`、网站 `site`(http 或 https 的地址)、分发方式 `terms`(`donationware` 捐赠软件)、程序带没带它的安装包 `included`；没有驱动可用时为 `null`。为 `null` 或 `included` 为假时核心不做安装，主窗口说明此版本未附带驱动 |
 | `readsCapture` | 头部的 `capturing` 是不是真的「有程序在录」。为假时给组件和主窗口的 `capturing` 是 `null`，后端在缓冲能被取走的期间让头部的 `capturing` 一直为 1(为 0 时续写会丢掉排着的声音) |
 | `name(index)` | 第 index 支的录音设备默认显示的名字：系统里没有这一支时核心用它 |
 | `scan()` | 系统里有设备的各支，每个编号至多一项。设备查不了时抛出；只是录音端点读不了时照常给出，`endpoint` 为 `null` |
@@ -245,7 +245,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 
 | 字段 | 内容 |
 |---|---|
-| `driverIncluded` | 程序带着驱动的安装包 |
+| `driver` | 后端给的驱动信息(见「后端」)，没有驱动可用时为 `null`。主窗口里驱动的名称取自这里 |
 | `mics[]` | 编号 0 那一支一直列着(系统里没有时 `device` 是 `absent`)，别的系统里有才列。每支：`index`、`name`、`device`(`kind` 是 `absent` / `nodriver` / `disabled` / `restart` / `problem` / `reconnecting` / `playbackoff` / `running`，`problem` 另带问题码 `code`，`playbackoff` 另带播放端点的名称 `playback`)、`ready`、`capturing`、`endpoint`(录音端点的状态 `active` / `disabled` / `notpresent` / `unplugged`、音量 dB、静音；系统里还没有时为 `null`) |
 | `setup` | `running`：正在做的安装(没有时为 `null`)；`last`：这次运行里上一次的结果，没做过或正在做时为 `null`：`action` 和 `outcome`，`outcome` 为 `done` 时带 `reboot`，为 `failed` 时带失败的步骤 `step` 和错误码 `code`(没有时为 0)，为 `cancelled` 时不带别的 |
 

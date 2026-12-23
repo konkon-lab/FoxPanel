@@ -66,10 +66,15 @@ function deviceOf(kind: Kind): Row['device'] {
 }
 const ABSENT = deviceOf('absent');
 
+// 驱动的信息：附带安装包、不附带安装包
+type Driver = NonNullable<MicView['driver']>;
+const DRIVER: Driver = { name: 'Test Driver', vendor: 'Test Vendor', site: 'https://driver.example/', terms: 'donationware', included: true };
+const NO_PACKAGE: Driver = { ...DRIVER, included: false };
+
 // 编号 0 那一支：驱动在运行、录音端点在用、0 dB、驱动不报有没有程序在录；row、more 改其中几项
 function viewOf(row: Partial<Row> = {}, more: Partial<MicView> = {}): MicView {
   return {
-    driverIncluded: true,
+    driver: DRIVER,
     mics: [{ index: 0, name: NAME, device: deviceOf('running'), ready: true, capturing: null, endpoint: { state: 'active', db: 0, mute: false }, ...row }],
     setup: { running: null, last: null },
     ...more,
@@ -170,7 +175,7 @@ test('设备不在运行时只有第一行：未安装给「安装」(主按钮)
   // 都带着在用的录音端点和高于 0 dB 的音量：设备不在运行时照样不显示录音音量
   const lines = (kind: Kind): MicLines => linesOf(viewOf({ device: deviceOf(kind), endpoint: { state: 'active', db: 30, mute: false } }));
   const first = (l: MicLines): unknown => ({ tags: l.tags, desc: l.desc, button: l.button, note: l.note });
-  assert.deepEqual(first(lines('absent')), { tags: [tag('idle', 'vm.absent')], desc: { key: 'vm.descAbsent', params: {} }, button: INSTALL, note: 'vm.installNote' });
+  assert.deepEqual(first(lines('absent')), { tags: [tag('idle', 'vm.absent')], desc: { key: 'vm.descAbsent', params: { driver: 'Test Driver' } }, button: INSTALL, note: 'vm.installNote' });
   assert.deepEqual(first(lines('nodriver')), { tags: [tag('bad', 'vm.error')], desc: { key: 'vm.descNoDriver', params: {} }, button: null, note: null });
   assert.deepEqual(first(lines('problem')), { tags: [tag('bad', 'vm.error')], desc: { key: 'vm.descProblem', params: { code: 10 } }, button: null, note: null });
   assert.deepEqual(first(lines('restart')), { tags: [tag('warn', 'vm.restart')], desc: { key: 'vm.descRestart', params: {} }, button: null, note: null });
@@ -216,11 +221,13 @@ test('正在重新连接：说明是连接中断，不写问题代码，没有�
   });
 });
 
-test('程序没带驱动的安装包：未安装时说明此版本未附带驱动；哪种情况都没有按钮和安装说明', () => {
-  const lines = (kind: Kind): MicLines => linesOf(viewOf({ device: deviceOf(kind) }, { driverIncluded: false }));
-  const absent = lines('absent');
-  assert.deepEqual([absent.tags, absent.desc], [[tag('idle', 'vm.absent')], { key: 'vm.descNoPackage', params: {} }]);
-  for (const kind of VIRTUAL_MIC_DEVICES) assert.deepEqual([lines(kind).button, lines(kind).note], [null, null], kind);
+test('没有驱动可用、程序没带驱动的安装包：未安装时说明此版本未附带驱动；哪种情况都没有按钮和安装说明', () => {
+  for (const driver of [null, NO_PACKAGE]) {
+    const lines = (kind: Kind): MicLines => linesOf(viewOf({ device: deviceOf(kind) }, { driver }));
+    const absent = lines('absent');
+    assert.deepEqual([absent.tags, absent.desc], [[tag('idle', 'vm.absent')], { key: 'vm.descNoPackage', params: {} }]);
+    for (const kind of VIRTUAL_MIC_DEVICES) assert.deepEqual([lines(kind).button, lines(kind).note], [null, null], kind);
+  }
 });
 
 test('正在安装：设备不在运行时是转圈的「正在安装」和两个窗口里怎么点、点完关闭窗口的说明，按钮点不了，没有安装说明、提示和录音音量', () => {
@@ -253,7 +260,7 @@ test('驱动已经在系统里：设备是未安装、上一次安装在 check �
   const setup = failed('check');
   const restart = { index: 0, name: NAME, tags: [tag('warn', 'vm.restart')], desc: { key: 'vm.descRestart', params: {} }, button: null, note: null, notice: null, volume: null };
   assert.deepEqual(linesOf(viewOf({ device: ABSENT, endpoint: null }, { setup })), restart);
-  assert.deepEqual(linesOf(viewOf({ device: ABSENT }, { setup, driverIncluded: false })), restart);
+  assert.deepEqual(linesOf(viewOf({ device: ABSENT }, { setup, driver: NO_PACKAGE })), restart);
   for (const kind of VIRTUAL_MIC_DEVICES) {
     if (kind === 'absent') continue;
     assert.deepEqual(linesOf(viewOf({ device: deviceOf(kind) }, { setup })), linesOf(viewOf({ device: deviceOf(kind) })), kind);
@@ -302,7 +309,7 @@ test('行下的提示：这一行不给「安装」时不显示(在运行、端�
     for (const kind of VIRTUAL_MIC_DEVICES) if (kind !== 'absent') assert.equal(linesOf(viewOf({ device: deviceOf(kind) }, { setup })).notice, null, `${label} ${kind}`);
     assert.equal(linesOf(viewOf({ device: deviceOf('disabled'), endpoint: null }, { setup })).notice, null, label);
     assert.equal(linesOf(viewOf({ endpoint: { state: 'disabled', db: null, mute: null } }, { setup })).notice, null, label);
-    assert.equal(linesOf(viewOf({ device: ABSENT }, { setup, driverIncluded: false })).notice, null, label);
+    assert.equal(linesOf(viewOf({ device: ABSENT }, { setup, driver: NO_PACKAGE })).notice, null, label);
   }
 });
 
@@ -387,8 +394,8 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
     for (const capturing of [null, false, true]) {
       for (const endpoint of endpoints) {
         for (const setup of setups) {
-          for (const driverIncluded of [true, false]) {
-            const l = linesOf(viewOf({ device: deviceOf(kind), capturing, endpoint }, { setup, driverIncluded }));
+          for (const driver of [null, DRIVER, NO_PACKAGE]) {
+            const l = linesOf(viewOf({ device: deviceOf(kind), capturing, endpoint }, { setup, driver }));
             for (const key of [...l.tags.map(x => x.key), l.desc.key, l.button?.key, l.note, l.notice?.key, l.volume?.desc, l.volume?.fix]) if (key) used.add(key);
           }
         }
@@ -403,7 +410,7 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   const entries = [...locales.matchAll(/'(vm\.\w+)': '([^']*)'/g)].map(m => ({ key: m[1] ?? '', text: m[2] ?? '' }));
   assert.deepEqual([...new Set(entries.map(e => e.key))].sort(), [...used].sort());
   for (const key of used) assert.equal(entries.filter(e => e.key === key).length, 5, key);
-  const PARAMS: Record<string, string> = { 'vm.descUsage': 'name', 'vm.descPlaybackOff': 'name', 'vm.descProblem': 'code', 'vm.failed': 'detail' };
+  const PARAMS: Record<string, string> = { 'vm.descUsage': 'name', 'vm.descAbsent': 'driver', 'vm.descPlaybackOff': 'name', 'vm.descProblem': 'code', 'vm.failed': 'detail' };
   for (const { key, text } of entries) {
     assert.deepEqual([...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]), PARAMS[key] === undefined ? [] : [PARAMS[key]], key);
     assert.doesNotMatch(text, /[。.]$/, key);

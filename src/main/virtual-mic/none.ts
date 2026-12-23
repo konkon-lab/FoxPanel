@@ -1,10 +1,10 @@
-// 无驱动可用时的后端：系统中不存在任何虚拟麦克风，程序不附带驱动的安装包。
+// 无驱动可用时的后端：不存在任何虚拟麦克风，也不提供安装。
 
 import type { MicBackend } from './backend.ts';
 
 export function noBackend(): MicBackend {
   return {
-    included: false,
+    driver: null,
     readsCapture: false,
     name: () => '',
     scan: () => [],

@@ -415,12 +415,13 @@ test('依赖图：首次获得画布尺寸时执行一次收拢；此后尺寸�
 // ---- 设置页的虚拟麦克风 ----
 
 const MIC_NAME = 'CABLE Output (VB-Audio Virtual Cable)';
+const MIC_DRIVER: VirtualMicView['driver'] = { name: 'Test Driver', vendor: 'Test Vendor', site: 'https://driver.example', terms: 'donationware', included: true };
 
 // 挂载虚拟麦克风一节，推来编号 0 那一支的情况(row 改其中几项)和安装的情况，等它画好
 async function showMic(row: Partial<VirtualMicRow>, setup: VirtualMicView['setup'] = { running: null, last: null }): Promise<FakeNode> {
   const root = mount(await load('../components/window-settings/src/VirtualMicRows.vue'));
   const mic: VirtualMicRow = { index: 0, name: MIC_NAME, device: { kind: 'running' }, ready: true, capturing: null, endpoint: { state: 'active', db: 0, mute: false }, ...row };
-  for (const fn of micListeners) fn({ driverIncluded: true, mics: [mic], setup });
+  for (const fn of micListeners) fn({ driver: MIC_DRIVER, mics: [mic], setup });
   await flush();
   micActs.length = 0;
   return root;
@@ -431,7 +432,7 @@ const textsOf = (root: FakeNode, name: string): string[] => byClass(root, name).
 test('设置页的虚拟麦克风：未安装时第一行是「未安装」、说明和主按钮「安装」，下面是安装说明，点了发 install；没有行下提示和录音音量', async () => {
   const root = await showMic({ device: { kind: 'absent' }, endpoint: null });
   assert.deepEqual(textsOf(root, 'tag'), ['zh-Hans vm.absent']);
-  assert.deepEqual(textsOf(root, 'desc'), ['zh-Hans vm.descAbsent']);
+  assert.deepEqual(textsOf(root, 'desc'), ['zh-Hans vm.descAbsent Test Driver']);
   assert.deepEqual(textsOf(root, 'note'), ['zh-Hans vm.installNote']);
   const [button, ...more] = byTag(root, 'button');
   assert.ok(button);

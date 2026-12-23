@@ -1,7 +1,7 @@
 // 虚拟麦克风的后端：一种驱动在核心中的一半。查询各支麦克风在系统中的情况、连接和断开其声音缓冲、
 // 恢复录音音量、安装驱动。核心(virtual-mic.ts)仅经此接口使用驱动，续写(feed.ts)仅读写已连接的缓冲。
 
-import type { VirtualMicDevice, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/types.ts';
+import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/types.ts';
 import type { Memory } from './layout.ts';
 
 // 一次安装的结果：done 安装完成，reboot 为真时重启计算机后才生效；cancelled 系统确认窗口中未选择「是」；
@@ -21,7 +21,7 @@ export interface BackendMic {
 }
 
 export interface MicBackend {
-  readonly included: boolean;       // 程序附带驱动的安装包
+  readonly driver: VirtualMicDriver | null;   // 所用的驱动；无驱动可用时为 null
   // 缓冲头部的 capturing 是否真实表示「有程序在录」。为假时给组件和主窗口的 capturing 为 null，
   // 后端在缓冲可被取走的期间使头部的 capturing 保持为 1(为 0 时续写会丢弃排队的声音)
   readonly readsCapture: boolean;

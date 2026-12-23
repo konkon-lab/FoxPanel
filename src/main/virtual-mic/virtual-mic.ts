@@ -137,7 +137,7 @@ export class VirtualMic implements VirtualMicPort {
 
   // 给主窗口的状态
   view(): VirtualMicView {
-    return { driverIncluded: this.backend.included, mics: this.rows(), setup: { ...this.setup } };
+    return { driver: this.backend.driver, mics: this.rows(), setup: { ...this.setup } };
   }
 
   // 主窗口请求的操作：录音音量恢复为 0 dB 并取消静音；安装、重新安装驱动(不等待完成，结果在给主窗口的状态中)。格式不符时记一行日志
@@ -164,7 +164,7 @@ export class VirtualMic implements VirtualMicPort {
     const words = SETUP_WORDS[action];
     const busy = this.setup.running;
     if (busy) return this.deps.log(`virtual microphone: driver ${words.doing} ignored: the driver ${SETUP_WORDS[busy].doing} is still running`, 'warn');
-    if (!this.backend.included) return this.deps.log(`virtual microphone: driver ${words.doing} ignored: no driver package is included`, 'warn');
+    if (!this.backend.driver?.included) return this.deps.log(`virtual microphone: driver ${words.doing} ignored: no driver package is included`, 'warn');
     this.setup = { running: action, last: null };
     this.publish();
     let outcome: InstallOutcome;

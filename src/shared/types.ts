@@ -278,10 +278,22 @@ export interface VirtualMicSetup {
   last: VirtualMicSetupResult | null;      // 本次运行中上一次的结果；未执行过或正在执行时为 null
 }
 
+// 驱动的分发方式：donationware 捐赠软件
+export type VirtualMicDriverTerms = 'donationware';
+
+// 提供虚拟麦克风的驱动
+export interface VirtualMicDriver {
+  name: string;
+  vendor: string;                 // 出品方
+  site: string;                   // 网站：http 或 https 的地址
+  terms: VirtualMicDriverTerms;
+  included: boolean;              // 程序附带其安装包
+}
+
 // 主窗口显示的虚拟麦克风
 export interface VirtualMicView {
-  driverIncluded: boolean;   // 程序附带驱动的安装包
-  mics: VirtualMicRow[];     // 编号 0 的一支始终列出，其余仅在系统中存在设备时列出，按编号排列
+  driver: VirtualMicDriver | null;   // 本系统上无驱动可用时为 null
+  mics: VirtualMicRow[];             // 编号 0 的一支始终列出，其余仅在系统中存在设备时列出，按编号排列
   setup: VirtualMicSetup;
 }
 

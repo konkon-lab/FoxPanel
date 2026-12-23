@@ -171,7 +171,7 @@ function rig(setup: { render?: AudioEndpoint[]; capture?: AudioEndpoint[] } = {}
 
 test('后端：只有编号 0 这一支，读不到有没有程序在录；系统里没有这条线时 scan 是空的', () => {
   const { backend, world } = rig();
-  assert.deepEqual([backend.readsCapture, backend.included, backend.name(0)], [false, true, CABLE_NAME]);
+  assert.deepEqual([backend.readsCapture, backend.name(0)], [false, CABLE_NAME]);
   assert.deepEqual(backend.scan().map(m => [m.index, m.device]), [[0, { kind: 'running' }]]);
   world.render = [];
   world.capture = [];
@@ -180,6 +180,13 @@ test('后端：只有编号 0 这一支，读不到有没有程序在录；系�
   assert.equal(backend.resetGain(1), false);
   assert.equal(backend.resetGain(0), true);
   assert.equal(world.gains, 1);
+});
+
+test('后端：给出驱动的名称、出品方、网站、分发方式和是否附带安装包；网站是 https 的主页', () => {
+  const { driver } = rig().backend;
+  assert.deepEqual(driver, { name: 'VB-CABLE', vendor: 'VB-Audio', site: 'https://vb-cable.com', terms: 'donationware', included: true });
+  const site = new URL(driver.site);
+  assert.deepEqual([site.protocol, site.pathname], ['https:', '/']);
 });
 
 test('后端：open 给出一条头部合布局、capturing 为 1 的线；service 把续写进去的采样送进流；close 放掉流', () => {

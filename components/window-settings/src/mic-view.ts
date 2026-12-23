@@ -16,7 +16,7 @@ export interface MicTag {
   spin: boolean;   // 文字前显示旋转指示(正在安装)
 }
 
-// 第一行的说明：文案的键和参数(麦克风或播放设备的名称 name、问题码 code)
+// 第一行的说明：文案的键和参数(麦克风或播放设备的名称 name、驱动的名称 driver、问题码 code)
 export interface MicDesc {
   key: 'vm.descUsage' | 'vm.descIdle' | 'vm.descInstalling' | 'vm.descAbsent' | 'vm.descNoPackage' | 'vm.descNoDriver'
     | 'vm.descProblem' | 'vm.descReconnecting' | 'vm.descRestart' | 'vm.descEndpointOff' | 'vm.descPlaybackOff';
@@ -108,8 +108,8 @@ function statusOf(view: MicView, row: MicRow): Status {
   if (awaitsRestart(view, row)) return restart;
   switch (device.kind) {
     case 'absent':
-      return view.driverIncluded
-        ? only(tag('idle', 'vm.absent'), desc('vm.descAbsent'), { key: 'vm.install', primary: true, disabled: false })
+      return view.driver?.included
+        ? only(tag('idle', 'vm.absent'), desc('vm.descAbsent', { driver: view.driver.name }), { key: 'vm.install', primary: true, disabled: false })
         : only(tag('idle', 'vm.absent'), desc('vm.descNoPackage'));
     case 'nodriver': return only(tag('bad', 'vm.error'), desc('vm.descNoDriver'));
     case 'problem': return only(tag('bad', 'vm.error'), desc('vm.descProblem', { code: device.code }));

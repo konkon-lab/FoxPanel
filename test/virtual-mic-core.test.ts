@@ -3,7 +3,7 @@
 // 后端用假的(缓冲关掉之后读写都抛出，装驱动由测试决定什么时候、以什么结果装完)，计时器用 node:test 的假计时器。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { VirtualMicDeviceKind, VirtualMicEndpoint, VirtualMicSetup, VirtualMicSetupAction, VirtualMicState, VirtualMicView } from '../src/shared/types.ts';
+import type { VirtualMicDeviceKind, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetup, VirtualMicSetupAction, VirtualMicState, VirtualMicView } from '../src/shared/types.ts';
 import type { BackendMic, InstallOutcome } from '../src/main/virtual-mic/backend.ts';
 import { FADE_SAMPLES } from '../src/main/virtual-mic/feed.ts';
 import { OFFSET } from '../src/main/virtual-mic/layout.ts';
@@ -12,6 +12,8 @@ import { FakeDriver } from './virtual-mic-helpers.ts';
 
 // 第 index 支的录音设备默认显示的名字
 const nameOf = (index: number): string => (index === 0 ? 'Test Mic' : `Test Mic ${index + 1}`);
+
+const DRIVER: VirtualMicDriver = { name: 'Test Driver', vendor: 'Test Vendor', site: 'https://driver.example', terms: 'donationware', included: true };
 
 // 第 index 支在系统中的情况(不附带其他值的几种)
 const mic = (index: number, kind: Exclude<VirtualMicDeviceKind, 'problem' | 'playbackoff'>, endpoint: VirtualMicEndpoint | null = null): BackendMic => ({
@@ -36,7 +38,7 @@ const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve)
 
 // 起一个 VirtualMic：麦克风 0 的缓冲是一个假驱动的(断开之后再接上的是同一块)，别的还没准备好(openError 给了时抛出它)。
 // mics 是 scan 给出的各支，不给时一支都没有
-function rig(t: TestContext, setup: { mics?: BackendMic[]; included?: boolean; readsCapture?: boolean; openError?: Error; scanError?: Error } = {}) {
+function rig(t: TestContext, setup: { mics?: BackendMic[]; driver?: VirtualMicDriver | null; readsCapture?: boolean; openError?: Error; scanError?: Error } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const clock = { now: 0 };
   const driver = new FakeDriver();
@@ -53,7 +55,7 @@ function rig(t: TestContext, setup: { mics?: BackendMic[]; included?: boolean; r
   };
   const vm = new VirtualMic({
     backend: {
-      included: setup.included !== false,
+      driver: setup.driver === undefined ? DRIVER : setup.driver,
       readsCapture: setup.readsCapture !== false,
       name: nameOf,
       scan: () => {
@@ -122,7 +124,7 @@ const warns = (r: Rig): [string, string][] => r.logs.filter(l => l.level === 'wa
 test('没装：只列编号 0 那一支(absent，名字是后端给的默认名字)，给组件的状态里没有麦克风，两份状态各告诉一次', t => {
   const r = rig(t);
   assert.deepEqual(r.mic.view(), {
-    driverIncluded: true,
+    driver: DRIVER,
     mics: [{ index: 0, name: 'Test Mic', device: { kind: 'absent' }, ready: false, capturing: false, endpoint: null }],
     setup: { running: null, last: null },
   });
@@ -133,9 +135,9 @@ test('没装：只列编号 0 那一支(absent，名字是后端给的默认名�
   r.mic.stop();
 });
 
-test('程序里没有驱动的安装包：driverIncluded 为假，不记日志', t => {
-  const r = rig(t, { included: false });
-  assert.equal(r.mic.view().driverIncluded, false);
+test('没有驱动可用：给主窗口的状态里 driver 为 null，不记日志', t => {
+  const r = rig(t, { driver: null });
+  assert.equal(r.mic.view().driver, null);
   assert.deepEqual(r.logs, []);
   r.mic.stop();
 });
@@ -303,7 +305,7 @@ test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗�
   assert.deepEqual(r.mic.view().setup, done);
   assert.equal(r.views.length, 3, '装完告诉一次');
   assert.deepEqual(r.views.at(-1), {
-    driverIncluded: true,
+    driver: DRIVER,
     mics: [{ index: 0, name: 'Test Mic', device: { kind: 'running' }, ready: true, capturing: false, endpoint: { state: 'active', db: 0, mute: false } }],
     setup: done,
   });
@@ -389,20 +391,22 @@ test('装驱动：正在装时再要装、要重新装都不做，各记一行�
   r.mic.stop();
 });
 
-test('装驱动：程序没带安装包时不装，记一行', t => {
-  const r = rig(t, { included: false });
-  const views = r.views.length;
-  r.mic.act({ action: 'install' });
-  r.mic.act({ action: 'reinstall' });
-  assert.deepEqual(r.installs, []);
-  assert.deepEqual(warns(r).slice(-2), [
-    ['', 'virtual microphone: driver install ignored: no driver package is included'],
-    ['', 'virtual microphone: driver reinstall ignored: no driver package is included'],
-  ]);
-  assert.deepEqual(r.mic.view().setup, { running: null, last: null });
-  assert.equal(r.views.length, views);
-  r.mic.stop();
-});
+for (const driver of [null, { ...DRIVER, included: false }]) {
+  test(`装驱动：${driver ? '程序没带安装包' : '没有驱动可用'}时不装，记一行`, t => {
+    const r = rig(t, { driver });
+    const views = r.views.length;
+    r.mic.act({ action: 'install' });
+    r.mic.act({ action: 'reinstall' });
+    assert.deepEqual(r.installs, []);
+    assert.deepEqual(warns(r).slice(-2), [
+      ['', 'virtual microphone: driver install ignored: no driver package is included'],
+      ['', 'virtual microphone: driver reinstall ignored: no driver package is included'],
+    ]);
+    assert.deepEqual(r.mic.view().setup, { running: null, last: null });
+    assert.equal(r.views.length, views);
+    r.mic.stop();
+  });
+}
 
 test('装驱动：停下之后才装完，只记下结果和日志，不再查、不接声音缓冲、不告诉主窗口', async t => {
   const r = rig(t);

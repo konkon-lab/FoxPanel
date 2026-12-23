@@ -2,7 +2,7 @@
 // 仅有一支麦克风(编号 0)。核心续写至一条软件线(soft-line.ts)，本文件按节拍将线中的采样送入播放端点的流(render.ts)。
 // 线无法得知是否有程序在录音，其他程序也可向同一播放端点播放。端点按驱动写入的设备接口名字识别，不受用户重命名端点影响。
 
-import type { VirtualMicDevice, VirtualMicEndpointState as EndpointState, VirtualMicSetupAction } from '../../shared/types.ts';
+import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpointState as EndpointState, VirtualMicSetupAction } from '../../shared/types.ts';
 import { errorText } from '../../shared/util.ts';
 import { openRender, type RenderStream } from './audio-client.ts';
 import type { BackendMic, InstallOutcome, MicBackend } from './backend.ts';
@@ -13,6 +13,7 @@ import { SoftLine } from './soft-line.ts';
 export const CABLE_INTERFACE = 'VB-Audio Virtual Cable';   // 驱动写入的设备接口名字
 export const CABLE_NAME = 'CABLE Output';                  // 录音端点默认显示的名字：系统中不存在该线时使用
 export const CABLE_PLAYBACK = 'CABLE Input';               // 写入声音所经的播放端点的名称
+export const CABLE_DRIVER = { name: 'VB-CABLE', vendor: 'VB-Audio', site: 'https://vb-cable.com', terms: 'donationware' } as const satisfies Omit<VirtualMicDriver, 'included'>;
 const SPEAKERS = 1;                                        // 外形为扬声器的播放端点(EndpointFormFactor 的 Speakers)：线的两个播放端点中使用此项
 const MIC = 0;                                             // 该线对应的麦克风编号
 
@@ -67,7 +68,7 @@ export function cableBackend(deps: CableDeps): MicBackend {
   let broken = false;                     // 流已出错，尚未经 scan 告知核心
 
   return {
-    included: deps.included,
+    driver: { ...CABLE_DRIVER, included: deps.included },
     readsCapture: false,
     name: () => CABLE_NAME,
     scan() {
