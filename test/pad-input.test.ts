@@ -228,7 +228,7 @@ test('清单：手柄输入面板切分为输入栏(跟随头显)、左手按键
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'pad-input', 'component.json'), 'utf8')));
   if (!r.ok) assert.fail(r.errors.join('；'));
   const { panel, enabled, requires, main, window } = r.manifest;
-  assert.deepEqual([enabled, requires, main, window, panel?.width, panel?.height, panel?.focusable], [false, { keyboard: {}, panels: { optional: true }, components: { optional: true } }, 'main.js', 'window.js', 600, 340, false]);
+  assert.deepEqual([enabled, requires, main, window, panel?.width, panel?.height, panel?.focusable], [false, { keyboard: {}, [T9_KEYS]: {}, panels: { optional: true }, components: { optional: true } },'main.js', 'window.js', 600, 340, false]);
   assert.deepEqual(panel?.pieces.map(p => [p.anchor, p.rect]), [
     ['head', [0, 280, 416, 60]], ['left', [0, 0, 160, 230]], ['right', [160, 0, 160, 230]], ['right', [320, 0, 280, 280]],
   ]);

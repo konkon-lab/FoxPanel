@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
-import { readPreinstalled } from '../src/main/components/settings.ts';
+import { openDependencies, readPreinstalled } from '../src/main/components/settings.ts';
 import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
@@ -150,6 +150,23 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
   assert.deepEqual([...new Set(named.map(r => `${r.form} ${r.of ?? ''}`))].sort(), ['data keyboard', 'part candidates', 'part layout', 'part sidebutton', 'part sidepage', 'part textfield']);
   for (const r of named) assert.deepEqual(Object.keys(isObject(r.label) ? r.label : {}).sort(), [...LOCALES].sort(), r.id);
   assert.deepEqual(rows.filter(r => r.single !== undefined).map(r => [r.id, r.single]), [['yanuo.candidates', 'slot:candidates'], ['yanuo.textfield', 'slot:textfield']]);
+});
+
+test('预装组件的面板：启用手柄输入后多一块它的面板，页面里的服务只有输入法；停用九宫格键盘后它不算在用，打开它时连带打开九宫格键盘，语言的开关不变', t => {
+  const PAD = 'yanuo.pad-input';
+  const KEYS = 'yanuo.layout-t9';
+  const LANG = 'yanuo.lang-t9';
+  const store = install(t);
+  const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall.filter(id => id !== PAD) };
+  const plan = store.panelPlans(on).find(p => p.id === PAD) ?? assert.fail('没有手柄输入面板的计划');
+  // 九宫格键盘是键盘面板的部件：不加载进手柄输入的页面，它要的按键渲染同样不加载
+  assert.deepEqual([plan.parts, plan.services.map(c => c.id)], [{}, [IME]]);
+  const off: ComponentSettings = { ...on, off: [...on.off, KEYS, LANG] };
+  assert.ok(!store.active(off).some(c => c.manifest.id === PAD));
+  const need = store.rows(off, () => false).find(r => r.id === PAD)?.requires?.find(r => r.name === 't9-keys');
+  assert.deepEqual([need?.id, need?.on], [KEYS, false]);
+  const opened = openDependencies(off, PAD, store.loaded);
+  assert.deepEqual(opened.off, off.off.filter(id => id !== KEYS));
 });
 
 test('预装组件的面板：停用输入法后键盘面板仍存在，插槽中仅保留不使用 kb 的部件，不含服务，无法访问 keyboard', t => {

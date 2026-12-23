@@ -263,7 +263,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 |---|---|---|---|
 | `keys` | `yanuo.keys` | 键盘面板的页面 | 只有布局 JSON 的布局组件(清单写 `renderer: "keys"`、`requires: { "keys": {} }`，宿主把它包成等 `keys` 的插件、把数据交给 `keys.mount`)；九宫格键盘(`requires`，在页面里 `inject` `keys`) |
 | `full-keys` | `yanuo.layout-d68` | 没有服务对象：布局名(全键盘)。布局组件在 `provides` 里写自己是哪一类键盘，同名的用选用的那个(规则和别的服务名一样) | 预装的拼音、英文、日文、韩文、小鹤双拼五种语言和 Windows 输入法组件(`requires`)：输入法按当前语言要的布局名告诉面板键区用哪个布局 |
-| `t9-keys` | `yanuo.layout-t9` | 没有服务对象：布局名(九宫格)。页面代码自己画键 | 预装的九宫格拼音(`requires`) |
+| `t9-keys` | `yanuo.layout-t9` | 没有服务对象：布局名(九宫格)。页面代码自己画键 | 预装的九宫格拼音、手柄输入(`requires`) |
 | `keyboard` | `yanuo.ime` | 远程服务：提供方在独立的组件进程；它的页面部分在键盘面板的页面里把它包成 `kb` 服务 | 候选栏、输入框、按键渲染、侧栏页、粘贴按钮、九宫格键盘(`requires`，在页面里 `inject: ['kb']`)；手柄输入(`requires`，在面板页面里 `inject` `kb`，在组件进程里 `ctx.relay.use('keyboard')`)；语音输入、Windows 输入法(可选，在组件进程里 `ctx.relay.use('keyboard')`) |
 | `output` | `yanuo.chatbox`、`yanuo.tts` | 远程服务：发送目标，登记了的同时都在用 | 输入法组件(可选，清单里写 `every`，`ctx.relay.every('output')`) |
 | `keyboard-engine` | `yanuo.windows-ime` | 远程服务：外接输入引擎，同名的提供者里选用的那个生效 | 输入法组件(可选，`ctx.relay.use('keyboard-engine')`) |

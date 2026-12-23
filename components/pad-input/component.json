@@ -20,6 +20,7 @@
   "enabled": false,
   "requires": {
     "keyboard": {},
+    "t9-keys": {},
     "panels": { "optional": true },
     "components": { "optional": true }
   },

@@ -169,6 +169,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | 九宫格拼音 | | `t9-keys`、`keyboard` | |
 | 输入法组件 | `keyboard` | | `output`(`every`)、`dictation`、`translation`、`keyboard-engine`、`components` |
 | Windows 输入法 | `keyboard-engine` | `full-keys` | `keyboard` |
+| 手柄输入 | | `keyboard`、`t9-keys` | `panels`、`components` |
 | SteamVR 组件 | `panels` | | |
 | 语音合成 | `output` | | `synthesizer`、`dashboard` |
 | 语音输入 | `dictation` | | `recognizer`、`keyboard`、`osc` |
