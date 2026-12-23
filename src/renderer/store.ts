@@ -1,7 +1,7 @@
 // 主窗口状态：设置、组件列表、更新、版本、数据文件夹、状态栏数据、运行日志；数据来自主进程。
 
 import { markRaw, reactive } from 'vue';
-import { textOf } from '../shared/manifest.ts';
+import { ownNameIn } from '../shared/names.ts';
 import { plainApi } from '../shared/util.ts';
 import { DEFAULT_APP, DEFAULT_MARKET, LOG_KEEP, type ComponentList, type Locale, type LogEntry, type Settings, type SysStats, type UpdateState } from '../shared/types.ts';
 
@@ -56,5 +56,5 @@ export async function initStore(): Promise<void> {
 // 组件的名字：重命名过的优先，否则是清单里按界面语言的名字；没有这个组件时显示 id
 export const componentName = (id: string, locale: Locale): string => {
   const row = store.comps.rows.find(r => r.id === id);
-  return row ? store.settings.components.names[id] || textOf(row.name, locale) : id;
+  return row ? ownNameIn(row, { rows: store.comps.rows, packs: store.comps.packs, names: store.settings.components.names, locale }) : id;
 };
