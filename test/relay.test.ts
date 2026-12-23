@@ -6,6 +6,7 @@ import { Senders } from '../src/main/senders.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
 import { IPC } from '../src/shared/types.ts';
 import { fromProcess } from '../components/_shared/caller.ts';
+import { ManualClock } from './manual-clock.ts';
 
 type Invoke = Extract<ToProcess, { t: 'rvInvoke' }>;
 
@@ -46,7 +47,7 @@ interface Rig {
   provides: Record<string, string[]>;        // 组件 id → 清单的 provides
   every: Set<string>;                        // 全部提供者都用的服务名
   logs: string[];                            // 写出的日志(「级别 来源: 内容」)
-  clock: { now: number };
+  clock: ManualClock;                        // 调用的超时和警告的限频用的时钟
   pageStates: [number, string, unknown][];   // 发给页面的状态(页面、名字、状态)
   pageWho: (string | null)[];                // 和 pageStates 一一对应：一起发的生效提供方的组件 id
   // 以 sender 这个页面的身份调页面一侧的通道
@@ -62,7 +63,7 @@ function rig(): Rig {
   const provides: Record<string, string[]> = { 'a.ime': ['keyboard'], 'b.ime': ['keyboard'], 'a.clock': ['clock'] };
   const every = new Set<string>();
   const logs: string[] = [];
-  const clock = { now: 1_000_000 };
+  const clock = new ManualClock();
   const pageStates: [number, string, unknown][] = [];
   const pageWho: (string | null)[] = [];
   const log = (text: string, level = 'info', source = ''): void => { logs.push(`${level} ${source}: ${text}`); };
@@ -71,7 +72,7 @@ function rig(): Rig {
     // 此测试环境中生效的提供者为顺序最前者
     serving: name => (every.has(name) ? undefined : order.find(id => provides[id]?.includes(name))),
     isEvery: name => every.has(name),
-    senders, log, now: () => clock.now,
+    senders, log, setTimer: clock.setTimer, now: clock.now,
     toPage: (id, name, state, provider) => {
       pageStates.push([id, name, state]);
       pageWho.push(provider);
@@ -80,7 +81,7 @@ function rig(): Rig {
   const handlers = new Map<string, IpcHandler>();
   relay.registerIpc(createIpc({
     ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: (channel, fn) => handlers.set(channel, fn) },
-    senders, log, now: () => clock.now,
+    senders, log, now: clock.now,
   }));
   const fire: Rig['fire'] = (channel, sender, ...args) => {
     const fn = handlers.get(channel);
@@ -395,8 +396,7 @@ test('调用：附带核心填写的调用者；带 req 的等待提供方返回
   assert.equal(ime.invokes().length, 5);
 });
 
-test('超时：15 秒没回的调用按失败回，之后才到的结果不算；按时回了的不超时', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('超时：15 秒没回的调用按失败回，之后才到的结果不算；按时回了的不超时', async () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
@@ -407,21 +407,19 @@ test('超时：15 秒没回的调用按失败回，之后才到的结果不算�
   const rejected = assert.rejects(fromPage, /调用 keyboard\.slow 超时/);
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 2, name: 'keyboard', method: 'quick', args: [] }, user);
   const [slow, , quick] = ime.invokes();
-  t.mock.timers.tick(CALL_MS - 1);
+  r.clock.advance(CALL_MS - 1);
   r.relay.message({ t: 'rvResult', req: quick?.req ?? -1, value: 'done' }, ime);
   assert.deepEqual(user.replies, [[2, 'done']]);
-  t.mock.timers.tick(1);
+  r.clock.advance(1);
   assert.deepEqual(user.replies, [[2, 'done'], [1, null, '调用 keyboard.slow 超时']]);
   await rejected;
   // 超时之后才到的结果、过了很久：都不回
   r.relay.message({ t: 'rvResult', req: slow?.req ?? -1, value: 'late' }, ime);
-  t.mock.timers.tick(CALL_MS * 4);
+  r.clock.advance(CALL_MS * 4);
   assert.equal(user.replies.length, 2);
 });
 
-test('参数过大：存成 JSON 超过 64 KB 的调用不转给提供方，带 req 的按失败回，并写警告(同一个调用方 10 秒一次)', async t => {
-  // 未超限的调用无人响应：避免其超时计时阻塞测试
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('参数过大：存成 JSON 超过 64 KB 的调用不转给提供方，带 req 的按失败回，并写警告(同一个调用方 10 秒一次)', async () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
@@ -446,10 +444,10 @@ test('参数过大：存成 JSON 超过 64 KB 的调用不转给提供方，带 
   assert.equal(r.fire(IPC.relayCall, SHELL, 'keyboard', 'insert', [`${fits}x`], false), undefined);
   assert.deepEqual(r.logs.slice(1), ['warn a.shell: call to keyboard refused: arguments are over 64 KB']);
   // 10 秒后同一个调用方再超：再写一行
-  r.clock.now += 9_999;
+  r.clock.advance(9_999);
   r.relay.message({ t: 'rvCall', component: 'a.user', name: 'keyboard', method: 'insert', args: [`${fits}x`] }, user);
   assert.equal(r.logs.length, 2);
-  r.clock.now += 1;
+  r.clock.advance(1);
   r.relay.message({ t: 'rvCall', component: 'a.user', name: 'keyboard', method: 'insert', args: [`${fits}x`] }, user);
   assert.equal(r.logs.length, 3);
   // BigInt 按十进制数字算大小；类型数组按字节数算：未超限的照常转发
@@ -461,8 +459,7 @@ test('参数过大：存成 JSON 超过 64 KB 的调用不转给提供方，带 
   assert.equal(ime.invokes().length, 3);
 });
 
-test('参数里有普通数据以外的值(Map、Set、Error、正则、循环引用，单独的或嵌在对象里的)：算不出大小，不转给提供方', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('参数里有普通数据以外的值(Map、Set、Error、正则、循环引用，单独的或嵌在对象里的)：算不出大小，不转给提供方', async () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
@@ -495,8 +492,7 @@ test('参数里有普通数据以外的值(Map、Set、Error、正则、循环�
   assert.equal(ime.invokes()[0]?.args, plain);
 });
 
-test('方法名：只收字母、数字、下划线、$ 组成、不以数字开头、最长 64 个字符的；别的不转给提供方，带 req 的按失败回，并写警告(同一个调用方 10 秒一次)', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('方法名：只收字母、数字、下划线、$ 组成、不以数字开头、最长 64 个字符的；别的不转给提供方，带 req 的按失败回，并写警告(同一个调用方 10 秒一次)', async () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
@@ -518,8 +514,7 @@ test('方法名：只收字母、数字、下划线、$ 组成、不以数字开
   assert.deepEqual(ime.invokes().map(m => m.method), good);
 });
 
-test('提供方进程退出：状态变 null 并通知订阅方，等它回结果的调用按失败回；它的订阅也清掉；重新登记后照常', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('提供方进程退出：状态变 null 并通知订阅方，等它回结果的调用按失败回；它的订阅也清掉；重新登记后照常', async () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const clock = fakeHost('a.clock');
@@ -552,7 +547,7 @@ test('提供方进程退出：状态变 null 并通知订阅方，等它回结�
   assert.equal(ime.posted.length, before);
   assert.deepEqual(user.states('clock'), ['12:00', '12:01']);
   // 失败回过的调用到了超时时间不回第二次；clock 的调用仍在等待
-  t.mock.timers.tick(CALL_MS);
+  r.clock.advance(CALL_MS);
   assert.deepEqual(user.replies.slice(1), [[3, null, '没有提供 keyboard 的组件'], [2, null, '调用 clock.slow 超时']]);
   // 进程重启后重新登记、发布：订阅方收到新状态，调用到新的登记
   serve(r, ime, 'a.ime', 'keyboard', { text: '' });
@@ -562,8 +557,7 @@ test('提供方进程退出：状态变 null 并通知订阅方，等它回结�
   assert.deepEqual(ime.invokes().at(-1)?.args, ['again']);
 });
 
-test('不等结果的调用：交给核心即结束，按发出先后送达提供方，不占请求号、不超时；与等结果的调用交替发送时仍保持顺序', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('不等结果的调用：交给核心即结束，按发出先后送达提供方，不占请求号、不超时；与等结果的调用交替发送时仍保持顺序', () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
@@ -579,7 +573,7 @@ test('不等结果的调用：交给核心即结束，按发出先后送达提�
   assert.deepEqual(got.map(m => m.req !== undefined), Array.from({ length: 20 }, (_, i) => i % 5 === 0));
   assert.ok(got.every(m => m.req !== undefined || !('req' in m)));
   // 过了超时时间：只有等结果的四个按超时回
-  t.mock.timers.tick(CALL_MS);
+  r.clock.advance(CALL_MS);
   assert.deepEqual(user.replies.map(x => x[0]), [100, 105, 110, 115]);
   // 无提供方时：不等结果的予以丢弃，不作任何返回
   r.relay.hostGone(ime);
@@ -891,8 +885,7 @@ test('全部提供方的名单：未发布或发布 undefined 的状态均为 nu
   assert.deepEqual(lists(user, 'keyboard').slice(at), [blank]);
 });
 
-test('等多久：调用写的 wait 夹在 15 秒到 60 秒之间；不写、不是有限的正数时 15 秒', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('等多久：调用写的 wait 夹在 15 秒到 60 秒之间；不写、不是有限的正数时 15 秒', () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
@@ -902,31 +895,30 @@ test('等多久：调用写的 wait 夹在 15 秒到 60 秒之间；不写、不
   waits.forEach((wait, i) => r.relay.message({ t: 'rvCall', component: 'a.user', req: i + 1, name: 'keyboard', method: 'slow', args: [], wait: wait as number }, user));
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 10, name: 'keyboard', method: 'slow', args: [] }, user);
   const timedOut = (): unknown[] => user.replies.map(x => x[0]);
-  t.mock.timers.tick(CALL_MS - 1);
+  r.clock.advance(CALL_MS - 1);
   assert.deepEqual(timedOut(), []);
   // 15 秒：比它短的、不合格的、没写的
-  t.mock.timers.tick(1);
+  r.clock.advance(1);
   assert.deepEqual(timedOut(), [2, 4, 5, 6, 7, 8, 9, 10]);
   // 45 秒：写了 45 秒的
-  t.mock.timers.tick(30_000 - 1);
+  r.clock.advance(30_000 - 1);
   assert.equal(user.replies.length, 8);
-  t.mock.timers.tick(1);
+  r.clock.advance(1);
   assert.deepEqual(user.replies.at(-1), [1, null, '调用 keyboard.slow 超时']);
   // 60 秒：写得更长的
-  t.mock.timers.tick(15_000 - 1);
+  r.clock.advance(15_000 - 1);
   assert.equal(user.replies.length, 9);
-  t.mock.timers.tick(1);
+  r.clock.advance(1);
   assert.deepEqual(user.replies.at(-1), [3, null, '调用 keyboard.slow 超时']);
   // 等的时间里回了的照常交回
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 11, name: 'keyboard', method: 'slow', args: [], wait: 45_000 }, user);
-  t.mock.timers.tick(44_999);
+  r.clock.advance(44_999);
   r.relay.message({ t: 'rvResult', req: ime.invokes().at(-1)?.req ?? -1, value: 'in time' }, ime);
   assert.deepEqual(user.replies.at(-1), [11, 'in time']);
   assert.deepEqual(r.logs, []);
 });
 
-test('超时之后才到的结果：不回给发起方，写一行警告(来源是提供方，同一个方法 10 秒一次)；指定提供方的调用一样；提供方进程退出后不再保留记录', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('超时之后才到的结果：不回给发起方，写一行警告(来源是提供方，同一个方法 10 秒一次)；指定提供方的调用一样；提供方进程退出后不再保留记录', () => {
   const r = rig();
   const a = fakeHost('a.ime');
   const b = fakeHost('b.ime');
@@ -940,7 +932,7 @@ test('超时之后才到的结果：不回给发起方，写一行警告(来源�
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 3, name: 'keyboard', method: 'slow', args: [] }, user);
   const [first, second] = b.invokes();
   const [slow] = a.invokes();
-  t.mock.timers.tick(45_000);
+  r.clock.advance(45_000);
   assert.deepEqual(user.replies, [[3, null, '调用 keyboard.slow 超时'], [1, null, '调用 keyboard.synthesize 超时'], [2, null, '调用 keyboard.synthesize 超时']]);
   assert.deepEqual(r.logs, []);
   // 其他进程以该请求号返回：不计，不记录警告
@@ -954,25 +946,24 @@ test('超时之后才到的结果：不回给发起方，写一行警告(来源�
   r.relay.message({ t: 'rvResult', req: slow?.req ?? -1, value: 1 }, a);
   assert.deepEqual([user.replies.length, r.logs.slice(1)], [3, [`warn a.ime: ${late('slow')}`]]);
   // 同一请求号再次返回：已不保留记录，超过 10 秒也不记录
-  r.clock.now += 10_000;
+  r.clock.advance(10_000);
   r.relay.message({ t: 'rvResult', req: first?.req ?? -1, value: 'again' }, b);
   assert.equal(r.logs.length, 2);
   // 过了 10 秒又有一次：再写一行
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 4, name: 'keyboard', to: 'b.ime', method: 'synthesize', args: [] }, user);
-  t.mock.timers.tick(CALL_MS);
+  r.clock.advance(CALL_MS);
   r.relay.message({ t: 'rvResult', req: b.invokes().at(-1)?.req ?? -1, value: 'late' }, b);
   assert.deepEqual([user.replies.at(-1), r.logs.slice(2)], [[4, null, '调用 keyboard.synthesize 超时'], [`warn b.ime: ${late('synthesize')}`]]);
   // 提供方的进程退出：超时的调用不再保留记录，此后以该请求号返回的不记录警告
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 5, name: 'keyboard', to: 'b.ime', method: 'synthesize', args: [] }, user);
-  t.mock.timers.tick(CALL_MS);
-  r.clock.now += 10_000;
+  r.clock.advance(CALL_MS);
+  r.clock.advance(10_000);
   r.relay.hostGone(b);
   r.relay.message({ t: 'rvResult', req: b.invokes().at(-1)?.req ?? -1, value: 'late' }, b);
   assert.equal(r.logs.length, 3);
 });
 
-test('未完成的调用：最前的提供方变更时仅未指定提供方的按失败返回，指定的照常等待结果；指定的登记被撤销或重新登记、组件停用、进程退出、发起方退订全部提供方时才失败', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('未完成的调用：最前的提供方变更时仅未指定提供方的按失败返回，指定的照常等待结果；指定的登记被撤销或重新登记、组件停用、进程退出、发起方退订全部提供方时才失败', () => {
   const r = rig();
   const a = fakeHost('a.ime');
   const b = fakeHost('b.ime');
@@ -1034,8 +1025,7 @@ test('未完成的调用：最前的提供方变更时仅未指定提供方的�
   assert.deepEqual(other.replies, []);
 });
 
-test('发起调用的进程退出：清除其未完成的调用，此后提供方的返回和超时均不再发给它，也不记录警告；其他进程的调用不受影响', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('发起调用的进程退出：清除其未完成的调用，此后提供方的返回和超时均不再发给它，也不记录警告；其他进程的调用不受影响', () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
@@ -1050,7 +1040,7 @@ test('发起调用的进程退出：清除其未完成的调用，此后提供�
   // 进程重启后请求号重新编号：此前的结果返回时会匹配错误，因此均不返回
   r.relay.message({ t: 'rvResult', req: one?.req ?? -1, value: 'stale' }, ime);
   r.relay.message({ t: 'rvResult', req: three?.req ?? -1, value: 'ok' }, ime);
-  t.mock.timers.tick(CALL_MAX_MS);
+  r.clock.advance(CALL_MAX_MS);
   assert.deepEqual([user.replies, other.replies, r.logs], [[], [[1, 'ok']], []]);
 });
 
@@ -1153,15 +1143,14 @@ test('页面：无权访问某服务名期间不向其发送，订阅保留；�
   assert.equal(r.pageStates.length, told);
 });
 
-test('超时的调用最多保留 256 条记录：更早的调用此后即使提供方返回也不记录警告', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('超时的调用最多保留 256 条记录：更早的调用此后即使提供方返回也不记录警告', () => {
   const r = rig();
   const ime = fakeHost('a.ime');
   const user = fakeHost('a.user');
   serve(r, ime, 'a.ime', 'keyboard', {});
   // 方法名各不相同：警告的限频按方法分开算
   for (let i = 0; i < 258; i++) r.relay.message({ t: 'rvCall', component: 'a.user', req: i + 1, name: 'keyboard', method: `m${i}`, args: [] }, user);
-  t.mock.timers.tick(CALL_MS);
+  r.clock.advance(CALL_MS);
   assert.equal(user.replies.length, 258);
   const sent = ime.invokes();
   for (const i of [0, 1, 2, 257]) r.relay.message({ t: 'rvResult', req: sent[i]?.req ?? -1, value: i }, ime);

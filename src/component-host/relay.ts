@@ -53,7 +53,8 @@ export interface RelayPart {
   invoke(m: Extract<ToProcess, { t: 'rvInvoke' }>): void;            // 宿主转来的一次调用
 }
 
-export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo): RelayPart {
+// now 是当前时间(毫秒)，不等结果的调用出错时日志的限频用
+export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo, now: () => number): RelayPart {
   const remotes = new Map<string, RemoteEntry>();
   const everies = new Map<string, EveryEntry>();
   const served = new ServedTable(first, guard);       // 提供侧：本进程里组件的登记
@@ -184,10 +185,10 @@ export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo):
     const failed = (e: unknown): void => {
       if (req !== undefined) return post({ t: 'rvResult', req, error: errorText(e) || '出错' });
       const key = `${m.name}\n${m.component}`;
-      const now = Date.now();
+      const time = now();
       const last = tellLogged.get(key);
-      if (last !== undefined && Math.abs(now - last) < TELL_LOG_MS) return;
-      tellLogged.set(key, now);
+      if (last !== undefined && Math.abs(time - last) < TELL_LOG_MS) return;
+      tellLogged.set(key, time);
       logError(m.component, `${m.name}.${m.method}`, e);
     };
     const impl = served.impl(m.name, m.component);

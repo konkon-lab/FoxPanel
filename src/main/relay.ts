@@ -27,7 +27,8 @@ export interface RelayDeps {
   // 把状态和生效提供方的组件 id(没有时 null)发给一个页面(webContents 的 id)
   toPage(id: number, name: string, state: unknown, provider: string | null): void;
   log: Log;
-  now?(): number;   // 当前时间(毫秒)，警告的限频用；不给时用系统时钟
+  setTimer(fn: () => void, ms: number): () => void;   // 过 ms 毫秒调 fn；返回取消函数
+  now(): number;                                      // 当前时间(毫秒)，警告的限频用
 }
 
 // 一个登记了的提供方：所在的进程、组件 id、它最近发布的状态(没发布过为 null)、已通知其的生效状态(未通知过为 null)
@@ -51,13 +52,13 @@ interface CallAsk {
 }
 
 // 等提供方回结果的一次调用：name 是服务名，direct = 指定了提供方、发起的进程订阅着全部提供方，
-// from 是发起的组件进程(页面和核心发的为 null)
+// from 是发起的组件进程(页面和核心发的为 null)，cancelTimer 取消超时的计时
 interface Pending {
   name: string;
   provider: Provider;
   direct: boolean;
   from: RelayHost | null;
-  timer: NodeJS.Timeout;
+  cancelTimer(): void;
   done: Done;
 }
 
@@ -155,7 +156,7 @@ export class ServiceRelay {
       const served = p.direct ? every.includes(p.provider) : p.provider === serving;
       if (served && (!p.direct || (p.from !== null && subscribed?.has(p.from) === true))) continue;
       this.pending.delete(req);
-      clearTimeout(p.timer);
+      p.cancelTimer();
       p.done(null, served ? `没有订阅 ${name} 的全部提供方` : `提供 ${name} 的组件已停止`);
     }
   }
@@ -324,12 +325,12 @@ export class ServiceRelay {
     const invoke = { t: 'rvInvoke' as const, name, component: provider.component, method, args: list, caller };
     if (!done) return provider.host.post(invoke);
     const req = ++this.nextReq;
-    const timer = setTimeout(() => {
+    const cancelTimer = this.deps.setTimer(() => {
       this.pending.delete(req);
       this.expire(req, { host: provider.host, component: provider.component, name, method });
       done(null, `调用 ${name}.${method} 超时`);
     }, waitMs(ask.wait));
-    this.pending.set(req, { name, provider, direct, from, timer, done });
+    this.pending.set(req, { name, provider, direct, from, cancelTimer, done });
     provider.host.post({ ...invoke, req });
   }
 
@@ -351,7 +352,7 @@ export class ServiceRelay {
     const p = this.pending.get(req);
     if (!p || p.provider.host !== host) return;
     this.pending.delete(req);
-    clearTimeout(p.timer);
+    p.cancelTimer();
     if (typeof error === 'string') p.done(null, error);
     else p.done(value);
   }
@@ -397,7 +398,7 @@ export class ServiceRelay {
     for (const [req, p] of [...this.pending]) {
       if (p.from !== host) continue;
       this.pending.delete(req);
-      clearTimeout(p.timer);
+      p.cancelTimer();
     }
     for (const [req, late] of [...this.late]) if (late.host === host) this.late.delete(req);
     for (const users of [this.hostUsers, this.everyUsers]) {

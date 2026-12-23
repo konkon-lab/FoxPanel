@@ -138,6 +138,8 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
     isEvery: name => components.active.isEvery(name),
     senders,
     toPage: (page, name, state, provider) => platform.sendTo(page, IPC.relayEvent, name, state, provider),
+    setTimer: clock.setTimer,
+    now: clock.now,
     log,
   });
 
