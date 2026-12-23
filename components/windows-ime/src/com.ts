@@ -1,6 +1,7 @@
 // COM 的调用：建对象、按虚表槽位调方法、查接口、释放；给 TSF 的回调对象(ComCallbacks)。只在 64 位 Windows 上用。
 
 import koffi from 'koffi';
+import { IUnknown } from './tsf-slots.ts';
 
 // 接口指针、窗口句柄等原生指针
 export type Pointer = bigint;
@@ -43,7 +44,7 @@ export function apartment(): () => void {
 
 const signatures = new Map<string, ReturnType<typeof koffi.proto>>();
 
-// COM 接口的第一个指针指向虚表，虚表中的方法都以接口自身为首个参数。
+// COM 接口的第一个指针指向虚表，虚表中的方法都以接口自身为首个参数。slot 是方法在虚表里的序号，取自 tsf-slots.ts 的各接口
 export function method(self: Pointer, slot: number, args: string[], ...values: unknown[]): number {
   const key = args.join(',');
   let signature = signatures.get(key);
@@ -66,11 +67,11 @@ export function instance(clsid: Buffer, iid: Buffer): Pointer {
 // QueryInterface：对象没有这个接口时返回 0
 export function query(self: Pointer, iid: Buffer): Pointer {
   const out = Buffer.alloc(8);
-  return method(self, 0, ['void *', 'void *'], iid, out) === 0 ? out.readBigUInt64LE() : 0n;
+  return method(self, IUnknown.QueryInterface, ['void *', 'void *'], iid, out) === 0 ? out.readBigUInt64LE() : 0n;
 }
 
 export function release(self: Pointer): void {
-  if (self) method(self, 2, []);
+  if (self) method(self, IUnknown.Release, []);
 }
 
 type Callback = readonly [args: string[], invoke: (...args: Pointer[]) => number];

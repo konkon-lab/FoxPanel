@@ -7,6 +7,10 @@ import { apartment, check, ComCallbacks, guid, guidText, instance, method, query
 import { strike, type KeyEvent } from './keystroke.ts';
 import type { SystemInput, SystemProfile } from './methods.ts';
 import { InputWindow, modifierHeld } from './input-window.ts';
+import {
+  IEnumTfInputProcessorProfiles, ITfCandidateListUIElement, ITfCompartment, ITfCompartmentMgr, ITfContext, ITfDocumentMgr, ITfInputProcessorProfileMgr,
+  ITfInputProcessorProfiles, ITfRange, ITfRangeACP, ITfSource, ITfThreadMgrEx, ITfUIElementMgr,
+} from './tsf-slots.ts';
 
 const THREAD = guid('529a9e6b-6587-4f23-ab9e-9c7d683e3c50');
 const THREAD_EX = guid('3e90ade3-7594-4cb0-bb58-69628f5f458c');
@@ -61,13 +65,13 @@ export function usableInputs(): SystemInput[] {
     names = query(manager, INPUT_PROFILES);
     if (!names) throw new Error('TSF 缺少 COM 接口 ITfInputProcessorProfiles');
     const out = Buffer.alloc(8);
-    check(method(manager, 6, ['uint16_t', 'void *'], 0, out), 'ITfInputProcessorProfileMgr::EnumProfiles');
+    check(method(manager, ITfInputProcessorProfileMgr.EnumProfiles, ['uint16_t', 'void *'], 0, out), 'ITfInputProcessorProfileMgr::EnumProfiles');
     list = out.readBigUInt64LE();
     const inputs: SystemInput[] = [];
     const item = Buffer.alloc(PROFILE_BYTES);
     const fetched = Buffer.alloc(4);
     for (let i = 0; i < PROFILES_MAX; i++) {
-      if (method(list, 4, ['uint32_t', 'void *', 'void *'], 1, item, fetched) !== 0 || fetched.readUInt32LE() !== 1) break;
+      if (method(list, IEnumTfInputProcessorProfiles.Next, ['uint32_t', 'void *', 'void *'], 1, item, fetched) !== 0 || fetched.readUInt32LE() !== 1) break;
       // dwProfileType 为 TF_PROFILETYPE_INPUTPROCESSOR，catid 是键盘类，dwCaps 有 TF_IPP_CAPS_UIELEMENTENABLED，dwFlags 有 TF_IPP_FLAG_ENABLED
       const usable = item.readUInt32LE(0) === 1 && item.subarray(40, 56).equals(KEYBOARD_TIP)
         && (item.readUInt32LE(64) & 4) !== 0 && (item.readUInt32LE(80) & 2) !== 0;
@@ -76,7 +80,7 @@ export function usableInputs(): SystemInput[] {
       const service = item.subarray(8, 24);
       const profile = item.subarray(24, 40);
       const text = Buffer.alloc(8);
-      if (method(names, 12, ['void *', 'uint16_t', 'void *', 'void *'], service, language, profile, text) !== 0) continue;
+      if (method(names, ITfInputProcessorProfiles.GetLanguageProfileDescription, ['void *', 'uint16_t', 'void *', 'void *'], service, language, profile, text) !== 0) continue;
       const bstr = text.readBigUInt64LE();
       if (!bstr) continue;
       let name = '';
@@ -104,18 +108,18 @@ function pointer(self: Pointer, slot: number, types: string[], values: unknown[]
 
 function rangeText(range: Pointer, cookie: number): string {
   if (!range) return '';
-  const cursor = pointer(range, 23, [], [], 'ITfRange::Clone');
+  const cursor = pointer(range, ITfRange.Clone, [], [], 'ITfRange::Clone');
   const size = 1024;
   const text = Buffer.alloc(size * 2);
   const sizeOut = Buffer.alloc(4);
   const chunks: string[] = [];
   try {
     for (let offset = 0; offset < 65536; offset += size) {
-      check(method(cursor, 3, ['uint32_t', 'uint32_t', 'void *', 'uint32_t', 'void *'], cookie, 0, text, size, sizeOut), 'ITfRange::GetText');
+      check(method(cursor, ITfRange.GetText, ['uint32_t', 'uint32_t', 'void *', 'uint32_t', 'void *'], cookie, 0, text, size, sizeOut), 'ITfRange::GetText');
       const count = sizeOut.readUInt32LE();
       chunks.push(text.toString('utf16le', 0, count * 2));
       if (count < size) return chunks.join('');
-      check(method(cursor, 8, ['uint32_t', 'int32_t', 'void *', 'void *'], cookie, count, sizeOut, null), 'ITfRange::ShiftStart');
+      check(method(cursor, ITfRange.ShiftStart, ['uint32_t', 'int32_t', 'void *', 'void *'], cookie, count, sizeOut, null), 'ITfRange::ShiftStart');
       if (sizeOut.readInt32LE() !== count) throw new Error('TSF 组字范围无法移动');
     }
     throw new Error('TSF 输入文字超出长度限制');
@@ -126,14 +130,15 @@ function extent(range: Pointer): number | null {
   const acp = query(range, RANGE_ACP);
   if (!acp) return null;
   const start = Buffer.alloc(4);
-  try { return method(acp, 25, ['void *', 'void *'], start, Buffer.alloc(4)) < 0 ? null : start.readInt32LE(); }
+  try { return method(acp, ITfRangeACP.GetExtent, ['void *', 'void *'], start, Buffer.alloc(4)) < 0 ? null : start.readInt32LE(); }
   finally { release(acp); }
 }
 
 function caret(context: Pointer, range: Pointer, cookie: number, length: number): number {
   const selection = Buffer.alloc(16);
   const fetched = Buffer.alloc(4);
-  if (method(context, 5, ['uint32_t', 'uint32_t', 'uint32_t', 'void *', 'void *'], cookie, 0xffffffff, 1, selection, fetched) < 0 || !fetched.readUInt32LE()) return length;
+  const got = method(context, ITfContext.GetSelection, ['uint32_t', 'uint32_t', 'uint32_t', 'void *', 'void *'], cookie, 0xffffffff, 1, selection, fetched);
+  if (got < 0 || !fetched.readUInt32LE()) return length;
   const selected = selection.readBigUInt64LE();
   if (!selected) return length;
   try {
@@ -146,16 +151,17 @@ function caret(context: Pointer, range: Pointer, cookie: number, length: number)
 // 只读输入法报告的当前页，保留页内序号。
 function candidatePage(list: Pointer): CandidateItem[] {
   const value = Buffer.alloc(4);
-  const count = method(list, 9, ['void *'], value) < 0 ? 0 : value.readUInt32LE();
-  if (!count || method(list, 12, ['void *', 'uint32_t', 'void *'], null, 0, value) < 0) return [];
+  const count = method(list, ITfCandidateListUIElement.GetCount, ['void *'], value) < 0 ? 0 : value.readUInt32LE();
+  if (!count || method(list, ITfCandidateListUIElement.GetPageIndex, ['void *', 'uint32_t', 'void *'], null, 0, value) < 0) return [];
   const total = value.readUInt32LE();
   let start = 0;
   let end = count;
   if (total) {
     if (total > 4096) return [];
     const pages = Buffer.alloc(total * 4);
-    if (method(list, 12, ['void *', 'uint32_t', 'void *'], pages, total, value) < 0 || value.readUInt32LE() !== total) return [];
-    if (method(list, 14, ['void *'], value) < 0 || value.readUInt32LE() >= total) return [];
+    const read = method(list, ITfCandidateListUIElement.GetPageIndex, ['void *', 'uint32_t', 'void *'], pages, total, value);
+    if (read < 0 || value.readUInt32LE() !== total) return [];
+    if (method(list, ITfCandidateListUIElement.GetCurrentPage, ['void *'], value) < 0 || value.readUInt32LE() >= total) return [];
     const page = value.readUInt32LE();
     start = pages.readUInt32LE(page * 4);
     if (page + 1 < total) end = Math.min(count, pages.readUInt32LE((page + 1) * 4));
@@ -164,7 +170,7 @@ function candidatePage(list: Pointer): CandidateItem[] {
   const out = Buffer.alloc(8);
   for (let i = start; i < Math.min(end, start + 200); i++) {
     out.fill(0);
-    if (method(list, 11, ['uint32_t', 'void *'], i, out) < 0) continue;
+    if (method(list, ITfCandidateListUIElement.GetString, ['uint32_t', 'void *'], i, out) < 0) continue;
     const string = out.readBigUInt64LE();
     if (!string) continue;
     try {
@@ -205,11 +211,12 @@ export class TsfInput {
       this.installUi(thread);
       this.installTrace(thread);
       const client = Buffer.alloc(4);
-      check(method(thread, 14, ['void *', 'uint32_t'], client, 4), 'ITfThreadMgrEx::ActivateEx');
-      this.shutdown.push(() => { method(thread, 4, []); });
-      const document = this.document = this.keep(pointer(thread, 5, [], [], 'ITfThreadMgr::CreateDocumentMgr'));
+      check(method(thread, ITfThreadMgrEx.ActivateEx, ['void *', 'uint32_t'], client, 4), 'ITfThreadMgrEx::ActivateEx');
+      this.shutdown.push(() => { method(thread, ITfThreadMgrEx.Deactivate, []); });
+      const document = this.document = this.keep(pointer(thread, ITfThreadMgrEx.CreateDocumentMgr, [], [], 'ITfThreadMgr::CreateDocumentMgr'));
       this.installDocument(document, client.readUInt32LE());
-      this.mode = this.keep(pointer(this.require(thread, COMPARTMENT_MANAGER), 3, ['void *'], [CONVERSION_MODE], 'ITfCompartmentMgr::GetCompartment'));
+      const compartments = this.require(thread, COMPARTMENT_MANAGER);
+      this.mode = this.keep(pointer(compartments, ITfCompartmentMgr.GetCompartment, ['void *'], [CONVERSION_MODE], 'ITfCompartmentMgr::GetCompartment'));
       this.language = profile.language;
       this.service = guid(profile.service);
       this.profile = guid(profile.profile);
@@ -238,19 +245,19 @@ export class TsfInput {
 
   private advise(source: Pointer, iid: Buffer, sink: Pointer): [Pointer, number] {
     const cookie = Buffer.alloc(4);
-    check(method(source, 3, ['void *', 'void *', 'void *'], iid, sink, cookie), 'ITfSource::AdviseSink');
+    check(method(source, ITfSource.AdviseSink, ['void *', 'void *', 'void *'], iid, sink, cookie), 'ITfSource::AdviseSink');
     return [source, cookie.readUInt32LE()];
   }
 
   private unadvise([source, cookie]: [Pointer, number]): void {
-    method(source, 4, ['uint32_t'], cookie);
+    method(source, ITfSource.UnadviseSink, ['uint32_t'], cookie);
   }
 
   private installUi(thread: Pointer): void {
     const manager = this.require(thread, UI_MANAGER);
     const candidates = (id: number): boolean => {
       const out = Buffer.alloc(8);
-      if (method(manager, 6, ['uint32_t', 'void *'], id, out) < 0) return false;
+      if (method(manager, ITfUIElementMgr.GetUIElement, ['uint32_t', 'void *'], id, out) < 0) return false;
       const element = out.readBigUInt64LE();
       if (!element) return false;
       const list = query(element, CANDIDATES);
@@ -320,10 +327,11 @@ export class TsfInput {
       [['void *'], () => 0],
     ]);
     const out = Buffer.alloc(8);
-    check(method(document, 3, ['uint32_t', 'uint32_t', 'void *', 'void *', 'void *'], client, 0, owner, out, Buffer.alloc(4)), 'ITfDocumentMgr::CreateContext');
+    const created = method(document, ITfDocumentMgr.CreateContext, ['uint32_t', 'uint32_t', 'void *', 'void *', 'void *'], client, 0, owner, out, Buffer.alloc(4));
+    check(created, 'ITfDocumentMgr::CreateContext');
     const context = this.keep(out.readBigUInt64LE());
-    check(method(document, 4, ['void *'], context), 'ITfDocumentMgr::Push');
-    this.shutdown.push(() => { method(document, 5, ['uint32_t'], 1); });
+    check(method(document, ITfDocumentMgr.Push, ['void *'], context), 'ITfDocumentMgr::Push');
+    this.shutdown.push(() => { method(document, ITfDocumentMgr.Pop, ['uint32_t'], 1); });
     const result = this.result.interface(TRANSITORY_SINK, [
       [['void *', 'uint32_t', 'void *', 'void *', 'void *'], (_s, ctx, cookie, committed, composition, consumed) => {
         koffi.encode(consumed, 'int32_t', 0);
@@ -331,8 +339,8 @@ export class TsfInput {
           const before = Buffer.alloc(4);
           const after = Buffer.alloc(4);
           const compare = ['uint32_t', 'void *', 'int32_t', 'void *'];
-          check(method(committed, 19, compare, cookie, composition, 0, before), 'ITfRange::CompareEnd');
-          check(method(committed, 18, compare, cookie, composition, 1, after), 'ITfRange::CompareStart');
+          check(method(committed, ITfRange.CompareEnd, compare, cookie, composition, 0, before), 'ITfRange::CompareEnd');
+          check(method(committed, ITfRange.CompareStart, compare, cookie, composition, 1, after), 'ITfRange::CompareStart');
           if (before.readInt32LE() > 0 && after.readInt32LE() < 0) return 0;
         }
         this.data.composition = rangeText(composition!, Number(cookie));
@@ -345,23 +353,23 @@ export class TsfInput {
     const subscription = this.advise(this.require(document, SOURCE), TRANSITORY_SINK, result);
     this.shutdown.push(() => this.unadvise(subscription));
     const compartments = this.require(document, COMPARTMENT_MANAGER);
-    const enabled = this.keep(pointer(compartments, 3, ['void *'], [TRANSITORY], 'ITfCompartmentMgr::GetCompartment'));
+    const enabled = this.keep(pointer(compartments, ITfCompartmentMgr.GetCompartment, ['void *'], [TRANSITORY], 'ITfCompartmentMgr::GetCompartment'));
     const variant = Buffer.alloc(24);
     variant.writeUInt16LE(3); // VT_I4
     variant.writeInt32LE(1, 8); // TF_TRANSITORYEXTENSION_FLOATING
-    check(method(enabled, 3, ['uint32_t', 'void *'], client, variant), 'ITfCompartment::SetValue');
-    this.shutdown.push(() => { method(compartments, 4, ['uint32_t', 'void *'], client, TRANSITORY); });
+    check(method(enabled, ITfCompartment.SetValue, ['uint32_t', 'void *'], client, variant), 'ITfCompartment::SetValue');
+    this.shutdown.push(() => { method(compartments, ITfCompartmentMgr.ClearCompartment, ['uint32_t', 'void *'], client, TRANSITORY); });
   }
 
   private activateProfile(): void {
-    const activate = method(this.profiles, 3, ['uint32_t', 'uint16_t', 'void *', 'void *', 'void *', 'uint32_t'],
+    const activate = method(this.profiles, ITfInputProcessorProfileMgr.ActivateProfile, ['uint32_t', 'uint16_t', 'void *', 'void *', 'void *', 'uint32_t'],
       1, this.language, this.service, this.profile, null, 0x10000004); // FORPROCESS | DONTCARECURRENTINPUTLANGUAGE
     check(activate, '无法在组件进程中激活 Windows 输入法');
   }
 
   private get chosenProfile(): boolean {
     const data = Buffer.alloc(PROFILE_BYTES);
-    if (method(this.profiles, 10, ['void *', 'void *'], KEYBOARD_TIP, data) !== 0) return false;
+    if (method(this.profiles, ITfInputProcessorProfileMgr.GetActiveProfile, ['void *', 'void *'], KEYBOARD_TIP, data) !== 0) return false;
     return data.subarray(8, 24).equals(this.service) && data.subarray(24, 40).equals(this.profile);
   }
 
@@ -377,9 +385,9 @@ export class TsfInput {
     }
     this.active = true;
     const previous = Buffer.alloc(8);
-    check(method(this.thread, 9, ['void *', 'void *', 'void *'], this.window.handle, this.document, previous), 'ITfThreadMgr::AssociateFocus');
+    check(method(this.thread, ITfThreadMgrEx.AssociateFocus, ['void *', 'void *', 'void *'], this.window.handle, this.document, previous), 'ITfThreadMgr::AssociateFocus');
     release(previous.readBigUInt64LE());
-    check(method(this.thread, 8, ['void *'], this.document), 'ITfThreadMgr::SetFocus');
+    check(method(this.thread, ITfThreadMgrEx.SetFocus, ['void *'], this.document), 'ITfThreadMgr::SetFocus');
     if (!this.chosenProfile) throw new Error('Windows 未激活所选输入法');
     this.settle();
     return true;
@@ -391,7 +399,7 @@ export class TsfInput {
     const value = Buffer.alloc(24); // VARIANT
     for (const from = performance.now(); performance.now() - from < READY_WAIT_MS; this.window.wait(5)) {
       this.window.pump();
-      if (method(this.mode, 4, ['void *'], value) === 0 && value.readUInt16LE() !== 0) return;
+      if (method(this.mode, ITfCompartment.GetValue, ['void *'], value) === 0 && value.readUInt16LE() !== 0) return;
     }
   }
 
@@ -436,9 +444,9 @@ export class TsfInput {
       try { this.cancel(); } catch { /* 继续关闭输入上下文 */ }
       this.active = false;
       const previous = Buffer.alloc(8);
-      method(this.thread, 9, ['void *', 'void *', 'void *'], this.window.handle, null, previous);
+      method(this.thread, ITfThreadMgrEx.AssociateFocus, ['void *', 'void *', 'void *'], this.window.handle, null, previous);
       release(previous.readBigUInt64LE());
-      method(this.thread, 8, ['void *'], null);
+      method(this.thread, ITfThreadMgrEx.SetFocus, ['void *'], null);
     }
     this.window.restore();
     this.data = this.empty();
