@@ -74,7 +74,11 @@ export function release(self: Pointer): void {
   if (self) method(self, IUnknown.Release, []);
 }
 
+// 一个接口的方法在虚表里的序号(tsf-slots.ts 的一项)
+type Slots = Readonly<Record<string, number>> & typeof IUnknown;
 type Callback = readonly [args: string[], invoke: (...args: Pointer[]) => number];
+// 一个接口除 IUnknown 三个方法之外的各方法的实现，按方法名给出，一个不少
+type Callbacks<S extends Slots> = Readonly<Record<Exclude<keyof S, keyof typeof IUnknown>, Callback>>;
 
 // COM 回调与其虚表都留在创建它们的 STA；断开 TSF 后才能注销回调。
 export class ComCallbacks {
@@ -84,9 +88,10 @@ export class ComCallbacks {
   private refs = 1;
   private error: unknown;
 
-  interface(iid: Buffer, callbacks: Callback[]): Pointer {
-    const common: Callback[] = [
-      [['void *', 'void *'], (_self, requested, out) => {
+  // 建一个接口的虚表，返回接口指针；各方法按 slots 里的序号写入虚表
+  interface<S extends Slots>(iid: Buffer, slots: S, callbacks: Callbacks<S>): Pointer {
+    const common: Record<keyof typeof IUnknown, Callback> = {
+      QueryInterface: [['void *', 'void *'], (_self, requested, out) => {
         const bytes = koffi.decode(requested, 'uint8_t', 16) as Uint8Array;
         const key = Buffer.from(bytes).toString('hex');
         const address = key === unknown.toString('hex') ? this.base : this.objects.get(key)?.address ?? 0n;
@@ -95,11 +100,16 @@ export class ComCallbacks {
         this.refs++;
         return 0;
       }],
-      [[], () => ++this.refs],
-      [[], () => --this.refs],
-    ];
-    const table = Buffer.alloc((common.length + callbacks.length) * 8);
-    for (const [i, [args, invoke]] of [...common, ...callbacks].entries()) {
+      AddRef: [[], () => ++this.refs],
+      Release: [[], () => --this.refs],
+    };
+    const all: Readonly<Record<string, Callback | undefined>> = { ...common, ...callbacks };
+    const methods = Object.entries(slots);
+    const table = Buffer.alloc(methods.length * 8);
+    for (const [name, slot] of methods) {
+      const callback = all[name];
+      if (!callback) throw new Error(`未实现 ${name}`);
+      const [args, invoke] = callback;
       const routine = koffi.register((...values: Pointer[]) => {
         try { return invoke(...values); } catch (e) {
           this.error ??= e;
@@ -107,7 +117,7 @@ export class ComCallbacks {
         }
       }, koffi.pointer(koffi.proto('int32_t', ['void *', ...args])));
       this.routines.push(routine);
-      table.writeBigUInt64LE(routine, i * 8);
+      table.writeBigUInt64LE(routine, slot * 8);
     }
     const object = Buffer.alloc(8);
     object.writeBigUInt64LE(koffi.address(table));

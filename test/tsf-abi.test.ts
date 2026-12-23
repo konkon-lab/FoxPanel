@@ -39,6 +39,52 @@ test('各接口的序号从 0 起连续，前三个方法是 IUnknown 的', () =
   }
 });
 
+test('组件实现的接口：各回调在虚表里的序号', () => {
+  const own = (slots: Readonly<Record<string, number>>): string[] => Object.keys(slots).slice(3);
+  assert.deepEqual([
+    own(SLOTS.ITfUIElementSink), own(SLOTS.ITfKeyTraceEventSink), own(SLOTS.ITfContextOwner), own(SLOTS.ITfContextOwnerCompositionSink), own(SLOTS.ITfTransitoryExtensionSink),
+  ], [
+    ['BeginUIElement', 'UpdateUIElement', 'EndUIElement'],
+    ['OnKeyTraceDown', 'OnKeyTraceUp'],
+    ['GetACPFromPoint', 'GetTextExt', 'GetScreenExt', 'GetStatus', 'GetWnd', 'GetAttribute'],
+    ['OnStartComposition', 'OnUpdateComposition', 'OnEndComposition'],
+    ['OnTransitoryExtensionUpdated'],
+  ]);
+});
+
+test('回调对象的虚表按序号排列，和给出回调的次序无关；QueryInterface 取得同一对象的其他接口', { skip: process.platform !== 'win32' }, async () => {
+  const { ComCallbacks, guid, method, query, release } = await import('../components/windows-ime/src/com.ts');
+  const calls: string[] = [];
+  const callbacks = new ComCallbacks();
+  const args = ['uintptr_t', 'intptr_t'];
+  const TRACE = guid('1cd4c13b-1c36-4191-a70a-7f3e611f367d');
+  const COMPOSITION = guid('5f20aa40-b57a-4f34-96ab-3576f377cc79');
+  try {
+    const trace = callbacks.interface(TRACE, SLOTS.ITfKeyTraceEventSink, {
+      OnKeyTraceUp: [args, (_self, key) => { calls.push(`up ${Number(key)}`); return 0; }],
+      OnKeyTraceDown: [args, (_self, key) => { calls.push(`down ${Number(key)}`); return 1; }],
+    });
+    const composition = callbacks.interface(COMPOSITION, SLOTS.ITfContextOwnerCompositionSink, {
+      OnEndComposition: [['void *'], () => { calls.push('end'); return 0; }],
+      OnStartComposition: [['void *', 'void *'], () => { calls.push('start'); return 0; }],
+      OnUpdateComposition: [['void *', 'void *'], () => { throw new Error('回调出错'); }],
+    });
+    assert.deepEqual([method(trace, 3, args, 65, 0), method(trace, 4, args, 66, 0)], [1, 0]);
+    assert.deepEqual([method(composition, 3, ['void *', 'void *'], null, null), method(composition, 5, ['void *'], null)], [0, 0]);
+    assert.deepEqual(calls, ['down 65', 'up 66', 'start', 'end']);
+    assert.equal(query(trace, COMPOSITION), composition);
+    assert.equal(query(composition, guid('00000000-0000-0000-c000-000000000046')), trace);   // IUnknown 是第一个接口
+    assert.equal(query(trace, guid('4ea48a35-60ae-446f-8fd6-e6a8d82459f7')), 0n);
+    release(trace);
+    callbacks.check();
+    // 回调里抛出的错误在 check 时给出，不经过调用方
+    assert.ok(method(composition, 4, ['void *', 'void *'], null, null) < 0);
+    assert.throws(() => callbacks.check(), /回调出错/);
+  } finally {
+    callbacks.close();
+  }
+});
+
 test('源码按方法名取序号，不写数字', () => {
   for (const file of ['com.ts', 'tsf.ts']) {
     assert.deepEqual(source(file).match(/\b(?:method|pointer)\((?:[^,()]|\([^()]*\))+,\s*\d+/g), null, file);

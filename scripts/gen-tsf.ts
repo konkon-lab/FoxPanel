@@ -25,6 +25,12 @@ export const INTERFACES: readonly (readonly [name: string, file: string])[] = [
   ['ITfSource', 'um/msctf.h'],
   ['ITfUIElementMgr', 'um/msctf.h'],
   ['ITfCandidateListUIElement', 'um/msctf.h'],
+  // 由组件实现、交给 TSF 调用的接口
+  ['ITfUIElementSink', 'um/msctf.h'],
+  ['ITfKeyTraceEventSink', 'um/msctf.h'],
+  ['ITfContextOwner', 'um/msctf.h'],
+  ['ITfContextOwnerCompositionSink', 'um/msctf.h'],
+  ['ITfTransitoryExtensionSink', 'um/msctf.h'],
 ];
 
 // 已安装的最新一版 Windows SDK 的 Include 目录；未安装时为 null

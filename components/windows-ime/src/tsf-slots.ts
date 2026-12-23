@@ -91,3 +91,28 @@ export const ITfCandidateListUIElement = {
   GetDocumentMgr: 8, GetCount: 9, GetSelection: 10, GetString: 11,
   GetPageIndex: 12, SetPageIndex: 13, GetCurrentPage: 14,
 } as const;
+
+export const ITfUIElementSink = {
+  QueryInterface: 0, AddRef: 1, Release: 2, BeginUIElement: 3,
+  UpdateUIElement: 4, EndUIElement: 5,
+} as const;
+
+export const ITfKeyTraceEventSink = {
+  QueryInterface: 0, AddRef: 1, Release: 2, OnKeyTraceDown: 3,
+  OnKeyTraceUp: 4,
+} as const;
+
+export const ITfContextOwner = {
+  QueryInterface: 0, AddRef: 1, Release: 2, GetACPFromPoint: 3,
+  GetTextExt: 4, GetScreenExt: 5, GetStatus: 6, GetWnd: 7,
+  GetAttribute: 8,
+} as const;
+
+export const ITfContextOwnerCompositionSink = {
+  QueryInterface: 0, AddRef: 1, Release: 2, OnStartComposition: 3,
+  OnUpdateComposition: 4, OnEndComposition: 5,
+} as const;
+
+export const ITfTransitoryExtensionSink = {
+  QueryInterface: 0, AddRef: 1, Release: 2, OnTransitoryExtensionUpdated: 3,
+} as const;

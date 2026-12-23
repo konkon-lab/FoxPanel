@@ -8,8 +8,9 @@ import { strike, type KeyEvent } from './keystroke.ts';
 import type { SystemInput, SystemProfile } from './methods.ts';
 import { InputWindow, modifierHeld } from './input-window.ts';
 import {
-  IEnumTfInputProcessorProfiles, ITfCandidateListUIElement, ITfCompartment, ITfCompartmentMgr, ITfContext, ITfDocumentMgr, ITfInputProcessorProfileMgr,
-  ITfInputProcessorProfiles, ITfRange, ITfRangeACP, ITfSource, ITfThreadMgrEx, ITfUIElementMgr,
+  IEnumTfInputProcessorProfiles, ITfCandidateListUIElement, ITfCompartment, ITfCompartmentMgr, ITfContext, ITfContextOwner, ITfContextOwnerCompositionSink,
+  ITfDocumentMgr, ITfInputProcessorProfileMgr, ITfInputProcessorProfiles, ITfKeyTraceEventSink, ITfRange, ITfRangeACP, ITfSource, ITfThreadMgrEx,
+  ITfTransitoryExtensionSink, ITfUIElementMgr, ITfUIElementSink,
 } from './tsf-slots.ts';
 
 const THREAD = guid('529a9e6b-6587-4f23-ab9e-9c7d683e3c50');
@@ -267,26 +268,26 @@ export class TsfInput {
         return true;
       } finally { release(list); release(element); }
     };
-    const sink = this.ui.interface(UI_SINK, [
-      [['uint32_t', 'void *'], (_self, token, show) => {
+    const sink = this.ui.interface(UI_SINK, ITfUIElementSink, {
+      BeginUIElement: [['uint32_t', 'void *'], (_self, token, show) => {
         if (candidates(Number(token))) {
           this.uiId = Number(token);
           koffi.encode(show, 'int32_t', 0);
         }
         return 0;
       }],
-      [['uint32_t'], (_self, token) => {
+      UpdateUIElement: [['uint32_t'], (_self, token) => {
         if (this.uiId === Number(token)) candidates(Number(token));
         return 0;
       }],
-      [['uint32_t'], (_self, token) => {
+      EndUIElement: [['uint32_t'], (_self, token) => {
         if (this.uiId === Number(token)) {
           this.uiId = null;
           this.data.candidates = [];
         }
         return 0;
       }],
-    ]);
+    });
     const entry = this.advise(this.require(thread, SOURCE), UI_SINK, sink);
     this.shutdown.push(() => this.unadvise(entry));
   }
@@ -297,10 +298,10 @@ export class TsfInput {
       this.events.push({ at: 'input', up, key: Number(key) });
       return 0;
     };
-    const sink = this.trace.interface(KEY_TRACE, [
-      [['uintptr_t', 'intptr_t'], seen(false)],
-      [['uintptr_t', 'intptr_t'], seen(true)],
-    ]);
+    const sink = this.trace.interface(KEY_TRACE, ITfKeyTraceEventSink, {
+      OnKeyTraceDown: [['uintptr_t', 'intptr_t'], seen(false)],
+      OnKeyTraceUp: [['uintptr_t', 'intptr_t'], seen(true)],
+    });
     const entry = this.advise(this.require(thread, SOURCE), KEY_TRACE, sink);
     this.shutdown.push(() => this.unadvise(entry));
   }
@@ -309,31 +310,31 @@ export class TsfInput {
     const rect = Buffer.alloc(16);
     rect.writeInt32LE(1, 8);
     rect.writeInt32LE(1, 12);
-    const owner = this.owner.interface(OWNER, [
-      [['void *', 'uint32_t', 'void *'], () => E_NOTIMPL],
-      [['int32_t', 'int32_t', 'void *', 'void *'], (_s, _start, _end, out, clipped) => {
+    const owner = this.owner.interface(OWNER, ITfContextOwner, {
+      GetACPFromPoint: [['void *', 'uint32_t', 'void *'], () => E_NOTIMPL],
+      GetTextExt: [['int32_t', 'int32_t', 'void *', 'void *'], (_s, _start, _end, out, clipped) => {
         koffi.encode(out, 'uint8_t', rect, rect.length);
         koffi.encode(clipped, 'int32_t', 0);
         return 0;
       }],
-      [['void *'], (_s, out) => { koffi.encode(out, 'uint8_t', rect, rect.length); return 0; }],
-      [['void *'], (_s, out) => { koffi.encode(out, 'uint64_t', 0n); return 0; }],
-      [['void *'], (_s, out) => { koffi.encode(out, 'uint64_t', this.window.handle); return 0; }],
-      [['void *', 'void *'], () => E_NOTIMPL],
-    ]);
-    this.owner.interface(COMPOSITION_SINK, [
-      [['void *', 'void *'], (_s, _view, accepted) => { koffi.encode(accepted, 'int32_t', 1); return 0; }],
-      [['void *', 'void *'], () => 0],
-      [['void *'], () => 0],
-    ]);
+      GetScreenExt: [['void *'], (_s, out) => { koffi.encode(out, 'uint8_t', rect, rect.length); return 0; }],
+      GetStatus: [['void *'], (_s, out) => { koffi.encode(out, 'uint64_t', 0n); return 0; }],
+      GetWnd: [['void *'], (_s, out) => { koffi.encode(out, 'uint64_t', this.window.handle); return 0; }],
+      GetAttribute: [['void *', 'void *'], () => E_NOTIMPL],
+    });
+    this.owner.interface(COMPOSITION_SINK, ITfContextOwnerCompositionSink, {
+      OnStartComposition: [['void *', 'void *'], (_s, _view, accepted) => { koffi.encode(accepted, 'int32_t', 1); return 0; }],
+      OnUpdateComposition: [['void *', 'void *'], () => 0],
+      OnEndComposition: [['void *'], () => 0],
+    });
     const out = Buffer.alloc(8);
     const created = method(document, ITfDocumentMgr.CreateContext, ['uint32_t', 'uint32_t', 'void *', 'void *', 'void *'], client, 0, owner, out, Buffer.alloc(4));
     check(created, 'ITfDocumentMgr::CreateContext');
     const context = this.keep(out.readBigUInt64LE());
     check(method(document, ITfDocumentMgr.Push, ['void *'], context), 'ITfDocumentMgr::Push');
     this.shutdown.push(() => { method(document, ITfDocumentMgr.Pop, ['uint32_t'], 1); });
-    const result = this.result.interface(TRANSITORY_SINK, [
-      [['void *', 'uint32_t', 'void *', 'void *', 'void *'], (_s, ctx, cookie, committed, composition, consumed) => {
+    const result = this.result.interface(TRANSITORY_SINK, ITfTransitoryExtensionSink, {
+      OnTransitoryExtensionUpdated: [['void *', 'uint32_t', 'void *', 'void *', 'void *'], (_s, ctx, cookie, committed, composition, consumed) => {
         koffi.encode(consumed, 'int32_t', 0);
         if (committed && composition) {
           const before = Buffer.alloc(4);
@@ -349,7 +350,7 @@ export class TsfInput {
         if (committed) koffi.encode(consumed, 'int32_t', 1);
         return 0;
       }],
-    ]);
+    });
     const subscription = this.advise(this.require(document, SOURCE), TRANSITORY_SINK, result);
     this.shutdown.push(() => this.unadvise(subscription));
     const compartments = this.require(document, COMPARTMENT_MANAGER);
