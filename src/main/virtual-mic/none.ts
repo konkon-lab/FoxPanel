@@ -1,8 +1,9 @@
-// 无驱动可用时的后端：不存在任何虚拟麦克风，也不提供安装。
+// 无驱动可用时的后端：不存在任何虚拟麦克风，也不提供安装和卸载。
 
-import type { MicBackend } from './backend.ts';
+import type { InstallOutcome, MicBackend } from './backend.ts';
 
 export function noBackend(): MicBackend {
+  const unsupported = (): Promise<InstallOutcome> => Promise.resolve({ kind: 'failed', step: 'unsupported', error: 'no driver is available', code: 0 });
   return {
     driver: null,
     readsCapture: false,
@@ -12,6 +13,7 @@ export function noBackend(): MicBackend {
     close: () => undefined,
     service: () => undefined,
     resetGain: () => false,
-    install: () => Promise.resolve({ kind: 'failed', step: 'unsupported', error: 'no driver is available', code: 0 }),
+    install: unsupported,
+    uninstall: unsupported,
   };
 }

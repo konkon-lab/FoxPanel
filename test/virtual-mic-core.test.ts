@@ -87,6 +87,7 @@ function rig(t: TestContext, setup: { mics?: BackendMic[]; driver?: VirtualMicDr
         return true;
       },
       install: action => new Promise<InstallOutcome>((finish, fail) => void installs.push({ action, finish, fail })),
+      uninstall: () => assert.fail('核心不卸载驱动'),
     },
     now: () => clock.now,
     pid: 42,

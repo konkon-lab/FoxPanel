@@ -24,6 +24,7 @@ export interface CableDeps {
   openStream(): RenderStream | null;                   // 在线的播放端点上打开一条流；无在用的播放端点时为 null，无法打开时抛出
   resetGain(): boolean;                                // 线的录音端点音量恢复为 0 dB 并取消静音；无在用的录音端点时为 false
   install(): Promise<InstallOutcome>;                  // 以管理员身份运行驱动的安装程序并等待其结束
+  uninstall(): Promise<InstallOutcome>;                // 以管理员身份运行同一安装程序卸载驱动并等待其结束
 }
 
 // 设备接口的名字是否属于该线(移除 Windows 添加的序号后比较)
@@ -106,6 +107,7 @@ export function cableBackend(deps: CableDeps): MicBackend {
     install: (action: VirtualMicSetupAction) => (action === 'install'
       ? deps.install()
       : Promise.resolve({ kind: 'failed', step: 'unsupported', error: 'reinstalling this driver is not supported', code: 0 })),
+    uninstall: () => deps.uninstall(),
   };
 }
 

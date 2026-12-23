@@ -22,7 +22,11 @@ if (!capture) throw new Error('没有找到在用的 VB-CABLE 录音端点');
 
 const logs: string[] = [];
 const mic = new VirtualMic({
-  backend: cableBackend({ included: false, ...cableSystem, install: () => Promise.resolve({ kind: 'cancelled' }) }),
+  backend: cableBackend({
+    included: false, ...cableSystem,
+    install: () => Promise.resolve({ kind: 'cancelled' }),
+    uninstall: () => Promise.resolve({ kind: 'cancelled' }),
+  }),
   now: () => performance.now(),
   pid: process.pid,
   log: (text, level = 'info') => void logs.push(`${level} ${text}`),

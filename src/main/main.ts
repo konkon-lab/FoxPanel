@@ -229,26 +229,32 @@ function installDriver(hwnd: bigint): Promise<InstallOutcome> {
   );
 }
 
-// 虚拟麦克风的后端：Windows 上为 VB-CABLE，安装程序位于程序目录的 vendor/vbcable 中；其他系统上无驱动
-function micBackend(): MicBackend {
+// 虚拟麦克风的后端：Windows 上为 VB-CABLE，安装程序位于程序目录的 vendor/vbcable 中；其他系统上无驱动。
+// owner 给出系统确认窗口的所有者(窗口的句柄)，无所有者时为 0
+function micBackend(owner: () => bigint): MicBackend {
   if (process.platform !== 'win32') return noBackend();
-  return cableBackend({ included: fs.existsSync(CABLE_SETUP), ...cableSystem, install: () => installDriver(mainWindow.nativeHandle()) });
+  return cableBackend({
+    included: fs.existsSync(CABLE_SETUP),
+    ...cableSystem,
+    install: () => installDriver(owner()),
+    uninstall: () => uninstallCable(cableRun(owner()), { spawn: spawnHidden }),
+  });
 }
 
 // 附带安装、卸载驱动的开关启动时：不打开窗口，完成后以结果作为退出码
 function driverSetup(action: CableAction): Promise<number> {
-  if (process.platform !== 'win32') return Promise.resolve(EXIT.skipped);
+  const backend = micBackend(() => 0n);
   return runDriverSetup(action, {
-    included: fs.existsSync(CABLE_SETUP),
-    install: () => installDriver(0n),
-    uninstall: () => uninstallCable(cableRun(0n), { spawn: spawnHidden }),
+    included: backend.driver?.included === true,
+    install: () => backend.install('install'),
+    uninstall: () => backend.uninstall(),
   });
 }
 
 // 虚拟麦克风：提供给组件的状态变化时发送给各组件进程，提供给主窗口的状态变化时发送给主窗口
 function newVirtualMic(): VirtualMic {
   return new VirtualMic({
-    backend: micBackend(),
+    backend: micBackend(() => mainWindow.nativeHandle()),
     now: () => performance.now(),
     pid: process.pid,
     log,

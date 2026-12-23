@@ -131,7 +131,8 @@
 | `close(index)` | 断开：之后核心不再读写 `open` 给出的那块内存。每次给出内存之后核心都调一次(核心不接它时也调)；之后可以再 `open`，给出同一块或另一块 |
 | `service(now)` | 核心每次续写之后调一次：后端自己从缓冲里取采样时在这里取。出错时抛出 |
 | `resetGain(index)` | 录音音量恢复为 0 dB 并取消静音；没有在用的录音端点时为 `false`，出错时抛出 |
-| `install(action)` | 以管理员身份安装或重新安装驱动，等它结束，给出 `InstallOutcome` |
+| `install(action)` | 以管理员身份安装或重新安装驱动，等它结束，给出 `InstallOutcome`；不提供这个操作时按 `unsupported` 失败 |
+| `uninstall()` | 以管理员身份卸载驱动，等它结束，给出 `InstallOutcome`，不分驱动是谁装的；不提供时按 `unsupported` 失败。只有程序带卸载驱动的开关启动时用，核心和主窗口不卸载驱动 |
 
 `scan()` 给的每一支(`BackendMic`)：编号、录音设备此刻显示的名字、设备的情况 `device`(`{ kind }`，`problem` 另带问题码 `code`，`playbackoff` 另带播放端点的名称 `playback`)、驱动的版本(读不到时为空串)、录音端点(状态、音量、静音)。核心按 `device.kind` 行事：`running` 的接上缓冲，别的都断开。
 
