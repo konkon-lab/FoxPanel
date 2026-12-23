@@ -128,8 +128,8 @@ export type PanelRequest =
 
 // 宿主 → 组件进程
 export type ToProcess =
-  // 一条诊断摘要；token = 订阅号
-  | { t: 'diagnostic'; id: string; token: number; event: Diagnostic }
+  // 一条诊断摘要；component = 本进程里订阅的组件，token = 订阅号
+  | { t: 'diagnostic'; component: string; token: number; event: Diagnostic }
   // shared = 指向宿主所提供版本的模块(名字 → 地址)；dataDir = 数据文件夹；panels = 面板目录；run = 本次应用运行的标识
   | { t: 'load'; components: HostComponent[]; info: AppInfo; panels: PanelInfo[]; shared: Record<string, string>; dataDir: string; appDir: string; run: string }
   | { t: 'apply'; components: HostComponent[] }   // 进程启动后组件列表变了：只加载、卸载、重载变了的
@@ -154,48 +154,47 @@ export type ToProcess =
   | { t: 'rvInvoke'; req?: number; name: string; component: string; method: string; args: unknown[]; caller: Caller }
   | XrToProcess;
 
-// 组件进程 → 宿主
+// 组件进程 → 宿主。component = 发送该消息的组件 id；log、exception 来自进程自身时为空串
 export type FromProcess =
-  | { t: 'diagnostics'; id: string; token: number; action: 'watch' | 'stop' | 'reset' | 'ack'; event?: string }
-  | { t: 'exception'; id: string; stack: string }
-  | { t: 'loaded'; id: string; error?: string; stack?: string }
+  | { t: 'diagnostics'; component: string; token: number; action: 'watch' | 'stop' | 'reset' | 'ack'; event?: string }
+  | { t: 'exception'; component: string; stack: string }
+  | { t: 'loaded'; component: string; error?: string; stack?: string }
   | { t: 'stopped' }                                          // 收到 stop 后，全部组件已卸载
-  | { t: 'storage'; id: string; req: number; call: StorageOp }
+  | { t: 'storage'; component: string; req: number; call: StorageOp }
   | { t: 'bus'; channel: string; data: unknown }
-  | { t: 'log'; id: string; text: string; level?: LogLevel }
-  | { t: 'status'; id: string; item: unknown }                // 组件上报的状态栏一项，null = 去掉
-  | { t: 'state'; id: string; value: unknown }                // 组件发布的自己的状态(整份)，null = 清空(组件卸载完时发)
+  | { t: 'log'; component: string; text: string; level?: LogLevel }
+  | { t: 'status'; component: string; item: unknown }         // 组件上报的状态栏一项，null = 去掉
+  | { t: 'state'; component: string; value: unknown }         // 组件发布的自己的状态(整份)，null = 清空(组件卸载完时发)
   | PanelRequest
   | AppRequest
   | VirtualMicRequest
   | RelayRequest
   | XrRequest;
 
-// 一种消息的信封：by = 写着发送它的组件 id 的字段(没有的不带组件)，req = 必带请求号
+// 一种消息的信封：sender = 必带发送它的组件的 id(component)，req = 必带请求号
 interface Envelope {
-  by?: 'id' | 'component';
+  sender?: true;
   req?: true;
 }
 
-const BY_ID: Envelope = { by: 'id' };
-const BY_COMPONENT: Envelope = { by: 'component' };
+const SENDER: Envelope = { sender: true };
 
 const ENVELOPES: Record<FromProcess['t'], Envelope> = {
-  diagnostics: BY_ID, exception: BY_ID, loaded: BY_ID, stopped: {}, storage: { by: 'id', req: true }, bus: {}, log: BY_ID, status: BY_ID, state: BY_ID,
-  pnOpen: BY_COMPONENT, pnCanvas: BY_COMPONENT, pnResize: BY_COMPONENT, pnClose: BY_COMPONENT, pnRelease: BY_COMPONENT, pnInput: BY_COMPONENT, pnPaint: BY_COMPONENT, pnFps: BY_COMPONENT,
-  setOn: BY_COMPONENT, clipRead: { req: true }, clipWrite: {},
-  vmBegin: { by: 'component', req: true }, vmAudio: BY_COMPONENT, vmEnd: BY_COMPONENT, vmCancel: BY_COMPONENT, vmForget: BY_COMPONENT,
-  rvServe: BY_COMPONENT, rvClose: BY_COMPONENT, rvState: BY_COMPONENT, rvUse: {}, rvEvery: {}, rvCall: BY_COMPONENT, rvResult: { req: true },
-  xrAcquire: BY_COMPONENT, xrRelease: BY_COMPONENT,
+  diagnostics: SENDER, exception: SENDER, loaded: SENDER, stopped: {}, storage: { sender: true, req: true }, bus: {}, log: SENDER, status: SENDER, state: SENDER,
+  pnOpen: SENDER, pnCanvas: SENDER, pnResize: SENDER, pnClose: SENDER, pnRelease: SENDER, pnInput: SENDER, pnPaint: SENDER, pnFps: SENDER,
+  setOn: SENDER, clipRead: { req: true }, clipWrite: {},
+  vmBegin: { sender: true, req: true }, vmAudio: SENDER, vmEnd: SENDER, vmCancel: SENDER, vmForget: SENDER,
+  rvServe: SENDER, rvClose: SENDER, rvState: SENDER, rvUse: {}, rvEvery: {}, rvCall: SENDER, rvResult: { req: true },
+  xrAcquire: SENDER, xrRelease: SENDER,
 };
 const ENVELOPE_OF = new Map<unknown, Envelope>(Object.entries(ENVELOPES));
 
-// 组件进程发来的值是否为一条消息：种类认识，写发送组件的字段是字符串，必带的请求号是整数。
+// 组件进程发来的值是否为一条消息：种类认识，发送组件的 id 是字符串，必带的请求号是整数。
 // 只核对信封；其余字段的内容由处理这条消息的部分按外部输入收窄
 export function isFromProcess(raw: unknown): raw is FromProcess {
   if (!isObject(raw)) return false;
   const envelope = ENVELOPE_OF.get(raw['t']);
   if (!envelope) return false;
-  if (envelope.by && typeof raw[envelope.by] !== 'string') return false;
+  if (envelope.sender && typeof raw['component'] !== 'string') return false;
   return !envelope.req || Number.isSafeInteger(raw['req']);
 }

@@ -69,7 +69,7 @@ const END = 't.end';
 let round = 0;
 
 // 日志消息写成「组件 id 内容」(不含 END 的)
-const lines = (list: readonly FromProcess[]): string[] => list.flatMap(m => m.t === 'log' && m.id !== END ? [`${m.id} ${m.text}`] : []);
+const lines = (list: readonly FromProcess[]): string[] => list.flatMap(m => m.t === 'log' && m.component !== END ? [`${m.component} ${m.text}`] : []);
 
 interface Settled {
   loaded: string[];   // 加载了的组件(不含 END)
@@ -80,7 +80,7 @@ interface Settled {
 async function exchange(m: Extract<ToProcess, { components: HostComponent[] }>): Promise<FromProcess[]> {
   const from = posted.length;
   send({ ...m, components: [...m.components, { id: END, file: path.join(dir, 'end.mjs'), mtime: 0, config: { round: ++round }, exposed: {} }] });
-  const end = await seen(x => x.t === 'loaded' && x.id === END, from);
+  const end = await seen(x => x.t === 'loaded' && x.component === END, from);
   return posted.slice(from, end + 1);
 }
 
@@ -89,7 +89,7 @@ async function settle(m: Extract<ToProcess, { components: HostComponent[] }>): P
   const during = await exchange(m);
   const loads = during.filter(x => x.t === 'loaded');
   assert.deepEqual(loads.filter(x => x.error !== undefined), []);
-  return { loaded: loads.map(x => x.id).filter(id => id !== END), logs: lines(during) };
+  return { loaded: loads.map(x => x.component).filter(id => id !== END), logs: lines(during) };
 }
 
 const apply = (components: HostComponent[]): Promise<Settled> => settle({ t: 'apply', components });
@@ -133,7 +133,7 @@ test('组件收到自己的诊断记录，确认后卸载取消订阅，迟到�
   const req = posted.slice(at).find(m => m.t === 'diagnostics');
   assert.ok(req && req.action === 'watch');
   const message: ToProcess = {
-    t: 'diagnostic', id: 't.a', token: req.token,
+    t: 'diagnostic', component: 't.a', token: req.token,
     event: { id: 'one', run: 'test-run', version: '1.0.0', time: 10, type: 'crash', process: 'gpu', reason: 'oom' },
   };
   send(message);
@@ -214,22 +214,22 @@ test('组件的状态：set 发给宿主(undefined 按 null)，和总线消息�
   let from = posted.length;
   await apply([stateComp('s', { state: { n: 1 } }), stateComp('quiet')]);
   assert.deepEqual(stateMessages(posted.slice(from)), [
-    { t: 'state', id: 't.s', value: { n: 1 } },
+    { t: 'state', component: 't.s', value: { n: 1 } },
     { t: 'bus', channel: 't.s/after', data: 1 },
-    { t: 'state', id: 't.s', value: null },
+    { t: 'state', component: 't.s', value: null },
   ]);
   // 重载：卸载完清空，加载后发布新的
   from = posted.length;
   await apply([stateComp('s', { state: 2 }), stateComp('quiet')]);
   assert.deepEqual(stateMessages(posted.slice(from)).filter(m => (m as FromProcess).t === 'state'), [
-    { t: 'state', id: 't.s', value: null },
-    { t: 'state', id: 't.s', value: 2 },
-    { t: 'state', id: 't.s', value: null },
+    { t: 'state', component: 't.s', value: null },
+    { t: 'state', component: 't.s', value: 2 },
+    { t: 'state', component: 't.s', value: null },
   ]);
   const old = stateOf('t.s');
   from = posted.length;
   await apply([]);
-  assert.deepEqual(stateMessages(posted.slice(from)), [{ t: 'state', id: 't.s', value: null }]);
+  assert.deepEqual(stateMessages(posted.slice(from)), [{ t: 'state', component: 't.s', value: null }]);
   from = posted.length;
   old?.set(3);
   stateOf('t.quiet')?.set(4);
@@ -282,7 +282,7 @@ test('服务交出的设置：同一进程中的组件分别读取；读取失�
   await apply([]);
   const cloud = { cloud: { apiKey: 'sk-1' } };
   const during = await exchange({ t: 'apply', components: [needComp({}), exposedComp(cloud), comp('a')] });
-  const loads = during.flatMap(x => (x.t === 'loaded' && x.id !== END ? [[x.id, x.error]] : []));
+  const loads = during.flatMap(x => (x.t === 'loaded' && x.component !== END ? [[x.component, x.error]] : []));
   assert.deepEqual(loads, [['t.need', 'service "cloud" exposes no settings'], ['t.exposed', undefined], ['t.a', undefined]]);
   assert.deepEqual(lines(during), ['t.exposed exposed {"cloud":{"apiKey":"sk-1"}}', 't.exposed config {"n":1} {"n":1}', 't.a load 1']);
   // 条目中包含 cloud 后：仅重载该组件，读取的是自身条目中的值，而非相邻组件的值
@@ -558,7 +558,7 @@ test('远程服务(全部提供方)：本组件的清单没给这个名字写 ev
   for (const rows of [[], [infoRow('t.rv-a', { clock: {} }), infoRow('t.rv-b', { clock: { every: true } })], [infoRow('t.rv-a', { keyboard: { every: true } })]]) {
     send({ t: 'info', info: { ...BOOT_INFO, components: rows } });
     const during = await exchange({ t: 'apply', components: [rvComp('rv-a', { every: 'clock' })] });
-    const errors = during.flatMap(m => (m.t === 'loaded' && m.id === 't.rv-a' ? [m.error] : []));
+    const errors = during.flatMap(m => (m.t === 'loaded' && m.component === 't.rv-a' ? [m.error] : []));
     assert.match(errors[0] ?? '', /使用 clock 的全部提供方，须在清单的 requires 中写 "clock": \{ "every": true \}/);
     assert.deepEqual(during.filter(m => m.t === 'rvEvery'), []);
     await apply([]);
@@ -576,7 +576,7 @@ test('远程服务(使用侧)：use 全部提供者都用的名字时记一行�
   const at = posted.length;
   const r = await apply([rvComp('rv-c', { use: 'clock' })]);
   assert.deepEqual(r.logs, ['t.rv-c uses clock, but all its providers are used: the state stays null']);
-  assert.deepEqual(posted.slice(at).flatMap(m => (m.t === 'log' && m.id === 't.rv-c' ? [m.level] : [])), ['warn']);
+  assert.deepEqual(posted.slice(at).flatMap(m => (m.t === 'log' && m.component === 't.rv-c' ? [m.level] : [])), ['warn']);
   assert.deepEqual(rvPosted(at), [{ t: 'rvUse', name: 'clock', on: true }]);
   assert.deepEqual(logsOf(() => rv('t.rv-c', 'state')), ['t.rv-c state null']);
 });
@@ -629,7 +629,7 @@ test('远程服务(提供侧)：登记、发布、撤销均附带组件 id；宿
 
   // 不带 req 的调用：不回结果；出错只记日志(来源是提供方)，同一个组件的同一个服务 10 秒内只记一行
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
-  const errors = (from: number): string[] => posted.slice(from).flatMap(m => (m.t === 'log' && m.level === 'error' ? [`${m.id} ${m.text}`] : []));
+  const errors = (from: number): string[] => posted.slice(from).flatMap(m => (m.t === 'log' && m.level === 'error' ? [`${m.component} ${m.text}`] : []));
   at = posted.length;
   send(invoke('t.rv-a', 'echo', ['t']));
   send(invoke('t.rv-a', 'boom', []));
@@ -939,7 +939,7 @@ test('面板页面：关闭句柄出错时仍返回 pnRelease，同一错误仅�
     { t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 1 },
     { t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 2 },
   ]);
-  assert.deepEqual(posted.slice(at).filter(m => m.t === 'log'), [{ t: 'log', id: '', text: 'panel frame: no kernel32', level: 'error' }]);
+  assert.deepEqual(posted.slice(at).filter(m => m.t === 'log'), [{ t: 'log', component: '', text: 'panel frame: no kernel32', level: 'error' }]);
 });
 
 test('面板页面：组件卸载时释放其打开的页面(pnClose 附带 linger，页面由宿主保留)；已自行关闭的不再发送', async () => {
@@ -965,9 +965,9 @@ test('面板页面：帧回调出错记在开页面的组件名下，不影响�
   const at = posted.length;
   send(pnFrame('t.pn-a', 'a.clock', 1, '9'));
   const error = posted[at];
-  assert.ok(error?.t === 'exception' && error.id === 't.pn-a');
+  assert.ok(error?.t === 'exception' && error.component === 't.pn-a');
   assert.match(error.stack, /bad frame/);
-  assert.deepEqual(posted.slice(at + 1), [{ t: 'log', id: 't.pn-a', text: 'panel frame: bad frame', level: 'error' }]);
+  assert.deepEqual(posted.slice(at + 1), [{ t: 'log', component: 't.pn-a', text: 'panel frame: bad frame', level: 'error' }]);
 });
 
 test('面板页面：同一进程的两个组件打开同一面板时分别记录——宿主消息按组件投递，被拒绝的组件关闭自身的把手，不影响另一组件的页面', async t => {
@@ -1045,8 +1045,8 @@ test('等服务的组件：不阻塞后续组件；5 秒后为每个仍在等待
   assert.deepEqual(posted.slice(at), []);
   t.mock.timers.tick(1);
   assert.deepEqual(posted.slice(at), [
-    { t: 'log', id: 't.wait', text: 'waiting for service: clock-svc', level: 'warn' },
-    { t: 'log', id: 't.wait', text: 'waiting for service: other-svc', level: 'warn' },
+    { t: 'log', component: 't.wait', text: 'waiting for service: clock-svc', level: 'warn' },
+    { t: 'log', component: 't.wait', text: 'waiting for service: other-svc', level: 'warn' },
   ]);
   // 只记一次
   at = posted.length;

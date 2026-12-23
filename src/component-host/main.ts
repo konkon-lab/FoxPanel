@@ -49,7 +49,7 @@ let xrNative: ReturnType<typeof loadNative> | null = null;
 const xr = new XrHost({
   native: () => (xrNative ??= loadNative()),
   post,
-  log: (id, text, level) => post({ t: 'log', id, text, level }),
+  log: (id, text, level) => post({ t: 'log', component: id, text, level }),
   guard,
   now: () => performance.now(),
   wall: () => performance.timeOrigin + performance.now(),
@@ -92,8 +92,8 @@ function statusFor(id: string, owner: Owned): StatusService {
   let reported = false;
   return {
     set(item) {
-      post({ t: 'status', id, item: item ?? null });
-      if (!reported) owner.add(() => post({ t: 'status', id, item: null }));
+      post({ t: 'status', component: id, item: item ?? null });
+      if (!reported) owner.add(() => post({ t: 'status', component: id, item: null }));
       reported = true;
     },
   };
@@ -110,7 +110,7 @@ function stateFor(id: string, owner: Owned): StateService {
     set(value) {
       if (!live) return;
       stated.add(id);
-      post({ t: 'state', id, value: value ?? null });
+      post({ t: 'state', component: id, value: value ?? null });
     },
   };
 }
@@ -143,7 +143,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
   loaded.set(c.id, entry);
   const mine = bus.open();
   owned.add(mine.close);
-  const log = (text: string, level?: unknown): void => post({ t: 'log', id: c.id, text: String(text), level: level === 'warn' || level === 'error' ? level : 'info' });
+  const log = (text: string, level?: unknown): void => post({ t: 'log', component: c.id, text: String(text), level: level === 'warn' || level === 'error' ? level : 'info' });
   const ctx = root.extend({
     id: c.id,
     config: c.config,
@@ -151,7 +151,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     dataDir,
     appDir,
     log,
-    storage: storageOver(call => ask(req => ({ t: 'storage', id: c.id, req, call }))),
+    storage: storageOver(call => ask(req => ({ t: 'storage', component: c.id, req, call }))),
     bus: mine.bus,
     status: statusFor(c.id, owned),
     state: stateFor(c.id, owned),
@@ -170,7 +170,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     entry.fiber = fiber;
     // 插件等待 inject 的服务时此处不等待(服务就绪后插件自行启动)，后续组件正常加载
     await fiber;
-    post({ t: 'loaded', id: c.id });
+    post({ t: 'loaded', component: c.id });
     // 超过等待时限仍在等待服务时，为每个等待中的服务记录一行日志
     const timer = setTimeout(() => {
       for (const name of waitingFor(root, fiber)) log(waitingText(name), 'warn');
@@ -178,7 +178,7 @@ async function load(c: HostComponent, sig: string): Promise<void> {
     timer.unref();
     owned.add(() => clearTimeout(timer));
   } catch (e) {
-    post({ t: 'loaded', id: c.id, error: errorText(e), stack: stackOf(e) });
+    post({ t: 'loaded', component: c.id, error: errorText(e), stack: stackOf(e) });
   }
 }
 
@@ -192,7 +192,7 @@ async function unload(id: string): Promise<void> {
     logError(id, 'unload', e);
   }
   entry.owned.release(fn => guard(id, 'unload', fn));
-  if (stated.delete(id)) post({ t: 'state', id, value: null });
+  if (stated.delete(id)) post({ t: 'state', component: id, value: null });
 }
 
 // 按新的组件列表：卸载有变化和已移除的组件，按列表顺序加载新增和有变化的组件
@@ -231,7 +231,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
       void syncing.then(() => post({ t: 'stopped' }));
       return;
     case 'bus': return bus.deliver(data.channel, data.data);
-    case 'diagnostic': return diagnostics.receive(data.id, data.token, data.event);
+    case 'diagnostic': return diagnostics.receive(data.component, data.token, data.event);
     case 'logs': return receiveLogs(data.lines);
     case 'pnList': return pages.listed(data.panels, true);
     case 'pnFrame': case 'pnDrop': case 'pnSize': case 'pnState': return pages.receive(data);
@@ -247,7 +247,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
 });
 
 process.on('uncaughtException', e => {
-  post({ t: 'exception', id: '', stack: stackOf(e) });
-  post({ t: 'log', id: '', text: `component host crashed: ${e.stack ?? e.message}`, level: 'error' });
+  post({ t: 'exception', component: '', stack: stackOf(e) });
+  post({ t: 'log', component: '', text: `component host crashed: ${e.stack ?? e.message}`, level: 'error' });
   process.exit(1);
 });

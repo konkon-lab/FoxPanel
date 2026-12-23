@@ -22,8 +22,8 @@ export function createLink(post: (m: FromProcess) => void): Link & { reply(req: 
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();   // 等宿主回复的请求
   let nextReq = 0;
   const logError = (id: string, what: string, e: unknown): void => {
-    post({ t: 'exception', id, stack: stackOf(e) });
-    post({ t: 'log', id, text: `${what}: ${errorText(e)}`, level: 'error' });
+    post({ t: 'exception', component: id, stack: stackOf(e) });
+    post({ t: 'log', component: id, text: `${what}: ${errorText(e)}`, level: 'error' });
   };
   return {
     post,

@@ -142,7 +142,7 @@ export function relayPart({ post, ask, guard, logError }: Link, first: AppInfo):
         keepWait(had, options);
         return had.core;
       }
-      if (isEvery(name)) post({ t: 'log', id, text: `uses ${name}, but all its providers are used: the state stays null`, level: 'warn' });
+      if (isEvery(name)) post({ t: 'log', component: id, text: `uses ${name}, but all its providers are used: the state stays null`, level: 'warn' });
       const entry = subscribe(name);
       owner.add(() => {
         mine.delete(name);

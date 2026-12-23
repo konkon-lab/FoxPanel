@@ -23,16 +23,16 @@ export function diagnosticsPart({ post, guard }: Link): DiagnosticsPart {
         if (listeners.has(id)) throw new Error('已订阅诊断记录');
         const token = ++nextToken;
         listeners.set(id, { token, fn });
-        post({ t: 'diagnostics', action: 'watch', id, token });
+        post({ t: 'diagnostics', action: 'watch', component: id, token });
         return owner.add(() => {
           if (listeners.get(id)?.token !== token) return;
           listeners.delete(id);
-          post({ t: 'diagnostics', action: 'stop', id, token });
+          post({ t: 'diagnostics', action: 'stop', component: id, token });
         });
       },
       reset() {
         listeners.delete(id);
-        post({ t: 'diagnostics', action: 'reset', id, token: 0 });
+        post({ t: 'diagnostics', action: 'reset', component: id, token: 0 });
       },
     }),
     receive(id, token, event) {
@@ -40,7 +40,7 @@ export function diagnosticsPart({ post, guard }: Link): DiagnosticsPart {
       if (listener?.token !== token) return;
       const key = event.id;
       guard(id, 'diagnostic', () => listener.fn(event, () => {
-        if (listeners.get(id) === listener) post({ t: 'diagnostics', action: 'ack', id, token, event: key });
+        if (listeners.get(id) === listener) post({ t: 'diagnostics', action: 'ack', component: id, token, event: key });
       }));
     },
   };

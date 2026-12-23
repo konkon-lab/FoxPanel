@@ -118,7 +118,7 @@ test('分进程：共用进程和 process: own 的各一个，写了同一个进
   assert.deepEqual(electron.forked.map(p => p.name), ['FoxPanel 组件', 'FoxPanel a.own']);
   assert.deepEqual([kinds(shared), kinds(own)], [['load', 'vmState', 'logs'], ['load', 'vmState', 'logs']]);
   assert.equal(r.hosts.status, 'running');
-  say(own, { t: 'status', id: 'a.own', item: OK });
+  say(own, { t: 'status', component: 'a.own', item: OK });
   assert.deepEqual([...r.hosts.items], [['a.own', OK]]);
 
   const before = r.changed();
@@ -152,16 +152,16 @@ test('停止进程：等待组件卸载期间处理其组件数据和日志，�
   r.info(info);
   r.hosts.load([comp('a.own', true), comp('a.gone', false, 'a.own')]);
   const own = electron.forked.at(-1);
-  say(own, { t: 'status', id: 'a.own', item: OK });
+  say(own, { t: 'status', component: 'a.own', item: OK });
   assert.deepEqual([...r.hosts.items], [['a.own', OK]]);
   r.hosts.load([]);
   assert.deepEqual([...r.hosts.items], []);
-  say(own, { t: 'storage', id: 'a.own', req: 1, call: { op: 'set', key: 'k', value: 2 } });
-  say(own, { t: 'storage', id: 'a.gone', req: 2, call: { op: 'set', key: 'k', value: 2 } });
+  say(own, { t: 'storage', component: 'a.own', req: 1, call: { op: 'set', key: 'k', value: 2 } });
+  say(own, { t: 'storage', component: 'a.gone', req: 2, call: { op: 'set', key: 'k', value: 2 } });
   assert.deepEqual(own?.sent.slice(-2), [{ t: 'reply', req: 1, value: null }, { t: 'reply', req: 2, value: null, error: '组件已卸载' }]);
-  say(own, { t: 'log', id: 'a.own', text: 'saved' });
+  say(own, { t: 'log', component: 'a.own', text: 'saved' });
   say(own, { t: 'bus', channel: 'a.own/x', data: 1 });
-  say(own, { t: 'status', id: 'a.own', item: LATE });
+  say(own, { t: 'status', component: 'a.own', item: LATE });
   assert.deepEqual([r.logged, r.bus, [...r.hosts.items]], [['info a.own saved'], [], []]);
   t.mock.timers.tick(4999);
   assert.equal(own?.killed, false);
@@ -201,10 +201,10 @@ test('诊断订阅仅能代表本进程的组件，独立进程重启后可收�
   const { hosts } = rig(t);
   hosts.load([comp('t.source'), comp('t.reader', true)]);
   const [shared, first] = electron.forked;
-  const watch = { t: 'diagnostics', id: 't.reader', action: 'watch', token: 1 } as const;
+  const watch = { t: 'diagnostics', component: 't.reader', action: 'watch', token: 1 } as const;
   say(first, watch);
   say(shared, watch);
-  say(shared, { t: 'loaded', id: 't.source', error: 'private' });
+  say(shared, { t: 'loaded', component: 't.source', error: 'private' });
   assert.equal(kinds(shared).includes('diagnostic'), false);
   assert.equal(kinds(first).at(-1), 'diagnostic');
   const last = first?.sent.at(-1) as { event: { id: string; type: string } };
@@ -232,9 +232,9 @@ test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内�
   const r = rig(t);
   r.hosts.load([comp('a.x')]);
   const first = electron.forked[0];
-  say(first, { t: 'status', id: 'a.x', item: OK });
+  say(first, { t: 'status', component: 'a.x', item: OK });
   assert.deepEqual([...r.hosts.items], [['a.x', OK]]);
-  say(first, { t: 'loaded', id: 'a.x', error: 'boom' });
+  say(first, { t: 'loaded', component: 'a.x', error: 'boom' });
   assert.equal(r.hosts.errors.get('a.x'), 'boom');
   assert.deepEqual(r.logged, ['error a.x load failed: boom']);
   first?.emit('exit', 1);
@@ -262,11 +262,11 @@ test('组件数据的请求：结果和错误都回 reply', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x')]);
   const p = electron.forked[0];
-  say(p, { t: 'storage', id: 'a.x', req: 1, call: { op: 'set', key: 'k', value: 1 } });
-  say(p, { t: 'storage', id: 'a.x', req: 2, call: { op: 'get', key: 'k' } });
+  say(p, { t: 'storage', component: 'a.x', req: 1, call: { op: 'set', key: 'k', value: 1 } });
+  say(p, { t: 'storage', component: 'a.x', req: 2, call: { op: 'get', key: 'k' } });
   // 组件进程发来的操作不认识
-  p?.emit('message', { t: 'storage', id: 'a.x', req: 3, call: { op: 'clear', key: 'k' } });
-  say(p, { t: 'storage', id: '../x', req: 4, call: { op: 'get', key: 'k' } });
+  p?.emit('message', { t: 'storage', component: 'a.x', req: 3, call: { op: 'clear', key: 'k' } });
+  say(p, { t: 'storage', component: '../x', req: 4, call: { op: 'get', key: 'k' } });
   assert.deepEqual(p?.sent.slice(3), [
     { t: 'reply', req: 1, value: null },
     { t: 'reply', req: 2, value: 1 },
@@ -290,21 +290,21 @@ test('组件的状态：只收进程正在运行的组件发的，按收到的�
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.y'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
-  say(shared, { t: 'state', id: 'a.x', value: { n: 1 } });
+  say(shared, { t: 'state', component: 'a.x', value: { n: 1 } });
   say(shared, { t: 'bus', channel: 'a.x/c', data: 1 });
-  say(shared, { t: 'state', id: 'a.own', value: 'not here' });
-  say(own, { t: 'state', id: 'a.own', value: 2 });
+  say(shared, { t: 'state', component: 'a.own', value: 'not here' });
+  say(own, { t: 'state', component: 'a.own', value: 2 });
   // 重载期间：卸载完发清空，加载后发新的
-  say(shared, { t: 'state', id: 'a.x', value: null });
-  say(shared, { t: 'state', id: 'a.x', value: { n: 2 } });
+  say(shared, { t: 'state', component: 'a.x', value: null });
+  say(shared, { t: 'state', component: 'a.x', value: { n: 2 } });
   assert.deepEqual(r.states, [['a.x', { n: 1 }], ['a.own', 2], ['a.x', null], ['a.x', { n: 2 }]]);
   assert.deepEqual(r.bus, [['a.x/c', 1]]);
 
   r.states.length = 0;
   r.hosts.load([comp('a.y'), comp('a.own', true)]);
   assert.deepEqual(r.states, [['a.x', null]]);
-  say(shared, { t: 'state', id: 'a.x', value: { n: 3 } });
-  say(shared, { t: 'state', id: 'a.x', value: null });
+  say(shared, { t: 'state', component: 'a.x', value: { n: 3 } });
+  say(shared, { t: 'state', component: 'a.x', value: null });
   assert.deepEqual(r.states, [['a.x', null]]);
 
   r.states.length = 0;
@@ -320,7 +320,7 @@ test('组件不再由进程运行时停掉其诊断订阅、清空其状态，�
   r.hosts.load([comp('a.x'), comp('a.y'), comp('a.z'), comp('a.own', true)]);
   const [, own] = electron.forked;
   // a.own 订阅着诊断记录，改到共用进程：独立进程停止，计划里仍有它
-  say(own, { t: 'diagnostics', id: 'a.own', action: 'watch', token: 1 });
+  say(own, { t: 'diagnostics', component: 'a.own', action: 'watch', token: 1 });
   r.hosts.load([comp('a.x'), comp('a.y'), comp('a.z'), comp('a.own')]);
   assert.deepEqual([kinds(own).at(-1), r.unwatched, r.states], ['stop', ['a.own'], [['a.own', null]]]);
   // a.y 改到独立进程：共用进程不重启，只有它计入
@@ -574,8 +574,8 @@ test('进程发来的值先按信封收窄：种类不认识、发送组件不�
   const bad: unknown[] = [
     null, 'text', 7, [], {}, { t: 5 }, { t: 'nope', component: 'a.x' },
     { t: 'rvServe', component: 7, name: 'keyboard' }, { t: 'rvServe', name: 'keyboard' },
-    { t: 'pnOpen', id: 'a.clock', mode: 'frames' }, { t: 'state', id: null, value: 1 }, { t: 'log', text: 'hi' },
-    { t: 'storage', id: 'a.x', call: { op: 'get', key: 'k' } }, { t: 'clipRead', req: 1.5 }, { t: 'rvResult', req: '3' },
+    { t: 'pnOpen', id: 'a.clock', mode: 'frames' }, { t: 'state', component: null, value: 1 }, { t: 'log', text: 'hi' },
+    { t: 'storage', component: 'a.x', call: { op: 'get', key: 'k' } }, { t: 'clipRead', req: 1.5 }, { t: 'rvResult', req: '3' },
     { t: 'xrAcquire', component: {}, lease: 1, options: {} },
   ];
   for (const m of bad) shared?.emit('message', m);
@@ -601,26 +601,26 @@ test('信封合格而内容不合格的日志、加载结果、总线消息：�
   r.hosts.load([comp('a.x'), comp('a.own', true)]);
   const [shared, own] = electron.forked;
   const malformed = (kind: string): string => `warn  component host sent a malformed message (${kind})`;
-  for (const level of [undefined, 'warn', 'error', 'debug', '', 7, {}]) shared?.emit('message', { t: 'log', id: 'a.x', text: `level ${JSON.stringify(level)}`, level });
+  for (const level of [undefined, 'warn', 'error', 'debug', '', 7, {}]) shared?.emit('message', { t: 'log', component: 'a.x', text: `level ${JSON.stringify(level)}`, level });
   assert.deepEqual(r.logged, [
     'info a.x level undefined', 'warn a.x level "warn"', 'error a.x level "error"',
     'info a.x level "debug"', 'info a.x level ""', 'info a.x level 7', 'info a.x level {}',
   ]);
 
   r.logged.length = 0;
-  shared?.emit('message', { t: 'log', id: 'a.x', text: { a: 1 }, level: 'error' });
+  shared?.emit('message', { t: 'log', component: 'a.x', text: { a: 1 }, level: 'error' });
   assert.deepEqual(r.logged, [malformed('log')]);
 
   // 加载结果：错误的类型不对时已记录的错误保持不变
-  say(shared, { t: 'loaded', id: 'a.x', error: 'boom' });
+  say(shared, { t: 'loaded', component: 'a.x', error: 'boom' });
   const changed = r.changed();
   r.logged.length = 0;
-  for (const error of [{ message: 'x' }, 5, null]) shared?.emit('message', { t: 'loaded', id: 'a.x', error });
+  for (const error of [{ message: 'x' }, 5, null]) shared?.emit('message', { t: 'loaded', component: 'a.x', error });
   assert.deepEqual([r.logged, [...r.hosts.errors], r.changed()], [[malformed('loaded')], [['a.x', 'boom']], changed]);
   // 不在本进程列表里的组件的加载结果不处理
-  say(shared, { t: 'loaded', id: 'a.own', error: 'not here' });
+  say(shared, { t: 'loaded', component: 'a.own', error: 'not here' });
   assert.deepEqual([r.logged.length, [...r.hosts.errors], r.changed()], [1, [['a.x', 'boom']], changed]);
-  say(shared, { t: 'loaded', id: 'a.x' });
+  say(shared, { t: 'loaded', component: 'a.x' });
   assert.deepEqual([[...r.hosts.errors], r.changed()], [[], changed + 1]);
 
   r.logged.length = 0;
@@ -631,8 +631,8 @@ test('信封合格而内容不合格的日志、加载结果、总线消息：�
   // 正在停止的进程的日志按同样的规则
   r.hosts.load([comp('a.x')]);
   r.logged.length = 0;
-  own?.emit('message', { t: 'log', id: 'a.own', text: 'bye', level: 7 });
-  own?.emit('message', { t: 'log', id: 'a.own', text: 7 });
+  own?.emit('message', { t: 'log', component: 'a.own', text: 'bye', level: 7 });
+  own?.emit('message', { t: 'log', component: 'a.own', text: 7 });
   assert.deepEqual(r.logged, ['info a.own bye', malformed('log')]);
 });
 
@@ -658,7 +658,7 @@ test('正在停止的进程发来的消息：虚拟麦克风调用不交给核�
     { t: 'pnOpen', component: 'a.own', id: 'a.clock', mode: 'frames' },
     { t: 'setOn', component: 'a.own', id: 'a.x', on: false },
     { t: 'bus', channel: 'c', data: 1 },
-    { t: 'log', id: 'a.own', text: 'bye', level: 'warn' },
+    { t: 'log', component: 'a.own', text: 'bye', level: 'warn' },
   ];
   for (const m of late) say(own, m);
   assert.deepEqual(r.mic, [['forget', 'a.own']]);
@@ -666,7 +666,7 @@ test('正在停止的进程发来的消息：虚拟麦克风调用不交给核�
   assert.deepEqual([shared?.sent.length, own?.sent.length], sent);
   assert.deepEqual(r.logged.slice(logged), ['warn a.own bye']);
   // 组件数据的请求回复至该进程自身
-  say(own, { t: 'storage', id: 'a.own', req: 2, call: { op: 'get', key: 'k' } });
+  say(own, { t: 'storage', component: 'a.own', req: 2, call: { op: 'get', key: 'k' } });
   assert.deepEqual([shared?.sent.length, own?.sent.slice(sent[1])], [sent[0], [{ t: 'reply', req: 2, value: null, error: '组件已卸载' }]]);
   // 卸载完成、进程退出之后发来的虚拟麦克风调用同样不处理
   say(own, { t: 'stopped' });
@@ -684,8 +684,8 @@ test('共用进程的组件全部移出后再次加入：旧进程迟到的消�
   r.hosts.load([]);
   assert.deepEqual([kinds(first).at(-1), first?.killed, r.hosts.status], ['stop', false, 'idle']);
   const late = { led: 'wait', label: 'late' };
-  say(first, { t: 'status', id: 'a.x', item: late });
-  say(first, { t: 'loaded', id: 'a.x', error: 'late' });
+  say(first, { t: 'status', component: 'a.x', item: late });
+  say(first, { t: 'loaded', component: 'a.x', error: 'late' });
   assert.deepEqual([[...r.hosts.items], [...r.hosts.errors]], [[], []]);
   // 旧进程退出之前不启动新进程，期间旧进程的虚拟麦克风调用不交给核心、不回复
   r.hosts.load([comp('a.x')]);
@@ -700,15 +700,15 @@ test('共用进程的组件全部移出后再次加入：旧进程迟到的消�
   assert.deepEqual([first?.killed, electron.forked.length, r.mic], [true, 2, []]);
   // 两个进程的请求编号各自从 1 起计：旧进程的回复不得发送至新进程
   say(first, { t: 'vmBegin', component: 'a.x', req: 1, clip: 7, mic: 0 });
-  say(first, { t: 'storage', id: 'a.x', req: 2, call: { op: 'get', key: 'k' } });
-  say(first, { t: 'status', id: 'a.x', item: late });
+  say(first, { t: 'storage', component: 'a.x', req: 2, call: { op: 'get', key: 'k' } });
+  say(first, { t: 'status', component: 'a.x', item: late });
   assert.deepEqual(r.mic, []);
   assert.deepEqual(kinds(second), ['load', 'vmState', 'logs']);
   assert.deepEqual(first?.sent.slice(before), [{ t: 'reply', req: 2, value: null, error: '组件已卸载' }]);
   assert.deepEqual([...r.hosts.items], []);
   say(second, { t: 'vmBegin', component: 'a.x', req: 1, clip: 7, mic: 0 });
   const ok = { led: 'ok', label: 'ok' };
-  say(second, { t: 'status', id: 'a.x', item: ok });
+  say(second, { t: 'status', component: 'a.x', item: ok });
   assert.deepEqual(r.mic, [['begin', 'a.x', 7, 0]]);
   assert.deepEqual(second?.sent.slice(3), [{ t: 'reply', req: 1, value: true }]);
   assert.deepEqual([...r.hosts.items], [['a.x', ok]]);

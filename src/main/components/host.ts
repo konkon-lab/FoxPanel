@@ -212,20 +212,20 @@ export class ComponentHost {
   }
 
   // 组件的一行日志：文字不是字符串时丢弃，级别不认识时按 info
-  private logged({ id, text, level }: { id: string; text: unknown; level?: unknown }): void {
+  private logged({ component, text, level }: { component: string; text: unknown; level?: unknown }): void {
     if (typeof text !== 'string') return this.malformed('log');
-    this.deps.log(text, level === 'warn' || level === 'error' ? level : 'info', id);
+    this.deps.log(text, level === 'warn' || level === 'error' ? level : 'info', component);
   }
 
   // 一个组件的加载结果：仅接受本进程加载的组件发出的；error 为非空字符串时是加载失败，有值而不是字符串时丢弃
-  private loaded({ id, error, stack }: { id: string; error?: unknown; stack?: unknown }): void {
-    if (!this.runs(id)) return;
+  private loaded({ component, error, stack }: { component: string; error?: unknown; stack?: unknown }): void {
+    if (!this.runs(component)) return;
     if (error !== undefined && typeof error !== 'string') return this.malformed('loaded');
     if (error) {
-      this.deps.diagnostics.add({ type: 'load-failed', process: 'component', ...this.source(id), ...exceptionSummary(stack) });
-      this.errors.set(id, error);
-      this.deps.log(`load failed: ${error}`, 'error', id);
-    } else this.errors.delete(id);
+      this.deps.diagnostics.add({ type: 'load-failed', process: 'component', ...this.source(component), ...exceptionSummary(stack) });
+      this.errors.set(component, error);
+      this.deps.log(`load failed: ${error}`, 'error', component);
+    } else this.errors.delete(component);
     this.deps.changed();
   }
 
@@ -243,15 +243,15 @@ export class ComponentHost {
     else if (m.t === 'xrRelease') {
       if (!exited) this.deps.xr(m, this);
     } else if (m.t === 'storage') {
-      const installed = this.deps.info().components.some(c => c.id === m.id);
+      const installed = this.deps.info().components.some(c => c.id === m.component);
       p.postMessage(installed ? this.stored(m) : { t: 'reply', req: m.req, value: null, error: '组件已卸载' } satisfies ToProcess);
     }
   }
 
   // 执行一次组件数据的读写，返回给进程的回复
-  private stored({ id, req, call }: Extract<FromProcess, { t: 'storage' }>): ToProcess {
+  private stored({ component, req, call }: Extract<FromProcess, { t: 'storage' }>): ToProcess {
     try {
-      return { t: 'reply', req, value: this.deps.storage.call(id, call) };
+      return { t: 'reply', req, value: this.deps.storage.call(component, call) };
     } catch (e) {
       return { t: 'reply', req, value: null, error: errorText(e) };
     }
@@ -330,17 +330,17 @@ export class ComponentHost {
   private onMessage(m: FromProcess): void {
     switch (m.t) {
       case 'diagnostics': {
-        const { id, token, action, event } = m;
-        if (!this.runs(id) || !Number.isSafeInteger(token)) return;
+        const { component, token, action, event } = m;
+        if (!this.runs(component) || !Number.isSafeInteger(token)) return;
         const book = this.deps.diagnostics;
-        if (action === 'watch') book.watch(id, token, entry => this.post({ t: 'diagnostic', id, token, event: entry }));
-        if (action === 'ack' && typeof event === 'string') book.ack(id, token, event);
-        if (action === 'stop') book.stop(id, token);
-        if (action === 'reset') book.reset(id);
+        if (action === 'watch') book.watch(component, token, entry => this.post({ t: 'diagnostic', component, token, event: entry }));
+        if (action === 'ack' && typeof event === 'string') book.ack(component, token, event);
+        if (action === 'stop') book.stop(component, token);
+        if (action === 'reset') book.reset(component);
         return;
       }
       case 'exception':
-        this.deps.diagnostics.add({ type: 'error', process: 'component', ...this.source(m.id), ...exceptionSummary(m.stack) });
+        this.deps.diagnostics.add({ type: 'error', process: 'component', ...this.source(m.component), ...exceptionSummary(m.stack) });
         return;
       case 'loaded': return this.loaded(m);
       case 'storage': return this.post(this.stored(m));
@@ -348,15 +348,15 @@ export class ComponentHost {
       case 'bus': return this.onBus(m);
       case 'log': return this.logged(m);
       case 'status': {
-        if (!this.runs(m.id)) return;
+        if (!this.runs(m.component)) return;
         const item = parseStatusItem(m.item);
-        if (item) this.items.set(m.id, item);
-        else this.items.delete(m.id);
+        if (item) this.items.set(m.component, item);
+        else this.items.delete(m.component);
         return;
       }
       // 只收这个进程正在运行的组件发的；已移出列表的组件卸载时发的清空也不收(移出时已清空)
       case 'state':
-        if (this.runs(m.id)) this.deps.state(m.id, m.value ?? null);
+        if (this.runs(m.component)) this.deps.state(m.component, m.value ?? null);
         return;
       case 'pnOpen': case 'pnCanvas': case 'pnClose': case 'pnRelease': case 'pnInput': case 'pnPaint': case 'pnFps': case 'pnResize':
         return this.deps.panels(m, this);
