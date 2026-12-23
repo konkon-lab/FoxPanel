@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isPack, loadPackage, packageIds, readManifest } from './package.ts';
 import { ComponentStore, type SettingsPart } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
@@ -367,7 +368,7 @@ export class ComponentManager {
     // 校验通过之前只读磁盘：设置在校验通过之后才按装上的组件规整
     this.read();
     // 安装校验读包本身；运行中的同 id 组件可能来自构建产物或开发文件夹
-    const loaded = ComponentStore.loadPackage(this.packageDir(name), false);
+    const loaded = loadPackage(this.packageDir(name), false);
     const got = loaded.ok ? loaded.items.map(c => c.manifest.id) : [];
     const again = !loaded.ok ? [] : loaded.pack ? this.store.taken(got, name) : this.store.packed(got, name);
     const problem = !loaded.ok ? `包里的${info.pack ? '内容' : ' component.json '}不合格：${loaded.errors.join('；')}`
@@ -390,7 +391,7 @@ export class ComponentManager {
     const ids = new Set(this.store.all.filter(x => x.npm === name).map(x => x.manifest.id));
     // 组合包不合格、扫不出组件时，按包里 pack.json 和各清单写的 id 清理
     const dir = this.packageDir(name);
-    if (ComponentStore.isPack(dir)) for (const id of ComponentStore.idsIn(dir)) ids.add(id);
+    if (isPack(dir)) for (const id of packageIds(dir)) ids.add(id);
     const before = this.sole();
     await this.onDisk(() => this.yarn.drop(name));
     this.deps.log(`uninstalled ${name}`, 'info', [...ids][0]);
@@ -485,12 +486,12 @@ export class ComponentManager {
     const dir = r.filePaths[0];
     if (r.canceled || !dir) return;
     let ids: string[];
-    if (ComponentStore.isPack(dir)) {
-      const pack = ComponentStore.loadPackage(dir, true);
+    if (isPack(dir)) {
+      const pack = loadPackage(dir, true);
       if (!pack.ok) throw new Error(pack.errors.join('；'));
       ids = pack.items.map(c => c.manifest.id);
     } else {
-      const read = ComponentStore.read(dir);
+      const read = readManifest(dir);
       if (!read.ok) throw new Error(read.errors.join('；'));
       ids = [read.manifest.id];
     }

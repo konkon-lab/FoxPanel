@@ -8,7 +8,8 @@ import path from 'node:path';
 import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled, readPackage } from '../src/main/components/preinstalled.ts';
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
-import { ComponentStore, TAR } from '../src/main/components/store.ts';
+import { packageIds, TAR } from '../src/main/components/package.ts';
+import { ComponentStore } from '../src/main/components/store.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/types.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
 
@@ -154,11 +155,11 @@ test('包里各组件的 id：不校验清单，读不出来的不算；已由�
   const at = writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
   fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({ id: 'test.tts' }));
   fs.writeFileSync(path.join(at, 'asr', 'component.json'), '{');
-  assert.deepEqual(ComponentStore.idsIn(at), ['test.main', 'test.tts']);
-  assert.deepEqual(ComponentStore.idsIn(single(path.join(r.root, 'one'), 'test.one')), ['test.one']);
-  assert.deepEqual(ComponentStore.idsIn(path.join(r.root, 'nowhere')), []);
+  assert.deepEqual(packageIds(at), ['test.main', 'test.tts']);
+  assert.deepEqual(packageIds(single(path.join(r.root, 'one'), 'test.one')), ['test.one']);
+  assert.deepEqual(packageIds(path.join(r.root, 'nowhere')), []);
   fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ components: ['../../outside', 'main', 5] }));
-  assert.deepEqual(ComponentStore.idsIn(at), ['test.main']);
+  assert.deepEqual(packageIds(at), ['test.main']);
 
   writePack(at, { members: IDS, pkg: PACK });
   single(path.join(r.dir, 'test.zip'), 'test.zip');
@@ -291,7 +292,7 @@ test('预装的组合包：整个文件夹安装为一个包并记录一项，�
   // 程序自带的版本升级并新增一个组件：执行更新，仅新增的组件计为新安装(按清单决定是否默认停用)
   writePack(path.join(r.packs, 'x'), { version: '1.1.0', members: [...IDS, 'test.mt'], main: 'test.main', pkg: PACK });
   assert.deepEqual(preinstall(r, order), ['test.mt']);
-  assert.deepEqual([readPackage(moduleDir(r.dir, PACK))?.version, ComponentStore.idsIn(moduleDir(r.dir, PACK))], ['1.1.0', [...IDS, 'test.mt']]);
+  assert.deepEqual([readPackage(moduleDir(r.dir, PACK))?.version, packageIds(moduleDir(r.dir, PACK))], ['1.1.0', [...IDS, 'test.mt']]);
   assert.equal(r.logs.at(-1), 'info x updated to 1.1.0');
   // 用户已卸载：不重新安装
   fs.rmSync(moduleDir(r.dir, PACK), { recursive: true });

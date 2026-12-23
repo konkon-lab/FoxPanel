@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { componentSources, pack, packCode, packFiles, packPackageOf, readPack } from '../scripts/pack-component.ts';
-import { TAR } from '../src/main/components/store.ts';
+import { TAR } from '../src/main/components/package.ts';
 import { KEYWORD, parsePackSummary, SDK_PACKAGE } from '../src/shared/market.ts';
 import { writePack } from './pack-helpers.ts';
 

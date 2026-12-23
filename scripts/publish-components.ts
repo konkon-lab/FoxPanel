@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readPackage } from '../src/main/components/preinstalled.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { ComponentStore, packDirs, TAR } from '../src/main/components/store.ts';
+import { packageIds, packDirs, TAR } from '../src/main/components/package.ts';
 import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 import { satisfies } from '../src/shared/version.ts';
@@ -55,7 +55,7 @@ export function bundled(dir: string, packs?: string): Bundled[] {
   for (const at of packDirs(packs)) {
     const pkg = readPackage(at);
     if (!pkg) throw new Error(`${path.basename(at)} 的构建产物里没有合格的 package.json，要先 npm run build`);
-    const b: Bundled = { ids: ComponentStore.idsIn(at), pack: true, dir: at, ...pkg };
+    const b: Bundled = { ids: packageIds(at), pack: true, dir: at, ...pkg };
     for (const id of b.ids) packed.set(id, b);
   }
   const all = new Set<Bundled>();

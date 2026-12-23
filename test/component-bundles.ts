@@ -6,7 +6,7 @@ import { compileScript, parse } from 'vue/compiler-sfc';
 import fs from 'node:fs';
 import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
-import { ComponentStore } from '../src/main/components/store.ts';
+import { readManifest } from '../src/main/components/package.ts';
 import { ENTRY_NAMES, entryFile, LISTED_ENTRIES, type EntryName } from '../src/shared/entries.ts';
 import type { Manifest } from '../src/shared/manifest.ts';
 
@@ -22,7 +22,7 @@ export interface ComponentCode {
 // 预装组件、开发用的组件和示例，组合包里的各组件也算。入口的源文件是 src/<名字>.ts；没有 src/ 的(示例)是清单指向的文件
 export function componentCodes(groups: readonly string[] = ['components', 'dev', 'examples']): ComponentCode[] {
   return groups.flatMap(group => [...componentSources(path.join(ROOT, group)).values()]).map(({ dir }) => {
-    const r = ComponentStore.read(dir);
+    const r = readManifest(dir);
     if (!r.ok) throw new Error(`${dir}：${r.errors.join('；')}`);
     const files: [EntryName, string | undefined][] = fs.existsSync(path.join(dir, 'src'))
       ? ENTRY_NAMES.map(name => [name, `src/${name}.ts`])

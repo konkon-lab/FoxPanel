@@ -8,7 +8,7 @@ import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron,
 import { POLICY } from '../src/main/ipc.ts';
 import { ComponentManager } from '../src/main/components/manager.ts';
 import { readComponents } from '../src/main/components/settings.ts';
-import { TAR } from '../src/main/components/store.ts';
+import { TAR } from '../src/main/components/package.ts';
 import { BUS_COMPONENT_REMOVED, IPC, type ComponentList, type ComponentPatch, type ComponentSettings } from '../src/shared/types.ts';
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)

@@ -7,7 +7,7 @@ import { defaultConfig, everyServices, needsOf, ownerKey, singleKey, singleSlots
 import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
 import { DEFAULT_MARKET, type ComponentPatch, type ComponentSettings, type GroupItem, type MarketSettings, type PackInfo } from '../../shared/types.ts';
 import { isObject } from '../../shared/util.ts';
-import type { Installed } from './store.ts';
+import type { Installed } from './package.ts';
 
 const NAME_MAX = 40;                      // 分组名、显示名的最大长度(字符)
 const GROUP_ID = /^[a-z0-9-]{1,32}$/;     // 分组 id 的格式

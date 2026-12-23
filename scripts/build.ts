@@ -25,7 +25,7 @@ import { componentSources, ownPackage, packageOf, packCode, packFiles, packPacka
 import { entryProblems, hostImports } from './component-entries.ts';
 import { ENTRY_NAMES, type EntryName } from '../src/shared/entries.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
-import { ComponentStore, hasCode } from '../src/main/components/store.ts';
+import { hasCode, readManifest } from '../src/main/components/package.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -123,7 +123,7 @@ async function buildWorker(entry: string, outfile: string, shipped: boolean): Pr
 // 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)；入口和清单不符时抛出异常(entryProblems)；
 // shipped = 包含在安装包中(打包进产物的 npm 包需收集许可证)
 async function buildComponent(dir: string, dest: string, shipped: boolean): Promise<void> {
-  const r = ComponentStore.read(dir);
+  const r = readManifest(dir);
   const problems = r.ok ? entryProblems(r.manifest, dir) : r.errors;
   if (problems.length) throw new Error(`${dir}：${problems.join('；')}`);
   const bundle = shipped ? bundleCode : build;

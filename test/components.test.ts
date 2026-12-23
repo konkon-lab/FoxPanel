@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { ComponentStore, hasCode, missingFiles, TAR } from '../src/main/components/store.ts';
+import { hasCode, missingFiles, readManifest, TAR } from '../src/main/components/package.ts';
+import { ComponentStore } from '../src/main/components/store.ts';
 import { insideDir } from '../src/main/paths.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/types.ts';
@@ -218,8 +219,8 @@ test('带代码：page / window / main 入口或包里的 Lua 脚本；只有主
   component(src, 'test.data', skin);
   component(src, 'test.win', { ...skin, window: 'window.js' });
   for (const id of ['test.data', 'test.win']) fs.writeFileSync(path.join(src, id, 'skin.css'), '');
-  const data = ComponentStore.read(path.join(src, 'test.data'));
-  const win = ComponentStore.read(path.join(src, 'test.win'));
+  const data = readManifest(path.join(src, 'test.data'));
+  const win = readManifest(path.join(src, 'test.win'));
   assert.ok(data.ok && win.ok);
   assert.equal(hasCode(data.manifest, path.join(src, 'test.data')), false);
   assert.equal(hasCode(win.manifest, path.join(src, 'test.win')), true);
@@ -1411,7 +1412,7 @@ test('带代码和安装：只有面板入口的组件算带代码；panel.page 
   const { root, store } = setup();
   const src = path.join(root, 'src');
   panelComponent(src, 'a.clock');
-  const manifest = ComponentStore.read(path.join(src, 'a.clock'));
+  const manifest = readManifest(path.join(src, 'a.clock'));
   assert.ok(manifest.ok);
   assert.deepEqual([manifest.manifest.page, manifest.manifest.main, hasCode(manifest.manifest, path.join(src, 'a.clock'))], [undefined, undefined, true]);
   const zip = path.join(root, 'clock.zip');
@@ -1433,7 +1434,7 @@ test('带代码和安装：只有媒体页面入口的组件算带代码；media
   const src = path.join(root, 'src');
   component(src, 'a.voice', { page: undefined, skin: 'skin.css', media: 'media.js' });
   fs.writeFileSync(path.join(src, 'a.voice', 'skin.css'), '');
-  const manifest = ComponentStore.read(path.join(src, 'a.voice'));
+  const manifest = readManifest(path.join(src, 'a.voice'));
   assert.ok(manifest.ok);
   assert.deepEqual([manifest.manifest.page, manifest.manifest.media, hasCode(manifest.manifest, path.join(src, 'a.voice'))], [undefined, 'media.js', true]);
   const missing = store.stage(zip(path.join(src, 'a.voice'), path.join(root, 'voice.zip')));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { ComponentStore } from '../src/main/components/store.ts';
+import { readManifest } from '../src/main/components/package.ts';
 import { needsOf, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { bundleEntry, componentCodes, relayCalls } from './component-bundles.ts';
 
@@ -15,7 +15,7 @@ const IME = 'yanuo.ime';
 const ROOT_KEYBOARD = /\.kb\b|(?<!\bcontributes)\.keyboard\b|(['"`])kb\1/;
 
 function manifestIn(dir: string): Manifest {
-  const r = ComponentStore.read(dir);
+  const r = readManifest(dir);
   if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);
   return r.manifest;
 }

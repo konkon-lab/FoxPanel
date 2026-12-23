@@ -11,7 +11,7 @@ import { isPackageName, isPackName } from '../../shared/market.ts';
 import type { Log } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
-import { ComponentStore, packDirs } from './store.ts';
+import { loadPackage, packageIds, packDirs, readManifest } from './package.ts';
 
 const RECORD = 'preinstalled-versions.json';        // 组件项目里记「上次按哪个版本装的」的文件：包名 → 版本
 const PACKAGE_JSON = 'package.json';   // 组件项目和每个包里都有的 package.json
@@ -72,7 +72,7 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   const packed = new Set<string>();
   for (const src of packDirs(deps.packs)) {
     const label = path.basename(src);
-    const content = ComponentStore.loadPackage(src, false);
+    const content = loadPackage(src, false);
     const pkg = readPackage(src);
     if (!content.ok || !content.pack || !pkg || !isPackName(pkg.name) || pkg.version !== content.pack.manifest.version) {
       deps.log('bundled package is invalid', 'error', label);
@@ -85,7 +85,7 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   for (const id of deps.ids) {
     if (packed.has(id)) continue;
     const src = path.join(deps.bundled, id);
-    const manifest = ComponentStore.read(src);
+    const manifest = readManifest(src);
     const pkg = readPackage(src);
     if (!manifest.ok || manifest.manifest.id !== id || !pkg || isPackName(pkg.name) || pkg.version !== manifest.manifest.version) {
       deps.log('bundled package is invalid', 'error', id);
@@ -121,7 +121,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
       if (!keep) {
         // 组合包里的组件在组件项目里由其他包提供时，从 node_modules 和依赖清单中移除这些包
         for (const other of unit.pack ? Object.keys(wanted) : []) {
-          if (other === unit.name || !ComponentStore.idsIn(folderOf(other)).some(id => unit.ids.includes(id))) continue;
+          if (other === unit.name || !packageIds(folderOf(other)).some(id => unit.ids.includes(id))) continue;
           fs.rmSync(folderOf(other), { recursive: true, force: true });
           delete wanted[other];
           delete record[other];
@@ -129,7 +129,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
           deps.log(`${other} replaced by ${unit.name}`, 'info', unit.label);
         }
         // 更新组合包时，新版本中增加的组件同样计为新装上的
-        const had = !listed ? [] : unit.pack ? ComponentStore.idsIn(dest) : unit.ids;
+        const had = !listed ? [] : unit.pack ? packageIds(dest) : unit.ids;
         fs.rmSync(dest, { recursive: true, force: true });
         fs.cpSync(unit.src, dest, { recursive: true });
         wanted[unit.name] = unit.version;

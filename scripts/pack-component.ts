@@ -12,7 +12,7 @@ import path from 'node:path';
 import { parseManifest, textOf, type Manifest } from '../src/shared/manifest.ts';
 import { KEYWORD, PACK_NAME, PACKAGE_NAME, packSummaryOf, SDK_PACKAGE, summaryOf } from '../src/shared/market.ts';
 import { PACK_FILE, type PackManifest, type PackMember } from '../src/shared/pack.ts';
-import { ComponentStore, hasCode, missingFiles, TAR } from '../src/main/components/store.ts';
+import { hasCode, isPack, loadPackage, missingFiles, readManifest, TAR } from '../src/main/components/package.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -40,7 +40,7 @@ export interface PackSource {
 
 // 读一个组合包文件夹；pack.json 或任一个组件不合格时抛出异常
 export function readPack(dir: string): PackSource {
-  const r = ComponentStore.loadPackage(dir, false);
+  const r = loadPackage(dir, false);
   if (!r.ok) throw new Error(r.errors.join('；'));
   if (!r.pack) throw new Error(`${dir} 里没有 ${PACK_FILE}`);
   return { pack: r.pack.manifest, members: r.items.map(item => ({ folder: path.basename(item.dir), manifest: item.manifest })) };
@@ -74,7 +74,7 @@ export function componentSources(dir: string): Map<string, ComponentSource> {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!e.isDirectory()) continue;
     const at = path.join(dir, e.name);
-    if (ComponentStore.isPack(at)) {
+    if (isPack(at)) {
       let source: PackSource;
       try {
         source = readPack(at);
@@ -83,7 +83,7 @@ export function componentSources(dir: string): Map<string, ComponentSource> {
       }
       for (const m of source.members) sources.set(m.manifest.id, { dir: path.join(at, m.folder), pack: at });
     } else if (fs.existsSync(path.join(at, MANIFEST))) {
-      const r = ComponentStore.read(at);
+      const r = readManifest(at);
       if (!r.ok) throw new Error(`${at}：${r.errors.join('；')}`);
       sources.set(r.manifest.id, { dir: at });
     }
@@ -170,7 +170,7 @@ function packPack(dir: string, dest: string): string {
 
 // 打包一个组件文件夹或组合包文件夹(npm = 打成 npm 包)放进 dest，返回生成的文件；清单读不了或不合格、组合包不加 npm 时抛出异常
 export function pack(dir: string, npm: boolean, dest = out): string {
-  if (ComponentStore.isPack(dir)) {
+  if (isPack(dir)) {
     if (!npm) throw new Error('组合包不能打成 zip，加 --npm 打成 npm 包');
     return packPack(dir, dest);
   }

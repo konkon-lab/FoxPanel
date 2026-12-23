@@ -2,13 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { ComponentStore } from '../src/main/components/store.ts';
+import { readManifest } from '../src/main/components/package.ts';
 import { isLanguage, readApp } from '../src/main/settings.ts';
 import { defaultConfig, type SettingDef } from '../src/shared/schema.ts';
 import { CLOSE_ACTIONS, DEFAULT_APP, DEFAULT_MARKET, THEME_MODES } from '../src/shared/types.ts';
 
 function settingsOf(name: string): readonly SettingDef[] {
-  const r = ComponentStore.read(path.join(import.meta.dirname, '..', 'components', name));
+  const r = readManifest(path.join(import.meta.dirname, '..', 'components', name));
   if (!r.ok) assert.fail(r.errors.join('；'));
   return r.manifest.settings;
 }

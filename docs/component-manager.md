@@ -6,6 +6,7 @@
 
 | 文件 | 内容 |
 |---|---|
+| `src/main/components/package.ts` | 包文件夹的读取与校验：一个组件或一个组合包，清单、数据文件、带不带代码 |
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描、开着的组件、各运行环境要加载的列表、zip 的解开和安装、卸载 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
 | `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组树的收窄(`readGroups`)、分组树里组合包的位置(`packedGroups`) |
@@ -52,7 +53,7 @@
 扫描(`ComponentStore.scan`)：
 
 - `components/` 下名字以 `.` 开头的、`node_modules`、不是文件夹的都跳过；其余每个文件夹读 `component.json`，文件夹名要和清单的 id 一致。带 `pack.json` 的文件夹不加载，记成「暂不支持以 zip 安装组合包」。
-- 包文件夹用 `ComponentStore.loadPackage` 读：组合包的 `pack.json` 或任何一个组件不合格时整个包不合格，里面的组件一个都不加载。
+- 包文件夹用 `package.ts` 的 `loadPackage` 读：组合包的 `pack.json` 或任何一个组件不合格时整个包不合格，里面的组件一个都不加载。
 - 清单里写了 `data` 的，把数据文件按 JSON 读进来(内容由清单 `renderer` 指定的服务校验，布局 JSON 是按键渲染组件)。
 - 开发文件夹只在开发者模式开着时读。
 - 不合格的记进「无法加载」列表(`BrokenComponent`：文件夹、名字、错误、是不是开发文件夹)，并写一行错误日志。

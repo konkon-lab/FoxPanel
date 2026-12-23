@@ -3,7 +3,7 @@
 import type { Metafile } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileRefs } from '../src/main/components/store.ts';
+import { fileRefs } from '../src/main/components/package.ts';
 import { ENTRY_NAMES, entryFile, LISTED_ENTRIES } from '../src/shared/entries.ts';
 import { HOST_LIBS } from '../src/shared/libs.ts';
 import type { Manifest } from '../src/shared/manifest.ts';

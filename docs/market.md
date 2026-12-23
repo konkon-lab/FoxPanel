@@ -13,7 +13,7 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 | `src/main/components/yarn.ts` | 写组件项目的文件，排队运行 yarn，失败时还原 |
 | `src/yarn-host/main.ts` | 在 utilityProcess 里跑 `yarn.cjs` 的入口(构建成 `dist/yarn-host.cjs`) |
 | `src/main/components/manager.ts` | npm 操作的 IPC、装之前的检查、装之后的校验 |
-| `src/main/components/store.ts` | 扫描 `node_modules` 里的组件包和组合包 |
+| `src/main/components/store.ts`、`package.ts` | 扫描 `node_modules` 里的组件包和组合包；读一个包文件夹 |
 | `components/window-market` | 市场页、组件来源和安装脚本两项设置 |
 | `components/window-packages` | 依赖管理页(换版本、全部更新) |
 | `vendor/yarn/yarn.cjs` | Yarn 4.18.1 单文件，许可证在同一目录 |
@@ -142,7 +142,7 @@ components/
 | `npmRegistryServer` | 设置里的「组件来源」 | |
 | `unsafeHttpWhitelist` | 仓库的主机名 | 只在仓库是 `http://` 地址时写 |
 
-扫描组件时(`ComponentStore.scan`)，除了 `components/<id>/` 这些文件夹，还按 `dependencies` 里的每个包名读 `node_modules/<包名>/`(`ComponentStore.loadPackage`)：根目录有 `pack.json` 的是组合包，读出包里的全部组件；否则读 `component.json`，是一个组件。不合格的组合包整体列入「无法加载」列表。同一个 id 有几处时的优先级：开发文件夹 > 源码运行时的有效构建产物 > npm 包 > 组件目录里的文件夹。`.` 开头的文件夹和 `node_modules` 本身不作为组件读取。
+扫描组件时(`ComponentStore.scan`)，除了 `components/<id>/` 这些文件夹，还按 `dependencies` 里的每个包名读 `node_modules/<包名>/`(`package.ts` 的 `loadPackage`)：根目录有 `pack.json` 的是组合包，读出包里的全部组件；否则读 `component.json`，是一个组件。不合格的组合包整体列入「无法加载」列表。同一个 id 有几处时的优先级：开发文件夹 > 源码运行时的有效构建产物 > npm 包 > 组件目录里的文件夹。`.` 开头的文件夹和 `node_modules` 本身不作为组件读取。
 
 npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包里的组件另带所属的包(`ComponentRow.pack`，包的信息在 `ComponentList.packs`，见 [组件管理](component-manager.md#组合包))；其余的(读文件、组件进程加载、开关、顺序、设置、密钥)和文件夹组件一样按 id 处理。
 
