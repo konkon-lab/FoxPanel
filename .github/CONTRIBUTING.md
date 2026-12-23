@@ -78,7 +78,8 @@ npm start
 - 禁止 `any`。外部输入(IPC 参数、进程消息、远程调用的参数和结果、别的组件发布的状态、OSC 值、配置文件、组件清单)用 `unknown` 接收再收窄，收窄用的小函数在 `src/shared/util.ts`。
 - 相对导入写完整的 `.ts` 扩展名。
 - promise 必须 `await`、`.catch()`，或用 `void` 标明不关心结果。
-- 主进程、preload、页面共用的类型和 IPC 通道名只在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条；核心自己的通道在 `src/main/core-ipc.ts` 处理，组件管理和远程服务的在各自的 `registerIpc` 里。
+- 组件看得到的类型只在 `src/shared/public/` 定义，核心用相对路径从那里导入，不导入 `sdk/`；组件之间的约定各占 `sdk/` 的一个文件，提供服务的在文件里用声明合并登记；`sdk/index.ts` 只有再导出，增减公开的名字时改 `test/sdk-exports.json` 的名单(分工见 [总体结构](../docs/architecture.md#五层))。
+- 核心内部由主进程、preload、页面共用的类型和 IPC 通道名在 `src/shared/types.ts` 定义。页面发来的 IPC 都经 `src/main/ipc.ts` 注册，加通道时在策略表里加一条；核心自己的通道在 `src/main/core-ipc.ts` 处理，组件管理和远程服务的在各自的 `registerIpc` 里。
 - 主进程里的逻辑文件不导入 electron：建窗口、复制句柄、计时做成注入项，测试里用假对象。真的 `BrowserWindow` 只出现在 `window.ts`、`pages.ts`、`panel-window.ts` 这几个很薄的文件里(面板窗口标题栏的逻辑在 `title-bar.ts`)。导入 electron 的只有 `src/main/` 的入口 `main.ts` 和适配文件 `window.ts`、`pages.ts`、`panel-window.ts`、`desktop.ts`、`components/protocol.ts`，和 `src/preload/` 的 `preload.ts`、`page.ts`；起进程、对话框、系统加密、更新源由 `main.ts` 注入。名单在 `eslint.config.js` 的 `ELECTRON`。
 - 主进程的逻辑文件不直接用全局计时器、`Date.now()` 和 `performance.now()`，计时和当前时间由依赖给出(`src/main/clock.ts` 的 `Clock`)，测试用 `test/manual-clock.ts` 的 `ManualClock` 推进；`npm run lint` 检查，入口、适配文件和 `clock.ts` 除外。
 - 组件只经 `ctx.xr` 用 SteamVR，不自己加载 OpenVR、不自己建悬浮层(`test/component-ids.test.ts` 检查源码里没有 `openvr_api`)。调 OpenVR、D3D11 的函数原型和结构体只在 VR 运行时的 `src/xr/native/`；它们由 `test/vr-abi.test.ts`、`test/d3d-abi.test.ts` 依据头文件核对，改了要跑这两个测试。COM 调用、koffi 的公共部分和 `scripts/gen-d3d.ts` 生成的 COM 方法名表 `vtables.ts` 在 `src/native/`(VR 运行时和主进程共用)。COM 调用、koffi 的公共部分和矩阵运算各只有一份源文件(`src/native/com.ts`、`src/native/ffi.ts`、`src/shared/xr-mat.ts`)，组件经 `components/_shared/` 的 `d3d/com.ts`、`ffi.ts`、`mat.ts` 用它们；改了这几个源文件，内联了它的预装组件也要升版本号。TSF 虚表的序号由 `scripts/gen-tsf.ts` 生成，`test/tsf-abi.test.ts` 核对；组件里的虚表序号按方法名取，不写数字。
@@ -86,7 +87,7 @@ npm start
 - naive-ui 弹窗(`<n-modal>`)里的第一个元素用 `div`：它的焦点锁只把 div 当成弹窗内容，别的标签做根时里面的输入框得不到焦点(`test/window-modals.test.ts` 检查)。
 - 核心里不放某一种组件专属的代码，功能由组件提供；预装组件和别的组件用同一套接口。
 - 组件的源码和清单里不写别的组件的 id，核心的源码和 `components/_shared/` 里不写任何组件的 id；确实要写的地方登记在 `test/component-ids.test.ts` 的 `ALLOWED` 里。
-- 各部分源码的相对导入有范围，由 `npm run lint` 检查(`eslint.config.js` 的导入边界)：组件导入自己的文件、`components/_shared/`、所在组合包的 `shared/` 和 `INLINED` 登记的几个核心模块；示例只导入自己的文件；`components/_shared/` 和核心不导入组件。
+- 各部分源码的相对导入有范围，由 `npm run lint` 检查(`eslint.config.js` 的导入边界)：组件导入自己的文件、`components/_shared/`、所在组合包的 `shared/` 和 `INLINED` 登记的几个核心模块；示例只导入自己的文件；`components/_shared/` 和核心不导入组件；核心不导入 `sdk/`，`sdk/` 只从 `src/shared/public/` 导入核心的类型。
 - 组件的代码取远程服务的把手时直接写 `ctx.relay.use('名字')`(`every`、`serve` 相同)，不把 `ctx.relay` 另存到变量，名字写进清单；`test/remote-names.test.ts` 按入口核对。
 - 组件只依赖下面的层，和同一层里允许的范围(五层和四条规则见 [总体结构](../docs/architecture.md#五层))，`test/layers.test.ts` 按清单检查；新增预装组件时在 `test/layers.ts` 登记它所在的层。要翻译、合成、识别的功能直接用 SDK 里的 `translator`、`synthesizer`、`recognizer`，不经过别的功能组件；清单里放一个 `role: "provider"` 的设置项来显示和更改选用的那一家。
 - 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。改了 `components/_shared/` 里的代码，内联了它的预装组件都要升。

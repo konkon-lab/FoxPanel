@@ -75,6 +75,14 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 第 1、2 条由 `test/layers.test.ts` 按预装组件的清单检查。清单里没有层这个字段：各预装组件在哪一层、键盘有哪些扩展和扩展点、平台服务层的每一处同层依赖，均登记在 `test/layers.ts`；新增预装组件，或平台服务层新增同层依赖时在这里登记。第三方组件不受这项检查约束。
 
+接口的类型按提供它的一方存放：
+
+- **核心给组件的**在 `src/shared/public/`：基础类型、清单、组件目录、远程服务和组件数据、页面组件、主进程组件、VR 运行时、主窗口组件的 `ctx`，和主窗口的主进程接口 `FoxApi`。核心自己也从这里导入。
+- **组件之间的约定**各占 `sdk/` 的一个文件：键盘、按键渲染、显示方、手柄输入、OSC、用量、合成服务、翻译服务、识别服务、主窗口的四个服务。提供服务的约定在自己的文件里用声明合并把服务并入对应的服务表(远程服务 `RemoteMap`，`ctx` 上的服务 `PageServices`、`MainServices`、`WindowServices`)，核心定义的服务表里只有核心给的成员。
+- **SDK 的入口** `sdk/index.ts` 只有再导出。公开的名字和服务表的成员登记在 `test/sdk-exports.json`，增减时随之修改。
+
+核心不导入 `sdk/`，`sdk/` 只从 `src/shared/public/` 导入核心的类型，均由 ESLint 的导入边界检查。
+
 预装组件的默认分组和层的对应：`keyboard` 组(含三个子分组)和 `feature` 组是功能层，`provider` 组是能力层和接入层(组合包里主组件在前)，`console` 组是平台服务层里主窗口的部分；`base` 组放别的组件普遍依赖的几个——平台服务层的显示方、OSC、用量、在线统计，和键盘里提供 `keyboard`、`keys` 的输入法、按键渲染。
 
 接口的两种角色：
@@ -256,7 +264,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 每个组件只认识核心的 API 和它在清单里声明的服务，不认识别的组件的 id、总线频道、源码和数据格式。卸载或替换组件时，用到它的地方要么照常工作(同一个服务有另一个提供者)，要么相应部分不显示。组件 id 这一条由 `test/component-ids.test.ts` 检查：组件的源码和清单里只出现自己的 id，核心的源码和共用的代码里一个都没有，确实要写的地方逐条登记在它的 `ALLOWED` 里。源码的导入范围由 ESLint 检查(`eslint.config.js` 的导入边界，配置本身由 `test/lint-boundaries.test.ts` 用样例核对)：组件仅导入自己的文件、`components/_shared/`、所在组合包的 `shared/` 和登记的几个核心模块。
 
-- **要用别的组件的功能就声明服务。**提供方在清单写 `provides`，在代码里 `ctx.provide(名字, 对象)`(同一个运行环境里用)或 `ctx.relay.serve(名字, 实现)`(跨运行环境用)；使用方在清单的 `requires` 里写服务名(没有在用的提供者时不加载；没有也能工作的写 `"optional": true`)，在插件写 `inject`、可有可无的服务用 `ctx.inject`，远程服务用 `ctx.relay.use`(几个提供方都要用、或者要指定其中一个时用 `ctx.relay.every`)。服务的接口类型在 `sdk/`。远程服务名的声明由 `test/remote-names.test.ts` 按入口核对：代码里用到的名字在清单里，登记的名字在 `provides` 里。
+- **要用别的组件的功能就声明服务。**提供方在清单写 `provides`，在代码里 `ctx.provide(名字, 对象)`(同一个运行环境里用)或 `ctx.relay.serve(名字, 实现)`(跨运行环境用)；使用方在清单的 `requires` 里写服务名(没有在用的提供者时不加载；没有也能工作的写 `"optional": true`)，在插件写 `inject`、可有可无的服务用 `ctx.inject`，远程服务用 `ctx.relay.use`(几个提供方都要用、或者要指定其中一个时用 `ctx.relay.every`)。组件提供的服务的接口类型在 `sdk/`，核心给组件的在 `src/shared/public/`。远程服务名的声明由 `test/remote-names.test.ts` 按入口核对：代码里用到的名字在清单里，登记的名字在 `provides` 里。
 - **要读别的组件的设置也经服务。**一个组件的设置仅组件本身可读取；提供方在要交出的设置项上写 `expose`(清单要有 `provides`)，使用方在清单 `requires` 那个服务名，主进程代码里读 `ctx.exposed["<服务名>"]`，获得的仅为标注了 `expose` 的设置项(见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))。
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
 - **汇总页按服务和登记的内容拼，不按 id 找组件。**仪表盘、组件详情、设置页各开一个登记接口，由提供某个功能的组件自己把内容放进去；仪表盘和组件详情的登记表由这两个组件经服务交出，宿主不知道有哪些页面、各页能放什么，见 [主窗口](main-window.md)。
@@ -384,8 +392,9 @@ src/
 ├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面(显示状态的通知在 visible.ts)
 ├─ panel/              面板页面、画布页面和媒体页面的宿主
 ├─ renderer/           主窗口的宿主
-└─ shared/             各处共用的类型、IPC 通道名、清单和 Schema 的校验、进程间消息格式、共享库表
-sdk/                   组件 SDK 的类型(@konkon-lab/foxpanel-sdk)：index.ts，键盘的约定 keyboard.ts，合成服务、识别服务、翻译服务的约定 speech.ts、dictation.ts、translation.ts，手柄输入的约定 pad.ts，VR 运行时的约定 xr.ts
+└─ shared/             各处共用的类型、IPC 通道名、清单和 Schema 的校验、进程间消息格式、共享库表；public/ 是核心给组件的类型
+sdk/                   组件 SDK 的类型(@konkon-lab/foxpanel-sdk)：入口 index.ts(只有再导出)，组件之间的约定各一个文件——键盘 keyboard.ts、按键渲染 keys.ts、显示方 panels.ts、
+                       手柄输入 pad.ts、OSC osc.ts、用量 usage.ts、合成服务 speech.ts、翻译服务 translation.ts、识别服务 dictation.ts、主窗口的服务 window-*.ts
 components/            预装组件
 ├─ preinstalled.json     预装列表、默认顺序、默认分组
 ├─ <名字>/               component.json，src/page.ts、media.ts、panel.ts、canvas.ts、window.ts、main.ts、worker.ts(各入口)

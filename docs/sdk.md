@@ -150,6 +150,8 @@ declare module '@konkon-lab/foxpanel-sdk' {
 }
 ```
 
+用 `ctx.provide` 提供的服务同样登记：主进程组件的并入 `MainServices`，面板页面、媒体页面里的并入 `PageServices`，主窗口里的并入 `WindowServices`，之后 `ctx.名字` 有对应的类型。预装组件的服务也以这种方式登记。
+
 预装的输入法组件提供 `keyboard`(状态 `KeyboardState`，方法 `KeyboardCalls`)，见「键盘(远程服务 keyboard)」；其规定的 `output`、`dictation`、`translation` 由别的组件提供，见「输入法组件规定的三个接口」，其规定的 `keyboard-engine`(状态 `KeyboardEngineState`，方法 `KeyboardEngineCalls`)见「外接输入引擎(远程服务 keyboard-engine)」；平台的三份能力约定——`synthesizer`(状态 `SynthesizerState`，方法 `SynthesizerCalls`)由合成服务提供，`translator`(状态 `TranslatorState`，方法 `TranslatorCalls`)由翻译服务提供，`recognizer`(状态 `RecognizerState`，方法 `RecognizerCalls`)由识别服务提供，不属于哪一个组件，任何功能都能用，见「合成服务的约定」「翻译服务的约定」「识别服务的约定」；显示方提供 `panels`(状态 `PanelsState`，方法 `PanelsCalls`)，见「显示方」。消息和各种失败的细节见 [组件进程](component-process.md#远程服务)。
 
 ## 主窗口页面组件(WindowContext)

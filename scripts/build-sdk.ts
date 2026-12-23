@@ -92,15 +92,16 @@ for (const e of ENTRIES) {
   if (missing.length || extra.length) throw new Error(`types/${e.file} 导出的名字与 ${e.source}.ts 不一致：缺少 ${missing.join('、') || '无'}，多出 ${extra.join('、') || '无'}`);
 }
 
-// 组件源码：按包名导入类型，登记自己的远程服务，使用主窗口模块
+// 组件源码：按包名导入类型，登记自己的远程服务和 ctx 上的服务，使用主窗口模块
 const RIGHT = `
 import type { MainContext, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { fox, SettingControl, store, t } from '@konkon-lab/foxpanel-window';
 declare module '@konkon-lab/foxpanel-sdk' {
   interface RemoteMap { notes: { state: { count: number }; calls: { add(text: string): Promise<number> } } }
+  interface MainServices { notebook: { count(): number } }
 }
 export function main(ctx: MainContext): void {
-  const count: number | undefined = ctx.relay.use('notes').state?.count;
+  const count: number | undefined = ctx.relay.use('notes').state?.count ?? ctx.notebook.count();
   ctx.log(String(count ?? ctx.relay.use('keyboard').state), 'warn');
 }
 export function window(ctx: WindowContext): void {
