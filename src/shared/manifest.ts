@@ -100,9 +100,11 @@ const FIELDS: ReadonlySet<string> = new Set([
   'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'provides', 'requires',
 ]);
 
-// 对一个服务的依赖：默认为必需，没有提供者时组件不加载；optional 表示没有提供者也能工作
+// 对一个服务的依赖：默认为必需，没有提供者时组件不加载；optional 表示没有提供者也能工作；
+// every 表示这个组件使用该远程服务的全部提供者，这个服务名因此不需选用(见 everyServices)
 export interface Need {
   optional?: true;
+  every?: true;
 }
 
 // 组件必需的服务名：清单 requires 里没写 optional 的
@@ -110,6 +112,11 @@ export const needsOf = (m: Pick<Manifest, 'requires'>): string[] => Object.entri
 
 // 组件用到的全部服务名：必需的在前，可选的在后
 export const wantsOf = (m: Pick<Manifest, 'requires'>): string[] => [...new Set([...needsOf(m), ...Object.keys(m.requires ?? {})])];
+
+// 全部提供者都用的服务名：有组件在清单 requires 里给它写了 every。这类名字在用的提供者均生效，没有选用记录；
+// 别的名字同名的提供者里只有一个生效
+export const everyServices = (list: readonly Pick<Manifest, 'requires'>[]): Set<string> =>
+  new Set(list.flatMap(m => Object.entries(m.requires ?? {}).flatMap(([name, need]) => (need.every ? [name] : []))));
 
 export interface Manifest {
   id: string;
@@ -189,12 +196,12 @@ function parseProvides(raw: unknown, errors: string[]): string[] | undefined {
   return undefined;
 }
 
-// requires：用到的服务，每个服务名下是 {} 或 { "optional": true }；没写时为空
+// requires：用到的服务，每个服务名下是写了的标记(optional、every)，没有标记时为 {}；没写时为空
 function parseRequires(raw: unknown, errors: string[]): Record<string, Need> {
   if (raw === undefined) return {};
-  const isNeed = (v: unknown): v is Need => isObject(v) && Object.entries(v).every(([key, on]) => key === 'optional' && on === true);
+  const isNeed = (v: unknown): v is Need => isObject(v) && Object.entries(v).every(([key, on]) => (key === 'optional' || key === 'every') && on === true);
   if (isObject(raw) && Object.keys(raw).every(isServiceName) && Object.values(raw).every(isNeed)) return raw as Record<string, Need>;
-  errors.push('requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)');
+  errors.push('requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)和 "every": true(全部提供者都用)');
   return {};
 }
 

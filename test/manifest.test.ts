@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPONENT_FORMS, defaultConfig, isInnerPath, isVisible, needsOf, parseManifest, parsePanel, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf, wantsOf } from '../src/shared/manifest.ts';
+import { COMPONENT_FORMS, defaultConfig, everyServices, isInnerPath, isVisible, needsOf, parseManifest, parsePanel, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf, wantsOf } from '../src/shared/manifest.ts';
 
 const base = { id: 'yanuo.side-numpad', slot: 'sidepage', name: { 'zh-Hans': '小键盘', en: 'Numpad' }, version: '1.0.0', author: 'yanuo', license: 'MIT', page: 'page.js' };
 // 由 base 派生非部件清单时移除的两项
@@ -445,8 +445,8 @@ test('provides 哪种组件都能写；window 入口哪种组件都能写；proc
   }
 });
 
-test('requires：{ 服务名: {} }，没有提供者也能工作的写 optional；哪种组件都能写，空对象视为未填写；数组写法和不认识的键报错，uses 是未知字段', () => {
-  const requires = { keyboard: {}, panels: { optional: true } };
+test('requires：{ 服务名: {} }，没有提供者也能工作的写 optional，全部提供者都用的写 every；哪种组件都能写，空对象视为未填写；数组写法和不认识的键报错，uses 是未知字段', () => {
+  const requires = { keyboard: {}, panels: { optional: true }, output: { optional: true, every: true }, clock: { every: true } };
   const r = parseManifest({ ...base, requires });
   assert.ok(r.ok);
   assert.deepEqual(r.manifest.requires, requires);
@@ -454,15 +454,20 @@ test('requires：{ 服务名: {} }，没有提供者也能工作的写 optional�
   assert.ok(service.ok);
   assert.deepEqual(service.manifest.requires, requires);
   for (const none of [{}, undefined]) assert.ok(!('requires' in (parseManifest({ ...base, requires: none }) as { manifest: object }).manifest));
-  const wrong = 'requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)';
+  const wrong = 'requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)和 "every": true(全部提供者都用)';
   const bads = [
     ['keyboard'], [], 'keyboard', 5, null, { 'Bad Name': {} }, { '': {} }, { keyboard: true }, { keyboard: null }, { keyboard: [] },
     { keyboard: { optional: false } }, { keyboard: { optional: 'true' } }, { keyboard: { must: true } }, { keyboard: { optional: true, must: true } },
+    { keyboard: { every: false } }, { keyboard: { optional: true, every: 1 } },
   ];
   for (const bad of bads) {
     const x = parseManifest({ ...base, requires: bad });
     assert.deepEqual(x.ok ? [] : x.errors, [wrong], JSON.stringify(bad));
   }
+  // every 与是否必需无关；任何一个组件写了，这个服务名就是全部提供者都用的
+  assert.deepEqual(needsOf(r.manifest), ['keyboard', 'clock']);
+  assert.deepEqual([...everyServices([{ requires: { keyboard: {} } }, r.manifest, {}])], ['output', 'clock']);
+  assert.deepEqual([...everyServices([{ requires: { output: { optional: true } } }])], []);
   const old = parseManifest({ ...base, uses: ['keyboard'] });
   assert.deepEqual(old.ok ? [] : old.errors, ['未知字段 uses']);
 });
