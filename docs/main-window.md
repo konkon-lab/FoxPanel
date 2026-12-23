@@ -231,7 +231,7 @@
 
 `components/window-components`，页面 `components`。左边是组件树(`components/window-components/src/CompTree.vue`，宽 228px)，右边是选中的组件(同目录的 `CompView.vue`)或分组(`GroupView.vue`)。本页仅负责界面：开关、顺序、分组、设置、安装和卸载的规则在主进程，见 [组件管理](component-manager.md)。
 
-它提供主窗口服务 `components`(`WindowComponentsService`：各级的全部分组 `tree`(每个带上级分组的 key 和直接在它里面的组件)、显示名、组件详情各节的登记表 `sections`、安装菜单和流程、最近一次操作的错误)，依赖管理、依赖图和往组件详情里放内容的组件用它。
+它提供主窗口服务 `components`(`WindowComponentsService`：各级的全部分组 `tree`(每个带上级分组的 key 和直接在它里面的组件)、显示名、打开一个组件或分组的详情 `openComponent` / `openGroup`、组件详情各节的登记表 `sections`、安装菜单和流程、最近一次操作的错误)，依赖管理、依赖图和往组件详情里放内容的组件用它。
 
 ### 组件树
 

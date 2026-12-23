@@ -175,7 +175,7 @@ ctx.inject(['board'], sub => { sub.window.add(sub.board.cards, { component: Card
 
 `ctx.window.page` / `slot` / `settings` / `add` 都返回撤销函数；在 `ctx.inject` 的回调里登记设置页内容时写 `sub.effect(() => sub.window.settings(...))`，服务不可用时登记随之移除，`add` 直接调用。
 
-预装主窗口组件提供的服务(要 `inject`，或清单写 `requires`)：`components`(组件管理：各级的全部分组 `tree`(上级排在前面，每个带 `key`、`title`、上级分组的 key `parent`(顶层的为 null)、直接在它里面的组件 `rows`)、显示名 `nameOf`、组件详情各节的登记表 `sections`(用 `ctx.window.add` 往里放一节，Vue 组件拿到 props `{ id }`，`order` 小于 0 的在设置各节前面)、安装菜单和流程 `installMenu` / `install` / `pending` / `confirm`、最近的错误 `error`)；`settings`(设置页：三节 `sections.general` / `look` / `about`，`edits(组件 id, 配置项)` 判断这一项是否在设置页改)；`dashboard`(仪表盘：卡片的登记表 `cards`，`area` 写 `left` / `right` 选列，不写是左列)；`usage`(用量账本 `book`)。
+预装主窗口组件提供的服务(要 `inject`，或清单写 `requires`)：`components`(组件管理：各级的全部分组 `tree`(上级排在前面，每个带 `key`、`title`、上级分组的 key `parent`(顶层的为 null)、直接在它里面的组件 `rows`)、显示名 `nameOf`、打开组件页并显示一个组件或分组的详情 `openComponent(id)` / `openGroup(key)`、组件详情各节的登记表 `sections`(用 `ctx.window.add` 往里放一节，Vue 组件拿到 props `{ id }`，`order` 小于 0 的在设置各节前面)、安装菜单和流程 `installMenu` / `install` / `pending` / `confirm`、最近的错误 `error`)；`settings`(设置页：三节 `sections.general` / `look` / `about`，`edits(组件 id, 配置项)` 判断这一项是否在设置页改)；`dashboard`(仪表盘：卡片的登记表 `cards`，`area` 写 `left` / `right` 选列，不写是左列)；`usage`(用量账本 `book`)。
 
 组件只从 `@konkon-lab/foxpanel-sdk` 获取类型(组件行 `ComponentRow`、装着的组合包 `PackInfo`、市场里的包 `MarketItem` 和它是组合包时的 `MarketPack`、清单 `Manifest`、配置项 `SettingDef`、文案表 `Messages` 等)，从 `@konkon-lab/foxpanel-window` 获取宿主的数据和函数(`store`、`fox`、`t`、`textOf`、`isVisible`、`shapeOf`、`defineMessages` 等)，不引用程序的源码。
 

@@ -1,8 +1,8 @@
-// 主窗口页面「组件管理」：注册侧栏入口和页面，提供 components 服务(组件树、显示名、组件详情各节的登记表、安装流程、最近的错误)；
+// 主窗口页面「组件管理」：注册侧栏入口和页面，提供 components 服务(组件树、显示名、打开详情、组件详情各节的登记表、安装流程、最近的错误)；
 // 有设置组件时把开发者模式登记到设置页「常规」；加载时把开发者模式交给宿主。
 
 import { Puzzle } from '@lucide/vue';
-import { fox, store } from '@konkon-lab/foxpanel-window';
+import { fox, openComponent, openGroup, store } from '@konkon-lab/foxpanel-window';
 import type { WindowComponentsService, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { defineAll } from '../../_shared/window/i18n.ts';
 import { messages } from './i18n.ts';
@@ -16,6 +16,8 @@ import ComponentsPage from './ComponentsPage.vue';
 const service: WindowComponentsService = {
   get tree() { return tree.value; },
   nameOf,
+  openComponent,
+  openGroup,
   sections,
   get error() { return lastError.value; },
   set error(v: string) { lastError.value = v; },

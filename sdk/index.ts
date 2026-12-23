@@ -595,6 +595,8 @@ export interface PendingInstall {
 export interface WindowComponentsService {
   readonly tree: readonly ComponentTreeGroup[];   // 组件页各级的全部分组，按树里从上到下的顺序(上级排在前面)
   nameOf(row: ComponentRow): string;              // 显示名(重命名过的优先)
+  openComponent(id: string): void;                // 打开组件页并显示这个组件的详情
+  openGroup(key: string): void;                   // 打开组件页并显示这个分组(key 取自 tree)
   // 组件详情里由别的组件放的各节：用 ctx.window.add 登记，Vue 组件拿到 props { id }(正在看的组件)；
   // order 小于 0 的在设置各节前面，其余在后面
   readonly sections: WindowTable;
