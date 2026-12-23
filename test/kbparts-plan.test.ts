@@ -9,7 +9,7 @@ import { openDependencies, readPreinstalled } from '../src/main/components/setti
 import { needsOf, parseManifest, wantsOf, type Manifest } from '../src/shared/manifest.ts';
 import { LOCALES, type ComponentSettings } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
-import { EMPTY, viewOf } from './store-views.ts';
+import { EMPTY, panelInfos, panelPlans, viewOf } from './store-views.ts';
 
 // 用仓库里预装组件和示例组件的清单查：键盘面板里用 kb 的组件，清单里都写了要远程服务 keyboard(kb 由输入法组件的页面部分提供)；
 // 键盘面板的计划：根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分；关掉输入法后这些部件不进面板。
@@ -111,7 +111,7 @@ test('键盘面板里的组件：没有页面代码的布局把数据交给按�
 test('预装组件的面板：只有键盘一块，根是经典外壳，五个插槽里是各部件，服务里有输入法和按键渲染的页面部分，可访问 keyboard 和输入法清单中声明的远程服务', t => {
   const store = install(t);
   const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
-  const infos = store.panelInfos(on);
+  const infos = panelInfos(store, on);
   assert.deepEqual(infos.map(p => p.id), [KEYBOARD_PANEL]);
   const info = infos[0];
   assert.deepEqual(
@@ -119,7 +119,7 @@ test('预装组件的面板：只有键盘一块，根是经典外壳，五个�
     [1400, 490, 1, 60, 0.8, 0.4, 1.6, 'world', 'low', true],
   );
 
-  const plans = store.panelPlans(on);
+  const plans = panelPlans(store, on);
   assert.equal(plans.length, 1);
   const plan = plans[0] ?? assert.fail('没有键盘面板的计划');
   assert.deepEqual([plan.kind, plan.id, plan.size, plan.sound, plan.focusable, plan.skin], ['panel', KEYBOARD_PANEL, { width: 1400, height: 490 }, true, false, null]);
@@ -158,7 +158,7 @@ test('预装组件的面板：启用手柄输入后多一块它的面板，页�
   const LANG = 'yanuo.lang-t9';
   const store = install(t);
   const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall.filter(id => id !== PAD) };
-  const plan = store.panelPlans(on).find(p => p.id === PAD) ?? assert.fail('没有手柄输入面板的计划');
+  const plan = panelPlans(store, on).find(p => p.id === PAD) ?? assert.fail('没有手柄输入面板的计划');
   // 九宫格键盘是键盘面板的部件：不加载进手柄输入的页面，它要的按键渲染同样不加载
   assert.deepEqual([plan.parts, plan.services.map(c => c.id)], [{}, [IME]]);
   const off: ComponentSettings = { ...on, off: [...on.off, KEYS, LANG] };
@@ -173,7 +173,7 @@ test('预装组件的面板：停用输入法后键盘面板仍存在，插槽�
   const store = install(t);
   const on: ComponentSettings = { ...EMPTY, order: [...preinstalled.keys()], off: offAtInstall };
   const off: ComponentSettings = { ...on, off: [...offAtInstall, IME] };
-  const plan = store.panelPlans(off)[0] ?? assert.fail('没有键盘面板的计划');
+  const plan = panelPlans(store, off)[0] ?? assert.fail('没有键盘面板的计划');
   assert.equal(plan.id, KEYBOARD_PANEL);
   assert.deepEqual(Object.fromEntries(Object.entries(plan.parts).map(([slot, list]) => [slot, list.map(c => c.id)])), {
     candidates: [], textfield: [], layout: [], sidepage: [], sidebutton: ['yanuo.button-theme'],
@@ -182,17 +182,17 @@ test('预装组件的面板：停用输入法后键盘面板仍存在，插槽�
   // 留下的组件源码里不用 kb
   for (const id of [KEYBOARD_PANEL, 'yanuo.button-theme']) assert.ok(!usesKb(path.join(preinstalled.get(id) ?? '', 'src')), id);
   // 面板目录不变；主窗口的组件、输出和服务不受影响
-  assert.deepEqual(store.panelInfos(off).map(p => p.id), [KEYBOARD_PANEL]);
+  assert.deepEqual(panelInfos(store, off).map(p => p.id), [KEYBOARD_PANEL]);
   const active = viewOf(store, off);
   for (const id of ['yanuo.window-shell', 'yanuo.window-components', 'yanuo.osc', 'yanuo.chatbox']) assert.ok(active.has(id), id);
   // 布局随按键渲染一并停用，依赖该布局的语言也不视为启用
   for (const id of ['yanuo.candidates', 'yanuo.textfield', 'yanuo.keys', 'yanuo.layout-d68', 'yanuo.lang-zh', 'yanuo.side-quick', 'yanuo.button-paste']) assert.ok(!active.has(id), id);
 
   // 输入法启用而依赖它的部件均停用时：面板中无组件依赖 keyboard，输入法的页面部分不加载到面板
-  const parts = store.panelPlans(on).flatMap(p => [...Object.values(p.parts).flat(), ...p.services]).map(c => c.id);
+  const parts = panelPlans(store, on).flatMap(p => [...Object.values(p.parts).flat(), ...p.services]).map(c => c.id);
   const alone: ComponentSettings = { ...on, off: [...offAtInstall, ...parts.filter(id => id !== IME && id !== 'yanuo.button-theme')] };
-  const few = store.panelPlans(alone)[0] ?? assert.fail('没有键盘面板的计划');
+  const few = panelPlans(store, alone)[0] ?? assert.fail('没有键盘面板的计划');
   assert.deepEqual([Object.values(few.parts).flat().map(c => c.id), few.services, few.remotes], [['yanuo.button-theme'], [], []]);
   // 关掉经典外壳：没有面板了
-  assert.deepEqual(store.panelPlans({ ...on, off: [...offAtInstall, KEYBOARD_PANEL] }), []);
+  assert.deepEqual(panelPlans(store, { ...on, off: [...offAtInstall, KEYBOARD_PANEL] }), []);
 });

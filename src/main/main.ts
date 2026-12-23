@@ -37,6 +37,7 @@ import { noBackend } from './virtual-mic/none.ts';
 import { micHostPart } from './virtual-mic/port.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { ComponentManager } from './components/manager.ts';
+import * as plans from './components/plans.ts';
 import { handleScheme, registerScheme } from './components/protocol.ts';
 import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
 import { isComponentId, isWebUrl, textOf } from '../shared/manifest.ts';
@@ -143,7 +144,7 @@ const uiLocale = (): Locale => (settings.language === 'system' ? matchLocale(app
 const pageLook = (): PageLook => ({ dark: settings.panels.dark, locale: uiLocale() });
 
 // 媒体页面的计划：清单写了 media 入口的组件及其可访问的远程服务
-const mediaPlan = (): MediaPlan => components.store.mediaPlan(settings.components);
+const mediaPlan = (): MediaPlan => plans.mediaPlan(components.active);
 
 // 媒体页面的计划里的组件 id
 const mediaIds = (plan: MediaPlan): string[] => plan.components.map(c => c.id);
@@ -165,9 +166,10 @@ function adoptPage(wc: Electron.WebContents, kind: 'window' | 'media'): void {
 
 // 面板目录和各块面板页面需加载的内容
 function panelSpecs(): PanelSpec[] {
-  const plans = new Map(components.store.panelPlans(settings.components).map(p => [p.id, p]));
-  return components.store.panelInfos(settings.components).flatMap(info => {
-    const plan = plans.get(info.id);
+  const active = components.active;
+  const byId = new Map(plans.panelPlans(active).map(p => [p.id, p]));
+  return plans.panelInfos(active).flatMap(info => {
+    const plan = byId.get(info.id);
     return plan ? [{ info, plan }] : [];
   });
 }
@@ -199,7 +201,7 @@ function setTimer(fn: () => void, ms: number): () => void {
 function newPanels(): PanelPages {
   return new PanelPages({
     display: () => components.active.servingId('panels'),
-    canvas: (component, entry) => components.store.canvasPlan(component, entry, settings.components),
+    canvas: (component, entry) => plans.canvasPlan(components.active, component, entry),
     createWindow: (spec, events) => createPanelWindow(spec, PAGE_PRELOAD, textOf(spec.name, uiLocale()), events),
     adopt: (page, plan) => {
       if (plan.kind === 'panel') senders.addPanel(page, plan.id, planIds(plan), plan.remotes);
@@ -311,7 +313,7 @@ function newAppBridge(): AppBridge {
     runtime: { startupMs: Math.round(process.uptime() * 1000), gpuVendor: graphics?.vendor ?? null },
     packaged: app.isPackaged,
     locale: uiLocale,
-    components: () => components.store.appComponents(settings.components),
+    components: () => plans.appComponents(components.active),
     setOn: (id, on) => {
       try {
         components.apply({ kind: 'on', id, on });
@@ -373,7 +375,7 @@ function componentsChanged(): void {
   senders.loadMedia(mediaIds(plan), plan.remotes);
   panels.sync(panelSpecs());
   relay.sync();
-  xr.fragments(components.store.xrFragments(settings.components));
+  xr.fragments(plans.xrFragments(components.active));
   appBridge.refresh();
   void loadHost();
 }
@@ -621,7 +623,7 @@ async function boot(): Promise<void> {
   components.start();
   lookSig = JSON.stringify(pageLook());
   panels.sync(panelSpecs());
-  xr.fragments(components.store.xrFragments(settings.components));
+  xr.fragments(plans.xrFragments(components.active));
   logComponents();
   handleScheme(HOST_DIR, (id, rel) => components.store.resolve(id, rel));
   virtualMic.start();

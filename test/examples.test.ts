@@ -13,7 +13,7 @@ import { parseManifest, shapeOf, textOf, type Manifest, type Text } from '../src
 import { parseSummary } from '../src/shared/market.ts';
 import { LOCALES, type Locale } from '../src/shared/types.ts';
 import { isObject } from '../src/shared/util.ts';
-import { EMPTY } from './store-views.ts';
+import { EMPTY, panelInfos, panelPlans } from './store-views.ts';
 
 // 示例组件(examples/)：清单都合格、写到的文件都在、都能打成 zip 和 npm 包；时钟面板的清单、页面代码的行为、装上之后的面板计划；
 // 手腕时钟(附着在左手上的小面板)的清单、打包、装上之后在面板目录里的样子、页面代码的行为。
@@ -99,12 +99,12 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
   store.install();
   store.scan([]);
   assert.deepEqual(store.broken, []);
-  const info = store.panelInfos(EMPTY)[0];
+  const info = panelInfos(store, EMPTY)[0];
   assert.deepEqual(
     [info?.id, info?.width, info?.height, info?.meters, info?.keep, info?.icon],
     [CLOCK_ID, 480, 200, 0.3, false, `fox://component/${CLOCK_ID}/icon.svg`],
   );
-  const plan = store.panelPlans({ ...EMPTY, config: { [CLOCK_ID]: { seconds: true } } })[0] ?? assert.fail('没有时钟面板的计划');
+  const plan = panelPlans(store, { ...EMPTY, config: { [CLOCK_ID]: { seconds: true } } })[0] ?? assert.fail('没有时钟面板的计划');
   assert.deepEqual([plan.id, plan.size, plan.parts, plan.services, plan.remotes, plan.sound], [CLOCK_ID, { width: 480, height: 200 }, {}, [], [], false]);
   assert.deepEqual([plan.root.id, plan.root.config], [CLOCK_ID, { hour24: true, seconds: true }]);
   assert.match(plan.root.url, /^fox:\/\/component\/yanuo\.panel-clock\/panel\.js\?t=\d+$/);
@@ -338,12 +338,12 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   store.install();
   store.scan([]);
   assert.deepEqual(store.broken, []);
-  const info = store.panelInfos(EMPTY)[0];
+  const info = panelInfos(store, EMPTY)[0];
   assert.deepEqual(
     [info?.id, info?.width, info?.height, info?.meters, info?.minMeters, info?.maxMeters, info?.anchor, info?.glance, info?.keep],
     [WRIST_ID, 240, 120, 0.12, 0.1, 2, 'left', true, false],
   );
-  const plan = store.panelPlans(EMPTY)[0] ?? assert.fail('没有手腕时钟的计划');
+  const plan = panelPlans(store, EMPTY)[0] ?? assert.fail('没有手腕时钟的计划');
   assert.deepEqual([plan.id, plan.size, plan.parts, plan.services, plan.remotes, plan.root.config], [WRIST_ID, { width: 240, height: 120 }, {}, [], [], { hour24: true }]);
 });
 

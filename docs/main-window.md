@@ -132,7 +132,7 @@
 
 ### 加载组件
 
-主进程给主窗口一份加载列表(`fox.windowPlan()`，`src/main/components/store.ts` 的 `windowComponents`)：按组件顺序列出开着的组件里要在主窗口跑的入口(清单的 `window`)。每项有 `id`、`name`、`config`(已补默认值，不含 secret)和入口地址 `fox://component/<id>/…`。
+主进程给主窗口一份加载列表(`fox.windowPlan()`，`src/main/components/plans.ts` 的 `windowComponents`)：按组件顺序列出开着的组件里要在主窗口跑的入口(清单的 `window`)。每项有 `id`、`name`、`config`(已补默认值，不含 secret)和入口地址 `fox://component/<id>/…`。
 
 `windows.ts` 对每一项：
 

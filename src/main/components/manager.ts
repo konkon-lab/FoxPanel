@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Active, kept, singleOf, withoutEvery } from './active.ts';
 import { isPack, loadPackage, packageIds, readManifest } from './package.ts';
-import { ComponentStore, type SettingsPart } from './store.ts';
+import * as plans from './plans.ts';
+import { ComponentStore } from './store.ts';
 import { preinstalledPackages, installPreinstalled } from './preinstalled.ts';
 import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch, secretKey, withoutComponents, type SecretDef } from './settings.ts';
 import type { HostsComponent } from './hosts.ts';
@@ -156,7 +157,7 @@ export class ComponentManager {
 
   // 主窗口要加载的页面组件
   windowComponents(): CodeComponent[] {
-    return this.store.windowComponents(this.deps.get());
+    return plans.windowComponents(this.active);
   }
 
   list(): ComponentList {
@@ -165,7 +166,7 @@ export class ComponentManager {
     // 组件进程一侧各项每读一次都从各进程汇总一遍，这里各读一次
     const errors = host.errors;
     const pageErrors = this.deps.pageErrors?.();
-    const panels = new Set(this.store.panelInfos(s).map(p => p.id));
+    const panels = new Set(plans.panelInfos(this.active).map(p => p.id));
     const rows = this.store.rows(s, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
     for (const r of rows) {
       const error = errors.get(r.id) ?? pageErrors?.get(r.id);
@@ -249,12 +250,12 @@ export class ComponentManager {
       if (!v) decrypted.set(k, v = this.secrets.get(...at));
       return v;
     };
-    const fill = async (part: SettingsPart): Promise<Record<string, unknown>> => {
+    const fill = async (part: plans.SettingsPart): Promise<Record<string, unknown>> => {
       const out = { ...part.config };
       for (const { key, at } of part.secrets) out[key] = await secret(at);
       return out;
     };
-    return Promise.all(this.store.mainComponents(this.deps.get()).map(async c => {
+    return Promise.all(plans.mainComponents(this.active).map(async c => {
       const exposed: Record<string, Record<string, unknown>> = {};
       for (const [name, part] of Object.entries(c.exposed)) exposed[name] = await fill(part);
       return { id: c.id, file: c.file, mtime: c.mtime, group: c.group, config: await fill(c), exposed };

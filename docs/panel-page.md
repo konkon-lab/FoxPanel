@@ -27,7 +27,7 @@
 
 页面启动时向核心获取两项数据(都经 `window.fox`)：
 
-**计划**(`fox.plan()`，类型 `PanelPlan`，由 `src/main/components/store.ts` 的 `panelPlans` 算)：这一页要加载什么。
+**计划**(`fox.plan()`，类型 `PanelPlan`，由 `src/main/components/plans.ts` 的 `panelPlans` 算)：这一页要加载什么。
 
 | 字段 | 内容 |
 |---|---|
@@ -326,7 +326,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 
 媒体页面(`fox://host/media.html`，`src/panel/media.ts`)是一个不显示的窗口，用于运行组件的 `media` 入口：播放声音的、用麦克风的组件(预装的语音合成、语音输入)各有一个。Node 的组件进程不能播放音频和打开麦克风，这些事放在浏览器环境里做。
 
-- 计划(`MediaPlan`，`src/main/components/store.ts` 的 `mediaPlan`)：在用的组件里清单写了 `media` 入口的，按组件顺序加载。一个加载失败(已记进运行日志)不影响后面的。
+- 计划(`MediaPlan`，`src/main/components/plans.ts` 的 `mediaPlan`)：在用的组件里清单写了 `media` 入口的，按组件顺序加载。一个加载失败(已记进运行日志)不影响后面的。
 - 和面板页面用同一份窄 preload 和 `src/panel/services.ts`：每个组件有 `id`、`config`、`storage`、`bus`、`log`、`relay`。根上下文上没有全局服务：没有插槽、弹层、`i18n`、`panel`。组件的页面部分和自己的主进程部分用 `ctx.bus` 通信。
 - 生命周期(`src/main/pages.ts` 的 `MediaPage`)：有要加载的组件时才开窗口，一个都没有时关掉；计划(含各组件的设置)变了就重载页面。重载是整页的：别的组件的设置变了，这一页里每个组件的媒体页部分都重新加载，开着的麦克风、正在播放的声音随之停止，主进程部分不知道；需要恢复工作的组件让媒体页部分加载好时经总线报一次，由主进程部分重新开启所需功能(预装的语音输入组件这样做)。面板页面重载、有没有显示方都不影响它。窗口关掉了后台节流，隐藏时定时器和音频仍正常运行。
 - 麦克风(`audio`)和摄像头(`video`)的权限分别判定，只允许这个窗口采集；同时申请两者时逐项检查。主窗口只能查询设备信息(设置里选设备用)，面板页面查不到也申请不到。`media` 请求和查询必须带明确的媒体类型，其余权限对哪个页面都一律拒绝(`src/main/senders.ts` 的 `limitPermissions`)。
@@ -340,7 +340,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 画布页面(`fox://<组件 id>.canvas/canvas.html`，`src/panel/canvas.ts`)是主进程组件用 `ctx.canvas.open(入口, 选项)` 开的离屏页面：只加载这个组件包里的一个入口，画出的帧交给它；它经 `ctx.xr` 把这一页当作悬浮层的来源(`{ canvas: 入口 }`)时，帧直接交给 VR 运行时。面板目录里没有它，没有窗口方式。谁能开、上限、保留期见 [组件进程](component-process.md#画布页面)，接口见 [SDK](sdk.md#画布页面ctxcanvas)。预装的截图翻译组件用它画译文(见 [截图翻译](screen-translate.md#译文页和悬浮层))。
 
 - 每个组件的主机名不同，各是一个源，和面板页面、主窗口都分开；一个组件的几张画布页面同一个源。这一页是谁的由核心按窗口识别，不看地址。
-- 计划(`CanvasPlan`，`src/main/components/store.ts` 的 `canvasPlan`)：开它的组件 id、这个入口(地址带入口文件的修改时间，带这个组件的设置)、可访问的远程服务名(它清单 `requires` 里的)。计划变了核心让这一页重载；深色和界面语言变了只换外观。
+- 计划(`CanvasPlan`，`src/main/components/plans.ts` 的 `canvasPlan`)：开它的组件 id、这个入口(地址带入口文件的修改时间，带这个组件的设置)、可访问的远程服务名(它清单 `requires` 里的)。计划变了核心让这一页重载；深色和界面语言变了只换外观。
 - 宿主页里只有一个元素 `#root`(类 `fox-canvas fox-theme`)：铺满整页，底是透明的，即入口的 `ctx.slot.el`。没有弹层容器、插槽和部件、按键音、拖动滚动。
 - 入口拿到 `CanvasContext`：`id`、`config`、`storage`、`bus`、`log`、`relay`、`slot`，全局服务只有 `i18n`。没有 `panel`、`overlay`，也没有别的组件在面板页面里提供的服务(`kb`、`keys`)。
 - 和面板页面用同一份窄 preload、同一份内容安全策略(无法访问外部地址，不能嵌框架、不能开 worker)和 `src/panel/services.ts`；页面登记为画布页面(`src/main/senders.ts`)：能调的 IPC 只有取计划和外观、远程服务的订阅和调用、总线、组件数据、写日志，都只能用开它的组件的 id、频道和它声明了的远程服务。换深色、收起自己、改自己的宽高是面板页面才有的。

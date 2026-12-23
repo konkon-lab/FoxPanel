@@ -460,9 +460,9 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const panelDeps = functionSource(main, 'newPanels');
   assert.match(panelDeps, /createWindow: \(spec, events\) => createPanelWindow\(spec, PAGE_PRELOAD, /);
   assert.match(panelDeps, /if \(plan\.kind === 'panel'\) senders\.addPanel\(page, plan\.id, planIds\(plan\), plan\.remotes\);/);
-  // 画布页面：登记为所属组件的画布页面(附带其可访问的远程服务)，待加载的内容由组件目录提供
+  // 画布页面：登记为所属组件的画布页面(附带其可访问的远程服务)，待加载的内容由 plans.ts 提供
   assert.match(panelDeps, /else senders\.addCanvas\(page, plan\.id, plan\.remotes\);/);
-  assert.match(panelDeps, /canvas: \(component, entry\) => components\.store\.canvasPlan\(component, entry, settings\.components\),/);
+  assert.match(panelDeps, /canvas: \(component, entry\) => plans\.canvasPlan\(components\.active, component, entry\),/);
   assert.match(panelDeps, /dropped: page => \{\n\s+senders\.remove\(page\);\n\s+pageBus\.drop\(page\);\n\s+relay\.pagesChanged\(\);\n\s+\},/);
   assert.match(panelDeps, /restarted: page => pageBus\.drop\(page\),/);
   assert.match(panelDeps, /display: \(\) => components\.active\.servingId\('panels'\),/);

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, settled, system, until, writeComponent } from './comp-helpers.ts';
 import { POLICY } from '../src/main/ipc.ts';
 import { ComponentManager } from '../src/main/components/manager.ts';
+import { panelPlans } from '../src/main/components/plans.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { TAR } from '../src/main/components/package.ts';
 import { BUS_COMPONENT_REMOVED, IPC, type ComponentList, type ComponentPatch, type ComponentSettings } from '../src/shared/types.ts';
@@ -212,7 +213,7 @@ test('开发文件夹里面板的入口文件保存后：触发监视、通知�
   electron.picked = { canceled: false, filePaths: [work] };
   assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
   // 一块面板的计划(JSON)；没有这块面板时为空串
-  const planOf = (id: string): string => JSON.stringify(r.manager.store.panelPlans(r.settings()).find(p => p.id === id) ?? '');
+  const planOf = (id: string): string => JSON.stringify(panelPlans(r.manager.active).find(p => p.id === id) ?? '');
   const before = { kb: planOf('test.kb'), clock: planOf('test.clock') };
   assert.match(before.kb, /fox:\/\/component\/test\.kb\/panel\.js\?t=\d+/);
   assert.match(before.clock, /fox:\/\/component\/test\.clock\/panel\.js\?t=1700000"/);

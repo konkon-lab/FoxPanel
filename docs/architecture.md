@@ -103,7 +103,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | 页面代码 | `panel.page`、`page`、`media`、`window` | ES 模块，默认导出 Cordis 插件 | 跑在面板页面、媒体页面或主窗口里(浏览器环境) |
 | 主进程代码 | `main` | ES 模块，默认导出 Cordis 插件 | 跑在组件进程里(Node，完整权限) |
 
-各运行环境加载什么由清单的字段决定(`src/main/components/store.ts`)：
+各运行环境加载什么由清单的字段决定(`src/main/components/plans.ts`)：
 
 | 运行环境 | 加载 |
 |---|---|

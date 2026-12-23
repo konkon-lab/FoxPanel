@@ -1,10 +1,13 @@
 import { Active, kept as keptOf, singleOf as singleKeyOf, withoutEvery as dropEvery } from '../src/main/components/active.ts';
 import type { Installed } from '../src/main/components/package.ts';
+import * as plans from '../src/main/components/plans.ts';
 import type { ComponentStore } from '../src/main/components/store.ts';
+import type { AppInfo } from '../src/shared/host-protocol.ts';
 import type { Manifest } from '../src/shared/manifest.ts';
-import type { ComponentSettings } from '../src/shared/types.ts';
+import type { CanvasPlan, CodeComponent, ComponentSettings, MediaPlan, PanelInfo, PanelPlan } from '../src/shared/types.ts';
+import type { XrFragment } from '../src/shared/xr-thread.ts';
 
-// 测试用：按一个组件目录的扫描结果和一份设置，取在用与生效的各项判定。
+// 测试用：按一个组件目录的扫描结果和一份设置，取在用与生效的各项判定，以及各运行环境的计划。
 
 // 没有任何内容的组件设置
 export const EMPTY: ComponentSettings = { order: [], off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
@@ -18,3 +21,12 @@ export const sole = (store: ComponentStore, s: ComponentSettings): Map<string, s
 export const kept = (store: ComponentStore, before: ReadonlyMap<string, string>, s: ComponentSettings): ComponentSettings => keptOf(store.loaded, before, s);
 export const withoutEvery = (store: ComponentStore, s: ComponentSettings): ComponentSettings => dropEvery(store.loaded, s);
 export const singleOf = (store: ComponentStore, m: Manifest): string | null => singleKeyOf(store.loaded, m);
+
+export const appComponents = (store: ComponentStore, s: ComponentSettings): AppInfo['components'] => plans.appComponents(viewOf(store, s));
+export const mainComponents = (store: ComponentStore, s: ComponentSettings): plans.MainComponent[] => plans.mainComponents(viewOf(store, s));
+export const panelInfos = (store: ComponentStore, s: ComponentSettings): PanelInfo[] => plans.panelInfos(viewOf(store, s));
+export const panelPlans = (store: ComponentStore, s: ComponentSettings): PanelPlan[] => plans.panelPlans(viewOf(store, s));
+export const mediaPlan = (store: ComponentStore, s: ComponentSettings): MediaPlan => plans.mediaPlan(viewOf(store, s));
+export const canvasPlan = (store: ComponentStore, id: string, entry: string, s: ComponentSettings): CanvasPlan | null => plans.canvasPlan(viewOf(store, s), id, entry);
+export const windowComponents = (store: ComponentStore, s: ComponentSettings): CodeComponent[] => plans.windowComponents(viewOf(store, s));
+export const xrFragments = (store: ComponentStore, s: ComponentSettings): XrFragment[] => plans.xrFragments(viewOf(store, s));

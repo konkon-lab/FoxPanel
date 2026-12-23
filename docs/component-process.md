@@ -355,7 +355,7 @@
 | 地址 | `fox://<面板 id>.panel/panel.html` | `fox://<组件 id>.canvas/canvas.html` |
 | 上限 | 12 页(`PANEL_PAGES_MAX`) | 一个组件 2 页(`CANVAS_PER_OWNER`)，全部组件 8 页(`CANVAS_PAGES_MAX`)，保留期里的也算 |
 
-入口不写在清单里：`ctx.canvas.open(entry, options)` 时给包里的相对路径，核心在开的时候查文件在不在包里(`ComponentStore.canvasPlan`)。
+入口不写在清单里：`ctx.canvas.open(entry, options)` 时给包里的相对路径，核心在开的时候查文件在不在包里(`src/main/components/plans.ts` 的 `canvasPlan`)。
 
 组件 → 核心：
 
@@ -426,7 +426,7 @@ VR 运行时(和 SteamVR 的连接、每帧循环、悬浮层)跑在主进程的
 **线程**：
 
 - 第一个组件取用时起线程。主线程建 `MessageChannel`，经 `workerData.port` 把一头交给线程，之后两边的消息都走这个端口(格式在 `src/shared/xr-thread.ts`)。起线程时先发 `start`(应用键、程序目录、数据文件夹、可执行文件和启动参数、`openvr_api.dll` 的路径、模拟模式的脚本 `FOXPANEL_VR_SIM`、动作声明的名单)，再为取用着的每个组件发 `acquire`。
-- 动作声明的名单：装着的组件(不管开关)里包中有 `vr/actions.json` 的，按组件顺序(`ComponentStore.xrFragments`)；启动时和组件变了时交出，变了才发(`fragments`)。
+- 动作声明的名单：装着的组件(不管开关)里包中有 `vr/actions.json` 的，按组件顺序(`src/main/components/plans.ts` 的 `xrFragments`)；启动时和组件变了时交出，变了才发(`fragments`)。
 - 运行时要哪些页面的帧由它发 `wanted`(整份)：名单里的一项只有要它的组件是开这一页的组件时才算(面板页面是当前收帧方，画布页面是它所属的组件)。算数的页面的帧交给运行时(`frame`，序号各页共用、只增)，运行时用完回 `release`，主线程只在收到 `release` 或线程退出后才释放这一帧；一页已有 4 帧(`HELD_MAX`)没回执时新来的帧直接释放、不交，记一行 warn(限频)。交帧的去向因名单变了、收帧方换了的，在画的页面重画一帧。名单里的(或运行时手里有它的帧的)页面销毁、重建时发 `gone`：运行时把这一页手里的帧逐个回 `release`，之后同一个 id 再来的帧当成新的一页；主线程照样等这些回执，不认识的回执不理。
 - 运行时的日志行写进运行日志，带 `vr:` 前缀，来源是宿主(空 id)，运行时指明了组件的记在那个组件上。
 - 线程意外退出：立刻停止交帧、释放全部没回执的帧，给取用着的组件各发 `xrDown`，记一行错误，5 秒后(`RESTART_MS`)还有取用着的组件就重起，为它们重新取用(组件收到新的 `xrLink`，换用新段)；60 秒里退出 3 次(`CRASH_MAX`)就停下，取用照旧记着(停下期间新的取用也记下)，状态栏显示「VR 运行时已停止」，点它重启(`xrRestart`)；重启时有取用着的组件就马上起线程、为它们重新取用，没有时等第一个组件取用。
