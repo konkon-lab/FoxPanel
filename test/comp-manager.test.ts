@@ -722,23 +722,25 @@ test('主窗口打开一个组件：它必需的服务有只在这次运行加�
   assert.deepEqual(r.manager.store.active(r.settings()).map(c => c.manifest.id), ['dev.display', 'test.pan']);
 });
 
+// 从主窗口以 zip 安装一个组件，清单由 extra 补充
+async function installZip(r: Rig, id: string, extra: Record<string, unknown> = {}): Promise<void> {
+  const src = writeComponent(path.join(r.root, 'src'), id, extra);
+  fs.writeFileSync(path.join(src, 'skin.css'), '');
+  const zip = path.join(r.root, `${id}.zip`);
+  execFileSync(TAR, ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
+  electron.picked = { canceled: false, filePaths: [zip] };
+  assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true, id);
+  assert.deepEqual(await invoke(IPC.compInstall, true), { ok: true }, id);
+}
+
 test('安装皮肤、单选插槽的部件后默认停用；可与同类同时启用的部件安装后即启用', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { candidates: { single: true }, sidepage: {} } } });
   });
   r.manager.start();
-  const install = async (id: string, extra: Record<string, unknown> = {}): Promise<void> => {
-    const src = writeComponent(path.join(r.root, 'src'), id, extra);
-    fs.writeFileSync(path.join(src, 'skin.css'), '');
-    const zip = path.join(r.root, `${id}.zip`);
-    execFileSync(TAR, ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
-    electron.picked = { canceled: false, filePaths: [zip] };
-    assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true, id);
-    assert.deepEqual(await invoke(IPC.compInstall, true), { ok: true }, id);
-  };
-  await install('test.cand', { slot: 'candidates' });
-  await install('test.skin', { page: undefined, skin: 'skin.css' });
-  await install('test.side');
+  await installZip(r, 'test.cand', { slot: 'candidates' });
+  await installZip(r, 'test.skin', { page: undefined, skin: 'skin.css' });
+  await installZip(r, 'test.side');
   assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand', 'test.skin'], {}]);
   // 选用后启用；全部不启用时停用并删除记录
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'use', id: 'test.skin' }), { ok: true });
@@ -765,6 +767,27 @@ test('一个服务启用中的提供者由一个变为多个：保存该变更�
   // 选用另一个
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'synth', id: 'test.b' }), { ok: true });
   assert.deepEqual(r.settings().chosen, { synth: 'test.b' });
+});
+
+test('安装同名服务的提供者：按安装后的开关登记选用项——默认停用的不登记，启用它时才登记；默认启用的安装时即登记；每次安装保存一次、发布一次', async t => {
+  const r = rig(t, dir => { writeComponent(dir, 'test.a', serviceOf('synth')); });
+  r.manager.start();
+  // 安装期间保存、发布、扫描的次数
+  const install = async (id: string, more: Record<string, unknown>): Promise<number[]> => {
+    const before = [r.saves(), r.changed.length, r.scans()];
+    await installZip(r, id, serviceOf('synth', more));
+    return [r.saves(), r.changed.length, r.scans()].map((n, i) => n - (before[i] ?? 0));
+  };
+  assert.deepEqual(await install('test.b', { enabled: false }), [1, 1, 1]);
+  assert.deepEqual([r.settings().chosen, r.settings().off], [{}, ['test.b']]);
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.b', on: true }), { ok: true });
+  assert.deepEqual([r.settings().chosen, r.settings().off], [{ synth: 'test.a' }, []]);
+  // 去掉记录、停用后一个，再装一个默认启用的
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.b', on: false }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'synth', id: '' }), { ok: true });
+  assert.deepEqual(r.settings().chosen, {});
+  assert.deepEqual(await install('test.c', {}), [1, 1, 1]);
+  assert.deepEqual([r.settings().chosen, r.settings().off], [{ synth: 'test.a' }, ['test.b']]);
 });
 
 test('卸载一个组件(文件夹中的、npm 包)：删除选用该组件的记录，列表显示剩余的唯一提供者，无剩余时视为未选择；其他设置不变', async t => {
