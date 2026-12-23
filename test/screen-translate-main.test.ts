@@ -28,13 +28,13 @@ const RAW: unknown = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json')
 const OTHER = 'x.mt';   // 测试里生效的翻译服务
 const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记作这个频道名，和总线消息排在一起
 
-// 等待 ok 为真：定时器由手动推进，此处逐轮让出执行权，等待磁盘操作完成
+// 等待 ok 为真，超过 10 秒则失败：定时器由手动推进，此处逐轮让出执行权，等待磁盘操作完成
 async function until(what: string, ok: () => boolean): Promise<void> {
-  for (let i = 0; i < 2000; i++) {
-    if (ok()) return;
+  const end = performance.now() + 10_000;
+  while (!ok()) {
+    if (performance.now() > end) assert.fail(`等待超时：${what}`);
     await settle();
   }
-  assert.fail(`等待超时：${what}`);
 }
 
 // ---------- 清单 ----------
