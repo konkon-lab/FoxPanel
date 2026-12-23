@@ -1,4 +1,4 @@
-// 组件的主进程部分和它的工作线程之间的连接，以及令线程自行退出的步骤。
+// 组件的主进程部分和它的工作线程之间的连接，以及线程的停止过程。
 // 线程中运行原生库时不可直接终止：库正在加载或运行时终止线程，整个组件进程可能随之崩溃，已加载的模型也不会释放。
 
 import { type TransferListItem, Worker } from 'node:worker_threads';
@@ -26,17 +26,57 @@ export function workerLink<Out, In>(file: string, setup: unknown): WorkerLink<Ou
   };
 }
 
+// 停止线程的方式和线程出错、退出时的通知
+export interface StopOptions<Out> {
+  close: Out;                             // 发给线程的关闭请求：线程收到后释放占用的内容并自行退出
+  ms: number;                             // 等待线程自行退出的最长时间(毫秒)
+  name: string;                           // 日志中的线程名
+  log: MainContext['log'];
+  down(error: string | null): void;       // 线程出错(error 是原因)或退出(null)
+}
+
+// 一个工作线程的停止过程
+export interface WorkerStop {
+  readonly stopped: boolean;              // 已由本端主动停止
+  // 停止线程，线程退出后完成；重复调用返回同一个 promise。usable 为真时发送关闭请求并等待线程自行退出，
+  // 超过时限仍未退出时终止；为假(线程已不可用)时直接终止
+  stop(usable: boolean): Promise<void>;
+}
+
 // 等线程退出等到了时限
 const LATE = Symbol('late');
 
-// 已发送关闭请求后等待线程自行退出，超过 ms 毫秒仍未退出时终止线程。down 在线程出错或退出时完成，值是出错的原因(正常退出为 null)
-export async function leave(link: Pick<WorkerLink<never, never>, 'close'>, down: Promise<string | null>, ms: number, log: MainContext['log']): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<typeof LATE>(resolve => { timer = setTimeout(() => resolve(LATE), ms); });
-  const end = await Promise.race([down, late]);
-  clearTimeout(timer);
-  if (end === LATE) {
-    log(`the recognition thread did not exit in ${ms} ms, terminating it`, 'warn');
-    await link.close();
-  } else if (end !== null) log(`the recognition thread failed while closing: ${end}`, 'warn');
+// 管理一个线程的停止；连接的 onDown 由它订阅，线程出错和退出经 options.down 转告
+export function workerStop<Out, In>(link: WorkerLink<Out, In>, options: StopOptions<Out>): WorkerStop {
+  const { close, ms, name, log, down } = options;
+  let stopping: Promise<void> | null = null;
+  let gone = (_error: string | null): void => {};
+  // 线程出错或退出时完成，值是出错的原因(正常退出为 null)
+  const exited = new Promise<string | null>(resolve => { gone = resolve; });
+  link.onDown(error => {
+    gone(error);
+    down(error);
+  });
+
+  const leave = async (): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<typeof LATE>(resolve => { timer = setTimeout(() => resolve(LATE), ms); });
+    const end = await Promise.race([exited, late]);
+    clearTimeout(timer);
+    if (end === LATE) {
+      log(`the ${name} thread did not exit in ${ms} ms, terminating it`, 'warn');
+      await link.close();
+    } else if (end !== null) log(`the ${name} thread failed while closing: ${end}`, 'warn');
+  };
+
+  const life = {
+    stopped: false,
+    stop(usable: boolean): Promise<void> {
+      if (stopping) return stopping;
+      life.stopped = true;
+      if (usable) link.post(close);
+      return stopping = usable ? leave() : link.close();
+    },
+  };
+  return life;
 }

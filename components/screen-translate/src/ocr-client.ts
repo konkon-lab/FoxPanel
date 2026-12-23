@@ -6,7 +6,7 @@
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { leave, type WorkerLink } from '../../_shared/worker-link.ts';
+import { type WorkerLink, workerStop } from '../../_shared/worker-link.ts';
 import { type FromWorker, type Reader, type Seen, type ToWorker, transferOf } from './ocr-protocol.ts';
 import type { Enhance } from './settings.ts';
 
@@ -38,20 +38,27 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
   let next = 0;                              // 最近用掉的编号
   let fault: string | null = null;
   let crashed = false;
-  let stopped = false;                       // 由本端主动停止
-  let stopping: Promise<void> | null = null; // 停止过程，线程退出后完成
-  let gone = (_error: string | null): void => {};
-  // 线程出错或退出时完成，值是出错的原因(正常退出是 null)
-  const down = new Promise<string | null>(resolve => { gone = resolve; });
+  const life = workerStop(link, {
+    close: { kind: 'close' }, ms: closeMs, name: 'recognition', log,
+    down(error) {
+      if (fault === null && !life.stopped) crashed = true;
+      fail(`recognition thread stopped: ${error ?? 'it exited'}`);
+    },
+  });
 
-  // 线程不可用：进行中的各次返回失败，等待释放模型的调用直接结束
-  const fail = (text: string): void => {
-    if (fault !== null || stopped) return;
-    fault = text;
-    log(text, 'error');
+  // 进行中的各次返回失败，等待释放模型的调用直接结束
+  const drop = (text: string): void => {
     for (const job of jobs.values()) job.reject(new Error(text));
     jobs.clear();
     for (const done of unloads.splice(0)) done();
+  };
+
+  // 线程不可用；主动停止之后不算
+  const fail = (text: string): void => {
+    if (fault !== null || life.stopped) return;
+    fault = text;
+    log(text, 'error');
+    drop(text);
     changed();
   };
 
@@ -74,33 +81,13 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
       }
     }
   });
-  link.onDown(error => {
-    gone(error);
-    if (fault === null && !stopped) crashed = true;
-    fail(`recognition thread stopped: ${error ?? 'it exited'}`);
-  });
-
-  // 令线程释放模型和运行库后自行退出；线程已不可用时立即终止
-  const shut = async (): Promise<void> => {
-    const broken = fault !== null;
-    stopped = true;
-    for (const job of jobs.values()) job.reject(new Error('recognition thread stopped'));
-    jobs.clear();
-    for (const done of unloads.splice(0)) done();
-    if (broken) {
-      await link.close();
-      return;
-    }
-    link.post({ kind: 'close' });
-    await leave(link, down, closeMs, log);
-  };
 
   return {
     get fault() { return fault; },
     get crashed() { return crashed; },
     read(bitmap, reader, enhance, signal) {
       if (fault !== null) return Promise.reject(new Error(fault));
-      if (stopped) return Promise.reject(new Error('recognition thread stopped'));
+      if (life.stopped) return Promise.reject(new Error('recognition thread stopped'));
       if (signal.aborted) return Promise.reject(signal.reason);
       const job = ++next;
       return new Promise<Seen>((resolve, reject) => {
@@ -119,14 +106,15 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
       });
     },
     unload() {
-      if (fault !== null || stopped) return Promise.resolve();
+      if (fault !== null || life.stopped) return Promise.resolve();
       return new Promise<void>(resolve => {
         unloads.push(resolve);
         link.post({ kind: 'unload' });
       });
     },
     stop() {
-      return stopping ??= shut();
+      if (!life.stopped) drop('recognition thread stopped');
+      return life.stop(fault === null);
     },
   };
 }
