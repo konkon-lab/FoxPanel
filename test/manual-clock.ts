@@ -2,8 +2,13 @@ import type { Clock } from '../src/main/clock.ts';
 
 // 手动推进的时钟：到期的计时按先后调用，调用期间登记的计时到期时同样调用
 export class ManualClock implements Clock {
-  private time = 1_000_000;
+  private time: number;
   private timers: { at: number; fn: () => void }[] = [];
+
+  // start 是起始时间(毫秒)；要和系统时间比较的内容给 Date.now()
+  constructor(start = 1_000_000) {
+    this.time = start;
+  }
 
   readonly now = (): number => this.time;
 

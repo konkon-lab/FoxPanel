@@ -19,6 +19,7 @@ export interface YarnDeps {
   registry(): string;             // 下载组件的仓库地址
   trusted?(): string[];           // 不受 yarn 的「发布不满一天的版本不装」限制的包名(预装组件)
   scripts(): boolean;             // 是否执行包里的安装脚本
+  setTimer(fn: () => void, ms: number): () => void;   // 过 ms 毫秒调 fn；返回取消函数
   log: Log;
 }
 
@@ -165,12 +166,12 @@ export class Yarn {
       p.stdout?.on('data', onData);
       p.stderr?.on('data', onData);
       let timedOut = false;
-      const timer = setTimeout(() => {
+      const cancelTimeout = this.deps.setTimer(() => {
         timedOut = true;
         p.kill();
       }, TIMEOUT_MS);
       p.once('exit', code => {
-        clearTimeout(timer);
+        cancelTimeout();
         if (rest.trim()) tail.push(rest);
         if (timedOut) reject(new Error(`yarn 运行超过 ${TIMEOUT_MS / 60_000} 分钟，已停止`));
         else if (code === 0) resolve();

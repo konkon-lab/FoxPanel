@@ -19,11 +19,12 @@ import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
 import type { ComponentForm, Manifest } from '../../shared/manifest.ts';
+import type { Clock } from '../clock.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
 import { BUS_COMPONENT_REMOVED, IPC, type CodeComponent, type ComponentRow, type Log, type SecretReveal, type ComponentList, type ComponentPatch, type ComponentPreview, type ComponentResult, type ComponentSettings, type HostStatus, type NpmOp, type VerifyError } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 
-const RELOAD_MS = 300;   // 开发文件夹改动后等这么久再重载(毫秒；合并连续的保存)
+export const RELOAD_MS = 300;   // 开发文件夹改动后等这么久再重载(毫秒；合并连续的保存)
 
 // 打开对话框的选项：标题、选文件还是选文件夹、文件类型
 export interface PickOptions {
@@ -59,6 +60,7 @@ export interface ManagerDeps {
   openPath(folder: string): Promise<unknown>;           // 在资源管理器里打开一个文件夹
   verifyUser(reason: string): Promise<VerifyError | null>;   // 系统的安全验证：通过为 null，否则为原因
   pageErrors?(): ReadonlyMap<string, string>;   // 面板页面出错的组件：组件 id → 原因(列表里显示在这个组件上)
+  clock: Clock;                                 // 重载的延迟、列表推送的合并、yarn 的运行时限、市场的缓存和发布时间
   log: Log;
 }
 
@@ -100,8 +102,8 @@ export class ComponentManager {
   private readonly deps: ManagerDeps;
   private readonly zip: ZipComponents;
   private watchers: fs.FSWatcher[] = [];
-  private reloadTimer: NodeJS.Timeout | undefined;
-  private listTimer: NodeJS.Immediate | undefined;   // 已排队的一次「向主窗口推送列表」
+  private cancelReload: (() => void) | null = null;   // 取消已排定的一次重载
+  private cancelList: (() => void) | null = null;     // 取消已排定的一次「向主窗口推送列表」
   private windowSignature = '';   // 上次给主窗口的页面组件计划
 
   constructor(deps: ManagerDeps) {
@@ -117,8 +119,9 @@ export class ComponentManager {
       dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
       registry: () => deps.get().market.registry, scripts: () => deps.get().market.scripts,
       trusted: () => preinstalledPackages(path.join(deps.userData, 'components')),
+      setTimer: deps.clock.setTimer,
     });
-    this.market = new Market(() => deps.get().market.registry, deps.version);
+    this.market = new Market(() => deps.get().market.registry, deps.version, deps.clock.now);
     this.secrets = new SecretStore(path.join(deps.userData, 'secrets.json'), deps.cipher);
   }
 
@@ -150,8 +153,8 @@ export class ComponentManager {
 
   stop(): void {
     this.unwatch();
-    clearTimeout(this.reloadTimer);
-    clearImmediate(this.listTimer);
+    this.cancelReload?.();
+    this.cancelList?.();
   }
 
   // 按现在的组件和设置做出的判定，每次取用均重新计算；一次操作要用几项结果时由调用方持有一份
@@ -226,22 +229,22 @@ export class ComponentManager {
   }
 
   private devChanged(): void {
-    clearTimeout(this.reloadTimer);
-    this.reloadTimer = setTimeout(() => {
+    this.cancelReload?.();
+    this.cancelReload = this.deps.clock.setTimer(() => {
       this.deps.log('dev folder changed, reloading');
       this.refresh();
     }, RELOAD_MS);
   }
 
-  // 组件进程的状态、面板页面出错的组件变了：列表推给主窗口；同一轮事件循环里的多次合成一次
+  // 组件进程的状态、面板页面出错的组件变了：列表推给主窗口；推送之前的多次变化合成一次
   hostChanged(): void {
-    this.listTimer ??= setImmediate(() => this.pushList());
+    this.cancelList ??= this.deps.clock.setTimer(() => this.pushList(), 0);
   }
 
   // 向主窗口推送列表(已排队的推送不再另行执行)
   private pushList(): void {
-    clearImmediate(this.listTimer);
-    this.listTimer = undefined;
+    this.cancelList?.();
+    this.cancelList = null;
     this.deps.send(IPC.compListEvent, this.list());
   }
 

@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { systemClock } from '../src/main/clock.ts';
 import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled, readPackage } from '../src/main/components/preinstalled.ts';
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
@@ -365,7 +366,7 @@ test('市场：组合包的包名也列出来，带包里各组件的摘要；co
     '/foxpanel-component-packed/1.0.0': { foxpanel: packSummary(['d.x']) },
     '/foxpanel-component-c/1.0.0': { foxpanel: { id: 'c.c', form: 'skin', name: 'C' } },
   });
-  const items = await new Market(() => 'https://example.com', '0.1.5').search();
+  const items = await new Market(() => 'https://example.com', '0.1.5', systemClock.now).search();
   assert.deepEqual(items.map(i => [i.name, i.component.id, i.pack?.main, i.pack?.components.map(c => c.id)]), [
     ['foxpanel-pack-a', 'a.main', 'a.main', ['a.x', 'a.main']],
     ['@test/foxpanel-pack-b', 'b.x', null, ['b.x', 'b.y']],
@@ -381,7 +382,7 @@ test('市场：组合包的详情带包的内容；摘要里有一个组件不�
     '/foxpanel-pack-a': doc('foxpanel-pack-a', packSummary(['a.x', 'a.main'], 'a.main')),
     '/foxpanel-pack-bad': doc('foxpanel-pack-bad', { pack: { name: 'P' }, components: [{ id: 'c.x', form: 'service', name: 'X' }, { id: 'bad id' }] }),
   });
-  const market = new Market(() => 'https://example.com', '0.1.5');
+  const market = new Market(() => 'https://example.com', '0.1.5', systemClock.now);
   const a = await market.info('foxpanel-pack-a');
   assert.deepEqual([a.component?.id, a.compatible, a.pack?.main, a.pack?.components.map(c => c.id)], ['a.main', true, 'a.main', ['a.x', 'a.main']]);
   const bad = await market.info('foxpanel-pack-bad');

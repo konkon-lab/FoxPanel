@@ -43,17 +43,19 @@ const packageUrl = (registry: string, name: string): string => `${registry.repla
 
 export class Market {
   private readonly registry: () => string;
-  private readonly sdk: string;    // 宿主的 SDK 版本(程序版本)
+  private readonly sdk: string;           // 宿主的 SDK 版本(程序版本)
+  private readonly now: () => number;     // 当前时间(毫秒)
   private list: { at: number; items: MarketItem[] } | null = null;
 
-  constructor(registry: () => string, sdk: string) {
+  constructor(registry: () => string, sdk: string, now: () => number) {
     this.registry = registry;
     this.sdk = sdk;
+    this.now = now;
   }
 
   // 市场里的全部组件(按下载量排)；refresh = 不用缓存
   async search(refresh = false): Promise<MarketItem[]> {
-    if (!refresh && this.list && Date.now() - this.list.at < CACHE_MS) return this.list.items;
+    if (!refresh && this.list && this.now() - this.list.at < CACHE_MS) return this.list.items;
     const raw = await getJson(`${SEARCH}?text=${encodeURIComponent(`keywords:${KEYWORD}`)}&size=${SEARCH_SIZE}`);
     const objects = isObject(raw) && Array.isArray(raw['objects']) ? raw['objects'] : [];
     const found = objects.flatMap(o => {
@@ -79,7 +81,7 @@ export class Market {
       for (const b of batch) if (b) items.push(b);
     }
     items.sort((a, b) => b.downloads - a.downloads);
-    this.list = { at: Date.now(), items };
+    this.list = { at: this.now(), items };
     return items;
   }
 
@@ -91,7 +93,7 @@ export class Market {
     const all = doc['versions'];
     const times = isObject(doc['time']) ? doc['time'] : {};
     // 发布不满一天的版本 yarn 不装(npmMinimalAgeGate 默认值)；没有发布时间的也算
-    const fresh = (v: string): boolean => !(Date.now() - Date.parse(str(times[v])) >= AGE_MS);
+    const fresh = (v: string): boolean => !(this.now() - Date.parse(str(times[v])) >= AGE_MS);
     const versions = Object.keys(all).filter(v => isObject(all[v]) && !all[v]['deprecated'] && !fresh(v)).sort((a, b) => compareVersions(b, a));
     const tags = isObject(doc['dist-tags']) ? doc['dist-tags'] : {};
     const latest = str(tags['latest']);

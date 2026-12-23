@@ -10,6 +10,7 @@ import { TAR } from '../src/main/components/package.ts';
 import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeComponent } from './comp-helpers.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { BUS_COMPONENT_REMOVED, IPC, type ComponentGroup, type ComponentList, type ComponentSettings } from '../src/shared/types.ts';
+import { ManualClock } from './manual-clock.ts';
 import { packSummary, writePack, type PackFixture } from './pack-helpers.ts';
 
 const PACK = 'foxpanel-pack-x';
@@ -48,7 +49,7 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => { settings = s; },
     host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }),
-    send: () => true, log: () => undefined,
+    send: () => true, clock: new ManualClock(Date.now()), log: () => undefined,
   });
   resetElectron();
   manager.registerIpc(ipc);

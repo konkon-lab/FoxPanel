@@ -128,6 +128,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
     pickPaths: platform.pickPaths,
     openPath: platform.openPath,
     verifyUser: platform.verifyUser,
+    clock,
     pageErrors: () => panels.errors,
   });
 

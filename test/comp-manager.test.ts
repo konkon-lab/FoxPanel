@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, settled, system, until, writeComponent } from './comp-helpers.ts';
 import { POLICY } from '../src/main/ipc.ts';
-import { ComponentManager } from '../src/main/components/manager.ts';
+import { ManualClock } from './manual-clock.ts';
+import { ComponentManager, RELOAD_MS } from '../src/main/components/manager.ts';
 import { panelPlans } from '../src/main/components/plans.ts';
 import { readComponents } from '../src/main/components/settings.ts';
 import { TAR } from '../src/main/components/package.ts';
@@ -51,6 +52,7 @@ interface Rig {
   root: string;
   dir: string;                       // 组件目录
   manager: InstanceType<typeof ComponentManager>;
+  clock: ManualClock;                // 重载的延迟和列表推送的合并用的时钟
   settings(): ComponentSettings;
   saves(): number;                   // 保存过几次设置
   scans(): number;                   // 扫描过几次
@@ -78,6 +80,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   const bus: [string, unknown][] = [];
   const hostErrors = new Map<string, string>();
   const pageErrors = new Map<string, string>();
+  const clock = new ManualClock(Date.now());
   const manager = new ComponentManager({
     ...system,
     userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', version: '0.1.0',
@@ -87,7 +90,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
       saves++;
     },
     host: () => ({ status: 'idle', errors: hostErrors, restart: () => undefined }),
-    send: (channel, data) => sent.push([channel, data]) > 0, pageErrors: () => pageErrors, log: () => undefined,
+    send: (channel, data) => sent.push([channel, data]) > 0, pageErrors: () => pageErrors, clock, log: () => undefined,
   });
   let scans = 0;
   const scan = manager.store.scan.bind(manager.store);
@@ -101,13 +104,12 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
     manager.stop();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return { root, dir, manager, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, hostErrors, pageErrors, list: () => invoke(IPC.compList) as Promise<ComponentList> };
+  return { root, dir, manager, clock, settings: () => settings, saves: () => saves, scans: () => scans, changed, sent, bus, hostErrors, pageErrors, list: () => invoke(IPC.compList) as Promise<ComponentList> };
 }
 
 const listEvents = (r: Rig): number => r.sent.filter(([channel]) => channel === IPC.compListEvent).length;
 // 推给主窗口的各次页面组件计划
 const windowPlans = (r: Rig): unknown[] => r.sent.filter(([channel]) => channel === IPC.windowPlanEvent).map(([, plan]) => plan);
-const nextTurn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 test('until：条件为真时返回；超时错误附带已等待时长及当时状态', async () => {
   let n = 0;
@@ -174,12 +176,16 @@ test('开发者模式、开发文件夹的增减和改动都重新扫描；移�
   assert.equal(r.scans(), 3);
   assert.equal(r.manager.store.get('test.dev')?.dev, true);
   assert.deepEqual(r.settings().order, ['test.dev']);
-  // 文件夹里的文件改了：监视触发重载
+  // 文件夹里的文件改了：监视排定一次重载，过 RELOAD_MS 才进行
   writeComponent(path.join(r.root, 'work'), 'test.dev', { version: '1.1.0' });
-  await until(() => r.manager.store.get('test.dev')?.manifest.version === '1.1.0', () => `version ${r.manager.store.get('test.dev')?.manifest.version ?? 'none'}, ${r.scans()} scans`);
+  await until(() => r.clock.pending > 0);
+  r.clock.advance(RELOAD_MS - 1);
+  assert.equal(r.scans(), 3);
+  await until(() => {
+    r.clock.advance(RELOAD_MS);
+    return r.manager.store.get('test.dev')?.manifest.version === '1.1.0';
+  }, () => `version ${r.manager.store.get('test.dev')?.manifest.version ?? 'none'}, ${r.scans()} scans`);
   assert.ok(r.scans() > 3);
-  // 等待连续的文件事件结束
-  await settled(() => r.scans());
   let n = r.scans();
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'devMode', on: false }), { ok: true });
   assert.equal(r.scans(), ++n);
@@ -217,12 +223,16 @@ test('开发文件夹里面板的入口文件保存后：触发监视、通知�
   const before = { kb: planOf('test.kb'), clock: planOf('test.clock') };
   assert.match(before.kb, /fox:\/\/component\/test\.kb\/panel\.js\?t=\d+/);
   assert.match(before.clock, /fox:\/\/component\/test\.clock\/panel\.js\?t=1700000"/);
-  // 等待加载文件夹产生的文件事件结束
-  await settled(() => r.changed.length);
+  // 等待加载文件夹产生的文件事件结束，执行它们排定的重载
+  await settled(() => r.clock.pending);
+  r.clock.advance(RELOAD_MS);
   const notified = r.changed.length;
   fs.writeFileSync(entry, '// clock, saved');
   fs.utimesSync(entry, 1800, 1800);
-  await until(() => r.changed.length > notified, () => `${r.changed.length} notifications, ${notified} before the save`);
+  await until(() => {
+    r.clock.advance(RELOAD_MS);
+    return r.changed.length > notified;
+  }, () => `${r.changed.length} notifications, ${notified} before the save`);
   assert.match(planOf('test.clock'), /fox:\/\/component\/test\.clock\/panel\.js\?t=1800000"/);
   assert.notEqual(planOf('test.clock'), before.clock);
   assert.equal(planOf('test.kb'), before.kb);
@@ -527,23 +537,23 @@ test('从源码运行：预装组件不安装到组件项目，直接读取构�
   assert.deepEqual(r.bus, []);
 });
 
-test('组件进程状态变化：同一轮内多次变化仅推送一次列表；停止后不再推送', async t => {
+test('组件进程状态变化：推送之前的多次变化仅推送一次列表；停止后不再推送', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.a'));
   r.manager.start();
   await until(() => listEvents(r) === 1);
   for (let i = 0; i < 3; i++) r.manager.hostChanged();
   assert.equal(listEvents(r), 1);
-  await nextTurn();
+  r.clock.advance(0);
   assert.equal(listEvents(r), 2);
   // 待推送的一次与发布重合：发布时已推送，不再额外推送
   r.manager.hostChanged();
   r.manager.apply({ kind: 'on', id: 'test.a', on: false });
   assert.equal(listEvents(r), 3);
-  await nextTurn();
+  r.clock.advance(0);
   assert.equal(listEvents(r), 3);
   r.manager.hostChanged();
   r.manager.stop();
-  await nextTurn();
+  r.clock.advance(0);
   assert.equal(listEvents(r), 3);
 });
 

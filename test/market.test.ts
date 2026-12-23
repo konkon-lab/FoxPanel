@@ -12,6 +12,8 @@ import { EventEmitter } from 'node:events';
 import { Yarn, type YarnFork } from '../src/main/components/yarn.ts';
 import { readMarket } from '../src/main/components/settings.ts';
 import { Market } from '../src/main/components/market.ts';
+import { systemClock } from '../src/main/clock.ts';
+import { ManualClock } from './manual-clock.ts';
 
 test('组件包名：foxpanel-component- 开头，可以带作用域', () => {
   assert.ok(PACKAGE_NAME.test('foxpanel-component-hello'));
@@ -85,7 +87,7 @@ test('yarn：写入项目文件，按队列执行，失败时 package.json 和 y
   // 测试里用 node 子进程代替程序里的 utilityProcess
   const fork: YarnFork = (script, args, o) => spawn(process.execPath, [script, ...args], { cwd: o.cwd, env: o.env, windowsHide: true });
   let trusted: string[] = [];
-  const yarn = new Yarn({ dir, yarn: yarnFile, fork, registry: () => 'https://example.com', scripts: () => false, trusted: () => trusted, log: t => logs.push(t) });
+  const yarn = new Yarn({ dir, yarn: yarnFile, fork, registry: () => 'https://example.com', scripts: () => false, trusted: () => trusted, setTimer: new ManualClock().setTimer, log: t => logs.push(t) });
   yarn.prepare();
   assert.match(fs.readFileSync(path.join(dir, '.yarnrc.yml'), 'utf8'), /enableScripts: false[\s\S]*npmRegistryServer: "https:\/\/example.com"/);
   // 没有预装组件时不写免限制的名单；有时逐个列出包名
@@ -103,8 +105,8 @@ test('yarn：写入项目文件，按队列执行，失败时 package.json 和 y
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到运行前的状态', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到运行前的状态', async () => {
+  const clock = new ManualClock();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
   const dir = path.join(root, 'components');
   let killed = false;
@@ -121,15 +123,15 @@ test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到�
       },
     };
   };
-  const yarn = new Yarn({ dir, yarn: 'yarn.cjs', fork, registry: () => 'https://example.com', scripts: () => false, log: () => undefined });
+  const yarn = new Yarn({ dir, yarn: 'yarn.cjs', fork, registry: () => 'https://example.com', scripts: () => false, setTimer: clock.setTimer, log: () => undefined });
   const run = yarn.run(['add', 'foxpanel-component-a@1.0.0']);
   const failed = assert.rejects(run, /超过 10 分钟/);
   // 排队的任务在微任务中才启动进程
   await new Promise(r => setImmediate(r));
   assert.deepEqual(yarn.dependencies(), { half: '1' });
-  t.mock.timers.tick(10 * 60_000 - 1);
+  clock.advance(10 * 60_000 - 1);
   assert.equal(killed, false);
-  t.mock.timers.tick(1);
+  clock.advance(1);
   await failed;
   assert.equal(killed, true);
   assert.deepEqual(yarn.dependencies(), {});
@@ -144,12 +146,12 @@ test('市场：发布不满一天的版本不列，默认取能装的最新版�
     versions: Object.fromEntries(['1.0.0', '1.1.0'].map(v => [v, { version: v, license: 'MIT', foxpanel: { id: 'a.b', form: 'skin', name: 'A' }, peerDependencies: { '@konkon-lab/foxpanel-sdk': '^0.1.0' } }])),
   };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
-  const market = new Market(() => 'https://example.com', '0.1.5');
+  const market = new Market(() => 'https://example.com', '0.1.5', systemClock.now);
   const a = await market.info('foxpanel-component-a');
   assert.deepEqual([a.version, a.versions, a.readyAt, a.compatible], ['1.0.0', ['1.0.0'], undefined, true]);
   const b = await market.info('foxpanel-component-a', '1.1.0');
   assert.equal(b.readyAt, new Date(Date.parse(doc.time['1.1.0']) + 86_400_000).toISOString());
-  assert.equal((await new Market(() => 'https://example.com', '0.2.0').info('foxpanel-component-a')).compatible, false);
+  assert.equal((await new Market(() => 'https://example.com', '0.2.0', systemClock.now).info('foxpanel-component-a')).compatible, false);
 });
 
 test('市场：按关键词搜索，只列包名合规则、最新版带 foxpanel 字段的包', async t => {
@@ -168,7 +170,7 @@ test('市场：按关键词搜索，只列包名合规则、最新版带 foxpane
     urls.push(url);
     return new Response(JSON.stringify(answers[url.pathname] ?? {}));
   });
-  const items = await new Market(() => 'https://example.com', '0.1.5').search();
+  const items = await new Market(() => 'https://example.com', '0.1.5', systemClock.now).search();
   assert.equal(urls[0]?.pathname, '/-/v1/search');
   assert.equal(urls[0]?.searchParams.get('text'), `keywords:${KEYWORD}`);
   assert.ok(urls[0]?.search.includes('keywords%3Afoxpanel-component'));
@@ -202,6 +204,6 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   // 以生成的 package.json 作为仓库的响应，市场将其识别为可安装的组件
   const doc = { name: pkg.name, 'dist-tags': { latest: '1.2.0' }, time: { '1.2.0': new Date(Date.now() - 3 * 86_400_000).toISOString() }, versions: { '1.2.0': pkg } };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
-  const info = await new Market(() => 'https://example.com', '0.1.5').info(pkg.name);
+  const info = await new Market(() => 'https://example.com', '0.1.5', systemClock.now).info(pkg.name);
   assert.deepEqual([info.version, info.component?.id, info.sdk, info.compatible], ['1.2.0', 'yanuo.skin-warm', '^0.1.5', true]);
 });

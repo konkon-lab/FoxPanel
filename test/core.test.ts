@@ -74,7 +74,7 @@ test('面板页面：生效的显示方打开时按界面语言起标题，登�
   assert.equal(r.trail.at(-1), `panel(${BOARD}, ${BOARD})`);
   assert.deepEqual(r.info(PANEL), { kind: 'panel', panel: BOARD, ids: new Set([BOARD]), remotes: new Set() });
   r.panels[0]?.events.failed('broken');
-  await settled();
+  r.clock.advance(0);
   const list = inWindow(r, IPC.compListEvent).at(-1) as ComponentList;
   assert.match(list.rows.find(c => c.id === BOARD)?.error ?? '', /broken/);
   r.panels[0]?.events.closed();
