@@ -148,7 +148,7 @@ feat/fix/ui：简短标题
 | `npm run pack` | 生成 Windows 安装包 `release/FoxPanel-Setup-<版本>.exe`，只打包不上传 |
 | `npm run publish:components` | 构建，把还没发布的预装组件和组合包的版本发到 npm；内容变了而版本号没升的报错 |
 | `npm run pack:component [-- --npm] [文件夹…]` | 把组件文件夹打成 zip，加 `--npm` 打成 npm 包(组合包只能打成 npm 包)；不写文件夹就打包 `examples/` 下全部 |
-| `npm run build:sdk` | 生成组件 SDK 类型包 `release/sdk/` |
+| `npm run build:sdk` | 生成组件 SDK 类型包 `release/sdk/` 并核对；CI 也运行它 |
 
 打包、发布和冒烟检查的细节见 [docs/release.md](../docs/release.md)。
 

@@ -16,12 +16,7 @@
     "skipLibCheck": true,
     "strict": true,
     "rootDir": "..",
-    "outDir": "../release/sdk/types",
-    "paths": {
-      "@konkon-lab/foxpanel-sdk": [
-        "./index.ts"
-      ]
-    }
+    "outDir": "../release/sdk-types"
   },
   "files": [
     "index.ts",

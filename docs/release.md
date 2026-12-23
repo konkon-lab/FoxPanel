@@ -309,11 +309,11 @@ zip 的安装见 [组件管理](component-manager.md)；npm 包的 `package.json
 
 `npm run build:sdk` 生成 `release/sdk/`，包名 `@konkon-lab/foxpanel-sdk`，只有类型：
 
-- `vue-tsc` 按 `sdk/build.tsconfig.json` 只出声明文件到 `release/sdk/types/`：入口 `sdk/index.ts`(声明是 `types/sdk/index.d.ts`)和主窗口模块 `src/renderer/window-api.ts`，它们引用的 `src/` 里的类型也一起生成；主窗口模块导出的 `.vue` 组件(`SettingControl`)出成旁边的 `X.vue.d.ts`，带 props 和事件的类型(普通 `tsc` 读不了 `.vue`)。
-- 声明里相对导入的 `.ts` 扩展名换成 `.js`。
+- 类型合成两个文件：SDK 的入口 `types/index.d.ts`(源文件 `sdk/index.ts`)和主窗口模块 `types/window.d.ts`(源文件 `src/renderer/window-api.ts`)。`vue-tsc` 按 `sdk/build.tsconfig.json` 出各源文件的声明到临时的 `release/sdk-types/`(普通 `tsc` 读不了 `.vue`)，`dts-bundle-generator` 把每个入口用到的类型收进对应的文件，`vue`、`cordis` 的类型按包名导入；没有导出的内部类型留在文件里，不能按名字导入。
 - 主窗口模块：`types/window-module.d.ts` 写 `declare module '@konkon-lab/foxpanel-window'`，内容取子路径 `@konkon-lab/foxpanel-sdk/window`；入口的声明开头引用它，所以装了 SDK 就能 `import` 这个模块。
 - `package.json`：`version` 是程序版本，`type` 是 `module`，`exports` 有 `.` 和 `./window` 两个类型入口，`files` 是 `types`、`README.md`、`LICENSE`，`license` 是 `MIT`，`repository` 是程序的仓库，`publishConfig.access` 是 `public`；`peerDependencies` 里的 `cordis` 和程序用的版本一样，`vue` 是可选的(只有主窗口组件要)。
 - `README.md` 是 `docs/sdk.md` 的副本，`LICENSE` 是仓库根的许可证；README 里指向其他文档的相对链接(`components.md`、`component-process.md` 等)在包里没有对应的文件，要看仓库的 `docs/`。
+- 写完后核对，不符时命令失败：两个类型文件导出的名字与源文件一致；类型文件自身没有类型错误；一段按包名使用类型的组件源码(登记自己的远程服务、使用主窗口模块)通过类型检查，另一段的每处错误(没有登记的远程服务、主窗口模块没有的名字、参数类型不符)均报错。`CI` 工作流每次都执行这条命令。
 - 发到 npm 用 npm 的可信发布(OIDC)，不用令牌：仓库变量 `PUBLISH_SDK` 是 `true` 时，发版工作流在建 release 之后 `npm publish`，正式版标 `latest`、测试版标 `beta`；来源证明(provenance)由可信发布自动带上。变量不是 `true` 时不发。
 - 第一次要手动发：可信发布要在包已经存在后才能登记。维护者在本地 `npm run build:sdk`，在 `release/sdk/` 里用两步验证 `npm publish`；然后在包的 Settings → Trusted publishing 里登记 GitHub Actions：组织 `konkon-lab`、仓库 `FoxPanel`、工作流文件 `release.yml`，环境留空(正式版和测试版都能发)，在允许的操作中勾选 npm publish(不勾选时只能暂存，要到 npm 上批准)。登记后 2 天内要有一次成功的发布，否则失效。
 

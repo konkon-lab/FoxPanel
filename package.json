@@ -53,6 +53,7 @@
     "@types/node": "24.19.2",
     "@types/pngjs": "6.0.5",
     "@vitejs/plugin-vue": "6.0.10",
+    "dts-bundle-generator": "10.0.0",
     "electron": "45.0.0",
     "electron-builder": "26.18.1",
     "esbuild": "0.28.2",

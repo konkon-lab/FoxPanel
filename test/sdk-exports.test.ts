@@ -23,7 +23,7 @@ function program(file: string, text?: string): ts.Program {
     host.fileExists = name => path.resolve(name) === file || fileExists.call(host, name);
     host.getSourceFile = (name, target, ...rest) => (path.resolve(name) === file ? ts.createSourceFile(name, text, target) : getSourceFile.call(host, name, target, ...rest));
   }
-  return ts.createProgram([file], { ...options, noEmit: true, declaration: false, emitDeclarationOnly: false }, host);
+  return ts.createProgram([file], { ...options, paths: { '@konkon-lab/foxpanel-sdk': [INDEX] }, noEmit: true, declaration: false, emitDeclarationOnly: false }, host);
 }
 
 test('SDK 导出的名字和四张服务表的成员与名单一致，导出的都是类型', () => {
