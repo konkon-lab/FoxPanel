@@ -453,10 +453,10 @@ test('主窗口的页面组件计划：发生变化时才推送至主窗口', as
   assert.equal(r.changed.length, 3);
 });
 
-// 随程序附带的两个预装组件：test.on，以及清单声明默认停用的 test.held；各附带一份 npm 包的 package.json
-function writePreinstalled(pre: string): void {
-  writeComponent(pre, 'test.on');
-  writeComponent(pre, 'test.held', { enabled: false });
+// 随程序附带的两个预装组件：test.on，以及清单声明默认停用的 test.held；各附带一份 npm 包的 package.json。more 补充两份清单
+function writePreinstalled(pre: string, more: Record<string, unknown> = {}): void {
+  writeComponent(pre, 'test.on', more);
+  writeComponent(pre, 'test.held', { ...more, enabled: false });
   for (const id of ['test.on', 'test.held']) {
     fs.writeFileSync(path.join(pre, id, 'package.json'), JSON.stringify({ name: `foxpanel-component-${id.replace('.', '-')}`, version: '1.0.0' }));
   }
@@ -482,6 +482,36 @@ test('启动时预装组件安装到组件项目，新安装的排在顺序末�
   r.manager.start();
   assert.equal(r.manager.store.get('test.on'), undefined);
   assert.deepEqual(r.settings().order, ['test.held']);
+});
+
+test('启动时新出现的预装组件让一个服务名、皮肤在用的由一个变为多个：原来唯一的登记为选用项；没有新出现的组件时不保存；均只扫描一次', t => {
+  for (const workspace of [false, true]) {
+    const r = rig(t, (dir, pre) => {
+      writeComponent(dir, 'test.old', serviceOf('synth'));
+      fs.writeFileSync(path.join(writeComponent(dir, 'test.skin', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
+      writePreinstalled(pre, serviceOf('synth'));
+      fs.writeFileSync(path.join(writeComponent(pre, 'test.skin-b', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
+      fs.writeFileSync(path.join(pre, 'test.skin-b', 'package.json'), JSON.stringify({ name: 'foxpanel-component-test-skin-b', version: '1.0.0' }));
+      fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.held', 'test.skin-b']));
+    }, [], workspace);
+    r.manager.start();
+    const { chosen, order, off } = r.settings();
+    assert.deepEqual([chosen, order, off], [{ synth: 'test.old', 'skin:': 'test.skin' }, ['test.on', 'test.held', 'test.skin-b'], ['test.held']]);
+    assert.deepEqual([r.saves(), r.scans()], [1, 1]);
+    // 再次启动：没有新出现的组件
+    r.manager.start();
+    assert.deepEqual([r.saves(), r.scans()], [1, 2]);
+  }
+});
+
+test('首次启动时预装组件里有几个同名的提供者：不登记选用项', t => {
+  const r = rig(t, (_dir, pre) => {
+    writePreinstalled(pre, serviceOf('synth'));
+    writeComponent(pre, 'test.b', serviceOf('synth'));
+    fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify(['test.on', 'test.b']));
+  }, [], true);
+  r.manager.start();
+  assert.deepEqual([r.settings().chosen, r.settings().order], [{}, ['test.on', 'test.b']]);
 });
 
 test('从源码运行：预装组件不安装到组件项目，直接读取构建产物，顺序和开关正常生效；不可卸载', async t => {

@@ -124,7 +124,7 @@ export class ComponentManager {
       ids, dir: path.join(this.deps.userData, 'components'), log: this.deps.log,
     });
     this.yarn.prepare();
-    this.rescan();
+    this.read();
     const s = this.deps.get();
     // 可能要排进顺序的：这次新装上的；从源码运行时是全部预装组件，和预装的组合包里不在预装列表里的组件
     const candidates = this.deps.workspace
@@ -133,7 +133,10 @@ export class ComponentManager {
     const added = candidates.filter(id => !s.order.includes(id) && this.store.get(id));
     // 新装上的预装组件：清单声明 enabled: false 的默认停用
     const off = added.filter(id => this.store.get(id)?.manifest.enabled === false);
-    if (added.length) this.save(this.sole(), { ...s, order: [...s.order, ...added], off: [...s.off, ...off.filter(id => !s.off.includes(id))] });
+    // 登记选用项时，改动之前的样子是这次新出现的组件均未启用
+    const before = this.store.sole({ ...s, off: [...s.off, ...added] });
+    this.save(before, added.length ? { ...s, order: [...s.order, ...added], off: [...s.off, ...off.filter(id => !s.off.includes(id))] } : s);
+    this.watch();
     // secret 解密完，列表里才有预览
     void this.secrets.warm().then(() => this.pushList());
   }
