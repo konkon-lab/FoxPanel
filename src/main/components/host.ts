@@ -1,5 +1,5 @@
 // 组件进程的宿主端：启动、组件列表变化时令进程仅重载有变化的组件、崩溃后自动重启(1 分钟内连续崩溃 3 次即停止)；转发应用信息、虚拟麦克风的状态、存储、总线、日志；
-// 转交组件发布的状态(进程退出、组件移出列表时清空)；各项能力的消息按信封交给对应的部分(见 part.ts)，虚拟麦克风调用交由核心处理。
+// 各项能力的消息按信封交给对应的部分(见 part.ts)，虚拟麦克风调用交由核心处理。
 
 import {
   ENVELOPES, envelopeOf, isReceived, signatureOf, type AppInfo, type HostComponent, type KindOf, type Received, type ToProcess, type VirtualMicRequest,
@@ -51,7 +51,6 @@ export interface HostDeps {
   diagnostics: Diagnostics;
   log: Log;
   bus(channel: string, data: unknown): void;           // 组件进程发出的总线消息 → 页面
-  state(id: string, value: unknown): void;             // 组件的状态(null = 清空) → 该组件在主窗口和面板页面里的部分
   changed(): void;                                     // 状态、加载错误变了
   logs(): LogEntry[];                                  // 内存里已有的日志行(进程启动时补发)
   parts: HostParts;                                    // 处理各项能力的消息的部分；进程停止、退出时按字面量的次序逐个通知
@@ -157,17 +156,14 @@ export class ComponentHost implements PartHost {
   }
 
   // 记录进程按 list 加载的组件。此前运行、不在 list 中或条目有变化(进程将重新加载)的组件逐个通知各部分；
-  // 不在 list 中的停止其诊断订阅，清空其状态，两者均由核心丢弃其排队中的虚拟麦克风声音
+  // 不在 list 中的停止其诊断订阅，两者均由核心丢弃其排队中的虚拟麦克风声音
   private setRunning(list: readonly HostComponent[]): void {
     const next = new Map(list.map(c => [c.id, signatureOf(c)]));
     for (const [id, sig] of this.running) {
       const now = next.get(id);
       if (now === sig) continue;
       const why: LeaveReason = now === undefined ? 'removed' : 'reloading';
-      if (why === 'removed') {
-        this.deps.diagnostics.stop(id);
-        this.deps.state(id, null);
-      }
+      if (why === 'removed') this.deps.diagnostics.stop(id);
       for (const part of this.parts) part.componentLeft?.(id, why);
       this.deps.virtualMic.forget(id);
     }
@@ -356,9 +352,6 @@ export class ComponentHost implements PartHost {
       case 'bus': return this.onBus(m);
       case 'log': return this.logged(m);
       // 只收这个进程正在运行的组件发的；已移出列表的组件卸载时发的清空也不收(移出时已清空)
-      case 'state':
-        if (this.runs(m.component)) this.deps.state(m.component, m['value'] ?? null);
-        return;
       case 'vmBegin': case 'vmAudio': case 'vmEnd': case 'vmCancel': case 'vmForget':
         return this.micCall(m);
       default: m satisfies never;

@@ -33,6 +33,21 @@ test('组件的状态：发布的每一份都发出去，记着最新的；清�
   assert.deepEqual(r.states.list(() => true), { 'a.y': 'y' });
 });
 
+test('组件的状态：进程发来的只收它正在运行的组件的，没有值的按清空处理；组件不再运行时清空，重新加载时保留到组件进程发来清空', () => {
+  const r = rig();
+  const host = { runs: (id: string) => id !== 'a.away' };
+  r.states.message({ t: 'state', component: 'a.x', value: 1 }, host);
+  r.states.message({ t: 'state', component: 'a.away', value: 1 }, host);
+  r.states.message({ t: 'state', component: 'a.y', value: 2 }, host);
+  r.states.message({ t: 'state', component: 'a.y' }, host);
+  assert.deepEqual(r.sent, [['a.x', 1], ['a.y', 2], ['a.y', null]]);
+  r.sent.length = 0;
+  r.states.componentLeft('a.x', 'reloading');
+  assert.deepEqual(r.sent, []);
+  r.states.componentLeft('a.x', 'removed');
+  assert.deepEqual(r.sent, [['a.x', null]]);
+});
+
 test('组件的状态：存成 JSON 超过 256 KB 的、不是普通数据的丢弃，记着的不变；同一个组件的同一种原因 10 秒内只写一行警告', () => {
   const r = rig();
   // 字符串存成 JSON 时两端多一对引号

@@ -33,15 +33,15 @@ test('不是消息的值、种类不认识的不接受', () => {
   for (const raw of [null, undefined, 'log', 5, [], {}, { t: 5 }, { t: 'nope', component: 'a.x' }, { t: 'toString' }, { t: '__proto__' }]) assert.equal(isReceived(raw), false);
 });
 
-test('各种类归属的部分：远程服务、页面、应用信息和通用请求、VR 运行时、状态栏项各处理自己的消息，其余由组件进程的宿主端处理', () => {
+test('各种类归属的部分：远程服务、页面、应用信息和通用请求、VR 运行时、状态栏项、组件状态各处理自己的消息，其余由组件进程的宿主端处理', () => {
   const of = (part: string): Kind[] => kinds.filter(t => ENVELOPES[t].part === part).sort();
   assert.deepEqual(of('relay'), ['rvCall', 'rvClose', 'rvEvery', 'rvResult', 'rvServe', 'rvState', 'rvUse']);
   assert.deepEqual(of('pages'), ['pnCanvas', 'pnClose', 'pnFps', 'pnInput', 'pnOpen', 'pnPaint', 'pnRelease', 'pnResize']);
   assert.deepEqual(of('app'), ['clipRead', 'clipWrite', 'setOn']);
   assert.deepEqual(of('xr'), ['xrAcquire', 'xrRelease']);
-  assert.deepEqual(of('status'), ['status']);
+  for (const own of ['state', 'status'] as const) assert.deepEqual(of(own), [own]);
   assert.deepEqual(of('host'), [
-    'bus', 'diagnostics', 'exception', 'loaded', 'log', 'state', 'stopped', 'storage', 'vmAudio', 'vmBegin', 'vmCancel', 'vmEnd', 'vmForget',
+    'bus', 'diagnostics', 'exception', 'loaded', 'log', 'stopped', 'storage', 'vmAudio', 'vmBegin', 'vmCancel', 'vmEnd', 'vmForget',
   ]);
 });
 

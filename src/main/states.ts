@@ -1,9 +1,11 @@
 // 组件自己的状态：记着各组件的主进程部分最新发布的一份，发给读得到它的页面(主窗口，和加载了该组件的面板页面)；
-// 存成 JSON 超过 BUS_MAX 或无法计算大小的丢弃并写一行警告。只有数据和函数，不导入 electron。
+// 存成 JSON 超过 BUS_MAX 或无法计算大小的丢弃并写一行警告。是组件进程宿主端处理组件状态的部分。只有数据和函数，不导入 electron。
 
+import type { LeaveReason, PartHost } from './components/part.ts';
 import { BUS_MAX } from './page-bus.ts';
 import { plainSize } from './payload.ts';
 import { throttle, WARN_MS } from './throttle.ts';
+import type { Received } from '../shared/host-protocol.ts';
 import type { Log } from '../shared/types.ts';
 
 export interface StatesDeps {
@@ -20,6 +22,16 @@ export class ComponentStates {
   constructor(deps: StatesDeps) {
     this.deps = deps;
     this.fresh = throttle(WARN_MS, deps.now);
+  }
+
+  // 组件发布的一份状态(组件进程宿主端转来)：仅接受该进程正在运行的组件的
+  message(m: Received<'state'>, host: Pick<PartHost, 'runs'>): void {
+    if (host.runs(m.component)) this.set(m.component, m['value'] ?? null);
+  }
+
+  // 组件不再运行时清空其状态；重新加载时由组件进程在卸载完后清空
+  componentLeft(id: string, why: LeaveReason): void {
+    if (why === 'removed') this.set(id, null);
   }
 
   // 组件 id 的状态写成 value(null = 清空)：超过大小上限或不是普通数据的丢弃；清空没有状态的组件时不发

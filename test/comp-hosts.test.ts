@@ -6,12 +6,13 @@ import path from 'node:path';
 import { electron, resetElectron, type FakeProcess } from './comp-helpers.ts';
 import { MALFORMED } from '../src/main/components/host.ts';
 import { ComponentHosts, type HostsComponent } from '../src/main/components/hosts.ts';
-import type { PartHost } from '../src/main/components/part.ts';
+import type { LeaveReason, PartHost } from '../src/main/components/part.ts';
 import { ComponentStorage } from '../src/main/components/storage.ts';
 import { Diagnostics } from '../src/main/diagnostics.ts';
+import { ComponentStates } from '../src/main/states.ts';
 import { StatusItems } from '../src/main/status.ts';
 import type { AppInfo, AppRequest, FromProcess, PanelRequest, Received, RelayRequest } from '../src/shared/host-protocol.ts';
-import type { PanelInfo, VirtualMicState } from '../src/shared/types.ts';
+import type { Log, PanelInfo, VirtualMicState } from '../src/shared/types.ts';
 import type { XrRequest } from '../src/shared/xr-thread.ts';
 
 // 一个主进程组件；own 为真时独占一个进程，指定 group 时运行于同名进程
@@ -26,7 +27,8 @@ interface Rig {
   gone: PartHost[];               // 开始停止或已意外退出的进程(hostGone)
   exited: PartHost[];             // 已退出的进程(hostExited)
   bus: [string, unknown][];       // 转给页面的总线消息
-  states: [string, unknown][];    // deps.state 收到的组件状态
+  states: [string, unknown][];    // 发给页面的组件状态
+  left: [string, LeaveReason][];  // 不再由所在的进程运行的组件和原因(componentLeft)
   // 各部分收到的消息和发它的进程
   relay: [Received, PartHost][];      // 远程服务
   requests: [Received, PartHost][];   // 应用信息和通用请求
@@ -61,7 +63,8 @@ function rig(t: TestContext): Rig {
   const gone: PartHost[] = [];
   const exited: PartHost[] = [];
   const bus: [string, unknown][] = [];
-  const states: [string, unknown][] = [];
+  const states: Rig['states'] = [];
+  const left: Rig['left'] = [];
   const relay: Rig['relay'] = [];
   const requests: Rig['requests'] = [];
   const panels: Rig['panels'] = [];
@@ -77,6 +80,7 @@ function rig(t: TestContext): Rig {
     if (token === undefined) unwatched.push(id);
     stop(id, token);
   };
+  const log: Log = (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`);
   const hosts = new ComponentHosts({
     fork: (file, { name, env }) => electron.fork(file, [], { serviceName: name, env }),
     setTimer: (fn, ms) => {
@@ -86,15 +90,16 @@ function rig(t: TestContext): Rig {
     now: () => Date.now(),
     diagnostics,
     file: 'component-host.js', shared: {}, dataDir: dir, appDir: dir, storage: new ComponentStorage(dir),
-    log: (text, level = 'info', source = '') => void logged.push(`${level} ${source} ${text}`),
+    log,
     logs: () => [], panelList: () => PANELS,
-    bus: (channel, data) => bus.push([channel, data]), state: (id, value) => states.push([id, value]), changed: () => { changed++; },
+    bus: (channel, data) => bus.push([channel, data]), changed: () => { changed++; },
     info: () => info,
     parts: {
       app: { message: (m, h) => void requests.push([m, h]) },
-      relay: { message: (m, h) => void relay.push([m, h]), hostGone: h => void gone.push(h) },
+      relay: { message: (m, h) => void relay.push([m, h]), componentLeft: (id, why) => void left.push([id, why]), hostGone: h => void gone.push(h) },
       pages: { message: (m, h) => void panels.push([m, h]) },
       xr: { message: (m, h) => void xr.push([m, h]), hostExited: h => void exited.push(h) },
+      state: new ComponentStates({ send: (id, value) => void states.push([id, value]), log }),
       status,
     },
     virtualMic: {
@@ -114,7 +119,7 @@ function rig(t: TestContext): Rig {
     for (const p of electron.forked) p.emit('exit', 0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return { hosts, info: next => { info = next; }, changed: () => changed, gone, exited, bus, states, relay, requests, panels, xr, status, logged, unwatched, mic, world };
+  return { hosts, info: next => { info = next; }, changed: () => changed, gone, exited, bus, states, left, relay, requests, panels, xr, status, logged, unwatched, mic, world };
 }
 
 // 状态栏项
@@ -295,7 +300,7 @@ test('一个进程发的总线消息转给别的进程和页面，不发回它�
   assert.deepEqual(r.bus, [['c', 1]]);
 });
 
-test('组件的状态：只收进程正在运行的组件发的，按收到的先后交给宿主；组件移出列表、进程退出时清空，之后迟到的不收', t => {
+test('组件的状态：只收进程正在运行的组件发的，按收到的先后发给页面；组件移出列表、进程退出时清空，之后迟到的不收', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.y'), comp('a.own', true)]);
@@ -307,7 +312,8 @@ test('组件的状态：只收进程正在运行的组件发的，按收到的�
   // 重载期间：卸载完发清空，加载后发新的
   say(shared, { t: 'state', component: 'a.x', value: null });
   say(shared, { t: 'state', component: 'a.x', value: { n: 2 } });
-  assert.deepEqual(r.states, [['a.x', { n: 1 }], ['a.own', 2], ['a.x', null], ['a.x', { n: 2 }]]);
+  say(shared, { t: 'state', component: 'a.y', value: 3 });
+  assert.deepEqual(r.states, [['a.x', { n: 1 }], ['a.own', 2], ['a.x', null], ['a.x', { n: 2 }], ['a.y', 3]]);
   assert.deepEqual(r.bus, [['a.x/c', 1]]);
 
   r.states.length = 0;
@@ -325,26 +331,30 @@ test('组件的状态：只收进程正在运行的组件发的，按收到的�
   assert.deepEqual(r.states, [['a.y', null]]);
 });
 
-test('组件不再由进程运行时停掉其诊断订阅、清空其状态，各一次：移出列表的、改到别的进程的，进程停止或意外退出时其全部组件；留在进程里的不计入', t => {
+test('组件不再由进程运行时停掉其诊断订阅、通知各部分，各一次：移出列表的、改到别的进程的，进程停止或意外退出时其全部组件；留在进程里的不计入，条目有变化的通知为重新加载', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x'), comp('a.y'), comp('a.z'), comp('a.own', true)]);
   const [, own] = electron.forked;
   // a.own 订阅着诊断记录，改到共用进程：独立进程停止，计划里仍有它
   say(own, { t: 'diagnostics', component: 'a.own', action: 'watch', token: 1 });
   r.hosts.load([comp('a.x'), comp('a.y'), comp('a.z'), comp('a.own')]);
-  assert.deepEqual([kinds(own).at(-1), r.unwatched, r.states], ['stop', ['a.own'], [['a.own', null]]]);
+  assert.deepEqual([kinds(own).at(-1), r.unwatched, r.left], ['stop', ['a.own'], [['a.own', 'removed']]]);
   // a.y 改到独立进程：共用进程不重启，只有它计入
-  r.unwatched.length = r.states.length = 0;
+  r.unwatched.length = r.left.length = 0;
   r.hosts.load([comp('a.x'), comp('a.y', true), comp('a.z'), comp('a.own')]);
-  assert.deepEqual([r.unwatched, r.states], [['a.y'], [['a.y', null]]]);
+  assert.deepEqual([r.unwatched, r.left], [['a.y'], [['a.y', 'removed']]]);
+  // a.x 的条目有变化：进程将重新加载它，诊断订阅由组件进程自己停
+  r.unwatched.length = r.left.length = 0;
+  r.hosts.load([{ ...comp('a.x'), mtime: 1 }, comp('a.y', true), comp('a.z'), comp('a.own')]);
+  assert.deepEqual([r.unwatched, r.left], [[], [['a.x', 'reloading']]]);
   // 共用进程的组件全部移出：进程停止，运行中的组件全部计入(订阅过的 a.own 不在计划里，记录的进度清掉时另停一次)
-  r.unwatched.length = r.states.length = 0;
+  r.unwatched.length = r.left.length = 0;
   r.hosts.load([comp('a.y', true)]);
-  assert.deepEqual([r.unwatched, r.states], [['a.own', 'a.x', 'a.z', 'a.own'],[['a.x', null], ['a.z', null], ['a.own', null]]]);
+  assert.deepEqual([r.unwatched, r.left], [['a.own', 'a.x', 'a.z', 'a.own'], [['a.x', 'removed'], ['a.z', 'removed'], ['a.own', 'removed']]]);
   // 进程意外退出
-  r.unwatched.length = r.states.length = 0;
+  r.unwatched.length = r.left.length = 0;
   electron.forked[2]?.emit('exit', 1);
-  assert.deepEqual([r.unwatched, r.states], [['a.y'], [['a.y', null]]]);
+  assert.deepEqual([r.unwatched, r.left], [['a.y'], [['a.y', 'removed']]]);
 });
 
 test('进程启动时 load 携带运行标识、应用信息和面板目录，之后应用信息和面板目录变化时发送至全部进程', t => {

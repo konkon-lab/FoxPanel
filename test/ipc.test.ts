@@ -494,7 +494,7 @@ test('主进程的源码：窗口只在三个文件里建；main.ts 把主窗口
   const hostDeps = functionSource(main, 'newHost');
   assert.match(hostDeps, /\n    changed: \(\) => components\.hostChanged\(\),\n/);
   assert.doesNotMatch(hostDeps, /appBridge\.refresh/);
-  for (const line of ['info: () => appBridge.info(),', 'panelList: () => panels.list,', 'parts: { app: appBridge, relay, pages: panels, xr, status: statusItems },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
+  for (const line of ['info: () => appBridge.info(),', 'panelList: () => panels.list,', 'parts: { app: appBridge, relay, pages: panels, xr, state: states, status: statusItems },']) assert.ok(hostDeps.includes(`\n    ${line}\n`), line);
   // parts 取的是对象本身：各项在 newHost() 之前创建
   const assembled = functionSource(main, 'assemble');
   const at = (line: string): number => {
