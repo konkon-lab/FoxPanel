@@ -10,11 +10,10 @@ import { registerHooks } from 'node:module';
 import { dbText, hexCode, micLines, type MicLines, type MicView } from '../components/window-settings/src/mic-view.ts';
 import type * as VirtualMicModule from '../components/window-settings/src/virtual-mic.ts';
 import { LOOK } from '../components/window-settings/src/sections.ts';
-import { VIRTUAL_MIC_DEVICES } from '../src/shared/types.ts';
+import { VIRTUAL_MIC_DEVICES, VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/types.ts';
 
 type Row = MicView['mics'][number];
 type Setup = MicView['setup'];
-type Result = NonNullable<Setup['last']>;
 
 const SRC = path.resolve(import.meta.dirname, '../components/window-settings/src');
 const NAME = 'CABLE Output (VB-Audio Virtual Cable)';
@@ -76,11 +75,10 @@ function linesOf(view: MicView): MicLines {
   return lines;
 }
 
-// 上一次安装的结果；step 是失败的那一步(主进程给了才有)
-function result(outcome: Result['outcome'], more: { code?: number; reboot?: boolean; step?: string } = {}): Setup {
-  const { step = '', code = 0, reboot = false } = more;
-  return { running: null, last: { action: 'install', outcome, step, code, reboot } };
-}
+// 上一次安装的三种结果
+const done = (reboot = false): Setup => ({ running: null, last: { action: 'install', outcome: 'done', reboot } });
+const CANCELLED: Setup = { running: null, last: { action: 'install', outcome: 'cancelled' } };
+const failed = (step: VirtualMicSetupStep, code = 0): Setup => ({ running: null, last: { action: 'install', outcome: 'failed', step, code } });
 const tag = (tone: string, key: string, spin = false): unknown => ({ tone, key, spin });
 const INSTALL = { key: 'vm.install', primary: true, disabled: false };
 const USAGE = { key: 'vm.descUsage', params: { name: NAME } };
@@ -238,7 +236,7 @@ test('正在安装：设备在运行时照运行中显示(标签、说明、录�
 });
 
 test('驱动已经在系统里：设备是未安装、上一次安装在 check 这一步被拒绝时是「需要重启计算机」，没有按钮、安装说明和提示；没带安装包时也一样，别的设备情况照旧', () => {
-  const setup = result('failed', { step: 'check' });
+  const setup = failed('check');
   const restart = { index: 0, name: NAME, tags: [tag('warn', 'vm.restart')], desc: { key: 'vm.descRestart', params: {} }, button: null, note: null, notice: null, volume: null };
   assert.deepEqual(linesOf(viewOf({ device: 'absent', endpoint: null }, { setup })), restart);
   assert.deepEqual(linesOf(viewOf({ device: 'absent' }, { setup, driverIncluded: false })), restart);
@@ -249,7 +247,7 @@ test('驱动已经在系统里：设备是未安装、上一次安装在 check �
 });
 
 test('装好了要重启：设备还是未安装时是「需要重启计算机」，没有按钮、提示和录音音量；设备是别的情况时照那种情况显示；装好了不用重启时照设备的情况', () => {
-  const setup = result('done', { reboot: true });
+  const setup = done(true);
   assert.deepEqual(linesOf(viewOf({ device: 'absent', endpoint: null }, { setup })), {
     index: 0,
     name: NAME,
@@ -267,28 +265,29 @@ test('装好了要重启：设备还是未安装时是「需要重启计算机�
     }
   }
   for (const device of VIRTUAL_MIC_DEVICES) {
-    assert.deepEqual(linesOf(viewOf({ device, problem: 10 }, { setup: result('done') })), linesOf(viewOf({ device, problem: 10 })), device);
+    assert.deepEqual(linesOf(viewOf({ device, problem: 10 }, { setup: done() })), linesOf(viewOf({ device, problem: 10 })), device);
   }
 });
 
 // ---------- 行下的提示 ----------
 
-test('行下的提示：已取消是注意；安装程序的签名不符是出错；别的失败写出那一步和错误码，都没有时不写；在 check 这一步被拒绝时没有提示', () => {
+test('行下的提示：已取消是注意；安装程序的签名不符是出错；其他失败写出对应的步骤，有错误码时一并写出；在 check 这一步被拒绝时没有提示', () => {
   const notice = (setup: Setup): MicLines['notice'] => linesOf(viewOf({ device: 'absent', endpoint: null }, { setup })).notice;
-  assert.deepEqual(notice(result('cancelled')), { tone: 'warn', key: 'vm.cancelled', params: {} });
-  assert.equal(notice(result('failed', { step: 'check' })), null);
-  assert.deepEqual(notice(result('failed', { step: 'signature' })), { tone: 'bad', key: 'vm.badSignature', params: {} });
-  assert.deepEqual(notice(result('failed', { step: 'elevate', code: 0xE000022F })), { tone: 'bad', key: 'vm.failed', params: { detail: 'elevate 0xE000022F' } });
-  assert.deepEqual(notice(result('failed', { step: 'elevate' })), { tone: 'bad', key: 'vm.failed', params: { detail: 'elevate' } });
-  assert.deepEqual(notice(result('failed', { code: 5 })), { tone: 'bad', key: 'vm.failed', params: { detail: '0x00000005' } });
-  assert.deepEqual(notice(result('failed')), { tone: 'bad', key: 'vm.failedPlain', params: {} });
-  assert.equal(notice(result('done')), null);
-  // 有提示时安装说明照样在
-  assert.equal(linesOf(viewOf({ device: 'absent' }, { setup: result('cancelled') })).note, 'vm.installNote');
+  assert.deepEqual(notice(CANCELLED), { tone: 'warn', key: 'vm.cancelled', params: {} });
+  assert.equal(notice(failed('check')), null);
+  assert.deepEqual(notice(failed('signature')), { tone: 'bad', key: 'vm.badSignature', params: {} });
+  for (const step of VIRTUAL_MIC_SETUP_STEPS) {
+    if (step === 'check' || step === 'signature') continue;
+    assert.deepEqual(notice(failed(step, 0xE000022F)), { tone: 'bad', key: 'vm.failed', params: { detail: `${step} 0xE000022F` } });
+    assert.deepEqual(notice(failed(step)), { tone: 'bad', key: 'vm.failed', params: { detail: step } });
+  }
+  assert.equal(notice(done()), null);
+  // 有提示时仍显示安装说明
+  assert.equal(linesOf(viewOf({ device: 'absent' }, { setup: CANCELLED })).note, 'vm.installNote');
 });
 
 test('行下的提示：这一行不给「安装」时不显示(在运行、端点被禁用、出错、要重启、被禁用、没带安装包)', () => {
-  for (const setup of [result('cancelled'), result('failed', { step: 'elevate', code: 5 }), result('failed', { step: 'check' }), result('failed', { step: 'signature' })]) {
+  for (const setup of [CANCELLED, failed('elevate', 5), failed('check'), failed('signature')]) {
     const label = JSON.stringify(setup.last);
     for (const device of ['running', 'nodriver', 'problem', 'restart', 'disabled'] as const) assert.equal(linesOf(viewOf({ device }, { setup })).notice, null, `${label} ${device}`);
     assert.equal(linesOf(viewOf({ device: 'disabled', endpoint: null }, { setup })).notice, null, label);
@@ -372,7 +371,7 @@ test('文案：用到的 vm.* 五种语言都有，没有用不到的；参数�
   ];
   const setups: Setup[] = [
     { running: null, last: null }, { running: 'install', last: null },
-    result('done', { reboot: true }), result('cancelled'), result('failed'), result('failed', { code: 5 }), result('failed', { step: 'check' }), result('failed', { step: 'signature' }),
+    done(true), CANCELLED, ...VIRTUAL_MIC_SETUP_STEPS.map(step => failed(step)), failed('elevate', 5),
   ];
   for (const device of VIRTUAL_MIC_DEVICES) {
     for (const capturing of [null, false, true]) {

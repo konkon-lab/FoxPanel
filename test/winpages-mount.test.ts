@@ -452,11 +452,11 @@ test('设置页的虚拟麦克风：正在装时标签转圈、按钮点不了�
   fire(busy, 'onClick');
   assert.deepEqual(micActs, []);
 
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: '', code: 0xe000022f, reboot: false } });
-  assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice bad', 'zh-Hans vm.failed 0xE000022F']]);
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: '', code: 0, reboot: false } });
-  assert.deepEqual(textsOf(root, 'notice'), ['zh-Hans vm.failedPlain']);
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'cancelled', step: '', code: 0, reboot: false } });
+  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'elevate', code: 0xe000022f } });
+  assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice bad', 'zh-Hans vm.failed elevate 0xE000022F']]);
+  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'setup', code: 0 } });
+  assert.deepEqual(textsOf(root, 'notice'), ['zh-Hans vm.failed setup']);
+  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'cancelled' } });
   assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice warn', 'zh-Hans vm.cancelled']]);
 });
 
@@ -464,7 +464,7 @@ test('设置页的虚拟麦克风：正在装而设备在运行时照运行中�
   let root = await showMic({}, { running: 'install', last: null });
   assert.deepEqual([textsOf(root, 'tag'), byClass(root, 'spin').length, byTag(root, 'button').length, byClass(root, 'volume').length], [['zh-Hans vm.usable'], 0, 0, 1]);
 
-  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'check', code: 0, reboot: false } });
+  root = await showMic({ device: 'absent', endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'check', code: 0 } });
   assert.deepEqual([textsOf(root, 'tag'), textsOf(root, 'desc')], [['zh-Hans vm.restart'], ['zh-Hans vm.descRestart']]);
   assert.deepEqual([byTag(root, 'button').length, byClass(root, 'note').length, byClass(root, 'notice').length], [0, 0, 0]);
 

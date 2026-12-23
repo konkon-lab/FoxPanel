@@ -12,6 +12,6 @@ export function noBackend(): MicBackend {
     close: () => undefined,
     service: () => undefined,
     resetGain: () => false,
-    install: () => Promise.resolve({ kind: 'failed', step: 'install', error: 'no driver is available', code: 0 }),
+    install: () => Promise.resolve({ kind: 'failed', step: 'unsupported', error: 'no driver is available', code: 0 }),
   };
 }

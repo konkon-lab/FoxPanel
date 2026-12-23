@@ -6,6 +6,7 @@
 
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import type { VirtualMicSetupStep } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import type { InstallOutcome } from './backend.ts';
 import { CABLE_INTERFACE } from './cable.ts';
@@ -27,9 +28,8 @@ export type CableAction = 'install' | 'uninstall';
 // 安装程序的命令行：-i 安装、-u 卸载，-h 不显示窗口
 export const SETUP_SWITCHES: Readonly<Record<CableAction, string>> = { install: '-i -h', uninstall: '-u -h' };
 
-// 失败所在的步骤：check 安装时驱动已安装、卸载时驱动未安装；signature 安装程序的签名不符；elevate 无法启动；
-// setup 安装程序已运行并退出，驱动未安装成功(卸载时为未卸载成功)
-export type CableStep = 'check' | 'signature' | 'elevate' | 'setup';
+// 本文件给出的失败步骤，含义见 VirtualMicSetupStep
+export type CableStep = Extract<VirtualMicSetupStep, 'check' | 'signature' | 'elevate' | 'setup'>;
 
 // 启动一个进程的结果：退出码(不存在时为 null)、标准输出和标准错误的开头部分；无法启动时为原因
 export type Spawned = { code: number | null; stdout: string; stderr: string } | { error: string };

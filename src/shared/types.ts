@@ -253,14 +253,19 @@ export interface VirtualMicRow {
 // 程序内安装驱动：install 安装；reinstall 重新安装(驱动不支持时按失败返回)
 export type VirtualMicSetupAction = 'install' | 'reinstall';
 
-// 程序内安装驱动的一次结果：done 安装完成，cancelled 未在系统确认窗口中选择「是」，failed 发生错误
-export interface VirtualMicSetupResult {
-  action: VirtualMicSetupAction;
-  outcome: 'done' | 'cancelled' | 'failed';
-  step: string;      // failed 时失败的步骤；其他结果为空串
-  code: number;      // failed 时的错误码(无符号 32 位)；无错误码时为 0
-  reboot: boolean;   // 安装完成、需重启计算机后才生效时为真
-}
+// 安装、卸载驱动失败的步骤：unsupported 后端不提供该操作，未执行；start 后端的 install 抛出；check 前置检查未通过
+// (安装时驱动已在系统中，卸载时不在)，未运行安装程序；signature 安装程序的数字签名不符，未运行；elevate 无法启动安装程序；
+// setup 安装程序已运行并退出，驱动未安装成功(卸载时为未卸载成功)
+export const VIRTUAL_MIC_SETUP_STEPS = ['unsupported', 'start', 'check', 'signature', 'elevate', 'setup'] as const;
+export type VirtualMicSetupStep = typeof VIRTUAL_MIC_SETUP_STEPS[number];
+
+// 程序内安装驱动的一次结果：done 安装完成，reboot 为真时重启计算机后才生效；cancelled 未在系统确认窗口中选择「是」；
+// failed 发生错误，code 为错误码(无符号 32 位)，无错误码时为 0
+export type VirtualMicSetupResult = { action: VirtualMicSetupAction } & (
+  | { outcome: 'done'; reboot: boolean }
+  | { outcome: 'cancelled' }
+  | { outcome: 'failed'; step: VirtualMicSetupStep; code: number }
+);
 
 // 程序内安装驱动的情况
 export interface VirtualMicSetup {

@@ -299,7 +299,7 @@ test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗�
   const scans = r.world.scans;
   r.installs[0]?.finish({ kind: 'done', reboot: false });
   await settle();
-  const done: VirtualMicSetup = { running: null, last: { action: 'install', outcome: 'done', step: '', code: 0, reboot: false } };
+  const done: VirtualMicSetup = { running: null, last: { action: 'install', outcome: 'done', reboot: false } };
   assert.deepEqual(r.mic.view().setup, done);
   assert.equal(r.views.length, 3, '装完告诉一次');
   assert.deepEqual(r.views.at(-1), {
@@ -317,22 +317,22 @@ test('装驱动：装的时候状态里 running 是这一次(马上告诉主窗�
 const OUTCOMES: { name: string; action: VirtualMicSetupAction; outcome: InstallOutcome; last: VirtualMicSetup['last']; log: [string, string] }[] = [
   {
     name: '重新装好了，要重启', action: 'reinstall', outcome: { kind: 'done', reboot: true },
-    last: { action: 'reinstall', outcome: 'done', step: '', code: 0, reboot: true },
+    last: { action: 'reinstall', outcome: 'done', reboot: true },
     log: ['info', 'virtual microphone: driver reinstalled, a restart is needed'],
   },
   {
     name: '确认窗口里没选「是」', action: 'install', outcome: { kind: 'cancelled' },
-    last: { action: 'install', outcome: 'cancelled', step: '', code: 0, reboot: false },
+    last: { action: 'install', outcome: 'cancelled' },
     log: ['warn', 'virtual microphone: driver install cancelled'],
   },
   {
-    name: '装驱动出错', action: 'install', outcome: { kind: 'failed', step: 'install', error: 'the setup program exited with 1', code: 0xe000022f },
-    last: { action: 'install', outcome: 'failed', step: 'install', code: 0xe000022f, reboot: false },
-    log: ['error', 'virtual microphone: driver install failed at install: the setup program exited with 1 (code 0xE000022F)'],
+    name: '装驱动出错', action: 'install', outcome: { kind: 'failed', step: 'setup', error: 'the setup program exited with 1', code: 0xe000022f },
+    last: { action: 'install', outcome: 'failed', step: 'setup', code: 0xe000022f },
+    log: ['error', 'virtual microphone: driver install failed at setup: the setup program exited with 1 (code 0xE000022F)'],
   },
   {
     name: '出错而没有错误码(日志里不写)', action: 'reinstall', outcome: { kind: 'failed', step: 'elevate', error: 'PowerShell exited with code 1', code: 0 },
-    last: { action: 'reinstall', outcome: 'failed', step: 'elevate', code: 0, reboot: false },
+    last: { action: 'reinstall', outcome: 'failed', step: 'elevate', code: 0 },
     log: ['error', 'virtual microphone: driver reinstall failed at elevate: PowerShell exited with code 1'],
   },
 ];
@@ -358,7 +358,7 @@ test('装驱动：后端的 install 抛出算 start 这一步失败，错误码 
   r.mic.act({ action: 'reinstall' });
   r.installs[0]?.fail(new Error('spawn EPERM'));
   await settle();
-  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'failed', step: 'start', code: 0, reboot: false } });
+  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'failed', step: 'start', code: 0 } });
   assert.ok(r.logs.some(l => l.level === 'error' && l.text === 'virtual microphone: driver reinstall failed at start: spawn EPERM'));
   r.mic.stop();
 });
@@ -385,7 +385,7 @@ test('装驱动：正在装时再要装、要重新装都不做，各记一行�
   assert.deepEqual(r.views.at(-1)?.setup, { running: 'reinstall', last: null });
   r.installs[1]?.finish({ kind: 'done', reboot: false });
   await settle();
-  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'done', step: '', code: 0, reboot: false } });
+  assert.deepEqual(r.mic.view().setup, { running: null, last: { action: 'reinstall', outcome: 'done', reboot: false } });
   r.mic.stop();
 });
 
@@ -413,7 +413,7 @@ test('装驱动：停下之后才装完，只记下结果和日志，不再查�
   r.world.mics = [mic(0, 'running')];
   r.installs[0]?.finish({ kind: 'done', reboot: true });
   await settle();
-  assert.deepEqual(r.mic.view().setup.last, { action: 'install', outcome: 'done', step: '', code: 0, reboot: true });
+  assert.deepEqual(r.mic.view().setup.last, { action: 'install', outcome: 'done', reboot: true });
   assert.ok(r.logs.some(l => l.text === 'virtual microphone: driver installed, a restart is needed'));
   assert.equal(r.views.length, views);
   assert.equal(r.world.scans, scans);

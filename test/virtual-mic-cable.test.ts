@@ -196,7 +196,7 @@ test('后端：open 给出一条头部合布局、capturing 为 1 的线；servi
 test('后端：install 交给依赖；reinstall 不提供，按失败回', async () => {
   const { backend } = rig();
   assert.deepEqual(await backend.install('install'), { kind: 'cancelled' });
-  assert.deepEqual(await backend.install('reinstall'), { kind: 'failed', step: 'reinstall', error: 'reinstalling this driver is not supported', code: 0 });
+  assert.deepEqual(await backend.install('reinstall'), { kind: 'failed', step: 'unsupported', error: 'reinstalling this driver is not supported', code: 0 });
 });
 
 test('系统里有没有这条线：有它的端点、并且不全是不在系统里的才算', () => {

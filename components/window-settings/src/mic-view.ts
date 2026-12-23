@@ -33,7 +33,7 @@ export interface MicButton {
 // 行下的提示：warn 为已取消，bad 为安装程序的签名不符或安装失败(参数 detail 为失败的步骤和错误码)
 export interface MicNotice {
   tone: 'warn' | 'bad';
-  key: 'vm.cancelled' | 'vm.badSignature' | 'vm.failed' | 'vm.failedPlain';
+  key: 'vm.cancelled' | 'vm.badSignature' | 'vm.failed';
   params: Record<string, string>;
 }
 
@@ -132,16 +132,15 @@ function volumeOf(row: MicRow): MicVolume | null {
 }
 
 // 行下的提示：仅在上一次安装已取消或未成功，且此行仍提供可点击的按钮时存在。失败在 signature 步骤表示安装程序的数字签名不符；
-// 其他失败写出对应步骤和错误码(两者均无时不写)
+// 其他失败写出对应步骤，有错误码时一并写出
 function noticeOf(view: MicView, button: MicButton | null): MicNotice | null {
   const last = view.setup.last;
   if (!last || !button || button.disabled) return null;
   if (last.outcome === 'cancelled') return { tone: 'warn', key: 'vm.cancelled', params: {} };
   if (last.outcome !== 'failed') return null;
-  const { step } = last;
+  const { step, code } = last;
   if (step === 'signature') return { tone: 'bad', key: 'vm.badSignature', params: {} };
-  const detail = [step, last.code === 0 ? '' : hexCode(last.code)].filter(Boolean).join(' ');
-  return detail ? { tone: 'bad', key: 'vm.failed', params: { detail } } : { tone: 'bad', key: 'vm.failedPlain', params: {} };
+  return { tone: 'bad', key: 'vm.failed', params: { detail: code === 0 ? step : `${step} ${hexCode(code)}` } };
 }
 
 // 编号为 index 的一支的两行；情况中不含该支时为 null

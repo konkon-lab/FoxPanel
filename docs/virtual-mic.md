@@ -211,8 +211,10 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `failed`，`step` 是 `check` | 第 1 步查到驱动已经装着(卸载时是没装着) | 没运行安装程序 |
 | `failed`，`step` 是 `signature` | 第 2 步签名不对 | 没运行安装程序 |
 | `failed`，`step` 是 `elevate` | 路径里有双引号、PowerShell 起不来、脚本的输出不是约定的格式、安装程序起不来 | 没装 |
-| `failed`，`step` 是 `reinstall` | 主窗口发了 `reinstall` | 这个后端不做重新安装 |
-| `failed`，`step` 是 `start` | 后端的 `install` 抛出 | 没装 |
+| `failed`，`step` 是 `unsupported` | 主窗口发了 `reinstall`；没有驱动的后端收到任何安装 | 后端不提供该操作，未执行 |
+| `failed`，`step` 是 `start` | 后端的 `install` 抛出(由核心填写) | 没装 |
+
+步骤的名称是 `src/shared/types.ts` 的 `VirtualMicSetupStep`，后端、核心、设置页共用。
 
 不提供重新安装。装完(不论结果)核心重查一遍各支麦克风。
 
@@ -244,7 +246,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 |---|---|
 | `driverIncluded` | 程序带着驱动的安装包 |
 | `mics[]` | 编号 0 那一支一直列着(系统里没有时 `device` 是 `absent`)，别的系统里有才列。每支：`index`、`name`、`device`(`absent` / `nodriver` / `disabled` / `restart` / `problem` / `running`)、`problem` 问题码、`ready`、`capturing`、`endpoint`(录音端点的状态 `active` / `disabled` / `notpresent` / `unplugged`、音量 dB、静音；系统里还没有时为 `null`) |
-| `setup` | `running`：正在做的安装(没有时为 `null`)；`last`：这次运行里上一次的结果(`action`、`outcome`、失败的那一步 `step`、错误码 `code`、`reboot`)，没做过或正在做时为 `null` |
+| `setup` | `running`：正在做的安装(没有时为 `null`)；`last`：这次运行里上一次的结果，没做过或正在做时为 `null`：`action` 和 `outcome`，`outcome` 为 `done` 时带 `reboot`，为 `failed` 时带失败的步骤 `step` 和错误码 `code`(没有时为 0)，为 `cancelled` 时不带别的 |
 
 主窗口的三个通道(`src/shared/types.ts` 的 `IPC`，策略在 `src/main/ipc.ts`，只有主窗口能用)：
 
@@ -309,7 +311,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `virtual microphone: driver install cancelled` | warn | 见「安装」的结果表 |
 | `virtual microphone: driver install failed at <step>: <原因>` | error | 有错误码时后面带 `(code 0x…)` |
 
-安装失败的原因：`the driver is already installed`(`check`)、`the setup program is not signed by VB-Audio: <签名状态> <证书主题>`(`signature`)、`reinstalling this driver is not supported`(`reinstall`)，`elevate` 的是 PowerShell 或系统给的文字。发 `reinstall` 时上面几行里的 `install`、`installed` 写成 `reinstall`、`reinstalled`。
+安装失败的原因：`the driver is already installed`(`check`)、`the setup program is not signed by VB-Audio: <签名状态> <证书主题>`(`signature`)、`reinstalling this driver is not supported`、`no driver is available`(`unsupported`)，`elevate` 的是 PowerShell 或系统给的文字。发 `reinstall` 时上面几行里的 `install`、`installed` 写成 `reinstall`、`reinstalled`。
 
 来源是组件的(组件的调用引起的警告，同一个组件的同一次加载里同一个原因 10 秒内只记一行)：
 

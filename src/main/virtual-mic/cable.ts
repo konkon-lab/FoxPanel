@@ -98,7 +98,7 @@ export function cableBackend(deps: CableDeps): MicBackend {
     // 驱动已安装时安装程序执行的是卸载，此处不提供重新安装
     install: (action: VirtualMicSetupAction) => (action === 'install'
       ? deps.install()
-      : Promise.resolve({ kind: 'failed', step: 'reinstall', error: 'reinstalling this driver is not supported', code: 0 })),
+      : Promise.resolve({ kind: 'failed', step: 'unsupported', error: 'reinstalling this driver is not supported', code: 0 })),
   };
 }
 

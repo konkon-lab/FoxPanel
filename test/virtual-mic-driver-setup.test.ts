@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { InstallOutcome } from '../src/main/virtual-mic/backend.ts';
 import { type DriverSetupDeps, EXIT, runDriverSetup, setupAction } from '../src/main/virtual-mic/driver-setup.ts';
+import { VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/types.ts';
 
 const DONE: InstallOutcome = { kind: 'done', reboot: false };
-const failedAt = (step: string): InstallOutcome => ({ kind: 'failed', step, error: 'x', code: 0 });
+const failedAt = (step: VirtualMicSetupStep): InstallOutcome => ({ kind: 'failed', step, error: 'x', code: 0 });
 
 // 假的依赖：装、卸都给出 outcome，记下调了哪个
 function rig(outcome: InstallOutcome, included = true): DriverSetupDeps & { calls: string[] } {
@@ -30,10 +31,7 @@ test('装和卸各调自己的那一个；做完了、没选「是」、不用�
   const cases: [InstallOutcome, number][] = [
     [DONE, EXIT.done],
     [{ kind: 'cancelled' }, EXIT.cancelled],
-    [failedAt('check'), EXIT.skipped],
-    [failedAt('setup'), EXIT.failed],
-    [failedAt('signature'), EXIT.failed],
-    [failedAt('elevate'), EXIT.failed],
+    ...VIRTUAL_MIC_SETUP_STEPS.map((step): [InstallOutcome, number] => [failedAt(step), step === 'check' ? EXIT.skipped : EXIT.failed]),
   ];
   for (const action of ['install', 'uninstall'] as const) {
     for (const [outcome, code] of cases) {

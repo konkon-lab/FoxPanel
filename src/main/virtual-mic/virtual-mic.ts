@@ -3,7 +3,7 @@
 // 主窗口请求的恢复录音音量、安装和重新安装驱动交由后端执行。不导入 electron，驱动相关的调用均在后端(backend.ts)，时钟由依赖提供。
 
 import type {
-  Log, LogLevel, VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicState, VirtualMicView,
+  Log, LogLevel, VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicSetupResult, VirtualMicState, VirtualMicView,
 } from '../../shared/types.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import type { BackendMic, InstallOutcome, MicBackend } from './backend.ts';
@@ -17,7 +17,6 @@ const SCAN_MS = 3000;         // 查询各支麦克风的间隔(毫秒)
 const IDLE_MS = 500;          // 无声音排队时续写的间隔(毫秒)：仅检查是否有程序在录
 const PUMP_MS = 20;           // 有声音排队时续写的间隔(毫秒)，远小于领先量 250 毫秒
 const LATE_LOG_MS = 10_000;   // 续写未赶上的警告的最小记录间隔(毫秒)
-const START_STEP = 'start';   // 后端的 install 抛出时，失败记在该步骤
 
 export interface VirtualMicDeps {
   backend: MicBackend;
@@ -42,6 +41,15 @@ const SETUP_WORDS: Readonly<Record<VirtualMicSetupAction, { did: string; doing: 
   install: { did: 'installed', doing: 'install' },
   reinstall: { did: 'reinstalled', doing: 'reinstall' },
 };
+
+// 后端给出的安装结果 → 状态中的结果(失败的原因仅写入日志)
+function resultOf(action: VirtualMicSetupAction, outcome: InstallOutcome): VirtualMicSetupResult {
+  switch (outcome.kind) {
+    case 'done': return { action, outcome: 'done', reboot: outcome.reboot };
+    case 'cancelled': return { action, outcome: 'cancelled' };
+    case 'failed': return { action, outcome: 'failed', step: outcome.step, code: outcome.code };
+  }
+}
 
 // 错误码按无符号 32 位写成 0x%08X
 const hex = (code: number): string => `0x${(code >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
@@ -163,18 +171,9 @@ export class VirtualMic implements VirtualMicPort {
     try {
       outcome = await this.backend.install(action);
     } catch (e) {
-      outcome = { kind: 'failed', step: START_STEP, error: errorText(e), code: 0 };
+      outcome = { kind: 'failed', step: 'start', error: errorText(e), code: 0 };
     }
-    this.setup = {
-      running: null,
-      last: {
-        action,
-        outcome: outcome.kind,
-        step: outcome.kind === 'failed' ? outcome.step : '',
-        code: outcome.kind === 'failed' ? outcome.code : 0,
-        reboot: outcome.kind === 'done' && outcome.reboot,
-      },
-    };
+    this.setup = { running: null, last: resultOf(action, outcome) };
     if (outcome.kind === 'done') this.deps.log(`virtual microphone: driver ${words.did}${outcome.reboot ? ', a restart is needed' : ''}`);
     else if (outcome.kind === 'cancelled') this.deps.log(`virtual microphone: driver ${words.doing} cancelled`, 'warn');
     else this.deps.log(`virtual microphone: driver ${words.doing} failed at ${outcome.step}: ${outcome.error}${outcome.code === 0 ? '' : ` (code ${hex(outcome.code)})`}`, 'error');

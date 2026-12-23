@@ -1,15 +1,15 @@
 // 虚拟麦克风的后端：一种驱动在核心中的一半。查询各支麦克风在系统中的情况、连接和断开其声音缓冲、
 // 恢复录音音量、安装驱动。核心(virtual-mic.ts)仅经此接口使用驱动，续写(feed.ts)仅读写已连接的缓冲。
 
-import type { VirtualMicDevice, VirtualMicEndpoint, VirtualMicSetupAction } from '../../shared/types.ts';
+import type { VirtualMicDevice, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/types.ts';
 import type { Memory } from './layout.ts';
 
 // 一次安装的结果：done 安装完成，reboot 为真时重启计算机后才生效；cancelled 系统确认窗口中未选择「是」；
-// failed 发生错误：step 是失败的步骤，code 是错误码(无符号 32 位)，无错误码时为 0
+// failed 发生错误：step 是失败的步骤(start 由核心填写，后端不给出)，code 是错误码(无符号 32 位)，无错误码时为 0
 export type InstallOutcome =
   | { kind: 'done'; reboot: boolean }
   | { kind: 'cancelled' }
-  | { kind: 'failed'; step: string; error: string; code: number };
+  | { kind: 'failed'; step: VirtualMicSetupStep; error: string; code: number };
 
 // 一支麦克风在系统中的情况
 export interface BackendMic {
@@ -40,6 +40,6 @@ export interface MicBackend {
   service(now: number): void;
   // 第 index 支的录音音量恢复为 0 dB 并取消静音；无在用的录音端点时为 false，出错时抛出
   resetGain(index: number): boolean;
-  // 以管理员身份安装或重新安装驱动，等待其结束
+  // 以管理员身份安装或重新安装驱动，等待其结束。不提供该操作时给出 step 为 unsupported 的失败
   install(action: VirtualMicSetupAction): Promise<InstallOutcome>;
 }
