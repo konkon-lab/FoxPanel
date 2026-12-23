@@ -243,6 +243,7 @@ port.on('message', ({ data }: { data: ToProcess }) => {
     case 'rvInvoke': return relay.invoke(data);
     case 'xrLink': case 'xrDown': case 'xrFailed': case 'xrReleased': return xr.receive(data);
     case 'reply': return link.reply(data.req, data.value, data.error);
+    default: data satisfies never;
   }
 });
 

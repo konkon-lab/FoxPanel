@@ -367,6 +367,7 @@ export class ComponentHost {
         return this.deps.xr(m, this);
       case 'vmBegin': case 'vmAudio': case 'vmEnd': case 'vmCancel': case 'vmForget':
         return this.micCall(m);
+      default: m satisfies never;
     }
   }
 
@@ -381,6 +382,7 @@ export class ComponentHost {
       case 'vmEnd': return port.end(m.component, m['clip']);
       case 'vmCancel': return port.cancel(m.component, m['clip']);
       case 'vmForget': return port.forget(m.component);
+      default: m satisfies never;
     }
   }
 

@@ -148,6 +148,7 @@ export class XrThread {
     const { component, lease } = m;
     if (!isSeq(lease)) return;
     if (m.t === 'xrRelease') return this.release(component, lease, host);
+    m satisfies Received<'xrAcquire'>;
     if (!host.runs(component)) return;
     this.hosts.set(component, host);
     const old = this.leases.get(component);

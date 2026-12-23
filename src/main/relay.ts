@@ -385,6 +385,7 @@ export class ServiceRelay {
         return this.call({ name, to, method, args, wait }, { component, where: 'process' }, host, done);
       }
       case 'rvResult': return this.result(m.req, m['value'], m['error'], host);
+      default: m satisfies never;
     }
   }
 

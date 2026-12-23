@@ -73,6 +73,7 @@ export class AppBridge {
         if (typeof text === 'string') this.deps.clipboard.writeText(text).catch(() => undefined);
         return;
       }
+      default: m satisfies never;
     }
   }
 }

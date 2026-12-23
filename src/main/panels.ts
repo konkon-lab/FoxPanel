@@ -350,6 +350,7 @@ export class PanelPages {
         return;
       }
       case 'pnResize': return this.resizeCanvas(page, m['width'], m['height']);
+      default: m satisfies never;
     }
   }
 

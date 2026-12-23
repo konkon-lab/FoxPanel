@@ -152,7 +152,9 @@ export function pagesPart({ post, guard, logError }: Link): PagesPart {
           feed.now = m.state;
           const fn = feed.state;
           if (fn) guard(feed.owner, 'panel state', () => fn(m.state, m.detail));
+          return;
         }
+        default: m satisfies never;
       }
     },
   };
