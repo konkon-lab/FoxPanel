@@ -1,11 +1,11 @@
-// 主窗口的公共样式(style.css)与 Naive UI 主题(theme.ts)：同一种颜色在两处的值相同，开关取主题的圆角。
+// 主窗口的公共样式(style.css)与 Naive UI 主题(theme.ts)：同一种颜色在两处的值相同，开关取主题的圆角；详情页一行的边线。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { darkTheme, NConfigProvider, NSwitch } from 'naive-ui';
 import { createSSRApp, h } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { darkOverrides, themeOverrides } from '../src/renderer/theme.ts';
-import { elements, read, rulesOf, styleOf } from './style-cascade.ts';
+import { elements, inPart, partRules, read, rulesOf, styleOf } from './style-cascade.ts';
 
 const CSS = read('src/renderer/style.css');
 // :root 上定义的变量：media 为空时是日间的，否则是该条件下覆盖的
@@ -52,4 +52,13 @@ test('样式变量：强调色、语义色和选中行、成功徽标的底色�
     assert.ok(DAY[name], name);
     assert.notEqual(NIGHT[name], DAY[name], name);
   }
+});
+
+test('详情页的一行：末行下边有线，与设置行对齐的行相同；有未保存改动的行左侧为强调色竖条', () => {
+  const rules = partRules('components/_shared/window/DetailRow.vue');
+  for (const row of ['div.cfg', 'div.cfg.inset']) {
+    assert.equal(styleOf(rules, inPart(row), 'border-bottom'), '', row);
+    assert.equal(styleOf(rules, inPart(`${row}:last-child`), 'border-bottom'), '1px solid var(--line)', row);
+  }
+  assert.equal(styleOf(rules, inPart('div.cfg.inset.dirty'), 'border-left-color'), 'var(--accent)');
 });

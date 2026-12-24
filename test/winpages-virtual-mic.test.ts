@@ -292,11 +292,11 @@ test('行下的提示：已取消是注意；安装程序的签名不符是出�
   const notice = (setup: Setup): MicLines['notice'] => linesOf(viewOf({ device: ABSENT, endpoint: null }, { setup })).notice;
   assert.deepEqual(notice(CANCELLED), { tone: 'warn', key: 'vm.cancelled', params: {} });
   assert.equal(notice(failed('check')), null);
-  assert.deepEqual(notice(failed('signature')), { tone: 'bad', key: 'vm.badSignature', params: {} });
+  assert.deepEqual(notice(failed('signature')), { tone: 'error', key: 'vm.badSignature', params: {} });
   for (const step of VIRTUAL_MIC_SETUP_STEPS) {
     if (step === 'check' || step === 'signature') continue;
-    assert.deepEqual(notice(failed(step, 0xE000022F)), { tone: 'bad', key: 'vm.failed', params: { detail: `${step} 0xE000022F` } });
-    assert.deepEqual(notice(failed(step)), { tone: 'bad', key: 'vm.failed', params: { detail: step } });
+    assert.deepEqual(notice(failed(step, 0xE000022F)), { tone: 'error', key: 'vm.failed', params: { detail: `${step} 0xE000022F` } });
+    assert.deepEqual(notice(failed(step)), { tone: 'error', key: 'vm.failed', params: { detail: step } });
   }
   assert.equal(notice(done()), null);
   // 有提示时仍显示安装说明

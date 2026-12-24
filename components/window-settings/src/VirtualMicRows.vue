@@ -8,6 +8,7 @@ import { NButton } from 'naive-ui';
 import { t } from './i18n.ts';
 import { micCredit, micLines } from './mic-view.ts';
 import { install, micView, openSite, resetGain } from './virtual-mic.ts';
+import Notice from '../../_shared/window/Notice.vue';
 
 const descId = useId();
 const noteId = useId();
@@ -45,7 +46,7 @@ function onGain(): void {
       </div>
       <p v-if="lines.note" :id="noteId" class="note">{{ t(lines.note) }}</p>
       <div class="notes" aria-live="polite">
-        <p v-if="lines.notice" class="notice" :class="lines.notice.tone">{{ t(lines.notice.key, lines.notice.params) }}</p>
+        <notice v-if="lines.notice" :tone="lines.notice.tone">{{ t(lines.notice.key, lines.notice.params) }}</notice>
       </div>
       <div v-if="lines.volume" class="row volume">
         <div class="text">
@@ -160,25 +161,12 @@ function onGain(): void {
   font-size: 12px;
   color: var(--text-secondary);
 }
-/* 行下的提示：左侧一条色带，黄 = 注意，红 = 出错 */
+/* 行下的提示：没有提示时不占位置 */
+.notes {
+  margin: 0 20px 14px;
+}
 .notes:empty {
   display: none;
-}
-.notice {
-  --bar: var(--warning);
-  display: flex;
-  align-items: center;
-  min-height: 36px;
-  margin: 0 20px 14px;
-  padding: 6px 12px 6px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  font-size: 12px;
-  box-shadow: inset 3px 0 0 var(--bar);
-  overflow-wrap: anywhere;
-}
-.notice.bad {
-  --bar: var(--error);
 }
 .value {
   font: 400 13px Consolas, "Microsoft YaHei UI", monospace;

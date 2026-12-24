@@ -1,4 +1,4 @@
-// 把日志框、依赖图、设置页的虚拟麦克风一节、版本一行和配置项一行、新版本弹窗挂载到模拟渲染器上测试(fake-nodes.ts)。
+// 把日志框、依赖图、设置页的虚拟麦克风一节、版本一行和配置项一行、新版本弹窗、模型文件一节挂载到模拟渲染器上测试(fake-nodes.ts)。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 load() 加载；
 // 设置组件和共用零件里的 naive-ui 也是这个文件(下面的 NButton、NModal、NInput)。
 import test from 'node:test';
@@ -393,7 +393,7 @@ test('设置页的虚拟麦克风：正在装时标签转圈、按钮点不了�
   assert.deepEqual(micActs, []);
 
   root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'elevate', code: 0xe000022f } });
-  assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice bad', 'zh-Hans vm.failed elevate 0xE000022F']]);
+  assert.deepEqual(byClass(root, 'notice').map(n => [n.props['class'], textOf(n)]), [['notice error', 'zh-Hans vm.failed elevate 0xE000022F']]);
   root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: null, last: { action: 'install', outcome: 'failed', step: 'setup', code: 0 } });
   assert.deepEqual(textsOf(root, 'notice'), ['zh-Hans vm.failed setup']);
   root = await showMic({ device: { kind: 'absent' }, endpoint: null }, { running: null, last: { action: 'install', outcome: 'cancelled' } });
@@ -607,4 +607,37 @@ test('设置页的配置项一行：可显示的类型(isDrawable，组件页据
   assert.deepEqual(opened, ['a.comp']);
   comps.value = null;
   assert.deepEqual(shownOf(DEFS.provider), []);
+});
+
+// ---- 组件详情的「模型文件」一节 ----
+
+test('模型文件：一组一行，说明后为大小；已下载的带徽标和「删除」，未下载的为「下载」；下载中的一行为「取消」，行下有进度条，其余的不可下载', async () => {
+  locale.value = 'zh-Hans';
+  const GB = 1024 ** 3;
+  const packs = [
+    { pack: 'small', title: '小', desc: '速度快', total: 2 * GB, have: 2 * GB, ready: true, removable: true },
+    { pack: 'large', title: '大', desc: '效果好', total: 4 * GB, have: GB, ready: false, removable: false },
+    { pack: 'extra', title: '附加', desc: '可选', total: GB, have: 0, ready: false, removable: false },
+  ];
+  const downloading = ref<string | null>(null);
+  const ops: unknown[] = [];
+  const ModelFiles = await load('../components/_shared/window/ModelFiles.vue');
+  const root = mount(ModelFiles, () => ({ packs, downloading: downloading.value, fault: null, engineFault: '', onOp: (op: unknown) => ops.push(op) }));
+  const rows = (): unknown[] => byClass(root, 'cfg').map(n => [...['h3', 'p'].map(tag => textOf(byTag(n, tag)[0]!)), textsOf(n, 'badge'), byTag(n, 'button').map(textOf)]);
+  assert.deepEqual(rows(), [
+    ['小', '速度快 · 2.00 GB', ['zh-Hans mf.ready'], ['zh-Hans mf.remove']],
+    ['大', '效果好 · zh-Hans mf.rest 3.00 GB', [], ['zh-Hans mf.download']],
+    ['附加', '可选 · zh-Hans mf.rest 1.00 GB', [], ['zh-Hans mf.download']],
+  ]);
+  const [, large, extra] = byClass(root, 'cfg');
+  assert.ok(large && extra);
+  fire(byTag(large, 'button')[0]!, 'onClick');
+
+  downloading.value = 'large';
+  await flush();
+  assert.deepEqual(rows()[1], ['大', '效果好 · zh-Hans mf.progress 25 1.00 GB 4.00 GB', [], ['zh-Hans mf.cancel']]);
+  assert.deepEqual(byClass(root, 'below').map(n => [n.parent, byClass(n, 'bar')[0]?.props['aria-valuenow']]), [[large, 25]]);
+  assert.equal(byTag(extra, 'button')[0]?.props['disabled'], true);
+  fire(byTag(large, 'button')[0]!, 'onClick');
+  assert.deepEqual(ops, [{ action: 'download', pack: 'large' }, { action: 'cancel' }]);
 });

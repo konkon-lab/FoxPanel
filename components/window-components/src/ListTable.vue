@@ -34,7 +34,6 @@ const removeRow = (i: number): void => emit('set', props.rows.filter((_r, j) => 
 
 <style scoped>
 .vlist {
-  grid-column: 1 / -1;
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;

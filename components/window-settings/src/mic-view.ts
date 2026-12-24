@@ -28,9 +28,9 @@ export interface MicButton {
   clickable: boolean;
 }
 
-// 行下的提示：warn 为已取消，bad 为安装程序的签名不符或安装失败(参数 detail 为失败的步骤和错误码)
+// 行下的提示：warn 为已取消，error 为安装程序的签名不符或安装失败(参数 detail 为失败的步骤和错误码)
 export interface MicNotice {
-  tone: 'warn' | 'bad';
+  tone: 'warn' | 'error';
   key: 'vm.cancelled' | 'vm.badSignature' | 'vm.failed';
   params: Record<string, string>;
 }
@@ -135,8 +135,8 @@ function noticeOf(view: MicView, button: MicButton | null): MicNotice | null {
   if (last.outcome === 'cancelled') return { tone: 'warn', key: 'vm.cancelled', params: {} };
   if (last.outcome !== 'failed') return null;
   const { step, code } = last;
-  if (step === 'signature') return { tone: 'bad', key: 'vm.badSignature', params: {} };
-  return { tone: 'bad', key: 'vm.failed', params: { detail: code === 0 ? step : `${step} ${hexCode(code)}` } };
+  if (step === 'signature') return { tone: 'error', key: 'vm.badSignature', params: {} };
+  return { tone: 'error', key: 'vm.failed', params: { detail: code === 0 ? step : `${step} ${hexCode(code)}` } };
 }
 
 // 驱动的来源：说明(参数为出品方 vendor、驱动的名称 name)和打开其网站 href 的链接(参数 site 为网站的主机名)

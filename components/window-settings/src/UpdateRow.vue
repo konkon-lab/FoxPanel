@@ -6,6 +6,7 @@ import { fox, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import SettingLine from './SettingLine.vue';
 import { badgeOf, buttonOf } from './update-view.ts';
+import StatusBadge from '../../_shared/window/StatusBadge.vue';
 
 // 徽标的文字、色调和鼠标悬停的提示(失败的原因)
 const badge = computed<{ text: string; tone: 'ok' | 'wait' | 'warn'; title: string | undefined } | null>(() => {
@@ -22,7 +23,7 @@ function onButton(): void {
 <template>
   <setting-line label="FoxPanel" :desc="t('upd.version', { v: store.version })">
     <span class="acts">
-      <span v-if="badge" class="badge" :class="badge.tone" :title="badge.title">{{ badge.text }}</span>
+      <status-badge v-if="badge" :tone="badge.tone" :title="badge.title">{{ badge.text }}</status-badge>
       <n-button :loading="store.update.state === 'checking'" :disabled="button.disabled" @click="onButton">{{ t(button.text) }}</n-button>
     </span>
   </setting-line>
@@ -33,26 +34,5 @@ function onButton(): void {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-}
-.badge {
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  border-radius: 12px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.badge.ok {
-  background: var(--success-soft);
-  color: var(--success);
-}
-.badge.wait {
-  background: var(--track);
-  color: var(--text-secondary);
-}
-.badge.warn {
-  background: var(--warning-bg);
-  color: var(--warning);
 }
 </style>

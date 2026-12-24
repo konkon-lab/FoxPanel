@@ -516,7 +516,8 @@
 | 文件 | 内容 |
 |---|---|
 | `PageHead.vue`、`ActionHead.vue`、`IconAction.vue` | 页面的标题行和标题行里的图标按钮 |
-| `DetailSection.vue`、`DetailRow.vue`、`Notice.vue` | 详情页的一节、一行、提示条 |
+| `DetailSection.vue`、`DetailRow.vue` | 详情页的一节和节里的一行。行框只在 `DetailRow.vue`：名字和说明、右边的控件、最右 32px 一列的菜单、行下整行宽的内容(表格、进度条)、改动标记，和各行之间、末行下边的线；组件设置、模型文件等各种行都放在里面 |
+| `Notice.vue`、`StatusBadge.vue` | 提示条(左边一条色带)、写出当前状态的徽标(模型文件、在线记录、更新) |
 | `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。各行是 `LibraryState` 的各组(`components/_shared/pack-state.ts`)加上组件给的名称和用途，按钮发出 `ModelsOp`。本地的合成服务、翻译服务和截图翻译组件用 |
 | `DialogFrame.vue`、`DialogBox.vue` | 对话框的外框(弹窗，卡片的底色、边线、圆角和阴影；宽度和名称由使用处给出)，和放在外框里的小对话框：标题、正文、底部靠右的一排按钮。预装组件的对话框均使用外框，其余的属性(按 Esc 和点击遮罩是否关闭、是否自动取得焦点等)原样传给 `n-modal` |
 | `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示(位置和宽度由使用它的页面给出) |

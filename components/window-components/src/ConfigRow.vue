@@ -14,6 +14,7 @@ import ListTable from './ListTable.vue';
 import RowButton from './RowButton.vue';
 import SecretField from './SecretField.vue';
 import TagsField from './TagsField.vue';
+import DetailRow from '../../_shared/window/DetailRow.vue';
 import DirPicker from '../../_shared/window/DirPicker.vue';
 
 // secret = 这一项 secret 的草稿(没改过是 undefined，空字符串 = 清除)
@@ -55,72 +56,37 @@ function onMenu(key: string): void {
 </script>
 
 <template>
-  <div class="cfg" :class="{ dirty }">
-    <div class="text">
-      <h3>{{ label }}</h3>
-      <p v-if="secretError" class="error">{{ secretError }}</p>
-      <p v-else-if="desc">{{ desc }}</p>
-    </div>
-    <div class="control">
-      <button v-if="def.type === 'directory'" type="button" class="path" :title="t('cp.dirPick', { name: label })" @click="picking = true">
-        <b>{{ t('cp.dirLabel') }}</b>{{ String(value ?? '') || t('dir.root') }}
-      </button>
-      <tags-field v-else-if="def.type === 'tags'" :def="def" :value="value" :label="label" @set="(v: (number | string)[]) => emit('set', v)" />
-      <n-input v-else-if="def.type === 'text'" class="txt" :value="String(value ?? '')" :aria-label="label" @update:value="(v: string) => emit('set', v)" />
-      <secret-field
-        v-else-if="def.type === 'secret'" :owner="row.id" :field="def.key" :label="label" :saved="secretSaved" :hint="row.secretHints[def.key]" :draft="secret"
-        @set="(v: string) => emit('set', v)" @error="(text: string) => secretError = text"
-      />
-      <button v-else-if="def.type === 'list'" type="button" class="add" @click="addRow"><plus :size="14" />{{ t('comp.addRow') }}</button>
-      <setting-control v-else :owner="row.id" :def="def" :value="value" :config="draft" :width="240" @update="(v: boolean | number | string) => emit('set', v)" />
-    </div>
-    <n-dropdown trigger="click" :options="menu" placement="bottom-end" @select="onMenu">
-      <row-button :title="t('cp.more', { name: label })"><ellipsis :size="16" /></row-button>
-    </n-dropdown>
+  <detail-row :title="label" :desc="desc" :dirty="dirty">
+    <template v-if="secretError" #desc><span class="error">{{ secretError }}</span></template>
+    <button v-if="def.type === 'directory'" type="button" class="path" :title="t('cp.dirPick', { name: label })" @click="picking = true">
+      <b>{{ t('cp.dirLabel') }}</b>{{ String(value ?? '') || t('dir.root') }}
+    </button>
+    <tags-field v-else-if="def.type === 'tags'" :def="def" :value="value" :label="label" @set="(v: (number | string)[]) => emit('set', v)" />
+    <n-input v-else-if="def.type === 'text'" class="txt" :value="String(value ?? '')" :aria-label="label" @update:value="(v: string) => emit('set', v)" />
+    <secret-field
+      v-else-if="def.type === 'secret'" :owner="row.id" :field="def.key" :label="label" :saved="secretSaved" :hint="row.secretHints[def.key]" :draft="secret"
+      @set="(v: string) => emit('set', v)" @error="(text: string) => secretError = text"
+    />
+    <button v-else-if="def.type === 'list'" type="button" class="add" @click="addRow"><plus :size="14" />{{ t('comp.addRow') }}</button>
+    <setting-control v-else :owner="row.id" :def="def" :value="value" :config="draft" :width="240" @update="(v: boolean | number | string) => emit('set', v)" />
 
-    <list-table v-if="def.type === 'list' && listRows.length" :fields="def.fields" :rows="listRows" @set="(v: Record<string, string>[]) => emit('set', v)" />
+    <template #menu>
+      <n-dropdown trigger="click" :options="menu" placement="bottom-end" @select="onMenu">
+        <row-button :title="t('cp.more', { name: label })"><ellipsis :size="16" /></row-button>
+      </n-dropdown>
+    </template>
+    <template v-if="def.type === 'list' && listRows.length" #below>
+      <list-table :fields="def.fields" :rows="listRows" @set="(v: Record<string, string>[]) => emit('set', v)" />
+    </template>
+  </detail-row>
 
-    <dir-picker v-if="def.type === 'directory'" v-model:show="picking" :value="String(value ?? '')" :title="t('cp.dirPick', { name: label })" @pick="(v: string) => emit('set', v)" />
-    <json-dialog v-model:show="jsonOpen" :label="label" :value="value" @apply="(v: unknown) => emit('set', v)" />
-  </div>
+  <dir-picker v-if="def.type === 'directory'" v-model:show="picking" :value="String(value ?? '')" :title="t('cp.dirPick', { name: label })" @pick="(v: string) => emit('set', v)" />
+  <json-dialog v-model:show="jsonOpen" :label="label" :value="value" @apply="(v: unknown) => emit('set', v)" />
 </template>
 
 <style scoped>
-.cfg {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 32px;
-  align-items: center;
-  column-gap: 16px;
-  row-gap: 12px;
-  min-height: 72px;
-  padding: 10px 16px;
-  border-left: 3px solid transparent;
-  border-top: 1px solid var(--line);
-}
-.cfg:last-child {
-  border-bottom: 1px solid var(--line);
-}
-.cfg.dirty {
-  border-left-color: var(--accent);
-}
-h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.5;
-}
-p {
-  margin: 2px 0 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-p.error {
+.error {
   color: var(--warning);
-}
-.control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 .path {
   height: 36px;

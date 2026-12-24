@@ -31,10 +31,10 @@ function importSogou(): void {
 
 <template>
   <detail-section v-if="shown" :title="t('ime.config')" legend="CONFIG">
-    <detail-row v-if="modes.length > 1" :title="t('ime.mode')" inset open-end>
+    <detail-row v-if="modes.length > 1" :title="t('ime.mode')" inset>
       <n-select class="sel" :value="modeId" :options="modes" :aria-label="t('ime.mode')" @update:value="setMode" />
     </detail-row>
-    <detail-row v-if="lang?.pinyin" :title="t('ime.sogou')" :desc="sogouDesc" inset open-end>
+    <detail-row v-if="lang?.pinyin" :title="t('ime.sogou')" :desc="sogouDesc" inset>
       <n-button :loading="sogou.importing" @click="importSogou">{{ t('ime.sogouImport') }}</n-button>
     </detail-row>
   </detail-section>

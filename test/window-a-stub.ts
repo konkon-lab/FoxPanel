@@ -5,6 +5,7 @@ import { isVisible, shapeOf, textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import { compareVersions } from '../src/shared/version.ts';
 import type { Locale, Messages } from '../src/shared/public/base.ts';
+import type { SecretReveal } from '../src/shared/public/fox.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
 import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, InstallResult, NpmOp, PackInfo, UnusableInstalled } from '../src/shared/public/components.ts';
 
@@ -46,6 +47,8 @@ export const removed: string[] = [];
 export const removedFolders: string[] = [];
 export const npmOps: NpmOp[] = [];
 export const reply: { next: ComponentResult | Promise<ComponentResult> } = { next: { ok: true } };
+// 查看密钥明文(fox.compSecretReveal)的下一次答复
+export const verified: { next: SecretReveal } = { next: { ok: false, error: 'canceled' } };
 export const fox = {
   compSet(patch: ComponentPatch): Promise<ComponentResult> {
     patches.push(patch);
@@ -63,6 +66,7 @@ export const fox = {
     npmOps.push(op);
     return Promise.resolve(reply.next);
   },
+  compSecretReveal: (): Promise<SecretReveal> => Promise.resolve(verified.next),
 };
 
 // 改一项设置：和宿主的一样交给 fox.compSet

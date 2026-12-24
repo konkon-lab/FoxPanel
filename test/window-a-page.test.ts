@@ -6,7 +6,7 @@ import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
 import type { ComponentResult, ComponentRow, Manifest, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
-import { nav, openPage, patches, removedFolders, reply, store } from './window-a-stub.ts';
+import { nav, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -77,6 +77,37 @@ test('组件详情：切换组件后，上一个组件的控件迟到的提交�
   await flush();
   assert.deepEqual(shown(root), { sound: false, provider: 'x.synth', fast: false });
   assert.equal(button(root, 'cp.save').props['disabled'], true);
+});
+
+test('组件详情的设置行：说明、控件、「⋯」菜单和下方的表格各在行内的位置，已编辑的行带改动标记；密钥验证失败的原因显示在说明的位置，再次操作时恢复说明', async () => {
+  const settings: SettingDef[] = [
+    { key: 'words', type: 'list', label: 'words', description: 'about words', fields: [{ key: 'text', label: 'text' }], default: [] },
+    { key: 'key', type: 'secret', label: 'key', description: 'about key' },
+  ];
+  const root = await open([row('x.demo', { settings, config: { words: [] }, secrets: { key: true } })], 'x.demo');
+  const rows = byClass(root, 'cfg');
+  const [words, key] = rows;
+  assert.ok(words && key && rows.length === 2);
+  const about = (n: FakeNode): string[] => byTag(n, 'p').map(textOf);
+  assert.deepEqual([words, key].map(n => [textOf(byTag(n, 'h3')[0]!), about(n), byTag(n, 'n-dropdown').length, String(n.props['class'])]), [
+    ['words', ['about words'], 1, 'cfg inset'], ['key', ['about key'], 1, 'cfg inset'],
+  ]);
+
+  // 添加一行：表格在该行下方，该行带改动标记
+  assert.deepEqual(byClass(words, 'below'), []);
+  fire(byClass(words, 'add')[0]!, 'onClick');
+  await flush();
+  assert.equal(byTag(byClass(words, 'below')[0]!, 'table').length, 1);
+  assert.deepEqual([words, key].map(n => n.props['class']), ['cfg inset dirty', 'cfg inset']);
+
+  fire(button(key, 'cp.reveal'), 'onClick');
+  await flush();
+  assert.deepEqual([about(key), byClass(key, 'error').length], [['cp.verify.canceled'], 1]);
+  verified.next = { ok: true, value: 'plain' };
+  undo.push(() => { verified.next = { ok: false, error: 'canceled' }; });
+  fire(button(key, 'cp.reveal'), 'onClick');
+  await flush();
+  assert.deepEqual(about(key), ['about key']);
 });
 
 test('组件详情：有未保存的设置时跳转，询问是否离开：留下时保留草稿，放弃时不保存，保存完成后离开；保存期间按钮不可点击，按 Esc 和点击遮罩不关闭', async () => {

@@ -5,6 +5,7 @@ import { NButton } from 'naive-ui';
 import { store } from '@konkon-lab/foxpanel-window';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
+import StatusBadge from '../../_shared/window/StatusBadge.vue';
 import { t } from './i18n.ts';
 import { telemetry } from './view.ts';
 
@@ -25,7 +26,7 @@ const idText = (id: string): string => (shown.value ? id : MASK);
 <template>
   <detail-section v-if="state" :title="t('tm.record')" legend="RECORD">
     <detail-row :title="t('tm.status')" :desc="status.on ? t('tm.statusDesc', { n: state.heartbeatMinutes }) : ''">
-      <span class="badge" :class="{ on: status.on }">{{ status.text }}</span>
+      <status-badge :tone="status.on ? 'ok' : 'wait'">{{ status.text }}</status-badge>
     </detail-row>
     <detail-row :title="t('tm.device')" :desc="t('tm.deviceDesc')">
       <span class="value" :class="{ shown }">{{ idText(state.device) }}</span>
@@ -43,21 +44,6 @@ const idText = (id: string): string => (shown.value ? id : MASK);
 </template>
 
 <style scoped>
-.badge {
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  border-radius: 12px;
-  font-size: 12px;
-  white-space: nowrap;
-  background: var(--track);
-  color: var(--text-secondary);
-}
-.badge.on {
-  background: var(--success-soft);
-  color: var(--success);
-}
 .value {
   max-width: 520px;
   overflow-wrap: anywhere;
