@@ -379,7 +379,7 @@ src/
 │   ├─ updater.ts        检查和安装更新
 │   ├─ dev.ts            只在这次运行加载的组件文件夹(开发用的显示方)
 │   ├─ virtual-mic/      虚拟麦克风：virtual-mic.ts(查麦克风、接缓冲、续写的节拍、两份状态)、router.ts(组件调用的收窄)、feed.ts(续写)、
-│   │                    layout.ts(声音缓冲的布局)、mics.ts、port.ts、backend.ts(一种驱动的接口)、none.ts(没有驱动)、
+│   │                    layout.ts(声音缓冲的布局)、mics.ts、port.ts、backend.ts(一种驱动的接口)、system.ts(本机使用的后端)、
 │   │                    cable.ts 和 cable-install.ts(VB-CABLE 的后端和安装)、soft-line.ts、render.ts(软件线和送进播放端点)、
 │   │                    audio-client.ts、endpoints.ts(WASAPI 的流、音频端点)
 │   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、

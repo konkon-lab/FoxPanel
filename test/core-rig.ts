@@ -9,12 +9,12 @@ import { Diagnostics } from '../src/main/diagnostics.ts';
 import type { IpcEvent, IpcHandler } from '../src/main/ipc.ts';
 import type { Platform } from '../src/main/platform.ts';
 import type { SenderInfo, Senders } from '../src/main/senders.ts';
-import { noBackend } from '../src/main/virtual-mic/none.ts';
 import type { ToRuntime } from '../src/shared/xr-thread.ts';
 import { FakeProcess, writeComponent } from './comp-helpers.ts';
 import { FakeContents } from './fake-contents.ts';
 import { FakeWindow } from './fake-page-window.ts';
 import { ManualClock } from './manual-clock.ts';
+import { noBackend } from './virtual-mic-helpers.ts';
 
 export const WINDOW = 1;   // 主窗口的 webContents 的 id
 export const MEDIA = 2;    // 媒体页面的 webContents 的 id

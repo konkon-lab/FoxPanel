@@ -2,7 +2,7 @@
 
 核心的一项特权能力(`src/main/virtual-mic/`)：把主进程组件送来的声音写进系统里的一支虚拟麦克风，VRChat、Discord 这类程序把麦克风选成它即可录到。组件经 `ctx.virtualMic` 使用(见 [组件 SDK](sdk.md#虚拟麦克风ctxvirtualmic))，预装的使用方是语音合成组件(设置「输出到」选虚拟麦克风，见 [语音合成、语音输入、翻译](voice.md#输出到虚拟麦克风))。
 
-系统里的那支麦克风由驱动提供。Windows 上用的是 VB-Audio 的 VB-CABLE：一条虚拟线，往它的播放端点「CABLE Input」写的声音，别的程序从录音端点「CABLE Output」录到。驱动相关的调用都在后端(`MicBackend`)后面，核心的其余部分只认一块带头部的声音缓冲；别的系统上没有驱动，一支麦克风都没有。
+系统里的那支麦克风由驱动提供。所用的驱动是 VB-Audio 的 VB-CABLE：一条虚拟线，往它的播放端点「CABLE Input」写的声音，别的程序从录音端点「CABLE Output」录到。驱动相关的调用都在后端(`MicBackend`)后面，核心的其余部分只认一块带头部的声音缓冲。
 
 用户怎么把声音送进别的程序：
 
@@ -21,7 +21,6 @@
 | `mics.ts` | 麦克风的编号：最多 4 支(`MAX_MICS`)，从 0 数起 |
 | `port.ts` | `micHostPart`：组件的调用在组件进程宿主端的部分；`VirtualMicPort`：它把调用交给核心的几个方法 |
 | `backend.ts` | `MicBackend`：一种驱动在核心里的那一半要实现的接口，和安装结果 `InstallOutcome` |
-| `none.ts` | 没有驱动可用时的后端：一支麦克风都没有，`driver` 为 `null`，不做安装 |
 | `soft-line.ts` | `SoftLine`：进程里的一块声音缓冲，按 `layout.ts` 的布局带着头部，由后端充当驱动把采样取走 |
 | `render.ts` | `LineRender`：把软件线里的采样送进播放端点的流，按设备取走采样的速度从线里取 |
 | `audio-client.ts` | 往一个播放端点写声音的流(WASAPI 共享模式，koffi 调 COM)：48 kHz 单声道 16 位，由系统转换成端点自己的格式 |
@@ -32,7 +31,7 @@
 | `defaults.ts` | 系统的默认播放设备和默认录音设备：读出、设置，安装前后保持不变 |
 | `system.ts` | 本机使用的后端：各后端的系统接口在此接入 |
 
-`systemMicBackend`(`system.ts`)给出本机使用的后端：Windows 上用 `cableBackend`(安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `driver.included`)，别的系统上用 `noBackend`。`VirtualMic` 在 `src/main/core.ts` 创建，程序启动时 `start()`，退出时 `stop()`。带装、卸驱动的开关启动时只建后端，不建 `VirtualMic`。
+`systemMicBackend`(`system.ts`)给出本机使用的后端 `cableBackend`：安装程序的路径是程序目录的 `vendor/vbcable/VBCABLE_Setup_x64.exe`，这个文件在不在决定 `driver.included`。`VirtualMic` 在 `src/main/core.ts` 创建，程序启动时 `start()`，退出时 `stop()`。带装、卸驱动的开关启动时只建后端，不建 `VirtualMic`。
 
 ## 组件的约定
 
@@ -148,7 +147,7 @@
 | 编号 | 0 到 3 里的几支 | VB-CABLE 只有 0 |
 | 重新安装(`reinstall`) | 可以提供 | VB-CABLE 不提供，按 `unsupported` 失败 |
 
-程序里现有的是后一类的 VB-CABLE(`cable.ts`)和没有驱动时的 `none.ts`，前一类没有实现；类型、主窗口的显示和文案两类都覆盖。系统里没有编号 0 那一支时，`absent` 由核心填。
+程序里现有的是后一类的 VB-CABLE(`cable.ts`)，前一类没有实现；类型、主窗口的显示和文案两类都覆盖。系统里没有编号 0 那一支时，`absent` 由核心填。
 
 ## VB-CABLE 后端
 
@@ -227,7 +226,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `failed`，`step` 是 `check` | 第 1 步查到驱动已经装着(卸载时是没装着) | 没运行安装程序 |
 | `failed`，`step` 是 `signature` | 第 2 步签名不对 | 没运行安装程序 |
 | `failed`，`step` 是 `elevate` | 路径里有双引号、PowerShell 起不来、脚本的输出不是约定的格式、安装程序起不来 | 没装 |
-| `failed`，`step` 是 `unsupported` | 主窗口发了 `reinstall`；没有驱动的后端收到任何安装 | 后端不提供该操作，未执行 |
+| `failed`，`step` 是 `unsupported` | 主窗口发了 `reinstall` | 后端不提供该操作，未执行 |
 | `failed`，`step` 是 `start` | 后端的 `install` 抛出(由核心填写) | 没装 |
 
 步骤的名称是 `src/shared/public/fox.ts` 的 `VirtualMicSetupStep`，后端、核心、设置页共用。

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { InstallOutcome, MicBackend } from '../src/main/virtual-mic/backend.ts';
 import { EXIT, runDriverSetup, setupAction } from '../src/main/virtual-mic/driver-setup.ts';
-import { noBackend } from '../src/main/virtual-mic/none.ts';
 import { VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/public/fox.ts';
+import { noBackend } from './virtual-mic-helpers.ts';
 
 const DONE: InstallOutcome = { kind: 'done', reboot: false };
 const failedAt = (step: VirtualMicSetupStep): InstallOutcome => ({ kind: 'failed', step, error: 'x', code: 0 });

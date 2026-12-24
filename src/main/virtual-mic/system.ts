@@ -1,4 +1,4 @@
-// 本机的虚拟麦克风后端：Windows 上为 VB-CABLE，其他系统上无驱动。不导入 electron。
+// 本机的虚拟麦克风后端(VB-CABLE)：接入它要用的系统接口。不导入 electron。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +7,6 @@ import type { MicBackend } from './backend.ts';
 import { cableBackend, cablePresent, cableSystem, isCableInterface } from './cable.ts';
 import { type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRootOf, uninstallCable } from './cable-install.ts';
 import { defaultEndpoints, keepDefaults, setDefaultEndpoint } from './defaults.ts';
-import { noBackend } from './none.ts';
 
 export interface SystemMicOptions {
   appDir: string;    // 程序目录，附带的 VB-CABLE 安装程序在其 vendor/vbcable 中
@@ -17,7 +16,6 @@ export interface SystemMicOptions {
 }
 
 export function systemMicBackend({ appDir, owner, setTimer, log }: SystemMicOptions): MicBackend {
-  if (process.platform !== 'win32') return noBackend();
   const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimer(resolve, ms); });
   const exe = path.join(appDir, 'vendor', 'vbcable', SETUP_FILE);
   const run = (): CableInstallRun => ({ systemRoot: systemRootOf(process.env['SystemRoot']), exe, hwnd: owner() });

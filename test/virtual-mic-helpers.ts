@@ -1,5 +1,16 @@
-// 虚拟麦克风测试共用的夹具：内存里的共享内存，和按驱动的取数规则取采样的假驱动。
+// 虚拟麦克风测试共用的夹具：没有驱动的后端、内存里的共享内存，和按驱动的取数规则取采样的假驱动。
+import type { InstallOutcome, MicBackend } from '../src/main/virtual-mic/backend.ts';
 import { BITS, CHANNELS, HEADER_BYTES, MAGIC, type Memory, OFFSET, RING_SAMPLES, SAMPLE_RATE, SECTION_BYTES, VERSION } from '../src/main/virtual-mic/layout.ts';
+
+// 没有驱动的后端：一支麦克风都没有，安装和卸载均按不提供该操作失败
+export function noBackend(): MicBackend {
+  const unsupported = (): Promise<InstallOutcome> => Promise.resolve({ kind: 'failed', step: 'unsupported', error: 'no driver is available', code: 0 });
+  return {
+    driver: null, readsCapture: false,
+    name: () => '', scan: () => [], open: () => null, close: () => undefined, service: () => undefined, resetGain: () => false,
+    install: unsupported, uninstall: unsupported,
+  };
+}
 
 // 内存里的共享内存：close() 之后读写都抛出。bytes、view 是底下的字节，不受 close 影响
 export class FakeMemory implements Memory {

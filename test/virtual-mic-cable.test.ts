@@ -1,12 +1,11 @@
 // VB-CABLE 的后端(src/main/virtual-mic/cable.ts)和把软件线送进流的渲染(render.ts)：线在系统里的情况怎么归类，
-// 流什么时候开始、补多少、线空了多久停下，流出错之后怎么经 scan 让核心断开再接上；没有驱动可用时的后端(none.ts)。端点和流都用假的。
+// 流什么时候开始、补多少、线空了多久停下，流出错之后怎么经 scan 让核心断开再接上。端点和流都用假的。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { RenderStream } from '../src/main/virtual-mic/audio-client.ts';
 import { CABLE_NAME, cableBackend, cableMic, cablePresent, isCable, isCablePlayback } from '../src/main/virtual-mic/cable.ts';
 import type { AudioEndpoint, Flow } from '../src/main/virtual-mic/endpoints.ts';
 import { Feed, GUARD_SAMPLES, PREROLL_SAMPLES } from '../src/main/virtual-mic/feed.ts';
-import { noBackend } from '../src/main/virtual-mic/none.ts';
 import { AHEAD_SAMPLES, IDLE_MS, LineRender } from '../src/main/virtual-mic/render.ts';
 import { SoftLine } from '../src/main/virtual-mic/soft-line.ts';
 
@@ -212,13 +211,6 @@ test('后端：install、uninstall 交给依赖；reinstall 不提供，按失�
   assert.deepEqual(await backend.install('install'), { kind: 'cancelled' });
   assert.deepEqual(await backend.uninstall(), { kind: 'done', reboot: false });
   assert.deepEqual(await backend.install('reinstall'), { kind: 'failed', step: 'unsupported', error: 'reinstalling this driver is not supported', code: 0 });
-});
-
-test('没有驱动可用时的后端：没有驱动信息和麦克风，安装、重新安装、卸载都按不提供该操作失败', async () => {
-  const backend = noBackend();
-  assert.deepEqual([backend.driver, backend.scan(), backend.open(0), backend.resetGain(0)], [null, [], null, false]);
-  const unsupported = { kind: 'failed', step: 'unsupported', error: 'no driver is available', code: 0 };
-  assert.deepEqual(await Promise.all([backend.install('install'), backend.install('reinstall'), backend.uninstall()]), [unsupported, unsupported, unsupported]);
 });
 
 test('系统里有没有这条线：有它的端点、并且不全是不在系统里的才算', () => {

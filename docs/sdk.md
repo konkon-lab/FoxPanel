@@ -860,7 +860,7 @@ vr.onEvent(e => { if (e.kind === 'disconnected') ctx.log('SteamVR disconnected')
 | `ready` | 能送声音：驱动在运行，声音缓冲接上了 |
 | `capturing` | 有程序在录这支麦克风；驱动不提供这一项时为 `null` |
 
-- **只有 `ready` 为真的那几支能送声音**，别的 `begin` 得到 `false`。Windows 上用的驱动是 VB-CABLE，只有编号 0 一支；别的系统上一支都没有。
+- **只有 `ready` 为真的那几支能送声音**，别的 `begin` 得到 `false`。所用的驱动是 VB-CABLE，只有编号 0 一支。
 - **`begin` 得到 `true` 表示核心收下了这一段**，不表示有程序录到了它。
 - **`capturing`**：是布尔值时，没有程序在录那支麦克风，送来的声音丢掉，不留到以后。为 `null` 时驱动不提供这一项，声音一直送进麦克风。VB-CABLE 下一直是 `null`。
 - **采样**是 48 kHz 单声道 16 位 PCM(小端)。一块的字节数是偶数，不超过 48000 字节(0.5 秒)；不合格的一块丢掉。
