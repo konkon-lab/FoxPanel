@@ -3,6 +3,7 @@
 // jaroomaji 日语罗马字方案(mozc、JMdict、KANJIDIC2 词库)、easy_en 英文单词方案、rime-prelude 的标点和按键配置，
 // libhangul 的韩文汉字词库(hanja.txt)，以及各项目的许可证(含 rime.dll 里静态带着的插件和依赖库的)。
 // 发布包和许可证下载后核对 sha256，不一致时报错并退出；方案和词库的单个文件按完整的提交号取。
+// 同一版本 librime 的 C 头文件和许可证放到 vendor/librime(纳入 git，scripts/gen-rime.ts 据此生成函数表)，已有且一致时不下载。
 // 用法：node scripts/vendor-rime.ts
 
 import { execFileSync } from 'node:child_process';
@@ -13,10 +14,11 @@ import { fetchVerified, verify } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'rime');
+const headers = path.join(root, 'vendor', 'librime');
 // Windows 自带的 bsdtar，可解 7z 和 zip
 const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 
-const LIBRIME = '1.17.0';
+export const LIBRIME = '1.17.0';
 const LIBRIME_BUILD = '33e7814';
 // rime.dll 里静态带着的三个插件的提交(librime 发布包里的 version-info.txt 写着)
 const LIBRIME_LUA = 'ec52e48';
@@ -44,9 +46,17 @@ const FILES: readonly (readonly [string, string, string, string])[] = [
   ...['easy_en.schema.yaml', 'easy_en.dict.yaml'].map(f => ['BlindingDark/rime-easy-en', EASY_EN, f, `data/${f}`] as const),
   ['libhangul/libhangul', LIBHANGUL, 'data/hanja/hanja.txt', 'hanja.txt'],
 ];
+// librime 的许可证：[地址, sha256]
+const LIBRIME_LICENSE = [`${RAW}/rime/librime/${LIBRIME}/LICENSE`, 'f67d27a6d2d586fcfed4b4c886a83747095396a39b6641e18e855086be2ec400'] as const;
+// librime 的 C 头文件和许可证：保存到 vendor/librime 下的文件名 → [地址, sha256]
+export const HEADERS: Readonly<Record<string, readonly [string, string]>> = {
+  'rime_api.h': [`${RAW}/rime/librime/${LIBRIME}/src/rime_api.h`, '6eb5629162c44761e7b878f1b122f464de5c8685bd3cd5ac1e8519badc6d6424'],
+  'rime_levers_api.h': [`${RAW}/rime/librime/${LIBRIME}/src/rime_levers_api.h`, 'b2ec30a89125f0fe5e91ea6cb209e8ae71e5f67fa87bc3d4a1dd3be3b5753b5a'],
+  LICENSE: LIBRIME_LICENSE,
+};
 // 许可证：保存到 vendor/rime/licenses 下的文件名 → [地址, sha256]
 export const LICENSES: Readonly<Record<string, readonly [string, string]>> = {
-  'librime.txt': [`${RAW}/rime/librime/${LIBRIME}/LICENSE`, 'f67d27a6d2d586fcfed4b4c886a83747095396a39b6641e18e855086be2ec400'],
+  'librime.txt': LIBRIME_LICENSE,
   'rime-cloverpinyin.txt': [`${RAW}/fkxxyz/rime-cloverpinyin/${CLOVER}/LICENSE`, 'e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118'],
   'rime-prelude.txt': [`${RAW}/rime/rime-prelude/${PRELUDE}/LICENSE`, 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'],
   'OpenCC.txt': [`${RAW}/BYVoid/OpenCC/ver.1.1.9/LICENSE`, 'b534e465949558eec2597b04f5092b5e161236a68dfbfd04d547592ac3964308'],
@@ -137,6 +147,7 @@ async function main(): Promise<void> {
 
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(out, dest, { recursive: true });
+    for (const [f, [url, hash]] of Object.entries(HEADERS)) await fetchVerified(url, path.join(headers, f), hash);
     console.log(`已下载到 ${dest}`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

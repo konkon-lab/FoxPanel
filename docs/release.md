@@ -127,6 +127,7 @@
 | 目录 | 内容 | 来源 |
 |---|---|---|
 | `vendor/rime/` | 输入法引擎、词库和许可证 | `npm run vendor:rime` 下载 |
+| `vendor/librime/` | librime 的两个 C 头文件 `rime_api.h`、`rime_levers_api.h`(安装包不带 `.h`)和许可证 | 提交在仓库里，`npm run vendor:rime` 核对，缺少或不一致时下载 |
 | `vendor/asr/` | 本地识别服务的四个模型(约 1.32 GB)、来源说明和许可证 | `npm run vendor:asr` 下载 |
 | `vendor/tts/` | 本地合成服务的引擎 `qwen.dll`(约 46 MB)、来源说明和许可证；模型不带 | `npm run vendor:tts` 从源码构建 |
 | `vendor/ocr/` | 截图翻译识别文字用的 `onnxruntime.dll` 和用显卡时它要的 `DirectML.dll`(合计约 34 MB)、七个识别模型的字典、来源说明和许可证；识别模型不带 | `npm run vendor:ocr` 下载 |
@@ -168,6 +169,7 @@ npm 包的许可证全文：
 - 三个发布包和每个许可证文件下载后核对脚本里记着的 sha256，不一致时报错退出(报错里有下载到的值)；方案和词库的单个文件按完整的提交号取。换版本时把新的 sha256 写进脚本。
 - 压缩包用 Windows 自带的 `tar.exe` 解(能解 7z 和 zip)。
 - 全部内容在临时目录中准备完毕，均成功后才整体替换 `vendor/rime/`；中途失败时 `vendor/rime/` 保持原样。
+- librime 的两个 C 头文件和许可证按同一个版本标签取，放在 `vendor/librime/`(提交在仓库里)，核对脚本里记着的 sha256，已有且一致的不下载；`test/vendor-rime.test.ts` 核对仓库里的文件。
 
 这些文件怎么用见 [输入法](input-method.md)。
 

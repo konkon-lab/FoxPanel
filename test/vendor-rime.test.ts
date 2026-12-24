@@ -1,4 +1,5 @@
-// 下载输入法引擎和词库的脚本(scripts/vendor-rime.ts)里不联网的部分：sha256 的核对、每个地址都记着 sha256、从文件里取许可证。
+// 下载输入法引擎和词库的脚本(scripts/vendor-rime.ts)里不联网的部分：sha256 的核对、每个地址都记着 sha256、
+// 仓库里 librime 的头文件与记着的 sha256 一致、从文件里取许可证。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fetchVerified, sha256, verify } from '../scripts/fetch-verified.ts';
-import { hanjaLicense, LICENSES, luaLicense, SOURCES } from '../scripts/vendor-rime.ts';
+import { hanjaLicense, HEADERS, LIBRIME, LICENSES, luaLicense, SOURCES } from '../scripts/vendor-rime.ts';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -52,6 +53,18 @@ test('发布包和许可证每个地址都记着 sha256', () => {
   assert.ok('GPL-3.0.txt' in LICENSES);
   // rime.dll 里静态带着的插件和库
   for (const f of ['librime-lua.txt', 'librime-predict.txt', 'glog.txt', 'leveldb.txt', 'marisa-trie.txt', 'yaml-cpp.txt', 'Boost.txt']) assert.ok(f in LICENSES, f);
+});
+
+test('librime 的头文件和许可证：地址指向所用版本的标签，仓库里的文件与记着的 sha256 一致', () => {
+  const dir = path.resolve(import.meta.dirname, '..', 'vendor', 'librime');
+  assert.deepEqual(fs.readdirSync(dir).sort(), Object.keys(HEADERS).sort());
+  for (const [name, [url, hash]] of Object.entries(HEADERS)) {
+    assert.ok(url.startsWith(`https://raw.githubusercontent.com/rime/librime/${LIBRIME}/`), name);
+    assert.equal(path.posix.basename(url), name);
+    assert.equal(sha256(fs.readFileSync(path.join(dir, name))), hash, name);
+  }
+  // rime.dll 取自同一个版本的发布包
+  assert.ok(SOURCES.librime[0].includes(`/${LIBRIME}/`));
 });
 
 test('hanja.txt 开头的 # 注释取成许可证，不带行首的 # 和一个空格', () => {
