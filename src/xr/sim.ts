@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
+import { PNG } from 'pngjs';
 import { isObject } from '../shared/util.ts';
 import type { Backend, Gpu, Handle, NativeHit, Vr } from './backend.ts';
 import { FakeMirrorError, FakeVr, type FakeOverlay } from './fake.ts';
@@ -29,8 +29,7 @@ const HZ_MAX = 1000;
 const AIM_DISTANCE = 0.3;              // 指着悬浮窗口上一点时手离它多远(米)
 const PARALLEL_EPSILON = 1e-9;
 const NO_MIRROR = 1;                   // 模拟模式里取不到镜像纹理(EVRCompositorError_RequestFailed)
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const PNG_RGBA_8 = [8, 6, 0, 0, 0];
+const PNG_OPTIONS = { filterType: 0, deflateLevel: 6, deflateStrategy: 0 };   // 不滤波、zlib 的默认等级和策略：面板画面以大片纯色为主，比 pngjs 的默认选项快，文件也小
 const RESULT_FILE = 'result.json';
 const SNAP_NAME = /^[a-z0-9-]+$/;
 const ACTION = /^\/actions\/[^/]+\/in\/[^/]+$/i;
@@ -176,35 +175,24 @@ export function aimPose(layer: Mat34, meters: number, aspect: number, x: number,
   return m;
 }
 
+// 预乘透明度的 BGRA 像素 → 不预乘的 RGBA 像素，写入 to
+function straighten(bgra: Uint8Array, to: Uint8Array): void {
+  for (let i = 0; i < to.length; i += 4) {
+    const a = bgra[i + 3] ?? 0;
+    const straight = (c: number | undefined): number => (a ? Math.min(255, Math.round((c ?? 0) * 255 / a)) : 0);
+    to[i] = straight(bgra[i + 2]);
+    to[i + 1] = straight(bgra[i + 1]);
+    to[i + 2] = straight(bgra[i]);
+    to[i + 3] = a;
+  }
+}
+
 // 像素编成 PNG(RGBA，不预乘)：bgra 为真时输入是预乘透明度的 BGRA(页面的帧)，否则是不预乘的 RGBA(上传的图像)
 export function encodePng(width: number, height: number, pixels: Uint8Array, bgra: boolean): Buffer {
-  const stride = width * 4 + 1;
-  const raw = Buffer.alloc(stride * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const from = (y * width + x) * 4;
-      const to = y * stride + 1 + x * 4;
-      const a = pixels[from + 3] ?? 0;
-      const straight = (c: number | undefined): number => (!bgra ? c ?? 0 : a ? Math.min(255, Math.round((c ?? 0) * 255 / a)) : 0);
-      raw[to] = straight(pixels[from + (bgra ? 2 : 0)]);
-      raw[to + 1] = straight(pixels[from + 1]);
-      raw[to + 2] = straight(pixels[from + (bgra ? 0 : 2)]);
-      raw[to + 3] = a;
-    }
-  }
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
-    const frame = Buffer.alloc(8 + body.length);
-    frame.writeUInt32BE(data.length, 0);
-    body.copy(frame, 4);
-    frame.writeUInt32BE(zlib.crc32(body), 4 + body.length);
-    return frame;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set(PNG_RGBA_8, 8);
-  return Buffer.concat([PNG_SIGNATURE, chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  const png = new PNG({ width, height });
+  if (bgra) straighten(pixels, png.data);
+  else png.data.set(pixels);
+  return PNG.sync.write(png, PNG_OPTIONS);
 }
 
 // 结束时一个悬浮窗口的状态

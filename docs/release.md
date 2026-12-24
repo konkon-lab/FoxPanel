@@ -254,7 +254,7 @@ npm 包的许可证全文：
 
 产物是 `release/FoxPanel-Setup-<版本>.exe`、差分更新用的 `FoxPanel-Setup-<版本>.exe.blockmap` 和免安装的 `release/win-unpacked/`；配了更新源时还有 `release/latest.yml`(见「自动更新」)。命令里的 `--publish never` 让 electron-builder 只打包、不上传(不写时它在 CI 里、带 tag 时、脚本名叫 `release` 时会自动上传)。安装包没有签名。
 
-`package.json` 的 `dependencies`(`cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp`、`node-osc`、`bonjour-service`、`pngjs`、`electron-updater`)由 electron-builder 连同 `node_modules` 放进安装包：`dist/main.js`、`dist/component-host.js` 和组件的主进程代码运行时从 `node_modules` 加载 `cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp`、`electron-updater`；`node-osc`、`bonjour-service` 连同依赖已经打进 OSC 组件的 `main.js`，`pngjs` 已经打进 SteamVR 和截图翻译组件的 `main.js`，`node_modules` 中的这些副本运行时不使用。页面用的库(Vue、Naive UI 等)是 `devDependencies`，已经打进 `dist/`。
+`package.json` 的 `dependencies`(`cordis`、`koffi`、`flatbuffers`、`sherpa-onnx-node`、`node-llama-cpp`、`node-osc`、`bonjour-service`、`pngjs`、`electron-updater`)由 electron-builder 连同 `node_modules` 放进安装包：`dist/main.js`、`dist/component-host.js` 和组件的主进程代码运行时从 `node_modules` 加载 `cordis`、`koffi`、`sherpa-onnx-node`、`node-llama-cpp`、`electron-updater`，VR 运行时的 `dist/xr-worker.js` 从那里加载 `koffi`、`flatbuffers`、`pngjs`(模拟模式存画面用)；`node-osc`、`bonjour-service` 连同依赖已经打进 OSC 组件的 `main.js`，`node_modules` 中的这些副本运行时不使用；SteamVR 和截图翻译组件的 `main.js` 里也打进了 `pngjs`，不使用 `node_modules` 中的副本。页面用的库(Vue、Naive UI 等)是 `devDependencies`，已经打进 `dist/`。
 
 带环境变量 `FOXPANEL_PANELS=1` 启动打包后的程序没有效果：开发用的显示方不在安装包里，`src/main/dev.ts` 只在未打包时看这个变量。
 

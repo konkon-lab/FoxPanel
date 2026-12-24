@@ -455,6 +455,6 @@ test('读回的画面：量出宽高和不透明的像素数；全透明的是 0
   assert.deepEqual(pngAlpha(encodePng(3, 2, bgra, true)), { width: 3, height: 2, opaque: 3 });
   assert.deepEqual(pngAlpha(encodePng(4, 4, Buffer.alloc(64), true)), { width: 4, height: 4, opaque: 0 });
   assert.deepEqual(pngAlpha(encodePng(2, 1, Buffer.alloc(8, 255), true)), { width: 2, height: 1, opaque: 2 });
-  assert.throws(() => pngAlpha(Buffer.from('not a png at all')), /PNG/);
-  assert.throws(() => pngAlpha(encodePng(3, 2, bgra, true).subarray(0, 40)), /PNG/);
+  assert.throws(() => pngAlpha(Buffer.from('not a png at all')), /无法解码 PNG：/);
+  assert.throws(() => pngAlpha(encodePng(3, 2, bgra, true).subarray(0, 40)), /无法解码 PNG：/);
 });

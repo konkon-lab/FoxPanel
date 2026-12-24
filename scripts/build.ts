@@ -250,7 +250,7 @@ function writeImportMap(html: string, libs: Readonly<Record<string, string>>): v
 await Promise.all([
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/main/main.ts')], outfile: path.join(dist, 'main.js'), format: 'esm', packages: 'external' }),
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/component-host/main.ts')], outfile: path.join(dist, 'component-host.js'), format: 'esm', packages: 'external' }),
-  // VR 运行时的工作线程(在主进程里)：npm 包(koffi、flatbuffers)不打进去，从 node_modules 加载
+  // VR 运行时的工作线程(在主进程里)：npm 包(koffi、flatbuffers、pngjs)不打进去，从 node_modules 加载
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/xr/worker.ts')], outfile: path.join(dist, 'xr-worker.js'), format: 'esm', packages: 'external' }),
   // 在 utilityProcess 中运行 yarn.cjs 的入口(CJS，要 require yarn.cjs)
   bundleCode({ ...nodeCode, entryPoints: [path.join(root, 'src/yarn-host/main.ts')], outfile: path.join(dist, 'yarn-host.cjs'), format: 'cjs' }),

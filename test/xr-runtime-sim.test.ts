@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { MessageChannel, Worker } from 'node:worker_threads';
+import { PNG } from 'pngjs';
 import type { FromRuntime } from '../src/shared/xr-thread.ts';
 import { EYE_LIMITS } from '../src/xr/eyes.ts';
 import { FakeGpu } from '../src/xr/fake.ts';
@@ -44,9 +45,13 @@ test('模拟模式的几何：正方形求交和 SteamVR 的一样(不分正反�
 });
 
 test('PNG：预乘的 BGRA 换成不预乘的 RGBA；RGBA 原样', () => {
-  const png = encodePng(1, 1, new Uint8Array([0, 64, 128, 128]), true);
-  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  assert.ok(encodePng(2, 1, new Uint8Array(8), false).length > 40);
+  const pixels = (png: Buffer): [number, number, number[]] => {
+    const { width, height, data } = PNG.sync.read(png);
+    return [width, height, [...data]];
+  };
+  assert.deepEqual(pixels(encodePng(3, 1, new Uint8Array([0, 64, 128, 128, 10, 20, 30, 255, 9, 9, 9, 0]), true)), [3, 1, [255, 128, 0, 128, 30, 20, 10, 255, 0, 0, 0, 0]]);
+  const rgba = [1, 2, 3, 4, 5, 6, 7, 0];
+  assert.deepEqual(pixels(encodePng(1, 2, new Uint8Array(rgba), false)), [1, 2, rgba]);
 });
 
 // 假的显卡设备加上模拟模式要的两样：读回纹理(全 0)、建带内容的纹理(假设备里存图像的纹理，内容是给的像素)

@@ -9,6 +9,7 @@ import { tipNote } from '../components/steamvr/src/pointer.ts';
 import { encodePng } from '../src/xr/sim.ts';
 import { appManifest } from '../src/xr/app.ts';
 import { APP_KEY } from '../src/main/xr-thread.ts';
+import { draw } from '../scripts/gen-pointer.ts';
 
 const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => [m[0], m[1], m[2], m[3] + dx, m[4], m[5], m[6], m[7] + dy, m[8], m[9], m[10], m[11] + dz];
 const near = (a: readonly number[], b: readonly number[], eps = 1e-6): void =>
@@ -143,6 +144,13 @@ test('指针圆点的图像：组件文件夹里的 pointer.png 解出 128 × 12
   assert.deepEqual(at(64, 6), [79, 91, 213, 255]);      // 描边里
   assert.deepEqual(at(121, 64), [79, 91, 213, 255]);
   assert.deepEqual([at(0, 0)[3], at(127, 127)[3]], [0, 0]);   // 四角在圆外
+});
+
+test('指针圆点的图像：pointer.png 的像素与生成脚本画出的一致', () => {
+  const drawn = draw();
+  const { width, height, rgba } = decodePng(fs.readFileSync(new URL('../components/steamvr/pointer.png', import.meta.url)));
+  assert.deepEqual([width, height], [drawn.width, drawn.height]);
+  assert.ok(drawn.data.equals(rgba));
 });
 
 // 拼一个 PNG：header 是 IHDR 的 13 个字节，rows 是各行(每行前带过滤类型)压缩前的数据，extra 是放在像素数据前面的块(类型和数据)

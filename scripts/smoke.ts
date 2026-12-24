@@ -34,12 +34,13 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import koffi from 'koffi';
 import type { PanelsState } from '@konkon-lab/foxpanel-sdk';
+import type { Bitmap } from '../components/_shared/bitmap.ts';
 import { PROCESS_ONLY } from '../components/_shared/caller.ts';
 import { MIC as ASR_MIC } from '../components/asr/src/channels.ts';
 import { anchorDefault, facing } from '../components/steamvr/src/geometry.ts';
+import { decodePng } from '../components/steamvr/src/png.ts';
 import { ACTIONS } from '../components/steamvr/src/session.ts';
 import { panelKey } from '../components/steamvr/src/surface.ts';
 import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
@@ -152,7 +153,6 @@ const EYE_COPY_MS_MAX = 100;                   // 运行时一帧里拷眼睛图
 const simLayerKey = (id: string): string => panelKey(id);
 const FRAME_SLACK = 1;                        // 离屏页面的纹理比清单写的每边最多差这么多像素
 const AIM_SLACK = 3;                          // 指点事件的落点离面板正中最多差这么多像素
-const PNG_HEAD = 8;                           // PNG 文件开头的标记有这么多字节
 
 // 面板页面和媒体页面的 window.fox 上该有的接口(PageApi)，一个不多一个不少
 const PAGE_API = ['busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onSignal', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall'];
@@ -386,33 +386,21 @@ export function eyeCopyTimes(lines: readonly string[], component: string): numbe
   });
 }
 
-// PNG(8 位 RGBA、每行不滤波，模拟模式存的就是这种)的宽高和不透明度不是 0 的像素数；不是这种 PNG 时抛出异常
+// 一张 PNG 的宽高和不透明度不是 0 的像素数；不是 PNG、文件不完整时抛出异常
 export function pngAlpha(png: Buffer): { width: number; height: number; opaque: number } {
-  let width = 0;
-  let height = 0;
-  const data: Buffer[] = [];
-  for (let at = PNG_HEAD; at + 8 <= png.length;) {
-    const length = png.readUInt32BE(at);
-    const type = png.toString('latin1', at + 4, at + 8);
-    const body = png.subarray(at + 8, at + 8 + length);
-    if (type === 'IHDR') {
-      width = body.readUInt32BE(0);
-      height = body.readUInt32BE(4);
-      if (body[8] !== 8 || body[9] !== 6) throw new Error('PNG 不是 8 位 RGBA');
-    }
-    if (type === 'IDAT') data.push(body);
-    at += 12 + length;
-  }
-  if (!width || !height || !data.length) throw new Error('PNG 里没有画面');
-  const raw = zlib.inflateSync(Buffer.concat(data));
-  const stride = width * 4 + 1;
-  if (raw.length !== stride * height) throw new Error('PNG 的数据长度和宽高对不上');
+  const { width, height, rgba } = readPng(png);
   let opaque = 0;
-  for (let y = 0; y < height; y++) {
-    if (raw[y * stride] !== 0) throw new Error('PNG 的行用了滤波');
-    for (let x = 0; x < width; x++) if (raw[y * stride + 4 + x * 4]) opaque++;
-  }
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]) opaque++;
   return { width, height, opaque };
+}
+
+// 解码一张 PNG；失败时抛出带原因的异常
+function readPng(png: Buffer): Bitmap {
+  try {
+    return decodePng(png);
+  } catch (err) {
+    throw new Error(`无法解码 PNG：${errorText(err)}`, { cause: err });
+  }
 }
 
 // 模拟脚本里和手腕时钟(附着在左手上，在手柄上的默认位置)有关的三个姿态：
