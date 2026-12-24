@@ -19,6 +19,7 @@ class FakeIme implements ImePort {
   switches: Record<string, boolean> = {};
   delayMs = 0;                 // 每个请求的响应延迟(毫秒)
   failing = new Set<string>(); // 这些 kind 的请求报错
+  rest: readonly string[] = [];   // 未放进状态的候选，由 slice 续取
   emojiWords = 0;                 // 用户词库里含 emoji 的词数
   brokenDicts: string[] = [];     // 无法读写的用户词库
   readonly kinds: string[] = [];
@@ -38,7 +39,7 @@ class FakeIme implements ImePort {
 
   private state(commit: string | null = null): ImeResult {
     const candidates = this.input ? [`[${this.input}]`, `[${this.input}]2`, '😀'].map((text, index) => ({ index, text })) : [];
-    return { commit, composition: this.input, compositionCaret: this.input.length, candidates };
+    return { commit, composition: this.input, compositionCaret: this.input.length, candidates, next: this.input && this.rest.length ? candidates.length : null };
   }
 
   private take(text: string): ImeResult {
@@ -82,6 +83,10 @@ class FakeIme implements ImePort {
       }
       case 'select': return this.take(`[${this.input}]${req.index ? req.index + 1 : ''}`);
       case 'raw': return this.take(this.input);
+      case 'slice': {
+        const items = this.rest.map((text, i) => ({ index: 3 + i, text })).filter(c => c.index >= req.from);
+        return { items: items.slice(0, req.limit), next: items[req.limit]?.index ?? null };
+      }
     }
   }
 
@@ -98,7 +103,7 @@ class FakeIme implements ImePort {
 
   // 线程意外终止：之后的请求均失败
   crash(): void {
-    for (const kind of ['init', 'schema', 'deploy', 'importDict', 'dropEmoji', 'clear', 'key', 'char', 'select', 'raw'] as const) this.failing.add(kind);
+    for (const kind of ['init', 'schema', 'deploy', 'importDict', 'dropEmoji', 'clear', 'key', 'char', 'select', 'raw', 'slice'] as const) this.failing.add(kind);
     this.notifyDown();
   }
 
@@ -278,7 +283,7 @@ test('外接输入引擎：自己发生的变化按序号用一次；续取候�
   assert.deepEqual([r.last.text, r.last.composition, r.last.candidatesNext], ['好', 'ni', 3]);
   assert.deepEqual(await r.kb.candidateSlice(3, 20), { items: [{ index: 7, text: '拟' }], next: 8 });
   assert.deepEqual(asked.at(-1), ['candidateSlice', 'pinyin', 3, 20]);
-  // 内置语言的候选均在状态中：续取结果为空，不向提供方请求
+  // 其他引擎的语言：续取不向提供方请求
   await r.kb.act({ kind: 'lang', lang: 'zh' });
   const before = asked.length;
   await r.type('ni');
@@ -437,6 +442,33 @@ test('拼音：字母进输入串，候选里没有 emoji；空格上屏第一�
   await r.kb.stop();
 });
 
+test('拼音：候选未给全时状态中有续取的位置，续取的候选里没有 emoji，可按其序号选词；不在输入中时不发请求，rime 出错时续取失败', async () => {
+  const r = await ready('zh');
+  r.ime.rest = ['四', '😀', '六', '七'];
+  assert.deepEqual(await r.kb.candidateSlice(3, 2), { items: [], next: null });
+  assert.equal(r.ime.kinds.includes('slice'), false);
+  await r.type('a');
+  assert.equal(r.last.candidatesNext, 3);
+  const states = r.states.length;
+  assert.deepEqual(await r.kb.candidateSlice(3, 2), { items: [{ index: 3, text: '四' }], next: 5 });
+  assert.deepEqual(await r.kb.candidateSlice(5, 2), { items: [{ index: 5, text: '六' }, { index: 6, text: '七' }], next: null });
+  assert.equal(r.states.length, states);
+  await r.kb.act({ kind: 'select', index: 5 });
+  assert.deepEqual([r.last.text, r.last.candidatesNext], ['[a]6', null]);
+  await r.type('a');
+  r.ime.crash();
+  await r.settle();
+  assert.deepEqual(await r.kb.candidateSlice(3, 2), { items: [], next: null });
+
+  const failing = await ready('zh');
+  failing.ime.rest = ['四'];
+  await failing.type('a');
+  failing.ime.failing.add('slice');
+  await assert.rejects(failing.kb.candidateSlice(3, 2), /slice failed/);
+  await failing.kb.act({ kind: 'select', index: 0 });
+  assert.equal(failing.last.text, '[a]');
+});
+
 test('拼音：不在输入中时数字、空格直接插入；大写字母在输入串上屏后插入', async () => {
   const r = await ready('zh');
   await r.key('Digit1');
@@ -520,10 +552,12 @@ test('Tab 和 text：输入中的内容上屏后插入', async () => {
 
 test('假名模式：不出候选，回车和空格上屏输入串；片假名模式上屏片假名', async () => {
   const r = await ready('ja', { ja: 'hiragana' });
+  r.ime.rest = ['仮名'];
   r.ime.input = 'かな';
   await r.type('a');
   assert.equal(r.last.composition, 'かなa');
-  assert.deepEqual(r.last.candidates, []);
+  assert.deepEqual([r.last.candidates, r.last.candidatesNext], [[], null]);
+  assert.deepEqual(await r.kb.candidateSlice(3, 20), { items: [], next: null });
   await r.key('Enter');
   assert.equal(r.last.text, 'かなa');
   r.ime.input = 'か';

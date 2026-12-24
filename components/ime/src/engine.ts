@@ -36,5 +36,5 @@ export const COMMIT_SPACES = 8;
 // 数字键选第几个候选(从 0 数)：1–9 是前九个，0 是第十个
 export const candidateIndex = (digit: string): number => (Number(digit) || 10) - 1;
 
-// 候选都在状态里的引擎续取到的：空的一段
+// 没有候选可续取时的结果：空的一段
 export const NO_MORE: CandidateSlice = { items: [], next: null };

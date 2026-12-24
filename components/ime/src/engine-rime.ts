@@ -149,7 +149,8 @@ export class RimeEngine implements InputEngine {
 
   private apply(r: ImeResult): void {
     const katakana = this.katakana;
-    this.host.show(katakana ? toKatakana(r.composition) : r.composition, r.compositionCaret, this.kana ? [] : r.candidates);
+    const [candidates, next] = this.kana ? [[], null] : [r.candidates, r.next];
+    this.host.show(katakana ? toKatakana(r.composition) : r.composition, r.compositionCaret, candidates, next);
     if (r.commit) this.host.insert(katakana ? toKatakana(r.commit) : r.commit);
   }
 
@@ -208,8 +209,9 @@ export class RimeEngine implements InputEngine {
     // 无需释放的资源
   }
 
-  more(): CandidateSlice {
-    return NO_MORE;
+  async more(after: number, limit: number): Promise<CandidateSlice> {
+    if (this.state !== 'ready' || this.kana || !this.host.composing) return NO_MORE;
+    return this.ime.request({ kind: 'slice', from: after, limit });
   }
 
   // 拼音文字(英文单词)：字母进输入串；空格、数字、符号在单词上屏后插入

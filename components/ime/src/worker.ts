@@ -9,14 +9,15 @@ import type { ImeMessage, ImeReply, ImeRequest, ImeResult, ToWorker } from './pr
 const port = parentPort;
 if (!port) throw new Error('worker.ts 只能在工作线程里运行');
 
-// 单次获取候选的上限：单个声母、单个字母有数千个候选，全部获取会导致每次按键明显卡顿
-const MAX_CANDIDATES = 200;
+// 输入状态中候选的个数：单个声母、单个字母有数千个候选，全部获取会导致每次按键明显卡顿；其余的由 slice 请求续取
+const FIRST_CANDIDATES = 200;
 
 let rime: Rime | null = null;
 
 function state(r: Rime, commit = r.commit()): ImeResult {
   const { text, caret } = r.composition();
-  return { commit, composition: text, compositionCaret: caret, candidates: text ? r.candidates(MAX_CANDIDATES) : [] };
+  const { items, next } = text ? r.candidates(0, FIRST_CANDIDATES) : { items: [], next: null };
+  return { commit, composition: text, compositionCaret: caret, candidates: items, next };
 }
 
 function handle(req: ImeRequest): ImeReply {
@@ -55,6 +56,8 @@ function handle(req: ImeRequest): ImeReply {
     case 'clear':
       r.clear();
       return state(r, null);
+    case 'slice':
+      return r.candidates(req.from, req.limit);
   }
 }
 

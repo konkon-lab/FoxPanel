@@ -19,7 +19,7 @@ const USED: Readonly<Record<string, number>> = {
   setup: 0, initialize: 2, finalize: 3, start_maintenance: 4, join_maintenance_thread: 6, create_session: 13, cleanup_all_sessions: 17, process_key: 18,
   clear_composition: 20, get_commit: 21, free_commit: 22, get_context: 23, free_context: 24, set_option: 27, select_schema: 34,
   simulate_key_sequence: 47, find_module: 49, get_input: 69, select_candidate: 71,
-  candidate_list_begin: 75, candidate_list_next: 76, candidate_list_end: 77,
+  candidate_list_next: 76, candidate_list_end: 77, candidate_list_from_index: 79,
 };
 
 // rime.ts 的 PROTOS：函数名 → 原型

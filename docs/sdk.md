@@ -982,7 +982,7 @@ ctx.on('kb/change', state => { … });
 | `text` `caret` `selStart` `selEnd` | 输入框文字、光标、选区(UTF-16 位置) |
 | `composition` `compositionCaret` | 没上屏的输入串和其中的光标 |
 | `candidates` | 候选 `{ index, text }[]`；`index` 是选它时交回去的标识 |
-| `candidatesNext` | 候选没给全时，往后续取(`candidateSlice`)传的位置；`null` 是给全了(内置的语言都是 `null`) |
+| `candidatesNext` | 候选没给全时，往后续取(`candidateSlice`)传的位置；`null` 是给全了。状态里的候选是开头一段，rime 的语言最多 200 个 |
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
 | `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入是否可用(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
 | `idleKey` | 输入框空着时最近一次按下的退格或方向键 `{ seq, key, repeat }`(`IdleKeyNotice`)，一次都没按过是 `null`；用法见[输入框空着时的按键](#输入框空着时的按键) |

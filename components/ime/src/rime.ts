@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CandidateItem } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, CandidateSlice } from '@konkon-lab/foxpanel-sdk';
 import koffi from '../../_shared/worker-koffi.ts';
 import { RIME_API_METHODS, RIME_LEVERS_API_METHODS, RIME_MODULE_FIELDS } from './rime-api.ts';
 
@@ -44,9 +44,9 @@ const PROTOS = {
   find_module: 'void * __cdecl rimeFindModule(const char *name)',
   get_input: 'const char * __cdecl rimeGetInput(uintptr_t s)',
   select_candidate: 'int __cdecl rimeSelect(uintptr_t s, size_t i)',
-  candidate_list_begin: 'int __cdecl rimeListBegin(uintptr_t s, void *it)',
   candidate_list_next: 'int __cdecl rimeListNext(void *it)',
   candidate_list_end: 'void __cdecl rimeListEnd(void *it)',
+  candidate_list_from_index: 'int __cdecl rimeListFrom(uintptr_t s, void *it, int index)',
 } as const satisfies Partial<Record<(typeof RIME_API_METHODS)[number], string>>;
 
 const PTR_SIZE = 8;   // 指针的字节数(仅 64 位)
@@ -210,18 +210,21 @@ export class Rime {
     return (this.call('get_input', this.session.id) as string | null) ?? '';
   }
 
-  // 前 limit 个候选(不分页，index 是在全部候选里的序号)；rime 按需生成，仅获取部分候选可显著提高速度。begin 到 end 共用同一块迭代器内存
-  candidates(limit: number): CandidateItem[] {
+  // 序号从 from 起的 limit 个候选(不分页，index 是在全部候选里的序号)；rime 按需生成，仅获取部分候选可显著提高速度。
+  // next = 第一个未取的候选的序号，没有时为 null。from_index 到 end 共用同一块迭代器内存
+  candidates(from: number, limit: number): CandidateSlice {
     const mem = koffi.alloc(RimeIterator, 1) as unknown;
-    const out: CandidateItem[] = [];
+    const items: CandidateItem[] = [];
+    let next: number | null = null;
     try {
-      if (!this.call('candidate_list_begin', this.session.id, mem)) return out;
-      while (out.length < limit && this.call('candidate_list_next', mem)) {
+      if (!this.call('candidate_list_from_index', this.session.id, mem, from)) return { items, next };
+      while (next === null && this.call('candidate_list_next', mem)) {
         const it = koffi.decode(mem, RimeIterator) as { index: number; candidate: { text: string | null } };
-        out.push({ index: it.index, text: it.candidate.text ?? '' });
+        if (items.length < limit) items.push({ index: it.index, text: it.candidate.text ?? '' });
+        else next = it.index;
       }
       this.call('candidate_list_end', mem);
-      return out;
+      return { items, next };
     } finally {
       koffi.free(mem);
     }

@@ -1,4 +1,4 @@
-// 输入法的工作线程和真的 librime(vendor/rime/rime.dll)：用临时文件夹里的两个小方案，和只有几个词的内置日文方案，
+// 输入法的工作线程和真的 librime(vendor/rime/rime.dll)：用临时文件夹里的几个小方案，和只有几个词的内置日文方案，
 // 不读写程序的 rime 用户目录。没有下载 rime.dll 时跳过。
 
 import test, { type TestContext } from 'node:test';
@@ -11,6 +11,7 @@ import { workerLink } from '../components/_shared/worker-link.ts';
 import type { KoffiSetup } from '../components/_shared/worker-koffi.ts';
 import { ImeClient } from '../components/ime/src/client.ts';
 import { hasEmoji } from '../components/ime/src/emoji.ts';
+import type { CandidateSlice } from '@konkon-lab/foxpanel-sdk';
 import type { ImeResult } from '../components/ime/src/protocol.ts';
 import { RIME_FILES } from '../components/ime/src/rime-files.ts';
 import type { RimePaths } from '../components/ime/src/rime.ts';
@@ -24,6 +25,7 @@ const skip = fs.existsSync(DLL) ? false : '没有 vendor/rime/rime.dll';
 const chars = (from: number, count: number): string[] => Array.from({ length: count }, (_, i) => String.fromCodePoint(from + i));
 const FIRST = chars(0x4e00, 3);
 const SECOND = chars(0x5000, 3);
+const LONG = chars(0x5100, 250);
 
 // 一个方案和它的词库：words 的编码均为 a，按给出的次序出候选；开关 ascii_mode 打开时字母不进输入串
 function writeSchema(dir: string, id: string, words: readonly string[]): void {
@@ -57,11 +59,12 @@ async function startWith(t: TestContext, fill: (shared: string, user: string) =>
   return { ime, paths };
 }
 
-// 有 first、second 两个方案
+// 有 first、second、long 三个方案
 const start = async (t: TestContext): Promise<ImeClient> => (await startWith(t, (shared, user) => {
-  fs.writeFileSync(path.join(shared, 'default.yaml'), 'config_version: "1"\nschema_list:\n  - schema: first\n  - schema: second\n');
+  fs.writeFileSync(path.join(shared, 'default.yaml'), 'config_version: "1"\nschema_list:\n  - schema: first\n  - schema: second\n  - schema: long\n');
   writeSchema(user, 'first', FIRST);
   writeSchema(user, 'second', SECOND);
+  writeSchema(user, 'long', LONG);
 })).ime;
 
 // 内置的日文方案，和组件写进用户目录的文件；词典的每张表只有几个词
@@ -117,6 +120,22 @@ test('rime：选择方案和开关；重新部署、导入词库之后(出错时
   await ime.request({ kind: 'key', name: 'a' });
   assert.equal((await use('second', false)).composition, 'a');
   assert.equal((await ime.request({ kind: 'select', index: 1 })).commit, SECOND[1]);
+});
+
+test('rime：候选的开头 200 个随输入状态给出，其余按序号续取；续取不改变输入状态，续取到的候选可选', { skip }, async t => {
+  const ime = await start(t);
+  await ime.request({ kind: 'schema', id: 'long', switches: {} });
+  const { candidates, next } = await ime.request({ kind: 'key', name: 'a' });
+  assert.deepEqual(candidates, LONG.slice(0, 200).map((text, index) => ({ index, text })));
+  assert.equal(next, 200);
+  const slice = (from: number, limit: number): Promise<CandidateSlice> => ime.request({ kind: 'slice', from, limit });
+  assert.deepEqual(await slice(200, 30), { items: LONG.slice(200, 230).map((text, i) => ({ index: 200 + i, text })), next: 230 });
+  // 恰好取到最后一个、超出末尾
+  assert.deepEqual(await slice(230, LONG.length - 230), { items: LONG.slice(230).map((text, i) => ({ index: 230 + i, text })), next: null });
+  assert.deepEqual(await slice(LONG.length, 30), { items: [], next: null });
+  const picked = await ime.request({ kind: 'select', index: 240 });
+  assert.deepEqual(picked, { commit: LONG[240], composition: '', compositionCaret: 0, candidates: [], next: null });
+  assert.deepEqual(await slice(200, 30), { items: [], next: null });
 });
 
 test('日文方案：候选里没有含 emoji 的词，空格和句号上屏的是第一个候选', { skip }, async t => {

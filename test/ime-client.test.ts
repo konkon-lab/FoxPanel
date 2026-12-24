@@ -62,7 +62,7 @@ function rig(closeMs?: number): Rig {
 }
 
 const turn = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
-const typed = (commit: string): ImeResult => ({ commit, composition: '', compositionCaret: 0, candidates: [] });
+const typed = (commit: string): ImeResult => ({ commit, composition: '', compositionCaret: 0, candidates: [], next: null });
 
 test('调用端：请求依次执行，结果按顺序返回；线程返回的错误仅使对应请求失败；停止时线程自行退出，之后的请求失败', async () => {
   const { ime, logs } = client();
