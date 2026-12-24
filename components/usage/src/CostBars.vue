@@ -1,7 +1,7 @@
-<!-- 费用 · 近 14 天：每天按组件堆叠的柱形，两条虚线刻度；图表高度随卡片拉伸 -->
+<!-- 费用 · 近 RECENT_DAYS 天：每天按组件堆叠的柱形，两条虚线刻度；图表高度随卡片拉伸 -->
 <script setup lang="ts">
 import { computed } from 'vue';
-import { cost, price } from './cost.ts';
+import { cost, price, RECENT_DAYS } from './cost.ts';
 import { t } from './i18n.ts';
 import { tickStep } from './ticks.ts';
 
@@ -29,9 +29,9 @@ const chart = computed(() => {
 </script>
 
 <template>
-  <section class="dash-card bars" :aria-label="t('cost.recentAria')">
+  <section class="dash-card bars" :aria-label="t('cost.recentAria', { n: RECENT_DAYS })">
     <div class="head">
-      <h2>{{ t('cost.recentTitle') }}</h2>
+      <h2>{{ t('cost.recentTitle', { n: RECENT_DAYS }) }}</h2>
       <div class="legend">
         <span v-for="s in cost.series" :key="s.id"><i :style="{ background: s.color }" />{{ s.name }}</span>
       </div>

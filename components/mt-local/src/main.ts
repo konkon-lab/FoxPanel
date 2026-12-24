@@ -16,11 +16,10 @@ import type { LoadEngine } from './engine.ts';
 import { llamaEngine } from './llama.ts';
 import { MODEL } from './models.ts';
 import { promptFor } from './prompt.ts';
-import { isPack, PACK, type LocalState } from './state.ts';
+import { IDLE_MINUTES, isPack, PACK, type LocalState } from './state.ts';
 
 const MAX_WEIGHT = 500;            // 单次翻译的工作量上限(见 textWeight)：250 个汉字或 500 个字母，空闲的处理器上可在时限内完成
 const ANSWER_MS = 10_000;          // 单句从接收到翻译完成的时限(毫秒)，含排队和加载模型的时间
-const IDLE_MS = 10 * 60_000;       // 闲置超过此时长后释放模型(毫秒)
 
 // 涉及原生库、网络、磁盘空间和时钟的依赖，测试中替换为模拟实现
 export interface Deps {
@@ -50,7 +49,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       });
       const models = new ModelRunner({
         packs: {
-          [PACK]: { name: 'translation model', idleMs: IDLE_MS, ready: () => library.ready(PACK), load: () => deps.load(fileAt(folder, deps.file), threads) },
+          [PACK]: { name: 'translation model', idleMs: IDLE_MINUTES * 60_000, ready: () => library.ready(PACK), load: () => deps.load(fileAt(folder, deps.file), threads) },
         },
         log: ctx.log, changed,
       });

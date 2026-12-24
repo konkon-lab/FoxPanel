@@ -4,12 +4,13 @@
 import { computed } from 'vue';
 import ModelFiles from '../../_shared/window/ModelFiles.vue';
 import { t } from './i18n.ts';
+import { IDLE_MINUTES } from './state.ts';
 import { act, local, SELF } from './view.ts';
 
 const props = defineProps<{ id: string }>();
 
 const state = computed(() => (props.id === SELF ? local.value : null));
-const packs = computed(() => (state.value?.library.packs ?? []).map(p => ({ ...p, title: t('ml.model'), desc: t('ml.modelDesc') })));
+const packs = computed(() => (state.value?.library.packs ?? []).map(p => ({ ...p, title: t('ml.model'), desc: t('ml.modelDesc', { n: IDLE_MINUTES }) })));
 const engineFault = computed(() => {
   const text = state.value?.engineFault ?? null;
   return text === null ? '' : t('ml.engineFault', { text });

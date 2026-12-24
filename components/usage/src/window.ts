@@ -1,5 +1,5 @@
 // 用量组件的主窗口部分：接收主进程推送的账本，提供 usage 服务(响应式账本)；在组件详情中添加「用量」一节，在仪表盘中添加今日费用、
-// 近 14 天、本月费用三张卡片。
+// 近 RECENT_DAYS 天、本月费用三张卡片。
 
 import type { WindowContext, WindowUsageService } from '@konkon-lab/foxpanel-sdk';
 import { store } from '@konkon-lab/foxpanel-window';

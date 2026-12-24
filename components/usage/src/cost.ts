@@ -10,7 +10,7 @@ import { ledger, today } from './state.ts';
 
 // 系列颜色，按本月费用从高到低分配
 const COLORS = ['#4f5bd5', '#eb6834', '#1baf7a', '#2a78d6', '#c4335f', '#9a5b00', '#7a8290'];
-const RECENT_DAYS = 14;   // 柱形图的天数(文案 cost.recentTitle / cost.recentAria 里写的也是 14)
+export const RECENT_DAYS = 14;   // 柱形图的天数
 
 export interface Series {
   id: string;

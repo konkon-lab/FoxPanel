@@ -1,11 +1,11 @@
-// 把日志框、依赖图、设置页的虚拟麦克风一节、版本一行和配置项一行、新版本弹窗、模型文件一节挂载到模拟渲染器上测试(fake-nodes.ts)。
+// 把日志框、依赖图、设置页的虚拟麦克风一节、版本一行和配置项一行、新版本弹窗、模型文件一节、费用柱形图和翻译模型的说明挂载到模拟渲染器上测试(fake-nodes.ts)。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 load() 加载；
 // 设置组件和共用零件里的 naive-ui 也是这个文件(下面的 NButton、NModal、NInput)。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, markRaw, reactive, ref, shallowRef } from 'vue';
-import type { WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
+import type { WindowComponentsService, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
 import { comps } from '../components/_shared/window/components-service.ts';
 import { isDrawable } from '../components/window-settings/src/drawable.ts';
@@ -608,6 +608,24 @@ test('设置页的配置项一行：可显示的类型(isDrawable，组件页据
   assert.deepEqual(opened, ['a.comp']);
   comps.value = null;
   assert.deepEqual(shownOf(DEFS.provider), []);
+});
+
+// ---- 文案中的数字 ----
+
+test('文案中的数字：费用柱形图的标题和读屏名字为图中的天数，翻译模型的说明为闲置时限的分钟数', async () => {
+  locale.value = 'zh-Hans';
+  const bars = mount(await load('../components/usage/src/CostBars.vue'));
+  const days = byClass(bars, 'col').length;
+  assert.deepEqual([textOf(byTag(bars, 'h2')[0]!), byClass(bars, 'bars')[0]?.props['aria-label']], [`zh-Hans cost.recentTitle ${days}`, `zh-Hans cost.recentAria ${days}`]);
+
+  const { connect, SELF } = await import('../components/mt-local/src/view.ts');
+  const { IDLE_MINUTES } = await import('../components/mt-local/src/state.ts');
+  const pack = { pack: 'model', total: 1024 ** 3, have: 0, ready: false, removable: false };
+  const value = ref({ library: { packs: [pack], downloading: null, downloadFault: null }, engineFault: null });
+  connect({ state: { value }, bus: { send: () => undefined } } as unknown as WindowContext);
+  await flush();
+  const model = mount(await load('../components/mt-local/src/ModelSection.vue'), () => ({ id: SELF }));
+  assert.equal(textOf(byTag(model, 'p')[0]!), `zh-Hans ml.modelDesc ${IDLE_MINUTES} · zh-Hans mf.rest 1.00 GB`);
 });
 
 // ---- 组件详情的「模型文件」一节 ----
