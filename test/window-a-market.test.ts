@@ -27,6 +27,9 @@ test('市场卡片：单组件包按同 id 的组件算状态，没从 npm 装�
     [false, '皮肤一', '清单里的简介', 'comp.form.skin', ['skin'], true, 'notInstalled', null, []]);
   assert.equal(cardOf(one, src([row('a.one', { npm: one.name })])).state, 'installed');
   assert.equal(cardOf(one, src([row('a.one', { npm: one.name, version: '1.0.0' })])).state, 'updatable');
+  // 装着的比仓库里的新(仓库尚未收录或标签落后)：不提示更新；预发布版本低于同号的正式版
+  assert.equal(cardOf(one, src([row('a.one', { npm: one.name, version: '1.3.0' })])).state, 'installed');
+  assert.equal(cardOf(one, src([row('a.one', { npm: one.name, version: '1.2.0-beta.1' })])).state, 'updatable');
   // 本地装的同 id 组件：未安装，但能打开
   const local = cardOf(one, src([row('a.one')]));
   assert.deepEqual([local.state, local.open, local.installed?.id], ['notInstalled', { component: 'a.one' }, 'a.one']);

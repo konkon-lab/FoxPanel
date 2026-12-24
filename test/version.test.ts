@@ -9,9 +9,12 @@ test('版本解析：x.y.z，可以带 v 和预发布后缀', () => {
   assert.equal(parseVersion('latest'), null);
 });
 
-test('版本比较：忽略预发布后缀，读不出的按 0.0.0', () => {
+test('版本比较：预发布版本低于同号的正式版，后缀按段比较，读不出的按 0.0.0', () => {
   assert.equal(compareVersions('1.2.0', '1.10.0'), -1);
-  assert.equal(compareVersions('2.0.0', '2.0.0-beta.1'), 0);
+  assert.equal(compareVersions('2.0.0', '2.0.0-beta.1'), 1);
+  assert.equal(compareVersions('2.0.0-beta.2', '2.0.0-beta.10'), -1);
+  assert.equal(compareVersions('2.0.0-beta.1', '1.9.9'), 1);
+  assert.equal(compareVersions('v1.0.0', '1.0.0'), 0);
   assert.equal(compareVersions('1.0.1', '1.0.0'), 1);
   assert.equal(compareVersions('nope', '0.0.1'), -1);
   assert.equal(compareVersions('nope', '0.0.0'), 0);

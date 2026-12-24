@@ -3,11 +3,12 @@ import { registerHooks } from 'node:module';
 import { reactive, ref } from 'vue';
 import { textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
+import { compareVersions } from '../src/shared/version.ts';
 import type { Locale } from '../src/shared/public/base.ts';
 import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 
 export { createTable } from '../src/renderer/table.ts';
-export { defineMessages, textOf };
+export { compareVersions, defineMessages, textOf };
 
 export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string): string => key;

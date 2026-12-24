@@ -1,4 +1,6 @@
-// 版本号 x.y.z：解析、比较、范围检查(组件版本、npm 包版本、组件包要的宿主版本)。
+// 版本号 x.y.z：比较(含预发布后缀，规则同 npm)、范围检查(组件版本、npm 包版本、组件包要的宿主版本)。
+
+import semver from 'semver';
 
 type Version = readonly [number, number, number];
 
@@ -8,12 +10,12 @@ export function parseVersion(v: string): Version | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
-const ZERO: Version = [0, 0, 0];
+const ZERO = '0.0.0';
 const cmp = (a: Version, b: Version): number => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
 
-// 比较版本号(忽略预发布后缀)，返回 -1 / 0 / 1；读不出的版本按 0.0.0
+// 比较版本号，返回 -1 / 0 / 1：预发布版本低于同号的正式版，后缀按段比较(beta.2 低于 beta.10)；读不出的版本按 0.0.0
 export function compareVersions(a: string, b: string): number {
-  return Math.sign(cmp(parseVersion(a) ?? ZERO, parseVersion(b) ?? ZERO));
+  return semver.compare(semver.parse(a) ?? ZERO, semver.parse(b) ?? ZERO);
 }
 
 // 版本是否在范围里：支持 *、x.y.z、^、~、>=、>、<=、<，空格表示「且」，|| 表示「或」；无法解析的范围视为不满足

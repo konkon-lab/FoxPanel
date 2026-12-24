@@ -139,7 +139,7 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
 
 // 主窗口宿主导出给页面组件的名字。增减导出时在这里同时改动，并在更新日志里写明
 const WINDOW_API = [
-  'SettingControl', 'beforeNavigate', 'componentName', 'createTable', 'defineMessages', 'fox', 'isVisible', 'locale', 'nav', 'openPage',
+  'SettingControl', 'beforeNavigate', 'compareVersions', 'componentName', 'createTable', 'defineMessages', 'fox', 'isVisible', 'locale', 'nav', 'openPage',
   'setConfig', 'shapeOf', 'store', 't', 'textOf', 'windows',
 ];
 

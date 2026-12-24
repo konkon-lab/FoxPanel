@@ -1,7 +1,7 @@
 // 市场页卡片的数据(纯函数)：每个包生成一张卡片(显示名、简介、类别、成员表、状态、「打开」的目标)，
 // 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的组件。
 
-import { textOf } from '@konkon-lab/foxpanel-window';
+import { compareVersions, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo } from '@konkon-lab/foxpanel-sdk';
 import { formNameIn } from '../../_shared/window/i18n.ts';
 import { packKey } from '../../_shared/window/packs.ts';
@@ -64,7 +64,9 @@ export function listedMembers(members: readonly Member[]): { listed: Member[]; m
   return { listed, more: members.length - listed.length };
 }
 
-const stateOf = (installed: string | undefined, latest: string): State => (installed === undefined ? 'notInstalled' : installed === latest ? 'installed' : 'updatable');
+// 仓库里的版本比已装的新才算可更新
+const stateOf = (installed: string | undefined, latest: string): State =>
+  (installed === undefined ? 'notInstalled' : compareVersions(latest, installed) > 0 ? 'updatable' : 'installed');
 const distinct = <T>(list: readonly T[]): T[] => [...new Set(list)];
 
 function packCard(item: MarketItem, pack: MarketPack, src: CardSource): Card {

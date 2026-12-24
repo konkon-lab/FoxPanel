@@ -10,7 +10,7 @@ import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
-import { entriesOf, REMOVE, targetValues, type Entry } from './targets.ts';
+import { entriesOf, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
@@ -50,11 +50,8 @@ async function loadVersions(): Promise<void> {
   }));
 }
 onMounted(() => void loadVersions());
-const latestOf = (e: Entry): string | null => (e.npm ? versions[e.npm]?.[0] ?? null : null);
-const outdated = (e: Entry): boolean => {
-  const latest = latestOf(e);
-  return latest !== null && latest !== e.version;
-};
+const listed = (e: Entry): boolean => e.npm !== undefined && versions[e.npm]?.[0] !== undefined;   // 已读到仓库中的版本
+const update = (e: Entry): string | null => updateOf(e, versions);
 
 // 每行的目标：当前版本、仓库里的别的版本，或移除
 const target = reactive<Record<string, string>>({});
@@ -63,7 +60,7 @@ const changed = (e: Entry): boolean => targetOf(e) !== e.version;
 const options = (e: Entry): { value: string; label: string }[] => targetValues(e, versions)
   .map(v => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : v }));
 const changes = computed(() => rows.value.filter(changed));
-const updatable = computed(() => rows.value.filter(outdated));
+const updatable = computed(() => rows.value.filter(e => update(e) !== null));
 
 // 已更改的行：更换版本时直接安装；含移除操作时先确认(组合包列出其包含的全部组件)
 const confirming = ref<Entry[]>([]);
@@ -96,7 +93,7 @@ async function confirmApply(): Promise<void> {
 }
 // 全部更新：将从 npm 安装的组件更新至最新版本
 function updateAll(): void {
-  for (const e of updatable.value) target[e.key] = latestOf(e) ?? e.version;
+  for (const e of updatable.value) target[e.key] = update(e) ?? e.version;
   void run(updatable.value);
 }
 
@@ -132,8 +129,8 @@ async function refresh(): Promise<void> {
             </td>
             <td class="mono">
               {{ e.version }}<template v-if="e.dev"> ({{ t('pk.devFolder') }})</template>
-              <span v-else-if="outdated(e)" class="new"> ({{ t('pk.outdated') }})</span>
-              <span v-else-if="latestOf(e)" class="dim"> ({{ t('pk.latest') }})</span>
+              <span v-else-if="update(e)" class="new"> ({{ t('pk.outdated') }})</span>
+              <span v-else-if="listed(e)" class="dim"> ({{ t('pk.latest') }})</span>
             </td>
             <td>
               <span v-if="e.dev" class="dim">—</span>

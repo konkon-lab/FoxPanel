@@ -1,5 +1,6 @@
 // 依赖管理页的各行和每行「目标版本」下拉能选的值：一个组件一行，一个组合包的全部组件合成一行；
 // 从 npm 安装的可选择仓库中的各版本(新版本在前)，其余仅有当前版本；末项为「移除」，含保护名单内组件的行不提供该项。
+import { compareVersions } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
 import { packKey, packOf } from '../../_shared/window/packs.ts';
 import { isProtected } from '../../_shared/window/protect.ts';
@@ -35,6 +36,12 @@ export function entriesOf(rows: readonly ComponentRow[], packs: readonly PackInf
     const sorted = [...e.rows].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
     return { ...e, rows: sorted, ids: sorted.map(r => r.id) };
   });
+}
+
+// 可更新到的版本：仓库中最新的版本，比已装的新时才有
+export function updateOf(e: Pick<Entry, 'npm' | 'version'>, versions: Readonly<Record<string, string[]>>): string | null {
+  const latest = e.npm ? versions[e.npm]?.[0] : undefined;
+  return latest !== undefined && compareVersions(latest, e.version) > 0 ? latest : null;
 }
 
 // versions：包名 → 仓库中的版本；尚未读取时仅提供当前版本

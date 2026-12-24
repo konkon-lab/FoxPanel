@@ -148,7 +148,7 @@ npm 包的许可证全文：
 - 放在 `node_modules/` 里随安装包分发的包(`dependencies` 和它们的依赖)，许可证文件在各自的文件夹里。两处例外：`sherpa-onnx-node`、`sherpa-onnx-win-x64` 的文件夹里没有许可证文件，sherpa-onnx、ONNX Runtime 和原生库里静态链接的各库的许可证在 `vendor/sherpa-onnx/` 下；`node-llama-cpp` 的包里带着 llama.cpp 和 ggml 的二进制(里面静态带着 cpp-httplib 和 JSON for Modern C++)，它依赖的 `@reflink/reflink`、`@reflink/reflink-win32-x64-msvc` 的文件夹里也没有许可证文件，这几项的许可证在 `vendor/llama.cpp/` 下。
 - 打进 `dist/` 的包没有自己的文件夹，构建时汇总为 `dist/THIRD_PARTY_LICENSES.txt`：进安装包的每个 esbuild 产物(共享库、组件的 `main.js` 和 `worker.js`、主进程的几个入口)都出 metafile，`scripts/licenses.ts` 从里面找出实际被打包的 `node_modules` 包，加上原样复制的 Vue，读各包最外层的 `LICENSE*`、`COPYING*`、`NOTICE*` 文件，按包名排好写成一份文本。开发用的组件(`dist/dev/`)不算。
 - 包里没有许可证文件的(cordis、vdirs、css-render、@css-render/plugin-bem、@css-render/vue3-ssr，以及 `node_modules` 里的 lazy-val)，这份文本里只有包名、版本、`package.json` 写的许可证名和来源。`node_modules` 里的 @koromix/koffi-win32-x64(koffi 的原生库)自己没带许可证文件，全文是旁边的 `node_modules/koffi/LICENSE.txt`。
-- 页面代码(Vite 打的那些)只引用共享库，没有另外打进 npm 包；今后如有此类依赖须一并收录。
+- 页面代码(Vite 打的那些)除共享库外只打进 semver，它是程序的依赖，许可证在 `node_modules/semver/LICENSE`；今后如有不在 `node_modules` 里随安装包分发的依赖须一并收录。
 
 ### 下载输入法引擎和词库
 
