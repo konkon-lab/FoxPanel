@@ -1,21 +1,16 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
-import { SLOTS as WHEEL_SLOTS } from '../components/pad-input/src/view.ts';
-import { PAD_KEYS, PAD_SLOTS, readPad } from '../components/_shared/pad.ts';
+import { PAD_KEYS, readPad } from '../components/_shared/pad.ts';
 import { position } from '../components/_shared/mat.ts';
 import { piecePose } from '../components/steamvr/src/geometry.ts';
-import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SLOTS, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadState, type Side } from '../components/steamvr/src/pad.ts';
+import { controllerKind, PAD_OFF, padNote, padProgress, padStep, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadState, type Side } from '../components/steamvr/src/pad.ts';
 import { pieceKey, RING_KEY } from '../components/steamvr/src/pad-view.ts';
 import { ringImage } from '../components/steamvr/src/ring.ts';
 import { near } from './poses.ts';
 import { BLOCK, connected, DOT, HEAD, info, KB, layerKey, LEFT, RIGHT, settingsWith, shown, SOURCE, type Rig } from './vr-helpers.ts';
 
 // ---------- 判断 ----------
-
-test('右摇杆的方向数：显示方、手柄输入面板的轮盘都取约定里的 8 个', () => {
-  assert.deepEqual([SLOTS, WHEEL_SLOTS, PAD_SLOTS], [8, 8, 8]);
-});
 
 test('手柄输入的事件收窄：键要是约定里的五个、手是左右、方向是 0–7 的整数或 null；别的为 null', () => {
   for (const key of PAD_KEYS) assert.deepEqual(readPad({ kind: 'key', hand: 'left', key, down: true, extra: 1 }), { kind: 'key', hand: 'left', key, down: true });

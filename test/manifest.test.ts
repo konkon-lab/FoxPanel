@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig, everyServices, isInnerPath, isProviderOf, isVisible, needsOf, parseManifest, parsePanel, providesOf, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf, wantsOf } from '../src/shared/manifest.ts';
+import { everyServices, isInnerPath, isProviderOf, needsOf, parseManifest, parsePanel, providesOf, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf, wantsOf } from '../src/shared/manifest.ts';
+import { defaultConfig, isVisible } from '../src/shared/schema.ts';
 import { COMPONENT_FORMS } from '../src/shared/public/manifest.ts';
 
 const base = { id: 'yanuo.side-numpad', slot: 'sidepage', name: { 'zh-Hans': '小键盘', en: 'Numpad' }, version: '1.0.0', author: 'yanuo', license: 'MIT', page: 'page.js' };

@@ -8,7 +8,6 @@ import { PAD_SLOTS } from '../../_shared/pad.ts';
 const HOLD_SECONDS = 0.4;     // 进入所需的左摇杆按住时长(秒)
 const TILT_ON = 0.6;          // 右摇杆偏离中心达到该值时视为推向一侧(0–1)
 const TILT_OFF = 0.35;        // 已推动的右摇杆偏离中心小于该值时视为回中
-export const SLOTS = PAD_SLOTS;   // 右摇杆的方向数，0 为正上方，按顺时针编号
 
 export const SIDES = ['left', 'right'] as const;
 export type Side = typeof SIDES[number];
@@ -43,7 +42,7 @@ export type PadEvent =
 export function tiltSlot(was: number | null, { x, y }: Axis): number | null {
   if (Math.hypot(x, y) < (was === null ? TILT_ON : TILT_OFF)) return null;
   const turn = Math.atan2(x, y) / (2 * Math.PI);   // 自正上方起顺时针旋转的圈数
-  return (Math.round(turn * SLOTS) + SLOTS) % SLOTS;
+  return (Math.round(turn * PAD_SLOTS) + PAD_SLOTS) % PAD_SLOTS;
 }
 
 const perKey = (value: (key: PadKey) => KeyState): Record<PadKey, KeyState> => ({

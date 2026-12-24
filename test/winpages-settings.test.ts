@@ -8,7 +8,8 @@ import type { WindowSettingRow, WindowSettings, WindowSlot } from '@konkon-lab/f
 import { loadWindow } from './component-context.ts';
 import { byTag, fire, flush, load, mount, textOf as shownText, type FakeNode } from './fake-nodes.ts';
 import { storedParts } from './window-context.ts';
-import { isVisible, textOf } from '../src/shared/manifest.ts';
+import { textOf } from '../src/shared/manifest.ts';
+import { isVisible } from '../src/shared/schema.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';

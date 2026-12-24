@@ -8,8 +8,6 @@ import {
 import { isText, parseConfig, SLUG } from './schema.ts';
 import { isObject } from './util.ts';
 
-export { defaultConfig, isVisible } from './schema.ts';
-
 // 由清单的字段定形式：写了 panel 的是面板，写了 slot 的是部件，写了 skin 的是皮肤；没有代码也不提供服务、只在 contributes 里给数据的算数据；
 // 有主窗口入口、并且不提供服务或没有别的代码入口的算主窗口页面；其余算服务
 export function shapeOf(m: Pick<Manifest, 'panel' | 'slot' | 'skin' | 'contributes' | 'window' | 'main' | 'page' | 'media' | 'provides'>): ComponentShape {

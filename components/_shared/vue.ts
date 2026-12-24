@@ -58,8 +58,8 @@ export function useCtx(): PageContext {
   return ctx;
 }
 
-// 按界面语言取文案表中的对应条目；表里没有这种语言时用简体
+// 按界面语言取文案表中的对应条目
 export function useWords<T>(table: Record<UiLang, T>): ComputedRef<T> {
   const ctx = useCtx();
-  return computed(() => table[ctx.i18n.locale] ?? table['zh-Hans']);
+  return computed(() => table[ctx.i18n.locale]);
 }

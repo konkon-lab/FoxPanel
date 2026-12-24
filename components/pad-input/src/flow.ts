@@ -5,8 +5,9 @@
 // 数字页为 1、0、.、:、发送、-、空格和「拼音」。输入或删除字母后回到第一批。
 
 import type { CandidateItem, ControllerKind, ImePack, KeyboardAction, KeyboardStatus, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
+import { PAD_SLOTS } from '../../_shared/pad.ts';
 import { T9_GROUPS, T9_KEYS, type T9Digit } from '../../_shared/t9-keys.ts';
-import { SLOTS, type KeyLabel, type PlateRow, type Scene, type WheelSlot } from './view.ts';
+import type { KeyLabel, PlateRow, Scene, WheelSlot } from './view.ts';
 
 const FIRST = 7;                           // 第一批候选的个数
 const LATER = 6;                           // 之后每批的个数
@@ -82,7 +83,7 @@ export function wheelOf(flow: Flow, kb: KbView): WheelSlot[] {
   const [start, end] = range(flow.batch);
   const items = kb.candidates.slice(start, end).map((c): WheelSlot => ({ text: c.text }));
   const later = kb.candidates.length > end || kb.more;
-  const slots: WheelSlot[] = Array.from({ length: SLOTS }, (_, i) => items[i] ?? null);
+  const slots: WheelSlot[] = Array.from({ length: PAD_SLOTS }, (_, i) => items[i] ?? null);
   if (flow.batch > 0) slots[BACK_SLOT] = { word: 'back' };
   slots[MORE_SLOT] = later ? { word: 'more' } : null;
   return slots;

@@ -34,7 +34,7 @@ export function statusNotice(ctx: Pick<PageContext, 'overlay' | 'i18n'>, status:
       const box = document.createElement('div');
       box.className = `ime-${now}`;
       Object.assign(box.style, STYLES[now]);
-      const follow = watchEffect(() => { box.textContent = (TEXT[ctx.i18n.locale] ?? TEXT['zh-Hans'])[now]; });
+      const follow = watchEffect(() => { box.textContent = TEXT[ctx.i18n.locale][now]; });
       layer.append(box);
       return follow;
     }, { dismiss: false });

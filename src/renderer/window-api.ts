@@ -11,7 +11,8 @@ import { windows } from './windows.ts';
 import { setConfig } from './controls/fields.ts';
 import SettingControl from './controls/SettingControl.vue';
 import { WINDOW_API_GLOBAL, type WindowApiName } from '../shared/window-api.ts';
-import { isVisible, shapeOf, textOf } from '../shared/manifest.ts';
+import { shapeOf, textOf } from '../shared/manifest.ts';
+import { isVisible } from '../shared/schema.ts';
 import { defineMessages } from '../shared/messages.ts';
 import { compareVersions } from '../shared/version.ts';
 

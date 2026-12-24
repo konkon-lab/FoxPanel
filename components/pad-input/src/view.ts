@@ -6,8 +6,6 @@ import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { PAD_SLOTS } from '../../_shared/pad.ts';
 import { WORDS, type Word } from './words.ts';
 
-export const SLOTS = PAD_SLOTS;            // 轮盘的格数：右摇杆的每个方向一格
-
 // 四块在页面上的位置(CSS 像素)，和清单的 panel.pieces 对应
 const PLATE_X = [6, 166];                  // 左右手按键牌的左边界
 const PLATE_Y = 6;
@@ -48,7 +46,7 @@ export type WheelSlot = Label<'send' | 'space' | 'digits' | 'pinyin' | 'more' | 
 export interface Scene {
   hints: boolean;                              // 是否显示双手的按键牌
   plates: readonly [readonly PlateRow[], readonly PlateRow[]];
-  wheel: readonly WheelSlot[];                 // SLOTS 格
+  wheel: readonly WheelSlot[];                 // PAD_SLOTS 格：右摇杆的每个方向一格
   hit: number | null;                          // 右摇杆选中的格
   middle: string;                              // 轮盘中央：正在拼写的拼音
   text: string;                                // 输入栏：输入框中的文字
@@ -74,8 +72,8 @@ function box(css: string, text = ''): HTMLDivElement {
 // 圆环上第 i 格的路径(相邻两格之间留有细缝)
 function segment(i: number): string {
   const gap = 0.008;
-  const a = (i - 0.5) * 2 * Math.PI / SLOTS + gap;
-  const b = (i + 0.5) * 2 * Math.PI / SLOTS - gap;
+  const a = (i - 0.5) * 2 * Math.PI / PAD_SLOTS + gap;
+  const b = (i + 0.5) * 2 * Math.PI / PAD_SLOTS - gap;
   const p = (angle: number, r: number): string => `${(CX + r * Math.sin(angle)).toFixed(1)} ${(CY - r * Math.cos(angle)).toFixed(1)}`;
   return `M${p(a, R_IN)} L${p(a, R_OUT)} A${R_OUT} ${R_OUT} 0 0 1 ${p(b, R_OUT)} L${p(b, R_IN)} A${R_IN} ${R_IN} 0 0 0 ${p(a, R_IN)} Z`;
 }
@@ -105,15 +103,15 @@ export function mountView(root: HTMLElement, say: Say): (scene: Scene) => void {
   // 轮盘：8 格、中央的圆、格内文字、中央的拼音
   const ring = svg('svg', { width: 600, height: 340, viewBox: '0 0 600 340', 'aria-hidden': 'true' });
   ring.style.cssText = 'position:absolute;left:0;top:0';
-  const segs = Array.from({ length: SLOTS }, (_, i) => {
+  const segs = Array.from({ length: PAD_SLOTS }, (_, i) => {
     const path = svg('path', { d: segment(i) });
     ring.append(path);
     return path;
   });
   ring.append(svg('circle', { cx: CX, cy: CY, r: R_IN - 3, fill: PLATE }));
   root.append(ring);
-  const labels = Array.from({ length: SLOTS }, (_, i) => {
-    const a = i * 2 * Math.PI / SLOTS;
+  const labels = Array.from({ length: PAD_SLOTS }, (_, i) => {
+    const a = i * 2 * Math.PI / PAD_SLOTS;
     const label = box(`position:absolute;left:${(CX + R_TEXT * Math.sin(a)).toFixed(1)}px;top:${(CY - R_TEXT * Math.cos(a)).toFixed(1)}px;transform:translate(-50%,-50%);white-space:nowrap`);
     root.append(label);
     return label;

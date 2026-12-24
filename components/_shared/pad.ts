@@ -4,7 +4,7 @@ import type { PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from './util.ts';
 
 export const PAD_KEYS: readonly PadKey[] = ['trigger', 'grip', 'high', 'low', 'stick'];
-export const PAD_SLOTS = 8;   // 右摇杆的方向数
+export const PAD_SLOTS = 8;   // 右摇杆的方向数，0 为正上方，按顺时针编号
 
 // 显示方交来的值收窄成手柄输入的一个事件；格式无效时为 null
 export function readPad(raw: unknown): PadInput | null {

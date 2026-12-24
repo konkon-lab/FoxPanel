@@ -1,7 +1,8 @@
 // 测试用的 @konkon-lab/foxpanel-window(window-a-*.test.ts、core-setting-fields.test.ts 导入它，下面的模块钩子让组件的代码也用它)：响应式的假 store，fox.compSet 只把改动记下来，t 返回注册过的文案，没有注册的键原样返回。
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive, ref } from 'vue';
-import { isVisible, shapeOf, textOf } from '../src/shared/manifest.ts';
+import { shapeOf, textOf } from '../src/shared/manifest.ts';
+import { isVisible } from '../src/shared/schema.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import { DEFAULT_MARKET } from '../src/shared/types.ts';
 import { compareVersions } from '../src/shared/version.ts';

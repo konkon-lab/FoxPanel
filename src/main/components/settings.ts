@@ -3,7 +3,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultConfig, everyServices, isProviderOf, needsOf, ownerKey, singleKey, singleSlots } from '../../shared/manifest.ts';
+import { everyServices, isProviderOf, needsOf, ownerKey, singleKey, singleSlots } from '../../shared/manifest.ts';
+import { defaultConfig } from '../../shared/schema.ts';
 import type { ComponentPatch, ComponentSettings, GroupItem, MarketSettings, PackInfo } from '../../shared/public/components.ts';
 import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
 import { GROUP_DEPTH, groupKey, groupsIn, idsIn, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
