@@ -286,7 +286,8 @@ export function parsePatch(raw: unknown): ComponentPatch {
   }
 }
 
-// 一个改动 → 新的组件设置；改动不合格时抛出异常。packs = 装着的组合包(分组的改动按它规整，见 packedGroups)
+// 一个改动 → 新的组件设置；改动不合格时抛出异常。all = 装着的组件，不含只在这次运行加载的(见 ComponentStore.all)；
+// packs = 装着的组合包(分组的改动按它规整，见 packedGroups)
 export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: readonly Installed[], packs: readonly PackInfo[] = []): ComponentSettings {
   const find = (id: string): Installed => {
     const c = all.find(x => x.manifest.id === id);
@@ -339,11 +340,11 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       return { ...s, chosen, config: { ...s.config, [patch.id]: next } };
     }
     case 'choose': {
-      // 选用的要是装着的(不含只在这次运行加载的)：服务名下是清单 provides 里有它的组件；
+      // 选用的要是装着的：服务名下是清单 provides 里有它的组件；
       // 「panel:<插槽名>」(同名插槽所属的面板)下是清单 panel.slots 里有这个插槽的面板
       if (every.has(patch.service)) throw new Error(ALL_USED);
       const fits = (m: Manifest): boolean => m.provides?.includes(patch.service) === true || m.panel?.slots.some(slot => ownerKey(slot) === patch.service) === true;
-      if (patch.id && !all.some(x => x.manifest.id === patch.id && !x.extra && fits(x.manifest))) throw new Error('该组件不提供此服务');
+      if (patch.id && !all.some(x => x.manifest.id === patch.id && fits(x.manifest))) throw new Error('该组件不提供此服务');
       return { ...s, chosen: chosenWith(s, patch.service, patch.id), off: s.off.filter(x => x !== patch.id) };
     }
     case 'devMode':

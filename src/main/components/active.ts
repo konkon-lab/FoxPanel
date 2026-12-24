@@ -42,24 +42,27 @@ function singles(loaded: readonly Installed[], list: readonly Installed[]): Map<
   return out;
 }
 
-// 几个候选里选用的组件：选用记录中的组件，它不在候选里时没有；没有记录时候选恰为一个时取该候选，不止一个时没有
+// 几个候选里选用的组件：只在这次运行加载的优先；否则为选用记录中的组件，它不在候选里时没有；
+// 没有记录时候选恰为一个时取该候选，不止一个时没有
 function picked(s: ComponentSettings, key: string, candidates: readonly Installed[]): Installed | null {
+  const extra = candidates.find(c => c.extra);
+  if (extra) return extra;
   const id = s.chosen[key];
   if (id !== undefined) return candidates.find(c => c.manifest.id === id) ?? null;
   return candidates.length === 1 ? candidates[0] ?? null : null;
 }
 
-// 在用的组件，按设置顺序：开着、必需的服务都有在用的提供者；皮肤和单选插槽的部件仅计入选用的一个
-// (同一类里有只在这次运行加载的组件时是它)。
-// 有选用记录的类里非记录中组件的排除，因其排除而缺少必需服务的组件同样排除，如此迭代直至结果稳定；
-// 剩下的没有记录的类里还不止一个时都不算
+// 在用的组件，按设置顺序：开着、必需的服务都有在用的提供者；皮肤和单选插槽的部件仅计入选用的一个(见 picked)。
+// 有选用记录或有只在这次运行加载的组件的类，选用的一个以外均排除，因其排除而缺少必需服务的组件同样排除，如此迭代直至结果稳定；
+// 其余的类里还不止一个时都不算
 function activeOf(loaded: readonly Installed[], s: ComponentSettings): Installed[] {
   let list = opened(loaded, s);
   for (;;) {
     const out = new Set<Installed>();
     for (const [key, group] of singles(loaded, list)) {
-      const one = group.find(c => c.extra) ?? (s.chosen[key] === undefined ? undefined : picked(s, key, group));
-      if (one !== undefined) for (const c of group) if (c !== one) out.add(c);
+      if (s.chosen[key] === undefined && !group.some(c => c.extra)) continue;
+      const one = picked(s, key, group);
+      for (const c of group) if (c !== one) out.add(c);
     }
     if (!out.size) break;
     list = supplied(list.filter(c => !out.has(c)));
@@ -106,13 +109,11 @@ export class Active {
     return this.everyNames.has(name);
   }
 
-  // 服务 name 生效的提供者：只在这次运行加载的提供者；否则为选用记录中的组件，该组件未启用时不存在；
-  // 没有记录时，启用中的提供者恰为一个时取该提供者，不止一个时没有。没有时为 null；全部提供者都用的名字没有唯一的一个，同样为 null。
+  // 服务 name 生效的提供者：在用的提供者里选用的一个(见 picked)，选用记录中的组件未启用时没有。
+  // 没有时为 null；全部提供者都用的名字没有唯一的一个，同样为 null。
   // 交出设置的、带进面板页面的提供者，provider 设置项的值，用 use 的使用方取得的提供者均以此为准
   serving(name: string): Installed | null {
-    if (this.isEvery(name)) return null;
-    const providers = this.list.filter(c => provides(c, name));
-    return providers.find(c => c.extra) ?? picked(this.settings, name, providers);
+    return this.isEvery(name) ? null : picked(this.settings, name, this.list.filter(c => provides(c, name)));
   }
 
   // 服务 name 生效的提供者的组件 id；没有、或这个名字的提供者全部都用时为 undefined
@@ -132,13 +133,11 @@ export class Active {
     return this.list.filter(c => provides(c, name)).map(c => c.manifest.id);
   }
 
-  // 各插槽所属的面板：在用的、清单 panel.slots 写了这个插槽名的面板里选用的面板(只在这次运行加载的优先；
-  // 无记录时仅当恰有一块面板才归属于它)；没有归属的插槽不在里面
+  // 各插槽所属的面板：在用的、清单 panel.slots 写了这个插槽名的面板里选用的一块(见 picked)；没有归属的插槽不在里面
   owners(): Map<string, Installed> {
     const out = new Map<string, Installed>();
     for (const slot of new Set(this.list.flatMap(c => c.manifest.panel?.slots ?? []))) {
-      const panels = this.list.filter(c => hasSlot(c, slot));
-      const owner = panels.find(c => c.extra) ?? picked(this.settings, ownerKey(slot), panels.filter(c => !c.extra));
+      const owner = picked(this.settings, ownerKey(slot), this.list.filter(c => hasSlot(c, slot)));
       if (owner) out.set(slot, owner);
     }
     return out;

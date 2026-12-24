@@ -127,7 +127,24 @@ test('只在这次运行加载的组件：不受开关限制，排在最前；�
   assert.deepEqual([a.servingId('panels'), a.owners().get('sidepage')?.manifest.id], ['dev.vr', 'dev.kb']);
   // 交给组件代码的值与生效的提供者一致；列表里显示的是选用记录中的组件
   assert.deepEqual([a.pickValues(a.get('a.pick')?.manifest ?? assert.fail()), a.selected('panels', 'a.pick')], [{ provider: 'dev.vr' }, 'a.vr']);
-  assert.deepEqual(Object.fromEntries(new Active(loaded, EMPTY).sole()), { panels: 'a.vr', x: 'a.pick', 'skin:': 'a.skin', 'panel:sidepage': 'a.kb' });
+  // 没有选用记录时同样以它为准
+  const plain = new Active(loaded, EMPTY);
+  assert.deepEqual([idsOf(plain.list), plain.servingId('panels'), plain.owners().get('sidepage')?.manifest.id], [idsOf(a.list), 'dev.vr', 'dev.kb']);
+  assert.deepEqual(Object.fromEntries(plain.sole()), { panels: 'a.vr', x: 'a.pick', 'skin:': 'a.skin', 'panel:sidepage': 'a.kb' });
+});
+
+test('只在这次运行加载的组件缺少必需的服务：不在用，同类和同名的提供者按选用记录和唯一的候选判断', () => {
+  const needy = { requires: { cloud: {} } };
+  const loaded = [
+    installed('a.vr', service(['panels'])), installed('b.vr', service(['panels'])), installed('a.skin', { skin: 'skin.css' }),
+    extraOf('dev.vr', service(['panels'], needy)), extraOf('dev.skin', { skin: 'skin.css', ...needy }),
+  ];
+  const seen = (chosen: ComponentSettings['chosen']): unknown => {
+    const a = new Active(loaded, { ...EMPTY, chosen });
+    return [idsOf(a.list), a.servingId('panels')];
+  };
+  assert.deepEqual(seen({}), [['a.skin', 'a.vr', 'b.vr'], undefined]);
+  assert.deepEqual(seen({ panels: 'b.vr', 'skin:': 'a.skin' }), [['a.skin', 'a.vr', 'b.vr'], 'b.vr']);
 });
 
 test('插槽所属的面板：有选用记录时为记录中的面板，它停用时没有归属；没有记录时声明了该插槽的在用面板恰为一块才归属于它', () => {
