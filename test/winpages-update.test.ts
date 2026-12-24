@@ -1,12 +1,37 @@
 // 设置页版本一行的徽标和按钮、新版本弹窗(components/window-settings/src/update-view.ts)：各更新状态的显示内容、按钮行为及弹窗是否显示。
-// 界面挂载后的显示和点击在 winpages-mount.test.ts。
+// 跳过的版本的保存(skipped.ts)也在这里：弹窗挂载到模拟渲染器上(fake-nodes.ts)，这个文件同时是弹窗代码里的 @konkon-lab/foxpanel-window 和 naive-ui，
+// 所以弹窗在各测试里用 load() 加载。版本一行和弹窗的其他显示和点击在 winpages-mount.test.ts。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import path from 'node:path';
+import { defineComponent, h, reactive, ref } from 'vue';
 import { badgeOf, buttonOf, progressOf, promptButtonOf, promptOf, releaseOf } from '../components/window-settings/src/update-view.ts';
+import { textOf as textIn } from '../src/shared/manifest.ts';
+import { defineMessages } from '../src/shared/messages.ts';
+import type { Locale } from '../src/shared/public/base.ts';
 import type { UpdateRelease, UpdateState } from '../src/shared/public/fox.ts';
+import { byTag, fire, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
+import { settle, windowRig } from './window-context.ts';
+
+// 弹窗从 @konkon-lab/foxpanel-window 取的接口：文案显示为键
+export { defineMessages, textIn as textOf };
+export const locale = ref<Locale>('zh-Hans');
+export const t = (key: string): string => key;
+export const store = reactive({ version: '1.1.0', update: { state: 'idle' } as UpdateState });
+export const fox = {};
+// 弹窗用的 naive-ui：画成同名的节点，属性和处理函数记在节点上
+const control = (tag: string) => defineComponent({ inheritAttrs: false, setup: (_, { attrs, slots }) => () => h(tag, attrs, slots['default']?.()) });
+export const NButton = control('n-button');
+export const NModal = control('n-modal');
+
+registerHooks({
+  resolve: (specifier, context, nextResolve) => (specifier === '@konkon-lab/foxpanel-window' || specifier === 'naive-ui'
+    ? { url: import.meta.url, shortCircuit: true }
+    : nextResolve(specifier, context)),
+});
 
 const release = (version: string): UpdateRelease => ({ version, notes: [], date: null, url: null });
 
@@ -70,6 +95,78 @@ test('新版本弹窗：已发现、下载中、下载完成时显示；点击�
   assert.equal(promptOf(release('1.3.0'), '1.3.0', '1.2.0'), false);
   assert.equal(promptOf(release('1.2.0'), '1.2.0', null), false);
   assert.equal(promptOf(release('1.3.0'), '1.2.0', null), true);
+  assert.equal(promptOf(release('1.2.0'), null, undefined), false);
+});
+
+// 弹窗是否显示；没有显示时为 false
+const shown = (root: FakeNode): unknown => byTag(root, 'n-modal')[0]?.props['show'];
+
+test('新版本弹窗：跳过的版本从组件数据读出之后才显示；点击「跳过此版本」后存进组件数据，组件重新加载和下次启动后均不再弹出，更新的版本仍弹出', async () => {
+  const { dismissed, keepSkipped, skipped } = await import('../components/window-settings/src/skipped.ts');
+  // 下次启动：版本从头读取
+  const restart = (): void => { [dismissed.value, skipped.value] = [null, undefined]; };
+  undo.push(restart);
+  store.update = { state: 'available', release: release('1.2.0') };
+  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  await settle();
+  assert.equal(shown(root), false);
+
+  const first = windowRig();
+  keepSkipped(first.ctx);
+  assert.equal(shown(root), false);
+  await settle();
+  assert.equal(shown(root), true);
+  assert.equal(first.data.size, 0);
+  fire(byTag(root, 'n-button').find(n => textOf(n) === 'upd.skip') ?? assert.fail('没有「跳过此版本」'), 'onClick');
+  await settle();
+  assert.equal(shown(root), false);
+  assert.deepEqual([...first.data], [['skippedVersion', '1.2.0']]);
+
+  // 组件重新加载(设置有改动时)
+  first.dispose();
+  const again = windowRig(first.data);
+  keepSkipped(again.ctx);
+  await settle();
+  assert.equal(shown(root), false);
+  again.dispose();
+
+  restart();
+  const next = windowRig(first.data);
+  keepSkipped(next.ctx);
+  await settle();
+  assert.equal(shown(root), false);
+  store.update = { state: 'available', release: release('1.3.0') };
+  await settle();
+  assert.equal(shown(root), true);
+  assert.deepEqual([first.logs, again.logs, next.logs], [[], [], []]);
+  next.dispose();
+});
+
+test('新版本弹窗：读取失败、保存的不是版本号时按没有跳过处理，保存失败时本次运行中仍不弹出；失败各记一行警告', async () => {
+  const { dismissed, keepSkipped, skipped } = await import('../components/window-settings/src/skipped.ts');
+  const restart = (): void => { [dismissed.value, skipped.value] = [null, undefined]; };
+  undo.push(restart);
+  store.update = { state: 'available', release: release('1.2.0') };
+  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  for (const [r, logs] of [
+    [windowRig(new Map([['skippedVersion', '1.2.0']]), 'get'), ['[warn] skipped version load failed: busy']],
+    [windowRig(new Map([['skippedVersion', 12]])), []],
+  ] as const) {
+    restart();
+    keepSkipped(r.ctx);
+    await settle();
+    assert.equal(shown(root), true);
+    assert.deepEqual(r.logs, logs);
+    r.dispose();
+  }
+
+  const full = windowRig(undefined, 'set');
+  keepSkipped(full.ctx);
+  skipped.value = '1.2.0';
+  await settle();
+  assert.equal(shown(root), false);
+  assert.deepEqual(full.logs, ['[warn] skipped version save failed: full']);
+  full.dispose();
 });
 
 test('新版本弹窗：左下角在下载中显示进度和进度条，下载完成时显示提示文字，未下载时不显示；下载中主按钮不可点击', () => {

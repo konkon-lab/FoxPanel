@@ -475,6 +475,14 @@ function press(root: FakeNode, key: string): string[] {
 // 一个新版本；没有发布说明、发布日期和发布页
 const releaseOf = (version: string, more: Partial<UpdateRelease> = {}): UpdateRelease => ({ version, notes: [], date: null, url: null, ...more });
 
+// 挂载新版本弹窗，跳过的版本视为已读出、没有；测试结束时恢复为未读出
+async function mountDialog(): Promise<FakeNode> {
+  const { dismissed, skipped } = await import('../components/window-settings/src/skipped.ts');
+  skipped.value = null;
+  undo.push(() => { [dismissed.value, skipped.value] = [null, undefined]; });
+  return mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+}
+
 test('设置页的版本一行：有新版本未下载时点击按钮下载，已下载时安装，其余状态检查更新；开发版不可点击', async () => {
   locale.value = 'zh-Hans';
   const root = mount(await load('../components/window-settings/src/UpdateRow.vue'));
@@ -503,7 +511,7 @@ test('设置页的版本一行：徽标随更新状态变化，更新失败时�
 test('新版本弹窗：主按钮在未下载时下载，下载中不可点击，已下载时安装', async () => {
   locale.value = 'zh-Hans';
   await setUpdate({ state: 'available', release: releaseOf('1.2.0') });
-  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  const root = await mountDialog();
   assert.deepEqual(press(root, 'upd.downloadUpdate'), ['download']);
   await setUpdate({ state: 'downloading', release: releaseOf('1.2.0'), percent: 40 });
   assert.deepEqual(press(root, 'upd.restartInstall'), []);
@@ -516,7 +524,7 @@ test('新版本弹窗：显示新版本号、发布日期和更新日志，条�
   const url = 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0';
   const notes: UpdateNote[] = [{ kind: 'heading', text: '新增' }, { kind: 'item', text: '<b>一项</b>' }, { kind: 'text', text: '说明' }];
   await setUpdate({ state: 'available', release: releaseOf('1.2.0', { notes, date: '2026-11-24', url }) });
-  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  const root = await mountDialog();
   assert.deepEqual(byTag(root, 'h2').map(textOf), ['zh-Hans upd.found 1.2.0']);
   assert.deepEqual(textsOf(root, 'current'), ['zh-Hans upd.current 1.0.0 · zh-Hans upd.released 2026-11-24']);
   assert.deepEqual(byClass(root, 'notes').flatMap(n => n.children).filter(n => !n.tag.startsWith('#')).map(n => [n.tag, textOf(n)]), [['h3', '新增'], ['p', '<b>一项</b>'], ['p', '说明']]);
@@ -530,14 +538,10 @@ test('新版本弹窗：显示新版本号、发布日期和更新日志，条�
 });
 
 test('新版本弹窗：点击「稍后」或遮罩后不再为该版本显示，点击「跳过此版本」后同样不显示，出现更新的版本时重新显示；没有新版本时不显示', async () => {
-  const { dismissed, skipped } = await import('../components/window-settings/src/ask.ts');
-  undo.push(() => {
-    dismissed.value = null;
-    skipped.value = null;
-  });
+  const { skipped } = await import('../components/window-settings/src/skipped.ts');
   locale.value = 'zh-Hans';
   await setUpdate({ state: 'available', release: releaseOf('1.2.0') });
-  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  const root = await mountDialog();
   const shown = (): boolean => byTag(root, 'modal').length > 0;
   assert.equal(shown(), true);
   press(root, 'upd.later');

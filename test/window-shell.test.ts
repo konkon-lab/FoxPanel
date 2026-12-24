@@ -1,44 +1,12 @@
 // 主窗口外壳：侧栏的收起状态存在组件数据里，读取和保存失败时不影响显示；状态栏里灯和状态文字的颜色。
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextTick } from 'vue';
-import type { StorageService, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { collapsed, keepCollapsed } from '../components/window-shell/src/collapsed.ts';
 import { inPart, partRules, styleOf } from './style-cascade.ts';
+import { settle, windowRig, type WindowRig } from './window-context.ts';
 
-interface Rig {
-  ctx: WindowContext;
-  data: Map<string, unknown>;   // 组件数据
-  logs: string[];
-  dispose: () => void;          // 卸载组件
-}
-
-function rig(saved?: unknown, fail?: 'get' | 'set'): Rig {
-  const data = new Map<string, unknown>(saved === undefined ? [] : [['collapsed', saved]]);
-  const logs: string[] = [];
-  const undo: (() => void)[] = [];
-  const storage: StorageService = {
-    get: key => (fail === 'get' ? Promise.reject(new Error('busy')) : Promise.resolve((data.get(key) ?? null) as never)),
-    set: (key, value) => {
-      if (fail === 'set') return Promise.reject(new Error('full'));
-      data.set(key, value);
-      return Promise.resolve();
-    },
-    delete: () => Promise.resolve(),
-  };
-  const ctx = {
-    storage,
-    log: (text: string, level?: string) => { logs.push(`[${level ?? 'info'}] ${text}`); },
-    effect: (fn: () => () => void) => { undo.push(fn()); },
-  };
-  return { ctx: ctx as unknown as WindowContext, data, logs, dispose: () => { for (const f of undo) f(); } };
-}
-
-// 等监听和保存的 promise 都处理完
-async function settle(): Promise<void> {
-  await nextTick();
-  await new Promise<void>(r => setImmediate(r));
-}
+// 组件数据里保存过 saved 的 ctx；fail 是失败的操作
+const rig = (saved?: unknown, fail?: 'get' | 'set'): WindowRig => windowRig(new Map(saved === undefined ? [] : [['collapsed', saved]]), fail);
 
 beforeEach(() => { collapsed.value = true; });
 

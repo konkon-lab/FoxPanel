@@ -9,6 +9,7 @@ import { holdComponents } from '../../_shared/window/components-service.ts';
 import { defineAll, textFrom } from '../../_shared/window/i18n.ts';
 import { ABOUT, GENERAL, LOOK } from './sections.ts';
 import { messages } from './i18n.ts';
+import { keepSkipped } from './skipped.ts';
 import own from './locales.ts';
 import SettingsPage from './SettingsPage.vue';
 import DataDir from './DataDir.vue';
@@ -46,6 +47,7 @@ export default {
     ctx.window.settings({ ...LOOK, keys: ['theme', 'zoom'] });
     ctx.window.settings({ ...ABOUT, keys: ['autoCheck', 'autoDownload', 'prerelease'], component: UpdateRow });
     ctx.window.settings({ ...ABOUT, order: ABOUT.order + 1, keys: [], component: DataDir });
+    keepSkipped(ctx);
     ctx.window.slot({ type: 'app', component: CloseDialog });
     ctx.window.slot({ type: 'app', component: UpdateDialog });
 

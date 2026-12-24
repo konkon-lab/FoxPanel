@@ -47,8 +47,10 @@ export function buttonOf(state: UpdateState['state']): UpdateButton {
 // 新版本；仅在已发现、下载中、已下载时存在，其余状态为 null
 export const releaseOf = (u: UpdateState): UpdateRelease | null => ('release' in u ? u.release : null);
 
-// 弹窗是否显示：存在新版本，该版本本次运行中未被关闭(dismissed 为已关闭的版本)，且不是用户选择跳过的版本(skipped)
-export function promptOf(release: UpdateRelease | null, dismissed: string | null, skipped: string | null): boolean {
+// 弹窗是否显示：存在新版本，该版本本次运行中未被关闭(dismissed 为已关闭的版本)，且不是用户选择跳过的版本(skipped，没有时为 null)；
+// 跳过的版本尚未读出(undefined)时不显示
+export function promptOf(release: UpdateRelease | null, dismissed: string | null, skipped: string | null | undefined): boolean {
+  if (skipped === undefined) return false;
   return release !== null && release.version !== dismissed && release.version !== skipped;
 }
 

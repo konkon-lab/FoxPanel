@@ -8,8 +8,8 @@
 import { computed } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { fox, store } from '@konkon-lab/foxpanel-window';
-import { dismissed, skip, skipped } from './ask.ts';
 import { t } from './i18n.ts';
+import { dismissed, skipped } from './skipped.ts';
 import { progressOf, promptButtonOf, promptOf, releaseOf } from './update-view.ts';
 
 const release = computed(() => releaseOf(store.update));
@@ -25,6 +25,9 @@ const button = computed(() => promptButtonOf(store.update.state));
 
 function later(): void {
   if (release.value) dismissed.value = release.value.version;
+}
+function skipThis(): void {
+  if (release.value) skipped.value = release.value.version;
 }
 function onButton(): void {
   void fox[button.value.action]();
@@ -62,7 +65,7 @@ function onButton(): void {
               </div>
             </template>
           </div>
-          <n-button size="large" quaternary class="skip" @click="skip(release.version)">{{ t('upd.skip') }}</n-button>
+          <n-button size="large" quaternary class="skip" @click="skipThis">{{ t('upd.skip') }}</n-button>
           <n-button size="large" quaternary @click="later">{{ t('upd.later') }}</n-button>
           <n-button size="large" type="primary" :disabled="button.disabled" @click="onButton">{{ t(button.text) }}</n-button>
         </footer>
