@@ -8,14 +8,15 @@ import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
 import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, slotNotices, useChosen, type SlotNotice } from './chosen.ts';
+import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, serviceNotices, slotNotices, type SlotNotice } from './chosen.ts';
 import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
+import { saveSteps, useDrafts } from './drafts.ts';
 import type { HeadAction } from './head-action.ts';
 import { lastError, patch, removePack, run } from './ops.ts';
 import { sections as addedSections } from './sections.ts';
 import { openComponent, PAGE, select, selection } from './selection.ts';
 import { inSettings } from './settings.ts';
-import { clone, same, writeDraft } from './values.ts';
+import { writeSecret } from './values.ts';
 import { errorText } from '../../_shared/util.ts';
 import ConfigRow from './ConfigRow.vue';
 import MemberRow from './MemberRow.vue';
@@ -35,41 +36,32 @@ const props = defineProps<{ row: ComponentRow }>();
 
 const rowOf = (id: string | null): ComponentRow | undefined => store.comps.rows.find(r => r.id === id);
 
-// 草稿：切换组件或保存后重新获取
-const draft = reactive<Record<string, unknown>>({});
+// 设置的草稿：本组件一份，选用的组件(清单的 provider 设置项)各一份，切换组件或保存后重新获取。chosen 取本组件草稿中这些设置项的值，
+// 下拉选择变更时下方对应的设置节随之切换，同一组件仅一节；下拉中已取消选择的组件草稿仍保留。changes 为各草稿中待提交的改动，一并保存
+const { chosen, changes, valuesOf, dirtyOf, set: setValue, reset: resetValues } = useDrafts(() => props.row, () => store.comps.rows);
+const draft = computed(() => valuesOf(props.row));
 // secret 的草稿：输入了新值(空字符串 = 清除)才有
 const secretDraft = reactive<Record<string, string>>({});
-// 选用的组件(清单的 provider 设置项)：chosen 取草稿中这些设置项的值，下拉选择变更时下方对应的设置节随之切换，同一组件仅一节；
-// 其设置草稿(chosenDraft)与本组件草稿一并保存，下拉中已取消选择的组件草稿仍保留；chosenChanges 为各草稿中待提交的改动
-const {
-  rows: chosen, changes: chosenChanges, valuesOf: chosenDraft, dirtyOf: chosenDirty, set: setChosen, reset: resetChosen,
-} = useChosen(() => props.row, draft, () => store.comps.rows);
 function resetDraft(): void {
-  for (const k of Object.keys(draft)) delete draft[k];
   for (const k of Object.keys(secretDraft)) delete secretDraft[k];
-  Object.assign(draft, clone(props.row.config));
-  resetChosen();
+  resetValues();
 }
 watch(() => props.row.id, resetDraft, { immediate: true });
-const configDirty = computed(() => Object.keys(draft).filter(k => !same(draft[k], props.row.config[k])));
-const dirtyKeys = computed(() => [...configDirty.value, ...Object.keys(secretDraft)]);
+const dirtyKeys = computed(() => [...dirtyOf(props.row), ...Object.keys(secretDraft)]);
 // 有没保存的改动：本组件的，或选用的组件的
-const unsaved = computed(() => dirtyKeys.value.length > 0 || chosenChanges.value.length > 0);
+const unsaved = computed(() => dirtyKeys.value.length > 0 || changes.value.length > 0);
 const isSecret = (key: string): boolean => props.row.settings.some(d => d.key === key && d.type === 'secret');
-// 修改草稿中的一项；owner 不是当前组件时忽略(切换组件时上一组件的滑块在卸载前仍会提交一次值)
+// 修改本组件草稿中的一项；owner 不是当前组件时忽略(切换组件时上一组件的滑块在卸载前仍会提交一次值)
 function setDraft(owner: string, key: string, v: unknown): void {
-  writeDraft(draft, secretDraft, props.row.id, { owner, key, value: v, secret: isSecret(key) });
+  if (owner !== props.row.id) return;
+  if (isSecret(key)) writeSecret(secretDraft, key, v);
+  else setValue(props.row, key, v);
 }
-// 设置在其他位置(仪表盘、键盘面板)被修改时：未编辑的项同步更新
-watch(() => props.row.config, c => {
-  for (const [k, v] of Object.entries(c)) if (!configDirty.value.includes(k)) draft[k] = clone(v);
-}, { deep: true });
 
 // 保存：密钥逐个加密保存，其余设置和选用组件的设置各自提交；失败时保留还没保存的改动。
 async function saveDraft(): Promise<boolean> {
-  const values = Object.fromEntries(configDirty.value.map(k => [k, draft[k]]));
   try {
-    for (const step of saveSteps(props.row.id, secretDraft, values, chosenChanges.value)) {
+    for (const step of saveSteps(props.row.id, secretDraft, changes.value)) {
       const ok = step.kind === 'secret' ? await run(fox.compSecret(step.id, step.key, step.value)) : await patch(step);
       if (!ok) return false;
       if (step.kind === 'secret') delete secretDraft[step.key];
@@ -176,7 +168,7 @@ const missingSecrets = computed(() => {
   return [...owners.values()].flatMap(owner => owner.settings.filter(d => d.type === 'secret' && !owner.secrets[d.key]).map(def => ({ owner, def })));
 });
 // 选用的组件各一节，列它的设置里密钥以外、显示条件满足、不在设置页改的；无可列设置项的组件不显示该节
-const chosenParts = computed(() => chosenSections(chosen.value, (r, d) => isVisible(d, chosenDraft(r)) && !inSettings(r.id, d)));
+const chosenParts = computed(() => chosenSections(chosen.value, (r, d) => isVisible(d, valuesOf(r)) && !inSettings(r.id, d)));
 const labelOf = (d: SettingDef): string => textOf(d.label, locale.value);
 
 // 一条选用关系中选中的组件是否已加载
@@ -207,7 +199,7 @@ const sections = computed(() => {
   return list.map(sec => ({
     owner: r.id,
     title: sec.title ? textOf(sec.title, locale.value) : t('cp.config'),
-    defs: r.settings.filter(d => sec.keys.includes(d.key) && isVisible(d, draft) && !inSettings(r.id, d)),
+    defs: r.settings.filter(d => sec.keys.includes(d.key) && isVisible(d, draft.value) && !inSettings(r.id, d)),
   })).filter(sec => sec.defs.length);
 });
 
@@ -286,8 +278,8 @@ const hasNotices = computed(() => {
 
     <detail-section v-for="{ row: r, defs } in chosenParts" :key="`chosen:${r.id}`" :title="chosenName(r)" legend="CONFIG">
       <config-row
-        v-for="d in defs" :key="`${r.id}:${d.key}`" :row="r" :def="d" :draft="chosenDraft(r)"
-        :dirty="chosenDirty(r).includes(d.key)" @set="(v: unknown) => setChosen(r, d.key, v)"
+        v-for="d in defs" :key="`${r.id}:${d.key}`" :row="r" :def="d" :draft="valuesOf(r)"
+        :dirty="dirtyOf(r).includes(d.key)" @set="(v: unknown) => setValue(r, d.key, v)"
       />
       <detail-row :title="t('cp.allSettings')" inset>
         <n-button @click="openComponent(r.id)">{{ t('cp.open') }}</n-button>

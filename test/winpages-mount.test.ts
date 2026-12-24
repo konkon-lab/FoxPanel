@@ -1,15 +1,12 @@
-// 把日志框、依赖图、设置页的虚拟麦克风一节和版本一行、新版本弹窗挂载到模拟渲染器上测试(无 DOM)：.vue 由下方的加载钩子即时编译，节点为普通对象，事件通过调用节点上登记的处理函数触发。
-// 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 await import() 加载；
+// 把日志框、依赖图、设置页的虚拟麦克风一节和版本一行、新版本弹窗挂载到模拟渲染器上测试(fake-nodes.ts)。
+// 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 load() 加载；
 // 设置组件里的 naive-ui 也是这个文件(下面的 NButton、NModal、useThemeVars)。
-import test, { afterEach } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { registerHooks } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import { transformSync } from 'esbuild';
-import { createRenderer, defineComponent, h, markRaw, reactive, ref, shallowRef, type Component, type Ref } from 'vue';
-import { compileScript, parse } from 'vue/compiler-sfc';
+import { defineComponent, h, markRaw, reactive, ref, shallowRef, type Ref } from 'vue';
 import type { WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
+import { byClass, byTag, fire, flush, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
 import { comps } from '../components/_shared/window/components-service.ts';
 import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
@@ -75,88 +72,7 @@ registerHooks({
     if (specifier === 'naive-ui' && context.parentURL?.includes('/window-settings/src/')) return { url: import.meta.url, shortCircuit: true };
     return nextResolve(specifier, context);
   },
-  // .vue 编译为模块：脚本与模板合并为一个组件，忽略样式
-  load(url, context, nextLoad) {
-    if (!url.endsWith('.vue')) return nextLoad(url, context);
-    const filename = fileURLToPath(url);
-    const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename });
-    const { content } = compileScript(descriptor, { id: filename, inlineTemplate: true });
-    return { format: 'module', source: transformSync(content, { loader: 'ts' }).code, shortCircuit: true };
-  },
 });
-
-// 模拟节点：props 为渲染器传入的属性和事件处理函数，style 供 v-show 写入 display，三个 scroll 数值用于日志框的底部吸附
-interface FakeNode {
-  tag: string;
-  text: string;
-  props: Record<string, unknown>;
-  style: Record<string, string>;
-  children: FakeNode[];
-  parent: FakeNode | null;
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-}
-const node = (tag: string, text = ''): FakeNode => ({ tag, text, props: {}, style: {}, children: [], parent: null, scrollTop: 0, scrollHeight: 0, clientHeight: 0 });
-function detach(n: FakeNode): void {
-  const siblings = n.parent?.children;
-  if (siblings) siblings.splice(siblings.indexOf(n), 1);
-  n.parent = null;
-}
-const { render } = createRenderer<FakeNode, FakeNode>({
-  createElement: tag => node(tag),
-  createText: text => node('#text', text),
-  createComment: text => node('#comment', text),
-  setText: (n, text) => { n.text = text; },
-  setElementText: (n, text) => { Object.assign(n, { text, children: [] }); },
-  insert(n, parent, anchor) {
-    detach(n);
-    n.parent = parent;
-    const at = anchor ? parent.children.indexOf(anchor) : -1;
-    parent.children.splice(at < 0 ? parent.children.length : at, 0, n);
-  },
-  remove: detach,
-  parentNode: n => n.parent,
-  nextSibling: n => n.parent?.children[n.parent.children.indexOf(n) + 1] ?? null,
-  patchProp(n, key, _prev, next) {
-    if (next === null || next === undefined) delete n.props[key];
-    else n.props[key] = next;
-  },
-});
-
-// 每个测试结束时执行的清理操作，按登记的逆序执行
-const undo: (() => void)[] = [];
-afterEach(() => {
-  while (undo.length) undo.pop()?.();
-});
-
-// 挂载一个组件(每次重绘时重新读取 props)，返回容器；测试结束时卸载
-function mount(component: Component, props: () => Record<string, unknown> = () => ({})): FakeNode {
-  const root = node('root');
-  render(h({ render: () => h(component, props()) }), root);
-  undo.push(() => render(null, root));
-  return root;
-}
-// 等待队列中的重绘和监听执行完毕
-const flush = (): Promise<void> => new Promise(r => setImmediate(r));
-// 带这个 class 的节点，按文档顺序
-function byClass(n: FakeNode, name: string): FakeNode[] {
-  const own = typeof n.props['class'] === 'string' && n.props['class'].split(' ').includes(name) ? [n] : [];
-  return [...own, ...n.children.flatMap(c => byClass(c, name))];
-}
-const textOf = (n: FakeNode): string => (n.tag === '#comment' ? '' : n.text + n.children.map(textOf).join(''));
-// 这种标签的节点，按文档顺序
-const byTag = (n: FakeNode, tag: string): FakeNode[] => [...(n.tag === tag ? [n] : []), ...n.children.flatMap(c => byTag(c, tag))];
-// 调节点上记的事件处理函数
-function fire(n: FakeNode, name: string, event: unknown = {}): void {
-  const handler = n.props[name];
-  assert.equal(typeof handler, 'function', `节点上没有 ${name}`);
-  (handler as (e: unknown) => void)(event);
-}
-// 加载一个 .vue 组件(路径相对这个文件)
-async function load(file: string): Promise<Component> {
-  return (await import(file) as { default: Component }).default;
-}
 
 // ---- 日志框 ----
 

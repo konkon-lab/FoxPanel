@@ -1,28 +1,32 @@
 // 测试用的 @konkon-lab/foxpanel-window(window-a-*.test.ts、core-setting-fields.test.ts 导入它，下面的模块钩子让组件的代码也用它)：响应式的假 store，fox.compSet 只把改动记下来，t 原样返回键。
 import { registerHooks } from 'node:module';
-import { reactive, ref } from 'vue';
-import { textOf } from '../src/shared/manifest.ts';
+import { defineComponent, h, reactive, ref } from 'vue';
+import { isVisible, shapeOf, textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import { compareVersions } from '../src/shared/version.ts';
 import type { Locale } from '../src/shared/public/base.ts';
-import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, PackInfo } from '../src/shared/public/components.ts';
+import type { SettingDef } from '../src/shared/public/manifest.ts';
+import type { ComponentList, ComponentPatch, ComponentResult, ComponentRow, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 
 export { createTable } from '../src/renderer/table.ts';
-export { compareVersions, defineMessages, textOf };
+export { compareVersions, defineMessages, isVisible, shapeOf, textOf };
 
 export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string): string => key;
 
 export const store = reactive({
-  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], devMode: false },
+  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], broken: [] as ComponentList['broken'], devMode: false, host: 'idle' },
   settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string> } },
 });
+// 主窗口的页面登记表：没有页面
+export const windows = reactive({ pages: [] as { id: string; owner: string }[] });
 
 // 当前页面和页面里的位置，没有离开检查
 export const nav = reactive({ page: '', at: null as string | null });
 export function openPage(page: string, at: string | null = null): void {
   Object.assign(nav, { page, at });
 }
+export const beforeNavigate = () => (): void => undefined;
 
 // fox.compSet 收到的改动、fox.compRemove 收到的组件 id，和它们下一次的答复
 export const patches: ComponentPatch[] = [];
@@ -43,8 +47,11 @@ export const fox = {
 export function setConfig(id: string, key: string, value: unknown): void {
   void fox.compSet({ kind: 'configs', id, values: { [key]: value } });
 }
-// 设置项控件：测试里不画
-export const SettingControl = { name: 'SettingControl', render: () => null };
+// 设置项控件：画成一个 setting-control 节点，属性是设置的键、值和发 update 的处理函数
+export const SettingControl = defineComponent({
+  inheritAttrs: false,
+  setup: (_, { attrs }) => () => h('setting-control', { field: (attrs['def'] as SettingDef).key, value: attrs['value'], onUpdate: attrs['onUpdate'] }),
+});
 
 // 宿主的设置项控件(src/renderer/controls/)从这两个文件取 store、fox、locale、t
 const HOST_MODULES = ['/src/renderer/store.ts', '/src/renderer/i18n/index.ts'];

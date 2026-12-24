@@ -1,24 +1,8 @@
 // 组件详情中选用的组件(清单 provider 设置项选中的组件)，不含界面：草稿里选中了哪些、哪些有自己的一节(chosenSections)、
-// 它们各自设置的草稿(useChosen 持有)、保存着的选用关系里不重复的各条和它们都就绪没有(picksReady)、保存设置时要做的各步；
+// 保存着的选用关系里不重复的各条和它们都就绪没有(picksReady)；
 // 以及组件自己提供的各服务的提示(serviceNotices)、未显示于本面板的部件的提示(slotNotices)。
 
-import { computed, reactive, watch, type ComputedRef } from 'vue';
 import type { ComponentPatch, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
-import { clone, same } from './values.ts';
-
-// 选用组件的草稿：draft 为编辑中的值，saved 为上次同步草稿时的已保存值
-export interface ChosenDraft {
-  draft: Record<string, unknown>;
-  saved: Record<string, unknown>;
-}
-// 组件 id → 它的草稿
-export type ChosenDrafts = Record<string, ChosenDraft>;
-
-// 提交一个组件改了的几项设置
-export type ConfigsPatch = Extract<ComponentPatch, { kind: 'configs' }>;
-
-// 保存设置时要做的一步：存一个 secret(空字符串 = 清除)，或提交一个组件改了的设置
-export type SaveStep = { kind: 'secret'; id: string; key: string; value: string } | ConfigsPatch;
 
 // owner 的草稿里各 provider 设置项选中的组件，按设置项的顺序：装着(在 rows 里)、提供那个服务、不是 owner 自己；
 // 多个设置项选中同一组件时仅列出一次
@@ -44,82 +28,6 @@ export function chosenSections(rows: readonly ComponentRow[], listed: (row: Comp
   return rows
     .map(row => ({ row, defs: row.settings.filter(d => d.type !== 'secret' && listed(row, d)) }))
     .filter(sec => sec.defs.length > 0);
-}
-
-// 同步草稿：为 chosen(当前选中的组件)中无草稿的组件创建草稿；已有草稿的组件(含下拉中已取消选择的)的设置在其他位置修改时，
-// 草稿中未编辑的项同步更新；不在 rows 中(已卸载)的组件的草稿予以清除
-export function syncChosen(drafts: ChosenDrafts, chosen: readonly ComponentRow[], rows: readonly ComponentRow[]): void {
-  for (const r of chosen) drafts[r.id] ??= { draft: clone(r.config), saved: clone(r.config) };
-  for (const [id, had] of Object.entries(drafts)) {
-    const r = rows.find(x => x.id === id);
-    if (!r) {
-      delete drafts[id];
-      continue;
-    }
-    for (const [k, v] of Object.entries(r.config)) if (same(had.draft[k], had.saved[k])) had.draft[k] = clone(v);
-    had.saved = clone(r.config);
-  }
-}
-
-// 一个组件的草稿里改了的键(和它保存着的设置比)；它没有草稿时是空的
-export function chosenDirty(drafts: Readonly<ChosenDrafts>, row: ComponentRow): string[] {
-  const had = drafts[row.id];
-  return had ? Object.keys(had.draft).filter(k => !same(had.draft[k], row.config[k])) : [];
-}
-
-// 有改动的草稿各生成一条设置改动，按创建草稿的顺序；包含下拉中已取消选择的组件的改动，每个组件仅一条
-export function chosenPatches(drafts: Readonly<ChosenDrafts>, rows: readonly ComponentRow[]): ConfigsPatch[] {
-  return Object.entries(drafts).flatMap(([id, had]) => {
-    const r = rows.find(x => x.id === id);
-    const keys = r ? chosenDirty(drafts, r) : [];
-    return keys.length ? [{ kind: 'configs' as const, id, values: Object.fromEntries(keys.map(k => [k, had.draft[k]])) }] : [];
-  });
-}
-
-// 组件详情中的选用组件部分
-export interface Chosen {
-  rows: ComputedRef<ComponentRow[]>;       // 选中着的组件，详情里各一节
-  changes: ComputedRef<ConfigsPatch[]>;    // 各草稿里要提交的改动(chosenPatches)
-  valuesOf(r: ComponentRow): Record<string, unknown>;   // 组件设置节显示的值：其草稿，无草稿时为已保存的设置
-  dirtyOf(r: ComponentRow): string[];      // 一个组件的草稿里改了的键
-  set(r: ComponentRow, key: string, v: unknown): void;   // 修改组件草稿中的一项；无草稿时忽略
-  reset(): void;                           // 清空全部草稿，并按当前选中的组件重新生成
-}
-
-// 持有选用的组件的草稿：owner 是正在显示的组件，draft 是它的草稿，all 是组件列表(三个都是响应式的)。
-// 选中的组件变化、有草稿的组件设置在其他位置修改或组件卸载时，同步草稿(syncChosen)
-export function useChosen(owner: () => ComponentRow, draft: Readonly<Record<string, unknown>>, all: () => readonly ComponentRow[]): Chosen {
-  const drafts = reactive<ChosenDrafts>({});
-  const rows = computed(() => chosenRows(owner(), draft, all()));
-  watch(
-    () => [rows.value.map(r => r.id), Object.keys(drafts).map(id => all().find(r => r.id === id)?.config)],
-    () => syncChosen(drafts, rows.value, all()),
-    { immediate: true, deep: true },
-  );
-  return {
-    rows,
-    changes: computed(() => chosenPatches(drafts, all())),
-    valuesOf: r => drafts[r.id]?.draft ?? r.config,
-    dirtyOf: r => chosenDirty(drafts, r),
-    set(r, key, v) {
-      const had = drafts[r.id];
-      if (had) had.draft[key] = v;
-    },
-    reset() {
-      for (const id of Object.keys(drafts)) delete drafts[id];
-      syncChosen(drafts, rows.value, all());
-    },
-  };
-}
-
-// 保存设置的步骤依次为：逐个保存组件 id 的 secret(去除首尾空白)，一次提交其修改的设置 values(无改动时省略)，
-// 最后提交各选用组件的改动 chosen
-export function saveSteps(id: string, secrets: Readonly<Record<string, string>>, values: Record<string, unknown>, chosen: readonly ConfigsPatch[]): SaveStep[] {
-  return [
-    ...Object.entries(secrets).map(([key, value]) => ({ kind: 'secret' as const, id, key, value: value.trim() })),
-    ...(Object.keys(values).length ? [{ kind: 'configs' as const, id, values }] : []),
-    ...chosen,
-  ];
 }
 
 // 保存着的选用关系里一条的标识：服务名和选中的组件

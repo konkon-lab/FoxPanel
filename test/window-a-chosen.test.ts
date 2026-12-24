@@ -2,9 +2,9 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { effectScope, nextTick, reactive } from 'vue';
 import {
-  chosenDirty, chosenPatches, chosenRows, chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, slotNotices, syncChosen, useChosen,
-  type Chosen, type ChosenDrafts,
+  chosenRows, chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, serviceNotices, slotNotices,
 } from '../components/window-components/src/chosen.ts';
+import { dirtyKeys, draftPatches, saveSteps, syncDrafts, useDrafts, type Drafts, type SettingsDrafts } from '../components/window-components/src/drafts.ts';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 
 const provider = (key: string, service: string): SettingDef => ({ key, type: 'provider', label: key, service, default: '' });
@@ -45,50 +45,57 @@ test('选用的组件：几个设置项选了同一个组件时只出一次，�
   assert.deepEqual(ids(chosenRows(owner, { main: 'tts', backup: 'a' }, all)), ['a']);
 });
 
-test('草稿的建立：选中的组件各取一份，和保存着的设置互不相干', () => {
+test('草稿的建立：各组件一份，和保存着的设置互不相干', () => {
   const all = rows();
-  const drafts: ChosenDrafts = {};
-  syncChosen(drafts, [find(all, 'a')], all);
+  const drafts: Drafts = {};
+  syncDrafts(drafts, [find(all, 'a')], all);
   assert.deepEqual(drafts, { a: { draft: { speed: 1, voice: 'x', list: [{ id: '1' }] }, saved: { speed: 1, voice: 'x', list: [{ id: '1' }] } } });
   assert.notEqual(drafts['a']?.draft, find(all, 'a').config);
   assert.notEqual(drafts['a']?.draft['list'], find(all, 'a').config['list']);
-  assert.deepEqual(chosenDirty(drafts, find(all, 'a')), []);
-  assert.deepEqual(chosenDirty(drafts, find(all, 'b')), []);
-  assert.deepEqual(chosenPatches(drafts, all), []);
+  assert.deepEqual(dirtyKeys(drafts, find(all, 'a')), []);
+  assert.deepEqual(dirtyKeys(drafts, find(all, 'b')), []);
+  assert.deepEqual(draftPatches(drafts, all), []);
 
   // 再次同步时不重新读取已有草稿
   const had = drafts['a'];
   assert.ok(had);
   had.draft['speed'] = 1.5;
-  syncChosen(drafts, [find(all, 'a'), find(all, 'b')], all);
+  syncDrafts(drafts, [find(all, 'a'), find(all, 'b')], all);
   assert.equal(drafts['a']?.draft['speed'], 1.5);
   assert.deepEqual(Object.keys(drafts), ['a', 'b']);
-  assert.deepEqual(chosenDirty(drafts, find(all, 'a')), ['speed']);
+  assert.deepEqual(dirtyKeys(drafts, find(all, 'a')), ['speed']);
 });
 
 test('草稿的跟随：设置在别处改了时未修改的项随之更新，已修改的项保留', () => {
   const all = rows();
   const a = find(all, 'a');
-  const drafts: ChosenDrafts = {};
-  syncChosen(drafts, [a], all);
+  const drafts: Drafts = {};
+  syncDrafts(drafts, [a], all);
   const had = drafts['a'];
   assert.ok(had);
   had.draft['speed'] = 1.5;
 
   a.config = { speed: 3, voice: 'y', list: [{ id: '2' }], extra: true };
-  syncChosen(drafts, [a], all);
+  syncDrafts(drafts, [a], all);
   assert.deepEqual(had.draft, { speed: 1.5, voice: 'y', list: [{ id: '2' }], extra: true });
   assert.deepEqual(had.saved, a.config);
   assert.notEqual(had.saved, a.config);
-  assert.deepEqual(chosenDirty(drafts, a), ['speed']);
+  assert.deepEqual(dirtyKeys(drafts, a), ['speed']);
 
   // 别处保存的值和草稿里的一样时：该项不计为改动，之后继续跟随
   a.config = { ...a.config, speed: 1.5 };
-  syncChosen(drafts, [a], all);
-  assert.deepEqual(chosenDirty(drafts, a), []);
+  syncDrafts(drafts, [a], all);
+  assert.deepEqual(dirtyKeys(drafts, a), []);
   a.config = { ...a.config, speed: 4 };
-  syncChosen(drafts, [a], all);
+  syncDrafts(drafts, [a], all);
   assert.equal(had.draft['speed'], 4);
+
+  // 清单里已不存在的设置项(开发中的组件改了清单)：不论改过没有均移除，不计为改动
+  had.draft['voice'] = 'w';
+  a.config = { speed: 4 };
+  syncDrafts(drafts, [a], all);
+  assert.deepEqual(had.draft, { speed: 4 });
+  assert.deepEqual(draftPatches(drafts, all), []);
 });
 
 test('下拉框中被替换的组件：保留草稿并继续跟随，它的改动仍然算没保存并被提交', () => {
@@ -96,23 +103,23 @@ test('下拉框中被替换的组件：保留草稿并继续跟随，它的改�
   const owner = find(all, 'tts');
   const a = find(all, 'a');
   const b = find(all, 'b');
-  const drafts: ChosenDrafts = {};
+  const drafts: Drafts = {};
   const draft: Record<string, unknown> = { main: 'a' };
-  syncChosen(drafts, chosenRows(owner, draft, all), all);
+  syncDrafts(drafts, chosenRows(owner, draft, all), all);
   const hadA = drafts['a'];
   assert.ok(hadA);
   hadA.draft['speed'] = 1.5;
 
   // 下拉从 a 换成 b
   draft['main'] = 'b';
-  syncChosen(drafts, chosenRows(owner, draft, all), all);
+  syncDrafts(drafts, chosenRows(owner, draft, all), all);
   assert.deepEqual(Object.keys(drafts), ['a', 'b']);
-  assert.deepEqual(chosenDirty(drafts, a), ['speed']);
-  assert.deepEqual(chosenPatches(drafts, all), [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
+  assert.deepEqual(dirtyKeys(drafts, a), ['speed']);
+  assert.deepEqual(draftPatches(drafts, all), [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
 
-  // a 的设置在别处改了：没改过的项照样跟着变
+  // a 的设置在别处改了：未修改的项仍随之更新
   a.config = { ...a.config, voice: 'z' };
-  syncChosen(drafts, chosenRows(owner, draft, all), all);
+  syncDrafts(drafts, chosenRows(owner, draft, all), all);
   assert.equal(hadA.draft['voice'], 'z');
   assert.equal(hadA.draft['speed'], 1.5);
 
@@ -120,62 +127,58 @@ test('下拉框中被替换的组件：保留草稿并继续跟随，它的改�
   const hadB = drafts['b'];
   assert.ok(hadB);
   hadB.draft['speed'] = 0.5;
-  assert.deepEqual(chosenPatches(drafts, all), [
+  assert.deepEqual(draftPatches(drafts, all), [
     { kind: 'configs', id: 'a', values: { speed: 1.5 } },
     { kind: 'configs', id: 'b', values: { speed: 0.5 } },
   ]);
 
   // 下拉换回「未选择」：改动还在
   draft['main'] = '';
-  syncChosen(drafts, chosenRows(owner, draft, all), all);
-  assert.deepEqual(chosenPatches(drafts, all).map(p => p.id), ['a', 'b']);
+  syncDrafts(drafts, chosenRows(owner, draft, all), all);
+  assert.deepEqual(draftPatches(drafts, all).map(p => p.id), ['a', 'b']);
   assert.equal(b.config['speed'], 2);
 });
 
 test('有草稿的组件卸载了：草稿不留，也不提交', () => {
   const all = rows();
-  const drafts: ChosenDrafts = {};
-  syncChosen(drafts, [find(all, 'a'), find(all, 'b')], all);
+  const drafts: Drafts = {};
+  syncDrafts(drafts, [find(all, 'a'), find(all, 'b')], all);
   const hadA = drafts['a'];
   assert.ok(hadA);
   hadA.draft['speed'] = 9;
   const left = all.filter(r => r.id !== 'a');
-  assert.deepEqual(chosenPatches(drafts, left), []);
-  syncChosen(drafts, [find(left, 'b')], left);
+  assert.deepEqual(draftPatches(drafts, left), []);
+  syncDrafts(drafts, [find(left, 'b')], left);
   assert.deepEqual(Object.keys(drafts), ['b']);
 });
 
 test('要提交的改动：一个组件一条，只带改了的键；改回原值的不提交', () => {
   const all = rows();
   const a = find(all, 'a');
-  const drafts: ChosenDrafts = {};
+  const drafts: Drafts = {};
   // 两个设置项选了同一个组件：一份草稿
-  syncChosen(drafts, chosenRows(find(all, 'tts'), { main: 'a', backup: 'a' }, all), all);
+  syncDrafts(drafts, chosenRows(find(all, 'tts'), { main: 'a', backup: 'a' }, all), all);
   assert.deepEqual(Object.keys(drafts), ['a']);
   const had = drafts['a'];
   assert.ok(had);
   had.draft['voice'] = 'y';
   had.draft['list'] = [{ id: '1' }, { id: '2' }];
-  assert.deepEqual(chosenDirty(drafts, a), ['voice', 'list']);
-  assert.deepEqual(chosenPatches(drafts, all), [{ kind: 'configs', id: 'a', values: { voice: 'y', list: [{ id: '1' }, { id: '2' }] } }]);
+  assert.deepEqual(dirtyKeys(drafts, a), ['voice', 'list']);
+  assert.deepEqual(draftPatches(drafts, all), [{ kind: 'configs', id: 'a', values: { voice: 'y', list: [{ id: '1' }, { id: '2' }] } }]);
   had.draft['voice'] = 'x';
   had.draft['list'] = [{ id: '1' }];
-  assert.deepEqual(chosenPatches(drafts, all), []);
+  assert.deepEqual(draftPatches(drafts, all), []);
 });
 
-test('保存的顺序：secret 逐个，本组件的设置一次，再是选用的组件', () => {
-  const chosen = [{ kind: 'configs' as const, id: 'a', values: { speed: 1.5 } }, { kind: 'configs' as const, id: 'b', values: { speed: 0.5 } }];
-  assert.deepEqual(saveSteps('tts', { apiKey: '  sk-1 ', token: '' }, { main: 'b', volume: 0.5 }, chosen), [
+test('保存的顺序：secret 逐个，再逐条提交各组件的改动', () => {
+  const changes = [{ kind: 'configs' as const, id: 'tts', values: { main: 'b', volume: 0.5 } }, { kind: 'configs' as const, id: 'b', values: { speed: 0.5 } }];
+  assert.deepEqual(saveSteps('tts', { apiKey: '  sk-1 ', token: '' }, changes), [
     { kind: 'secret', id: 'tts', key: 'apiKey', value: 'sk-1' },
     { kind: 'secret', id: 'tts', key: 'token', value: '' },
-    { kind: 'configs', id: 'tts', values: { main: 'b', volume: 0.5 } },
-    { kind: 'configs', id: 'a', values: { speed: 1.5 } },
-    { kind: 'configs', id: 'b', values: { speed: 0.5 } },
+    ...changes,
   ]);
-  // 本组件无改动时不含该步骤
-  assert.deepEqual(saveSteps('tts', {}, {}, chosen), chosen);
-  assert.deepEqual(saveSteps('tts', { apiKey: 'k' }, {}, []), [{ kind: 'secret', id: 'tts', key: 'apiKey', value: 'k' }]);
-  assert.deepEqual(saveSteps('tts', {}, {}, []), []);
+  assert.deepEqual(saveSteps('tts', { apiKey: 'k' }, []), [{ kind: 'secret', id: 'tts', key: 'apiKey', value: 'k' }]);
+  assert.deepEqual(saveSteps('tts', {}, []), []);
 });
 
 test('保存着的选用关系：服务名和组件都一样的只留一条，选中的组件各一行', () => {
@@ -347,94 +350,119 @@ test('选用的组件的各节：列密钥以外、说要列的设置项，一�
   assert.deepEqual(chosenSections([], () => true), []);
 });
 
-// 详情页中的选用部分：组件列表、正在显示的 tts 和它的草稿都是响应式的；测试结束时停掉监听
-function page(t: TestContext, draftValues: Record<string, unknown>): { all: ComponentRow[]; draft: Record<string, unknown>; chosen: Chosen } {
-  const all = reactive(rows());
-  const draft = reactive<Record<string, unknown>>(draftValues);
+// 正在查看 tts 的详情：config 为它保存着的设置，组件列表是响应式的；测试结束时停止监听
+function page(t: TestContext, config: Record<string, unknown>): { all: ComponentRow[]; tts: ComponentRow; drafts: SettingsDrafts } {
+  const all = reactive(rows().map(r => (r.id === 'tts' ? { ...r, config } : r)));
   const scope = effectScope();
   t.after(() => scope.stop());
-  const chosen = scope.run(() => useChosen(() => find(all, 'tts'), draft, () => all)) ?? assert.fail('没有建出来');
-  return { all, draft, chosen };
+  const drafts = scope.run(() => useDrafts(() => find(all, 'tts'), () => all)) ?? assert.fail('没有建出来');
+  return { all, tts: find(all, 'tts'), drafts };
 }
 
-test('useChosen：选中的组件各一节，值取自草稿；改了的项算没保存', async t => {
-  const { all, draft, chosen } = page(t, { main: 'a', backup: 'a' });
-  const a = find(all, 'a');
-  assert.deepEqual(ids(chosen.rows.value), ['a']);
-  assert.deepEqual(chosen.valuesOf(a), a.config);
-  assert.notEqual(chosen.valuesOf(a), a.config);
-  assert.equal(chosen.changes.value.length, 0);
+test('useDrafts：设置在别处改了时，正在查看的组件和选用的组件一样，未编辑的项更新、已编辑的项保留，只提交编辑过的项', async t => {
+  const { all, tts: owner, drafts } = page(t, { main: 'a', backup: '', volume: 1, rate: 1 });
+  drafts.set(owner, 'volume', 0.5);
+  drafts.set(find(all, 'a'), 'speed', 1.5);
 
-  chosen.set(a, 'speed', 1.5);
-  assert.equal(chosen.valuesOf(a)['speed'], 1.5);
+  owner.config = { main: 'a', backup: '', volume: 0.8, rate: 2 };
+  find(all, 'a').config = { speed: 3, voice: 'y' };
+  await nextTick();
+  assert.deepEqual(drafts.valuesOf(owner), { main: 'a', backup: '', volume: 0.5, rate: 2 });
+  assert.deepEqual(drafts.valuesOf(find(all, 'a')), { speed: 1.5, voice: 'y' });
+  assert.deepEqual([drafts.dirtyOf(owner), drafts.dirtyOf(find(all, 'a'))], [['volume'], ['speed']]);
+  assert.deepEqual(drafts.changes.value, [{ kind: 'configs', id: 'tts', values: { volume: 0.5 } }, { kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
+});
+
+test('useDrafts：选用的组件在别处换了，未编辑的下拉随之更新，换上的组件有自己的草稿', async t => {
+  const { all, tts: owner, drafts } = page(t, { main: 'a' });
+  owner.config = { main: 'b' };
+  await nextTick();
+  assert.deepEqual([drafts.valuesOf(owner)['main'], ids(drafts.chosen.value)], ['b', ['b']]);
+  assert.deepEqual(drafts.changes.value, []);
+  drafts.set(find(all, 'b'), 'speed', 0.5);
+  assert.deepEqual(drafts.changes.value, [{ kind: 'configs', id: 'b', values: { speed: 0.5 } }]);
+});
+
+test('useDrafts：选中的组件各一节，值取自草稿；改了的项算没保存', async t => {
+  const { all, tts: owner, drafts } = page(t, { main: 'a', backup: 'a' });
+  const a = find(all, 'a');
+  assert.deepEqual(ids(drafts.chosen.value), ['a']);
+  assert.deepEqual(drafts.valuesOf(a), a.config);
+  assert.notEqual(drafts.valuesOf(a), a.config);
+  assert.equal(drafts.changes.value.length, 0);
+
+  drafts.set(a, 'speed', 1.5);
+  assert.equal(drafts.valuesOf(a)['speed'], 1.5);
   assert.equal(a.config['speed'], 1);
-  assert.deepEqual(chosen.dirtyOf(a), ['speed']);
-  assert.deepEqual(chosen.changes.value, [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
+  assert.deepEqual(drafts.dirtyOf(a), ['speed']);
+  assert.deepEqual(drafts.changes.value, [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
 
   // 没选中过的组件没有草稿：显示已保存的设置，对其修改不予记录
   const b = find(all, 'b');
-  chosen.set(b, 'speed', 9);
-  assert.equal(chosen.valuesOf(b), b.config);
-  assert.deepEqual(chosen.dirtyOf(b), []);
+  drafts.set(b, 'speed', 9);
+  assert.equal(drafts.valuesOf(b), b.config);
+  assert.deepEqual(drafts.dirtyOf(b), []);
   assert.equal(b.config['speed'], 2);
 
-  // 另一个设置项选了 b：多一节
-  draft['backup'] = 'b';
+  // 另一个设置项选了 b：多一节；正在查看的组件的改动在最前
+  drafts.set(owner, 'backup', 'b');
   await nextTick();
-  assert.deepEqual(ids(chosen.rows.value), ['a', 'b']);
-  chosen.set(b, 'speed', 0.5);
-  assert.deepEqual(chosen.changes.value.map(p => p.id), ['a', 'b']);
+  assert.deepEqual(ids(drafts.chosen.value), ['a', 'b']);
+  drafts.set(b, 'speed', 0.5);
+  assert.deepEqual(drafts.changes.value.map(p => p.id), ['tts', 'a', 'b']);
 });
 
-test('useChosen：下拉换走后前一个组件的改动仍然算没保存并被提交，它的设置在别处改了照样跟随', async t => {
-  const { all, draft, chosen } = page(t, { main: 'a' });
+test('useDrafts：下拉换走后前一个组件的改动仍然算没保存并被提交，它的设置在别处改了时仍跟随', async t => {
+  const { all, tts: owner, drafts } = page(t, { main: 'a' });
   const a = find(all, 'a');
-  chosen.set(a, 'speed', 1.5);
+  drafts.set(a, 'speed', 1.5);
 
-  draft['main'] = 'b';
+  drafts.set(owner, 'main', 'b');
   await nextTick();
-  assert.deepEqual(ids(chosen.rows.value), ['b']);
-  assert.deepEqual(chosen.changes.value, [{ kind: 'configs', id: 'a', values: { speed: 1.5 } }]);
-  chosen.set(find(all, 'b'), 'speed', 0.5);
-  assert.deepEqual(chosen.changes.value, [
+  assert.deepEqual(ids(drafts.chosen.value), ['b']);
+  drafts.set(find(all, 'b'), 'speed', 0.5);
+  assert.deepEqual(drafts.changes.value, [
+    { kind: 'configs', id: 'tts', values: { main: 'b' } },
     { kind: 'configs', id: 'a', values: { speed: 1.5 } },
     { kind: 'configs', id: 'b', values: { speed: 0.5 } },
   ]);
 
   // 下拉换到「未选择」：两个组件的改动都还在
-  draft['main'] = '';
+  drafts.set(owner, 'main', '');
   await nextTick();
-  assert.deepEqual(chosen.rows.value, []);
-  assert.deepEqual(chosen.changes.value.map(p => p.id), ['a', 'b']);
+  assert.deepEqual(drafts.chosen.value, []);
+  assert.deepEqual(drafts.changes.value.map(p => p.id), ['tts', 'a', 'b']);
 
   // 换走的 a 的设置在别处改了
   a.config['voice'] = 'z';
   await nextTick();
-  assert.equal(chosen.valuesOf(a)['voice'], 'z');
-  assert.equal(chosen.valuesOf(a)['speed'], 1.5);
+  assert.equal(drafts.valuesOf(a)['voice'], 'z');
+  assert.equal(drafts.valuesOf(a)['speed'], 1.5);
   // 别处保存了和草稿一样的值：a 没有要提交的改动
   a.config['speed'] = 1.5;
   await nextTick();
-  assert.deepEqual(chosen.changes.value.map(p => p.id), ['b']);
+  assert.deepEqual(drafts.changes.value.map(p => p.id), ['tts', 'b']);
 });
 
-test('useChosen：有草稿的组件卸载了，它的改动不提交；reset 清除全部草稿，按当前选中的组件重新读取', async t => {
-  const { all, draft, chosen } = page(t, { main: 'a', backup: 'b' });
-  chosen.set(find(all, 'a'), 'speed', 1.5);
-  chosen.set(find(all, 'b'), 'speed', 0.5);
-  draft['main'] = '';
+test('useDrafts：有草稿的组件卸载了，它的改动不提交；reset 清除全部草稿，按已保存的设置重新读取', async t => {
+  const { all, tts: owner, drafts } = page(t, { main: 'a', backup: 'b' });
+  drafts.set(find(all, 'a'), 'speed', 1.5);
+  drafts.set(find(all, 'b'), 'speed', 0.5);
+  drafts.set(owner, 'main', '');
   await nextTick();
-  assert.deepEqual(chosen.changes.value.map(p => p.id), ['a', 'b']);
+  assert.deepEqual(drafts.changes.value.map(p => p.id), ['tts', 'a', 'b']);
 
   all.splice(all.findIndex(r => r.id === 'a'), 1);
   await nextTick();
-  assert.deepEqual(chosen.changes.value.map(p => p.id), ['b']);
+  assert.deepEqual(drafts.changes.value.map(p => p.id), ['tts', 'b']);
 
   const b = find(all, 'b');
-  chosen.reset();
-  assert.equal(chosen.changes.value.length, 0);
-  assert.deepEqual(chosen.valuesOf(b), b.config);
-  assert.notEqual(chosen.valuesOf(b), b.config);
-  chosen.set(b, 'speed', 3);
-  assert.deepEqual(chosen.changes.value, [{ kind: 'configs', id: 'b', values: { speed: 3 } }]);
+  drafts.reset();
+  assert.equal(drafts.changes.value.length, 0);
+  assert.deepEqual(drafts.valuesOf(owner), { main: 'a', backup: 'b' });
+  assert.deepEqual(ids(drafts.chosen.value), ['b']);
+  assert.deepEqual(drafts.valuesOf(b), b.config);
+  assert.notEqual(drafts.valuesOf(b), b.config);
+  drafts.set(b, 'speed', 3);
+  assert.deepEqual(drafts.changes.value, [{ kind: 'configs', id: 'b', values: { speed: 3 } }]);
 });

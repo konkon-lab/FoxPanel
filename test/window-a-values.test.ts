@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clone, dropsAfter, moveNear, readTag, same, writeDraft, type DraftChange } from '../components/window-components/src/values.ts';
+import { clone, dropsAfter, moveNear, readTag, same, writeSecret } from '../components/window-components/src/values.ts';
 import { hasProtected, isProtected } from '../components/_shared/window/protect.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 
@@ -25,35 +25,14 @@ test('same：按序列化为 JSON 后的结果比较，不看是不是同一个�
   assert.equal(same(undefined, undefined), true);
 });
 
-test('writeDraft：仅接受当前显示组件的改动', () => {
-  const config: Record<string, unknown> = { volume: 0.5 };
-  const secrets: Record<string, string> = {};
-  // 详情页已经换到 yanuo.b，不接受 yanuo.a 的滑块卸载前提交的值(两个组件都有 volume 也一样)
-  writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.a', key: 'volume', value: 0.9, secret: false });
-  writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.a', key: 'speed', value: 2, secret: false });
-  writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.a', key: 'apiKey', value: 'sk-a', secret: true });
-  assert.deepEqual(config, { volume: 0.5 });
-  assert.deepEqual(secrets, {});
-
-  writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.b', key: 'volume', value: 0.9, secret: false });
-  writeDraft(config, secrets, 'yanuo.b', { owner: 'yanuo.b', key: 'voices', value: ['x'], secret: false });
-  assert.deepEqual(config, { volume: 0.9, voices: ['x'] });
-  assert.deepEqual(secrets, {});
-});
-
-test('writeDraft：secret 输入的字记在 secrets(空字符串 = 清除)，值不是字符串时撤销输入', () => {
-  const config: Record<string, unknown> = {};
-  const secrets: Record<string, string> = {};
-  const change = (value: unknown, owner = 'yanuo.a'): DraftChange => ({ owner, key: 'apiKey', value, secret: true });
-  writeDraft(config, secrets, 'yanuo.a', change('sk-1'));
-  assert.deepEqual(secrets, { apiKey: 'sk-1' });
-  writeDraft(config, secrets, 'yanuo.a', change(''));
-  assert.deepEqual(secrets, { apiKey: '' });
-  writeDraft(config, secrets, 'yanuo.a', change(undefined, 'yanuo.b'));
-  assert.deepEqual(secrets, { apiKey: '' });
-  writeDraft(config, secrets, 'yanuo.a', change(undefined));
-  assert.deepEqual(secrets, {});
-  assert.deepEqual(config, {});
+test('writeSecret：记录输入的字(空字符串 = 清除)，值不是字符串时撤销输入', () => {
+  const secrets: Record<string, string> = { token: 't' };
+  writeSecret(secrets, 'apiKey', 'sk-1');
+  assert.deepEqual(secrets, { token: 't', apiKey: 'sk-1' });
+  writeSecret(secrets, 'apiKey', '');
+  assert.deepEqual(secrets, { token: 't', apiKey: '' });
+  writeSecret(secrets, 'apiKey', undefined);
+  assert.deepEqual(secrets, { token: 't' });
 });
 
 test('dropsAfter：往下拖落在目标后面，往上拖或不在这个列表里落在前面', () => {
