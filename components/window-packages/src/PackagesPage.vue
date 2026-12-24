@@ -1,6 +1,6 @@
 <!-- 依赖管理：标题行(全部更新、应用更改、手动添加、刷新)；通栏表格 组件 / 本地版本 / 目标版本 / 操作。
-     每个组合包占一行(包名和组件数)，更换版本和移除均以整个组合包为单位执行；不能使用的包各占一行，点名字打开组件页的「不能使用」。
-     从 npm 安装的组件可选择仓库中能用于当前程序的版本(新版本在前)，「全部更新」将各组件更新至其中最新的版本；
+     每个组合包占一行(包名和组件数)，更换版本和移除均以整个组合包为单位执行；不能使用的包各占一行，版本旁标「不能使用」，点名字打开组件页的「不能使用」。
+     从 npm 安装的组件可选择仓库中能用于当前程序的版本(新版本在前；不能用于当前程序的附原因，不能选)，「全部更新」将各组件更新至其中最新的版本；
      修改目标版本或选择「移除」后该行标记为已更改，点击「修改」或「应用更改」后生效；开发文件夹中的组件不可在此修改，保护名单内的组件不提供「移除」 -->
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
@@ -11,7 +11,7 @@ import { t } from './i18n.ts';
 import type { ComponentRow, MarketVersion } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
 import { listText } from '../../_shared/window/i18n.ts';
-import { BROKEN_KEY, failureText } from '../../_shared/window/unusable.ts';
+import { BROKEN_KEY, failureText, reasonText, versionLabel } from '../../_shared/window/unusable.ts';
 import { applyTarget, entriesOf, isLatest, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
@@ -64,8 +64,10 @@ const targetOf = (e: Entry): string | null => target[e.key] ?? e.version;
 const changed = (e: Entry): boolean => targetOf(e) !== e.version;
 // 已更改的行：版本下拉的边线和文字用强调色
 const CHANGED = { peers: { InternalSelection: { border: '1px solid var(--accent)', textColor: 'var(--accent)' } } };
-const options = (e: Entry): { value: string; label: string; disabled: boolean }[] => targetValues(e, versions)
-  .map(({ value: v, reason }) => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : v, disabled: reason !== null }));
+// 「目标版本」的各项；不能用于当前程序的版本附原因，不能选
+const options = (e: Entry): { value: string; label: string; disabled: boolean }[] => targetValues(e, versions).map(({ value: v, reason }) => ({
+  value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : versionLabel({ version: v, reason }), disabled: reason !== null,
+}));
 const changes = computed(() => rows.value.filter(changed));
 const updatable = computed(() => rows.value.filter(e => update(e) !== null));
 
@@ -142,7 +144,9 @@ async function refresh(): Promise<void> {
               <span class="id">{{ idOf(e) }}</span>
             </td>
             <td class="mono">
-              {{ e.version ?? '—' }}<template v-if="e.dev"> ({{ t('pk.devFolder') }})</template>
+              {{ e.version ?? '—' }}
+              <span v-if="e.broken" class="bad" :title="reasonText(e.broken.reason)"> ({{ t('comp.unusable.title') }})</span>
+              <template v-if="e.dev"> ({{ t('pk.devFolder') }})</template>
               <span v-else-if="update(e)" class="new"> ({{ t('pk.outdated') }})</span>
               <span v-else-if="isLatest(e, versions)" class="dim"> ({{ t('pk.latest') }})</span>
             </td>
@@ -150,7 +154,7 @@ async function refresh(): Promise<void> {
               <span v-if="e.dev" class="dim">—</span>
               <n-select
                 v-else class="sel mono" size="small" :theme-overrides="changed(e) ? CHANGED : {}" :value="targetOf(e)" :options="options(e)"
-                :aria-label="t('pk.targetOf', { name: titleOf(e) })" @update:value="(v: string) => (target[e.key] = v)"
+                :consistent-menu-width="false" placement="bottom-start" :aria-label="t('pk.targetOf', { name: titleOf(e) })" @update:value="(v: string) => (target[e.key] = v)"
               />
             </td>
             <td>
@@ -254,6 +258,10 @@ td:first-child {
 }
 .new {
   color: var(--accent);
+}
+.bad {
+  color: var(--error);
+  cursor: help;
 }
 .sel {
   width: 180px;

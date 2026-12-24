@@ -1,4 +1,4 @@
-// 不能使用的包在组件页、市场页的显示和操作：页面挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts，文案为简体中文，程序版本为 0.5.0。
+// 不能使用的包在组件页、市场页、依赖管理页的显示和操作：页面挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts，文案为简体中文，程序版本为 0.5.0。
 // 这个文件同时是页面代码里的 naive-ui，所以页面在各测试里用 load() 加载。
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +27,10 @@ registerHooks({
 
 // 各页面注册的文案合成一份
 const texts: Record<string, string> = {};
-for (const { messages } of [await import('../components/window-components/src/i18n.ts'), await import('../components/window-market/src/i18n.ts')]) {
+const pages = [
+  await import('../components/window-components/src/i18n.ts'), await import('../components/window-market/src/i18n.ts'), await import('../components/window-packages/src/i18n.ts'),
+];
+for (const { messages } of pages) {
   for (const bundle of messages) Object.assign(texts, bundle['zh-Hans']);
 }
 define({ 'zh-Hans': texts } as Messages);
@@ -292,4 +295,29 @@ test('安装确认框：列出仓库的各版本，不适用的附原因、不�
   assert.deepEqual(seen(), ['3.2.0', false, 'GPL', ['not found', earlier('3.2.0')]]);
   await click(ok());
   assert.deepEqual(npmOps, [{ op: 'add', name: item.name, version: '3.2.0' }]);
+});
+
+test('依赖管理页：不能使用的包占一行，版本旁标「不能使用」并带原因；目标版本里不适用于当前程序的附原因、不能选，选了适用的版本后更换', async () => {
+  const appOld = { kind: 'appOld', needs: '0.7.0' } as const;
+  const appNew = { kind: 'appNew', range: '^0.4.0' } as const;
+  store.comps.unusable = [brokenOf('lyrics', appNew), brokenOf('mine', { kind: 'missing' }, { npm: null, dev: true, version: null })];
+  const versions: MarketVersion[] = [{ version: '3.0.0', reason: appOld }, { version: '2.0.0', reason: null }, { version: '1.0.0', reason: appNew }];
+  market.info = name => ({ name, version: '2.0.0', versions, license: '', readme: '', content: null, blocked: { kind: 'unusable', reason: appOld } });
+  const root = mount(await load('../components/window-packages/src/PackagesPage.vue'));
+  await flush();
+  const rows = byClass(root, 'pkg').map(n => [textOf(byTag(n, 'td')[1]!).replace(/\s+/g, ' ').trim(), byClass(n, 'bad')[0]?.props['title']]);
+  assert.deepEqual(rows, [
+    ['1.0.0 (不能使用) (可更新)', '不适用于当前的程序 0.5.0(适用范围：^0.4.0)。'],
+    ['— (不能使用) (开发文件夹)', '没有写明适用的程序版本，不能使用。'],
+  ]);
+  const [select, ...others] = byTag(root, 'n-select');
+  assert.ok(select && others.length === 0);
+  assert.deepEqual(select.props['options'], [
+    { value: '3.0.0', label: '3.0.0 · 至少需要程序 0.7.0，当前为 0.5.0。', disabled: true },
+    { value: '2.0.0', label: '2.0.0', disabled: false }, { value: '1.0.0', label: '1.0.0 (当前)', disabled: false }, { value: '__remove', label: '移除', disabled: false },
+  ]);
+  fire(select, 'onUpdate:value', '2.0.0');
+  await flush();
+  await click(byTag(root, 'n-button')[0]);
+  assert.deepEqual(npmOps, [{ op: 'add', name: 'foxpanel-component-lyrics', version: '2.0.0' }]);
 });
