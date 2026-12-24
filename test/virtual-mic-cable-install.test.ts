@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  type CableInstallIo, encodeCommand, installCable, launcherScript, powershellOf, readLaunched, SETUP_SWITCHES, SIGNER, type Spawned, systemRootOf, uninstallCable,
+  type CableInstallIo, encodeCommand, installCable, launcherScript, readLaunched, SETUP_SWITCHES, SIGNER, type Spawned, uninstallCable,
 } from '../src/main/virtual-mic/cable-install.ts';
+import { withSystemRoot } from './system-root.ts';
 
-const RUN = { systemRoot: 'C:\\Windows', exe: 'C:\\app\\vendor\\vbcable\\VBCABLE_Setup_x64.exe', hwnd: 0x1234n };
+const RUN = { exe: 'C:\\app\\vendor\\vbcable\\VBCABLE_Setup_x64.exe', hwnd: 0x1234n };
 
 // 假的依赖：spawned 是起进程的结果；presentAfter 次查询之后端点才出现(Infinity = 一直没有)
 function io(spawned: Spawned | Error, presentAfter = 0): CableInstallIo & { calls: [string, readonly string[]][]; waited: number; asked: number } {
@@ -26,13 +27,6 @@ function io(spawned: Spawned | Error, presentAfter = 0): CableInstallIo & { call
 }
 
 const out = (value: unknown): Spawned => ({ code: 0, stdout: JSON.stringify(value), stderr: '' });
-
-test('SystemRoot 的收窄和 PowerShell 的路径', () => {
-  assert.equal(systemRootOf('D:\\Win'), 'D:\\Win');
-  assert.equal(systemRootOf(undefined), 'C:\\Windows');
-  assert.equal(systemRootOf('Windows'), 'C:\\Windows');
-  assert.equal(powershellOf('C:\\Windows'), 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-});
 
 test('启动脚本：先查驱动装着没有，再核对签名，最后以管理员身份静默起安装程序并等它退出；路径里的单引号写两遍，句柄按有符号 64 位写', () => {
   const script = launcherScript({ ...RUN, exe: "C:\\it's\\VBCABLE_Setup_x64.exe", hwnd: 0xffff_ffff_ffff_fff0n }, 'install');
@@ -73,11 +67,12 @@ test('脚本结果的收窄：六种结果，unsigned、failed 要带说明；BO
   }
 });
 
-test('安装：不提权地起 PowerShell，脚本经 -EncodedCommand 交给它', async () => {
+test('安装：不提权地起系统自带的 PowerShell，脚本经 -EncodedCommand 交给它', async t => {
+  withSystemRoot(t, 'D:\\Win');
   const fake = io(out({ result: 'ran', installed: true }));
   await installCable(RUN, fake);
   const [file, args] = fake.calls[0] ?? ['', []];
-  assert.equal(file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  assert.equal(file, 'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
   assert.deepEqual(args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand']);
   assert.equal(args[5], encodeCommand(launcherScript(RUN, 'install')));
   assert.equal(fake.calls.length, 1);
@@ -121,6 +116,17 @@ test('安装：PowerShell 起不来、抛出、没给出结果时算 elevate 这
   const quoted = io(out({ result: 'ran', installed: true }));
   assert.equal((await installCable({ ...RUN, exe: 'C:\\a"b.exe' }, quoted)).kind, 'failed');
   assert.equal(quoted.calls.length, 0);
+});
+
+test('安装、卸载：环境变量 SystemRoot 不可用时按 elevate 这一步失败，写明变量名，不启动进程', async t => {
+  withSystemRoot(t, undefined);
+  for (const run of [installCable, uninstallCable]) {
+    const fake = io(out({ result: 'ran', installed: true }));
+    const outcome = await run(RUN, fake);
+    assert.ok(outcome.kind === 'failed' && outcome.step === 'elevate');
+    assert.match(outcome.error, /SystemRoot/);
+    assert.deepEqual(fake.calls, []);
+  }
 });
 
 test('卸载：脚本是卸载的那一份；设备没了是卸掉了，还在算 setup 这一步失败；没装着、没选「是」、签名不对各对到一种结果', async () => {

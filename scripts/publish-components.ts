@@ -15,7 +15,8 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readPackage } from '../src/main/components/preinstalled.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { packageIds, packDirs, TAR } from '../src/main/components/package.ts';
+import { packageIds, packDirs } from '../src/main/components/package.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 import { fitOf } from '../src/shared/version.ts';
@@ -187,7 +188,7 @@ function npmRegistry(tmp: string): Registry {
       fs.mkdirSync(dir);
       const file = path.join(dir, 'package.tgz');
       fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-      execFileSync(TAR, ['-xzf', file, '-C', dir], { windowsHide: true });
+      execFileSync(systemProgram('tar.exe'), ['-xzf', file, '-C', dir], { windowsHide: true });
       return path.join(dir, 'package');
     },
   };

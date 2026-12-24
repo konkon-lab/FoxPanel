@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { hasCode, missingFiles, readManifest, TAR } from '../src/main/components/package.ts';
+import { hasCode, missingFiles, readManifest } from '../src/main/components/package.ts';
 import type { MainComponent } from '../src/main/components/plans.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
-import { insideDir } from '../src/main/paths.ts';
+import { insideDir, systemProgram } from '../src/main/paths.ts';
 import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/public/components.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
@@ -162,7 +162,7 @@ test('文件路径不越出组件目录', () => {
 
 // 把 dir 打成 zip；inner = 包里多套一层文件夹
 function zip(dir: string, out: string, inner = false): string {
-  execFileSync(TAR, ['-a', '-cf', out, '-C', inner ? path.dirname(dir) : dir, inner ? path.basename(dir) : '.'], { windowsHide: true });
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', out, '-C', inner ? path.dirname(dir) : dir, inner ? path.basename(dir) : '.'], { windowsHide: true });
   return out;
 }
 
@@ -1371,13 +1371,13 @@ test('带代码和安装：只有面板入口的组件算带代码；panel.page 
   assert.ok(manifest.ok);
   assert.deepEqual([manifest.manifest.page, manifest.manifest.main, hasCode(manifest.manifest, path.join(src, 'a.clock'))], [undefined, undefined, true]);
   const zip = path.join(root, 'clock.zip');
-  execFileSync(TAR, ['-a', '-cf', zip, '-C', path.join(src, 'a.clock'), '.'], { windowsHide: true });
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', path.join(src, 'a.clock'), '.'], { windowsHide: true });
   const ok = zips.stage(zip);
   assert.ok(ok.ok && ok.code);
   zips.discard();
   fs.rmSync(path.join(src, 'a.clock', 'panel.js'));
   fs.rmSync(zip);
-  execFileSync(TAR, ['-a', '-cf', zip, '-C', path.join(src, 'a.clock'), '.'], { windowsHide: true });
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', path.join(src, 'a.clock'), '.'], { windowsHide: true });
   const missing = zips.stage(zip);
   assert.ok(!missing.ok && 'error' in missing);
   assert.match(missing.error, /panel\.page 指向的 panel\.js 不在包里/);

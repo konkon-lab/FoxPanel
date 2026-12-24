@@ -225,7 +225,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `failed`，`step` 是 `setup` | 安装程序运行并退出了，系统里没有驱动的设备(卸载时是设备还在) | 没装上(没卸掉) |
 | `failed`，`step` 是 `check` | 第 1 步查到驱动已经装着(卸载时是没装着) | 没运行安装程序 |
 | `failed`，`step` 是 `signature` | 第 2 步签名不对 | 没运行安装程序 |
-| `failed`，`step` 是 `elevate` | 路径里有双引号、PowerShell 起不来、脚本的输出不是约定的格式、安装程序起不来 | 没装 |
+| `failed`，`step` 是 `elevate` | 路径里有双引号、环境变量 `SystemRoot` 不可用、PowerShell 起不来、脚本的输出不是约定的格式、安装程序起不来 | 没装 |
 | `failed`，`step` 是 `unsupported` | 主窗口发了 `reinstall` | 后端不提供该操作，未执行 |
 | `failed`，`step` 是 `start` | 后端的 `install` 抛出(由核心填写) | 没装 |
 

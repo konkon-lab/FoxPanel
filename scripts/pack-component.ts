@@ -13,7 +13,8 @@ import { parseManifest, textOf } from '../src/shared/manifest.ts';
 import { KEYWORD, PACK_NAME, PACKAGE_NAME, packSummaryOf, SDK_PACKAGE, summaryOf } from '../src/shared/market.ts';
 import { PACK_FILE, type PackManifest, type PackMember } from '../src/shared/pack.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
-import { hasCode, isPack, loadPackage, missingFiles, readManifest, TAR } from '../src/main/components/package.ts';
+import { hasCode, isPack, loadPackage, missingFiles, readManifest } from '../src/main/components/package.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -148,7 +149,7 @@ function packNpm(dir: string, files: readonly string[], pkg: Package, version: s
     fs.writeFileSync(path.join(inner, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
     const file = path.join(dest, `${pkg.name.replace('@', '').replace('/', '-')}-${version}.tgz`);
     fs.rmSync(file, { force: true });
-    execFileSync(TAR, ['-c', '-z', '-f', file, '-C', tmp, 'package']);
+    execFileSync(systemProgram('tar.exe'), ['-c', '-z', '-f', file, '-C', tmp, 'package']);
     return file;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -183,7 +184,7 @@ export function pack(dir: string, npm: boolean, dest = out): string {
   if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), r.manifest, files, hasCode(r.manifest, dir, files), appVersion()), r.manifest.version, dest);
   const file = path.join(dest, `${r.manifest.id}.zip`);
   fs.rmSync(file, { force: true });
-  execFileSync(TAR, ['-a', '-c', '-f', file, '-C', dir, ...files]);
+  execFileSync(systemProgram('tar.exe'), ['-a', '-c', '-f', file, '-C', dir, ...files]);
   return file;
 }
 

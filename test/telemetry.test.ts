@@ -4,15 +4,21 @@ import crypto from 'node:crypto';
 import { Context, type Plugin } from 'cordis';
 import type { DiagnosticsService } from '@konkon-lab/foxpanel-sdk';
 import { postBeat, startBeats, type Beat } from '../components/telemetry/src/beat.ts';
-import { deviceId, parseMachineGuid, randomDevice } from '../components/telemetry/src/device.ts';
+import { deviceId, parseMachineGuid, randomDevice, readMachineGuid } from '../components/telemetry/src/device.ts';
 import { ENDPOINT } from '../components/telemetry/src/endpoint.ts';
 import { telemetry, type TelemetryDeps } from '../components/telemetry/src/main.ts';
 import { readState, whyOff, type Gate, type TelemetryState } from '../components/telemetry/src/state.ts';
+import { withSystemRoot } from './system-root.ts';
 
 const EVERY_MS = 10 * 60_000;
 const GUID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
 const REG_OUT = `\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    ${GUID.toUpperCase()}\r\n\r\n`;
 const URL = 'https://t.example/track';
+
+test('MachineGuid：没有环境变量 SystemRoot 时按读不到处理', async t => {
+  withSystemRoot(t, undefined);
+  assert.equal(await readMachineGuid(), null);
+});
 
 test('设备标识：从 reg query 的输出里取 MachineGuid，加前缀取 sha256；随机的标识一样长', () => {
   assert.equal(parseMachineGuid(REG_OUT), GUID);

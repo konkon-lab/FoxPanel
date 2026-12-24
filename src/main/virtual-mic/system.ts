@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Log } from '../logs.ts';
 import type { MicBackend } from './backend.ts';
 import { cableBackend, cablePresent, cableSystem, isCableInterface } from './cable.ts';
-import { type CableInstallRun, installCable, SETUP_FILE, spawnHidden, systemRootOf, uninstallCable } from './cable-install.ts';
+import { type CableInstallRun, installCable, SETUP_FILE, spawnHidden, uninstallCable } from './cable-install.ts';
 import { defaultEndpoints, keepDefaults, setDefaultEndpoint } from './defaults.ts';
 
 export interface SystemMicOptions {
@@ -18,7 +18,7 @@ export interface SystemMicOptions {
 export function systemMicBackend({ appDir, owner, setTimer, log }: SystemMicOptions): MicBackend {
   const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimer(resolve, ms); });
   const exe = path.join(appDir, 'vendor', 'vbcable', SETUP_FILE);
-  const run = (): CableInstallRun => ({ systemRoot: systemRootOf(process.env['SystemRoot']), exe, hwnd: owner() });
+  const run = (): CableInstallRun => ({ exe, hwnd: owner() });
   return cableBackend({
     included: fs.existsSync(exe),
     ...cableSystem,

@@ -53,8 +53,6 @@ export const withoutSession = (list: readonly Installed[]): Installed[] => list.
 
 export const MANIFEST = 'component.json';
 export const NO_PACK_HERE = '暂不支持以 zip 安装组合包';
-// Windows 自带的 bsdtar：可解压 zip(不会解压出 .. 和绝对路径)，-a 按扩展名打包
-export const TAR = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
 
 // 一个 JSON 文件的内容；无法读取时为 undefined
 function readJson(file: string): unknown {

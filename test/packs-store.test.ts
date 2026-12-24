@@ -9,9 +9,10 @@ import { systemClock } from '../src/main/clock.ts';
 import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled, readPackage } from '../src/main/components/preinstalled.ts';
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
-import { packageIds, TAR, type InstallSource } from '../src/main/components/package.ts';
+import { packageIds, type InstallSource } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
 import { EMPTY, rowsOf } from './store-views.ts';
@@ -151,7 +152,7 @@ test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 z
   for (const nested of [false, true]) {
     const src = writePack(path.join(r.root, `zip-${nested}`, 'inner'), { members: IDS, pkg: null });
     const zip = path.join(r.root, `pack-${nested}.zip`);
-    execFileSync(TAR, ['-a', '-cf', zip, '-C', nested ? path.dirname(src) : src, '.'], { windowsHide: true });
+    execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', nested ? path.dirname(src) : src, '.'], { windowsHide: true });
     assert.deepEqual(zips.stage(zip), { ok: false, error: '暂不支持以 zip 安装组合包' });
     assert.equal(zips.stagedId, null);
   }
@@ -188,7 +189,7 @@ test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除�
   const r = rig(t);
   const zip = (id: string): string => {
     const out = path.join(r.root, `${id}.zip`);
-    execFileSync(TAR, ['-a', '-cf', out, '-C', single(path.join(r.root, 'src', id), id), '.'], { windowsHide: true });
+    execFileSync(systemProgram('tar.exe'), ['-a', '-cf', out, '-C', single(path.join(r.root, 'src', id), id), '.'], { windowsHide: true });
     return out;
   };
   const refused = `test.tts 属于已安装的组合包 ${PACK}，不能以 zip 安装；需先卸载该组合包`;

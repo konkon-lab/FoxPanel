@@ -5,9 +5,9 @@
 // 脚本将结果以一行 JSON 写到标准输出。启动进程、查询端点、等待由调用方提供，测试中替换为假实现。不导入 electron。
 
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import type { VirtualMicSetupStep } from '../../shared/public/fox.ts';
 import { errorText, isObject } from '../../shared/util.ts';
+import { systemProgram } from '../paths.ts';
 import type { InstallOutcome } from './backend.ts';
 import { CABLE_INTERFACE } from './cable.ts';
 
@@ -18,7 +18,7 @@ export const OUTPUT_MAX = 8192;     // 启动进程时标准输出、标准错�
 const SETTLE_MS = 8000;             // 安装程序退出后等待端点出现的最长时间(毫秒)
 const POLL_MS = 500;                // 等待端点时的检查间隔(毫秒)
 const DEVICE_POLLS = 20;            // 安装程序退出后脚本检查驱动的设备是否出现(卸载时为消失)的最多次数，间隔 POLL_MS
-const DEFAULT_SYSTEM_ROOT = 'C:\\Windows';   // 环境变量 SystemRoot 不可用时的取值
+const POWERSHELL = 'WindowsPowerShell\\v1.0\\powershell.exe';           // Windows PowerShell 在 System32 中的位置
 // 启动 PowerShell 的公共参数：不读取配置文件、不询问、不受执行策略限制
 const POWERSHELL_ARGS: readonly string[] = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
 
@@ -36,9 +36,8 @@ export type Spawned = { code: number | null; stdout: string; stderr: string } | 
 
 // 一次安装或卸载所需的各项
 export interface CableInstallRun {
-  systemRoot: string;   // %SystemRoot%：使用其下 System32 中的 Windows PowerShell
-  exe: string;          // 安装程序的完整路径
-  hwnd: bigint;         // 确认窗口的所有者：主窗口的句柄(无符号 64 位)；不存在时为 0
+  exe: string;    // 安装程序的完整路径
+  hwnd: bigint;   // 确认窗口的所有者：主窗口的句柄(无符号 64 位)；不存在时为 0
 }
 
 export interface CableInstallIo {
@@ -46,12 +45,6 @@ export interface CableInstallIo {
   present(): boolean;                 // 系统中是否存在该线的端点
   wait(ms: number): Promise<void>;
 }
-
-// 环境变量 SystemRoot 的收窄：仅采用以盘符加 \ 开头的值，否则为 C:\Windows
-export const systemRootOf = (value: string | undefined): string => (value !== undefined && /^[A-Za-z]:\\/.test(value) ? value : DEFAULT_SYSTEM_ROOT);
-
-// %SystemRoot% 下 System32 中的 Windows PowerShell
-export const powershellOf = (systemRoot: string): string => path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 // PowerShell 的单引号字符串：引号写两遍(PowerShell 将 ‘ ’ ‚ ‛ 也视为单引号)
 const quoted = (text: string): string => `'${text.replace(/['\u2018-\u201b]/g, q => q + q)}'`;
@@ -132,7 +125,7 @@ async function launch(run: CableInstallRun, action: CableAction, io: Pick<CableI
   if (run.exe.includes('"')) return failed('elevate', `the path contains a double quote: ${run.exe}`);
   let launched: Spawned;
   try {
-    launched = await io.spawn(powershellOf(run.systemRoot), [...POWERSHELL_ARGS, '-EncodedCommand', encodeCommand(launcherScript(run, action))]);
+    launched = await io.spawn(systemProgram(POWERSHELL), [...POWERSHELL_ARGS, '-EncodedCommand', encodeCommand(launcherScript(run, action))]);
   } catch (e) {
     return failed('elevate', errorText(e));
   }

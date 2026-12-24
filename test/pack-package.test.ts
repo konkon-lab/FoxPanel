@@ -6,14 +6,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { componentSources, pack, packCode, packFiles, packPackageOf, readPack } from '../scripts/pack-component.ts';
-import { TAR } from '../src/main/components/package.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import { KEYWORD, parsePackSummary, SDK_PACKAGE } from '../src/shared/market.ts';
 import { writePack } from './pack-helpers.ts';
 
 const temp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-packpkg-'));
 
 // 压缩包里的文件(/ 分隔，文件夹不带末尾的 /)
-const entries = (file: string): string[] => execFileSync(TAR, ['-tf', file], { encoding: 'utf8' })
+const entries = (file: string): string[] => execFileSync(systemProgram('tar.exe'), ['-tf', file], { encoding: 'utf8' })
   .split(/\r?\n/).map(line => line.trim().replace(/\/$/, '')).filter(Boolean);
 
 // 一个组合包的源文件夹：主组件只有设置，另一个组件带页面入口和源码；根目录有许可证和共用的源码

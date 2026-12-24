@@ -7,9 +7,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { nextTick, reactive, ref } from 'vue';
 import { pack } from '../scripts/pack-component.ts';
-import { TAR } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import { parseManifest, shapeOf, textOf } from '../src/shared/manifest.ts';
 import { parseSummary } from '../src/shared/market.ts';
 import { LOCALES, type Locale, type Text } from '../src/shared/public/base.ts';
@@ -20,6 +20,7 @@ import { EMPTY, panelInfos, panelPlans } from './store-views.ts';
 // 示例组件(examples/)：清单都合格、写到的文件都在、都能打成 zip 和 npm 包；时钟面板的清单、页面代码的行为、装上之后的面板计划；
 // 手腕时钟(附着在左手上的小面板)的清单、打包、装上之后在面板目录里的样子、页面代码的行为。
 
+const TAR = systemProgram('tar.exe');
 const ROOT = path.resolve(import.meta.dirname, '..');
 const EXAMPLES = path.join(ROOT, 'examples');
 const CLOCK = path.join(EXAMPLES, 'panel-clock');

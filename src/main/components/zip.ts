@@ -8,7 +8,8 @@ import { isComponentId } from '../../shared/manifest.ts';
 import type { ComponentPreview } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
 import { errorText } from '../../shared/util.ts';
-import { isPack, loadComponent, MANIFEST, missingFiles, NO_PACK_HERE, readManifest, TAR } from './package.ts';
+import { systemProgram } from '../paths.ts';
+import { isPack, loadComponent, MANIFEST, missingFiles, NO_PACK_HERE, readManifest } from './package.ts';
 import type { ComponentStore } from './store.ts';
 
 const STAGING = '.staging';   // 组件目录下存放待确认 zip 解压内容的文件夹
@@ -36,7 +37,8 @@ export class ZipComponents {
     const tmp = path.join(this.dir, STAGING);
     try {
       fs.mkdirSync(tmp, { recursive: true });
-      execFileSync(TAR, ['-xf', zip, '-C', tmp], { windowsHide: true });
+      // bsdtar 可解压 zip，不会解压出 .. 和绝对路径
+      execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', tmp], { windowsHide: true });
       let root = tmp;
       if (isPack(root)) throw new Error(NO_PACK_HERE);
       if (!fs.existsSync(path.join(root, MANIFEST))) {

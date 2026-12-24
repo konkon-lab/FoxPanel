@@ -10,7 +10,7 @@ import { ManualClock } from './manual-clock.ts';
 import { ComponentManager, RELOAD_MS } from '../src/main/components/manager.ts';
 import { panelPlans } from '../src/main/components/plans.ts';
 import { readComponents } from '../src/main/components/settings.ts';
-import { TAR } from '../src/main/components/package.ts';
+import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentList, ComponentPatch, ComponentSettings } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 
@@ -277,7 +277,7 @@ test('安装 zip、卸载、删除无法加载的文件夹均重新扫描；卸�
   r.manager.start();
   const src = writeComponent(path.join(r.root, 'src'), 'test.zip', { config: config() });
   const zip = path.join(r.root, 'a.zip');
-  execFileSync(TAR, ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
   electron.picked = { canceled: false, filePaths: [zip] };
   const preview = await invoke(IPC.compPick) as { ok: boolean };
   assert.equal(preview.ok, true);
@@ -350,7 +350,7 @@ test('写入磁盘的操作失败：重新扫描并发布，列表与磁盘一�
   // zip 覆盖安装时复制失败：旧文件夹已删，列表里没有它
   const src = writeComponent(path.join(r.root, 'src'), 'test.b', { version: '2.0.0' });
   const zip = path.join(r.root, 'b.zip');
-  execFileSync(TAR, ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
   electron.picked = { canceled: false, filePaths: [zip] };
   assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true);
   const copy = t.mock.method(fs, 'cpSync', () => { throw new Error('ENOSPC: no space left on device'); });
@@ -802,7 +802,7 @@ async function installZip(r: Rig, id: string, extra: Record<string, unknown> = {
   const src = writeComponent(path.join(r.root, 'src'), id, extra);
   fs.writeFileSync(path.join(src, 'skin.css'), '');
   const zip = path.join(r.root, `${id}.zip`);
-  execFileSync(TAR, ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
   electron.picked = { canceled: false, filePaths: [zip] };
   assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true, id);
   assert.deepEqual(await invoke(IPC.compInstall, true), { ok: true }, id);
