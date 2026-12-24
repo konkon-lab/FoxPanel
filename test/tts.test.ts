@@ -86,7 +86,7 @@ test('语音合成的清单：选用哪个合成服务是一个 provider 设置�
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const def = r.manifest.settings.find(d => d.key === 'provider');
   assert.deepEqual([def?.type, def?.type === 'provider' && def.service], ['provider', 'synthesizer']);
-  assert.deepEqual([r.manifest.window, r.manifest.provides, r.manifest.requires], [undefined, ['output'], { synthesizer: { optional: true }, dashboard: { optional: true } }]);
+  assert.deepEqual([r.manifest.window, r.manifest.provides, r.manifest.requires], [undefined, { output: {} }, { synthesizer: { optional: true }, dashboard: { optional: true } }]);
 });
 
 test('语音合成的清单：输出到哪里是分段按钮，默认播放设备；播放设备一项只在输出到播放设备时显示，本地监听和监听设备一直显示', () => {

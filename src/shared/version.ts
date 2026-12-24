@@ -10,6 +10,9 @@ export function compareVersions(a: string, b: string): number {
   return semver.compare(semver.parse(a) ?? ZERO, semver.parse(b) ?? ZERO);
 }
 
+// 是否为合格的版本号：x.y.z，可带预发布后缀；不带 v 前缀、构建信息和空白
+export const isVersion = (version: string): boolean => semver.valid(version) === version;
+
 // 是否为合格的版本范围：npm 的写法(^、~、>=、||、空格表示「且」等)，空白不算
 export const isRange = (range: string): boolean => range.trim() !== '' && semver.validRange(range) !== null;
 

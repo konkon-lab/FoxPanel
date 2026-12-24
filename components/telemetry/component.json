@@ -22,9 +22,7 @@
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",
-  "provides": [
-    "telemetry"
-  ],
+  "provides": { "telemetry": {} },
   "window": "window.js",
   "main": "main.js",
   "process": "own",

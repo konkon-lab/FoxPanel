@@ -10,7 +10,8 @@ import { EMPTY, installed } from './store-views.ts';
 // 只在这次运行加载的组件
 const extraOf = (id: string, extra: Record<string, unknown>): Installed => ({ ...installed(id, extra), source: { kind: 'session' } });
 
-const service = (provides: string[], more: Record<string, unknown> = {}): Record<string, unknown> => ({ main: 'main.js', provides, ...more });
+const service = (provides: string[], more: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ main: 'main.js', provides: Object.fromEntries(provides.map(name => [name, {}])), ...more });
 const part = (slot: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ page: 'page.js', slot, ...more });
 const panel = (slots: Record<string, unknown>): Record<string, unknown> => ({ panel: { page: 'panel.js', width: 480, height: 200, slots } });
 const picking = (name: string): Record<string, unknown> =>
@@ -52,7 +53,7 @@ test('单选的类里不是选用的那个不算在用：依赖其服务的组�
   // 两个皮肤，其中一个还提供 paint 服务；两个候选栏，其中一个要 paint
   const loaded = [
     installed('a.kb', panel({ candidates: { single: true } })),
-    installed('a.skin', { skin: 'skin.css' }), installed('b.skin', { skin: 'skin.css', page: 'page.js', provides: ['paint'] }),
+    installed('a.skin', { skin: 'skin.css' }), installed('b.skin', { skin: 'skin.css', page: 'page.js', provides: { paint: {} } }),
     installed('a.cand', part('candidates', { requires: { paint: {} } })), installed('b.cand', part('candidates')),
   ];
   const ids = (chosen: ComponentSettings['chosen']): string[] => used(loaded, { ...EMPTY, chosen }).sort();

@@ -163,7 +163,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 自己的页面里要让别的组件放内容时，建一张登记表经服务交出：
 
 ```ts
-// 提供方(清单 provides: ["board"])：表建在模块里，页面按 table.entries 画，每项的 component 是 Vue 组件
+// 提供方(清单 provides: { "board": { "version": "1.0.0" } })：表建在模块里，页面按 table.entries 画，每项的 component 是 Vue 组件
 import { createTable } from '@konkon-lab/foxpanel-window';
 const cards = createTable();
 ctx.provide('board', { cards });
@@ -385,7 +385,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 ```js
 const fromProcess = caller => caller.where === 'process';
 
-// 发送目标(清单 provides: ["output"])
+// 发送目标(清单 provides: { "output": {} })
 const serving = ctx.relay.serve('output', {
   send(caller, p) { if (fromProcess(caller)) { … } },   // p 来自其他组件，需自行校验；可以返回 Promise
   typing(caller, on) { if (fromProcess(caller)) { … } },
@@ -393,7 +393,7 @@ const serving = ctx.relay.serve('output', {
 });
 serving.publish({ live: true, typing: true, clear: true });
 
-// 翻译(清单 provides: ["translation"])
+// 翻译(清单 provides: { "translation": {} })
 ctx.relay.serve('translation', {
   async translate(caller, text) {
     if (!fromProcess(caller)) throw new Error('仅接受主进程组件的调用');
@@ -419,7 +419,7 @@ ctx.relay.serve('translation', {
 - 选中的合成服务登记并发布了状态，语音合成组件才登记成发送目标；其取消登记(组件关了、重载)时语音合成组件随之取消，就绪后重新登记。
 
 ```js
-// 合成服务(清单 provides: ["synthesizer"])
+// 合成服务(清单 provides: { "synthesizer": {} })
 ctx.relay.serve('synthesizer', {
   async synthesize(caller, text) {
     if (caller.where !== 'process') throw new Error('仅接受主进程组件的调用');
@@ -449,7 +449,7 @@ ctx.relay.serve('synthesizer', {
 - 选中的翻译服务登记并发布了状态，翻译组件才登记成翻译；其取消登记时翻译组件随之取消，就绪后重新登记。
 
 ```js
-// 翻译服务(清单 provides: ["translator"])
+// 翻译服务(清单 provides: { "translator": {} })
 ctx.relay.serve('translator', {
   async translate(caller, text, target, prompt) {
     if (caller.where !== 'process') throw new Error('仅接受主进程组件的调用');
@@ -511,7 +511,7 @@ ctx.relay.serve('translator', {
 骨架：把一次次识别分开、按约定发布状态的部分两种实现一样，不同的只是标着「流式」「整段」的几行，保留所需的实现方式。
 
 ```js
-// 识别服务(清单 provides: ["recognizer"])
+// 识别服务(清单 provides: { "recognizer": {} })
 export default {
   name: 'me.recognizer',
   apply(ctx) {
@@ -1036,7 +1036,7 @@ kb.watch(state => {
 
 ## 例子
 
-一个把发送内容记下来的发送目标(主进程；清单 `main` 入口、`provides: ["output"]`)：
+一个把发送内容记下来的发送目标(主进程；清单 `main` 入口、`provides: { "output": {} }`)：
 
 ```js
 export default {

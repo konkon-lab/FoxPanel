@@ -48,6 +48,21 @@ test('读包：版本适用时给出范围和内容；组合包按 pack.json 的
   });
 });
 
+test('读包：清单里服务的版本应为 x.y.z 格式，几处不合格时各报一条；组合包里的组件同样检查', t => {
+  const root = temp(t);
+  const invalid = (dir: string): string[] | null => {
+    const r = loadPackage(dir, APP);
+    return !r.ok && r.reason.kind === 'invalid' ? r.reason.errors : null;
+  };
+  const provides = { good: { version: '1.0.0-beta.1' }, none: {}, short: { version: '1.0' }, range: { version: '^1.0.0' } };
+  const errors = ['provides 中 short 的 version 应为 x.y.z 格式', 'provides 中 range 的 version 应为 x.y.z 格式'];
+  assert.deepEqual(invalid(writeComponent(root, 'test.x', { provides })), errors);
+  const pack = writePack(path.join(root, 'pack'), { members: ['test.main', { id: 'test.tts', extra: { provides } }] });
+  assert.deepEqual(invalid(pack), errors.map(e => `tts：${e}`));
+  const ok = loadPackage(writeComponent(root, 'test.y', { provides: { good: provides.good, none: {} } }), APP);
+  assert.deepEqual(ok.ok && ok.items.map(i => i.manifest.provides), [{ good: { version: '1.0.0-beta.1' }, none: {} }]);
+});
+
 test('扫描：开发文件夹里的主窗口外壳不适用于当前程序时，仍加载已安装的一份，并列出不能使用的一份和原因', t => {
   const root = temp(t);
   const dir = path.join(root, 'installed');

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { openDependencies, readPreinstalled } from '../src/main/components/settings.ts';
-import { needsOf, parseManifest, wantsOf } from '../src/shared/manifest.ts';
+import { isProviderOf, needsOf, parseManifest, providesOf, wantsOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import type { ComponentSettings } from '../src/shared/public/components.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
@@ -89,7 +89,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
 
   // 输入法的页面部分由面板的服务带进来；清单里只有可选的服务，由别的组件实现
   const ime = manifestIn(preinstalled.get(IME) ?? assert.fail('预装列表里没有输入法组件'));
-  assert.deepEqual([ime.provides, needsOf(ime), wantsOf(ime), ime.page], [['keyboard'], [], ['output', 'dictation', 'translation', 'keyboard-engine', 'components'], 'page.js']);
+  assert.deepEqual([providesOf(ime), needsOf(ime), wantsOf(ime), ime.page], [['keyboard'], [], ['output', 'dictation', 'translation', 'keyboard-engine', 'components'], 'page.js']);
   assert.ok(fs.existsSync(path.join(preinstalled.get(IME) ?? '', 'src', 'page.ts')));
 
   // 示例组件
@@ -107,7 +107,7 @@ test('键盘面板里的组件：没有页面代码的布局把数据交给按�
     .filter(m => m.slot === 'layout' && !m.page);
   assert.ok(layouts.length > 0);
   for (const m of layouts) assert.deepEqual([m.data, m.renderer, needsOf(m).includes('keys')], ['layout.json', 'keys', true], m.id);
-  const keys = [...preinstalled.values()].map(manifestIn).filter(m => m.provides?.includes('keys'));
+  const keys = [...preinstalled.values()].map(manifestIn).filter(m => isProviderOf(m, 'keys'));
   assert.deepEqual(keys.map(m => m.requires), [{ keyboard: {} }]);
 });
 

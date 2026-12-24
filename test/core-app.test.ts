@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AppBridge, type AppBridgeDeps } from '../src/main/app.ts';
 import type { KindOf, Received } from '../src/shared/host-protocol.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { parseManifest, providesOf } from '../src/shared/manifest.ts';
 import type { Locale } from '../src/shared/public/base.ts';
 import type { AppInfo } from '../src/shared/public/main.ts';
 
@@ -10,10 +10,11 @@ import type { AppInfo } from '../src/shared/public/main.ts';
 function comp(id: string, fields: Record<string, unknown>, on = true, active = on): AppInfo['components'][number] {
   const r = parseManifest({ id, name: { en: id }, version: '1.0.0', author: 'test', license: 'MIT', ...fields });
   assert.ok(r.ok, id);
-  return { id, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active, serves: active ? r.manifest.provides ?? [] : [] };
+  return { id, name: r.manifest.name, dir: `/components/${id}`, manifest: r.manifest, on, active, serves: active ? providesOf(r.manifest) : [] };
 }
 // 只有主进程入口、提供 provides 这些服务的组件的字段
-const service = (provides: string[], more: Record<string, unknown> = {}): Record<string, unknown> => ({ main: 'main.js', provides, ...more });
+const service = (provides: string[], more: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ main: 'main.js', provides: Object.fromEntries(provides.map(name => [name, {}])), ...more });
 
 interface Rig {
   bridge: AppBridge;

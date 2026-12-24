@@ -22,7 +22,7 @@ export function writePack(dir: string, f: PackFixture): string {
   fs.mkdirSync(dir, { recursive: true });
   for (const m of members) {
     const at = path.join(dir, m.folder);
-    const manifest: Record<string, unknown> = { id: m.id, name: m.id, version, author: 'test', license: 'MIT', provides: [folderOf(m.id)], page: 'page.js', ...m.extra };
+    const manifest: Record<string, unknown> = { id: m.id, name: m.id, version, author: 'test', license: 'MIT', provides: { [folderOf(m.id)]: {} }, page: 'page.js', ...m.extra };
     fs.mkdirSync(at, { recursive: true });
     fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify(manifest));
     for (const k of ['page', 'main', 'window']) {

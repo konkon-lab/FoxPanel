@@ -21,9 +21,7 @@
   "enabled": false,
   "main": "main.js",
   "media": "media.js",
-  "provides": [
-    "dictation"
-  ],
+  "provides": { "dictation": {} },
   "requires": {
     "recognizer": { "optional": true },
     "keyboard": { "optional": true },

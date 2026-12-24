@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultConfig, everyServices, needsOf, ownerKey, singleKey, singleSlots } from '../../shared/manifest.ts';
+import { defaultConfig, everyServices, isProviderOf, needsOf, ownerKey, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { ComponentPatch, ComponentSettings, GroupItem, MarketSettings, PackInfo } from '../../shared/public/components.ts';
 import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
 import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
@@ -178,7 +178,7 @@ export function checkValue(d: SettingDef, v: unknown): unknown {
 
 // provider 设置项能选的组件：装着的(不含只在这次运行加载的)、清单 provides 里有那个服务、不是设置的主人 owner
 export function isPick(c: Installed, service: string, owner: string): boolean {
-  return !isSession(c) && c.manifest.id !== owner && c.manifest.provides?.includes(service) === true;
+  return !isSession(c) && c.manifest.id !== owner && isProviderOf(c.manifest, service);
 }
 
 // 组件 id 开着时，把它依赖的组件里关着的打开，返回新设置；它关着、没装或没有要打开的时原样返回。
@@ -196,7 +196,7 @@ export function openDependencies(s: ComponentSettings, id: string, all: readonly
     seen.add(c.manifest.id);
     if (!isSession(c)) closed.delete(c.manifest.id);
     for (const name of needsOf(c.manifest)) {
-      const providers = all.filter(x => x.manifest.provides?.includes(name));
+      const providers = all.filter(x => isProviderOf(x.manifest, name));
       const chosen = providers.find(x => x.manifest.id === s.chosen[name]);
       const p = chosen ?? (providers.some(isOpen) ? providers.find(isOpen) : providers.length === 1 ? providers[0] : undefined);
       if (p) visit(p);
@@ -343,7 +343,7 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       // 选用的要是装着的：服务名下是清单 provides 里有它的组件；
       // 「panel:<插槽名>」(同名插槽所属的面板)下是清单 panel.slots 里有这个插槽的面板
       if (every.has(patch.service)) throw new Error(ALL_USED);
-      const fits = (m: Manifest): boolean => m.provides?.includes(patch.service) === true || m.panel?.slots.some(slot => ownerKey(slot) === patch.service) === true;
+      const fits = (m: Manifest): boolean => isProviderOf(m, patch.service) || m.panel?.slots.some(slot => ownerKey(slot) === patch.service) === true;
       if (patch.id && !all.some(x => x.manifest.id === patch.id && fits(x.manifest))) throw new Error('该组件不提供此服务');
       return { ...s, chosen: chosenWith(s, patch.service, patch.id), off: s.off.filter(x => x !== patch.id) };
     }

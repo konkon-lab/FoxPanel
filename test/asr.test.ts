@@ -33,7 +33,7 @@ test('语音输入的清单：选用识别服务为一个 provider 设置项，�
   assert.deepEqual([followMute?.type, followMute?.type === 'toggle' && followMute.default], ['toggle', true]);
   assert.deepEqual([autoSend?.type, autoSend?.type === 'toggle' && autoSend.default], ['toggle', false]);
   assert.deepEqual([m.id, shapeOf(m).form, m.enabled, m.main, m.media, m.window], ['yanuo.asr', 'service', false, 'main.js', 'media.js', undefined]);
-  assert.deepEqual([m.provides, m.requires], [['dictation'], { recognizer: { optional: true }, keyboard: { optional: true }, osc: { optional: true } }]);
+  assert.deepEqual([m.provides, m.requires], [{ dictation: {} }, { recognizer: { optional: true }, keyboard: { optional: true }, osc: { optional: true } }]);
 });
 
 // ---------- 选用的识别服务的状态处理 ----------

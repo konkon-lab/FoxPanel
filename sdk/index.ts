@@ -10,7 +10,7 @@
 // ---------- 宿主 ----------
 
 export type { Caller, LanguageSetting, Locale, LogEntry, LogLevel, Messages, StatusItem, Text } from '../src/shared/public/base.ts';
-export type { ComponentForm, ComponentShape, Manifest, Need, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/public/manifest.ts';
+export type { ComponentForm, ComponentShape, Manifest, Need, Offer, PanelAnchor, PanelDecl, PanelPiece, PanelScale, PanelSpawn, PieceAnchor, SettingDef } from '../src/shared/public/manifest.ts';
 export type {
   ComponentGroup, ComponentPatch, ComponentResult, ComponentRow, GroupItem, InstallResult, MarketItem, MarketPack, MarketPackage, MarketSettings, MarketSummary, MarketVersion, NpmOp, PackInfo,
   UnusableInstalled, UnusablePackage, UnusableReason,

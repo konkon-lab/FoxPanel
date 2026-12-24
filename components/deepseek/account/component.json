@@ -11,9 +11,7 @@
   "version": "1.4.2",
   "author": "yanuo",
   "license": "MIT",
-  "provides": [
-    "deepseek"
-  ],
+  "provides": { "deepseek": {} },
   "config": {
     "type": "object",
     "dict": {

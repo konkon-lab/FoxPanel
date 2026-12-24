@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig, everyServices, isInnerPath, isVisible, needsOf, parseManifest, parsePanel, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf, wantsOf } from '../src/shared/manifest.ts';
+import { defaultConfig, everyServices, isInnerPath, isProviderOf, isVisible, needsOf, parseManifest, parsePanel, providesOf, shapeOf, singleKey, singleSlots, SKIN_KEY, slotKey, textOf, wantsOf } from '../src/shared/manifest.ts';
 import { COMPONENT_FORMS } from '../src/shared/public/manifest.ts';
 
 const base = { id: 'yanuo.side-numpad', slot: 'sidepage', name: { 'zh-Hans': '小键盘', en: 'Numpad' }, version: '1.0.0', author: 'yanuo', license: 'MIT', page: 'page.js' };
@@ -24,7 +24,7 @@ test('缺字段、id 格式不对、写了 kind 都报错', () => {
 
 test('部件缺 page；media 入口哪种组件都能写，要是组件包内的相对路径', () => {
   assert.ok(!parseManifest({ ...base, page: undefined }).ok);
-  const r = parseManifest({ ...base, ...bare, main: 'main.js', media: 'media.js', provides: ['output'] });
+  const r = parseManifest({ ...base, ...bare, main: 'main.js', media: 'media.js', provides: { output: {} } });
   assert.ok(r.ok);
   assert.equal(r.manifest.media, 'media.js');
   assert.ok(parseManifest({ ...base, media: 'media.js' }).ok);
@@ -129,7 +129,7 @@ test('config：下拉可自填、选项取自表格、表格、音频设备、�
     mic: { type: 'string', meta: { description: '麦克风', role: 'audioInput' } },
     apiKey: { type: 'string', meta: { description: 'Key', role: 'secret', share: 'aliyun-bailian' } },
   };
-  const r = parseManifest({ ...base, ...bare, main: 'main.js', provides: ['output'], config: section(dict) });
+  const r = parseManifest({ ...base, ...bare, main: 'main.js', provides: { output: {} }, config: section(dict) });
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   assert.deepEqual(defaultConfig(r.manifest.settings), { voice: 'my-own', voices: [{ name: 'x', id: 'y' }], out: '', mic: '' });
   const bad = (field: object): void => assert.ok(!parseManifest({ ...base, config: section({ ...dict, f: field }) }).ok, JSON.stringify(field));
@@ -141,7 +141,7 @@ test('config：下拉可自填、选项取自表格、表格、音频设备、�
 });
 
 test('config：meta.expose 只能写 true，普通设置项和带 share 的 secret 都能写，写入设置项；未填写的设置项不含该字段', () => {
-  const service = { ...base, ...bare, main: 'main.js', provides: ['cloud'] };
+  const service = { ...base, ...bare, main: 'main.js', provides: { cloud: {} } };
   const dict = {
     apiKey: { type: 'string', meta: { description: 'Key', role: 'secret', share: 'cloud-key', expose: true } },
     token: { type: 'string', meta: { description: 'Token', role: 'secret', expose: true } },
@@ -187,11 +187,11 @@ test('config：有设置项写了 expose 的清单要有 provides，报错里写
   assert.deepEqual(errorsOf({}), [missing]);
   assert.deepEqual(errorsOf(win), [missing]);
   assert.deepEqual(errorsOf({}, { apiKey: dict.apiKey }), ['config 中的 apiKey 声明了 expose，清单须声明 provides']);
-  // provides 为空数组时同样报错
-  assert.deepEqual(errorsOf({ ...bare, main: 'main.js', provides: [] }), [missing]);
-  assert.deepEqual(errorsOf({ ...win, provides: ['cloud'] }), []);
-  assert.deepEqual(errorsOf({ provides: ['cloud'] }), []);
-  assert.deepEqual(errorsOf({ ...bare, main: 'main.js', provides: ['cloud'] }), []);
+  // provides 为空对象时同样报错
+  assert.deepEqual(errorsOf({ ...bare, main: 'main.js', provides: {} }), [missing]);
+  assert.deepEqual(errorsOf({ ...win, provides: { cloud: {} } }), []);
+  assert.deepEqual(errorsOf({ provides: { cloud: {} } }), []);
+  assert.deepEqual(errorsOf({ ...bare, main: 'main.js', provides: { cloud: {} } }), []);
   assert.deepEqual(errorsOf({}, { note: dict.note }), []);
 });
 
@@ -263,11 +263,14 @@ test('config：报错写明位置，一个设置项只报第一处', () => {
   );
 });
 
+// provides 不合格时所报的错误
+const PROVIDES = 'provides 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "version"(服务接口的版本，如 "1.0.0")';
+
 test('清单：几处不合格时按字段顺序全部报出', () => {
   const r = parseManifest({ id: 'a.b', slot: 'sidepage', name: 'n', version: '1.0.0', author: 'a', license: 'MIT', page: '../p.js', provides: 'x', process: 'own', contributes: { osc: 1 } });
   assert.ok(!r.ok);
   assert.deepEqual(r.errors, [
-    'provides 应为服务名数组(小写字母、数字和 -)',
+    PROVIDES,
     'process 须与 main 入口同时声明',
     'page 应为组件包内的相对路径',
     'contributes 中的服务名须同时写在 requires 中',
@@ -303,12 +306,12 @@ test('存储库、问题反馈、设置项说明', () => {
 
 test('布局是挂进 layout 插槽的部件：provides 里写布局名，语言在 requires 里写它；部件写了 provides 仍是部件', () => {
   const layout = { id: 'yanuo.nine', slot: 'layout', name: 'n', version: '1.0.0', author: 'y', license: 'MIT', page: 'page.js' };
-  const ok = parseManifest({ ...layout, provides: ['t9-keys'] });
+  const ok = parseManifest({ ...layout, provides: { 't9-keys': {} } });
   assert.ok(ok.ok);
-  assert.deepEqual(ok.manifest.provides, ['t9-keys']);
+  assert.deepEqual(ok.manifest.provides, { 't9-keys': {} });
   assert.deepEqual(shapeOf(ok.manifest), { form: 'part', of: 'layout' });
   // 只有数据文件的布局
-  const drawn = parseManifest({ ...layout, page: undefined, data: 'layout.json', renderer: 'keys', requires: { keys: {} }, provides: ['full-keys'] });
+  const drawn = parseManifest({ ...layout, page: undefined, data: 'layout.json', renderer: 'keys', requires: { keys: {} }, provides: { 'full-keys': {} } });
   assert.ok(drawn.ok);
   assert.deepEqual(shapeOf(drawn.manifest), { form: 'part', of: 'layout' });
   // 没写 provides 的清单也合格
@@ -321,7 +324,7 @@ test('布局是挂进 layout 插槽的部件：provides 里写布局名，语言
 });
 
 test('data 和 renderer：没有页面代码的部件的数据文件和画它的服务名，一起写、不和 page 一起写，renderer 是 requires 里必需的服务；写了 slot 的组件要有 page 或 data', () => {
-  const part = { id: 'yanuo.ru', slot: 'layout', name: 'r', version: '1.0.0', author: 'y', license: 'MIT', provides: ['full-keys'], requires: { keys: {} } };
+  const part = { id: 'yanuo.ru', slot: 'layout', name: 'r', version: '1.0.0', author: 'y', license: 'MIT', provides: { 'full-keys': {} }, requires: { keys: {} } };
   const errors = (more: Record<string, unknown>): string[] => {
     const r = parseManifest({ ...part, ...more });
     return r.ok ? [] : r.errors;
@@ -362,7 +365,7 @@ test('slot：部件挂进的插槽名(小写字母、数字和 -)，由面板命
   assert.ok(named.ok && named.manifest.slot === 'widgets');
   assert.deepEqual(shapeOf(named.manifest), { form: 'part', of: 'widgets' });
   // 部件也能提供服务
-  const service = parseManifest({ ...base, slot: 'widgets', provides: ['notes'] });
+  const service = parseManifest({ ...base, slot: 'widgets', provides: { notes: {} } });
   assert.ok(service.ok && service.manifest.slot === 'widgets');
   for (const slot of ['Widgets', 'side page', 'a.b', '', 5, null, ['widgets']]) {
     assert.deepEqual(errorsOf({ ...base, slot }), ['slot 应为插槽名(小写字母、数字和 -)'], JSON.stringify(slot));
@@ -375,8 +378,8 @@ test('slot：部件挂进的插槽名(小写字母、数字和 -)，由面板命
   assert.ok(!('slot' in (parseManifest(lang) as { manifest: object }).manifest));
   assert.deepEqual(errorsOf({ ...lang, page: 'page.js' }), [PAGED]);
   assert.deepEqual(errorsOf({ ...lang, page: 'page.js', slot: 'widgets' }), []);
-  assert.deepEqual(errorsOf({ ...base, slot: undefined, provides: ['notes'] }), []);
-  assert.deepEqual(errorsOf({ ...base, slot: undefined, provides: [] }), [PAGED]);
+  assert.deepEqual(errorsOf({ ...base, slot: undefined, provides: { notes: {} } }), []);
+  assert.deepEqual(errorsOf({ ...base, slot: undefined, provides: {} }), [PAGED]);
 });
 
 test('contributes：{ 服务名: 数据 }，数据原样留在清单里；服务名须写在 requires 里，必需与否由那里定；未填写任何内容的清单报错', () => {
@@ -412,7 +415,7 @@ test('contributes：{ 服务名: 数据 }，数据原样留在清单里；服务
   const config = { type: 'object', dict: { a: { type: 'boolean', meta: { description: 'a', default: true } } } };
   const contents: Record<string, unknown>[] = [
     { panel: { page: 'panel.js', width: 480, height: 200 } }, { slot: 'sidepage', page: 'page.js' }, { skin: 'skin.css' }, { contributes: { keyboard: {} }, requires: { keyboard: {} } },
-    { page: 'page.js', provides: ['notes'] }, { media: 'media.js' }, { window: 'window.js' }, { main: 'main.js' }, { provides: ['notes'] }, { config },
+    { page: 'page.js', provides: { notes: {} } }, { media: 'media.js' }, { window: 'window.js' }, { main: 'main.js' }, { provides: { notes: {} } }, { config },
   ];
   for (const content of contents) {
     const r = parseManifest({ ...lang, ...content });
@@ -421,7 +424,7 @@ test('contributes：{ 服务名: 数据 }，数据原样留在清单里；服务
 });
 
 test('accepts：{ 服务名: 名字 }，服务名要在清单的 provides 里，名字是文字或按语言写；没写的清单没有这个字段', () => {
-  const svc = { id: 'yanuo.ime', name: 'i', version: '1.0.0', author: 'y', license: 'MIT', main: 'main.js', provides: ['keyboard', 'notes'] };
+  const svc = { id: 'yanuo.ime', name: 'i', version: '1.0.0', author: 'y', license: 'MIT', main: 'main.js', provides: { keyboard: {}, notes: {} } };
   const errorsOf = (more: Record<string, unknown>): string[] => {
     const r = parseManifest({ ...svc, ...more });
     return r.ok ? [] : r.errors;
@@ -440,31 +443,57 @@ test('accepts：{ 服务名: 名字 }，服务名要在清单的 provides 里，
   assert.deepEqual(errorsOf({ provides: undefined, accepts: { keyboard: '语言' } }), [bad]);
 });
 
-test('provides 哪种组件都能写；window 入口哪种组件都能写；process 是 own 或进程名', () => {
+test('provides：{ 服务名: {} }，可写服务接口的版本 version；哪种组件都能写，空对象视为未填写；数组写法和不认识的键报错', () => {
+  const provides = { cloud: {}, panels: { version: '1.2.0' } };
+  for (const more of [{}, bare]) {
+    const r = parseManifest({ ...base, ...more, provides });
+    assert.ok(r.ok);
+    assert.deepEqual([r.manifest.provides, providesOf(r.manifest)], [provides, ['cloud', 'panels']]);
+  }
+  for (const none of [{}, undefined]) {
+    const r = parseManifest({ ...base, provides: none });
+    assert.ok(r.ok && !('provides' in r.manifest));
+    assert.deepEqual(providesOf(r.manifest), []);
+  }
+  const bads = [
+    ['cloud'], [], 'cloud', 5, null, { 'Bad Name': {} }, { '': {} }, { cloud: true }, { cloud: null }, { cloud: [] }, { cloud: '1.0.0' },
+    { cloud: { version: 1 } }, { cloud: { version: null } }, { cloud: { optional: true } }, { cloud: { version: '1.0.0', every: true } }, { cloud: {}, panels: [] },
+  ];
+  for (const bad of bads) {
+    const x = parseManifest({ ...base, provides: bad });
+    assert.deepEqual(x.ok ? [] : x.errors, [PROVIDES], JSON.stringify(bad));
+  }
+});
+
+test('提供的服务：服务名与对象的内置属性同名时，仅清单里写了的算提供', () => {
+  const none = { provides: { cloud: {} } };
+  for (const name of ['constructor', 'cloud-2']) assert.ok(!isProviderOf(none, name), name);
+  assert.ok(!isProviderOf({}, 'constructor') && isProviderOf(none, 'cloud'));
+  const r = parseManifest({ ...base, provides: { constructor: {} } });
+  assert.ok(r.ok && isProviderOf(r.manifest, 'constructor'));
+  // accepts 中的服务名同样只认写在 provides 里的
+  assert.ok(!parseManifest({ ...base, ...none, accepts: { constructor: 'x' } }).ok);
+});
+
+test('window 入口哪种组件都能写；process 是 own 或进程名', () => {
   const svc = { id: 'yanuo.cloud', name: 'c', version: '1.0.0', author: 'y', license: 'MIT' };
   assert.ok(!parseManifest(svc).ok);
-  const ok = parseManifest({ ...svc, provides: ['cloud', 'cloud'] });
-  assert.ok(ok.ok);
-  assert.deepEqual(ok.manifest.provides, ['cloud']);
-  const part = parseManifest({ ...base, provides: ['x'] });
-  assert.ok(part.ok);
-  assert.deepEqual(part.manifest.provides, ['x']);
   // 主窗口入口：哪种组件都写在 window，page 是面板页面里的代码
-  const both = parseManifest({ ...svc, provides: ['cloud'], page: 'page.js', window: 'window.js' });
+  const both = parseManifest({ ...svc, provides: { cloud: {} }, page: 'page.js', window: 'window.js' });
   assert.ok(both.ok && both.manifest.page === 'page.js' && both.manifest.window === 'window.js');
   const out = parseManifest({ ...base, window: 'window.js' });
   assert.ok(out.ok && out.manifest.window === 'window.js');
-  assert.ok(!parseManifest({ ...svc, provides: ['cloud'], window: '../x.js' }).ok);
+  assert.ok(!parseManifest({ ...svc, provides: { cloud: {} }, window: '../x.js' }).ok);
   // 进程：要和 main 一起用，写 own 或进程名
   const errorsOf = (more: Record<string, unknown>): string[] => {
-    const x = parseManifest({ ...svc, provides: ['cloud'], ...more });
+    const x = parseManifest({ ...svc, provides: { cloud: {} }, ...more });
     return x.ok ? [] : x.errors;
   };
   for (const name of ['own', 'voice', 'voice-2']) {
-    const x = parseManifest({ ...svc, provides: ['cloud'], main: 'main.js', process: name });
+    const x = parseManifest({ ...svc, provides: { cloud: {} }, main: 'main.js', process: name });
     assert.ok(x.ok && x.manifest.process === name, name);
   }
-  assert.ok(!('process' in (parseManifest({ ...svc, provides: ['cloud'], main: 'main.js' }) as { manifest: object }).manifest));
+  assert.ok(!('process' in (parseManifest({ ...svc, provides: { cloud: {} }, main: 'main.js' }) as { manifest: object }).manifest));
   assert.deepEqual(errorsOf({ process: 'own' }), ['process 须与 main 入口同时声明']);
   for (const bad of ['Voice', 'my voice', 'a.b', '', true, 5, ['own'], null]) {
     assert.deepEqual(errorsOf({ main: 'main.js', process: bad }), ['process 应为 own 或进程名(小写字母、数字和 -)'], JSON.stringify(bad));
@@ -476,7 +505,7 @@ test('requires：{ 服务名: {} }，没有提供者也能工作的写 optional�
   const r = parseManifest({ ...base, requires });
   assert.ok(r.ok);
   assert.deepEqual(r.manifest.requires, requires);
-  const service = parseManifest({ ...base, ...bare, main: 'main.js', provides: ['dictation'], requires });
+  const service = parseManifest({ ...base, ...bare, main: 'main.js', provides: { dictation: {} }, requires });
   assert.ok(service.ok);
   assert.deepEqual(service.manifest.requires, requires);
   for (const none of [{}, undefined]) assert.ok(!('requires' in (parseManifest({ ...base, requires: none }) as { manifest: object }).manifest));
@@ -509,16 +538,16 @@ test('主窗口里的代码写在 window；没有 slot 也没有 provides 的 pa
   assert.deepEqual(errorsOf({}), [EMPTY]);
   assert.deepEqual(errorsOf({ page: 'page.js' }), [PAGED]);
   assert.deepEqual(errorsOf({ page: 'page.js', window: 'window.js' }), [PAGED]);
-  assert.deepEqual(errorsOf({ page: 'page.js', window: 'window.js', provides: ['notes'] }), []);
+  assert.deepEqual(errorsOf({ page: 'page.js', window: 'window.js', provides: { notes: {} } }), []);
 });
 
 test('shapeOf：形式由清单填写的字段决定，panel、slot、skin 依次优先；部件带插槽名，数据带 contributes 的第一个服务名', () => {
   const panel = { page: 'panel.js', width: 480, height: 200 };
   const cases: [Record<string, unknown>, ReturnType<typeof shapeOf>][] = [
     [{ panel }, { form: 'panel' }],
-    [{ panel, slot: 'sidepage', page: 'page.js', provides: ['notes'], window: 'window.js' }, { form: 'panel' }],
+    [{ panel, slot: 'sidepage', page: 'page.js', provides: { notes: {} }, window: 'window.js' }, { form: 'panel' }],
     [{ slot: 'sidepage', page: 'page.js' }, { form: 'part', of: 'sidepage' }],
-    [{ slot: 'layout', data: 'layout.json', renderer: 'keys', requires: { keys: {} }, provides: ['full-keys'], window: 'window.js' }, { form: 'part', of: 'layout' }],
+    [{ slot: 'layout', data: 'layout.json', renderer: 'keys', requires: { keys: {} }, provides: { 'full-keys': {} }, window: 'window.js' }, { form: 'part', of: 'layout' }],
     [{ skin: 'skin.css' }, { form: 'skin' }],
     [{ skin: 'skin.css', window: 'window.js', contributes: { keyboard: {} } }, { form: 'skin' }],
     // 数据：只在 contributes 里给数据，没有代码入口、不提供服务
@@ -528,20 +557,20 @@ test('shapeOf：形式由清单填写的字段决定，panel、slot、skin 依�
     [{ contributes: { keyboard: {} }, window: 'window.js' }, { form: 'window' }],
     [{ contributes: { keyboard: {} }, main: 'main.js' }, { form: 'service' }],
     [{ contributes: { keyboard: {} }, media: 'media.js' }, { form: 'service' }],
-    [{ contributes: { keyboard: {} }, provides: ['notes'] }, { form: 'service' }],
+    [{ contributes: { keyboard: {} }, provides: { notes: {} } }, { form: 'service' }],
     // 主窗口页面：有 window 入口，并且不提供服务或没有别的代码入口
     [{ window: 'window.js' }, { form: 'window' }],
     [{ window: 'window.js', main: 'main.js' }, { form: 'window' }],
     [{ window: 'window.js', media: 'media.js' }, { form: 'window' }],
-    [{ window: 'window.js', provides: ['notes'] }, { form: 'window' }],
-    [{ window: 'window.js', main: 'main.js', provides: ['notes'] }, { form: 'service' }],
-    [{ window: 'window.js', page: 'page.js', provides: ['notes'] }, { form: 'service' }],
+    [{ window: 'window.js', provides: { notes: {} } }, { form: 'window' }],
+    [{ window: 'window.js', main: 'main.js', provides: { notes: {} } }, { form: 'service' }],
+    [{ window: 'window.js', page: 'page.js', provides: { notes: {} } }, { form: 'service' }],
     // 其余是服务
-    [{ main: 'main.js', provides: ['notes'] }, { form: 'service' }],
+    [{ main: 'main.js', provides: { notes: {} } }, { form: 'service' }],
     [{ main: 'main.js' }, { form: 'service' }],
     [{ media: 'media.js' }, { form: 'service' }],
-    [{ provides: ['notes'] }, { form: 'service' }],
-    [{ provides: ['notes'], config: { type: 'object', dict: {} } }, { form: 'service' }],
+    [{ provides: { notes: {} } }, { form: 'service' }],
+    [{ provides: { notes: {} }, config: { type: 'object', dict: {} } }, { form: 'service' }],
     [{ config: { type: 'object', dict: {} } }, { form: 'service' }],
   ];
   for (const [fields, shape] of cases) {
@@ -602,7 +631,7 @@ test('panel：部件和服务也可填写 panel，仍须有各自的入口；未
   const side = parseManifest({ ...base, panel: panelMin });
   assert.ok(side.ok);
   assert.deepEqual([side.manifest.page, side.manifest.panel?.page], ['page.js', 'panel.js']);
-  const service = parseManifest({ ...base, ...bare, provides: ['notes'], main: 'main.js', panel: { ...panelMin, slots: { wrist: {} } } });
+  const service = parseManifest({ ...base, ...bare, provides: { notes: {} }, main: 'main.js', panel: { ...panelMin, slots: { wrist: {} } } });
   assert.ok(service.ok);
   assert.deepEqual([service.manifest.panel?.slots, service.manifest.panel?.single], [['wrist'], []]);
   // 部件缺少自身入口时同样报错；panel 字段不合格时也报错

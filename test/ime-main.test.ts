@@ -9,7 +9,7 @@ import type {
 } from '@konkon-lab/foxpanel-sdk';
 import { GET, LANGS, MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { parseManifest, providesOf } from '../src/shared/manifest.ts';
 
 // 一个已安装的语言组件
 interface Lang {
@@ -39,26 +39,26 @@ function manifestOf(raw: Record<string, unknown>): Manifest {
   return r.manifest;
 }
 
+// 清单的 provides 或 requires：names 各是提供的服务或必需的服务
+const named = (names: readonly string[]): Record<string, object> => Object.fromEntries(names.map(name => [name, {}]));
+
 // 应用信息里一个不是语言的组件：发送目标(provides 里有 output)、语音输入(provides 里有 dictation)或主窗口页面
 function other(id: string, what: 'output' | 'dictation' | 'window', on = true): AppInfo['components'][number] {
-  const manifest = manifestOf(what === 'window' ? { id, name: id, window: 'window.js' } : { id, name: id, main: 'main.js', provides: [what] });
-  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on, serves: on ? manifest.provides ?? [] : [] };
+  const manifest = manifestOf(what === 'window' ? { id, name: id, window: 'window.js' } : { id, name: id, main: 'main.js', provides: { [what]: {} } });
+  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on, active: on, serves: on ? providesOf(manifest) : [] };
 }
 
 // 一个启用(或停用)的布局组件：provides 是其提供的布局名，serves 是其中生效的部分(未指定时启用的均生效)
 function layout(id: string, provides: string[], active = true, serves = active ? provides : []): AppInfo['components'][number] {
-  const manifest = manifestOf({ id, slot: 'layout', name: id, provides, page: 'page.js' });
+  const manifest = manifestOf({ id, slot: 'layout', name: id, provides: named(provides), page: 'page.js' });
   return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: active, active, serves };
 }
 const KEYS = layout('test.keys', ['full-keys']);   // 语言默认依赖的全键盘布局
 
-// 清单的 requires：names 都是必需的服务
-const needing = (names: readonly string[]): Record<string, object> => Object.fromEntries(names.map(name => [name, {}]));
-
 // 一个外接输入引擎的组件：requires 是它清单里必需的服务
 function engineOf(id: string, requires: string[]): AppInfo['components'][number] {
-  const manifest = manifestOf({ id, name: id, main: 'main.js', provides: ['keyboard-engine'], requires: needing(requires) });
-  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: true, active: true, serves: manifest.provides ?? [] };
+  const manifest = manifestOf({ id, name: id, main: 'main.js', provides: { 'keyboard-engine': {} }, requires: named(requires) });
+  return { id, name: manifest.name, dir: `/components/${id}`, manifest, on: true, active: true, serves: providesOf(manifest) };
 }
 
 // 假的宿主：程序目录里只有三个空的内置方案、没有 rime.dll；数据、总线、应用信息都记在内存里
@@ -210,7 +210,7 @@ class Host {
     const dir = path.join(this.root, 'langs', id);
     fs.mkdirSync(path.join(dir, 'rime'), { recursive: true });
     for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, 'rime', name), text);
-    return { dir, manifest: manifestOf({ id, name: id, contributes: { keyboard: imeField }, requires: needing([...requires, 'keyboard']) }) };
+    return { dir, manifest: manifestOf({ id, name: id, contributes: { keyboard: imeField }, requires: named([...requires, 'keyboard']) }) };
   }
 
   // 一份应用信息：installed = 已装的语言(按组件顺序)，active = 其中开着的(默认全开)；more 里的 components 是别的组件，排在语言后面，
@@ -490,8 +490,8 @@ test('输入法组件：每种语言用清单 requires 里写的键盘布局—�
   await h.info([l.zh, nine, l.ko], undefined, { components: [layout('test.wide', ['full-keys'], false), KEYS, layout('test.nine-keys', ['t9-keys'])] });
   assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.nine-keys'], ['test.ko', 'test.keys']]);
   // 布局组件 = 清单 slot 是 layout 的：提供同一个布局名、挂进别的插槽的部件不算，带主进程入口、挂进 layout 插槽的算
-  const elsewhere = { ...layout('test.wide', ['full-keys']), manifest: manifestOf({ id: 'test.wide', slot: 'widgets', name: 'test.wide', provides: ['full-keys'], page: 'page.js' }) };
-  const drawn = manifestOf({ id: 'test.drawn', slot: 'layout', name: 'test.drawn', provides: ['t9-keys'], page: 'page.js', main: 'main.js' });
+  const elsewhere = { ...layout('test.wide', ['full-keys']), manifest: manifestOf({ id: 'test.wide', slot: 'widgets', name: 'test.wide', provides: { 'full-keys': {} }, page: 'page.js' }) };
+  const drawn = manifestOf({ id: 'test.drawn', slot: 'layout', name: 'test.drawn', provides: { 't9-keys': {} }, page: 'page.js', main: 'main.js' });
   await h.info([l.zh, nine, l.ko], undefined, { components: [elsewhere, KEYS, { ...layout('test.drawn', ['t9-keys']), manifest: drawn }] });
   assert.deepEqual(layouts(), [['test.zh', 'test.keys'], ['test.nine', 'test.drawn'], ['test.ko', 'test.keys']]);
   assert.deepEqual(h.logs.filter(line => line.includes('skipped')), []);

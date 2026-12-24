@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, fitOf, isRange, lowestOf, type Fit } from '../src/shared/version.ts';
+import { compareVersions, fitOf, isRange, isVersion, lowestOf, type Fit } from '../src/shared/version.ts';
 
 test('版本比较：预发布版本低于同号的正式版，后缀按段比较，读不出的按 0.0.0', () => {
   assert.equal(compareVersions('1.2.0', '1.10.0'), -1);
@@ -11,6 +11,11 @@ test('版本比较：预发布版本低于同号的正式版，后缀按段比�
   assert.equal(compareVersions('1.0.1', '1.0.0'), 1);
   assert.equal(compareVersions('nope', '0.0.1'), -1);
   assert.equal(compareVersions('nope', '0.0.0'), 0);
+});
+
+test('版本号的写法：x.y.z，可带预发布后缀；前缀、构建信息、空白、缺位和多余的 0 不合格', () => {
+  for (const version of ['0.0.0', '1.2.3', '10.0.1', '1.0.0-beta.1']) assert.ok(isVersion(version), version);
+  for (const version of ['', '1', '1.2', '1.2.x', 'v1.2.3', '=1.2.3', ' 1.2.3', '01.2.3', '1.2.3-01', '1.2.3+5', '^1.2.3', 'latest']) assert.ok(!isVersion(version), version);
 });
 
 // 每种写法对各版本的结果

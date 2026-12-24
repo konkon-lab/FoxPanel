@@ -4,7 +4,7 @@
 
 ## 结构
 
-清单：`provides: ["keyboard"]`，`accepts` 里把别的组件在 `contributes` 里给 `keyboard` 的数据叫「语言」，`"process": "own"`(主进程代码单独一个组件进程，见 [组件进程](component-process.md))，入口有 `main`(组件进程)、`page`(键盘面板的页面里提供 `kb` 服务、盖部署提示)和 `window`(主窗口里的一小部分)。它的页面部分用自己提供的远程服务 `keyboard`，清单不用为此写依赖：页面部分只在有部件 `requires` 了 `keyboard` 的面板里加载，该页面已可访问它(见 [组件格式](components.md#服务))。
+清单：`provides: { "keyboard": {} }`，`accepts` 里把别的组件在 `contributes` 里给 `keyboard` 的数据叫「语言」，`"process": "own"`(主进程代码单独一个组件进程，见 [组件进程](component-process.md))，入口有 `main`(组件进程)、`page`(键盘面板的页面里提供 `kb` 服务、盖部署提示)和 `window`(主窗口里的一小部分)。它的页面部分用自己提供的远程服务 `keyboard`，清单不用为此写依赖：页面部分只在有部件 `requires` 了 `keyboard` 的面板里加载，该页面已可访问它(见 [组件格式](components.md#服务))。
 
 ```
 键盘上的部件 ── ctx.kb.act ──▶ 页面部分 page.ts ── tell('act') ──▶ 核心的远程服务通道 ──▶ served.ts 收窄 ──▶ 键盘服务 keyboard.ts

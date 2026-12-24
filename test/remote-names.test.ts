@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { EntryName } from '../src/shared/entries.ts';
-import { everyServices, wantsOf } from '../src/shared/manifest.ts';
+import { everyServices, providesOf, wantsOf } from '../src/shared/manifest.ts';
 import { bundleEntry, componentCodes, relayCalls } from './component-bundles.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -37,7 +37,7 @@ test('每个入口用到的远程服务名在清单里，提供的在 provides �
     const at = `${manifest.id} 的 ${entry} 入口`;
     const { calls, odd } = relayCalls((await bundleEntry(file)).text);
     problems.push(...odd.map(code => `${at}：取远程服务的把手须直接写 ctx.relay.use('名字')：${code}`));
-    const own = manifest.provides ?? [];
+    const own = providesOf(manifest);
     const usable = [...wantsOf(manifest), ...(PAGE_ENTRIES.includes(entry) ? own : [])];
     for (const { how, name } of calls) {
       count++;

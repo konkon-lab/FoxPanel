@@ -19,7 +19,7 @@ const MEDIA = 9;    // 媒体页面的
 const CLOCK = installed('a.clock', { panel: { page: 'panel.js', width: 480, height: 200, slots: { corner: {} } } });
 const BADGE = installed('a.badge', { page: 'page.js', slot: 'corner' });
 const VOICE = installed('a.voice', { media: 'media.js', requires: { osc: {} } });
-const OSC = installed('a.osc', { main: 'main.js', provides: ['osc'] });
+const OSC = installed('a.osc', { main: 'main.js', provides: { osc: {} } });
 const LOADED = [CLOCK, BADGE, VOICE, OSC];
 
 interface Rig {

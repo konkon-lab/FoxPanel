@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { wantsOf } from '../src/shared/manifest.ts';
+import { isProviderOf, wantsOf } from '../src/shared/manifest.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 import { FEATURES, placedIds, PLATFORM_EDGES, placeOf, verdict, type Edge } from './layers.ts';
 
@@ -20,7 +20,7 @@ const namesOf = (m: Manifest): string[] => [...new Set([
 
 // 全部依赖：一个服务名有几个提供者就有几处，提供者是自己的不算
 const edges: Edge[] = manifests.flatMap(m => namesOf(m).flatMap(name => manifests
-  .filter(p => p.id !== m.id && p.provides?.includes(name))
+  .filter(p => p.id !== m.id && isProviderOf(p, name))
   .map(p => ({ user: m.id, provider: p.id, name }))));
 
 test('归属表：每个预装组件恰好登记一次，没有预装列表以外的 id；登记的平台服务层组件都在平台服务层', () => {

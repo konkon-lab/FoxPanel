@@ -25,7 +25,7 @@ import { Updater } from './updater.ts';
 import { micHostPart } from './virtual-mic/port.ts';
 import { VirtualMic } from './virtual-mic/virtual-mic.ts';
 import { APP_KEY, XrThread } from './xr-thread.ts';
-import { textOf } from '../shared/manifest.ts';
+import { providesOf, textOf } from '../shared/manifest.ts';
 import { IPC } from '../shared/types.ts';
 import { errorText } from '../shared/util.ts';
 
@@ -255,7 +255,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
 function logComponents(components: ComponentManager, log: Log): void {
   log(`loaded ${components.store.all.length} components`);
   for (const c of components.active.list) {
-    for (const name of c.manifest.provides ?? []) log(`service ${name} started`, 'info', c.manifest.id);
+    for (const name of providesOf(c.manifest)) log(`service ${name} started`, 'info', c.manifest.id);
   }
 }
 

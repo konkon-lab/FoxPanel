@@ -18,9 +18,7 @@
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",
-  "provides": [
-    "usage"
-  ],
+  "provides": { "usage": {} },
   "requires": {
     "components": { "optional": true },
     "dashboard": { "optional": true }

@@ -218,7 +218,7 @@ export default {
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",
   "main": "main.js",
-  "provides": ["output"],
+  "provides": { "output": {} },
   "config": {
     "type": "object",
     "dict": {
@@ -249,9 +249,9 @@ export default {
 };
 ```
 
-开着这个组件后，快捷设置的「发送到」里新增一项「写进文件」。语音输入(`provides: ["dictation"]`)和翻译(`provides: ["translation"]`)也是这样登记的主进程组件，见 [sdk.md](sdk.md#输入法组件规定的三个接口)；预装的语音输入、翻译组件已经实现了这两个接口，自行提供同名服务时需被选用方可生效(同名的提供者里只有选用的那个生效，见 [组件管理](component-manager.md#开着的组件))。
+开着这个组件后，快捷设置的「发送到」里新增一项「写进文件」。语音输入(`provides: { "dictation": {} }`)和翻译(`provides: { "translation": {} }`)也是这样登记的主进程组件，见 [sdk.md](sdk.md#输入法组件规定的三个接口)；预装的语音输入、翻译组件已经实现了这两个接口，自行提供同名服务时需被选用方可生效(同名的提供者里只有选用的那个生效，见 [组件管理](component-manager.md#开着的组件))。
 
-仅需接入新的云服务或本地模型时不用实现上面三个接口：做一个合成服务、识别服务或翻译服务。这三种服务是平台的能力约定，不属于哪一个功能，清单写 `provides: ["synthesizer"]`、`["recognizer"]`、`["translator"]`；装上后出现在每个用到这种能力的功能的下拉里(语音合成的「合成服务」、语音输入的「识别服务」、翻译和截图翻译的「翻译服务」)，一种能力全程序只选用一个，用户选中了才收到调用。约定和可供复用的示例代码见 sdk.md 的三节：[合成服务](sdk.md#合成服务的约定synthesizer)、[翻译服务](sdk.md#翻译服务的约定translator)、[识别服务](sdk.md#识别服务的约定recognizer)。
+仅需接入新的云服务或本地模型时不用实现上面三个接口：做一个合成服务、识别服务或翻译服务。这三种服务是平台的能力约定，不属于哪一个功能，清单的 `provides` 分别写 `{ "synthesizer": {} }`、`{ "recognizer": {} }`、`{ "translator": {} }`；装上后出现在每个用到这种能力的功能的下拉里(语音合成的「合成服务」、语音输入的「识别服务」、翻译和截图翻译的「翻译服务」)，一种能力全程序只选用一个，用户选中了才收到调用。约定和可供复用的示例代码见 sdk.md 的三节：[合成服务](sdk.md#合成服务的约定synthesizer)、[翻译服务](sdk.md#翻译服务的约定translator)、[识别服务](sdk.md#识别服务的约定recognizer)。
 
 此类组件安装后默认启用：翻译在同名的提供者里只有它一个在用时马上生效，发送的文字将交由它处理。要联网、要计费、要先填密钥的写 `"enabled": false`，安装后默认停用。
 
@@ -360,4 +360,4 @@ npm publish release\components\foxpanel-pack-somecloud-1.0.0.tgz
 - 写上 `license`，附 `LICENSE` 文件。
 - 带代码(有 `panel`、`page`、`media`、`window` 或 `main` 入口，或包里带 `.lua`)的组件，安装时会提示能运行任意程序。需填写密钥方可使用的组件写 `"enabled": false`，安装后默认停用。
 - 要别人填的密钥用 `string` 加 `role: "secret"` 的设置，系统凭据加密保存，主进程代码在 `ctx.config` 里读。
-- 几个组件用同一个 key 时，创建仅含设置的服务组件存放密钥：清单写 `provides: ["<服务名>"]`，密钥那一项另写 `"expose": true`；用它的组件清单写 `requires: { "<服务名>": {} }`，主进程代码按 `ctx.exposed["<服务名>"]` 读、读不到时抛出，用户只在那个服务组件里填一次(见 [组件格式](components.md#交出设置和共用密钥)、[sdk.md](sdk.md#读别的组件交出的设置ctxexposed))。`share` 用于另一用途：几个清单各自声明了密钥、写同一个 `share` 名字时，它们存的是同一份，各自读取自己的 `ctx.config`。
+- 几个组件用同一个 key 时，创建仅含设置的服务组件存放密钥：清单写 `provides: { "<服务名>": {} }`，密钥那一项另写 `"expose": true`；用它的组件清单写 `requires: { "<服务名>": {} }`，主进程代码按 `ctx.exposed["<服务名>"]` 读、读不到时抛出，用户只在那个服务组件里填一次(见 [组件格式](components.md#交出设置和共用密钥)、[sdk.md](sdk.md#读别的组件交出的设置ctxexposed))。`share` 用于另一用途：几个清单各自声明了密钥、写同一个 `share` 名字时，它们存的是同一份，各自读取自己的 `ctx.config`。

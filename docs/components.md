@@ -28,7 +28,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",
-  "provides": ["full-keys"],
+  "provides": { "full-keys": {} },
   "requires": { "keys": {} },
   "data": "layout.json",
   "renderer": "keys"
@@ -61,7 +61,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `config` | | 设置，Schema 声明(见下)，组件页按它生成表单 |
 | `enabled` | | `false` 表示安装后默认停用(例如需先填写 API Key 的组件)，默认 `true` |
 | `repository` `bugs` | | 存储库、问题反馈的网址(http / https)，组件详情里显示成按钮 |
-| `provides` | | 提供的服务名(小写字母、数字和 `-`)，哪种组件都能写；布局写的是给语言依赖的布局名。见「服务」 |
+| `provides` | | 提供的服务：`{ "<服务名>": {} }`(服务名用小写字母、数字和 `-`)，哪种组件都能写；布局写的是给语言依赖的布局名。服务名下可写服务接口的版本 `version`。见「服务」 |
 | `requires` | | 用到的服务：`{ "<服务名>": {} }`，哪种组件都能写。默认为必需，没有在用的组件提供时这个组件不加载；没有提供者也能工作的写 `{ "optional": true }`，全部提供者都用的写 `{ "every": true }`，两项可以同时写。页面中的组件声明后才能访问该名称的远程服务。必需的服务的提供者在设置项上写了 `expose` 的那些项，主进程组件按 `ctx.exposed["<服务名>"]` 读(见「交出设置和共用密钥」)。见「服务」 |
 
 文件路径都是组件包里的相对路径，不能有 `..`。最外层只认上表里的字段，写了别的字段报错「未知字段 <名字>」。`panel`、`slot`、`skin`、`contributes`、`page`、`media`、`window`、`main`、`provides`、`config` 一样都没写时报「清单无有效内容：panel、slot、skin、contributes、page、media、window、main、provides、config 至少须声明一项」。
@@ -160,13 +160,16 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 
 ### 服务
 
-`provides` 是服务名数组，重复的只留一个。`requires` 是对象，每个服务名下写对它的要求：
+`provides` 和 `requires` 都是对象，键是服务名。`provides` 的每个服务名下写这个服务的说明，`requires` 的每个服务名下写对它的要求，没有要写的时为 `{}`：
 
 ```json
+"provides": { "board": { "version": "1.2.0" } },
 "requires": { "aliyun": {}, "usage": { "optional": true } }
 ```
 
-标记有 `"optional": true`(没有提供者也能工作)和 `"every": true`(用这个远程服务的全部提供者)两种，可以同时写，不需要时不写；数组写法、不认识的标记、值不是 `true` 的标记均报错。
+`provides` 的说明仅有 `version` 一项，是服务接口的版本，`x.y.z` 格式，可带预发布后缀(如 `1.0.0-beta.1`)，与组件自身的 `version` 无关；不写时没有声明版本。报的错：不是对象、服务名不合格、有不认识的键、`version` 不是字符串时报 `provides 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "version"(服务接口的版本，如 "1.0.0")`；版本号写法不对时报 `provides 中 <服务名> 的 version 应为 x.y.z 格式`。由程序的 SDK 约定的服务(`output`、`synthesizer` 等，见 [SDK](sdk.md))不写 `version`，其约定随程序的版本变化，由清单的 `sdk` 说明。
+
+`requires` 的标记有 `"optional": true`(没有提供者也能工作)和 `"every": true`(用这个远程服务的全部提供者)两种，可以同时写，不需要时不写；数组写法、不认识的标记、值不是 `true` 的标记均报错。
 
 - `provides`：这个组件提供的服务。带代码的在同一个运行环境里用 `ctx.provide` 给出服务对象，跨进程、跨页面用的在主进程代码里用 `ctx.relay.serve` 登记成远程服务(见 [SDK](sdk.md#远程服务ctxrelay))。同名的远程服务有几个提供者在用时，被选用者生效(记录在配置文件的选用记录中；没有记录时没有生效的)，其余已登记者处于待命；几个提供者同时都要用的接口(使用方在 `requires` 里给它写 `"every": true`，如 `output`)，登记均生效，由使用方用 `ctx.relay.every` 读全部提供方的名单、指定组件调用。别处定的接口也写在这里：发送目标写 `output`，语音输入写 `dictation`，翻译写 `translation`(输入法组件定的键盘扩展点，见 [SDK](sdk.md#输入法组件规定的三个接口))；合成服务写 `synthesizer`，识别服务写 `recognizer`，翻译服务写 `translator`(平台 SDK 里的三份能力约定，任何功能都能用，见 [SDK](sdk.md#合成服务的约定synthesizer)、[识别服务](sdk.md#识别服务的约定recognizer)、[翻译服务](sdk.md#翻译服务的约定translator))。
 - 必需的服务(`{}`)：没有在用的提供者时，这个组件整个不算在用，哪个运行环境都不加载它。这一条沿着提供者传下去：提供者自己因为缺服务不算在用时，要它的组件也不算。组件页的详情里列出每个必需的服务有没有在用的提供者。
@@ -278,7 +281,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 - 只交给主进程组件：页面里的组件、把这个服务写成可选的组件无法获取。同一个服务名有几个提供者在用时，仅以生效的提供者为准(即被选用者；没有选用记录时没有生效的，无法获取)。读法和各种情形见 [SDK](sdk.md#读别的组件交出的设置ctxexposed)。
 - `share` 不把设置交给别的组件：未在清单中声明该密钥的组件无法读取。
 
-编写向其他组件提供密钥的服务组件时，用 `expose`：清单写 `provides`，密钥那一项写 `"role": "secret"` 和 `"expose": true`；用它的组件在清单写 `requires`。预装的阿里云组件(`provides: ["aliyun"]`)的两项设置是这样写的，DeepSeek 组件(`provides: ["deepseek"]`)的 `apiKey` 同样：
+编写向其他组件提供密钥的服务组件时，用 `expose`：清单写 `provides`，密钥那一项写 `"role": "secret"` 和 `"expose": true`；用它的组件在清单写 `requires`。预装的阿里云组件(`provides: { "aliyun": {} }`)的两项设置是这样写的，DeepSeek 组件(`provides: { "deepseek": {} }`)的 `apiKey` 同样：
 
 ```json
 "config": {
@@ -326,7 +329,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `repeat` | 按住连发 |
 | `spacer` | 空位，只占宽度 |
 
-布局组件也可以不用布局文件：清单写 `page`、不写 `data` 和 `renderer`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: { "keyboard": {} }`)，键的大小、颜色、分页均由组件自行决定；按住连发也由组件自己做，连发的每一次按键操作写 `repeat: true`(见 [SDK](sdk.md#操作))；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板宽度随之调整。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: ["t9-keys"]`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: { "t9-keys": {} }`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
+布局组件也可以不用布局文件：清单写 `page`、不写 `data` 和 `renderer`，页面代码自己在插槽里画键，经 `kb` 服务发按键(清单写 `requires: { "keyboard": {} }`)，键的大小、颜色、分页均由组件自行决定；按住连发也由组件自己做，连发的每一次按键操作写 `repeat: true`(见 [SDK](sdk.md#操作))；键区比插槽窄或宽时用 `ctx.slot.prefer` 把想要的宽度报给外壳，面板宽度随之调整。预装的九宫格键盘 [`components/layout-t9/`](../components/layout-t9) 是这样做的(`provides: { "t9-keys": {} }`，页面代码在 `src/page.ts`)，预装的九宫格拼音 [`components/lang-t9/`](../components/lang-t9)(`requires: { "t9-keys": {} }`)用它：切到九宫格拼音时键区换成九宫格、面板变窄，切到别的语言时换回全键盘。
 
 ## 皮肤
 

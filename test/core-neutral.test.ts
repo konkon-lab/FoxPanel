@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
-import { wantsOf } from '../src/shared/manifest.ts';
+import { providesOf, wantsOf } from '../src/shared/manifest.ts';
 import { WINDOW_API_NAMES } from '../src/shared/window-api.ts';
 
 // 用仓库里的源码查：键盘的约定(状态、设置、语言包、操作、能调的方法)只在 sdk/keyboard.ts，是输入法组件的服务约定；
@@ -75,7 +75,7 @@ const PLAIN = ['components', 'dashboard', 'keys', 'market', 'settings', 'usage']
 
 test('核心不认识组件之间的服务：预装清单里声明的服务名不以带引号的字符串出现在核心的源码里，panels 只在登记的几个文件里', () => {
   const declared = new Set([...componentSources(path.join(ROOT, 'components'), APP_VERSION).values()]
-    .flatMap(({ manifest: m }) => [...m.provides ?? [], ...wantsOf(m), ...m.settings.flatMap(d => (d.type === 'provider' ? [d.service] : []))]));
+    .flatMap(({ manifest: m }) => [...providesOf(m), ...wantsOf(m), ...m.settings.flatMap(d => (d.type === 'provider' ? [d.service] : []))]));
   assert.ok(declared.size >= 15, '扫到的服务名太少');
   for (const name of [KNOWN, ...PLAIN]) assert.ok(declared.has(name), `清单里没有声明 ${name}`);
   const quoted = (name: string): string[] => sources(path.join(ROOT, 'src'))

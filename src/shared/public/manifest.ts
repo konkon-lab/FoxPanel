@@ -106,6 +106,11 @@ export interface PanelDecl {
   pieces: PanelPiece[];       // 页面切成的各块：声明了的面板不在平常显示的面板里，何时显示由显示方定；未声明时为空数组
 }
 
+// 提供的一个服务：version 是服务接口的版本，与组件的版本无关；未写时没有声明版本
+export interface Offer {
+  version?: string;
+}
+
 // 对一个服务的依赖：默认为必需，没有提供者时组件不加载；optional 表示没有提供者也能工作；
 // every 表示这个组件使用该远程服务的全部提供者，这个服务名因此不需选用
 export interface Need {
@@ -138,6 +143,6 @@ export interface Manifest {
   settings: SettingDef[];                         // config 里的全部设置项
   sections: ConfigSection[];                      // 设置的分节
   enabled: boolean;                               // 安装后默认启用；false 表示默认停用，需在组件页启用
-  provides?: string[];                            // 提供的服务名；布局组件写的是给语言组件依赖的布局名
+  provides?: Record<string, Offer>;               // 提供的服务：服务名 → 接口的版本；布局组件写的是给语言组件依赖的布局名
   requires?: Record<string, Need>;                // 用到的服务：服务名 → 是否必需；页面中的组件声明后方可访问该远程服务
 }

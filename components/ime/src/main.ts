@@ -16,7 +16,7 @@ import { workerLink } from '../../_shared/worker-link.ts';
 import { GET, LANGS, MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
 import { ImeClient } from './client.ts';
 import { readEngineState } from './external.ts';
-import { PINYIN_SCHEMA, requiredOf, type LayoutOffer } from './imepack.ts';
+import { isProviderOf, PINYIN_SCHEMA, requiredOf, type LayoutOffer } from './imepack.ts';
 import { KeyboardService } from './keyboard.ts';
 import { LangList } from './lang-list.ts';
 import { LangFiles, writeIfChanged } from './langs.ts';
@@ -35,7 +35,7 @@ function readOutputState(raw: unknown): OutputState | null {
 }
 
 // 应用信息里装着的发送目标：清单 provides 里有 output 的组件，按组件顺序
-const outputsIn = (components: AppInfo['components']): AppInfo['components'] => components.filter(c => c.manifest.provides?.includes('output'));
+const outputsIn = (components: AppInfo['components']): AppInfo['components'] => components.filter(c => isProviderOf(c.manifest, 'output'));
 
 export default {
   name: 'yanuo.ime',
@@ -154,7 +154,7 @@ export default {
     let installedSig = '';
     const useInfo = (next: AppInfo): { files: boolean } | null => {
       const packs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
-      const engines = next.components.filter(c => c.manifest.provides?.includes('keyboard-engine'));
+      const engines = next.components.filter(c => isProviderOf(c.manifest, 'keyboard-engine'));
       const installed = packs.map(c => ({ dir: c.dir, manifest: c.manifest }));
       const active = packs.filter(c => c.active).map(c => c.id);
       const layouts = next.components.filter(c => c.manifest.slot === 'layout' && c.active).map((c): LayoutOffer => ({ id: c.id, provides: c.serves }));

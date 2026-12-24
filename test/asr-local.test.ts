@@ -92,7 +92,7 @@ test('清单：提供 recognizer、独立进程、有主进程入口和主窗口
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
   assert.ok(r.ok);
   const m = r.manifest;
-  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.window], ['yanuo.asr-local', ['recognizer'], 'own', false, 'main.js', 'window.js']);
+  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.window], ['yanuo.asr-local', { recognizer: {} }, 'own', false, 'main.js', 'window.js']);
   assert.deepEqual(m.settings.map(d => d.key), ['tier', 'threads']);
   // 清单中可选的档位与代码支持的档位一致
   const tier = m.settings.find(d => d.key === 'tier');

@@ -19,9 +19,7 @@
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
-  "provides": [
-    "translator"
-  ],
+  "provides": { "translator": {} },
   "requires": {
     "deepseek": {},
     "usage": { "optional": true }

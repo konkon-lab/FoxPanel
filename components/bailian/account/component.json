@@ -17,9 +17,7 @@
   "version": "1.12.2",
   "author": "yanuo",
   "license": "MIT",
-  "provides": [
-    "aliyun"
-  ],
+  "provides": { "aliyun": {} },
   "config": {
     "type": "object",
     "dict": {

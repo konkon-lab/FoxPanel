@@ -5,7 +5,7 @@ import type { ComponentHosts } from './components/hosts.ts';
 import type { PartHost } from './components/part.ts';
 import type { Log } from './logs.ts';
 import type { KindOf, Received } from '../shared/host-protocol.ts';
-import { wantsOf } from '../shared/manifest.ts';
+import { isProviderOf, wantsOf } from '../shared/manifest.ts';
 import type { Locale } from '../shared/public/base.ts';
 import type { AppInfo } from '../shared/public/main.ts';
 import { errorText } from '../shared/util.ts';
@@ -55,9 +55,8 @@ export class AppBridge {
     if (!host.runs(asker)) return false;
     const all = this.deps.components();
     const mine = all.find(c => c.id === asker)?.manifest;
-    if (!mine) return false;
-    const wanted = wantsOf(mine);
-    return all.find(c => c.id === target)?.manifest.provides?.some(name => wanted.includes(name)) === true;
+    const other = all.find(c => c.id === target)?.manifest;
+    return mine !== undefined && other !== undefined && wantsOf(mine).some(name => isProviderOf(other, name));
   }
 
   // 组件进程发来的请求；带 req 的用 host.reply 回

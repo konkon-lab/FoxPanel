@@ -11,9 +11,7 @@
   "sdk": "^0.5.0-beta.1",
   "enabled": false,
   "main": "main.js",
-  "provides": [
-    "output"
-  ],
+  "provides": { "output": {} },
   "config": {
     "type": "object",
     "dict": {

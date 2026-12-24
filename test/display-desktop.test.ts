@@ -514,7 +514,7 @@ test('开发用的显示方只给开发用：清单是提供 panels 的服务组
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, shapeOf(m).form, m.provides, m.main, m.page, m.window, m.panel, m.process], ['yanuo.display-desktop', 'service', ['panels'], 'main.js', undefined, undefined, undefined, undefined]);
+  assert.deepEqual([m.id, shapeOf(m).form, m.provides, m.main, m.page, m.window, m.panel, m.process], ['yanuo.display-desktop', 'service', { panels: {} }, 'main.js', undefined, undefined, undefined, undefined]);
   assert.deepEqual(m.settings.map(d => d.key), ['quick1', 'quick2', 'limit']);
   assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));
   assert.ok(!readPreinstalled(path.join(ROOT, 'components')).ids.includes(m.id));

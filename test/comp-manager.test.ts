@@ -855,9 +855,9 @@ test('组件进程状态变化：推送之前的多次变化仅推送一次列�
 });
 
 test('主进程组件的设置：提供者开放的设置连同解密后的 secret 位于 exposed 中该服务名之下，config 中仅含自身设置；同一 secret 每次加载仅解密一次', async t => {
-  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: { cloud: {} } };
+  const out = { page: undefined, main: 'main.js', provides: { output: {} }, requires: { cloud: {} } };
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.cloud', { page: undefined, provides: ['cloud'], config: config('cloud', true) });
+    writeComponent(dir, 'test.cloud', { page: undefined, provides: { cloud: {} }, config: config('cloud', true) });
     for (const id of ['test.out-a', 'test.out-b']) writeComponent(dir, id, { ...out, process: 'outs' });
     // 自己的 secret 和提供者的存在同一个 share 下
     writeComponent(dir, 'test.out-c', { ...out, config: config('cloud') });
@@ -879,12 +879,12 @@ test('主进程组件的设置：提供者开放的设置连同解密后的 secr
 });
 
 test('主进程组件的设置：自身设置项与提供者开放的 secret 同名时各自保留独立的值；提供者没写 expose 的服务不在 exposed 里，它的 secret 不解密', async t => {
-  const out = { page: undefined, main: 'main.js', provides: ['output'], requires: { cloud: {}, vault: {} } };
+  const out = { page: undefined, main: 'main.js', provides: { output: {} }, requires: { cloud: {}, vault: {} } };
   // 自己的 apiKey 是普通的文字设置
   const plain = { type: 'object', dict: { apiKey: { type: 'string', meta: { description: 'k', default: 'plain-text' } } } };
   const r = rig(t, dir => {
-    writeComponent(dir, 'test.cloud', { page: undefined, provides: ['cloud'], config: config(undefined, true) });
-    writeComponent(dir, 'test.vault', { page: undefined, provides: ['vault'], config: config('vault') });
+    writeComponent(dir, 'test.cloud', { page: undefined, provides: { cloud: {} }, config: config(undefined, true) });
+    writeComponent(dir, 'test.vault', { page: undefined, provides: { vault: {} }, config: config('vault') });
     writeComponent(dir, 'test.out-text', { ...out, config: plain });
     // 自己的 apiKey 也是 secret，存在自己名下
     writeComponent(dir, 'test.out-secret', { ...out, config: config() });
@@ -956,7 +956,7 @@ test('面板页面发来的调用：组件管理的通道都不处理；组件�
 test('正在提供的功能：已启用且声明面板的组件有 panel；启用中的部件、皮肤、数据为其形式；服务组件、已停用的组件、所需服务未启用的组件均无此项', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { sidepage: {} } } });
-    writeComponent(dir, 'test.both', { page: undefined, main: 'main.js', provides: ['clock'], panel: { page: 'panel.js', width: 480, height: 200 } });
+    writeComponent(dir, 'test.both', { page: undefined, main: 'main.js', provides: { clock: {} }, panel: { page: 'panel.js', width: 480, height: 200 } });
     writeComponent(dir, 'test.side');
     writeComponent(dir, 'test.needy', { requires: { cloud: {} } });
     writeComponent(dir, 'test.off', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
@@ -964,7 +964,7 @@ test('正在提供的功能：已启用且声明面板的组件有 panel；启�
     writeComponent(dir, 'test.zone', { page: undefined, requires: { clock: {} }, contributes: { clock: { zone: 'UTC' } } });
     writeComponent(dir, 'test.lost', { page: undefined, requires: { cloud: {} }, contributes: { cloud: {} } });
     writeComponent(dir, 'test.tool', { slot: 'sidepage', panel: { page: 'panel.js', width: 480, height: 200 } });
-    writeComponent(dir, 'test.svc', { page: undefined, main: 'main.js', provides: ['notes'] });
+    writeComponent(dir, 'test.svc', { page: undefined, main: 'main.js', provides: { notes: {} } });
   });
   r.manager.start();
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.off', on: false }), { ok: true });
@@ -980,7 +980,7 @@ test('正在提供的功能：已启用且声明面板的组件有 panel；启�
 
 // 只有主进程入口的服务组件的清单
 const serviceOf = (provides: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
-  ({ page: undefined, main: 'main.js', provides: [provides], ...more });
+  ({ page: undefined, main: 'main.js', provides: { [provides]: {} }, ...more });
 
 // 设置的 Schema：选用 synth 服务的 provider 设置项和一个数字
 const pickConfig = {
@@ -1182,7 +1182,7 @@ test('卸载一个组件(文件夹中的、npm 包)：删除选用该组件的�
 test('仅本次运行加载的组件：不在列表中，不可卸载，组件进程正常加载', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-extra-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const extra = writeComponent(root, 'dev.display', { page: undefined, main: 'main.js', provides: ['panels'] });
+  const extra = writeComponent(root, 'dev.display', { page: undefined, main: 'main.js', provides: { panels: {} } });
   const r = rig(t, dir => writeComponent(dir, 'test.a'), [extra]);
   r.manager.start();
   assert.deepEqual((await r.list()).rows.map(row => row.id), ['test.a']);

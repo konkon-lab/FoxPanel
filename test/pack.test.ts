@@ -43,7 +43,7 @@ test('pack.json：每一种不合格各报一条', () => {
 });
 
 const manifest = (id: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
-  ({ id, name: id, version: '1.2.0', author: 'a', license: 'MIT', main: 'main.js', provides: ['x'], ...more });
+  ({ id, name: id, version: '1.2.0', author: 'a', license: 'MIT', main: 'main.js', provides: { x: {} }, ...more });
 const PACK: PackManifest = { name: 'P', version: '1.2.0', components: ['core', 'tts', 'mt'], main: 'core' };
 const reader = (files: Record<string, unknown>, nested: string[] = []) => (folder: string): MemberSource =>
   ({ manifest: files[folder], nested: nested.includes(folder) });

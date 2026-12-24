@@ -164,7 +164,7 @@ const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.
 test('DeepSeek 组件的清单：提供 deepseek，密钥写了 expose；三个 DeepSeek 组件的清单 requires 里写着 deepseek，自己的设置里没有密钥', () => {
   const r = parseManifest(readManifest('account'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  assert.deepEqual(r.manifest.provides, ['deepseek']);
+  assert.deepEqual(r.manifest.provides, { deepseek: {} });
   assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true]]);
   for (const name of ['tts', 'asr', 'mt']) {
     const user = parseManifest(readManifest(name));
@@ -259,7 +259,7 @@ test('DeepSeek 识别服务的清单：提供 recognizer，由语音输入选用
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
   assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-deepseek', false, 'main.js', undefined, undefined]);
-  assert.deepEqual([m.provides, m.requires], [['recognizer'], { deepseek: {}, usage: { optional: true } }]);
+  assert.deepEqual([m.provides, m.requires], [{ recognizer: {} }, { deepseek: {}, usage: { optional: true } }]);
   // 清单里没有 config：密钥读 deepseek 服务交出的
   assert.equal('config' in (raw as object), false);
 });

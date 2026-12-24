@@ -5,7 +5,7 @@ import path from 'node:path';
 import { APP_VERSION, componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { groupsIn, isGroup } from '../src/shared/groups.ts';
-import { needsOf, wantsOf } from '../src/shared/manifest.ts';
+import { isProviderOf, needsOf, wantsOf } from '../src/shared/manifest.ts';
 import { isPackName } from '../src/shared/market.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 
@@ -32,7 +32,7 @@ const { ids: listed, groups } = readPreinstalled(PRE);
 const manifests = [...folders.values()].filter(m => listed.includes(m.id));
 
 // 预装组件里清单 provides 有 name 的，不计入 except 指定的组件
-const providersOf = (name: string, except = ''): string[] => manifests.filter(m => m.id !== except && m.provides?.includes(name)).map(m => m.id);
+const providersOf = (name: string, except = ''): string[] => manifests.filter(m => m.id !== except && isProviderOf(m, name)).map(m => m.id);
 
 test('预装列表：components/ 下的组件都在列表里，列表里的 id 都有文件夹，id 不重复；不在组合包里的文件夹名是 id 的后一段', () => {
   assert.ok(folders.size > 30);

@@ -1,7 +1,7 @@
 // 在用与生效的判定：由装着的组件和组件设置得出哪些组件在用、各服务生效的提供者、插槽所属的面板、provider 设置项的值。
 // 不读磁盘；结果只取决于传入的两份内容，一次操作要用几项结果时共用一个 Active。
 
-import { everyServices, needsOf, ownerKey, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
+import { everyServices, isProviderOf, needsOf, ownerKey, providesOf, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
 import type { ComponentSettings } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
 import { isSession, withoutSession, type Installed } from './package.ts';
@@ -12,14 +12,14 @@ export function inOrder(list: readonly Installed[], order: readonly string[]): I
   return [...list.filter(isSession), ...sortByOrder(withoutSession(list), order)];
 }
 
-const provides = (c: Installed, name: string): boolean => c.manifest.provides?.includes(name) ?? false;
+const provides = (c: Installed, name: string): boolean => isProviderOf(c.manifest, name);
 const hasSlot = (c: Installed, slot: string): boolean => c.manifest.panel?.slots.includes(slot) ?? false;
 
 // list 里必需的服务都有提供者的组件(提供者因缺少服务而被排除时，依赖它的组件同样排除)
 function supplied(list: readonly Installed[]): Installed[] {
   let left = [...list];
   for (;;) {
-    const provided = new Set(left.flatMap(c => c.manifest.provides ?? []));
+    const provided = new Set(left.flatMap(c => providesOf(c.manifest)));
     const kept = left.filter(c => needsOf(c.manifest).every(x => provided.has(x)));
     if (kept.length === left.length) return kept;
     left = kept;
@@ -173,7 +173,7 @@ export class Active {
   candidates(): Map<string, Installed[]> {
     const out = new Map<string, Installed[]>();
     const active = withoutSession(this.list);
-    for (const name of new Set(active.flatMap(c => c.manifest.provides ?? []))) if (!this.isEvery(name)) out.set(name, active.filter(c => provides(c, name)));
+    for (const name of new Set(active.flatMap(c => providesOf(c.manifest)))) if (!this.isEvery(name)) out.set(name, active.filter(c => provides(c, name)));
     for (const [key, group] of singles(this.loaded, opened(this.loaded, this.settings))) out.set(key, withoutSession(group));
     for (const slot of new Set(active.flatMap(c => c.manifest.panel?.slots ?? []))) out.set(ownerKey(slot), active.filter(c => hasSlot(c, slot)));
     return out;

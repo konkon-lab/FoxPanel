@@ -74,7 +74,7 @@ test('百炼翻译服务的清单：提供 translator，设置只有模型，没
   const r = parseManifest(readManifest('mt'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
   const m = r.manifest;
-  assert.deepEqual([m.provides, m.requires, m.enabled], [['translator'], { aliyun: {}, usage: { optional: true } }, false]);
+  assert.deepEqual([m.provides, m.requires, m.enabled], [{ translator: {} }, { aliyun: {}, usage: { optional: true } }, false]);
   assert.deepEqual([m.settings.map(d => d.key), Object.keys(m.contributes ?? {})], [['model'], ['usage']]);
   assert.deepEqual(m.name, { 'zh-Hans': '翻译', 'zh-Hant': '翻譯', ja: '翻訳', en: 'Translation', ko: '번역' });
 });
@@ -82,7 +82,7 @@ test('百炼翻译服务的清单：提供 translator，设置只有模型，没
 test('阿里云组件的清单：提供 aliyun，密钥和接入域名写了 expose；三个百炼组件的清单 requires 里写着 aliyun，自己的设置里没有这两项', () => {
   const r = parseManifest(readManifest('account'));
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  assert.deepEqual(r.manifest.provides, ['aliyun']);
+  assert.deepEqual(r.manifest.provides, { aliyun: {} });
   assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true], ['domain', 'text', true]]);
   for (const name of ['tts', 'asr', 'mt']) {
     const user = parseManifest(readManifest(name));

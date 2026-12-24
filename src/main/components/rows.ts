@@ -1,7 +1,7 @@
 // 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供；
 // 不能使用的包文件夹每个一项。
 
-import { needsOf, ownerKey, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
+import { isProviderOf, needsOf, ownerKey, providesOf, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { Text } from '../../shared/public/base.ts';
 import type { ComponentRow, UnusableInstalled } from '../../shared/public/components.ts';
 import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
@@ -28,7 +28,7 @@ function provider(name: string, a: Active): Installed | null {
   const [first] = a.effective(name);
   if (first) return first;
   const s = a.settings;
-  const all = inOrder(a.loaded.filter(c => c.manifest.provides?.includes(name)), s.order);
+  const all = inOrder(a.loaded.filter(c => isProviderOf(c.manifest, name)), s.order);
   return all.find(c => c.manifest.id === s.chosen[name]) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
 }
 
@@ -76,11 +76,12 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
     if (m.contributes) row.contributes = m.contributes;
     if (m.repository) row.repository = m.repository;
     if (m.bugs) row.bugs = m.bugs;
-    if (m.provides) row.provides = m.provides;
-    if (m.provides?.length) {
-      row.serves = m.provides.map(name => ({
+    const provides = providesOf(m);
+    if (provides.length) {
+      row.provides = provides;
+      row.serves = provides.map(name => ({
         name, serving: a.effective(name).some(c => c.manifest.id === m.id),
-        rivals: a.list.filter(c => c.manifest.id !== m.id && c.manifest.provides?.includes(name)).length,
+        rivals: a.list.filter(c => c.manifest.id !== m.id && isProviderOf(c.manifest, name)).length,
       }));
     }
     if (m.panel?.slots.length) row.slots = m.panel.slots.map(name => ({ name, key: ownerKey(name), owner: owners.get(name)?.manifest.id ?? null }));

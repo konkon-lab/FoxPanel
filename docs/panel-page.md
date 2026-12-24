@@ -171,7 +171,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | `components/layout-d68` | `layout` | D68 布局，只有 `layout.json`(五行)，清单写 `data: "layout.json"`、`renderer: "keys"`、`requires: { "keys": {} }` |
 | `components/side-quick` | `sidepage` | 快捷设置 |
 | `components/side-numpad` | `sidepage` | 小键盘 |
-| `components/layout-t9` | `layout` | 九宫格键盘：没有布局文件，页面代码 `src/page.ts` 自己画键，`provides: ["t9-keys"]`，`requires: { "keyboard": {}, "keys": {} }` |
+| `components/layout-t9` | `layout` | 九宫格键盘：没有布局文件，页面代码 `src/page.ts` 自己画键，`provides: { "t9-keys": {} }`，`requires: { "keyboard": {}, "keys": {} }` |
 | `components/side-symbols` | `sidepage` | 特殊符号 |
 | `components/side-phrases` | `sidepage` | 常用语，带设置 |
 | `components/button-paste` | `sidebutton` | 粘贴 |

@@ -53,7 +53,7 @@ test('foxpanel 字段由清单生成：形式和 of 依据 shapeOf，包含说�
     [{ id: 'a.clock', panel: { page: 'panel.js', width: 480, height: 200 } }, { form: 'panel' }],
     [{ id: 'a.warm', skin: 'skin.css', description: '暖色' }, { form: 'skin', description: '暖色' }],
     [{ id: 'a.win', window: 'window.js' }, { form: 'window' }],
-    [{ id: 'a.out', main: 'main.js', provides: ['output'], requires: { usage: { optional: true } } }, { form: 'service', provides: ['output'] }],
+    [{ id: 'a.out', main: 'main.js', provides: { output: { version: '1.0.0' } }, requires: { usage: { optional: true } } }, { form: 'service', provides: ['output'] }],
   ];
   for (const [fields, more] of cases) {
     const r = parseManifest({ ...base, ...fields });

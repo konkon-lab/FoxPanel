@@ -15,7 +15,7 @@ import { ZipComponents } from '../src/main/components/zip.ts';
 import type { Log } from '../src/main/logs.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
-import { packSummary, writePack } from './pack-helpers.ts';
+import { folderOf, packSummary, writePack } from './pack-helpers.ts';
 import { APP, peers, SDK } from './sdk-fixture.ts';
 import { EMPTY, errorsOf, rowsOf } from './store-views.ts';
 import { projectAt } from './yarn-project.ts';
@@ -39,7 +39,7 @@ const moduleDir = (dir: string, name: string): string => path.join(dir, 'node_mo
 // 写组合包里一个组件的文件夹 at：清单、入口；extra 是清单里另加的字段
 function member(at: string, id: string, version = '1.0.0', extra: Record<string, unknown> = {}): string {
   fs.mkdirSync(at, { recursive: true });
-  fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify({ id, name: id, version, author: 'test', license: 'MIT', provides: [id.split('.')[1]], page: 'page.js', ...extra }));
+  fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify({ id, name: id, version, author: 'test', license: 'MIT', provides: { [folderOf(id)]: {} }, page: 'page.js', ...extra }));
   fs.writeFileSync(path.join(at, 'page.js'), `// ${id} ${version}`);
   return at;
 }

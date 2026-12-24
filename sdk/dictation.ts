@@ -1,5 +1,5 @@
 // 识别服务的约定(平台的能力约定，任何功能均可使用)：远程服务 recognizer，由负责语音识别的组件实现。
-// 实现的组件清单写 provides: ["recognizer"]，主进程代码里用 ctx.relay.serve 登记并发布状态(发布后视为可用；还没出过结果时 seq、session、failed 是 0，text 是空串，final 是 false，audio 一直写着要不要音频)。
+// 实现的组件清单写 provides: { "recognizer": {} }，主进程代码里用 ctx.relay.serve 登记并发布状态(发布后视为可用；还没出过结果时 seq、session、failed 是 0，text 是空串，final 是 false，audio 一直写着要不要音频)。
 // 使用方负责取得声音，将音频逐帧发送给全程序选用的识别服务；识别结果写在该识别服务发布的状态中：每产生一条结果发布一次。
 // 预装的使用方是语音输入组件，麦克风、跟随静音键、说完自动发送由其负责。
 // 状态中 audio 为假的识别服务自行获取音频：使用方不开启麦克风、不发送音频，其余不变。

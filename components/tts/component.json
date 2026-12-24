@@ -21,9 +21,7 @@
   "enabled": false,
   "main": "main.js",
   "media": "media.js",
-  "provides": [
-    "output"
-  ],
+  "provides": { "output": {} },
   "requires": { "synthesizer": { "optional": true }, "dashboard": { "optional": true } },
   "config": {
     "type": "object",

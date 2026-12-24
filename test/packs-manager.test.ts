@@ -12,7 +12,7 @@ import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentList, ComponentSettings, InstallResult } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 import { ManualClock } from './manual-clock.ts';
-import { packSummary, writePack, type PackFixture } from './pack-helpers.ts';
+import { folderOf, packSummary, writePack, type PackFixture } from './pack-helpers.ts';
 import { APP, peers } from './sdk-fixture.ts';
 
 const PACK = 'foxpanel-pack-x';
@@ -128,10 +128,10 @@ test('安装组合包：包内有不合格的组件、与 package.json 不一致
   );
   const cases: [string, PackFixture, (cwd: string) => void, InstallResult][] = [
     ['组件不合格', { members: IDS }, cwd => {
-      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.tts', { sdk: undefined, slot: undefined, provides: ['tts'], extra: 1 }, 'tts');
+      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.tts', { sdk: undefined, slot: undefined, provides: { tts: {} }, extra: 1 }, 'tts');
     }, invalid('tts：未知字段 extra')],
     ['版本不一样', { members: IDS }, cwd => {
-      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.asr', { sdk: undefined, version: '1.0.1', slot: undefined, provides: ['asr'] }, 'asr');
+      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.asr', { sdk: undefined, version: '1.0.1', slot: undefined, provides: { asr: {} } }, 'asr');
     }, invalid('asr：version 1.0.1 与包版本 1.0.0 不一致')],
     ['嵌套', { members: IDS }, cwd => fs.writeFileSync(path.join(cwd, 'node_modules', PACK, 'asr', 'pack.json'), '{}'), invalid('asr：组合包里不能再有组合包')],
     ['多了一个组件', { members: [...IDS, 'test.extra'] }, () => undefined, {
@@ -208,7 +208,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
     const p = new FakeProcess();
     const cwd = opts.cwd ?? '';
     assert.deepEqual(args.slice(1), ['add', `${one}@1.0.0`]);
-    writeComponent(path.join(cwd, 'node_modules'), 'test.tts', { provides: ['tts'] }, one);
+    writeComponent(path.join(cwd, 'node_modules'), 'test.tts', { provides: { tts: {} } }, one);
     fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ dependencies: { [one]: '1.0.0', [PACK]: '1.0.0' } }));
     setImmediate(() => p.emit('exit', 0));
     return p;
@@ -228,7 +228,7 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
 test('安装组合包失败(包内组件的 id 与摘要不一致)：设置没有保存过，分组和选用记录和装之前一样', async t => {
   // test.old 是服务 tts 唯一的提供者；分组中保留一个已卸载组件的 id，与待安装包内的组件 id 相同
   const groups = [group('g', ['test.old', 'test.tts'])];
-  const r = rig(t, dir => writeComponent(dir, 'test.old', { provides: ['tts'] }), { order: ['test.old'], groups });
+  const r = rig(t, dir => writeComponent(dir, 'test.old', { provides: { tts: {} } }), { order: ['test.old'], groups });
   r.manager.start();
   const before = r.settings();
   assert.deepEqual([before.groups, before.chosen], [groups, {}]);
@@ -249,7 +249,7 @@ test('安装 zip：组件 id 属于已安装的 npm 组合包时在选择文件�
   const r = rig(t);
   r.manager.start();
   const zip = path.join(r.root, 'tts.zip');
-  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', writeComponent(path.join(r.root, 'src'), 'test.tts', { provides: ['tts'] }), '.'], { windowsHide: true });
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', writeComponent(path.join(r.root, 'src'), 'test.tts', { provides: { tts: {} } }), '.'], { windowsHide: true });
   const refused = { ok: false, error: `test.tts 属于已安装的组合包 ${PACK}，不能以 zip 安装；需先卸载该组合包` };
   electron.picked = { canceled: false, filePaths: [zip] };
   assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true);
@@ -376,7 +376,7 @@ test('移除不能使用的组合包：按包里 pack.json 和各清单写的 id
   assert.deepEqual(await invoke(IPC.compSecret, 'test.tts', 'apiKey', 'sk-1'), { ok: true });
   // 包不合格：一个组件的版本号与包的版本号不一致
   const at = path.join(r.dir, 'node_modules', PACK);
-  writeComponent(at, 'test.main', { sdk: undefined, version: '9.0.0', slot: undefined, provides: ['main'] }, 'main');
+  writeComponent(at, 'test.main', { sdk: undefined, version: '9.0.0', slot: undefined, provides: { main: {} } }, 'main');
   r.manager.start();
   const list = await r.list();
   assert.deepEqual([list.rows, list.packs, list.unusable.map(u => [u.folder, u.npm, u.ids])], [[], [], [[at, PACK, IDS]]]);
@@ -420,7 +420,7 @@ test('分组中的位置：页面单独移动子组件时恢复到领头组件�
 test('预装的组合包取代旧的单组件包：组件的设置、secret、数据、开关、选用记录和顺序都还在，整包在主组件所在的分组；不发卸载通知', async t => {
   const old = (id: string): string => `foxpanel-component-${id.replace('.', '-')}`;
   const r = rig(t, dir => {
-    for (const id of ['test.main', 'test.tts']) writeComponent(path.join(dir, 'node_modules'), id, { slot: undefined, provides: [id.split('.')[1]], config }, old(id));
+    for (const id of ['test.main', 'test.tts']) writeComponent(path.join(dir, 'node_modules'), id, { slot: undefined, provides: { [folderOf(id)]: {} }, config }, old(id));
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [old('test.main')]: '1.0.0', [old('test.tts')]: '1.0.0' } }));
     fs.writeFileSync(path.join(dir, 'preinstalled-versions.json'), JSON.stringify({ [old('test.main')]: '1.0.0', [old('test.tts')]: '1.0.0' }));
   }, {

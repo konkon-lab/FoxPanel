@@ -26,7 +26,7 @@ test('清单：提供 synthesizer、独立进程、安装后默认停用，有�
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
   if (!r.ok) assert.fail(r.errors.join('；'));
   const m = r.manifest;
-  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.media, m.window], ['yanuo.tts-local', ['synthesizer'], 'own', false, 'main.js', 'media.js', 'window.js']);
+  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.media, m.window], ['yanuo.tts-local', { synthesizer: {} }, 'own', false, 'main.js', 'media.js', 'window.js']);
   assert.deepEqual(m.settings.map(d => d.key), ['size', 'language', 'idle', 'folder']);
   const options = (key: string): string[] => {
     const d = m.settings.find(x => x.key === key);

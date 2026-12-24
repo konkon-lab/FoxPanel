@@ -19,9 +19,7 @@
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
-  "provides": [
-    "synthesizer"
-  ],
+  "provides": { "synthesizer": {} },
   "requires": {
     "aliyun": {},
     "usage": { "optional": true }

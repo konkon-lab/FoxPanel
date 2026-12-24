@@ -19,9 +19,7 @@
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
-  "provides": [
-    "recognizer"
-  ],
+  "provides": { "recognizer": {} },
   "requires": {
     "aliyun": {},
     "usage": { "optional": true }

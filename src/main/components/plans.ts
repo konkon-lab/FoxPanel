@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isInnerPath, needsOf } from '../../shared/manifest.ts';
+import { isInnerPath, needsOf, providesOf } from '../../shared/manifest.ts';
 import type { ComponentSettings } from '../../shared/public/components.ts';
 import type { CodeComponent } from '../../shared/public/fox.ts';
 import type { AppInfo, PanelInfo } from '../../shared/public/main.ts';
@@ -80,7 +80,7 @@ export function appComponents(a: Active): AppInfo['components'] {
   const s = a.settings;
   return sortByOrder(a.all, s.order).map(({ dir, manifest: m }) => ({
     id: m.id, name: m.name, dir, manifest: m, on: !s.off.includes(m.id), active: a.has(m.id),
-    serves: (m.provides ?? []).filter(name => a.effective(name).some(c => c.manifest.id === m.id)),
+    serves: providesOf(m).filter(name => a.effective(name).some(c => c.manifest.id === m.id)),
   }));
 }
 

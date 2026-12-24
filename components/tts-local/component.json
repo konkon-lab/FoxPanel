@@ -23,9 +23,7 @@
   "process": "own",
   "media": "media.js",
   "window": "window.js",
-  "provides": [
-    "synthesizer"
-  ],
+  "provides": { "synthesizer": {} },
   "requires": { "components": { "optional": true } },
   "config": {
     "type": "object",

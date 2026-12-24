@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { WindowTableEntry } from '@konkon-lab/foxpanel-sdk';
 import { keyed } from '../components/_shared/window/keyed.ts';
-import { wantsOf } from '../src/shared/manifest.ts';
+import { isProviderOf, wantsOf } from '../src/shared/manifest.ts';
 import { bundleEntry, componentCodes } from './component-bundles.ts';
 
 // 代码里 ctx.inject([…])、插件的 inject: […] 写的服务名，和 ctx.provide('…') 的服务名
@@ -33,7 +33,7 @@ test('主窗口的服务：每个组件的主窗口部分取得的服务名写�
       users.set(name, [...(users.get(name) ?? []), manifest.id]);
       if (!wantsOf(manifest).includes(name)) problems.push(`${manifest.id}：取得的服务 ${name} 没有写在 requires 里`);
     }
-    for (const name of provided) if (!(manifest.provides ?? []).includes(name)) problems.push(`${manifest.id}：提供的服务 ${name} 没有写在 provides 里`);
+    for (const name of provided) if (!isProviderOf(manifest, name)) problems.push(`${manifest.id}：提供的服务 ${name} 没有写在 provides 里`);
   }
   assert.deepEqual(problems, []);
   // 往组件详情放内容的九个(含日志)，打开详情的仪表盘、市场、设置，和必需它的两个

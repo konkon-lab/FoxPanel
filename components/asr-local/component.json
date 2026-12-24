@@ -22,9 +22,7 @@
   "main": "main.js",
   "process": "own",
   "window": "window.js",
-  "provides": [
-    "recognizer"
-  ],
+  "provides": { "recognizer": {} },
   "requires": { "components": { "optional": true } },
   "config": {
     "type": "object",

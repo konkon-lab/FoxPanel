@@ -46,7 +46,7 @@ test('清单：合格，提供 translator，线程数的范围和收窄一样', 
   const raw = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')) as { config: { dict: { threads: { meta: { default: number; min: number; max: number } } } } };
   const r = parseManifest(raw);
   if (!r.ok) assert.fail(r.errors.join('；'));
-  assert.deepEqual(r.manifest.provides, ['translator']);
+  assert.deepEqual(r.manifest.provides, { translator: {} });
   assert.deepEqual([r.manifest.enabled, r.manifest.main, r.manifest.window], [false, 'main.js', 'window.js']);
   const { default: normal, min, max } = raw.config.dict.threads.meta;
   assert.deepEqual([threadsOf(min), threadsOf(max), threadsOf(undefined)], [min, max, normal]);

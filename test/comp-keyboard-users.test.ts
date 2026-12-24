@@ -48,5 +48,5 @@ test('主进程组件：语音输入没有输入法也能加载，清单里的�
     assert.ok(!wantsOf(recognizer).includes('keyboard'), name);
   }
   const vr = manifestIn(path.join(ROOT, 'components', 'steamvr'));
-  assert.deepEqual([vr.requires, vr.provides], [undefined, ['panels']]);
+  assert.deepEqual([vr.requires, vr.provides], [undefined, { panels: {} }]);
 });

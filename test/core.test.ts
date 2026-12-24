@@ -175,7 +175,7 @@ test('停止：主窗口、媒体页面和组件进程先停，组件进程退�
 
 test('从源码启动且环境变量要求时加载开发用的显示方，由它打开面板页面', async t => {
   const r = coreRig(t, {}, { env: { [PANELS_ENV]: '1' } });
-  writeComponent(path.join(r.dist, 'dev'), 'a.dev', { page: undefined, main: 'main.js', provides: ['panels'] }, 'display-desktop');
+  writeComponent(path.join(r.dist, 'dev'), 'a.dev', { page: undefined, main: 'main.js', provides: { panels: {} } }, 'display-desktop');
   await r.start();
   assert.deepEqual(posted(r, 'load')[0]?.components.map(c => c.id).sort(), ['a.dev', DISPLAY, SVC].sort());
   openBoard(r);

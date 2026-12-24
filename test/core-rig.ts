@@ -56,10 +56,10 @@ export function coreRig(t: TestContext, config: Record<string, unknown> = {}, ov
   const pre = path.join(dist, 'components');
   writeComponent(pre, BOARD, { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
   fs.writeFileSync(path.join(pre, BOARD, 'panel.js'), '');
-  writeComponent(pre, DISPLAY, { page: undefined, main: 'main.js', provides: ['panels'] });
+  writeComponent(pre, DISPLAY, { page: undefined, main: 'main.js', provides: { panels: {} } });
   writeComponent(pre, VOICE, { page: undefined, media: 'media.js', requires: { svc: {} } });
   fs.writeFileSync(path.join(pre, VOICE, 'media.js'), '');
-  writeComponent(pre, SVC, { page: undefined, main: 'main.js', provides: ['svc'] });
+  writeComponent(pre, SVC, { page: undefined, main: 'main.js', provides: { svc: {} } });
   fs.writeFileSync(path.join(pre, 'preinstalled.json'), JSON.stringify([BOARD, DISPLAY, VOICE, SVC]));
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ settings: config }));
 
