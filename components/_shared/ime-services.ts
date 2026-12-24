@@ -2,7 +2,7 @@
 // 仅接受主进程组件的调用，忽略页面的调用；清单的 provides 中须声明对应名称。
 
 import type { DictationState, MainContext, OutputPayload, OutputState, Serving, TranslationState } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess, PROCESS_ONLY } from './caller.ts';
+import { processOnly } from './caller.ts';
 import { isObject } from './util.ts';
 
 // 一个发送目标
@@ -29,32 +29,21 @@ function readPayload(raw: unknown): OutputPayload | null {
 
 // 登记成一个发送目标，状态中声明支持的功能；忽略页面发起的调用
 export function serveOutput(ctx: MainContext, output: Output): Serving<OutputState> {
-  const serving = ctx.relay.serve('output', {
-    send(caller, raw) {
-      const p = fromProcess(caller) ? readPayload(raw) : null;
+  const serving = ctx.relay.serve('output', processOnly({
+    send(raw) {
+      const p = readPayload(raw);
       return p ? output.send(p) : undefined;
     },
-    typing(caller, on) {
-      if (fromProcess(caller)) output.typing?.(on === true);
-    },
-    clear(caller) {
-      if (fromProcess(caller)) output.clear?.();
-    },
-  });
+    typing: on => output.typing?.(on === true),
+    clear: () => output.clear?.(),
+  }, 'ignore'));
   serving.publish({ live: output.live === true, typing: output.typing !== undefined, clear: output.clear !== undefined });
   return serving;
 }
 
 // 登记成语音输入；忽略页面发起的调用。登记转为待命(不再是生效的提供者)时调用 standby，未提供时调用 stop
 export function serveDictation(ctx: MainContext, dictation: Dictation): Serving<DictationState> {
-  const serving = ctx.relay.serve('dictation', {
-    start(caller) {
-      if (fromProcess(caller)) dictation.start();
-    },
-    stop(caller) {
-      if (fromProcess(caller)) dictation.stop();
-    },
-  });
+  const serving = ctx.relay.serve('dictation', processOnly({ start: () => dictation.start(), stop: () => dictation.stop() }, 'ignore'));
   serving.watch(on => {
     if (on) return;
     if (dictation.standby) dictation.standby();
@@ -66,13 +55,12 @@ export function serveDictation(ctx: MainContext, dictation: Dictation): Serving<
 
 // 登记成翻译：translate 返回译文，出错时抛出异常；页面发起的调用或非文本参数均返回失败
 export function serveTranslation(ctx: MainContext, translate: (text: string) => string | Promise<string>): Serving<TranslationState> {
-  const serving = ctx.relay.serve('translation', {
-    translate(caller, text) {
-      if (!fromProcess(caller)) throw new Error(PROCESS_ONLY);
+  const serving = ctx.relay.serve('translation', processOnly({
+    translate(text) {
       if (typeof text !== 'string') throw new Error('参数无效');
       return translate(text);
     },
-  });
+  }, 'refuse'));
   serving.publish({});
   return serving;
 }

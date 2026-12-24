@@ -5,7 +5,6 @@ import { ARGS_MAX, CALL_MAX_MS, CALL_MS, ServiceRelay, type RelayHost } from '..
 import { Senders } from '../src/main/senders.ts';
 import type { ToProcess } from '../src/shared/host-protocol.ts';
 import { IPC } from '../src/shared/types.ts';
-import { fromProcess } from '../components/_shared/caller.ts';
 import { ManualClock } from './manual-clock.ts';
 
 type Invoke = Extract<ToProcess, { t: 'rvInvoke' }>;
@@ -609,7 +608,7 @@ test('面板页面发的调用：调用者附带面板 id 和 panel；无权访�
   assert.equal(r.pageStates.length, 1);
 });
 
-test('画布页面发的调用：调用者附带打开它的组件 id 和 canvas，仅接受主进程组件调用的提供方可识别其不是；无权访问的服务名在此之前即被拒绝', async () => {
+test('画布页面发的调用：调用者附带打开它的组件 id 和 canvas；无权访问的服务名在此之前即被拒绝', async () => {
   const r = rig();
   const SHEET = 8;
   r.senders.addCanvas(SHEET, 'a.snap', ['clock']);
@@ -624,8 +623,6 @@ test('画布页面发的调用：调用者附带打开它的组件 id 和 canvas
   assert.deepEqual(asked?.caller, { component: 'a.snap', where: 'canvas' });
   r.relay.message({ t: 'rvResult', req: asked?.req ?? -1, value: 9 }, clock);
   assert.equal(await waited, 9);
-  // 提供方按 where 是不是 process 认主进程组件：画布页面不算，哪怕组件 id 对得上
-  assert.deepEqual([fromProcess({ component: 'a.snap', where: 'canvas' }), fromProcess({ component: 'a.snap', where: 'process' })], [false, true]);
   // 这个组件没写的名字
   assert.throws(() => r.fire(IPC.relayCall, SHEET, 'keyboard', 'act', [], false), /不允许调用/);
   assert.throws(() => r.fire(IPC.relayUse, SHEET, 'keyboard', true), /不允许调用/);

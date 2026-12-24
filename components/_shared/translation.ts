@@ -2,7 +2,7 @@
 // 仅接受主进程组件的调用；清单的 provides 须声明 translator。
 
 import type { MainContext, Serving, TranslatorState } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess, PROCESS_ONLY } from './caller.ts';
+import { processOnly } from './caller.ts';
 
 // 一个翻译服务的实现
 export interface TranslatorImpl {
@@ -13,13 +13,12 @@ export interface TranslatorImpl {
 
 // 登记成翻译服务并发布状态；页面发起的调用或非文本参数均返回失败
 export function serveTranslator(ctx: MainContext, impl: TranslatorImpl): Serving<TranslatorState> {
-  const serving = ctx.relay.serve('translator', {
-    translate(caller, text, target, prompt) {
-      if (!fromProcess(caller)) throw new Error(PROCESS_ONLY);
+  const serving = ctx.relay.serve('translator', processOnly({
+    translate(text, target, prompt) {
       if (typeof text !== 'string' || typeof target !== 'string' || typeof prompt !== 'string') throw new Error('参数无效');
       return impl.translate(text, target, prompt.trim());
     },
-  });
+  }, 'refuse'));
   serving.publish({ prompt: impl.prompt });
   return serving;
 }

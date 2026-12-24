@@ -1,8 +1,8 @@
 // 输入法组件规定的远程服务 keyboard-engine(外接输入引擎)的提供侧：登记，收到的调用收窄后交给组件自己的实现。
 // 仅接受主进程组件的调用，清单的 provides 须声明 keyboard-engine。续取候选参数的收窄，输入法组件接收页面调用时亦使用。
 
-import type { Caller, CandidateSlice, KeyboardEngineResult, KeyboardEngineState, KeyCode, MainContext, Serving } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess, PROCESS_ONLY } from './caller.ts';
+import type { CandidateSlice, KeyboardEngineResult, KeyboardEngineState, KeyCode, MainContext, Serving } from '@konkon-lab/foxpanel-sdk';
+import { processOnly } from './caller.ts';
 import { isKeyCode } from './keyboard.ts';
 import { errorText } from './util.ts';
 
@@ -36,34 +36,26 @@ export interface KeyboardEngine {
 // 登记成外接输入引擎：页面发起的调用、格式无效的参数返回失败；登记转为待命(不再是生效的提供者)时结束会话。
 // 状态(提供哪些语言、自己发生的变化)由组件用返回的把手发布
 export function serveKeyboardEngine(ctx: MainContext, engine: KeyboardEngine): Serving<KeyboardEngineState> {
-  const inputOf = (caller: Caller, input: unknown): string => {
-    if (!fromProcess(caller)) throw new Error(PROCESS_ONLY);
-    if (!isInputId(input)) throw new Error(BAD_ARGUMENT);
-    return input;
-  };
-  const serving = ctx.relay.serve('keyboard-engine', {
-    key(caller, input, code) {
-      const id = inputOf(caller, input);
-      if (!isKeyCode(code)) throw new Error(BAD_ARGUMENT);
-      return engine.key(id, code);
+  const serving = ctx.relay.serve('keyboard-engine', processOnly({
+    key(input, code) {
+      if (!isInputId(input) || !isKeyCode(code)) throw new Error(BAD_ARGUMENT);
+      return engine.key(input, code);
     },
-    select(caller, input, index) {
-      const id = inputOf(caller, input);
-      if (!isIndex(index)) throw new Error(BAD_ARGUMENT);
-      return engine.select(id, index);
+    select(input, index) {
+      if (!isInputId(input) || !isIndex(index)) throw new Error(BAD_ARGUMENT);
+      return engine.select(input, index);
     },
-    candidateSlice(caller, input, after, limit) {
-      const id = inputOf(caller, input);
+    candidateSlice(input, after, limit) {
       const range = candidateRange(after, limit);
-      if (!range) throw new Error(BAD_ARGUMENT);
-      return engine.candidateSlice(id, range.after, range.limit);
+      if (!isInputId(input) || !range) throw new Error(BAD_ARGUMENT);
+      return engine.candidateSlice(input, range.after, range.limit);
     },
-    cancel: (caller, input) => engine.cancel(inputOf(caller, input)),
-    reset(caller) {
-      if (!fromProcess(caller)) throw new Error(PROCESS_ONLY);
-      return engine.reset();
+    cancel(input) {
+      if (!isInputId(input)) throw new Error(BAD_ARGUMENT);
+      return engine.cancel(input);
     },
-  });
+    reset: () => engine.reset(),
+  }, 'refuse'));
   serving.watch(active => {
     if (active) return;
     void Promise.resolve().then(() => engine.reset()).catch((e: unknown) => ctx.log(`keyboard-engine reset: ${errorText(e)}`, 'warn'));

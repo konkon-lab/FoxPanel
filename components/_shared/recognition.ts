@@ -1,8 +1,8 @@
 // 识别服务的约定(平台的能力约定，远程服务 recognizer)的提供侧：登记、发布状态，将各次识别(以 begin 给出的编号区分)分开处理，
 // 收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态。仅接受主进程组件的调用；清单的 provides 须声明 recognizer。
 
-import type { Caller, MainContext, RecognizerState, Serving } from '@konkon-lab/foxpanel-sdk';
-import { fromProcess } from './caller.ts';
+import type { MainContext, RecognizerState, Serving } from '@konkon-lab/foxpanel-sdk';
+import { processOnly } from './caller.ts';
 import { frameBytes } from './pcm.ts';
 import { errorText } from './util.ts';
 
@@ -71,12 +71,9 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
     failed: () => fail(run),
   });
 
-  // 收到的调用里的编号；页面发的、编号不合格的为 null
-  const from = (caller: Caller, raw: unknown): number | null => (fromProcess(caller) ? sessionOf(raw) : null);
-
-  const serving = ctx.relay.serve('recognizer', {
-    begin(caller, raw) {
-      const session = from(caller, raw);
+  const serving = ctx.relay.serve('recognizer', processOnly({
+    begin(raw) {
+      const session = sessionOf(raw);
       if (session === null) return;
       if (recording) discard(recording);
       if (session <= dropped) {
@@ -95,27 +92,27 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
         fail(run);
       }
     },
-    audio(caller, raw, data) {
+    audio(raw, data) {
       const run = recording;
-      if (!run || run.session !== from(caller, raw)) return;
+      if (!run || run.session !== sessionOf(raw)) return;
       const pcm = frameBytes(data);
       if (pcm) run.listening?.audio(pcm);
     },
-    end(caller, raw) {
+    end(raw) {
       const run = recording;
-      if (!run || run.session !== from(caller, raw)) return;
+      if (!run || run.session !== sessionOf(raw)) return;
       const listening = run.listening;
       recording = null;
       run.listening = null;
       listening?.end();
     },
-    cancel(caller, raw) {
-      const session = from(caller, raw);
+    cancel(raw) {
+      const session = sessionOf(raw);
       if (session === null) return;
       dropped = Math.max(dropped, Math.min(session, latest));
       if (recording && recording.session <= dropped) discard(recording);
     },
-  });
+  }, 'ignore'));
   // 登记转为待命：选用的是别的识别服务，使用方的取消送不到本组件，自行取消正在接收音频的识别
   serving.watch(active => { if (!active && recording) discard(recording); });
   serving.publish(state);

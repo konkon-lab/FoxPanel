@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
+import { PROCESS_ONLY, processOnly } from '../components/_shared/caller.ts';
 import { serveDictation, serveOutput, serveTranslation } from '../components/_shared/ime-services.ts';
 import { serveSynthesizer } from '../components/_shared/speech.ts';
 
@@ -116,6 +117,26 @@ test('合成服务：登记成 synthesizer 并发布状态；文字交给合成�
   assert.equal(await r.impl['synthesize']?.(CALLER, 'hi'), audio);
   await assert.rejects(async () => r.impl['synthesize']?.(CALLER, 'boom'), /no key/);
   assert.throws(() => r.impl['synthesize']?.(CALLER, 5), /参数无效/);
+});
+
+test('仅接受主进程组件调用的实现：每个方法均加上判断，主进程组件的调用去掉调用者后转交；面板、画布、媒体页面的调用按给定方式忽略或抛出异常', () => {
+  const got: unknown[][] = [];
+  const methods = {
+    first: (...args: unknown[]) => { got.push(['first', ...args]); return 1; },
+    second: (...args: unknown[]) => { got.push(['second', ...args]); return 2; },
+  };
+  const ignoring = processOnly(methods, 'ignore');
+  const refusing = processOnly(methods, 'refuse');
+  // 画布页面不算主进程组件，即使组件 id 和主进程组件相同
+  for (const page of [...PAGES, { ...CALLER, where: 'canvas' } satisfies Caller]) {
+    for (const name of ['first', 'second'] as const) {
+      assert.equal(ignoring[name](page, 'x'), undefined);
+      assert.throws(() => refusing[name](page, 'x'), { message: PROCESS_ONLY });
+    }
+  }
+  assert.deepEqual(got, []);
+  assert.deepEqual([ignoring.first(CALLER, 'x', 5), refusing.second(CALLER)], [1, 2]);
+  assert.deepEqual(got, [['first', 'x', 5], ['second']]);
 });
 
 test('四个接口的提供侧仅接受主进程组件的调用：页面发出的发送、「正在输入」、清除、开始、停止不执行，翻译和合成返回失败', () => {
