@@ -26,7 +26,7 @@ const HIT_CHECK_PIXELS = 2;          // 核对求交：两种算法的落点差�
 const HIT_CHECK_LOG_MS = 1000;       // 核对求交最多隔这么久(毫秒)问一次 SteamVR
 const PAD_PULSE_SECONDS = 0.08;      // 手柄输入进入、退出时手柄振动的时长(秒)
 const PAD_PULSE_STRENGTH = 0.6;      // 振动的强度(0–1)
-export const IDLE_MS = 1000;         // 断开期间隔这么久(毫秒)收一次不用的面板页面，并核对运行时那边是否已经断开
+export const IDLE_MS = 1000;         // 断开期间隔这么久(毫秒)收一次不用的面板页面
 export const REST_MS = 5000;         // 一帧出错后这么久(毫秒)不处理快照
 
 // 动作的完整路径
@@ -95,7 +95,6 @@ export class Session {
   private vr: Vr | null = null;
   private live = false;              // 连着(处理着 tracking 的快照)
   private pad: PadState = PAD_OFF;
-  private padSeen = false;           // 这次连接里有过手柄输入面板
   private hands: Hand[] = [];
   private timer: NodeJS.Timeout | undefined;
   private last = 0;                  // 上一帧的时间(墙上时间，ms)
@@ -152,7 +151,8 @@ export class Session {
     vr.end();
     handle.onFrame(frame => this.onFrame(frame));
     handle.onEvent(e => { if (e.kind === 'disconnected') this.disconnect(); });
-    this.timer = setInterval(() => this.idle(), IDLE_MS);
+    // 断开期间收不用的面板页面
+    this.timer = setInterval(() => { if (!this.live) this.deps.stage.expire(); }, IDLE_MS);
   }
 
   // 放掉运行时
@@ -165,12 +165,7 @@ export class Session {
     this.vr = null;
   }
 
-  // 断开期间：收不用的面板页面；连着却已经收不到 tracking 的快照时按断开处理
-  private idle(): void {
-    if (this.live && this.handle?.session !== 'tracking') this.disconnect();
-    if (!this.live) this.deps.stage.expire();
-  }
-
+  // 一份快照。SteamVR 断开、运行时停下、通道出错时，把手都交来 session 为 off 的一份
   private onFrame(frame: XrFrame): void {
     if (frame.session !== 'tracking') return this.disconnect();
     if (performance.now() < this.restUntil) return;
@@ -193,7 +188,6 @@ export class Session {
     this.deps.pad.attach(vr);
     this.state = IDLE;
     this.pad = PAD_OFF;
-    this.padSeen = false;
     this.last = frame.time;
     this.deps.log('steamvr connected');
     this.deps.changed();
@@ -245,10 +239,9 @@ export class Session {
       const shapes = stage.reconcile(mounts);
       const { options } = board.settings;
       const panel = this.deps.padPanel();
-      if (panel) this.padSeen = true;
       let frameIn: Frame;
       let aims: readonly HandAim[] = [];
-      if (this.padSeen && this.pad.on) {
+      if (this.pad.on) {
         frameIn = { panels: shapes, hands: [RESTING, RESTING], options, toggle: false, quick1: false, quick2: false };
       } else {
         aims = [this.aim(vr, 0, hands[0].tip, shapes, now), this.aim(vr, 1, hands[1].tip, shapes, now)];
@@ -257,7 +250,7 @@ export class Session {
       const { state, commands } = step(this.state, frameIn, dt);
       this.state = state;
       for (const command of commands) this.run(vr, command);
-      if (this.padSeen) this.stepPad(vr, panel !== null && !this.deps.pad.stopped, hands[0].mount !== null && hands[1].mount !== null, frame.dashboard, dt);
+      this.stepPad(vr, panel !== null && !this.deps.pad.stopped, hands[0].mount !== null && hands[1].mount !== null, frame.dashboard, dt);
       this.deps.pad.frame(panel, this.pad.on, padProgress(this.pad), mounts);
       vr.activate(this.pad.on ? [{ name: PAD_SET, block: true }] : [{ name: MAIN_SET, block: options.blockInput && blockPriority(this.state, aims) }]);
       vr.end();

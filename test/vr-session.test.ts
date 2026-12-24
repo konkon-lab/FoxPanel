@@ -680,16 +680,6 @@ test('断开：SteamVR 退出时为页面补发抬起和移出，拿掉悬浮层
   rig.session.stop();
 });
 
-test('断开：连着却收不到 tracking 的快照时按断开处理', t => {
-  const rig = keyboard(t);
-  rig.handle.fail();                               // 把手的 session 为 off，不再有快照
-  rig.wait(500);
-  assert.equal(rig.session.connected, true);
-  rig.wait(500);
-  assert.deepEqual([rig.session.connected, rig.logs.at(-1), rig.page().painting], [false, 'steamvr disconnected', false]);
-  rig.session.stop();
-});
-
 // ---------- 附着的面板 ----------
 
 // 手腕上的面板在手柄上方 0.1 米、和手柄同朝向

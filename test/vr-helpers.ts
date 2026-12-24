@@ -174,7 +174,6 @@ export class Handle implements XrHandle {
   private seen = -1;                   // 交给组件的最近一帧的序号(off 的帧当作 -2)
   private request = 0;
   released = false;
-  private failed = false;
   readonly sent: XrCommand[] = [];     // 写进指令队列的
 
   constructor(channel: Channel, gone: () => void) {
@@ -183,17 +182,12 @@ export class Handle implements XrHandle {
   }
 
   get session(): XrSession {
-    return this.failed ? 'off' : this.latest?.session ?? 'off';
+    return this.latest?.session ?? 'off';
   }
 
   // 写心跳(时间 ms)
   beat(ms: number): void {
     if (!this.released) this.channel.beat(ms);
-  }
-
-  // 收不到 tracking 的快照：session 为 off，不再读快照
-  fail(): void {
-    this.failed = true;
   }
 
   get frame(): XrFrame | null {
@@ -262,7 +256,7 @@ export class Handle implements XrHandle {
 
   // 读最新的快照(变了才交给组件)和事件队列
   pump(): void {
-    if (this.released || this.failed) return;
+    if (this.released) return;
     const frame = this.channel.frame();
     const incoming = this.channel.drain();
     const seq = frame ? (frame.session === 'off' ? -2 : frame.seq) : this.seen;
