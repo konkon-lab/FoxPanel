@@ -1,6 +1,6 @@
-// 把日志框、依赖图、设置页的虚拟麦克风一节和版本一行、新版本弹窗挂载到模拟渲染器上测试(fake-nodes.ts)。
+// 把日志框、依赖图、设置页的虚拟麦克风一节、版本一行和配置项一行、新版本弹窗挂载到模拟渲染器上测试(fake-nodes.ts)。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 load() 加载；
-// 设置组件里的 naive-ui 也是这个文件(下面的 NButton、NModal、useThemeVars)。
+// 设置组件里的 naive-ui 也是这个文件(下面的 NButton、NModal、NInput、useThemeVars)。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -8,11 +8,13 @@ import { defineComponent, h, markRaw, reactive, ref, shallowRef, type Ref } from
 import type { WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
 import { comps } from '../components/_shared/window/components-service.ts';
+import { isDrawable } from '../components/window-settings/src/drawable.ts';
 import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale, LogEntry } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';
 import type { UpdateNote, UpdateRelease, UpdateState, VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/public/fox.ts';
+import type { SettingDef } from '../src/shared/public/manifest.ts';
 
 // 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」
 export { defineMessages, textIn as textOf };
@@ -64,6 +66,10 @@ export const NModal = defineComponent({
     return () => (props.show ? h('modal', { onClose: () => { emit('update:show', false); } }, slots['default']?.()) : null);
   },
 });
+// 配置项一行用的文字框和控件：各画成一个节点；保存不做任何事
+export const NInput = defineComponent({ props: { value: String }, render: () => h('input') });
+export const SettingControl = defineComponent({ props: ['owner', 'def', 'value', 'config', 'width'], render: () => h('control') });
+export const setConfig = (): void => undefined;
 export const useThemeVars = (): Ref<{ errorColor: string }> => ref({ errorColor: '#d03050' });
 
 registerHooks({
@@ -563,4 +569,44 @@ test('新版本弹窗：点击「稍后」或遮罩后不再为该版本显示�
   assert.equal(shown(), true);
   await setUpdate({ state: 'error', message: 'Error: offline' });
   assert.equal(shown(), false);
+});
+
+// ---- 设置页的配置项一行 ----
+
+// 每种类型一项
+const DEFS: Readonly<Record<SettingDef['type'], SettingDef>> = {
+  toggle: { type: 'toggle', key: 'k', label: 'K', default: false },
+  select: { type: 'select', key: 'k', label: 'K', default: 'a', options: [{ value: 'a', label: 'A' }] },
+  number: { type: 'number', key: 'k', label: 'K', default: 1 },
+  text: { type: 'text', key: 'k', label: 'K', default: '' },
+  list: { type: 'list', key: 'k', label: 'K', default: [], fields: [] },
+  tags: { type: 'tags', key: 'k', label: 'K', item: 'string', default: [] },
+  audioOutput: { type: 'audioOutput', key: 'k', label: 'K', default: '' },
+  audioInput: { type: 'audioInput', key: 'k', label: 'K', default: '' },
+  directory: { type: 'directory', key: 'k', label: 'K', default: '' },
+  provider: { type: 'provider', key: 'k', label: 'K', service: 's', default: '' },
+  secret: { type: 'secret', key: 'k', label: 'K' },
+};
+
+test('设置页的配置项一行：可显示的类型(isDrawable，组件页据此隐藏)显示控件，其余类型显示「在组件页设置」并打开该组件；组件管理未启用时没有按钮', async () => {
+  const opened: string[] = [];
+  comps.value = { openComponent: (id: string) => void opened.push(id) } as unknown as WindowComponentsService;
+  undo.push(() => { comps.value = null; });
+  const SettingRow = await load('../components/window-settings/src/SettingRow.vue');
+  const row = { id: 'a.comp', config: {} } as unknown as ComponentRow;
+  const shownOf = (def: SettingDef): string[] => {
+    const root = mount(SettingRow, () => ({ row, def }));
+    return ['control', 'input', 'button'].filter(tag => byTag(root, tag).length > 0);
+  };
+  for (const [type, def] of Object.entries(DEFS)) {
+    const expected = !isDrawable(def) ? 'button' : type === 'text' ? 'input' : 'control';
+    assert.deepEqual(shownOf(def), [expected], type);
+  }
+  assert.deepEqual(Object.values(DEFS).filter(isDrawable).map(d => d.type), ['toggle', 'select', 'number', 'text']);
+  const [button] = byTag(mount(SettingRow, () => ({ row, def: DEFS.provider })), 'button');
+  assert.ok(button);
+  fire(button, 'onClick');
+  assert.deepEqual(opened, ['a.comp']);
+  comps.value = null;
+  assert.deepEqual(shownOf(DEFS.provider), []);
 });

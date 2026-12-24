@@ -7,6 +7,7 @@ import { fox, store, windows } from '@konkon-lab/foxpanel-window';
 import type { CloseAction, LanguageSetting, SettingDef, ThemeMode, WindowContext, WindowSettingsService } from '@konkon-lab/foxpanel-sdk';
 import { holdComponents } from '../../_shared/window/components-service.ts';
 import { defineAll, textFrom } from '../../_shared/window/i18n.ts';
+import { isDrawable } from './drawable.ts';
 import { ABOUT, GENERAL, LOOK } from './sections.ts';
 import { messages } from './i18n.ts';
 import { keepSkipped } from './skipped.ts';
@@ -24,9 +25,6 @@ const LANGUAGES: readonly LanguageSetting[] = ['system', 'zh-Hans', 'zh-Hant', '
 const ACTIONS: readonly CloseAction[] = ['ask', 'tray', 'quit'];
 const THEMES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 
-// 设置页可显示的配置项类型(开关、选择、数字、文字)；其他类型在组件页编辑
-const DRAWN: readonly SettingDef['type'][] = ['toggle', 'select', 'number', 'text'];
-
 // 配置值在取值表内时采用该值，否则采用默认值
 const pick = <T extends string>(v: unknown, list: readonly T[], d: T): T => list.find(x => x === v) ?? d;
 
@@ -36,7 +34,7 @@ export default {
     defineAll(ctx, ...messages);
     const service: WindowSettingsService = {
       sections: { general: GENERAL, look: LOOK, about: ABOUT },
-      edits: (owner: string, def: SettingDef) => DRAWN.includes(def.type) && windows.settings.some(s => s.owner === owner && (s.keys === null || s.keys.includes(def.key))),
+      edits: (owner: string, def: SettingDef) => isDrawable(def) && windows.settings.some(s => s.owner === owner && (s.keys === null || s.keys.includes(def.key))),
     };
     ctx.provide('settings', service);
     ctx.inject(['components'], inner => holdComponents(inner as WindowContext));
