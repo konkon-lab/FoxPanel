@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { errorText } from '../src/shared/util.ts';
 import { extract, fetchResumable, fetchVerified, runScript, sha256, type RemoteFile } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -131,7 +132,7 @@ export function swap(fresh: string, dest: string, aside: string): void {
   try {
     if (had) fs.renameSync(dest, aside);
   } catch (e) {
-    throw new Error(`无法替换 ${dest}(${e instanceof Error ? e.message : String(e)})：请关闭正在使用它的程序`, { cause: e });
+    throw new Error(`无法替换 ${dest}(${errorText(e)})：请关闭正在使用它的程序`, { cause: e });
   }
   try {
     fs.renameSync(fresh, dest);

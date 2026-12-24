@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isObject } from '../shared/util.ts';
+import { errorText, isObject } from '../shared/util.ts';
 
 const NAME_MAX = 64;                  // 动作集、动作的完整路径最多这么多字符(k_unMaxActionNameLength)
 const SET = /^\/actions\/[a-z0-9_-]+$/i;
@@ -79,7 +79,7 @@ export function mergeActions(fragments: readonly Fragment[], appKey: string): Me
     try {
       parsed = parse(f.actions);
     } catch (e) {
-      warn(`${e instanceof Error ? e.message : String(e)}, actions ignored`);
+      warn(`${errorText(e)}, actions ignored`);
       continue;
     }
     const clash = parsed.names.find(n => merged.sets.has(n));

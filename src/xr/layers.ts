@@ -10,6 +10,7 @@ import type { Gpu, Handle, Vr } from './backend.ts';
 import type { Image } from './clients.ts';
 import type { Log } from './log.ts';
 import type { XrDevice, XrLayer, XrLayerState } from '../shared/public/xr.ts';
+import { errorText } from '../shared/util.ts';
 import type { Mat34 } from '../shared/xr-mat.ts';
 import type { Spaces } from './spaces.ts';
 
@@ -264,7 +265,7 @@ export class LayerSet {
       return o;
     } catch (e) {
       this.broken.add(layer.key);
-      f.log(this.component, `layer ${layer.key}: ${e instanceof Error ? e.message : String(e)}`, 'warn');
+      f.log(this.component, `layer ${layer.key}: ${errorText(e)}`, 'warn');
       return null;
     }
   }

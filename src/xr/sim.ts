@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import type { XrHand } from '../shared/public/xr.ts';
-import { isObject } from '../shared/util.ts';
+import { errorText, isObject } from '../shared/util.ts';
 import { HANDS } from '../shared/xr-codes.ts';
 import { HAND_PATHS, type Backend, type Gpu, type Handle, type NativeHit, type Vr } from './backend.ts';
 import { FakeMirrorError, FakeVr, type FakeOverlay } from './fake.ts';
@@ -395,7 +395,7 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
       deps.save(path.join(script.out, RESULT_FILE), JSON.stringify(result, null, 2));
       deps.log(`sim finished: ${script.out}`);
     } catch (e) {
-      deps.log(`sim failed: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      deps.log(`sim failed: ${errorText(e)}`, 'error');
     }
   };
 

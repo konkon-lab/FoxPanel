@@ -6,6 +6,7 @@ import * as flatbuffers from 'flatbuffers';
 import type {
   XrActionSet, XrActionValue, XrBox, XrController, XrDevice, XrEvent, XrEye, XrFrame, XrHand, XrHit, XrLayer, XrLayerState, XrMat, XrPlace, XrPose, XrRoom, XrSource, XrSpace, XrVec3,
 } from './public/xr.ts';
+import { errorText } from './util.ts';
 import {
   CMD_BINDINGS, CMD_COMMIT, CMD_EYE, CMD_HIT, CMD_IMAGE, CMD_PREVIEW, CMD_PULSE, CMD_REVERT, CMD_ROOM, codeOf, DEVICES, EVENT_KINDS, HANDS, ORDER_UNKNOWN, ORDERS, PLACE_DEVICE, PLACE_NONE, PLACE_SPACE,
   RESULT_COMMIT, RESULT_EYE, RESULT_HIT, RESULT_ROOM, SESSIONS, SOURCE_CANVAS, SOURCE_IMAGE, SOURCE_PANEL, SPACES, valueOf, type PixelOrder,
@@ -536,7 +537,7 @@ function guarded<T>(read: (bytes: Uint8Array) => T, bytes: Uint8Array): T {
   try {
     return read(bytes);
   } catch (e) {
-    throw e instanceof BadMessage ? e : new BadMessage(`消息读不出来：${e instanceof Error ? e.message : String(e)}`);
+    throw e instanceof BadMessage ? e : new BadMessage(`消息读不出来：${errorText(e)}`);
   }
 }
 

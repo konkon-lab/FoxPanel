@@ -3,6 +3,7 @@
 // 冒烟检查在模拟模式里装上它，核对大尺寸眼睛图像从显卡读回、交给组件进程的整条链路；不在预装列表和安装包里。
 
 import type { MainContext, XrBox, XrEye, XrEyeImage, XrHandle } from '@konkon-lab/foxpanel-sdk';
+import { errorText } from '../../../components/_shared/util.ts';
 
 const RETRY_MS = 500;                  // 读不到时隔这么久再读(毫秒)
 const TRIES = 10;                      // 最多读这么多次
@@ -81,7 +82,7 @@ export function mount(ctx: ProbeContext): void {
     read(xr).then(state => {
       if (state.phase === 'done' || tries >= TRIES) return finish(state);
       nextAt = performance.now() + RETRY_MS;
-    }, (e: unknown) => finish({ phase: 'failed', reason: e instanceof Error ? e.message : String(e) })).finally(() => {
+    }, (e: unknown) => finish({ phase: 'failed', reason: errorText(e) })).finally(() => {
       busy = false;
     });
   });

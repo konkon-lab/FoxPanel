@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { errorText } from '../src/shared/util.ts';
 import { extract, fetchResumable, listed, matches, removeStrays, runScript, verify, type RemoteFile } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -136,7 +137,7 @@ async function unpack(pack: Pack): Promise<void> {
   const zip = path.join(cache, path.basename(pack.url));
   // 该服务器常在 TLS 握手时断开连接：间隔片刻后重试
   await retrying(() => fetchResumable(pack, zip), ATTEMPTS, PAUSE_MS, sleep, (attempt, e) => {
-    console.log(`第 ${attempt} / ${ATTEMPTS} 次下载失败：${e instanceof Error ? e.message : String(e)}`);
+    console.log(`第 ${attempt} / ${ATTEMPTS} 次下载失败：${errorText(e)}`);
   });
   const out = path.join(cache, 'unpacked');
   extractPack(zip, out, pack);

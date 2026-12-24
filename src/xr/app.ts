@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { errorText } from '../shared/util.ts';
 import type { Vr } from './backend.ts';
 
 // SteamVR 里显示的名字和说明
@@ -49,7 +50,7 @@ export function register(vr: Vr, manifest: string, spec: AppSpec, pid: number, w
       if (code !== 0) warn(`${what} failed: ${code}`);
       return code;
     } catch (e) {
-      warn(`${what} failed: ${e instanceof Error ? e.message : String(e)}`);
+      warn(`${what} failed: ${errorText(e)}`);
       return -1;
     }
   };
@@ -57,7 +58,7 @@ export function register(vr: Vr, manifest: string, spec: AppSpec, pid: number, w
   try {
     fresh = !vr.installed(spec.appKey);
   } catch (e) {
-    warn(`cannot tell whether ${spec.appKey} is registered: ${e instanceof Error ? e.message : String(e)}`);
+    warn(`cannot tell whether ${spec.appKey} is registered: ${errorText(e)}`);
   }
   const added = step('app manifest', () => vr.addManifest(manifest));
   if (fresh && added === 0) step('auto launch', () => vr.autoLaunch(spec.appKey));
