@@ -1,4 +1,4 @@
-// rime 的语言：键交给 rime(工作线程)，按语言和模式处理它回来的输入串、候选和上屏文字；直接打字母的模式不经过 rime。
+// rime 的语言：键交给 rime(工作线程)，按语言和模式处理它回来的输入串、候选和上屏文字。
 
 import type { CandidateSlice, KeyCode } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
@@ -33,7 +33,7 @@ export class RimeEngine implements InputEngine {
     return this.state === 'ready';
   }
 
-  // 当前语言用的 rime 方案；直接打字母的模式、别的引擎的语言为 null
+  // 当前语言用的 rime 方案；当前语言和模式由其他引擎处理时为 null
   private get schema(): string | null {
     const { pack, mode } = this.host;
     if (pack.engine !== 'rime' || mode.direct) return null;
@@ -46,7 +46,7 @@ export class RimeEngine implements InputEngine {
 
   // 不出候选的模式(日语平假名 / 片假名)：上屏输入串
   private get kana(): boolean {
-    return !!this.host.mode.output && !!this.schema;
+    return !!this.host.mode.output;
   }
 
   private get katakana(): boolean {
@@ -105,18 +105,16 @@ export class RimeEngine implements InputEngine {
     }
   }
 
-  // 选择方案和开关；直接输入字母的模式下清除 rime 中未完成的输入
+  // 选择方案和开关
   async use(): Promise<void> {
     const schema = this.schema;
     if (schema) await this.ask({ kind: 'schema', id: schema, switches: this.switches });
-    else if (this.host.composing) await this.ask({ kind: 'clear' });
   }
 
-  // 直接打字母的模式直接插入；rime 方案里可打字的键和编辑键分开处理
+  // 可打字的键和编辑键分开处理
   key(code: KeyCode, shift: boolean, m: KeyMeaning | null): Promise<void> | void {
     const { pack } = this.host;
-    if (pack.engine !== 'rime' || !this.schema) return m ? this.host.insert(m.char) : this.host.editKey(code);
-    if (m) return pack.latin ? this.typeLatin(m) : this.typeInRime(m, shift);
+    if (m) return pack.engine === 'rime' && pack.latin ? this.typeLatin(m) : this.typeInRime(m, shift);
     return this.host.composing ? this.editInRime(code) : this.host.editKey(code);
   }
 

@@ -556,6 +556,38 @@ test('直接打字母：不经过 rime', async () => {
   await r.kb.stop();
 });
 
+test('直接打字母：rime 部署期间即可使用；换到用 rime 的模式后等待部署完成', async () => {
+  const r = new Rig('en', { en: 'letter' });
+  const release = r.ime.hold('init');
+  const started = r.kb.start();
+  await until(() => r.states.length > 0);
+  assert.equal(r.last.ready, true);
+  await r.type('ab');
+  assert.equal(r.last.text, 'ab');
+  await r.kb.act({ kind: 'lang', lang: 'en', mode: 'word' });
+  assert.equal(r.last.ready, false);
+  release();
+  await started;
+  assert.equal(r.last.ready, true);
+  assert.equal(r.ime.schema, 'easy_en');
+  await r.kb.stop();
+});
+
+test('同一种语言换到直接打字母的模式：未完成的输入串和候选被丢弃；换回后重新选择方案', async () => {
+  const r = await ready('en');
+  await r.type('hi');
+  assert.deepEqual([r.last.composition, r.last.candidates.length], ['hi', 2]);
+  await r.kb.act({ kind: 'lang', lang: 'en', mode: 'letter' });
+  assert.deepEqual([r.last.composition, r.last.candidates.length, r.last.text, r.ime.input], ['', 0, '', '']);
+  await r.type('a');
+  assert.equal(r.last.text, 'a');
+  await r.kb.act({ kind: 'lang', lang: 'en', mode: 'word' });
+  assert.equal(r.ime.kinds.at(-1), 'schema');
+  await r.type('b');
+  assert.deepEqual([r.last.text, r.last.composition], ['a', 'b']);
+  await r.kb.stop();
+});
+
 test('韩文：拼好的音节上屏，在拼的留在输入串；退格退字母，回车上屏；韩文汉字模式数字选汉字', async () => {
   const r = await ready('ko');
   await r.type('dkss');   // 안 + ㄴ
@@ -829,7 +861,7 @@ test('搜狗导入：rime 没就绪时不导入', async () => {
 
 test('自动送出：文字未变化的编辑(边界上的退格 / Delete、删除后立即重新输入、值未变的设置)不重复送出同一句', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const r = new Rig('en', { en: 'letter' });
+  const r = await ready('en', { en: 'letter' });
   r.live = true;
   await r.kb.act({ kind: 'settings', patch: { autoSend: true } });
   // 停止输入达到自动送出时长，返回截至此时已送出的文字

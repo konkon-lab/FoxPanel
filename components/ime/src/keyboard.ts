@@ -1,4 +1,4 @@
-// VR 键盘的输入：键盘面板发来的键位交给当前语言的输入引擎(engine.ts：rime、内置韩文、外接输入引擎)，
+// VR 键盘的输入：键盘面板发来的键位交给当前语言和模式的输入引擎(engine.ts：直接打字母、rime、内置韩文、外接输入引擎)，
 // 引擎给出的输入串和候选放进键盘状态，上屏文字插入输入框。发送、自动送出、PIN 在 outbox.ts。
 // 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、部署前后的切换)
 // 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)。
@@ -10,6 +10,7 @@ import type { SogouImport } from './channels.ts';
 import type { ImePort } from './client.ts';
 import { hasEmoji } from './emoji.ts';
 import type { EngineHost, InputEngine } from './engine.ts';
+import { DirectEngine } from './engine-direct.ts';
 import { ExternalEngine, type EngineCall } from './engine-external.ts';
 import { HangulEngine } from './engine-hangul.ts';
 import { RimeEngine, type EngineState } from './engine-rime.ts';
@@ -47,10 +48,11 @@ export class KeyboardService {
   private readonly deps: KeyboardDeps;
   private readonly outbox: Outbox;
   private readonly buf = new TextBuffer();
+  private readonly direct: DirectEngine;
   private readonly rime: RimeEngine;
   private readonly hangul: HangulEngine;
   private readonly external: ExternalEngine;
-  private active: InputEngine;                 // 当前语言的引擎，保存未完成的输入
+  private active: InputEngine;                 // 当前语言和模式的引擎，保存未完成的输入
   private lang = '';                           // 当前语言包；空 = 尚未确定
   private composition = '';                    // 显示用的输入串
   private compositionCaret = 0;
@@ -67,6 +69,7 @@ export class KeyboardService {
     this.deps = deps;
     this.outbox = new Outbox({ ...deps, text: () => this.buf.text });
     const host = this.host();
+    this.direct = new DirectEngine(host);
     this.rime = new RimeEngine(deps.ime, host);
     this.hangul = new HangulEngine(deps.hanjaFile, host);
     this.external = new ExternalEngine(deps.engine, host);
@@ -187,8 +190,9 @@ export class KeyboardService {
     return this.composition !== '' || this.candidates.length > 0;
   }
 
-  // 一种语言用的引擎
-  private engineOf(pack: ImePack): InputEngine {
+  // 一种语言在一个模式下用的引擎：写了 direct 的模式直接打字母，其余按语言的 engine
+  private engineOf(pack: ImePack, mode: PackMode): InputEngine {
+    if (mode.direct) return this.direct;
     if (pack.engine === 'hangul') return this.hangul;
     return pack.engine === 'external' ? this.external : this.rime;
   }
@@ -225,14 +229,16 @@ export class KeyboardService {
     await this.useCurrent();
   }
 
-  // 按设置确定当前语言包和模式：语言包变化时，原引擎释放资源并丢弃未完成的输入，转由新语言包的引擎处理；最后发布一次状态
+  // 按设置确定当前语言包、模式和处理它们的引擎：语言包或引擎变化时，前一个引擎释放资源并丢弃未完成的输入；最后发布一次状态
   private async useCurrent(): Promise<void> {
-    const pack = currentPack(this.deps.packs(), this.deps.settings().lang);
-    if (pack.id !== this.lang) {
+    const { lang, modes } = this.deps.settings();
+    const pack = currentPack(this.deps.packs(), lang);
+    const engine = this.engineOf(pack, modeOf(pack, modes));
+    if (pack.id !== this.lang || engine !== this.active) {
       await this.active.release();
       await this.active.discard();
       this.lang = pack.id;
-      this.active = this.engineOf(pack);
+      this.active = engine;
     }
     await this.active.use();
     this.emit();

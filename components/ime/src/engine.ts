@@ -1,5 +1,5 @@
-// 输入引擎：负责一种语言的输入串和候选。三种：rime(engine-rime.ts)、内置韩文(engine-hangul.ts)、
-// 外接输入引擎(engine-external.ts)。键盘流程(keyboard.ts)按当前语言的 engine 选一个，引擎的方法都在它的操作队列里执行。
+// 输入引擎：负责一种语言的输入串和候选。四种：直接打字母(engine-direct.ts)、rime(engine-rime.ts)、内置韩文(engine-hangul.ts)、
+// 外接输入引擎(engine-external.ts)。键盘流程(keyboard.ts)按当前语言和模式选一个，引擎的方法都在它的操作队列里执行。
 
 import type { CandidateItem, CandidateSlice, ImePack, KeyCode, MainContext, PackMode } from '@konkon-lab/foxpanel-sdk';
 import type { KeyMeaning } from './keys.ts';
@@ -21,13 +21,13 @@ export interface EngineHost {
 
 export interface InputEngine {
   readonly ready: boolean;                         // 能用
-  use(): Promise<void> | void;                     // 当前语言是它的：定了当前语言和模式之后调(换语言、换模式、刷新)
+  use(): Promise<void> | void;                     // 当前语言和模式由它处理：确定当前语言和模式之后调用(换语言、换模式、刷新)
   // 一个键(Tab 除外)；m = 可打字的键打出的字符，功能键为 null
   key(code: KeyCode, shift: boolean, m: KeyMeaning | null): Promise<void> | void;
   select(index: number): Promise<void> | void;     // 选候选
   commit(): Promise<void> | void;                  // 结束输入：没打完的上屏
   discard(): Promise<void> | void;                 // 丢弃没打完的输入
-  release(): Promise<void> | void;                 // 键盘暂不使用该引擎(面板收起、切换语言)时释放其占用的资源
+  release(): Promise<void> | void;                 // 键盘暂不使用该引擎(面板收起、更换引擎或语言)时释放其占用的资源
   more(after: number, limit: number): Promise<CandidateSlice> | CandidateSlice;   // 从 after 往后续取候选
 }
 
