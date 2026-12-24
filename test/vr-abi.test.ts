@@ -13,7 +13,7 @@ import { EyeSource, MirrorError } from '../src/xr/native/eye.ts';
 import {
   APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, CONFIG_LIVE, EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EVENT_UNIVERSE_CHANGED, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES,
   ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK, PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT,
-  TEXTURE_DIRECTX, TRACKING_OK,
+  TEXTURE_DIRECTX, TRACKING_OK, matrixOf, type RawPose,
 } from '../src/xr/native/structs.ts';
 import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../src/xr/native/protos.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
@@ -453,6 +453,18 @@ const rawPose = (tracking: number, connected = true) => ({
   mDeviceToAbsoluteTracking: { m: POSE }, vVelocity: { v: [0, 0, 0] }, vAngularVelocity: { v: [0, 0, 0] }, eTrackingResult: tracking, bPoseIsValid: true, bDeviceIsConnected: connected,
 });
 
+test('结构体里的 float 数组：从内存读出的是普通数组，矩阵的收窄保持数值', () => {
+  const pose = Buffer.alloc(size('TrackedDevicePose_t'));
+  koffi.encode(pose, 'TrackedDevicePose_t', rawPose(TRACKING_OK));
+  const { mDeviceToAbsoluteTracking: mat } = koffi.decode(pose, 'TrackedDevicePose_t') as RawPose;
+  assert.deepEqual(mat, { m: POSE });
+  assert.deepEqual(matrixOf(mat), POSE);
+  const quad = Buffer.alloc(size('HmdQuad_t'));
+  const corners = [0, 1, 2, 3].map(i => ({ v: [i, 0.5, -i] }));
+  koffi.encode(quad, 'HmdQuad_t', { vCorners: corners });
+  assert.deepEqual((koffi.decode(quad, 'HmdQuad_t') as { vCorners: unknown }).vCorners, corners);
+});
+
 test('姿态的缓冲：首次取姿态时分配，断开时释放，之后不再读它、不再取姿态；重复断开只结束一次', t => {
   const held = heldMemory(t);
   const { tables, answers, taken } = recorded();
@@ -620,10 +632,10 @@ test('包装：眼睛相对头显的变换取自 GetEyeToHeadTransform，不是�
   const { tables, answers, taken } = recorded();
   const eyes = new EyeSource(tables);
   const offset: Mat34 = [1, 0, 0, 0.032, 0, 1, 0, 0, 0, 0, 1, -0.015];
-  answers.set('IVRSystem.GetEyeToHeadTransform', { m: new Float32Array(offset) });
+  answers.set('IVRSystem.GetEyeToHeadTransform', { m: offset });
   near(eyes.eyeToHead(EYE_RIGHT), offset);
   assert.deepEqual(taken().map(c => [c[0], c[1]]), [['IVRSystem.GetEyeToHeadTransform', 1]]);
-  answers.set('IVRSystem.GetEyeToHeadTransform', { m: new Float32Array(12) });
+  answers.set('IVRSystem.GetEyeToHeadTransform', { m: Array<number>(12).fill(0) });
   assert.throws(() => eyes.eyeToHead(EYE_LEFT), /眼睛 0 相对头显的变换不是刚体变换/);
   answers.set('IVRSystem.GetEyeToHeadTransform', null);
   assert.throws(() => eyes.eyeToHead(EYE_LEFT), /不是刚体变换/);

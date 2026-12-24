@@ -6,9 +6,10 @@ import { isObject } from '../../shared/util.ts';
 import { struct } from '../../native/ffi.ts';
 import { isRigid, type Mat34 } from '../../shared/xr-mat.ts';
 
-export const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12) });
-const HmdVector3 = struct('HmdVector3_t', { v: koffi.array('float', 3) });
-const HmdVector2 = struct('HmdVector2_t', { v: koffi.array('float', 2) });
+// 'Array'：读出的是普通数组(koffi 默认给 Float32Array)
+export const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12, 'Array') });
+const HmdVector3 = struct('HmdVector3_t', { v: koffi.array('float', 3, 'Array') });
+const HmdVector2 = struct('HmdVector2_t', { v: koffi.array('float', 2, 'Array') });
 export const TrackedDevicePose = struct('TrackedDevicePose_t', {
   mDeviceToAbsoluteTracking: HmdMatrix34, vVelocity: HmdVector3, vAngularVelocity: HmdVector3,
   eTrackingResult: 'int', bPoseIsValid: 'bool', bDeviceIsConnected: 'bool',
@@ -71,12 +72,12 @@ export const EVENTS_MAX = 64;                // 一帧最多取的事件数
 export const RGBA_BYTES = 4;                 // 交给 SetOverlayRaw 的图像每像素的字节数
 
 // koffi 读出的一个设备的姿态
-export interface RawPose { mDeviceToAbsoluteTracking: { m: number[] }; eTrackingResult: number; bPoseIsValid: boolean; bDeviceIsConnected: boolean }
+export interface RawPose { mDeviceToAbsoluteTracking: { m: Mat34 }; eTrackingResult: number; bPoseIsValid: boolean; bDeviceIsConnected: boolean }
 
 // 结构体里的 3×4 矩阵(koffi 读出的是 { m: 12 个 float })收窄成刚体变换；不是的时候为 null
 export function matrixOf(raw: unknown): Mat34 | null {
   const m = isObject(raw) ? raw['m'] : null;
-  if (!Array.isArray(m) && !(m instanceof Float32Array)) return null;
-  const list = Array.from(m as ArrayLike<unknown>, Number);
+  if (!Array.isArray(m)) return null;
+  const list = m.map(Number);
   return isRigid(list) ? list : null;
 }

@@ -30,7 +30,7 @@ const originOf = (o: Origin): number => (o === 'raw' ? ORIGIN_RAW : ORIGIN_STAND
 // koffi 读出的 { v: [x, y, z] }
 function vec(raw: unknown): Vec3 {
   const v = isObject(raw) ? raw['v'] : null;
-  const list = Array.isArray(v) || v instanceof Float32Array ? Array.from(v as ArrayLike<unknown>, Number) : [];
+  const list = Array.isArray(v) ? v.map(Number) : [];
   return [list[0] ?? 0, list[1] ?? 0, list[2] ?? 0];
 }
 
@@ -174,7 +174,7 @@ export class NativeVr implements Vr {
     return index => {
       if (this.ended || index < 0 || index >= MAX_DEVICES) return { valid: false, mat: IDENTITY };
       const p = koffi.decode(buf, index * SIZE.pose, TrackedDevicePose) as RawPose;
-      return { valid: p.bPoseIsValid && p.bDeviceIsConnected && p.eTrackingResult === TRACKING_OK, mat: Array.from(p.mDeviceToAbsoluteTracking.m) as Mat34 };
+      return { valid: p.bPoseIsValid && p.bDeviceIsConnected && p.eTrackingResult === TRACKING_OK, mat: p.mDeviceToAbsoluteTracking.m };
     };
   }
 
@@ -270,7 +270,7 @@ export class NativeVr implements Vr {
     const r: Record<string, unknown> = {};
     if (!this.f.intersect(h, { vSource: { v: source }, vDirection: { v: dir }, eOrigin: originOf(origin) }, r)) return null;
     const uv = isObject(r['vUVs']) ? r['vUVs']['v'] : null;
-    const list = Array.isArray(uv) || uv instanceof Float32Array ? Array.from(uv as ArrayLike<unknown>, Number) : [];
+    const list = Array.isArray(uv) ? uv.map(Number) : [];
     return { u: list[0] ?? -1, v: list[1] ?? -1, distance: Number(r['fDistance'] ?? 0) };
   }
 
