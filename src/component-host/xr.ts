@@ -36,14 +36,14 @@ export interface XrSegment extends Memory {
   close(): void;
 }
 
-// 原生能力：映射复制进来的段、建事件、Set 事件、关句柄、在线程池里等几个事件之一(返回有信号的序号，超时或出错为 -1)、
+// 原生能力：映射复制进来的段、建事件、Set 事件、关句柄、在线程池里等几个事件之一(返回有信号的序号，超时为 null，出错时拒绝)、
 // 只读地读出一段图像的各行像素(成功或失败都关掉句柄，失败时抛出)
 export interface XrNative {
   open(mapping: bigint, size: number): XrSegment;
   createEvent(): bigint;
   setEvent(handle: bigint): boolean;
   closeHandle(handle: bigint): boolean;
-  waitAny(handles: readonly bigint[], ms: number): Promise<number>;
+  waitAny(handles: readonly bigint[], ms: number): Promise<number | null>;
   readRows(handle: bigint, shape: Rows, into: Uint8Array): void;
 }
 
@@ -225,25 +225,21 @@ class Link {
   }
 
   // 等待循环：快照事件有信号时读快照和事件；超时时只读事件；退出事件有信号或停下时收尾。
+  // 等待出错：记一行 warn，隔 WAIT_MS 后只读事件。
   // 读的时候出错：记一行 warn，把手停用这一段并按放掉收尾(见 Client.broken)
   private async run(): Promise<void> {
     try {
       while (!this.stopping) {
-        const started = this.deps.now();
-        let r = -1;
+        let signaled: number | null = null;
         try {
-          r = await this.native.waitAny([this.event, this.exit], WAIT_MS);
+          signaled = await this.native.waitAny([this.event, this.exit], WAIT_MS);
         } catch (e) {
           this.warnWait(errorText(e));
+          if (!this.stopping) await this.deps.delay(WAIT_MS);
         }
         if (this.stopping) break;
-        if (r === -1 && this.deps.now() - started < WAIT_MS / 2) {
-          this.warnWait('wait returned early');
-          await this.deps.delay(WAIT_MS);
-          if (this.stopping) break;
-        }
         try {
-          this.pump(r === 0);
+          this.pump(signaled === 0);
         } catch (e) {
           // 已经在收尾的段读不了时没有能关的图像段，照旧等运行时回话
           if (this.retired) continue;

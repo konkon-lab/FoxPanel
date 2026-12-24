@@ -164,6 +164,22 @@ test('一次性指令编码后解码不变；不合格的拒绝', () => {
   assert.equal(decodeCommand(encodeCommand({ kind: 'pulse', hand: 'left', action: 'a', seconds: 99, strength: 3 })).kind, 'pulse');
 });
 
+test('组件写来的消息无法读取时，说明里写出原因', () => {
+  // 根表的位置、字段表相对根表的位置
+  const message = (table: number, vtable = 0): Uint8Array => {
+    const bytes = new Uint8Array(16);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, table, true);
+    if (table + 4 <= bytes.length) view.setInt32(table, vtable, true);
+    return bytes;
+  };
+  for (const decode of [decodeDesired, decodeCommand]) {
+    assert.throws(() => decode(Uint8Array.of(1, 2, 3)), { constructor: BadMessage, message: '消息太短' });
+    assert.throws(() => decode(message(100)), { constructor: BadMessage, message: '消息的根表越界' });
+    assert.throws(() => decode(message(8, 100)), { constructor: BadMessage, message: '消息的字段表越界' });
+  }
+});
+
 test('生成的 xr-protocol.ts 和 schema 对得上(改了 schema 要跑 scripts/gen-xr-protocol.ts)', () => {
   const root = path.resolve(import.meta.dirname, '..');
   const schema = fs.readFileSync(path.join(root, 'src/shared/xr-protocol.fbs'));

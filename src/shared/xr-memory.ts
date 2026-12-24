@@ -20,6 +20,7 @@ const PROCESS_DUP_HANDLE = 0x40;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const SYNCHRONIZE = 0x100000;
 const WAIT_OBJECT_0 = 0;
+const WAIT_TIMEOUT = 0x102;
 const INVALID_HANDLE = -1;
 
 interface Native {
@@ -221,11 +222,15 @@ export function closeIn(peer: Peer, handle: bigint): boolean {
   return true;
 }
 
-// 在 libuv 线程池里等几个事件之一，最多 ms 毫秒：返回有信号的那个的序号，超时或出错时为 -1
-export function waitAny(handles: readonly bigint[], ms: number): Promise<number> {
-  return new Promise(resolve => {
+// 在 libuv 线程池里等几个事件之一，最多 ms 毫秒：返回有信号的那个的序号，超时为 null，出错时拒绝。
+// 等待在另一个线程里进行，错误码(GetLastError)按线程保存、这里取不到
+export function waitAny(handles: readonly bigint[], ms: number): Promise<number | null> {
+  return new Promise((resolve, reject) => {
     api().waitMany.async(handles.length, [...handles], false, ms, (err, r) => {
-      resolve(!err && r >= WAIT_OBJECT_0 && r < WAIT_OBJECT_0 + handles.length ? r - WAIT_OBJECT_0 : -1);
+      if (err) reject(err instanceof Error ? err : new Error(String(err)));
+      else if (r >= WAIT_OBJECT_0 && r < WAIT_OBJECT_0 + handles.length) resolve(r - WAIT_OBJECT_0);
+      else if (r === WAIT_TIMEOUT) resolve(null);
+      else reject(new Error('WaitForMultipleObjects 失败'));
     });
   });
 }

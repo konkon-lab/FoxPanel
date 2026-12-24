@@ -23,7 +23,7 @@ class FakeSegment extends BufferMemory implements XrSegment {
   }
 }
 
-// 不碰原生库的事件和等待：自动复位；timeout() 让挂着的等待都超时。
+// 不碰原生库的事件和等待：自动复位；timeout() 让挂着的等待都超时，failWait() 让它们都出错。
 // 交来的图像段记在 images 里，读出或关掉时拿走；已经拿走的再关、再读记进 misused
 class FakeNative implements XrNative {
   readonly segments = new Map<bigint, FakeSegment>();
@@ -32,7 +32,7 @@ class FakeNative implements XrNative {
   readonly misused: bigint[] = [];
   readError: string | null = null;   // 不为 null 时 readRows 关掉句柄后抛出它
   private readonly signaled = new Set<bigint>();
-  private waiters: { handles: readonly bigint[]; resolve: (r: number) => void }[] = [];
+  private waiters: { handles: readonly bigint[]; resolve: (r: number | null) => void; reject: (e: Error) => void }[] = [];
   private next = 100n;
   eventError = false;              // 为真时 createEvent 抛出
   clock: Clock;
@@ -94,21 +94,23 @@ class FakeNative implements XrNative {
     for (let y = 0; y < shape.rows; y++) into.set(data.subarray(y * shape.pitch, y * shape.pitch + shape.row), y * shape.row);
   }
 
-  waitAny(handles: readonly bigint[], _ms: number): Promise<number> {
+  waitAny(handles: readonly bigint[], _ms: number): Promise<number | null> {
     const i = handles.findIndex(h => this.signaled.has(h));
     const h = handles[i];
     if (h !== undefined) {
       this.signaled.delete(h);
       return Promise.resolve(i);
     }
-    return new Promise(resolve => { this.waiters.push({ handles, resolve }); });
+    return new Promise((resolve, reject) => { this.waiters.push({ handles, resolve, reject }); });
   }
 
   timeout(): void {
-    const waiters = this.waiters;
-    this.waiters = [];
     this.clock.ms += 1000;
-    for (const w of waiters) w.resolve(-1);
+    for (const w of this.waiters.splice(0)) w.resolve(null);
+  }
+
+  failWait(reason: string): void {
+    for (const w of this.waiters.splice(0)) w.reject(new Error(reason));
   }
 
   get waiting(): number {
@@ -205,6 +207,7 @@ const WALL = 1_700_000_000_000;   // 假的墙上时间在时钟 0 时的值(毫
 function setup(load?: () => Promise<XrNative>): {
   host: XrHost; native: FakeNative; posts: XrRequest[]; logs: { id: string; text: string; level: LogLevel }[]; clock: Clock; beats: (() => void)[]; owner: Owned;
   timers: Timer[]; fire(ms: number): void;
+  delays: { ms: number; end: () => void }[];   // 进行中的 delay，调 end 到时
 } {
   const clock: Clock = { ms: 0 };
   const native = new FakeNative(clock);
@@ -212,6 +215,7 @@ function setup(load?: () => Promise<XrNative>): {
   const logs: { id: string; text: string; level: LogLevel }[] = [];
   const beats: (() => void)[] = [];
   const timers: Timer[] = [];
+  const delays: { ms: number; end: () => void }[] = [];
   // 执行没取消的、时长为 ms 的计时
   const fire = (ms: number): void => {
     for (const t of timers.splice(0)) if (!t.cancelled && t.ms === ms) t.fn();
@@ -233,9 +237,9 @@ function setup(load?: () => Promise<XrNative>): {
       timers.push(t);
       return () => { t.cancelled = true; };
     },
-    delay: () => Promise.resolve(),
+    delay: ms => new Promise(end => { delays.push({ ms, end }); }),
   });
-  return { host, native, posts, logs, clock, beats, owner: new Owned(), timers, fire };
+  return { host, native, posts, logs, clock, beats, owner: new Owned(), timers, fire, delays };
 }
 
 const frameOf = (seq: number): XrFrame => ({
@@ -339,6 +343,36 @@ test('超时醒来：只读事件，不交快照', async () => {
   assert.deepEqual(events, ['standingReset']);
   assert.deepEqual(frames, []);
   assert.equal(native.waiting, 1);
+});
+
+test('等待出错：不论已等了多久，记一行 warn 带原因，隔 1 秒读事件再等；接连出错只记一行；间隔中停下时收尾', async () => {
+  const { host, native, owner, logs, delays, clock } = setup();
+  const handle = host.serviceFor('a', owner).acquire();
+  const side = new Side(native);
+  host.receive(side.link('a'));
+  await settle();
+  const events: string[] = [];
+  handle.onEvent(e => events.push(e.kind));
+  side.send({ kind: 'standingReset' }, false);
+  clock.ms += 900;
+  native.failWait('WaitForMultipleObjects 失败');
+  await settle();
+  assert.deepEqual(logs, [{ id: 'a', text: 'vr: WaitForMultipleObjects 失败', level: 'warn' }]);
+  assert.deepEqual(delays.map(d => d.ms), [1000]);
+  assert.deepEqual([events, native.waiting], [[], 0]);
+  delays.pop()?.end();
+  await settle();
+  assert.deepEqual([events, native.waiting], [['standingReset'], 1]);
+
+  native.failWait('又一次');
+  await settle();
+  assert.equal(logs.length, 1);
+  handle.release();
+  host.receive({ t: 'xrReleased', component: 'a', lease: 1 });
+  delays.pop()?.end();
+  await settle();
+  assert.ok(side.mem.closed);
+  assert.equal(native.waiting, 0);
 });
 
 test('期望状态和指令：本地按运行时的规则先读一遍，不合格的抛出或拒绝', async () => {

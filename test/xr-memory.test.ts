@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeHandle, copyBetween, duplicateTo, handOver, MappedMemory, openPeer, readRows, type Peer } from '../src/shared/xr-memory.ts';
+import { closeHandle, copyBetween, createEvent, duplicateTo, handOver, MappedMemory, openPeer, readRows, setEvent, waitAny, type Peer } from '../src/shared/xr-memory.ts';
 
 // 本进程当作对方进程：交过去的句柄还在本进程的句柄表里
 function self(): Peer {
@@ -100,6 +100,18 @@ test('只读地读出：缓冲放不下、句柄映射不了时抛出，句柄�
   } finally {
     closeHandle(peer.handle);
   }
+});
+
+test('等待几个事件：有信号时返回它的序号，超时为 null，系统报告失败时拒绝', async () => {
+  const events = [createEvent(), createEvent()];
+  try {
+    assert.ok(setEvent(events[1] ?? 0n));
+    assert.equal(await waitAny(events, 5000), 1);
+    assert.equal(await waitAny(events, 1), null);
+  } finally {
+    for (const h of events) closeHandle(h);
+  }
+  await assert.rejects(waitAny([0n], 5000), /WaitForMultipleObjects 失败/);
 });
 
 test('交出句柄失败时源句柄也已关掉', () => {

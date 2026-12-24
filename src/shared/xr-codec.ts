@@ -369,12 +369,7 @@ export function encodeDesired(d: XrDesired): Uint8Array {
 
 // 期望状态的读取(不合格时抛出 BadMessage；外面经 guarded 调用)
 function readDesired(bytes: Uint8Array): XrDesired {
-  let d: fb.Desired;
-  try {
-    d = fb.Desired.getRootAsDesired(checkedRoot(bytes));
-  } catch {
-    throw new BadMessage('期望状态读不出来');
-  }
+  const d = fb.Desired.getRootAsDesired(checkedRoot(bytes));
   if (d.layersLength() > LAYERS_MAX) throw new BadMessage(`悬浮层超过 ${LAYERS_MAX} 个`);
   if (d.setsLength() > SETS_MAX) throw new BadMessage(`动作集超过 ${SETS_MAX} 个`);
   const layers: XrLayer[] = [];
@@ -488,12 +483,7 @@ export function encodeCommand(c: XrCommand): Uint8Array {
 
 // 一条指令的读取(不合格时抛出 BadMessage；外面经 guarded 调用)
 function readCommand(bytes: Uint8Array): XrCommand {
-  let c: fb.Command;
-  try {
-    c = fb.Command.getRootAsCommand(checkedRoot(bytes));
-  } catch {
-    throw new BadMessage('指令读不出来');
-  }
+  const c = fb.Command.getRootAsCommand(checkedRoot(bytes));
   const unit = (n: number, what: string): number => {
     if (!finite(n) || n < 0) throw new BadMessage(`${what} 不合格`);
     return n;
@@ -536,7 +526,7 @@ function readCommand(bytes: Uint8Array): XrCommand {
   }
 }
 
-// 读组件写来的消息：读取中的任何异常都算不合格
+// 读组件写来的消息：读取中的任何异常都算不合格，说明里保留原因
 function guarded<T>(read: (bytes: Uint8Array) => T, bytes: Uint8Array): T {
   try {
     return read(bytes);
