@@ -3,7 +3,7 @@
 
 import type { DisplayOptions, PanelAnchor, PanelSpawn } from '@konkon-lab/foxpanel-sdk';
 import {
-  add, applyDir, applyPoint, axis,cross, distance, dot, invert, length, mul, position, scale, sub, unit, UNIT_EPSILON, type Mat34, type Vec3,
+  add, applyPoint, axis,cross, distance, dot, invert, length, mul, position, scale, sub, unit, UNIT_EPSILON, type Mat34, type Vec3,
 } from '../../_shared/mat.ts';
 
 type Quat = [number, number, number, number];   // x y z w
@@ -19,18 +19,6 @@ const HAND_WRIST = 0.12;                  // 附着在手上：面板离手柄�
 const HAND_TILT = 40 * DEG;               // 附着在手上：面板的正面从朝手背转向手柄上方多少(弧度)，抬手看表时朝向眼睛
 const GLANCE_ENTER = 40 * DEG;            // 抬手才显示：面板正面的法线和面板到眼睛的方向夹角小于这么多时显示出来(弧度)
 const GLANCE_LEAVE = 50 * DEG;            // 抬手才显示：夹角大于这么多时隐藏(弧度)；两者之间保持原样
-
-// 两个 Y 朝上的坐标系之间的变换(只有绕 Y 轴的转动和平移)：同一个姿态在一个坐标系里是 from、在另一个里是 to，
-// 返回由前一坐标系到后一坐标系的变换。转角取 to·from⁻¹ 中绕 Y 轴的分量，平移使 from 的位置恰好落在 to 的位置上
-export function levelBetween(to: Mat34, from: Mat34): Mat34 {
-  const m = mul(to, invert(from));
-  const yaw = Math.atan2(m[2] - m[8], m[0] + m[10]);
-  const c = Math.cos(yaw);
-  const s = Math.sin(yaw);
-  const turn: Mat34 = [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0];
-  const p = sub(position(to), applyDir(turn, position(from)));
-  return [c, 0, s, p[0], 0, 1, 0, p[1], -s, 0, c, p[2]];
-}
 
 // 设备的前方是 -Z
 const forward = (m: Mat34): Vec3 => scale(axis(m, 2), -1);
@@ -52,10 +40,10 @@ export const piecePose = (device: Mat34, at: readonly number[], eye: Vec3): Mat3
 
 // ---------- 附着 ----------
 
-// pose 相对附着对象的变换：anchor 是附着对象的姿态，留在空间里的面板是 IDENTITY
+// pose 相对 anchor 的变换：anchor 是附着的设备的姿态，或抓着面板的指尖的姿态
 export const relativeTo = (pose: Mat34, anchor: Mat34): Mat34 => mul(invert(anchor), pose);
 
-// 相对附着对象的变换 → 面板空间里的姿态
+// 相对 anchor 的变换 → 面板空间里的姿态
 export const anchorPose = (anchor: Mat34, relative: Mat34): Mat34 => mul(anchor, relative);
 
 // 附着的面板还没摆过时相对设备的变换(设备自己的坐标)。

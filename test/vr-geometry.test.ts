@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { anchorDefault, anchorPose, arrange, clampToQuad, glanceShown, levelBetween, nearestHit, needsArrange, rayQuad, relativeTo, settlePose, type QuadHit } from '../components/steamvr/src/geometry.ts';
+import { anchorDefault, anchorPose, arrange, clampToQuad, glanceShown, nearestHit, needsArrange, rayQuad, relativeTo, settlePose, type QuadHit } from '../components/steamvr/src/geometry.ts';
 import { applyDir, applyPoint, IDENTITY, isRigid, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 
 // 这里的期望值都用下面几个直接写出来的旋转矩阵和手算的数得到，不经过被测的函数
@@ -351,9 +351,6 @@ test('附着：相对附着对象的变换和面板空间里的姿态互相换�
   const placed = pose(times(ry(90), rx(-30)), [0.9, 2.05, 3]);
   near(anchorPose(device, leaning), placed);
   near(relativeTo(placed, device), leaning);
-  // 留在空间里
-  near(anchorPose(IDENTITY, world), world);
-  near(relativeTo(world, IDENTITY), world);
 });
 
 test('附着的默认位置·头显：前方 0.45 米、下方 0.25 米，正面朝向眼睛；随头部转动和低头同步移动', () => {
@@ -479,28 +476,4 @@ test('刚体变换的判断：单位阵、任意转动加平移是；项数不�
   assert.equal(isRigid([1.0005, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), true);
   assert.equal(isRigid([1.002, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), false);
   assert.equal(isRigid([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0]), false);
-});
-
-test('两个 Y 朝上的坐标系之间的变换：只有绕 Y 轴的转动和平移，把一个姿态在前一个坐标系里的位置正好送到后一个里的位置', () => {
-  const shift: Mat34 = [0, 0, 1, 1, 0, 1, 0, 0.5, -1, 0, 0, -2];
-  // 头在前一个坐标系里：抬头 20°、歪头 10°，在 (0.2, 1.6, 0.3)
-  const tilt = times(rx(20), rz(10));
-  const from: Mat34 = [tilt[0], tilt[1], tilt[2], 0.2, tilt[3], tilt[4], tilt[5], 1.6, tilt[6], tilt[7], tilt[8], 0.3];
-  // 同一个头在后一个坐标系里：shift 作用在它上面
-  const turn = times(ry(90), tilt);
-  const to: Mat34 = [turn[0], turn[1], turn[2], 1.3, turn[3], turn[4], turn[5], 2.1, turn[6], turn[7], turn[8], -2.2];
-  near(levelBetween(to, from), shift);
-  near(levelBetween(from, from), IDENTITY);
-  // 两个姿态的俯仰和侧倾不一样(读数有误差)：结果还是只绕 Y 轴转，位置照样对上
-  const nod = times(ry(90), times(rx(23), rz(14)));
-  const off: Mat34 = [nod[0], nod[1], nod[2], 1.3, nod[3], nod[4], nod[5], 2.1, nod[6], nod[7], nod[8], -2.2];
-  const level = levelBetween(off, from);
-  assert.deepEqual([level[1], level[4], level[5], level[6], level[9]], [0, 0, 1, 0, 0]);
-  assert.ok(isRigid(level));
-  near(applyPoint(level, [0.2, 1.6, 0.3]), [1.3, 2.1, -2.2]);
-  // 转角：两个姿态之间的转动 Ry(90°)·Rx(23°)·Rz(14°)·(Rx(20°)·Rz(10°))ᵀ 中绕 Y 轴的分量，离 90° 不到 3°，又不正好是 90°
-  const yaw = Math.atan2(level[2], level[0]) * 180 / Math.PI;
-  const between = times(nod, [tilt[0], tilt[3], tilt[6], tilt[1], tilt[4], tilt[7], tilt[2], tilt[5], tilt[8]]);
-  near([yaw], [Math.atan2(between[2] - between[6], between[0] + between[8]) * 180 / Math.PI]);
-  assert.ok(Math.abs(yaw - 90) < 3 && Math.abs(yaw - 90) > 1e-3, String(yaw));
 });

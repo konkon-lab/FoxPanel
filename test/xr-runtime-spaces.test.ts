@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeVr } from '../src/xr/fake.ts';
-import { applyPoint, invert, mul, type Mat34 } from '../src/shared/xr-mat.ts';
+import { applyPoint, IDENTITY, invert, isRigid, mul, type Mat34, type Vec3 } from '../src/shared/xr-mat.ts';
 import { levelBetween, Spaces, type SpaceMemory } from '../src/xr/spaces.ts';
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];
@@ -9,6 +9,14 @@ const SHIFT: Mat34 = [0, 0, 1, 1, 0, 1, 0, 0.5, -1, 0, 0, -2];   // 原始空间
 const SPOT: Mat34 = [1, 0, 0, 0.1, 0, 1, 0, 1.2, 0, 0, 1, -0.7];
 
 const near = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - (b[i] ?? NaN)) < 1e-9);
+
+const rad = (deg: number): number => deg * Math.PI / 180;
+// 绕 X、Y、Z 轴转 deg 度，位置为 0
+const rx = (deg: number): Mat34 => [1, 0, 0, 0, 0, Math.cos(rad(deg)), -Math.sin(rad(deg)), 0, 0, Math.sin(rad(deg)), Math.cos(rad(deg)), 0];
+const ry = (deg: number): Mat34 => [Math.cos(rad(deg)), 0, Math.sin(rad(deg)), 0, 0, 1, 0, 0, -Math.sin(rad(deg)), 0, Math.cos(rad(deg)), 0];
+const rz = (deg: number): Mat34 => [Math.cos(rad(deg)), -Math.sin(rad(deg)), 0, 0, Math.sin(rad(deg)), Math.cos(rad(deg)), 0, 0, 0, 0, 1, 0];
+// 转动 turn、位置 p 的姿态
+const poseAt = (turn: Mat34, p: Vec3): Mat34 => [turn[0], turn[1], turn[2], p[0], turn[4], turn[5], turn[6], p[1], turn[8], turn[9], turn[10], p[2]];
 
 test('锚定空间：没定基准时就是站立空间；定了以后放的位置和射线乘基准的逆、按原始空间交给 SteamVR', () => {
   const vr = new FakeVr();
@@ -52,10 +60,25 @@ test('锚定空间的基准跨连接沿用(追踪空间没变)；SteamVR 退出�
   const third = new Spaces(t => logs.push(t), kept);
   third.update(vr);
   assert.match(logs[2] ?? '', /from head pose/);
-  // 两个姿态之间只留绕竖直轴的转动和平移
-  const tilted: Mat34 = [1, 0, 0, 0, 0, 0.8, -0.6, 1, 0, 0.6, 0.8, 0];
-  assert.ok(near(levelBetween(SHIFT, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), SHIFT));
-  assert.ok(near(levelBetween(mul(SHIFT, tilted), tilted).slice(4, 8), [0, 1, 0, 0.5]));
+});
+
+test('两个姿态之间保持水平的变换：只有绕竖直轴的转动和平移，前一个姿态的位置正好变到后一个的位置', () => {
+  // 头在原始空间里：抬头 20°、歪头 10°，在 (0.2, 1.6, 0.3)
+  const from = poseAt(mul(rx(20), rz(10)), [0.2, 1.6, 0.3]);
+  // 同一个头在站立空间里：SHIFT 作用在它上面
+  assert.ok(near(levelBetween(poseAt(mul(ry(90), mul(rx(20), rz(10))), [1.3, 2.1, -2.2]), from), SHIFT));
+  assert.ok(near(levelBetween(from, from), IDENTITY));
+  // 两个姿态的俯仰和侧倾不同(读数有误差)：结果仍只绕竖直轴转动，位置仍重合
+  const nod = mul(ry(90), mul(rx(23), rz(14)));
+  const level = levelBetween(poseAt(nod, [1.3, 2.1, -2.2]), from);
+  assert.deepEqual([level[1], level[4], level[5], level[6], level[9]], [0, 0, 1, 0, 0]);
+  assert.ok(isRigid(level));
+  assert.ok(near(applyPoint(level, [0.2, 1.6, 0.3]), [1.3, 2.1, -2.2]));
+  // 转角：两个姿态之间的转动中绕竖直轴的分量，和 90° 相差不到 3°，又不正好是 90°
+  const between = mul(nod, invert(mul(rx(20), rz(10))));
+  const yaw = Math.atan2(level[2], level[0]);
+  assert.ok(near([yaw], [Math.atan2(between[2] - between[8], between[0] + between[10])]));
+  assert.ok(Math.abs(yaw - rad(90)) < rad(3) && Math.abs(yaw - rad(90)) > 1e-5, String(yaw));
 });
 
 test('锚定空间：追踪空间第一次报出编号时只记下；之后换了才重新定基准', () => {
