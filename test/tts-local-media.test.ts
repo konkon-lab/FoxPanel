@@ -1,100 +1,58 @@
 // 本地的合成服务的媒体页部分：试听片段，收到新片段或停止指令时中止当前播放，播放完毕或失败时通知主进程部分。Audio 用假的。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveObjectURL } from 'node:buffer';
 import { AUDIO, PLAYED } from '../components/tts-local/src/channels.ts';
 import media from '../components/tts-local/src/media.ts';
-import { loadPage } from './component-context.ts';
+import { mountMedia } from './media-page.ts';
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-// 假的 Audio：记下地址和在不在放，放完、放不了由测试触发
-class FakeAudio {
-  static all: FakeAudio[] = [];
-  static refuse = false;   // 为真时 play() 被拒绝
-  readonly url: string;
-  playing = false;
-  onended: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(url: string) {
-    this.url = url;
-    FakeAudio.all.push(this);
-  }
-
-  play(): Promise<void> {
-    if (FakeAudio.refuse) return Promise.reject(new Error('NotAllowedError'));
-    this.playing = true;
-    return Promise.resolve();
-  }
-
-  pause(): void { this.playing = false; }
-}
-
-// 加载媒体页部分，Audio 替换为模拟实现(测试结束时还原)；deliver 按总线方式送入待播放音频，played 为上报空闲的次数
+// 加载媒体页部分；play 从总线送来一个片段，reported 是上报的各次播放完毕
 async function mount(t: TestContext) {
-  FakeAudio.all = [];
-  FakeAudio.refuse = false;
-  Object.defineProperty(globalThis, 'Audio', { value: FakeAudio, configurable: true, writable: true });
-  t.after(() => { Reflect.deleteProperty(globalThis, 'Audio'); });
-  let listener: (data: unknown) => void = () => assert.fail('没人听');
-  const m = {
-    played: 0, reported: [] as unknown[], logs: [] as string[],
-    deliver: (data: unknown): void => { listener(data); },
-    play: (serial: number, bytes: number[]): void => { listener({ serial, wav: new Uint8Array(bytes) }); },
-  };
-  await loadPage(t, media, {
-    bus: {
-      on: (channel, fn) => {
-        assert.equal(channel, AUDIO);
-        listener = fn;
-        return () => undefined;
-      },
-      send: (channel, data) => {
-        assert.equal(channel, PLAYED);
-        m.played++;
-        m.reported.push(data);
-      },
-    },
-    log: text => { m.logs.push(text); },
+  const page = await mountMedia(t, media);
+  return Object.assign(page, {
+    play: (serial: number, bytes: number[]): void => page.deliver(AUDIO, { serial, wav: new Uint8Array(bytes) }),
+    reported: (): unknown[] => page.sent.map(([channel, data]) => {
+      assert.equal(channel, PLAYED);
+      return data;
+    }),
   });
-  return m;
 }
 
 test('试听：加载完成时上报一次空闲(null)；片段播放完毕时上报其序号并释放地址', async t => {
   const m = await mount(t);
-  assert.deepEqual(m.reported, [null]);
+  assert.deepEqual(m.reported(), [null]);
   m.play(7, [1, 2]);
-  const [a] = FakeAudio.all;
-  assert.ok(a?.playing);
-  const blob = resolveObjectURL(a.url) ?? assert.fail('地址已经放掉了');
-  assert.deepEqual([[...new Uint8Array(await blob.arrayBuffer())], blob.type], [[1, 2], 'audio/wav']);
-  a.onended?.();
-  assert.deepEqual([m.reported, resolveObjectURL(a.url), m.logs], [[null, 7], undefined, []]);
+  const [a] = m.playing;
+  assert.ok(a);
+  assert.deepEqual(await a.content(), [[1, 2], 'audio/wav']);
+  a.end();
+  assert.deepEqual([m.reported(), await a.content(), m.logs], [[null, 7], null, []]);
 });
 
 test('试听：收到新片段或停止指令时中止当前播放，且不再上报其播放完毕；不带序号、不是 WAV 字节的不放', async t => {
   const m = await mount(t);
   m.play(1, [1]);
   m.play(2, [2]);
-  const [a, b] = FakeAudio.all;
+  const [a, b] = m.audios;
   assert.deepEqual([a?.playing, b?.playing], [false, true]);
-  a?.onended?.();
-  m.deliver(null);
-  b?.onended?.();
-  assert.deepEqual([b?.playing, m.played, FakeAudio.all.length], [false, 1, 2]);
-  for (const bad of [new Uint8Array([1]), { wav: new Uint8Array([1]) }, { serial: 3, wav: 'x' }, 3]) m.deliver(bad);
-  assert.equal(FakeAudio.all.length, 2);
+  a?.end();
+  m.deliver(AUDIO, null);
+  assert.equal(b?.playing, false);
+  b.end();
+  assert.deepEqual([m.reported(), m.audios.length], [[null], 2]);
+  for (const bad of [new Uint8Array([1]), { wav: new Uint8Array([1]) }, { serial: 3, wav: 'x' }, 3]) m.deliver(AUDIO, bad);
+  assert.equal(m.audios.length, 2);
 });
 
 test('试听：无法播放时记录日志，并上报该片段的序号', async t => {
   const m = await mount(t);
-  FakeAudio.refuse = true;
+  m.refuse = true;
   m.play(4, [1]);
   await settle();
-  assert.deepEqual([m.reported, m.logs], [[null, 4], ['cannot play the voice: NotAllowedError']]);
-  FakeAudio.refuse = false;
+  assert.deepEqual([m.reported(), m.logs], [[null, 4], ['error cannot play the voice: NotAllowedError']]);
+  m.refuse = false;
   m.play(5, [1]);
-  FakeAudio.all.at(-1)?.onerror?.();
-  assert.deepEqual([m.reported, m.logs.at(-1)], [[null, 4, 5], 'cannot play the voice: not playable']);
+  m.audios.at(-1)?.fail();
+  assert.deepEqual([m.reported(), m.logs.at(-1)], [[null, 4, 5], 'error cannot play the voice: not playable']);
 });

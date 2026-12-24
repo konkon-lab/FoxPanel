@@ -8,6 +8,7 @@ import { statusNotice } from '../components/ime/src/veil.ts';
 import { TEXT } from '../components/ime/src/words.ts';
 import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 import { loadPage, type LoadedComponent } from './component-context.ts';
+import { withGlobals } from './page-globals.ts';
 
 // 模拟面板页面：远程服务使用页面宿主的实现，连接到模拟的 window.fox；push 按宿主的方式推送状态(每次均为新对象)
 interface Rig {
@@ -228,43 +229,36 @@ test('输入引擎的提示：部署中的一层遮挡点击，无法使用的�
     const children: El[] = [];
     return { className: '', textContent: '', style: {}, children, append: (...els) => { children.push(...els); } };
   };
-  const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', { value: { createElement: el }, configurable: true, writable: true });
-  try {
-    const layers: El[] = [];   // 显示着的弹层
-    const i18n = reactive<{ locale: Locale }>({ locale: 'zh-Hans' });
-    const status = ref<KeyboardStatus>('deploying');
-    const overlay: OverlayService = {
-      open: render => {
-        const layer = el();
-        layers.push(layer);
-        const cleanup = render(layer as unknown as HTMLElement, () => undefined);
-        return () => {
-          cleanup?.();
-          layers.splice(layers.indexOf(layer), 1);
-        };
-      },
-    };
-    const { unload } = await loadPage(t, {
-      inject: ['overlay', 'i18n'],
-      apply: ctx => { ctx.effect(() => statusNotice(ctx, () => status.value)); },
-    }, {}, { provided: { overlay, i18n } });
-    const shown = (): unknown[] => layers.map(l => [l.style['pointerEvents'] ?? 'auto', l.children[0]?.className, l.children[0]?.textContent]);
-    assert.deepEqual(shown(), [['auto', 'ime-deploying', TEXT['zh-Hans'].deploying]]);
-    status.value = 'failed';
-    assert.deepEqual(shown(), [['none', 'ime-failed', TEXT['zh-Hans'].failed]]);
-    i18n.locale = 'ja';
-    await nextTick();
-    assert.deepEqual(shown(), [['none', 'ime-failed', TEXT.ja.failed]]);
-    status.value = 'ready';
-    assert.deepEqual(shown(), []);
-    status.value = 'failed';
-    await unload();
-    assert.deepEqual(shown(), []);
-  } finally {
-    if (had) Object.defineProperty(globalThis, 'document', had);
-    else Reflect.deleteProperty(globalThis, 'document');
-  }
+  const layers: El[] = [];   // 显示着的弹层
+  const i18n = reactive<{ locale: Locale }>({ locale: 'zh-Hans' });
+  const status = ref<KeyboardStatus>('deploying');
+  const overlay: OverlayService = {
+    open: render => {
+      const layer = el();
+      layers.push(layer);
+      const cleanup = render(layer as unknown as HTMLElement, () => undefined);
+      return () => {
+        cleanup?.();
+        layers.splice(layers.indexOf(layer), 1);
+      };
+    },
+  };
+  const { unload } = await withGlobals(t, { document: { createElement: el } }, () => loadPage(t, {
+    inject: ['overlay', 'i18n'],
+    apply: ctx => { ctx.effect(() => statusNotice(ctx, () => status.value)); },
+  }, {}, { provided: { overlay, i18n } }));
+  const shown = (): unknown[] => layers.map(l => [l.style['pointerEvents'] ?? 'auto', l.children[0]?.className, l.children[0]?.textContent]);
+  assert.deepEqual(shown(), [['auto', 'ime-deploying', TEXT['zh-Hans'].deploying]]);
+  status.value = 'failed';
+  assert.deepEqual(shown(), [['none', 'ime-failed', TEXT['zh-Hans'].failed]]);
+  i18n.locale = 'ja';
+  await nextTick();
+  assert.deepEqual(shown(), [['none', 'ime-failed', TEXT.ja.failed]]);
+  status.value = 'ready';
+  assert.deepEqual(shown(), []);
+  status.value = 'failed';
+  await unload();
+  assert.deepEqual(shown(), []);
 });
 
 test('输入法的页面部分：加载时已部署完成则不显示提示；依赖宿主的 overlay 和 i18n', async t => {

@@ -19,6 +19,7 @@ import { LOCALES, type Locale } from '../src/shared/public/base.ts';
 import { isObject } from '../src/shared/util.ts';
 import { manifestOf } from './component-config.ts';
 import { loadPage } from './component-context.ts';
+import { withGlobals } from './page-globals.ts';
 import { EMPTY, panelInfos, panelPlans } from './store-views.ts';
 
 // 示例组件(examples/)：清单都合格、写到的文件都在、都能打成 zip 和 npm 包；时钟面板的清单、页面代码的行为、装上之后的面板计划；
@@ -175,17 +176,16 @@ interface Clock {
 
 // 加载时钟的插件；测试结束时卸载
 async function mountClock(t: TestContext, plugin: ClockPlugin, config: Record<string, unknown>, locale: Locale = 'zh-Hans'): Promise<Clock> {
-  (globalThis as { document?: unknown }).document = { createElement: (tag: string) => new FakeElement(tag) };
   const root = new FakeElement('div');
   root.className = 'fox-panel fox-theme';
   const look = reactive({ locale });
   const visible = ref(true);
   let hides = 0;
-  const { unload } = await loadPage(t, plugin, {
+  const { unload } = await withGlobals(t, { document: { createElement: (tag: string) => new FakeElement(tag) } }, () => loadPage(t, plugin, {
     config,
     slot: slotService(root as unknown as HTMLElement),
     panel: { get visible() { return visible.value; }, hide: () => { hides++; } },
-  }, { provided: { i18n: { get locale() { return look.locale; }, text: text => textOf(text, look.locale) } } });
+  }, { provided: { i18n: { get locale() { return look.locale; }, text: text => textOf(text, look.locale) } } }));
   const card = (): FakeElement => root.children[0] ?? assert.fail('面板里没有内容');
   return {
     root, look, visible, unload,

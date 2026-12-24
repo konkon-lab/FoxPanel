@@ -1,34 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveObjectURL } from 'node:buffer';
 import { PCM, PLAY } from '../components/tts/src/channels.ts';
 import ttsMedia from '../components/tts/src/media.ts';
-import { loadPage } from './component-context.ts';
+import { mountMedia } from './media-page.ts';
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
-
-// 假的 Audio：记下地址和设的播放设备，播完由测试触发
-class FakeAudio {
-  static all: FakeAudio[] = [];
-  readonly url: string;
-  sink = '';
-  onended: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(url: string) {
-    this.url = url;
-    FakeAudio.all.push(this);
-  }
-
-  setSinkId(id: string): Promise<void> {
-    this.sink = id;
-    return Promise.resolve();
-  }
-
-  play(): Promise<void> {
-    return Promise.resolve();
-  }
-}
 
 // 假的解码结果：采样数和各采样的值(48 kHz)
 interface Decoded {
@@ -86,78 +62,56 @@ class FakeOffline {
   }
 }
 
-const GLOBALS = { Audio: FakeAudio, AudioContext: NoAudioContext, OfflineAudioContext: FakeOffline };
-
-// 加载媒体页部分(设置 output 为 virtualMic)，Audio、AudioContext、OfflineAudioContext 换成假的(测试结束时还原)，建 AudioContext 算失败；
-// deliver 像总线那样送来一条 PLAY，发回主进程部分的记在 sent 里
+// 加载媒体页部分(设置 output 为 virtualMic)，创建 AudioContext 时测试失败；play 从总线送来编号为 seq 的一句，pcm 是发回主进程部分的各条
 async function mount(t: TestContext, config: Record<string, unknown>) {
-  FakeAudio.all = [];
   FakeDecoder.sounds = new Map();
   FakeDecoder.hold = false;
   FakeDecoder.pending = [];
   FakeDecoder.decoded = [];
   FakeOffline.made = [];
-  for (const [name, value] of Object.entries(GLOBALS)) {
-    const real = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-    t.after(() => {
-      if (real) Object.defineProperty(globalThis, name, real);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-  const listeners: ((data: unknown) => void)[] = [];
-  const m = {
-    logs: [] as string[],
-    sent: [] as Record<string, unknown>[],
-    deliver: (data: unknown): void => { for (const fn of listeners) fn(data); },
-    // 发回的各块：[句子编号, 序号, 是不是最后一块, 字节数]
-    chunks: (): unknown[][] => m.sent.map(c => [c['seq'], c['index'], c['last'], (c['pcm'] as Uint8Array).length]),
-  };
-  await loadPage(t, ttsMedia, {
+  const page = await mountMedia(t, ttsMedia, {
     config: { output: 'virtualMic', ...config },
-    bus: {
-      on: (channel, fn) => {
-        assert.equal(channel, PLAY);
-        listeners.push(fn);
-        return () => undefined;
-      },
-      send: (channel, data) => {
-        assert.equal(channel, PCM);
-        m.sent.push(data as Record<string, unknown>);
-      },
-    },
-    log: text => { m.logs.push(text); },
+    globals: { AudioContext: NoAudioContext, OfflineAudioContext: FakeOffline },
   });
-  return m;
+  const pcm = (): Record<string, unknown>[] => page.sent.map(([channel, data]) => {
+    assert.equal(channel, PCM);
+    return data as Record<string, unknown>;
+  });
+  return Object.assign(page, {
+    play: (seq: unknown, bytes: number[], mime = 'audio/wav'): void => page.deliver(PLAY, { seq, audio: new Uint8Array(bytes), mime }),
+    pcm,
+    // 发回的各块：[句子编号, 序号, 是不是最后一块, 字节数]
+    chunks: (): unknown[][] => pcm().map(c => [c['seq'], c['index'], c['last'], (c['pcm'] as Uint8Array).length]),
+  });
 }
 
 test('语音合成的媒体页部分送进虚拟麦克风：每句解码成 48 kHz 单声道，量化成 16 位小端，按序切成不超过 48000 字节的块发回', async t => {
-  const m = await mount(t,{ outputDevice: 'speakers', monitor: false, monitorDevice: 'headset' });
+  const m = await mount(t, { outputDevice: 'speakers', monitor: false, monitorDevice: 'headset' });
   // 1.2 秒：57600 个采样，分成 48000、48000、19200 字节三块
   FakeDecoder.sounds.set(1, { length: 57600, samples: new Float32Array(57600) });
   // 刚好 0.5 秒：一块，是最后一块
   FakeDecoder.sounds.set(2, { length: 24000, samples: new Float32Array(24000) });
   FakeDecoder.sounds.set(3, { length: 6, samples: new Float32Array([0, 1, -1, 0.5, 2, -2]) });
-  m.deliver({ seq: 7, audio: new Uint8Array([1, 9]), mime: 'audio/mpeg' });
-  m.deliver({ seq: 8, audio: new Uint8Array([2]), mime: 'audio/wav' });
-  m.deliver({ seq: 9, audio: new Uint8Array([3]), mime: 'audio/wav' });
+  m.play(7, [1, 9], 'audio/mpeg');
+  m.play(8, [2]);
+  m.play(9, [3]);
   await settle();
   assert.deepEqual(m.chunks(), [[7, 0, false, 48000], [7, 1, false, 48000], [7, 2, true, 19200], [8, 0, true, 48000], [9, 0, true, 12]]);
   // 每句两个离线的上下文：解码的(1 个采样长)和混成单声道的，都是 48 kHz 单声道
   assert.deepEqual(FakeOffline.made, [[1, 1, 48000], [1, 57600, 48000], [1, 1, 48000], [1, 24000, 48000], [1, 1, 48000], [1, 6, 48000]]);
-  const last = m.sent.at(-1)?.['pcm'];
+  const last = m.pcm().at(-1)?.['pcm'];
   assert.ok(last instanceof Uint8Array);
   // 超出范围的截到边上；低字节在前
   assert.deepEqual([...last], [0, 0, 0xff, 0x7f, 0x00, 0x80, 0x00, 0x40, 0xff, 0x7f, 0x00, 0x80]);
   // 不在播放设备上播，没开本地监听时哪里都不播
-  assert.deepEqual([FakeAudio.all.length, m.logs], [0, []]);
+  assert.deepEqual([m.audios.length, m.logs], [0, []]);
 });
 
 test('语音合成的媒体页部分送进虚拟麦克风：一句解码完才解码下一句，各句的块不交错', async t => {
-  const m = await mount(t,{ monitor: false });
+  const m = await mount(t, { monitor: false });
   FakeDecoder.hold = true;
-  m.deliver({ seq: 1, audio: new Uint8Array([4]), mime: 'audio/wav' });
-  m.deliver({ seq: 2, audio: new Uint8Array([2]), mime: 'audio/wav' });
+  m.play(1, [4]);
+  m.play(2, [2]);
   await settle();
   assert.deepEqual([FakeDecoder.decoded, m.sent], [[4], []]);
   FakeDecoder.pending.shift()?.();
@@ -169,45 +123,44 @@ test('语音合成的媒体页部分送进虚拟麦克风：一句解码完才�
 });
 
 test('语音合成的媒体页部分送进虚拟麦克风：开着本地监听时在监听设备上播，和播放设备相同时也播；监听一次一句，不挡住后面句子的块', async t => {
-  const m = await mount(t,{ outputDevice: 'headset', monitor: true, monitorDevice: 'headset' });
-  m.deliver({ seq: 1, audio: new Uint8Array([2, 7]), mime: 'audio/mpeg' });
-  m.deliver({ seq: 2, audio: new Uint8Array([4]), mime: 'audio/wav' });
+  const m = await mount(t, { outputDevice: 'headset', monitor: true, monitorDevice: 'headset' });
+  m.play(1, [2, 7], 'audio/mpeg');
+  m.play(2, [4]);
   await settle();
   assert.deepEqual(m.chunks(), [[1, 0, true, 4], [2, 0, true, 8]]);
-  assert.deepEqual(FakeAudio.all.map(a => a.sink), ['headset']);
-  const first = FakeAudio.all[0]!;
-  const blob = resolveObjectURL(first.url) ?? assert.fail('地址已经放掉了');
-  assert.deepEqual([[...new Uint8Array(await blob.arrayBuffer())], blob.type], [[2, 7], 'audio/mpeg']);
-  first.onended?.();
+  assert.deepEqual(m.audios.map(a => a.sink), ['headset']);
+  const first = m.audios[0]!;
+  assert.deepEqual(await first.content(), [[2, 7], 'audio/mpeg']);
+  first.end();
   await settle();
-  assert.equal(resolveObjectURL(first.url), undefined);
-  assert.deepEqual(FakeAudio.all.map(a => a.sink), ['headset', 'headset']);
+  assert.equal(await first.content(), null);
+  assert.deepEqual(m.audios.map(a => a.sink), ['headset', 'headset']);
 
   // 监听设备上播不了：记一行，后面的句子照常
-  FakeAudio.all[1]!.onerror?.();
-  m.deliver({ seq: 3, audio: new Uint8Array([2]), mime: 'audio/wav' });
+  m.audios[1]!.fail();
+  m.play(3, [2]);
   await settle();
-  assert.deepEqual([FakeAudio.all.length, m.logs, m.chunks().length], [3, ['play failed: audio cannot be played'], 3]);
+  assert.deepEqual([m.audios.length, m.logs, m.chunks().length], [3, ['error play failed: audio cannot be played'], 3]);
 });
 
 test('语音合成的媒体页部分送进虚拟麦克风：解不了或没有声音的句子告诉主进程部分、记一行、不监听；没有句子编号或不是音频的不处理', async t => {
-  const m = await mount(t,{ monitor: true, monitorDevice: 'headset' });
+  const m = await mount(t, { monitor: true, monitorDevice: 'headset' });
   FakeDecoder.sounds.set(5, { length: 0, samples: new Float32Array(0) });
-  m.deliver({ seq: 1, audio: new Uint8Array([0]), mime: 'audio/mpeg' });
-  m.deliver({ seq: 2, audio: new Uint8Array([5]), mime: 'audio/mpeg' });
-  m.deliver({ seq: 3, audio: new Uint8Array([2]), mime: 'audio/mpeg' });
+  m.play(1, [0]);
+  m.play(2, [5]);
+  m.play(3, [2]);
   await settle();
-  assert.deepEqual(m.sent.slice(0, 2), [{ seq: 1, failed: true }, { seq: 2, failed: true }]);
-  assert.deepEqual(m.sent.splice(0, 2).length, 2);
+  assert.deepEqual(m.pcm().slice(0, 2), [{ seq: 1, failed: true }, { seq: 2, failed: true }]);
+  m.sent.splice(0, 2);
   assert.deepEqual(m.chunks(), [[3, 0, true, 4]]);
-  assert.deepEqual(m.logs, ['decode failed: unknown format', 'decode failed: audio is empty']);
-  assert.equal(FakeAudio.all.length, 1);
+  assert.deepEqual(m.logs, ['error decode failed: unknown format', 'error decode failed: audio is empty']);
+  assert.equal(m.audios.length, 1);
 
   m.logs.length = 0;
   m.sent.length = 0;
-  for (const seq of [undefined, 0, -1, 1.5, '4']) m.deliver({ seq, audio: new Uint8Array([2]), mime: 'audio/mpeg' });
-  m.deliver({ seq: 4, audio: 'mp3', mime: 'audio/mpeg' });
+  for (const seq of [undefined, 0, -1, 1.5, '4']) m.play(seq, [2]);
+  m.deliver(PLAY, { seq: 4, audio: 'mp3', mime: 'audio/mpeg' });
   await settle();
   assert.deepEqual(m.sent, []);
-  assert.deepEqual(m.logs, [...Array.from({ length: 5 }, () => 'play skipped: no sentence number'), 'play skipped: not audio']);
+  assert.deepEqual(m.logs, [...Array.from({ length: 5 }, () => 'warn play skipped: no sentence number'), 'warn play skipped: not audio']);
 });

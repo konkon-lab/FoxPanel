@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import micPlugin from '../components/asr/src/media.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
-import { loadPage } from './component-context.ts';
+import { mountMedia } from './media-page.ts';
 
 // 假的麦克风和音频接口：记下打开过的设备流和音频上下文，getUserMedia 由测试放行
 interface Media {
@@ -16,7 +16,8 @@ interface Media {
 // 等待队列中的开关操作全部完成
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-function fakeMedia(t: TestContext): Media {
+// globals 是页面里同名全局对象的替代
+function fakeMedia(): { media: Media; globals: Record<string, unknown> } {
   const waiting: (() => void)[] = [];
   const grant = async (): Promise<void> => {
     await settle();
@@ -57,37 +58,15 @@ function fakeMedia(t: TestContext): Media {
     });
   });
 
-  const real = { navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator'), AudioContext: globalThis.AudioContext, AudioWorkletNode: globalThis.AudioWorkletNode };
-  Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia } }, configurable: true });
-  globalThis.AudioContext = FakeAudioContext as unknown as typeof AudioContext;
-  globalThis.AudioWorkletNode = FakeWorkletNode as unknown as typeof AudioWorkletNode;
-  t.after(() => {
-    if (real.navigator) Object.defineProperty(globalThis, 'navigator', real.navigator);
-    globalThis.AudioContext = real.AudioContext;
-    globalThis.AudioWorkletNode = real.AudioWorkletNode;
-  });
-  return media;
+  return { media, globals: { navigator: { mediaDevices: { getUserMedia } }, AudioContext: FakeAudioContext, AudioWorkletNode: FakeWorkletNode } };
 }
 
-// 加载语音输入组件的媒体页部分：mic 模拟主进程部分向麦克风开关频道发送消息(也可发送不合约定的值)；
+// 加载语音输入组件的媒体页部分，麦克风和音频接口为 media：mic 模拟主进程部分向麦克风开关频道发送消息(也可发送不合约定的值)；
 // 加载时往总线发的记在 loaded 里，之后发的记在 bus 里
 async function mountMic(t: TestContext, config: Record<string, unknown> = {}) {
-  const listeners: [string, (data: unknown) => void][] = [];
-  const bus: [string, unknown][] = [];
-  const logs: string[] = [];
-  const { unload } = await loadPage(t, micPlugin, {
-    config,
-    bus: {
-      send: (channel, data) => { bus.push([channel, data]); },
-      on: (channel, fn) => { listeners.push([channel, fn]); return () => undefined; },
-    },
-    log: text => { logs.push(text); },
-  });
-  return {
-    mic: (on: unknown): void => { for (const [c, fn] of listeners) if (c === MIC) fn(on); },
-    loaded: bus.splice(0),
-    bus, logs, unload,
-  };
+  const { media, globals } = fakeMedia();
+  const page = await mountMedia(t, micPlugin, { config, globals });
+  return Object.assign(page, { media, mic: (on: unknown): void => page.deliver(MIC, on), loaded: page.sent.splice(0), bus: page.sent });
 }
 
 test('语音输入的总线频道都在本组件名下', () => {
@@ -95,15 +74,15 @@ test('语音输入的总线频道都在本组件名下', () => {
 });
 
 test('媒体页部分加载好时往主进程报一次，不开麦克风', async t => {
-  const media = fakeMedia(t);
   const page = await mountMic(t);
+  const { media } = page;
   await settle();
   assert.deepEqual([page.loaded, page.bus, media.constraints], [[[READY, undefined]], [], []]);
 });
 
 test('麦克风：仅 true 时开启，其他值(数字、文字、对象)均视为关闭', async t => {
-  const media = fakeMedia(t);
   const page = await mountMic(t);
+  const { media } = page;
   for (const loose of [1, 'yes', 'true', 'smoke-direct', {}, [true], null, undefined]) page.mic(loose);
   await settle();
   assert.deepEqual([media.constraints, page.bus, page.logs], [[], [], []]);
@@ -118,8 +97,8 @@ test('麦克风：仅 true 时开启，其他值(数字、文字、对象)均视
 });
 
 test('麦克风：按 16 kHz 单声道打开，采到的帧发回主进程；关掉时停设备、关音频上下文', async t => {
-  const media = fakeMedia(t);
   const page = await mountMic(t, { micDevice: 'usb-mic' });
+  const { media } = page;
   page.mic(true);
   await media.grant();
   assert.deepEqual(media.constraints, [{ audio: { deviceId: { exact: 'usb-mic' }, channelCount: 1, echoCancellation: true, noiseSuppression: true } }]);
@@ -139,8 +118,8 @@ test('麦克风：按 16 kHz 单声道打开，采到的帧发回主进程；关
 });
 
 test('麦克风：开启尚未完成时关闭，完成后麦克风处于关闭状态；组件卸载时同理', async t => {
-  const media = fakeMedia(t);
   const page = await mountMic(t);
+  const { media } = page;
   page.mic(true);
   page.mic(false);
   assert.equal(media.streams.length, 0);
@@ -168,8 +147,8 @@ test('麦克风：开启尚未完成时关闭，完成后麦克风处于关闭�
 });
 
 test('麦克风：取得设备后出错时停止设备、关闭音频上下文并报告主进程；此后仍可正常打开', async t => {
-  const media = fakeMedia(t);
   const page = await mountMic(t);
+  const { media } = page;
   media.failWorklet = true;
   page.mic(true);
   await media.grant();

@@ -14,6 +14,7 @@ import { IDLE_SHOT, type Item, type Shared, type ShotFault, type ShotPhase } fro
 import { parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import { loadPage } from './component-context.ts';
+import { withGlobals } from './page-globals.ts';
 import { APP } from './screen-translate-helpers.ts';
 
 const { default: own } = await import('../components/screen-translate/src/locales.ts');
@@ -109,7 +110,6 @@ class FakeElement {
 
 // 在测试上下文里加载面板的插件
 async function mountPanel(t: TestContext, locale: Locale = 'zh-Hans') {
-  (globalThis as { document?: unknown }).document = { createElement: (tag: string) => new FakeElement(tag) };
   const root = new FakeElement('div');
   const look = reactive({ locale, panels: null as PanelsState | null });
   const value = shallowRef<unknown>(null);   // 本组件的状态(ctx.state.value)
@@ -128,7 +128,7 @@ async function mountPanel(t: TestContext, locale: Locale = 'zh-Hans') {
       look.panels = { panels: [{ id: APP, anchor }, { id: 'x.other', anchor: 'world' }] } as unknown as PanelsState;
     },
   };
-  await loadPage(t, panel, {
+  await withGlobals(t, { document: { createElement: (tag: string) => new FakeElement(tag) } }, () => loadPage(t, panel, {
     bus: {
       on: () => assert.fail('面板不听总线'),
       send: (channel, data) => { p.sent.push([channel, data]); },
@@ -137,7 +137,7 @@ async function mountPanel(t: TestContext, locale: Locale = 'zh-Hans') {
     relay: { use: name => ({ get state() { return look.panels; }, tell: (...args: unknown[]) => { p.told.push([name, ...args]); } }) },
     slot: { mount: render => render(root as unknown as HTMLElement) ?? (() => undefined) },
     panel: { id: APP, hide: () => { p.hides++; } },
-  }, { provided: { i18n: { get locale() { return look.locale; }, text: text => textOf(text, look.locale) } } });
+  }, { provided: { i18n: { get locale() { return look.locale; }, text: text => textOf(text, look.locale) } } }));
   return p;
 }
 

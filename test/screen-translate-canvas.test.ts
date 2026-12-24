@@ -5,6 +5,7 @@ import type { Block, Sheet } from '../components/screen-translate/src/blocks.ts'
 import canvas from '../components/screen-translate/src/canvas.ts';
 import { DRAWN, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
 import { loadCanvas } from './component-context.ts';
+import { withGlobals } from './page-globals.ts';
 
 // 假的页面元素：仅包含译文页用到的属性和方法。文字排成一行，一个字宽一个字号、高 1.25 个字号，到了右边就换行
 class FakeBox {
@@ -38,14 +39,11 @@ async function page(t: TestContext) {
   const sent: [string, unknown][] = [];
   const logs: string[] = [];
   let receive: (data: unknown) => void = () => assert.fail('未监听内容频道');
-  const fakes: Record<string, unknown> = {
+  await withGlobals(t, {
     document: { createElement: () => new FakeBox() },
     window: { innerWidth: 1280, innerHeight: 720, addEventListener: () => undefined, removeEventListener: () => undefined },
     requestAnimationFrame: (fn: () => void) => { fn(); },
-  };
-  const before = Object.keys(fakes).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
-  for (const [name, value] of Object.entries(fakes)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-  await loadCanvas(t, canvas, {
+  }, () => loadCanvas(t, canvas, {
     bus: {
       on: (channel, fn) => {
         assert.equal(channel, SHEET);
@@ -56,14 +54,7 @@ async function page(t: TestContext) {
     },
     log: text => { logs.push(text); },
     slot: { mount: render => render(root as unknown as HTMLElement) ?? assert.fail('没有清理函数') },
-  });
-  // 页面的全局对象在译文页卸载之后还原
-  t.after(() => {
-    for (const [name, had] of before) {
-      if (had) Object.defineProperty(globalThis, name, had);
-      else Reflect.deleteProperty(globalThis, name);
-    }
-  });
+  }));
   const draw = (data: unknown): FakeBox[] => {
     receive(data);
     return root.children[1]?.children ?? assert.fail('没有放各块的元素');
