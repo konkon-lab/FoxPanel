@@ -73,9 +73,23 @@ export function targetValues(e: Pick<Entry, 'ids' | 'npm' | 'version'>, versions
   return e.ids.some(isProtected) ? values : [...values, { value: REMOVE, reason: null }];
 }
 
-// 让一行的目标 to 生效，每行仅发送一次请求：to 为 REMOVE 时移除(不能使用的包按文件夹，其余针对其中一个组件，整个组合包随之卸载)，
-// 为版本号时将 npm 包更换为该版本；不是从 npm 安装的包没有别的版本，不发送请求
-export function applyTarget(e: Entry, to: string): Promise<InstallResult> {
-  if (to !== REMOVE) return e.npm === undefined ? Promise.resolve({ ok: true }) : fox.compNpm({ op: 'add', name: e.npm, version: to });
-  return e.broken ? fox.compRemoveUnusable(e.broken.folder) : fox.compRemove(e.ids[0] ?? e.key);
+// 对一行的更改：将 npm 包更换为另一版本；移除一个组件，它所在的组合包整个随之卸载；按文件夹移除不能使用的包
+export type Change =
+  | { kind: 'version'; npm: string; version: string }
+  | { kind: 'remove'; id: string }
+  | { kind: 'removeFolder'; folder: string };
+
+// 「目标版本」选中 value 时的更改；选中当前版本时没有更改，为 null
+export function changeTo(e: Entry, value: string): Change | null {
+  if (value === REMOVE) return e.broken ? { kind: 'removeFolder', folder: e.broken.folder } : { kind: 'remove', id: e.ids[0] ?? e.key };
+  return e.npm === undefined || value === e.version ? null : { kind: 'version', npm: e.npm, version: value };
+}
+
+// 一项更改在「目标版本」中对应的值
+export const valueOf = (c: Change): string => (c.kind === 'version' ? c.version : REMOVE);
+
+// 执行一项更改，仅发送一次请求
+export function applyChange(c: Change): Promise<InstallResult> {
+  if (c.kind === 'version') return fox.compNpm({ op: 'add', name: c.npm, version: c.version });
+  return c.kind === 'remove' ? fox.compRemove(c.id) : fox.compRemoveUnusable(c.folder);
 }

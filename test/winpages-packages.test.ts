@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { npmOps, removed, removedFolders } from './window-a-stub.ts';
 import type { ComponentRow, MarketVersion, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 
-const { applyTarget, entriesOf, isLatest, REMOVE, targetValues, updateOf } = await import('../components/window-packages/src/targets.ts');
+const { applyChange, changeTo, entriesOf, isLatest, REMOVE, targetValues, updateOf, valueOf } = await import('../components/window-packages/src/targets.ts');
 
 // 仓库里的各版本，均能用于当前程序
 const fits = (...list: string[]): MarketVersion[] => list.map(version => ({ version, reason: null }));
@@ -98,9 +98,11 @@ test('依赖管理：不能使用的包各占一行，能更换为适用的版�
   assert.deepEqual(values(zip, versions), [REMOVE]);
   assert.deepEqual(values({ ...npm, version: null }, versions), ['2.0.0', '1.2.0', REMOVE]);
 
-  await applyTarget(npm, '1.2.0');
-  await applyTarget(npm, REMOVE);
-  await applyTarget(one, REMOVE);
-  await applyTarget(zip, '1.2.0');
+  const changes = [changeTo(npm, '1.2.0'), changeTo(npm, REMOVE), changeTo(one, REMOVE)];
+  assert.deepEqual(changes, [{ kind: 'version', npm: 'pkg', version: '1.2.0' }, { kind: 'removeFolder', folder: 'C:/data/pkg' }, { kind: 'remove', id: 'a.one' }]);
+  assert.deepEqual(changes.map(c => c && valueOf(c)), ['1.2.0', REMOVE, REMOVE]);
+  for (const c of changes) if (c) await applyChange(c);
   assert.deepEqual([npmOps, removedFolders, removed], [[{ op: 'add', name: 'pkg', version: '1.2.0' }], ['C:/data/pkg'], ['a.one']]);
+  // 选中当前版本：没有更改
+  assert.deepEqual([changeTo(npm, '1.0.0'), changeTo(one, '1.0.0')], [null, null]);
 });

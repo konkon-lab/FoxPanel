@@ -324,6 +324,12 @@ test('依赖管理页：选了别的目标版本或「移除」的行，版本�
     await flush();
     assert.deepEqual(looks(), expected);
   }
+  // 选回当前版本后装上另一版本的 zip：目标是装着的版本，不算更改
+  store.comps.rows = [row('x.demo', { version: '2.0.0' }), row('x.other')];
+  await flush();
+  assert.deepEqual(looks(), [{}, {}]);
+  assert.equal(byTag(root, 'n-select')[0]!.props['value'], '2.0.0');
+  assert.deepEqual(byTag(root, 'n-button').map(n => n.props['disabled']), [true, true]);
 });
 
 test('分组页的成员列表：同类只用一个的组件在用时开关不可点击，未在用时点了发选用；保护名单里的组件不可点击', async () => {

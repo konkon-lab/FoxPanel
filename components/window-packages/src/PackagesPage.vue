@@ -12,7 +12,7 @@ import type { ComponentRow, MarketVersion } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
 import { listText } from '../../_shared/window/i18n.ts';
 import { BROKEN_KEY, failureText, reasonText, versionLabel } from '../../_shared/window/unusable.ts';
-import { applyTarget, entriesOf, isLatest, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
+import { applyChange, changeTo, entriesOf, isLatest, REMOVE, targetValues, updateOf, valueOf, type Change, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
@@ -58,10 +58,19 @@ async function loadVersions(): Promise<void> {
 onMounted(() => void loadVersions());
 const update = (e: Entry): string | null => updateOf(e, versions);
 
-// 每行的目标：当前版本(无法读取时为 null)、仓库里的别的版本，或移除
-const target = reactive<Record<string, string>>({});
-const targetOf = (e: Entry): string | null => target[e.key] ?? e.version;
-const changed = (e: Entry): boolean => targetOf(e) !== e.version;
+// 各行选定而尚未执行的更改(行的 key → 更改)；目标是当前版本的行不在其中
+const planned = reactive<Record<string, Change>>({});
+const changed = (e: Entry): boolean => planned[e.key] !== undefined;
+// 「目标版本」显示的值：选定的更改，没有时为当前版本(无法读取时为 null)
+function targetOf(e: Entry): string | null {
+  const change = planned[e.key];
+  return change ? valueOf(change) : e.version;
+}
+function choose(e: Entry, value: string): void {
+  const change = changeTo(e, value);
+  if (change) planned[e.key] = change;
+  else delete planned[e.key];
+}
 // 已更改的行：版本下拉的边线和文字用强调色
 const CHANGED = { peers: { InternalSelection: { border: '1px solid var(--accent)', textColor: 'var(--accent)' } } };
 // 「目标版本」的各项；不能用于当前程序的版本附原因，不能选
@@ -89,11 +98,11 @@ function apply(list: Entry[]): void {
 async function run(list: readonly Entry[]): Promise<void> {
   busy.value = true;
   for (const e of list) {
-    const to = target[e.key];
-    if (to === undefined) continue;
-    const res = await applyTarget(e, to);
+    const change = planned[e.key];
+    if (!change) continue;
+    const res = await applyChange(change);
     if (!res.ok) lastError.value = failureText(res);
-    delete target[e.key];
+    delete planned[e.key];
   }
   busy.value = false;
 }
@@ -106,14 +115,9 @@ async function confirmApply(): Promise<void> {
 function updateAll(): void {
   for (const e of updatable.value) {
     const to = update(e);
-    if (to !== null) target[e.key] = to;
+    if (to !== null) choose(e, to);
   }
   void run(updatable.value);
-}
-
-async function refresh(): Promise<void> {
-  store.comps = await fox.compList();
-  await loadVersions();
 }
 </script>
 
@@ -125,7 +129,7 @@ async function refresh(): Promise<void> {
       <n-dropdown trigger="click" :options="installMenu" placement="bottom-end" @select="onInstallMenu">
         <icon-action :title="t('pk.add')"><plus :size="18" /></icon-action>
       </n-dropdown>
-      <icon-action :title="t('pk.refresh')" @click="refresh"><refresh-ccw :size="18" /></icon-action>
+      <icon-action :title="t('pk.refresh')" @click="loadVersions"><refresh-ccw :size="18" /></icon-action>
     </action-head>
 
     <main class="page">
@@ -154,7 +158,7 @@ async function refresh(): Promise<void> {
               <span v-if="e.dev" class="dim">—</span>
               <n-select
                 v-else class="sel mono" size="small" :theme-overrides="changed(e) ? CHANGED : {}" :value="targetOf(e)" :options="options(e)"
-                :consistent-menu-width="false" placement="bottom-start" :aria-label="t('pk.targetOf', { name: titleOf(e) })" @update:value="(v: string) => (target[e.key] = v)"
+                :consistent-menu-width="false" placement="bottom-start" :aria-label="t('pk.targetOf', { name: titleOf(e) })" @update:value="(v: string) => choose(e, v)"
               />
             </td>
             <td>
