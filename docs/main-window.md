@@ -352,7 +352,7 @@
 - 选用的组件各一节(哪些组件有自己的一节在 `components/window-components/src/chosen.ts`)：按草稿里那些下拉的值，下拉选项变化时本节随之更新；几个设置项选了同一个组件时只有一节。节标题是它的名字，里面是它自己的设置(密钥以外)，和上面的设置行是同一种，改动也先记在草稿里；最后一行「全部设置」跳到它的详情页。一项设置都不列的组件(没有设置的，如 DeepSeek 的识别服务)没有这一节(`chosenSections`)。选项更改后，原组件没保存的改动留在草稿里，继续随其他位置的改动更新，仍计入「有没保存的改动」，保存时一起提交；组件卸载后其草稿被丢弃。
 - 别的组件放进来的其余各节。
 
-**别的组件放进详情的内容**：`components` 服务的 `sections` 是一张登记表(见「登记表」)，用 `ctx.window.add(sub.components.sections, { component, order? })` 往里放一节，Vue 组件拿到 props `{ id }`(正在看的组件)，每个组件的详情里都画，由它自己决定在哪些组件的详情里显示。登记方清单写 `requires: { "components": { "optional": true } }`；预装的组件用 `components/_shared/window/sections.ts` 的 `addSections`。登记方保存设置后重新加载时，这一节不重新挂载，里面没保存的内容保留。预装组件放的内容：
+**别的组件放进详情的内容**：`components` 服务的 `sections` 是一张登记表(见「登记表」)，用 `ctx.window.add(sub.components.sections, { component, order? })` 往里放一节，Vue 组件拿到 props `{ id }`(正在看的组件)，每个组件的详情里都画，由它自己决定在哪些组件的详情里显示。登记方清单写 `requires: { "components": { "optional": true } }`；预装的组件用 `components/_shared/window/sections.ts` 的 `addSections`。登记方保存设置后重新加载时，这一节不重新挂载，里面没保存的内容保留；切换到别的组件时，整个详情连同这些节重新创建，里面没保存的内容清除。预装组件放的内容：
 
 | 组件 | 内容 | `order` |
 |---|---|---|

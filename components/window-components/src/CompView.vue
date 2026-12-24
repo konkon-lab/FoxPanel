@@ -1,8 +1,8 @@
 <!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条(加载出错、必需的服务、
      选用的组件、依赖链上未填写的密钥、提供的服务、未显示于本面板的部件等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，修改均记入草稿，保存设置时一并提交；
-     其他组件添加的节(components 服务的登记表 sections) -->
+     其他组件添加的节(components 服务的登记表 sections)。一个实例只对应一个组件，切换组件时由组件页重新创建 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, shallowRef } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
 import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
@@ -36,7 +36,7 @@ const props = defineProps<{ row: ComponentRow }>();
 
 const rowOf = (id: string | null): ComponentRow | undefined => store.comps.rows.find(r => r.id === id);
 
-// 设置的草稿：本组件一份，选用的组件(清单的 provider 设置项)各一份，切换组件或保存后重新获取。chosen 取本组件草稿中这些设置项的值，
+// 设置的草稿：本组件一份，选用的组件(清单的 provider 设置项)各一份，保存后重新获取。chosen 取本组件草稿中这些设置项的值，
 // 下拉选择变更时下方对应的设置节随之切换，同一组件仅一节；下拉中已取消选择的组件草稿仍保留。changes 为各草稿中待提交的改动，一并保存
 const { chosen, changes, valuesOf, dirtyOf, set: setValue, reset: resetValues } = useDrafts(() => props.row, () => store.comps.rows);
 const draft = computed(() => valuesOf(props.row));
@@ -46,14 +46,12 @@ function resetDraft(): void {
   for (const k of Object.keys(secretDraft)) delete secretDraft[k];
   resetValues();
 }
-watch(() => props.row.id, resetDraft, { immediate: true });
 const dirtyKeys = computed(() => [...dirtyOf(props.row), ...Object.keys(secretDraft)]);
 // 有没保存的改动：本组件的，或选用的组件的
 const unsaved = computed(() => dirtyKeys.value.length > 0 || changes.value.length > 0);
 const isSecret = (key: string): boolean => props.row.settings.some(d => d.key === key && d.type === 'secret');
-// 修改本组件草稿中的一项；owner 不是当前组件时忽略(切换组件时上一组件的滑块在卸载前仍会提交一次值)
-function setDraft(owner: string, key: string, v: unknown): void {
-  if (owner !== props.row.id) return;
+// 修改本组件草稿中的一项
+function setDraft(key: string, v: unknown): void {
   if (isSecret(key)) writeSecret(secretDraft, key, v);
   else setValue(props.row, key, v);
 }
@@ -187,13 +185,11 @@ async function moveSlots({ choose }: SlotNotice): Promise<void> {
 // 组件正在提供的功能的说明：面板使用专用说明，部件、皮肤、数据写类别的名字
 const featureText = (f: ComponentForm): string => (f === 'panel' ? t('cp.feature.panel') : t('cp.feature.named', { name: formName(props.row) }));
 
-// 设置分节：未指定节标题时显示为「基础设置」；只显示条件满足的设置项，在设置页改的项不显示。
-// 空节不显示。owner = 这些设置项属于哪个组件
+// 设置分节：未指定节标题时显示为「基础设置」；只显示条件满足的设置项，在设置页改的项不显示。空节不显示
 const sections = computed(() => {
   const r = props.row;
   const list = r.sections.length ? r.sections : [{ keys: [] as string[] }];
   return list.map(sec => ({
-    owner: r.id,
     title: sec.title ? textOf(sec.title, locale.value) : t('cp.config'),
     defs: r.settings.filter(d => sec.keys.includes(d.key) && isVisible(d, draft.value) && !inSettings(r.id, d)),
   })).filter(sec => sec.defs.length);
@@ -267,14 +263,14 @@ const hasNotices = computed(() => {
 
     <detail-section v-for="sec in sections" :key="sec.title" :title="sec.title" legend="CONFIG">
       <config-row
-        v-for="d in sec.defs" :key="`${row.id}:${d.key}`" :row="row" :def="d" :draft="draft" :secret="secretDraft[d.key]"
-        :dirty="dirtyKeys.includes(d.key)" @set="(v: unknown) => setDraft(sec.owner, d.key, v)"
+        v-for="d in sec.defs" :key="d.key" :row="row" :def="d" :draft="draft" :secret="secretDraft[d.key]"
+        :dirty="dirtyKeys.includes(d.key)" @set="(v: unknown) => setDraft(d.key, v)"
       />
     </detail-section>
 
     <detail-section v-for="{ row: r, defs } in chosenParts" :key="`chosen:${r.id}`" :title="chosenName(r)" legend="CONFIG">
       <config-row
-        v-for="d in defs" :key="`${r.id}:${d.key}`" :row="r" :def="d" :draft="valuesOf(r)"
+        v-for="d in defs" :key="d.key" :row="r" :def="d" :draft="valuesOf(r)"
         :dirty="dirtyOf(r).includes(d.key)" @set="(v: unknown) => setValue(r, d.key, v)"
       />
       <detail-row :title="t('cp.allSettings')" inset>

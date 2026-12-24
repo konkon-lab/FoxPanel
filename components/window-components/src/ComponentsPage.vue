@@ -22,7 +22,8 @@ const row = computed(() => store.comps.rows.find(r => r.id === selection.compone
     <comp-tree />
     <div class="right">
       <install-float :pending="pending" :error="lastError" @confirm="(ok: boolean) => void confirmInstall(ok)" @dismiss="lastError = ''" />
-      <comp-view v-if="row" :row="row" />
+      <!-- 一个组件的详情一个实例，未保存的草稿归该实例所有 -->
+      <comp-view v-if="row" :key="row.id" :row="row" />
       <pack-view v-else-if="selection.group && findPack(selection.group)" :pack-key="selection.group" />
       <group-view v-else-if="selection.group" :group-key="selection.group" />
       <div v-else class="view">

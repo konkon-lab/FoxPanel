@@ -62,6 +62,22 @@ test('组件详情：设置在别处改了时，未编辑的项显示新值，�
   assert.deepEqual(patches, [{ kind: 'configs', id: 'x.demo', values: { sound: true } }]);
 });
 
+test('组件详情：切换组件后，上一个组件的控件迟到的提交不进入当前组件的草稿，两个组件选用同一个组件时也一样', async () => {
+  const pick: SettingDef = { key: 'provider', type: 'provider', label: 'provider', service: 'synth', default: '' };
+  const settings = [toggle('sound'), pick];
+  const config = { sound: false, provider: 'x.synth' };
+  const rows = [row('x.a', { settings, config }), row('x.b', { settings, config }), row('x.synth', { provides: ['synth'], settings: [toggle('fast')], config: { fast: false } })];
+  const root = await open(rows, 'x.a');
+  const [own, chosen] = [field(root, 'sound'), field(root, 'fast')];
+  nav.at = 'x.b';
+  await flush();
+  fire(own, 'onUpdate', true);
+  fire(chosen, 'onUpdate', true);
+  await flush();
+  assert.deepEqual(shown(root), { sound: false, provider: 'x.synth', fast: false });
+  assert.equal(button(root, 'cp.save').props['disabled'], true);
+});
+
 test('分组页的成员列表：同类只用一个的组件在用时开关不可点击，未在用时点了发选用；保护名单里的组件不可点击', async () => {
   const rows = [
     row('x.skin', { form: 'skin', single: 'skin:' }), row('x.dark', { form: 'skin', single: 'skin:', active: false }),
