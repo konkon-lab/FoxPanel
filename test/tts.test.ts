@@ -4,7 +4,7 @@ import type { Caller, SynthesizerCalls, SynthesizerState } from '@konkon-lab/fox
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
-import { manifestOf } from './component-config.ts';
+import { configOf, manifestOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { ServedRelay } from './served-relay.ts';
@@ -36,7 +36,7 @@ async function mount(t: TestContext, provider: string) {
   };
   const { unload } = await loadMain(t, ttsPlugin, {
     id: 'yanuo.tts',
-    config: { provider },
+    config: configOf('components/tts', { provider }),
     bus: { send: (channel, data) => { m.bus.push([channel, data]); } },
     relay: {
       use: (name, options) => {
@@ -101,7 +101,7 @@ test('语音合成：加载时选用的合成服务已生效并已发布状态�
   set('a.tts', {});
   const relay = new ServedRelay('yanuo.tts');
   await loadMain(t, ttsPlugin, {
-    config: { provider: 'a.tts' },
+    config: configOf('components/tts', { provider: 'a.tts' }),
     relay: { use: () => remote, serve: relay.serve },
     log: () => undefined,
   }, { owned: relay.owned });

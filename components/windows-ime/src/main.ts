@@ -5,6 +5,7 @@
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { serveKeyboardEngine } from '../../_shared/keyboard-engine.ts';
+import { toggleSetting } from '../../_shared/settings.ts';
 import { clickState } from './input-window.ts';
 import { resolveMethods } from './methods.ts';
 import { inputSessions } from './sessions.ts';
@@ -13,7 +14,7 @@ import { TsfInput, usableInputs } from './tsf.ts';
 export default {
   name: 'yanuo.windows-ime',
   apply(ctx: MainContext) {
-    const unlisted = ctx.config['unlisted'] === true;
+    const unlisted = toggleSetting(ctx.config, 'unlisted');
     const methods = resolveMethods(usableInputs(), unlisted);
     if (methods.length === 0) {
       ctx.log(unlisted ? 'no usable input method is enabled in Windows' : 'no verified input method is enabled in Windows', 'warn');

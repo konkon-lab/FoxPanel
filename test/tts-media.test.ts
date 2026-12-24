@@ -2,13 +2,14 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { PLAY } from '../components/tts/src/channels.ts';
 import ttsMedia from '../components/tts/src/media.ts';
+import { configOf } from './component-config.ts';
 import { mountMedia } from './media-page.ts';
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 // 加载媒体页部分；play 从总线送来一段音频
 async function mount(t: TestContext, config: Record<string, unknown>) {
-  const page = await mountMedia(t, ttsMedia, { config });
+  const page = await mountMedia(t, ttsMedia, { config: configOf('components/tts', config) });
   return Object.assign(page, { play: (bytes: number[], mime = 'audio/mpeg'): void => page.deliver(PLAY, { audio: new Uint8Array(bytes), mime }) });
 }
 

@@ -1,20 +1,14 @@
 // 常用语侧栏页：一页按钮，点击将常用语插入输入框；设置 send 开启时随即发送。
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
-import { isObject } from '../../_shared/util.ts';
-
-// 设置中的常用语表格 → 各行的文字；忽略空行
-function phrasesOf(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((row: unknown) => (isObject(row) && typeof row['text'] === 'string' && row['text'] ? [row['text']] : []));
-}
+import { rowsSetting, toggleSetting } from '../../_shared/settings.ts';
 
 export default {
   name: 'yanuo.side-phrases',
   inject: ['kb'],
   apply(ctx: PageContext) {
-    const phrases = phrasesOf(ctx.config['phrases']);
-    const send = ctx.config['send'] === true;
+    const phrases = rowsSetting(ctx.config, 'phrases', ['text']).map(row => row.text).filter(text => text);   // 忽略空行
+    const send = toggleSetting(ctx.config, 'send');
     ctx.effect(() => ctx.slot.mount(el => {
       const box = document.createElement('div');
       box.className = 'card';

@@ -2,6 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import micPlugin from '../components/asr/src/media.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
+import { configOf } from './component-config.ts';
 import { mountMedia } from './media-page.ts';
 
 // 假的麦克风和音频接口：记下打开过的设备流和音频上下文，getUserMedia 由测试放行
@@ -65,7 +66,7 @@ function fakeMedia(): { media: Media; globals: Record<string, unknown> } {
 // 加载时往总线发的记在 loaded 里，之后发的记在 bus 里
 async function mountMic(t: TestContext, config: Record<string, unknown> = {}) {
   const { media, globals } = fakeMedia();
-  const page = await mountMedia(t, micPlugin, { config, globals });
+  const page = await mountMedia(t, micPlugin, { config: configOf('components/asr', config), globals });
   return Object.assign(page, { media, mic: (on: unknown): void => page.deliver(MIC, on), loaded: page.sent.splice(0), bus: page.sent });
 }
 

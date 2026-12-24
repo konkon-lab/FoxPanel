@@ -11,6 +11,7 @@ import { loadLib } from '../../_shared/ffi.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ownName } from '../../_shared/own-name.ts';
 import { readModelsOp } from '../../_shared/pack-state.ts';
+import { textSetting } from '../../_shared/settings.ts';
 import { chosenTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
@@ -31,7 +32,7 @@ import { isPack, type Shared } from './state.ts';
 
 export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
 export const SHEET_KEY = 'result';        // 译文悬浮层的键
-const CACHE_SIZE = 200;                   //缓存的译文条数上限，相同原文不重复翻译
+const CACHE_SIZE = 200;                   // 缓存的译文条数上限，相同原文不重复翻译
 
 // 涉及原生库、工作线程、网络和磁盘的依赖项，测试中以模拟实现替代
 export interface MountOptions {
@@ -54,7 +55,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   let closed = false;
   let saving = Promise.resolve();         // 各份测距样本依次保存
 
-  const provider = String(ctx.config['provider'] ?? '');   // 所选翻译服务的组件 id，空 = 未选用
+  const provider = textSetting(ctx.config, 'provider');   // 所选翻译服务的组件 id，空 = 未选用
   const translator = chosenTranslator(ctx, provider, CACHE_SIZE);
 
   const title = ownName(ctx);   // 状态栏项的名字

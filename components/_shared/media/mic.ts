@@ -2,6 +2,7 @@
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { ASR_FRAME_MS, ASR_SAMPLE_RATE } from '../pcm.ts';
+import { textSetting } from '../settings.ts';
 import { errorText } from '../util.ts';
 
 const FRAME_SAMPLES = ASR_SAMPLE_RATE * ASR_FRAME_MS / 1000;   // 一帧的采样数
@@ -78,7 +79,7 @@ async function close(c: Capture): Promise<void> {
 
 // 根据 channels.mic 开关设置 micDevice 所选的麦克风(空 = 系统默认)，采集的帧发送至 channels.pcm；组件卸载时关闭
 export function micCapture(ctx: PageContext, channels: MicChannels): void {
-  const deviceId = String(ctx.config['micDevice'] ?? '');
+  const deviceId = textSetting(ctx.config, 'micDevice');
   let capture: Capture | null = null;
 
   async function start(): Promise<void> {

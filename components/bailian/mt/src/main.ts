@@ -2,6 +2,7 @@
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { englishName } from '../../../_shared/language.ts';
+import { textSetting } from '../../../_shared/settings.ts';
 import { serveTranslator } from '../../../_shared/translation.ts';
 import { errorText } from '../../../_shared/util.ts';
 import { recordUsage } from '../../../_shared/usage.ts';
@@ -14,7 +15,7 @@ export default {
   apply(ctx: MainContext) {
     const { key, urls } = bailianAccount(ctx);
     const url = urls.mt;
-    const model = String(ctx.config['model']);
+    const model = textSetting(ctx.config, 'model');
 
     // tag 是目标语言的标签，请求里写它的英文名
     const translateText = async (text: string, tag: string): Promise<string> => {

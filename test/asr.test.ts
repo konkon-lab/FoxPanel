@@ -6,7 +6,7 @@ import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
 import asrPlugin from '../components/asr/src/main.ts';
 import { readState, Results, type Now, type Step } from '../components/asr/src/results.ts';
 import { shapeOf } from '../src/shared/manifest.ts';
-import { manifestOf } from './component-config.ts';
+import { configOf, manifestOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { ServedRelay } from './served-relay.ts';
@@ -235,7 +235,7 @@ async function mount(t: TestContext, config: Record<string, unknown> = {}, first
   };
   const { unload } = await loadMain(t, asrPlugin, {
     id: 'yanuo.asr',
-    config: { provider: 'b.asr', followMute: false, ...config },
+    config: configOf('components/asr', { provider: 'b.asr', followMute: false, ...config }),
     bus: {
       send: (channel, data) => { m.bus.push([channel, data]); },
       on: (channel, fn) => { listeners.push([channel, fn]); return () => undefined; },

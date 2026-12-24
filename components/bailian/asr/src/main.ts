@@ -4,6 +4,7 @@
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { ASR_BYTES_PER_SEC } from '../../../_shared/pcm.ts';
 import { NOT_LISTENING, serveRecognizer } from '../../../_shared/recognition.ts';
+import { textSetting } from '../../../_shared/settings.ts';
 import { recordUsage } from '../../../_shared/usage.ts';
 import { bailianAccount, NO_KEY } from '../../shared/account.ts';
 import { AsrStream } from '../../shared/asr.ts';
@@ -14,9 +15,8 @@ const FLUSH_SEC = 10;   // 识别时长累计到这么多秒记一次用量
 export default {
   name: 'yanuo.asr-bailian',
   apply(ctx: MainContext) {
-    const c = ctx.config;
     const { key, urls } = bailianAccount(ctx);
-    const opts = { url: urls.asr, model: String(c['model']), language: String(c['language']) };
+    const opts = { url: urls.asr, model: textSetting(ctx.config, 'model'), language: textSetting(ctx.config, 'language') };
     let bytes = 0;   // 发给百炼、还没记进用量的音频字节，各次识别累计
 
     // 识别时长记进用量

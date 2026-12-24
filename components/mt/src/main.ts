@@ -5,6 +5,7 @@
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { followChosen } from '../../_shared/chosen.ts';
 import { serveTranslation } from '../../_shared/ime-services.ts';
+import { textSetting } from '../../_shared/settings.ts';
 import { translatorClient } from '../../_shared/translator-client.ts';
 
 const CACHE = 50;   // 缓存的最近译文条数
@@ -12,8 +13,8 @@ const CACHE = 50;   // 缓存的最近译文条数
 export default {
   name: 'yanuo.mt',
   apply(ctx: MainContext) {
-    const provider = String(ctx.config['provider'] ?? '');
-    const target = String(ctx.config['target']);
+    const provider = textSetting(ctx.config, 'provider');
+    const target = textSetting(ctx.config, 'target');
     const translator = ctx.relay.use('translator');
     // 每句交由所选翻译服务处理，相同原文不重复请求
     const client = translatorClient({

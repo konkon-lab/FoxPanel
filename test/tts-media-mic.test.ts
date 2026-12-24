@@ -2,6 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { PCM, PLAY } from '../components/tts/src/channels.ts';
 import ttsMedia from '../components/tts/src/media.ts';
+import { configOf } from './component-config.ts';
 import { mountMedia } from './media-page.ts';
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -70,7 +71,7 @@ async function mount(t: TestContext, config: Record<string, unknown>) {
   FakeDecoder.decoded = [];
   FakeOffline.made = [];
   const page = await mountMedia(t, ttsMedia, {
-    config: { output: 'virtualMic', ...config },
+    config: configOf('components/tts', { output: 'virtualMic', ...config }),
     globals: { AudioContext: NoAudioContext, OfflineAudioContext: FakeOffline },
   });
   const pcm = (): Record<string, unknown>[] => page.sent.map(([channel, data]) => {

@@ -8,15 +8,16 @@ import { followChosen } from '../../_shared/chosen.ts';
 import { followMute } from '../../_shared/follow-mute.ts';
 import { serveDictation } from '../../_shared/ime-services.ts';
 import { frameBytes } from '../../_shared/pcm.ts';
+import { textSetting, toggleSetting } from '../../_shared/settings.ts';
 import { MIC, MIC_ERROR, PCM, READY } from './channels.ts';
 import { readState, Results } from './results.ts';
 
 export default {
   name: 'yanuo.asr',
   apply(ctx: MainContext) {
-    const c = ctx.config;
-    const provider = String(c['provider'] ?? '');
-    const autoSend = c['autoSend'] === true;
+    const provider = textSetting(ctx.config, 'provider');
+    const autoSend = toggleSetting(ctx.config, 'autoSend');
+    const follow = toggleSetting(ctx.config, 'followMute');
     const kb = ctx.relay.use('keyboard');
     const recognizer = ctx.relay.use('recognizer');
     const results = new Results();
@@ -115,7 +116,7 @@ export default {
     // 加载时关闭一次麦克风：组件进程重启后，媒体页部分的麦克风可能仍处于打开状态
     mic(false);
 
-    if (c['followMute'] !== false) followMute(ctx, kb, () => chosen.serving()?.active === true);
+    if (follow) followMute(ctx, kb, () => chosen.serving()?.active === true);
     ctx.effect(() => drop);
   },
 };

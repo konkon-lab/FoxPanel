@@ -2,6 +2,7 @@
 // 设置 output 为 virtualMic 时不在播放设备上播放：每句解码为送入虚拟麦克风的采样，分块发回主进程部分；启用本地监听时在监听设备上播放。
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
+import { textSetting, toggleSetting } from '../../_shared/settings.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { toPcm } from '../../_shared/wav.ts';
 import { MIC_CHUNK_BYTES, MIC_SAMPLE_RATE, PCM, PLAY, outputOf } from './channels.ts';
@@ -45,9 +46,9 @@ export default {
   name: 'yanuo.tts',
   apply(ctx: PageContext) {
     const toMic = outputOf(ctx.config) === 'virtualMic';
-    const out = String(ctx.config['outputDevice'] ?? '');
-    const monitor = ctx.config['monitor'] === true;
-    const monitorDevice = String(ctx.config['monitorDevice'] ?? '');
+    const out = textSetting(ctx.config, 'outputDevice');
+    const monitor = toggleSetting(ctx.config, 'monitor');
+    const monitorDevice = textSetting(ctx.config, 'monitorDevice');
     let queue = Promise.resolve();   // 播放队列，一次一句；送入虚拟麦克风时为解码队列
     let heard = Promise.resolve();   // 送入虚拟麦克风时监听设备上的播放队列，一次一句
 

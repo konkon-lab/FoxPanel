@@ -7,6 +7,7 @@
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { followChosen } from '../../_shared/chosen.ts';
 import { serveOutput } from '../../_shared/ime-services.ts';
+import { textSetting } from '../../_shared/settings.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { PCM, PLAY, outputOf } from './channels.ts';
 import { gatedServing } from './gate.ts';
@@ -18,7 +19,7 @@ const SYNTHESIZE_WAIT_MS = 45_000;
 export default {
   name: 'yanuo.tts',
   apply(ctx: MainContext) {
-    const provider = String(ctx.config['provider'] ?? '');
+    const provider = textSetting(ctx.config, 'provider');
     const toMic = outputOf(ctx.config) === 'virtualMic';
     const synthesizer = ctx.relay.use('synthesizer', { waitMs: SYNTHESIZE_WAIT_MS });
     let queue = Promise.resolve();   // 合成队列，逐句处理；注销后重新登记时队列延续，组件卸载时作废
