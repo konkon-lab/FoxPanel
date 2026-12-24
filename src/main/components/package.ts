@@ -12,7 +12,7 @@ import type { Manifest } from '../../shared/public/manifest.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
 import { isText } from '../../shared/schema.ts';
 import { errorText, isObject } from '../../shared/util.ts';
-import { isVersion } from '../../shared/version.ts';
+import { isRange, isVersion, lowestOf } from '../../shared/version.ts';
 import { insideDir } from '../paths.ts';
 import { checkSdk } from './sdk-range.ts';
 
@@ -184,13 +184,22 @@ export function readManifest(dir: string): { ok: true; manifest: Manifest } | Fa
   return r.ok ? parseManifest(r.raw) : r;
 }
 
-// 清单里写法不合格的服务版本，每项一句
-const versionErrors = (m: Manifest): string[] => Object.entries(m.provides ?? {}).flatMap(([name, { version }]) => (
-  version === undefined || isVersion(version) ? [] : [`provides 中 ${name} 的 version 应为 x.y.z 格式`]
-));
+// 清单里写法不合格的服务版本和版本范围，每项一句
+function versionErrors(m: Manifest): string[] {
+  const errors: string[] = [];
+  for (const [name, { version }] of Object.entries(m.provides ?? {})) {
+    if (version !== undefined && !isVersion(version)) errors.push(`provides 中 ${name} 的 version 应为 x.y.z 格式`);
+  }
+  for (const [name, { version: range }] of Object.entries(m.requires ?? {})) {
+    if (range === undefined) continue;
+    if (!isRange(range)) errors.push(`requires 中 ${name} 的 version 应为版本范围(如 ^1.2.0)`);
+    else if (lowestOf(range) === null) errors.push(`requires 中 ${name} 的范围 ${range} 不含任何版本`);
+  }
+  return errors;
+}
 
 // 清单为 manifest 的组件在文件夹 dir 里的内容：是否带代码，清单 data 指向的数据文件(须为 JSON)；
-// 服务的版本不合格、文件夹或数据文件无法读取时返回错误
+// 服务的版本或版本范围不合格、文件夹或数据文件无法读取时返回错误
 function contentOf(dir: string, manifest: Manifest): { ok: true; item: ComponentContent } | Failed {
   const errors = versionErrors(manifest);
   if (errors.length) return { ok: false, errors };

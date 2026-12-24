@@ -115,13 +115,22 @@ function parseProvides(raw: unknown, errors: string[]): Record<string, Offer> {
   return {};
 }
 
-// requires：用到的服务，每个服务名下是写了的标记(optional、every)，没有标记时为 {}；没写时为空
+// requires：用到的服务，每个服务名下是写了的标记(optional、every)和接受的版本范围(version)，均未写时为 {}；没写时为空。
+// 范围的写法在读包时校验(src/main/components/package.ts)
 function parseRequires(raw: unknown, errors: string[]): Record<string, Need> {
   if (raw === undefined) return {};
-  const isNeed = (v: unknown): v is Need => isObject(v) && Object.entries(v).every(([key, on]) => (key === 'optional' || key === 'every') && on === true);
-  if (isObject(raw) && Object.keys(raw).every(isServiceName) && Object.values(raw).every(isNeed)) return raw as Record<string, Need>;
-  errors.push('requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)和 "every": true(全部提供者都用)');
-  return {};
+  const isNeed = (v: unknown): v is Need => isObject(v) && Object.entries(v).every(([key, value]) => (
+    key === 'version' ? typeof value === 'string' : (key === 'optional' || key === 'every') && value === true
+  ));
+  if (!isObject(raw) || !Object.keys(raw).every(isServiceName) || !Object.values(raw).every(isNeed)) {
+    errors.push('requires 应为 { 服务名: {} }(名称使用小写字母、数字和 -)，其中仅支持 "optional": true(没有提供者也能工作)、"every": true(全部提供者都用)和 "version"(接受的版本范围，如 "^1.2.0")');
+    return {};
+  }
+  const requires = raw as Record<string, Need>;
+  for (const [name, need] of Object.entries(requires)) {
+    if (need.every && need.version !== undefined) errors.push(`requires 中 ${name} 的 every 与 version 不能同时声明`);
+  }
+  return requires;
 }
 
 // panel：组件提供的面板。没写时为 undefined；填写的值不合格时一律记录错误，不自动修正为合格值

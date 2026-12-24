@@ -112,10 +112,12 @@ export interface Offer {
 }
 
 // 对一个服务的依赖：默认为必需，没有提供者时组件不加载；optional 表示没有提供者也能工作；
-// every 表示这个组件使用该远程服务的全部提供者，这个服务名因此不需选用
+// every 表示这个组件使用该远程服务的全部提供者，这个服务名因此不需选用；
+// version 是接受的服务版本范围，生效的提供者的版本不在范围内或没有声明版本时组件不加载，可选的服务同样如此；不与 every 同时声明
 export interface Need {
   optional?: true;
   every?: true;
+  version?: string;
 }
 
 export interface Manifest {
@@ -144,5 +146,5 @@ export interface Manifest {
   sections: ConfigSection[];                      // 设置的分节
   enabled: boolean;                               // 安装后默认启用；false 表示默认停用，需在组件页启用
   provides?: Record<string, Offer>;               // 提供的服务：服务名 → 接口的版本；布局组件写的是给语言组件依赖的布局名
-  requires?: Record<string, Need>;                // 用到的服务：服务名 → 是否必需；页面中的组件声明后方可访问该远程服务
+  requires?: Record<string, Need>;                // 用到的服务：服务名 → 是否必需、接受的版本；声明后方可访问该远程服务
 }

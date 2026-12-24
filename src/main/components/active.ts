@@ -1,9 +1,10 @@
-// 在用与生效的判定：由装着的组件和组件设置得出哪些组件在用、各服务生效的提供者、插槽所属的面板、provider 设置项的值。
+// 在用与生效的判定：由装着的组件和组件设置得出哪些组件在用、哪些因服务版本不符而不加载、各服务生效的提供者、插槽所属的面板、provider 设置项的值。
 // 不读磁盘；结果只取决于传入的两份内容，一次操作要用几项结果时共用一个 Active。
 
 import { everyServices, isProviderOf, needsOf, ownerKey, providesOf, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
-import type { ComponentSettings } from '../../shared/public/components.ts';
+import type { ComponentSettings, MismatchReason, ServiceMismatch } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
+import { fitOf, lowestOf } from '../../shared/version.ts';
 import { isSession, withoutSession, type Installed } from './package.ts';
 import { isPick, sortByOrder } from './settings.ts';
 
@@ -52,23 +53,61 @@ function picked(s: ComponentSettings, key: string, candidates: readonly Installe
   return candidates.length === 1 ? candidates[0] ?? null : null;
 }
 
-// 在用的组件，按设置顺序：开着、必需的服务都有在用的提供者；皮肤和单选插槽的部件仅计入选用的一个(见 picked)。
-// 有选用记录或有只在这次运行加载的组件的类，选用的一个以外均排除，因其排除而缺少必需服务的组件同样排除，如此迭代直至结果稳定；
-// 其余的类里还不止一个时都不算
-function activeOf(loaded: readonly Installed[], s: ComponentSettings): Installed[] {
+// 提供的服务版本 version(没有声明时为 undefined)不在范围 range 内的原因；在范围内时为 null
+function mismatchReason(version: string | undefined, range: string): MismatchReason | null {
+  if (version === undefined) return { kind: 'unversioned' };
+  const fit = fitOf(version, range);
+  if (fit === 'fits') return null;
+  if (fit === 'new') return { kind: 'new', version };
+  const needs = lowestOf(range);
+  if (needs === null) throw new Error(`版本范围不含任何版本：${range}`);
+  return { kind: 'old', version, needs };
+}
+
+// 一个版本不符的服务，不含可改用的提供者
+type Misfit = Omit<ServiceMismatch, 'other'>;
+
+// 组件 c 的清单写了版本范围的服务里版本不符的，按清单里的次序；可选的服务同样判断。
+// 对照的是 list 里生效的提供者(见 picked)，没有生效的提供者的、全部提供者都用的(every)服务名不判断
+function misfitsOf(c: Installed, list: readonly Installed[], s: ComponentSettings, every: ReadonlySet<string>): Misfit[] {
+  return Object.entries(c.manifest.requires ?? {}).flatMap(([service, { version: range, optional = false }]) => {
+    if (range === undefined || every.has(service)) return [];
+    const provider = picked(s, service, list.filter(x => provides(x, service)))?.manifest;
+    if (!provider) return [];
+    const reason = mismatchReason(provider.provides?.[service]?.version, range);
+    return reason ? [{ service, provider: provider.id, reason, range, optional }] : [];
+  });
+}
+
+// 在用的组件(按设置顺序)，和因服务版本不符而排除的组件(id → 版本不符的服务)。
+// 由开着、必需的服务都有提供者的组件起，每次取下列各项里第一个不为空的一组，整组排除，再排除因此缺少必需服务的，直至各项均为空：
+// - 皮肤和单选插槽的部件，类里有选用记录或有只在这次运行加载的组件的，选用的一个(见 picked)以外的；
+// - 服务版本不符的；
+// - 其余的类里还不止一个的，全部。
+// 一组里的各个组件按同一份列表判断，结果与组件的先后无关
+function activeOf(loaded: readonly Installed[], s: ComponentSettings, every: ReadonlySet<string>): { list: Installed[]; misfits: Map<string, Misfit[]> } {
+  const misfits = new Map<string, Misfit[]>();
   let list = opened(loaded, s);
   for (;;) {
-    const out = new Set<Installed>();
-    for (const [key, group] of singles(loaded, list)) {
-      if (s.chosen[key] === undefined && !group.some(isSession)) continue;
+    const groups = [...singles(loaded, list)];
+    const out = groups.flatMap(([key, group]) => {
+      if (s.chosen[key] === undefined && !group.some(isSession)) return [];
       const one = picked(s, key, group);
-      for (const c of group) if (c !== one) out.add(c);
+      return group.filter(c => c !== one);
+    });
+    if (!out.length) {
+      for (const c of list) {
+        const found = misfitsOf(c, list, s, every);
+        if (!found.length) continue;
+        misfits.set(c.manifest.id, found);
+        out.push(c);
+      }
     }
-    if (!out.size) break;
-    list = supplied(list.filter(c => !out.has(c)));
+    if (!out.length) out.push(...groups.flatMap(([, group]) => (group.length > 1 ? group : [])));
+    if (!out.length) return { list, misfits };
+    const left = new Set(out);
+    list = supplied(list.filter(c => !left.has(c)));
   }
-  const rivals = [...singles(loaded, list).values()].filter(group => group.length > 1).flat();
-  return rivals.length ? supplied(list.filter(c => !rivals.includes(c))) : list;
 }
 
 export class Active {
@@ -79,13 +118,16 @@ export class Active {
   private readonly ids: ReadonlySet<string>;               // list 的 id
   // 全部提供者都用的服务名(见 everyServices)：看装着的全部组件的清单，停用的也算，开关一个组件不改变选用记录的含义
   private readonly everyNames: ReadonlySet<string>;
+  private readonly misfits: ReadonlyMap<string, readonly Misfit[]>;   // 因服务版本不符而不在 list 里的组件 id → 版本不符的服务
 
   constructor(loaded: readonly Installed[], settings: ComponentSettings) {
     this.loaded = loaded;
     this.settings = settings;
     this.byId = new Map(loaded.map(c => [c.manifest.id, c]));
     this.everyNames = everyServices(loaded.map(c => c.manifest));
-    this.list = activeOf(loaded, settings);
+    const { list, misfits } = activeOf(loaded, settings, this.everyNames);
+    this.list = list;
+    this.misfits = misfits;
     this.ids = new Set(this.list.map(c => c.manifest.id));
   }
 
@@ -102,6 +144,23 @@ export class Active {
   // 组件在用
   has(id: string): boolean {
     return this.ids.has(id);
+  }
+
+  // 组件 id 开着而因服务版本不符不在用时，版本不符的各个服务；别的组件为空
+  mismatches(id: string): ServiceMismatch[] {
+    return (this.misfits.get(id) ?? []).map(misfit => ({ ...misfit, other: this.alternative(id, misfit) }));
+  }
+
+  // 组件 id 要的一个服务版本不符时可改用的提供者和它提供的版本：装着的(停用的也算)、不是组件自己、版本在范围内、
+  // 自己要的服务没有版本不符的，按设置顺序取第一个。没有时为 null；生效的提供者只在这次运行加载时不能改用别的，同样为 null
+  private alternative(id: string, { service, provider, range }: Misfit): ServiceMismatch['other'] {
+    if (!this.all.some(c => c.manifest.id === provider)) return null;
+    for (const { manifest: m } of sortByOrder(this.all, this.settings.order)) {
+      if (m.id === id || this.misfits.has(m.id) || !isProviderOf(m, service)) continue;
+      const version = m.provides?.[service]?.version;
+      if (version !== undefined && fitOf(version, range) === 'fits') return { id: m.id, version };
+    }
+    return null;
   }
 
   // 服务 name 的提供者全部都用：在用的均生效，没有选用记录
@@ -169,12 +228,13 @@ export class Active {
   }
 
   // 选用记录的各个键下的候选：服务名 → 在用的提供者(全部提供者都用的名字没有选用记录，不在里面)；
-  // 皮肤、单选插槽 → 已启用的组件(都不算只在这次运行加载的)
+  // 皮肤、单选插槽 → 已启用、服务版本相符的组件(都不算只在这次运行加载的)
   candidates(): Map<string, Installed[]> {
     const out = new Map<string, Installed[]>();
     const active = withoutSession(this.list);
     for (const name of new Set(active.flatMap(c => providesOf(c.manifest)))) if (!this.isEvery(name)) out.set(name, active.filter(c => provides(c, name)));
-    for (const [key, group] of singles(this.loaded, opened(this.loaded, this.settings))) out.set(key, withoutSession(group));
+    const usable = supplied(opened(this.loaded, this.settings).filter(c => !this.misfits.has(c.manifest.id)));
+    for (const [key, group] of singles(this.loaded, usable)) out.set(key, withoutSession(group));
     for (const slot of new Set(active.flatMap(c => c.manifest.panel?.slots ?? []))) out.set(ownerKey(slot), active.filter(c => hasSlot(c, slot)));
     return out;
   }

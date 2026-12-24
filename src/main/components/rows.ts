@@ -1,4 +1,4 @@
-// 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供；
+// 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供、版本不符的服务；
 // 不能使用的包文件夹每个一项。
 
 import { isProviderOf, needsOf, ownerKey, providesOf, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
@@ -87,6 +87,8 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
     if (m.panel?.slots.length) row.slots = m.panel.slots.map(name => ({ name, key: ownerKey(name), owner: owners.get(name)?.manifest.id ?? null }));
     const requires = services(m, a);
     if (requires.length) row.requires = requires;
+    const mismatches = a.mismatches(m.id);
+    if (mismatches.length) row.mismatches = mismatches;
     const picks = picksOf(m, row.config, a);
     if (picks.length) row.picks = picks;
     return row;

@@ -105,7 +105,7 @@ export interface ComponentRow {
   description?: Text;
   icon?: string;                            // fox:// 地址
   folder: string;
-  active: boolean;                          // 已启用：处于开启状态且必需的服务齐备；皮肤和单选插槽的部件还须为选用的组件
+  active: boolean;                          // 已启用：处于开启状态，必需的服务齐备，服务的版本均在清单写的范围内；皮肤和单选插槽的部件还须为选用的组件
   on: boolean;                              // 开关
   code: boolean;                            // 带代码：page / window / main 入口，或包里有 Lua 脚本
   dev: boolean;                             // 开发者模式从文件夹加载的
@@ -127,10 +127,28 @@ export interface ComponentRow {
   // 面板的每个插槽(清单 panel.slots)：key = 选用记录里的键；owner = 挂进该插槽的部件所装入的面板的组件 id，不装入任何面板时为 null
   slots?: { name: string; key: string; owner: string | null }[];
   requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
+  mismatches?: ServiceMismatch[];           // 开着而因服务版本不符未加载的组件：版本不符的每个服务一条；其他组件缺省
   picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
   // 正在提供的功能(按运行状态)：panel = 它的面板在面板目录里；part / skin / data = 它是这种形式并且在用
   features?: ComponentForm[];
 }
+
+// 组件要用的一个服务版本不符：生效的提供者提供的版本不在组件清单写的范围内
+export interface ServiceMismatch {
+  service: string;           // 服务名
+  provider: string;          // 生效的提供者的组件 id
+  reason: MismatchReason;
+  range: string;             // 组件接受的版本范围
+  optional: boolean;         // 服务是可选的：没有提供者时组件能加载
+  // 可改用的提供者：装着的(停用的也算)、版本在范围内的另一个组件，和它提供的版本；没有时为 null
+  other: { id: string; version: string } | null;
+}
+
+// 服务版本不符的原因：提供者没有声明版本(unversioned)；version 是提供的版本，比范围低(old)，needs 是范围里最低的版本；其余不在范围内的(new)
+export type MismatchReason =
+  | { kind: 'unversioned' }
+  | { kind: 'old'; version: string; needs: string }
+  | { kind: 'new'; version: string };
 
 // 一个包不能使用的原因：没有写明适用的程序版本(missing)；当前程序太旧(appOld)，needs 是最低需要的程序版本；
 // 当前程序太新(appNew)，range 是适用的范围；内容有误(invalid)，errors 每项一句

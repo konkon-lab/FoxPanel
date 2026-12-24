@@ -1108,6 +1108,26 @@ test('一个服务启用中的提供者由一个变为多个：保存该变更�
   assert.deepEqual(r.settings().chosen, { synth: 'test.b' });
 });
 
+test('服务的版本：安装时不检查，版本不符的组件装上后不加载、列表写明原因；改用版本相符的提供者、提供者更换为相符的版本后加载', async t => {
+  const r = rig(t, dir => { writeComponent(dir, 'test.old', serviceOf('lyrics', { provides: { lyrics: { version: '1.0.0' } } })); });
+  r.manager.start();
+  const state = async (): Promise<unknown> => {
+    const row = (await r.list()).rows.find(x => x.id === 'test.user');
+    return [row?.on, row?.active, row?.mismatches?.map(m => [m.provider, m.reason.kind, m.other?.id]), (await r.manager.mainComponents()).some(c => c.id === 'test.user')];
+  };
+  await installZip(r, 'test.user', serviceOf('karaoke', { requires: { lyrics: { version: '^1.2.0' } } }));
+  assert.deepEqual(await state(), [true, false, [['test.old', 'old', undefined]], false]);
+  // 装上另一个提供者：选用的仍为此前的一个，原因里给出可改用的
+  await installZip(r, 'test.right', serviceOf('lyrics', { provides: { lyrics: { version: '1.3.0' } } }));
+  assert.deepEqual([r.settings().chosen, await state()], [{ lyrics: 'test.old' }, [true, false, [['test.old', 'old', 'test.right']], false]]);
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'lyrics', id: 'test.right' }), { ok: true });
+  assert.deepEqual(await state(), [true, true, undefined, true]);
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'lyrics', id: 'test.old' }), { ok: true });
+  assert.deepEqual(await state(), [true, false, [['test.old', 'old', 'test.right']], false]);
+  await installZip(r, 'test.old', serviceOf('lyrics', { version: '1.1.0', provides: { lyrics: { version: '1.2.0' } } }));
+  assert.deepEqual(await state(), [true, true, undefined, true]);
+});
+
 test('全部提供者都用的服务名：启用第二个提供者不登记选用项；装上写了 every 的组件时移除已有的记录，选用它的改动被拒绝', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.a', serviceOf('notes'));
