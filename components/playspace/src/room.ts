@@ -15,23 +15,17 @@ export interface RoomOptions {
 
 export interface RoomDeps {
   log(text: string, level?: LogLevel): void;
-  timer?(fn: () => void, ms: number): () => void;   // ms 毫秒后调 fn，返回取消函数；默认 setTimeout
 }
 
 const SAVE_MS = 3000;          // 停下时保存偏移(读配置、写配置合计)的时限(毫秒)，在宿主等清理的 5 秒以内
 const LATE = Symbol('late');   // 时限到了还没有结果
 
 // 一个时限：race(p) 在时限到之前给 p 的结果，到了时给 LATE；用完调 cancel
-function deadline(ms: number, timer: NonNullable<RoomDeps['timer']>): { race<T>(p: Promise<T>): Promise<T | typeof LATE>; cancel(): void } {
-  let cancel = (): void => undefined;
-  const over = new Promise<typeof LATE>(resolve => { cancel = timer(() => resolve(LATE), ms); });
-  return { race: p => Promise.race([p, over]), cancel: () => cancel() };
+function deadline(ms: number): { race<T>(p: Promise<T>): Promise<T | typeof LATE>; cancel(): void } {
+  let timer: NodeJS.Timeout | undefined;
+  const over = new Promise<typeof LATE>(resolve => { timer = setTimeout(() => resolve(LATE), ms); });
+  return { race: p => Promise.race([p, over]), cancel: () => clearTimeout(timer) };
 }
-
-const defaultTimer = (fn: () => void, ms: number): (() => void) => {
-  const id = setTimeout(fn, ms);
-  return () => clearTimeout(id);
-};
 
 export interface FrameHand {
   index: number;        // 设备序号；没有这只手柄时为 -1
@@ -119,7 +113,7 @@ export class Room {
   // 把当前原点写进配置；没写时返回原因。读配置、核对、预览、写配置合计不超过 SAVE_MS；到时停止等待，还没发写配置的指令时就不发
   private async save(link: Link): Promise<string | null> {
     if (!canSave(link.now)) return `play space offset is beyond ${SAVE_REACH} m, not saved`;
-    const limit = deadline(SAVE_MS, this.deps.timer ?? defaultTimer);
+    const limit = deadline(SAVE_MS);
     try {
       const found = await limit.race(this.reread());
       if (found === LATE) return 'play space configuration was not read in time, offset not saved';

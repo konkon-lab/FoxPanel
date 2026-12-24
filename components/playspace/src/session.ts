@@ -16,13 +16,11 @@ export interface SessionDeps {
   log(text: string, level?: LogLevel): void;
   room: Room;
   keep: boolean;               // 停下时保留偏移(设置 keepOnExit)
-  now?(): number;              // 毫秒时钟；默认 performance.now
 }
 
 export class Session {
   private readonly deps: SessionDeps;
   private readonly xr: XrHandle;
-  private readonly now: () => number;
   private offs: (() => void)[] = [];
   private live = false;                 // 连着 SteamVR
   private attaching = false;            // 正在读起点
@@ -37,7 +35,6 @@ export class Session {
   constructor(deps: SessionDeps, xr: XrHandle) {
     this.deps = deps;
     this.xr = xr;
-    this.now = deps.now ?? (() => performance.now());
   }
 
   // 动作集以优先级 0 激活(按键照样交给游戏)，开始收帧和事件
@@ -80,7 +77,7 @@ export class Session {
 
   private tick(frame: XrFrame): void {
     if (frame.session === 'off') return this.down();
-    const now = this.now();
+    const now = performance.now();
     if (!this.live) {
       this.live = true;
       this.stale = this.universe = false;
@@ -101,11 +98,11 @@ export class Session {
     void this.deps.room.attach().then(got => {
       if (got === 'ok') this.missing = false;
       if (got !== 'missing') return;
-      this.retryAt = this.now() + RETRY_MS;
+      this.retryAt = performance.now() + RETRY_MS;
       if (!this.missing) this.deps.log('cannot read the play space origin', 'warn');
       this.missing = true;
     }, (e: unknown) => {
-      this.retryAt = this.now() + RETRY_MS;
+      this.retryAt = performance.now() + RETRY_MS;
       this.deps.log(`cannot read the play space: ${errorText(e)}`, 'error');
     }).finally(() => { this.attaching = false; });
   }

@@ -13,6 +13,7 @@ import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/sessio
 import { canSave, inReach, matOf, sameOrigin, shift, startOf, turnAbout, type Quad } from '../components/playspace/src/space.ts';
 import { configOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
+import { fakeClock } from './fake-clock.ts';
 import { near } from './poses.ts';
 import { HandleBase } from './xr-handle.ts';
 
@@ -120,17 +121,13 @@ async function rig(setup: (xr: FakeXr) => void = () => undefined, options = { he
   const xr = new FakeXr();
   setup(xr);
   const logs: string[] = [];
-  // 手动的计时器：timers 里是还没到的(毫秒数和到时调的函数)
-  const timers: { ms: number; fn: () => void }[] = [];
-  const timer = (fn: () => void, ms: number): (() => void) => {
-    const entry = { ms, fn };
-    timers.push(entry);
-    return () => { timers.splice(timers.indexOf(entry), 1); };
-  };
-  const room = new Room({ log: (text, level) => { logs.push(level ? `${level}: ${text}` : text); }, timer }, options, xr);
+  const room = new Room({ log: (text, level) => { logs.push(level ? `${level}: ${text}` : text); } }, options, xr);
   const attached = await room.attach();
-  return { xr, room, logs, attached, timers };
+  return { xr, room, logs, attached };
 }
+
+// 进程中尚未到时的计时器数
+const pendingTimers = (): number => process.getActiveResourcesInfo().filter(kind => kind === 'Timeout').length;
 
 // 工作副本里的原点相对 start 挪了多少(按 start 的轴)
 const offset = (xr: FakeXr, start: Mat34 = ORIGIN): Vec3 => position(mul(invert(start), xr.origin));
@@ -354,29 +351,34 @@ test('停下：挪过且要保留时核对配置没被改过再写进去，否�
   assert.equal(changed.xr.previewing, false);
   assert.deepEqual(changed.logs, ['warn: play space configuration changed, offset not saved']);
 
-  // 读出的生效配置就是预览中的原点和边界：照样写
+  // 读出的生效配置就是预览中的原点和边界：仍写入；写完后时限的计时器已取消
   const same = await rig();
   same.room.frame(frame({ heightPressed: true }));
   same.xr.live = { ...same.xr.live, origin: same.xr.origin };
   same.xr.taken();
-  await same.room.detach(true);
+  const timers = pendingTimers();
+  const saving = same.room.detach(true);
+  assert.equal(pendingTimers(), timers + 1);
+  await saving;
   assert.deepEqual(same.xr.taken(), ['revert', 'room', 'preview', 'commit']);
-  assert.equal(same.timers.length, 0);
+  assert.equal(pendingTimers(), timers);
 });
 
-test('停下时保存有总时限 3 秒：读配置或写配置的结果没在时限内到就停止等待，还原并记警告；读配置没到时不发写配置', async () => {
+test('停下时保存有总时限 3 秒：读配置或写配置的结果没在时限内到就停止等待，还原并记警告；读配置没到时不发写配置', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const unread = await rig();
   unread.room.frame(frame({ heightPressed: true }));
   unread.xr.deferRoom = true;
   unread.xr.taken();
   const reading = unread.room.detach(true);
+  t.mock.timers.tick(2999);
   await flush();
-  assert.deepEqual(unread.timers.map(t => t.ms), [3000]);
-  unread.timers[0]?.fn();
+  assert.deepEqual([unread.xr.taken(), unread.logs], [['revert', 'room'], []]);
+  t.mock.timers.tick(1);
   await reading;
   unread.xr.answer();
   await flush();
-  assert.deepEqual(unread.xr.taken(), ['revert', 'room', 'revert']);
+  assert.deepEqual(unread.xr.taken(), ['revert']);
   assert.deepEqual(unread.logs, ['warn: play space configuration was not read in time, offset not saved']);
 
   const unsaved = await rig(v => { v.hangCommit = true; });
@@ -384,10 +386,12 @@ test('停下时保存有总时限 3 秒：读配置或写配置的结果没在�
   unsaved.xr.taken();
   const saving = unsaved.room.detach(true);
   await flush();
-  assert.deepEqual(unsaved.timers.map(t => t.ms), [3000]);
-  unsaved.timers[0]?.fn();
+  t.mock.timers.tick(2999);
+  await flush();
+  assert.deepEqual([unsaved.xr.taken(), unsaved.logs], [['revert', 'room', 'preview', 'commit'], []]);
+  t.mock.timers.tick(1);
   await saving;
-  assert.deepEqual(unsaved.xr.taken(), ['revert', 'room', 'preview', 'commit', 'revert']);
+  assert.deepEqual(unsaved.xr.taken(), ['revert']);
   assert.deepEqual(unsaved.logs, ['warn: play space offset was not saved in time']);
 });
 
@@ -523,11 +527,10 @@ function sessionRig(over: { keep?: boolean; setup?: (xr: FakeXr) => void } = {})
   over.setup?.(xr);
   const logs: string[] = [];
   const log = (text: string, level?: string): void => { logs.push(level ? `${level}: ${text}` : text); };
-  const clock = { now: 10_000 };
   const room = new Room({ log }, { height: 0.5 }, xr);
-  const session = new Session({ log, room, keep: over.keep ?? false, now: () => clock.now }, xr);
+  const session = new Session({ log, room, keep: over.keep ?? false }, xr);
   session.start();
-  return { xr, logs, clock, session, room };
+  return { xr, logs, session, room };
 }
 
 test('连上：动作集以优先级 0 激活；第一帧连着的快照时读起点，之后的帧交给 Room', async () => {
@@ -546,8 +549,9 @@ test('连上：动作集以优先级 0 激活；第一帧连着的快照时读�
   assert.deepEqual(xr.taken(), ['preview']);
 });
 
-test('连上：读不到原点时只记一次，隔 5 秒再读，读到后接管', async () => {
-  const { xr, logs, clock, room } = sessionRig({ setup: v => { v.live = { origin: null, walls: [] }; } });
+test('连上：读不到原点时只记一次，隔 5 秒再读，读到后接管', async t => {
+  const clock = fakeClock(t);
+  const { xr, logs, room } = sessionRig({ setup: v => { v.live = { origin: null, walls: [] }; } });
   xr.emit();
   await flush();
   assert.deepEqual(logs, ['steamvr connected', 'warn: cannot read the play space origin']);
@@ -602,8 +606,9 @@ test('每帧：两只手的拖动键、原始空间里的姿态交给 Room；切
   assert.equal(xr.origin, IDENTITY);
 });
 
-test('事件：重新居中、房间设置写入、事件丢了时重新读配置，1 秒内的多次合成一次；追踪空间换了时下一帧就读', async () => {
-  const { xr, clock, logs } = sessionRig();
+test('事件：重新居中、房间设置写入、事件丢了时重新读配置，1 秒内的多次合成一次；追踪空间换了时下一帧就读', async t => {
+  const clock = fakeClock(t);
+  const { xr, logs } = sessionRig();
   xr.emit();
   await flush();
   xr.taken();
