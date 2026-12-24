@@ -55,7 +55,8 @@ export interface LoadOptions<S> {
 }
 
 export interface LoadedComponent {
-  unload(): Promise<void>;   // 卸载；清理函数抛出的异常由此抛出。重复调用时返回同一次卸载的结果
+  service(name: string): unknown;   // 组件提供的服务；没有提供时为 undefined
+  unload(): Promise<void>;          // 卸载；清理函数抛出的异常由此抛出。重复调用时返回同一次卸载的结果
 }
 
 // 在一个新的根上下文里加载组件，测试结束时卸载。入口抛出的异常由返回的 promise 给出
@@ -81,7 +82,7 @@ async function load<S>(t: TestContext, entry: Entry<Context & S>, parts: Parts<S
     if (failure) throw failure.args[0];
   });
   t.after(unload);
-  return { unload };
+  return { service: name => root.get(name) as unknown, unload };
 }
 
 type CanvasServices = Omit<CanvasContext, keyof Context>;

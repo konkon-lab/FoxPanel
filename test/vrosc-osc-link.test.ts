@@ -1,12 +1,13 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import { once } from 'node:events';
-import type { MainContext, OscArg, OscService, StatusItem } from '@konkon-lab/foxpanel-sdk';
+import type { OscArg, OscService, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import { encodeMessage, type OscMessage } from '../components/osc/src/codec.ts';
 import { OscLink } from '../components/osc/src/link.ts';
 import oscComponent from '../components/osc/src/main.ts';
 import { configOf, optionsOf } from './component-config.ts';
+import { loadMain } from './component-context.ts';
 
 const LOCAL = '127.0.0.1';
 
@@ -97,44 +98,38 @@ test('接收：端口被占时启动失败并关掉套接字，端口空出后�
   await link.stop();
 });
 
-interface Fake {
+interface Loaded {
   osc: OscService;
   logs: { text: string; level: string }[];
   status: StatusItem[];
-  dispose(): Promise<void>;   // 像宿主那样执行清理函数，等它们返回的 promise 完成
+  unload(): Promise<void>;
 }
 
-// 用假的宿主上下文加载 OSC 组件；over 是设置里与清单的默认值不同的项
-function load(over: Record<string, unknown> = {}): Fake {
-  const logs: Fake['logs'] = [];
+// 加载 OSC 组件；over 是设置里与清单的默认值不同的项
+async function load(t: TestContext, over: Record<string, unknown> = {}): Promise<Loaded> {
+  const logs: Loaded['logs'] = [];
   const status: StatusItem[] = [];
-  const disposers: (() => unknown)[] = [];
-  let osc: OscService | null = null;
-  const ctx = {
+  const { service, unload } = await loadMain(t, oscComponent, {
     config: configOf('components/osc', over),
-    log: (text: string, level = 'info') => { logs.push({ text, level }); },
-    status: { set: (item: StatusItem) => { status.push(item); } },
-    provide: (_name: string, service: OscService) => { osc = service; },
-    effect: (fn: () => () => unknown) => { disposers.push(fn()); },
-  };
-  oscComponent.apply(ctx as unknown as MainContext);
-  assert.ok(osc);
-  return { osc, logs, status, dispose: async () => { await Promise.all(disposers.map(d => d())); } };
+    log: (text, level = 'info') => { logs.push({ text, level }); },
+    status: { set: item => { status.push(item ?? assert.fail('不撤回状态栏里的项')); } },
+  });
+  return { osc: service('osc') as OscService, logs, status, unload };
 }
 
-const has = (f: Fake, part: string): boolean => f.logs.some(l => l.text.includes(part));
+const has = (f: Loaded, part: string): boolean => f.logs.some(l => l.text.includes(part));
 
-test('OSC 服务：清单的默认设置和接收方式的各选项均可加载；端口不是整数时加载失败，未使用的端口不核对', async () => {
-  for (const mode of optionsOf('components/osc', 'mode')) await load({ mode }).dispose();
-  assert.throws(() => load({ sendPort: 9000.5 }), /setting "sendPort" is not an integer: 9000\.5/);
-  assert.throws(() => load({ mode: 'fixed', port: 9001.5 }), /setting "port" is not an integer: 9001\.5/);
-  assert.throws(() => load({ forward: true, forwardPorts: [9100, 9100.5] }), /setting "forwardPorts" is not a list of integers: \[9100,9100\.5\]/);
-  await load({ port: 9001.5, forwardPorts: [9100.5] }).dispose();
+test('OSC 服务：清单的默认设置和接收方式的各选项均可加载；端口不是整数时加载失败，未使用的端口不核对', async t => {
+  for (const mode of optionsOf('components/osc', 'mode')) await load(t, { mode });
+  await assert.rejects(load(t, { sendPort: 9000.5 }), /setting "sendPort" is not an integer: 9000\.5/);
+  await assert.rejects(load(t, { mode: 'fixed', port: 9001.5 }), /setting "port" is not an integer: 9001\.5/);
+  await assert.rejects(load(t, { forward: true, forwardPorts: [9100, 9100.5] }), /setting "forwardPorts" is not a list of integers: \[9100,9100\.5\]/);
+  await load(t, { port: 9001.5, forwardPorts: [9100.5] });
 });
 
-test('OSC 服务：有订阅才开接收，一个订阅出错不影响别的，都取消后关掉', async () => {
+test('OSC 服务：有订阅才开接收，一个订阅出错不影响别的，都取消后关掉', async t => {
   const port = await freePort();
-  const f = load({ mode: 'fixed', port });
+  const f = await load(t, { mode: 'fixed', port });
   assert.equal(f.status.at(-1)?.led, 'idle');
   const got: OscArg[][] = [];
   const offBad = f.osc.on('/a', () => { throw new Error('坏订阅'); });
@@ -157,14 +152,13 @@ test('OSC 服务：有订阅才开接收，一个订阅出错不影响别的，�
   offOther();
   await until(() => has(f, 'receiver stopped'));
   await close(out);
-  await f.dispose();
 });
 
 test('OSC 服务：端口被占时同一个错误只记一次，重试间隔后端口释放即开始接收', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
   const blocker = await occupy();
   const { port } = blocker.address();
-  const f = load({ mode: 'fixed', port });
+  const f = await load(t, { mode: 'fixed', port });
   const off = f.osc.on('/a', () => {});
   const failures = (): number => f.logs.filter(l => l.text.startsWith('cannot start receiver')).length;
   await until(() => failures() === 1);
@@ -183,13 +177,12 @@ test('OSC 服务：端口被占时同一个错误只记一次，重试间隔后�
 
   off();
   await until(() => has(f, 'receiver stopped'));
-  await f.dispose();
 });
 
 test('OSC 服务：卸载时关闭还开着的接收，清理函数在接收关闭之后才完成', async t => {
   const port = await freePort();
   const target = await occupy();
-  const f = load({ mode: 'fixed', port, forward: true, forwardPorts: [target.address().port] });
+  const f = await load(t, { mode: 'fixed', port, forward: true, forwardPorts: [target.address().port] });
   await until(() => has(f, `receiver on fixed port ${port}`));   // 开了转发，没有订阅也接收
   const forwarded = once(target, 'message');
   const out = dgram.createSocket('udp4');
@@ -207,11 +200,11 @@ test('OSC 服务：卸载时关闭还开着的接收，清理函数在接收关�
     await stop.call(this);
   });
   let done = false;
-  const disposed = f.dispose().then(() => { done = true; });
+  const unloaded = f.unload().then(() => { done = true; });
   await new Promise(resolve => setImmediate(resolve));
   const early = done;
   release();
-  await disposed;
+  await unloaded;
   const stopped = has(f, 'receiver stopped');
   await close(out);
   await close(target);

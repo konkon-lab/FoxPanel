@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -6,16 +6,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { nextTick, reactive, ref } from 'vue';
+import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { APP_VERSION, pack } from '../scripts/pack-component.ts';
 import { ComponentProject } from '../src/main/components/project.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { systemProgram } from '../src/main/paths.ts';
+import { slotService } from '../src/panel/slot.ts';
 import { parseManifest, shapeOf, textOf } from '../src/shared/manifest.ts';
 import { parseSummary } from '../src/shared/market.ts';
-import { LOCALES, type Locale, type Text } from '../src/shared/public/base.ts';
+import { LOCALES, type Locale } from '../src/shared/public/base.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
+import { loadPage } from './component-context.ts';
 import { EMPTY, panelInfos, panelPlans } from './store-views.ts';
 
 // 示例组件(examples/)：清单都合格、写到的文件都在、都能打成 zip 和 npm 包；时钟面板的清单、页面代码的行为、装上之后的面板计划；
@@ -116,7 +119,7 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
   assert.match(plan.root.url, /^fox:\/\/component\/yanuo\.panel-clock\/panel\.js\?t=\d+$/);
 });
 
-// ---- 时钟面板的页面代码：用假的元素和假的上下文跑 ----
+// ---- 时钟面板的页面代码：以模拟的元素运行 ----
 
 // 页面代码所用的部分元素接口
 class FakeElement {
@@ -151,19 +154,10 @@ class FakeElement {
   }
 }
 
-// 插件所用的部分上下文
-interface ClockContext {
-  config: Record<string, unknown>;
-  effect(fn: () => () => void): void;
-  slot: { el: FakeElement; mount(render: (el: FakeElement) => (() => void) | void): () => void };
-  i18n: { readonly locale: Locale; text(t: Text): string };
-  panel: { readonly visible: boolean; hide(): void };
-}
-
 interface ClockPlugin {
   name: string;
   inject: string[];
-  apply(ctx: ClockContext): void;
+  apply(ctx: PageContext): void;
 }
 
 // 一个示例面板的页面代码(panel.js)默认导出的插件
@@ -178,46 +172,34 @@ interface Clock {
   root: FakeElement;
   look: { locale: Locale };            // 界面语言(响应式)
   visible: { value: boolean };         // 面板显示着没有(响应式)
-  hides: number;                       // 调了几次 ctx.panel.hide
+  readonly hides: number;              // 调用 ctx.panel.hide 的次数
   time(): string;
   date(): string;
   button(): FakeElement;
-  dispose(): void;                     // 卸载插件
+  unload(): Promise<void>;
 }
 
-// 在假的上下文里跑时钟的插件；slot 的做法和面板页面宿主的一样(卸载时清空元素)
-function mountClock(plugin: ClockPlugin, config: Record<string, unknown>, locale: Locale = 'zh-Hans'): Clock {
+// 加载时钟的插件；测试结束时卸载
+async function mountClock(t: TestContext, plugin: ClockPlugin, config: Record<string, unknown>, locale: Locale = 'zh-Hans'): Promise<Clock> {
   (globalThis as { document?: unknown }).document = { createElement: (tag: string) => new FakeElement(tag) };
   const root = new FakeElement('div');
   root.className = 'fox-panel fox-theme';
   const look = reactive({ locale });
   const visible = ref(true);
-  const disposers: (() => void)[] = [];
+  let hides = 0;
+  const { unload } = await loadPage(t, plugin, {
+    config,
+    slot: slotService(root as unknown as HTMLElement),
+    panel: { get visible() { return visible.value; }, hide: () => { hides++; } },
+  }, { provided: { i18n: { get locale() { return look.locale; }, text: text => textOf(text, look.locale) } } });
   const card = (): FakeElement => root.children[0] ?? assert.fail('面板里没有内容');
-  const clock: Clock = {
-    root, look, visible, hides: 0,
+  return {
+    root, look, visible, unload,
+    get hides() { return hides; },
     time: () => card().children[0]?.textContent ?? '',
     date: () => card().children[1]?.textContent ?? '',
     button: () => card().children.find(c => c.tag === 'button') ?? assert.fail('没有收起按钮'),
-    dispose: () => { for (const fn of disposers.splice(0)) fn(); },
   };
-  plugin.apply({
-    config,
-    effect: fn => { disposers.push(fn()); },
-    slot: {
-      el: root,
-      mount: render => {
-        const cleanup = render(root);
-        return () => {
-          cleanup?.();
-          root.replaceChildren();
-        };
-      },
-    },
-    i18n: { get locale() { return look.locale; }, text: t => textOf(t, look.locale) },
-    panel: { get visible() { return visible.value; }, hide: () => { clock.hides++; } },
-  });
-  return clock;
 }
 
 // 2026-01-05(星期一)本地时间 09:05:07
@@ -227,7 +209,7 @@ test('时钟面板：插件要宿主的 i18n；画一张卡片，按界面语言
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
   const plugin = await loadClock();
   assert.deepEqual([plugin.name, plugin.inject], [CLOCK_ID, ['i18n']]);
-  const c = mountClock(plugin, { hour24: true, seconds: false });
+  const c = await mountClock(t, plugin, { hour24: true, seconds: false });
   assert.deepEqual([c.root.children.length, c.root.children[0]?.className, c.root.className], [1, 'card', 'fox-panel fox-theme']);
   assert.equal(c.time(), '09:05');
   assert.match(c.date(), /2026/);
@@ -236,29 +218,25 @@ test('时钟面板：插件要宿主的 i18n；画一张卡片，按界面语言
   assert.equal(c.time(), '09:05');
   t.mock.timers.tick(1000);
   assert.equal(c.time(), '09:06');
-  c.dispose();
 });
 
 test('时钟面板的设置：显示秒、12 小时制；24 小时制的零点是 00', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
   const plugin = await loadClock();
-  const seconds = mountClock(plugin, { hour24: true, seconds: true });
+  const seconds = await mountClock(t, plugin, { hour24: true, seconds: true });
   assert.equal(seconds.time(), '09:05:07');
   t.mock.timers.tick(1000);
   assert.equal(seconds.time(), '09:05:08');
-  seconds.dispose();
-  const half = mountClock(plugin, { hour24: false, seconds: false }, 'en');
+  const half = await mountClock(t, plugin, { hour24: false, seconds: false }, 'en');
   assert.match(half.time(), /^09:05\sAM$/);
-  half.dispose();
   t.mock.timers.setTime(new Date(2026, 0, 6, 0, 5, 0).getTime());
-  const midnight = mountClock(plugin, { hour24: true, seconds: false }, 'en');
+  const midnight = await mountClock(t, plugin, { hour24: true, seconds: false }, 'en');
   assert.equal(midnight.time(), '00:05');
-  midnight.dispose();
 });
 
 test('时钟面板随界面语言变化：切换语言后立即重绘，日期和收起按钮的说明用新的语言', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
-  const c = mountClock(await loadClock(), { hour24: true, seconds: false });
+  const c = await mountClock(t, await loadClock(), { hour24: true, seconds: false });
   const zh = [c.date(), c.button().ariaLabel];
   assert.equal(zh[1], '收起');
   c.look.locale = 'en';
@@ -274,12 +252,11 @@ test('时钟面板随界面语言变化：切换语言后立即重绘，日期�
   c.look.locale = 'zh-Hans';
   await nextTick();
   assert.deepEqual([c.date(), c.button().ariaLabel], zh);
-  c.dispose();
 });
 
 test('时钟面板未显示时停止计时，重新显示后立即绘制；收起按钮调 ctx.panel.hide；卸载后清空元素、表停下', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
-  const c = mountClock(await loadClock(), { hour24: true, seconds: true });
+  const c = await mountClock(t, await loadClock(), { hour24: true, seconds: true });
   c.visible.value = false;
   await nextTick();
   t.mock.timers.tick(5000);
@@ -296,15 +273,15 @@ test('时钟面板未显示时停止计时，重新显示后立即绘制；收�
   assert.equal(c.hides, 1);
 
   const time = c.root.children[0]?.children[0] ?? assert.fail('没有时间');
-  c.dispose();
+  await c.unload();
   assert.equal(c.root.children.length, 0);
   t.mock.timers.tick(3000);
   assert.equal(time.textContent, '09:05:13');
   // 没在显示时卸载也一样
-  const hidden = mountClock(await loadClock(), { hour24: true, seconds: true });
+  const hidden = await mountClock(t, await loadClock(), { hour24: true, seconds: true });
   hidden.visible.value = false;
   await nextTick();
-  hidden.dispose();
+  await hidden.unload();
   assert.equal(hidden.root.children.length, 0);
 });
 
@@ -359,7 +336,7 @@ test('手腕时钟的页面代码：一张卡片里只有时间和日期，没�
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: MORNING });
   const plugin = await loadPanel(WRIST);
   assert.deepEqual([plugin.name, plugin.inject], [WRIST_ID, ['i18n']]);
-  const c = mountClock(plugin, { hour24: true });
+  const c = await mountClock(t, plugin, { hour24: true });
   const card = c.root.children[0] ?? assert.fail('面板里没有内容');
   assert.deepEqual([c.root.children.length, card.className, card.children.map(e => e.tag), c.root.className], [1, 'card', ['div', 'div'], 'fox-panel fox-theme']);
   assert.equal(c.time(), '09:05');
@@ -379,12 +356,11 @@ test('手腕时钟的页面代码：一张卡片里只有时间和日期，没�
   await nextTick();
   assert.equal(c.time(), '09:08');
   const time = card.children[0] ?? assert.fail('没有时间');
-  c.dispose();
+  await c.unload();
   assert.equal(c.root.children.length, 0);
   t.mock.timers.tick(120_000);
   assert.equal(time.textContent, '09:08');
 
-  const half = mountClock(plugin, { hour24: false }, 'en');
+  const half = await mountClock(t, plugin, { hour24: false }, 'en');
   assert.match(half.time(), /^09:10\sAM$/);
-  half.dispose();
 });

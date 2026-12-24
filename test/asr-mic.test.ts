@@ -1,8 +1,8 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import micPlugin from '../components/asr/src/media.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
+import { loadPage } from './component-context.ts';
 
 // 假的麦克风和音频接口：记下打开过的设备流和音频上下文，getUserMedia 由测试放行
 interface Media {
@@ -69,29 +69,24 @@ function fakeMedia(t: TestContext): Media {
   return media;
 }
 
-// 语音输入组件的媒体页部分挂载于模拟上下文：mic 模拟主进程部分向麦克风开关频道发送消息(也可发送不合约定的值)；
+// 加载语音输入组件的媒体页部分：mic 模拟主进程部分向麦克风开关频道发送消息(也可发送不合约定的值)；
 // 加载时往总线发的记在 loaded 里，之后发的记在 bus 里
-function mountMic(config: Record<string, unknown> = {}): { mic(on: unknown): void; loaded: [string, unknown][]; bus: [string, unknown][]; logs: string[]; dispose(): void } {
+async function mountMic(t: TestContext, config: Record<string, unknown> = {}) {
   const listeners: [string, (data: unknown) => void][] = [];
   const bus: [string, unknown][] = [];
   const logs: string[] = [];
-  const disposers: (() => void)[] = [];
-  const ctx = {
+  const { unload } = await loadPage(t, micPlugin, {
     config,
     bus: {
-      send: (channel: string, data?: unknown) => { bus.push([channel, data]); },
-      on: (channel: string, fn: (data: unknown) => void) => { listeners.push([channel, fn]); return () => undefined; },
+      send: (channel, data) => { bus.push([channel, data]); },
+      on: (channel, fn) => { listeners.push([channel, fn]); return () => undefined; },
     },
-    log: (text: string) => { logs.push(text); },
-    effect: (fn: () => () => void) => { disposers.push(fn()); },
-  };
-  micPlugin.apply(ctx as unknown as PageContext);
+    log: text => { logs.push(text); },
+  });
   return {
-    mic: on => { for (const [c, fn] of listeners) if (c === MIC) fn(on); },
+    mic: (on: unknown): void => { for (const [c, fn] of listeners) if (c === MIC) fn(on); },
     loaded: bus.splice(0),
-    bus,
-    logs,
-    dispose: () => { for (const d of disposers) d(); },
+    bus, logs, unload,
   };
 }
 
@@ -101,14 +96,14 @@ test('语音输入的总线频道都在本组件名下', () => {
 
 test('媒体页部分加载好时往主进程报一次，不开麦克风', async t => {
   const media = fakeMedia(t);
-  const page = mountMic();
+  const page = await mountMic(t);
   await settle();
   assert.deepEqual([page.loaded, page.bus, media.constraints], [[[READY, undefined]], [], []]);
 });
 
 test('麦克风：仅 true 时开启，其他值(数字、文字、对象)均视为关闭', async t => {
   const media = fakeMedia(t);
-  const page = mountMic();
+  const page = await mountMic(t);
   for (const loose of [1, 'yes', 'true', 'smoke-direct', {}, [true], null, undefined]) page.mic(loose);
   await settle();
   assert.deepEqual([media.constraints, page.bus, page.logs], [[], [], []]);
@@ -124,7 +119,7 @@ test('麦克风：仅 true 时开启，其他值(数字、文字、对象)均视
 
 test('麦克风：按 16 kHz 单声道打开，采到的帧发回主进程；关掉时停设备、关音频上下文', async t => {
   const media = fakeMedia(t);
-  const page = mountMic({ micDevice: 'usb-mic' });
+  const page = await mountMic(t, { micDevice: 'usb-mic' });
   page.mic(true);
   await media.grant();
   assert.deepEqual(media.constraints, [{ audio: { deviceId: { exact: 'usb-mic' }, channelCount: 1, echoCancellation: true, noiseSuppression: true } }]);
@@ -145,7 +140,7 @@ test('麦克风：按 16 kHz 单声道打开，采到的帧发回主进程；关
 
 test('麦克风：开启尚未完成时关闭，完成后麦克风处于关闭状态；组件卸载时同理', async t => {
   const media = fakeMedia(t);
-  const page = mountMic();
+  const page = await mountMic(t);
   page.mic(true);
   page.mic(false);
   assert.equal(media.streams.length, 0);
@@ -163,7 +158,7 @@ test('麦克风：开启尚未完成时关闭，完成后麦克风处于关闭�
 
   page.mic(false);
   page.mic(true);
-  page.dispose();
+  await page.unload();
   await settle();
   await media.grant();
   assert.equal(media.streams.length, 4);
@@ -174,7 +169,7 @@ test('麦克风：开启尚未完成时关闭，完成后麦克风处于关闭�
 
 test('麦克风：取得设备后出错时停止设备、关闭音频上下文并报告主进程；此后仍可正常打开', async t => {
   const media = fakeMedia(t);
-  const page = mountMic();
+  const page = await mountMic(t);
   media.failWorklet = true;
   page.mic(true);
   await media.grant();

@@ -4,24 +4,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
-  AppInfo, Caller, DictationCalls, DictationState, KeyboardCalls, KeyboardState, MainContext, Manifest, OutputCalls, OutputPayload, OutputState, Provided,
-  Remote, RemoteEvery, Served, TranslationCalls, TranslationState,
+  AppInfo, Caller, DictationState, KeyboardCalls, KeyboardState, Manifest, OutputPayload, OutputState, Provided, Served,
 } from '@konkon-lab/foxpanel-sdk';
 import { MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
 import { parseManifest, providesOf } from '../src/shared/manifest.ts';
+import { loadMain, type LoadedComponent } from './component-context.ts';
 
 // 一个已安装的语言组件
 interface Lang {
   dir: string;
   manifest: Manifest;
 }
-
-// 输入法组件所用的宿主接口
-type HostContext = Pick<MainContext, 'appDir' | 'dataDir' | 'log' | 'storage' | 'bus' | 'state' | 'app'> & {
-  relay: Pick<MainContext['relay'], 'serve' | 'every' | 'use'>;
-  effect(fn: () => () => void | Promise<void>): void;
-};
 
 // 调用者：主进程组件、键盘面板的页面
 const from = (component: string): Caller => ({ component, where: 'process' });
@@ -89,11 +83,13 @@ class Host {
   private calls: Served<KeyboardCalls> | null = null;
   private readonly watchers = new Set<(info: AppInfo) => void>();
   private readonly outputWatchers = new Set<(list: readonly Provided<OutputState>[]) => void>();
-  private readonly dictationWatchers = new Set<(state: DictationState | null) => void>();
+  private readonly dictationWatchers = new Set<(state: unknown) => void>();
   private readonly handlers = new Map<string, ((data: unknown) => void)[]>();
-  private readonly disposers: (() => void | Promise<void>)[] = [];
+  private readonly t: TestContext;
+  private component: LoadedComponent | null = null;
 
   constructor(t: TestContext) {
+    this.t = t;
     const shared = path.join(this.root, 'app', 'vendor', 'rime', 'data');
     fs.mkdirSync(shared, { recursive: true });
     for (const s of ['clover', 'easy_en', 'jaroomaji']) fs.writeFileSync(path.join(shared, `${s}.schema.yaml`), '');
@@ -106,36 +102,30 @@ class Host {
   // 启动组件
   async start(): Promise<void> {
     const current = (): AppInfo => this.appInfo;
-    const outputs: RemoteEvery<OutputState, OutputCalls> = {
-      list: [],
-      watch: fn => {
+    const outputs = {
+      watch: (fn: (list: readonly Provided<OutputState>[]) => void) => {
         this.outputWatchers.add(fn);
         return () => { this.outputWatchers.delete(fn); };
       },
       call: () => assert.fail('发送目标仅接受无需结果的调用'),
-      tell: (component, method, ...args) => {
-        const [p] = args as [OutputPayload | boolean | undefined];
+      tell: (component: string, method: string, p?: OutputPayload | boolean) => {
         this.done.push(typeof p === 'object' ? `send ${component} ${p.text}|${p.spoken}|${p.notify}` : `${method} ${component}${p === undefined ? '' : ` ${p}`}`);
       },
     };
     Object.defineProperty(outputs, 'list', { get: () => this.outputList });
-    const dictation: Remote<DictationState, DictationCalls> = {
-      state: null,
-      provider: null,
-      watch: fn => {
+    const dictation = {
+      watch: (fn: (state: unknown) => void) => {
         this.dictationWatchers.add(fn);
         return () => { this.dictationWatchers.delete(fn); };
       },
       call: () => assert.fail('语音输入仅接受无需结果的调用'),
-      tell: ((method: string) => { this.done.push(`dictation ${method}`); }) as Remote<DictationState, DictationCalls>['tell'],
+      tell: (method: string) => { this.done.push(`dictation ${method}`); },
     };
     Object.defineProperty(dictation, 'state', { get: () => this.dictationState });
     Object.defineProperty(dictation, 'provider', { get: () => this.dictationProvider });
-    const translation: Remote<TranslationState, TranslationCalls> = {
-      state: null,
-      provider: null,
+    const translation = {
       watch: () => () => undefined,
-      call: (_method, text) => (this.translation ?? assert.fail('无翻译提供方时不应调用'))(text) as Promise<never>,
+      call: (_method: string, text: string) => (this.translation ?? assert.fail('无翻译提供方时不应调用'))(text),
       tell: () => assert.fail('翻译仅接受需要结果的调用'),
     };
     Object.defineProperty(translation, 'state', { get: () => (this.translation ? {} : null) });
@@ -152,12 +142,12 @@ class Host {
     };
     Object.defineProperty(engine, 'state', { get: () => this.engineState });
     Object.defineProperty(engine, 'provider', { get: () => this.engineProvider });
-    const ctx: HostContext = {
+    this.component = await loadMain(this.t, ime, {
       appDir: path.join(this.root, 'app'),
       dataDir: path.join(this.root, 'data'),
       log: text => { this.logs.push(text); },
       storage: {
-        get: <T>(key: string) => Promise.resolve((this.store.get(key) ?? null) as T | null),
+        get: key => Promise.resolve(this.store.get(key) ?? null),
         set: (key, value) => {
           this.store.set(key, value);
           return Promise.resolve();
@@ -180,11 +170,11 @@ class Host {
         serve: (name, impl) => {
           this.servedNames.push(name);
           this.calls = impl as Served<KeyboardCalls>;
-          return { active: true, watch: () => () => undefined, used: false, watchUsed: () => () => undefined, publish: s => { this.states.push(s as KeyboardState); }, close: () => undefined };
+          return { publish: s => { this.states.push(s as KeyboardState); } };
         },
-        every: name => (name === 'output' ? outputs : assert.fail(`every ${name}`)) as never,
+        every: name => (name === 'output' ? outputs : assert.fail(`every ${name}`)),
         use: name => (name === 'dictation' ? dictation : name === 'translation' ? translation : name === 'keyboard-engine' ? engine
-          : assert.fail(`use ${name}`)) as never,
+          : assert.fail(`use ${name}`)),
       },
       app: {
         get info() { return current(); },
@@ -195,9 +185,7 @@ class Host {
         setOn: (id, on) => { this.done.push(`setOn ${id} ${on}`); },
         clipboard: { read: () => this.clipboard(), write: text => { this.done.push(`copy ${text}`); } },
       },
-      effect: fn => { this.disposers.push(fn()); },
-    };
-    await ime.apply(ctx as unknown as MainContext);
+    });
     // 源码旁没有构建出的 worker.js，工作线程无法启动：等待初始化以失败结束
     const deadline = performance.now() + INIT_MS;
     while (!this.logs.some(line => line.startsWith('ime init failed'))) {
@@ -262,9 +250,9 @@ class Host {
     await settle();
   }
 
-  // 卸载组件：执行其登记的全部清理函数，并等待它们完成
+  // 卸载组件；未启动时不作处理
   async unload(): Promise<void> {
-    for (const dispose of this.disposers.splice(0)) await dispose();
+    await this.component?.unload();
   }
 
   // 组件给远程服务 keyboard 登记的实现

@@ -1,15 +1,19 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { nextTick, reactive } from 'vue';
+import type { ImePack, KeyboardState, PartSize } from '@konkon-lab/foxpanel-sdk';
 import { T9_DIGITS, T9_GROUPS, T9_KEYS } from '../components/_shared/t9-keys.ts';
+import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { layoutOf, parseIme, requiredOf, schemasOf } from '../components/ime/src/imepack.ts';
+import layoutPage from '../components/layout-t9/src/page.ts';
 import { FLOW, keyRows, padInput, t9Of, type KbView } from '../components/pad-input/src/flow.ts';
+import { slotService } from '../src/panel/slot.ts';
 import { parseManifest, providesOf, shapeOf, textOf } from '../src/shared/manifest.ts';
 import type { Text } from '../src/shared/public/base.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
+import { loadPage } from './component-context.ts';
 
 // 九宫格(components/lang-t9、components/layout-t9)：语言清单的 contributes.keyboard 和它带的 rime 文件；布局的清单和页面代码
 // (以模拟的元素和上下文运行：每个键发送的内容、数字页、语言键和模式键、退格连发、向根组件报告的宽度、卸载)；键位的对照表(components/_shared/t9-keys.ts)与九宫格键盘、手柄输入、方案文件一致。
@@ -17,7 +21,6 @@ import type { Manifest } from '../src/shared/public/manifest.ts';
 const COMPONENTS = path.resolve(import.meta.dirname, '..', 'components');
 const LANG = path.join(COMPONENTS, 'lang-t9');
 const LAYOUT = path.join(COMPONENTS, 'layout-t9');
-const PAGE = path.join(LAYOUT, 'src', 'page.ts');   // 布局的页面代码(构建成清单里写的 page.js)
 const SCHEMA = 't9_pinyin';
 
 function manifestIn(dir: string): Manifest {
@@ -141,72 +144,60 @@ class FakeResizeObserver {
 
 // ---- 假的上下文 ----
 
-interface FakeMode { id: string; key: Text }
-interface FakePack { id: string; short: string; modes: FakeMode[] }
 type Action = { kind: string } & Record<string, unknown>;
 
-interface Plugin {
-  name: string;
-  inject: string[];
-  apply(ctx: unknown): void;
-}
-
-const PINYIN: FakePack = { id: 'yanuo.lang-zh', short: '拼', modes: [{ id: 'simplified', key: { 'zh-Hans': '简', en: 'S' } }, { id: 'traditional', key: { 'zh-Hans': '繁', en: 'T' } }] };
-const T9: FakePack = { id: 'yanuo.lang-t9', short: '九', modes: [{ id: 'simplified', key: '简' }, { id: 'traditional', key: '繁' }] };
-const ENGLISH: FakePack = { id: 'yanuo.lang-en', short: 'EN', modes: [{ id: 'word', key: 'W' }] };
+const pack = (id: string, short: string, keys: Record<string, Text>): ImePack => ({
+  ...EMPTY_KEYBOARD.pack, id, name: id, short, modes: Object.entries(keys).map(([mode, key]) => ({ id: mode, label: mode, key, lang: 'und' })),
+});
+const PINYIN = pack('yanuo.lang-zh', '拼', { simplified: { 'zh-Hans': '简', en: 'S' }, traditional: { 'zh-Hans': '繁', en: 'T' } });
+const T9 = pack('yanuo.lang-t9', '九', { simplified: '简', traditional: '繁' });
+const ENGLISH = pack('yanuo.lang-en', 'EN', { word: 'W' });
 
 interface Board {
   doc: FakeDocument;
   slot: FakeElement;
   acts: Action[];
-  preferred: ({ width?: number; height?: number } | null)[];   // 向根组件报告的大小，按报告顺序
+  preferred: (PartSize | null)[];             // 向根组件报告的大小，按报告顺序
   langKeys: FakeElement[];                    // 交给按键渲染服务的语言键(ctx.keys.langKey)，按先后
-  state: { packs: FakePack[]; composition: string };
+  state: KeyboardState;
   current: { lang: string; mode: string };
   key(className: string): FakeElement;        // 类名中包含该词的键
   main(): FakeElement[];                      // 中间九个键
   punct(): FakeElement[];                     // 左边一列的标点
   press(e: FakeElement): Action[];            // 按一下，返回这一下发出的操作
-  dispose(): void;
+  unload(): Promise<void>;
 }
 
-async function mountBoard(packs: FakePack[], lang: string): Promise<Board> {
-  const mod = await import(pathToFileURL(PAGE).href) as { default: Plugin };
+// 加载九宫格键盘；测试结束时卸载
+async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promise<Board> {
   const doc = new FakeDocument();
   Object.assign(globalThis, { document: doc, ResizeObserver: FakeResizeObserver });
   const slot = new FakeElement('div');
   const acts: Action[] = [];
   const preferred: Board['preferred'] = [];
   const langKeys: FakeElement[] = [];
-  const state = reactive({ packs, composition: '' });
+  const state = reactive<KeyboardState>({ ...EMPTY_KEYBOARD, packs });
   const current = reactive({ lang, mode: '' });
-  const pack = (): FakePack => state.packs.find(p => p.id === current.lang) ?? state.packs[0] ?? assert.fail('没有语言');
-  const kb = {
-    state,
-    get pack() { return pack(); },
-    get mode() { return pack().modes.find(m => m.id === current.mode) ?? pack().modes[0]!; },
-    // 切换语言和模式的操作同步更新当前语言和模式，其他操作仅记录
-    act(a: Action) {
-      acts.push(a);
-      if (a.kind !== 'lang') return;
-      if (a['lang'] !== current.lang) current.mode = '';
-      current.lang = String(a['lang']);
-      if (typeof a['mode'] === 'string') current.mode = a['mode'];
-    },
-  };
-  const disposers: (() => void)[] = [];
-  mod.default.apply({
-    kb,
-    keys: { langKey: (key: FakeElement) => { langKeys.push(key); } },
-    i18n: { text: (t: Text) => textOf(t, 'zh-Hans') },
-    effect: (fn: () => () => void) => { disposers.push(fn()); },
-    slot: {
-      el: slot,
-      prefer: (size: { width?: number; height?: number } | null) => { preferred.push(size); },
-      mount: (render: (el: FakeElement) => (() => void) | void) => {
-        const cleanup = render(slot);
-        return () => cleanup?.();
+  const inUse = (): ImePack => state.packs.find(p => p.id === current.lang) ?? state.packs[0] ?? assert.fail('没有语言');
+  const { unload } = await loadPage(t, layoutPage, {
+    slot: { ...slotService(slot as unknown as HTMLElement), prefer: size => { preferred.push(size); } },
+  }, {
+    provided: {
+      kb: {
+        state,
+        get pack() { return inUse(); },
+        get mode() { return inUse().modes.find(m => m.id === current.mode) ?? inUse().modes[0]!; },
+        // 切换语言和模式的操作同步更新当前语言和模式，其他操作仅记录
+        act: a => {
+          acts.push(a);
+          if (a.kind !== 'lang') return;
+          if (a.lang !== current.lang) current.mode = '';
+          current.lang = a.lang;
+          if (a.mode !== undefined) current.mode = a.mode;
+        },
       },
+      keys: { langKey: key => { langKeys.push(key as unknown as FakeElement); } },
+      i18n: { text: text => textOf(text, 'zh-Hans') },
     },
   });
   const buttons = (): FakeElement[] => slot.all().filter(e => e.tag === 'button');
@@ -221,7 +212,7 @@ async function mountBoard(packs: FakePack[], lang: string): Promise<Board> {
       doc.fire('mouseup');
       return acts.slice(before);
     },
-    dispose: () => { for (const fn of disposers.splice(0)) fn(); },
+    unload,
   };
 }
 
@@ -245,7 +236,7 @@ test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin
   assert.ok(fs.existsSync(path.join(LANG, 'rime', 'lua', `${lua}.lua`)), lua);
 });
 
-test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入口、无数据文件，提供布局名 t9-keys，依赖 keyboard 和 keys 服务；插件注入 kb、i18n 和 keys', async () => {
+test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入口、无数据文件，提供布局名 t9-keys，依赖 keyboard 和 keys 服务；插件注入 kb、i18n 和 keys', () => {
   const m = manifestIn(LAYOUT);
   assert.deepEqual([m.id, m.slot, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, { [T9_KEYS]: {} }, { keyboard: {}, keys: {} }]);
   // 九宫格拼音依赖的正是该组件提供的布局名，手柄输入据此找到这种语言
@@ -254,15 +245,11 @@ test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入
   const layout = layoutOf(requiredOf(lang), [{ id: m.id, provides: providesOf(m) }]) ?? assert.fail('九宫格拼音没有布局');
   const pack = { ...parseIme(lang.contributes['keyboard'], lang.name), id: lang.id, name: lang.name, layout: layout.id, layoutName: layout.name };
   assert.equal(t9Of([pack], '')?.id, lang.id);
-  assert.ok(fs.existsSync(PAGE));
-  const b = await mountBoard([PINYIN, T9], T9.id);
-  const mod = await import(pathToFileURL(PAGE).href) as { default: Plugin };
-  assert.deepEqual([mod.default.name, mod.default.inject], ['yanuo.layout-t9', ['kb', 'i18n', 'keys']]);
-  b.dispose();
+  assert.deepEqual([layoutPage.name, layoutPage.inject], ['yanuo.layout-t9', ['kb', 'i18n', 'keys']]);
 });
 
-test('九宫格的键：中间九个为分词键和八组字母键、右上角标注 1–9，各发送本组的第一个字母；标点和 0 直接插入；空格、回车、退格发送键位', async () => {
-  const b = await mountBoard([PINYIN, T9], T9.id);
+test('九宫格的键：中间九个为分词键和八组字母键、右上角标注 1–9，各发送本组的第一个字母；标点和 0 直接插入；空格、回车、退格发送键位', async t => {
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
   assert.equal(b.slot.all().filter(e => e.tag === 'button').length, 21);
   assert.deepEqual(labels(b), ['分词', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']);
   assert.deepEqual(b.main().map(k => k.children[1]?.textContent), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
@@ -284,11 +271,10 @@ test('九宫格的键：中间九个为分词键和八组字母键、右上角�
   );
   // 图标键和文字随状态变化的键有读屏名字
   assert.deepEqual(['t9-back', 't9-space', 't9-enter', 't9-lang', 't9-mode'].map(name => b.key(name).ariaLabel), ['退格', '空格', '回车', '切换语言', '切换模式']);
-  b.dispose();
 });
 
-test('九宫格的数字页：按 123 后中间九个键印 1–9、直接插入数字，开关键印「返回」；再按一下回到字母', async () => {
-  const b = await mountBoard([PINYIN, T9], T9.id);
+test('九宫格的数字页：按 123 后中间九个键印 1–9、直接插入数字，开关键印「返回」；再按一下回到字母', async t => {
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
   const page = b.key('t9-page');
   assert.deepEqual([page.textContent, page.ariaPressed], ['123', 'false']);
   assert.deepEqual(b.press(page), []);
@@ -299,11 +285,10 @@ test('九宫格的数字页：按 123 后中间九个键印 1–9、直接插入
   b.press(page);
   assert.deepEqual([page.textContent, labels(b)[1], b.main()[1]?.children[1]?.hidden], ['123', 'ABC', false]);
   assert.deepEqual(b.press(b.main()[1] ?? assert.fail('没有 ABC 键')), [{ kind: 'key', code: 'KeyA', shift: false }]);
-  b.dispose();
 });
 
-test('九宫格的语言键和模式键：语言键按下交给按键渲染服务(换语言或开语言面板)，两种语言时印「甲/乙」、当前的加深，多于两种只印当前的加小三角；模式键按一下换下一种；只有一种语言或一种模式时不能按', async () => {
-  const b = await mountBoard([PINYIN, T9], T9.id);
+test('九宫格的语言键和模式键：语言键按下交给按键渲染服务(换语言或开语言面板)，两种语言时印「甲/乙」、当前的加深，多于两种只印当前的加小三角；模式键按一下换下一种；只有一种语言或一种模式时不能按', async t => {
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
   const lang = b.key('t9-lang');
   const mode = b.key('t9-mode');
   // 键上的文字及加深显示的部分
@@ -328,12 +313,11 @@ test('九宫格的语言键和模式键：语言键按下交给按键渲染服�
   b.current.lang = T9.id;
   await nextTick();
   assert.deepEqual([shown(lang), lang.disabled], [['九', ['九']], true]);
-  b.dispose();
 });
 
 test('九宫格的退格按住连发，松开停止；卸载后清空键区、移除 document 上的监听并停止连发', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const b = await mountBoard([PINYIN, T9], T9.id);
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
   const back = b.key('t9-back');
   back.fire('mousedown');
   assert.equal(b.acts.length, 1);
@@ -353,14 +337,14 @@ test('九宫格的退格按住连发，松开停止；卸载后清空键区、�
   t.mock.timers.tick(420);
   t.mock.timers.tick(55);
   assert.deepEqual(b.acts.slice(4), [first, repeated]);
-  b.dispose();
+  await b.unload();
   assert.deepEqual([b.slot.children.length, b.doc.listeners.get('mouseup')?.size], [0, 0]);
   t.mock.timers.tick(1000);
   assert.equal(b.acts.length, 6);
 });
 
-test('九宫格向根组件报告的宽度：插槽高度 × 1.67(向上取整)，高度变化时重新报告，尚未取得高度时不报告；卸载时撤回', async () => {
-  const b = await mountBoard([PINYIN, T9], T9.id);
+test('九宫格向根组件报告的宽度：插槽高度 × 1.67(向上取整)，高度变化时重新报告，尚未取得高度时不报告；卸载时撤回', async t => {
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
   const root = b.slot.children[0] ?? assert.fail('没有键区');
   FakeResizeObserver.fire();
   assert.deepEqual(b.preferred, []);
@@ -369,19 +353,18 @@ test('九宫格向根组件报告的宽度：插槽高度 × 1.67(向上取整)�
   root.clientHeight = 400;
   FakeResizeObserver.fire();
   assert.deepEqual(b.preferred, [{ width: 552 }, { width: 668 }]);
-  b.dispose();
+  await b.unload();
   assert.deepEqual([b.preferred.at(-1), FakeResizeObserver.all.size], [null, 0]);
 });
 
-test('布局名 t9-keys 的键位：2–9 各一组，八组不重不漏地覆盖 a–z，各发本组的第一个字母；九宫格键盘和手柄输入的八个字母键都与对照表一致', async () => {
+test('布局名 t9-keys 的键位：2–9 各一组，八组不重不漏地覆盖 a–z，各发本组的第一个字母；九宫格键盘和手柄输入的八个字母键都与对照表一致', async t => {
   assert.deepEqual(T9_DIGITS, ['2', '3', '4', '5', '6', '7', '8', '9']);
   assert.equal(T9_DIGITS.map(d => T9_GROUPS[d].letters).join(''), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
   for (const d of T9_DIGITS) assert.equal(T9_GROUPS[d].code, `Key${T9_GROUPS[d].letters[0]}`);
   // 数字、键上的字、发出的键位
   const table = T9_DIGITS.map(d => [d, T9_GROUPS[d].letters, T9_GROUPS[d].code]);
-  const b = await mountBoard([PINYIN, T9], T9.id);
+  const b = await mountBoard(t, [PINYIN, T9], T9.id);
   assert.deepEqual(b.main().slice(1).map(k => [k.children[1]?.textContent, k.children[0]?.textContent, b.press(k)[0]?.['code']]), table);
-  b.dispose();
   const kb: KbView = { status: 'ready', composition: '', candidates: [], more: false, text: '' };
   const pad = (['left', 'right'] as const).flatMap(hand => keyRows(hand, null).map(({ key, text, digit }) => {
     const down = { kind: 'key', hand, key, down: true } as const;
