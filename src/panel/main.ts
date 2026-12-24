@@ -111,9 +111,10 @@ async function start(plan: PanelPagePlan): Promise<void> {
   if (plan.sound) installClick();
   installDragScroll();
 
-  const parts: Record<string, PanelPart[]> = {};   // 各插槽的部件
+  // 以下两张表的键是组件命名的插槽名，使用 Map：constructor 这类名字读不到对象的内置属性
+  const parts = new Map<string, PanelPart[]>();   // 各插槽的部件
   // 各插槽当前使用的部件：由该页组件指定(ctx.panel.select)，根组件据此决定显示哪个
-  const selected = reactive<Record<string, string | null>>({});
+  const selected = reactive(new Map<string, string | null>());
   const panelService: PanelPageService = {
     id: plan.id,
     get width() { return size.width; },
@@ -124,9 +125,9 @@ async function start(plan: PanelPagePlan): Promise<void> {
     get visible() { return visible.value; },
     preview: plan.preview,
     pieced: plan.pieced,
-    parts: slot => parts[slot] ?? [],
-    select: (slot, id) => { selected[slot] = typeof id === 'string' ? id : null; },
-    selected: slot => selected[slot] ?? null,
+    parts: slot => parts.get(slot) ?? [],
+    select: (slot, id) => { selected.set(slot, typeof id === 'string' ? id : null); },
+    selected: slot => selected.get(slot) ?? null,
     hide: () => fox.hide(),
     onSignal: fn => {
       signalListeners.add(fn);
@@ -147,7 +148,7 @@ async function start(plan: PanelPagePlan): Promise<void> {
   // 部件和它们的元素：在根组件加载前创建，根组件初始化时即可获知全部部件
   const mounts: PartMount<HTMLElement>[] = [];
   for (const [slot, list] of Object.entries(plan.parts)) {
-    parts[slot] = list.map(component => {
+    parts.set(slot, list.map(component => {
       const { id, icon } = component;
       const el = document.createElement('div');
       el.className = partClass(slot);
@@ -156,7 +157,7 @@ async function start(plan: PanelPagePlan): Promise<void> {
       const service = slotService(el, preferred);
       mounts.push({ id, slot, el, loaded: false, load: () => show(component, service) });
       return { id, slot, get name() { return i18nService.text(component.name); }, ...(icon ? { icon } : {}), el, get preferred() { return preferred.value; } };
-    });
+    }));
   }
   // 服务组件的页面部分：不占插槽，元素不在页面里，排在根组件和部件前面加载(别的组件用 inject 等它们)
   for (const c of plan.services) void load(c, slotService(document.createElement('div'))).catch(() => undefined);

@@ -97,6 +97,11 @@ class Target extends FakeNode {
     this.listeners.get(type)?.delete(fn);
   }
 
+  // 移除它身上的全部监听
+  unlisten(): void {
+    this.listeners.clear();
+  }
+
   // 在它身上监听着 type 的函数个数
   count(type: string): number {
     return this.listeners.get(type)?.size ?? 0;

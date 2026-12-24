@@ -4,8 +4,8 @@ import { fakeDocument, FakeElement, fakeWindow } from './vue-dom.ts';
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { Context, type Plugin } from 'cordis';
-import { nextTick } from 'vue';
-import type { CanvasContext, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
+import { nextTick, watchSyncEffect } from 'vue';
+import type { CanvasContext, PageContext, PanelPageService, Text } from '@konkon-lab/foxpanel-sdk';
 import { WAIT_LOG_MS } from '../src/shared/component-services.ts';
 import type { CodeComponent } from '../src/shared/public/fox.ts';
 import type { CanvasPlan, PageApi, PageComponent, PageLook, PanelPagePlan } from '../src/shared/types.ts';
@@ -63,6 +63,7 @@ async function open(page: 'panel' | 'canvas', plan: PanelPagePlan | CanvasPlan, 
   given = { plan, look, states };
   calls.length = 0;
   const html = read(`src/panel/${page}.html`);
+  fakeDocument.unlisten();
   fakeDocument.head.replaceChildren();
   fakeDocument.body.replaceChildren(...[...html.matchAll(/<div id="(\w+)" class="([^"]+)"><\/div>/g)].map(([, id = '', classes = '']) => {
     const el = new FakeElement('div');
@@ -199,6 +200,35 @@ test('面板页面的 ctx.panel：宽高取自计划，修改经宿主确认后�
   assert.equal(panel.selected('layout'), null);
 });
 
+// 打开一页，返回根组件得到的 ctx.panel；根组件带有 parts 各插槽的元素
+async function openParts(parts: PanelPagePlan['parts']): Promise<PanelPageService> {
+  let ctx: PageContext | undefined;
+  await open('panel', panelPlan(rootWith(Object.keys(parts), c => { ctx = c; }), { parts }));
+  await until(() => ctx !== undefined);
+  return (ctx ?? assert.fail('根组件没有加载')).panel;
+}
+const partOf = (id: string): PageComponent => code(id, () => undefined);
+
+test('面板页面的插槽名为 constructor 时：没有部件则为空数组，未指定当前使用的部件则为 null', async () => {
+  const panel = await openParts({ layout: [partOf('a.one')] });
+  assert.deepEqual([panel.parts('constructor'), panel.selected('constructor')], [[], null]);
+  assert.deepEqual([panel.parts('layout').map(p => p.id), panel.parts('none'), panel.selected('layout')], [['a.one'], [], null]);
+});
+
+test('面板页面的插槽名为 constructor 时：读到这个插槽的部件；当前使用的部件首次指定、更换和取消时均通知读取它的一方', async () => {
+  const panel = await openParts({ constructor: [partOf('a.one'), partOf('a.two')], layout: [] });
+  assert.deepEqual(panel.parts('constructor').map(p => [p.id, p.slot]), [['a.one', 'constructor'], ['a.two', 'constructor']]);
+
+  const seen: (string | null)[] = [];
+  const stop = watchSyncEffect(() => { seen.push(panel.selected('constructor')); });
+  panel.select('constructor', 'a.two');
+  panel.select('layout', 'a.nine');
+  panel.select('constructor', 'a.one');
+  panel.select('constructor', null);
+  stop();
+  assert.deepEqual([seen, panel.selected('layout')], [[null, 'a.two', 'a.one', null], 'a.nine']);
+});
+
 test('面板页面的弹层：放在弹层容器里，指定了区域时与根组件的该区域重合；点击空白处或调用关闭函数时关闭并清理一次，dismiss 为假时点击空白处不关闭', async () => {
   let ctx: PageContext | undefined;
   const { root, overlay } = await open('panel', panelPlan(rootWith([], c => { ctx = c; }, ['overlay'])));
@@ -251,7 +281,6 @@ const canvasPlan = (component: CodeComponent): CanvasPlan => ({ kind: 'canvas', 
 
 test('画布页面：只加载计划里的一个入口，它的元素是整页的根元素；全局服务只有 i18n，没有 panel、overlay，也没有拖动滚动；外观来自宿主并随之变化', async () => {
   let ctx: CanvasContext | undefined;
-  const pressed = fakeDocument.count('mousedown');
   const { root, overlay } = await open('canvas', canvasPlan(code('a.sheet', c => {
     ctx = c;
     c.effect(() => c.slot.mount(el => { fake(el).append(new FakeElement('p')); }));
@@ -260,7 +289,7 @@ test('画布页面：只加载计划里的一个入口，它的元素是整页�
   const { slot, i18n, id, config } = own;
   assert.deepEqual([id, config, fake(slot.el) === root, root.children.map(e => e.tagName), overlay], ['a.sheet', { n: plugins.length - 1 }, true, ['p'], null]);
   assert.deepEqual([hostServices(own), own.get('panel')], [['i18n'], undefined]);
-  assert.equal(fakeDocument.count('mousedown'), pressed);
+  assert.equal(fakeDocument.count('mousedown'), 0);
   assert.deepEqual([fakeDocument.documentElement.lang, root.lang, root.classes, i18n.text({ 'zh-Hans': '译文', en: 'Text' })], ['en', 'en', ['fox-canvas', 'fox-theme', 'dark'], 'Text']);
   push.look(LIGHT);
   await nextTick();
