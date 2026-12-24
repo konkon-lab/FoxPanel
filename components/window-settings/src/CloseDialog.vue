@@ -1,8 +1,8 @@
-<!-- 关闭询问：点击关闭且关闭方式为「每次询问」时显示；选项为最小化到托盘 / 退出 / 取消；勾选「记住」时更新本组件的「关闭窗口时」设置 -->
+<!-- 关闭询问：点击关闭且关闭方式为「每次询问」时显示；选项为最小化到托盘 / 退出 / 取消；勾选「记住」时更新应用设置的「关闭窗口时」 -->
 <script setup lang="ts">
 import { ref } from 'vue';
 import { NButton, NCheckbox } from 'naive-ui';
-import { fox, setConfig } from '@konkon-lab/foxpanel-window';
+import { fox } from '@konkon-lab/foxpanel-window';
 import type { CloseAction } from '@konkon-lab/foxpanel-sdk';
 import { asking } from './ask.ts';
 import { t } from './i18n.ts';
@@ -12,7 +12,7 @@ const remember = ref(false);
 
 function answer(action: CloseAction | null): void {
   asking.value = false;
-  if (action && remember.value) setConfig('yanuo.window-settings', 'closeAction', action);
+  if (action && remember.value) void fox.setApp({ closeAction: action });
   remember.value = false;
   fox.closeAnswer(action);
 }

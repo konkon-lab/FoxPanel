@@ -2,6 +2,7 @@
 // 当前的设置由 Config 持有。
 
 import { readComponents } from './components/settings.ts';
+import { fromV04 } from './settings-v04.ts';
 import { readDataFile, replaceFile } from '../shared/data-file.ts';
 import type { LanguageSetting } from '../shared/public/base.ts';
 import { CLOSE_ACTIONS, THEME_MODES, type AppSettings, type PanelSettings, type Settings } from '../shared/public/fox.ts';
@@ -62,7 +63,7 @@ export function readSettings(raw: unknown, preinstalledDir: string): Settings {
 
 // 读配置文件。没有文件(首次启动)、文件无法读取时用默认设置
 export function loadSettings(file: string, preinstalledDir: string, log: Log): Settings {
-  return readSettings(readDataFile(file, log).data['settings'], preinstalledDir);
+  return readSettings(fromV04(readDataFile(file, log).data['settings']), preinstalledDir);
 }
 
 // 整份保存

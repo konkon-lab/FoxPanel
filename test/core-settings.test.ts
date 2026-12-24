@@ -114,6 +114,28 @@ test('配置文件：不是 JSON 或内容不是对象时用默认设置，写�
   }
 });
 
+test('配置文件：0.4 保存在设置组件配置里的界面语言和应用设置移到核心的位置，以组件配置里的为准，其余各项不变', t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  const gpu = `gpu:${'b'.repeat(64)}`;
+  const others = { 'a.b': { language: 'fr', theme: 'x' } };
+  // 退出前最后一次选择的关闭方式只在组件的配置里
+  fs.writeFileSync(file, JSON.stringify({ settings: {
+    language: 'ja', app: { ...DEFAULT_APP, theme: 'dark', zoom: 1.2, gpu },
+    components: { order: ['a.b'], groups: [], config: { ...others, 'yanuo.window-settings': { language: 'ko', theme: 'dark', closeAction: 'quit', zoom: 9, autoCheck: 'x' } } },
+  } }));
+  const s = loadSettings(file, dir, () => undefined);
+  assert.equal(s.language, 'ko');
+  assert.deepEqual(s.app, { ...DEFAULT_APP, theme: 'dark', closeAction: 'quit', zoom: 1.5, gpu });
+  assert.deepEqual(s.components.config, others);
+  assert.deepEqual(s.components.order, ['a.b']);
+  // 保存一次之后，核心的值不再受组件配置影响
+  saveSettings(file, { ...s, language: 'en', app: { ...s.app, closeAction: 'tray' } });
+  const again = loadSettings(file, dir, () => undefined);
+  assert.deepEqual([again.language, again.app.closeAction, again.components.config], ['en', 'tray', others]);
+});
+
 test('当前的设置：改动保存成功后生效并通知一次，没写的键保持原来的引用，通知时文件已写入', t => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

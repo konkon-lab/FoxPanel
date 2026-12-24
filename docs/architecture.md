@@ -376,6 +376,7 @@ src/
 │   ├─ states.ts         组件自己的状态：记着最新的一份，发给主窗口和加载了它的面板页面
 │   ├─ pages.ts          媒体页面
 │   ├─ settings.ts       config.json 的读写，当前的设置 Config
+│   ├─ settings-v04.ts   0.4 的配置文件里保存在组件配置中的核心设置的读取
 │   ├─ logs.ts           运行日志的内存缓冲
 │   ├─ datadir.ts        数据文件夹的目录浏览
 │   ├─ desktop.ts        托盘、管理员权限、CPU 和内存、Windows 安全验证

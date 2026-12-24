@@ -52,6 +52,8 @@
 | `autoDownload` | `true` | 发现新版本时在后台下载 |
 | `prerelease` | `true` | 也接收测试版 |
 
+0.4 的界面语言和应用设置(除 `gpu`)另存在设置组件的配置里，读取配置文件时移到上述位置(`src/main/settings-v04.ts`)。
+
 宿主只保存这些值并用于自身功能；改它们的界面在设置组件里，经 `fox.setApp(改动)`、`fox.setLanguage(语言)` 交给宿主。两者均经 `src/main/settings.ts` 的 `Config.update` 存盘，成功后生效并把新设置推给主窗口。`fox.setApp` 存盘前合并改动并校验(`readApp`)，主题或缩放变了立即生效；`fox.setLanguage` 存盘后更新应用信息、各页面的语言和托盘菜单。更新相关的三项见 [打包和更新](release.md)。
 
 - 主题：主进程按 `theme` 设 `nativeTheme.themeSource`，页面的 `prefers-color-scheme` 随之变化；页面里 Naive UI 按系统配色选浅色或深色主题(`src/renderer/theme.ts`)。随日夜变化的颜色都是 `src/renderer/style.css` 的 CSS 变量，日间、夜间各一值，组件只用变量(日志框、标题栏的三个圆点、费用图的配色固定，写在各自的组件里)；Naive UI 要对颜色做计算，`theme.ts` 写字面值，强调色、语义色、文字和表面的颜色与变量相同，由 `test/window-style.test.ts` 核对。
@@ -484,15 +486,15 @@
 
 整节最下面是驱动的来源和一个链接，内容由 `micCredit` 按状态的 `driver` 给出：VB-CABLE 的是「虚拟麦克风由 VB-Audio 的 VB-CABLE 提供。VB-CABLE 为捐赠软件」和「前往 vb-cable.com 了解与捐赠」，链接经 `fox.openExternal` 用浏览器打开驱动的网站。来源的写法按驱动的分发方式(`driver.terms`)取，哪种麦克风情况都显示；情况还没读到、或没有驱动可用时没有这一行。组件的源码里不写具体驱动的名称和网址。文案在 `locales.ts` 的 `vm.*`，五种语言。测试 `test/winpages-virtual-mic.test.ts`、`test/winpages-mount.test.ts`。
 
-### 设置组件的配置
+### 应用设置的各行
 
-设置组件自己的配置(清单 `config`)是界面语言 `language`(默认 `system` 跟随系统，另有简体中文、繁體中文、日本語、English、한국어)，加上「窗口」一节「应用设置」表里除 `gpu` 以外的七项，键名和默认值相同。界面缩放画成 50%–150%、步长 5% 的滑块；以管理员身份运行在下次启动生效。显卡是动态设备列表，由 `GraphicsRow.vue` 经 `fox.setApp({ gpu })` 直接保存到应用设置，不放进组件的静态配置清单；默认显示高性能显卡的名称，选中的显卡不在列表里时保留缺失提示。
+界面语言和「窗口」一节「[应用设置](#应用设置)」表里的各项只由宿主保存一份，设置组件没有自己的配置：设置页显示 `store.settings` 里的值，改动立即经 `fox.setLanguage`、`fox.setApp` 保存。停用、卸载设置组件不影响这些值。
 
-组件加载时把这些值交给宿主：界面语言与宿主记录的值不同时调 `fox.setLanguage`，其余各项有不一样的就调 `fox.setApp`。在设置页改一项 → 保存到组件配置 → 主窗口按新的加载列表重新加载设置组件 → 组件把新值交给宿主。宿主保存最后一次传入的值，用在开窗口之前就要知道的地方(主题、缩放、管理员、托盘菜单的语言、更新检查)。
+除显卡外的各行在 `components/window-settings/src/app-rows.ts`，以 `rows` 登记，名字、说明、选项的文案是 `locales.ts` 的 `app.*`；默认值、可选值、范围与宿主一致(`test/app-defaults.test.ts`)。界面语言的默认值是 `system` 跟随系统，另有简体中文、繁體中文、日本語、English、한국어；界面缩放画成 50%–150%、步长 5% 的滑块；以管理员身份运行在下次启动生效。显卡是动态设备列表，由 `GraphicsRow.vue` 显示和保存(`gpu`)；默认显示高性能显卡的名称，选中的显卡不在列表里时保留缺失提示。
 
 ### 关闭询问
 
-设置组件用插槽 `app` 放关闭询问对话框(`components/window-settings/src/CloseDialog.vue`)，并处理宿主的关闭询问。`closeAction` 是 `ask` 时点关闭弹出：最小化到托盘、退出、取消，可以勾「记住我的选择」(把选的那一项存成设置组件的 `closeAction`)。设置组件没开时没有组件处理询问，点关闭直接退出。
+设置组件用插槽 `app` 放关闭询问对话框(`components/window-settings/src/CloseDialog.vue`)，并处理宿主的关闭询问。`closeAction` 是 `ask` 时点关闭弹出：最小化到托盘、退出、取消，可以勾「记住我的选择」(把选择保存为应用设置的 `closeAction`，在回答宿主之前保存)。设置组件没开时没有组件处理询问，点关闭直接退出。
 
 ## 文案
 

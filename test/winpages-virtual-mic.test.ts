@@ -1,5 +1,5 @@
 // 设置页「虚拟麦克风」一节：显示什么(components/window-settings/src/mic-view.ts)——每种情况的标签、说明、按钮、安装说明和行下的提示，录音音量一行；
-// 情况的读取和操作(virtual-mic.ts)；用到的文案五种语言都有；这一节登记在「显卡」和「外观」之间。界面挂载后点按钮的测试在 winpages-mount.test.ts。
+// 情况的读取和操作(virtual-mic.ts)；用到的文案五种语言都有。界面挂载后点按钮的测试在 winpages-mount.test.ts，这一节的登记在 winpages-settings.test.ts。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window(只有 virtual-mic.ts 用的 fox)，所以 virtual-mic.ts 在各测试里用 await import() 加载。
 
 import test from 'node:test';
@@ -9,7 +9,6 @@ import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { dbText, hexCode, micCredit, micLines, type MicLines, type MicView } from '../components/window-settings/src/mic-view.ts';
 import type * as VirtualMicModule from '../components/window-settings/src/virtual-mic.ts';
-import { LOOK } from '../components/window-settings/src/sections.ts';
 import { VIRTUAL_MIC_DEVICES, VIRTUAL_MIC_SETUP_STEPS, type VirtualMicSetupStep } from '../src/shared/public/fox.ts';
 
 type Row = MicView['mics'][number];
@@ -468,14 +467,4 @@ test('设置组件的源码里不写具体驱动的名称、端点名和网址',
   for (const file of fs.readdirSync(SRC)) {
     assert.doesNotMatch(fs.readFileSync(path.join(SRC, file), 'utf8'), /VB-?CABLE|VB-Audio|CABLE (?:In|Out)put/i, file);
   }
-});
-
-test('登记：「虚拟麦克风」一节只有自定义内容，排在「显卡」之后、「外观」之前', () => {
-  const entry = fs.readFileSync(path.join(SRC, 'window.ts'), 'utf8');
-  const graphics = /ctx\.window\.settings\(\{ id: 'graphics', [^}]*?order: (\d+),/.exec(entry)?.[1];
-  const vm = /ctx\.window\.settings\(\{ id: 'virtual-mic', title: textFrom\(own, 'vm\.title'\), order: (\d+), keys: \[\], component: VirtualMicRows \}\);/.exec(entry)?.[1];
-  assert.ok(graphics !== undefined && vm !== undefined);
-  assert.ok(Number(graphics) < Number(vm), `${graphics} < ${vm}`);
-  assert.ok(Number(vm) < LOOK.order, `${vm} < ${LOOK.order}`);
-  assert.match(entry, /import VirtualMicRows from '\.\/VirtualMicRows\.vue';/);
 });
