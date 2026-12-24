@@ -51,11 +51,6 @@
       "type": "boolean"
     },
     {
-      "name": "/actions/main/in/Pointer",
-      "requirement": "mandatory",
-      "type": "pose"
-    },
-    {
       "name": "/actions/pad/in/Trigger",
       "requirement": "optional",
       "type": "boolean"
@@ -111,7 +106,6 @@
       "/actions/main/in/PanelQuick1": "快捷面板 1",
       "/actions/main/in/PanelQuick2": "快捷面板 2",
       "/actions/main/in/PadEnter": "进入手柄输入(长按)",
-      "/actions/main/in/Pointer": "指针",
       "/actions/pad": "手柄输入",
       "/actions/pad/in/Trigger": "扳机",
       "/actions/pad/in/Grip": "握把",
@@ -130,7 +124,6 @@
       "/actions/main/in/PanelQuick1": "Quick Panel 1",
       "/actions/main/in/PanelQuick2": "Quick Panel 2",
       "/actions/main/in/PadEnter": "Start Controller Typing (Hold)",
-      "/actions/main/in/Pointer": "Pointer",
       "/actions/pad": "Controller Typing",
       "/actions/pad/in/Trigger": "Trigger",
       "/actions/pad/in/Grip": "Grip",

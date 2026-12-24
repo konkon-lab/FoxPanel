@@ -82,16 +82,6 @@
             }
           }
         }
-      ],
-      "poses": [
-        {
-          "output": "/actions/main/in/pointer",
-          "path": "/user/hand/left/pose/tip"
-        },
-        {
-          "output": "/actions/main/in/pointer",
-          "path": "/user/hand/right/pose/tip"
-        }
       ]
     },
     "/actions/pad": {

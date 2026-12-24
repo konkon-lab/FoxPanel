@@ -360,7 +360,7 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 
 | 文件 | 内容 |
 |---|---|
-| `actions.json` | 动作清单：动作集 `/actions/main`(`usage: leftright`，七个动作)和手柄输入的 `/actions/pad`(七个动作)、四份默认绑定、动作名的 `zh_cn` / `en_us` 文案 |
+| `actions.json` | 动作清单：动作集 `/actions/main`(`usage: leftright`，六个动作)和手柄输入的 `/actions/pad`(七个动作)、四份默认绑定、动作名的 `zh_cn` / `en_us` 文案 |
 | `bindings_knuckles.json`、`bindings_oculus_touch.json`、`bindings_pico_controller.json`、`bindings_vive_controller.json` | Index、Quest(Touch)、PICO、Vive 手柄的默认绑定；PICO 的和 Touch 的一样 |
 
 动作：
@@ -376,7 +376,8 @@ Windows 默认让页面渲染使用高性能显卡。设置页「显卡」的下
 | `/actions/pad/in/Trigger`、`Grip`、`ButtonHigh`、`ButtonLow`、`StickPress` | boolean | optional | 手柄输入期间的扳机、握把、正面上方和下方的键、按下摇杆 | 扳机、握把、上方按键(Y / B)、下方按键(X / A)、按下摇杆(左手退出，右手删除) |
 | `/actions/pad/in/Stick` | vector2 | optional | 手柄输入期间的右摇杆 | 选择 |
 | `/actions/pad/out/Haptic` | vibration | optional | 进入、退出时的振动 | 振动 |
-| `/actions/main/in/Pointer` | pose | mandatory | 绑在两手的 `pose/tip` 上；指尖用的是手柄模型的 `tip` 部件(见「指尖和求交」)，不读这个动作 | 指针 |
+
+指尖取自手柄模型的 `tip` 部件(见「指尖和求交」)，不经动作。
 
 默认绑定：
 

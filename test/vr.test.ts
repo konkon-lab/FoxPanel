@@ -218,18 +218,16 @@ interface BindingFile {
   description: string;
   bindings: Record<string, {
     sources: { path: string; mode: string; parameters?: Record<string, string>; inputs: Record<string, { output: string }> }[];
-    poses?: { output: string; path: string }[];
     haptics?: { output: string; path: string }[];
   }>;
 }
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(new URL(`../components/steamvr/vr/${file}`, import.meta.url), 'utf8'));
 
-test('动作清单：原有四个动作的路径不变，加两个快捷位键(1 号建议绑、2 号可选)；两种语言的文案说的是面板', () => {
+test('动作清单：面板的三个必需动作、两个快捷位键(1 号建议绑、2 号可选)、进入手柄输入和手柄输入的动作；两种语言均有文案', () => {
   const actions = readJson('actions.json') as ActionManifest;
   assert.deepEqual(actions.actions.map(a => `${a.name} ${a.requirement} ${a.type}`), [
     '/actions/main/in/OverlayToggle mandatory boolean', '/actions/main/in/OverlayInteract mandatory boolean', '/actions/main/in/OverlayGrab mandatory boolean',
     '/actions/main/in/PanelQuick1 suggested boolean', '/actions/main/in/PanelQuick2 optional boolean', '/actions/main/in/PadEnter optional boolean',
-    '/actions/main/in/Pointer mandatory pose',
     '/actions/pad/in/Trigger optional boolean', '/actions/pad/in/Grip optional boolean',
     '/actions/pad/in/ButtonHigh optional boolean', '/actions/pad/in/ButtonLow optional boolean',
     '/actions/pad/in/StickPress optional boolean', '/actions/pad/in/Stick optional vector2', '/actions/pad/out/Haptic optional vibration',
@@ -247,7 +245,7 @@ test('动作清单：原有四个动作的路径不变，加两个快捷位键(1
     {
       language_tag: 'zh_cn', '/actions/main': 'FoxPanel',
       '/actions/main/in/OverlayToggle': '收起 / 恢复面板', '/actions/main/in/OverlayInteract': '点击', '/actions/main/in/OverlayGrab': '抓住面板',
-      '/actions/main/in/PanelQuick1': '快捷面板 1', '/actions/main/in/PanelQuick2': '快捷面板 2', '/actions/main/in/PadEnter': '进入手柄输入(长按)', '/actions/main/in/Pointer': '指针',
+      '/actions/main/in/PanelQuick1': '快捷面板 1', '/actions/main/in/PanelQuick2': '快捷面板 2', '/actions/main/in/PadEnter': '进入手柄输入(长按)',
       '/actions/pad': '手柄输入',
       '/actions/pad/in/Trigger': '扳机', '/actions/pad/in/Grip': '握把', '/actions/pad/in/ButtonHigh': '上方按键(Y / B)', '/actions/pad/in/ButtonLow': '下方按键(X / A)',
       '/actions/pad/in/StickPress': '按下摇杆(左手退出，右手删除)', '/actions/pad/in/Stick': '选择', '/actions/pad/out/Haptic': '振动',
@@ -255,7 +253,7 @@ test('动作清单：原有四个动作的路径不变，加两个快捷位键(1
     {
       language_tag: 'en_us', '/actions/main': 'FoxPanel',
       '/actions/main/in/OverlayToggle': 'Stow / Restore Panels', '/actions/main/in/OverlayInteract': 'Click', '/actions/main/in/OverlayGrab': 'Grab Panel',
-      '/actions/main/in/PanelQuick1': 'Quick Panel 1', '/actions/main/in/PanelQuick2': 'Quick Panel 2', '/actions/main/in/PadEnter': 'Start Controller Typing (Hold)', '/actions/main/in/Pointer': 'Pointer',
+      '/actions/main/in/PanelQuick1': 'Quick Panel 1', '/actions/main/in/PanelQuick2': 'Quick Panel 2', '/actions/main/in/PadEnter': 'Start Controller Typing (Hold)',
       '/actions/pad': 'Controller Typing',
       '/actions/pad/in/Trigger': 'Trigger', '/actions/pad/in/Grip': 'Grip', '/actions/pad/in/ButtonHigh': 'Upper Button (Y / B)', '/actions/pad/in/ButtonLow': 'Lower Button (X / A)',
       '/actions/pad/in/StickPress': 'Stick Press (Left Exits, Right Deletes)', '/actions/pad/in/Stick': 'Select', '/actions/pad/out/Haptic': 'Haptic',
@@ -277,13 +275,16 @@ const boundKeys = (sources: BindingFile['bindings'][string]['sources']): string[
 );
 
 for (const want of BOUND) {
-  test(`默认绑定 ${want.type}：两手扳机点击、两手握把抓住；右手双击收起和恢复，左手双击开关 1 号快捷位，2 号不绑；指针用两手的指尖`, () => {
+  test(`默认绑定 ${want.type}：两手扳机点击、两手握把抓住；右手双击收起和恢复，左手双击开关 1 号快捷位，2 号不绑`, () => {
     const file = readJson(want.file) as BindingFile;
     assert.deepEqual([file.controller_type, file.app_key], [want.type, 'yanuo.foxpanel']);
     assert.match(file.description, /收起或恢复面板/);
     assert.match(file.description, /快捷面板 1/);
     assert.deepEqual(Object.keys(file.bindings), want.pad ? ['/actions/main', '/actions/pad'] : ['/actions/main']);
-    const { sources, poses = [] } = file.bindings['/actions/main'] ?? { sources: [] };
+    const main = file.bindings['/actions/main'];
+    assert.ok(main);
+    assert.deepEqual(Object.keys(main), ['sources']);
+    const { sources } = main;
     assert.deepEqual(boundKeys(sources), [
       ...(want.pad ? [`left ${want.pad.stick} click → /actions/main/in/padenter`] : []),
       'left grip click → /actions/main/in/overlaygrab',
@@ -298,13 +299,9 @@ for (const want of BOUND) {
     for (const s of sources.filter(x => x.path.endsWith('/trigger'))) {
       assert.deepEqual(s.parameters, { click_activate_threshold: '0.7', click_deactivate_threshold: '0.55' });
     }
-    assert.deepEqual(poses, [
-      { output: '/actions/main/in/pointer', path: '/user/hand/left/pose/tip' },
-      { output: '/actions/main/in/pointer', path: '/user/hand/right/pose/tip' },
-    ]);
     // 绑定里写的动作都是动作清单里有的(绑定文件里是小写)
     const known = (readJson('actions.json') as ActionManifest).actions.map(a => a.name.toLowerCase());
-    for (const to of [...sources.flatMap(s => Object.values(s.inputs).map(i => i.output)), ...poses.map(p => p.output)]) assert.ok(known.includes(to), to);
+    for (const to of sources.flatMap(s => Object.values(s.inputs).map(i => i.output))) assert.ok(known.includes(to), to);
 
     if (!want.pad) return;
     // 手柄输入：双手各五个键；右摇杆的方向绑定到选择，左摇杆的方向不绑定
