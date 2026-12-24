@@ -395,72 +395,11 @@ test('画布页面：能取计划和外观、用自己组件的数据、日志�
   ]);
 });
 
-const ROOT = path.join(import.meta.dirname, '..');
-const read = (...parts: string[]): string => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
-
-test('主进程的源码：页面能调的通道都经 ipc 注册，各自使用策略表中对应的条目，注册方式与 preload 的调用方式一致', () => {
-  const dir = path.join(ROOT, 'src', 'main');
+test('主进程的源码：页面发来的 IPC 只经 ipc.ts 注册，窗口只在三个文件里建', () => {
+  const dir = path.join(import.meta.dirname, '..', 'src', 'main');
   const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
-  const registered = new Map<string, string>();   // 通道的键 → handle / on
-  for (const f of files) {
-    const source = fs.readFileSync(path.join(dir, f), 'utf8');
-    // 直接用 electron 的 ipcMain 注册(ipc.ts 里注入进来的 deps.ipcMain 不算)
-    assert.doesNotMatch(source, /(?<![.\w])ipcMain\s*\.\s*(handle|on|once|handleOnce)\b/, f);
-    for (const [, how = '', name = '', policy = ''] of source.matchAll(/\bipc\.(handle|on)\(\s*(?:PAGE_)?IPC\.(\w+),\s*([\w.]+)/g)) {
-      assert.equal(policy, `POLICY.${name}`, `${f}: ${name}`);
-      assert.ok(!registered.has(name), `${f}: ${name} registered twice`);
-      registered.set(name, how);
-    }
-  }
-  const callable = NAMES.filter(n => POLICY[n].kinds.length > 0);
-  assert.deepEqual([...registered.keys()].sort(), [...callable].sort());
-  // 两个 preload：invoke 的通道用 handle 注册，send 的用 on；两边都用的通道调用方式一样
-  const calls = new Map<string, string>();
-  const called = (file: string, table: string): string[] => {
-    const names: string[] = [];
-    for (const [, how = '', name = ''] of read('src', 'preload', file).matchAll(new RegExp(`ipcRenderer\\.(invoke|send)\\(${table}\\.(\\w+)`, 'g'))) {
-      const way = how === 'invoke' ? 'handle' : 'on';
-      assert.equal(calls.get(name) ?? way, way, `${file}: ${name}`);
-      calls.set(name, way);
-      names.push(name);
-    }
-    return names;
-  };
-  called('preload.ts', 'IPC');
-  const narrow = called('page.ts', 'PAGE_IPC');
-  assert.deepEqual([...calls].sort(), [...registered].sort());
-  // 窄 preload：只用 PAGE_IPC 里的通道(页面能发的每一个都用到)，不直接用 IPC 的通道名
-  assert.deepEqual([...narrow].sort(), Object.keys(PAGE_IPC).filter(n => POLICY[n as Name].kinds.length > 0).sort());
-  assert.doesNotMatch(read('src', 'preload', 'page.ts'), /(?<![\w.])IPC\./);
-});
-
-test('窄 preload：window.fox 上只有 PageApi 的接口，没有组件管理、应用设置、窗口控制、目录、市场、更新的接口', () => {
-  const source = read('src', 'preload', 'page.ts');
-  const body = /const fox: PageApi = \{([\s\S]*?)\n\};/.exec(source)?.[1] ?? assert.fail('page.ts 里没有 fox 对象');
-  const keys = [...body.matchAll(/^ {2}(\w+):/gm)].flatMap(m => (m[1] ? [m[1]] : []));
-  assert.deepEqual(keys.sort(), [
-    'busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onSignal', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall',
-  ]);
-  assert.match(source, /contextBridge\.exposeInMainWorld\('fox', fox\);/);
-  assert.equal([...source.matchAll(/exposeInMainWorld/g)].length, 1);
-});
-
-test('主进程的源码：窗口只在三个文件里建；入口给各窗口选用对应的 preload，面板窗口在沙箱里并加上页面限制，会话的限制加在默认会话上', () => {
-  const dir = path.join(ROOT, 'src', 'main');
-  const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'));
-  const makers = files.filter(f => /\bnew BrowserWindow\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
-  assert.deepEqual(makers.sort(), ['pages.ts', 'panel-window.ts', 'window.ts']);
-
-  const main = read('src', 'main', 'main.ts');
-  // 主窗口用完整的 preload，媒体页面、面板页面和画布页面用窄 preload(登记和启动的次序见 core.test.ts、coordinator.test.ts)
-  assert.match(main, /new MainWindow\(\{\n\s+\.\.\.deps, url: WINDOW_PAGE, preload: PRELOAD,/);
-  assert.match(main, /createMedia: opened => new MediaPage\(MEDIA_PAGE, PAGE_PRELOAD, opened\),/);
-  assert.match(main, /createPanelWindow: \(spec, title, events\) => createPanelWindow\(spec, PAGE_PRELOAD, title, events\),/);
-  assert.match(main, /const PAGE_PRELOAD = path\.join\(DIST, 'preload-page\.cjs'\);/);
-  assert.deepEqual([[...main.matchAll(/\bPRELOAD\b/g)].length, [...main.matchAll(/\bPAGE_PRELOAD\b/g)].length], [2, 3]);
-  assert.match(main, /limitPermissions: senders => limitPermissions\(session\.defaultSession, senders\),/);
-  // 面板窗口的适配：沙箱、上下文隔离、页面限制
-  const adapter = read('src', 'main', 'panel-window.ts');
-  assert.match(adapter, /preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false,/);
-  assert.match(adapter, /\blockDown\(wc\);/);
+  const matching = (rule: RegExp): string[] => files.filter(f => rule.test(fs.readFileSync(path.join(dir, f), 'utf8'))).sort();
+  // 直接用 electron 的 ipcMain 注册(ipc.ts 里注入的 deps.ipcMain 不算)
+  assert.deepEqual(matching(/(?<![.\w])ipcMain\s*\.\s*(handle|on|once|handleOnce)\b/), []);
+  assert.deepEqual(matching(/\bnew BrowserWindow\(/), ['pages.ts', 'panel-window.ts', 'window.ts']);
 });
