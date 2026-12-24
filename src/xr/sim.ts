@@ -7,20 +7,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
+import type { XrHand } from '../shared/public/xr.ts';
 import { isObject } from '../shared/util.ts';
-import type { Backend, Gpu, Handle, NativeHit, Vr } from './backend.ts';
+import { HANDS } from '../shared/xr-codes.ts';
+import { HAND_PATHS, type Backend, type Gpu, type Handle, type NativeHit, type Vr } from './backend.ts';
 import { FakeMirrorError, FakeVr, type FakeOverlay } from './fake.ts';
 import { GpuLost } from '../native/com.ts';
-import { applyDir, applyPoint, IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
+import { applyDir, applyPoint, el, IDENTITY, invert, mul, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
 
 export const SIM_ENV = 'FOXPANEL_VR_SIM';   // 环境变量：模拟脚本的路径
 
-const SIDES = ['left', 'right'] as const;
-type Side = typeof SIDES[number];
-const ROLE: Record<Side, number> = { left: ROLE_LEFT, right: ROLE_RIGHT };
-const DEVICE: Record<Side, number> = { left: 1, right: 2 };   // 两只手的设备序号
-const HAND: Record<Side, string> = { left: '/user/hand/left', right: '/user/hand/right' };
+const ROLE: Record<XrHand, number> = { left: ROLE_LEFT, right: ROLE_RIGHT };
+const DEVICE: Record<XrHand, number> = { left: 1, right: 2 };   // 两只手的设备序号
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];   // 脚本没给头的姿态时：站在原点、眼睛高 1.6 米、朝 -Z 看
 const HZ = 90;
@@ -37,13 +36,13 @@ const ACTION = /^\/actions\/[^/]+\/in\/[^/]+$/i;
 // 脚本的一步；at = 连上之后多少毫秒做
 export type SimStep =
   | { at: number; kind: 'head'; pose: Mat34 }
-  | { at: number; kind: 'hand'; hand: Side; pose: Mat34 | null }
-  | { at: number; kind: 'tip'; hand: Side; pose: Mat34 }
+  | { at: number; kind: 'hand'; hand: XrHand; pose: Mat34 | null }
+  | { at: number; kind: 'tip'; hand: XrHand; pose: Mat34 }
   // 一只手指着悬浮窗口 layer(SteamVR 里的键以「:layer」结尾的，最近建的那个)纹理上的 (x, y)：0–1，左上角为原点
-  | { at: number; kind: 'aim'; hand: Side; layer: string; x: number; y: number }
-  | { at: number; kind: 'move'; hand: Side; by: Vec3 }
-  | { at: number; kind: 'press'; hand: Side; action: string; down: boolean }   // action 是动作的完整路径
-  | { at: number; kind: 'tilt'; hand: Side; action: string; x: number; y: number }
+  | { at: number; kind: 'aim'; hand: XrHand; layer: string; x: number; y: number }
+  | { at: number; kind: 'move'; hand: XrHand; by: Vec3 }
+  | { at: number; kind: 'press'; hand: XrHand; action: string; down: boolean }   // action 是动作的完整路径
+  | { at: number; kind: 'tilt'; hand: XrHand; action: string; x: number; y: number }
   | { at: number; kind: 'snap'; name: string };                                // 存各悬浮窗口这时的画面「name-键.png」
 
 // 模拟的眼睛图像：两只眼的镜像纹理的像素和各自的格式(DXGI_FORMAT，SIM_EYE_FORMATS 里的)
@@ -85,7 +84,7 @@ export function fillSimEye(into: Uint8Array, eyes: SimEyes, eye: 0 | 1, frame: n
   }
 }
 
-const isSide = (v: unknown): v is Side => (SIDES as readonly unknown[]).includes(v);
+const isHand = (v: unknown): v is XrHand => (HANDS as readonly unknown[]).includes(v);
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isMat = (v: unknown): v is Mat34 => Array.isArray(v) && v.length === 12 && v.every(isNumber);
 const pair = (v: unknown): [unknown, unknown] => (Array.isArray(v) ? [v[0], v[1]] : [undefined, undefined]);
@@ -98,7 +97,7 @@ function parseStep(raw: unknown, index: number): SimStep {
   if (!isNumber(at) || at < 0) return bad('at 应为不小于 0 的毫秒数');
   if (head !== undefined) return isMat(head) ? { at, kind: 'head', pose: head } : bad('head 应为 12 个数');
   if (snap !== undefined) return typeof snap === 'string' && SNAP_NAME.test(snap) ? { at, kind: 'snap', name: snap } : bad('snap 应为名称(小写字母、数字和 -)');
-  if (!isSide(hand)) return bad('hand 应为 left 或 right');
+  if (!isHand(hand)) return bad('hand 应为 left 或 right');
   if (tilt !== undefined) {
     const [x, y] = pair(tilt);
     if (!(typeof action === 'string' && ACTION.test(action))) return bad('tilt 须指定 action(动作的完整路径)');
@@ -148,8 +147,6 @@ function parseEyes(raw: unknown): SimEyes {
   if (!isNumber(left) || !isNumber(right) || !SIM_EYE_FORMATS.includes(left) || !SIM_EYE_FORMATS.includes(right)) throw new Error(`模拟脚本：eyes 的 formats 应为两个格式(${SIM_EYE_FORMATS.join('、')})`);
   return { width, height, formats: [left, right] };
 }
-
-const el = (v: readonly number[], i: number): number => v[i] ?? 0;
 
 // 射线和悬浮窗口求交，结果和 SteamVR 给的一样：命中区域是以悬浮窗口原点为中心、边长等于宽度的正方形，不分正反面
 export function squareHit(source: readonly number[], dir: readonly number[], pose: Mat34, meters: number): NativeHit | null {
@@ -288,7 +285,7 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
   let device: SimGpu | null = null;
   const textures = new Map<unknown, { width: number; height: number }>();   // 还没放掉的常驻纹理 → 像素
   const shows = new Map<string, SimLayer['shows']>();
-  const tips = new Map<Side, Mat34>();
+  const tips = new Map<XrHand, Mat34>();
   let frames = 0;                                   // 跑过的帧数：镜像纹理的内容每帧不同
   const latest = new Map<0 | 1, SimMirror>();       // 每只眼最近建的镜像纹理
   const views = new Map<unknown, SimMirror>();      // 没还的视图 → 它的镜像纹理
@@ -363,8 +360,8 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
       case 'tip':
         tips.set(s.hand, s.pose);
         return vr.setTip(DEVICE[s.hand], s.pose);
-      case 'press': return vr.press(s.action, HAND[s.hand], s.down);
-      case 'tilt': return vr.tilt(s.action, HAND[s.hand], s.x, s.y);
+      case 'press': return vr.press(s.action, HAND_PATHS[s.hand], s.down);
+      case 'tilt': return vr.tilt(s.action, HAND_PATHS[s.hand], s.x, s.y);
       case 'snap':
         for (const o of live(vr)) shoot(o, `${s.name}-${fileOf(o.key)}.png`);
         return;
@@ -428,9 +425,9 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
       }, deps.sleep, mirrors);
       vr.hz = script.hz;
       vr.setPose(0, HEAD);
-      for (const side of SIDES) {
-        vr.setRole(ROLE[side], DEVICE[side]);
-        vr.setTip(DEVICE[side], IDENTITY);
+      for (const hand of HANDS) {
+        vr.setRole(ROLE[hand], DEVICE[hand]);
+        vr.setTip(DEVICE[hand], IDENTITY);
       }
       vr.hit = (o, source, dir) => {
         const where = vr.where(o);

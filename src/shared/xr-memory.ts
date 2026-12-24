@@ -176,7 +176,7 @@ export function createEvent(): bigint {
 export const setEvent = (h: bigint): boolean => api().setEvent(h);
 export const closeHandle = (h: bigint): boolean => api().close(h);
 
-// 别的进程：能往里复制句柄、能等它退出；pid 对应的进程的创建时间不是 created(防 pid 被重用)时为 null
+// 别的进程：handle 是本进程里打开它的句柄(能往里复制句柄、能等它退出)，created 是它的创建时间(FILETIME；pid 会被重用，据此认出是不是同一个进程)
 export interface Peer {
   handle: bigint;
   created: bigint;

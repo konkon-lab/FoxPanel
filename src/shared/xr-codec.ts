@@ -71,8 +71,13 @@ export interface XrDesired {
 }
 
 const IDENTITY: XrMat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-const NO_POSE: XrPose = { valid: false, mat: IDENTITY };
-const NO_VALUE: XrActionValue = { bound: false, down: false, changed: false, x: 0, y: 0, origin: 0 };
+export const NO_POSE: XrPose = { valid: false, mat: IDENTITY };   // 设备不在时的姿态
+export const NO_VALUE: XrActionValue = { bound: false, down: false, changed: false, x: 0, y: 0, origin: 0 };   // 取不到动作时的读数
+
+// 没连 SteamVR 时的快照；time 是墙上时间(毫秒)
+export const offFrame = (time: number): XrFrame => ({
+  seq: 0, time, hz: 0, session: 'off', headset: '', dashboard: false, poses: {}, controllers: { left: null, right: null }, actions: {}, layers: {},
+});
 
 // ---------- 读写的小工具 ----------
 

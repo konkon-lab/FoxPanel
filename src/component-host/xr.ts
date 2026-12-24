@@ -10,7 +10,7 @@ import type {
 } from '../shared/public/xr.ts';
 import { beat, checkHeader, COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, Ring, Slot, SNAPSHOT_MAX, type Layout, type Memory } from '../shared/xr-channel.ts';
 import {
-  BadMessage, decodeCommand, decodeDesired, decodeFrame, decodeIncoming, encodeCommand, encodeDesired, EYE_BYTES_MAX, IMAGES_MAX,
+  BadMessage, decodeCommand, decodeDesired, decodeFrame, decodeIncoming, encodeCommand, encodeDesired, EYE_BYTES_MAX, IMAGES_MAX, offFrame,
   type EyeSection, type XrCommand, type XrDesired, type XrIncoming, type XrResult,
 } from '../shared/xr-codec.ts';
 import { SPACES } from '../shared/xr-codes.ts';
@@ -579,10 +579,7 @@ class Client implements XrHandle {
     const latest = this.latest;
     if (!latest || latest.session === 'off') return;
     const was = !this.down;
-    this.frameIn({
-      seq: 0, time: this.deps.wall(), hz: 0, session: 'off', headset: '', dashboard: false,
-      poses: {}, controllers: { left: null, right: null }, actions: {}, layers: {},
-    });
+    this.frameIn(offFrame(this.deps.wall()));
     if (was) this.eventIn({ kind: 'disconnected' });
   }
 

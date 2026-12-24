@@ -2,11 +2,12 @@
 // 把图像段交给它的进程、判它死没死、放掉时的清理。
 // 共享内存、事件、进程句柄经 Ipc 接口(原生实现在 native.ts 的 nativeIpc，测试用 BufferMemory)。
 
-import type { Ipc, Peer, Segment } from './backend.ts';
+import type { Ipc, Segment } from './backend.ts';
 import type { Log } from './log.ts';
 import type { XrFrame } from '../shared/public/xr.ts';
 import { COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, heartbeatOf, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader, type Layout } from '../shared/xr-channel.ts';
 import { BadMessage, decodeCommand, decodeDesired, encodeFrame, encodeIncoming, IMAGES_MAX, type XrCommand, type XrDesired, type XrIncoming } from '../shared/xr-codec.ts';
+import type { Peer } from '../shared/xr-memory.ts';
 import type { XrWants } from '../shared/xr-thread.ts';
 
 export const HEARTBEAT_MS = 5000;     // 心跳这么久没变就判组件死了

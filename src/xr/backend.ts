@@ -2,8 +2,10 @@
 // 原生实现在 native.ts(openvr_api.dll、D3D11、kernel32)，不碰原生库的实现在 fake.ts(测试、模拟模式)。
 // 位置、姿态、射线所在的空间用 Origin 指明：standing 站立空间、raw 驱动的原始空间；锚定空间由 spaces.ts 换算成这两种。
 
+import type { XrHand } from '../shared/public/xr.ts';
 import type { Memory } from '../shared/xr-channel.ts';
 import type { PixelOrder } from '../shared/xr-codes.ts';
+import type { Peer } from '../shared/xr-memory.ts';
 import type { Box, TextureInfo } from './native/device.ts';
 import type { Mat34, Vec3 } from '../shared/xr-mat.ts';
 
@@ -11,6 +13,9 @@ export type { Box, TextureInfo };
 
 // 悬浮窗口、动作集、动作、手的句柄(uint64；小的数是 number，大的是 bigint)
 export type Handle = number | bigint;
+
+// 两只手在 SteamVR 里的路径，取手的句柄用
+export const HAND_PATHS: Readonly<Record<XrHand, string>> = { left: '/user/hand/left', right: '/user/hand/right' };
 
 // SteamVR 的追踪空间
 export type Origin = 'standing' | 'raw';
@@ -53,7 +58,7 @@ export interface NativeHit {
 // 安全边界的一块：四个角(原始空间)
 export type Quad = readonly [Vec3, Vec3, Vec3, Vec3];
 
-// 一只眼的视锥：离眼 1 米处四条边的坐标(正切)
+// 一只眼的视锥：眼睛坐标系里离眼 1 米处视锥四条边的坐标(正切)，即 GetProjectionRaw 返回的四个值
 export interface Frustum {
   left: number;
   right: number;
@@ -187,12 +192,6 @@ export interface Section {
   readonly block: Block;                        // 映射的范围；detach、close 之后不能再用
   detach(): bigint;                             // 解除映射并交出句柄(交给 Ipc.handOver)；之后 close 不做什么
   close(): void;                                // 解除映射并关掉句柄；交出过句柄、关过时不做什么
-}
-
-// 别的进程：handle 是本进程里打开它的句柄，created 是它的创建时间(FILETIME)
-export interface Peer {
-  handle: bigint;
-  created: bigint;
 }
 
 // 和组件进程之间的通道用的原生能力：共享内存、事件、进程句柄

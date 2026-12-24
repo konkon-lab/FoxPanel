@@ -6,12 +6,12 @@
 import path from 'node:path';
 import type { XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, XrPose, XrRoom, XrSpace } from '../shared/public/xr.ts';
 import { HANDS } from '../shared/xr-codes.ts';
-import type { XrCommand, XrResult } from '../shared/xr-codec.ts';
+import { NO_POSE, NO_VALUE, offFrame, type XrCommand, type XrResult } from '../shared/xr-codec.ts';
 import { readWants, type FromRuntime, type ToRuntime, type XrFragment, type XrStart, type XrWanted, type XrWants } from '../shared/xr-thread.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import { mergeActions, readFragment, writeMerged, type Fragment, type Merged } from './actions.ts';
 import { register, writeAppManifest, type AppSpec } from './app.ts';
-import type { Backend, Gpu, Handle, Ipc, Quad, Vr } from './backend.ts';
+import { HAND_PATHS, type Backend, type Gpu, type Handle, type Ipc, type Quad, type Vr } from './backend.ts';
 import { Client, HEARTBEAT_MS } from './clients.ts';
 import { EyeReads, type EyeLimits } from './eyes.ts';
 import { LayerSet, pageId, PageFeed } from './layers.ts';
@@ -35,9 +35,6 @@ const EVENTS: Readonly<Record<number, XrEvent>> = {
   [EVENT_STANDING_RESET]: { kind: 'standingReset' },
   [EVENT_ROOM_SETUP]: { kind: 'roomSetup' },
 };
-
-const NO_POSE: XrPose = { valid: false, mat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] };
-const NO_VALUE: XrActionValue = { bound: false, down: false, changed: false, x: 0, y: 0, origin: 0 };
 
 export interface RuntimeDeps {
   backend: Backend;
@@ -200,6 +197,11 @@ export class Runtime {
     this.log(component, text, 'warn');
   };
 
+  // deps.now() 的时刻 now 对应的墙上时间(毫秒)，写进快照
+  private wall(now: number): number {
+    return this.deps.timeOrigin + now;
+  }
+
   // ---------- 主线程的消息 ----------
 
   receive(m: ToRuntime): void {
@@ -241,7 +243,7 @@ export class Runtime {
     this.lingerUntil = null;
     this.deps.post({ t: 'linked', component, lease, pid, ...client.linked });
     if (this.link) client.push({ kind: 'connected' }, this.log);
-    else client.writeFrame(this.offFrame(), this.log);
+    else client.writeFrame(offFrame(this.wall(this.deps.now())), this.log);
     client.wake(true);
     if (!this.link) this.idle();
   }
@@ -393,7 +395,7 @@ export class Runtime {
       const hand = (): HandInfo => ({ device: -1, tipAt: -Infinity, tip: null, model: '', noted: '' });
       this.link = {
         vr, gpu, spaces: new Spaces(text => this.log('', text)), hz: vr.refreshRate(), headset: vr.headset(), sync: true, syncFails: 0, syncRetry: 0,
-        hands: { left: vr.handle('hand', '/user/hand/left'), right: vr.handle('hand', '/user/hand/right') },
+        hands: { left: vr.handle('hand', HAND_PATHS.left), right: vr.handle('hand', HAND_PATHS.right) },
         controllers: { left: hand(), right: hand() },
         handles: new Map(), layers: new Map(), seq: 0,
         eyes: new EyeReads({
@@ -432,7 +434,7 @@ export class Runtime {
     try { gpu.dispose(); } catch { /* 设备已丢失 */ }
     try { vr.shutdown(); } catch { /* SteamVR 已退出 */ }
     this.log('', 'steamvr disconnected');
-    const off = this.offFrame();
+    const off = offFrame(this.wall(this.deps.now()));
     for (const c of this.clients.values()) {
       c.previewing = false;
       c.push({ kind: 'disconnected' }, this.log);
@@ -445,13 +447,6 @@ export class Runtime {
   private restore(vr: Vr): void {
     vr.revert();
     vr.hidePreview();
-  }
-
-  private offFrame(): XrFrame {
-    return {
-      seq: 0, time: this.deps.timeOrigin + this.deps.now(), hz: 0, session: 'off', headset: '', dashboard: false,
-      poses: {}, controllers: { left: null, right: null }, actions: {}, layers: {},
-    };
   }
 
   // ---------- 连着时 ----------
@@ -571,7 +566,7 @@ export class Runtime {
         posed[space] = { head: at('head'), left: at('left'), right: at('right') };
       }
       const frame: XrFrame = {
-        seq: link.seq, time: this.deps.timeOrigin + now, hz: link.hz, session: 'tracking', headset: link.headset, dashboard,
+        seq: link.seq, time: this.wall(now), hz: link.hz, session: 'tracking', headset: link.headset, dashboard,
         poses: posed,
         controllers: {
           left: devices.left < 0 ? null : { index: devices.left, model: link.controllers.left.model, tip: link.controllers.left.tip },

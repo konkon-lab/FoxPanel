@@ -1,16 +1,9 @@
 // 眼睛的图像：SteamVR 合成好的单眼画面(镜像纹理)，和它对应的视锥、眼睛相对头显的位置。
 
 import type { Mat34 } from '../../shared/xr-mat.ts';
+import type { Frustum } from '../backend.ts';
 import type { Tables } from './protos.ts';
 import { COMPOSITOR_OK, matrixOf, type Eye } from './structs.ts';
-
-// 一只眼睛的视锥：眼睛坐标系里离眼 1 米处视锥四条边的坐标(正切)，即 GetProjectionRaw 返回的四个值
-export interface EyeFrustum {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
 
 // 无法获取眼睛图像；code 是 SteamVR 给的错误码(EVRCompositorError)，0 = 未返回图像且未给出原因
 export class MirrorError extends Error {
@@ -37,7 +30,7 @@ export class EyeSource {
   }
 
   // 一只眼睛的视锥
-  frustum(eye: Eye): EyeFrustum {
+  frustum(eye: Eye): Frustum {
     const left = [0];
     const right = [0];
     const top = [0];
