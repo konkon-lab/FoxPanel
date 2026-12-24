@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { electron, resetElectron, type FakeProcess } from './comp-helpers.ts';
+import { appInfo } from './component-context.ts';
 import { MALFORMED } from '../src/main/components/host.ts';
 import { ComponentHosts, type HostsComponent } from '../src/main/components/hosts.ts';
 import type { LeaveReason, PartHost } from '../src/main/components/part.ts';
@@ -55,7 +56,7 @@ const mics = (capturing: boolean): VirtualMicState => ({ mics: [{ index: 0, name
 const MICS = mics(false);
 
 // 进程启动时带给它的应用信息
-const INFO: AppInfo = { version: '1.2.3', packaged: false, locale: 'ja', components: [] };
+const INFO = appInfo({ locale: 'ja' });
 
 // 进程启动时带给它的面板目录
 const CLOCK: PanelInfo = {

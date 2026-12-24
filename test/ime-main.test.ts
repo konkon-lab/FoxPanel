@@ -10,7 +10,7 @@ import type {
 import { MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
 import { parseManifest, providesOf } from '../src/shared/manifest.ts';
-import { loadMain, type LoadedComponent } from './component-context.ts';
+import { appInfo, loadMain, type LoadedComponent } from './component-context.ts';
 import { fakeEvery, fakeRemote } from './remote-helpers.ts';
 import { until } from './wait.ts';
 
@@ -66,7 +66,7 @@ class Host {
   readonly states: KeyboardState[] = [];      // 经远程服务 keyboard 发布的状态
   readonly servedNames: string[] = [];        // 组件登记成提供方的远程服务名
   readonly done: string[] = [];               // 组件经远程服务 output、dictation、translation 和 ctx.app 做的事
-  appInfo: AppInfo = { version: '1.0.0', packaged: false, locale: 'zh-Hans', components: [] };   // 组件读到的应用信息
+  appInfo = appInfo();                        // 组件读到的应用信息
   clipboard: () => Promise<string> = () => Promise.resolve('');
   // 远程服务 translation 的提供方对一次调用的处理(返回值不一定是文字)
   translate: (text: string) => unknown = text => {
@@ -176,7 +176,7 @@ class Host {
     };
     const others = more.components ?? [];
     const layouts = others.some(c => c.manifest.slot === 'layout') ? [] : [KEYS];
-    return { version: '1.0.0', packaged: false, locale: 'zh-Hans', ...more, components: [...installed.map(row), ...others, ...layouts] };
+    return appInfo({ ...more, components: [...installed.map(row), ...others, ...layouts] });
   }
 
   // 应用信息变化：替换为新的应用信息并通知组件

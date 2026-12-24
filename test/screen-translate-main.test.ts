@@ -23,7 +23,7 @@ import { readState, type Shared } from '../components/screen-translate/src/state
 import { textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import { configOf, manifestOf } from './component-config.ts';
-import { loadMain } from './component-context.ts';
+import { appInfo, loadMain } from './component-context.ts';
 import { fakeClock } from './fake-clock.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { APP, FakeFeed, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
@@ -152,7 +152,7 @@ async function rig(t: TestContext, setup: RigSetup = {}) {
 
   const listeners = new Map<string, ((data: unknown) => void)[]>();
   const storage = new Map<string, unknown>(setup.saved === undefined ? [] : [[PROMPT_KEY, setup.saved]]);
-  const info: AppInfo = { version: '0.3.0', packaged: false, locale: setup.locale ?? 'ja', components: [OWN] as unknown as AppInfo['components'] };
+  const info = appInfo({ locale: setup.locale ?? 'ja', components: [OWN] as unknown as AppInfo['components'] });
   const translator = fakeRemote<TranslatorState, TranslatorCalls>({
     call: (_method, ...args): unknown => new Promise<string>((resolve, reject) => { r.calls.push({ args, resolve, reject }); }),
   });

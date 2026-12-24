@@ -8,6 +8,7 @@ import { deviceId, parseMachineGuid, randomDevice, readMachineGuid } from '../co
 import { ENDPOINT } from '../components/telemetry/src/endpoint.ts';
 import { telemetry, type TelemetryDeps } from '../components/telemetry/src/main.ts';
 import { readState, whyOff, type Gate, type TelemetryState } from '../components/telemetry/src/state.ts';
+import { appInfo } from './component-context.ts';
 import { withSystemRoot } from './system-root.ts';
 
 const EVERY_MS = 10 * 60_000;
@@ -185,7 +186,7 @@ async function rig(over: Partial<TelemetryDeps> = {}, config: Record<string, unk
   const fiber = await root.extend({
     id: 'yanuo.telemetry', config: { enabled: true, diagnostics: false, ...config }, state, storage, diagnostics,
     relay: { use: () => ({ state: null, watch: () => () => {} }) },
-    app: { info: { components: [], version: '1.2.3', packaged } },
+    app: { info: appInfo({ packaged, runtime: { startupMs: 1200, gpuVendor: 0x10de } }) },
     log: (text: string, level = 'info'): void => { logs.push(`${level} ${text}`); },
   }).plugin(plugin as Plugin);
   await settle();
@@ -239,11 +240,13 @@ test('独立授权才订阅诊断，在线统计总开关、开发版和环境�
   assert.deepEqual(calls.slice(-2), ['on', 'stop']);
 });
 
-test('启动事件和设备环境各发一次，定时器只补心跳，停用后没有后续事件', async t => {
+test('启动事件和设备环境各发一次，带启动耗时和显卡厂商；定时器只补心跳，停用后没有后续事件', async t => {
   fakeTimers(t);
   const events: string[] = [];
-  const r = await rig({ post: async (_url, _beat, name) => { events.push(name); return 10; } });
+  const sent: Record<string, unknown> = {};
+  const r = await rig({ post: async (_url, _beat, name, details) => { events.push(name); Object.assign(sent, details); return 10; } });
   assert.deepEqual(events, ['app_start', 'environment']);
+  assert.deepEqual([sent['startupMs'], sent['gpu']], [1200, 'NVIDIA']);
   t.mock.timers.tick(EVERY_MS);
   await r.dispose();
   t.mock.timers.tick(EVERY_MS);

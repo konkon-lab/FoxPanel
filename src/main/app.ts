@@ -15,10 +15,10 @@ type Hosts = Pick<ComponentHosts, 'broadcast'>;
 type Asker = Pick<PartHost, 'reply' | 'runs'>;
 
 export interface AppBridgeDeps {
-  runtime?: AppInfo['runtime'];
   hosts(): Hosts;
   version: string;                         // 程序版本
   packaged: boolean;                       // 是安装包里的程序
+  runtime: AppInfo['runtime'];             // 启动耗时、首选显卡的厂商编号
   locale(): Locale;                        // 界面语言
   components(): AppInfo['components'];     // 装着的全部组件，按组件顺序
   setOn(id: string, on: boolean): void;    // 开关一个组件：只动这一个，它依赖的组件的开关不动
@@ -37,7 +37,7 @@ export class AppBridge {
   // 当前的应用信息
   info(): AppInfo {
     const { version, packaged, runtime } = this.deps;
-    return { version, packaged, ...(runtime ? { runtime } : {}), locale: this.deps.locale(), components: this.deps.components() };
+    return { version, packaged, runtime, locale: this.deps.locale(), components: this.deps.components() };
   }
 
   // 组件或界面语言变化时向全部组件进程推送应用信息(内容未变化时不推送)

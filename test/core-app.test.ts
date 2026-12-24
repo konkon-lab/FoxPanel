@@ -54,6 +54,7 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
     hosts: () => ({ broadcast: m => { if (m.t === 'info') pushed.push(m.info); } }),
     version: '1.2.3',
     packaged: true,
+    runtime: { startupMs: 1200, gpuVendor: null },
     locale: () => state.locale,
     components: () => state.components,
     setOn: (id, on) => { done.push(`setOn ${id} ${on}`); },
@@ -75,11 +76,11 @@ function rig(over: Partial<AppBridgeDeps> = {}): Rig {
   return { bridge, state, pushed, done, clip, replies, logs, ask: m => bridge.message(m, host) };
 }
 
-test('应用信息：程序版本、是不是安装包里的程序、界面语言、装着的全部组件，没有别的字段', () => {
+test('应用信息：程序版本、是不是安装包里的程序、启动耗时和显卡厂商、界面语言、装着的全部组件，没有别的字段', () => {
   const r = rig();
   const info = r.bridge.info();
-  assert.deepEqual(Object.keys(info).sort(), ['components', 'locale', 'packaged', 'version']);
-  assert.deepEqual([info.version, info.packaged], ['1.2.3', true]);
+  assert.deepEqual(Object.keys(info).sort(), ['components', 'locale', 'packaged', 'runtime', 'version']);
+  assert.deepEqual([info.version, info.packaged, info.runtime], ['1.2.3', true, { startupMs: 1200, gpuVendor: null }]);
   assert.equal(info.locale, 'zh-Hans');
   assert.deepEqual(info.components, r.state.components);
   // 组件带着目录和清单：语言组件的 contributes 原样在清单里

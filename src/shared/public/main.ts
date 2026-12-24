@@ -8,7 +8,7 @@ import type { XrService } from './xr.ts';
 
 // 宿主推给全部组件进程的应用信息
 export interface AppInfo {
-  runtime?: { startupMs: number; gpuVendor: number | null };                             // 启动耗时(毫秒)、首选显卡的厂商编号
+  runtime: { startupMs: number; gpuVendor: number | null };                              // 启动耗时(毫秒)、首选显卡的厂商编号(无法读取时为 null)
   version: string;                                                                       // 程序版本
   packaged: boolean;                                                                     // 是安装包里的程序，不是从源码启动的
   locale: Locale;                                                                        // 界面语言

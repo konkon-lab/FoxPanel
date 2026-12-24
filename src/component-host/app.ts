@@ -13,7 +13,7 @@ export interface AppPart {
 }
 
 export function appPart({ post, ask, guard }: Link): AppPart {
-  let info: AppInfo = { version: '', packaged: false, locale: 'zh-Hans', components: [] };
+  let info: AppInfo = { version: '', packaged: false, runtime: { startupMs: 0, gpuVendor: null }, locale: 'zh-Hans', components: [] };
   const listeners = new Set<{ id: string; fn: (info: AppInfo) => void }>();   // 应用信息变化时调用的回调，id 为登记该回调的组件
   return {
     get info() { return info; },

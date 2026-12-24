@@ -12,7 +12,7 @@ test('设备环境不包含显卡标识、主机名和精确内存', () => {
   assert.deepEqual([7, 8, 15.8, 32, 64].map(x => memoryBand(x * 2 ** 30)), ['<8','8–15','16–31','32–63','64+']);
   const info = environment(0x10de, 'Quest 3');
   assert.equal(info.gpu, 'NVIDIA');
-  assert.equal(environment(undefined, '').gpu, 'Unknown');
+  assert.equal(environment(null, '').gpu, 'Unknown');
   assert.deepEqual(Object.keys(info).sort(), ['cpu','gpu','headset','ram','windows']);
 });
 
@@ -21,7 +21,7 @@ test('CPU 架构：只归入 x64 和 arm64，不认识的名称记为 Other，�
   assert.deepEqual(['i686', 'arm', 'unknown', ''].map(cpuOf), ['Other', 'Other', 'Other', 'Other']);
   for (const [machine, cpu] of [['x86_64', 'x64'], ['arm64', 'arm64'], ['ia64', 'Other']] as const) {
     const mocked = mock.method(os, 'machine', () => machine);
-    assert.equal(environment(undefined, '').cpu, cpu);
+    assert.equal(environment(null, '').cpu, cpu);
     mocked.mock.restore();
   }
 });

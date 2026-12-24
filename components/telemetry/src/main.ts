@@ -82,12 +82,12 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
         }
 
         void send('app_start', {
-          startupMs: runtime?.startupMs, measured,
+          startupMs: runtime.startupMs, measured,
           ...(measured ? { loads: components.filter(c => c.active && c.manifest.main).length } : {}),
         }).then(adopt);
         const panels = ctx.relay.use('panels');
         let headset = headsetModel(panels.state);
-        const describe = (): void => { void send('environment', environment(runtime?.gpuVendor, headset)); };
+        const describe = (): void => { void send('environment', environment(runtime.gpuVendor, headset)); };
         describe();
         const unwatch = panels.watch(value => {
           const next = headsetModel(value);

@@ -3,9 +3,16 @@
 // 服务由测试给出，只写组件用到的部分，各项按约定的类型检查；组件读取未给出的服务时抛出异常。转成组件入口的上下文类型只在本文件进行。
 import type { TestContext } from 'node:test';
 import { Context, type Plugin } from 'cordis';
-import type { Caller, CanvasContext, MainContext, MainServices, PageContext, PageServices, RemoteOptions, Serving, Text, WindowContext, WindowServices } from '@konkon-lab/foxpanel-sdk';
+import type {
+  AppInfo, Caller, CanvasContext, MainContext, MainServices, PageContext, PageServices, RemoteOptions, Serving, Text, WindowContext, WindowServices,
+} from '@konkon-lab/foxpanel-sdk';
 import type { Owned } from '../src/component-host/owned.ts';
 import type { Users } from '../src/component-host/served.ts';
+
+// 一份字段齐全的应用信息：从源码运行、没有组件、显卡无法读取，more 覆盖其中几项
+export const appInfo = (more: Partial<AppInfo> = {}): AppInfo => ({
+  version: '1.2.3', packaged: false, runtime: { startupMs: 0, gpuVendor: null }, locale: 'zh-Hans', components: [], ...more,
+});
 
 // 远程服务的实现：各方法的第一个参数是调用者
 export type Impl = Readonly<Record<string, (caller: Caller, ...args: unknown[]) => unknown>>;

@@ -360,7 +360,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 
 | 成员 | 说明 |
 |---|---|
-| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest` 校验后的清单(没写的 `provides`、`requires`、`contributes` 是空对象)、`on` 开关开着、`active` 在用、`serves` 清单 `provides` 里它正在提供的服务名(只用一个的服务，它是生效的提供者；全部提供者都用的服务，它在用)；组件的形式取决于清单中的字段)；`runtime?` 本次启动的情况：启动至宿主服务就绪的耗时 `startupMs`(毫秒)、首选显卡的厂商编号 `gpuVendor`(读不到时为 `null`) |
+| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest` 校验后的清单(没写的 `provides`、`requires`、`contributes` 是空对象)、`on` 开关开着、`active` 在用、`serves` 清单 `provides` 里它正在提供的服务名(只用一个的服务，它是生效的提供者；全部提供者都用的服务，它在用)；组件的形式取决于清单中的字段)；`runtime` 本次启动的情况：启动至宿主服务就绪的耗时 `startupMs`(毫秒)、首选显卡的厂商编号 `gpuVendor`(读不到时为 `null`) |
 | `watch(fn)` | 应用信息变了回调(登记时不调)，返回取消函数 |
 | `setOn(id, on)` | 开关一个装着的组件：只能开关清单 `provides` 里有本组件清单 `requires` 里写的服务名的组件，其他组件不在此开关范围内，传了不处理。只动这一个组件的开关：打开时它必需的服务、它在设置里选用的组件处于停用状态时保持停用(主窗口的组件页打开一个组件时才一并启用这些)。把这个能力转给页面的组件要自行收窄 `id`(输入法组件仅接受装着的发送目标) |
 | `clipboard.read()` / `clipboard.write(text)` | 系统剪贴板的文字；读不了时得到空串 |

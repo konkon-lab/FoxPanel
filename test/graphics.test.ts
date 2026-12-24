@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { Graphics, type GraphicsAdapter, type GraphicsCatalog } from '../src/main/graphics.ts';
 import { readApp } from '../src/main/settings.ts';
 
-const discrete: GraphicsAdapter = { id: `gpu:${'a'.repeat(64)}`, name: 'Discrete GPU', luid: '0,120' };
-const integrated: GraphicsAdapter = { id: `gpu:${'b'.repeat(64)}`, name: 'Integrated GPU', luid: '-1,4294967295' };
+const discrete: GraphicsAdapter = { vendor: 0x10de, id: `gpu:${'a'.repeat(64)}`, name: 'Discrete GPU', luid: '0,120' };
+const integrated: GraphicsAdapter = { vendor: 0x8086, id: `gpu:${'b'.repeat(64)}`, name: 'Integrated GPU', luid: '-1,4294967295' };
 
 function rig(selected: string, initial: GraphicsAdapter[] | GraphicsCatalog | Error = [discrete, integrated]) {
   const source: { value: GraphicsAdapter[] | GraphicsCatalog | Error } = { value: initial };
@@ -89,6 +89,12 @@ test('显卡选择：一块设备读取失败时其余显卡仍可选，首选�
   const automatic = rig('high-performance', catalog);
   assert.deepEqual([...automatic.switches], [['force_high_performance_gpu', '']]);
   assert.equal(automatic.graphics.read().preferred, '');
+});
+
+test('显卡厂商：取选用的显卡，没有选用时取首选显卡，首选设备未知时没有', () => {
+  assert.equal(rig(integrated.id).graphics.vendor, integrated.vendor);
+  assert.equal(rig('high-performance').graphics.vendor, discrete.vendor);
+  assert.equal(rig('high-performance', { adapters: [integrated], preferred: '', error: 'discrete GPU unavailable' }).graphics.vendor, undefined);
 });
 
 test('显卡设置：只保留高性能或持久设备标识，拒绝其余的模式、参数、临时编号和错误类型', () => {

@@ -42,7 +42,7 @@ export function cpuOf(machine: string): string {
   return machine === 'arm64' || machine === 'aarch64' ? 'arm64' : 'Other';
 }
 
-export function environment(vendor: number | undefined | null, headset: string) {
+export function environment(vendor: number | null, headset: string) {
   return {
     windows: windowsVersion(os.release()), cpu: cpuOf(os.machine()), ram: memoryBand(os.totalmem()),
     gpu: vendor ? VENDORS.get(vendor) ?? 'Other' : 'Unknown', headset,

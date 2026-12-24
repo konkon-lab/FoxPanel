@@ -9,6 +9,7 @@ import type { MainContext, VirtualMicService } from '@konkon-lab/foxpanel-sdk';
 import type { FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
 import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/main.ts';
 import type { Need } from '../src/shared/public/manifest.ts';
+import { appInfo } from './component-context.ts';
 import { useFakeKoffi } from './fake-koffi.ts';
 import { until } from './wait.ts';
 
@@ -122,7 +123,7 @@ function logsOf(run: () => void): string[] {
 }
 
 // 进程启动时宿主带来的应用信息
-const BOOT_INFO: AppInfo = { version: '1.2.3', packaged: true, locale: 'ja', components: [] };
+const BOOT_INFO = appInfo({ packaged: true, locale: 'ja' });
 
 // 进程启动时宿主带来的面板目录
 const panelInfo = (id: string): PanelInfo => ({
