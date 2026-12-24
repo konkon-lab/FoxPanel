@@ -191,7 +191,7 @@
 `components/window-shell`，用插槽 `layout` 登记一个铺满窗口的 Vue 组件(`components/window-shell/src/Layout.vue`)。
 
 - **顶栏**(`components/window-shell/src/TitleBar.vue`，32px)：左边等宽字 `FoxPanel`，右边三个圆点——黄色最小化、绿色最大化或还原、红色关闭。整条是窗口的拖动区，双击切换最大化。
-- **侧栏**(`components/window-shell/src/SideNav.vue`)：顶上是收起 / 展开按钮，下面是登记表里的页面。展开 196px 带文字，收起 64px 只显示图标；收起状态存在外壳组件自己的数据里(键 `collapsed`，没有保存过时收起)，外壳读出它之后才登记，窗口首次显示即为保存的样子(`components/window-shell/src/collapsed.ts`)。
+- **侧栏**(`components/window-shell/src/SideNav.vue`)：顶上是收起 / 展开按钮，下面是登记表里的页面。展开 196px 带文字，收起 64px 只显示图标；收起状态存在外壳组件自己的数据里(键 `collapsed`，没有保存过时收起)，外壳读出它之后才登记，窗口首次显示即为保存的样子(`components/window-shell/src/collapsed.ts`)。最下面是标志、程序名和版本号(收起时只有标志)，点击用浏览器打开 GitHub 仓库。
 - **内容区**：当前页面，可以上下滚动。
 - **状态栏**(`components/window-shell/src/StatusBar.vue`，30px，靠右)：组件上报的项，VR 运行时停下了时的一项，最后是 `CPU n%  MEM n%`。
 
@@ -203,7 +203,7 @@
 - `items`：主进程组件用 `ctx.status.set(项)` 上报的项，每个组件一项，按组件顺序，只取开着的组件。项的格式见 [SDK](sdk.md)，校验在 `src/main/status.ts`。
 - `vrStopped`：VR 运行时连续退出后停下了(见 [组件进程](component-process.md#vr-运行时))。为真时组件的项后面多一项「VR 运行时已停止」(黄灯)，点它调 `fox.xrRestart()` 重启运行时。
 
-每一项画成「灯 名字 数」：灯 `ok` 绿、`wait` 黄、`idle` 灰。项里有 `state` 或 `rows` 时带一张卡片(标题行是灯、名字、状态文字，下面是各行；状态文字在 `ok`、`wait` 时取主题的 `--success`、`--warning`)：悬停弹出，点一下固定住，再点一下、点别处或按 Esc 收起。预装组件里 OSC 服务和 SteamVR 悬浮面板各上报一项，见 [OSC 服务](osc.md)、[SteamVR 悬浮面板](steamvr.md)；本地的翻译服务、合成服务和截图翻译在下载模型时上报进度，合成服务被选用时另报模型加载没有。
+每一项画成「灯 名字 数」：灯 `ok` 绿、`wait` 黄、`idle` 灰。项里有 `state` 或 `rows` 时带一张卡片(标题行是灯、名字、状态文字，下面是各行；状态文字在 `ok`、`wait` 时取主题的 `--success`、`--warning`)：悬停弹出，点一下固定住，再点一下、点别处或按 Esc 收起。预装组件里 OSC 服务和 SteamVR 悬浮面板各上报一项，见 [OSC 服务](osc.md)、[SteamVR 悬浮面板](steamvr.md)；本地的合成服务、识别服务、翻译服务和截图翻译在下载模型时上报进度，合成服务被选用时另报模型加载没有。
 
 ## 仪表盘
 
@@ -363,7 +363,7 @@
 |---|---|---|
 | 日志组件 | 运行日志 | -100 |
 | 输入法组件 | 语言组件的输入模式和搜狗词库导入 | -50 |
-| 本地的翻译服务、本地的合成服务、截图翻译 | 模型文件 | -20 |
+| 本地的合成服务、识别服务、翻译服务，截图翻译 | 模型文件 | -20 |
 | 本地的合成服务 | 音色 | -10 |
 | 截图翻译 | 提示词 | -10 |
 | 市场组件 | 基础设置：组件来源、安装脚本(见 [组件市场](market.md#设置)) | 0 |
@@ -475,8 +475,8 @@
 | 正在安装 | 正在安装(转圈) | 在系统确认窗口中选「是」，驱动随后自动安装；「安装」点不了，到安装窗口关闭为止 |
 | 驱动已经在系统里、要重启：设备是未安装(`absent`)，而上一次安装装好了并且要重启，或在 `check` 这一步被拒绝(驱动的设备已经存在) | 需要重启计算机 | 驱动已安装，重启计算机后生效；没有按钮 |
 | 未安装(`absent`) | 未安装 | 程序带着驱动的安装包(`driver.included`)时说明写出驱动的名称，给主按钮「安装」，行下是安装说明(要管理员权限、在系统确认窗口中选「是」后自动完成、Windows 可能要重启)；没带时只说明此版本未附带驱动，没有按钮 |
-| 驱动没装上(`nodriver`) | 出错 | 驱动未正确安装 |
-| 别的问题(`problem`) | 出错 | 设备无法启动和问题代码 |
+| 驱动没装上(`nodriver`) | 错误 | 驱动未正确安装 |
+| 别的问题(`problem`) | 错误 | 设备无法启动和问题代码 |
 | 声音送不进去、核心正在重新连接(`reconnecting`) | 正在重新连接 | 音频连接中断，正在重新连接 |
 | 要重启(`restart`) | 需要重启计算机 | 驱动已安装，重启计算机后生效 |
 | 麦克风被禁用(`disabled`) | 已禁用 | 这支麦克风在系统声音设置中禁用了，启用后方可使用 |
@@ -527,9 +527,14 @@
 | `DetailSection.vue`、`DetailRow.vue` | 详情页的一节和节里的一行。行框只在 `DetailRow.vue`：名字和说明、右边的控件、最右 32px 一列的菜单、行下整行宽的内容(表格、进度条)、改动标记，和各行之间、末行下边的线；组件设置、模型文件等各种行都放在里面 |
 | `HostSettings.vue`、`save-components.ts` | 详情页里由宿主保存的「基础设置」一节，和这些设置保存组件设置的改动所用的 `saveComponents`(失败时抛出原因) |
 | `RowButton.vue`、`Notice.vue`、`StatusBadge.vue`、`TagLabel.vue` | 行里的小按钮、提示条(左边一条色带)、写出当前状态的徽标(模型文件、在线记录、更新)、名称旁的小标签(市场卡片、分组页的成员、虚拟麦克风) |
-| `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。各行是 `LibraryState` 的各组(`components/_shared/pack-state.ts`)加上组件给的名称和用途，按钮发出 `ModelsOp`。本地的合成服务、翻译服务和截图翻译组件用 |
+| `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。各行是 `LibraryState` 的各组(`components/_shared/pack-state.ts`)加上组件给的名称和用途，按钮发出 `ModelsOp`。本地的合成服务、识别服务、翻译服务和截图翻译组件用 |
 | `DialogFrame.vue`、`DialogBox.vue` | 对话框的外框(弹窗，卡片的底色、边线、圆角和阴影；宽度和名称由使用处给出)，和放在外框里的小对话框：标题、正文、底部靠右的一排按钮。预装组件的对话框均使用外框，其余的属性(按 Esc 和点击遮罩是否关闭、是否自动取得焦点等)原样传给 `n-modal` |
 | `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示(位置和宽度由使用它的页面给出) |
 | `components-service.ts` | 保存组件管理的 `components` 服务给页面用，组件管理没有启用时为 null |
+| `sections.ts` | `addSections`：往组件详情里放几节 |
+| `keyed.ts` | 登记表各项画到页面上时的 key：登记它的组件和该项在其中的次序 |
+| `invalid-data.ts` | 别的组件在清单 `contributes` 里给的数据不合格时记一行错误日志 |
+| `remote-state.ts` | 与本组件主进程部分的连接：收窄它发布的状态(不合格或为 null 时保留上一份)，经总线给它发消息；面板页面里也能用 |
+| `packs.ts` | 组件属于哪个组合包，和各处显示的组件名字(见「组件页」) |
 | `protect.ts` | 保护名单 |
 | `unusable.ts` | 不能使用的包的文字：名称和版本、原因、安装失败时的一句 |

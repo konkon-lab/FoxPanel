@@ -392,6 +392,7 @@ Tab 在哪种语言下都一样：输入中的内容先上屏，再插入四个�
 | `yanuo.ime/mode` | 主窗口 → 组件进程 | `{ id: 语言组件 id, mode: 模式 id }` |
 | `yanuo.ime/sogou` | 主窗口 → 组件进程 | 导入搜狗词库 |
 | `yanuo.ime/sogou-done` | 组件进程 → 主窗口 | `{ ok: true, count }` 或 `{ ok: false, error }` |
+
 ### 搜狗词库导入
 
 把本机搜狗拼音的用户词库导入四叶草拼音的 rime 用户词库(`sogou.ts`、`keyboard.ts` 的 `importSogou`)：

@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|---|
 | 语音合成 | `yanuo.tts` | `output` | 合成服务 `synthesizer` | `main` + `media` | 关着 | 发送时把译文交给选用的合成服务合成，播放到选定的设备 |
 | 语音输入 | `yanuo.asr` | `dictation` | 识别服务 `recognizer` | `main` + `media` | 关着 | 语音输入按钮交给它：采集麦克风，把音频送给选用的识别服务，识别结果交给输入法组件 |
-| 翻译 | `yanuo.mt` | `translation` | 翻译服务 `translator` | `main` | 关着 | 发送前把原文交给选用的翻译服务翻译成目标语言 |
+| 键盘翻译 | `yanuo.mt` | `translation` | 翻译服务 `translator` | `main` | 关着 | 发送前把原文交给选用的翻译服务翻译成目标语言 |
 
 三样功能都分两层(层次见 [总体结构](architecture.md#五层))：
 
