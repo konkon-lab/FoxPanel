@@ -325,7 +325,7 @@ test('市场页的安装确认框：标题、替换的版本、含代码的提�
   const content: MarketItem['content'] = { kind: 'component', component: { id: 'x.new', form: 'service', name: 'new', code: true } };
   const item: MarketItem = { name: 'foxpanel-component-new', version: '2.0.0', reason: null, description: '', date: '', publisher: 'someone', downloads: 0, repository: '', content };
   Object.assign(store.comps, { rows: [row('x.new', { npm: item.name })], packs: [], unusable: [] });
-  Object.assign(market, { items: [item], pkg: { name: item.name, version: '2.0.0', reason: null, versions: [], content, license: 'MIT', readme: '' } });
+  Object.assign(market, { items: [item], pkg: { name: item.name, version: '2.0.0', blocked: null, versions: [], content, license: 'MIT', readme: '' } });
   npmOps.length = 0;
   const root = mount(await load('../components/window-market/src/MarketPage.vue'));
   await flush();

@@ -201,7 +201,7 @@ test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 z
   }
 });
 
-test('包里各组件的 id：不校验清单，读不出来的不算；已由文件夹或别的 npm 包提供的 id', t => {
+test('包里各组件的 id：不校验清单，读不出来的不算', t => {
   const r = rig(t);
   const at = writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
   fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({ id: 'test.tts' }));
@@ -211,21 +211,33 @@ test('包里各组件的 id：不校验清单，读不出来的不算；已由�
   assert.deepEqual(packageIds(path.join(r.root, 'nowhere')), []);
   fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ components: ['../../outside', 'main', 5] }));
   assert.deepEqual(packageIds(at), ['test.main']);
+});
 
-  writePack(at, { members: IDS, pkg: PACK });
+test('和已安装的组件重复：组合包看文件夹和其他 npm 包，组件包只看其他 npm 组合包；同一个包换版本、开发文件夹和构建产物不算，被它们覆盖的仍算', t => {
+  const r = rig(t);
+  const solo = 'foxpanel-component-solo';
+  writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
   single(path.join(r.dir, 'test.zip'), 'test.zip');
-  single(moduleDir(r.dir, 'foxpanel-component-solo'), 'test.solo');
+  single(moduleDir(r.dir, solo), 'test.solo');
+  const npm = { [PACK]: '1.0.0', [solo]: '1.0.0' };
+  const all = ['test.zip', 'test.solo', 'test.tts', 'test.none'];
   const s = store(r);
-  s.scan([], { [PACK]: '1.0.0', 'foxpanel-component-solo': '1.0.0' });
-  assert.deepEqual(s.taken(['test.zip', 'test.solo', 'test.tts', 'test.none'], 'foxpanel-pack-other'), ['test.zip', 'test.solo', 'test.tts']);
-  assert.deepEqual(s.taken(['test.zip', 'test.solo', 'test.tts'], PACK), ['test.zip', 'test.solo']);
-  // 仅统计 npm 组合包提供的 id
-  assert.deepEqual(s.packed(['test.zip', 'test.solo', 'test.tts', 'test.none'], 'foxpanel-component-new'), ['test.tts']);
-  assert.deepEqual(s.packed(['test.tts'], PACK), []);
-  // 开发文件夹中的同 id 组件不计入
-  s.scan([single(path.join(r.root, 'dev'), 'test.dev'), writePack(path.join(r.root, 'dev-pack'), { members: ['test.devtts'], pkg: null })], {});
-  assert.deepEqual(s.taken(['test.dev'], PACK), []);
-  assert.deepEqual(s.packed(['test.devtts'], PACK), []);
+  s.scan([], npm);
+  assert.deepEqual(s.duplicates('foxpanel-pack-other', all), ['test.zip', 'test.solo', 'test.tts']);
+  assert.deepEqual(s.duplicates(PACK, all), ['test.zip', 'test.solo']);
+  assert.deepEqual(s.duplicates('foxpanel-component-new', all), ['test.tts']);
+  assert.deepEqual(s.duplicates(solo, ['test.solo']), []);
+
+  const dev = [single(path.join(r.root, 'dev'), 'test.dev'), writePack(path.join(r.root, 'dev-pack'), { members: ['test.devtts'], pkg: null })];
+  writePack(path.join(r.packs, 'built'), { members: ['test.built'], pkg: 'foxpanel-pack-built' });
+  const w = store(r, true);
+  w.scan(dev, npm);
+  assert.deepEqual(['test.dev', 'test.devtts', 'test.built'].map(id => w.has(id)), [true, true, true]);
+  for (const name of ['foxpanel-pack-other', 'foxpanel-component-new']) assert.deepEqual(w.duplicates(name, ['test.dev', 'test.devtts', 'test.built']), [], name);
+  // 开发文件夹覆盖了 npm 组合包里的 test.tts，在用的是开发文件夹里的一份
+  w.scan([single(path.join(r.root, 'dev-tts'), 'test.tts')], npm);
+  assert.equal(w.get('test.tts')?.source.kind, 'dev');
+  for (const name of ['foxpanel-pack-other', 'foxpanel-component-new']) assert.deepEqual(w.duplicates(name, ['test.tts']), ['test.tts'], name);
 });
 
 test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除暂存文件；选定后才安装组合包的，确认时不安装；开发文件夹中的组合包不计入', t => {

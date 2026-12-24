@@ -108,11 +108,15 @@ function unusableNpm({ name, version, content }: MarketPackage, reason: Unusable
   return { name: content.kind === 'pack' ? content.pack.name : content.component.name, version, ids: componentsOf(content).map(c => c.id), reason };
 }
 
+// npm 包 at(包名@版本)里的组件 ids 已由别的来源安装时抛出的异常
+const duplicated = (at: string, ids: readonly string[]): Error => new Error(`${at} 里的 ${ids.join('、')} 和已安装的组件重复`);
+
 // 不能安装仓库里的一个版本 pkg 时抛出的异常
 function refusal(pkg: MarketPackage & { blocked: MarketBlock }): Error {
   const { blocked } = pkg;
   const at = `${pkg.name}@${pkg.version}`;
   switch (blocked.kind) {
+    case 'duplicate': return duplicated(at, blocked.ids);
     case 'unusable': return new UnusableError(unusableNpm(pkg, blocked.reason));
     case 'fresh': return new Error(blocked.until === null
       ? `仓库没有给出 ${at} 的发布时间，无法确认已发布满一天，不能安装`
@@ -406,15 +410,20 @@ export class ComponentManager {
     await (op.op === 'add' ? this.npmAdd(op.name, op.version) : this.npmRemove(op.name));
   }
 
+  // 仓库里一个包的信息，含能否安装：与已安装的组件重复的在这里补充，其余由 Market 给出。市场页和安装均以它为准
+  private async npmInfo(name: string, version?: string): Promise<MarketPackage> {
+    const info = await this.market.info(name, version);
+    const ids = info.content ? this.store.duplicates(name, componentsOf(info.content).map(c => c.id)) : [];
+    return ids.length ? { ...info, blocked: { kind: 'duplicate', ids } } : info;
+  }
+
   // 装之前按仓库里的包信息检查，安装后按包内清单复核；复核不合格时恢复到安装之前(见 Yarn.add)，设置不变。
-  // 组合包里的组件已由其他 npm 包或组件目录中的文件夹提供时不予安装，组件包的组件已经由 npm 组合包提供着时也不装；
   // 换版本后包里没有了的组件按卸载清理
   private async npmAdd(name: string, version: string): Promise<void> {
-    const info = await this.market.info(name, version);
+    const info = await this.npmInfo(name, version);
     if (info.blocked) throw refusal(info);
     const { content } = info;
     const wants = componentsOf(content).map(c => c.id);
-    this.refuseDuplicates(name, info.version, wants);
     const fresh = new Set(wants.filter(id => !this.store.has(id)));
     const had = this.store.packageIds(name);
     const before = this.sample();
@@ -434,14 +443,9 @@ export class ComponentManager {
     if (got.length !== wants.length || got.some(id => !wants.includes(id))) {
       throw new Error(`包里组件的 id ${got.join('、')} 和 package.json 写的 ${wants.join('、')} 不一致`);
     }
-    this.refuseDuplicates(name, version, got);
+    const ids = this.store.duplicates(name, got);
+    if (ids.length) throw duplicated(`${name}@${version}`, ids);
     return manifests;
-  }
-
-  // npm 包 name 里的组件 ids 已由别的来源提供时抛出异常：组合包看其他 npm 包和组件目录里的文件夹，组件包只看 npm 组合包
-  private refuseDuplicates(name: string, version: string, ids: readonly string[]): void {
-    const taken = isPackName(name) ? this.store.taken(ids, name) : this.store.packed(ids, name);
-    if (taken.length) throw new Error(`${name}@${version} 里的 ${taken.join('、')} 和已安装的组件重复`);
   }
 
   // 卸载包(不运行 yarn、不联网)，包内组件一并卸载，不能使用的包也相同
@@ -593,7 +597,7 @@ export class ComponentManager {
     ));
     ipc.handle(IPC.marketInfo, POLICY.marketInfo, (_e, name, version) => {
       if (typeof name !== 'string' || (version !== undefined && typeof version !== 'string')) return badArgs;
-      return this.market.info(name, version).then(pkg => ({ ok: true as const, pkg }), fail);
+      return this.npmInfo(name, version).then(pkg => ({ ok: true as const, pkg }), fail);
     });
     ipc.handle(IPC.storageCall, POLICY.storageCall, (_e, id, call) => {
       if (typeof id !== 'string') throw new Error('参数无效');

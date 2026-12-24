@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isGroup, rewrite } from '../../shared/groups.ts';
 import { everyServices } from '../../shared/manifest.ts';
+import { isPackName } from '../../shared/market.ts';
 import type { GroupItem, PackInfo, UnusablePackage } from '../../shared/public/components.ts';
 import type { Log } from '../logs.ts';
 import { insideDir } from '../paths.ts';
@@ -85,14 +86,11 @@ export class ComponentStore {
     return this.packList;
   }
 
-  // ids 里已经由组件目录里的文件夹(zip 装的)或 npm 包 except 以外的包提供的
-  taken(ids: readonly string[], except: string): string[] {
-    return ids.filter(id => this.held.get(id)?.some(({ source }) => source.kind !== 'npm' || source.name !== except));
-  }
-
-  // ids 里已经由 npm 包 except 以外的 npm 组合包提供的
-  packed(ids: readonly string[], except: string): string[] {
-    return ids.filter(id => this.packOf(id, except) !== undefined);
+  // npm 包 name 里的组件 ids 中已由别的来源安装、使该包不能安装的：组合包看其他 npm 包和组件目录里的文件夹(zip 装的)，
+  // 组件包只看其他 npm 组合包
+  duplicates(name: string, ids: readonly string[]): string[] {
+    if (!isPackName(name)) return ids.filter(id => this.packOf(id, name) !== undefined);
+    return ids.filter(id => this.held.get(id)?.some(({ source }) => source.kind !== 'npm' || source.name !== name));
   }
 
   // 提供组件 id 的 npm 组合包(except 以外的)的包名；没有时为 undefined

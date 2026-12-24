@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import './window-a-stub.ts';
 import type { ComponentForm, ComponentRow, MarketContent, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 
-const { cardOf, categoriesOf, categoryCounts, conflictsOf, found, listedMembers, membersOf, MEMBERS_SHOWN, replacedVersion, shownBy } = await import('../components/window-market/src/cards.ts');
+const { cardOf, categoriesOf, categoryCounts, found, listedMembers, membersOf, MEMBERS_SHOWN, replacedVersion, shownBy } = await import('../components/window-market/src/cards.ts');
 const { BROKEN_KEY } = await import('../components/_shared/window/unusable.ts');
 
 const summary = (id: string, form: ComponentForm, code: boolean, name = id): MarketSummary => ({ id, form, name, code });
@@ -128,26 +128,6 @@ test('市场的类别：组合包算「组合包」，也算它含的各种形�
   assert.deepEqual(shown({ state: 'installed' }), []);
   assert.deepEqual(cards.filter(c => found(c, '语音输入')).map(c => c.name), ['某家语音']);
   assert.deepEqual(cards.filter(c => found(c, 'pack-mixed')).map(c => c.name), ['混合']);
-});
-
-test('安装确认：单组件包的 id 属于从 npm 装的别的组合包时列出来；本地装的、别的单组件包、开发文件夹里的组合包、同一个包换版本不算', () => {
-  const one = 'foxpanel-component-one';
-  const conflicts = (id: string, rows: ComponentRow[]): string[] => conflictsOf(one, { kind: 'component', component: summary(id, 'service', true) }, rows).map(r => r.id);
-  assert.deepEqual(conflicts('v.tts', packRows('1.1.0')), ['v.tts']);
-  assert.deepEqual(conflicts('v.none', packRows('1.1.0')), []);
-  assert.deepEqual(conflicts('v.tts', [row('v.tts')]), []);
-  assert.deepEqual(conflicts('v.tts', [row('v.tts', { npm: 'foxpanel-component-old-tts' })]), []);
-  assert.deepEqual(conflicts('v.tts', [row('v.tts', { npm: one })]), []);
-  assert.deepEqual(conflicts('v.tts', [row('v.tts', { dev: true, pack: 'dev-pack' })]), []);
-});
-
-test('安装确认：组合包的成员和已装的别的来源的组件重复时列出来；同一个包换版本、开发文件夹不算', () => {
-  const conflicts = (rows: ComponentRow[]): string[] => conflictsOf(PACK.name, PACK.content, rows).map(r => r.id);
-  assert.deepEqual(conflicts(packRows('1.1.0')), []);
-  assert.deepEqual(conflicts([row('v.tts', { npm: 'foxpanel-component-old-tts' }), row('other')]), ['v.tts']);
-  assert.deepEqual(conflicts([row('v.asr')]), ['v.asr']);
-  assert.deepEqual(conflicts([row('v.asr', { dev: true })]), []);
-  assert.deepEqual(conflicts([row('v.asr', { pack: PACK.name })]), []);
 });
 
 test('安装确认：组合包按从 npm 装的这个包显示被替换的版本，单组件包按同 id 的组件，不能使用的也算；带程序的成员个数', () => {

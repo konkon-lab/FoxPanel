@@ -10,6 +10,7 @@ import { electron, FakeProcess, invoke, ipc, resetElectron, system, writeCompone
 import { readComponents } from '../src/main/components/settings.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentList, ComponentSettings, GroupItem, InstallResult } from '../src/shared/public/components.ts';
+import type { FoxApi } from '../src/shared/public/fox.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 import { ManualClock } from './manual-clock.ts';
 import { folderOf, packSummary, writePack, type PackFixture } from './pack-helpers.ts';
@@ -240,6 +241,55 @@ test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不
   const before = r.settings();
   assert.deepEqual(await addOne(), duplicate);
   assert.deepEqual([r.changed.length, r.settings(), r.manager.project.dependencies()], [changed, before, { [PACK]: '1.0.0' }]);
+});
+
+test('包详情给出不能安装的原因，和安装的结果一致：被开发文件夹覆盖的 npm 包里的同 id 组件算重复，重复的先于不适用于当前程序', async t => {
+  const other = 'foxpanel-pack-other';
+  const r = rig(t, dir => {
+    writePack(path.join(dir, 'node_modules', other), { members: ['test.tts'], pkg: other });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [other]: '1.0.0' } }));
+  });
+  r.manager.start();
+  electron.fork = noYarn;
+  await invoke(IPC.compSet, { kind: 'devMode', on: true });
+  electron.picked = { canceled: false, filePaths: [writeComponent(path.join(r.root, 'dev'), 'test.tts')] };
+  assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
+  assert.deepEqual((await r.list()).rows.map(x => [x.id, x.dev, x.npm]), [['test.tts', true, undefined]]);
+
+  const one = 'foxpanel-component-tts';
+  const docs: Record<string, object> = {
+    [PACK]: infoOf(PACK, { '1.0.0': packSummary(IDS), '1.1.0': packSummary(['test.main']) }),
+    [one]: infoOf(one, { '1.0.0': { id: 'test.tts', form: 'service', name: 'TTS', code: true } }),
+    [other]: infoOf(other, { '1.0.0': packSummary(['test.tts']) }),
+  };
+  t.mock.method(globalThis, 'fetch', (url: string) => Promise.resolve(new Response(JSON.stringify(docs[path.posix.basename(url)]))));
+  const blockedOf = async (name: string, version = '1.0.0'): Promise<unknown> => {
+    const info = await invoke(IPC.marketInfo, name, version) as Awaited<ReturnType<FoxApi['marketInfo']>>;
+    return info.ok ? info.pkg.blocked : info.error;
+  };
+  const duplicate = { kind: 'duplicate', ids: ['test.tts'] };
+  for (const name of [PACK, one]) {
+    assert.deepEqual(await blockedOf(name), duplicate);
+    assert.deepEqual(await invoke(IPC.compNpm, { op: 'add', name, version: '1.0.0' }), { ok: false, error: `${name}@1.0.0 里的 test.tts 和已安装的组件重复` });
+  }
+  // 同一个包更换版本、没有重复的版本可以安装
+  assert.deepEqual([await blockedOf(other), await blockedOf(PACK, '1.1.0')], [null, null]);
+  // 重复而又不适用于当前程序的版本
+  const old = infoOf(PACK, { '1.0.0': packSummary(IDS) }) as { versions: Record<string, object> };
+  docs[PACK] = { ...old, versions: { '1.0.0': { ...old.versions['1.0.0'], ...peers('^0.1.0') } } };
+  assert.deepEqual(await blockedOf(PACK), duplicate);
+});
+
+test('从源码运行：构建产物提供的同 id 组件不算重复，包详情和安装均不拒绝', async t => {
+  const r = rig(t, () => undefined, {}, true);
+  writePack(path.join(r.packs, 'x'), { pkg: 'foxpanel-pack-built', members: IDS });
+  r.manager.start();
+  registry(t, { '1.0.0': IDS });
+  electron.fork = fakeYarn({ members: IDS });
+  const info = await invoke(IPC.marketInfo, PACK) as Awaited<ReturnType<FoxApi['marketInfo']>>;
+  assert.equal(info.ok && info.pkg.blocked, null);
+  assert.deepEqual(await add(), { ok: true });
+  assert.deepEqual(r.manager.project.dependencies(), { [PACK]: '1.0.0' });
 });
 
 test('安装组合包失败(包内组件的 id 与摘要不一致)：设置没有保存过，分组和选用记录和装之前一样', async t => {

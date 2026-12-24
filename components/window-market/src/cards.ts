@@ -1,8 +1,8 @@
 // 市场页卡片的数据(纯函数)：每个包生成一张卡片(显示名、简介、类别、成员表、状态、「打开」的目标)，
-// 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的组件。
+// 左栏类别的计数和筛选，安装确认框里的成员表和被替换的版本。
 
 import { textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentForm, ComponentRow, Locale, MarketContent, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 import { formNameIn } from '../../_shared/window/i18n.ts';
 import { packKey } from '../../_shared/window/packs.ts';
 import { BROKEN_KEY, canUpdate } from '../../_shared/window/unusable.ts';
@@ -137,15 +137,6 @@ export interface Filter {
 }
 export function shownBy(c: Card, f: Filter): boolean {
   return (!f.category || categoriesOf(c).includes(f.category)) && (!f.state || c.state === f.state) && (!f.dataOnly || c.dataOnly);
-}
-
-// 安装内容为 content 的包 name 时与已安装组件重复的组件。
-// 组合包：同 id 的组件由别的 npm 包提供，或是本地装的(不是开发文件夹、不属于同名的组合包)；
-// 单组件包：同 id 的组件属于从 npm 装的别的组合包
-export function conflictsOf(name: string, content: MarketContent, rows: readonly ComponentRow[]): ComponentRow[] {
-  if (content.kind === 'component') return rows.filter(r => r.id === content.component.id && r.pack !== undefined && r.npm !== undefined && r.npm !== name);
-  const ids = content.pack.components.map(c => c.id);
-  return rows.filter(r => ids.includes(r.id) && (r.npm !== undefined ? r.npm !== name : !r.dev && r.pack !== name));
 }
 
 // 这个包已装的版本(确认框里「将替换已安装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件，不能使用的也算；

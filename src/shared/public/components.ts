@@ -68,9 +68,10 @@ export interface MarketVersion {
   reason: UnusableReason | null;
 }
 
-// 不能安装一个版本的原因：不能用于当前程序(unusable)；发布不满一天(fresh)，until 是可以安装的时间(ISO)，
-// 仓库没有给出发布时间时为 null
+// 不能安装一个版本的原因：包里 id 为 ids 的组件已由别的来源安装(duplicate)；不能用于当前程序(unusable)；
+// 发布不满一天(fresh)，until 是可以安装的时间(ISO)，仓库没有给出发布时间时为 null
 export type MarketBlock =
+  | { kind: 'duplicate'; ids: string[] }
   | { kind: 'unusable'; reason: UnusableReason }
   | { kind: 'fresh'; until: string | null };
 

@@ -1,7 +1,7 @@
 <!-- 市场页：标题行(刷新)；左栏按类别(各种形式和组合包)、状态(未安装 / 已安装 / 可更新)、纯数据筛选，带数量；右边搜索、排序和卡片
      (名字和已安装 / 可更新标记、作者、版本、更新时间、简介、类别、纯数据、月下载量；按钮是安装、更新或打开)。
      组合包一张卡片：包名、包简介、成员表(组件名和形式，标注主组件)、「组合包 · N 个组件」。
-     安装前显示确认框(许可证、发布者、被替换的版本、组合包的各组件、含程序的提示、不能用于当前程序的原因，以及包内组件与已安装组件重复时无法安装) -->
+     安装前显示确认框(许可证、发布者、被替换的版本、组合包的各组件、含程序的提示、不能安装的原因) -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NSelect } from 'naive-ui';
@@ -10,10 +10,9 @@ import { fox, locale, store } from '@konkon-lab/foxpanel-window';
 import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { blockText } from './block-text.ts';
-import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
+import { cardOf, categoryCounts, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
 import { comps } from '../../_shared/window/components-service.ts';
-import { formText, listText } from '../../_shared/window/i18n.ts';
-import { listedName } from '../../_shared/window/packs.ts';
+import { formText } from '../../_shared/window/i18n.ts';
 import { failureText } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import DialogBox from '../../_shared/window/DialogBox.vue';
@@ -119,9 +118,6 @@ const content = computed(() => confirming.value?.pkg.content ?? null);
 // 确认框里组合包的各组件(按要装的这个版本)；单组件包为空
 const members = computed(() => (content.value?.kind === 'pack' ? membersOf(content.value.pack, src.value) : []));
 const codeMembers = computed(() => members.value.filter(m => m.code).length);
-// 包内与已安装组件重复的组件(组合包的成员；单组件包为属于其他组合包的同 id 组件)：存在时无法安装
-const conflicts = computed(() => (confirming.value && content.value ? conflictsOf(confirming.value.item.name, content.value, store.comps.rows) : []));
-const blocked = computed(() => !confirming.value || confirming.value.pkg.blocked !== null || conflicts.value.length > 0);
 
 // 打开已安装的组件或组合包的详情，不能使用的包打开「加载失败」；组件管理没有启用时页面上没有对应的按钮
 function go(to: Target | null): void {
@@ -230,14 +226,13 @@ async function install(): Promise<void> {
             </li>
           </ul>
         </template>
-        <p v-if="conflicts.length" class="warn">{{ t(content?.kind === 'pack' ? 'mk.packConflict' : 'mk.inPack', { list: listText(conflicts.map(r => `${listedName(r)} [${r.id}]`)) }) }}</p>
-        <p v-else-if="confirming.pkg.blocked" class="warn">{{ blockText(confirming.item, confirming.pkg) }}</p>
+        <p v-if="confirming.pkg.blocked" class="warn">{{ blockText(confirming.item, confirming.pkg) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>
         <p v-else-if="content?.kind === 'component' && content.component.code" class="warn">{{ t('comp.codeWarn') }}</p>
       </div>
       <template #actions>
         <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>
-        <n-button type="primary" :disabled="blocked" @click="install">{{ t('comp.confirmInstall') }}</n-button>
+        <n-button type="primary" :disabled="confirming?.pkg.blocked !== null" @click="install">{{ t('comp.confirmInstall') }}</n-button>
       </template>
     </dialog-box>
   </div>
