@@ -49,7 +49,7 @@ const PROTOS = {
   candidate_list_from_index: 'int __cdecl rimeListFrom(uintptr_t s, void *it, int index)',
 } as const satisfies Partial<Record<(typeof RIME_API_METHODS)[number], string>>;
 
-const PTR_SIZE = 8;   // 指针的字节数(仅 64 位)
+const PTR_SIZE = 8;   // 指针的字节数(仅 64 位)；工作线程不能导入 _shared/ffi.ts
 // 函数表里第 index 个函数的偏移：表头的 data_size 按指针对齐，占一个指针的位置
 const tableOffset = (index: number): number => PTR_SIZE + PTR_SIZE * index;
 const MODULE_GET_API = PTR_SIZE * RIME_MODULE_FIELDS.indexOf('get_api');   // RimeModule 里 get_api 的偏移
