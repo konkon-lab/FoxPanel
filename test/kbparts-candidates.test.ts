@@ -1,13 +1,16 @@
+import { FakeElement } from './vue-dom.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { reactive, watch } from 'vue';
-import type { CandidateItem, ImePack, KeyboardState } from '@konkon-lab/foxpanel-sdk';
+import { nextTick, reactive, watch } from 'vue';
+import type { CandidateItem, ImePack, KeyboardState, OverlayOptions, PageServices } from '@konkon-lab/foxpanel-sdk';
 import { CandidateBook, type ReadCandidates } from '../components/candidates/src/book.ts';
 import { bookOf, countFit, fontKey } from '../components/candidates/src/ui.ts';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { applySnapshot } from '../src/panel/relay.ts';
+import { loadPage, type Parts } from './component-context.ts';
+
+const { default: candidates } = await import('../components/candidates/src/page.ts');
+const { default: textField } = await import('../components/textfield/src/page.ts');
 
 // 一排子元素：[起点, 长度]
 const strip = (room: number, items: [number, number][], axis: 'x' | 'y'): HTMLElement => ({
@@ -142,18 +145,37 @@ test('候选栏：候选或续取位置变化时更换目录，输入语言或�
   for (const stop of stops) stop();
 });
 
-// 源码里组件模板的根元素那一行(模板里第一个标签)
-function rootTag(file: string): string {
-  const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'components', file), 'utf8');
-  return /<template>\s*(<[^>]+>)/.exec(source)?.[1] ?? assert.fail(`${file} 里没有模板`);
-}
-
-test('候选栏、展开的候选、输入框：各自把输入语言写进自己根元素的 lang(字形跟输入语言)，宿主不替它们设', () => {
-  assert.equal(rootTag('candidates/src/Bar.vue'), '<div class="bar card" :lang="kb.mode.lang">');
-  assert.equal(rootTag('candidates/src/More.vue'), '<div class="more card" :lang="kb.mode.lang">');
-  assert.equal(rootTag('textfield/src/TextField.vue'), '<div class="field card" :lang="kb.mode.lang">');
-  // 页面宿主只给根元素和弹层设界面语言，不读输入状态
-  const source = (name: string): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'panel', name), 'utf8');
-  assert.match(source('look.ts'), /el\.lang = look\.locale;/);
-  assert.deepEqual(['look.ts', 'main.ts'].map(name => [...source(name).matchAll(/\.lang = /g)].length), [2, 0]);
+test('候选栏、展开的候选、输入框：根元素的 lang 为当前模式的文字语言，随模式变化，与界面语言无关；展开的候选覆盖外壳主体，点击空白处不关闭', async t => {
+  const pack = { ...EMPTY_KEYBOARD.pack, id: 'zh', lang: 'zh-Hans' };
+  const state = reactive<KeyboardState>({
+    ...EMPTY_KEYBOARD, uiLang: 'en', lang: 'zh', packs: [pack], pack, mode: { id: 'simplified', label: '简体', key: '简', lang: 'zh-Hans' }, candidates: words(0, 2),
+  });
+  const slots = { bar: new FakeElement('div'), field: new FakeElement('div'), more: new FakeElement('div') };
+  const opened: (OverlayOptions | undefined)[] = [];
+  let cleanup: (() => void) | void;
+  const provided: Parts<PageServices> = {
+    kb: { state, act: () => assert.fail('没有按键') },
+    i18n: { locale: 'en' },
+    overlay: { open: (render, options) => {
+      opened.push(options);
+      cleanup = render(slots.more as unknown as HTMLElement, () => undefined);
+      return () => { cleanup?.(); };
+    } },
+  };
+  const slot = (el: FakeElement): Parts<PageServices> => ({ slot: { mount: render => render(el as unknown as HTMLElement) ?? (() => undefined) } });
+  await loadPage(t, candidates, slot(slots.bar), { provided });
+  await loadPage(t, textField, slot(slots.field), { provided });
+  const toggle = async (): Promise<void> => {
+    slots.bar.byClass('toggle')[0]?.fire('mousedown');
+    await nextTick();
+  };
+  const langs = (): unknown[] => ['bar', 'more', 'field'].map(name => Object.values(slots).flatMap(el => el.byClass(name)).map(el => el.attrs.get('lang')));
+  assert.deepEqual([langs(), opened], [[['zh-Hans'], [], ['zh-Hans']], []]);
+  await toggle();
+  assert.deepEqual([langs(), opened], [[['zh-Hans'], ['zh-Hans'], ['zh-Hans']], [{ cover: 'body', dismiss: false }]]);
+  state.mode = { id: 'traditional', label: '繁体', key: '繁', lang: 'zh-Hant' };
+  await nextTick();
+  assert.deepEqual(langs(), [['zh-Hant'], ['zh-Hant'], ['zh-Hant']]);
+  await toggle();
+  assert.deepEqual([langs(), opened.length], [[['zh-Hant'], [], ['zh-Hant']], 1]);
 });

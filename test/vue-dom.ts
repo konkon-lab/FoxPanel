@@ -76,6 +76,10 @@ export class FakeElement extends Target {
   hidden = false;
   clientWidth = 0;
   clientHeight = 0;
+  offsetLeft = 0;
+  offsetTop = 0;
+  offsetWidth = 0;
+  offsetHeight = 0;
   rect = { left: 0, top: 0 };   // getBoundingClientRect 的结果
 
   constructor(tag: string) {
@@ -103,6 +107,10 @@ export class FakeElement extends Target {
     return this.rect;
   }
 
+  get children(): FakeElement[] {
+    return this.childNodes.filter(n => n instanceof FakeElement);
+  }
+
   get classes(): string[] {
     return this.className.split(' ').filter(Boolean);
   }
@@ -121,6 +129,8 @@ export class FakeElement extends Target {
 class FakeSvg extends FakeElement {}
 
 class FakeDocument extends Target {
+  readonly fonts = new Target();
+
   createElement(tag: string): FakeElement {
     return new FakeElement(tag);
   }
