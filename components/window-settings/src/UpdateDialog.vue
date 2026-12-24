@@ -6,14 +6,16 @@
      是否显示、左下角文字和主按钮由 update-view.ts 决定；没有新版本时框内为空，外框保留到关闭动画结束 -->
 <script setup lang="ts">
 import { computed } from 'vue';
-import { NButton, NModal } from 'naive-ui';
+import { NButton } from 'naive-ui';
 import { fox, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import { dismissed, skipped } from './skipped.ts';
 import { progressOf, promptButtonOf, promptOf, releaseOf } from './update-view.ts';
+import DialogFrame from '../../_shared/window/DialogFrame.vue';
 
 const release = computed(() => releaseOf(store.update));
 const show = computed(() => promptOf(release.value, dismissed.value, skipped.value));
+const title = computed(() => (release.value ? t('upd.found', { v: release.value.version }) : ''));
 // 标题下方一行：当前版本，有发布日期时附于其后
 const about = computed(() => {
   const current = t('upd.current', { v: store.version });
@@ -35,12 +37,12 @@ function onButton(): void {
 </script>
 
 <template>
-  <n-modal :show="show" :mask-closable="true" :auto-focus="false" @update:show="(v: boolean) => !v && later()">
-    <div class="dialog" role="dialog" aria-labelledby="update-title" aria-modal="true">
+  <dialog-frame :show="show" :label="title" width="min(80vw, 1280px)" :auto-focus="false" @update:show="(v: boolean) => !v && later()">
+    <div class="body">
       <template v-if="release">
         <header>
           <div class="head">
-            <h2 id="update-title">{{ t('upd.found', { v: release.version }) }}</h2>
+            <h2>{{ title }}</h2>
             <p class="current">{{ about }}</p>
           </div>
           <n-button v-if="release.url" text type="primary" @click="fox.openExternal(release.url)">{{ t('upd.releasePage') }}</n-button>
@@ -71,25 +73,19 @@ function onButton(): void {
         </footer>
       </template>
     </div>
-  </n-modal>
+  </dialog-frame>
 </template>
 
 <style scoped>
-.dialog {
-  width: min(80vw, 1280px);
-  height: min(80vh, 860px);
-  min-height: 320px;
-  max-height: calc(100vh - 32px);
-  box-sizing: border-box;
+/* 高度均已扣除外框上下边线的 2px */
+.body {
+  height: calc(min(80vh, 860px) - 2px);
+  min-height: 318px;
+  max-height: calc(100vh - 34px);
   padding: 32px 40px;
   display: flex;
   flex-direction: column;
   gap: 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 16px 40px rgba(17, 24, 39, 0.2);
 }
 header {
   display: flex;

@@ -4,7 +4,7 @@
      安装前显示确认框(许可证、发布者、被替换的版本、组合包的各组件、含程序的提示、不能用于当前程序的原因，以及包内组件与已安装组件重复时无法安装) -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { NButton, NModal, NSelect } from 'naive-ui';
+import { NButton, NSelect } from 'naive-ui';
 import { Download, Package, Puzzle, RefreshCcw, Search } from '@lucide/vue';
 import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
@@ -15,6 +15,7 @@ import { formText } from '../../_shared/window/i18n.ts';
 import { listedName } from '../../_shared/window/packs.ts';
 import { failureText, reasonText } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
+import DialogBox from '../../_shared/window/DialogBox.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
 
 const stateName = (st: State): string => t(`mk.state.${st}`);
@@ -229,9 +230,11 @@ async function install(): Promise<void> {
       </div>
     </main>
 
-    <n-modal v-model:show="show" @after-leave="confirming = null">
-      <div v-if="confirming" class="dialog" role="dialog" :aria-label="t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version })">
-        <h2>{{ t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version }) }}</h2>
+    <dialog-box
+      v-model:show="show" :title="confirming ? t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version }) : ''" width="480px"
+      @after-leave="confirming = null"
+    >
+      <div v-if="confirming" class="body">
         <p class="meta">{{ t('mk.from', { pkg: confirming.item.name, license: confirming.pkg.license || '—', who: confirming.item.publisher || '—' }) }}</p>
         <p v-if="replaces !== null" class="meta">{{ t('mk.replaces', { version: replaces }) }}</p>
         <template v-if="members.length">
@@ -249,12 +252,12 @@ async function install(): Promise<void> {
         <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>
         <p v-else-if="!members.length && confirming.pkg.component?.code" class="warn">{{ t('mk.codeWarn') }}</p>
-        <footer>
-          <n-button quaternary @click="show = false">{{ t('mk.cancel') }}</n-button>
-          <n-button type="primary" :disabled="blocked" @click="install">{{ t('mk.install') }}</n-button>
-        </footer>
       </div>
-    </n-modal>
+      <template #actions>
+        <n-button quaternary @click="show = false">{{ t('mk.cancel') }}</n-button>
+        <n-button type="primary" :disabled="blocked" @click="install">{{ t('mk.install') }}</n-button>
+      </template>
+    </dialog-box>
   </div>
 </template>
 
@@ -386,9 +389,6 @@ async function install(): Promise<void> {
   padding: 12px 24px 0;
   font-size: 12px;
   color: var(--text-secondary);
-}
-.dialog .meta {
-  padding: 0;
 }
 .error {
   margin: 12px 24px 0;
@@ -551,29 +551,18 @@ async function install(): Promise<void> {
   text-align: center;
   color: var(--text-secondary);
 }
-.dialog {
-  width: min(480px, calc(100vw - 48px));
-  box-sizing: border-box;
+/* 安装确认框的正文 */
+.body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 20px 24px;
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--text);
+  margin-top: 12px;
 }
-.dialog h2 {
-  margin: 0 0 4px;
-  font-size: 16px;
+.body .meta {
+  padding: 0;
 }
 .warn {
   margin: 4px 0 0;
   color: var(--warning);
-}
-.dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
 }
 </style>

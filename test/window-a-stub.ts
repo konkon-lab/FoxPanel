@@ -26,19 +26,26 @@ export const store = reactive({
 // 主窗口的页面登记表：没有页面
 export const windows = reactive({ pages: [] as { id: string; owner: string }[] });
 
-// 当前页面和页面里的位置，没有离开检查
+// 当前页面和页面里的位置；beforeNavigate 登记了离开检查时，openPage 由它决定是否跳转
 export const nav = reactive({ page: '', at: null as string | null });
+type LeaveCheck = (next: { page: string; at: string | null }, proceed: () => void) => void;
+let leaveCheck: LeaveCheck | undefined;
 export function openPage(page: string, at: string | null = null): void {
-  Object.assign(nav, { page, at });
+  const proceed = (): void => { Object.assign(nav, { page, at }); };
+  if (leaveCheck) leaveCheck({ page, at }, proceed);
+  else proceed();
 }
-export const beforeNavigate = () => (): void => undefined;
+export function beforeNavigate(check: LeaveCheck): () => void {
+  leaveCheck = check;
+  return () => { if (leaveCheck === check) leaveCheck = undefined; };
+}
 
 // fox.compSet 收到的改动、fox.compRemove 收到的组件 id、fox.compRemoveUnusable 收到的文件夹、fox.compNpm 收到的操作，和它们下一次的答复
 export const patches: ComponentPatch[] = [];
 export const removed: string[] = [];
 export const removedFolders: string[] = [];
 export const npmOps: NpmOp[] = [];
-export const reply: { next: ComponentResult } = { next: { ok: true } };
+export const reply: { next: ComponentResult | Promise<ComponentResult> } = { next: { ok: true } };
 export const fox = {
   compSet(patch: ComponentPatch): Promise<ComponentResult> {
     patches.push(patch);

@@ -1,6 +1,6 @@
 // 把日志框、依赖图、设置页的虚拟麦克风一节、版本一行和配置项一行、新版本弹窗挂载到模拟渲染器上测试(fake-nodes.ts)。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 load() 加载；
-// 设置组件里的 naive-ui 也是这个文件(下面的 NButton、NModal、NInput)。
+// 设置组件和共用零件里的 naive-ui 也是这个文件(下面的 NButton、NModal、NInput)。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -73,7 +73,7 @@ export const setConfig = (): void => undefined;
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === '@konkon-lab/foxpanel-window') return { url: import.meta.url, shortCircuit: true };
-    if (specifier === 'naive-ui' && context.parentURL?.includes('/window-settings/src/')) return { url: import.meta.url, shortCircuit: true };
+    if (specifier === 'naive-ui' && /\/(?:window-settings\/src|_shared\/window)\//.test(context.parentURL ?? '')) return { url: import.meta.url, shortCircuit: true };
     return nextResolve(specifier, context);
   },
 });

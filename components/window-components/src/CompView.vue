@@ -3,7 +3,7 @@
      其他组件添加的节(components 服务的登记表 sections)。一个实例只对应一个组件，切换组件时由组件页重新创建 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef } from 'vue';
-import { NButton, NModal } from 'naive-ui';
+import { NButton } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
 import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
@@ -26,6 +26,7 @@ import PaneView from './PaneView.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
+import DialogBox from '../../_shared/window/DialogBox.vue';
 import Notice from '../../_shared/window/Notice.vue';
 import { formName, formNameIn } from '../../_shared/window/i18n.ts';
 import { keyed } from '../../_shared/window/keyed.ts';
@@ -291,17 +292,17 @@ const hasNotices = computed(() => {
     </detail-section>
 
     <template #dialogs>
-      <n-modal :show="pendingLeave !== null" :close-on-esc="!saving" :mask-closable="!saving" @update:show="(v: boolean) => !v && finishLeave(false)">
-        <div class="leave-dialog" role="dialog" aria-modal="true" aria-labelledby="component-leave-title" aria-describedby="component-leave-description">
-          <h2 id="component-leave-title">{{ t('cp.leaveTitle') }}</h2>
-          <p id="component-leave-description">{{ t('cp.leaveBody', { name: nameOf(row) }) }}</p>
-          <footer>
-            <n-button quaternary :disabled="!!saving" @click="finishLeave(false)">{{ t('cp.stay') }}</n-button>
-            <n-button type="error" secondary :disabled="!!saving" @click="finishLeave(true)">{{ t('cp.discard') }}</n-button>
-            <n-button type="primary" :loading="!!saving" :disabled="!!saving" @click="saveAndLeave">{{ t('cp.saveAndLeave') }}</n-button>
-          </footer>
-        </div>
-      </n-modal>
+      <dialog-box
+        :show="pendingLeave !== null" :title="t('cp.leaveTitle')" :close-on-esc="!saving" :mask-closable="!saving"
+        aria-describedby="component-leave-description" @update:show="(v: boolean) => !v && finishLeave(false)"
+      >
+        <p id="component-leave-description" class="leave">{{ t('cp.leaveBody', { name: nameOf(row) }) }}</p>
+        <template #actions>
+          <n-button quaternary :disabled="!!saving" @click="finishLeave(false)">{{ t('cp.stay') }}</n-button>
+          <n-button type="error" secondary :disabled="!!saving" @click="finishLeave(true)">{{ t('cp.discard') }}</n-button>
+          <n-button type="primary" :loading="!!saving" :disabled="!!saving" @click="saveAndLeave">{{ t('cp.saveAndLeave') }}</n-button>
+        </template>
+      </dialog-box>
       <ask-dialog v-model:show="renaming" :title="t('cp.rename')" :body="t('cp.renameDesc')" :input="store.settings.components.names[row.id] ?? ''" :ok="t('cp.apply')" @ok="rename" />
       <pack-remove v-if="pack" v-model:show="removing" :pack="pack" @ok="remove" />
       <ask-dialog
@@ -361,29 +362,10 @@ const hasNotices = computed(() => {
   border-radius: var(--radius);
   background: var(--surface);
 }
-.leave-dialog {
-  width: min(440px, calc(100% - 32px));
-  padding: 20px 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.18);
-}
-.leave-dialog h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 600;
-}
-.leave-dialog p {
-  margin: 0 0 16px;
+/* 离开确认框的说明 */
+.leave {
+  margin: 0;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
-}
-.leave-dialog footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
 }
 </style>

@@ -2,7 +2,8 @@
      items 是正文下方逐行列出的条目(名字和右边的小字)，foot 是列表下面的一行小字 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { NButton, NInput, NModal } from 'naive-ui';
+import { NButton, NInput } from 'naive-ui';
+import DialogBox from './DialogBox.vue';
 import { t } from './i18n.ts';
 
 const props = defineProps<{
@@ -22,38 +23,21 @@ function confirm(): void {
 </script>
 
 <template>
-  <n-modal v-model:show="show" :auto-focus="input !== undefined">
-    <div class="dialog" role="dialog" :aria-label="title">
-      <h2>{{ title }}</h2>
-      <p v-if="body">{{ body }}</p>
-      <ul v-if="items?.length" class="items">
-        <li v-for="(x, i) in items" :key="i"><span>{{ x.label }}</span><small v-if="x.note">{{ x.note }}</small></li>
-      </ul>
-      <p v-if="foot" class="foot">{{ foot }}</p>
-      <n-input v-if="input !== undefined" v-model:value="text" :aria-label="title" @keydown.enter="confirm" />
-      <footer>
-        <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>
-        <n-button :type="danger ? 'error' : 'primary'" @click="confirm">{{ ok }}</n-button>
-      </footer>
-    </div>
-  </n-modal>
+  <dialog-box v-model:show="show" :title="title" :auto-focus="input !== undefined">
+    <p v-if="body">{{ body }}</p>
+    <ul v-if="items?.length" class="items">
+      <li v-for="(x, i) in items" :key="i"><span>{{ x.label }}</span><small v-if="x.note">{{ x.note }}</small></li>
+    </ul>
+    <p v-if="foot" class="foot">{{ foot }}</p>
+    <n-input v-if="input !== undefined" v-model:value="text" :aria-label="title" @keydown.enter="confirm" />
+    <template #actions>
+      <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>
+      <n-button :type="danger ? 'error' : 'primary'" @click="confirm">{{ ok }}</n-button>
+    </template>
+  </dialog-box>
 </template>
 
 <style scoped>
-.dialog {
-  width: 440px;
-  padding: 20px 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.18);
-}
-h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 600;
-}
 p {
   margin: 0 0 16px;
   color: var(--text-secondary);
@@ -85,11 +69,5 @@ p {
 }
 .foot {
   margin: 0;
-}
-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
 }
 </style>

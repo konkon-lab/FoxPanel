@@ -2,9 +2,10 @@
      顶部的路径可返回上层；可以新建文件夹；确定 = 选当前所在的文件夹 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { NButton, NModal } from 'naive-ui';
+import { NButton } from 'naive-ui';
 import { Folder, FolderPlus, X } from '@lucide/vue';
 import { fox } from '@konkon-lab/foxpanel-window';
+import DialogFrame from './DialogFrame.vue';
 import { t } from './i18n.ts';
 
 const props = defineProps<{ show: boolean; value: string; title: string }>();
@@ -69,8 +70,8 @@ function ok(): void {
 </script>
 
 <template>
-  <n-modal :show="show" :auto-focus="false" @update:show="(v: boolean) => emit('update:show', v)">
-    <div class="picker" role="dialog" :aria-label="title">
+  <dialog-frame :show="show" :label="title" width="560px" :auto-focus="false" @update:show="(v: boolean) => emit('update:show', v)">
+    <div class="picker">
       <header>
         <h2>{{ title }}</h2>
         <button type="button" class="x" :title="t('comp.cancel')" :aria-label="t('comp.cancel')" @click="close"><x :size="16" /></button>
@@ -103,19 +104,13 @@ function ok(): void {
         </span>
       </footer>
     </div>
-  </n-modal>
+  </dialog-frame>
 </template>
 
 <style scoped>
 .picker {
-  width: 560px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.18);
 }
 header {
   display: flex;

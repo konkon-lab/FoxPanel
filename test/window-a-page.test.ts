@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
-import type { ComponentRow, Manifest, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentResult, ComponentRow, Manifest, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
-import { nav, patches, removedFolders, store } from './window-a-stub.ts';
+import { nav, openPage, patches, removedFolders, reply, store } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -77,6 +77,64 @@ test('组件详情：切换组件后，上一个组件的控件迟到的提交�
   await flush();
   assert.deepEqual(shown(root), { sound: false, provider: 'x.synth', fast: false });
   assert.equal(button(root, 'cp.save').props['disabled'], true);
+});
+
+test('组件详情：有未保存的设置时跳转，询问是否离开：留下时保留草稿，放弃时不保存，保存完成后离开；保存期间按钮不可点击，按 Esc 和点击遮罩不关闭', async () => {
+  const root = await open([row('x.demo', { settings: [toggle('sound')], config: { sound: false } }), row('x.other')], 'x.demo');
+  const dialog = (): FakeNode | undefined => byTag(root, 'n-modal')[0];
+  const answers = (): FakeNode[] => byTag(dialog() ?? assert.fail('没有询问'), 'n-button');
+  const leave = async (): Promise<void> => {
+    openPage('components', 'x.other');
+    await flush();
+  };
+  fire(field(root, 'sound'), 'onUpdate', true);
+  await leave();
+  const [asked, card] = [dialog()!, byTag(dialog()!, 'div')[0]!];
+  assert.deepEqual([card.props['role'], card.props['aria-label'], answers().map(textOf)], ['dialog', 'cp.leaveTitle', ['cp.stay', 'cp.discard', 'cp.saveAndLeave']]);
+  assert.equal(textOf(byTag(asked, 'p').find(n => n.props['id'] === asked.props['aria-describedby'])!), 'cp.leaveBody');
+  assert.deepEqual([asked.props['close-on-esc'], asked.props['mask-closable']], [true, true]);
+
+  fire(answers()[0]!, 'onClick');
+  await flush();
+  assert.deepEqual([dialog(), nav.at, shown(root)], [undefined, 'x.demo', { sound: true }]);
+
+  // 保存未得到答复时
+  let answer = (_r: ComponentResult): void => undefined;
+  reply.next = new Promise(r => { answer = r; });
+  undo.push(() => { reply.next = { ok: true }; });
+  await leave();
+  fire(answers()[2]!, 'onClick');
+  await flush();
+  assert.deepEqual([dialog()!.props['close-on-esc'], dialog()!.props['mask-closable'], answers().map(n => n.props['disabled'])], [false, false, [true, true, true]]);
+  assert.equal(nav.at, 'x.demo');
+  answer({ ok: true });
+  await flush();
+  assert.deepEqual([dialog(), nav.at, patches], [undefined, 'x.other', [{ kind: 'configs', id: 'x.demo', values: { sound: true } }]]);
+
+  // 放弃
+  nav.at = 'x.demo';
+  await flush();
+  fire(field(root, 'sound'), 'onUpdate', true);
+  await leave();
+  fire(answers()[1]!, 'onClick');
+  await flush();
+  assert.deepEqual([dialog(), nav.at, patches.length], [undefined, 'x.other', 1]);
+});
+
+test('共用的对话框：标题同时是对话框的名称，宽度默认 440px，按钮排在正文之后；其余的属性和关闭完成的通知均交给弹窗', async () => {
+  const seen: unknown[] = [];
+  const DialogBox = await load('../components/_shared/window/DialogBox.vue');
+  const dialogOf = (more: Record<string, unknown>): FakeNode => byTag(mount(defineComponent({
+    setup: () => () => h(DialogBox, { show: true, title: '标题', ...more }, { default: () => h('p', '正文'), actions: () => h('n-button', '确定') }),
+  })), 'n-modal')[0]!;
+  const card = (modal: FakeNode): unknown[] => ['role', 'aria-modal', 'aria-label', 'style'].map(k => byTag(modal, 'div')[0]!.props[k]);
+
+  assert.deepEqual(card(dialogOf({})), ['dialog', 'true', '标题', { width: '440px' }]);
+  const modal = dialogOf({ width: '480px', 'auto-focus': false, 'onUpdate:show': (v: boolean) => seen.push(v), onAfterLeave: () => seen.push('closed') });
+  assert.deepEqual([card(modal)[3], modal.props['auto-focus'], textOf(modal)], [{ width: '480px' }, false, '标题正文确定']);
+  fire(modal, 'onUpdate:show', false);
+  fire(modal, 'onAfterLeave');
+  assert.deepEqual(seen, [false, 'closed']);
 });
 
 test('组件树：组件放到组合包上时排在整个包旁边，搜索后领头的组件未显示时也一样；包放到自己上时位置不变', async () => {
