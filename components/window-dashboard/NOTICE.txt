@@ -1,0 +1,404 @@
+tips.jsonl 是仪表盘标语的句子。level 为 rare、epic、legendary 的句子由本项目编写，按本项目的 MIT 许可证分发；
+level 为 normal 的句子选自以下来源，其中格言、古诗文和名言不带书名和作者。
+
+
+一、MIT 许可证(许可证全文见第五节)
+
+chinese-xinhua，歇后语                 https://github.com/pwxcoo/chinese-xinhua
+    Copyright (c) 2018 PWXCOO
+chinese-poetry，诗经、论语、孟子、唐诗三百首、千家诗、宋词三百首、增广贤文、朱子家训、幽梦影
+                                       https://github.com/chinese-poetry/chinese-poetry
+    Copyright (c) 2016 JackeyGao
+soul                                   https://github.com/wwcxjun/soul
+    Copyright (c) 2020 wwcxjun
+sour-quotes                            https://github.com/wangzi5151/sour-quotes
+    Copyright (c) 2026 sour-quotes contributors
+official_joke_api                      https://github.com/15Dkatz/official_joke_api
+    Copyright (c) 2022 David Katz
+dadjokes                               https://github.com/yesinteractive/dadjokes
+    Copyright (c) 2020 Yes Interactive, LLC
+commitment                             https://github.com/ngerakines/commitment
+    Copyright (c) 2010-2024 Nick Gerakines
+JokeKappa                              https://github.com/vinta/JokeKappa
+    Copyright (c) 2017 CodeTengu
+
+
+二、CC0 1.0( https://creativecommons.org/publicdomain/zero/1.0/ )
+
+Corpora                                https://github.com/dariusk/corpora
+factbook.json                          https://github.com/factbook/factbook.json
+
+
+三、公有领域
+
+A Polyglot of Foreign Proverbs，Henry G. Bohn 编
+                                       https://www.gutenberg.org/ebooks/51090
+Dictionary of Quotations from Ancient and Modern, English and Foreign Sources，James Wood 编
+                                       https://www.gutenberg.org/ebooks/48105
+道德经、孙子兵法、荀子、庄子、韩非子、名贤集、小儿语、传习录、呻吟语、菜根谭、小窗幽记、围炉夜话、格言联璧
+                                       https://zh.wikisource.org/
+
+
+四、署名许可证
+
+Facts by Factcovery (https://www.factcovery.com)
+    CC BY 4.0( https://creativecommons.org/licenses/by/4.0/ )，数据取自 https://github.com/comficker/factcovery-facts ，
+    选用其中一部分事实的标题和摘要，文字未作修改。
+
+Tatoeba (https://tatoeba.org)
+    CC BY 2.0 FR( https://creativecommons.org/licenses/by/2.0/fr/ )，文字未作修改。选用的句子列在第六节，各行是句子的编号、作者(「-」表示网站未记录作者)和内容，
+    句子的页面是 https://tatoeba.org/sentences/show/<编号> 。
+
+
+五、MIT 许可证全文(第一节的各项)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+六、Tatoeba 的句子
+
+2343  Zifre  We learn from experience that men never learn anything from experience.
+5168  mookeee  ローマは一日にして成らず。
+74482  fcbond  知恵は小出しにせよ。
+75859  wakatyann630  敵に塩を送る。
+76335  mookeee  瓜のつるに茄子はならぬ。
+77078  arnab  藪をつついてヘビを出す。
+77079  mookeee  蓼食う虫も好き好き。
+77080  KK_kaku_  艱難汝を玉にす。
+77083  mookeee  羹に懲りて膾を吹く
+77232  mookeee  六十の手習い。
+77389  arnab  労なくして益なし。
+77452  mookeee  恋とせきとは隠せない。
+77725  mookeee  類は友を呼ぶ。
+77819  mookeee  良薬は口に苦し。
+78203  mookeee  旅の恥はかきすて。
+78260  mookeee  流れを渡っている間に馬を取り替えるな。
+78427  -  嵐の後には凪が来る。
+78600  mookeee  来年のことを言えば鬼が笑う。
+79149  tommy__san  雄弁は銀、沈黙は金。
+79446  small_snow  油断大敵。
+79460  small_snow  柳の枝に雪折れなし。
+79461  small_snow  柳の下の泥鰌。
+79777  KK_kaku_  門前の小僧習わぬ経を読む。
+79884  small_snow  餅は餅屋。
+80399  small_snow  明日は明日の風が吹く。
+80442  small_snow  明日は我が身。
+80817  Blanka_Meduzo  名を捨てて実を取る。
+83460  KK_kaku_  壁に耳あり障子に目あり。
+83629  DanaDescalza  聞くは一時の恥、聞かぬは一生の恥。
+83841  small_snow  仏の顔も三度。
+83870  small_snow  腹が減っては戦ができぬ。
+83968  small_snow  風邪は万病の元。
+84263  small_snow  武士は食わねど高楊枝。
+84282  small_snow  負けるが勝ち。
+84955  small_snow  富は一生の宝、知は万代の宝。
+85345  tommy__san  病は気から。
+121609  -  馬を水際まで連れて行くことは出来るが、水を飲ませることは出来ない。
+121984  KK_kaku_  猫に九生あり。
+122909  -  日の照るうちに干し草を作れ。
+123044  bunbuku  二度あることは三度ある。
+123046  KK_kaku_  二兎を追う者は一兎をも得ず。
+124117  small_snow  当たって砕けろ。
+124949  KK_kaku_  転石苔を生ぜず。
+124963  verbum  転ばぬ先の杖。
+125244  mookeee  鉄は熱いうちに打て。
+125924  small_snow  長い物には巻かれろ。
+126220  bunbuku  朝起きは三文の徳。
+126918  KK_kaku_  地獄の沙汰も金次第。
+127077  tommy__san  知らぬが仏。
+127363  small_snow  短気は損気。
+137536  small_snow  大山鳴動してねずみ一匹。
+137924  small_snow  待てば海路の日和あり。
+138951  small_snow  恋は盲目。
+139145  fengrim  急がば回れ。
+140230  KK_kaku_  憎まれっ子世に憚る。
+141055  mookeee  船頭多くして船、山に登る。
+141428  archer_root  千里の道も一歩から。
+142573  -  青菜に塩。
+143903  tommy_san  塵も積もれば山となる。
+144198  KK_kaku_  人事を尽くして天命を待つ。
+144583  KK_kaku_  人の痛いのは三年でも辛抱する。
+144626  small_snow  人の噂も七十五日。
+144634  KK_kaku_  人のふり見て我がふり直せ。
+145943  bunbuku  触らぬ神に祟りなし。
+146063  tommy__san  情けは人のためならず。
+146358  small_snow  笑う門には福来る。
+146363  small_snow  笑いは百薬の長。
+147102  KK_kaku_  将を射んと欲すれば先ず馬を射よ。
+147441  KK_kaku_  暑さ寒さも彼岸まで。
+147765  tommy_san  出る杭は打たれる。
+148068  verbum  十人十色。
+148096  small_snow  住めば都。
+148159  bunbuku  習うより慣れろ。
+148171  small_snow  終わり良ければ全て良し。
+148483  tommy_san  朱に交われば赤くなる。
+148682  small_snow  取らぬ狸の皮算用。
+148908  KK_kaku_  蛇の道は蛇。
+149592  KK_kaku_  失敗は成功のもと。
+149675  small_snow  蒔かぬ種は生えぬ。
+149915  -  自分のものならガチョウも白鳥に見える。
+168119  small_snow  死中に活を求める。
+171971  KK_kaku_  今日の一針、明日の十針。
+173582  small_snow  攻撃は最大の防御。
+173604  small_snow  弘法筆を選ばず。
+173605  tommy_san  弘法も筆の誤り。
+173900  -  口数が少ないほど、訂正も早くできる。
+173923  KK_kaku_  口は災いの元。
+174066  KK_kaku_  光陰矢の如し。
+174511  small_snow  枯れ木も山のにぎわい。
+174747  KK_kaku_  言わぬが花。
+175191  small_snow  見ざる聞かざる言わざる。
+175233  KK_kaku_  犬も歩けば棒に当たる。
+175469  small_snow  健康は富にまさる。
+175710  small_snow  血は水よりも濃し。
+182372  KK_kaku_  窮鼠猫を噛む。
+182382  KK_kaku_  泣き面に蜂。
+182588  Blanka_Meduzo  急いては事を仕損じる。
+182943  small_snow  亀の甲より年の功。
+182945  small_snow  鬼の目にも涙。
+182946  KK_kaku_  鬼の居ぬ間に洗濯。
+182947  small_snow  鬼に金棒。
+184104  -  渇しても盗泉の水は飲まず。
+185457  KK_kaku_  会うは別れの始め。
+186516  small_snow  過ぎたるは及ばざるが如し。
+186770  mookeee  河童の川流れ。
+188417  blay_paul  牡丹餅で腰打つ。
+188721  xtofu80  猿も木から落ちる。
+189505  small_snow  嘘も方便。
+189526  tommy__san  雨降って地固まる。
+190003  -  鰯の頭も信心から。
+190232  small_snow  一年の計は元旦にあり。
+190287  KK_kaku_  一難去ってまた一難。
+190377  nihonjin  一石二鳥。
+190438  small_snow  一寸先は闇。
+190439  small_snow  一寸の虫にも五分の魂。
+190729  mookeee  井の中の蛙、大海を知らず。
+190864  small_snow  医者の不養生。
+190982  KK_kaku_  衣食足りて礼節を知る。
+191246  bunbuku  案ずるより産むが易し。
+191312  tommy_san  安物買いの銭失い。
+191400  small_snow  悪銭身に付かず。
+199328  mookeee  ない袖は振れぬ。
+226121  small_snow  かわいさ余って憎さ百倍。
+226122  mookeee  かわいい子には旅をさせよ。
+227747  KK_kaku_  驕る平家は久しからず。
+329760  tatoerique  蛙の子は蛙。
+339720  sysko  入乡随俗。
+344748  zhouj1955  実るほど頭を垂れる稲穂かな。
+349096  zipangu  Verba volant, scripta manent.
+349905  human600  Tempus fugit.
+353188  zipangu  郷に入っては郷に従え。
+354110  zipangu  灯台下暗し。
+368973  zipangu  Barba non facit philosophum.
+369491  MUIRIEL  Alea iacta est.
+369499  MUIRIEL  Finis coronat opus.
+369505  MUIRIEL  Non scholae, sed vitae discimus.
+369532  MUIRIEL  Si vis amari, ama!
+369540  MUIRIEL  Veni, vidi, vici.
+369549  MUIRIEL  Ars longa, vita brevis.
+369553  MUIRIEL  Audaces fortuna iuvat.
+369561  MUIRIEL  Dum spiro, spero.
+369593  MUIRIEL  Manus manum lavat.
+369688  zipangu  Historia vitae magistra.
+370856  reiji  恋の病に薬なし。
+370858  reiji  虎穴に入らずんば虎子を得ず。
+370863  reiji  万事は夢。
+379198  pullnosemans  Carpe diem.
+379223  Amygdale  Cogito, ergo sum.
+381287  pullnosemans  Dimidium facti qui coepit habet.
+389629  khornetto  豚も煽てりゃ木に登る。
+390021  Scott  巧言令色、鮮なし仁。
+390036  Scott  猫は三年の恩を三日で忘れる、犬は三日飼えば三年恩を忘れぬ。
+391949  Scott  Festina lente.
+398039  pullnosemans  Ama me, ama canem meum.
+401620  cburgmer  己所不欲，勿施于人。
+404020  zipangu  Aliquando bonus dormitat Homerus.
+408959  Uyturk  功到自然成。
+416288  Scott  背に腹はかえられない。
+416537  Scott  挨拶より円札。
+423242  Pfirsichbaeumchen  Amicus certus in re incerta cernitur.
+423428  carlosalberto  Dum fervet olla, vivit amicitia.
+424924  blay_paul  "Would you please call me a taxi?" "OK, you're a taxi."
+431794  WinstonSmith  Per aspera ad astra.
+431809  WinstonSmith  De gustibus non disputandum est.
+432445  Clavain  Citius, Altius, Fortius.
+432463  Clavain  Fiat lux!
+432470  jerom  Vox populi vox dei.
+432475  Clavain  Mens sana in corpore sano.
+432478  jerom  Labor omnia vincit.
+433297  Scott  東京特許許可局はどこですか？
+437436  fucongcong  欲加之罪，何患无辞。
+437502  jerom  Unus pro omnibus, omnes pro uno.
+454823  xtofu80  Cornu bos capitur, voce ligatur homo.
+473852  Namikaze  悪事千里を走る。
+473860  Namikaze  去る者は日々に疎し。
+480895  blay_paul  八方美人に友はなし。
+481712  Espi  Quae nocent, docent.
+502380  saeb  The world follows one golden rule: whoever has the gold makes the rules.
+509593  saeb  明日の百より今日の五十。
+510212  GlossaMatik  妈妈骂马吗？
+537773  samueldora  Non multa sed multum.
+677794  Archibald  What is the difference between a pigeon?
+680143  Source_VOA  The first airplane flew in 1903 for twelve seconds.
+681322  Source_VOA  Lake Baikal in Russia is the deepest lake in the world.
+695234  Zifre  He and he love her and her, respectively.
+823590  Patissier  百聞は一見にしかず。
+902917  arihato  継続は力なり。
+960123  CK  In Massachusetts, a man is not allowed to marry his wife's grandmother.
+992672  mookeee  隣の芝は青い。
+1015532  U2FS  去得早不如去得巧。
+1041307  mookeee  働かざるもの食うべからず。
+1088536  mookeee  遠くの親戚より近くの他人。
+1239535  DJ_Saidez  Did you know "credulous" is not in the dictionary?
+1266263  bunbuku  言うは易く行うは難し。
+1334733  Scott  This squid is five quid.
+1410241  MrShoval  If you can't get a lawyer who knows the law, get one who knows the judge.
+1489818  Quetucrois  How much wood would a woodchuck chuck if a woodchuck could chuck wood?
+1504804  verbum  無理が通れば、道理が引っ込む。
+1614505  Meow  人生からレモンをもらったら、レモネードを作りなさい。
+1647542  CM  Who needs rhetorical questions?
+1665741  skylarking  石の上にも三年
+1667471  IndoBharat  猫の手も借りたい。
+1762339  e4zh1nmcz  しばしば農家の方が宮殿より多くの平和に恵まれている。
+1796341  e4zh1nmcz  何も言う事がない時は沈黙していても恥ずかしくない。
+1800988  e4zh1nmcz  一晩寝ればいい知恵も浮かぶ。
+1801549  small_snow  能ある鷹は爪を隠す。
+1819678  sharptoothed  知る者は言わず、言う者は知らず。
+1821375  sharptoothed  口あれば京へ上る。
+1842372  Eldad  Yiddish is written in Hebrew characters.
+1890221  sharptoothed  薬も過ぎれば毒となる。
+2097389  sharptoothed  A polar bear is a rectangular bear after a coordinate transform.
+2123424  Blanka_Meduzo  泥棒を捕まえて縄をなう。
+2197686  fukudamasanori  貧乏暇なし。
+2221129  e4zh1nmcz  最後のわら一本がらくだの背骨を折る。
+2234646  sharptoothed  一桃腐りて百桃損ず。
+2252817  archer_root  雨垂れ石を穿つ。
+2252928  archer_root  春眠暁を覚えず。
+2253215  archer_root  初心、忘るべからず。
+2253228  archer_root  天知る、地知る、子知る、我知る。
+2278687  sharptoothed  有りての厭い、亡くての偲び。
+2278707  sharptoothed  始めは人酒を飲み、中頃は酒が酒を飲み、終わりには酒人を飲む。
+2298111  Hybrid  She sells seashells by the seashore.
+2428221  tommy_san  裏庭には2羽、庭には2羽鶏がいる。
+2570784  Hybrid  Why did the tomato blush? Because it saw the salad dressing.
+2570785  Hybrid  Why did the tomato go out with a prune? Because it couldn't find a date.
+2706339  tommy_san  坊主が屏風に上手に坊主の絵を描いた。
+2792108  carlosalberto  Cucullus non facit monachum.
+2840524  patgfisher  I've told you a million times not to exaggerate.
+2871410  tommy__san  覆水盆に返らず。
+2913120  astyng  "May I come in?" asked the student. "You April come in," replied the teacher.
+2942056  Ooneykcall  I do not suffer from megalomania. Great people never have it.
+2947372  CK  Camels have three eyelids.
+2947373  CK  Elephants usually only sleep two or three hours a day.
+3033479  tommy_san  オムレツを作るには卵を割らなくてはならない。
+3034176  sharptoothed  人の口に戸は立てられぬ。
+3034398  arnab  歳月人を待たず。
+3073540  nnaffu  流れる水は腐らず。
+3247396  Silja  손바닥으로 하늘을 가리려한다.
+3254166  Martka  Omnes viae Romam ducunt!
+3317398  Vanilla  Nepal is currently the only country with a non-rectangular national flag.
+3547112  Plusquamperfekt  Don't trust any statistics you did not fake yourself.
+3573464  tommy__san  火のないところに煙は立たぬ。
+3573491  tommy__san  備えあれば憂いなし。
+3589122  Ooneykcall  See a pin and pick it up, all day long you'll have a pin.
+3666782  Ooneykcall  Great minds think alike, but fools seldom differ.
+3674725  Vortarulo  腹八分に医者いらず。
+3685726  sarefo  嗰個哥哥高過嗰個哥哥。
+3697017  sharptoothed  似たもの夫婦。
+3697024  sharptoothed  不幸中にも幸いあり。
+3697036  sharptoothed  疑えば目に鬼を見る。
+3801991  patgfisher  The secret of longevity is to choose your parents carefully.
+3923051  patgfisher  Water is 800 times heavier than air.
+3951826  Hybrid  Pandas spend at least 12 hours each day eating bamboo.
+3955451  Hybrid  Venus and Earth are almost the same size.
+3959623  CK  There are usually between two and five lunar eclipses each year.
+3962717  JSakuragi  Marriage is the main cause of divorce.
+4045594  pullnosemans  知彼知己，百战不殆。
+4367294  Balamax  Nobody is ferpect.
+4496192  CK  The first Ferris wheel was built in 1893 in Chicago.
+4998473  oibole084  新進シャンソン歌手総出演新春シャンソンショー
+5070802  shanghainese  Just try not to try.
+5113829  legume  後は野となれ、山となれ。
+5147212  kemushi69  となりの客はよく柿食う客だ。
+5322457  Hybrid  The moon is not always the same distance away from Earth.
+5322505  Hybrid  Glaciers are frozen rivers. They flow like rivers, only much slower.
+5322533  Hybrid  The Earth is thicker around the equator.
+5322552  Hybrid  The South Pole is a lot colder than the North Pole.
+5322582  Hybrid  The ocean contains about 97% of all the water on Earth.
+5322707  Hybrid  The first spacecraft from Earth to visit Mars was Mariner 4 in 1965.
+5391085  Hybrid  The Atlantic Ocean is saltier than the Pacific Ocean.
+5723208  AlanF_US  Movers don't like people who read books. But at least they have a good reason.
+5941053  Hybrid  What did the ocean say to the beach? Nothing, it just waved.
+6218376  Hybrid  Don't underestimate your abilities. That's your boss' job.
+6810067  arihato  過つは人の性、許すは神の心
+7316608  JimBreen  やらずに後悔するよりやって後悔したほうがいい。
+7560454  e4zh1nmcz  あの声で蜥蜴食らうか時鳥。
+7822758  eggershead  Ticks and mites are arachnids.
+7903070  soliloquist  Tom doesn't age. He just levels up.
+8589894  sundown  Alex kicked the ball so high that it came down with snow on it.
+8610085  Ooneykcall  As my granddad used to say, "I am your granddad!"
+8911613  CK  Leatherbacks do not have a hard shell like most turtles.
+8989674  dotheduyet1999  七転び八起き。
+9012693  Vanilla  Sea otters are able to use stones to break open shellfish.
+9168772  shekitten  "I'm not a politician," said the politician.
+9634085  shekitten  I'd give my right arm to be ambidextrous.
+9677482  shekitten  Never do today what you can put off until tomorrow.
+9846881  GlossaMatik  种一棵树，最好的时间是20年前，其次是现在。
+9919569  soliloquist  "Has Tom lost his mind?" "Has he ever had it?"
+10025728  shekitten  A horse walks into a bar. The bartender asks, "Why the long face?"
+10064026  sundown  I love summer. It's simply the most beautiful week of the year.
+10117413  espamatics  I've never apologized in my life. Sorry, but that's just how I am.
+10134805  shekitten  Why was the king only a foot tall? Because he was a ruler.
+10136643  shekitten  Ahead, you'll find the Department of Redundancy Department straight ahead.
+10137927  shekitten  Generalizations are always wrong.
+10154008  shekitten  Sorry I apologize so much.
+10162899  espamatics  "Dad, I'm hungry." "Hi, Hungry! I'm Dad."
+10198534  small_snow  思い立ったが吉日！
+10281608  DJ_Saidez  "Where's the capital of Australia?" "In Australia."
+10296292  Objectivesea  When life shuts a door, open it. That’s how doors work.
+10306042  CK  The peregrine falcon is the fastest animal.
+10367069  shekitten  Armadillos are related to anteaters and sloths.
+10498170  Ooneykcall  "Where are you at?" "Down on Preposition Street."
+10499076  Ooneykcall  He thinks he's Tom. The problem for him is that he actually is.
+10618715  DJ_Saidez  This sentence consists of six words.
+10726298  Ooneykcall  I was today years old when I learned there are no kangaroos in Austria.
+10756508  ddnktr  "Did you get a haircut?" "No, I got them all cut."
+10808874  sundown  "Gordon, can we have a quick word, please?" "Velocity."
+11043404  shekitten  I question the intrinsic value of nihilism.
+11115294  sundown  Put that sharp tongue back in the drawer!
+11247805  shekitten  I'm the most humble person in history.
+11796060  CK  Soccer and the word "soccer" originated in England.
+11998169  kebukebu  "What time is it?" "It's two hairs past a freckle."
+12091462  small_snow  親しき仲にも礼儀あり。
+12131473  Johannes_S  見ぬが花。
+12131526  Johannes_S  鯛も一人はうまからず。
+12267734  Miktsoanit  Working never killed anyone, but why risk it?
+12289199  Adelpa  This sentence comprises exactly forty-four letters.
+12729534  Adelpa  The city of Seattle is named after Chief Seattle.
+13262816  CK  Bats are the only flying mammals.
+13266472  CK  Sharks don't have bones.
+13266475  CK  Spiders have blue blood.
+13440584  rul  My homework ate my dog.
+13492882  rul  Why did the chicken cross the road? To get to the other side.
+13564282  Ooneykcall  A man walks into a bar. Ouch!
+13577736  frpzzd  Please send any complaints to /dev/null.
+13786940  Just_Balls  You were the biggest red flag. Red is my favourite colour.
+13819388  Ooneykcall  The only time Tom was wrong was when he thought he had made a mistake.
+14093414  rul  You've gotta make a few omelettes to break an egg.
+14099251  rul  I'm not passive aggressive, unlike some people I know.

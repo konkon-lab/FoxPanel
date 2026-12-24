@@ -68,6 +68,18 @@
 | Hy-MT3-1.8B | Apache-2.0 | https://huggingface.co/tencent/Hy-MT3-1.8B |
 | PP-OCRv6、PP-OCRv5 的文字检测和识别模型、识别模型的字典 | Apache-2.0 | https://github.com/PaddlePaddle/PaddleOCR |
 | VB-CABLE(驱动包 Pack 46) | VB-Audio 的许可条款(捐赠软件，不是开源软件) | https://vb-cable.com |
+| chinese-xinhua | MIT | https://github.com/pwxcoo/chinese-xinhua |
+| chinese-poetry | MIT | https://github.com/chinese-poetry/chinese-poetry |
+| soul | MIT | https://github.com/wwcxjun/soul |
+| sour-quotes | MIT | https://github.com/wangzi5151/sour-quotes |
+| official_joke_api | MIT | https://github.com/15Dkatz/official_joke_api |
+| dadjokes | MIT | https://github.com/yesinteractive/dadjokes |
+| commitment | MIT | https://github.com/ngerakines/commitment |
+| JokeKappa | MIT | https://github.com/vinta/JokeKappa |
+| Corpora | CC0-1.0 | https://github.com/dariusk/corpora |
+| factbook.json | CC0-1.0 | https://github.com/factbook/factbook.json |
+| Factcovery | CC BY 4.0 | https://github.com/comficker/factcovery-facts |
+| Tatoeba | CC BY 2.0 FR | https://tatoeba.org |
 
 输入法引擎 `rime.dll` 包含 GPL-3.0 许可的 librime-octagram，再分发整个安装包时须遵守 GPL-3.0 的条件。
 
@@ -112,3 +124,7 @@ DirectML 不是开源软件，按微软的软件许可条款随应用分发，�
 来源写在 `vendor/vbcable/NOTICE.txt`，包里自带的说明和最终用户许可协议是 `vendor/vbcable/readme.txt`。驱动经 VB-Audio 自己的安装程序安装：安装本程序时、或用户在设置页点「安装」时，系统询问后静默运行它。
 可在产品页面 https://vb-cable.com 向作者捐赠。VB-CABLE A+B、VB-CABLE C+D 不在其中。
 VB-Audio 的许可条款允许驱动包原样随别的软件分发，也允许放进安装程序静默安装，条件是用户认得出它是 VB-Audio 的产品并有机会捐赠。
+
+仪表盘的标语(`components/window-dashboard/tips.jsonl`)里，`level` 为 `normal` 的句子选自上表末尾的十二项和以下公有领域的书籍：Henry G. Bohn 编的 *A Polyglot of Foreign Proverbs*
+( https://www.gutenberg.org/ebooks/51090 )、James Wood 编的 *Dictionary of Quotations from Ancient and Modern, English and Foreign Sources*( https://www.gutenberg.org/ebooks/48105 )，
+以及取自 https://zh.wikisource.org/ 的十三种古籍；其余各档由本项目编写。各项的版权声明、MIT 许可证全文、两项 CC BY 来源的署名(Tatoeba 逐句列出编号和作者)写在同一文件夹的 `NOTICE.txt`，随组件分发。
