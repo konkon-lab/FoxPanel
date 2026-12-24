@@ -2,7 +2,7 @@
 // 基准 = 定下它那一刻原始空间到站立空间的变换，所以锚定空间在那一刻和站立空间重合；之后别的程序挪动游玩空间改的是原始空间到站立空间的变换，
 // 原始空间里的姿态不变，锚定空间也就不动。基准在头显姿态有效的那一帧定下，头显的追踪空间编号换了(原始空间换了一个)时重新定。
 // 放在锚定空间里的悬浮窗口和射线乘基准的逆、按原始空间交给 SteamVR；基准还没定时锚定空间就是站立空间。
-// 基准跨连接记在本模块里：重新连接时追踪空间没变就沿用，免得位置跳变；SteamVR 退出、没在运行时清掉。
+// 基准跨连接记在运行时给的 SpaceMemory 里：重新连接时追踪空间没变就沿用，免得位置跳变；SteamVR 退出、没在运行时由运行时清除(forgetSpace)。
 
 import type { Origin, Pose, Vr } from './backend.ts';
 import type { XrSpace } from '../shared/public/xr.ts';
@@ -15,10 +15,8 @@ export interface SpaceMemory {
   base: Mat34 | null;
 }
 
-const KEPT: SpaceMemory = { id: 0n, base: null };
-
-// 清掉为下一次连接留着的基准
-export function forgetSpace(kept: SpaceMemory = KEPT): void {
+// 清除为下一次连接保留的基准
+export function forgetSpace(kept: SpaceMemory): void {
   kept.id = 0n;
   kept.base = null;
 }
@@ -51,7 +49,7 @@ export class Spaces {
   revision = 0;                          // 基准每变一次加 1：放在锚定空间里的悬浮窗口据此重新放
   switched = false;                      // 这一帧追踪空间换成了另一个(这次连接里第一次看到的编号只记下，不算)
 
-  constructor(log: (text: string) => void, kept: SpaceMemory = KEPT) {
+  constructor(log: (text: string) => void, kept: SpaceMemory) {
     this.log = log;
     this.kept = kept;
   }
@@ -93,11 +91,6 @@ export class Spaces {
     this.revision++;
     const shift = distance(position(mul(base, raw)), position(standing));
     this.log(`anchored space from ${reuse ? 'last connection' : given ? 'chaperone' : 'head pose'}, universe ${id}, shifted ${shift.toFixed(2)} m`);
-  }
-
-  // SteamVR 正在退出：基准不留给下一次连接
-  quit(): void {
-    forgetSpace(this.kept);
   }
 
   // 空间 space 里的位置 mat 交给 SteamVR 时用的空间和矩阵

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import type { XrLayer } from '@konkon-lab/foxpanel-sdk';
 import { overlayKey, SETTLE_MS } from '../src/xr/layers.ts';
 import { invert, mul, type Mat34 } from '../src/shared/xr-mat.ts';
-import { ROLE_LEFT } from '../src/xr/native/structs.ts';
-import { forgetSpace } from '../src/xr/spaces.ts';
+import { EVENT_QUIT, ROLE_LEFT } from '../src/xr/native/structs.ts';
+import { LINGER_MS, PROBE_MS } from '../src/xr/runtime.ts';
 import type { FakeVr } from '../src/xr/fake.ts';
-import { APP_KEY, rig } from './xr-runtime-helpers.ts';
+import { APP_KEY, rig, type Rig } from './xr-runtime-helpers.ts';
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];
 // 通道里是 32 位浮点数：位置、宽度都取二进制能精确表示的数
@@ -28,7 +28,6 @@ test('悬浮窗口的键：应用键:组件 id:组件给的键；超过 100 字�
 });
 
 test('期望状态到悬浮窗口：建(键、名字)、宽度、上下次序、显示范围、位置、显示；改了才告诉 SteamVR；去掉的拆掉', () => {
-  forgetSpace();
   const r = rig();
   r.backend.setup = vr => vr.setPose(0, HEAD);
   const a = r.acquire('a.one');
@@ -260,7 +259,6 @@ test('SteamVR 没有执行显示、隐藏时，快照里报实际的情况，之
 });
 
 test('锚定空间：头显姿态有效那一帧定基准(取 SteamVR 给的变换)，放在锚定空间的悬浮窗口按原始空间交给 SteamVR；基准变了重新放', () => {
-  forgetSpace();
   const r = rig();
   r.backend.setup = vr => {
     vr.base = SHIFT;
@@ -294,4 +292,44 @@ test('锚定空间：头显姿态有效那一帧定基准(取 SteamVR 给的变�
   r.frame();
   assert.equal(vr.args('place').length, places + 1);
   assert.ok(o && near(vr.where(o) ?? [], SPOT));
+});
+
+test('锚定空间的基准归运行时：追踪空间没变时断开再连沿用；收到 SteamVR 退出的事件、探测到它没在运行时清除；别的运行时不沿用', () => {
+  const start = (): Rig => {
+    const r = rig();
+    r.backend.setup = vr => {
+      vr.base = SHIFT;
+      vr.universe = 5n;
+      vr.setPose(0, HEAD);
+    };
+    return r;
+  };
+  // 连接并运行一帧，随后释放取用并断开；返回这次连接的基准的来源
+  const from = (r: Rig): string => {
+    r.clock.t += PROBE_MS;
+    r.acquire('a.one');
+    r.frame();
+    const line = r.logs('info').findLast(t => t.startsWith('anchored space from'));
+    r.release('a.one');
+    r.frame(LINGER_MS);
+    assert.equal(r.runtime.live, false);
+    return /from (.+), universe/.exec(line ?? '')?.[1] ?? '';
+  };
+  const r = start();
+  assert.deepEqual([from(r), from(r)], ['chaperone', 'last connection']);
+  assert.equal(from(start()), 'chaperone', '别的运行时从头定');
+  // 连着时 SteamVR 退出
+  r.clock.t += PROBE_MS;
+  r.acquire('a.one');
+  r.backend.vr?.emit(EVENT_QUIT);
+  r.frame();
+  assert.equal(r.runtime.live, false);
+  assert.deepEqual([from(r), from(r)], ['chaperone', 'last connection']);
+  // 没连着时探测到 SteamVR 没在运行
+  r.backend.up = false;
+  r.clock.t += PROBE_MS;
+  r.acquire('a.one');
+  assert.equal(r.runtime.live, false);
+  r.backend.up = true;
+  assert.equal(from(r), 'chaperone');
 });

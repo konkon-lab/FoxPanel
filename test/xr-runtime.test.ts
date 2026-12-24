@@ -7,14 +7,12 @@ import { HEARTBEAT_MS } from '../src/xr/clients.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_UNIVERSE_CHANGED, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { CHECK_MS, LINGER_MS, PROBE_MS, SYNC_FAILS, SYNC_RETRY_MS, toRuntimeOf } from '../src/xr/runtime.ts';
-import { forgetSpace } from '../src/xr/spaces.ts';
 import { APP_KEY, rig, simpleActions, WANTS, writeActions } from './xr-runtime-helpers.ts';
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];
 const LEFT: Mat34 = [1, 0, 0, -0.2, 0, 1, 0, 1, 0, 0, 1, -0.3];
 
 test('取用：建段、复制进组件的进程并告诉主线程；有人取用时连接，最后一个放掉 2 秒后还没人取用时断开', () => {
-  forgetSpace();
   const r = rig();
   const a = r.acquire('a.one');
   const linked = r.posts.find(p => p.t === 'linked');
@@ -148,7 +146,6 @@ test('没连上时：要结果的指令按没有回，图像照存', () => {
 });
 
 test('快照：每帧写给每个组件；姿态按它要的空间给，手柄带设备序号、模型和指尖；frames 为假的只在有事件时叫醒', () => {
-  forgetSpace();
   const r = rig();
   r.backend.setup = vr => {
     vr.hz = 120;
@@ -240,7 +237,6 @@ test('期望状态：写坏的一份丢掉并记一行(同样的只记一次)，
 });
 
 test('指令：求交按组件给的键找悬浮窗口，射线换成单位向量，交点按距离算回请求的空间', () => {
-  forgetSpace();
   const r = rig();
   r.backend.setup = vr => {
     vr.setPose(0, HEAD);

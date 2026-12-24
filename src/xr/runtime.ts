@@ -18,7 +18,7 @@ import { LayerSet, pageId, PageFeed } from './layers.ts';
 import type { Log, WarnOnce } from './log.ts';
 import { add, applyPoint, invert, isRigid, mul, scale, unit, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
-import { forgetSpace, Spaces } from './spaces.ts';
+import { forgetSpace, Spaces, type SpaceMemory } from './spaces.ts';
 
 export const PROBE_MS = 3000;         // 没连上时探测 SteamVR 的间隔(毫秒)
 export const CHECK_MS = 250;          // 判组件死没死的间隔(毫秒)
@@ -158,6 +158,7 @@ export class Runtime {
   private readonly feeds = new Map<string, PageFeed>();
   private merged: Merged;
   private link: Link | null = null;
+  private readonly kept: SpaceMemory = { id: 0n, base: null };   // 锚定空间的基准，跨连接沿用；SteamVR 退出、没在运行时清除
   private wantedText = '[]';
   private nextProbe = 0;
   private lingerUntil: number | null = null;   // 没人取用了：到这时还没人取用就断开
@@ -370,7 +371,7 @@ export class Runtime {
     this.nextProbe = now + PROBE_MS;
     try {
       if (!this.deps.backend.running()) {
-        forgetSpace();
+        forgetSpace(this.kept);
         this.failure = '';
         return;
       }
@@ -394,7 +395,7 @@ export class Runtime {
       register(vr, manifest, spec, this.deps.pid, text => this.log('', text, 'warn'));
       const hand = (): HandInfo => ({ device: -1, tipAt: -Infinity, tip: null, model: '', noted: '' });
       this.link = {
-        vr, gpu, spaces: new Spaces(text => this.log('', text)), hz: vr.refreshRate(), headset: vr.headset(), sync: true, syncFails: 0, syncRetry: 0,
+        vr, gpu, spaces: new Spaces(text => this.log('', text), this.kept), hz: vr.refreshRate(), headset: vr.headset(), sync: true, syncFails: 0, syncRetry: 0,
         hands: { left: vr.handle('hand', HAND_PATHS.left), right: vr.handle('hand', HAND_PATHS.right) },
         controllers: { left: hand(), right: hand() },
         handles: new Map(), layers: new Map(), seq: 0,
@@ -510,7 +511,7 @@ export class Runtime {
     const { vr } = link;
     const types = vr.events();
     if (types.includes(EVENT_QUIT)) {
-      link.spaces.quit();
+      forgetSpace(this.kept);
       return this.disconnect();
     }
     const general = types.flatMap(t => EVENTS[t] ?? []);

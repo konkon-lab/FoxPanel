@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeVr } from '../src/xr/fake.ts';
 import { applyPoint, IDENTITY, invert, isRigid, mul, type Mat34, type Vec3 } from '../src/shared/xr-mat.ts';
-import { levelBetween, Spaces, type SpaceMemory } from '../src/xr/spaces.ts';
+import { forgetSpace, levelBetween, Spaces, type SpaceMemory } from '../src/xr/spaces.ts';
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];
 const SHIFT: Mat34 = [0, 0, 1, 1, 0, 1, 0, 0.5, -1, 0, 0, -2];   // 原始空间到站立空间：转 90° 再平移
@@ -40,7 +40,7 @@ test('锚定空间：没定基准时就是站立空间；定了以后放的位�
   assert.ok(near(ray.dir, [1, 0, 0]));
 });
 
-test('锚定空间的基准跨连接沿用(追踪空间没变)；SteamVR 退出后不再沿用；读不到 SteamVR 的变换时用头显的两个姿态算', () => {
+test('锚定空间的基准跨连接沿用(追踪空间没变)；清除后不沿用；读不到 SteamVR 的变换时用头显的两个姿态算', () => {
   const kept: SpaceMemory = { id: 0n, base: null };
   const vr = new FakeVr();
   vr.setPose(0, HEAD);
@@ -55,8 +55,8 @@ test('锚定空间的基准跨连接沿用(追踪空间没变)；SteamVR 退出�
   again.update(vr);
   assert.equal(again.native('anchored', SPOT).origin, 'raw');
   assert.match(logs[1] ?? '', /from last connection/);
-  again.quit();
-  assert.equal(kept.base, null);
+  forgetSpace(kept);
+  assert.deepEqual(kept, { id: 0n, base: null });
   const third = new Spaces(t => logs.push(t), kept);
   third.update(vr);
   assert.match(logs[2] ?? '', /from head pose/);

@@ -6,7 +6,6 @@ import type { EyeSection, XrIncoming } from '../src/shared/xr-codec.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { EYE_COPY_MS, EYE_WAIT_MS, type EyeLimits } from '../src/xr/eyes.ts';
 import { fakeEyePixel, FakeGpuLost, FakeMirrorError, type FakeGpu, type FakeGpuObject, type FakeVr } from '../src/xr/fake.ts';
-import { forgetSpace } from '../src/xr/spaces.ts';
 import { rig, type Rig, type Side } from './xr-runtime-helpers.ts';
 
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];
@@ -16,7 +15,6 @@ const BLOCK: Box = { left: 4, top: 8, right: 12, bottom: 16 };   // 8 × 8 像�
 
 // 连着的运行时和一个许了眼睛图像的组件
 function setup(limits: Partial<EyeLimits> = {}): { r: Rig; a: Side; gpu: FakeGpu; vr: FakeVr } {
-  forgetSpace();
   const r = rig(() => [], {}, limits);
   r.backend.setup = vr => vr.setPose(0, HEAD);
   const a = r.acquire('a.one', { eyes: true });
