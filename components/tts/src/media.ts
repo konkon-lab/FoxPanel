@@ -3,6 +3,7 @@
 
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { errorText, isObject } from '../../_shared/util.ts';
+import { toPcm } from '../../_shared/wav.ts';
 import { MIC_CHUNK_BYTES, MIC_SAMPLE_RATE, PCM, PLAY, outputOf } from './channels.ts';
 
 // 播放一段音频到指定设备(空 = 系统默认)，播完后返回；播不了时抛出
@@ -40,16 +41,6 @@ async function decode(bytes: Uint8Array<ArrayBuffer>): Promise<Float32Array> {
   return (await offline.startRendering()).getChannelData(0);
 }
 
-// 采样量化为 16 位小端 PCM，超出 -1 到 1 的截断至边界
-function pcm16(samples: Float32Array): Uint8Array<ArrayBuffer> {
-  const view = new DataView(new ArrayBuffer(samples.length * 2));
-  samples.forEach((sample, i) => {
-    const s = Math.max(-1, Math.min(1, sample));
-    view.setInt16(i * 2, Math.round(s < 0 ? s * 32768 : s * 32767), true);
-  });
-  return new Uint8Array(view.buffer);
-}
-
 export default {
   name: 'yanuo.tts',
   apply(ctx: PageContext) {
@@ -69,7 +60,7 @@ export default {
     async function toVirtualMic(seq: number, bytes: Uint8Array<ArrayBuffer>, mime: string): Promise<void> {
       let pcm: Uint8Array<ArrayBuffer>;
       try {
-        pcm = pcm16(await decode(bytes));
+        pcm = toPcm(await decode(bytes));
       } catch (e) {
         ctx.bus.send(PCM, { seq, failed: true });
         return ctx.log(`decode failed: ${errorText(e)}`, 'error');

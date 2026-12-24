@@ -230,7 +230,7 @@
 | `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；调用生效的翻译服务(`activeTranslator`，截图翻译组件用)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
-| `wav.ts` | 单声道 16 位 PCM 和 WAV 文件：加文件头、取出 PCM；DeepSeek 的合成服务、识别服务和本地的合成服务用 |
+| `wav.ts` | 单声道 16 位 PCM 和浮点采样的换算(`fromPcm`、`toPcm`；语音合成组件送入虚拟麦克风的采样、本地的识别服务和合成服务用)；WAV 文件加文件头、取出 PCM(DeepSeek 的合成服务、识别服务和本地的合成服务用) |
 | `model-runner.ts` | 本地模型的调度(`ModelRunner`)，本地的合成服务和翻译服务用，规则见 [本地模型的加载和释放](#本地模型的加载和释放) |
 | `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地模型的调度和 DeepSeek 识别服务的取消用 |
 | `int-setting.ts` | 设置里整数的收窄(线程数) |
@@ -238,7 +238,7 @@
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
 
-单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/chat-translate.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，本地模型的调度在 `test/model-runner.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
+单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/chat-translate.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/wav.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，本地模型的调度在 `test/model-runner.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
 
 ## 密钥和接口地址
 

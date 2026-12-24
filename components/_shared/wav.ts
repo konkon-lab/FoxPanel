@@ -1,4 +1,21 @@
-// 单声道 16 位 PCM 和 WAV 文件：加上文件头，从这种文件里取出 PCM。
+// 单声道 16 位小端 PCM 和 WAV 文件：PCM 与浮点采样的换算，加上文件头，从这种文件里取出 PCM。
+
+// PCM → 浮点采样(-1 到 1)；末尾不足一个采样的字节予以忽略
+export function fromPcm(pcm: Uint8Array): Float32Array {
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  return Float32Array.from({ length: pcm.byteLength >> 1 }, (_, i) => view.getInt16(i * 2, true) / 32768);
+}
+
+// 浮点采样 → PCM；超出 -1 到 1 的截断至边界
+export function toPcm(samples: Float32Array): Uint8Array<ArrayBuffer> {
+  const pcm = new Uint8Array(samples.length * 2);
+  const view = new DataView(pcm.buffer);
+  samples.forEach((sample, i) => {
+    const s = Math.max(-1, Math.min(1, sample));
+    view.setInt16(i * 2, Math.round(s < 0 ? s * 32768 : s * 32767), true);
+  });
+  return pcm;
+}
 
 const HEADER = 44;   // 只有 fmt 和 data 两块时文件头的字节数
 

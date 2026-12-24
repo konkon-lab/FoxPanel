@@ -10,7 +10,7 @@ import { parseManifest } from '../src/shared/manifest.ts';
 import { NOT_LISTENING, type Hearing } from '../components/_shared/recognition.ts';
 import { connect, type Link } from '../components/asr-local/src/client.ts';
 import type { Engine } from '../components/asr-local/src/engine.ts';
-import { samplesOf, startFlow } from '../components/asr-local/src/flow.ts';
+import { startFlow } from '../components/asr-local/src/flow.ts';
 import { History } from '../components/asr-local/src/history.ts';
 import { LARGE, LARGE_TOKENIZER, PACKS, STREAMING, threadsOf, tierOf, TIERS, VAD, WHOLE } from '../components/asr-local/src/models.ts';
 import type { FromWorker, ToWorker } from '../components/asr-local/src/protocol.ts';
@@ -130,12 +130,6 @@ test('模型表：即时档仅需流式模型，高精度档另需整句模型�
 test('设置的收窄：档位不认识的按即时，线程数不是 1–4 的整数时按 2', () => {
   assert.deepEqual([tierOf('accurate'), tierOf('best'), tierOf('instant'), tierOf('x'), tierOf(undefined)], ['accurate', 'best', 'instant', 'instant', 'instant']);
   assert.deepEqual([1, 4, 0, 5, 2.5, '3', undefined].map(threadsOf), [1, 4, 2, 2, 2, 2, 2]);
-});
-
-test('PCM 转浮点采样：16 位小端，末尾不足一个采样的字节舍弃；仅读取视图自身覆盖的区段', () => {
-  const bytes = Uint8Array.of(9, 9, 0x00, 0x40, 0x00, 0x80, 0xff, 0x7f, 7);
-  assert.deepEqual([...samplesOf(bytes.subarray(2))], [0.5, -1, 32767 / 32768]);
-  assert.equal(samplesOf(new Uint8Array(0)).length, 0);
 });
 
 test('最近的音频：按自开始起的位置取一段；仅保留最近的数据，整段均在保留范围内时才能取得，否则为 null；重置后重新计数', () => {

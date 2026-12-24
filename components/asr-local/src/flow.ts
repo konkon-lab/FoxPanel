@@ -15,14 +15,6 @@ export interface Flow {
 // 出一条结果：final = 说完的一句
 export type Emit = (text: string, final: boolean) => void;
 
-// 16 位小端 PCM → 浮点采样；末尾不足一个采样的字节予以丢弃
-export function samplesOf(pcm: Uint8Array): Float32Array {
-  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  const out = new Float32Array(pcm.byteLength >> 1);
-  for (let i = 0; i < out.length; i++) out[i] = view.getInt16(i * 2, true) / 32768;
-  return out;
-}
-
 // 开始一次识别；引擎同一时间只给一次识别用
 export function startFlow(engine: Engine, emit: Emit): Flow {
   const { streamer, whole } = engine;

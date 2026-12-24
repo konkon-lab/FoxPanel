@@ -1,24 +1,13 @@
 // 浮点采样与 WAV(16 位、单声道、24 kHz)的转换，多段采样的拼接，以及响度计算函数。
 
-import { wavFile, wavPcm } from '../../_shared/wav.ts';
+import { fromPcm, toPcm, wavFile, wavPcm } from '../../_shared/wav.ts';
 import { RATE } from './engine.ts';
 
 // 浮点采样 → 一份 WAV
-export function toWav(samples: Float32Array): Uint8Array<ArrayBuffer> {
-  const pcm = new Uint8Array(samples.length * 2);
-  const view = new DataView(pcm.buffer);
-  for (let i = 0; i < samples.length; i++) {
-    view.setInt16(i * 2, Math.max(-32768, Math.min(32767, Math.round((samples[i] ?? 0) * 32767))), true);
-  }
-  return wavFile(pcm, RATE);
-}
+export const toWav = (samples: Float32Array): Uint8Array<ArrayBuffer> => wavFile(toPcm(samples), RATE);
 
 // toWav 写出的那种 WAV → 浮点采样；不是这种格式时抛出异常
-export function fromWav(data: Uint8Array): Float32Array {
-  const pcm = wavPcm(data, RATE);
-  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  return Float32Array.from({ length: pcm.byteLength >> 1 }, (_, i) => view.getInt16(i * 2, true) / 32768);
-}
+export const fromWav = (data: Uint8Array): Float32Array => fromPcm(wavPcm(data, RATE));
 
 // 几段采样接成一段
 export function concat(parts: readonly Float32Array[]): Float32Array {
