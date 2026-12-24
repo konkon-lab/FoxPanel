@@ -25,7 +25,7 @@
 | cmd | `set FOXPANEL_PANELS=1&& npm start` |
 | Git Bash | `FOXPANEL_PANELS=1 npm start` |
 
-PowerShell 和 cmd 里设的变量在这个终端里一直有效：进入 VR 前关闭此终端，或清掉变量(PowerShell `Remove-Item Env:FOXPANEL_PANELS`，cmd `set FOXPANEL_PANELS=`)。文档里别的环境变量(`FOXPANEL_VR_SIM`、`FOXPANEL_RECORD_CALLS`、`FOXPANEL_NPM`)设置方式相同。
+PowerShell 和 cmd 里设的变量在这个终端里一直有效：进入 VR 前关闭此终端，或清掉变量(PowerShell `Remove-Item Env:FOXPANEL_PANELS`，cmd `set FOXPANEL_PANELS=`)。文档里别的环境变量(`FOXPANEL_VR_SIM`、`FOXPANEL_RECORD_CALLS`、`FOXPANEL_NPM`)设置方式相同。应用设置里开着「以管理员身份运行」时，在以管理员身份打开的终端里启动：在普通终端里启动时，程序会以管理员身份重新启动，终端里设的变量不会带过去。
 
 - 它只在这次运行里加载，对 `panels` 直接生效、不看选用记录，是生效的显示方(SteamVR 组件处于待命状态：不连 SteamVR、不显示面板)；不出现在组件页、市场、依赖管理里，安装包不带。它同样依据此信号工作：登记没生效时一个窗口都不开、状态视为未连接。
 - 面板进目录就打开(和 SteamVR 组件用的是同一个布局状态机，没有总开关收起着的初始状态)，因此开发中的面板加载后即出现窗口。声明了 `panel.pieces` 的手柄输入面板除外：它只在 SteamVR 组件的手柄输入期间显示，在这里没有窗口。收起一块面板是隐藏它的窗口；清单没写 `keep` 的隐藏满 60 秒关掉页面，再打开时重新加载。关掉窗口等于收起这块面板。收起的面板在别的面板调 `toggleAll` 时一并恢复显示，和 VR 里按总开关键一样。
