@@ -36,7 +36,7 @@ export default {
       get mode() { return state.mode; },
       // 提交给宿主后即返回，不等待输入法处理完成；同一页面发出的操作按顺序送达
       act: a => remote.tell('act', a),
-      candidateSlice: async (after, limit = MAX_SLICE) => readSlice(await remote.call('candidateSlice', after, limit)) ?? NO_MORE,
+      candidateSlice: async (after, limit = MAX_SLICE) => readSlice(await remote.call('candidateSlice', after, limit), after) ?? NO_MORE,
       page: dir => { ctx.emit('kb/page', dir); },
       setOutput: (id, on) => remote.tell('act', { kind: 'output', id, on }),
     };

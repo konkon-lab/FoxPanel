@@ -54,13 +54,13 @@ export default {
         if (after === null) return;
         fetching = true;
         const base = s.candidates;
-        // 续取失败、续取位置未前进时不再续取这一批候选
+        // 续取失败时不再续取这一批候选
         void kb.candidateSlice(after, SLICE).catch((e: unknown) => {
           ctx.log(`candidates: ${errorText(e)}`, 'warn');
           return { items: [], next: null };
         }).then(slice => {
           if (kb.state.candidates !== base) return;
-          extra.value = { base, items: [...kept?.items ?? [], ...slice.items], next: slice.next === after ? null : slice.next };
+          extra.value = { base, items: [...kept?.items ?? [], ...slice.items], next: slice.next };
         }).finally(() => {
           fetching = false;
           fill();

@@ -30,7 +30,8 @@ interface Rig {
   unload(): void;                          // 卸载页面部分
 }
 
-function rig(): Rig {
+// answer = 远程服务的调用返回的结果
+function rig(answer?: unknown): Rig {
   const used: Rig['used'] = [];
   const called: Rig['called'] = [];
   const events: unknown[][] = [];
@@ -47,7 +48,7 @@ function rig(): Rig {
     },
     relayCall: (name, method, args, wait) => {
       called.push([name, method, args, wait]);
-      return Promise.resolve(undefined);
+      return Promise.resolve(answer);
     },
     onRelay: fn => { listeners.push(fn); },
   };
@@ -324,4 +325,10 @@ test('输入法的页面部分：面板收起、页面部分卸载时告诉输�
   assert.deepEqual(r.called.at(-1), ['keyboard', 'candidateSlice', [3, 12], true]);
   r.unload();
   assert.deepEqual(r.called.at(-1), ['keyboard', 'act', [{ kind: 'hidden' }], false]);
+});
+
+test('输入法的页面部分：续取位置未前进时视为已取完', async () => {
+  const kb = rig({ items: [{ index: 3, text: '泥' }], next: 4 }).load();
+  assert.deepEqual(await kb.candidateSlice(3), { items: [{ index: 3, text: '泥' }], next: 4 });
+  assert.deepEqual(await kb.candidateSlice(4), { items: [{ index: 3, text: '泥' }], next: null });
 });

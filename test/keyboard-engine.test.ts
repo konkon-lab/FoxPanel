@@ -114,9 +114,11 @@ test('外接输入引擎的结果收窄：各项类型和范围均正确时才�
   for (const raw of [null, undefined, 5, 'x', []]) assert.equal(readEngineResult(raw), null);
 });
 
-test('续取到的一段候选的收窄：候选是列表、位置是非负整数或 null 才用', () => {
-  assert.deepEqual(readSlice({ items: [{ index: 4, text: '泥' }, { index: 'x', text: '坏' }], next: 4 }), { items: [{ index: 4, text: '泥' }], next: 4 });
-  assert.deepEqual(readSlice({ items: [], next: null }), { items: [], next: null });
-  for (const raw of [null, undefined, 'x', {}, { items: [] }, { items: 'x', next: null }, { items: [], next: -1 }, { items: [], next: 1.5 }]) assert.equal(readSlice(raw), null);
-  assert.equal(readSlice({ items: Array.from({ length: 201 }, (_, index) => ({ index, text: 'x' })), next: null }), null);
+test('续取到的一段候选的收窄：候选是列表、位置是非负整数或 null 才用；续取位置未前进时视为已取完', () => {
+  const raw = { items: [{ index: 4, text: '泥' }, { index: 'x', text: '坏' }], next: 4 };
+  assert.deepEqual(readSlice(raw, 3), { items: [{ index: 4, text: '泥' }], next: 4 });
+  assert.deepEqual(readSlice(raw, 4), { items: [{ index: 4, text: '泥' }], next: null });
+  assert.deepEqual(readSlice({ items: [], next: null }, 3), { items: [], next: null });
+  for (const wrong of [null, undefined, 'x', {}, { items: [] }, { items: 'x', next: null }, { items: [], next: -1 }, { items: [], next: 1.5 }]) assert.equal(readSlice(wrong, 3), null);
+  assert.equal(readSlice({ items: Array.from({ length: 201 }, (_, index) => ({ index, text: 'x' })), next: null }, 3), null);
 });

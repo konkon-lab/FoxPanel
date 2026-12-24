@@ -66,10 +66,10 @@ export function readEngineState(raw: unknown): KeyboardEngineState | null {
   return { inputs, update: readUpdate(raw['update']) };
 }
 
-// 续取到的一段候选；格式不对时为 null
-export function readSlice(raw: unknown): CandidateSlice | null {
+// 从 after 续取到的一段候选；格式不对时为 null。续取位置停在 after 时视为已取完，避免使用方重复续取同一位置
+export function readSlice(raw: unknown, after: number): CandidateSlice | null {
   if (!isObject(raw)) return null;
   const { items, next } = raw;
   if (!Array.isArray(items) || items.length > MAX_SLICE || (next !== null && !isIndex(next))) return null;
-  return { items: readItems(items), next };
+  return { items: readItems(items), next: next === after ? null : next };
 }

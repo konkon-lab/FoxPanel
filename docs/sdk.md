@@ -315,7 +315,7 @@ if (kb.state?.dictating) kb.tell('act', { kind: 'dictate' });
 |---|---|
 | `key(input, code)` | 一个键(键位同 `KeyboardEvent.code`)。回输入状态，`handled` 为假的可打字的键由输入法组件按原样插入 |
 | `select(input, index)` | 选候选，`index` 是候选的标识。已经不是当前这批候选里的不选，回当前的输入状态 |
-| `candidateSlice(input, after, limit)` | 从 `after` 这个位置往后续取最多 `limit` 个候选，回 `{ items, next }`。候选已经换了一批时回空的一段，新的一批经 `update` 给 |
+| `candidateSlice(input, after, limit)` | 从 `after` 这个位置往后续取最多 `limit` 个候选，回 `{ items, next }`；`next` 仍是 `after` 时视为已取完。候选已经换了一批时回空的一段，新的一批经 `update` 给 |
 | `cancel(input)` | 丢弃没打完的输入 |
 | `reset()` | 键盘不用这个引擎了(换了语言、面板收起)：结束会话，释放所占资源 |
 

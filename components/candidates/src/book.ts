@@ -64,8 +64,7 @@ export class CandidateBook {
     if (this.reading || after === null) return this.reading ?? Promise.resolve();
     this.reading = this.read(after, count).then(slice => {
       this.items.push(...slice.items);
-      // 续取位置未前进时视为已取完，避免重复读取同一位置
-      this.next = slice.next === after ? null : slice.next;
+      this.next = slice.next;
       this.reading = null;
     });
     return this.reading;

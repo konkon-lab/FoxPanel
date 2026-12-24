@@ -283,6 +283,8 @@ test('外接输入引擎：自己发生的变化按序号用一次；续取候�
   assert.deepEqual([r.last.text, r.last.composition, r.last.candidatesNext], ['好', 'ni', 3]);
   assert.deepEqual(await r.kb.candidateSlice(3, 20), { items: [{ index: 7, text: '拟' }], next: 8 });
   assert.deepEqual(asked.at(-1), ['candidateSlice', 'pinyin', 3, 20]);
+  // 提供方给出的续取位置停在请求的位置：视为已取完
+  assert.deepEqual(await r.kb.candidateSlice(8, 20), { items: [{ index: 7, text: '拟' }], next: null });
   // 其他引擎的语言：续取不向提供方请求
   await r.kb.act({ kind: 'lang', lang: 'zh' });
   const before = asked.length;

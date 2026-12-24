@@ -119,6 +119,6 @@ export class ExternalEngine implements InputEngine {
   async more(after: number, limit: number): Promise<CandidateSlice> {
     const { input } = this;
     if (input === null || !this.host.composing) return NO_MORE;
-    return readSlice(await this.remote.call('candidateSlice', input, after, limit)) ?? NO_MORE;
+    return readSlice(await this.remote.call('candidateSlice', input, after, limit), after) ?? NO_MORE;
   }
 }

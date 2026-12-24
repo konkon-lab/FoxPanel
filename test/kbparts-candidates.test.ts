@@ -89,18 +89,15 @@ test('续取：翻到已有候选末尾时向后续取一页的数量并追加�
   assert.equal(book.row.start, 0);
 });
 
-test('续取：续取进行中再次请求时等待同一次结果；位置未前进的结果视为已取尽', async () => {
+test('续取：续取进行中再次请求时等待同一次结果，不改动状态里的候选', async () => {
   let calls = 0;
   const book = new CandidateBook([{ index: 0, text: '你' }], 0, () => {
     calls++;
-    return Promise.resolve({ items: [{ index: 1, text: '拟' }], next: 0 });
+    return Promise.resolve({ items: [{ index: 1, text: '拟' }], next: 1 });
   });
   await Promise.all([book.extend(5), book.extend(5)]);
-  assert.equal(calls, 1);
+  assert.deepEqual([calls, book.open], [1, true]);
   assert.deepEqual(book.items.map(c => c.text), ['你', '拟']);
-  assert.equal(book.open, false);
-  await book.extend(5);
-  assert.equal(calls, 1);
   // 状态里给的开头一段不被改动
   const given = words(0, 3);
   const grown = new CandidateBook(given, 2, () => Promise.resolve({ items: words(3, 5), next: null }));
