@@ -1,22 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './window-a-stub.ts';
-import type { ComponentForm, ComponentRow, MarketItem, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentForm, ComponentRow, MarketContent, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 
 const { cardOf, categoriesOf, categoryCounts, conflictsOf, found, listedMembers, membersOf, MEMBERS_SHOWN, replacedVersion, shownBy } = await import('../components/window-market/src/cards.ts');
 const { BROKEN_KEY } = await import('../components/_shared/window/unusable.ts');
 
 const summary = (id: string, form: ComponentForm, code: boolean, name = id): MarketSummary => ({ id, form, name, code });
-const item = (name: string, component: MarketSummary, more: Partial<MarketItem> = {}): MarketItem => ({
-  name, version: '1.2.0', reason: null, description: 'npm 上的简介', date: '2026-12-01', publisher: 'someone', downloads: 10, repository: '', component, ...more,
+const listing = (name: string, content: MarketContent): MarketItem => ({
+  name, version: '1.2.0', reason: null, description: 'npm 上的简介', date: '2026-12-01', publisher: 'someone', downloads: 10, repository: '', content,
 });
+const item = (name: string, component: MarketSummary): MarketItem => listing(name, { kind: 'component', component });
+const packItem = (name: string, pack: MarketPack): MarketItem => listing(name, { kind: 'pack', pack });
 const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({ id, name: id, version: '1.2.0', dev: false, form: 'service', ...more }) as ComponentRow;
 
 // 组合包：主组件 v.main 只有设置，v.tts、v.asr 带程序
 const MEMBERS = [summary('v.main', 'service', false, '某家'), summary('v.tts', 'service', true, '语音合成'), summary('v.asr', 'service', true, '语音输入')];
-const PACK = item('foxpanel-pack-voice', MEMBERS[0]!, {
-  pack: { name: { 'zh-Hans': '某家语音', en: 'Voice' }, description: '包的简介', main: 'v.main', components: MEMBERS },
-});
+const VOICE: MarketPack = { name: { 'zh-Hans': '某家语音', en: 'Voice' }, description: '包的简介', main: 'v.main', components: MEMBERS };
+const PACK = packItem('foxpanel-pack-voice', VOICE);
 const INFO: PackInfo = { name: PACK.name, title: '某家语音', version: '1.2.0', main: 'v.main', ids: ['v.main', 'v.tts', 'v.asr'], lead: 'v.main' };
 const packRows = (version: string): ComponentRow[] => INFO.ids.map(id => row(id, { npm: PACK.name, pack: PACK.name, version }));
 const src = (rows: ComponentRow[] = [], packs: PackInfo[] = [], unusable: UnusableInstalled[] = []) => ({ rows, packs, unusable, locale: 'zh-Hans' as const });
@@ -28,8 +29,8 @@ const broken = (npm: string | null, ids: string[], version: string | null): Unus
 test('市场卡片：单组件包按同 id 的组件算状态，没从 npm 装过这个包算未安装', () => {
   const one = item('foxpanel-component-one', { ...summary('a.one', 'skin', false, '皮肤一'), description: '清单里的简介' });
   const card = cardOf(one, src());
-  assert.deepEqual([card.pack, card.name, card.desc, card.category, card.forms, card.dataOnly, card.state, card.open, card.members],
-    [false, '皮肤一', '清单里的简介', 'comp.form.skin', ['skin'], true, 'notInstalled', null, []]);
+  assert.deepEqual([card.body, card.name, card.desc, card.forms, card.dataOnly, card.state, card.open],
+    [{ kind: 'component', category: 'comp.form.skin' }, '皮肤一', '清单里的简介', ['skin'], true, 'notInstalled', null]);
   assert.equal(cardOf(one, src([row('a.one', { npm: one.name })])).state, 'installed');
   assert.equal(cardOf(one, src([row('a.one', { npm: one.name, version: '1.0.0' })])).state, 'updatable');
   // 装着的比仓库里的新(仓库尚未收录或标签落后)：不提示更新；预发布版本低于同号的正式版
@@ -43,7 +44,7 @@ test('市场卡片：单组件包按同 id 的组件算状态，没从 npm 装�
 
 test('市场卡片：列出的版本不适用于当前程序时，已安装的包不算可更新', () => {
   const reason = { kind: 'appOld', needs: '0.6.0' } as const;
-  const one = item('foxpanel-component-one', summary('a.one', 'skin', false), { reason });
+  const one = { ...item('foxpanel-component-one', summary('a.one', 'skin', false)), reason };
   assert.equal(cardOf(one, src()).state, 'notInstalled');
   assert.equal(cardOf(one, src([row('a.one', { npm: one.name, version: '1.0.0' })])).state, 'installed');
   assert.equal(cardOf({ ...PACK, reason }, src(packRows('1.1.0'), [{ ...INFO, version: '1.1.0' }])).state, 'installed');
@@ -72,18 +73,17 @@ test('市场卡片：装着而不能使用的包算已安装，能直接更换�
 
 test('市场卡片：组合包一张卡片，标题和简介是包的，成员表标出主组件，全部成员都不带程序才算纯数据', () => {
   const card = cardOf(PACK, src());
-  assert.deepEqual([card.pack, card.name, card.desc, card.category, card.forms, card.dataOnly, card.state, card.open],
-    [true, '某家语音', '包的简介', '', ['service'], false, 'notInstalled', null]);
-  assert.deepEqual(card.members, [
+  assert.deepEqual([card.name, card.desc, card.forms, card.dataOnly, card.state, card.open], ['某家语音', '包的简介', ['service'], false, 'notInstalled', null]);
+  const members = [
     { id: 'v.main', name: '某家', category: 'comp.form.service', code: false, main: true },
     { id: 'v.tts', name: '语音合成', category: 'comp.form.service', code: true, main: false },
     { id: 'v.asr', name: '语音输入', category: 'comp.form.service', code: true, main: false },
-  ]);
-  assert.deepEqual([card.listed.length, card.more], [3, 0]);
-  assert.equal(cardOf({ ...PACK, pack: { ...PACK.pack!, name: 'Voice' } }, { ...src(), locale: 'en' }).name, 'Voice');
-  const data = MEMBERS.map(m => ({ ...m, code: false }));
-  const plain = cardOf(item('foxpanel-pack-data', data[0]!, { pack: { name: '数据包', main: null, components: data } }), src());
-  assert.deepEqual([plain.dataOnly, plain.desc, plain.members.some(m => m.main)], [true, 'npm 上的简介', false]);
+  ];
+  assert.deepEqual(card.body, { kind: 'pack', members, listed: members, more: 0 });
+  assert.equal(cardOf(PACK, { ...src(), locale: 'en' }).name, 'Voice');
+  const data: MarketPack = { name: '数据包', main: null, components: MEMBERS.map(m => ({ ...m, code: false })) };
+  const plain = cardOf(packItem('foxpanel-pack-data', data), src());
+  assert.deepEqual([plain.dataOnly, plain.desc, membersOf(data, src()).some(m => m.main)], [true, 'npm 上的简介', false]);
 });
 
 test('市场卡片：组合包的状态按包算，「打开」跳转到主组件的详情，没有主组件时去组合包页', () => {
@@ -114,7 +114,7 @@ test('市场的类别：组合包算「组合包」，也算它含的各种形�
   const cards = [
     cardOf(item('foxpanel-component-one', summary('a.one', 'skin', false)), src()),
     cardOf(PACK, src()),
-    cardOf(item('foxpanel-pack-mixed', mixed[0]!, { pack: { name: '混合', main: null, components: mixed } }), src()),
+    cardOf(packItem('foxpanel-pack-mixed', { name: '混合', main: null, components: mixed }), src()),
   ];
   assert.deepEqual(categoryCounts(cards), [{ key: 'skin', count: 2 }, { key: 'service', count: 1 }, { key: 'panel', count: 1 }, { key: 'pack', count: 2 }]);
   assert.deepEqual(categoriesOf(cards[2]!), ['panel', 'skin', 'pack']);
@@ -132,23 +132,26 @@ test('市场的类别：组合包算「组合包」，也算它含的各种形�
 
 test('安装确认：单组件包的 id 属于从 npm 装的别的组合包时列出来；本地装的、别的单组件包、开发文件夹里的组合包、同一个包换版本不算', () => {
   const one = 'foxpanel-component-one';
-  assert.deepEqual(conflictsOf(one, ['v.tts'], packRows('1.1.0'), false).map(r => r.id), ['v.tts']);
-  assert.deepEqual(conflictsOf(one, ['v.none'], packRows('1.1.0'), false), []);
-  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts')], false), []);
-  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts', { npm: 'foxpanel-component-old-tts' })], false), []);
-  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts', { npm: one })], false), []);
-  assert.deepEqual(conflictsOf(one, ['v.tts'], [row('v.tts', { dev: true, pack: 'dev-pack' })], false), []);
+  const conflicts = (id: string, rows: ComponentRow[]): string[] => conflictsOf(one, { kind: 'component', component: summary(id, 'service', true) }, rows).map(r => r.id);
+  assert.deepEqual(conflicts('v.tts', packRows('1.1.0')), ['v.tts']);
+  assert.deepEqual(conflicts('v.none', packRows('1.1.0')), []);
+  assert.deepEqual(conflicts('v.tts', [row('v.tts')]), []);
+  assert.deepEqual(conflicts('v.tts', [row('v.tts', { npm: 'foxpanel-component-old-tts' })]), []);
+  assert.deepEqual(conflicts('v.tts', [row('v.tts', { npm: one })]), []);
+  assert.deepEqual(conflicts('v.tts', [row('v.tts', { dev: true, pack: 'dev-pack' })]), []);
 });
 
 test('安装确认：组合包的成员和已装的别的来源的组件重复时列出来；同一个包换版本、开发文件夹不算', () => {
-  const ids = INFO.ids;
-  assert.deepEqual(conflictsOf(PACK.name, ids, packRows('1.1.0'), true), []);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.tts', { npm: 'foxpanel-component-old-tts' }), row('other')], true).map(r => r.id), ['v.tts']);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr')], true).map(r => r.id), ['v.asr']);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr', { dev: true })], true), []);
-  assert.deepEqual(conflictsOf(PACK.name, ids, [row('v.asr', { pack: PACK.name })], true), []);
-  assert.deepEqual(conflictsOf(PACK.name, [], [row('v.asr')], true), []);
+  const conflicts = (rows: ComponentRow[]): string[] => conflictsOf(PACK.name, PACK.content, rows).map(r => r.id);
+  assert.deepEqual(conflicts(packRows('1.1.0')), []);
+  assert.deepEqual(conflicts([row('v.tts', { npm: 'foxpanel-component-old-tts' }), row('other')]), ['v.tts']);
+  assert.deepEqual(conflicts([row('v.asr')]), ['v.asr']);
+  assert.deepEqual(conflicts([row('v.asr', { dev: true })]), []);
+  assert.deepEqual(conflicts([row('v.asr', { pack: PACK.name })]), []);
+});
 
+test('安装确认：组合包按从 npm 装的这个包显示被替换的版本，单组件包按同 id 的组件，不能使用的也算；带程序的成员个数', () => {
+  const ids = INFO.ids;
   assert.equal(replacedVersion(PACK, src(packRows('1.1.0'))), '1.1.0');
   assert.equal(replacedVersion(PACK, src([row('v.main')])), null);
   assert.equal(replacedVersion(PACK, src([], [], [broken(PACK.name, ids, '1.0.0')])), '1.0.0');
@@ -158,5 +161,5 @@ test('安装确认：组合包的成员和已装的别的来源的组件重复�
   assert.equal(replacedVersion(one, src()), null);
   assert.equal(replacedVersion(one, src([], [], [broken(one.name, [], '0.8.0')])), '0.8.0');
   assert.equal(replacedVersion(one, src([], [], [broken(null, ['a.one'], '0.7.0')])), '0.7.0');
-  assert.equal(membersOf(PACK.pack!, src()).filter(m => m.code).length, 2);
+  assert.equal(membersOf(VOICE, src()).filter(m => m.code).length, 2);
 });

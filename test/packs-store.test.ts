@@ -15,7 +15,7 @@ import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import type { Log } from '../src/main/logs.ts';
 import { systemProgram } from '../src/main/paths.ts';
-import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
+import type { ComponentGroup, ComponentSettings, GroupItem, MarketContent, PackInfo } from '../src/shared/public/components.ts';
 import { folderOf, packSummary, writePack } from './pack-helpers.ts';
 import { APP, peers, SDK } from './sdk-fixture.ts';
 import { EMPTY, errorsOf, rowsOf } from './store-views.ts';
@@ -432,7 +432,13 @@ function answer(t: TestContext, answers: Record<string, unknown>): void {
   t.mock.method(globalThis, 'fetch', async (input: string) => new Response(JSON.stringify(answers[decodeURIComponent(new URL(input).pathname)] ?? {})));
 }
 
-test('市场：组合包的包名也列出来，带包里各组件的摘要；component 是主组件的，没有主组件时是第一个', async t => {
+// 组合包的内容：包名、主组件的 id、各组件的 id；是单个组件时为它的 id，没有合格的内容时为 null
+function contentIds(content: MarketContent | null): unknown {
+  if (!content) return null;
+  return content.kind === 'pack' ? [content.pack.name, content.pack.main, content.pack.components.map(c => c.id)] : content.component.id;
+}
+
+test('市场：组合包也列出来，内容是包的名字、主组件和各组件，没有主组件时为 null；包名与摘要的种类不一致的不列', async t => {
   answer(t, {
     '/-/v1/search': { objects: [
       { package: { name: 'foxpanel-pack-a', version: '1.0.0' }, downloads: { monthly: 9 } },
@@ -450,12 +456,11 @@ test('市场：组合包的包名也列出来，带包里各组件的摘要；co
     '/foxpanel-component-c/1.0.0': { ...peers(), foxpanel: { id: 'c.c', form: 'skin', name: 'C' } },
   });
   const items = await new Market(() => 'https://example.com', APP, systemClock.now).search();
-  assert.deepEqual(items.map(i => [i.name, i.component.id, i.pack?.main, i.pack?.components.map(c => c.id)]), [
-    ['foxpanel-pack-a', 'a.main', 'a.main', ['a.x', 'a.main']],
-    ['@test/foxpanel-pack-b', 'b.x', null, ['b.x', 'b.y']],
-    ['foxpanel-component-c', 'c.c', undefined, undefined],
+  assert.deepEqual(items.map(i => [i.name, contentIds(i.content)]), [
+    ['foxpanel-pack-a', ['Pack', 'a.main', ['a.x', 'a.main']]],
+    ['@test/foxpanel-pack-b', ['Pack', null, ['b.x', 'b.y']]],
+    ['foxpanel-component-c', 'c.c'],
   ]);
-  assert.deepEqual(items[0]?.pack?.name, 'Pack');
 });
 
 test('市场：组合包的详情带包的内容；摘要里有一个组件不合格时不能装', async t => {
@@ -467,8 +472,8 @@ test('市场：组合包的详情带包的内容；摘要里有一个组件不�
   });
   const market = new Market(() => 'https://example.com', APP, systemClock.now);
   const a = await market.info('foxpanel-pack-a');
-  assert.deepEqual([a.component?.id, a.reason, a.pack?.main, a.pack?.components.map(c => c.id)], ['a.main', null, 'a.main', ['a.x', 'a.main']]);
+  assert.deepEqual([a.reason, contentIds(a.content)], [null, ['Pack', 'a.main', ['a.x', 'a.main']]]);
   const bad = await market.info('foxpanel-pack-bad');
-  assert.deepEqual([bad.component, bad.reason, bad.pack], [null, { kind: 'invalid', errors: ['package.json 没有合格的 foxpanel 字段'] }, undefined]);
+  assert.deepEqual([bad.reason, bad.content], [{ kind: 'invalid', errors: ['package.json 没有合格的 foxpanel 字段'] }, null]);
   await assert.rejects(market.info('left-pad'), /不是组件包/);
 });

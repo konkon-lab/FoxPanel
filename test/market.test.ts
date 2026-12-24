@@ -14,6 +14,8 @@ import { Yarn, type YarnDeps, type YarnFork } from '../src/main/components/yarn.
 import { readMarket } from '../src/main/components/settings.ts';
 import { Market } from '../src/main/components/market.ts';
 import { systemClock } from '../src/main/clock.ts';
+import type { Text } from '../src/shared/public/base.ts';
+import type { MarketContent } from '../src/shared/public/components.ts';
 import { ManualClock } from './manual-clock.ts';
 import { APP, peers, SDK } from './sdk-fixture.ts';
 
@@ -300,6 +302,8 @@ test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到�
 const DAY = 86_400_000;
 const REGISTRY = 'https://example.com';
 const market = (app = APP): Market => new Market(() => REGISTRY, app, systemClock.now);
+// 单组件包里组件的名字；是组合包或没有合格的内容时为 null
+const nameIn = (content: MarketContent | null): Text | null => (content?.kind === 'component' ? content.component.name : null);
 
 // 仓库里一个包的信息：版本 → package.json 的字段(默认是皮肤 a.b，适用于 APP)和发布至今的天数(默认 3 天)；latest 是该标签指向的版本
 function docOf(name: string, latest: string, versions: Record<string, { days?: number; pkg?: object }>): object {
@@ -338,7 +342,7 @@ test('市场：各版本给出不能用于当前程序的原因；默认取 late
     }),
   });
   const a = await market().info(A);
-  assert.deepEqual([a.version, a.reason, a.component?.name], ['1.2.0', null, 'A 1.2.0']);
+  assert.deepEqual([a.version, a.reason, nameIn(a.content)], ['1.2.0', null, 'A 1.2.0']);
   assert.deepEqual(a.versions, [
     { version: '3.0.0-beta.1', reason: { kind: 'invalid', errors: [`sdk 的范围 >=0.4.0 含 ${APP} 之前的程序版本，那些版本不认识这份清单`] } },
     { version: '2.0.0', reason: { kind: 'appOld', needs: '0.6.0' } },
@@ -349,7 +353,7 @@ test('市场：各版本给出不能用于当前程序的原因；默认取 late
   ]);
   // 指定的版本不适用时仍返回该版本，并带原因
   const picked = await market().info(A, '2.0.0');
-  assert.deepEqual([picked.version, picked.reason, picked.component?.name], ['2.0.0', { kind: 'appOld', needs: '0.6.0' }, 'A 2.0.0']);
+  assert.deepEqual([picked.version, picked.reason, nameIn(picked.content)], ['2.0.0', { kind: 'appOld', needs: '0.6.0' }, 'A 2.0.0']);
   assert.equal((await market('0.6.0').info(A)).version, '2.0.0');
   const none = await market('0.7.0').info(A);
   assert.deepEqual([none.version, none.reason], ['2.0.0', { kind: 'appNew', range: '^0.6.0' }]);
@@ -376,8 +380,8 @@ test('市场：按关键词搜索，只列包名合规则、最新版带 foxpane
   assert.equal(urls[0]?.searchParams.get('text'), `keywords:${KEYWORD}`);
   assert.ok(urls[0]?.search.includes('keywords%3Afoxpanel-component'));
   assert.deepEqual(urls.slice(1, 3).map(u => u.pathname).sort(), [`/${A}/1.0.0`, '/foxpanel-component-b/1.0.0']);
-  assert.deepEqual(items.map(i => [i.name, i.version, i.reason, i.publisher, i.downloads, i.component]),
-    [[A, '1.0.0', null, 'yanuo', 5, { id: 'a.b', form: 'skin', name: 'A', code: false }]]);
+  assert.deepEqual(items.map(i => [i.name, i.version, i.reason, i.publisher, i.downloads, i.content]),
+    [[A, '1.0.0', null, 'yanuo', 5, { kind: 'component', component: { id: 'a.b', form: 'skin', name: 'A', code: false } }]]);
 });
 
 test('市场列表：最新版不适用于当前程序时列出较早的适用版本；没有适用的版本、读不到各版本时列出最新版和原因', async t => {
@@ -393,7 +397,7 @@ test('市场列表：最新版不适用于当前程序时列出较早的适用�
     [`/${none}`]: docOf(none, '2.0.0', { '1.0.0': { pkg: peers('^0.4.0') }, '2.0.0': { pkg: needs } }),
   });
   const items = await market().search();
-  assert.deepEqual(items.map(i => [i.name, i.version, i.component.name, i.reason]), [
+  assert.deepEqual(items.map(i => [i.name, i.version, nameIn(i.content), i.reason]), [
     [earlier, '1.1.0', 'A 1.1.0', null], [none, '2.0.0', 'latest', { kind: 'appOld', needs: '0.6.0' }],
     [offline, '2.0.0', 'latest', { kind: 'missing' }], [fits, '2.0.0', 'latest', null],
   ]);
@@ -428,5 +432,5 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   const doc = { name: pkg.name, 'dist-tags': { latest: '1.2.0' }, time: { '1.2.0': new Date(Date.now() - 3 * 86_400_000).toISOString() }, versions: { '1.2.0': pkg } };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
   const info = await market().info(pkg.name);
-  assert.deepEqual([info.version, info.component?.id, info.reason], ['1.2.0', 'yanuo.skin-warm', null]);
+  assert.deepEqual([info.version, info.reason, info.content], ['1.2.0', null, { kind: 'component', component: parseSummary(pkg['foxpanel']) }]);
 });

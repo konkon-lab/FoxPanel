@@ -44,6 +44,11 @@ export interface MarketPack {
   components: MarketSummary[];   // 包里各组件的摘要，顺序同 pack.json
 }
 
+// 市场里一个包的内容，取自 package.json 的 foxpanel 字段：组件包是一个组件，组合包是包和包里的各组件
+export type MarketContent =
+  | { kind: 'component'; component: MarketSummary }
+  | { kind: 'pack'; pack: MarketPack };
+
 // 市场列表里的一个组件包或组合包
 export interface MarketItem {
   name: string;               // npm 包名
@@ -54,8 +59,7 @@ export interface MarketItem {
   publisher: string;
   downloads: number;          // 最近一个月的下载量
   repository: string;
-  component: MarketSummary;   // 组合包时是主组件的摘要，没有主组件时是包里第一个组件的
-  pack?: MarketPack;          // 组合包
+  content: MarketContent;     // version 的内容
 }
 
 // 仓库里的一个版本，reason 是不能用于当前程序的原因，能用时为 null
@@ -65,18 +69,18 @@ export interface MarketVersion {
 }
 
 // 一个组件包或组合包的详情
-export interface MarketPackage {
+export type MarketPackage = {
   name: string;
   version: string;            // 当前查看的版本；没有指定时优先取适用于当前程序的
-  reason: UnusableReason | null;   // version 不能用于当前程序的原因，能用时为 null
   versions: MarketVersion[];  // 发布满一天、没有弃用的各版本，新的在前
-  // 这个版本的 foxpanel 字段；没有或不合格时为 null。组合包时是主组件的摘要，没有主组件时是包里第一个组件的
-  component: MarketSummary | null;
-  pack?: MarketPack;          // 组合包
   license: string;
   readme: string;
   readyAt?: string;           // 这个版本发布不满一天时：能装的时间(ISO)；没有发布时间时为空字符串
-}
+} & (
+  // version 不能用于当前程序的原因，能用时为 null；version 的内容，没有合格的 foxpanel 字段时为 null
+  | { reason: null; content: MarketContent }
+  | { reason: UnusableReason; content: MarketContent | null }
+);
 
 // 组件项目中 npm 包的变更：安装(或更换版本)、卸载
 export type NpmOp = { op: 'add'; name: string; version: string } | { op: 'remove'; name: string };

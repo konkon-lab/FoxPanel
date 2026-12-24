@@ -2,7 +2,7 @@
 // 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的组件。
 
 import { textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentForm, ComponentRow, Locale, MarketContent, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 import { formNameIn } from '../../_shared/window/i18n.ts';
 import { packKey } from '../../_shared/window/packs.ts';
 import { BROKEN_KEY, canUpdate } from '../../_shared/window/unusable.ts';
@@ -28,17 +28,19 @@ export interface Member {
 // 「打开」的目标：组件详情，或组件页里的一段(group 为其 key：组合包页，不能使用的包所在的「加载失败」)
 export type Target = { component: string } | { group: string };
 
+// 卡片上按包的种类不同的部分：单组件包是类别名(已装的同类组件起了名字时用那个名字)；
+// 组合包是全部成员 members、卡片上列出的 listed 和没列出的个数 more
+export type CardBody =
+  | { kind: 'component'; category: string }
+  | { kind: 'pack'; members: Member[]; listed: Member[]; more: number };
+
 // 一张卡片：市场里的包和按它算好的显示内容
 export interface Card {
   item: MarketItem;
-  pack: boolean;                         // 是组合包
+  body: CardBody;
   name: string;                          // 显示名：组合包是包名
   desc: string;                          // 简介：清单里的，没有时用 npm 包的
-  category: string;                      // 单组件包的类别名(已装的同类组件起了名字时用那个名字)；组合包为空
   forms: ComponentForm[];                // 包里各组件的形式，不重复
-  members: Member[];                     // 组合包的全部成员；单组件包为空
-  listed: Member[];                      // 卡片上列出的成员
-  more: number;                          // 没列出的成员个数
   dataOnly: boolean;                     // 纯数据：包里的组件都不带程序
   installed: string | null;              // 从 npm 装的这个包的版本；未安装、版本无法读取时为 null
   open: Target | null;                   // 未安装时为 null
@@ -84,11 +86,10 @@ function packCard(item: MarketItem, pack: MarketPack, src: CardSource): Card {
   const info = src.packs.find(p => p.name === item.name);
   const lead = info ? info.main : (rows.find(r => r.id === pack.main) ?? rows[0])?.id ?? null;
   return {
-    item, pack: true, members, ...listedMembers(members),
+    item, body: { kind: 'pack', members, ...listedMembers(members) },
     ...installedOf(item, src, lead !== null ? { component: lead } : info ? { group: packKey(info.name) } : null),
     name: textOf(pack.name, src.locale),
     desc: pack.description ? textOf(pack.description, src.locale) : item.description,
-    category: '',
     forms: distinct(pack.components.map(c => c.form)),
     dataOnly: pack.components.every(c => !c.code),
   };
@@ -96,25 +97,28 @@ function packCard(item: MarketItem, pack: MarketPack, src: CardSource): Card {
 
 function singleCard(item: MarketItem, c: MarketSummary, src: CardSource): Card {
   return {
-    item, pack: false, members: [], listed: [], more: 0,
+    item, body: { kind: 'component', category: formNameIn(c, src.rows) },
     ...installedOf(item, src, src.rows.some(r => r.id === c.id) ? { component: c.id } : null),
     name: textOf(c.name, src.locale),
     desc: c.description ? textOf(c.description, src.locale) : item.description,
-    category: formNameIn(c, src.rows),
     forms: [c.form],
     dataOnly: !c.code,
   };
 }
 
-export const cardOf = (item: MarketItem, src: CardSource): Card => (item.pack ? packCard(item, item.pack, src) : singleCard(item, item.component, src));
+export function cardOf(item: MarketItem, src: CardSource): Card {
+  const { content } = item;
+  return content.kind === 'pack' ? packCard(item, content.pack, src) : singleCard(item, content.component, src);
+}
 
 // 搜索：显示名、包名、发布者、简介、成员的名字里有这段字(不分大小写)；q 已经是小写
 export function found(c: Card, q: string): boolean {
-  return [c.name, c.item.name, c.item.publisher, c.desc, ...c.members.map(m => m.name)].some(s => s.toLowerCase().includes(q));
+  const members = c.body.kind === 'pack' ? c.body.members.map(m => m.name) : [];
+  return [c.name, c.item.name, c.item.publisher, c.desc, ...members].some(s => s.toLowerCase().includes(q));
 }
 
 // 一张卡片算进哪些类别：包里各组件的形式；组合包还算「组合包」
-export const categoriesOf = (c: Card): Category[] => (c.pack ? [...c.forms, 'pack'] : c.forms);
+export const categoriesOf = (c: Card): Category[] => (c.body.kind === 'pack' ? [...c.forms, 'pack'] : c.forms);
 
 // 左栏各类别的数量：形式按出现的先后，「组合包」在最后
 export function categoryCounts(cards: readonly Card[]): { key: Category; count: number }[] {
@@ -135,23 +139,19 @@ export function shownBy(c: Card, f: Filter): boolean {
   return (!f.category || categoriesOf(c).includes(f.category)) && (!f.state || c.state === f.state) && (!f.dataOnly || c.dataOnly);
 }
 
-// 安装包 name 时与已安装组件重复的组件(ids 为包内各组件的 id)。
-// 组合包(pack 为真)：同 id 的组件由别的 npm 包提供，或是本地装的(不是开发文件夹、不属于同名的组合包)；
+// 安装内容为 content 的包 name 时与已安装组件重复的组件。
+// 组合包：同 id 的组件由别的 npm 包提供，或是本地装的(不是开发文件夹、不属于同名的组合包)；
 // 单组件包：同 id 的组件属于从 npm 装的别的组合包
-export function conflictsOf(name: string, ids: readonly string[], rows: readonly ComponentRow[], pack: boolean): ComponentRow[] {
-  return rows.filter(r => {
-    if (!ids.includes(r.id)) return false;
-    if (!pack) return r.pack !== undefined && r.npm !== undefined && r.npm !== name;
-    return r.npm !== undefined ? r.npm !== name : !r.dev && r.pack !== name;
-  });
+export function conflictsOf(name: string, content: MarketContent, rows: readonly ComponentRow[]): ComponentRow[] {
+  if (content.kind === 'component') return rows.filter(r => r.id === content.component.id && r.pack !== undefined && r.npm !== undefined && r.npm !== name);
+  const ids = content.pack.components.map(c => c.id);
+  return rows.filter(r => ids.includes(r.id) && (r.npm !== undefined ? r.npm !== name : !r.dev && r.pack !== name));
 }
 
 // 这个包已装的版本(确认框里「将替换已安装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件，不能使用的也算；
 // 没有、版本无法读取时为 null
-export function replacedVersion(item: MarketItem, { rows, unusable }: Pick<CardSource, 'rows' | 'unusable'>): string | null {
-  const id = item.component.id;
-  const from = item.pack
-    ? rows.find(r => r.npm === item.name) ?? unusable.find(u => u.npm === item.name)
-    : rows.find(r => r.id === id) ?? unusable.find(u => u.npm === item.name || u.ids.includes(id));
-  return from?.version ?? null;
+export function replacedVersion({ name, content }: MarketItem, { rows, unusable }: Pick<CardSource, 'rows' | 'unusable'>): string | null {
+  if (content.kind === 'pack') return (rows.find(r => r.npm === name) ?? unusable.find(u => u.npm === name))?.version ?? null;
+  const { id } = content.component;
+  return (rows.find(r => r.id === id) ?? unusable.find(u => u.npm === name || u.ids.includes(id)))?.version ?? null;
 }

@@ -16,13 +16,13 @@ import { applyPatch, dependencyOwner, openDependencies, packedGroups, parsePatch
 import type { HostsComponent } from './hosts.ts';
 import { Yarn, type YarnFork } from './yarn.ts';
 import { ZipComponents } from './zip.ts';
-import { Market } from './market.ts';
+import { componentsOf, Market } from './market.ts';
 import { idsIn, sameTree } from '../../shared/groups.ts';
-import { isPackageName } from '../../shared/market.ts';
+import { isPackageName, isPackName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
 import type {
-  ComponentList, ComponentPatch, ComponentPreview, ComponentSettings, HostStatus, InstallResult, NpmOp, UnusablePackage,
+  ComponentList, ComponentPatch, ComponentPreview, ComponentSettings, HostStatus, InstallResult, MarketPackage, NpmOp, UnusablePackage, UnusableReason,
 } from '../../shared/public/components.ts';
 import type { CodeComponent, SecretReveal, VerifyError } from '../../shared/public/fox.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
@@ -100,6 +100,12 @@ async function attempt(run: () => void | Promise<void>): Promise<InstallResult> 
   } catch (e) {
     return e instanceof UnusableError ? { ok: false, unusable: e.unusable } : fail(e);
   }
+}
+
+// 仓库里不能使用的一个包：名称和各组件的 id 取自包的内容，没有合格的内容时名称为包名
+function unusableNpm({ name, version, content }: MarketPackage, reason: UnusableReason): UnusablePackage {
+  if (!content) return { name, version, ids: [], reason };
+  return { name: content.kind === 'pack' ? content.pack.name : content.component.name, version, ids: componentsOf(content).map(c => c.id), reason };
 }
 
 // 安装失败的原因在日志里的写法
@@ -393,37 +399,37 @@ export class ComponentManager {
   // 换版本后包里没有了的组件按卸载清理
   private async npmAdd(name: string, version: string): Promise<void> {
     const info = await this.market.info(name, version);
-    const wants = (info.pack ? info.pack.components : info.component ? [info.component] : []).map(c => c.id);
-    if (info.reason) throw new UnusableError({ name: info.pack?.name ?? info.component?.name ?? name, version: info.version, ids: wants, reason: info.reason });
+    if (info.reason) throw new UnusableError(unusableNpm(info, info.reason));
+    const { content } = info;
     if (info.readyAt !== undefined) throw new Error(`${name}@${info.version} 发布未满一天，${info.readyAt ? new Date(info.readyAt).toLocaleString() : '一天'} 之后方可安装`);
-    const wantsPack = info.pack !== undefined;
-    this.refuseDuplicates(name, info.version, wants, wantsPack);
+    const wants = componentsOf(content).map(c => c.id);
+    this.refuseDuplicates(name, info.version, wants);
     const fresh = new Set(wants.filter(id => !this.store.has(id)));
     const had = this.store.packageIds(name);
     const before = this.sample();
-    const manifests = await this.onDisk(() => this.yarn.add(name, info.version, () => this.installed(name, info.version, wants, wantsPack)));
-    this.deps.log(`installed ${name}@${info.version}`, 'info', info.component?.id);
+    const manifests = await this.onDisk(() => this.yarn.add(name, info.version, () => this.installed(name, info.version, wants)));
+    this.deps.log(`installed ${name}@${info.version}`, 'info', (content.kind === 'pack' ? content.pack.main : null) ?? wants[0]);
     this.settle(before, manifests, id => fresh.has(id), had.filter(id => !this.store.has(id)));
   }
 
-  // 复核刚装上的 npm 包，返回包里各组件的清单：能使用，内容和包信息写的一致(组件 id 为 wants，pack 为是否组合包)，
+  // 复核刚装上的 npm 包，返回包里各组件的清单：能使用，内容和包信息写的一致(组合包由包名区分，组件 id 为 wants)，
   // 与其他来源的组件不重复；不合格时抛出异常。读包文件夹本身：正在用的同 id 组件可能来自构建产物或开发文件夹
-  private installed(name: string, version: string, wants: readonly string[], pack: boolean): Manifest[] {
+  private installed(name: string, version: string, wants: readonly string[]): Manifest[] {
     const loaded = loadPackage(this.project.folderOf(name), this.deps.version);
     if (!loaded.ok) throw new UnusableError(unusableOf(loaded, name));
-    if ((loaded.pack !== null) !== pack) throw new Error(`${name} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json`);
+    if ((loaded.pack !== null) !== isPackName(name)) throw new Error(`${name} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json`);
     const manifests = loaded.items.map(c => c.manifest);
     const got = manifests.map(m => m.id);
     if (got.length !== wants.length || got.some(id => !wants.includes(id))) {
       throw new Error(`包里组件的 id ${got.join('、')} 和 package.json 写的 ${wants.join('、')} 不一致`);
     }
-    this.refuseDuplicates(name, version, got, pack);
+    this.refuseDuplicates(name, version, got);
     return manifests;
   }
 
-  // npm 包 name 里的组件 ids 已由别的来源提供时抛出异常：组合包(pack)看其他 npm 包和组件目录里的文件夹，组件包只看 npm 组合包
-  private refuseDuplicates(name: string, version: string, ids: readonly string[], pack: boolean): void {
-    const taken = pack ? this.store.taken(ids, name) : this.store.packed(ids, name);
+  // npm 包 name 里的组件 ids 已由别的来源提供时抛出异常：组合包看其他 npm 包和组件目录里的文件夹，组件包只看 npm 组合包
+  private refuseDuplicates(name: string, version: string, ids: readonly string[]): void {
+    const taken = isPackName(name) ? this.store.taken(ids, name) : this.store.packed(ids, name);
     if (taken.length) throw new Error(`${name}@${version} 里的 ${taken.join('、')} 和已安装的组件重复`);
   }
 

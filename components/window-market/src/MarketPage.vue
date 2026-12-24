@@ -6,7 +6,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NSelect } from 'naive-ui';
 import { Download, Package, Puzzle, RefreshCcw, Search } from '@lucide/vue';
-import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
+import { fox, locale, store } from '@konkon-lab/foxpanel-window';
 import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
@@ -113,28 +113,17 @@ async function ask(i: MarketItem): Promise<void> {
   } else error.value = r.error;
 }
 const replaces = computed(() => (confirming.value ? replacedVersion(confirming.value.item, src.value) : null));
-// 确认框的标题：组合包用包名
-const confirmName = computed(() => {
-  const c = confirming.value;
-  if (!c) return '';
-  const pack = c.pkg.pack ?? c.item.pack;
-  return textOf(pack ? pack.name : c.item.component.name, locale.value);
-});
+// 确认框的标题：同卡片上的名字
+const confirmName = computed(() => (confirming.value ? cardOf(confirming.value.item, src.value).name : ''));
+// 要装的这个版本的内容；没有合格的内容时为 null
+const content = computed(() => confirming.value?.pkg.content ?? null);
 // 确认框里组合包的各组件(按要装的这个版本)；单组件包为空
-const members = computed(() => {
-  const pack = confirming.value?.pkg.pack;
-  return pack ? membersOf(pack, src.value) : [];
-});
+const members = computed(() => (content.value?.kind === 'pack' ? membersOf(content.value.pack, src.value) : []));
 const codeMembers = computed(() => members.value.filter(m => m.code).length);
 // 包内与已安装组件重复的组件(组合包的成员；单组件包为属于其他组合包的同 id 组件)：存在时无法安装
-const conflicts = computed(() => {
-  const c = confirming.value;
-  if (!c) return [];
-  if (c.pkg.pack) return conflictsOf(c.item.name, members.value.map(m => m.id), store.comps.rows, true);
-  return c.pkg.component ? conflictsOf(c.item.name, [c.pkg.component.id], store.comps.rows, false) : [];
-});
-// 这个版本适用于当前程序而内容不合格：没有合格的组件摘要或组合包摘要
-const invalid = computed(() => confirming.value?.pkg.component === null && confirming.value.pkg.reason?.kind === 'invalid');
+const conflicts = computed(() => (confirming.value && content.value ? conflictsOf(confirming.value.item.name, content.value, store.comps.rows) : []));
+// 这个版本适用于当前程序而内容不合格：没有合格的 foxpanel 字段
+const invalid = computed(() => content.value === null && confirming.value?.pkg.reason?.kind === 'invalid');
 const blocked = computed(() => {
   const c = confirming.value;
   return !c || c.pkg.reason !== null || c.pkg.readyAt !== undefined || conflicts.value.length > 0;
@@ -194,9 +183,9 @@ async function install(): Promise<void> {
         <p v-if="error" class="error" @click="error = ''">{{ error }}</p>
 
         <div v-if="shown.length" class="grid">
-          <article v-for="{ item, pack, name, desc, category, members: all, listed, more, dataOnly: plain, installed, open, state: st } in shown" :key="item.name" class="card">
+          <article v-for="{ item, body, name, desc, dataOnly: plain, installed, open, state: st } in shown" :key="item.name" class="card">
             <div class="top">
-              <span class="icon" aria-hidden="true"><package v-if="pack" :size="20" /><puzzle v-else :size="20" /></span>
+              <span class="icon" aria-hidden="true"><package v-if="body.kind === 'pack'" :size="20" /><puzzle v-else :size="20" /></span>
               <div class="who">
                 <h2>
                   <button v-if="open && comps" type="button" class="name" @click="go(open)">{{ name }}</button>
@@ -207,16 +196,16 @@ async function install(): Promise<void> {
               </div>
             </div>
             <p class="desc">{{ desc }}</p>
-            <ul v-if="pack" class="members" :aria-label="t('mk.packTag', { n: all.length })">
-              <li v-for="m in listed" :key="m.id">
+            <ul v-if="body.kind === 'pack'" class="members" :aria-label="t('mk.packTag', { n: body.members.length })">
+              <li v-for="m in body.listed" :key="m.id">
                 <span class="mname">{{ m.name }}<small v-if="m.main" class="main">{{ t('mk.packMain') }}</small></span>
                 <span class="mform">{{ m.category }}</span>
               </li>
-              <li v-if="more" class="rest">{{ t('mk.packMore', { n: more }) }}</li>
+              <li v-if="body.more" class="rest">{{ t('mk.packMore', { n: body.more }) }}</li>
             </ul>
             <div class="foot">
               <span class="tags">
-                <tag-label>{{ pack ? t('mk.packTag', { n: all.length }) : category }}</tag-label>
+                <tag-label>{{ body.kind === 'pack' ? t('mk.packTag', { n: body.members.length }) : body.category }}</tag-label>
                 <tag-label v-if="plain" tone="ok">{{ t('mk.dataOnly') }}</tag-label>
                 <span class="dl"><download :size="12" aria-hidden="true" />{{ t('mk.perMonth', { n: count(item.downloads) }) }}</span>
               </span>
@@ -247,12 +236,12 @@ async function install(): Promise<void> {
             </li>
           </ul>
         </template>
-        <p v-if="invalid" class="warn">{{ t(confirming.item.pack ? 'mk.packBroken' : 'mk.notComponent') }}</p>
-        <p v-else-if="conflicts.length" class="warn">{{ t(confirming.pkg.pack ? 'mk.packConflict' : 'mk.inPack', { list: listText(conflicts.map(r => `${listedName(r)} [${r.id}]`)) }) }}</p>
+        <p v-if="invalid" class="warn">{{ t(confirming.item.content.kind === 'pack' ? 'mk.packBroken' : 'mk.notComponent') }}</p>
+        <p v-else-if="conflicts.length" class="warn">{{ t(content?.kind === 'pack' ? 'mk.packConflict' : 'mk.inPack', { list: listText(conflicts.map(r => `${listedName(r)} [${r.id}]`)) }) }}</p>
         <p v-else-if="confirming.pkg.reason" class="warn">{{ reasonText(confirming.pkg.reason) }}</p>
         <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>
-        <p v-else-if="!members.length && confirming.pkg.component?.code" class="warn">{{ t('comp.codeWarn') }}</p>
+        <p v-else-if="content?.kind === 'component' && content.component.code" class="warn">{{ t('comp.codeWarn') }}</p>
       </div>
       <template #actions>
         <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>

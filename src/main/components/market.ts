@@ -1,7 +1,7 @@
 // 组件市场的数据：列表用 npm 官方的搜索接口(镜像大多不支持搜索)，包信息和版本从设置里的仓库读。结果短时缓存。
 
 import { isPackageName, isPackName, KEYWORD, parsePackSummary, parseSummary, sdkOf } from '../../shared/market.ts';
-import type { MarketItem, MarketPack, MarketPackage, MarketSummary, MarketVersion, UnusableReason } from '../../shared/public/components.ts';
+import type { MarketContent, MarketItem, MarketPackage, MarketSummary, MarketVersion, UnusableReason } from '../../shared/public/components.ts';
 import { isObject } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
 import { checkSdk } from './sdk-range.ts';
@@ -24,28 +24,21 @@ async function getJson(url: string): Promise<unknown> {
   return r.json();
 }
 
-// 包里有什么：组件包是一个组件的摘要；组合包是包的内容，component 取主组件的摘要、没有主组件时取第一个组件的
-interface Content {
-  component: MarketSummary;
-  pack?: MarketPack;
-}
-
-// 包 name 的 package.json 里 foxpanel 字段写的内容；不合格时为 null
-function contentOf(name: string, foxpanel: unknown): Content | null {
+// 包 name 的 package.json 里 foxpanel 字段写的内容，组件包和组合包按包名区分；不合格时为 null
+function contentOf(name: string, foxpanel: unknown): MarketContent | null {
   if (!isPackName(name)) {
     const component = parseSummary(foxpanel);
-    return component ? { component } : null;
+    return component && { kind: 'component', component };
   }
   const summary = parsePackSummary(foxpanel);
-  const main = summary?.pack.main ?? null;
-  const component = summary?.components.find(c => c.id === main) ?? summary?.components[0];
-  if (!summary || !component) return null;
-  const { name: title, description } = summary.pack;
-  return { component, pack: { name: title, ...(description === undefined ? {} : { description }), main, components: summary.components } };
+  return summary && { kind: 'pack', pack: { ...summary.pack, main: summary.pack.main ?? null, components: summary.components } };
 }
 
-// 包的一个版本：许可证、包里有什么，和不能用于当前程序的原因(能用时为 null)
-type Release = { license: string } & ({ reason: null; content: Content } | { reason: UnusableReason; content: Content | null });
+// 一个包里的各组件，组合包的顺序同 pack.json
+export const componentsOf = (content: MarketContent): readonly MarketSummary[] => (content.kind === 'pack' ? content.pack.components : [content.component]);
+
+// 包的一个版本：许可证、内容，和不能用于当前程序的原因(能用时为 null)
+type Release = { license: string } & ({ reason: null; content: MarketContent } | { reason: UnusableReason; content: MarketContent | null });
 
 // 由 package.json 的内容 pkg 判断包 name 的一个版本能否用于程序版本 app；pkg 不是对象时为 null。
 // 先看适用的程序版本，再看 foxpanel 字段，次序与读包文件夹(loadPackage)相同
@@ -108,15 +101,15 @@ export class Market {
 
   // 搜索到的一个包 f 在列表里的一项：读最新版的 package.json(搜索结果里没有 foxpanel 字段)，它不适用于当前程序时改取较早的适用版本。
   // 没有适用的版本、或读不到各版本时为最新版，带原因；最新版没有合格的 foxpanel 字段时为 null，不列
-  private async item(f: Omit<MarketItem, 'component' | 'pack' | 'reason'>): Promise<MarketItem | null> {
+  private async item(f: Omit<MarketItem, 'content' | 'reason'>): Promise<MarketItem | null> {
     const latest = releaseOf(f.name, await getJson(`${packageUrl(NPM, f.name)}/${f.version}`), this.app);
     if (latest?.reason) {
       const doc = await this.read(NPM, f.name).catch(() => null);
       const best = doc?.best ?? null;
       const earlier = doc && best !== null ? doc.release(best) : null;
-      if (doc && best !== null && earlier?.reason === null) return { ...f, version: best, date: doc.date(best), ...earlier.content, reason: null };
+      if (doc && best !== null && earlier?.reason === null) return { ...f, version: best, date: doc.date(best), content: earlier.content, reason: null };
     }
-    return latest?.content ? { ...f, ...latest.content, reason: latest.reason } : null;
+    return latest?.content ? { ...f, content: latest.content, reason: latest.reason } : null;
   }
 
   // 从仓库 registry 读一个包的信息
@@ -149,11 +142,7 @@ export class Market {
     const pick = version ?? doc.best;
     const release = pick === null ? null : doc.release(pick);
     if (pick === null || !release) throw new Error(version ? `${name} 不存在版本 ${version}` : `${name} 没有可用的版本`);
-    const { content, reason, license } = release;
     const readyAt = doc.readyAt(pick);
-    return {
-      name, version: pick, reason, versions: doc.versions, component: content?.component ?? null, ...(content?.pack ? { pack: content.pack } : {}),
-      license, readme: doc.readme, ...(readyAt === undefined ? {} : { readyAt }),
-    };
+    return { name, version: pick, versions: doc.versions, readme: doc.readme, ...release, ...(readyAt === undefined ? {} : { readyAt }) };
   }
 }

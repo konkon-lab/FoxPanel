@@ -29,6 +29,7 @@ interface Rig {
   settings(): ComponentSettings;
   changed: number[];                 // 每通知宿主一次「组件变了」记一项
   bus: [string, unknown][];
+  logs: [text: string, source: string | undefined][];
   list(): Promise<ComponentList>;
   ids(): Promise<string[]>;          // 列表里的组件 id(排好序)
 }
@@ -45,13 +46,14 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
   let settings = readComponents(saved);
   const changed: number[] = [];
   const bus: [string, unknown][] = [];
+  const logs: Rig['logs'] = [];
   const manager = new ComponentManager({
     ...system,
     userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, yarn: 'yarn.cjs', version: APP,
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => { settings = s; },
     host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }),
-    send: () => undefined, clock: new ManualClock(Date.now()), log: () => undefined,
+    send: () => undefined, clock: new ManualClock(Date.now()), log: (text, _level, source) => { logs.push([text, source]); },
   });
   resetElectron();
   manager.registerIpc(ipc);
@@ -60,7 +62,7 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
     fs.rmSync(root, { recursive: true, force: true });
   });
   const list = (): Promise<ComponentList> => invoke(IPC.compList) as Promise<ComponentList>;
-  return { root, dir, packs, manager, settings: () => settings, changed, bus, list, ids: async () => (await list()).rows.map(x => x.id).sort() };
+  return { root, dir, packs, manager, settings: () => settings, changed, bus, logs, list, ids: async () => (await list()).rows.map(x => x.id).sort() };
 }
 
 // 假的 yarn：add 往 package.json 写依赖，并把组合包 fixture 放进 node_modules/<包名>(先删掉旧的)；下一轮事件循环以退出码 0 退出
@@ -105,12 +107,13 @@ function registry(t: TestContext, versions: Record<string, readonly string[]>, m
 const add = (version = '1.0.0'): Promise<unknown> => invoke(IPC.compNpm, { op: 'add', name: PACK, version });
 const group = (id: string, items: string[]): ComponentGroup => ({ id, name: id, items });
 
-test('从 npm 安装组合包：包内组件全部安装，按包内顺序排在末尾，清单声明默认停用的组件保持停用；仅发布一次', async t => {
+test('从 npm 安装组合包：包内组件全部安装，按包内顺序排在末尾，清单声明默认停用的组件保持停用；仅发布一次，日志的来源是主组件', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.old'));
   r.manager.start();
   electron.fork = fakeYarn({ members: ['test.main', { id: 'test.tts', extra: { enabled: false } }, 'test.asr'], main: 'test.main' });
   registry(t, { '1.0.0': IDS }, 'test.main');
   assert.deepEqual(await add(), { ok: true });
+  assert.deepEqual(r.logs.at(-1), [`installed ${PACK}@1.0.0`, 'test.main']);
   assert.deepEqual([r.settings().groups, r.settings().off], [['test.old', ...IDS], ['test.tts']]);
   assert.equal(r.changed.length, 1);
   const list = await r.list();
