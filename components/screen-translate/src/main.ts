@@ -7,6 +7,7 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import { unlessAborted } from '../../_shared/abortable.ts';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { loadLib } from '../../_shared/ffi.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
@@ -56,6 +57,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   let port: OcrPort | null = null;        // 识别文字的工作线程；首次识别时启动
   const retired: Promise<void>[] = [];    // 已替换的各工作线程的结束过程
   let idle: NodeJS.Timeout | undefined;   // 到期后令工作线程释放模型
+  let vacating: Promise<unknown> = Promise.resolve();   // 进行中的模型文件删除；没有时为已完成的 Promise
   let saving = Promise.resolve();         // 各份测距样本依次保存
 
   const translator = activeTranslator(ctx, CACHE_SIZE);
@@ -139,6 +141,31 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     return work;
   };
 
+  // 删除一组模型文件：已加载的模型占用文件，工作线程释放模型后再删除。各次删除依次进行
+  const vacate = (pack: Pack): Promise<void> => {
+    const done = vacating.then(async () => {
+      await port?.unload();
+      await library.remove(pack);
+    });
+    vacating = done.catch(() => undefined);
+    return done;
+  };
+
+  // 等待各次删除完成，包括等待期间新加入的；signal 中止时按其原因失败。等到识别的时限说明工作线程没有释放模型，予以替换，删除随后继续
+  const vacated = async (signal: AbortSignal): Promise<void> => {
+    const used = port;
+    let last: Promise<unknown>;
+    try {
+      do {
+        last = vacating;
+        await unlessAborted(last, signal);
+      } while (last !== vacating);
+    } catch (e) {
+      if (used && e instanceof ReadTimeout) retire(used, e.message);
+      throw e;
+    }
+  };
+
   // 保存一份测距样本；截图流程不等待它完成
   const keep = (sample: Sample): void => {
     const name = sampleName(new Date());
@@ -193,7 +220,11 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     grab: rect => (session.connected
       ? new Grab({ now: () => performance.now(), eye: (eye, box) => session.eye(eye, box), head: () => session.headPose(), log }, settings.eye, rect)
       : null),
-    read,
+    // 删除模型文件期间不识别：否则待删除的模型会重新加载
+    read: async (bitmap, signal) => {
+      await vacated(signal);
+      return read(bitmap, signal);
+    },
     surface: async (grabbed, lines, rect) => {
       // 跟随视线的译文不贴合原文
       if (settings.display.pin === 'head') return null;
@@ -248,11 +279,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     if (!op) return;
     if (op.action === 'cancel') library.cancel();
     else if (op.action === 'download') tell('download', () => library.download(op.pack));
-    // 已加载的模型占用文件：工作线程释放模型后再删除
-    else tell('cannot delete the models', async () => {
-      await port?.unload();
-      await library.remove(op.pack);
-    });
+    else tell('cannot delete the models', () => vacate(op.pack));
   });
   ctx.bus.on(PROMPT, v => {
     const patch = readPromptPatch(v);
@@ -274,14 +301,14 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   tell('download', () => library.resume());
   session.start();
 
-  // 下载结束、工作线程退出(模型已释放)后卸载方告完成：重新加载时宿主在此之后加载新实例
+  // 下载和删除结束、工作线程退出(模型已释放)后卸载方告完成：重新加载时宿主在此之后加载新实例
   ctx.effect(() => async () => {
     closed = true;
     clearTimeout(idle);
     shot.stop();
     session.stop();
     layer.close();
-    await Promise.all([library.close(), port?.stop(), saving, ...retired]);
+    await Promise.all([library.close(), port?.stop(), vacating, saving, ...retired]);
   });
 }
 

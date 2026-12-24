@@ -696,6 +696,55 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
   assert.equal(r.xr.handle.released, true);
 });
 
+test('模型文件：删除期间的截图待删除完成后再识别，不重新加载待删除的模型组', async t => {
+  const r = rig(t);
+  await settle();
+  await r.toTranslating([]);
+  r.emit(MODELS, { action: 'remove', pack: 'standard' });
+  await r.capture();
+  await settle();
+  assert.deepEqual([r.state().shot.phase, r.posts.map(m => m.kind)], ['reading', ['read', 'unload']]);
+  r.answer({ kind: 'unloaded' });
+  await until('识别失败', () => r.state().shot.fault === 'ocr');
+  assert.deepEqual([r.posts.length, fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name))], [2, false]);
+  assert.ok(r.logs.includes('error: capture failed (ocr): the standard models are not downloaded'));
+  await r.finish();
+});
+
+test('模型文件：等待删除期间又删除选用的一组时，识别待两次删除均完成后开始，不重新加载该组', async t => {
+  const r = rig(t);
+  await settle();
+  await r.toTranslating([]);
+  r.emit(MODELS, { action: 'remove', pack: 'korean' });
+  await r.capture();
+  await settle();
+  r.emit(MODELS, { action: 'remove', pack: 'standard' });
+  r.answer({ kind: 'unloaded' });
+  await until('第二次释放模型', () => r.posts.length >= 3);
+  await settle();
+  assert.deepEqual([r.state().shot.phase, r.posts.map(m => m.kind)], ['reading', ['read', 'unload', 'unload']]);
+  r.answer({ kind: 'unloaded' });
+  await until('识别失败', () => r.state().shot.fault === 'ocr');
+  assert.deepEqual([r.posts.length, fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name))], [3, false]);
+  assert.ok(r.logs.includes('error: capture failed (ocr): the standard models are not downloaded'));
+  await r.finish();
+});
+
+test('模型文件：工作线程一直未释放模型时，等待删除的识别到时限失败，线程予以替换，删除随后完成', async t => {
+  const r = rig(t);
+  await settle();
+  await r.toTranslating([]);
+  r.emit(MODELS, { action: 'remove', pack: 'standard' });
+  await r.capture();
+  await settle();
+  r.wait(READ_MS);
+  await until('删掉模型文件', () => !fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name)));
+  assert.deepEqual([r.state().shot.fault, r.posts.map(m => m.kind)], ['ocr', ['read', 'unload', 'close']]);
+  assert.ok(r.logs.includes(`warn: the recognition thread is replaced: recognition did not finish in ${READ_MS} ms`));
+  r.down(null);
+  await r.finish();
+});
+
 test('识别工作线程出错后：下一次截图改用新线程；识别超时的线程同样予以替换', async t => {
   const r = rig(t);
   await settle();
