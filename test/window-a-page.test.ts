@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
-import type { ComponentResult, ComponentRow, Manifest, MarketItem, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentResult, ComponentRow, Manifest, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowPage } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { market, nav, npmOps, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
+import { windowRig } from './window-context.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -219,6 +220,20 @@ test('「加载失败」页：逐条列出不能使用的包的名称、版本�
   const added = last.groups.at(-1);
   assert.ok(typeof added === 'object');
   assert.deepEqual([added.name, nav.at], ['cp.newGroupName', `u:${added.id}`]);
+});
+
+test('组件页：侧栏的标题与页内标题在每种语言下相同', async () => {
+  const { default: plugin } = await import('../components/window-components/src/window.ts');
+  const { default: texts } = await import('../components/window-components/src/locales.ts');
+  const pages: WindowPage[] = [];
+  const rig = windowRig();
+  plugin.apply(Object.assign(rig.ctx, {
+    config: {}, i18n: { define: () => undefined }, window: { page: (page: WindowPage) => { pages.push(page); } }, provide: () => undefined, inject: () => undefined,
+  }));
+  undo.push(rig.dispose);
+  assert.deepEqual(pages.map(p => p.title), [Object.fromEntries(Object.entries(texts).map(([lang, own]) => [lang, own['comp.title']]))]);
+  const root = await open([], '');
+  assert.equal(textOf(byTag(root, 'h1')[0]!), 'comp.title');
 });
 
 test('安装确认框：组件页和依赖管理页的内容相同(名字、形式 · 作者 · 许可证、替换的版本、提醒)，出错提示悬停可看全文；按钮和提示各自发出操作', async () => {

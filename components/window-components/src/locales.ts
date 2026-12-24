@@ -506,7 +506,7 @@ export default defineMessages({
     'cp.pack.off': 'Disabled',
   },
   ko: {
-    'comp.title': '구성 요소',
+    'comp.title': '컴포넌트',
     'comp.addRow': '행 추가',
     'comp.removeRow': '삭제',
     'comp.hostCrashed': '메인 프로세스 컴포넌트가 계속 충돌하여 실행을 종료했습니다',
@@ -604,7 +604,7 @@ export default defineMessages({
     'cp.tagRemove': '{name} 삭제',
     'cp.dirLabel': '폴더: ',
     'cp.dirPick': '{name} 선택',
-    'comp.install': '구성 요소 설치',
+    'comp.install': '컴포넌트 설치',
     'comp.devAdd': '폴더에서 불러오기',
     'cp.newGroupName': '새 그룹',
     'cp.installMarket': '마켓에서 설치',

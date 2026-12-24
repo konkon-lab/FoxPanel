@@ -5,10 +5,11 @@ import type { WindowContext, WindowDashboardService } from '@konkon-lab/foxpanel
 import { store } from '@konkon-lab/foxpanel-window';
 import { holdComponents } from '../../_shared/window/components-service.ts';
 import { errorText } from '../../_shared/util.ts';
-import { defineAll } from '../../_shared/window/i18n.ts';
+import { defineAll, textFrom } from '../../_shared/window/i18n.ts';
 import { logInvalid } from '../../_shared/window/invalid-data.ts';
 import { cards } from './cards.ts';
 import { messages } from './i18n.ts';
+import own from './locales.ts';
 import { invalidCards } from './setting-cards.ts';
 import { loadTips } from './tips.ts';
 import HomePage from './HomePage.vue';
@@ -24,6 +25,6 @@ export default {
     ctx.inject(['components'], inner => holdComponents(inner as WindowContext));
     logInvalid(ctx, 'dashboard card', () => invalidCards(store.comps.rows));
     loadTips(new URL(TIPS_FILE, import.meta.url)).catch((e: unknown) => { ctx.log(`${TIPS_FILE}: ${errorText(e)}`, 'error'); });
-    ctx.window.page({ id: 'home', title: { 'zh-Hans': '仪表盘', 'zh-Hant': '儀表板', ja: 'ダッシュボード', en: 'Dashboard', ko: '대시보드' }, icon: Gauge, component: HomePage, order: 0 });
+    ctx.window.page({ id: 'home', title: textFrom(own, 'home.title'), icon: Gauge, component: HomePage, order: 0 });
   },
 };
