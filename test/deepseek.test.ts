@@ -266,7 +266,7 @@ test('DeepSeek 识别服务的清单：提供 recognizer，由语音输入选用
 
 test('DeepSeek 识别服务：登记成 recognizer；说完时整段送去识别，文字作为说完的一句发布，按接口报的时长记用量；过短的录音不提交识别', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: '{"text":" 你好。 ","duration_ms":1200}' }));
-  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
+  const asr = await mountRecognizer(t, asrPlugin,{}, EXPOSED);
   assert.deepEqual(asr.states, [NO_RESULT]);
   asr.audio(1);
   asr.begin(1);
@@ -295,7 +295,7 @@ test('DeepSeek 识别服务：登记成 recognizer；说完时整段送去识别
 test('DeepSeek 识别服务：录音达 100 秒时提交当前段并继续录音；空的结果不发布；识别出错记日志，后续正常进行', async t => {
   let reply = { status: 200, body: '{"text":"第一段","duration_ms":100000}' };
   const sent = fakeFetch(t, () => reply);
-  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
+  const asr = await mountRecognizer(t, asrPlugin,{}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 1000; i++) asr.audio(1, new Uint8Array(new ArrayBuffer(FRAME_BYTES * 2), FRAME_BYTES, FRAME_BYTES));
   await settle();
@@ -327,7 +327,7 @@ test('DeepSeek 识别服务：录音达 100 秒时提交当前段并继续录音
 test('DeepSeek 识别服务：接口没报时长、报的是 0 时不记用量，文字照常发布', async t => {
   let body = '{"text":"没报时长的"}';
   const sent = fakeFetch(t, () => ({ status: 200, body }));
-  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
+  const asr = await mountRecognizer(t, asrPlugin,{}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 5; i++) asr.audio(1);
   asr.end(1);
@@ -352,7 +352,7 @@ test('DeepSeek 识别服务：end 后立即 begin 时不影响上一段结果：
     waiting.shift()?.(JSON.stringify({ text, duration_ms: 1000 }));
     await settle();
   };
-  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
+  const asr = await mountRecognizer(t, asrPlugin,{}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 10; i++) asr.audio(1);
   asr.end(1);
@@ -380,7 +380,7 @@ test('DeepSeek 识别服务：end 后立即 begin 时不影响上一段结果：
 
 test('DeepSeek 识别服务：录音期间取消、说完后尚未上传时取消、组件卸载，录音均不上传', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: '{"text":"你好","duration_ms":1000}' }));
-  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
+  const asr = await mountRecognizer(t, asrPlugin,{}, EXPOSED);
   asr.begin(1);
   for (let i = 0; i < 10; i++) asr.audio(1);
   asr.cancel(1);
@@ -396,7 +396,7 @@ test('DeepSeek 识别服务：录音期间取消、说完后尚未上传时取�
 
   asr.begin(3);
   for (let i = 0; i < 10; i++) asr.audio(3);
-  asr.dispose();
+  await asr.unload();
   await settle();
   assert.deepEqual([sent.length, asr.states, asr.usage, asr.logs], [0, [NO_RESULT], [], []]);
 });
@@ -412,7 +412,7 @@ test('DeepSeek 识别服务：取消、组件卸载后排队中的录音不上�
     waiting.shift()?.(status, JSON.stringify({ text, duration_ms: 1000 }));
     await settle();
   };
-  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
+  const asr = await mountRecognizer(t, asrPlugin,{}, EXPOSED);
   const speak = async (session: number, frames: number): Promise<void> => {
     asr.begin(session);
     for (let i = 0; i < frames; i++) asr.audio(session);
@@ -434,7 +434,7 @@ test('DeepSeek 识别服务：取消、组件卸载后排队中的录音不上�
   await speak(4, 40);
   await speak(5, 50);
   asr.logs.length = 0;
-  asr.dispose();
+  await asr.unload();
   await settle();
   await answer(500, '出错');
   assert.deepEqual([sizes, asr.results().length, asr.logs], [[10, 30, 40], 1, []]);
@@ -442,7 +442,7 @@ test('DeepSeek 识别服务：取消、组件卸载后排队中的录音不上�
 
 test('DeepSeek 识别服务：没填密钥(交出来是空串)时照常登记，不录、不发请求，记错误并发布 failed', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: '{"text":"x","duration_ms":1000}' }));
-  const noKey = mountRecognizer(asrPlugin, {}, NO_KEY);
+  const noKey = await mountRecognizer(t, asrPlugin,{}, NO_KEY);
   assert.deepEqual(noKey.states, [NO_RESULT]);
   noKey.begin(1);
   for (let i = 0; i < 10; i++) noKey.audio(1);
@@ -452,10 +452,10 @@ test('DeepSeek 识别服务：没填密钥(交出来是空串)时照常登记，
   assert.deepEqual([noKey.logs, sent.length], [['error deepseek api key not set'], 0]);
 });
 
-test('DeepSeek 识别服务：deepseek 服务没交出设置、交出的设置里没有 apiKey 时加载失败', () => {
-  assert.throws(() => mountRecognizer(asrPlugin), { message: 'service "deepseek" exposes no settings' });
+test('DeepSeek 识别服务：deepseek 服务没交出设置、交出的设置里没有 apiKey 时加载失败', async t => {
+  await assert.rejects(mountRecognizer(t, asrPlugin), { message: 'service "deepseek" exposes no settings' });
   // 别的服务交出的、组件自己设置里的同名项都不算
-  assert.throws(() => mountRecognizer(asrPlugin, { apiKey: 'sk-test' }, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'service "deepseek" exposes no settings' });
-  assert.throws(() => mountRecognizer(asrPlugin, {}, { deepseek: {} }), { message: 'service "deepseek" does not expose "apiKey"' });
-  assert.throws(() => mountRecognizer(asrPlugin, {}, { deepseek: { apiKey: null } }), { message: 'service "deepseek" does not expose "apiKey"' });
+  await assert.rejects(mountRecognizer(t, asrPlugin,{ apiKey: 'sk-test' }, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'service "deepseek" exposes no settings' });
+  await assert.rejects(mountRecognizer(t, asrPlugin,{}, { deepseek: {} }), { message: 'service "deepseek" does not expose "apiKey"' });
+  await assert.rejects(mountRecognizer(t, asrPlugin,{}, { deepseek: { apiKey: null } }), { message: 'service "deepseek" does not expose "apiKey"' });
 });

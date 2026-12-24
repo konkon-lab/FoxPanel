@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { NOT_LISTENING, serveRecognizer, type Hearing, type Listening } from '../components/_shared/recognition.ts';
@@ -8,11 +8,11 @@ import { ASR, FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 const PAGES: Caller[] = [{ component: 'yanuo.shell-classic', where: 'panel' }, { component: '', where: 'media' }];
 const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
 
-// serveRecognizer 接入假的上下文，实现会记录每次调用：每次 listen 记为 takes 中的一项(交结果用的 hearing、本次收到的 audio / end / cancel)；
+// 以 serveRecognizer 登记的组件，实现会记录每次调用：每次 listen 记为 takes 中的一项(交结果用的 hearing、本次收到的 audio / end / cancel)；
 // script 在 listen 返回前获得 hearing(第二个参数是第几次 listen，从 1 起)，返回 Listening 时用它的
-function rig(script?: (hearing: Hearing, nth: number) => Listening | undefined) {
+async function rig(t: TestContext, script?: (hearing: Hearing, nth: number) => Listening | undefined) {
   const takes: { hearing: Hearing; got: string[] }[] = [];
-  const r = mountRecognizer({
+  const r = await mountRecognizer(t, {
     apply(ctx) {
       serveRecognizer(ctx, hearing => {
         const got: string[] = [];
@@ -28,8 +28,8 @@ function rig(script?: (hearing: Hearing, nth: number) => Listening | undefined) 
   return Object.assign(r, { takes, take: (nth: number) => takes[nth - 1]! });
 }
 
-test('识别服务：登记成 recognizer，先发布一份没有结果、要音频的状态；经过 begin、audio、end 一轮后，音频交给本次识别的实现，结果附带序号和编号发布', () => {
-  const r = rig();
+test('识别服务：登记成 recognizer，先发布一份没有结果、要音频的状态；经过 begin、audio、end 一轮后，音频交给本次识别的实现，结果附带序号和编号发布', async t => {
+  const r = await rig(t);
   assert.deepEqual(r.states, [EMPTY]);
   r.audio(7);
   r.end(7);
@@ -61,8 +61,8 @@ test('识别服务：登记成 recognizer，先发布一份没有结果、要音
   assert.deepEqual(r.logs, []);
 });
 
-test('识别服务：仅接受主进程组件的调用，页面发出的 begin、audio、end、cancel 均予丢弃；编号不是安全正整数的同样丢弃', () => {
-  const r = rig();
+test('识别服务：仅接受主进程组件的调用，页面发出的 begin、audio、end、cancel 均予丢弃；编号不是安全正整数的同样丢弃', async t => {
+  const r = await rig(t);
   for (const page of PAGES) r.call('begin', page, 1);
   for (const bad of [0, -1, 1.5, '1', null, undefined, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) r.call('begin', ASR, bad);
   assert.deepEqual([r.takes.length, r.states], [0, [EMPTY]]);
@@ -89,8 +89,8 @@ test('识别服务：仅接受主进程组件的调用，页面发出的 begin�
   assert.deepEqual(r.results(), [[1, 1, '好', true]]);
 });
 
-test('识别服务：end 后立即开始下一次识别，前一次的结果仍以其编号发布，按产生先后排列；序号跨次递增', () => {
-  const r = rig();
+test('识别服务：end 后立即开始下一次识别，前一次的结果仍以其编号发布，按产生先后排列；序号跨次递增', async t => {
+  const r = await rig(t);
   r.begin(1);
   r.audio(1);
   r.end(1);
@@ -116,8 +116,8 @@ test('识别服务：end 后立即开始下一次识别，前一次的结果仍�
   assert.deepEqual([r.take(1).got.includes('cancel'), r.take(2).got.includes('cancel')], [false, false]);
 });
 
-test('识别服务：未 end 即开始下一次时，前一次被取消、结果和 failed 均不发布，不提高作废编号的上限', () => {
-  const r = rig();
+test('识别服务：未 end 即开始下一次时，前一次被取消、结果和 failed 均不发布，不提高作废编号的上限', async t => {
+  const r = await rig(t);
   r.begin(1);
   r.end(1);
   r.begin(2);
@@ -137,8 +137,8 @@ test('识别服务：未 end 即开始下一次时，前一次被取消、结果
   assert.equal(r.failed(), 0);
 });
 
-test('识别服务：cancel(2) 之后第 1、2 次迟到的结果和 failed 都不发布；收音频的那一次被告知取消，已经 end 的不告知', () => {
-  const r = rig();
+test('识别服务：cancel(2) 之后第 1、2 次迟到的结果和 failed 都不发布；收音频的那一次被告知取消，已经 end 的不告知', async t => {
+  const r = await rig(t);
   r.begin(1);
   r.end(1);
   r.begin(2);
@@ -167,8 +167,8 @@ test('识别服务：cancel(2) 之后第 1、2 次迟到的结果和 failed 都�
   assert.deepEqual([r.take(4).got, r.results().slice(1)], [[], [[2, 4, '第四次', false]]]);
 });
 
-test('识别服务：作废编号的上限只升不降——cancel(2) 之后再 cancel(1)，等结果的第 2 次迟到的结果仍不发布；编号等于上限的那一次 failed() 也不发布', () => {
-  const r = rig();
+test('识别服务：作废编号的上限只升不降——cancel(2) 之后再 cancel(1)，等结果的第 2 次迟到的结果仍不发布；编号等于上限的那一次 failed() 也不发布', async t => {
+  const r = await rig(t);
   r.begin(1);
   r.end(1);
   r.begin(2);
@@ -199,8 +199,8 @@ test('识别服务：作废编号的上限只升不降——cancel(2) 之后再 
   assert.deepEqual([r.results(), r.failed()], [[[1, 6, '第六次', true]], 0]);
 });
 
-test('识别服务：cancel 的编号大于最近一次 begin 时取为该次编号，之后的 begin 照常；尚未 begin 时 cancel 不提高上限', () => {
-  const r = rig();
+test('识别服务：cancel 的编号大于最近一次 begin 时取为该次编号，之后的 begin 照常；尚未 begin 时 cancel 不提高上限', async t => {
+  const r = await rig(t);
   r.cancel(999);
   r.begin(5);
   assert.deepEqual([r.takes.length, r.failed()], [1, 0]);
@@ -212,8 +212,8 @@ test('识别服务：cancel 的编号大于最近一次 begin 时取为该次编
   assert.deepEqual([r.takes.length, r.results(), r.failed(), r.logs], [2, [[1, 6, '第六次', true]], 0, []]);
 });
 
-test('识别服务：begin 的编号不大于作废编号的上限时不开始，发布 failed 并记录警告；此时正在接收音频的识别仍被取消', () => {
-  const r = rig();
+test('识别服务：begin 的编号不大于作废编号的上限时不开始，发布 failed 并记录警告；此时正在接收音频的识别仍被取消', async t => {
+  const r = await rig(t);
   r.begin(10);
   r.take(1).hearing.text('十', true);
   r.cancel(10);
@@ -241,9 +241,9 @@ test('识别服务：begin 的编号不大于作废编号的上限时不开始�
   assert.deepEqual([r.takes.length, r.failed()], [3, 11]);
 });
 
-test('识别服务：listen 里同步调 failed()——发布 failed，返回的 Listening 不留，之后的 audio、end、cancel 都不交给它', () => {
+test('识别服务：listen 里同步调 failed()——发布 failed，返回的 Listening 不留，之后的 audio、end、cancel 都不交给它', async t => {
   const dead: string[] = [];
-  const r = rig((hearing, nth) => {
+  const r = await rig(t, (hearing, nth) => {
     if (nth !== 1) return undefined;
     hearing.failed();
     return { audio: () => { dead.push('audio'); }, end: () => { dead.push('end'); }, cancel: () => { dead.push('cancel'); } };
@@ -255,11 +255,11 @@ test('识别服务：listen 里同步调 failed()——发布 failed，返回的
   r.cancel(1);
   r.take(1).hearing.text('迟到的', true);
   r.take(1).hearing.failed();
-  r.dispose();
+  await r.unload();
   assert.deepEqual([dead, r.states.length], [[], 2]);
 
   // 用现成的空 Listening 也一样；下一次照常
-  const idle = rig((hearing, nth) => {
+  const idle = await rig(t, (hearing, nth) => {
     if (nth !== 1) return undefined;
     hearing.failed();
     return NOT_LISTENING;
@@ -271,8 +271,8 @@ test('识别服务：listen 里同步调 failed()——发布 failed，返回的
   assert.deepEqual([idle.take(2).got, idle.states.at(-1)], [[`audio ${FRAME_BYTES}`], { audio: true, seq: 1, session: 2, text: '第二次', final: true, failed: 1 }]);
 });
 
-test('识别服务：收音频途中 failed()——状态里别的字段保持，这一次的音频和结果到此为止，实现不被告知取消；等结果时 failed() 也发布', () => {
-  const r = rig();
+test('识别服务：收音频途中 failed()——状态里别的字段保持，这一次的音频和结果到此为止，实现不被告知取消；等结果时 failed() 也发布', async t => {
+  const r = await rig(t);
   r.begin(1);
   r.take(1).hearing.text('半句', false);
   r.audio(1);
@@ -296,8 +296,8 @@ test('识别服务：收音频途中 failed()——状态里别的字段保持�
   assert.equal(r.states.length, 4);
 });
 
-test('识别服务：listen 抛出异常视为无法开始——记错误、发布 failed，下一次照常', () => {
-  const r = rig((_hearing, nth) => {
+test('识别服务：listen 抛出异常视为无法开始——记错误、发布 failed，下一次照常', async t => {
+  const r = await rig(t, (_hearing, nth) => {
     if (nth === 1) throw new Error('no model');
     return undefined;
   });
@@ -309,8 +309,8 @@ test('识别服务：listen 抛出异常视为无法开始——记错误、发�
   assert.deepEqual(r.results(), [[1, 2, '好', true]]);
 });
 
-test('识别服务：去掉首尾空白后是空的结果不发布，序号不动；有内容的原样发布', () => {
-  const r = rig();
+test('识别服务：去掉首尾空白后是空的结果不发布，序号不动；有内容的原样发布', async t => {
+  const r = await rig(t);
   r.begin(1);
   r.take(1).hearing.text('', false);
   r.take(1).hearing.text('  \n', true);
@@ -320,8 +320,8 @@ test('识别服务：去掉首尾空白后是空的结果不发布，序号不�
   assert.deepEqual(r.results(), [[1, 1, ' 你好 ', true], [2, 1, '再见', true]]);
 });
 
-test('识别服务：登记转为待命时取消正在接收音频的识别，之后的结果不发布；已 end 的照常发布，重新生效后可再次开始', () => {
-  const r = rig();
+test('识别服务：登记转为待命时取消正在接收音频的识别，之后的结果不发布；已 end 的照常发布，重新生效后可再次开始', async t => {
+  const r = await rig(t);
   r.active(true);
   r.begin(1);
   r.end(1);
@@ -343,10 +343,10 @@ test('识别服务：登记转为待命时取消正在接收音频的识别，�
 });
 
 // 每次的 end 均返回 promise 的实现：finish、fail 使第 nth 次的 promise 完成、失败
-function asyncRig() {
+async function asyncRig(t: TestContext) {
   const works: { resolve: () => void; reject: (e: Error) => void }[] = [];
   const got: string[][] = [];
-  const r = rig((_hearing, nth) => {
+  const r = await rig(t, (_hearing, nth) => {
     const calls: string[] = [];
     got.push(calls);
     const work = new Promise<void>((resolve, reject) => { works.push({ resolve, reject }); });
@@ -364,8 +364,9 @@ function asyncRig() {
   });
 }
 
-test('识别服务：end 返回的 promise 完成之前，取消和组件卸载仍告知该次；完成之后不再告知', async () => {
-  const r = asyncRig();
+test('识别服务：end 返回的 promise 完成之前，取消和组件卸载仍告知该次；完成之后不再告知', async t => {
+  const r = await asyncRig(t);
+  r.active(true);
   for (const session of [1, 2, 3]) {
     r.begin(session);
     r.end(session);
@@ -383,14 +384,14 @@ test('识别服务：end 返回的 promise 完成之前，取消和组件卸载�
   r.take(3).hearing.text('第三次', true);
   assert.deepEqual(r.results(), [[1, 3, '第三次', true]]);
 
-  r.dispose();
+  await r.unload();
   assert.deepEqual(r.got[2], ['end', 'cancel 3']);
   r.take(3).hearing.text('卸载之后的', true);
   assert.equal(r.results().length, 1);
 });
 
-test('识别服务：end 返回的 promise 失败时记错误并发布 failed；已取消的一次不记', async () => {
-  const r = asyncRig();
+test('识别服务：end 返回的 promise 失败时记错误并发布 failed；已取消的一次不记', async t => {
+  const r = await asyncRig(t);
   r.begin(1);
   r.end(1);
   await r.fail(1, 'connection lost');
@@ -402,9 +403,9 @@ test('识别服务：end 返回的 promise 失败时记错误并发布 failed；
   assert.deepEqual([r.failed(), r.logs.length], [1, 1]);
 });
 
-test('识别服务：实现在 end 中自行停止、返回的 promise 随后失败时，仅发布 failed，不另记错误，之后的取消不告知', async () => {
+test('识别服务：实现在 end 中自行停止、返回的 promise 随后失败时，仅发布 failed，不另记错误，之后的取消不告知', async t => {
   const got: string[] = [];
-  const r = rig(hearing => ({
+  const r = await rig(t, hearing => ({
     audio: () => undefined,
     end: () => {
       hearing.failed();
@@ -419,20 +420,20 @@ test('识别服务：实现在 end 中自行停止、返回的 promise 随后失
   assert.deepEqual([r.failed(), r.logs, got], [1, [], []]);
 });
 
-test('识别服务：组件卸载时取消正在接收音频的识别；已 end 或未在接收音频的不受影响', () => {
-  const r = rig();
+test('识别服务：组件卸载时取消正在接收音频的识别；已 end 或未在接收音频的不受影响', async t => {
+  const r = await rig(t);
   r.begin(1);
   r.end(1);
   r.begin(2);
   r.audio(2);
-  r.dispose();
+  await r.unload();
   assert.deepEqual([r.take(1).got, r.take(2).got], [['end'], [`audio ${FRAME_BYTES}`, 'cancel']]);
   r.take(2).hearing.text('迟到的', true);
   assert.deepEqual(r.states, [EMPTY]);
 
-  const idle = rig();
+  const idle = await rig(t);
   idle.begin(1);
   idle.end(1);
-  idle.dispose();
+  await idle.unload();
   assert.deepEqual(idle.take(1).got, ['end']);
 });
