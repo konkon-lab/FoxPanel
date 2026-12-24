@@ -64,7 +64,8 @@ export function readPreinstalled(dir: string): { ids: string[]; groups: GroupIte
 }
 
 // 分组树：每一项是组件 id 或分组 { id, name, items }。分组的 id 全树不重复、名字不空，不合格的分组连同成员舍弃；
-// 一个组件只算第一次出现的位置；超过 GROUP_DEPTH 层的分组不成层，成员并入上一层的原位置
+// 一个组件只算第一次出现的位置；超过 GROUP_DEPTH 层的分组不成层，成员并入上一层的原位置。
+// 没有 items 的分组读 ids(0.3 的配置文件里分组成员的字段，均为组件 id)
 export function readGroups(v: unknown): GroupItem[] {
   const seen = new Set<string>();
   const used = new Set<string>();
@@ -85,7 +86,7 @@ export function readGroups(v: unknown): GroupItem[] {
         continue;
       }
       seen.add(id);
-      out.push({ id, name, items: read(x['items'], depth + 1) });
+      out.push({ id, name, items: read(x['items'] ?? x['ids'], depth + 1) });
     }
     return out;
   };

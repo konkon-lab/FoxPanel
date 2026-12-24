@@ -15,8 +15,12 @@ test('分组树：分组和组件可交错，分组 id 不重复，一个组件�
   assert.deepEqual(groupsIn(tree).map(g => g.id), ['g', 'h', 'm']);
   assert.deepEqual(idsIn(tree), ['a.1', 'a.2', 'a.3']);
   assert.deepEqual(readGroups({ id: 'g', name: '甲', items: [] }), []);
-  // 旧格式的成员 ids 不读
-  assert.deepEqual(readGroups([{ id: 'g', name: '甲', ids: ['a.1'] }]), [{ id: 'g', name: '甲', items: [] }]);
+});
+
+test('0.3 的分组：成员从 ids 读取，一个组件只算第一次出现的位置；写了 items 的分组不读 ids', () => {
+  assert.deepEqual(readGroups([
+    { id: 'g', name: '甲', ids: ['a.1', 'a.2', 7] }, { id: 'h', name: '乙', ids: ['a.2', 'a.3'] }, { id: 'k', name: '丙', items: [], ids: ['a.4'] },
+  ]), [{ id: 'g', name: '甲', items: ['a.1', 'a.2'] }, { id: 'h', name: '乙', items: ['a.3'] }, { id: 'k', name: '丙', items: [] }]);
 });
 
 test('分组树最多 3 层：更深的分组不成层，成员并入上一层的原位置', () => {
