@@ -104,7 +104,7 @@
 
 | 导出 | 说明 |
 |---|---|
-| `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、清单有误的 `broken`、`devMode`、组件进程状态 `host`)、`update`(更新状态)、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
+| `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、清单有误的 `broken`、`devMode`、组件进程状态 `host`)、`update`(更新状态，按 `state` 区分带哪些字段，见 [自动更新](release.md#自动更新))、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
 | `fox` | 主进程接口(`FoxApi`) |
 | `t`、`locale` | 取文案、当前界面语言 |
 | `nav`、`openPage`、`beforeNavigate` | 跳转与离开检查 |

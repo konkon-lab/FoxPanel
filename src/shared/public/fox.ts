@@ -162,16 +162,20 @@ export interface UpdateNote {
   text: string;
 }
 
-// 更新：dev = 开发版不检查，unconfigured = 没配置更新源
-export interface UpdateState {
-  state: 'idle' | 'dev' | 'unconfigured' | 'checking' | 'latest' | 'available' | 'downloading' | 'downloaded' | 'error';
-  version?: string;
-  percent?: number;
-  message?: string;
-  notes?: UpdateNote[];   // 新版本的发布说明；有新版本、下载中、下载完成时提供，更新源未提供时缺省
-  date?: string;          // 新版本的发布日期(本地的 YYYY-MM-DD)；更新源没给时没有
-  url?: string;           // 新版本的发布页(https 地址)；更新源不是 GitHub 时没有
+// 一个新版本
+export interface UpdateRelease {
+  version: string;
+  notes: UpdateNote[];   // 发布说明；更新源未提供时为空数组
+  date: string | null;   // 发布日期(本地的 YYYY-MM-DD)；更新源未提供时为 null
+  url: string | null;    // 发布页(https 地址)；更新源不是 GitHub 时为 null
 }
+
+// 更新的状态：idle = 未检查，dev = 开发版不检查，unconfigured = 未配置更新源，available = 有新版本未下载；percent 是下载进度(%)，message 是失败的原因
+export type UpdateState =
+  | { state: 'idle' | 'dev' | 'unconfigured' | 'checking' | 'latest' }
+  | { state: 'available' | 'downloaded'; release: UpdateRelease }
+  | { state: 'downloading'; release: UpdateRelease; percent: number }
+  | { state: 'error'; message: string };
 
 // ---------- 接口 ----------
 

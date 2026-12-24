@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Updater } from '../src/main/updater.ts';
-import type { UpdateState } from '../src/shared/public/fox.ts';
+import type { UpdateRelease, UpdateState } from '../src/shared/public/fox.ts';
 import { DEFAULT_APP } from '../src/shared/types.ts';
 
 // 各假接口被调的先后
@@ -61,6 +61,9 @@ function rig(t: TestContext, packaged = true, configured = true, feed = 'provide
   return { updater, states, logs };
 }
 
+// 状态中的 1.2.0 版；没有发布说明、发布日期和发布页
+const BARE: UpdateRelease = { version: '1.2.0', notes: [], date: null, url: null };
+
 test('开发版和没有 app-update.yml 的版本只给状态，不检查', async t => {
   let r = rig(t, false, true);
   await r.updater.check();
@@ -81,11 +84,11 @@ test('检查：状态随 electron-updater 的事件变化；下载中和已下�
   auto.emit('checking-for-update');
   auto.emit('update-available', { version: '1.2.0' });
   auto.emit('download-progress', { percent: 41.6 });
-  assert.deepEqual(r.states, [{ state: 'checking' }, { state: 'downloading', version: '1.2.0', percent: 0 }, { state: 'downloading', version: '1.2.0', percent: 42 }]);
+  assert.deepEqual(r.states, [{ state: 'checking' }, { state: 'downloading', release: BARE, percent: 0 }, { state: 'downloading', release: BARE, percent: 42 }]);
   await r.updater.check();
   auto.emit('update-downloaded', { version: '1.2.0' });
   await r.updater.check();
-  assert.deepEqual([calls, r.updater.state], [['check'], { state: 'downloaded', version: '1.2.0' }]);
+  assert.deepEqual([calls, r.updater.state], [['check'], { state: 'downloaded', release: BARE }]);
   // 检查中、下载进度不写日志
   assert.deepEqual(r.logs, ['info update downloading 1.2.0', 'info update downloaded 1.2.0']);
 });
@@ -97,15 +100,15 @@ test('下载：仅在有新版本且未下载时进行，开始下载时状态�
   await r.updater.download();
   assert.deepEqual([calls, r.states], [[], []]);
   auto.emit('update-available', { version: '1.2.0' });
-  assert.deepEqual(r.updater.state, { state: 'available', version: '1.2.0' });
+  assert.deepEqual(r.updater.state, { state: 'available', release: BARE });
   await r.updater.check();
   assert.deepEqual([calls, r.updater.state.state], [['check'], 'available']);
   // 尚无下载进度时状态已为下载中
   let finish: () => void = () => undefined;
   auto.download = () => new Promise<void>(resolve => { finish = resolve; });
   const pending = r.updater.download();
-  assert.deepEqual([calls, r.updater.state], [['check', 'download'], { state: 'downloading', version: '1.2.0', percent: 0 }]);
-  assert.deepEqual(r.states.at(-1), { state: 'downloading', version: '1.2.0', percent: 0 });
+  assert.deepEqual([calls, r.updater.state], [['check', 'download'], { state: 'downloading', release: BARE, percent: 0 }]);
+  assert.deepEqual(r.states.at(-1), { state: 'downloading', release: BARE, percent: 0 });
   // 下载中再次调用不重复下载
   await r.updater.download();
   assert.deepEqual(calls, ['check', 'download']);
@@ -125,6 +128,19 @@ test('下载失败：没发 error 事件的也给失败状态，记成 warn；�
   assert.deepEqual(calls, ['download', 'check']);
 });
 
+test('下载进度：仅在下载中更新；下载失败或完成后迟到的进度不改变状态', t => {
+  const r = rig(t);
+  auto.emit('download-progress', { percent: 10 });
+  assert.deepEqual(r.states, []);
+  auto.emit('update-available', { version: '1.2.0' });
+  auto.emit('error', new Error('offline'));
+  auto.emit('download-progress', { percent: 20 });
+  assert.deepEqual(r.updater.state, { state: 'error', message: 'Error: offline' });
+  auto.emit('update-downloaded', { version: '1.2.0' });
+  auto.emit('download-progress', { percent: 30 });
+  assert.deepEqual(r.updater.state, { state: 'downloaded', release: BARE });
+});
+
 test('安装：下载完成后才安装；main.ts 在程序为安装更新退出前通知主窗口允许退出(关闭确认、最小化到托盘均不阻止本次退出)', t => {
   const r = rig(t);
   r.updater.install();
@@ -139,50 +155,52 @@ test('安装：下载完成后才安装；main.ts 在程序为安装更新退出
   assert.match(main, /import electronUpdater from 'electron-updater';/);
 });
 
-test('发布说明：有新版本时解析为条目并写入状态，下载中和下载完成后均保留；没有发布说明时状态里没有这一项', async t => {
+test('发布说明：有新版本时解析为条目并写入状态，下载中和下载完成后均保留；没有发布说明时为空数组', async t => {
   const r = rig(t);
   r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
   const releaseNotes = '<h2>新增</h2>\n<ul>\n<li>一项 <code>改动</code></li>\n</ul>\n<p>安装包 SHA256：<code>35d78b7dc2d69daafee5c2dac611f2b689aef5c805d8d25c453694bf92f7a48e</code></p>';
-  const notes = [{ kind: 'heading', text: '新增' }, { kind: 'item', text: '一项 改动' }];
-  auto.emit('update-available', { version: '1.2.0', releaseNotes });
-  assert.deepEqual(r.updater.state, { state: 'downloading', version: '1.2.0', percent: 0, notes });
+  const info = { version: '1.2.0', releaseNotes };   // 有新版本和下载完成的事件带有同一份版本信息
+  const release: UpdateRelease = { ...BARE, notes: [{ kind: 'heading', text: '新增' }, { kind: 'item', text: '一项 改动' }] };
+  auto.emit('update-available', info);
+  assert.deepEqual(r.updater.state, { state: 'downloading', release, percent: 0 });
   auto.emit('download-progress', { percent: 50 });
-  assert.deepEqual(r.updater.state, { state: 'downloading', version: '1.2.0', percent: 50, notes });
-  auto.emit('update-downloaded', { version: '1.2.0' });
-  assert.deepEqual(r.updater.state, { state: 'downloaded', version: '1.2.0', notes });
+  assert.deepEqual(r.updater.state, { state: 'downloading', release, percent: 50 });
+  auto.emit('update-downloaded', info);
+  assert.deepEqual(r.updater.state, { state: 'downloaded', release });
 
   // 未启用后台下载：有新版本时状态包含发布说明，用户开始下载后仍保留
   const manual = rig(t);
   manual.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
-  auto.emit('update-available', { version: '1.2.0', releaseNotes });
-  assert.deepEqual(manual.updater.state, { state: 'available', version: '1.2.0', notes });
+  auto.emit('update-available', info);
+  assert.deepEqual(manual.updater.state, { state: 'available', release });
   await manual.updater.download();
-  assert.deepEqual(manual.updater.state, { state: 'downloading', version: '1.2.0', percent: 0, notes });
+  assert.deepEqual(manual.updater.state, { state: 'downloading', release, percent: 0 });
 
   // 没有发布说明、发布说明是空的
-  for (const info of [{ version: '1.2.0' }, { version: '1.2.0', releaseNotes: null }, { version: '1.2.0', releaseNotes: '' }]) {
-    const bare = rig(t);
-    bare.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
-    auto.emit('update-available', info);
-    assert.deepEqual(bare.updater.state, { state: 'available', version: '1.2.0' });
-    auto.emit('update-downloaded', { version: '1.2.0' });
-    assert.deepEqual(bare.updater.state, { state: 'downloaded', version: '1.2.0' });
+  for (const bare of [{ version: '1.2.0' }, { version: '1.2.0', releaseNotes: null }, { version: '1.2.0', releaseNotes: '' }]) {
+    const { updater } = rig(t);
+    updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
+    auto.emit('update-available', bare);
+    assert.deepEqual(updater.state, { state: 'available', release: BARE });
+    auto.emit('update-downloaded', bare);
+    assert.deepEqual(updater.state, { state: 'downloaded', release: BARE });
   }
 });
 
-test('发布日期和发布页：有新版本时写入状态，下载中和下载完成后均保留；更新源不是 GitHub 时没有发布页', async t => {
+test('发布日期和发布页：有新版本时写入状态，下载中和下载完成后均保留；更新源不是 GitHub 时没有发布页', t => {
   const r = rig(t, true, true, 'owner: konkon-lab\nrepo: FoxPanel\nprovider: github\n');
   r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
-  const more = { date: '2026-11-24', url: 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0' };
-  auto.emit('update-available', { version: '1.2.0', releaseDate: new Date(2026, 10, 24, 12).toISOString() });
-  assert.deepEqual(r.updater.state, { state: 'downloading', version: '1.2.0', percent: 0, ...more });
+  const info = { version: '1.2.0', releaseDate: new Date(2026, 10, 24, 12).toISOString() };
+  const release: UpdateRelease = { ...BARE, date: '2026-11-24', url: 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0' };
+  auto.emit('update-available', info);
+  assert.deepEqual(r.updater.state, { state: 'downloading', release, percent: 0 });
   auto.emit('download-progress', { percent: 50 });
-  assert.deepEqual(r.updater.state, { state: 'downloading', version: '1.2.0', percent: 50, ...more });
-  auto.emit('update-downloaded', { version: '1.2.0' });
-  assert.deepEqual(r.updater.state, { state: 'downloaded', version: '1.2.0', ...more });
+  assert.deepEqual(r.updater.state, { state: 'downloading', release, percent: 50 });
+  auto.emit('update-downloaded', info);
+  assert.deepEqual(r.updater.state, { state: 'downloaded', release });
 
   const generic = rig(t);
   generic.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0', releaseDate: 'soon' });
-  assert.deepEqual(generic.updater.state, { state: 'available', version: '1.2.0' });
+  assert.deepEqual(generic.updater.state, { state: 'available', release: BARE });
 });

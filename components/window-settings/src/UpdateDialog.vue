@@ -3,33 +3,28 @@
      中：这一版的更新日志(小标题、列表项、段落，只有文字)，多了在框里滚。
      下：左边是下载进度或「已下载」，右边「跳过此版本」「稍后」和主按钮(下载更新 / 重启并安装)。
      点击「稍后」、遮罩或按 Esc 关闭后，本次运行中不再为同一版本弹出；点击「跳过此版本」后不再为该版本弹出。
-     是否显示、左下角文字和主按钮由 update-view.ts 决定 -->
+     是否显示、左下角文字和主按钮由 update-view.ts 决定；没有新版本时框内为空，外框保留到关闭动画结束 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NButton, NModal } from 'naive-ui';
 import { fox, store } from '@konkon-lab/foxpanel-window';
 import { dismissed, skip, skipped } from './ask.ts';
 import { t } from './i18n.ts';
-import { progressOf, promptButtonOf, promptOf } from './update-view.ts';
+import { progressOf, promptButtonOf, promptOf, releaseOf } from './update-view.ts';
 
-const show = computed(() => promptOf(store.update, dismissed.value, skipped.value));
+const release = computed(() => releaseOf(store.update));
+const show = computed(() => promptOf(release.value, dismissed.value, skipped.value));
 // 标题下方一行：当前版本，有发布日期时附于其后
 const about = computed(() => {
   const current = t('upd.current', { v: store.version });
-  return store.update.date ? `${current} · ${t('upd.released', { d: store.update.date })}` : current;
+  const date = release.value?.date;
+  return date ? `${current} · ${t('upd.released', { d: date })}` : current;
 });
-const notes = computed(() => store.update.notes ?? []);
 const progress = computed(() => progressOf(store.update));
 const button = computed(() => promptButtonOf(store.update.state));
 
 function later(): void {
-  dismissed.value = store.update.version ?? null;
-}
-function skipThis(): void {
-  if (store.update.version) skip(store.update.version);
-}
-function openPage(): void {
-  if (store.update.url) void fox.openExternal(store.update.url);
+  if (release.value) dismissed.value = release.value.version;
 }
 function onButton(): void {
   void fox[button.value.action]();
@@ -39,37 +34,39 @@ function onButton(): void {
 <template>
   <n-modal :show="show" :mask-closable="true" :auto-focus="false" @update:show="(v: boolean) => !v && later()">
     <div class="dialog" role="dialog" aria-labelledby="update-title" aria-modal="true">
-      <header>
-        <div class="head">
-          <h2 id="update-title">{{ t('upd.found', { v: store.update.version ?? '' }) }}</h2>
-          <p class="current">{{ about }}</p>
-        </div>
-        <n-button v-if="store.update.url" text type="primary" @click="openPage">{{ t('upd.releasePage') }}</n-button>
-      </header>
-      <div class="notes" :class="{ empty: notes.length === 0 }" tabindex="0">
-        <p v-if="notes.length === 0">{{ t('upd.noNotes') }}</p>
-        <template v-for="(note, i) in notes" :key="i">
-          <h3 v-if="note.kind === 'heading'">{{ note.text }}</h3>
-          <p v-else-if="note.kind === 'item'" class="item">{{ note.text }}</p>
-          <p v-else>{{ note.text }}</p>
-        </template>
-      </div>
-      <footer>
-        <div class="progress">
-          <template v-if="progress">
-            <span class="state" :class="{ ready: progress.percent === null }">{{ t(progress.key, progress.params) }}</span>
-            <div
-              v-if="progress.percent !== null" class="bar" role="progressbar"
-              :aria-valuenow="progress.percent" aria-valuemin="0" aria-valuemax="100"
-            >
-              <div class="fill" :style="{ width: `${progress.percent}%` }" />
-            </div>
+      <template v-if="release">
+        <header>
+          <div class="head">
+            <h2 id="update-title">{{ t('upd.found', { v: release.version }) }}</h2>
+            <p class="current">{{ about }}</p>
+          </div>
+          <n-button v-if="release.url" text type="primary" @click="fox.openExternal(release.url)">{{ t('upd.releasePage') }}</n-button>
+        </header>
+        <div class="notes" :class="{ empty: release.notes.length === 0 }" tabindex="0">
+          <p v-if="release.notes.length === 0">{{ t('upd.noNotes') }}</p>
+          <template v-for="(note, i) in release.notes" :key="i">
+            <h3 v-if="note.kind === 'heading'">{{ note.text }}</h3>
+            <p v-else-if="note.kind === 'item'" class="item">{{ note.text }}</p>
+            <p v-else>{{ note.text }}</p>
           </template>
         </div>
-        <n-button size="large" quaternary class="skip" @click="skipThis">{{ t('upd.skip') }}</n-button>
-        <n-button size="large" quaternary @click="later">{{ t('upd.later') }}</n-button>
-        <n-button size="large" type="primary" :disabled="button.disabled" @click="onButton">{{ t(button.text) }}</n-button>
-      </footer>
+        <footer>
+          <div class="progress">
+            <template v-if="progress">
+              <span class="state" :class="{ ready: progress.percent === null }">{{ t(progress.key, progress.params) }}</span>
+              <div
+                v-if="progress.percent !== null" class="bar" role="progressbar"
+                :aria-valuenow="progress.percent" aria-valuemin="0" aria-valuemax="100"
+              >
+                <div class="fill" :style="{ width: `${progress.percent}%` }" />
+              </div>
+            </template>
+          </div>
+          <n-button size="large" quaternary class="skip" @click="skip(release.version)">{{ t('upd.skip') }}</n-button>
+          <n-button size="large" quaternary @click="later">{{ t('upd.later') }}</n-button>
+          <n-button size="large" type="primary" :disabled="button.disabled" @click="onButton">{{ t(button.text) }}</n-button>
+        </footer>
+      </template>
     </div>
   </n-modal>
 </template>

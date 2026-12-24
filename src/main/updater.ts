@@ -3,12 +3,12 @@
 // 更新源(electron-updater 的 autoUpdater)是注入项，这里不导入 electron。
 
 import fs from 'node:fs';
-import type { AppSettings, UpdateState } from '../shared/public/fox.ts';
+import type { AppSettings, UpdateRelease, UpdateState } from '../shared/public/fox.ts';
 import type { Log } from './logs.ts';
 import { notesOf, releaseDay, releasePage } from './update-notes.ts';
 
 // 更新源给的一个版本：版本号、发布说明、发布日期(后两项按外部输入收窄)
-export interface UpdateRelease {
+export interface SourceRelease {
   version: string;
   releaseNotes?: unknown;
   releaseDate?: unknown;
@@ -21,7 +21,7 @@ export interface UpdateSource {
   autoInstallOnAppQuit: boolean;
   allowPrerelease: boolean;
   on(event: 'checking-for-update' | 'update-not-available', fn: () => void): unknown;
-  on(event: 'update-available' | 'update-downloaded', fn: (info: UpdateRelease) => void): unknown;
+  on(event: 'update-available' | 'update-downloaded', fn: (info: SourceRelease) => void): unknown;
   on(event: 'download-progress', fn: (progress: { percent: number }) => void): unknown;
   on(event: 'error', fn: (e: Error) => void): unknown;
   checkForUpdates(): Promise<unknown>;
@@ -37,14 +37,6 @@ export interface UpdaterDeps {
   log: Log;
 }
 
-// 新版本的说明：发布说明、发布日期、发布页，随新版本保留在状态中
-type About = Pick<UpdateState, 'notes' | 'date' | 'url'>;
-
-// 状态中的这三项：缺失的项省略
-function about(notes: UpdateState['notes'], date: string | null | undefined, url: string | null | undefined): About {
-  return { ...(notes?.length ? { notes } : {}), ...(date ? { date } : {}), ...(url ? { url } : {}) };
-}
-
 // 更新源的配置文件的内容；读不到时是空串
 function feedConfig(file: string): string {
   try {
@@ -53,6 +45,11 @@ function feedConfig(file: string): string {
     return '';
   }
 }
+
+// 更新源给的版本 → 状态中的新版本；发布页由更新源的配置文件 feedFile 得出
+const releaseOf = (info: SourceRelease, feedFile: string): UpdateRelease => ({
+  version: info.version, notes: notesOf(info.releaseNotes), date: releaseDay(info.releaseDate), url: releasePage(feedConfig(feedFile), info.version),
+});
 
 export class Updater {
   state: UpdateState = { state: 'idle' };
@@ -67,11 +64,15 @@ export class Updater {
     autoUpdater.on('checking-for-update', () => this.set({ state: 'checking' }));
     autoUpdater.on('update-not-available', () => this.set({ state: 'latest' }));
     autoUpdater.on('update-available', info => {
-      const more = about(notesOf(info.releaseNotes), releaseDay(info.releaseDate), releasePage(feedConfig(deps.feedFile), info.version));
-      this.set(autoUpdater.autoDownload ? { state: 'downloading', version: info.version, percent: 0, ...more } : { state: 'available', version: info.version, ...more });
+      const release = releaseOf(info, deps.feedFile);
+      this.set(autoUpdater.autoDownload ? { state: 'downloading', release, percent: 0 } : { state: 'available', release });
     });
-    autoUpdater.on('download-progress', p => this.set({ ...this.state, state: 'downloading', percent: Math.round(p.percent) }));
-    autoUpdater.on('update-downloaded', info => this.set({ state: 'downloaded', version: info.version, ...about(this.state.notes, this.state.date, this.state.url) }));
+    // 下载已失败或已完成时，迟到的进度不改变状态
+    autoUpdater.on('download-progress', p => {
+      if (this.state.state === 'downloading') this.set({ ...this.state, percent: Math.round(p.percent) });
+    });
+    // 该事件和 update-available 带有同一份版本信息
+    autoUpdater.on('update-downloaded', info => this.set({ state: 'downloaded', release: releaseOf(info, deps.feedFile) }));
     autoUpdater.on('error', e => this.set({ state: 'error', message: String(e) }));
   }
 
@@ -83,9 +84,10 @@ export class Updater {
 
   // 更新状态：写一行日志(检查中、下载进度不写)，并发送给主窗口
   private set(s: UpdateState): void {
-    const quiet = s.state === 'checking' || (s.state === 'downloading' && (s.percent ?? 0) > 0);
+    const quiet = s.state === 'checking' || (s.state === 'downloading' && s.percent > 0);
     this.state = s;
-    if (!quiet) this.deps.log(`update ${s.state}${s.version ? ` ${s.version}` : ''}${s.message ? `: ${s.message}` : ''}`, s.state === 'error' ? 'warn' : 'info');
+    const detail = 'release' in s ? ` ${s.release.version}` : s.state === 'error' ? `: ${s.message}` : '';
+    if (!quiet) this.deps.log(`update ${s.state}${detail}`, s.state === 'error' ? 'warn' : 'info');
     this.deps.emit(s);
   }
 
@@ -101,7 +103,7 @@ export class Updater {
   async download(): Promise<void> {
     if (this.state.state !== 'available') return;
     // 首个下载进度到达前即视为下载中
-    this.set({ ...this.state, state: 'downloading', percent: 0 });
+    this.set({ state: 'downloading', release: this.state.release, percent: 0 });
     await this.attempt(() => this.deps.source.downloadUpdate());
   }
 

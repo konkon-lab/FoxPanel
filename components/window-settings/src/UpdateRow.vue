@@ -7,9 +7,11 @@ import { t } from './i18n.ts';
 import SettingLine from './SettingLine.vue';
 import { badgeOf, buttonOf } from './update-view.ts';
 
-const badge = computed<{ text: string; tone: 'ok' | 'wait' | 'warn' } | null>(() => {
-  const b = badgeOf(store.update);
-  return b && { text: t(b.key, b.params), tone: b.tone };
+// 徽标的文字、色调和鼠标悬停的提示(失败的原因)
+const badge = computed<{ text: string; tone: 'ok' | 'wait' | 'warn'; title: string | undefined } | null>(() => {
+  const u = store.update;
+  const b = badgeOf(u);
+  return b && { text: t(b.key, b.params), tone: b.tone, title: u.state === 'error' ? u.message : undefined };
 });
 const button = computed(() => buttonOf(store.update.state));
 function onButton(): void {
@@ -20,7 +22,7 @@ function onButton(): void {
 <template>
   <setting-line label="FoxPanel" :desc="t('upd.version', { v: store.version })">
     <span class="acts">
-      <span v-if="badge" class="badge" :class="badge.tone" :title="store.update.message">{{ badge.text }}</span>
+      <span v-if="badge" class="badge" :class="badge.tone" :title="badge.title">{{ badge.text }}</span>
       <n-button :loading="store.update.state === 'checking'" :disabled="button.disabled" @click="onButton">{{ t(button.text) }}</n-button>
     </span>
   </setting-line>

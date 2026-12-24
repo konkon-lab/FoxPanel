@@ -15,7 +15,7 @@ import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale, LogEntry } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';
-import type { UpdateState, VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/public/fox.ts';
+import type { UpdateNote, UpdateRelease, UpdateState, VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/public/fox.ts';
 
 // 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」
 export { defineMessages, textIn as textOf };
@@ -556,26 +556,91 @@ function press(root: FakeNode, key: string): string[] {
   return updateCalls.slice();
 }
 
+// 一个新版本；没有发布说明、发布日期和发布页
+const releaseOf = (version: string, more: Partial<UpdateRelease> = {}): UpdateRelease => ({ version, notes: [], date: null, url: null, ...more });
+
 test('设置页的版本一行：有新版本未下载时点击按钮下载，已下载时安装，其余状态检查更新；开发版不可点击', async () => {
   locale.value = 'zh-Hans';
   const root = mount(await load('../components/window-settings/src/UpdateRow.vue'));
   await setUpdate({ state: 'latest' });
   assert.deepEqual(press(root, 'upd.checkUpdate'), ['check']);
-  await setUpdate({ state: 'available', version: '1.2.0' });
+  await setUpdate({ state: 'available', release: releaseOf('1.2.0') });
   assert.deepEqual(press(root, 'upd.downloadUpdate'), ['download']);
-  await setUpdate({ state: 'downloaded', version: '1.2.0' });
+  await setUpdate({ state: 'downloaded', release: releaseOf('1.2.0') });
   assert.deepEqual(press(root, 'upd.restartInstall'), ['install']);
   await setUpdate({ state: 'dev' });
   assert.deepEqual(press(root, 'upd.checkUpdate'), []);
 });
 
+test('设置页的版本一行：徽标随更新状态变化，更新失败时鼠标悬停的提示为失败的原因', async () => {
+  locale.value = 'zh-Hans';
+  const root = mount(await load('../components/window-settings/src/UpdateRow.vue'));
+  const badges = (): unknown[] => byClass(root, 'badge').map(n => [n.props['class'], textOf(n), n.props['title']]);
+  await setUpdate({ state: 'idle' });
+  assert.deepEqual(badges(), []);
+  await setUpdate({ state: 'downloading', release: releaseOf('1.2.0'), percent: 40 });
+  assert.deepEqual(badges(), [['badge wait', 'zh-Hans upd.downloading 40', undefined]]);
+  await setUpdate({ state: 'error', message: 'Error: offline' });
+  assert.deepEqual(badges(), [['badge warn', 'zh-Hans upd.failed', 'Error: offline']]);
+});
+
 test('新版本弹窗：主按钮在未下载时下载，下载中不可点击，已下载时安装', async () => {
   locale.value = 'zh-Hans';
-  await setUpdate({ state: 'available', version: '1.2.0' });
+  await setUpdate({ state: 'available', release: releaseOf('1.2.0') });
   const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
   assert.deepEqual(press(root, 'upd.downloadUpdate'), ['download']);
-  await setUpdate({ state: 'downloading', version: '1.2.0', percent: 40 });
+  await setUpdate({ state: 'downloading', release: releaseOf('1.2.0'), percent: 40 });
   assert.deepEqual(press(root, 'upd.restartInstall'), []);
-  await setUpdate({ state: 'downloaded', version: '1.2.0' });
+  await setUpdate({ state: 'downloaded', release: releaseOf('1.2.0') });
   assert.deepEqual(press(root, 'upd.restartInstall'), ['install']);
+});
+
+test('新版本弹窗：显示新版本号、发布日期和更新日志，条目为纯文字；有发布页时显示链接，点击后用浏览器打开；没有更新日志时注明', async () => {
+  locale.value = 'zh-Hans';
+  const url = 'https://github.com/konkon-lab/FoxPanel/releases/tag/v1.2.0';
+  const notes: UpdateNote[] = [{ kind: 'heading', text: '新增' }, { kind: 'item', text: '<b>一项</b>' }, { kind: 'text', text: '说明' }];
+  await setUpdate({ state: 'available', release: releaseOf('1.2.0', { notes, date: '2026-11-24', url }) });
+  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  assert.deepEqual(byTag(root, 'h2').map(textOf), ['zh-Hans upd.found 1.2.0']);
+  assert.deepEqual(textsOf(root, 'current'), ['zh-Hans upd.current 1.0.0 · zh-Hans upd.released 2026-11-24']);
+  assert.deepEqual(byClass(root, 'notes').flatMap(n => n.children).filter(n => !n.tag.startsWith('#')).map(n => [n.tag, textOf(n)]), [['h3', '新增'], ['p', '<b>一项</b>'], ['p', '说明']]);
+  openedUrls.length = 0;
+  press(root, 'upd.releasePage');
+  assert.deepEqual(openedUrls, [url]);
+
+  await setUpdate({ state: 'available', release: releaseOf('1.2.0') });
+  assert.deepEqual([textsOf(root, 'current'), textsOf(root, 'notes')], [['zh-Hans upd.current 1.0.0'], ['zh-Hans upd.noNotes']]);
+  assert.ok(!byTag(root, 'button').some(b => textOf(b) === 'zh-Hans upd.releasePage'));
+});
+
+test('新版本弹窗：点击「稍后」或遮罩后不再为该版本显示，点击「跳过此版本」后同样不显示，出现更新的版本时重新显示；没有新版本时不显示', async () => {
+  const { dismissed, skipped } = await import('../components/window-settings/src/ask.ts');
+  undo.push(() => {
+    dismissed.value = null;
+    skipped.value = null;
+  });
+  locale.value = 'zh-Hans';
+  await setUpdate({ state: 'available', release: releaseOf('1.2.0') });
+  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  const shown = (): boolean => byTag(root, 'modal').length > 0;
+  assert.equal(shown(), true);
+  press(root, 'upd.later');
+  await setUpdate({ state: 'downloading', release: releaseOf('1.2.0'), percent: 40 });
+  assert.equal(shown(), false);
+
+  await setUpdate({ state: 'available', release: releaseOf('1.3.0') });
+  assert.equal(shown(), true);
+  fire(byTag(root, 'modal')[0]!, 'onClose');
+  await flush();
+  assert.equal(shown(), false);
+
+  await setUpdate({ state: 'available', release: releaseOf('1.4.0') });
+  press(root, 'upd.skip');
+  await flush();
+  assert.deepEqual([shown(), skipped.value], [false, '1.4.0']);
+
+  await setUpdate({ state: 'downloading', release: releaseOf('1.5.0'), percent: 0 });
+  assert.equal(shown(), true);
+  await setUpdate({ state: 'error', message: 'Error: offline' });
+  assert.equal(shown(), false);
 });
