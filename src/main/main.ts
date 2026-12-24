@@ -11,7 +11,7 @@ import { appUsage, isElevated, relaunchElevated, verifyUser } from './desktop.ts
 import { Diagnostics, exceptionSummary } from './diagnostics.ts';
 import { listGraphicsAdapters } from './graphics-native.ts';
 import { MediaPage } from './pages.ts';
-import { closeHandle, createPanelWindow, duplicate, openProcess } from './panel-window.ts';
+import { createPanelWindow } from './panel-window.ts';
 import type { Platform } from './platform.ts';
 import { limitPermissions } from './senders.ts';
 import { MainWindow } from './window.ts';
@@ -20,7 +20,8 @@ import { handleScheme, registerScheme } from './components/protocol.ts';
 import { EXIT, runDriverSetup, setupAction } from './virtual-mic/driver-setup.ts';
 import { systemMicBackend } from './virtual-mic/system.ts';
 import { HOST_LIBS, LIB_DIR, PANEL_LIBS } from '../shared/libs.ts';
-import { closeHandle as closePeer, openPeer } from '../shared/xr-memory.ts';
+import { openPeer } from '../shared/xr-memory.ts';
+import { closeHandle, duplicateInto, openProcess, PROCESS_DUP_HANDLE } from '../native/handles.ts';
 
 const DIST = import.meta.dirname;                  // 打包产物的目录(dist/)
 const APP_DIR = path.join(DIST, '..');             // 程序目录(vendor 等随程序带的文件在这里)
@@ -87,7 +88,7 @@ function createPlatform(): Platform {
     processCreated: pid => {
       const peer = openPeer(pid);
       if (!peer) return null;
-      closePeer(peer.handle);
+      closeHandle(peer.handle);
       return peer.created.toString();
     },
     cipher: {
@@ -105,7 +106,7 @@ function createPlatform(): Platform {
     openPath: folder => shell.openPath(folder),
     openExternal: url => shell.openExternal(url),
     verifyUser,
-    handles: { openProcess, duplicate, closeHandle },
+    handles: { openProcess: pid => openProcess(pid, PROCESS_DUP_HANDLE), duplicate: duplicateInto, closeHandle },
     graphics: { list: listGraphicsAdapters, commandLine: app.commandLine },
     micBackend: log => systemMicBackend({ appDir: APP_DIR, owner: () => mainWindow?.nativeHandle() ?? 0n, setTimer: systemClock.setTimer, log }),
     updateSource: () => electronUpdater.autoUpdater,

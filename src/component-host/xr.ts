@@ -14,10 +14,11 @@ import {
   type EyeSection, type XrCommand, type XrDesired, type XrIncoming, type XrResult,
 } from '../shared/xr-codec.ts';
 import { SPACES } from '../shared/xr-codes.ts';
-import { closeHandle, createEvent, MappedMemory, readRows, setEvent, waitAny, type Rows } from '../shared/xr-memory.ts';
+import { createEvent, MappedMemory, readRows, setEvent, waitAny, type Rows } from '../shared/xr-memory.ts';
 import type { XrRequest, XrToProcess, XrWants } from '../shared/xr-thread.ts';
 import { FaultWindow } from '../shared/fault-window.ts';
 import { errorText } from '../shared/util.ts';
+import { closeHandle } from '../native/handles.ts';
 
 export const BEAT_MS = 500;            // 心跳的间隔(毫秒)
 export const WAIT_MS = 1000;           // 一次等待最多这么久(毫秒)，到时再等

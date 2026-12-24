@@ -370,7 +370,7 @@ src/
 │   ├─ app.ts            应用信息和主进程组件的通用请求
 │   ├─ panels.ts         面板页面和画布页面：按页面 id 持有页面、把帧交给开它的组件或 VR 运行时、保留期
 │   ├─ xr-thread.ts      VR 运行时的工作线程在主线程一侧的适配：起线程、转交取用和放掉、重起和停下
-│   ├─ panel-window.ts   页面窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32)
+│   ├─ panel-window.ts   页面窗口和标题栏的适配(BrowserWindow、user32)
 │   ├─ title-bar.ts      不取得焦点的面板窗口的标题栏(挪窗口、关窗口)
 │   ├─ page-bus.ts       总线在页面一侧的登记和投递
 │   ├─ states.ts         组件自己的状态：记着最新的一份，发给主窗口和加载了它的面板页面
@@ -392,7 +392,7 @@ src/
 │                        npm 组件(yarn、market)
 ├─ component-host/     组件进程(入口 main.ts；link.ts 是和核心之间的连接；app.ts、state.ts、logs.ts、relay.ts、pages.ts、virtual-mic.ts、diagnostics.ts、xr.ts 是 ctx.app、ctx.status 和 ctx.state、ctx.logs、ctx.relay、ctx.panels 和 ctx.canvas、ctx.virtualMic、ctx.diagnostics、ctx.xr；owned.ts 记录组件占用的资源；handles.ts 关闭无组件接收的面板帧句柄；served.ts 记录组件登记的远程服务和它被用着没有)
 ├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、OpenVR 的函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
-├─ native/             COM 调用、koffi 的公共部分和生成的 COM 方法名表 vtables.ts(VR 运行时和主进程共用)
+├─ native/             COM 调用、koffi 的公共部分和生成的 COM 方法名表 vtables.ts(VR 运行时和主进程共用)；handles.ts 打开别的进程、复制和关闭句柄(组件进程也用)
 ├─ yarn-host/          跑 yarn 的进程
 ├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面
 ├─ panel/              面板页面、画布页面和媒体页面的宿主

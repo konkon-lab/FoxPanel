@@ -80,13 +80,6 @@ class FakeBrowserWindow extends EventEmitter {
   }
 }
 
-// 代替 koffi 加载的 kernel32：记下每次调用；process = OpenProcess 的返回值(0 = 无法打开)，copied = DuplicateHandle 写出的句柄(null = 复制失败)
-const SELF = 0xFFFFFFFFFFFFFFFFn;   // GetCurrentProcess 返回的伪句柄
-const kernel32 = {
-  calls: [] as string[],
-  process: 77 as number | bigint,
-  copied: 4242 as number | bigint | null,
-};
 // 代替 koffi 加载的 user32：鼠标位置(物理像素)、左右两键是否按下、系统是否交换了左右键；
 // 假窗口的位置(物理像素)和对它调过的 SetWindowPos
 const user32 = {
@@ -96,28 +89,7 @@ const user32 = {
   place: [100, 200] as [number, number],
   moves: [] as string[],
 };
-const loaded: string[] = [];   // koffi 加载过的库，按加载的先后
 function nativeFunc(proto: string): (...args: unknown[]) => unknown {
-  if (proto.includes('OpenProcess')) {
-    return (...args) => {
-      kernel32.calls.push(`open ${args.join(' ')}`);
-      return kernel32.process;
-    };
-  }
-  if (proto.includes('DuplicateHandle')) {
-    return (srcProc, src, dstProc, out, ...rest) => {
-      kernel32.calls.push(`dup ${String(srcProc)} ${String(src)} ${String(dstProc)} ${rest.join(' ')}`);
-      if (kernel32.copied === null || !Array.isArray(out)) return false;
-      out[0] = kernel32.copied;
-      return true;
-    };
-  }
-  if (proto.includes('CloseHandle')) {
-    return h => {
-      kernel32.calls.push(`close ${String(h)}`);
-      return true;
-    };
-  }
   // 虚拟键码 1 是左边的键，2 是右边的键；按着时最高位是 1
   if (proto.includes('GetAsyncKeyState')) return key => ((key === 1 ? user32.down.left : key === 2 && user32.down.right) ? -0x8000 : 0);
   // 23 = 交换了左右键没有
@@ -146,14 +118,14 @@ function nativeFunc(proto: string): (...args: unknown[]) => unknown {
       return true;
     };
   }
-  return () => SELF;
+  return assert.fail(`没有代替 ${proto}`);
 }
 
 const KEY = Symbol.for('foxpanel.test.panel-window');
 Object.assign(globalThis, {
   [KEY]: {
     BrowserWindow: FakeBrowserWindow,
-    koffi: { load: (file: string) => { loaded.push(file); return { func: nativeFunc }; } },
+    koffi: { load: () => ({ func: nativeFunc }) },
   },
 });
 const stub = (source: string): string => `data:text/javascript,${encodeURIComponent(`const fake = globalThis[Symbol.for('foxpanel.test.panel-window')];\n${source}`)}`;
@@ -169,7 +141,7 @@ registerHooks({
 });
 
 // panel-window.ts 导入 electron 和 koffi：在假模块装好之后加载
-const { closeHandle, createPanelWindow, duplicate, openProcess } = await import('../src/main/panel-window.ts');
+const { createPanelWindow } = await import('../src/main/panel-window.ts');
 
 const specOf = (over: Partial<PanelWindowSpec> = {}): PanelWindowSpec => ({ id: 'a.kb', name: 'Keyboard', mode: 'frames', width: 1400, height: 490, scale: 1.5, sound: true, focusable: true, ...over });
 
@@ -389,21 +361,4 @@ test('窗口的方法：原样转交窗口和页面内容，加载失败不向�
   win.startPainting();
   win.send('x');
   assert.deepEqual([made.webContents.calls.length, made.calls.length, win.getContentSize()], [before, 4, []]);
-});
-
-test('句柄：只申请复制句柄的权限打开进程；复制时权限同原句柄；失败和打不开都返回 null；kernel32 只加载一次', () => {
-  kernel32.calls.length = 0;
-  assert.equal(openProcess(4321), 77n);
-  assert.equal(duplicate(77n, 9n), 4242n);
-  closeHandle(77n);
-  // 0x40 = 复制句柄的权限，不继承；复制的选项 2 = 权限同原句柄
-  assert.deepEqual(kernel32.calls, ['open 64 false 4321', `dup ${SELF} 9 77 0 false 2`, 'close 77']);
-  // 目标进程中的句柄值超过安全整数范围时为 bigint
-  kernel32.copied = 0x1000_0000_0000_0001n;
-  assert.equal(duplicate(77n, 10n), 0x1000_0000_0000_0001n);
-  kernel32.copied = null;
-  assert.equal(duplicate(77n, 11n), null);
-  kernel32.process = 0;
-  assert.equal(openProcess(1), null);
-  assert.equal(loaded.filter(file => file === 'kernel32.dll').length, 1);
 });

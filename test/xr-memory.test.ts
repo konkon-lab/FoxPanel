@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeHandle, copyBetween, createEvent, duplicateTo, handOver, MappedMemory, openPeer, readRows, setEvent, waitAny, type Peer } from '../src/shared/xr-memory.ts';
+import { closeHandle, duplicateInto } from '../src/native/handles.ts';
+import { copyBetween, createEvent, handOver, MappedMemory, openPeer, readRows, setEvent, waitAny, type Peer } from '../src/shared/xr-memory.ts';
 
 // 本进程当作对方进程：交过去的句柄还在本进程的句柄表里
 function self(): Peer {
@@ -13,7 +14,7 @@ const probe = self();
 
 // 句柄 h 在本进程里开着没有(能复制出来就是开着)
 function isOpen(h: bigint): boolean {
-  const copy = duplicateTo(probe, h);
+  const copy = duplicateInto(probe.handle, h);
   if (copy !== null) closeHandle(copy);
   return copy !== null;
 }
@@ -71,7 +72,7 @@ test('只读地读出：行距等于一行像素时整块拷；交来的句柄�
     const mem = MappedMemory.create(64);
     const data = fill(64);
     mem.write(0, data);
-    const copy = duplicateTo(peer, mem.handle);
+    const copy = duplicateInto(peer.handle, mem.handle);
     assert.ok(copy);
     const theirs = handOver(peer, mem.detach());
     assert.ok(theirs);

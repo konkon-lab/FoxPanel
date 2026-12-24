@@ -3,22 +3,16 @@
 // 运行时的工作线程和组件进程各用一份；koffi 的命名类型按线程各一份，这里只用不命名的声明。
 // koffi 在第一次调原生函数时才加载(组件进程不用 VR 时不加载)。
 
-import { createRequire } from 'node:module';
-import type KoffiLib from 'koffi';
+import {
+  closeHandle, currentProcess, duplicate, DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS, koffi, openProcess, PROCESS_DUP_HANDLE,
+} from '../native/handles.ts';
 import type { Memory } from './xr-channel.ts';
-
-const nodeRequire = createRequire(import.meta.url);
-let koffiLib: typeof KoffiLib | null = null;
-const koffi = (): typeof KoffiLib => (koffiLib ??= nodeRequire('koffi') as typeof KoffiLib);
 
 const PAGE_READWRITE = 0x04;
 const FILE_MAP_ALL_ACCESS = 0xf001f;
 const FILE_MAP_READ = 0x4;
-const DUPLICATE_CLOSE_SOURCE = 0x1;
-const DUPLICATE_SAME_ACCESS = 0x2;
-const PROCESS_DUP_HANDLE = 0x40;
-const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-const SYNCHRONIZE = 0x100000;
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;   // OpenProcess 的权限：可以读进程的创建时间
+const SYNCHRONIZE = 0x100000;                       // OpenProcess 的权限：可以等进程退出
 const WAIT_OBJECT_0 = 0;
 const WAIT_TIMEOUT = 0x102;
 const INVALID_HANDLE = -1;
@@ -27,12 +21,8 @@ interface Native {
   createMapping(file: number, sa: null, protect: number, hi: number, lo: number, name: null): bigint;
   map(h: bigint, access: number, hi: number, lo: number, bytes: number): unknown;
   unmap(view: unknown): boolean;
-  close(h: bigint): boolean;
   createEvent(sa: null, manual: boolean, initial: boolean, name: null): bigint;
   setEvent(h: bigint): boolean;
-  openProcess(access: number, inherit: boolean, pid: number): bigint;
-  self(): bigint;
-  duplicate(srcProc: bigint, src: bigint, dstProc: bigint, dst: bigint[], access: number, inherit: boolean, options: number): boolean;
   times(h: bigint, created: bigint[], exited: bigint[], kernel: bigint[], user: bigint[]): boolean;
   wait(h: bigint, ms: number): number;
   waitMany: ((n: number, handles: bigint[], all: boolean, ms: number) => number) & {
@@ -54,12 +44,8 @@ function api(): Native {
     createMapping: k.func('uint64 __stdcall CreateFileMappingW(intptr file, void *sa, uint32 protect, uint32 hi, uint32 lo, void *name)') as Native['createMapping'],
     map: k.func('void * __stdcall MapViewOfFile(uint64 h, uint32 access, uint32 hi, uint32 lo, size_t bytes)') as Native['map'],
     unmap: k.func('bool __stdcall UnmapViewOfFile(void *view)') as Native['unmap'],
-    close: k.func('bool __stdcall CloseHandle(uint64 h)') as Native['close'],
     createEvent: k.func('uint64 __stdcall CreateEventW(void *sa, bool manual, bool initial, void *name)') as Native['createEvent'],
     setEvent: k.func('bool __stdcall SetEvent(uint64 h)') as Native['setEvent'],
-    openProcess: k.func('uint64 __stdcall OpenProcess(uint32 access, bool inherit, uint32 pid)') as Native['openProcess'],
-    self: k.func('uint64 __stdcall GetCurrentProcess()') as Native['self'],
-    duplicate: k.func('bool __stdcall DuplicateHandle(uint64 srcProc, uint64 src, uint64 dstProc, _Out_ uint64 *dst, uint32 access, bool inherit, uint32 options)') as Native['duplicate'],
     times: k.func('bool __stdcall GetProcessTimes(uint64 h, _Out_ uint64 *created, _Out_ uint64 *exited, _Out_ uint64 *kernel, _Out_ uint64 *user)') as Native['times'],
     wait: k.func('uint32 __stdcall WaitForSingleObject(uint64 h, uint32 ms)') as Native['wait'],
     waitMany: k.func('uint32 __stdcall WaitForMultipleObjects(uint32 n, uint64 *handles, bool all, uint32 ms)') as Native['waitMany'],
@@ -99,7 +85,7 @@ export class MappedMemory implements Memory {
     const view = n.map(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
     if (!view) {
       const err = n.lastError();
-      n.close(handle);
+      closeHandle(handle);
       throw new Error(`MapViewOfFile 失败 ${err}`);
     }
     return new MappedMemory(handle, view, size);
@@ -126,9 +112,8 @@ export class MappedMemory implements Memory {
   // 解除映射并关掉句柄；再调、交出过句柄时不做什么
   close(): void {
     if (!this.view) return;
-    const n = api();
-    n.unmap(this.view);
-    n.close(this.handle);
+    api().unmap(this.view);
+    closeHandle(this.handle);
     this.view = null;
   }
 }
@@ -162,7 +147,7 @@ export function readRows(handle: bigint, shape: Rows, into: Uint8Array): void {
       n.unmap(view);
     }
   } finally {
-    n.close(handle);
+    closeHandle(handle);
   }
 }
 
@@ -174,7 +159,6 @@ export function createEvent(): bigint {
   return h;
 }
 export const setEvent = (h: bigint): boolean => api().setEvent(h);
-export const closeHandle = (h: bigint): boolean => api().close(h);
 
 // 别的进程：handle 是本进程里打开它的句柄(能往里复制句柄、能等它退出)，created 是它的创建时间(FILETIME；pid 会被重用，据此认出是不是同一个进程)
 export interface Peer {
@@ -184,41 +168,30 @@ export interface Peer {
 
 // 按 pid 打开进程；打不开时为 null
 export function openPeer(pid: number): Peer | null {
-  const n = api();
-  const h = n.openProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, pid);
-  if (!h) return null;
+  const handle = openProcess(pid, PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE);
+  if (handle === null) return null;
   const created = [0n];
-  if (!n.times(h, created, [0n], [0n], [0n])) {
-    n.close(h);
+  if (!api().times(handle, created, [0n], [0n], [0n])) {
+    closeHandle(handle);
     return null;
   }
-  return { handle: h, created: BigInt(created[0] ?? 0n) };
+  return { handle, created: BigInt(created[0] ?? 0n) };
 }
 
 // 进程退出了没有(进程句柄有信号)
 export const exited = (peer: Peer): boolean => api().wait(peer.handle, 0) === WAIT_OBJECT_0;
 
-// 把本进程的句柄复制进 peer，返回那边的句柄值；失败时为 null
-export function duplicateTo(peer: Peer, handle: bigint): bigint | null {
-  const n = api();
-  const out = [0n];
-  return n.duplicate(n.self(), handle, peer.handle, out, 0, false, DUPLICATE_SAME_ACCESS) ? BigInt(out[0] ?? 0n) : null;
-}
-
 // 把本进程里段的句柄交给 peer，那边只能读(FILE_MAP_READ)；本进程的这个句柄成功或失败都被关掉，调用方不能再用、不能再关。
 // 返回那边的句柄值；失败时为 null
 export function handOver(peer: Peer, handle: bigint): bigint | null {
-  const n = api();
-  const out = [0n];
-  return n.duplicate(n.self(), handle, peer.handle, out, FILE_MAP_READ, false, DUPLICATE_CLOSE_SOURCE) ? BigInt(out[0] ?? 0n) : null;
+  return duplicate(currentProcess(), handle, peer.handle, FILE_MAP_READ, DUPLICATE_CLOSE_SOURCE);
 }
 
 // 关掉 peer 里的句柄(复制回本进程时让它关掉源句柄，再关掉复制回来的这个)；返回关掉没有
 export function closeIn(peer: Peer, handle: bigint): boolean {
-  const n = api();
-  const out = [0n];
-  if (!n.duplicate(peer.handle, handle, n.self(), out, 0, false, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE)) return false;
-  n.close(BigInt(out[0] ?? 0n));
+  const copy = duplicate(peer.handle, handle, currentProcess(), 0, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE);
+  if (copy === null) return false;
+  closeHandle(copy);
   return true;
 }
 

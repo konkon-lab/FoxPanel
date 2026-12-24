@@ -31,7 +31,8 @@
 | `src/main/relay.ts` | `ServiceRelay`：远程服务的通道 |
 | `src/main/app.ts` | `AppBridge`：应用信息和主进程组件的通用请求 |
 | `src/main/panels.ts` | `PanelPages`：面板页面和画布页面(按页面 id 持有页面、交帧、保留期) |
-| `src/main/panel-window.ts` | 面板窗口、句柄复制和标题栏的适配(BrowserWindow、kernel32、user32) |
+| `src/main/panel-window.ts` | 面板窗口和标题栏的适配(BrowserWindow、user32) |
+| `src/native/handles.ts` | 打开别的进程(权限由调用方给出)、在进程之间复制句柄、关闭句柄(kernel32)：主进程、VR 运行时和组件进程共用，koffi 在第一次调用时加载 |
 | `src/main/title-bar.ts` | 不取得焦点的面板窗口的标题栏：按住标题挪窗口、按关闭按钮关窗口 |
 | `src/main/xr-thread.ts` | `XrThread`：VR 运行时的工作线程在主线程一侧的适配(起线程、转交取用和放掉、重起和停下) |
 | `src/main/virtual-mic/port.ts` | `VirtualMicPort`：组件进程转来的虚拟麦克风调用交给核心的几个方法；实现是 `virtual-mic.ts` 的 `VirtualMic`，见 [虚拟麦克风](virtual-mic.md) |

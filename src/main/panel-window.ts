@@ -1,5 +1,4 @@
-// 面板页面的窗口和句柄复制：将 Electron 窗口、kernel32(复制句柄)和 user32(不取得焦点的窗口的标题栏)封装为
-// panels.ts 和 title-bar.ts 用的接口，这里不放逻辑。
+// 面板页面的窗口：将 Electron 窗口和 user32(不取得焦点的窗口的标题栏)封装为 panels.ts 和 title-bar.ts 用的接口，这里不放逻辑。
 // 页面在沙箱里，只有窄 preload(PageApi)；地址由核心给，页面无法自行导航到其他地址。
 
 import { BrowserWindow } from 'electron';
@@ -8,8 +7,6 @@ import type { PageEvents, PageWindow, PanelWindowSpec, SharedFrame } from './pan
 import { lockDown } from './senders.ts';
 import { titleBar } from './title-bar.ts';
 
-const PROCESS_DUP_HANDLE = 0x40;    // OpenProcess 的权限：可以往这个进程里复制句柄
-const DUPLICATE_SAME_ACCESS = 0x2;  // DuplicateHandle 的选项：新句柄的权限和原句柄相同
 const ERR_ABORTED = -3;             // 加载被新的加载打断(重新加载时)，不算失败
 const WM_MOUSEACTIVATE = 0x21;      // 窗口消息：鼠标按在没激活的窗口上
 const VK_LBUTTON = 1;               // 鼠标左键的虚拟键码
@@ -19,44 +16,6 @@ const MOVE_ONLY = 0x15;             // SetWindowPos 的选项 SWP_NOSIZE | SWP_N
 
 // koffi 的 uint64：安全整数范围内是 number，否则是 bigint
 type Handle = number | bigint;
-
-interface Kernel32 {
-  open: (access: number, inherit: boolean, pid: number) => Handle;
-  dup: (srcProc: Handle, src: Handle, dstProc: Handle, out: [Handle], access: number, inherit: boolean, options: number) => boolean;
-  close: (h: Handle) => boolean;
-  self: () => Handle;
-}
-
-// kernel32：把本进程的句柄复制进另一个进程
-let k32: Kernel32 | null = null;
-function kernel(): Kernel32 {
-  if (k32) return k32;
-  const lib = koffi.load('kernel32.dll');
-  k32 = {
-    open: lib.func('uint64 __stdcall OpenProcess(uint32 access, bool inherit, uint32 pid)') as Kernel32['open'],
-    dup: lib.func('bool __stdcall DuplicateHandle(uint64 srcProc, uint64 src, uint64 dstProc, _Out_ uint64 *dst, uint32 access, bool inherit, uint32 options)') as Kernel32['dup'],
-    close: lib.func('bool __stdcall CloseHandle(uint64 h)') as Kernel32['close'],
-    self: lib.func('uint64 __stdcall GetCurrentProcess()') as Kernel32['self'],
-  };
-  return k32;
-}
-
-// 打开 pid 进程、可向其复制句柄的进程句柄；无法打开时返回 null
-export function openProcess(pid: number): bigint | null {
-  const handle = BigInt(kernel().open(PROCESS_DUP_HANDLE, false, pid));
-  return handle ? handle : null;
-}
-
-// 把本进程的句柄复制进 process 进程，返回目标进程中的句柄值；失败返回 null
-export function duplicate(process: bigint, handle: bigint): bigint | null {
-  const k = kernel();
-  const out: [Handle] = [0n];
-  return k.dup(k.self(), handle, process, out, 0, false, DUPLICATE_SAME_ACCESS) ? BigInt(out[0]) : null;
-}
-
-export function closeHandle(handle: bigint): void {
-  kernel().close(handle);
-}
 
 interface User32 {
   key: (key: number) => number;
