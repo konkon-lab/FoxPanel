@@ -7,7 +7,9 @@ import { compareVersions } from '../src/shared/version.ts';
 import type { Locale, Messages } from '../src/shared/public/base.ts';
 import type { SecretReveal } from '../src/shared/public/fox.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
-import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, InstallResult, NpmOp, PackInfo, UnusableInstalled } from '../src/shared/public/components.ts';
+import type {
+  ComponentPatch, ComponentResult, ComponentRow, GroupItem, InstallResult, MarketItem, MarketPackage, NpmOp, PackInfo, UnusableInstalled,
+} from '../src/shared/public/components.ts';
 
 export { createTable } from '../src/renderer/table.ts';
 export { compareVersions, defineMessages, isVisible, shapeOf, textOf };
@@ -22,7 +24,7 @@ export const t = (key: string, params: Readonly<Record<string, string | number>>
 export const store = reactive({
   version: '0.5.0',
   comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], unusable: [] as UnusableInstalled[], devMode: false, host: 'idle' },
-  settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string> } },
+  settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string>, market: { registry: 'https://registry.example' } } },
 });
 // 主窗口的页面登记表：没有页面
 export const windows = reactive({ pages: [] as { id: string; owner: string }[] });
@@ -47,6 +49,8 @@ export const removed: string[] = [];
 export const removedFolders: string[] = [];
 export const npmOps: NpmOp[] = [];
 export const reply: { next: ComponentResult | Promise<ComponentResult> } = { next: { ok: true } };
+// 市场的包：搜索列出的各项，和 fox.marketInfo 答复的详情
+export const market = { items: [] as MarketItem[], pkg: null as MarketPackage | null };
 // 查看密钥明文(fox.compSecretReveal)的下一次答复
 export const verified: { next: SecretReveal } = { next: { ok: false, error: 'canceled' } };
 export const fox = {
@@ -66,6 +70,9 @@ export const fox = {
     npmOps.push(op);
     return Promise.resolve(reply.next);
   },
+  marketSearch: (): Promise<{ ok: true; items: MarketItem[] }> => Promise.resolve({ ok: true, items: market.items }),
+  marketInfo: (): Promise<{ ok: true; pkg: MarketPackage } | { ok: false; error: string }> =>
+    Promise.resolve(market.pkg ? { ok: true, pkg: market.pkg } : { ok: false, error: 'not found' }),
   compSecretReveal: (): Promise<SecretReveal> => Promise.resolve(verified.next),
 };
 

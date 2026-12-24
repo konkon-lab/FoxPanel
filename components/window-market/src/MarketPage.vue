@@ -232,12 +232,12 @@ async function install(): Promise<void> {
     </main>
 
     <dialog-box
-      v-model:show="show" :title="confirming ? t('mk.confirmTitle', { name: confirmName, version: confirming.pkg.version }) : ''" width="480px"
+      v-model:show="show" :title="confirming ? t('comp.installTitle', { name: confirmName, version: confirming.pkg.version }) : ''" width="480px"
       @after-leave="confirming = null"
     >
       <div v-if="confirming" class="body">
         <p class="meta">{{ t('mk.from', { pkg: confirming.item.name, license: confirming.pkg.license || '—', who: confirming.item.publisher || '—' }) }}</p>
-        <p v-if="replaces !== null" class="meta">{{ t('mk.replaces', { version: replaces }) }}</p>
+        <p v-if="replaces !== null" class="meta">{{ t('comp.replaces', { version: replaces }) }}</p>
         <template v-if="members.length">
           <p class="meta">{{ t('mk.packMembers', { n: members.length }) }}</p>
           <ul class="members">
@@ -252,11 +252,11 @@ async function install(): Promise<void> {
         <p v-else-if="confirming.pkg.reason" class="warn">{{ reasonText(confirming.pkg.reason) }}</p>
         <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>
-        <p v-else-if="!members.length && confirming.pkg.component?.code" class="warn">{{ t('mk.codeWarn') }}</p>
+        <p v-else-if="!members.length && confirming.pkg.component?.code" class="warn">{{ t('comp.codeWarn') }}</p>
       </div>
       <template #actions>
-        <n-button quaternary @click="show = false">{{ t('mk.cancel') }}</n-button>
-        <n-button type="primary" :disabled="blocked" @click="install">{{ t('mk.install') }}</n-button>
+        <n-button quaternary @click="show = false">{{ t('comp.cancel') }}</n-button>
+        <n-button type="primary" :disabled="blocked" @click="install">{{ t('comp.confirmInstall') }}</n-button>
       </template>
     </dialog-box>
   </div>

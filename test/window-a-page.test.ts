@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
-import type { ComponentResult, ComponentRow, Manifest, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentResult, ComponentRow, Manifest, MarketItem, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
-import { nav, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
+import { market, nav, npmOps, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -248,6 +248,25 @@ test('安装确认框：组件页和依赖管理页的内容相同(名字、形�
   for (const n of byTag(byClass(packages, 'install')[0]!, 'n-button')) fire(n, 'onClick');
   fire(byClass(packages, 'error')[0]!, 'onClick');
   assert.deepEqual([answers, service.error], [[false, true], '']);
+});
+
+test('市场页的安装确认框：标题、替换的版本、含代码的提醒和两个按钮与 zip 安装的确认框使用同一套文案；点「安装」后安装该版本', async () => {
+  const component = { id: 'x.new', form: 'service', name: 'new', code: true } as const;
+  const item: MarketItem = { name: 'foxpanel-component-new', version: '2.0.0', reason: null, description: '', date: '', publisher: 'someone', downloads: 0, repository: '', component };
+  Object.assign(store.comps, { rows: [row('x.new', { npm: item.name })], packs: [], unusable: [] });
+  Object.assign(market, { items: [item], pkg: { name: item.name, version: '2.0.0', reason: null, versions: [], component, license: 'MIT', readme: '' } });
+  npmOps.length = 0;
+  const root = mount(await load('../components/window-market/src/MarketPage.vue'));
+  await flush();
+  fire(byTag(root, 'n-button').find(n => textOf(n) === 'mk.updateShort') ?? assert.fail('没有更新按钮'), 'onClick');
+  await flush();
+  const dialog = byTag(root, 'n-modal')[0] ?? assert.fail('没有确认框');
+  const buttons = byTag(dialog, 'n-button');
+  assert.deepEqual([byTag(dialog, 'h2').map(textOf), byClass(dialog, 'meta').map(textOf), byClass(dialog, 'warn').map(textOf), buttons.map(textOf)],
+    [['comp.installTitle'], ['mk.from', 'comp.replaces'], ['comp.codeWarn'], ['comp.cancel', 'comp.confirmInstall']]);
+  fire(buttons[1]!, 'onClick');
+  await flush();
+  assert.deepEqual([byTag(root, 'n-modal').length, npmOps], [0, [{ op: 'add', name: item.name, version: '2.0.0' }]]);
 });
 
 test('依赖管理页：选了别的目标版本或「移除」的行，版本下拉的边线和文字为强调色，选回当前版本后恢复', async () => {
