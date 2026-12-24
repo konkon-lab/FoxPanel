@@ -8,7 +8,7 @@ import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
 import { PROMPT } from './channels.ts';
 import { t } from './i18n.ts';
-import { PROMPT_CHARS } from './prompt.ts';
+import { DEFAULT_PROMPT, PROMPT_CHARS } from './prompt.ts';
 import { local, SELF, send } from './view.ts';
 
 const props = defineProps<{ id: string }>();
@@ -39,7 +39,7 @@ const changed = computed(() => draft.value.trim() !== '' && draft.value.trim() !
       <p class="desc">{{ t('st.promptDesc') }}</p>
       <n-input v-model:value="draft" type="textarea" :rows="5" :maxlength="PROMPT_CHARS" show-count :aria-label="t('st.prompt')" />
       <div class="acts">
-        <n-button :disabled="state.promptIsDefault" @click="send(PROMPT, null)">{{ t('st.reset') }}</n-button>
+        <n-button :disabled="state.prompt === DEFAULT_PROMPT" @click="send(PROMPT, null)">{{ t('st.reset') }}</n-button>
         <n-button type="primary" :disabled="!changed" @click="send(PROMPT, { text: draft })">{{ t('st.save') }}</n-button>
       </div>
     </template>

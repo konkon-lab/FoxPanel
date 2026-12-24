@@ -51,7 +51,6 @@ export interface Shared {
   library: LibraryState<Pack>;           // 模型文件
   engineFault: string | null;            // 识别用的运行库不能用的原因；能用时为 null
   prompt: string;                        // 当前使用的提示词
-  promptIsDefault: boolean;              // 当前使用的是默认提示词
   translator: TranslatorInfo;
 }
 
@@ -92,11 +91,11 @@ function readTranslator(v: unknown): TranslatorInfo | null {
 // 读到的状态；有一项格式不对时为 null
 export function readState(v: unknown): Shared | null {
   if (!isObject(v)) return null;
-  const { connected, reader, engineFault, prompt, promptIsDefault } = v;
+  const { connected, reader, engineFault, prompt } = v;
   const shot = readShot(v['shot']);
   const library = readLibrary(v['library'], isPack);
   const translator = readTranslator(v['translator']);
   if (typeof connected !== 'boolean' || !shot || !isPack(reader) || !library || !translator) return null;
-  if (!textOrNull(engineFault) || typeof prompt !== 'string' || typeof promptIsDefault !== 'boolean') return null;
-  return { connected, shot, reader, library, engineFault, prompt, promptIsDefault, translator };
+  if (!textOrNull(engineFault) || typeof prompt !== 'string') return null;
+  return { connected, shot, reader, library, engineFault, prompt, translator };
 }

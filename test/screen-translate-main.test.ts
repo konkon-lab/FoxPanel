@@ -348,7 +348,7 @@ test('加载：取用 VR 运行时(站立空间的姿态、眼睛图像)，第�
   await settle();
   assert.deepEqual(r.xr.options, [{ spaces: ['standing'], eyes: true }]);
   const s = r.state();
-  assert.deepEqual([s.connected, s.shot.phase, s.reader, s.engineFault, s.prompt, s.promptIsDefault], [true, 'idle', 'standard', null, DEFAULT_PROMPT, true]);
+  assert.deepEqual([s.connected, s.shot.phase, s.reader, s.engineFault, s.prompt], [true, 'idle', 'standard', null, DEFAULT_PROMPT]);
   assert.deepEqual([s.library.downloading, s.library.downloadFault], [null, null]);
   assert.deepEqual(s.library.packs.map(p => [p.pack, p.ready]), PACKS.map(pack => [pack, pack === 'standard']));
   assert.deepEqual(s.translator, { id: OTHER, name: null, prompt: true });
@@ -558,7 +558,7 @@ test('角标：识别期间再次取景并截图，从取景收起到取得图�
 test('提示词：读取已保存的提示词使用；保存后立即用于下一次翻译并写入组件数据，超过 1000 字的截断至 1000 字；null 恢复为默认提示词', async t => {
   const r = rig(t, { saved: ' keep character names ' });
   await settle();
-  assert.deepEqual([r.state().prompt, r.state().promptIsDefault], ['keep character names', false]);
+  assert.equal(r.state().prompt, 'keep character names');
   r.emit(PROMPT, { text: '  be brief  ' });
   await settle();
   assert.deepEqual([r.state().prompt, r.storage.get(PROMPT_KEY)], ['be brief', 'be brief']);
@@ -572,11 +572,11 @@ test('提示词：读取已保存的提示词使用；保存后立即用于下�
   assert.equal(r.sent.length, sent);
   r.emit(PROMPT, null);
   await settle();
-  assert.deepEqual([r.state().prompt, r.state().promptIsDefault, r.storage.has(PROMPT_KEY)], [DEFAULT_PROMPT, true, false]);
+  assert.deepEqual([r.state().prompt, r.storage.has(PROMPT_KEY)], [DEFAULT_PROMPT, false]);
   // 空的提示词也是用回默认的
   r.emit(PROMPT, { text: '   ' });
   await settle();
-  assert.deepEqual([r.state().promptIsDefault, r.storage.has(PROMPT_KEY)], [true, false]);
+  assert.deepEqual([r.state().prompt, r.storage.has(PROMPT_KEY)], [DEFAULT_PROMPT, false]);
   await r.finish();
 });
 

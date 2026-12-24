@@ -67,7 +67,6 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     library: library.state(),
     engineFault: desk.fault ?? missing(),
     prompt,
-    promptIsDefault: prompt === DEFAULT_PROMPT,
     translator: {
       id: provider || null,
       name: ctx.app.info.components.find(c => c.id === provider)?.name ?? null,

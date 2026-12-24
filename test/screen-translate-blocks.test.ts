@@ -330,7 +330,7 @@ test('状态：合格的原样使用，任一项格式不合格时整份不予�
     reader: 'standard',
     library: { packs: [{ pack: 'standard', total: 10, have: 4, ready: false, removable: true }], downloading: 'standard', downloadFault: { kind: 'disk', free: 1, need: 2 } },
     engineFault: null,
-    prompt: 'p', promptIsDefault: false,
+    prompt: 'p',
     translator: { id: 'x.mt', name: { en: 'X' }, prompt: true },
   };
   assert.deepEqual(readState(state), state);
@@ -340,7 +340,7 @@ test('状态：合格的原样使用，任一项格式不合格时整份不予�
   assert.deepEqual(readState(broken), broken);
   const [done, , failed] = state.shot.items;
   const items = (...list: unknown[]): unknown => ({ ...state, shot: { ...state.shot, items: list } });
-  for (const bad of [null, {}, { ...state, connected: 1 }, { ...state, reader: 'latin' }, { ...state, library: { ...state.library, downloading: 'latin' } }, { ...state, prompt: null }, { ...state, promptIsDefault: 0 },
+  for (const bad of [null, {}, { ...state, connected: 1 }, { ...state, reader: 'latin' }, { ...state, library: { ...state.library, downloading: 'latin' } }, { ...state, prompt: null },
     { ...state, shot: { ...state.shot, phase: 'paused' } }, { ...state, shot: { ...state.shot, original: 'yes' } },
     // 失败的截图必须有认识的原因；译出的段落必须有译文，失败的段落必须有认识的原因和说明
     { ...state, shot: { ...state.shot, phase: 'failed' } }, { ...state, shot: { ...state.shot, phase: 'failed', fault: 'gpu' } },

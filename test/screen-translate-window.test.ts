@@ -25,7 +25,7 @@ const MANIFEST = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'compon
 const STATE_OK: Shared = {
   connected: true, shot: IDLE_SHOT, reader: 'standard',
   library: { packs: PACKS.map(pack => ({ pack, total: 10, have: 0, ready: false, removable: false })), downloading: null, downloadFault: null },
-  engineFault: null, prompt: DEFAULT_PROMPT, promptIsDefault: true,
+  engineFault: null, prompt: DEFAULT_PROMPT,
   translator: { id: null, name: null, prompt: null },
 };
 
