@@ -32,15 +32,15 @@ export function badgeOf(u: UpdateView): Badge | null {
 }
 
 export interface UpdateButton {
-  action: 'install' | 'download' | 'check';   // 已下载 → 重启安装；有新版本未下载 → 下载；其余 → 检查
+  action: 'updateInstall' | 'updateDownload' | 'updateCheck';   // 点击时调用的主进程接口(fox 的方法)：已下载 → 重启安装；有新版本未下载 → 下载；其余 → 检查
   text: 'upd.restartInstall' | 'upd.downloadUpdate' | 'upd.checkUpdate';
-  disabled: boolean;                           // 开发版和未配置更新源的版本无法检查更新
+  disabled: boolean;                                             // 开发版和未配置更新源的版本无法检查更新
 }
 
 export function buttonOf(state: string): UpdateButton {
-  if (state === 'downloaded') return { action: 'install', text: 'upd.restartInstall', disabled: false };
-  if (state === 'available') return { action: 'download', text: 'upd.downloadUpdate', disabled: false };
-  return { action: 'check', text: 'upd.checkUpdate', disabled: state === 'dev' || state === 'unconfigured' };
+  if (state === 'downloaded') return { action: 'updateInstall', text: 'upd.restartInstall', disabled: false };
+  if (state === 'available') return { action: 'updateDownload', text: 'upd.downloadUpdate', disabled: false };
+  return { action: 'updateCheck', text: 'upd.checkUpdate', disabled: state === 'dev' || state === 'unconfigured' };
 }
 
 // ---------- 新版本弹窗 ----------
@@ -67,6 +67,6 @@ export function progressOf(u: UpdateView): PromptProgress | null {
 
 // 弹窗的主按钮：已下载 → 重启并安装；下载中 → 重启并安装(不可用)；有新版本未下载 → 下载更新
 export function promptButtonOf(state: string): UpdateButton {
-  if (state === 'downloading') return { action: 'install', text: 'upd.restartInstall', disabled: true };
+  if (state === 'downloading') return { action: 'updateInstall', text: 'upd.restartInstall', disabled: true };
   return buttonOf(state);
 }

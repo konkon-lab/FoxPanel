@@ -205,7 +205,8 @@ export interface FoxApi {
   onState(fn: (id: string, value: unknown) => void): void;   // 一个组件的状态变了；null = 清空
   updateState(): Promise<UpdateState>;
   onUpdate(fn: (s: UpdateState) => void): void;
-  updateCheck(): Promise<void>;
+  updateCheck(): Promise<void>;                       // 检查更新；下载中和已下载时不检查
+  updateDownload(): Promise<void>;                    // 下载已发现的新版本(状态为 available 时)
   updateInstall(): Promise<void>;                     // 退出并安装下载好的新版本
   windowPlan(): Promise<CodeComponent[]>;             // 主窗口要加载的页面组件
   onWindowPlan(fn: (plan: CodeComponent[]) => void): void;

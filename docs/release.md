@@ -323,7 +323,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 什么时候检查：
 
 - 设置里「自动检查更新」开着时，启动 10 秒后检查一次。
-- 用户在设置页「更新与关于」点按钮(`update:check`)。
+- 用户在设置页「更新与关于」点「检查更新」(`update:check`，主窗口的 `fox.updateCheck()`)。
 
 | 状态 | 含义 |
 |---|---|
@@ -338,8 +338,8 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 | `error` | 失败；带 `message` |
 
 - 正在下载或已经下好时再检查不做任何事。
-- 状态是 `available` 时用户点按钮 = 开始下载，状态立即变成 `downloading`(0%)。
-- 下好之后不自动安装：用户点「重启并安装」(`update:install`)才退出并安装；程序正常退出时也不装(`autoInstallOnAppQuit` 关着)，下次启动检查时继续使用已下载的文件。
+- 用户点「下载更新」(`update:download`，`fox.updateDownload()`)开始下载，状态立即变成 `downloading`(0%)；仅在状态是 `available` 时下载，其他状态下调用不起作用。「后台下载更新」关闭时，检查更新只给出新版本，不下载。
+- 下好之后不自动安装：用户点「重启并安装」(`update:install`，`fox.updateInstall()`)才退出并安装；程序正常退出时也不装(`autoInstallOnAppQuit` 关着)，下次启动检查时继续使用已下载的文件。
 - 点「重启并安装」：electron-updater 启动安装程序，退出之前发 `before-quit-for-update`，主窗口收到后这次关闭不询问、不关到托盘(`MainWindow.allowQuit`)，程序正常完成清理并退出。安装程序没启动起来时不退出，状态变成 `error`。
 - 每次换状态都推给主窗口(`update:event`)，主窗口也可主动获取(`update:state`)。状态写一行运行日志，检查中和下载进度不写，失败记成 `warn`。
 

@@ -159,7 +159,7 @@ const PAGE_API = ['busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', '
 // 只有主窗口有的接口里挑出来点名查的：组件管理、应用设置、更新、目录、市场、窗口控制
 const WINDOW_ONLY = [
   'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm',
-  'init', 'setLanguage', 'setApp', 'updateState', 'updateCheck', 'updateInstall', 'dirList', 'dirMake', 'openDataDir', 'marketSearch', 'marketInfo',
+  'init', 'setLanguage', 'setApp', 'updateState', 'updateCheck', 'updateDownload', 'updateInstall', 'dirList', 'dirMake', 'openDataDir', 'marketSearch', 'marketInfo',
   'openExternal', 'windowPlan', 'logList', 'winMinimize', 'winMaximize', 'winClose', 'closeAnswer',
 ];
 

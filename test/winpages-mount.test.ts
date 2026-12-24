@@ -1,6 +1,6 @@
-// 把日志框、依赖图和设置页的虚拟麦克风一节挂载到模拟渲染器上测试(无 DOM)：.vue 由下方的加载钩子即时编译，节点为普通对象，事件通过调用节点上登记的处理函数触发。
+// 把日志框、依赖图、设置页的虚拟麦克风一节和版本一行、新版本弹窗挂载到模拟渲染器上测试(无 DOM)：.vue 由下方的加载钩子即时编译，节点为普通对象，事件通过调用节点上登记的处理函数触发。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 await import() 加载；
-// 虚拟麦克风一节里的 naive-ui 也是这个文件(下面的 NButton、useThemeVars)。
+// 设置组件里的 naive-ui 也是这个文件(下面的 NButton、NModal、useThemeVars)。
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,19 +15,28 @@ import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale, LogEntry } from '../src/shared/public/base.ts';
 import type { ComponentRow } from '../src/shared/public/components.ts';
-import type { VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/public/fox.ts';
+import type { UpdateState, VirtualMicAct, VirtualMicRow, VirtualMicView } from '../src/shared/public/fox.ts';
 
 // 组件从 @konkon-lab/foxpanel-window 获取的接口：t 返回「语言 键 各参数」
 export { defineMessages, textIn as textOf };
 export const locale = ref<Locale>('zh-Hans');
 export const t = (key: string, params: Readonly<Record<string, string | number>> = {}): string => [locale.value, key, ...Object.values(params)].join(' ');
-export const store = reactive({ comps: { rows: [] as ComponentRow[] } });
+export const store = reactive({ comps: { rows: [] as ComponentRow[] }, version: '1.0.0', update: { state: 'idle' } as UpdateState });
 
-// 虚拟麦克风一节拿的 fox：读情况一直不应答(情况都经推送来)，推送的监听、发出的操作、打开的地址记下来
+// 设置组件使用的 fox：虚拟麦克风的情况均经推送到达，读取一直不应答；推送的监听、发出的操作、更新的调用、打开的地址均有记录
 const micListeners: ((view: VirtualMicView) => void)[] = [];
 const micActs: VirtualMicAct[] = [];
-const micUrls: string[] = [];
+const updateCalls: string[] = [];
+const openedUrls: string[] = [];
+const noteUpdate = (name: string) => (): Promise<void> => {
+  updateCalls.push(name);
+  return Promise.resolve();
+};
 export const fox = {
+  updateCheck: noteUpdate('check'),
+  updateDownload: noteUpdate('download'),
+  updateInstall: noteUpdate('install'),
+  onCloseAsk(): void { /* 关闭询问不在这里测试 */ },
   virtualMic: (): Promise<VirtualMicView> => new Promise(() => { /* 不应答 */ }),
   onVirtualMic(fn: (view: VirtualMicView) => void): void {
     micListeners.push(fn);
@@ -37,12 +46,13 @@ export const fox = {
     return Promise.resolve();
   },
   openExternal(url: string): Promise<void> {
-    micUrls.push(url);
+    openedUrls.push(url);
     return Promise.resolve();
   },
 };
 
-// 虚拟麦克风一节用的 naive-ui：按钮画成 button 节点，类型和禁用记在属性上，禁用时点了不发 click(和真的一样)；主题的出错色是固定的
+// 设置组件用的 naive-ui：按钮画成 button 节点，类型和禁用记在属性上，禁用时点了不发 click(和真的一样)；弹窗显示时画成 modal 节点，其 onClose 相当于点击遮罩；
+// 主题的出错色是固定的
 export const NButton = defineComponent({
   props: { type: { type: String, default: 'default' }, disabled: Boolean },
   emits: ['click'],
@@ -50,12 +60,19 @@ export const NButton = defineComponent({
     return () => h('button', { type: props.type, disabled: props.disabled, onClick: (e: unknown) => { if (!props.disabled) emit('click', e); } }, slots['default']?.());
   },
 });
+export const NModal = defineComponent({
+  props: { show: Boolean },
+  emits: ['update:show'],
+  setup(props, { emit, slots }) {
+    return () => (props.show ? h('modal', { onClose: () => { emit('update:show', false); } }, slots['default']?.()) : null);
+  },
+});
 export const useThemeVars = (): Ref<{ errorColor: string }> => ref({ errorColor: '#d03050' });
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === '@konkon-lab/foxpanel-window') return { url: import.meta.url, shortCircuit: true };
-    if (specifier === 'naive-ui' && context.parentURL?.endsWith('/VirtualMicRows.vue')) return { url: import.meta.url, shortCircuit: true };
+    if (specifier === 'naive-ui' && context.parentURL?.includes('/window-settings/src/')) return { url: import.meta.url, shortCircuit: true };
     return nextResolve(specifier, context);
   },
   // .vue 编译为模块：脚本与模板合并为一个组件，忽略样式
@@ -516,9 +533,49 @@ test('设置页的虚拟麦克风：有驱动信息时哪种情况都显示驱�
   const [site] = byClass(root, 'site');
   assert.ok(site);
   assert.equal(site.props['href'], 'https://driver.example');
-  micUrls.length = 0;
+  openedUrls.length = 0;
   let prevented = 0;
   fire(site, 'onClick', { preventDefault: () => { prevented += 1; } });
-  assert.deepEqual([micUrls, prevented], [['https://driver.example'], 1]);
+  assert.deepEqual([openedUrls, prevented], [['https://driver.example'], 1]);
   assert.deepEqual(byClass(await showMic({}, undefined, null), 'credit'), []);
+});
+
+// ---- 设置页的版本一行、新版本弹窗 ----
+
+// 设定更新状态，等待重绘
+async function setUpdate(state: UpdateState): Promise<void> {
+  store.update = state;
+  await flush();
+}
+// 点击写有该文案的按钮，返回由此产生的更新调用
+function press(root: FakeNode, key: string): string[] {
+  updateCalls.length = 0;
+  const button = byTag(root, 'button').find(b => textOf(b) === `zh-Hans ${key}`);
+  assert.ok(button, `没有按钮 ${key}`);
+  fire(button, 'onClick');
+  return updateCalls.slice();
+}
+
+test('设置页的版本一行：有新版本未下载时点击按钮下载，已下载时安装，其余状态检查更新；开发版不可点击', async () => {
+  locale.value = 'zh-Hans';
+  const root = mount(await load('../components/window-settings/src/UpdateRow.vue'));
+  await setUpdate({ state: 'latest' });
+  assert.deepEqual(press(root, 'upd.checkUpdate'), ['check']);
+  await setUpdate({ state: 'available', version: '1.2.0' });
+  assert.deepEqual(press(root, 'upd.downloadUpdate'), ['download']);
+  await setUpdate({ state: 'downloaded', version: '1.2.0' });
+  assert.deepEqual(press(root, 'upd.restartInstall'), ['install']);
+  await setUpdate({ state: 'dev' });
+  assert.deepEqual(press(root, 'upd.checkUpdate'), []);
+});
+
+test('新版本弹窗：主按钮在未下载时下载，下载中不可点击，已下载时安装', async () => {
+  locale.value = 'zh-Hans';
+  await setUpdate({ state: 'available', version: '1.2.0' });
+  const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
+  assert.deepEqual(press(root, 'upd.downloadUpdate'), ['download']);
+  await setUpdate({ state: 'downloading', version: '1.2.0', percent: 40 });
+  assert.deepEqual(press(root, 'upd.restartInstall'), []);
+  await setUpdate({ state: 'downloaded', version: '1.2.0' });
+  assert.deepEqual(press(root, 'upd.restartInstall'), ['install']);
 });

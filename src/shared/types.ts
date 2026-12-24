@@ -80,6 +80,7 @@ export const IPC = {
   updateState: 'update:state',
   updateEvent: 'update:event',
   updateCheck: 'update:check',
+  updateDownload: 'update:download',
   updateInstall: 'update:install',
   compSecretReveal: 'components:secret-reveal',
   compNpm: 'components:npm',

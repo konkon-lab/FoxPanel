@@ -33,7 +33,7 @@ export interface CoreIpcDeps {
   panels: Pick<PanelPages, 'planOf' | 'resize'>;
   relay: Pick<ServiceRelay, 'tell'>;
   appBridge: Pick<AppBridge, 'refresh'>;
-  updater: Pick<Updater, 'state' | 'check' | 'install' | 'configure'>;
+  updater: Pick<Updater, 'state' | 'check' | 'download' | 'install' | 'configure'>;
   graphics: Pick<Graphics, 'read'> | null;   // 只在 Windows 上有
   virtualMic: Pick<VirtualMic, 'view' | 'act'>;
   xr: Pick<XrThread, 'restart'>;
@@ -147,7 +147,8 @@ export function registerCoreIpc(ipc: Ipc, deps: CoreIpcDeps): void {
     if (dir !== null) await deps.openPath(dir);
   });
   ipc.handle(IPC.updateState, POLICY.updateState, () => deps.updater.state);
-  ipc.handle(IPC.updateCheck, POLICY.updateCheck, () => deps.updater.check(true));
+  ipc.handle(IPC.updateCheck, POLICY.updateCheck, () => deps.updater.check());
+  ipc.handle(IPC.updateDownload, POLICY.updateDownload, () => deps.updater.download());
   ipc.handle(IPC.updateInstall, POLICY.updateInstall, () => deps.updater.install());
   // 状态栏里点「VR 运行时已停止」那一项
   ipc.handle(IPC.xrRestart, POLICY.xrRestart, () => deps.xr.restart());

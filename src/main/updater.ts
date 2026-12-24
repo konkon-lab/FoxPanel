@@ -89,22 +89,27 @@ export class Updater {
     this.deps.emit(s);
   }
 
-  // 检查一次；开发版或未配置更新源时仅更新状态。manual = 用户手动触发，有新版本没下载时开始下载
-  async check(manual: boolean): Promise<void> {
+  // 检查一次；开发版或未配置更新源时仅更新状态，下载中和已下载时不检查
+  async check(): Promise<void> {
     if (!this.deps.packaged) return this.set({ state: 'dev' });
     if (!fs.existsSync(this.deps.feedFile)) return this.set({ state: 'unconfigured' });
     if (this.state.state === 'downloading' || this.state.state === 'downloaded') return;
-    const autoUpdater = this.deps.source;
+    await this.attempt(() => this.deps.source.checkForUpdates());
+  }
+
+  // 下载已发现的新版本；其他状态下不执行任何操作
+  async download(): Promise<void> {
+    if (this.state.state !== 'available') return;
+    // 首个下载进度到达前即视为下载中
+    this.set({ ...this.state, state: 'downloading', percent: 0 });
+    await this.attempt(() => this.deps.source.downloadUpdate());
+  }
+
+  // 执行更新源的一项操作，失败时状态为 error。electron-updater 抛出之前通常已发 error 事件(状态已是 error)；没发事件的失败在这里给状态
+  private async attempt(action: () => Promise<unknown>): Promise<void> {
     try {
-      if (this.state.state === 'available' && manual) {
-        // 首个下载进度到达前即视为下载中
-        this.set({ ...this.state, state: 'downloading', percent: 0 });
-        await autoUpdater.downloadUpdate();
-      } else {
-        await autoUpdater.checkForUpdates();
-      }
+      await action();
     } catch (e) {
-      // electron-updater 抛出之前通常已发 error 事件(状态已是 error)；没发事件的失败在这里给状态
       if (this.state.state !== 'error') this.set({ state: 'error', message: String(e) });
     }
   }

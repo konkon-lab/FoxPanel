@@ -13,8 +13,7 @@ const badge = computed<{ text: string; tone: 'ok' | 'wait' | 'warn' } | null>(()
 });
 const button = computed(() => buttonOf(store.update.state));
 function onButton(): void {
-  if (button.value.action === 'install') void fox.updateInstall();
-  else void fox.updateCheck();
+  void fox[button.value.action]();
 }
 </script>
 

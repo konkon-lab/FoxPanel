@@ -42,6 +42,7 @@ export const POLICY: Record<Channel, readonly SenderKind[]> = {
   updateState: WINDOW,
   updateEvent: NONE,
   updateCheck: WINDOW,
+  updateDownload: WINDOW,
   updateInstall: WINDOW,
   compSecretReveal: WINDOW,
   compNpm: WINDOW,

@@ -23,10 +23,10 @@ test('徽标：每种状态的文案和色调；开发版与未配置更新源�
 });
 
 test('按钮：下载完成时为重启并安装，有新版本未下载时为下载更新，其余为检查更新；开发版与未配置更新源的版本不可点击', () => {
-  assert.deepEqual(buttonOf('downloaded'), { action: 'install', text: 'upd.restartInstall', disabled: false });
-  assert.deepEqual(buttonOf('available'), { action: 'download', text: 'upd.downloadUpdate', disabled: false });
-  for (const state of ['idle', 'checking', 'latest', 'downloading', 'error']) assert.deepEqual(buttonOf(state), { action: 'check', text: 'upd.checkUpdate', disabled: false }, state);
-  for (const state of ['dev', 'unconfigured']) assert.deepEqual(buttonOf(state), { action: 'check', text: 'upd.checkUpdate', disabled: true }, state);
+  assert.deepEqual(buttonOf('downloaded'), { action: 'updateInstall', text: 'upd.restartInstall', disabled: false });
+  assert.deepEqual(buttonOf('available'), { action: 'updateDownload', text: 'upd.downloadUpdate', disabled: false });
+  for (const state of ['idle', 'checking', 'latest', 'downloading', 'error']) assert.deepEqual(buttonOf(state), { action: 'updateCheck', text: 'upd.checkUpdate', disabled: false }, state);
+  for (const state of ['dev', 'unconfigured']) assert.deepEqual(buttonOf(state), { action: 'updateCheck', text: 'upd.checkUpdate', disabled: true }, state);
 });
 
 test('各更新状态与共用类型一致；徽标和按钮使用的文案五种语言齐全，失败的文案不限于检查失败', () => {
@@ -73,9 +73,9 @@ test('新版本弹窗：左下角在下载中显示进度和进度条，下载�
   assert.deepEqual(progressOf({ state: 'downloading' }), { key: 'upd.bgDownloading', params: { p: 0 }, percent: 0 });
   assert.deepEqual(progressOf({ state: 'downloaded', version: '1.2.0' }), { key: 'upd.ready', params: {}, percent: null });
   for (const state of ['available', 'idle', 'error']) assert.equal(progressOf({ state }), null, state);
-  assert.deepEqual(promptButtonOf('available'), { action: 'download', text: 'upd.downloadUpdate', disabled: false });
-  assert.deepEqual(promptButtonOf('downloading'), { action: 'install', text: 'upd.restartInstall', disabled: true });
-  assert.deepEqual(promptButtonOf('downloaded'), { action: 'install', text: 'upd.restartInstall', disabled: false });
+  assert.deepEqual(promptButtonOf('available'), { action: 'updateDownload', text: 'upd.downloadUpdate', disabled: false });
+  assert.deepEqual(promptButtonOf('downloading'), { action: 'updateInstall', text: 'upd.restartInstall', disabled: true });
+  assert.deepEqual(promptButtonOf('downloaded'), { action: 'updateInstall', text: 'upd.restartInstall', disabled: false });
 });
 
 test('新版本弹窗：使用的文案五种语言齐全；弹窗登记在整个窗口上，条目按纯文本渲染，发布说明不以 HTML 形式插入页面', () => {

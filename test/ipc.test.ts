@@ -62,7 +62,7 @@ const GRANTED: Record<string, readonly Name[]> = {
     'init', 'language', 'setApp', 'graphics', 'virtualMic', 'virtualMicAct',
     'compList', 'compPick', 'compInstall', 'compRemove', 'compRemoveBroken', 'compSet', 'compSecret', 'compSecretReveal', 'compDevAdd', 'compOpenFolder', 'compHostRestart', 'compNpm', 'xrRestart',
     'marketSearch', 'marketInfo', 'windowPlan',
-    'updateState', 'updateCheck', 'updateInstall',
+    'updateState', 'updateCheck', 'updateDownload', 'updateInstall',
     'winMinimize', 'winMaximize', 'winClose', 'closeAnswer', 'closeHandler',
     'dirList', 'dirMake', 'openDataDir', 'openExternal', 'logList',
   ],

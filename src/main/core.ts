@@ -309,7 +309,7 @@ export function createCore(platform: Platform): Core {
       registerIpc();
       window.open();
       everyStats(coordinator);
-      if (config.value.app.autoCheck) cancelCheck = clock.setTimer(() => void updater.check(false), UPDATE_DELAY_MS);
+      if (config.value.app.autoCheck) cancelCheck = clock.setTimer(() => void updater.check(), UPDATE_DELAY_MS);
     },
     show: () => parts?.window.show(),
     // 组件进程先停：停止中的进程对运行时的取用保留到它放掉或退出，组件卸载时仍可使用运行时(放掉悬浮层、写进游玩空间的偏移)；

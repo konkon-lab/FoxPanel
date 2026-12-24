@@ -61,8 +61,12 @@ function rig(over: Partial<CoreIpcDeps> = {}): Rig {
     appBridge: { refresh: note('refresh') },
     updater: {
       state: UPDATE,
-      check: manual => {
-        calls.push(['check', manual]);
+      check: () => {
+        calls.push(['checkUpdate']);
+        return Promise.resolve();
+      },
+      download: () => {
+        calls.push(['downloadUpdate']);
         return Promise.resolve();
       },
       install: note('installUpdate'), configure: note('configure'),
@@ -202,9 +206,10 @@ test('虚拟麦克风、更新、VR 运行时：读取情况和操作交给对�
   assert.equal(await invoke(IPC.updateState), UPDATE);
   await invoke(IPC.virtualMicAct, { action: 'install' });
   await invoke(IPC.updateCheck);
+  await invoke(IPC.updateDownload);
   await invoke(IPC.updateInstall);
   await invoke(IPC.xrRestart);
-  assert.deepEqual(calls, [['micAct', { action: 'install' }], ['check', true], ['installUpdate'], ['xrRestart']]);
+  assert.deepEqual(calls, [['micAct', { action: 'install' }], ['checkUpdate'], ['downloadUpdate'], ['installUpdate'], ['xrRestart']]);
 });
 
 test('打开网址：只放行 http 和 https', async () => {

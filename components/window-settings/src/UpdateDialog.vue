@@ -32,8 +32,7 @@ function openPage(): void {
   if (store.update.url) void fox.openExternal(store.update.url);
 }
 function onButton(): void {
-  if (button.value.action === 'install') void fox.updateInstall();
-  else void fox.updateCheck();
+  void fox[button.value.action]();
 }
 </script>
 

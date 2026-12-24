@@ -63,10 +63,10 @@ function rig(t: TestContext, packaged = true, configured = true, feed = 'provide
 
 test('开发版和没有 app-update.yml 的版本只给状态，不检查', async t => {
   let r = rig(t, false, true);
-  await r.updater.check(true);
+  await r.updater.check();
   assert.deepEqual([r.states, calls], [[{ state: 'dev' }], []]);
   r = rig(t, true, false);
-  await r.updater.check(true);
+  await r.updater.check();
   assert.deepEqual([r.states, calls], [[{ state: 'unconfigured' }], []]);
 });
 
@@ -76,34 +76,39 @@ test('检查：状态随 electron-updater 的事件变化；下载中和已下�
   assert.equal(auto.autoInstallOnAppQuit, false);
   r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: true });
   assert.deepEqual([auto.autoDownload, auto.allowPrerelease], [true, true]);
-  await r.updater.check(false);
+  await r.updater.check();
   assert.deepEqual(calls, ['check']);
   auto.emit('checking-for-update');
   auto.emit('update-available', { version: '1.2.0' });
   auto.emit('download-progress', { percent: 41.6 });
   assert.deepEqual(r.states, [{ state: 'checking' }, { state: 'downloading', version: '1.2.0', percent: 0 }, { state: 'downloading', version: '1.2.0', percent: 42 }]);
-  await r.updater.check(true);
+  await r.updater.check();
   auto.emit('update-downloaded', { version: '1.2.0' });
-  await r.updater.check(true);
+  await r.updater.check();
   assert.deepEqual([calls, r.updater.state], [['check'], { state: 'downloaded', version: '1.2.0' }]);
   // 检查中、下载进度不写日志
   assert.deepEqual(r.logs, ['info update downloading 1.2.0', 'info update downloaded 1.2.0']);
 });
 
-test('有新版本没下载时用户点按钮：开始下载时状态已经是下载中；自动检查不下载', async t => {
+test('下载：仅在有新版本且未下载时进行，开始下载时状态即为下载中；检查更新不下载', async t => {
   const r = rig(t);
   r.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
+  // 尚未发现新版本
+  await r.updater.download();
+  assert.deepEqual([calls, r.states], [[], []]);
   auto.emit('update-available', { version: '1.2.0' });
   assert.deepEqual(r.updater.state, { state: 'available', version: '1.2.0' });
-  // 不是用户点的：再检查一次
-  await r.updater.check(false);
+  await r.updater.check();
   assert.deepEqual([calls, r.updater.state.state], [['check'], 'available']);
-  // 用户点的：下载还没有任何进展时状态已经是下载中
+  // 尚无下载进度时状态已为下载中
   let finish: () => void = () => undefined;
   auto.download = () => new Promise<void>(resolve => { finish = resolve; });
-  const pending = r.updater.check(true);
+  const pending = r.updater.download();
   assert.deepEqual([calls, r.updater.state], [['check', 'download'], { state: 'downloading', version: '1.2.0', percent: 0 }]);
   assert.deepEqual(r.states.at(-1), { state: 'downloading', version: '1.2.0', percent: 0 });
+  // 下载中再次调用不重复下载
+  await r.updater.download();
+  assert.deepEqual(calls, ['check', 'download']);
   finish();
   await pending;
 });
@@ -113,10 +118,10 @@ test('下载失败：没发 error 事件的也给失败状态，记成 warn；�
   r.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0' });
   auto.download = () => Promise.reject(new Error('sha512 mismatch'));
-  await r.updater.check(true);
+  await r.updater.download();
   assert.deepEqual(r.updater.state, { state: 'error', message: 'Error: sha512 mismatch' });
   assert.equal(r.logs.at(-1), 'warn update error: Error: sha512 mismatch');
-  await r.updater.check(true);
+  await r.updater.check();
   assert.deepEqual(calls, ['download', 'check']);
 });
 
@@ -151,7 +156,7 @@ test('发布说明：有新版本时解析为条目并写入状态，下载中�
   manual.updater.configure({ ...DEFAULT_APP, autoDownload: false, prerelease: false });
   auto.emit('update-available', { version: '1.2.0', releaseNotes });
   assert.deepEqual(manual.updater.state, { state: 'available', version: '1.2.0', notes });
-  await manual.updater.check(true);
+  await manual.updater.download();
   assert.deepEqual(manual.updater.state, { state: 'downloading', version: '1.2.0', percent: 0, notes });
 
   // 没有发布说明、发布说明是空的
