@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextTick, ref } from 'vue';
-import { locale, store } from './window-a-stub.ts';
+import { define, locale, store } from './window-a-stub.ts';
 import { logInvalid } from '../components/_shared/window/invalid-data.ts';
-import { LOCALES } from '../src/shared/public/base.ts';
+import { LOCALES, type Locale } from '../src/shared/public/base.ts';
 import { COMPONENT_FORMS } from '../src/shared/public/manifest.ts';
 import type { ComponentRow, WindowContext } from '@konkon-lab/foxpanel-sdk';
 
-const { formName, formNameIn, formText, textFrom } = await import('../components/_shared/window/i18n.ts');
+const { formName, formNameIn, formText, listText, textFrom } = await import('../components/_shared/window/i18n.ts');
 const { default: shared } = await import('../components/_shared/window/locales.ts');
 const { chosenName, listedName, listedNameOfId, ownName, packKey, packOf } = await import('../components/_shared/window/packs.ts');
 
@@ -16,6 +16,18 @@ test('textFrom：一条文案在各语言下的文字', () => {
   assert.deepEqual(Object.keys(text).sort(), [...LOCALES].sort());
   assert.deepEqual(text, Object.fromEntries(LOCALES.map(lang => [lang, shared[lang]['comp.cancel']])));
   assert.equal(typeof text === 'object' && text['zh-Hans'], '取消');
+});
+
+test('listText：并列名字的分隔符随界面语言', () => {
+  const comma = (lang: Locale): Record<string, string> => ({ 'comp.comma': shared[lang]['comp.comma'] });
+  define({ 'zh-Hans': comma('zh-Hans'), 'zh-Hant': comma('zh-Hant'), ja: comma('ja'), en: comma('en'), ko: comma('ko') });
+  const shown = LOCALES.map(lang => {
+    locale.value = lang;
+    return [lang, listText(['a', 'b', 'c'])];
+  });
+  locale.value = 'zh-Hans';
+  assert.deepEqual(Object.fromEntries(shown), { 'zh-Hans': 'a、b、c', 'zh-Hant': 'a、b、c', ja: 'a、b、c', en: 'a, b, c', ko: 'a, b, c' });
+  assert.equal(listText(['a']), 'a');
 });
 
 test('formText：每种形式在每种语言的共用文案里都有叫法', () => {

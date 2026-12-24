@@ -506,8 +506,8 @@
 |---|---|
 | 各组件 `src/locales.ts` | 本组件的文案，用 `defineMessages(简体中文, 其他四种语言)` 定义：以简体中文确定键，别的语言必须给出同样的键，缺少时类型检查报错(`src/shared/messages.ts`) |
 | 各组件 `src/i18n.ts` | 仅接受本组件和共用文案的键的 `t`，键写错时类型检查报错 |
-| `components/_shared/window/locales.ts` | 共用零件的文案、组件各形式的固定叫法(`comp.form.*`)、安装确认的文案；用到共用零件的组件一起注册 |
-| `components/_shared/window/i18n.ts` | `defineAll`(把几组文案注册到宿主)、`typedT`、形式的固定叫法 `formText`、界面上显示的形式的名字 `formName` / `formNameIn`、把一条文案取成 `Text` 的 `textFrom` |
+| `components/_shared/window/locales.ts` | 共用零件的文案、组件各形式的固定叫法(`comp.form.*`)、安装确认的文案、并列名字的分隔符 `comp.comma`；用到共用零件的组件一起注册 |
+| `components/_shared/window/i18n.ts` | `defineAll`(把几组文案注册到宿主)、`typedT`、并列的名字按界面语言的分隔符连成一段的 `listText`、形式的固定叫法 `formText`、界面上显示的形式的名字 `formName` / `formNameIn`、把一条文案取成 `Text` 的 `textFrom` |
 
 ## 共用零件
 

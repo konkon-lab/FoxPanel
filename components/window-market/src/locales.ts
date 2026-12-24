@@ -39,7 +39,6 @@ export default defineMessages({
   'mk.packConflict': '以下组件已由其他来源安装，无法安装此组合包：{list}。请先卸载这些组件。',
   'mk.inPack': '以下组件属于已安装的组合包，无法单独安装：{list}。请先卸载该组合包。',
   'mk.packBroken': '此版本不是合格的 FoxPanel 组合包。',
-  'mk.comma': '、',
 }, {
   'zh-Hant': {
     'mk.title': '市集',
@@ -79,7 +78,6 @@ export default defineMessages({
     'mk.packConflict': '以下元件已由其他來源安裝，無法安裝此組合包：{list}。請先解除安裝這些元件。',
     'mk.inPack': '以下元件屬於已安裝的組合包，無法單獨安裝：{list}。請先解除安裝該組合包。',
     'mk.packBroken': '此版本不是合格的 FoxPanel 組合包。',
-    'mk.comma': '、',
   },
   ja: {
     'mk.title': 'マーケット',
@@ -119,7 +117,6 @@ export default defineMessages({
     'mk.packConflict': '次のコンポーネントは別の提供元からインストール済みのため、このパックをインストールできません：{list}。先にこれらのコンポーネントをアンインストールしてください。',
     'mk.inPack': '次のコンポーネントはインストール済みのパックに含まれているため、単独ではインストールできません：{list}。先にそのパックをアンインストールしてください。',
     'mk.packBroken': 'このバージョンは有効な FoxPanel パックではありません。',
-    'mk.comma': '、',
   },
   en: {
     'mk.title': 'Market',
@@ -159,7 +156,6 @@ export default defineMessages({
     'mk.packConflict': 'The following components are already installed from another source, so this pack cannot be installed: {list}. Uninstall these components first.',
     'mk.inPack': 'The following components belong to an installed pack and cannot be installed separately: {list}. Uninstall that pack first.',
     'mk.packBroken': 'This version is not a valid FoxPanel pack.',
-    'mk.comma': ', ',
   },
   ko: {
     'mk.title': '마켓',
@@ -199,6 +195,5 @@ export default defineMessages({
     'mk.packConflict': '다음 컴포넌트가 이미 다른 출처에서 설치되어 있어 이 팩을 설치할 수 없습니다: {list}. 먼저 해당 컴포넌트를 제거하십시오.',
     'mk.inPack': '다음 컴포넌트는 설치된 팩에 포함되어 있어 따로 설치할 수 없습니다: {list}. 먼저 해당 팩을 제거하십시오.',
     'mk.packBroken': '이 버전은 올바른 FoxPanel 팩이 아닙니다.',
-    'mk.comma': ', ',
   },
 });

@@ -11,7 +11,7 @@ import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
 import { comps } from '../../_shared/window/components-service.ts';
-import { formText } from '../../_shared/window/i18n.ts';
+import { formText, listText } from '../../_shared/window/i18n.ts';
 import { listedName } from '../../_shared/window/packs.ts';
 import { failureText, reasonText } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
@@ -248,7 +248,7 @@ async function install(): Promise<void> {
           </ul>
         </template>
         <p v-if="invalid" class="warn">{{ t(confirming.item.pack ? 'mk.packBroken' : 'mk.notComponent') }}</p>
-        <p v-else-if="conflicts.length" class="warn">{{ t(confirming.pkg.pack ? 'mk.packConflict' : 'mk.inPack', { list: conflicts.map(r => `${listedName(r)} [${r.id}]`).join(t('mk.comma')) }) }}</p>
+        <p v-else-if="conflicts.length" class="warn">{{ t(confirming.pkg.pack ? 'mk.packConflict' : 'mk.inPack', { list: listText(conflicts.map(r => `${listedName(r)} [${r.id}]`)) }) }}</p>
         <p v-else-if="confirming.pkg.reason" class="warn">{{ reasonText(confirming.pkg.reason) }}</p>
         <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>

@@ -259,13 +259,13 @@ function fakeBrowser(): { frames: (() => void)[]; play(): void; resize(width: nu
   };
 }
 
-// 两个分组各四个组件；a1 提供服务，b1 用它
+// 两个分组各四个组件；a1 提供两个服务，b1 用其中的 svc
 function running(): WindowComponentsService {
   const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({ id, active: true, ...more }) as ComponentRow;
   const group = (key: string, rows: ComponentRow[]): unknown => ({ key, title: key, rows });
   return {
     tree: [
-      group('a', [row('a1', { provides: ['svc'] }), row('a2'), row('a3'), row('a4')]),
+      group('a', [row('a1', { provides: ['svc', 'more'] }), row('a2'), row('a3'), row('a4')]),
       group('b', [row('b1', { requires: [{ name: 'svc', id: 'a1', on: true }] }), row('b2'), row('b3'), row('b4')]),
     ],
   } as unknown as WindowComponentsService;
@@ -312,6 +312,7 @@ test('依赖图：拖动后在连线上松开，连线的提示框保持显示�
   await flush();
   assert.equal(a1.props['class'], 'node hot');
   assert.notEqual(tip.style['display'], 'none');
+  assert.match(textOf(tip), /zh-Hans deps\.tipProvides svczh-Hans comp\.commamore$/);
   browser.emit('mouseup');
   t.mock.timers.tick(300);
   await flush();

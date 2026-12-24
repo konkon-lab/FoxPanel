@@ -10,6 +10,7 @@ import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import type { ComponentRow, MarketVersion } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
+import { listText } from '../../_shared/window/i18n.ts';
 import { BROKEN_KEY, failureText } from '../../_shared/window/unusable.ts';
 import { applyTarget, entriesOf, isLatest, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
@@ -74,9 +75,9 @@ const showConfirm = computed({ get: () => confirming.value.length > 0, set: v =>
 const removing = computed(() => confirming.value.filter(e => targetOf(e) === REMOVE));
 function removedName(e: Entry): string {
   const members = e.broken ? e.ids : e.rows.map(nameOf);
-  return e.pack || members.length > 1 ? t('pk.packList', { name: titleOf(e), list: members.join(t('pk.comma')) }) : titleOf(e);
+  return e.pack || members.length > 1 ? t('pk.packList', { name: titleOf(e), list: listText(members) }) : titleOf(e);
 }
-const confirmBody = computed(() => t('pk.removeConfirm', { list: removing.value.map(removedName).join(t('pk.comma')) }));
+const confirmBody = computed(() => t('pk.removeConfirm', { list: listText(removing.value.map(removedName)) }));
 const busy = ref(false);
 function apply(list: Entry[]): void {
   if (!list.length) return;

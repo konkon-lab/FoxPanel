@@ -21,7 +21,6 @@ export default defineMessages({
   'pk.removeConfirm': '移除这些组件：{list}？',
   'pk.packCount': '{n} 个组件',
   'pk.packList': '组合包「{name}」(含 {list})',
-  'pk.comma': '、',
 }, {
   'zh-Hant': {
     'pk.title': '相依性管理',
@@ -43,7 +42,6 @@ export default defineMessages({
     'pk.removeConfirm': '移除這些元件：{list}？',
     'pk.packCount': '{n} 個元件',
     'pk.packList': '組合包「{name}」(含 {list})',
-    'pk.comma': '、',
   },
   ja: {
     'pk.title': '依存関係',
@@ -65,7 +63,6 @@ export default defineMessages({
     'pk.removeConfirm': '次のコンポーネントを削除しますか：{list}',
     'pk.packCount': 'コンポーネント {n} 個',
     'pk.packList': 'パック「{name}」({list} を含む)',
-    'pk.comma': '、',
   },
   en: {
     'pk.title': 'Packages',
@@ -87,7 +84,6 @@ export default defineMessages({
     'pk.removeConfirm': 'Remove these components: {list}?',
     'pk.packCount': '{n} components',
     'pk.packList': 'pack "{name}" (including {list})',
-    'pk.comma': ', ',
   },
   ko: {
     'pk.title': '의존성 관리',
@@ -109,6 +105,5 @@ export default defineMessages({
     'pk.removeConfirm': '다음 컴포넌트를 제거할까요: {list}?',
     'pk.packCount': '컴포넌트 {n}개',
     'pk.packList': '팩 「{name}」({list} 포함)',
-    'pk.comma': ', ',
   },
 });

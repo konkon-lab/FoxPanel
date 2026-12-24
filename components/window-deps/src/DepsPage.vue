@@ -5,6 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { t } from './i18n.ts';
 import { comps } from '../../_shared/window/components-service.ts';
+import { listText } from '../../_shared/window/i18n.ts';
 import PageHead from '../../_shared/window/PageHead.vue';
 import { Simulation, type SimLink, type SimNode } from './force.ts';
 import { serviceLinks } from './links.ts';
@@ -185,7 +186,7 @@ function enterNode(n: GNode, e: MouseEvent): void {
   if (dragging?.node === n) dragging.left = false;
   hoverNode.value = n;
   const lines = [t('deps.tipComponent', { name: n.name })];
-  if (n.services.length) lines.push(t('deps.tipProvides', { name: n.services.join('，') }));
+  if (n.services.length) lines.push(t('deps.tipProvides', { name: listText(n.services) }));
   showTip(lines.join('\n'), e);
 }
 // 拖动中的节点保持高亮；记录鼠标是否移出该节点，释放时取消高亮

@@ -1,8 +1,9 @@
-// 预装主窗口组件共用的界面零件(components/_shared/window)的文案、组件各形式的叫法(comp.form.*)、安装确认的文案；用到的组件都要注册。
+// 预装主窗口组件共用的界面零件(components/_shared/window)的文案、组件各形式的叫法(comp.form.*)、安装确认的文案、并列名字的分隔符(comp.comma)；用到的组件都要注册。
 import { defineMessages } from '@konkon-lab/foxpanel-window';
 
 export default defineMessages({
   'comp.cancel': '取消',
+  'comp.comma': '、',
   'cp.apply': '确定',
   'dir.root': '数据文件夹',
   'dir.where': '当前位置',
@@ -27,6 +28,7 @@ export default defineMessages({
 }, {
   'zh-Hant': {
     'comp.cancel': '取消',
+    'comp.comma': '、',
     'cp.apply': '確定',
     'dir.root': '資料資料夾',
     'dir.where': '目前位置',
@@ -51,6 +53,7 @@ export default defineMessages({
   },
   ja: {
     'comp.cancel': 'キャンセル',
+    'comp.comma': '、',
     'cp.apply': 'OK',
     'dir.root': 'データフォルダー',
     'dir.where': '現在の場所',
@@ -75,6 +78,7 @@ export default defineMessages({
   },
   en: {
     'comp.cancel': 'Cancel',
+    'comp.comma': ', ',
     'cp.apply': 'OK',
     'dir.root': 'Data folder',
     'dir.where': 'Current location',
@@ -99,6 +103,7 @@ export default defineMessages({
   },
   ko: {
     'comp.cancel': '취소',
+    'comp.comma': ', ',
     'cp.apply': '확인',
     'dir.root': '데이터 폴더',
     'dir.where': '현재 위치',

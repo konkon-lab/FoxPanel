@@ -1,4 +1,4 @@
-// 预装主窗口组件的文案：注册到宿主(ctx.i18n.define)，仅接受已有键的 t，组件形式的名字，把一条文案取成各语言的 Text。
+// 预装主窗口组件的文案：注册到宿主(ctx.i18n.define)，仅接受已有键的 t，并列名字的连接，组件形式的名字，把一条文案取成各语言的 Text。
 import { locale, t as hostT, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, ComponentShape, Messages, Text, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import shared from './locales.ts';
@@ -18,6 +18,9 @@ export function typedT<B extends Messages[]>(..._bundles: B): (key: KeysOf<B[num
 
 // 共用代码自己用的 t
 export const t = typedT(shared);
+
+// 并列的名字连成一段，分隔符随界面语言
+export const listText = (names: readonly string[]): string => names.join(t('comp.comma'));
 
 // 组件形式的固定名称(共用文案中的 comp.form.*；缺少某一形式时类型检查报错)
 export const formText = (form: ComponentForm): string => t(`comp.form.${form}`);

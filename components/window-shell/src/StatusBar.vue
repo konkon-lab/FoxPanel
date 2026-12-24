@@ -41,7 +41,7 @@ onBeforeUnmount(() => {
     <span v-for="i in items" :key="i.id" class="item" :class="{ pinned: pinned === i.id }" :data-item="i.id">
       <button
         type="button" class="it itembtn" :aria-expanded="i.card ? pinned === i.id : undefined"
-        :aria-label="[i.label, i.state, i.value].filter(Boolean).join('，')" @click="i.card && toggle(i.id)"
+        :aria-label="[i.label, i.state, i.value].filter(Boolean).join(', ')" @click="i.card && toggle(i.id)"
       >
         <i class="led" :class="i.led" aria-hidden="true" />{{ i.label }}<span v-if="i.value" class="up">{{ i.value }}</span>
       </button>
