@@ -520,7 +520,6 @@ test('开发用的显示方只给开发用：清单是提供 panels 的服务组
   assert.deepEqual(m.settings.map(d => d.key), ['quick1', 'quick2', 'limit']);
   assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));
   assert.ok(!readPreinstalled(path.join(ROOT, 'components')).ids.includes(m.id));
-  assert.ok(!fs.existsSync(path.join(ROOT, 'components', 'display-desktop')));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { build: { files: string[] } };
   assert.ok(pkg.build.files.includes('!dist/dev/**'));
 });

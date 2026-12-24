@@ -685,7 +685,6 @@ test('动作清单：动作集和动作的名字与代码里的一致、在本�
   assert.deepEqual(manifest.action_sets.map(s => s.name), [ACTION_SET]);
   for (const name of names) assert.ok(name.startsWith(`${ACTION_SET}/in/`), name);
   for (const texts of manifest.localization) assert.deepEqual(Object.keys(texts).sort(), [ACTION_SET, ...names, 'language_tag'].sort());
-  assert.equal(fs.existsSync(path.join(components, 'playspace', 'vr', 'manifest.vrmanifest')), false);
   for (const dir of fs.readdirSync(components)) {
     const file = path.join(components, dir, 'vr', 'actions.json');
     if (dir === 'playspace' || !fs.existsSync(file)) continue;

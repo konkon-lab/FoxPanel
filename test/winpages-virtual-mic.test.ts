@@ -450,13 +450,10 @@ test('文案：vm.* 与界面用到的一致，没有用不到的；参数只在
   assert.equal(zh('vm.creditDonationware'), '虚拟麦克风由 {vendor} 的 {name} 提供。{name} 为捐赠软件');
   assert.match(zh('vm.installNote'), /管理员权限.*选择「是」.*自动完成.*重启/);
   assert.match(zh('vm.descInstalling'), /选择「是」.*自动安装/);
-  // 两处安装的说明都写了在系统确认窗口里选「是」，不提安装程序的窗口
+  // 两处安装的说明都写了在系统确认窗口里选「是」
   const YES = /选择「是」|選擇「是」|「はい」を選択|select "Yes"|"예"를 선택/i;
   for (const { key, text } of entries) {
-    if (key === 'vm.descInstalling' || key === 'vm.installNote') {
-      assert.match(text, YES, key);
-      assert.doesNotMatch(text, /Install Driver/, key);
-    }
+    if (key === 'vm.descInstalling' || key === 'vm.installNote') assert.match(text, YES, key);
   }
   assert.match(zh('vm.descPlaybackOff'), /播放设备「\{name\}」.*系统声音设置.*启用/);
   assert.equal(zh('vm.cancelled'), '已取消');

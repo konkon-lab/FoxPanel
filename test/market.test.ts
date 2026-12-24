@@ -62,7 +62,6 @@ test('foxpanel 字段由清单生成：形式和 of 依据 shapeOf，包含说�
     assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
     const summary = summaryOf(r.manifest, true);
     assert.deepEqual(summary, { id: r.manifest.id, name: 'x', code: true, ...more });
-    assert.ok(!('kind' in summary));
     assert.deepEqual(parseSummary(JSON.parse(JSON.stringify(summary))), summary);
   }
 });

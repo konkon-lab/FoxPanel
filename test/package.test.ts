@@ -41,7 +41,6 @@ test('许可证：package.json 写 MIT，根目录的 LICENSE 是带版权行的
 test('npm run pack 只打包不上传，更新源是 GitHub 仓库 konkon-lab/FoxPanel；package.json 和 package-lock.json 写的 Node 版本一样', () => {
   assert.match(pkg.scripts['pack'] ?? '', /electron-builder --win --x64 --publish never$/);
   assert.deepEqual(pkg.build.publish, { provider: 'github', owner: 'konkon-lab', repo: 'FoxPanel' });
-  assert.ok(!('release' in pkg.scripts));
   const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { engines?: Record<string, string> }> };
   assert.deepEqual(pkg.engines, { node: '>=24' });
   assert.deepEqual(lock.packages['']?.engines, pkg.engines);

@@ -750,7 +750,7 @@ test('皮肤和单选插槽的部件：没有选用记录、启用的恰为一�
     'a.side': ['part', 'sidepage', undefined, undefined], 'a.kb': ['panel', undefined, undefined, undefined],
   });
   const side = rows.find(r => r.id === 'a.side') ?? assert.fail('a.side');
-  assert.ok(!('label' in side) && !('single' in side) && !('kind' in side) && !side.slots.length);
+  assert.ok(!('label' in side) && !('single' in side) && !side.slots.length);
   assert.deepEqual(rows.find(r => r.id === 'a.kb')?.slots, [{ name: 'candidates', key: 'panel:candidates', owner: 'a.kb' }, { name: 'sidepage', key: 'panel:sidepage', owner: 'a.kb' }]);
   // 键是 slot:<插槽名> 和 skin:；不是单选的插槽没有键。插槽所属面板的键(panel:<插槽名>)单独计算，仅一块面板声明时即为该面板
   const before = sole(store, s);

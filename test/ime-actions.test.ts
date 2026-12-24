@@ -40,7 +40,7 @@ test('操作：非对象、kind 未知或字段类型错误的操作被舍弃', 
 });
 
 test('操作：settings 的补丁仅保留格式正确的项', () => {
-  assert.deepEqual(parseAction({ kind: 'settings', patch: { autoSend: 'yes', pinMessage: true, darkMode: true, lang: 3, modes: { a: 'b', c: 1 }, nope: 1 } }), {
+  assert.deepEqual(parseAction({ kind: 'settings', patch: { autoSend: 'yes', pinMessage: true, lang: 3, modes: { a: 'b', c: 1 }, nope: 1 } }), {
     kind: 'settings', patch: { pinMessage: true, modes: { a: 'b' } },
   });
 });

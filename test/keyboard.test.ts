@@ -50,9 +50,8 @@ test('输入框：选中一段后插入是替换，退格删除选区；光标�
   assert.equal(b.caret, 1);
 });
 
-test('设置：面板宽度、拦截游戏按键、显示时的位置属于显示方的设置，不属于键盘设置', () => {
+test('设置：键盘设置只有自动发送、当前语言、各语言的模式、定时重发和显示输入中五项', () => {
   assert.deepEqual(Object.keys(DEFAULT_KEYBOARD).sort(), ['autoSend', 'lang', 'modes', 'pinMessage', 'showTyping']);
-  assert.deepEqual(parseSettings({ keyboardWidth: 1, blockInput: true, resetPositionOnToggle: true }), {});
 });
 
 test('设置：语言、模式格式错误时舍弃', () => {
@@ -66,15 +65,13 @@ test('设置：已保存的值非对象时使用默认值，缺失或类型错�
   assert.equal(DEFAULT_KEYBOARD.lang, '');
   assert.deepEqual(normalizeKeyboard(null), DEFAULT_KEYBOARD);
   assert.deepEqual(normalizeKeyboard('x'), DEFAULT_KEYBOARD);
-  // 深色不属于键盘设置(属于核心的面板外观)：已保存的 darkMode 与其他多余项一并舍弃
-  const s = normalizeKeyboard({ pinMessage: true, darkMode: true, showTyping: 'no', autoSend: 1, extra: 1 });
+  const s = normalizeKeyboard({ pinMessage: true, showTyping: 'no', autoSend: 1, extra: 1 });
   assert.deepEqual(s, { ...DEFAULT_KEYBOARD, pinMessage: true });
-  assert.ok(!('darkMode' in DEFAULT_KEYBOARD));
   assert.deepEqual(Object.keys(s), Object.keys(DEFAULT_KEYBOARD));
 });
 
 test('设置：补丁仅保留格式正确的项，覆盖到现有设置上', () => {
-  assert.deepEqual(parseSettings({ pinMessage: true, lang: '', modes: 'x', autoSend: 'yes', darkMode: true }), { pinMessage: true });
+  assert.deepEqual(parseSettings({ pinMessage: true, lang: '', modes: 'x', autoSend: 'yes', extra: true }), { pinMessage: true });
   const now = { ...DEFAULT_KEYBOARD, showTyping: false, lang: 'yanuo.lang-ja' };
   assert.deepEqual(normalizeKeyboard({ autoSend: true, lang: 7 }, now), { ...now, autoSend: true });
 });

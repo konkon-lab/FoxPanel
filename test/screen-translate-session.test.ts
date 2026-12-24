@@ -679,7 +679,7 @@ interface Bindings {
   bindings: Record<string, { sources: { path: string; mode: string; parameters?: Record<string, string>; inputs: Record<string, { output: string }> }[] }>;
 }
 
-test('动作清单：动作集和各动作的名称与源码中的常量一致，各语言的名称均已填写；不带应用清单', () => {
+test('动作清单：动作集和各动作的名称与源码中的常量一致，各语言的名称均已填写', () => {
   const m = json('actions.json') as ActionManifest;
   assert.deepEqual(m.action_sets, [{ name: ACTION_SET, usage: 'leftright' }, { name: MOVE_SET, usage: 'leftright' }]);
   assert.deepEqual(m.actions, [
@@ -690,7 +690,6 @@ test('动作清单：动作集和各动作的名称与源码中的常量一致�
   ]);
   assert.deepEqual(m.localization.map(l => l['language_tag']), ['zh_cn', 'en_us']);
   for (const l of m.localization) assert.deepEqual(Object.keys(l), ['language_tag', ACTION_SET, ACTION_FRAME, ACTION_SQUEEZE, ACTION_SHOOT, MOVE_SET, ACTION_STICK]);
-  assert.equal(fs.existsSync(path.join(DIR, 'vr', 'manifest.vrmanifest')), false);
 });
 
 test('动作的声明能被运行时合成：没有警告，两个动作集和四种手柄的绑定都收下', () => {

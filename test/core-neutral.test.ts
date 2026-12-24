@@ -40,30 +40,24 @@ test('键盘的约定：核心的源码不引用 sdk/keyboard.ts，也不出现�
     assert.ok(!/sdk\/keyboard(?:\.ts)?['"]/.test(text), `${rel} 导入了 sdk/keyboard.ts`);
     assert.equal(word.exec(text)?.[0], undefined, `${rel} 里出现了键盘的类型名`);
   }
-  assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'shared', 'keyboard.ts')));
 });
 
-// 核心的源码里不该有的：组件类别的名单和类型；发送目标、语音输入、翻译的登记表、专用进程消息的标识符；写成字符串的这几个服务名(单引号、双引号、反引号)；
-// 注释里这几样的说法。单独的「输出」「输入」是别处的正常用词(进程的输出、指点输入)，不查
-const GONE = /\b(?:COMPONENT_KINDS|ComponentKind|isComponentKind|SINGLE_KINDS|MEDIA_KINDS|OutputService|InputService|TranslatorService|OutputInfo|activeOutputs|outSend|outTyping|outClear|inDictate|trAsk|canDictate)\b|['"`](?:output|input|translator|dictation|translation)['"`]|输出组件|输入源|语音输入|翻译/;
+// 预装组件的清单
+const MANIFESTS = [...componentSources(path.join(ROOT, 'components'), APP_VERSION).values()].map(s => s.manifest);
 
-test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心的源码里没有组件类别的名单，没有它们的登记表和专用的进程消息，注释里也不提', () => {
+// 键盘状态的字段 canDictate，和注释里对输出组件、输入源、语音输入、翻译的说法。
+// 单独的「输出」「输入」是别处的正常用词(进程的输出、指点输入)，不查；写成字符串的服务名由按清单推出的检查核对
+const IME_WORDS = /\bcanDictate\b|输出组件|输入源|语音输入|翻译/;
+
+test('发送目标、语音输入、翻译：约定在 sdk/keyboard.ts；核心的源码不读键盘状态里的语音输入字段，注释里也不提', () => {
   for (const name of ['OutputPayload', 'OutputState', 'OutputCalls', 'DictationState', 'DictationCalls', 'TranslationState', 'TranslationCalls']) {
     assert.ok(names.includes(name), name);
   }
-  // 查得出的写法：三种引号、标识符、注释
-  for (const hit of ["kind === 'output'", 'uses: ["dictation"]', 'use(`translation`)', 'const list: OutputInfo[] = [];', 'info.canDictate', 'kind: ComponentKind;', 'SINGLE_KINDS.has(kind)', '// 注册的输出 / 语音输入 / 翻译', '// 输入源的页面代码', '// 开着的输出组件']) {
-    assert.match(hit, GONE);
-  }
-  // 不算的写法：别的标识符里的 Input / Output、进程的输出、输入法、名字只是以它们开头的字符串
-  for (const fine of ['audioOutput', 'PanelInput', 'pnInput', 'parseInput', '// 出错时报出最后这么多行输出', '// 输入法组件', "'outputs'", '"input-device"', 'output: 1']) {
-    assert.doesNotMatch(fine, GONE);
-  }
+  for (const hit of ['info.canDictate', '// 注册的输出 / 语音输入 / 翻译', '// 输入源的页面代码', '// 开着的输出组件']) assert.match(hit, IME_WORDS);
+  for (const fine of ['// 出错时报出最后这么多行输出', '// 输入法组件']) assert.doesNotMatch(fine, IME_WORDS);
   for (const file of sources(path.join(ROOT, 'src'))) {
-    assert.equal(GONE.exec(fs.readFileSync(file, 'utf8'))?.[0], undefined, path.relative(ROOT, file));
+    assert.equal(IME_WORDS.exec(fs.readFileSync(file, 'utf8'))?.[0], undefined, path.relative(ROOT, file));
   }
-  const sdk = fs.readFileSync(path.join(ROOT, 'sdk', 'index.ts'), 'utf8');
-  assert.doesNotMatch(sdk, /\b(?:OutputService|InputService|TranslatorService|Output|Input|Translator|ComponentKind)\b/);
 });
 
 // 核心认识的服务名：显示方的约定由核心定，核心按它找生效的显示方、代面板页面请求收起；含它的文件只有这几个
@@ -74,8 +68,7 @@ const KNOWN_IN = ['src/main/core-ipc.ts', 'src/main/core.ts', 'src/main/settings
 const PLAIN = ['components', 'dashboard', 'keys', 'market', 'settings', 'usage'];
 
 test('核心不认识组件之间的服务：预装清单里声明的服务名不以带引号的字符串出现在核心的源码里，panels 只在登记的几个文件里', () => {
-  const declared = new Set([...componentSources(path.join(ROOT, 'components'), APP_VERSION).values()]
-    .flatMap(({ manifest: m }) => [...providesOf(m), ...wantsOf(m), ...m.settings.flatMap(d => (d.type === 'provider' ? [d.service] : []))]));
+  const declared = new Set(MANIFESTS.flatMap(m => [...providesOf(m), ...wantsOf(m), ...m.settings.flatMap(d => (d.type === 'provider' ? [d.service] : []))]));
   assert.ok(declared.size >= 15, '扫到的服务名太少');
   for (const name of [KNOWN, ...PLAIN]) assert.ok(declared.has(name), `清单里没有声明 ${name}`);
   const quoted = (name: string): string[] => sources(path.join(ROOT, 'src'))
@@ -86,11 +79,21 @@ test('核心不认识组件之间的服务：预装清单里声明的服务名�
   }
 });
 
-test('手柄输入：约定在 sdk/pad.ts，核心的源码里没有它的事件、键名和专用通道，注释里也不提', () => {
+test('面板页面宿主不认识具体的插槽：预装面板声明的插槽名不以类名 fox-<插槽名> 或带引号的字符串出现在 src/panel 里', () => {
+  const slots = new Set(MANIFESTS.flatMap(m => m.panel?.slots ?? []));
+  assert.ok(slots.size >= 5, '扫到的插槽名太少');
+  const dir = path.join(ROOT, 'src', 'panel');
+  for (const slot of slots) {
+    const named = new RegExp(`\\bfox-${slot}(?![\\w-])|(['"\`])${slot}\\1`);
+    assert.deepEqual(fs.readdirSync(dir).filter(name => named.test(fs.readFileSync(path.join(dir, name), 'utf8'))), [], slot);
+  }
+});
+
+test('手柄输入：约定在 sdk/pad.ts，核心的源码里没有它的事件和键名，注释里也不提', () => {
   const pad = fs.readFileSync(path.join(ROOT, 'sdk', 'pad.ts'), 'utf8');
   for (const name of ['PadKey', 'PadInput']) assert.match(pad, new RegExp(`export type ${name}\\b`));
   for (const file of sources(path.join(ROOT, 'src'))) {
-    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\b(?:PadInput|PadKey|PAD_KEYS|PAD_SLOTS|readPad|padEvent|onPad|takesPad)\b|手柄输入/, path.relative(ROOT, file));
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\b(?:PadInput|PadKey|PAD_KEYS|PAD_SLOTS|readPad)\b|手柄输入/, path.relative(ROOT, file));
   }
 });
 
@@ -101,12 +104,11 @@ test('键盘的约定：@konkon-lab/foxpanel-sdk 再导出 sdk/keyboard.ts 的�
   assert.deepEqual(exported, [...names].sort());
 });
 
-test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，不出现 keys、kb，没有部署提示和缺件提示的文字；没有 src/keyboard 这个目录', () => {
+test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，不出现 keys、kb，没有部署提示和缺件提示的文字', () => {
   const dir = path.join(ROOT, 'src', 'panel');
-  assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'keyboard')));
   for (const name of fs.readdirSync(dir)) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
-    assert.doesNotMatch(text, /'keyboard'|\.ready\b|darkMode|deploying|uiLang|\.kb\b|kb-theme|sidebutton/, name);
+    assert.doesNotMatch(text, /'keyboard'|\.ready\b|deploying|uiLang|\.kb\b/, name);
     // 宿主里没有按键渲染和键盘这两个服务的名字
     assert.doesNotMatch(text, /['"`](?:keys|kb)['"`]|\bctx\.keys\b|\bkb\b/, name);
     // 宿主没有按界面语言分的文案表

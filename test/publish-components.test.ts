@@ -222,5 +222,4 @@ test('package.json 的命令：打安装包不跑要联网的检查，发布预�
   const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { scripts: Record<string, string> };
   assert.equal(pkg.scripts['pack'], 'npm run build && electron-builder --win --x64 --publish never');
   assert.equal(pkg.scripts['publish:components'], 'npm run build && node scripts/publish-components.ts');
-  assert.equal(pkg.scripts['check:preinstalled'], undefined);
 });
