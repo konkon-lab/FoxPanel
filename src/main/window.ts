@@ -138,12 +138,10 @@ export class MainWindow {
     else this.quit();
   }
 
-  // 退出程序(托盘菜单、关闭询问)：不经询问关闭窗口；窗口已关闭时直接执行退出清理
+  // 退出程序(托盘菜单、关闭询问，均在窗口存在时)：不经询问关闭窗口，窗口关闭后程序退出
   readonly quit = (): void => {
     this.quitting = true;
-    const w = this.window;
-    if (w) w.close();
-    else this.deps.closed();
+    this.close();
   };
 
   // 程序马上要退出(安装更新)：之后关窗口时不询问、不关到托盘。窗口由 app.quit() 关
