@@ -181,7 +181,7 @@ onBeforeUnmount(() => document.removeEventListener('mouseup', release));
 
 <style scoped>
 .keys {
-  flex: 0 0 auto !important;
+  flex: 0 0 auto;
   margin: auto;
   display: flex;
   flex-direction: column;

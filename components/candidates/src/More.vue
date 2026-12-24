@@ -111,9 +111,9 @@ function pick(index: number): void {
   height: 52px;
   min-width: 64px;
   padding: 0 16px;
-  border: 1px solid var(--line) !important;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  font-size: 22px !important;
+  font-size: 22px;
   white-space: nowrap;
 }
 .cand:active {

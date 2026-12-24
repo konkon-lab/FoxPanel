@@ -148,12 +148,12 @@ watchEffect(() => {
   align-items: center;
   justify-content: center;
   border-radius: 5px;
-  color: var(--sub) !important;
+  color: var(--sub);
 }
 .tab.on {
-  background: var(--track-on) !important;
+  background: var(--track-on);
   box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(17, 24, 39, 0.06);
-  color: var(--text) !important;
+  color: var(--text);
 }
 .icon {
   display: flex;

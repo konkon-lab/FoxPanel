@@ -75,8 +75,8 @@ html.fox-preview {
   --switch-off: #454a53;
   --knob: #e8e9ec;
 }
-.fox-panel button,
-#overlay button {
+/* 按钮的默认外观：优先级只有一个元素选择器，组件和皮肤写一个类即可覆盖 */
+:where(.fox-panel, .fox-layer) button {
   font: inherit;
   color: inherit;
   border: 0;
@@ -84,26 +84,23 @@ html.fox-preview {
   background: transparent;
   cursor: default;
 }
-.fox-panel .card,
-#overlay .card {
+/* 公共类：根元素和弹层里优先级相同，皮肤的 .fox-theme .key 在两处均覆盖 */
+:is(.fox-panel, .fox-layer) .card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-.fox-panel .key,
-#overlay .key {
+:is(.fox-panel, .fox-layer) .key {
   border-radius: 6px;
   background: var(--key);
   box-shadow: 0 1px 0 var(--edge);
 }
-.fox-panel .key:active,
-#overlay .key:active {
+:is(.fox-panel, .fox-layer) .key:active {
   background: var(--key-down);
   box-shadow: none;
   transform: translateY(1px);
 }
-.fox-panel .icon-btn,
-#overlay .icon-btn {
+:is(.fox-panel, .fox-layer) .icon-btn {
   width: 44px;
   height: 44px;
   flex: 0 0 auto;
@@ -113,8 +110,7 @@ html.fox-preview {
   border-radius: 6px;
   color: var(--text);
 }
-.fox-panel .icon-btn:active,
-#overlay .icon-btn:active {
+:is(.fox-panel, .fox-layer) .icon-btn:active {
   background: var(--key);
 }
 

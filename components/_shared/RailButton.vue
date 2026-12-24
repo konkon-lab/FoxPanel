@@ -14,14 +14,14 @@ defineEmits<{ press: [] }>();
 .action {
   width: 46px;
   height: 46px;
-  flex: 0 0 auto !important;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  color: var(--sub) !important;
+  color: var(--sub);
 }
 .action:active {
-  background: var(--key) !important;
+  background: var(--key);
 }
 </style>

@@ -70,14 +70,14 @@ const outputs = computed(() => ctx.kb.state.outputs);
   width: 40px;
   height: 22px;
   flex: 0 0 auto;
-  padding: 2px !important;
+  padding: 2px;
   border-radius: 11px;
-  background: var(--switch-off) !important;
+  background: var(--switch-off);
   display: flex;
   justify-content: flex-start;
 }
 .switch.on {
-  background: var(--accent) !important;
+  background: var(--accent);
   justify-content: flex-end;
 }
 .knob {
@@ -108,13 +108,13 @@ const outputs = computed(() => ctx.kb.state.outputs);
   text-overflow: ellipsis;
   white-space: nowrap;
   height: 36px;
-  border: 1px solid var(--line) !important;
+  border: 1px solid var(--line);
   border-radius: 6px;
 }
 .target.on {
-  border-color: transparent !important;
-  background: var(--accent-soft) !important;
-  color: var(--accent) !important;
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
 }
 .grow {
@@ -126,12 +126,12 @@ const outputs = computed(() => ctx.kb.state.outputs);
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid var(--line) !important;
+  border: 1px solid var(--line);
   border-radius: 6px;
 }
 .wide:active,
 .target:active {
-  background: var(--key) !important;
+  background: var(--key);
 }
 .wide :deep(svg) {
   color: var(--sub);

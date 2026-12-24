@@ -80,17 +80,17 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   height: 40px;
   padding: 0 14px;
-  border: 1px solid var(--line) !important;
+  border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
-  font-size: 20px !important;
+  font-size: 20px;
   white-space: nowrap;
 }
 .cand:active {
   background: var(--key);
 }
 .cand.first {
-  border-color: transparent !important;
+  border-color: transparent;
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
