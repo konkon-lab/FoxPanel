@@ -199,11 +199,12 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | Windows 输入法 | `keyboard-engine` | `full-keys` | `keyboard` |
 | 手柄输入 | | `keyboard`、`t9-keys` | `panels`、`components` |
 | SteamVR 组件 | `panels` | | |
+| 聊天框 | `output` | `osc` | |
 | 语音合成 | `output` | | `synthesizer`、`dashboard` |
 | 语音输入 | `dictation` | | `recognizer`、`keyboard`、`osc` |
 | 键盘翻译 | `translation` | | `translator`、`dashboard` |
 | 截图翻译 | | | `translator`、`panels`、`components` |
-| 本地的合成服务、翻译服务 | `synthesizer`、`translator` 各一个 | | `components` |
+| 本地的合成服务、识别服务、翻译服务 | `synthesizer`、`recognizer`、`translator` 各一个 | | `components` |
 | 百炼的合成服务、识别服务、翻译服务 | `synthesizer`、`recognizer`、`translator` 各一个 | `aliyun` | `usage` |
 | DeepSeek 的合成服务、识别服务、翻译服务 | `synthesizer`、`recognizer`、`translator` 各一个 | `deepseek` | `usage` |
 | 阿里云、DeepSeek | `aliyun`、`deepseek` | | |

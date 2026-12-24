@@ -12,6 +12,8 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 | `src/main/components/market.ts` | 读 npm 的搜索结果和包信息 |
 | `src/main/components/project.ts` | 组件项目 `ComponentProject`：包所在的文件夹、依赖清单的读写、移除一个包 |
 | `src/main/components/yarn.ts` | 写 yarn 的配置，排队运行 yarn 和卸载，安装失败或复核不合格时恢复到安装之前 |
+| `src/main/components/staging.ts` | 暂存文件夹：换版本期间存放此前的一份，替换和恢复包的文件夹 |
+| `src/main/components/sdk-range.ts` | 按包写的 SDK 版本范围判断能否用于当前程序 |
 | `src/yarn-host/main.ts` | 在 utilityProcess 里跑 `yarn.cjs` 的入口(构建成 `dist/yarn-host.cjs`) |
 | `src/main/components/manager.ts` | npm 操作的 IPC、装之前的检查、装之后的校验 |
 | `src/main/components/store.ts`、`package.ts` | 扫描 `node_modules` 里的组件包和组合包；读一个包文件夹 |
