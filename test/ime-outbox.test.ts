@@ -107,7 +107,7 @@ test('自动送出：同一句只送一次——文字没变的编辑、改了�
   t.mock.timers.tick(500);
   setText(r, 'a');
   assert.deepEqual(await rested(), ['a']);
-  r.box.settingsChanged({ autoSend: true }, r.box.showsTyping);
+  r.box.settingsChanged({ autoSend: true });
   assert.deepEqual(await rested(), ['a']);
   // 停在另一句上照常送，之后回到前一句也送
   setText(r, 'ab');
@@ -155,7 +155,7 @@ test('自动送出：打开开关时输入框里已有的文字也计时送出',
   const r = rig(t);
   setText(r, 'hi');
   r.env.settings = { ...r.env.settings, autoSend: true };
-  r.box.settingsChanged({ autoSend: true }, r.box.showsTyping);
+  r.box.settingsChanged({ autoSend: true });
   t.mock.timers.tick(1500);
   await flush();
   assert.equal(r.sent[0]?.payload.text, 'hi');
@@ -177,7 +177,7 @@ test('PIN：开启时立即显示一次，之后每 2 秒重发；输入框为�
   const r = rig(t);
   r.env.text = 'pin';
   r.env.settings = { ...r.env.settings, pinMessage: true };
-  r.box.settingsChanged({ pinMessage: true }, r.box.showsTyping);
+  r.box.settingsChanged({ pinMessage: true });
   await flush();
   assert.deepEqual(r.sent, [{ payload: { text: 'pin', spoken: 'pin', notify: false }, live: true }]);
   t.mock.timers.tick(2000);
@@ -189,7 +189,7 @@ test('PIN：开启时立即显示一次，之后每 2 秒重发；输入框为�
   assert.equal(r.sent.length, 2);
   r.env.text = 'pin';
   r.env.settings = { ...r.env.settings, pinMessage: false };
-  r.box.settingsChanged({ pinMessage: false }, r.box.showsTyping);
+  r.box.settingsChanged({ pinMessage: false });
   t.mock.timers.tick(10000);
   await flush();
   assert.equal(r.sent.length, 2);
@@ -217,15 +217,24 @@ test('正在输入：打字时显示，6 秒内无输入则取消；关闭提示
   t.mock.timers.tick(1);
   assert.deepEqual(r.typing, [true, true, false]);
 
-  const was = r.box.showsTyping;
-  r.env.settings = { ...r.env.settings, showTyping: false };
-  r.box.settingsChanged({ showTyping: false }, was);
-  assert.deepEqual(r.typing, [true, true, false, false]);
+  // 没有显示着时关闭提示：不通知
+  const set = (showTyping: boolean): void => {
+    r.env.settings = { ...r.env.settings, showTyping };
+    r.box.settingsChanged({ showTyping });
+  };
+  set(false);
   r.box.typed();
-  r.env.settings = { ...r.env.settings, showTyping: true };
+  assert.equal(r.typing.length, 3);
+  // 正在显示时关闭提示：立即取消，到时限后不重复取消
+  set(true);
+  r.box.typed();
+  set(false);
+  assert.deepEqual(r.typing.slice(3), [true, false]);
+  t.mock.timers.tick(6000);
+  set(true);
   r.env.canType = false;
   r.box.typed();
-  assert.equal(r.typing.length, 4);
+  assert.equal(r.typing.length, 5);
 });
 
 test('发送：发给全部开着的输出，带译文；翻译失败用原文，再次发送同一句时重新翻译', async t => {
@@ -322,7 +331,7 @@ test('翻译失败且错误没有文字：按原文发送；发送和实时内�
   await flush();
   setText(r, 'live');
   r.env.settings = { ...r.env.settings, pinMessage: true };
-  r.box.settingsChanged({ pinMessage: true }, r.box.showsTyping);
+  r.box.settingsChanged({ pinMessage: true });
   await flush();
   assert.deepEqual(r.sent.slice(1).map(s => [s.payload.text, s.live]), [['one', false], ['live', true]]);
   assert.equal(r.logs.length, 1);

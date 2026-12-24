@@ -24,6 +24,7 @@ export interface OutboxDeps {
 
 export class Outbox {
   private readonly deps: OutboxDeps;
+  private typing = false;                     // 「正在输入」正在显示
   private typingTimer: NodeJS.Timeout | undefined;
   private autoTimer: NodeJS.Timeout | undefined;
   private pinTimer: NodeJS.Timeout | undefined;
@@ -41,17 +42,22 @@ export class Outbox {
     clearInterval(this.pinTimer);
   }
 
-  // 「正在输入」：开了提示且有发送目标能显示
-  get showsTyping(): boolean {
+  // 可以显示「正在输入」：开了提示且有发送目标能显示
+  private get canShowTyping(): boolean {
     return this.deps.settings().showTyping && this.deps.hasTyping();
   }
 
-  // 有输入时显示「正在输入」，一段时间无输入后清除
-  typed(): void {
-    if (!this.showsTyping) return;
-    this.deps.typing(true);
+  // 显示或取消「正在输入」；显示后一段时间无输入时取消
+  private showTyping(on: boolean): void {
     clearTimeout(this.typingTimer);
-    this.typingTimer = setTimeout(() => { if (this.showsTyping) this.deps.typing(false); }, TYPING_OFF_MS);
+    this.typing = on;
+    this.deps.typing(on);
+    if (on) this.typingTimer = setTimeout(() => this.showTyping(false), TYPING_OFF_MS);
+  }
+
+  // 有输入：显示「正在输入」，每次输入均重新通知
+  typed(): void {
+    if (this.canShowTyping) this.showTyping(true);
   }
 
   // 输入框做了编辑(或自动送出的开关变了)：自动送出重新计时，文字停止变化后送出一次；与上次自动送出的内容相同时不送出
@@ -70,9 +76,9 @@ export class Outbox {
     }, AUTO_SEND_MS);
   }
 
-  // 设置改了：wasTyping = 改之前的 showsTyping
-  settingsChanged(patch: Partial<KeyboardSettings>, wasTyping: boolean): void {
-    if (wasTyping && !this.showsTyping) this.deps.typing(false);
+  // 设置已修改，patch = 修改的各项：正在显示的「正在输入」已不允许显示时取消
+  settingsChanged(patch: Partial<KeyboardSettings>): void {
+    if (this.typing && !this.canShowTyping) this.showTyping(false);
     if (patch.autoSend !== undefined) this.textChanged();
     if (patch.pinMessage !== undefined) this.updatePin();
   }

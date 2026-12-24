@@ -387,9 +387,8 @@ export class KeyboardService {
   }
 
   private async updateSettings(patch: Partial<KeyboardSettings>): Promise<void> {
-    const wasTyping = this.outbox.showsTyping;
     this.deps.save(patch);
-    this.outbox.settingsChanged(patch, wasTyping);
+    this.outbox.settingsChanged(patch);
     // 当前语言或某个语言的模式变了
     if (patch.modes !== undefined || patch.lang !== undefined) await this.useCurrent();
     else this.emit();
