@@ -1,4 +1,4 @@
-// 在用与生效的判定：由装着的组件和组件设置得出哪些组件在用、哪些因服务版本不符而不加载、各服务生效的提供者、插槽所属的面板、provider 设置项的值。
+// 在用与生效的判定：由装着的组件和组件设置得出哪些组件在用、哪些因服务版本不符而不加载、各服务生效的提供者、插槽所属的面板、组件当前的设置。
 // 不读磁盘；结果只取决于传入的两份内容，一次操作要用几项结果时共用一个 Active。
 
 import { everyServices, isProviderOf, needsOf, ownerKey, providesOf, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
@@ -6,7 +6,7 @@ import type { ComponentSettings, MismatchReason, ServiceMismatch } from '../../s
 import type { Manifest } from '../../shared/public/manifest.ts';
 import { fitOf, lowestOf } from '../../shared/version.ts';
 import { isSession, withoutSession, type Installed } from './package.ts';
-import { isPick, sortByOrder } from './settings.ts';
+import { configOf, isPick, sortByOrder } from './settings.ts';
 
 // 按设置顺序排；只在这次运行加载的排在最前
 export function inOrder(list: readonly Installed[], order: readonly string[]): Installed[] {
@@ -208,13 +208,18 @@ export class Active {
     return p && isPick(p, service, owner) ? p.manifest.id : '';
   }
 
-  // 交给组件代码的 provider 设置项的值：生效的提供者是只在这次运行加载的组件(不是自己)时为它，与 serving 一致；别的时候是 selected
-  pickValues(m: Manifest): Record<string, string> {
-    return Object.fromEntries(m.settings.flatMap(d => {
-      if (d.type !== 'provider') return [];
-      const serving = this.serving(d.service);
-      return [[d.key, serving && isSession(serving) && serving.manifest.id !== m.id ? serving.manifest.id : this.selected(d.service, m.id)]];
-    }));
+  // 交给组件代码的设置(不含 secret)。provider 设置项的值：生效的提供者是只在这次运行加载的组件(不是自己)时为它，
+  // 与 serving 一致；别的时候是 selected
+  configFor(m: Manifest): Record<string, unknown> {
+    return configOf(m, this.settings, service => {
+      const p = this.serving(service);
+      return p && isSession(p) && p.manifest.id !== m.id ? p.manifest.id : this.selected(service, m.id);
+    });
+  }
+
+  // 组件列表里的设置(不含 secret)。provider 设置项的值是 selected：只在这次运行加载的组件不能选用，不显示
+  listedConfig(m: Manifest): Record<string, unknown> {
+    return configOf(m, this.settings, service => this.selected(service, m.id));
   }
 
   // 这些组件可访问的远程服务名：各自清单 requires 中名字的并集，可选的也算

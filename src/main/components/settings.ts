@@ -132,13 +132,17 @@ function withAll(order: readonly string[], all: readonly Installed[]): string[] 
   return out;
 }
 
-// 组件的设置：默认值上叠保存的值(只认清单里有的非 secret 项)。provider 设置项的值不存在这里，保留默认空串，
-// 由各处按选用的组件填入(见 Active.pickValues、Active.selected)
-export function configOf(m: Manifest, s: ComponentSettings): Record<string, unknown> {
+// 组件的设置：默认值上叠保存的值(只认清单里有的非 secret 项)；provider 设置项的值不存在这里，
+// 由 pick 按服务名给出选用的组件 id，没有选用时为空串(见 Active.configFor、Active.listedConfig)
+export function configOf(m: Manifest, s: ComponentSettings, pick: (service: string) => string): Record<string, unknown> {
   const saved = s.config[m.id] ?? {};
   const out = defaultConfig(m.settings);
   for (const d of m.settings) {
-    if (d.type === 'secret' || d.type === 'provider' || !(d.key in saved)) continue;
+    if (d.type === 'provider') {
+      out[d.key] = pick(d.service);
+      continue;
+    }
+    if (d.type === 'secret' || !(d.key in saved)) continue;
     const v = checkValue(d, saved[d.key]);
     if (v !== undefined) out[d.key] = v;
   }

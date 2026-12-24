@@ -5,7 +5,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isInnerPath, needsOf, providesOf } from '../../shared/manifest.ts';
-import type { ComponentSettings } from '../../shared/public/components.ts';
 import type { CodeComponent } from '../../shared/public/fox.ts';
 import type { AppInfo, PanelInfo } from '../../shared/public/main.ts';
 import type { Manifest, Need, SettingDef } from '../../shared/public/manifest.ts';
@@ -14,7 +13,7 @@ import type { XrFragment } from '../../shared/xr-thread.ts';
 import { insideDir } from '../paths.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
-import { configOf, secretKey, sortByOrder } from './settings.ts';
+import { secretKey, sortByOrder } from './settings.ts';
 
 // 一个 secret 设置项：设置的 key 和它在 SecretStore 里的位置
 export interface SecretRef {
@@ -55,7 +54,7 @@ const mtimeOf = (file: string): number => {
 
 // 页面要加载的一个组件里和入口无关的部分
 const pageEntry = (m: Manifest, a: Active): Pick<CodeComponent, 'id' | 'name' | 'config'> =>
-  ({ id: m.id, name: m.name, config: { ...configOf(m, a.settings), ...a.pickValues(m) } });
+  ({ id: m.id, name: m.name, config: a.configFor(m) });
 
 // 组件里一个入口文件的地址，带文件的修改时间(毫秒)：文件变化时地址随之变化
 const entryUrl = (c: Installed, file: string): string => `${componentUrl(c.manifest.id, file)}?t=${Math.trunc(mtimeOf(path.join(c.dir, file)))}`;
@@ -71,8 +70,8 @@ export const secretsOf = (id: string, defs: readonly SettingDef[]): SecretRef[] 
   defs.flatMap(d => (d.type === 'secret' ? [{ key: d.key, at: secretKey(id, d) }] : []));
 
 // 组件的设置里 defs 这几项
-function partOf(m: Manifest, s: ComponentSettings, defs: readonly SettingDef[]): SettingsPart {
-  const all = configOf(m, s);
+function partOf(m: Manifest, a: Active, defs: readonly SettingDef[]): SettingsPart {
+  const all = a.configFor(m);
   return { config: Object.fromEntries(defs.flatMap(d => (d.type === 'secret' ? [] : [[d.key, all[d.key]]]))), secrets: secretsOf(m.id, defs) };
 }
 
@@ -95,12 +94,11 @@ export function mainComponents(a: Active): MainComponent[] {
     for (const name of needsOf(m)) {
       const p = a.serving(name)?.manifest;
       const defs = p?.settings.filter(d => d.expose) ?? [];
-      if (p && defs.length) exposed[name] = partOf(p, a.settings, defs);
+      if (p && defs.length) exposed[name] = partOf(p, a, defs);
     }
-    const own = partOf(m, a.settings, m.settings);
     return [{
       id: m.id, file, mtime: mtimeOf(file), group: m.process === 'own' ? m.id : m.process ?? '',
-      requires: m.requires ?? {}, config: { ...own.config, ...a.pickValues(m) }, secrets: own.secrets, exposed,
+      requires: m.requires ?? {}, ...partOf(m, a, m.settings), exposed,
     }];
   });
 }

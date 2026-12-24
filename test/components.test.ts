@@ -485,6 +485,23 @@ const pickField = (service: string): Field => ({ key: 'provider', type: 'provide
 const serviceOf = (provides: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
   ({ page: undefined, main: 'page.js', provides: { [provides]: {} }, ...more });
 
+test('选用组件的设置项(provider)写了 expose 时，使用方读到选用的组件 id，与提供者自己的设置里相同', () => {
+  const { root, store } = setup();
+  const dir = path.join(root, 'installed');
+  component(dir, 'a.hub', serviceOf('hub', { fields: [{ ...pickField('synth'), expose: true }] }));
+  component(dir, 'a.user', serviceOf('x', { requires: { hub: {} } }));
+  component(dir, 'a.synth', serviceOf('synth'));
+  component(dir, 'b.synth', serviceOf('synth'));
+  store.scan([]);
+  const seen = (chosen: ComponentSettings['chosen']): unknown => {
+    const list = mainComponents(store, { ...EMPTY, chosen });
+    return [list.find(c => c.id === 'a.hub')?.config, list.find(c => c.id === 'a.user')?.exposed['hub']?.config];
+  };
+  assert.deepEqual(seen({ synth: 'b.synth' }), [{ provider: 'b.synth' }, { provider: 'b.synth' }]);
+  assert.deepEqual(seen({}), [{ provider: '' }, { provider: '' }]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('选用组件的设置项(provider)：仅接受已安装、提供该服务的其他组件；保存时记成该服务选用的提供者，不改变开关状态；列表中包含选用的组件及其是否在用', () => {
   const { root, store } = setup(['dev/dev.synth']);
   const dir = path.join(root, 'installed');

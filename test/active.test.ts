@@ -127,7 +127,8 @@ test('只在这次运行加载的组件：不受开关限制，排在最前；�
   assert.deepEqual(idsOf(a.all), ['a.vr', 'a.pick', 'a.skin', 'a.kb']);
   assert.deepEqual([a.servingId('panels'), a.owners().get('sidepage')?.manifest.id], ['dev.vr', 'dev.kb']);
   // 交给组件代码的值与生效的提供者一致；列表里显示的是选用记录中的组件
-  assert.deepEqual([a.pickValues(a.get('a.pick')?.manifest ?? assert.fail()), a.selected('panels', 'a.pick')], [{ provider: 'dev.vr' }, 'a.vr']);
+  const pick = a.get('a.pick')?.manifest ?? assert.fail();
+  assert.deepEqual([a.configFor(pick), a.listedConfig(pick)], [{ provider: 'dev.vr' }, { provider: 'a.vr' }]);
   // 没有选用记录时同样以它为准
   const plain = new Active(loaded, EMPTY);
   assert.deepEqual([idsOf(plain.list), plain.servingId('panels'), plain.owners().get('sidepage')?.manifest.id], [idsOf(a.list), 'dev.vr', 'dev.kb']);
@@ -166,16 +167,14 @@ test('provider 设置项的值：选用记录中的组件，停用时仍为它�
   const value = (s: Partial<ComponentSettings>): unknown => {
     const a = new Active(loaded, { ...EMPTY, ...s });
     const m = a.get('a.tts')?.manifest ?? assert.fail();
-    assert.deepEqual(a.pickValues(m), { provider: a.selected('synth', 'a.tts') });
-    return a.selected('synth', 'a.tts');
+    assert.deepEqual(a.configFor(m), a.listedConfig(m));
+    return a.configFor(m)['provider'];
   };
   assert.equal(value({ chosen: { synth: 'b.synth' } }), 'b.synth');
   assert.equal(value({ chosen: { synth: 'b.synth' }, off: ['b.synth'] }), 'b.synth');
   assert.equal(value({}), '');
   assert.equal(value({ off: ['a.tts', 'a.synth'] }), 'b.synth');
   for (const id of ['a.tts', 'a.other', 'x.none']) assert.equal(value({ chosen: { synth: id } }), '', id);
-  // 没有 provider 设置项的组件没有这样的值
-  assert.deepEqual(new Active(loaded, EMPTY).pickValues(loaded[1]?.manifest ?? assert.fail()), {});
 });
 
 test('可访问的远程服务：各组件清单 requires 里名字的并集，可选的也算；没装的组件不带来名字', () => {

@@ -8,7 +8,7 @@ import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
 import { componentUrl, secretsOf } from './plans.ts';
-import { configOf, isPick, sortByOrder } from './settings.ts';
+import { sortByOrder } from './settings.ts';
 import type { UnusableFolder } from './store.ts';
 
 // 部件挂进的插槽、数据给的服务的名字：由声明该扩展点的组件命名(面板清单 panel.slots 里的 name、服务提供者清单的 accepts)，
@@ -38,18 +38,11 @@ const services = (m: Manifest, a: Active): { name: string; id: string | null; on
   return { name, id: p?.manifest.id ?? null, on: p !== null && a.effective(name).includes(p) };
 });
 
-// 列表里 provider 设置项的值：只在这次运行加载的组件不能选，不显示
-const listedPicks = (m: Manifest, a: Active): Record<string, string> =>
-  Object.fromEntries(m.settings.flatMap(d => (d.type === 'provider' ? [[d.key, a.selected(d.service, m.id)]] : [])));
-
-// 一个组件选用的组件：清单里每个 provider 设置项一条，服务名、选中的组件 id(没选、值不是能选的组件(见 isPick)时为 null)、
-// 它是否在用；config = 这个组件的设置
-const picksOf = (m: Manifest, config: Readonly<Record<string, unknown>>, a: Active): { name: string; id: string | null; on: boolean }[] => m.settings.flatMap(d => {
+// 一个组件选用的组件：清单里每个 provider 设置项一条，服务名、选用的组件 id(没有选用时为 null)、它是否在用
+const picksOf = (m: Manifest, a: Active): { name: string; id: string | null; on: boolean }[] => m.settings.flatMap(d => {
   if (d.type !== 'provider') return [];
-  const id = String(config[d.key] ?? '');
-  const c = a.get(id);
-  const chosen = c !== undefined && isPick(c, d.service, m.id);
-  return [{ name: d.service, id: chosen ? id : null, on: chosen && a.has(id) }];
+  const id = a.selected(d.service, m.id);
+  return [{ name: d.service, id: id || null, on: a.has(id) }];
 });
 
 // 按设置顺序的各行(不含只在这次运行加载的组件)；secretSet、secretHint 给出一个密钥是否已设置和它的预览
@@ -65,7 +58,7 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
     const row: ComponentRow = {
       id: m.id, ...shape, ...(label === undefined ? {} : { label }), ...(single === null ? {} : { single }), name: m.name, version: m.version, author: m.author, license: m.license, folder: dir,
       active: a.has(m.id), on: !s.off.includes(m.id), code, dev: source.kind === 'dev',
-      settings: m.settings, sections: m.sections, config: { ...configOf(m, s), ...listedPicks(m, a) },
+      settings: m.settings, sections: m.sections, config: a.listedConfig(m),
       secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
       secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
     };
@@ -89,7 +82,7 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
     if (requires.length) row.requires = requires;
     const mismatches = a.mismatches(m.id);
     if (mismatches.length) row.mismatches = mismatches;
-    const picks = picksOf(m, row.config, a);
+    const picks = picksOf(m, a);
     if (picks.length) row.picks = picks;
     return row;
   });
