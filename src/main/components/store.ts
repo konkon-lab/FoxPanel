@@ -69,6 +69,17 @@ export class ComponentStore {
     return this.bad;
   }
 
+  // 组件 id 已安装，不论能否使用；不能使用的包按能读出的 id 计
+  has(id: string): boolean {
+    return this.all.some(c => c.manifest.id === id) || this.bad.some(u => u.ids.includes(id));
+  }
+
+  // npm 包 name 里的组件的 id：在用的来自该包的，包不能使用时是全部成员
+  packageIds(name: string): string[] {
+    const from = ({ source }: { source: InstallSource }): boolean => source.kind === 'npm' && source.name === name;
+    return [...this.all.filter(from).map(c => c.manifest.id), ...this.bad.filter(from).flatMap(u => u.ids)];
+  }
+
   // 装着的组合包；ids 只有列表里算这个包的组件(不含被其他来源覆盖的组件)
   get packs(): readonly PackInfo[] {
     return this.packList;

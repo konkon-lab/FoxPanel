@@ -243,7 +243,7 @@ test('列表里不能使用的包：带清单里的名称、版本、组件 id �
   const { rows, unusable } = await r.list();
   assert.deepEqual(rows, []);
   assert.deepEqual(unusable.map(({ reason, ...rest }) => ({ ...rest, kind: reason.kind })), [
-    { folder: path.join(r.dir, 'test.empty'), name: 'test.empty', version: null, ids: [], dev: false, kind: 'invalid' },
+    { folder: path.join(r.dir, 'test.empty'), name: 'test.empty', version: null, ids: ['test.empty'], dev: false, kind: 'invalid' },
     { folder: path.join(r.dir, 'node_modules', PACKAGE), name: { 'zh-Hans': '甲', en: 'A' }, version: '1.2.0', ids: ['test.npm'], dev: false, npm: PACKAGE, kind: 'invalid' },
     { folder: work, name: 'test.dev', version: 'x', ids: ['test.dev'], dev: true, kind: 'invalid' },
   ]);
@@ -317,6 +317,91 @@ test('移除不能使用的组件按来源处理：npm 包从组件项目中卸�
   assert.deepEqual(await invoke(IPC.compRemoveUnusable, pkg), { ok: true });
   assert.deepEqual([r.manager.yarn.dependencies(), fs.existsSync(pkg), await unusable()], [{}, false, []]);
   assert.deepEqual([version(), r.settings().order, r.bus], ['1.0.0', ['test.dev'], []]);
+});
+
+// 组件的设置、secret、数据各写一份
+async function fill(id: string): Promise<void> {
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id, values: { n: 7 } }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSecret, id, 'apiKey', 'sk-1'), { ok: true });
+  await invoke(IPC.storageCall, id, { op: 'set', key: 'k', value: 1 });
+}
+// 组件保存着的设置、secret、数据、顺序和关闭：[n 的值, 有 secret, 数据, 在顺序里, 关着]
+const kept = async (r: Rig, id: string): Promise<unknown[]> => [
+  r.settings().config[id]?.['n'], r.manager.secrets.has(id, 'apiKey'), await invoke(IPC.storageCall, id, { op: 'get', key: 'k' }),
+  r.settings().order.includes(id), r.settings().off.includes(id),
+];
+const GONE = [undefined, false, null, false, false];
+
+test('移除不能使用的组件后清理它的设置、secret、数据、顺序和开关并经总线通知；同 id 的另一份装着时保留，那一份也移除后才清理', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.zip', { config: config() });
+    writeComponent(dir, 'test.both', { config: config() });
+    writeComponent(path.join(dir, 'node_modules'), 'test.both', { config: config() }, PACKAGE);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '1.0.0' } }));
+  });
+  r.manager.start();
+  for (const id of ['test.zip', 'test.both']) await fill(id);
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.zip', on: false }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'order', ids: ['test.zip', 'test.both'] }), { ok: true });
+  // 三份均变为不能使用；test.zip 的清单无法读取，id 取自文件夹名
+  const [zip, folder, pkg] = [path.join(r.dir, 'test.zip'), path.join(r.dir, 'test.both'), path.join(r.dir, 'node_modules', PACKAGE)];
+  fs.writeFileSync(path.join(zip, 'component.json'), '{');
+  writeComponent(r.dir, 'test.both', { sdk: undefined });
+  writeComponent(path.join(r.dir, 'node_modules'), 'test.both', { sdk: '^9.0.0' }, PACKAGE);
+  r.manager.start();
+  assert.deepEqual((await r.list()).unusable.map(u => [u.folder, u.ids]).sort(), [[pkg, ['test.both']], [folder, ['test.both']], [zip, ['test.zip']]]);
+  assert.deepEqual(await kept(r, 'test.zip'), [7, true, 1, true, true]);
+  electron.fork = () => assert.fail('卸载不运行 yarn');
+
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, zip), { ok: true });
+  assert.deepEqual([await kept(r, 'test.zip'), r.bus], [GONE, [[BUS_COMPONENT_REMOVED, 'test.zip']]]);
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, folder), { ok: true });
+  assert.deepEqual([await kept(r, 'test.both'), r.bus.length], [[7, true, 1, true, false], 1]);
+  assert.deepEqual(await invoke(IPC.compRemoveUnusable, pkg), { ok: true });
+  assert.deepEqual([await kept(r, 'test.both'), r.bus.slice(1)], [GONE, [[BUS_COMPONENT_REMOVED, 'test.both']]]);
+  assert.deepEqual([(await r.list()).unusable, r.manager.yarn.dependencies()], [[], {}]);
+});
+
+test('不能使用的组件换成能用的版本：开关、设置、secret 和数据保留；从 zip 和 npm 安装相同', async t => {
+  const skin = { page: undefined, slot: undefined, skin: 'skin.css', config: config() };
+  const cases: [string, (dir: string, id: string, manifest: Record<string, unknown>) => void, (r: Rig, id: string) => Promise<unknown>][] = [
+    ['zip', (dir, id, manifest) => { writeComponent(dir, id, manifest); }, async (r, id) => {
+      const src = writeComponent(path.join(r.root, 'src'), id, { ...skin, version: '2.0.0' });
+      fs.writeFileSync(path.join(src, 'skin.css'), '');
+      const zip = path.join(r.root, 'a.zip');
+      execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
+      electron.picked = { canceled: false, filePaths: [zip] };
+      assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true);
+      return invoke(IPC.compInstall, true);
+    }],
+    ['npm', (dir, id, manifest) => {
+      writeComponent(path.join(dir, 'node_modules'), id, manifest, PACKAGE);
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '0.9.0' } }));
+    }, (_r, id) => {
+      electron.fork = fakeYarn(id, { ...skin, version: '1.0.0' });
+      return invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' });
+    }],
+  ];
+  for (const [name, write, update] of cases) {
+    for (const on of [true, false]) {
+      await t.test(`${name}，${on ? '开着' : '关着'}`, async t => {
+        const r = rig(t, dir => write(dir, 'test.skin', { ...skin, version: '0.9.0' }));
+        t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.skin')))));
+        r.manager.start();
+        await fill('test.skin');
+        assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.skin', on }), { ok: true });
+        // 程序升级后该版本不能使用
+        write(r.dir, 'test.skin', { ...skin, version: '0.9.0', sdk: undefined });
+        r.manager.start();
+        assert.deepEqual([(await r.list()).rows, (await r.list()).unusable.length], [[], 1]);
+        assert.deepEqual(await update(r, 'test.skin'), { ok: true });
+        const { rows, unusable } = await r.list();
+        assert.deepEqual([rows.map(x => [x.id, x.on]), unusable], [[['test.skin', on]], []]);
+        assert.deepEqual((await kept(r, 'test.skin')).slice(0, 3), [7, true, 1]);
+        assert.deepEqual(r.bus, []);
+      });
+    }
+  }
 });
 
 test('开发文件夹里面板的入口文件保存后：触发监视、通知宿主组件已变更，该面板的计划(页面的重载签名)随之更新，其他面板的计划不变', async t => {

@@ -260,9 +260,10 @@ export const loadSingle = (dir: string, app: string): LoadedSingle => (
   isPack(dir) ? refused(dir, { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] }) : load(dir, app, MANIFEST, singleContent)
 );
 
-// 读一个以组件 id 命名的文件夹：里面的组件须为该 id
+// 读一个以组件 id 命名的文件夹：里面的组件须为该 id。清单里读不出 id 时以文件夹名为准
 export function loadNamed(dir: string, id: string, app: string): LoadedSingle {
   const r = loadSingle(dir, app);
-  const own = r.ok ? r.items[0].manifest.id : id;
+  if (!r.ok) return r.ids.length || !isComponentId(id) ? r : { ...r, ids: [id] };
+  const own = r.items[0].manifest.id;
   return own === id ? r : refused(dir, { kind: 'invalid', errors: [`文件夹名和 id ${own} 不一致`] });
 }

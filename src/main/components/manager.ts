@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Active, kept, singleOf, withoutEvery } from './active.ts';
-import { loadPackage, packageIds, unusableOf } from './package.ts';
+import { loadPackage, unusableOf } from './package.ts';
 import * as plans from './plans.ts';
 import { componentRows, unusableRow } from './rows.ts';
 import { ComponentStore } from './store.ts';
@@ -16,7 +16,6 @@ import type { HostsComponent } from './hosts.ts';
 import { Yarn, type YarnFork } from './yarn.ts';
 import { ZipComponents } from './zip.ts';
 import { Market } from './market.ts';
-import { isComponentId } from '../../shared/manifest.ts';
 import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
@@ -363,9 +362,9 @@ export class ComponentManager {
     for (const id of gone) this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }
 
-  // 卸载组件 ids(已重新读过磁盘)后的清理(见 settle)；同 id 的组件另有来源时，设置和数据保留给它
+  // 卸载组件 ids(已重新读过磁盘)后的清理(见 settle)；同 id 的另一份还装着时，不论能否使用，设置和数据留给它
   private forget(before: ReadonlyMap<string, string>, ids: readonly string[]): void {
-    this.settle(before, [], () => false, ids.filter(id => !this.store.get(id)));
+    this.settle(before, [], () => false, ids.filter(id => !this.store.has(id)));
   }
 
   // 取消登记一个开发文件夹(不删文件夹)
@@ -381,11 +380,6 @@ export class ComponentManager {
     await (op.op === 'add' ? this.npmAdd(op.name, op.version) : this.npmRemove(op.name));
   }
 
-  // 列表里来自 npm 包 name 的组件的 id
-  private idsOfPackage(name: string): string[] {
-    return this.store.all.filter(({ source }) => source.kind === 'npm' && source.name === name).map(c => c.manifest.id);
-  }
-
   // 装之前按仓库里的包信息检查，安装后按包内清单复核；复核不合格时恢复到安装之前(见 Yarn.add)，设置不变。
   // 组合包里的组件已由其他 npm 包或组件目录中的文件夹提供时不予安装，组件包的组件已经由 npm 组合包提供着时也不装；
   // 换版本后包里没有了的组件按卸载清理
@@ -397,12 +391,12 @@ export class ComponentManager {
     if (info.readyAt !== undefined) throw new Error(`${name}@${info.version} 发布未满一天，${info.readyAt ? new Date(info.readyAt).toLocaleString() : '一天'} 之后方可安装`);
     const wantsPack = info.pack !== undefined;
     this.refuseDuplicates(name, info.version, wants, wantsPack);
-    const known = new Set(this.store.all.map(c => c.manifest.id));
-    const had = wantsPack ? this.idsOfPackage(name) : [];
+    const fresh = new Set(wants.filter(id => !this.store.has(id)));
+    const had = this.store.packageIds(name);
     const before = this.active.sole();
     const manifests = await this.onDisk(() => this.yarn.add(name, info.version, () => this.installed(name, info.version, wants, wantsPack)));
     this.deps.log(`installed ${name}@${info.version}`, 'info', info.component?.id);
-    this.settle(before, manifests, id => !known.has(id), had.filter(id => !this.store.get(id)));
+    this.settle(before, manifests, id => fresh.has(id), had.filter(id => !this.store.has(id)));
   }
 
   // 复核刚装上的 npm 包，返回包里各组件的清单：能使用，内容和包信息写的一致(组件 id 为 wants，pack 为是否组合包)，
@@ -426,15 +420,13 @@ export class ComponentManager {
     if (taken.length) throw new Error(`${name}@${version} 里的 ${taken.join('、')} 和已安装的组件重复`);
   }
 
-  // 卸载包(不运行 yarn、不联网)，包内组件一并卸载；同 id 的文件夹组件还装着(此前被该包覆盖)时，设置和数据留给它
+  // 卸载包(不运行 yarn、不联网)，包内组件一并卸载，不能使用的包也相同
   private async npmRemove(name: string): Promise<void> {
-    const ids = new Set(this.idsOfPackage(name));
-    // 包不合格、扫不出组件时，按包里各清单写的 id 清理
-    for (const id of packageIds(this.yarn.packageDir(name))) ids.add(id);
+    const ids = this.store.packageIds(name);
     const before = this.active.sole();
     await this.onDisk(() => this.yarn.drop(name));
-    this.deps.log(`uninstalled ${name}`, 'info', [...ids][0]);
-    this.forget(before, [...ids]);
+    this.deps.log(`uninstalled ${name}`, 'info', ids[0]);
+    this.forget(before, ids);
   }
 
   // 选择组件 zip，解压并检查，确认后安装
@@ -452,7 +444,7 @@ export class ComponentManager {
   private async confirmInstall(confirm: boolean): Promise<void> {
     if (!confirm) return this.zip.discard();
     const id = this.zip.stagedId;
-    const fresh = !(id && this.store.get(id));
+    const fresh = id === null || !this.store.has(id);
     const before = this.active.sole();
     const m = await this.onDisk(() => this.zip.install());
     this.deps.log(`installed ${m.version}`, 'info', m.id);
@@ -479,18 +471,20 @@ export class ComponentManager {
     }
   }
 
-  // 按来源移除一个不能使用的包文件夹：卸载 npm 包，取消登记开发文件夹，删除组件目录里的文件夹并按文件夹名(即组件 id)清理。
+  // 按来源移除一个不能使用的包文件夹：卸载 npm 包，取消登记开发文件夹，删除组件目录里的文件夹；清理与卸载相同。
   // 同一文件夹经几个来源读取时，取优先级最高的来源
   private async removeUnusable(folder: string): Promise<void> {
-    const source = this.store.unusable.findLast(u => u.folder === folder)?.source;
-    switch (source?.kind) {
+    const found = this.store.unusable.findLast(u => u.folder === folder);
+    if (!found) throw new Error('文件夹不存在');
+    const { source, ids } = found;
+    switch (source.kind) {
       case 'npm': return this.npm({ op: 'remove', name: source.name });
       case 'dev': return this.dropDev(source.root);
       default: {
-        const id = path.basename(folder);
         const before = this.active.sole();
         await this.onDisk(() => this.zip.removeUnusable(folder));
-        this.forget(before, isComponentId(id) ? [id] : []);
+        this.deps.log('uninstalled', 'info', ids[0] ?? path.basename(folder));
+        this.forget(before, ids);
       }
     }
   }

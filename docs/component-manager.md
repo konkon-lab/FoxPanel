@@ -84,10 +84,11 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | `appNew` | 当前程序太新 | `range`：适用的版本范围 |
 | `invalid` | 清单、组合包的成员或数据文件有误 | `errors`：每项一句 |
 
-一个不能使用的包是一项 `UnusablePackage`：清单里的名称和版本(无法读取时名称用包名、文件夹名或 zip 的文件名，版本为 null)，包里各组件的 id(组合包是全部成员)，原因。
+一个不能使用的包是一项 `UnusablePackage`：清单里的名称和版本(无法读取时名称用包名、文件夹名或 zip 的文件名，版本为 null)，包里各组件的 id(组合包是全部成员；组件目录里的文件夹在清单中读不出 id 时以文件夹名为准)，原因。
 
 - 装着的列在 `ComponentList.unusable`(`UnusableInstalled`)，另带文件夹、npm 包名、是否为开发文件夹。
 - 安装时选择的 zip、开发文件夹和市场的包不能使用时，操作的结果是 `{ ok: false, unusable }`(`InstallResult`、`ComponentPreview`)；其他失败是 `{ ok: false, error }`。
+- 不能使用的组件仍算已安装(`ComponentStore.has`)：设置、密钥、数据、顺序和开关均保留。换成能用的版本后开关与此前一致，不按新装的处理；移除时才清理(见「卸载」)。
 
 ## 组合包
 
@@ -326,7 +327,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 - 顺序里没有这个 id 的排到最后，顺序里有的位置不变。
 - 安装时还没有这个 id 的组件：是皮肤、单选插槽的部件(`active.ts` 的 `singleOf`)、或清单写了 `enabled: false` 时默认停用，其他组件安装后即启用。
-- 安装时这个 id 的组件装着(升级)：开关不变，设置、secret、数据都保留。
+- 安装时这个 id 的组件装着(升级)，不论能否使用：开关不变，设置、secret、数据都保留。
 
 从 npm 装的组件在装上之后走同样的规则，安装前的检查见 [组件市场](market.md)。
 
@@ -341,9 +342,9 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | 开发文件夹 | 只取消登记，不删文件夹，设置保留。组合包里的组件：取消登记包的根目录 |
 | 文件夹 | 删掉 `components/<id>/` |
 
-npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。删除选用该组件的记录(`withoutComponents`)，别的组件的 `provider` 设置项的值随之更新。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里视为未选择)；主窗口里对应设置项的下拉按未选择显示(宿主 `src/renderer/controls/fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时恢复选用。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据保留给该组件。
+npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着(不能使用的一份也算装着)时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。删除选用该组件的记录(`withoutComponents`)，别的组件的 `provider` 设置项的值随之更新。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里视为未选择)；主窗口里对应设置项的下拉按未选择显示(宿主 `src/renderer/controls/fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时恢复选用。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据保留给该组件。
 
-不能使用的包用 `components:remove-unusable` 移除：npm 包按包里各清单写的 id 卸载并清理，开发文件夹取消登记，组件目录里的文件夹删除并按文件夹名(即组件 id)清理。清理的内容和卸载相同，同 id 的组件另有来源时设置和数据保留给它。
+不能使用的包用 `components:remove-unusable` 移除：npm 包卸载，开发文件夹取消登记，组件目录里的文件夹删除。设置和数据按该项的组件 id 做相同的清理，组合包是全部成员；开发文件夹什么都不删。
 
 哪些组件不能在界面上停用和卸载由组件页决定，见 [主窗口](main-window.md)。
 

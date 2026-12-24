@@ -345,6 +345,27 @@ test('卸载组合包中的任一组件：卸载整个包，清除全部组件�
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', PACK)), false);
 });
 
+test('不能使用的组合包换成能用的版本：各组件的开关和设置保留，新版本里没有的组件按卸载清理', async t => {
+  const members = IDS.map(id => ({ id, extra: { config } }));
+  const r = rig(t);
+  r.manager.start();
+  registry(t, { '1.0.0': IDS, '1.1.0': ['test.main', 'test.asr'] }, 'test.main');
+  electron.fork = fakeYarn({ members, main: 'test.main' });
+  assert.deepEqual(await add(), { ok: true });
+  for (const id of ['test.tts', 'test.asr']) assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id, values: { n: 7 } }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.tts', 'apiKey', 'sk-1'), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.asr', on: false }), { ok: true });
+  writePack(path.join(r.dir, 'node_modules', PACK), { pkg: PACK, members, main: 'test.main', pack: { sdk: undefined } });
+  r.manager.start();
+  assert.deepEqual([(await r.list()).rows, (await r.list()).unusable.map(u => [u.npm, u.ids])], [[], [[PACK, IDS]]]);
+  // 新版本的 test.main 清单写了默认停用：已装过的组件不受影响
+  electron.fork = fakeYarn({ version: '1.1.0', members: [{ id: 'test.main', extra: { config, enabled: false } }, { id: 'test.asr', extra: { config } }], main: 'test.main' });
+  assert.deepEqual(await add('1.1.0'), { ok: true });
+  assert.deepEqual((await r.list()).rows.map(x => [x.id, x.on]), [['test.main', true], ['test.asr', false]]);
+  assert.deepEqual([r.settings().order, r.settings().config, r.manager.secrets.has('test.tts', 'apiKey')], [['test.main', 'test.asr'], { 'test.asr': { n: 7 } }, false]);
+  assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.tts']]);
+});
+
 test('移除不能使用的组合包：按包里 pack.json 和各清单写的 id 清理', async t => {
   const r = rig(t);
   r.manager.start();
