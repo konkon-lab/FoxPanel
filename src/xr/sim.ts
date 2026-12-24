@@ -243,6 +243,7 @@ export interface SimDeps {
   gpu(luid: bigint): SimGpu;
   save(file: string, data: Buffer | string): void;
   sleep(ms: number): void;
+  now(): number;           // 单调时钟(毫秒)
   log(text: string, level?: 'warn' | 'error'): void;
 }
 
@@ -419,7 +420,7 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
     vr.calls.length = 0;
     frames++;
     if (finished) return;
-    const elapsed = performance.now() - since;
+    const elapsed = deps.now() - since;
     for (let s = script.steps[next]; s && s.at <= elapsed; s = script.steps[++next]) apply(vr, s);
     if (elapsed < script.end) return;
     finished = true;
@@ -430,12 +431,12 @@ export function createSim(script: SimScript, deps: SimDeps): Backend {
     running: () => !started,
     connect: (): Vr => {
       started = true;
-      since = performance.now();
+      since = deps.now();
       const vr = new SimVr(frame, (o, on) => {
         if (finished) return;
         const list = shows.get(o.key) ?? [];
         shows.set(o.key, list);
-        list.push({ at: Math.round(performance.now() - since), on });
+        list.push({ at: Math.round(deps.now() - since), on });
       }, deps.sleep, mirrors);
       vr.hz = script.hz;
       vr.setPose(0, HEAD);

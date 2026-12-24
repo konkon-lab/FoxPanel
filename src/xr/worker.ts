@@ -24,12 +24,14 @@ let looping = false;
 
 function create(start: XrStart): Runtime {
   const log = (text: string, level: 'info' | 'warn' | 'error' = 'info'): void => post({ t: 'log', text, level });
+  const now = (): number => performance.now();
   const backend = start.sim === null ? nativeBackend(start.dll) : loadSim(start.sim, {
     gpu: luid => new NativeGpu(luid),
     sleep,
+    now,
     log: (text, level) => log(text, level),
   });
-  return new Runtime(start, { backend, ipc: nativeIpc(), post, now: () => performance.now(), timeOrigin: performance.timeOrigin, pid: process.pid, eyeLimits: EYE_LIMITS });
+  return new Runtime(start, { backend, ipc: nativeIpc(), post, now, timeOrigin: performance.timeOrigin, pid: process.pid, eyeLimits: EYE_LIMITS });
 }
 
 function handle(message: unknown): void {

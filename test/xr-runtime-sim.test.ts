@@ -89,6 +89,7 @@ test('模拟的眼睛图像：运行时读回两只眼，内容是同一帧的�
     },
     save: () => {},
     sleep: () => {},
+    now: () => performance.now(),
     log: () => {},
   });
   const posts: FromRuntime[] = [];
@@ -124,6 +125,8 @@ test('模拟的眼睛图像：运行时读回两只眼，内容是同一帧的�
 test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按键；到时间存各悬浮窗口的画面和状态，只跑一次', () => {
   const saved = new Map<string, Buffer | string>();
   const logs: string[] = [];
+  let time = 0;
+  const now = (): number => time;
   const backend = createSim(parseScript({
     hz: 1000, end: 20, steps: [
       { at: 0, head: [1, 0, 0, 0, 0, 1, 0, 1.75, 0, 0, 1, 0] },
@@ -133,6 +136,7 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
     gpu: () => simGpu(new FakeGpu()),
     save: (file, data) => saved.set(file, data),
     sleep: () => {},
+    now,
     log: text => logs.push(text),
   });
   const r = rig(root => [writeActions(root, 'a.one', simpleActions('one'))]);
@@ -140,7 +144,7 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
   const ipc = new FakeIpc();
   ipc.processes.set(9, 1n);
   const runtime = new Runtime({ appKey: 'k', appDir: r.dir, dataDir: r.dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [{ component: 'a.one', dir: `${r.dir}/a.one` }] },
-    { backend, ipc, post: m => posts.push(m), now: () => performance.now(), timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
+    { backend, ipc, post: m => posts.push(m), now, timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
   runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: {} });
   const linked = posts.find(p => p.t === 'linked');
   assert.ok(linked?.t === 'linked');
@@ -149,13 +153,17 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
   side.desire({ layers: [{ key: 'dot', source: { image: 'dot' }, place: { space: 'standing', mat: SPOT }, meters: 0.25, shown: true }], sets: [{ name: '/actions/one', block: false }] });
   assert.ok(runtime.live);
   runtime.tick();
+  time = 1;
   runtime.tick();
   const f = side.frame();
   assert.ok(f);
   assert.ok(Math.abs((f.poses.standing?.head.mat[7] ?? 0) - 1.75) < 1e-6);
   assert.equal(f.actions['/actions/one/in/Click']?.right.down, true);
-  const until = performance.now() + 2000;
-  while (logs.length === 0 && performance.now() < until) runtime.tick();
+  time = 19;
+  runtime.tick();
+  assert.deepEqual(logs, []);
+  time = 20;
+  runtime.tick();
   assert.deepEqual(logs, ['sim finished: C:\\out']);
   const result = JSON.parse(String(saved.get('C:\\out\\result.json'))) as SimResult;
   assert.equal(result.layers.length, 1);
