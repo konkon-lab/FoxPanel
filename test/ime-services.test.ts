@@ -50,15 +50,7 @@ test('语音输入：登记成 dictation 并发布状态；开始、停止交给
   assert.deepEqual(got, ['start', 'stop', 'standby', 'standby']);
 });
 
-test('语音输入：未提供 standby 时，登记转为待命时调用 stop；实现为带状态的对象时方法仍可正常调用', async t => {
-  const got: string[] = [];
-  const r = await loadServing(t, ctx => serveDictation(ctx, { start: () => { got.push('start'); }, stop: () => { got.push('stop'); } }));
-  r.activate('dictation');
-  await r.call('dictation', CALLER, 'start');
-  r.activate('dictation', false);
-  assert.deepEqual(got, ['start', 'stop']);
-
-  // 方法里用 this 的实现
+test('语音输入：实现为带状态的对象时，开始、停止、转为待命均以该对象为 this 调用', async t => {
   const dictation = {
     log: [] as string[],
     start(): void { this.log.push('start'); },
@@ -115,7 +107,7 @@ test('四个接口的提供侧仅接受主进程组件的调用：页面发出�
   const note = (what: string) => (): void => { got.push(what); };
   const r = await loadServing(t, ctx => {
     serveOutput(ctx, { send: note('send'), typing: note('typing'), clear: note('clear') });
-    serveDictation(ctx, { start: note('start'), stop: note('stop') });
+    serveDictation(ctx, { start: note('start'), stop: note('stop'), standby: note('standby') });
     serveTranslation(ctx, text => { got.push('translate'); return text; });
     serveSynthesizer(ctx, () => { got.push('synthesize'); return Promise.resolve({ audio: new Uint8Array(1), mime: 'audio/wav' }); });
   });

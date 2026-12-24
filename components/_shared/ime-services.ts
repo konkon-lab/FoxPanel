@@ -17,7 +17,7 @@ export interface Output {
 export interface Dictation {
   start(): void;      // 语音输入按钮按下
   stop(): void;       // 再次按下；未处于语音输入时调用亦不报错
-  standby?(): void;   // 该登记转为待命；未提供时调用 stop
+  standby(): void;    // 该登记转为待命
 }
 
 // 调用方发来的一句收窄；格式不对时为 null
@@ -41,13 +41,11 @@ export function serveOutput(ctx: MainContext, output: Output): Serving<OutputSta
   return serving;
 }
 
-// 登记成语音输入；忽略页面发起的调用。登记转为待命(不再是生效的提供者)时调用 standby，未提供时调用 stop
+// 登记成语音输入；忽略页面发起的调用。登记转为待命(不再是生效的提供者)时调用 standby
 export function serveDictation(ctx: MainContext, dictation: Dictation): Serving<DictationState> {
   const serving = ctx.relay.serve('dictation', processOnly({ start: () => dictation.start(), stop: () => dictation.stop() }, 'ignore'));
   serving.watch(on => {
-    if (on) return;
-    if (dictation.standby) dictation.standby();
-    else dictation.stop();
+    if (!on) dictation.standby();
   });
   serving.publish({});
   return serving;
