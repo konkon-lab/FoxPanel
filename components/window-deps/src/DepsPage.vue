@@ -375,17 +375,12 @@ svg {
   z-index: 10;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.85);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
   box-shadow: 0 0 0 1px var(--line);
   color: var(--text);
   font-size: 13px;
   pointer-events: none;
   transform: translate(12px, 12px);
   white-space: nowrap;
-}
-@media (prefers-color-scheme: dark) {
-  .tip {
-    background: rgba(29, 31, 36, 0.85);
-  }
 }
 </style>

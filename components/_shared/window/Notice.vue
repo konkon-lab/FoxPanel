@@ -22,16 +22,16 @@ defineProps<{ tone: 'ok' | 'info' | 'error' | 'warn' }>();
   overflow-wrap: anywhere;
 }
 .ok {
-  --bar: #5fbf4a;
+  --bar: var(--mark-ok);
 }
 .info {
-  --bar: #4a90d9;
+  --bar: var(--mark-info);
 }
 .error {
-  --bar: #d14343;
+  --bar: var(--error);
 }
 .warn {
-  --bar: #e0a83a;
+  --bar: var(--mark-warn);
 }
 .notice :deep(a),
 .notice :deep(.link) {

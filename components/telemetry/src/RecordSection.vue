@@ -55,7 +55,7 @@ const idText = (id: string): string => (shown.value ? id : MASK);
   color: var(--text-secondary);
 }
 .badge.on {
-  background: rgba(31, 122, 71, 0.12);
+  background: var(--success-soft);
   color: var(--success);
 }
 .value {

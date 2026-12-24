@@ -337,7 +337,7 @@ async function install(): Promise<void> {
   vertical-align: 2px;
 }
 .mark.installed {
-  background: color-mix(in srgb, var(--success) 12%, transparent);
+  background: var(--success-soft);
   color: var(--success);
 }
 .mark.updatable {
@@ -535,7 +535,7 @@ async function install(): Promise<void> {
   white-space: nowrap;
 }
 .tag.data {
-  background: color-mix(in srgb, var(--success) 12%, transparent);
+  background: var(--success-soft);
   color: var(--success);
 }
 .dl {

@@ -1,4 +1,6 @@
-// Naive UI 主题(浅色)：浅灰画布、白色卡片、蓝紫强调色、统一 6px 圆角。颜色和 style.css 的变量一致。
+// Naive UI 主题(浅色)：浅灰画布、白色卡片、蓝紫强调色、统一 6px 圆角。
+// Naive UI 要对颜色做计算，不能写 var()，因此写字面值；强调色、语义色、文字和表面的颜色与 style.css 的变量相同。
+// 日间的 borderColor(Naive UI 的输入框、按钮、下拉的边线)比 --control-border 深，两者是不同的颜色
 
 import type { GlobalThemeOverrides } from 'naive-ui';
 
@@ -43,7 +45,7 @@ export const themeOverrides: GlobalThemeOverrides = {
   },
 };
 
-// 夜间：盖在 Naive UI 深色主题上的颜色，与 style.css 一致
+// 夜间：盖在 Naive UI 深色主题上的颜色，与 style.css 的夜间变量相同，边线也相同
 export const darkOverrides: GlobalThemeOverrides = {
   common: {
     ...themeOverrides.common,

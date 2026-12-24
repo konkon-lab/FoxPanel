@@ -105,7 +105,7 @@ p {
   border-radius: 12px;
   font-size: 12px;
   white-space: nowrap;
-  background: rgba(31, 122, 71, 0.12);
+  background: var(--success-soft);
   color: var(--success);
 }
 .bar {

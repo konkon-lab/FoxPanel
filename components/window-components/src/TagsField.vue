@@ -71,7 +71,7 @@ const remove = (tag: number | string): void => emit('set', tags.value.filter(x =
   cursor: pointer;
 }
 .tag button:hover {
-  color: #d14343;
+  color: var(--error);
 }
 .tagin {
   width: 160px;

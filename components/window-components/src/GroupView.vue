@@ -177,7 +177,7 @@ const tagOf = (p: PackNode): string => t(p.main ? 'cp.pack.tagChildren' : 'cp.pa
 }
 .grip {
   margin-left: -8px;
-  color: #a3a7ae;
+  color: var(--icon-soft);
   cursor: grab;
   flex: none;
 }

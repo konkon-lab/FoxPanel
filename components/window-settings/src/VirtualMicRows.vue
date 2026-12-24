@@ -4,18 +4,15 @@
      显示内容见 mic-view.ts -->
 <script setup lang="ts">
 import { computed, useId } from 'vue';
-import { NButton, useThemeVars } from 'naive-ui';
+import { NButton } from 'naive-ui';
 import { t } from './i18n.ts';
 import { micCredit, micLines } from './mic-view.ts';
 import { install, micView, openSite, resetGain } from './virtual-mic.ts';
 
 const descId = useId();
 const noteId = useId();
-const theme = useThemeVars();
 const lines = computed(() => (micView.value ? micLines(micView.value) : null));
 const credit = computed(() => (micView.value ? micCredit(micView.value) : null));
-// 出错的颜色随主题而定(日间、夜间各一种)
-const look = computed(() => ({ '--bad': theme.value.errorColor }));
 
 // 安装
 function onInstall(): void {
@@ -29,7 +26,7 @@ function onGain(): void {
 </script>
 
 <template>
-  <div class="vm" :style="look">
+  <div class="vm">
     <template v-if="lines">
       <div class="row">
         <div class="text" aria-live="polite">
@@ -139,7 +136,7 @@ function onGain(): void {
   background: var(--warning-bg);
 }
 .tag.bad {
-  --tone: var(--bad);
+  --tone: var(--error);
 }
 /* 正在安装时的旋转指示 */
 .spin {
@@ -181,7 +178,7 @@ function onGain(): void {
   overflow-wrap: anywhere;
 }
 .notice.bad {
-  --bar: var(--bad);
+  --bar: var(--error);
 }
 .value {
   font: 400 13px Consolas, "Microsoft YaHei UI", monospace;

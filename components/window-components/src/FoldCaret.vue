@@ -25,7 +25,7 @@ const label = computed(() => t(props.open ? 'cp.fold' : 'cp.unfold', { name: pro
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: #a8abb2;
+  color: var(--icon-soft);
   cursor: pointer;
   transition: transform 0.15s;
 }

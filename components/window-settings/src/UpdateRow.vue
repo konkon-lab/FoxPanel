@@ -44,7 +44,7 @@ function onButton(): void {
   white-space: nowrap;
 }
 .badge.ok {
-  background: rgba(31, 122, 71, 0.12);
+  background: var(--success-soft);
   color: var(--success);
 }
 .badge.wait {

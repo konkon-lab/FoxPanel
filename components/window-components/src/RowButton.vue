@@ -29,6 +29,6 @@ defineProps<{ title: string; label?: string | undefined; disabled?: boolean | un
   border-color: transparent;
 }
 .mini.bare:hover {
-  color: #d14343;
+  color: var(--error);
 }
 </style>

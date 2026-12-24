@@ -92,7 +92,7 @@ function dropRoot(): void {
   background: var(--hover-bg);
 }
 .group.on {
-  background: #e9eaee;
+  background: var(--selected-bg);
   color: var(--accent);
 }
 .title {
@@ -103,10 +103,5 @@ function dropRoot(): void {
 }
 .none {
   padding: 12px 24px;
-}
-@media (prefers-color-scheme: dark) {
-  .group.on {
-    background: #2a2d35;
-  }
 }
 </style>

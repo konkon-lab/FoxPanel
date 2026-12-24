@@ -1,10 +1,10 @@
 // 把日志框、依赖图、设置页的虚拟麦克风一节、版本一行和配置项一行、新版本弹窗挂载到模拟渲染器上测试(fake-nodes.ts)。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window，所以组件在各测试里用 load() 加载；
-// 设置组件里的 naive-ui 也是这个文件(下面的 NButton、NModal、NInput、useThemeVars)。
+// 设置组件里的 naive-ui 也是这个文件(下面的 NButton、NModal、NInput)。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { defineComponent, h, markRaw, reactive, ref, shallowRef, type Ref } from 'vue';
+import { defineComponent, h, markRaw, reactive, ref, shallowRef } from 'vue';
 import type { WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
 import { comps } from '../components/_shared/window/components-service.ts';
@@ -50,8 +50,7 @@ export const fox = {
   },
 };
 
-// 设置组件用的 naive-ui：按钮画成 button 节点，类型和禁用记在属性上，禁用时点了不发 click(和真的一样)；弹窗显示时画成 modal 节点，其 onClose 相当于点击遮罩；
-// 主题的出错色是固定的
+// 设置组件用的 naive-ui：按钮画成 button 节点，类型和禁用记在属性上，禁用时点了不发 click(和真的一样)；弹窗显示时画成 modal 节点，其 onClose 相当于点击遮罩
 export const NButton = defineComponent({
   props: { type: { type: String, default: 'default' }, disabled: Boolean },
   emits: ['click'],
@@ -70,7 +69,6 @@ export const NModal = defineComponent({
 export const NInput = defineComponent({ props: { value: String }, render: () => h('input') });
 export const SettingControl = defineComponent({ props: ['owner', 'def', 'value', 'config', 'width'], render: () => h('control') });
 export const setConfig = (): void => undefined;
-export const useThemeVars = (): Ref<{ errorColor: string }> => ref({ errorColor: '#d03050' });
 
 registerHooks({
   resolve(specifier, context, nextResolve) {

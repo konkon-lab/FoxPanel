@@ -123,7 +123,7 @@ function edgeOf(g: TreeGroup): 'before' | 'after' | null {
 }
 .node.on,
 .group.on {
-  background: #e9eaee;
+  background: var(--selected-bg);
   color: var(--accent);
 }
 .node.off {
@@ -243,19 +243,12 @@ function edgeOf(g: TreeGroup): 'before' | 'after' | null {
   flex: none;
 }
 .led.ok {
-  background: #5fbf4a;
+  background: var(--mark-ok);
 }
 .led.idle {
-  background: #909399;
-  opacity: 0.5;
+  background: var(--dot-idle);
 }
 .led.err {
-  background: #d14343;
-}
-@media (prefers-color-scheme: dark) {
-  .node.on,
-  .group.on {
-    background: #2a2d35;
-  }
+  background: var(--error);
 }
 </style>

@@ -237,7 +237,7 @@ div.row.new {
 }
 .err {
   margin: 8px 20px 0;
-  color: #d14343;
+  color: var(--error);
   font-size: 12px;
 }
 footer {

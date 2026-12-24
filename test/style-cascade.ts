@@ -16,15 +16,18 @@ export interface Element { tag: string; traits: ReadonlySet<string> }
 // 组件的样式编译后，组件里的元素都带这个属性
 const SCOPE = 'data-v-part';
 
-// 样式文字中的各条规则，不含 @keyframes 和 @media 里的
-export function rulesOf(source: string): Rule[] {
+// 样式文字中的各条规则：media 为空时取最外层的，否则取该条件的 @media 里的；不含 @keyframes 里的
+export function rulesOf(source: string, media = ''): Rule[] {
   const rules: Rule[] = [];
   const { errors } = compileStyle({
     source, filename: 'style.css', id: SCOPE, scoped: false,
     postcssPlugins: [{
       postcssPlugin: 'collect',
-      Rule(rule: { selectors: string[]; nodes: Decl[]; parent: { type: string } }) {
-        if (rule.parent.type === 'root') rules.push({ selectors: rule.selectors, decls: rule.nodes.filter(n => n.type === 'decl') });
+      Rule(rule: { selectors: string[]; nodes: Decl[]; parent: { type: 'root' } | { type: 'atrule'; name: string; params: string } }) {
+        const { parent } = rule;
+        if (media ? parent.type === 'atrule' && parent.name === 'media' && parent.params === media : parent.type === 'root') {
+          rules.push({ selectors: rule.selectors, decls: rule.nodes.filter(n => n.type === 'decl') });
+        }
       },
     }],
   });

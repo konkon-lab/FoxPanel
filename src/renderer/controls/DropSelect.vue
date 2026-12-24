@@ -150,7 +150,7 @@ onBeforeUnmount(() => listen(false));
 .drop:focus-visible {
   outline: 0;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(79, 91, 213, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 .text {
   flex: 1;
