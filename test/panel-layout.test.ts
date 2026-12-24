@@ -4,7 +4,7 @@ import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import {
   anchorOf, ANCHORS, DEFAULT_OPTIONS, DEFAULT_SETTINGS, DISPLAY_LIMIT, dropPanel, emptyLayout, errorOf, failPanel, glances, grabDelayOf, HAND_GRAB_DELAY, HAND_METERS,
   isAnchor, isHand, isOpen, lockAll, metersOf, movable, place, quickKey, readLayout, readSettings, reset, retryAll, setOpen, setPanel, shownSet, storedOf, stowAll, summon,
-  toggleAll, viewOf, withCatalog, type DisplaySettings, type Layout, type PanelRecord, type Pose,
+  toggleAll, viewOf, withCatalog, type DisplaySettings, type DisplayStatus, type Layout, type PanelRecord, type Pose,
 } from '../components/_shared/panels/layout.ts';
 
 // 面板目录的一项
@@ -25,6 +25,9 @@ const SET: DisplaySettings = { ...DEFAULT_SETTINGS, quick: ['a.kb', 'a.clock'] }
 const FRESH: PanelRecord = { open: true, pinned: false, locked: false, meters: null, anchor: 'world', glance: false, pose: null };
 const POSE: Pose = [1, 0, 0, 0.1, 0, 1, 0, 1.3, 0, 0, 1, -0.6];
 const OTHER: Pose = [0, 0, 1, -0.4, 0, 1, 0, 1.5, -1, 0, 0, -0.5];
+
+// 已连接的显示方，未进入手柄输入
+const LINKED: DisplayStatus = { display: 'x', connected: true, pad: null };
 
 const shown = (layout: Layout): string[] => shownSet(layout, SET);
 // 目录为 LIST、总开关未处于收起状态的布局
@@ -354,7 +357,7 @@ test('同时显示的上限：已打开的面板超过上限时仅显示目录�
   const layout = withCatalog(emptyLayout(false), list);
   assert.deepEqual(shownSet(layout, four), ['a.p1', 'a.p2', 'a.p3', 'a.p4']);
   // 均视为已打开，后两块未显示
-  const state = viewOf(layout, list, four, { display: 'x', connected: true });
+  const state = viewOf(layout, list, four, LINKED);
   assert.deepEqual([state.limit, state.panels.map(p => `${p.open} ${p.visible}`)], [4, ['true true', 'true true', 'true true', 'true true', 'true false', 'true false']]);
   // 关闭靠前的一块：后续面板递补
   const closed = setOpen(layout, four, 'a.p2', false);
@@ -396,7 +399,7 @@ test('出错停用：视为关闭并附原因，记录中的 open 和存档内�
   assert.deepEqual(storedOf(failed), storedOf(layout));
   assert.equal(failPanel(failed, 'a.kb', 'overlay did not show'), failed);
   assert.equal(failPanel(layout, 'a.none', 'x'), layout);                 // 不记录目录外的面板
-  const view = viewOf(failed, LIST, SET, { display: 'x', connected: true }).panels[0];
+  const view = viewOf(failed, LIST, SET, LINKED).panels[0];
   assert.deepEqual([view?.open, view?.visible, view?.error], [false, false, 'overlay did not show']);
   // 出错的不占同时显示的名额
   const tight: DisplaySettings = { ...SET, limit: 4, quick: [null, null] };
@@ -608,7 +611,7 @@ test('发布的状态：按目录顺序每块面板一项，含实际宽度、�
   layout = setPanel(layout, list, 'a.clock', { pinned: true });
   layout = lockAll(toggleAll(failPanel(layout, 'a.wrist', 'page process gone')), true);
   const settings: DisplaySettings = { options: { ...DEFAULT_OPTIONS, snap: false }, limit: 6, quick: ['a.kb', 'a.clock'] };
-  const state = viewOf(layout, list, settings, { display: { en: 'Desktop' }, connected: true });
+  const state = viewOf(layout, list, settings, { ...LINKED, display: { en: 'Desktop' } });
   assert.deepEqual(state, {
     display: { en: 'Desktop' }, connected: true, stowed: true, locked: true, limit: 6,
     options: { blockInput: true, grabDelay: 0.15, stretch: true, snap: false, recenter: 'away' },
@@ -621,21 +624,22 @@ test('发布的状态：按目录顺序每块面板一项，含实际宽度、�
         meters: 0.5, minMeters: 0.1, maxMeters: 2, quick: 0, error: 'page process gone',
       },
     ],
-    controller: null,
+    controller: null, pad: null,
   });
-  // 显示方提供已连接手柄的种类时原样发布
-  assert.equal(viewOf(layout, list, settings, { display: 'x', connected: true, controller: 'index' }).controller, 'index');
+  // 已连接手柄的种类、正处于手柄输入的面板原样发布
+  const typing = viewOf(layout, list, settings, { ...LINKED, controller: 'index', pad: 'a.pad' });
+  assert.deepEqual([typing.controller, typing.pad], ['index', 'a.pad']);
   // 恢复后不视为收起，出错的面板重试
-  const restored = viewOf(toggleAll(layout), list, settings, { display: 'x', connected: true });
+  const restored = viewOf(toggleAll(layout), list, settings, LINKED);
   assert.deepEqual([restored.stowed, restored.panels.map(p => p.visible), restored.panels.map(p => p.error)], [false, [true, true, true, true], [undefined, undefined, undefined, undefined]]);
   // 显示方未连接：已打开的面板同样不视为正在显示
-  assert.deepEqual(viewOf(toggleAll(layout), list, settings, { display: 'x', connected: false }).panels.map(p => `${p.open} ${p.visible}`), [
+  assert.deepEqual(viewOf(toggleAll(layout), list, settings, { ...LINKED, connected: false }).panels.map(p => `${p.open} ${p.visible}`), [
     'true false', 'true false', 'true false', 'true false',
   ]);
   // 两个快捷位指向同一块：算 1 号
-  assert.deepEqual(viewOf(layout, list, { ...settings, quick: ['a.notes', 'a.notes'] }, { display: 'x', connected: true }).panels.map(p => p.quick), [0, 0, 1, 0]);
+  assert.deepEqual(viewOf(layout, list, { ...settings, quick: ['a.notes', 'a.notes'] }, LINKED).panels.map(p => p.quick), [0, 0, 1, 0]);
   // 目录中存在而布局中无记录的面板：关闭，使用清单的默认宽度
-  const partial = viewOf(withCatalog(emptyLayout(false), [KB]), [KB, CLOCK], SET, { display: 'x', connected: true });
+  const partial = viewOf(withCatalog(emptyLayout(false), [KB]), [KB, CLOCK], SET, LINKED);
   assert.deepEqual(partial.panels.map(p => `${p.id} ${p.open} ${p.visible} ${p.meters}`), ['a.kb true true 0.8', 'a.clock false false 0.5']);
 });
 
@@ -791,19 +795,18 @@ test('移至面前不影响附着面板：留在空间中的面板清除位置�
 
 test('发布的状态：包含附着位置和抬手显示(依记录而非清单)；显示方报告当前未显示的面板 visible 为假，open 不变', () => {
   const layout = setPanel(setPanel(mixed(), MIXED, 'a.hud', { anchor: 'world' }), MIXED, 'a.clock', { anchor: 'right' });
-  const status = { display: 'x', connected: true };
-  const state = viewOf(layout, MIXED, SET, status);
+  const state = viewOf(layout, MIXED, SET, LINKED);
   assert.deepEqual(state.panels.map(p => [p.id, p.anchor, p.glance, p.locked, p.meters, p.visible]), [
     ['a.kb', 'world', false, false, 0.8, true], ['a.clock', 'right', true, true, 0.3, true], ['a.wrist', 'left', true, true, 0.12, true],
     ['a.hud', 'world', false, false, 0.5, true], ['a.palm', 'right', false, true, 0.5, true],
   ]);
   // 附着设备不可用或未抬手的面板：未显示，仍视为打开
-  const away = viewOf(layout, MIXED, SET, { ...status, hidden: ['a.wrist', 'a.clock', 'a.none'] });
+  const away = viewOf(layout, MIXED, SET, { ...LINKED, hidden: ['a.wrist', 'a.clock', 'a.none'] });
   assert.deepEqual(away.panels.map(p => `${p.open} ${p.visible}`), ['true true', 'true false', 'true false', 'true true', 'true true']);
-  assert.deepEqual(viewOf(layout, MIXED, SET, { ...status, hidden: [] }), state);
+  assert.deepEqual(viewOf(layout, MIXED, SET, { ...LINKED, hidden: [] }), state);
   // 未连接时均不显示
-  assert.deepEqual(viewOf(layout, MIXED, SET, { display: 'x', connected: false, hidden: ['a.wrist'] }).panels.map(p => p.visible), [false, false, false, false, false]);
+  assert.deepEqual(viewOf(layout, MIXED, SET, { ...LINKED, connected: false, hidden: ['a.wrist'] }).panels.map(p => p.visible), [false, false, false, false, false]);
   // 目录里有、布局没见过的面板：照清单的值
-  const partial = viewOf(withCatalog(emptyLayout(false), [KB]), [KB, WRIST], SET, status).panels[1];
+  const partial = viewOf(withCatalog(emptyLayout(false), [KB]), [KB, WRIST], SET, LINKED).panels[1];
   assert.deepEqual([partial?.open, partial?.anchor, partial?.glance, partial?.locked], [false, 'left', true, false]);
 });

@@ -50,6 +50,9 @@ export interface PanelsState {
   options: DisplayOptions;
   panels: PanelView[];             // 面板目录里的每一块，按组件顺序
   controller: ControllerKind | null;   // 已连接手柄的种类；未连接、没有手柄或显示方不区分种类时为 null
+  // 手柄输入期间为手柄输入面板(清单声明了 panel.pieces)的 id；未进入手柄输入、显示方没有手柄输入时为 null。
+  // 手柄输入面板不在 panels 中
+  pad: string | null;
 }
 
 // 手柄的种类：touch = Meta(Oculus) Touch 和按键布局相同的 PICO 手柄，index = Valve Index，vive = HTC Vive，other = 其他

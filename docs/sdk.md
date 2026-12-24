@@ -698,6 +698,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | `options` | 显示方的选项(`DisplayOptions`)：`blockInput`(指着或抓着面板时屏蔽游戏按键)、`grabDelay`(抓取延迟，0 / 0.15 / 0.4 秒；附着在手上的面板固定 0.4 秒)、`stretch`(双手缩放)、`snap`(松手时摆正)、`recenter`(面板由不显示变成显示时的摆放：`never` / `away` / `always`；仅作用于留在空间中的面板) |
 | `panels` | 面板目录里的每一块(`PanelView`)，按组件顺序。手柄输入面板(清单声明了 `panel.pieces`)仅在手柄输入期间显示，不包含在内 |
 | `controller` | 已连接手柄的种类(`ControllerKind`)：`touch`(Meta / Oculus Touch，和按键布局相同的 PICO 手柄)、`index`(Valve Index)、`vive`(HTC Vive)、`other`；未连接、没有手柄或显示方不区分种类时为 `null` |
+| `pad` | 手柄输入期间为手柄输入面板的 id，与自己的组件 id 比较即可得知本组件的面板是否处于手柄输入；未进入手柄输入、显示方没有手柄输入(开发用的显示方)时为 `null`。没有生效的显示方时整个状态为 `null`，同样不处于手柄输入 |
 
 每块面板(`PanelView`)：
 

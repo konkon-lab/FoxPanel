@@ -1,11 +1,10 @@
 // 手柄输入面板的根组件：显示方仅在手柄输入期间显示此页(切分为按键牌、轮盘、输入栏)，手柄的按键和右摇杆经 ctx.panel.onSignal 传入，收窄后使用。
-// 语言的切换由主进程部分执行，此处仅通知显示状态；规则在 flow.ts，画面在 view.ts。
+// 语言的切换由主进程部分执行(main.ts)；规则在 flow.ts，画面在 view.ts。
 
 import { shallowRef, watch, watchEffect } from 'vue';
 import type { CandidateItem, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { readPad } from '../../_shared/pad.ts';
 import { errorText } from '../../_shared/util.ts';
-import { ASK, SHOWN } from './channels.ts';
 import { composing, FLOW, needed, padInput, sceneOf, t9Of, type Flow, type KbView } from './flow.ts';
 import { hostOf } from './state.ts';
 import { mountView } from './view.ts';
@@ -81,19 +80,13 @@ export default {
         for (const a of step.acts) kb.act(a);
       });
 
-      // 显示、隐藏时重置状态，并通知主进程部分切换语言；页面加载时同样通知一次(重载可能发生在手柄输入期间)
-      const tell = (): void => ctx.bus.send(SHOWN, ctx.panel.visible);
-      const stopShow = watch(() => ctx.panel.visible, () => {
-        flow.value = FLOW;
-        tell();
-      }, { immediate: true });
-      const stopAsk = ctx.bus.on(ASK, tell);
+      // 显示、隐藏时重置状态
+      const stopShow = watch(() => ctx.panel.visible, () => { flow.value = FLOW; });
 
       return () => {
         stopDraw();
         stopPad();
         stopShow();
-        stopAsk();
       };
     }));
   },

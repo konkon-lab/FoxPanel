@@ -359,6 +359,22 @@ test('远程服务 panels：状态包含已连接手柄的种类(有模型名后
   assert.equal(rig.handle.sent.filter(c => c.kind === 'bindings').length, 1);
 });
 
+test('远程服务 panels：进入手柄输入时状态的 pad 为手柄输入面板的 id，退出、断开时为 null；进入和退出各发布一次', t => {
+  const rig = padShown(t);
+  const before = rig.published.length;
+  const pads = (): (string | null)[] => rig.published.slice(before).map(s => s.pad);
+  assert.equal(rig.panels.pad, null);
+  enter(rig);
+  rig.frame(5);
+  assert.deepEqual(pads(), ['a.pad']);
+  leave(rig);
+  assert.deepEqual(pads(), ['a.pad', null]);
+  enter(rig);
+  assert.equal(rig.panels.pad, 'a.pad');
+  rig.session.stop();
+  assert.deepEqual([rig.panels.pad, rig.panels.connected], [null, false]);
+});
+
 test('显示：手柄输入面板移除后关闭页面、拿掉悬浮层并退出手柄输入', t => {
   const rig = padShown(t);
   enter(rig);
@@ -366,6 +382,7 @@ test('显示：手柄输入面板移除后关闭页面、拿掉悬浮层并退�
   rig.padPanel = null;
   rig.frame(2);
   assert.deepEqual([rig.page('a.pad').closed, pieces(rig), notes(rig)], [true, [undefined, undefined, undefined, undefined], ['pad: on', 'pad: off (lost)']]);
+  assert.equal(rig.panels.pad, null);
   rig.session.stop();
 });
 
@@ -401,13 +418,14 @@ test('出错：页面打开即失败时每隔 1 秒重试一次，3 次后停用
   rig.session.stop();
 });
 
-test('出错：手柄输入期间停用时退出手柄输入，恢复主动作集', t => {
+test('出错：页面在手柄输入期间出错时暂停后重试，仍处于手柄输入；停用时退出手柄输入，恢复主动作集，状态的 pad 为 null', t => {
   const rig = padShown(t);
   enter(rig);
   for (let i = 0; i < 3; i++) {
+    assert.equal(rig.panels.pad, 'a.pad');
     rig.page(PAD.id).report('failed', 'crashed');
     rig.frame(SECOND);
   }
-  assert.deepEqual([warns(rig).at(-1), notes(rig), sets(rig)], [STOPPED, ['pad: on', 'pad: off (lost)'], '/actions/main']);
+  assert.deepEqual([warns(rig).at(-1), notes(rig), sets(rig), rig.panels.pad], [STOPPED, ['pad: on', 'pad: off (lost)'], '/actions/main', null]);
   rig.session.stop();
 });

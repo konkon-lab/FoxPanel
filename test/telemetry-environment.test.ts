@@ -15,7 +15,7 @@ test('设备环境不包含显卡标识、主机名和精确内存', () => {
 });
 
 test('头显只使用已知的型号，未连接或自定义设备名不能泄露标识', () => {
-  const state = viewOf(emptyLayout(false), [], readSettings({}), { display: 'display', connected: true });
+  const state = viewOf(emptyLayout(false), [], readSettings({}), { display: 'display', connected: true, pad: null });
   assert.equal(headsetModel(null), '');
   assert.equal(headsetModel({ ...state, headset: 'Meta Quest 3S serial 12345' }), 'Quest 3S');
   const models = ['Index', 'Oculus Quest2', 'Oculus Quest3', 'VIVE_Pro MV', 'Vive. MV', 'PICO 4 Ultra', 'my index 42'].map(headset => headsetModel({ ...state, headset }));

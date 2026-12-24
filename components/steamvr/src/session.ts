@@ -124,6 +124,11 @@ export class Session {
     return model ? controllerKind(model) : null;
   }
 
+  // 正处于手柄输入的手柄输入面板的 id；未连接、未进入手柄输入时为 null
+  get padId(): string | null {
+    return this.live && this.pad.on ? this.deps.padPanel()?.id ?? null : null;
+  }
+
   // 面板空间
   private get space(): XrSpace {
     return this.deps.follow ? 'anchored' : 'standing';

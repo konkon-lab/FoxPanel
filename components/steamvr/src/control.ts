@@ -42,6 +42,7 @@ export interface ControlDeps {
   list(): readonly PanelInfo[];                      // 面板目录
   connected(): boolean;                              // 是否已连接 SteamVR
   controller(): ControllerKind | null;               // 已连接手柄的种类
+  pad(): string | null;                              // 正处于手柄输入的手柄输入面板的 id；未进入手柄输入时为 null
   bindings(): void;                                  // 打开 SteamVR 的手柄按键绑定界面
   report(connected: boolean, shown: number): void;   // 连接状态和显示着的面板数变了(状态栏)
 }
@@ -54,6 +55,7 @@ export class Control implements Board {
   private dirty = true;                                  // 有还没发布的改动
   private hidden: readonly string[] = [];                // 该显示而这一刻没在显示的面板
   private controller: ControllerKind | null = null;      // 最近一次发布的手柄种类
+  private pad: string | null = null;                     // 最近一次发布的处于手柄输入的面板
   private stored: StoredLayout;                        // 最近一次保存(或读取)的布局
   private timer: NodeJS.Timeout | undefined;             // 延迟保存的计时器
 
@@ -130,15 +132,17 @@ export class Control implements Board {
     if (!this.deps.connected()) this.flush();
   }
 
-  // 布局有改动或已连接手柄的种类变化时发布
+  // 布局有改动、已连接手柄的种类变化、进入或退出手柄输入时发布
   flush(): void {
     const controller = this.deps.controller();
-    if (!this.dirty && controller === this.controller) return;
+    const pad = this.deps.pad();
+    if (!this.dirty && controller === this.controller && pad === this.pad) return;
     this.dirty = false;
     this.controller = controller;
+    this.pad = pad;
     const connected = this.deps.connected();
     const { hidden } = this;
-    const state = viewOf(this.layout, this.list, this.settings, { display: this.deps.display, connected, hidden, controller });
+    const state = viewOf(this.layout, this.list, this.settings, { display: this.deps.display, connected, hidden, controller, pad });
     const headset = connected && this.deps.headset?.();
     this.serving.publish(headset ? { ...state, headset } : state);
     this.deps.report(connected, connected ? shownSet(this.layout, this.settings).filter(id => !hidden.includes(id)).length : 0);

@@ -101,6 +101,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       list: () => plainPanels(ctx.panels.list),
       connected: () => live.connected,
       controller: () => live.controller,
+      pad: () => live.padId,
       bindings: () => live.openBindings(),
       headset: () => live.headset,
       report,

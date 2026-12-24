@@ -409,6 +409,7 @@ export interface DisplayStatus {
   connected: boolean;
   hidden?: readonly string[];   // 这些面板 id 这一刻没在显示：附着的设备不在，或抬手才显示的没朝向眼睛
   controller?: ControllerKind | null;   // 已连接手柄的种类；未指定时为 null
+  pad: string | null;           // 正处于手柄输入的手柄输入面板的 id；未进入手柄输入时为 null
 }
 
 // 布局加面板目录加设置 → 远程服务 panels 的状态，按目录的顺序一块一项。
@@ -430,6 +431,6 @@ export function viewOf(layout: Layout, list: readonly PanelInfo[], settings: Dis
   });
   return {
     display: status.display, connected: status.connected, stowed: layout.stash.length > 0,
-    locked: layout.locked, limit: settings.limit, options: settings.options, panels, controller: status.controller ?? null,
+    locked: layout.locked, limit: settings.limit, options: settings.options, panels, controller: status.controller ?? null, pad: status.pad,
   };
 }

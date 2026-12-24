@@ -420,6 +420,7 @@ export class Rig {
       list: () => this.list,
       connected: () => this.session.connected,
       controller: () => this.session.controller,
+      pad: () => this.session.padId,
       bindings: () => this.session.openBindings(),
       headset: () => this.session.headset,
       report: (connected, shown) => { this.status.push(connected ? `ok ${shown}` : 'idle'); },
