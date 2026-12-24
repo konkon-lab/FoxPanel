@@ -190,24 +190,3 @@ test('主窗口的内容安全策略：只放行自己和 fox://，没有外站�
   // 联网的指令没有另写，落到 default-src
   assert.equal(rules.has('connect-src'), false);
 });
-
-test('公共样式：弹层里自己写了 lang 的元素按输入语言选字体(四种语言都有)；根元素里的只有日文、韩文另选', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'src', 'panel', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const fontOf = (selector: string): string => {
-    const at = css.split('}').find(block => block.split('{')[0]?.split(',').some(s => s.trim() === selector));
-    return /font-family:\s*([^;]+);/.exec(at ?? '')?.[1] ?? '';
-  };
-  assert.match(fontOf("#overlay [lang='zh-Hans']"), /^'Noto Sans SC', 'Microsoft YaHei UI'/);
-  assert.match(fontOf("#overlay [lang='zh-Hant']"), /^'Noto Sans TC', 'Microsoft JhengHei UI'/);
-  assert.match(fontOf("#overlay [lang='ja']"), /^'Noto Sans JP'/);
-  assert.match(fontOf("#overlay [lang='ko']"), /^'Noto Sans KR'/);
-  // 主题根上按界面语言选的字体和弹层里按输入语言选的是同一套
-  assert.equal(fontOf("#overlay [lang='zh-Hans']"), fontOf('.fox-theme'));
-  assert.equal(fontOf("#overlay [lang='zh-Hant']"), fontOf(".fox-theme[lang='zh-Hant']"));
-  assert.equal(fontOf("#overlay [lang='ja']"), fontOf(".fox-theme[lang='ja']"));
-  assert.equal(fontOf("#overlay [lang='ko']"), fontOf(".fox-theme[lang='ko']"));
-  // 根元素里的后代：两种中文不单独指定(键帽字体随界面语言)
-  assert.equal(fontOf(".fox-panel [lang='zh-Hans']"), '');
-  assert.equal(fontOf(".fox-panel [lang='zh-Hant']"), '');
-  assert.notEqual(fontOf(".fox-panel [lang='ja']"), '');
-});

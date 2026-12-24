@@ -40,6 +40,20 @@ test('皮肤的 .fox-theme .key：在根组件和弹层里均改变按键的圆�
   }
 });
 
+test('字体：元素自己的 lang 为简体、繁体、日文、韩文时用该语言的字体，根组件、弹层和画布页面里相同，与界面语言为该语言时的根元素一致；其他语言用外层的', () => {
+  const fontOf = (chain: Element[]): string => styleOf(HOST, chain, 'font-family');
+  const root = (lang: string): Element[] => elements('div#root.fox-panel.fox-theme', `[lang='${lang}']`);
+  const FONTS = { 'zh-Hans': 'Noto Sans SC', 'zh-Hant': 'Noto Sans TC', ja: 'Noto Sans JP', ko: 'Noto Sans KR' };
+  for (const [lang, font] of Object.entries(FONTS)) {
+    assert.equal(fontOf(root(lang)).split(',')[0], `'${font}'`, lang);
+    for (const [name, outer] of [['根组件', PART], ['弹层', LAYER], ['画布页面', CANVAS]] as const) {
+      assert.equal(fontOf([...outer, ...elements('div.bar', `[lang='${lang}']`)]), fontOf(root(lang)), `${name} ${lang}`);
+    }
+  }
+  assert.equal(fontOf(root('en')), fontOf(root('zh-Hans')));
+  assert.equal(fontOf([...PART, ...elements('div.bar', "[lang='en']")]), '');
+});
+
 test('部件元素的尺寸：公共样式中各插槽的部件均填满插槽；经典外壳的侧栏按钮按内容大小，其余插槽不受影响', () => {
   const size = (rules: Parameters<typeof styleOf>[0], chain: Element[]): string[] => ['width', 'height'].map(p => styleOf(rules, chain, p));
   const shell = [...HOST, ...partRules('components/shell-classic/src/Shell.vue')];

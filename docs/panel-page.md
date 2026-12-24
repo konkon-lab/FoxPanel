@@ -140,16 +140,17 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - 组件可用的类：`.card`(卡片)、`.key`(按键，按下时换底色并下沉 1px)、`.icon-btn`(44 × 44 的图标按钮)、`.fox-notice`(提示框)。
 - 根组件和弹层里的 `<button>` 没有边框、内边距和底色，字体和文字颜色随外层。这份默认外观的优先级只有一个元素选择器，组件写一个类即可覆盖，不需要 `!important`；三个公共类在根组件和弹层里优先级相同，皮肤的 `.fox-theme .key` 在两处均生效。
 - 页面背景是透明的，根组件没画到的地方在 VR 中呈透明。
-- 字体按元素的 `lang` 属性选：
+- 字体按元素自己的 `lang` 属性选，根组件、弹层和画布页面里是同一套规则：
 
 | `lang` | 字体 |
 |---|---|
-| 其他 | Noto Sans SC、Microsoft YaHei UI、Segoe UI |
+| `zh-Hans` | Noto Sans SC、Microsoft YaHei UI、Segoe UI |
 | `zh-Hant` | Noto Sans TC、Microsoft JhengHei UI、Segoe UI |
 | `ja` | Noto Sans JP、Yu Gothic UI、Meiryo UI、Microsoft YaHei UI、Segoe UI |
 | `ko` | Noto Sans KR、Malgun Gothic、Microsoft YaHei UI、Segoe UI |
+| 其他 | 外层元素的；`#root`、`#overlay` 自己是其他语言时与 `zh-Hans` 相同 |
 
-- 宿主把 `<html>`、`#root`、`#overlay` 的 `lang` 设成界面语言。组件要让自己的内容用别的语言的字形时，在自己的元素上写 `lang`：`#root` 里面带 `lang` 的元素只有 `ja`、`ko` 另选字体；`#overlay` 里面带 `lang` 的元素四种都按它选。
+- 宿主把 `<html>`、`#root`、`#overlay` 的 `lang` 设成界面语言。组件要让自己的内容用别的语言的字形时，在自己的元素上写 `lang`。皮肤在 `.fox-theme` 上写的字体不进入带这四种 `lang` 的元素，要一并更换时另写 `.fox-theme [lang='zh-Hans']` 这样的规则。
 
 按键音在 `src/panel/click.ts`，计划的 `sound` 为真时才装：页面里任何没被禁用的 `<button>` 按下鼠标时响一声。波形在第一次按键时生成两段，普通键 45 毫秒、大键 60 毫秒，之后反复播放；每次播放速度在 0.94–1.06 倍之间随机，音量是 0.4(普通键)和 0.5(大键)。按钮带 `data-strong` 属性时用大键音。清单没写 `sound` 的面板，窗口是静音的。
 
@@ -196,7 +197,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 - `ctx.kb.candidateSlice(after, limit?)` 往后续取候选(状态里的 `candidatesNext` 不是 `null` 时候选没给全)，等输入法的结果。结果里的 `next` 仍是 `after` 时按已取完处理，交给部件的是 `null`(`external.ts` 的 `readSlice`)。
 - `ctx.kb.setOutput(id, on)` 等于发 `{ kind: 'output', id, on }`。
 - 输入法组件的清单 `requires` 里写着 `output`、`dictation`、`translation`、`keyboard-engine`，它的页面部分在这一页里，所以这一页的组件也可访问这四个名称。它们的提供方仅接受主进程组件发的调用：页面直接调发送、语音输入、翻译、外接输入引擎不起作用，发送、开始或停止语音输入、按键、选候选通过 `ctx.kb.act` 实现。
-- 输入语言的字形：候选栏、展开的候选、输入框各自把输入语言(当前模式的 `lang`)写在自己元素的 `lang` 上。候选栏和输入框在 `#root` 里，只在输入语言是日文、韩文时换字体；展开的候选在弹层里，四种语言都按输入语言选字体(繁体模式用繁体字体)。
+- 输入语言的字形：候选栏、展开的候选、输入框各自把输入语言(当前模式的 `lang`)写在自己元素的 `lang` 上，三处均按它选字体(繁体模式用繁体字体)；英文没有专用字体，用界面语言的。
 
 状态的字段、操作的种类见 [SDK](sdk.md)，类型在 `sdk/keyboard.ts`；输入法组件怎么处理每个操作见 [输入法](input-method.md)。
 

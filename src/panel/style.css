@@ -33,7 +33,6 @@ html.fox-preview {
   --knob: #ffffff;
   --gap: 6px;
   color: var(--text);
-  font-family: 'Noto Sans SC', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
   font-size: 14px;
 }
 .fox-panel {
@@ -41,22 +40,22 @@ html.fox-preview {
   box-sizing: border-box;
   overflow: hidden;
 }
-/* 弹层里的元素自己写了 lang(输入语言和界面语言不同时)：按它选字体 */
-#overlay [lang='zh-Hans'] {
+/* 字体按元素自己的 lang 选：根元素和弹层容器的 lang 是界面语言，里面的元素可另写(如输入语言)；
+   界面语言没有专用字体时用第一条的，里面的元素没有专用字体时用外层的 */
+.fox-theme,
+.fox-theme [lang='zh-Hans'] {
   font-family: 'Noto Sans SC', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
 }
 .fox-theme[lang='zh-Hant'],
-#overlay [lang='zh-Hant'] {
+.fox-theme [lang='zh-Hant'] {
   font-family: 'Noto Sans TC', 'Microsoft JhengHei UI', 'Segoe UI', sans-serif;
 }
 .fox-theme[lang='ja'],
-.fox-panel [lang='ja'],
-#overlay [lang='ja'] {
+.fox-theme [lang='ja'] {
   font-family: 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo UI', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
 }
 .fox-theme[lang='ko'],
-.fox-panel [lang='ko'],
-#overlay [lang='ko'] {
+.fox-theme [lang='ko'] {
   font-family: 'Noto Sans KR', 'Malgun Gothic', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
 }
 .fox-theme.dark {
