@@ -674,7 +674,7 @@ test('面板页面发来的调用：组件管理的通道都不处理；组件�
   t.after(() => senders.remove(PANEL));
   refused.length = 0;
   const names = Object.keys(IPC) as (keyof typeof IPC)[];
-  const closed = [...electron.handlers.keys()].filter(channel => !names.some(n => IPC[n] === channel && POLICY[n].includes('panel')));
+  const closed = [...electron.handlers.keys()].filter(channel => !names.some(n => IPC[n] === channel && POLICY[n].kinds.includes('panel')));
   for (const channel of [IPC.compList, IPC.compRemove, IPC.compSet, IPC.compSecret, IPC.compSecretReveal, IPC.compNpm, IPC.compInstall, IPC.windowPlan, IPC.marketSearch]) assert.ok(closed.includes(channel), channel);
   for (const channel of closed) await assert.rejects(invokeFrom(PANEL, channel, 'test.clock'), /不允许调用/, channel);
   assert.equal(refused.length, closed.length);

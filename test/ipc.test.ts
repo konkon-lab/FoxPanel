@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createIpc, HEARD_CHANNEL, OWN_CHANNEL, OWN_COMPONENT, OWN_REMOTE, POLICY, type Channel, type Ipc, type IpcEvent, type IpcHandler } from '../src/main/ipc.ts';
+import { createIpc, POLICY, type Channel, type ChannelPolicy, type Ipc, type IpcEvent, type IpcHandler } from '../src/main/ipc.ts';
 import { SENDER_KINDS, Senders, type SenderKind } from '../src/main/senders.ts';
 import { IPC, PAGE_IPC } from '../src/shared/types.ts';
 
@@ -72,6 +72,18 @@ const GRANTED: Record<string, readonly Name[]> = {
   'window,media,panel,canvas': ['storageCall', 'busSend', 'logWrite'],
 };
 
+// 主窗口以外的页面能调用的通道，第一个参数各按哪一种核对(空 = 不核对)
+const CHECKED: Record<string, readonly Name[]> = {
+  '': ['stateList', 'setDark', 'hide', 'resize', 'plan', 'look'],
+  'component': ['storageCall', 'logWrite'],
+  'send': ['busSend'],
+  'listen': ['busListen'],
+  'remote': ['relayUse', 'relayCall'],
+};
+
+// 只限定页面的权限
+const only = (...kinds: SenderKind[]): ChannelPolicy => ({ kinds, first: null });
+
 test('通道名：PAGE_IPC 和 IPC 同名的键是同一个通道，不同名的键对应各自独立的通道', () => {
   const ipcNames: Record<string, string> = IPC;
   const pageNames: Record<string, string> = PAGE_IPC;
@@ -83,16 +95,16 @@ test('通道名：PAGE_IPC 和 IPC 同名的键是同一个通道，不同名的
   assert.equal(new Set(channels).size, NAMES.length);
 });
 
-test('策略表：IPC 和 PAGE_IPC 的每个通道都有一条，给的页面和约定的一致', () => {
+test('策略表：IPC 和 PAGE_IPC 的每个通道都有一条，给的页面和约定的一致；主窗口以外的页面能调用的通道，第一个参数的核对方式和约定的一致', () => {
   assert.deepEqual(Object.keys(POLICY).sort(), [...NAMES].sort());
   assert.deepEqual(Object.values(GRANTED).flat().sort(), [...NAMES].sort());
   for (const [kinds, names] of Object.entries(GRANTED)) {
-    for (const name of names) assert.equal(SENDER_KINDS.filter(k => POLICY[name].includes(k)).join(','), kinds, name);
+    for (const name of names) assert.equal(SENDER_KINDS.filter(k => POLICY[name].kinds.includes(k)).join(','), kinds, name);
   }
-  assert.deepEqual([...OWN_COMPONENT].sort(), [IPC.logWrite, IPC.storageCall].sort());
-  assert.deepEqual([...OWN_CHANNEL], [IPC.busSend]);
-  assert.deepEqual([...HEARD_CHANNEL], [IPC.busListen]);
-  assert.deepEqual([...OWN_REMOTE].sort(), [IPC.relayCall, IPC.relayUse].sort());
+  assert.deepEqual(Object.values(CHECKED).flat().sort(), NAMES.filter(n => POLICY[n].kinds.some(k => k !== 'window')).sort());
+  for (const [first, names] of Object.entries(CHECKED)) {
+    for (const name of names) assert.equal(POLICY[name].first ?? '', first, name);
+  }
 });
 
 test('每个通道对每种页面：在名单里的处理，不在的和没登记的窗口不处理', () => {
@@ -101,13 +113,19 @@ test('每个通道对每种页面：在名单里的处理，不在的和没登�
     const calls: string[] = [];
     r.ipc.handle(`h:${name}`, POLICY[name], () => calls.push('handle'));
     r.ipc.on(`o:${name}`, POLICY[name], () => { calls.push('on'); });
-    // 带组件 id、总线频道、远程服务名的通道在后面的测试里；这里的通道名不在 OWN_COMPONENT、OWN_CHANNEL、OWN_REMOTE 里，参数不影响结果
+    // 第一个参数用这种页面可以使用的值；不可以使用的值在后面的测试里
+    const { first, kinds } = POLICY[name];
+    const usable = (kind: SenderKind): unknown[] => {
+      if (first === null) return [];
+      if (first === 'remote') return [kind === 'window' ? SHELL_REMOTE : REMOTE[kind]];
+      return [first === 'component' ? OWN[kind] : `${OWN[kind]}/x`];
+    };
     for (const kind of SENDER_KINDS) {
       calls.length = 0;
-      const ok = POLICY[name].includes(kind);
-      if (ok) r.fire(`h:${name}`, ID[kind]);
-      else assert.throws(() => r.fire(`h:${name}`, ID[kind]), /不允许调用/, `${name} ${kind}`);
-      assert.doesNotThrow(() => r.fire(`o:${name}`, ID[kind]));
+      const ok = kinds.includes(kind);
+      if (ok) r.fire(`h:${name}`, ID[kind], usable(kind));
+      else assert.throws(() => r.fire(`h:${name}`, ID[kind], usable(kind)), /不允许调用/, `${name} ${kind}`);
+      assert.doesNotThrow(() => r.fire(`o:${name}`, ID[kind], usable(kind)));
       assert.deepEqual(calls, ok ? ['handle', 'on'] : [], `${name} ${kind}`);
     }
     calls.length = 0;
@@ -120,11 +138,11 @@ test('每个通道对每种页面：在名单里的处理，不在的和没登�
 test('处理的调用：参数和消息原样交给处理函数，返回值原样返回', async () => {
   const r = rig();
   const seen: unknown[][] = [];
-  r.ipc.handle('h', ['window'], (e, ...args) => {
+  r.ipc.handle('h', only('window'), (e, ...args) => {
     seen.push([e.sender.id, ...args]);
     return Promise.resolve('done');
   });
-  r.ipc.on('o', ['window'], (e, ...args) => { seen.push([e.sender.id, ...args]); });
+  r.ipc.on('o', only('window'), (e, ...args) => { seen.push([e.sender.id, ...args]); });
   assert.equal(await r.fire('h', ID.window, ['a', 2]), 'done');
   assert.equal(r.fire('o', ID.window, [{ k: 1 }]), undefined);
   assert.deepEqual(seen, [[ID.window, 'a', 2], [ID.window, { k: 1 }]]);
@@ -134,8 +152,8 @@ test('处理的调用：参数和消息原样交给处理函数，返回值原�
 test('不是页面主框架发来的消息不处理', () => {
   const r = rig();
   let calls = 0;
-  r.ipc.handle('h', SENDER_KINDS, () => ++calls);
-  r.ipc.on('o', SENDER_KINDS, () => { calls++; });
+  r.ipc.handle('h', only(...SENDER_KINDS), () => ++calls);
+  r.ipc.on('o', only(...SENDER_KINDS), () => { calls++; });
   for (const kind of SENDER_KINDS) {
     assert.throws(() => r.fire('h', ID[kind], [], true), /不允许调用/, kind);
     r.fire('o', ID[kind], [], true);
@@ -180,8 +198,8 @@ test('组件数据和写日志：主窗口可使用任意组件 id，媒体页�
   // 窗口销毁后不处理
   r.senders.remove(ID.media);
   assert.equal(both(ID.media, OWN.media), false);
-  // 其他通道的第一个参数不视为组件 id
-  r.ipc.handle('other', ['panel'], (_e, id) => got.push(id));
+  // 不核对的通道：第一个参数不视为组件 id
+  r.ipc.handle('other', only('panel'), (_e, id) => got.push(id));
   got.length = 0;
   r.fire('other', SHELL, ['a.none']);
   assert.deepEqual(got, ['a.none']);
@@ -210,8 +228,8 @@ test('总线：主窗口可向任意频道发送，媒体页面、面板页面�
   // 加载列表变了以后按新的列表
   r.senders.addPanel(SHELL, SHELL_ID, [OWN.media], []);
   assert.deepEqual([sent(SHELL, `${SHELL_ID}/x`), sent(SHELL, `${OWN.media}/mic`)], [false, true]);
-  // 其他通道的第一个参数不视为频道
-  r.ipc.on('other', ['panel'], (_e, channel) => { got.push([channel]); });
+  // 不核对的通道：第一个参数不视为频道
+  r.ipc.on('other', only('panel'), (_e, channel) => { got.push([channel]); });
   got.length = 0;
   r.fire('other', SHELL, ['core/x']);
   assert.deepEqual(got, [['core/x']]);
@@ -290,8 +308,8 @@ test('远程服务：媒体页面、面板页面仅能订阅、调用自身组�
   assert.deepEqual([both(SHELL, SHELL_REMOTE), both(SHELL, REMOTE.media)], [false, true]);
   // 不是主框架发的不处理
   assert.throws(() => r.fire(IPC.relayUse, SHELL, [REMOTE.media, true], true), /不允许调用/);
-  // 其他通道的第一个参数不视为服务名
-  r.ipc.handle('other', ['panel'], (_e, name) => got.push([name]));
+  // 不核对的通道：第一个参数不视为服务名
+  r.ipc.handle('other', only('panel'), (_e, name) => got.push([name]));
   got.length = 0;
   r.fire('other', SHELL, ['panels']);
   assert.deepEqual(got, [['panels']]);
@@ -394,7 +412,7 @@ test('主进程的源码：页面能调的通道都经 ipc 注册，各自使用
       registered.set(name, how);
     }
   }
-  const callable = NAMES.filter(n => POLICY[n].length > 0);
+  const callable = NAMES.filter(n => POLICY[n].kinds.length > 0);
   assert.deepEqual([...registered.keys()].sort(), [...callable].sort());
   // 两个 preload：invoke 的通道用 handle 注册，send 的用 on；两边都用的通道调用方式一样
   const calls = new Map<string, string>();
@@ -412,7 +430,7 @@ test('主进程的源码：页面能调的通道都经 ipc 注册，各自使用
   const narrow = called('page.ts', 'PAGE_IPC');
   assert.deepEqual([...calls].sort(), [...registered].sort());
   // 窄 preload：只用 PAGE_IPC 里的通道(页面能发的每一个都用到)，不直接用 IPC 的通道名
-  assert.deepEqual([...narrow].sort(), Object.keys(PAGE_IPC).filter(n => POLICY[n as Name].length > 0).sort());
+  assert.deepEqual([...narrow].sort(), Object.keys(PAGE_IPC).filter(n => POLICY[n as Name].kinds.length > 0).sort());
   assert.doesNotMatch(read('src', 'preload', 'page.ts'), /(?<![\w.])IPC\./);
 });
 
