@@ -5,14 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bundled, contentHash, review, syncMirror, type Bundled, type Mirror, type Published, type Registry } from '../scripts/publish-components.ts';
-import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { writePack } from './pack-helpers.ts';
-import { APP, SDK } from './sdk-fixture.ts';
+import { APP, peers } from './sdk-fixture.ts';
 
 const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.')[1] ?? id}`;
 
-// 一个包的内容：<dir>/<id>/ 里有 package.json(包名、版本，more 是别的字段)、page.js 和子文件夹里的一个文件
-function bundle(dir: string, id: string, version: string, code = `// ${id}`, more: Record<string, unknown> = {}): string {
+// 一个包的内容：<dir>/<id>/ 里有 package.json(包名、版本，more 是别的字段，默认写明适用于 APP)、page.js 和子文件夹里的一个文件
+function bundle(dir: string, id: string, version: string, code = `// ${id}`, more: Record<string, unknown> = peers()): string {
   const at = path.join(dir, id);
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
   fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name: pkgName(id), version, ...more }));
@@ -90,7 +89,7 @@ test('和仓库比：没有这个包、没有这个版本的算还没发布；�
   for (const [id, version] of [['yanuo.same', '1.0.0'], ['yanuo.changed', '1.0.0'], ['yanuo.newer', '1.1.0'], ['yanuo.unknown', '1.0.0']] as const) bundle(built, id, version);
   fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(['yanuo.same', 'yanuo.changed', 'yanuo.newer', 'yanuo.unknown']));
   // 仓库里的：same 的内容一样(package.json 的别的字段不一样)，changed 的入口文件不一样，newer 只有旧版本，unknown 没有这个包
-  const same = bundle(remote, 'yanuo.same', '1.0.0', '// yanuo.same', { peerDependencies: { sdk: '^0.0.1' } });
+  const same = bundle(remote, 'yanuo.same', '1.0.0', '// yanuo.same', { ...peers(), author: 'someone' });
   const changed = bundle(remote, 'yanuo.changed', '1.0.0', '// published earlier');
   const versions: Record<string, Published> = {
     [pkgName('yanuo.same')]: { '0.9.0': 'old', '1.0.0': same },
@@ -111,22 +110,34 @@ test('和仓库比：没有这个包、没有这个版本的算还没发布；�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('和仓库比：内容一样、但要求的宿主版本范围不含当前程序版本的，同样算要升版本号', async () => {
+test('和仓库比：内容一样、但仓库里的版本不能用于当前程序的，同样算要升版本号', async () => {
   const dir = temp();
   const built = path.join(dir, 'built');
   const remote = path.join(dir, 'remote');
-  const host = (range: string): Record<string, unknown> => ({ peerDependencies: { [SDK_PACKAGE]: range } });
-  const ranges = { 'yanuo.old': '^0.4.0-beta.1', 'yanuo.fine': SDK, 'yanuo.wide': `>=${APP}` };
+  // 仓库里各版本的 package.json：范围不含当前程序、没有写范围、范围含不认识 sdk 的旧程序，和两个适用的
+  const remotes = { 'yanuo.old': peers('^0.4.0-beta.1'), 'yanuo.none': {}, 'yanuo.loose': peers('>=0.4.0'), 'yanuo.fine': peers(), 'yanuo.wide': peers(`>=${APP}`) };
   const published: Record<string, string> = {};
-  for (const [id, range] of Object.entries(ranges)) {
-    bundle(built, id, '1.0.0', undefined, host(range));
-    published[pkgName(id)] = bundle(remote, id, '1.0.0', undefined, host(range));
+  for (const [id, more] of Object.entries(remotes)) {
+    bundle(built, id, '1.0.0');
+    published[pkgName(id)] = bundle(remote, id, '1.0.0', undefined, more);
   }
-  fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(Object.keys(ranges)));
+  fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(Object.keys(remotes)));
   const registry: Registry = { versions: name => Promise.resolve({ '1.0.0': published[name] ?? '' }), unpack: url => Promise.resolve(url) };
   const r = await review(bundled(built), registry, '0.5.3');
-  assert.deepEqual([r.missing, r.changed.flatMap(b => b.ids)], [[], ['yanuo.old']]);
+  assert.deepEqual([r.missing, r.changed.flatMap(b => b.ids)], [[], ['yanuo.old', 'yanuo.none', 'yanuo.loose']]);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('和仓库比：构建产物没有写适用范围，或不能用于当前程序时报出包名和原因，不访问仓库', async () => {
+  const registry: Registry = { versions: () => assert.fail('不访问仓库'), unpack: () => assert.fail('不访问仓库') };
+  for (const [more, error] of [[{}, /component-bad@1\.0\.0 的构建产物不能发布：清单没有写适用的程序版本 sdk/], [peers('^0.6.0'), /component-bad@1\.0\.0 的构建产物不能发布：至少需要程序 0\.6\.0，当前为 0\.5\.3/]] as const) {
+    const dir = temp();
+    bundle(dir, 'yanuo.a', '1.0.0');
+    bundle(dir, 'yanuo.bad', '1.0.0', undefined, more);
+    fs.writeFileSync(path.join(dir, 'preinstalled.json'), JSON.stringify(['yanuo.a', 'yanuo.bad']));
+    await assert.rejects(review(bundled(dir), registry, '0.5.3'), error);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // 假的镜像仓库：wait 之后为下一轮；at 给出各个包的 2.0.0 从第几轮起能取得(此前只有 1.0.0)，down 是查询和同步请求均出错的轮次

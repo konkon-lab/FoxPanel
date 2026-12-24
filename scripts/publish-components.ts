@@ -16,10 +16,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { packageIds, packDirs, readPackage } from '../src/main/components/package.ts';
 import { systemProgram } from '../src/main/paths.ts';
-import { SDK_PACKAGE } from '../src/shared/market.ts';
+import { checkSdk } from '../src/main/components/sdk-range.ts';
+import { sdkOf } from '../src/shared/market.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
-import { fitOf } from '../src/shared/version.ts';
-import { APP_VERSION, pack } from './pack-component.ts';
+import { APP_VERSION, pack, reasonText } from './pack-component.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(root, 'dist', 'components');        // 构建好的预装组件
@@ -96,25 +96,22 @@ export function contentHash(dir: string): string {
   return hash.digest('hex');
 }
 
-// 一个包文件夹的 package.json 中要求的宿主版本范围；没有时为空串
-function hostRange(dir: string): string {
+// 一个包文件夹的 package.json 中写的适用范围能否用于程序版本 app，判断与市场相同
+function sdkFit(dir: string, app: string): ReturnType<typeof checkSdk> {
   const pkg: unknown = JSON.parse(fs.readFileSync(path.join(dir, PACKAGE_JSON), 'utf8'));
-  const peers = isObject(pkg) ? pkg['peerDependencies'] : undefined;
-  const range = isObject(peers) ? peers[SDK_PACKAGE] : undefined;
-  return typeof range === 'string' ? range : '';
-}
-
-// 仓库里的一个版本能否装进版本为 app 的程序；没写范围的能装
-function installable(published: string, app: string): boolean {
-  const range = hostRange(published);
-  return !range || fitOf(app, range) === 'fits';
+  return checkSdk(isObject(pkg) ? sdkOf(pkg) : undefined, app);
 }
 
 // 和仓库比：missing 是仓库里还没有这个版本的；changed 是仓库里有这个版本，但内容和构建产物不一样，
-// 或要求的宿主版本范围不含程序版本 app(程序升次版本号后，用户卸载该组件便无法从市场装回)的
+// 或不能用于程序版本 app(没有写适用范围，或范围不含 app：用户卸载该组件后无法从市场装回)的。
+// 构建产物自己不能用于 app 时抛出异常
 export async function review(list: readonly Bundled[], registry: Registry, app: string): Promise<{ missing: Bundled[]; changed: Bundled[] }> {
   const missing: Bundled[] = [];
   const changed: Bundled[] = [];
+  for (const b of list) {
+    const built = sdkFit(b.dir, app);
+    if (!built.ok) throw new Error(`${b.name}@${b.version} 的构建产物不能发布：${reasonText(built.reason, app)}`);
+  }
   for (const b of list) {
     const url = (await registry.versions(b.name))[b.version];
     if (url === undefined) {
@@ -122,7 +119,7 @@ export async function review(list: readonly Bundled[], registry: Registry, app: 
       continue;
     }
     const published = await registry.unpack(url);
-    if (contentHash(published) !== contentHash(b.dir) || !installable(published, app)) changed.push(b);
+    if (contentHash(published) !== contentHash(b.dir) || !sdkFit(published, app).ok) changed.push(b);
   }
   return { missing, changed };
 }
@@ -225,7 +222,7 @@ async function main(args: readonly string[]): Promise<number> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-publish-'));
   try {
     const { missing, changed } = await review(all, npmRegistry(tmp), APP_VERSION);
-    for (const b of changed) console.error(`${b.name} 的内容和 npm 上的 ${b.version} 不一样，或 npm 上的这个版本装不进当前版本的程序：升 ${b.pack ? 'pack.json 和包里各 component.json' : 'component.json'} 的 version`);
+    for (const b of changed) console.error(`${b.name} 的内容和 npm 上的 ${b.version} 不一样，或 npm 上的这个版本不能用于当前版本的程序：升 ${b.pack ? 'pack.json 和包里各 component.json' : 'component.json'} 的 version`);
     for (const b of missing) console.log(`${b.name}@${b.version} 还没发布`);
     if (!missing.length && !changed.length) console.log('预装组件的版本都已经在 npm 上，内容一致');
     if (args.includes('--dry-run')) return 0;
