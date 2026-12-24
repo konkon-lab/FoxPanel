@@ -77,6 +77,7 @@ test('检查：状态随 electron-updater 的事件变化；下载中和已下�
   const r = rig(t);
   assert.equal(auto.logger, null);
   assert.equal(auto.autoInstallOnAppQuit, false);
+  assert.equal(auto.autoDownload, false, '是否后台下载只由 configure 按设置确定');
   r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: true });
   assert.deepEqual([auto.autoDownload, auto.allowPrerelease], [true, true]);
   await r.updater.check();

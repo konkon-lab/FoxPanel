@@ -59,7 +59,6 @@ export class Updater {
     this.deps = deps;
     const autoUpdater = deps.source;
     autoUpdater.logger = null;
-    autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = false;   // 已下载的更新仅在用户点击「重启并安装」时安装，程序正常退出时不安装
     autoUpdater.on('checking-for-update', () => this.set({ state: 'checking' }));
     autoUpdater.on('update-not-available', () => this.set({ state: 'latest' }));
