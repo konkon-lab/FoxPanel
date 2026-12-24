@@ -50,7 +50,7 @@ test('市场卡片：列出的版本不适用于当前程序时，已安装的�
   assert.equal(cardOf({ ...PACK, reason }, src(packRows('1.1.0'), [{ ...INFO, version: '1.1.0' }])).state, 'installed');
 });
 
-test('市场卡片：装着而不能使用的包算已安装，能直接更换为适用的版本，「打开」去组件页的「加载失败」', () => {
+test('市场卡片：装着而不能使用的包算已安装，能直接更换为适用的版本，「打开」去组件页的「不能使用」', () => {
   const one = item('foxpanel-component-one', summary('a.one', 'skin', false));
   const card = (more: Partial<MarketItem>, version: string | null, rows: ComponentRow[] = []) => {
     const c = cardOf({ ...one, ...more }, src(rows, [], [broken(one.name, ['a.one'], version)]));

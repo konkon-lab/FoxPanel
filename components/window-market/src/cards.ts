@@ -25,7 +25,7 @@ export interface Member {
   main: boolean;      // 主组件
 }
 
-// 「打开」的目标：组件详情，或组件页里的一段(group 为其 key：组合包页，不能使用的包所在的「加载失败」)
+// 「打开」的目标：组件详情，或组件页里的一段(group 为其 key：组合包页，不能使用的包所在的「不能使用」)
 export type Target = { component: string } | { group: string };
 
 // 卡片上按包的种类不同的部分：单组件包是类别名(已装的同类组件起了名字时用那个名字)；
@@ -68,7 +68,7 @@ export function listedMembers(members: readonly Member[]): { listed: Member[]; m
   return { listed, more: members.length - listed.length };
 }
 
-// 从 npm 装的包 item 的状态、已装的版本和「打开」的目标：不能使用的包打开「加载失败」，其余(含未安装的)打开 local。
+// 从 npm 装的包 item 的状态、已装的版本和「打开」的目标：不能使用的包打开「不能使用」，其余(含未安装的)打开 local。
 // 列出的版本适用于当前程序，且能从已装的版本更新到它时才算可更新(见 canUpdate)
 function installedOf(item: MarketItem, src: CardSource, local: Target | null): Pick<Card, 'installed' | 'open' | 'state'> {
   const broken = src.unusable.find(u => u.npm === item.name);

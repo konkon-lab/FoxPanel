@@ -4,7 +4,7 @@ import { compareVersions, locale, store, textOf } from '@konkon-lab/foxpanel-win
 import type { InstallResult, UnusablePackage, UnusableReason } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 
-export const BROKEN_KEY = 'd:broken';   // 组件页列出不能使用的包的「加载失败」一段的 key
+export const BROKEN_KEY = 'd:broken';   // 组件页列出不能使用的包的「不能使用」一段的 key
 
 // 包的名称和版本；版本无法读取时只有名称
 export const unusableTitle = ({ name, version }: Pick<UnusablePackage, 'name' | 'version'>): string =>

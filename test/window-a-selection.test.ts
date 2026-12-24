@@ -11,7 +11,7 @@ const { BROKEN_KEY } = await import('../components/_shared/window/unusable.ts');
 const picked = (): [string | null, string | null] => [selection.component, selection.group];
 beforeEach(() => openPage('other'));
 
-test('选中项：组件 id 是组件，带冒号的是分组、组合包或「加载失败」；两者最多一个', () => {
+test('选中项：组件 id 是组件，带冒号的是分组、组合包或「不能使用」；两者最多一个', () => {
   openComponent('yanuo.demo');
   assert.deepEqual([nav.page, nav.at], [PAGE, 'yanuo.demo']);
   assert.deepEqual(picked(), ['yanuo.demo', null]);

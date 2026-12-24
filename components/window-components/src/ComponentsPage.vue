@@ -1,4 +1,4 @@
-<!-- 组件页：左边分组树，右边选中的组件、组合包(没有主组件的)、分组或「加载失败」页；安装确认和出错提示浮在右栏上方 -->
+<!-- 组件页：左边分组树，右边选中的组件、组合包(没有主组件的)、分组或「不能使用」页；安装确认和出错提示浮在右栏上方 -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { store } from '@konkon-lab/foxpanel-window';

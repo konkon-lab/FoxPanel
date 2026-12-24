@@ -1,4 +1,4 @@
-<!-- 组件页左栏：搜索 + 组件树(各层的行在 TreeItems：组件、组合包、分组可交错，分组里面逐层缩进)，最后是「加载失败」。
+<!-- 组件页左栏：搜索；有不能使用的包时是「不能使用」和包的数量；组件树(各层的行在 TreeItems：组件、组合包、分组可交错，分组里面逐层缩进)。
      组件行带状态灯；组件、组合包、分组都能拖：拖到别的项上调顺序或换分组，拖到树的空白处移到顶层的最后 -->
 <script setup lang="ts">
 import { Search } from '@lucide/vue';
@@ -28,12 +28,13 @@ function dropRoot(): void {
       <input v-model="query" type="search" :placeholder="t('cp.search')" :aria-label="t('cp.search')">
     </label>
     <div role="tree" :aria-label="t('comp.title')">
-      <tree-items :seg="visibleRoot" />
-      <div v-if="store.comps.unusable.length" role="group" :aria-label="t('cp.group.broken')">
-        <div class="group" :class="{ on: selection.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="openGroup(BROKEN_KEY)" @keydown.enter="openGroup(BROKEN_KEY)">
-          <span class="title">{{ t('cp.groupTitle', { name: t('cp.group.broken') }) }}</span>
+      <div v-if="store.comps.unusable.length" class="broken">
+        <div class="line" :class="{ on: selection.group === BROKEN_KEY }" role="treeitem" tabindex="0" @click="openGroup(BROKEN_KEY)" @keydown.enter="openGroup(BROKEN_KEY)">
+          <span class="title">{{ t('comp.unusable.title') }}</span>
+          <small class="count">{{ store.comps.unusable.length }}</small>
         </div>
       </div>
+      <tree-items :seg="visibleRoot" />
       <p v-if="!visibleRoot.items.length" class="meta none">{{ t('cp.noMatch') }}</p>
     </div>
   </aside>
@@ -77,29 +78,49 @@ function dropRoot(): void {
   color: var(--text);
   font: inherit;
 }
-/* 「加载失败」的标题：没有三角，左边留出三角的宽度 */
-.group {
+/* 「不能使用」和它下方的分隔线；没有三角，左边留出三角的宽度 */
+.broken::after {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 8px 12px;
+  background: var(--line);
+}
+.line {
   height: 32px;
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 0 24px 0 32px;
+  color: var(--error);
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
 }
-.group:hover {
+.line:hover {
   background: var(--hover-bg);
 }
-.group.on {
+.line.on {
   background: var(--selected-bg);
-  color: var(--accent);
 }
 .title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.count {
+  min-width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+  font-size: 12px;
+  font-weight: 600;
 }
 .none {
   padding: 12px 24px;

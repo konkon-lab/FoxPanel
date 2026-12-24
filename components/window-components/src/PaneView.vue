@@ -1,4 +1,4 @@
-<!-- 组件页右栏的一页(组件详情、分组页、组合包页、「加载失败」页)：标题行，下面是能滚动的内容(默认插槽：最宽 880px，各块隔 24px)；对话框放插槽 dialogs -->
+<!-- 组件页右栏的一页(组件详情、分组页、组合包页、「不能使用」页)：标题行，下面是能滚动的内容(默认插槽：最宽 880px，各块隔 24px)；对话框放插槽 dialogs -->
 <script setup lang="ts">
 import HeadBar from './HeadBar.vue';
 import type { HeadAction } from './head-action.ts';

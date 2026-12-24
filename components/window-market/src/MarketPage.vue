@@ -119,7 +119,7 @@ const content = computed(() => confirming.value?.pkg.content ?? null);
 const members = computed(() => (content.value?.kind === 'pack' ? membersOf(content.value.pack, src.value) : []));
 const codeMembers = computed(() => members.value.filter(m => m.code).length);
 
-// 打开已安装的组件或组合包的详情，不能使用的包打开「加载失败」；组件管理没有启用时页面上没有对应的按钮
+// 打开已安装的组件或组合包的详情，不能使用的包打开「不能使用」；组件管理没有启用时页面上没有对应的按钮
 function go(to: Target | null): void {
   if (!to) return;
   if ('component' in to) comps.value?.openComponent(to.component);

@@ -1,12 +1,13 @@
-// 不能使用的包在市场页的显示和操作：页面挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts，文案为简体中文。
+// 不能使用的包在组件页、市场页的显示和操作：页面挂载到模拟渲染器上(fake-nodes.ts)，宿主的接口是 window-a-stub.ts，文案为简体中文，程序版本为 0.5.0。
 // 这个文件同时是页面代码里的 naive-ui，所以页面在各测试里用 load() 加载。
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h } from 'vue';
-import type { MarketItem, Messages } from '@konkon-lab/foxpanel-sdk';
-import { byClass, byTag, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
-import { define, market, nav, store } from './window-a-stub.ts';
+import type { MarketItem, Messages, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
+import { componentRow as row } from './component-row.ts';
+import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
+import { define, market, nav, patches, removedFolders, store } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -14,8 +15,11 @@ const control = (tag: string) => defineComponent({
   setup: (_, { attrs, slots }) => () => (tag === 'n-modal' && attrs['show'] !== true ? null : h(tag, attrs, slots['default']?.())),
 });
 export const NButton = control('n-button');
+export const NDropdown = control('n-dropdown');
+export const NInput = control('n-input');
 export const NModal = control('n-modal');
 export const NSelect = control('n-select');
+export const NSwitch = control('n-switch');
 
 registerHooks({
   resolve: (specifier, context, nextResolve) => (specifier === 'naive-ui' ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
@@ -23,19 +27,160 @@ registerHooks({
 
 // 各页面注册的文案合成一份
 const texts: Record<string, string> = {};
-for (const { messages } of [await import('../components/window-market/src/i18n.ts')]) {
+for (const { messages } of [await import('../components/window-components/src/i18n.ts'), await import('../components/window-market/src/i18n.ts')]) {
   for (const bundle of messages) Object.assign(texts, bundle['zh-Hans']);
 }
 define({ 'zh-Hans': texts } as Messages);
 
 beforeEach(() => {
   Object.assign(store.comps, { rows: [], packs: [], unusable: [] });
+  store.settings.components.groups = [];
   Object.assign(market, { items: [], pkg: null });
+  patches.length = 0;
+  removedFolders.length = 0;
 });
 
 const itemOf = (name: string, more: Partial<MarketItem> = {}): MarketItem => ({
   name: `foxpanel-component-${name}`, version: '2.0.0', reason: null, description: '', date: '', publisher: 'alice', downloads: 0, repository: '',
   content: { kind: 'component', component: { id: `x.${name}`, form: 'service', name, code: false } }, ...more,
+});
+// 装着而不能使用的包，从 npm 装的；npm 为 null 时不是
+const brokenOf = (name: string, reason: UnusableInstalled['reason'], more: Partial<Omit<UnusableInstalled, 'npm'>> & { npm?: null } = {}): UnusableInstalled => {
+  const { npm, ...rest } = more;
+  return { name, version: '1.0.0', ids: [`x.${name}`], reason, folder: `C:/data/${name}`, dev: false, ...(npm === null ? {} : { npm: `foxpanel-component-${name}` }), ...rest };
+};
+const click = async (n: FakeNode | undefined): Promise<void> => {
+  fire(n ?? assert.fail('没有按钮'), 'onClick');
+  await flush();
+};
+const link = (n: FakeNode | undefined, text: string): FakeNode | undefined => byClass(n ?? assert.fail('没有提示'), 'link').find(x => textOf(x) === text);
+
+// 打开组件页，at 是页面里的位置
+async function openComponents(at: string | null): Promise<FakeNode> {
+  Object.assign(nav, { page: 'components', at });
+  const root = mount(await load('../components/window-components/src/ComponentsPage.vue'));
+  await flush();
+  return root;
+}
+
+test('组件页左栏：有不能使用的包时最上面是「不能使用」和包的数量，不受搜索影响，点了在右栏逐条列出；没有时不显示', async () => {
+  store.comps.rows = [row('x.demo')];
+  store.settings.components.groups = ['x.demo'];
+  const root = await openComponents('x.demo');
+  const lines = (): string[] => byTag(root, 'div').filter(n => n.props['role'] === 'treeitem').map(textOf);
+  assert.deepEqual(lines(), ['x.demo']);
+
+  store.comps.unusable = [brokenOf('a', { kind: 'missing' }), brokenOf('b', { kind: 'missing' })];
+  await flush();
+  assert.deepEqual(lines(), ['不能使用2', 'x.demo']);
+  const search = byTag(root, 'input')[0] ?? assert.fail('没有搜索框');
+  type(search, 'zzz');
+  await flush();
+  assert.deepEqual(lines(), ['不能使用2']);
+  type(search, '');
+
+  const [line] = byClass(root, 'line');
+  await click(line);
+  assert.deepEqual([nav.at, line?.props['class'], textOf(byTag(root, 'h1')[0]!)], ['d:broken', 'line on', '不能使用']);
+  assert.equal(byClass(root, 'notice').length, 2);
+  assert.match(textOf(byClass(root, 'lead')[0]!), /设置、密钥、数据和分组位置都保留/);
+  store.comps.unusable = [];
+  await flush();
+  assert.deepEqual([lines(), byClass(root, 'lead').map(textOf)], [['x.demo'], ['没有不能使用的组件。']]);
+});
+
+test('「不能使用」页：每个包写明名称、版本、原因和处理办法，处理办法按原因和来源不同', async () => {
+  const appNew = { kind: 'appNew', range: '^0.4.0' } as const;
+  store.comps.unusable = [
+    brokenOf('歌词源', appNew), brokenOf('节拍器', { kind: 'appOld', needs: '0.7.0' }), brokenOf('旧皮肤', { kind: 'missing' }), brokenOf('坏包', { kind: 'invalid', errors: ['缺少 id'] }),
+    brokenOf('时钟', appNew, { npm: null }), brokenOf('坏时钟', { kind: 'invalid', errors: ['缺少 id'] }, { npm: null }),
+    brokenOf('my-panel', { kind: 'invalid', errors: ['缺少 id', '缺少 name'] }, { npm: null, dev: true, version: null }), brokenOf('my-skin', { kind: 'missing' }, { npm: null, dev: true }),
+  ];
+  const root = await openComponents('d:broken');
+  const market = '请在市场中更新；没有新版本时，需等待作者更新。';
+  const zip = '请安装适用的新版本；没有新版本时，需等待作者更新。';
+  assert.deepEqual(byClass(root, 'text').map(textOf), [
+    `歌词源 1.0.0 不适用于当前的程序 0.5.0(适用范围：^0.4.0)。${market}`,
+    '节拍器 1.0.0 至少需要程序 0.7.0，当前为 0.5.0。请先更新程序。',
+    `旧皮肤 1.0.0 没有写明适用的程序版本，不能使用。${market}`,
+    `坏包 1.0.0 清单有误，无法加载：缺少 id。${market}`,
+    `时钟 1.0.0 不适用于当前的程序 0.5.0(适用范围：^0.4.0)。${zip}`,
+    `坏时钟 1.0.0 清单有误，无法加载：缺少 id。${zip}`,
+    'my-panel 清单有误，无法加载：缺少 id；缺少 name。',
+    'my-skin 1.0.0 没有写明适用的程序版本，不能使用。请在清单的 sdk 中写明适用的程序版本。',
+  ]);
+});
+
+test('「不能使用」页：从 npm 装的包在市场启用着时可到市场查看；卸载 npm 包和 zip 组件先确认，写明设置、密钥和数据一并删除；开发文件夹直接移除登记', async () => {
+  const { market: service } = await import('../components/window-components/src/install.ts');
+  const missing = { kind: 'missing' } as const;
+  store.comps.unusable = [
+    brokenOf('歌词源', missing), brokenOf('套装', missing, { ids: ['x.a', 'x.b'] }), brokenOf('时钟', missing, { npm: null }), brokenOf('mine', missing, { npm: null, dev: true }),
+  ];
+  const root = await openComponents('d:broken');
+  const notices = (): FakeNode[] => byClass(root, 'notice');
+  const buttons = (): string[][] => notices().map(n => byClass(n, 'link').map(textOf));
+  assert.deepEqual(buttons(), [['卸载'], ['卸载'], ['卸载'], ['移除文件夹']]);
+  const opened: (string | undefined)[] = [];
+  service.value = { open: name => { opened.push(name); } };
+  undo.push(() => { service.value = null; });
+  await flush();
+  assert.deepEqual(buttons(), [['在市场中查看', '卸载'], ['在市场中查看', '卸载'], ['卸载'], ['移除文件夹']]);
+  await click(link(notices()[0], '在市场中查看'));
+  assert.deepEqual(opened, ['foxpanel-component-歌词源']);
+
+  const dialog = (): FakeNode | undefined => byTag(root, 'n-modal')[0];
+  const answer = (at: number): FakeNode | undefined => byTag(dialog() ?? assert.fail('没有确认框'), 'n-button')[at];
+  await click(link(notices()[0], '卸载'));
+  assert.deepEqual([textOf(byTag(dialog()!, 'h2')[0]!), byTag(dialog()!, 'p').map(textOf), byTag(dialog()!, 'n-button').map(textOf)], [
+    '卸载「歌词源」？', ['它的设置、密钥和数据会一并删除，重新安装后不能恢复。只是等待新版本时，无需卸载。'], ['取消', '卸载'],
+  ]);
+  await click(answer(0));
+  assert.deepEqual([dialog(), removedFolders], [undefined, []]);
+  await click(link(notices()[1], '卸载'));
+  assert.match(textOf(dialog()!), /「套装」.*其中 2 个组件的设置、密钥和数据会一并删除/);
+  await click(answer(1));
+  await click(link(notices()[2], '卸载'));
+  await click(answer(1));
+  assert.deepEqual([dialog(), removedFolders], [undefined, ['C:/data/套装', 'C:/data/时钟']]);
+
+  await click(link(notices()[3], '移除文件夹'));
+  assert.deepEqual([dialog(), removedFolders.at(-1)], [undefined, 'C:/data/mine']);
+});
+
+test('「不能使用」页：卸载的确认文字只计入数据随之删除的组件；同 id 的另一份还装着(不论能否使用)的不计入，均不删除时写明保留', async () => {
+  const missing = { kind: 'missing' } as const;
+  store.comps.rows = [row('x.used'), row('x.a')];
+  store.comps.unusable = [
+    brokenOf('used', missing), brokenOf('twice', missing), brokenOf('套装', missing, { ids: ['x.a', 'x.b', 'x.c'] }), brokenOf('全部', missing, { ids: ['x.a', 'x.used'] }),
+    brokenOf('two', missing, { npm: null, ids: ['x.twice'] }), brokenOf('one', missing),
+  ];
+  const root = await openComponents('d:broken');
+  const bodies: (string | undefined)[] = [];
+  for (const n of byClass(root, 'notice')) {
+    await click(link(n, '卸载'));
+    const dialog = byTag(root, 'n-modal')[0] ?? assert.fail('没有确认框');
+    bodies.push(byTag(dialog, 'p').map(textOf)[0]);
+    await click(byTag(dialog, 'n-button')[0]);
+  }
+  const keeps = '设置、密钥和数据会保留。只是等待新版本时，无需卸载。';
+  assert.deepEqual(bodies, [
+    keeps, keeps, '其中 2 个组件的设置、密钥和数据会一并删除，重新安装后不能恢复。只是等待新版本时，无需卸载。', keeps,
+    keeps, '它的设置、密钥和数据会一并删除，重新安装后不能恢复。只是等待新版本时，无需卸载。',
+  ]);
+});
+
+test('「不能使用」页：标题行只有新建分组和安装组件，新建后打开该分组', async () => {
+  store.comps.unusable = [brokenOf('a', { kind: 'missing' })];
+  const root = await openComponents('d:broken');
+  const heads = byTag(root, 'button').filter(n => n.props['title'] !== undefined);
+  assert.deepEqual(heads.map(n => n.props['title']), ['新建分组', '安装组件']);
+  await click(heads[0]);
+  const last = patches.at(-1);
+  assert.ok(last?.kind === 'groups');
+  const added = last.groups.at(-1);
+  assert.ok(typeof added === 'object');
+  assert.deepEqual([added.name, nav.at], ['新分组', `u:${added.id}`]);
 });
 
 test('市场页：带包名打开时搜索框填入包名、只列出该包，不带包名时列出全部；搜索文字随输入记为页面里的位置', async () => {

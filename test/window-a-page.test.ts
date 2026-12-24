@@ -12,7 +12,7 @@ import { loadWindow } from './component-context.ts';
 import { componentRow as row, offer } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { addTo } from '../src/renderer/table.ts';
-import { market, nav, npmOps, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
+import { market, nav, npmOps, openPage, patches, reply, store, verified } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -245,33 +245,6 @@ test('组件树：组件放到组合包上时排在整个包旁边，搜索后�
   assert.deepEqual(patches, []);
   dropFrom(byClass(root, 'node').find(n => textOf(n) === 'x.demo'));
   assert.deepEqual(patches, [{ kind: 'groups', groups: ['x.demo', 'x.lead', 'x.tool'] }]);
-});
-
-test('「加载失败」页：逐条列出不能使用的包的名称、版本和原因，按钮是卸载或移除；标题行只有新建分组和安装组件，新建后打开该分组', async () => {
-  const root = await open([row('x.demo')], 'x.demo');
-  store.comps.unusable = [
-    { folder: 'C:/c/bad', name: 'bad', version: '1.0.0', ids: [], dev: false, reason: { kind: 'invalid', errors: ['缺少 id', '缺少 name'] } },
-    { folder: 'D:/dev/mine', name: 'mine', version: null, ids: [], dev: true, reason: { kind: 'missing' } },
-  ];
-  nav.at = 'd:broken';
-  await flush();
-  const [view] = byClass(root, 'view');
-  assert.ok(view);
-  assert.equal(textOf(byTag(view, 'h1')[0]!), 'cp.groupTitle');
-  assert.deepEqual(byTag(view, 'button').map(n => n.props['title'] ?? textOf(n)), ['cp.newGroup', 'comp.install', 'comp.uninstall', 'comp.removeDev']);
-  assert.match(textOf(view), /bad 1\.0\.0 · comp\.unusable\.invalid.*mine · comp\.unusable\.missing/);
-
-  removedFolders.length = 0;
-  for (const n of byClass(view, 'link')) fire(n, 'onClick');
-  assert.deepEqual(removedFolders, ['C:/c/bad', 'D:/dev/mine']);
-
-  fire(button(view, 'cp.newGroup'), 'onClick');
-  await flush();
-  const last = patches.at(-1);
-  assert.ok(last?.kind === 'groups');
-  const added = last.groups.at(-1);
-  assert.ok(typeof added === 'object');
-  assert.deepEqual([added.name, nav.at], ['cp.newGroupName', `u:${added.id}`]);
 });
 
 test('组件页：侧栏的标题与页内标题在每种语言下相同', async t => {
