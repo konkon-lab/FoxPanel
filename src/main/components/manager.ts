@@ -329,10 +329,13 @@ export class ComponentManager {
     this.publish();
   }
 
-  // 执行一个修改磁盘的操作；失败时磁盘可能已被部分修改：重新扫描并发布，异常照常抛出
+  // 执行一个修改磁盘的操作，随后重新读磁盘；设置由调用方按结果保存(见 settle)。
+  // 失败时磁盘可能已被部分修改：重新扫描并发布，异常仍抛出
   private async onDisk<T>(run: () => T | Promise<T>): Promise<T> {
     try {
-      return await run();
+      const out = await run();
+      this.read();
+      return out;
     } catch (e) {
       this.refresh();
       throw e;
@@ -360,14 +363,9 @@ export class ComponentManager {
     for (const id of gone) this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }
 
-  // 磁盘上删除了提供组件 ids 的包或文件夹之后：重新读磁盘，保存并发布一次。已没有来源的按卸载清理(见 settle)，
-  // 仍有别的来源提供的保留设置和数据
+  // 卸载组件 ids(已重新读过磁盘)后的清理(见 settle)；同 id 的组件另有来源时，设置和数据保留给它
   private forget(before: ReadonlyMap<string, string>, ids: readonly string[]): void {
-    this.read();
-    const gone = ids.filter(id => !this.store.get(id));
-    if (gone.length) return this.settle(before, [], () => false, gone);
-    this.save(before, this.deps.get());
-    this.publish();
+    this.settle(before, [], () => false, ids.filter(id => !this.store.get(id)));
   }
 
   // 取消登记一个开发文件夹(不删文件夹)
@@ -388,7 +386,7 @@ export class ComponentManager {
     return this.store.all.filter(({ source }) => source.kind === 'npm' && source.name === name).map(c => c.manifest.id);
   }
 
-  // 装之前按仓库里的包信息检查；安装后按包内清单再次校验，不合格时撤回整个包，设置和装之前一样。
+  // 装之前按仓库里的包信息检查，安装后按包内清单复核；复核不合格时恢复到安装之前(见 Yarn.add)，设置不变。
   // 组合包里的组件已由其他 npm 包或组件目录中的文件夹提供时不予安装，组件包的组件已经由 npm 组合包提供着时也不装；
   // 换版本后包里没有了的组件按卸载清理
   private async npmAdd(name: string, version: string): Promise<void> {
@@ -397,40 +395,42 @@ export class ComponentManager {
     if (!wants.length) throw new Error(`${name}@${info.version} 不是 FoxPanel 组件：package.json 没有合格的 foxpanel 字段`);
     if (!info.compatible) throw new Error(`${name}@${info.version} 要求的宿主版本为 ${info.sdk ?? ''}，当前程序版本为 ${this.deps.version}`);
     if (info.readyAt !== undefined) throw new Error(`${name}@${info.version} 发布未满一天，${info.readyAt ? new Date(info.readyAt).toLocaleString() : '一天'} 之后方可安装`);
-    const duplicate = (ids: readonly string[]): string => `${name}@${info.version} 里的 ${ids.join('、')} 和已安装的组件重复`;
-    const taken = info.pack ? this.store.taken(wants, name) : this.store.packed(wants, name);
-    if (taken.length) throw new Error(duplicate(taken));
+    const wantsPack = info.pack !== undefined;
+    this.refuseDuplicates(name, info.version, wants, wantsPack);
     const known = new Set(this.store.all.map(c => c.manifest.id));
-    const had = info.pack ? this.idsOfPackage(name) : [];
+    const had = wantsPack ? this.idsOfPackage(name) : [];
     const before = this.active.sole();
-    await this.onDisk(() => this.yarn.run(['add', `${name}@${info.version}`]));
-    // 校验通过之前只读磁盘：设置在校验通过之后才按装上的组件规整
-    this.read();
-    // 安装校验读包本身；运行中的同 id 组件可能来自构建产物或开发文件夹
-    const loaded = loadPackage(this.yarn.folder(name), this.deps.version);
-    const got = loaded.ok ? loaded.items.map(c => c.manifest.id) : [];
-    const again = !loaded.ok ? [] : loaded.pack ? this.store.taken(got, name) : this.store.packed(got, name);
-    const problem = !loaded.ok ? ''
-      : (loaded.pack !== null) !== (info.pack !== undefined) ? `${name} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json`
-        : got.length !== wants.length || got.some(id => !wants.includes(id)) ? `包里组件的 id ${got.join('、')} 和 package.json 写的 ${wants.join('、')} 不一致`
-          : again.length ? duplicate(again) : '';
-    if (!loaded.ok || problem) {
-      const left = await this.yarn.withdraw(name).then(() => null, errorText);
-      if (left !== null) this.deps.log(`cannot withdraw ${name}: ${left}`, 'error', 'market');
-      this.read();
-      this.save(before, this.deps.get());
-      this.publish();
-      throw loaded.ok ? new Error(left === null ? problem : `${problem}；${left}`) : new UnusableError(unusableOf(loaded, name));
-    }
+    const manifests = await this.onDisk(() => this.yarn.add(name, info.version, () => this.installed(name, info.version, wants, wantsPack)));
     this.deps.log(`installed ${name}@${info.version}`, 'info', info.component?.id);
-    this.settle(before, loaded.items.map(c => c.manifest), id => !known.has(id), had.filter(id => !this.store.get(id)));
+    this.settle(before, manifests, id => !known.has(id), had.filter(id => !this.store.get(id)));
+  }
+
+  // 复核刚装上的 npm 包，返回包里各组件的清单：能使用，内容和包信息写的一致(组件 id 为 wants，pack 为是否组合包)，
+  // 与其他来源的组件不重复；不合格时抛出异常。读包文件夹本身：正在用的同 id 组件可能来自构建产物或开发文件夹
+  private installed(name: string, version: string, wants: readonly string[], pack: boolean): Manifest[] {
+    const loaded = loadPackage(this.yarn.packageDir(name), this.deps.version);
+    if (!loaded.ok) throw new UnusableError(unusableOf(loaded, name));
+    if ((loaded.pack !== null) !== pack) throw new Error(`${name} 的包名与包内容不一致：只有组合包(foxpanel-pack-)带 pack.json`);
+    const manifests = loaded.items.map(c => c.manifest);
+    const got = manifests.map(m => m.id);
+    if (got.length !== wants.length || got.some(id => !wants.includes(id))) {
+      throw new Error(`包里组件的 id ${got.join('、')} 和 package.json 写的 ${wants.join('、')} 不一致`);
+    }
+    this.refuseDuplicates(name, version, got, pack);
+    return manifests;
+  }
+
+  // npm 包 name 里的组件 ids 已由别的来源提供时抛出异常：组合包(pack)看其他 npm 包和组件目录里的文件夹，组件包只看 npm 组合包
+  private refuseDuplicates(name: string, version: string, ids: readonly string[], pack: boolean): void {
+    const taken = pack ? this.store.taken(ids, name) : this.store.packed(ids, name);
+    if (taken.length) throw new Error(`${name}@${version} 里的 ${taken.join('、')} 和已安装的组件重复`);
   }
 
   // 卸载包(不运行 yarn、不联网)，包内组件一并卸载；同 id 的文件夹组件还装着(此前被该包覆盖)时，设置和数据留给它
   private async npmRemove(name: string): Promise<void> {
     const ids = new Set(this.idsOfPackage(name));
     // 包不合格、扫不出组件时，按包里各清单写的 id 清理
-    for (const id of packageIds(this.yarn.folder(name))) ids.add(id);
+    for (const id of packageIds(this.yarn.packageDir(name))) ids.add(id);
     const before = this.active.sole();
     await this.onDisk(() => this.yarn.drop(name));
     this.deps.log(`uninstalled ${name}`, 'info', [...ids][0]);
@@ -456,7 +456,6 @@ export class ComponentManager {
     const before = this.active.sole();
     const m = await this.onDisk(() => this.zip.install());
     this.deps.log(`installed ${m.version}`, 'info', m.id);
-    this.read();
     this.settle(before, [m], () => fresh);
   }
 

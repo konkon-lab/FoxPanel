@@ -87,13 +87,18 @@ function fakeYarn(fixture: PackFixture, after: (cwd: string) => void = () => und
 
 const noYarn: typeof electron.fork = () => { throw new Error('不应运行 yarn'); };
 
-// 仓库里 PACK 各版本的包信息(都发布满一天)：版本 → 摘要里的组件 id
-function registry(t: TestContext, versions: Record<string, readonly string[]>, main?: string): void {
+// 仓库里包 name 的包信息(各版本都发布满一天)：版本 → foxpanel 字段
+function infoOf(name: string, versions: Record<string, object>): object {
   const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
-  const doc = {
-    name: PACK, 'dist-tags': { latest: Object.keys(versions).at(-1) }, time: Object.fromEntries(Object.keys(versions).map(v => [v, old])),
-    versions: Object.fromEntries(Object.entries(versions).map(([v, ids]) => [v, { version: v, license: 'MIT', foxpanel: packSummary(ids, main) }])),
+  return {
+    name, 'dist-tags': { latest: Object.keys(versions).at(-1) }, time: Object.fromEntries(Object.keys(versions).map(v => [v, old])),
+    versions: Object.fromEntries(Object.entries(versions).map(([v, foxpanel]) => [v, { version: v, license: 'MIT', foxpanel }])),
   };
+}
+
+// 仓库里只有 PACK 一个包：版本 → 摘要里的组件 id
+function registry(t: TestContext, versions: Record<string, readonly string[]>, main?: string): void {
+  const doc = infoOf(PACK, Object.fromEntries(Object.entries(versions).map(([v, ids]) => [v, packSummary(ids, main)])));
   t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(doc))));
 }
 
@@ -171,38 +176,44 @@ test('装组合包：里面的组件已经由组件目录里的文件夹或别�
   // 卸载这两个组件后可以安装
   assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: true });
   assert.deepEqual(await invoke(IPC.compRemove, 'test.asr'), { ok: true });
-  // 装的过程中组件目录里多出一个同 id 的文件夹：装完的检查发现重复
-  electron.fork = fakeYarn({ members: IDS }, cwd => writeComponent(cwd, 'test.main', { config }));
+  // 运行 yarn 期间以 zip 安装了同 id 的组件：装完的检查发现重复
+  const zip = path.join(r.root, 'main.zip');
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', writeComponent(path.join(r.root, 'src'), 'test.main', { config }), '.'], { windowsHide: true });
+  electron.picked = { canceled: false, filePaths: [zip] };
+  assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true);
+  let installed: Promise<unknown> = Promise.resolve();
+  electron.fork = fakeYarn({ members: IDS }, () => { installed = invoke(IPC.compInstall, true); });
   assert.deepEqual(await add(), { ok: false, error: `${PACK}@1.0.0 里的 test.main 和已安装的组件重复` });
+  assert.deepEqual(await installed, { ok: true });
   assert.deepEqual(await r.ids(), ['test.main']);
   assert.deepEqual(r.manager.store.get('test.main')?.source, { kind: 'zip' });
-  assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order, (await r.list()).packs], [{}, [], []]);
+  assert.deepEqual([r.manager.yarn.dependencies(), r.settings().order, (await r.list()).packs], [{}, ['test.main'], []]);
 });
 
 test('从 npm 装单组件包：它的 id 已由别的 npm 组合包提供时不安装，不运行 yarn；安装后发现重复时卸载该包，组合包保持安装', async t => {
   const one = 'foxpanel-component-tts';
   const r = rig(t);
   r.manager.start();
-  const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
-  const doc = {
-    name: one, 'dist-tags': { latest: '1.0.0' }, time: { '1.0.0': old },
-    versions: { '1.0.0': { version: '1.0.0', license: 'MIT', foxpanel: { id: 'test.tts', form: 'service', name: 'TTS', code: true } } },
+  const docs: Record<string, object> = {
+    [one]: infoOf(one, { '1.0.0': { id: 'test.tts', form: 'service', name: 'TTS', code: true } }),
+    [PACK]: infoOf(PACK, { '1.0.0': packSummary(IDS, 'test.main') }),
   };
-  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(doc))));
+  t.mock.method(globalThis, 'fetch', (url: string) => Promise.resolve(new Response(JSON.stringify(docs[path.posix.basename(url)]))));
   const addOne = (): Promise<unknown> => invoke(IPC.compNpm, { op: 'add', name: one, version: '1.0.0' });
   const duplicate = { ok: false, error: `${one}@1.0.0 里的 test.tts 和已安装的组件重复` };
-  // 装的过程中组件项目里多出一个带同 id 组件的组合包：安装后的检查发现重复，仅卸载该单组件包
-  electron.fork = (_file, args, opts) => {
+  // 两个安装同时发起，均通过装之前的检查：组合包先装上，单组件包装完的检查发现重复，仅移除该包
+  const addPack = fakeYarn({ members: IDS, main: 'test.main' });
+  electron.fork = (file, args, opts) => {
+    if (args.includes(`${PACK}@1.0.0`)) return addPack(file, args, opts);
     const p = new FakeProcess();
     const cwd = opts.cwd ?? '';
     assert.deepEqual(args.slice(1), ['add', `${one}@1.0.0`]);
     writeComponent(path.join(cwd, 'node_modules'), 'test.tts', { provides: ['tts'] }, one);
-    writePack(path.join(cwd, 'node_modules', PACK), { pkg: PACK, members: IDS, main: 'test.main' });
     fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ dependencies: { [one]: '1.0.0', [PACK]: '1.0.0' } }));
     setImmediate(() => p.emit('exit', 0));
     return p;
   };
-  assert.deepEqual(await addOne(), duplicate);
+  assert.deepEqual(await Promise.all([add(), addOne()]), [{ ok: true }, duplicate]);
   assert.deepEqual(r.manager.yarn.dependencies(), { [PACK]: '1.0.0' });
   assert.equal(fs.existsSync(path.join(r.dir, 'node_modules', one)), false);
   assert.deepEqual([await r.ids(), r.manager.store.get('test.tts')?.source, (await r.list()).unusable], [[...IDS].sort(), { kind: 'npm', name: PACK }, []]);
@@ -282,6 +293,28 @@ test('组合包更换版本：不视为与自身重复；包中移除的组件�
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.tts']]);
   // 新增组件随领头组件加入分组(已卸载组件的 id 保留在分组中，与卸载单个组件时相同)
   assert.deepEqual(s.groups, [group('g', ['test.main', 'test.asr', 'test.mt', 'test.tts'])]);
+});
+
+test('组合包更换版本后复核不合格：此前的版本、依赖清单、开关、设置、secret 和数据保持不变，组件仍在用', async t => {
+  const r = rig(t);
+  r.manager.start();
+  registry(t, { '1.0.0': IDS, '1.1.0': IDS }, 'test.main');
+  const members = IDS.map(id => ({ id, extra: { config } }));
+  electron.fork = fakeYarn({ members, main: 'test.main' });
+  assert.deepEqual(await add(), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id: 'test.tts', values: { n: 7 } }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSecret, 'test.tts', 'apiKey', 'sk-1'), { ok: true });
+  await invoke(IPC.storageCall, 'test.tts', { op: 'set', key: 'k', value: 1 });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.asr', on: false }), { ok: true });
+  const [before, rows] = [r.settings(), (await r.list()).rows];
+  const reason = { kind: 'appOld', needs: '9.0.0' };
+  electron.fork = fakeYarn({ version: '1.1.0', members, main: 'test.main', pack: { sdk: '^9.0.0' } });
+  assert.deepEqual(await add('1.1.0'), { ok: false, unusable: { name: 'Pack', version: '1.1.0', ids: IDS, reason } });
+  const list = await r.list();
+  assert.deepEqual([list.rows, list.packs.map(p => p.version), list.unusable], [rows, ['1.0.0'], []]);
+  assert.deepEqual([r.settings(), r.manager.yarn.dependencies(), r.bus], [before, { [PACK]: '1.0.0' }, []]);
+  assert.equal(r.manager.secrets.has('test.tts', 'apiKey'), true);
+  assert.equal(await invoke(IPC.storageCall, 'test.tts', { op: 'get', key: 'k' }), 1);
 });
 
 test('卸载组合包中的任一组件：卸载整个包，清除全部组件的设置、secret、数据、顺序和选用记录，各发送一条通知；仅发布一次', async t => {

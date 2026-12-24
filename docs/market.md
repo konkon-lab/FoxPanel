@@ -10,7 +10,7 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 | `src/shared/pack.ts` | 组合包的 `pack.json`、包里各组件的检查 |
 | `src/shared/version.ts` | 版本号比较、版本范围的判断 |
 | `src/main/components/market.ts` | 读 npm 的搜索结果和包信息 |
-| `src/main/components/yarn.ts` | 写组件项目的文件，排队运行 yarn，失败时还原 |
+| `src/main/components/yarn.ts` | 写组件项目的文件，排队运行 yarn，安装失败或复核不合格时恢复到安装之前 |
 | `src/yarn-host/main.ts` | 在 utilityProcess 里跑 `yarn.cjs` 的入口(构建成 `dist/yarn-host.cjs`) |
 | `src/main/components/manager.ts` | npm 操作的 IPC、装之前的检查、装之后的校验 |
 | `src/main/components/store.ts`、`package.ts` | 扫描 `node_modules` 里的组件包和组合包；读一个包文件夹 |
@@ -121,7 +121,7 @@ components/
 ├─ package.json     { name: "foxpanel-components", private: true, type: "module", dependencies }
 ├─ .yarnrc.yml      yarn 的配置
 ├─ yarn.lock
-├─ .yarn/           yarn 的缓存(cache/)和全局文件夹(global/)
+├─ .yarn/           yarn 的缓存(cache/)和全局文件夹(global/)；换版本期间另有 .staging/，放换版本之前的一份
 ├─ node_modules/    组件包和组合包(预装组件、从市场装的)和它们的依赖
 ├─ preinstalled-versions.json    每个预装的包上次是按哪个版本装的
 └─ a.clock/ …       zip 装的组件(每个一个文件夹)
@@ -151,11 +151,12 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 
 ## yarn 任务
 
-`Yarn.run(参数)` 跑一条 yarn 命令：
+`Yarn.add(包名, 版本, 复核)` 跑 `yarn add`，成功后调用复核的函数，返回它的结果：
 
 - 用 `utilityProcess.fork` 启动 `dist/yarn-host.cjs`，参数是 `yarn.cjs` 的路径和 yarn 的参数，工作目录是组件项目，输出连接为管道。
-- 一次只跑一个任务，后续任务排队。
-- 跑之前记下 `package.json` 和 `yarn.lock` 的内容，失败(退出码不是 0、超时)时恢复原内容。
+- 一次只跑一个任务，后续任务排队；复核、恢复都完成之后才开始下一个。
+- 跑之前记下 `package.json` 和 `yarn.lock` 的内容，把装着的这个包的文件夹复制到 `.yarn/.staging/new/`(保留修改时间)。yarn 失败(退出码不是 0、超时)或复核抛出异常时恢复：写回两个文件，换回复制的文件夹，此前没有装的包则删除；异常仍交给调用方。用完后删除 `.yarn/.staging`。
+- yarn 成功而复核不合格时，还删除 yarn 的安装记录 `node_modules/.yarn-state.yml`：里面写的是新版本，与换回的文件夹不一致，yarn 不会写入记录中已有的版本；没有这份记录时，下次运行核对全部文件夹。换回的包自己的 `package.json` 有 `dependencies` 时接着跑一次 `yarn install`，装回它用到的 npm 包；这一次失败时记一行错误日志。
 - 一个任务最长 10 分钟，超时则终止进程。
 - 输出逐行写进运行日志，来源是 `market`；带错误的行记成 `warn`。
 - 失败时的错误信息：最后 20 行输出里说明原因的行(`YN0001`、`YN0035`、`YN0082`、`YN0016`，或带 `Error`)；没有这样的行时是最后 20 行；没有输出时是退出码。
@@ -179,12 +180,12 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 1. 包名不是组件包也不是组合包的直接拒绝。
 2. 从设置里的仓库读这个版本的信息，下面任何一条不满足就报错、不装：`foxpanel` 字段合格；程序版本在 `@konkon-lab/foxpanel-sdk` 的范围里；这个版本发布满一天。
 3. 组合包：摘要里任何一个组件的 id 已经由别的 npm 包或组件目录里的文件夹(zip 装的)提供着时报错、不装(`ComponentStore.taken`)。同一个包换版本不算；开发文件夹、只在这次运行加载的组件、源码运行时的构建产物不算，它们按优先级覆盖包中的同 id 组件。组件包：它的组件 id 已经由一个 npm 组合包提供着时报同样的错、不装(`ComponentStore.packed`)；和 zip 装的文件夹、别的组件包同 id 时正常安装，npm 包覆盖文件夹。
-4. 跑 `yarn add <包名>@<版本>`。
-5. 读取组件项目(这时不动设置)，再读取包本身。下面任何一条成立时撤回整个包并报错：包不能使用(组件包的 `component.json`，组合包的 `pack.json` 和每个组件；结果带该包和原因)；包名和内容不一致(只有组合包带 `pack.json`)；包里各组件的 id 和 `foxpanel` 字段写的不一致；按包里的清单再次检查第 3 条，有重复的。校验通过之后才按装上的组件规整设置(选用记录、分组里组合包的位置)；没通过时配置文件和装之前一样。撤回(`Yarn.withdraw`)是从 `dependencies` 中移除该包，再删除它的文件夹；文件夹无法删除时错误里写明残留的位置，它不在依赖清单里，不会被加载，下一次运行 yarn 时清除。
+4. 跑 `yarn add <包名>@<版本>`(`Yarn.add`)。
+5. 读取装好的包本身复核(`ComponentManager.installed`)。下面任何一条成立时恢复到安装之前并报错，换版本时保留此前的版本：包不能使用(组件包的 `component.json`，组合包的 `pack.json` 和每个组件；结果带该包和原因)；包名和内容不一致(只有组合包带 `pack.json`)；包里各组件的 id 和 `foxpanel` 字段写的不一致；按包里的清单再次检查第 3 条，有重复的。复核通过之后才重新扫描，按装上的组件规整设置(选用记录、分组里组合包的位置)；没通过时配置文件和装之前一样。包的文件夹被占用、无法恢复时，错误里写明其位置；此前没有装的包不在依赖清单里，残留的文件夹不会被加载，下一次运行 yarn 时清除。
 6. 装上的组件排在顺序末尾。之前没有这个 id 的组件时，皮肤、单选插槽的部件(键盘面板的候选栏、输入框)和清单写了 `"enabled": false` 的默认停用。
 7. 组合包换版本后，上一个版本里有、这个版本里没有的组件按卸载清理(见下)。
 
-一次安装只保存一次设置、发布一次改动，组合包里的组件不逐个触发重载。换版本失败时，之前装着的组件的设置、密钥和顺序均保持不变。
+一次安装只保存一次设置、发布一次改动，组合包里的组件不逐个触发重载。换版本失败时，此前的版本仍然装着，它的开关、设置、密钥和数据均保持不变。
 
 卸载(`npmRemove`)：不跑 yarn，直接删掉 `node_modules` 里这个包的文件夹、从 `dependencies` 中移除(`Yarn.drop`；文件夹删不掉时依赖清单不动)，重新扫描。不联网；`yarn.lock` 里它的那一条到下一次跑 yarn 时清除。包里的每个组件，id 没有别的来源时，删掉它的设置、密钥、组件数据和顺序里的位置，经总线通知各组件；还有同 id 的组件(组件目录里的文件夹、开发文件夹)时，设置和数据保留给该组件。组合包整体卸载，没有只卸其中一个组件的操作。不合格、扫描不出组件的包，卸载之前直接读包里的清单(组合包是 `pack.json` 和各组件的清单)取 id(`package.ts` 的 `packageIds`)，同样清理。
 

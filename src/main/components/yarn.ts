@@ -1,12 +1,14 @@
 // 组件项目(数据文件夹的 components/，见 docs/market.md)：package.json 的 dependencies 是装着的组件包(预装组件和从市场装的)，
-// 程序里读写这个文件的只有这里。在 Node 子进程中运行自带的 yarn.cjs(程序里是 Electron 的 utilityProcess)；同一时间仅执行一个任务，失败时 package.json 和 yarn.lock 恢复为执行前的内容。
+// 程序里读写这个文件的只有这里。在 Node 子进程中运行自带的 yarn.cjs(程序里是 Electron 的 utilityProcess)；同一时间仅执行一个任务，
+// 安装失败时项目文件和该包的文件夹恢复为执行前的内容。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Log } from '../logs.ts';
 import { readDataFile, replaceFile } from '../../shared/data-file.ts';
 import { errorText, stringMap } from '../../shared/util.ts';
-import { installedPackages } from './package.ts';
+import { hasDependencies, installedPackages } from './package.ts';
+import { Staging } from './staging.ts';
 
 const TIMEOUT_MS = 10 * 60_000;   // 单个 yarn 任务的最长运行时间(毫秒)
 const TAIL = 20;                  // 出错时报出最后这么多行输出
@@ -36,6 +38,9 @@ export interface YarnProcess {
 
 const PACKAGE_JSON = 'package.json';
 const LOCK = 'yarn.lock';
+const NODE_MODULES = 'node_modules';
+const STATE = '.yarn-state.yml';         // node_modules 里 yarn 的安装记录：各文件夹装着哪个包的哪个版本
+const YARN_DIR = '.yarn';                // yarn 的缓存和全局文件夹所在的文件夹；换版本期间，换版本之前的一份暂存在里面
 const PROJECT = 'foxpanel-components';   // 组件项目 package.json 的 name
 
 // 仓库是 http 地址时 yarn 须将其主机列入白名单后才会连接
@@ -55,19 +60,23 @@ function preapproved(names: readonly string[]): string[] {
 
 export class Yarn {
   private readonly deps: YarnDeps;
+  private readonly log: Log;
+  private readonly staging: Staging;   // 换版本期间放换版本之前的一份
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(deps: YarnDeps) {
     this.deps = deps;
+    this.log = (text, level) => deps.log(text, level, SOURCE);
+    this.staging = new Staging(path.join(deps.dir, YARN_DIR), this.log);
   }
 
   // 项目里的组件包：包名 → 版本范围。package.json 存在而无法读取时，按 node_modules 里装着的包重建并写回
   dependencies(): Record<string, string> {
-    const { data, bad } = readDataFile(path.join(this.deps.dir, PACKAGE_JSON), (text, level) => this.deps.log(text, level, SOURCE));
+    const { data, bad } = readDataFile(path.join(this.deps.dir, PACKAGE_JSON), this.log);
     if (!bad) return stringMap(data['dependencies']);
-    const found = installedPackages(path.join(this.deps.dir, 'node_modules'));
+    const found = installedPackages(path.join(this.deps.dir, NODE_MODULES));
     this.setDependencies(found);
-    this.deps.log(`${PACKAGE_JSON} rebuilt from node_modules: ${Object.keys(found).length} packages`, 'warn', SOURCE);
+    this.log(`${PACKAGE_JSON} rebuilt from node_modules: ${Object.keys(found).length} packages`, 'warn');
     return found;
   }
 
@@ -98,8 +107,8 @@ export class Yarn {
       `enableScripts: ${this.deps.scripts()}`,
       'enableTelemetry: false',
       'enableGlobalCache: false',
-      'cacheFolder: ./.yarn/cache',
-      'globalFolder: ./.yarn/global',
+      `cacheFolder: ./${YARN_DIR}/cache`,
+      `globalFolder: ./${YARN_DIR}/global`,
       // 不报告宿主 SDK 未安装：宿主版本范围在装之前由市场检查
       'logFilters:',
       '  - code: YN0002',
@@ -116,68 +125,87 @@ export class Yarn {
     if (!fs.existsSync(path.join(this.deps.dir, LOCK))) this.put(LOCK, '');
   }
 
-  // 一个包在 node_modules 里的文件夹
-  folder(name: string): string {
-    return path.join(this.deps.dir, 'node_modules', ...name.split('/'));
+  // 装着的一个包的文件夹
+  packageDir(name: string): string {
+    return path.join(this.deps.dir, NODE_MODULES, ...name.split('/'));
   }
 
-  // 用户卸载一个包，不运行 yarn(不联网)：删除 node_modules 里它的文件夹，再从 dependencies 中移除。
-  // 文件夹无法删除时抛出异常，依赖清单不动，包仍算装着。yarn.lock 中的对应条目在下次运行 yarn 时清除
-  drop(name: string): Promise<void> {
-    return this.enqueue(() => {
-      fs.rmSync(this.folder(name), { recursive: true, force: true });
-      this.unlist(name);
-      this.deps.log(`removed ${name}`, 'info', SOURCE);
-    });
-  }
-
-  // 撤回一次未通过校验的安装，不运行 yarn：从 dependencies 中移除该包，再删除它的文件夹。
-  // 文件夹无法删除时抛出写明其位置的异常；清单里已没有这个包，残留的文件夹不会被加载，下次运行 yarn 时清除
-  withdraw(name: string): Promise<void> {
-    return this.enqueue(() => {
-      this.unlist(name);
-      const folder = this.folder(name);
-      try {
-        fs.rmSync(folder, { recursive: true, force: true });
-      } catch (e) {
-        throw new Error(`残留的文件夹 ${folder} 无法删除：${errorText(e)}`, { cause: e });
-      }
-      this.deps.log(`withdrew ${name}`, 'info', SOURCE);
-    });
-  }
-
-  // 排队执行一条 yarn 命令；失败时抛出带最后几行输出的错误
-  run(args: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.exec(args));
-  }
-
-  // 等待此前的任务结束后执行 job，此前的任务失败时仍执行
-  private enqueue(job: () => void | Promise<void>): Promise<void> {
-    const next = this.queue.then(job);
+  // 排队执行一个任务
+  private enqueue<T>(task: () => T | Promise<T>): Promise<T> {
+    const next = this.queue.then(task);
     this.queue = next.catch(() => undefined);
     return next;
   }
 
-  // 从 dependencies 中移除一个包
-  private unlist(name: string): void {
-    const dependencies = this.dependencies();
-    delete dependencies[name];
-    this.setDependencies(dependencies);
+  // 卸载一个包，不运行 yarn(不联网)：删除 node_modules 里它的文件夹，并从 dependencies 中移除(文件夹无法删除时依赖清单不动)。
+  // yarn.lock 中的对应条目在下次运行 yarn 时清除
+  drop(name: string): Promise<void> {
+    return this.enqueue(() => {
+      fs.rmSync(this.packageDir(name), { recursive: true, force: true });
+      const dependencies = this.dependencies();
+      delete dependencies[name];
+      this.setDependencies(dependencies);
+      this.log(`removed ${name}`);
+    });
   }
 
-  private async exec(args: readonly string[]): Promise<void> {
-    this.prepare();
-    const backup = [PACKAGE_JSON, LOCK].map(f => [f, fs.readFileSync(path.join(this.deps.dir, f), 'utf8')] as const);
-    this.deps.log(`yarn ${args.join(' ')}`, 'info', SOURCE);
+  // 安装一个包的指定版本(已装着时换成该版本)，随后由 check 复核，返回它的结果；复核完成之前不执行别的任务。
+  // yarn 失败或 check 抛出异常时恢复执行前的状态(已装着的包保留此前的版本，未装的移除)，异常仍抛出；
+  // 包的文件夹无法恢复时，异常的文字里写明其位置
+  add<T>(name: string, version: string, check: () => T): Promise<T> {
+    return this.enqueue(async () => {
+      this.prepare();
+      const files = [PACKAGE_JSON, LOCK].map((f): [name: string, text: string] => [f, fs.readFileSync(path.join(this.deps.dir, f), 'utf8')]);
+      const dir = this.packageDir(name);
+      const had = Object.hasOwn(this.dependencies(), name) && fs.existsSync(dir);
+      this.staging.clear();
+      // 保留修改时间：换回后入口文件的修改时间不变，组件不重载
+      if (had) fs.cpSync(dir, this.staging.fresh, { recursive: true, preserveTimestamps: true });
+      let linked = false;   // yarn 运行成功，安装记录里是新版本
+      try {
+        await this.spawn(['add', `${name}@${version}`]);
+        linked = true;
+        return check();
+      } catch (e) {
+        for (const [f, text] of files) this.put(f, text);
+        const left = this.putBack(name, had);
+        if (linked) await this.relink(name);
+        if (left !== null && e instanceof Error) e.message += `；${left}`;
+        throw e;
+      } finally {
+        this.staging.dispose();
+      }
+    });
+  }
+
+  // 把包 name 的文件夹换回暂存的一份，没有暂存时(had 为假)删除；成功时返回 null，文件夹被占用时记错误日志并返回说明。
+  // 没有暂存的包不在依赖清单里，残留的文件夹不会被加载，下次运行 yarn 时清除
+  private putBack(name: string, had: boolean): string | null {
+    const dir = this.packageDir(name);
     try {
-      await this.spawn(args);
+      if (had) this.staging.swapIn(dir);
+      else fs.rmSync(dir, { recursive: true, force: true });
+      return null;
     } catch (e) {
-      for (const [f, text] of backup) this.put(f, text);
-      throw e;
+      this.log(`cannot restore ${name}: ${errorText(e)}`, 'error');
+      return had ? `文件夹 ${dir} 无法换回此前的版本：${errorText(e)}` : `残留的文件夹 ${dir} 无法删除：${errorText(e)}`;
     }
   }
 
+  // 换回包 name 的文件夹之后，使 yarn 的安装记录与实际内容一致：记录中已有的版本 yarn 不会再次写入，
+  // 所以删除记录，下次运行时核对全部文件夹；包用到的 npm 包已随新版本更换或移除，按恢复的项目文件重新安装
+  private async relink(name: string): Promise<void> {
+    try {
+      fs.rmSync(path.join(this.deps.dir, NODE_MODULES, STATE), { force: true });
+      if (hasDependencies(this.packageDir(name))) await this.spawn(['install']);
+    } catch (e) {
+      this.log(`cannot restore the dependencies of ${name}: ${errorText(e)}`, 'error');
+    }
+  }
+
+  // 运行一条 yarn 命令；失败时抛出带最后几行输出的错误
   private spawn(args: readonly string[]): Promise<void> {
+    this.log(`yarn ${args.join(' ')}`);
     return new Promise((resolve, reject) => {
       const env: Record<string, string | undefined> = { ...process.env, YARN_ENABLE_PROGRESS_BARS: '0', YARN_ENABLE_COLORS: '0', YARN_ENABLE_HYPERLINKS: '0' };
       // 执行安装脚本时，脚本里的 node 是 yarn 指向的程序本体，需借助此变量以 Node 方式运行
@@ -196,7 +224,7 @@ export class Yarn {
         rest = lines.pop() ?? '';
         for (const line of lines) {
           if (!line.trim()) continue;
-          this.deps.log(line, /YN\d{4}: .*(error|Error)|^Usage Error/.test(line) ? 'warn' : 'info', SOURCE);
+          this.log(line, /YN\d{4}: .*(error|Error)|^Usage Error/.test(line) ? 'warn' : 'info');
           tail.push(line);
           if (tail.length > TAIL) tail.shift();
         }
