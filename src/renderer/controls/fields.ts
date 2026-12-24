@@ -48,7 +48,7 @@ export function deviceOptions(kind: 'audioOutput' | 'audioInput'): DropOption[] 
 // 组合包的子组件显示主组件的名字；这样显示出来有重名的几项各显示「主组件的名字 · 自己的名字」
 export function providerOptions(service: string, owner: string): DropOption[] {
   const src: NameSource = { rows: store.comps.rows, packs: store.comps.packs, names: store.settings.components.names, locale: locale.value };
-  const rows = src.rows.filter(r => r.id !== owner && r.provides?.includes(service));
+  const rows = src.rows.filter(r => r.id !== owner && r.provides.some(s => s.name === service));
   const labels = rows.map(r => chosenNameIn(r, src));
   const repeated = (label: string): boolean => labels.indexOf(label) !== labels.lastIndexOf(label);
   return [{ value: '', label: t('core.unpicked') }, ...rows.map((r, i) => {

@@ -8,6 +8,7 @@ import type {
   ComponentResult, ComponentRow, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowContext, WindowEntry, WindowPage, WindowSettings,
   WindowSettingsService, WindowTable,
 } from '@konkon-lab/foxpanel-sdk';
+import { componentRow as row, offer } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { addTo } from '../src/renderer/table.ts';
 import { market, nav, npmOps, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
@@ -30,10 +31,6 @@ registerHooks({
 });
 
 const toggle = (key: string): SettingDef => ({ key, type: 'toggle', label: key, default: false });
-const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({
-  id, form: 'service', name: id, version: '1.0.0', author: 'x', license: 'MIT', folder: id, active: true, on: true, code: false, dev: false,
-  settings: [], sections: [{ keys: (more.settings ?? []).map(d => d.key) }], config: {}, secrets: {}, secretHints: {}, contributes: {}, ...more,
-});
 
 // 打开组件页，选中 at 这个组件
 async function open(rows: ComponentRow[], at: string): Promise<FakeNode> {
@@ -108,7 +105,7 @@ test('组件详情：切换组件后，上一个组件的控件迟到的提交�
   const pick: SettingDef = { key: 'provider', type: 'provider', label: 'provider', service: 'synth', default: '' };
   const settings = [toggle('sound'), pick];
   const config = { sound: false, provider: 'x.synth' };
-  const rows = [row('x.a', { settings, config }), row('x.b', { settings, config }), row('x.synth', { provides: ['synth'], settings: [toggle('fast')], config: { fast: false } })];
+  const rows = [row('x.a', { settings, config }), row('x.b', { settings, config }), row('x.synth', { provides: [offer('synth')], settings: [toggle('fast')], config: { fast: false } })];
   const root = await open(rows, 'x.a');
   const [own, chosen] = [field(root, 'sound'), field(root, 'fast')];
   nav.at = 'x.b';
@@ -207,6 +204,21 @@ test('共用的对话框：标题同时是对话框的名称，宽度默认 440p
   fire(modal, 'onUpdate:show', false);
   fire(modal, 'onAfterLeave');
   assert.deepEqual(seen, [false, 'closed']);
+});
+
+test('组件详情：在用的面板、部件、皮肤、数据各有一条写明所提供功能的提示，主窗口页面、服务和不在用的组件没有', async () => {
+  const forms: [ComponentRow['form'], string[]][] = [
+    ['panel', ['cp.feature.panel']], ['part', ['cp.feature.named']], ['skin', ['cp.feature.named']], ['data', ['cp.feature.named']], ['window', []], ['service', []],
+  ];
+  const rows = forms.flatMap(([form]) => [row(`x.${form}`, { form }), row(`x.${form}-off`, { form, active: false })]);
+  const root = await open(rows, 'x.panel');
+  for (const [form, texts] of forms) {
+    for (const [at, expected] of [[`x.${form}`, texts], [`x.${form}-off`, []]] as const) {
+      nav.at = at;
+      await flush();
+      assert.deepEqual(byClass(root, 'notice').map(textOf), expected, at);
+    }
+  }
 });
 
 test('组件树：组件放到组合包上时排在整个包旁边，搜索后领头的组件未显示时也一样；包放到自己上时位置不变', async () => {

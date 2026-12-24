@@ -6,21 +6,21 @@ import {
 } from '../components/window-components/src/chosen.ts';
 import { dirtyKeys, draftPatches, saveSteps, syncDrafts, useDrafts, type Drafts, type SettingsDrafts } from '../components/window-components/src/drafts.ts';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+import { componentRow as row, offer } from './component-row.ts';
 
 const provider = (key: string, service: string): SettingDef => ({ key, type: 'provider', label: key, service, default: '' });
-const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({ id, settings: [], config: {}, ...more }) as ComponentRow;
 
 // 语音合成 tts 有主用、备用两个合成服务的设置项和一个翻译的设置项；a、b 提供合成，both 两种都提供，mt 只提供翻译
 const tts = (): ComponentRow => row('tts', {
-  provides: ['synth'],
+  provides: [offer('synth')],
   settings: [provider('main', 'synth'), provider('backup', 'synth'), provider('mt', 'translation'), { key: 'volume', type: 'number', label: '音量', default: 1 }],
 });
 const rows = (): ComponentRow[] => [
   tts(),
-  row('a', { provides: ['synth'], config: { speed: 1, voice: 'x', list: [{ id: '1' }] } }),
-  row('b', { provides: ['synth'], config: { speed: 2 } }),
-  row('both', { provides: ['synth', 'translation'], config: { model: 'm' } }),
-  row('mt', { provides: ['translation'], config: {} }),
+  row('a', { provides: [offer('synth')], config: { speed: 1, voice: 'x', list: [{ id: '1' }] } }),
+  row('b', { provides: [offer('synth')], config: { speed: 2 } }),
+  row('both', { provides: [offer('synth'), offer('translation')], config: { model: 'm' } }),
+  row('mt', { provides: [offer('translation')], config: {} }),
 ];
 const ids = (list: readonly ComponentRow[]): string[] => list.map(r => r.id);
 const find = (list: readonly ComponentRow[], id: string): ComponentRow => list.find(r => r.id === id) ?? assert.fail(`没有 ${id}`);
@@ -227,7 +227,7 @@ test('保存着的选用关系都就绪：每一条都选了、选中的在用�
 });
 
 test('清单 provides 里各服务名的提示：没在用、提供了两种；选用关系没有都就绪时「提供了」的不出，没在用的仍显示', () => {
-  const service = (more: Partial<ComponentRow>): ComponentRow => row('s', { provides: ['synth', 'extra'], ...more });
+  const service = (more: Partial<ComponentRow>): ComponentRow => row('s', { provides: [offer('synth'), offer('extra')], ...more });
   const provided = (name: string) => ({ name, text: 'cp.providesService', tone: 'ok' });
   const will = (name: string) => ({ name, text: 'cp.willProvide', tone: 'info' });
   assert.deepEqual(serviceNotices(service({ active: true }), true, []), [provided('synth'), provided('extra')]);
@@ -238,46 +238,45 @@ test('清单 provides 里各服务名的提示：没在用、提供了两种；�
 });
 
 // 提供 synth 的三个组件：s 为当前查看的组件，r1、r2 是别的提供者
-const serving = (name: string, on: boolean, rivals: number) => ({ name, serving: on, rivals });
-const synth = (id: string, more: Partial<ComponentRow>): ComponentRow => row(id, { provides: ['synth'], active: true, ...more });
+const synth = (id: string, serving: boolean, rivals: number, more: Partial<ComponentRow> = {}): ComponentRow => row(id, { provides: [offer('synth', serving, rivals)], ...more });
 
 test('服务没有别的在用的提供者：生效时是「提供了」；没生效(选用记录里是一个没在用的组件)时是警告色调的「当前选用的不是此组件」，带选用', () => {
-  const alone = synth('s', { serves: [serving('synth', true, 0)] });
+  const alone = synth('s', true, 0);
   assert.deepEqual(serviceNotices(alone, true, [alone]), [{ name: 'synth', text: 'cp.providesService', tone: 'ok' }]);
   assert.deepEqual(serviceNotices(alone, false, [alone]), []);
-  const idle = synth('s', { serves: [serving('synth', false, 0)] });
+  const idle = synth('s', false, 0);
   assert.deepEqual(serviceNotices(idle, true, [idle]), [{ name: 'synth', text: 'cp.notChosen', tone: 'warn', choose: { kind: 'choose', key: 'synth', id: 's' } }]);
-  const off = synth('s', { active: false, serves: [serving('synth', false, 0)] });
+  const off = synth('s', false, 0, { active: false });
   assert.deepEqual(serviceNotices(off, true, [off]), [{ name: 'synth', text: 'cp.willProvide', tone: 'info' }]);
 });
 
 test('服务有别的在用的提供者、生效的是这个组件：「提供了」，不带选用', () => {
-  const s = synth('s', { serves: [serving('synth', true, 2)] });
-  const all = [s, synth('r1', { serves: [serving('synth', false, 2)] }), synth('r2', { serves: [serving('synth', false, 2)] })];
+  const s = synth('s', true, 2);
+  const all = [s, synth('r1', false, 2), synth('r2', false, 2)];
   assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.providesService', tone: 'ok' }]);
   assert.deepEqual(serviceNotices(s, false, all), []);
 });
 
 test('服务有别的在用的提供者、生效的是别的组件：「当前选用的不是此组件」带选用它的改动', () => {
   const choose = { kind: 'choose', key: 'synth', id: 's' };
-  const s = synth('s', { serves: [serving('synth', false, 1)] });
-  const all = [synth('r1', { serves: [serving('synth', true, 1)] }), s];
+  const s = synth('s', false, 1);
+  const all = [synth('r1', true, 1), s];
   assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.notChosen', tone: 'info', choose }]);
   assert.deepEqual(serviceNotices(s, false, all), [{ name: 'synth', text: 'cp.notChosen', tone: 'info', choose }]);
 });
 
 test('服务有别的在用的提供者、一个生效的都没有：「尚未选用」是警告的色调，带选用它的改动', () => {
   const choose = { kind: 'choose', key: 'synth', id: 's' };
-  const s = synth('s', { serves: [serving('synth', false, 1)] });
-  const all = [s, synth('r1', { serves: [serving('synth', false, 1)] }), row('other', { provides: ['extra'], active: true, serves: [serving('extra', true, 0)] })];
+  const s = synth('s', false, 1);
+  const all = [s, synth('r1', false, 1), row('other', { provides: [offer('extra')] })];
   assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.noneChosen', tone: 'warn', choose }]);
   // 列表中仅其自身一行生效时也视为没有
-  assert.deepEqual(serviceNotices(s, true, [{ ...s, serves: [serving('synth', true, 1)] }]), [{ name: 'synth', text: 'cp.noneChosen', tone: 'warn', choose }]);
+  assert.deepEqual(serviceNotices(s, true, [synth('s', true, 1)]), [{ name: 'synth', text: 'cp.noneChosen', tone: 'warn', choose }]);
 });
 
 test('各服务名分别判断：一项需要选用，另一项无需选用，没在用的组件不带选用', () => {
-  const s = row('s', { provides: ['synth', 'extra'], active: true, serves: [serving('synth', false, 1), serving('extra', true, 0)] });
-  const all = [s, synth('r1', { serves: [serving('synth', true, 1)] })];
+  const s = row('s', { provides: [offer('synth', false, 1), offer('extra')] });
+  const all = [s, synth('r1', true, 1)];
   assert.deepEqual(serviceNotices(s, true, all), [
     { name: 'synth', text: 'cp.notChosen', tone: 'info', choose: { kind: 'choose', key: 'synth', id: 's' } },
     { name: 'extra', text: 'cp.providesService', tone: 'ok' },

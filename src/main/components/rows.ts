@@ -33,14 +33,20 @@ function provider(name: string, a: Active): Installed | null {
   return all.find(c => c.manifest.id === ownValue(s.chosen, name)) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
 }
 
+// 一个组件提供的服务：服务名、是否由它提供着、在用的别的提供者有几个
+const offersOf = (m: Manifest, a: Active): ComponentRow['provides'] => providesOf(m).map(name => ({
+  name, serving: a.effective(name).some(c => c.manifest.id === m.id),
+  rivals: a.list.filter(c => c.manifest.id !== m.id && isProviderOf(c.manifest, name)).length,
+}));
+
 // 一个组件必需的服务：服务名、提供它的组件 id、它是否生效着
-const services = (m: Manifest, a: Active): { name: string; id: string | null; on: boolean }[] => needsOf(m).map(name => {
+const services = (m: Manifest, a: Active): ComponentRow['requires'] => needsOf(m).map(name => {
   const p = provider(name, a);
   return { name, id: p?.manifest.id ?? null, on: p !== null && a.effective(name).includes(p) };
 });
 
 // 一个组件选用的组件：清单里每个 provider 设置项一条，服务名、选用的组件 id(没有选用时为 null)、它是否在用
-const picksOf = (m: Manifest, a: Active): { name: string; id: string | null; on: boolean }[] => m.settings.flatMap(d => {
+const picksOf = (m: Manifest, a: Active): ComponentRow['picks'] => m.settings.flatMap(d => {
   if (d.type !== 'provider') return [];
   const id = a.selected(d.service, m.id);
   return [{ name: d.service, id: id || null, on: a.has(id) }];
@@ -62,7 +68,9 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
       settings: m.settings, sections: m.sections, config: a.listedConfig(m),
       secrets: Object.fromEntries(secrets.map(x => [x.key, secretSet(...x.at)])),
       secretHints: Object.fromEntries(secrets.map(x => [x.key, secretHint(...x.at)])),
-      contributes: m.contributes,
+      contributes: m.contributes, provides: offersOf(m, a),
+      slots: (m.panel?.slots ?? []).map(name => ({ name, key: ownerKey(name), owner: owners.get(name)?.manifest.id ?? null })),
+      requires: services(m, a), mismatches: a.mismatches(m.id), picks: picksOf(m, a),
     };
     if (source.kind === 'npm') row.npm = source.name;
     if (pack !== undefined) row.pack = pack;
@@ -70,21 +78,6 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
     if (m.icon) row.icon = componentUrl(m.id, m.icon);
     if (m.repository) row.repository = m.repository;
     if (m.bugs) row.bugs = m.bugs;
-    const provides = providesOf(m);
-    if (provides.length) {
-      row.provides = provides;
-      row.serves = provides.map(name => ({
-        name, serving: a.effective(name).some(c => c.manifest.id === m.id),
-        rivals: a.list.filter(c => c.manifest.id !== m.id && isProviderOf(c.manifest, name)).length,
-      }));
-    }
-    if (m.panel?.slots.length) row.slots = m.panel.slots.map(name => ({ name, key: ownerKey(name), owner: owners.get(name)?.manifest.id ?? null }));
-    const requires = services(m, a);
-    if (requires.length) row.requires = requires;
-    const mismatches = a.mismatches(m.id);
-    if (mismatches.length) row.mismatches = mismatches;
-    const picks = picksOf(m, a);
-    if (picks.length) row.picks = picks;
     return row;
   });
 }

@@ -71,7 +71,7 @@ function build(): void {
     groups.set(g.key, gn);
     ls.push({ source: (g.parent === null ? undefined : groups.get(g.parent)) ?? root, target: gn, weight: 1, type: 'solid' });
     for (const r of g.rows) {
-      const cn = make(r.id, 'component', r.id, r.provides ?? []);
+      const cn = make(r.id, 'component', r.id, r.provides.map(s => s.name));
       ns.push(cn);
       byId.set(r.id, cn);
       ls.push({ source: gn, target: cn, weight: 1, type: 'solid' });

@@ -168,7 +168,7 @@ test('预装组件的面板：启用手柄输入后多一块它的面板，页�
   assert.deepEqual([plan.parts, plan.services.map(c => c.id)], [{}, [IME]]);
   const off: ComponentSettings = { ...on, off: [...on.off, KEYS, LANG] };
   assert.ok(!viewOf(store, off).has(PAD));
-  const need = rowsOf(store, off, () => false).find(r => r.id === PAD)?.requires?.find(r => r.name === 't9-keys');
+  const need = rowsOf(store, off, () => false).find(r => r.id === PAD)?.requires.find(r => r.name === 't9-keys');
   assert.deepEqual([need?.id, need?.on], [KEYS, false]);
   const opened = openDependencies(off, PAD, store.loaded);
   assert.deepEqual(opened.off, off.off.filter(id => id !== KEYS));

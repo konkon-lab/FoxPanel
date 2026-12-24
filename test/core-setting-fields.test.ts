@@ -1,6 +1,7 @@
 // 宿主的设置项控件的数据(src/renderer/controls/fields.ts)和组件名字的规则(names.ts)：fields.ts 导入的 store、locale、t 由 window-a-stub.ts 的模块钩子换成假的。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { componentRow, offer } from './component-row.ts';
 import { locale, store } from './window-a-stub.ts';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 
@@ -44,11 +45,11 @@ test('下拉选项：optionsFrom 声明了 sub 时自定义选项以该列作为
 
 // 组件列表：tts 自己也提供合成，a、b 提供合成(b 重命名过)，mt 提供翻译，plain 什么都不提供
 function providers(): void {
-  const row = (id: string, name: ComponentRow['name'], provides?: string[]): ComponentRow => ({ id, name, ...(provides ? { provides } : {}) }) as ComponentRow;
+  const row = (id: string, name: ComponentRow['name'], provides: string[]): ComponentRow => componentRow(id, { name, provides: provides.map(x => offer(x)) });
   store.comps.rows = [
     row('yanuo.b', '合成乙', ['synthesizer']),
     row('yanuo.tts', '语音合成', ['output', 'synthesizer']),
-    row('yanuo.plain', '别的'),
+    row('yanuo.plain', '别的', []),
     row('yanuo.mt', '翻译', ['translation']),
     row('yanuo.a', { 'zh-Hans': '合成甲', en: 'Synth A' }, ['synthesizer', 'extra']),
   ];
@@ -93,7 +94,7 @@ test('下拉里显示的值：选用的组件不在选项里时按未选择显�
 
 // 组合包「甲」：主组件 p.main(重命名成「甲家」)，子组件 p.tts、p.asr；组合包「乙」没有主组件，成员 q.tts；solo 不属于组合包
 function packed(): void {
-  const row = (id: string, name: string, pack?: string): ComponentRow => ({ id, name, provides: ['synthesizer'], ...(pack ? { pack } : {}) }) as ComponentRow;
+  const row = (id: string, name: string, pack?: string): ComponentRow => componentRow(id, { name, provides: [offer('synthesizer')], ...(pack ? { pack } : {}) });
   store.comps.rows = [row('p.main', '账号', 'pack-a'), row('p.tts', '语音合成', 'pack-a'), row('p.asr', '语音输入', 'pack-a'), row('q.tts', '语音合成', 'pack-b'), row('solo', '单个')];
   store.comps.packs = [
     { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'p.main', ids: ['p.main', 'p.tts', 'p.asr'], lead: 'p.main' },
@@ -102,11 +103,11 @@ function packed(): void {
   store.settings.components.names = { 'p.main': '甲家', 'p.asr': '听' };
   locale.value = 'zh-Hans';
 }
-const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? ({ id, name: id } as ComponentRow);
+const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? componentRow(id);
 
 test('名字的规则：按给的组件列表、组合包、重命名表和语言；子组件被选用时显示主组件的名字，平铺列出时前面带主组件的名字', () => {
   packed();
-  const src = { rows: [rowOf('p.tts'), { id: 'm', name: { 'zh-Hans': '主', en: 'Main' } } as ComponentRow], packs: [{ name: 'pack-a', title: '包', version: '1.0.0', main: 'm', ids: ['m', 'p.tts'], lead: 'm' }], names: {}, locale: 'en' as const };
+  const src = { rows: [rowOf('p.tts'), componentRow('m', { name: { 'zh-Hans': '主', en: 'Main' } })], packs: [{ name: 'pack-a', title: '包', version: '1.0.0', main: 'm', ids: ['m', 'p.tts'], lead: 'm' }], names: {}, locale: 'en' as const };
   assert.equal(chosenNameIn(rowOf('p.tts'), src), 'Main');
   assert.equal(listedNameIn(rowOf('p.tts'), src), 'Main · 语音合成');
   assert.equal(mainOf(rowOf('p.tts'), src)?.id, 'm');
@@ -119,7 +120,7 @@ test('名字的规则：按给的组件列表、组合包、重命名表和语�
 
 test('选用组件的选项：组合包的子组件显示主组件的名字，值仍是子组件的 id；因此重名的选项附加自身名称', () => {
   packed();
-  store.comps.rows = store.comps.rows.map(r => (r.id === 'p.asr' ? { ...r, provides: ['recognizer'] } : r));
+  store.comps.rows = store.comps.rows.map(r => (r.id === 'p.asr' ? { ...r, provides: [offer('recognizer')] } : r));
   assert.deepEqual(providerOptions('synthesizer', 'yanuo.tts'), [
     { value: '', label: 'core.unpicked' },
     { value: 'p.main', label: '甲家' },

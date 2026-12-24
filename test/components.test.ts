@@ -478,7 +478,7 @@ test('服务：要的服务没有开着的提供者时不加载；主进程组�
   assert.deepEqual(rowsOf(store, s, () => false).find(r => r.id === 'yanuo.out')?.requires, [{ name: 'cloud', id: 'yanuo.cloud', on: true }]);
   s = { ...s, off: ['yanuo.cloud'] };
   assert.deepEqual(active(store, s).map(c => c.manifest.id), []);
-  assert.equal(rowsOf(store, s, () => false).find(r => r.id === 'yanuo.out')?.requires?.[0]?.on, false);
+  assert.equal(rowsOf(store, s, () => false).find(r => r.id === 'yanuo.out')?.requires[0]?.on, false);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -646,19 +646,19 @@ test('一个服务生效的提供者：有选用记录时只认它，没有时�
   component(dir, 'a.side');
   store.scan([]);
   const s: ComponentSettings = { ...EMPTY, order: ['b.synth', 'a.synth', 'a.other', 'a.side'], off: ['b.synth'] };
-  const serves = (x: ComponentSettings, id: string): unknown => rowsOf(store, x, () => false).find(r => r.id === id)?.serves;
+  const provides = (x: ComponentSettings, id: string): unknown => rowsOf(store, x, () => false).find(r => r.id === id)?.provides;
   // 没有记录：在用的恰为一个时即为该提供者；不止一个时没有，和组件顺序无关
   assert.equal(servingId(store, 'synth', s), 'a.synth');
   assert.equal(servingId(store, 'synth', { ...s, off: [] }), undefined);
   assert.equal(servingId(store, 'none', s), undefined);
-  assert.deepEqual([serves(s, 'a.synth'), serves(s, 'b.synth')], [[{ name: 'synth', serving: true, rivals: 0 }], [{ name: 'synth', serving: false, rivals: 1 }]]);
-  for (const id of ['a.synth', 'b.synth']) assert.deepEqual(serves({ ...s, off: [] }, id), [{ name: 'synth', serving: false, rivals: 1 }], id);
-  assert.deepEqual([serves(s, 'a.other'), serves(s, 'a.side')], [[{ name: 'other', serving: true, rivals: 0 }], undefined]);
+  assert.deepEqual([provides(s, 'a.synth'), provides(s, 'b.synth')], [[{ name: 'synth', serving: true, rivals: 0 }], [{ name: 'synth', serving: false, rivals: 1 }]]);
+  for (const id of ['a.synth', 'b.synth']) assert.deepEqual(provides({ ...s, off: [] }, id), [{ name: 'synth', serving: false, rivals: 1 }], id);
+  assert.deepEqual([provides(s, 'a.other'), provides(s, 'a.side')], [[{ name: 'other', serving: true, rivals: 0 }], []]);
   // 选用：记下并打开它；记录的组件不在用时无生效者，不改用其他组件
   const picked = applyPatch(s, { kind: 'choose', key: 'synth', id: 'b.synth' }, store.all);
   assert.deepEqual([picked.chosen, picked.off], [{ synth: 'b.synth' }, []]);
   assert.equal(servingId(store, 'synth', picked), 'b.synth');
-  assert.deepEqual([serves(picked, 'b.synth'), serves(picked, 'a.synth')], [[{ name: 'synth', serving: true, rivals: 1 }], [{ name: 'synth', serving: false, rivals: 1 }]]);
+  assert.deepEqual([provides(picked, 'b.synth'), provides(picked, 'a.synth')], [[{ name: 'synth', serving: true, rivals: 1 }], [{ name: 'synth', serving: false, rivals: 1 }]]);
   assert.equal(servingId(store, 'synth', { ...picked, off: ['b.synth'] }), undefined);
   // 不接受未提供该服务或未安装的组件；空串删除记录
   assert.throws(() => applyPatch(s, { kind: 'choose', key: 'synth', id: 'a.other' }, store.all), /该组件不能作为 synth 的选用项/);
@@ -699,7 +699,7 @@ test('全部提供者都用的服务名：在用的提供者均算正在提供�
   assert.deepEqual(mainComponents(store, s).find(c => c.id === 'a.user')?.exposed, {});
   assert.deepEqual(mainComponents(store, s).find(c => c.id === 'a.pick')?.config, { one: '' });
   const row = (id: string, x = s): ComponentRow => rowsOf(store, x, () => false).find(r => r.id === id) ?? assert.fail(id);
-  assert.deepEqual([row('a.out').serves, row('c.out').serves], [
+  assert.deepEqual([row('a.out').provides, row('c.out').provides], [
     [{ name: 'notes', serving: true, rivals: 1 }, { name: 'other', serving: true, rivals: 0 }], [{ name: 'notes', serving: false, rivals: 2 }],
   ]);
   assert.deepEqual(row('a.user').requires, [{ name: 'notes', id: 'b.out', on: true }]);
@@ -714,7 +714,7 @@ test('全部提供者都用的服务名：在用的提供者均算正在提供�
   for (const id of ['a.out', '']) assert.throws(() => applyPatch(s, { kind: 'choose', key: 'notes', id }, store.all), /该服务的提供者全部都用，不需选用/, id);
   assert.throws(() => applyPatch(s, { kind: 'configs', id: 'a.pick', values: { one: 'a.out' } }, store.all), /该服务的提供者全部都用，不需选用/);
   // 写了 every 的组件停用：仍是全部都用
-  assert.deepEqual(row('a.out', { ...s, off: [...s.off, 'a.user'] }).serves?.[0], { name: 'notes', serving: true, rivals: 1 });
+  assert.deepEqual(row('a.out', { ...s, off: [...s.off, 'a.user'] }).provides[0], { name: 'notes', serving: true, rivals: 1 });
   // 卸载它：恢复为只用一个
   fs.rmSync(path.join(dir, 'a.user'), { recursive: true });
   store.scan([]);
@@ -745,7 +745,7 @@ test('皮肤和单选插槽的部件：没有选用记录、启用的恰为一�
     'a.side': ['part', 'sidepage', undefined, undefined], 'a.kb': ['panel', undefined, undefined, undefined],
   });
   const side = rows.find(r => r.id === 'a.side') ?? assert.fail('a.side');
-  assert.ok(!('label' in side) && !('single' in side) && !('kind' in side) && !('slots' in side));
+  assert.ok(!('label' in side) && !('single' in side) && !('kind' in side) && !side.slots.length);
   assert.deepEqual(rows.find(r => r.id === 'a.kb')?.slots, [{ name: 'candidates', key: 'panel:candidates', owner: 'a.kb' }, { name: 'sidepage', key: 'panel:sidepage', owner: 'a.kb' }]);
   // 键是 slot:<插槽名> 和 skin:；不是单选的插槽没有键。插槽所属面板的键(panel:<插槽名>)单独计算，仅一块面板声明时即为该面板
   const before = sole(store, s);
@@ -1267,9 +1267,9 @@ test('面板的计划：几块面板写了同一个插槽名时仅属于选用�
   // 仅一块在用时属于该面板；选用的面板停用时不改用其他面板
   assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'] }), { 'a.kb2': { candidates: ['a.cand'], sidepage: ['a.side'], sidebutton: ['a.button'] } });
   assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'], chosen: first }), { 'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] } });
-  // 组件列表里各面板的插槽写明所属的面板，与计划一致；不是面板的组件没有这一栏
+  // 组件列表里各面板的插槽写明所属的面板，与计划一致；不是面板的组件为空
   const owners = (s: ComponentSettings): Record<string, unknown> => Object.fromEntries(rowsOf(store, s, () => false).flatMap(r => (
-    r.slots ? [[r.id, Object.fromEntries(r.slots.map(x => [x.key, x.owner]))]] : []
+    r.slots.length ? [[r.id, Object.fromEntries(r.slots.map(x => [x.key, x.owner]))]] : []
   )));
   assert.deepEqual(owners({ ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first }), {
     'a.kb1': { 'panel:sidepage': 'a.kb1', 'panel:candidates': 'a.kb1' },

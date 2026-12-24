@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, reactive, ref, shallowRef } from 'vue';
 import { NButton } from 'naive-ui';
 import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
 import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
-import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, serviceNotices, slotNotices, type SlotNotice } from './chosen.ts';
 import { nameOf, packRows } from './comp-tree.ts';
@@ -143,11 +143,11 @@ const addedBefore = computed(() => added.value.filter(x => x.order < 0));
 const addedAfter = computed(() => added.value.filter(x => x.order >= 0));
 
 // 保存着的选用关系(提示条按它画)：未选择的在提示条中注明，已选择的显示其名称；服务名和组件均相同的仅显示一次
-const picks = computed(() => distinctPicks(props.row.picks ?? []));
+const picks = computed(() => distinctPicks(props.row.picks));
 // 保存着的选用关系里选中的组件各一行
 const picked = computed(() => pickedRows(picks.value, store.comps.rows));
 // 选用的组件必需的服务里没加载的
-const pickedMissing = computed(() => picked.value.flatMap(r => (r.requires ?? []).filter(s => !s.on).map(service => ({ of: r, service }))));
+const pickedMissing = computed(() => picked.value.flatMap(r => r.requires.filter(s => !s.on).map(service => ({ of: r, service }))));
 // 依赖链上尚未填写的密钥：这个组件必需的服务、选用的组件、选用的组件必需的服务，各自没填的密钥一条
 const missingSecrets = computed(() => {
   const owners = new Map<string, ComponentRow>();
@@ -155,10 +155,10 @@ const missingSecrets = computed(() => {
     const r = rowOf(id);
     if (r) owners.set(r.id, r);
   };
-  for (const s of props.row.requires ?? []) add(s.id);
+  for (const s of props.row.requires) add(s.id);
   for (const r of picked.value) {
     add(r.id);
-    for (const s of r.requires ?? []) add(s.id);
+    for (const s of r.requires) add(s.id);
   }
   return [...owners.values()].flatMap(owner => owner.settings.filter(d => d.type === 'secret' && !owner.secrets[d.key]).map(def => ({ owner, def })));
 });
@@ -183,8 +183,13 @@ async function moveSlots({ choose }: SlotNotice): Promise<void> {
   for (const p of choose) if (!await patch(p)) return;
 }
 
-// 组件正在提供的功能的说明：面板使用专用说明，部件、皮肤、数据写类别的名字
-const featureText = (f: ComponentForm): string => (f === 'panel' ? t('cp.feature.panel') : t('cp.feature.named', { name: formName(props.row) }));
+// 组件在用时所提供功能的说明：面板使用专用说明，部件、皮肤、数据写类别的名字；其他形式和不在用的组件没有
+const feature = computed(() => {
+  const { active, form } = props.row;
+  if (!active) return null;
+  if (form === 'panel') return t('cp.feature.panel');
+  return form === 'part' || form === 'skin' || form === 'data' ? t('cp.feature.named', { name: formName(props.row) }) : null;
+});
 
 // 设置分节：未指定节标题时显示为「基础设置」；只显示条件满足的设置项，在设置页改的项不显示。空节不显示
 const sections = computed(() => {
@@ -203,7 +208,7 @@ const ownPages = computed(() => windows.pages.filter(p => p.owner === props.row.
 const hostDown = computed(() => store.comps.host === 'crashed' && props.row.code);
 const hasNotices = computed(() => {
   const r = props.row;
-  return Boolean(r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || slots.value.length || r.features?.length || ownPages.value.length);
+  return Boolean(r.error || r.dev || hostDown.value || r.requires.length || picks.value.length || services.value.length || slots.value.length || feature.value || ownPages.value.length);
 });
 </script>
 
@@ -221,7 +226,7 @@ const hasNotices = computed(() => {
         <span>{{ t('comp.hostCrashed') }}</span>
         <button type="button" class="link" @click="fox.compHostRestart()">{{ t('comp.hostRestart') }}</button>
       </notice>
-      <template v-for="s in row.requires ?? []" :key="s.name">
+      <template v-for="s in row.requires" :key="s.name">
         <notice :tone="s.on ? 'ok' : 'warn'">
           <span>{{ t('cp.requires') }}<button v-if="s.id" type="button" class="link" @click="openComponent(s.id)">{{ s.name }}</button><template v-else>{{ s.name }}</template> {{ s.on ? t('cp.loaded') : t('cp.notLoaded') }}</span>
         </notice>
@@ -250,7 +255,7 @@ const hasNotices = computed(() => {
         <span>{{ slotText(s) }}</span>
         <button type="button" class="link" @click="moveSlots(s)">{{ t('cp.slotMove') }}</button>
       </notice>
-      <notice v-for="f in row.features ?? []" :key="f" tone="ok">{{ featureText(f) }}</notice>
+      <notice v-if="feature" tone="ok">{{ feature }}</notice>
       <notice v-for="p in ownPages" :key="p.id" tone="ok">
         <span>{{ t('cp.providesPage') }}<button type="button" class="link" @click="openPage(p.id)">{{ textOf(p.title, locale) }}</button></span>
       </notice>

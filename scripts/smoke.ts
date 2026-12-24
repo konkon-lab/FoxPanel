@@ -1185,7 +1185,7 @@ async function enabledIds(): Promise<string[]> {
 
 // 装着的第一个发送目标(清单 provides 里有 output 的组件)和它开没开(主窗口里调)；没有时为 null
 async function firstOutput(): Promise<{ id: string; on: boolean } | null> {
-  const row = (await window.fox.compList()).rows.find(r => r.provides?.includes('output'));
+  const row = (await window.fox.compList()).rows.find(r => r.provides.some(s => s.name === 'output'));
   return row ? { id: row.id, on: row.on } : null;
 }
 
@@ -1196,7 +1196,7 @@ async function toggleOutputs(list: [string, boolean][]): Promise<void> {
 
 // 装着的组件里不是发送目标的 id(主窗口里调)
 async function otherKindIds(): Promise<string[]> {
-  return (await window.fox.compList()).rows.filter(r => !r.provides?.includes('output')).map(r => r.id);
+  return (await window.fox.compList()).rows.filter(r => !r.provides.some(s => s.name === 'output')).map(r => r.id);
 }
 
 // 开关一个组件(主窗口里调，和组件页的开关是同一个改动)；没改成时返回原因
@@ -1207,7 +1207,7 @@ async function switchComponent(id: string, on: boolean): Promise<string | null> 
 
 // 装着的组件里开着、清单 requires 里有 names 之一的 id(主窗口里调)
 async function requiring(names: string[]): Promise<string[]> {
-  return (await window.fox.compList()).rows.filter(r => r.on && (r.requires ?? []).some(x => names.includes(x.name))).map(r => r.id);
+  return (await window.fox.compList()).rows.filter(r => r.on && r.requires.some(x => names.includes(x.name))).map(r => r.id);
 }
 
 // 装着的组件里正在用的 id(主窗口里调)
@@ -1218,7 +1218,7 @@ async function activeIds(): Promise<string[]> {
 // 装着的组件里，id 在 ids 里的那些在清单 requires 里写的服务名(主窗口里调)
 async function requiredBy(ids: string[]): Promise<string[]> {
   const rows = (await window.fox.compList()).rows.filter(r => ids.includes(r.id));
-  return [...new Set(rows.flatMap(r => (r.requires ?? []).map(x => x.name)))];
+  return [...new Set(rows.flatMap(r => r.requires.map(x => x.name)))];
 }
 
 // 一个组件选用的组件(清单的 provider 设置项)：服务名、选中的组件 id(没选为 null)、所选组件是否在用(主窗口里调)；没装这个组件时为空

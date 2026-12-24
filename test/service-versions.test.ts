@@ -175,13 +175,15 @@ test('服务名与对象的内置属性同名时按清单里写的判断', () =>
   assert.deepEqual(judged([needs, comp('a.none', { other: '1.0.0' })]), { used: ['a.none'], mismatches: {} });
 });
 
-test('组件管理的列表：版本不符的组件带 mismatches，开关仍为开、不在用；其他组件没有这一项', () => {
+test('组件管理的列表：版本不符的组件在 mismatches 里写明原因，开关仍为开、不在用；其他组件的为空', () => {
   const rows = componentRows(new Active([comp('a.old', { lyrics: '1.0.0' }), comp('a.right', { lyrics: '1.3.0' }), user('^1.2.0')], settings({ chosen: { lyrics: 'a.old' } })), () => false);
   const row = rows.find(r => r.id === 'b.karaoke') ?? assert.fail('b.karaoke');
   assert.deepEqual([row.on, row.active, row.requires], [true, false, [{ name: 'lyrics', id: 'a.old', on: true }]]);
   assert.deepEqual(row.mismatches, [{
     service: 'lyrics', provider: 'a.old', reason: { kind: 'old', version: '1.0.0', needs: '1.2.0' }, range: '^1.2.0', optional: false, other: { id: 'a.right', version: '1.3.0' },
   }]);
-  assert.deepEqual(rows.filter(r => 'mismatches' in r).map(r => r.id), ['b.karaoke']);
-  assert.deepEqual(rows.map(r => r.provides), [['lyrics'], ['lyrics'], ['karaoke']]);
+  assert.deepEqual(rows.filter(r => r.mismatches.length).map(r => r.id), ['b.karaoke']);
+  assert.deepEqual(rows.map(r => r.provides), [
+    [{ name: 'lyrics', serving: true, rivals: 1 }], [{ name: 'lyrics', serving: false, rivals: 1 }], [{ name: 'karaoke', serving: false, rivals: 0 }],
+  ]);
 });

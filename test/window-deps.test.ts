@@ -2,16 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { serviceLinks } from '../components/window-deps/src/links.ts';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
+import { componentRow as row, offer } from './component-row.ts';
 
-type Uses = NonNullable<ComponentRow['requires']>;
-const use = (name: string, id: string | null): Uses[number] => ({ name, id, on: id !== null });
-const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({ id, ...more }) as ComponentRow;
+const use = (name: string, id: string | null): ComponentRow['requires'][number] => ({ name, id, on: id !== null });
 
 test('依赖图的线：提供服务的组件 → 必需它的组件，选用的组件 → 选用它的组件', () => {
   const rows = [
-    row('osc', { provides: ['osc'] }),
+    row('osc', { provides: [offer('osc')] }),
     row('chatbox', { requires: [use('osc', 'osc')] }),
-    row('synth', { provides: ['synthesizer'] }),
+    row('synth', { provides: [offer('synthesizer')] }),
     row('tts', { picks: [use('synthesizer', 'synth')] }),
     row('plain'),
   ];
@@ -21,8 +20,8 @@ test('依赖图的线：提供服务的组件 → 必需它的组件，选用的
 
 test('依赖图的线：同一对组件之间只连一条', () => {
   const rows = [
-    row('synth', { provides: ['synthesizer', 'voices'] }),
-    row('other', { provides: ['osc'] }),
+    row('synth', { provides: [offer('synthesizer'), offer('voices')] }),
+    row('other', { provides: [offer('osc')] }),
     // 必需的服务和选用的组件指到同一个组件
     row('both', { requires: [use('synthesizer', 'synth')], picks: [use('synthesizer', 'synth')] }),
     // 两个设置项选了同一个组件
@@ -40,7 +39,7 @@ test('依赖图的线：同一对组件之间只连一条', () => {
 
 test('依赖图的线：没有提供者、没选、另一端不在图中的不绘制连线', () => {
   const rows = [
-    row('synth', { provides: ['synthesizer'] }),
+    row('synth', { provides: [offer('synthesizer')] }),
     row('tts', { requires: [use('osc', null), use('usage', 'stopped')], picks: [use('synthesizer', null), use('translation', 'stopped'), use('synthesizer', 'synth')] }),
   ];
   assert.deepEqual(serviceLinks(rows), [{ from: 'synth', to: 'tts' }]);

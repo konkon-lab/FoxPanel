@@ -122,17 +122,14 @@ export interface ComponentRow {
   contributes: Record<string, unknown>;     // 清单里给服务的数据：服务名 → 数据，由提供那个服务的组件校验；没有时为空对象
   repository?: string;
   bugs?: string;
-  provides?: string[];                      // 提供的服务
-  // 提供的每个服务：serving = 本组件正在提供它(只用一个的服务是它生效的提供者，全部提供者都用的服务是它在用)；
+  // 提供的每个服务(清单 provides)：serving = 本组件正在提供它(只用一个的服务是它生效的提供者，全部提供者都用的服务是它在用)；
   // rivals = 在用的别的提供者有几个(有而没有一个 serving 时要用户选用)
-  serves?: { name: string; serving: boolean; rivals: number }[];
+  provides: { name: string; serving: boolean; rivals: number }[];
   // 面板的每个插槽(清单 panel.slots)：key = 选用记录里的键；owner = 挂进该插槽的部件所装入的面板的组件 id，不装入任何面板时为 null
-  slots?: { name: string; key: string; owner: string | null }[];
-  requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
-  mismatches?: ServiceMismatch[];           // 开着而因服务版本不符未加载的组件：版本不符的每个服务一条；其他组件缺省
-  picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
-  // 正在提供的功能(按运行状态)：panel = 它的面板在面板目录里；part / skin / data = 它是这种形式并且在用
-  features?: ComponentForm[];
+  slots: { name: string; key: string; owner: string | null }[];
+  requires: { name: string; id: string | null; on: boolean }[];    // 要用的服务：提供它的组件和它是否在用
+  mismatches: ServiceMismatch[];            // 开着而因服务版本不符未加载的组件：版本不符的每个服务一条；其他组件为空
+  picks: { name: string; id: string | null; on: boolean }[];       // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
 }
 
 // 组件要用的一个服务版本不符：生效的提供者提供的版本不在组件清单写的范围内

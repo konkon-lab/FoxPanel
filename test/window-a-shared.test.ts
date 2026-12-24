@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextTick, ref } from 'vue';
+import { componentRow } from './component-row.ts';
 import { define, locale, store } from './window-a-stub.ts';
 import { logInvalid } from '../components/_shared/window/invalid-data.ts';
 import { LOCALES, type Locale } from '../src/shared/public/base.ts';
@@ -60,12 +61,11 @@ test('类别的名字：没起名字的是形式的固定叫法，部件和数�
 });
 
 test('只知道形式时的类别名：组件列表里形式和 of 都相同的一行起了名字时用它的，找不到时是固定叫法', () => {
-  const shaped = (id: string, more: Partial<ComponentRow>): ComponentRow => ({ id, name: id, ...more }) as ComponentRow;
   const rows = [
-    shaped('a', { form: 'part', of: 'side' }),
-    shaped('b', { form: 'part', of: 'side', label: '侧栏页' }),
-    shaped('c', { form: 'data', of: 'side', label: '别的数据' }),
-    shaped('d', { form: 'skin' }),
+    componentRow('a', { form: 'part', of: 'side' }),
+    componentRow('b', { form: 'part', of: 'side', label: '侧栏页' }),
+    componentRow('c', { form: 'data', of: 'side', label: '别的数据' }),
+    componentRow('d', { form: 'skin' }),
   ];
   assert.equal(formNameIn({ form: 'part', of: 'side' }, rows), '侧栏页');
   assert.equal(formNameIn({ form: 'data', of: 'side' }, rows), '别的数据');
@@ -76,7 +76,7 @@ test('只知道形式时的类别名：组件列表里形式和 of 都相同的�
 
 // 组合包「甲」：主组件 p.main(重命名成「甲家」)，子组件 p.tts、p.asr；组合包「乙」没有主组件，成员 q.tts；solo 不属于组合包
 function packed(): void {
-  const row = (id: string, name: string, pack?: string): ComponentRow => ({ id, name, provides: ['synthesizer'], ...(pack ? { pack } : {}) }) as ComponentRow;
+  const row = (id: string, name: string, pack?: string): ComponentRow => componentRow(id, { name, ...(pack ? { pack } : {}) });
   store.comps.rows = [row('p.main', '账号', 'pack-a'), row('p.tts', '语音合成', 'pack-a'), row('p.asr', '语音输入', 'pack-a'), row('q.tts', '语音合成', 'pack-b'), row('solo', '单个')];
   store.comps.packs = [
     { name: 'pack-a', title: '包甲', version: '1.0.0', main: 'p.main', ids: ['p.main', 'p.tts', 'p.asr'], lead: 'p.main' },
@@ -85,7 +85,7 @@ function packed(): void {
   store.settings.components.names = { 'p.main': '甲家', 'p.asr': '听' };
   locale.value = 'zh-Hans';
 }
-const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? ({ id, name: id } as ComponentRow);
+const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? componentRow(id);
 
 test('服务数据不合格：加载时和之后新出现的各记一行，已记的不重复，恢复合格后再次不合格时重新记；停止后不记', async () => {
   const bad = ref<string[]>(['a.x']);

@@ -12,7 +12,7 @@ export function chosenRows(owner: ComponentRow, draft: Readonly<Record<string, u
     if (d.type !== 'provider') continue;
     const id = draft[d.key];
     const r = typeof id === 'string' && id !== owner.id ? rows.find(x => x.id === id) : undefined;
-    if (r?.provides?.includes(d.service)) out.set(r.id, r);
+    if (r?.provides.some(s => s.name === d.service)) out.set(r.id, r);
   }
   return [...out.values()];
 }
@@ -68,23 +68,20 @@ export interface ServiceNotice {
 // 一个组件清单 provides 里各服务名的提示：组件没在用是「启用后将会提供」；在用而生效的不是它时，
 // 是「当前选用的不是此组件」(rows(组件列表)里别的组件也都没生效时用警告的色调，还有别的在用的提供者时写「尚未选用」)，带选用它的改动；
 // 生效时为「提供了」。ready 表示其保存的选用关系均已就绪；未全部就绪时(各有专门提示)不显示「提供了」提示
-export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provides' | 'serves'>, ready: boolean, rows: readonly ComponentRow[]): ServiceNotice[] {
-  return (row.provides ?? []).flatMap((name): ServiceNotice[] => {
+export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provides'>, ready: boolean, rows: readonly ComponentRow[]): ServiceNotice[] {
+  return row.provides.flatMap(({ name, serving, rivals }): ServiceNotice[] => {
     if (!row.active) return [{ name, text: 'cp.willProvide', tone: 'info' }];
-    const own = row.serves?.find(s => s.name === name);
-    if (own && !own.serving) {
-      // 没有别的在用的提供者而它没生效：选用记录里是一个没在用的组件
-      const choose: ChoosePatch = { kind: 'choose', key: name, id: row.id };
-      const served = rows.some(r => r.id !== row.id && r.serves?.some(s => s.name === name && s.serving));
-      if (served) return [{ name, text: 'cp.notChosen', tone: 'info', choose }];
-      return [{ name, text: own.rivals > 0 ? 'cp.noneChosen' : 'cp.notChosen', tone: 'warn', choose }];
-    }
-    return ready ? [{ name, text: 'cp.providesService', tone: 'ok' }] : [];
+    if (serving) return ready ? [{ name, text: 'cp.providesService', tone: 'ok' }] : [];
+    // 没有别的在用的提供者而它没生效：选用记录里是一个没在用的组件
+    const choose: ChoosePatch = { kind: 'choose', key: name, id: row.id };
+    const served = rows.some(r => r.id !== row.id && r.provides.some(s => s.name === name && s.serving));
+    if (served) return [{ name, text: 'cp.notChosen', tone: 'info', choose }];
+    return [{ name, text: rivals > 0 ? 'cp.noneChosen' : 'cp.notChosen', tone: 'warn', choose }];
   });
 }
 
 // 面板组件的一个插槽
-type SlotRow = NonNullable<ComponentRow['slots']>[number];
+type SlotRow = ComponentRow['slots'][number];
 
 // 未显示于本面板的部件的提示，按部件所在的面板各一条：slots 为这些部件的插槽；panel 为当前显示它们的面板的组件 id，
 // 未显示于任何面板时为 null；choose 为将它们移至本面板的各项改动
@@ -99,7 +96,7 @@ export interface SlotNotice {
 export function slotNotices(row: Pick<ComponentRow, 'id' | 'active' | 'slots'>, rows: readonly ComponentRow[]): SlotNotice[] {
   if (!row.active) return [];
   const away = new Map<string | null, SlotRow[]>();
-  for (const slot of row.slots ?? []) if (slot.owner !== row.id) away.set(slot.owner, [...away.get(slot.owner) ?? [], slot]);
+  for (const slot of row.slots) if (slot.owner !== row.id) away.set(slot.owner, [...away.get(slot.owner) ?? [], slot]);
   return [...away].flatMap(([panel, all]) => {
     const slots = all.filter(slot => rows.some(r => r.active && r.form === 'part' && r.of === slot.name));
     return slots.length ? [{ slots, panel, choose: all.map(slot => ({ kind: 'choose' as const, key: slot.key, id: row.id })) }] : [];

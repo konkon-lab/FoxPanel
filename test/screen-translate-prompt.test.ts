@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive, ref, shallowRef } from 'vue';
 import type { BusService, ComponentRow, Locale, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import { componentRow, offer } from './component-row.ts';
 import { byClass, flush, load, mount, textOf as shown, type FakeNode } from './fake-nodes.ts';
 import type { Shared, TranslatorInfo } from '../components/screen-translate/src/state.ts';
 import { textOf } from '../src/shared/manifest.ts';
@@ -29,7 +30,7 @@ registerHooks({
     ? { url: import.meta.url, shortCircuit: true } : nextResolve(specifier, context)),
 });
 
-const row = (id: string, name: string, pack?: string): ComponentRow => ({ id, name, provides: ['translator'], ...(pack === undefined ? {} : { pack }) }) as ComponentRow;
+const row = (id: string, name: string, pack?: string): ComponentRow => componentRow(id, { name, provides: [offer('translator')], ...(pack === undefined ? {} : { pack }) });
 
 // 挂载这一节：组合包「甲」的主组件 p.main、子组件 p.mt，不属于组合包的 solo。pick 更新所选的翻译服务，返回所选服务的一行和提示条的文字
 async function section(): Promise<{ pick(translator: TranslatorInfo): Promise<string[]> }> {

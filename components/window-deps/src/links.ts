@@ -12,7 +12,7 @@ export interface ServiceLink {
 export function serviceLinks(rows: readonly ComponentRow[]): ServiceLink[] {
   const shown = new Set(rows.map(r => r.id));
   return rows.flatMap(r => {
-    const from = new Set([...r.requires ?? [], ...r.picks ?? []].flatMap(s => (s.id && shown.has(s.id) ? [s.id] : [])));
+    const from = new Set([...r.requires, ...r.picks].flatMap(s => (s.id && shown.has(s.id) ? [s.id] : [])));
     return [...from].map(id => ({ from: id, to: r.id }));
   });
 }

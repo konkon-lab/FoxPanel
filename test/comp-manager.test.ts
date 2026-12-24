@@ -966,31 +966,6 @@ test('面板页面发来的调用：组件管理的通道都不处理；组件�
   assert.equal(await invoke(IPC.storageCall, 'test.b', { op: 'get', key: 'k' }), null);
 });
 
-test('正在提供的功能：已启用且声明面板的组件有 panel；启用中的部件、皮肤、数据为其形式；服务组件、已停用的组件、所需服务未启用的组件均无此项', async t => {
-  const r = rig(t, dir => {
-    writeComponent(dir, 'test.kb', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200, slots: { sidepage: {} } } });
-    writeComponent(dir, 'test.both', { page: undefined, main: 'main.js', provides: { clock: {} }, panel: { page: 'panel.js', width: 480, height: 200 } });
-    writeComponent(dir, 'test.side');
-    writeComponent(dir, 'test.needy', { requires: { cloud: {} } });
-    writeComponent(dir, 'test.off', { page: undefined, panel: { page: 'panel.js', width: 480, height: 200 } });
-    fs.writeFileSync(path.join(writeComponent(dir, 'test.skin', { page: undefined, skin: 'skin.css' }), 'skin.css'), '');
-    writeComponent(dir, 'test.zone', { page: undefined, requires: { clock: {} }, contributes: { clock: { zone: 'UTC' } } });
-    writeComponent(dir, 'test.lost', { page: undefined, requires: { cloud: {} }, contributes: { cloud: {} } });
-    writeComponent(dir, 'test.tool', { slot: 'sidepage', panel: { page: 'panel.js', width: 480, height: 200 } });
-    writeComponent(dir, 'test.svc', { page: undefined, main: 'main.js', provides: { notes: {} } });
-  });
-  r.manager.start();
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.off', on: false }), { ok: true });
-  const features = Object.fromEntries((await r.list()).rows.map(row => [row.id, row.features]));
-  assert.deepEqual(features, {
-    'test.both': ['panel'], 'test.kb': ['panel'], 'test.needy': undefined, 'test.off': undefined, 'test.side': ['part'],
-    'test.skin': ['skin'], 'test.zone': ['data'], 'test.lost': undefined, 'test.tool': ['panel'], 'test.svc': undefined,
-  });
-  // 不启用任何皮肤后无此字段
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', key: 'skin:' }), { ok: true });
-  assert.ok(!('features' in ((await r.list()).rows.find(row => row.id === 'test.skin') ?? assert.fail('test.skin'))));
-});
-
 // 只有主进程入口的服务组件的清单
 const serviceOf = (provides: string, more: Record<string, unknown> = {}): Record<string, unknown> =>
   ({ page: undefined, main: 'main.js', provides: { [provides]: {} }, ...more });
@@ -1125,7 +1100,7 @@ test('服务的版本：安装时不检查，版本不符的组件装上后不�
   r.manager.start();
   const state = async (): Promise<unknown> => {
     const row = (await r.list()).rows.find(x => x.id === 'test.user');
-    return [row?.on, row?.active, row?.mismatches?.map(m => [m.provider, m.reason.kind, m.other?.id]), (await r.manager.mainComponents()).some(c => c.id === 'test.user')];
+    return [row?.on, row?.active, row?.mismatches.map(m => [m.provider, m.reason.kind, m.other?.id]), (await r.manager.mainComponents()).some(c => c.id === 'test.user')];
   };
   await installZip(r, 'test.user', serviceOf('karaoke', { requires: { lyrics: { version: '^1.2.0' } } }));
   assert.deepEqual(await state(), [true, false, [['test.old', 'old', undefined]], false]);
@@ -1133,11 +1108,11 @@ test('服务的版本：安装时不检查，版本不符的组件装上后不�
   await installZip(r, 'test.right', serviceOf('lyrics', { provides: { lyrics: { version: '1.3.0' } } }));
   assert.deepEqual([r.settings().chosen, await state()], [{ lyrics: 'test.old' }, [true, false, [['test.old', 'old', 'test.right']], false]]);
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'lyrics', id: 'test.right' }), { ok: true });
-  assert.deepEqual(await state(), [true, true, undefined, true]);
+  assert.deepEqual(await state(), [true, true, [], true]);
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'lyrics', id: 'test.old' }), { ok: true });
   assert.deepEqual(await state(), [true, false, [['test.old', 'old', 'test.right']], false]);
   await installZip(r, 'test.old', serviceOf('lyrics', { version: '1.1.0', provides: { lyrics: { version: '1.2.0' } } }));
-  assert.deepEqual(await state(), [true, true, undefined, true]);
+  assert.deepEqual(await state(), [true, true, [], true]);
 });
 
 test('全部提供者都用的服务名：启用第二个提供者不登记选用项；装上写了 every 的组件时移除已有的记录，选用它的改动被拒绝', async t => {
@@ -1156,8 +1131,8 @@ test('全部提供者都用的服务名：启用第二个提供者不登记选�
   await on('test.b', true);
   assert.deepEqual([r.settings().chosen, r.settings().off], [{}, []]);
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'notes', id: 'test.a' }), { ok: false, error: '该服务的提供者全部都用，不需选用' });
-  assert.deepEqual((await r.list()).rows.filter(row => row.provides?.includes('notes')).map(row => row.serves), [
-    [{ name: 'notes', serving: true, rivals: 1 }], [{ name: 'notes', serving: true, rivals: 1 }],
+  assert.deepEqual((await r.list()).rows.flatMap(row => row.provides.filter(s => s.name === 'notes')), [
+    { name: 'notes', serving: true, rivals: 1 }, { name: 'notes', serving: true, rivals: 1 },
   ]);
 });
 
@@ -1194,7 +1169,7 @@ test('卸载一个组件(文件夹中的、npm 包)：删除选用该组件的�
   electron.fork = () => { throw new Error('卸载包时不应运行 yarn'); };
   // 各组件的 provider 设置项的值和列表里选中的组件；一个服务选用的提供者只有一个，有这个设置项的组件看到的都是它
   const picked = async (): Promise<Record<string, unknown>> => Object.fromEntries((await r.list()).rows.flatMap(row => (
-    row.picks ? [[row.id, [row.config['provider'], row.picks[0]?.id]]] : []
+    row.picks.map(p => [row.id, [row.config['provider'], p.id]])
   )));
   // 两个提供者均启用且无选用记录：视为未选择
   assert.deepEqual(await picked(), { 'test.other': ['', null], 'test.tts': ['', null] });

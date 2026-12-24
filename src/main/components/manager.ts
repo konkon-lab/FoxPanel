@@ -21,10 +21,10 @@ import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
 import type {
-  ComponentList, ComponentPatch, ComponentPreview, ComponentRow, ComponentSettings, HostStatus, InstallResult, NpmOp, UnusablePackage,
+  ComponentList, ComponentPatch, ComponentPreview, ComponentSettings, HostStatus, InstallResult, NpmOp, UnusablePackage,
 } from '../../shared/public/components.ts';
 import type { CodeComponent, SecretReveal, VerifyError } from '../../shared/public/fox.ts';
-import type { ComponentForm, Manifest } from '../../shared/public/manifest.ts';
+import type { Manifest } from '../../shared/public/manifest.ts';
 import type { Clock } from '../clock.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
 import { isProviderOf } from '../../shared/manifest.ts';
@@ -77,14 +77,6 @@ export interface ManagerDeps {
   pageErrors?(): ReadonlyMap<string, string>;   // 面板页面出错的组件：组件 id → 原因(列表里显示在这个组件上)
   clock: Clock;                                 // 重载的延迟、列表推送的合并、yarn 的运行时限、市场的缓存和发布时间
   log: Log;
-}
-
-// 组件正在提供的功能：声明了面板的看它在不在面板目录(panels，面板 id)里；部件、皮肤、给服务数据的组件看是否在用
-function featuresOf(r: ComponentRow, panels: ReadonlySet<string>): ComponentForm[] {
-  const out: ComponentForm[] = [];
-  if (panels.has(r.id)) out.push('panel');
-  if (r.active && (r.form === 'part' || r.form === 'skin' || r.form === 'data')) out.push(r.form);
-  return out;
 }
 
 const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: errorText(e) });
@@ -201,18 +193,14 @@ export class ComponentManager {
   }
 
   list(): ComponentList {
-    const active = this.active;
     const host = this.deps.host();
     // 组件进程一侧各项每读一次都从各进程汇总一遍，这里各读一次
     const errors = host.errors;
     const pageErrors = this.deps.pageErrors?.();
-    const panels = new Set(plans.panelInfos(active).map(p => p.id));
-    const rows = componentRows(active, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
+    const rows = componentRows(this.active, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
     for (const r of rows) {
       const error = errors.get(r.id) ?? pageErrors?.get(r.id);
       if (error !== undefined) r.error = error;
-      const features = featuresOf(r, panels);
-      if (features.length) r.features = features;
     }
     return { rows, packs: [...this.store.packs], unusable: this.store.unusable.map(unusableRow), host: host.status };
   }
