@@ -2,6 +2,7 @@
 // 键为「组件id/设置key」。主窗口仅获得中间部分被遮蔽的预览(前 4 位和后 2 位，只在内存里)，明文只在主进程解密后交给主进程组件。
 
 import { readDataFile, replaceFile } from '../../shared/data-file.ts';
+import { stringMap } from '../../shared/util.ts';
 import type { Log } from '../logs.ts';
 
 export interface Cipher {
@@ -32,8 +33,7 @@ export class SecretStore {
   constructor(file: string, cipher: Cipher, log: Log) {
     this.file = file;
     this.cipher = cipher;
-    this.data = {};
-    for (const [k, v] of Object.entries(readDataFile(file, log).data)) if (typeof v === 'string') this.data[k] = v;
+    this.data = stringMap(readDataFile(file, log).data);
   }
 
   // 启动时解密一遍，算出各 secret 的预览

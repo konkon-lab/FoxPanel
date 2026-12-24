@@ -120,7 +120,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 每一层的每一项是一个组件 id，或一个分组 `{ group, ids }`，分组的 `ids` 里也能再写分组。全部 id 按写的先后是默认顺序；这份列表也是首次启动(配置里还没有 `groups`)时的分组树：各项的顺序和文件一致，分组的 id 和名字都取 `group`、成员是 `ids`(`readPreinstalled` 读出来，层数和别的规则同配置里的 `groups`)。
 
-打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
+打包后的程序启动时把它们装进组件项目(`installPreinstalled`，`src/main/components/preinstalled.ts`)：复制到 `components/node_modules/<包名>/`，经 `Yarn` 在 `package.json` 的 `dependencies` 里写上精确版本。不跑 yarn，不联网。之后它们和从市场装的包一样，在依赖管理页换版本、卸载。
 
 `components/preinstalled-versions.json` 记录每个包上次安装的版本。逐个包看(先是各组合包，再是不在组合包里的预装组件；组合包整个包一起复制、记录一条)：
 
@@ -133,6 +133,8 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | 有，程序带的版本更新 | 没有(用户已卸载) | 不重新安装，记下版本 |
 | 有，程序带的版本更新 | 有，装着的版本比程序带的旧 | 换成程序带的，记下版本 |
 | 有，程序带的版本更新 | 有，装着的版本不比程序带的旧 | 不动，记下版本 |
+
+这份记录存在而无法读取时，另存为 `preinstalled-versions.json.bad`，按实际装着的重建后再按上表处理：依赖清单里有、装着的包，记装着的版本；包里的组件在组件目录里有同 id 文件夹的(用户以 zip 安装)，记程序带的版本，该文件夹保持不变；其余没有记录，按新的预装包装上(用户卸载过的也会重新出现)。依赖清单无法读取时的重建见 [组件市场](market.md#组件项目)。
 
 版本按 npm 的规则比较：预发布版本低于同号的正式版。程序自带版本的清单不合格、id 和文件夹名不一致、没有合格的 `package.json`、两处版本不一样时，记一行错误日志并跳过；组合包是 `pack.json` 或包里任何一个组件不合格、包名不是组合包的、`package.json` 和 `pack.json` 的版本不一样时跳过。
 

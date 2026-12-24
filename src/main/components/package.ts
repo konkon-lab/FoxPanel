@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ENTRIES, entryFile, LISTED_ENTRIES } from '../../shared/entries.ts';
 import { isComponentId, parseManifest } from '../../shared/manifest.ts';
+import { isPackageName } from '../../shared/market.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
 import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shared/pack.ts';
 import { errorText, isObject } from '../../shared/util.ts';
@@ -81,6 +82,31 @@ export function packName(dir: string): string {
   const pkg = readJson(path.join(dir, 'package.json'));
   const name = isObject(pkg) ? pkg['name'] : undefined;
   return typeof name === 'string' && name ? name : path.basename(dir);
+}
+
+// 一个包文件夹里 package.json 写的包名和版本；无法读取、包名不合规则(不是组件包也不是组合包的)时为 null
+export function readPackage(dir: string): { name: string; version: string } | null {
+  const pkg = readJson(path.join(dir, 'package.json'));
+  if (!isObject(pkg)) return null;
+  const { name, version } = pkg;
+  return isPackageName(name) && typeof version === 'string' ? { name, version } : null;
+}
+
+// 一个 node_modules 文件夹里装着的组件包和组合包：包名 → 版本；包名和所在文件夹不一致的不算
+export function installedPackages(modules: string): Record<string, string> {
+  const inside = (dir: string): string[] => {
+    try {
+      return fs.readdirSync(dir);
+    } catch {
+      return [];
+    }
+  };
+  // 带作用域的包多一层文件夹
+  const names = inside(modules).flatMap(name => (name.startsWith('@') ? inside(path.join(modules, name)).map(sub => `${name}/${sub}`) : [name]));
+  return Object.fromEntries(names.flatMap(name => {
+    const pkg = readPackage(path.join(modules, name));
+    return pkg?.name === name ? [[name, pkg.version]] : [];
+  }));
 }
 
 // 一个包文件夹里各组件的 id，不校验清单；读不出 id 的不算

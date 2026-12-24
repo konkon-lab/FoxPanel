@@ -542,6 +542,17 @@ test('启动时预装组件安装到组件项目，新安装的排在顺序末�
   assert.deepEqual(r.settings().order, ['test.held']);
 });
 
+test('启动时组件项目的 package.json 无法读取：预装组件仍加载，顺序和开关不变', t => {
+  const r = rig(t, (_dir, pre) => writePreinstalled(pre));
+  r.manager.start();
+  const before = r.settings();
+  fs.writeFileSync(path.join(r.dir, 'package.json'), '{ "name": "foxpanel-comp');
+  r.manager.start();
+  assert.deepEqual(r.manager.store.all.map(c => c.manifest.id).sort(), ['test.held', 'test.on']);
+  assert.deepEqual(r.manager.yarn.dependencies(), { 'foxpanel-component-test-held': '1.0.0', 'foxpanel-component-test-on': '1.0.0' });
+  assert.deepEqual(r.settings(), before);
+});
+
 test('启动时新出现的预装组件让一个服务名、皮肤在用的由一个变为多个：原来唯一的登记为选用项；没有新出现的组件时不保存；均只扫描一次', t => {
   for (const workspace of [false, true]) {
     const r = rig(t, (dir, pre) => {

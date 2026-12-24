@@ -125,8 +125,9 @@ components/
 └─ a.clock/ …       zip 装的组件(每个一个文件夹)
 ```
 
-- `package.json` 的 `dependencies` 即已安装的组件包和组合包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。
-- 程序启动时和每次跑 yarn 之前都重写 `package.json`(只保留 `dependencies`)和 `.yarnrc.yml`，没有 `yarn.lock` 时建一个空的。这几个文件只经界面改。
+- `package.json` 的 `dependencies` 即已安装的组件包和组合包(包名 → 版本)：预装组件由程序在启动时写进来(见 [组件管理](component-manager.md#预装组件))，其余是从市场装的。程序里只由 `Yarn` 读写它(`dependencies()`、`setDependencies()`)。
+- 程序启动时和每次运行 yarn 之前补齐 `package.json`(只保留 `dependencies`)和 `.yarnrc.yml`，内容没有变化时不写；没有 `yarn.lock` 时建一个空的。这几个文件只经界面改。
+- `package.json` 存在而无法读取时，另存为 `package.json.bad`，`dependencies` 按 `node_modules/` 里装着的组件包和组合包(包名合规则、和所在文件夹一致的，见 `package.ts` 的 `installedPackages`)重建并写回，记一行警告。
 
 `.yarnrc.yml` 的内容：
 

@@ -123,7 +123,7 @@ export class ComponentManager {
     this.yarn = new Yarn({
       dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
       registry: () => deps.get().market.registry, scripts: () => deps.get().market.scripts,
-      trusted: () => preinstalledPackages(path.join(deps.userData, 'components')),
+      trusted: () => preinstalledPackages(path.join(deps.userData, 'components'), deps.log),
       setTimer: deps.clock.setTimer,
     });
     this.market = new Market(() => deps.get().market.registry, deps.version, deps.clock.now);
@@ -136,7 +136,7 @@ export class ComponentManager {
     // 这次新装上的预装组件；从源码运行时不装
     const installed = this.deps.workspace ? [] : installPreinstalled({
       bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
-      ids, dir: path.join(this.deps.userData, 'components'), log: this.deps.log,
+      ids, dir: path.join(this.deps.userData, 'components'), project: this.yarn, log: this.deps.log,
     });
     this.yarn.prepare();
     this.read();

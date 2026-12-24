@@ -14,6 +14,7 @@ import { readMarket } from '../src/main/components/settings.ts';
 import { Market } from '../src/main/components/market.ts';
 import { systemClock } from '../src/main/clock.ts';
 import { ManualClock } from './manual-clock.ts';
+import { projectAt } from './yarn-project.ts';
 
 test('组件包名：foxpanel-component- 开头，可以带作用域', () => {
   assert.ok(PACKAGE_NAME.test('foxpanel-component-hello'));
@@ -103,6 +104,37 @@ test('yarn：写入项目文件，按队列执行，失败时 package.json 和 y
   assert.equal(fs.readFileSync(path.join(dir, 'yarn.lock'), 'utf8'), '');
   assert.ok(logs.some(l => l.includes('YN0000: done')));
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('yarn：项目文件的内容没有变化时不重写；依赖清单按写入的次序保存，其余字段固定', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'components');
+  const yarn = projectAt(dir, text => assert.fail(text));
+  yarn.setDependencies({ 'foxpanel-component-b': '2.0.0', 'foxpanel-component-a': '1.0.0' });
+  yarn.prepare();
+  assert.equal(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'), `${JSON.stringify({
+    name: 'foxpanel-components', private: true, type: 'module', dependencies: { 'foxpanel-component-b': '2.0.0', 'foxpanel-component-a': '1.0.0' },
+  }, null, 2)}\n`);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['.yarnrc.yml', 'package.json', 'yarn.lock']);
+  const past = new Date('2026-01-01T00:00:00Z');
+  for (const f of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, f), past, past);
+  yarn.prepare();
+  assert.deepEqual(fs.readdirSync(dir).map(f => fs.statSync(path.join(dir, f)).mtimeMs), [past.getTime(), past.getTime(), past.getTime()]);
+});
+
+test('yarn：依赖清单无法读取时卸载一个包，其余装着的包仍在清单里', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const name of ['foxpanel-component-a', '@test/foxpanel-pack-b']) {
+    fs.mkdirSync(path.join(root, 'node_modules', name), { recursive: true });
+    fs.writeFileSync(path.join(root, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.2.0' }));
+  }
+  fs.writeFileSync(path.join(root, 'package.json'), '');
+  const logs: string[] = [];
+  const yarn = projectAt(root, text => logs.push(text));
+  await yarn.drop('foxpanel-component-a');
+  assert.deepEqual([yarn.dependencies(), logs.length, logs.at(-1)], [{ '@test/foxpanel-pack-b': '1.2.0' }, 3, 'removed foxpanel-component-a']);
 });
 
 test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到运行前的状态', async () => {

@@ -1,10 +1,12 @@
-// 组件项目(数据文件夹的 components/，见 docs/market.md)：package.json 的 dependencies 是装着的组件包(预装组件和从市场装的)。
-// 在 Node 子进程中运行自带的 yarn.cjs(程序里是 Electron 的 utilityProcess)；同一时间仅执行一个任务，失败时 package.json 和 yarn.lock 恢复为执行前的内容。
+// 组件项目(数据文件夹的 components/，见 docs/market.md)：package.json 的 dependencies 是装着的组件包(预装组件和从市场装的)，
+// 程序里读写这个文件的只有这里。在 Node 子进程中运行自带的 yarn.cjs(程序里是 Electron 的 utilityProcess)；同一时间仅执行一个任务，失败时 package.json 和 yarn.lock 恢复为执行前的内容。
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Log } from '../logs.ts';
-import { isObject } from '../../shared/util.ts';
+import { readDataFile, replaceFile } from '../../shared/data-file.ts';
+import { stringMap } from '../../shared/util.ts';
+import { installedPackages } from './package.ts';
 
 const TIMEOUT_MS = 10 * 60_000;   // 单个 yarn 任务的最长运行时间(毫秒)
 const TAIL = 20;                  // 出错时报出最后这么多行输出
@@ -32,6 +34,8 @@ export interface YarnProcess {
   once(event: 'exit', fn: (code: number | null) => void): unknown;
 }
 
+const PACKAGE_JSON = 'package.json';
+const LOCK = 'yarn.lock';
 const PROJECT = 'foxpanel-components';   // 组件项目 package.json 的 name
 
 // 仓库是 http 地址时 yarn 须将其主机列入白名单后才会连接
@@ -57,30 +61,38 @@ export class Yarn {
     this.deps = deps;
   }
 
-  // 项目里的组件包：包名 → 版本范围
+  // 项目里的组件包：包名 → 版本范围。package.json 存在而无法读取时，按 node_modules 里装着的包重建并写回
   dependencies(): Record<string, string> {
-    try {
-      const raw: unknown = JSON.parse(fs.readFileSync(path.join(this.deps.dir, 'package.json'), 'utf8'));
-      const deps = isObject(raw) ? raw['dependencies'] : undefined;
-      if (!isObject(deps)) return {};
-      return Object.fromEntries(Object.entries(deps).filter((e): e is [string, string] => typeof e[1] === 'string'));
-    } catch {
-      return {};
-    }
+    const { data, bad } = readDataFile(path.join(this.deps.dir, PACKAGE_JSON), (text, level) => this.deps.log(text, level, SOURCE));
+    if (!bad) return stringMap(data['dependencies']);
+    const found = installedPackages(path.join(this.deps.dir, 'node_modules'));
+    this.setDependencies(found);
+    this.deps.log(`${PACKAGE_JSON} rebuilt from node_modules: ${Object.keys(found).length} packages`, 'warn', SOURCE);
+    return found;
   }
 
-  // 写项目的 package.json
-  private write(dependencies: Record<string, string>): void {
+  // 替换项目的依赖清单，次序照给出的
+  setDependencies(dependencies: Record<string, string>): void {
     // type: module：组件文件夹里的入口文件是 ES 模块
     const pkg = { name: PROJECT, private: true, type: 'module', dependencies };
-    fs.writeFileSync(path.join(this.deps.dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+    this.put(PACKAGE_JSON, JSON.stringify(pkg, null, 2) + '\n');
   }
 
-  // 写项目文件：package.json(保留 dependencies)、.yarnrc.yml(仓库、安装脚本开关、缓存放在项目里)、空的 yarn.lock
+  // 写一个项目文件；内容没有变化时不写
+  private put(name: string, text: string): void {
+    const file = path.join(this.deps.dir, name);
+    try {
+      if (fs.readFileSync(file, 'utf8') === text) return;
+    } catch {
+      // 不存在或无法读取：写入一份
+    }
+    fs.mkdirSync(this.deps.dir, { recursive: true });
+    replaceFile(file, text);
+  }
+
+  // 补齐项目文件：package.json(保留 dependencies)、.yarnrc.yml(仓库、安装脚本开关、缓存放在项目里)、空的 yarn.lock
   prepare(): void {
-    const dir = this.deps.dir;
-    fs.mkdirSync(dir, { recursive: true });
-    this.write(this.dependencies());
+    this.setDependencies(this.dependencies());
     const rc = [
       'nodeLinker: node-modules',
       `enableScripts: ${this.deps.scripts()}`,
@@ -100,9 +112,8 @@ export class Yarn {
       ...httpHost(this.deps.registry()),
       '',
     ].join('\n');
-    fs.writeFileSync(path.join(dir, '.yarnrc.yml'), rc);
-    const lock = path.join(dir, 'yarn.lock');
-    if (!fs.existsSync(lock)) fs.writeFileSync(lock, '');
+    this.put('.yarnrc.yml', rc);
+    if (!fs.existsSync(path.join(this.deps.dir, LOCK))) this.put(LOCK, '');
   }
 
   // 卸载一个包，不运行 yarn(不联网)：删除 node_modules 里它的文件夹，并从 dependencies 中移除(文件夹无法删除时依赖清单不动)；
@@ -112,7 +123,7 @@ export class Yarn {
       fs.rmSync(path.join(this.deps.dir, 'node_modules', ...name.split('/')), { recursive: true, force: true });
       const dependencies = this.dependencies();
       delete dependencies[name];
-      this.write(dependencies);
+      this.setDependencies(dependencies);
       this.deps.log(`removed ${name}`, 'info', SOURCE);
     });
     this.queue = next.catch(() => undefined);
@@ -128,13 +139,12 @@ export class Yarn {
 
   private async exec(args: readonly string[]): Promise<void> {
     this.prepare();
-    const dir = this.deps.dir;
-    const backup = ['package.json', 'yarn.lock'].map(f => [f, fs.readFileSync(path.join(dir, f), 'utf8')] as const);
+    const backup = [PACKAGE_JSON, LOCK].map(f => [f, fs.readFileSync(path.join(this.deps.dir, f), 'utf8')] as const);
     this.deps.log(`yarn ${args.join(' ')}`, 'info', SOURCE);
     try {
       await this.spawn(args);
     } catch (e) {
-      for (const [f, text] of backup) fs.writeFileSync(path.join(dir, f), text);
+      for (const [f, text] of backup) this.put(f, text);
       throw e;
     }
   }

@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { installPreinstalled, preinstalledPackages, readPackage } from '../src/main/components/preinstalled.ts';
+import { readPackage } from '../src/main/components/package.ts';
+import { installPreinstalled, preinstalledPackages } from '../src/main/components/preinstalled.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
+import type { Log } from '../src/main/logs.ts';
+import { projectAt } from './yarn-project.ts';
 
 const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.')[1] ?? id}`;
 
@@ -43,10 +46,11 @@ function rig(): Rig {
   const pre = path.join(root, 'pre');
   const dir = path.join(root, 'components');
   const logs: string[] = [];
+  const log: Log = (text, level = 'info', source = '') => { logs.push(`${level} ${source} ${text}`); };
   const json = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Record<string, unknown>;
   return {
     root, pre, dir, logs,
-    install: ids => installPreinstalled({ bundled: pre, ids, dir, log: (text, level = 'info', source = '') => { logs.push(`${level} ${source} ${text}`); } }),
+    install: ids => installPreinstalled({ bundled: pre, ids, dir, project: projectAt(dir, log), log }),
     deps: () => json('package.json')['dependencies'] as Record<string, string>,
     record: () => json('preinstalled-versions.json') as Record<string, string>,
     installed: id => readPackage(path.join(dir, 'node_modules', ...pkgName(id).split('/')))?.version,
@@ -60,8 +64,9 @@ test('预装组件：首次装进 node_modules/<包名>/，依赖清单写精确
   assert.deepEqual(r.install(['yanuo.b', 'yanuo.a']), ['yanuo.b', 'yanuo.a']);
   assert.deepEqual(r.deps(), { '@test/foxpanel-component-a': '2.1.0', '@test/foxpanel-component-b': '1.0.0' });
   assert.deepEqual(r.record(), { '@test/foxpanel-component-b': '1.0.0', '@test/foxpanel-component-a': '2.1.0' });
-  assert.deepEqual(preinstalledPackages(r.dir), ['@test/foxpanel-component-b', '@test/foxpanel-component-a']);
-  assert.deepEqual(preinstalledPackages(path.join(r.root, 'nowhere')), []);
+  const quiet: Log = text => assert.fail(text);
+  assert.deepEqual(preinstalledPackages(r.dir, quiet), ['@test/foxpanel-component-b', '@test/foxpanel-component-a']);
+  assert.deepEqual(preinstalledPackages(path.join(r.root, 'nowhere'), quiet), []);
   assert.equal(r.installed('yanuo.a'), '2.1.0');
   assert.ok(fs.existsSync(path.join(r.dir, 'node_modules', '@test', 'foxpanel-component-b', 'page.js')));
   assert.deepEqual(r.logs, ['info yanuo.b installed 1.0.0', 'info yanuo.a installed 2.1.0']);
@@ -142,6 +147,61 @@ test('预装组件：第一次装时，依赖清单里已经有同一个包的�
   assert.ok(!fs.existsSync(path.join(r.dir, 'yanuo.old')));
   assert.ok(fs.existsSync(path.join(r.dir, 'test.zip-installed')));
   fs.rmSync(r.root, { recursive: true, force: true });
+});
+
+test('预装组件：依赖清单无法读取时按 node_modules 里装着的包重建，全部组件仍装着；原文件另存一份', t => {
+  const r = rig();
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }));
+  bundle(r.pre, 'yanuo.a');
+  bundle(r.pre, 'yanuo.b');
+  r.install(['yanuo.a', 'yanuo.b']);
+  npmBundle(r.dir, 'test.market', '2.0.0');
+  // 普通依赖、包名和文件夹不一致的不算组件包
+  fs.mkdirSync(path.join(r.dir, 'node_modules', 'left-pad'));
+  fs.writeFileSync(path.join(r.dir, 'node_modules', 'left-pad', 'package.json'), JSON.stringify({ name: 'left-pad', version: '1.0.0' }));
+  fs.mkdirSync(path.join(r.dir, 'node_modules', 'foxpanel-component-copy'));
+  fs.writeFileSync(path.join(r.dir, 'node_modules', 'foxpanel-component-copy', 'package.json'), JSON.stringify({ name: 'foxpanel-component-other', version: '1.0.0' }));
+  const file = path.join(r.dir, 'package.json');
+  const half = fs.readFileSync(file, 'utf8').slice(0, 60);
+  fs.writeFileSync(file, half);
+  r.logs.length = 0;
+  assert.deepEqual(r.install(['yanuo.a', 'yanuo.b']), []);
+  assert.deepEqual(r.deps(), { [pkgName('yanuo.a')]: '1.0.0', [pkgName('yanuo.b')]: '1.0.0', [pkgName('test.market')]: '2.0.0' });
+  assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), half);
+  assert.deepEqual(r.logs, [
+    `warn market cannot read ${file} (invalid JSON); a copy is kept as ${file}.bad`,
+    'warn market package.json rebuilt from node_modules: 3 packages',
+  ]);
+});
+
+test('预装组件：版本记录无法读取时按装着的重建：旧的更新，相同的不重装，以 zip 安装的文件夹保持不变，未安装的按新预装包安装', t => {
+  const r = rig();
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }));
+  const ids = ['yanuo.same', 'yanuo.old', 'yanuo.zip', 'yanuo.gone'];
+  for (const id of ids) bundle(r.pre, id);
+  r.install(ids);
+  // 卸载两个，其中一个另以 zip 安装；同一次程序更新带来 old 的新版本
+  const deps = r.deps();
+  for (const id of ['yanuo.zip', 'yanuo.gone']) {
+    delete deps[pkgName(id)];
+    fs.rmSync(path.join(r.dir, 'node_modules', pkgName(id)), { recursive: true });
+  }
+  projectAt(r.dir, text => assert.fail(text)).setDependencies(deps);
+  bundle(r.dir, 'yanuo.zip', '0.9.0');
+  bundle(r.pre, 'yanuo.old', '1.1.0');
+  const mark = path.join(r.dir, 'node_modules', pkgName('yanuo.same'), 'mark');
+  fs.writeFileSync(mark, '');
+  const file = path.join(r.dir, 'preinstalled-versions.json');
+  fs.writeFileSync(file, '{');
+  assert.deepEqual(r.install(ids), ['yanuo.gone']);
+  assert.deepEqual(ids.map(id => r.installed(id)), ['1.0.0', '1.1.0', undefined, '1.0.0']);
+  assert.ok(fs.existsSync(mark));
+  assert.equal(readPackage(path.join(r.dir, 'yanuo.zip'))?.version, '0.9.0');
+  assert.deepEqual(r.record(), { [pkgName('yanuo.same')]: '1.0.0', [pkgName('yanuo.old')]: '1.1.0', [pkgName('yanuo.zip')]: '1.0.0', [pkgName('yanuo.gone')]: '1.0.0' });
+  assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), '{');
+  // 重建的记录已写回：再次执行时不做任何改动
+  r.logs.length = 0;
+  assert.deepEqual([r.install(ids), r.logs], [[], []]);
 });
 
 test('预装组件：随附副本的清单不合格、没有 package.json、包名不合规则、两处版本不一样的跳过并记错误日志', () => {

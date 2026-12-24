@@ -1,20 +1,21 @@
 // 预装组件：随程序附带的一组包(单个组件的 dist/components/<id>/，组合包的 dist/packs/<包文件夹>/，每个都是一个 npm 包的内容)。
-// 程序启动时把它们装进组件项目：复制到 node_modules/<包名>/，在 package.json 的 dependencies 里写上精确版本，
+// 程序启动时把它们装进组件项目：复制到 node_modules/<包名>/，在依赖清单里写上精确版本，
 // 之后和从市场装的包一样换版本、卸载。
 // preinstalled-versions.json 记录每个包上次安装的版本：未记录的为新预装包，予以安装；已记录的仅在程序附带的版本较新时更新；
-// 用户已卸载或自行更换过版本的保持不变。
+// 用户已卸载或自行更换过版本的保持不变。这份记录无法读取时按实际装着的包重建。
 // 装上一个组合包时，组件项目里别的包提供了它里面的组件的，移除这些包(组件的设置和数据保持不变)。
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isPackageName, isPackName } from '../../shared/market.ts';
+import { readDataFile, replaceFile } from '../../shared/data-file.ts';
+import { isPackName } from '../../shared/market.ts';
 import type { Log } from '../logs.ts';
-import { errorText, isObject } from '../../shared/util.ts';
+import { errorText, stringMap } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
-import { loadPackage, packageIds, packDirs, readManifest } from './package.ts';
+import { loadPackage, packageIds, packDirs, readManifest, readPackage } from './package.ts';
+import type { Yarn } from './yarn.ts';
 
 const RECORD = 'preinstalled-versions.json';        // 组件项目里记「上次按哪个版本装的」的文件：包名 → 版本
-const PACKAGE_JSON = 'package.json';   // 组件项目和每个包里都有的 package.json
 const NODE_MODULES = 'node_modules';   // 组件项目里放包的文件夹
 
 export interface PreinstalledDeps {
@@ -22,6 +23,7 @@ export interface PreinstalledDeps {
   packs?: string;                  // 程序带的组合包所在的目录(每个包一个文件夹)
   ids: readonly string[];          // 预装组件的 id，按默认顺序
   dir: string;                     // 组件项目(数据文件夹的 components/)
+  project: Pick<Yarn, 'dependencies' | 'setDependencies'>;   // 组件项目的依赖清单
   log: Log;
 }
 
@@ -35,33 +37,21 @@ interface Unit {
   pack: boolean;
 }
 
-// 一个 JSON 文件里的「字符串 → 字符串」表；无法读取或不是对象时为空
-function readMap(file: string, key?: string): Record<string, string> {
-  try {
-    const raw: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const o = key === undefined ? raw : isObject(raw) ? raw[key] : undefined;
-    if (!isObject(o)) return {};
-    return Object.fromEntries(Object.entries(o).filter((e): e is [string, string] => typeof e[1] === 'string'));
-  } catch {
-    return {};
-  }
-}
-
 // 组件项目里装过的预装包的包名(preinstalled-versions.json 里记着的)
-export function preinstalledPackages(dir: string): string[] {
-  return Object.keys(readMap(path.join(dir, RECORD)));
+export function preinstalledPackages(dir: string, log: Log): string[] {
+  return Object.keys(stringMap(readDataFile(path.join(dir, RECORD), log).data));
 }
 
-// 一个包文件夹里 package.json 写的包名和版本；读不了、包名不合规则(不是组件包也不是组合包的)时为 null
-export function readPackage(dir: string): { name: string; version: string } | null {
-  try {
-    const raw: unknown = JSON.parse(fs.readFileSync(path.join(dir, PACKAGE_JSON), 'utf8'));
-    if (!isObject(raw)) return null;
-    const { name, version } = raw;
-    return isPackageName(name) && typeof version === 'string' ? { name, version } : null;
-  } catch {
-    return null;
+// 按实际装着的重建版本记录：依赖清单里装着的包记装着的版本；组件由组件目录里的文件夹提供的(用户以 zip 安装)记程序带的版本，
+// 使该文件夹保持不变；其余没有记录，按新预装包安装
+function rebuildRecord(dir: string, units: readonly Unit[], wanted: Record<string, string>): Record<string, string> {
+  const record: Record<string, string> = {};
+  for (const unit of units) {
+    const cur = Object.hasOwn(wanted, unit.name) ? readPackage(path.join(dir, NODE_MODULES, unit.name)) : null;
+    if (cur) record[unit.name] = cur.version;
+    else if (unit.ids.some(id => fs.existsSync(path.join(dir, id)))) record[unit.name] = unit.version;
   }
+  return record;
 }
 
 // 程序带的包：组合包(按文件夹名)在前，再是不在组合包里的预装组件(按默认顺序)；不合格的跳过并记错误日志。
@@ -98,15 +88,15 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
 
 // 把预装的包装进组件项目；返回新装上的组件 id(按默认顺序，不在预装列表里的排在后面)
 export function installPreinstalled(deps: PreinstalledDeps): string[] {
-  const modules = path.join(deps.dir, NODE_MODULES);
   const recordFile = path.join(deps.dir, RECORD);
-  const projectFile = path.join(deps.dir, PACKAGE_JSON);
-  const record = readMap(recordFile);
-  const wanted = readMap(projectFile, 'dependencies');
-  const folderOf = (name: string): string => path.join(modules, ...name.split('/'));
+  const units = bundledUnits(deps);
+  const wanted = deps.project.dependencies();
+  const { data, bad } = readDataFile(recordFile, deps.log);
+  const record = bad ? rebuildRecord(deps.dir, units, wanted) : stringMap(data);
+  const folderOf = (name: string): string => path.join(deps.dir, NODE_MODULES, name);
   const added: string[] = [];
-  let changed = false;
-  for (const unit of bundledUnits(deps)) {
+  let changed = bad;   // 重建的记录要写回
+  for (const unit of units) {
     const dest = folderOf(unit.name);
     const recorded = record[unit.name];
     const fresh = recorded === undefined;
@@ -143,11 +133,10 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
     record[unit.name] = unit.version;
     changed = true;
   }
-  // 依赖清单只写 dependencies：项目名等别的字段由 Yarn.prepare 写(组件管理启动时随即调用)
+  // 依赖清单在前、版本记录在后：两者之间中断时，下次按「清单里有、装着的版本不比程序带的旧」补记
   if (changed) {
-    const sorted = Object.fromEntries(Object.entries(wanted).sort(([a], [b]) => a.localeCompare(b)));
-    fs.writeFileSync(projectFile, JSON.stringify({ dependencies: sorted }, null, 2) + '\n');
-    fs.writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
+    deps.project.setDependencies(Object.fromEntries(Object.entries(wanted).sort(([a], [b]) => a.localeCompare(b))));
+    replaceFile(recordFile, JSON.stringify(record, null, 2) + '\n');
   }
   // 默认顺序里的位置；不在里面的排最后
   const rank = (id: string): number => {

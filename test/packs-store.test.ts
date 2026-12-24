@@ -7,15 +7,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { systemClock } from '../src/main/clock.ts';
 import { Market } from '../src/main/components/market.ts';
-import { installPreinstalled, readPackage } from '../src/main/components/preinstalled.ts';
+import { installPreinstalled } from '../src/main/components/preinstalled.ts';
 import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
-import { packageIds, type InstallSource } from '../src/main/components/package.ts';
+import { packageIds, readPackage, type InstallSource } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
+import type { Log } from '../src/main/logs.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
 import { EMPTY, rowsOf } from './store-views.ts';
+import { projectAt } from './yarn-project.ts';
 
 const PACK = '@test/foxpanel-pack-x';
 const NPM: InstallSource = { kind: 'npm', name: PACK };   // npm 包 PACK 里的组件的来源
@@ -275,8 +277,10 @@ test('卸载若干组件后的设置：一并删除其设置、顺序、开关�
 });
 
 // 预装：执行一次安装，返回新安装的 id
-const preinstall = (r: { dir: string; pre: string; packs: string; logs: string[] }, ids: string[]): string[] =>
-  installPreinstalled({ bundled: r.pre, packs: r.packs, ids, dir: r.dir, log: (text, level = 'info', source = '') => { r.logs.push(`${level} ${source} ${text}`); } });
+const preinstall = (r: { dir: string; pre: string; packs: string; logs: string[] }, ids: string[]): string[] => {
+  const log: Log = (text, level = 'info', source = '') => { r.logs.push(`${level} ${source} ${text}`); };
+  return installPreinstalled({ bundled: r.pre, packs: r.packs, ids, dir: r.dir, project: projectAt(r.dir, log), log });
+};
 const json = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 const deps = (dir: string): unknown => json(path.join(dir, 'package.json'))['dependencies'];
 const record = (dir: string): unknown => json(path.join(dir, 'preinstalled-versions.json'));

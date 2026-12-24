@@ -4,6 +4,10 @@ import { LOCALES, type Locale } from './public/base.ts';
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+// 「字符串 → 字符串」的表：不是对象时为空，值不是字符串的项忽略
+export const stringMap = (v: unknown): Record<string, string> =>
+  (isObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : {});
+
 export const isLocale = (v: unknown): v is Locale => (LOCALES as readonly unknown[]).includes(v);
 
 // 抛出的值 → 错误文字

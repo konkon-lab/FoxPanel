@@ -344,9 +344,9 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 | `xr/` | 合成的动作清单 `actions.json` 和各种手柄的绑定 `bindings_<种类>.json`，SteamVR 应用清单 `app.vrmanifest` | 核心，VR 运行时 |
 
-`config.json`、`secrets.json`、`diagnostics.json`、`component-data/` 下的文件和 `usage.json` 都经 `src/shared/data-file.ts` 整份读写(组件经 `components/_shared/data-file.ts` 用同一份)：
+`config.json`、`secrets.json`、`diagnostics.json`、`component-data/` 下的文件、`usage.json`、组件项目的 `package.json` 和 `preinstalled-versions.json` 都经 `src/shared/data-file.ts` 整份读写(组件经 `components/_shared/data-file.ts` 用同一份)：
 
-- 读取(`readDataFile`)：只有文件不存在才算没有内容。文件存在而无法读取、不是 JSON 或内容不是对象时，把它另存为 `<文件名>.bad`，记一行警告(日志里没有文件内容)，按没有内容继续；之后的保存不影响这份副本。
+- 读取(`readDataFile`)：只有文件不存在才算没有内容。文件存在而无法读取、不是 JSON 或内容不是对象时，把它另存为 `<文件名>.bad`，记一行警告(日志里没有文件内容)，按没有内容继续；之后的保存不影响这份副本。组件项目的两个文件按实际装着的包重建，见 [组件市场](market.md#组件项目)、[组件管理](component-manager.md#预装组件)。
 - 写入(`replaceFile`)：写到 `<文件名>.tmp` 后替换原文件，写到一半退出时原文件不受影响；无法替换时(原文件正被别的程序开着)直接写入原文件。
 
 随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)、`vendor/vbcable`(虚拟麦克风的驱动包 VB-CABLE，VB-Audio 的捐赠软件，原样带着；发版时默认带着，仓库变量 `BUNDLE_VBCABLE` 设为 false 时不带，没有它时程序里装不了驱动，系统里装着的照常用)。SteamVR 的应用清单由 VR 运行时写在数据文件夹的 `xr/` 里(`src/xr/app.ts`)。组件自己的动作声明和默认绑定在组件文件夹的 `vr/` 里(见 [SDK](sdk.md))。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
