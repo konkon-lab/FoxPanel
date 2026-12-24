@@ -5,6 +5,7 @@ import { ENVELOPES, envelopeOf, isReceived, signatureOf, type HostComponent, typ
 import type { HostStatus } from '../../shared/public/components.ts';
 import type { AppInfo } from '../../shared/public/main.ts';
 import type { Log } from '../logs.ts';
+import { FaultWindow } from '../../shared/fault-window.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { throttle, WARN_MS } from '../throttle.ts';
 import type { HostPart, HostParts, PartHost } from './part.ts';
@@ -67,7 +68,7 @@ export class ComponentHost implements PartHost {
   private components: HostComponent[] = [];
   private running = new Map<string, string>();   // 进程中运行的组件：id → 交给进程的条目的签名(signatureOf)；进程未运行时为空
   private signature = '';
-  private crashes: number[] = [];
+  private readonly crashes = new FaultWindow(CRASH_WINDOW_MS);
   private cancelRestart: (() => void) | null = null;   // 取消最近一次排定的重启；从未排定时为 null
   private leaving: Promise<void> | null = null;   // 上一个进程正在停止，退出后完成；没有时为 null
   private readonly fresh: (key: string) => boolean;   // 一种格式不对的消息的警告这一次是否写(限频)
@@ -80,10 +81,11 @@ export class ComponentHost implements PartHost {
     this.fresh = throttle(WARN_MS, deps.now);
   }
 
-  // 要加载的组件变了(含设置、入口文件修改时间)：进程运行中时交由其仅重载有变化的组件，未运行时启动；无组件时停止
+  // 要加载的组件(含设置、入口文件修改时间)：没有变化时不处理(等待重启的仍按时重启，连续崩溃停下的仍停着)；
+  // 有变化时，进程运行中则交由其仅重载有变化的组件，未运行则启动，无组件则停止
   load(components: HostComponent[]): void {
     const sig = JSON.stringify(components);
-    if (sig === this.signature && (this.proc || this.status === 'crashed')) return;
+    if (sig === this.signature) return;
     this.signature = sig;
     this.components = components;
     if (this.proc && components.length) {
@@ -93,12 +95,12 @@ export class ComponentHost implements PartHost {
       this.deps.changed();
       return;
     }
-    this.crashes = [];
     this.restart();
   }
 
-  // 启动进程，并停止正在运行的进程；无组件时仅停止。load() 和连续崩溃停下后的手动重启都走这里
+  // 启动进程并重新计崩溃次数，正在运行的进程停止；无组件时仅停止。组件列表变化后的启动和连续崩溃停下后的手动重启都走这里
   restart(): void {
+    this.crashes.clear();
     this.cancelRestart?.();
     this.end();
     this.errors.clear();
@@ -268,9 +270,7 @@ export class ComponentHost implements PartHost {
         type: 'crash', process: 'component', reason: 'unexpected-exit', exitCode: code,
         ...this.source(this.components.length === 1 ? this.components[0]?.id : undefined),
       });
-      const now = this.deps.now();
-      this.crashes = [...this.crashes.filter(t => now - t < CRASH_WINDOW_MS), now];
-      if (this.crashes.length >= CRASH_MAX) {
+      if (this.crashes.add(this.deps.now()) >= CRASH_MAX) {
         this.status = 'crashed';
         this.deps.log(`component host exited ${CRASH_MAX} times in a minute, not restarting`, 'error');
       } else {

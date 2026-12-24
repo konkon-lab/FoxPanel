@@ -16,6 +16,7 @@ import {
 import { SPACES } from '../shared/xr-codes.ts';
 import type { Rows } from '../shared/xr-memory.ts';
 import type { XrRequest, XrToProcess } from '../shared/xr-thread.ts';
+import { FaultWindow } from '../shared/fault-window.ts';
 import { errorText } from '../shared/util.ts';
 
 export const BEAT_MS = 500;            // 心跳的间隔(毫秒)
@@ -390,7 +391,7 @@ class Client implements XrHandle {
   private gen = 0;                     // 交来段、运行时停下的次数：等原生库加载期间又交来新的段或运行时停了时，先交来的不用
   private down = false;                // 收到断开事件后还没有新的快照
   private ended = false;               // 不再取用了(收到 xrFailed，或段接连读不了)：之后交来的段都不用
-  private breaks: number[] = [];       // 最近 BREAK_WINDOW_MS 里各次段读不了的时刻(deps.now)
+  private readonly breaks = new FaultWindow(BREAK_WINDOW_MS);   // 段读不了的次数
   private cancelRetry: () => void = () => undefined;   // 取消等着的那一次重新取用
   released = false;
   held: { forget(): void } | null = null;
@@ -558,21 +559,20 @@ class Client implements XrHandle {
     const lease = this.lease;
     this.lease = NO_LEASE;
     this.deps.post({ t: 'xrRelease', component: this.component, lease });
-    const now = this.deps.now();
-    this.breaks = [...this.breaks.filter(t => now - t < BREAK_WINDOW_MS), now];
-    const again = this.breaks.length < BREAK_MAX;
+    const times = this.breaks.add(this.deps.now());
+    const again = times < BREAK_MAX;
     if (!again) {
       this.ended = true;
       this.deps.log(this.component, `vr: channel failed ${BREAK_MAX} times in ${BREAK_WINDOW_MS / 1000} s, not acquiring again`, 'error');
     }
-    this.host.retire(this, lease, link, again ? () => this.retry() : undefined);
+    this.host.retire(this, lease, link, again ? () => this.retry(times) : undefined);
     this.offline();
   }
 
-  // 读不了的段收尾完了：等 REACQUIRE_MS × 时间窗里读不了的次数，再取用
-  private retry(): void {
+  // 读不了的段收尾完了：等 REACQUIRE_MS × 时间窗里读不了的次数(times)，再取用
+  private retry(times: number): void {
     if (this.released) return;
-    this.cancelRetry = this.deps.after(REACQUIRE_MS * this.breaks.length, () => {
+    this.cancelRetry = this.deps.after(REACQUIRE_MS * times, () => {
       if (!this.released) this.acquire();
     });
   }

@@ -9,6 +9,7 @@ import type { PartHost } from './components/part.ts';
 import type { KindOf, Received } from '../shared/host-protocol.ts';
 import type { XrOptions, XrSpace } from '../shared/public/xr.ts';
 import type { Log } from './logs.ts';
+import { FaultWindow } from '../shared/fault-window.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import { SPACES } from '../shared/xr-codes.ts';
 import type { FromRuntime, ToRuntime, XrFragment, XrStart, XrWanted } from '../shared/xr-thread.ts';
@@ -126,7 +127,7 @@ export class XrThread {
   private readonly releasing = new Map<string, { host: XrHost; component: string; lease: number }>();
   private fragmentList: XrFragment[] = [];
   private fragmentSig = '[]';
-  private crashes: number[] = [];
+  private readonly crashes = new FaultWindow(CRASH_WINDOW_MS);
   private cancelRestart: (() => void) | null = null;
   private stopping: Promise<void> | null = null;
   private ended = false;          // 程序在退出，不再起线程
@@ -219,7 +220,7 @@ export class XrThread {
   restart(): void {
     if (!this.halted || this.ended) return;
     this.halted = false;
-    this.crashes = [];
+    this.crashes.clear();
     this.deps.changed();
     if (this.leases.size && !this.link && !this.cancelRestart) this.spawn();
   }
@@ -282,9 +283,7 @@ export class XrThread {
     if (this.ended) return;
     if (link) for (const [component, { host, lease }] of this.leases) host.post({ t: 'xrDown', component, lease });
     this.deps.log(`${LOG_PREFIX}runtime thread exited (${code})`, 'error');
-    const now = this.deps.now();
-    this.crashes = [...this.crashes.filter(t => now - t < CRASH_WINDOW_MS), now];
-    if (this.crashes.length >= CRASH_MAX) {
+    if (this.crashes.add(this.deps.now()) >= CRASH_MAX) {
       this.halted = true;
       this.deps.log(`${LOG_PREFIX}runtime thread exited ${CRASH_MAX} times in a minute, not restarting`, 'error');
       this.deps.changed();

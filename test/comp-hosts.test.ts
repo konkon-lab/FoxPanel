@@ -287,6 +287,48 @@ test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内�
   assert.deepEqual([electron.forked.length, r.hosts.status, r.hosts.errors.size], [4, 'running', 0]);
 });
 
+test('等待重启时再次加载相同计划：不提前启动，退出次数不清零；没有组件的进程不通知状态变化', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const r = rig(t);
+  const same = [comp('a.own', true)];
+  r.hosts.load(same);
+  const changed = r.changed();
+  r.hosts.load(same);
+  assert.equal(r.changed(), changed);
+  for (const n of [1, 2]) {
+    electron.forked[n - 1]?.emit('exit', 1);
+    r.hosts.load(same);
+    t.mock.timers.tick(999);
+    assert.deepEqual([electron.forked.length, r.hosts.status], [n, 'restarting']);
+    t.mock.timers.tick(1);
+    assert.deepEqual([electron.forked.length, r.hosts.status], [n + 1, 'running']);
+  }
+  electron.forked[2]?.emit('exit', 1);
+  assert.equal(r.hosts.status, 'crashed');
+});
+
+test('连续崩溃停下后手动重启、组件列表有变化：均重新计退出次数', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const r = rig(t);
+  // 连续退出到停下，返回期间启动过的进程数
+  const crash = (): number => {
+    const from = electron.forked.length;
+    while (r.hosts.status !== 'crashed') {
+      electron.forked.at(-1)?.emit('exit', 1);
+      t.mock.timers.tick(1000);
+    }
+    return electron.forked.length - from + 1;
+  };
+  r.hosts.load([comp('a.x')]);
+  assert.equal(crash(), 3);
+  r.hosts.restart();
+  assert.equal(r.hosts.status, 'running');
+  assert.equal(crash(), 3);
+  r.hosts.load([comp('a.x'), comp('a.y')]);
+  assert.equal(r.hosts.status, 'running');
+  assert.equal(crash(), 3);
+});
+
 test('组件数据的请求：结果和错误都回 reply', t => {
   const r = rig(t);
   r.hosts.load([comp('a.x')]);
