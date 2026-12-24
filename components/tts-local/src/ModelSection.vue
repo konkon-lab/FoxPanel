@@ -21,12 +21,13 @@ const packs = computed(() => (state.value?.packs ?? []).map(p => ({
   id: p.pack, title: t(NAMES[p.pack].title), desc: t(NAMES[p.pack].desc), total: p.total, have: p.have, ready: p.ready, removable: p.removable,
 })));
 const engineFault = computed(() => {
-  const f = state.value?.engineFault ?? null;
-  if (!f) return '';
-  if (f.kind === 'other') return t('tl.engineFault', { text: f.text });
+  const s = state.value;
+  if (!s?.engineFault) return '';
+  const { pack, fault } = s.engineFault;
+  if (fault.kind === 'other') return t('tl.engineFault', { text: fault.text });
   // 无法加载的是合成模型且当前未使用节省显存的模型时，才提示更换模型
-  const smaller = state.value?.engineFaultPack === 'speak' && state.value.size !== '0.6b';
-  return t(smaller ? 'tl.lowMemorySmall' : 'tl.lowMemory', { free: gb(f.free, 1), need: gb(f.need, 1) });
+  const smaller = pack === 'speak' && s.size !== '0.6b';
+  return t(smaller ? 'tl.lowMemorySmall' : 'tl.lowMemory', { free: gb(fault.free, 1), need: gb(fault.need, 1) });
 });
 const act = (action: 'download' | 'remove', pack: string): void => send(MODELS, { action, pack });
 </script>

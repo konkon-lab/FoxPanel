@@ -27,14 +27,19 @@ export interface Voice {
 // 显卡任务的失败原因：显存不足时包含剩余和所需字节数，其他情况为错误文本
 export type MemoryFault = { kind: 'memory'; free: number; need: number } | { kind: 'other'; text: string };
 
+// 加载失败的一组模型及原因
+export interface EngineFault {
+  pack: Pack;
+  fault: MemoryFault;
+}
+
 export interface LocalState {
   size: Size;                             // 说话用的模型的大小(设置 size)
   packs: PackState<Pack>[];
   downloading: Pack | null;
   downloadFault: DownloadFault | null;    // 最近一次下载失败的原因
   loading: boolean;                       // 正在加载模型
-  engineFault: MemoryFault | null;        // 最近一次加载不了的原因
-  engineFaultPack: Pack | null;           // 加载不了的是哪一组；没有时为 null
+  engineFault: EngineFault | null;        // 最近一次加载失败的组及原因
   voices: Voice[];
   voice: string;                          // 选用的音色的 id；一个音色都没有时为空
   designing: boolean;
@@ -66,6 +71,12 @@ function readMemoryFault(v: unknown): MemoryFault | null {
   return null;
 }
 
+function readEngineFault(v: unknown): EngineFault | null {
+  if (!isObject(v) || !isPack(v['pack'])) return null;
+  const fault = readMemoryFault(v['fault']);
+  return fault && { pack: v['pack'], fault };
+}
+
 function readVoice(v: unknown): Voice | null {
   if (!isObject(v) || typeof v['id'] !== 'string' || !isText(v['name']) || !isText(v['description']) || typeof v['preset'] !== 'boolean') return null;
   return { id: v['id'], name: v['name'], description: v['description'], preset: v['preset'] };
@@ -76,15 +87,16 @@ export function readState(v: unknown): LocalState | null {
   if (!isObject(v) || !isSize(v['size']) || !Array.isArray(v['voices'])) return null;
   const packs = readPacks(v['packs'], isPack);
   const voices = v['voices'].map(readVoice);
-  const { downloading, voice, takes, engineFaultPack } = v;
+  const engineFault = readEngineFault(v['engineFault']);
+  const { downloading, voice, takes } = v;
   if (!packs || voices.includes(null) || typeof voice !== 'string' || !isCount(takes)) return null;
   if (downloading !== null && !isPack(downloading)) return null;
-  if (engineFaultPack !== null && !isPack(engineFaultPack)) return null;
+  if (v['engineFault'] !== null && !engineFault) return null;
   if (typeof v['loading'] !== 'boolean' || typeof v['designing'] !== 'boolean') return null;
   return {
     size: v['size'], packs, voices: voices.filter(x => x !== null),
     downloading, downloadFault: readDownloadFault(v['downloadFault']),
-    loading: v['loading'], engineFault: readMemoryFault(v['engineFault']), engineFaultPack,
+    loading: v['loading'], engineFault,
     voice, designing: v['designing'], takes, designFault: readMemoryFault(v['designFault']),
     playing: readPlaying(v['playing']),
   };

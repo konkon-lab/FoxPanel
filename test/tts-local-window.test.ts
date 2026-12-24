@@ -29,7 +29,7 @@ test('主窗口部分：读本组件的状态，校验通过后才更新，不�
   });
   assert.deepEqual([sent, view.local.value], [[], null]);
   const state: LocalState = {
-    size: '1.7b', packs: PACKS.map(pack => ({ pack, total: 2, have: 1, ready: false, removable: true })), downloading: 'speak', downloadFault: null, loading: false, engineFault: null, engineFaultPack: null,
+    size: '1.7b', packs: PACKS.map(pack => ({ pack, total: 2, have: 1, ready: false, removable: true })), downloading: 'speak', downloadFault: null, loading: false, engineFault: null,
     voices: [{ id: 'a', name: '甲', description: '', preset: true }], voice: 'a', designing: false, takes: 0, designFault: null, playing: null,
   };
   listener(state);
@@ -37,10 +37,14 @@ test('主窗口部分：读本组件的状态，校验通过后才更新，不�
   listener({ packs: 'x' });
   listener({ ...state, takes: '3' });
   listener({ ...state, packs: [{ pack: 'speak', total: 2, have: 1, ready: false }] });
+  for (const engineFault of [{ fault: { kind: 'other', text: 'x' } }, { pack: 'speak', fault: null }, 'x']) listener({ ...state, engineFault });
   listener(null);
   assert.deepEqual(view.local.value, state);
-  listener({ ...state, playing: { take: 1 }, designFault: { kind: 'memory', free: 1, need: 2 } });
-  assert.deepEqual([view.local.value?.playing, view.local.value?.designFault], [{ take: 1 }, { kind: 'memory', free: 1, need: 2 }]);
+  const failed: LocalState = {
+    ...state, playing: { take: 1 }, designFault: { kind: 'memory', free: 1, need: 2 }, engineFault: { pack: 'speak', fault: { kind: 'other', text: 'x' } },
+  };
+  listener(failed);
+  assert.deepEqual(view.local.value, failed);
   view.send(MODELS, { action: 'cancel' });
   assert.deepEqual(sent.at(-1), [MODELS, { action: 'cancel' }]);
 });

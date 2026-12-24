@@ -79,10 +79,8 @@ export function folderSetting(raw: unknown, data: string): string {
 }
 
 // 加载、设计出错的原因 → 状态里的写法
-export function memoryFault(e: Error | null): MemoryFault | null {
-  if (!e) return null;
-  return e instanceof LowMemory ? { kind: 'memory', free: e.free, need: e.need } : { kind: 'other', text: e.message };
-}
+export const memoryFault = (e: Error): MemoryFault =>
+  (e instanceof LowMemory ? { kind: 'memory', free: e.free, need: e.need } : { kind: 'other', text: e.message });
 
 // 合成一段；无声时更换随机种子重试一次，仍无声则报错
 async function speakPiece(speaker: Speaker, text: string, language: Language, voice: Timbre): Promise<Float32Array> {
@@ -162,8 +160,8 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         const { loading, fault } = models.state;
         return {
           size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
-          loading, engineFault: memoryFault(fault?.error ?? null), engineFaultPack: fault?.pack ?? null,
-          voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: memoryFault(design.error), playing,
+          loading, engineFault: fault && { pack: fault.pack, fault: memoryFault(fault.error) },
+          voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: design.error && memoryFault(design.error), playing,
         };
       };
 

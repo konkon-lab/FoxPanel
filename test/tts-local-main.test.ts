@@ -213,7 +213,7 @@ test('合成：太长的、没有能读的、模型没下载时失败，不加�
   assert.deepEqual([m.loads, m.state().engineFault], [[], null]);
   const full = await mount(t, { vram: 14 });
   await assert.rejects(full.synth('你好'), /not enough GPU memory/);
-  assert.deepEqual(full.state().engineFault, { kind: 'memory', free: 2 * GB, need: 2.9 * GB + GB / 2 });
+  assert.deepEqual(full.state().engineFault, { pack: 'speak', fault: { kind: 'memory', free: 2 * GB, need: 2.9 * GB + GB / 2 } });
   assert.deepEqual(full.loads, []);
 });
 
@@ -291,10 +291,10 @@ test('模型文件：删除一组后清除它加载失败的原因，删除另�
   await assert.rejects(full.synth('你好'), /not enough GPU memory/);
   full.tell(MODELS, { action: 'remove', pack: 'design' });
   await until(() => full.state().packs[1]?.ready === false);
-  assert.deepEqual([full.state().engineFault?.kind, full.state().engineFaultPack], ['memory', 'speak']);
+  assert.equal(full.state().engineFault?.pack, 'speak');
   full.tell(MODELS, { action: 'remove', pack: 'speak' });
   await until(() => full.state().packs[0]?.ready === false);
-  assert.deepEqual([full.state().engineFault, full.state().engineFaultPack], [null, null]);
+  assert.equal(full.state().engineFault, null);
 
   let finish = (): void => undefined;
   const m = await mount(t, { say: line => (line.seed === 1 ? SOUND : new Promise(resolve => { finish = () => resolve(SOUND); })) });
@@ -446,7 +446,7 @@ test('停用：正在进行的合成中止、排队任务取消，均不记为�
 test('设置和出错原因的收窄：不认识的大小按标准，闲置时间不对时按 10 分钟；模型文件夹未填写时使用数据文件夹，非完整路径时加载失败', async t => {
   assert.deepEqual(['0.6b', '1.7b', 'x', undefined].map(sizeSetting), ['0.6b', '1.7b', '1.7b', '1.7b']);
   assert.deepEqual([0, 5, 120, 121, -1, '5'].map(idleSetting), [0, 300_000, 7_200_000, 600_000, 600_000, 600_000]);
-  assert.deepEqual([null, new LowMemory(1, 2), new Error('x')].map(memoryFault), [null, { kind: 'memory', free: 1, need: 2 }, { kind: 'other', text: 'x' }]);
+  assert.deepEqual([new LowMemory(1, 2), new Error('x')].map(memoryFault), [{ kind: 'memory', free: 1, need: 2 }, { kind: 'other', text: 'x' }]);
   const data = tempDir(t);
   assert.deepEqual([undefined, '  ', ` ${data} `].map(raw => folderSetting(raw, data)), [path.join(data, 'models'), path.join(data, 'models'), data]);
   assert.throws(() => folderSetting('models', data), /the model folder has to be a full path: models/);
