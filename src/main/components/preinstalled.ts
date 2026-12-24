@@ -104,11 +104,12 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
 export function installPreinstalled(deps: PreinstalledDeps): string[] {
   const { project } = deps;
   const recordFile = path.join(project.dir, RECORD);
+  const staging = new Staging(project.modules, deps.log);
+  staging.dispose();   // 上次替换中断时旧文件夹放回原处，再查看装着什么
   const units = bundledUnits(deps);
   const wanted = project.dependencies();
   const { data, bad } = readDataFile(recordFile, deps.log);
   const record = bad ? rebuildRecord(project, units, wanted) : stringMap(data);
-  const staging = new Staging(project.modules, deps.log);
   const added: string[] = [];
   const replaced: { name: string; dir: string }[] = [];   // 由程序带的包取代的包和以 zip 安装的文件夹
   let changed = bad;   // 重建的记录要写回

@@ -158,13 +158,15 @@ export class ComponentManager {
   // 预装组件装进组件项目(从源码运行时不装，直接读构建产物)，扫描，开始监视开发文件夹；尚未列入顺序的预装组件追加到末尾
   start(): void {
     const ids = this.store.preinstalledIds();
+    // 上次换版本或替换文件夹时中断的，换回此前的一份后再查看装着什么
+    this.yarn.recover();
+    this.zip.discard();
     // 这次新装上的预装组件；从源码运行时不装
     const installed = this.deps.workspace ? [] : installPreinstalled({
       version: this.deps.version, bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
       ids, project: this.project, log: this.deps.log,
     });
     this.yarn.prepare();
-    this.zip.discard();
     this.read();
     const s = this.deps.get();
     // 可能要排进顺序的：这次新装上的；从源码运行时是全部预装组件，和预装的组合包里不在预装列表里的组件

@@ -77,7 +77,7 @@ export class ZipComponents {
     return this.staged?.manifest.id ?? null;
   }
 
-  // 放弃已选择的组件，删除暂存文件夹；启动时也调用，清除上次中断时遗留的内容
+  // 放弃已选择的组件，删除暂存文件夹；启动时也调用：放回上次替换中断时挪开的旧版本，清除遗留的内容
   discard(): void {
     this.staged = null;
     this.staging.dispose();

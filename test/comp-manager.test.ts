@@ -781,6 +781,18 @@ test('启动时清除上次遗留的、等待确认的 zip 内容', t => {
   assert.deepEqual(r.manager.store.all, []);
 });
 
+test('启动时 zip 覆盖安装停在两次改名之间的：旧版本放回原处，组件仍装着', t => {
+  const r = rig(t, dir => {
+    const staging = path.join(dir, '.staging');
+    writeComponent(staging, 'test.a', {}, 'old');
+    writeComponent(staging, 'test.a', { version: '2.0.0' }, 'new');
+    fs.writeFileSync(path.join(staging, 'target'), 'test.a');
+  });
+  r.manager.start();
+  assert.ok(!fs.existsSync(path.join(r.dir, '.staging')));
+  assert.equal(r.manager.store.get('test.a')?.manifest.version, '1.0.0');
+});
+
 test('启动时组件项目的 package.json 无法读取：预装组件仍加载，顺序和开关不变', t => {
   const r = rig(t, (_dir, pre) => writePreinstalled(pre));
   r.manager.start();

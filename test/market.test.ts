@@ -229,6 +229,29 @@ test('yarn：yarn 失败时同样换回此前的版本；此前没有安装的�
   assert.deepEqual([r.project.dependencies(), fs.readdirSync(r.dir).sort()], [{ [name]: '1.0.0' }, ['1.0.0.js', 'package.json']]);
 });
 
+test('yarn：换版本未完成时程序退出，下次启动换回此前的版本，依赖清单写该版本；没有未完成的则保持不变', async t => {
+  const r = linkingYarn(t);
+  const name = 'foxpanel-component-a';
+  await r.yarn.add(name, '1.0.0', () => undefined);
+  // 复核期间的全部文件，相当于程序在此时退出
+  const left = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-yarn-'));
+  t.after(() => fs.rmSync(left, { recursive: true, force: true }));
+  await r.yarn.add(name, '2.0.0', () => fs.cpSync(r.root, left, { recursive: true }));
+
+  const logs: string[] = [];
+  const { project, yarn } = yarnAt(left, { log: (text, level) => logs.push(`${level ?? 'info'} ${text}`) });
+  assert.deepEqual(project.dependencies(), { [name]: '2.0.0' });
+  yarn.recover();
+  assert.deepEqual([project.dependencies(), fs.readdirSync(project.folderOf(name)).sort()], [{ [name]: '1.0.0' }, ['1.0.0.js', 'package.json']]);
+  assert.deepEqual([fs.readdirSync(path.join(left, '.yarn')), fs.readdirSync(project.modules)], [[], [name]]);
+  yarn.recover();
+  assert.deepEqual([project.dependencies(), logs], [{ [name]: '1.0.0' }, [`warn restored ${name} 1.0.0 after an interrupted install`]]);
+
+  // 已完成的换版本不受影响
+  r.yarn.recover();
+  assert.deepEqual([r.project.dependencies(), fs.readdirSync(r.dir).sort()], [{ [name]: '2.0.0' }, ['2.0.0.js', 'package.json']]);
+});
+
 test('yarn：换回的包写有依赖时按恢复的依赖清单重新安装；重新安装失败时记错误日志，抛出的仍是复核的异常', async t => {
   const r = linkingYarn(t, { 'left-pad': '1.0.0' });
   const name = 'foxpanel-component-a';

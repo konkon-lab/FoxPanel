@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Log } from '../logs.ts';
 import { errorText } from '../../shared/util.ts';
-import { hasDependencies } from './package.ts';
+import { hasDependencies, readPackage } from './package.ts';
 import { PACKAGE_JSON, type ComponentProject } from './project.ts';
 import { Staging } from './staging.ts';
 
@@ -66,6 +66,25 @@ export class Yarn {
     this.staging = new Staging(path.join(deps.project.dir, YARN_DIR), this.log);
   }
 
+  // 上次换版本未完成(yarn 运行或复核期间程序退出)时换回此前的版本，依赖清单写该版本；启动时、读取装着的包之前调用。
+  // 无法换回时记错误日志，此前的一份保留在暂存文件夹里
+  recover(): void {
+    const { project } = this.deps;
+    try {
+      const dir = this.staging.putBack();
+      const pkg = dir === null ? null : readPackage(dir);
+      if (pkg) {
+        project.write({ ...project.dependencies(), [pkg.name]: pkg.version });
+        fs.rmSync(path.join(project.modules, STATE), { force: true });   // 安装记录可能是未完成的版本，下次运行 yarn 时核对全部文件夹
+        this.log(`restored ${pkg.name} ${pkg.version} after an interrupted install`, 'warn');
+      }
+    } catch (e) {
+      this.log(`cannot restore the package of an interrupted install: ${errorText(e)}`, 'error');
+      return;
+    }
+    this.staging.dispose();
+  }
+
   // 补齐项目文件：package.json(保留 dependencies)、.yarnrc.yml(仓库、安装脚本开关、缓存放在项目里)、空的 yarn.lock
   prepare(): void {
     const { project } = this.deps;
@@ -119,8 +138,7 @@ export class Yarn {
       const dir = project.folderOf(name);
       const had = Object.hasOwn(project.dependencies(), name) && fs.existsSync(dir);
       this.staging.clear();
-      // 保留修改时间：换回后入口文件的修改时间不变，组件不重载
-      if (had) fs.cpSync(dir, this.staging.fresh, { recursive: true, preserveTimestamps: true });
+      if (had) this.staging.keep(dir);   // 修改时间也保留：换回后入口文件的修改时间不变，组件不重载
       let linked = false;   // yarn 运行成功，安装记录里是新版本
       try {
         await this.spawn(['add', `${name}@${version}`]);
@@ -143,7 +161,7 @@ export class Yarn {
   private putBack(name: string, had: boolean): string | null {
     const dir = this.deps.project.folderOf(name);
     try {
-      if (had) this.staging.swapIn(dir);
+      if (had) this.staging.putBack();
       else fs.rmSync(dir, { recursive: true, force: true });
       return null;
     } catch (e) {

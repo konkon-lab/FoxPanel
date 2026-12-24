@@ -14,7 +14,7 @@
 | `src/main/components/store.ts` | 组件目录 `ComponentStore`：扫描各来源并写明每个组件的来源，按 id 查询，列出组合包和不能使用的包 |
 | `src/main/components/zip.ts` | 以 zip 安装的组件 `ZipComponents`：解压检查、安装、卸载和删除组件目录里的文件夹 |
 | `src/main/components/preinstalled.ts` | 预装组件：把随程序带的组件包和组合包装进组件项目 |
-| `src/main/components/staging.ts` | 暂存文件夹 `Staging`：备好的内容以改名的方式整个换到目标位置，以 zip 安装和预装组件的安装共用 |
+| `src/main/components/staging.ts` | 暂存文件夹 `Staging`：备好的内容以改名的方式整个换到目标位置，替换中断后放回旧文件夹；以 zip 安装、预装组件的安装和 yarn 换版本共用 |
 | `src/main/components/settings.ts` | 组件设置 `ComponentSettings` 的读取和收窄、设置值的检查、改动 `ComponentPatch` 的收窄和归并、打开一个组件时它依赖的组件、卸载后去掉选用它的记录、分组树的收窄(`readGroups`)、分组树里组合包的位置(`packedGroups`) |
 | `src/main/components/manager.ts` | `ComponentManager`：组件的 IPC、发布改动、开发文件夹监视、安装和卸载的流程 |
 | `src/main/components/secrets.ts` | secret 的加密存储 `SecretStore` |
@@ -40,7 +40,7 @@
 | `config.json` | 全部设置：`{ "settings": { "language", "components", "app", "panels" } }`，组件管理用 `components` |
 | `secrets.json` | 加密后的 secret |
 | `components/<id>/` | 装 zip 得到的组件，文件夹名就是 id |
-| `components/.staging/` | 解开、等确认的 zip；安装结束、放弃、程序启动时清除 |
+| `components/.staging/` | 解开、等确认的 zip(`new/`)，覆盖安装时挪开的旧版本(`old/`)和它原来的位置(`target`)；安装结束、放弃、程序启动时清除 |
 | `components/package.json`、`yarn.lock`、`.yarnrc.yml`、`.yarn/`、`node_modules/` | 组件项目：组件包和组合包(预装组件、从市场装的)在 `node_modules/<包名>/` |
 | `components/preinstalled-versions.json` | 每个预装的包上次是按哪个版本装的(包名 → 版本) |
 | `component-data/<id>.json` | 组件数据(`ctx.storage`) |
@@ -155,7 +155,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 装着的一份不能使用时(原因见「不能使用的包」)不看版本高低，换成程序带的，记下版本，保证主窗口和键盘能打开。装着的一份是依赖清单里的包；清单里没有时，单个组件是组件目录里的同 id 文件夹(用户卸载包之后以 zip 安装的)，换上包之后删除该文件夹。用户已卸载、也没有以 zip 安装的不重新安装；组合包里的组件只随整个包安装，不看文件夹。
 
-装上和更新都换整个文件夹：程序带的内容复制到 `node_modules/.staging/new/`，旧文件夹改名挪进 `.staging/old/`，新文件夹改名到包的位置，用完后删除 `.staging`。复制失败、旧文件夹被占用时记一行错误日志，旧版本保持完整，版本不记，下次启动重试；中途退出时包的位置是完整的旧文件夹、完整的新文件夹或不存在，下次启动时补齐，并清除遗留的 `.staging`。全部包处理完后写一次依赖清单，再写版本记录。
+装上和更新都换整个文件夹：程序带的内容复制到 `node_modules/.staging/new/`，旧文件夹改名挪进 `.staging/old/`(它的位置写在 `.staging/target`)，新文件夹改名到包的位置，用完后删除 `.staging`。复制失败、旧文件夹被占用时记一行错误日志，旧版本保持完整，版本不记，下次启动重试；中途退出时包的位置是完整的旧文件夹、完整的新文件夹或不存在，下次启动时，不存在的把 `.staging/old/` 放回该位置，清除遗留的 `.staging`，再按上表处理。全部包处理完后写一次依赖清单，再写版本记录。
 
 这份记录存在而无法读取时，另存为 `preinstalled-versions.json.bad`，按实际装着的重建后再按上表处理：依赖清单里有、装着的包，记装着的版本；包里的组件在组件目录里有同 id 文件夹的(用户以 zip 安装)，记程序带的版本，该文件夹保持不变；其余没有记录，按新的预装包装上(用户卸载过的也会重新出现)。依赖清单无法读取时的重建见 [组件市场](market.md#组件项目)。
 
@@ -328,7 +328,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 1. `components:pick`：选一个 `.zip`，用 Windows 自带的 `tar.exe` 解到 `components/.staging/new/`。
 2. `component.json` 要在最外层，或在唯一的子文件夹里；那里有 `pack.json` 时报「暂不支持以 zip 安装组合包」。校验清单；`page`、`media`、`panel.page`、`window`、`main`、`icon`、`skin` 指向的文件要在包里；`data` 指向的文件要是 JSON。组件的 id 属于装着的 npm 组合包(从市场装的、预装的；开发文件夹登记的不算)时报「<id> 属于已安装的组合包 <包名>，不能以 zip 安装；需先卸载该组合包」：组合包里的组件只随整个包安装和卸载，组件目录里再有一个同 id 的文件夹，这个包之后换版本会被判成和已装的组件重复。
 3. 返回预览(`ComponentPreview`)：清单、是否带代码、已装的同 id 文件夹组件的版本。包不能使用时返回该包和原因，其他错误返回错误文字，两种情况都清除 `.staging`。
-4. `components:install`：参数为 `true` 时把同 id 的旧文件夹改名挪进 `.staging/old/`，再把解开的文件夹改名为 `components/<id>/`；旧文件夹被占用而无法改名，或新文件夹换不上时报错，旧版本保持完整。为 `false` 时放弃。两种情况都清掉 `.staging`。替换前再次检查 id 是否属于已安装的 npm 组合包(覆盖选定后才安装组合包的情况)，属于时报同样的错、不装。
+4. `components:install`：参数为 `true` 时把同 id 的旧文件夹改名挪进 `.staging/old/`，再把解开的文件夹改名为 `components/<id>/`；旧文件夹被占用而无法改名，或新文件夹换不上时报错，旧版本保持完整。为 `false` 时放弃。两种情况都清除 `.staging`。两次改名之间程序退出的，下次启动时在读取组件之前把旧版本放回 `components/<id>/`；无法放回时记一行警告，旧版本保留在 `.staging/old/`，下次启动再放回。替换前再次检查 id 是否属于已安装的 npm 组合包(覆盖选定后才安装组合包的情况)，属于时报同样的错、不装。
 
 装上之后：
 

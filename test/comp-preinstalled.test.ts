@@ -268,7 +268,7 @@ test('预装组件：首次安装失败时组件目录里同 id 的文件夹保�
   assert.deepEqual([r.installed('yanuo.a'), fs.existsSync(path.join(r.dir, 'yanuo.a'))], ['1.0.0', false]);
 });
 
-test('预装组件：上次更新中断时遗留的暂存文件夹被清除；已换上而未保存清单的版本补记进清单', t => {
+test('预装组件：上次更新中断时挪开的旧版本放回原处再更新，暂存文件夹被清除；已换上而未保存清单的版本补记进清单', t => {
   const r = rig();
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }));
   for (const id of ['yanuo.a', 'yanuo.b']) bundle(r.pre, id);
@@ -278,8 +278,17 @@ test('预装组件：上次更新中断时遗留的暂存文件夹被清除；�
   const modules = path.join(r.dir, 'node_modules');
   fs.rmSync(path.join(modules, pkgName('yanuo.a')), { recursive: true });
   npmBundle(r.dir, 'yanuo.a', '1.1.0');
+  const b = path.join(modules, pkgName('yanuo.b'));
   fs.mkdirSync(path.join(modules, '.staging'));
-  fs.renameSync(path.join(modules, pkgName('yanuo.b')), path.join(modules, '.staging', 'old'));
+  fs.writeFileSync(path.join(modules, '.staging', 'target'), pkgName('yanuo.b'));
+  fs.renameSync(b, path.join(modules, '.staging', 'old'));
+  // 这次更新也未成功：旧版本仍完整
+  const copy = t.mock.method(fs, 'cpSync', () => { throw new Error('ENOSPC'); });
+  r.logs.length = 0;
+  assert.deepEqual(r.install(['yanuo.a', 'yanuo.b']), []);
+  copy.mock.restore();
+  assert.equal(r.installed('yanuo.b'), '1.0.0');
+  assert.equal(r.logs[0], `warn  restored ${b} after an interrupted replacement`);
   assert.deepEqual(r.install(['yanuo.a', 'yanuo.b']), []);
   const now = { [pkgName('yanuo.a')]: '1.1.0', [pkgName('yanuo.b')]: '1.1.0' };
   assert.deepEqual([r.installed('yanuo.a'), r.installed('yanuo.b'), r.deps(), r.record()], ['1.1.0', '1.1.0', now, now]);
