@@ -279,6 +279,7 @@ test('崩溃：清除进程上报的状态栏项，1 秒后重启；1 分钟内�
   assert.equal(electron.forked.length, 3);
   electron.forked[2]?.emit('exit', 1);
   assert.equal(r.hosts.status, 'crashed');
+  assert.equal(r.logged.at(-1), 'error  component host exited 3 times in 60 s, not restarting');
   t.mock.timers.tick(60_000);
   assert.equal(electron.forked.length, 3);
   // 再次加载相同计划：已停止的进程不自动启动

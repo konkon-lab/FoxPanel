@@ -341,6 +341,7 @@ test('一分钟里退出 3 次就停下：取用照旧记着(每次退出各发�
   }
   assert.equal(r.links.length, CRASH_MAX);
   assert.deepEqual([r.xr.halted, r.state.changed], [true, 1]);
+  assert.equal(r.logs.at(-1), 'error : vr: runtime thread exited 3 times in 60 s, not restarting');
   assert.deepEqual(host.sent, Array.from({ length: CRASH_MAX }, () => ({ t: 'xrDown', component: 'a.x', lease: 1 })));
   r.fire(RESTART_MS);
   r.xr.message({ t: 'xrAcquire', component: 'a.y', lease: 2, options: WANTS }, host);

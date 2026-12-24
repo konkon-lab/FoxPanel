@@ -272,7 +272,7 @@ export class ComponentHost implements PartHost {
       });
       if (this.crashes.add(this.deps.now()) >= CRASH_MAX) {
         this.status = 'crashed';
-        this.deps.log(`component host exited ${CRASH_MAX} times in a minute, not restarting`, 'error');
+        this.deps.log(`component host exited ${CRASH_MAX} times in ${CRASH_WINDOW_MS / 1000} s, not restarting`, 'error');
       } else {
         this.status = 'restarting';
         this.deps.log(`component host exited (${code}), restarting in ${RESTART_MS / 1000}s`, 'warn');

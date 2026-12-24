@@ -23,7 +23,7 @@
 | `src/main/components/part.ts` | `HostPart`：宿主端处理一项能力的部分的接口，见「宿主端的各部分」 |
 | `src/main/status.ts`、`states.ts`、`diagnostics.ts` | `StatusItems`、`ComponentStates`、`Diagnostics`：组件上报的状态栏项、组件自己的状态、诊断摘要和订阅 |
 | `src/shared/host-protocol.ts` | 核心和组件进程之间的消息 |
-| `src/shared/fault-window.ts` | `FaultWindow`：时间窗内的出错次数，组件进程、VR 运行时的工作线程、VR 通道的段共用 |
+| `src/shared/fault-window.ts` | `FaultWindow`：时间窗内的出错次数，组件进程、VR 运行时的工作线程、VR 通道的段共用；显示方的面板经 `components/_shared/fault-window.ts` 使用 |
 | `src/shared/throttle.ts` | `throttle`：警告日志的限频，同一个原因 10 秒(`WARN_MS`)内只记一行，主进程和组件进程共用 |
 | `src/shared/xr-thread.ts` | VR 运行时的低频控制消息：组件进程和核心之间的(`XrRequest`、`XrToProcess`，并进 `host-protocol.ts` 的两个联合)、主线程和运行时工作线程之间的 |
 | `src/shared/xr-channel.ts`、`xr-codec.ts`、`xr-memory.ts` | VR 通道：一段共享内存的布局和读写、四种消息的编解码、映射和等待的原生部分(含图像段的交接和只读读出) |

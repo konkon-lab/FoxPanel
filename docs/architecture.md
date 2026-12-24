@@ -268,7 +268,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - **要读别的组件的设置也经服务。**一个组件的设置仅组件本身可读取；提供方在要交出的设置项上写 `expose`(清单要有 `provides`)，使用方在清单 `requires` 那个服务名，主进程代码里读 `ctx.exposed["<服务名>"]`，获得的仅为标注了 `expose` 的设置项(见 [SDK](sdk.md#读别的组件交出的设置ctxexposed))。
 - **总线频道只在同一个组件的几部分之间用**(主进程部分、页面部分、主窗口部分)，频道名以组件 id 开头，如 `yanuo.asr/pcm`。
 - **汇总页按服务和登记的内容拼，不按 id 找组件。**仪表盘、组件详情、设置页各开一个登记接口，由提供某个功能的组件自己把内容放进去；仪表盘和组件详情的登记表由这两个组件经服务交出，宿主不知道有哪些页面、各页能放什么，见 [主窗口](main-window.md)。
-- **组件仅从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)获取核心提供的内容**，不引用 `src/` 下的源码。预装组件和 `components/_shared/` 另可导入登记的几个核心模块——`src/shared/` 的存盘文件的读写 `data-file.ts`、分组树 `groups.ts`、组合包里组件显示的名字 `names.ts`、矩阵运算 `xr-mat.ts`，`src/native/` 的 COM 调用 `com.ts`、koffi 的公共部分 `ffi.ts`、COM 方法名表 `vtables.ts`——打包时内联进组件，运行时和核心没有往来；名单是 `eslint.config.js` 的 `INLINED`，由 `npm run lint` 检查。
+- **组件仅从 `@konkon-lab/foxpanel-sdk`(类型)和 `@konkon-lab/foxpanel-window`(主窗口的宿主数据和函数)获取核心提供的内容**，不引用 `src/` 下的源码。预装组件和 `components/_shared/` 另可导入登记的几个核心模块——`src/shared/` 的存盘文件的读写 `data-file.ts`、时间窗内的出错次数 `fault-window.ts`、分组树 `groups.ts`、组合包里组件显示的名字 `names.ts`、矩阵运算 `xr-mat.ts`，`src/native/` 的 COM 调用 `com.ts`、koffi 的公共部分 `ffi.ts`、COM 方法名表 `vtables.ts`——打包时内联进组件，运行时和核心没有往来；名单是 `eslint.config.js` 的 `INLINED`，由 `npm run lint` 检查。
 - **`components/_shared/` 放几个预装组件共用的代码**：界面零件、按 Schema 画控件的工具、Vue 挂载工具、媒体页面里的麦克风采集，以及接口提供侧的辅助代码——`ime-services.ts` 把一个组件登记成发送目标、语音输入、翻译，`keyboard-engine.ts` 登记成外接输入引擎，`speech.ts`、`recognition.ts`、`translation.ts` 登记成合成服务、识别服务、翻译服务(都只按 SDK 里的约定写，不引用使用这个接口的组件)，`chosen.ts` 使语音合成、语音输入、翻译这类组件随所选提供者登记和注销，`exposed.ts` 读别的组件交出的设置，`pad.ts` 是手柄输入的键名、方向数和事件的收窄(显示方和手柄输入面板共用)，`t9-keys.ts` 是布局名 `t9-keys` 约定的键位(九宫格键盘和手柄输入共用)，`key-hold.ts` 是键区的按住连发(按键渲染和九宫格键盘共用)；它们在打包时内联进各组件。组合包里各组件共用的代码放在包文件夹的 `shared/` 下(百炼三个组件的接口代码在 `components/bailian/shared/`，DeepSeek 三个组件的在 `components/deepseek/shared/`)，同样在打包时内联，不进包。
 
 Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进程、每个页面各有自己的根上下文)。跨运行环境用别的组件的功能走远程服务(`ctx.relay`)；同一个组件的几部分之间走自己的总线频道。同一块面板里的根组件、部件和服务组件的页面部分在同一个根上下文里，互相能 `inject`；不同面板的页面之间只能走远程服务。
@@ -406,7 +406,7 @@ components/            预装组件
 ├─ _shared/              预装组件共用的界面零件和工具；panels/ 是显示方共用的面板布局状态机和远程调用的收窄，media/ 是媒体页面里的麦克风采集，
 │                        ime-services.ts、keyboard-engine.ts、speech.ts、recognition.ts、translation.ts 是发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这几个接口的提供侧(只接受主进程组件的调用，由 caller.ts 的 processOnly 对整份实现统一判断)，
 │                        translator-client.ts 是翻译服务的使用侧，chat-translate.ts 经 OpenAI 兼容的对话接口翻译，chosen.ts 随所选提供者登记和注销，download.ts 下载模型这类大文件，model-runner.ts 是本地模型的加载和释放，
-│                        data-file.ts 是存盘文件的读写(转出核心的 src/shared/data-file.ts)，mat.ts 是矩阵运算(转出核心的 src/shared/xr-mat.ts)，d3d/ 是 COM 对象的调用 com.ts 和方法名表 vtables.ts(转出核心的 src/native/ 下的同名文件，本地合成服务读显存用)，
+│                        data-file.ts 是存盘文件的读写(转出核心的 src/shared/data-file.ts)，fault-window.ts 是时间窗内的出错次数(转出核心的 src/shared/fault-window.ts)，mat.ts 是矩阵运算(转出核心的 src/shared/xr-mat.ts)，d3d/ 是 COM 对象的调用 com.ts 和方法名表 vtables.ts(转出核心的 src/native/ 下的同名文件，本地合成服务读显存用)，
 │                        bitmap.ts 是位图的类型和每像素的字节数，ffi.ts 是 koffi 的公共部分(转出核心的 src/native/ffi.ts)，
 │                        worker-link.ts 是工作线程的连接和停止过程，worker-koffi.ts 在工作线程里加载程序自带的 koffi，t9-keys.ts 是九宫格的键位，key-hold.ts 是键区的按住连发
 ├─ bailian/              组合包(pack.json)：account/(阿里云)、tts/、asr/、mt/ 四个组件，shared/ 是它们共用的代码

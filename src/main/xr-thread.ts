@@ -254,7 +254,7 @@ export class XrThread {
     this.deps.log(`${LOG_PREFIX}runtime thread exited (${code})`, 'error');
     if (this.crashes.add(this.deps.now()) >= CRASH_MAX) {
       this.halted = true;
-      this.deps.log(`${LOG_PREFIX}runtime thread exited ${CRASH_MAX} times in a minute, not restarting`, 'error');
+      this.deps.log(`${LOG_PREFIX}runtime thread exited ${CRASH_MAX} times in ${CRASH_WINDOW_MS / 1000} s, not restarting`, 'error');
       this.deps.changed();
       return;
     }

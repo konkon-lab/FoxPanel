@@ -26,7 +26,7 @@ const correctnessRules = {
 };
 
 // 组件、开发用的组件和共用的代码能导入的核心源码：src/shared 的几个纯模块、存盘文件的读写和 src/native 的原生调用公共部分，打包时内联进组件，运行时没有往来
-const INLINED = ['src/shared/data-file.ts', 'src/shared/groups.ts', 'src/shared/names.ts', 'src/shared/xr-mat.ts', 'src/native/com.ts', 'src/native/ffi.ts', 'src/native/vtables.ts'];
+const INLINED = ['src/shared/data-file.ts', 'src/shared/fault-window.ts', 'src/shared/groups.ts', 'src/shared/names.ts', 'src/shared/xr-mat.ts', 'src/native/com.ts', 'src/native/ffi.ts', 'src/native/vtables.ts'];
 
 // 能导入 electron 的文件：主进程的入口、适配文件和两个 preload
 const ELECTRON = [
