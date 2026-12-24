@@ -1,12 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Caller, SynthesizerCalls, SynthesizerState } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { manifestOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { ServedRelay } from './served-relay.ts';
@@ -57,19 +55,14 @@ async function mount(t: TestContext, provider: string) {
 const timeless = (logs: string[]): string[] => logs.map(l => l.replace(/in [\d.]+s$/, 'in Ns'));
 
 test('语音合成的清单：选用哪个合成服务是一个 provider 设置项，指着 synthesizer；没有主窗口入口', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts', 'component.json'), 'utf8'));
-  const r = parseManifest(raw);
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const def = r.manifest.settings.find(d => d.key === 'provider');
+  const m = manifestOf('components/tts');
+  const def = m.settings.find(d => d.key === 'provider');
   assert.deepEqual([def?.type, def?.type === 'provider' && def.service], ['provider', 'synthesizer']);
-  assert.deepEqual([r.manifest.window, r.manifest.provides, r.manifest.requires], [undefined, { output: {} }, { synthesizer: { optional: true }, dashboard: { optional: true } }]);
+  assert.deepEqual([m.window, m.provides, m.requires], [undefined, { output: {} }, { synthesizer: { optional: true }, dashboard: { optional: true } }]);
 });
 
 test('语音合成的清单：输出到哪里是分段按钮，默认播放设备；播放设备一项只在输出到播放设备时显示，本地监听和监听设备一直显示', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts', 'component.json'), 'utf8'));
-  const r = parseManifest(raw);
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const settings = r.manifest.settings;
+  const { settings } = manifestOf('components/tts');
   assert.deepEqual(settings.map(d => d.key), ['provider', 'output', 'outputDevice', 'monitor', 'monitorDevice']);
   const output = settings.find(d => d.key === 'output');
   assert.deepEqual(

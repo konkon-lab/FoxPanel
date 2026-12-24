@@ -1,8 +1,6 @@
 // 截图翻译的主窗口部分和结果面板：读本组件的状态、经总线发送操作；文案中引用的名称与其自身写法一致；面板依据状态显示。
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { nextTick, reactive, shallowRef } from 'vue';
 import './window-a-stub.ts';
 import type { BusService, Locale, PanelsState, Text } from '@konkon-lab/foxpanel-sdk';
@@ -11,8 +9,9 @@ import { PACKS } from '../components/screen-translate/src/ocr-models.ts';
 import panel from '../components/screen-translate/src/panel.ts';
 import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
 import { IDLE_SHOT, type Item, type Shared, type ShotFault, type ShotPhase } from '../components/screen-translate/src/state.ts';
-import { parseManifest, textOf } from '../src/shared/manifest.ts';
+import { textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
+import { manifestOf } from './component-config.ts';
 import { loadPage } from './component-context.ts';
 import { withGlobals } from './page-globals.ts';
 import { APP } from './screen-translate-helpers.ts';
@@ -20,9 +19,6 @@ import { APP } from './screen-translate-helpers.ts';
 const { default: own } = await import('../components/screen-translate/src/locales.ts');
 const { messages: modelFiles } = await import('../components/_shared/window/model-files.ts');
 const view = await import('../components/screen-translate/src/view.ts');
-
-const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
-const MANIFEST = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
 
 const STATE_OK: Shared = {
   connected: true, shot: IDLE_SHOT, reader: 'standard',
@@ -56,8 +52,7 @@ test('主窗口部分：读本组件的状态，校验通过后才采用；操�
 });
 
 test('文案：各组模型的名字和清单里 reader 的选项名一样；reader 的说明里「模型文件」一节的名字和那一节的标题一样', () => {
-  if (!MANIFEST.ok) assert.fail(MANIFEST.errors.join('；'));
-  const reader = MANIFEST.manifest.settings.find(d => d.key === 'reader');
+  const reader = manifestOf('components/screen-translate').settings.find(d => d.key === 'reader');
   assert.ok(reader?.type === 'select');
   const hint = reader.description;
   assert.ok(typeof hint === 'object');

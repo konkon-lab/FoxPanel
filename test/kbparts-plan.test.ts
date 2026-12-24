@@ -39,10 +39,7 @@ const usesKb = (dir: string): boolean => sources(dir).some(f => USES_KB.test(fs.
 const SOURCES = componentSources(PRE, APP_VERSION);
 const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, SOURCES.get(id)?.dir ?? assert.fail(`components/ 下没有 ${id}`)] as const));
 // 安装后默认停用的预装组件(清单写了 enabled: false)
-const offAtInstall = [...preinstalled].flatMap(([id, dir]) => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8'));
-  return isObject(raw) && raw['enabled'] === false ? [id] : [];
-});
+const offAtInstall = [...preinstalled].flatMap(([id, dir]) => (manifestOf(dir).enabled ? [] : [id]));
 
 // 把预装组件的清单(和清单 data 写的数据文件)各放进临时组件目录的一个文件夹，扫描出来；组合包里的组件也单独放，清单补上 sdk
 function install(t: { after(fn: () => void): void }): ComponentStore {

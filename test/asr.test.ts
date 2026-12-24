@@ -1,13 +1,12 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Caller, KeyboardCalls, KeyboardState, OscArg, RecognizerCalls, RecognizerState } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
 import asrPlugin from '../components/asr/src/main.ts';
 import { readState, Results, type Now, type Step } from '../components/asr/src/results.ts';
-import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
+import { shapeOf } from '../src/shared/manifest.ts';
+import { manifestOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { ServedRelay } from './served-relay.ts';
@@ -23,10 +22,7 @@ const st = (seq: number, session: number, text: string, final: boolean, failed =
 const EMPTY = st(0, 0, '', false);
 
 test('语音输入的清单：选用识别服务为一个 provider 设置项，指向 recognizer；跟随静音键默认开启、说完自动发送默认关闭；提供 dictation，含媒体页部分，安装后默认停用', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'asr', 'component.json'), 'utf8'));
-  const r = parseManifest(raw);
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const m = r.manifest;
+  const m = manifestOf('components/asr');
   const def = m.settings.find(d => d.key === 'provider');
   assert.deepEqual([def?.type, def?.type === 'provider' && def.service], ['provider', 'recognizer']);
   assert.deepEqual(m.settings.map(d => d.key), ['provider', 'micDevice', 'followMute', 'autoSend']);

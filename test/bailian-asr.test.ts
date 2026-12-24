@@ -1,11 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { AsrStream } from '../components/bailian/shared/asr.ts';
 import asrPlugin from '../components/bailian/asr/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import { bailianExposed, deepseekExposed, DOMAIN } from './cloud-service.ts';
+import { manifestOf } from './component-config.ts';
 import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
 const RECONNECT_MS = 1000;
@@ -240,10 +238,7 @@ const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed:
 const mount = (t: TestContext, config: Record<string, unknown>, exposed = bailianExposed()) => mountRecognizer(t, asrPlugin, config, exposed);
 
 test('百炼识别服务的清单：提供 recognizer，由语音输入选用；设置只有模型和识别语言，识别语言的三项各有五种语言的说明；没有媒体页部分，装上时关着', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', 'asr', 'component.json'), 'utf8'));
-  const r = parseManifest(raw);
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const m = r.manifest;
+  const m = manifestOf('components/bailian/asr');
   assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-bailian', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires], [{ recognizer: {} }, { aliyun: {}, usage: { optional: true } }]);
   assert.deepEqual(m.settings.map(d => d.key), ['model', 'language']);

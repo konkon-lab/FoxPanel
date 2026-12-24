@@ -1,7 +1,5 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { parseRecognition, recognize } from '../components/deepseek/shared/asr.ts';
 import { asrCost, asrSeconds, chatCost, isPeak, ttsChars, ttsCost } from '../components/deepseek/shared/pricing.ts';
 import { chatTokens, systemPrompt, translate } from '../components/deepseek/shared/translate.ts';
@@ -9,8 +7,9 @@ import { synthesize } from '../components/deepseek/shared/tts.ts';
 import { wavFile } from '../components/_shared/wav.ts';
 import asrPlugin from '../components/deepseek/asr/src/main.ts';
 import ttsPlugin from '../components/deepseek/tts/src/main.ts';
-import { needsOf, parseManifest } from '../src/shared/manifest.ts';
+import { needsOf } from '../src/shared/manifest.ts';
 import { bailianExposed, deepseekExposed, fakeFetch, mountProvider, type Sent } from './cloud-service.ts';
+import { manifestOf } from './component-config.ts';
 import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
 // 等待队列中的请求全部完成
@@ -134,19 +133,14 @@ test('DeepSeek 识别请求：整段录音包成 16 kHz 的 WAV 放在表单的 
   assert.deepEqual(parseRecognition('{"text":""}'), { text: '', durationMs: 0 });
 });
 
-// 读 DeepSeek 组合包里一个组件的清单；name 是子文件夹名
-const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'deepseek', name, 'component.json'), 'utf8'));
-
 test('DeepSeek 组件的清单：提供 deepseek，密钥写了 expose；三个 DeepSeek 组件的清单 requires 里写着 deepseek，自己的设置里没有密钥', () => {
-  const r = parseManifest(readManifest('account'));
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  assert.deepEqual(r.manifest.provides, { deepseek: {} });
-  assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true]]);
+  const account = manifestOf('components/deepseek/account');
+  assert.deepEqual(account.provides, { deepseek: {} });
+  assert.deepEqual(account.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true]]);
   for (const name of ['tts', 'asr', 'mt']) {
-    const user = parseManifest(readManifest(name));
-    assert.ok(user.ok, name);
-    assert.deepEqual(needsOf(user.manifest), ['deepseek'], name);
-    assert.deepEqual(user.manifest.settings.filter(d => d.key === 'apiKey' || d.expose), [], name);
+    const user = manifestOf(`components/deepseek/${name}`);
+    assert.deepEqual(needsOf(user), ['deepseek'], name);
+    assert.deepEqual(user.settings.filter(d => d.key === 'apiKey' || d.expose), [], name);
   }
 });
 
@@ -191,14 +185,11 @@ const NO_RESULT = { audio: true, seq: 0, session: 0, text: '', final: false, fai
 const recorded = (request: Sent | undefined): number => ((request?.body as FormData).get('file') as File).size - 44;
 
 test('DeepSeek 识别服务的清单：提供 recognizer，由语音输入选用；没有设置、没有媒体页部分，装上时关着', () => {
-  const raw = readManifest('asr');
-  const r = parseManifest(raw);
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const m = r.manifest;
+  const m = manifestOf('components/deepseek/asr');
   assert.deepEqual([m.id, m.enabled, m.main, m.media, m.window], ['yanuo.asr-deepseek', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires], [{ recognizer: {} }, { deepseek: {}, usage: { optional: true } }]);
-  // 清单里没有 config：密钥读 deepseek 服务交出的
-  assert.equal('config' in (raw as object), false);
+  // 没有自己的设置：密钥读 deepseek 服务交出的
+  assert.deepEqual(m.settings, []);
 });
 
 test('DeepSeek 识别服务：登记成 recognizer；说完时整段送去识别，文字作为说完的一句发布，按接口报的时长记用量；过短的录音不提交识别', async t => {

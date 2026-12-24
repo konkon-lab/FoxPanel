@@ -1,10 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import mtPlugin from '../components/bailian/mt/src/main.ts';
-import { needsOf, parseManifest } from '../src/shared/manifest.ts';
+import { needsOf } from '../src/shared/manifest.ts';
 import { bailianExposed, deepseekExposed, DOMAIN, fakeFetch, mountProvider, type Sent } from './cloud-service.ts';
+import { manifestOf } from './component-config.ts';
 
 const MT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
 const REPLY = '{"choices":[{"message":{"content":" こんにちは "}}],"usage":{"prompt_tokens":12,"completion_tokens":7}}';
@@ -16,30 +15,23 @@ const targetOf = (sent: Sent): unknown => (JSON.parse(String(sent.body)) as { tr
 // 组件自己的设置
 const CONFIG = { model: 'qwen-mt-flash' };
 
-// 读百炼组合包里一个组件的清单；name 是子文件夹名
-const readManifest = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', name, 'component.json'), 'utf8'));
-
 const mount = (t: TestContext, config: Record<string, unknown>, exposed = bailianExposed()) => mountProvider(t, mtPlugin, config, exposed);
 
 test('百炼翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片；名字和翻译组件的一样', () => {
-  const r = parseManifest(readManifest('mt'));
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const m = r.manifest;
+  const m = manifestOf('components/bailian/mt');
   assert.deepEqual([m.provides, m.requires, m.enabled], [{ translator: {} }, { aliyun: {}, usage: { optional: true } }, false]);
   assert.deepEqual([m.settings.map(d => d.key), Object.keys(m.contributes)], [['model'], ['usage']]);
   assert.deepEqual(m.name, { 'zh-Hans': '翻译', 'zh-Hant': '翻譯', ja: '翻訳', en: 'Translation', ko: '번역' });
 });
 
 test('阿里云组件的清单：提供 aliyun，密钥和接入域名写了 expose；三个百炼组件的清单 requires 里写着 aliyun，自己的设置里没有这两项', () => {
-  const r = parseManifest(readManifest('account'));
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  assert.deepEqual(r.manifest.provides, { aliyun: {} });
-  assert.deepEqual(r.manifest.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true], ['domain', 'text', true]]);
+  const account = manifestOf('components/bailian/account');
+  assert.deepEqual(account.provides, { aliyun: {} });
+  assert.deepEqual(account.settings.map(d => [d.key, d.type, d.expose]), [['apiKey', 'secret', true], ['domain', 'text', true]]);
   for (const name of ['tts', 'asr', 'mt']) {
-    const user = parseManifest(readManifest(name));
-    assert.ok(user.ok, name);
-    assert.deepEqual(needsOf(user.manifest), ['aliyun'], name);
-    assert.deepEqual(user.manifest.settings.filter(d => d.key === 'apiKey' || d.key === 'domain' || d.expose), [], name);
+    const user = manifestOf(`components/bailian/${name}`);
+    assert.deepEqual(needsOf(user), ['aliyun'], name);
+    assert.deepEqual(user.settings.filter(d => d.key === 'apiKey' || d.key === 'domain' || d.expose), [], name);
   }
 });
 

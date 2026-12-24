@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import { LowSpace } from '../components/_shared/fault.ts';
 import { Design } from '../components/tts-local/src/design.ts';
 import { RATE, type Line, type Model, type Timbre } from '../components/tts-local/src/engine.ts';
@@ -16,6 +15,7 @@ import { SIZES } from '../components/tts-local/src/state.ts';
 import { clean, framesFor, languageOf, LANGUAGES, pieces, readable } from '../components/tts-local/src/text.ts';
 import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, loudness, TARGET, toWav } from '../components/tts-local/src/wav.ts';
+import { manifestOf, optionsOf } from './component-config.ts';
 import { sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -23,17 +23,11 @@ const DIR = path.join(ROOT, 'components', 'tts-local');
 const GB = 1024 ** 3;
 
 test('清单：提供 synthesizer、独立进程、安装后默认停用，有媒体页和主窗口部分；设置里能选的值和代码认的一样；在预装列表里', () => {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
-  if (!r.ok) assert.fail(r.errors.join('；'));
-  const m = r.manifest;
+  const m = manifestOf(DIR);
   assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.media, m.window], ['yanuo.tts-local', { synthesizer: {} }, 'own', false, 'main.js', 'media.js', 'window.js']);
   assert.deepEqual(m.settings.map(d => d.key), ['size', 'language', 'idle', 'folder']);
-  const options = (key: string): string[] => {
-    const d = m.settings.find(x => x.key === key);
-    return d?.type === 'select' ? d.options.map(o => o.value) : [];
-  };
-  assert.deepEqual(options('size'), [...SIZES]);
-  assert.deepEqual(options('language'), ['auto', ...LANGUAGES]);
+  assert.deepEqual(optionsOf(DIR, 'size'), [...SIZES]);
+  assert.deepEqual(optionsOf(DIR, 'language'), ['auto', ...LANGUAGES]);
   assert.ok(readPreinstalled(path.join(ROOT, 'components')).ids.includes(m.id));
   const pkg = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')) as { dependencies?: unknown };
   assert.equal(pkg.dependencies, undefined);

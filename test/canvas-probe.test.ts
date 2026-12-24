@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { CanvasFeed, PanelPageState, XrFrame, XrHandle, XrLayer } from '@konkon-lab/foxpanel-sdk';
 import { LOADED, PAINT, PAINTED, readPaint } from '../dev/canvas-probe/src/channels.ts';
 import { COLORS, LAYER, mount, TURN_MS, type ProbeContext, type ProbeState } from '../dev/canvas-probe/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
+import { manifestOf } from './component-config.ts';
 
 // 假的宿主：记录发给画布页面的内容、停画和恢复、重画请求；frame 给一帧快照，repaint 是悬浮层报出的重画编号
 function rig() {
@@ -109,9 +107,6 @@ test('画布页面探针：页面加载完成时重发当前的一版；页面�
 });
 
 test('画布页面探针的清单：只有主进程入口，自己一个进程', () => {
-  const file = path.resolve(import.meta.dirname, '..', 'dev', 'canvas-probe', 'component.json');
-  const parsed = parseManifest(JSON.parse(fs.readFileSync(file, 'utf8')));
-  assert.ok(parsed.ok);
-  const m = parsed.manifest;
+  const m = manifestOf('dev/canvas-probe');
   assert.deepEqual([m.id, m.main, m.process], ['yanuo.canvas-probe', 'main.js', 'own']);
 });

@@ -20,9 +20,9 @@ import { ACTION_FRAME, ACTION_SHOOT, ACTION_STICK } from '../components/screen-t
 import { ALIGNS, COLORS, PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
 import { SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
-import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
+import { textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
-import { configOf } from './component-config.ts';
+import { configOf, manifestOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeClock } from './fake-clock.ts';
 import { fakeRemote } from './remote-helpers.ts';
@@ -31,7 +31,7 @@ import { placeholder, tempDir } from './tts-local-helpers.ts';
 import { until } from './wait.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
-const RAW: unknown = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8'));
+const MANIFEST = manifestOf(DIR);
 const OTHER = 'x.mt';   // 测试里选用的翻译服务，加载时已生效
 const OWN = { id: APP, name: { 'zh-Hans': '组件名', en: 'Component' } };   // 应用信息里的本组件
 const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记作这个频道名，和总线消息排在一起
@@ -39,9 +39,7 @@ const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记�
 // ---------- 清单 ----------
 
 test('清单：合格；装上时关着、自己一个进程、带面板(附着在左手、抬手才显示)；会用 translator、panels 和 components，不提供、不必需别的服务', () => {
-  const r = parseManifest(RAW);
-  if (!r.ok) assert.fail(r.errors.join('；'));
-  const m = r.manifest;
+  const m = MANIFEST;
   assert.deepEqual([m.id, m.enabled, m.main, m.process, m.window], [APP, false, 'main.js', 'own', 'window.js']);
   assert.deepEqual([m.provides, m.requires], [{}, { translator: { optional: true }, panels: { optional: true }, components: { optional: true } }]);
   assert.deepEqual([m.panel?.page, m.panel?.anchor, m.panel?.glance], ['panel.js', 'left', true]);
@@ -56,16 +54,14 @@ test('清单：合格；装上时关着、自己一个进程、带面板(附着�
 });
 
 test('清单：翻译服务是选用组件的设置项，要的服务是 translator，名字和说明五种语言都写了；值不在本组件的设置里', () => {
-  const r = parseManifest(RAW);
-  if (!r.ok) assert.fail(r.errors.join('；'));
-  const def = r.manifest.settings.find(d => d.key === 'provider') ?? assert.fail('清单里没有 provider');
+  const def = MANIFEST.settings.find(d => d.key === 'provider') ?? assert.fail('清单里没有 provider');
   assert.deepEqual([def.type, def.type === 'provider' && def.service, textOf(def.label, 'zh-Hans')], ['provider', 'translator', '翻译服务']);
   for (const text of [def.label, def.description]) {
     if (typeof text !== 'object') assert.fail('provider 的名字和说明要分语言写');
     for (const lang of LOCALES) assert.ok((text[lang] ?? '').trim() !== '', lang);
   }
   // 选了哪个组件都不影响收窄出来的设置
-  const config = defaultConfig(r.manifest.settings);
+  const config = configOf(DIR);
   assert.deepEqual(readSettings({ ...config, provider: OTHER }, 'ja'), readSettings(config, 'ja'));
 });
 
@@ -83,20 +79,16 @@ test('清单：名字、说明、各设置项和各选项的文案五种语言�
     }
     for (const [k, x] of Object.entries(o)) walk(x, `${at}.${k}`);
   };
-  walk(RAW, '');
-  const r = parseManifest(RAW);
-  if (!r.ok) assert.fail(r.errors.join('；'));
+  walk(MANIFEST, '');
   // 名字、说明、三个节标题，各项设置的名字和说明，再加各选项的名字
-  const { settings } = r.manifest;
+  const { settings } = MANIFEST;
   const options = settings.reduce((n, d) => n + (d.type === 'select' ? d.options.length : 0), 0);
   assert.equal(texts, 2 + 3 + settings.length * 2 + options);
 });
 
 test('清单：各设置项能选的值和默认值，和源码里的收窄一样', () => {
-  const r = parseManifest(RAW);
-  if (!r.ok) assert.fail(r.errors.join('；'));
   const values = (key: string): unknown[] => {
-    const d = r.manifest.settings.find(x => x.key === key);
+    const d = MANIFEST.settings.find(x => x.key === key);
     return d?.type === 'select' ? [d.default, ...d.options.map(o => o.value)] : [];
   };
   assert.deepEqual(values('target'), ['auto', 'auto', ...TARGETS]);
@@ -109,9 +101,7 @@ test('清单：各设置项能选的值和默认值，和源码里的收窄一�
 });
 
 test('清单：数字的范围和默认值、颜色的默认值，和源码里的一样；自定的颜色和合并条件只在选了自定时显示', () => {
-  const r = parseManifest(RAW);
-  if (!r.ok) assert.fail(r.errors.join('；'));
-  const { settings } = r.manifest;
+  const { settings } = MANIFEST;
   const numbers = settings.flatMap(d => (d.type === 'number' && d.key !== 'threads' ? [[d.key, { min: d.min, max: d.max, fallback: d.default }]] : []));
   assert.deepEqual(Object.fromEntries(numbers), RANGES);
   assert.deepEqual(settings.flatMap(d => (d.type === 'number' && d.slider ? [d.key] : [])), ['backdrop', 'markOpacity', 'gripForce']);
@@ -125,7 +115,7 @@ test('清单：数字的范围和默认值、颜色的默认值，和源码里�
     mergeLineGap: { merge: ['custom'] }, mergeSameRow: { merge: ['custom'] }, mergeTilt: { merge: ['custom'] }, mergeVerticalRatio: { merge: ['custom'] },
   });
   // reader、threads 之外各项的默认值源码里另有一份，与清单的一样
-  const { reader, threads, ...rest } = defaultConfig(settings);
+  const { reader, threads, ...rest } = configOf(DIR);
   assert.deepEqual(readSettings({ reader, threads, ...rest }, 'ja'), readSettings({ reader, threads }, 'ja'));
 });
 

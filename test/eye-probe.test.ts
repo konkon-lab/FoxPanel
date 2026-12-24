@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { XrBox, XrEye, XrEyeImage, XrFrame, XrHandle, XrOptions } from '@konkon-lab/foxpanel-sdk';
 import { mount, type ProbeContext, type ProbeState } from '../dev/eye-probe/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import { simEyeColor } from '../src/xr/sim.ts';
+import { manifestOf } from './component-config.ts';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 const WIDTH = 6;
@@ -106,9 +104,6 @@ test('探针：正中的一行和整张图不是同一帧时不算同一帧；�
 });
 
 test('探针的清单：只有主进程入口，自己一个进程', () => {
-  const dir = path.resolve(import.meta.dirname, '..', 'dev', 'eye-probe');
-  const parsed = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-  assert.ok(parsed.ok);
-  const m = parsed.manifest;
+  const m = manifestOf('dev/eye-probe');
   assert.deepEqual([m.id, m.main, m.process], ['yanuo.eye-probe', 'main.js', 'own']);
 });

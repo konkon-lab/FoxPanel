@@ -9,6 +9,7 @@ import { parseManifest } from '../src/shared/manifest.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 import { LangFiles, writeIfChanged } from '../components/ime/src/langs.ts';
 import { jamoOf } from '../components/ime/src/hangul.ts';
+import { manifestOf } from './component-config.ts';
 
 const pack = (id: string, ime: object): ImePack => ({ ...parseIme(ime, id), id, name: id, layout: 'a.keys', layoutName: 'full-keys' });
 
@@ -68,9 +69,8 @@ test('contributes.keyboard：hangul 引擎未指定 keycaps 时键帽显示两�
   assert.deepEqual(parseIme({ engine: 'hangul', keycaps: { a: ['x'] } }, 'k').keycaps, { a: ['x'] });
   assert.equal(parseIme({ schema: 's' }, 'x').keycaps, undefined);
   // 预装的韩文语言组件依赖此默认值
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'lang-ko', 'component.json'), 'utf8')));
-  assert.ok(r.ok);
-  assert.deepEqual(parseIme(r.manifest.contributes['keyboard'], r.manifest.name).keycaps, caps);
+  const korean = manifestOf('components/lang-ko');
+  assert.deepEqual(parseIme(korean.contributes['keyboard'], korean.name).keycaps, caps);
 });
 
 test('contributes.keyboard：报告错误原因；清单校验不检查其内容', () => {

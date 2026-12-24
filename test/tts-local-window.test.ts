@@ -1,15 +1,13 @@
 // 本地的合成服务的主窗口部分：读本组件的状态、经总线发送操作；提示里引用的设置项和按钮的名字和它们自己的写法一样；字节数的写法。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import './window-a-stub.ts';
 import type { BusService } from '@konkon-lab/foxpanel-sdk';
 import { shallowRef } from 'vue';
 import { MODELS } from '../components/tts-local/src/channels.ts';
 import { PACKS, type LocalState } from '../components/tts-local/src/state.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
+import { manifestOf } from './component-config.ts';
 
 const { default: own } = await import('../components/tts-local/src/locales.ts');
 const { gb } = await import('../components/_shared/window/model-files.ts');
@@ -52,9 +50,7 @@ test('主窗口部分：读本组件的状态，校验通过后才更新，不�
 });
 
 test('文案：显存不够时提到的设置项、设计音色前要下载的模型，和界面上的名字一样', () => {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts-local', 'component.json'), 'utf8')));
-  if (!r.ok) assert.fail(r.errors.join('；'));
-  const size = r.manifest.settings.find(d => d.key === 'size');
+  const size = manifestOf('components/tts-local').settings.find(d => d.key === 'size');
   const small = size?.type === 'select' ? size.options.find(o => o.value === '0.6b')?.label : undefined;
   assert.ok(typeof small === 'object');
   for (const lang of LOCALES) {

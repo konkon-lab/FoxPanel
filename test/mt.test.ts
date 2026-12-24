@@ -1,11 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Caller, TranslatorCalls, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import mtPlugin from '../components/mt/src/main.ts';
-import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
+import { shapeOf } from '../src/shared/manifest.ts';
+import { manifestOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
 import { ServedRelay } from './served-relay.ts';
@@ -48,10 +47,7 @@ async function mount(t: TestContext, provider: string, target = 'ja') {
 }
 
 test('翻译的清单：所选翻译服务为一个 provider 设置项，服务为 translator；目标语言是十个语言标签，各有五种语言的说明；安装后默认停用', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'mt', 'component.json'), 'utf8'));
-  const r = parseManifest(raw);
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const m = r.manifest;
+  const m = manifestOf('components/mt');
   assert.deepEqual([m.id, shapeOf(m).form, m.enabled, m.main, m.window, m.media], ['yanuo.mt', 'service', false, 'main.js', undefined, undefined]);
   assert.deepEqual([m.provides, m.requires], [{ translation: {} }, { translator: { optional: true }, dashboard: { optional: true } }]);
   assert.deepEqual(m.settings.map(d => d.key), ['provider', 'target']);

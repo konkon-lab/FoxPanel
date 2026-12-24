@@ -1,11 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { systemPrompt } from '../components/deepseek/shared/translate.ts';
 import mtPlugin from '../components/deepseek/mt/src/main.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import { bailianExposed, deepseekExposed, fakeFetch, mountProvider, type Sent } from './cloud-service.ts';
+import { manifestOf } from './component-config.ts';
 
 const CHAT_URL = 'https://api.deepseek.com/chat/completions';
 const REPLY = '{"choices":[{"message":{"content":" こんにちは \\n"}}],"usage":{"prompt_tokens":80,"prompt_cache_hit_tokens":64,"prompt_cache_miss_tokens":16,"completion_tokens":7}}';
@@ -22,10 +20,7 @@ const CONFIG = { model: 'deepseek-flash' };
 const mount = (t: TestContext, config: Record<string, unknown>, exposed = deepseekExposed()) => mountProvider(t, mtPlugin, config, exposed);
 
 test('DeepSeek 翻译服务的清单：提供 translator，设置只有模型，没有仪表盘卡片', () => {
-  const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'deepseek', 'mt', 'component.json'), 'utf8'));
-  const r = parseManifest(raw);
-  assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const m = r.manifest;
+  const m = manifestOf('components/deepseek/mt');
   assert.deepEqual([m.provides, m.requires, m.enabled], [{ translator: {} }, { deepseek: {}, usage: { optional: true } }, false]);
   assert.deepEqual([m.settings.map(d => d.key), Object.keys(m.contributes)], [['model'], ['usage']]);
 });

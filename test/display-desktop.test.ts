@@ -6,8 +6,8 @@ import type { Caller, PanelFeed, PanelInfo, PanelMode, PanelPageState, PanelsCal
 import { PAGE_LINGER_MS } from '../components/_shared/panels/layout.ts';
 import { mount, type DisplayContext } from '../dev/display-desktop/src/main.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
-import { configOf } from './component-config.ts';
+import { shapeOf } from '../src/shared/manifest.ts';
+import { configOf, manifestOf } from './component-config.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -515,9 +515,7 @@ test('开发用的显示方：组件停用时取消等着关页面的计时', t 
 
 test('开发用的显示方只给开发用：清单是提供 panels 的服务组件、只有 main，设置是两个快捷位和同时显示的上限；不在预装列表里，安装包不带；带环境变量启动才加载', () => {
   const dir = path.join(ROOT, 'dev', 'display-desktop');
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-  if (!r.ok) assert.fail(r.errors.join('；'));
-  const m = r.manifest;
+  const m = manifestOf(dir);
   assert.deepEqual([m.id, shapeOf(m).form, m.provides, m.main, m.page, m.window, m.panel, m.process], ['yanuo.display-desktop', 'service', { panels: {} }, 'main.js', undefined, undefined, undefined, undefined]);
   assert.deepEqual(m.settings.map(d => d.key), ['quick1', 'quick2', 'limit']);
   assert.ok(fs.existsSync(path.join(dir, 'src', 'main.ts')));

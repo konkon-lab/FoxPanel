@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { HOST_LIBS } from '../src/shared/libs.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import { NOT_LISTENING, type Hearing } from '../components/_shared/recognition.ts';
 import { CLOSE_MS, connect, type Link } from '../components/asr-local/src/client.ts';
 import type { Engine } from '../components/asr-local/src/engine.ts';
@@ -15,6 +14,7 @@ import { History } from '../components/asr-local/src/history.ts';
 import { LARGE, LARGE_TOKENIZER, PACKS, STREAMING, TIERS, VAD, WHOLE } from '../components/asr-local/src/models.ts';
 import type { FromWorker, ToWorker } from '../components/asr-local/src/protocol.ts';
 import { runsOf } from '../components/asr-local/src/runs.ts';
+import { manifestOf, optionsOf } from './component-config.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'components', 'asr-local');
@@ -89,14 +89,11 @@ function run(accurate: boolean, codes: number[], finish: 'end' | 'cancel' | 'non
 }
 
 test('清单：提供 recognizer、独立进程、有主进程入口和主窗口入口、默认停用；设置为档位和线程数；在预装列表中；原生库是程序的依赖(锁定版本)、由宿主交给组件', () => {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
-  assert.ok(r.ok);
-  const m = r.manifest;
+  const m = manifestOf(DIR);
   assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.window], ['yanuo.asr-local', { recognizer: {} }, 'own', false, 'main.js', 'window.js']);
   assert.deepEqual(m.settings.map(d => d.key), ['tier', 'threads']);
   // 清单中可选的档位与代码支持的档位一致
-  const tier = m.settings.find(d => d.key === 'tier');
-  assert.deepEqual(tier?.type === 'select' ? tier.options.map(o => o.value) : null, [...TIERS]);
+  assert.deepEqual(optionsOf(DIR, 'tier'), [...TIERS]);
   assert.ok(readPreinstalled(path.join(ROOT, 'components')).ids.includes(m.id));
   // 预装组件装进组件项目时不装依赖：包自己不写 dependencies
   const pkg = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')) as { dependencies?: unknown };
