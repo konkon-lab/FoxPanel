@@ -138,7 +138,7 @@ interface PageSpec {
   shape: CanvasShape;                  // 声明的宽高、纹理倍数、帧率上限：面板的取自清单，画布页面的是开它的组件给的
   size: PageSize;                      // 页面一开始的宽高(CSS 像素)
   plan: PanelPlan | CanvasPlan;
-  build: string;                       // 建窗口时定下的部分(见 buildOf)
+  build: string | null;                // 面板页面建窗口时定下的部分(见 buildOf)；画布页面为 null
   sound: boolean;
   focusable: boolean;
   url: string;                         // 页面宿主页的地址
@@ -155,7 +155,7 @@ interface Page {
   size: PageSize;                      // 页面这一刻的宽高(CSS 像素)：声明的，或改成的
   plan: PanelPlan | CanvasPlan;
   sig: string;                         // 计划(JSON)：发生变化时重新加载该页
-  build: string;                       // 建窗口时定下的部分(见 buildOf)：面板页面的变了要重建窗口
+  build: string | null;                // 面板页面建窗口时定下的部分(见 buildOf)，变了要重建窗口；画布页面为 null
   scale: number;                       // 纹理像素 / 页面像素
   frames: Map<number, SharedFrame>;    // 已交付收帧方且尚未释放的帧
   seq: number;
@@ -252,7 +252,7 @@ const panelPage = (spec: PanelSpec, mode: PanelMode, size: PageSize): PageSpec =
 // 要建的一张画布页面：离屏方式，不出声
 const canvasPage = (canvas: CanvasRef, shape: CanvasShape, plan: CanvasPlan): PageSpec => ({
   id: canvasId(canvas.component, canvas.entry), owner: canvas.component, canvas, name: canvas.component, mode: 'frames', shape,
-  size: { width: shape.width, height: shape.height }, plan, build: `${shape.scale} false`, sound: false, focusable: false,
+  size: { width: shape.width, height: shape.height }, plan, build: null, sound: false, focusable: false,
   url: `fox://${canvas.component}.canvas/canvas.html`,
 });
 
