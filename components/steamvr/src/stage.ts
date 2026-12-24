@@ -17,7 +17,7 @@ import { Faults } from './faults.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, needsArrange, relativeTo } from './geometry.ts';
 import { position, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import type { Command, PanelShape } from './interact.ts';
-import { panelKey, Surface } from './surface.ts';
+import { fullWidthOf, panelKey, Surface } from './surface.ts';
 import type { Vr } from './xr.ts';
 
 const OVERLAYS_PER_FRAME = 1;     // 一帧里最多建或拆这么多个悬浮层
@@ -33,9 +33,6 @@ export type Mounts = Readonly<Record<Mount, { pose: Mat34 } | null>>;
 
 // 一个设备都不在
 const NO_MOUNTS: Mounts = { head: null, left: null, right: null };
-
-// 清单里的页面宽度对应的纹理宽度(像素)：和宿主报页面尺寸时的算法一样
-const fullWidthOf = (info: PanelInfo): number => Math.round(info.width * info.scale);
 
 // 这一帧显示着的一块面板：交互用的形状，加求交用的悬浮层的键和纹理像素
 export interface StageShape extends PanelShape {

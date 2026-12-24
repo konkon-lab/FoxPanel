@@ -11,7 +11,7 @@ import { Faults } from './faults.ts';
 import { piecePose } from './geometry.ts';
 import { ringImage } from './ring.ts';
 import type { Mounts } from './stage.ts';
-import { panelKey, Surface } from './surface.ts';
+import { fullWidthOf, panelKey, Surface } from './surface.ts';
 import type { Vr } from './xr.ts';
 
 const PIECE_SORT = 20;                 // 各块的排序，显示在面板和指针圆点之上
@@ -19,8 +19,8 @@ const RING_METERS = 0.05;              // 进度圆环的宽度(米)
 const RING_AT = [0, 0.06, 0.02];       // 进度圆环的中心在左手柄坐标系中的位置(米)
 const RING_STEPS = 48;                 // 进度圆环一圈的重绘格数
 
-// 第 index 块的悬浮层的键；第 0 块使用该面板的键
-export const pieceKey = (id: string, index: number): string => (index === 0 ? panelKey(id) : `${panelKey(id)}.${index}`);
+// 第 index 块(从 0 起)的悬浮层的键
+export const pieceKey = (id: string, index: number): string => `${panelKey(id)}.${index}`;
 export const RING_KEY = 'pad.ring';    // 进度圆环的悬浮层的键，也是它的图像的名字
 
 export interface PadViewDeps {
@@ -130,13 +130,11 @@ export class PadView {
     return feed;
   }
 
-  // 建各块的悬浮层(隐藏)：宽度、显示范围、排序；进度圆环的悬浮层(隐藏)。
-  // 第 0 块的宽度随纹理宽度等比变化，其余各块的宽度固定为清单里的 meters
+  // 建各块的悬浮层(隐藏)：宽度、显示范围、排序；进度圆环的悬浮层(隐藏)。页面修改自身宽度时各块的宽度等比变化
   private build(vr: Vr, info: PanelInfo, feed: PanelFeed): Shown {
-    if (info.pieces.length === 0) throw new Error('no pieces');
     const pieces = info.pieces.map((piece, i) => new Surface(vr.layers, {
-      key: pieceKey(info.id, i), name: i === 0 ? `FoxPanel ${info.id}` : `FoxPanel ${info.id} ${i}`, source: { panel: info.id },
-      meters: piece.meters, ...(i === 0 ? { fullWidth: Math.round(info.width * info.scale) } : {}), everyFrame: this.deps.everyFrame, bounds: boundsOf(info, piece), sort: PIECE_SORT,
+      key: pieceKey(info.id, i), name: `FoxPanel ${info.id} ${i}`, source: { panel: info.id }, meters: piece.meters, fullWidth: fullWidthOf(info),
+      everyFrame: this.deps.everyFrame, bounds: boundsOf(info, piece), sort: PIECE_SORT,
     }, feed));
     vr.layers.put({ key: RING_KEY, name: 'FoxPanel pad ring', source: { image: RING_KEY }, place: null, meters: RING_METERS, sort: PIECE_SORT, shown: false });
     return { pieces, ringStep: -1 };

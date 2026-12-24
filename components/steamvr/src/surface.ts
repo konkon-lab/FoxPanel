@@ -4,19 +4,22 @@
 // 位置有两种：面板空间里的绝对位置，或附着于某设备(由运行时每帧贴在设备上，此处另行记录计算出的面板空间姿态)。
 // 待命(standby)的层不显示时运行时也照常复制页面的帧：显示时即为最新画面。
 
-import type { PanelFeed, XrDevice, XrSource } from '@konkon-lab/foxpanel-sdk';
+import type { PanelFeed, PanelInfo, XrDevice, XrSource } from '@konkon-lab/foxpanel-sdk';
 import type { Mat34 } from '../../_shared/mat.ts';
 import type { Layers } from './xr.ts';
 
 // 一块面板的悬浮层在本组件里的键(运行时加上应用键和组件 id)
 export const panelKey = (id: string): string => `panel.${id}`;
 
+// 清单里的页面宽度对应的纹理宽度(像素)：和宿主报页面尺寸时的算法一样
+export const fullWidthOf = (info: PanelInfo): number => Math.round(info.width * info.scale);
+
 export interface SurfaceSpec {
   key: string;                   // 悬浮层的键
   name: string;                  // 给人看的名字
   source: XrSource;
   meters: number;                // 宽度(米)：页面是清单里的宽度时的
-  fullWidth?: number;            // 清单里的页面宽度对应的纹理宽度(像素)；不给时宽度固定为 meters，不随纹理变
+  fullWidth: number;             // 清单里的页面宽度对应的纹理宽度(像素)
   everyFrame: boolean;           // 纹理每个显示帧都交给 SteamVR；为假时只在画面变了、刚显示出来时交
   bounds?: readonly [number, number, number, number];   // 只显示纹理里的一块(0–1，顶部为 0)
   sort?: number;                 // 上下次序，大的画在上面
@@ -27,7 +30,7 @@ export class Surface {
   private readonly layers: Layers;
   private feed: PanelFeed | null;
   private width: number;                 // 宽度(米)：页面是清单里的宽度时的
-  private fullWidth: number;             // 清单里的页面宽度对应的纹理宽度(像素)；0 = 宽度固定
+  private fullWidth: number;             // 清单里的页面宽度对应的纹理宽度(像素)
   private placed: Mat34 | null = null;   // 在面板空间里的姿态；还没放过时为 null
 
   // 在悬浮层表里加一层(隐藏、还没放)
@@ -36,10 +39,10 @@ export class Surface {
     this.layers = layers;
     this.feed = feed;
     this.width = spec.meters;
-    this.fullWidth = spec.fullWidth ?? 0;
+    this.fullWidth = spec.fullWidth;
     layers.put({
-      key: spec.key, name: spec.name, source: spec.source, place: null, meters: spec.meters, shown: false, everyFrame: spec.everyFrame,
-      ...(spec.fullWidth !== undefined ? { fullWidth: spec.fullWidth } : {}), ...(spec.bounds ? { bounds: spec.bounds } : {}), ...(spec.sort !== undefined ? { sort: spec.sort } : {}),
+      key: spec.key, name: spec.name, source: spec.source, place: null, meters: spec.meters, fullWidth: spec.fullWidth, shown: false, everyFrame: spec.everyFrame,
+      ...(spec.bounds ? { bounds: spec.bounds } : {}), ...(spec.sort !== undefined ? { sort: spec.sort } : {}),
     });
   }
 
@@ -104,7 +107,7 @@ export class Surface {
   // 实际宽度(米)：宽度乘「纹理的宽 ÷ 清单的纹理宽」(和运行时的算法一样)；纹理和页面都没报大小时即为设定宽度
   get span(): number {
     const pixels = this.size.width;
-    return pixels > 0 && this.fullWidth > 0 ? this.width * (pixels / this.fullWidth) : this.width;
+    return pixels > 0 ? this.width * (pixels / this.fullWidth) : this.width;
   }
 
   // 纹理的像素尺寸：取运行时报的，还没有时用页面报的；均无时为 0

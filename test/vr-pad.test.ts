@@ -285,15 +285,15 @@ test('会话：系统菜单打开或一只手柄不可用时退出；重新连�
 
 // ---------- 手柄输入面板的显示 ----------
 
-test('显示：连接后打开页面(停止绘制)，建各块的悬浮层(隐藏)：来源都是这块面板的页面，宽度(仅第 0 块随纹理宽度变)、纹理范围、显示在面板之上', t => {
+test('显示：连接后打开页面(停止绘制)，建各块的悬浮层(隐藏)：来源都是这块面板的页面，宽度(均按清单的纹理宽度换算)、纹理范围、显示在面板之上', t => {
   const rig = connected(t, { list: [KB], pad: PAD });
   rig.frame(2);
   assert.deepEqual([rig.opened.filter(id => id === 'a.pad'), rig.page('a.pad').painting], [['a.pad'], false]);
   assert.deepEqual(rig.handle.desired.layers.filter(l => l.key.startsWith('panel.a.pad')).map(l => [l.key, l.source, l.meters, l.fullWidth, l.bounds, l.sort, l.shown]), [
-    ['panel.a.pad', { panel: 'a.pad' }, 0.3, 800, [0.25, 0.8, 0.75, 1], 20, false],
-    ['panel.a.pad.1', { panel: 'a.pad' }, 0.08, undefined, [0, 0, 0.25, 0.75], 20, false],
-    ['panel.a.pad.2', { panel: 'a.pad' }, 0.08, undefined, [0.75, 0, 1, 0.75], 20, false],
-    ['panel.a.pad.3', { panel: 'a.pad' }, 0.12, undefined, [0.3125, 0, 0.6875, 0.75], 20, false],
+    ['panel.a.pad.0', { panel: 'a.pad' }, 0.3, 800, [0.25, 0.8, 0.75, 1], 20, false],
+    ['panel.a.pad.1', { panel: 'a.pad' }, 0.08, 800, [0, 0, 0.25, 0.75], 20, false],
+    ['panel.a.pad.2', { panel: 'a.pad' }, 0.08, 800, [0.75, 0, 1, 0.75], 20, false],
+    ['panel.a.pad.3', { panel: 'a.pad' }, 0.12, 800, [0.3125, 0, 0.6875, 0.75], 20, false],
   ]);
   const made = pieces(rig);
   near(made.flatMap(o => o?.bounds ?? []), [0.25, 0.8, 0.75, 1, 0, 0, 0.25, 0.75, 0.75, 0, 1, 0.75, 0.3125, 0, 0.6875, 0.75], EPS);
@@ -321,6 +321,18 @@ test('显示：进入时各块显示、页面开始绘制，位于所跟随的�
   assert.ok(textures.every(x => x === textures[0]));
   leave(rig);
   assert.deepEqual([pieces(rig).map(o => o?.visible), rig.page('a.pad').painting], [[false, false, false, false], false]);
+  rig.session.stop();
+});
+
+test('显示：页面修改自身宽度时，各块的宽度按纹理的比例一同变化', t => {
+  const rig = padShown(t);
+  enter(rig);
+  rig.page('a.pad').send(1);
+  rig.frame(3);
+  near(pieces(rig).map(o => o?.meters ?? 0), [0.3, 0.08, 0.08, 0.12], EPS);
+  rig.page('a.pad').send(2, 400, 400);
+  rig.frame(3);
+  near(pieces(rig).map(o => o?.meters ?? 0), [0.15, 0.04, 0.04, 0.06], EPS);
   rig.session.stop();
 });
 

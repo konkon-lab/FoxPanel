@@ -74,7 +74,7 @@ export interface PanelPiece {
   rect: [number, number, number, number];   // 页面上的范围：左、上、宽、高(CSS 像素)
   anchor: PieceAnchor;                      // 跟随的设备
   at: [number, number, number];             // 中心在该设备坐标系中的位置(米；X 向右、Y 向上、Z 向后)
-  meters: number;                           // 宽度(米)
+  meters: number;                           // 宽度(米)：页面是清单里的宽度时的，页面修改自身宽度时等比变化
 }
 
 // 组件提供的一块面板(清单的 panel 字段，已补默认值)
