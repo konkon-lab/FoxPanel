@@ -198,7 +198,7 @@ export function encodeFrame(f: XrFrame): Uint8Array {
     fb.Action.addRight(b, fb.ActionValue.createActionValue(b, r.bound, r.down, r.changed, r.x, r.y, r.origin));
     return fb.Action.endAction(b);
   });
-  const layers = Object.entries(f.layers).map(([key, s]) => fb.LayerState.createLayerState(b, b.createString(key), s.width, s.height, s.span, s.shown));
+  const layers = Object.entries(f.layers).map(([key, s]) => fb.LayerState.createLayerState(b, b.createString(key), s.width, s.height, s.span, s.shown, s.repaint));
   const frame = fb.Frame.createFrame(b, f.seq, f.time, f.hz, codeOf(SESSIONS, f.session), headset, f.dashboard,
     fb.Frame.createPosesVector(b, spaces), fb.Frame.createControllersVector(b, controllers), fb.Frame.createActionsVector(b, actions), fb.Frame.createLayersVector(b, layers));
   return done(b, frame);
@@ -226,7 +226,7 @@ export function decodeFrame(bytes: Uint8Array): XrFrame {
   const layers: Record<string, XrLayerState> = {};
   for (let i = 0; i < f.layersLength(); i++) {
     const l = f.layers(i);
-    if (l) layers[text(l.key())] = { width: l.width(), height: l.height(), span: l.span(), shown: l.shown() };
+    if (l) layers[text(l.key())] = { width: l.width(), height: l.height(), span: l.span(), shown: l.shown(), repaint: l.repaint() };
   }
   return {
     seq: f.seq(), time: f.time(), hz: f.hz(), session: valueOf(SESSIONS, f.session()) ?? 'off', headset: text(f.headset()), dashboard: f.dashboard(),

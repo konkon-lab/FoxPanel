@@ -1712,7 +1712,7 @@ test('VR 运行时要的面板页面：要它的是开这一页的显示方时�
   assert.deepEqual(win.take(), ['invalidate']);
   const frame = frameOf(0x1234n, 'frame', 960, 400);
   win.events.paint(frame);
-  assert.deepEqual(r.runtime, [{ t: 'frame', id: 'a.clock', seq: 1, handle: String(0x1234), width: 960, height: 400 }]);
+  assert.deepEqual(r.runtime, [{ t: 'frame', id: 'a.clock', seq: 1, handle: String(0x1234), width: 960, height: 400, repaint: 0 }]);
   assert.deepEqual([framesOf(host), r.native.calls.filter(c => c.startsWith('dup')).length], [[], 1]);
   r.pages.runtimeRelease('a.clock', 9);
   r.pages.runtimeRelease('a.none', 1);
@@ -1748,6 +1748,47 @@ test('VR 运行时要的画布页面：要它的须是这一页所属的组件�
   const idle = frameOf(3n);
   win.events.paint(idle);
   assert.deepEqual([idle.released, r.runtime.length], [1, 1]);
+});
+
+test('画布页面的重画请求(pnRepaint)：页面重画一帧，此后交给 VR 运行时的帧带有这次的编号；停画时在恢复后画；换收帧方后作废；编号不合格的、面板页面均不处理', () => {
+  const r = canvasRig();
+  const host = ownerHost();
+  const win = openCanvas(r, host);
+  r.pages.want([{ component: OWNER, id: SHEET }]);
+  // 页面画出一帧，返回它带有的编号
+  const painted = (page: FakeWindow): number | undefined => {
+    r.runtime.splice(0);
+    page.events.paint(frameOf(1n));
+    const [m] = r.runtime;
+    if (m?.t !== 'frame') return undefined;
+    r.pages.runtimeRelease(m.id, m.seq);
+    return m.repaint;
+  };
+  const ask = (request: unknown): void => r.say(host, { t: 'pnRepaint', component: OWNER, id: SHEET, request });
+  win.take();
+  assert.equal(painted(win), 0);
+  ask(3);
+  assert.deepEqual([win.take(), painted(win), painted(win)], [['invalidate'], 3, 3]);
+  for (const bad of [0, -1, 1.5, '4', null, undefined]) ask(bad);
+  r.say(host, { t: 'pnRepaint', component: 'a.other', id: SHEET, request: 4 });
+  assert.deepEqual([win.take(), painted(win)], [[], 3]);
+  // 停画时不要求窗口重画，恢复绘制时画的一帧带有编号
+  r.say(host, { t: 'pnPaint', component: OWNER, id: SHEET, on: false });
+  win.take();
+  ask(5);
+  assert.deepEqual([win.take(), painted(win)], [[], undefined]);
+  r.say(host, { t: 'pnPaint', component: OWNER, id: SHEET, on: true });
+  assert.deepEqual([win.take(), painted(win)], [['throttle false', 'startPainting', 'invalidate'], 5]);
+  // 再次打开：之前的请求不再计入
+  assert.equal(openCanvas(r, host), win);
+  assert.equal(painted(win), 0);
+  // 面板页面
+  const display = displayHost();
+  const clock = r.open(display, 'a.clock');
+  r.pages.want([{ component: DISPLAY, id: 'a.clock' }]);
+  clock.take();
+  r.say(display, { t: 'pnRepaint', component: DISPLAY, id: 'a.clock', request: 6 });
+  assert.deepEqual([clock.take(), painted(clock)], [[], 0]);
 });
 
 test('VR 运行时一页已有上限数的帧没回执时，新来的帧直接释放、不交给它，写一行警告；线程没了时释放全部没回执的帧，之后的帧回到进程', () => {
@@ -1787,7 +1828,7 @@ test('VR 运行时要的页面没了：告诉运行时，它没回执的帧等�
   const again = r.open(host, 'a.clock');
   const next = frameOf(2n);
   again.events.paint(next);
-  assert.deepEqual(r.runtime.at(-1), { t: 'frame', id: 'a.clock', seq: 2, handle: '2', width: 480, height: 200 });
+  assert.deepEqual(r.runtime.at(-1), { t: 'frame', id: 'a.clock', seq: 2, handle: '2', width: 480, height: 200, repaint: 0 });
   r.pages.runtimeRelease('a.clock', 1);
   assert.deepEqual([frame.released, next.released], [1, 0]);
   // 退出时销毁页面也不释放运行时手里的帧，线程退出后统一释放

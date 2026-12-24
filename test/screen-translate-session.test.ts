@@ -773,7 +773,7 @@ function layerRig() {
     },
     // 运行时那里的纹理换成 width × height
     paint(width = PAGE.width, height = PAGE.height): void {
-      r.texture = { width, height, span: 1, shown: false };
+      r.texture = { width, height, span: 1, shown: false, repaint: 0 };
     },
     // 译文页回执最近一版
     ack(size = PAGE): void {

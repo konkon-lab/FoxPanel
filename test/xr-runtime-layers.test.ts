@@ -93,7 +93,7 @@ test('上传的图像：像素直接交给 SteamVR(不预乘)，换了才再交�
   assert.equal(o?.premultiplied, false);
   assert.deepEqual(o?.image?.rgba, new Uint8Array(8).fill(9));
   assert.equal(o?.meters, 0.125);
-  assert.deepEqual(a.frame()?.layers['dot'], { width: 2, height: 1, span: 0.125, shown: true });
+  assert.deepEqual(a.frame()?.layers['dot'], { width: 2, height: 1, span: 0.125, shown: true, repaint: 0 });
   r.frame();
   assert.equal(vr.args('setPixels').length, 1);
   a.send({ kind: 'image', name: 'dot', width: 2, height: 1, pixels: new Uint8Array(8).fill(1) });
@@ -109,10 +109,10 @@ test('页面的帧：期望状态引用的页面列进 wanted(变了才发)；�
   const wanted = r.posts.filter(p => p.t === 'wanted');
   assert.deepEqual(wanted, [{ t: 'wanted', pages: [{ component: 'a.one', id: 'a.one/note.js' }, { component: 'a.one', id: 'x.panel' }] }]);
   const released = (): number[] => r.posts.flatMap(p => (p.t === 'release' && p.id === 'x.panel' ? [p.seq] : []));
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '501', width: 800, height: 400 });
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 2, handle: '502', width: 800, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '501', width: 800, height: 400, repaint: 0 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 2, handle: '502', width: 800, height: 400, repaint: 0 });
   assert.deepEqual(released(), [1], '只留最新的');
-  r.runtime.receive({ t: 'frame', id: 'other.panel', seq: 7, handle: '9', width: 1, height: 1 });
+  r.runtime.receive({ t: 'frame', id: 'other.panel', seq: 7, handle: '9', width: 1, height: 1, repaint: 0 });
   assert.ok(r.posts.some(p => p.t === 'release' && p.id === 'other.panel' && p.seq === 7), '不要的页面的帧马上还');
   const gpu = r.backend.gpuNow;
   const vr = r.backend.vr;
@@ -120,12 +120,12 @@ test('页面的帧：期望状态引用的页面列进 wanted(变了才发)；�
   r.frame(1);
   assert.deepEqual(gpu.args('beginCopy').map(c => c[0]), [502n]);
   assert.equal(vr.args('setTexture').length, 0, '复制完之前不贴');
-  assert.deepEqual(a.frame()?.layers['main'], { width: 0, height: 0, span: 0.5, shown: true }, '复制完之前不报纹理的大小');
+  assert.deepEqual(a.frame()?.layers['main'], { width: 0, height: 0, span: 0.5, shown: true, repaint: 0 }, '复制完之前不报纹理的大小');
   r.frame(1);
   const textures = vr.args('setTexture');
   assert.equal(textures.length, 2, '同一张纹理贴给引用它的两个悬浮窗口');
   assert.equal(textures[0]?.[1], textures[1]?.[1]);
-  assert.deepEqual(a.frame()?.layers['main'], { width: 800, height: 400, span: 0.5, shown: true });
+  assert.deepEqual(a.frame()?.layers['main'], { width: 800, height: 400, span: 0.5, shown: true, repaint: 0 });
   r.frame(SETTLE_MS);
   assert.deepEqual(gpu.args('beginCopy').map(c => c[0]), [502n, 502n], '隔 30 ms 再复制一次');
   r.frame(1);
@@ -138,19 +138,19 @@ test('页面的帧：期望状态引用的页面列进 wanted(变了才发)；�
   // 都隐藏、不待命：帧来了就还
   a.desire({ layers: [panel({ shown: false })] });
   r.frame();
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 3, handle: '503', width: 800, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 3, handle: '503', width: 800, height: 400, repaint: 0 });
   assert.deepEqual(released(), [1, 2, 3]);
   // 待命的照常复制，画面变了贴出去
   a.desire({ layers: [panel({ shown: false, standby: true })] });
   r.frame();
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 4, handle: '504', width: 800, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 4, handle: '504', width: 800, height: 400, repaint: 0 });
   r.frame(1);
   r.frame(1);
   assert.equal(gpu.args('beginCopy').at(-1)?.[0], 504n);
   // 页面没了：手里的帧都还掉；之后同一个 id 来的帧当成新的一页(序号从头来)
   r.runtime.receive({ t: 'gone', id: 'x.panel' });
   assert.deepEqual(released(), [1, 2, 3, 4]);
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '601', width: 800, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '601', width: 800, height: 400, repaint: 0 });
   r.frame(1);
   assert.equal(gpu.args('beginCopy').at(-1)?.[0], 601n);
   a.desire({ layers: [] });
@@ -167,10 +167,10 @@ test('页面的帧：页面没了时正在复制的那一帧复制完再还，�
   const gpu = r.backend.gpuNow;
   assert.ok(gpu);
   const released = (): number[] => r.posts.flatMap(p => (p.t === 'release' && p.id === 'x.panel' ? [p.seq] : []));
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '501', width: 800, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '501', width: 800, height: 400, repaint: 0 });
   gpu.busy = true;
   r.frame(1);
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 2, handle: '502', width: 800, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 2, handle: '502', width: 800, height: 400, repaint: 0 });
   r.runtime.receive({ t: 'gone', id: 'x.panel' });
   assert.deepEqual(released(), [2]);
   r.frame(1);
@@ -180,25 +180,82 @@ test('页面的帧：页面没了时正在复制的那一帧复制完再还，�
   assert.deepEqual(released(), [2, 1]);
 });
 
+test('重画请求：带有编号的一帧复制满两次后才报出；页面连续出帧时将它复制满两次后换最新的一帧；页面销毁、断开后为 0', () => {
+  const r = rig();
+  const a = r.acquire('a.one');
+  const layers = [{ ...panel({ shown: false, standby: true }), source: { canvas: 'sheet.js' } }];
+  a.desire({ layers });
+  r.frame();
+  const id = 'a.one/sheet.js';
+  let seq = 0;
+  const paint = (repaint: number): void => r.runtime.receive({ t: 'frame', id, seq: ++seq, handle: String(500 + seq), width: 800, height: 400, repaint });
+  const copied = (): unknown[] => r.backend.gpuNow?.args('beginCopy').map(c => c[0]) ?? [];
+  const reported = (): number | undefined => a.frame()?.layers['main']?.repaint;
+  // 没有请求的帧
+  paint(0);
+  for (const ms of [1, 1, SETTLE_MS, 1]) r.frame(ms);
+  assert.deepEqual([copied(), reported()], [[501n, 501n], 0]);
+  // 第一次复制完成时尚不报，第二次复制完成时报出
+  paint(1);
+  r.frame(1);
+  r.frame(1);
+  assert.deepEqual([copied().slice(2), reported(), a.frame()?.layers['main']?.width], [[502n], 0, 800]);
+  r.frame(SETTLE_MS);
+  assert.equal(reported(), 0);
+  r.frame(1);
+  assert.deepEqual([copied().slice(2), reported()], [[502n, 502n], 1]);
+  // 每 10 毫秒收到一帧：请求的第一帧复制满两次后换最新的一帧，此后按最新的复制
+  for (let ms = 0; ms < 100 && reported() !== 2; ms += 10) {
+    paint(2);
+    r.frame(10);
+  }
+  assert.deepEqual([reported(), copied().slice(4, 6)], [2, [503n, 503n]]);
+  const before = copied().length;
+  paint(2);
+  r.frame(10);
+  paint(2);
+  r.frame(10);
+  assert.ok(copied().length > before, '已报出的请求不影响换帧');
+  // 页面销毁：请求作废，正在复制的一帧复制完也不报出
+  paint(3);
+  r.frame(1);
+  assert.equal(copied().at(-1), BigInt(500 + seq));
+  r.runtime.receive({ t: 'gone', id });
+  for (const ms of [1, SETTLE_MS, 1]) {
+    r.frame(ms);
+    assert.equal(reported(), 0);
+  }
+  // 断开后重新连接
+  paint(4);
+  for (const ms of [1, 1, SETTLE_MS, 1]) r.frame(ms);
+  assert.equal(reported(), 4);
+  r.backend.vr?.emit(EVENT_QUIT);
+  r.frame();
+  r.clock.t += PROBE_MS;
+  r.runtime.idle();
+  r.frame();
+  assert.deepEqual([r.runtime.live, reported()], [true, 0]);
+});
+
 test('页面的帧：纹理变大时重建；fullWidth 按纹理宽度换算实际宽度', () => {
   const r = rig();
   const a = r.acquire('a.one');
   a.desire({ layers: [panel({ fullWidth: 800 })] });
   r.frame();
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '1', width: 1200, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '1', width: 1200, height: 400, repaint: 0 });
   r.frame(1);
   r.frame(1);
   const gpu = r.backend.gpuNow;
   assert.ok(gpu);
   assert.deepEqual(gpu.args('createTexture'), [[1200, 400]]);
   assert.equal(r.backend.vr?.find(`${APP_KEY}:a.one:main`)?.meters, 0.75);
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 2, handle: '2', width: 400, height: 400 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 2, handle: '2', width: 400, height: 400, repaint: 0 });
   r.frame(1);
   assert.deepEqual(gpu.args('createTexture'), [[1200, 400], [400, 400]]);
   assert.equal(gpu.objects.filter(o => o.kind === 'texture' && o.released).length, 1);
   assert.equal(a.frame()?.layers['main']?.width, 1200, '新的一帧复制完之前报上一帧的大小');
   r.frame(1);
-  assert.deepEqual(a.frame()?.layers['main'], { width: 400, height: 400, span: 0.25, shown: true });
+  assert.deepEqual(a.frame()?.layers['main'], { width: 400, height: 400, span: 0.25, shown: true, repaint: 0 });
 });
 
 test('键被占用(上一个运行时线程没收尾)：按键找回来接着用，宽度、上下次序、显示范围、旗标都重设一遍', () => {

@@ -313,7 +313,7 @@ export class Bench {
 
   // 页面交来的帧交给运行时
   frameOf(id: string): (f: PanelFrame) => void {
-    return f => this.runtime.receive({ t: 'frame', id, seq: f.seq, handle: String(f.handle), width: f.width, height: f.height });
+    return f => this.runtime.receive({ t: 'frame', id, seq: f.seq, handle: String(f.handle), width: f.width, height: f.height, repaint: 0 });
   }
 
   // 组件一侧写心跳；运行时没连着时探测一次、连着时跑一帧，再让组件读快照和事件

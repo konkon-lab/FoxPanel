@@ -1,5 +1,5 @@
 // 由 scripts/gen-xr-protocol.ts 从 src/shared/xr-protocol.fbs 生成(flatc 25.9.23)，请勿手动修改。
-// schema sha256: 64e68d8257e9109683a2b8f5eb94d60d4fddae507bcfe65e977ab4759d58b3ad
+// schema sha256: 5c32e28a520dff644001ce6c8358a06d5ad82200ec8108246d723bddf2eafb12
 /* eslint-disable */
 
 import * as flatbuffers from 'flatbuffers';
@@ -1103,8 +1103,13 @@ shown():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
+repaint():number {
+  const offset = this.bb!.__offset(this.bb_pos, 14);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
+}
+
 static startLayerState(builder:flatbuffers.Builder) {
-  builder.startObject(5);
+  builder.startObject(6);
 }
 
 static addKey(builder:flatbuffers.Builder, keyOffset:flatbuffers.Offset) {
@@ -1127,18 +1132,23 @@ static addShown(builder:flatbuffers.Builder, shown:boolean) {
   builder.addFieldInt8(4, +shown, +false);
 }
 
+static addRepaint(builder:flatbuffers.Builder, repaint:number) {
+  builder.addFieldInt32(5, repaint, 0);
+}
+
 static endLayerState(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createLayerState(builder:flatbuffers.Builder, keyOffset:flatbuffers.Offset, width:number, height:number, span:number, shown:boolean):flatbuffers.Offset {
+static createLayerState(builder:flatbuffers.Builder, keyOffset:flatbuffers.Offset, width:number, height:number, span:number, shown:boolean, repaint:number):flatbuffers.Offset {
   LayerState.startLayerState(builder);
   LayerState.addKey(builder, keyOffset);
   LayerState.addWidth(builder, width);
   LayerState.addHeight(builder, height);
   LayerState.addSpan(builder, span);
   LayerState.addShown(builder, shown);
+  LayerState.addRepaint(builder, repaint);
   return LayerState.endLayerState(builder);
 }
 }

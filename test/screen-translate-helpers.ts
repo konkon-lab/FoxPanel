@@ -299,7 +299,7 @@ export class FakeVr implements XrService {
     for (const l of handle.layers) {
       const image = 'image' in l.source ? handle.images.get(l.source.image) : undefined;
       const size = this.textures.get(l.key) ?? (image ? { width: image.width, height: image.height } : { width: 0, height: 0 });
-      layers[l.key] = { ...size, span: l.meters, shown: l.shown && l.place !== null };
+      layers[l.key] = { ...size, span: l.meters, shown: l.shown && l.place !== null, repaint: 0 };
     }
     this.eyes.head = this.poses.head;
     handle.emit({
@@ -439,6 +439,7 @@ export class FakeFeed implements CanvasFeed {
   setFrameRate(): void {}
   close(): void { this.closed = true; }
   resize(width: number, height: number): void { this.sizes.push([width, height]); }
+  repaint(): number { return 0; }
 
   // 页面的状态变了
   tell(state: PanelPageState, detail?: string): void {

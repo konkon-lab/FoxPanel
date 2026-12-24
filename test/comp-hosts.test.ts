@@ -465,9 +465,10 @@ test('面板页面的消息：原样转交宿主的面板页面部分，并附�
     { t: 'pnPaint', component: 'a.own', id: 'a.clock', on: false },
     { t: 'pnFps', component: 'a.own', id: 'a.clock', fps: 15 },
     { t: 'pnClose', component: 'a.own', id: 'a.clock', linger: true },
-    // 画布页面的两条
+    // 仅用于画布页面的三条
     { t: 'pnCanvas', component: 'a.own', entry: 'canvas.js', width: 640, height: 360, scale: 1, fps: 30 },
     { t: 'pnResize', component: 'a.own', id: 'a.own/canvas.js', width: 800, height: 450 },
+    { t: 'pnRepaint', component: 'a.own', id: 'a.own/canvas.js', request: 1 },
   ];
   for (const m of asked) say(own, m);
   say(shared, { t: 'pnOpen', component: 'a.x', id: 'a.clock', mode: 'window' });

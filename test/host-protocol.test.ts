@@ -37,7 +37,7 @@ test('不是消息的值、种类不认识的不接受', () => {
 test('各种类归属的部分：远程服务、页面、应用信息和通用请求、VR 运行时、诊断订阅、组件状态、状态栏项、虚拟麦克风各处理自己的消息，进程自身的事由组件进程的宿主端处理', () => {
   const of = (part: string): Kind[] => kinds.filter(t => ENVELOPES[t].part === part).sort();
   assert.deepEqual(of('relay'), ['rvCall', 'rvClose', 'rvEvery', 'rvResult', 'rvServe', 'rvState', 'rvUse']);
-  assert.deepEqual(of('pages'), ['pnCanvas', 'pnClose', 'pnFps', 'pnInput', 'pnOpen', 'pnPaint', 'pnRelease', 'pnResize']);
+  assert.deepEqual(of('pages'), ['pnCanvas', 'pnClose', 'pnFps', 'pnInput', 'pnOpen', 'pnPaint', 'pnRelease', 'pnRepaint', 'pnResize']);
   assert.deepEqual(of('app'), ['clipRead', 'clipWrite', 'setOn']);
   assert.deepEqual(of('xr'), ['xrAcquire', 'xrRelease']);
   for (const own of ['diagnostics', 'state', 'status'] as const) assert.deepEqual(of(own), [own]);

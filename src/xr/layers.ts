@@ -1,7 +1,7 @@
 // 悬浮窗口和它们的内容来源。
 // 来源有两种：页面的帧(面板页面、画布页面；主线程交来共享纹理的句柄，复制到常驻纹理)和组件上传的图像(像素直接交给 SteamVR)。
 // 一个页面一张常驻纹理，引用它的几个悬浮窗口都贴这一张(各自可以只显示一块)。只留最新一帧，同一帧隔 SETTLE_MS 再复制一次，
-// 复制完把帧还给主线程；没有显示着或待命的悬浮窗口引用一个页面时，它的帧来了就还；页面没了(gone)时手里的帧都还。
+// 复制完把帧还给主线程，并报出它属于哪次重画请求；没有显示着或待命的悬浮窗口引用一个页面时，它的帧来了就还；页面没了(gone)时手里的帧都还。
 // 线程收尾时不逐帧还，主线程在线程退出后统一释放。
 // 每个组件的悬浮窗口按它的期望状态建、改、拆：位置、宽度、上下次序、显示范围、显示和隐藏变了才告诉 SteamVR。
 
@@ -42,6 +42,7 @@ export interface PageFrame {
   handle: bigint;
   width: number;
   height: number;
+  repaint: number;                        // 主线程交出这一帧时最近一次重画请求的编号，没有时为 0
 }
 
 // 一个页面的帧和它的常驻纹理
@@ -61,6 +62,7 @@ export class PageFeed {
   height = 0;
   private filled = false;
   private shown = { width: 0, height: 0 }; // 最近复制完的一帧的像素(还没复制完过时为 0)
+  repaint = 0;                            // 最近复制满两次的一帧属于哪次重画请求；没有请求过、页面销毁、断开后为 0
 
   constructor(id: string, component: string, giveBack: (seq: number) => void) {
     this.id = id;
@@ -99,6 +101,7 @@ export class PageFeed {
     this.filled = false;
     this.fresh = false;
     this.shown = { width: 0, height: 0 };
+    this.repaint = 0;
   }
 
   // 来了一帧：没连上或没人看时立刻还；否则只留最新的
@@ -108,12 +111,15 @@ export class PageFeed {
     this.latest = frame;
   }
 
-  // 页面没了：手里的帧都还掉(正在复制的那一帧复制完就还，不再复制第二次)；之后同一个 id 来的帧当成新的一页
+  // 页面没了：手里的帧都还掉(正在复制的那一帧复制完就还，不再复制第二次)，它的重画请求作废；之后同一个 id 来的帧当成新的一页
   gone(): void {
     if (this.latest) this.giveBack(this.latest.seq);
     this.latest = null;
-    if (this.current && this.copying) this.current.again = false;
-    else this.dropCurrent();
+    this.repaint = 0;
+    if (this.current && this.copying) {
+      this.current.again = false;
+      this.current.frame.repaint = 0;
+    } else this.dropCurrent();
   }
 
   // 每帧一次：完成进行中的复制，换上新的一帧。纹理里有了新画面时 fresh 为真
@@ -128,10 +134,15 @@ export class PageFeed {
       this.filled = true;
       this.fresh = true;
       this.shown = { width: this.width, height: this.height };
-      if (this.current) this.current.at = now;
+      if (this.current) {
+        this.current.at = now;
+        if (!this.current.again) this.repaint = this.current.frame.repaint;
+      }
     }
     if (!this.active) return this.returnFrames();
-    if (this.latest) {
+    // 新的重画请求的第一帧复制满两次后才换下一帧：连续出帧的页面也能报出这次请求
+    const due = this.current !== null && this.current.again && this.current.frame.repaint > this.repaint;
+    if (this.latest && !due) {
       this.dropCurrent();
       this.current = { frame: this.latest, again: true, at: 0 };
       this.latest = null;
@@ -236,7 +247,7 @@ export class LayerSet {
     }
     for (const layer of layers) {
       const o = this.overlay(layer, f);
-      states[layer.key] = o ? this.sync(o, layer, f) : { width: 0, height: 0, span: layer.meters, shown: false };
+      states[layer.key] = o ? this.sync(o, layer, f) : { width: 0, height: 0, span: layer.meters, shown: false, repaint: 0 };
     }
     return states;
   }
@@ -297,7 +308,7 @@ export class LayerSet {
       this.paint(o, vr.setPixels(o.handle, image.rgba, image.width, image.height), f);
       o.content = image.version;
     }
-    return { width: size.width, height: size.height, span, shown: o.shown };
+    return { width: size.width, height: size.height, span, shown: o.shown, repaint: feed?.repaint ?? 0 };
   }
 
   // 贴图的错误码；不是 0 时记一行(同样的只记一次)

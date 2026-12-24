@@ -36,6 +36,7 @@ export function pagesPart({ post, guard, logError }: Link, closeHandle: (handle:
   const feeds = new Map<string, FeedEntry>();
   const feedKey = (component: string, id: string): string => `${component}\n${id}`;
   let closeError = '';   // 上一次关闭句柄失败的原因
+  let repaints = 0;      // 最近一次重画请求的编号：各页共用，页面关闭后重新打开时编号仍递增
 
   // 一帧没有组件收(没登记帧回调，或页面已经关了)：关闭复制到本进程的句柄(handle，十进制)，关闭完成或失败后调用 release 告诉宿主这一帧用完了。
   // 关闭失败时记录一行日志，同一错误仅记录一次
@@ -111,8 +112,15 @@ export function pagesPart({ post, guard, logError }: Link, closeHandle: (handle:
         const { width, height, scale, fps } = options;
         const id = canvasId(comp, entry);
         const { feed, send } = openFeed(comp, id, owner, { t: 'pnCanvas', component: comp, entry, width, height, scale, fps });
-        // 保留把手原有成员(宽高、状态为取值函数)，并增加调整宽高的方法
-        return Object.assign(feed, { resize: (w: number, h: number): void => send({ t: 'pnResize', component: comp, id, width: w, height: h }) });
+        // 保留把手原有成员(宽高、状态为取值函数)，并增加调整宽高、请求重画的方法
+        return Object.assign(feed, {
+          resize: (w: number, h: number): void => send({ t: 'pnResize', component: comp, id, width: w, height: h }),
+          repaint: (): number => {
+            const request = ++repaints;
+            send({ t: 'pnRepaint', component: comp, id, request });
+            return request;
+          },
+        });
       },
     }),
     listed(list) {

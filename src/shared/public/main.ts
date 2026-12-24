@@ -175,11 +175,15 @@ export interface CanvasOptions {
   fps: number;
 }
 
-// 组件自己开着的一张画布页面：成员同 PanelFeed，另能改页面的宽高
+// 组件自己开着的一张画布页面：成员同 PanelFeed，另能改页面的宽高、请求重画一帧
 export interface CanvasFeed extends PanelFeed {
   // 改页面的宽高(CSS 像素，要求同 CanvasOptions)：宽高和现在的不一样时纹理像素跟着变，onSize 得到新的；
   // 和现在的一样时什么都不做，onSize 不触发；不合格的不改，运行日志里有一行警告
   resize(width: number, height: number): void;
+  // 让页面重画一帧，返回这次请求的编号(大于 0，逐次递增)；停画时在恢复之后画。这一页是本组件悬浮层的来源时，
+  // 该层 XrLayerState.repaint 不小于这个编号，即表示纹理里已是核心收到请求之后页面交出的画面。请求之前画出、之后才交出的一帧
+  // 同样带有这个编号，因此在页面回执内容已画好之后调用
+  repaint(): number;
 }
 
 // 画布页面(ctx.canvas)：主进程组件开一张自己的离屏页面，页面里跑本组件包里 entry 这个入口(包内的相对路径，各段用「/」分开、

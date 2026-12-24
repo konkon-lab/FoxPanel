@@ -159,6 +159,7 @@ interface Page {
   scale: number;                       // 纹理像素 / 页面像素
   frames: Map<number, SharedFrame>;    // 已交付收帧方且尚未释放的帧
   seq: number;
+  repaint: number;                     // 当前收帧方最近一次重画请求的编号，随帧交给 VR 运行时；没有请求过时为 0
   receiver: Receiver | null;           // 为 null 表示处于保留期
   painting: boolean;                   // 在画(窗口方式下 = 窗口显示着)
   state: PanelPageState;
@@ -349,6 +350,7 @@ export class PanelPages {
         return;
       }
       case 'pnResize': return this.resizeCanvas(page, m['width'], m['height']);
+      case 'pnRepaint': return this.repaint(page, m['request']);
       default: m satisfies never;
     }
   }
@@ -440,6 +442,13 @@ export class PanelPages {
     this.setSize(page, { width: shape.width, height: shape.height });
   }
 
+  // 开画布页面的组件请求重画一帧：记录编号 request，此后交给 VR 运行时的帧均带有该编号；停画时在恢复绘制后画。面板页面不认
+  private repaint(page: Page, request: unknown): void {
+    if (!page.canvas || typeof request !== 'number' || !Number.isSafeInteger(request) || request <= 0) return;
+    page.repaint = request;
+    if (page.painting) page.win.invalidate();
+  }
+
   // 页面计划变化时按新计划重新加载；未变化时不处理
   private replan(page: Page, plan: PanelPlan | CanvasPlan): void {
     if (JSON.stringify(plan) !== page.sig) this.reload(page, plan);
@@ -502,7 +511,7 @@ export class PanelPages {
     }
     const page: Page = {
       id, owner, canvas, token, win, mode, shape, size, plan, sig: JSON.stringify(plan), build: spec.build, scale,
-      frames: new Map(), seq: 0, receiver: null, painting: false, state: 'loading', detail: '', cancelLinger: null, sizeWarned: false,
+      frames: new Map(), seq: 0, repaint: 0, receiver: null, painting: false, state: 'loading', detail: '', cancelLinger: null, sizeWarned: false,
       trimW: 0, trimH: 0, fits: 0, fitSeen: '',
     };
     this.pages.set(id, page);
@@ -520,11 +529,12 @@ export class PanelPages {
     if (old && !sameReceiver(old, next)) old.host.post({ t: 'pnState', component: old.component, id: page.id, state: 'gone', detail: 'taken over' });
   }
 
-  // 当前收帧方释放页面，next 为新的收帧方：释放已交付的帧并通知转交；此后该页无收帧方
+  // 当前收帧方释放页面，next 为新的收帧方：释放已交付的帧并通知转交，它的重画请求作废；此后该页无收帧方
   private unhand(page: Page, next: Receiver): void {
     this.releaseFrames(page);
     this.takenOver(page, next);
     page.receiver = null;
+    page.repaint = 0;
   }
 
   // 把收帧方换成 receiver：原收帧方释放(见 unhand)；向新收帧方发送大小和状态，绘制状态设为 painting(在画时重画一帧)
@@ -660,7 +670,7 @@ export class PanelPages {
     const seq = ++this.runtimeSeq;
     held.set(seq, frame);
     const { width, height } = frame.textureInfo.codedSize;
-    this.deps.toRuntime({ t: 'frame', id: page.id, seq, handle: nt.readBigUInt64LE(0).toString(), width, height });
+    this.deps.toRuntime({ t: 'frame', id: page.id, seq, handle: nt.readBigUInt64LE(0).toString(), width, height, repaint: page.repaint });
   }
 
   // VR 运行时要哪些页面的帧(整份)。交帧的去向因此变了的、在画的离屏页面重画一帧，新的去向马上有画面

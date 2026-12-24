@@ -1180,6 +1180,7 @@ const CV_PLUGIN = `export default {
         if (op === 'close') feed.close();
         if (op === 'release') feed.release(arg);
         if (op === 'resize') feed.resize(arg[0], arg[1]);
+        if (op === 'repaint') ctx.log('repaint ' + feed.id + ' ' + feed.repaint());
         if (op === 'paint') feed.setPainting(arg);
         if (op === 'fps') feed.setFrameRate(arg);
         if (op === 'id') ctx.log('feed ' + feed.id + ' ' + feed.width + 'x' + feed.height + ' ' + feed.state);
@@ -1259,6 +1260,30 @@ test('画布页面：把手上的操作发成对应的消息，resize 发 pnResi
     { t: 'pnClose', component: 't.cv-b', id: 't.cv-b/second.js', linger: true },
     { t: 'pnClose', component: 't.cv-b', id: 't.cv-b/canvas.js', linger: true },
   ]);
+});
+
+test('画布页面的重画请求：每次发 pnRepaint 并返回编号，编号逐次递增、各页不重复；把手关闭后不发', async () => {
+  await pnStart([cvComp('a', [['canvas.js', SHEET_SHAPE], ['second.js', SHEET_SHAPE]])]);
+  // 组件各次请求返回的编号、同时发出的消息
+  const ask = (): { given: number[]; asked: FromProcess[] } => {
+    const at = posted.length;
+    const given = logsOf(() => cv('t.cv-a', 'repaint')).map(text => Number(text.split(' ').at(-1)));
+    return { given, asked: pnPosted(at) };
+  };
+  const first = ask();
+  const [one = 0, two = 0] = first.given;
+  assert.ok(one > 0 && two > one);
+  assert.deepEqual(first.asked, [
+    { t: 'pnRepaint', component: 't.cv-a', id: 't.cv-a/canvas.js', request: one },
+    { t: 'pnRepaint', component: 't.cv-a', id: 't.cv-a/second.js', request: two },
+  ]);
+  // 组件重新加载、重新打开页面后，编号仍大于之前的
+  await apply([]);
+  await apply([cvComp('a', [['canvas.js', SHEET_SHAPE]])]);
+  const [again = 0] = ask().given;
+  assert.ok(again > two);
+  cv('t.cv-a', 'close');
+  assert.deepEqual(ask().asked, []);
 });
 
 // ---- 虚拟麦克风(ctx.virtualMic) ----

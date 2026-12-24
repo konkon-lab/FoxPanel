@@ -544,7 +544,7 @@ test('显卡设备丢了：断开，按探测间隔重连', () => {
   const a = r.acquire('a.one');
   a.desire({ layers: [{ key: 'p', source: { panel: 'x.panel' }, place: { space: 'standing', mat: HEAD }, meters: 1, shown: true }] });
   r.frame();
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '77', width: 10, height: 10 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '77', width: 10, height: 10, repaint: 0 });
   const gpu = r.backend.gpuNow;
   assert.ok(gpu);
   gpu.lost = true;
@@ -598,7 +598,7 @@ test('动作清单：装着的组件变了、清单变了时断开、归还持�
   const a = r.acquire('a.one');
   a.desire({ layers: [{ key: 'p', source: { panel: 'x.panel' }, place: { space: 'standing', mat: HEAD }, meters: 1, shown: true }] });
   r.frame();
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '7', width: 4, height: 4 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '7', width: 4, height: 4, repaint: 0 });
   assert.equal(r.backend.vrs.length, 1);
   const two = writeActions(r.dir, 'b.two', simpleActions('two'));
   const one = { component: 'a.one', dir: path.join(r.dir, 'a.one') };
@@ -623,7 +623,7 @@ test('收尾：收到 stop 时断开、放掉全部组件的段，手里的帧�
   const a = r.acquire('a.one');
   a.desire({ layers: [{ key: 'p', source: { panel: 'x.panel' }, place: { space: 'standing', mat: HEAD }, meters: 1, shown: true }] });
   r.frame();
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 3, handle: '9', width: 4, height: 4 });
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 3, handle: '9', width: 4, height: 4, repaint: 0 });
   const closed = r.ipc.closed.length;
   r.runtime.receive({ t: 'stop' });
   assert.ok(r.runtime.done);
@@ -649,8 +649,10 @@ test('主线程的消息收窄：缺字段、类型不对的为 null', () => {
   assert.deepEqual(toRuntimeOf({ t: 'release', component: 'a.b', lease: 2, pid: 3 }), { t: 'release', component: 'a.b', lease: 2, pid: 3 });
   assert.equal(toRuntimeOf({ t: 'release', component: 'a.b', pid: 3 }), null);
   assert.equal(toRuntimeOf({ t: 'release', component: 'a.b', lease: 2 }), null);
-  assert.deepEqual(toRuntimeOf({ t: 'frame', id: 'p', seq: 1, handle: '5', width: 2, height: 3 }), { t: 'frame', id: 'p', seq: 1, handle: '5', width: 2, height: 3 });
-  assert.equal(toRuntimeOf({ t: 'frame', id: 'p', seq: 1, handle: 5, width: 2, height: 3 }), null);
+  const frame = { t: 'frame', id: 'p', seq: 1, handle: '5', width: 2, height: 3, repaint: 7 };
+  assert.deepEqual(toRuntimeOf(frame), frame);
+  assert.equal(toRuntimeOf({ ...frame, handle: 5 }), null);
+  assert.equal(toRuntimeOf({ ...frame, repaint: undefined }), null);
   assert.equal(toRuntimeOf({ t: 'fragments', fragments: [{ component: 'a' }] }), null);
   assert.deepEqual(toRuntimeOf({ t: 'stop' }), { t: 'stop' });
   assert.equal(toRuntimeOf({ t: 'what' }), null);

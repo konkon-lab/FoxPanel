@@ -40,6 +40,7 @@ table LayerState {
   height:uint32;
   span:float;
   shown:bool;
+  repaint:uint32;
 }
 
 table Frame {

@@ -110,7 +110,7 @@ const FRAME: XrFrame = {
   },
   controllers: { left: { index: 3, model: 'knuckles_left', tip: [1, 0, 0, 0, 0, 1, 0, 0.25, 0, 0, 1, -0.5] }, right: null },
   actions: { '/actions/main/in/Click': { left: { bound: true, down: true, changed: true, x: 0, y: 0, origin: 7 }, right: { bound: false, down: false, changed: false, x: 0.5, y: -0.25, origin: 0 } } },
-  layers: { keyboard: { width: 1024, height: 512, span: 0.75, shown: true } },
+  layers: { keyboard: { width: 1024, height: 512, span: 0.75, shown: true, repaint: 5 } },
 };
 
 test('快照编码后解码不变', () => {

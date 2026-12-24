@@ -77,6 +77,7 @@ export type PanelRequest =
   // 开 component 自己的画布页面：entry 是它包里的入口路径，后四项见 CanvasShape
   | { t: 'pnCanvas'; component: string; entry: string; width: number; height: number; scale: number; fps: number }
   | { t: 'pnResize'; component: string; id: string; width: number; height: number }   // 改画布页面的宽高(CSS 像素)；面板页面不认
+  | { t: 'pnRepaint'; component: string; id: string; request: number }   // 让画布页面重画一帧，request 是这次请求的编号(大于 0，逐次递增)；面板页面不认
   | { t: 'pnClose'; component: string; id: string; linger: boolean }   // linger = 页面保留并进入保留期(组件停用)，否则销毁
   | { t: 'pnRelease'; component: string; id: string; seq: number }     // 这一帧用完了
   | { t: 'pnInput'; component: string; id: string; event: PanelInput }
@@ -151,7 +152,7 @@ export const ENVELOPES = {
   storage: { part: 'host', sender: true, req: true, stopping: true },
   log: { part: 'host', sender: true, stopping: true }, exception: { part: 'host', sender: true, stopping: true },
   diagnostics: { part: 'diagnostics', sender: true }, status: { part: 'status', sender: true }, state: { part: 'state', sender: true },
-  pnOpen: PAGES, pnCanvas: PAGES, pnResize: PAGES, pnClose: PAGES, pnRelease: PAGES, pnInput: PAGES, pnPaint: PAGES, pnFps: PAGES,
+  pnOpen: PAGES, pnCanvas: PAGES, pnResize: PAGES, pnRepaint: PAGES, pnClose: PAGES, pnRelease: PAGES, pnInput: PAGES, pnPaint: PAGES, pnFps: PAGES,
   setOn: { part: 'app', sender: true }, clipRead: { part: 'app', req: true }, clipWrite: { part: 'app' },
   vmBegin: { part: 'virtualMic', sender: true, req: true }, vmAudio: MIC, vmEnd: MIC, vmCancel: MIC, vmForget: MIC,
   rvServe: RELAY, rvClose: RELAY, rvState: RELAY, rvUse: { part: 'relay' }, rvEvery: { part: 'relay' }, rvCall: RELAY, rvResult: { part: 'relay', req: true },

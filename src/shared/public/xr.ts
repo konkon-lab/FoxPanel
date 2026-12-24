@@ -52,12 +52,14 @@ export interface XrOptions {
 export type XrSession = 'off' | 'tracking';
 
 // 本组件的一个悬浮层这一帧的情况：纹理里画面的像素(页面的帧复制进纹理之后才有，之前为 0；换了大小的帧复制完之前是上一帧的)、
-// 实际宽度(米)、SteamVR 里显示着没有
+// 实际宽度(米)、SteamVR 里显示着没有、纹理里的画面属于哪次重画请求(CanvasFeed.repaint 返回的编号；收到请求之后页面交出的帧完整复制进纹理后才报，
+// 没有请求过、来源不是画布页面时为 0)
 export interface XrLayerState {
   width: number;
   height: number;
   span: number;
   shown: boolean;
+  repaint: number;
 }
 
 // 每帧的快照

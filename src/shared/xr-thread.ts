@@ -68,8 +68,9 @@ export type ToRuntime =
   // 组件进程退出了：这个进程里尚未放掉的取用均不再有效
   | { t: 'left'; pid: number }
   | { t: 'fragments'; fragments: XrFragment[] }                    // 装着的组件变了
-  // 页面的一帧：id 是页面 id(面板 id，或画布页面的「组件 id/入口路径」)，handle 是共享纹理的 NT 句柄(本进程里的，十进制)
-  | { t: 'frame'; id: string; seq: number; handle: string; width: number; height: number }
+  // 页面的一帧：id 是页面 id(面板 id，或画布页面的「组件 id/入口路径」)，handle 是共享纹理的 NT 句柄(本进程里的，十进制)，
+  // repaint 是交出这一帧时最近一次重画请求的编号(见 CanvasFeed.repaint)，没有请求过时为 0
+  | { t: 'frame'; id: string; seq: number; handle: string; width: number; height: number; repaint: number }
   | { t: 'gone'; id: string }                                      // 页面没了，它的帧不会再来
   | { t: 'stop' };                                                 // 收尾后退出
 

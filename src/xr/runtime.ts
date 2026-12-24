@@ -140,8 +140,8 @@ export function toRuntimeOf(raw: unknown): ToRuntime | null {
       return fragments ? { t: 'fragments', fragments } : null;
     }
     case 'frame':
-      return isText(raw['id']) && isCount(raw['seq']) && isText(raw['handle']) && isCount(raw['width']) && isCount(raw['height'])
-        ? { t: 'frame', id: raw['id'], seq: raw['seq'], handle: raw['handle'], width: raw['width'], height: raw['height'] } : null;
+      return isText(raw['id']) && isCount(raw['seq']) && isText(raw['handle']) && isCount(raw['width']) && isCount(raw['height']) && isCount(raw['repaint'])
+        ? { t: 'frame', id: raw['id'], seq: raw['seq'], handle: raw['handle'], width: raw['width'], height: raw['height'], repaint: raw['repaint'] } : null;
     case 'gone':
       return isText(raw['id']) ? { t: 'gone', id: raw['id'] } : null;
     case 'stop':
@@ -221,7 +221,7 @@ export class Runtime {
         for (const c of [...this.clients.values()]) if (c.pid === m.pid) this.drop(c.component, 'its process exited');
         return;
       case 'fragments': return this.setFragments(m.fragments);
-      case 'frame': return this.frame(m.id, m.seq, m.handle, m.width, m.height);
+      case 'frame': return this.frame(m);
       case 'gone':
         this.feeds.get(m.id)?.gone();
         return;
@@ -313,7 +313,8 @@ export class Runtime {
     return path.join(this.start.dataDir, 'xr');
   }
 
-  private frame(id: string, seq: number, handle: string, width: number, height: number): void {
+  // 主线程交来的一帧：没有悬浮层引用该页面、句柄不是数时立即归还
+  private frame({ id, seq, handle, width, height, repaint }: Extract<ToRuntime, { t: 'frame' }>): void {
     const feed = this.feeds.get(id);
     let h: bigint | null = null;
     try {
@@ -323,7 +324,7 @@ export class Runtime {
       this.deps.post({ t: 'release', id, seq });
       return;
     }
-    feed.hold({ seq, handle: h, width, height });
+    feed.hold({ seq, handle: h, width, height, repaint });
   }
 
   // 收尾：断开(拆悬浮窗口、放掉显卡设备、结束连接)、放掉各组件的段，之后的消息不处理。主线程发来 stop 时、线程出了没接住的错误要退出时调用。
