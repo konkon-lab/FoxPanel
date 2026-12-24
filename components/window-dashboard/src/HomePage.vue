@@ -101,7 +101,7 @@ h1 {
   font-size: 14px;
   font-weight: 600;
 }
-/* 左列最下面的空位：不画出来，只占高度(284px，和右列的翻译、语音卡对齐) */
+/* 左列底部的固定留白：高 284px，不显示 */
 .spare {
   flex: none;
   min-height: 284px;
