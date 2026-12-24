@@ -90,7 +90,7 @@ export default defineMessages({
     'usage.week': '최근 7일',
     'usage.month': '이번 달',
     'usage.none': '아직 사용량이 없습니다',
-    'usage.estimate': '요금은 각 구성 요소의 가격표로 추정한 값이며, 정확한 금액은 제공업체 청구서를 확인하세요',
+    'usage.estimate': '요금은 각 컴포넌트의 가격표로 추정한 값이며, 정확한 금액은 제공업체 청구서를 확인하세요',
     'usage.title': '사용량',
     'cost.comma': ', ',
     'cost.daily': '일평균',

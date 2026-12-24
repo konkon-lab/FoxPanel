@@ -11,5 +11,5 @@ export const TEXT = {
   'zh-Hant': { candidates: '缺少候選欄元件', textfield: '缺少輸入框元件', layout: '缺少鍵盤配置元件' },
   ja: { candidates: '候補バーコンポーネントがありません', textfield: '入力欄コンポーネントがありません', layout: 'キー配列コンポーネントがありません' },
   en: { candidates: 'No candidate bar component', textfield: 'No text field component', layout: 'No keyboard layout component' },
-  ko: { candidates: '후보 막대 구성 요소가 없습니다', textfield: '입력란 구성 요소가 없습니다', layout: '키 배열 구성 요소가 없습니다' },
+  ko: { candidates: '후보 막대 컴포넌트가 없습니다', textfield: '입력란 컴포넌트가 없습니다', layout: '키 배열 컴포넌트가 없습니다' },
 } satisfies Record<UiLang, Record<RequiredSlot, string>>;
