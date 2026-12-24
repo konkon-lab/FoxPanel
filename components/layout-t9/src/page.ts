@@ -248,7 +248,7 @@ export default {
         const shown = packs.length === 2 ? packs : [current];
         lang.replaceChildren(pair(shown.map(p => [p.short, p.id === current.id] as const)), ...(packs.length > 2 ? [make('small', '', '▴')] : []));
         lang.disabled = packs.length < 2;
-        mode.replaceChildren(pair(current.modes.map(m => [m.key ?? [...ctx.i18n.text(m.label)][0] ?? '', m.id === kb.mode.id] as const)));
+        mode.replaceChildren(pair(current.modes.map(m => [ctx.i18n.text(m.key), m.id === kb.mode.id] as const)));
         mode.disabled = current.modes.length < 2;
         back.ariaLabel = ctx.i18n.text(TEXT.back);
         space.ariaLabel = ctx.i18n.text(TEXT.space);

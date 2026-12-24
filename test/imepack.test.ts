@@ -36,7 +36,11 @@ test('contributes.keyboard：缺省值、模式和键帽、韩文无需方案、
   assert.deepEqual(p.modes[0]!.switches, { simplification: false });
   assert.deepEqual(p.keycaps, { a: ['ㄚ'] });
   assert.deepEqual(schemasOf(p), ['jyut6ping3', 'jyutping_jp']);
-  assert.deepEqual(parseIme({ schema: 's' }, 'X').modes, [{ id: 'default', label: 'X' }]);
+  // 模式没写 key 时取名字的第一个字(每种界面语言各取一个)，没写 lang 时取语言的
+  assert.deepEqual(p.modes.map(m => [m.key, m.lang]), [[{ 'zh-Hant': '繁', en: 'T' }, 'yue'], ['j', 'yue']]);
+  const own = parseIme({ schema: 's', lang: 'zh-Hans', modes: [{ id: 'trad', key: ' 繁 ', lang: 'zh-Hant', label: { 'zh-Hans': '𠮷体' } }, { id: 'simp', label: { 'zh-Hans': '𠮷体' } }] }, 'X');
+  assert.deepEqual(own.modes.map(m => [m.key, m.lang]), [['繁', 'zh-Hant'], [{ 'zh-Hans': '𠮷' }, 'zh-Hans']]);
+  assert.deepEqual(parseIme({ schema: 's' }, 'X').modes, [{ id: 'default', label: 'X', key: 'X', lang: 'und' }]);
   const ko = parseIme({ engine: 'hangul', modes: [{ id: 'hangul', label: '한글' }] }, '두벌식');
   assert.equal(ko.schema, '');
   assert.deepEqual(schemasOf(ko), []);
@@ -45,10 +49,10 @@ test('contributes.keyboard：缺省值、模式和键帽、韩文无需方案、
 test('contributes.keyboard：组件名有几种语言时 short 取简体中文(没有取第一个)的第一个字，默认模式的名称与组件名一致', () => {
   const zh = parseIme({ schema: 's' }, { 'zh-Hans': '粤语', en: 'Cantonese' });
   assert.equal(zh.short, '粤');
-  assert.deepEqual(zh.modes, [{ id: 'default', label: { 'zh-Hans': '粤语', en: 'Cantonese' } }]);
+  assert.deepEqual(zh.modes, [{ id: 'default', label: { 'zh-Hans': '粤语', en: 'Cantonese' }, key: { 'zh-Hans': '粤', en: 'C' }, lang: 'und' }]);
   const ru = parseIme({ schema: 's' }, { en: 'Russian' });
   assert.equal(ru.short, 'R');
-  assert.deepEqual(ru.modes, [{ id: 'default', label: { en: 'Russian' } }]);
+  assert.deepEqual(ru.modes, [{ id: 'default', label: { en: 'Russian' }, key: { en: 'R' }, lang: 'und' }]);
 });
 
 test('contributes.keyboard：hangul 引擎未指定 keycaps 时键帽显示两套式字母，已指定时使用指定值', () => {

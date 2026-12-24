@@ -55,8 +55,8 @@ const keycaps = computed(() => {
   return out;
 });
 const cap = (k: KeyDef): [string, string] | undefined => (k.letter ? keycaps.value.get(k.letter) : undefined);
-// 模式键上的字：模式指定了 key 时使用该值，否则取名称的第一个字
-const modeKeys = computed(() => pack.value.modes.map(m => ({ id: m.id, key: m.key ?? [...ctx.i18n.text(m.label)][0] ?? '', cur: m.id === mode.value.id })));
+// 模式键上各模式的字
+const modeKeys = computed(() => pack.value.modes.map(m => ({ id: m.id, key: ctx.i18n.text(m.key), cur: m.id === mode.value.id })));
 
 const langPair = computed(() => kb.packs.length === 2);
 const langKeys = computed(() => kb.packs.map(p => ({ id: p.id, short: p.short, lang: p.lang, cur: p.id === pack.value.id })));

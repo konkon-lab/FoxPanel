@@ -123,7 +123,7 @@ const JA = pack('ja', {
 const KO = pack('ko', { engine: 'hangul', modes: [{ id: 'hangul', label: '한글' }, { id: 'hanja', label: '한자' }] });
 // 外接输入引擎的提供方和它的一种语言
 const ENGINE = 'test.engine';
-const EXT: ImePack = { id: `${ENGINE}:pinyin`, engine: 'external', name: '外接', short: '外', lang: 'zh-Hans', layout: 'a.keys', layoutName: 'full-keys', modes: [{ id: 'default', label: '外接' }] };
+const EXT: ImePack = { id: `${ENGINE}:pinyin`, engine: 'external', name: '外接', short: '外', lang: 'zh-Hans', layout: 'a.keys', layoutName: 'full-keys', modes: [{ id: 'default', label: '外接', key: '外', lang: 'zh-Hans' }] };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-ime-'));
 const hanjaFile = path.join(tmp, 'hanja.txt');

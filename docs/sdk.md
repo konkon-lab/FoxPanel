@@ -984,6 +984,7 @@ ctx.on('kb/change', state => { … });
 | `candidates` | 候选 `{ index, text }[]`；`index` 是选它时交回去的标识 |
 | `candidatesNext` | 候选没给全时，往后续取(`candidateSlice`)传的位置；`null` 是给全了。状态里的候选是开头一段，rime 的语言最多 200 个 |
 | `lang` `packs` | 当前语言 id、开着的语言(按顺序；语言组件的在前，外接输入引擎的在后)。语言的 `engine` 是 `rime`、`hangul` 或 `external`，`external` 的没有 `schema`、`enter`、`latin` |
+| `pack` `mode` | 当前语言、它当前的模式。模式的 `key` 是模式键上的字，写法同名字，用 `ctx.i18n.text` 取；`lang` 是输入的文字的语言(BCP 47)，用来选字体。两项都有值，清单里没写时由输入法组件补全 |
 | `dictating` `dictation` `canDictate` | 语音输入中、语音输入的半句、语音输入是否可用(远程服务 `dictation` 有生效的提供方并且它发布了状态) |
 | `idleKey` | 输入框空着时最近一次按下的退格或方向键 `{ seq, key, repeat }`(`IdleKeyNotice`)，一次都没按过是 `null`；用法见[输入框空着时的按键](#输入框空着时的按键) |
 | `outputs` | 装着的发送目标(清单 `provides` 里有 `output` 的组件) `{ id, name, on }[]`，`on` 是组件的开关；和它登记没登记无关 |

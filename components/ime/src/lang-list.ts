@@ -3,7 +3,7 @@
 
 import type { ImePack, KeyboardEngineInput } from '@konkon-lab/foxpanel-sdk';
 import { externalId } from './external.ts';
-import { layoutOf, type Lang, type LayoutMatch, type LayoutOffer } from './imepack.ts';
+import { layoutOf, onlyMode, type Lang, type LayoutMatch, type LayoutOffer } from './imepack.ts';
 
 // 从应用信息读出的部分
 export interface LangSources {
@@ -67,7 +67,7 @@ export class LangList {
     const layout = provider !== null && inputs.length > 0 ? this.layoutFor(provider) : null;
     if (provider === null || !layout) return [];
     return inputs.map(({ id, name, short, lang }) => ({
-      id: externalId(provider, id), engine: 'external', name, short, lang, layout: layout.id, layoutName: layout.name, modes: [{ id: 'default', label: name }],
+      id: externalId(provider, id), engine: 'external', name, short, lang, layout: layout.id, layoutName: layout.name, modes: [onlyMode(name, lang)],
     }));
   }
 

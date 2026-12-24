@@ -38,8 +38,17 @@ export function layoutOf(requires: readonly string[], layouts: readonly LayoutOf
 // 一种语言都没有时用：直接打字母
 export const FALLBACK_PACK: ImePack = {
   id: '', name: 'ABC', short: 'A', lang: 'en', engine: 'rime', schema: '', enter: 'raw', latin: false, layout: '', layoutName: '',
-  modes: [{ id: 'direct', direct: true, label: 'ABC' }],
+  modes: [{ id: 'direct', direct: true, label: 'ABC', key: 'A', lang: 'en' }],
 };
+
+// 每种语言的文字各取第一个字
+function firstChar(t: Labels): Labels {
+  const first = (s: string): string => [...s][0] ?? '';
+  return typeof t === 'string' ? first(t) : Object.fromEntries(Object.entries(t).map(([locale, s]) => [locale, first(s)]));
+}
+
+// 只有一种模式的语言的那个模式：名称与语言一致
+export const onlyMode = (name: Labels, lang: string): PackMode => ({ id: 'default', label: name, key: firstChar(name), lang });
 
 // 该语言的当前模式：未保存或无法识别时使用第一个
 export function modeOf(pack: ImePack, modes: Readonly<Record<string, string>>): PackMode {
@@ -84,7 +93,7 @@ function schemaId(s: string): string {
   return s;
 }
 
-// 检查清单的 contributes.keyboard(方案文件在不在由 langs.ts 查)；name = 组件名，用于补全 short 和默认模式；校验失败时抛出带原因的 Error
+// 检查清单的 contributes.keyboard(方案文件在不在由 langs.ts 查)；name = 组件名，用于补全 short 和没有写 modes 时的模式；校验失败时抛出带原因的 Error
 export function parseIme(raw: unknown, name: Text): ImeDef {
   const at = 'contributes.keyboard.';
   if (!isObject(raw)) throw new Error('contributes.keyboard 必须为对象');
@@ -95,32 +104,32 @@ export function parseIme(raw: unknown, name: Text): ImeDef {
   if (!short || [...short].length > 4) throw new Error('contributes.keyboard.short 须为 1–4 个字符');
   const modesRaw = raw['modes'] ?? [];
   if (!Array.isArray(modesRaw)) throw new Error('contributes.keyboard.modes 必须为列表');
-  const modes = modesRaw.map((m: unknown, i) => parseMode(m, i));
+  const lang = opt(raw, 'lang', at) ?? 'und';
+  const modes = modesRaw.map((m: unknown, i) => parseMode(m, i, lang));
   if (new Set(modes.map(m => m.id)).size !== modes.length) throw new Error('contributes.keyboard.modes 里有重复的 id');
   const enter = opt(raw, 'enter', at) ?? 'raw';
   if (enter !== 'raw' && enter !== 'rime') throw new Error('contributes.keyboard.enter 只能是 raw 或 rime');
   const latin = raw['latin'] ?? false;
   if (typeof latin !== 'boolean') throw new Error('contributes.keyboard.latin 必须为 true / false');
   const def: ImeDef = {
-    short, schema, enter, latin, engine, lang: opt(raw, 'lang', at) ?? 'und',
-    modes: modes.length ? modes : [{ id: 'default', label: name }],
+    short, schema, enter, latin, engine, lang,
+    modes: modes.length ? modes : [onlyMode(name, lang)],
   };
   if (raw['keycaps'] !== undefined) def.keycaps = parseKeycaps(raw['keycaps']);
   else if (engine === 'hangul') def.keycaps = HANGUL_KEYS;
   return def;
 }
 
-function parseMode(m: unknown, i: number): PackMode {
+// packLang = 语言的文字语言：模式没写 lang 时用它；没写 key 时取名字的第一个字
+function parseMode(m: unknown, i: number, packLang: string): PackMode {
   const at = `contributes.keyboard.modes 第 ${i + 1} 个`;
   if (!isObject(m)) throw new Error(`${at}不是对象`);
   const id = str(m, 'id', at);
   if (!MODE_ID.test(id)) throw new Error(`${at}的 id 无效`);
-  const mode: PackMode = { id, label: parseLabels(m['label'], at) };
-  const key = opt(m, 'key', at);
-  if (key !== undefined) {
-    if (!key.trim() || [...key.trim()].length > 2) throw new Error(`${at}的 key 须为 1–2 个字符`);
-    mode.key = key.trim();
-  }
+  const label = parseLabels(m['label'], at);
+  const key = opt(m, 'key', at)?.trim();
+  if (key !== undefined && (!key || [...key].length > 2)) throw new Error(`${at}的 key 须为 1–2 个字符`);
+  const mode: PackMode = { id, label, key: key ?? firstChar(label), lang: opt(m, 'lang', at) ?? packLang };
   const schema = opt(m, 'schema', at);
   if (schema !== undefined) mode.schema = schemaId(schema);
   const sw = m['switches'];
@@ -137,8 +146,6 @@ function parseMode(m: unknown, i: number): PackMode {
     if (output !== 'composition' && output !== 'katakana') throw new Error(`${at}的 output 只能是 composition 或 katakana`);
     mode.output = output;
   }
-  const lang = opt(m, 'lang', at);
-  if (lang !== undefined) mode.lang = lang;
   return mode;
 }
 

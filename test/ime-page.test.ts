@@ -78,7 +78,7 @@ function rig(): Rig {
 }
 
 const keyboard = (patch: Partial<KeyboardState> = {}): KeyboardState => ({ ...EMPTY_KEYBOARD, status: 'ready', ...patch });
-const EN = { ...EMPTY_KEYBOARD.pack, id: 'test.en', short: 'EN', lang: 'en', modes: [{ id: 'letter', label: 'Letters', direct: true }] };
+const EN = { ...EMPTY_KEYBOARD.pack, id: 'test.en', short: 'EN', lang: 'en', modes: [{ id: 'letter', label: 'Letters', key: 'L', lang: 'en', direct: true }] };
 
 test('输入法的页面部分：订阅远程服务 keyboard 并提供 kb；状态到之前是空状态', () => {
   const r = rig();

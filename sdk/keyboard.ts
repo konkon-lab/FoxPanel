@@ -11,21 +11,22 @@ export type UiLang = Locale;
 // 键盘上的名字：写法和缺语言时的回退同 Text
 export type Labels = Text;
 
+// 一种语言的一个模式。语言组件的清单里 key、lang 可以不写，输入法组件读取时补全
 export interface PackMode {
   id: string;
   label: Labels;
-  key?: string;                        // 模式键上的字，默认取名字的第一个字
+  key: Labels;                         // 模式键上的字；清单里写的是一个字符串，没写时是名字(每种语言的)的第一个字
+  lang: string;                        // 这个模式的文字语言(BCP 47)，选字体用；清单里没写时是语言的
   schema?: string;                     // 这个模式用的 rime 方案，默认用语言的
   switches?: Record<string, boolean>;  // 选方案后设的 rime 开关
   direct?: boolean;                    // 不经过输入法，直接打字母
   output?: 'composition' | 'katakana'; // 不出候选，上屏输入串(katakana = 换成片假名)
-  lang?: string;                       // 这个模式的文字语言(选字体)，默认用语言的
 }
 
 // 一种语言在键盘上的样子
 export interface PackFace {
   short: string;              // 语言键上的字
-  lang: string;               // 文字语言(BCP 47)，选字体用
+  lang: string;               // 文字语言(BCP 47)；输入中的文字用当前模式的 lang
   modes: PackMode[];          // 至少一个
   keycaps?: Record<string, readonly [string, string?]>;   // 字母键上印的字 [平时, Shift]
 }

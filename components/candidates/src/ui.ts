@@ -1,4 +1,4 @@
-// 候选栏和展开的候选共用的：展开开关、字形用的输入语言、数一行(一页)放得下几个。
+// 候选栏和展开的候选共用的：展开开关、字体取决于哪几项、数一行(一页)放得下几个。
 
 import type { KeyboardState } from '@konkon-lab/foxpanel-sdk';
 import { reactive } from 'vue';
@@ -8,11 +8,8 @@ export const ui = reactive({
   expanded: false,     // 候选展开
 });
 
-// 输入语言(模式自己的优先，如繁体)：候选栏和展开的候选将其写入自身元素的 lang，字形随之变化
-export const inputLang = (kb: Pick<KeyboardState, 'mode' | 'pack'>): string => kb.mode.lang ?? kb.pack.lang;
-
-// 候选的字体随输入语言和界面语言而定：任一项变化时，重新测量一行、一页可容纳的候选数
-export const fontKey = (kb: Pick<KeyboardState, 'mode' | 'pack' | 'uiLang'>): string => `${inputLang(kb)} ${kb.uiLang}`;
+// 候选的字体随输入语言(当前模式的 lang)和界面语言而定：任一项变化时，重新测量一行、一页可容纳的候选数
+export const fontKey = (kb: Pick<KeyboardState, 'mode' | 'uiLang'>): string => `${kb.mode.lang} ${kb.uiLang}`;
 
 // 键盘状态里这一批候选的目录；只读状态里候选的两项，别的项变了不重建
 export const bookOf = (kb: Pick<KeyboardState, 'candidates' | 'candidatesNext'>, read: ReadCandidates): CandidateBook =>

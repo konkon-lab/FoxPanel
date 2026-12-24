@@ -533,7 +533,8 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   await h.engine('a.engine', { inputs: [...inputs, { id: 'Bad Id', name: 'x', short: 'x', lang: 'en' }, 5, { ...inputs[0], name: '重复' }], update: null });
   assert.deepEqual(h.last.packs.map(p => [p.id, p.engine, p.layout]), [['test.zh', 'rime', 'test.keys'], ['a.engine:pinyin', 'external', 'test.keys']]);
   assert.deepEqual(h.last.packs[1], {
-    id: 'a.engine:pinyin', engine: 'external', name: '外接拼音', short: '外', lang: 'zh-Hans', layout: 'test.keys', layoutName: 'full-keys', modes: [{ id: 'default', label: '外接拼音' }],
+    id: 'a.engine:pinyin', engine: 'external', name: '外接拼音', short: '外', lang: 'zh-Hans', layout: 'test.keys', layoutName: 'full-keys',
+    modes: [{ id: 'default', label: '外接拼音', key: '外', lang: 'zh-Hans' }],
   });
   // 同一份语言再发布：不推新状态
   const count = h.states.length;

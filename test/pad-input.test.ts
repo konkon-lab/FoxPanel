@@ -134,7 +134,7 @@ test('画面：没有启用九宫格语言或输入法未就绪时输入栏显�
 
 // 一种语言：所用的布局名、rime 方案
 const pack = (id: string, layoutName: string, schema = 'clover'): ImePack => ({
-  id, name: id, layout: `${layoutName}.a`, layoutName, short: id, lang: 'zh-Hans', modes: [{ id: '', label: id }], engine: 'rime', schema, enter: 'rime', latin: false,
+  id, name: id, layout: `${layoutName}.a`, layoutName, short: id, lang: 'zh-Hans', modes: [{ id: '', label: id, key: '', lang: 'zh-Hans' }], engine: 'rime', schema, enter: 'rime', latin: false,
 });
 
 test('语言：进入时切换到九宫格语言，退出时切回；已是九宫格语言、没有启用九宫格语言时不切换', () => {
@@ -289,7 +289,7 @@ test('主进程部分：程序再次启动时，原来的语言由尚未登记�
 });
 
 test('九宫格语言：按布局名 t9-keys 查找，与 rime 方案和输入引擎无关；当前语言是其中一种时为它，否则为第一种；一种都没有时为 null', () => {
-  const outside: ImePack = { id: 'x.engine:nine', name: '九', layout: 'a.nine', layoutName: T9_KEYS, short: '九', lang: 'zh-Hans', modes: [{ id: 'default', label: '九' }], engine: 'external' };
+  const outside: ImePack = { id: 'x.engine:nine', name: '九', layout: 'a.nine', layoutName: T9_KEYS, short: '九', lang: 'zh-Hans', modes: [{ id: 'default', label: '九', key: '九', lang: 'zh-Hans' }], engine: 'external' };
   const packs = [pack('a.zh', 'full-keys', 't9_pinyin'), pack('a.t9', T9_KEYS), outside];
   assert.deepEqual(['a.zh', 'a.t9', outside.id, ''].map(lang => t9Of(packs, lang)?.id), ['a.t9', 'a.t9', outside.id, 'a.t9']);
   assert.equal(t9Of(packs.slice(0, 1), 'a.zh'), null);

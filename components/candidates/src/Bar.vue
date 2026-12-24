@@ -5,7 +5,7 @@ import { useCtx, useWords } from '../../_shared/vue.ts';
 import { TEXT } from './words.ts';
 import KbIcon from '../../_shared/Icon.vue';
 import type { CandidateBook } from './book.ts';
-import { countFit, fontKey, inputLang, ui } from './ui.ts';
+import { countFit, fontKey, ui } from './ui.ts';
 
 // currentBook = 这一刻的候选目录
 const props = defineProps<{ currentBook: () => CandidateBook }>();
@@ -41,7 +41,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="bar card" :lang="inputLang(kb)">
+  <div class="bar card" :lang="kb.mode.lang">
     <div ref="row" class="row">
       <button
         v-for="(c, i) in shown" :key="c.index" type="button" class="cand" :class="{ first: !book.row.turned && i === 0, hidden: i >= book.row.fit }"

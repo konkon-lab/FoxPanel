@@ -227,7 +227,7 @@ rime 有三个状态，由 rime 引擎(`engine-rime.ts`)自行更新，当前语
 
 已装的语言组件(开没开都算)有变时，`langs.ts` 将其同步至 rime 用户目录：
 
-1. 校验清单的 `contributes.keyboard`(`imepack.ts` 的 `parseIme`)，填充默认值：`short` 取名字的第一个字，`lang` 为 `und`，没写 `modes` 时是一个叫 `default` 的模式，`engine` 为 `hangul` 又没写 `keycaps` 时用两套式的键位。
+1. 校验清单的 `contributes.keyboard`(`imepack.ts` 的 `parseIme`)，填充默认值：`short` 取名字的第一个字，`lang` 为 `und`，没写 `modes` 时是一个叫 `default` 的模式，模式的 `key` 取名字(每种界面语言的)的第一个字、`lang` 取语言的，`engine` 为 `hangul` 又没写 `keycaps` 时用两套式的键位。
 2. 检查文件：用到的每个方案，`<方案>.schema.yaml` 要在组件的 `rime/` 或内置数据里；`rime/` 里的文件不能和程序自己的文件(上表四个，加 `default.yaml`、`installation.yaml`、`user.yaml`)、内置数据里的文件、别的语言的文件同名(不分大小写)；`rime/` 里不能有链接。
 3. 没通过的语言跳过，运行日志里记 `<id> skipped: 原因`。
 4. 通过的语言：`rime/` 里新的、内容变了的文件复制进用户目录，文件清单记进 `rime/lang-files.json`；删除清单里有、已装语言中不存在的文件，空出来的文件夹一起删。

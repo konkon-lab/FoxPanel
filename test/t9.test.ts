@@ -141,7 +141,7 @@ class FakeResizeObserver {
 
 // ---- 假的上下文 ----
 
-interface FakeMode { id: string; key?: string; label: Text }
+interface FakeMode { id: string; key: Text }
 interface FakePack { id: string; short: string; modes: FakeMode[] }
 type Action = { kind: string } & Record<string, unknown>;
 
@@ -151,9 +151,9 @@ interface Plugin {
   apply(ctx: unknown): void;
 }
 
-const PINYIN: FakePack = { id: 'yanuo.lang-zh', short: '拼', modes: [{ id: 'simplified', label: '简体' }, { id: 'traditional', label: '繁体' }] };
-const T9: FakePack = { id: 'yanuo.lang-t9', short: '九', modes: [{ id: 'simplified', key: '简', label: '简体' }, { id: 'traditional', key: '繁', label: '繁体' }] };
-const ENGLISH: FakePack = { id: 'yanuo.lang-en', short: 'EN', modes: [{ id: 'word', label: 'Word' }] };
+const PINYIN: FakePack = { id: 'yanuo.lang-zh', short: '拼', modes: [{ id: 'simplified', key: { 'zh-Hans': '简', en: 'S' } }, { id: 'traditional', key: { 'zh-Hans': '繁', en: 'T' } }] };
+const T9: FakePack = { id: 'yanuo.lang-t9', short: '九', modes: [{ id: 'simplified', key: '简' }, { id: 'traditional', key: '繁' }] };
+const ENGLISH: FakePack = { id: 'yanuo.lang-en', short: 'EN', modes: [{ id: 'word', key: 'W' }] };
 
 interface Board {
   doc: FakeDocument;

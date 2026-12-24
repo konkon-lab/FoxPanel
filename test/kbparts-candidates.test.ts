@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { reactive, watch } from 'vue';
-import type { CandidateItem, KeyboardState } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, ImePack, KeyboardState } from '@konkon-lab/foxpanel-sdk';
 import { CandidateBook, type ReadCandidates } from '../components/candidates/src/book.ts';
-import { bookOf, countFit, fontKey, inputLang } from '../components/candidates/src/ui.ts';
+import { bookOf, countFit, fontKey } from '../components/candidates/src/ui.ts';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { applySnapshot } from '../src/panel/relay.ts';
 
@@ -111,7 +111,7 @@ test('续取：续取进行中再次请求时等待同一次结果；位置未�
 test('候选栏：候选或续取位置变化时更换目录，输入语言或界面语言变化时需重新测量；仅文字变化时均不更新', () => {
   const pack = { ...EMPTY_KEYBOARD.pack, id: 'zh', lang: 'zh-Hans' };
   const base: KeyboardState = {
-    ...EMPTY_KEYBOARD, lang: 'zh', packs: [pack], pack, mode: { id: 'simplified', label: '简体' },
+    ...EMPTY_KEYBOARD, lang: 'zh', packs: [pack], pack, mode: { id: 'simplified', label: '简体', key: '简', lang: 'zh-Hans' },
     composition: 'ni', candidates: [{ index: 0, text: '你' }, { index: 1, text: '尼' }],
   };
   // 宿主每次推来的都是结构化克隆出来的新对象
@@ -135,21 +135,14 @@ test('候选栏：候选或续取位置变化时更换目录，输入语言或�
   // 界面语言：输入语言无专用字体时候选采用界面语言的字体
   assert.deepEqual(changes({ uiLang: 'ja' }), [false, true]);
   assert.deepEqual(changes({ uiLang: 'ja', text: 'abc' }), [false, false]);
-  // 输入语言：模式自己的，没有时是语言包的
-  assert.deepEqual(changes({ uiLang: 'ja', mode: { id: 'traditional', label: '繁体', lang: 'zh-Hant' } }), [false, true]);
-  const en = { ...pack, id: 'en', lang: 'en' };
-  const english = { uiLang: 'ja', lang: 'en', packs: [pack, en], pack: en } satisfies Partial<KeyboardState>;
+  // 输入语言：当前模式的
+  assert.deepEqual(changes({ uiLang: 'ja', mode: { id: 'traditional', label: '繁体', key: '繁', lang: 'zh-Hant' } }), [false, true]);
+  const en: ImePack = { ...pack, id: 'en', lang: 'en', modes: [{ id: 'word', label: 'Word', key: 'W', lang: 'en' }] };
+  const english = { uiLang: 'ja', lang: 'en', packs: [pack, en], pack: en, mode: en.modes[0]! } satisfies Partial<KeyboardState>;
   assert.deepEqual(changes(english), [false, true]);
   assert.deepEqual(changes({ ...english, candidates: [{ index: 0, text: '你' }] }), [true, false]);
   assert.deepEqual(changes({ ...english, candidates: [{ index: 0, text: '你' }], candidatesNext: 0 }), [true, false]);
   for (const stop of stops) stop();
-});
-
-test('候选栏：输入语言是模式自己的，没有时是语言包的；没有输入状态时是 und', () => {
-  const pack = { ...EMPTY_KEYBOARD.pack, id: 'zh', lang: 'zh-Hans' };
-  assert.equal(inputLang({ pack, mode: { id: 'simplified', label: '简体' } }), 'zh-Hans');
-  assert.equal(inputLang({ pack, mode: { id: 'traditional', label: '繁体', lang: 'zh-Hant' } }), 'zh-Hant');
-  assert.equal(inputLang(EMPTY_KEYBOARD), 'und');
 });
 
 // 源码里组件模板的根元素那一行(模板里第一个标签)
@@ -159,9 +152,9 @@ function rootTag(file: string): string {
 }
 
 test('候选栏、展开的候选、输入框：各自把输入语言写进自己根元素的 lang(字形跟输入语言)，宿主不替它们设', () => {
-  assert.equal(rootTag('candidates/src/Bar.vue'), '<div class="bar card" :lang="inputLang(kb)">');
-  assert.equal(rootTag('candidates/src/More.vue'), '<div class="more card" :lang="inputLang(kb)">');
-  assert.equal(rootTag('textfield/src/TextField.vue'), '<div class="field card" :lang="kb.mode.lang ?? kb.pack.lang">');
+  assert.equal(rootTag('candidates/src/Bar.vue'), '<div class="bar card" :lang="kb.mode.lang">');
+  assert.equal(rootTag('candidates/src/More.vue'), '<div class="more card" :lang="kb.mode.lang">');
+  assert.equal(rootTag('textfield/src/TextField.vue'), '<div class="field card" :lang="kb.mode.lang">');
   // 页面宿主只给根元素和弹层设界面语言，不读输入状态
   const source = (name: string): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'panel', name), 'utf8');
   assert.match(source('look.ts'), /el\.lang = look\.locale;/);
