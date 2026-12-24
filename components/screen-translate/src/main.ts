@@ -1,4 +1,4 @@
-// 截图翻译(主进程部分)：两只手柄框出画面的一块，截下那只眼的图像，在本机识别文字，交给生效的翻译服务翻译，
+// 截图翻译(主进程部分)：两只手柄框出画面的一块，截下那只眼的图像，在本机识别文字，交给所选的翻译服务翻译，
 // 译文画在原文的位置上，结果也列在面板里。此处组装以下各部分：经 ctx.xr 的会话、截图流程、译文的悬浮层、
 // 识别文字的工作线程、模型文件、翻译服务、总线频道和状态。
 
@@ -13,7 +13,7 @@ import { loadLib } from '../../_shared/ffi.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ownName } from '../../_shared/own-name.ts';
 import { readModelsOp } from '../../_shared/pack-state.ts';
-import { activeTranslator } from '../../_shared/translator-client.ts';
+import { chosenTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
 import { DRAWN, MODELS, OP, PROMPT, readDrawn, readOp, readPromptPatch, SHEET, SHEET_READY } from './channels.ts';
@@ -60,26 +60,24 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   let vacating: Promise<unknown> = Promise.resolve();   // 进行中的模型文件删除；没有时为已完成的 Promise
   let saving = Promise.resolve();         // 各份测距样本依次保存
 
-  const translator = activeTranslator(ctx, CACHE_SIZE);
+  const provider = String(ctx.config['provider'] ?? '');   // 所选翻译服务的组件 id，空 = 未选用
+  const translator = chosenTranslator(ctx, provider, CACHE_SIZE);
 
   const title = ownName(ctx);   // 状态栏项的名字
-  const state = (): Shared => {
-    const id = translator.provider;
-    return {
-      connected: session.connected,
-      shot: shot.state,
-      reader: settings.reader,
-      library: library.state(),
-      engineFault: port?.fault ?? (fs.existsSync(runtime) ? null : `${runtime} is missing`),
-      prompt,
-      promptIsDefault: prompt === DEFAULT_PROMPT,
-      translator: {
-        id,
-        name: ctx.app.info.components.find(c => c.id === id)?.name ?? null,
-        prompt: translator.state?.prompt ?? null,
-      },
-    };
-  };
+  const state = (): Shared => ({
+    connected: session.connected,
+    shot: shot.state,
+    reader: settings.reader,
+    library: library.state(),
+    engineFault: port?.fault ?? (fs.existsSync(runtime) ? null : `${runtime} is missing`),
+    prompt,
+    promptIsDefault: prompt === DEFAULT_PROMPT,
+    translator: {
+      id: provider || null,
+      name: ctx.app.info.components.find(c => c.id === provider)?.name ?? null,
+      prompt: translator.state?.prompt ?? null,
+    },
+  });
   const changed = (): void => {
     if (closed) return;
     ctx.state.set(state());
@@ -241,11 +239,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
         return null;
       }
     },
-    unavailable: () => {
-      const id = translator.provider;
-      if (id === null) return 'no translator is selected';
-      return translator.state === null ? `${id} is not running` : null;
-    },
+    unavailable: () => translator.fault,
     // 提示词仅提供给状态中声明支持提示词的翻译服务
     translate: (text, target) => translator.translate(text, target, translator.state?.prompt ? prompt : ''),
     after: (ms, run) => {

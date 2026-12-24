@@ -18,9 +18,9 @@ export const SHOT_FAULTS: readonly ShotFault[] = ['view', 'image', 'ocr', 'show'
 export type ItemStatus = 'pending' | 'done' | 'skipped' | 'failed';
 export const ITEM_STATUSES: readonly ItemStatus[] = ['pending', 'done', 'skipped', 'failed'];
 
-// 段落翻译失败的原因：long 过长；translator 无可用的翻译服务；error 翻译服务出错(detail 为错误信息)
-export type ItemFault = 'long' | 'translator' | 'error';
-export const ITEM_FAULTS: readonly ItemFault[] = ['long', 'translator', 'error'];
+// 段落翻译失败的原因：long 过长；unselected 未选用翻译服务；stopped 所选翻译服务未运行；error 翻译服务出错(detail 为错误信息)
+export type ItemFault = 'long' | 'unselected' | 'stopped' | 'error';
+export const ITEM_FAULTS: readonly ItemFault[] = ['long', 'unselected', 'stopped', 'error'];
 
 // 识别出的一段
 export interface Item {
@@ -40,8 +40,8 @@ export interface ShotState {
 
 export const IDLE_SHOT: ShotState = { phase: 'idle', fault: null, items: [], original: false };
 
-// 生效的翻译服务：id 是它的组件 id，name 是它的名字；没有生效的时都为 null。
-// prompt：是否使用提示词；无生效的翻译服务或其尚未发布状态时为 null
+// 所选的翻译服务：id 是它的组件 id，name 是它的名字(组件列表里没有时为 null)；未选用时都为 null。
+// prompt：是否使用提示词；未选用或它未运行时为 null
 export interface TranslatorInfo {
   id: string | null;
   name: Text | null;

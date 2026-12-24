@@ -184,7 +184,8 @@ test('面板：每段一条，显示原文和译文；无需翻译、待翻译�
     item('12:30', 'skipped'),
     item('World', 'pending'),
     item('Long…', 'failed', { fault: 'long', detail: '600 chars, at most 500 per segment' }),
-    item('Bye', 'failed', { fault: 'translator', detail: 'no translator is selected' }),
+    item('Bye', 'failed', { fault: 'unselected', detail: 'no translator is selected' }),
+    item('Hi', 'failed', { fault: 'stopped', detail: 'x.mt is not running' }),
     item('Oops', 'failed', { fault: 'error', detail: 'x.mt did not answer in 12s' }),
   ]));
   await nextTick();
@@ -193,7 +194,8 @@ test('面板：每段一条，显示原文和译文；无需翻译、待翻译�
     ['st-original: 12:30', 'st-note: 无需翻译'],
     ['st-original: World', 'st-note: …'],
     ['st-original: Long…', 'st-note: 文字过长，未翻译'],
-    ['st-original: Bye', 'st-note: 没有可用的翻译服务，请在「截图翻译」的设置中选择'],
+    ['st-original: Bye', 'st-note: 未选用翻译服务，请在「截图翻译」的设置中选择'],
+    ['st-original: Hi', 'st-note: 所选的翻译服务未运行，请在主窗口的「组件」页确认其已启用'],
     ['st-original: Oops', 'st-note: 翻译失败：x.mt did not answer in 12s'],
   ]);
 });

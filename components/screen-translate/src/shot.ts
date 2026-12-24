@@ -6,6 +6,7 @@
 import type { LogLevel } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import { position, type Mat34 } from '../../_shared/mat.ts';
+import type { TranslatorFault } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { sideOf, spotOf, type Block, type Side, type Spot } from './blocks.ts';
 import { quadOf, resultQuad, sheetSize, type Placement, type Rect } from './frame.ts';
@@ -51,7 +52,7 @@ export interface ShotDeps {
   read(bitmap: Bitmap, signal: AbortSignal): Promise<Seen>;        // 识别位图里的文字，传入的位图此后不可再用，结果里交回同一份像素；signal 中止时这一次作废、按 signal 的原因失败
   after(ms: number, run: () => void): () => void;                  // ms 毫秒后调 run；返回的函数取消它
   surface(grabbed: Grabbed, lines: readonly Line[], rect: Rect): Promise<Rect | null>;   // 文字所在平面上容纳各行文字的矩形；无须计算或无法计算时为 null
-  unavailable(): string | null;                                    // 当前无法翻译的原因(写入日志的英文)；可翻译时为 null
+  unavailable(): TranslatorFault | null;                           // 当前无法翻译的原因；可翻译时为 null
   translate(text: string, target: string): string | Promise<string>;
   settings(): Pick<Settings, 'target' | 'merge' | 'display'>;   // 目标语言、各行合并为段落的条件、译文的显示方式
   marks: { busy(rect: Rect): void; hide(): void };                 // 取景框的角标
@@ -303,9 +304,9 @@ export class Shot {
     if (gaveUp !== null) return failed(original, 'error', gaveUp);
     const why = this.deps.unavailable();
     if (why !== null) {
-      if (!this.warned) this.deps.log(`cannot translate: ${why}`, 'warn');
+      if (!this.warned) this.deps.log(`cannot translate: ${why.text}`, 'warn');
       this.warned = true;
-      return failed(original, 'translator', why);
+      return failed(original, why.kind, why.text);
     }
     const { epoch } = this;
     try {

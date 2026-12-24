@@ -461,7 +461,7 @@ ctx.relay.serve('translator', {
 }).publish({ prompt: true });                            // 不看提示词的发布 { prompt: false }
 ```
 
-使用侧的共用代码在 `components/_shared/translator-client.ts`：`translatorClient(port, size)` 把一段交给调用方指定的翻译服务，计时 12 秒(`ANSWER_MS`)、把交回来的收窄成非空文字、按「目标语言、提示词、原文」缓存最近 `size` 条(失败的不留)；`activeTranslator(ctx, size)` 用生效的翻译服务(`ctx.relay.use('translator')`)，给出它的组件 id `provider`、收窄过的状态 `state` 和 `watch`，生效的翻译服务更换或它的状态变成 `null` 时清空缓存，没有生效的、它的状态不合约定时 `translate` 抛出异常。
+使用侧的共用代码在 `components/_shared/translator-client.ts`：`translatorClient(port, size)` 把一段交给调用方指定的翻译服务，计时 12 秒(`ANSWER_MS`)、把交回来的收窄成非空文字、按「目标语言、提示词、原文」缓存最近 `size` 条(失败的不留)；`chosenTranslator(ctx, provider, size)` 用设置里选用的翻译服务(`provider` 是 `role: "provider"` 那一项的值，经 `ctx.relay.use('translator')` 调用)，给出不可用的原因 `fault`(`unselected` 未选用，`stopped` 未运行)、收窄过的状态 `state` 和 `watch`；不可用时清空缓存，`translate` 抛出异常。
 
 ### 识别服务的约定(recognizer)
 

@@ -1,5 +1,5 @@
-<!-- 组件详情里的「提示词」一节：只在本组件的详情里显示。显示当前生效的翻译服务、
-     该服务是否使用提示词；下方编辑提示词：保存或恢复默认。主进程部分尚未提供状态时不显示 -->
+<!-- 组件详情里的「提示词」一节：只在本组件的详情里显示。显示所选的翻译服务、
+     它是否正在运行、是否使用提示词；下方编辑提示词：保存或恢复默认。主进程部分尚未提供状态时不显示 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { NButton, NInput } from 'naive-ui';
@@ -14,7 +14,7 @@ import { local, SELF, send } from './view.ts';
 const props = defineProps<{ id: string }>();
 
 const state = computed(() => (props.id === SELF ? local.value : null));
-// 生效的翻译服务的名字；没有生效的时为 null
+// 所选翻译服务的名字；未选用时为 null
 const translator = computed(() => {
   const info = state.value?.translator;
   if (!info || info.id === null) return null;

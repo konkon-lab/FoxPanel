@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
 import { serveTranslator } from '../components/_shared/translation.ts';
-import { activeTranslator, ANSWER_MS, translatorClient, translatorState } from '../components/_shared/translator-client.ts';
+import { ANSWER_MS, chosenTranslator, translatorClient, translatorState } from '../components/_shared/translator-client.ts';
 
 const CALLER: Caller = { component: 'x.user', where: 'process' };
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -204,9 +204,9 @@ test('翻译服务状态的收窄：prompt 为布尔值时符合约定，其余�
   for (const raw of [{}, null, undefined, 'x', 5, [true], { prompt: 1 }, { prompt: 'true' }]) assert.equal(translatorState(raw), null, JSON.stringify(raw));
 });
 
-// activeTranslator 运行在模拟通道上：now 切换生效的提供方及其状态，并按宿主的方式调用回调，
+// chosenTranslator 运行在模拟通道上，设置里选用的是 chosen(默认 a.mt)：now 切换生效的提供方及其状态，并按宿主的方式调用回调，
 // 发出的调用记录于 calls(方法名、原文、目标语言、提示词)，结果由 answer 提供，获取把手时的参数记录于 used
-function active(size = 10) {
+function using(chosen = 'a.mt', size = 10) {
   const watchers = new Set<(state: unknown) => void>();
   const a = {
     provider: null as string | null,
@@ -240,28 +240,38 @@ function active(size = 10) {
       },
     },
   };
-  return { a, translator: activeTranslator(ctx as unknown as MainContext, size) };
+  return { a, translator: chosenTranslator(ctx as unknown as MainContext, chosen, size) };
 }
 
-test('生效的翻译服务：订阅 translator、不带选项；没有生效的、它没发布或发布的状态不合约定时翻译失败，不发调用', () => {
-  const { a, translator } = active();
+test('所选的翻译服务：订阅 translator、不带选项；它不是生效的提供方、没发布状态或状态不合约定时说明它未运行，翻译失败，不发调用', () => {
+  const { a, translator } = using();
   assert.deepEqual(a.used, [['translator']]);
-  assert.deepEqual([translator.provider, translator.state], [null, null]);
-  assert.throws(() => translator.translate('你好', 'ja', ''), { message: 'no translator is selected' });
-
-  a.now('a.mt', null);
-  assert.deepEqual([translator.provider, translator.state], ['a.mt', null]);
-  assert.throws(() => translator.translate('你好', 'ja', ''), { message: 'a.mt is not running' });
-  a.now('a.mt', {});
-  assert.equal(translator.state, null);
-  assert.throws(() => translator.translate('你好', 'ja', ''), { message: 'a.mt is not running' });
+  const stopped = { kind: 'stopped', text: 'a.mt is not running' };
+  // 停用或加载失败时没有生效的提供方；改选之后、以新设置重新加载之前，生效的是别的组件
+  for (const [provider, state] of [[null, null], ['a.mt', null], ['a.mt', {}], ['b.mt', { prompt: true }]] as const) {
+    a.now(provider, state);
+    assert.deepEqual([translator.fault, translator.state], [stopped, null], String(provider));
+    assert.throws(() => translator.translate('你好', 'ja', ''), { message: 'a.mt is not running' });
+  }
+  a.now('a.mt', { prompt: false });
+  assert.deepEqual([translator.fault, translator.state], [null, { prompt: false }]);
   assert.deepEqual(a.calls, []);
 });
 
-test('生效的翻译服务：原文连同目标语言和提示词传给生效的翻译服务，状态中可读取其是否使用提示词；翻译过的用缓存', async () => {
-  const { a, translator } = active();
+test('所选的翻译服务：设置为空时说明未选用，有生效的提供方时也不使用', () => {
+  const { a, translator } = using('');
+  for (const [provider, state] of [[null, null], ['a.mt', { prompt: true }]] as const) {
+    a.now(provider, state);
+    assert.deepEqual([translator.fault, translator.state], [{ kind: 'unselected', text: 'no translator is selected' }, null]);
+    assert.throws(() => translator.translate('你好', 'ja', ''), { message: 'no translator is selected' });
+  }
+  assert.deepEqual(a.calls, []);
+});
+
+test('所选的翻译服务：原文连同目标语言和提示词传给它，状态中可读取其是否使用提示词；翻译过的用缓存', async () => {
+  const { a, translator } = using();
   a.now('a.mt', { prompt: true, extra: 1 });
-  assert.deepEqual([translator.provider, translator.state], ['a.mt', { prompt: true }]);
+  assert.deepEqual([translator.fault, translator.state], [null, { prompt: true }]);
   assert.equal(await translator.translate(' 你好 ', 'ja', ' be brief '), 'a.mt:你好>ja|be brief');
   assert.equal(await translator.translate('你好', 'ja', 'be brief'), 'a.mt:你好>ja|be brief');
   assert.deepEqual(a.calls, [['translate', '你好', 'ja', 'be brief']]);
@@ -271,8 +281,8 @@ test('生效的翻译服务：原文连同目标语言和提示词传给生效�
   await assert.rejects(Promise.resolve(translator.translate('再见', 'ja', '')), { message: 'a.mt returned something other than text' });
 });
 
-test('生效的翻译服务：切换提供方或其状态变为 null 时清空缓存；同一提供方再次发布符合约定的状态时不清空', async () => {
-  const { a, translator } = active();
+test('所选的翻译服务：它停止或状态变为 null 时清空缓存；再次发布符合约定的状态时不清空', async () => {
+  const { a, translator } = using();
   a.now('a.mt', { prompt: false });
   assert.equal(await translator.translate('你好', 'ja', ''), 'a.mt:你好>ja');
   a.now('a.mt', { prompt: false });
@@ -280,35 +290,31 @@ test('生效的翻译服务：切换提供方或其状态变为 null 时清空�
   assert.equal(await translator.translate('你好', 'ja', ''), 'a.mt:你好>ja');
   assert.equal(a.calls.length, 1);
 
-  a.now('b.mt', { prompt: false });
-  assert.equal(await translator.translate('你好', 'ja', ''), 'b.mt:你好>ja');
-  assert.equal(a.calls.length, 2);
-
-  a.now('b.mt', null);
-  a.now('b.mt', { prompt: false });
+  a.now('a.mt', null);
+  a.now('a.mt', { prompt: false });
   a.answer = () => 'again';
   assert.equal(await translator.translate('你好', 'ja', ''), 'again');
-  assert.equal(a.calls.length, 3);
+  assert.equal(a.calls.length, 2);
 
   a.now(null, null);
-  a.now('b.mt', { prompt: false });
+  a.now('a.mt', { prompt: false });
   a.answer = () => 'back';
   assert.equal(await translator.translate('你好', 'ja', ''), 'back');
-  assert.equal(a.calls.length, 4);
+  assert.equal(a.calls.length, 3);
 });
 
-test('生效的翻译服务：提供方或状态变化时调用回调，回调中读取到的是变化后的值；取消订阅后不再调用', () => {
-  const { a, translator } = active();
+test('所选的翻译服务：提供方或状态变化时调用回调，回调中读取到的是变化后的值；取消订阅后不再调用', () => {
+  const { a, translator } = using();
   const seen: unknown[] = [];
-  const off = translator.watch(() => { seen.push([translator.provider, translator.state]); });
+  const off = translator.watch(() => { seen.push([translator.fault?.kind ?? null, translator.state]); });
   const other = translator.watch(() => { seen.push('other'); });
   a.now('a.mt', null);
   a.now('a.mt', { prompt: true });
-  assert.deepEqual(seen, [['a.mt', null], 'other', ['a.mt', { prompt: true }], 'other']);
+  assert.deepEqual(seen, [['stopped', null], 'other', [null, { prompt: true }], 'other']);
   off();
   a.now(null, null);
   assert.deepEqual(seen.slice(4), ['other']);
   other();
-  a.now('b.mt', { prompt: false });
+  a.now('a.mt', { prompt: false });
   assert.equal(seen.length, 5);
 });

@@ -186,11 +186,11 @@
 
 ### 别的组件用翻译服务
 
-翻译服务 `translator` 是平台 SDK 里的能力约定，任何功能都能用，不必经过翻译组件：主进程组件在清单 `requires` 里写 `"translator": { "optional": true }`，用同一个文件的 `activeTranslator(ctx, 缓存条数)` 调用生效的翻译服务(`ctx.relay.use('translator')`)。预装的截图翻译组件这样用(见 [截图翻译](screen-translate.md))，它给的提示词仅在该服务的状态为 `prompt: true` 时附带；翻译组件关着、没装时它照常翻译。
+翻译服务 `translator` 是平台 SDK 里的能力约定，任何功能都能用，不必经过翻译组件：主进程组件在清单 `requires` 里写 `"translator": { "optional": true }`，用同一个文件的 `chosenTranslator(ctx, provider, 缓存条数)` 调用所选的翻译服务(`ctx.relay.use('translator')`)，`provider` 是自己设置里那一项的值。预装的截图翻译组件这样用(见 [截图翻译](screen-translate.md))，它给的提示词仅在该服务的状态为 `prompt: true` 时附带；翻译组件关着、没装时它照常翻译。
 
 用哪一家全程序只选用一次，记在 `translator` 的选用记录里。用翻译服务的功能各在自己的设置里放一个选用组件的设置项(`role: "provider"`，`service: "translator"`)：翻译组件的「翻译服务」和截图翻译组件的「翻译服务」读写的都是这条记录，在一处改，另一处显示的随之改变，生效的翻译服务就是这一家。没选过、而开着的翻译服务恰好一个时用的是它，不必选择；所选服务没开时没有生效的。在主窗口保存这项设置时，所选的翻译服务连同它必需的服务一并打开(规则同上文「选用和开关」，以保存的那个功能开着为前提)。
 
-- `activeTranslator` 提供生效服务的组件 id(`provider`)和它发布的状态(`state`，不是 `{ prompt: 布尔值 }` 时为 `null`)；没有生效的时 `translate` 抛出 `no translator is selected`，它的状态为 `null` 时抛出 `<组件 id> is not running`。生效的服务发生变更、其状态变为 `null` 时清空缓存。
+- `chosenTranslator` 提供不可用的原因(`fault`，可用时为 `null`)和所选服务发布的状态(`state`，不可用时为 `null`)。可用的条件和 `followChosen` 一样看设置的值：值为空是 `unselected`(`no translator is selected`)；生效的提供方不是所选的，或它没发布 `{ prompt: 布尔值 }` 时是 `stopped`(`<组件 id> is not running`)。不可用时清空缓存，`translate` 以括号里的文字抛出异常。
 - 本地的翻译服务按提供方把手上的 `used`(登记生效着、有在用的组件清单 `requires` 里写了 `translator`，见 [SDK](sdk.md))提前加载模型：截图翻译开着、选中的是它时模型加载着。
 
 ## 百炼的三个组件
@@ -227,7 +227,7 @@
 | `recognition.ts` | 登记成识别服务(远程服务 `recognizer`，`serveRecognizer`)：把一次次识别分开，收到的调用收窄后交给组件自己的实现，实现出的结果按约定写进状态。实现的 `end` 返回 promise 时，它完成之前收到的取消和组件卸载仍告知实现 |
 | `translation.ts` | 登记成翻译服务(远程服务 `translator`，`serveTranslator(ctx, { prompt, translate })`)：发布状态 `{ prompt }`(是否采用提示词)，仅接受主进程组件发起的调用，文字、目标语言和提示词收窄后交给组件自己的翻译函数(提示词去掉首尾空白) |
 | `chat-translate.ts` | 经 OpenAI 兼容的对话接口翻译一段(`chatTranslate(地址, 密钥, 请求体)`)：10 秒时限、状态码检查、取译文和 `usage`、失败的文字，Token 数的收窄(`tokenCount`)；百炼和 DeepSeek 的翻译服务用 |
-| `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；调用生效的翻译服务(`activeTranslator`，截图翻译组件用)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
+| `translator-client.ts` | 翻译服务的使用侧：把一段交给一个翻译服务，计时 12 秒、收窄交回来的结果、缓存最近的译文(`translatorClient`，翻译组件用)；调用设置里选用的翻译服务、说明它为何不可用(`chosenTranslator`，截图翻译组件用)；别的组件发布的 `translator` 状态的收窄(`translatorState`) |
 | `language.ts` | 语言标签的规范写法(`canonicalTag`)、在某种语言里的名字(`languageName`)、英文名(`englishName`)，翻译服务的请求和提示词里用 |
 | `pcm.ts` | 语音输入的音频格式常量，媒体页部分和主进程部分都按它；总线送来的一帧转成字节 |
 | `wav.ts` | 单声道 16 位 PCM 和浮点采样的换算(`fromPcm`、`toPcm`；语音合成组件送入虚拟麦克风的采样、本地的识别服务和合成服务用)；WAV 文件加文件头、取出 PCM(DeepSeek 的合成服务、识别服务和本地的合成服务用) |

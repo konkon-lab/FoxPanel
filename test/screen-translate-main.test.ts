@@ -25,7 +25,7 @@ import { placeholder, tempDir } from './tts-local-helpers.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
 const RAW: unknown = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8'));
-const OTHER = 'x.mt';   // 测试里生效的翻译服务
+const OTHER = 'x.mt';   // 测试里选用的翻译服务，加载时已生效
 const OWN = { id: APP, name: { 'zh-Hans': '组件名', en: 'Component' } };   // 应用信息里的本组件
 const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记作这个频道名，和总线消息排在一起
 
@@ -268,7 +268,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
   };
   const ctx = {
     id: APP,
-    config: setup.config ?? { merge: 'none' },
+    config: { provider: OTHER, ...(setup.config ?? { merge: 'none' }) },
     dataDir,
     appDir,
     log: (text: string, level?: string) => { r.logs.push(level && level !== 'info' ? `${level}: ${text}` : text); },
@@ -504,7 +504,7 @@ test('目标语言跟随界面语言：界面语言变了之后的截图用新�
   await r.finish();
 });
 
-test('翻译服务：状态标明不使用提示词的不传递提示词；状态随生效的提供方更新；无生效提供方时各段翻译失败', async t => {
+test('翻译服务：状态标明不使用提示词的不传递提示词；所选的未发布状态、停用后没有生效的提供方时均为未运行，各段翻译失败，状态中仍是所选的组件', async t => {
   const r = rig(t);
   await settle();
   r.info.components = [OWN, { id: OTHER, name: { en: 'Other MT' } }] as unknown as AppInfo['components'];
@@ -512,15 +512,24 @@ test('翻译服务：状态标明不使用提示词的不传递提示词；状�
   assert.deepEqual(r.state().translator, { id: OTHER, name: { en: 'Other MT' }, prompt: false });
   await r.toTranslating([line('Hello', 0)]);
   assert.deepEqual(r.calls.map(c => c.args), [['Hello', 'ja', '']]);
-  r.setTranslator(OTHER, null);
-  assert.deepEqual(r.state().translator, { id: OTHER, name: { en: 'Other MT' }, prompt: null });
-  await r.toTranslating([line('World', 0)]);
-  assert.deepEqual([r.calls.length, r.state().shot.items.map(i => [i.status, i.fault, i.detail])], [1, [['failed', 'translator', `${OTHER} is not running`]]]);
+  for (const provider of [OTHER, null]) {
+    r.setTranslator(provider, null);
+    assert.deepEqual(r.state().translator, { id: OTHER, name: { en: 'Other MT' }, prompt: null });
+    await r.toTranslating([line('World', 0)]);
+    assert.deepEqual([r.calls.length, r.state().shot.items.map(i => [i.status, i.fault, i.detail])], [1, [['failed', 'stopped', `${OTHER} is not running`]]]);
+    assert.equal(r.logs.findLast(l => l.startsWith('warn: cannot translate')), `warn: cannot translate: ${OTHER} is not running`);
+  }
+  await r.finish();
+});
+
+test('翻译服务：设置里未选用时状态中没有翻译服务，各段以未选用为原因标为失败', async t => {
+  const r = rig(t, { config: { merge: 'none', provider: '' } });
+  await settle();
   r.setTranslator(null, null);
   assert.deepEqual(r.state().translator, { id: null, name: null, prompt: null });
-  await r.toTranslating([line('Again', 0)]);
-  assert.deepEqual(r.state().shot.items.map(i => i.detail), ['no translator is selected']);
-  assert.deepEqual(r.logs.filter(l => l.startsWith('warn: cannot translate')), [`warn: cannot translate: ${OTHER} is not running`, 'warn: cannot translate: no translator is selected']);
+  await r.toTranslating([line('Hello', 0)]);
+  assert.deepEqual([r.calls.length, r.state().shot.items.map(i => [i.status, i.fault, i.detail])], [0, [['failed', 'unselected', 'no translator is selected']]]);
+  assert.deepEqual(r.logs.filter(l => l.startsWith('warn: cannot translate')), ['warn: cannot translate: no translator is selected']);
   await r.finish();
 });
 

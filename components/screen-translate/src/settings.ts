@@ -1,5 +1,5 @@
 // 设置的收窄：将清单 config 的各项规整为 Settings。无效值采用清单默认值，数值限定在清单规定的范围内。
-// 清单的 provider(翻译服务)不在 Settings 中：其值为 translator 的选用记录，翻译使用该服务生效的提供方。
+// 清单的 provider(翻译服务)不在 Settings 中：其值为 translator 的选用记录，由 main.ts 交给 chosenTranslator。
 
 import type { Locale, XrEye } from '@konkon-lab/foxpanel-sdk';
 import { rgbOf, type Rgb } from './color.ts';

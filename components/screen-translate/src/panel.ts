@@ -28,7 +28,8 @@ const T = {
   show: { 'zh-Hans': '无法显示结果，请重新截图', 'zh-Hant': '無法顯示結果，請重新截圖', ja: '結果を表示できませんでした。もう一度取り込んでください', en: 'The result could not be shown. Capture again', ko: '결과를 표시하지 못했습니다. 다시 캡처하세요' },
   skipped: { 'zh-Hans': '无需翻译', 'zh-Hant': '無需翻譯', ja: '翻訳不要', en: 'No translation needed', ko: '번역 불필요' },
   long: { 'zh-Hans': '文字过长，未翻译', 'zh-Hant': '文字過長，未翻譯', ja: '長すぎるため翻訳していません', en: 'Too long, not translated', ko: '너무 길어 번역하지 않았습니다' },
-  translator: { 'zh-Hans': '没有可用的翻译服务，请在「截图翻译」的设置中选择', 'zh-Hant': '沒有可用的翻譯服務，請在「截圖翻譯」的設定中選擇', ja: '利用できる翻訳サービスがありません。「スクリーンショット翻訳」の設定で選択してください', en: 'No translation provider is available. Choose one in the Screenshot translation settings', ko: '사용할 수 있는 번역 서비스가 없습니다. 「스크린샷 번역」 설정에서 선택하세요' },
+  unselected: { 'zh-Hans': '未选用翻译服务，请在「截图翻译」的设置中选择', 'zh-Hant': '未選用翻譯服務，請在「截圖翻譯」的設定中選擇', ja: '翻訳サービスが選択されていません。「スクリーンショット翻訳」の設定で選択してください', en: 'No translation provider is chosen. Choose one in the Screenshot translation settings', ko: '번역 서비스가 선택되지 않았습니다. 「스크린샷 번역」 설정에서 선택하세요' },
+  stopped: { 'zh-Hans': '所选的翻译服务未运行，请在主窗口的「组件」页确认其已启用', 'zh-Hant': '所選的翻譯服務未執行，請在主視窗的「元件」頁確認其已啟用', ja: '選択した翻訳サービスが動作していません。メインウィンドウの「コンポーネント」ページで有効になっているか確認してください', en: 'The chosen translation provider is not running. Check that it is turned on in the Components page of the main window', ko: '선택한 번역 서비스가 실행 중이 아닙니다. 메인 창의 「컴포넌트」 페이지에서 켜져 있는지 확인하세요' },
   error: { 'zh-Hans': '翻译失败：{detail}', 'zh-Hant': '翻譯失敗：{detail}', ja: '翻訳に失敗しました：{detail}', en: 'Translation failed: {detail}', ko: '번역하지 못했습니다: {detail}' },
 } satisfies Record<string, Text>;
 
@@ -129,7 +130,7 @@ export default {
         const note = (item: Item): string => {
           if (item.status === 'skipped') return text(T.skipped);
           if (item.status === 'pending') return '…';
-          if (item.fault === 'long' || item.fault === 'translator') return text(T[item.fault]);
+          if (item.fault === 'long' || item.fault === 'unselected' || item.fault === 'stopped') return text(T[item.fault]);
           // detail 为翻译服务返回的错误信息，原样填入
           return text(T.error).replace('{detail}', () => item.detail ?? '');
         };

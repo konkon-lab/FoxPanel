@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import type { Mat34 } from '../components/_shared/mat.ts';
+import type { TranslatorFault } from '../components/_shared/translator-client.ts';
 import type { Block } from '../components/screen-translate/src/blocks.ts';
 import { cropBox, quadOf, sheetSize, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { GrabStep } from '../components/screen-translate/src/grab.ts';
@@ -50,7 +51,7 @@ function rig() {
     asked: [] as Asked<[string, string], string>[],
     measured: [] as number[],                    // 各次计算平面时传入的行数
     surface: Promise.resolve<Rect | null>(null), // 计算平面的结果
-    unavailable: null as string | null,
+    unavailable: null as TranslatorFault | null,
     timers: [] as { ms: number; run(): void; cancelled: boolean }[],   // 各次 after 设置的计时，由测试触发到期
     failDraw: null as Error | null,              // 不是 null 时译文页的 draw 抛出它
     settings: readSettings({ merge: 'none' }, 'zh-Hans'),
@@ -278,18 +279,23 @@ test('长段落：分几次依次提交，译文接成一段后显示；其中�
   assert.equal(replaced.asked.length, 1);
 });
 
-test('没有可用的翻译服务：需要翻译的段落均标记为失败，仅记录一行日志，不调用翻译；无需翻译的段落不受影响', async () => {
-  const r = rig();
-  r.unavailable = 'no translator is selected';
-  await r.toTranslating([line('Hello', 0), line('2024', 1), line('World', 2)]);
-  assert.deepEqual([r.phases(), r.statuses(), r.asked.length], ['done -', ['failed translator', 'skipped', 'failed translator'], 0]);
-  assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), ['warn: cannot translate: no translator is selected']);
-  assert.deepEqual(r.shot.state.items.map(i => i.detail), ['no translator is selected', null, 'no translator is selected']);
+const UNSELECTED: TranslatorFault = { kind: 'unselected', text: 'no translator is selected' };
+const STOPPED: TranslatorFault = { kind: 'stopped', text: 'x.mt is not running' };
+
+test('翻译服务未选用或未运行：需要翻译的段落均以该原因标记为失败，仅记录一行日志，不调用翻译；无需翻译的段落不受影响', async () => {
+  for (const { kind, text } of [UNSELECTED, STOPPED]) {
+    const r = rig();
+    r.unavailable = { kind, text };
+    await r.toTranslating([line('Hello', 0), line('2024', 1), line('World', 2)]);
+    assert.deepEqual([r.phases(), r.statuses(), r.asked.length], ['done -', [`failed ${kind}`, 'skipped', `failed ${kind}`], 0]);
+    assert.deepEqual(r.logs.filter(l => l.startsWith('warn')), [`warn: cannot translate: ${text}`]);
+    assert.deepEqual(r.shot.state.items.map(i => i.detail), [text, null, text]);
+  }
 });
 
 test('超过 40 段时只留前 40 段并记一行警告', async () => {
   const r = rig();
-  r.unavailable = 'no translator is selected';
+  r.unavailable = UNSELECTED;
   await r.toTranslating(Array.from({ length: MAX_SEGMENTS + 5 }, (_, i) => line(`Line ${i}`, i * 0.5)));
   assert.deepEqual([MAX_SEGMENTS, r.shot.state.items.length, r.shot.state.items.at(-1)?.original], [40, 40, 'Line 39']);
   assert.ok(r.logs.includes('warn: 45 segments found, only the first 40 are kept'));
