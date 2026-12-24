@@ -2,7 +2,7 @@
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
 
-export const RING_PIXELS = 96;          // 圆环图像的边长(像素)
+const RING_PIXELS = 96;                 // 圆环图像的边长(像素)
 const OUTER = 0.46;                     // 圆环外沿的半径(占边长的比例)
 const INNER = 0.34;                     // 圆环内沿的半径(占边长的比例)
 const TRACK: readonly number[] = [20, 24, 30, 178];    // 未完成的部分：深灰，不透明度 70%

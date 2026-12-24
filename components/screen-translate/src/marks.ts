@@ -8,8 +8,8 @@ import type { Rgb } from './color.ts';
 import { cornerPoses, MARK_METERS, type Rect } from './frame.ts';
 import type { Framing } from './settings.ts';
 
-export const MARK_PIXELS = 64;    // 角标图像的边长(像素)
-export const MARK_STROKE = 8;     // 折角的线宽(像素)
+const MARK_PIXELS = 64;           // 角标图像的边长(像素)
+const MARK_STROKE = 8;            // 折角的线宽(像素)
 export const MARK_SORT = 6;       // 角标的排序：画在译文和面板上面
 export const MARK_IMAGES = { frame: 'mark.frame', busy: 'mark.busy' } as const;   // 两张角标图像上传时的名字
 

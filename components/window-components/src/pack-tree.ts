@@ -54,7 +54,7 @@ export function indexPacks(packs: readonly PackInfo[], rows: readonly ComponentR
 }
 
 // 与 id 一同移动的块的领头组件：属于组合包时为包的领头组件，否则为其自身
-export const leadOf = (id: string, index: PackIndex): string => index.get(id)?.lead ?? id;
+const leadOf = (id: string, index: PackIndex): string => index.get(id)?.lead ?? id;
 
 // 是否为随领头组件移动的成员(不可单独移动)
 export const isFollower = (id: string, index: PackIndex): boolean => leadOf(id, index) !== id;
@@ -115,7 +115,7 @@ export function flatRows(items: readonly TreeItem[]): ComponentRow[] {
 }
 
 // 各项里的全部组件，连同各级分组里的
-export const deepRows = (items: readonly TreeItem[]): ComponentRow[] => items.flatMap(it => (it.kind === 'group' ? it.group.all : flatRows([it])));
+const deepRows = (items: readonly TreeItem[]): ComponentRow[] => items.flatMap(it => (it.kind === 'group' ? it.group.all : flatRows([it])));
 
 // 各项里各级的全部分组，按树里从上到下的顺序
 export const groupsOf = (items: readonly TreeItem[]): TreeGroup[] => items.flatMap(it => (it.kind === 'group' ? [it.group, ...groupsOf(it.group.items)] : []));

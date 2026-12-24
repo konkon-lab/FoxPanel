@@ -59,7 +59,7 @@ export interface SimScript {
 }
 
 // 模拟的镜像纹理能用的格式：27 R8G8B8A8_TYPELESS、28 R8G8B8A8_UNORM、87 B8G8R8A8_UNORM
-export const SIM_EYE_FORMATS: readonly number[] = [27, 28, 87];
+const SIM_EYE_FORMATS: readonly number[] = [27, 28, 87];
 const BGRA_FORMAT = 87;
 const EYE_SIDE_MAX = 8192;             // 模拟的眼睛图像宽高的上限(像素)
 

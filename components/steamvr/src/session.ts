@@ -26,19 +26,19 @@ const HIT_CHECK_PIXELS = 2;          // 核对求交：两种算法的落点差�
 const HIT_CHECK_LOG_MS = 1000;       // 核对求交最多隔这么久(毫秒)问一次 SteamVR
 const PAD_PULSE_SECONDS = 0.08;      // 手柄输入进入、退出时手柄振动的时长(秒)
 const PAD_PULSE_STRENGTH = 0.6;      // 振动的强度(0–1)
-export const IDLE_MS = 1000;         // 断开期间隔这么久(毫秒)收一次不用的面板页面
-export const REST_MS = 5000;         // 一帧出错后这么久(毫秒)不处理快照
+const IDLE_MS = 1000;                // 断开期间隔这么久(毫秒)收一次不用的面板页面
+const REST_MS = 5000;                // 一帧出错后这么久(毫秒)不处理快照
 
 // 动作的完整路径
 export const ACTIONS = {
   toggle: `${MAIN_SET}/in/OverlayToggle`, click: `${MAIN_SET}/in/OverlayInteract`, grab: `${MAIN_SET}/in/OverlayGrab`,
   quick1: `${MAIN_SET}/in/PanelQuick1`, quick2: `${MAIN_SET}/in/PanelQuick2`, padEnter: `${MAIN_SET}/in/PadEnter`,
 } as const;
-export const PAD_KEYS: Readonly<Record<PadKey, string>> = {
+const PAD_KEYS: Readonly<Record<PadKey, string>> = {
   trigger: `${PAD_SET}/in/Trigger`, grip: `${PAD_SET}/in/Grip`, high: `${PAD_SET}/in/ButtonHigh`, low: `${PAD_SET}/in/ButtonLow`, stick: `${PAD_SET}/in/StickPress`,
 };
-export const PAD_STICK = `${PAD_SET}/in/Stick`;          // 手柄输入的右摇杆
-export const PAD_HAPTIC = `${PAD_SET}/out/Haptic`;       // 手柄输入进入、退出时的振动
+const PAD_STICK = `${PAD_SET}/in/Stick`;          // 手柄输入的右摇杆
+const PAD_HAPTIC = `${PAD_SET}/out/Haptic`;       // 手柄输入进入、退出时的振动
 
 // 求交的两条退路(显示方的设置)
 export interface HitSettings {

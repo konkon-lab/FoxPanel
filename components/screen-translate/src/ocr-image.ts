@@ -11,7 +11,7 @@ export const REC_HEIGHT = 48;        // 识别模型的输入高(像素)
 export const REC_MIN_WIDTH = 320;    // 识别模型输入的最小宽度(像素)，不足时在右侧填充
 export const REC_MAX_WIDTH = 3200;   // 识别模型输入的最大宽度(像素)，超长的行缩放至此宽度
 export const REC_BATCH = 6;          // 识别模型每批处理的行数
-export const TURN_RATIO = 1.5;       // 取出的行的高宽比不小于此值时按竖排处理，逆时针旋转 90°
+const TURN_RATIO = 1.5;              // 取出的行的高宽比不小于此值时按竖排处理，逆时针旋转 90°
 
 const DET_MEAN = [0.485, 0.456, 0.406] as const;     // 检测模型各通道减的均值(通道按蓝、绿、红，像素值先除以 255)
 const DET_STD = [0.229, 0.224, 0.225] as const;      // 检测模型各通道除的标准差

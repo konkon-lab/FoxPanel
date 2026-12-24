@@ -14,7 +14,7 @@ export function mountVue(ctx: PageContext, el: HTMLElement, comp: Component, pro
 }
 
 // 挂载到自身插槽，组件卸载时自动卸载
-export function mountSlot(ctx: PageContext, comp: Component): void {
+function mountSlot(ctx: PageContext, comp: Component): void {
   ctx.effect(() => ctx.slot.mount(el => mountVue(ctx, el, comp)));
 }
 

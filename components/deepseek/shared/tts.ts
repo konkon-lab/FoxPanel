@@ -12,7 +12,7 @@ export interface TtsRequest {
   text: string;
 }
 
-export function ttsBody(req: TtsRequest): string {
+function ttsBody(req: TtsRequest): string {
   return JSON.stringify({ text: req.text, voice_id: req.voice, format: 'pcm' });
 }
 

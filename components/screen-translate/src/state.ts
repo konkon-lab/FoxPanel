@@ -7,19 +7,19 @@ import { PACKS, type Pack } from './ocr-models.ts';
 // 截图的阶段：idle 尚未截图(或已清空)；settling 已隐藏取景框和上次译文，等待若干帧；grabbing 正在获取眼睛图像；
 // reading 正在识别文字；translating 正在逐段翻译；done 已全部完成；failed 失败(原因见 fault)
 export type ShotPhase = 'idle' | 'settling' | 'grabbing' | 'reading' | 'translating' | 'done' | 'failed';
-export const SHOT_PHASES: readonly ShotPhase[] = ['idle', 'settling', 'grabbing', 'reading', 'translating', 'done', 'failed'];
+const SHOT_PHASES: readonly ShotPhase[] = ['idle', 'settling', 'grabbing', 'reading', 'translating', 'done', 'failed'];
 
 // 截图失败的原因：view 取景矩形不在该眼图像内；image 无法获取图像；ocr 识别失败；show 识别成功但结果无法显示
 export type ShotFault = 'view' | 'image' | 'ocr' | 'show';
-export const SHOT_FAULTS: readonly ShotFault[] = ['view', 'image', 'ocr', 'show'];
+const SHOT_FAULTS: readonly ShotFault[] = ['view', 'image', 'ocr', 'show'];
 
 // 段落状态：pending 待翻译或翻译中；done 已有译文；skipped 无需翻译；failed 翻译失败(原因见 fault)
 export type ItemStatus = 'pending' | 'done' | 'skipped' | 'failed';
-export const ITEM_STATUSES: readonly ItemStatus[] = ['pending', 'done', 'skipped', 'failed'];
+const ITEM_STATUSES: readonly ItemStatus[] = ['pending', 'done', 'skipped', 'failed'];
 
 // 段落翻译失败的原因：long 过长；unselected 未选用翻译服务；stopped 所选翻译服务未运行；error 翻译服务出错(detail 为错误信息)
 export type ItemFault = 'long' | 'unselected' | 'stopped' | 'error';
-export const ITEM_FAULTS: readonly ItemFault[] = ['long', 'unselected', 'stopped', 'error'];
+const ITEM_FAULTS: readonly ItemFault[] = ['long', 'unselected', 'stopped', 'error'];
 
 // 识别出的一段：original 为原文，太长的只留开头；translated 为译文；detail 为翻译失败原因的英文说明(与日志记录一致)
 export type Item =
@@ -66,7 +66,7 @@ function readItem(v: unknown): Item | null {
   return fault !== undefined && typeof detail === 'string' ? { status, original, fault, detail } : null;
 }
 
-export function readShot(v: unknown): ShotState | null {
+function readShot(v: unknown): ShotState | null {
   if (!isObject(v) || !Array.isArray(v['items'])) return null;
   const phase = among(SHOT_PHASES, v['phase']);
   const read = v['items'].map(readItem);

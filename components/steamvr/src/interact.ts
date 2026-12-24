@@ -107,7 +107,7 @@ type Pointing = Pick<HandState, 'over' | 'at' | 'press'>;
 // 扳机按住期间这只手锁在按下的那块面板上，射线滑出边缘时落点夹在边上继续发移动；
 // 一块面板只听一只手，另一只手在其上按下扳机时切换控制手(原控制手若仍按着则代为补发抬起)；
 // 面板不再显示(收起、关闭、出错)时，为其上按下的扳机补发抬起，为指向它的手发送移出
-export function pointerEvents(state: State, frame: Frame): { hands: [Pointing, Pointing]; drivers: Record<string, HandIndex>; commands: Command[] } {
+function pointerEvents(state: State, frame: Frame): { hands: [Pointing, Pointing]; drivers: Record<string, HandIndex>; commands: Command[] } {
   const commands: Command[] = [];
   const drivers = new Map<string, HandIndex>(Object.entries(state.drivers));
   const next: [Pointing, Pointing] = [state.hands[0], state.hands[1]];
@@ -169,7 +169,7 @@ const clamp = (v: number, min: number, max: number): number => Math.min(max, Mat
 // 附着在一只手上的面板被另一只手抓着时，这只手的握把按住满抓取延迟也算抓着它(无需指向：该手的射线无法命中附着在自身上的面板)，
 // 用于双手缩放；未达到延迟即松开或另一只手已松开时均不计；
 // 面板不再显示时解除抓取，不记录位置
-export function planGrab(state: State, frame: Frame, dt: number): { grabs: [Grab | null, Grab | null]; stretch: State['stretch']; commands: Command[] } {
+function planGrab(state: State, frame: Frame, dt: number): { grabs: [Grab | null, Grab | null]; stretch: State['stretch']; commands: Command[] } {
   const commands: Command[] = [];
   const shapeOf = (id: string): PanelShape | undefined => frame.panels.find(p => p.id === id);
   const grabs: [Grab | null, Grab | null] = [state.hands[0].grab, state.hands[1].grab];

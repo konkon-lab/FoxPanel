@@ -36,8 +36,8 @@ export function singleKey(m: Pick<Manifest, 'skin' | 'slot'>, single: ReadonlySe
   return m.slot !== undefined && single.has(m.slot) ? slotKey(m.slot) : null;
 }
 
-export const PANEL_PIECES_MAX = 8;          // 一块面板的切分块数上限
-export const PIECE_REACH = 1;               // 一块与所跟随设备的最大距离(米，按每个坐标计)
+const PANEL_PIECES_MAX = 8;          // 一块面板的切分块数上限
+const PIECE_REACH = 1;               // 一块与所跟随设备的最大距离(米，按每个坐标计)
 
 // 清单最外层认的字段；sdk(适用的程序版本范围)在读包时校验(src/main/components/package.ts 的 loadPackage)
 const FIELDS: ReadonlySet<string> = new Set([
@@ -94,8 +94,8 @@ export const PANEL_SIDE_MAX = 4096;
 export const PANEL_TEXELS_MAX = 4_194_304;    // 一块面板的纹理像素数(宽 × 高 × 倍数²)上限
 export const PANEL_FPS_MAX = 60;              // 面板帧率上限的最大值
 const PANEL_FPS = 30;                         // 没写 fps 时的帧率上限
-export const PANEL_METERS_MIN = 0.05;         // 面板宽度的范围(米)
-export const PANEL_METERS_MAX = 3;
+const PANEL_METERS_MIN = 0.05;                // 面板宽度的范围(米)
+const PANEL_METERS_MAX = 3;
 const PANEL_METERS = 0.5;                     // 没写 meters 时的默认宽度(米)
 const PANEL_ZOOM_MIN = 0.1;                   // 没写 minMeters、maxMeters 时用户能缩放到的范围(米)；默认宽度在这个范围外时范围放到默认宽度
 const PANEL_ZOOM_MAX = 2;

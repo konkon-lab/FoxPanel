@@ -7,7 +7,7 @@ import type { CandidateItem, CandidateSlice } from '@konkon-lab/foxpanel-sdk';
 export type ReadCandidates = (after: number, limit: number) => Promise<CandidateSlice>;
 
 // 一种排列方式的当前翻页位置
-export class Pager {
+class Pager {
   readonly starts = [0];   // 翻过的各页的起点，最后一项是当前页的
   fit = 0;                 // 当前页完整放得下几个(量出来的)；还没量是 0
 

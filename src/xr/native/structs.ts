@@ -7,7 +7,7 @@ import { struct } from '../../native/ffi.ts';
 import { isRigid, type Mat34 } from '../../shared/xr-mat.ts';
 
 // 'Array'：读出的是普通数组(koffi 默认给 Float32Array)
-export const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12, 'Array') });
+const HmdMatrix34 = struct('HmdMatrix34_t', { m: koffi.array('float', 12, 'Array') });
 const HmdVector3 = struct('HmdVector3_t', { v: koffi.array('float', 3, 'Array') });
 const HmdVector2 = struct('HmdVector2_t', { v: koffi.array('float', 2, 'Array') });
 export const TrackedDevicePose = struct('TrackedDevicePose_t', {
@@ -17,16 +17,16 @@ export const TrackedDevicePose = struct('TrackedDevicePose_t', {
 export const HmdQuad = struct('HmdQuad_t', { vCorners: koffi.array(HmdVector3, 4) });
 struct('VROverlayIntersectionParams_t', { vSource: HmdVector3, vDirection: HmdVector3, eOrigin: 'int' });
 struct('VROverlayIntersectionResults_t', { vPoint: HmdVector3, vNormal: HmdVector3, vUVs: HmdVector2, fDistance: 'float' });
-export const DigitalActionData = struct('InputDigitalActionData_t', {
+const DigitalActionData = struct('InputDigitalActionData_t', {
   bActive: 'bool', activeOrigin: 'uint64', bState: 'bool', bChanged: 'bool', fUpdateTime: 'float',
 });
-export const AnalogActionData = struct('InputAnalogActionData_t', {
+const AnalogActionData = struct('InputAnalogActionData_t', {
   bActive: 'bool', activeOrigin: 'uint64', x: 'float', y: 'float', z: 'float', deltaX: 'float', deltaY: 'float', deltaZ: 'float', fUpdateTime: 'float',
 });
-export const ActiveActionSet = struct('VRActiveActionSet_t', {
+const ActiveActionSet = struct('VRActiveActionSet_t', {
   ulActionSet: 'uint64', ulRestrictedToDevice: 'uint64', ulSecondaryActionSet: 'uint64', unPadding: 'uint32', nPriority: 'int32',
 });
-export const VREvent = struct('VREvent_t', { eventType: 'uint32', trackedDeviceIndex: 'uint32', eventAgeSeconds: 'float', data: koffi.array('uint64', 6) });
+const VREvent = struct('VREvent_t', { eventType: 'uint32', trackedDeviceIndex: 'uint32', eventAgeSeconds: 'float', data: koffi.array('uint64', 6) });
 struct('Texture_t', { handle: 'void *', eType: 'int', eColorSpace: 'int' });
 struct('VRTextureBounds_t', { uMin: 'float', vMin: 'float', uMax: 'float', vMax: 'float' });
 struct('RenderModel_ComponentState_t', { mTrackingToComponentRenderModel: HmdMatrix34, mTrackingToComponentLocal: HmdMatrix34, uProperties: 'uint32' });

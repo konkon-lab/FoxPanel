@@ -14,7 +14,7 @@ import { CABLE_INTERFACE } from './cable.ts';
 export const SETUP_FILE = 'VBCABLE_Setup_x64.exe';                      // 驱动包中用于 64 位系统的安装程序
 export const SIGNER = 'CN=BUREL VINCENT Entrepreneur individuel,';      // 安装程序签名证书的主题以此开头
 const ERROR_CANCELLED = 1223;       // 确认窗口中未选择「是」时 Process.Start 抛出的 Win32Exception 所带的错误码
-export const OUTPUT_MAX = 8192;     // 启动进程时标准输出、标准错误各自最多保留的字数
+const OUTPUT_MAX = 8192;            // 启动进程时标准输出、标准错误各自最多保留的字数
 const SETTLE_MS = 8000;             // 安装程序退出后等待端点出现的最长时间(毫秒)
 const POLL_MS = 500;                // 等待端点时的检查间隔(毫秒)
 const DEVICE_POLLS = 20;            // 安装程序退出后脚本检查驱动的设备是否出现(卸载时为消失)的最多次数，间隔 POLL_MS

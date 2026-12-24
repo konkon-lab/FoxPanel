@@ -23,8 +23,8 @@ import type { FramePoses } from './spaces.ts';
 
 export const EYE_WAIT_MS = 2000;      // 一次读回从指令到 GPU 做完(排队也算)最多这么久(毫秒)，到时按没有回
 export const EYE_COPY_MS = 2000;      // GPU 做完后到交给组件最多这么久(毫秒)，到时按没有回；两段加一帧要短于组件等结果的时限
-export const SLOW_COPY_MS = 8;        // 一帧里为一次读回拷像素超过这么久时记一行(毫秒)
-export const LARGE_BYTES = 1024 * 1024;   // 像素不少于这么多字节的读回算大图：交出单占一帧，交出时记各段的用时
+const SLOW_COPY_MS = 8;               // 一帧里为一次读回拷像素超过这么久时记一行(毫秒)
+const LARGE_BYTES = 1024 * 1024;      // 像素不少于这么多字节的读回算大图：交出单占一帧，交出时记各段的用时
 const PIXEL_BYTES = 4;
 
 // 读回的上限(字节)：chunk 一帧里最多拷这么多，flight 在途的读回(已开始、还没交给组件)的像素合计最多这么多，image 一张图的像素最多这么多。

@@ -12,7 +12,7 @@ export interface Spot<T> {
   side: 'before' | 'after';
 }
 
-export const findGroup = (items: readonly GroupItem[], id: string): ComponentGroup | undefined => groupsIn(items).find(g => g.id === id);
+const findGroup = (items: readonly GroupItem[], id: string): ComponentGroup | undefined => groupsIn(items).find(g => g.id === id);
 
 // 分组在第几层(顶层的分组是 1)；没有这个分组时为 undefined
 function levelOf(items: readonly GroupItem[], id: string, level = 1): number | undefined {

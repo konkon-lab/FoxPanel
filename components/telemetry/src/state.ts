@@ -8,7 +8,7 @@ export function heartbeatMinutes(value: unknown): number | null {
 }
 
 // 不发送的原因
-export const OFFS = [
+const OFFS = [
   'unconfigured',   // 这个版本没有接收地址
   'dev',            // 从源码启动的程序
   'env',            // 已由环境变量 FOXPANEL_NO_TELEMETRY 或 DO_NOT_TRACK 关闭

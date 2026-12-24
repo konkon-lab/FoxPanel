@@ -23,7 +23,7 @@ export const isLanguage = (v: unknown): v is LanguageSetting => v === 'system' |
 const oneOf = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => list.find(x => x === v) ?? fallback;
 
 // 显卡选择：只接受 high-performance 或设备标识，不接受命令行参数和临时 LUID
-export function readGpu(v: unknown): string {
+function readGpu(v: unknown): string {
   return typeof v === 'string' && (v === 'high-performance' || /^gpu:[a-f0-9]{64}$/.test(v)) ? v : DEFAULT_APP.gpu;
 }
 

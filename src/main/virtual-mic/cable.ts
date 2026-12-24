@@ -13,8 +13,8 @@ import { SoftLine } from './soft-line.ts';
 
 export const CABLE_INTERFACE = 'VB-Audio Virtual Cable';   // 驱动写入的设备接口名字
 export const CABLE_NAME = 'CABLE Output';                  // 录音端点默认显示的名字：系统中不存在该线时使用
-export const CABLE_PLAYBACK = 'CABLE Input';               // 写入声音所经的播放端点的名称
-export const CABLE_DRIVER = { name: 'VB-CABLE', vendor: 'VB-Audio', site: 'https://vb-cable.com', terms: 'donationware' } as const satisfies Omit<VirtualMicDriver, 'included'>;
+const CABLE_PLAYBACK = 'CABLE Input';                      // 写入声音所经的播放端点的名称
+const CABLE_DRIVER = { name: 'VB-CABLE', vendor: 'VB-Audio', site: 'https://vb-cable.com', terms: 'donationware' } as const satisfies Omit<VirtualMicDriver, 'included'>;
 const SPEAKERS = 1;                                        // 外形为扬声器的播放端点(EndpointFormFactor 的 Speakers)：线的两个播放端点中使用此项
 const MIC = 0;                                             // 该线对应的麦克风编号
 
@@ -47,7 +47,7 @@ function best(list: readonly AudioEndpoint[]): AudioEndpoint | null {
 }
 
 // 写入声音所经的播放端点、录音端点 → 设备的情况：录音端点不在用时为 disabled，仅播放端点不在用时为 playbackoff，均在用时为 running
-export function cableDevice(play: AudioEndpoint | null, record: AudioEndpoint | null): VirtualMicDevice {
+function cableDevice(play: AudioEndpoint | null, record: AudioEndpoint | null): VirtualMicDevice {
   if (record?.state !== 'active') return { kind: 'disabled' };
   return play?.state === 'active' ? { kind: 'running' } : { kind: 'playbackoff', playback: CABLE_PLAYBACK };
 }

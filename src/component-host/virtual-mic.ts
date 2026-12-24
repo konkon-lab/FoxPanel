@@ -6,7 +6,7 @@ import type { Owned } from './owned.ts';
 
 // 组件提交的一块采样 → 仅含该段字节的 Uint8Array(原样传递视图会将整个底层缓冲区一并传给宿主)；
 // 非二进制数据、底层缓冲区已转移(detached)时为 null
-export function pcmBytes(data: unknown): Uint8Array | null {
+function pcmBytes(data: unknown): Uint8Array | null {
   try {
     if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
     if (data instanceof ArrayBuffer) return new Uint8Array(data).slice();

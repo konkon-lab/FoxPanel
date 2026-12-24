@@ -6,7 +6,7 @@ import { RGBA_BYTES, type Bitmap } from '../../_shared/bitmap.ts';
 import type { Enhance } from './settings.ts';
 
 export const MIN_SPAN = 16;         // 亮度的范围(0–255)窄于它的图当成没有内容，对比度不动
-export const SHARPEN_AMOUNT = 1;    // 锐化时像素与周围模糊值之差的放大倍数，放大后叠加回像素
+const SHARPEN_AMOUNT = 1;           // 锐化时像素与周围模糊值之差的放大倍数，放大后叠加回像素
 export const BAND_ROWS = 256;       // 降噪、锐化每段处理的像素行数
 
 const COLORS = 3;   // 一个像素里颜色占前几个字节

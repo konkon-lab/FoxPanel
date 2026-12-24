@@ -11,7 +11,7 @@ export interface ParsedConfig {
 }
 
 // 设置的键、表格的列、用量名：字母开头的标识符
-export const KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
+const KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
 // 服务名、共用 secret 的名字：小写字母、数字和 -
 export const SLUG = /^[a-z0-9-]+$/;
 

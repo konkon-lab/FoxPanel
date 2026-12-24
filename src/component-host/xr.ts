@@ -21,7 +21,7 @@ import { errorText } from '../shared/util.ts';
 import { closeHandle } from '../native/handles.ts';
 
 export const BEAT_MS = 500;            // 心跳的间隔(毫秒)
-export const WAIT_MS = 1000;           // 一次等待最多这么久(毫秒)，到时再等
+const WAIT_MS = 1000;                  // 一次等待最多这么久(毫秒)，到时再等
 export const ASK_MS = 5000;            // 等结果的指令(求交、游玩空间、写入、眼睛图像)最多等这么久(毫秒)，到时回空
 // 把手放掉后段留到运行时回话；回话一直没到时过这么久(毫秒)关掉段并记一行 warn。只是兜底：远大于运行时读回一张图的时限
 // (等 GPU 2 秒、拷贝 2 秒)，到这时运行时不会再往这一段交图像

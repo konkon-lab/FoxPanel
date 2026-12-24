@@ -34,10 +34,10 @@ export interface Carry {
 const CARRY: Carry = { layout: null };
 
 // 面板目录中 id 对应的手柄输入面板(清单须声明 panel.pieces)；不存在时为 null
-export const padPanelOf = (list: readonly PanelInfo[], id: string): PanelInfo | null => list.find(p => p.id === id && p.pieces.length > 0) ?? null;
+const padPanelOf = (list: readonly PanelInfo[], id: string): PanelInfo | null => list.find(p => p.id === id && p.pieces.length > 0) ?? null;
 
 // 指针圆点的图像：读 PNG 文件 file 并解码。读取或解码失败时记录一条错误日志并返回 null
-export function readPointer(file: string, read: (file: string) => Uint8Array, log: MainContext['log']): Bitmap | null {
+function readPointer(file: string, read: (file: string) => Uint8Array, log: MainContext['log']): Bitmap | null {
   try {
     return decodePng(read(file));
   } catch (e) {

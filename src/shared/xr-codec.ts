@@ -12,12 +12,12 @@ import {
 } from './xr-codes.ts';
 import * as fb from './xr-protocol.ts';
 
-export const LAYERS_MAX = 64;          // 一个组件最多这么多悬浮层
-export const SETS_MAX = 16;            // 最多同时激活这么多动作集
-export const NAME_MAX = 256;           // 键、名字、动作路径等字符串最多这么多字符
-export const IMAGE_SIDE_MAX = 256;     // 上传的图像宽高最多这么多像素(256 × 256 × 4 = 256 KB，小于一条指令的上限 512 KB)
+const LAYERS_MAX = 64;                 // 一个组件最多这么多悬浮层
+const SETS_MAX = 16;                   // 最多同时激活这么多动作集
+const NAME_MAX = 256;                  // 键、名字、动作路径等字符串最多这么多字符
+const IMAGE_SIDE_MAX = 256;            // 上传的图像宽高最多这么多像素(256 × 256 × 4 = 256 KB，小于一条指令的上限 512 KB)
 export const IMAGES_MAX = 64;          // 一个组件最多这么多个图像名(按名字覆盖)
-export const BOUNDS_QUADS_MAX = 256;   // 安全边界最多这么多块
+const BOUNDS_QUADS_MAX = 256;          // 安全边界最多这么多块
 // 一块眼睛图像的像素最多这么多字节(区域宽 × 高 × 4；5200 × 5200 的一张约 108 MB)。运行时收到指令时、组件读出之前都按这个量核对；
 // 段里每行可能比像素多出几个字节(行距)，段的字节数「行距 × 区域高」不受它约束
 export const EYE_BYTES_MAX = 128 * 1024 * 1024;

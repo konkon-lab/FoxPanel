@@ -42,7 +42,7 @@ export type VirtualMicDevice =
   | { kind: 'playbackoff'; playback: string };   // 该播放端点的名称
 
 // 录音端点在系统声音设置中的情况：在用、已停用、不在系统中、插孔未连接
-export const VIRTUAL_MIC_ENDPOINTS = ['active', 'disabled', 'notpresent', 'unplugged'] as const;
+const VIRTUAL_MIC_ENDPOINTS = ['active', 'disabled', 'notpresent', 'unplugged'] as const;
 export type VirtualMicEndpointState = typeof VIRTUAL_MIC_ENDPOINTS[number];
 
 // 一支麦克风的录音端点

@@ -33,7 +33,7 @@ async function loadDevices(): Promise<void> {
 }
 
 // 输出 / 输入设备选项；空值 = 系统默认
-export function deviceOptions(kind: 'audioOutput' | 'audioInput'): DropOption[] {
+function deviceOptions(kind: 'audioOutput' | 'audioInput'): DropOption[] {
   if (!watching) {
     watching = true;
     void loadDevices();

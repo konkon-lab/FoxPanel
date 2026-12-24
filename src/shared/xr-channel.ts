@@ -14,7 +14,7 @@ export interface Memory {
 
 const LINE = 64;                       // 一个缓存行；各个序号、指针各占一行
 
-export const MAGIC = 0x46585231;       // 段头的标记 'FXR1'
+const MAGIC = 0x46585231;              // 段头的标记 'FXR1'
 const VERSION = 2;                     // 段的布局的版本
 export const SNAPSHOT_MAX = 64 * 1024;   // 一帧快照最多这么多字节
 export const DESIRED_MAX = 64 * 1024;    // 一份期望状态最多这么多字节

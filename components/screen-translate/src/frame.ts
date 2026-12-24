@@ -5,15 +5,15 @@ import type { XrBox as Box, XrEyeImage, XrMat } from '@konkon-lab/foxpanel-sdk';
 import { add, applyDir, applyPoint, axis, compose, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import { median } from './median.ts';
 
-export const MIN_SIDE = 0.04;         // 取景矩形每边的最小长度(米)
-export const REACH_MIN = 0.15;        // 矩形中心到头显的距离范围(米)
-export const REACH_MAX = 1.0;
-export const VIEW_DEG = 45;           // 矩形中心的方向和头显正前方的夹角上限(度)
+const MIN_SIDE = 0.04;                // 取景矩形每边的最小长度(米)
+const REACH_MIN = 0.15;               // 矩形中心到头显的距离范围(米)
+const REACH_MAX = 1.0;
+const VIEW_DEG = 45;                  // 矩形中心的方向和头显正前方的夹角上限(度)
 export const RESULT_METERS = 1.5;     // 未测得文字距离时译文平面的中心到主眼的最小距离(米)
 export const PAGE_LONG = 1280;        // 译文页长边(CSS 像素)
 export const PAGE_SHORT_MIN = 160;    // 译文页短边的下限(CSS 像素)
-export const PAD_PX = 8;              // 裁剪区域比矩形在图像里的范围多出的边(像素)
-export const MIN_CROP = 32;           // 裁剪区域每边的最小长度(像素)
+const PAD_PX = 8;                     // 裁剪区域比矩形在图像里的范围多出的边(像素)
+const MIN_CROP = 32;                  // 裁剪区域每边的最小长度(像素)
 export const MARK_METERS = 0.03;      // 一个角标的边长(米)
 const SPREAD = 3;                     // 一行文字投影到平面上后，各角与眼睛的距离不超过文字距离的此倍数
 const MARGIN = 0.1;                   // 平面上的矩形比文字范围每边多出的部分：文字范围长边的此倍数，

@@ -43,7 +43,7 @@ export interface LocalState {
   playing: Playing | null;                // 当前试听的音频
 }
 
-export const isSize = (v: unknown): v is Size => (SIZES as readonly unknown[]).includes(v);
+const isSize = (v: unknown): v is Size => (SIZES as readonly unknown[]).includes(v);
 export const isPack = (v: unknown): v is Pack => (PACKS as readonly unknown[]).includes(v);
 
 // 试听的是哪一段；不是这两种写法时为 null

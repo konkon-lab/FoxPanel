@@ -7,7 +7,7 @@ import { Room } from './room.ts';
 import { Session } from './session.ts';
 
 // 取用 VR 运行时(要原始空间的姿态)，卸载时按设置还原或保留偏移后放掉
-export function mount(ctx: MainContext): void {
+function mount(ctx: MainContext): void {
   const log: MainContext['log'] = (text, level) => ctx.log(text, level);
   const height = numberSetting(ctx.config, 'height');
   const keep = toggleSetting(ctx.config, 'keepOnExit');

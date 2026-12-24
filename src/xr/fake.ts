@@ -421,7 +421,7 @@ export type FakeGpuObject =
   | { kind: 'staging'; id: number; released: boolean; width: number; height: number; format: number; pitch: number; data: Uint8Array; block: Block | null };
 
 // 假的读回用纹理每行多出的字节里填的值
-export const FAKE_PADDING = 0xee;
+const FAKE_PADDING = 0xee;
 
 // 假的镜像纹理第 frame 帧里 eye 这只眼 (x, y) 处的像素在内存里的 4 个字节
 export function fakeEyePixel(eye: 0 | 1, frame: number, x: number, y: number): [number, number, number, number] {

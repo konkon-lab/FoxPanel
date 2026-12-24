@@ -13,8 +13,8 @@ type Method = (typeof ORT_API_METHODS)[number];
 const PTR_SIZE = 8;   // 64 位进程里一个指针的字节数(函数表每项的大小)；工作线程不能导入 _shared/ffi.ts，下面的 loadLib 同
 
 // 用显卡时交给运行库的执行提供程序的名字和选项：仅使用显卡，存在多块显卡时使用性能较高者
-export const DIRECTML = 'DML';
-export const DIRECTML_OPTIONS = { performance_preference: 'high_performance', device_filter: 'gpu' } as const;
+const DIRECTML = 'DML';
+const DIRECTML_OPTIONS = { performance_preference: 'high_performance', device_filter: 'gpu' } as const;
 // 和运行库放在一起的 DirectML.dll。运行库自己加载它，任何位置均无法加载时整个进程将崩溃，所以建会话前在这里加载一次，加载不了时抛出
 export const directmlDll = (dll: string): string => path.join(path.dirname(dll), 'DirectML.dll');
 

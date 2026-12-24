@@ -25,7 +25,7 @@ export type PackResult = { ok: true; pack: PackManifest } | { ok: false; errors:
 const FIELDS: ReadonlySet<string> = new Set(['name', 'description', 'version', 'author', 'license', 'sdk', 'components', 'main']);
 // 子文件夹名：一段，不含分隔符，不以 . 开头
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-export const isPackFolder = (v: unknown): v is string => typeof v === 'string' && FOLDER.test(v);
+const isPackFolder = (v: unknown): v is string => typeof v === 'string' && FOLDER.test(v);
 
 // 校验 pack.json 的内容
 export function parsePack(raw: unknown): PackResult {

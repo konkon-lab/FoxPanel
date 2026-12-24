@@ -192,7 +192,7 @@ export interface Options {
   exe: string;         // 打包后的程序的可执行文件；空串 = 用仓库里装的 Electron 启动 dist/
 }
 
-export const USAGE = '用法：node scripts/smoke.ts [--boundary | --exe <打包后的程序的可执行文件>]';
+const USAGE = '用法：node scripts/smoke.ts [--boundary | --exe <打包后的程序的可执行文件>]';
 
 // 命令行参数；有不认识的参数、--exe 后面没有路径、--exe 和 --boundary 一起给时抛出异常
 export function parseArgs(argv: readonly string[]): Options {
@@ -499,13 +499,13 @@ export interface SimWant {
 }
 
 // 记录(VR 运行时的模拟模式写的 result.json)里一块面板的悬浮层：键以「:」加显示方给它的键结尾的那一个
-export function simLayer(record: unknown, id: string): Record<string, unknown> | undefined {
+function simLayer(record: unknown, id: string): Record<string, unknown> | undefined {
   const layers = isObject(record) && Array.isArray(record['layers']) ? (record['layers'] as unknown[]).filter(isObject) : [];
   return layers.findLast(l => typeof l['key'] === 'string' && l['key'].endsWith(`:${panelKey(id)}`));
 }
 
 // 记录里一个悬浮层每次显示和隐藏，写成「show 毫秒」「hide 毫秒」
-export function simShows(layer: Record<string, unknown>): string[] {
+function simShows(layer: Record<string, unknown>): string[] {
   const shows = Array.isArray(layer['shows']) ? (layer['shows'] as unknown[]).filter(isObject) : [];
   return shows.map(e => `${e['on'] === true ? 'show' : 'hide'} ${String(e['at'])}`);
 }

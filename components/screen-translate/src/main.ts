@@ -31,7 +31,7 @@ import { isPack, type Shared } from './state.ts';
 
 export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
 export const SHEET_KEY = 'result';        // 译文悬浮层的键
-export const CACHE_SIZE = 200;            // 缓存的译文条数上限，相同原文不重复翻译
+const CACHE_SIZE = 200;                   //缓存的译文条数上限，相同原文不重复翻译
 
 // 涉及原生库、工作线程、网络和磁盘的依赖项，测试中以模拟实现替代
 export interface MountOptions {
