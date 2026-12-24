@@ -9,6 +9,7 @@ import { isOn, patch, switchPatch } from './ops.ts';
 import { openComponent } from './selection.ts';
 import { formName } from '../../_shared/window/i18n.ts';
 import { isProtected } from '../../_shared/window/protect.ts';
+import TagLabel from '../../_shared/window/TagLabel.vue';
 
 const props = defineProps<{ row?: ComponentRow | undefined; title?: string; sub?: string; tag?: string; child?: boolean }>();
 const emit = defineEmits<{ open: [] }>();
@@ -28,7 +29,7 @@ function open(): void {
     <button type="button" class="who" @click="open">
       <b>{{ row ? nameOf(row) : title }}</b> <span class="meta">{{ row ? row.id : sub }}</span>
     </button>
-    <span v-if="tag" class="tag">{{ tag }}</span>
+    <tag-label v-if="tag">{{ tag }}</tag-label>
     <template v-if="row">
       <span class="legend">{{ formName(row) }}</span>
       <n-switch :value="isOn(row)" :disabled="fixed" :aria-label="nameOf(row)" @update:value="(v: boolean) => patch(switchPatch(row!, v))" />
@@ -68,17 +69,6 @@ function open(): void {
 }
 .who b {
   font-weight: 600;
-}
-.tag {
-  height: 22px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: 4px;
-  background: var(--hover-bg);
-  font-size: 12px;
-  white-space: nowrap;
 }
 /* 形式的标记 */
 .legend {

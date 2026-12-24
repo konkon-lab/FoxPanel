@@ -17,6 +17,7 @@ import { failureText, reasonText } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import DialogBox from '../../_shared/window/DialogBox.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
+import TagLabel from '../../_shared/window/TagLabel.vue';
 
 const stateName = (st: State): string => t(`mk.state.${st}`);
 const categoryName = (k: Category): string => (k === 'pack' ? t('mk.pack') : formText(k));
@@ -215,8 +216,8 @@ async function install(): Promise<void> {
             </ul>
             <div class="foot">
               <span class="tags">
-                <span class="tag">{{ pack ? t('mk.packTag', { n: all.length }) : category }}</span>
-                <span v-if="plain" class="tag data">{{ t('mk.dataOnly') }}</span>
+                <tag-label>{{ pack ? t('mk.packTag', { n: all.length }) : category }}</tag-label>
+                <tag-label v-if="plain" tone="ok">{{ t('mk.dataOnly') }}</tag-label>
                 <span class="dl"><download :size="12" aria-hidden="true" />{{ t('mk.perMonth', { n: count(item.downloads) }) }}</span>
               </span>
               <n-button v-if="working === item.name" size="small" loading disabled>{{ t('mk.working') }}</n-button>
@@ -523,20 +524,6 @@ async function install(): Promise<void> {
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-.tag {
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: 4px;
-  background: var(--hover-bg);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.tag.data {
-  background: var(--success-soft);
-  color: var(--success);
 }
 .dl {
   display: inline-flex;

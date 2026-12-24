@@ -9,6 +9,7 @@ import { t } from './i18n.ts';
 import { micCredit, micLines } from './mic-view.ts';
 import { install, micView, openSite, resetGain } from './virtual-mic.ts';
 import Notice from '../../_shared/window/Notice.vue';
+import TagLabel from '../../_shared/window/TagLabel.vue';
 
 const descId = useId();
 const noteId = useId();
@@ -33,7 +34,7 @@ function onGain(): void {
         <div class="text" aria-live="polite">
           <p class="name">
             <span>{{ lines.name }}</span>
-            <span v-for="tag in lines.tags" :key="tag.key" class="tag" :class="tag.tone"><span v-if="tag.spin" class="spin" aria-hidden="true" />{{ t(tag.key) }}</span>
+            <tag-label v-for="tag in lines.tags" :key="tag.key" :tone="tag.tone"><span v-if="tag.spin" class="spin" aria-hidden="true" />{{ t(tag.key) }}</tag-label>
           </p>
           <p :id="descId" class="desc">{{ t(lines.desc.key, lines.desc.params) }}</p>
         </div>
@@ -105,39 +106,6 @@ function onGain(): void {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-}
-/* 标签：文字为色调 --tone，底色为其淡色 */
-.tag {
-  --tone: var(--text-secondary);
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--tone) 12%, transparent);
-  color: var(--tone);
-  font-size: 12px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-.tag.ok {
-  --tone: var(--success);
-}
-/* 录音中：底色为强调色的淡色，文字混入两成正文色(日间、夜间对比度均不低于 4.5:1) */
-.tag.live {
-  --tone: var(--accent);
-  color: color-mix(in srgb, var(--accent) 80%, var(--text));
-}
-.tag.idle {
-  background: var(--track);
-}
-.tag.warn {
-  --tone: var(--warning);
-  background: var(--warning-bg);
-}
-.tag.bad {
-  --tone: var(--error);
 }
 /* 正在安装时的旋转指示 */
 .spin {
