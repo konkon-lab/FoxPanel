@@ -15,8 +15,9 @@ test('调度顺序：引擎创建后读取显存、设置优先级，然后加�
   const logs: string[] = [];
   const gpu = windowsGpu(text => { logs.push(text); });
   const m = gpu.memory();
-  if (m) assert.ok(m.total > 0 && m.used >= 0 && m.used <= m.total, JSON.stringify(m));
-  assert.equal(typeof gpu.yield(false), 'boolean');
+  if (m) assert.ok(m.used >= 0 && m.used <= m.total, JSON.stringify(m));
+  else assert.match(logs.join('\n'), /^cannot read GPU memory/);
+  gpu.yield(false);
   assert.equal(koffi.config().async_stack_size, 8 * 1024 * 1024);
   await assert.rejects(load('talker.gguf', 'codec.gguf'), (e: Error) => !/configuration/i.test(e.message));
   // 组件的入口文件变了、在进程里重新加载：两个文件各再求值一遍(栈大小已经改过、命名类型已经在了)不报错，读显存照常

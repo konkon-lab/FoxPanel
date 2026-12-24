@@ -81,7 +81,7 @@ function speakerOf(model: Model, use: Use, signal: AbortSignal): Speaker {
 // 任务使用的模型：使用显卡时让渡其他程序
 export const sharedSpeaker = (model: Model, gpu: Gpu, signal: AbortSignal): Speaker => speakerOf(model, yielding(gpu), signal);
 
-// 按 plan 加载一组模型并预热，预热失败时释放；剩余显存不足时抛出 LowMemory，无法读取显存信息时不做限制。
+// 按 plan 加载一组模型并预热，预热失败时释放；剩余显存不足(包括没有专用显存)时抛出 LowMemory，无法读取显存时不核对。
 // 加载和预热期间不降低优先级：显卡被占满时加载将无法完成。signal 中止时预热停止
 export async function loadModel(load: LoadModel, gpu: Gpu, plan: Plan, signal: AbortSignal): Promise<Model> {
   const m = gpu.memory();

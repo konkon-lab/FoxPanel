@@ -157,7 +157,7 @@ async function mount(t: TestContext, o: Options = {}) {
         };
       };
     },
-    gpu: () => ({ yield: () => true, memory: () => ({ total: 16 * GB, used: (o.vram ?? 4) * GB }) }),
+    gpu: () => ({ yield: () => undefined, memory: () => ({ total: 16 * GB, used: (o.vram ?? 4) * GB }) }),
     fetch: async () => {
       m.asked++;
       return new Response(null, { status: 503 });

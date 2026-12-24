@@ -260,7 +260,7 @@ const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 function gpuWith(over: { memory?: () => Memory | null; say?: (line: Line) => Promise<Float32Array>; timbre?: () => Promise<Timbre> } = {}) {
   const events: string[] = [];
   const { memory = () => ({ total: 16 * GB, used: 4 * GB }), say, timbre } = over;
-  const gpu: Gpu = { yield: on => { events.push(on ? 'yield' : 'push'); return true; }, memory };
+  const gpu: Gpu = { yield: on => { events.push(on ? 'yield' : 'push'); }, memory };
   const model: Model = {
     say: line => {
       events.push(`say ${line.text}`);

@@ -1,7 +1,7 @@
 // 与游戏共用显卡：设置本进程的显卡调度优先级，读取整张显卡的显存占用(DXGI 提供总量，系统性能计数器提供各程序的总占用量)。
 
 import koffi from 'koffi';
-import { Com, guid, releaseCom } from '../../_shared/d3d/com.ts';
+import { check, Com, guid, releaseCom } from '../../_shared/d3d/com.ts';
 import { loadLib, PTR_SIZE, struct } from '../../_shared/ffi.ts';
 import { errorText } from '../../_shared/util.ts';
 
@@ -12,9 +12,22 @@ export interface Memory {
 }
 
 export interface Gpu {
-  // 降低显卡调度优先级：启用时仅使用其他程序的剩余时间，显卡占满时可能无法获得时间；停用时与其他程序均分。无法设置时返回 false
-  yield(on: boolean): boolean;
-  memory(): Memory | null;   // 专用显存最大的显卡；无法读取时为 null
+  // 降低显卡调度优先级：启用时仅使用其他程序的剩余时间，显卡占满时可能无法获得时间；停用时与其他程序均分。无法设置时记录警告
+  yield(on: boolean): void;
+  memory(): Memory | null;   // 专用显存最大的显卡，各显卡均无专用显存时总量为 0；无法读取时记录警告，结果为 null
+}
+
+// 一块显卡：专用显存的字节数，在性能计数器中的名称前缀(小写)
+export interface Adapter {
+  total: number;
+  instance: string;
+}
+
+// 使用的系统接口，测试时替换为模拟实现；出错时均抛出
+export interface GpuSystem {
+  adapters(): Adapter[];
+  usage(): () => ReadonlyMap<string, number>;   // 打开性能计数器查询；每次调用返回各显卡当前占用的专用显存(名称小写 → 字节)
+  priority(): (on: boolean) => void;            // 设置本进程的显卡调度优先级，on 与 Gpu.yield 相同
 }
 
 const PRIORITY_IDLE = 0;      // D3DKMT_SCHEDULINGPRIORITYCLASS：空闲
@@ -38,33 +51,35 @@ const CREATE_FACTORY = 'int __stdcall CreateDXGIFactory1(const GUID *riid, _Out_
 const ENUM_ADAPTERS = 'int __stdcall EnumAdapters1(void *self, uint32 index, _Out_ void **adapter)';
 const GET_DESC = 'int __stdcall AdapterGetDesc1(void *self, void *desc)';
 
-const COUNTER ='\\GPU Adapter Memory(*)\\Dedicated Usage';
+const COUNTER = '\\GPU Adapter Memory(*)\\Dedicated Usage';
 const PDH_LARGE = 0x400;            // 计数器的值按 64 位整数取
 const PDH_MORE_DATA = 0x800007d2;   // 缓冲区不够大，需要的大小已经写回
 const ITEM = struct('FoxPdhItem', { name: 'char16_t *', status: 'uint32_t', value: 'int64_t' });
 
-// 专用显存最大的显卡：显存字节数及其在性能计数器中的名称前缀
-function biggestAdapter(): { total: number; instance: string } | null {
+// 本机的各块显卡
+function listAdapters(): Adapter[] {
   const out: unknown[] = [null];
-  if (loadLib('dxgi.dll').func(CREATE_FACTORY)(IID_FACTORY4, out) !== 0) return null;
+  check(loadLib('dxgi.dll').func(CREATE_FACTORY)(IID_FACTORY4, out), 'CreateDXGIFactory1');
   const factory = new Com(out[0], FACTORY_METHODS);
-  let best: { total: number; instance: string } | null = null;
-  // 枚举完时返回错误码，不视为出错
-  for (let i = 0; factory.call('EnumAdapters1', ENUM_ADAPTERS, i, out) === 0; i++) {
-    const adapter = new Com(out[0], ADAPTER_METHODS);
-    const desc = Buffer.alloc(DESC1_BYTES);
-    if (adapter.call('GetDesc1', GET_DESC, desc) === 0) {
-      const total = Number(desc.readBigUInt64LE(DESC1_MEMORY));
+  const adapters: Adapter[] = [];
+  try {
+    // 枚举完时返回错误码，不视为出错
+    for (let i = 0; factory.call('EnumAdapters1', ENUM_ADAPTERS, i, out) === 0; i++) {
+      const adapter = new Com(out[0], ADAPTER_METHODS);
+      const desc = Buffer.alloc(DESC1_BYTES);
+      const result = adapter.call('GetDesc1', GET_DESC, desc);
+      releaseCom(adapter.ptr);
+      check(result, 'GetDesc1');
       const hex = (at: number): string => desc.readUInt32LE(at).toString(16).padStart(8, '0');
-      if (total > (best?.total ?? 0)) best = { total, instance: `luid_0x${hex(DESC1_LUID + 4)}_0x${hex(DESC1_LUID)}_` };
+      adapters.push({ total: Number(desc.readBigUInt64LE(DESC1_MEMORY)), instance: `luid_0x${hex(DESC1_LUID + 4)}_0x${hex(DESC1_LUID)}_` });
     }
-    releaseCom(adapter.ptr);
+  } finally {
+    releaseCom(factory.ptr);
   }
-  releaseCom(factory.ptr);
-  return best;
+  return adapters;
 }
 
-// 常驻的性能计数器查询：每次调用返回各显卡当前占用的专用显存(名字小写 → 字节)
+// 打开常驻的性能计数器查询
 function usageCounter(): () => Map<string, number> {
   const pdh = loadLib('pdh.dll');
   const handle = Buffer.alloc(PTR_SIZE);
@@ -88,40 +103,50 @@ function usageCounter(): () => Map<string, number> {
   };
 }
 
-// 设本进程的显卡调度优先级
-function bindPriority(): (on: boolean) => boolean {
+// 设置本进程的显卡调度优先级
+function bindPriority(): (on: boolean) => void {
   const self: unknown = loadLib('kernel32.dll').func('GetCurrentProcess', 'void *', [])();
   const set = loadLib('gdi32.dll').func('D3DKMTSetProcessSchedulingPriorityClass', 'int32_t', ['void *', 'int']);
-  return on => set(self, on ? PRIORITY_IDLE : PRIORITY_NORMAL) === 0;
+  return on => { check(set(self, on ? PRIORITY_IDLE : PRIORITY_NORMAL), 'D3DKMTSetProcessSchedulingPriorityClass'); };
 }
 
-// 读取专用显存最大的显卡的占用量
-function openMemory(): () => Memory | null {
-  const card = biggestAdapter();
-  const usage = usageCounter();
+// 读取专用显存最大的显卡的占用量；各显卡均无专用显存时总量和占用量均为 0
+function openMemory(system: GpuSystem): () => Memory {
+  const [card] = system.adapters().filter(a => a.total > 0).sort((a, b) => b.total - a.total);
+  if (!card) return () => ({ total: 0, used: 0 });
+  const usage = system.usage();
   return () => {
-    if (!card) return null;
     const used = [...usage()].find(([name]) => name.startsWith(card.instance))?.[1];
-    return used === undefined ? null : { total: card.total, used };
+    if (used === undefined) throw new Error(`no usage counter for ${card.instance}`);
+    return { total: card.total, used };
   };
 }
 
-// 性能计数器查询打开后常驻，故每个进程仅打开一次：组件在进程内重新加载时复用同一查询
-let setPriority: ((on: boolean) => boolean) | null = null;
-let readMemory: (() => Memory | null) | null = null;
-
-// 实际显卡实现；log 记录无法读取显存的原因，每个进程仅记录一次
-export function windowsGpu(log: (text: string) => void): Gpu {
-  return {
-    yield: on => (setPriority ??= bindPriority())(on),
+// 由系统接口实现 Gpu。系统接口每个进程仅打开一次，组件在进程内重新加载时复用(性能计数器查询打开后常驻)；
+// 无法读取显存后不再读取，无法设置优先级时下一次仍尝试，警告每个进程各记录一次
+export function gpuOn(system: GpuSystem): (log: (text: string) => void) => Gpu {
+  let setPriority: ((on: boolean) => void) | null = null;
+  let readMemory: (() => Memory | null) | null = null;
+  let warned = false;   // 已记录无法设置优先级的警告
+  return log => ({
+    yield(on) {
+      try {
+        (setPriority ??= system.priority())(on);
+      } catch (e) {
+        if (!warned) log(`cannot set the GPU scheduling priority: ${errorText(e)}`);
+        warned = true;
+      }
+    },
     memory() {
       try {
-        return (readMemory ??= openMemory())();
+        return (readMemory ??= openMemory(system))();
       } catch (e) {
         readMemory = () => null;
-        log(`cannot read GPU memory: ${errorText(e)}`);
+        log(`cannot read GPU memory, models are loaded without checking it: ${errorText(e)}`);
         return null;
       }
     },
-  };
+  });
 }
+
+export const windowsGpu = gpuOn({ adapters: listAdapters, usage: usageCounter, priority: bindPriority });
