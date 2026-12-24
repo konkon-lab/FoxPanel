@@ -13,6 +13,7 @@ import { localRecognizer } from '../components/asr-local/src/main.ts';
 import { MODELS_FOLDER, type Tier } from '../components/asr-local/src/models.ts';
 import type { FromWorker, Setup, ToWorker } from '../components/asr-local/src/protocol.ts';
 import { readState, type LocalState } from '../components/asr-local/src/state.ts';
+import { configOf } from './component-config.ts';
 import { mountRecognizer } from './recognizer-helpers.ts';
 
 const RUNTIME = 'file:///app/sherpa.js';
@@ -60,7 +61,7 @@ function fakeWorker(setup: Setup, hold: boolean) {
 }
 
 interface Options {
-  config?: Record<string, unknown>;
+  config?: Record<string, unknown>;   // 组件的设置里与清单的默认值不同的项
   dataDir?: string;
   stored?: Map<string, unknown>;
   hold?: boolean;            // 工作线程收到关闭请求后不立即退出
@@ -91,7 +92,7 @@ function mount(t: TestContext, o: Options = {}) {
       asked.push(String(input));
       return o.fetch ? o.fetch(input, init) : Promise.resolve(new Response(contentOf(new URL(String(input)).pathname.slice(1))));
     },
-  }), o.config, {}, {
+  }), configOf('components/asr-local', o.config), {}, {
     dataDir,
     app: { info: { components: [{ id: 'yanuo.test', name: NAME }] } },
     storage: {

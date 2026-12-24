@@ -32,9 +32,6 @@ export function languageOf(text: string): Language {
   return 'en';
 }
 
-// 设置里的语言；不认识的值(包括自动)为 null
-export const languageSetting = (raw: unknown): Language | null => LANGUAGES.find(l => l === raw) ?? null;
-
 // 在 marks 里的标点后面断开，标点留在前一段
 const cut = (text: string, marks: RegExp): string[] => text.split(marks).map(s => s.trim()).filter(Boolean);
 

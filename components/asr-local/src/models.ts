@@ -1,7 +1,6 @@
-// 识别用的模型：各文件在模型文件夹中的位置、字节数、sha256 和下载地址，各档位所需的文件，以及设置里的值的收窄。
+// 识别用的模型：各文件在模型文件夹中的位置、字节数、sha256 和下载地址，各档位所需的文件。
 // 模型由用户按档位下载到数据文件夹；几个档位共用的文件只存一份。
 
-import { intSetting } from '../../_shared/int-setting.ts';
 import type { ModelFile } from '../../_shared/model-library.ts';
 
 export type Tier = 'instant' | 'accurate' | 'best';   // 识别档位：即时、高精度、最高精度；也是一组模型文件的名字
@@ -77,9 +76,3 @@ export const PACKS: Readonly<Record<Tier, readonly ModelFile[]>> = {
 };
 
 export const isTier = (v: unknown): v is Tier => (TIERS as readonly unknown[]).includes(v);
-
-// 设置里的档位；不认识的值按即时
-export const tierOf = (raw: unknown): Tier => (isTier(raw) ? raw : 'instant');
-
-// 设置里的线程数：1–4 的整数，别的值按 2
-export const threadsOf = (raw: unknown): number => intSetting(raw, 1, 4, 2);

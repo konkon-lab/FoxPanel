@@ -6,6 +6,7 @@ import type { MainContext, OscArg, OscService, StatusItem } from '@konkon-lab/fo
 import { encodeMessage, type OscMessage } from '../components/osc/src/codec.ts';
 import { OscLink } from '../components/osc/src/link.ts';
 import oscComponent from '../components/osc/src/main.ts';
+import { configOf, optionsOf } from './component-config.ts';
 
 const LOCAL = '127.0.0.1';
 
@@ -103,14 +104,14 @@ interface Fake {
   dispose(): Promise<void>;   // 像宿主那样执行清理函数，等它们返回的 promise 完成
 }
 
-// 用假的宿主上下文加载 OSC 组件
-function load(config: Record<string, unknown>): Fake {
+// 用假的宿主上下文加载 OSC 组件；over 是设置里与清单的默认值不同的项
+function load(over: Record<string, unknown> = {}): Fake {
   const logs: Fake['logs'] = [];
   const status: StatusItem[] = [];
   const disposers: (() => unknown)[] = [];
   let osc: OscService | null = null;
   const ctx = {
-    config,
+    config: configOf('components/osc', over),
     log: (text: string, level = 'info') => { logs.push({ text, level }); },
     status: { set: (item: StatusItem) => { status.push(item); } },
     provide: (_name: string, service: OscService) => { osc = service; },
@@ -122,6 +123,14 @@ function load(config: Record<string, unknown>): Fake {
 }
 
 const has = (f: Fake, part: string): boolean => f.logs.some(l => l.text.includes(part));
+
+test('OSC 服务：清单的默认设置和接收方式的各选项均可加载；端口不是整数时加载失败，未使用的端口不核对', async () => {
+  for (const mode of optionsOf('components/osc', 'mode')) await load({ mode }).dispose();
+  assert.throws(() => load({ sendPort: 9000.5 }), /setting "sendPort" is not an integer: 9000\.5/);
+  assert.throws(() => load({ mode: 'fixed', port: 9001.5 }), /setting "port" is not an integer: 9001\.5/);
+  assert.throws(() => load({ forward: true, forwardPorts: [9100, 9100.5] }), /setting "forwardPorts" is not a list of integers: \[9100,9100\.5\]/);
+  await load({ port: 9001.5, forwardPorts: [9100.5] }).dispose();
+});
 
 test('OSC 服务：有订阅才开接收，一个订阅出错不影响别的，都取消后关掉', async () => {
   const port = await freePort();

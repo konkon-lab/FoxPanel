@@ -233,7 +233,7 @@
 | `wav.ts` | 单声道 16 位 PCM 和浮点采样的换算(`fromPcm`、`toPcm`；语音合成组件送入虚拟麦克风的采样、本地的识别服务和合成服务用)；WAV 文件加文件头、取出 PCM(DeepSeek 的合成服务、识别服务和本地的合成服务用) |
 | `model-runner.ts` | 本地模型的调度(`ModelRunner`)，本地的合成服务和翻译服务用，规则见 [本地模型的加载和释放](#本地模型的加载和释放) |
 | `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地模型的调度和 DeepSeek 识别服务的取消用 |
-| `int-setting.ts` | 设置里整数的收窄(线程数) |
+| `settings.ts` | 按类型读取组件的设置，不合格时抛出(见 [组件管理](component-manager.md#改动))；本地的合成服务、识别服务、翻译服务用 |
 | `own-name.ts` | 本组件在清单里的名字(`ownName`)，从应用信息取；本地的合成服务、识别服务、翻译服务和截图翻译组件用作状态栏项的名字 |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
@@ -502,7 +502,7 @@
 | `main.ts` | 登记成翻译服务，收主窗口发来的下载、取消、删除，把状态发给主窗口 |
 | `llama.ts` | 用 `node-llama-cpp` 加载模型、回答一条提示词；接口在 `engine.ts` |
 | `prompt.ts` | 提示词和用语表 |
-| `models.ts` | 模型文件的文件名、字节数、sha256、下载源，线程数的收窄 |
+| `models.ts` | 模型文件的文件名、字节数、sha256、下载源 |
 | `state.ts`、`channels.ts` | 给主窗口的状态的格式，总线频道 |
 | `i18n.ts`、`locales.ts` | 主窗口部分的文案 |
 | `window.ts`、`ModelSection.vue`、`view.ts` | 主窗口部分：「模型文件」一节(共用控件 `components/_shared/window/ModelFiles.vue`)，收到的状态和发出的操作 |

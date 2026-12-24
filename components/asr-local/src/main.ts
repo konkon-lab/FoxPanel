@@ -9,11 +9,12 @@ import { freeSpace, Library, type ModelFile } from '../../_shared/model-library.
 import { ownName } from '../../_shared/own-name.ts';
 import { readModelsOp } from '../../_shared/pack-state.ts';
 import { NOT_LISTENING, serveRecognizer } from '../../_shared/recognition.ts';
+import { choiceSetting, integerSetting } from '../../_shared/settings.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
 import { MODELS } from './channels.ts';
 import { connect, type EnginePort, type Link } from './client.ts';
-import { isTier, MODELS_FOLDER, PACKS, threadsOf, tierOf, type Tier } from './models.ts';
+import { isTier, MODELS_FOLDER, PACKS, TIERS, type Tier } from './models.ts';
 import type { Setup } from './protocol.ts';
 import type { LocalState } from './state.ts';
 
@@ -31,8 +32,8 @@ export function localRecognizer(deps: Deps): { name: string; apply(ctx: MainCont
     name: 'yanuo.asr-local',
     apply(ctx) {
       const dir = path.join(ctx.dataDir, ...MODELS_FOLDER);
-      const tier = tierOf(ctx.config['tier']);
-      const threads = threadsOf(ctx.config['threads']);
+      const tier = choiceSetting(ctx.config, 'tier', TIERS);
+      const threads = integerSetting(ctx.config, 'threads');
       const title = ownName(ctx);                     // 状态栏项的名字
       let closed = false;
       let port: EnginePort | null = null;             // 工作线程的调用端；所选档位的文件不全时为 null

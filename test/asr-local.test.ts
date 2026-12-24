@@ -12,7 +12,7 @@ import { connect, type Link } from '../components/asr-local/src/client.ts';
 import type { Engine } from '../components/asr-local/src/engine.ts';
 import { startFlow } from '../components/asr-local/src/flow.ts';
 import { History } from '../components/asr-local/src/history.ts';
-import { LARGE, LARGE_TOKENIZER, PACKS, STREAMING, threadsOf, tierOf, TIERS, VAD, WHOLE } from '../components/asr-local/src/models.ts';
+import { LARGE, LARGE_TOKENIZER, PACKS, STREAMING, TIERS, VAD, WHOLE } from '../components/asr-local/src/models.ts';
 import type { FromWorker, ToWorker } from '../components/asr-local/src/protocol.ts';
 import { runsOf } from '../components/asr-local/src/runs.ts';
 
@@ -104,10 +104,6 @@ test('清单：提供 recognizer、独立进程、有主进程入口和主窗口
   const root = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
   assert.match(root.dependencies['sherpa-onnx-node'] ?? '', /^\d+\.\d+\.\d+$/);
   assert.ok((HOST_LIBS as readonly string[]).includes('sherpa-onnx-node'));
-  // 清单里线程数的范围和收窄一样
-  const raw = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')) as { config: { dict: { threads: { meta: { default: number; min: number; max: number } } } } };
-  const { default: normal, min, max } = raw.config.dict.threads.meta;
-  assert.deepEqual([threadsOf(min), threadsOf(max), threadsOf(undefined), threadsOf(min - 1), threadsOf(max + 1)], [min, max, normal, normal, normal]);
 });
 
 test('模型表：即时档仅需流式模型，高精度档另需整句模型和断句模型，最高精度档另需大的整句模型和断句模型；位置互不相同，字节数、sha256 和固定提交的三处下载地址齐全', () => {
@@ -125,11 +121,6 @@ test('模型表：即时档仅需流式模型，高精度档另需整句模型�
     assert.deepEqual(f.urls.map(url => new URL(url).host), ['modelscope.cn', 'huggingface.co', 'hf-mirror.com'], f.name);
     for (const url of f.urls) assert.match(url, /^https:\/\/.+\/resolve\/[0-9a-f]{40}\/[^/].*$/, f.name);
   }
-});
-
-test('设置的收窄：档位不认识的按即时，线程数不是 1–4 的整数时按 2', () => {
-  assert.deepEqual([tierOf('accurate'), tierOf('best'), tierOf('instant'), tierOf('x'), tierOf(undefined)], ['accurate', 'best', 'instant', 'instant', 'instant']);
-  assert.deepEqual([1, 4, 0, 5, 2.5, '3', undefined].map(threadsOf), [1, 4, 2, 2, 2, 2, 2]);
 });
 
 test('最近的音频：按自开始起的位置取一段；仅保留最近的数据，整段均在保留范围内时才能取得，否则为 null；重置后重新计数', () => {

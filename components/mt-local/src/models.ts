@@ -1,6 +1,5 @@
-// 翻译用的模型文件：名字、字节数、sha256 和下载地址，以及设置里线程数的收窄。
+// 翻译用的模型文件：名字、字节数、sha256 和下载地址。
 
-import { intSetting } from '../../_shared/int-setting.ts';
 import type { ModelFile } from '../../_shared/model-library.ts';
 
 // 下载源，依次尝试：后接「/文件名」；各源文件内容相同，提交版本均固定
@@ -15,6 +14,3 @@ const NAME = 'Hy-MT3-1.8B-IQ4_XS.gguf';
 export const MODEL: ModelFile = {
   name: NAME, bytes: 1_033_860_736, sha256: '88644e31bfd98daac80ecda6977cb57694f8af4b67b50caaacf4c83bc8836057', urls: SOURCES.map(s => `${s}/${NAME}`),
 };
-
-// 设置里的线程数：1–8 的整数，其他值取 4
-export const threadsOf = (raw: unknown): number => intSetting(raw, 1, 8, 4);

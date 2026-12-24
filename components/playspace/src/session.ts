@@ -15,7 +15,7 @@ export const ACTIONS = { drag: '/actions/playspace/in/Drag', height: '/actions/p
 export interface SessionDeps {
   log(text: string, level?: LogLevel): void;
   room: Room;
-  keep(): boolean;             // 停下时保留偏移(设置 keepOnExit)
+  keep: boolean;               // 停下时保留偏移(设置 keepOnExit)
   now?(): number;              // 毫秒时钟；默认 performance.now
 }
 
@@ -52,7 +52,7 @@ export class Session {
     this.offs = [];
     this.live = false;
     try {
-      await this.deps.room.detach(this.deps.keep());
+      await this.deps.room.detach(this.deps.keep);
     } catch (e) {
       this.deps.log(`cannot restore the play space: ${errorText(e)}`, 'error');
     }

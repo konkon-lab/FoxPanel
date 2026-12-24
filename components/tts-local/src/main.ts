@@ -11,6 +11,7 @@ import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ModelRunner, type ModelPack } from '../../_shared/model-runner.ts';
 import { ownName } from '../../_shared/own-name.ts';
 import { readModelsOp } from '../../_shared/pack-state.ts';
+import { choiceSetting, numberSetting, textSetting } from '../../_shared/settings.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from './channels.ts';
@@ -21,7 +22,7 @@ import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
 import { loadModel, runningOut, sharedSpeaker, type Plan, type Speaker } from './speaker.ts';
 import { DESCRIPTION_CHARS, isPack, readPlaying, SIZES, TAKES, type LocalState, type Pack, type Playing, type Size, type Voice } from './state.ts';
-import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
+import { clean, framesFor, languageOf, LANGUAGES, pieces, readable, type Language } from './text.ts';
 import { nameOf, Voices } from './voices.ts';
 import { audible, concat, fromWav, level, toWav } from './wav.ts';
 
@@ -29,8 +30,6 @@ const GB = 1024 ** 3;
 const MAX_CHARS = 500;             // 单次合成的最大字数
 const SYNTHESIZE_MS = 40_000;      // 单句从接收到合成完成的时限(毫秒)，排队和加载模型都算在内；比语音合成组件等的时间短
 const DESIGN_IDLE_MS = 2 * 60_000; // 音色设计模型空闲超过此时长后释放(毫秒)；说话模型的空闲时长由设置决定
-const MAX_IDLE_MIN = 120;          // 设置中闲置时长的上限(分钟)
-const DEFAULT_IDLE_MIN = 10;       // 闲置时长超出范围时采用的默认值(分钟)
 const VOICE_KEY = 'voice';         // 组件数据里的键：选用的音色的 id
 const ENGINE = ['vendor', 'tts', 'qwen.dll'];   // 引擎在程序目录里的位置
 
@@ -63,16 +62,22 @@ export interface Deps {
   deadline(): AbortSignal;               // 一句合成的时限：从收到这一句算起，到时中止
 }
 
-// 设置的收窄
-export const sizeSetting = (raw: unknown): Size => SIZES.find(s => s === raw) ?? '1.7b';
-export const idleSetting = (raw: unknown): number => (typeof raw === 'number' && raw >= 0 && raw <= MAX_IDLE_MIN ? raw : DEFAULT_IDLE_MIN) * 60_000;
+export interface Settings {
+  size: Size;                  // 说话用的模型的大小
+  language: Language | null;   // 朗读语言；null = 按文字判断
+  idleMs: number;              // 说话用的模型闲置多久后释放(毫秒)；0 = 始终保留
+  folder: string | null;       // 模型文件夹的完整路径；null = 位于数据文件夹
+}
 
-// 设置里的模型文件夹：未填写时位于数据文件夹；不是完整路径时抛出异常，组件加载失败
-export function folderSetting(raw: unknown, data: string): string {
-  const chosen = typeof raw === 'string' ? raw.trim() : '';
-  if (!chosen) return path.join(data, 'models');
-  if (!path.isAbsolute(chosen)) throw new Error(`the model folder has to be a full path: ${chosen}`);
-  return chosen;
+// 设置的收窄；值不合格、模型文件夹不是完整路径时抛出，组件加载失败
+export function readSettings(config: Readonly<Record<string, unknown>>): Settings {
+  const language = choiceSetting(config, 'language', ['auto', ...LANGUAGES]);
+  const folder = textSetting(config, 'folder').trim();
+  if (folder && !path.isAbsolute(folder)) throw new Error(`the model folder has to be a full path: ${folder}`);
+  return {
+    size: choiceSetting(config, 'size', SIZES), language: language === 'auto' ? null : language,
+    idleMs: numberSetting(config, 'idle') * 60_000, folder: folder || null,
+  };
 }
 
 // 合成一段；无声时更换随机种子重试一次，仍无声则报错
@@ -88,11 +93,10 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
   return {
     name: 'yanuo.tts-local',
     apply(ctx) {
-      const size = sizeSetting(ctx.config['size']);
-      const language = languageSetting(ctx.config['language']);
+      const { size, language, idleMs, folder: chosen } = readSettings(ctx.config);
       const title = ownName(ctx);   // 状态栏项的名字
       const data = path.join(ctx.dataDir, 'tts-local');
-      const folder = folderSetting(ctx.config['folder'], data);
+      const folder = chosen ?? path.join(data, 'models');
 
       const voices = new Voices(deps.presets, data);
       const talker = modelsOf('speak', size).talker.sha256.slice(0, 16);   // 说话模型：提取的音色数据以该模型为键保存
@@ -130,7 +134,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const engine = deps.engine(path.join(ctx.appDir, ...ENGINE));
       const gpu = deps.gpu(text => ctx.log(text, 'warn'));
       // 一组模型的调度参数；warmVoice 为预热语句使用的音色或描述
-      const packOf = (pack: Pack, idleMs: number, warmVoice: (speaker: Speaker) => Promise<Line['voice']>): ModelPack<Model> => {
+      const packOf = (pack: Pack, idle: number, warmVoice: (speaker: Speaker) => Promise<Line['voice']>): ModelPack<Model> => {
         const files = modelsOf(pack, size);
         const plan: Plan = {
           talker: fileAt(folder, files.talker), codec: fileAt(folder, files.codec), memory: MEMORY[pack][size],
@@ -139,11 +143,11 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
             if (!audible(samples)) throw new Error('no audio was produced on this GPU');
           },
         };
-        return { name: `${pack} models`, idleMs, ready: () => library.ready(pack), load: closing => loadModel(engine, gpu, plan, closing) };
+        return { name: `${pack} models`, idleMs: idle, ready: () => library.ready(pack), load: closing => loadModel(engine, gpu, plan, closing) };
       };
       const models = new ModelRunner<Pack, Model>({
         packs: {
-          speak: packOf('speak', idleSetting(ctx.config['idle']), speaker => timbreOf(speaker, voice())),
+          speak: packOf('speak', idleMs, speaker => timbreOf(speaker, voice())),
           design: packOf('design', DESIGN_IDLE_MS, () => Promise.resolve(WARM_VOICE)),
         },
         early: () => runningOut(gpu), log: ctx.log, changed,

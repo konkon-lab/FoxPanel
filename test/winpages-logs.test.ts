@@ -6,9 +6,10 @@ import path from 'node:path';
 import logs from '../components/window-logs/src/main.ts';
 import { LogFiles } from '../components/window-logs/src/files.ts';
 import { isAfter, readMark, writeMark } from '../components/window-logs/src/mark.ts';
-import { atLeast, levelOf } from '../components/window-logs/src/rank.ts';
+import { atLeast, LEVELS } from '../components/window-logs/src/rank.ts';
 import type { MainContext } from '../sdk/index.ts';
 import type { LogEntry, LogLevel } from '../src/shared/public/base.ts';
+import { configOf, optionsOf } from './component-config.ts';
 
 const NOON = new Date().setHours(12, 0, 0, 0);   // 当天中午：各行同一天，不会被当成过期文件
 const entry = (id: number, text: string, level: LogLevel = 'warn', time = NOON + id): LogEntry => ({ id, time, level, source: 'yanuo.demo', text });
@@ -21,7 +22,7 @@ function start(dataDir: string, replay: LogEntry[] = []): { own: string[]; push(
   const own: string[] = [];
   const ctx = {
     log: (text: string, level = 'info') => { own.push(`${level} ${text}`); },
-    config: { level: 'warn' },
+    config: configOf('components/window-logs', { level: 'warn' }),
     dataDir,
     logs: {
       on(fn: (l: LogEntry) => void) {
@@ -49,8 +50,8 @@ function written(dataDir: string): string[] {
 }
 const markOf = (dataDir: string): unknown => JSON.parse(fs.readFileSync(path.join(dataDir, 'logs', 'written.json'), 'utf8'));
 
-test('日志等级：设置值收窄，按严重程度比较', () => {
-  assert.deepEqual([levelOf('warn'), levelOf('error'), levelOf('info'), levelOf('debug'), levelOf(undefined), levelOf(2)], ['warn', 'error', 'info', 'info', 'info', 'info']);
+test('日志等级：按严重程度比较；能选的等级和清单的选项相同', () => {
+  assert.deepEqual([...LEVELS], optionsOf('components/window-logs', 'level'));
   assert.ok(atLeast('error', 'warn'));
   assert.ok(atLeast('warn', 'warn'));
   assert.ok(!atLeast('info', 'warn'));

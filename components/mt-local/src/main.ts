@@ -8,12 +8,13 @@ import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-
 import { ModelRunner } from '../../_shared/model-runner.ts';
 import { ownName } from '../../_shared/own-name.ts';
 import { readModelsOp } from '../../_shared/pack-state.ts';
+import { integerSetting } from '../../_shared/settings.ts';
 import { serveTranslator } from '../../_shared/translation.ts';
 import { errorText } from '../../_shared/util.ts';
 import { MODELS } from './channels.ts';
 import type { LoadEngine } from './engine.ts';
 import { llamaEngine } from './llama.ts';
-import { MODEL, threadsOf } from './models.ts';
+import { MODEL } from './models.ts';
 import { promptFor } from './prompt.ts';
 import { isPack, PACK, type LocalState } from './state.ts';
 
@@ -35,7 +36,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
     name: 'yanuo.mt-local',
     apply(ctx) {
       const folder = path.join(ctx.dataDir, 'mt-local', 'models');
-      const threads = threadsOf(ctx.config['threads']);
+      const threads = integerSetting(ctx.config, 'threads');
       const title = ownName(ctx);   // 状态栏项的名字
       let closed = false;
 

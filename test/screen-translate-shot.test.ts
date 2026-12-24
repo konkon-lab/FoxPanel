@@ -8,12 +8,11 @@ import type { Block } from '../components/screen-translate/src/blocks.ts';
 import { cropBox, quadOf, sheetSize, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { GrabResult } from '../components/screen-translate/src/grab.ts';
 import type { Line } from '../components/screen-translate/src/ocr-protocol.ts';
-import { readSettings } from '../components/screen-translate/src/settings.ts';
 import { textWeight } from '../components/_shared/language.ts';
 import { joined, PART_WEIGHT, partsOf } from '../components/screen-translate/src/split.ts';
 import { FAIL_STREAK, MAX_CHARS, MAX_SEGMENTS, SETTLE_TICKS, Shot } from '../components/screen-translate/src/shot.ts';
 import { IDLE_SHOT, type Item } from '../components/screen-translate/src/state.ts';
-import { defaultRect, faultOf, settle, translationsOf, VIEW } from './screen-translate-helpers.ts';
+import { defaultRect, faultOf, readSettings, settle, translationsOf, VIEW } from './screen-translate-helpers.ts';
 
 const RECT = defaultRect();
 const BOX = cropBox(VIEW, RECT) ?? assert.fail('取景矩形不在图像里');

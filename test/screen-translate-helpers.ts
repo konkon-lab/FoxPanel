@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type {
-  CanvasFeed, PanelPageState, XrActionSet, XrActionValue, XrBox, XrDevice, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer,
+  CanvasFeed, Locale, PanelPageState, XrActionSet, XrActionValue, XrBox, XrDevice, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer,
   XrLayerState, XrOptions, XrRoom, XrService, XrSession,
 } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
@@ -11,10 +11,15 @@ import { IDENTITY, type Mat34 } from '../components/_shared/mat.ts';
 import { frameRect, type EyeView, type Rect } from '../components/screen-translate/src/frame.ts';
 import type { GestureEvent } from '../components/screen-translate/src/gesture.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, Session } from '../components/screen-translate/src/session.ts';
-import { readSettings, type Framing } from '../components/screen-translate/src/settings.ts';
+import { readSettings as narrow, type Framing, type Settings } from '../components/screen-translate/src/settings.ts';
 import type { ShotFault, ShotState } from '../components/screen-translate/src/state.ts';
+import { configOf } from './component-config.ts';
 
 export type Side = XrHand;
+
+// 像宿主那样以清单的默认值补全 config 再收窄
+export const readSettings = (config: Readonly<Record<string, unknown>>, locale: Locale): Settings =>
+  narrow(configOf('components/screen-translate', config), locale);
 
 // 本次截图失败的原因；没有失败时为 null
 export const faultOf = (shot: ShotState): ShotFault | null => (shot.phase === 'failed' ? shot.fault : null);

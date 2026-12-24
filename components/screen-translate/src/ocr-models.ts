@@ -1,7 +1,6 @@
 // 识别文字用的模型：各组(一个检测模型、一个识别模型、识别模型的字典)的文件名、字节数、sha256 和下载地址，
-// 设置里的值的收窄，以及模型、运行库、字典各在哪个文件夹。模型由用户下载到数据文件夹，运行库和字典随程序分发。
+// 以及模型、运行库、字典各在哪个文件夹。模型由用户下载到数据文件夹，运行库和字典随程序分发。
 
-import { intSetting } from '../../_shared/int-setting.ts';
 import type { ModelFile } from '../../_shared/model-library.ts';
 
 // 一组模型，也是设置 reader 的值
@@ -92,14 +91,6 @@ export function packsOf(): Record<Pack, ModelFile[]> {
     cyrillic: files('cyrillic'), arabic: files('arabic'), greek: files('greek'), thai: files('thai'),
   };
 }
-
-// 设置里的 reader：PACKS 里的值用它，别的值按 standard
-export function packOf(raw: unknown): Pack {
-  return PACKS.find(pack => pack === raw) ?? 'standard';
-}
-
-// 设置里的线程数：1–8 的整数，别的值按 4
-export const threadsOf = (raw: unknown): number => intSetting(raw, 1, 8, 4);
 
 export const MODELS_FOLDER: readonly string[] = ['screen-translate', 'models'];      // 模型文件夹，在数据文件夹里
 export const RUNTIME: readonly string[] = ['vendor', 'ocr', 'onnxruntime.dll'];      // 运行库(带 DirectML)，在程序目录里

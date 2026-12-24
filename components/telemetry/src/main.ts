@@ -2,6 +2,7 @@
 // 是否发送由 state.ts 的 whyOff 判断；状态经 ctx.state 发布给主窗口部分。发送失败的启动、运行环境和心跳事件不保留、不补发。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import { toggleSetting } from '../../_shared/settings.ts';
 import { errorText } from '../../_shared/util.ts';
 import { postBeat, startBeats } from './beat.ts';
 import { deviceId, randomDevice, readMachineGuid } from './device.ts';
@@ -26,7 +27,8 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
     apply(ctx) {
       const source = ctx.diagnostics;
       const session = source.run;
-      const enabled = ctx.config['enabled'] !== false;
+      const enabled = toggleSetting(ctx.config, 'enabled');
+      const diagnostics = toggleSetting(ctx.config, 'diagnostics');
       let device = '';
       let heartbeatMinutes = DEFAULT_HEARTBEAT_MINUTES;
       let stop: (() => void) | null = null;          // 停止心跳并取消对显示方的订阅；null = 未在发送
@@ -99,7 +101,7 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
       // 获取设备标识后：满足发送条件时开始发送，开启诊断时订阅诊断摘要，经 ctx.state 发布状态。
       // 未开启诊断时清除订阅进度
       const start = async (): Promise<void> => {
-        const report = state().off === null && ctx.config['diagnostics'] === true;
+        const report = state().off === null && diagnostics;
         if (!report) source.reset();
         const id = await loadDevice();
         if (closing.signal.aborted) return;

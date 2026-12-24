@@ -22,6 +22,7 @@ import { SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
+import { configOf } from './component-config.ts';
 import { APP, FakeFeed, fakeClock, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
 
@@ -72,7 +73,8 @@ test('清单：翻译服务是选用组件的设置项，要的服务是 transla
     for (const lang of LOCALES) assert.ok((text[lang] ?? '').trim() !== '', lang);
   }
   // 选了哪个组件都不影响收窄出来的设置
-  assert.deepEqual(readSettings({ provider: OTHER }, 'ja'), readSettings({}, 'ja'));
+  const config = defaultConfig(r.manifest.settings);
+  assert.deepEqual(readSettings({ ...config, provider: OTHER }, 'ja'), readSettings(config, 'ja'));
 });
 
 test('清单：名字、说明、各设置项和各选项的文案五种语言都写了', () => {
@@ -130,8 +132,9 @@ test('清单：数字的范围和默认值、颜色的默认值，和源码里�
     keepFailures: { pin: ['world'] },
     mergeLineGap: { merge: ['custom'] }, mergeSameRow: { merge: ['custom'] }, mergeTilt: { merge: ['custom'] }, mergeVerticalRatio: { merge: ['custom'] },
   });
-  // 清单的默认值收窄出来和什么都没设置时一样
-  assert.deepEqual(readSettings(defaultConfig(settings), 'ja'), readSettings({}, 'ja'));
+  // reader、threads 之外各项的默认值源码里另有一份，与清单的一样
+  const { reader, threads, ...rest } = defaultConfig(settings);
+  assert.deepEqual(readSettings({ reader, threads, ...rest }, 'ja'), readSettings({ reader, threads }, 'ja'));
 });
 
 // ---------- 装配 ----------
@@ -273,7 +276,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
   };
   const ctx = {
     id: APP,
-    config: { provider: OTHER, ...(setup.config ?? { merge: 'none' }) },
+    config: configOf('components/screen-translate', { provider: OTHER, ...(setup.config ?? { merge: 'none' }) }),
     dataDir,
     appDir,
     log: (text: string, level?: string) => { r.logs.push(level && level !== 'info' ? `${level}: ${text}` : text); },

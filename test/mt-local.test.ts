@@ -14,15 +14,15 @@ import type { ModelFile } from '../components/_shared/model-library.ts';
 import { MODELS } from '../components/mt-local/src/channels.ts';
 import type { Engine } from '../components/mt-local/src/engine.ts';
 import { localTranslator } from '../components/mt-local/src/main.ts';
-import { MODEL, SOURCES, threadsOf } from '../components/mt-local/src/models.ts';
+import { MODEL, SOURCES } from '../components/mt-local/src/models.ts';
 import { promptFor } from '../components/mt-local/src/prompt.ts';
 import { PACK, readState, type LocalState } from '../components/mt-local/src/state.ts';
 import { Owned } from '../src/component-host/owned.ts';
 import { ServedTable } from '../src/component-host/served.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
 import type { AppInfo } from '../src/shared/public/main.ts';
+import { configOf, manifestOf } from './component-config.ts';
 
-const DIR = path.resolve(import.meta.dirname, '..', 'components', 'mt-local');
+const FOLDER = 'components/mt-local';
 const MT: Caller = { component: 'yanuo.mt', where: 'process' };
 const CONTENT = Buffer.from('a small stand-in for the model file');
 const FILE: ModelFile = { name: 'model.gguf', bytes: CONTENT.length, sha256: crypto.createHash('sha256').update(CONTENT).digest('hex'), urls: ['https://models.test/model.gguf'] };
@@ -42,15 +42,10 @@ function tempDir(t: TestContext): string {
   return dir;
 }
 
-test('清单：合格，提供 translator，线程数的范围和收窄一样', () => {
-  const raw = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')) as { config: { dict: { threads: { meta: { default: number; min: number; max: number } } } } };
-  const r = parseManifest(raw);
-  if (!r.ok) assert.fail(r.errors.join('；'));
-  assert.deepEqual(r.manifest.provides, { translator: {} });
-  assert.deepEqual([r.manifest.enabled, r.manifest.main, r.manifest.window], [false, 'main.js', 'window.js']);
-  const { default: normal, min, max } = raw.config.dict.threads.meta;
-  assert.deepEqual([threadsOf(min), threadsOf(max), threadsOf(undefined)], [min, max, normal]);
-  for (const bad of [min - 1, max + 1, 2.5, '4', null]) assert.equal(threadsOf(bad), normal);
+test('清单：合格，提供 translator，安装后默认停用，有主进程入口和主窗口入口', () => {
+  const m = manifestOf(FOLDER);
+  assert.deepEqual(m.provides, { translator: {} });
+  assert.deepEqual([m.enabled, m.main, m.window], [false, 'main.js', 'window.js']);
 });
 
 test('模型文件：每个下载源的地址均固定指定提交', () => {
@@ -155,7 +150,7 @@ function mount(t: TestContext, o: Mounted = {}) {
     dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },
   };
   const ctx = {
-    id: 'yanuo.mt-local', config: {}, dataDir,
+    id: 'yanuo.mt-local', config: configOf(FOLDER), dataDir,
     storage: {
       get: (key: string) => Promise.resolve(o.stored?.get(key) ?? null),
       set: (key: string, value: unknown) => { o.stored?.set(key, value); return Promise.resolve(); },

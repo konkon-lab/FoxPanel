@@ -1,10 +1,12 @@
-// 设置的收窄：将清单 config 的各项规整为 Settings。无效值采用清单默认值，数值限定在清单规定的范围内。
+// 设置的收窄：将清单 config 的各项规整为 Settings。reader、threads 不合格时抛出，组件加载失败；
+// 其余各项无效时采用清单默认值，数值限定在清单规定的范围内。
 // 清单的 provider(翻译服务)不在 Settings 中：其值为 translator 的选用记录，由 main.ts 交给 chosenTranslator。
 
 import type { Locale, XrEye } from '@konkon-lab/foxpanel-sdk';
+import { choiceSetting, integerSetting } from '../../_shared/settings.ts';
 import { rgbOf, type Rgb } from './color.ts';
 import { GRIP_MIN, HOLD_MS } from './gesture.ts';
-import { packOf, threadsOf, type Pack } from './ocr-models.ts';
+import { PACKS, type Pack } from './ocr-models.ts';
 import { customThresholds, MERGES, PRESETS, SHAPE, TILT_DEGREES, type Merge, type Thresholds } from './paragraphs.ts';
 
 // 能选的目标语言(语言标签)；设置 target 的另一个选项 auto 是界面语言
@@ -118,9 +120,9 @@ export function readSettings(config: Config, locale: Locale): Settings {
     target: typeof target === 'string' && TARGETS.includes(target) ? target : locale,
     eye: config['eye'] === 'right' ? 1 : 0,
     merge: mergeOf(config),
-    reader: packOf(config['reader']),
+    reader: choiceSetting(config, 'reader', PACKS),
     blockInput: config['blockInput'] !== false,
-    threads: threadsOf(config['threads']),
+    threads: integerSetting(config, 'threads'),
     gpu: config['gpu'] === true,
     keepFailures: config['keepFailures'] === true,
     display: {

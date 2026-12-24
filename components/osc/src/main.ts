@@ -3,6 +3,7 @@
 
 import dgram from 'node:dgram';
 import type { MainContext, OscArg, OscService, StatusItem, Text } from '@konkon-lab/foxpanel-sdk';
+import { choiceSetting, integerSetting, setting, toggleSetting } from '../../_shared/settings.ts';
 import { errorText } from '../../_shared/util.ts';
 import { encodeMessage, type OscMessage } from './codec.ts';
 import { OscLink } from './link.ts';
@@ -12,8 +13,6 @@ const STATUS_MS = 2000;      // 状态栏刷新间隔
 const RETRY_MS = 10_000;     // 接收启动失败后的重试间隔
 const HOUR_MS = 3600_000;    // 发送数统计的时间窗：一小时
 const LOCAL = '127.0.0.1';   // VRChat 和转发目标都在本机
-const RECEIVE_PORT = 9001;   // VRChat 默认发出的端口
-const SEND_PORT = 9000;      // VRChat 默认接收的端口
 
 const T = {
   idle: { 'zh-Hans': '未被组件使用', 'zh-Hant': '未被元件使用', ja: '使うコンポーネントなし', en: 'Not in use', ko: '사용하는 컴포넌트 없음' },
@@ -27,7 +26,8 @@ const T = {
 
 // 文案里的 {p} 换成端口号
 const fill = (t: Record<string, string>, p: number): Text => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.replace('{p}', String(p))])) as Text;
-const isPort = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535;
+const MODES = ['oscquery', 'fixed'] as const;   // 设置 mode 的值：接收走 OSCQuery，或使用固定端口
+const isPorts = (v: unknown): v is number[] => Array.isArray(v) && v.every(p => Number.isInteger(p));
 
 interface Sub { fn: (...args: OscArg[]) => void }
 
@@ -35,9 +35,9 @@ export default {
   name: 'yanuo.osc',
   apply(ctx: MainContext) {
     const c = ctx.config;
-    const port = c['mode'] === 'fixed' ? (isPort(c['port']) ? c['port'] : RECEIVE_PORT) : null;   // null = OSCQuery
-    const sendPort = isPort(c['sendPort']) ? c['sendPort'] : SEND_PORT;
-    const forwardPorts = c['forward'] === true && Array.isArray(c['forwardPorts']) ? [...new Set(c['forwardPorts'].filter(isPort))] : [];
+    const port = choiceSetting(c, 'mode', MODES) === 'fixed' ? integerSetting(c, 'port') : null;   // null = OSCQuery
+    const sendPort = integerSetting(c, 'sendPort');
+    const forwardPorts = toggleSetting(c, 'forward') ? [...new Set(setting(c, 'forwardPorts', isPorts, 'a list of integers'))] : [];
 
     const out = dgram.createSocket('udp4');
     out.on('error', e => ctx.log(`send socket: ${errorText(e)}`, 'error'));

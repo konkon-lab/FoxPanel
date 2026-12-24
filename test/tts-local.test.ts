@@ -13,7 +13,7 @@ import type { Gpu, Memory } from '../components/tts-local/src/gpu.ts';
 import { CODEC, DESIGNER, packsOf, SOURCES, SPEAKERS } from '../components/tts-local/src/models.ts';
 import { loadModel, runningOut, sharedSpeaker, type Plan, type Speaker } from '../components/tts-local/src/speaker.ts';
 import { SIZES } from '../components/tts-local/src/state.ts';
-import { clean, framesFor, languageOf, LANGUAGES, languageSetting, pieces, readable } from '../components/tts-local/src/text.ts';
+import { clean, framesFor, languageOf, LANGUAGES, pieces, readable } from '../components/tts-local/src/text.ts';
 import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, loudness, TARGET, toWav } from '../components/tts-local/src/wav.ts';
 import { sayUntilStopped, tempDir } from './tts-local-helpers.ts';
@@ -64,9 +64,8 @@ test('送去合成的文字：去掉表情和引擎的控制记号，中文里�
   assert.deepEqual(['嗯', 'a', '1', '？！', '😆', ' ', '…'].map(readable), [true, true, true, false, false, false, false]);
 });
 
-test('语言：有假名是日语，有谚文是韩语，有汉字是汉语，有西里尔字母是俄语，其余按英语；设置里不认识的值算自动', () => {
+test('语言：有假名是日语，有谚文是韩语，有汉字是汉语，有西里尔字母是俄语，其余按英语', () => {
   assert.deepEqual(['好的', '今日は', 'ありがとう', '안녕', 'Привет', 'hello', 'OK没问题', '123'].map(languageOf), ['zh', 'ja', 'ja', 'ko', 'ru', 'en', 'zh', 'en']);
-  assert.deepEqual(['fr', 'auto', 'french', undefined, 3].map(languageSetting), ['fr', null, null, null, null]);
 });
 
 test('分段：不太长的不分；太长的在句末断开，还太长的在逗号断开，无标点时按字数分段；每段最多 80 字，且不丢失文字', () => {

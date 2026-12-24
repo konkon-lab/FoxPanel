@@ -13,10 +13,10 @@ import type { Line, Quad } from '../components/screen-translate/src/ocr-protocol
 import { contrast, otsu, palette as paletteOf, type Chosen } from '../components/screen-translate/src/palette.ts';
 import { customThresholds, paragraphsOf, PRESETS } from '../components/screen-translate/src/paragraphs.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_CHARS, readPrompt } from '../components/screen-translate/src/prompt.ts';
-import { ALIGNS, PINS, readSettings, TARGETS, type Settings } from '../components/screen-translate/src/settings.ts';
+import { ALIGNS, PINS, TARGETS, type Settings } from '../components/screen-translate/src/settings.ts';
 import { skipOf } from '../components/screen-translate/src/skip.ts';
 import { IDLE_SHOT, readState, type Shared } from '../components/screen-translate/src/state.ts';
-import { defaultRect, VIEW } from './screen-translate-helpers.ts';
+import { defaultRect, readSettings, VIEW } from './screen-translate-helpers.ts';
 
 const EYE_LEFT: XrEye = 0;
 const EYE_RIGHT: XrEye = 1;
@@ -242,7 +242,7 @@ test('颜色：#rrggbb 不区分大小写，忽略前后空白；其他写法为
   assert.equal(hexOf([26, 43, 60]), '#1a2b3c');
 });
 
-test('设置：auto 和不认识的目标语言用界面语言；别的项不合格时按清单里的默认值', () => {
+test('设置：auto 和不认识的目标语言用界面语言；模型和线程数不合格时抛出，别的项不合格时按清单里的默认值', () => {
   assert.deepEqual(readSettings({}, 'ja'), { ...DEFAULTS, target: 'ja' });
   assert.deepEqual(readSettings({ target: 'auto' }, 'zh-Hant').target, 'zh-Hant');
   assert.deepEqual(readSettings({ target: 'tlh' }, 'ko').target, 'ko');
@@ -251,10 +251,9 @@ test('设置：auto 和不认识的目标语言用界面语言；别的项不合
     readSettings({ target: 'fr', eye: 'right', merge: 'wide', reader: 'korean', blockInput: false, threads: 8 }, 'en'),
     { ...DEFAULTS, target: 'fr', eye: EYE_RIGHT, merge: PRESETS.wide, reader: 'korean', blockInput: false, threads: 8 },
   );
-  assert.deepEqual(
-    readSettings({ eye: 'both', merge: 'huge', reader: 'latin', blockInput: 'no', threads: 99 }, 'en'),
-    DEFAULTS,
-  );
+  assert.deepEqual(readSettings({ eye: 'both', merge: 'huge', blockInput: 'no' }, 'en'), DEFAULTS);
+  assert.throws(() => readSettings({ reader: 'latin' }, 'en'), /setting "reader" is not one of standard, .*: "latin"/);
+  assert.throws(() => readSettings({ threads: 2.5 }, 'en'), /setting "threads" is not an integer: 2\.5/);
 });
 
 test('设置：译文显示、取景、识别前的处理、显卡各项', () => {

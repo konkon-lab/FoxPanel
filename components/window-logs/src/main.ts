@@ -5,27 +5,23 @@
 
 import path from 'node:path';
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
+import { choiceSetting, numberSetting, textSetting } from '../../_shared/settings.ts';
 import { errorText } from '../../_shared/util.ts';
 import { LogFiles } from './files.ts';
 import { isAfter, readMark, writeMark } from './mark.ts';
-import { levelOf } from './rank.ts';
+import { LEVELS } from './rank.ts';
 
 const KB = 1024;                    // 字节
 const MARK_FILE = 'written.json';   // 日志目录里记「写到哪」的文件
-const DEFAULT_ROOT = 'logs';        // 设置里没有目录时用的目录(相对数据文件夹)
-const DEFAULT_MAX_AGE = 14;         // 设置里没有保存天数时用的天数
-const DEFAULT_MAX_SIZE = 10240;     // 设置里没有文件大小时用的大小(KB)
-
-const positive = (v: unknown, d: number): number => (typeof v === 'number' && v > 0 ? v : d);
 
 export default {
   name: 'yanuo.window-logs',
   apply(ctx: MainContext) {
     const c = ctx.config;
-    const dir = path.resolve(ctx.dataDir, typeof c['root'] === 'string' ? c['root'] : DEFAULT_ROOT);
+    const dir = path.resolve(ctx.dataDir, textSetting(c, 'root'));
     const files = new LogFiles({
-      level: levelOf(c['level']), dir,
-      maxAge: positive(c['maxAge'], DEFAULT_MAX_AGE), maxSize: positive(c['maxSize'], DEFAULT_MAX_SIZE) * KB,
+      level: choiceSetting(c, 'level', LEVELS), dir,
+      maxAge: numberSetting(c, 'maxAge'), maxSize: numberSetting(c, 'maxSize') * KB,
     });
     const markFile = path.join(dir, MARK_FILE);
     let mark = readMark(markFile);        // 已接收的最后一行；写入成功后存成标记

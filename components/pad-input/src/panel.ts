@@ -4,6 +4,7 @@
 import { shallowRef, watch, watchEffect } from 'vue';
 import type { CandidateItem, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { readPad } from '../../_shared/pad.ts';
+import { toggleSetting } from '../../_shared/settings.ts';
 import { errorText } from '../../_shared/util.ts';
 import { composing, FLOW, needed, padInput, sceneOf, t9Of, type Flow, type KbView } from './flow.ts';
 import { hostOf } from './state.ts';
@@ -23,7 +24,7 @@ export default {
   inject: ['kb', 'i18n'],
   apply(ctx: PageContext) {
     const { kb } = ctx;
-    const hints = ctx.config['hints'] !== false;
+    const hints = toggleSetting(ctx.config, 'hints');
     // 显示方的状态：已连接手柄的种类决定面键的名称
     const panels = ctx.relay.use('panels');
 

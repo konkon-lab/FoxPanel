@@ -7,13 +7,14 @@ import path from 'node:path';
 import type { Caller, MainContext, Serving, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
-import { folderSetting, idleSetting, localSynthesizer, sizeSetting } from '../components/tts-local/src/main.ts';
+import { localSynthesizer, readSettings } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
 import { readState, samePlaying, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
 import { Owned } from '../src/component-host/owned.ts';
 import { ServedTable } from '../src/component-host/served.ts';
 import type { AppInfo } from '../src/shared/public/main.ts';
+import { configOf } from './component-config.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
 const PRESETS = path.join(import.meta.dirname, '..', 'components', 'tts-local', 'voices');
@@ -37,7 +38,7 @@ const pause = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20
 
 interface Options {
   dir?: string;                          // 数据文件夹；不给时新建一个临时的
-  config?: Record<string, unknown>;
+  config?: Record<string, unknown>;      // 组件的设置里与清单的默认值不同的项
   stored?: string;                       // 组件数据里存着的选用的音色
   have?: readonly Pack[];                // 已下载完整的模型组，默认全部完整
   active?: boolean;                      // 登记一开始就生效
@@ -54,8 +55,9 @@ async function mount(t: TestContext, o: Options = {}) {
   const dir = o.dir ?? tempDir(t);
   const models = path.join(dir, 'tts-local', 'models');
   fs.mkdirSync(models, { recursive: true });
+  const config = configOf('components/tts-local', o.config);
   for (const pack of o.have ?? ['speak', 'design'] as const) {
-    for (const f of packsOf(sizeSetting(o.config?.['size']))[pack]) placeholder(models, f.name, f.bytes);
+    for (const f of packsOf(config['size'] === '0.6b' ? '0.6b' : '1.7b')[pack]) placeholder(models, f.name, f.bytes);
   }
   const disposers: (() => unknown)[] = [];
   const handlers = new Map<string, (data?: unknown) => void>();
@@ -101,7 +103,7 @@ async function mount(t: TestContext, o: Options = {}) {
   };
   const ctx = {
     id: 'yanuo.tts-local',
-    config: o.config ?? {},
+    config,
     dataDir: dir,
     appDir: APP_DIR,
     log: (text: string, level = 'info') => { m.logs.push(level === 'info' ? text.replace(/in [\d.]+s$/, 'in Ns') : `${level} ${text}`); },
@@ -445,13 +447,14 @@ test('停用：正在进行的合成中止、排队任务取消，均不记为�
   assert.deepEqual(m.logs.filter(l => l.startsWith('error')), []);
 });
 
-test('设置和状态的收窄：不认识的大小按标准，闲置时间不对时按 10 分钟；模型文件夹未填写时使用数据文件夹，非完整路径时加载失败', async t => {
-  assert.deepEqual(['0.6b', '1.7b', 'x', undefined].map(sizeSetting), ['0.6b', '1.7b', '1.7b', '1.7b']);
-  assert.deepEqual([0, 5, 120, 121, -1, '5'].map(idleSetting), [0, 300_000, 7_200_000, 600_000, 600_000, 600_000]);
+test('设置和状态的收窄：语言为自动时按文字判断，闲置时长由分钟换算，模型文件夹未填写时使用数据文件夹；大小不认识、模型文件夹不是完整路径时加载失败', async t => {
+  const read = (over: Record<string, unknown> = {}) => readSettings(configOf('components/tts-local', over));
+  assert.deepEqual(read(), { size: '1.7b', language: null, idleMs: 600_000, folder: null });
+  assert.deepEqual([read({ language: 'fr' }).language, read({ idle: 0 }).idleMs, read({ size: '0.6b' }).size], ['fr', 0, '0.6b']);
   const data = tempDir(t);
-  assert.deepEqual([undefined, '  ', ` ${data} `].map(raw => folderSetting(raw, data)), [path.join(data, 'models'), path.join(data, 'models'), data]);
-  assert.throws(() => folderSetting('models', data), /the model folder has to be a full path: models/);
-  await assert.rejects(mount(t, { config: { folder: 'models' } }), /full path/);
+  assert.deepEqual([read({ folder: '  ' }).folder, read({ folder: ` ${data} ` }).folder], [null, data]);
+  await assert.rejects(mount(t, { config: { size: '3b' } }), /setting "size" is not one of 1\.7b, 0\.6b: "3b"/);
+  await assert.rejects(mount(t, { config: { folder: 'models' } }), /the model folder has to be a full path: models/);
   const m = await mount(t, { config: { size: '0.6b' } });
   assert.deepEqual([m.state().size, m.state().library.packs.map(p => p.ready)], ['0.6b', [true, true]]);
   assert.deepEqual([readState({ ...m.state(), library: null }), readState({ ...m.state(), size: '3b' }), readState(null)], [null, null, null]);

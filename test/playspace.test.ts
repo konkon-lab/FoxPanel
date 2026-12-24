@@ -7,10 +7,11 @@ import path from 'node:path';
 import type { MainContext, XrActionSet, XrActionValue, XrEvent, XrFrame, XrHand, XrHandle, XrOptions, XrRoom } from '@konkon-lab/foxpanel-sdk';
 import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
-import { mount, readKeep, readOptions } from '../components/playspace/src/main.ts';
+import { mount } from '../components/playspace/src/main.ts';
 import { Room, type Frame, type FrameHand } from '../components/playspace/src/room.ts';
 import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/session.ts';
 import { canSave, inReach, matOf, sameOrigin, shift, startOf, turnAbout, type Quad } from '../components/playspace/src/space.ts';
+import { configOf } from './component-config.ts';
 
 const DEG = Math.PI / 180;
 
@@ -542,15 +543,6 @@ test('断开后：不再发指令，按键不起作用；断开前发出的读�
   assert.deepEqual(xr.taken(), ['revert', 'room']);
 });
 
-// ---------- 设置 ----------
-
-test('设置：高度、退出时保留；不合格的用默认值', () => {
-  assert.deepEqual(readOptions({ height: -1 }), { height: -1 });
-  for (const bad of [null, {}, { height: '1' }, { height: NaN }]) assert.deepEqual(readOptions(bad), { height: 0.5 });
-  assert.equal(readKeep({ keepOnExit: true }), true);
-  for (const bad of [null, {}, { keepOnExit: 'true' }, { keepOnExit: false }]) assert.equal(readKeep(bad), false);
-});
-
 // ---------- 连上和断开 ----------
 
 function sessionRig(over: { keep?: boolean; setup?: (xr: FakeXr) => void } = {}) {
@@ -560,7 +552,7 @@ function sessionRig(over: { keep?: boolean; setup?: (xr: FakeXr) => void } = {})
   const log = (text: string, level?: string): void => { logs.push(level ? `${level}: ${text}` : text); };
   const clock = { now: 10_000 };
   const room = new Room({ log }, { height: 0.5 }, xr);
-  const session = new Session({ log, room, keep: () => over.keep ?? false, now: () => clock.now }, xr);
+  const session = new Session({ log, room, keep: over.keep ?? false, now: () => clock.now }, xr);
   session.start();
   return { xr, logs, clock, session, room };
 }
@@ -724,16 +716,34 @@ test('动作清单：动作集和动作的名字与代码里的一致、在本�
   }
 });
 
-test('入口：要原始空间的姿态和每帧的快照，按设置的高度挪；卸载时还原后才放掉', async () => {
+// 以清单的默认设置叠上 over 装配组件；asked 记录取用运行时的选项，cleanups 是卸载时的清理函数
+function mountWith(over: Record<string, unknown>) {
   const xr = new FakeXr();
   const asked: (XrOptions | undefined)[] = [];
   const cleanups: (() => unknown)[] = [];
   const ctx = {
-    config: { height: 0.3 }, log: () => undefined,
+    config: configOf('components/playspace', over), log: () => undefined,
     xr: { acquire: (options?: XrOptions) => { asked.push(options); return xr; } },
     effect: (run: () => () => unknown) => { cleanups.push(run()); },
   };
   mount(ctx as unknown as MainContext);
+  return { xr, asked, cleanups };
+}
+
+test('入口：设置 keepOnExit 开启时，卸载时把挪过的原点写进配置；关闭时还原', async () => {
+  for (const keepOnExit of [true, false]) {
+    const { xr, cleanups } = mountWith({ keepOnExit });
+    xr.emit();
+    await flush();
+    xr.emit({ left: { index: 1, at: [0, 1, 0], down: [ACTIONS.height] } });
+    xr.taken();
+    await Promise.all(cleanups.map(stop => stop()));
+    assert.equal(xr.taken().includes('commit'), keepOnExit);
+  }
+});
+
+test('入口：要原始空间的姿态和每帧的快照，按设置的高度挪；卸载时还原后才放掉', async () => {
+  const { xr, asked, cleanups } = mountWith({ height: 0.3 });
   assert.deepEqual(asked, [{ spaces: ['raw'], frames: true }]);
   xr.emit();
   await flush();

@@ -10,10 +10,9 @@ import { grab, GRAB_RETRY_MS, GRAB_TRIES, PAIR_TRIES, PROBE, STRIPS, stripsOf, t
 import { ACK_MS, FRAME_MS, Layer, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_IMAGES, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, ACTION_STICK, MOVE_SET, STICK_MIN } from '../components/screen-translate/src/session.ts';
-import { readSettings } from '../components/screen-translate/src/settings.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/mat.ts';
 import { mergeActions, readFragment } from '../src/xr/actions.ts';
-import { APP, at, connected, defaultRect, FakeEyes, FakeFeed, HEAD, LEFT, near, Rig, RIGHT, settle, testImage } from './screen-translate-helpers.ts';
+import { APP, at, connected, defaultRect, FakeEyes, FakeFeed, HEAD, LEFT, near, readSettings, Rig, RIGHT, settle, testImage } from './screen-translate-helpers.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
 const json = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(DIR, 'vr', name), 'utf8'));
