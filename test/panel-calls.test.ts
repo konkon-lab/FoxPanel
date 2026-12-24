@@ -144,7 +144,7 @@ test('远程服务 panels 的实现：约定中的方法齐全；页面和主进
   live.set(WHO, 'a.clock', { anchor: 'left', locked: false });
   live.reset(WHO, 'a.kb');
   assert.deepEqual(layout, {
-    stowed: false, stash: [], present: ['a.kb', 'a.clock'], locked: true, errors: {},
+    stash: [], stashNew: false, present: ['a.kb', 'a.clock'], locked: true, errors: {},
     panels: {
       'a.kb': { open: true, pinned: false, locked: false, meters: null, anchor: 'world', glance: false, pose: null },
       'a.clock': { open: true, pinned: true, locked: false, meters: 0.3, anchor: 'left', glance: true, pose: null },
@@ -153,5 +153,5 @@ test('远程服务 panels 的实现：约定中的方法齐全；页面和主进
   live.open(WHO, 'a.kb', false);
   live.toggleAll(WHO);
   live.toggleAll(WHO);                                    // 没有隐藏的面板：非常显的键盘收起，常显的时钟保持不变
-  assert.deepEqual([layout.stowed, layout.stash, layout.panels['a.kb']?.open], [true, ['a.kb'], true]);
+  assert.deepEqual([layout.stashNew, layout.stash, layout.panels['a.kb']?.open], [true, ['a.kb'], true]);
 });

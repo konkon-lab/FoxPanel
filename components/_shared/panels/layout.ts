@@ -62,10 +62,9 @@ export interface PanelRecord {
 }
 
 export interface Layout {
-  stowed: boolean;                       // 总开关收起着(不存盘，每次启动为真)：此时新进入目录的面板加入收起组；为假时 stash 为空。
-                                         // 打开面板、把收起组里的面板设为常显之后收起组为空时变为假；关闭面板、面板出错停用不改变它。
-                                         // 发布的状态里的 stowed 另取 stash 不为空(viewOf)
-  stash: string[];                       // 收起的那一组(不存盘)：已打开但被总开关隐藏的面板，都在目录里
+  stash: string[];                       // 收起的那一组(不存盘)：已打开但被总开关隐藏的面板，都在目录里；不为空时发布的状态 stowed 为真
+  stashNew: boolean;                     // 新进入目录的面板加入收起组(不存盘，每次启动为真)；为假时 stash 为空。
+                                         // 打开面板、把收起组里的面板设为常显之后收起组为空时变为假；关闭面板、面板出错停用不改变它
   present: string[];                     // 面板目录里的面板 id，按目录的顺序(不存盘)
   locked: boolean;                       // 全局锁：所有面板都不能抓、不能缩放
   panels: Record<string, PanelRecord>;   // 面板 id → 记录；面板不在目录里时记录留着
@@ -84,8 +83,8 @@ const BLANK_RECORD: PanelRecord = { open: true, pinned: false, locked: false, me
 // 首次出现的面板的记录：打开着，没摆过，附着在哪、抬手才显示按清单设置；附着在手上的默认锁定
 const newRecord = (info: PanelInfo): PanelRecord => ({ ...BLANK_RECORD, locked: isHand(info.anchor), anchor: info.anchor, glance: info.glance });
 
-// 一块面板都没有的布局；stowed = 一开始总开关收起着没有
-export const emptyLayout = (stowed: boolean): Layout => ({ stowed, stash: [], present: [], locked: false, panels: {}, errors: {} });
+// 一块面板都没有的布局；stashNew = 新进入目录的面板是否加入收起组
+export const emptyLayout = (stashNew: boolean): Layout => ({ stash: [], stashNew, present: [], locked: false, panels: {}, errors: {} });
 
 // 宽度(米)，取整到毫米；不是有限的正数时为 undefined
 export function readMeters(raw: unknown): number | undefined {
@@ -183,7 +182,7 @@ export const plainPanels = (list: readonly PanelInfo[]): PanelInfo[] => list.fil
 
 // 面板目录变了。新进入目录的面板(上一版目录中不存在)：首次出现的新增记录并视为打开，附着在哪、抬手才显示取清单的值，
 // 清单写附着在手上的锁着；有记录的照记录；
-// 总开关收起着时，打开着的非常显面板放进收起的那一组。
+// stashNew 为真时，打开着的非常显面板放进收起的那一组。
 // 不在目录里的面板：保留记录(位置、大小、常显、锁)，从收起组中移除，清除错误，记为打开——它的组件再打开时面板重新出现
 export function withCatalog(layout: Layout, list: readonly PanelInfo[]): Layout {
   const ids = list.map(p => p.id);
@@ -203,7 +202,7 @@ export function withCatalog(layout: Layout, list: readonly PanelInfo[]): Layout 
     if (layout.present.includes(id)) continue;
     const record = (Object.hasOwn(panels, id) ? panels[id] : undefined) ?? newRecord(info);
     panels[id] = record;
-    if (layout.stowed && record.open && !record.pinned) stash.push(id);
+    if (layout.stashNew && record.open && !record.pinned) stash.push(id);
   }
   return { ...layout, present: ids, stash, panels, errors };
 }
@@ -230,15 +229,15 @@ export function dropPanel(layout: Layout, id: string): Layout {
 // 换掉一块面板的记录
 const withRecord = (layout: Layout, id: string, record: PanelRecord): Layout => ({ ...layout, panels: { ...layout.panels, [id]: record } });
 
-// 将面板从收起组中移除(不在组中时无影响)；收起组为空时不再视为收起状态
+// 将面板从收起组中移除(不在组中时无影响)；收起组为空时 stashNew 变为假
 function unstash(layout: Layout, id: string): Layout {
   const stash = layout.stash.filter(x => x !== id);
-  return { ...layout, stash, stowed: layout.stowed && stash.length > 0 };
+  return { ...layout, stash, stashNew: layout.stashNew && stash.length > 0 };
 }
 
 // 打开或关掉一块面板(不动别的)；不在目录里的面板不变。
-// 打开：总开关收起着时这一块单独显示(从收起组中移除，收起组为空时退出收起状态)，出错停用的清除原因并重试；
-// 显示着的已到上限时不变，快捷位指向的面板除外。关闭：保留位置和大小，总开关收起着没有不变
+// 打开：在收起组中的单独显示(从组中移除)，出错停用的清除原因并重试；显示着的已到上限时不变，快捷位指向的面板除外。
+// 关闭：保留位置和大小，stashNew 不变
 export function setOpen(layout: Layout, settings: DisplaySettings, id: string, on: boolean): Layout {
   const record = recordOf(layout, id);
   if (!record || !layout.present.includes(id)) return layout;
@@ -258,7 +257,7 @@ const shut = (layout: Layout): string[] => layout.present.filter(id => recordOf(
 
 // 总开关：存在隐藏面板 → 全部显示；否则把打开着的非常显面板整组收起；两种情况均不存在时出错停用的面板清掉原因重试，无面板时不变。
 // 藏着 = 被它收起着的那一组不是空的，或者目录里有关着的面板(有没有快捷位指向它都算)。
-// 全部显示 = 恢复那一组(不算收起着)，关着的面板都打开，出错停用的面板清掉原因重试；打开着的多过上限时显示哪几块照 shownSet。
+// 全部显示 = 恢复那一组(stashNew 变为假)，关着的面板都打开，出错停用的面板清掉原因重试；打开着的多过上限时显示哪几块照 shownSet。
 // 出错停用的面板不视为隐藏(是否关闭以记录中的 open 为准，出错停用的记录里还是打开着)
 export function toggleAll(layout: Layout): Layout {
   const closed = shut(layout);
@@ -268,18 +267,18 @@ export function toggleAll(layout: Layout): Layout {
       const record = panels[id];
       if (record) panels[id] = { ...record, open: true };
     }
-    return { ...layout, stowed: false, stash: [], panels, errors: retryAll(layout).errors };
+    return { ...layout, stash: [], stashNew: false, panels, errors: retryAll(layout).errors };
   }
   const group = layout.present.filter(id => standing(layout, id) && recordOf(layout, id)?.pinned === false);
-  return group.length ? { ...layout, stowed: true, stash: group } : retryAll(layout);
+  return group.length ? { ...layout, stash: group, stashNew: true } : retryAll(layout);
 }
 
 // 显示方断开时：视为总开关收起，打开着、没被收起的非常显面板并进收起的那一组，重新连接后按总开关恢复；
 // 断开期间进目录的面板也进那一组
 export function stowAll(layout: Layout): Layout {
   const group = layout.present.filter(id => standing(layout, id) && recordOf(layout, id)?.pinned === false);
-  if (!group.length) return layout.stowed ? layout : { ...layout, stowed: true };
-  return { ...layout, stowed: true, stash: layout.present.filter(id => layout.stash.includes(id) || group.includes(id)) };
+  if (!group.length) return layout.stashNew ? layout : { ...layout, stashNew: true };
+  return { ...layout, stash: layout.present.filter(id => layout.stash.includes(id) || group.includes(id)), stashNew: true };
 }
 
 // 面板出错停用：视为关闭并记录原因；从收起组中移除，记录不动。不在目录里的面板不变
