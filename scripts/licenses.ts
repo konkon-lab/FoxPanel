@@ -88,8 +88,8 @@ export function licensesText(packages: readonly PackageLicense[]): string {
   const sorted = [...packages].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   const parts = [[
     'FoxPanel 的 dist/ 中包含以下 npm 包的代码，各包的许可证全文列于其后。',
-    '放在 node_modules/ 里的包的许可证在各自的文件夹里；输入法引擎、词库、OpenVR、Yarn、本地识别服务的原生库、本地合成服务的引擎、',
-    'llama.cpp 及其附带库的许可证位于 vendor/ 下。一览见 OPEN_SOURCE_LICENSES.md。',
+    '放在 node_modules/ 里的包的许可证在各自的文件夹里，其中没有许可证文件的原生库和随程序带的其他第三方文件，许可证在 vendor/ 下各自的文件夹里。',
+    '一览见 OPEN_SOURCE_LICENSES.md。',
   ].join('\n')];
   for (const p of sorted) {
     const head = [`${p.name} ${p.version}`, `许可证：${p.license || '未注明'}`];
