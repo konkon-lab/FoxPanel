@@ -229,6 +229,48 @@ test('面板页面的插槽名为 constructor 时：读到这个插槽的部件�
   assert.deepEqual([seen, panel.selected('layout')], [[null, 'a.two', 'a.one', null], 'a.nine']);
 });
 
+// 播放过的各段声音的长度(毫秒)
+const played: number[] = [];
+const RATE = 48000;
+class FakeAudioContext {
+  readonly sampleRate = RATE;
+  readonly destination = {};
+  createBuffer(_channels: number, length: number): object {
+    return { length, copyToChannel: () => undefined };
+  }
+
+  createBufferSource(): object {
+    const source = {
+      buffer: { length: 0 }, playbackRate: { value: 1 }, connect: (to: object) => to,
+      start: () => { played.push(source.buffer.length / RATE * 1000); },
+    };
+    return source;
+  }
+
+  createGain(): object {
+    return { gain: { value: 1 }, connect: (to: object) => to };
+  }
+}
+
+test('面板页面的按键音：计划的 sound 为真时按下可用的按钮响一声，带 data-strong 的按钮声音更长；为假时不响；计划变化后重新打开的页面随之改变', async () => {
+  Object.assign(globalThis, { AudioContext: FakeAudioContext });
+  // 打开一页，依次按下普通按钮里的文字、大键、停用的按钮、按钮以外的元素，返回响过的各声的长度
+  const press = async (sound: boolean): Promise<number[]> => {
+    played.length = 0;
+    const { root } = await open('panel', panelPlan(rootWith([]), { sound }));
+    const [key, strong, off, text, plain] = [new FakeElement('button'), new FakeElement('button'), new FakeElement('button'), new FakeElement('span'), new FakeElement('div')];
+    strong.dataset['strong'] = '';
+    off.disabled = true;
+    key.append(text);
+    root.append(key, strong, off, plain);
+    for (const target of [text, strong, off, plain]) fakeDocument.fire('mousedown', { target, button: 0 });
+    return [...played];
+  };
+  assert.deepEqual(await press(true), [45, 60]);
+  assert.deepEqual(await press(false), []);
+  assert.deepEqual(await press(true), [45, 60]);
+});
+
 test('面板页面的弹层：放在弹层容器里，指定了区域时与根组件的该区域重合；点击空白处或调用关闭函数时关闭并清理一次，dismiss 为假时点击空白处不关闭', async () => {
   let ctx: PageContext | undefined;
   const { root, overlay } = await open('panel', panelPlan(rootWith([], c => { ctx = c; }, ['overlay'])));

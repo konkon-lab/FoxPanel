@@ -200,6 +200,11 @@ export class FakeElement extends Target {
     return this.all().find(e => e.attrs.get(name) === value) ?? null;
   }
 
+  // 自己和各级上级里最近的标签名为 tag 的元素
+  closest(tag: string): FakeElement | null {
+    return this.tagName === tag ? this : this.parentElement?.closest(tag) ?? null;
+  }
+
   getBoundingClientRect(): FakeElement['rect'] {
     return this.rect;
   }
