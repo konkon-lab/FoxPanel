@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { withoutComments } from './c-headers.ts';
 import { LIBRIME } from './vendor-rime.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -14,7 +15,7 @@ const PER_LINE = 4;   // 生成的文件里一行写几个名字
 
 // 结构体各成员的声明，按顺序；open、close 是它在头文件里开头和结尾的写法。找不到时抛出异常
 function members(header: string, open: string, close: string): string[] {
-  const code = header.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const code = withoutComments(header);
   const from = code.indexOf(open);
   const to = code.indexOf(close, from);
   if (from < 0 || to < 0) throw new Error(`头文件中未找到 ${open}`);

@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import koffi from 'koffi';
 import { ORT_API_METHODS, ORT_API_VERSION } from '../components/screen-translate/src/ort-api.ts';
 import * as ORT from '../components/screen-translate/src/ort.ts';
-import { apiBody, apiMethods, apiVersion, render, withoutComments } from '../scripts/gen-ort.ts';
+import { withoutComments } from '../scripts/c-headers.ts';
+import { apiBody, apiMethods, apiVersion, render } from '../scripts/gen-ort.ts';
 import { ORT as RUNTIME_VERSION } from '../scripts/vendor-ocr.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8');

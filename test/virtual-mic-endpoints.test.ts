@@ -4,8 +4,6 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import koffi, { type TypeObject } from 'koffi';
 import type { VirtualMicEndpointState } from '../src/shared/public/fox.ts';
 import { Com, IUNKNOWN_METHODS } from '../src/native/com.ts';
@@ -14,8 +12,8 @@ import {
   CONSTANTS, endpointState, IDS, METHODS, numberCall, objectCall, plainInterfaceName, readVolume, setVolume, variantNumber, variantText,
   withObject, type Volume,
 } from '../src/main/virtual-mic/endpoints.ts';
+import { methodsOf, sdkHeader } from '../scripts/c-headers.ts';
 
-const KITS = 'C:/Program Files (x86)/Windows Kits/10/Include';   // Windows SDK 头文件的位置
 const NO_SDK = '这台机器没装 Windows SDK';
 const VT_EMPTY = 0;    // PROPVARIANT 里没有值
 const VT_I4 = 3;       // PROPVARIANT 里是 32 位有符号整数
@@ -30,13 +28,6 @@ const HEADERS: Readonly<Record<keyof typeof METHODS, string>> = {
   IPropertyStore: 'um/propsys.h',
   IAudioEndpointVolume: 'um/endpointvolume.h',
 };
-
-// 装着的 Windows SDK 里的一个头文件：从新到旧找各版本，取第一个有这个文件的；都没有时为 null
-function sdkHeader(file: string): string | null {
-  const versions = fs.existsSync(KITS) ? fs.readdirSync(KITS).filter(d => /^10\./.test(d)).sort().reverse() : [];
-  const full = versions.map(version => path.join(KITS, version, file)).find(f => fs.existsSync(f));
-  return full === undefined ? null : fs.readFileSync(full, 'utf8');
-}
 
 // 头文件里写的数(十进制或 0x 开头，可带 L、U 后缀)；没找到时是 NaN
 const num = (text: string | undefined): number => Number((text ?? 'NaN').replace(/[uUlL]+$/, ''));
@@ -144,10 +135,7 @@ test('虚表：各接口的方法顺序和 Windows SDK 头文件一样', t => {
     return;
   }
   for (const [iface, file] of Object.entries(HEADERS)) {
-    const text = sdkHeader(file) ?? '';
-    const body = new RegExp(`typedef struct ${iface}Vtbl\\s*\\{([\\s\\S]*?)\\}\\s*${iface}Vtbl;`).exec(text)?.[1];
-    assert.ok(body, `${file} 里没有 ${iface}Vtbl`);
-    assert.deepEqual([...body.matchAll(/\(\s*STDMETHODCALLTYPE\s*\*(\w+)\s*\)/g)].map(m => m[1]), [...METHODS[iface as keyof typeof METHODS]], iface);
+    assert.deepEqual(methodsOf(sdkHeader(file) ?? '', iface), [...METHODS[iface as keyof typeof METHODS]], iface);
   }
 });
 

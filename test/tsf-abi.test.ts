@@ -4,10 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import { ComCallbacks, guid, method, query, release } from '../components/windows-ime/src/com.ts';
 import * as SLOTS from '../components/windows-ime/src/tsf-slots.ts';
-import { INTERFACES, newestSdk, render } from '../scripts/gen-tsf.ts';
+import { headerReader, sdkHeader } from '../scripts/c-headers.ts';
+import { INTERFACES, render } from '../scripts/gen-tsf.ts';
 
 const source = (file: string): string => fs.readFileSync(new URL(`../components/windows-ime/src/${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -91,7 +91,6 @@ test('源码按方法名取序号，不写数字', () => {
   }
 });
 
-const sdk = newestSdk();
-test('生成的文件和 Windows SDK 头文件一致', { skip: sdk === null ? '没有安装 Windows SDK' : false }, () => {
-  assert.equal(source('tsf-slots.ts'), render(file => fs.readFileSync(path.join(sdk ?? '', file), 'utf8')));
+test('生成的文件和 Windows SDK 头文件一致', { skip: INTERFACES.some(([, file]) => sdkHeader(file) === null) ? '没有安装 Windows SDK' : false }, () => {
+  assert.equal(source('tsf-slots.ts'), render(headerReader()));
 });

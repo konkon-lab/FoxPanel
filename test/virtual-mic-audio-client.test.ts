@@ -4,8 +4,6 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import koffi, { type TypeObject } from 'koffi';
 import { Com, IUNKNOWN_METHODS } from '../src/native/com.ts';
 import { loadLib, PTR_SIZE } from '../src/native/ffi.ts';
@@ -13,18 +11,11 @@ import { CONSTANTS as MM, METHODS as MM_METHODS, type Device } from '../src/main
 import {
   BUFFER_MS, CONSTANTS, IDS, METHODS, mixFormat, openRender, readWaveFormat, waveFormatBytes, WAVEFORMATEX_BYTES,
 } from '../src/main/virtual-mic/audio-client.ts';
+import { methodsOf, sdkHeader, withoutComments } from '../scripts/c-headers.ts';
 
-const KITS = 'C:/Program Files (x86)/Windows Kits/10/Include';   // Windows SDK 头文件的位置
 const NO_SDK = '这台机器没装 Windows SDK';
 const WAVE_FORMAT_EXTENSIBLE = 0xfffe;   // WAVEFORMATEX 的格式标记：后面跟着 WAVEFORMATEXTENSIBLE 的各字段
 const EXTENSIBLE_EXTRA = 22;             // WAVEFORMATEXTENSIBLE 比 WAVEFORMATEX 多的字节数(cbSize 的值)
-
-// 装着的 Windows SDK 里的一个头文件：从新到旧找各版本，取第一个有这个文件的；都没有时为 null
-function sdkHeader(file: string): string | null {
-  const versions = fs.existsSync(KITS) ? fs.readdirSync(KITS).filter(d => /^10\./.test(d)).sort().reverse() : [];
-  const full = versions.map(version => path.join(KITS, version, file)).find(f => fs.existsSync(f));
-  return full === undefined ? null : fs.readFileSync(full, 'utf8');
-}
 
 // 头文件里写的数(十进制或 0x 开头，可带 L、U 后缀)；没找到时是 NaN
 const num = (text: string | undefined): number => Number((text ?? 'NaN').replace(/[uUlL]+$/, ''));
@@ -92,11 +83,7 @@ test('虚表：各接口的方法顺序和 Windows SDK 头文件一样', t => {
     t.skip(NO_SDK);
     return;
   }
-  for (const iface of Object.keys(METHODS)) {
-    const body: string | undefined = new RegExp(`typedef struct ${iface}Vtbl\\s*\\{([\\s\\S]*?)\\}\\s*${iface}Vtbl;`).exec(text)?.[1];
-    assert.ok(body, `audioclient.h 里没有 ${iface}Vtbl`);
-    assert.deepEqual([...body.matchAll(/\(\s*STDMETHODCALLTYPE\s*\*(\w+)\s*\)/g)].map(m => m[1]), [...METHODS[iface as keyof typeof METHODS]], iface);
-  }
+  for (const [iface, methods] of Object.entries(METHODS)) assert.deepEqual(methodsOf(text, iface), [...methods], iface);
 });
 
 test('ID：接口 ID 和 Windows SDK 头文件一样', t => {
@@ -150,7 +137,7 @@ test('WAVEFORMATEX：字节数和各字段的偏移和 Windows SDK 头文件里�
   const sizes: Readonly<Record<string, number>> = { WORD: 2, DWORD: 4 };
   const offsets: Record<string, number> = {};
   let bytes = 0;
-  for (const m of body.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(\w+)\s+(\w+)\s*;/g)) {
+  for (const m of withoutComments(body).matchAll(/(\w+)\s+(\w+)\s*;/g)) {
     const size = sizes[m[1] ?? ''];
     assert.ok(size, `不认识的字段类型 ${m[1]}`);
     offsets[m[2] ?? ''] = bytes;

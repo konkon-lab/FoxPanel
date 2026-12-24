@@ -3,13 +3,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { headerReader, methodsOf } from './c-headers.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
-const kits = 'C:/Program Files (x86)/Windows Kits/10/Include';
-// 未指定时使用已安装的最新版本
-const sdk = process.argv[2] ?? path.join(kits, fs.readdirSync(kits).filter(d => /^10\./.test(d)).sort().at(-1) ?? '');
+const OUT = 'src/native/vtables.ts';
+const PER_LINE = 4;   // 生成的文件里一行写几个方法
+
 // 接口名和声明它的头文件
-const INTERFACES: [string, string][] = [
+export const INTERFACES: readonly (readonly [name: string, file: string])[] = [
   ['ID3D11Device1', 'um/d3d11_1.h'],
   ['ID3D11DeviceContext', 'um/d3d11.h'],
   ['IDXGIFactory4', 'shared/dxgi1_4.h'],
@@ -19,16 +20,19 @@ const INTERFACES: [string, string][] = [
   ['ID3D11Texture2D', 'um/d3d11.h'],
 ];
 
-const out = ['// 由 scripts/gen-d3d.ts 从 Windows SDK 头文件生成，请勿手动修改。', ''];
-for (const [name, file] of INTERFACES) {
-  const text = fs.readFileSync(path.join(sdk, file), 'utf8');
-  const body = new RegExp(`typedef struct ${name}Vtbl\\s*\\{([\\s\\S]*?)\\}\\s*${name}Vtbl;`).exec(text)?.[1];
-  if (!body) throw new Error(`${file} 中未找到 ${name}Vtbl`);
-  const methods = [...body.matchAll(/\(\s*STDMETHODCALLTYPE\s*\*(\w+)\s*\)/g)].map(m => m[1]);
-  out.push(`export const ${name}_METHODS = [`);
-  for (let i = 0; i < methods.length; i += 4) out.push(`  ${methods.slice(i, i + 4).map(m => `'${m}'`).join(', ')},`);
-  out.push('] as const;', '');
+// 生成的文件的内容；read 读 Include 目录下的一个头文件
+export function render(read: (file: string) => string): string {
+  const out = ['// 由 scripts/gen-d3d.ts 从 Windows SDK 头文件生成，请勿手动修改。', ''];
+  for (const [name, file] of INTERFACES) {
+    const methods = methodsOf(read(file), name).map(method => `'${method}'`);
+    out.push(`export const ${name}_METHODS = [`);
+    for (let i = 0; i < methods.length; i += PER_LINE) out.push(`  ${methods.slice(i, i + PER_LINE).join(', ')},`);
+    out.push('] as const;', '');
+  }
+  return out.join('\n');
 }
-const OUT = 'src/native/vtables.ts';
-fs.writeFileSync(path.join(root, OUT), out.join('\n'));
-console.log(`已从 ${sdk} 生成 ${OUT}`);
+
+if (path.resolve(process.argv[1] ?? '') === import.meta.filename) {
+  fs.writeFileSync(path.join(root, OUT), render(headerReader(process.argv[2])));
+  console.log(`已生成 ${OUT}`);
+}

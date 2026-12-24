@@ -23,10 +23,11 @@ import {
   IVRCompositor_METHODS, IVRCompositor_VERSION,
 } from '../src/xr/native/fntables.ts';
 import { proto } from '../src/native/ffi.ts';
+import { withoutComments } from '../scripts/c-headers.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件
-const code = read('../vendor/openvr/openvr_capi.h').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const code = withoutComments(read('../vendor/openvr/openvr_capi.h'));
 const structSource = read('../src/xr/native/structs.ts');   // 结构体和常量
 const protoSource = read('../src/xr/native/protos.ts');     // 函数原型
 const entrySource = read('../src/xr/native/entry.ts');      // DLL 入口

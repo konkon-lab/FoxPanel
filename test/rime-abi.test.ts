@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { RIME_API_METHODS, RIME_LEVERS_API_METHODS, RIME_MODULE_FIELDS } from '../components/ime/src/rime-api.ts';
+import { withoutComments } from '../scripts/c-headers.ts';
 import { apiMethods, leversMethods, moduleFields, render } from '../scripts/gen-rime.ts';
 import { LIBRIME } from '../scripts/vendor-rime.ts';
 
@@ -42,7 +43,7 @@ test('rime.ts 用到的函数在函数表里的序号', () => {
 });
 
 test('rime.ts 的原型：参数个数与头文件一致，返回值是否为空与头文件一致', () => {
-  const code = api.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const code = withoutComments(api);
   for (const [name, proto] of protos) {
     const declared = new RegExp(`([^;{}]*?)\\(\\s*\\*\\s*${name}\\s*\\)\\s*\\(((?:[^()]|\\([^()]*\\))*)\\)`).exec(code.slice(code.indexOf('typedef struct RIME_FLAVORED(rime_api_t)')));
     const own = /^(.+?)\s*__cdecl \w+\((.*)\)$/.exec(proto);

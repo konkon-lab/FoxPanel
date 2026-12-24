@@ -4,43 +4,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import koffi from 'koffi';
 import { CONSTANTS, IDS, listGraphicsAdapters } from '../src/main/graphics-native.ts';
 import { READ_FORMATS } from '../src/xr/native/device.ts';
 import { IUNKNOWN_METHODS } from '../src/native/com.ts';
 import * as VTABLES from '../src/native/vtables.ts';
 import { ADAPTER_METHODS, FACTORY_METHODS } from '../components/tts-local/src/gpu.ts';
+import { headerReader, sdkHeader } from '../scripts/c-headers.ts';
+import { INTERFACES, render } from '../scripts/gen-d3d.ts';
 
-const KITS = 'C:/Program Files (x86)/Windows Kits/10/Include';   // Windows SDK 头文件的位置
-
-// 接口 → 声明它的头文件(和 scripts/gen-d3d.ts 的一样)
-const HEADERS: Readonly<Record<string, string>> = {
-  ID3D11Device1: 'um/d3d11_1.h',
-  ID3D11DeviceContext: 'um/d3d11.h',
-  IDXGIFactory4: 'shared/dxgi1_4.h',
-  IDXGIFactory6: 'shared/dxgi1_6.h',
-  IDXGIAdapter1: 'shared/dxgi.h',
-  ID3D11ShaderResourceView: 'um/d3d11.h',
-  ID3D11Texture2D: 'um/d3d11.h',
-};
-
-const METHODS: Readonly<Record<string, readonly string[]>> = {
-  ID3D11Device1: VTABLES.ID3D11Device1_METHODS,
-  ID3D11DeviceContext: VTABLES.ID3D11DeviceContext_METHODS,
-  IDXGIFactory4: VTABLES.IDXGIFactory4_METHODS,
-  IDXGIFactory6: VTABLES.IDXGIFactory6_METHODS,
-  IDXGIAdapter1: VTABLES.IDXGIAdapter1_METHODS,
-  ID3D11ShaderResourceView: VTABLES.ID3D11ShaderResourceView_METHODS,
-  ID3D11Texture2D: VTABLES.ID3D11Texture2D_METHODS,
-};
-
-// 装着的最新一版 Windows SDK 里的一个头文件；没装时为 null
-function sdkHeader(file: string): string | null {
-  const versions = fs.existsSync(KITS) ? fs.readdirSync(KITS).filter(d => /^10\./.test(d)).sort() : [];
-  const latest = versions[versions.length - 1];
-  return latest === undefined ? null : fs.readFileSync(path.join(KITS, latest, file), 'utf8');
-}
+const NO_SDK = '这台机器没装 Windows SDK';
 
 test('结构体：大小和 Windows SDK 里的一样', () => {
   const sizes = Object.fromEntries(['GUID', 'LUID', 'D3D11_TEXTURE2D_DESC', 'D3D11_QUERY_DESC', 'D3D11_MAPPED_SUBRESOURCE', 'D3D11_BOX'].map(name => [name, koffi.sizeof(name)]));
@@ -56,36 +29,32 @@ test('结构体：D3D11_BOX 是六个 32 位无符号数，次序是左、上、
 });
 
 test('虚表：用到的方法在各接口里的序号', () => {
-  const at = (iface: string, method: string): number => (METHODS[iface] ?? []).indexOf(method);
   assert.deepEqual({
-    srvGetResource: at('ID3D11ShaderResourceView', 'GetResource'),
-    textureGetDesc: at('ID3D11Texture2D', 'GetDesc'),
-    map: at('ID3D11DeviceContext', 'Map'), unmap: at('ID3D11DeviceContext', 'Unmap'),
-    end: at('ID3D11DeviceContext', 'End'), getData: at('ID3D11DeviceContext', 'GetData'),
-    copyRegion: at('ID3D11DeviceContext', 'CopySubresourceRegion'), copyResource: at('ID3D11DeviceContext', 'CopyResource'),
-    flush: at('ID3D11DeviceContext', 'Flush'),
-    createTexture: at('ID3D11Device1', 'CreateTexture2D'), createQuery: at('ID3D11Device1', 'CreateQuery'), openShared: at('ID3D11Device1', 'OpenSharedResource1'),
-    enumAdapter: at('IDXGIFactory4', 'EnumAdapterByLuid'), enumByPreference: at('IDXGIFactory6', 'EnumAdapterByGpuPreference'),
-    adapterDesc: at('IDXGIAdapter1', 'GetDesc1'),
+    srvGetResource: VTABLES.ID3D11ShaderResourceView_METHODS.indexOf('GetResource'),
+    textureGetDesc: VTABLES.ID3D11Texture2D_METHODS.indexOf('GetDesc'),
+    map: VTABLES.ID3D11DeviceContext_METHODS.indexOf('Map'), unmap: VTABLES.ID3D11DeviceContext_METHODS.indexOf('Unmap'),
+    end: VTABLES.ID3D11DeviceContext_METHODS.indexOf('End'), getData: VTABLES.ID3D11DeviceContext_METHODS.indexOf('GetData'),
+    copyRegion: VTABLES.ID3D11DeviceContext_METHODS.indexOf('CopySubresourceRegion'), copyResource: VTABLES.ID3D11DeviceContext_METHODS.indexOf('CopyResource'),
+    flush: VTABLES.ID3D11DeviceContext_METHODS.indexOf('Flush'),
+    createTexture: VTABLES.ID3D11Device1_METHODS.indexOf('CreateTexture2D'), createQuery: VTABLES.ID3D11Device1_METHODS.indexOf('CreateQuery'),
+    openShared: VTABLES.ID3D11Device1_METHODS.indexOf('OpenSharedResource1'),
+    enumAdapter: VTABLES.IDXGIFactory4_METHODS.indexOf('EnumAdapterByLuid'), enumByPreference: VTABLES.IDXGIFactory6_METHODS.indexOf('EnumAdapterByGpuPreference'),
+    adapterDesc: VTABLES.IDXGIAdapter1_METHODS.indexOf('GetDesc1'),
   }, {
     srvGetResource: 7, textureGetDesc: 10, map: 14, unmap: 15, end: 28, getData: 29, copyRegion: 46, copyResource: 47, flush: 111,
     createTexture: 5, createQuery: 24, openShared: 48, enumAdapter: 26, enumByPreference: 29, adapterDesc: 10,
   });
   // 每个接口开头都是 IUnknown 的三个方法
-  for (const [iface, methods] of Object.entries(METHODS)) assert.deepEqual(methods.slice(0, IUNKNOWN_METHODS.length), [...IUNKNOWN_METHODS], iface);
+  for (const [iface, methods] of Object.entries(VTABLES)) assert.deepEqual(methods.slice(0, IUNKNOWN_METHODS.length), [...IUNKNOWN_METHODS], iface);
 });
 
-test('虚表：各接口的方法顺序和 Windows SDK 头文件一样', t => {
-  if (sdkHeader('um/d3d11.h') === null) {
-    t.skip('这台机器没装 Windows SDK');
-    return;
-  }
-  for (const [iface, file] of Object.entries(HEADERS)) {
-    const text = sdkHeader(file) ?? '';
-    const body = new RegExp(`typedef struct ${iface}Vtbl\\s*\\{([\\s\\S]*?)\\}\\s*${iface}Vtbl;`).exec(text)?.[1];
-    assert.ok(body, `${file} 里没有 ${iface}Vtbl`);
-    assert.deepEqual([...body.matchAll(/\(\s*STDMETHODCALLTYPE\s*\*(\w+)\s*\)/g)].map(m => m[1]), [...(METHODS[iface] ?? [])], iface);
-  }
+test('虚表：生成脚本登记的接口均在生成的文件里，没有多出的', () => {
+  assert.deepEqual(Object.keys(VTABLES).sort(), INTERFACES.map(([name]) => `${name}_METHODS`).sort());
+});
+
+test('虚表：生成的文件和 Windows SDK 头文件一致', { skip: INTERFACES.some(([, file]) => sdkHeader(file) === null) ? NO_SDK : false }, () => {
+  const file = fs.readFileSync(new URL('../src/native/vtables.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(file, render(headerReader()));
 });
 
 test('读回：认得的格式各自用哪种格式的纹理读、通道是什么次序', () => {
@@ -98,7 +67,7 @@ test('读回：认得的格式各自用哪种格式的纹理读、通道是什�
 test('读回：格式号和 Windows SDK 头文件里的名字对得上', t => {
   const text = sdkHeader('shared/dxgiformat.h');
   if (text === null) {
-    t.skip('这台机器没装 Windows SDK');
+    t.skip(NO_SDK);
     return;
   }
   const value = (name: string): number => Number(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`).exec(text)?.[1]);
@@ -121,7 +90,7 @@ test('显卡目录：各结构体的大小和读写的字段的位置', () => {
 test('显卡目录：接口 ID 和常量与 Windows SDK 头文件一样', t => {
   const dxgi = sdkHeader('shared/dxgi.h');
   if (dxgi === null) {
-    t.skip('这台机器没装 Windows SDK');
+    t.skip(NO_SDK);
     return;
   }
   const dxgi6 = sdkHeader('shared/dxgi1_6.h') ?? '';

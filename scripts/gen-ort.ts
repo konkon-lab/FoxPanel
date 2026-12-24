@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { withoutComments } from './c-headers.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const HEADER = 'vendor/onnxruntime/onnxruntime_c_api.h';
@@ -13,11 +14,6 @@ const PER_LINE = 4;   // 生成的文件里一行写几个函数名
 // OrtApi 的成员的四种写法：ORT_API2_STATUS(名字, …)、ORT_API_T(返回类型, 名字, …)、ORT_CLASS_RELEASE(X)(名字是 Release + X)、
 // 返回类型(ORT_API_CALL *名字)(…)
 const MEMBER = /ORT_API2_STATUS\(\s*(\w+)\s*,|ORT_API_T\(\s*[^,]+,\s*(\w+)\s*[,)]|ORT_CLASS_RELEASE\(\s*(\w+)\s*\)|\(\s*ORT_API_CALL\s*\*\s*(\w+)\s*\)/g;
-
-// 去掉注释的头文件
-export function withoutComments(header: string): string {
-  return header.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-}
 
 // 头文件里的接口版本号(#define ORT_API_VERSION)
 export function apiVersion(header: string): number {
