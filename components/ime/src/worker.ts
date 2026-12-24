@@ -14,7 +14,8 @@ const FIRST_CANDIDATES = 200;
 
 let rime: Rime | null = null;
 
-function state(r: Rime, commit = r.commit()): ImeResult {
+// 输入状态和这次上屏的文字 commit。r.commit() 取走 rime 待上屏的文字，由调用处决定是否取
+function state(r: Rime, commit: string | null): ImeResult {
   const { text, caret } = r.composition();
   const { items, next } = text ? r.candidates(0, FIRST_CANDIDATES) : { items: [], next: null };
   return { commit, composition: text, compositionCaret: caret, candidates: items, next };
@@ -40,14 +41,14 @@ function handle(req: ImeRequest): ImeReply {
       return state(r, null);
     case 'key':
       r.key(req.name);
-      return state(r);
+      return state(r, r.commit());
     case 'char': {
       const handled = r.char(req.char);
-      return { ...state(r), handled };
+      return { ...state(r, r.commit()), handled };
     }
     case 'select':
       r.select(req.index);
-      return state(r);
+      return state(r, r.commit());
     case 'raw': {
       const raw = r.input();
       r.clear();
