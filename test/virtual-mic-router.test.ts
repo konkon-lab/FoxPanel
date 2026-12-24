@@ -87,6 +87,7 @@ test('begin：编号、麦克风不合格，那支没接上，编号还在用，
   assert.match(logs.at(-1)?.text ?? '', /clip 1 is still queued/);
   feed.beginOk = false;
   assert.equal(r.begin('x', 2, 0), false);
+  assert.equal(logs.at(-1)?.text, 'virtual microphone: clip 2 refused: too many clips are queued for this component');
   assert.equal(r.begin('y', 1, 0), false);
   assert.deepEqual(feed.calls, ['begin x#1 1', 'begin x#1 2', 'begin y#1 1']);
 });

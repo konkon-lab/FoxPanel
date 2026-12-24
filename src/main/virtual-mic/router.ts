@@ -64,7 +64,7 @@ export class Router {
     if (this.deps.feeds.some(f => f.has(inst.owner, clip))) return this.refuse(inst, 'queued', `clip ${clip} is still queued`);
     const feed = this.deps.feeds[mic];
     if (!feed?.attached) return this.refuse(inst, `mic${mic}`, `microphone ${mic} is not ready`);
-    if (!feed.begin(inst.owner, clip, this.deps.now())) return this.refuse(inst, 'refused', `clip ${clip} refused: the number is in use or too many clips are queued`);
+    if (!feed.begin(inst.owner, clip, this.deps.now())) return this.refuse(inst, 'refused', `clip ${clip} refused: too many clips are queued for this component`);
     this.deps.started();
     return true;
   }

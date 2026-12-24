@@ -335,7 +335,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `virtual microphone: clip or microphone number is invalid` | `begin` 的编号或麦克风不合格 |
 | `virtual microphone: clip <编号> is still queued` | 编号的段还在 |
 | `virtual microphone: microphone <n> is not ready` | 那一支没接上声音缓冲 |
-| `virtual microphone: clip <编号> refused: the number is in use or too many clips are queued` | `Feed` 没收：编号在用，或到了 256 段 |
+| `virtual microphone: clip <编号> refused: too many clips are queued for this component` | 该组件的段数已达 256 |
 | `virtual microphone: audio for clip <编号> dropped: not 16-bit PCM of at most 48000 bytes` | 这一块不合格 |
 | `virtual microphone: audio for clip <编号> dropped: the clip has already ended` | `end` 之后又送 |
 | `virtual microphone: audio for clip <编号> dropped: too much audio is queued for this component` | 排着的会超过 2 分钟 |
