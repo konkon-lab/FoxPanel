@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type {
-  CanvasFeed, Locale, PanelPageState, XrActionSet, XrActionValue, XrBox, XrDevice, XrEvent, XrEye, XrEyeImage, XrFrame, XrHand, XrHandle, XrHit, XrLayer,
-  XrLayerState, XrOptions, XrRoom, XrService, XrSession,
+  CanvasFeed, Locale, PanelPageState, XrActionSet, XrActionValue, XrBox, XrDevice, XrEye, XrEyeImage, XrHand, XrHandle, XrLayer, XrLayerState, XrOptions,
+  XrService, XrSpace,
 } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/mat.ts';
@@ -14,6 +14,7 @@ import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, Session } from 
 import { readSettings as narrow, type Framing, type Settings } from '../components/screen-translate/src/settings.ts';
 import type { ShotFault, ShotState } from '../components/screen-translate/src/state.ts';
 import { configOf } from './component-config.ts';
+import { HandleBase } from './xr-handle.ts';
 
 export type Side = XrHand;
 
@@ -133,80 +134,39 @@ export class FakeEyes {
   }
 }
 
-// 假的把手：记下期望状态、上传的图像和指令；快照和事件由 FakeVr 发
-export class FakeHandle implements XrHandle {
-  session: XrSession = 'off';
-  frame: XrFrame | null = null;
+// 假的把手：记下期望状态、上传的图像；快照和事件由 FakeVr 发，眼睛图像由 FakeEyes 给出
+export class FakeHandle extends HandleBase {
   layers: readonly XrLayer[] = [];
   readonly layerWrites: (readonly XrLayer[])[] = [];
   sets: readonly XrActionSet[] = [];
   readonly setWrites: (readonly XrActionSet[])[] = [];
   readonly images = new Map<string, Bitmap>();
   readonly imageWrites: string[] = [];
-  released = false;
-  private readonly frameFns = new Set<(frame: XrFrame) => void>();
-  private readonly eventFns = new Set<(event: XrEvent) => void>();
   private readonly eyes: FakeEyes;
 
-  constructor(eyes: FakeEyes) {
+  constructor(eyes: FakeEyes, options: XrOptions | undefined) {
+    super(options);
     this.eyes = eyes;
   }
 
-  onFrame(fn: (frame: XrFrame) => void): () => void {
-    this.frameFns.add(fn);
-    return () => { this.frameFns.delete(fn); };
-  }
-
-  onEvent(fn: (event: XrEvent) => void): () => void {
-    this.eventFns.add(fn);
-    return () => { this.eventFns.delete(fn); };
-  }
-
-  setLayers(layers: readonly XrLayer[]): void {
+  protected override putLayers(layers: readonly XrLayer[]): void {
     this.layers = structuredClone(layers);
     this.layerWrites.push(this.layers);
   }
 
-  setActionSets(sets: readonly XrActionSet[]): void {
+  protected override putActionSets(sets: readonly XrActionSet[]): void {
     this.sets = structuredClone(sets);
     this.setWrites.push(this.sets);
   }
 
-  image(name: string, width: number, height: number, rgba: Uint8Array): void {
+  protected override putImage(name: string, width: number, height: number, rgba: Uint8Array): void {
     this.images.set(name, { width, height, rgba });
     this.imageWrites.push(name);
   }
 
-  pulse(): void {}
-  bindings(): void {}
-  preview(): void {}
-  revert(): void {}
-  hit(): Promise<XrHit | null> { return Promise.resolve(null); }
-  room(): Promise<XrRoom | null> { return Promise.resolve(null); }
-  commit(): Promise<boolean> { return Promise.resolve(false); }
-
-  eye(eye: XrEye, box: XrBox, space: string): Promise<XrEyeImage | null> {
+  protected override askEye(answer: (image: XrEyeImage | null) => void, eye: XrEye, box: XrBox, space: XrSpace): void {
     assert.equal(space, 'standing');
-    return this.released ? Promise.resolve(null) : this.eyes.read(eye, box);
-  }
-
-  release(): void {
-    this.released = true;
-    this.frameFns.clear();
-    this.eventFns.clear();
-  }
-
-  // 运行时写来一帧
-  emit(frame: XrFrame): void {
-    this.frame = frame;
-    this.session = frame.session;
-    for (const fn of [...this.frameFns]) fn(frame);
-  }
-
-  // 运行时发来一个事件
-  tell(event: XrEvent): void {
-    if (event.kind === 'disconnected') this.session = 'off';
-    for (const fn of [...this.eventFns]) fn(event);
+    void this.eyes.read(eye, box).then(answer);
   }
 
   // 键为 key 的悬浮层
@@ -235,7 +195,7 @@ export class FakeVr implements XrService {
 
   acquire(options?: XrOptions): XrHandle {
     this.handles.at(-1)?.release();
-    const handle = new FakeHandle(this.eyes);
+    const handle = new FakeHandle(this.eyes, options);
     this.handles.push(handle);
     this.options.push(options ?? {});
     return handle;
@@ -306,7 +266,7 @@ export class FakeVr implements XrService {
       layers[l.key] = { width: image?.width ?? 0, height: image?.height ?? 0, span: l.meters, shown: l.shown && l.place !== null, repaint: this.repaints.get(l.key) ?? 0 };
     }
     this.eyes.head = this.poses.head;
-    handle.emit({
+    handle.frameIn({
       seq: this.seq, time: performance.now(), hz: 100, session: this.tracking ? 'tracking' : 'off', headset: '', dashboard: false,
       poses: { standing: { head: pose('head'), left: pose('left'), right: pose('right') } },
       controllers: { left: null, right: null },
@@ -318,7 +278,7 @@ export class FakeVr implements XrService {
   // SteamVR 断开：事件和一份 off 的快照
   disconnect(): void {
     this.tracking = false;
-    this.handles.at(-1)?.tell({ kind: 'disconnected' });
+    this.handles.at(-1)?.eventIn({ kind: 'disconnected' });
     this.frame();
   }
 }

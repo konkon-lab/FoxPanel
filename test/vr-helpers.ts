@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 import type {
-  PanelFeed, PanelFrame, PanelInfo, PanelInput, PanelPageState, PanelsCalls, PanelsState, Served, XrActionSet, XrBox, XrEvent, XrEye, XrEyeImage,
-  XrFrame, XrHand, XrHandle, XrHit, XrLayer, XrOptions, XrRoom, XrService, XrSession, XrSpace, XrVec3,
+  PanelFeed, PanelFrame, PanelInfo, PanelInput, PanelPageState, PanelsCalls, PanelsState, Served, XrActionSet, XrHand, XrHandle, XrHit, XrLayer,
+  XrOptions, XrService, XrSpace, XrVec3,
 } from '@konkon-lab/foxpanel-sdk';
 import { emptyLayout, type DisplaySettings, type Layout } from '../components/_shared/panels/layout.ts';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
@@ -28,6 +28,7 @@ import { ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { PROBE_MS, Runtime } from '../src/xr/runtime.ts';
 import { aimPose } from '../src/xr/sim.ts';
 import { displaySettings } from './display-settings.ts';
+import { HandleBase } from './xr-handle.ts';
 import { FakeIpc, Side as Channel, WANTS } from './xr-runtime-helpers.ts';
 
 export type Side = 'left' | 'right';
@@ -163,27 +164,20 @@ export const settingsWith = (options: Partial<DisplaySettings['options']>, rest:
 );
 
 // 组件这一侧的把手：直接读写运行时给的那段内存(代替 src/component-host/xr.ts)；pump 读快照和事件
-export class Handle implements XrHandle {
+export class Handle extends HandleBase {
   private readonly channel: Channel;
-  private readonly gone: () => void;   // 放掉时告诉运行时
-  private readonly frameFns = new Set<(frame: XrFrame) => void>();
-  private readonly eventFns = new Set<(event: XrEvent) => void>();
-  private readonly waiting = new Map<number, (hit: XrHit | null) => void>();
+  private readonly onGone: () => void;   // 释放时告诉运行时
+  private readonly hits = new Map<number, (hit: XrHit | null) => void>();   // 请求号 → 给出求交的结果
   private layers: readonly XrLayer[] = [];
   private sets: readonly XrActionSet[] = [];
-  private latest: XrFrame | null = null;
   private seen = -1;                   // 交给组件的最近一帧的序号(off 的帧当作 -2)
   private request = 0;
-  released = false;
   readonly sent: XrCommand[] = [];     // 写进指令队列的
 
-  constructor(channel: Channel, gone: () => void) {
+  constructor(channel: Channel, options: XrOptions, onGone: () => void) {
+    super(options);
     this.channel = channel;
-    this.gone = gone;
-  }
-
-  get session(): XrSession {
-    return this.latest?.session ?? 'off';
+    this.onGone = onGone;
   }
 
   // 写心跳(时间 ms)
@@ -191,26 +185,12 @@ export class Handle implements XrHandle {
     if (!this.released) this.channel.beat(ms);
   }
 
-  get frame(): XrFrame | null {
-    return this.latest;
-  }
-
-  onFrame(fn: (frame: XrFrame) => void): () => void {
-    this.frameFns.add(fn);
-    return () => { this.frameFns.delete(fn); };
-  }
-
-  onEvent(fn: (event: XrEvent) => void): () => void {
-    this.eventFns.add(fn);
-    return () => { this.eventFns.delete(fn); };
-  }
-
-  setLayers(layers: readonly XrLayer[]): void {
+  protected override putLayers(layers: readonly XrLayer[]): void {
     this.layers = layers;
     this.channel.desire({ layers, sets: this.sets });
   }
 
-  setActionSets(sets: readonly XrActionSet[]): void {
+  protected override putActionSets(sets: readonly XrActionSet[]): void {
     this.sets = sets;
     this.channel.desire({ layers: this.layers, sets });
   }
@@ -225,34 +205,26 @@ export class Handle implements XrHandle {
     assert.ok(this.channel.send(c), `指令 ${c.kind} 写不进队列`);
   }
 
-  image(name: string, width: number, height: number, rgba: Uint8Array): void {
+  protected override putImage(name: string, width: number, height: number, rgba: Uint8Array): void {
     this.send({ kind: 'image', name, width, height, pixels: rgba });
   }
 
-  pulse(hand: XrHand, action: string, seconds: number, strength: number): void {
+  protected override putPulse(hand: XrHand, action: string, seconds: number, strength: number): void {
     this.send({ kind: 'pulse', hand, action, seconds, strength });
   }
 
-  hit(layer: string, source: XrVec3, dir: XrVec3, space: XrSpace): Promise<XrHit | null> {
+  protected override askHit(answer: (hit: XrHit | null) => void, layer: string, source: XrVec3, dir: XrVec3, space: XrSpace): void {
     const request = ++this.request;
+    this.hits.set(request, answer);
     this.send({ kind: 'hit', request, layer, source, dir, space });
-    return new Promise(resolve => { this.waiting.set(request, resolve); });
   }
 
-  bindings(set: string): void {
+  protected override putBindings(set: string): void {
     this.send({ kind: 'bindings', set });
   }
 
-  room(): Promise<XrRoom | null> { return Promise.resolve(null); }
-  preview(): void {}
-  commit(): Promise<boolean> { return Promise.resolve(false); }
-  revert(): void {}
-  eye(_eye: XrEye, _box: XrBox, _space: XrSpace): Promise<XrEyeImage | null> { return Promise.resolve(null); }
-
-  release(): void {
-    if (this.released) return;
-    this.released = true;
-    this.gone();
+  protected override gone(): void {
+    this.onGone();
   }
 
   // 读最新的快照(变了才交给组件)和事件队列
@@ -263,21 +235,18 @@ export class Handle implements XrHandle {
     const seq = frame ? (frame.session === 'off' ? -2 : frame.seq) : this.seen;
     if (frame && seq !== this.seen) {
       this.seen = seq;
-      this.latest = frame;
-      for (const fn of [...this.frameFns]) fn(frame);
+      this.frameIn(frame);
     }
     for (const item of incoming) {
       if (item.kind === 'hit') {
-        this.waiting.get(item.request)?.(item.hit);
-        this.waiting.delete(item.request);
-      } else if (item.kind !== 'room' && item.kind !== 'commit' && item.kind !== 'eye') {
-        for (const fn of [...this.eventFns]) fn(item);
-      }
+        this.hits.get(item.request)?.(item.hit);
+        this.hits.delete(item.request);
+      } else if (item.kind !== 'room' && item.kind !== 'commit' && item.kind !== 'eye') this.eventIn(item);
     }
   }
 }
 
-// 真的运行时(假后端、假的共享内存)和给组件的 ctx.xr：取用时运行时建段，把手直接读写这段内存。clock 是 performance.now 和运行时共用的时钟
+// 真的运行时(假后端、假的共享内存)和给组件的 ctx.xr：取用时释放之前的把手，运行时建段，把手直接读写这段内存。clock 是 performance.now 和运行时共用的时钟
 export class Bench {
   readonly backend = new FakeBackend();
   readonly ipc = new FakeIpc(this.backend.heap);
@@ -298,6 +267,7 @@ export class Bench {
 
   readonly xr: XrService = {
     acquire: (options: XrOptions = {}): XrHandle => {
+      this.handles.at(-1)?.release();
       const lease = ++this.lease;
       this.acquired.push(options);
       this.ipc.processes.set(1000, 77n);
@@ -305,7 +275,7 @@ export class Bench {
       const linked = this.posts.findLast(p => p.t === 'linked' && p.lease === lease);
       assert.ok(linked?.t === 'linked', '运行时没有交来段');
       const mem = this.ipc.memoryOf(1000, BigInt(linked.mapping));
-      const handle = new Handle(new Channel(mem, 1000), () => this.runtime.receive({ t: 'release', component: COMPONENT, lease, pid: 1000 }));
+      const handle = new Handle(new Channel(mem, 1000), options, () => this.runtime.receive({ t: 'release', component: COMPONENT, lease, pid: 1000 }));
       this.handles.push(handle);
       handle.pump();
       return handle;

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MainContext, XrActionSet, XrActionValue, XrEvent, XrFrame, XrHand, XrHandle, XrOptions, XrRoom } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext, XrActionSet, XrActionValue, XrFrame, XrHand, XrOptions, XrRoom } from '@konkon-lab/foxpanel-sdk';
 import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
 import { mount } from '../components/playspace/src/main.ts';
@@ -12,6 +12,7 @@ import { Room, type Frame, type FrameHand } from '../components/playspace/src/ro
 import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/session.ts';
 import { canSave, inReach, matOf, sameOrigin, shift, startOf, turnAbout, type Quad } from '../components/playspace/src/space.ts';
 import { configOf } from './component-config.ts';
+import { HandleBase } from './xr-handle.ts';
 
 const DEG = Math.PI / 180;
 
@@ -40,68 +41,49 @@ const NO_VALUE: XrActionValue = { bound: true, down: false, changed: false, x: 0
 interface HandSpec { index: number; at: Vec3 | null; down?: readonly string[] }
 
 // 假的把手：生效的配置、工作副本、预览按运行时的规则演；空间配置的指令按次序记在 calls 里
-class FakeXr implements XrHandle {
-  calls: string[] = [];
+class FakeXr extends HandleBase {
+  calls: string[] = [];                                 // 空间配置的指令和释放('release')
   live: Config = { origin: ORIGIN, walls: WALLS };     // 生效的配置
   work: Config | null = null;                           // 工作副本；null = 和生效的一样
   previewing = false;
   commits = true;                                       // 写配置成不成功
   deferRoom = false;                                    // 读配置的结果等 answer() 才给
   hangCommit = false;                                   // 写配置的结果一直不来
-  private waiting: (() => void)[] = [];
   sets: readonly XrActionSet[] = [];
-  released = false;
-  latest: XrFrame | null = null;
-  private readonly frameFns = new Set<(frame: XrFrame) => void>();
-  private readonly eventFns = new Set<(event: XrEvent) => void>();
+  private deferred: (() => void)[] = [];                // 没给出的读配置的结果
+  private seq = 0;
 
-  get session(): XrHandle['session'] { return this.latest?.session ?? 'off'; }
-  get frame(): XrFrame | null { return this.latest; }
-  onFrame(fn: (frame: XrFrame) => void): () => void {
-    this.frameFns.add(fn);
-    return () => { this.frameFns.delete(fn); };
-  }
-  onEvent(fn: (event: XrEvent) => void): () => void {
-    this.eventFns.add(fn);
-    return () => { this.eventFns.delete(fn); };
-  }
-  setLayers(): void { /* 不用悬浮层 */ }
-  setActionSets(sets: readonly XrActionSet[]): void { this.sets = sets; }
-  image(): void { /* 不用图像 */ }
-  pulse(): void { /* 不振动 */ }
-  hit(): Promise<null> { return Promise.resolve(null); }
-  bindings(): void { /* 不开绑定界面 */ }
-  eye(): Promise<null> { return Promise.resolve(null); }
-  release(): void { this.released = true; }
+  protected override putActionSets(sets: readonly XrActionSet[]): void { this.sets = sets; }
+  protected override gone(): void { this.calls.push('release'); }
 
-  room(): Promise<XrRoom | null> {
+  protected override askRoom(answer: (room: XrRoom | null) => void): void {
     this.calls.push('room');
     const { origin, walls } = this.work ?? this.live;
     const found = origin && { standing: origin, bounds: walls };
-    if (!this.deferRoom) return Promise.resolve(found);
-    return new Promise(resolve => { this.waiting.push(() => resolve(found)); });
+    if (this.deferRoom) this.deferred.push(() => answer(found));
+    else answer(found);
   }
   // 给出等着的读配置的结果
   answer(): void {
-    for (const fn of this.waiting.splice(0)) fn();
+    for (const fn of this.deferred.splice(0)) fn();
   }
-  preview(room: XrRoom): void {
+  protected override putPreview(room: XrRoom): void {
     this.calls.push('preview');
     const kept = (this.work ?? this.live).walls;
     this.work = { origin: [...room.standing] as Mat34, walls: room.bounds.length > 0 ? room.bounds.map(q => q.map(c => [...c]) as Quad) : kept };
     this.previewing = true;
   }
-  commit(): Promise<boolean> {
+  protected override askCommit(answer: (ok: boolean) => void): void {
     this.calls.push('commit');
-    if (this.hangCommit) return new Promise(() => undefined);
+    if (this.hangCommit) return;
     if (this.commits) {
       if (this.work) this.live = this.work;
       this.work = null;
       this.previewing = false;
     }
-    return Promise.resolve(this.commits);
+    answer(this.commits);
   }
-  revert(): void {
+  protected override putRevert(): void {
     this.calls.push('revert');
     this.work = null;
     this.previewing = false;
@@ -125,16 +107,12 @@ class FakeXr implements XrHandle {
       actions[name] = { left: value(hands.left), right: value(hands.right) };
     }
     const controller = (h: HandSpec | null | undefined) => (h ? { index: h.index, model: '', tip: null } : null);
-    this.latest = {
-      seq: (this.latest?.seq ?? 0) + 1, time: 0, hz: 90, session, headset: '', dashboard: false,
+    this.frameIn({
+      seq: ++this.seq, time: 0, hz: 90, session, headset: '', dashboard: false,
       poses: session === 'off' ? {} : { raw: { head: pose(null), left: pose(hands.left), right: pose(hands.right) } },
       controllers: { left: controller(hands.left), right: controller(hands.right) },
       actions, layers: {},
-    };
-    for (const fn of this.frameFns) fn(this.latest);
-  }
-  event(e: XrEvent): void {
-    for (const fn of this.eventFns) fn(e);
+    });
   }
 }
 
@@ -634,7 +612,7 @@ test('事件：重新居中、房间设置写入、事件丢了时重新读配�
   xr.emit();
   await flush();
   xr.taken();
-  xr.event({ kind: 'standingReset' });
+  xr.eventIn({ kind: 'standingReset' });
   xr.emit();
   await flush();
   assert.deepEqual(xr.taken(), ['revert', 'room']);
@@ -645,8 +623,8 @@ test('事件：重新居中、房间设置写入、事件丢了时重新读配�
   };
   raise();
   xr.live = { origin: shift([2, 0, 3]), walls: WALLS };
-  xr.event({ kind: 'roomSetup' });
-  xr.event({ kind: 'overflow' });
+  xr.eventIn({ kind: 'roomSetup' });
+  xr.eventIn({ kind: 'overflow' });
   xr.emit();
   assert.deepEqual(xr.taken(), []);
   clock.now += 1000;
@@ -655,7 +633,7 @@ test('事件：重新居中、房间设置写入、事件丢了时重新读配�
   assert.deepEqual(xr.taken(), ['revert', 'room']);
   assert.equal(logs.at(-1), 'warn: play space configuration changed, offset dropped');
   raise();
-  xr.event({ kind: 'universe' });
+  xr.eventIn({ kind: 'universe' });
   xr.emit();
   await flush();
   assert.deepEqual(xr.taken(), ['revert', 'room']);
@@ -668,7 +646,7 @@ test('断开：舍弃这次连接，不再发指令；再连上时重新读起�
   await flush();
   xr.emit({ left: { index: 1, at: [0, 1, 0], down: [ACTIONS.height] } });
   xr.taken();
-  xr.event({ kind: 'disconnected' });
+  xr.eventIn({ kind: 'disconnected' });
   xr.emit({}, 'off');
   assert.equal(room.attached, false);
   assert.equal(logs.at(-1), 'steamvr disconnected');
@@ -730,19 +708,19 @@ function mountWith(over: Record<string, unknown>) {
   return { xr, asked, cleanups };
 }
 
-test('入口：设置 keepOnExit 开启时，卸载时把挪过的原点写进配置；关闭时还原', async () => {
-  for (const keepOnExit of [true, false]) {
-    const { xr, cleanups } = mountWith({ keepOnExit });
-    xr.emit();
-    await flush();
-    xr.emit({ left: { index: 1, at: [0, 1, 0], down: [ACTIONS.height] } });
-    xr.taken();
-    await Promise.all(cleanups.map(stop => stop()));
-    assert.equal(xr.taken().includes('commit'), keepOnExit);
-  }
+test('入口：设置 keepOnExit 开启时，卸载时核对配置、把挪过的原点写进配置，写完才释放把手', async () => {
+  const { xr, cleanups } = mountWith({ keepOnExit: true });
+  xr.emit();
+  await flush();
+  xr.emit({ left: { index: 1, at: [0, 1, 0], down: [ACTIONS.height] } });
+  const moved = xr.origin;
+  xr.taken();
+  await Promise.all(cleanups.map(stop => stop()));
+  assert.deepEqual(xr.taken(), ['revert', 'room', 'preview', 'commit', 'release']);
+  near(xr.live.origin ?? [], moved);
 });
 
-test('入口：要原始空间的姿态和每帧的快照，按设置的高度挪；卸载时还原后才放掉', async () => {
+test('入口：要原始空间的姿态和每帧的快照，按设置的高度挪；设置 keepOnExit 关闭时，卸载时还原后才释放把手，不写配置', async () => {
   const { xr, asked, cleanups } = mountWith({ height: 0.3 });
   assert.deepEqual(asked, [{ spaces: ['raw'], frames: true }]);
   xr.emit();
@@ -750,8 +728,7 @@ test('入口：要原始空间的姿态和每帧的快照，按设置的高度�
   xr.emit({ left: { index: 1, at: [0, 1, 0], down: [ACTIONS.height] } });
   near(offset(xr), [0, -0.3, 0]);
   xr.taken();
-  const done = Promise.all(cleanups.map(stop => stop()));
-  assert.deepEqual(xr.taken(), ['revert']);
-  await done;
+  await Promise.all(cleanups.map(stop => stop()));
+  assert.deepEqual(xr.taken(), ['revert', 'release']);
   assert.equal(xr.released, true);
 });
