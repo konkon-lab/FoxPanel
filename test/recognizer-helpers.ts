@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Caller, MainContext, RecognizerState } from '@konkon-lab/foxpanel-sdk';
 
 export const FRAME_BYTES = 3200;   // 100 毫秒的 16 kHz 单声道 16 位 PCM
-export const APP_DIR = path.join(os.tmpdir(), 'foxpanel-test-app');   // 假上下文里的程序目录(不建出来)
+const APP_DIR = path.join(os.tmpdir(), 'foxpanel-test-app');   // 假上下文里的程序目录(不建出来)
 
 // 语音输入组件发来的调用的调用者
 export const ASR: Caller = { component: 'yanuo.asr', where: 'process' };
@@ -14,11 +14,12 @@ type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 // 提供远程服务 recognizer 的组件(主进程部分)接在假的上下文上：它发布的状态记在 states 里，记的用量、日志(带级别)也记着；
 // begin、audio、end、cancel 像语音输入组件那样发调用，call 换一个调用者或给不合格的参数；dispose 做组件卸载时的清理。
 // 识别服务不使用总线和其他远程服务，使用即判为失败。
-// config 是组件自己的设置，exposed 是清单 requires 的服务交出的设置(服务名 → 设置项)
+// config 是组件自己的设置，exposed 是清单 requires 的服务交出的设置(服务名 → 设置项)，parts 替换或补充上下文的成员
 export function mountRecognizer(
   plugin: { apply(ctx: MainContext): void },
   config: Record<string, unknown> = {},
   exposed: Record<string, Record<string, unknown>> = {},
+  parts: Record<string, unknown> = {},
 ) {
   const disposers: (() => void)[] = [];
   const watchers = new Set<(active: boolean) => void>();   // 把手的 watch 的回调
@@ -69,6 +70,7 @@ export function mountRecognizer(
     get: (name: string) => (name === 'usage' ? { add: (e: unknown) => { m.usage.push(e); } } : undefined),
     effect: (make: () => () => void) => { disposers.push(make()); },
     inject: () => assert.fail('识别服务不应获取 osc'),
+    ...parts,
   };
   plugin.apply(ctx as unknown as MainContext);
   return m;

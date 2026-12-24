@@ -8,21 +8,23 @@
     "ko": "로컬 인식"
   },
   "description": {
-    "zh-Hans": "在本机运行的普通话识别服务，无需联网和密钥，由使用识别服务的功能选用",
-    "zh-Hant": "在本機執行的普通話辨識服務，無需連線和金鑰，由使用辨識服務的功能選用",
-    "ja": "このパソコン上で動作する標準中国語の認識サービス。ネット接続やキーは不要で、認識サービスを使用する機能で選択して使用します",
-    "en": "Mandarin recognition that runs on this computer, with no network or key needed; used when chosen in a feature that uses a recognition provider",
-    "ko": "이 컴퓨터에서 실행되는 표준 중국어 인식 서비스. 네트워크와 키가 필요 없으며 인식 서비스를 사용하는 기능에서 선택해 사용합니다"
+    "zh-Hans": "在本机运行的普通话识别服务，无需密钥，模型下载后无需联网，由使用识别服务的功能选用",
+    "zh-Hant": "在本機執行的普通話辨識服務，無需金鑰，模型下載後無需連線，由使用辨識服務的功能選用",
+    "ja": "このパソコン上で動作する標準中国語の認識サービス。キーは不要で、モデルのダウンロード後はネット接続も不要です。認識サービスを使用する機能で選択して使用します",
+    "en": "Mandarin recognition that runs on this computer, with no key needed and no network once the model is downloaded; used when chosen in a feature that uses a recognition provider",
+    "ko": "이 컴퓨터에서 실행되는 표준 중국어 인식 서비스. 키가 필요 없고 모델을 내려받은 뒤에는 네트워크도 필요 없으며 인식 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.0.2",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,
   "main": "main.js",
   "process": "own",
+  "window": "window.js",
   "provides": [
     "recognizer"
   ],
+  "requires": { "components": { "optional": true } },
   "config": {
     "type": "object",
     "dict": {

@@ -1,9 +1,8 @@
-// 本地的识别服务(components/asr-local)：模型表、一次识别的流程、工作线程中的消息接收端、调用端、主进程部分。
+// 本地的识别服务(components/asr-local)：模型表、一次识别的流程、工作线程中的消息接收端、调用端。主进程部分在 asr-local-main.test.ts。
 // 引擎和工作线程都用假的，不加载原生库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { HOST_LIBS } from '../src/shared/libs.ts';
@@ -13,11 +12,9 @@ import { connect, type Link } from '../components/asr-local/src/client.ts';
 import type { Engine } from '../components/asr-local/src/engine.ts';
 import { samplesOf, startFlow } from '../components/asr-local/src/flow.ts';
 import { History } from '../components/asr-local/src/history.ts';
-import { localRecognizer } from '../components/asr-local/src/main.ts';
-import { allFiles, filesOf, LARGE, LARGE_TOKENIZER, missingFiles, STREAMING, threadsOf, tierOf, TIERS, VAD, vendorPath, WHOLE } from '../components/asr-local/src/models.ts';
-import type { FromWorker, Setup, ToWorker } from '../components/asr-local/src/protocol.ts';
+import { LARGE, LARGE_TOKENIZER, PACKS, STREAMING, threadsOf, tierOf, TIERS, VAD, WHOLE } from '../components/asr-local/src/models.ts';
+import type { FromWorker, ToWorker } from '../components/asr-local/src/protocol.ts';
 import { runsOf } from '../components/asr-local/src/runs.ts';
-import { APP_DIR, mountRecognizer } from './recognizer-helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'components', 'asr-local');
@@ -91,11 +88,11 @@ function run(accurate: boolean, codes: number[], finish: 'end' | 'cancel' | 'non
   return out;
 }
 
-test('清单：提供 recognizer、自己一个进程、只有主进程入口、装上时关着；设置是档位和线程数；在预装列表里；原生库是程序的依赖(锁定版本)、由宿主交给组件', () => {
+test('清单：提供 recognizer、独立进程、有主进程入口和主窗口入口、默认停用；设置为档位和线程数；在预装列表中；原生库是程序的依赖(锁定版本)、由宿主交给组件', () => {
   const r = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')));
   assert.ok(r.ok);
   const m = r.manifest;
-  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.window], ['yanuo.asr-local', ['recognizer'], 'own', false, 'main.js', undefined]);
+  assert.deepEqual([m.id, m.provides, m.process, m.enabled, m.main, m.window], ['yanuo.asr-local', ['recognizer'], 'own', false, 'main.js', 'window.js']);
   assert.deepEqual(m.settings.map(d => d.key), ['tier', 'threads']);
   // 清单中可选的档位与代码支持的档位一致
   const tier = m.settings.find(d => d.key === 'tier');
@@ -104,9 +101,8 @@ test('清单：提供 recognizer、自己一个进程、只有主进程入口、
   // 预装组件装进组件项目时不装依赖：包自己不写 dependencies
   const pkg = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')) as { dependencies?: unknown };
   assert.equal(pkg.dependencies, undefined);
-  const root = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { dependencies: Record<string, string>; scripts: Record<string, string> };
+  const root = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
   assert.match(root.dependencies['sherpa-onnx-node'] ?? '', /^\d+\.\d+\.\d+$/);
-  assert.equal(root.scripts['vendor:asr'], 'node scripts/vendor-asr.ts');
   assert.ok((HOST_LIBS as readonly string[]).includes('sherpa-onnx-node'));
   // 清单里线程数的范围和收窄一样
   const raw = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8')) as { config: { dict: { threads: { meta: { default: number; min: number; max: number } } } } };
@@ -114,33 +110,21 @@ test('清单：提供 recognizer、自己一个进程、只有主进程入口、
   assert.deepEqual([threadsOf(min), threadsOf(max), threadsOf(undefined), threadsOf(min - 1), threadsOf(max + 1)], [min, max, normal, normal, normal]);
 });
 
-test('模型表：即时档只要流式模型，高精度档再加整句模型和断句模型，最高精度档加的是大的整句模型和断句模型；路径互不相同，sha256 和字节数都写着', () => {
-  assert.deepEqual(filesOf('instant'), Object.values(STREAMING));
-  assert.deepEqual(filesOf('accurate'), [...Object.values(STREAMING), ...Object.values(WHOLE), ...Object.values(VAD)]);
-  assert.deepEqual(filesOf('best'), [...Object.values(STREAMING), ...Object.values(LARGE), ...Object.values(VAD)]);
-  const all = allFiles();
-  assert.equal(all.length, Object.keys(STREAMING).length + Object.keys(WHOLE).length + Object.keys(LARGE).length + Object.keys(VAD).length);
-  assert.equal(new Set(all.map(f => f.path)).size, all.length);
+test('模型表：即时档仅需流式模型，高精度档另需整句模型和断句模型，最高精度档另需大的整句模型和断句模型；位置互不相同，字节数、sha256 和固定提交的三处下载地址齐全', () => {
+  assert.deepEqual(PACKS.instant, Object.values(STREAMING));
+  assert.deepEqual(PACKS.accurate, [...Object.values(STREAMING), ...Object.values(WHOLE), ...Object.values(VAD)]);
+  assert.deepEqual(PACKS.best, [...Object.values(STREAMING), ...Object.values(LARGE), ...Object.values(VAD)]);
+  const all = [STREAMING, WHOLE, LARGE, VAD].flatMap(files => Object.values(files));
+  assert.equal(new Set(all.map(f => f.name)).size, all.length);
   // 分词器的三个文件都在交给原生库的那个文件夹里
-  for (const f of [LARGE.merges, LARGE.tokenizer, LARGE.vocab]) assert.equal(path.posix.dirname(f.path), LARGE_TOKENIZER);
+  for (const f of [LARGE.merges, LARGE.tokenizer, LARGE.vocab]) assert.equal(path.posix.dirname(f.name), LARGE_TOKENIZER);
   for (const f of all) {
-    assert.match(f.sha256, /^[0-9a-f]{64}$/, f.path);
-    assert.match(f.revision, /^[0-9a-f]{40}$/, f.path);
-    assert.ok(Number.isInteger(f.bytes) && f.bytes > 0, f.path);
-    assert.ok(!f.path.includes('..') && !path.isAbsolute(f.path), f.path);
+    assert.match(f.sha256, /^[0-9a-f]{64}$/, f.name);
+    assert.ok(Number.isInteger(f.bytes) && f.bytes > 0, f.name);
+    assert.ok(!f.name.includes('..') && !path.isAbsolute(f.name), f.name);
+    assert.deepEqual(f.urls.map(url => new URL(url).host), ['modelscope.cn', 'huggingface.co', 'hf-mirror.com'], f.name);
+    for (const url of f.urls) assert.match(url, /^https:\/\/.+\/resolve\/[0-9a-f]{40}\/[^/].*$/, f.name);
   }
-});
-
-test('缺失的模型文件：不存在或字节数不符的均视为缺失', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-asr-local-'));
-  assert.deepEqual(missingFiles(dir, 'instant'), filesOf('instant'));
-  const tokens = STREAMING.tokens;
-  fs.mkdirSync(path.dirname(vendorPath(dir, tokens)), { recursive: true });
-  fs.writeFileSync(vendorPath(dir, tokens), Buffer.alloc(tokens.bytes - 1));
-  assert.ok(missingFiles(dir, 'instant').includes(tokens));
-  fs.writeFileSync(vendorPath(dir, tokens), Buffer.alloc(tokens.bytes));
-  assert.deepEqual(missingFiles(dir, 'instant'), filesOf('instant').filter(f => f !== tokens));
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('设置的收窄：档位不认识的按即时，线程数不是 1–4 的整数时按 2', () => {
@@ -306,7 +290,7 @@ test('调用端：停止时请求线程关闭并等待其退出，模型仍在�
 
   const stuck = fakeLink();
   const logs: string[] = [];
-  await connect(stuck.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }, 20).stop();
+  await connect(stuck.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }, () => undefined, 20).stop();
   assert.equal(stuck.closed, 1);
   assert.deepEqual(logs, ['warn the recognition thread did not exit in 20 ms, terminating it']);
 });
@@ -374,41 +358,24 @@ test('调用端：模型无法加载或线程出错时，尚未输出完结果�
   assert.deepEqual([logs, a.h.failed], [[], 0]);
 });
 
-test('主进程部分：模型齐全时启动工作线程(模型文件夹是程序目录的 vendor/asr，原生库的地址、档位、线程数一并交给线程)，识别结果按约定发布；卸载时关闭线程', () => {
-  const l = fakeLink();
-  const setups: Setup[] = [];
-  const asked: [string, string][] = [];
-  const m = mountRecognizer(localRecognizer({
-    missing: (dir, tier) => { asked.push([dir, tier]); return []; },
-    open: setup => { setups.push(setup); return l.link; },
-    runtime: () => 'file:///app/sherpa.js',
-  }), { tier: 'accurate', threads: 3 });
-  const dir = path.join(APP_DIR, 'vendor', 'asr');
-  assert.deepEqual(asked, [[dir, 'accurate']]);
-  assert.deepEqual(setups, [{ runtime: 'file:///app/sherpa.js', dir, tier: 'accurate', threads: 3 }]);
-  assert.equal(m.states.at(-1)?.audio, true);
-  m.begin(7);
-  m.audio(7);
-  m.end(7);
-  assert.deepEqual(l.sent.map(s => s.kind), ['begin', 'audio', 'end']);
-  l.reply({ kind: 'text', run: 1, text: '你好', final: false });
-  l.reply({ kind: 'text', run: 1, text: '你好。', final: true });
-  assert.deepEqual(m.results(), [[1, 7, '你好', false], [2, 7, '你好。', true]]);
-  m.dispose();
-  assert.deepEqual(l.sent.at(-1), { kind: 'close' });
-  l.down(null);
-});
+test('调用端：线程不可用时给出原因并通知一次；停用线程前可令尚未输出完结果的识别按失败返回，不计为线程出错', async () => {
+  const broken = fakeLink();
+  let changes = 0;
+  const dead = connect(broken.link, () => undefined, () => { changes++; });
+  assert.equal(dead.fault, null);
+  broken.reply({ kind: 'broken', error: 'no file' });
+  broken.down(null);
+  assert.deepEqual([dead.fault, changes], ['cannot load models: no file', 1]);
 
-test('主进程部分：该档位的模型文件不全时不启动工作线程并记录一条错误；每次识别均返回失败', () => {
-  const m = mountRecognizer(localRecognizer({
-    missing: (_dir, tier) => filesOf(tier).slice(0, 2),
-    open: () => assert.fail('模型不全时不起工作线程'),
-    runtime: () => assert.fail('模型不全时不找原生库'),
-  }));
-  assert.deepEqual(m.logs, ['error missing 2 model file(s) in vendor/asr, run npm run vendor:asr']);
-  m.begin(3);
-  assert.equal(m.failed(), 3);
-  assert.deepEqual(m.results(), []);
-  m.dispose();
+  const l = fakeLink();
+  const port = connect(l.link, () => undefined, () => assert.fail('主动停用不通知'));
+  const a = fakeHearing();
+  port.listen(a.hearing).end();
+  port.drop();
+  const stopping = port.stop();
+  l.reply({ kind: 'text', run: 1, text: '你好', final: true });
+  l.down(null);
+  await stopping;
+  assert.deepEqual([a.h.failed, a.h.texts, port.fault], [1, [], null]);
 });
 

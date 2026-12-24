@@ -19,7 +19,6 @@
     "prepare": "node scripts/prepare.ts",
     "build": "node scripts/build.ts",
     "vendor:rime": "node scripts/vendor-rime.ts",
-    "vendor:asr": "node scripts/vendor-asr.ts",
     "vendor:tts": "node scripts/vendor-tts.ts",
     "vendor:ocr": "node scripts/vendor-ocr.ts",
     "vendor:vbcable": "node scripts/vendor-vbcable.ts",
@@ -107,6 +106,7 @@
       "resources/**/*",
       "vendor/**/*",
       "!vendor/**/*.h",
+      "!vendor/asr/**",
       "!node_modules/@node-llama-cpp/{win-arm64,win-x64-cuda,win-x64-cuda-ext,win-x64-vulkan}/**",
       "!node_modules/node-llama-cpp/llama/gitRelease.bundle"
     ],

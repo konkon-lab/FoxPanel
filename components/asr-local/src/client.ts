@@ -14,27 +14,34 @@ export type Link = WorkerLink<ToWorker, FromWorker>;
 
 // 主进程部分使用的一端
 export interface EnginePort {
+  readonly fault: string | null;   // 线程不可用的原因；可用时为 null
   listen(hearing: Hearing): Listening;
+  drop(): void;            // 令尚未返回全部结果的识别按失败返回；停用线程而组件仍在运行时于 stop 之前调用
   stop(): Promise<void>;   // 令线程退出(正在加载模型时等待加载完成)；线程退出后返回
 }
 
-export function connect(link: Link, log: MainContext['log'], closeMs = CLOSE_MS): EnginePort {
+// changed 在线程变为不可用时调用
+export function connect(link: Link, log: MainContext['log'], changed: () => void = () => undefined, closeMs = CLOSE_MS): EnginePort {
   const hearings = new Map<number, Hearing>();   // 还可能出结果的各次：编号 → hearing
   let next = 0;                                 // 最近用掉的编号
-  let down = false;                              // 线程不能用了
+  let fault: string | null = null;               // 线程不可用的原因
   // 停止时线程处理完当前的加载或解码后自行退出
   const life = workerStop(link, {
     close: { kind: 'close' }, ms: closeMs, name: 'recognition', log,
     down: error => fail(`recognition thread stopped: ${error ?? 'it exited'}`),
   });
 
-  // 线程不可用：尚未返回全部结果的识别按失败返回；主动停止之后不算
-  const fail = (text: string): void => {
-    if (down || life.stopped) return;
-    down = true;
-    log(text, 'error');
+  const drop = (): void => {
     for (const hearing of hearings.values()) hearing.failed();
     hearings.clear();
+  };
+  // 线程不可用：尚未返回全部结果的识别按失败返回；主动停止之后不算
+  const fail = (text: string): void => {
+    if (fault !== null || life.stopped) return;
+    fault = text;
+    log(text, 'error');
+    drop();
+    changed();
   };
 
   link.onMessage(m => {
@@ -45,8 +52,9 @@ export function connect(link: Link, log: MainContext['log'], closeMs = CLOSE_MS)
   });
 
   return {
+    get fault() { return fault; },
     listen(hearing) {
-      if (down) {
+      if (fault !== null) {
         hearing.failed();
         return NOT_LISTENING;
       }
@@ -54,14 +62,15 @@ export function connect(link: Link, log: MainContext['log'], closeMs = CLOSE_MS)
       hearings.set(run, hearing);
       link.post({ kind: 'begin', run });
       return {
-        audio: pcm => { if (!down) link.post({ kind: 'audio', run, pcm }); },
-        end: () => { if (!down) link.post({ kind: 'end', run }); },
+        audio: pcm => { if (fault === null) link.post({ kind: 'audio', run, pcm }); },
+        end: () => { if (fault === null) link.post({ kind: 'end', run }); },
         cancel() {
           hearings.delete(run);
-          if (!down) link.post({ kind: 'cancel', run });
+          if (fault === null) link.post({ kind: 'cancel', run });
         },
       };
     },
-    stop: () => life.stop(!down),
+    drop,
+    stop: () => life.stop(fault === null),
   };
 }

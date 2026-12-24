@@ -2,10 +2,11 @@
 
 import type sherpaModule from 'sherpa-onnx-node';
 import path from 'node:path';
+import { fileAt } from '../../_shared/model-library.ts';
 import { ASR_SAMPLE_RATE } from '../../_shared/pcm.ts';
 import type { Engine, Segmenter, Streamer, Transcriber } from './engine.ts';
 import { History } from './history.ts';
-import { LARGE, LARGE_TOKENIZER, STREAMING, VAD, vendorPath, WHOLE, type Tier } from './models.ts';
+import { LARGE, LARGE_TOKENIZER, STREAMING, VAD, WHOLE, type Tier } from './models.ts';
 
 const FEATURE_DIM = 80;            // 模型所需的特征维数
 const PROVIDER = 'cpu';            // 仅在处理器上运行
@@ -32,8 +33,8 @@ function streamerOf(sherpa: Sherpa, dir: string, threads: number): Streamer {
   const rec = new sherpa.OnlineRecognizer({
     featConfig,
     modelConfig: {
-      transducer: { encoder: vendorPath(dir, STREAMING.encoder), decoder: vendorPath(dir, STREAMING.decoder), joiner: vendorPath(dir, STREAMING.joiner) },
-      tokens: vendorPath(dir, STREAMING.tokens), numThreads: threads, provider: PROVIDER, debug: 0,
+      transducer: { encoder: fileAt(dir, STREAMING.encoder), decoder: fileAt(dir, STREAMING.decoder), joiner: fileAt(dir, STREAMING.joiner) },
+      tokens: fileAt(dir, STREAMING.tokens), numThreads: threads, provider: PROVIDER, debug: 0,
     },
     decodingMethod: 'greedy_search',
     enableEndpoint: 1,
@@ -59,7 +60,7 @@ function streamerOf(sherpa: Sherpa, dir: string, threads: number): Streamer {
 function segmenterOf(sherpa: Sherpa, dir: string): Segmenter {
   const vad = new sherpa.Vad({
     sileroVad: {
-      model: vendorPath(dir, VAD.model), threshold: VAD_THRESHOLD, minSilenceDuration: VAD_SILENCE_SEC, minSpeechDuration: VAD_SPEECH_SEC,
+      model: fileAt(dir, VAD.model), threshold: VAD_THRESHOLD, minSilenceDuration: VAD_SILENCE_SEC, minSpeechDuration: VAD_SPEECH_SEC,
       windowSize: VAD_WINDOW, maxSpeechDuration: SENTENCE_MAX_SEC,
     },
     sampleRate: ASR_SAMPLE_RATE, numThreads: 1, provider: PROVIDER, debug: 0,
@@ -94,8 +95,8 @@ function transcriberOf(sherpa: Sherpa, dir: string, threads: number): Transcribe
   const rec = new sherpa.OfflineRecognizer({
     featConfig,
     modelConfig: {
-      senseVoice: { model: vendorPath(dir, WHOLE.model), language: WHOLE_LANGUAGE, useInverseTextNormalization: 1 },
-      tokens: vendorPath(dir, WHOLE.tokens), numThreads: threads, provider: PROVIDER, debug: 0,
+      senseVoice: { model: fileAt(dir, WHOLE.model), language: WHOLE_LANGUAGE, useInverseTextNormalization: 1 },
+      tokens: fileAt(dir, WHOLE.tokens), numThreads: threads, provider: PROVIDER, debug: 0,
     },
   });
   return transcriberOver(rec);
@@ -107,7 +108,7 @@ function largeTranscriberOf(sherpa: Sherpa, dir: string, threads: number): Trans
     featConfig,
     modelConfig: {
       funasrNano: {
-        encoderAdaptor: vendorPath(dir, LARGE.encoderAdaptor), llm: vendorPath(dir, LARGE.llm), embedding: vendorPath(dir, LARGE.embedding),
+        encoderAdaptor: fileAt(dir, LARGE.encoderAdaptor), llm: fileAt(dir, LARGE.llm), embedding: fileAt(dir, LARGE.embedding),
         tokenizer: path.join(dir, ...LARGE_TOKENIZER.split('/')), itn: 1,
       },
       tokens: '', numThreads: threads, provider: PROVIDER, debug: 0,

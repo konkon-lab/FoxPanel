@@ -75,7 +75,6 @@ jobs:
           name: notes
       - run: npm ci
       - run: npm run vendor:rime
-      - run: npm run vendor:asr
       - run: npm run vendor:tts
       - run: npm run vendor:ocr
       - run: npm run vendor:vbcable

@@ -36,8 +36,8 @@ test('主窗口的服务：每个组件的主窗口部分取得的服务名写�
     for (const name of provided) if (!(manifest.provides ?? []).includes(name)) problems.push(`${manifest.id}：提供的服务 ${name} 没有写在 provides 里`);
   }
   assert.deepEqual(problems, []);
-  // 往组件详情放内容的八个(含日志)，打开详情的仪表盘、市场、设置，和必需它的两个
-  assert.equal(users.get('components')?.length, 13);
+  // 往组件详情放内容的九个(含日志)，打开详情的仪表盘、市场、设置，和必需它的两个
+  assert.equal(users.get('components')?.length, 14);
   assert.deepEqual(users.get('dashboard'), ['yanuo.usage']);
 });
 
