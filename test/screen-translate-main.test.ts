@@ -16,7 +16,7 @@ import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-tra
 import { MERGES } from '../components/screen-translate/src/paragraphs.ts';
 import { DEFAULT_PROMPT, PROMPT_KEY } from '../components/screen-translate/src/prompt.ts';
 import { ACTION_FRAME, ACTION_SHOOT, ACTION_STICK } from '../components/screen-translate/src/session.ts';
-import { ALIGNS, COLOR_MODES, COLORS, PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
+import { ALIGNS, COLORS,PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
 import { READ_MS, SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
@@ -107,7 +107,7 @@ test('清单：各设置项能选的值和默认值，和源码里的收窄一�
   assert.deepEqual(values('reader'), ['standard', ...PACKS]);
   assert.deepEqual(values('pin'), ['world', ...PINS]);
   assert.deepEqual(values('align'), ['auto', ...ALIGNS]);
-  assert.deepEqual([values('textColor'), values('backColor')], [['auto', ...COLOR_MODES], ['auto', ...COLOR_MODES]]);
+  assert.deepEqual([values('textColor'), values('backColor')], [['auto', 'auto', 'custom'], ['auto', 'auto', 'custom']]);
 });
 
 test('清单：数字的范围和默认值、颜色的默认值，和源码里的一样；自定的颜色和合并条件只在选了自定时显示', () => {

@@ -7,8 +7,7 @@ import { GRIP_MIN, HOLD_MS } from './gesture.ts';
 import { packOf, threadsOf, type Pack } from './ocr-models.ts';
 import { customThresholds, MERGES, PRESETS, SHAPE, type Merge, type Thresholds } from './paragraphs.ts';
 
-export const AUTO = 'auto';   // 设置 target 的值：目标语言用界面语言
-// 能选的目标语言(语言标签)
+// 能选的目标语言(语言标签)；设置 target 的另一个选项 auto 是界面语言
 export const TARGETS: readonly string[] = ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko', 'yue', 'fr', 'de', 'es', 'ru'];
 
 // 译文放在哪：world 留在截图时的位置，head 跟着头显、固定在视野正中
@@ -18,10 +17,6 @@ export const PINS: readonly Pin[] = ['world', 'head'];
 // 译文的对齐：auto 表示由译文页依据原文确定
 export type Align = 'auto' | 'left' | 'center' | 'right';
 export const ALIGNS: readonly Align[] = ['auto', 'left', 'center', 'right'];
-
-// 设置 textColor、backColor 的值：auto 颜色取自截图，custom 使用设置中指定的颜色
-export type ColorMode = 'auto' | 'custom';
-export const COLOR_MODES: readonly ColorMode[] = ['auto', 'custom'];
 
 // 写成 '#rrggbb' 的三项颜色设置的默认值
 export const COLORS = { textColorValue: '#000000', backColorValue: '#ffffff', markColor: '#ffffff' } as const;

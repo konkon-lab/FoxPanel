@@ -1,6 +1,6 @@
-// 识别之前对截下的位图做的处理：降噪、提高对比度、锐化，各由一项设置开关。都是纯函数，不改传入的位图，
+// 识别之前对截下的位图做的处理(enhancing)：降噪、提高对比度、锐化，各由一项设置开关。不改传入的位图，
 // 出来的位图和传入的同宽高，透明度照抄；图外的像素按最近的边上的算。
-// 整张图的处理可以分段做(enhancing)：大图要几百毫秒，每段完成后由调用方判断是否继续。
+// 整张图的处理分段执行：大图要几百毫秒，每段完成后由调用方判断是否继续。
 
 import type { Bitmap } from '../../_shared/bitmap.ts';
 import type { Enhance } from './settings.ts';
@@ -13,15 +13,7 @@ const CHANNELS = 4;   // 位图每像素的字节数
 const COLORS = 3;     // 其中颜色占前几个字节
 
 // 分段执行的处理：每段完成后暂停，全部完成后返回位图
-export type Steps = Generator<undefined, Bitmap, undefined>;
-
-// 连续执行全部分段
-function finish(steps: Steps): Bitmap {
-  for (;;) {
-    const step = steps.next();
-    if (step.done) return step.value;
-  }
-}
+type Steps = Generator<undefined, Bitmap, undefined>;
 
 // 算一行像素的新值写进 out：up、mid、down 是上一行、这一行、下一行在 rgba 里的起点，width 是一行的像素数
 type Row = (rgba: Uint8Array, out: Uint8ClampedArray, up: number, mid: number, down: number, width: number) => void;
@@ -41,6 +33,7 @@ function* filtering({ width, height, rgba }: Bitmap, row: Row): Steps {
 // 三个数里居中的
 const middle = (a: number, b: number, c: number): number => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
 
+// 降噪：每个通道取 3 × 3 邻域的中位数。孤立的噪点被去除，笔画的边不模糊；只有一个像素粗的笔画也会被去除。
 // 九个数的中位数：三列各自排好后，取三个最小的里最大的、三个中间的里居中的、三个最大的里最小的，三者的中位数即为所求。
 // 右移一列时复用各列已排序的结果(0、1、2 为左、中、右三列)
 const medianRow: Row = (rgba, out, up, mid, down, width) => {
@@ -73,7 +66,7 @@ const medianRow: Row = (rgba, out, up, mid, down, width) => {
   }
 };
 
-// 像素加上 SHARPEN_AMOUNT 倍的它和模糊值之差；模糊值是 3 × 3 的高斯加权平均(1 2 1 / 2 4 2 / 1 2 1)，
+// 锐化：笔画的边两侧的明暗拉开。像素加上 SHARPEN_AMOUNT 倍的它和模糊值之差；模糊值是 3 × 3 的高斯加权平均(1 2 1 / 2 4 2 / 1 2 1)，
 // 等于左、中、右三列各自的加权和(1 2 1)再按 1 2 1 加起来除以 16
 const sharpenRow: Row = (rgba, out, up, mid, down, width) => {
   for (let k = 0; k < COLORS; k++) {
@@ -92,12 +85,6 @@ const sharpenRow: Row = (rgba, out, up, mid, down, width) => {
     }
   }
 };
-
-// 降噪：每个通道取 3 × 3 邻域的中位数。孤立的噪点去掉，笔画的边不模糊；只有一个像素粗的笔画也会被去掉
-export const denoise = (bitmap: Bitmap): Bitmap => finish(filtering(bitmap, medianRow));
-
-// 锐化：笔画的边两侧的明暗拉开
-export const sharpen = (bitmap: Bitmap): Bitmap => finish(filtering(bitmap, sharpenRow));
 
 // 亮度范围：相邻两像素均能达到的最暗和最亮值。孤立噪点不计入；成片区域无论面积大小均计入，
 // 大图中占比很小的文字也计入范围，拉伸后其与背景的差异不会减小。不存在相邻像素时为 null

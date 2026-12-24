@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
-import { BAND_ROWS, denoise, enhancing, MIN_SPAN, sharpen, stretch } from '../components/screen-translate/src/ocr-enhance.ts';
+import { BAND_ROWS, enhancing, MIN_SPAN, stretch } from '../components/screen-translate/src/ocr-enhance.ts';
 import type { Enhance } from '../components/screen-translate/src/settings.ts';
 
 type Pixel = readonly [number, number, number];
@@ -14,6 +14,27 @@ function walk(source: Bitmap, options: Enhance): { bitmap: Bitmap; steps: number
     if (step.done) return { bitmap: step.value, steps };
   }
 }
+const OFF: Enhance = { contrast: false, sharpen: false, denoise: false };
+// 只启用降噪、只启用锐化的结果
+const denoised = (source: Bitmap): Bitmap => walk(source, { ...OFF, denoise: true }).bitmap;
+const sharpened = (source: Bitmap): Bitmap => walk(source, { ...OFF, sharpen: true }).bitmap;
+
+// 照定义逐个像素计算的期望值：of 由 3 × 3 邻域里同一通道的九个值(自上而下、自左而右，图外的按最近的边上的算)得出该通道的新值
+function byDefinition({ width, height, rgba }: Bitmap, of: (around: readonly number[]) => number): Bitmap {
+  const out = new Uint8ClampedArray(rgba);
+  const at = (x: number, y: number, k: number): number => rgba[(Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))) * 4 + k] ?? NaN;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (const k of [0, 1, 2]) out[(y * width + x) * 4 + k] = of([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => at(x + dx, y + dy, k))));
+    }
+  }
+  return { width, height, rgba: new Uint8Array(out.buffer) };
+}
+// 九个值排序后居中的
+const median = (around: readonly number[]): number => [...around].sort((a, b) => a - b)[4] ?? NaN;
+// 中间的值加上它和 3 × 3 高斯加权平均之差
+const GAUSS = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+const apart = (around: readonly number[]): number => (around[4] ?? NaN) * 2 - around.reduce((sum, v, i) => sum + v * (GAUSS[i] ?? NaN), 0) / 16;
 // 一张位图，各像素的颜色由 at 给；透明度是像素的序号(0–255 循环)，用于检查其是否被修改
 function picture(width: number, height: number, at: (x: number, y: number) => Pixel | number): Bitmap {
   const rgba = new Uint8Array(width * height * 4);
@@ -31,7 +52,7 @@ const alphas = (b: Bitmap): number[] => [...b.rgba].filter((_, i) => i % 4 === 3
 const edge = (low: number, high: number): Bitmap => picture(12, 8, x => (x < 6 ? low : high));
 
 test('三种处理：宽高和透明度不变，不修改传入的位图；单像素和零尺寸的图像也可处理', () => {
-  for (const run of [denoise, stretch, sharpen]) {
+  for (const run of [denoised, stretch, sharpened]) {
     const source = picture(9, 7, (x, y) => [x * 25, y * 30, (x * y * 5) % 256]);
     const before = source.rgba.slice();
     const out = run(source);
@@ -46,25 +67,17 @@ test('三种处理：宽高和透明度不变，不修改传入的位图；单�
 
 test('降噪：移除孤立噪点(含角落和边缘)，笔画的直边保持不变', () => {
   const specks = new Set(['0,0', '5,0', '3,4', '8,7']);
-  const out = denoise(picture(9, 8, (x, y) => (specks.has(`${x},${y}`) ? 255 : 40)));
+  const out = denoised(picture(9, 8, (x, y) => (specks.has(`${x},${y}`) ? 255 : 40)));
   for (let y = 0; y < 8; y++) for (let x = 0; x < 9; x++) assert.deepEqual(pixel(out, x, y), [40, 40, 40], `${x},${y}`);
-  assert.deepEqual(denoise(edge(30, 200)).rgba, edge(30, 200).rgba);
+  assert.deepEqual(denoised(edge(30, 200)).rgba, edge(30, 200).rgba);
 });
 
 test('降噪：每个像素是 3 × 3 邻域里各通道各自的中位数，图外的按最近的边上的算', () => {
-  // 伪随机数，与九个值排序后的中位数比较
+  // 伪随机数
   let seed = 7;
   const next = (): number => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256;
-  const [width, height] = [23, 17];
-  const cells = Array.from({ length: width * height }, (): Pixel => [next(), next(), next()]);
-  const at = (x: number, y: number): Pixel => cells[Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))] ?? [0, 0, 0];
-  const out = denoise(picture(width, height, at));
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const around = [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => at(x + dx, y + dy)));
-      assert.deepEqual(pixel(out, x, y), [0, 1, 2].map(k => around.map(c => c[k] ?? 0).sort((a, b) => a - b)[4]), `${x},${y}`);
-    }
-  }
+  const source = picture(23, 17, () => [next(), next(), next()]);
+  assert.deepEqual(denoised(source), byDefinition(source, median));
 });
 
 test('提高对比度：亮度的范围拉开到 0–255，中间的按比例；三个通道用同一个变换', () => {
@@ -109,50 +122,38 @@ test('提高对比度：纯色或亮度范围过窄的图像保持不变，不�
 });
 
 test('锐化：增大边缘两侧的差异，远离边缘处和平坦区域保持不变，超出 0–255 的值截断', () => {
-  const out = sharpen(edge(100, 160));
+  const out = sharpened(edge(100, 160));
   // 紧挨着边的像素：3 × 3 的模糊值里另一侧占 4 / 16，差是 15
   assert.deepEqual([0, 4, 5, 6, 7, 11].map(x => red(out, x, 3)), [100, 100, 85, 175, 160, 160]);
   // 上下两条边上的行和里面的一样
   assert.deepEqual([red(out, 5, 0), red(out, 6, 7)], [85, 175]);
-  assert.deepEqual(sharpen(edge(77, 77)).rgba, edge(77, 77).rgba);
-  const clamped = sharpen(edge(5, 250));
+  assert.deepEqual(sharpened(edge(77, 77)).rgba, edge(77, 77).rgba);
+  const clamped = sharpened(edge(5, 250));
   assert.deepEqual([red(clamped, 5, 3), red(clamped, 6, 3)], [0, 255]);
 });
 
 test('按设置处理：均未启用时返回传入的位图；已启用的处理按降噪、提高对比度、锐化的顺序执行', () => {
   const source = picture(16, 12, (x, y) => (x === 3 && y === 3 ? 255 : x < 8 ? 90 : 140));
-  const off = { contrast: false, sharpen: false, denoise: false };
-  const enhanced = (bitmap: Bitmap, options: Enhance): Bitmap => walk(bitmap, options).bitmap;
-  assert.deepEqual(walk(source, off), { bitmap: source, steps: 0 });
-  assert.equal(enhanced(source, off), source);
-  assert.deepEqual(enhanced(source, { ...off, denoise: true }), denoise(source));
-  assert.deepEqual(enhanced(source, { ...off, contrast: true }), stretch(source));
-  assert.deepEqual(enhanced(source, { ...off, sharpen: true }), sharpen(source));
-  const all = enhanced(source, { contrast: true, sharpen: true, denoise: true });
-  assert.deepEqual(all, sharpen(stretch(denoise(source))));
-  assert.notDeepEqual(all, denoise(stretch(sharpen(source))));
+  const off = walk(source, OFF);
+  assert.deepEqual([off.bitmap === source, off.steps], [true, 0]);
+  assert.deepEqual(denoised(source), byDefinition(source, median));
+  assert.deepEqual(walk(source, { ...OFF, contrast: true }).bitmap, stretch(source));
+  assert.deepEqual(sharpened(source), byDefinition(source, apart));
+  const all = walk(source, { contrast: true, sharpen: true, denoise: true }).bitmap;
+  assert.deepEqual(all, byDefinition(stretch(byDefinition(source, median)), apart));
+  assert.notDeepEqual(all, byDefinition(stretch(byDefinition(source, apart)), median));
 });
 
-test('按设置处理：降噪和锐化每 256 行暂停一次，提高对比度完成后暂停一次；分段处理与一次性处理的结果相同', () => {
+test('按设置处理：降噪和锐化每 256 行暂停一次，提高对比度完成后暂停一次；各段的结果衔接一致', () => {
   const source = picture(5, BAND_ROWS * 2 + 1, (x, y) => (x * 50 + y * 7) % 256);
-  const off = { contrast: false, sharpen: false, denoise: false };
-  assert.deepEqual([BAND_ROWS, walk(source, { ...off, denoise: true }).steps, walk(source, { ...off, sharpen: true }).steps, walk(source, { ...off, contrast: true }).steps], [256, 3, 3, 1]);
-  assert.equal(walk(picture(5, BAND_ROWS, () => 0), { ...off, denoise: true }).steps, 1);
-  assert.deepEqual(walk(source, { contrast: true, sharpen: true, denoise: true }), { bitmap: sharpen(stretch(denoise(source))), steps: 7 });
+  assert.deepEqual([BAND_ROWS, walk(source, { ...OFF, denoise: true }).steps, walk(source, { ...OFF, sharpen: true }).steps, walk(source, { ...OFF, contrast: true }).steps], [256, 3, 3, 1]);
+  assert.equal(walk(picture(5, BAND_ROWS, () => 0), { ...OFF, denoise: true }).steps, 1);
+  assert.deepEqual(walk(source, { contrast: true, sharpen: true, denoise: true }), {
+    bitmap: byDefinition(stretch(byDefinition(source, median)), apart), steps: 7,
+  });
 });
 
 test('锐化：每个像素加上它和 3 × 3 高斯加权平均之差，图外的按最近的边上的算', () => {
   const source = picture(7, 6, (x, y) => [(x * 37 + y * 91) % 256, (x * y * 13) % 256, (x * x * 9 + y * 40) % 256]);
-  const at = (x: number, y: number, k: number): number => pixel(source, Math.min(6, Math.max(0, x)), Math.min(5, Math.max(0, y)))[k] ?? NaN;
-  const out = sharpen(source);
-  for (let y = 0; y < 6; y++) {
-    for (let x = 0; x < 7; x++) {
-      const expected = [0, 1, 2].map(k => {
-        let sum = 0;
-        for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) sum += (2 - Math.abs(dx)) * (2 - Math.abs(dy)) * at(x + dx, y + dy, k);
-        return new Uint8ClampedArray([at(x, y, k) * 2 - sum / 16])[0];
-      });
-      assert.deepEqual(pixel(out, x, y), expected, `${x},${y}`);
-    }
-  }
+  assert.deepEqual(sharpened(source), byDefinition(source, apart));
 });

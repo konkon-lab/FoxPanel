@@ -19,6 +19,7 @@ const RECT = defaultRect();
 const BOX = cropBox(VIEW, RECT) ?? assert.fail('取景矩形不在图像里');
 const BITMAP: Bitmap = { width: BOX.right - BOX.left, height: BOX.bottom - BOX.top, rgba: new Uint8Array((BOX.right - BOX.left) * (BOX.bottom - BOX.top) * 4) };
 const DONE: GrabResult = { kind: 'done', bitmap: BITMAP, box: BOX, view: VIEW, pair: null };
+const GONE = 'steamvr disconnected';   // 断开的原因
 
 // 位图中自上而下第 row 行的一行文字(各行间距较大，不会合并)
 const line = (text: string, row: number): Line => {
@@ -365,7 +366,7 @@ test('切换：识别未完成或清空后不切换；重新截图、断开或�
   off.asked[0]?.resolve('你好');
   await settle();
   off.shot.flip();
-  off.shot.detached();
+  off.shot.detached(GONE);
   assert.deepEqual([off.phases(), off.shot.state.original, off.shot.state.items.length], ['done -', false, 1]);
 
   const failing = rig();
@@ -467,7 +468,7 @@ test('移动：取图期间推动摇杆同样收起；当前显示原文时状�
 test('识别期间断开后重新连接：不在新的连接中显示译文，结果仅列在面板中', async () => {
   const r = rig();
   const read = await r.toReading();
-  r.shot.detached();
+  r.shot.detached(GONE);
   r.trail.length = 0;
   r.surface = Promise.resolve(RECT);
   read.resolve([line('Hello', 0)]);
@@ -526,7 +527,7 @@ test('识别的矩形：取图完成起给出，不受取景影响；识别结�
     assert.deepEqual([r.phases(), r.busy], [phases, null]);
   }
   // 识别仍在进行，角标不再显示
-  for (const end of [(r: ReturnType<typeof rig>) => r.shot.leave(), (r: ReturnType<typeof rig>) => r.shot.detached(), (r: ReturnType<typeof rig>) => r.shot.stop()]) {
+  for (const end of [(r: ReturnType<typeof rig>) => r.shot.leave(), (r: ReturnType<typeof rig>) => r.shot.detached(GONE), (r: ReturnType<typeof rig>) => r.shot.stop()]) {
     const r = rig();
     await r.toReading();
     end(r);
@@ -585,11 +586,11 @@ test('识别完成但译文页无法绘制：视为失败(show)，记录一行�
 test('断开：进行中的识别和翻译正常完成；组件停用后断开不记录日志', async () => {
   const r = rig();
   const reading = await r.toReading();
-  r.shot.detached();
+  r.shot.detached(GONE);
   assert.deepEqual([r.phases(), reading.args.aborted, r.logs], ['reading -', false, []]);
   reading.resolve([line('Hello', 0), line('World', 1)]);
   await settle();
-  r.shot.detached();
+  r.shot.detached(GONE);
   r.asked[0]?.resolve('你好');
   await settle();
   r.asked[1]?.resolve('世界');
@@ -600,7 +601,7 @@ test('断开：进行中的识别和翻译正常完成；组件停用后断开�
   const grab = stopped.toGrabbing();
   const published = stopped.published;
   stopped.shot.stop();
-  stopped.shot.detached();
+  stopped.shot.detached(GONE);
   await settle();
   assert.deepEqual([grab.args.aborted, stopped.logs, stopped.published], [true, [], published]);
 });
@@ -608,13 +609,13 @@ test('断开：进行中的识别和翻译正常完成；组件停用后断开�
 test('断开：隐藏后等待期间、取图期间的本次截图视为失败(image)，取图被中止；已有的结果保留；停用后进行中的结果不发布', async () => {
   const waiting = rig();
   waiting.shot.capture(RECT);
-  waiting.shot.detached();
+  waiting.shot.detached(GONE);
   waiting.tick(SETTLE_TICKS + 1);
   assert.deepEqual([waiting.phases(), waiting.grabs.length], ['failed image', 0]);
 
   const r = rig();
   const grab = r.toGrabbing();
-  r.shot.detached();
+  r.shot.detached(GONE);
   await settle();
   assert.deepEqual([r.phases(), grab.args.aborted, r.logs], ['failed image', true, ['warn: capture failed (image): steamvr disconnected']]);
 
@@ -622,7 +623,7 @@ test('断开：隐藏后等待期间、取图期间的本次截图视为失败(i
   await done.toTranslating([line('Hello', 0)]);
   done.asked[0]?.resolve('你好');
   await settle();
-  done.shot.detached();
+  done.shot.detached(GONE);
   assert.deepEqual([done.phases(), done.statuses()], ['done -', ['done']]);
 
   const stopped = rig();

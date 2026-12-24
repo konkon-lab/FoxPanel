@@ -156,7 +156,7 @@ export class Shot {
 
   // 与 SteamVR 的连接即将断开(或一帧出错后从头开始，reason 是写进日志的原因)：尚未取得图像的本次截图记为失败(image)，释放进行中的取图。
   // 已取得图像的仍识别和翻译，已有结果予以保留，角标隐藏，译文页随连接关闭，不再视为显示原文；组件停用后不执行任何操作
-  detached(reason = 'steamvr disconnected'): void {
+  detached(reason: string): void {
     const { phase, original } = this.current;
     if (this.stopped) return;
     this.hidden = true;
