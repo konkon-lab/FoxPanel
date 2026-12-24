@@ -3,7 +3,7 @@
 
 import { watchEffect } from 'vue';
 import type { PageContext, Text } from '@konkon-lab/foxpanel-sdk';
-import { keptState } from '../../_shared/window/remote-state.ts';
+import { ownMain } from '../../_shared/window/remote-state.ts';
 import { OP, type Op } from './channels.ts';
 import { readState, type Item, type Shared } from './state.ts';
 
@@ -65,10 +65,11 @@ export default {
   name: 'yanuo.screen-translate',
   inject: ['i18n'],
   apply(ctx: PageContext): void {
-    const kept = keptState(readState, ctx.state);
-    ctx.effect(() => kept.stop);
-    const state = kept.local;
-    const send = (op: Op): void => ctx.bus.send(OP, op);
+    const main = ownMain(readState);
+    main.connect(ctx);
+    ctx.effect(() => main.stop);
+    const state = main.local;
+    const send = (op: Op): void => main.send(OP, op);
     const panels = ctx.relay.use('panels');
 
     ctx.effect(() => ctx.slot.mount(el => {

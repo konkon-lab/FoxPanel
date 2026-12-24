@@ -1,23 +1,35 @@
-// 本组件主进程部分的状态(ctx.state)的收窄：收窄失败或值为 null 时保留上一份，主进程部分重载、进程重启期间界面不闪；
-// 一份都没收到过时为 null。主窗口和面板页面里都能用。
+// 与本组件主进程部分的连接：它经 ctx.state 发布的状态，和经总线发往它的消息。主窗口和面板页面里都能用。
+// 状态收窄失败或为 null 时保留上一份，主进程部分重载、进程重启期间界面不闪；一份都没收到过时为 null。
 
 import { shallowRef, watchSyncEffect, type ShallowRef } from 'vue';
-import type { ReadStateService } from '@konkon-lab/foxpanel-sdk';
+import type { BusService, ReadStateService } from '@konkon-lab/foxpanel-sdk';
 
-export interface KeptState<T> {
-  local: Readonly<ShallowRef<T | null>>;        // 收窄后的状态
-  connect(state: ReadStateService): void;       // 接上本组件的状态(组件加载时)
-  stop(): void;                                 // 不再跟着状态更新
+// 连接所需的两项服务，主窗口和面板页面的上下文里都有
+export interface OwnServices {
+  state: ReadStateService;
+  bus: BusService;
 }
 
-// read 收窄主进程部分发布的值，格式不符时给 null；给了 state 时直接接上。每一份到来时立即收窄，没人读也照样记下
-export function keptState<T>(read: (v: unknown) => T | null, state?: ReadStateService): KeptState<T> {
-  const source = shallowRef<ReadStateService | null>(state ?? null);
+export interface OwnMain<T> {
+  local: Readonly<ShallowRef<T | null>>;          // 收窄后的状态
+  connect(ctx: OwnServices): void;                // 连接本组件的状态和总线(组件加载时)
+  send(channel: string, data?: unknown): void;    // 发一条消息给主进程部分；连接之前不发
+  stop(): void;                                   // 状态停止更新
+}
+
+// read 收窄主进程部分发布的值，格式不符时给 null。每一份到来时立即收窄，没有读取者时同样记录
+export function ownMain<T>(read: (v: unknown) => T | null): OwnMain<T> {
+  const own = shallowRef<OwnServices | null>(null);
   const local = shallowRef<T | null>(null);
   const stop = watchSyncEffect(() => {
-    const raw = source.value?.value.value ?? null;
+    const raw = own.value?.state.value.value ?? null;
     const next = raw === null ? null : read(raw);
     if (next !== null) local.value = next;
   });
-  return { local, connect: s => { source.value = s; }, stop };
+  return {
+    local,
+    connect: ({ state, bus }) => { own.value = { state, bus }; },
+    send: (channel, data) => own.value?.bus.send(channel, data),
+    stop,
+  };
 }

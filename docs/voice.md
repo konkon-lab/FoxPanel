@@ -540,7 +540,7 @@
 | `components/_shared/pack-state.ts` | 模型文件的状态(`LibraryState`：各组的进度、正在下载的组、最近一次下载失败的原因)和对模型文件的操作(`ModelsOp`：下载、取消、删除)的格式与收窄；主进程部分和主窗口部分都用。各组件的状态里它是 `library` 一项 |
 | `components/_shared/fault.ts` | 失败的原因在状态里的写法：空间不足(`LowSpace`，下载时是磁盘，本地的合成服务加载模型时是显存)附带剩余与所需的字节数，其他情况为错误文字；主进程部分和主窗口部分都用 |
 | `components/_shared/window/ModelFiles.vue`、`model-files.ts` | 「模型文件」一节的界面和文案 |
-| `components/_shared/window/remote-state.ts` | 主进程部分经 `ctx.state` 发布的状态的收窄(`keptState`)：收窄失败或为 `null` 时保留上一份；各组件的 `view.ts` 用 |
+| `components/_shared/window/remote-state.ts` | 与本组件主进程部分的连接(`ownMain`)：它经 `ctx.state` 发布的状态(收窄失败或为 `null` 时保留上一份)，和经总线发往它的消息；各组件的 `view.ts` 用 |
 
 - 每个文件带自己的下载地址(`ModelFile.urls`，依次试)：ModelScope、Hugging Face、hf-mirror，地址中的提交固定。
 - 进度按磁盘上的文件计算：已完成的文件加上未完成部分的字节数，下载期间同样如此；界面最多每 0.5 秒刷新一次。

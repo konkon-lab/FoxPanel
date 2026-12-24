@@ -13,6 +13,6 @@ export default {
   apply(ctx: WindowContext) {
     defineAll(ctx, ...messages);
     addSections(ctx, { component: RecordSection, order: 10 });
-    connect(ctx.state);
+    connect(ctx);
   },
 };
