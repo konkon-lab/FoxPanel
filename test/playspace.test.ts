@@ -481,6 +481,22 @@ test('重新读配置期间：挪动照常记下但不预览，结果到了配�
   assert.equal(xr.previewing, false);
 });
 
+test('重新读配置期间停下并保留：不等这次读取的结果，核对后预览并写进配置；结果随后到达时不再发指令', async () => {
+  const { xr, room, logs } = await rig();
+  room.frame(frame({ heightPressed: true }));
+  xr.deferRoom = true;
+  xr.taken();
+  const pending = room.recheck(false);
+  xr.deferRoom = false;                                   // 停下时的读取先有结果
+  await room.detach(true);
+  assert.deepEqual(xr.taken(), ['revert', 'room', 'revert', 'room', 'preview', 'commit']);
+  near(xr.live.origin ?? [], mul(shift([0, -0.5, 0]), ORIGIN));
+  assert.equal(xr.previewing, false);
+  xr.answer();
+  await pending;
+  assert.deepEqual([xr.taken(), logs], [[], []]);
+});
+
 test('没挪过时配置变了、追踪空间换了：以新配置为起点，不记警告；读取期间挪了的记警告', async () => {
   const { xr, room, logs } = await rig();
   const next = shift([2, 0, 3]);

@@ -57,7 +57,7 @@ interface Link {
   raised: boolean;               // 高度切换已启用
   atLimit: boolean;              // 上一次移动超出上限
   grips: Grips;                  // 上一帧按下拖动键的手
-  hold: boolean;                 // 正在重新读配置：挪动照常记下，不发预览
+  hold: boolean;                 // 正在重新读配置(仅由 recheck 设置和撤销)：挪动照常记下，不发预览
 }
 
 const moved = (link: Link): boolean => !sameOrigin(link.start.origin, link.now);
@@ -108,7 +108,6 @@ export class Room {
     const { link } = this;
     this.drop();
     if (!link || !moved(link)) return;
-    link.hold = false;   // 正在进行的重新读取已作废，保存时要发预览
     if (keep) {
       const refused = await this.save(link);
       if (refused === null) return;
@@ -125,7 +124,7 @@ export class Room {
       const found = await limit.race(this.reread());
       if (found === LATE) return 'play space configuration was not read in time, offset not saved';
       if (!found || !unchanged(link, found)) return 'play space configuration changed, offset not saved';
-      this.show(link);
+      this.preview(link);
       const saved = await limit.race(this.xr.commit());
       if (saved === LATE) return 'play space offset was not saved in time';
       return saved ? null : 'play space offset could not be saved';
@@ -167,7 +166,7 @@ export class Room {
     }
     if (epoch !== this.epoch) return;
     if (!universe && found && unchanged(link, found)) {
-      if (moved(link)) this.show(link);
+      if (moved(link)) this.preview(link);
       return;
     }
     if (moved(link)) this.deps.log(universe ? 'tracking universe changed, play space offset dropped' : 'play space configuration changed, offset dropped', 'warn');
@@ -202,10 +201,15 @@ export class Room {
     return true;
   }
 
-  // 挪过时预览当前原点(安全边界是起点的，留在真实房间里)；没挪时还原并收起预览；正在重新读配置时不发
+  // 挪动之后的显示：挪过时预览，没挪时还原并收起预览；正在重新读配置时不发
   private show(link: Link): void {
     if (link.hold) return;
-    if (moved(link)) this.xr.preview({ standing: link.now, bounds: link.start.bounds });
+    if (moved(link)) this.preview(link);
     else this.xr.revert();
+  }
+
+  // 预览当前原点；安全边界是起点的，留在真实房间里
+  private preview(link: Link): void {
+    this.xr.preview({ standing: link.now, bounds: link.start.bounds });
   }
 }
