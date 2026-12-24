@@ -246,7 +246,7 @@ test('服务没有别的在用的提供者：生效时是「提供了」；没�
   assert.deepEqual(serviceNotices(alone, true, [alone]), [{ name: 'synth', text: 'cp.providesService', tone: 'ok' }]);
   assert.deepEqual(serviceNotices(alone, false, [alone]), []);
   const idle = synth('s', { serves: [serving('synth', false, 0)] });
-  assert.deepEqual(serviceNotices(idle, true, [idle]), [{ name: 'synth', text: 'cp.notChosen', tone: 'warn', choose: { kind: 'choose', service: 'synth', id: 's' } }]);
+  assert.deepEqual(serviceNotices(idle, true, [idle]), [{ name: 'synth', text: 'cp.notChosen', tone: 'warn', choose: { kind: 'choose', key: 'synth', id: 's' } }]);
   const off = synth('s', { active: false, serves: [serving('synth', false, 0)] });
   assert.deepEqual(serviceNotices(off, true, [off]), [{ name: 'synth', text: 'cp.willProvide', tone: 'info' }]);
 });
@@ -259,7 +259,7 @@ test('服务有别的在用的提供者、生效的是这个组件：「提供�
 });
 
 test('服务有别的在用的提供者、生效的是别的组件：「当前选用的不是此组件」带选用它的改动', () => {
-  const choose = { kind: 'choose', service: 'synth', id: 's' };
+  const choose = { kind: 'choose', key: 'synth', id: 's' };
   const s = synth('s', { serves: [serving('synth', false, 1)] });
   const all = [synth('r1', { serves: [serving('synth', true, 1)] }), s];
   assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.notChosen', tone: 'info', choose }]);
@@ -267,7 +267,7 @@ test('服务有别的在用的提供者、生效的是别的组件：「当前�
 });
 
 test('服务有别的在用的提供者、一个生效的都没有：「尚未选用」是警告的色调，带选用它的改动', () => {
-  const choose = { kind: 'choose', service: 'synth', id: 's' };
+  const choose = { kind: 'choose', key: 'synth', id: 's' };
   const s = synth('s', { serves: [serving('synth', false, 1)] });
   const all = [s, synth('r1', { serves: [serving('synth', false, 1)] }), row('other', { provides: ['extra'], active: true, serves: [serving('extra', true, 0)] })];
   assert.deepEqual(serviceNotices(s, true, all), [{ name: 'synth', text: 'cp.noneChosen', tone: 'warn', choose }]);
@@ -279,7 +279,7 @@ test('各服务名分别判断：一项需要选用，另一项无需选用，�
   const s = row('s', { provides: ['synth', 'extra'], active: true, serves: [serving('synth', false, 1), serving('extra', true, 0)] });
   const all = [s, synth('r1', { serves: [serving('synth', true, 1)] })];
   assert.deepEqual(serviceNotices(s, true, all), [
-    { name: 'synth', text: 'cp.notChosen', tone: 'info', choose: { kind: 'choose', service: 'synth', id: 's' } },
+    { name: 'synth', text: 'cp.notChosen', tone: 'info', choose: { kind: 'choose', key: 'synth', id: 's' } },
     { name: 'extra', text: 'cp.providesService', tone: 'ok' },
   ]);
   const off = { ...s, active: false };
@@ -293,7 +293,7 @@ test('各服务名分别判断：一项需要选用，另一项无需选用，�
 const panel = (id: string, slots: Record<string, string | null>, active = true): ComponentRow =>
   row(id, { form: 'panel', active, slots: Object.entries(slots).map(([name, owner]) => ({ name, key: `panel:${name}`, owner })) });
 const part = (of: string, active = true): ComponentRow => row(`part.${of}`, { form: 'part', of, active });
-const moves = (id: string, ...names: string[]) => names.map(name => ({ kind: 'choose', service: `panel:${name}`, id }));
+const moves = (id: string, ...names: string[]) => names.map(name => ({ kind: 'choose', key: `panel:${name}`, id }));
 
 test('未显示于本面板的部件：显示于同一块面板的合为一条，写明该面板，带移至本面板的改动；归本面板的插槽没有提示', () => {
   const mini = panel('mini', { candidates: 'classic', textfield: 'classic', extra: 'mini' });

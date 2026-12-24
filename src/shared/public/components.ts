@@ -9,7 +9,9 @@ export interface ComponentSettings {
   order: string[];
   off: string[];
   config: Record<string, Record<string, unknown>>;
-  chosen: Record<string, string>;   // 服务名 → 选用的提供者(组件 id)
+  // 选用记录：键 → 选用的组件 id。键是服务名(选用的提供者)、「skin:」(皮肤)、「slot:<插槽名>」(单选插槽的部件)、
+  // 「panel:<插槽名>」(几块面板有同名插槽时，部件装入的面板)
+  chosen: Record<string, string>;
   dev: string[];
   devMode: boolean;
   groups: GroupItem[];              // 组件树顶层的各项；哪里都没列的组件排在顶层最后
@@ -211,10 +213,9 @@ export type InstallResult = ComponentResult | { ok: false; unusable: UnusablePac
 // 主窗口对组件的改动
 export type ComponentPatch =
   | { kind: 'on'; id: string; on: boolean }
-  | { kind: 'use'; id: string }                                   // 单选类别：选用
   | { kind: 'order'; ids: string[] }                              // 同类组件的新顺序
   | { kind: 'configs'; id: string; values: Record<string, unknown> }   // 保存一项或几项设置
-  | { kind: 'choose'; service: string; id: string }               // 选用一个服务的提供者；id 为空串 = 不选
+  | { kind: 'choose'; key: string; id: string }                   // 选用一个组件并启用它：key 为选用记录中的键；id 为空串 = 移除这个键的记录
   | { kind: 'devMode'; on: boolean }
   | { kind: 'market'; market: MarketSettings }
   | { kind: 'groups'; groups: GroupItem[] }                       // 分组树整个换掉

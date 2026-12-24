@@ -25,7 +25,7 @@ export const isOn = (r: Pick<ComponentRow, 'single' | 'active' | 'on'>): boolean
 // 打开或关闭一个组件的改动：同类仅启用一个的组件，打开是选用它，关闭是该类均不使用
 export function switchPatch(r: Pick<ComponentRow, 'id' | 'single'>, on: boolean): ComponentPatch {
   if (r.single === undefined) return { kind: 'on', id: r.id, on };
-  return on ? { kind: 'use', id: r.id } : { kind: 'none', key: r.single };
+  return on ? { kind: 'choose', key: r.single, id: r.id } : { kind: 'none', key: r.single };
 }
 
 // 卸载整个组合包(对领头的组件发卸载)；返回是否成功

@@ -494,7 +494,7 @@ test('落点线：同一段里往下拖画在目标后面，其余画在前面�
 test('组件的开关：同类只用一个的组件，打开是选用、关闭是该类均不使用，其余的组件是开和关；卸载整个组合包', async () => {
   resetPacks();
   assert.deepEqual([true, false].map(on => switchPatch({ id: 'x' }, on)), [{ kind: 'on', id: 'x', on: true }, { kind: 'on', id: 'x', on: false }]);
-  assert.deepEqual([true, false].map(on => switchPatch({ id: 'c', single: 'skin:' }, on)), [{ kind: 'use', id: 'c' }, { kind: 'none', key: 'skin:' }]);
+  assert.deepEqual([true, false].map(on => switchPatch({ id: 'c', single: 'skin:' }, on)), [{ kind: 'choose', key: 'skin:', id: 'c' }, { kind: 'none', key: 'skin:' }]);
   assert.equal(isOn({ on: true, active: false }), true);
   assert.equal(isOn({ single: 'skin:', on: true, active: false }), false);
 

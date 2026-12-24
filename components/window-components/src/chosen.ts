@@ -54,7 +54,7 @@ export function picksReady(picks: readonly { id: string | null; on: boolean }[],
   return picks.every(p => pickLoaded(p, rows));
 }
 
-// 选用一个服务的提供者的改动
+// 选用一个组件的改动
 export type ChoosePatch = Extract<ComponentPatch, { kind: 'choose' }>;
 
 // 清单 provides 里一个服务名的提示：文案和色调；choose 是提示行尾「选用」按钮发的改动，没有时不带按钮
@@ -74,7 +74,7 @@ export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provid
     const own = row.serves?.find(s => s.name === name);
     if (own && !own.serving) {
       // 没有别的在用的提供者而它没生效：选用记录里是一个没在用的组件
-      const choose: ChoosePatch = { kind: 'choose', service: name, id: row.id };
+      const choose: ChoosePatch = { kind: 'choose', key: name, id: row.id };
       const served = rows.some(r => r.id !== row.id && r.serves?.some(s => s.name === name && s.serving));
       if (served) return [{ name, text: 'cp.notChosen', tone: 'info', choose }];
       return [{ name, text: own.rivals > 0 ? 'cp.noneChosen' : 'cp.notChosen', tone: 'warn', choose }];
@@ -102,7 +102,7 @@ export function slotNotices(row: Pick<ComponentRow, 'id' | 'active' | 'slots'>, 
   for (const slot of row.slots ?? []) if (slot.owner !== row.id) away.set(slot.owner, [...away.get(slot.owner) ?? [], slot]);
   return [...away].flatMap(([panel, all]) => {
     const slots = all.filter(slot => rows.some(r => r.active && r.form === 'part' && r.of === slot.name));
-    return slots.length ? [{ slots, panel, choose: all.map(slot => ({ kind: 'choose' as const, service: slot.key, id: row.id })) }] : [];
+    return slots.length ? [{ slots, panel, choose: all.map(slot => ({ kind: 'choose' as const, key: slot.key, id: row.id })) }] : [];
   });
 }
 

@@ -37,7 +37,7 @@ test('分组树最多 3 层：更深的分组不成层，成员并入上一层�
 test('改动收窄：合格的原样通过，多余字段予以舍弃；groups、market 的内容一起收窄', () => {
   const ok: ComponentPatch[] = [
     { kind: 'on', id: 'a.b', on: false },
-    { kind: 'use', id: 'a.b' },
+    { kind: 'choose', key: 'skin:', id: 'a.b' },
     { kind: 'order', ids: ['a.b', 'c.d'] },
     { kind: 'configs', id: 'a.b', values: { n: 1, list: [1] } },
     { kind: 'devMode', on: true },
@@ -58,7 +58,7 @@ test('改动收窄：不是对象、kind 不认识、字段类型不对的都拒
   const bad: unknown[] = [
     undefined, null, 'on', [], {}, { kind: 'x' }, { kind: 'config', id: 'a.b', key: 'n', value: 1 },
     { kind: 'on', id: 'a.b' }, { kind: 'on', id: 'a.b', on: 1 }, { kind: 'on', id: 5, on: true },
-    { kind: 'use' }, { kind: 'order', ids: 'a.b' }, { kind: 'order', ids: ['a.b', 1] },
+    { kind: 'choose', id: 'a.b' }, { kind: 'choose', key: 'skin:' }, { kind: 'order', ids: 'a.b' }, { kind: 'order', ids: ['a.b', 1] },
     { kind: 'configs', id: 'a.b' }, { kind: 'configs', id: 'a.b', values: [1] },
     { kind: 'devMode', on: 1 }, { kind: 'devMode' },
     { kind: 'market' }, { kind: 'market', market: 'https://example.com' }, { kind: 'groups', groups: {} },

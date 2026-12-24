@@ -306,7 +306,7 @@ test('改动：选用单选插槽的部件(记进选用记录并打开，顺序�
   store.scan([]);
   const order = ['yanuo.cand-a', 'yanuo.p1', 'yanuo.cand-b', 'yanuo.p2', 'yanuo.kb'];
   let s: ComponentSettings = { ...EMPTY, order, off: ['yanuo.cand-b'] };
-  s = applyPatch(s, { kind: 'use', id: 'yanuo.cand-b' }, store.all);
+  s = applyPatch(s, { kind: 'choose', key: 'slot:candidates', id: 'yanuo.cand-b' }, store.all);
   assert.deepEqual([s.chosen, s.off, s.order], [{ 'slot:candidates': 'yanuo.cand-b' }, [], order]);
   assert.deepEqual(active(store, s).filter(c => c.manifest.slot === 'candidates').map(c => c.manifest.id), ['yanuo.cand-b']);
   s = applyPatch(s, { kind: 'order', ids: ['yanuo.p2', 'yanuo.p1'] }, store.all);
@@ -315,8 +315,10 @@ test('改动：选用单选插槽的部件(记进选用记录并打开，顺序�
   assert.equal(rowsOf(store, s, () => false).find(r => r.id === 'yanuo.p1')?.config['n'], 10);
   assert.throws(() => applyPatch(s, { kind: 'configs', id: 'yanuo.p1', values: { n: 'x' } }, store.all));
   assert.throws(() => applyPatch(s, { kind: 'configs', id: 'yanuo.p1', values: { k: 'secret' } }, store.all));
-  // 侧栏页的插槽不是单选的，面板也不是
-  for (const id of ['yanuo.p1', 'yanuo.kb']) assert.throws(() => applyPatch(s, { kind: 'use', id }, store.all), /该组件可与同类组件同时启用/, id);
+  // 侧栏页的插槽不是单选的，面板也不是；别的插槽的部件不能作为选用项
+  for (const [key, id] of [['slot:sidepage', 'yanuo.p1'], ['skin:', 'yanuo.kb'], ['slot:candidates', 'yanuo.p1']] as const) {
+    assert.throws(() => applyPatch(s, { kind: 'choose', key, id }, store.all), { message: `该组件不能作为 ${key} 的选用项` }, id);
+  }
   const row = rowsOf(store, s, (id, key) => id === 'yanuo.p1' && key === 'k').find(r => r.id === 'yanuo.p1');
   assert.deepEqual(row?.secrets, { k: true });
   assert.equal(row?.active, true);
@@ -357,7 +359,7 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   assert.deepEqual([singleOf(store, store.get('t.skin')?.manifest ?? assert.fail('t.skin')), singleOf(store, store.get('t.ru')?.manifest ?? assert.fail('t.ru'))], ['skin:', null]);
   // 选用一个：记进选用记录并打开，顺序不动，只有它在用；它关着时没有在用的皮肤
   const order = ['t.skin', 't.warm'];
-  const warm = applyPatch({ ...s, order }, { kind: 'use', id: 't.warm' }, store.all);
+  const warm = applyPatch({ ...s, order }, { kind: 'choose', key: 'skin:', id: 't.warm' }, store.all);
   assert.deepEqual([warm.chosen, warm.off, warm.order], [{ 'skin:': 't.warm' }, [], order]);
   assert.match(skinOf(warm) ?? '', /^fox:\/\/component\/t\.warm\/skin\.css\?t=\d+$/);
   assert.equal(skinOf(applyPatch(warm, { kind: 'on', id: 't.warm', on: false }, store.all)), null);
@@ -368,7 +370,7 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   s = applyPatch(s, { kind: 'none', key: 'skin:' }, store.all);
   assert.equal(skinOf(s), null);
   // 布局的插槽没写 single：不能选用，选用记录里没有它的键
-  assert.throws(() => applyPatch(s, { kind: 'use', id: 't.ru' }, store.all), /该组件可与同类组件同时启用/);
+  assert.throws(() => applyPatch(s, { kind: 'choose', key: 'slot:layout', id: 't.ru' }, store.all), /不能作为 slot:layout 的选用项/);
   for (const key of ['slot:layout', 'layout', 'skin', '']) assert.throws(() => applyPatch(s, { kind: 'none', key }, store.all), /没有这一类组件/, key);
   assert.ok(active(store, applyPatch(s, { kind: 'on', id: 't.ru', on: false }, store.all)).every(c => c.manifest.slot !== 'layout'));
   s = applyPatch(s, { kind: 'on', id: 't.zh', on: false }, store.all);
@@ -398,7 +400,7 @@ test('单选插槽的部件：可全部不用，选用记录随之删除；共�
   const ports: SettingDef = { key: 'p', label: 'p', type: 'tags', item: 'number', default: [], min: 1, max: 65535 };
   assert.deepEqual(checkValue(ports, [9000, 9000, 0, '9001', 70000, 9002]), [9000, 9002]);
   assert.equal(checkValue(ports, 'x'), undefined);
-  s = applyPatch(s, { kind: 'use', id: 't.mt' }, store.all);
+  s = applyPatch(s, { kind: 'choose', key: 'slot:candidates', id: 't.mt' }, store.all);
   assert.deepEqual(s.chosen, { 'slot:candidates': 't.mt' });
   s = applyPatch(s, { kind: 'none', key: 'slot:candidates' }, store.all);
   assert.deepEqual([s.chosen, s.off], [{}, ['t.mt']]);
@@ -571,7 +573,7 @@ test('开关、选用的改动仅修改指定的组件：其必需服务与选�
   const all = ['a.user', 'a.cand', 'a.cloud', 'a.synth'];
   const s: ComponentSettings = { ...EMPTY, order: all, off: all, config: { 'a.user': { provider: 'a.synth' } } };
   assert.deepEqual(applyPatch(s, { kind: 'on', id: 'a.user', on: true }, store.all).off, ['a.cand', 'a.cloud', 'a.synth']);
-  assert.deepEqual(applyPatch(s, { kind: 'use', id: 'a.cand' }, store.all).off, ['a.user', 'a.cloud', 'a.synth']);
+  assert.deepEqual(applyPatch(s, { kind: 'choose', key: 'slot:candidates', id: 'a.cand' }, store.all).off, ['a.user', 'a.cloud', 'a.synth']);
   assert.deepEqual(applyPatch({ ...s, off: [] }, { kind: 'on', id: 'a.cloud', on: false }, store.all).off, ['a.cloud']);
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -653,14 +655,15 @@ test('一个服务生效的提供者：有选用记录时只认它，没有时�
   for (const id of ['a.synth', 'b.synth']) assert.deepEqual(serves({ ...s, off: [] }, id), [{ name: 'synth', serving: false, rivals: 1 }], id);
   assert.deepEqual([serves(s, 'a.other'), serves(s, 'a.side')], [[{ name: 'other', serving: true, rivals: 0 }], undefined]);
   // 选用：记下并打开它；记录的组件不在用时无生效者，不改用其他组件
-  const picked = applyPatch(s, { kind: 'choose', service: 'synth', id: 'b.synth' }, store.all);
+  const picked = applyPatch(s, { kind: 'choose', key: 'synth', id: 'b.synth' }, store.all);
   assert.deepEqual([picked.chosen, picked.off], [{ synth: 'b.synth' }, []]);
   assert.equal(servingId(store, 'synth', picked), 'b.synth');
   assert.deepEqual([serves(picked, 'b.synth'), serves(picked, 'a.synth')], [[{ name: 'synth', serving: true, rivals: 1 }], [{ name: 'synth', serving: false, rivals: 1 }]]);
   assert.equal(servingId(store, 'synth', { ...picked, off: ['b.synth'] }), undefined);
   // 不接受未提供该服务或未安装的组件；空串删除记录
-  for (const id of ['a.other', 'x.none']) assert.throws(() => applyPatch(s, { kind: 'choose', service: 'synth', id }, store.all), /该组件不提供此服务/, id);
-  assert.deepEqual(applyPatch(picked, { kind: 'choose', service: 'synth', id: '' }, store.all).chosen, {});
+  assert.throws(() => applyPatch(s, { kind: 'choose', key: 'synth', id: 'a.other' }, store.all), /该组件不能作为 synth 的选用项/);
+  assert.throws(() => applyPatch(s, { kind: 'choose', key: 'synth', id: 'x.none' }, store.all), /组件不存在/);
+  assert.deepEqual(applyPatch(picked, { kind: 'choose', key: 'synth', id: '' }, store.all).chosen, {});
   // 没有记录、在用的提供者恰好一个的服务名
   const before = sole(store, s);
   assert.deepEqual([...before], [['synth', 'a.synth'], ['other', 'a.other']]);
@@ -708,7 +711,7 @@ test('全部提供者都用的服务名：在用的提供者均算正在提供�
   assert.deepEqual(withoutEvery(store, { ...s, chosen: { notes: 'a.out', other: 'a.out' } }).chosen, { other: 'a.out' });
   assert.equal(withoutEvery(store, s), s);
   // 选用它的提供者、保存选用它的设置项：拒绝
-  for (const id of ['a.out', '']) assert.throws(() => applyPatch(s, { kind: 'choose', service: 'notes', id }, store.all), /该服务的提供者全部都用，不需选用/, id);
+  for (const id of ['a.out', '']) assert.throws(() => applyPatch(s, { kind: 'choose', key: 'notes', id }, store.all), /该服务的提供者全部都用，不需选用/, id);
   assert.throws(() => applyPatch(s, { kind: 'configs', id: 'a.pick', values: { one: 'a.out' } }, store.all), /该服务的提供者全部都用，不需选用/);
   // 写了 every 的组件停用：仍是全部都用
   assert.deepEqual(row('a.out', { ...s, off: [...s.off, 'a.user'] }).serves?.[0], { name: 'notes', serving: true, rivals: 1 });
@@ -775,7 +778,7 @@ test('主窗口的改动需一并启用哪些组件的依赖：打开、选用�
   const owner = (patch: ComponentPatch): string | null => dependencyOwner(patch, store.all);
   assert.equal(owner({ kind: 'on', id: 'a.user', on: true }), 'a.user');
   assert.equal(owner({ kind: 'on', id: 'a.user', on: false }), null);
-  assert.equal(owner({ kind: 'use', id: 'a.cand' }), 'a.cand');
+  assert.equal(owner({ kind: 'choose', key: 'slot:candidates', id: 'a.cand' }), 'a.cand');
   assert.equal(owner({ kind: 'configs', id: 'a.user', values: { n: 2, provider: '' } }), 'a.user');
   assert.equal(owner({ kind: 'configs', id: 'a.user', values: { n: 2 } }), null);
   assert.equal(owner({ kind: 'configs', id: 'a.cand', values: { provider: 'a.user' } }), null);
@@ -1182,7 +1185,7 @@ test('布局可以同时开几个：都进面板的 layout 插槽，按组件顺
   const noIme = applyPatch(all, { kind: 'on', id: 'a.ime', on: false }, store.all);
   assert.deepEqual([parts(noIme), ids(noIme)], [['a.nine', 'a.d68', 'a.wide'], ['a.kb', 'a.nine', 'a.d68', 'a.wide']]);
   // 布局的插槽不是单选的：不能「选用」、不能「都不用」
-  assert.throws(() => applyPatch(all, { kind: 'use', id: 'a.wide' }, store.all), /该组件可与同类组件同时启用/);
+  assert.throws(() => applyPatch(all, { kind: 'choose', key: 'slot:layout', id: 'a.wide' }, store.all), /不能作为 slot:layout 的选用项/);
   assert.throws(() => applyPatch(all, { kind: 'none', key: 'slot:layout' }, store.all), /没有这一类组件/);
 });
 
@@ -1226,11 +1229,11 @@ test('面板的计划：各插槽里是在用的、清单 slot 等于插槽名�
   const badge = (x: ComponentSettings): string[] | undefined => panelPlans(store, x)[0]?.parts['badge']?.map(c => c.id);
   assert.deepEqual(badge(s), []);
   assert.deepEqual(badge({ ...s, off: ['a.off', 'a.b1'] }), ['a.b2']);
-  const used = applyPatch(s, { kind: 'use', id: 'a.b1' }, store.all);
+  const used = applyPatch(s, { kind: 'choose', key: 'slot:badge', id: 'a.b1' }, store.all);
   assert.deepEqual([used.chosen, used.order, badge(used)], [{ 'slot:badge': 'a.b1' }, s.order, ['a.b1']]);
   assert.deepEqual(badge(applyPatch(used, { kind: 'on', id: 'a.b1', on: false }, store.all)), []);
   // 没写 single 的插槽里的部件不能选用
-  assert.throws(() => applyPatch(s, { kind: 'use', id: 'a.gauge' }, store.all), /该组件可与同类组件同时启用/);
+  assert.throws(() => applyPatch(s, { kind: 'choose', key: 'slot:widgets', id: 'a.gauge' }, store.all), /不能作为 slot:widgets 的选用项/);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -1280,8 +1283,8 @@ test('面板的计划：几块面板写了同一个插槽名时仅属于选用�
   const second =panelPlans(store, { ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first })[1];
   assert.ok(second && !JSON.stringify(second).includes('a.side'));
   // 选用：只收写了这个插槽的面板
-  assert.deepEqual(applyPatch(EMPTY, { kind: 'choose', service: 'panel:sidepage', id: 'a.kb2' }, store.all).chosen, { 'panel:sidepage': 'a.kb2' });
-  assert.throws(() => applyPatch(EMPTY, { kind: 'choose', service: 'panel:sidebutton', id: 'a.kb1' }, store.all), /该组件不提供此服务/);
+  assert.deepEqual(applyPatch(EMPTY, { kind: 'choose', key: 'panel:sidepage', id: 'a.kb2' }, store.all).chosen, { 'panel:sidepage': 'a.kb2' });
+  assert.throws(() => applyPatch(EMPTY, { kind: 'choose', key: 'panel:sidebutton', id: 'a.kb1' }, store.all), /不能作为 panel:sidebutton 的选用项/);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

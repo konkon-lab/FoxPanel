@@ -1034,10 +1034,10 @@ test('主窗口发起的变更同时启用依赖：启用或选用一个组件�
   assert.deepEqual(await set({ kind: 'configs', id: 'test.tts', values: { n: 3, provider: 'test.synth-b' } }), { ok: true });
   assert.deepEqual([r.settings().chosen, r.settings().config['test.tts'], off()], [{ synth: 'test.synth-b' }, { n: 3 }, allBut('test.tts', 'test.synth', 'test.cloud', 'test.synth-b')]);
   // 选用单选插槽的部件：记进选用记录，它必需的服务一起打开
-  assert.deepEqual(await set({ kind: 'use', id: 'test.cand' }), { ok: true });
+  assert.deepEqual(await set({ kind: 'choose', key: 'slot:candidates', id: 'test.cand' }), { ok: true });
   assert.deepEqual([r.settings().chosen, off()], [{ synth: 'test.synth-b', 'slot:candidates': 'test.cand' }, []]);
-  // 可以和同类同时开着的组件不能选用
-  assert.deepEqual(await set({ kind: 'use', id: 'test.tts' }), { ok: false, error: '该组件可与同类组件同时启用' });
+  // 不是该插槽部件的组件不能选用
+  assert.deepEqual(await set({ kind: 'choose', key: 'slot:candidates', id: 'test.tts' }), { ok: false, error: '该组件不能作为 slot:candidates 的选用项' });
   // 停用一个组件不影响其他组件；不合格的变更不修改设置
   assert.deepEqual(await set({ kind: 'on', id: 'test.cloud', on: false }), { ok: true });
   assert.deepEqual(off(), ['test.cloud']);
@@ -1082,7 +1082,7 @@ test('安装皮肤、单选插槽的部件后默认停用；可与同类同时�
   await installZip(r, 'test.side');
   assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand', 'test.skin'], {}]);
   // 选用后启用；全部不启用时停用并删除记录
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'use', id: 'test.skin' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'skin:', id: 'test.skin' }), { ok: true });
   assert.deepEqual([r.settings().off, r.settings().chosen], [['test.cand'], { 'skin:': 'test.skin' }]);
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'none', key: 'skin:' }), { ok: true });
   assert.deepEqual([[...r.settings().off].sort(), r.settings().chosen], [['test.cand', 'test.skin'], {}]);
@@ -1104,7 +1104,7 @@ test('一个服务启用中的提供者由一个变为多个：保存该变更�
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.b', on: true }), { ok: true });
   assert.deepEqual([r.settings().chosen, r.settings().off], [{ synth: 'test.a' }, []]);
   // 选用另一个
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'synth', id: 'test.b' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'synth', id: 'test.b' }), { ok: true });
   assert.deepEqual(r.settings().chosen, { synth: 'test.b' });
 });
 
@@ -1120,9 +1120,9 @@ test('服务的版本：安装时不检查，版本不符的组件装上后不�
   // 装上另一个提供者：选用的仍为此前的一个，原因里给出可改用的
   await installZip(r, 'test.right', serviceOf('lyrics', { provides: { lyrics: { version: '1.3.0' } } }));
   assert.deepEqual([r.settings().chosen, await state()], [{ lyrics: 'test.old' }, [true, false, [['test.old', 'old', 'test.right']], false]]);
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'lyrics', id: 'test.right' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'lyrics', id: 'test.right' }), { ok: true });
   assert.deepEqual(await state(), [true, true, undefined, true]);
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'lyrics', id: 'test.old' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'lyrics', id: 'test.old' }), { ok: true });
   assert.deepEqual(await state(), [true, false, [['test.old', 'old', 'test.right']], false]);
   await installZip(r, 'test.old', serviceOf('lyrics', { version: '1.1.0', provides: { lyrics: { version: '1.2.0' } } }));
   assert.deepEqual(await state(), [true, true, undefined, true]);
@@ -1143,7 +1143,7 @@ test('全部提供者都用的服务名：启用第二个提供者不登记选�
   await on('test.b', false);
   await on('test.b', true);
   assert.deepEqual([r.settings().chosen, r.settings().off], [{}, []]);
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'notes', id: 'test.a' }), { ok: false, error: '该服务的提供者全部都用，不需选用' });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'notes', id: 'test.a' }), { ok: false, error: '该服务的提供者全部都用，不需选用' });
   assert.deepEqual((await r.list()).rows.filter(row => row.provides?.includes('notes')).map(row => row.serves), [
     [{ name: 'notes', serving: true, rivals: 1 }], [{ name: 'notes', serving: true, rivals: 1 }],
   ]);
@@ -1164,7 +1164,7 @@ test('安装同名服务的提供者：按安装后的开关登记选用项—�
   assert.deepEqual([r.settings().chosen, r.settings().off], [{ synth: 'test.a' }, []]);
   // 去掉记录、停用后一个，再装一个默认启用的
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.b', on: false }), { ok: true });
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'synth', id: '' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'synth', id: '' }), { ok: true });
   assert.deepEqual(r.settings().chosen, {});
   assert.deepEqual(await install('test.c', {}), [1, 1, 1]);
   assert.deepEqual([r.settings().chosen, r.settings().off], [{ synth: 'test.a' }, ['test.b']]);

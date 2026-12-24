@@ -313,7 +313,7 @@ test('分组页的成员列表：同类只用一个的组件在用时开关不�
   ]);
   fire(switches[1]!, 'onUpdate:value', true);
   fire(switches[2]!, 'onUpdate:value', false);
-  assert.deepEqual(patches, [{ kind: 'use', id: 'x.dark' }, { kind: 'on', id: 'x.demo', on: false }]);
+  assert.deepEqual(patches, [{ kind: 'choose', key: 'skin:', id: 'x.dark' }, { kind: 'on', id: 'x.demo', on: false }]);
 });
 
 test('组件详情：同类只用一个的组件，在用时「停用」发该类均不使用，未在用时是「选用」；其余的组件是开和关', async () => {
@@ -324,5 +324,5 @@ test('组件详情：同类只用一个的组件，在用时「停用」发该�
     await flush();
     fire(button(root, title), 'onClick');
   }
-  assert.deepEqual(patches, [{ kind: 'none', key: 'skin:' }, { kind: 'use', id: 'x.dark' }, { kind: 'on', id: 'x.demo', on: false }, { kind: 'on', id: 'x.off', on: true }]);
+  assert.deepEqual(patches, [{ kind: 'none', key: 'skin:' }, { kind: 'choose', key: 'skin:', id: 'x.dark' }, { kind: 'on', id: 'x.demo', on: false }, { kind: 'on', id: 'x.off', on: true }]);
 });

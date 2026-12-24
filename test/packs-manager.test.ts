@@ -277,7 +277,7 @@ test('组合包更换版本：不视为与自身重复；包中移除的组件�
     await invoke(IPC.storageCall, id, { op: 'set', key: 'k', value: 1 });
   }
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.asr', on: false }), { ok: true });
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'tts', id: 'test.tts' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'tts', id: 'test.tts' }), { ok: true });
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'groups', groups: [group('g', ['test.main'])] }), { ok: true });
   assert.deepEqual(r.settings().groups, [group('g', IDS)]);
   const before = r.changed.length;
@@ -329,8 +329,8 @@ test('卸载组合包中的任一组件：卸载整个包，清除全部组件�
     await invoke(IPC.storageCall, id, { op: 'set', key: 'k', value: 1 });
   }
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.asr', on: false }), { ok: true });
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'tts', id: 'test.tts' }), { ok: true });
-  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', service: 'main', id: 'test.main' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'tts', id: 'test.tts' }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'choose', key: 'main', id: 'test.main' }), { ok: true });
   const before = r.changed.length;
   electron.fork = noYarn;
   assert.deepEqual(await invoke(IPC.compRemove, 'test.tts'), { ok: true });

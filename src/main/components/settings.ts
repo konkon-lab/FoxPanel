@@ -215,12 +215,11 @@ export function openDependencies(s: ComponentSettings, id: string, all: readonly
   return closed.size === before ? s : { ...s, off: s.off.filter(x => closed.has(x)) };
 }
 
-// 主窗口的一个改动需一并启用哪个组件的依赖：启用(on)、选用(use)的组件，保存的设置(configs)里有 provider 设置项时是设置的主人；
+// 主窗口的一个改动需一并启用哪个组件的依赖：启用(on)、选用(choose)的组件，保存的设置(configs)里有 provider 设置项时是设置的主人；
 // 别的改动为 null
 export function dependencyOwner(patch: ComponentPatch, all: readonly Installed[]): string | null {
   switch (patch.kind) {
     case 'on': return patch.on ? patch.id : null;
-    case 'use': return patch.id;
     case 'choose': return patch.id || null;
     case 'configs': {
       const settings = all.find(c => c.manifest.id === patch.id)?.manifest.settings ?? [];
@@ -241,11 +240,16 @@ export function withoutComponents(s: ComponentSettings, ids: readonly string[]):
   };
 }
 
-// 选用服务 service 的提供者 id 之后的选用记录；id 为空串时去掉这个服务的记录
-function chosenWith(s: ComponentSettings, service: string, id: string): Record<string, string> {
-  const { [service]: _, ...rest } = s.chosen;
-  return id ? { ...rest, [service]: id } : rest;
+// 选用记录的键 key 下选用组件 id 之后的选用记录；id 为空串时移除这个键的记录
+function chosenWith(s: ComponentSettings, key: string, id: string): Record<string, string> {
+  const { [key]: _, ...rest } = s.chosen;
+  return id ? { ...rest, [key]: id } : rest;
 }
+
+// 选用记录的键 key 下能否选用组件 m：服务名是清单 provides 里有它的；「skin:」是皮肤，「slot:<插槽名>」是这个单选插槽的部件；
+// 「panel:<插槽名>」是清单 panel.slots 里有这个插槽的面板。single 为单选的插槽(见 singleSlots)
+const fitsKey = (m: Manifest, key: string, single: ReadonlySet<string>): boolean =>
+  isProviderOf(m, key) || singleKey(m, single) === key || m.panel?.slots.some(slot => ownerKey(slot) === key) === true;
 
 // 页面发来的改动(IPC 参数)：按 kind 检查各字段的类型，舍弃多余字段；kind 无法识别或字段类型错误时抛出异常。
 // groups、market 里面的内容由 readGroups / readMarket 收窄
@@ -264,7 +268,6 @@ export function parsePatch(raw: unknown): ComponentPatch {
   };
   switch (o['kind']) {
     case 'on': return { kind: 'on', id: str('id'), on: bool('on') };
-    case 'use': return { kind: 'use', id: str('id') };
     case 'order': {
       const ids = o['ids'];
       if (!Array.isArray(ids) || !ids.every((x): x is string => typeof x === 'string')) throw bad();
@@ -275,7 +278,7 @@ export function parsePatch(raw: unknown): ComponentPatch {
       if (!isObject(values)) throw bad();
       return { kind: 'configs', id: str('id'), values };
     }
-    case 'choose': return { kind: 'choose', service: str('service'), id: str('id') };
+    case 'choose': return { kind: 'choose', key: str('key'), id: str('id') };
     case 'devMode': return { kind: 'devMode', on: bool('on') };
     case 'market':
       if (!isObject(o['market'])) throw bad();
@@ -305,11 +308,12 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
       const off = s.off.filter(x => x !== patch.id);
       return { ...s, off: patch.on ? off : [...off, patch.id] };
     }
-    case 'use': {
-      // 同类里只用一个的组件(皮肤、单选插槽的部件)：记成选用的并打开
-      const key = singleKey(find(patch.id).manifest, singleSlots(all.map(x => x.manifest)));
-      if (key === null) throw new Error('该组件可与同类组件同时启用');
-      return { ...s, chosen: chosenWith(s, key, patch.id), off: s.off.filter(x => x !== patch.id) };
+    case 'choose': {
+      if (every.has(patch.key)) throw new Error(ALL_USED);
+      if (patch.id && !fitsKey(find(patch.id).manifest, patch.key, singleSlots(all.map(x => x.manifest)))) {
+        throw new Error(`该组件不能作为 ${patch.key} 的选用项`);
+      }
+      return { ...s, chosen: chosenWith(s, patch.key, patch.id), off: s.off.filter(x => x !== patch.id) };
     }
     case 'none': {
       // 此类均不选用(皮肤、一个单选插槽的部件)：全部停用并移除选用记录
@@ -342,14 +346,6 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
         else chosen = chosenWith({ ...s, chosen }, def.service, String(v));
       }
       return { ...s, chosen, config: { ...s.config, [patch.id]: next } };
-    }
-    case 'choose': {
-      // 选用的要是装着的：服务名下是清单 provides 里有它的组件；
-      // 「panel:<插槽名>」(同名插槽所属的面板)下是清单 panel.slots 里有这个插槽的面板
-      if (every.has(patch.service)) throw new Error(ALL_USED);
-      const fits = (m: Manifest): boolean => isProviderOf(m, patch.service) || m.panel?.slots.some(slot => ownerKey(slot) === patch.service) === true;
-      if (patch.id && !all.some(x => x.manifest.id === patch.id && fits(x.manifest))) throw new Error('该组件不提供此服务');
-      return { ...s, chosen: chosenWith(s, patch.service, patch.id), off: s.off.filter(x => x !== patch.id) };
     }
     case 'devMode':
       return { ...s, devMode: patch.on };
