@@ -5,19 +5,14 @@
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { serveKeyboardEngine } from '../../_shared/keyboard-engine.ts';
+import { clickState } from './input-window.ts';
 import { resolveMethods } from './methods.ts';
 import { inputSessions } from './sessions.ts';
+import { TsfInput, usableInputs } from './tsf.ts';
 
 export default {
   name: 'yanuo.windows-ime',
-  async apply(ctx: MainContext) {
-    if (process.platform !== 'win32' || process.arch !== 'x64') {
-      ctx.log('needs 64-bit Windows', 'warn');
-      return;
-    }
-    // 这两个文件加载时就要 Windows 的原生库
-    const { TsfInput, usableInputs } = await import('./tsf.ts');
-    const { clickState } = await import('./input-window.ts');
+  apply(ctx: MainContext) {
     const unlisted = ctx.config['unlisted'] === true;
     const methods = resolveMethods(usableInputs(), unlisted);
     if (methods.length === 0) {

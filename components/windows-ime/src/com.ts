@@ -1,4 +1,4 @@
-// COM 的调用：建对象、按虚表槽位调方法、查接口、释放；给 TSF 的回调对象(ComCallbacks)。只在 64 位 Windows 上用。
+// COM 的调用：建对象、按虚表槽位调方法、查接口、释放；给 TSF 的回调对象(ComCallbacks)。
 
 import koffi from 'koffi';
 import { IUnknown } from './tsf-slots.ts';

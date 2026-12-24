@@ -1,4 +1,4 @@
-// 输入会话用的屏幕外窗口：取得和归还 Windows 前台与键盘焦点、处理窗口消息；桌面当前的鼠标和前台状态。只在 64 位 Windows 上用。
+// 输入会话用的屏幕外窗口：取得和归还 Windows 前台与键盘焦点、处理窗口消息；桌面当前的鼠标和前台状态。
 
 import koffi from 'koffi';
 import type { Pointer } from './com.ts';
