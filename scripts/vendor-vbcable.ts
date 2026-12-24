@@ -4,12 +4,9 @@
 // 包内文件与名单不一致时报错。vendor/vbcable 中文件齐全且内容匹配时不重复下载。全部备齐后，删除名单以外的文件。
 // 用法：node scripts/vendor-vbcable.ts
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { download, type Wanted } from '../components/_shared/download.ts';
-import { systemProgram } from '../src/main/paths.ts';
-import { sha256, strays } from './fetch-verified.ts';
+import { extract, fetchResumable, listed, matches, removeStrays, runScript, verify, type RemoteFile } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'vbcable');
@@ -24,8 +21,7 @@ export const ATTEMPTS = 12;                                          // 驱动�
 export const PAUSE_MS = 5_000;                                       // 两次下载之间的等待时间(毫秒)
 
 // 驱动包(zip)
-export interface Pack extends Wanted {
-  url: string;
+export interface Pack extends RemoteFile {
   files: Readonly<Record<string, string>>;                           // 包内的全部文件：文件名 → sha256
 }
 
@@ -98,18 +94,9 @@ export function wanted(): string[] {
   return [...Object.keys(PACKAGE.files), NOTICE_FILE];
 }
 
-// 该路径的文件内容是否与 sha256 匹配
-const matches = (file: string, hash: string): boolean => fs.existsSync(file) && sha256(fs.readFileSync(file)) === hash;
-
 // 驱动包的全部文件在 dir 中是否齐全且内容一致
 export function unpackedPresent(dir: string, pack: Pack): boolean {
   return Object.entries(pack.files).every(([name, hash]) => matches(path.join(dir, name), hash));
-}
-
-// 文件夹中的全部文件(相对路径，正斜杠，按名称排序)
-export function listed(dir: string): string[] {
-  return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
-    .map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/')).sort();
 }
 
 // 解出的文件与名单的差异：包内多出的、包内缺少的；均为空时一致
@@ -134,33 +121,25 @@ export async function retrying<T>(run: () => Promise<T>, attempts: number, pause
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 // 将 zip 中的全部文件解压到 to(解压前清空 to)，核对文件名单和每个文件的 sha256；不匹配时抛出异常
-export function extract(zip: string, to: string, pack: Pack): void {
+export function extractPack(zip: string, to: string, pack: Pack): void {
   fs.rmSync(to, { recursive: true, force: true });
-  fs.mkdirSync(to, { recursive: true });
-  execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', to]);
+  extract(zip, to);
   const { extra, missing } = mismatch(listed(to), pack);
   if (extra.length || missing.length) {
     throw new Error(`${path.basename(zip)} 里的文件和名单不一致\n  名单里没有的：${extra.join('、') || '无'}\n  包里没有的：${missing.join('、') || '无'}`);
   }
-  for (const [name, hash] of Object.entries(pack.files)) {
-    const got = sha256(fs.readFileSync(path.join(to, name)));
-    if (got !== hash) throw new Error(`sha256 不一致：${path.basename(zip)} 里的 ${name}\n  记下的 ${hash}\n  解出的 ${got}`);
-  }
+  for (const [name, hash] of Object.entries(pack.files)) verify(`${path.basename(zip)} 里的 ${name}`, fs.readFileSync(path.join(to, name)), hash);
 }
 
 // 下载驱动包(缓存中已有且一致的不重复下载)，解压全部文件到 vendor/vbcable；文件名单或任一文件的 sha256 不匹配时抛出异常
 async function unpack(pack: Pack): Promise<void> {
   const zip = path.join(cache, path.basename(pack.url));
-  if (!(fs.existsSync(zip) && fs.statSync(zip).size === pack.bytes && matches(zip, pack.sha256))) {
-    fs.rmSync(zip, { force: true });
-    console.log(`下载 ${pack.url}`);
-    // 该服务器常在 TLS 握手时断开连接：间隔片刻后重试
-    await retrying(() => download(zip, [pack.url], pack, { fetch }), ATTEMPTS, PAUSE_MS, sleep, (attempt, e) => {
-      console.log(`第 ${attempt} / ${ATTEMPTS} 次下载失败：${e instanceof Error ? e.message : String(e)}`);
-    });
-  }
+  // 该服务器常在 TLS 握手时断开连接：间隔片刻后重试
+  await retrying(() => fetchResumable(pack, zip), ATTEMPTS, PAUSE_MS, sleep, (attempt, e) => {
+    console.log(`第 ${attempt} / ${ATTEMPTS} 次下载失败：${e instanceof Error ? e.message : String(e)}`);
+  });
   const out = path.join(cache, 'unpacked');
-  extract(zip, out, pack);
+  extractPack(zip, out, pack);
   fs.mkdirSync(dest, { recursive: true });
   for (const name of Object.keys(pack.files)) fs.copyFileSync(path.join(out, name), path.join(dest, name));
   fs.rmSync(out, { recursive: true, force: true });
@@ -170,17 +149,8 @@ async function main(): Promise<void> {
   if (unpackedPresent(dest, PACKAGE)) console.log(`已有 ${SETUP}`);
   else await unpack(PACKAGE);
   fs.writeFileSync(path.join(dest, NOTICE_FILE), NOTICE);
-  // 整个文件夹打入安装包：仅保留名单内的文件
-  for (const stray of strays(dest, wanted())) {
-    fs.rmSync(path.join(dest, stray));
-    console.log(`已删除 ${stray}`);
-  }
+  removeStrays(dest, wanted());
   console.log('vendor/vbcable 已就绪');
 }
 
-if (path.resolve(process.argv[1] ?? '') === import.meta.filename) {
-  await main().catch((e: unknown) => {
-    console.error(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
-  });
-}
+await runScript(import.meta.filename, main);

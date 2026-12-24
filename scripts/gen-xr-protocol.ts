@@ -7,8 +7,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { systemProgram } from '../src/main/paths.ts';
-import { fetchVerified, sha256 } from './fetch-verified.ts';
+import { extract, fetchVerified, sha256 } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const SCHEMA = 'src/shared/xr-protocol.fbs';
@@ -24,7 +23,7 @@ const cache = path.join(root, 'node_modules', '.cache', `flatc-${VERSION}`);
 const zip = path.join(cache, 'flatc.zip');
 await fetchVerified(URL, zip, ZIP_SHA256);
 const flatc = path.join(cache, 'flatc.exe');
-if (!fs.existsSync(flatc)) execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', cache]);
+if (!fs.existsSync(flatc)) extract(zip, cache);
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-protocol-'));
 try {

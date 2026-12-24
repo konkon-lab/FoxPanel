@@ -1,5 +1,5 @@
 // 下载识别文字要的运行库和字典的脚本(scripts/vendor-ocr.ts)里不联网的部分：地址的形式、每项都记着 sha256、
-// 该有的文件名单、已有文件的判断、名单以外的文件。下载本身用的是 components/_shared/download.ts，在 download.test.ts 里测。
+// 该有的文件名单、已有文件的判断。下载、核对和名单以外的文件在 fetch-verified.test.ts 里测。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { DICTS as DICT_FOLDER, READERS, RUNTIME as RUNTIME_PATH } from '../components/screen-translate/src/ocr-models.ts';
 import { DICTS, DIRECTML, LICENSES, nuspecVersion, ORT, PACKAGES, unpackedPresent, wanted } from '../scripts/vendor-ocr.ts';
-import { strays } from '../scripts/fetch-verified.ts';
 import { sha256 } from '../scripts/fetch-verified.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -84,17 +83,6 @@ test('已有的文件：解出的几个都在、sha256 都对得上才算有', (
     const real = { ...pkg, files: Object.fromEntries(Object.entries(pkg.files).map(([to, [from]]) => [to, [from, sha256(Buffer.from('not the real thing'))] as const])) };
     assert.equal(unpackedPresent(dir, real), true);
   }
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('名单以外的文件：不在名单里的都算，只差大小写的不算', () => {
-  const dir = temp();
-  const put = (file: string): void => {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), 'x');
-  };
-  for (const file of ['onnxruntime.dll', 'ONNXRUNTIME.PDB', 'dict/a.txt', 'dict/old.txt', 'notice.txt', 'onnxruntime.dll.part']) put(file);
-  assert.deepEqual(strays(dir, ['onnxruntime.dll', 'dict/A.txt', 'NOTICE.txt']).sort(), ['ONNXRUNTIME.PDB', 'dict/old.txt', 'onnxruntime.dll.part'].sort());
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -9,9 +9,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { download, type Wanted } from '../components/_shared/download.ts';
-import { systemProgram } from '../src/main/paths.ts';
-import { fetchVerified, sha256 } from './fetch-verified.ts';
+import { extract, fetchResumable, fetchVerified, runScript, sha256, type RemoteFile } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'tts');
@@ -20,7 +18,6 @@ const DLL = 'qwen.dll';
 const STAMP = 'build.json';   // vendor/tts 中记录构建所用的来源和选项
 const GH = 'https://github.com';
 const RAW = 'https://raw.githubusercontent.com';
-const MB = 1_048_576;
 
 // 源码：[仓库, 提交]。ggml 是引擎的计算库，提交是引擎的子模块指着的那一个
 type Source = 'engine' | 'ggml';
@@ -35,7 +32,7 @@ export const PATCHES: Readonly<Record<Source, string>> = {
 };
 
 // 构建工具：下载地址和内容
-export const TOOLS: Readonly<Record<'cmake' | 'ninja' | 'vulkan', Wanted & { url: string }>> = {
+export const TOOLS: Readonly<Record<'cmake' | 'ninja' | 'vulkan', RemoteFile>> = {
   cmake: {
     url: `${GH}/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-windows-x86_64.zip`,
     bytes: 56_581_138, sha256: 'bfe6eadb245dc8213e0d3feea316b520cb2aae92f5667ffd76059ba6b05c430c',
@@ -147,14 +144,11 @@ export function swap(fresh: string, dest: string, aside: string): void {
 
 // 下载一个工具并解开，返回它的文件夹；已解压的不重复处理
 async function tool(name: keyof typeof TOOLS, unpack: (file: string, dir: string) => void): Promise<string> {
-  const { url, ...want } = TOOLS[name];
-  const dir = path.join(cache, `${name}-${want.sha256.slice(0, 12)}`);
+  const from = TOOLS[name];
+  const dir = path.join(cache, `${name}-${from.sha256.slice(0, 12)}`);
   if (fs.existsSync(dir)) return dir;
-  const file = path.join(cache, path.basename(url));
-  if (!fs.existsSync(file) || sha256(fs.readFileSync(file)) !== want.sha256) {
-    console.log(`下载 ${path.basename(url)}(${Math.ceil(want.bytes / MB)} MB)`);
-    await download(file, [url], want, { fetch });
-  }
+  const file = path.join(cache, path.basename(from.url));
+  await fetchResumable(from, file);
   // 解压到临时文件夹，完成后重命名为最终名称
   const tmp = `${dir}.tmp`;
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -165,7 +159,6 @@ async function tool(name: keyof typeof TOOLS, unpack: (file: string, dir: string
   return dir;
 }
 
-const unzip = (file: string, dir: string): void => { execFileSync(systemProgram('tar.exe'), ['-xf', file, '-C', dir]); };
 // Vulkan SDK 的安装程序：只拷贝文件，不写注册表和环境变量
 const copySdk = (file: string, dir: string): void => {
   execFileSync(file, ['--root', dir, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1'], { windowsHide: true });
@@ -229,8 +222,8 @@ async function main(): Promise<void> {
   const ggml = source('ggml');
   const dll = compile({
     engine, ggml,
-    cmake: await tool('cmake', unzip),
-    ninja: await tool('ninja', unzip),
+    cmake: await tool('cmake', extract),
+    ninja: await tool('ninja', extract),
     vulkan: await tool('vulkan', copySdk),
   });
 
@@ -249,9 +242,4 @@ async function main(): Promise<void> {
   console.log(`vendor/tts 已就绪，用时 ${Math.round((Date.now() - started) / 1000)} 秒`);
 }
 
-if (path.resolve(process.argv[1] ?? '') === import.meta.filename) {
-  await main().catch((e: unknown) => {
-    console.error(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
-  });
-}
+await runScript(import.meta.filename, main);

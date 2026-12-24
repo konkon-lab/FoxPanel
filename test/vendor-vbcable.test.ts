@@ -1,13 +1,15 @@
 // 下载虚拟麦克风驱动包的脚本(scripts/vendor-vbcable.ts)里不联网的部分：地址、记着的字节数和 sha256、包里文件的名单、
-// 来源说明的内容、已有文件的判断、解出的文件和名单的比对、失败后的重试。下载本身用的是 components/_shared/download.ts，在 download.test.ts 里测。
+// 来源说明的内容、已有文件的判断、解出的文件和名单的比对、失败后的重试。下载和核对在 fetch-verified.test.ts 里测。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SETUP_FILE } from '../src/main/virtual-mic/cable-install.ts';
-import { ATTEMPTS, listed, mismatch, NOTICE, NOTICE_FILE, PACK, PACKAGE, PAUSE_MS, PRODUCT_URL, retrying, SETUP, TERMS_URL, unpackedPresent, wanted } from '../scripts/vendor-vbcable.ts';
-import { sha256, strays } from '../scripts/fetch-verified.ts';
+import { ATTEMPTS, extractPack, mismatch, NOTICE, NOTICE_FILE, PACK, PACKAGE, PAUSE_MS, PRODUCT_URL, retrying, SETUP, TERMS_URL, unpackedPresent, wanted } from '../scripts/vendor-vbcable.ts';
+import { listed, sha256, strays } from '../scripts/fetch-verified.ts';
+import { systemProgram } from '../src/main/paths.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -79,6 +81,22 @@ test('解出的文件和名单的比对：多出的、缺的都列出来，子�
   fs.writeFileSync(path.join(dir, 'new.sys'), 'x');
   assert.deepEqual(mismatch(listed(dir), PACKAGE), { extra: ['new.sys', 'sub/readme.txt'], missing: ['readme.txt'] });
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('解压驱动包：先清空目标文件夹；包里的文件与名单不一致、内容的 sha256 不一致时抛出异常', t => {
+  const dir = temp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const zip = path.join(dir, 'pack.zip');
+  const out = path.join(dir, 'out');
+  fs.writeFileSync(path.join(dir, 'a.sys'), 'a');
+  fs.writeFileSync(path.join(dir, 'b.inf'), 'b');
+  execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', dir, 'a.sys', 'b.inf']);
+  fs.mkdirSync(out);
+  fs.writeFileSync(path.join(out, 'old.sys'), 'x');
+  extractPack(zip, out, { ...PACKAGE, files: { 'a.sys': sha256('a'), 'b.inf': sha256('b') } });
+  assert.deepEqual(listed(out), ['a.sys', 'b.inf']);
+  assert.throws(() => extractPack(zip, out, { ...PACKAGE, files: { 'a.sys': sha256('a'), 'c.cat': sha256('c') } }), /名单里没有的：b\.inf\n {2}包里没有的：c\.cat/);
+  assert.throws(() => extractPack(zip, out, { ...PACKAGE, files: { 'a.sys': sha256('a'), 'b.inf': sha256('x') } }), /sha256 不一致：pack\.zip 里的 b\.inf/);
 });
 
 test('重试：失败后等一会儿再做，成功就返回，次数用完时抛出最后一次的异常', async () => {

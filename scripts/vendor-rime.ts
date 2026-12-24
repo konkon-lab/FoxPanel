@@ -2,16 +2,14 @@
 // librime 官方 Windows 版的 rime.dll、librime 依赖包里的 OpenCC 简繁数据、四叶草拼音方案(含 THUOCL 和搜狗网络流行新词词库)、
 // jaroomaji 日语罗马字方案(mozc、JMdict、KANJIDIC2 词库)、easy_en 英文单词方案、rime-prelude 的标点和按键配置，
 // libhangul 的韩文汉字词库(hanja.txt)，以及各项目的许可证(含 rime.dll 里静态带着的插件和依赖库的)。
-// 发布包和许可证下载后核对 sha256，不一致时报错并退出；方案和词库的单个文件按完整的提交号取。
+// 方案和词库的单个文件按完整的提交号取；发布包、方案、词库核对字节数和 sha256，许可证核对 sha256，不一致时报错并退出。
 // 同一版本 librime 的 C 头文件和许可证放到 vendor/librime(纳入 git，scripts/gen-rime.ts 据此生成函数表)，已有且一致时不下载。
 // 用法：node scripts/vendor-rime.ts
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { systemProgram } from '../src/main/paths.ts';
-import { fetchVerified, requestOf, verify } from './fetch-verified.ts';
+import { extract, fetchResumable, fetchVerified, runScript, type RemoteFile } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'rime');
@@ -31,20 +29,43 @@ const LIBHANGUL = '23d2cd9d10d516d523d60c562dbcc7ea08139a09';
 const GH = 'https://github.com';
 const RAW = 'https://raw.githubusercontent.com';
 
-// 三个发布包：[地址, sha256]
-export const SOURCES: Readonly<Record<'librime' | 'deps' | 'clover', readonly [string, string]>> = {
-  librime: [`${GH}/rime/librime/releases/download/${LIBRIME}/rime-${LIBRIME_BUILD}-Windows-msvc-x64.7z`, '7478c7caa4ff6b37de86daba1f7ce4a994a4f5ba24872a820fb2b3a9b01fed15'],
-  deps: [`${GH}/rime/librime/releases/download/${LIBRIME}/rime-deps-${LIBRIME_BUILD}-Windows-msvc-x64.7z`, '9ef5608d8a54ff52bbad7a9b4128de42b232f8e3dd1f5fd3bff42a0b1bacd7e8'],
-  clover: [`${GH}/fkxxyz/rime-cloverpinyin/releases/download/${CLOVER}/clover.schema-${CLOVER}.zip`, '327d6a6f9a67772440199ce4961ddae0aba40078285122d327584ff116fd478b'],
+// 三个发布包
+export const SOURCES: Readonly<Record<'librime' | 'deps' | 'clover', RemoteFile>> = {
+  librime: {
+    url: `${GH}/rime/librime/releases/download/${LIBRIME}/rime-${LIBRIME_BUILD}-Windows-msvc-x64.7z`,
+    bytes: 7_428_809, sha256: '7478c7caa4ff6b37de86daba1f7ce4a994a4f5ba24872a820fb2b3a9b01fed15',
+  },
+  deps: {
+    url: `${GH}/rime/librime/releases/download/${LIBRIME}/rime-deps-${LIBRIME_BUILD}-Windows-msvc-x64.7z`,
+    bytes: 3_622_532, sha256: '9ef5608d8a54ff52bbad7a9b4128de42b232f8e3dd1f5fd3bff42a0b1bacd7e8',
+  },
+  clover: {
+    url: `${GH}/fkxxyz/rime-cloverpinyin/releases/download/${CLOVER}/clover.schema-${CLOVER}.zip`,
+    bytes: 14_025_144, sha256: '327d6a6f9a67772440199ce4961ddae0aba40078285122d327584ff116fd478b',
+  },
 };
-// 直接下载的单个文件：[仓库, 版本, 仓库里的路径, 保存到 vendor/rime 下的路径]
-const FILES: readonly (readonly [string, string, string, string])[] = [
-  ...['default.yaml', 'key_bindings.yaml', 'punctuation.yaml', 'symbols.yaml'].map(f => ['rime/rime-prelude', PRELUDE, f, `data/${f}`] as const),
-  ...['schema', 'dict', 'user.dict', 'kana_kigou.dict', 'mozc.dict', 'mozcemoji.dict', 'jmdict.dict', 'kanjidic2.dict']
-    .map(f => ['lazyfoxchan/rime-jaroomaji', JAROOMAJI, `jaroomaji.${f}.yaml`, `data/jaroomaji.${f}.yaml`] as const),
-  ...['easy_en.schema.yaml', 'easy_en.dict.yaml'].map(f => ['BlindingDark/rime-easy-en', EASY_EN, f, `data/${f}`] as const),
-  ['libhangul/libhangul', LIBHANGUL, 'data/hanja/hanja.txt', 'hanja.txt'],
-];
+
+const prelude = (name: string): string => `${RAW}/rime/rime-prelude/${PRELUDE}/${name}`;
+const jaroomaji = (name: string): string => `${RAW}/lazyfoxchan/rime-jaroomaji/${JAROOMAJI}/${name}`;
+const easyEn = (name: string): string => `${RAW}/BlindingDark/rime-easy-en/${EASY_EN}/${name}`;
+// 直接下载的方案和词库文件，按保存到 vendor/rime 下的路径登记
+export const FILES: Readonly<Record<string, RemoteFile>> = {
+  'data/default.yaml': { url: prelude('default.yaml'), bytes: 1_593, sha256: '0628ada16651d56c4cdfcb8e45ddba23d4d585cc8be0580a62c4e077c0bcc141' },
+  'data/key_bindings.yaml': { url: prelude('key_bindings.yaml'), bytes: 3_117, sha256: 'ee2476598b4cae89068b823868196eb07b5f72007a600814fe5804b39008b3ed' },
+  'data/punctuation.yaml': { url: prelude('punctuation.yaml'), bytes: 2_107, sha256: 'd6f89592149098f0a2d0ed3e5c83f49adb6226cdf1d967b0bc0d293f4e5c496a' },
+  'data/symbols.yaml': { url: prelude('symbols.yaml'), bytes: 28_473, sha256: '6d08969525bd66c67abf1791c99928079356bd0e673386c49c1959d2a52fdbba' },
+  'data/jaroomaji.schema.yaml': { url: jaroomaji('jaroomaji.schema.yaml'), bytes: 21_454, sha256: 'c5602acc778686861f200d397259d0c93cacc2cbfc98391d33c10471c6cbbbd8' },
+  'data/jaroomaji.dict.yaml': { url: jaroomaji('jaroomaji.dict.yaml'), bytes: 345, sha256: 'bd7053825bb00e7a4839a3aed3f14ffa5ddb847553d802068a0e9a1ec1744f1e' },
+  'data/jaroomaji.user.dict.yaml': { url: jaroomaji('jaroomaji.user.dict.yaml'), bytes: 1_239, sha256: '4986e940ccff1760a1700f24e52cea5f0369e5eeeef40c364fe676e797d2a631' },
+  'data/jaroomaji.kana_kigou.dict.yaml': { url: jaroomaji('jaroomaji.kana_kigou.dict.yaml'), bytes: 13_545, sha256: 'b615f1b902e60953516c9212e2d8a8c18b92c65e74bacc21e854d4dc65c1fc32' },
+  'data/jaroomaji.mozc.dict.yaml': { url: jaroomaji('jaroomaji.mozc.dict.yaml'), bytes: 70_133_667, sha256: '5bfcd8c81e89d4c6d4dfed6468988f51f4d1ce1537c14fbb9110dcc880f8209a' },
+  'data/jaroomaji.mozcemoji.dict.yaml': { url: jaroomaji('jaroomaji.mozcemoji.dict.yaml'), bytes: 304_812, sha256: 'fd03c26ab280c7140c9f54f1c572dab81d4ae98779904ce666278b888a8ff7bb' },
+  'data/jaroomaji.jmdict.dict.yaml': { url: jaroomaji('jaroomaji.jmdict.dict.yaml'), bytes: 18_115_247, sha256: '7be22cbe0352cc236630f5c3df94d2d84e1cdb9b77812faf0c75420f76ea19a5' },
+  'data/jaroomaji.kanjidic2.dict.yaml': { url: jaroomaji('jaroomaji.kanjidic2.dict.yaml'), bytes: 685_848, sha256: '6433cd8c4706f285e18e7b59b0e375e905a31f98001135ce8cb8d6a2c0afaf30' },
+  'data/easy_en.schema.yaml': { url: easyEn('easy_en.schema.yaml'), bytes: 1_359, sha256: '34fad4619104f2f6ddd2571b650f6f9b4090cef17e60eb2ba957d9eb439f89e7' },
+  'data/easy_en.dict.yaml': { url: easyEn('easy_en.dict.yaml'), bytes: 14_566_541, sha256: '4f039026b2746fa9b0d4d7a248cdf866b64609dca2317708f04e9e68ac7d868a' },
+  'hanja.txt': { url: `${RAW}/libhangul/libhangul/${LIBHANGUL}/data/hanja/hanja.txt`, bytes: 6_452_537, sha256: 'b1004034589f1357daaea3534a6136f6b5ef825afa8779886b20f0b7908bbe3b' },
+};
 // librime 的许可证：[地址, sha256]
 const LIBRIME_LICENSE = [`${RAW}/rime/librime/${LIBRIME}/LICENSE`, 'f67d27a6d2d586fcfed4b4c886a83747095396a39b6641e18e855086be2ec400'] as const;
 // librime 的 C 头文件和许可证：保存到 vendor/librime 下的文件名 → [地址, sha256]
@@ -57,12 +78,12 @@ export const HEADERS: Readonly<Record<string, readonly [string, string]>> = {
 export const LICENSES: Readonly<Record<string, readonly [string, string]>> = {
   'librime.txt': LIBRIME_LICENSE,
   'rime-cloverpinyin.txt': [`${RAW}/fkxxyz/rime-cloverpinyin/${CLOVER}/LICENSE`, 'e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118'],
-  'rime-prelude.txt': [`${RAW}/rime/rime-prelude/${PRELUDE}/LICENSE`, 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'],
+  'rime-prelude.txt': [prelude('LICENSE'), 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'],
   'OpenCC.txt': [`${RAW}/BYVoid/OpenCC/ver.1.1.9/LICENSE`, 'b534e465949558eec2597b04f5092b5e161236a68dfbfd04d547592ac3964308'],
   'THUOCL.txt': [`${RAW}/thunlp/THUOCL/master/LICENSE`, 'db4b8cca414db4cf487b933d07a0514f77caf44f9f3d392f2bc9d7ba0d511c58'],
-  'rime-jaroomaji.txt': [`${RAW}/lazyfoxchan/rime-jaroomaji/${JAROOMAJI}/LICENSE`, '1ad7585641ef7b7f3468b2b954c281061b7c35a470efe63d07b9b35627bda662'],
+  'rime-jaroomaji.txt': [jaroomaji('LICENSE'), '1ad7585641ef7b7f3468b2b954c281061b7c35a470efe63d07b9b35627bda662'],
   'mozc.txt': [`${RAW}/google/mozc/master/LICENSE`, '44cdd923b91ea9199293abecc2762c70c87dbf1e581c027a94c416368d1a648c'],
-  'rime-easy-en.txt': [`${RAW}/BlindingDark/rime-easy-en/${EASY_EN}/LICENSE`, 'e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118'],
+  'rime-easy-en.txt': [easyEn('LICENSE'), 'e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118'],
   // rime.dll 里静态带着的插件和依赖库(依赖库的版本是 librime 依赖包里的)
   'librime-lua.txt': [`${RAW}/hchunhui/librime-lua/${LIBRIME_LUA}/LICENSE`, 'c6bd4f58b13ae9d45c5e53adddeea5049114a25862797c6c6f64920431eea249'],
   // librime-octagram 的许可证文件是 GPL 第 3 版全文；LGPL-3.0 的几份数据引用的 GPL 也是这一份
@@ -85,22 +106,6 @@ const JMDICT_NOTICE = [
   'https://creativecommons.org/licenses/by-sa/4.0/legalcode',
   '',
 ].join('\n');
-
-// 下载一个文件；给了 sha256 就核对，对不上不写文件
-async function download(url: string, file: string, want?: string): Promise<void> {
-  const request = requestOf(url);
-  const res = await fetch(request.url, { headers: request.headers });
-  if (!res.ok) throw new Error(`下载失败 ${res.status}：${url}`);
-  const data = Buffer.from(await res.arrayBuffer());
-  if (want !== undefined) verify(url, data, want);
-  fs.writeFileSync(file, data);
-}
-
-// Windows 自带的 bsdtar 可解压 7z 和 zip
-function extract(archive: string, to: string): void {
-  fs.mkdirSync(to, { recursive: true });
-  execFileSync(systemProgram('tar.exe'), ['-xf', archive, '-C', to]);
-}
 
 // hanja.txt 开头的 # 注释为其 BSD 许可证
 export function hanjaLicense(text: string): string {
@@ -128,16 +133,16 @@ async function main(): Promise<void> {
     fs.mkdirSync(data, { recursive: true });
     fs.mkdirSync(licenses);
 
-    for (const [name, [url, hash]] of Object.entries(SOURCES)) {
-      const file = path.join(tmp, path.basename(url));
-      await download(url, file, hash);
+    for (const [name, source] of Object.entries(SOURCES)) {
+      const file = path.join(tmp, path.basename(source.url));
+      await fetchResumable(source, file);
       extract(file, path.join(tmp, name));
     }
     fs.copyFileSync(path.join(tmp, 'librime', 'dist', 'lib', 'rime.dll'), path.join(out, 'rime.dll'));
     fs.cpSync(path.join(tmp, 'deps', 'share', 'opencc'), path.join(data, 'opencc'), { recursive: true });
     fs.cpSync(path.join(tmp, 'clover'), data, { recursive: true });
 
-    for (const [repo, ref, from, to] of FILES) await download(`${RAW}/${repo}/${ref}/${from}`, path.join(out, to));
+    for (const [f, source] of Object.entries(FILES)) await fetchResumable(source, path.join(out, f));
     for (const [f, [url, hash]] of Object.entries(LICENSES)) await fetchVerified(url, path.join(licenses, f), hash);
     fs.copyFileSync(path.join(tmp, 'deps', ...DARTS_LICENSE), path.join(licenses, 'darts-clone.txt'));
     const luaHeader = path.join(tmp, 'lua.h');
@@ -155,4 +160,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (path.resolve(process.argv[1] ?? '') === import.meta.filename) await main();
+await runScript(import.meta.filename, main);

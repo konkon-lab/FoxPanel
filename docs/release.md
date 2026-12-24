@@ -168,11 +168,12 @@ npm 包的许可证全文：
   - librime、rime-cloverpinyin、rime-prelude、OpenCC、THUOCL、rime-jaroomaji、mozc、rime-easy-en 各一个文件，另有 JMdict / KANJIDIC2 的说明(CC BY-SA 4.0)和从 `hanja.txt` 开头注释取出的 libhangul 许可证。
   - `rime.dll` 里静态带着的插件和库(插件的提交写在 librime 发布包的 `version-info.txt` 里，库的版本是依赖包里的)：librime-lua、librime-predict、glog、leveldb、marisa-trie、yaml-cpp、Boost 各一个文件；`darts-clone.txt` 取自 librime 的依赖包；`Lua.txt` 取自 Lua 5.4.8 的 `lua.h` 末尾的注释。
   - `GPL-3.0.txt` 是 librime-octagram 的许可证文件(GPL 第 3 版全文)，LGPL-3.0 的三份数据引用的 GPL 也是这一份。
-- 三个发布包和每个许可证文件下载后核对脚本里记着的 sha256，不一致时报错退出(报错里有下载到的值)；方案和词库的单个文件按完整的提交号取。换版本时把新的 sha256 写进脚本。
+- 方案和词库的单个文件按完整的提交号取。三个发布包和这些文件下载后核对脚本里记着的字节数和 sha256，许可证核对 sha256，不一致时报错退出(许可证的报错里有下载到的值)。换版本时把新的字节数和 sha256 写进脚本。
+- 三个发布包和方案、词库的下载不限总时长，30 秒没有回应或数据时算中断，从断点续传(与程序下载模型所用的代码相同，`components/_shared/download.ts`)。
 - 压缩包用 Windows 自带的 `tar.exe` 解(能解 7z 和 zip)。
 - 全部内容在临时目录中准备完毕，均成功后才整体替换 `vendor/rime/`；中途失败时 `vendor/rime/` 保持原样。
 - librime 的两个 C 头文件和许可证按同一个版本标签取，放在 `vendor/librime/`(提交在仓库里)，核对脚本里记着的 sha256，已有且一致的不下载；`test/vendor-rime.test.ts` 核对仓库里的文件。
-- 换 librime 的版本：改脚本里的 `LIBRIME`、`LIBRIME_BUILD`、插件的提交和各项 sha256，运行 `npm run vendor:rime` 和 `node scripts/gen-rime.ts`，再跑 `node --test test/rime-abi.test.ts test/vendor-rime.test.ts`。
+- 换 librime 的版本：改脚本里的 `LIBRIME`、`LIBRIME_BUILD`、插件的提交、发布包的字节数和各项 sha256，运行 `npm run vendor:rime` 和 `node scripts/gen-rime.ts`，再跑 `node --test test/rime-abi.test.ts test/vendor-rime.test.ts`。
 
 这些文件怎么用见 [输入法](input-method.md)。
 
@@ -204,7 +205,7 @@ npm 包的许可证全文：
 | `licenses/`、`NOTICE.txt` | ONNX Runtime 的许可证和它带着的第三方代码的声明、DirectML 的许可条款和第三方代码的声明(都取自各自的包)、Apache 许可证第 2 版全文(字典和识别模型的)，各项的来源 |
 
 - 两个包按版本号取(约 12 MB、193 MB)，核对字节数和 sha256，下好的留在 `node_modules/.cache/foxpanel-ocr`；用 Windows 自带的 `tar.exe` 解压所需的几个文件，核对包里 `.nuspec` 写的版本号，解出的每个文件再各对一次 sha256。`vendor/ocr/` 里已存在且一致的不重复解压。
-- 字典和 Apache 许可证按 PaddleOCR 仓库的完整提交号取，下载后核对 sha256(`scripts/fetch-verified.ts`)。
+- 字典和 Apache 许可证按 PaddleOCR 仓库的完整提交号取，下载后核对 sha256。
 - 全部备齐后，`vendor/ocr/` 里名单以外的文件予以删除：这个文件夹整个进安装包。
 - 识别模型(检测模型和各种文字的识别模型，一组约 18–139 MB)不在这里，由用户在组件详情的「模型文件」一节下载到数据文件夹，文件名、字节数、sha256、地址在 `components/screen-translate/src/ocr-models.ts`。
 - `onnxruntime.dll` 依赖 Visual C++ 运行库的 `MSVCP140.dll`、`MSVCP140_1.dll`、`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`，脚本不下载它们，安装包也不带：机器上没装 Visual C++ 2015–2022 运行库(x64)时运行库加载不了，组件详情的「模型文件」一节写着原因。

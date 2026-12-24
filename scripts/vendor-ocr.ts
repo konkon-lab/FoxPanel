@@ -4,12 +4,9 @@
 // 字典和许可证按完整的提交号取，对 sha256。vendor/ocr 里已经有、内容对得上的不重下。全部备齐后，名单以外的文件删掉。
 // 用法：node scripts/vendor-ocr.ts
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { download, type Wanted } from '../components/_shared/download.ts';
-import { systemProgram } from '../src/main/paths.ts';
-import { fetchVerified, sha256, strays } from './fetch-verified.ts';
+import { extract, fetchResumable, fetchVerified, matches, removeStrays, runScript, verify, type RemoteFile } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'ocr');
@@ -22,8 +19,7 @@ export const DIRECTML = '1.15.4';                                   // DirectML 
 const PADDLEOCR = 'b03f46425e8ff4442b268ce449e3eef758146cd4';       // PaddleOCR 仓库的提交(标签 v3.7.0)
 
 // 一个要下载的 NuGet 包(zip 格式)
-export interface Package extends Wanted {
-  url: string;
+export interface Package extends RemoteFile {
   version: string;
   nuspec: string;                                                    // 包里的说明文件，里面写着版本号
   files: Readonly<Record<string, readonly [string, string]>>;        // 要解出的文件：保存到 vendor/ocr 下的路径 → [包里的路径, sha256]
@@ -106,9 +102,6 @@ export function wanted(): string[] {
   return [...PACKAGES.flatMap(p => Object.keys(p.files)), ...Object.keys(DICTS).map(name => `dict/${name}`), ...Object.keys(LICENSES).map(name => `licenses/${name}`), 'NOTICE.txt'];
 }
 
-// 这个位置上的文件内容对不对得上 sha256
-const matches = (file: string, hash: string): boolean => fs.existsSync(file) && sha256(fs.readFileSync(file)) === hash;
-
 // 一个包所需的文件在 dir 中是否齐全且内容一致
 export function unpackedPresent(dir: string, pkg: Package): boolean {
   return Object.entries(pkg.files).every(([to, [, hash]]) => matches(path.join(dir, to), hash));
@@ -117,21 +110,15 @@ export function unpackedPresent(dir: string, pkg: Package): boolean {
 // 下载一个包(缓存中已有且一致的不重复下载)，解压所需的文件到 vendor/ocr；版本号、哪个文件的 sha256 对不上时抛出异常
 async function unpack(pkg: Package): Promise<void> {
   const zip = path.join(cache, path.basename(pkg.url));
-  if (!(fs.existsSync(zip) && fs.statSync(zip).size === pkg.bytes && matches(zip, pkg.sha256))) {
-    fs.rmSync(zip, { force: true });
-    console.log(`下载 ${pkg.url}`);
-    await download(zip, [pkg.url], pkg, { fetch });
-  }
+  await fetchResumable(pkg, zip);
   const out = path.join(cache, 'unpacked');
   fs.rmSync(out, { recursive: true, force: true });
-  fs.mkdirSync(out, { recursive: true });
-  execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', out, pkg.nuspec, ...Object.values(pkg.files).map(([from]) => from)]);
+  extract(zip, out, [pkg.nuspec, ...Object.values(pkg.files).map(([from]) => from)]);
   const version = nuspecVersion(fs.readFileSync(path.join(out, pkg.nuspec), 'utf8'));
   if (version !== pkg.version) throw new Error(`${path.basename(zip)} 里的版本号是 ${version}，不是 ${pkg.version}`);
   for (const [to, [from, hash]] of Object.entries(pkg.files)) {
     const data = fs.readFileSync(path.join(out, from));
-    const got = sha256(data);
-    if (got !== hash) throw new Error(`sha256 不一致：${path.basename(zip)} 里的 ${from}\n  记下的 ${hash}\n  解出的 ${got}`);
+    verify(`${path.basename(zip)} 里的 ${from}`, data, hash);
     fs.mkdirSync(path.dirname(path.join(dest, to)), { recursive: true });
     fs.writeFileSync(path.join(dest, to), data);
   }
@@ -146,17 +133,8 @@ async function main(): Promise<void> {
   for (const [name, [url, hash]] of Object.entries(DICTS)) await fetchVerified(url, path.join(dest, 'dict', name), hash);
   for (const [name, [url, hash]] of Object.entries(LICENSES)) await fetchVerified(url, path.join(dest, 'licenses', name), hash);
   fs.writeFileSync(path.join(dest, 'NOTICE.txt'), NOTICE);
-  // 整个文件夹进安装包：只留名单里的文件
-  for (const stray of strays(dest, wanted())) {
-    fs.rmSync(path.join(dest, stray));
-    console.log(`已删除 ${stray}`);
-  }
+  removeStrays(dest, wanted());
   console.log('vendor/ocr 已就绪');
 }
 
-if (path.resolve(process.argv[1] ?? '') === import.meta.filename) {
-  await main().catch((e: unknown) => {
-    console.error(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
-  });
-}
+await runScript(import.meta.filename, main);
