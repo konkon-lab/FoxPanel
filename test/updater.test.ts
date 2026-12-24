@@ -20,10 +20,11 @@ class FakeAutoUpdater extends EventEmitter {
   autoInstallOnAppQuit = true;
   allowPrerelease = false;
   download: () => Promise<void> = () => Promise.resolve();
+  background: Promise<void> | null = null;   // 检查时开始的后台下载；null = 没有开始
 
-  checkForUpdates(): Promise<void> {
+  checkForUpdates(): Promise<{ downloadPromise: Promise<void> | null }> {
     calls.push('check');
-    return Promise.resolve();
+    return Promise.resolve({ downloadPromise: this.background });
   }
 
   downloadUpdate(): Promise<void> {
@@ -127,6 +128,30 @@ test('下载失败：没发 error 事件的也给失败状态，记成 warn；�
   assert.equal(r.logs.at(-1), 'warn update error: Error: sha512 mismatch');
   await r.updater.check();
   assert.deepEqual(calls, ['download', 'check']);
+});
+
+test('后台下载：检查不等待它结束；失败时只报告一次，没有未处理的拒绝', async t => {
+  const unhandled: unknown[] = [];
+  const listen = (e: unknown): void => { unhandled.push(e); };
+  process.on('unhandledRejection', listen);
+  t.after(() => process.off('unhandledRejection', listen));
+  // evented：更新源在拒绝之前是否发 error 事件
+  for (const evented of [true, false]) {
+    const r = rig(t);
+    r.updater.configure({ ...DEFAULT_APP, autoDownload: true, prerelease: false });
+    let fail: (e: Error) => void = () => undefined;
+    auto.background = new Promise<void>((_resolve, reject) => { fail = reject; });
+    await r.updater.check();
+    auto.emit('update-available', { version: '1.2.0' });
+    assert.deepEqual(r.updater.state, { state: 'downloading', release: BARE, percent: 0 });
+    const error = new Error('connection reset');
+    if (evented) auto.emit('error', error);
+    fail(error);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(r.states.slice(1), [{ state: 'error', message: 'Error: connection reset' }]);
+    assert.deepEqual(r.logs.slice(1), ['warn update error: Error: connection reset']);
+  }
+  assert.deepEqual(unhandled, []);
 });
 
 test('下载进度：仅在下载中更新；下载失败或完成后迟到的进度不改变状态', t => {

@@ -24,7 +24,7 @@ export interface UpdateSource {
   on(event: 'update-available' | 'update-downloaded', fn: (info: SourceRelease) => void): unknown;
   on(event: 'download-progress', fn: (progress: { percent: number }) => void): unknown;
   on(event: 'error', fn: (e: Error) => void): unknown;
-  checkForUpdates(): Promise<unknown>;
+  checkForUpdates(): Promise<{ readonly downloadPromise?: Promise<unknown> | null } | null>;   // downloadPromise：后台下载的结果，没有开始后台下载时缺失或为 null
   downloadUpdate(): Promise<unknown>;
   quitAndInstall(): void;
 }
@@ -90,12 +90,15 @@ export class Updater {
     this.deps.emit(s);
   }
 
-  // 检查一次；开发版或未配置更新源时仅更新状态，下载中和已下载时不检查
+  // 检查一次，不等待由此开始的后台下载；开发版或未配置更新源时仅更新状态，下载中和已下载时不检查
   async check(): Promise<void> {
     if (!this.deps.packaged) return this.set({ state: 'dev' });
     if (!fs.existsSync(this.deps.feedFile)) return this.set({ state: 'unconfigured' });
     if (this.state.state === 'downloading' || this.state.state === 'downloaded') return;
-    await this.attempt(() => this.deps.source.checkForUpdates());
+    await this.attempt(async () => {
+      const download = (await this.deps.source.checkForUpdates())?.downloadPromise;
+      if (download) void this.attempt(() => download);
+    });
   }
 
   // 下载已发现的新版本；其他状态下不执行任何操作
