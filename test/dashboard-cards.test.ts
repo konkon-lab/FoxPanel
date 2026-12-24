@@ -10,7 +10,7 @@ const CARD = { title: '翻译', keys: ['target'] };
 
 test('快捷设置卡：keys 是组件的设置项；没写的项用默认值', () => {
   assert.deepEqual(readCard(CARD, SETTINGS), { ...CARD, area: 'left', order: 0, link: false, grow: false });
-  const full = { title: { 'zh-Hans': '翻译', en: 'Translation' }, keys: [], area: 'right', order: -1.5, toggle: '朗读前翻译', link: true, grow: true };
+  const full = { title: { 'zh-Hans': '翻译', en: 'Translation' }, keys: [], area: 'right', order: -1.5, toggle: '发送前翻译', link: true, grow: true };
   assert.deepEqual(readCard({ ...full, note: 1 }, SETTINGS), full);
   for (const raw of [
     undefined, null, [], 'x', {}, { title: '翻译' }, { keys: ['target'] }, { ...CARD, title: 1 }, { ...CARD, keys: 'target' }, { ...CARD, keys: ['nope'] }, { ...CARD, keys: [1] },

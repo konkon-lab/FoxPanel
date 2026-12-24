@@ -8,11 +8,11 @@
     "ko": "의존성 관리"
   },
   "description": {
-    "zh-Hans": "所有组件的版本、来源和依赖",
-    "zh-Hant": "所有元件的版本、來源和相依",
-    "ja": "全コンポーネントのバージョン・入手元・依存",
-    "en": "Versions, sources and dependencies of all components",
-    "ko": "모든 컴포넌트의 버전·출처·의존"
+    "zh-Hans": "查看和更换组件的版本，移除组件",
+    "zh-Hant": "檢視和更換元件的版本，移除元件",
+    "ja": "コンポーネントのバージョンの確認と変更、コンポーネントの削除",
+    "en": "View and change component versions, and remove components",
+    "ko": "컴포넌트의 버전을 확인하고 변경하며, 컴포넌트를 제거합니다"
   },
   "version": "1.3.4",
   "author": "yanuo",

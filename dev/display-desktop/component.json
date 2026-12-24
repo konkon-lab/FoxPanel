@@ -56,8 +56,8 @@
             "en": "Panels shown at once"
           },
           "hint": {
-            "zh-Hans": "打开的面板超过此数量时，仅显示组件顺序靠前的面板",
-            "en": "When more panels are open than this, only the ones earlier in the component order are shown"
+            "zh-Hans": "打开的面板超过此数量时，优先显示快捷面板 1、2，其余按组件顺序显示",
+            "en": "When more panels are open than this, quick panels 1 and 2 are shown first, then the others in component order"
           },
           "default": 8,
           "min": 4,

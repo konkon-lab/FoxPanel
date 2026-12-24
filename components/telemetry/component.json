@@ -60,11 +60,11 @@
             "ko": "오류 및 충돌 요약 전송"
           },
           "hint": {
-            "zh-Hans": "发送错误类型、代码位置和程序退出情况，不含日志原文。",
-            "zh-Hant": "傳送錯誤類型、程式碼位置和程式結束情況，不含記錄原文。",
-            "ja": "エラー種別、コード位置、アプリの終了状況を送信します。ログ原文は含みません。",
-            "en": "Sends error types, code locations and how the app exited. Raw logs are not included.",
-            "ko": "오류 유형, 코드 위치, 앱 종료 상태를 전송합니다. 원본 로그는 포함하지 않습니다."
+            "zh-Hans": "发送错误类型、代码位置、相关组件及其版本和程序退出情况，不含日志原文。",
+            "zh-Hant": "傳送錯誤類型、程式碼位置、相關元件及其版本和程式結束情況，不含日誌原文。",
+            "ja": "エラー種別、コード位置、関連するコンポーネントとそのバージョン、アプリの終了状況を送信します。ログ原文は含みません。",
+            "en": "Sends error types, code locations, the related component and its version, and how the app exited. Raw logs are not included.",
+            "ko": "오류 유형, 코드 위치, 관련 컴포넌트와 해당 버전, 앱 종료 상태를 전송합니다. 원본 로그는 포함하지 않습니다."
           },
           "default": true
         }

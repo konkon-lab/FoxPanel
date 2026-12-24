@@ -8,11 +8,11 @@
     "ko": "음성 합성"
   },
   "description": {
-    "zh-Hans": "发送时朗读译文，播放到选定设备或送入虚拟麦克风；合成由所选的合成服务完成",
-    "zh-Hant": "傳送時朗讀譯文，播放到選定的裝置或送入虛擬麥克風；合成由所選的合成服務完成",
-    "ja": "送信時に訳文を読み上げ、選択したデバイスで再生するか仮想マイクに送ります。合成は選択した合成サービスが行います",
-    "en": "Reads the translation aloud when sending and plays it on the selected device or sends it into the virtual microphone; synthesis is done by the chosen provider",
-    "ko": "보낼 때 번역문을 읽어 주고 선택한 장치로 재생하거나 가상 마이크로 보냅니다. 합성은 선택한 합성 서비스가 수행합니다"
+    "zh-Hans": "朗读键盘发送的内容(已翻译时朗读译文)，播放到选定设备或送入虚拟麦克风；合成由所选的合成服务完成",
+    "zh-Hant": "朗讀鍵盤傳送的內容(已翻譯時朗讀譯文)，播放到選定的裝置或送入虛擬麥克風；合成由所選的合成服務完成",
+    "ja": "キーボードが送信した内容(翻訳済みの場合は訳文)を読み上げ、選択したデバイスで再生するか仮想マイクに送ります。合成は選択した合成サービスが行います",
+    "en": "Reads aloud what the keyboard sends (the translation if there is one) and plays it on the selected device or sends it into the virtual microphone; synthesis is done by the chosen provider",
+    "ko": "키보드가 보낸 내용(번역된 경우 번역문)을 읽어 주고 선택한 장치로 재생하거나 가상 마이크로 보냅니다. 합성은 선택한 합성 서비스가 수행합니다"
   },
   "version": "1.1.1",
   "author": "yanuo",

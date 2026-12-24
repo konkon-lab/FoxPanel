@@ -199,7 +199,7 @@
       "keys": ["provider", "target"],
       "area": "right",
       "order": 10,
-      "toggle": { "zh-Hans": "朗读前翻译", "zh-Hant": "朗讀前翻譯", "ja": "読み上げ前に翻訳", "en": "Translate before speaking", "ko": "읽기 전에 번역" }
+      "toggle": { "zh-Hans": "发送前翻译", "zh-Hant": "傳送前翻譯", "ja": "送信前に翻訳", "en": "Translate before sending", "ko": "보내기 전에 번역" }
     }
   }
 }

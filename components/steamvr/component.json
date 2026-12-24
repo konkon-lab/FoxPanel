@@ -98,11 +98,11 @@
                 "ko": "동시에 표시할 패널 수"
               },
               "hint": {
-                "zh-Hans": "打开的面板超过此数量时，仅显示组件顺序靠前的面板",
-                "zh-Hant": "開啟的面板超過此數量時，僅顯示元件順序靠前的面板",
-                "ja": "開いているパネルがこの数を超えると、コンポーネントの順序が前のものだけ表示します",
-                "en": "When more panels are open than this, only the ones earlier in the component order are shown",
-                "ko": "열려 있는 패널이 이 수보다 많으면 컴포넌트 순서가 앞선 것만 표시합니다"
+                "zh-Hans": "打开的面板超过此数量时，优先显示快捷面板 1、2，其余按组件顺序显示",
+                "zh-Hant": "開啟的面板超過此數量時，優先顯示快捷面板 1、2，其餘按元件順序顯示",
+                "ja": "開いているパネルがこの数を超えると、クイックパネル 1・2 を優先し、残りはコンポーネントの順に表示します",
+                "en": "When more panels are open than this, quick panels 1 and 2 are shown first, then the others in component order",
+                "ko": "열려 있는 패널이 이 수보다 많으면 빠른 패널 1·2를 우선 표시하고, 나머지는 컴포넌트 순서대로 표시합니다"
               },
               "default": 8,
               "min": 4,
@@ -278,11 +278,11 @@
                 "ko": "잡기 지연"
               },
               "hint": {
-                "zh-Hans": "按住握把达到此时长后，面板才跟随手柄移动，避免抓握其他物体时误移面板",
-                "zh-Hant": "按住握把達到此時長後，面板才跟隨手把移動，避免抓握其他物體時誤移面板",
-                "ja": "グリップをこの時間押し続けるとパネルが手に付いてきます。物を掴んだときにパネルが動くのを防ぎます",
-                "en": "Hold the grip this long before the panel follows your hand, so gripping things does not drag panels away",
-                "ko": "그립을 이만큼 누르고 있어야 패널이 손을 따라옵니다. 물건을 잡을 때 패널이 딸려 가지 않게 합니다"
+                "zh-Hans": "按住握把达到此时长后，面板才跟随手柄移动，避免抓握其他物体时误移面板；附着在手柄上的面板固定为 0.4 秒",
+                "zh-Hant": "按住握把達到此時長後，面板才跟隨手把移動，避免抓握其他物體時誤移面板；附著在手把上的面板固定為 0.4 秒",
+                "ja": "グリップをこの時間押し続けるとパネルが手に付いてきます。物を掴んだときにパネルが動くのを防ぎます。コントローラーに付けたパネルは 0.4 秒で固定です",
+                "en": "Hold the grip this long before the panel follows your hand, so gripping things does not drag panels away. For panels attached to a controller this is always 0.4 seconds",
+                "ko": "그립을 이만큼 누르고 있어야 패널이 손을 따라옵니다. 물건을 잡을 때 패널이 딸려 가지 않게 합니다. 컨트롤러에 붙인 패널은 0.4초로 고정됩니다"
               },
               "role": "radio",
               "default": "0.15"
