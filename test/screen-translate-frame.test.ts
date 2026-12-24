@@ -6,7 +6,8 @@ import {
 } from '../components/screen-translate/src/frame.ts';
 import { applyPoint, axis, cross, distance, dot, IDENTITY, position, sub, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import type { XrEyeImage } from '@konkon-lab/foxpanel-sdk';
-import { at, HEAD, LEFT, near, RIGHT } from './screen-translate-helpers.ts';
+import { at, near } from './poses.ts';
+import { HEAD, LEFT, RIGHT } from './screen-translate-helpers.ts';
 
 type EyeFrustum = XrEyeImage['frustum'];
 

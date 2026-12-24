@@ -24,7 +24,8 @@ import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts'
 import { LOCALES } from '../src/shared/public/base.ts';
 import { configOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
-import { APP, FakeFeed, fakeClock, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
+import { fakeClock } from './fake-clock.ts';
+import { APP, FakeFeed, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
 import { until } from './wait.ts';
 

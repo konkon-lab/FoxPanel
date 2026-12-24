@@ -8,7 +8,8 @@ import { piecePose } from '../components/steamvr/src/geometry.ts';
 import { controllerKind, PAD_OFF, padNote, padProgress, padStep, SLOTS, tiltSlot, type PadButtons, type PadEvent, type PadFrame, type PadState, type Side } from '../components/steamvr/src/pad.ts';
 import { pieceKey, RING_KEY } from '../components/steamvr/src/pad-view.ts';
 import { ringImage } from '../components/steamvr/src/ring.ts';
-import { BLOCK, connected, DOT, HEAD, info, KB, layerKey, LEFT, near, RIGHT, settingsWith, shown, SOURCE, type Rig } from './vr-helpers.ts';
+import { near } from './poses.ts';
+import { BLOCK, connected, DOT, HEAD, info, KB, layerKey, LEFT, RIGHT, settingsWith, shown, SOURCE, type Rig } from './vr-helpers.ts';
 
 // ---------- 判断 ----------
 

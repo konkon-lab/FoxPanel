@@ -7,24 +7,10 @@ import {
   blockPriority, IDLE, letGo, pickHit, reaches, step, type Command, type Frame, type Grab, type HandAim, type HandIndex, type HandInput, type PanelShape,
   type State,
 } from '../components/steamvr/src/interact.ts';
+import { at, near, shifted } from './poses.ts';   // at 的姿态：面板的正面朝 +Z，手的射线朝 -Z
 
 // 面板当前由哪只手控制；没有手指向它时为 null
 const driver = (state: State, id: string): HandIndex | null => state.drivers[id] ?? null;
-
-const near = (a: readonly number[], b: readonly number[], eps = 1e-9): void => {
-  assert.equal(a.length, b.length);
-  a.forEach((v, i) => assert.ok(Math.abs(v - (b[i] ?? NaN)) < eps, `[${a.join(', ')}] ≠ [${b.join(', ')}]`));
-};
-
-// 不带旋转、放在 (x, y, z) 的姿态：面板的正面朝 +Z，手的射线朝 -Z
-const at = (x: number, y: number, z: number): Mat34 => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
-const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => {
-  const r: Mat34 = [...m];
-  r[3] += dx;
-  r[7] += dy;
-  r[11] += dz;
-  return r;
-};
 
 const LEFT = 0;
 const RIGHT = 1;

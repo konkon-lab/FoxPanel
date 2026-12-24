@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { anchorDefault, anchorPose, arrange, clampToQuad, glanceShown, nearestHit, needsArrange, rayQuad, relativeTo, settlePose, type QuadHit } from '../components/steamvr/src/geometry.ts';
 import { applyDir, applyPoint, IDENTITY, isRigid, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
+import { near } from './poses.ts';
 
 // 这里的期望值都用下面几个直接写出来的旋转矩阵和手算的数得到，不经过被测的函数
 
@@ -31,11 +32,6 @@ function times(a: M3, b: M3): M3 {
 const pose = (r: M3, p: Vec3): Mat34 => [r[0], r[1], r[2], p[0], r[3], r[4], r[5], p[1], r[6], r[7], r[8], p[2]];
 // 朝向 yaw、俯仰 pitch、侧倾 roll(度)的姿态：面板法线离水平面 pitch 度，绕法线转了 roll 度
 const turned = (yaw: number, pitch: number, roll: number, p: Vec3 = [0.3, 1.2, -0.7]): Mat34 => pose(times(times(ry(yaw), rx(pitch)), rz(roll)), p);
-
-function near(actual: readonly number[], expected: readonly number[], eps = 1e-9): void {
-  assert.equal(actual.length, expected.length);
-  actual.forEach((v, i) => assert.ok(Math.abs(v - (expected[i] ?? NaN)) <= eps, `第 ${i} 项 ${v}，应为 ${String(expected[i])}`));
-}
 
 const hitOf = (hit: QuadHit | null): QuadHit => hit ?? assert.fail('没有交点');
 

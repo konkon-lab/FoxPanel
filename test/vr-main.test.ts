@@ -12,8 +12,10 @@ import { aimPose, squareHit } from '../src/xr/sim.ts';
 import type { FakeOverlay, FakeVr } from '../src/xr/fake.ts';
 import { configOf, optionsOf } from './component-config.ts';
 import { loadMain, type LoadedComponent } from './component-context.ts';
+import { fakeClock } from './fake-clock.ts';
+import { at, near } from './poses.ts';
 import { ServedRelay } from './served-relay.ts';
-import { ACTION, at, Bench, CLOCK, DEVICE, DOT, HEAD, HUD, info, KB, layerKey, LEFT, near, Page, PROBE, RIGHT, ROLE, SOURCE, TICK, type Side } from './vr-helpers.ts';
+import { ACTION, Bench, CLOCK, DEVICE, DOT, HEAD, HUD, info, KB, layerKey, LEFT, Page, PROBE, RIGHT, ROLE, SOURCE, TICK, type Side } from './vr-helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'components', 'steamvr');
@@ -51,10 +53,8 @@ class Rig {
 
   constructor(t: TestContext) {
     this.t = t;
-    const clock = { now: 1000 };
-    t.mock.method(performance, 'now', () => clock.now);
+    this.bench = new Bench(fakeClock(t));
     t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-    this.bench = new Bench(clock);
     this.bench.backend.setup = vr => {
       vr.hz = 100;
       vr.setPose(0, HEAD);

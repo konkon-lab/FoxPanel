@@ -1,4 +1,4 @@
-// 截图翻译组件测试的公共部分：姿态、手动推进的时钟、假的 ctx.xr(把手、头显和手柄、眼睛图像)、接在它上面的会话及假的译文页。
+// 截图翻译组件测试的公共部分：头和手的默认姿态、假的 ctx.xr(把手、头显和手柄、眼睛图像)、接在它上面的会话及假的译文页。
 
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
@@ -14,6 +14,8 @@ import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, Session } from 
 import { readSettings as narrow, type Framing, type Settings } from '../components/screen-translate/src/settings.ts';
 import type { ShotFault, ShotState } from '../components/screen-translate/src/state.ts';
 import { configOf } from './component-config.ts';
+import { fakeClock } from './fake-clock.ts';
+import { at } from './poses.ts';
 import { HandleBase } from './xr-handle.ts';
 
 export type Side = XrHand;
@@ -27,14 +29,6 @@ export const faultOf = (shot: ShotState): ShotFault | null => (shot.phase === 'f
 // 本次截图各段的译文；没有译文的为 null
 export const translationsOf = (shot: ShotState): (string | null)[] => shot.items.map(i => (i.status === 'done' ? i.translated : null));
 
-export const near = (a: readonly number[], b: readonly number[], eps = 1e-9): void => {
-  assert.equal(a.length, b.length);
-  a.forEach((v, i) => assert.ok(Math.abs(v - (b[i] ?? NaN)) < eps, `[${a.join(', ')}] ≠ [${b.join(', ')}]`));
-};
-
-// 不带旋转、放在 (x, y, z) 的姿态(朝 -Z 看)
-export const at = (x: number, y: number, z: number): Mat34 => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
-
 // 可重复的伪随机数，0–1
 export function random(seed: number): () => number {
   let s = seed >>> 0;
@@ -42,13 +36,6 @@ export function random(seed: number): () => number {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return s / 2 ** 32;
   };
-}
-
-// performance.now 换成手动走的时钟(ms)
-export function fakeClock(t: TestContext): { now: number } {
-  const clock = { now: 1000 };
-  t.mock.method(performance, 'now', () => clock.now);
-  return clock;
 }
 
 export const APP = 'yanuo.screen-translate';   // 组件 id

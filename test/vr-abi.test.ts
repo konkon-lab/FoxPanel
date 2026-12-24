@@ -24,6 +24,7 @@ import {
 } from '../src/xr/native/fntables.ts';
 import { proto } from '../src/native/ffi.ts';
 import { withoutComments } from '../scripts/c-headers.ts';
+import { near } from './poses.ts';
 
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件
@@ -406,12 +407,6 @@ type Fake = (...args: unknown[]) => unknown;
 const size = (name: string): number => layout(name).size;
 const POSE: Mat34 = [1, 0, 0, 0.5, 0, 1, 0, 1.5, 0, 0, 1, -2];
 const UNIT: Mat34 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-
-// 两个矩阵(或向量)各项相差不到 1e-5
-function near(actual: ArrayLike<number>, expected: ArrayLike<number>): void {
-  assert.equal(actual.length, expected.length);
-  for (let i = 0; i < expected.length; i++) assert.ok(Math.abs((actual[i] ?? NaN) - (expected[i] ?? NaN)) < 1e-5, `第 ${i} 项：${String(actual[i])} 和 ${String(expected[i])}`);
-}
 
 // 记录调用的假函数表(七个接口都有)：「接口.方法名」和参数记下来，返回 answers 里定的值(定的是函数时调用它，可写入输出参数)；没定的返回 0
 function recorded(): { tables: Tables; answers: Map<string, unknown>; taken(): unknown[][] } {

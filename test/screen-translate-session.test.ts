@@ -12,7 +12,8 @@ import { BUSY_COLOR, cornerBitmap, MARK_IMAGES, MARK_SORT, markBitmap } from '..
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, ACTION_STICK, MOVE_SET, STICK_MIN } from '../components/screen-translate/src/session.ts';
 import { IDENTITY, type Mat34 } from '../components/_shared/mat.ts';
 import { mergeActions, readFragment } from '../src/xr/actions.ts';
-import { APP, at, connected, defaultRect, FakeEyes, FakeFeed, HEAD, LEFT, near, readSettings, Rig, RIGHT, settle, testImage } from './screen-translate-helpers.ts';
+import { at, near } from './poses.ts';
+import { APP, connected, defaultRect, FakeEyes, FakeFeed, HEAD, LEFT, readSettings, Rig, RIGHT, settle, testImage } from './screen-translate-helpers.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
 const json = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(DIR, 'vr', name), 'utf8'));

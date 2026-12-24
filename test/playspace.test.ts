@@ -13,16 +13,10 @@ import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/sessio
 import { canSave, inReach, matOf, sameOrigin, shift, startOf, turnAbout, type Quad } from '../components/playspace/src/space.ts';
 import { configOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
+import { near } from './poses.ts';
 import { HandleBase } from './xr-handle.ts';
 
 const DEG = Math.PI / 180;
-
-function near(actual: ArrayLike<number>, expected: ArrayLike<number>, epsilon = 1e-6): void {
-  assert.equal(actual.length, expected.length);
-  for (let i = 0; i < expected.length; i++) {
-    assert.ok(Math.abs((actual[i] ?? NaN) - (expected[i] ?? NaN)) <= epsilon, `第 ${i} 项：[${Array.from(actual).join(', ')}] 和 [${Array.from(expected).join(', ')}]`);
-  }
-}
 
 // 等指令的结果(微任务)都交回来
 const flush = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });

@@ -10,10 +10,7 @@ import { encodePng } from '../src/xr/sim.ts';
 import { appManifest } from '../src/xr/app.ts';
 import { APP_KEY } from '../src/main/xr-thread.ts';
 import { draw } from '../scripts/gen-pointer.ts';
-
-const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => [m[0], m[1], m[2], m[3] + dx, m[4], m[5], m[6], m[7] + dy, m[8], m[9], m[10], m[11] + dz];
-const near = (a: readonly number[], b: readonly number[], eps = 1e-6): void =>
-  a.forEach((v, i) => assert.ok(Math.abs(v - (b[i] ?? NaN)) < eps, `${a.map(x => x.toFixed(4)).join(',')} ≠ ${b.join(',')}`));
+import { near, shifted } from './poses.ts';
 
 // 绕 Y 转 90°(看向 -X)，平移 (1, 2, 3)
 const M: Mat34 = [0, 0, 1, 1, 0, 1, 0, 2, -1, 0, 0, 3];
@@ -40,8 +37,8 @@ test('出现位置只看水平朝向：低头、侧倾都一样', () => {
   const c = Math.cos(0.6), s = Math.sin(0.6);
   const down: Mat34 = [1, 0, 0, 0, 0, c, -s, 1.6, 0, s, c, 0];     // 低头
   const roll: Mat34 = [c, -s, 0, 0, s, c, 0, 1.6, 0, 0, 1, 0];     // 侧倾
-  near(spawnPose(down), spawnPose(HEAD), 1e-9);
-  near(spawnPose(roll), spawnPose(HEAD), 1e-9);
+  near(spawnPose(down), spawnPose(HEAD));
+  near(spawnPose(roll), spawnPose(HEAD));
 });
 
 test('还在面前：身后、太远、背对着都不算', () => {
@@ -56,10 +53,10 @@ test('1€ 滤波：第一帧原样采用；dt 不大于 0 时不变；结果仍
   const a = spawnPose(HEAD);
   const b = facing([1, 1, -1], [0, 1.6, 0]);
   const first = filterPose(null, a, 0.01);
-  near(filteredPose(first), a, 1e-9);
+  near(filteredPose(first), a);
   assert.equal(filterPose(first, b, 0), first);
   const m = filteredPose(filterPose(first, b, 0.01));
-  for (const c of [0, 1, 2] as const) near([Math.hypot(...axis(m, c))], [1], 1e-9);
+  for (const c of [0, 1, 2] as const) near([Math.hypot(...axis(m, c))], [1]);
 });
 
 // 100 Hz 下逐帧滤一串姿态，返回各帧滤过的姿态

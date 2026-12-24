@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fitPlane, inverseAt, type Plane, type Sample } from '../components/screen-translate/src/plane.ts';
-import { near, random } from './screen-translate-helpers.ts';
+import { near } from './poses.ts';
+import { random } from './screen-translate-helpers.ts';
 
 const PRIOR = { ka: 0.2, kb: -0.1, strength: 1e-4 };
 const LIMIT = 0.01;

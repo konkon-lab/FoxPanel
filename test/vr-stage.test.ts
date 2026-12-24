@@ -5,7 +5,8 @@ import { readLayout, type Layout, type PanelRecord, type StoredLayout } from '..
 import { arrange } from '../components/steamvr/src/geometry.ts';
 import { position } from '../components/_shared/mat.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../src/xr/native/structs.ts';
-import { at, CLOCK, connected, DEVICE, HEAD, HUD, info, KB, near, PROBE, Rig, settingsWith, shifted, shown, turned, WRIST } from './vr-helpers.ts';
+import { at, near, shifted, turned } from './poses.ts';
+import { CLOCK, connected, DEVICE, HEAD, HUD, info, KB, PROBE, Rig, settingsWith, shown, WRIST } from './vr-helpers.ts';
 
 const EPS = 1e-5;
 const WHO: Caller = { component: 'a.other', where: 'process' };

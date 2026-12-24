@@ -6,8 +6,9 @@ import { dotPose } from '../components/steamvr/src/geometry.ts';
 import { axis, position } from '../components/_shared/mat.ts';
 import { EVENT_QUIT, ROLE_LEFT } from '../src/xr/native/structs.ts';
 import { squareHit } from '../src/xr/sim.ts';
+import { at, near, shifted, turned } from './poses.ts';
 import {
-  at, BLOCK, CLOCK, COMPONENT, connected, DEVICE, DOT, FAKE_MODEL, HUD, KB, layerKey, LEFT, near, POINTER, PROBE, Rig, settingsWith, shifted, shown, turned, WRIST,
+  BLOCK, CLOCK, COMPONENT, connected, DEVICE, DOT, FAKE_MODEL, HUD, KB, layerKey, LEFT, POINTER, PROBE, Rig, settingsWith, shown, WRIST,
   type RigOptions,
 } from './vr-helpers.ts';
 

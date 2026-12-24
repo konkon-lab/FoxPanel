@@ -28,36 +28,13 @@ import { ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { PROBE_MS, Runtime } from '../src/xr/runtime.ts';
 import { aimPose } from '../src/xr/sim.ts';
 import { displaySettings } from './display-settings.ts';
+import { fakeClock } from './fake-clock.ts';
+import { at, turned } from './poses.ts';
 import { HandleBase } from './xr-handle.ts';
 import { FakeIpc, Side as Channel, WANTS } from './xr-runtime-helpers.ts';
 
 export type Side = 'left' | 'right';
 export { FAKE_MODEL };
-
-export const near = (a: readonly number[], b: readonly number[], eps = 1e-9): void => {
-  assert.equal(a.length, b.length);
-  a.forEach((v, i) => assert.ok(Math.abs(v - (b[i] ?? NaN)) < eps, `[${a.join(', ')}] ≠ [${b.join(', ')}]`));
-};
-
-// 不带旋转、放在 (x, y, z) 的姿态(朝 -Z 看)
-export const at = (x: number, y: number, z: number): Mat34 => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
-// 绕 Y 转 180°(朝 +Z 看)、放在 (x, y, z)
-export const turned = (x: number, y: number, z: number): Mat34 => [-1, 0, 0, x, 0, 1, 0, y, 0, 0, -1, z];
-// m 平移 (dx, dy, dz)
-export const shifted = (m: Mat34, dx: number, dy: number, dz: number): Mat34 => {
-  const r: Mat34 = [...m];
-  r[3] += dx;
-  r[7] += dy;
-  r[11] += dz;
-  return r;
-};
-
-// 以手动推进的时钟(ms)替代 performance.now
-export function fakeClock(t: TestContext): { now: number } {
-  const clock = { now: 1000 };
-  t.mock.method(performance, 'now', () => clock.now);
-  return clock;
-}
 
 // 面板目录的一项
 export const info = (id: string, patch: Partial<PanelInfo> = {}): PanelInfo => ({

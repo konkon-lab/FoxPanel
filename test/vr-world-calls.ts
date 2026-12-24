@@ -5,7 +5,8 @@
 import type { TestContext } from 'node:test';
 import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { EVENT_QUIT } from '../src/xr/native/structs.ts';
-import { connected, DATA_DIR, PROBE, shifted } from './vr-helpers.ts';
+import { shifted } from './poses.ts';
+import { connected, DATA_DIR, PROBE } from './vr-helpers.ts';
 
 const WHO: Caller = { component: 'a.other', where: 'process' };
 const DIGITS = 6;   // 调用参数里的小数留这么多位(姿态和宽度经快照、期望状态以单精度浮点数往来)
