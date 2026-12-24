@@ -7,7 +7,7 @@ import { Context, type Plugin } from 'cordis';
 import { reactive, ref, shallowRef, watchEffect, type ShallowRef } from 'vue';
 import type { OverlayOptions, OverlayService, PageContext, PanelPageService, PanelPart, PartSize } from '../shared/public/page.ts';
 import { stateRefs } from '../shared/state-refs.ts';
-import type { PageComponent, PanelPlan } from '../shared/types.ts';
+import type { PageComponent, PanelPagePlan } from '../shared/types.ts';
 import { installClick } from './click.ts';
 import { installDragScroll } from './drag-scroll.ts';
 import { followLook, i18nService, look } from './look.ts';
@@ -88,7 +88,7 @@ function dataPlugin(id: string, renderer: string, data: unknown): Plugin {
   };
 }
 
-async function start(plan: PanelPlan): Promise<void> {
+async function start(plan: PanelPagePlan): Promise<void> {
   // 皮肤：在公共样式之后加载
   if (plan.skin) {
     const link = document.createElement('link');

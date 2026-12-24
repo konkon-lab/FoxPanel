@@ -1,7 +1,7 @@
 // 面板页面、媒体页面、画布页面的 preload：仅将 PageApi 暴露为 window.fox，组件管理、应用设置、窗口控制等接口对这三种页面不可用。
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { PAGE_IPC, type MediaPlan, type PageApi, type PageLook, type PageSize, type PanelPlan } from '../shared/types.ts';
+import { PAGE_IPC, type PageApi, type PageLook, type PageSize } from '../shared/types.ts';
 import { visibleState } from './visible.ts';
 
 // 该面板是否正在显示：宿主在状态变化时发送
@@ -9,7 +9,7 @@ const visible = visibleState();
 ipcRenderer.on(PAGE_IPC.visibleEvent, (_e, on: unknown) => visible.receive(on));
 
 const fox: PageApi = {
-  plan: () => ipcRenderer.invoke(PAGE_IPC.plan) as Promise<PanelPlan | MediaPlan>,
+  plan: () => ipcRenderer.invoke(PAGE_IPC.plan) as ReturnType<PageApi['plan']>,
   look: () => ipcRenderer.invoke(PAGE_IPC.look) as Promise<PageLook>,
   onLook: fn => { ipcRenderer.on(PAGE_IPC.lookEvent, (_e, look: PageLook) => fn(look)); },
   setDark: on => ipcRenderer.send(PAGE_IPC.setDark, on),

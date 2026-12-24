@@ -27,7 +27,7 @@
 | `src/shared/public/components.ts` | `ComponentSettings`、`ComponentRow`、`PackInfo`、`ComponentPatch`、组件市场的类型 |
 | `src/shared/public/main.ts` | 主进程组件的 ctx 的类型，其中有应用信息 `AppInfo`、面板目录的一项 `PanelInfo` |
 | `src/shared/public/fox.ts` | 主窗口的主进程接口 `FoxApi`、应用设置、页面要加载的组件 `CodeComponent` |
-| `src/shared/types.ts` | `PanelPlan`、`MediaPlan`、IPC 通道名 |
+| `src/shared/types.ts` | `PanelPlan`、面板页面取得的 `PanelPagePlan`、`MediaPlan`、IPC 通道名 |
 
 ## 数据文件夹
 
@@ -188,7 +188,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 | 运行环境 | 取哪些组件 | 每个组件给什么 |
 |---|---|---|
-| 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是清单 `slot` 等于这个名字的组件(有 `page` 入口的，或没有 `page` 但清单写了 `data` 和 `renderer` 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口、不是部件的提供者 | 每个组件 `id`、`name`、`icon`、`config`，加上入口地址 `url`，或数据文件的内容 `data` 和画它的服务名 `renderer`；计划里另有面板 id、页面尺寸 `size`、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
+| 面板页面(每块面板一份计划 `PanelPlan`，`panelPlans`) | 清单写了 `panel` 的组件各一块面板。根组件是它的 `panel.page`；`panel.slots` 里每个插槽名的部件是清单 `slot` 等于这个名字的组件(有 `page` 入口的，或没有 `page` 但清单写了 `data` 和 `renderer` 的)；服务是根组件和部件 `requires` 的服务(沿提供者的 `requires` 逐层取)里有 `page` 入口、不是部件的提供者 | 每个组件 `id`、`name`、`icon`、`config`，加上入口地址 `url`，或数据文件的内容 `data` 和画它的服务名 `renderer`；计划里另有面板 id、在用皮肤的地址 `skin`、够得着的远程服务名 `remotes`、出不出声 `sound`、桌面窗口能否取得键盘焦点 `focusable` |
 | 组件进程 | 有 `main` 入口的 | `id`、入口文件的绝对路径和修改时间、是否独立进程、`config`(自己的设置，含 secret)、`exposed`(必需的服务交出的设置) |
 | 媒体页面(计划 `MediaPlan`，`mediaPlan`) | 清单写了 `media` 入口的 | `id`、`name`、`config`、`url`；计划里另有 `remotes` |
 | 主窗口 | 清单的 `window` 入口 | `id`、`name`、`config`、`url` |
@@ -257,7 +257,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | 送到 | 内容 |
 |---|---|
 | 主窗口 | 新的组件列表(`components:list-event`)；主窗口要加载的组件变了时另发 `window:plan-event` |
-| 面板页面 | 每块开着页面的面板：计划(`PanelPlan` 的 JSON)和页面加载的那份不同时只重载这一页；面板不在目录里了页面销毁；页面尺寸、帧率上限与清单同步。`fox://` 的响应不缓存，重载时获取的是新文件。界面语言和面板的深色不在计划里，变了经外观通知(`page:look-event`)送到每个面板页面和媒体页面，页面不重载 |
+| 面板页面 | 每块开着页面的面板：计划(`PanelPlan` 的 JSON)和页面加载的那份不同，或清单里的页面宽高变化时，只重载这一页；面板不在目录里了页面销毁；页面尺寸、帧率上限与清单同步。`fox://` 的响应不缓存，重载时获取的是新文件。界面语言和面板的深色不在计划里，变了经外观通知(`page:look-event`)送到每个面板页面和媒体页面，页面不重载 |
 | 页面的登记 | 面板页面、媒体页面能用的组件 id 和可访问的远程服务名随新计划更新 |
 | 面板目录 | 变了推给全部组件进程 |
 | 远程服务 | 按选用记录和在用的提供者重新确定每个名称的生效提供方(开关、选用变化时可能更换；全部提供者都用的服务，在用的均生效) |

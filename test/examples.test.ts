@@ -108,7 +108,7 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
     [CLOCK_ID, 480, 200, 0.3, false, `fox://component/${CLOCK_ID}/icon.svg`],
   );
   const plan = panelPlans(store, { ...EMPTY, config: { [CLOCK_ID]: { seconds: true } } })[0] ?? assert.fail('没有时钟面板的计划');
-  assert.deepEqual([plan.id, plan.size, plan.parts, plan.services, plan.remotes, plan.sound], [CLOCK_ID, { width: 480, height: 200 }, {}, [], [], false]);
+  assert.deepEqual([plan.id, plan.parts, plan.services, plan.remotes, plan.sound], [CLOCK_ID, {}, [], [], false]);
   assert.deepEqual([plan.root.id, plan.root.config], [CLOCK_ID, { hour24: true, seconds: true }]);
   assert.match(plan.root.url, /^fox:\/\/component\/yanuo\.panel-clock\/panel\.js\?t=\d+$/);
 });
@@ -348,7 +348,7 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
     [WRIST_ID, 240, 120, 0.12, 0.1, 2, 'left', true, false],
   );
   const plan = panelPlans(store, EMPTY)[0] ?? assert.fail('没有手腕时钟的计划');
-  assert.deepEqual([plan.id, plan.size, plan.parts, plan.services, plan.remotes, plan.root.config], [WRIST_ID, { width: 240, height: 120 }, {}, [], [], { hour24: true }]);
+  assert.deepEqual([plan.id, plan.parts, plan.services, plan.remotes, plan.root.config], [WRIST_ID, {}, [], [], { hour24: true }]);
 });
 
 test('手腕时钟的页面代码：一张卡片里只有时间和日期，没有按钮；按界面语言写，每秒刷新一次；12 小时制；页面停止绘制时停止计时，卸载后清空元素', async t => {

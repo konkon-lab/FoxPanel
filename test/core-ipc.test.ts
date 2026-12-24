@@ -8,7 +8,7 @@ import { registerCoreIpc, type CoreIpcDeps } from '../src/main/core-ipc.ts';
 import { readSettings } from '../src/main/settings.ts';
 import type { LogEntry } from '../src/shared/public/base.ts';
 import type { GraphicsState, Settings, UpdateState, VirtualMicView } from '../src/shared/public/fox.ts';
-import { DEFAULT_APP, IPC, PAGE_IPC, type MediaPlan, type PanelPlan } from '../src/shared/types.ts';
+import { DEFAULT_APP, IPC, PAGE_IPC, type MediaPlan, type PanelPagePlan } from '../src/shared/types.ts';
 import { invoke, invokeFrom, ipc, senders, WINDOW } from './comp-helpers.ts';
 
 // 除主窗口以外的三种页面(webContents 的 id)
@@ -20,9 +20,10 @@ senders.add(MEDIA, 'media', ['a.voice'], []);
 senders.addCanvas(CANVAS, 'a.draw', []);
 
 const MEDIA_PLAN: MediaPlan = { kind: 'media', components: [], remotes: ['osc'] };
-const PANEL_PLAN: PanelPlan = {
-  kind: 'panel', id: 'a.clock', size: { width: 400, height: 300 }, root: { id: 'a.clock', name: 'a.clock', url:'fox://component/a.clock/panel.js', config: {} },
-  parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, preview: false, pieced: false,
+const PANEL_PLAN: PanelPagePlan = {
+  kind: 'panel', id: 'a.clock', root: { id: 'a.clock', name: 'a.clock', url:'fox://component/a.clock/panel.js', config: {} },
+  parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, pieced: false,
+  size: { width: 400, height: 300 }, preview: false,
 };
 const UPDATE: UpdateState = { state: 'latest' };
 const MIC_VIEW: VirtualMicView = { driver: null, mics: [], setup: { running: null, last: null } };

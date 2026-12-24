@@ -17,7 +17,7 @@ import { isInnerPath, PANEL_FPS_MAX, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXEL
 import type { Text } from '../shared/public/base.ts';
 import { PANEL_MODES, type PanelInfo, type PanelInput, type PanelMode, type PanelPageState } from '../shared/public/main.ts';
 import { PANEL_SCALES } from '../shared/public/manifest.ts';
-import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelPlan } from '../shared/types.ts';
+import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelPagePlan, type PanelPlan } from '../shared/types.ts';
 import type { Log } from './logs.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import type { ToRuntime, XrWanted } from '../shared/xr-thread.ts';
@@ -287,8 +287,8 @@ export class PanelPages {
     return errors;
   }
 
-  // 一个页面(webContents 的 id)要加载的计划，面板页面的宽高是这一页这一刻的；不是这里的页面时为 null
-  planOf(page: number): PanelPlan | CanvasPlan | null {
+  // 一个页面(webContents 的 id)要加载的计划，面板页面的另带这一页此刻的状态；不是这里的页面时为 null
+  planOf(page: number): PanelPagePlan | CanvasPlan | null {
     for (const p of this.pages.values()) {
       if (p.win.id !== page) continue;
       return p.plan.kind === 'panel' ? { ...p.plan, size: p.size, preview: p.mode === 'window' } : p.plan;
@@ -442,11 +442,14 @@ export class PanelPages {
     this.setSize(page, { width: shape.width, height: shape.height });
   }
 
-  // 页面计划变化时：更新计划、重新登记该页并重新加载；未变化时不处理
+  // 页面计划变化时按新计划重新加载；未变化时不处理
   private replan(page: Page, plan: PanelPlan | CanvasPlan): void {
-    const sig = JSON.stringify(plan);
-    if (sig === page.sig) return;
-    page.sig = sig;
+    if (JSON.stringify(plan) !== page.sig) this.reload(page, plan);
+  }
+
+  // 按 plan 重新登记该页并重新加载
+  private reload(page: Page, plan: PanelPlan | CanvasPlan): void {
+    page.sig = JSON.stringify(plan);
     page.plan = plan;
     this.deps.adopt(page.win.id, plan);
     this.setState(page, 'loading');
@@ -787,7 +790,7 @@ export class PanelPages {
     if (!painting) this.paint(next, false);
   }
 
-  // 组件变了。面板页面：面板不在目录里的页面销毁并通知收帧方；计划变了的只重载那一页；清单里的页面宽高变了的回到清单的宽高；
+  // 组件变了。面板页面：面板不在目录里的页面销毁并通知收帧方；计划变了的只重载那一页；清单里的页面宽高变了的回到清单的宽高并重载；
   // 纹理倍数(离屏方式)、能不能取得焦点(窗口方式)或出不出声变了的重建窗口。
   // 画布页面：打开它的组件已停用或包内已无此入口时销毁并通知收帧方；计划变了的只重载那一页。面板目录变了时通知出去
   sync(list: readonly PanelSpec[]): void {
@@ -810,9 +813,12 @@ export class PanelPages {
       }
       const old = page.shape;
       page.shape = shapeOf(spec.info);
-      if (old.width !== spec.info.width || old.height !== spec.info.height) this.setSize(page, { width: spec.info.width, height: spec.info.height });
+      const resized = old.width !== spec.info.width || old.height !== spec.info.height;
+      if (resized) this.setSize(page, { width: spec.info.width, height: spec.info.height });
       if (old.fps !== spec.info.fps && page.mode === 'frames') page.win.setFrameRate(spec.info.fps);
-      this.replan(page, spec.plan);
+      // 页面只在加载时取宽高：清单的宽高变了，计划未变也重新加载
+      if (resized) this.reload(page, spec.plan);
+      else this.replan(page, spec.plan);
     }
     const sig = JSON.stringify(this.list);
     if (sig === this.listSig) return;

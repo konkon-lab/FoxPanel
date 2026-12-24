@@ -16,11 +16,10 @@ export const LOG_KEEP = 2000;
 // 面板页面要加载的一个组件：带入口的，或没有页面代码的部件(data 是它的数据，交给 renderer 这个服务来画)
 export type PageComponent = CodeComponent | (PageBase & { data: unknown; renderer: string });
 
-// 一块面板的页面需加载的内容。入口地址附带入口文件的修改时间(?t=)，文件变更时整个计划随之更新
+// 一块面板的页面需加载的内容，由清单和在用的组件得出。入口地址附带入口文件的修改时间(?t=)，文件变更时整个计划随之更新
 export interface PanelPlan {
   kind: 'panel';
   id: string;                        // 面板 id
-  size: { width: number; height: number };   // 页面宽高(CSS 像素)
   root: CodeComponent;               // 根组件：铺满整页
   parts: Record<string, PageComponent[]>;    // 插槽名 → 这个插槽里的部件，按组件顺序
   services: CodeComponent[];         // 根组件和部件要用的服务(沿提供者的 requires 逐层取)里有页面入口的提供者，按组件顺序
@@ -28,8 +27,13 @@ export interface PanelPlan {
   skin: string | null;              // 皮肤 css 地址
   sound: boolean;                    // 页面出声(按键音)
   focusable: boolean;                // 桌面窗口可以取得键盘焦点；为假的窗口点它不改变桌面的前台，始终在别的窗口上面、不能最小化
-  preview: boolean;                  // 页面显示在普通窗口里
   pieced: boolean;                   // 页面切成几块显示(清单声明了 panel.pieces)
+}
+
+// 面板页面取得的计划：需加载的内容，和这一页在取计划时的状态(由持有页面的 src/main/panels.ts 填写，判断计划是否变化时不比较)
+export interface PanelPagePlan extends PanelPlan {
+  size: PageSize;                    // 页面宽高(CSS 像素)：清单声明的，或页面自己改成的
+  preview: boolean;                  // 页面显示在普通窗口里
 }
 
 // 媒体页面要加载的东西：清单写了 media 入口的组件的那份代码
@@ -144,7 +148,7 @@ export interface PageSize {
 
 // 面板页面、媒体页面、画布页面的 window.fox(dist/preload-page.cjs)
 export interface PageApi {
-  plan(): Promise<PanelPlan | MediaPlan | CanvasPlan>;  // 本页面需加载的内容
+  plan(): Promise<PanelPagePlan | MediaPlan | CanvasPlan>;   // 本页面需加载的内容；面板页面的另带这一页的状态
   look(): Promise<PageLook>;
   onLook(fn: (look: PageLook) => void): void;           // 深色或界面语言变了
   setDark(on: boolean): void;                           // 全部面板一起换深色 / 浅色；只有面板页面能调

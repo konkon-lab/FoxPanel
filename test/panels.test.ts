@@ -6,7 +6,7 @@ import {
 } from '../src/main/panels.ts';
 import { canvasId, isCanvasEntry, SIGNAL_MAX, type KindOf, type Received, type ToProcess } from '../src/shared/host-protocol.ts';
 import type { PanelInfo, PanelMode } from '../src/shared/public/main.ts';
-import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelPlan } from '../src/shared/types.ts';
+import { PAGE_IPC, type CanvasPlan, type PageSize, type PanelPagePlan, type PanelPlan } from '../src/shared/types.ts';
 import type { ToRuntime } from '../src/shared/xr-thread.ts';
 import { FakeWindow } from './fake-page-window.ts';
 
@@ -53,9 +53,8 @@ const infoOf = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
 });
 
 const planOf = (id: string, over: Partial<PanelPlan> = {}): PanelPlan => ({
-  kind: 'panel', id, size: { width: 480, height: 200 },
-  root: { id, name: id, config: {}, url: `fox://component/${id}/panel.js?t=1` },
-  parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, preview: false, pieced: false, ...over,
+  kind: 'panel', id, root: { id, name: id, config: {}, url: `fox://component/${id}/panel.js?t=1` },
+  parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, pieced: false, ...over,
 });
 
 const specOf = (id: string, info: Partial<PanelInfo> = {}, plan: Partial<PanelPlan> = {}): PanelSpec => ({ info: infoOf(id, info), plan: planOf(id, plan) });
@@ -156,7 +155,7 @@ function rig(specs: PanelSpec[] = [specOf('a.clock')]): Rig {
 }
 
 // 一个面板页面(webContents 的 id)的计划；没有这一页、不是面板页面时为 null
-function panelPlan(r: Rig, page: number): PanelPlan | null {
+function panelPlan(r: Rig, page: number): PanelPagePlan | null {
   const plan = r.pages.planOf(page);
   return plan?.kind === 'panel' ? plan : null;
 }
@@ -261,7 +260,7 @@ test('打开离屏页面：按清单的尺寸、倍数和是否发声创建窗�
   ]);
   assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, true]]);
   // 页面取计划：是这块面板的，宽高是这一页的，不是窗口方式
-  assert.deepEqual(r.pages.planOf(win.id), planOf('a.kb', { size: { width: 1400, height: 490 }, sound: true, remotes: ['keyboard'] }));
+  assert.deepEqual(r.pages.planOf(win.id), { ...planOf('a.kb', { sound: true, remotes: ['keyboard'] }), size: { width: 1400, height: 490 }, preview: false });
   assert.equal(r.pages.planOf(999), null);
   assert.deepEqual([r.logs, r.timers.length, r.dropped], [[], 0, []]);
 });
@@ -553,7 +552,7 @@ test('保留期：收帧进程退出后页面停止绘制并保留 LINGER_MS，�
   assert.deepEqual(r.timers.map(t => t.cancelled), [true]);
   assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
   assert.deepEqual([r.adopted.length, r.dropped, r.restarted, win.destroyed], [1, [], [], false]);
-  assert.deepEqual(r.pages.planOf(win.id), planOf('a.clock'));
+  assert.deepEqual(r.pages.planOf(win.id), { ...planOf('a.clock'), size: { width: 480, height: 200 }, preview: false });
   assert.deepEqual(again.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'ready' }]);
   win.events.paint(frameOf(3n));
   assert.deepEqual(again.take().map(m => m.t), ['pnFrame']);
@@ -792,7 +791,7 @@ test('组件变化：仅重载计划变化的页面并更新为新计划的登�
   assert.deepEqual([clock.take(), notes.take()], [[], ['reload']]);
   assert.deepEqual(r.adopted, [[notes.id, 'a.notes', ['a.notes', 'a.ime']]]);
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.notes', state: 'loading' }]);
-  assert.deepEqual(r.pages.planOf(notes.id), next.plan);
+  assert.deepEqual(r.pages.planOf(notes.id), { ...next.plan, size: { width: 480, height: 200 }, preview: false });
   // 重载完成后恢复为 ready
   notes.events.restarted();
   notes.events.loaded();
@@ -833,17 +832,17 @@ test('组件变化：页面尺寸变化时调整窗口大小并通知收帧方�
   const win = r.open(host, 'a.kb');
   win.take();
   host.take();
-  // 尺寸(计划中的尺寸随之变化，页面重载)
-  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2, fps: 60 }, { size: { width: 1000, height: 350 } })]);
+  // 尺寸：需加载的内容没有变化时页面同样重载
+  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2, fps: 60 })]);
   assert.deepEqual(win.take(), ['setContentSize 1000x350', 'reload']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 2000, height: 700 }]);
   // 帧率上限
-  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2, fps: 30 }, { size: { width: 1000, height: 350 } })]);
+  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2, fps: 30 })]);
   assert.deepEqual([win.take(), host.take()], [['setFrameRate 30'], []]);
   // 倍数：重建，新窗口采用新倍数；由同一收帧方继续接收
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.kb', on: false });
   win.take();
-  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 1, fps: 30 }, { size: { width: 1000, height: 350 } })]);
+  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 1, fps: 30 })]);
   const rebuilt = r.windows.at(-1);
   assert.ok(rebuilt && rebuilt !== win);
   assert.deepEqual([win.destroyed, rebuilt.spec.scale, r.windows.length], [true, 1, 2]);
@@ -854,7 +853,7 @@ test('组件变化：页面尺寸变化时调整窗口大小并通知收帧方�
   rebuilt.events.paint(late);
   assert.equal(late.released, 1);
   // 是否发声
-  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 1, fps: 30 }, { size: { width: 1000, height: 350 }, sound: true })]);
+  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 1, fps: 30 }, { sound: true })]);
   assert.deepEqual([rebuilt.destroyed, r.windows.length, r.windows.at(-1)?.spec.sound], [true, 3, true]);
 });
 
@@ -1031,7 +1030,7 @@ test('离屏页面的尺寸在清单中修改：按新尺寸设置窗口，不�
   win.take();
   win.events.paint(frameOf(1n, 'frame', 1401, 491));
   assert.deepEqual(win.take(), ['setContentSize 1399x489']);
-  r.pages.sync([specOf('a.kb', { width: 1000, height: 350 }, { size: { width: 1000, height: 350 } })]);
+  r.pages.sync([specOf('a.kb', { width: 1000, height: 350 })]);
   assert.deepEqual(win.take(), ['setContentSize 1000x350', 'reload']);
   win.events.paint(frameOf(2n, 'frame', 1001, 350));
   assert.deepEqual(win.take(), ['setContentSize 999x350']);
@@ -1119,9 +1118,14 @@ test('页面修改过的宽高：清单中的宽高变化时恢复为清单值�
   assert.deepEqual([third.spec.width, third.spec.height, sizeOf(r, third.id)], [933, 490, { width: 933, height: 490 }]);
   assert.deepEqual(host.take()[0], { t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 1866, height: 980 });
   third.take();
-  // 清单中的宽高变化：恢复为清单值(计划随之变化，页面重载)
-  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2 }, { size: { width: 1000, height: 350 } })]);
+  // 清单中的宽高变化：恢复为清单值，页面重载
+  r.pages.sync([specOf('a.kb', { width: 1000, height: 350, scale: 2 })]);
   assert.deepEqual([third.take(), sizeOf(r, third.id)], [['setContentSize 1000x350', 'reload'], { width: 1000, height: 350 }]);
+  // 清单改成的宽高恰为页面改成的宽高：窗口大小不变，页面仍重载
+  r.pages.resize(third.id, 900, 300);
+  third.take();
+  r.pages.sync([specOf('a.kb', { width: 900, height: 300, scale: 2 })]);
+  assert.deepEqual([third.take(), sizeOf(r, third.id)], [['reload'], { width: 900, height: 300 }]);
 });
 
 test('窗口被关闭(窗口方式下由用户关闭)：移除页面并注销，收帧方收到 gone；窗口不再单独销毁', () => {

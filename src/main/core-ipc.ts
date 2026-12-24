@@ -19,7 +19,7 @@ import type { XrThread } from './xr-thread.ts';
 import { isComponentId, isWebUrl } from '../shared/manifest.ts';
 import type { ComponentResult } from '../shared/public/components.ts';
 import type { DirListing, InitPayload } from '../shared/public/fox.ts';
-import { IPC, PAGE_IPC, type CanvasPlan, type MediaPlan, type PageLook, type PageSize, type PanelPlan } from '../shared/types.ts';
+import { IPC, PAGE_IPC, type CanvasPlan, type MediaPlan, type PageLook, type PageSize, type PanelPagePlan } from '../shared/types.ts';
 import { isObject } from '../shared/util.ts';
 
 const LOG_MAX = 2000;   // 页面组件一行日志的最大长度(字符)
@@ -77,7 +77,7 @@ export function registerCoreIpc(ipc: Ipc, deps: CoreIpcDeps): void {
     return info ? deps.states.list(id => readsState(info, id)) : {};
   });
   // 面板页面、媒体页面、画布页面取自己的计划
-  ipc.handle(PAGE_IPC.plan, POLICY.plan, (e): PanelPlan | MediaPlan | CanvasPlan => {
+  ipc.handle(PAGE_IPC.plan, POLICY.plan, (e): PanelPagePlan | MediaPlan | CanvasPlan => {
     if (senders.get(e.sender.id)?.kind === 'media') return pages.mediaPlan();
     const plan = panels.planOf(e.sender.id);
     if (!plan) throw new Error('没有这一页的计划');

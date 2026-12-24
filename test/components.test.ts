@@ -1098,7 +1098,7 @@ test('面板目录：开着的组件声明的面板，按组件顺序，带清�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('面板的计划：根是 panel.page，地址带入口文件的修改时间；页面尺寸、出不出声、皮肤；没有插槽的面板不加载任何部件', () => {
+test('面板的计划：根是 panel.page，地址带入口文件的修改时间；出不出声、皮肤；没有插槽的面板不加载任何部件', () => {
   const { root, store } = setup();
   const dir = path.join(root, 'installed');
   panelComponent(dir, 'a.clock', { sound: true }, { icon: 'icon.svg', config: { type: 'object', dict: { h24: { type: 'boolean', meta: { description: '24', default: true } } } } });
@@ -1110,9 +1110,9 @@ test('面板的计划：根是 panel.page，地址带入口文件的修改时间
   store.scan([]);
   const s = { ...EMPTY, config: { 'a.clock': { h24: false } } };
   assert.deepEqual(panelPlans(store, s), [{
-    kind: 'panel', id: 'a.clock', size: { width: 480, height: 200 },
+    kind: 'panel', id: 'a.clock',
     root: { id: 'a.clock', name: 'a.clock', icon: 'fox://component/a.clock/icon.svg', config: { h24: false }, url: 'fox://component/a.clock/panel.js?t=1700000' },
-    parts: {}, services: [], remotes: [], skin: 'fox://component/a.skin/skin.css?t=1800000', sound: true, focusable: true, preview: false, pieced: false,
+    parts: {}, services: [], remotes: [], skin: 'fox://component/a.skin/skin.css?t=1800000', sound: true, focusable: true, pieced: false,
   }]);
   // 入口文件变更时地址随之变化，整份计划(页面的重载签名)就不一样
   const before = JSON.stringify(panelPlans(store, s));

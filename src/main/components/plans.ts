@@ -155,10 +155,9 @@ export function panelPlans(a: Active): PanelPlan[] {
     }
     const services = pageServices(users, a);
     return [{
-      kind: 'panel', id: c.manifest.id, size: { width: panel.width, height: panel.height },
-      root: codeEntry(c, panel.page, a), parts, services,
+      kind: 'panel', id: c.manifest.id, root: codeEntry(c, panel.page, a), parts, services,
       remotes: a.remotesOf([...users.map(x => x.manifest.id), ...services.map(x => x.id)]),
-      skin: skinUrl, sound: panel.sound, focusable: panel.focusable, preview: false, pieced: panel.pieces.length > 0,
+      skin: skinUrl, sound: panel.sound, focusable: panel.focusable, pieced: panel.pieces.length > 0,
     }];
   });
 }
