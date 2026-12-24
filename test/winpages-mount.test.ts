@@ -5,7 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, markRaw, reactive, ref, shallowRef } from 'vue';
-import type { WindowComponentsService, WindowContext } from '@konkon-lab/foxpanel-sdk';
+import type { WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
+import { loadWindow } from './component-context.ts';
 import { componentRow as row, offer } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
 import { comps } from '../components/_shared/window/components-service.ts';
@@ -611,7 +612,7 @@ test('设置页的配置项一行：可显示的类型(isDrawable，组件页据
 
 // ---- 文案中的数字 ----
 
-test('文案中的数字：费用柱形图的标题和读屏名字为图中的天数，翻译模型的说明为闲置时限的分钟数', async () => {
+test('文案中的数字：费用柱形图的标题和读屏名字为图中的天数，翻译模型的说明为闲置时限的分钟数', async t => {
   locale.value = 'zh-Hans';
   store.comps.rows = [];
   const bars = mount(await load('../components/usage/src/CostBars.vue'));
@@ -622,7 +623,7 @@ test('文案中的数字：费用柱形图的标题和读屏名字为图中的�
   const { IDLE_MINUTES } = await import('../components/mt-local/src/state.ts');
   const pack = { pack: 'model', total: 1024 ** 3, have: 0, ready: false, removable: false };
   const value = ref({ library: { packs: [pack], downloading: null, downloadFault: null }, engineFault: null });
-  connect({ state: { value }, bus: { send: () => undefined } } as unknown as WindowContext);
+  await loadWindow(t, { apply: connect }, { state: { value }, bus: { send: () => undefined } });
   await flush();
   const model = mount(await load('../components/mt-local/src/ModelSection.vue'), () => ({ id: SELF }));
   assert.equal(textOf(byTag(model, 'p')[0]!), `zh-Hans ml.modelDesc ${IDLE_MINUTES} · zh-Hans mf.rest 1.00 GB`);

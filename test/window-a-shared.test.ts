@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextTick, ref } from 'vue';
+import { loadWindow } from './component-context.ts';
 import { componentRow } from './component-row.ts';
 import { define, locale, store } from './window-a-stub.ts';
 import { logInvalid } from '../components/_shared/window/invalid-data.ts';
 import { LOCALES, type Locale } from '../src/shared/public/base.ts';
 import { COMPONENT_FORMS } from '../src/shared/public/manifest.ts';
-import type { ComponentRow, WindowContext } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 
 const { formName, formNameIn, formText, listText, textFrom } = await import('../components/_shared/window/i18n.ts');
 const { default: shared } = await import('../components/_shared/window/locales.ts');
@@ -87,12 +88,12 @@ function packed(): void {
 }
 const rowOf = (id: string): ComponentRow => store.comps.rows.find(r => r.id === id) ?? componentRow(id);
 
-test('服务数据不合格：加载时和之后新出现的各记一行，已记的不重复，恢复合格后再次不合格时重新记；停止后不记', async () => {
+test('服务数据不合格：加载时和之后新出现的各记一行，已记的不重复，恢复合格后再次不合格时重新记；停止后不记', async t => {
   const bad = ref<string[]>(['a.x']);
   const logs: string[] = [];
-  let stop = (): void => {};
-  const ctx = { log: (text: string, level: string) => logs.push(`${level} ${text}`), effect: (run: () => () => void) => { stop = run(); } };
-  logInvalid(ctx as unknown as WindowContext, 'card', () => [...bad.value]);
+  const { unload } = await loadWindow(t, { apply: ctx => { logInvalid(ctx, 'card', () => [...bad.value]); } }, {
+    log: (text, level = 'info') => { logs.push(`${level} ${text}`); },
+  });
   assert.deepEqual(logs.splice(0), ['error invalid card: a.x']);
   const set = async (ids: string[]): Promise<string[]> => {
     bad.value = ids;
@@ -102,7 +103,7 @@ test('服务数据不合格：加载时和之后新出现的各记一行，已�
   assert.deepEqual(await set(['a.x', 'b.y']), ['error invalid card: b.y']);
   assert.deepEqual(await set(['b.y']), []);
   assert.deepEqual(await set(['b.y', 'a.x']), ['error invalid card: a.x']);
-  stop();
+  await unload();
   assert.deepEqual(await set(['c.z']), []);
 });
 

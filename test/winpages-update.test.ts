@@ -2,7 +2,7 @@
 // 跳过的版本的保存(skipped.ts)也在这里：弹窗挂载到模拟渲染器上(fake-nodes.ts)，这个文件同时是弹窗代码里的 @konkon-lab/foxpanel-window 和 naive-ui，
 // 所以弹窗在各测试里用 load() 加载。版本一行和弹窗的其他显示和点击在 winpages-mount.test.ts。
 
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -13,8 +13,9 @@ import { textOf as textIn } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale } from '../src/shared/public/base.ts';
 import type { UpdateRelease, UpdateState } from '../src/shared/public/fox.ts';
+import { loadWindow } from './component-context.ts';
 import { byTag, fire, load, mount, textOf, undo, type FakeNode } from './fake-nodes.ts';
-import { settle, windowRig } from './window-context.ts';
+import { settle, storedParts } from './window-context.ts';
 
 // 弹窗从 @konkon-lab/foxpanel-window 取的接口：文案显示为键
 export { defineMessages, textIn as textOf };
@@ -101,8 +102,16 @@ test('新版本弹窗：已发现、下载中、下载完成时显示；点击�
 // 弹窗是否显示；没有显示时为 false
 const shown = (root: FakeNode): unknown => byTag(root, 'n-modal')[0]?.props['show'];
 
-test('新版本弹窗：跳过的版本从组件数据读出之后才显示；点击「跳过此版本」后存进组件数据，组件重新加载和下次启动后均不再弹出，更新的版本仍弹出', async () => {
-  const { dismissed, keepSkipped, skipped } = await import('../components/window-settings/src/skipped.ts');
+// 在组件里读取和保存跳过的版本；saved 是已保存的组件数据，fail 是失败的操作
+async function keep(t: TestContext, saved?: Map<string, unknown>, fail?: 'get' | 'set') {
+  const { keepSkipped } = await import('../components/window-settings/src/skipped.ts');
+  const { parts, data, logs } = storedParts(saved, fail);
+  const { unload } = await loadWindow(t, { apply: keepSkipped }, parts);
+  return { data, logs, unload };
+}
+
+test('新版本弹窗：跳过的版本从组件数据读出之后才显示；点击「跳过此版本」后存进组件数据，组件重新加载和下次启动后均不再弹出，更新的版本仍弹出', async t => {
+  const { dismissed, skipped } = await import('../components/window-settings/src/skipped.ts');
   // 下次启动：版本从头读取
   const restart = (): void => { [dismissed.value, skipped.value] = [null, undefined]; };
   undo.push(restart);
@@ -111,9 +120,7 @@ test('新版本弹窗：跳过的版本从组件数据读出之后才显示；�
   await settle();
   assert.equal(shown(root), false);
 
-  const first = windowRig();
-  keepSkipped(first.ctx);
-  assert.equal(shown(root), false);
+  const first = await keep(t);
   await settle();
   assert.equal(shown(root), true);
   assert.equal(first.data.size, 0);
@@ -123,50 +130,45 @@ test('新版本弹窗：跳过的版本从组件数据读出之后才显示；�
   assert.deepEqual([...first.data], [['skippedVersion', '1.2.0']]);
 
   // 组件重新加载(设置有改动时)
-  first.dispose();
-  const again = windowRig(first.data);
-  keepSkipped(again.ctx);
+  await first.unload();
+  const again = await keep(t, first.data);
   await settle();
   assert.equal(shown(root), false);
-  again.dispose();
+  await again.unload();
 
   restart();
-  const next = windowRig(first.data);
-  keepSkipped(next.ctx);
+  const next = await keep(t, first.data);
   await settle();
   assert.equal(shown(root), false);
   store.update = { state: 'available', release: release('1.3.0') };
   await settle();
   assert.equal(shown(root), true);
   assert.deepEqual([first.logs, again.logs, next.logs], [[], [], []]);
-  next.dispose();
 });
 
-test('新版本弹窗：读取失败、保存的不是版本号时按没有跳过处理，保存失败时本次运行中仍不弹出；失败各记一行警告', async () => {
-  const { dismissed, keepSkipped, skipped } = await import('../components/window-settings/src/skipped.ts');
+test('新版本弹窗：读取失败、保存的不是版本号时按没有跳过处理，保存失败时本次运行中仍不弹出；失败各记一行警告', async t => {
+  const { dismissed, skipped } = await import('../components/window-settings/src/skipped.ts');
   const restart = (): void => { [dismissed.value, skipped.value] = [null, undefined]; };
   undo.push(restart);
   store.update = { state: 'available', release: release('1.2.0') };
   const root = mount(await load('../components/window-settings/src/UpdateDialog.vue'));
-  for (const [r, logs] of [
-    [windowRig(new Map([['skippedVersion', '1.2.0']]), 'get'), ['[warn] skipped version load failed: busy']],
-    [windowRig(new Map([['skippedVersion', 12]])), []],
+  for (const [saved, fail, logs] of [
+    ['1.2.0', 'get', ['[warn] skipped version load failed: busy']],
+    [12, undefined, []],
   ] as const) {
     restart();
-    keepSkipped(r.ctx);
+    const r = await keep(t, new Map([['skippedVersion', saved]]), fail);
     await settle();
     assert.equal(shown(root), true);
     assert.deepEqual(r.logs, logs);
-    r.dispose();
+    await r.unload();
   }
 
-  const full = windowRig(undefined, 'set');
-  keepSkipped(full.ctx);
+  const full = await keep(t, undefined, 'set');
   skipped.value = '1.2.0';
   await settle();
   assert.equal(shown(root), false);
   assert.deepEqual(full.logs, ['[warn] skipped version save failed: full']);
-  full.dispose();
 });
 
 test('新版本弹窗：左下角在下载中显示进度和进度条，下载完成时显示提示文字，未下载时不显示；下载中主按钮不可点击', () => {

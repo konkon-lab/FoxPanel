@@ -8,11 +8,11 @@ import type {
   ComponentResult, ComponentRow, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowContext, WindowEntry, WindowPage, WindowSettings,
   WindowSettingsService, WindowTable,
 } from '@konkon-lab/foxpanel-sdk';
+import { loadWindow } from './component-context.ts';
 import { componentRow as row, offer } from './component-row.ts';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { addTo } from '../src/renderer/table.ts';
 import { market, nav, npmOps, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
-import { windowRig } from './window-context.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -34,7 +34,7 @@ const toggle = (key: string): SettingDef => ({ key, type: 'toggle', label: key, 
 
 // 打开组件页，选中 at 这个组件
 async function open(rows: ComponentRow[], at: string): Promise<FakeNode> {
-  Object.assign(store.comps, { rows, packs: [], broken: [] });
+  Object.assign(store.comps, { rows, packs: [], unusable: [] });
   store.settings.components.groups = rows.map(r => r.id);
   patches.length = 0;
   Object.assign(nav, { page: 'components', at });
@@ -274,16 +274,15 @@ test('「加载失败」页：逐条列出不能使用的包的名称、版本�
   assert.deepEqual([added.name, nav.at], ['cp.newGroupName', `u:${added.id}`]);
 });
 
-test('组件页：侧栏的标题与页内标题在每种语言下相同', async () => {
+test('组件页：侧栏的标题与页内标题在每种语言下相同', async t => {
   const { default: plugin } = await import('../components/window-components/src/window.ts');
   const { default: texts } = await import('../components/window-components/src/locales.ts');
   const pages: WindowPage[] = [];
-  const rig = windowRig();
-  plugin.apply(Object.assign(rig.ctx, {
-    config: {}, i18n: { define: () => undefined }, window: { page: (page: WindowPage) => { pages.push(page); }, add: () => undefined },
-    provide: () => undefined, inject: () => undefined,
-  }));
-  undo.push(rig.dispose);
+  const off = (): void => undefined;
+  await loadWindow(t, plugin, {
+    i18n: { define: () => undefined },
+    window: { page: page => { pages.push(page); return off; }, add: () => off },
+  });
   assert.deepEqual(pages.map(p => p.title), [Object.fromEntries(Object.entries(texts).map(([lang, own]) => [lang, own['comp.title']]))]);
   const root = await open([], '');
   assert.equal(textOf(byTag(root, 'h1')[0]!), 'comp.title');

@@ -1,11 +1,13 @@
 // 设置页：登记的配置项和组件自行读写的设置项的显示、搜索和保存；设置组件登记的各节、应用设置各行，关闭询问的「记住」。
 // 这个文件同时是组件代码里的 @konkon-lab/foxpanel-window 和 naive-ui，所以组件在各测试里用 load()、import() 加载。
-import test, { beforeEach } from 'node:test';
+import test, { beforeEach, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive, ref } from 'vue';
-import type { WindowContext, WindowSettingRow, WindowSettings } from '@konkon-lab/foxpanel-sdk';
+import type { WindowSettingRow, WindowSettings } from '@konkon-lab/foxpanel-sdk';
+import { loadWindow } from './component-context.ts';
 import { byTag, fire, flush, load, mount, textOf as shownText, type FakeNode } from './fake-nodes.ts';
+import { storedParts } from './window-context.ts';
 import { isVisible, textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
 import type { Locale } from '../src/shared/public/base.ts';
@@ -136,32 +138,31 @@ test('设置页：搜索按名字和说明逐行过滤组件自行读写的设�
 
 // 加载设置组件，它登记的各节按顺序放进登记表；自定义内容不放进去
 const SETTINGS = 'a.settings';
-async function register(): Promise<WindowSettings[]> {
+async function register(t: TestContext): Promise<WindowSettings[]> {
   const sections: WindowSettings[] = [];
-  const ctx = {
-    id: SETTINGS, config: {}, provide() { /* 不使用 */ }, inject() { /* 组件管理未启用 */ }, effect() { /* 不卸载 */ }, log() { /* 不使用 */ },
-    i18n: { define() { /* 文案由 t 原样返回键 */ } }, storage: { get: () => Promise.resolve(null) },
-    window: { page() { /* 不使用 */ }, slot() { /* 不使用 */ }, settings: (s: WindowSettings) => sections.push(s) },
-  };
+  const off = (): void => undefined;
   const { default: plugin } = await import('../components/window-settings/src/window.ts');
-  plugin.apply(ctx as unknown as WindowContext);
+  await loadWindow(t, plugin, {
+    ...storedParts().parts, i18n: { define: () => undefined },
+    window: { page: () => off, slot: () => off, settings: s => { sections.push(s); return off; } },
+  });
   sections.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   store.comps.rows = [component(SETTINGS)];
   windows.settings = sections.map(s => ({ order: 0, keys: [], rows: [], ...s, owner: SETTINGS, component: null }));
   return sections;
 }
 
-test('设置组件：登记的各节依次为常规、显卡、虚拟麦克风、外观、更新与关于，显卡和虚拟麦克风两节只有自定义内容', async () => {
-  const sections = await register();
+test('设置组件：登记的各节依次为常规、显卡、虚拟麦克风、外观、更新与关于，显卡和虚拟麦克风两节只有自定义内容', async t => {
+  const sections = await register(t);
   assert.deepEqual(sections.map(s => [s.id, s.component !== undefined, s.rows?.map(r => r.def.key) ?? []]), [
     ['general', false, ['language', 'closeAction', 'admin']], ['graphics', true, []], ['virtual-mic', true, []], ['look', false, ['theme', 'zoom']],
     ['about', true, ['autoCheck', 'autoDownload', 'prerelease']], ['about', true, []],
   ]);
 });
 
-test('设置组件：应用设置各行显示宿主保存的值，改动只交给宿主，不写入组件的配置；加载时不修改宿主的值', async () => {
+test('设置组件：应用设置各行显示宿主保存的值，改动只交给宿主，不写入组件的配置；加载时不修改宿主的值', async t => {
   store.settings = { language: 'ja', app: { ...DEFAULT_APP, theme: 'dark', zoom: 1.25, admin: true } };
-  await register();
+  await register(t);
   const root = mount(await load('../components/window-settings/src/SettingsPage.vue'));
   assert.deepEqual(calls, []);
   assert.deepEqual(shown(root), [
@@ -178,8 +179,8 @@ test('设置组件：应用设置各行显示宿主保存的值，改动只交�
   assert.deepEqual(saved, []);
 });
 
-test('设置组件：按名字和说明能搜索到应用设置的各行', async () => {
-  await register();
+test('设置组件：按名字和说明能搜索到应用设置的各行', async t => {
+  await register(t);
   const root = mount(await load('../components/window-settings/src/SettingsPage.vue'));
   assert.deepEqual(await search(root, '主题'), ['theme']);
   assert.deepEqual(await search(root, '缩放'), ['zoom']);

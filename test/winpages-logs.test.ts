@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,38 +7,31 @@ import logs from '../components/window-logs/src/main.ts';
 import { LogFiles } from '../components/window-logs/src/files.ts';
 import { isAfter, readMark, writeMark } from '../components/window-logs/src/mark.ts';
 import { atLeast, LEVELS } from '../components/window-logs/src/rank.ts';
-import type { MainContext } from '../sdk/index.ts';
 import type { LogEntry, LogLevel } from '../src/shared/public/base.ts';
 import { configOf, optionsOf } from './component-config.ts';
+import { loadMain } from './component-context.ts';
 
 const NOON = new Date().setHours(12, 0, 0, 0);   // 当天中午：各行同一天，不会被当成过期文件
 const entry = (id: number, text: string, level: LogLevel = 'warn', time = NOON + id): LogEntry => ({ id, time, level, source: 'yanuo.demo', text });
 const tick = (): Promise<void> => new Promise(r => setImmediate(r));
 
-// 日志组件主进程部分所需的上下文：replay 为建立监听时补发的行，push 模拟宿主推来一批，stop 模拟组件停用；own 是组件自己写的日志
-function start(dataDir: string, replay: LogEntry[] = []): { own: string[]; push(lines: LogEntry[]): void; stop(): void } {
+// 加载日志组件的主进程部分：replay 为建立监听时补发的行，push 模拟宿主推来一批，stop 停用组件；own 是组件自己写的日志
+async function start(t: TestContext, dataDir: string, replay: LogEntry[] = []): Promise<{ own: string[]; push(lines: LogEntry[]): void; stop(): Promise<void> }> {
   let listener: ((l: LogEntry) => void) | null = null;
-  const disposers: (() => void)[] = [];
   const own: string[] = [];
-  const ctx = {
-    log: (text: string, level = 'info') => { own.push(`${level} ${text}`); },
+  const { unload } = await loadMain(t, logs, {
+    log: (text, level = 'info') => { own.push(`${level} ${text}`); },
     config: configOf('components/window-logs', { level: 'warn' }),
     dataDir,
     logs: {
-      on(fn: (l: LogEntry) => void) {
+      on(fn) {
         for (const l of replay) fn(l);
         listener = fn;
         return () => { listener = null; };
       },
     },
-    effect(make: () => () => void) { disposers.push(make()); },
-  };
-  logs.apply(ctx as unknown as MainContext);
-  return {
-    own,
-    push: lines => { for (const l of lines) listener?.(l); },
-    stop: () => { for (const d of disposers) d(); },
-  };
+  });
+  return { own, push: lines => { for (const l of lines) listener?.(l); }, stop: unload };
 }
 
 // 日志目录里所有日志文件的各行，不含开头的时间
@@ -78,28 +71,28 @@ test('日志标记：按时间和行号比先后；读不出或格式不对当�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('日志组件：一批日志接收完毕后写入一次；重启后补发的行不重复写；停用时把没落盘的写完', async () => {
+test('日志组件：一批日志接收完毕后写入一次；重启后补发的行不重复写；停用时把没落盘的写完', async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
   const batch = [entry(1, 'first'), entry(2, 'second', 'error'), entry(3, 'below level', 'info')];
 
-  const a = start(dataDir);
+  const a = await start(t, dataDir);
   a.push(batch);
   assert.deepEqual(written(dataDir), []);
   assert.ok(!fs.existsSync(path.join(dataDir, 'logs', 'written.json')));
   await tick();
   assert.deepEqual(written(dataDir), ['[W] yanuo.demo first', '[E] yanuo.demo second']);
   assert.deepEqual(markOf(dataDir), { time: NOON + 3, id: 3 });
-  a.stop();
+  await a.stop();
 
   // 组件进程重启：宿主补发内存里的三行，再推一行新的
-  const b = start(dataDir, batch);
+  const b = await start(t, dataDir, batch);
   b.push([entry(4, 'third')]);
   await tick();
   assert.deepEqual(written(dataDir), ['[W] yanuo.demo first', '[E] yanuo.demo second', '[W] yanuo.demo third']);
 
   // 没等到落盘就停用
   b.push([entry(5, 'fourth')]);
-  b.stop();
+  await b.stop();
   assert.deepEqual(written(dataDir).at(-1), '[W] yanuo.demo fourth');
   assert.deepEqual(markOf(dataDir), { time: NOON + 5, id: 5 });
   b.push([entry(6, 'after stop')]);
@@ -107,29 +100,29 @@ test('日志组件：一批日志接收完毕后写入一次；重启后补发�
   assert.equal(written(dataDir).length, 4);
 
   // 宿主重启：行号从 1 数起，时间在后的照写
-  const c = start(dataDir, [entry(1, 'new host', 'warn', NOON + 100)]);
+  const c = await start(t, dataDir, [entry(1, 'new host', 'warn', NOON + 100)]);
   await tick();
   assert.deepEqual(written(dataDir).at(-1), '[W] yanuo.demo new host');
-  c.stop();
+  await c.stop();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('日志组件：加载后没有新行时也建立目录、清理过期文件', async () => {
+test('日志组件：加载后没有新行时也建立目录、清理过期文件', async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
   fs.mkdirSync(path.join(dataDir, 'logs'));
   fs.writeFileSync(path.join(dataDir, 'logs', '2000-01-01.log'), 'old');
-  const a = start(dataDir);
+  const a = await start(t, dataDir);
   await tick();
   assert.deepEqual([fs.readdirSync(path.join(dataDir, 'logs')), a.own], [[], []]);
-  a.stop();
+  await a.stop();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('日志组件：无法写入时记一行错误、标记保持不变，同一原因不重复记；恢复后未写入的行按次序补写', async () => {
+test('日志组件：无法写入时记一行错误、标记保持不变，同一原因不重复记；恢复后未写入的行按次序补写', async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
   const dir = path.join(dataDir, 'logs');
   fs.writeFileSync(dir, 'not a directory');   // 同名的文件使日志目录无法建立
-  const a = start(dataDir);
+  const a = await start(t, dataDir);
   a.push([entry(1, 'first')]);
   await tick();
   assert.equal(a.own.length, 1);
@@ -151,34 +144,34 @@ test('日志组件：无法写入时记一行错误、标记保持不变，同�
   a.push([entry(4, 'fourth')]);
   await tick();
   assert.equal(a.own.length, 2);
-  a.stop();
+  await a.stop();
   fs.rmSync(dir);
   fs.renameSync(`${dir}.bak`, dir);
-  const b = start(dataDir, [entry(3, 'third'), entry(4, 'fourth')]);
+  const b = await start(t, dataDir, [entry(3, 'third'), entry(4, 'fourth')]);
   await tick();
   assert.deepEqual(written(dataDir).slice(2), ['[W] yanuo.demo third', '[W] yanuo.demo fourth']);
   assert.deepEqual([markOf(dataDir), b.own], [{ time: NOON + 4, id: 4 }, []]);
-  b.stop();
+  await b.stop();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('日志组件：无法写入之后没有新的行时，停用组件会再次写入', async () => {
+test('日志组件：无法写入之后没有新的行时，停用组件会再次写入', async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
   const dir = path.join(dataDir, 'logs');
   fs.writeFileSync(dir, 'not a directory');
-  const a = start(dataDir);
+  const a = await start(t, dataDir);
   a.push([entry(1, 'first')]);
   await tick();
   fs.rmSync(dir);
-  a.stop();
+  await a.stop();
   assert.deepEqual([written(dataDir), markOf(dataDir), a.own.length], [['[W] yanuo.demo first'], { time: NOON + 1, id: 1 }, 1]);
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('日志组件：日志文件已写入而标记无法保存时记一行错误，之后的行仍写入文件', async () => {
+test('日志组件：日志文件已写入而标记无法保存时记一行错误，之后的行仍写入文件', async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
   fs.mkdirSync(path.join(dataDir, 'logs', 'written.json'), { recursive: true });
-  const a = start(dataDir);
+  const a = await start(t, dataDir);
   a.push([entry(1, 'first')]);
   await tick();
   a.push([entry(2, 'second')]);
@@ -186,7 +179,7 @@ test('日志组件：日志文件已写入而标记无法保存时记一行错�
   assert.deepEqual(written(dataDir), ['[W] yanuo.demo first', '[W] yanuo.demo second']);
   assert.equal(a.own.length, 1);
   assert.match(a.own[0] ?? '', /^error cannot write log files: .*written\.json/);
-  a.stop();
+  await a.stop();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
