@@ -1,9 +1,8 @@
-// 输入法组件主进程部分和主窗口部分之间的总线频道，和频道上数据的收窄(总线是公共的，别的组件也能往这些频道发)。
+// 输入法组件主进程部分和主窗口部分之间往来的数据和收窄：语言信息(LangsInfo)经 ctx.state 发布，操作和导入结果经总线频道
+// (总线是公共的，别的组件也能往这些频道发)。
 import type { Labels } from '@konkon-lab/foxpanel-sdk';
 import { isObject } from '../../_shared/util.ts';
 
-export const GET = 'yanuo.ime/get';               // 主窗口 → 主进程：请求语言信息
-export const LANGS = 'yanuo.ime/langs';           // 主进程 → 主窗口：语言信息(LangsInfo)
 export const MODE = 'yanuo.ime/mode';             // 主窗口 → 主进程：{ id: 语言组件 id, mode: 模式 id }
 export const SOGOU = 'yanuo.ime/sogou';           // 主窗口 → 主进程：导入搜狗词库
 export const SOGOU_DONE = 'yanuo.ime/sogou-done'; // 主进程 → 主窗口：导入结果(SogouImport)
@@ -23,7 +22,7 @@ const isMode = (v: unknown): v is LangsInfo['langs'][number]['modes'][number] =>
 const isLang = (v: unknown): v is LangsInfo['langs'][number] =>
   isObject(v) && typeof v['id'] === 'string' && typeof v['pinyin'] === 'boolean' && Array.isArray(v['modes']) && v['modes'].every(isMode);
 
-// LANGS 频道的数据；格式不正确时返回 null
+// 主进程部分发布的语言信息；格式不正确时返回 null
 export function parseLangsInfo(v: unknown): LangsInfo | null {
   if (!isObject(v)) return null;
   const { langs, modes, sogouWords } = v;

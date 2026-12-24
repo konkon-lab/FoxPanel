@@ -7,7 +7,7 @@ import type {
   AppInfo, Caller, DictationCalls, DictationState, KeyboardCalls, KeyboardState, MainContext, Manifest, OutputCalls, OutputPayload, OutputState, Provided,
   Remote, RemoteEvery, Served, TranslationCalls, TranslationState,
 } from '@konkon-lab/foxpanel-sdk';
-import { GET, LANGS, MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
+import { MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
 import { parseManifest, providesOf } from '../src/shared/manifest.ts';
 
@@ -18,7 +18,7 @@ interface Lang {
 }
 
 // 输入法组件所用的宿主接口
-type HostContext = Pick<MainContext, 'appDir' | 'dataDir' | 'log' | 'storage' | 'bus' | 'app'> & {
+type HostContext = Pick<MainContext, 'appDir' | 'dataDir' | 'log' | 'storage' | 'bus' | 'state' | 'app'> & {
   relay: Pick<MainContext['relay'], 'serve' | 'every' | 'use'>;
   effect(fn: () => () => void | Promise<void>): void;
 };
@@ -67,6 +67,7 @@ class Host {
   readonly store = new Map<string, unknown>();
   readonly logs: string[] = [];
   readonly sent: { channel: string; data: unknown }[] = [];   // 组件发到总线上的
+  readonly langsSent: LangsInfo[] = [];       // 经 ctx.state 发布给主窗口部分的语言信息
   readonly states: KeyboardState[] = [];      // 经远程服务 keyboard 发布的状态
   readonly servedNames: string[] = [];        // 组件登记成提供方的远程服务名
   readonly done: string[] = [];               // 组件经远程服务 output、dictation、translation 和 ctx.app 做的事
@@ -173,6 +174,7 @@ class Host {
           return () => undefined;
         },
       },
+      state: { set: value => { this.langsSent.push(parseLangsInfo(value) ?? assert.fail('语言信息格式不对')); } },
       relay: {
         // 被测组件仅提供 keyboard：实现和状态按其约定接收
         serve: (name, impl) => {
@@ -279,11 +281,6 @@ class Host {
   async emit(channel: string, data?: unknown): Promise<void> {
     for (const fn of this.handlers.get(channel) ?? []) fn(data);
     await settle();
-  }
-
-  // 组件发过的语言信息
-  get langsSent(): LangsInfo[] {
-    return this.sent.filter(m => m.channel === LANGS).map(m => parseLangsInfo(m.data) ?? assert.fail('语言信息格式不对'));
   }
 
   get last(): KeyboardState {
@@ -683,7 +680,7 @@ test('输入法组件：外接输入引擎的语言因布局停用而移除时�
   assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.composition], [['test.nine'], 'test.nine', '']);
 });
 
-test('输入法组件：读取已保存的设置和搜狗词条数；主窗口请求语言信息、修改模式、导入搜狗词库', async t => {
+test('输入法组件：读取已保存的设置和搜狗词条数，加载时发布语言信息；主窗口修改模式、导入搜狗词库', async t => {
   const h = new Host(t);
   const l = langs(h);
   h.store.set('settings', { lang: 'test.ja', modes: { 'test.en': 'letter' }, autoSend: true, showTyping: 'no' });
@@ -695,10 +692,6 @@ test('输入法组件：读取已保存的设置和搜狗词条数；主窗口�
   assert.deepEqual([h.last.settings.autoSend, h.last.settings.showTyping], [true, true]);
   assert.deepEqual(h.langsSent.map(x => [x.modes, x.sogouWords]), [[{ 'test.en': 'letter' }, 12]]);
 
-  await h.emit(GET);
-  assert.equal(h.langsSent.length, 2);
-  assert.deepEqual(h.langsSent[1], h.langsSent[0]);
-
   await h.emit(MODE, { id: 'test.ja', mode: 'hiragana' });
   assert.equal(h.last.mode.id, 'hiragana');
   assert.deepEqual(h.last.settings.modes, { 'test.en': 'letter', 'test.ja': 'hiragana' });
@@ -706,11 +699,11 @@ test('输入法组件：读取已保存的设置和搜狗词条数；主窗口�
   assert.deepEqual(h.langsSent.at(-1)?.modes, { 'test.en': 'letter', 'test.ja': 'hiragana' });
 
   // 格式不对的不处理
-  const told = h.sent.length;
+  const told = h.langsSent.length;
   await h.emit(MODE, { id: 'test.ja' });
   await h.emit(MODE, { id: 1, mode: 'kanji' });
   await h.emit(MODE, 'kanji');
-  assert.equal(h.sent.length, told);
+  assert.equal(h.langsSent.length, told);
   assert.equal(h.last.mode.id, 'hiragana');
 
   await h.emit(SOGOU);

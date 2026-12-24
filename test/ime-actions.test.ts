@@ -45,7 +45,7 @@ test('操作：settings 的补丁仅保留格式正确的项', () => {
   });
 });
 
-test('总线：语言信息和搜狗导入结果格式错误时舍弃', () => {
+test('主窗口部分：语言信息和搜狗导入结果格式错误时舍弃', () => {
   const info = { langs: [{ id: 'yanuo.lang-zh', pinyin: true, modes: [{ id: 'simplified', label: { 'zh-Hans': '简体' } }, { id: 't', label: '繁' }] }], modes: { 'yanuo.lang-zh': 't' }, sogouWords: 12 };
   assert.deepEqual(parseLangsInfo(info), info);
   assert.deepEqual(parseLangsInfo({ ...info, extra: 1 }), info);

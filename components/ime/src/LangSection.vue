@@ -5,7 +5,7 @@ import { computed } from 'vue';
 import { NButton, NSelect } from 'naive-ui';
 import { locale, textOf } from '@konkon-lab/foxpanel-window';
 import { MODE, SOGOU } from './channels.ts';
-import { bus, info, sogou } from './state.ts';
+import { info, send, sogou } from './state.ts';
 import { t } from './i18n.ts';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
@@ -20,12 +20,12 @@ const sogouDesc = computed(() => sogou.message || (info.sogouWords ? t('ime.sogo
 
 function setMode(mode: string): void {
   info.modes = { ...info.modes, [props.id]: mode };
-  bus.value?.send(MODE, { id: props.id, mode });
+  send(MODE, { id: props.id, mode });
 }
 function importSogou(): void {
   sogou.importing = true;
   sogou.message = '';
-  bus.value?.send(SOGOU);
+  send(SOGOU);
 }
 </script>
 

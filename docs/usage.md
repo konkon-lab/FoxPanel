@@ -126,7 +126,7 @@
 
 ## 账本到主窗口
 
-主进程部分和主窗口部分经总线往来(`components/usage/src/channels.ts`)：
+主进程部分和主窗口部分经总线往来(`components/usage/src/channels.ts`)。账本不经 `ctx.state` 发布：组件的状态上限为 256 KB，超过时被丢弃，而账本最多记录 400 天，可能超过该上限。
 
 | 频道 | 方向 | 数据 |
 |---|---|---|

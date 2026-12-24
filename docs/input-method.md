@@ -42,7 +42,7 @@
 | `client.ts`、`worker.ts`、`protocol.ts`、`rime.ts`、`rime-api.ts` | rime 工作线程：调用端、线程入口、消息、librime 绑定(线程里的 koffi 由 `components/_shared/worker-koffi.ts` 加载)、librime 函数表里的函数名顺序(`scripts/gen-rime.ts` 从头文件生成) |
 | `hangul.ts`、`korean.ts`、`hanja.ts` | 韩文两套式拼字、韩文输入、韩文汉字词库 |
 | `sogou.ts` | 搜狗用户词库的解析 |
-| `window.ts`、`LangSection.vue`、`state.ts`、`channels.ts`、`locales.ts`、`i18n.ts` | 主窗口部分和它用的总线频道、文案 |
+| `window.ts`、`LangSection.vue`、`state.ts`、`channels.ts`、`locales.ts`、`i18n.ts` | 主窗口部分，它读取的状态和使用的总线频道，文案 |
 
 ## 远程服务 keyboard
 
@@ -385,12 +385,10 @@ Tab 在哪种语言下都一样：输入中的内容先上屏，再插入四个�
 - 模式多于一个的语言：一个「模式」下拉，选了立即生效。
 - 方案是 `clover` 的语言(预装的拼音)：「搜狗词库」一行和导入按钮，说明处显示已导入的条数或失败原因。
 
-两项均不具备的语言不显示这一节。主窗口部分和组件进程里的部分用总线通信(`channels.ts`，收到的数据都先收窄)：
+两项均不具备的语言不显示这一节。组件进程里的部分经 `ctx.state` 发布语言信息(`LangsInfo`)：全部能用的语言(id、是否为拼音、各模式的 id 和名字)、各语言当前的模式、已导入的搜狗词条数，加载时和每次变化时各发布一份；主窗口部分收窄后存入响应式的 `info`(`state.ts`)，收窄失败或为 `null` 时保留上一份。选择模式时界面立即更新，随后以组件进程发布的一份为准。操作和导入结果经总线(`channels.ts`，收到的数据都先收窄)：
 
 | 频道 | 方向 | 数据 |
 |---|---|---|
-| `yanuo.ime/get` | 主窗口 → 组件进程 | 请求语言信息 |
-| `yanuo.ime/langs` | 组件进程 → 主窗口 | 全部能用的语言(id、是不是拼音、各模式的 id 和名字)、各语言当前的模式、已导入的搜狗词条数；有变就发 |
 | `yanuo.ime/mode` | 主窗口 → 组件进程 | `{ id: 语言组件 id, mode: 模式 id }` |
 | `yanuo.ime/sogou` | 主窗口 → 组件进程 | 导入搜狗词库 |
 | `yanuo.ime/sogou-done` | 组件进程 → 主窗口 | `{ ok: true, count }` 或 `{ ok: false, error }` |

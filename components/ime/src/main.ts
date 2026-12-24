@@ -4,7 +4,7 @@
 // 由别的组件实现：output 的全部提供方都用(ctx.relay.every)，其余三个仅使用生效的提供方。外接输入引擎给的语言和语言组件的排在同一个语言列表里。
 // 界面语言、语言组件、装着哪些发送目标读应用信息(ctx.app)，开关发送目标的组件和剪贴板走 ctx.app。
 // rime 用户目录是数据文件夹的 rime/；引擎和内置词库在程序目录的 vendor/rime。键盘设置、搜狗导入的条数存在本组件的数据里。
-// 主窗口部分(window.ts)经总线获取语言列表、改模式、导入搜狗词库。
+// 主窗口部分(window.ts)读 ctx.state 发布的语言信息，经总线改模式、导入搜狗词库。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import type { AppInfo, KeyboardSettings, MainContext, OutputState } from '@konko
 import { isObject } from '../../_shared/util.ts';
 import type { KoffiSetup } from '../../_shared/worker-koffi.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
-import { GET, LANGS, MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
+import { MODE, SOGOU, SOGOU_DONE, type LangsInfo } from './channels.ts';
 import { ImeClient } from './client.ts';
 import { readEngineState } from './external.ts';
 import { isProviderOf, PINYIN_SCHEMA, requiredOf, type LayoutOffer } from './imepack.ts';
@@ -74,16 +74,14 @@ export default {
     });
     const langs = new LangList(text => log(text, 'error'));
 
-    // 给主窗口部分：全部语言的方案和模式、当前各语言的模式、搜狗词条数
+    // 发布给主窗口部分：全部语言的方案和模式、当前各语言的模式、搜狗词条数
     function announce(): void {
-      const langsInfo: LangsInfo = {
+      ctx.state.set({
         langs: langs.installed.map(p => ({ id: p.id, pinyin: p.schema === PINYIN_SCHEMA, modes: p.modes.map(m => ({ id: m.id, label: m.label })) })),
         modes: settings.modes,
         sogouWords,
-      };
-      ctx.bus.send(LANGS, langsInfo);
+      } satisfies LangsInfo);
     }
-    ctx.effect(() => ctx.bus.on(GET, () => announce()));
     ctx.effect(() => ctx.bus.on(MODE, v => {
       if (isObject(v) && typeof v['id'] === 'string' && typeof v['mode'] === 'string') kb.setMode(v['id'], v['mode']);
     }));
