@@ -168,7 +168,7 @@ async function buildPack(dir: string, dest: string): Promise<BundleMeta[]> {
     if (!pack.components.includes(file)) fs.copyFileSync(path.join(dir, file), path.join(dest, file));
   }
   const built = readPack(dest, APP_VERSION);
-  const pkg = packPackageOf(ownPackage(dir), path.basename(dir), built, packFiles(dest, built.pack), packCode(dest, built.members), APP_VERSION);
+  const pkg = packPackageOf(ownPackage(dir), path.basename(dir), built, packFiles(dest, built.pack), packCode(dest, built.members));
   fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
   return metas;
 }
@@ -179,7 +179,7 @@ function writePackage(dir: string, dest: string): void {
   if (!built.ok) throw new Error(`${dir}：${reasonText(built.reason, APP_VERSION)}`);
   const [{ manifest }] = built.items;
   const files = fs.readdirSync(dest).filter(f => !SKIP.has(f)).sort();
-  const pkg = packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dest, files), APP_VERSION);
+  const pkg = packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dest, files), built.sdk);
   fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 }
 

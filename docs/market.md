@@ -29,7 +29,8 @@ npm 包有两种：组件包带一个组件，组合包带几个组件(见下面
 | 包名 | `foxpanel-component-<名字>` 或 `@作者/foxpanel-component-<名字>`；名字以小写字母或数字开头，后面可以有小写字母、数字、`.`、`_`、`~`、`-` |
 | `keywords` | 含 `foxpanel-component`，市场据此检索 |
 | `version` | 和 `component.json` 的 `version` 一样(市场页比较已装组件清单中的版本与包的最新版本，比已装的新才视为可更新) |
-| `peerDependencies` | `@konkon-lab/foxpanel-sdk` 的版本范围 = 所需的程序版本(SDK 版本即程序版本)；未填写时视为均可安装 |
+| `sdk` | 写在 `component.json` 里，适用的程序版本范围(见 [组件格式](components.md#适用的程序版本))；没有写明或不含当前程序版本的包不能安装 |
+| `peerDependencies` | `@konkon-lab/foxpanel-sdk` 的版本范围，和清单的 `sdk` 一样(SDK 版本即程序版本)。市场在下载之前按它判断；没有这一项时，装完后按清单的 `sdk` 判断 |
 | `foxpanel` | 市场用的摘要，见下表；没有或不合格的包不出现在市场里，也装不上 |
 | `dependencies` | 主进程代码用到的 npm 依赖 |
 
@@ -63,7 +64,7 @@ npm 包有两种：组件包带一个组件，组合包带几个组件(见下面
 | `keywords` | `foxpanel-component` 加上文件夹里原有的 |
 | `author` `license` | 清单的 `author`、`license` |
 | `files` | 文件夹最外层除 `src`、`node_modules`、`package.json` 以外的全部 |
-| `peerDependencies` | 原有的加上 `"@konkon-lab/foxpanel-sdk": "^<程序版本>"`。程序版本是 `0.x` 时这个范围只含同一个次版本号(`^0.1.0` 含 `0.1.5`，不含 `0.2.0`)，`1.0.0` 起含整个主版本号 |
+| `peerDependencies` | 原有的加上 `"@konkon-lab/foxpanel-sdk"`，值照抄清单的 `sdk` |
 | `foxpanel` | 由清单生成的摘要 |
 | `repository` `bugs` | 文件夹里没写时用清单的 |
 
@@ -91,7 +92,8 @@ foxpanel-pack-hello/
 | 包里的组件 | `pack.json` 的 `components` 列的每个子文件夹是一个普通的组件，根目录有 `component.json`；清单的 `version` 要和 `pack.json` 的一样，各组件的 id 互不重复 |
 | 不能嵌套 | 子文件夹里不能再有 `pack.json` |
 | `version` | 和 `pack.json` 的 `version` 一样 |
-| `peerDependencies` `dependencies` | 同组件包；`dependencies` 是包里各组件的主进程代码共用的 |
+| `sdk` | 写在 `pack.json` 里，整包一份；包里各组件的清单不写 |
+| `peerDependencies` `dependencies` | 同组件包，`peerDependencies` 里 SDK 的范围和 `pack.json` 的 `sdk` 一样；`dependencies` 是包里各组件的主进程代码共用的 |
 | `foxpanel` | 组合包的摘要，见下表 |
 
 `pack.json` 或任何一个组件不满足上面的规则时整个包不合格，包里的组件一个都不加载(`src/shared/pack.ts` 的 `parsePack`、`packMembers`)。各组件构建后的代码不引用别的子文件夹里的文件，共用的源码在构建时打进各自的入口。
@@ -108,7 +110,7 @@ foxpanel-pack-hello/
 `npm run pack:component -- --npm <组合包文件夹>` 打成 npm 包(组合包不能打成 zip)：
 
 - 进包的是根目录的文件(`pack.json`、许可证等，`package.json` 除外)和 `pack.json` 列的各子文件夹；子文件夹里的 `src`、`node_modules`、`package.json` 不进包；根目录下别的文件夹(放共用源码的)不进包。
-- 生成的 `package.json` 以根目录的 `package.json` 为基础，写法和组件包的一样，不同的是：`name` 没写时是 `foxpanel-pack-<文件夹名的小写>`，`version`、`description`、`author`、`license` 取 `pack.json` 的，`foxpanel` 是组合包的摘要(`scripts/pack-component.ts` 的 `packPackageOf`)。
+- 生成的 `package.json` 以根目录的 `package.json` 为基础，写法和组件包的一样，不同的是：`name` 没写时是 `foxpanel-pack-<文件夹名的小写>`，`version`、`description`、`author`、`license` 和 SDK 的范围取 `pack.json` 的，`foxpanel` 是组合包的摘要(`scripts/pack-component.ts` 的 `packPackageOf`)。
 
 ## 组件项目
 

@@ -83,7 +83,7 @@ export function bundled(dir: string, packs?: string): Bundled[] {
 }
 
 // 一个包文件夹的内容的 sha256：全部文件按相对路径(/ 分隔)排序，路径和内容都算进去。
-// 最外层的 package.json 不算：它是按程序版本生成的，程序升版本它就变
+// 最外层的 package.json 不算：它由打包脚本按清单生成，打包脚本变了它就变
 export function contentHash(dir: string): string {
   const hash = crypto.createHash('sha256');
   const walk = (rel: string): string[] => fs.readdirSync(path.join(dir, rel), { withFileTypes: true })
@@ -104,16 +104,15 @@ function hostRange(dir: string): string {
   return typeof range === 'string' ? range : '';
 }
 
-// 仓库里这个版本能否装进当前版本的程序：构建产物的范围是 ^<程序版本>
-function installable(published: string, built: string): boolean {
-  const program = hostRange(built).replace(/^\^/, '');
+// 仓库里的一个版本能否装进版本为 app 的程序；没写范围的能装
+function installable(published: string, app: string): boolean {
   const range = hostRange(published);
-  return !program || !range || fitOf(program, range) === 'fits';
+  return !range || fitOf(app, range) === 'fits';
 }
 
 // 和仓库比：missing 是仓库里还没有这个版本的；changed 是仓库里有这个版本，但内容和构建产物不一样，
-// 或要求的宿主版本范围不含当前程序版本(程序升次版本号后，用户卸载该组件便无法从市场装回)的
-export async function review(list: readonly Bundled[], registry: Registry): Promise<{ missing: Bundled[]; changed: Bundled[] }> {
+// 或要求的宿主版本范围不含程序版本 app(程序升次版本号后，用户卸载该组件便无法从市场装回)的
+export async function review(list: readonly Bundled[], registry: Registry, app: string): Promise<{ missing: Bundled[]; changed: Bundled[] }> {
   const missing: Bundled[] = [];
   const changed: Bundled[] = [];
   for (const b of list) {
@@ -123,7 +122,7 @@ export async function review(list: readonly Bundled[], registry: Registry): Prom
       continue;
     }
     const published = await registry.unpack(url);
-    if (contentHash(published) !== contentHash(b.dir) || !installable(published, b.dir)) changed.push(b);
+    if (contentHash(published) !== contentHash(b.dir) || !installable(published, app)) changed.push(b);
   }
   return { missing, changed };
 }
@@ -225,7 +224,7 @@ async function main(args: readonly string[]): Promise<number> {
   if (args.includes('--sync')) return await mirrored(all) ? 0 : 1;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-publish-'));
   try {
-    const { missing, changed } = await review(all, npmRegistry(tmp));
+    const { missing, changed } = await review(all, npmRegistry(tmp), APP_VERSION);
     for (const b of changed) console.error(`${b.name} 的内容和 npm 上的 ${b.version} 不一样，或 npm 上的这个版本装不进当前版本的程序：升 ${b.pack ? 'pack.json 和包里各 component.json' : 'component.json'} 的 version`);
     for (const b of missing) console.log(`${b.name}@${b.version} 还没发布`);
     if (!missing.length && !changed.length) console.log('预装组件的版本都已经在 npm 上，内容一致');

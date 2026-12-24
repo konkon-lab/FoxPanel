@@ -14,6 +14,7 @@ import { readMarket } from '../src/main/components/settings.ts';
 import { Market } from '../src/main/components/market.ts';
 import { systemClock } from '../src/main/clock.ts';
 import { ManualClock } from './manual-clock.ts';
+import { APP, SDK } from './sdk-fixture.ts';
 import { projectAt } from './yarn-project.ts';
 
 test('组件包名：foxpanel-component- 开头，可以带作用域', () => {
@@ -215,27 +216,27 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   const r = parseManifest({ id: 'yanuo.skin-warm', name: { 'zh-Hans': '暖色', en: 'Warm' }, version: '1.2.0', author: 'yanuo', license: 'MIT', skin: 'skin.css' });
   assert.ok(r.ok);
   const files = ['component.json', 'skin.css'];
-  const pkg = packageOf({}, r.manifest, files, false, '0.1.5');
+  const pkg = packageOf({}, r.manifest, files, false, SDK);
   assert.equal(pkg.name, 'foxpanel-component-yanuo-skin-warm');
   assert.ok(PACKAGE_NAME.test(pkg.name));
   assert.deepEqual([pkg['version'], pkg['type'], pkg['description'], pkg['files']], ['1.2.0', 'module', '暖色', files]);
   assert.deepEqual(pkg['keywords'], [KEYWORD]);
-  assert.deepEqual(pkg['peerDependencies'], { [SDK_PACKAGE]: '^0.1.5' });
+  assert.deepEqual(pkg['peerDependencies'], { [SDK_PACKAGE]: SDK });
   assert.deepEqual(parseSummary(pkg['foxpanel']), { id: 'yanuo.skin-warm', form: 'skin', name: { 'zh-Hans': '暖色', en: 'Warm' }, code: false });
 
   // 以作者的 package.json 为基础：保留包名、关键词和依赖，private、devDependencies、scripts 不进入包
   const own = { name: '@yanuo/foxpanel-component-warm', private: true, keywords: ['skin', KEYWORD], peerDependencies: { vue: '^3.5.0' }, devDependencies: { vite: '^7.0.0' }, scripts: { build: 'vite build' } };
-  const scoped = packageOf(own, r.manifest, files, true, '0.1.5');
+  const scoped = packageOf(own, r.manifest, files, true, SDK);
   assert.equal(scoped.name, '@yanuo/foxpanel-component-warm');
   assert.deepEqual(scoped['keywords'], [KEYWORD, 'skin']);
-  assert.deepEqual(scoped['peerDependencies'], { vue: '^3.5.0', [SDK_PACKAGE]: '^0.1.5' });
+  assert.deepEqual(scoped['peerDependencies'], { vue: '^3.5.0', [SDK_PACKAGE]: SDK });
   assert.ok(isObject(scoped['foxpanel']) && scoped['foxpanel']['code'] === true);
   for (const k of ['private', 'devDependencies', 'scripts']) assert.ok(!(k in scoped), k);
-  assert.throws(() => packageOf({ name: 'warm-skin' }, r.manifest, files, false, '0.1.5'), /foxpanel-component-<名字>/);
+  assert.throws(() => packageOf({ name: 'warm-skin' }, r.manifest, files, false, SDK), /foxpanel-component-<名字>/);
 
   // 以生成的 package.json 作为仓库的响应，市场将其识别为可安装的组件
   const doc = { name: pkg.name, 'dist-tags': { latest: '1.2.0' }, time: { '1.2.0': new Date(Date.now() - 3 * 86_400_000).toISOString() }, versions: { '1.2.0': pkg } };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
-  const info = await new Market(() => 'https://example.com', '0.1.5', systemClock.now).info(pkg.name);
-  assert.deepEqual([info.version, info.component?.id, info.sdk, info.compatible], ['1.2.0', 'yanuo.skin-warm', '^0.1.5', true]);
+  const info = await new Market(() => 'https://example.com', APP, systemClock.now).info(pkg.name);
+  assert.deepEqual([info.version, info.component?.id, info.sdk, info.compatible], ['1.2.0', 'yanuo.skin-warm', SDK, true]);
 });

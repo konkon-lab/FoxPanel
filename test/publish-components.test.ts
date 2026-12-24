@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bundled, contentHash, review, syncMirror, type Bundled, type Mirror, type Published } from '../scripts/publish-components.ts';
+import { bundled, contentHash, review, syncMirror, type Bundled, type Mirror, type Published, type Registry } from '../scripts/publish-components.ts';
 import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { writePack } from './pack-helpers.ts';
+import { APP, SDK } from './sdk-fixture.ts';
 
 const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.')[1] ?? id}`;
 
@@ -64,7 +65,7 @@ test('包内容的校验值：最外层的 package.json 不算，别的文件的
   const dir = temp();
   const a = bundle(dir, 'yanuo.a', '1.0.0');
   const hash = contentHash(a);
-  // 按程序版本生成的 package.json 变了，校验值不变
+  // 由打包脚本生成的 package.json 变了，校验值不变
   fs.writeFileSync(path.join(a, 'package.json'), JSON.stringify({ name: pkgName('yanuo.a'), version: '1.0.0', peerDependencies: { sdk: '^9.9.9' } }));
   assert.equal(contentHash(a), hash);
   // 子文件夹里的 package.json 算
@@ -103,7 +104,7 @@ test('和仓库比：没有这个包、没有这个版本的算还没发布；�
       unpacked.push(url);
       return Promise.resolve(url);
     },
-  });
+  }, APP);
   assert.deepEqual([r.missing.flatMap(b => b.ids), r.changed.flatMap(b => b.ids)], [['yanuo.newer', 'yanuo.unknown'], ['yanuo.changed']]);
   // 仅下载需要比对的版本
   assert.deepEqual(unpacked, [same, changed]);
@@ -115,13 +116,15 @@ test('和仓库比：内容一样、但要求的宿主版本范围不含当前�
   const built = path.join(dir, 'built');
   const remote = path.join(dir, 'remote');
   const host = (range: string): Record<string, unknown> => ({ peerDependencies: { [SDK_PACKAGE]: range } });
-  for (const id of ['yanuo.old', 'yanuo.fine']) bundle(built, id, '1.0.0', undefined, host('^0.4.0-beta.1'));
-  fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(['yanuo.old', 'yanuo.fine']));
-  const published: Record<string, string> = {
-    [pkgName('yanuo.old')]: bundle(remote, 'yanuo.old', '1.0.0', undefined, host('^0.3.0-beta.2')),
-    [pkgName('yanuo.fine')]: bundle(remote, 'yanuo.fine', '1.0.0', undefined, host('^0.4.0-beta.0')),
-  };
-  const r = await review(bundled(built), { versions: name => Promise.resolve({ '1.0.0': published[name] ?? '' }), unpack: url => Promise.resolve(url) });
+  const ranges = { 'yanuo.old': '^0.4.0-beta.1', 'yanuo.fine': SDK, 'yanuo.wide': `>=${APP}` };
+  const published: Record<string, string> = {};
+  for (const [id, range] of Object.entries(ranges)) {
+    bundle(built, id, '1.0.0', undefined, host(range));
+    published[pkgName(id)] = bundle(remote, id, '1.0.0', undefined, host(range));
+  }
+  fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(Object.keys(ranges)));
+  const registry: Registry = { versions: name => Promise.resolve({ '1.0.0': published[name] ?? '' }), unpack: url => Promise.resolve(url) };
+  const r = await review(bundled(built), registry, '0.5.3');
   assert.deepEqual([r.missing, r.changed.flatMap(b => b.ids)], [[], ['yanuo.old']]);
   fs.rmSync(dir, { recursive: true, force: true });
 });

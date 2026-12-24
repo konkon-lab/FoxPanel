@@ -35,8 +35,9 @@ export function ownPackage(dir: string): Record<string, unknown> {
   return isObject(raw) ? raw : {};
 }
 
-// 一个组合包文件夹里读到的 pack.json 和各组件的清单(按 pack.json 的顺序)
+// 一个组合包文件夹里读到的适用程序版本范围、pack.json 和各组件的清单(按 pack.json 的顺序)
 export interface PackSource {
+  sdk: string;
   pack: PackManifest;
   members: PackMember[];
 }
@@ -59,7 +60,7 @@ export function readPack(dir: string, app: string): PackSource {
   const r = loadPackage(dir, app);
   if (!r.ok) throw new Error(reasonText(r.reason, app));
   if (!r.pack) throw new Error(`${dir} 里没有 ${PACK_FILE}`);
-  return { pack: r.pack.manifest, members: r.items.map(item => ({ folder: path.basename(item.dir), manifest: item.manifest })) };
+  return { sdk: r.sdk, pack: r.pack.manifest, members: r.items.map(item => ({ folder: path.basename(item.dir), manifest: item.manifest })) };
 }
 
 // 组合包文件夹最外层进包的名字：根目录的文件(pack.json、许可证等)和各组件的子文件夹
@@ -99,7 +100,8 @@ export function componentSources(dir: string, app: string): Map<string, Componen
   return sources;
 }
 
-// 组件包和组合包的 package.json 里写法一样的部分：以 own 为底，meta 里没写的作者和许可证留 own 的
+// 组件包和组合包的 package.json 里写法一样的部分：以 own 为底，meta 里没写的作者和许可证留 own 的；
+// peerDependencies 里 SDK 的范围照抄清单的 sdk，市场按它选择能装的版本
 function basePackage(
   own: Record<string, unknown>, name: string, meta: { version: string; description: string; author?: string; license?: string },
   files: string[], sdk: string, foxpanel: unknown,
@@ -113,7 +115,7 @@ function basePackage(
     ...(meta.author === undefined ? {} : { author: meta.author }),
     ...(meta.license === undefined ? {} : { license: meta.license }),
     files,
-    peerDependencies: { ...(isObject(own['peerDependencies']) ? own['peerDependencies'] : {}), [SDK_PACKAGE]: `^${sdk}` },
+    peerDependencies: { ...(isObject(own['peerDependencies']) ? own['peerDependencies'] : {}), [SDK_PACKAGE]: sdk },
     foxpanel,
   };
   delete pkg['private'];
@@ -122,7 +124,7 @@ function basePackage(
   return pkg;
 }
 
-// npm 包里的 package.json：own 是作者自己的那份，files 是进包的文件，code = 带代码，sdk 是程序版本；包名不合规则时抛出异常
+// npm 包里的 package.json：own 是作者自己的那份，files 是进包的文件，code = 带代码，sdk 是适用的程序版本范围；包名不合规则时抛出异常
 export function packageOf(own: Record<string, unknown>, m: Manifest, files: string[], code: boolean, sdk: string): Package {
   const name = typeof own['name'] === 'string' ? own['name'] : `foxpanel-component-${m.id.replace('.', '-')}`;
   if (!PACKAGE_NAME.test(name)) throw new Error(`包名 ${name} 要写成 foxpanel-component-<名字> 或 @作者/foxpanel-component-<名字>`);
@@ -135,11 +137,11 @@ export function packageOf(own: Record<string, unknown>, m: Manifest, files: stri
 
 // 组合包的 npm 包里的 package.json：own 没写包名时用 foxpanel-pack-<folder>；code 是带代码的组件 id；包名不合规则时抛出异常
 export function packPackageOf(
-  own: Record<string, unknown>, folder: string, source: PackSource, files: string[], code: ReadonlySet<string>, sdk: string,
+  own: Record<string, unknown>, folder: string, source: PackSource, files: string[], code: ReadonlySet<string>,
 ): Package {
   const name = typeof own['name'] === 'string' ? own['name'] : `foxpanel-pack-${folder.toLowerCase()}`;
   if (!PACK_NAME.test(name)) throw new Error(`包名 ${name} 要写成 foxpanel-pack-<名字> 或 @作者/foxpanel-pack-<名字>`);
-  const { pack, members } = source;
+  const { sdk, pack, members } = source;
   const meta: Parameters<typeof basePackage>[2] = { version: pack.version, description: textOf(pack.description ?? pack.name, 'zh-Hans') };
   if (pack.author !== undefined) meta.author = pack.author;
   if (pack.license !== undefined) meta.license = pack.license;
@@ -167,7 +169,7 @@ function packPack(dir: string, app: string, dest: string): string {
   const source = readPack(dir, app);
   const missing = source.members.flatMap(m => missingFiles(m.manifest, path.join(dir, m.folder)).map(text => `${m.folder}：${text}`));
   if (missing.length) throw new Error(missing.join('；'));
-  const pkg = packPackageOf(ownPackage(dir), path.basename(dir), source, packFiles(dir, source.pack), packCode(dir, source.members), app);
+  const pkg = packPackageOf(ownPackage(dir), path.basename(dir), source, packFiles(dir, source.pack), packCode(dir, source.members));
   const loose = packFiles(dir, source.pack).filter(f => !source.pack.components.includes(f));
   const inMembers = source.pack.components.flatMap(folder => fs.readdirSync(path.join(dir, folder)).filter(f => !SKIP.has(f)).map(f => path.join(folder, f)));
   return packNpm(dir, [...loose, ...inMembers], pkg, source.pack.version, dest);
@@ -185,7 +187,7 @@ export function pack(dir: string, npm: boolean, app: string, dest: string): stri
   const missing = missingFiles(manifest, dir);
   if (missing.length) throw new Error(missing.join('；'));
   const files = fs.readdirSync(dir).filter(f => !SKIP.has(f));
-  if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dir, files), app), manifest.version, dest);
+  if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dir, files), r.sdk), manifest.version, dest);
   const file = path.join(dest, `${manifest.id}.zip`);
   fs.rmSync(file, { force: true });
   execFileSync(systemProgram('tar.exe'), ['-a', '-c', '-f', file, '-C', dir, ...files]);

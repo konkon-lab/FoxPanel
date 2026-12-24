@@ -8,6 +8,7 @@ import path from 'node:path';
 import { componentSources, pack, packCode, packFiles, packPackageOf, readPack } from '../scripts/pack-component.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import { KEYWORD, parsePackSummary, SDK_PACKAGE } from '../src/shared/market.ts';
+import { writeComponent } from './comp-helpers.ts';
 import { writePack } from './pack-helpers.ts';
 import { APP, SDK } from './sdk-fixture.ts';
 
@@ -16,6 +17,10 @@ const temp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-packp
 // 压缩包里的文件(/ 分隔，文件夹不带末尾的 /)
 const entries = (file: string): string[] => execFileSync(systemProgram('tar.exe'), ['-tf', file], { encoding: 'utf8' })
   .split(/\r?\n/).map(line => line.trim().replace(/\/$/, '')).filter(Boolean);
+
+// npm 包里 package.json 的 peerDependencies
+const peersIn = (file: string): unknown =>
+  (JSON.parse(execFileSync(systemProgram('tar.exe'), ['-xOf', file, 'package/package.json'], { encoding: 'utf8' })) as Record<string, unknown>)['peerDependencies'];
 
 // 一个组合包的源文件夹：主组件只有设置，另一个组件带页面入口和源码；根目录有许可证和共用的源码
 function source(dir: string, pkg: string | null = '@test/foxpanel-pack-vendor'): string {
@@ -33,7 +38,7 @@ function source(dir: string, pkg: string | null = '@test/foxpanel-pack-vendor'):
   return dir;
 }
 
-test('组合包的 package.json：包名、版本和说明取 pack.json，关键词和 SDK 范围同组件包，foxpanel 字段是组合包的摘要', () => {
+test('组合包的 package.json：包名、版本和说明取 pack.json，关键词同组件包，SDK 范围照抄 pack.json 的 sdk，foxpanel 字段是组合包的摘要', () => {
   const root = temp();
   const dir = source(path.join(root, 'Vendor'));
   const read = readPack(dir, APP);
@@ -42,20 +47,20 @@ test('组合包的 package.json：包名、版本和说明取 pack.json，关键
   const code = packCode(dir, read.members);
   assert.deepEqual([...code], ['test.tts']);
   const own = { name: '@test/foxpanel-pack-vendor', private: true, keywords: ['voice'], scripts: { build: 'x' }, repository: { type: 'git', url: 'u' } };
-  const pkg = packPackageOf(own, 'Vendor', read, files, code, '0.3.0');
+  const pkg = packPackageOf(own, 'Vendor', read, files, code);
   assert.deepEqual([pkg.name, pkg['version'], pkg['type'], pkg['description'], pkg['author'], pkg['license'], pkg['files']],
     ['@test/foxpanel-pack-vendor', '1.2.0', 'module', '一个密钥，两个组件', 'test', 'MIT', files]);
   assert.deepEqual(pkg['keywords'], [KEYWORD, 'voice']);
-  assert.deepEqual(pkg['peerDependencies'], { [SDK_PACKAGE]: '^0.3.0' });
+  assert.deepEqual(pkg['peerDependencies'], { [SDK_PACKAGE]: SDK });
   assert.deepEqual(pkg['repository'], own.repository);
   for (const k of ['private', 'scripts']) assert.ok(!(k in pkg), k);
   const summary = parsePackSummary(pkg['foxpanel']);
   assert.deepEqual(summary?.pack, { name: { 'zh-Hans': '厂商', en: 'Vendor' }, description: '一个密钥，两个组件', main: 'test.main' });
   assert.deepEqual(summary?.components.map(c => [c.id, c.code]), [['test.main', false], ['test.tts', true]]);
   // 未填写包名时使用文件夹名；组件包的包名及其他名称均不合格
-  assert.equal(packPackageOf({}, 'Vendor', read, files, code, '0.3.0').name, 'foxpanel-pack-vendor');
+  assert.equal(packPackageOf({}, 'Vendor', read, files, code).name, 'foxpanel-pack-vendor');
   for (const name of ['foxpanel-component-vendor', 'vendor']) {
-    assert.throws(() => packPackageOf({ name }, 'Vendor', read, files, code, '0.3.0'), /foxpanel-pack-<名字>/, name);
+    assert.throws(() => packPackageOf({ name }, 'Vendor', read, files, code), /foxpanel-pack-<名字>/, name);
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -64,11 +69,21 @@ test('组合包打成 npm 包：带 pack.json、根目录的文件和各组件�
   const root = temp();
   const dir = source(path.join(root, 'vendor'));
   assert.throws(() => pack(dir, false, APP, root), /zip/);
-  const file = pack(dir, true, APP, root);
+  const file = pack(dir, true, '0.5.3', root);
   assert.equal(path.basename(file), 'test-foxpanel-pack-vendor-1.2.0.tgz');
   assert.deepEqual(entries(file).filter(e => !['package', 'package/main', 'package/tts'].includes(e)).sort(), [
     'package/LICENSE', 'package/main/component.json', 'package/pack.json', 'package/package.json', 'package/tts/component.json', 'package/tts/page.js',
   ]);
+  assert.deepEqual(peersIn(file), { [SDK_PACKAGE]: SDK });
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('单个组件打成 npm 包：peerDependencies 照抄清单的 sdk，与打包时的程序版本无关', () => {
+  const root = temp();
+  const range = `>=${APP} <0.7.0`;
+  const dir = writeComponent(root, 'test.x', { sdk: range });
+  for (const app of [APP, '0.6.0']) assert.deepEqual(peersIn(pack(dir, true, app, root)), { [SDK_PACKAGE]: range }, app);
+  assert.throws(() => pack(dir, true, '0.7.0', root), /不适用于当前的程序 0\.7\.0/);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

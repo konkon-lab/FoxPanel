@@ -19,7 +19,7 @@
 | `npm run check` | `typecheck`(vue-tsc)、`lint`(ESLint)、`test`(node:test) | |
 | `npm run smoke [-- --boundary]` | `npm run build`，再 `scripts/smoke.ts`：启动程序走一遍，见「冒烟检查」 | |
 
-程序版本以 `package.json` 的 `version` 为准：安装包的文件名、SDK 类型包的版本、npm 组件包要的宿主版本范围都取它。`package-lock.json` 里另有两处记录(最外层和 `packages[""]`)，用 `npm version <版本> --no-git-tag-version` 三处同步修改。
+程序版本以 `package.json` 的 `version` 为准：安装包的文件名、SDK 类型包的版本都取它，组件适用的程序版本也与它比较。`package-lock.json` 里另有两处记录(最外层和 `packages[""]`)，用 `npm version <版本> --no-git-tag-version` 三处同步修改。
 
 `dist/`、`release/`、`vendor/rime/`、`vendor/tts/`、`vendor/ocr/`、`vendor/vbcable/` 不进 git。
 
@@ -308,7 +308,7 @@ zip 的安装见 [组件管理](component-manager.md)；npm 包的 `package.json
 - 发到 npm 用 npm 的可信发布(OIDC)，不用令牌：仓库变量 `PUBLISH_SDK` 是 `true` 时，发版工作流在建 release 之后 `npm publish`，正式版标 `latest`、测试版标 `beta`；来源证明(provenance)由可信发布自动带上。变量不是 `true` 时不发。
 - 第一次要手动发：可信发布要在包已经存在后才能登记。维护者在本地 `npm run build:sdk`，在 `release/sdk/` 里用两步验证 `npm publish`；然后在包的 Settings → Trusted publishing 里登记 GitHub Actions：组织 `konkon-lab`、仓库 `FoxPanel`、工作流文件 `release.yml`，环境留空(正式版和测试版都能发)，在允许的操作中勾选 npm publish(不勾选时只能暂存，要到 npm 上批准)。登记后 2 天内要有一次成功的发布，否则失效。
 
-SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` 里写它的范围，装之前按程序版本检查，见 [组件市场](market.md)。类型的用法见 [SDK](sdk.md)。
+SDK 的版本就是宿主接口的版本：组件在清单的 `sdk` 里写它的范围，打成 npm 包时照抄进 `peerDependencies`，装之前按程序版本检查，见 [组件市场](market.md)。类型的用法见 [SDK](sdk.md)。
 
 ## 自动更新
 
@@ -395,7 +395,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 
 | 事项 | 定了之后改哪里 |
 |---|---|
-| 第一个版本号 | `npm version`。`pack:component --npm` 写进组件包的宿主版本范围是 `^<程序版本>`：版本是 `0.x` 时这个范围只含同一个次版本号(`^0.1.0` 不含 `0.2.0`)，程序升次版本号后，按旧版本打包的 npm 组件包在市场里装不上，要作者重新打包；`1.0.0` 起范围是整个主版本号。规则在 `src/shared/version.ts`，说明在 [组件市场](market.md) |
+| 第一个版本号 | `npm version`。组件适用的程序版本由各自清单的 `sdk` 写明：`^0.5.0-beta.1` 这样的范围只含同一个次版本号，程序升次版本号后要由作者修改范围并重新发布；`1.0.0` 起 `^` 的范围是整个主版本号。规则在 `src/shared/version.ts`，说明在 [写一个组件](develop.md#适用的程序版本) |
 | SDK 类型包什么时候开始发 npm | 包已经准备好。准备发布时：npm 上建好组织 `konkon-lab`，按「SDK 类型包」一节手动发第一次并登记可信发布，再把仓库变量 `PUBLISH_SDK` 设成 `true`；之后每次发版都会一起发 |
 | 安装包是否签名 | 签：在 `build.win` 里配证书后重新打包。不签：[使用说明](guide.md#安装)写明下载和运行时 Windows 的提示怎么继续，发布说明附安装包的 SHA256 |
 
@@ -406,7 +406,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 `scripts/publish-components.ts`(`npm run publish:components` 先构建再跑它)：
 
 - 读 `dist/components/` 下每个预装组件、`dist/packs/` 下每个组合包的包名和版本，到 `https://registry.npmjs.org` 查这个版本有没有。一个组合包是一项，排在它第一个组件在预装列表里的位置。
-- 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它是按程序版本生成的)。不一致即表示内容已变化而版本号没升，予以报告(组合包要升 `pack.json` 和包里各 `component.json` 的 `version`)，以退出码 1 结束。内容一样、但 npm 上这个版本要求的宿主版本范围不含当前程序版本的同样报告：程序升次版本号后，全部预装组件都要升版本号重新发布，否则用户卸载后从市场装不回来。
+- 已经有的：下载这个版本的包文件，解开后和构建产物比全部文件(最外层的 `package.json` 不比，它由打包脚本按清单生成)。不一致即表示内容已变化而版本号没升，予以报告(组合包要升 `pack.json` 和包里各 `component.json` 的 `version`)，以退出码 1 结束。内容一样、但 npm 上这个版本要求的宿主版本范围不含当前程序版本的同样报告：程序升次版本号后，全部预装组件都要升版本号重新发布，否则用户卸载后从市场装不回来。
 - 还没有的打成 `release/components/<包名>-<版本>.tgz`，`npm publish --access public`。
 - 发布完确认镜像仓库(`registry.npmmirror.com`，程序默认的组件来源)里有全部预装组件的版本：缺少的请求同步，等 30 秒再查，最多查 20 次(约 10 分钟；各个包同时查询、同时请求，单次请求最长 20 秒，镜像没有响应时最多约 25 分钟)。npm 上刚发布的版本要过几分钟才能取得，在此之前的同步请求取不到它，所以每次查到缺少都重新请求。到时仍缺少的列出来，以退出码 1 结束；重新运行时，npm 上已有的版本不再发布，镜像里的仍全部确认一遍。查询和请求走镜像的源站 `registry-direct.npmmirror.com`，不经过 CDN(包信息在 CDN 上缓存 5 分钟)。
 - `--dry-run` 只列出还没发布的和内容变了没升版本号的；`--check` 只检查，有其中任何一种就以退出码 1 结束；`--sync` 不发布，只确认镜像里有全部预装组件的版本。
