@@ -40,7 +40,6 @@ export interface LayerDeps {
 
 export class Layer {
   private readonly deps: LayerDeps;
-  private connected = false;                 // 连着 SteamVR
   private feed: CanvasFeed | null = null;
   private size: Size | null = null;          // 译文页的宽高(CSS 像素)；还没开过时为 null
   private place: XrPlace | null = null;      // 悬浮层的位置；这次连接里还没截过图时为 null
@@ -63,15 +62,8 @@ export class Layer {
     this.deps = deps;
   }
 
-  // 连上了 SteamVR
-  attach(): void {
-    this.connected = true;
-  }
-
-  // 断开了：关闭译文页，撤掉悬浮层
+  // 与 SteamVR 断开、或一帧出错后从头开始时调用：关闭译文页，撤销悬浮层
   detach(): void {
-    if (!this.connected) return;
-    this.connected = false;
     this.close();
     this.blocks = [];
     this.ready = false;
@@ -100,7 +92,6 @@ export class Layer {
   // 新一次截图的译文位于 quad，页面尺寸为 size；悬浮层保持隐藏，待本次内容绘制完成后显示。
   // 设置为跟随视线时悬浮层附着于头显、位于视野正中，与头显的距离根据 quad 和取图时的头显姿态 quad.head 计算
   open(quad: Placement & { head: Mat34 }, size: Size): void {
-    if (!this.connected) return;
     this.ready = false;
     this.place = this.deps.display().pin === 'head' ? { device: 'head', mat: inView(quad.head, quad.pose) } : { space: 'standing', mat: quad.pose };
     this.meters = quad.meters;
@@ -110,10 +101,9 @@ export class Layer {
     this.publish();
   }
 
-  // 按给定的块绘制译文页
+  // 按给定的块绘制译文页；译文页没有打开时不做
   draw(blocks: Block[]): void {
-    if (!this.connected || !this.feed) return;
-    this.put(blocks);
+    if (this.feed) this.put(blocks);
   }
 
   // 设置是否允许显示
@@ -125,7 +115,7 @@ export class Layer {
   // 隐藏悬浮层并清空页面
   clear(): void {
     this.ready = false;
-    if (this.connected && this.feed) this.put([]);
+    if (this.feed) this.put([]);
     else this.blocks = [];
     this.publish();
   }
@@ -133,7 +123,7 @@ export class Layer {
   // 译文页的回执：仅接受最近一版且宽高匹配的回执；首个有效回执到达时令页面重绘一帧，SHOW_MS 之后显示
   drawn(ack: Drawn): void {
     const { size, feed } = this;
-    if (!this.connected || !feed || !size || ack.rev !== this.rev || this.acked) return;
+    if (!feed || !size || ack.rev !== this.rev || this.acked) return;
     if (Math.abs(ack.width - size.width) > SIZE_SLACK || Math.abs(ack.height - size.height) > SIZE_SLACK) {
       this.stray = ack;
       return;
@@ -151,7 +141,7 @@ export class Layer {
 
   // 译文页(重新)加载完成：重新发送最近一版内容
   resend(): void {
-    if (!this.connected || !this.feed || !this.size) return;
+    if (!this.feed || !this.size) return;
     this.acked = false;
     this.ackBy = this.deps.now() + ACK_MS;
     this.showAt = null;
@@ -163,7 +153,6 @@ export class Layer {
 
   // 每帧调用一次：回执之后到了时间、纹理的宽高比和页面相符时显示；各项计时到期时记日志、停止绘制
   tick(): void {
-    if (!this.connected) return;
     const now = this.deps.now();
     if (this.acked && this.showAt !== null && now >= this.showAt && this.fits()) {
       this.ready = true;

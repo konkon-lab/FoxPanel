@@ -318,7 +318,7 @@ export class Rig {
   readonly xr = new FakeVr();
   readonly logs: string[] = [];             // 日志，带级别的写成 'error: …'
   readonly events: GestureEvent[] = [];     // 手势的事件，按次序
-  readonly trail: string[] = [];            // 'attach'、'detach' 和各个手势事件的种类，按次序
+  readonly trail: string[] = [];            // 'detach' 和各个手势事件的种类，按次序
   ticks = 0;                                // 每帧通知的次数
   pulls = 0;                                // 没在取景时按扳机的次数
   moves = 0;                                // 推动摇杆的帧数
@@ -337,7 +337,6 @@ export class Rig {
       blockInput: () => this.blockInput,
       framing: () => this.framing,
       changed: () => { this.changed++; },
-      attach: () => { this.trail.push('attach'); },
       detach: () => { this.trail.push('detach'); },
       gesture: event => {
         this.events.push(event);

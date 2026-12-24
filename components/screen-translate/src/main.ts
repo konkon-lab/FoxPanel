@@ -195,7 +195,6 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     blockInput: () => settings.blockInput,
     framing: () => settings.framing,
     changed,
-    attach: () => layer.attach(),
     detach: reason => {
       shot.detached(reason);
       layer.detach();

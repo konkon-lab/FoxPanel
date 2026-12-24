@@ -34,7 +34,7 @@ test('取用：要站立空间的姿态和眼睛图像；上传两张角标图�
   assert.deepEqual(rig.handle.setWrites, [[{ name: ACTION_SET, block: false }, { name: MOVE_SET, block: false }]]);
   assert.equal(rig.session.connected, false);
   rig.step();
-  assert.deepEqual([rig.session.connected, rig.logs, rig.changed, rig.trail], [true, ['steamvr connected'], 1, ['attach']]);
+  assert.deepEqual([rig.session.connected, rig.logs, rig.changed, rig.trail], [true, ['steamvr connected'], 1, []]);
   rig.step(4);
   // 没有变化时期望状态不重写
   assert.deepEqual([rig.ticks, rig.events, rig.handle.setWrites.length, rig.handle.layerWrites.length], [5, [], 1, 1]);
@@ -44,17 +44,17 @@ test('取用：要站立空间的姿态和眼睛图像；上传两张角标图�
 test('断开：断开事件或 off 的快照算断开，记一行、通知；之后来了 tracking 的快照算重新连上', t => {
   const rig = connected(t);
   rig.xr.disconnect();
-  assert.deepEqual([rig.session.connected, rig.logs, rig.changed, rig.trail], [false, ['steamvr connected', 'steamvr disconnected'], 2, ['attach', 'detach']]);
+  assert.deepEqual([rig.session.connected, rig.logs, rig.changed, rig.trail], [false, ['steamvr connected', 'steamvr disconnected'], 2, ['detach']]);
   const ticks = rig.ticks;
   rig.step(3);
   assert.deepEqual([rig.ticks, rig.logs.length], [ticks, 2]);
   rig.xr.tracking = true;
   rig.step();
-  assert.deepEqual([rig.session.connected, rig.trail, rig.changed], [true, ['attach', 'detach', 'attach'], 3]);
+  assert.deepEqual([rig.session.connected, rig.trail, rig.changed], [true, ['detach'], 3]);
   // 只来了 off 的快照
   rig.xr.tracking = false;
   rig.step();
-  assert.deepEqual([rig.session.connected, rig.trail.at(-1)], [false, 'detach']);
+  assert.deepEqual([rig.session.connected, rig.trail], [false, ['detach', 'detach']]);
   rig.session.stop();
 });
 
@@ -63,10 +63,10 @@ test('取景框显示期间断开：外部释放之前发出 hide，角标收起
   rig.frame();
   assert.equal(rig.xr.blocked, true);
   rig.xr.disconnect();
-  assert.deepEqual([rig.trail, rig.corners().map(c => c.shown), rig.xr.blocked], [['attach', 'show', 'hide', 'detach'], [false, false, false, false], false]);
+  assert.deepEqual([rig.trail, rig.corners().map(c => c.shown), rig.xr.blocked], [['show', 'hide', 'detach'], [false, false, false, false], false]);
   rig.xr.tracking = true;
   rig.step(25);
-  assert.deepEqual(rig.trail, ['attach', 'show', 'hide', 'detach', 'attach']);
+  assert.deepEqual(rig.trail, ['show', 'hide', 'detach']);
   rig.step();
   assert.equal(rig.trail.at(-1), 'show');
   rig.session.stop();
@@ -76,7 +76,7 @@ test('停用：连着时先断开再放掉把手；之后的快照不再处理�
   const rig = connected(t);
   const handle = rig.handle;
   rig.session.stop();
-  assert.deepEqual([handle.released, rig.logs, rig.changed, rig.trail], [true, ['steamvr connected', 'steamvr disconnected'], 2, ['attach', 'detach']]);
+  assert.deepEqual([handle.released, rig.logs, rig.changed, rig.trail], [true, ['steamvr connected', 'steamvr disconnected'], 2, ['detach']]);
   rig.session.stop();
   const idle = new Rig(t);
   idle.session.start();
@@ -89,7 +89,7 @@ test('每帧通知中抛出的错误记一行(连着同样的只记一次)，不
   rig.onTick = () => { throw new Error('坏了'); };
   rig.step(3);
   assert.deepEqual([rig.session.connected, rig.logs, rig.changed], [true, ['steamvr connected', 'error: vr: 坏了'], 1]);
-  assert.deepEqual(rig.trail, ['attach', 'detach', 'attach', 'detach', 'attach', 'detach', 'attach']);
+  assert.deepEqual(rig.trail, ['detach', 'detach', 'detach']);
   rig.onTick = () => undefined;
   rig.step();
   rig.onTick = () => { throw new Error('坏了'); };
@@ -104,7 +104,7 @@ test('一帧出错时取景框还在：先收起再从头开始，角标隐藏�
   assert.equal(rig.xr.blocked, true);
   rig.onTick = () => { throw new Error('坏了'); };
   rig.step();
-  assert.deepEqual([rig.trail.slice(-3), rig.corners().map(c => c.shown), rig.xr.blocked], [['hide', 'detach', 'attach'], [false, false, false, false], false]);
+  assert.deepEqual([rig.trail, rig.corners().map(c => c.shown), rig.xr.blocked], [['show', 'move', 'hide', 'detach'], [false, false, false, false], false]);
   rig.session.stop();
 });
 
@@ -809,7 +809,6 @@ function layerRig() {
     set: layers => { r.writes.push(structuredClone(layers)); },
     state: () => r.texture,
   });
-  r.layer.attach();
   return r;
 }
 
@@ -1045,20 +1044,20 @@ test('译文：页面重新加载好时把最近一版再发一次，等它的�
   assert.deepEqual([r.visible, r.feed.painting.slice(5)], [true, [false, true, false]]);
 });
 
-test('译文：断开时关闭译文页、撤掉悬浮层，之后什么都不做；重新连上后首次截图时重新打开页面', () => {
+test('译文：断开时关闭译文页、撤销悬浮层，之后绘制、清空和页面的回执均不生效；下一次截图时重新打开页面', () => {
   const r = layerRig();
   r.present();
   const feed = r.feed;
   r.layer.detach();
   assert.deepEqual([feed.closed, r.writes.at(-1)], [true, []]);
-  const writes = r.writes.length;
+  const [writes, sent] = [r.writes.length, r.sent.length];
   r.after(10);
   r.layer.draw(BLOCKS);
-  r.layer.open(QUAD, PAGE);
+  r.layer.resend();
+  r.ack();
   r.layer.clear();
   r.layer.detach();
-  assert.deepEqual([r.writes.length, r.opened.length], [writes, 1]);
-  r.layer.attach();
+  assert.deepEqual([r.writes.length, r.sent.length, r.opened.length, r.logs], [writes, sent, 1, []]);
   r.present();
   assert.deepEqual([r.opened.length, r.visible, r.feeds.length], [2, true, 2]);
 });

@@ -30,8 +30,7 @@ export interface SessionDeps {
   blockInput(): boolean;           // 取景框显示期间握把和扳机不传给游戏
   framing(): Framing;              // 取景设置：角标的颜色和不透明度、握把力度、按住时长
   changed(): void;                 // 连接状态变了
-  attach(): void;                  // 连上了 SteamVR
-  detach(reason: string): void;    // 断开了，或一帧出错后从头开始(之后紧接着 attach)；reason 写进作废的截图的日志
+  detach(reason: string): void;    // 断开了，或一帧出错后从头开始；reason 写进作废的截图的日志
   gesture(event: GestureEvent): void;   // 手势事件；断开时若取景框仍在显示，追加一个 hide 事件
   pull(): void;                    // 非取景状态(手势空闲且本帧未开始取景)下扳机由松开变为按下
   moving(): void;                  // 任一摇杆推离中心期间每帧一次，在 tick 之前
@@ -164,17 +163,8 @@ export class Session {
       const text = errorText(e);
       if (text !== this.fault) this.deps.log(`vr: ${text}`, 'error');
       this.fault = text;
-      this.recover();
-    }
-  }
-
-  // 一帧出错后从头开始，和断开再连上一样：取景框收起、手势回到空闲，未完成的截图作废、译文撤掉；连接保持
-  private recover(): void {
-    this.settle('frame error');
-    try {
-      this.deps.attach();
-    } catch (e) {
-      this.deps.log(`vr: ${errorText(e)}`, 'error');
+      // 从头开始，和断开再连上一样：取景框收起、手势回到空闲，未完成的截图作废、译文撤销；连接保持
+      this.settle('frame error');
     }
   }
 
@@ -204,7 +194,6 @@ export class Session {
     this.state = REST;
     this.head = null;
     this.last = f.time;
-    this.deps.attach();
     this.deps.log('steamvr connected');
     this.deps.changed();
   }
