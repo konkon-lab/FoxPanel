@@ -10,24 +10,16 @@ import { layoutOf, parseIme, requiredOf, schemasOf } from '../components/ime/src
 import layoutPage from '../components/layout-t9/src/page.ts';
 import { FLOW, keyRows, padInput, t9Of, type KbView } from '../components/pad-input/src/flow.ts';
 import { slotService } from '../src/panel/slot.ts';
-import { parseManifest, providesOf, shapeOf, textOf } from '../src/shared/manifest.ts';
+import { providesOf, shapeOf, textOf } from '../src/shared/manifest.ts';
 import type { Text } from '../src/shared/public/base.ts';
-import type { Manifest } from '../src/shared/public/manifest.ts';
+import { manifestOf } from './component-config.ts';
 import { loadPage } from './component-context.ts';
 
 // 九宫格(components/lang-t9、components/layout-t9)：语言清单的 contributes.keyboard 和它带的 rime 文件；布局的清单和页面代码
 // (以模拟的元素和上下文运行：每个键发送的内容、数字页、语言键和模式键、退格连发、向根组件报告的宽度、卸载)；键位的对照表(components/_shared/t9-keys.ts)与九宫格键盘、手柄输入、方案文件一致。
 
-const COMPONENTS = path.resolve(import.meta.dirname, '..', 'components');
-const LANG = path.join(COMPONENTS, 'lang-t9');
-const LAYOUT = path.join(COMPONENTS, 'layout-t9');
+const LANG = path.resolve(import.meta.dirname, '..', 'components', 'lang-t9');
 const SCHEMA = 't9_pinyin';
-
-function manifestIn(dir: string): Manifest {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-  if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);
-  return r.manifest;
-}
 
 const schemaText = (): string => fs.readFileSync(path.join(LANG, 'rime', `${SCHEMA}.schema.yaml`), 'utf8');
 
@@ -220,7 +212,7 @@ async function mountBoard(t: TestContext, packs: ImePack[], lang: string): Promi
 const labels = (b: Board): string[] => b.main().map(k => k.children[0]?.textContent ?? '');
 
 test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin，回车交给方案，简体和繁体两种模式；方案文件和它用的 Lua 过滤器都在', () => {
-  const m = manifestIn(LANG);
+  const m = manifestOf(LANG);
   assert.deepEqual([m.id, shapeOf(m), m.page, m.main], ['yanuo.lang-t9', { form: 'data', of: 'keyboard' }, undefined, undefined]);
   const ime = parseIme(m.contributes['keyboard'], m.name);
   assert.deepEqual([ime.engine, ime.schema, ime.enter, ime.latin, ime.short, ime.lang], ['rime', SCHEMA, 'rime', false, '九', 'zh-Hans']);
@@ -237,10 +229,10 @@ test('九宫格拼音的清单：只给 keyboard 服务数据，方案 t9_pinyin
 });
 
 test('九宫格键盘的清单：挂入 layout 插槽的部件，仅有页面入口、无数据文件，提供布局名 t9-keys，依赖 keyboard 和 keys 服务；插件注入 kb、i18n 和 keys', () => {
-  const m = manifestIn(LAYOUT);
+  const m = manifestOf('components/layout-t9');
   assert.deepEqual([m.id, m.slot, m.page, m.data, m.renderer, m.main, m.provides, m.requires], ['yanuo.layout-t9', 'layout', 'page.js', undefined, undefined, undefined, { [T9_KEYS]: {} }, { keyboard: {}, keys: {} }]);
   // 九宫格拼音依赖的正是该组件提供的布局名，手柄输入据此找到这种语言
-  const lang = manifestIn(LANG);
+  const lang = manifestOf(LANG);
   assert.deepEqual(lang.requires, { [T9_KEYS]: {}, keyboard: {} });
   const layout = layoutOf(requiredOf(lang), [{ id: m.id, provides: providesOf(m) }]) ?? assert.fail('九宫格拼音没有布局');
   const pack = { ...parseIme(lang.contributes['keyboard'], lang.name), id: lang.id, name: lang.name, layout: layout.id, layoutName: layout.name };

@@ -13,11 +13,11 @@ import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import { slotService } from '../src/panel/slot.ts';
-import { parseManifest, shapeOf, textOf } from '../src/shared/manifest.ts';
+import { shapeOf, textOf } from '../src/shared/manifest.ts';
 import { parseSummary } from '../src/shared/market.ts';
 import { LOCALES, type Locale } from '../src/shared/public/base.ts';
-import type { Manifest } from '../src/shared/public/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
+import { manifestOf } from './component-config.ts';
 import { loadPage } from './component-context.ts';
 import { EMPTY, panelInfos, panelPlans } from './store-views.ts';
 
@@ -34,12 +34,6 @@ const WRIST_ID = 'yanuo.panel-wrist';
 
 const folders = fs.readdirSync(EXAMPLES, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(EXAMPLES, e.name));
 
-function manifestIn(dir: string): Manifest {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-  if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);
-  return r.manifest;
-}
-
 // 压缩包里的文件(/ 分隔，文件夹不带末尾的 /)
 const entries = (file: string): string[] => execFileSync(TAR, ['-tf', file], { encoding: 'utf8' })
   .split(/\r?\n/).map(line => line.trim().replace(/\/$/, '')).filter(Boolean);
@@ -47,7 +41,7 @@ const entries = (file: string): string[] => execFileSync(TAR, ['-tf', file], { e
 test('示例组件：清单都合格，写到的入口、图标、皮肤、数据文件都在，各有说明和许可证', () => {
   assert.deepEqual(folders.map(d => path.basename(d)).sort(), ['layout-ru', 'output-discord', 'panel-clock', 'panel-wrist', 'skin-warm']);
   for (const dir of folders) {
-    const m = manifestIn(dir);
+    const m = manifestOf(dir);
     for (const file of [m.page, m.panel?.page, m.window, m.main, m.icon, m.skin, m.data, 'README.md', 'LICENSE']) {
       if (file !== undefined) assert.ok(fs.existsSync(path.join(dir, file)), `${m.id} 没有 ${file}`);
     }
@@ -58,7 +52,7 @@ test('示例组件：都能打成 zip 和 npm 包；时钟面板的包里有清�
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-examples-'));
   t.after(() => fs.rmSync(out, { recursive: true, force: true }));
   for (const dir of folders) {
-    const m = manifestIn(dir);
+    const m = manifestOf(dir);
     const zip = pack(dir, false, APP_VERSION, out);
     assert.equal(path.basename(zip), `${m.id}.zip`);
     assert.ok(entries(zip).includes('component.json'), m.id);
@@ -82,7 +76,7 @@ test('示例组件：都能打成 zip 和 npm 包；时钟面板的包里有清�
 });
 
 test('时钟面板的清单：形式是面板，只写了入口、页面宽高和默认宽度，别的用默认值；不要任何服务；两项开关设置', () => {
-  const m = manifestIn(CLOCK);
+  const m = manifestOf(CLOCK);
   assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.provides, m.icon], [CLOCK_ID, 'panel', undefined, undefined, undefined, {}, {}, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 480, height: 200, scale: 1, fps: 30, meters: 0.3, minMeters: 0.1, maxMeters: 2,
@@ -288,7 +282,7 @@ test('时钟面板未显示时停止计时，重新显示后立即绘制；收�
 // ---- 手腕时钟 ----
 
 test('手腕时钟的清单：形式是面板，附着在左手上、抬手才显示，页面 240×120、宽 0.12 米，别的用默认值；不要任何服务；一项开关设置', () => {
-  const m = manifestIn(WRIST);
+  const m = manifestOf(WRIST);
   assert.deepEqual([m.id, shapeOf(m).form, m.page, m.main, m.window, m.requires, m.provides, m.icon], [WRIST_ID, 'panel', undefined, undefined, undefined, {}, {}, 'icon.svg']);
   assert.deepEqual(m.panel, {
     page: 'panel.js', width: 240, height: 120, scale: 1, fps: 30, meters: 0.12, minMeters: 0.1, maxMeters: 2,

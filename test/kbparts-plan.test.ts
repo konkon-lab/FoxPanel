@@ -7,11 +7,11 @@ import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
 import { ComponentProject } from '../src/main/components/project.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { openDependencies, readPreinstalled } from '../src/main/components/settings.ts';
-import { isProviderOf, needsOf, parseManifest, providesOf, wantsOf } from '../src/shared/manifest.ts';
+import { isProviderOf, needsOf, providesOf, wantsOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import type { ComponentSettings } from '../src/shared/public/components.ts';
-import type { Manifest } from '../src/shared/public/manifest.ts';
 import { isObject } from '../src/shared/util.ts';
+import { manifestOf } from './component-config.ts';
 import { EMPTY, panelInfos, panelPlans, rowsOf, viewOf } from './store-views.ts';
 
 // 用仓库里预装组件和示例组件的清单查：键盘面板里用 kb 的组件，清单里都写了要远程服务 keyboard(kb 由输入法组件的页面部分提供)；
@@ -35,12 +35,6 @@ function sources(dir: string): string[] {
 
 const usesKb = (dir: string): boolean => sources(dir).some(f => USES_KB.test(fs.readFileSync(f, 'utf8')));
 
-function manifestIn(dir: string): Manifest {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-  if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);
-  return r.manifest;
-}
-
 // 预装组件：id → 源码文件夹
 const SOURCES = componentSources(PRE, APP_VERSION);
 const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, SOURCES.get(id)?.dir ?? assert.fail(`components/ 下没有 ${id}`)] as const));
@@ -59,7 +53,7 @@ function install(t: { after(fn: () => void): void }): ComponentStore {
     fs.mkdirSync(dest, { recursive: true });
     const raw = JSON.parse(fs.readFileSync(path.join(src, 'component.json'), 'utf8')) as object;
     fs.writeFileSync(path.join(dest, 'component.json'), JSON.stringify({ sdk: APP_VERSION, ...raw }));
-    const data = manifestIn(src).data;
+    const { data } = manifestOf(src);
     if (data) fs.copyFileSync(path.join(src, data), path.join(dest, data));
   }
   const project = new ComponentProject(path.join(root, 'installed'), () => undefined);
@@ -75,7 +69,7 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   assert.ok(preinstalled.size > 0);
   const using: string[] = [];
   for (const [id, dir] of preinstalled) {
-    const m = manifestIn(dir);
+    const m = manifestOf(dir);
     // 面板页面加载的是各部件和服务组件的页面代码；输入法自己是提供 kb 的
     if ((!m.page && !m.panel) || id === IME) continue;
     if (!usesKb(path.join(dir, 'src'))) continue;
@@ -86,11 +80,11 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
     'yanuo.button-paste', 'yanuo.candidates', 'yanuo.keys', 'yanuo.layout-t9', 'yanuo.pad-input', 'yanuo.side-numpad', 'yanuo.side-phrases', 'yanuo.side-quick', 'yanuo.side-symbols',
     'yanuo.textfield',
   ]);
-  const theme = manifestIn(preinstalled.get('yanuo.button-theme') ?? assert.fail('预装列表里没有日夜切换'));
+  const theme = manifestOf(preinstalled.get('yanuo.button-theme') ?? assert.fail('预装列表里没有日夜切换'));
   assert.deepEqual(theme.requires, {});
 
   // 输入法的页面部分由面板的服务带进来；清单里只有可选的服务，由别的组件实现
-  const ime = manifestIn(preinstalled.get(IME) ?? assert.fail('预装列表里没有输入法组件'));
+  const ime = manifestOf(preinstalled.get(IME) ?? assert.fail('预装列表里没有输入法组件'));
   assert.deepEqual([providesOf(ime), needsOf(ime), wantsOf(ime), ime.page], [['keyboard'], [], ['output', 'dictation', 'translation', 'keyboard-engine', 'components'], 'page.js']);
   assert.ok(fs.existsSync(path.join(preinstalled.get(IME) ?? '', 'src', 'page.ts')));
 
@@ -98,18 +92,18 @@ test('键盘面板里的组件：源码里用 kb 的，清单都写了 requires 
   for (const name of fs.readdirSync(path.join(ROOT, 'examples'))) {
     const dir = path.join(ROOT, 'examples', name);
     if (!fs.existsSync(path.join(dir, 'component.json')) || !usesKb(dir)) continue;
-    assert.ok(needsOf(manifestIn(dir)).includes('keyboard'), `示例 ${name} 用了 kb，清单里没有 requires keyboard`);
+    assert.ok(needsOf(manifestOf(dir)).includes('keyboard'), `示例 ${name} 用了 kb，清单里没有 requires keyboard`);
   }
 });
 
 test('键盘面板里的组件：没有页面代码的布局把数据交给按键渲染画(renderer 是 keys)，清单依赖 keys，keys 依赖 keyboard', () => {
   const layouts = [...preinstalled.values(), ...fs.readdirSync(path.join(ROOT, 'examples')).map(n => path.join(ROOT, 'examples', n))]
     .filter(dir => fs.existsSync(path.join(dir, 'component.json')))
-    .map(manifestIn)
+    .map(manifestOf)
     .filter(m => m.slot === 'layout' && !m.page);
   assert.ok(layouts.length > 0);
   for (const m of layouts) assert.deepEqual([m.data, m.renderer, needsOf(m).includes('keys')], ['layout.json', 'keys', true], m.id);
-  const keys = [...preinstalled.values()].map(manifestIn).filter(m => isProviderOf(m, 'keys'));
+  const keys = [...preinstalled.values()].map(manifestOf).filter(m => isProviderOf(m, 'keys'));
   assert.deepEqual(keys.map(m => m.requires), [{ keyboard: {} }]);
 });
 
