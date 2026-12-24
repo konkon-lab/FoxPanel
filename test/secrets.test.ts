@@ -53,6 +53,26 @@ test('secret 预览：显示前 4 位和后 2 位，过短时全部遮盖；仅�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('secret 预览：启动解密期间保存了新值的显示新值的预览，已清除、已卸载的没有预览，未改动的仍算出', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'secrets.json');
+  const saved = open(file);
+  const ids = ['a.changed', 'a.cleared', 'a.removed', 'a.same'];
+  for (const id of ids) await put(saved, id, 'apiKey', `sk-old-${id}-12`);
+  // 每次解密都停在 gate，期间改动其中三个
+  let release = (): void => undefined;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const store = new SecretStore(file, { ...cipher, decrypt: s => gate.then(() => cipher.decrypt(s)) }, text => assert.fail(text));
+  const warmed = store.warm();
+  await put(store, 'a.changed', 'apiKey', 'new-value-99');
+  await put(store, 'a.cleared', 'apiKey', '');
+  store.removeAll('a.removed');
+  release();
+  await warmed;
+  assert.deepEqual(ids.map(id => store.hint(id, 'apiKey')), ['new-••••••99', '', '', 'sk-o••••••12']);
+});
+
 test('secret 写入文件失败：保存、清除、卸载均抛出异常，已有的值和预览不变', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

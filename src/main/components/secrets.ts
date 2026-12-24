@@ -36,11 +36,11 @@ export class SecretStore {
     this.data = stringMap(readDataFile(file, log).data);
   }
 
-  // 启动时解密一遍，算出各 secret 的预览
+  // 启动时解密一遍，算出各 secret 的预览；解密期间保存了新值或已清除的不写
   async warm(): Promise<void> {
-    for (const k of Object.keys(this.data)) {
-      const v = await this.decrypt(k);
-      if (v) this.hints.set(k, maskSecret(v));
+    for (const [k, stored] of Object.entries(this.data)) {
+      const v = await this.decrypt(stored);
+      if (v && this.data[k] === stored) this.hints.set(k, maskSecret(v));
     }
   }
 
@@ -68,14 +68,13 @@ export class SecretStore {
     if (sealed) this.hints.set(k, sealed.hint);
   }
 
-  // 解密；没有或解密失败(换了系统用户、文件复制到别的电脑)返回空字符串
+  // 解密一个 secret；未设置或无法解密时返回空字符串
   get(id: string, key: string): Promise<string> {
-    return this.decrypt(keyOf(id, key));
+    return this.decrypt(this.data[keyOf(id, key)] ?? '');
   }
 
-  // 按 secrets.json 里的键解密
-  private async decrypt(k: string): Promise<string> {
-    const stored = this.data[k];
+  // 解密 secrets.json 里的一个值；空字符串或解密失败(换了系统用户、文件复制到别的电脑)返回空字符串
+  private async decrypt(stored: string): Promise<string> {
     if (!stored) return '';
     try {
       return await this.cipher.decrypt(stored);
