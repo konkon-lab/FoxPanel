@@ -1,9 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
-import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { PCM, PLAY } from '../components/tts/src/channels.ts';
 import ttsMedia from '../components/tts/src/media.ts';
+import { loadPage } from './component-context.ts';
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
@@ -88,9 +88,9 @@ class FakeOffline {
 
 const GLOBALS = { Audio: FakeAudio, AudioContext: NoAudioContext, OfflineAudioContext: FakeOffline };
 
-// 媒体页部分(设置 output 为 virtualMic)接在假的上下文上，Audio、AudioContext、OfflineAudioContext 换成假的(测试结束时还原)，建 AudioContext 算失败；
+// 加载媒体页部分(设置 output 为 virtualMic)，Audio、AudioContext、OfflineAudioContext 换成假的(测试结束时还原)，建 AudioContext 算失败；
 // deliver 像总线那样送来一条 PLAY，发回主进程部分的记在 sent 里
-function mount(t: TestContext, config: Record<string, unknown>) {
+async function mount(t: TestContext, config: Record<string, unknown>) {
   FakeAudio.all = [];
   FakeDecoder.sounds = new Map();
   FakeDecoder.hold = false;
@@ -113,26 +113,26 @@ function mount(t: TestContext, config: Record<string, unknown>) {
     // 发回的各块：[句子编号, 序号, 是不是最后一块, 字节数]
     chunks: (): unknown[][] => m.sent.map(c => [c['seq'], c['index'], c['last'], (c['pcm'] as Uint8Array).length]),
   };
-  ttsMedia.apply({
+  await loadPage(t, ttsMedia, {
     config: { output: 'virtualMic', ...config },
     bus: {
-      on: (channel: string, fn: (data: unknown) => void) => {
+      on: (channel, fn) => {
         assert.equal(channel, PLAY);
         listeners.push(fn);
         return () => undefined;
       },
-      send: (channel: string, data: Record<string, unknown>) => {
+      send: (channel, data) => {
         assert.equal(channel, PCM);
-        m.sent.push(data);
+        m.sent.push(data as Record<string, unknown>);
       },
     },
-    log: (text: string) => { m.logs.push(text); },
-  } as unknown as PageContext);
+    log: text => { m.logs.push(text); },
+  });
   return m;
 }
 
 test('语音合成的媒体页部分送进虚拟麦克风：每句解码成 48 kHz 单声道，量化成 16 位小端，按序切成不超过 48000 字节的块发回', async t => {
-  const m = mount(t, { outputDevice: 'speakers', monitor: false, monitorDevice: 'headset' });
+  const m = await mount(t,{ outputDevice: 'speakers', monitor: false, monitorDevice: 'headset' });
   // 1.2 秒：57600 个采样，分成 48000、48000、19200 字节三块
   FakeDecoder.sounds.set(1, { length: 57600, samples: new Float32Array(57600) });
   // 刚好 0.5 秒：一块，是最后一块
@@ -154,7 +154,7 @@ test('语音合成的媒体页部分送进虚拟麦克风：每句解码成 48 k
 });
 
 test('语音合成的媒体页部分送进虚拟麦克风：一句解码完才解码下一句，各句的块不交错', async t => {
-  const m = mount(t, { monitor: false });
+  const m = await mount(t,{ monitor: false });
   FakeDecoder.hold = true;
   m.deliver({ seq: 1, audio: new Uint8Array([4]), mime: 'audio/wav' });
   m.deliver({ seq: 2, audio: new Uint8Array([2]), mime: 'audio/wav' });
@@ -169,7 +169,7 @@ test('语音合成的媒体页部分送进虚拟麦克风：一句解码完才�
 });
 
 test('语音合成的媒体页部分送进虚拟麦克风：开着本地监听时在监听设备上播，和播放设备相同时也播；监听一次一句，不挡住后面句子的块', async t => {
-  const m = mount(t, { outputDevice: 'headset', monitor: true, monitorDevice: 'headset' });
+  const m = await mount(t,{ outputDevice: 'headset', monitor: true, monitorDevice: 'headset' });
   m.deliver({ seq: 1, audio: new Uint8Array([2, 7]), mime: 'audio/mpeg' });
   m.deliver({ seq: 2, audio: new Uint8Array([4]), mime: 'audio/wav' });
   await settle();
@@ -191,7 +191,7 @@ test('语音合成的媒体页部分送进虚拟麦克风：开着本地监听�
 });
 
 test('语音合成的媒体页部分送进虚拟麦克风：解不了或没有声音的句子告诉主进程部分、记一行、不监听；没有句子编号或不是音频的不处理', async t => {
-  const m = mount(t, { monitor: true, monitorDevice: 'headset' });
+  const m = await mount(t,{ monitor: true, monitorDevice: 'headset' });
   FakeDecoder.sounds.set(5, { length: 0, samples: new Float32Array(0) });
   m.deliver({ seq: 1, audio: new Uint8Array([0]), mime: 'audio/mpeg' });
   m.deliver({ seq: 2, audio: new Uint8Array([5]), mime: 'audio/mpeg' });

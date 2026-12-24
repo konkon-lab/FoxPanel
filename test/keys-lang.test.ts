@@ -2,11 +2,12 @@ import { fakeDocument, fakeWindow, FakeElement } from './vue-dom.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { nextTick, reactive } from 'vue';
-import type { ImePack, KeyboardAction, KeyboardState, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
+import type { ImePack, KeyboardAction, KeyboardState, KeysService } from '@konkon-lab/foxpanel-sdk';
 import { langKeyAction } from '../components/keys/src/lang-key.ts';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { textOf } from '../src/shared/manifest.ts';
 import type { Locale } from '../src/shared/public/base.ts';
+import { loadPage } from './component-context.ts';
 
 // 按键渲染组件(components/keys)：语言键按下做什么；keys 服务画出的键区里的语言键、模式键、按住连发，和语言面板。
 
@@ -39,46 +40,42 @@ interface Layer {
 }
 
 // 加载按键渲染组件：模拟的键盘状态和弹层；测试结束时卸载
-function load(t: TestContext, ...enabled: ImePack[]) {
+async function load(t: TestContext, ...enabled: ImePack[]) {
   const state = reactive<KeyboardState>({ ...EMPTY_KEYBOARD, packs: enabled, pack: enabled[0]!, lang: enabled[0]!.id, mode: enabled[0]!.modes[0]! });
   const look = reactive<{ locale: Locale }>({ locale: 'zh-Hans' });
   const acts: KeyboardAction[] = [];
   const layers: Layer[] = [];
-  const disposers: (() => void)[] = [];
-  let service: { mount(part: PageContext, raw: unknown): () => void } | undefined;
-  plugin.apply({
-    kb: { state, get pack() { return state.pack; }, get mode() { return state.mode; }, act: (a: KeyboardAction) => { acts.push(a); } },
-    i18n: { get locale() { return look.locale; }, text: (text: Text) => textOf(text, look.locale) },
-    overlay: {
-      open: (render: (el: FakeElement) => () => void) => {
-        const el = new FakeElement('div');
-        const cleanup = render(el);
-        const layer = { el, close: () => {
-          if (!layers.includes(layer)) return;
-          layers.splice(layers.indexOf(layer), 1);
-          cleanup();
-        } };
-        layers.push(layer);
-        return layer.close;
+  const { service } = await loadPage(t, plugin, {}, {
+    provided: {
+      kb: { state, get pack() { return state.pack; }, get mode() { return state.mode; }, act: a => { acts.push(a); } },
+      i18n: { get locale() { return look.locale; }, text: text => textOf(text, look.locale) },
+      overlay: {
+        open: render => {
+          const el = new FakeElement('div');
+          const layer = { el, close: () => {
+            if (!layers.includes(layer)) return;
+            layers.splice(layers.indexOf(layer), 1);
+            cleanup?.();
+          } };
+          const cleanup = render(el as unknown as HTMLElement, layer.close);
+          layers.push(layer);
+          return layer.close;
+        },
       },
     },
-    effect: (run: () => () => void) => { disposers.push(run()); },
-    provide: (_name: string, value: typeof service) => { service = value; },
-  } as unknown as PageContext);
-  // 画一个键区；部件的上下文只有插槽和日志
-  const mount = (): { board: FakeElement; unmount: () => void } => {
+  });
+  // 加载一个布局组件，由 keys 服务在它的插槽里画出键区
+  const mount = async (): Promise<{ board: FakeElement; unload: () => Promise<void> }> => {
     const board = new FakeElement('div');
-    const part = { slot: { mount: (render: (el: FakeElement) => () => void) => render(board) }, log: (text: string) => assert.fail(text) };
-    const { mount: draw } = service ?? assert.fail('没有提供 keys 服务');
-    let erase: (() => void) | null = draw(part as unknown as PageContext, LAYOUT);
-    const unmount = (): void => {
-      erase?.();
-      erase = null;
-    };
-    disposers.push(unmount);
-    return { board, unmount };
+    const { unload } = await loadPage(t, {
+      inject: ['keys'],
+      apply: ctx => { ctx.effect(() => ctx.keys.mount(ctx, LAYOUT)); },
+    }, {
+      slot: { mount: render => render(board as unknown as HTMLElement) ?? (() => undefined) },
+      log: text => assert.fail(text),
+    }, { provided: { keys: service('keys') as KeysService } });
+    return { board, unload };
   };
-  t.after(() => { for (const dispose of disposers.splice(0).reverse()) dispose(); });
   return { state, look, acts, layers, mount };
 }
 
@@ -90,8 +87,9 @@ async function press(e: FakeElement): Promise<void> {
 }
 
 test('语言面板：从按下的语言键上方弹出，整页一个；打开期间各键区的语言键高亮，在任一键区再按则关闭；由宿主关闭后可再次打开', async t => {
-  const r = load(t, ZH, pack('en'), pack('ja'));
-  const [first, second] = [r.mount(), r.mount()].map(({ board }) => key(board, 'lang')) as [FakeElement, FakeElement];
+  const r = await load(t, ZH, pack('en'), pack('ja'));
+  const first = key((await r.mount()).board, 'lang');
+  const second = key((await r.mount()).board, 'lang');
   const open = (): (string | boolean | undefined)[] => [first, second].flatMap(k => [k.classes.includes('lang-open'), k.attrs.get('aria-expanded')]);
   assert.deepEqual(open(), [false, 'false', false, 'false']);
   first.rect = { left: 30, top: 400 };
@@ -116,8 +114,8 @@ test('语言面板：从按下的语言键上方弹出，整页一个；打开�
 });
 
 test('语言面板：选择一种语言后切换并关闭；启用的语言减至两种时关闭，此时语言键直接切换', async t => {
-  const r = load(t, ZH, pack('en'), pack('ja'));
-  const lang = key(r.mount().board, 'lang');
+  const r = await load(t, ZH, pack('en'), pack('ja'));
+  const lang = key((await r.mount()).board, 'lang');
   await press(lang);
   await press(r.layers[0]!.el.byClass('row').find(e => e.textContent === 'ja') ?? assert.fail('面板里没有 ja'));
   assert.deepEqual([r.acts.splice(0), r.layers.length], [[{ kind: 'lang', lang: 'ja' }], 0]);
@@ -131,33 +129,33 @@ test('语言面板：选择一种语言后切换并关闭；启用的语言减�
   assert.deepEqual([r.acts, r.layers.length], [[{ kind: 'lang', lang: 'en' }], 0]);
 });
 
-test('按住连发：第一次按下不带 repeat，连发的均带；松开、移出键区、键区卸载时停止；没有标明连发的键按住仅执行一次', t => {
+test('按住连发：第一次按下不带 repeat，连发的均带；松开、移出键区、键区卸载时停止；没有标明连发的键按住仅执行一次', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const r = load(t, ZH);
-  const { board, unmount } = r.mount();
+  const r = await load(t, ZH);
+  const { board, unload } = await r.mount();
   const [back, tab] = ['退格', 'Tab'].map(name => board.byClass('key').find(e => e.attrs.get('aria-label') === name || e.textContent === name)) as [FakeElement, FakeElement];
   const first = { kind: 'key', code: 'Backspace', shift: false };
   const repeated = { ...first, repeat: true };
   // 按住 ms 毫秒后执行 stop，返回按下后发出的操作
-  const hold = (key: FakeElement, ms: number, stop: () => void): KeyboardAction[] => {
+  const hold = async (key: FakeElement, ms: number, stop: () => unknown): Promise<KeyboardAction[]> => {
     key.fire('mousedown');
     t.mock.timers.tick(Math.min(ms, 420));
     t.mock.timers.tick(Math.max(0, ms - 420));
-    stop();
+    await stop();
     t.mock.timers.tick(1000);
     return r.acts.splice(0);
   };
-  assert.deepEqual(hold(back, 420 + 54, () => fakeDocument.fire('mouseup')), [first]);
-  assert.deepEqual(hold(back, 420 + 55 * 3, () => fakeDocument.fire('mouseup')), [first, repeated, repeated, repeated]);
-  assert.deepEqual(hold(back, 420 + 55, () => board.byClass('keys')[0]?.fire('mouseleave')), [first, repeated]);
-  assert.deepEqual(hold(tab, 2000, () => fakeDocument.fire('mouseup')), [{ kind: 'key', code: 'Tab', shift: false }]);
-  assert.deepEqual(hold(back, 420 + 55, unmount), [first, repeated]);
+  assert.deepEqual(await hold(back, 420 + 54, () => fakeDocument.fire('mouseup')), [first]);
+  assert.deepEqual(await hold(back, 420 + 55 * 3, () => fakeDocument.fire('mouseup')), [first, repeated, repeated, repeated]);
+  assert.deepEqual(await hold(back, 420 + 55, () => board.byClass('keys')[0]?.fire('mouseleave')), [first, repeated]);
+  assert.deepEqual(await hold(tab, 2000, () => fakeDocument.fire('mouseup')), [{ kind: 'key', code: 'Tab', shift: false }]);
+  assert.deepEqual(await hold(back, 420 + 55, unload), [first, repeated]);
   assert.equal(fakeDocument.count('mouseup'), 0);
 });
 
 test('模式键：显示各模式的字，随界面语言变化；按一下切换到下一个模式，只有一种模式时禁用', async t => {
-  const r = load(t, ZH, pack('en'));
-  const mode = key(r.mount().board, 'mode');
+  const r = await load(t, ZH, pack('en'));
+  const mode = key((await r.mount()).board, 'mode');
   assert.equal(mode.textContent, '简/繁');
   r.look.locale = 'en';
   await nextTick();

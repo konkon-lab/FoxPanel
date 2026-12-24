@@ -1,9 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
-import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { PLAY } from '../components/tts/src/channels.ts';
 import ttsMedia from '../components/tts/src/media.ts';
+import { loadPage } from './component-context.ts';
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
@@ -36,8 +36,8 @@ class FakeAudio {
 
 const REAL_AUDIO = Object.getOwnPropertyDescriptor(globalThis, 'Audio');   // 换成假的之前的 Audio(Node 里没有)
 
-// 媒体页部分接在假的上下文上，Audio 换成假的(测试结束时还原)；deliver 像总线那样送来一条 PLAY
-function mount(t: TestContext, config: Record<string, unknown>): { deliver(data: unknown): void; logs: string[] } {
+// 加载媒体页部分，Audio 换成假的(测试结束时还原)；deliver 像总线那样送来一条 PLAY
+async function mount(t: TestContext, config: Record<string, unknown>): Promise<{ deliver(data: unknown): void; logs: string[] }> {
   FakeAudio.all = [];
   FakeAudio.refuse = false;
   Object.defineProperty(globalThis, 'Audio', { value: FakeAudio, configurable: true, writable: true });
@@ -47,17 +47,17 @@ function mount(t: TestContext, config: Record<string, unknown>): { deliver(data:
   });
   const listeners: ((data: unknown) => void)[] = [];
   const logs: string[] = [];
-  ttsMedia.apply({
+  await loadPage(t, ttsMedia, {
     config,
     bus: {
-      on: (channel: string, fn: (data: unknown) => void) => {
+      on: (channel, fn) => {
         assert.equal(channel, PLAY);
         listeners.push(fn);
         return () => undefined;
       },
     },
-    log: (text: string) => { logs.push(text); },
-  } as unknown as PageContext);
+    log: text => { logs.push(text); },
+  });
   return { deliver: data => { for (const fn of listeners) fn(data); }, logs };
 }
 
@@ -68,7 +68,7 @@ async function blobOf(url: string): Promise<[number[], string]> {
 }
 
 test('语音合成的媒体页部分：收到的音频按类型包成一段，在播放设备上播；一句播放完毕后再播放下一句，播放完毕后释放地址', async t => {
-  const m = mount(t, { outputDevice: 'cable', monitor: false, monitorDevice: 'headset' });
+  const m = await mount(t,{ outputDevice: 'cable', monitor: false, monitorDevice: 'headset' });
   m.deliver({ audio: new Uint8Array([1, 2, 3]), mime: 'audio/mpeg' });
   m.deliver({ audio: new Uint8Array([4]), mime: 'audio/wav' });
   await settle();
@@ -87,7 +87,7 @@ test('语音合成的媒体页部分：收到的音频按类型包成一段，�
 });
 
 test('语音合成的媒体页部分：开着本地监听且设备不同时两边同时播，两路均播放完毕才视为该句结束；设备相同或未设置播放设备时仅在一个设备上播放', async t => {
-  const both = mount(t, { outputDevice: 'cable', monitor: true, monitorDevice: 'headset' });
+  const both = await mount(t,{ outputDevice: 'cable', monitor: true, monitorDevice: 'headset' });
   both.deliver({ audio: new Uint8Array([1]), mime: 'audio/mpeg' });
   both.deliver({ audio: new Uint8Array([2]), mime: 'audio/mpeg' });
   await settle();
@@ -100,20 +100,20 @@ test('语音合成的媒体页部分：开着本地监听且设备不同时两�
   await settle();
   assert.deepEqual(FakeAudio.all.map(a => a.sink), ['cable', 'headset', 'cable', 'headset']);
 
-  const same = mount(t, { outputDevice: 'cable', monitor: true, monitorDevice: 'cable' });
+  const same = await mount(t,{ outputDevice: 'cable', monitor: true, monitorDevice: 'cable' });
   same.deliver({ audio: new Uint8Array([1]), mime: 'audio/mpeg' });
   await settle();
   assert.deepEqual(FakeAudio.all.map(a => a.sink), ['cable']);
 
   // 都没填：系统默认设备，不设播放设备
-  const plain = mount(t, {});
+  const plain = await mount(t,{});
   plain.deliver({ audio: new Uint8Array([1]), mime: 'audio/mpeg' });
   await settle();
   assert.deepEqual(FakeAudio.all.map(a => [a.sink, a.playing]), [['', true]]);
 });
 
 test('语音合成的媒体页部分：不是音频的不播，记一行警告；无法播放时记录错误并释放地址，后面的照常播', async t => {
-  const m = mount(t, { outputDevice: '', monitor: false });
+  const m = await mount(t,{ outputDevice: '', monitor: false });
   for (const bad of [undefined, null, 'mp3', new Uint8Array(2), { audio: new ArrayBuffer(2), mime: 'audio/wav' }, { audio: 'mp3', mime: 'audio/mpeg' }, { audio: new Uint8Array(2) }]) m.deliver(bad);
   await settle();
   assert.equal(FakeAudio.all.length, 0);

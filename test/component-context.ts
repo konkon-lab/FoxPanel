@@ -46,6 +46,7 @@ export type Parts<S> = { [K in keyof S]?: K extends keyof Faked ? Faked[K] : Par
 
 // 组件的入口模块给出的插件
 interface Entry<C> {
+  inject?: string[];
   apply(ctx: C): unknown;
 }
 

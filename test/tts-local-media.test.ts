@@ -2,9 +2,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
-import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { AUDIO, PLAYED } from '../components/tts-local/src/channels.ts';
 import media from '../components/tts-local/src/media.ts';
+import { loadPage } from './component-context.ts';
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
@@ -31,8 +31,8 @@ class FakeAudio {
   pause(): void { this.playing = false; }
 }
 
-// 媒体页部分接在假的上下文上，Audio 替换为模拟实现(测试结束时还原)；deliver 按总线方式送入待播放音频，played 为上报空闲的次数
-function mount(t: TestContext) {
+// 加载媒体页部分，Audio 替换为模拟实现(测试结束时还原)；deliver 按总线方式送入待播放音频，played 为上报空闲的次数
+async function mount(t: TestContext) {
   FakeAudio.all = [];
   FakeAudio.refuse = false;
   Object.defineProperty(globalThis, 'Audio', { value: FakeAudio, configurable: true, writable: true });
@@ -43,26 +43,26 @@ function mount(t: TestContext) {
     deliver: (data: unknown): void => { listener(data); },
     play: (serial: number, bytes: number[]): void => { listener({ serial, wav: new Uint8Array(bytes) }); },
   };
-  media.apply({
+  await loadPage(t, media, {
     bus: {
-      on: (channel: string, fn: (data: unknown) => void) => {
+      on: (channel, fn) => {
         assert.equal(channel, AUDIO);
         listener = fn;
         return () => undefined;
       },
-      send: (channel: string, data: unknown) => {
+      send: (channel, data) => {
         assert.equal(channel, PLAYED);
         m.played++;
         m.reported.push(data);
       },
     },
-    log: (text: string) => { m.logs.push(text); },
-  } as unknown as PageContext);
+    log: text => { m.logs.push(text); },
+  });
   return m;
 }
 
 test('试听：加载完成时上报一次空闲(null)；片段播放完毕时上报其序号并释放地址', async t => {
-  const m = mount(t);
+  const m = await mount(t);
   assert.deepEqual(m.reported, [null]);
   m.play(7, [1, 2]);
   const [a] = FakeAudio.all;
@@ -73,8 +73,8 @@ test('试听：加载完成时上报一次空闲(null)；片段播放完毕时�
   assert.deepEqual([m.reported, resolveObjectURL(a.url), m.logs], [[null, 7], undefined, []]);
 });
 
-test('试听：收到新片段或停止指令时中止当前播放，且不再上报其播放完毕；不带序号、不是 WAV 字节的不放', t => {
-  const m = mount(t);
+test('试听：收到新片段或停止指令时中止当前播放，且不再上报其播放完毕；不带序号、不是 WAV 字节的不放', async t => {
+  const m = await mount(t);
   m.play(1, [1]);
   m.play(2, [2]);
   const [a, b] = FakeAudio.all;
@@ -88,7 +88,7 @@ test('试听：收到新片段或停止指令时中止当前播放，且不再�
 });
 
 test('试听：无法播放时记录日志，并上报该片段的序号', async t => {
-  const m = mount(t);
+  const m = await mount(t);
   FakeAudio.refuse = true;
   m.play(4, [1]);
   await settle();
