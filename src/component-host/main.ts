@@ -9,6 +9,7 @@ import { createBus, importPlugin, storageOver, watchWaiting } from '../shared/co
 import { signatureOf, type FromProcess, type HostComponent, type ToProcess } from '../shared/host-protocol.ts';
 import type { AppInfo } from '../shared/public/main.ts';
 import { errorText } from '../shared/util.ts';
+import { closeHandle } from '../native/handles.ts';
 import { appPart } from './app.ts';
 import { diagnosticsPart } from './diagnostics.ts';
 import { createLink, stackOf } from './link.ts';
@@ -39,7 +40,7 @@ const bus = createBus(
 
 const app = appPart(link);
 const relay = relayPart(link, () => app.info, () => Date.now());
-const pages = pagesPart(link);
+const pages = pagesPart(link, closeHandle);
 const mic = micPart(link);
 const diagnostics = diagnosticsPart(link);
 const logs = logsPart(link);

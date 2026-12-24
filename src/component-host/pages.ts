@@ -3,7 +3,6 @@
 import { canvasId, type FromProcess, type ToProcess } from '../shared/host-protocol.ts';
 import type { CanvasHostService, PanelFeed, PanelFrame, PanelInfo, PanelPageState, PanelsHostService } from '../shared/public/main.ts';
 import { errorText } from '../shared/util.ts';
-import { handles } from './handles.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';
 
@@ -29,7 +28,8 @@ export interface PagesPart {
   receive(m: PageMessage): void;                              // 宿主发来的一帧、已释放的帧、大小、状态
 }
 
-export function pagesPart({ post, guard, logError }: Link): PagesPart {
+// closeHandle 关闭本进程的一个句柄；原生库无法加载时抛出，句柄已失效时不抛出
+export function pagesPart({ post, guard, logError }: Link, closeHandle: (handle: bigint) => unknown): PagesPart {
   let panelList: readonly PanelInfo[] = [];   // 宿主推来的面板目录
   const panelListeners = new Set<{ id: string; fn: (list: readonly PanelInfo[]) => void }>();   // 面板目录变化时调用的回调，id 为登记该回调的组件
   // 开着的页面：按「开它的组件、页面 id」记(组件 id 里没有换行)；同一组件重复打开同一页面时，宿主的消息均送达后打开的把手
@@ -40,20 +40,12 @@ export function pagesPart({ post, guard, logError }: Link): PagesPart {
   // 一帧没有组件收(没登记帧回调，或页面已经关了)：关闭复制到本进程的句柄(handle，十进制)，关闭完成或失败后调用 release 告诉宿主这一帧用完了。
   // 关闭失败时记录一行日志，同一错误仅记录一次
   function dropFrame(handle: string, release: () => void): void {
-    const failed = (e: unknown): void => {
-      const text = errorText(e);
-      if (text === closeError) return;
-      closeError = text;
-      logError('', 'panel frame', e);
-    };
     try {
-      const closing = handles.close(BigInt(handle));
-      if (closing instanceof Promise) {
-        void closing.catch(failed).then(release);
-        return;
-      }
+      closeHandle(BigInt(handle));
     } catch (e) {
-      failed(e);
+      const text = errorText(e);
+      if (text !== closeError) logError('', 'panel frame', e);
+      closeError = text;
     }
     release();
   }

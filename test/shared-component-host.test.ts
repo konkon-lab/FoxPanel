@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { MainContext, VirtualMicService } from '@konkon-lab/foxpanel-sdk';
-import { handles } from '../src/component-host/handles.ts';
 import type { FromProcess, HostComponent, ToProcess } from '../src/shared/host-protocol.ts';
 import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/main.ts';
 import type { Need } from '../src/shared/public/manifest.ts';
+import { useFakeKoffi } from './fake-koffi.ts';
 
 // 模拟的 parentPort：记录组件进程发出的消息(与实际一样按结构化克隆传递，无法传递的抛出异常)，每发出一条即通知所有等待中的监听
 const posted: FromProcess[] = [];
@@ -20,6 +20,18 @@ const port = Object.assign(new EventEmitter(), {
   },
 });
 (process as unknown as { parentPort: unknown }).parentPort = port;
+
+// 代替 koffi：组件进程关闭句柄时调用 closing，由测试替换；其他原生函数均不应被调用
+let closing: (handle: unknown) => void = () => undefined;
+useFakeKoffi({
+  load: () => ({
+    func: proto => (...args) => {
+      assert.match(proto, /CloseHandle/);
+      closing(args[0]);
+      return true;
+    },
+  }),
+});
 
 // 组件进程入口一加载就用 process.parentPort：在假端口装好之后加载
 await import('../src/component-host/main.ts');
@@ -338,12 +350,16 @@ test('加载时抛出没有文字的错误：加载失败，原因是错误的�
   await apply([]);
 });
 
-// 把关句柄换成记录用的函数：每次记下句柄和当时已经发出的消息条数
-function recordCloses(t: TestContext): { handle: bigint; at: number }[] {
-  const closes: { handle: bigint; at: number }[] = [];
-  const real = handles.close;
-  handles.close = handle => void closes.push({ handle, at: posted.length });
-  t.after(() => { handles.close = real; });
+// 关闭句柄时调 fn，到这项测试结束为止
+function onClose(t: TestContext, fn: (handle: unknown) => void): void {
+  closing = fn;
+  t.after(() => { closing = () => undefined; });
+}
+
+// 记录关闭的每个句柄和当时已经发出的消息条数
+function recordCloses(t: TestContext): { handle: unknown; at: number }[] {
+  const closes: { handle: unknown; at: number }[] = [];
+  onClose(t, handle => void closes.push({ handle, at: posted.length }));
   return closes;
 }
 
@@ -967,40 +983,12 @@ test('面板页面：未登记帧回调的页面、关闭后到达的帧、未�
   assert.deepEqual(closes, [{ handle: 55n, at }, { handle: 56n, at: at + 1 }, { handle: 57n, at: at + 2 }]);
 });
 
-test('面板页面：句柄需延迟关闭时(库仍在加载)，关闭后才返回 pnRelease', async t => {
-  recordCloses(t);
-  // 每次关句柄都等测试放行
-  const waiting: { handle: bigint; done: () => void }[] = [];
-  handles.close = handle => new Promise<void>(resolve => { waiting.push({ handle, done: resolve }); });
-  await pnStart([pnComp('a', [['a.clock']], false)]);
-  const at = posted.length;
-  send(pnFrame('t.pn-a', 'a.clock', 1, '71'));
-  send(pnFrame('t.pn-a', 'a.clock', 2, '72'));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(waiting.map(w => w.handle), [71n, 72n]);
-  assert.deepEqual(pnPosted(at), []);
-  // 后一个句柄已关闭：仅返回其对应的帧
-  waiting[1]?.done();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(pnPosted(at), [{ t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 2 }]);
-  waiting[0]?.done();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(pnPosted(at).slice(1), [{ t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 1 }]);
-});
-
 test('面板页面：关闭句柄出错时仍返回 pnRelease，同一错误仅记录一次日志', async t => {
-  recordCloses(t);
-  let sync = true;
-  handles.close = () => {
-    if (sync) throw new Error('no kernel32');
-    return Promise.reject(new Error('no kernel32'));
-  };
+  onClose(t, () => { throw new Error('no kernel32'); });
   await pnStart([pnComp('a', [['a.clock']], false)]);
   const at = posted.length;
   send(pnFrame('t.pn-a', 'a.clock', 1, '1'));
-  sync = false;
   send(pnFrame('t.pn-a', 'a.clock', 2, '2'));
-  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(pnPosted(at), [
     { t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 1 },
     { t: 'pnRelease', component: 't.pn-a', id: 'a.clock', seq: 2 },

@@ -12,11 +12,10 @@
 | `src/component-host/logs.ts` | `ctx.logs`：最近的运行日志，新登记的监听先补发已有的行 |
 | `src/component-host/link.ts` | 和核心之间的连接：发消息、发要回复的请求(`ask`)、调组件的代码(出错只记日志，`guard`) |
 | `src/component-host/relay.ts` | `ctx.relay`：订阅(生效的提供方、全部提供方)、调用、登记成提供方、接核心转来的调用 |
-| `src/component-host/pages.ts` | `ctx.panels`、`ctx.canvas`：面板目录、本进程开着的页面、核心交来的帧 |
+| `src/component-host/pages.ts` | `ctx.panels`、`ctx.canvas`：面板目录、本进程开着的页面、核心交来的帧(无组件接收的帧在这里关闭句柄) |
 | `src/component-host/virtual-mic.ts` | `ctx.virtualMic`：状态、调用原样转成 `vm*` 消息 |
 | `src/component-host/diagnostics.ts` | `ctx.diagnostics`：订阅和确认诊断摘要 |
 | `src/component-host/owned.ts` | 组件占用的资源(监听、面板页面、状态栏项、远程服务的登记和订阅、VR 运行时的取用)：卸载时逐个释放 |
-| `src/component-host/handles.ts` | 关闭核心复制进本进程但无组件接收的 NT 句柄 |
 | `src/component-host/served.ts` | 本进程里组件登记的远程服务：实现、生效没有、被用着没有(`used`，按生效状态和应用信息算)和各自的回调 |
 | `src/component-host/xr.ts` | `XrHost`：组件的 `ctx.xr`(取用和放掉、映射运行时交来的段、等快照事件、读快照和事件、写期望状态和指令、心跳)；原生部分是注入项 |
 | `src/main/components/host.ts` | `ComponentHost`：核心侧的一个组件进程，进程的生命周期(启动、停止、崩溃后重启)和消息的转交 |
@@ -329,7 +328,7 @@
 | 交给 VR 运行时 | VR 运行时要的页面(见「VR 运行时」)的帧不复制进收帧的进程，也不发 `pnFrame`：主进程里的句柄值直接交给运行时(`frame`，序号各页共用、只增)。交出的帧只在运行时回执(`release`)或运行时的线程退出后才放掉，不会被更新的帧挤掉；一页已有 4 帧(`HELD_MAX`)没回执时，新来的帧直接放掉、不交，记一行警告(限频) |
 | 压帧 | 核心为每页最多保留 4 帧(`HELD_MAX`)，再来一帧时释放最早的帧并发 `pnDrop`，页面才有纹理可画 |
 | 不交的帧 | 没有收帧方、停着画、句柄复制不了、纹理不是页面本身的那一层(原生弹出层)时，这一帧直接放掉。窗口已经销毁或换掉之后迟到的帧也放掉 |
-| 无接收方的帧 | 组件没登记帧回调、或页面已经关了而帧还在路上时，组件进程自己关掉复制进来的句柄(`src/component-host/handles.ts`)，关闭完成(或关闭失败)后返回 `pnRelease`；关闭失败时记录一行错误日志，同一个错误只记一次 |
+| 无接收方的帧 | 组件没登记帧回调、或页面已经关了而帧还在路上时，组件进程自己关掉复制进来的句柄(`src/native/handles.ts` 的 `closeHandle`)，然后返回 `pnRelease`；关闭失败时仍返回 `pnRelease`，并记录一行错误日志，同一个错误只记一次 |
 
 **页面的寿命**：
 
