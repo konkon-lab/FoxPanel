@@ -105,8 +105,8 @@ test('扫描：从源码运行时读取构建产物中的组合包，不被同 i
     ['test.solo', '1.0.0', true, undefined, undefined], ['test.tts', '1.0.0', true, undefined, PACK],
   ]);
   assert.equal(s.get('test.tts')?.dir, path.join(r.packs, 'x', 'tts'));
-  // 同一标识读取到两份：信息以后读取的为准，组件合并
-  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '0.9.0', main: 'test.main', ids: ['test.mt', ...IDS], lead: 'test.main' }]);
+  // 同一标识读取到两份：信息取构建产物的，与使用中的组件一致；只在 npm 包里的组件并入
+  assert.deepEqual(s.packs, [{ name: PACK, title: 'Pack', version: '1.0.0', main: 'test.main', ids: [...IDS, 'test.mt'], lead: 'test.main' }]);
   // 安装版不读构建产物
   const packed = store(r);
   packed.scan([], { [PACK]: '0.9.0' });
@@ -116,7 +116,7 @@ test('扫描：从源码运行时读取构建产物中的组合包，不被同 i
   const dev = writePack(path.join(r.root, 'dev-pack'), { version: '2.0.0', members: ['test.tts', 'test.new'], pkg: null });
   s.scan([dev], { [PACK]: '0.9.0' });
   assert.deepEqual(['test.tts', 'test.new'].map(id => [s.get(id)?.dev, s.get(id)?.pack, s.get(id)?.manifest.version]), [[true, 'dev-pack', '2.0.0'], [true, 'dev-pack', '2.0.0']]);
-  assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids, p.lead]), [[PACK, 'test.main', ['test.mt', 'test.main', 'test.asr'], 'test.main'], ['dev-pack', null, ['test.tts', 'test.new'], 'test.tts']]);
+  assert.deepEqual(s.packs.map(p => [p.name, p.main, p.ids, p.lead]), [[PACK, 'test.main', ['test.main', 'test.asr', 'test.mt'], 'test.main'], ['dev-pack', null, ['test.tts', 'test.new'], 'test.tts']]);
   // 不合格的开发文件夹
   fs.rmSync(path.join(dev, 'new', 'component.json'));
   s.scan([dev], {});

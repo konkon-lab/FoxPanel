@@ -83,8 +83,8 @@ export class ComponentStore {
     return readPreinstalled(this.deps.preinstalled).ids;
   }
 
-  // 扫描组件目录、预装的构建产物(从源码运行时)、npm 包和开发文件夹；组件目录里文件夹名要和 id 一致。
-  // 同一 id 后读取的覆盖先读取的，仅构建产物不被 npm 包覆盖。不合格的组合包里的组件一个都不加载
+  // 扫描各来源，按优先级从低到高读取：组件目录里的文件夹(文件夹名要和 id 一致)、npm 包、预装的构建产物(从源码运行时)、
+  // 开发文件夹、只在这次运行加载的；同一 id 后读取的覆盖先读取的。不合格的组合包里的组件一个都不加载
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
     const byId = new Map<string, Installed>();
     const bad: BrokenComponent[] = [];
@@ -94,9 +94,7 @@ export class ComponentStore {
     // 一个包文件夹里读到的组件放进表里；name 是组合包的标识，mark 是这个来源的标记
     const put = (content: PackageContent, name: string, mark: Pick<Installed, 'npm' | 'workspace'>): void => {
       const items = content.items.map((item): Installed => ({ ...item, ...mark, ...(content.pack ? { pack: name } : {}) }));
-      for (const item of items) {
-        if (mark.npm === undefined || !byId.get(item.manifest.id)?.workspace) byId.set(item.manifest.id, item);
-      }
+      for (const item of items) byId.set(item.manifest.id, item);
       if (content.pack) packs.push({ name, pack: content.pack, items });
     };
     for (const name of fs.readdirSync(this.deps.dir)) {
@@ -109,6 +107,17 @@ export class ComponentStore {
         byId.set(name, r.item);
         held.set(name, ['']);
       }
+    }
+    for (const pkg of Object.keys(npm)) {
+      const dir = path.join(this.deps.dir, NODE_MODULES, ...pkg.split('/'));
+      const r = loadPackage(dir, false);
+      if (!r.ok) {
+        bad.push({ folder: dir, name: pkg, errors: r.errors, dev: false });
+        continue;
+      }
+      for (const item of r.items) held.set(item.manifest.id, [...held.get(item.manifest.id) ?? [], pkg]);
+      if (r.pack) npmPacks.add(pkg);
+      put(r, pkg, { npm: pkg });
     }
     if (this.deps.workspace) {
       const packed = new Set<string>();
@@ -128,17 +137,6 @@ export class ComponentStore {
         else this.deps.log(`${id} cannot load: ${r.ok ? 'folder name and id differ' : r.errors.join('; ')}`, 'error');
       }
     }
-    for (const pkg of Object.keys(npm)) {
-      const dir = path.join(this.deps.dir, NODE_MODULES, ...pkg.split('/'));
-      const r = loadPackage(dir, false);
-      if (!r.ok) {
-        bad.push({ folder: dir, name: pkg, errors: r.errors, dev: false });
-        continue;
-      }
-      for (const item of r.items) held.set(item.manifest.id, [...held.get(item.manifest.id) ?? [], pkg]);
-      if (r.pack) npmPacks.add(pkg);
-      put(r, pkg, { npm: pkg });
-    }
     for (const dir of devDirs) {
       const r = loadPackage(dir, true);
       if (r.ok) put(r, packName(dir), {});
@@ -150,7 +148,7 @@ export class ComponentStore {
       if (r.ok) byId.set(r.item.manifest.id, { ...r.item, extra: true });
       else this.deps.log(`${path.basename(dir)} cannot load: ${r.errors.join('; ')}`, 'error');
     }
-    // 各组合包里未被其他来源覆盖的组件；同一标识读取到多份时以后读取的信息为准，组件合并
+    // 各组合包里未被其他来源覆盖的组件；同一标识读取到多份时信息以后读取的一份为准，组件合并
     const infos = new Map<string, PackInfo>();
     for (const { name, pack, items } of packs) {
       const ids = items.filter(item => byId.get(item.manifest.id) === item).map(item => item.manifest.id);
