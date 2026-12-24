@@ -23,6 +23,7 @@ import { readState, type Shared } from '../components/screen-translate/src/state
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import { configOf } from './component-config.ts';
+import { loadMain } from './component-context.ts';
 import { APP, FakeFeed, fakeClock, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
 
@@ -145,18 +146,18 @@ interface Call {
   reject(error: Error): void;
 }
 
-// 已装配的测试环境：假的宿主服务、SteamVR、显卡、工作线程、翻译服务。standard 模型组(给定 pack 时为该组)和运行库在临时文件夹中放置占位文件；
-// pinError 给了时主线程加载运行库抛出这个错误
+// 已加载组件的测试环境：假的宿主服务、SteamVR、显卡、工作线程、翻译服务。standard 模型组(给定 pack 时为该组)和运行库在临时文件夹中放置占位文件
 interface RigSetup {
   locale?: Locale;
   config?: Record<string, unknown>;
   models?: boolean;
   pack?: Pack;
   runtime?: boolean;
-  saved?: unknown;
-  pinError?: string;
+  saved?: unknown;      // 组件数据里的提示词；给 promise 时，由它决定何时读取完成
+  pinError?: string;    // 主线程加载运行库时抛出的错误
 }
-function rig(t: TestContext, setup: RigSetup = {}) {
+type Rig = Awaited<ReturnType<typeof rig>>;
+async function rig(t: TestContext, setup: RigSetup = {}) {
   const clock = fakeClock(t);
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const root = tempDir(t);
@@ -188,10 +189,10 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     provider: OTHER as string | null,
     translatorState: { prompt: true } as TranslatorState | null,
     info,
-    dispose: (): Promise<void> => Promise.resolve(),
+    unload: (): Promise<void> => Promise.resolve(),
     answer: (_m: FromWorker): void => assert.fail('工作线程未启动'),
     down: (_error: string | null): void => {},
-    watchers: [] as (() => void)[],               // 翻译服务的状态的订阅
+    watchers: [] as ((state: unknown) => void)[], // 翻译服务的状态的订阅
     appWatchers: [] as ((info: AppInfo) => void)[],
     get feed() { return r.feeds.at(-1) ?? assert.fail('译文页没开'); },
     // 译文的悬浮层显示着
@@ -254,11 +255,11 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     setTranslator(provider: string | null, state: TranslatorState | null): void {
       r.provider = provider;
       r.translatorState = state;
-      for (const fn of [...r.watchers]) fn();
+      for (const fn of [...r.watchers]) fn(state);
     },
     // 停用：工作线程收到关掉之后退出
     async finish(): Promise<void> {
-      const closing = r.dispose();
+      const closing = r.unload();
       await settle();
       r.down(null);
       await closing;
@@ -274,36 +275,58 @@ function rig(t: TestContext, setup: RigSetup = {}) {
     onDown: fn => { r.down = fn; },
     close: () => Promise.resolve(),
   };
-  const ctx = {
+  const plugin = {
+    apply: (ctx: MainContext) => {
+      mount(ctx, {
+        dir: DIR,
+        worker: s => {
+          // 起工作线程之前主线程先加载运行库
+          assert.equal(r.pinned.length, r.setups.length + 1);
+          r.setups.push(s);
+          return link;
+        },
+        pin: dll => {
+          r.pinned.push(dll);
+          if (setup.pinError !== undefined) throw new Error(setup.pinError);
+        },
+        koffi: () => 'file:///app/node_modules/koffi/index.js',
+        fetch: () => Promise.reject(new Error('offline')),
+        space: () => Promise.resolve(1024 ** 4),
+      });
+    },
+  };
+  // 中途失败的测试同样停用组件并让工作线程退出，卸载不会一直等待
+  t.after(() => r.finish());
+  const loaded = await loadMain(t, plugin, {
     id: APP,
     config: configOf('components/screen-translate', { provider: OTHER, ...(setup.config ?? { merge: 'none' }) }),
     dataDir,
     appDir,
-    log: (text: string, level?: string) => { r.logs.push(level && level !== 'info' ? `${level}: ${text}` : text); },
+    log: (text, level) => { r.logs.push(level && level !== 'info' ? `${level}: ${text}` : text); },
     bus: {
-      send: (channel: string, data?: unknown) => { r.sent.push([channel, structuredClone(data)]); },
-      on: (channel: string, fn: (data: unknown) => void) => {
+      send: (channel, data) => { r.sent.push([channel, structuredClone(data)]); },
+      on: (channel, fn) => {
         listeners.set(channel, [...listeners.get(channel) ?? [], fn]);
         return () => undefined;
       },
     },
     state: {
-      set: (data: unknown) => { r.sent.push([STATE, structuredClone(data)]); },
+      set: data => { r.sent.push([STATE, structuredClone(data)]); },
     },
     storage: {
-      get: (key: string) => Promise.resolve(storage.get(key) ?? null),
-      set: (key: string, value: unknown) => { storage.set(key, value); return Promise.resolve(); },
-      delete: (key: string) => { storage.delete(key); return Promise.resolve(); },
+      get: async key => await storage.get(key) ?? null,
+      set: (key, value) => { storage.set(key, value); return Promise.resolve(); },
+      delete: key => { storage.delete(key); return Promise.resolve(); },
     },
-    status: { set: (item: unknown) => { r.statuses.push(item); } },
-    app: { info, watch: (fn: (info: AppInfo) => void) => { r.appWatchers.push(fn); return () => undefined; } },
+    status: { set: item => { r.statuses.push(item); } },
+    app: { info, watch: fn => { r.appWatchers.push(fn); return () => undefined; } },
     relay: {
-      use: (name: string) => {
+      use: name => {
         assert.equal(name, 'translator');
         return {
           get provider() { return r.provider; },
           get state() { return r.translatorState; },
-          watch: (fn: () => void) => { r.watchers.push(fn); return () => undefined; },
+          watch: (fn: (state: unknown) => void) => { r.watchers.push(fn); return () => undefined; },
           call: (method: string, text: string, target: string, prompt: string) => {
             assert.equal(method, 'translate');
             return new Promise<string>((resolve, reject) => { r.calls.push({ args: [text, target, prompt], resolve, reject }); });
@@ -312,32 +335,16 @@ function rig(t: TestContext, setup: RigSetup = {}) {
       },
     },
     canvas: {
-      open: (entry: string, options: CanvasOptions) => {
+      open: (entry, options) => {
         r.opened.push([entry, options]);
         const feed = new FakeFeed();
         r.feeds.push(feed);
         return feed;
       },
     },
-    effect: (fn: () => () => Promise<void>) => { r.dispose = fn(); },
     xr,
-  };
-  mount(ctx as unknown as MainContext, {
-    dir: DIR,
-    worker: s => {
-      // 起工作线程之前主线程先加载运行库
-      assert.equal(r.pinned.length, r.setups.length + 1);
-      r.setups.push(s);
-      return link;
-    },
-    pin: dll => {
-      r.pinned.push(dll);
-      if (setup.pinError !== undefined) throw new Error(setup.pinError);
-    },
-    koffi: () => 'file:///app/node_modules/koffi/index.js',
-    fetch: () => Promise.reject(new Error('offline')),
-    space: () => Promise.resolve(1024 ** 4),
   });
+  r.unload = loaded.unload;
   // 运行时写来第一帧：连上了
   xr.frame();
   return r;
@@ -349,7 +356,7 @@ const line = (text: string, row: number): Line => {
 };
 
 test('加载：取用 VR 运行时(站立空间的姿态、眼睛图像)，第一帧后算连上；发布一份状态', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   assert.deepEqual(r.xr.options, [{ spaces: ['standing'], eyes: true }]);
   const s = r.state();
@@ -362,7 +369,7 @@ test('加载：取用 VR 运行时(站立空间的姿态、眼睛图像)，第�
 });
 
 test('从取景到译文：截图、识别、逐段翻译，目标语言跟着界面语言，提示词交给用得上它的翻译服务；译文页画好后显示', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   await r.toTranslating([line('Hello', 0), line('2024', 1), line('World', 2)]);
   // 工作线程：程序自带的 koffi、运行库、standard 那组模型和它的字典、处理项(均未启用)、线程数
@@ -403,7 +410,7 @@ test('从取景到译文：截图、识别、逐段翻译，目标语言跟着�
 });
 
 test('识别前的处理：启动工作线程时交给它已启用的处理项', async t => {
-  const r = rig(t, { config: { merge: 'none', contrast: true, denoise: true } });
+  const r = await rig(t, { config: { merge: 'none', contrast: true, denoise: true } });
   await settle();
   await r.toReading();
   assert.deepEqual(r.setups.map(s => s.enhance), [{ contrast: true, sharpen: false, denoise: true }]);
@@ -411,7 +418,7 @@ test('识别前的处理：启动工作线程时交给它已启用的处理项',
 });
 
 // 截图、译出一段，译文显示出来
-async function shown(r: ReturnType<typeof rig>): Promise<void> {
+async function shown(r: Rig): Promise<void> {
   await r.toTranslating([line('Hello', 0)]);
   r.calls.at(-1)?.resolve('こんにちは');
   await settle();
@@ -420,7 +427,7 @@ async function shown(r: ReturnType<typeof rig>): Promise<void> {
 }
 
 test('扳机切换：启用且显示译文时按扳机，译文页改为显示原文、状态随之更新，再次按下切回译文；未显示译文时按下不计，截图时的那次按键不计', async t => {
-  const r = rig(t, { config: { merge: 'none', triggerToggle: true } });
+  const r = await rig(t, { config: { merge: 'none', triggerToggle: true } });
   await settle();
   const pull = (): void => {
     r.xr.press(ACTION_SHOOT, 'left', true);
@@ -445,7 +452,7 @@ test('扳机切换：启用且显示译文时按扳机，译文页改为显示�
 });
 
 test('扳机切换：译文页被宿主回收后按扳机不切换，状态仍标记为显示译文', async t => {
-  const r = rig(t, { config: { merge: 'none', triggerToggle: true } });
+  const r = await rig(t, { config: { merge: 'none', triggerToggle: true } });
   await settle();
   await shown(r);
   r.feed.tell('gone', 'crashed');
@@ -458,7 +465,7 @@ test('扳机切换：译文页被宿主回收后按扳机不切换，状态仍�
 
 test('移动时收起译文：默认启用；关闭时、跟随视线时不收起', async t => {
   for (const [config, stays] of [[{}, false], [{ hideOnMove: false }, true], [{ pin: 'head' }, true]] as const) {
-    const r = rig(t, { config: { merge: 'none', ...config } });
+    const r = await rig(t, { config: { merge: 'none', ...config } });
     await settle();
     await shown(r);
     r.xr.tilt(ACTION_STICK, 'left', { x: 0, y: 1 });
@@ -471,7 +478,7 @@ test('移动时收起译文：默认启用；关闭时、跟随视线时不收�
 });
 
 test('扳机切换：关着(默认)时按扳机什么都不变', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   await shown(r);
   const sheets = r.sheets().length;
@@ -482,7 +489,7 @@ test('扳机切换：关着(默认)时按扳机什么都不变', async t => {
 });
 
 test('跟随视线：译文跟着头显，在视野正中 1.5 米处；底色的不透明度发给译文页', async t => {
-  const r = rig(t, { config: { merge: 'none', pin: 'head', backdrop: 0.5 } });
+  const r = await rig(t, { config: { merge: 'none', pin: 'head', backdrop: 0.5 } });
   await settle();
   await shown(r);
   const place = r.xr.layer(SHEET_KEY).place;
@@ -492,7 +499,7 @@ test('跟随视线：译文跟着头显，在视野正中 1.5 米处；底色的
 });
 
 test('目标语言：设置里选了的用它；跟随界面语言的，界面语言变了跟着变', async t => {
-  const fixed = rig(t, { config: { target: 'fr', merge: 'none' }, locale: 'ko' });
+  const fixed = await rig(t, { config: { target: 'fr', merge: 'none' }, locale: 'ko' });
   await settle();
   await fixed.toTranslating([line('Hello', 0)]);
   assert.deepEqual(fixed.calls.map(c => c.args[1]), ['fr']);
@@ -500,7 +507,7 @@ test('目标语言：设置里选了的用它；跟随界面语言的，界面�
 });
 
 test('目标语言跟随界面语言：界面语言变了之后的截图用新的', async t => {
-  const r = rig(t, { locale: 'zh-Hant' });
+  const r = await rig(t, { locale: 'zh-Hant' });
   await settle();
   await r.toTranslating([line('Hello', 0)]);
   r.setLocale('en');
@@ -510,7 +517,7 @@ test('目标语言跟随界面语言：界面语言变了之后的截图用新�
 });
 
 test('翻译服务：状态标明不使用提示词的不传递提示词；所选的未发布状态、停用后没有生效的提供方时均为未运行，各段翻译失败，状态中仍是所选的组件', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   r.setTranslator(OTHER, { prompt: false });
   assert.deepEqual(r.state().translator, { id: OTHER, prompt: false });
@@ -527,7 +534,7 @@ test('翻译服务：状态标明不使用提示词的不传递提示词；所�
 });
 
 test('翻译服务：设置里未选用时状态中没有翻译服务，各段以未选用为原因标为失败', async t => {
-  const r = rig(t, { config: { merge: 'none', provider: '' } });
+  const r = await rig(t, { config: { merge: 'none', provider: '' } });
   await settle();
   r.setTranslator(null, null);
   assert.deepEqual(r.state().translator, { id: null, prompt: null });
@@ -538,7 +545,7 @@ test('翻译服务：设置里未选用时状态中没有翻译服务，各段�
 });
 
 test('角标：识别期间再次取景并截图，从取景收起到取得图像之间没有写过显示着的角标；识别期间断开、停用时角标隐藏', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   // 各次写入的角标：显示着的为所用的图像，隐藏的为 null；与上一次相同的不列出
   const looks = (): (string | null)[] => r.xr.handle.layerWrites
@@ -560,7 +567,7 @@ test('角标：识别期间再次取景并截图，从取景收起到取得图�
 });
 
 test('提示词：读取已保存的提示词使用；保存后立即用于下一次翻译并写入组件数据，超过 1000 字的截断至 1000 字；null 恢复为默认提示词', async t => {
-  const r = rig(t, { saved: ' keep character names ' });
+  const r = await rig(t, { saved: ' keep character names ' });
   await settle();
   assert.equal(r.state().prompt, 'keep character names');
   r.emit(PROMPT, { text: '  be brief  ' });
@@ -585,15 +592,17 @@ test('提示词：读取已保存的提示词使用；保存后立即用于下�
 });
 
 test('提示词：已保存的提示词读取完成前发生修改时，读取结果不覆盖修改', async t => {
-  const r = rig(t, { saved: 'old' });
+  let finishRead = (_text: string): void => {};
+  const r = await rig(t, { saved: new Promise<string>(resolve => { finishRead = resolve; }) });
   r.emit(PROMPT, { text: 'new' });
+  finishRead('old');
   await settle();
   assert.deepEqual([r.state().prompt, r.storage.get(PROMPT_KEY)], ['new', 'new']);
   await r.finish();
 });
 
 test('译文页加载好时把现在的内容再发一次；面板上清空后译文收起、状态回到还没截过', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   await r.toTranslating([line('Hello', 0)]);
   r.calls[0]?.resolve('こんにちは');
@@ -610,7 +619,7 @@ test('译文页加载好时把现在的内容再发一次；面板上清空后�
 
 test('识别从右往左书写文字的模型组：交给工作线程的模型组标记 rtl', async t => {
   assert.deepEqual(PACKS.filter(pack => READERS[pack].rtl), ['arabic']);
-  const r = rig(t, { pack: 'arabic', config: { merge: 'none', reader: 'arabic' } });
+  const r = await rig(t, { pack: 'arabic', config: { merge: 'none', reader: 'arabic' } });
   await settle();
   await r.toReading();
   assert.deepEqual(r.setups.map(s => s.reader), [{
@@ -621,7 +630,7 @@ test('识别从右往左书写文字的模型组：交给工作线程的模型�
 });
 
 test('显卡加速：设置开启时交给工作线程的配置为使用显卡，运行库保持不变', async t => {
-  const on = rig(t, { config: { gpu: true } });
+  const on = await rig(t, { config: { gpu: true } });
   await settle();
   await on.toReading();
   const dll = path.join(on.appDir, 'vendor', 'ocr', 'onnxruntime.dll');
@@ -630,7 +639,7 @@ test('显卡加速：设置开启时交给工作线程的配置为使用显卡�
 });
 
 // 两只假的眼睛位置相同，没有视差，测距必然失败；返回保存图像的文件夹
-async function unmeasured(r: ReturnType<typeof rig>): Promise<string> {
+async function unmeasured(r: Rig): Promise<string> {
   await settle();
   await r.toTranslating([line('Hello', 0)]);
   assert.ok(r.logs.some(l => l.startsWith('warn: cannot measure the distance to the text: ')), r.logs.join(' | '));
@@ -640,11 +649,11 @@ async function unmeasured(r: ReturnType<typeof rig>): Promise<string> {
 }
 
 test('无法测距：默认不保存图像', async t => {
-  assert.equal(fs.existsSync(await unmeasured(rig(t))), false);
+  assert.equal(fs.existsSync(await unmeasured(await rig(t))), false);
 });
 
 test('无法测距：开启保存时将两只眼的图像写入数据文件夹并记录位置，停用时等待写入完成', async t => {
-  const r = rig(t, { config: { merge: 'none', keepFailures: true } });
+  const r = await rig(t, { config: { merge: 'none', keepFailures: true } });
   const dir = await unmeasured(r);
   const [name = assert.fail('没有保存')] = fs.readdirSync(dir);
   assert.deepEqual(fs.readdirSync(path.join(dir, name)).sort(), ['main.png', 'other.png', 'shot.json']);
@@ -652,14 +661,14 @@ test('无法测距：开启保存时将两只眼的图像写入数据文件夹�
 });
 
 test('无法测距：图像写入失败时记一行警告', async t => {
-  const r = rig(t, { config: { merge: 'none', keepFailures: true } });
+  const r = await rig(t, { config: { merge: 'none', keepFailures: true } });
   placeholder(path.dirname(r.modelDir), 'failures', 1);
   await unmeasured(r);
   assert.ok(r.logs.some(l => l.startsWith('warn: cannot save the images of both eyes: ')), r.logs.join(' | '));
 });
 
 test('主线程加载不了运行库时记一行警告，工作线程照常起(加载不了的原因由它报)', async t => {
-  const r = rig(t, { pinError: 'cannot load the library' });
+  const r = await rig(t, { pinError: 'cannot load the library' });
   await settle();
   await r.toReading();
   assert.deepEqual([r.pinned.length, r.setups.length], [1, 1]);
@@ -668,7 +677,7 @@ test('主线程加载不了运行库时记一行警告，工作线程照常起(�
 });
 
 test('无法识别：该组模型未下载完整、运行库缺失时本次截图失败(ocr)，记录一行日志，不改用其他组、不启动工作线程', async t => {
-  const missing = rig(t, { models: false });
+  const missing = await rig(t, { models: false });
   await settle();
   await missing.capture();
   await settle();
@@ -678,7 +687,7 @@ test('无法识别：该组模型未下载完整、运行库缺失时本次截�
 });
 
 test('识别不了：运行库不在时状态里写着原因', async t => {
-  const r = rig(t, { runtime: false });
+  const r = await rig(t, { runtime: false });
   await settle();
   const file = path.join(r.appDir, 'vendor', 'ocr', 'onnxruntime.dll');
   assert.equal(r.state().engineFault, `${file} is missing`);
@@ -690,7 +699,7 @@ test('识别不了：运行库不在时状态里写着原因', async t => {
 });
 
 test('取图途中断开：本次截图失败(image)，之后回来的读回不用', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   r.xr.eyes.held = true;
   await r.capture();
@@ -706,7 +715,7 @@ test('取图途中断开：本次截图失败(image)，之后回来的读回不�
 });
 
 test('模型文件：删除一组时待工作线程释放模型后方可删除；闲置 5 分钟后令工作线程释放模型；停用时关闭工作线程', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   await r.toTranslating([]);
   assert.deepEqual(r.posts.map(m => m.kind), ['read']);
@@ -722,7 +731,7 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
   await until('删掉模型文件', () => !fs.existsSync(file) && !r.state().library.packs.some(p => p.ready));
   assert.deepEqual([fs.existsSync(file), r.state().library.packs.find(p => p.pack === 'standard')?.ready], [false, false]);
   for (const bad of [null, { action: 'remove', pack: 'latin' }, { action: 'burn' }]) r.emit(MODELS, bad);
-  const closing = r.dispose();
+  const closing = r.unload();
   await settle();
   assert.equal(r.posts.at(-1)?.kind, 'close');
   r.down(null);
@@ -731,7 +740,7 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
 });
 
 test('模型文件：删除期间的截图待删除完成后再识别，不重新加载待删除的模型组', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   await r.toTranslating([]);
   r.emit(MODELS, { action: 'remove', pack: 'standard' });
@@ -746,7 +755,7 @@ test('模型文件：删除期间的截图待删除完成后再识别，不重�
 });
 
 test('识别工作线程出错后：下一次截图改用新线程；识别超时的线程同样予以替换', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   await r.toReading();
   r.answer({ kind: 'ready', version: '1.24.4' });
@@ -773,8 +782,8 @@ test('识别工作线程无法加载：运行库无法加载、加载完成之�
   for (const [fail, reason] of [
     [r => r.answer({ kind: 'broken', error: 'bad dll' }), 'cannot load onnxruntime: bad dll'],
     [r => r.down('cannot find koffi'), 'recognition thread stopped: cannot find koffi'],
-  ] as [(r: ReturnType<typeof rig>) => void, string][]) {
-    const r = rig(t);
+  ] as [(r: Rig) => void, string][]) {
+    const r = await rig(t);
     await settle();
     await r.toReading();
     fail(r);
@@ -794,7 +803,7 @@ test('识别工作线程无法加载：运行库无法加载、加载完成之�
 });
 
 test('停用时正在识别：不因断开另行记录失败日志', async t => {
-  const r = rig(t);
+  const r = await rig(t);
   await settle();
   await r.toReading();
   await r.finish();
@@ -802,7 +811,7 @@ test('停用时正在识别：不因断开另行记录失败日志', async t => 
 });
 
 test('模型文件：下载时状态栏显示组件的名字和百分比；失败的原因写进状态', async t => {
-  const r = rig(t, { models: false });
+  const r = await rig(t, { models: false });
   await settle();
   r.emit(MODELS, { action: 'download', pack: 'korean' });
   await until('下载失败', () => r.state().library.downloadFault !== null && r.state().library.downloading === null);

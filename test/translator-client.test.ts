@@ -1,48 +1,39 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { serveTranslator } from '../components/_shared/translation.ts';
-import { ANSWER_MS, chosenTranslator, translatorClient, translatorState } from '../components/_shared/translator-client.ts';
+import { ANSWER_MS, chosenTranslator, translatorClient, translatorState, type ChosenTranslator } from '../components/_shared/translator-client.ts';
+import { loadMain } from './component-context.ts';
+import { loadServing } from './served-relay.ts';
 
 const CALLER: Caller = { component: 'x.user', where: 'process' };
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
-
-// serveTranslator 运行在模拟上下文上：登记的服务名和发布的状态记录于 served，传给实现的参数记录于 got；
+// 加载一个以 serveTranslator 登记翻译服务的组件：登记的服务名和发布的状态记录于 served，传给实现的参数记录于 got；
 // call 按宿主的方式将一次调用转交给已登记的实现(args 为调用方传入的参数，个数与传入一致)
-function serve(prompt: boolean) {
-  let impl: Impl = {};
-  const s = {
-    served: [] as [string, unknown][],
-    got: [] as unknown[][],
-    call: (caller: Caller, ...args: unknown[]): Promise<unknown> => Promise.resolve().then(() => impl['translate']?.(caller, ...args)),
-  };
-  const ctx = {
-    relay: {
-      serve: (name: string, served: Impl) => {
-        impl = served;
-        return { active: true, watch: () => () => undefined, publish: (state: unknown) => { s.served.push([name, state]); }, close: () => undefined };
-      },
-    },
-  };
-  serveTranslator(ctx as unknown as MainContext, {
+async function serve(t: TestContext, prompt: boolean) {
+  const got: unknown[][] = [];
+  const relay = await loadServing(t, ctx => serveTranslator(ctx, {
     prompt,
     translate: (text, target, asked) => {
-      s.got.push([text, target, asked]);
+      got.push([text, target, asked]);
       return `<${text}>`;
     },
-  });
-  return s;
+  }));
+  return {
+    served: relay.published,
+    got,
+    call: (caller: Caller, ...args: unknown[]): Promise<unknown> => relay.call('translator', caller, 'translate', ...args),
+  };
 }
 
-test('翻译服务的提供侧：登记成 translator，发布的状态标明提示词是否可用', () => {
-  assert.deepEqual(serve(true).served, [['translator', { prompt: true }]]);
-  assert.deepEqual(serve(false).served, [['translator', { prompt: false }]]);
+test('翻译服务的提供侧：登记成 translator，发布的状态标明提示词是否可用', async t => {
+  assert.deepEqual((await serve(t, true)).served, [['translator', { prompt: true }]]);
+  assert.deepEqual((await serve(t, false)).served, [['translator', { prompt: false }]]);
 });
 
-test('翻译服务的提供侧：提示词去掉首尾空白后交给实现；页面发的调用、不是文字的参数、未提供提示词的调用返回失败', async () => {
-  const s = serve(true);
+test('翻译服务的提供侧：提示词去掉首尾空白后交给实现；页面发的调用、不是文字的参数、未提供提示词的调用返回失败', async t => {
+  const s = await serve(t, true);
   assert.equal(await s.call(CALLER, ' 你好 ', 'ja', '  be brief \n'), '< 你好 >');
   assert.equal(await s.call(CALLER, '你好', 'ja', '  '), '<你好>');
   assert.equal(await s.call(CALLER, '你好', 'ja', ''), '<你好>');
@@ -204,9 +195,9 @@ test('翻译服务状态的收窄：prompt 为布尔值时符合约定，其余�
   for (const raw of [{}, null, undefined, 'x', 5, [true], { prompt: 1 }, { prompt: 'true' }]) assert.equal(translatorState(raw), null, JSON.stringify(raw));
 });
 
-// chosenTranslator 运行在模拟通道上，设置里选用的是 chosen(默认 a.mt)：now 切换生效的提供方及其状态，并按宿主的方式调用回调，
+// 加载一个使用 chosenTranslator 的组件，设置里选用的是 chosen(默认 a.mt)：now 切换生效的提供方及其状态，并按宿主的方式调用回调，
 // 发出的调用记录于 calls(方法名、原文、目标语言、提示词)，结果由 answer 提供，获取把手时的参数记录于 used
-function using(chosen = 'a.mt', size = 10) {
+async function using(t: TestContext, chosen = 'a.mt', size = 10) {
   const watchers = new Set<(state: unknown) => void>();
   const a = {
     provider: null as string | null,
@@ -220,31 +211,31 @@ function using(chosen = 'a.mt', size = 10) {
       for (const fn of [...watchers]) fn(state);
     },
   };
-  const ctx = {
-    relay: {
-      use: (...args: unknown[]) => {
-        a.used.push(args);
-        return {
-          get state() { return a.state; },
-          get provider() { return a.provider; },
-          watch: (fn: (state: unknown) => void) => {
-            watchers.add(fn);
-            return () => { watchers.delete(fn); };
-          },
-          call: (method: string, text: string, target: string, prompt: string) => {
-            a.calls.push([method, text, target, prompt]);
-            return Promise.resolve().then(() => a.answer(text, target, prompt));
-          },
-          tell: () => assert.fail('翻译要等结果'),
-        };
-      },
+  const relay = {
+    use: (...args: unknown[]) => {
+      a.used.push(args);
+      return {
+        get state() { return a.state; },
+        get provider() { return a.provider; },
+        watch: (fn: (state: unknown) => void) => {
+          watchers.add(fn);
+          return () => { watchers.delete(fn); };
+        },
+        call: (method: string, text: string, target: string, prompt: string) => {
+          a.calls.push([method, text, target, prompt]);
+          return Promise.resolve().then(() => a.answer(text, target, prompt));
+        },
+        tell: () => assert.fail('翻译要等结果'),
+      };
     },
   };
-  return { a, translator: chosenTranslator(ctx as unknown as MainContext, chosen, size) };
+  let translator: ChosenTranslator | undefined;
+  await loadMain(t, { apply: ctx => { translator = chosenTranslator(ctx, chosen, size); } }, { relay });
+  return { a, translator: translator ?? assert.fail('组件没有启动') };
 }
 
-test('所选的翻译服务：订阅 translator、不带选项；它不是生效的提供方、没发布状态或状态不合约定时说明它未运行，翻译失败，不发调用', () => {
-  const { a, translator } = using();
+test('所选的翻译服务：订阅 translator、不带选项；它不是生效的提供方、没发布状态或状态不合约定时说明它未运行，翻译失败，不发调用', async t => {
+  const { a, translator } = await using(t);
   assert.deepEqual(a.used, [['translator']]);
   const stopped = { kind: 'stopped', text: 'a.mt is not running' };
   // 停用或加载失败时没有生效的提供方；改选之后、以新设置重新加载之前，生效的是别的组件
@@ -258,8 +249,8 @@ test('所选的翻译服务：订阅 translator、不带选项；它不是生效
   assert.deepEqual(a.calls, []);
 });
 
-test('所选的翻译服务：设置为空时说明未选用，有生效的提供方时也不使用', () => {
-  const { a, translator } = using('');
+test('所选的翻译服务：设置为空时说明未选用，有生效的提供方时也不使用', async t => {
+  const { a, translator } = await using(t, '');
   for (const [provider, state] of [[null, null], ['a.mt', { prompt: true }]] as const) {
     a.now(provider, state);
     assert.deepEqual([translator.fault, translator.state], [{ kind: 'unselected', text: 'no translator is selected' }, null]);
@@ -268,8 +259,8 @@ test('所选的翻译服务：设置为空时说明未选用，有生效的提�
   assert.deepEqual(a.calls, []);
 });
 
-test('所选的翻译服务：原文连同目标语言和提示词传给它，状态中可读取其是否使用提示词；翻译过的用缓存', async () => {
-  const { a, translator } = using();
+test('所选的翻译服务：原文连同目标语言和提示词传给它，状态中可读取其是否使用提示词；翻译过的用缓存', async t => {
+  const { a, translator } = await using(t);
   a.now('a.mt', { prompt: true, extra: 1 });
   assert.deepEqual([translator.fault, translator.state], [null, { prompt: true }]);
   assert.equal(await translator.translate(' 你好 ', 'ja', ' be brief '), 'a.mt:你好>ja|be brief');
@@ -281,8 +272,8 @@ test('所选的翻译服务：原文连同目标语言和提示词传给它，�
   await assert.rejects(Promise.resolve(translator.translate('再见', 'ja', '')), { message: 'a.mt returned something other than text' });
 });
 
-test('所选的翻译服务：它停止或状态变为 null 时清空缓存；再次发布符合约定的状态时不清空', async () => {
-  const { a, translator } = using();
+test('所选的翻译服务：它停止或状态变为 null 时清空缓存；再次发布符合约定的状态时不清空', async t => {
+  const { a, translator } = await using(t);
   a.now('a.mt', { prompt: false });
   assert.equal(await translator.translate('你好', 'ja', ''), 'a.mt:你好>ja');
   a.now('a.mt', { prompt: false });
@@ -303,8 +294,8 @@ test('所选的翻译服务：它停止或状态变为 null 时清空缓存；�
   assert.equal(a.calls.length, 3);
 });
 
-test('所选的翻译服务：提供方或状态变化时调用回调，回调中读取到的是变化后的值；取消订阅后不再调用', () => {
-  const { a, translator } = using();
+test('所选的翻译服务：提供方或状态变化时调用回调，回调中读取到的是变化后的值；取消订阅后不再调用', async t => {
+  const { a, translator } = await using(t);
   const seen: unknown[] = [];
   const off = translator.watch(() => { seen.push([translator.fault?.kind ?? null, translator.state]); });
   const other = translator.watch(() => { seen.push('other'); });

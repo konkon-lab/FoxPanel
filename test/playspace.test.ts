@@ -1,17 +1,18 @@
 // 游玩空间组件(components/playspace)：换算、拖动、高度切换和还原、对假 ctx.xr 把手的指令、连上和断开、停下。
 
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MainContext, XrActionSet, XrActionValue, XrFrame, XrHand, XrOptions, XrRoom } from '@konkon-lab/foxpanel-sdk';
+import type { XrActionSet, XrActionValue, XrFrame, XrHand, XrOptions, XrRoom } from '@konkon-lab/foxpanel-sdk';
 import { applyPoint, IDENTITY, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
 import { drag, rise, type Grips } from '../components/playspace/src/gesture.ts';
-import { mount } from '../components/playspace/src/main.ts';
+import playspace from '../components/playspace/src/main.ts';
 import { Room, type Frame, type FrameHand } from '../components/playspace/src/room.ts';
 import { ACTION_SET, ACTIONS, Session } from '../components/playspace/src/session.ts';
 import { canSave, inReach, matOf, sameOrigin, shift, startOf, turnAbout, type Quad } from '../components/playspace/src/space.ts';
 import { configOf } from './component-config.ts';
+import { loadMain } from './component-context.ts';
 import { HandleBase } from './xr-handle.ts';
 
 const DEG = Math.PI / 180;
@@ -694,41 +695,38 @@ test('动作清单：动作集和动作的名字与代码里的一致、在本�
   }
 });
 
-// 以清单的默认设置叠上 over 装配组件；asked 记录取用运行时的选项，cleanups 是卸载时的清理函数
-function mountWith(over: Record<string, unknown>) {
+// 以清单的默认设置叠上 over 加载组件；asked 记录取用运行时的选项，unload 卸载组件
+async function mountWith(t: TestContext, over: Record<string, unknown>) {
   const xr = new FakeXr();
   const asked: (XrOptions | undefined)[] = [];
-  const cleanups: (() => unknown)[] = [];
-  const ctx = {
+  const { unload } = await loadMain(t, playspace, {
     config: configOf('components/playspace', over), log: () => undefined,
-    xr: { acquire: (options?: XrOptions) => { asked.push(options); return xr; } },
-    effect: (run: () => () => unknown) => { cleanups.push(run()); },
-  };
-  mount(ctx as unknown as MainContext);
-  return { xr, asked, cleanups };
+    xr: { acquire: options => { asked.push(options); return xr; } },
+  });
+  return { xr, asked, unload };
 }
 
-test('入口：设置 keepOnExit 开启时，卸载时核对配置、把挪过的原点写进配置，写完才释放把手', async () => {
-  const { xr, cleanups } = mountWith({ keepOnExit: true });
+test('入口：设置 keepOnExit 开启时，卸载时核对配置、把挪过的原点写进配置，写完才释放把手', async t => {
+  const { xr, unload } = await mountWith(t, { keepOnExit: true });
   xr.emit();
   await flush();
   xr.emit({ left: { index: 1, at: [0, 1, 0], down: [ACTIONS.height] } });
   const moved = xr.origin;
   xr.taken();
-  await Promise.all(cleanups.map(stop => stop()));
+  await unload();
   assert.deepEqual(xr.taken(), ['revert', 'room', 'preview', 'commit', 'release']);
   near(xr.live.origin ?? [], moved);
 });
 
-test('入口：要原始空间的姿态和每帧的快照，按设置的高度挪；设置 keepOnExit 关闭时，卸载时还原后才释放把手，不写配置', async () => {
-  const { xr, asked, cleanups } = mountWith({ height: 0.3 });
+test('入口：要原始空间的姿态和每帧的快照，按设置的高度挪；设置 keepOnExit 关闭时，卸载时还原后才释放把手，不写配置', async t => {
+  const { xr, asked, unload } = await mountWith(t, { height: 0.3 });
   assert.deepEqual(asked, [{ spaces: ['raw'], frames: true }]);
   xr.emit();
   await flush();
   xr.emit({ left: { index: 1, at: [0, 1, 0], down: [ACTIONS.height] } });
   near(offset(xr), [0, -0.3, 0]);
   xr.taken();
-  await Promise.all(cleanups.map(stop => stop()));
+  await unload();
   assert.deepEqual(xr.taken(), ['revert', 'release']);
   assert.equal(xr.released, true);
 });
