@@ -1,11 +1,11 @@
 // 截图翻译的主窗口部分和结果面板：读本组件的状态、经总线发送操作；文案中引用的名称与其自身写法一致；面板依据状态显示。
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nextTick, reactive, shallowRef } from 'vue';
 import './window-a-stub.ts';
-import type { BusService, Locale, PageContext, PanelsState, Text } from '@konkon-lab/foxpanel-sdk';
+import type { BusService, Locale, PanelsState, Text } from '@konkon-lab/foxpanel-sdk';
 import { MODELS, OP, PROMPT } from '../components/screen-translate/src/channels.ts';
 import { PACKS } from '../components/screen-translate/src/ocr-models.ts';
 import panel from '../components/screen-translate/src/panel.ts';
@@ -13,6 +13,7 @@ import { DEFAULT_PROMPT } from '../components/screen-translate/src/prompt.ts';
 import { IDLE_SHOT, type Item, type Shared, type ShotFault, type ShotPhase } from '../components/screen-translate/src/state.ts';
 import { parseManifest, textOf } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
+import { loadPage } from './component-context.ts';
 import { APP } from './screen-translate-helpers.ts';
 
 const { default: own } = await import('../components/screen-translate/src/locales.ts');
@@ -106,8 +107,8 @@ class FakeElement {
   one(name: string): FakeElement { return this.all(name)[0] ?? assert.fail(`没有 .${name}`); }
 }
 
-// 在假的上下文里跑面板的插件
-function mountPanel(locale: Locale = 'zh-Hans') {
+// 在测试上下文里加载面板的插件
+async function mountPanel(t: TestContext, locale: Locale = 'zh-Hans') {
   (globalThis as { document?: unknown }).document = { createElement: (tag: string) => new FakeElement(tag) };
   const root = new FakeElement('div');
   const look = reactive({ locale, panels: null as PanelsState | null });
@@ -127,18 +128,16 @@ function mountPanel(locale: Locale = 'zh-Hans') {
       look.panels = { panels: [{ id: APP, anchor }, { id: 'x.other', anchor: 'world' }] } as unknown as PanelsState;
     },
   };
-  panel.apply({
+  await loadPage(t, panel, {
     bus: {
       on: () => assert.fail('面板不听总线'),
-      send: (channel: string, data?: unknown) => { p.sent.push([channel, data]); },
+      send: (channel, data) => { p.sent.push([channel, data]); },
     },
     state: { value },
-    relay: { use: (name: string) => ({ get state() { return look.panels; }, tell: (...args: unknown[]) => { p.told.push([name, ...args]); } }) },
-    effect: (fn: () => () => void) => { fn(); },
-    slot: { el: root, mount: (render: (el: FakeElement) => (() => void) | void) => render(root) ?? (() => undefined) },
-    i18n: { get locale() { return look.locale; }, text: (t: Text) => textOf(t, look.locale) },
+    relay: { use: name => ({ get state() { return look.panels; }, tell: (...args: unknown[]) => { p.told.push([name, ...args]); } }) },
+    slot: { mount: render => render(root as unknown as HTMLElement) ?? (() => undefined) },
     panel: { id: APP, hide: () => { p.hides++; } },
-  } as unknown as PageContext);
+  }, { provided: { i18n: { get locale() { return look.locale; }, text: text => textOf(text, look.locale) } } });
   return p;
 }
 
@@ -146,8 +145,8 @@ const shot = (phase: Exclude<ShotPhase, 'failed'>, items: Item[] = []): Shared =
 const failed = (fault: ShotFault, items: Item[] = []): Shared => ({ ...STATE_OK, shot: { phase: 'failed', fault, items, original: false } });
 const HELLO: Item = { status: 'done', original: 'Hello', translated: '你好' };
 
-test('面板：读本组件的状态，没收到过时等组件响应；状态行显示本次截图的进度，失败时显示原因', async () => {
-  const p = mountPanel();
+test('面板：读本组件的状态，没收到过时等组件响应；状态行显示本次截图的进度，失败时显示原因', async t => {
+  const p = await mountPanel(t);
   assert.deepEqual([p.sent, p.status(), p.root.one('st-title').textContent], [[], '正在等待组件响应', '截图翻译']);
   const says = async (state: Shared): Promise<string> => {
     p.push(state);
@@ -180,8 +179,8 @@ test('面板：读本组件的状态，没收到过时等组件响应；状态�
   assert.deepEqual([p.status(), p.root.one('st-title').textContent], ['Text recognition failed. Check that the model is downloaded, or turn off GPU acceleration and try again. See Logs for the reason', 'Screenshot translation']);
 });
 
-test('面板：每段一条，显示原文和译文；无需翻译、待翻译、翻译失败的段落在译文位置显示说明', async () => {
-  const p = mountPanel();
+test('面板：每段一条，显示原文和译文；无需翻译、待翻译、翻译失败的段落在译文位置显示说明', async t => {
+  const p = await mountPanel(t);
   p.push(shot('done', [
     HELLO,
     { status: 'skipped', original: '12:30' },
@@ -203,8 +202,8 @@ test('面板：每段一条，显示原文和译文；无需翻译、待翻译�
   ]);
 });
 
-test('面板：清空操作发送给主进程部分(尚未截图时不可用)；附着在左手与留在空间中的切换交由显示方处理；收起', async () => {
-  const p = mountPanel();
+test('面板：清空操作发送给主进程部分(尚未截图时不可用)；附着在左手与留在空间中的切换交由显示方处理；收起', async t => {
+  const p = await mountPanel(t);
   const [move, clear] = p.buttons();
   assert.ok(move && clear);
   p.push(STATE_OK);

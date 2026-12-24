@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Caller, MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import { PART } from '../components/_shared/download.ts';
 import { PROCESS_ONLY } from '../components/_shared/caller.ts';
 import { languageName } from '../components/_shared/language.ts';
@@ -17,9 +17,9 @@ import { localTranslator } from '../components/mt-local/src/main.ts';
 import { MODEL, SOURCES } from '../components/mt-local/src/models.ts';
 import { promptFor } from '../components/mt-local/src/prompt.ts';
 import { PACK, readState, type LocalState } from '../components/mt-local/src/state.ts';
-import { Owned } from '../src/component-host/owned.ts';
-import { ServedTable } from '../src/component-host/served.ts';
 import { configOf, manifestOf } from './component-config.ts';
+import { loadMain } from './component-context.ts';
+import { ServedRelay } from './served-relay.ts';
 
 const FOLDER = 'components/mt-local';
 const MT: Caller = { component: 'yanuo.mt', where: 'process' };
@@ -112,9 +112,9 @@ interface Mounted {
 const OWN = { id: 'yanuo.mt-local', name: { 'zh-Hans': '组件名', en: 'Component' }, active: true, manifest: { requires: {} } };
 const USER = { id: 'yanuo.mt', active: true, manifest: { requires: { translator: { optional: true as const } } } };
 
-// 主进程部分运行于模拟上下文：translate 模拟翻译组件发起调用，send 模拟主窗口发送总线消息，select 切换是否被选用，
-// components 换装着的组件，dispose 像宿主那样卸载、等清理做完；published 是它发布过的状态
-function mount(t: TestContext, o: Mounted = {}) {
+// 在测试上下文里加载主进程部分：translate 模拟翻译组件发起调用，send 模拟主窗口发送总线消息，select 切换是否被选用，
+// components 换装着的组件，unload 卸载；published 是它发布过的状态
+async function mount(t: TestContext, o: Mounted = {}) {
   const dataDir = o.dataDir ?? tempDir(t);
   const at = path.join(dataDir, 'mt-local', 'models', FILE.name);
   if (o.ready) {
@@ -123,66 +123,52 @@ function mount(t: TestContext, o: Mounted = {}) {
   }
   const model = fakeModel();
   const on = new Map<string, (v: unknown) => void>();
-  const disposers: (() => unknown)[] = [];
-  let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
-  let appChanged: () => void = () => undefined;
   const info = { components: [OWN, USER] };
-  // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
-  const served = new ServedTable(() => info, (_id, _what, fn) => { fn(); });
+  const relay = new ServedRelay('yanuo.mt-local', () => info);
   const m = {
     at, model,
-    published: [] as unknown[],
+    published: (): unknown[] => relay.published.map(([, state]) => state),
     logs: [] as string[],
     states: [] as LocalState[],
     statuses: [] as (StatusItem | null)[],
     // 最近发布的状态里的模型文件，和其中唯一的一组
     library: (): LocalState['library'] => m.states.at(-1)?.library ?? assert.fail('没发布过状态'),
     pack: (): LocalState['library']['packs'][number] => m.library().packs[0] ?? assert.fail('没有模型组'),
-    translate: (text: unknown, target: unknown = 'ja', prompt: unknown = '', caller: Caller = MT): Promise<unknown> => Promise.resolve().then(() => impl['translate']?.(caller, text, target, prompt)),
+    translate: (text: unknown, target: unknown = 'ja', prompt: unknown = '', caller: Caller = MT): Promise<unknown> => relay.call('translator', caller, 'translate', text, target, prompt),
     send: (channel: string, v?: unknown): void => { on.get(channel)?.(v); },
-    select: (active: boolean): void => { served.setActive('translator', 'yanuo.mt-local', active); },
+    select: (active: boolean): void => relay.activate('translator', active),
     components: (list: typeof info.components): void => {
       info.components = list;
-      served.infoChanged();
-      appChanged();
+      relay.infoChanged();
     },
-    dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },
   };
-  const ctx = {
-    id: 'yanuo.mt-local', config: configOf(FOLDER), dataDir,
-    storage: {
-      get: (key: string) => Promise.resolve(o.stored?.get(key) ?? null),
-      set: (key: string, value: unknown) => { o.stored?.set(key, value); return Promise.resolve(); },
-      delete: (key: string) => { o.stored?.delete(key); return Promise.resolve(); },
-    },
-    app: { info, watch: (fn: () => void) => { appChanged = fn; return () => undefined; } },
-    bus: {
-      on: (channel: string, fn: (v: unknown) => void) => { on.set(channel, fn); },
-      send: (channel: string) => assert.fail(`总线上不发 ${channel}`),
-    },
-    state: { set: (v: unknown) => { m.states.push(readState(structuredClone(v)) ?? assert.fail('状态的格式不对')); } },
-    status: { set: (item: StatusItem | null) => { m.statuses.push(item); } },
-    relay: {
-      serve: (name: string, calls: typeof impl) => {
-        assert.equal(name, 'translator');
-        impl = calls;
-        return served.serve(name, 'yanuo.mt-local', calls, new Owned(), { open: () => undefined, publish: state => { m.published.push(state); }, close: () => undefined });
-      },
-    },
-    log: (text: string) => { m.logs.push(text); },
-    effect: (make: () => () => unknown) => { disposers.push(make()); },
-  };
-  localTranslator({
+  const plugin = localTranslator({
     load: model.load, file: FILE, space: () => Promise.resolve(o.space ?? PLENTY), deadline: o.deadline ?? (() => never),
     fetch: o.fetch ?? (() => Promise.resolve(new Response(CONTENT))),
-  }).apply(ctx as unknown as MainContext);
+  });
+  const { unload } = await loadMain(t, plugin, {
+    id: 'yanuo.mt-local', config: configOf(FOLDER), dataDir,
+    storage: {
+      get: key => Promise.resolve(o.stored?.get(key) ?? null),
+      set: (key, value) => { o.stored?.set(key, value); return Promise.resolve(); },
+      delete: key => { o.stored?.delete(key); return Promise.resolve(); },
+    },
+    app: { info },
+    bus: {
+      on: (channel, fn) => { on.set(channel, fn); return () => undefined; },
+      send: channel => assert.fail(`总线上不发 ${channel}`),
+    },
+    state: { set: v => { m.states.push(readState(structuredClone(v)) ?? assert.fail('状态的格式不对')); } },
+    status: { set: item => { m.statuses.push(item); } },
+    relay: { serve: relay.serve },
+    log: text => { m.logs.push(text); },
+  }, { owned: relay.owned });
   if (o.active) m.select(true);
-  t.after(m.dispose);
-  return m;
+  return Object.assign(m, { unload });
 }
 
 test('翻译：移除译文首尾空白；过长、目标语言无法识别或由页面发起的调用均返回失败', async t => {
-  const m = mount(t, { ready: true });
+  const m = await mount(t, { ready: true });
   assert.equal(await m.translate('你好'), '<你好>');
   await assert.rejects(m.translate('长'.repeat(251)), /too long: at most 250 CJK characters or 500 letters/);
   assert.equal(await m.translate('a'.repeat(500)), `<${'a'.repeat(500)}>`);
@@ -193,8 +179,8 @@ test('翻译：移除译文首尾空白；过长、目标语言无法识别或�
 });
 
 test('翻译：发布的状态表明不使用提示词；提供提示词时，传给模型的文本不变', async t => {
-  const m = mount(t, { ready: true });
-  assert.deepEqual(m.published, [{ prompt: false }]);
+  const m = await mount(t, { ready: true });
+  assert.deepEqual(m.published(), [{ prompt: false }]);
   assert.equal(await m.translate('你好', 'ja', 'be formal'), '<你好>');
   assert.equal(await m.translate('你好', 'ja'), '<你好>');
   const whole = '将以下文本翻译为日语，注意只需要输出翻译后的结果，不要额外解释：\n\n你好';
@@ -204,7 +190,7 @@ test('翻译：发布的状态表明不使用提示词；提供提示词时，�
 test('翻译：单句超时返回失败，下一句正常处理', async t => {
   // 每一句各有一个时限，由测试到点
   const limits: AbortController[] = [];
-  const m = mount(t, { ready: true, deadline: () => {
+  const m = await mount(t, { ready: true, deadline: () => {
     const limit = new AbortController();
     limits.push(limit);
     return limit.signal;
@@ -220,21 +206,21 @@ test('翻译：单句超时返回失败，下一句正常处理', async t => {
 });
 
 test('翻译：同时发来的几句逐句处理，仅加载一次模型；卸载时进行中的一句中止，不记为出错', async t => {
-  const m = mount(t, { ready: true });
+  const m = await mount(t, { ready: true });
   assert.deepEqual(await Promise.all(['甲', '乙', '丙'].map(text => m.translate(text))), ['<甲>', '<乙>', '<丙>']);
   assert.deepEqual([m.model.loads, m.model.most], [1, 1]);
   m.model.hold = true;
   const cut = m.translate('你好');
   await until('开始翻译', () => m.model.busy === 1);
   const { length } = m.logs;
-  const done = m.dispose();
+  const done = m.unload();
   await assert.rejects(cut, /closing/);
   await done;
   assert.deepEqual([m.model.closes, m.logs.length], [1, length]);
 });
 
 test('模型无法加载：翻译返回失败，原因写入状态；加载成功后、删除模型文件后清除', async t => {
-  const m = mount(t, { ready: true });
+  const m = await mount(t, { ready: true });
   m.model.broken = true;
   await assert.rejects(m.translate('你好'), /bad file/);
   assert.equal(m.states.at(-1)?.engineFault, 'bad file');
@@ -242,7 +228,7 @@ test('模型无法加载：翻译返回失败，原因写入状态；加载成�
   assert.equal(await m.translate('你好'), '<你好>');
   assert.equal(m.states.at(-1)?.engineFault, null);
 
-  const removed = mount(t, { ready: true });
+  const removed = await mount(t, { ready: true });
   removed.model.broken = true;
   await assert.rejects(removed.translate('你好'), /bad file/);
   removed.send(MODELS, { action: 'remove', pack: PACK });
@@ -251,14 +237,14 @@ test('模型无法加载：翻译返回失败，原因写入状态；加载成�
 });
 
 test('未下载模型：仍然登记，翻译返回失败，不加载', async t => {
-  const m = mount(t, { active: true });
+  const m = await mount(t, { active: true });
   await assert.rejects(m.translate('你好'), /translation model not downloaded/);
   assert.deepEqual([m.model.loads, m.states.at(-1)?.engineFault], [0, null]);
   assert.deepEqual(m.pack(), { pack: PACK, total: FILE.bytes, have: 0, ready: false, removable: false });
 });
 
 test('被选用时预先加载，取消选用时释放模型', async t => {
-  const m = mount(t, { ready: true });
+  const m = await mount(t, { ready: true });
   assert.equal(m.model.loads, 0);
   m.select(true);
   await until('加载', () => m.model.loads === 1);
@@ -267,7 +253,7 @@ test('被选用时预先加载，取消选用时释放模型', async t => {
 });
 
 test('使用翻译服务的组件停用时释放模型，重新启用时加载', async t => {
-  const m = mount(t, { ready: true, active: true });
+  const m = await mount(t, { ready: true, active: true });
   await until('加载', () => m.model.loads === 1);
   m.components([OWN, { ...USER, active: false }]);
   await until('释放模型', () => m.model.closes === 1);
@@ -276,16 +262,16 @@ test('使用翻译服务的组件停用时释放模型，重新启用时加载',
 });
 
 test('卸载：模型释放完成后清理才结束', async t => {
-  const m = mount(t, { ready: true, active: true });
+  const m = await mount(t, { ready: true, active: true });
   await until('加载', () => m.model.loads === 1);
-  const done = m.dispose();
+  const done = m.unload();
   assert.equal(m.model.closes, 0);
   await done;
   assert.equal(m.model.closes, 1);
 });
 
 test('下载：下载完成并校验后移至目标位置，已被选用时随即加载；删除时释放模型后删除文件', async t => {
-  const m = mount(t, { active: true });
+  const m = await mount(t, { active: true });
   for (const bad of [null, { action: 'download' }, { action: 'download', pack: 'x' }]) m.send(MODELS, bad);
   assert.ok(m.states.every(s => s.library.downloading === null));
   m.send(MODELS, { action: 'download', pack: PACK });
@@ -308,7 +294,7 @@ test('下载：取消后保留部分下载的文件，不视为出错；磁盘�
     },
   })));
   const kept = new Map<string, unknown>();
-  const m = mount(t, { fetch: half as typeof fetch, stored: kept });
+  const m = await mount(t, { fetch: half as typeof fetch, stored: kept });
   m.send(MODELS, { action: 'download', pack: PACK });
   await until('下到一半', () => fs.existsSync(m.at + PART) && fs.statSync(m.at + PART).size === 10);
   assert.equal(kept.size, 1);
@@ -319,21 +305,21 @@ test('下载：取消后保留部分下载的文件，不视为出错；磁盘�
   // 重新加载(设置已更改)：停止进行中的下载，下次加载时继续完成；用户取消的下载不再继续
   const stored = new Map<string, unknown>();
   const dataDir = tempDir(t);
-  const first = mount(t, { fetch: half as typeof fetch, stored, dataDir });
+  const first = await mount(t, { fetch: half as typeof fetch, stored, dataDir });
   first.send(MODELS, { action: 'download', pack: PACK });
   await until('下到一半', () => fs.existsSync(first.at + PART) && fs.statSync(first.at + PART).size === 10);
-  await first.dispose();
+  await first.unload();
   assert.equal(stored.size, 1);
   const rest = (_url: unknown, init?: RequestInit): Promise<Response> => {
     assert.equal(new Headers(init?.headers).get('range'), 'bytes=10-');
     return Promise.resolve(new Response(CONTENT.subarray(10), { status: 206, headers: { 'content-range': `bytes 10-${CONTENT.length - 1}/${CONTENT.length}` } }));
   };
-  const second = mount(t, { fetch: rest as typeof fetch, stored, dataDir });
+  const second = await mount(t, { fetch: rest as typeof fetch, stored, dataDir });
   await until('下完', () => second.pack().ready);
   await until('记录清掉', () => stored.size === 0);
   assert.deepEqual(fs.readFileSync(second.at), CONTENT);
 
-  const full = mount(t, { space: 5 });
+  const full = await mount(t, { space: 5 });
   full.send(MODELS, { action: 'download', pack: PACK });
   await until('报错', () => full.library().downloadFault !== null);
   const fault = full.library().downloadFault;

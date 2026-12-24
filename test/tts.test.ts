@@ -1,49 +1,47 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
+import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
+import { ServedRelay } from './served-relay.ts';
 
 const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 const NOT_SENDING = { live: false, typing: false, clear: false };   // 发送目标发布的状态：只收发送
 
-type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
-
-// 语音合成组件的主进程部分接在假的上下文上：provider 是设置里选用的合成服务；生效的合成服务和它的状态通过 set 更新(按宿主的方式调用回调)，
-// 对它的调用记在 calls 里(当时生效的合成服务、方法名、文字)、结果由 synth 给；组件对 output 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤销登记的次数)里，
-// 发送用 send 发给登记着的实现(没登记时返回 false)；dispose 做组件卸载时的清理
-function mount(provider: string) {
+// 在测试上下文里加载语音合成组件的主进程部分：provider 是设置里选用的合成服务；生效的合成服务和它的状态通过 set 更新(按宿主的方式调用回调)，
+// 对它的调用记在 calls 里(当时生效的合成服务、方法名、文字)、结果由 synth 给；组件对 output 的登记记在 relay 里，
+// 发送用 send 发给登记着的实现(没登记时返回 false)
+async function mount(t: TestContext, provider: string) {
   const { remote, set } = fakeRemote();
-  const disposers: (() => void)[] = [];
+  const relay = new ServedRelay('yanuo.tts');
   const m = {
     set,
+    relay,
     options: undefined as unknown,         // 取把手时给的选项
-    open: [] as Impl[],
-    served: [] as [string, unknown][],
-    closed: 0,
     bus: [] as [string, unknown][],
     logs: [] as string[],
     calls: [] as [string | null, string, unknown][],
     synth: (text: string): unknown => ({ audio: new Uint8Array([text.length]), mime: 'audio/mpeg' }),
     send: (spoken: string): boolean => {
-      for (const impl of m.open) impl['send']?.(CALLER, { text: 'x', spoken, notify: true });
-      return m.open.length > 0;
+      if (!relay.open.includes('output')) return false;
+      void relay.call('output', CALLER, 'send', { text: 'x', spoken, notify: true });
+      return true;
     },
     played: (): unknown[] => m.bus.flatMap(([c, d]) => (c === PLAY ? [d] : [])),
-    dispose: (): void => { for (const d of disposers.splice(0)) d(); },
   };
-  const ctx = {
+  const { unload } = await loadMain(t, ttsPlugin, {
     id: 'yanuo.tts',
     config: { provider },
-    bus: { send: (channel: string, data?: unknown) => { m.bus.push([channel, data]); } },
+    bus: { send: (channel, data) => { m.bus.push([channel, data]); } },
     relay: {
-      use: (name: string, options?: unknown) => {
+      use: (name, options) => {
         assert.equal(name, 'synthesizer');
         m.options = options;
         return Object.assign(remote, {
@@ -54,27 +52,11 @@ function mount(provider: string) {
           tell: () => assert.fail('合成要等结果'),
         });
       },
-      serve: (name: string, impl: Impl) => {
-        assert.equal(name, 'output');
-        m.open.push(impl);
-        return {
-          active: true,
-          watch: () => () => undefined,
-          publish: (state: unknown) => { m.served.push([name, state]); },
-          close: () => {
-            const at = m.open.indexOf(impl);
-            if (at < 0) return;
-            m.open.splice(at, 1);
-            m.closed++;
-          },
-        };
-      },
+      serve: relay.serve,
     },
-    log: (text: string) => { m.logs.push(text); },
-    effect: (make: () => () => void) => { disposers.push(make()); },
-  };
-  ttsPlugin.apply(ctx as unknown as MainContext);
-  return m;
+    log: text => { m.logs.push(text); },
+  }, { owned: relay.owned });
+  return Object.assign(m, { unload });
 }
 
 // 将日志中的合成耗时替换为固定文本
@@ -103,17 +85,17 @@ test('语音合成的清单：输出到哪里是分段按钮，默认播放设�
   assert.deepEqual(settings.map(d => d.visible), [undefined, undefined, { output: ['device'] }, undefined, undefined]);
 });
 
-test('语音合成：使用生效的合成服务，等结果最多 45 秒；选用的合成服务可用后才登记为仅接收发送的发送目标', async () => {
-  const tts = mount('b.tts');
+test('语音合成：使用生效的合成服务，等结果最多 45 秒；选用的合成服务可用后才登记为仅接收发送的发送目标', async t => {
+  const tts = await mount(t, 'b.tts');
   assert.deepEqual(tts.options, { waitMs: 45_000 });
   // 宿主尚未给出生效的合成服务或生效的是其他合成服务时不登记
-  assert.deepEqual([tts.open.length, tts.served], [0, []]);
+  assert.deepEqual([tts.relay.open.length, tts.relay.published], [0, []]);
   tts.set('a.tts', {});
-  assert.equal(tts.open.length, 0);
+  assert.equal(tts.relay.open.length, 0);
   assert.equal(tts.send('早'), false);
 
   tts.set('b.tts', {});
-  assert.deepEqual([tts.open.length, tts.served], [1, [['output', NOT_SENDING]]]);
+  assert.deepEqual([tts.relay.open.length, tts.relay.published], [1, [['output', NOT_SENDING]]]);
   // 发送的译文交由选用的合成服务合成，合成的音频按顺序传给媒体页；空文本不合成
   tts.send(' 你好 ');
   tts.send('   ');
@@ -127,38 +109,37 @@ test('语音合成：使用生效的合成服务，等结果最多 45 秒；选�
   assert.deepEqual(timeless(tts.logs), ['using b.tts', 'b.tts synthesized 2 chars in Ns', 'b.tts synthesized 2 chars in Ns']);
 });
 
-test('语音合成：加载时选用的合成服务已生效并已发布状态则立即登记', () => {
+test('语音合成：加载时选用的合成服务已生效并已发布状态则立即登记', async t => {
   const watchers: unknown[] = [];
-  const served: unknown[] = [];
-  ttsPlugin.apply({
+  const relay = new ServedRelay('yanuo.tts');
+  await loadMain(t, ttsPlugin, {
     config: { provider: 'a.tts' },
     relay: {
-      use: () => ({ provider: 'a.tts', state: {}, watch: (fn: unknown) => { watchers.push(fn); return () => undefined; } }),
-      serve: () => ({ publish: (state: unknown) => { served.push(state); }, close: () => undefined }),
+      use: () => ({ provider: 'a.tts', state: {}, watch: fn => { watchers.push(fn); return () => undefined; } }),
+      serve: relay.serve,
     },
     log: () => undefined,
-    effect: () => undefined,
-  } as unknown as MainContext);
-  assert.deepEqual([served, watchers.length], [[NOT_SENDING], 1]);
+  }, { owned: relay.owned });
+  assert.deepEqual([relay.published, watchers.length], [[['output', NOT_SENDING]], 1]);
 });
 
 test('语音合成：没选合成服务时不登记，只记一行；选用的合成服务已登记但未发布状态时不登记，也不改用其他服务；加载后超时仍不可用时记录一行日志', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const none = mount('');
+  const none = await mount(t, '');
   none.set('a.tts', {});
   none.set('b.tts', {});
   assert.equal(none.send('hi'), false);
   await settle();
   t.mock.timers.tick(SETTLE_MS);
-  assert.deepEqual([none.open.length, none.served, none.calls, none.played(), none.logs], [0, [], [], [], ['no synthesizer is selected']]);
+  assert.deepEqual([none.relay.open.length, none.relay.published, none.calls, none.played(), none.logs], [0, [], [], [], ['no synthesizer is selected']]);
 
-  const tts = mount('b.tts');
+  const tts = await mount(t, 'b.tts');
   tts.set('b.tts', null);
   assert.equal(tts.send('hi'), false);
   await settle();
-  assert.deepEqual([tts.open.length, tts.calls, tts.logs], [0, [], []]);
+  assert.deepEqual([tts.relay.open.length, tts.calls, tts.logs], [0, [], []]);
   t.mock.timers.tick(SETTLE_MS);
-  assert.deepEqual([tts.open.length, tts.calls, tts.logs], [0, [], ['b.tts is not running']]);
+  assert.deepEqual([tts.relay.open.length, tts.calls, tts.logs], [0, [], ['b.tts is not running']]);
   // 该服务发布状态后完成登记并正常合成
   tts.set('b.tts', {});
   assert.equal(tts.send('hi'), true);
@@ -166,29 +147,29 @@ test('语音合成：没选合成服务时不登记，只记一行；选用的�
   assert.deepEqual(tts.calls, [['b.tts', 'synthesize', 'hi']]);
 });
 
-test('语音合成：生效的合成服务变化时相应登记或撤销——同一时刻仅一个登记，选用的服务再次发布状态不触发重新登记', () => {
-  const tts = mount('b.tts');
+test('语音合成：生效的合成服务变化时相应登记或撤销——同一时刻仅一个登记，选用的服务再次发布状态不触发重新登记', async t => {
+  const tts = await mount(t, 'b.tts');
   tts.set('b.tts', {});
   tts.set('b.tts', {});
-  assert.deepEqual([tts.open.length, tts.served.length, tts.closed], [1, 1, 0]);
+  assert.deepEqual([tts.relay.open.length, tts.relay.published.length, tts.relay.closed], [1, 1, 0]);
 
   // 选用的服务不再生效或重新登记后尚未发布状态时撤销登记
   tts.set('a.tts', {});
-  assert.deepEqual([tts.open.length, tts.served.length, tts.closed], [0, 1, 1]);
+  assert.deepEqual([tts.relay.open.length, tts.relay.published.length, tts.relay.closed], [0, 1, 1]);
   tts.set('b.tts', null);
   tts.set(null);
-  assert.deepEqual([tts.open.length, tts.served.length, tts.closed], [0, 1, 1]);
+  assert.deepEqual([tts.relay.open.length, tts.relay.published.length, tts.relay.closed], [0, 1, 1]);
   assert.equal(tts.send('hi'), false);
 
   // 该服务恢复后重新登记一次
   tts.set('b.tts', {});
   tts.set('b.tts', {});
-  assert.deepEqual([tts.open.length, tts.served, tts.closed], [1, [['output', NOT_SENDING], ['output', NOT_SENDING]], 1]);
+  assert.deepEqual([tts.relay.open.length, tts.relay.published, tts.relay.closed], [1, [['output', NOT_SENDING], ['output', NOT_SENDING]], 1]);
   assert.deepEqual(tts.logs, ['using b.tts', 'b.tts stopped', 'using b.tts']);
 });
 
-test('语音合成：撤销登记后重新登记，排队语句按发送顺序合成；轮到时选用服务不可用的语句不合成', async () => {
-  const tts = mount('b.tts');
+test('语音合成：撤销登记后重新登记，排队语句按发送顺序合成；轮到时选用服务不可用的语句不合成', async t => {
+  const tts = await mount(t, 'b.tts');
   tts.set('b.tts', {});
   const waiting: (() => void)[] = [];
   tts.synth = text =>new Promise(resolve => { waiting.push(() => resolve({ audio: new Uint8Array([text.length]), mime: 'audio/wav' })); });
@@ -229,9 +210,9 @@ test('语音合成：撤销登记后重新登记，排队语句按发送顺序�
   assert.deepEqual(timeless(tts.logs), ['b.tts stopped', 'synthesize failed: b.tts is not running', 'using b.tts', 'b.tts synthesized 4 chars in Ns']);
 });
 
-test('语音合成：组件卸载后，排队的语句不合成，正在合成的语句无论成败均不播放，不记日志', async () => {
+test('语音合成：组件卸载后，排队的语句不合成，正在合成的语句无论成败均不播放，不记日志', async t => {
   for (const outcome of ['done', 'failed'] as const) {
-    const tts = mount('b.tts');
+    const tts = await mount(t, 'b.tts');
     tts.set('b.tts', {});
     let finish = (): void => undefined;
     tts.synth = text => new Promise((resolve, reject) => {
@@ -247,15 +228,16 @@ test('语音合成：组件卸载后，排队的语句不合成，正在合成�
     tts.logs.length = 0;
 
     // 卸载后使用方的把手仍保留卸载前的提供方和状态
-    tts.dispose();
+    await tts.unload();
+    assert.equal(tts.relay.open.length, 0);
     finish();
     await settle();
     assert.deepEqual([tts.calls.map(c => c[2]), tts.played(), tts.logs], [['one'], [], []], outcome);
   }
 });
 
-test('语音合成：合成出错、调用超时或返回值不是音频时记录日志，后续语句正常合成', async () => {
-  const tts = mount('a.tts');
+test('语音合成：合成出错、调用超时或返回值不是音频时记录日志，后续语句正常合成', async t => {
+  const tts = await mount(t, 'a.tts');
   tts.set('a.tts', {});
   const answers: Record<string, unknown> = {
     'no audio': { mime: 'audio/mpeg' },

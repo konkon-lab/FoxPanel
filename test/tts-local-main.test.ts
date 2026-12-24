@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Caller, MainContext, Serving, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, Locale, StatusItem, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from '../components/tts-local/src/channels.ts';
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
 import { localSynthesizer, readSettings } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
 import { readState, samePlaying, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
-import { Owned } from '../src/component-host/owned.ts';
-import { ServedTable } from '../src/component-host/served.ts';
 import { configOf } from './component-config.ts';
+import { loadMain } from './component-context.ts';
+import { ServedRelay } from './served-relay.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
 
 const PRESETS = path.join(import.meta.dirname, '..', 'components', 'tts-local', 'voices');
@@ -49,7 +49,7 @@ interface Options {
 
 const NEVER = new AbortController().signal;
 
-// 组件的主进程部分运行在模拟上下文上，等待其读取组件数据；记录已加载的模型、合成的语句、提取的音色、总线消息和日志
+// 在测试上下文里加载组件的主进程部分，等待其读取组件数据；记录已加载的模型、合成的语句、提取的音色、总线消息和日志
 async function mount(t: TestContext, o: Options = {}) {
   const dir = o.dir ?? tempDir(t);
   const models = path.join(dir, 'tts-local', 'models');
@@ -58,16 +58,13 @@ async function mount(t: TestContext, o: Options = {}) {
   for (const pack of o.have ?? ['speak', 'design'] as const) {
     for (const f of packsOf(config['size'] === '0.6b' ? '0.6b' : '1.7b')[pack]) placeholder(models, f.name, f.bytes);
   }
-  const disposers: (() => unknown)[] = [];
   const handlers = new Map<string, (data?: unknown) => void>();
   const stored = new Map<string, unknown>(o.stored === undefined ? [] : [['voice', o.stored]]);
   const user = (on: boolean) => ({ id: 'yanuo.tts', active: on, manifest: { requires: { synthesizer: { optional: true as const } } } });
   const own = { id: 'yanuo.tts-local', name: NAME, active: true, manifest: { requires: {} } };
-  const info = { locale: 'zh-Hans', components: [user(o.used !== false), own] };
-  // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
-  const served = new ServedTable(() => info, (_id, _what, fn) => { fn(); });
-  let following = false;   // 组件订阅了被用着没有的变化(读完组件数据之后)
-  let synthesize: (caller: Caller, text: unknown) => unknown = () => assert.fail('没登记');
+  const info: { locale: Locale; components: (ReturnType<typeof user> | typeof own)[] } = { locale: 'zh-Hans', components: [user(o.used !== false), own] };
+  const relay = new ServedRelay('yanuo.tts-local', () => info);
+  let following = (): boolean => false;   // 组件订阅了被用着没有的变化(读完组件数据之后)
   const m = {
     dir, models, stored, info,
     loads: [] as string[],
@@ -77,16 +74,14 @@ async function mount(t: TestContext, o: Options = {}) {
     sent: [] as [string, unknown][],
     states: [] as unknown[],             // 经 ctx.state 发布的状态
     logs: [] as string[],
-    status: undefined as { led: string; label: unknown; value?: string } | null | undefined,
+    status: undefined as StatusItem | null | undefined,
     asked: 0,                            // 请求过几次下载
-    synth: async (text: unknown): Promise<SynthesizedAudio> => await (synthesize(TTS, text) as Promise<SynthesizedAudio>),
+    synth: (text: unknown): Promise<SynthesizedAudio> => relay.call('synthesizer', TTS, 'synthesize', text) as Promise<SynthesizedAudio>,
     tell: (channel: string, data?: unknown): void => { (handlers.get(channel) ?? assert.fail(`没人听 ${channel}`))(data); },
-    activate(on: boolean): void {
-      served.setActive('synthesizer', 'yanuo.tts-local', on);
-    },
+    activate: (on: boolean): void => relay.activate('synthesizer', on),
     use(on: boolean): void {
       info.components = [user(on), own];
-      served.infoChanged();
+      relay.infoChanged();
     },
     // 最近发布的状态；经宿主复制和界面侧收窄后内容不变
     state(): LocalState {
@@ -97,49 +92,8 @@ async function mount(t: TestContext, o: Options = {}) {
     },
     said: (): Line[] => m.lines.filter(l => l.seed !== 1),   // 热身之外说过的话
     audio: (): unknown[] => m.sent.flatMap(([c, d]) => (c === AUDIO ? [d] : [])),
-    // 像宿主那样卸载：等清理做完
-    dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },
   };
-  const ctx = {
-    id: 'yanuo.tts-local',
-    config,
-    dataDir: dir,
-    appDir: APP_DIR,
-    log: (text: string, level = 'info') => { m.logs.push(level === 'info' ? text.replace(/in [\d.]+s$/, 'in Ns') : `${level} ${text}`); },
-    bus: {
-      send: (channel: string, data?: unknown) => { m.sent.push([channel, data]); },
-      on: (channel: string, fn: (data?: unknown) => void) => { handlers.set(channel, fn); return () => undefined; },
-    },
-    state: { set: (data: unknown) => { m.states.push(data); } },
-    storage: {
-      get: async (key: string) => stored.get(key) ?? null,
-      set: async (key: string, value: unknown) => { stored.set(key, value); },
-      delete: async (key: string) => { stored.delete(key); },
-    },
-    status: { set: (item: typeof m.status) => { m.status = item; } },
-    app: { info, watch: () => () => undefined },
-    relay: {
-      serve: (name: string, impl: { synthesize: typeof synthesize }): Serving<unknown> => {
-        assert.equal(name, 'synthesizer');
-        synthesize = impl.synthesize.bind(impl);
-        const serving = served.serve(name, 'yanuo.tts-local', impl, new Owned(), { open: () => undefined, publish: () => undefined, close: () => undefined });
-        return {
-          get active() { return serving.active; },
-          get used() { return serving.used; },
-          watch: fn => serving.watch(fn),
-          watchUsed(fn) {
-            following = true;
-            return serving.watchUsed(fn);
-          },
-          publish: state => { serving.publish(state); },
-          close: () => { serving.close(); },
-        };
-      },
-    },
-    effect: (make: () => () => unknown) => { disposers.push(make()); },
-  };
-  t.after(m.dispose);
-  localSynthesizer({
+  const plugin = localSynthesizer({
     engine: dll => {
       assert.equal(dll, path.join(APP_DIR, 'vendor', 'tts', 'qwen.dll'));
       return async (talker, codec) => {
@@ -167,10 +121,37 @@ async function mount(t: TestContext, o: Options = {}) {
     space: async () => 100 * GB,
     presets: PRESETS,
     deadline: o.deadline ?? (() => NEVER),
-  }).apply(ctx as unknown as MainContext);
+  });
+  const { unload } = await loadMain(t, plugin, {
+    id: 'yanuo.tts-local',
+    config,
+    dataDir: dir,
+    appDir: APP_DIR,
+    log: (text, level = 'info') => { m.logs.push(level === 'info' ? text.replace(/in [\d.]+s$/, 'in Ns') : `${level} ${text}`); },
+    bus: {
+      send: (channel, data) => { m.sent.push([channel, data]); },
+      on: (channel, fn) => { handlers.set(channel, fn); return () => undefined; },
+    },
+    state: { set: data => { m.states.push(data); } },
+    storage: {
+      get: async key => stored.get(key) ?? null,
+      set: async (key, value) => { stored.set(key, value); },
+      delete: async key => { stored.delete(key); },
+    },
+    status: { set: item => { m.status = item; } },
+    app: { info },
+    relay: {
+      serve(name, impl) {
+        const serving = relay.serve(name, impl);
+        const { mock } = t.mock.method(serving, 'watchUsed');
+        following = () => mock.callCount() > 0;
+        return serving;
+      },
+    },
+  }, { owned: relay.owned });
   if (o.active === true) m.activate(true);
-  await until(() => following);
-  return m;
+  await until(() => following());
+  return Object.assign(m, { unload });
 }
 
 test('合成：照着选用的音色说，语言按文字判断，交回 WAV；音色数据仅从参考音频提取一次，并缓存供后续使用', async t => {
@@ -184,7 +165,7 @@ test('合成：照着选用的音色说，语言按文字判断，交回 WAV；�
   const [text] = m.timbres;
   assert.ok(text && m.timbres.length === 1);
   assert.deepEqual(m.said()[0]?.voice, timbreOf(text));
-  await m.dispose();
+  await m.unload();
   const again = await mount(t, { dir: m.dir });
   await again.synth('你好');
   assert.deepEqual(again.timbres, []);
@@ -269,7 +250,8 @@ test('模型文件：下载的进度和失败的原因在状态里，状态栏�
   assert.deepEqual(m.state().library.packs.map(p => [p.pack, p.ready]), [['speak', false], ['design', true]]);
   m.tell(MODELS, { action: 'download', pack: 'speak' });
   await until(() => m.state().library.downloading === 'speak');
-  assert.match(m.status?.value ?? '', /^\d+%$/);
+  const progress = m.status?.value;
+  assert.match(typeof progress === 'string' ? progress : '', /^\d+%$/);
   assert.deepEqual(m.status?.label, NAME);
   await until(() => m.state().library.downloading === null);
   assert.equal(m.state().library.downloadFault?.kind, 'other');
@@ -322,7 +304,7 @@ test('设计音色：按描述造三个候选，每个种子不同；候选存�
   assert.equal(new Set(takes.map(l => l.seed)).size, 3);
 
   // 重新加载(设置变更)后候选仍保留，保存时使用生成候选时的描述
-  await m.dispose();
+  await m.unload();
   const reloaded = await mount(t, { dir: m.dir });
   assert.equal(reloaded.state().takes, 3);
   reloaded.tell(KEEP, { take: 2, name: '另一个' });
@@ -354,7 +336,7 @@ test('设计音色：保存的音色使用所给名称和描述并立即选用�
   await m.synth('你好');
   assert.deepEqual([m.loads, m.closes], [['voicedesign', 'base'], ['voicedesign']]);
   assert.deepEqual(m.said().at(-1)?.voice, timbreOf(takes[0]?.text ?? ''));
-  await m.dispose();
+  await m.unload();
   // 重新加载后还是它
   const again = await mount(t, { dir: m.dir, stored: id });
   assert.equal(again.state().voice, id);
@@ -438,7 +420,7 @@ test('停用：正在进行的合成中止、排队任务取消，均不记为�
   await until(() => m.said().length === 1);
   m.tell(DESIGN, { description: '男声' });
   await until(() => m.state().designing);
-  const done = m.dispose();
+  const done = m.unload();
   await assert.rejects(speaking, /closing/);
   assert.deepEqual(m.closes, []);
   await done;

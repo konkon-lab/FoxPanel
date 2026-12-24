@@ -3,12 +3,12 @@
 export interface FakeRemote {
   readonly provider: string | null;
   readonly state: unknown;
-  watch(fn: () => void): () => void;
+  watch(fn: (state: unknown) => void): () => void;
 }
 
-// 生效的提供方及其状态以 set 更新，每次更新都调用 watch 的回调；没有生效的提供方时两项均为 null
+// 生效的提供方及其状态以 set 更新，每次更新都以新的状态调用 watch 的回调；没有生效的提供方时两项均为 null
 export function fakeRemote(): { remote: FakeRemote; set(provider: string | null, state?: unknown): void } {
-  const watchers = new Set<() => void>();
+  const watchers = new Set<(state: unknown) => void>();
   let provider: string | null = null;
   let state: unknown = null;
   return {
@@ -23,7 +23,7 @@ export function fakeRemote(): { remote: FakeRemote; set(provider: string | null,
     set(nextProvider, nextState = null) {
       provider = nextProvider;
       state = nextState;
-      for (const fn of [...watchers]) fn();
+      for (const fn of [...watchers]) fn(state);
     },
   };
 }

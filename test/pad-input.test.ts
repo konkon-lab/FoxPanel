@@ -1,15 +1,17 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ImePack, KeyboardAction, MainContext, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
+import type { ImePack, KeyboardAction, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
 import { T9_KEYS } from '../components/_shared/t9-keys.ts';
 import { langStep, type LangState } from '../components/pad-input/src/lang.ts';
 import padMain from '../components/pad-input/src/main.ts';
 import { FLOW, keyRows, padInput, platesOf, sceneOf, t9Of, wheelOf, type Flow, type KbView } from '../components/pad-input/src/flow.ts';
 import { hostOf, inPad, NO_HOST, readHost } from '../components/pad-input/src/state.ts';
 import type { KeyLabel, WheelSlot } from '../components/pad-input/src/view.ts';
+import { Owned } from '../src/component-host/owned.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
+import { loadMain, type LoadedComponent } from './component-context.ts';
 
 const IDLE: KbView = { status: 'ready', composition: '', candidates: [], more: false, text: '' };
 // 正在拼写 jin，候选由 words 给出，index 从 0 开始
@@ -181,49 +183,68 @@ test('是否处于手柄输入：panels 的状态指明的面板是本组件的�
   assert.deepEqual([{ pad: 'a.pad' }, { pad: 'b.pad' }, { pad: null }, { pad: true }, {}, null, 'a.pad'].map(raw => inPad(raw, 'a.pad')), [true, false, false, false, false, false, false]);
 });
 
+// 一次加载取得的远程服务把手：push 给出新的状态；组件的订阅记在 owned 里，卸载后取消
+class Handle {
+  state: unknown;
+  private readonly watchers = new Set<(state: unknown) => void>();
+  private readonly owned: Owned;
+  constructor(owned: Owned, state: unknown = null) {
+    this.owned = owned;
+    this.state = state;
+  }
+  watch(fn: (state: unknown) => void): () => void {
+    this.watchers.add(fn);
+    return this.owned.add(() => this.watchers.delete(fn));
+  }
+  push(state: unknown): void {
+    this.state = state;
+    for (const fn of this.watchers) fn(state);
+  }
+}
+
 // 主进程部分的一套环境：组件数据、键盘的语言、显示方的状态跨多次加载保留。组件的请求按次序处理：
 // 订阅 panels 时回复当前状态，读取组件数据时回复数据
-function padRig() {
+function padRig(t: TestContext) {
   const data = new Map<string, unknown>();
   const acts: unknown[] = [];        // 发给输入法的操作
   const published: unknown[] = [];   // 经 ctx.state 发布的显示方状态
   const lang = { lang: 'a.zh', packs: [pack('a.zh', 'full-keys'), pack('a.t9', T9_KEYS)] };
   let display: unknown = null;       // 显示方发布的状态；null = 没有显示方
-  let panels: { state: unknown; watchers: (() => void)[] } = { state: null, watchers: [] };   // 最近一次加载的把手
-  let typing: (() => void)[] = [];   // 最近一次加载订阅键盘状态的回调
+  let panels = new Handle(new Owned());   // 最近一次加载的把手
+  let typing = new Handle(new Owned());
+  let loaded: LoadedComponent | null = null;
+  // 加载组件；已加载时先卸载
   const load = async (): Promise<void> => {
+    await loaded?.unload();
     const requests: (() => void)[] = [];
-    const watchers: (() => void)[] = typing = [];
-    const handle: typeof panels = panels = { state: null, watchers: [] };
-    const keyboard = {
-      state: lang, watch: (fn: () => void) => { watchers.push(fn); },
-      tell: (_: string, a: { lang: string }) => {
-        acts.push(a);
-        lang.lang = a.lang;
-        for (const fn of watchers) fn();
-      },
-    };
-    const remote = { get state() { return handle.state; }, watch: (fn: () => void) => { handle.watchers.push(fn); } };
-    padMain.apply({
+    const owned = new Owned();
+    const keyboard = typing = new Handle(owned, lang);
+    const remote = panels = new Handle(owned);
+    loaded = await loadMain(t, padMain, {
       id: 'a.pad',
       relay: {
-        use: (name: string) => {
-          if (name === 'keyboard') return keyboard;
-          requests.push(() => {
-            handle.state = display;
-            for (const fn of handle.watchers) fn();
-          });
+        use(name) {
+          if (name === 'keyboard') {
+            return Object.assign(keyboard, {
+              tell: (_: string, a: { lang: string }) => {
+                acts.push(a);
+                lang.lang = a.lang;
+                keyboard.push(lang);
+              },
+            });
+          }
+          requests.push(() => remote.push(display));
           return remote;
         },
       },
-      bus: { on() { /* 主窗口部分不在测试范围内 */ } },
-      state: { set: (v: unknown) => { published.push(v); } },
+      bus: { on: () => () => undefined },   // 主窗口部分不在测试范围内
+      state: { set: v => { published.push(v); } },
       storage: {
-        get: (k: string) => new Promise(resolve => { requests.push(() => resolve(data.get(k) ?? null)); }),
-        set: async (k: string, v: unknown) => { data.set(k, v); }, delete: async (k: string) => { data.delete(k); },
+        get: k => new Promise(resolve => { requests.push(() => resolve(data.get(k) ?? null)); }),
+        set: async (k, v) => { data.set(k, v); }, delete: async k => { data.delete(k); },
       },
-      log: (text: string) => assert.fail(text),
-    } as unknown as MainContext);
+      log: text => assert.fail(text),
+    }, { owned });
     for (const answer of requests) {
       answer();
       await new Promise(resolve => { setImmediate(resolve); });
@@ -232,19 +253,19 @@ function padRig() {
   // 显示方发布状态：pad 是正处于手柄输入的面板；不给参数 = 显示方停止
   const show = (pad?: string | null): void => {
     display = pad === undefined ? null : { connected: true, controller: 'touch', pad };
-    panels.state = display;
-    for (const fn of panels.watchers) fn();
+    panels.push(display);
   };
   // 键盘增加一种语言并发布状态
   const addLang = (added: ImePack): void => {
     lang.packs.push(added);
-    for (const fn of typing) fn();
+    typing.push(lang);
   };
-  return { load, show, addLang, acts, published, data, lang };
+  const unload = async (): Promise<void> => { await loaded?.unload(); };
+  return { load, unload, show, addLang, acts, published, data, lang };
 }
 
-test('主进程部分：按显示方发布的状态在进入手柄输入时切换语言，退出时切回，待切回的语言保存在组件数据中；别的面板处于手柄输入时不切换', async () => {
-  const rig = padRig();
+test('主进程部分：按显示方发布的状态在进入手柄输入时切换语言，退出时切回，待切回的语言保存在组件数据中；别的面板处于手柄输入时不切换', async t => {
+  const rig = padRig(t);
   await rig.load();
   rig.show('b.pad');
   assert.deepEqual([rig.acts, rig.published.at(-1)], [[], { connected: true, controller: 'touch' }]);
@@ -254,8 +275,8 @@ test('主进程部分：按显示方发布的状态在进入手柄输入时切�
   assert.deepEqual([rig.lang.lang, rig.acts.length, rig.data.size], ['a.zh', 2, 0]);
 });
 
-test('主进程部分：手柄输入期间重新加载时不切换，退出时切回；显示方在手柄输入期间停止时切回', async () => {
-  const rig = padRig();
+test('主进程部分：手柄输入期间重新加载时不切换，退出时切回；显示方在手柄输入期间停止时切回', async t => {
+  const rig = padRig(t);
   await rig.load();
   rig.show('a.pad');
   await rig.load();
@@ -267,9 +288,9 @@ test('主进程部分：手柄输入期间重新加载时不切换，退出时�
   assert.deepEqual([rig.lang.lang, rig.data.size], ['a.zh', 0]);
 });
 
-test('主进程部分：手柄输入期间程序退出，再次启动时没有显示方或未处于手柄输入，加载后即切回', async () => {
+test('主进程部分：手柄输入期间程序退出，再次启动时没有显示方或未处于手柄输入，加载后即切回', async t => {
   for (const pad of [undefined, null]) {
-    const rig = padRig();
+    const rig = padRig(t);
     rig.lang.lang = 'a.t9';
     rig.data.set('previousLang', 'a.zh');
     rig.show(pad);
@@ -278,14 +299,25 @@ test('主进程部分：手柄输入期间程序退出，再次启动时没有�
   }
 });
 
-test('主进程部分：程序再次启动时，原来的语言由尚未登记的外接输入引擎提供：保留在组件数据中，登记后切回', async () => {
-  const rig = padRig();
+test('主进程部分：程序再次启动时，原来的语言由尚未登记的外接输入引擎提供：保留在组件数据中，登记后切回', async t => {
+  const rig = padRig(t);
   rig.lang.lang = 'a.t9';
   rig.data.set('previousLang', 'b.ime:pinyin');
   await rig.load();
   assert.deepEqual([rig.acts, [...rig.data.values()]], [[], ['b.ime:pinyin']]);
   rig.addLang(pack('b.ime:pinyin', 'full-keys'));
   assert.deepEqual([rig.acts, rig.data.size], [[{ kind: 'lang', lang: 'b.ime:pinyin' }], 0]);
+});
+
+test('主进程部分：卸载后显示方和键盘的状态变化均不处理：不切换语言，不发布状态，待切回的语言仍在组件数据中', async t => {
+  const rig = padRig(t);
+  await rig.load();
+  rig.show('a.pad');
+  await rig.unload();
+  const published = rig.published.length;
+  rig.show(null);
+  rig.addLang(pack('b.t9', T9_KEYS));
+  assert.deepEqual([rig.lang.lang, rig.acts.length, rig.published.length, [...rig.data.values()]], ['a.t9', 1, published, ['a.zh']]);
 });
 
 test('九宫格语言：按布局名 t9-keys 查找，与 rime 方案和输入引擎无关；当前语言是其中一种时为它，否则为第一种；一种都没有时为 null', () => {

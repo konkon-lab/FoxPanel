@@ -1,10 +1,12 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { Caller } from '@konkon-lab/foxpanel-sdk';
 import { PCM, PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
 import { LEAD_MS, micFeed } from '../components/tts/src/mic-feed.ts';
+import { loadMain } from './component-context.ts';
 import { fakeRemote } from './remote-helpers.ts';
+import { ServedRelay } from './served-relay.ts';
 
 const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -18,43 +20,42 @@ interface Mic {
 
 const mic = (ready: boolean, index = 0): Mic => ({ index, name: 'CABLE Output', ready, capturing: null });
 
-type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
-
-// 语音合成组件的主进程部分(设置 output 为 virtualMic，选用 a.tts)接在假的上下文上：合成服务可用与否用 synth 给，
+// 在测试上下文里加载语音合成组件的主进程部分(设置 output 为 virtualMic，选用 a.tts)：合成服务可用与否用 synth 给，
 // 虚拟麦克风的状态用 mics 给(按宿主的方式调用回调)；对虚拟麦克风的调用记在 mic 里(一块采样只记字节数)，begin 的结果由 accept 给；
 // 媒体页部分发来的消息用 pcm 送；组件对 output 的登记数是 open，发送用 send
-function mount(mics?: Mic[]) {
+async function mount(t: TestContext, mics?: Mic[]) {
   const { remote, set } = fakeRemote();
+  const relay = new ServedRelay('yanuo.tts');
   const micWatchers = new Set<(state: { mics: Mic[] }) => void>();
   const pcmListeners: ((data: unknown) => void)[] = [];
-  const open: Impl[] = [];
   let state: { mics: Mic[] } | null = mics ? { mics } : null;
   const m = {
     bus: [] as unknown[],                    // 发到播放频道的
     logs: [] as string[],
     mic: [] as unknown[][],
     accept: (_clip: number): boolean | Promise<boolean> => true,
-    get open() { return open.length; },
+    get open() { return relay.open.length; },
     synth: (on: boolean): void => { if (on) set('a.tts', {}); else set(null); },
     mics: (next: Mic[]): void => {
       state = { mics: next };
       for (const fn of [...micWatchers]) fn(state);
     },
     send: (spoken: string): boolean => {
-      for (const impl of open) impl['send']?.(CALLER, { text: 'x', spoken, notify: true });
-      return open.length > 0;
+      if (relay.open.length === 0) return false;
+      void relay.call('output', CALLER, 'send', { text: 'x', spoken, notify: true });
+      return true;
     },
     pcm: (data: unknown): void => { for (const fn of pcmListeners) fn(data); },
   };
-  const ctx = {
+  const { unload } = await loadMain(t, ttsPlugin, {
     id: 'yanuo.tts',
     config: { provider: 'a.tts', output: 'virtualMic' },
     bus: {
-      send: (channel: string, data?: unknown) => {
+      send: (channel, data) => {
         assert.equal(channel, PLAY);
         m.bus.push(data);
       },
-      on: (channel: string, fn: (data: unknown) => void) => {
+      on: (channel, fn) => {
         assert.equal(channel, PCM);
         pcmListeners.push(fn);
         return () => undefined;
@@ -64,47 +65,32 @@ function mount(mics?: Mic[]) {
       use: () => Object.assign(remote, {
         call: (_method: string, text: string) => Promise.resolve({ audio: new Uint8Array([text.length]), mime: 'audio/wav' }),
       }),
-      serve: (_name: string, impl: Impl) => {
-        open.push(impl);
-        return {
-          active: true,
-          used: true,
-          watch: () => () => undefined,
-          watchUsed: () => () => undefined,
-          publish: () => undefined,
-          close: () => {
-            const at = open.indexOf(impl);
-            if (at >= 0) open.splice(at, 1);
-          },
-        };
-      },
+      serve: relay.serve,
     },
     virtualMic: {
       get state() { return state; },
-      watch: (fn: (state: { mics: Mic[] }) => void) => {
+      watch: fn => {
         micWatchers.add(fn);
         return () => { micWatchers.delete(fn); };
       },
-      begin: (clip: number, to: number) => {
+      begin: (clip, to) => {
         m.mic.push(['begin', clip, to]);
         return Promise.resolve(m.accept(clip));
       },
-      audio: (clip: number, pcm: Uint8Array) => { m.mic.push(['audio', clip, pcm.length]); },
-      end: (clip: number) => { m.mic.push(['end', clip]); },
-      cancel: (clip: number) => { m.mic.push(['cancel', clip]); },
+      audio: (clip, pcm) => { m.mic.push(['audio', clip, pcm.length]); },
+      end: clip => { m.mic.push(['end', clip]); },
+      cancel: clip => { m.mic.push(['cancel', clip]); },
     },
-    log: (text: string) => { m.logs.push(text); },
-    effect: (make: () => unknown) => { make(); },
-  };
-  ttsPlugin.apply(ctx as unknown as MainContext);
-  return m;
+    log: text => { m.logs.push(text); },
+  }, { owned: relay.owned });
+  return Object.assign(m, { unload });
 }
 
 // 日志里去掉合成耗时的那几行
 const plain = (logs: string[]): string[] => logs.filter(l => !/ synthesized /.test(l));
 
-test('语音合成送进虚拟麦克风：合成服务可用且编号 0 的虚拟麦克风能送声音时才登记，不能送时撤销并记一行，能送了重新登记', () => {
-  const tts = mount();
+test('语音合成送进虚拟麦克风：合成服务可用且编号 0 的虚拟麦克风能送声音时才登记，不能送时撤销并记一行，能送了重新登记', async t => {
+  const tts = await mount(t);
   // 核心尚未告知虚拟麦克风的状态：不登记，不记虚拟麦克风的日志
   tts.synth(true);
   assert.deepEqual([tts.open, tts.logs], [0, ['using a.tts']]);
@@ -131,15 +117,15 @@ test('语音合成送进虚拟麦克风：合成服务可用且编号 0 的虚�
   assert.equal(tts.open, 1);
 });
 
-test('语音合成送进虚拟麦克风：加载时虚拟麦克风已能送声音则合成服务可用时立即登记', () => {
-  const tts = mount([mic(true)]);
+test('语音合成送进虚拟麦克风：加载时虚拟麦克风已能送声音则合成服务可用时立即登记', async t => {
+  const tts = await mount(t, [mic(true)]);
   assert.equal(tts.open, 0);
   tts.synth(true);
   assert.deepEqual([tts.open, tts.logs], [1, ['using a.tts']]);
 });
 
-test('语音合成送进虚拟麦克风：句子从 1 编号交给媒体页部分；第一块到时开始一段，各块按序送进编号 0 的虚拟麦克风，最后一块之后结束', async () => {
-  const tts = mount([mic(true)]);
+test('语音合成送进虚拟麦克风：句子从 1 编号交给媒体页部分；第一块到时开始一段，各块按序送进编号 0 的虚拟麦克风，最后一块之后结束', async t => {
+  const tts = await mount(t, [mic(true)]);
   tts.synth(true);
   tts.send('one');
   tts.send('three');
@@ -172,8 +158,8 @@ test('语音合成送进虚拟麦克风：句子从 1 编号交给媒体页部�
   assert.deepEqual(plain(tts.logs), ['using a.tts']);
 });
 
-test('语音合成送进虚拟麦克风：虚拟麦克风没收下的句子记一行，余下的块不送，也不改在播放设备上播；后面的句子照常', async () => {
-  const tts = mount([mic(true)]);
+test('语音合成送进虚拟麦克风：虚拟麦克风没收下的句子记一行，余下的块不送，也不改在播放设备上播；后面的句子照常', async t => {
+  const tts = await mount(t, [mic(true)]);
   tts.synth(true);
   tts.send('a');
   tts.send('b');
@@ -188,8 +174,8 @@ test('语音合成送进虚拟麦克风：虚拟麦克风没收下的句子记�
   assert.equal(tts.bus.length, 2);
 });
 
-test('语音合成送进虚拟麦克风：解码失败的句子不送；没在等的编号、格式不对的消息不处理', async () => {
-  const tts = mount([mic(true)]);
+test('语音合成送进虚拟麦克风：解码失败的句子不送；没在等的编号、格式不对的消息不处理', async t => {
+  const tts = await mount(t, [mic(true)]);
   tts.synth(true);
   tts.send('a');
   await settle();
@@ -203,8 +189,8 @@ test('语音合成送进虚拟麦克风：解码失败的句子不送；没在�
   assert.deepEqual([tts.mic, plain(tts.logs)], [[], ['using a.tts']]);
 });
 
-test('语音合成送进虚拟麦克风：块的序号对不上或采样不合格时这一句作废并记一行，已开始的那一段取消', async () => {
-  const tts = mount([mic(true)]);
+test('语音合成送进虚拟麦克风：块的序号对不上或采样不合格时这一句作废并记一行，已开始的那一段取消', async t => {
+  const tts = await mount(t, [mic(true)]);
   tts.synth(true);
   for (const text of ['a', 'b', 'c', 'd', 'e', 'f']) tts.send(text);
   await settle();
@@ -231,8 +217,8 @@ test('语音合成送进虚拟麦克风：块的序号对不上或采样不合�
   ]);
 });
 
-test('语音合成送进虚拟麦克风：后一句的块到时，前面收不齐的句子不等：已开始的那一段结束并记一行，后一句照常送', async () => {
-  const tts = mount([mic(true)]);
+test('语音合成送进虚拟麦克风：后一句的块到时，前面收不齐的句子不等：已开始的那一段结束并记一行，后一句照常送', async t => {
+  const tts = await mount(t, [mic(true)]);
   tts.synth(true);
   for (const text of ['a', 'b', 'c', 'd', 'e']) tts.send(text);
   await settle();
@@ -260,6 +246,24 @@ test('语音合成送进虚拟麦克风：后一句的块到时，前面收不�
     'sentence 3 dropped: no samples arrived',
     'sentence 4 ended early: the rest of it did not arrive',
   ]);
+});
+
+test('语音合成送进虚拟麦克风：组件卸载后，等待虚拟麦克风答复的一段和排队中的块均不送入，登记撤销，不记日志', async t => {
+  const tts = await mount(t, [mic(true)]);
+  tts.synth(true);
+  tts.send('one');
+  await settle();
+  let accept: (ok: boolean) => void = () => undefined;
+  tts.accept = () => new Promise<boolean>(resolve => { accept = resolve; });
+  tts.pcm({ seq: 1, index: 0, last: false, pcm: new Uint8Array(4) });
+  tts.pcm({ seq: 1, index: 1, last: true, pcm: new Uint8Array(4) });
+  await settle();
+  const logged = tts.logs.length;
+  await tts.unload();
+  accept(true);
+  tts.pcm({ seq: 1, index: 2, last: true, pcm: new Uint8Array(4) });
+  await settle();
+  assert.deepEqual([tts.mic, tts.open, tts.logs.length], [[['begin', 1, 0]], 0, logged]);
 });
 
 // 送采样的那一层接在假的虚拟麦克风和假的计时上：sleep 把时刻往后拨；每次 audio 记下交出之前超前实际时间多少毫秒(leads)
