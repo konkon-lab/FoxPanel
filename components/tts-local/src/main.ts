@@ -8,15 +8,16 @@ import { fileURLToPath } from 'node:url';
 import type { Locale, MainContext, StatusItem, SynthesizedAudio } from '@konkon-lab/foxpanel-sdk';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
+import { ModelRunner, type ModelPack } from '../../_shared/model-runner.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from './channels.ts';
 import { Design } from './design.ts';
-import type { LoadModel, Timbre } from './engine.ts';
+import type { Line, LoadModel, Model, Timbre } from './engine.ts';
 import { windowsGpu, type Gpu } from './gpu.ts';
 import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
-import { LowMemory, Stage, type Speaker } from './stage.ts';
+import { loadModel, LowMemory, runningOut, sharedSpeaker, type Plan, type Speaker } from './speaker.ts';
 import {
   DESCRIPTION_CHARS, isPack, PACKS, readPlaying, SIZES, TAKES,
   type LocalState, type MemoryFault, type Pack, type Playing, type Size, type Voice,
@@ -134,30 +135,34 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const library = new Library({
         dir: folder, packs: packsOf(size), fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
       });
-      const idle = idleSetting(ctx.config['idle']);
-      const stage = new Stage({
-        load: deps.engine(path.join(ctx.appDir, ...ENGINE)),
-        gpu: deps.gpu(text => ctx.log(text, 'warn')),
-        idleMs: pack => (pack === 'speak' ? idle : DESIGN_IDLE_MS),
-        log: ctx.log, changed,
-        plan(pack) {
-          if (!library.ready(pack)) throw new Error(`the ${pack} models are not downloaded`);
-          const { talker, codec } = modelsOf(pack, size);
-          return { talker: fileAt(folder, talker), codec: fileAt(folder, codec), memory: MEMORY[pack][size] };
+      const engine = deps.engine(path.join(ctx.appDir, ...ENGINE));
+      const gpu = deps.gpu(text => ctx.log(text, 'warn'));
+      // 一组模型的调度参数；warmVoice 为预热语句使用的音色或描述
+      const packOf = (pack: Pack, idleMs: number, warmVoice: (speaker: Speaker) => Promise<Line['voice']>): ModelPack<Model> => {
+        const files = modelsOf(pack, size);
+        const plan: Plan = {
+          talker: fileAt(folder, files.talker), codec: fileAt(folder, files.codec), memory: MEMORY[pack][size],
+          async warm(speaker) {
+            const samples = await speaker.say({ text: WARM_TEXT, language: 'zh', voice: await warmVoice(speaker), frames: framesFor(WARM_TEXT), seed: 1 });
+            if (!audible(samples)) throw new Error('no audio was produced on this GPU');
+          },
+        };
+        return { name: `${pack} models`, idleMs, ready: () => library.ready(pack), load: closing => loadModel(engine, gpu, plan, closing) };
+      };
+      const models = new ModelRunner<Pack, Model>({
+        packs: {
+          speak: packOf('speak', idleSetting(ctx.config['idle']), speaker => timbreOf(speaker, voice())),
+          design: packOf('design', DESIGN_IDLE_MS, () => Promise.resolve(WARM_VOICE)),
         },
-        async warm(pack, speaker) {
-          const samples = await speaker.say({
-            text: WARM_TEXT, language: 'zh', voice: pack === 'speak' ? await timbreOf(speaker, voice()) : WARM_VOICE, frames: framesFor(WARM_TEXT), seed: 1,
-          });
-          if (!audible(samples)) throw new Error('no audio was produced on this GPU');
-        },
+        early: () => runningOut(gpu), log: ctx.log, changed,
       });
 
       const state = (): LocalState => {
         const list = voices.list();
+        const { loading, fault } = models.state;
         return {
           size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading, downloadFault: downloadFault(library.error),
-          loading: stage.state.loading, engineFault: memoryFault(stage.state.error), engineFaultPack: stage.state.failed,
+          loading, engineFault: memoryFault(fault?.error ?? null), engineFaultPack: fault?.pack ?? null,
           voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: memoryFault(design.error), playing,
         };
       };
@@ -169,14 +174,13 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
           return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
         }
         if (!serving.used) return null;
-        if (stage.state.loading) return { led: 'wait', label: STATUS_LABEL };
-        return { led: stage.state.pack === 'speak' ? 'ok' : 'idle', label: STATUS_LABEL };
+        if (models.state.loading) return { led: 'wait', label: STATUS_LABEL };
+        return { led: models.state.pack === 'speak' ? 'ok' : 'idle', label: STATUS_LABEL };
       };
 
-      // 使用一组模型执行任务；文件未下载完整时不入队并立即失败。until 中止时任务以其原因失败
-      const using = <T>(pack: Pack, job: (speaker: Speaker) => Promise<T>, until?: AbortSignal): Promise<T> => (
-        library.ready(pack) ? stage.run(pack, job, until) : Promise.reject(new Error(`the ${pack} models are not downloaded`))
-      );
+      // 使用一组模型执行任务，使用显卡时让渡其他程序；until 中止时任务以其原因失败
+      const using = <T>(pack: Pack, job: (speaker: Speaker) => Promise<T>, until?: AbortSignal): Promise<T> =>
+        models.run(pack, (model, signal) => job(sharedSpeaker(model, gpu, signal)), until);
 
       // 合成一句
       const synthesize = async (raw: string): Promise<SynthesizedAudio> => {
@@ -196,7 +200,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       // 服务被使用且说话模型下载完整时预先加载，避免首句等待；无法加载的原因见状态和日志
       const prepare = (): void => {
         if (!serving.used || !library.ready('speak')) return;
-        stage.run('speak', async speaker => { await timbreOf(speaker, voice()); }).catch((e: unknown) => failed('cannot load the model', e));
+        using('speak', async speaker => { await timbreOf(speaker, voice()); }).catch((e: unknown) => failed('cannot load the model', e));
       };
 
       // 试听：交由媒体页播放并附带本段序号；what 为 null 时停止当前播放
@@ -231,7 +235,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         if (action === 'cancel') library.cancel();
         if (!isPack(pack)) return;
         if (action === 'download' && await library.download(pack)) prepare();
-        if (action === 'remove') await stage.vacate(pack, () => library.remove(pack));
+        if (action === 'remove') await models.vacate(pack,() => library.remove(pack));
       };
 
       const onKeep = async (v: unknown): Promise<void> => {
@@ -283,7 +287,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         if (closed) return;
         serving.watchUsed(used => {
           if (used) prepare();
-          else stage.release().catch((e: unknown) => failed('cannot unload the model', e));
+          else models.release().catch((e: unknown) => failed('cannot unload the model', e));
           changed();
         });
         if (serving.used) prepare();
@@ -295,7 +299,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         closed = true;
         await Promise.all([
           library.close(),
-          stage.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error')),
+          models.close().catch((e: unknown) => ctx.log(`cannot unload the model: ${errorText(e)}`, 'error')),
         ]);
       });
     },

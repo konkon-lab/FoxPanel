@@ -9,7 +9,7 @@ import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from '../components/
 import { RATE, type Line, type Timbre } from '../components/tts-local/src/engine.ts';
 import { folderSetting, idleSetting, localSynthesizer, memoryFault, sizeSetting } from '../components/tts-local/src/main.ts';
 import { packsOf } from '../components/tts-local/src/models.ts';
-import { LowMemory } from '../components/tts-local/src/stage.ts';
+import { LowMemory } from '../components/tts-local/src/speaker.ts';
 import { readState, samePlaying, type LocalState, type Pack } from '../components/tts-local/src/state.ts';
 import { fromWav } from '../components/tts-local/src/wav.ts';
 import { Owned } from '../src/component-host/owned.ts';
@@ -209,7 +209,7 @@ test('合成：太长的、没有能读的、模型没下载时失败，不加�
   const m = await mount(t, { have: [] });
   await assert.rejects(m.synth('字'.repeat(501)), /at most 500/);
   await assert.rejects(m.synth('😆…'), /nothing to read/);
-  await assert.rejects(m.synth('你好'), /the speak models are not downloaded/);
+  await assert.rejects(m.synth('你好'), /speak models not downloaded/);
   assert.deepEqual([m.loads, m.state().engineFault], [[], null]);
   const full = await mount(t, { vram: 14 });
   await assert.rejects(full.synth('你好'), /not enough GPU memory/);
@@ -286,6 +286,29 @@ test('模型文件：下载的进度和失败的原因在状态里，状态栏�
   assert.deepEqual([full.closes, fs.readdirSync(full.models)], [['base'], []]);
 });
 
+test('模型文件：删除一组后清除它加载失败的原因，删除另一组时保留；排队期间文件被删除的句子按未下载失败，不显示为加载失败', async t => {
+  const full = await mount(t, { vram: 14 });
+  await assert.rejects(full.synth('你好'), /not enough GPU memory/);
+  full.tell(MODELS, { action: 'remove', pack: 'design' });
+  await until(() => full.state().packs[1]?.ready === false);
+  assert.deepEqual([full.state().engineFault?.kind, full.state().engineFaultPack], ['memory', 'speak']);
+  full.tell(MODELS, { action: 'remove', pack: 'speak' });
+  await until(() => full.state().packs[0]?.ready === false);
+  assert.deepEqual([full.state().engineFault, full.state().engineFaultPack], [null, null]);
+
+  let finish = (): void => undefined;
+  const m = await mount(t, { say: line => (line.seed === 1 ? SOUND : new Promise(resolve => { finish = () => resolve(SOUND); })) });
+  const speaking = m.synth('你好');
+  await until(() => m.said().length === 1);
+  m.tell(MODELS, { action: 'remove', pack: 'speak' });
+  await pause();
+  const queued = m.synth('再见');
+  finish();
+  await speaking;
+  await assert.rejects(queued, /speak models not downloaded/);
+  assert.deepEqual([m.loads, m.closes, m.state().engineFault], [['base'], ['base'], null]);
+});
+
 test('设计音色：按描述造三个候选，每个种子不同；候选存着，组件重新加载后还在', async t => {
   const m = await mount(t);
   m.tell(DESIGN, { description: '  清亮的女声  ' });
@@ -341,7 +364,7 @@ test('设计音色：忽略无描述的请求，设计进行中不重复开始�
   m.tell(DESIGN, { description: '男声' });
   m.tell(DESIGN, { description: '又一个' });
   await until(() => m.state().designFault !== null && !m.state().designing);
-  assert.deepEqual([m.state().designFault, m.loads], [{ kind: 'other', text: 'the design models are not downloaded' }, []]);
+  assert.deepEqual([m.state().designFault, m.loads], [{ kind: 'other', text: 'design models not downloaded' }, []]);
   assert.equal(m.logs.filter(l => l.startsWith('error voice design failed')).length, 1);
   const silent = await mount(t, { say: line => (line.seed === 1 ? SOUND : SILENCE) });
   silent.tell(DESIGN, { description: '男声' });
