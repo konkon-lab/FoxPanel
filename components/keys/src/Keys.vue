@@ -145,11 +145,11 @@ onBeforeUnmount(() => document.removeEventListener('mouseup', release));
         v-else type="button" class="key" :style="{ width: width(k) }" :disabled="disabled(k)"
         :class="{
           on: (k.fn === 'shift' && shifted) || (k.fn === 'caps' && ui.caps), lock: k.fn === 'shift' && ui.shiftLock,
-          'caps-on': k.fn === 'caps' && ui.caps, 'lang-open': k.fn === 'lang' && ui.langOpen,
+          'caps-on': k.fn === 'caps' && ui.caps, 'lang-open': k.fn === 'lang' && ui.langAnchor !== null,
         }"
         :aria-label="ariaLabel(k)"
         :aria-pressed="k.fn === 'shift' ? shifted : k.fn === 'caps' ? ui.caps : undefined"
-        :aria-expanded="k.fn === 'lang' && kb.packs.length > 2 ? ui.langOpen : undefined"
+        :aria-expanded="k.fn === 'lang' && kb.packs.length > 2 ? ui.langAnchor !== null : undefined"
         :data-fn="k.fn" @mousedown="down(k, $event.currentTarget)"
       >
         <template v-if="cap(k)">

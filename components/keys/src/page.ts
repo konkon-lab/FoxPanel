@@ -34,20 +34,19 @@ export default {
   name: 'yanuo.keys',
   inject: ['kb', 'overlay', 'i18n'],
   apply(ctx: PageContext) {
-    // 语言面板：左边对齐按下的那个语言键，从它上方弹出；点击面板外部时关闭；已启用的语言不多于两种时收起
-    let pressed: HTMLElement | null = null;
-    ctx.effect(() => overlayWhile(ctx, () => ui.langOpen, LangPicker, {}, () => {
-      const key = pressed?.getBoundingClientRect();
-      return key ? { anchor: { left: key.left, bottom: window.innerHeight - key.top + PICKER_GAP_PX } } : null;
-    }, () => { ui.langOpen = false; }));
-    ctx.effect(() => watch(() => ctx.kb.state.packs.length, n => { if (n <= 2) ui.langOpen = false; }));
+    // 语言面板：ui.langAnchor 不为 null 期间打开；点击面板外部时关闭；已启用的语言不多于两种时收起
+    const close = (): void => { ui.langAnchor = null; };
+    ctx.effect(() => overlayWhile(ctx, () => ui.langAnchor !== null, LangPicker, {}, () => ({ anchor: ui.langAnchor }), close));
+    ctx.effect(() => watch(() => ctx.kb.state.packs.length, n => { if (n <= 2) close(); }));
 
     const langKey = (key: HTMLElement): void => {
-      const action = langKeyAction(ctx.kb.state.packs, ctx.kb.pack.id, ui.langOpen);
+      const action = langKeyAction(ctx.kb.state.packs, ctx.kb.pack.id, ui.langAnchor !== null);
       if (action?.kind === 'switch') return ctx.kb.act({ kind: 'lang', lang: action.lang });
       if (!action) return;
-      pressed = key;
-      ui.langOpen = action.open;
+      if (!action.open) return close();
+      // 左边对齐按下的语言键，从它上方弹出
+      const { left, top } = key.getBoundingClientRect();
+      ui.langAnchor = { left, bottom: window.innerHeight - top + PICKER_GAP_PX };
     };
     ctx.provide('keys', { mount: (part: PageContext, raw: unknown) => mount(ctx, langKey, part, raw), langKey });
   },

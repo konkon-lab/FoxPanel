@@ -1,12 +1,17 @@
-import test from 'node:test';
+import { fakeWindow, FakeElement } from './vue-dom.ts';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { nextTick, reactive } from 'vue';
+import type { ImePack, KeyboardAction, KeyboardState, PageContext, Text } from '@konkon-lab/foxpanel-sdk';
 import { langKeyAction } from '../components/keys/src/lang-key.ts';
+import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
+import { textOf } from '../src/shared/manifest.ts';
+import type { Locale } from '../src/shared/public/base.ts';
 
-// 语言键按下做什么(按键渲染服务的 langKey)：按布局 JSON 绘制的键盘和自绘按键的布局组件均调用它。
+// 按键渲染组件(components/keys)的语言键、语言面板和模式键：语言键按下做什么；keys 服务画出的键区和语言面板。
 
-const SRC = path.resolve(import.meta.dirname, '..', 'components', 'keys', 'src');
+const { default: plugin } = await import('../components/keys/src/page.ts');
+
 const packs = (...ids: string[]): { id: string }[] => ids.map(id => ({ id }));
 
 test('语言键：启用两种语言时切换为另一种；多于两种时打开语言面板，面板已打开时再按则关闭；仅一种或没有时不执行操作', () => {
@@ -19,24 +24,116 @@ test('语言键：启用两种语言时切换为另一种；多于两种时打�
   assert.deepEqual(langKeyAction(packs('a.zh', 'a.en'), 'a.gone', false), { kind: 'switch', lang: 'a.zh' });
 });
 
-test('语言键和语言面板仅由服务统一实现：键区组件不自己换语言、不自己开面板，按下交给属性 langKey(服务的 langKey)；面板整页一个，从按下的那个键上方弹出', () => {
-  const keys = fs.readFileSync(path.join(SRC, 'Keys.vue'), 'utf8');
-  assert.match(keys, /defineProps<\{ layout: LayoutDef; langKey: \(key: HTMLElement\) => void \}>\(\)/);
-  assert.match(keys, /if \(k\.fn === 'lang'\) \{\s+if \(key instanceof HTMLElement\) props\.langKey\(key\);\s+return;\s+\}/);
-  assert.match(keys, /@mousedown="down\(k, \$event\.currentTarget\)"/);
-  assert.doesNotMatch(keys, /ui\.langOpen = |kind: 'lang', lang: other/);
-  // 键区组件的代码不读上下文上的 keys 服务
-  const script = /<script setup[^>]*>([\s\S]*?)<\/script>/.exec(keys)?.[1] ?? assert.fail('Keys.vue 里没有 script');
-  assert.ok(!/\bctx\.keys\b/.test(script));
-  const page = fs.readFileSync(path.join(SRC, 'page.ts'), 'utf8');
-  assert.match(page, /inject: \['kb', 'overlay', 'i18n'\]/);
-  assert.match(page, /ctx\.provide\('keys', \{ mount: \(part: PageContext, raw: unknown\) => mount\(ctx, langKey, part, raw\), langKey \}\);/);
-  assert.match(page, /const action = langKeyAction\(ctx\.kb\.state\.packs, ctx\.kb\.pack\.id, ui\.langOpen\);/);
-  // 绘制键区的 mount 不打开弹层：多个布局同时加载时面板也只有一个
-  const mount = /function mount\([\s\S]*?\n\}\n/.exec(page)?.[0] ?? assert.fail('page.ts 里没有 mount');
-  assert.doesNotMatch(mount, /overlayWhile|LangPicker/);
-  // 键区用按键渲染组件自己的上下文画，部件的上下文只用插槽和日志
-  assert.match(mount, /part\.slot\.mount\(el => mountVue\(own, el, Keys, \{ layout, langKey \}\)\)/);
-  assert.deepEqual([...new Set([...mount.matchAll(/\bpart\.(\w+)/g)].map(m => m[1]))].sort(), ['log', 'slot']);
-  assert.equal([...page.matchAll(/overlayWhile\(/g)].length, 1);
+const pack = (id: string, modes = EMPTY_KEYBOARD.pack.modes): ImePack => ({ ...EMPTY_KEYBOARD.pack, id, name: id, short: id, modes });
+const ZH = pack('zh', [
+  { id: 'simplified', label: { 'zh-Hans': '简体', en: 'Simplified' }, key: { 'zh-Hans': '简', en: 'S' }, lang: 'zh-Hans' },
+  { id: 'traditional', label: { 'zh-Hans': '繁体', en: 'Traditional' }, key: { 'zh-Hans': '繁', en: 'T' }, lang: 'zh-Hant' },
+]);
+const LAYOUT = { rows: [[{ id: 'lang', fn: 'lang' }, { id: 'mode', fn: 'mode' }]] };
+
+interface Layer {
+  el: FakeElement;
+  close(): void;   // 宿主关闭弹层(点击空白处)
+}
+
+// 加载按键渲染组件：模拟的键盘状态和弹层；测试结束时卸载
+function load(t: TestContext, ...enabled: ImePack[]) {
+  const state = reactive<KeyboardState>({ ...EMPTY_KEYBOARD, packs: enabled, pack: enabled[0]!, lang: enabled[0]!.id, mode: enabled[0]!.modes[0]! });
+  const look = reactive<{ locale: Locale }>({ locale: 'zh-Hans' });
+  const acts: KeyboardAction[] = [];
+  const layers: Layer[] = [];
+  const disposers: (() => void)[] = [];
+  let service: { mount(part: PageContext, raw: unknown): () => void } | undefined;
+  plugin.apply({
+    kb: { state, get pack() { return state.pack; }, get mode() { return state.mode; }, act: (a: KeyboardAction) => { acts.push(a); } },
+    i18n: { get locale() { return look.locale; }, text: (text: Text) => textOf(text, look.locale) },
+    overlay: {
+      open: (render: (el: FakeElement) => () => void) => {
+        const el = new FakeElement('div');
+        const cleanup = render(el);
+        const layer = { el, close: () => {
+          if (!layers.includes(layer)) return;
+          layers.splice(layers.indexOf(layer), 1);
+          cleanup();
+        } };
+        layers.push(layer);
+        return layer.close;
+      },
+    },
+    effect: (run: () => () => void) => { disposers.push(run()); },
+    provide: (_name: string, value: typeof service) => { service = value; },
+  } as unknown as PageContext);
+  // 画一个键区；部件的上下文只有插槽和日志
+  const mount = (): FakeElement => {
+    const el = new FakeElement('div');
+    const part = { slot: { mount: (render: (el: FakeElement) => () => void) => render(el) }, log: (text: string) => assert.fail(text) };
+    const { mount: draw } = service ?? assert.fail('没有提供 keys 服务');
+    disposers.push(draw(part as unknown as PageContext, LAYOUT));
+    return el;
+  };
+  t.after(() => { for (const dispose of disposers.splice(0).reverse()) dispose(); });
+  return { state, look, acts, layers, mount };
+}
+
+const key = (board: FakeElement, fn: string): FakeElement => board.byClass('key').find(e => e.attrs.get('data-fn') === fn) ?? assert.fail(`没有 ${fn} 键`);
+
+async function press(e: FakeElement): Promise<void> {
+  e.fire('mousedown');
+  await nextTick();
+}
+
+test('语言面板：从按下的语言键上方弹出，整页一个；打开期间各键区的语言键高亮，在任一键区再按则关闭；由宿主关闭后可再次打开', async t => {
+  const r = load(t, ZH, pack('en'), pack('ja'));
+  const [first, second] = [r.mount(), r.mount()].map(board => key(board, 'lang')) as [FakeElement, FakeElement];
+  const open = (): (string | boolean | undefined)[] => [first, second].flatMap(k => [k.classes.includes('lang-open'), k.attrs.get('aria-expanded')]);
+  assert.deepEqual(open(), [false, 'false', false, 'false']);
+  first.rect = { left: 30, top: 400 };
+  second.rect = { left: 70, top: 300 };
+
+  await press(first);
+  assert.equal(r.layers.length, 1);
+  const { style } = r.layers[0]!.el.byClass('picker')[0]!;
+  assert.deepEqual([style['left'], style['bottom']], ['30px', `${fakeWindow.innerHeight - 400 + 8}px`]);
+  assert.deepEqual(open(), [true, 'true', true, 'true']);
+  await press(second);
+  assert.deepEqual([r.layers.length, ...open()], [0, false, 'false', false, 'false']);
+
+  await press(second);
+  assert.equal(r.layers[0]?.el.byClass('picker')[0]?.style['left'], '70px');
+  r.layers[0]?.close();
+  await nextTick();
+  assert.deepEqual(open(), [false, 'false', false, 'false']);
+  await press(first);
+  assert.equal(r.layers.length, 1);
+  assert.deepEqual(r.acts, []);
+});
+
+test('语言面板：选择一种语言后切换并关闭；启用的语言减至两种时关闭，此时语言键直接切换', async t => {
+  const r = load(t, ZH, pack('en'), pack('ja'));
+  const lang = key(r.mount(), 'lang');
+  await press(lang);
+  await press(r.layers[0]!.el.byClass('row').find(e => e.textContent === 'ja') ?? assert.fail('面板里没有 ja'));
+  assert.deepEqual([r.acts.splice(0), r.layers.length], [[{ kind: 'lang', lang: 'ja' }], 0]);
+
+  await press(lang);
+  assert.equal(r.layers.length, 1);
+  r.state.packs = [ZH, pack('en')];
+  await nextTick();
+  assert.deepEqual([r.layers.length, lang.classes.includes('lang-open'), lang.attrs.has('aria-expanded')], [0, false, false]);
+  await press(lang);
+  assert.deepEqual([r.acts, r.layers.length], [[{ kind: 'lang', lang: 'en' }], 0]);
+});
+
+test('模式键：显示各模式的字，随界面语言变化；按一下切换到下一个模式，只有一种模式时禁用', async t => {
+  const r = load(t, ZH, pack('en'));
+  const mode = key(r.mount(), 'mode');
+  assert.equal(mode.textContent, '简/繁');
+  r.look.locale = 'en';
+  await nextTick();
+  assert.equal(mode.textContent, 'S/T');
+  await press(mode);
+  assert.deepEqual(r.acts, [{ kind: 'lang', lang: 'zh', mode: 'traditional' }]);
+  r.state.pack = pack('en');
+  await nextTick();
+  assert.equal(mode.disabled, true);
 });

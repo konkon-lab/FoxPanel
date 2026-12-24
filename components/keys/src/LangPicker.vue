@@ -3,16 +3,16 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useCtx } from '../../_shared/vue.ts';
-import { ui } from './ui.ts';
+import { ui, type PanelAnchor } from './ui.ts';
 
-const props = defineProps<{ anchor: { left: number; bottom: number } }>();
+const props = defineProps<{ anchor: PanelAnchor }>();
 const ctx = useCtx();
 const kb = ctx.kb.state;
 const wide = computed(() => kb.packs.length > 6);
 
 function pick(lang: string): void {
   ctx.kb.act({ kind: 'lang', lang });
-  ui.langOpen = false;
+  ui.langAnchor = null;
 }
 </script>
 
