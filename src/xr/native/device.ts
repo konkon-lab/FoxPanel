@@ -85,16 +85,17 @@ export interface MappedTexture {
   bytes: number;
 }
 
-// LUID 对应的显卡(IDXGIAdapter)；找不到时为 null
+// LUID 对应的显卡(IDXGIAdapter)；找不到时抛出，文字带 LUID(写成「高 32 位,低 32 位」，和 graphics: 的日志一致)和错误码
 function adapterByLuid(luid: bigint): unknown {
+  const id = { LowPart: Number(luid & 0xffffffffn), HighPart: Number(BigInt.asIntN(32, luid >> 32n)) };
   const out: unknown[] = [null];
   check(loadLib('dxgi.dll').func('int __stdcall CreateDXGIFactory1(const GUID *riid, _Out_ void **factory)')(IID.factory4, out), 'CreateDXGIFactory1');
   const factory = new Com<FactoryMethod>(out[0], IDXGIFactory4_METHODS);
   const adapter: unknown[] = [null];
-  const hr = factory.call('EnumAdapterByLuid', 'int __stdcall EnumAdapterByLuid(void *self, LUID luid, const GUID *riid, _Out_ void **adapter)',
-    { LowPart: Number(luid & 0xffffffffn), HighPart: Number(BigInt.asIntN(32, luid >> 32n)) }, IID.adapter, adapter);
+  const hr = factory.call('EnumAdapterByLuid', 'int __stdcall EnumAdapterByLuid(void *self, LUID luid, const GUID *riid, _Out_ void **adapter)', id, IID.adapter, adapter);
   factory.call('Release', RELEASE);
-  return Number(hr) >= 0 ? adapter[0] : null;
+  check(hr, `EnumAdapterByLuid(LUID ${id.HighPart},${id.LowPart})`);
+  return adapter[0];
 }
 
 export class D3D {
@@ -102,13 +103,14 @@ export class D3D {
   private readonly ctx: Com<ContextMethod>;
   private readonly flag = Buffer.alloc(4);   // GetData 写结果的地方(内容不读)
 
-  // luid：头显所在显卡(IVRSystem::GetOutputDevice)，0 = 默认显卡。失败时释放已获取的对象并抛出异常
+  // luid：头显所在显卡(IVRSystem::GetOutputDevice)，0 = 不知道，用默认显卡；非 0 而系统里没有这块显卡时按失败。失败时释放已获取的对象并抛出异常
   constructor(luid: bigint) {
     const create = loadLib('d3d11.dll').func('int __stdcall D3D11CreateDevice(void *adapter, int type, void *soft, uint32 flags, void *levels, uint32 n, uint32 sdk, _Out_ void **dev, _Out_ int *level, _Out_ void **ctx)');
-    const adapter = luid !== 0n ? adapterByLuid(luid) : null;
+    const known = luid !== 0n;
+    const adapter = known ? adapterByLuid(luid) : null;
     const dev: unknown[] = [null];
     const ctx: unknown[] = [null];
-    const created: unknown = create(adapter, adapter ? DRIVER_UNKNOWN : DRIVER_HARDWARE, null, CREATE_BGRA_SUPPORT, null, 0, SDK_VERSION, dev, [0], ctx);
+    const created: unknown = create(adapter, known ? DRIVER_UNKNOWN : DRIVER_HARDWARE, null, CREATE_BGRA_SUPPORT, null, 0, SDK_VERSION, dev, [0], ctx);
     releaseCom(adapter);
     check(created, 'D3D11CreateDevice');
 
