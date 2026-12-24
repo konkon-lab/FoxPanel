@@ -1,15 +1,15 @@
-<!-- 仪表盘：标题和每日一言；两列卡片：组件清单声明的快捷设置卡和组件经 dashboard 服务放进来的卡片(area 选列，同列按 order)；
+<!-- 仪表盘：标题和标语；两列卡片：组件清单声明的快捷设置卡和组件经 dashboard 服务放进来的卡片(area 选列，同列按 order)；
      左列底部预留空位；两列等高 -->
 <script setup lang="ts">
-import { computed, onMounted, type Component } from 'vue';
+import { computed, type Component } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
 import { keyed } from '../../_shared/window/keyed.ts';
 import { cards } from './cards.ts';
 import { t } from './i18n.ts';
 import ConfigCard from './ConfigCard.vue';
-import { loadQuote, quote } from './quote.ts';
 import { settingCards, type SettingCard } from './setting-cards.ts';
+import TipLine from './TipLine.vue';
 
 type Card = { key: string; order: number; slot: Component } | { key: string; order: number; row: ComponentRow; card: SettingCard };
 
@@ -23,8 +23,6 @@ const columns = computed(() => [
   { area: 'left', cards: cardsOf('left'), spare: true },
   { area: 'right', cards: cardsOf('right'), spare: false },
 ]);
-
-onMounted(() => { void loadQuote(); });
 </script>
 
 <template>
@@ -32,10 +30,7 @@ onMounted(() => { void loadQuote(); });
     <div class="wrap">
       <header class="head">
         <h1>{{ t('home.title') }}</h1>
-        <p v-if="quote.text" class="quote" :title="quote.text">
-          <span class="text">「{{ quote.text }}」</span>
-          <span v-if="quote.from" class="from">—— {{ quote.from }}</span>
-        </p>
+        <tip-line />
       </header>
       <div class="columns">
         <div v-for="col in columns" :key="col.area" class="col">
@@ -74,29 +69,11 @@ onMounted(() => { void loadQuote(); });
   gap: 24px;
 }
 h1 {
+  flex: none;
   margin: 0;
   font-size: 22px;
   font-weight: 600;
   line-height: 1.2;
-}
-.quote {
-  min-width: 0;
-  max-width: 560px;
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  color: var(--text-secondary);
-}
-.text {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.from {
-  flex: none;
-  font-size: 12px;
 }
 .columns {
   flex: 1;
