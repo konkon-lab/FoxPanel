@@ -87,11 +87,7 @@ test('识别连接：地址、请求头和 run-task 指令；task-started 之前
   useFakes(t);
   let sent = 0;
   const texts: [string, boolean][] = [];
-  const asr = new AsrStream({ text: (text, final) => texts.push([text, final]), sent: n => { sent += n; }, gaveUp: () => assert.fail('不该放弃'), error: m => assert.fail(m) });
-  asr.push(frame());
-  assert.equal(FakeSocket.all.length, 0);
-
-  asr.start('sk-test', OPTS);
+  const asr = new AsrStream('sk-test', OPTS, { text: (text, final) => texts.push([text, final]), sent: n => { sent += n; }, gaveUp: () => assert.fail('不该放弃'), error: m => assert.fail(m) });
   const ws = last();
   assert.equal(ws.url, 'wss://dashscope.aliyuncs.com/api-ws/v1/inference');
   assert.deepEqual(ws.init, { headers: { Authorization: 'Bearer sk-test' } });
@@ -131,9 +127,7 @@ test('识别连接：断线后间隔 1 秒重连，重连后继续发送；连�
   let sent = 0;
   let gaveUp = 0;
   const errors: string[] = [];
-  const asr = new AsrStream({ text: () => undefined, sent: n => { sent += n; }, gaveUp: () => gaveUp++, error: m => errors.push(m) });
-
-  asr.start('sk-test', OPTS);
+  const asr = new AsrStream('sk-test', OPTS, { text: () => undefined, sent: n => { sent += n; }, gaveUp: () => gaveUp++, error: m => errors.push(m) });
   last().begin();
   asr.push(frame());
   last().close();
@@ -157,8 +151,7 @@ test('识别连接：断线后间隔 1 秒重连，重连后继续发送；连�
 
 test('识别连接：断线后等待重连期间停止，到期不再重连', t => {
   useFakes(t);
-  const asr = new AsrStream({ text: () => undefined, sent: () => undefined, gaveUp: () => assert.fail('不该放弃'), error: m => assert.fail(m) });
-  asr.start('sk-test', OPTS);
+  const asr = new AsrStream('sk-test', OPTS, { text: () => undefined, sent: () => undefined, gaveUp: () => assert.fail('不该放弃'), error: m => assert.fail(m) });
   last().begin();
   last().close();
   asr.stop();
@@ -166,25 +159,25 @@ test('识别连接：断线后等待重连期间停止，到期不再重连', t 
   assert.equal(FakeSocket.all.length, 1);
 });
 
-test('识别连接：仅处理当前连接的消息——停止后、重新开始后、断线重连后，此前连接延迟到达的结果、task-started、task-failed 均予丢弃', t => {
+test('识别连接：仅处理当前连接的消息——停止后、下一次识别开始后、断线重连后，此前连接延迟到达的结果、task-started、task-failed 均予丢弃', t => {
   useFakes(t);
   let sent = 0;
   const texts: [string, boolean][] = [];
   const errors: string[] = [];
-  const asr = new AsrStream({ text: (text, final) => texts.push([text, final]), sent: n => { sent += n; }, gaveUp: () => assert.fail('不该放弃'), error: m => errors.push(m) });
+  const open = (): AsrStream => new AsrStream('sk-test', OPTS, { text: (text, final) => texts.push([text, final]), sent: n => { sent += n; }, gaveUp: () => assert.fail('不该放弃'), error: m => errors.push(m) });
   const started = { data: '{"header":{"event":"task-started"}}' };
   const failed = { data: '{"header":{"event":"task-failed","error_message":"late"}}' };
 
-  asr.start('sk-test', OPTS);
+  const stopped = open();
   const first = last();
   first.begin();
-  asr.stop();
+  stopped.stop();
   first.emit('message', sentence('停下之后才到的', true));
   first.emit('message', failed);
   assert.deepEqual([texts, errors], [[], []]);
 
-  // 重新开始：新连接尚未收到 task-started，此前连接的 task-started 不触发缓存音频的发送
-  asr.start('sk-test', OPTS);
+  // 下一次识别：新连接尚未收到 task-started，已停止的那次的 task-started 不触发缓存音频的发送
+  const asr = open();
   const second = last();
   asr.push(frame());
   first.emit('message', started);
@@ -212,8 +205,7 @@ test('识别连接：task-started 之前收到 task-failed 时报出原因并放
   let sent = 0;
   let gaveUp = 0;
   const errors: string[] = [];
-  const asr = new AsrStream({ text: () => undefined, sent: n => { sent += n; }, gaveUp: () => gaveUp++, error: m => errors.push(m) });
-  asr.start('sk-test', OPTS);
+  const asr = new AsrStream('sk-test', OPTS, { text: () => undefined, sent: n => { sent += n; }, gaveUp: () => gaveUp++, error: m => errors.push(m) });
   const ws = last();
   ws.readyState = FakeSocket.OPEN;
   ws.emit('open');
@@ -228,8 +220,7 @@ test('识别连接：task-started 之前收到 task-failed 时报出原因并放
 test('识别连接：task-started 之后收到 task-failed 时报出原因，断开后重连', t => {
   useFakes(t);
   const errors: string[] = [];
-  const asr = new AsrStream({ text: () => undefined, sent: () => undefined, gaveUp: () => assert.fail('不该放弃'), error: m => errors.push(m) });
-  asr.start('sk-test', OPTS);
+  const asr = new AsrStream('sk-test', OPTS, { text: () => undefined, sent: () => undefined, gaveUp: () => assert.fail('不该放弃'), error: m => errors.push(m) });
   const ws = last();
   ws.begin();
   ws.emit('message', { data: '{"header":{"event":"task-failed","error_message":"timeout"}}' });

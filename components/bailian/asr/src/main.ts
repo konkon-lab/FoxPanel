@@ -40,7 +40,7 @@ export default {
         flush();
       };
 
-      const asr = new AsrStream({
+      const asr = new AsrStream(key, opts, {
         text: (text, final) => {
           hearing.text(text, final);
           if (!final) return;
@@ -53,12 +53,11 @@ export default {
           if (bytes >= FLUSH_SEC * ASR_BYTES_PER_SEC) flush();
         },
         gaveUp: () => {
-          halt();
+          flush();
           hearing.failed();
         },
         error: message => ctx.log(`recognize: ${message}`, 'warn'),
       });
-      asr.start(key, opts);
       return { audio: pcm => asr.push(pcm), end: halt, cancel: halt };
     });
   },

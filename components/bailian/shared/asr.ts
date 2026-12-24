@@ -18,7 +18,7 @@ export interface AsrOptions {
 export interface AsrHandlers {
   text(text: string, final: boolean): void;
   sent(bytes: number): void;   // 这么多字节的音频发给了服务端(缓存中被丢弃的、连接建立前的音频不计入)
-  gaveUp(): void;              // 连续 MAX_FAILS 次没连上，停止重连
+  gaveUp(): void;              // 任务未能开始，或连续 MAX_FAILS 次没连上：连接已断开，不再重连
   error(message: string): void;
 }
 
@@ -87,27 +87,21 @@ export function runTaskMessage(taskId: string, opts: AsrOptions): string {
 // Node(undici) 的 WebSocket 第二个参数可携带请求头；DOM 类型中无此重载
 type HeaderWebSocket = new (url: string, init: { headers: Record<string, string> }) => WebSocket;
 
-// 一次识别会话：开启后断线自动重连，直到 stop() 或连续失败后放弃
+// 一次识别会话：创建时开始连接，断线自动重连，直到 stop() 或连续失败后放弃
 export class AsrStream {
+  private readonly apiKey: string;
+  private readonly opts: AsrOptions;
   private readonly handlers: AsrHandlers;
   private ws: WebSocket | null = null;
   private started = false;   // 当前连接收到了 task-started，可以发音频
-  private wanted = false;    // start() 之后、stop() 或放弃之前
+  private wanted = true;     // stop() 或放弃之后为假
   private fails = 0;         // 连续几次连接没进入 task-started
   private pending: Uint8Array<ArrayBuffer>[] = [];
-  private apiKey = '';
-  private opts: AsrOptions = { url: '', model: '', language: 'zh' };
 
-  constructor(handlers: AsrHandlers) {
-    this.handlers = handlers;
-  }
-
-  start(apiKey: string, opts: AsrOptions): void {
-    this.stop();
+  constructor(apiKey: string, opts: AsrOptions, handlers: AsrHandlers) {
     this.apiKey = apiKey;
     this.opts = opts;
-    this.wanted = true;
-    this.fails = 0;
+    this.handlers = handlers;
     this.connect();
   }
 
@@ -191,6 +185,6 @@ export class AsrStream {
       this.abandon('识别连接连续失败，已停止(请检查 API Key 和网络)');
       return;
     }
-    setTimeout(() => { if (this.wanted && !this.ws) this.connect(); }, RECONNECT_MS);
+    setTimeout(() => { if (this.wanted) this.connect(); }, RECONNECT_MS);
   }
 }
