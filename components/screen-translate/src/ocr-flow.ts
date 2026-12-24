@@ -19,8 +19,8 @@ export interface Read {
 }
 
 // original 是截下的位图，检测和识别用的都是照 enhance 处理过的那张(同宽高，四边形的坐标通用)。alive 返回本次识别是否继续(返回前让线程处理其他消息)；不再继续时返回 null。模型的输出不是预期的形状时抛出
-export async function readText(nets: Nets, original: Bitmap, reader: Reader, enhance: Enhance, alive: () => Promise<boolean>, now: () => number = () => performance.now()): Promise<Read | null> {
-  const started = now();
+export async function readText(nets: Nets, original: Bitmap, reader: Reader, enhance: Enhance, alive: () => Promise<boolean>): Promise<Read | null> {
+  const started = performance.now();
   if (!original.width || !original.height) return { lines: [], detMs: 0, recMs: 0 };
   const steps = enhancing(original, enhance);
   let step = steps.next();
@@ -37,7 +37,7 @@ export async function readText(nets: Nets, original: Bitmap, reader: Reader, enh
     throw new Error(`the detection model returned [${map.dims.join(', ')}], [1, 1, ${size.height}, ${size.width}] is needed`);
   }
   const boxes = boxesOf(map.data, size.width, size.height, bitmap);
-  const detected = now();
+  const detected = performance.now();
   if (!await alive()) return null;
 
   const dict = nets.dict(reader.dict);
@@ -64,5 +64,5 @@ export async function readText(nets: Nets, original: Bitmap, reader: Reader, enh
     }
     if (!await alive()) return null;
   }
-  return { lines: lines.flatMap(line => line ?? []), detMs: Math.round(detected - started), recMs: Math.round(now() - detected) };
+  return { lines: lines.flatMap(line => line ?? []), detMs: Math.round(detected - started), recMs: Math.round(performance.now() - detected) };
 }
