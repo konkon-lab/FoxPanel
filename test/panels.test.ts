@@ -259,8 +259,8 @@ test('打开离屏页面：按清单的尺寸、倍数和是否发声创建窗�
     { t: 'pnState', component: DISPLAY, id: 'a.kb', state: 'loading' },
   ]);
   assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, true]]);
-  // 页面取计划：是这块面板的，宽高是这一页的，不是窗口方式
-  assert.deepEqual(r.pages.planOf(win.id), { ...planOf('a.kb', { sound: true, remotes: ['keyboard'] }), size: { width: 1400, height: 490 }, preview: false });
+  // 页面取计划：是这块面板的，宽高是这一页的，不是窗口方式，正被显示
+  assert.deepEqual(r.pages.planOf(win.id), { ...planOf('a.kb', { sound: true, remotes: ['keyboard'] }), size: { width: 1400, height: 490 }, preview: false, visible: true });
   assert.equal(r.pages.planOf(999), null);
   assert.deepEqual([r.logs, r.timers.length, r.dropped], [[], 0, []]);
 });
@@ -493,11 +493,15 @@ test('停止绘制和恢复：停止绘制后页面不出帧并启用后台节�
   assert.deepEqual(win.take(), []);
   win.events.paint(frameOf(2n));
   assert.deepEqual(host.take().map(m => m.t), ['pnFrame']);
-  // 页面加载完时把当前的显示状态再告诉它一次
+  // 页面加载时取得的计划带当时的显示状态；加载完成时不另发通知，显示状态变化不引起重载
+  assert.equal(panelPlan(r, win.id)?.visible, true);
   win.sent.length = 0;
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.clock', on: false });
+  win.take();
+  assert.equal(panelPlan(r, win.id)?.visible, false);
   win.events.loaded();
-  assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, false], [PAGE_IPC.visibleEvent, false]]);
+  r.pages.sync([specOf('a.clock')]);
+  assert.deepEqual([win.sent, win.take()], [[[PAGE_IPC.visibleEvent, false]], []]);
 });
 
 test('帧率：不超过清单中的上限、不低于 1；非数值的忽略', () => {
@@ -552,7 +556,7 @@ test('保留期：收帧进程退出后页面停止绘制并保留 LINGER_MS，�
   assert.deepEqual(r.timers.map(t => t.cancelled), [true]);
   assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
   assert.deepEqual([r.adopted.length, r.dropped, r.restarted, win.destroyed], [1, [], [], false]);
-  assert.deepEqual(r.pages.planOf(win.id), { ...planOf('a.clock'), size: { width: 480, height: 200 }, preview: false });
+  assert.deepEqual(r.pages.planOf(win.id), { ...planOf('a.clock'), size: { width: 480, height: 200 }, preview: false, visible: true });
   assert.deepEqual(again.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'ready' }]);
   win.events.paint(frameOf(3n));
   assert.deepEqual(again.take().map(m => m.t), ['pnFrame']);
@@ -791,7 +795,7 @@ test('组件变化：仅重载计划变化的页面并更新为新计划的登�
   assert.deepEqual([clock.take(), notes.take()], [[], ['reload']]);
   assert.deepEqual(r.adopted, [[notes.id, 'a.notes', ['a.notes', 'a.ime']]]);
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.notes', state: 'loading' }]);
-  assert.deepEqual(r.pages.planOf(notes.id), { ...next.plan, size: { width: 480, height: 200 }, preview: false });
+  assert.deepEqual(r.pages.planOf(notes.id), { ...next.plan, size: { width: 480, height: 200 }, preview: false, visible: true });
   // 重载完成后恢复为 ready
   notes.events.restarted();
   notes.events.loaded();
@@ -847,8 +851,9 @@ test('组件变化：页面尺寸变化时调整窗口大小并通知收帧方�
   assert.ok(rebuilt && rebuilt !== win);
   assert.deepEqual([win.destroyed, rebuilt.spec.scale, r.windows.length], [true, 1, 2]);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 1000, height: 350 }, { t: 'pnState', component: DISPLAY, id: 'a.kb', state: 'loading' }]);
-  // 重建前已停止绘制：重建后仍保持停止
-  assert.deepEqual(rebuilt.take().slice(-2), ['stopPainting', 'throttle true']);
+  // 重建前已停止绘制：新窗口不开始绘制，页面取得的计划写明未显示
+  assert.deepEqual(rebuilt.take(), ['setContentSize 1000x350', 'setFrameRate 30', 'loadURL fox://a.kb.panel/panel.html', 'stopPainting', 'throttle true']);
+  assert.equal(panelPlan(r, rebuilt.id)?.visible, false);
   const late = frameOf(1n);
   rebuilt.events.paint(late);
   assert.equal(late.released, 1);
@@ -873,6 +878,22 @@ test('组件变了：能不能取得焦点变了，窗口方式的页面重建�
   // 恢复原设置：窗口方式的页面再次重建
   r.pages.sync([specOf('a.kb'), specOf('a.clock', {}, { focusable: false })]);
   assert.deepEqual([rebuilt.destroyed, r.windows.at(-1)?.spec.focusable, r.windows.length, offscreen.take()], [true, true, 4, []]);
+});
+
+test('组件变化：重建隐藏的窗口时新窗口不显示；正在显示的窗口重建后仍显示', () => {
+  const r = rig([specOf('a.kb'), specOf('a.clock')]);
+  const host = displayHost();
+  r.open(host, 'a.kb', 'window');
+  r.open(host, 'a.clock', 'window');
+  r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.kb', on: false });
+  r.pages.sync([specOf('a.kb', {}, { focusable: false }), specOf('a.clock', {}, { focusable: false })]);
+  const [hidden, shown] = r.windows.slice(-2);
+  assert.ok(hidden && shown);
+  assert.deepEqual([hidden.spec.id, hidden.take()], ['a.kb', ['setContentSize 480x200', 'loadURL fox://a.kb.panel/panel.html', 'hide']]);
+  assert.deepEqual([shown.spec.id, shown.take()], ['a.clock', ['setContentSize 480x200', 'loadURL fox://a.clock.panel/panel.html', 'show']]);
+  // 显示方恢复显示时窗口显示
+  r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.kb', on: true });
+  assert.deepEqual(hidden.take(), ['show']);
 });
 
 test('组件变化：保留期内需要重建的页面仅销毁、不创建新窗口(无收帧方的离屏窗口不进行无效绘制)；显示方再次打开时按新清单创建', () => {
@@ -1128,14 +1149,15 @@ test('页面修改过的宽高：清单中的宽高变化时恢复为清单值�
   assert.deepEqual([third.take(), sizeOf(r, third.id)], [['reload'], { width: 900, height: 300 }]);
 });
 
-test('窗口被关闭(窗口方式下由用户关闭)：移除页面并注销，收帧方收到 gone；窗口不再单独销毁', () => {
+test('窗口被关闭(窗口方式下由用户关闭)：销毁页面并注销，收帧方收到一次 gone', () => {
   const r = rig();
   const host = displayHost();
   const win = r.open(host, 'a.clock', 'window');
   win.take();
   host.take();
   win.events.closed();
-  assert.deepEqual([win.take(), r.dropped, r.pages.planOf(win.id)], [[], [win.id], null]);
+  win.events.closed();
+  assert.deepEqual([win.take(), r.dropped, r.pages.planOf(win.id)], [['destroy'], [win.id], null]);
   assert.deepEqual(host.take(), [{ t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'gone', detail: 'closed' }]);
   // 再开是新的窗口
   assert.notEqual(r.open(host, 'a.clock', 'window'), win);
@@ -1275,7 +1297,7 @@ test('打开画布页面：按给定的宽高、倍数创建离屏窗口(不发�
   assert.deepEqual([r.pages.list.map(p => p.id), r.lists], [['a.clock'], [['a.clock']]]);
   win.events.loaded();
   assert.deepEqual(host.take(), [{ t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
-  assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, true], [PAGE_IPC.visibleEvent, true]]);
+  assert.deepEqual(win.sent, [[PAGE_IPC.visibleEvent, true]]);
   // 画布页面不能自行修改宽高(该能力仅属于面板页面)
   assert.equal(r.pages.resize(win.id, 800, 400), null);
   assert.deepEqual(win.take(), []);
@@ -1698,6 +1720,10 @@ test('VR 运行时要的面板页面：要它的是开这一页的显示方时�
   r.pages.runtimeRelease('a.clock', 1);
   r.pages.runtimeRelease('a.clock', 1);
   assert.equal(frame.released, 1);
+  // 显示方再次打开这一页：只重画一帧，帧仍交给运行时
+  r.open(host, 'a.clock');
+  assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
+  host.take();
   // 名单里没有了：重画一帧，帧回到进程
   r.pages.want([]);
   assert.deepEqual(win.take(), ['invalidate']);

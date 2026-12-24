@@ -2,18 +2,13 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { PAGE_IPC, type PageApi, type PageLook, type PageSize } from '../shared/types.ts';
-import { visibleState } from './visible.ts';
-
-// 该面板是否正在显示：宿主在状态变化时发送
-const visible = visibleState();
-ipcRenderer.on(PAGE_IPC.visibleEvent, (_e, on: unknown) => visible.receive(on));
 
 const fox: PageApi = {
   plan: () => ipcRenderer.invoke(PAGE_IPC.plan) as ReturnType<PageApi['plan']>,
   look: () => ipcRenderer.invoke(PAGE_IPC.look) as Promise<PageLook>,
   onLook: fn => { ipcRenderer.on(PAGE_IPC.lookEvent, (_e, look: PageLook) => fn(look)); },
   setDark: on => ipcRenderer.send(PAGE_IPC.setDark, on),
-  onVisible: fn => visible.watch(fn),
+  onVisible: fn => { ipcRenderer.on(PAGE_IPC.visibleEvent, (_e, on: boolean) => fn(on)); },
   onSignal: fn => { ipcRenderer.on(PAGE_IPC.signalEvent, (_e, data: unknown) => fn(data)); },
   hide: () => ipcRenderer.send(PAGE_IPC.hide),
   resize: (width, height) => ipcRenderer.invoke(PAGE_IPC.resize, width, height) as Promise<PageSize>,

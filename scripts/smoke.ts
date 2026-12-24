@@ -1292,9 +1292,18 @@ async function tryMicrophone(): Promise<{ state: string; error: string | null }>
   }
 }
 
-// 这块面板是不是正被显示：新登记的回调马上得到最近一次的值
-function visibleNow(): Promise<boolean> {
-  return new Promise(resolve => (window as unknown as PageWindow).fox.onVisible(on => { resolve(on); }));
+// 这块面板是否正被显示。首次调用时取计划里的值并登记通知，之后读取通知记录的最新值
+async function visibleNow(): Promise<boolean> {
+  const w = window as unknown as { smokeVisible?: { on: boolean } };
+  if (!w.smokeVisible) {
+    const fox = (window as unknown as PageWindow).fox;
+    const plan = await fox.plan();
+    if (plan.kind !== 'panel') throw new Error('这一页不是面板页面');
+    const box = { on: plan.visible };
+    fox.onVisible(on => { box.on = on; });
+    w.smokeVisible = box;
+  }
+  return w.smokeVisible.on;
 }
 
 // 时钟面板上收起按钮的中心；找不到返回 null

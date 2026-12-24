@@ -50,7 +50,7 @@ test('导入边界：组件、组合包、示例、共用代码、核心各自�
     ['逻辑文件 → electron', 'src/main/app.ts', "import { app } from 'electron';"],
     ['逻辑文件 → electron(动态)', 'src/main/app.ts', "void import('electron');"],
     ['逻辑文件 → electron-updater', 'src/main/updater.ts', "import updater from 'electron-updater';"],
-    ['核心别处 → electron', 'src/preload/visible.ts', "import { ipcRenderer } from 'electron';"],
+    ['核心别处 → electron', 'src/panel/slot.ts', "import { ipcRenderer } from 'electron';"],
   ];
   for (const [label, file, code] of cases) assert.equal(await violations(file, code), 1, label);
 });

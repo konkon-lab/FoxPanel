@@ -66,7 +66,7 @@ export interface PageEvents {
   loaded(): void;                                // 页面加载完了
   failed(detail: string): void;                  // 页面加载失败，或它的渲染进程退出了
   restarted(): void;                             // 页面开始加载新的文档(重新加载)
-  closed(): void;                                // 窗口已关闭(非经 destroy 关闭)
+  closed(): void;                                // 窗口已关闭(用户关闭的和经 destroy 关闭的都报)
 }
 
 // 页面窗口里用到的部分
@@ -291,7 +291,7 @@ export class PanelPages {
   planOf(page: number): PanelPagePlan | CanvasPlan | null {
     for (const p of this.pages.values()) {
       if (p.win.id !== page) continue;
-      return p.plan.kind === 'panel' ? { ...p.plan, size: p.size, preview: p.mode === 'window' } : p.plan;
+      return p.plan.kind === 'panel' ? { ...p.plan, size: p.size, preview: p.mode === 'window', visible: p.painting } : p.plan;
     }
     return null;
   }
@@ -373,9 +373,8 @@ export class PanelPages {
     if (!spec) return refuse('no such panel');
     let page = this.pages.get(id);
     if (page && (page.mode !== mode || page.state === 'failed')) {
-      const old = page.receiver;
       this.destroy(page);
-      if (old && !sameReceiver(old, { host, component })) old.host.post({ t: 'pnState', component: old.component, id, state: 'gone', detail: 'taken over' });
+      this.takenOver(page, { host, component });
       page = undefined;
     }
     if (!page) {
@@ -386,7 +385,7 @@ export class PanelPages {
       page = this.create(panelPage(spec, mode, { width: spec.info.width, height: spec.info.height })) ?? undefined;
       if (!page) return refuse('cannot open the page');
     }
-    this.attach(page, { host, component });
+    this.attach(page, { host, component }, true);
   }
 
   // 开一个组件自己的画布页面(pnCanvas)。发起的组件要在这个进程里、在用、包里有这个入口，入口路径要是唯一的写法(见 isCanvasEntry)，
@@ -405,9 +404,8 @@ export class PanelPages {
     if (!plan) return refuse('no such entry');
     let page = this.pages.get(id);
     if (page && (page.scale !== shape.scale || page.state === 'failed')) {
-      const old = page.receiver;
       this.destroy(page);
-      if (old && !sameReceiver(old, { host, component })) old.host.post({ t: 'pnState', component: old.component, id, state: 'gone', detail: 'taken over' });
+      this.takenOver(page, { host, component });
       page = undefined;
     }
     if (page) {
@@ -429,7 +427,7 @@ export class PanelPages {
       page = this.create(canvasPage({ component, entry }, shape, plan)) ?? undefined;
       if (!page) return refuse('cannot open the page');
     }
-    this.attach(page, { host, component });
+    this.attach(page, { host, component }, true);
   }
 
   // 开画布页面的组件改它的宽高(CSS 像素)：合格(同 canvasShape 对宽高的要求)时同步调整窗口大小并通知收帧方，
@@ -480,10 +478,7 @@ export class PanelPages {
           else frame?.release();
         },
         resized: run(p => this.keepSize(p)),
-        loaded: run(p => {
-          this.setState(p, 'ready');
-          p.win.send(PAGE_IPC.visibleEvent, p.painting);
-        }),
+        loaded: run(p => this.setState(p, 'ready')),
         failed: detail => {
           const p = mine();
           if (p) this.setState(p, 'failed', detail);
@@ -492,7 +487,7 @@ export class PanelPages {
           this.deps.restarted(p.win.id);
           if (p.state === 'ready') this.setState(p, 'loading');
         }),
-        closed: run(p => this.evict(p, 'closed', false)),
+        closed: run(p => this.evict(p, 'closed')),
       });
     } catch (e) {
       this.deps.log(`${title} not opened: ${errorText(e)}`, 'error', owner);
@@ -519,26 +514,28 @@ export class PanelPages {
     return page;
   }
 
-  // 当前收帧方释放页面，next 为新的收帧方：释放已交付的帧，原收帧方不是 next 时通知其页面已转交；此后该页无收帧方。
-  // 交帧的去向因此变了(VR 运行时要不要这一页)时，在画的离屏页面重画一帧
-  private unhand(page: Page, next: Receiver): void {
+  // 页面由 next 接管：原收帧方不是 next 时通知它页面已转交
+  private takenOver(page: Page, next: Receiver): void {
     const old = page.receiver;
-    const routed = this.routed(page);
-    this.releaseFrames(page);
     if (old && !sameReceiver(old, next)) old.host.post({ t: 'pnState', component: old.component, id: page.id, state: 'gone', detail: 'taken over' });
-    page.receiver = null;
-    if (routed !== this.routed(page) && page.painting && page.mode === 'frames') page.win.invalidate();
   }
 
-  // 把收帧方换成 receiver：原收帧方释放(见 unhand)；向新收帧方发送大小和状态，开始画并重画一帧
-  private attach(page: Page, receiver: Receiver): void {
+  // 当前收帧方释放页面，next 为新的收帧方：释放已交付的帧并通知转交；此后该页无收帧方
+  private unhand(page: Page, next: Receiver): void {
+    this.releaseFrames(page);
+    this.takenOver(page, next);
+    page.receiver = null;
+  }
+
+  // 把收帧方换成 receiver：原收帧方释放(见 unhand)；向新收帧方发送大小和状态，绘制状态设为 painting(在画时重画一帧)
+  private attach(page: Page, receiver: Receiver, painting: boolean): void {
     this.unhand(page, receiver);
     page.cancelLinger?.();
     page.cancelLinger = null;
     page.receiver = receiver;
     this.postSize(page);
     this.postState(page);
-    this.paint(page, true, true);
+    this.setPainting(page, painting);
   }
 
   private postSize(page: Page): void {
@@ -577,10 +574,14 @@ export class PanelPages {
     page.frames.clear();
   }
 
-  // 停画 / 恢复：离屏页面停画时放开后台节流，恢复时重画一帧；窗口方式下是隐藏 / 显示窗口。页面自己也得到通知。
-  // again = 即使已处于该状态也执行(收帧方变更时)
-  private paint(page: Page, on: boolean, again = false): void {
-    if (page.painting === on && !again) return;
+  // 停画 / 恢复(见 setPainting)；已处于该状态时不处理
+  private paint(page: Page, on: boolean): void {
+    if (page.painting !== on) this.setPainting(page, on);
+  }
+
+  // 设定绘制状态并应用到窗口：离屏页面停画时放开后台节流，在画时重画一帧；窗口方式下是隐藏 / 显示窗口。页面自己也得到通知。
+  // 与当前状态相同时也应用：离屏窗口建好后即在绘制，新的收帧方需要一帧画面
+  private setPainting(page: Page, on: boolean): void {
     page.painting = on;
     const win = page.win;
     if (page.mode === 'window') {
@@ -738,9 +739,9 @@ export class PanelPages {
     }, LINGER_MS);
   }
 
-  // 移除页面：释放交给收帧方的帧，VR 运行时要这一页或手里有它的帧时告诉它页面没了(它的帧等它回执后释放)，
-  // 从表中删除并注销；destroy 为 true 时销毁窗口(窗口已关闭时无需销毁)
-  private remove(page: Page, destroy: boolean): void {
+  // 销毁一个页面：释放交给收帧方的帧，VR 运行时要这一页或手里有它的帧时告诉它页面没了(它的帧等它回执后释放)，
+  // 从表中删除、注销并销毁窗口(窗口已关闭时销毁不起作用)
+  private destroy(page: Page): void {
     this.releaseFrames(page);
     if (this.wanted.has(page.id) || this.runtimeHeld.has(page.id)) this.deps.toRuntime({ t: 'gone', id: page.id });
     page.cancelLinger?.();
@@ -752,18 +753,13 @@ export class PanelPages {
     } catch (e) {
       this.deps.log(`${titleOf(page)} closed: ${errorText(e)}`, 'warn', page.owner);
     }
-    if (destroy) page.win.destroy();
+    page.win.destroy();
   }
 
-  // 销毁一个页面
-  private destroy(page: Page): void {
-    this.remove(page, true);
-  }
-
-  // 页面在收帧方未请求关闭时失效：移除页面并通知收帧方(gone，detail 为原因)
-  private evict(page: Page, detail: string, destroy = true): void {
-    const receiver = page.receiver;
-    this.remove(page, destroy);
+  // 页面在收帧方未请求关闭时失效：销毁页面并通知收帧方(gone，detail 为原因)
+  private evict(page: Page, detail: string): void {
+    const { receiver } = page;
+    this.destroy(page);
     receiver?.host.post({ t: 'pnState', component: receiver.component, id: page.id, state: 'gone', detail });
   }
 
@@ -786,8 +782,7 @@ export class PanelPages {
     const kept = declared ? pageSize(spec.info, page.size.width, page.size.height) : null;
     const next = this.create(panelPage(spec, mode, kept ?? { width: spec.info.width, height: spec.info.height }));
     if (!next) return void receiver.host.post({ t: 'pnState', component: receiver.component, id: page.id, state: 'failed', detail: 'cannot open the page' });
-    this.attach(next, receiver);
-    if (!painting) this.paint(next, false);
+    this.attach(next, receiver, painting);
   }
 
   // 组件变了。面板页面：面板不在目录里的页面销毁并通知收帧方；计划变了的只重载那一页；清单里的页面宽高变了的回到清单的宽高并重载；

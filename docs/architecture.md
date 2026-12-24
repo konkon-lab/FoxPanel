@@ -389,7 +389,7 @@ src/
 ├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、OpenVR 的函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
 ├─ native/             COM 调用、koffi 的公共部分和生成的 COM 方法名表 vtables.ts(VR 运行时和主进程共用)
 ├─ yarn-host/          跑 yarn 的进程
-├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面(显示状态的通知在 visible.ts)
+├─ preload/            window.fox：preload.ts 给主窗口，page.ts 给面板页面、画布页面和媒体页面
 ├─ panel/              面板页面、画布页面和媒体页面的宿主
 ├─ renderer/           主窗口的宿主
 └─ shared/             各处共用的类型、IPC 通道名、清单和 Schema 的校验、进程间消息格式、共享库表；public/ 是核心给组件的类型

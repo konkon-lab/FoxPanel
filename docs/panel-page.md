@@ -27,7 +27,7 @@
 
 页面启动时向核心获取两项数据(都经 `window.fox`)：
 
-**计划**(`fox.plan()`，类型 `PanelPagePlan`)：这一页要加载什么，和这一页取计划时的状态。加载的内容(`PanelPlan`)由 `src/main/components/plans.ts` 的 `panelPlans` 按清单和在用的组件得出；页面的状态 `size`、`preview` 由持有页面的 `src/main/panels.ts`(`planOf`)填写。
+**计划**(`fox.plan()`，类型 `PanelPagePlan`)：这一页要加载什么，和这一页取计划时的状态。加载的内容(`PanelPlan`)由 `src/main/components/plans.ts` 的 `panelPlans` 按清单和在用的组件得出；页面的状态 `size`、`preview`、`visible` 由持有页面的 `src/main/panels.ts`(`planOf`)填写。
 
 | 字段 | 内容 |
 |---|---|
@@ -41,6 +41,7 @@
 | `focusable` | 桌面窗口能否取得键盘焦点。经典外壳设为 `false`：点键帽时焦点留在原来的窗口，窗口始终在别的窗口上面、不能最小化，能拖标题栏挪动 |
 | `size` | 这一页这一刻的宽高(CSS 像素)：清单 `panel` 里写的，或页面自己改成的(页面重载后保持不变) |
 | `preview` | 页面显示在普通窗口里 |
+| `visible` | 这块面板正被显示，即显示方让这一页画着(见下面的 `panel.visible`)。它变化时页面不重载 |
 
 - 每个组件带 `id`、`name`、`icon`(地址)、`config`(已补默认值，不含 secret)，和入口地址 `url`(`fox://component/<id>/<入口>?t=<入口文件的修改时间>`)或数据文件的内容 `data` 加画它的服务名 `renderer`。
 - 一个插槽名在几块在用的面板里都声明了时，这类部件仅装入选用的面板(选用记录的键 `panel:<插槽名>`)，其余面板的这个插槽是空的；没有记录时这几块面板的这个插槽都是空的。
@@ -52,7 +53,7 @@
 
 `src/panel/main.ts`：
 
-1. 取外观和计划；取这一页加载的组件的状态(`ctx.state`，`state:list`)。
+1. 取外观、这一页加载的组件的状态(`ctx.state`，`state:list`)和计划；取得计划后随即登记显示状态的通知(`fox.onVisible`)。
 2. 有皮肤时把它的 `<link>` 加在公共样式之后；`#root` 的宽高与本页宽高一致(一开始是计划里的)；计划的 `sound` 为真时装按键音。
 3. 给每个部件建好元素(这时还没放进页面)，根组件一加载就能从 `ctx.panel.parts(插槽名)` 看到有哪些部件。
 4. 建 Cordis 根上下文，提供 `i18n`、`overlay`。
@@ -95,7 +96,7 @@
 - `state`：核心只把这一页加载的组件的状态发来(`state:event`)，页面加载时用 `state:list` 取一次当前的(取的期间推来的变化不被这一份盖掉)；媒体页面、画布页面调 `state:list` 被拒绝。见 [组件进程](component-process.md#总线组件数据日志状态栏组件的状态)。
 - `panel.hide()`：核心替页面调远程服务 `panels` 的 `open(这块面板的 id, false)`，调用者是这块面板。没有显示方时无效。收起后视为关闭，位置和大小保留：按总开关显示面板时它将一并恢复；它的组件关掉再打开时也重新出现。
 - `panel.onSignal(fn)`：显示方给这块面板的消息。显示方经 `PanelFeed.input({ kind: 'signal', data })` 发送，内容由显示方和面板约定；核心只看是不是普通数据和大小，经页面 IPC `page:signal-event`(preload 的 `onSignal`)交给面板页面，页面宿主原样交给已登记的回调，由组件自己收窄。画布页面不接收。手柄输入的事件用这条通道，约定是 SDK 的 `PadInput`(`sdk/pad.ts`)，收窄在 `components/_shared/pad.ts` 的 `readPad`。
-- `panel.visible`：显示方让这一页画着。显示方停画时为假，页面不出帧；用它停掉定时器和动画。窗口方式下窗口最小化或被别的窗口完全遮住时它不变，页面由浏览器节流。留在空间里的面板等于正被显示着；附着在头显或手柄上的面板应显示但设备不可用、没抬手时显示方不停画，这时它也是真。preload 里记着最近一次的显示状态，登记回调时先补一次(`src/preload/visible.ts`)。
+- `panel.visible`：显示方让这一页画着。显示方停画时为假，页面不出帧；用它停掉定时器和动画。窗口方式下窗口最小化或被别的窗口完全遮住时它不变，页面由浏览器节流。留在空间里的面板等于正被显示着；附着在头显或手柄上的面板应显示但设备不可用、没抬手时显示方不停画，这时它也是真。初值取自计划的 `visible`，之后的变化由核心通知页面(`fox.onVisible`)：隐藏着加载或重载的页面从一开始就是假。
 
 主进程按窗口核对上面每一条：不满足的调用不处理，运行日志里记一行警告。
 
@@ -361,7 +362,7 @@ VR 里没有原生的下拉框和右键菜单：离屏页面只交页面本身�
 | `src/panel/relay.ts` | 页面里的远程服务：订阅、调用、状态按字段更新 |
 | `src/panel/style.css`、`click.ts` | 公共样式、按键音 |
 | `src/panel/media.html`、`media.ts` | 媒体页面 |
-| `src/preload/page.ts`、`visible.ts` | 面板页面、画布页面和媒体页面的 preload(`PageApi`)；显示状态的记着和补发(不导入 electron) |
+| `src/preload/page.ts` | 面板页面、画布页面和媒体页面的 preload(`PageApi`) |
 | `src/main/panels.ts`、`panel-window.ts` | 核心持有的面板页面和画布页面、页面窗口的适配 |
 | `src/main/page-bus.ts` | 总线在页面一侧的登记和投递 |
 | `src/main/states.ts`、`src/shared/state-refs.ts` | 组件的状态：核心记着各组件最新的一份并发给读得到的页面；页面一侧每个组件一个响应式的值(主窗口也用) |

@@ -21,9 +21,6 @@ const overlayEl = document.getElementById('overlay')!;
 
 // 外观(深色、界面语言)：宿主发送新外观时更新。回调不返回值：返回值需跨越 preload 隔离边界，响应式对象无法传递
 fox.onLook(next => { Object.assign(look, next); });
-// 这块面板是不是正被显示
-const visible = ref(true);
-fox.onVisible(on => { visible.value = on; });
 // 显示方给这块面板的消息：原样交给已登记的组件(内容由组件收窄)
 const signalListeners = new Set<(data: unknown) => void>();
 fox.onSignal(data => {
@@ -89,6 +86,9 @@ function dataPlugin(id: string, renderer: string, data: unknown): Plugin {
 }
 
 async function start(plan: PanelPagePlan): Promise<void> {
+  // 这块面板是否正被显示：初值在计划里，之后的变化由通知给出(取得计划后随即登记，变化不会遗漏)
+  const visible = ref(plan.visible);
+  fox.onVisible(on => { visible.value = on; });
   // 皮肤：在公共样式之后加载
   if (plan.skin) {
     const link = document.createElement('link');
@@ -179,9 +179,9 @@ async function start(plan: PanelPagePlan): Promise<void> {
 followLook(document.documentElement, [rootEl, overlayEl]);
 
 Object.assign(look, await fox.look());
+await states.start();
 const plan = await fox.plan();
 if (plan.kind !== 'panel') throw new Error('这一页不是面板页面');
-await states.start();
 // 页面的标题是面板的名字(显示在普通窗口里时是窗口标题)
 watchEffect(() => { document.title = i18nService.text(plan.root.name); });
 await start(plan);

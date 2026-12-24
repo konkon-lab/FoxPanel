@@ -34,6 +34,7 @@ export interface PanelPlan {
 export interface PanelPagePlan extends PanelPlan {
   size: PageSize;                    // 页面宽高(CSS 像素)：清单声明的，或页面自己改成的
   preview: boolean;                  // 页面显示在普通窗口里
+  visible: boolean;                  // 这块面板正被显示；之后的变化经 onVisible 送到
 }
 
 // 媒体页面要加载的东西：清单写了 media 入口的组件的那份代码
@@ -152,7 +153,7 @@ export interface PageApi {
   look(): Promise<PageLook>;
   onLook(fn: (look: PageLook) => void): void;           // 深色或界面语言变了
   setDark(on: boolean): void;                           // 全部面板一起换深色 / 浅色；只有面板页面能调
-  onVisible(fn: (on: boolean) => void): void;           // 这块面板正被显示(false 时页面不出帧)；登记时按当前的值调一次
+  onVisible(fn: (on: boolean) => void): void;           // 这块面板开始或停止被显示(false 时页面不出帧)；取计划时的值在计划的 visible 里
   onSignal(fn: (data: unknown) => void): void;          // 显示方给这块面板的一条消息(内容由显示方和面板约定)；只有面板页面会收到
   hide(): void;                                         // 请显示方收起这块面板；只有面板页面能调，没有显示方时无效
   // 改这一页的宽高(CSS 像素，null = 清单里的值)，返回改成的宽高；只有面板页面能调

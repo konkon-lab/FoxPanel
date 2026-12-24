@@ -23,7 +23,7 @@ const MEDIA_PLAN: MediaPlan = { kind: 'media', components: [], remotes: ['osc'] 
 const PANEL_PLAN: PanelPagePlan = {
   kind: 'panel', id: 'a.clock', root: { id: 'a.clock', name: 'a.clock', url:'fox://component/a.clock/panel.js', config: {} },
   parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, pieced: false,
-  size: { width: 400, height: 300 }, preview: false,
+  size: { width: 400, height: 300 }, preview: false, visible: true,
 };
 const UPDATE: UpdateState = { state: 'latest' };
 const MIC_VIEW: VirtualMicView = { driver: null, mics: [], setup: { running: null, last: null } };
