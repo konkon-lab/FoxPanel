@@ -86,7 +86,6 @@
       "owner": "konkon-lab",
       "repo": "FoxPanel"
     },
-    "generateUpdatesFilesForAllChannels": true,
     "directories": {
       "output": "release"
     },

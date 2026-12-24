@@ -377,7 +377,7 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
    - 正式版的 tag 指向的提交不在 `master` 上就停下。
    - 发布说明(`scripts/release-notes.ts`)：取 `changelog/<版本>.md`；正式版没有这个文件就停下；测试版没有时取正式版本号的文件(`0.2.0-beta.1` 取 `0.2.0.md`)，前面注明是测试版，也没有时写「暂无更新日志」。
 8. 第二步 `release`：正式版在 GitHub 的 `production` 环境里等审批，在 Actions 页面批准后继续执行；测试版用 `testing` 环境，不等。接着下载输入法引擎和词库、构建本地合成服务的引擎、下载识别文字用的运行库和字典、`npm run check`，仓库变量 `PUBLISH_COMPONENTS` 是 `true` 时把还没发布的预装组件发到 npm(见「预装组件发到 npm」)，然后 `npm run pack`，发布说明末尾附安装包的 SHA256，建 release：
-   - 上传 `FoxPanel-Setup-<版本>.exe`、`.blockmap` 和 `release/` 里的更新信息文件。`build.generateUpdatesFilesForAllChannels` 开着，同时生成 `latest.yml` 和 `beta.yml` 两个，开没开「接收测试版」的程序都能在这个 release 里获取所需的文件。更新信息文件里记着安装包的 sha512，安装包重新打过须一并更新；缺少时，已装的程序检查更新时得到的是失败。
+   - 上传 `FoxPanel-Setup-<版本>.exe`、`.blockmap` 和 `release/` 里的更新信息文件。打包只生成 `latest.yml`，发版工作流复制一份为 `beta.yml`(没有 `latest.yml` 时终止)，开没开「接收测试版」的程序都能在这个 release 里获取所需的文件。更新信息文件里记着安装包的 sha512，安装包重新打过须一并更新；缺少时，已装的程序检查更新时得到的是失败。
    - 测试版标成预发布、不标最新；正式版标成最新。
 
 需预先在 GitHub 上创建的：`production` 环境(Settings → Environments，审批人设成维护者)；`master` 的分支保护，`CI` 工作流通过才能合并。

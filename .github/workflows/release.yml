@@ -94,12 +94,9 @@ jobs:
           npm run publish:components
       - run: npm run pack
       - name: 每个更新通道都有更新信息文件
-        # 正式版的程序找 latest.yml，测试版的程序找 beta.yml；两者均上传，无论是否开启「接收测试版」均可获取
-        run: |
-          cd release
-          if [ ! -f latest.yml ]; then cp "$(ls *.yml | grep -v builder | head -n1)" latest.yml; fi
-          if [ ! -f beta.yml ]; then cp latest.yml beta.yml; fi
-          ls *.yml
+        # 正式版的程序找 latest.yml，测试版的程序找 beta.yml；两者均上传，无论是否开启「接收测试版」均可获取。
+        # 打包只生成 latest.yml，beta.yml 是它的副本；没有 latest.yml 时终止
+        run: cp release/latest.yml release/beta.yml
       - name: 创建 release 并上传
         env:
           GH_TOKEN: ${{ github.token }}
