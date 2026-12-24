@@ -360,18 +360,24 @@ test('写入磁盘的操作失败：重新扫描并发布，列表与磁盘一�
   assert.equal(r.changed.length, 1);
   assert.deepEqual(await ids(), ['test.b', 'test.npm']);
 
-  // zip 覆盖安装时复制失败：旧文件夹已删，列表里没有它
+  // zip 覆盖安装时新文件夹换不上：旧版本保留，仍在列表中
   const src = writeComponent(path.join(r.root, 'src'), 'test.b', { version: '2.0.0' });
   const zip = path.join(r.root, 'b.zip');
   execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
   electron.picked = { canceled: false, filePaths: [zip] };
   assert.equal((await invoke(IPC.compPick) as { ok: boolean }).ok, true);
-  const copy = t.mock.method(fs, 'cpSync', () => { throw new Error('ENOSPC: no space left on device'); });
-  assert.deepEqual(await invoke(IPC.compInstall, true), { ok: false, error: 'ENOSPC: no space left on device' });
-  copy.mock.restore();
+  const rename = fs.renameSync.bind(fs);
+  const denied = t.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (path.basename(from) === 'new') throw new Error('EPERM: operation not permitted');
+    rename(from, to);
+  });
+  assert.deepEqual(await invoke(IPC.compInstall, true), { ok: false, error: 'EPERM: operation not permitted' });
+  denied.mock.restore();
   assert.equal(r.scans(), 3);
   assert.equal(r.changed.length, 2);
-  assert.deepEqual(await ids(), ['test.npm']);
+  assert.deepEqual(await ids(), ['test.b', 'test.npm']);
+  assert.equal(r.manager.store.get('test.b')?.manifest.version, '1.0.0');
+  assert.ok(!fs.existsSync(path.join(r.dir, '.staging')));
 
   // 卸载 npm 包时包文件夹无法删除(文件被占用)：报错，包仍在依赖清单中，该行保留
   const busy = t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY: resource busy or locked'); });
@@ -379,7 +385,7 @@ test('写入磁盘的操作失败：重新扫描并发布，列表与磁盘一�
   busy.mock.restore();
   assert.equal(r.scans(), 4);
   assert.equal(r.changed.length, 3);
-  assert.deepEqual(await ids(), ['test.npm']);
+  assert.deepEqual(await ids(), ['test.b', 'test.npm']);
   assert.deepEqual(r.manager.yarn.dependencies(), { [PACKAGE]: '1.0.0' });
   assert.deepEqual((await r.list()).broken.map(b => b.name).sort(), ['test.bad']);
   // 装包时 yarn 以非 0 退出码结束
@@ -540,6 +546,13 @@ test('启动时预装组件安装到组件项目，新安装的排在顺序末�
   r.manager.start();
   assert.equal(r.manager.store.get('test.on'), undefined);
   assert.deepEqual(r.settings().order, ['test.held']);
+});
+
+test('启动时清除上次遗留的、等待确认的 zip 内容', t => {
+  const r = rig(t, dir => writeComponent(path.join(dir, '.staging'), 'test.a', {}, 'new'));
+  r.manager.start();
+  assert.ok(!fs.existsSync(path.join(r.dir, '.staging')));
+  assert.deepEqual(r.manager.store.all, []);
 });
 
 test('启动时组件项目的 package.json 无法读取：预装组件仍加载，顺序和开关不变', t => {

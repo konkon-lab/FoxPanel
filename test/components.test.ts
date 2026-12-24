@@ -64,7 +64,7 @@ function setup(extra: string[] = []): { root: string; pre: string; store: Compon
   const pre = path.join(root, 'pre');
   const logs: string[] = [];
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t), extra: extra.map(x => path.join(root, x)) });
-  return { root, pre, store, zips: new ZipComponents(path.join(root, 'installed'), store), logs };
+  return { root, pre, store, zips: new ZipComponents(path.join(root, 'installed'), store, t => logs.push(t)), logs };
 }
 
 test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组树的顶层照写的顺序，id 不合格的分组不要', () => {

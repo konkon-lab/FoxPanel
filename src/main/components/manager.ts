@@ -118,7 +118,7 @@ export class ComponentManager {
       ...(deps.packs === undefined ? {} : { packs: deps.packs }),
       ...(deps.workspace ? { workspace: true } : {}), ...(deps.extra ? { extra: deps.extra } : {}),
     });
-    this.zip = new ZipComponents(path.join(deps.userData, 'components'), this.store);
+    this.zip = new ZipComponents(path.join(deps.userData, 'components'), this.store, deps.log);
     this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'), deps.log);
     this.yarn = new Yarn({
       dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
@@ -139,6 +139,7 @@ export class ComponentManager {
       ids, dir: path.join(this.deps.userData, 'components'), project: this.yarn, log: this.deps.log,
     });
     this.yarn.prepare();
+    this.zip.discard();
     this.read();
     const s = this.deps.get();
     // 可能要排进顺序的：这次新装上的；从源码运行时是全部预装组件，和预装的组合包里不在预装列表里的组件

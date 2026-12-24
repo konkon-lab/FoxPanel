@@ -97,7 +97,7 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const zip = pack(CLOCK, false, root);
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const zips = new ZipComponents(path.join(root, 'installed'), store);
+  const zips = new ZipComponents(path.join(root, 'installed'), store, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, CLOCK_ID, true]);
   zips.install();
@@ -337,7 +337,7 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   assert.deepEqual([summary?.id, summary?.form, summary?.code], [WRIST_ID, 'panel', true]);
 
   const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const zips = new ZipComponents(path.join(root, 'installed'), store);
+  const zips = new ZipComponents(path.join(root, 'installed'), store, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, WRIST_ID, true]);
   zips.install();

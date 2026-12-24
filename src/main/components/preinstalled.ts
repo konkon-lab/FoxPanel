@@ -13,6 +13,7 @@ import type { Log } from '../logs.ts';
 import { errorText, stringMap } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
 import { loadPackage, packageIds, packDirs, readManifest, readPackage } from './package.ts';
+import { Staging } from './staging.ts';
 import type { Yarn } from './yarn.ts';
 
 const RECORD = 'preinstalled-versions.json';        // 组件项目里记「上次按哪个版本装的」的文件：包名 → 版本
@@ -93,50 +94,63 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
   const wanted = deps.project.dependencies();
   const { data, bad } = readDataFile(recordFile, deps.log);
   const record = bad ? rebuildRecord(deps.dir, units, wanted) : stringMap(data);
-  const folderOf = (name: string): string => path.join(deps.dir, NODE_MODULES, name);
+  const modules = path.join(deps.dir, NODE_MODULES);
+  const staging = new Staging(modules, deps.log);
   const added: string[] = [];
+  const replaced: string[] = [];   // 由组合包取代的包
   let changed = bad;   // 重建的记录要写回
   for (const unit of units) {
-    const dest = folderOf(unit.name);
+    const dest = path.join(modules, unit.name);
     const recorded = record[unit.name];
     const fresh = recorded === undefined;
     if (!fresh && compareVersions(unit.version, recorded) <= 0) continue;
     const listed = Object.hasOwn(wanted, unit.name);
-    const cur = readPackage(dest);
+    const cur = listed ? readPackage(dest) : null;
+    changed = true;
+    // 有记录而依赖清单中没有的为用户已卸载的包：不重新安装，只记下版本
     try {
-      // 组件目录里同 id 的文件夹删掉：预装组件只以包的形式装着，若保留该文件夹，卸载包后它会被视为仍已安装的组件
-      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
-      // 有记录而依赖清单中没有的为用户已卸载的包，不重新安装；装着的版本不比程序带的旧时不动
-      const keep = (!fresh && !listed) || (listed && cur !== null && compareVersions(unit.version, cur.version) <= 0);
-      if (!keep) {
-        // 组合包里的组件在组件项目里由其他包提供时，从 node_modules 和依赖清单中移除这些包
-        for (const other of unit.pack ? Object.keys(wanted) : []) {
-          if (other === unit.name || !packageIds(folderOf(other)).some(id => unit.ids.includes(id))) continue;
-          fs.rmSync(folderOf(other), { recursive: true, force: true });
-          delete wanted[other];
-          delete record[other];
-          changed = true;
-          deps.log(`${other} replaced by ${unit.name}`, 'info', unit.label);
-        }
+      if (cur && compareVersions(unit.version, cur.version) <= 0) {
+        // 装着的版本不比程序带的旧：保持不变。清单里写的版本和装着的不同时(换好文件夹之后、保存清单之前中断)以装着的为准
+        wanted[unit.name] = cur.version;
+      } else if (fresh || listed) {
+        // 组合包里的组件在组件项目里由其他包提供时，由组合包取代这些包
+        const others = unit.pack ? Object.keys(wanted).filter(name => name !== unit.name && packageIds(path.join(modules, name)).some(id => unit.ids.includes(id))) : [];
         // 更新组合包时，新版本中增加的组件同样计为新装上的
         const had = !listed ? [] : unit.pack ? packageIds(dest) : unit.ids;
-        fs.rmSync(dest, { recursive: true, force: true });
-        fs.cpSync(unit.src, dest, { recursive: true });
+        staging.clear();
+        fs.cpSync(unit.src, staging.fresh, { recursive: true });
+        staging.swapIn(dest);
+        for (const name of others) {
+          delete wanted[name];
+          delete record[name];
+          deps.log(`${name} replaced by ${unit.name}`, 'info', unit.label);
+        }
+        replaced.push(...others);
         wanted[unit.name] = unit.version;
         added.push(...unit.ids.filter(id => !had.includes(id)));
         deps.log(`${listed ? 'updated to' : 'installed'} ${unit.version}`, 'info', unit.label);
       }
+      // 组件目录里同 id 的文件夹删掉：预装组件只以包的形式装着，若保留该文件夹，卸载包后它会被视为仍已安装的组件
+      if (fresh) for (const id of unit.ids) fs.rmSync(path.join(deps.dir, id), { recursive: true, force: true });
+      record[unit.name] = unit.version;
     } catch (e) {
+      // 没有记录新的版本，下次启动时重试
       deps.log(`cannot install ${unit.name}: ${errorText(e)}`, 'error', unit.label);
-      continue;
     }
-    record[unit.name] = unit.version;
-    changed = true;
   }
+  staging.dispose();
   // 依赖清单在前、版本记录在后：两者之间中断时，下次按「清单里有、装着的版本不比程序带的旧」补记
   if (changed) {
     deps.project.setDependencies(Object.fromEntries(Object.entries(wanted).sort(([a], [b]) => a.localeCompare(b))));
     replaceFile(recordFile, JSON.stringify(record, null, 2) + '\n');
+  }
+  // 清单里已没有被取代的包，最后删除它们的文件夹；残留的文件夹不会被读取
+  for (const name of replaced) {
+    try {
+      fs.rmSync(path.join(modules, name), { recursive: true, force: true });
+    } catch (e) {
+      deps.log(`cannot remove ${name}: ${errorText(e)}`, 'warn');
+    }
   }
   // 默认顺序里的位置；不在里面的排最后
   const rank = (id: string): number => {

@@ -8,20 +8,22 @@ import { isComponentId } from '../../shared/manifest.ts';
 import type { ComponentPreview } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
 import { errorText } from '../../shared/util.ts';
+import type { Log } from '../logs.ts';
 import { systemProgram } from '../paths.ts';
 import { isPack, loadComponent, MANIFEST, missingFiles, NO_PACK_HERE, readManifest } from './package.ts';
+import { Staging } from './staging.ts';
 import type { ComponentStore } from './store.ts';
-
-const STAGING = '.staging';   // 组件目录下存放待确认 zip 解压内容的文件夹
 
 export class ZipComponents {
   private readonly dir: string;   // 组件目录
   private readonly catalog: Pick<ComponentStore, 'packOf' | 'broken'>;
+  private readonly staging: Staging;   // 待确认的 zip 解压在组件目录下的暂存文件夹里
   private staged: { root: string; manifest: Manifest } | null = null;
 
-  constructor(dir: string, catalog: Pick<ComponentStore, 'packOf' | 'broken'>) {
+  constructor(dir: string, catalog: Pick<ComponentStore, 'packOf' | 'broken'>, log: Log) {
     this.dir = dir;
     this.catalog = catalog;
+    this.staging = new Staging(dir, log);
   }
 
   // 组件 id 由装着的 npm 组合包提供时抛出异常：这样的组件不能再以 zip 装一份
@@ -33,9 +35,10 @@ export class ZipComponents {
   // 解压 .zip 并检查，确认后安装；component.json 可以在最外层或唯一的子文件夹里。
   // 组合包不支持以此方式安装；id 属于装着的 npm 组合包的组件也不能
   stage(zip: string): ComponentPreview {
-    this.discard();
-    const tmp = path.join(this.dir, STAGING);
+    this.staged = null;
+    const tmp = this.staging.fresh;
     try {
+      this.staging.clear();
       fs.mkdirSync(tmp, { recursive: true });
       // bsdtar 可解压 zip，不会解压出 .. 和绝对路径
       execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', tmp], { windowsHide: true });
@@ -67,20 +70,19 @@ export class ZipComponents {
     return this.staged?.manifest.id ?? null;
   }
 
+  // 放弃已选择的组件，删除暂存文件夹；启动时也调用，清除上次中断时遗留的内容
   discard(): void {
     this.staged = null;
-    fs.rmSync(path.join(this.dir, STAGING), { recursive: true, force: true });
+    this.staging.dispose();
   }
 
-  // 安装已选择的组件：删除同 id 的旧版本；返回已安装组件的清单。id 属于装着的 npm 组合包时不装
+  // 安装已选择的组件：整个文件夹替换同 id 的旧版本，失败时旧版本保持不变；返回已安装组件的清单。id 属于装着的 npm 组合包时不装
   install(): Manifest {
     const s = this.staged;
     if (!s) throw new Error('尚未选择组件');
     try {
       this.refusePacked(s.manifest.id);
-      const dest = path.join(this.dir, s.manifest.id);
-      fs.rmSync(dest, { recursive: true, force: true });
-      fs.cpSync(s.root, dest, { recursive: true });
+      this.staging.swapIn(path.join(this.dir, s.manifest.id), s.root);
       return s.manifest;
     } finally {
       this.discard();

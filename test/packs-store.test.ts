@@ -149,7 +149,7 @@ test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 z
   writePack(path.join(r.dir, 'test.folder'), { members: IDS, pkg: null });
   const s = store(r);
   s.scan([]);
-  const zips = new ZipComponents(r.dir, s);
+  const zips = new ZipComponents(r.dir, s, text => { r.logs.push(text); });
   assert.deepEqual([s.all.length, s.broken.map(b => [b.name, b.errors])], [0, [['test.folder', ['暂不支持以 zip 安装组合包']]]]);
   for (const nested of [false, true]) {
     const src = writePack(path.join(r.root, `zip-${nested}`, 'inner'), { members: IDS, pkg: null });
@@ -198,7 +198,7 @@ test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除�
   const staging = path.join(r.dir, '.staging');
   const s = store(r);
   s.scan([]);
-  const zips = new ZipComponents(r.dir, s);
+  const zips = new ZipComponents(r.dir, s, text => { r.logs.push(text); });
   // 选定时组合包尚未安装
   assert.equal(zips.stage(zip('test.tts')).ok, true);
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
@@ -352,6 +352,30 @@ test('预装的组合包取代提供同 id 的旧包：旧包从依赖清单、n
     ['test.asr', NPM, '2.0.0'], ['test.main', NPM, '2.0.0'], ['test.other', { kind: 'npm', name: old('test.other') }, '1.0.0'], ['test.tts', NPM, '2.0.0'],
   ]);
   assert.deepEqual(s.broken, []);
+});
+
+test('预装的组合包换不上时，提供同 id 的旧包保留；旧包的文件夹无法删除时已不在依赖清单里，只记警告', t => {
+  const r = rig(t);
+  const old = '@test/foxpanel-component-main';
+  single(moduleDir(r.dir, old), 'test.main', '1.0.0', old);
+  projectAt(r.dir, text => assert.fail(text)).setDependencies({ [old]: '1.0.0' });
+  writePack(path.join(r.packs, 'x'), { version: '2.0.0', members: IDS, main: 'test.main', pkg: PACK });
+  const copy = t.mock.method(fs, 'cpSync', () => { throw new Error('ENOSPC'); });
+  assert.deepEqual(preinstall(r, IDS), []);
+  copy.mock.restore();
+  assert.deepEqual([deps(r.dir), record(r.dir), fs.existsSync(moduleDir(r.dir, old))], [{ [old]: '1.0.0' }, {}, true]);
+  assert.deepEqual(r.logs, [`error x cannot install ${PACK}: ENOSPC`]);
+
+  r.logs.length = 0;
+  const remove = fs.rmSync.bind(fs);
+  const busy = t.mock.method(fs, 'rmSync', (dir: string, options: fs.RmOptions) => {
+    if (dir === moduleDir(r.dir, old)) throw new Error('EBUSY');
+    remove(dir, options);
+  });
+  assert.deepEqual(preinstall(r, IDS), IDS);
+  busy.mock.restore();
+  assert.deepEqual([deps(r.dir), record(r.dir)], [{ [PACK]: '2.0.0' }, { [PACK]: '2.0.0' }]);
+  assert.deepEqual(r.logs, [`info x ${old} replaced by ${PACK}`, 'info x installed 2.0.0', `warn  cannot remove ${old}: EBUSY`]);
 });
 
 // 仓库的响应：路径 → JSON
