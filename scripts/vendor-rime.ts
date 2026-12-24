@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchVerified, verify } from './fetch-verified.ts';
+import { fetchVerified, requestOf, verify } from './fetch-verified.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dest = path.join(root, 'vendor', 'rime');
@@ -89,7 +89,8 @@ const JMDICT_NOTICE = [
 
 // 下载一个文件；给了 sha256 就核对，对不上不写文件
 async function download(url: string, file: string, want?: string): Promise<void> {
-  const res = await fetch(url);
+  const request = requestOf(url);
+  const res = await fetch(request.url, { headers: request.headers });
   if (!res.ok) throw new Error(`下载失败 ${res.status}：${url}`);
   const data = Buffer.from(await res.arrayBuffer());
   if (want !== undefined) verify(url, data, want);

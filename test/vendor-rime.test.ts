@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchVerified, sha256, verify } from '../scripts/fetch-verified.ts';
+import { fetchVerified, requestOf, sha256, verify } from '../scripts/fetch-verified.ts';
 import { hanjaLicense, HEADERS, LIBRIME, LICENSES, luaLicense, SOURCES } from '../scripts/vendor-rime.ts';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -40,6 +40,18 @@ test('取一个小文件：下载到的核对过才写下；已经在、对得�
   await assert.rejects(fetchVerified('https://example.invalid/b', other, sha256(bytes('abd')), get), /sha256 不一致/);
   await assert.rejects(fetchVerified('https://example.invalid/b', other, want, (async () => new Response(null, { status: 404 })) as typeof fetch), { message: '下载失败：https://example.invalid/b(http 404)' });
   assert.equal(fs.existsSync(other), false);
+});
+
+test('GitHub 仓库里的文件：有令牌时经接口取并带令牌；没有令牌时原样请求；其他地址不带令牌', () => {
+  const raw = 'https://raw.githubusercontent.com/rime/librime/1.17.0/src/rime_api.h';
+  assert.deepEqual(requestOf(raw, 'x'), {
+    url: 'https://api.github.com/repos/rime/librime/contents/src/rime_api.h?ref=1.17.0',
+    headers: { accept: 'application/vnd.github.raw+json', authorization: 'Bearer x' },
+  });
+  assert.deepEqual(requestOf(raw, ''), { url: raw, headers: {} });
+  for (const url of [SOURCES.librime[0], 'https://example.invalid/raw.githubusercontent.com/a/b/c/d', 'https://raw.githubusercontent.com.example.invalid/a/b/c/d']) {
+    assert.deepEqual(requestOf(url, 'x'), { url, headers: {} });
+  }
 });
 
 test('发布包和许可证每个地址都记着 sha256', () => {

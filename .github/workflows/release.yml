@@ -74,9 +74,16 @@ jobs:
         with:
           name: notes
       - run: npm ci
+      # 以下三项从 GitHub 仓库取单个文件时带上工作流的临时令牌，请求次数计入本仓库的额度
       - run: npm run vendor:rime
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: npm run vendor:tts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: npm run vendor:ocr
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: npm run vendor:vbcable
         if: vars.BUNDLE_VBCABLE != 'false'
       - run: npm run check

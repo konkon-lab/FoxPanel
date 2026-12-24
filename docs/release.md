@@ -23,6 +23,8 @@
 
 `dist/`、`release/`、`vendor/rime/`、`vendor/tts/`、`vendor/ocr/`、`vendor/vbcable/` 不进 git。
 
+`vendor:rime`、`vendor:tts`、`vendor:ocr` 从 GitHub 仓库取单个文件(词库、许可证、字典)时，环境变量 `GITHUB_TOKEN` 有值就经 GitHub 的接口取并带上它，请求次数计入该令牌的额度；没有时直接从 `raw.githubusercontent.com` 取，GitHub 按 IP 限流，返回 429 时命令失败，稍后重新运行。令牌只发给 GitHub 的接口(`scripts/fetch-verified.ts` 的 `requestOf`)；发版工作流给这三项的是工作流的临时令牌。
+
 ## 构建
 
 `scripts/build.ts` 先清空 `dist/`，各部分同时打包(写的目录互不相交)，目标都是 `es2023`。

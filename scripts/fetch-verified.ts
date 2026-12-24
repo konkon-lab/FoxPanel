@@ -17,10 +17,22 @@ export function verify(url: string, data: Uint8Array, want: string): void {
   if (got !== want) throw new Error(`sha256 不一致：${url}\n  预期 ${want}\n  实际 ${got}`);
 }
 
+// 取 url 实际请求的地址和请求头。GitHub 仓库里的文件(raw.githubusercontent.com 的 /所有者/仓库/版本/路径)在有令牌时经 GitHub 的接口取，
+// 请求次数计入令牌的额度，不与同一 IP 上的其他请求合计；没有令牌时，以及其他地址，原样请求，不带令牌
+export function requestOf(url: string, token = process.env['GITHUB_TOKEN']): { url: string; headers: Record<string, string> } {
+  const [, repo, ref, file] = /^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(url) ?? [];
+  if (!token || !repo || !ref || !file) return { url, headers: {} };
+  return {
+    url: `https://api.github.com/repos/${repo}/contents/${file}?ref=${encodeURIComponent(ref)}`,
+    headers: { accept: 'application/vnd.github.raw+json', authorization: `Bearer ${token}` },
+  };
+}
+
 // url 的内容；获取失败(状态非 2xx、无法连接、超时)时抛出异常，附带地址和原因
 async function fetchBytes(url: string, get: typeof fetch): Promise<Buffer> {
   try {
-    const res = await get(url, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'follow' });
+    const request = requestOf(url);
+    const res = await get(request.url, { headers: request.headers, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'follow' });
     if (!res.ok) throw new Error(`http ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   } catch (e) {
