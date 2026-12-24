@@ -22,19 +22,7 @@ export class MirrorError extends Error {
   }
 }
 
-export interface Eyes {
-  // 一只眼睛的视锥
-  frustum(eye: Eye): EyeFrustum;
-  // 眼睛相对头显的变换；SteamVR 给的不是刚体变换时抛出
-  eyeToHead(eye: Eye): Mat34;
-  // 一只眼睛的图像：device 是 D3D11 设备的指针，返回这个设备上的着色器资源视图(ID3D11ShaderResourceView 的指针)，
-  // 使用后交由 releaseMirror 释放；获取失败时抛出 MirrorError
-  mirror(eye: Eye, device: unknown): unknown;
-  // 释放 mirror 返回的视图
-  releaseMirror(view: unknown): void;
-}
-
-export class EyeSource implements Eyes {
+export class EyeSource {
   private readonly projection: (eye: number, left: number[], right: number[], top: number[], bottom: number[]) => void;
   private readonly head: (eye: number) => unknown;
   private readonly take: (eye: number, device: unknown, view: unknown[]) => number;
@@ -48,6 +36,7 @@ export class EyeSource implements Eyes {
     this.give = tables.compositor.fn('ReleaseMirrorTextureD3D11');
   }
 
+  // 一只眼睛的视锥
   frustum(eye: Eye): EyeFrustum {
     const left = [0];
     const right = [0];
@@ -57,12 +46,15 @@ export class EyeSource implements Eyes {
     return { left: left[0] ?? 0, right: right[0] ?? 0, top: top[0] ?? 0, bottom: bottom[0] ?? 0 };
   }
 
+  // 眼睛相对头显的变换；SteamVR 给的不是刚体变换时抛出
   eyeToHead(eye: Eye): Mat34 {
     const mat = matrixOf(this.head(eye));
     if (!mat) throw new Error(`眼睛 ${eye} 相对头显的变换不是刚体变换`);
     return mat;
   }
 
+  // 一只眼睛的图像：device 是 D3D11 设备的指针，返回这个设备上的着色器资源视图(ID3D11ShaderResourceView 的指针)，
+  // 使用后交由 releaseMirror 释放；获取失败时抛出 MirrorError
   mirror(eye: Eye, device: unknown): unknown {
     const view: unknown[] = [null];
     const code = this.take(eye, device, view);
@@ -70,6 +62,7 @@ export class EyeSource implements Eyes {
     return view[0];
   }
 
+  // 释放 mirror 返回的视图
   releaseMirror(view: unknown): void {
     this.give(view);
   }

@@ -287,7 +287,7 @@ export class Runtime {
     for (const w of merged.warnings) this.warnOnce(w.component, w.text);
     let changed = false;
     try {
-      changed = writeMerged(this.actionsDir, merged).changed;
+      changed = writeMerged(this.actionsDir, merged);
     } catch (e) {
       this.log('', `cannot write the action manifest: ${errorText(e)}`, 'error');
     }

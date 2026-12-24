@@ -81,7 +81,7 @@ export class FakeHeap {
 
 const NO_DEVICE = 0xffffffff;   // k_unTrackedDeviceIndexInvalid
 export const FAKE_MODEL = 'fake_controller';
-export const KEY_IN_USE = 17;
+const KEY_IN_USE = 17;          // 建悬浮窗口时键已被占用的错误码
 
 // 一个悬浮窗口
 export interface FakeOverlay {
@@ -121,7 +121,7 @@ export class FakeVr extends Recorder implements Vr {
   base: Mat34 | null = IDENTITY;   // 原始空间到站立空间的变换；null = 读不到
   menu = false;
   syncError = 0;                 // waitSync 的返回值
-  manifestError = 0;
+  manifestError = 0;             // setManifest 的返回值
   closed = false;
   readonly apps = new Set<string>();             // 登记过的应用键
   // 建悬浮窗口时报「键已被占用」的键：在之前的线程里建过、没销毁
@@ -134,7 +134,7 @@ export class FakeVr extends Recorder implements Vr {
   live: { standing: Mat34; bounds: Quad[] } = { standing: IDENTITY, bounds: [] };
   working: { standing: Mat34; bounds: Quad[] } | null = null;
   previewing = false;
-  commitOk = true;
+  commitOk = true;                                // commit 的返回值；为假时不写
   readonly eyeViews = new Set<unknown>();         // 还没还的镜像纹理
   mirrorCode = 0;                                 // 不为 0 时取镜像纹理抛出 FakeMirrorError
 

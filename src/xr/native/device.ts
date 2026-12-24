@@ -97,8 +97,6 @@ function adapterByLuid(luid: bigint): unknown {
   return Number(hr) >= 0 ? adapter[0] : null;
 }
 
-let closeFn: ((h: bigint) => boolean) | null = null;
-
 export class D3D {
   private readonly device: Com<DeviceMethod>;
   private readonly ctx: Com<ContextMethod>;
@@ -171,12 +169,6 @@ export class D3D {
   dispose(): void {
     this.ctx.call('Release', RELEASE);
     this.device.call('Release', RELEASE);
-  }
-
-  // 关掉宿主复制进来的 NT 句柄
-  closeHandle(handle: bigint): void {
-    closeFn ??= loadLib('kernel32.dll').func('bool __stdcall CloseHandle(uint64 h)') as (h: bigint) => boolean;
-    closeFn(handle);
   }
 
   // 设备的指针(ID3D11Device1)，供需要在该设备上创建资源的原生接口使用

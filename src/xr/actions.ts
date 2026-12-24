@@ -140,8 +140,8 @@ export function readFragment(component: string, dir: string): Fragment | null {
   return { component, actions: JSON.parse(fs.readFileSync(file, 'utf8')) as unknown, bindings };
 }
 
-// 写到 dir(数据文件夹的 xr/)：actions.json 和各种手柄的绑定文件，多出的旧绑定文件删掉。返回 actions.json 的路径和内容变了没有
-export function writeMerged(dir: string, merged: Merged): { file: string; changed: boolean } {
+// 写到 dir(数据文件夹的 xr/)：actions.json 和各种手柄的绑定文件，多出的旧绑定文件删掉。返回内容变了没有
+export function writeMerged(dir: string, merged: Merged): boolean {
   fs.mkdirSync(dir, { recursive: true });
   let changed = false;
   const put = (name: string, value: unknown): void => {
@@ -160,5 +160,5 @@ export function writeMerged(dir: string, merged: Merged): { file: string; change
       changed = true;
     }
   }
-  return { file: path.join(dir, 'actions.json'), changed };
+  return changed;
 }

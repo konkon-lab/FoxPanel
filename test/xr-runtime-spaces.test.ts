@@ -15,7 +15,7 @@ test('锚定空间：没定基准时就是站立空间；定了以后放的位�
   vr.base = SHIFT;
   const spaces = new Spaces(() => {}, { id: 0n, base: null });
   spaces.update(vr);
-  assert.equal(spaces.anchored, false, '头显没有姿态');
+  assert.equal(spaces.revision, 0, '头显没有姿态时不定基准');
   assert.deepEqual(spaces.native('anchored', SPOT), { origin: 'standing', mat: SPOT });
   vr.setPose(0, HEAD);
   const poses = spaces.update(vr);
@@ -45,7 +45,7 @@ test('锚定空间的基准跨连接沿用(追踪空间没变)；SteamVR 退出�
   vr.base = null;
   const again = new Spaces(t => logs.push(t), kept);
   again.update(vr);
-  assert.ok(again.anchored);
+  assert.equal(again.native('anchored', SPOT).origin, 'raw');
   assert.match(logs[1] ?? '', /from last connection/);
   again.quit();
   assert.equal(kept.base, null);

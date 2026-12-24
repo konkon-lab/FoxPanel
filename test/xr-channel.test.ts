@@ -78,9 +78,8 @@ test('环形队列：按顺序读出、回绕、放不下时拒绝而不覆盖',
   let n = 0;
   while (w.push(bytes(1000))) n++;
   assert.ok(n > 200 && n < 262);
-  assert.ok(r.pending);
   assert.equal(r.drain(buf, () => undefined), n);
-  assert.equal(r.pending, false);
+  assert.equal(r.drain(buf, () => assert.fail()), 0);
   assert.equal(w.push(new Uint8Array(EVENTS_BYTES)), false);
 });
 
@@ -91,7 +90,7 @@ test('环形队列：长度被改坏时丢掉剩下的并报告', () => {
   ring.push(bytes(8));
   mem.setU32(at.commands + 128, 0x7fffffff);
   assert.equal(ring.drain({ bytes: new Uint8Array(8) }, () => assert.fail()), -1);
-  assert.equal(ring.pending, false);
+  assert.equal(ring.drain({ bytes: new Uint8Array(8) }, () => assert.fail()), 0);
 });
 
 test('心跳：组件写、运行时读', () => {

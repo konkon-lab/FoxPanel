@@ -299,6 +299,24 @@ test('指令：游玩空间读、预览、写入、还原；组件放掉时还�
   assert.deepEqual(vr.live.standing, moved.standing);
 });
 
+test('指令：SteamVR 没有写入游玩空间时，结果的 ok 为假，预览保持，组件释放取用时还原', () => {
+  const r = rig();
+  const a = r.acquire('a.one');
+  const vr = r.backend.vr;
+  assert.ok(vr);
+  vr.commitOk = false;
+  const { standing } = vr.live;
+  a.drain();
+  a.send({ kind: 'preview', room: { standing: [1, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 0], bounds: [] } });
+  a.send({ kind: 'commit', request: 1 });
+  r.frame();
+  assert.deepEqual(a.drain(), [{ kind: 'commit', request: 1, ok: false }]);
+  assert.equal(vr.previewing, true);
+  assert.deepEqual(vr.live.standing, standing);
+  r.release('a.one');
+  assert.deepEqual([vr.previewing, vr.working], [false, null]);
+});
+
 test('指令：组件预览着游玩空间时断开，断开前还原；revert 之后不再兜底', () => {
   const r = rig();
   const a = r.acquire('a.one');
@@ -567,6 +585,14 @@ test('应用身份：写 xr/app.vrmanifest；没登记过时登记并设随 Stea
   // 两次连接的调用记在同一处
   assert.deepEqual(r.backend.vr?.args('addManifest'), [[file], [file]]);
   assert.deepEqual(r.backend.vr?.args('autoLaunch'), [[APP_KEY]]);
+});
+
+test('动作清单：SteamVR 返回错误码时记一行，连接保持', () => {
+  const r = rig();
+  r.backend.setup = vr => { vr.manifestError = 5; };
+  r.acquire('a.one');
+  assert.ok(r.runtime.live);
+  assert.deepEqual(r.logs('warn'), ['action manifest failed: 5']);
 });
 
 test('动作清单：装着的组件变了、清单变了时断开并马上重连，连接后先设动作清单；没变时不断开', () => {

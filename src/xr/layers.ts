@@ -192,7 +192,6 @@ export interface LayerFrame {
 // (宽度、上下次序为 NaN，显示范围、旗标为 null)，第一次核对时都设一遍
 interface Overlay {
   handle: Handle;
-  key: string;
   shown: boolean;
   width: number;
   sort: number;
@@ -248,10 +247,9 @@ export class LayerSet {
     const had = this.overlays.get(layer.key);
     if (had) return had;
     if (this.broken.has(layer.key)) return null;
-    const key = overlayKey(this.appKey, this.component, layer.key);
     try {
-      const handle = f.vr.overlay(key, (layer.name ?? layer.key).slice(0, NAME_CHARS));
-      const o: Overlay = { handle, key, shown: false, width: Number.NaN, sort: Number.NaN, bounds: null, premultiplied: null, placed: '', content: null, failed: '' };
+      const handle = f.vr.overlay(overlayKey(this.appKey, this.component, layer.key), (layer.name ?? layer.key).slice(0, NAME_CHARS));
+      const o: Overlay = { handle, shown: false, width: Number.NaN, sort: Number.NaN, bounds: null, premultiplied: null, placed: '', content: null, failed: '' };
       this.overlays.set(layer.key, o);
       return o;
     } catch (e) {

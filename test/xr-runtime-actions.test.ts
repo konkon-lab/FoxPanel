@@ -59,10 +59,10 @@ test('动作清单的文件：读组件包的 vr/ 文件夹；写到数据文件
   assert.equal(readFragment('b.none', path.join(root, 'nothing')), null);
   const out = path.join(root, 'xr');
   const merged = mergeActions(got ? [got] : [], APP_KEY);
-  assert.equal(writeMerged(out, merged).changed, true);
-  assert.equal(writeMerged(out, merged).changed, false);
+  assert.equal(writeMerged(out, merged), true);
+  assert.equal(writeMerged(out, merged), false);
   assert.ok(fs.existsSync(path.join(out, 'bindings_knuckles.json')));
-  assert.equal(writeMerged(out, mergeActions([], APP_KEY)).changed, true);
+  assert.equal(writeMerged(out, mergeActions([], APP_KEY)), true);
   assert.deepEqual(fs.readdirSync(out), ['actions.json']);
 });
 

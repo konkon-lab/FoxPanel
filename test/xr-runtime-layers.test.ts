@@ -237,6 +237,28 @@ test('建不出来的悬浮窗口记一行，期望状态变了再试', () => {
   assert.equal(vr.find(`${APP_KEY}:a.one:main`)?.meters, 0.625);
 });
 
+test('SteamVR 没有执行显示、隐藏时，快照里报实际的情况，之后每帧再试', () => {
+  const r = rig();
+  const key = `${APP_KEY}:a.one:main`;
+  r.backend.setup = vr => { vr.stuck.add(key); };
+  const a = r.acquire('a.one');
+  const vr = r.backend.vr;
+  assert.ok(vr);
+  const shown = (): unknown[] => {
+    r.frame();
+    return [vr.find(key)?.visible, a.frame()?.layers['main']?.shown];
+  };
+  a.desire({ layers: [panel()] });
+  assert.deepEqual(shown(), [false, false]);
+  vr.stuck.clear();
+  assert.deepEqual(shown(), [true, true]);
+  vr.stuck.add(key);
+  a.desire({ layers: [panel({ shown: false })] });
+  assert.deepEqual(shown(), [true, true]);
+  vr.stuck.clear();
+  assert.deepEqual(shown(), [false, false]);
+});
+
 test('锚定空间：头显姿态有效那一帧定基准(取 SteamVR 给的变换)，放在锚定空间的悬浮窗口按原始空间交给 SteamVR；基准变了重新放', () => {
   forgetSpace();
   const r = rig();

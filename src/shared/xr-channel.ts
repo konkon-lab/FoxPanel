@@ -190,11 +190,6 @@ export class Ring {
     }
     return n;
   }
-
-  // 有没有没读的
-  get pending(): boolean {
-    return this.head !== this.tail;
-  }
 }
 
 const align8 = (n: number): number => Math.ceil(n / 8) * 8;

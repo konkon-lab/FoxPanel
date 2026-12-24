@@ -113,9 +113,4 @@ export class Spaces {
     if (space === 'anchored' && this.toRaw) return { origin: 'raw', source: applyPoint(this.toRaw, source), dir: applyDir(this.toRaw, dir) };
     return { origin: 'standing', source, dir };
   }
-
-  // 定没定基准
-  get anchored(): boolean {
-    return this.base !== null;
-  }
 }
