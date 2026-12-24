@@ -9,6 +9,7 @@ import path from 'node:path';
 import { PART } from '../components/_shared/download.ts';
 import { faultOf, LowSpace, readFault } from '../components/_shared/fault.ts';
 import { bytesOf, fileAt, hasBytes, Library, type ModelFile } from '../components/_shared/model-library.ts';
+import { readLibrary, readModelsOp } from '../components/_shared/pack-state.ts';
 
 const GB = 1024 ** 3;
 const SOURCES = ['https://one.test/models', 'https://two.test/models'];
@@ -218,6 +219,39 @@ test('删除一组时保留另一组的文件，另一组正在下载时亦然�
   busy.library.cancel();
   await running;
   assert.deepEqual(fs.readdirSync(dir).sort(), [`${A.name}${PART}`, SHARED.name].sort());
+});
+
+test('状态：各组按次序给出进度，附正在下载的组和失败的原因；状态栏项显示正在下载的组的百分比，没有下载时为空', async t => {
+  const dir = tempDir(t);
+  put(dir, B.name);
+  put(dir, SHARED.name);
+  put(dir, `${A.name}${PART}`, 'aaa');
+  const l = libraryIn(dir, { free: 1 });
+  const first = { pack: 'first', total: 16, have: 7, ready: false, removable: true };
+  const second = { pack: 'second', total: 12, have: 12, ready: true, removable: true };
+  assert.deepEqual([l.library.state(), l.library.status('甲')], [{ packs: [first, second], downloading: null, downloadFault: null }, null]);
+  const running = l.library.download('first');
+  // 正在下载的组不可删除；7 / 16 字节向下取整
+  assert.deepEqual(l.library.state(), { packs: [{ ...first, removable: false }, second], downloading: 'first', downloadFault: null });
+  assert.deepEqual(l.library.status('甲'), { led: 'wait', label: '甲', value: '43%' });
+  await running;
+  assert.deepEqual([l.library.state().downloading, l.library.state().downloadFault?.kind, l.library.status('甲')], [null, 'disk', null]);
+});
+
+test('状态和操作的收窄：合格的原样使用，组名、字节数、原因有一项不对时整份不采用', () => {
+  const isPack = (v: unknown): v is 'first' | 'second' => v === 'first' || v === 'second';
+  const pack = { pack: 'first', total: 16, have: 7, ready: false, removable: true };
+  const state = { packs: [pack, { ...pack, pack: 'second' }], downloading: 'first', downloadFault: { kind: 'other', text: 'x' } };
+  assert.deepEqual(readLibrary(state, isPack), state);
+  const idle = { packs: [], downloading: null, downloadFault: null };
+  assert.deepEqual(readLibrary(idle, isPack), idle);
+  const packs = [{ ...pack, pack: 'third' }, { ...pack, have: -1 }, { ...pack, total: 1.5 }, { ...pack, ready: 1 }, { ...pack, removable: undefined }, null];
+  for (const bad of [null, {}, ...packs.map(p => ({ ...state, packs: [pack, p] })), { ...state, downloading: 'third' }, { ...state, downloadFault: { kind: 'memory', free: 1, need: 2 } }]) {
+    assert.equal(readLibrary(bad, isPack), null, JSON.stringify(bad));
+  }
+
+  for (const op of [{ action: 'cancel' }, { action: 'download', pack: 'first' }, { action: 'remove', pack: 'second' }]) assert.deepEqual(readModelsOp(op, isPack), op);
+  for (const bad of [null, {}, { action: 'download' }, { action: 'remove', pack: 'third' }, { action: 'format', pack: 'first' }]) assert.equal(readModelsOp(bad, isPack), null);
 });
 
 test('失败的原因：磁盘、显存空间不足时包含剩余和所需字节数，其他情况为错误文字；没有失败时为 null，收到的格式不对或不是该类空间时为 undefined', () => {

@@ -345,8 +345,9 @@ test('加载：取用 VR 运行时(站立空间的姿态、眼睛图像)，第�
   await settle();
   assert.deepEqual(r.xr.options, [{ spaces: ['standing'], eyes: true }]);
   const s = r.state();
-  assert.deepEqual([s.connected, s.shot.phase, s.reader, s.downloading, s.downloadFault, s.engineFault, s.prompt, s.promptIsDefault], [true, 'idle', 'standard', null, null, null, DEFAULT_PROMPT, true]);
-  assert.deepEqual(s.packs.map(p => [p.pack, p.ready]), PACKS.map(pack => [pack, pack === 'standard']));
+  assert.deepEqual([s.connected, s.shot.phase, s.reader, s.engineFault, s.prompt, s.promptIsDefault], [true, 'idle', 'standard', null, DEFAULT_PROMPT, true]);
+  assert.deepEqual([s.library.downloading, s.library.downloadFault], [null, null]);
+  assert.deepEqual(s.library.packs.map(p => [p.pack, p.ready]), PACKS.map(pack => [pack, pack === 'standard']));
   assert.deepEqual(s.translator, { id: OTHER, name: null, prompt: true });
   assert.deepEqual([r.xr.handle.layer(SHEET_KEY), r.opened, r.setups], [undefined, [], []]);
   await r.finish();
@@ -684,8 +685,8 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
   const file = path.join(r.modelDir, READERS.standard.rec.name);
   assert.deepEqual([r.posts.map(m => m.kind), fs.existsSync(file)], [['read', 'unload', 'unload'], true]);
   r.answer({ kind: 'unloaded' });
-  await until('删掉模型文件', () => !fs.existsSync(file) && !r.state().packs.some(p => p.ready));
-  assert.deepEqual([fs.existsSync(file), r.state().packs.find(p => p.pack === 'standard')?.ready], [false, false]);
+  await until('删掉模型文件', () => !fs.existsSync(file) && !r.state().library.packs.some(p => p.ready));
+  assert.deepEqual([fs.existsSync(file), r.state().library.packs.find(p => p.pack === 'standard')?.ready], [false, false]);
   for (const bad of [null, { action: 'remove', pack: 'latin' }, { action: 'burn' }]) r.emit(MODELS, bad);
   const closing = r.dispose();
   await settle();
@@ -730,8 +731,8 @@ test('模型文件：下载时状态栏显示组件的名字和百分比；失�
   const r = rig(t, { models: false });
   await settle();
   r.emit(MODELS, { action: 'download', pack: 'korean' });
-  await until('下载失败', () => r.state().downloadFault !== null && r.state().downloading === null);
-  assert.deepEqual([r.state().downloadFault?.kind, r.state().downloading], ['other', null]);
+  await until('下载失败', () => r.state().library.downloadFault !== null && r.state().library.downloading === null);
+  assert.deepEqual([r.state().library.downloadFault?.kind, r.state().library.downloading], ['other', null]);
   assert.deepEqual([r.statuses.find(s => s !== null), r.statuses.at(-1)], [{ led: 'wait', label: OWN.name, value: '0%' }, null]);
   await r.finish();
 });

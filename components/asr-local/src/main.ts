@@ -4,16 +4,16 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
-import { faultOf } from '../../_shared/fault.ts';
+import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { ownName } from '../../_shared/own-name.ts';
+import { readModelsOp } from '../../_shared/pack-state.ts';
 import { NOT_LISTENING, serveRecognizer } from '../../_shared/recognition.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
-import { MODELS, readModels } from './channels.ts';
+import { MODELS } from './channels.ts';
 import { connect, type EnginePort, type Link } from './client.ts';
-import { MODELS_FOLDER, PACKS, threadsOf, tierOf, TIERS, type Tier } from './models.ts';
+import { isTier, MODELS_FOLDER, PACKS, threadsOf, tierOf, type Tier } from './models.ts';
 import type { Setup } from './protocol.ts';
 import type { LocalState } from './state.ts';
 
@@ -42,21 +42,11 @@ export function localRecognizer(deps: Deps): { name: string; apply(ctx: MainCont
       const changed = (): void => {
         if (closed) return;
         ctx.state.set(state());
-        ctx.status.set(status());
+        ctx.status.set(library.status(title));
       };
       const library = new Library({ dir, packs: deps.packs, fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed });
 
-      const state = (): LocalState => ({
-        tier, packs: TIERS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading,
-        downloadFault: library.error && faultOf('disk', library.error), engineFault: port?.fault ?? null,
-      });
-
-      // 状态栏的一项：下载的进度
-      const status = (): StatusItem | null => {
-        if (!library.downloading) return null;
-        const { total, have } = library.progress(library.downloading);
-        return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
-      };
+      const state = (): LocalState => ({ tier, library: library.state(), engineFault: port?.fault ?? null });
 
       // 所选档位的文件齐全而线程未启动时启动线程
       const start = (): void => {
@@ -99,7 +89,7 @@ export function localRecognizer(deps: Deps): { name: string; apply(ctx: MainCont
         return NOT_LISTENING;
       });
       ctx.bus.on(MODELS, v => {
-        const op = readModels(v);
+        const op = readModelsOp(v, isTier);
         if (op?.action === 'cancel') library.cancel();
         if (op?.action === 'download') void fetched(() => library.download(op.pack));
         if (op?.action === 'remove') {

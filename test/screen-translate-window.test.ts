@@ -24,8 +24,8 @@ const MANIFEST = parseManifest(JSON.parse(fs.readFileSync(path.join(DIR, 'compon
 
 const STATE_OK: Shared = {
   connected: true, shot: IDLE_SHOT, reader: 'standard',
-  packs: PACKS.map(pack => ({ pack, total: 10, have: 0, ready: false, removable: false })),
-  downloading: null, downloadFault: null, engineFault: null, prompt: DEFAULT_PROMPT, promptIsDefault: true,
+  library: { packs: PACKS.map(pack => ({ pack, total: 10, have: 0, ready: false, removable: false })), downloading: null, downloadFault: null },
+  engineFault: null, prompt: DEFAULT_PROMPT, promptIsDefault: true,
   translator: { id: null, name: null, prompt: null },
 };
 
@@ -44,7 +44,7 @@ test('主窗口部分：读本组件的状态，校验通过后才采用；操�
   assert.deepEqual([view.SELF, sent, view.local.value], [APP, [], null]);
   listener(STATE_OK);
   listener({ ...STATE_OK, reader: 'latin' });
-  listener({ packs: 'x' });
+  listener({ library: 'x' });
   assert.deepEqual(view.local.value, STATE_OK);
   listener({ ...STATE_OK, translator: { id: 'x.mt', name: { en: 'X' }, prompt: false } });
   assert.deepEqual(view.local.value?.translator, { id: 'x.mt', name: { en: 'X' }, prompt: false });

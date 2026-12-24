@@ -1,8 +1,7 @@
-// 主进程部分发给结果面板和主窗口部分的状态：格式和收到之后的收窄。多端共用，本模块不依赖 Node。
+// 主进程部分经 ctx.state 发布、结果面板和主窗口部分读取的状态：格式和读取时的收窄。多端共用，本模块不依赖 Node。
 
 import type { Text } from '@konkon-lab/foxpanel-sdk';
-import { readFault, type Fault } from '../../_shared/fault.ts';
-import { readPacks, type PackState } from '../../_shared/pack-state.ts';
+import { readLibrary, type LibraryState } from '../../_shared/pack-state.ts';
 import { isObject, isText } from '../../_shared/util.ts';
 import { PACKS, type Pack } from './ocr-models.ts';
 
@@ -53,9 +52,7 @@ export interface Shared {
   connected: boolean;                    // 已连接 SteamVR
   shot: ShotState;
   reader: Pack;                          // 设置中选定的识别模型组
-  packs: PackState<Pack>[];
-  downloading: Pack | null;
-  downloadFault: Fault<'disk'> | null;   // 最近一次下载失败的原因
+  library: LibraryState<Pack>;           // 模型文件
   engineFault: string | null;            // 识别用的运行库不能用的原因；能用时为 null
   prompt: string;                        // 当前使用的提示词
   promptIsDefault: boolean;              // 当前使用的是默认提示词
@@ -92,15 +89,14 @@ function readTranslator(v: unknown): TranslatorInfo | null {
   return { id, name, prompt };
 }
 
-// 总线上收到的状态；有一项格式不对时为 null
+// 读到的状态；有一项格式不对时为 null
 export function readState(v: unknown): Shared | null {
   if (!isObject(v)) return null;
-  const { connected, reader, downloading, engineFault, prompt, promptIsDefault } = v;
+  const { connected, reader, engineFault, prompt, promptIsDefault } = v;
   const shot = readShot(v['shot']);
-  const packs = readPacks(v['packs'], isPack);
-  const downloadFault = readFault('disk', v['downloadFault']);
+  const library = readLibrary(v['library'], isPack);
   const translator = readTranslator(v['translator']);
-  if (typeof connected !== 'boolean' || !shot || !isPack(reader) || !packs || downloadFault === undefined || !translator) return null;
-  if ((downloading !== null && !isPack(downloading)) || !textOrNull(engineFault) || typeof prompt !== 'string' || typeof promptIsDefault !== 'boolean') return null;
-  return { connected, shot, reader, packs, downloading, downloadFault, engineFault, prompt, promptIsDefault, translator };
+  if (typeof connected !== 'boolean' || !shot || !isPack(reader) || !library || !translator) return null;
+  if (!textOrNull(engineFault) || typeof prompt !== 'string' || typeof promptIsDefault !== 'boolean') return null;
+  return { connected, shot, reader, library, engineFault, prompt, promptIsDefault, translator };
 }

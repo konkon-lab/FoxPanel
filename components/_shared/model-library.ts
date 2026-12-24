@@ -3,9 +3,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { StorageService } from '@konkon-lab/foxpanel-sdk';
+import type { StatusItem, StorageService, Text } from '@konkon-lab/foxpanel-sdk';
 import { discard, download, partial, type Wanted } from './download.ts';
-import { LowSpace } from './fault.ts';
+import { faultOf, LowSpace } from './fault.ts';
+import { percentOf, type LibraryState, type PackProgress } from './pack-state.ts';
 import { errorText, isObject } from './util.ts';
 
 const REPORT_MS = 500;               // 下载进度的最短上报间隔(毫秒)
@@ -35,14 +36,6 @@ export const bytesOf = (files: readonly ModelFile[]): number => files.reduce((su
 export async function freeSpace(dir: string): Promise<number> {
   const s = await fs.promises.statfs(dir);
   return s.bavail * s.bsize;
-}
-
-// 一组的进度：total 是全部文件的字节数，have 是已经下到的
-export interface PackProgress {
-  total: number;
-  have: number;
-  ready: boolean;
-  removable: boolean;   // 磁盘上存在仅属于本组的文件(已完成或未完成的下载)，可删除
 }
 
 export interface LibraryDeps<P extends string> {
@@ -96,6 +89,19 @@ export class Library<P extends string> {
     const total = bytesOf(this.deps.packs[pack]);
     const missing = this.missing(pack);
     return { total, have: total - bytesOf(missing) + this.half(missing), ready: missing.length === 0, removable: this.downloading !== pack && this.own(pack).some(f => this.onDisk(f)) };
+  }
+
+  // 交给主窗口部分的状态；各组的次序同 deps.packs
+  state(): LibraryState<P> {
+    const { downloading, error } = this;
+    const packs = (Object.keys(this.deps.packs) as P[]).map(pack => ({ pack, ...this.progress(pack) }));
+    return { packs, downloading, downloadFault: error && faultOf('disk', error) };
+  }
+
+  // 状态栏的一项：名字是 label，值是正在下载的一组的百分比；没有下载时为 null
+  status(label: Text): StatusItem | null {
+    if (this.downloading === null) return null;
+    return { led: 'wait', label, value: `${percentOf(this.progress(this.downloading))}%` };
   }
 
   // 一组里只有它自己用的文件：其他组已完成或正在下载时，与其共用的文件(按文件名)不计入

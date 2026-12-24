@@ -4,7 +4,7 @@
 import { computed } from 'vue';
 import ModelFiles from '../../_shared/window/ModelFiles.vue';
 import { t } from './i18n.ts';
-import { isTier, type Tier } from './models.ts';
+import type { Tier } from './models.ts';
 import { act, local, SELF } from './view.ts';
 
 const props = defineProps<{ id: string }>();
@@ -21,20 +21,15 @@ const state = computed(() => (props.id === SELF ? local.value : null));
 const packs = computed(() => {
   const s = state.value;
   if (!s) return [];
-  const chosen = s.packs.filter(p => p.pack === s.tier);
-  return [...chosen, ...s.packs.filter(p => p.pack !== s.tier)].map(p => ({
-    id: p.pack, title: t(NAMES[p.pack].title), desc: t(NAMES[p.pack].desc), total: p.total, have: p.have, ready: p.ready, removable: p.removable,
-  }));
+  const all = s.library.packs;
+  return [...all.filter(p => p.pack === s.tier), ...all.filter(p => p.pack !== s.tier)]
+    .map(p => ({ ...p, title: t(NAMES[p.pack].title), desc: t(NAMES[p.pack].desc) }));
 });
 const engineFault = computed(() => (state.value?.engineFault ? t('al.engineFault', { text: state.value.engineFault }) : ''));
-function send(action: 'download' | 'remove', pack: string): void {
-  if (isTier(pack)) act({ action, pack });
-}
 </script>
 
 <template>
   <model-files
-    v-if="state" :packs="packs" :downloading="state.downloading" :fault="state.downloadFault" :engine-fault="engineFault"
-    @download="pack => send('download', pack)" @cancel="act({ action: 'cancel' })" @remove="pack => send('remove', pack)"
+    v-if="state" :packs="packs" :downloading="state.library.downloading" :fault="state.library.downloadFault" :engine-fault="engineFault" @op="act"
   />
 </template>

@@ -265,13 +265,13 @@ test('提前加载：选中了它、并且有开着的组件用合成服务时�
 
 test('模型文件：下载的进度和失败的原因在状态里，状态栏显示组件的名字和百分比；删除前释放已加载的模型组，其他模型组不受影响', async t => {
   const m = await mount(t, { have: ['design'] });
-  assert.deepEqual(m.state().packs.map(p => [p.pack, p.ready]), [['speak', false], ['design', true]]);
+  assert.deepEqual(m.state().library.packs.map(p => [p.pack, p.ready]), [['speak', false], ['design', true]]);
   m.tell(MODELS, { action: 'download', pack: 'speak' });
-  await until(() => m.state().downloading === 'speak');
+  await until(() => m.state().library.downloading === 'speak');
   assert.match(m.status?.value ?? '', /^\d+%$/);
   assert.deepEqual(m.status?.label, NAME);
-  await until(() => m.state().downloading === null);
-  assert.equal(m.state().downloadFault?.kind, 'other');
+  await until(() => m.state().library.downloading === null);
+  assert.equal(m.state().library.downloadFault?.kind, 'other');
   const { asked } = m;
   assert.ok(asked > 0);
   for (const bad of [null, { action: 'download' }, { action: 'download', pack: 'x' }, { action: 'x', pack: 'speak' }]) m.tell(MODELS, bad);
@@ -281,10 +281,10 @@ test('模型文件：下载的进度和失败的原因在状态里，状态栏�
   const full = await mount(t);
   await full.synth('你好');
   full.tell(MODELS, { action: 'remove', pack: 'design' });
-  await until(() => full.state().packs[1]?.ready === false);
+  await until(() => full.state().library.packs[1]?.ready === false);
   assert.deepEqual(full.closes, []);
   full.tell(MODELS, { action: 'remove', pack: 'speak' });
-  await until(() => full.state().packs[0]?.ready === false);
+  await until(() => full.state().library.packs[0]?.ready === false);
   assert.deepEqual([full.closes, fs.readdirSync(full.models)], [['base'], []]);
 });
 
@@ -292,10 +292,10 @@ test('模型文件：删除一组后清除它加载失败的原因，删除另�
   const full = await mount(t, { vram: 14 });
   await assert.rejects(full.synth('你好'), /not enough GPU memory/);
   full.tell(MODELS, { action: 'remove', pack: 'design' });
-  await until(() => full.state().packs[1]?.ready === false);
+  await until(() => full.state().library.packs[1]?.ready === false);
   assert.equal(full.state().engineFault?.pack, 'speak');
   full.tell(MODELS, { action: 'remove', pack: 'speak' });
-  await until(() => full.state().packs[0]?.ready === false);
+  await until(() => full.state().library.packs[0]?.ready === false);
   assert.equal(full.state().engineFault, null);
 
   let finish = (): void => undefined;
@@ -453,9 +453,9 @@ test('设置和状态的收窄：不认识的大小按标准，闲置时间不�
   assert.throws(() => folderSetting('models', data), /the model folder has to be a full path: models/);
   await assert.rejects(mount(t, { config: { folder: 'models' } }), /full path/);
   const m = await mount(t, { config: { size: '0.6b' } });
-  assert.deepEqual([m.state().size, m.state().packs.map(p => p.ready)], ['0.6b', [true, true]]);
-  assert.deepEqual([readState({ ...m.state(), packs: 3 }), readState({ ...m.state(), size: '3b' }), readState(null)], [null, null, null]);
+  assert.deepEqual([m.state().size, m.state().library.packs.map(p => p.ready)], ['0.6b', [true, true]]);
+  assert.deepEqual([readState({ ...m.state(), library: null }), readState({ ...m.state(), size: '3b' }), readState(null)], [null, null, null]);
   // 完整路径的文件夹：模型从那里找
   const elsewhere = await mount(t, { config: { folder: tempDir(t) } });
-  assert.deepEqual(elsewhere.state().packs.map(p => p.have), [0, 0]);
+  assert.deepEqual(elsewhere.state().library.packs.map(p => p.have), [0, 0]);
 });

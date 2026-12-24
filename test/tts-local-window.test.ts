@@ -29,17 +29,17 @@ test('主窗口部分：读本组件的状态，校验通过后才更新，不�
   });
   assert.deepEqual([sent, view.local.value], [[], null]);
   const state: LocalState = {
-    size: '1.7b', packs: PACKS.map(pack => ({ pack, total: 2, have: 1, ready: false, removable: true })), downloading: 'speak', downloadFault: null, loading: false, engineFault: null,
+    size: '1.7b', library: { packs: PACKS.map(pack => ({ pack, total: 2, have: 1, ready: false, removable: true })), downloading: 'speak', downloadFault: null },
+    loading: false, engineFault: null,
     voices: [{ id: 'a', name: '甲', description: '', preset: true }], voice: 'a', designing: false, takes: 0, designFault: null, playing: null,
   };
   listener(state);
   // 忽略格式不正确的状态：缺项的、某项类型不正确的
-  listener({ packs: 'x' });
+  listener({ size: '1.7b' });
   listener({ ...state, takes: '3' });
-  listener({ ...state, packs: [{ pack: 'speak', total: 2, have: 1, ready: false }] });
+  listener({ ...state, library: { ...state.library, packs: [{ pack: 'speak', total: 2, have: 1, ready: false }] } });
   for (const engineFault of [{ fault: { kind: 'other', text: 'x' } }, { pack: 'speak', fault: null }, 'x']) listener({ ...state, engineFault });
   listener({ ...state, designFault: { kind: 'disk', free: 1, need: 2 } });
-  listener({ ...state, downloadFault: 'x' });
   listener(null);
   assert.deepEqual(view.local.value, state);
   const failed: LocalState = {

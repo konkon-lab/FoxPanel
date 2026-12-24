@@ -17,9 +17,7 @@ const NAMES: Readonly<Record<Pack, { title: 'tl.speak' | 'tl.design'; desc: 'tl.
 };
 
 const state = computed(() => (props.id === SELF ? local.value : null));
-const packs = computed(() => (state.value?.packs ?? []).map(p => ({
-  id: p.pack, title: t(NAMES[p.pack].title), desc: t(NAMES[p.pack].desc), total: p.total, have: p.have, ready: p.ready, removable: p.removable,
-})));
+const packs = computed(() => (state.value?.library.packs ?? []).map(p => ({ ...p, title: t(NAMES[p.pack].title), desc: t(NAMES[p.pack].desc) })));
 const engineFault = computed(() => {
   const s = state.value;
   if (!s?.engineFault) return '';
@@ -29,12 +27,11 @@ const engineFault = computed(() => {
   const smaller = pack === 'speak' && s.size !== '0.6b';
   return t(smaller ? 'tl.lowMemorySmall' : 'tl.lowMemory', { free: gb(fault.free, 1), need: gb(fault.need, 1) });
 });
-const act = (action: 'download' | 'remove', pack: string): void => send(MODELS, { action, pack });
 </script>
 
 <template>
   <model-files
-    v-if="state" :packs="packs" :downloading="state.downloading" :fault="state.downloadFault" :engine-fault="engineFault"
-    @download="pack => act('download', pack)" @cancel="send(MODELS, { action: 'cancel' })" @remove="pack => act('remove', pack)"
+    v-if="state" :packs="packs" :downloading="state.library.downloading" :fault="state.library.downloadFault" :engine-fault="engineFault"
+    @op="op => send(MODELS, op)"
   />
 </template>

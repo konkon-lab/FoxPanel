@@ -6,28 +6,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { faultOf } from '../../_shared/fault.ts';
 import { loadLib } from '../../_shared/ffi.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ownName } from '../../_shared/own-name.ts';
+import { readModelsOp } from '../../_shared/pack-state.ts';
 import { activeTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
-import { DRAWN, MODELS, OP, PROMPT, readDrawn, readModels, readOp, readPromptPatch, SHEET, SHEET_READY } from './channels.ts';
+import { DRAWN, MODELS, OP, PROMPT, readDrawn, readOp, readPromptPatch, SHEET, SHEET_READY } from './channels.ts';
 import { textPlane } from './depth.ts';
 import { Grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
 import { connect, type Link, type OcrPort } from './ocr-client.ts';
-import { DICTS, MODELS_FOLDER, PACKS, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
+import { DICTS, MODELS_FOLDER, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
 import type { Reader, Seen, Setup } from './ocr-protocol.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_KEY, readPrompt } from './prompt.ts';
 import { sampleName, SAMPLES_FOLDER, saveSample, type Sample } from './sample.ts';
 import { Session } from './session.ts';
 import { readSettings } from './settings.ts';
 import { ReadTimeout, Shot } from './shot.ts';
-import type { Shared } from './state.ts';
+import { isPack, type Shared } from './state.ts';
 
 export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
 export const SHEET_KEY = 'result';        // 译文悬浮层的键
@@ -60,23 +60,14 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
 
   const translator = activeTranslator(ctx, CACHE_SIZE);
 
-  // 状态栏的一项：下载的进度，名字是本组件的名字
-  const title = ownName(ctx);
-  const status = (): StatusItem | null => {
-    const pack = library.downloading;
-    if (!pack) return null;
-    const { total, have } = library.progress(pack);
-    return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
-  };
+  const title = ownName(ctx);   // 状态栏项的名字
   const state = (): Shared => {
     const id = translator.provider;
     return {
       connected: session.connected,
       shot: shot.state,
       reader: settings.reader,
-      packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })),
-      downloading: library.downloading,
-      downloadFault: library.error && faultOf('disk', library.error),
+      library: library.state(),
       engineFault: port?.fault ?? (fs.existsSync(runtime) ? null : `${runtime} is missing`),
       prompt,
       promptIsDefault: prompt === DEFAULT_PROMPT,
@@ -90,7 +81,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   const changed = (): void => {
     if (closed) return;
     ctx.state.set(state());
-    ctx.status.set(status());
+    ctx.status.set(library.status(title));
   };
   // 出错的记一行日志；组件停用之后的不算出错
   const tell = (what: string, run: () => Promise<unknown>): void => {
@@ -253,7 +244,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   });
   ctx.bus.on(SHEET_READY, () => layer.resend());
   ctx.bus.on(MODELS, v => {
-    const op = readModels(v);
+    const op = readModelsOp(v, isPack);
     if (!op) return;
     if (op.action === 'cancel') library.cancel();
     else if (op.action === 'download') tell('download', () => library.download(op.pack));

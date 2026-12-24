@@ -517,7 +517,7 @@
 |---|---|
 | `PageHead.vue`、`ActionHead.vue`、`IconAction.vue` | 页面的标题行和标题行里的图标按钮 |
 | `DetailSection.vue`、`DetailRow.vue`、`Notice.vue` | 详情页的一节、一行、提示条 |
-| `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。本地的合成服务、翻译服务用 |
+| `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。各行是 `LibraryState` 的各组(`components/_shared/pack-state.ts`)加上组件给的名称和用途，按钮发出 `ModelsOp`。本地的合成服务、翻译服务和截图翻译组件用 |
 | `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示(位置和宽度由使用它的页面给出) |
 | `components-service.ts` | 保存组件管理的 `components` 服务给页面用，组件管理没有启用时为 null |
 | `protect.ts` | 保护名单 |

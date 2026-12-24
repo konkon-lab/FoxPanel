@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileAt, type ModelFile } from '../components/_shared/model-library.ts';
-import { MODELS, readModels } from '../components/asr-local/src/channels.ts';
+import { MODELS } from '../components/asr-local/src/channels.ts';
 import type { Link } from '../components/asr-local/src/client.ts';
 import { localRecognizer } from '../components/asr-local/src/main.ts';
 import { MODELS_FOLDER, type Tier } from '../components/asr-local/src/models.ts';
@@ -112,7 +112,7 @@ function mount(t: TestContext, o: Options = {}) {
     status: (): unknown => status,
     act: (v: unknown): void => { on.get(MODELS)?.(v); },
     has: (file: ModelFile): boolean => fs.existsSync(fileAt(dir, file)),
-    ready: (): Tier[] => (shown.at(-1)?.packs ?? []).filter(p => p.ready).map(p => p.pack),
+    ready: (): Tier[] => (shown.at(-1)?.library.packs ?? []).filter(p => p.ready).map(p => p.pack),
     dispose: async (): Promise<void> => { await Promise.all(disposers.splice(0).map(d => d())); },
   };
 }
@@ -157,10 +157,10 @@ test('未下载所选档位时不启动线程、不自动下载，每次识别�
   assert.deepEqual(c.m.logs, ['warn cannot recognize: the models of the instant mode are not downloaded']);
   assert.deepEqual([c.shown.at(-1)?.tier, c.ready(), c.status()], ['instant', [], null]);
   c.act({ action: 'download', pack: 'instant' });
-  assert.equal(c.shown.at(-1)?.downloading, 'instant');
+  assert.equal(c.shown.at(-1)?.library.downloading, 'instant');
   assert.deepEqual(c.status(), { led: 'wait', label: NAME, value: '0%' });
   await until('线程启动', () => c.workers.length === 1);
-  assert.deepEqual([c.ready(), c.shown.at(-1)?.downloading, c.status()], [['instant'], null, null]);
+  assert.deepEqual([c.ready(), c.shown.at(-1)?.library.downloading, c.status()], [['instant'], null, null]);
   c.m.begin(4);
   assert.deepEqual(c.workers[0]?.sent, [{ kind: 'begin', run: 1 }]);
   await c.dispose();
@@ -234,21 +234,20 @@ test('下载途中卸载：保留下载记录，重新加载后继续下载该�
   c.act({ action: 'download', pack: 'instant' });
   await until('开始请求', () => c.asked.length > 0);
   c.act({ action: 'cancel' });
-  await until('下载停止', () => c.shown.at(-1)?.downloading === null);
-  assert.deepEqual([c.stored.size, c.shown.at(-1)?.downloadFault, c.workers.length], [0, null, 0]);
+  await until('下载停止', () => c.shown.at(-1)?.library.downloading === null);
+  assert.deepEqual([c.stored.size, c.shown.at(-1)?.library.downloadFault, c.workers.length], [0, null, 0]);
   await c.dispose();
 });
 
-test('线程出错的原因写进状态；操作和状态的收窄：不认识的操作、档位和格式不对的状态均不接受', async t => {
+test('线程出错的原因写进状态；不认识的操作和档位忽略，格式不对的状态不接受', async t => {
   const c = mount(t, { dataDir: dataWith(PACKS.instant) });
   c.workers[0]?.reply({ kind: 'broken', error: 'bad model' });
   assert.equal(c.shown.at(-1)?.engineFault, 'cannot load models: bad model');
-  const good = c.shown.at(-1);
+  const good = c.shown.at(-1) ?? assert.fail('没有状态');
+  for (const bad of [null, { action: 'download' }, { action: 'download', pack: 'x' }, { action: 'other', pack: 'best' }]) c.act(bad);
+  assert.deepEqual([c.shown.at(-1), c.asked], [good, []]);
   await c.dispose();
 
-  assert.deepEqual(readModels({ action: 'remove', pack: 'best' }), { action: 'remove', pack: 'best' });
-  assert.deepEqual(readModels({ action: 'cancel', pack: 'x' }), { action: 'cancel' });
-  for (const bad of [null, 'download', { action: 'download' }, { action: 'download', pack: 'x' }, { action: 'other', pack: 'best' }]) assert.equal(readModels(bad), null);
   assert.deepEqual(readState(good), good);
-  for (const bad of [null, { ...good, tier: 'x' }, { ...good, packs: null }, { ...good, downloading: 'x' }, { ...good, engineFault: 1 }]) assert.equal(readState(bad), null);
+  for (const bad of [null, { ...good, tier: 'x' }, { ...good, library: null }, { ...good, library: { ...good.library, downloading: 'x' } }, { ...good, engineFault: 1 }]) assert.equal(readState(bad), null);
 });

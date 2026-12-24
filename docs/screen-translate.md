@@ -277,20 +277,20 @@
 - 「模型文件」(`ModelSection.vue`，共用控件 `components/_shared/window/ModelFiles.vue`)：各组识别模型的下载、取消、删除，设置里选的那一组排在最前；识别用的运行库不能用的原因写在最上面。
 - 「提示词」(`PromptSection.vue`)：写着现在生效的是哪个翻译服务(没有时提示在本组件的设置「翻译服务」里选；其未就绪时提示暂时无法翻译；它不用提示词时写明)，下面改提示词：保存，或恢复默认。
 
-**状态**：主进程部分经 `ctx.state` 发布 `Shared`：是否已连接 SteamVR、这次截图(`ShotState`)、设置里选的那组模型、各组模型的进度、正在下载的模型组、最近一次下载失败的原因、运行库不能用的原因、提示词和它是不是默认的、生效的翻译服务(组件 id、名字、用不用提示词)。结果面板和主窗口部分读 `ctx.state.value`，收窄失败或为 `null` 时保留上一份(`_shared/window/remote-state.ts` 的 `keptState`)；没收到过时面板的状态行写「正在等待组件响应」，主窗口的两节不显示。
+**状态**：主进程部分经 `ctx.state` 发布 `Shared`：是否已连接 SteamVR、这次截图(`ShotState`)、设置里选的那组模型、模型文件(`library`：各组的进度、正在下载的模型组、最近一次下载失败的原因)、运行库不能用的原因、提示词和它是不是默认的、生效的翻译服务(组件 id、名字、用不用提示词)。结果面板和主窗口部分读 `ctx.state.value`，收窄失败或为 `null` 时保留上一份(`_shared/window/remote-state.ts` 的 `keptState`)；没收到过时面板的状态行写「正在等待组件响应」，主窗口的两节不显示。
 
 **总线频道**(`channels.ts`，都以 `yanuo.screen-translate/` 开头)：
 
 | 频道 | 方向 | 内容 |
 |---|---|---|
 | `op` | 结果面板 → 主进程 | `{ op: 'clear' }` |
-| `models` | 主窗口 → 主进程 | `{ action: 'cancel' }` 或 `{ action: 'download' / 'remove', pack }` |
+| `models` | 主窗口 → 主进程 | 对模型文件的操作(`_shared/pack-state.ts` 的 `ModelsOp`)：`{ action: 'cancel' }` 或 `{ action: 'download' / 'remove', pack }` |
 | `prompt` | 主窗口 → 主进程 | `{ text }` 保存并启用；`null` = 恢复默认值 |
 | `sheet` | 主进程 → 译文页 | 一版内容(`Sheet`) |
 | `drawn` | 译文页 → 主进程 | 回执：`{ rev, width, height }` |
 | `sheet-ready` | 译文页 → 主进程 | 页面加载好了，请求当前内容 |
 
-收到的都按 `unknown` 收窄(`readState`、`readOp`、`readModels`、`readPromptPatch`、`readSheet`、`readDrawn`)，格式不对的不用。下载时状态栏有一项显示进度。
+收到的都按 `unknown` 收窄(`readState`、`readOp`、`readModelsOp`、`readPromptPatch`、`readSheet`、`readDrawn`)，格式不对的不用。下载时状态栏有一项显示进度。
 
 ## 设置
 

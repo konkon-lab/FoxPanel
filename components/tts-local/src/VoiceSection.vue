@@ -24,7 +24,7 @@ const playing = (what: Playing): boolean => samePlaying(state.value?.playing ?? 
 const toggle = (what: Playing): void => send(PLAY, playing(what) ? null : what);
 
 const description = ref('');
-const canDesign = computed(() => state.value?.packs.some(p => p.pack === 'design' && p.ready) === true);
+const canDesign = computed(() => state.value?.library.packs.some(p => p.pack === 'design' && p.ready) === true);
 const generateText = computed(() => {
   const s = state.value;
   if (!s?.designing) return t(s?.takes ? 'tl.again' : 'tl.generate');

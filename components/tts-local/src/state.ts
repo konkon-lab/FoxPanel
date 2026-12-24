@@ -1,8 +1,8 @@
-// 主进程部分发给主窗口部分的状态：格式及接收后的收窄。两侧共用，本文件不依赖 Node。
+// 主进程部分经 ctx.state 发布、主窗口部分读取的状态：格式及读取时的收窄。两侧共用，本文件不依赖 Node。
 
 import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { readFault, type Fault } from '../../_shared/fault.ts';
-import { readPacks, type PackState } from '../../_shared/pack-state.ts';
+import { readLibrary, type LibraryState } from '../../_shared/pack-state.ts';
 import { isCount, isObject, isText } from '../../_shared/util.ts';
 
 export const TAKES = 3;                  // 每次设计生成的候选音色数
@@ -32,9 +32,7 @@ export interface EngineFault {
 
 export interface LocalState {
   size: Size;                             // 说话用的模型的大小(设置 size)
-  packs: PackState<Pack>[];
-  downloading: Pack | null;
-  downloadFault: Fault<'disk'> | null;    // 最近一次下载失败的原因
+  library: LibraryState<Pack>;            // 模型文件
   loading: boolean;                       // 正在加载模型
   engineFault: EngineFault | null;        // 最近一次加载失败的组及原因
   voices: Voice[];
@@ -74,21 +72,19 @@ function readVoice(v: unknown): Voice | null {
   return { id: v['id'], name: v['name'], description: v['description'], preset: v['preset'] };
 }
 
-// 总线上收到的状态；有一项格式不对时为 null
+// 读到的状态；有一项格式不对时为 null
 export function readState(v: unknown): LocalState | null {
   if (!isObject(v) || !isSize(v['size']) || !Array.isArray(v['voices'])) return null;
-  const packs = readPacks(v['packs'], isPack);
+  const library = readLibrary(v['library'], isPack);
   const voices = v['voices'].map(readVoice);
-  const downloadFault = readFault('disk', v['downloadFault']);
   const engineFault = readEngineFault(v['engineFault']);
   const designFault = readFault('memory', v['designFault']);
-  const { downloading, voice, takes } = v;
-  if (!packs || voices.includes(null) || typeof voice !== 'string' || !isCount(takes)) return null;
-  if (downloading !== null && !isPack(downloading)) return null;
-  if (downloadFault === undefined || engineFault === undefined || designFault === undefined) return null;
+  const { voice, takes } = v;
+  if (!library || voices.includes(null) || typeof voice !== 'string' || !isCount(takes)) return null;
+  if (engineFault === undefined || designFault === undefined) return null;
   if (typeof v['loading'] !== 'boolean' || typeof v['designing'] !== 'boolean') return null;
   return {
-    size: v['size'], packs, downloading, downloadFault, loading: v['loading'], engineFault,
+    size: v['size'], library, loading: v['loading'], engineFault,
     voices: voices.filter(x => x !== null), voice, designing: v['designing'], takes, designFault,
     playing: readPlaying(v['playing']),
   };

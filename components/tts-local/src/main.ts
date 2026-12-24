@@ -10,6 +10,7 @@ import { faultOf } from '../../_shared/fault.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ModelRunner, type ModelPack } from '../../_shared/model-runner.ts';
 import { ownName } from '../../_shared/own-name.ts';
+import { readModelsOp } from '../../_shared/pack-state.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from './channels.ts';
@@ -19,7 +20,7 @@ import { windowsGpu, type Gpu } from './gpu.ts';
 import { modelsOf, packsOf } from './models.ts';
 import { qwen } from './qwen.ts';
 import { loadModel, runningOut, sharedSpeaker, type Plan, type Speaker } from './speaker.ts';
-import { DESCRIPTION_CHARS, isPack, PACKS, readPlaying, SIZES, TAKES, type LocalState, type Pack, type Playing, type Size, type Voice } from './state.ts';
+import { DESCRIPTION_CHARS, isPack, readPlaying, SIZES, TAKES, type LocalState, type Pack, type Playing, type Size, type Voice } from './state.ts';
 import { clean, framesFor, languageOf, languageSetting, pieces, readable, type Language } from './text.ts';
 import { nameOf, Voices } from './voices.ts';
 import { audible, concat, fromWav, level, toWav } from './wav.ts';
@@ -152,19 +153,15 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
         const list = voices.list();
         const { loading, fault } = models.state;
         return {
-          size, packs: PACKS.map(pack => ({ pack, ...library.progress(pack) })), downloading: library.downloading,
-          downloadFault: library.error && faultOf('disk', library.error),
-          loading, engineFault: fault && { pack: fault.pack, fault: faultOf('memory', fault.error) },
+          size, library: library.state(), loading, engineFault: fault && { pack: fault.pack, fault: faultOf('memory', fault.error) },
           voices: list, voice: current(list), designing: design.designing, takes: design.count, designFault: design.error && faultOf('memory', design.error), playing,
         };
       };
 
       // 状态栏项：下载进度；服务被使用时显示模型是否已加载
       const status = (): StatusItem | null => {
-        if (library.downloading) {
-          const { total, have } = library.progress(library.downloading);
-          return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
-        }
+        const downloading = library.status(title);
+        if (downloading) return downloading;
         if (!serving.used) return null;
         if (models.state.loading) return { led: 'wait', label: title };
         return { led: models.state.pack === 'speak' ? 'ok' : 'idle', label: title };
@@ -222,12 +219,10 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       });
 
       const onModels = async (v: unknown): Promise<void> => {
-        if (!isObject(v)) return;
-        const { action, pack } = v;
-        if (action === 'cancel') library.cancel();
-        if (!isPack(pack)) return;
-        if (action === 'download' && await library.download(pack)) prepare();
-        if (action === 'remove') await models.vacate(pack,() => library.remove(pack));
+        const op = readModelsOp(v, isPack);
+        if (op?.action === 'cancel') library.cancel();
+        if (op?.action === 'download' && await library.download(op.pack)) prepare();
+        if (op?.action === 'remove') await models.vacate(op.pack, () => library.remove(op.pack));
       };
 
       const onKeep = async (v: unknown): Promise<void> => {

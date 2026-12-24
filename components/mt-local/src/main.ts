@@ -2,25 +2,24 @@
 // 模型文件由用户在组件详情里下载，放在数据文件夹；未下载时仍进行登记，每次翻译均返回失败。
 
 import path from 'node:path';
-import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
-import { faultOf } from '../../_shared/fault.ts';
+import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { textWeight } from '../../_shared/language.ts';
 import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { ModelRunner } from '../../_shared/model-runner.ts';
 import { ownName } from '../../_shared/own-name.ts';
+import { readModelsOp } from '../../_shared/pack-state.ts';
 import { serveTranslator } from '../../_shared/translation.ts';
-import { errorText, isObject } from '../../_shared/util.ts';
+import { errorText } from '../../_shared/util.ts';
 import { MODELS } from './channels.ts';
 import type { LoadEngine } from './engine.ts';
 import { llamaEngine } from './llama.ts';
 import { MODEL, threadsOf } from './models.ts';
 import { promptFor } from './prompt.ts';
-import type { LocalState } from './state.ts';
+import { isPack, PACK, type LocalState } from './state.ts';
 
 const MAX_WEIGHT = 500;            // 单次翻译的工作量上限(见 textWeight)：250 个汉字或 500 个字母，空闲的处理器上可在时限内完成
 const ANSWER_MS = 10_000;          // 单句从接收到翻译完成的时限(毫秒)，含排队和加载模型的时间
 const IDLE_MS = 10 * 60_000;       // 闲置超过此时长后释放模型(毫秒)
-const PACK = 'model';              // 唯一的一组模型文件
 
 // 涉及原生库、网络、磁盘空间和时钟的依赖，测试中替换为模拟实现
 export interface Deps {
@@ -43,7 +42,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       const changed = (): void => {
         if (closed) return;
         ctx.state.set(state());
-        ctx.status.set(status());
+        ctx.status.set(library.status(title));
       };
       const library = new Library({
         dir: folder, packs: { [PACK]: [deps.file] }, fetch: deps.fetch, space: deps.space, storage: ctx.storage, log: ctx.log, changed,
@@ -55,17 +54,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
         log: ctx.log, changed,
       });
 
-      const state = (): LocalState => ({
-        ...library.progress(PACK), downloading: library.downloading !== null,
-        downloadFault: library.error && faultOf('disk', library.error), engineFault: models.state.fault?.error.message ?? null,
-      });
-
-      // 状态栏的一项：下载的进度
-      const status = (): StatusItem | null => {
-        if (!library.downloading) return null;
-        const { total, have } = library.progress(PACK);
-        return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
-      };
+      const state = (): LocalState => ({ library: library.state(), engineFault: models.state.fault?.error.message ?? null });
 
       const translate = async (text: string, target: string): Promise<string> => {
         const chars = [...text].length;
@@ -104,10 +93,10 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
         if (await run()) prepare();
       });
       ctx.bus.on(MODELS, v => {
-        const action = isObject(v) ? v['action'] : undefined;
-        if (action === 'cancel') library.cancel();
-        if (action === 'download') fetched(() => library.download(PACK));
-        if (action === 'remove') tell('cannot delete the model', () => models.vacate(PACK, () => library.remove(PACK)));
+        const op = readModelsOp(v, isPack);
+        if (op?.action === 'cancel') library.cancel();
+        if (op?.action === 'download') fetched(() => library.download(op.pack));
+        if (op?.action === 'remove') tell('cannot delete the model', () => models.vacate(op.pack, () => library.remove(op.pack)));
       });
       changed();
       fetched(() => library.resume());

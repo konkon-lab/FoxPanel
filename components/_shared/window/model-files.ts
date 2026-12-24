@@ -1,16 +1,12 @@
 // 「模型文件」一节(ModelFiles.vue)的数据、文案和字节数的写法。用它的组件要注册 messages。
 import { defineMessages } from '@konkon-lab/foxpanel-window';
+import type { PackState } from '../pack-state.ts';
 import { typedT } from './i18n.ts';
 
-// 一组一起下载的模型文件
-export interface ModelPack {
-  id: string;
+// 一行：一组一起下载的模型文件，名称和用途由组件给出
+export interface PackRow<P extends string> extends PackState<P> {
   title: string;
   desc: string;       // 什么时候用到
-  total: number;      // 全部文件的字节数
-  have: number;       // 已下载的字节数
-  ready: boolean;     // 已全部下载
-  removable: boolean; // 磁盘上存在仅属于本组的文件，提供「删除」
 }
 
 // 字节数 → 几 GB(和资源管理器一样按 1024 算)

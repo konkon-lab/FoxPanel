@@ -27,18 +27,16 @@ const state = computed(() => (props.id === SELF ? local.value : null));
 const packs = computed(() => {
   const s = state.value;
   if (!s) return [];
-  const chosen = s.packs.filter(p => p.pack === s.reader);
-  return [...chosen, ...s.packs.filter(p => p.pack !== s.reader)].map(p => ({
-    id: p.pack, title: t(NAMES[p.pack].title), desc: t(NAMES[p.pack].desc), total: p.total, have: p.have, ready: p.ready, removable: p.removable,
-  }));
+  const { packs: all } = s.library;
+  return [...all.filter(p => p.pack === s.reader), ...all.filter(p => p.pack !== s.reader)]
+    .map(p => ({ ...p, title: t(NAMES[p.pack].title), desc: t(NAMES[p.pack].desc) }));
 });
 const engineFault = computed(() => (state.value?.engineFault ? t('st.engineFault', { text: state.value.engineFault }) : ''));
-const act = (action: 'download' | 'remove', pack: string): void => send(MODELS, { action, pack });
 </script>
 
 <template>
   <model-files
-    v-if="state" :packs="packs" :downloading="state.downloading" :fault="state.downloadFault" :engine-fault="engineFault"
-    @download="pack => act('download', pack)" @cancel="send(MODELS, { action: 'cancel' })" @remove="pack => act('remove', pack)"
+    v-if="state" :packs="packs" :downloading="state.library.downloading" :fault="state.library.downloadFault" :engine-fault="engineFault"
+    @op="op => send(MODELS, op)"
   />
 </template>

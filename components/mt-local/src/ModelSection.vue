@@ -6,15 +6,10 @@ import ModelFiles from '../../_shared/window/ModelFiles.vue';
 import { t } from './i18n.ts';
 import { act, local, SELF } from './view.ts';
 
-const MODEL_ID = 'model';   // 唯一的一组模型文件
-
 const props = defineProps<{ id: string }>();
 
 const state = computed(() => (props.id === SELF ? local.value : null));
-const packs = computed(() => {
-  const s = state.value;
-  return s ? [{ id: MODEL_ID, title: t('ml.model'), desc: t('ml.modelDesc'), total: s.total, have: s.have, ready: s.ready, removable: s.removable }] : [];
-});
+const packs = computed(() => (state.value?.library.packs ?? []).map(p => ({ ...p, title: t('ml.model'), desc: t('ml.modelDesc') })));
 const engineFault = computed(() => {
   const text = state.value?.engineFault ?? null;
   return text === null ? '' : t('ml.engineFault', { text });
@@ -23,7 +18,6 @@ const engineFault = computed(() => {
 
 <template>
   <model-files
-    v-if="state" :packs="packs" :downloading="state.downloading ? MODEL_ID : null" :fault="state.downloadFault" :engine-fault="engineFault"
-    @download="act('download')" @cancel="act('cancel')" @remove="act('remove')"
+    v-if="state" :packs="packs" :downloading="state.library.downloading" :fault="state.library.downloadFault" :engine-fault="engineFault" @op="act"
   />
 </template>

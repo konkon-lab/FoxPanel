@@ -16,7 +16,7 @@ import type { Engine } from '../components/mt-local/src/engine.ts';
 import { localTranslator } from '../components/mt-local/src/main.ts';
 import { MODEL, SOURCES, threadsOf } from '../components/mt-local/src/models.ts';
 import { promptFor } from '../components/mt-local/src/prompt.ts';
-import { readState, type LocalState } from '../components/mt-local/src/state.ts';
+import { PACK, readState, type LocalState } from '../components/mt-local/src/state.ts';
 import { Owned } from '../src/component-host/owned.ts';
 import { ServedTable } from '../src/component-host/served.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
@@ -141,6 +141,9 @@ function mount(t: TestContext, o: Mounted = {}) {
     logs: [] as string[],
     states: [] as LocalState[],
     statuses: [] as (StatusItem | null)[],
+    // 最近发布的状态里的模型文件，和其中唯一的一组
+    library: (): LocalState['library'] => m.states.at(-1)?.library ?? assert.fail('没发布过状态'),
+    pack: (): LocalState['library']['packs'][number] => m.library().packs[0] ?? assert.fail('没有模型组'),
     translate: (text: unknown, target: unknown = 'ja', prompt: unknown = '', caller: Caller = MT): Promise<unknown> => Promise.resolve().then(() => impl['translate']?.(caller, text, target, prompt)),
     send: (channel: string, v?: unknown): void => { on.get(channel)?.(v); },
     select: (active: boolean): void => { served.setActive('translator', 'yanuo.mt-local', active); },
@@ -248,8 +251,8 @@ test('模型无法加载：翻译返回失败，原因写入状态；加载成�
   const removed = mount(t, { ready: true });
   removed.model.broken = true;
   await assert.rejects(removed.translate('你好'), /bad file/);
-  removed.send(MODELS, { action: 'remove' });
-  await until('删掉', () => removed.states.at(-1)?.ready === false);
+  removed.send(MODELS, { action: 'remove', pack: PACK });
+  await until('删掉', () => !removed.pack().ready);
   assert.equal(removed.states.at(-1)?.engineFault, null);
 });
 
@@ -257,7 +260,7 @@ test('未下载模型：仍然登记，翻译返回失败，不加载', async t 
   const m = mount(t, { active: true });
   await assert.rejects(m.translate('你好'), /translation model not downloaded/);
   assert.deepEqual([m.model.loads, m.states.at(-1)?.engineFault], [0, null]);
-  assert.deepEqual([m.states.at(-1)?.ready, m.states.at(-1)?.have, m.states.at(-1)?.total], [false, 0, FILE.bytes]);
+  assert.deepEqual(m.pack(), { pack: PACK, total: FILE.bytes, have: 0, ready: false, removable: false });
 });
 
 test('被选用时预先加载，取消选用时释放模型', async t => {
@@ -289,15 +292,17 @@ test('卸载：模型释放完成后清理才结束', async t => {
 
 test('下载：下载完成并校验后移至目标位置，已被选用时随即加载；删除时释放模型后删除文件', async t => {
   const m = mount(t, { active: true });
-  m.send(MODELS, { action: 'download' });
+  for (const bad of [null, { action: 'download' }, { action: 'download', pack: 'x' }]) m.send(MODELS, bad);
+  assert.ok(m.states.every(s => s.library.downloading === null));
+  m.send(MODELS, { action: 'download', pack: PACK });
   await until('加载', () => m.model.loads === 1);
   assert.deepEqual(fs.readFileSync(m.at), CONTENT);
-  assert.ok(m.states.some(s => s.downloading));
-  assert.deepEqual([m.states.at(-1)?.ready, m.states.at(-1)?.downloading, m.statuses.at(-1)], [true, false, null]);
+  assert.ok(m.states.some(s => s.library.downloading === PACK));
+  assert.deepEqual([m.pack().ready, m.library().downloading, m.statuses.at(-1)], [true, null, null]);
   assert.deepEqual(m.statuses.find(s => s !== null), { led: 'wait', label: OWN.name, value: '0%' });
-  m.send(MODELS, { action: 'remove' });
+  m.send(MODELS, { action: 'remove', pack: PACK });
   await until('删掉', () => !fs.existsSync(m.at));
-  await until('状态', () => m.states.at(-1)?.ready === false);
+  await until('状态', () => !m.pack().ready);
   assert.equal(m.model.closes, 1);
 });
 
@@ -310,18 +315,18 @@ test('下载：取消后保留部分下载的文件，不视为出错；磁盘�
   })));
   const kept = new Map<string, unknown>();
   const m = mount(t, { fetch: half as typeof fetch, stored: kept });
-  m.send(MODELS, { action: 'download' });
+  m.send(MODELS, { action: 'download', pack: PACK });
   await until('下到一半', () => fs.existsSync(m.at + PART) && fs.statSync(m.at + PART).size === 10);
   assert.equal(kept.size, 1);
   m.send(MODELS, { action: 'cancel' });
-  await until('停下', () => m.states.at(-1)?.downloading === false);
-  assert.deepEqual([m.states.at(-1)?.have, m.states.at(-1)?.downloadFault, kept.size], [10, null, 0]);
+  await until('停下', () => m.library().downloading === null);
+  assert.deepEqual([m.pack().have, m.library().downloadFault, kept.size], [10, null, 0]);
 
   // 重新加载(设置已更改)：停止进行中的下载，下次加载时继续完成；用户取消的下载不再继续
   const stored = new Map<string, unknown>();
   const dataDir = tempDir(t);
   const first = mount(t, { fetch: half as typeof fetch, stored, dataDir });
-  first.send(MODELS, { action: 'download' });
+  first.send(MODELS, { action: 'download', pack: PACK });
   await until('下到一半', () => fs.existsSync(first.at + PART) && fs.statSync(first.at + PART).size === 10);
   await first.dispose();
   assert.equal(stored.size, 1);
@@ -330,13 +335,13 @@ test('下载：取消后保留部分下载的文件，不视为出错；磁盘�
     return Promise.resolve(new Response(CONTENT.subarray(10), { status: 206, headers: { 'content-range': `bytes 10-${CONTENT.length - 1}/${CONTENT.length}` } }));
   };
   const second = mount(t, { fetch: rest as typeof fetch, stored, dataDir });
-  await until('下完', () => second.states.at(-1)?.ready === true);
+  await until('下完', () => second.pack().ready);
   await until('记录清掉', () => stored.size === 0);
   assert.deepEqual(fs.readFileSync(second.at), CONTENT);
 
   const full = mount(t, { space: 5 });
-  full.send(MODELS, { action: 'download' });
-  await until('报错', () => full.states.at(-1)?.downloadFault != null);
-  const fault = full.states.at(-1)?.downloadFault;
+  full.send(MODELS, { action: 'download', pack: PACK });
+  await until('报错', () => full.library().downloadFault !== null);
+  const fault = full.library().downloadFault;
   assert.ok(fault?.kind === 'disk' && fault.free === 5 && fault.need > FILE.bytes);
 });
