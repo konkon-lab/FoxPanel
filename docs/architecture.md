@@ -344,7 +344,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
 | `xr/` | 合成的动作清单 `actions.json` 和各种手柄的绑定 `bindings_<种类>.json`，SteamVR 应用清单 `app.vrmanifest` | 核心，VR 运行时 |
 
-随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/asr`(本地识别服务的模型)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)、`vendor/vbcable`(虚拟麦克风的驱动包 VB-CABLE，VB-Audio 的捐赠软件，原样带着；发版时默认带着，仓库变量 `BUNDLE_VBCABLE` 设为 false 时不带，没有它时程序里装不了驱动，系统里装着的照常用)。SteamVR 的应用清单由 VR 运行时写在数据文件夹的 `xr/` 里(`src/xr/app.ts`)。组件自己的动作声明和默认绑定在组件文件夹的 `vr/` 里(见 [SDK](sdk.md))。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
+随程序带的文件在程序目录(组件经 `ctx.appDir` 拿到)：`vendor/rime`(输入法引擎和词库)、`vendor/openvr`(`openvr_api.dll`)、`vendor/yarn`(`yarn.cjs`)、`vendor/tts`(本地合成服务的引擎)、`vendor/ocr`(截图翻译识别文字用的运行库和字典)、`vendor/vbcable`(虚拟麦克风的驱动包 VB-CABLE，VB-Audio 的捐赠软件，原样带着；发版时默认带着，仓库变量 `BUNDLE_VBCABLE` 设为 false 时不带，没有它时程序里装不了驱动，系统里装着的照常用)。SteamVR 的应用清单由 VR 运行时写在数据文件夹的 `xr/` 里(`src/xr/app.ts`)。组件自己的动作声明和默认绑定在组件文件夹的 `vr/` 里(见 [SDK](sdk.md))。打进 `dist/` 的 npm 包的许可证全文在 `dist/THIRD_PARTY_LICENSES.txt`。
 
 ## 目录结构
 
@@ -411,7 +411,7 @@ dev/                   开发用的组件：display-desktop(把面板显示成�
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
 resources/             程序图标、SteamVR 的清单和绑定
-vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地识别服务的模型、本地合成服务的引擎、识别文字用的运行库和字典、虚拟麦克风的驱动包；
+vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地合成服务的引擎、识别文字用的运行库和字典、虚拟麦克风的驱动包；
                        onnxruntime/ 是 ONNX Runtime 的 C 头文件(生成代码和测试读它，不进安装包)
 test/                  单元测试(node:test)
 dist/                  构建产物：main.js、xr-worker.js、component-host.js、preload.cjs、preload-page.cjs、yarn-host.cjs、

@@ -61,8 +61,6 @@ npm start
 
 源码运行时，预装组件优先使用当前 `dist/components/`、`dist/packs/` 构建产物，数据文件夹里安装的同 id npm 包不覆盖它；开发者模式登记的文件夹仍优先。修改源码后需要完全退出程序再 `npm start`，关到托盘不算退出。
 
-本地的识别服务(「本地识别」)要的模型不在仓库里：`npm run vendor:asr` 下载到 `vendor/asr/`(约 1.32 GB，来自 huggingface.co，连不上时换 hf-mirror.com)。不使用该组件时可不下载，启用时日志会提示缺少文件；执行 `npm run pack` 前须下载。
-
 本地的合成服务(「本地语音」)的引擎从源码构建：`npm run vendor:tts` 编到 `vendor/tts/`，要有带 C++ 工具集的 Visual Studio 2022 或更新的版本，第一次另外下载约 360 MB 的工具。源码、工具和中间文件留在 `node_modules/.cache/foxpanel-tts`(约 2.4 GB)，可以删，再构建时重新下载。不使用该组件时可不构建，启用时加载模型会失败；执行 `npm run pack` 前须完成构建。模型由用户在程序里下载。
 
 截图翻译组件识别文字用的运行库和字典也不在仓库里：`npm run vendor:ocr` 下载到 `vendor/ocr/`(两个包合计约 205 MB，来自 api.nuget.org，字典和许可证来自 raw.githubusercontent.com，下载的文件保存在 `node_modules/.cache/foxpanel-ocr`)。不使用该组件时可不下载，组件详情会列出缺少的文件；执行 `npm run pack` 前须下载。识别模型由用户在程序里下载。
@@ -136,7 +134,6 @@ feat/fix/ui：简短标题
 | `npm start` | 打包并启动 |
 | `npm run build` | 打包到 `dist/` |
 | `npm run vendor:rime` | 下载输入法引擎和词库到 `vendor/rime/` |
-| `npm run vendor:asr` | 下载本地识别服务的模型到 `vendor/asr/` |
 | `npm run vendor:tts` | 从源码构建本地合成服务的引擎到 `vendor/tts/` |
 | `npm run vendor:ocr` | 下载截图翻译识别文字用的运行库和字典到 `vendor/ocr/` |
 | `npm run vendor:vbcable` | 下载虚拟麦克风的驱动包 VB-CABLE 到 `vendor/vbcable/` |
