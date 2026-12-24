@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import { FolderPlus } from '@lucide/vue';
 import { fox, store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
-import { newGroup } from './comp-tree.ts';
+import { newGroup, ROOT_KEY } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { run } from './ops.ts';
 import { select } from './selection.ts';
@@ -14,7 +14,7 @@ import { reasonText, unusableTitle } from '../../_shared/window/unusable.ts';
 
 // 在顶层新建分组并打开它的分组页
 async function addGroup(): Promise<void> {
-  const key = await newGroup();
+  const key = await newGroup(ROOT_KEY);
   if (key) select(key);
 }
 const actions = computed<HeadAction[]>(() => [{ title: t('cp.newGroup'), icon: FolderPlus, run: () => void addGroup() }]);

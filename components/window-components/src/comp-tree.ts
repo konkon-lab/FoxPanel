@@ -5,7 +5,7 @@ import { computed, ref } from 'vue';
 import { locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { ComponentRow, GroupItem, PackInfo } from '@konkon-lab/foxpanel-sdk';
 import { GROUP_DEPTH, idsIn, sameTree } from '../../../src/shared/groups.ts';
-import { addGroup, dissolved, fits, move, renamed, type Block } from './group-tree.ts';
+import { addGroup, dissolved, fits, move, renamed, type Block, type Spot } from './group-tree.ts';
 import { t } from './i18n.ts';
 import { patch } from './ops.ts';
 import { dropLine, filterItems, flatRows, groupKey, groupsOf, indexPacks, isFollower, isGroupKey, itemKey, itemsOf, leadOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
@@ -100,9 +100,9 @@ export function setDefaultFolded(key: string, folded: boolean): void {
 // 分组里还能不能再建分组：最深一层的不能
 export const canNest = (g: TreeGroup): boolean => g.depth < GROUP_DEPTH;
 
-// 新建分组并返回其 key：建在分组 parent 里的最后，不给时建在顶层最后；建不了或保存失败时返回 null
-export async function newGroup(parent?: string): Promise<string | null> {
-  const to = parent === undefined ? null : findGroup(parent)?.group.id;
+// 在 segKey 这一段(顶层为 ROOT_KEY)的最后新建分组并返回其 key；建不了或保存失败时返回 null
+export async function newGroup(segKey: string): Promise<string | null> {
+  const to = containerOf(segKey);
   if (to === undefined) return null;
   const id = `g${Date.now().toString(36)}`;
   const groups = addGroup(store.settings.components.groups, { id, name: t('cp.newGroupName'), items: [] }, to);
@@ -145,14 +145,15 @@ export function canPlace(key: string, segKey: string): boolean {
   return block !== null && to !== undefined && fits(store.settings.components.groups, block, to);
 }
 
-// 把一项(组件、组合包的领头组件或分组)移进一段(segKey 是 ROOT_KEY 时为顶层)，排在 near 那一项的前面(after 为真时排在后面)；
-// 不给 near 时排在最后。移到顶层时，顶层显示的顺序一并记进设置。位置没变时不保存
-export function moveTo(key: string, segKey: string, near?: string, after = false): void {
+// 把一项(组件、组合包的领头组件或分组)移进一段(segKey 是 ROOT_KEY 时为顶层)的落点 spot 处(near 为一项的 key)；
+// spot 为 null 时排在最后。移到顶层时，顶层显示的顺序一并记进设置。位置没变时不保存
+export function moveTo(key: string, segKey: string, spot: Spot<string> | null): void {
   const block = draggedBlock(key);
   const to = containerOf(segKey);
   if (!block || to === undefined) return;
   const from = to === null ? shown.value : store.settings.components.groups;
-  const groups = move(from, block, to, near === undefined ? undefined : nearBlock(near), after);
+  const near = spot && nearBlock(spot.near);
+  const groups = move(from, block, to, spot && near ? { near, side: spot.side } : null);
   if (groups && !sameTree(groups, from)) void saveGroups(groups);
 }
 
@@ -178,7 +179,7 @@ export function dropOn(key: string, target: string, segKey: string): void {
   const keys = seg.items.map(itemKey);
   const side = dropLine(keys, key, target);
   if (!side) return;
-  moveTo(key, segKey, target, side === 'after');
+  moveTo(key, segKey, { near: target, side });
   if (keys.includes(key) && ![key, target].some(k => isGroupKey(k) || packIndex.value.has(k))) reorderAlike(key, target);
 }
 
@@ -194,6 +195,6 @@ export function zoneAllowed(key: string, target: string, zone: Zone): boolean {
 export function dropOnGroup(key: string, target: string, zone: Zone): void {
   const g = findGroup(target);
   if (!g || !zoneAllowed(key, target, zone)) return;
-  if (zone === 'into') moveTo(key, g.key);
-  else moveTo(key, g.parent ?? ROOT_KEY, g.key, zone === 'after');
+  if (zone === 'into') moveTo(key, g.key, null);
+  else moveTo(key, g.parent ?? ROOT_KEY, { near: g.key, side: zone });
 }

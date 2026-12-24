@@ -166,20 +166,23 @@ test('同类：形式和 of 都相同才调显示次序', () => {
 
 test('移进分组、移到顶层；位置没变、没有这一段时不保存', () => {
   reset();
-  tree.moveTo('e', 'u:g2');
+  tree.moveTo('e', 'u:g2', null);
   assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c'] }, { g2: ['d', 'e'] }]);
-  tree.moveTo('a', 'u:g2', 'd');
+  tree.moveTo('a', 'u:g2', { near: 'd', side: 'before' });
   assert.deepEqual(saved(), [{ g1: ['b', 'gone', 'c'] }, { g2: ['a', 'd'] }]);
-  tree.moveTo('a', 'u:g2', 'd', true);
+  tree.moveTo('a', 'u:g2', { near: 'd', side: 'after' });
   assert.deepEqual(saved(), [{ g1: ['b', 'gone', 'c'] }, { g2: ['d', 'a'] }]);
-  tree.moveTo('d', tree.ROOT_KEY);
+  // 落点旁边的一项不在这一段里：排在最后
+  tree.moveTo('a', 'u:g2', { near: 'b', side: 'before' });
+  assert.deepEqual(saved(), [{ g1: ['b', 'gone', 'c'] }, { g2: ['d', 'a'] }]);
+  tree.moveTo('d', tree.ROOT_KEY, null);
   assert.deepEqual(saved(), [{ g1: ['a', 'b', 'gone', 'c'] }, { g2: [] }, 'e', 'f', 'g', 'h', 'd']);
 
   patches.length = 0;
-  tree.moveTo('e', 'u:none');
-  tree.moveTo('u:none', 'u:g1');
-  tree.moveTo('d', 'u:g2');
-  tree.moveTo('h', tree.ROOT_KEY);
+  tree.moveTo('e', 'u:none', null);
+  tree.moveTo('u:none', 'u:g1', null);
+  tree.moveTo('d', 'u:g2', null);
+  tree.moveTo('h', tree.ROOT_KEY, null);
   assert.equal(patches.length, 0);
 });
 
@@ -240,13 +243,13 @@ test('不能放的位置：自己和自己里面、放进去超过 3 层、已�
   tree.dropOnGroup('u:g2', 'u:g4', 'into');
   tree.dropOnGroup('u:g3', 'u:g3', 'before');
   tree.dropOn('u:g1', 'b', 'u:g3');
-  tree.moveTo('u:g1', 'u:g4');
+  tree.moveTo('u:g1', 'u:g4', null);
   assert.deepEqual(patches, []);
 });
 
 test('新建、重命名、移除分组；新建分组保存失败时不返回 key', async () => {
   reset();
-  const key = await tree.newGroup();
+  const key = await tree.newGroup(tree.ROOT_KEY);
   assert.match(key ?? '', /^u:g[0-9a-z]+$/);
   const made = patches.at(-1);
   assert.ok(made?.kind === 'groups');
@@ -254,7 +257,7 @@ test('新建、重命名、移除分组；新建分组保存失败时不返回 k
   assert.deepEqual(made.groups.at(-1), { id: key?.slice(2), name: 'cp.newGroupName', items: [] });
 
   reply.next = { ok: false, error: '存不上' };
-  assert.equal(await tree.newGroup(), null);
+  assert.equal(await tree.newGroup(tree.ROOT_KEY), null);
   assert.equal(lastError.value, '存不上');
 
   reset();
@@ -368,15 +371,15 @@ test('领头的组件没装着的组合包不成层；被别的来源盖住、�
 
 test('拖组合包：整个包一起移到别的分组、顶层，分组内和别的组件换位置时成员保持相邻', () => {
   resetPacks();
-  tree.moveTo('m', 'u:g2');
+  tree.moveTo('m', 'u:g2', null);
   assert.deepEqual(saved(), [{ g1: ['a', 'b'] }, { g2: ['d', 'm', 'x', 'y'] }]);
-  tree.moveTo('m', 'u:g2', 'd');
+  tree.moveTo('m', 'u:g2', { near: 'd', side: 'before' });
   assert.deepEqual(saved(), [{ g1: ['a', 'b'] }, { g2: ['m', 'x', 'y', 'd'] }]);
-  tree.moveTo('m', tree.ROOT_KEY);
+  tree.moveTo('m', tree.ROOT_KEY, null);
   assert.deepEqual(saved().slice(0, 2), [{ g1: ['a', 'b'] }, { g2: ['d'] }]);
   assert.deepEqual(saved().slice(-3), ['m', 'x', 'y']);
   // 没有主组件的包：拖的是第一个成员
-  tree.moveTo('p', 'u:g1', 'b');
+  tree.moveTo('p', 'u:g1', { near: 'b', side: 'before' });
   assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', 'p', 'q', 'b'] }, { g2: ['d'] }]);
 
   resetPacks();
@@ -400,11 +403,11 @@ test('拖到组合包上：排在整个包的前面或后面，不落进两个�
   tree.dropOn('d', 'm', 'u:g1');
   assert.deepEqual(saved(), [{ g1: ['a', 'd', 'm', 'x', 'y', 'b'] }, { g2: [] }]);
   resetPacks();
-  tree.moveTo('e', 'u:g1', 'y');
+  tree.moveTo('e', 'u:g1', { near: 'y', side: 'before' });
   assert.deepEqual(saved(), [{ g1: ['a', 'e', 'm', 'x', 'y', 'b'] }, { g2: ['d'] }]);
   // 分组排在组合包后面：落在包的最后一个成员后面
   resetPacks();
-  tree.moveTo('u:g2', 'u:g1', 'x', true);
+  tree.moveTo('u:g2', 'u:g1', { near: 'x', side: 'after' });
   assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', { g2: ['d'] }, 'b'] }]);
   // 包拖到自己上：位置不变
   resetPacks();
@@ -414,9 +417,9 @@ test('拖到组合包上：排在整个包的前面或后面，不落进两个�
 
 test('子组件不能单独移动：拖到别的分组、分组标题、顶层、别的组件上都不发改动', () => {
   resetPacks();
-  tree.moveTo('x', 'u:g2');
-  tree.moveTo('x', tree.ROOT_KEY);
-  tree.moveTo('q', 'u:g1');
+  tree.moveTo('x', 'u:g2', null);
+  tree.moveTo('x', tree.ROOT_KEY, null);
+  tree.moveTo('q', 'u:g1', null);
   tree.dropOnGroup('x', 'u:g2', 'into');
   tree.dropOnGroup('x', 'u:g2', 'before');
   tree.dropOn('x', 'd', 'u:g2');
@@ -459,11 +462,11 @@ test('搜索后没有主组件的组合包：领头仍是包的领头，按它�
   assert.ok(kept?.kind === 'pack');
   assert.deepEqual(ids(kept.pack.all), ['q']);
   assert.equal(itemKey(kept), 'p');
-  tree.moveTo(itemKey(kept), 'u:g2', 'd');
+  tree.moveTo(itemKey(kept), 'u:g2', { near: 'd', side: 'before' });
   assert.deepEqual(saved(), [{ g1: ['a', 'm', 'x', 'y', 'b'] }, { g2: ['p', 'q', 'd'] }]);
   // 保留的成员不能单独移动
   patches.length = 0;
-  tree.moveTo('q', 'u:g2', 'd');
+  tree.moveTo('q', 'u:g2', { near: 'd', side: 'before' });
   assert.deepEqual(patches, []);
   // 有主组件的包只留子组件时领头是主组件
   const [a] = filterItems(tree.findGroup('u:g1')?.items ?? [], { match: r => r.id === 'y', titled: never, named: never });

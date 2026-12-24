@@ -17,7 +17,7 @@ resetFolded();
 function dropRoot(): void {
   const key = dragging.value;
   endDrag();
-  if (key && !root.value.items.some(it => itemKey(it) === key)) moveTo(key, ROOT_KEY);
+  if (key && !root.value.items.some(it => itemKey(it) === key)) moveTo(key, ROOT_KEY, null);
 }
 </script>
 

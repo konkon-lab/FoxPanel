@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue';
 import { NInput, NSwitch } from 'naive-ui';
 import { Folder, FolderPlus, FolderTree, GripVertical, Pencil, Square, Trash2 } from '@lucide/vue';
 import { t } from './i18n.ts';
-import { canNest, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, setDefaultFolded } from './comp-tree.ts';
+import { canNest, dropOn, findGroup, newGroup, packName, packTitle, removeGroup, renameGroup, ROOT_KEY, setDefaultFolded } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { patch } from './ops.ts';
 import { itemKey, type PackNode } from './pack-tree.ts';
@@ -30,9 +30,9 @@ const running = computed(() => (node.value?.all ?? []).filter(r => r.on && r.sin
 async function disableAll(): Promise<void> {
   for (const r of running.value) await patch({ kind: 'on', id: r.id, on: false });
 }
-// 新建分组并打开它的分组页：inside 为真时建在此分组里，否则建在顶层
-async function addGroup(inside: boolean): Promise<void> {
-  const key = await newGroup(inside ? props.groupKey : undefined);
+// 在 segKey 这一段(此分组或顶层)新建分组并打开它的分组页
+async function addGroup(segKey: string): Promise<void> {
+  const key = await newGroup(segKey);
   if (key) select(key);
 }
 
@@ -44,8 +44,8 @@ const actions = computed<HeadAction[]>(() => [
   { title: t('cp.disableGroup'), icon: Square, disabled: locked.value || !running.value.length, run: () => void disableAll() },
   { title: t('cp.rename'), icon: Pencil, disabled: !node.value, run: () => { renaming.value = true; } },
   { title: t('cp.removeGroup'), icon: Trash2, disabled: !node.value || locked.value, run: () => { removing.value = true; } },
-  { title: t('cp.newSubgroup'), icon: FolderTree, disabled: !node.value || !canNest(node.value), run: () => void addGroup(true) },
-  { title: t('cp.newGroup'), icon: FolderPlus, run: () => void addGroup(false) },
+  { title: t('cp.newSubgroup'), icon: FolderTree, disabled: !node.value || !canNest(node.value), run: () => void addGroup(props.groupKey) },
+  { title: t('cp.newGroup'), icon: FolderPlus, run: () => void addGroup(ROOT_KEY) },
 ]);
 function remove(): void {
   if (!node.value) return;

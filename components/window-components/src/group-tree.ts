@@ -6,6 +6,12 @@ import { GROUP_DEPTH, groupsIn, heightOf, isGroup, rewrite } from '../../../src/
 // 树里的一块：几个相邻的组件(单个组件，或组合包的全部成员、领头组件居首)，或一个分组
 export type Block = { kind: 'rows'; ids: readonly string[] } | { kind: 'group'; id: string };
 
+// 落点：near 的前面或后面
+export interface Spot<T> {
+  near: T;
+  side: 'before' | 'after';
+}
+
 export const findGroup = (items: readonly GroupItem[], id: string): ComponentGroup | undefined => groupsIn(items).find(g => g.id === id);
 
 // 分组在第几层(顶层的分组是 1)；没有这个分组时为 undefined
@@ -44,18 +50,18 @@ export function fits(items: readonly GroupItem[], block: Block, to: string | nul
   return level !== undefined && level + heightOf(moving) <= GROUP_DEPTH;
 }
 
-// 将一块移入分组 to(null 表示顶层)，置于 near 那一块之前(after 为真时置于其后)；未指定 near 或 near 不在该列表里时置于末尾。
+// 将一块移入分组 to(null 表示顶层)的落点 spot 处；spot 为 null 或 near 不在该列表里时置于末尾。
 // 不能放(见 fits)或 near 就是这一块时返回 null
-export function move(items: readonly GroupItem[], block: Block, to: string | null, near?: Block, after = false): GroupItem[] | null {
+export function move(items: readonly GroupItem[], block: Block, to: string | null, spot: Spot<Block> | null): GroupItem[] | null {
   if (!fits(items, block, to)) return null;
-  if (near && overlaps(near, block)) return null;
+  if (spot && overlaps(spot.near, block)) return null;
   const taken: GroupItem[] = block.kind === 'rows' ? [...block.ids] : [findGroup(items, block.id)!];
   const rest = rewrite(items, list => list.filter(it => !within(it, block)));
   const put = (list: readonly GroupItem[]): GroupItem[] => {
-    const at = near ? list.flatMap((it, i) => (within(it, near) ? [i] : [])) : [];
+    const at = spot ? list.flatMap((it, i) => (within(it, spot.near) ? [i] : [])) : [];
     const out = [...list];
     const first = at[0];
-    out.splice(first === undefined ? out.length : after ? (at.at(-1) ?? first) + 1 : first, 0, ...taken);
+    out.splice(first === undefined ? out.length : spot?.side === 'after' ? (at.at(-1) ?? first) + 1 : first, 0, ...taken);
     return out;
   };
   return to === null ? put(rest) : mapGroups(rest, g => (g.id === to ? { ...g, items: put(g.items) } : g));
