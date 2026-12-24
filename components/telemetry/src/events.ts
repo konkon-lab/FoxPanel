@@ -1,7 +1,7 @@
 // 向接收地址发送一个事件：请求体和标识头由 @openpanel/sdk 组成，请求由本文件发出，失败时不自动重试。
 
 import { OpenPanel } from '@openpanel/sdk';
-import { heartbeatMinutes } from './state.ts';
+import { DEFAULT_HEARTBEAT_MINUTES, heartbeatMinutes } from './state.ts';
 
 const CLIENT = 'bca0db79-b259-4aa4-b2ba-271ffc64374e';   // 项目的公开写入标识
 const SDK = { sdk: 'foxpanel', sdkVersion: '2' };
@@ -34,5 +34,5 @@ export async function sendEvent(endpoint: string, body: EventBody, cancel?: Abor
   };
   const response = await client.track(name, { ...properties, profileId });
   if (!response?.sessionId || response.deviceId !== profileId) throw new Error('event not accepted');
-  return heartbeatMinutes('heartbeatMinutes' in response ? response.heartbeatMinutes : undefined);
+  return heartbeatMinutes('heartbeatMinutes' in response ? response.heartbeatMinutes : undefined) ?? DEFAULT_HEARTBEAT_MINUTES;
 }

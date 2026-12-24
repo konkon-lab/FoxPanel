@@ -1,5 +1,5 @@
 // 遥测组件的主进程部分(独立进程)：发送启动、运行环境和心跳事件，用于统计在线、活跃和留存；诊断上报由设置 diagnostics 控制(diagnostics.ts)。
-// 是否发送由 state.ts 的 whyOff 判断；状态经总线传给主窗口部分。发送失败的启动、运行环境和心跳事件不保留、不补发。
+// 是否发送由 state.ts 的 whyOff 判断；状态经 ctx.state 发布给主窗口部分。发送失败的启动、运行环境和心跳事件不保留、不补发。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';

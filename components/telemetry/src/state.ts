@@ -2,11 +2,11 @@
 
 import { isObject } from '../../_shared/util.ts';
 
-// 只接受整分钟的心跳间隔。旧接收端不返回间隔，使用默认值。
-export const DEFAULT_HEARTBEAT_MINUTES = 10;
-export function heartbeatMinutes(value: unknown): number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 15
-    ? value : DEFAULT_HEARTBEAT_MINUTES;
+export const DEFAULT_HEARTBEAT_MINUTES = 10;   // 默认的心跳间隔(分钟)
+
+// 心跳间隔(分钟)的收窄：1 至 15 的整数，其他值为 null
+export function heartbeatMinutes(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 15 ? value : null;
 }
 
 // 不发送的原因
@@ -44,10 +44,13 @@ export function whyOff(g: Gate): Off | null {
   return null;
 }
 
-// 总线上收到的状态收窄；格式不对时为 null
+const isOff = (v: unknown): v is Off => OFFS.some(o => o === v);
+
+// 主进程部分经 ctx.state 发布的状态的收窄；有一项格式不对时为 null
 export function readState(v: unknown): TelemetryState | null {
   if (!isObject(v)) return null;
   const { device, session, off } = v;
-  if (typeof device !== 'string' || typeof session !== 'string') return null;
-  return { device, session, heartbeatMinutes: heartbeatMinutes(v['heartbeatMinutes']), off: OFFS.find(o => o === off) ?? null };
+  const minutes = heartbeatMinutes(v['heartbeatMinutes']);
+  if (typeof device !== 'string' || typeof session !== 'string' || minutes === null || (off !== null && !isOff(off))) return null;
+  return { device, session, heartbeatMinutes: minutes, off };
 }

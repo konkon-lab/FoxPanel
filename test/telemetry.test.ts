@@ -50,12 +50,13 @@ test('接收地址：为空，或为一个 https 地址', () => {
   assert.ok(endpoint === '' || (endpoint.startsWith('https://') && globalThis.URL.canParse(endpoint)), endpoint);
 });
 
-test('总线上的状态收窄：缺少字段的予以排除，无法识别的原因视为正在发送', () => {
+test('状态的收窄：缺少字段、无法识别的停发原因、无效的心跳间隔均使整份不采用', () => {
   const s: TelemetryState = { device: 'd', session: 's', heartbeatMinutes: 10, off: 'dev' };
-  assert.deepEqual(readState(s), s);
-  assert.deepEqual(readState({ ...s, off: null }), { ...s, off: null });
-  assert.deepEqual(readState({ ...s, off: 'what' }), { ...s, off: null });
-  for (const bad of [null, 'x', [], { device: 'd' }, { device: 1, session: 's' }]) assert.equal(readState(bad), null);
+  for (const good of [s, { ...s, off: null }, { ...s, heartbeatMinutes: 1 }, { ...s, heartbeatMinutes: 15 }]) assert.deepEqual(readState(good), good);
+  const { off, ...unsaid } = s;
+  assert.equal(off, 'dev');
+  for (const bad of [null, 'x', [], { device: 'd' }, { ...s, device: 1 }, { ...s, off: 'what' }, unsaid]) assert.equal(readState(bad), null, JSON.stringify(bad));
+  for (const heartbeatMinutes of [undefined, null, 0, 16, 2.5, '10']) assert.equal(readState({ ...s, heartbeatMinutes }), null, String(heartbeatMinutes));
 });
 
 test('心跳默认每 10 分钟一条，停下后不再发', t => {
