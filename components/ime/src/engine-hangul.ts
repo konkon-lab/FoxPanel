@@ -9,7 +9,7 @@ import type { KeyMeaning } from './keys.ts';
 import { KoreanInput, type KoCandidate } from './korean.ts';
 
 export class HangulEngine implements InputEngine {
-  readonly ready = true;
+  readonly status = 'ready';
   private readonly host: EngineHost;
   private readonly dict: HanjaDict;
   private readonly ko: KoreanInput;

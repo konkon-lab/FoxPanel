@@ -1,6 +1,6 @@
 // rime 的语言：键交给 rime(工作线程)，按语言和模式处理它回来的输入串、候选和上屏文字。
 
-import type { CandidateSlice, KeyCode } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateSlice, KeyboardStatus, KeyCode } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import type { ImePort } from './client.ts';
 import { candidateIndex, COMMIT_SPACES, NO_MORE, type EngineHost, type InputEngine } from './engine.ts';
@@ -13,14 +13,11 @@ const RIME_EDIT: Partial<Record<KeyCode, string>> = {
   Backspace: 'BackSpace', Delete: 'Delete', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Home', Home: 'Home', ArrowDown: 'End',
 };
 
-// rime 的状态：没启动 / 部署中 / 能用 / 初始化失败(之后一直不能用)
-export type EngineState = 'off' | 'starting' | 'ready' | 'failed';
-
 // 平假名 → 片假名(两个区块里同一个音相差 0x60)
 const toKatakana = (s: string): string => s.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
 
 export class RimeEngine implements InputEngine {
-  state: EngineState = 'off';   // 启动和部署由键盘流程安排，状态由它改
+  private state: KeyboardStatus = 'deploying';
   private readonly ime: ImePort;
   private readonly host: EngineHost;
 
@@ -29,8 +26,13 @@ export class RimeEngine implements InputEngine {
     this.host = host;
   }
 
-  get ready(): boolean {
-    return this.state === 'ready';
+  get status(): KeyboardStatus {
+    return this.state;
+  }
+
+  // 启动和部署由键盘流程安排，状态由它更新；失败后 rime 一直无法使用，状态保持 failed
+  mark(state: KeyboardStatus): void {
+    if (this.state !== 'failed') this.state = state;
   }
 
   // 当前语言用的 rime 方案；当前语言和模式由其他引擎处理时为 null
@@ -94,7 +96,7 @@ export class RimeEngine implements InputEngine {
 
   // 发请求并应用结果，返回结果；rime 不能用或出错返回 null
   private async ask(req: SessionRequest): Promise<ImeResult | null> {
-    if (!this.ready) return null;
+    if (this.state !== 'ready') return null;
     try {
       const r = await this.ime.request(req);
       this.apply(r);

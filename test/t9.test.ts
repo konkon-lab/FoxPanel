@@ -380,7 +380,7 @@ test('布局名 t9-keys 的键位：2–9 各一组，八组不重不漏地覆�
   const b = await mountBoard([PINYIN, T9], T9.id);
   assert.deepEqual(b.main().slice(1).map(k => [k.children[1]?.textContent, k.children[0]?.textContent, b.press(k)[0]?.['code']]), table);
   b.dispose();
-  const kb: KbView = { ready: true, composition: '', candidates: [], more: false, text: '' };
+  const kb: KbView = { status: 'ready', composition: '', candidates: [], more: false, text: '' };
   const pad = (['left', 'right'] as const).flatMap(hand => keyRows(hand, null).map(({ key, text, digit }) => {
     const down = { kind: 'key', hand, key, down: true } as const;
     assert.deepEqual(padInput({ ...FLOW, digits: true }, kb, down).acts, [{ kind: 'text', text: digit }]);

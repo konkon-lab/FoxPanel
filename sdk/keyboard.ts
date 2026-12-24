@@ -73,9 +73,13 @@ export interface CandidateSlice {
   next: number | null;   // 再往后续取时传的位置；null = 取完了
 }
 
+// 当前语言和模式的输入引擎：deploying = rime 正在部署词库，完成后可用；ready = 能用；failed = rime 无法使用，切换到不用 rime 的语言或模式后仍可输入。
+// 直接打字母的模式、韩文、外接输入引擎的语言始终为 ready
+export type KeyboardStatus = 'deploying' | 'ready' | 'failed';
+
 // 远程服务 keyboard 的状态
 export interface KeyboardState {
-  ready: boolean;              // 当前语言的输入引擎能用(rime 的语言：已部署好)
+  status: KeyboardStatus;      // 当前语言和模式的输入引擎能否使用
   lang: string;                // 当前语言包
   uiLang: UiLang;
   packs: ImePack[];            // 开着的语言包，按面板顺序

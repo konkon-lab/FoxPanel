@@ -235,7 +235,7 @@ VR 里只有左键：能滚动的区域(`overflow` 是 `auto` 或 `scroll`、内
 
 | 成员 | 说明 |
 |---|---|
-| `state` | 输入状态(Vue 响应式，见「输入状态」)，始终是同一个对象；每次推送只有内容变了的字段被赋值，`packs`、`pack`、`mode`、`candidates`、`outputs`、`settings` 内容没变时还是同一个对象；输入法进程未运行时内容是空状态(`ready` 为假、没有语言)；每次推送都发 `kb/change` 事件 |
+| `state` | 输入状态(Vue 响应式，见「输入状态」)，始终是同一个对象；每次推送只有内容变了的字段被赋值，`packs`、`pack`、`mode`、`candidates`、`outputs`、`settings` 内容没变时还是同一个对象；输入法进程未运行时内容是空状态(`status` 为 `deploying`、没有语言)；每次推送都发 `kb/change` 事件 |
 | `pack` / `mode` | 当前语言和模式(输入法组件算好放在状态里)。语言包的 `layout` 是这种语言用的键盘布局(布局组件的 id)，`layoutName` 是它用的布局名(清单 `requires` 里写的、由该布局提供的名字，如 `full-keys`)，要认出某一类键盘的语言时按它找；一种语言都没有时两项都是空串 |
 | `act(action)` | 发操作(见「操作」)；交给宿主后立即返回，同一页发的按先后送到 |
 | `page(dir)` | 候选翻页：发 `kb/page` 事件给候选栏，`dir` 为 `-1` / `1` |
@@ -978,7 +978,7 @@ ctx.on('kb/change', state => { … });
 
 | 字段 | 说明 |
 |---|---|
-| `ready` | 当前语言的输入引擎能用(rime 的语言：部署好了) |
+| `status` | 当前语言和模式的输入引擎能否使用(`KeyboardStatus`)：`deploying` 是 rime 正在部署词库，完成后可用；`ready` 是能用；`failed` 是 rime 无法使用，切换到不用 rime 的语言或模式后仍可输入。直接打字母的模式、韩文、外接输入引擎的语言始终为 `ready` |
 | `text` `caret` `selStart` `selEnd` | 输入框文字、光标、选区(UTF-16 位置) |
 | `composition` `compositionCaret` | 没上屏的输入串和其中的光标 |
 | `candidates` | 候选 `{ index, text }[]`；`index` 是选它时交回去的标识 |

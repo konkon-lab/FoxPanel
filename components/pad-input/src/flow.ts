@@ -4,7 +4,7 @@
 // 轮盘 —— 未拼字时为常用标点、发送、空格和 123；拼字时为候选：第一批 7 个加「更多」，之后每批 6 个加「返回」「更多」；
 // 数字页为 1、0、.、:、发送、-、空格和「拼音」。输入或删除字母后回到第一批。
 
-import type { CandidateItem, ControllerKind, ImePack, KeyboardAction, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, ControllerKind, ImePack, KeyboardAction, KeyboardStatus, PadInput, PadKey } from '@konkon-lab/foxpanel-sdk';
 import { T9_GROUPS, T9_KEYS, type T9Digit } from '../../_shared/t9-keys.ts';
 import { SLOTS, type KeyLabel, type PlateRow, type Scene, type WheelSlot } from './view.ts';
 
@@ -41,7 +41,7 @@ const DIGITS: readonly WheelSlot[] = [
 
 // 输入法的当前状态(键盘状态中使用的部分)
 export interface KbView {
-  ready: boolean;
+  status: KeyboardStatus;
   composition: string;
   candidates: readonly CandidateItem[];   // 已获取的候选(键盘状态中的候选加上续取的候选)
   more: boolean;                          // 是否还有未获取的候选
@@ -143,6 +143,9 @@ export function t9Of(packs: readonly ImePack[], lang: string): ImePack | null {
   return all.find(p => p.id === lang) ?? all[0] ?? null;
 }
 
+// 输入引擎的状态在输入栏中的提示
+const NOTICES: Readonly<Record<KeyboardStatus, Scene['notice']>> = { deploying: 'notReady', ready: null, failed: 'failed' };
+
 // 当前的画面；controller 为已连接手柄的种类
 export function sceneOf(flow: Flow, kb: KbView, hints: boolean, t9: boolean, controller: ControllerKind | null = null): Scene {
   const wheel = wheelOf(flow, kb);
@@ -150,6 +153,6 @@ export function sceneOf(flow: Flow, kb: KbView, hints: boolean, t9: boolean, con
   const preview = shown && 'text' in shown && !flow.digits && composing(kb) ? shown.text : '';
   return {
     hints, plates: platesOf(flow, controller), wheel, hit: shown ? flow.hit : null, middle: flow.digits ? '' : kb.composition, text: kb.text, preview,
-    notice: !t9 ? 'noT9' : !kb.ready ? 'notReady' : null,
+    notice: t9 ? NOTICES[kb.status] : 'noT9',
   };
 }

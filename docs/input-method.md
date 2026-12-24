@@ -24,7 +24,7 @@
 | `main.ts` | 入口：各个路径、写 rime 用户目录的文件、语言同步、键盘设置的存取、登记成远程服务 `keyboard` 的提供方、读应用信息、和主窗口部分的总线 |
 | `served.ts` | 远程服务 `keyboard` 收到的调用：参数收窄后交给键盘服务，识别结果看调用者 |
 | `page.ts`、`empty.ts` | 页面部分：在键盘面板的页面里提供 `kb` 服务；没有状态时用的空状态 |
-| `veil.ts`、`words.ts` | 页面部分的部署提示(弹层)和它的文字(五种界面语言) |
+| `veil.ts`、`words.ts` | 页面部分在输入引擎不能用时的提示(弹层；部署中、无法使用)和它的文字(五种界面语言) |
 | `keyboard.ts` | 键盘服务 `KeyboardService`：语言和模式、把按键交给当前语言的输入引擎、输入框、语音输入、搜狗导入、操作队列 |
 | `engine.ts` | 输入引擎的接口 `InputEngine` 和键盘服务给引擎用的部分 `EngineHost` |
 | `engine-direct.ts`、`engine-rime.ts`、`engine-hangul.ts`、`engine-external.ts` | 四种输入引擎：直接打字母、rime 的语言、内置韩文、外接输入引擎 |
@@ -58,7 +58,7 @@
 | `dictated(文字, final)` | 识别结果。只收调用者是主进程组件、并且是生效的语音输入的提供方(远程服务通道给的 `ctx.relay.use('dictation').provider`)发的，忽略页面和其他组件发出的调用 |
 | `dictationEnded()` | 语音输入已由其他方停止。调用者的限制同上 |
 
-- **页面部分**(`page.ts`，插件写 `inject: ['overlay', 'i18n']`)：在键盘面板的页面里 `ctx.relay.use('keyboard')`，把它包成 `kb` 服务给键盘上的部件用(`ctx.provide('kb', …)`)。状态的 `ready` 为假(远程状态为 `null`，或当前语言是 rime 的而 rime 在部署)期间以弹层覆盖整页，显示「输入法部署中…」(`veil.ts`；文字跟界面语言，点空白处不关，覆盖期间无法点击下方按键)。`kb.state` 始终是同一个响应式对象，远程状态为 `null` 时内容是空状态(`empty.ts`：`ready` 为假、没有语言)，有状态时只给换了值的字段赋值；`act`、`setOutput` 用不等结果的 `tell`，同一页发的按先后送到；`candidateSlice` 等结果，回来的格式不对视为已全部获取；每次状态到了发 `kb/change`，`page(dir)` 发 `kb/page`。面板收起(`ctx.panel.visible` 变假)和页面部分卸载时发一个 `hidden` 操作。
+- **页面部分**(`page.ts`，插件写 `inject: ['overlay', 'i18n']`)：在键盘面板的页面里 `ctx.relay.use('keyboard')`，把它包成 `kb` 服务给键盘上的部件用(`ctx.provide('kb', …)`)。状态的 `status` 为 `deploying`(远程状态为 `null`，或当前语言是 rime 的而 rime 在部署)期间以弹层覆盖整页，显示「输入法部署中…」(`veil.ts`；文字跟界面语言，点空白处不关，覆盖期间无法点击下方按键)；为 `failed` 期间在面板顶部显示一条提示，说明当前语言无法输入、原因见运行日志，不遮挡点击，语言键和其余按键仍可使用。`kb.state` 始终是同一个响应式对象，远程状态为 `null` 时内容是空状态(`empty.ts`：`status` 为 `deploying`、没有语言)，有状态时只给换了值的字段赋值；`act`、`setOutput` 用不等结果的 `tell`，同一页发的按先后送到；`candidateSlice` 等结果，回来的格式不对视为已全部获取；每次状态到了发 `kb/change`，`page(dir)` 发 `kb/page`。面板收起(`ctx.panel.visible` 变假)和页面部分卸载时发一个 `hidden` 操作。
 
 组件要核心做的事走通用的接口，不经远程服务：
 
@@ -84,7 +84,7 @@
 | 数据文件夹 `rime/lang-files.json` | 各语言组件放进用户目录的文件清单 |
 | 组件自己的数据(`ctx.storage`) | `settings`：键盘设置；`sogouWords`：已导入的搜狗词条数 |
 
-`vendor/rime` 由 `npm run vendor:rime` 下载(见 [打包和更新](release.md))。没有 `rime.dll` 时往运行日志记 `missing vendor/rime, run npm run vendor:rime`，rime 不启动。
+`vendor/rime` 由 `npm run vendor:rime` 下载(见 [打包和更新](release.md))。没有 `rime.dll` 时初始化失败(见「启动和部署」)，运行日志记 `ime init failed: missing vendor/rime, run npm run vendor:rime`。
 
 rime 自己的日志只记错误，写到组件进程的标准错误，由宿主记入运行日志。
 
@@ -108,12 +108,12 @@ rime 自己的日志只记错误，写到组件进程的标准错误，由宿主
 
 一种语言的输入串和候选由其输入引擎处理(`engine.ts` 的 `InputEngine`)。键盘服务在确定当前语言和模式时选一个(`keyboard.ts` 的 `useCurrent`)，之后只和这个接口交互。写了 `direct` 的模式使用直接打字母的引擎，其余模式按语言的 `engine` 选：
 
-| 语言和模式 | 引擎 | 能用(`ready`) |
+| 语言和模式 | 引擎 | `status` |
 |---|---|---|
-| 模式写了 `direct`，或一种语言都没有 | `engine-direct.ts`：可打字的键原样插入输入框，没有输入串和候选 | 一直能用 |
-| `rime` | `engine-rime.ts`：键交给 rime 工作线程 | rime 部署好了 |
-| `hangul` | `engine-hangul.ts`：自己拼字，见「韩文拼字」 | 一直能用 |
-| `external` | `engine-external.ts`：键交给远程服务 `keyboard-engine` 的提供方，见「外接输入引擎」 | 一直能用 |
+| 模式写了 `direct`，或一种语言都没有 | `engine-direct.ts`：可打字的键原样插入输入框，没有输入串和候选 | 始终为 `ready` |
+| `rime` | `engine-rime.ts`：键交给 rime 工作线程 | rime 的状态，见「启动和部署」 |
+| `hangul` | `engine-hangul.ts`：自己拼字，见「韩文拼字」 | 始终为 `ready` |
+| `external` | `engine-external.ts`：键交给远程服务 `keyboard-engine` 的提供方，见「外接输入引擎」 | 始终为 `ready` |
 
 | 接口 | 内容 |
 |---|---|
@@ -196,10 +196,18 @@ rime 跑在组件进程里的一个工作线程(`worker.ts`)，独占 librime �
 
 ## 启动和部署
 
-rime 有四个状态：没启动、部署中、能用、初始化失败。当前语言是 rime 的时，输入状态里的 `ready` 只在「能用」时为真，为假时输入法的页面部分在键盘面板上盖着部署中的提示；当前语言是韩文或外接输入引擎的时 `ready` 一直为真。
+rime 有三个状态，当前语言和模式由 rime 处理时原样发布为输入状态里的 `status`：
 
-- 组件加载时按应用信息里的语言列表启动：初始化 rime 并部署词库，首次较慢；随后从用户词库里删除含 emoji 的词(rime 把用过的词排在前面，空格会上屏它们)，删除了的记一行 `ime removed <条数> user words with emoji`，词库无法读写或出错时记一条警告，rime 仍可使用。开始部署时发布一次没就绪的状态(语言包、界面语言、键盘设置已经有了)，部署完发布就绪的状态。初始化失败后 rime 一直不能用；韩文和直接打字母的模式不经过 rime，仍可正常输入。
-- 语言组件装上、卸载或文件有变，使 rime 用户目录变了：丢弃没打完的输入，进入部署中，重新部署后回到能用。
+| `status` | 情况 | 键盘面板 |
+|---|---|---|
+| `deploying` | 正在初始化或重新部署 | 整页盖着部署中的提示 |
+| `ready` | 能用 | |
+| `failed` | 初始化失败，包括没有 `rime.dll`；重新加载输入法组件之前 rime 一直无法使用 | 顶部显示无法使用的提示，不遮挡点击 |
+
+直接打字母的模式、韩文和外接输入引擎的语言不经过 rime，`status` 始终为 `ready`，rime 部署期间和失败后仍可输入。
+
+- 组件加载时按应用信息里的语言列表启动：初始化 rime 并部署词库，首次较慢；随后从用户词库里删除含 emoji 的词(rime 把用过的词排在前面，空格会上屏它们)，删除了的记一行 `ime removed <条数> user words with emoji`，词库无法读写或出错时记一条警告，rime 仍可使用。开始部署时发布一次部署中的状态(语言包、界面语言、键盘设置已经有了)，部署结束后发布能用或无法使用的状态。
+- 语言组件装上、卸载或文件有变，使 rime 用户目录变了：丢弃没打完的输入，进入部署中，重新部署后回到能用；rime 无法使用时不重新部署。
 - 语言的开关、顺序、界面语言、发送目标变了：仅重新确定当前语言，把新状态发出去。
 
 键盘服务里有两条队列：

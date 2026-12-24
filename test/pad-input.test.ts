@@ -11,10 +11,10 @@ import { hostOf, inPad, NO_HOST, readHost } from '../components/pad-input/src/st
 import type { KeyLabel, WheelSlot } from '../components/pad-input/src/view.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 
-const IDLE: KbView = { ready: true, composition: '', candidates: [], more: false, text: '' };
+const IDLE: KbView = { status: 'ready', composition: '', candidates: [], more: false, text: '' };
 // 正在拼写 jin，候选由 words 给出，index 从 0 开始
 const typing = (words: readonly string[], more = false, composition = 'jin'): KbView => (
-  { ready: true, composition, candidates: words.map((text, index) => ({ index, text })), more, text: '大家好，' }
+  { status: 'ready', composition, candidates: words.map((text, index) => ({ index, text })), more, text: '大家好，' }
 );
 const WORDS = ['今天', '今', '进', '近', '金', '尽', '仅', '林', '临', '琳', '紧', '斤', '津', '锦', '晋', '筋'];
 
@@ -127,7 +127,8 @@ test('未拼字时：标点直接插入，空格插入空格，发送；123 切�
 });
 
 test('画面：没有启用九宫格语言或输入法未就绪时输入栏显示提示；关闭按键提示时不显示按键牌', () => {
-  assert.deepEqual([sceneOf(FLOW, IDLE, true, false).notice, sceneOf(FLOW, { ...IDLE, ready: false }, true, true).notice, sceneOf(FLOW, IDLE, true, true).notice], ['noT9', 'notReady', null]);
+  const noticeOf = (status: KbView['status'], t9: boolean): string | null => sceneOf(FLOW, { ...IDLE, status }, true, t9).notice;
+  assert.deepEqual([noticeOf('failed', false), noticeOf('deploying', true), noticeOf('failed', true), noticeOf('ready', true)], ['noT9', 'notReady', 'failed', null]);
   assert.equal(sceneOf(FLOW, IDLE, false, true).hints, false);
 });
 

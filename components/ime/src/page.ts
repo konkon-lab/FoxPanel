@@ -1,5 +1,5 @@
 // 输入法组件的页面部分(运行于键盘面板页面)：提供 kb 服务。输入状态读远程服务 keyboard(本组件的主进程部分发布)，操作发给它；
-// 输入法未完成部署(或其进程未启动)时遮罩整个页面。
+// 输入法未完成部署(或其进程未启动)时遮罩整个页面，当前语言的输入引擎无法使用时显示提示。
 
 import { reactive, toRaw, watch } from 'vue';
 import type { KbService, KeyboardAction, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
@@ -8,7 +8,7 @@ import { MAX_SLICE } from '../../_shared/keyboard-engine.ts';
 import { EMPTY_KEYBOARD } from './empty.ts';
 import { NO_MORE } from './engine.ts';
 import { readSlice } from './external.ts';
-import { deployingVeil } from './veil.ts';
+import { statusNotice } from './veil.ts';
 
 export default {
   name: 'yanuo.ime',
@@ -64,7 +64,7 @@ export default {
     const hidden = (): void => kb.act({ kind: 'hidden' });
     ctx.effect(() => watch(() => ctx.panel.visible, visible => { if (!visible) hidden(); }));
     ctx.effect(() => hidden);
-    // 部署完成前显示一层遮盖整页的提示，遮挡下方按键的点击。切成几块显示的面板上不打开(提示会被各块切开)，由面板自身提示
-    if (!ctx.panel.pieced) ctx.effect(() => deployingVeil(ctx, () => !state.ready));
+    // 当前语言的输入引擎不能用时显示提示。切成几块显示的面板上不打开(提示会被各块切开)，由面板自身提示
+    if (!ctx.panel.pieced) ctx.effect(() => statusNotice(ctx, () => state.status));
   },
 };

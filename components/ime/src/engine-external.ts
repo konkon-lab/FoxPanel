@@ -19,7 +19,7 @@ export type EngineRequest =
 export type EngineCall = (pack: string, request: EngineRequest) => Promise<unknown>;
 
 export class ExternalEngine implements InputEngine {
-  readonly ready = true;
+  readonly status = 'ready';
   private readonly call: EngineCall;
   private readonly host: EngineHost;
   private readonly used = new Map<string, number>();   // 语言 id → 用过的最后一份结果的序号

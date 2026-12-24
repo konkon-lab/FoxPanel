@@ -215,7 +215,7 @@ test('外接输入引擎：按候选的标识点选和数字键选词，候选�
     return Promise.resolve(snapshot);
   };
   await r.kb.act({ kind: 'lang', lang: EXT.id });
-  assert.equal(r.last.ready, true);
+  assert.equal(r.last.status, 'ready');
   await r.key('KeyN');
   assert.deepEqual(r.last.candidates.map(c => c.index), [0, 2]);
   assert.equal(r.last.candidatesNext, 2);
@@ -363,9 +363,8 @@ test('启动：按设置选方案和开关，就绪后推状态', async () => {
   assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji', 'schema']);
   assert.equal(r.ime.schema, 'clover');
   assert.deepEqual(r.ime.switches, { s2t: true });
-  assert.equal(r.kb.engineState, 'ready');
   const s = r.last;
-  assert.equal(s.ready, true);
+  assert.equal(s.status, 'ready');
   assert.equal(s.lang, 'zh');
   assert.equal(s.mode.id, 'trad');
   assert.deepEqual(s.packs.map(p => p.id), ['zh', 'en', 'ja', 'ko']);
@@ -378,7 +377,7 @@ test('启动：当前语言不用 rime 时不选方案', async () => {
   const r = await ready('ko');
   assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji']);
   assert.equal(r.ime.schema, null);
-  assert.equal(r.last.ready, true);
+  assert.equal(r.last.status, 'ready');
   await r.kb.stop();
 });
 
@@ -392,7 +391,7 @@ test('启动：从用户词库删除了含 emoji 的词时记一行日志；词�
   const broken = new Rig('zh');
   broken.ime.failing.add('dropEmoji');
   await broken.kb.start();
-  assert.deepEqual([broken.logs, broken.last.ready], [['ime user words: dropEmoji failed', 'ime ready'], true]);
+  assert.deepEqual([broken.logs, broken.last.status], [['ime user words: dropEmoji failed', 'ime ready'], 'ready']);
   await broken.type('ni');
   assert.equal(broken.last.composition, 'ni');
   await broken.kb.stop();
@@ -561,14 +560,14 @@ test('直接打字母：rime 部署期间即可使用；换到用 rime 的模式
   const release = r.ime.hold('init');
   const started = r.kb.start();
   await until(() => r.states.length > 0);
-  assert.equal(r.last.ready, true);
+  assert.equal(r.last.status, 'ready');
   await r.type('ab');
   assert.equal(r.last.text, 'ab');
   await r.kb.act({ kind: 'lang', lang: 'en', mode: 'word' });
-  assert.equal(r.last.ready, false);
+  assert.equal(r.last.status, 'deploying');
   release();
   await started;
-  assert.equal(r.last.ready, true);
+  assert.equal(r.last.status, 'ready');
   assert.equal(r.ime.schema, 'easy_en');
   await r.kb.stop();
 });
@@ -641,37 +640,24 @@ test('排队：粘贴等剪贴板时按的键排在粘贴后面；单个操作�
   await r.kb.stop();
 });
 
-test('rime 没启动：直接打字母和韩文照常，用到 rime 的键不生效，ready 为 false', async () => {
-  const r = new Rig('zh');
-  assert.equal(r.kb.engineState, 'off');
-  await r.type('ni');
-  await r.key('Digit1');
-  assert.equal(r.last.ready, false);
-  assert.equal(r.last.text, '1');
-  assert.deepEqual(r.ime.kinds, []);
-  await r.kb.act({ kind: 'lang', lang: 'ko' });
-  await r.type('dk');
-  assert.equal(r.last.composition, '아');
-  assert.equal(r.last.lang, 'ko');
-  // 未启动时重新部署仅确定当前语言
-  r.packs = [ZH];
-  await r.kb.redeploy();
-  assert.equal(r.last.lang, 'zh');
-  assert.equal(r.last.composition, '');
-  assert.deepEqual(r.ime.kinds, []);
-  await r.kb.stop();
-});
-
-test('初始化失败：一直不就绪，装卸语言不会让它变成就绪', async () => {
+test('初始化失败：rime 的语言为 failed，用到 rime 的键不生效；直接打字母和韩文仍为 ready、可以输入；重新部署仅确定当前语言，不恢复为 ready', async () => {
   const r = new Rig('zh');
   r.ime.failing.add('init');
   await r.kb.start();
-  assert.equal(r.kb.engineState, 'failed');
-  assert.equal(r.last.ready, false);
+  assert.equal(r.last.status, 'failed');
   assert.ok(r.logs.some(l => l.startsWith('ime init failed')));
+  await r.type('ni');
+  await r.key('Digit1');
+  assert.deepEqual([r.last.composition, r.last.text], ['', '1']);
+  await r.kb.act({ kind: 'lang', lang: 'en', mode: 'letter' });
+  await r.type('ab');
+  assert.deepEqual([r.last.status, r.last.text], ['ready', '1ab']);
+  await r.kb.act({ kind: 'lang', lang: 'ko' });
+  await r.type('dk');
+  assert.deepEqual([r.last.status, r.last.composition], ['ready', '아']);
+  r.packs = [ZH];
   await r.kb.redeploy();
-  assert.equal(r.kb.engineState, 'failed');
-  assert.equal(r.last.ready, false);
+  assert.deepEqual([r.last.lang, r.last.status, r.last.composition], ['zh', 'failed', '']);
   assert.deepEqual(r.ime.kinds, ['init']);
   await r.kb.stop();
 });
@@ -682,8 +668,7 @@ test('重新部署：丢弃未完成的输入，部署期间不就绪，部署�
   const release = r.ime.hold('deploy');
   const done = r.kb.redeploy();
   await until(() => r.ime.kinds.at(-1) === 'deploy');
-  assert.equal(r.kb.engineState, 'starting');
-  assert.equal(r.last.ready, false);
+  assert.equal(r.last.status, 'deploying');
   assert.equal(r.last.composition, '');
   // 部署期间按键照常处理，用到 rime 的不生效
   await r.type('a');
@@ -692,13 +677,13 @@ test('重新部署：丢弃未完成的输入，部署期间不就绪，部署�
   assert.equal(r.last.composition, '');
   release();
   await done;
-  assert.equal(r.last.ready, true);
+  assert.equal(r.last.status, 'ready');
   assert.equal(r.last.text, '1');
   assert.deepEqual(r.ime.kinds.slice(-3), ['clear', 'deploy', 'schema']);
 
   r.ime.failing.add('deploy');
   await r.kb.redeploy();
-  assert.equal(r.kb.engineState, 'ready');
+  assert.equal(r.last.status, 'ready');
   assert.ok(r.logs.some(l => l.startsWith('ime redeploy failed')));
   await r.type('a');
   assert.equal(r.last.composition, 'a');
@@ -710,13 +695,12 @@ test('启动：部署期间推一次没就绪的状态，语言包和设置已�
   const release = r.ime.hold('init');
   const started = r.kb.start();
   await until(() => r.states.length > 0);
-  assert.equal(r.kb.engineState, 'starting');
   assert.equal(r.states.length, 1);
-  assert.deepEqual([r.last.ready, r.last.lang, r.last.pack.id, r.last.mode.id, r.last.packs.length], [false, 'ja', 'ja', 'hiragana', 4]);
+  assert.deepEqual([r.last.status, r.last.lang, r.last.pack.id, r.last.mode.id, r.last.packs.length], ['deploying', 'ja', 'ja', 'hiragana', 4]);
   assert.deepEqual(r.ime.kinds, ['init']);
   release();
   await started;
-  assert.deepEqual([r.last.ready, r.last.lang, r.last.mode.id], [true, 'ja', 'hiragana']);
+  assert.deepEqual([r.last.status, r.last.lang, r.last.mode.id], ['ready', 'ja', 'hiragana']);
   assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji', 'schema']);
   await r.kb.stop();
 });
@@ -728,7 +712,7 @@ test('启动时就要求重新部署：排在初始化后面', async () => {
   const redeployed = r.kb.redeploy();
   await Promise.all([started, redeployed]);
   assert.deepEqual(r.ime.kinds, ['init', 'dropEmoji', 'schema', 'deploy', 'schema']);
-  assert.equal(r.last.ready, true);
+  assert.equal(r.last.status, 'ready');
   await r.kb.stop();
 });
 

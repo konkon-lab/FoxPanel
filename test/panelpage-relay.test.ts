@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isReactive, watchEffect } from 'vue';
-import type { Caller, CanvasContext, KeyboardState, PageContext, PageRelayService, RelayService } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, CanvasContext, KeyboardState, KeyboardStatus, PageContext, PageRelayService, RelayService } from '@konkon-lab/foxpanel-sdk';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 
@@ -69,7 +69,7 @@ test('页面的远程服务：状态为响应式，新状态只更新内容变�
   const seen: string[] = [];
   let textRuns = 0;
   let candRuns = 0;
-  watchEffect(() => { seen.push(remote.state === null ? 'null' : `ready:${remote.state.ready}`); });
+  watchEffect(() => { seen.push(remote.state === null ? 'null' : `status:${remote.state.status}`); });
   watchEffect(() => { textRuns++; void remote.state?.text; });
   watchEffect(() => { candRuns++; void (remote.state as Partial<KeyboardState> | null)?.candidates?.length; });
   // 每次重新读取(断言为 null 后类型不会随之收窄)
@@ -77,7 +77,7 @@ test('页面的远程服务：状态为响应式，新状态只更新内容变�
   r.push('keyboard', keyboard({ text: 'a', candidates: [{ index: 0, text: '啊' }] }));
   await tick();
   assert.ok(isReactive(remote.state));
-  assert.deepEqual([seen, textRuns, candRuns], [['null', 'ready:false'], 2, 2]);
+  assert.deepEqual([seen, textRuns, candRuns], [['null', 'status:deploying'], 2, 2]);
   const first = remote.state;
   // 仅 text 变化：读取候选的副作用不重新执行；对象不变
   r.push('keyboard', keyboard({ text: 'ab', candidates: [{ index: 0, text: '啊' }] }));
@@ -95,10 +95,10 @@ test('页面的远程服务：状态为响应式，新状态只更新内容变�
   r.push('keyboard', null);
   await tick();
   assert.equal(now(), null);
-  r.push('keyboard', keyboard({ ready: true }));
+  r.push('keyboard', keyboard({ status: 'ready' }));
   await tick();
-  assert.deepEqual([now()?.ready, now() === first], [true, false]);
-  assert.deepEqual(seen, ['null', 'ready:false', 'ready:undefined', 'null', 'ready:true']);
+  assert.deepEqual([now()?.status, now() === first], ['ready', false]);
+  assert.deepEqual(seen, ['null', 'status:deploying', 'status:undefined', 'null', 'status:ready']);
 });
 
 test('页面的远程服务：状态非对象(数组、字符串)时整体替换', () => {
@@ -218,8 +218,8 @@ export function typed(relay: RelayService): void {
   kb.tell('act', { kind: 'send' });
   kb.tell('dictated', 'text', true);
   void kb.call('insert', 'x').then((r: void) => r);
-  const ready: boolean | undefined = kb.state?.ready;
-  void ready;
+  const status: KeyboardStatus | undefined = kb.state?.status;
+  void status;
   const provider: string | null = kb.provider;
   void provider;
   // @ts-expect-error 生效的提供方只读
@@ -245,7 +245,7 @@ export function typed(relay: RelayService): void {
   });
   serving.publish(EMPTY_KEYBOARD);
   // @ts-expect-error 状态的类型不对
-  serving.publish({ ready: true });
+  serving.publish({ status: 'ready' });
   // @ts-expect-error 少了方法
   relay.serve('keyboard', { act: () => undefined });
 }

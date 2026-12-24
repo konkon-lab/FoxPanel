@@ -30,6 +30,8 @@ const PAGE: Caller = { component: 'yanuo.shell-classic', where: 'panel' };
 // 等待队列中的操作全部完成：此处的操作仅依赖 promise 链，不等待文件和定时器
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
+const INIT_MS = 10_000;   // 等待工作线程启动失败的最长时间(毫秒)
+
 // 清单按最少的字段校验出来
 function manifestOf(raw: Record<string, unknown>): Manifest {
   const r = parseManifest({ version: '1.0.0', author: 'test', license: 'MIT', ...raw });
@@ -194,6 +196,13 @@ class Host {
       effect: fn => { this.disposers.push(fn()); },
     };
     await ime.apply(ctx as unknown as MainContext);
+    // 源码旁没有构建出的 worker.js，工作线程无法启动：等待初始化以失败结束
+    const deadline = performance.now() + INIT_MS;
+    while (!this.logs.some(line => line.startsWith('ime init failed'))) {
+      assert.ok(performance.now() < deadline, '初始化一直没有结束');
+      await settle();
+    }
+    await settle();
   }
 
   // 一个语言组件：files = 它 rime/ 里的文件，requires = 清单里除 keyboard 外必需的服务(默认是全键盘布局)
@@ -304,16 +313,21 @@ function langs(h: Host): Record<'zh' | 'en' | 'ja' | 'ko' | 'own', Lang> {
   };
 }
 
-test('输入法组件：没有 rime.dll 时记录一条错误，内置方案的补丁和日文词典表仍写入用户目录；未安装语言时直接打字母，状态为就绪', async t => {
+test('输入法组件：启动时把内置方案的补丁和日文词典表写入用户目录，发布部署期间和部署结束后的状态各一次；未安装语言时直接打字母，状态为就绪', async t => {
   const h = new Host(t);
   await h.start();
-  await settle();
-  assert.ok(h.logs.includes('missing vendor/rime, run npm run vendor:rime'));
   assert.deepEqual(h.userFiles, ['clover.custom.yaml', 'default.custom.yaml', 'easy_en.custom.yaml', 'jaroomaji.custom.yaml', 'jaroomaji.dict.yaml']);
   assert.equal(h.schemaList, schemaList());
   assert.deepEqual(h.servedNames, ['keyboard']);
-  assert.deepEqual([h.states.length, h.last.ready, h.last.packs, h.last.uiLang], [1, true, [], 'zh-Hans']);
+  assert.deepEqual([h.states.length, h.last.status, h.last.packs, h.last.uiLang], [2, 'ready', [], 'zh-Hans']);
   assert.deepEqual(h.langsSent, [{ langs: [], modes: {}, sogouWords: 0 }]);
+});
+
+test('输入法组件：rime 无法启动时，用 rime 的语言先为部署中、再为无法使用', async t => {
+  const h = new Host(t);
+  h.appInfo = h.make([langs(h).zh]);
+  await h.start();
+  assert.deepEqual(h.states.map(s => [s.lang, s.status]), [['test.zh', 'deploying'], ['test.zh', 'failed']]);
 });
 
 test('内置方案不带翻页键：四叶草没有按键绑定，日语仅有两条回车，小鹤双拼的方案文件不写按键绑定', async t => {
@@ -352,7 +366,7 @@ test('输入法组件：已装的语言同步进用户目录并通知主窗口�
   await h.info([l.zh, l.en, l.ja, l.ko, l.own], undefined, { locale: 'ja', components: [other('a.out', 'output')] });
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh', 'test.en', 'test.ja', 'test.ko', 'test.own']);
   assert.equal(h.last.lang, 'test.zh');
-  assert.equal(h.last.ready, false);
+  assert.equal(h.last.status, 'failed');
   assert.equal(h.last.uiLang, 'ja');
   assert.equal(h.last.canDictate, true);
   assert.deepEqual(h.last.outputs, [{ id: 'a.out', name: 'a.out', on: true }]);
@@ -519,7 +533,7 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   h.engineReply = { revision: 1, handled: true, composition: 'n', compositionCaret: 1, candidates: [{ index: 4, text: '你' }], next: 4, commit: '' };
   await h.act({ kind: 'key', code: 'KeyN', shift: false });
   assert.deepEqual(h.engineCalls.at(-1), ['key', 'pinyin', 'KeyN']);
-  assert.deepEqual([h.last.ready, h.last.composition, h.last.candidates, h.last.candidatesNext], [true, 'n', [{ index: 4, text: '你' }], 4]);
+  assert.deepEqual([h.last.status, h.last.composition, h.last.candidates, h.last.candidatesNext], ['ready', 'n', [{ index: 4, text: '你' }], 4]);
   h.engineReply = { items: [{ index: 5, text: '泥' }], next: null };
   assert.deepEqual(await h.remote().candidateSlice(PAGE, 4, 30), { items: [{ index: 5, text: '泥' }], next: null });
   assert.deepEqual(h.engineCalls.at(-1), ['candidateSlice', 'pinyin', 4, 30]);
@@ -562,7 +576,7 @@ test('输入法组件：外接输入引擎的组件清单 requires 里没有在�
   // 提供方不可用
   const calls = h.engineCalls.length;
   await h.engine(null);
-  assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.ready], [['test.zh'], 'test.zh', false]);
+  assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.status], [['test.zh'], 'test.zh', 'failed']);
   assert.equal(h.engineCalls.length, calls);
   // 状态不是对象的提供方：没有语言，也不报布局的错
   await h.engine('a.engine', 'nonsense');
@@ -903,6 +917,7 @@ test('输入法组件：发送目标发布的状态收窄后才用——未发�
     ['c.clear', { clear: true }],
   ]);
   h.done.length = 0;
+  h.logs.length = 0;
   await h.act({ kind: 'key', code: 'KeyH', shift: false });
   await h.act({ kind: 'send' });
   await settle();

@@ -44,6 +44,7 @@
     "KeyboardEngineUpdate",
     "KeyboardSettings",
     "KeyboardState",
+    "KeyboardStatus",
     "KeysService",
     "Labels",
     "LanguageSetting",

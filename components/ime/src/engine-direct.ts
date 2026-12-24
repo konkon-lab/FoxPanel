@@ -5,7 +5,7 @@ import { NO_MORE, type EngineHost, type InputEngine } from './engine.ts';
 import type { KeyMeaning } from './keys.ts';
 
 export class DirectEngine implements InputEngine {
-  readonly ready = true;
+  readonly status = 'ready';
   private readonly host: EngineHost;
 
   constructor(host: EngineHost) {

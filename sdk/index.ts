@@ -52,8 +52,8 @@ export type { RecognizerCalls, RecognizerState } from './dictation.ts';
 // 键盘：预装的输入法组件提供的远程服务 keyboard、页面中的 kb 服务，及其定义的 output、dictation、translation、keyboard-engine 四个远程服务
 export type {
   CandidateItem, CandidateSlice, DictationCalls, DictationState, ExternalDef, IdleKey, IdleKeyNotice, ImeDef, ImePack, KbEvents, KbService, KeyboardAction, KeyboardCalls,
-  KeyboardEngineCalls, KeyboardEngineInput, KeyboardEngineResult, KeyboardEngineState, KeyboardEngineUpdate, KeyboardSettings, KeyboardState, KeyCode, Labels,
-  OutputCalls, OutputPayload, OutputState, PackFace, PackMode, TranslationCalls, TranslationState, UiLang,
+  KeyboardEngineCalls, KeyboardEngineInput, KeyboardEngineResult, KeyboardEngineState, KeyboardEngineUpdate, KeyboardSettings, KeyboardState, KeyboardStatus,
+  KeyCode, Labels, OutputCalls, OutputPayload, OutputState, PackFace, PackMode, TranslationCalls, TranslationState, UiLang,
 } from './keyboard.ts';
 // 按键渲染：页面中的 keys 服务
 export type { KeysService } from './keys.ts';

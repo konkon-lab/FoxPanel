@@ -22,7 +22,7 @@ test('状态快照：内容相同的 JSON 值算相同，键、长度、类型�
 test('状态快照：写进去后内容等于最新快照，响应式对象还是同一个', () => {
   const kb = reactive<KeyboardState>(snapshot());
   const pack = { ...EMPTY_KEYBOARD.pack, id: 'yanuo.lang-en', short: 'EN', keycaps: { q: ['й', 'Й'] as const } };
-  const next = snapshot({ ready: true, lang: pack.id, packs: [pack], pack, text: 'abc', caret: 3, candidates: [{ index: 0, text: '你' }], outputs: [{ id: 'o', name: 'O', on: true }] });
+  const next = snapshot({ status: 'ready', lang: pack.id, packs: [pack], pack, text: 'abc', caret: 3, candidates: [{ index: 0, text: '你' }], outputs: [{ id: 'o', name: 'O', on: true }] });
   const before = kb;
   applySnapshot(kb, next);
   assert.equal(kb, before);
@@ -31,7 +31,7 @@ test('状态快照：写进去后内容等于最新快照，响应式对象还�
 
 test('状态快照：只有内容变了的字段触发依赖', () => {
   const kb = reactive<KeyboardState>(snapshot());
-  const first = snapshot({ ready: true, text: 'a', caret: 1, candidates: [{ index: 0, text: '你' }], outputs: [{ id: 'o', name: 'O', on: true }] });
+  const first = snapshot({ status: 'ready', text: 'a', caret: 1, candidates: [{ index: 0, text: '你' }], outputs: [{ id: 'o', name: 'O', on: true }] });
   applySnapshot(kb, first);
   const fired: string[] = [];
   const fields = ['packs', 'pack', 'mode', 'candidates', 'outputs', 'settings', 'text', 'caret'] as const;

@@ -52,8 +52,6 @@ export default {
     for (const p of [rimePaths.user, rimePaths.prebuilt, rimePaths.staging]) fs.mkdirSync(p, { recursive: true });
     for (const [file, text] of Object.entries(RIME_FILES)) writeIfChanged(path.join(rimePaths.user, file), text);
     const files = new LangFiles({ user: rimePaths.user, shared: rimePaths.shared, record: path.join(rimeRoot, 'lang-files.json') }, Object.keys(RIME_FILES));
-    const hasRime = fs.existsSync(rimePaths.dll);
-    if (!hasRime) log('missing vendor/rime, run npm run vendor:rime', 'error');
 
     // 键盘设置和搜狗词条数：存在本组件的数据里
     let settings: KeyboardSettings = normalizeKeyboard(await ctx.storage.get(SETTINGS));
@@ -233,6 +231,7 @@ export default {
 
     // 应用信息：键盘用到的几项(界面语言、装着的发送目标、语言组件、在用的布局组件、外接输入引擎组件要的布局)仅在这些项变化时更新，忽略其他组件的启停和顺序
     let infoSig = '';
+    let started = false;   // 键盘服务已启动
     const useInfo = (next: AppInfo): void => {
       const langs = next.components.filter(c => c.manifest.contributes?.['keyboard'] !== undefined);
       const installed = langs.map(c => ({ dir: c.dir, manifest: c.manifest }));
@@ -248,10 +247,11 @@ export default {
       engineRequires = new Map(engines);
       useEngine(engineNow());
       const redeploy = useLangs(installed, active);
-      // 语言列表就绪后确定当前语言：rime 未启动时将其启动(启动时部署，无需另行重新部署)
-      if (hasRime && kb.engineState === 'off') void kb.start();
+      // 语言列表首次就绪时启动键盘服务(启动时部署，无需另行重新部署)，此后重新确定当前语言
+      if (!started) void kb.start();
       else if (redeploy) void kb.redeploy();
       else kb.refresh();
+      started = true;
     };
     useInfo(ctx.app.info);
     ctx.effect(() => ctx.app.watch(useInfo));

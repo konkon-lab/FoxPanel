@@ -90,6 +90,7 @@ export class Rime {
 
   // 不注册通知回调：部署线程回调 JS 时 JS 线程正在等部署结束，会死锁
   constructor(paths: RimePaths) {
+    if (!fs.existsSync(paths.dll)) throw new Error('missing vendor/rime, run npm run vendor:rime');
     this.paths = paths;
     this.lib = koffi.load(paths.dll);
     this.api = this.lib.func('void * __cdecl rime_get_api()')() as unknown;

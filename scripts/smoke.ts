@@ -937,12 +937,12 @@ async function listTargets(port: number): Promise<PageTarget[]> {
 
 // ---- 在页面里执行的函数：只用参数和页面里的全局对象，不引用这个文件里别的东西 ----
 
-// 键盘面板：部署提示盖着没有、键区有几个键、外壳的插槽里挂着哪些部件(组件 id)、页面上的提示(缺组件、组件加载失败、布局不合格)、
-// slots 里哪些插槽直接放着提示、文档的 lang
+// 键盘面板：输入法是否已部署完(没有部署中和无法使用的提示)、键区有几个键、外壳的插槽里挂着哪些部件(组件 id)、
+// 页面上的提示(缺组件、组件加载失败、布局不合格)、slots 里哪些插槽直接放着提示、文档的 lang
 function keyboardView(slots: string[]): { deployed: boolean; keys: number; parts: string[]; notices: string[]; noticed: string[]; lang: string } {
   return {
     lang: document.documentElement.lang,
-    deployed: document.querySelector('.ime-deploying') === null,
+    deployed: document.querySelector('.ime-deploying, .ime-failed') === null,
     keys: document.querySelectorAll('.keys .key').length,
     parts: Array.from(document.querySelectorAll<HTMLElement>('[data-slot] > .fox-part'), el => el.dataset['component'] ?? ''),
     notices: Array.from(document.querySelectorAll('.fox-notice'), n => n.textContent.trim()),
@@ -1667,7 +1667,7 @@ async function imeOffAndOn(app: Running, pages: Pages): Promise<string> {
     const view = await until(app, '依赖输入法的部件被移除，外壳中显示缺件提示', STEP_MS, () => kb.run(keyboardView, REQUIRED_SLOTS),
       v => v.parts.join() === staying.join() && v.keys === 0 && v.noticed.length === REQUIRED_SLOTS.length);
     if (view.notices.length !== REQUIRED_SLOTS.length) throw new Error(`页面上的提示不是 ${REQUIRED_SLOTS.length} 条缺件提示：${view.notices.join('；')}`);
-    if (!view.deployed) throw new Error('输入法关着，页面上还盖着部署提示');
+    if (!view.deployed) throw new Error('输入法停用后，页面上仍显示部署中或无法使用的提示');
     const now = await kb.run(planIds);
     const left = [now.root, ...now.parts, ...now.services];
     const stay = [IME_ID, ...needing].filter(id => left.includes(id));

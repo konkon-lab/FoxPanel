@@ -38,7 +38,7 @@ export default {
         const s = kb.state;
         const more = extra.value?.base === s.candidates ? extra.value : null;
         return {
-          ready: s.ready, composition: s.composition, text: s.text,
+          status: s.status, composition: s.composition, text: s.text,
           candidates: more ? [...s.candidates, ...more.items] : s.candidates,
           more: (more ? more.next : s.candidatesNext) !== null,
         };

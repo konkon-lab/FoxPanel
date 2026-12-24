@@ -1,7 +1,7 @@
 // 输入引擎：负责一种语言的输入串和候选。四种：直接打字母(engine-direct.ts)、rime(engine-rime.ts)、内置韩文(engine-hangul.ts)、
 // 外接输入引擎(engine-external.ts)。键盘流程(keyboard.ts)按当前语言和模式选一个，引擎的方法都在它的操作队列里执行。
 
-import type { CandidateItem, CandidateSlice, ImePack, KeyCode, MainContext, PackMode } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, CandidateSlice, ImePack, KeyboardStatus, KeyCode, MainContext, PackMode } from '@konkon-lab/foxpanel-sdk';
 import type { KeyMeaning } from './keys.ts';
 
 // 键盘流程给引擎用的部分
@@ -20,7 +20,7 @@ export interface EngineHost {
 }
 
 export interface InputEngine {
-  readonly ready: boolean;                         // 能用
+  readonly status: KeyboardStatus;                 // 能否使用
   use(): Promise<void> | void;                     // 当前语言和模式由它处理：确定当前语言和模式之后调用(换语言、换模式、刷新)
   // 一个键(Tab 除外)；m = 可打字的键打出的字符，功能键为 null
   key(code: KeyCode, shift: boolean, m: KeyMeaning | null): Promise<void> | void;

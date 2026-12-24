@@ -21,6 +21,10 @@ export const WORDS = {
     en: 'Turn on a nine-key language', ko: '9키 입력 언어를 켜 주세요',
   },
   notReady: { 'zh-Hans': '输入法正在准备', 'zh-Hant': '輸入法正在準備', ja: '入力エンジンを準備しています', en: 'The input engine is getting ready', ko: '입력기를 준비하고 있습니다' },
+  failed: {
+    'zh-Hans': '输入引擎无法使用，原因见运行日志', 'zh-Hant': '輸入引擎無法使用，原因見執行日誌', ja: '入力エンジンを使用できません。実行ログを参照',
+    en: 'Input engine unavailable. See Logs', ko: '입력기를 사용할 수 없습니다. 실행 로그 참조',
+  },
 } satisfies Record<string, Text>;
 
 export type Word = keyof typeof WORDS;

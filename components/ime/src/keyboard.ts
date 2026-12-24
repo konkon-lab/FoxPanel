@@ -3,7 +3,7 @@
 // 会改输入状态的入口(act、candidateSlice、setMode、refresh、engineUpdate、engineRestarted、dictated、dictationEnded、importSogou、部署前后的切换)
 // 按队列依次执行：按键结果须等待引擎返回，下一个键须在此之后读取状态。私有方法和引擎方法均在队列中执行，不能再调用这些入口等待同一队列(否则会死锁)。
 
-import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
+import type { CandidateItem, CandidateSlice, IdleKey, IdleKeyNotice, ImePack, KeyCode, KeyboardAction, KeyboardEngineResult, KeyboardSettings, KeyboardState, KeyboardStatus, PackMode, UiLang } from '@konkon-lab/foxpanel-sdk';
 import { errorText } from '../../_shared/util.ts';
 import { isIdleKey } from '../../_shared/keyboard.ts';
 import type { SogouImport } from './channels.ts';
@@ -13,15 +13,13 @@ import type { EngineHost, InputEngine } from './engine.ts';
 import { DirectEngine } from './engine-direct.ts';
 import { ExternalEngine, type EngineCall } from './engine-external.ts';
 import { HangulEngine } from './engine-hangul.ts';
-import { RimeEngine, type EngineState } from './engine-rime.ts';
+import { RimeEngine } from './engine-rime.ts';
 import { currentPack, modeOf, PINYIN_SCHEMA } from './imepack.ts';
 import { keyMeaning } from './keys.ts';
 import { Outbox, type OutboxDeps } from './outbox.ts';
 import type { RimePaths } from './rime.ts';
 import { findSogouUserDict, importSogouDict } from './sogou.ts';
 import { TextBuffer } from './text.ts';
-
-export type { EngineState } from './engine-rime.ts';
 
 // Tab 键插入的文字
 const TAB = '    ';
@@ -76,39 +74,33 @@ export class KeyboardService {
     this.active = this.rime;
   }
 
-  get engineState(): EngineState {
-    return this.rime.state;
-  }
-
-  // 初始化 rime 并部署词库(首次较慢)，并按设置确定当前语言。
-  // 部署期间的状态(没就绪；语言包、界面语言、设置已有)在开始时推一次
+  // 语言列表就绪后调用一次：初始化 rime 并部署词库(首次较慢)，并按设置确定当前语言。
+  // 部署期间的状态(语言包、界面语言、设置已有)在开始时推一次
   start(): Promise<void> {
-    if (this.rime.state !== 'off') return this.deploys;
-    this.rime.state = 'starting';
     this.refresh();
     return this.deploy(async () => {
-      let ok = true;
+      let status: KeyboardStatus = 'ready';
       try {
         await this.rime.init(this.deps.rimePaths);
         this.deps.log('ime ready');
       } catch (e) {
-        ok = false;
+        status = 'failed';
         this.deps.log(`ime init failed: ${errorText(e)}`, 'error');
       }
       await this.enqueue(() => {
-        this.rime.state = ok ? 'ready' : 'failed';
+        this.rime.mark(status);
         return this.useCurrent();
       });
     });
   }
 
-  // 语言包安装或卸载后：重新部署 rime 并按设置确定当前语言；rime 未启动或初始化失败时仅确定当前语言
+  // 语言包安装或卸载后：重新部署 rime 并按设置确定当前语言；rime 无法使用时仅确定当前语言
   redeploy(): Promise<void> {
     return this.deploy(async () => {
-      if (!this.rime.ready) return this.enqueue(() => this.useCurrent());
+      if (this.rime.status === 'failed') return this.enqueue(() => this.useCurrent());
       await this.enqueue(async () => {
         await this.active.discard();
-        this.rime.state = 'starting';
+        this.rime.mark('deploying');
         this.emit();
       });
       try {
@@ -119,7 +111,7 @@ export class KeyboardService {
       }
       // 部署失败时工作线程同样会重建会话，rime 仍可使用
       await this.enqueue(() => {
-        this.rime.state = 'ready';
+        this.rime.mark('ready');
         return this.useCurrent();
       });
     });
@@ -156,7 +148,7 @@ export class KeyboardService {
 
   private snapshot(): KeyboardState {
     return {
-      ready: this.active.ready, lang: this.lang, uiLang: this.deps.uiLang(), packs: [...this.deps.packs()], pack: this.pack, mode: this.mode,
+      status: this.active.status, lang: this.lang, uiLang: this.deps.uiLang(), packs: [...this.deps.packs()], pack: this.pack, mode: this.mode,
       text: this.buf.text, caret: this.buf.caret, selStart: this.buf.selStart, selEnd: this.buf.selEnd,
       composition: this.composition, compositionCaret: this.compositionCaret, candidates: this.candidates, candidatesNext: this.candidatesNext,
       dictating: this.dictating, dictation: this.dictation, idleKey: this.idleKey,
@@ -424,7 +416,7 @@ export class KeyboardService {
   // 把本机搜狗用户词库导入拼音的 rime 用户词库
   importSogou(): Promise<SogouImport> {
     return this.enqueue(async (): Promise<SogouImport> => {
-      if (!this.rime.ready) return { ok: false, error: '输入法尚未就绪' };
+      if (this.rime.status !== 'ready') return { ok: false, error: '输入法尚未就绪' };
       const src = findSogouUserDict();
       if (!src) return { ok: false, error: '未找到搜狗用户词库' };
       try {

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isReactive, nextTick, reactive, watch } from 'vue';
-import type { KbService, KeyboardState, PageContext } from '@konkon-lab/foxpanel-sdk';
+import { isReactive, nextTick, reactive, ref, watch } from 'vue';
+import type { KbService, KeyboardState, KeyboardStatus, PageContext } from '@konkon-lab/foxpanel-sdk';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import imePage from '../components/ime/src/page.ts';
+import { statusNotice } from '../components/ime/src/veil.ts';
 import { TEXT } from '../components/ime/src/words.ts';
 import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 
@@ -76,7 +77,7 @@ function rig(): Rig {
   };
 }
 
-const keyboard = (patch: Partial<KeyboardState> = {}): KeyboardState => ({ ...EMPTY_KEYBOARD, ready: true, ...patch });
+const keyboard = (patch: Partial<KeyboardState> = {}): KeyboardState => ({ ...EMPTY_KEYBOARD, status: 'ready', ...patch });
 const EN = { ...EMPTY_KEYBOARD.pack, id: 'test.en', short: 'EN', lang: 'en', modes: [{ id: 'letter', label: 'Letters', direct: true }] };
 
 test('输入法的页面部分：订阅远程服务 keyboard 并提供 kb；状态到之前是空状态', () => {
@@ -85,7 +86,7 @@ test('输入法的页面部分：订阅远程服务 keyboard 并提供 kb；状�
   assert.deepEqual(r.used, [['keyboard', true]]);
   assert.ok(isReactive(kb.state));
   assert.deepEqual(JSON.parse(JSON.stringify(kb.state)), JSON.parse(JSON.stringify(EMPTY_KEYBOARD)));
-  assert.equal(kb.state.ready, false);
+  assert.equal(kb.state.status, 'deploying');
   assert.equal(kb.pack.lang, 'und');
   assert.equal(kb.mode, kb.state.mode);
   assert.deepEqual(r.events, []);
@@ -99,7 +100,7 @@ test('输入法的页面部分：状态始终是同一个响应式对象，内�
 
   r.push(keyboard({ lang: EN.id, packs: [EN], pack: EN, mode: EN.modes[0]!, text: 'ab', caret: 2, uiLang: 'en' }));
   assert.equal(kb.state, state);
-  assert.deepEqual([state.ready, state.text, state.caret, state.uiLang, kb.pack.id, kb.mode.id], [true, 'ab', 2, 'en', 'test.en', 'letter']);
+  assert.deepEqual([state.status, state.text, state.caret, state.uiLang, kb.pack.id, kb.mode.id], ['ready', 'ab', 2, 'en', 'test.en', 'letter']);
 
   r.push(null);
   assert.equal(kb.state, state);
@@ -107,7 +108,7 @@ test('输入法的页面部分：状态始终是同一个响应式对象，内�
 
   r.push(keyboard({ text: 'c' }));
   assert.equal(kb.state, state);
-  assert.deepEqual([state.ready, state.text], [true, 'c']);
+  assert.deepEqual([state.status, state.text], ['ready', 'c']);
   // 空状态本身没有被写过
   assert.deepEqual(EMPTY_KEYBOARD, empty);
   assert.deepEqual(r.failures, []);
@@ -119,7 +120,7 @@ test('输入法的页面部分：只有内容变了的字段触发依赖', () =>
   const first = keyboard({ packs: [EN], pack: EN, text: 'a', caret: 1, candidates: [{ index: 0, text: '你' }], outputs: [{ id: 'o', name: 'O', on: true }] });
   r.push(first);
   const fired: string[] = [];
-  const fields = ['ready', 'packs', 'pack', 'mode', 'candidates', 'outputs', 'settings', 'text', 'caret'] as const;
+  const fields = ['status', 'packs', 'pack', 'mode', 'candidates', 'outputs', 'settings', 'text', 'caret'] as const;
   const stops = fields.map(f => watch(() => kb.state[f], () => fired.push(f), { flush: 'sync' }));
   const packs = kb.state.packs;
 
@@ -140,7 +141,7 @@ test('输入法的页面部分：只有内容变了的字段触发依赖', () =>
 
   // 提供者不可用：恢复为空状态，值变化的字段和对象字段(替换为空状态中的对象)各触发一次
   r.push(null);
-  assert.deepEqual(fired, ['ready', 'packs', 'pack', 'mode', 'text', 'caret', 'candidates', 'outputs', 'settings']);
+  assert.deepEqual(fired, ['status', 'packs', 'pack', 'mode', 'text', 'caret', 'candidates', 'outputs', 'settings']);
   for (const stop of stops) stop();
 });
 
@@ -167,7 +168,7 @@ test('输入法的页面部分：页面已有键盘状态时，加载后直接�
   r.push(keyboard({ text: 'x' }));
   assert.equal(remote.state?.text, 'x');
   const kb = r.load();
-  assert.deepEqual([kb.state.ready, kb.state.text], [true, 'x']);
+  assert.deepEqual([kb.state.status, kb.state.text], ['ready', 'x']);
   assert.deepEqual(r.used, [['keyboard', true]]);
 });
 
@@ -196,12 +197,12 @@ test('输入法的页面部分：操作按发出的先后交给宿主，不等�
   ]);
 });
 
-test('输入法的页面部分：未部署完成(无状态或 ready 为假)期间显示一层不可关闭的提示，部署完成后关闭，提供者不可用时重新显示', () => {
+test('输入法的页面部分：部署中(含无状态)期间显示一层不可关闭的提示，部署完成后关闭，提供者不可用时重新显示', () => {
   const r = rig();
   r.load();
   // 加载时还没有状态：立即盖上
   assert.deepEqual(r.veils, ['open {"dismiss":false}']);
-  r.push(keyboard({ ready: false }));
+  r.push(keyboard({ status: 'deploying' }));
   assert.equal(r.veils.length, 1);
   r.push(keyboard({ text: 'a' }));
   assert.deepEqual(r.veils.slice(1), ['close']);
@@ -210,17 +211,60 @@ test('输入法的页面部分：未部署完成(无状态或 ready 为假)期�
   assert.equal(r.veils.length, 2);
   // 输入法进程退出或重新部署时显示提示，恢复后关闭
   r.push(null);
-  r.push(keyboard({ ready: false }));
+  r.push(keyboard({ status: 'deploying' }));
   r.push(keyboard());
   assert.deepEqual(r.veils.slice(2), ['open {"dismiss":false}', 'close']);
 });
 
-test('输入法的页面部分：切成几块显示的面板不显示部署提示', () => {
+test('输入法的页面部分：切成几块显示的面板不显示部署中和无法使用的提示', () => {
   const r = rig();
   r.ctx.panel.pieced = true;
   r.load();
-  r.push(keyboard({ ready: false }));
+  r.push(keyboard({ status: 'deploying' }));
+  r.push(keyboard({ status: 'failed' }));
   assert.deepEqual(r.veils, []);
+});
+
+test('输入引擎的提示：部署中的一层遮挡点击，无法使用的一层不遮挡；状态变化时更换，文字随界面语言变化', async () => {
+  interface El { className: string; textContent: string; style: Record<string, string>; children: El[]; append(...els: El[]): void }
+  const el = (): El => {
+    const children: El[] = [];
+    return { className: '', textContent: '', style: {}, children, append: (...els) => { children.push(...els); } };
+  };
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { value: { createElement: el }, configurable: true, writable: true });
+  try {
+    const layers: El[] = [];   // 显示着的弹层
+    const i18n = reactive({ locale: 'zh-Hans', text: () => '' });
+    const status = ref<KeyboardStatus>('deploying');
+    const overlay = {
+      open: (render: (layer: El) => () => void) => {
+        const layer = el();
+        layers.push(layer);
+        const cleanup = render(layer);
+        return () => {
+          cleanup();
+          layers.splice(layers.indexOf(layer), 1);
+        };
+      },
+    };
+    const stop = statusNotice({ overlay, i18n } as unknown as PageContext, () => status.value);
+    const shown = (): unknown[] => layers.map(l => [l.style['pointerEvents'] ?? 'auto', l.children[0]?.className, l.children[0]?.textContent]);
+    assert.deepEqual(shown(), [['auto', 'ime-deploying', TEXT['zh-Hans'].deploying]]);
+    status.value = 'failed';
+    assert.deepEqual(shown(), [['none', 'ime-failed', TEXT['zh-Hans'].failed]]);
+    i18n.locale = 'ja';
+    await nextTick();
+    assert.deepEqual(shown(), [['none', 'ime-failed', TEXT.ja.failed]]);
+    status.value = 'ready';
+    assert.deepEqual(shown(), []);
+    status.value = 'failed';
+    stop();
+    assert.deepEqual(shown(), []);
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'document', had);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
 });
 
 test('输入法的页面部分：加载时已部署完成则不显示提示；依赖宿主的 overlay 和 i18n', () => {
@@ -233,8 +277,8 @@ test('输入法的页面部分：加载时已部署完成则不显示提示；�
 });
 
 test('输入法的页面部分：提示的文字五种界面语言都有，互不相同', () => {
-  const words = (['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'] as const).map(lang => TEXT[lang].deploying);
-  assert.equal(new Set(words).size, 5);
+  const words = (['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'] as const).flatMap(lang => [TEXT[lang].deploying, TEXT[lang].failed]);
+  assert.equal(new Set(words).size, 10);
   assert.ok(words.every(Boolean));
 });
 
