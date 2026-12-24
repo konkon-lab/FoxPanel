@@ -172,7 +172,7 @@ export class Runtime {
     return this.link !== null;
   }
 
-  // 收到 stop 并收完尾了
+  // 收尾了(见 close)
   get done(): boolean {
     return this.finished;
   }
@@ -213,7 +213,7 @@ export class Runtime {
       case 'gone':
         this.feeds.get(m.id)?.gone();
         return;
-      case 'stop': return this.stop();
+      case 'stop': return this.close();
     }
   }
 
@@ -315,9 +315,9 @@ export class Runtime {
     feed.hold({ seq, handle: h, width, height });
   }
 
-  // 线程里出了没接住的错误、要退出时收尾：断开(拆悬浮窗口、放掉显卡设备、结束连接)、放掉各组件的段；不回 stopped。
+  // 收尾：断开(拆悬浮窗口、放掉显卡设备、结束连接)、放掉各组件的段，之后的消息不处理。主线程发来 stop 时、线程出了没接住的错误要退出时调用。
   // 页面的帧不逐个还，主线程在线程退出后统一释放
-  abort(): void {
+  close(): void {
     if (this.finished) return;
     this.finished = true;
     try {
@@ -327,16 +327,6 @@ export class Runtime {
       this.clients.clear();
       this.feeds.clear();
     }
-  }
-
-  // 收尾后回 stopped；页面的帧同样留给主线程统一释放
-  private stop(): void {
-    this.disconnect(false);
-    for (const c of this.clients.values()) c.close();
-    this.clients.clear();
-    this.feeds.clear();
-    this.finished = true;
-    this.deps.post({ t: 'stopped' });
   }
 
   // ---------- 没连着时 ----------
@@ -409,14 +399,13 @@ export class Runtime {
     }
     for (const feed of this.feeds.values()) feed.attach(gpu);
     this.log('', `steamvr connected${this.link.headset ? `, ${this.link.headset}` : ''}`);
-    this.deps.post({ t: 'state', connected: true, headset: this.link.headset });
     for (const c of this.clients.values()) {
       c.push({ kind: 'connected' }, this.log);
       c.wake(false);
     }
   }
 
-  // 断开：放弃没结束的眼睛图像读回(按没有回)、还原预览着的游玩空间、拆掉悬浮窗口、还掉帧(giveBack 为假时不还，见 abort)、
+  // 断开：放弃没结束的眼睛图像读回(按没有回)、还原预览着的游玩空间、拆掉悬浮窗口、还掉帧(giveBack 为假时不还，见 close)、
   // 放掉显卡设备和连接，告诉组件；过探测间隔再重连
   private disconnect(giveBack = true): void {
     const { link } = this;
@@ -434,7 +423,6 @@ export class Runtime {
     try { gpu.dispose(); } catch { /* 设备已丢失 */ }
     try { vr.shutdown(); } catch { /* SteamVR 已退出 */ }
     this.log('', 'steamvr disconnected');
-    this.deps.post({ t: 'state', connected: false, headset: '' });
     const off = this.offFrame();
     for (const c of this.clients.values()) {
       c.previewing = false;

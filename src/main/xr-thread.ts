@@ -102,7 +102,7 @@ const isSeq = (v: unknown): v is number => typeof v === 'number' && Number.isSaf
 // 工作线程发来的消息收窄；格式不对时为 null
 export function readFromRuntime(raw: unknown): FromRuntime | null {
   if (!isObject(raw)) return null;
-  const { component, lease, pid, reason, mapping, event, size, pages, id, seq, text, level, connected, headset } = raw;
+  const { component, lease, pid, reason, mapping, event, size, pages, id, seq, text, level } = raw;
   switch (raw['t']) {
     case 'linked':
       return isText(component) && isSeq(lease) && isSeq(pid) && isText(mapping) && isText(event) && isSeq(size)
@@ -115,8 +115,6 @@ export function readFromRuntime(raw: unknown): FromRuntime | null {
     case 'release': return isText(id) && isSeq(seq) ? { t: 'release', id, seq } : null;
     case 'log':
       return isText(component) && isText(text) && (level === 'info' || level === 'warn' || level === 'error') ? { t: 'log', component, text, level } : null;
-    case 'state': return typeof connected === 'boolean' && isText(headset) ? { t: 'state', connected, headset } : null;
-    case 'stopped': return { t: 'stopped' };
     default: return null;
   }
 }
@@ -133,8 +131,6 @@ export class XrThread {
   private stopping: Promise<void> | null = null;
   private ended = false;          // 程序在退出，不再起线程
   halted = false;                 // 连续退出后停下了，等手动重启
-  connected = false;              // 运行时连着 SteamVR
-  headset = '';                   // 头显型号；不知道时为空串
 
   constructor(deps: XrThreadDeps) {
     this.deps = deps;
@@ -271,8 +267,6 @@ export class XrThread {
       if (this.link !== link) return;
       this.link = null;
       link.port.close();
-      this.connected = false;
-      this.headset = '';
       this.deps.lost();
       for (const key of [...this.releasing.keys()]) this.released(key);
     }
@@ -318,11 +312,6 @@ export class XrThread {
       case 'wanted': return this.deps.wanted(m.pages);
       case 'release': return this.deps.release(m.id, m.seq);
       case 'log': return this.deps.log(`${LOG_PREFIX}${m.text}`, m.level, m.component);
-      case 'state':
-        this.connected = m.connected;
-        this.headset = m.headset;
-        return;
-      case 'stopped': return;   // 线程收尾完了，随后退出
     }
   }
 }

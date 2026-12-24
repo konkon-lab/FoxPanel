@@ -21,7 +21,7 @@ test('取用：建段、复制进组件的进程并告诉主线程；有人取�
   assert.ok(linked?.t === 'linked');
   assert.equal(linked.size, a.mem.size);
   assert.ok(r.runtime.live, '取用后马上探测并连上');
-  assert.deepEqual(r.posts.filter(p => p.t === 'state'), [{ t: 'state', connected: true, headset: '' }]);
+  assert.deepEqual(r.logs('info').filter(t => t.startsWith('steamvr')), ['steamvr connected']);
   assert.deepEqual(a.drain(), [{ kind: 'connected' }]);
   const b = r.acquire('b.two');
   assert.deepEqual(b.drain(), [{ kind: 'connected' }]);
@@ -40,7 +40,7 @@ test('取用：建段、复制进组件的进程并告诉主线程；有人取�
   assert.equal(r.runtime.live, false);
   assert.equal(r.backend.vr?.closed, true);
   assert.equal(r.backend.gpuNow?.disposed, true);
-  assert.deepEqual(r.posts.filter(p => p.t === 'state').at(-1), { t: 'state', connected: false, headset: '' });
+  assert.deepEqual(r.logs('info').filter(t => t.startsWith('steamvr')), ['steamvr connected', 'steamvr disconnected']);
   // 两个组件的段、事件、进程句柄都放掉了
   assert.equal(r.ipc.closed.length, 6);
   assert.deepEqual(r.ipc.open(), []);
@@ -590,35 +590,25 @@ test('动作清单：装着的组件变了、清单变了时断开并马上重�
   assert.ok(second > 0 && names.indexOf('handle', second) > second);
 });
 
-test('收尾：stop 断开、放掉全部组件，回 stopped，手里的帧不逐个还(主线程在线程退出后统一释放)，之后的消息不理', () => {
-  const r = rig();
-  const a = r.acquire('a.one');
-  a.desire({ layers: [{ key: 'p', source: { panel: 'x.panel' }, place: { space: 'standing', mat: HEAD }, meters: 1, shown: true }] });
-  r.frame();
-  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 3, handle: '9', width: 4, height: 4 });
-  r.runtime.receive({ t: 'stop' });
-  assert.ok(r.runtime.done);
-  assert.equal(r.runtime.live, false);
-  assert.equal(r.posts.at(-1)?.t, 'stopped');
-  assert.ok(!r.posts.some(p => p.t === 'release'));
-  const n = r.posts.length;
-  r.release('a.one');
-  r.runtime.idle();
-  assert.equal(r.posts.length, n);
-});
-
-test('出错收尾：abort 断开、放掉段，手里的帧不逐个还，不回 stopped', () => {
+test('收尾：收到 stop 时断开、放掉全部组件的段，手里的帧不逐个还(主线程在线程退出后统一释放)；之后的消息不处理，重复收尾不做', () => {
   const r = rig();
   const a = r.acquire('a.one');
   a.desire({ layers: [{ key: 'p', source: { panel: 'x.panel' }, place: { space: 'standing', mat: HEAD }, meters: 1, shown: true }] });
   r.frame();
   r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 3, handle: '9', width: 4, height: 4 });
   const closed = r.ipc.closed.length;
-  r.runtime.abort();
+  r.runtime.receive({ t: 'stop' });
   assert.ok(r.runtime.done);
+  assert.equal(r.runtime.live, false);
   assert.equal(r.backend.vr?.closed, true);
   assert.equal(r.ipc.closed.length, closed + 3);
-  assert.ok(!r.posts.some(p => p.t === 'release' || p.t === 'stopped'));
+  assert.ok(!r.posts.some(p => p.t === 'release'));
+  const n = r.posts.length;
+  r.release('a.one');
+  r.runtime.idle();
+  r.runtime.close();
+  assert.equal(r.posts.length, n);
+  assert.equal(r.ipc.closed.length, closed + 3);
 });
 
 test('主线程的消息收窄：缺字段、类型不对的为 null', () => {

@@ -76,7 +76,7 @@ function guard(fn: () => void): void {
   } catch (e) {
     log(`runtime failed: ${e instanceof Error ? e.stack ?? e.message : errorText(e)}`, 'error');
     try {
-      runtime?.abort();
+      runtime?.close();
     } catch { /* 收尾时又出错 */ }
     finish();
     process.exit(1);

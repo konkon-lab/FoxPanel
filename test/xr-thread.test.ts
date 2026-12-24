@@ -216,12 +216,10 @@ test('线程的回话：段复制好了转给取用它的进程，失败的取�
   port.reply({ t: 'release', id: 'a.clock', seq: 7 });
   port.reply({ t: 'log', component: '', text: 'connected', level: 'info' });
   port.reply({ t: 'log', component: 'a.x', text: 'bad layer', level: 'warn' });
-  port.reply({ t: 'state', connected: true, headset: 'Index' });
   port.reply({ t: 'what' });
   assert.deepEqual(r.wanted, [[{ component: 'a.x', id: 'a.clock' }]]);
   assert.deepEqual(r.released, ['a.clock 7']);
   assert.deepEqual(r.logs, ['info : vr: connected', 'warn a.x: vr: bad layer', 'warn : vr: bad message from the runtime thread']);
-  assert.deepEqual([r.xr.connected, r.xr.headset], [true, 'Index']);
 });
 
 test('取用编号：再取用时先放掉原来的；已放掉的取用的段照样交回那个进程(由组件关掉句柄)', () => {
@@ -284,9 +282,8 @@ test('线程意外退出：立刻释放没回执的帧、告诉取用着的组�
   const host = new FakeHost(41, ['a.x']);
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 4, options: { eyes: true } }, host);
   const first = r.last();
-  first.port.reply({ t: 'state', connected: true, headset: 'Index' });
   first.worker.exit(1);
-  assert.deepEqual([r.state.lost, first.port.closed, r.xr.connected, r.xr.headset], [1, true, false, '']);
+  assert.deepEqual([r.state.lost, first.port.closed], [1, true]);
   assert.deepEqual(host.sent, [{ t: 'xrDown', component: 'a.x', lease: 4 }]);
   assert.ok(r.logs.includes('error : vr: runtime thread exited (1)'));
   // 期间的消息不发给谁

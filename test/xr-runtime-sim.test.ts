@@ -180,23 +180,20 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
   assert.equal(backend.running(), false, '只跑一次');
 });
 
-test('线程入口：收到 start 后建运行时；不认识的消息记一行；stop 后回 stopped、关掉端口、线程正常退出', async () => {
+test('线程入口：收到 start 后建运行时；不认识的消息记一行；stop 后关掉端口、线程正常退出', async () => {
   const { port1, port2 } = new MessageChannel();
   const worker = new Worker(new URL('../src/xr/worker.ts', import.meta.url), { workerData: { port: port2 }, transferList: [port2] });
   const got: unknown[] = [];
-  const stopped = new Promise<void>(resolve => port1.on('message', (m: unknown) => {
-    got.push(m);
-    if (typeof m === 'object' && m !== null && (m as { t?: unknown }).t === 'stopped') resolve();
-  }));
+  port1.on('message', (m: unknown) => void got.push(m));
+  const closed = new Promise<void>(resolve => port1.on('close', resolve));
+  const exited = new Promise<number>(resolve => worker.on('exit', resolve));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-worker-'));
   port1.postMessage({ t: 'start', start: { appKey: 'k', appDir: dir, dataDir: dir, exe: 'x', args: '', dll: 'none.dll', sim: null, fragments: [] } });
   port1.postMessage({ t: 'what' });
   port1.postMessage({ t: 'stop' });
-  await stopped;
-  const code = await new Promise<number>(resolve => worker.on('exit', resolve));
-  port1.close();
-  assert.equal(code, 0);
-  assert.deepEqual(got, [{ t: 'log', component: '', text: 'unknown message from the main thread', level: 'warn' }, { t: 'stopped' }]);
+  await closed;
+  assert.equal(await exited, 0);
+  assert.deepEqual(got, [{ t: 'log', component: '', text: 'unknown message from the main thread', level: 'warn' }]);
 });
 
 test('线程入口：没接住的错误记一行 error，收尾后以 1 退出', async () => {
@@ -213,5 +210,4 @@ test('线程入口：没接住的错误记一行 error，收尾后以 1 退出',
   port1.close();
   assert.equal(code, 1);
   assert.ok(got.some(m => typeof m === 'object' && m !== null && (m as { level?: unknown }).level === 'error' && String((m as { text?: unknown }).text).startsWith('runtime failed')));
-  assert.ok(!got.some(m => typeof m === 'object' && m !== null && (m as { t?: unknown }).t === 'stopped'));
 });

@@ -74,6 +74,4 @@ export type FromRuntime =
   | { t: 'wanted'; pages: XrWanted[] }                             // 现在要哪些页面的帧(整份)
   | { t: 'release'; id: string; seq: number }                      // 这一帧用完了
   // 一行日志：component 是它所属的组件，运行时自己的为空串；text 不带「vr: 」，主线程记日志时加上
-  | { t: 'log'; component: string; text: string; level: LogLevel }
-  | { t: 'state'; connected: boolean; headset: string }            // 连接状态变了
-  | { t: 'stopped' };
+  | { t: 'log'; component: string; text: string; level: LogLevel };
