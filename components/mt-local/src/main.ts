@@ -7,6 +7,7 @@ import { downloadFault } from '../../_shared/download-fault.ts';
 import { textWeight } from '../../_shared/language.ts';
 import { fileAt, freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
 import { ModelRunner } from '../../_shared/model-runner.ts';
+import { ownName } from '../../_shared/own-name.ts';
 import { serveTranslator } from '../../_shared/translation.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { MODELS } from './channels.ts';
@@ -20,7 +21,6 @@ const MAX_WEIGHT = 500;            // 单次翻译的工作量上限(见 textWei
 const ANSWER_MS = 10_000;          // 单句从接收到翻译完成的时限(毫秒)，含排队和加载模型的时间
 const IDLE_MS = 10 * 60_000;       // 闲置超过此时长后释放模型(毫秒)
 const PACK = 'model';              // 唯一的一组模型文件
-const STATUS_LABEL = { 'zh-Hans': '本地翻译', 'zh-Hant': '本機翻譯', ja: 'ローカル翻訳', en: 'Local translation', ko: '로컬 번역' };
 
 // 涉及原生库、网络、磁盘空间和时钟的依赖，测试中替换为模拟实现
 export interface Deps {
@@ -37,6 +37,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
     apply(ctx) {
       const folder = path.join(ctx.dataDir, 'mt-local', 'models');
       const threads = threadsOf(ctx.config['threads']);
+      const title = ownName(ctx);   // 状态栏项的名字
       let closed = false;
 
       const changed = (): void => {
@@ -63,7 +64,7 @@ export function localTranslator(deps: Deps): { name: string; apply(ctx: MainCont
       const status = (): StatusItem | null => {
         if (!library.downloading) return null;
         const { total, have } = library.progress(PACK);
-        return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
+        return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
       };
 
       const translate = async (text: string, target: string): Promise<string> => {

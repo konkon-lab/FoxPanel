@@ -21,6 +21,7 @@ const PRESETS = path.join(import.meta.dirname, '..', 'components', 'tts-local', 
 const APP_DIR = path.join(os.tmpdir(), 'foxpanel-test-app');
 const GB = 1024 ** 3;
 const TTS: Caller = { component: 'yanuo.tts', where: 'process' };
+const NAME = { 'zh-Hans': '组件名', en: 'Component' };   // 应用信息里本组件的名字
 const SOUND = Float32Array.from({ length: RATE / 10 }, (_, i) => Math.sin(i / 5) / 10);
 const SILENCE = new Float32Array(RATE / 10);
 const timbreOf = (text: string): Timbre => ({ speaker: Float32Array.of(1, 2), codes: Int32Array.of(3, 4), frames: 2, codebooks: 1, text });
@@ -60,8 +61,9 @@ async function mount(t: TestContext, o: Options = {}) {
   const disposers: (() => unknown)[] = [];
   const handlers = new Map<string, (data?: unknown) => void>();
   const stored = new Map<string, unknown>(o.stored === undefined ? [] : [['voice', o.stored]]);
-  const components = [{ active: o.used !== false, manifest: { requires: { synthesizer: { optional: true } } } }];
-  const info = { locale: 'zh-Hans', components };
+  const user = (on: boolean) => ({ id: 'yanuo.tts', active: on, manifest: { requires: { synthesizer: { optional: true } } } });
+  const own = { id: 'yanuo.tts-local', name: NAME, active: true, manifest: {} };
+  const info = { locale: 'zh-Hans', components: [user(o.used !== false), own] };
   // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
   const served = new ServedTable(() => info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
   let following = false;   // 组件订阅了被用着没有的变化(读完组件数据之后)
@@ -75,7 +77,7 @@ async function mount(t: TestContext, o: Options = {}) {
     sent: [] as [string, unknown][],
     states: [] as unknown[],             // 经 ctx.state 发布的状态
     logs: [] as string[],
-    status: undefined as { led: string; value?: string } | null | undefined,
+    status: undefined as { led: string; label: unknown; value?: string } | null | undefined,
     asked: 0,                            // 请求过几次下载
     synth: async (text: unknown): Promise<SynthesizedAudio> => await (synthesize(TTS, text) as Promise<SynthesizedAudio>),
     tell: (channel: string, data?: unknown): void => { (handlers.get(channel) ?? assert.fail(`没人听 ${channel}`))(data); },
@@ -83,7 +85,7 @@ async function mount(t: TestContext, o: Options = {}) {
       served.setActive('synthesizer', 'yanuo.tts-local', on);
     },
     use(on: boolean): void {
-      components[0] = { active: on, manifest: { requires: { synthesizer: { optional: true } } } };
+      info.components = [user(on), own];
       served.infoChanged();
     },
     // 最近发布的状态；经宿主复制和界面侧收窄后内容不变
@@ -262,12 +264,13 @@ test('提前加载：选中了它、并且有开着的组件用合成服务时�
   assert.deepEqual([bare.loads, bare.logs], [[], []]);
 });
 
-test('模型文件：下载的进度和失败的原因在状态里，状态栏显示百分比；删除前释放已加载的模型组，其他模型组不受影响', async t => {
+test('模型文件：下载的进度和失败的原因在状态里，状态栏显示组件的名字和百分比；删除前释放已加载的模型组，其他模型组不受影响', async t => {
   const m = await mount(t, { have: ['design'] });
   assert.deepEqual(m.state().packs.map(p => [p.pack, p.ready]), [['speak', false], ['design', true]]);
   m.tell(MODELS, { action: 'download', pack: 'speak' });
   await until(() => m.state().downloading === 'speak');
   assert.match(m.status?.value ?? '', /^\d+%$/);
+  assert.deepEqual(m.status?.label, NAME);
   await until(() => m.state().downloading === null);
   assert.equal(m.state().downloadFault?.kind, 'other');
   const { asked } = m;

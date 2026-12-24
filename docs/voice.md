@@ -234,11 +234,12 @@
 | `model-runner.ts` | 本地模型的调度(`ModelRunner`)，本地的合成服务和翻译服务用，规则见 [本地模型的加载和释放](#本地模型的加载和释放) |
 | `abortable.ts` | 等一件事的结果，信号先中止时不再等；本地模型的调度和 DeepSeek 识别服务的取消用 |
 | `int-setting.ts` | 设置里整数的收窄(线程数) |
+| `own-name.ts` | 本组件在清单里的名字(`ownName`)，从应用信息取；本地的合成服务、识别服务、翻译服务和截图翻译组件用作状态栏项的名字 |
 | `media/mic.ts` | 媒体页面里的麦克风采集(语音输入组件的媒体页部分) |
 | `follow-mute.ts` | 跟随 VRChat 静音键 |
 | `usage.ts` | 记一笔用量 |
 
-单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/chat-translate.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/wav.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local.test.ts`、`test/mt-local.test.ts`，本地模型的调度在 `test/model-runner.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
+单元测试在 `test/chosen.test.ts`、`test/tts.test.ts`、`test/tts-media.test.ts`、`test/asr.test.ts`、`test/asr-mic.test.ts`、`test/mt.test.ts`、`test/chat-translate.test.ts`、`test/translator-client.test.ts`、`test/recognition.test.ts`、`test/language.test.ts`、`test/wav.test.ts`、`test/own-name.test.ts`、`test/ime-services.test.ts`、`test/bailian*.test.ts`、`test/deepseek*.test.ts`；本地的三个服务在 `test/tts-local*.test.ts`、`test/asr-local*.test.ts`、`test/mt-local.test.ts`，本地模型的调度在 `test/model-runner.test.ts`，模型文件的下载在 `test/download.test.ts`、`test/model-library.test.ts`。
 
 ## 密钥和接口地址
 

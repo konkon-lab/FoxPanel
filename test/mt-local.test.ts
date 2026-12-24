@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Caller, MainContext } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import { PART } from '../components/_shared/download.ts';
 import { PROCESS_ONLY } from '../components/_shared/caller.ts';
 import { languageName } from '../components/_shared/language.ts';
@@ -114,7 +114,8 @@ interface Mounted {
   dataDir?: string;                // 数据文件夹；几次加载共用一个时传进来
 }
 
-// 开着、清单里写了用翻译服务的组件
+// 应用信息里的组件：本组件，和开着、清单里写了用翻译服务的一个
+const OWN = { id: 'yanuo.mt-local', name: { 'zh-Hans': '组件名', en: 'Component' }, active: true, manifest: {} };
 const USER = { id: 'yanuo.mt', active: true, manifest: { requires: { translator: { optional: true } } } };
 
 // 主进程部分运行于模拟上下文：translate 模拟翻译组件发起调用，send 模拟主窗口发送总线消息，select 切换是否被选用，
@@ -131,7 +132,7 @@ function mount(t: TestContext, o: Mounted = {}) {
   const disposers: (() => unknown)[] = [];
   let impl: Record<string, (caller: Caller, ...args: unknown[]) => unknown> = {};
   let appChanged: () => void = () => undefined;
-  const info = { components: [USER] };
+  const info = { components: [OWN, USER] };
   // 组件进程里的登记表：生效没有、被用着没有由它按应用信息算
   const served = new ServedTable(() => info as unknown as AppInfo, (_id, _what, fn) => { fn(); });
   const m = {
@@ -139,7 +140,7 @@ function mount(t: TestContext, o: Mounted = {}) {
     published: [] as unknown[],
     logs: [] as string[],
     states: [] as LocalState[],
-    status: null as unknown,
+    statuses: [] as (StatusItem | null)[],
     translate: (text: unknown, target: unknown = 'ja', prompt: unknown = '', caller: Caller = MT): Promise<unknown> => Promise.resolve().then(() => impl['translate']?.(caller, text, target, prompt)),
     send: (channel: string, v?: unknown): void => { on.get(channel)?.(v); },
     select: (active: boolean): void => { served.setActive('translator', 'yanuo.mt-local', active); },
@@ -163,7 +164,7 @@ function mount(t: TestContext, o: Mounted = {}) {
       send: (channel: string) => assert.fail(`总线上不发 ${channel}`),
     },
     state: { set: (v: unknown) => { m.states.push(readState(structuredClone(v)) ?? assert.fail('状态的格式不对')); } },
-    status: { set: (item: unknown) => { m.status = item; } },
+    status: { set: (item: StatusItem | null) => { m.statuses.push(item); } },
     relay: {
       serve: (name: string, calls: typeof impl) => {
         assert.equal(name, 'translator');
@@ -271,9 +272,9 @@ test('被选用时预先加载，取消选用时释放模型', async t => {
 test('使用翻译服务的组件停用时释放模型，重新启用时加载', async t => {
   const m = mount(t, { ready: true, active: true });
   await until('加载', () => m.model.loads === 1);
-  m.components([{ ...USER, active: false }]);
+  m.components([OWN, { ...USER, active: false }]);
   await until('释放模型', () => m.model.closes === 1);
-  m.components([USER]);
+  m.components([OWN, USER]);
   await until('加载', () => m.model.loads === 2);
 });
 
@@ -292,7 +293,8 @@ test('下载：下载完成并校验后移至目标位置，已被选用时随�
   await until('加载', () => m.model.loads === 1);
   assert.deepEqual(fs.readFileSync(m.at), CONTENT);
   assert.ok(m.states.some(s => s.downloading));
-  assert.deepEqual([m.states.at(-1)?.ready, m.states.at(-1)?.downloading, m.status], [true, false, null]);
+  assert.deepEqual([m.states.at(-1)?.ready, m.states.at(-1)?.downloading, m.statuses.at(-1)], [true, false, null]);
+  assert.deepEqual(m.statuses.find(s => s !== null), { led: 'wait', label: OWN.name, value: '0%' });
   m.send(MODELS, { action: 'remove' });
   await until('删掉', () => !fs.existsSync(m.at));
   await until('状态', () => m.states.at(-1)?.ready === false);

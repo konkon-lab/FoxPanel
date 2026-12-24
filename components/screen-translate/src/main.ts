@@ -11,6 +11,7 @@ import type { Bitmap } from '../../_shared/bitmap.ts';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { loadLib } from '../../_shared/ffi.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
+import { ownName } from '../../_shared/own-name.ts';
 import { activeTranslator } from '../../_shared/translator-client.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
@@ -32,7 +33,6 @@ export const SHEET_ENTRY = 'canvas.js';   // 译文页在组件包里的入口
 export const SHEET_KEY = 'result';        // 译文悬浮层的键
 export const CACHE_SIZE = 200;            // 缓存的译文条数上限，相同原文不重复翻译
 export const IDLE_MS = 5 * 60_000;        // 闲置超过该时长(毫秒)后工作线程释放模型
-const STATUS_LABEL = { 'zh-Hans': '截图翻译', 'zh-Hant': '截圖翻譯', ja: 'スクリーンショット翻訳', en: 'Screenshot translation', ko: '스크린샷 번역' };
 
 // 涉及原生库、工作线程、网络和磁盘的依赖项，测试中以模拟实现替代
 export interface MountOptions {
@@ -60,12 +60,13 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
 
   const translator = activeTranslator(ctx, CACHE_SIZE);
 
-  // 状态栏的一项：下载的进度
+  // 状态栏的一项：下载的进度，名字是本组件的名字
+  const title = ownName(ctx);
   const status = (): StatusItem | null => {
     const pack = library.downloading;
     if (!pack) return null;
     const { total, have } = library.progress(pack);
-    return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
+    return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
   };
   const state = (): Shared => {
     const id = translator.provider;

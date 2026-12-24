@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { MainContext, StatusItem } from '@konkon-lab/foxpanel-sdk';
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { freeSpace, Library, type ModelFile } from '../../_shared/model-library.ts';
+import { ownName } from '../../_shared/own-name.ts';
 import { NOT_LISTENING, serveRecognizer } from '../../_shared/recognition.ts';
 import { errorText } from '../../_shared/util.ts';
 import { workerLink } from '../../_shared/worker-link.ts';
@@ -15,8 +16,6 @@ import { connect, type EnginePort, type Link } from './client.ts';
 import { MODELS_FOLDER, PACKS, threadsOf, tierOf, TIERS, type Tier } from './models.ts';
 import type { Setup } from './protocol.ts';
 import type { LocalState } from './state.ts';
-
-const STATUS_LABEL = { 'zh-Hans': '本地识别', 'zh-Hant': '本機辨識', ja: 'ローカル認識', en: 'Local recognition', ko: '로컬 인식' };
 
 // 涉及网络、磁盘空间、线程和模块解析的依赖，测试中以模拟实现注入
 export interface Deps {
@@ -34,6 +33,7 @@ export function localRecognizer(deps: Deps): { name: string; apply(ctx: MainCont
       const dir = path.join(ctx.dataDir, ...MODELS_FOLDER);
       const tier = tierOf(ctx.config['tier']);
       const threads = threadsOf(ctx.config['threads']);
+      const title = ownName(ctx);                     // 状态栏项的名字
       let closed = false;
       let port: EnginePort | null = null;             // 工作线程的调用端；所选档位的文件不全时为 null
       let removing = 0;                               // 排队中和进行中的删除，期间不起线程
@@ -55,7 +55,7 @@ export function localRecognizer(deps: Deps): { name: string; apply(ctx: MainCont
       const status = (): StatusItem | null => {
         if (!library.downloading) return null;
         const { total, have } = library.progress(library.downloading);
-        return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
+        return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
       };
 
       // 所选档位的文件齐全而线程未启动时启动线程

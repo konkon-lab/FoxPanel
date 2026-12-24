@@ -16,6 +16,7 @@ import { readState, type LocalState } from '../components/asr-local/src/state.ts
 import { mountRecognizer } from './recognizer-helpers.ts';
 
 const RUNTIME = 'file:///app/sherpa.js';
+const NAME = { 'zh-Hans': '组件名', en: 'Component' };   // 应用信息里本组件的名字
 const contentOf = (name: string): string => `content of ${name}`;
 const fileOf = (name: string): ModelFile => ({
   name, bytes: contentOf(name).length, sha256: crypto.createHash('sha256').update(contentOf(name)).digest('hex'), urls: [`https://models.test/${name}`],
@@ -92,6 +93,7 @@ function mount(t: TestContext, o: Options = {}) {
     },
   }), o.config, {}, {
     dataDir,
+    app: { info: { components: [{ id: 'yanuo.test', name: NAME }] } },
     storage: {
       get: (key: string) => Promise.resolve(stored.get(key) ?? null),
       set: (key: string, value: unknown) => { stored.set(key, value); return Promise.resolve(); },
@@ -155,7 +157,8 @@ test('未下载所选档位时不启动线程、不自动下载，每次识别�
   assert.deepEqual(c.m.logs, ['warn cannot recognize: the models of the instant mode are not downloaded']);
   assert.deepEqual([c.shown.at(-1)?.tier, c.ready(), c.status()], ['instant', [], null]);
   c.act({ action: 'download', pack: 'instant' });
-  assert.deepEqual([c.shown.at(-1)?.downloading, (c.status() as { value: string }).value], ['instant', '0%']);
+  assert.equal(c.shown.at(-1)?.downloading, 'instant');
+  assert.deepEqual(c.status(), { led: 'wait', label: NAME, value: '0%' });
   await until('线程启动', () => c.workers.length === 1);
   assert.deepEqual([c.ready(), c.shown.at(-1)?.downloading, c.status()], [['instant'], null, null]);
   c.m.begin(4);

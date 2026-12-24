@@ -9,6 +9,7 @@ import type { Locale, MainContext, StatusItem, SynthesizedAudio } from '@konkon-
 import { downloadFault } from '../../_shared/download-fault.ts';
 import { fileAt, freeSpace, Library } from '../../_shared/model-library.ts';
 import { ModelRunner, type ModelPack } from '../../_shared/model-runner.ts';
+import { ownName } from '../../_shared/own-name.ts';
 import { serveSynthesizer } from '../../_shared/speech.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { AUDIO, DESIGN, KEEP, MODELS, PLAY, PLAYED, VOICE } from './channels.ts';
@@ -54,8 +55,6 @@ const DESIGN_TEXT: Readonly<Record<Locale, string>> = {
   ko: '여러분 안녕하세요, 만나서 정말 반가워요. 오늘 날씨가 정말 좋으니까 같이 새로운 맵을 보러 가요.',
 };
 
-const STATUS_LABEL = { 'zh-Hans': '本地语音', 'zh-Hant': '本機語音', ja: 'ローカル音声', en: 'Local speech', ko: '로컬 음성' };
-
 // 涉及原生库、网络、磁盘空间和时钟的依赖，测试时替换为模拟实现
 export interface Deps {
   engine(dll: string): LoadModel;
@@ -97,6 +96,7 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
     apply(ctx) {
       const size = sizeSetting(ctx.config['size']);
       const language = languageSetting(ctx.config['language']);
+      const title = ownName(ctx);   // 状态栏项的名字
       const data = path.join(ctx.dataDir, 'tts-local');
       const folder = folderSetting(ctx.config['folder'], data);
 
@@ -169,11 +169,11 @@ export function localSynthesizer(deps: Deps): { name: string; apply(ctx: MainCon
       const status = (): StatusItem | null => {
         if (library.downloading) {
           const { total, have } = library.progress(library.downloading);
-          return { led: 'wait', label: STATUS_LABEL, value: `${Math.floor((100 * have) / total)}%` };
+          return { led: 'wait', label: title, value: `${Math.floor((100 * have) / total)}%` };
         }
         if (!serving.used) return null;
-        if (models.state.loading) return { led: 'wait', label: STATUS_LABEL };
-        return { led: models.state.pack === 'speak' ? 'ok' : 'idle', label: STATUS_LABEL };
+        if (models.state.loading) return { led: 'wait', label: title };
+        return { led: models.state.pack === 'speak' ? 'ok' : 'idle', label: title };
       };
 
       // 使用一组模型执行任务，使用显卡时让渡其他程序；until 中止时任务以其原因失败

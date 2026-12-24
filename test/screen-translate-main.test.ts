@@ -26,6 +26,7 @@ import { placeholder, tempDir } from './tts-local-helpers.ts';
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
 const RAW: unknown = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8'));
 const OTHER = 'x.mt';   // 测试里生效的翻译服务
+const OWN = { id: APP, name: { 'zh-Hans': '组件名', en: 'Component' } };   // 应用信息里的本组件
 const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记作这个频道名，和总线消息排在一起
 
 // 等待 ok 为真，超过 10 秒则失败：定时器由手动推进，此处逐轮让出执行权，等待磁盘操作完成
@@ -161,7 +162,7 @@ function rig(t: TestContext, setup: RigSetup = {}) {
 
   const listeners = new Map<string, ((data: unknown) => void)[]>();
   const storage = new Map<string, unknown>(setup.saved === undefined ? [] : [[PROMPT_KEY, setup.saved]]);
-  const info: AppInfo = { version: '0.3.0', packaged: false, locale: setup.locale ?? 'ja', components: [] };
+  const info: AppInfo = { version: '0.3.0', packaged: false, locale: setup.locale ?? 'ja', components: [OWN] as unknown as AppInfo['components'] };
   const r = {
     xr,
     appDir,
@@ -505,7 +506,7 @@ test('目标语言跟随界面语言：界面语言变了之后的截图用新�
 test('翻译服务：状态标明不使用提示词的不传递提示词；状态随生效的提供方更新；无生效提供方时各段翻译失败', async t => {
   const r = rig(t);
   await settle();
-  r.info.components = [{ id: OTHER, name: { en: 'Other MT' } }] as unknown as AppInfo['components'];
+  r.info.components = [OWN, { id: OTHER, name: { en: 'Other MT' } }] as unknown as AppInfo['components'];
   r.setTranslator(OTHER, { prompt: false });
   assert.deepEqual(r.state().translator, { id: OTHER, name: { en: 'Other MT' }, prompt: false });
   await r.toTranslating([line('Hello', 0)]);
@@ -725,11 +726,12 @@ test('停用时正在识别：不因断开另行记录失败日志', async t => 
   assert.deepEqual(r.logs.filter(l => l.includes('capture failed')), []);
 });
 
-test('模型文件：下载失败的原因写进状态', async t => {
+test('模型文件：下载时状态栏显示组件的名字和百分比；失败的原因写进状态', async t => {
   const r = rig(t, { models: false });
   await settle();
   r.emit(MODELS, { action: 'download', pack: 'korean' });
   await until('下载失败', () => r.state().downloadFault !== null && r.state().downloading === null);
   assert.deepEqual([r.state().downloadFault?.kind, r.state().downloading], ['other', null]);
+  assert.deepEqual([r.statuses.find(s => s !== null), r.statuses.at(-1)], [{ led: 'wait', label: OWN.name, value: '0%' }, null]);
   await r.finish();
 });
