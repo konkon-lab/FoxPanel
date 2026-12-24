@@ -1,5 +1,5 @@
 <!-- 组件详情：标题行(启用 / 选用 / 停用、保存设置、重命名、卸载、安装组件)；版本和链接；提示条(加载出错、必需的服务、
-     选用的组件、依赖链上未填写的密钥、提供的服务等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，修改均记入草稿，保存设置时一并提交；
+     选用的组件、依赖链上未填写的密钥、提供的服务、未显示于本面板的部件等)；设置各节和选用的组件各一节(它的设置，没有可列的设置项时没有这一节)，修改均记入草稿，保存设置时一并提交；
      其他组件添加的节(components 服务的登记表 sections) -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
@@ -8,7 +8,7 @@ import { Check, Pencil, Play, Square, Trash2 } from '@lucide/vue';
 import { beforeNavigate, fox, isVisible, locale, openPage, store, textOf, windows } from '@konkon-lab/foxpanel-window';
 import type { ComponentForm, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, useChosen } from './chosen.ts';
+import { chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, slotNotices, useChosen, type SlotNotice } from './chosen.ts';
 import { chosenNameOfId, nameOf, packRows } from './comp-tree.ts';
 import type { HeadAction } from './head-action.ts';
 import { lastError, patch, removePack, run } from './ops.ts';
@@ -26,7 +26,7 @@ import AskDialog from '../../_shared/window/AskDialog.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DetailSection from '../../_shared/window/DetailSection.vue';
 import Notice from '../../_shared/window/Notice.vue';
-import { formName } from '../../_shared/window/i18n.ts';
+import { formName, formNameIn } from '../../_shared/window/i18n.ts';
 import { keyed } from '../../_shared/window/keyed.ts';
 import { chosenName, packOf } from '../../_shared/window/packs.ts';
 import { hasProtected, isProtected } from '../../_shared/window/protect.ts';
@@ -185,6 +185,17 @@ const loaded = (p: { id: string | null; on: boolean }): boolean => pickLoaded(p,
 // 服务有几个提供者、生效的不是这个组件时，提示带一个「选用」按钮
 const services = computed(() => serviceNotices(props.row, picksReady(picks.value, store.comps.rows), store.comps.rows));
 
+// 未显示于本面板的部件的提示：写明部件的类别和当前显示它们的面板，带一个移至本面板的按钮
+const slots = computed(() => slotNotices(props.row, store.comps.rows));
+function slotText({ slots: list, panel }: SlotNotice): string {
+  const names = new Intl.ListFormat(locale.value).format(list.map(s => formNameIn({ form: 'part', of: s.name }, store.comps.rows)));
+  return panel === null ? t('cp.slotNowhere', { names }) : t('cp.slotElsewhere', { names, panel: chosenNameOfId(panel) });
+}
+// 各插槽逐个提交，一项失败时不再继续
+async function moveSlots({ choose }: SlotNotice): Promise<void> {
+  for (const p of choose) if (!await patch(p)) return;
+}
+
 // 组件正在提供的功能的说明：面板使用专用说明，部件、皮肤、数据写类别的名字
 const featureText = (f: ComponentForm): string => (f === 'panel' ? t('cp.feature.panel') : t('cp.feature.named', { name: formName(props.row) }));
 
@@ -207,7 +218,7 @@ const ownPages = computed(() => windows.pages.filter(p => p.owner === props.row.
 const hostDown = computed(() => store.comps.host === 'crashed' && props.row.code);
 const hasNotices = computed(() => {
   const r = props.row;
-  return Boolean(r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || r.features?.length || ownPages.value.length);
+  return Boolean(r.error || r.dev || hostDown.value || r.requires?.length || picks.value.length || services.value.length || slots.value.length || r.features?.length || ownPages.value.length);
 });
 </script>
 
@@ -250,6 +261,10 @@ const hasNotices = computed(() => {
         </notice>
         <notice v-else :tone="s.tone">{{ t(s.text, { name: s.name }) }}</notice>
       </template>
+      <notice v-for="s in slots" :key="`slots:${s.panel ?? ''}`" :tone="s.panel === null ? 'warn' : 'info'">
+        <span>{{ slotText(s) }}</span>
+        <button type="button" class="link" @click="moveSlots(s)">{{ t('cp.slotMove') }}</button>
+      </notice>
       <notice v-for="f in row.features ?? []" :key="f" tone="ok">{{ featureText(f) }}</notice>
       <notice v-for="p in ownPages" :key="p.id" tone="ok">
         <span>{{ t('cp.providesPage') }}<button type="button" class="link" @click="openPage(p.id)">{{ textOf(p.title, locale) }}</button></span>
@@ -343,6 +358,10 @@ const hasNotices = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+/* 提示行尾的按钮不随说明文字换行 */
+.notice > .link {
+  flex: none;
 }
 .sub {
   margin: 16px 0 8px;

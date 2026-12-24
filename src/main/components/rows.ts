@@ -1,6 +1,6 @@
 // 组件管理的列表：装着的每个组件一行，写明它是什么、在不在用、设置和密钥的状态、提供和要用的服务由谁提供。
 
-import { needsOf, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
+import { needsOf, ownerKey, shapeOf, singleKey, singleSlots } from '../../shared/manifest.ts';
 import type { Text } from '../../shared/public/base.ts';
 import type { ComponentRow } from '../../shared/public/components.ts';
 import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
@@ -54,6 +54,7 @@ const picksOf = (m: Manifest, config: Readonly<Record<string, unknown>>, a: Acti
 export function componentRows(a: Active, secretSet: (id: string, key: string) => boolean, secretHint: (id: string, key: string) => string = () => ''): ComponentRow[] {
   const s = a.settings;
   const singles = singleSlots(a.loaded.map(c => c.manifest));
+  const owners = a.owners();
   return sortByOrder(a.all, s.order).map(({ dir, manifest: m, dev, npm, pack, code }) => {
     const secrets = secretsOf(m.id, m.settings);
     const shape = shapeOf(m);
@@ -80,6 +81,7 @@ export function componentRows(a: Active, secretSet: (id: string, key: string) =>
         rivals: a.list.filter(c => c.manifest.id !== m.id && c.manifest.provides?.includes(name)).length,
       }));
     }
+    if (m.panel?.slots.length) row.slots = m.panel.slots.map(name => ({ name, key: ownerKey(name), owner: owners.get(name)?.manifest.id ?? null }));
     const requires = services(m, a);
     if (requires.length) row.requires = requires;
     const picks = picksOf(m, row.config, a);

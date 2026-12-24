@@ -1,6 +1,6 @@
 // 组件详情中选用的组件(清单 provider 设置项选中的组件)，不含界面：草稿里选中了哪些、哪些有自己的一节(chosenSections)、
 // 它们各自设置的草稿(useChosen 持有)、保存着的选用关系里不重复的各条和它们都就绪没有(picksReady)、保存设置时要做的各步；
-// 以及组件自己提供的各服务的提示(serviceNotices)。
+// 以及组件自己提供的各服务的提示(serviceNotices)、未显示于本面板的部件的提示(slotNotices)。
 
 import { computed, reactive, watch, type ComputedRef } from 'vue';
 import type { ComponentPatch, ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
@@ -172,6 +172,29 @@ export function serviceNotices(row: Pick<ComponentRow, 'id' | 'active' | 'provid
       return [{ name, text: own.rivals > 0 ? 'cp.noneChosen' : 'cp.notChosen', tone: 'warn', choose }];
     }
     return ready ? [{ name, text: 'cp.providesService', tone: 'ok' }] : [];
+  });
+}
+
+// 面板组件的一个插槽
+type SlotRow = NonNullable<ComponentRow['slots']>[number];
+
+// 未显示于本面板的部件的提示，按部件所在的面板各一条：slots 为这些部件的插槽；panel 为当前显示它们的面板的组件 id，
+// 未显示于任何面板时为 null；choose 为将它们移至本面板的各项改动
+export interface SlotNotice {
+  slots: SlotRow[];
+  panel: string | null;
+  choose: ChoosePatch[];
+}
+
+// 一个面板组件的插槽提示：它在用、而插槽不归它时才有；没有在用部件的插槽不列出，改动中仍包含，
+// 整条提示的插槽均没有部件时不提示。rows 为组件列表
+export function slotNotices(row: Pick<ComponentRow, 'id' | 'active' | 'slots'>, rows: readonly ComponentRow[]): SlotNotice[] {
+  if (!row.active) return [];
+  const away = new Map<string | null, SlotRow[]>();
+  for (const slot of row.slots ?? []) if (slot.owner !== row.id) away.set(slot.owner, [...away.get(slot.owner) ?? [], slot]);
+  return [...away].flatMap(([panel, all]) => {
+    const slots = all.filter(slot => rows.some(r => r.active && r.form === 'part' && r.of === slot.name));
+    return slots.length ? [{ slots, panel, choose: all.map(slot => ({ kind: 'choose' as const, service: slot.key, id: row.id })) }] : [];
   });
 }
 

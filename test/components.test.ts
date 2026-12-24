@@ -715,7 +715,8 @@ test('皮肤和单选插槽的部件：没有选用记录、启用的恰为一�
     'a.side': ['part', 'sidepage', undefined, undefined], 'a.kb': ['panel', undefined, undefined, undefined],
   });
   const side = rows.find(r => r.id === 'a.side') ?? assert.fail('a.side');
-  assert.ok(!('label' in side) && !('single' in side) && !('kind' in side));
+  assert.ok(!('label' in side) && !('single' in side) && !('kind' in side) && !('slots' in side));
+  assert.deepEqual(rows.find(r => r.id === 'a.kb')?.slots, [{ name: 'candidates', key: 'panel:candidates', owner: 'a.kb' }, { name: 'sidepage', key: 'panel:sidepage', owner: 'a.kb' }]);
   // 键是 slot:<插槽名> 和 skin:；不是单选的插槽没有键。插槽所属面板的键(panel:<插槽名>)单独计算，仅一块面板声明时即为该面板
   const before = sole(store, s);
   const owned = { 'panel:candidates': 'a.kb', 'panel:sidepage': 'a.kb' };
@@ -1236,8 +1237,20 @@ test('面板的计划：几块面板写了同一个插槽名时仅属于选用�
   // 仅一块在用时属于该面板；选用的面板停用时不改用其他面板
   assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'] }), { 'a.kb2': { candidates: ['a.cand'], sidepage: ['a.side'], sidebutton: ['a.button'] } });
   assert.deepEqual(ids({ ...EMPTY, order: ['a.kb1', 'a.kb2'], off: ['a.kb1'], chosen: first }), { 'a.kb2': { candidates: [], sidepage: [], sidebutton: ['a.button'] } });
+  // 组件列表里各面板的插槽写明所属的面板，与计划一致；不是面板的组件没有这一栏
+  const owners = (s: ComponentSettings): Record<string, unknown> => Object.fromEntries(rowsOf(store, s, () => false).flatMap(r => (
+    r.slots ? [[r.id, Object.fromEntries(r.slots.map(x => [x.key, x.owner]))]] : []
+  )));
+  assert.deepEqual(owners({ ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first }), {
+    'a.kb1': { 'panel:sidepage': 'a.kb1', 'panel:candidates': 'a.kb1' },
+    'a.kb2': { 'panel:candidates': 'a.kb1', 'panel:sidepage': 'a.kb1', 'panel:sidebutton': 'a.kb2' },
+  });
+  assert.deepEqual(owners({ ...EMPTY, order: ['a.kb1', 'a.kb2'] }), {
+    'a.kb1': { 'panel:sidepage': null, 'panel:candidates': null },
+    'a.kb2': { 'panel:candidates': null, 'panel:sidepage': null, 'panel:sidebutton': 'a.kb2' },
+  });
   // 部件只进一块面板：另一块的登记里没有它
-  const second = panelPlans(store, { ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first })[1];
+  const second =panelPlans(store, { ...EMPTY, order: ['a.kb1', 'a.kb2'], chosen: first })[1];
   assert.ok(second && !JSON.stringify(second).includes('a.side'));
   // 选用：只收写了这个插槽的面板
   assert.deepEqual(applyPatch(EMPTY, { kind: 'choose', service: 'panel:sidepage', id: 'a.kb2' }, store.all).chosen, { 'panel:sidepage': 'a.kb2' });

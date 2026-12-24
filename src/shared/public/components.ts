@@ -118,6 +118,8 @@ export interface ComponentRow {
   // 提供的每个服务：serving = 本组件正在提供它(只用一个的服务是它生效的提供者，全部提供者都用的服务是它在用)；
   // rivals = 在用的别的提供者有几个(有而没有一个 serving 时要用户选用)
   serves?: { name: string; serving: boolean; rivals: number }[];
+  // 面板的每个插槽(清单 panel.slots)：key = 选用记录里的键；owner = 挂进该插槽的部件所装入的面板的组件 id，不装入任何面板时为 null
+  slots?: { name: string; key: string; owner: string | null }[];
   requires?: { name: string; id: string | null; on: boolean }[];   // 要用的服务：提供它的组件和它是否在用
   picks?: { name: string; id: string | null; on: boolean }[];      // 选用的组件(清单的 provider 设置项)：服务名、选中的组件(没选时为 null)和它是否在用
   // 正在提供的功能(按运行状态)：panel = 它的面板在面板目录里；part / skin / data = 它是这种形式并且在用

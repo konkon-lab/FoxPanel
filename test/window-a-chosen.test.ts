@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { effectScope, nextTick, reactive } from 'vue';
 import {
-  chosenDirty, chosenPatches, chosenRows, chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, syncChosen, useChosen,
+  chosenDirty, chosenPatches, chosenRows, chosenSections, distinctPicks, pickedRows, pickKey, pickLoaded, picksReady, saveSteps, serviceNotices, slotNotices, syncChosen, useChosen,
   type Chosen, type ChosenDrafts,
 } from '../components/window-components/src/chosen.ts';
 import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
@@ -284,6 +284,40 @@ test('各服务名分别判断：一项需要选用，另一项无需选用，�
     { name: 'synth', text: 'cp.willProvide', tone: 'info' },
     { name: 'extra', text: 'cp.willProvide', tone: 'info' },
   ]);
+});
+
+// 面板 id 的一行，slots 为插槽名 → 所属的面板；挂进插槽 of 的部件的一行
+const panel = (id: string, slots: Record<string, string | null>, active = true): ComponentRow =>
+  row(id, { form: 'panel', active, slots: Object.entries(slots).map(([name, owner]) => ({ name, key: `panel:${name}`, owner })) });
+const part = (of: string, active = true): ComponentRow => row(`part.${of}`, { form: 'part', of, active });
+const moves = (id: string, ...names: string[]) => names.map(name => ({ kind: 'choose', service: `panel:${name}`, id }));
+
+test('未显示于本面板的部件：显示于同一块面板的合为一条，写明该面板，带移至本面板的改动；归本面板的插槽没有提示', () => {
+  const mini = panel('mini', { candidates: 'classic', textfield: 'classic', extra: 'mini' });
+  const classic = panel('classic', { candidates: 'classic', textfield: 'classic' });
+  const all = [classic, mini, part('candidates'), part('textfield'), part('extra')];
+  const notices = slotNotices(mini, all);
+  assert.deepEqual(notices.map(n => [n.panel, n.slots.map(s => s.name)]), [['classic', ['candidates', 'textfield']]]);
+  assert.deepEqual(notices[0]?.choose, moves('mini', 'candidates', 'textfield'));
+  assert.deepEqual(slotNotices(classic, all), []);
+  // 停用的面板、不是面板的组件没有提示
+  assert.deepEqual(slotNotices(panel('mini', { candidates: 'classic' }, false), all), []);
+  assert.deepEqual(slotNotices(part('candidates'), all), []);
+});
+
+test('未显示于本面板的部件：未显示于任何面板的、显示于不同面板的各一条', () => {
+  const mini = panel('mini', { candidates: null, textfield: 'classic', layout: null });
+  const notices = slotNotices(mini, [mini, part('candidates'), part('textfield'), part('layout')]);
+  assert.deepEqual(notices.map(n => [n.panel, n.slots.map(s => s.name)]), [[null, ['candidates', 'layout']], ['classic', ['textfield']]]);
+  assert.deepEqual(notices.map(n => n.choose), [moves('mini', 'candidates', 'layout'), moves('mini', 'textfield')]);
+});
+
+test('未显示于本面板的部件：没有在用部件的插槽不列出，移动时一并归入本面板；均没有部件时没有提示', () => {
+  const mini = panel('mini', { candidates: 'classic', sidebutton: 'classic' });
+  const [notice] = slotNotices(mini, [mini, part('candidates'), part('sidebutton', false)]);
+  assert.deepEqual(notice?.slots.map(s => s.name), ['candidates']);
+  assert.deepEqual(notice.choose, moves('mini', 'candidates', 'sidebutton'));
+  assert.deepEqual(slotNotices(mini, [mini, part('candidates', false)]), []);
 });
 
 test('选用的组件的各节：列密钥以外、说要列的设置项，一项都不列的组件没有这一节', () => {
