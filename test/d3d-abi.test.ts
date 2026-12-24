@@ -1,5 +1,5 @@
 // 核对 VR 运行时 src/xr/native/ 里手写的 koffi 结构体和 src/native/vtables.ts 里各 COM 接口的方法顺序；
-// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。主进程的显卡目录和本地合成服务用到的 DXGI 虚表也在这里核对。
+// 已安装 Windows SDK 时，用其头文件逐项比对方法顺序。主进程的显卡目录和本地合成服务使用同一份 DXGI 虚表。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,6 @@ import { CONSTANTS, IDS, listGraphicsAdapters } from '../src/main/graphics-nativ
 import { READ_FORMATS } from '../src/xr/native/device.ts';
 import { IUNKNOWN_METHODS } from '../src/native/com.ts';
 import * as VTABLES from '../src/native/vtables.ts';
-import { ADAPTER_METHODS, FACTORY_METHODS } from '../components/tts-local/src/gpu.ts';
 import { headerReader, sdkHeader } from '../scripts/c-headers.ts';
 import { INTERFACES, render } from '../scripts/gen-d3d.ts';
 
@@ -38,11 +37,11 @@ test('虚表：用到的方法在各接口里的序号', () => {
     flush: VTABLES.ID3D11DeviceContext_METHODS.indexOf('Flush'),
     createTexture: VTABLES.ID3D11Device1_METHODS.indexOf('CreateTexture2D'), createQuery: VTABLES.ID3D11Device1_METHODS.indexOf('CreateQuery'),
     openShared: VTABLES.ID3D11Device1_METHODS.indexOf('OpenSharedResource1'),
-    enumAdapter: VTABLES.IDXGIFactory4_METHODS.indexOf('EnumAdapterByLuid'), enumByPreference: VTABLES.IDXGIFactory6_METHODS.indexOf('EnumAdapterByGpuPreference'),
-    adapterDesc: VTABLES.IDXGIAdapter1_METHODS.indexOf('GetDesc1'),
+    enumAdapters: VTABLES.IDXGIFactory4_METHODS.indexOf('EnumAdapters1'), enumAdapter: VTABLES.IDXGIFactory4_METHODS.indexOf('EnumAdapterByLuid'),
+    enumByPreference: VTABLES.IDXGIFactory6_METHODS.indexOf('EnumAdapterByGpuPreference'), adapterDesc: VTABLES.IDXGIAdapter1_METHODS.indexOf('GetDesc1'),
   }, {
     srvGetResource: 7, textureGetDesc: 10, map: 14, unmap: 15, end: 28, getData: 29, copyRegion: 46, copyResource: 47, flush: 111,
-    createTexture: 5, createQuery: 24, openShared: 48, enumAdapter: 26, enumByPreference: 29, adapterDesc: 10,
+    createTexture: 5, createQuery: 24, openShared: 48, enumAdapters: 12, enumAdapter: 26, enumByPreference: 29, adapterDesc: 10,
   });
   // 每个接口开头都是 IUnknown 的三个方法
   for (const [iface, methods] of Object.entries(VTABLES)) assert.deepEqual(methods.slice(0, IUNKNOWN_METHODS.length), [...IUNKNOWN_METHODS], iface);
@@ -119,10 +118,4 @@ test('显卡目录：在本机枚举一次，每项的标识、LUID、名字均�
     assert.ok(a.name);
   }
   assert.ok(preferred === '' || adapters.some(a => a.id === preferred));
-});
-
-test('本地合成服务的 DXGI 虚表是生成的虚表开头的一段', () => {
-  assert.deepEqual([...FACTORY_METHODS], VTABLES.IDXGIFactory4_METHODS.slice(0, FACTORY_METHODS.length));
-  assert.deepEqual([...ADAPTER_METHODS], VTABLES.IDXGIAdapter1_METHODS.slice(0, ADAPTER_METHODS.length));
-  assert.deepEqual([FACTORY_METHODS.indexOf('EnumAdapters1'), ADAPTER_METHODS.indexOf('GetDesc1')], [12, 10]);
 });

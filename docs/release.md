@@ -110,7 +110,7 @@
 | 脚本 | 读 | 写 |
 |---|---|---|
 | `gen-openvr.ts` | `vendor/openvr/openvr_capi.h` | `src/xr/native/fntables.ts`：各接口函数表里的方法顺序和接口版本。换头文件后重新生成，`test/vr-abi.test.ts` 依据头文件核对它，和 `src/xr/native/` 的 `protos.ts`、`structs.ts` 里手写的函数原型、结构体、常量 |
-| `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写时从装着的最新版起查找，取第一个有该头文件的版本) | `src/native/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它(装着 Windows SDK 时与依据头文件生成的内容比对)，并核对显卡目录 `src/main/graphics-native.ts` 的接口 ID、常量和结构体，本地合成服务 `components/tts-local/src/gpu.ts` 里的 DXGI 虚表是它开头的一段 |
+| `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写时从装着的最新版起查找，取第一个有该头文件的版本) | `src/native/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它(装着 Windows SDK 时与依据头文件生成的内容比对)，并核对显卡目录 `src/main/graphics-native.ts` 的接口 ID、常量和结构体。组件经 `components/_shared/d3d/vtables.ts` 用同一份 |
 | `gen-tsf.ts` | Windows SDK 头文件(参数同上) | `components/windows-ime/src/tsf-slots.ts`：`IUnknown` 和 Windows 输入法组件用到的 TSF 接口的方法在虚表里的序号。`test/tsf-abi.test.ts` 核对它(装着 Windows SDK 时依据头文件比对) |
 | `gen-ort.ts` | `vendor/onnxruntime/onnxruntime_c_api.h` | `components/screen-translate/src/ort-api.ts`：ONNX Runtime 的接口版本号和 `OrtApi` 函数表里的函数名顺序。换头文件(换运行库的版本)后重新生成，`test/ort-abi.test.ts` 依据头文件核对它和 `ort.ts` 里手写的函数原型，并核对 `scripts/vendor-ocr.ts` 下载的运行库的次版本号就是头文件的接口版本 |
 | `gen-rime.ts` | `vendor/librime/` 的 `rime_api.h`、`rime_levers_api.h` | `components/ime/src/rime-api.ts`：librime 的 `RimeApi`、`RimeLeversApi` 函数表里的函数名顺序，`RimeModule` 的成员顺序。换 librime 的版本后重新生成，`test/rime-abi.test.ts` 依据头文件核对它和 `rime.ts` 用到的函数 |
