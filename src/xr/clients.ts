@@ -149,18 +149,23 @@ export class Client {
 
   // 往事件队列写一条；满了时记下，下一次有空位时先补一条「事件溢出」。返回写进去没有
   push(e: XrIncoming, log: Log): boolean {
-    if (this.overflowed) {
-      if (!this.events.push(encodeIncoming({ kind: 'overflow' }))) return false;
-      this.overflowed = false;
-      this.pushed = true;
-    }
+    if (!this.flushOverflow()) return false;
     if (this.events.push(encodeIncoming(e))) {
       this.pushed = true;
       return true;
     }
-    if (!this.overflowed) log(this.component, 'event queue is full', 'warn');
+    log(this.component, 'event queue is full', 'warn');
     this.overflowed = true;
     return false;
+  }
+
+  // 事件队列满过时补一条「事件溢出」。队列没满过、或已补上时为真；仍放不下时为假
+  private flushOverflow(): boolean {
+    if (!this.overflowed) return true;
+    if (!this.events.push(encodeIncoming({ kind: 'overflow' }))) return false;
+    this.overflowed = false;
+    this.pushed = true;
+    return true;
   }
 
   // 写一帧快照；放不下时交给 log
@@ -175,10 +180,7 @@ export class Client {
 
   // 叫醒组件：frames 为真的每帧都叫，否则只在这一帧写了事件时叫。事件队列满过的先试着补上「事件溢出」
   wake(force: boolean): void {
-    if (this.overflowed && this.events.push(encodeIncoming({ kind: 'overflow' }))) {
-      this.overflowed = false;
-      this.pushed = true;
-    }
+    this.flushOverflow();
     if (force || this.pushed) this.ipc.signal(this.event);
     this.pushed = false;
   }

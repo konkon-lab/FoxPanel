@@ -482,7 +482,9 @@ test('事件队列满了：补一条「事件溢出」，记一行', () => {
   assert.ok(got.length > 0);
   r.frame();
   const next = a.drain();
-  assert.equal(next[0]?.kind, 'overflow');
+  assert.deepEqual(next.map(e => e.kind), ['overflow']);
+  r.frame();
+  assert.deepEqual(a.drain(), [], '只补一条');
 });
 
 test('WaitFrameSync 出错时这一帧用计时器补、下一帧再试；连续出错 30 次后这次连接改用计时器按刷新率定拍', () => {
@@ -591,9 +593,12 @@ test('动作清单：SteamVR 返回错误码时记一行，连接保持', () => 
   assert.deepEqual(r.logs('warn'), ['action manifest failed: 5']);
 });
 
-test('动作清单：装着的组件变了、清单变了时断开并马上重连，连接后先设动作清单；没变时不断开', () => {
+test('动作清单：装着的组件变了、清单变了时断开、归还持有的帧并立即重连，连接后先设动作清单；没变时不断开', () => {
   const r = rig(root => [writeActions(root, 'a.one', simpleActions('one'))]);
-  r.acquire('a.one');
+  const a = r.acquire('a.one');
+  a.desire({ layers: [{ key: 'p', source: { panel: 'x.panel' }, place: { space: 'standing', mat: HEAD }, meters: 1, shown: true }] });
+  r.frame();
+  r.runtime.receive({ t: 'frame', id: 'x.panel', seq: 1, handle: '7', width: 4, height: 4 });
   assert.equal(r.backend.vrs.length, 1);
   const two = writeActions(r.dir, 'b.two', simpleActions('two'));
   const one = { component: 'a.one', dir: path.join(r.dir, 'a.one') };
@@ -601,6 +606,7 @@ test('动作清单：装着的组件变了、清单变了时断开并马上重�
   assert.ok(r.runtime.live, '没变');
   r.runtime.receive({ t: 'fragments', fragments: [one, two] });
   assert.equal(r.runtime.live, false);
+  assert.deepEqual(r.posts.flatMap(p => (p.t === 'release' ? [p.seq] : [])), [1]);
   r.clock.t += 1;
   r.runtime.idle();
   assert.equal(r.backend.vrs.length, 2);

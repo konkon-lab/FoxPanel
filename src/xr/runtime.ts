@@ -305,8 +305,7 @@ export class Runtime {
     this.merged = merged;
     if (changed && this.link) {
       this.log('', 'action manifest changed, reconnecting');
-      this.disconnect();
-      this.nextProbe = 0;
+      this.disconnect(0);
     }
   }
 
@@ -333,7 +332,7 @@ export class Runtime {
     if (this.finished) return;
     this.finished = true;
     try {
-      this.disconnect(false);
+      this.teardown();
     } finally {
       for (const c of this.clients.values()) c.close();
       this.clients.clear();
@@ -417,21 +416,28 @@ export class Runtime {
     }
   }
 
-  // 断开：放弃没结束的眼睛图像读回(按没有回)、还原预览着的游玩空间、拆掉悬浮窗口、还掉帧(giveBack 为假时不还，见 close)、
-  // 放掉显卡设备和连接，告诉组件；过探测间隔再重连
-  private disconnect(giveBack = true): void {
+  // 断开：还掉页面的帧、收回这次连接，过 retryIn 毫秒再探测
+  private disconnect(retryIn = PROBE_MS): void {
+    if (!this.link) return;
+    for (const feed of this.feeds.values()) feed.returnFrames();
+    this.teardown();
+    this.nextProbe = this.deps.now() + retryIn;
+  }
+
+  // 收回这次连接：放弃没结束的眼睛图像读回(按没有回)、还原预览着的游玩空间、拆掉悬浮窗口、释放纹理、显卡设备和连接，告诉组件。
+  // 页面的帧不还
+  private teardown(): void {
     const { link } = this;
     if (!link) return;
     this.link = null;
     this.lingerUntil = null;
-    this.nextProbe = this.deps.now() + PROBE_MS;
     const { vr, gpu } = link;
     link.eyes.dispose();
     try {
       if ([...this.clients.values()].some(c => c.previewing)) this.restore(vr);
     } catch { /* SteamVR 已退出 */ }
     for (const set of link.layers.values()) set.dispose(vr);
-    for (const feed of this.feeds.values()) feed.detach(giveBack);
+    for (const feed of this.feeds.values()) feed.detach();
     try { gpu.dispose(); } catch { /* 设备已丢失 */ }
     try { vr.shutdown(); } catch { /* SteamVR 已退出 */ }
     this.log('', 'steamvr disconnected');
@@ -742,6 +748,7 @@ export class Runtime {
     }
     for (const [id, feed] of this.feeds) {
       if (want.get(id) === feed.component) continue;
+      feed.returnFrames();
       feed.detach();
       this.feeds.delete(id);
     }

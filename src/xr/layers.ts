@@ -53,7 +53,7 @@ export class PageFeed {
   private readonly giveBack: (seq: number) => void;
   private gpu: Gpu | null = null;
   private latest: PageFrame | null = null;
-  private current: { frame: PageFrame; copies: number; at: number } | null = null;
+  private current: { frame: PageFrame; again: boolean; at: number } | null = null;   // 复制着或复制过的一帧：again = 还要再复制一次，at = 上一次复制完的时间
   private copying: unknown = null;
   private query: unknown = null;
   texture: unknown = null;
@@ -78,9 +78,8 @@ export class PageFeed {
     this.gpu = gpu;
   }
 
-  // 断开：放掉纹理(设备随后释放)；giveBack 为真时还掉手里的帧，为假时(线程收尾)只丢下，由主线程在线程退出后统一释放
-  detach(giveBack = true): void {
-    if (giveBack) this.returnFrames();
+  // 断开：释放纹理(设备随后释放)。手里的帧只丢弃、不还：线程收尾时由主线程在线程退出后统一释放，其他情形先调 returnFrames
+  detach(): void {
     this.latest = null;
     this.current = null;
     const { gpu } = this;
@@ -109,11 +108,11 @@ export class PageFeed {
     this.latest = frame;
   }
 
-  // 页面没了：手里的帧都还掉(正在复制的那一帧复制完再还)；之后同一个 id 来的帧当成新的一页
+  // 页面没了：手里的帧都还掉(正在复制的那一帧复制完就还，不再复制第二次)；之后同一个 id 来的帧当成新的一页
   gone(): void {
     if (this.latest) this.giveBack(this.latest.seq);
     this.latest = null;
-    if (this.current && this.copying) this.current.copies = 2;
+    if (this.current && this.copying) this.current.again = false;
     else this.dropCurrent();
   }
 
@@ -134,14 +133,14 @@ export class PageFeed {
     if (!this.active) return this.returnFrames();
     if (this.latest) {
       this.dropCurrent();
-      this.current = { frame: this.latest, copies: 1, at: 0 };
+      this.current = { frame: this.latest, again: true, at: 0 };
       this.latest = null;
       this.copy(gpu, this.current.frame);
-    } else if (this.current?.copies === 1 && now - this.current.at >= SETTLE_MS) {
-      this.current.copies = 2;
-      this.copy(gpu, this.current.frame);
-    } else if (this.current && this.current.copies >= 2) {
+    } else if (this.current && !this.current.again) {
       this.dropCurrent();
+    } else if (this.current && now - this.current.at >= SETTLE_MS) {
+      this.current.again = false;
+      this.copy(gpu, this.current.frame);
     }
   }
 
