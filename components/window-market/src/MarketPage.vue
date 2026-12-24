@@ -452,8 +452,7 @@ async function install(): Promise<void> {
   white-space: nowrap;
 }
 .desc {
-  flex: 1;
-  margin: 0;
+  margin: 0 0 auto;
   font-size: 13px;
   line-height: 1.6;
   display: -webkit-box;
