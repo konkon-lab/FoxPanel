@@ -142,7 +142,7 @@ test('显卡目录：接口 ID 和常量与 Windows SDK 头文件一样', t => {
   }, CONSTANTS);
 });
 
-test('显卡目录：在本机枚举一次，每项的标识、LUID、名字均有效，首选为空或为其中一项', { skip: process.platform !== 'win32' }, () => {
+test('显卡目录：在本机枚举一次，每项的标识、LUID、名字均有效，首选为空或为其中一项', () => {
   const { adapters, preferred } = listGraphicsAdapters();
   for (const a of adapters) {
     assert.match(a.id, /^gpu:[0-9a-f]{64}$/);

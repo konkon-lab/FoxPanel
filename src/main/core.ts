@@ -47,7 +47,7 @@ interface Base {
   logs: LogBook;
   log: Log;
   config: Config;
-  graphics: Graphics | null;   // 只在 Windows 上有
+  graphics: Graphics;
   stopped(): boolean;          // 已开始停止
 }
 
@@ -150,7 +150,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
   const appBridge: AppBridge = new AppBridge({
     hosts: () => hosts,
     version, packaged,
-    runtime: { startupMs: Math.round(platform.uptime()), gpuVendor: graphics?.vendor ?? null },
+    runtime: { startupMs: Math.round(platform.uptime()), gpuVendor: graphics.vendor ?? null },
     locale: () => coordinator.locale(),
     components: () => plans.appComponents(components.active),
     setOn: (id, on) => {
@@ -279,7 +279,7 @@ export function createCore(platform: Platform): Core {
     file: path.join(paths.data, 'config.json'), preinstalled: path.join(paths.dist, 'components'), log,
     changed: settings => { parts?.window.send(IPC.settingsEvent, settings); },
   });
-  const graphics = platform.graphics && new Graphics(config.value.app.gpu, { ...platform.graphics, log });
+  const graphics = new Graphics(config.value.app.gpu, { ...platform.graphics, log });
 
   // 每隔 STATS_MS 把状态栏的数据发给主窗口
   const everyStats = (coordinator: Coordinator): void => {

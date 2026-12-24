@@ -741,11 +741,7 @@ function start(prepare: Prepare, packed = ''): Running {
     const prepared = prepare(dir);
     devFolder = prepared.devFolder;
     Object.assign(env, prepared.env);
-    child = spawn(exe, launchArgs(packed !== '', dir), {
-      env, stdio: ['ignore', 'pipe', 'pipe'],
-      // Windows 以外放进自己的进程组，结束时整组结束
-      detached: process.platform !== 'win32',
-    });
+    child = spawn(exe, launchArgs(packed !== '', dir), { env, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true });
     throw e;
@@ -779,13 +775,7 @@ async function stop(app: Running): Promise<void> {
       clearTimeout(timer);
       resolve();
     });
-    if (process.platform === 'win32') {
-      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    } else {
-      try {
-        process.kill(-pid, 'SIGKILL');
-      } catch { /* 进程组已经没了 */ }
-    }
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
     timer = setTimeout(resolve, EXIT_MS);
   });
 }
@@ -815,7 +805,7 @@ function windowsApi(): User32 {
   return user32;
 }
 
-// 一个进程的顶层窗口里，系统说正显示着的那些：句柄和标题(问 user32，不经程序自己)。只在 Windows 上能用
+// 一个进程的顶层窗口里，系统说正显示着的那些：句柄和标题(问 user32，不经程序自己)
 function shownWindows(pid: number): { hwnd: unknown; title: string }[] {
   const api = windowsApi();
   const shown: { hwnd: unknown; title: string }[] = [];

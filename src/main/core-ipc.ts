@@ -34,7 +34,7 @@ export interface CoreIpcDeps {
   relay: Pick<ServiceRelay, 'tell'>;
   appBridge: Pick<AppBridge, 'refresh'>;
   updater: Pick<Updater, 'state' | 'check' | 'download' | 'install' | 'configure'>;
-  graphics: Pick<Graphics, 'read'> | null;   // 只在 Windows 上有
+  graphics: Pick<Graphics, 'read'>;
   virtualMic: Pick<VirtualMic, 'view' | 'act'>;
   xr: Pick<XrThread, 'restart'>;
   logs: Pick<LogBook, 'list'>;
@@ -124,9 +124,7 @@ export function registerCoreIpc(ipc: Ipc, deps: CoreIpcDeps): void {
     if (next.theme !== old.theme || next.zoom !== old.zoom) window.applyLook();
     deps.updater.configure(next);
   });
-  ipc.handle(IPC.graphics, POLICY.graphics, () => deps.graphics?.read() ?? {
-    adapters: [], selected: config.value.app.gpu, applied: 'system', preferred: '', error: '',
-  });
+  ipc.handle(IPC.graphics, POLICY.graphics, () => deps.graphics.read());
   // 设置页的虚拟麦克风一节：读取情况；恢复录音音量、安装驱动(传入的内容由 VirtualMic 收窄)
   ipc.handle(IPC.virtualMic, POLICY.virtualMic, () => deps.virtualMic.view());
   ipc.handle(IPC.virtualMicAct, POLICY.virtualMicAct, (_e, act) => {

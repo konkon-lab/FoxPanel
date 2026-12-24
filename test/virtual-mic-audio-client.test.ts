@@ -184,7 +184,6 @@ test('WAVEFORMATEX：字节数和各字段的偏移和 Windows SDK 头文件里�
 
 // ---------- 假的 IMMDevice、IAudioClient、IAudioRenderClient ----------
 
-const WINDOWS = process.platform === 'win32';
 const RELEASE_SLOT = 2;   // IUnknown 的 Release 在虚表里的序号
 // 各接口虚表的项数和用到的方法的序号，照 Windows SDK 写死(不取 METHODS：METHODS 由上面的测试和头文件比对)
 const DEVICE_SLOTS = 7;
@@ -338,7 +337,7 @@ const OPEN_CALLS: readonly unknown[][] = [
   ['Client.GetService', 'f294acfc-3146-4483-a7bf-addca7c260e2'],
 ];
 
-test('开流：Activate 要 IAudioClient，Initialize 是共享模式、三个标志、200 毫秒、周期 0、48 kHz 单声道 16 位的格式、空的会话 ID', { skip: !WINDOWS }, () => {
+test('开流：Activate 要 IAudioClient，Initialize 是共享模式、三个标志、200 毫秒、周期 0、48 kHz 单声道 16 位的格式、空的会话 ID', () => {
   const fake = rig({ frames: 9600 });
   try {
     const stream = openRender(fake.device);
@@ -355,7 +354,7 @@ test('开流：Activate 要 IAudioClient，Initialize 是共享模式、三个�
   }
 });
 
-test('流：padding 每次都调 GetCurrentPadding，给出它交出的数', { skip: !WINDOWS }, () => {
+test('流：padding 每次都调 GetCurrentPadding，给出它交出的数', () => {
   const fake = rig({ frames: 9600, padding: 1234 });
   try {
     const stream = openRender(fake.device);
@@ -369,7 +368,7 @@ test('流：padding 每次都调 GetCurrentPadding，给出它交出的数', { s
   }
 });
 
-test('流：write 按采样数调 GetBuffer，采样复制到它交出的内存，按同样的个数、标志 0 调 ReleaseBuffer', { skip: !WINDOWS }, () => {
+test('流：write 按采样数调 GetBuffer，采样复制到它交出的内存，按同样的个数、标志 0 调 ReleaseBuffer', () => {
   const fake = rig({ frames: 9600 });
   try {
     const stream = openRender(fake.device);
@@ -384,7 +383,7 @@ test('流：write 按采样数调 GetBuffer，采样复制到它交出的内存�
   }
 });
 
-test('流：write 收到的是一个数组中间的一段时，只写这一段', { skip: !WINDOWS }, () => {
+test('流：write 收到的是一个数组中间的一段时，只写这一段', () => {
   const fake = rig({ frames: 9600 });
   try {
     const stream = openRender(fake.device);
@@ -399,7 +398,7 @@ test('流：write 收到的是一个数组中间的一段时，只写这一段',
   }
 });
 
-test('流：write 空数组时什么都不调', { skip: !WINDOWS }, () => {
+test('流：write 空数组时什么都不调', () => {
   const fake = rig({ frames: 9600 });
   try {
     const stream = openRender(fake.device);
@@ -413,7 +412,7 @@ test('流：write 空数组时什么都不调', { skip: !WINDOWS }, () => {
   }
 });
 
-test('流：start、stop、reset 各调 IAudioClient 的 Start、Stop、Reset(虚表第 10、11、12 项)', { skip: !WINDOWS }, () => {
+test('流：start、stop、reset 各调 IAudioClient 的 Start、Stop、Reset(虚表第 10、11、12 项)', () => {
   const fake = rig({ frames: 9600 });
   try {
     const stream = openRender(fake.device);
@@ -429,7 +428,7 @@ test('流：start、stop、reset 各调 IAudioClient 的 Start、Stop、Reset(�
   }
 });
 
-test('流：close 把 IAudioRenderClient 和 IAudioClient 各放掉一次，端点不放', { skip: !WINDOWS }, () => {
+test('流：close 把 IAudioRenderClient 和 IAudioClient 各放掉一次，端点不放', () => {
   const fake = rig({ frames: 9600 });
   try {
     const stream = openRender(fake.device);
@@ -444,7 +443,7 @@ test('流：close 把 IAudioRenderClient 和 IAudioClient 各放掉一次，端�
   }
 });
 
-test('开流：Initialize 失败时抛出带 IAudioClient.Initialize 和 HRESULT 的错误，IAudioClient 放掉一次，后面的不调', { skip: !WINDOWS }, () => {
+test('开流：Initialize 失败时抛出带 IAudioClient.Initialize 和 HRESULT 的错误，IAudioClient 放掉一次，后面的不调', () => {
   const fake = rig({ fail: { 'Client.Initialize': AUDCLNT_E_UNSUPPORTED_FORMAT } });
   try {
     assert.throws(() => openRender(fake.device), /^Error: IAudioClient\.Initialize 失败 0x88890008$/);
@@ -454,7 +453,7 @@ test('开流：Initialize 失败时抛出带 IAudioClient.Initialize 和 HRESULT
   }
 });
 
-test('开流：GetBufferSize、GetService 失败时抛出带方法名和 HRESULT 的错误，IAudioClient 放掉一次', { skip: !WINDOWS }, () => {
+test('开流：GetBufferSize、GetService 失败时抛出带方法名和 HRESULT 的错误，IAudioClient 放掉一次', () => {
   const size = rig({ fail: { 'Client.GetBufferSize': AUDCLNT_E_DEVICE_INVALIDATED } });
   try {
     assert.throws(() => openRender(size.device), /^Error: GetBufferSize 失败 0x88890004$/);
@@ -471,7 +470,7 @@ test('开流：GetBufferSize、GetService 失败时抛出带方法名和 HRESULT
   }
 });
 
-test('开流：Activate 失败时抛出带 HRESULT 的错误，别的都不调', { skip: !WINDOWS }, () => {
+test('开流：Activate 失败时抛出带 HRESULT 的错误，别的都不调', () => {
   const fake = rig({ fail: { 'Device.Activate': AUDCLNT_E_DEVICE_INVALIDATED } });
   try {
     assert.throws(() => openRender(fake.device), /^Error: Activate 失败 0x88890004$/);
@@ -481,7 +480,7 @@ test('开流：Activate 失败时抛出带 HRESULT 的错误，别的都不调',
   }
 });
 
-test('流：开着之后各调用失败时抛出带是哪一步和 HRESULT 的错误；GetBuffer 失败时不调 ReleaseBuffer', { skip: !WINDOWS }, () => {
+test('流：开着之后各调用失败时抛出带是哪一步和 HRESULT 的错误；GetBuffer 失败时不调 ReleaseBuffer', () => {
   const hr = AUDCLNT_E_DEVICE_INVALIDATED;
   const fake = rig({
     frames: 9600,
@@ -505,7 +504,7 @@ test('流：开着之后各调用失败时抛出带是哪一步和 HRESULT 的�
   }
 });
 
-test('流：ReleaseBuffer 失败时 write 抛出带 IAudioRenderClient.ReleaseBuffer 和 HRESULT 的错误', { skip: !WINDOWS }, () => {
+test('流：ReleaseBuffer 失败时 write 抛出带 IAudioRenderClient.ReleaseBuffer 和 HRESULT 的错误', () => {
   const fake = rig({ frames: 9600, fail: { 'Render.ReleaseBuffer': AUDCLNT_E_DEVICE_INVALIDATED } });
   try {
     const stream = openRender(fake.device);
@@ -525,7 +524,7 @@ function taskMemory(bytes: Buffer): bigint {
   return ptr as bigint;
 }
 
-test('混音格式：Activate 要 IAudioClient，读出 GetMixFormat 交出的格式，IAudioClient 放掉一次', { skip: !WINDOWS }, () => {
+test('混音格式：Activate 要 IAudioClient，读出 GetMixFormat 交出的格式，IAudioClient 放掉一次', () => {
   // 系统的混音格式通常是 WAVE_FORMAT_EXTENSIBLE：开头 18 个字节之后还有 22 个字节
   const extensible = Buffer.concat([extensibleHead(2, 48000, 32), Buffer.alloc(EXTENSIBLE_EXTRA, 0xee)]);
   const fake = rig({ mix: taskMemory(extensible) });
@@ -543,7 +542,7 @@ test('混音格式：Activate 要 IAudioClient，读出 GetMixFormat 交出的�
   }
 });
 
-test('混音格式：GetMixFormat 失败时抛出带 HRESULT 的错误，IAudioClient 放掉一次；Activate 失败时别的都不调', { skip: !WINDOWS }, () => {
+test('混音格式：GetMixFormat 失败时抛出带 HRESULT 的错误，IAudioClient 放掉一次；Activate 失败时别的都不调', () => {
   const format = rig({ fail: { 'Client.GetMixFormat': AUDCLNT_E_DEVICE_INVALIDATED } });
   try {
     assert.throws(() => mixFormat(format.device), /^Error: GetMixFormat 失败 0x88890004$/);

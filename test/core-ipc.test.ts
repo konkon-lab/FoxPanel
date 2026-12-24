@@ -25,6 +25,7 @@ const PANEL_PLAN: PanelPagePlan = {
   parts: {}, services: [], remotes: [], skin: null, sound: false, focusable: true, pieced: false,
   size: { width: 400, height: 300 }, preview: false, visible: true,
 };
+const GRAPHICS: GraphicsState = { adapters: [{ id: 'x', name: 'X' }], selected: 'x', applied: 'x', preferred: 'x', error: '' };
 const UPDATE: UpdateState = { state: 'latest' };
 const MIC_VIEW: VirtualMicView = { driver: null, mics: [], setup: { running: null, last: null } };
 const LOG_LINE: LogEntry = { id: 1, time: 1, source: '', level: 'info', text: 'started' };
@@ -72,7 +73,7 @@ function rig(over: Partial<CoreIpcDeps> = {}): Rig {
       },
       install: note('installUpdate'), configure: note('configure'),
     },
-    graphics: null,
+    graphics: { read: () => GRAPHICS },
     virtualMic: { view: () => MIC_VIEW, act: note('micAct') },
     xr: { restart: note('xrRestart') },
     logs: { list: [LOG_LINE] },
@@ -193,16 +194,9 @@ test('窗口控制：最小化、最大化、关闭；关闭询问的回答只�
   assert.deepEqual(calls, [['minimize'], ['toggleMaximize'], ['close'], ['answerClose', 'tray'], ['answerClose', 'quit'], ['closeHandledBy', WINDOW]]);
 });
 
-test('显卡：读取设备和选择；没有显卡模块时给出当前的选择和空的设备列表', async () => {
-  rig();
-  assert.deepEqual(await invoke(IPC.graphics), { adapters: [], selected: DEFAULT_APP.gpu, applied: 'system', preferred: '', error: '' });
-  const state: GraphicsState = { adapters: [{ id: 'x', name: 'X' }], selected: 'x', applied: 'x', preferred: 'x', error: '' };
-  rig({ graphics: { read: () => state } });
-  assert.equal(await invoke(IPC.graphics), state);
-});
-
-test('虚拟麦克风、更新、VR 运行时：读取情况和操作交给对应的部分', async () => {
+test('显卡、虚拟麦克风、更新、VR 运行时：读取情况和操作交给对应的部分', async () => {
   const { calls } = rig();
+  assert.equal(await invoke(IPC.graphics), GRAPHICS);
   assert.equal(await invoke(IPC.virtualMic), MIC_VIEW);
   assert.equal(await invoke(IPC.updateState), UPDATE);
   await invoke(IPC.virtualMicAct, { action: 'install' });

@@ -57,7 +57,9 @@ test('组件进程启动时依次收到应用信息、面板目录、虚拟麦�
   assert.deepEqual(posted(r, 'pnList')[0]?.panels.map(p => p.id), [BOARD]);
   assert.deepEqual(posted(r, 'load')[0]?.components.map(c => c.id), [DISPLAY, SVC]);
   const started = posted(r, 'logs')[0]?.lines.map(l => [l.source, l.text]) ?? [];
-  assert.deepEqual(started.slice(0, 3), [['', 'loaded 4 components'], [DISPLAY, 'service panels started'], [SVC, 'service svc started']]);
+  assert.deepEqual(started.slice(0, 4), [
+    ['', 'graphics: high-performance'], ['', 'loaded 4 components'], [DISPLAY, 'service panels started'], [SVC, 'service svc started'],
+  ]);
   r.core.log('later', 'warn', SVC);
   assert.equal(posted(r, 'logs').length, 1);
   r.clock.advance(300);

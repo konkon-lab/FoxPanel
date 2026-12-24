@@ -25,9 +25,8 @@ export function randomDevice(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
-// 读本机的 MachineGuid；不是 Windows、读不到时为 null
+// 读本机的 MachineGuid；读不到时为 null
 export function readMachineGuid(): Promise<string | null> {
-  if (process.platform !== 'win32') return Promise.resolve(null);
   const reg = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'reg.exe');
   return new Promise(resolve => {
     execFile(reg, ['query', GUID_KEY, '/v', 'MachineGuid'], { windowsHide: true, timeout: REG_TIMEOUT_MS }, (error, stdout) => {

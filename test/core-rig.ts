@@ -152,7 +152,7 @@ export function coreRig(t: TestContext, config: Record<string, unknown> = {}, ov
     clipboard: { readText: () => Promise.resolve(''), writeText: () => Promise.resolve() },
     pickPaths: unexpected, openPath: unexpected, openExternal: unexpected, verifyUser: unexpected,
     handles: { openProcess: () => 1n, duplicate: () => 2n, closeHandle: () => undefined },
-    graphics: null,
+    graphics: { list: () => ({ adapters: [], preferred: '', error: '' }), commandLine: { appendSwitch: () => undefined, removeSwitch: () => undefined } },
     micBackend: noBackend,
     updateSource: () => Object.assign(new EventEmitter(), {
       logger: null, autoDownload: false, autoInstallOnAppQuit: false, allowPrerelease: false,

@@ -106,7 +106,7 @@ function createPlatform(): Platform {
     openExternal: url => shell.openExternal(url),
     verifyUser,
     handles: { openProcess, duplicate, closeHandle },
-    graphics: process.platform === 'win32' ? { list: listGraphicsAdapters, commandLine: app.commandLine } : null,
+    graphics: { list: listGraphicsAdapters, commandLine: app.commandLine },
     micBackend: log => systemMicBackend({ appDir: APP_DIR, owner: () => mainWindow?.nativeHandle() ?? 0n, setTimer: systemClock.setTimer, log }),
     updateSource: () => electronUpdater.autoUpdater,
   };

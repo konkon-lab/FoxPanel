@@ -50,7 +50,7 @@ interface Native {
 }
 let native: Native | undefined;
 
-// 原生库和入口延迟加载；非 Windows 不加载 DLL
+// 原生库和入口：首次枚举显卡时加载
 function bindings(): Native {
   if (native) return native;
   const dxgi = loadLib('dxgi.dll');
@@ -108,7 +108,6 @@ function adapterId(api: Native, low: number, high: number): string {
 
 // 按 DXGI 高性能偏好返回硬件显卡；每次调用重新取 LUID 和设备名
 export function listGraphicsAdapters(): GraphicsCatalog {
-  if (process.platform !== 'win32') return { adapters: [], preferred: '', error: '' };
   const api = bindings();
   const out: unknown[] = [null];
   check(api.createFactory(guid(IDS.IDXGIFactory6), out), 'CreateDXGIFactory1(IDXGIFactory6)');

@@ -23,7 +23,7 @@
 
 - MachineGuid 是 Windows 注册表 `HKLM\SOFTWARE\Microsoft\Cryptography` 下的值，装系统时生成，重装本程序不变；用 `reg.exe query` 读(最多等 5 秒)。
 - 前缀让这个值只在本程序里有意义，和别的程序对同一个 MachineGuid 算出的值不同；从设备标识无法反推 MachineGuid。
-- 读不到 MachineGuid(不是 Windows、`reg.exe` 出错)时用一个随机的 64 位十六进制值，存在组件数据的 `device` 键里，下次继续使用；卸载组件时随组件数据删掉。
+- 读不到 MachineGuid(`reg.exe` 出错)时用一个随机的 64 位十六进制值，存在组件数据的 `device` 键里，下次继续使用；卸载组件时随组件数据删掉。
 
 ### 不发的情况
 

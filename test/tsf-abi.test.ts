@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ComCallbacks, guid, method, query, release } from '../components/windows-ime/src/com.ts';
 import * as SLOTS from '../components/windows-ime/src/tsf-slots.ts';
 import { INTERFACES, newestSdk, render } from '../scripts/gen-tsf.ts';
 
@@ -52,8 +53,7 @@ test('组件实现的接口：各回调在虚表里的序号', () => {
   ]);
 });
 
-test('回调对象的虚表按序号排列，和给出回调的次序无关；QueryInterface 取得同一对象的其他接口', { skip: process.platform !== 'win32' }, async () => {
-  const { ComCallbacks, guid, method, query, release } = await import('../components/windows-ime/src/com.ts');
+test('回调对象的虚表按序号排列，和给出回调的次序无关；QueryInterface 取得同一对象的其他接口', () => {
   const calls: string[] = [];
   const callbacks = new ComCallbacks();
   const args = ['uintptr_t', 'intptr_t'];

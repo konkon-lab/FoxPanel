@@ -73,7 +73,7 @@ export interface Platform {
   verifyUser: ManagerDeps['verifyUser'];
   // 原生接口
   readonly handles: Pick<PanelPagesDeps, 'openProcess' | 'duplicate' | 'closeHandle'>;   // 进程之间复制句柄
-  readonly graphics: Omit<GraphicsDeps, 'log'> | null;                                   // 显卡的列表和选择；只在 Windows 上有
+  readonly graphics: Omit<GraphicsDeps, 'log'>;                                          // 显卡的列表和选择
   micBackend(log: Log): MicBackend;
   updateSource(): UpdateSource;   // 程序就绪后才能取
 }

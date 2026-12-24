@@ -91,7 +91,7 @@ test('PROPVARIANT：类型是 VT_LPWSTR 并且指针不空时读出文字，别�
   for (const vt of [VT_EMPTY, VT_BSTR, VT_LPSTR, CONSTANTS.VT_UI4]) assert.equal(variantText(variant(vt, koffi.address(text))), null, String(vt));
 });
 
-test('PROPVARIANT：COM 复制出来的文字照样读得出，PropVariantClear 之后是 VT_EMPTY', { skip: process.platform !== 'win32' }, () => {
+test('PROPVARIANT：COM 复制出来的文字照样读得出，PropVariantClear 之后是 VT_EMPTY', () => {
   const ole = loadLib('ole32.dll');
   const copy = ole.func('int __stdcall PropVariantCopy(void *dest, const void *src)') as (dest: Buffer, src: Buffer) => unknown;
   const clear = ole.func('int __stdcall PropVariantClear(void *value)') as (value: Buffer) => unknown;

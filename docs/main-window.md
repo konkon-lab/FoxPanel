@@ -56,7 +56,7 @@
 
 - 主题：主进程按 `theme` 设 `nativeTheme.themeSource`，页面的 `prefers-color-scheme` 随之变化；页面里 Naive UI 按系统配色选浅色或深色主题(`src/renderer/theme.ts`)，CSS 变量在 `src/renderer/style.css`。
 - 缩放：页面每次加载完按 `zoom` 设缩放系数。
-- 显卡：Windows 在 `ready` 前读取配置，`src/main/graphics-native.ts` 按高性能优先枚举硬件显卡，用物理设备标识的摘要区分同型号设备；`graphics.ts` 将选择映射为当前 LUID，设置 D3D11 渲染的启动参数。设备不可用时回退高性能并记警告。`fox.graphics()` 只向主窗口提供设备名称、持久标识、高性能排序里的首选设备、启动时的选择、实际生效的选择和枚举错误(不给 LUID)；列表刷新不会切换正在运行的 GPU。
+- 显卡：程序在 `ready` 前读取配置，`src/main/graphics-native.ts` 按高性能优先枚举硬件显卡，用物理设备标识的摘要区分同型号设备；`graphics.ts` 将选择映射为当前 LUID，设置 D3D11 渲染的启动参数。设备不可用时回退高性能并记警告。`fox.graphics()` 只向主窗口提供设备名称、持久标识、高性能排序里的首选设备、启动时的选择、实际生效的选择和枚举错误(不给 LUID)；列表刷新不会切换正在运行的 GPU。
 - 管理员：`admin` 开着而当前进程没有管理员权限时，启动时以管理员身份重新启动一个实例(弹出 UAC)并退出当前进程；用户拒绝时以普通权限继续，日志里记一行警告。
 - 界面语言：`system` 时主窗口按 `navigator.language`、主进程按系统语言匹配到五种界面语言之一(中文按繁简分，日文、韩文各自对应，其余用英文)。
 
