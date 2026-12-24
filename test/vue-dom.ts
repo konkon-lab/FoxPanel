@@ -71,7 +71,9 @@ export class FakeElement extends Target {
   readonly attrs = new Map<string, string>();
   readonly style: Record<string, unknown>;
   className = '';
+  innerHTML = '';     // 只保存文字，不建子元素
   disabled = false;
+  hidden = false;
   clientWidth = 0;
   clientHeight = 0;
   rect = { left: 0, top: 0 };   // getBoundingClientRect 的结果
@@ -80,7 +82,7 @@ export class FakeElement extends Target {
     super();
     this.tagName = tag;
     const style: Record<string, unknown> = {};
-    style['setProperty'] = (name: string, value: string) => { style[name] = value; };
+    Object.defineProperty(style, 'setProperty', { value: (name: string, value: string) => { style[name] = value; } });   // 不可枚举
     this.style = style;
   }
 
@@ -94,6 +96,7 @@ export class FakeElement extends Target {
 
   removeAttribute(name: string): void {
     this.attrs.delete(name);
+    if (name === 'style') for (const prop of Object.keys(this.style)) Reflect.deleteProperty(this.style, prop);
   }
 
   getBoundingClientRect(): { left: number; top: number } {
