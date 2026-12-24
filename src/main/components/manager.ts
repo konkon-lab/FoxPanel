@@ -294,13 +294,13 @@ export class ComponentManager {
 
   // 应用一个改动(主进程组件请求启停组件时经由此处)：仅修改改动中指定的组件；不合格时抛出异常
   apply(patch: ComponentPatch): void {
-    this.commit(patch, applyPatch(this.deps.get(), patch, this.store.all, this.store.packs));
+    this.commit(patch, applyPatch(this.deps.get(), patch, this.store.all));
   }
 
   // 主窗口发来的改动：打开、选用一个组件，或保存了它的 provider 设置项时，同一次保存里把它依赖的组件里关着的打开
   // (见 openDependencies)；不合格时抛出异常
   private change(patch: ComponentPatch): void {
-    const s = applyPatch(this.deps.get(), patch, this.store.all, this.store.packs);
+    const s = applyPatch(this.deps.get(), patch, this.store.all);
     const owner = dependencyOwner(patch, this.store.all);
     this.commit(patch, owner === null ? s : openDependencies(s, owner, this.store.loaded));
   }

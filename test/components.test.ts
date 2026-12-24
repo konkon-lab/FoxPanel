@@ -10,7 +10,7 @@ import { ComponentProject } from '../src/main/components/project.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { insideDir, systemProgram } from '../src/main/paths.ts';
-import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
+import { applyPatch, checkValue, dependencyOwner, openDependencies, parsePatch, readComponents, readPreinstalled, withoutComponents } from '../src/main/components/settings.ts';
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/public/components.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
@@ -415,7 +415,8 @@ test('分组和名字：自建分组去重、一个组件只在一个分组；�
   component(dir, 'yanuo.p2');
   store.scan([]);
   let s: ComponentSettings = { ...EMPTY, order: ['yanuo.p1', 'yanuo.p2'] };
-  s = applyPatch(s, { kind: 'groups', groups: [{ id: 'a', name: ' 常用 ', items: ['yanuo.p1', 'yanuo.p2'] }, { id: 'a', name: '重复', items: [] }, { id: 'b', name: '', items: [] }, { id: 'c', name: '第二', items: ['yanuo.p1'] }] }, store.all);
+  const groups = [{ id: 'a', name: ' 常用 ', items: ['yanuo.p1', 'yanuo.p2'] }, { id: 'a', name: '重复', items: [] }, { id: 'b', name: '', items: [] }, { id: 'c', name: '第二', items: ['yanuo.p1'] }];
+  s = applyPatch(s, parsePatch({ kind: 'groups', groups }), store.all);
   assert.deepEqual(s.groups, [{ id: 'a', name: '常用', items: ['yanuo.p1', 'yanuo.p2'] }, { id: 'c', name: '第二', items: [] }]);
   s = applyPatch(s, { kind: 'fold', key: 'u:a', folded: true }, store.all);
   s = applyPatch(s, { kind: 'fold', key: 'u:a', folded: true }, store.all);

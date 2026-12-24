@@ -290,9 +290,9 @@ export function parsePatch(raw: unknown): ComponentPatch {
   }
 }
 
-// 一个改动 → 新的组件设置；改动不合格时抛出异常。all = 装着的组件，不含只在这次运行加载的(见 ComponentStore.all)；
-// packs = 装着的组合包(分组的改动按它规整，见 packedGroups)
-export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: readonly Installed[], packs: readonly PackInfo[] = []): ComponentSettings {
+// 一个改动 → 新的组件设置；改动不合格时抛出异常。all = 装着的组件，不含只在这次运行加载的(见 ComponentStore.all)。
+// 页面发来的改动由 parsePatch 收窄；得到的设置在保存时规整(见 ComponentManager.save)
+export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: readonly Installed[]): ComponentSettings {
   const find = (id: string): Installed => {
     const c = all.find(x => x.manifest.id === id);
     if (!c) throw new Error('组件不存在');
@@ -354,9 +354,9 @@ export function applyPatch(s: ComponentSettings, patch: ComponentPatch, all: rea
     case 'devMode':
       return { ...s, devMode: patch.on };
     case 'market':
-      return { ...s, market: readMarket(patch.market) };
+      return { ...s, market: patch.market };
     case 'groups':
-      return { ...s, groups: packedGroups(readGroups(patch.groups), packs) };
+      return { ...s, groups: patch.groups };
     case 'fold': {
       const folded = s.folded.filter(k => k !== patch.key);
       return { ...s, folded: patch.folded ? [...folded, patch.key] : folded };

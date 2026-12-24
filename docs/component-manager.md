@@ -254,7 +254,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | `fold` | `key`、`folded` | 折叠或展开一个分组 |
 | `name` | `id`、`name` | 显示名；空字符串 = 用清单的名字 |
 
-`parsePatch` 按 `kind` 检查各字段的类型，多余的字段丢掉；`applyPatch` 归并进设置。`kind` 不认识、字段类型不对、组件不存在、设置项不存在或值不合格时整个改动不生效，返回 `{ ok: false, error }`。
+`parsePatch` 按 `kind` 检查各字段的类型、收窄 `groups` 和 `market` 的内容，多余的字段丢弃；`applyPatch` 归并进设置；`ComponentManager.save` 在保存时规整选用记录和分组里组合包的位置。`kind` 不认识、字段类型不对、组件不存在、设置项不存在或值不合格时整个改动不生效，返回 `{ ok: false, error }`。
 
 **连带打开依赖**(`settings.ts` 的 `dependencyOwner`、`openDependencies`)。只有主窗口经 `components:set` 发来的这四种改动连带，并且只在那个组件自己开着时：`on` 打开、`use` 选用、`choose` 选用成提供者之后它是开着的；`configs` 保存 `provider` 设置项时若该组件停用，仅写入选用记录，之后在主窗口打开它时再连带。改动归并之后，在同一次保存里把依赖里关着的组件打开：
 

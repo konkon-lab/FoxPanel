@@ -9,7 +9,7 @@ import { systemClock } from '../src/main/clock.ts';
 import { Market } from '../src/main/components/market.ts';
 import { installPreinstalled } from '../src/main/components/preinstalled.ts';
 import { ComponentProject } from '../src/main/components/project.ts';
-import { applyPatch, packedGroups, withoutComponents } from '../src/main/components/settings.ts';
+import { packedGroups, withoutComponents } from '../src/main/components/settings.ts';
 import { packageIds, readPackage, type InstallSource } from '../src/main/components/package.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
@@ -292,20 +292,6 @@ test('分组规整：组合包内其余组件紧随领头组件之后、按包�
   const plain = [group('g', ['x.1', 'p.a'])];
   assert.equal(packedGroups(plain, []), plain);
   assert.equal(packedGroups(plain, [pack(['p.a'])]), plain);
-});
-
-test('分组的改动按装着的组合包规整；开关、设置、选用记录和顺序不动', () => {
-  const p = pack(['p.main', 'p.a'], 'p.main');
-  const s: ComponentSettings = {
-    ...EMPTY, order: ['p.a', 'x.1', 'p.main'], off: ['p.a'], config: { 'p.a': { n: 1 } }, chosen: { tts: 'p.a' },
-    groups: [group('g', ['p.main', 'p.a']), group('h', ['x.1'])],
-  };
-  const next = applyPatch(s, { kind: 'groups', groups: [group('g', ['p.main']), group('h', ['x.1', 'p.a'])] }, [], [p]);
-  assert.deepEqual(next, s);
-  const moved = applyPatch(s, { kind: 'groups', groups: [group('g', []), group('h', ['p.main', 'p.a', 'x.1'])] }, [], [p]);
-  assert.deepEqual(moved, { ...s, groups: [group('g', []), group('h', ['p.main', 'p.a', 'x.1'])] });
-  // 未提供组合包时按收到的内容保存
-  assert.deepEqual(applyPatch(s, { kind: 'groups', groups: [group('h', ['p.a'])] }, []).groups, [group('h', ['p.a'])]);
 });
 
 test('卸载若干组件后的设置：一并删除其设置、顺序、开关及选用记录，保留分组和显示名', () => {
