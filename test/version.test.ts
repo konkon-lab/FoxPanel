@@ -1,13 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, parseVersion, satisfies } from '../src/shared/version.ts';
-
-test('版本解析：x.y.z，可以带 v 和预发布后缀', () => {
-  assert.deepEqual(parseVersion('1.2.3'), [1, 2, 3]);
-  assert.deepEqual(parseVersion(' v0.10.0-beta.1 '), [0, 10, 0]);
-  assert.equal(parseVersion('1.2'), null);
-  assert.equal(parseVersion('latest'), null);
-});
+import { compareVersions, fitOf, isRange, lowestOf, type Fit } from '../src/shared/version.ts';
 
 test('版本比较：预发布版本低于同号的正式版，后缀按段比较，读不出的按 0.0.0', () => {
   assert.equal(compareVersions('1.2.0', '1.10.0'), -1);
@@ -20,15 +13,37 @@ test('版本比较：预发布版本低于同号的正式版，后缀按段比�
   assert.equal(compareVersions('nope', '0.0.0'), 0);
 });
 
-test('宿主版本范围', () => {
-  assert.ok(satisfies('0.1.0', '^0.1.0'));
-  assert.ok(!satisfies('0.2.0', '^0.1.0'));
-  assert.ok(satisfies('1.4.0', '^1.2.3'));
-  assert.ok(!satisfies('2.0.0', '^1.2.3'));
-  assert.ok(satisfies('1.2.9', '~1.2.0'));
-  assert.ok(!satisfies('1.3.0', '~1.2.0'));
-  assert.ok(satisfies('0.5.0', '>=0.1.0 <1.0.0'));
-  assert.ok(satisfies('2.0.0', '^1.0.0 || ^2.0.0'));
-  assert.ok(satisfies('3.0.0', '*'));
-  assert.ok(!satisfies('1.0.0', 'latest'));
+// 每种写法对各版本的结果
+const cases = (versions: readonly string[], rows: Readonly<Record<string, readonly Fit[]>>): void => {
+  for (const [range, want] of Object.entries(rows)) assert.deepEqual(versions.map(v => fitOf(v, range)), want, range);
+};
+
+test('版本范围：程序版本的常用写法，预发布版本参与比较', () => {
+  cases(['0.4.0', '0.5.0-beta.1', '0.5.0-beta.2', '0.5.0', '0.5.3', '0.6.0-beta.1', '0.6.0'], {
+    '^0.5.0-beta.1': ['old', 'fits', 'fits', 'fits', 'fits', 'new', 'new'],
+    '^0.5.0': ['old', 'old', 'old', 'fits', 'fits', 'new', 'new'],
+    '>=0.5.0-beta.1': ['old', 'fits', 'fits', 'fits', 'fits', 'fits', 'fits'],
+    '0.5.0-beta.1': ['old', 'fits', 'new', 'new', 'new', 'new', 'new'],
+  });
+});
+
+test('版本范围：服务版本的常用写法，几段范围之间的版本算太新', () => {
+  cases(['1.1.9', '1.2.0', '1.2.9', '1.3.0', '2.0.0', '3.0.0'], {
+    '^1.2.0': ['old', 'fits', 'fits', 'fits', 'new', 'new'],
+    '>=1.2.0': ['old', 'fits', 'fits', 'fits', 'fits', 'fits'],
+    '^1.2.0 || ^2.0.0': ['old', 'fits', 'fits', 'fits', 'fits', 'new'],
+    '~1.2.0': ['old', 'fits', 'fits', 'new', 'new', 'new'],
+    '1.2.0': ['old', 'fits', 'new', 'new', 'new', 'new'],
+    '^1.2.0 || ^3.0.0': ['old', 'fits', 'fits', 'fits', 'new', 'fits'],
+  });
+});
+
+test('版本范围：空白和无法解析的不合格，判断时抛出；最低版本取各段中最低的', () => {
+  for (const range of ['', '  ', 'latest', '^a.b']) {
+    assert.ok(!isRange(range), range);
+    assert.equal(lowestOf(range), null);
+    assert.throws(() => fitOf('1.0.0', range), /版本范围无效/);
+  }
+  assert.throws(() => fitOf('nope', '*'), /版本号无效/);
+  assert.deepEqual(['^0.5.0-beta.1', '^0.5.0 || ^0.4.0', '*', '<0.6.0'].map(lowestOf), ['0.5.0-beta.1', '0.4.0', '0.0.0', '0.0.0']);
 });

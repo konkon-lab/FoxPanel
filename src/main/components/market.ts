@@ -3,7 +3,7 @@
 import { isPackageName, isPackName, KEYWORD, parsePackSummary, parseSummary, SDK_PACKAGE } from '../../shared/market.ts';
 import type { MarketItem, MarketPack, MarketPackage, MarketSummary } from '../../shared/public/components.ts';
 import { isObject } from '../../shared/util.ts';
-import { compareVersions, satisfies } from '../../shared/version.ts';
+import { compareVersions, fitOf, isRange } from '../../shared/version.ts';
 
 // npm 官方仓库；开发时可以用环境变量 FOXPANEL_NPM 指到本机的测试仓库
 const NPM = process.env['FOXPANEL_NPM'] ?? 'https://registry.npmjs.org';
@@ -105,7 +105,7 @@ export class Market {
     const sdk = str(peers[SDK_PACKAGE]);
     const out: MarketPackage = {
       name, version: pick, versions, component: content?.component ?? null, license: str(v['license']), readme: str(doc['readme']),
-      compatible: content !== null && (!sdk || satisfies(this.sdk, sdk)),
+      compatible: content !== null && (!sdk || (isRange(sdk) && fitOf(this.sdk, sdk) === 'fits')),
     };
     if (content?.pack) out.pack = content.pack;
     if (sdk) out.sdk = sdk;

@@ -8,7 +8,7 @@ zip 安装、从文件夹加载、开关、顺序和设置见 [组件管理](com
 |---|---|
 | `src/shared/market.ts` | 组件包和组合包的包名、关键词、`package.json` 的 `foxpanel` 字段 |
 | `src/shared/pack.ts` | 组合包的 `pack.json`、包里各组件的检查 |
-| `src/shared/version.ts` | 版本号比较、版本范围检查 |
+| `src/shared/version.ts` | 版本号比较、版本范围的判断 |
 | `src/main/components/market.ts` | 读 npm 的搜索结果和包信息 |
 | `src/main/components/yarn.ts` | 写组件项目的文件，排队运行 yarn，失败时还原 |
 | `src/yarn-host/main.ts` | 在 utilityProcess 里跑 `yarn.cjs` 的入口(构建成 `dist/yarn-host.cjs`) |
@@ -237,7 +237,7 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 | `compatible` | 能装：摘要合格，且没写范围或程序版本在范围里 |
 | `readyAt` | 这个版本发布不满一天时才有：能装的时间(ISO)；没有发布时间时是空字符串 |
 
-版本范围(`satisfies`)支持 `*`、`x.y.z`、`^`、`~`、`>=`、`>`、`<=`、`<`，空格表示「且」，`||` 表示「或」；范围检查忽略预发布后缀，无法解析的范围视为不满足。
+版本范围用 npm 的标准写法(`src/shared/version.ts` 的 `fitOf`，`semver` 库)，预发布版本参与比较：`^0.5.0` 不含 `0.5.0-beta.1`，`^0.5.0-beta.1` 含 `0.5.0` 而不含 `0.6.0-beta.1`；无法解析的范围视为不满足。
 
 「发布满一天」和 yarn 的 `npmMinimalAgeGate` 默认值(1 天)一致：不满一天的版本 yarn 本身同样不安装。
 

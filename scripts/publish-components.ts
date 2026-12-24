@@ -18,7 +18,7 @@ import { readPreinstalled } from '../src/main/components/settings.ts';
 import { packageIds, packDirs, TAR } from '../src/main/components/package.ts';
 import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
-import { satisfies } from '../src/shared/version.ts';
+import { fitOf } from '../src/shared/version.ts';
 import { pack } from './pack-component.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -108,7 +108,7 @@ function hostRange(dir: string): string {
 function installable(published: string, built: string): boolean {
   const program = hostRange(built).replace(/^\^/, '');
   const range = hostRange(published);
-  return !program || !range || satisfies(program, range);
+  return !program || !range || fitOf(program, range) === 'fits';
 }
 
 // 和仓库比：missing 是仓库里还没有这个版本的；changed 是仓库里有这个版本，但内容和构建产物不一样，
