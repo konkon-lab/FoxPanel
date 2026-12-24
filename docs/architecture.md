@@ -111,15 +111,17 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 | 页面代码 | `panel.page`、`page`、`media`、`window` | ES 模块，默认导出 Cordis 插件 | 跑在面板页面、媒体页面或主窗口里(浏览器环境) |
 | 主进程代码 | `main` | ES 模块，默认导出 Cordis 插件 | 跑在组件进程里(Node，完整权限) |
 
-各运行环境加载什么由清单的字段决定(`src/main/components/plans.ts`)：
+各运行环境加载什么由清单的字段决定，画布页面的入口由打开它的组件指定(`src/main/components/plans.ts`)：
 
 | 运行环境 | 加载 |
 |---|---|
 | 面板页面(每块面板一页) | 这块面板的根组件(`panel.page`)；清单 `panel.slots` 里各插槽的部件(清单 `slot` 写了这个插槽名的组件的 `page`，没有 `page` 的部件是清单 `data` 的数据和画它的服务名 `renderer`)；它们要用的服务的提供者的 `page`；在用的皮肤的 css |
 | 媒体页面 | 清单写了 `media` 入口的组件的那份代码 |
+| 画布页面 | 打开它的组件经 `ctx.canvas.open` 指定的包内入口，仅加载这一个组件 |
 | 组件进程 | 有 `main` 的组件 |
 | 主窗口 | 清单写了 `window` 入口的组件的那份代码 |
-| 输入法组件 | 语言组件：从应用信息(`ctx.app.info.components`)里读已装的目录和清单、在用的顺序 |
+
+语言组件不由核心加载：输入法组件从应用信息(`ctx.app.info.components`)里读取已安装的目录和清单、在用的顺序。
 
 只加载「在用」的组件：没被关掉；皮肤和挂进单选插槽(面板清单 `panel.slots` 里写了 `single` 的)的部件仅计入被选用者(有选用记录时以记录为准；无记录时以唯一已启用者为准，不止一个时都不算；和组件顺序无关)；`requires` 里的每个服务都有在用的组件在 `provides` 里声明(提供者自己因为缺服务不算在用时，要它的组件也不算)；`requires` 里写了版本范围的服务，生效的提供者声明的版本在范围内。各运行环境获得的列表中每个组件包含的内容，见 [组件管理](component-manager.md#开着的组件)。
 
@@ -154,7 +156,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - 画布页面由开它的组件经 `ctx.canvas.open` 让核心开，仅该组件所在的进程可以打开；一个组件最多 2 页，全部组件最多 8 页。
 - 媒体页面在有组件要它时才开，没有时关掉。
 - 输入法的 rime 引擎在输入法组件进程里的工作线程，见 [输入法](input-method.md)。
-- 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面、画布页面和媒体页面使用精简版 `src/preload/page.ts`(接口 `PageApi`，只有取计划和外观、换深色、收起自己、组件数据、总线、写日志、远程服务)。`FoxApi` 是组件看得到的类型，定义在 `src/shared/public/fox.ts`；`PageApi` 和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
+- 页面没有 Node 权限，preload 把主进程的 IPC 封装成 `window.fox`。主窗口用 `src/preload/preload.ts`(接口 `FoxApi`)；面板页面、画布页面和媒体页面使用精简版 `src/preload/page.ts`(接口 `PageApi`，各页面能调用的通道见「安全边界」的「IPC」一条)。`FoxApi` 是组件看得到的类型，定义在 `src/shared/public/fox.ts`；`PageApi` 和全部 IPC 通道名(`IPC`、`PAGE_IPC`)定义在 `src/shared/types.ts`。
 - 能调哪些由主进程决定：每个窗口建好、加载地址之前登记成主窗口、媒体页面、面板页面或画布页面(`src/main/senders.ts`)，页面发来的 IPC 都经 `src/main/ipc.ts` 注册，每个通道哪几种页面能调写在它的 `POLICY` 里，见「安全边界」。
 - 主进程和组件进程之间用 `parentPort` 传消息，格式在 `src/shared/host-protocol.ts`。
 - VR 运行时的工作线程和主线程之间只走一个专用的 `MessagePort`(主线程建 `MessageChannel`，经 `workerData.port` 交给线程)，消息格式在 `src/shared/xr-thread.ts`；组件进程和运行时之间逐帧的数据走每个组件一段的共享内存，取用和放掉经主线程转交，见 [组件进程](component-process.md#vr-运行时)。
@@ -179,7 +181,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - 页面的帧只留最新一帧，同一帧隔 30 ms 再复制一次后还给主线程；第二次复制完成时，层的情况里报出这一帧属于哪次重画请求(`repaint`)，新的请求的第一帧复制满两次后才换下一帧；没有显示着或待命的悬浮窗口用一个页面时，它的帧来了就还；页面没了(`gone`)时手里的帧都还(正在复制的复制完再还)。主线程只在收到还帧或线程退出后释放帧，线程收尾时不逐帧还。
 - 组件放掉、死了、断开时收回它的悬浮窗口；它预览着游玩空间时先还原工作副本并收起预览。
 - 帧循环里 SteamVR 的调用失败、显卡设备丢失时断开，按探测间隔重连；动作清单变了时断开并马上重连。没接住的错误收尾后以非 0 退出，由主线程重起。
-- 日志用宿主的身份、以 `vr:` 开头。
+- 日志以 `vr:` 开头：属于某个组件的记在该组件名下，其余用宿主的身份。
 
 ### 主进程的启动和退出
 
@@ -189,7 +191,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 
 1. 开崩溃转储(只存本地)。
 2. `createCore`：读 `config.json`(`src/main/settings.ts`)，选定显卡(须在程序就绪之前)。
-3. 子进程退出和未捕获的异常写进运行日志。
+3. 打开诊断摘要(`diagnostics.json`)，子进程退出和未捕获的异常写进运行日志和诊断摘要。
 4. 程序就绪后，设置了以管理员身份运行而当前实例没有管理员权限时，以管理员身份启动新实例并退出；用户拒绝 UAC 时以普通权限继续。
 5. 调用核心的 `start()`。
 
@@ -198,8 +200,8 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 1. 创建面板页面、组件管理、远程服务、应用信息、组件进程、VR 运行时的适配、虚拟麦克风、更新各部分并相互连接，最后创建它们之间的协调(`coordinator.ts`)。
 2. 主题遵循设置，为会话设置限制(权限白名单、取消下载)。
 3. 组件管理启动：把预装组件装进组件项目(从源码运行时不装，直接读构建产物)、准备组件项目、扫描组件目录；按在用的组件算出面板目录。
-4. 注册 `fox://` 协议的处理，虚拟麦克风开始查看系统里的麦克风，按当前的组件起组件进程和媒体页面。
-5. 注册 IPC(核心自己的 `registerCoreIpc`、组件管理的 `ComponentManager.registerIpc`、远程服务的 `ServiceRelay.registerIpc`)，开主窗口。
+4. 注册 `fox://` 协议的处理，虚拟麦克风开始查看系统里的麦克风，按当前的组件起组件进程。
+5. 注册 IPC(核心自己的 `registerCoreIpc`、组件管理的 `ComponentManager.registerIpc`、远程服务的 `ServiceRelay.registerIpc`)，开主窗口，有组件需要时开媒体页面。
 6. 每 2 秒把 CPU、内存和组件上报的状态栏项推给主窗口；开着自动检查更新时 10 秒后检查一次。
 
 程序是单实例的，再次启动只把主窗口显示到前面；正在退出时再次启动的，退出后自动重新启动。主窗口关掉(不是关到托盘)就退出：停定时器、托盘、组件管理、媒体页面、虚拟麦克风、组件进程、VR 运行时、面板页面；各组件进程先卸载完组件(最多等 5 秒，见 [组件进程](component-process.md)，卸载时仍可使用 VR 运行时)，运行时的线程再收尾(最多等 3 秒)，之后销毁面板页面，程序才结束。
@@ -242,7 +244,7 @@ FoxPanel 是可拔插的桌面组件平台，Electron 应用：任何组件都�
 - 主进程组件还能用 `ctx.relay.every(名字)` 订阅这个名字的全部提供方：拿到登记了的提供方和各自的状态，按组件 id 指定调用哪一个。名单按组件顺序排，不看选用记录；仅订阅了该名称的进程发出的指定调用可以送达；别的组件订阅不订阅，都不改变哪个登记生效。这样的名字在清单 `requires` 里写 `"every": true`：装着的组件里有一个写了，它的登记就均生效，没有选用记录(见 [组件管理](component-manager.md#开着的组件))。
 - 页面仅能访问本页组件在清单 `requires` 中声明的名称(可选的也算)，只能用生效的那个提供方；主窗口不接远程服务。
 
-预装的输入法组件提供 `keyboard`：发布键盘状态(`KeyboardState`)，接收按键等操作、插入文字、识别结果。键盘上的部件经输入法组件的页面部分提供的 `kb` 服务用它，语音输入组件在自己的进程里直接用，见 [输入法](input-method.md)。发送目标、语音输入、翻译是输入法组件定的三个远程服务 `output`、`dictation`、`translation`：发送目标通过 `every` 全部使用，语音输入和翻译各用生效的那个；外接输入引擎 `keyboard-engine` 也是它定的，生效的提供方给键盘添上自己的输入语言(预装的 Windows 输入法组件)；合成服务 `synthesizer`、识别服务 `recognizer`、翻译服务 `translator` 是 SDK 里的能力约定，语音合成、语音输入、翻译三个组件用 `every` 仅调用设置中所选的提供者，截图翻译组件用 `use` 调生效的翻译服务(两种用法落在同一个提供者上，见「五层」)。这七个接口的提供方都仅接受主进程组件的调用，不执行页面发起的调用，见 [语音合成、语音输入、翻译](voice.md)。显示方提供 `panels`：发布每块面板打开没有、显示没有、常显、锁、宽度(`PanelsState`)，收打开、关掉、整组收起、到面前、改宽度和锁等调用(见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))；面板页面的 `ctx.panel.hide()` 由核心替它调这个服务。消息的格式和各种失败见 [组件进程](component-process.md#远程服务)。
+预装的输入法组件提供 `keyboard`：发布键盘状态(`KeyboardState`)，接收按键等操作、插入文字、识别结果。键盘上的部件经输入法组件的页面部分提供的 `kb` 服务用它，语音输入组件在自己的进程里直接用，见 [输入法](input-method.md)。发送目标、语音输入、翻译是输入法组件定的三个远程服务 `output`、`dictation`、`translation`：发送目标通过 `every` 全部使用，语音输入和翻译各用生效的那个；外接输入引擎 `keyboard-engine` 也是它定的，生效的提供方给键盘添上自己的输入语言(预装的 Windows 输入法组件)；合成服务 `synthesizer`、识别服务 `recognizer`、翻译服务 `translator` 是 SDK 里的能力约定，语音合成、语音输入、翻译、截图翻译四个组件均用 `use` 调用生效的提供者(见「五层」)。这七个接口的提供方都仅接受主进程组件的调用，不执行页面发起的调用，见 [语音合成、语音输入、翻译](voice.md)。显示方提供 `panels`：发布每块面板打开没有、显示没有、常显、锁、宽度(`PanelsState`)，收打开、关掉、整组收起、到面前、改宽度和锁等调用(见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels))；面板页面的 `ctx.panel.hide()` 由核心替它调这个服务。消息的格式和各种失败见 [组件进程](component-process.md#远程服务)。
 
 **应用信息和通用请求**(`ctx.app`，`src/main/app.ts`)。核心把程序版本、是不是安装包里的程序、界面语言、装着的全部组件(开关、在不在用、生效着提供的服务名、清单)合成一份 `AppInfo`，发生变化时推送给全部组件进程。主进程组件要核心做的事也经它：开关一个组件(只能开关提供了自己清单 `requires` 里写的服务的组件)、读写系统剪贴板。
 
@@ -294,7 +296,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `deepseek` | `yanuo.deepseek` | 没有服务对象：密钥这一项设置写了 `expose`，使用方在 `ctx.exposed.deepseek` 里读 | DeepSeek 三个组件(`requires`) |
 | `usage` | `yanuo.usage` | 共用的组件进程(记账)、主窗口(账本) | 百炼和 DeepSeek 的六个组件记用量(清单里可选，代码里 `ctx.get('usage')`，没有提供者时不记)；组件详情的用量一节和仪表盘的费用卡片由用量组件自己登记 |
 | `telemetry` | `yanuo.telemetry` | 没有服务对象：组件自己按间隔发在线记录 | 没有 |
-| `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`)；打开组件详情的仪表盘、市场、日志、设置(可选)；往组件详情里放内容的日志、输入法、用量、在线统计、截图翻译、手柄输入组件和本地的合成、翻译服务(可选) |
+| `components` | `yanuo.window-components` | 主窗口 | 依赖管理、依赖图(`requires`)；打开组件详情的仪表盘、市场、日志、设置(可选)；往组件详情里放内容的日志、输入法、用量、在线统计、截图翻译、手柄输入组件和本地的合成、识别、翻译服务(可选) |
 | `settings` | `yanuo.window-settings` | 主窗口 | 往设置页登记配置的组件 |
 | `dashboard` | `yanuo.window-dashboard` | 主窗口 | 往仪表盘放卡片的用量组件，在清单 `contributes` 里声明快捷设置卡的键盘翻译、语音合成(均可选) |
 | `market` | `yanuo.window-market` | 主窗口 | 组件管理的「从市场安装」(可选) |
@@ -307,7 +309,7 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 - **每块面板一个源**：面板页面的主机名是 `<面板 id>.panel`，画布页面的是 `<组件 id>.canvas`，各块面板、各组件的画布页面和主窗口的 localStorage、IndexedDB 互不相通。页面的地址只能是核心拼的宿主页，组件不能给地址(画布页面的组件给的是包里入口文件的相对路径，由宿主页加载)。
 - **IPC**：每个通道只处理名单里那几种页面、并且是页面主框架发来的消息(`src/main/ipc.ts` 的 `POLICY`，按 `IPC` 和 `PAGE_IPC` 的键列全；每一条写明能调用的页面 `kinds` 和第一个参数的核对方式 `first`：组件 id、发往的总线频道、登记接收的总线频道、远程服务名，不核对的写 `null`)。组件管理、应用设置和界面语言、更新、窗口控制、目录浏览、市场、打开外部链接、读日志、虚拟麦克风(读情况 `virtualMic`、恢复录音音量和安装驱动 `virtualMicAct`；推送 `virtualMicEvent` 哪种页面都不能往里发)只有主窗口能调；取计划和外观、登记总线频道、远程服务的订阅和调用只有媒体页面、面板页面和画布页面能调；换深色、请显示方收起自己、改自己的宽高只有面板页面能调；取组件的状态(`state:list`)只有主窗口和面板页面能调，面板页面只拿到这一页加载的组件的(`readsState`)；发总线消息、组件数据、写日志四种页面都能调。不处理时 `invoke` 的调用方得到错误、`send` 的消息丢掉，运行日志里记一行警告 `ipc <通道> refused: …`(同一个通道的同一个原因 10 秒一行)。
 - **组件 id 和总线频道**：媒体页面、面板页面和画布页面读写组件数据、写日志时只能用这一页加载的组件 id；发总线消息的频道、登记收的频道都必须以这一页加载的某个组件 id 加 `/` 开头(登记另外放行核心的 `core/` 频道)；主窗口不限(`ownsComponent`、`ownsChannel`、`hearsChannel`)。页面发的总线消息里频道名不合格的、`core/` 的、太大的、带普通数据以外的值的不转发(`src/main/page-bus.ts`)；这几种拒绝各自 10 秒记一行警告，警告的多少不随页面给的频道名变。
-- **远程服务**：媒体页面、面板页面和画布页面只能订阅、调用这一页的组件在清单 `requires` 里写了的名字(`usesRemote`，可选的也算)；一个组件的清单写了某个名字，该页的全部组件均可访问。提供方须在清单 `provides` 中声明该名称、在用且位于发出消息的进程中。每次调用带着核心填的调用者：主进程组件发的是核对过的组件 id，面板页面发的是面板 id，画布页面发的是开它的组件 id，媒体页面发的只有页面的种类。方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的；参数只收普通数据(普通对象、数组、基本类型、二进制缓冲)，存成 JSON 不超过 64 KB；不合格的不转给提供方，记一行警告(同一个调用方同一个原因 10 秒一行)。订阅全部提供方、指定提供方的调用只有组件进程能发。是否接受页面发来的调用由提供方根据调用者决定：发送目标、语音输入、翻译和合成服务、识别服务、翻译服务这六个接口的提供方仅接受主进程组件发的调用。核心替主进程组件开关组件时仅限提供了它清单 `requires` 里写的服务的组件，并且只动那一个组件的开关(主窗口里打开组件时连带打开依赖的规则不用在这条路上)。
+- **远程服务**：媒体页面、面板页面和画布页面只能订阅、调用这一页的组件在清单 `requires` 里写了的名字(`usesRemote`，可选的也算)；一个组件的清单写了某个名字，该页的全部组件均可访问。提供方须在清单 `provides` 中声明该名称、在用且位于发出消息的进程中。每次调用带着核心填的调用者：主进程组件发的是核对过的组件 id，面板页面发的是面板 id，画布页面发的是开它的组件 id，媒体页面发的只有页面的种类。方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的；参数只收普通数据(普通对象、数组、基本类型、二进制缓冲)，存成 JSON 不超过 64 KB；不合格的不转给提供方，记一行警告(同一个调用方同一个原因 10 秒一行)。订阅全部提供方、指定提供方的调用只有组件进程能发。是否接受页面发来的调用由提供方根据调用者决定：发送目标、语音输入、翻译、外接输入引擎和合成服务、识别服务、翻译服务这七个接口的提供方仅接受主进程组件发的调用。核心替主进程组件开关组件时仅限提供了它清单 `requires` 里写的服务的组件，并且只动那一个组件的开关(主窗口里打开组件时连带打开依赖的规则不用在这条路上)。
 - **权限**：按白名单给，默认拒绝(`limitPermissions`)。`media` 中的麦克风(`audio`)和摄像头(`video`)分别授权：两者都只允许媒体页面采集，媒体页面和主窗口可以查询设备信息；主窗口不能打开麦克风或摄像头。采集请求的 `mediaTypes` 中每一种都要获准，同时申请音频和视频时也逐项检查；查询按 `mediaType` 判定，媒体类型缺失、为空或不认识时拒绝。剪贴板、HID、串口、USB、蓝牙等其余权限都不给。
 - **面板页面只有显示方能开**：`ctx.panels.open` 仅接受当前生效的显示方、并且它就在发消息的那个进程里；开了之后对这一页的操作(收帧、还帧、指点、停画、关掉)仅接受打开该页面的组件。同时存在的面板页面最多 12 个。
 - **画布页面只有开它的组件能开**：`ctx.canvas.open` 只认发消息的那个进程里在用的、有 `main` 入口的组件，开的是它自己包里的文件(入口路径是包内的相对路径、只有一种写法)；宽高、纹理倍数、帧率不合格的不开；一个组件最多 2 页，全部组件最多 8 页。开了之后对这一页的操作只认开它的那个组件。
@@ -339,9 +341,12 @@ Cordis 的服务对象只在同一个运行环境里能 `inject`(每个组件进
 | `rime/` | rime 用户目录 | 输入法组件，见 [输入法](input-method.md) |
 | `tts-local/` | 下载的模型(`models/`)、自己设计的音色(`voices/`)、从参考音频取出的数据(`timbres/`)、已生成但尚未保存的候选音色(`takes/`) | 本地的合成服务，见 [语音](voice.md#本地的合成服务) |
 | `mt-local/` | 下载的模型(`models/`) | 本地的翻译服务，见 [语音](voice.md#本地的翻译服务) |
-| `screen-translate/` | 下载的识别模型(`models/`) | 截图翻译组件，见 [截图翻译](screen-translate.md#识别文字) |
+| `asr-local/` | 下载的模型(`models/`) | 本地的识别服务，见 [语音](voice.md#本地的识别服务) |
+| `screen-translate/` | 下载的识别模型(`models/`)，开启「保存测距失败的截图」时保存的图像(`failures/`) | 截图翻译组件，见 [截图翻译](screen-translate.md#识别文字) |
 | `usage.json` | 用量账本 | 用量组件，见 [用量和费用](usage.md) |
 | `logs/` | 日志文件(目录可在日志组件的设置里改) | 日志组件，见 [运行日志](logs.md) |
+| `diagnostics.json` | 诊断摘要 | 核心，`src/main/diagnostics.ts` |
+| `Crashpad/` | 崩溃转储 | Electron |
 | `xr/` | 合成的动作清单 `actions.json` 和各种手柄的绑定 `bindings_<种类>.json`，SteamVR 应用清单 `app.vrmanifest` | 核心，VR 运行时 |
 
 `config.json`、`secrets.json`、`diagnostics.json`、`component-data/` 下的文件、`usage.json`、组件项目的 `package.json` 和 `preinstalled-versions.json` 都经 `src/shared/data-file.ts` 整份读写(组件经 `components/_shared/data-file.ts` 用同一份)：
@@ -360,7 +365,7 @@ src/
 │   ├─ core.ts           核心的装配：创建各部分并相互连接，依次启动和停止
 │   ├─ platform.ts       核心要用的系统能力的接口
 │   ├─ clock.ts          时钟：当前时间和计时的接口
-│   ├─ core-ipc.ts       核心自己的通道：总线、组件状态、页面的计划和外观、窗口控制、应用设置、日志、数据文件夹、更新
+│   ├─ core-ipc.ts       核心自己的通道：总线、组件状态、页面的计划和外观、窗口控制、应用设置、日志、数据文件夹、更新、虚拟麦克风、VR 运行时的重启
 │   ├─ coordinator.ts    各部分之间的协调：四种页面的登记和收尾、外观和总线消息发给页面、组件变化后各部分的更新次序、媒体页面和组件进程的加载、状态栏的汇总
 │   ├─ senders.ts        各窗口是哪种页面(主窗口、媒体页面、面板页面、画布页面)的登记表、组件 id 和总线频道的归属、权限白名单、页面限制、会话的限制
 │   ├─ ipc.ts            页面 IPC 的注册和策略表
@@ -374,6 +379,8 @@ src/
 │   ├─ title-bar.ts      不取得焦点的面板窗口的标题栏(挪窗口、关窗口)
 │   ├─ page-bus.ts       总线在页面一侧的登记和投递
 │   ├─ states.ts         组件自己的状态：记着最新的一份，发给主窗口和加载了它的面板页面
+│   ├─ status.ts         组件上报的状态栏项
+│   ├─ diagnostics.ts    诊断摘要 diagnostics.json 的记录和订阅
 │   ├─ pages.ts          媒体页面
 │   ├─ settings.ts       config.json 的读写，当前的设置 Config
 │   ├─ settings-v04.ts   0.4 的配置文件的换算：保存在组件配置中的核心设置、单独保存的组件顺序
@@ -383,14 +390,18 @@ src/
 │   ├─ graphics.ts       页面渲染的显卡选择：保存的设备标识对到当次的 LUID，设置启动参数
 │   ├─ graphics-native.ts  经 DXGI 枚举硬件显卡的适配
 │   ├─ updater.ts        检查和安装更新
+│   ├─ update-notes.ts   新版本的发布说明整理为文字条目
+│   ├─ paths.ts          把相对路径限制在给定的文件夹里、Windows 自带程序的完整路径
 │   ├─ dev.ts            只在这次运行加载的组件文件夹(开发用的显示方)
 │   ├─ virtual-mic/      虚拟麦克风：virtual-mic.ts(查麦克风、接缓冲、续写的节拍、两份状态)、router.ts(组件调用的收窄)、feed.ts(续写)、
 │   │                    layout.ts(声音缓冲的布局)、mics.ts、port.ts、backend.ts(一种驱动的接口)、system.ts(本机使用的后端)、
-│   │                    cable.ts 和 cable-install.ts(VB-CABLE 的后端和安装)、soft-line.ts、render.ts(软件线和送进播放端点)、
+│   │                    cable.ts 和 cable-install.ts(VB-CABLE 的后端和安装)、driver-setup.ts(只装卸驱动的启动方式)、
+│   │                    defaults.ts(安装前后系统的默认设备)、soft-line.ts、render.ts(软件线和送进播放端点)、
 │   │                    audio-client.ts、endpoints.ts(WASAPI 的流、音频端点)
-│   └─ components/       组件目录(store)、组件管理(manager)、组件设置(settings)、密钥(secrets)、
+│   └─ components/       组件目录(store)、包文件夹的读取和校验(package)、适用的程序版本(sdk-range)、在用和生效的判定(active)、
+│                        各运行环境的计划(plans)、组件管理(manager)、组件管理的列表(rows)、组件设置(settings)、密钥(secrets)、
 │                        组件数据(storage)、预装组件(preinstalled)、fox:// 协议(protocol)、组件进程的宿主端(host、hosts，各项能力接入它的接口 part)、
-│                        npm 组件(yarn、market)
+│                        组件项目(project)和其中 npm 组件的安装(yarn、market)、zip 组件(zip)、替换文件夹用的暂存(staging)
 ├─ component-host/     组件进程(入口 main.ts；link.ts 是和核心之间的连接；app.ts、state.ts、logs.ts、relay.ts、pages.ts、virtual-mic.ts、diagnostics.ts、xr.ts 是 ctx.app、ctx.status 和 ctx.state、ctx.logs、ctx.relay、ctx.panels 和 ctx.canvas、ctx.virtualMic、ctx.diagnostics、ctx.xr；owned.ts 记录组件占用的资源；served.ts 记录组件登记的远程服务和它被用着没有)
 ├─ xr/                 VR 运行时的工作线程(入口 worker.ts；native.ts 是原生实现，native/ 是 OpenVR、D3D11 的声明、OpenVR 的函数表、设备和眼睛的图像；矩阵运算在 shared/xr-mat.ts)
 ├─ native/             COM 调用、koffi 的公共部分和生成的 COM 方法名表 vtables.ts(VR 运行时、主进程和组件共用)；handles.ts 打开别的进程、复制和关闭句柄(组件进程也用)
@@ -416,12 +427,13 @@ dev/                   开发用的组件：display-desktop(把面板显示成�
                        虚拟麦克风的探针 audio-probe.ts、cable-probe.ts、mic-e2e.ts、audio-capture.ts(直接用 Node 跑，见 virtual-mic.md)
 examples/              示例组件
 scripts/               构建、打包、生成代码、冒烟检查的脚本，npm 的 prepare，许可证的收集，预装组件的发布
-resources/             程序图标、SteamVR 的清单和绑定
+resources/             程序图标
 vendor/                随程序带的输入法引擎和词库、OpenVR、yarn、本地合成服务的引擎、识别文字用的运行库和字典、虚拟麦克风的驱动包；
-                       onnxruntime/ 是 ONNX Runtime 的 C 头文件(生成代码和测试读它，不进安装包)
+                       librime/、onnxruntime/ 是 librime 和 ONNX Runtime 的 C 头文件(生成代码和测试读取，头文件不进安装包)及许可证，
+                       sherpa-onnx/、llama.cpp/ 是随 npm 包附带的原生库的许可证
 test/                  单元测试(node:test)
 dist/                  构建产物：main.js、xr-worker.js、component-host.js、preload.cjs、preload-page.cjs、yarn-host.cjs、
-                       host/(宿主页面、lib/ 共享库、window/ 主窗口)、components/<id>/、dev/<名字>/、icons/、
+                       host/(宿主页面、lib/ 共享库、window/ 主窗口)、components/<id>/、packs/<包文件夹>/、dev/<名字>/、icons/、
                        THIRD_PARTY_LICENSES.txt(打进产物的 npm 包的许可证全文)
 release/               安装包、组件包、SDK 类型包
 ```
