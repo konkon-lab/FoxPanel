@@ -63,6 +63,12 @@ export interface RimePaths {
   staging: string;
 }
 
+// 一个会话；schema = 本次会话选定的方案，null = 尚未选择(方案由 rime 决定，开关为方案的初始值)
+interface Session {
+  readonly id: bigint | number;
+  schema: string | null;
+}
+
 // 从用户词库里删除词的结果：count 是删除的条数，failed 是无法读写的词库
 export interface DroppedWords {
   count: number;
@@ -86,7 +92,7 @@ export class Rime {
   private readonly paths: RimePaths;
   private readonly keep: unknown[] = [];          // 传给 librime 的路径字符串会被一直引用
   private readonly protos = new Map<string, ReturnType<typeof koffi.proto>>();
-  private session: bigint | number;
+  private session: Session;
 
   // 不注册通知回调：部署线程回调 JS 时 JS 线程正在等部署结束，会死锁
   constructor(paths: RimePaths) {
@@ -140,30 +146,32 @@ export class Rime {
     return koffi.call(fn, this.proto(PROTOS[name]), ...args) as unknown;
   }
 
-  private createSession(): bigint | number {
-    return this.call('create_session') as bigint | number;
+  private createSession(): Session {
+    return { id: this.call('create_session') as bigint | number, schema: null };
   }
 
-  selectSchema(id: string): void {
-    this.call('select_schema', this.session, id);
-  }
-
-  setOption(name: string, on: boolean): void {
-    this.call('set_option', this.session, name, on ? 1 : 0);
+  // 选方案并设开关；会话已选定该方案时仅设开关(如简繁)，不打断输入
+  useSchema(id: string, switches: Readonly<Record<string, boolean>>): void {
+    if (id !== this.session.schema) {
+      this.clear();
+      this.call('select_schema', this.session.id, id);
+      this.session.schema = id;
+    }
+    for (const [name, on] of Object.entries(switches)) this.call('set_option', this.session.id, name, on ? 1 : 0);
   }
 
   // 一个键，name 为 keysym 名(a、space、BackSpace、Return…)
   key(name: string): void {
-    this.call('simulate_key_sequence', this.session, `{${name}}`);
+    this.call('simulate_key_sequence', this.session.id, `{${name}}`);
   }
 
   // 一个可打印的 ASCII 字符(keysym 和字符码相同)；返回 rime 是否处理了这个键
   char(c: string): boolean {
-    return !!this.call('process_key', this.session, c.charCodeAt(0), 0);
+    return !!this.call('process_key', this.session.id, c.charCodeAt(0), 0);
   }
 
   clear(): void {
-    this.call('clear_composition', this.session);
+    this.call('clear_composition', this.session.id);
   }
 
   // 取出上屏文字；没有时返回 null
@@ -171,7 +179,7 @@ export class Rime {
     const mem = koffi.alloc(RimeCommit, 1) as unknown;
     koffi.encode(mem, RimeCommit, { data_size: dataSize(RimeCommit), text: null });
     try {
-      if (!this.call('get_commit', this.session, mem)) return null;
+      if (!this.call('get_commit', this.session.id, mem)) return null;
       const c = koffi.decode(mem, RimeCommit) as { text: string | null };
       this.call('free_commit', mem);
       return c.text ?? '';
@@ -185,7 +193,7 @@ export class Rime {
     const mem = koffi.alloc(RimeContext, 1) as unknown;
     koffi.encode(mem, RimeContext, { data_size: dataSize(RimeContext) });
     try {
-      if (!this.call('get_context', this.session, mem)) return { text: '', caret: 0 };
+      if (!this.call('get_context', this.session.id, mem)) return { text: '', caret: 0 };
       const ctx = koffi.decode(mem, RimeContext) as { composition: { preedit: string | null; cursor_pos: number } };
       this.call('free_context', mem);
       const text = ctx.composition.preedit ?? '';
@@ -199,7 +207,7 @@ export class Rime {
 
   // 原始输入(按下的字母)
   input(): string {
-    return (this.call('get_input', this.session) as string | null) ?? '';
+    return (this.call('get_input', this.session.id) as string | null) ?? '';
   }
 
   // 前 limit 个候选(不分页，index 是在全部候选里的序号)；rime 按需生成，仅获取部分候选可显著提高速度。begin 到 end 共用同一块迭代器内存
@@ -207,7 +215,7 @@ export class Rime {
     const mem = koffi.alloc(RimeIterator, 1) as unknown;
     const out: CandidateItem[] = [];
     try {
-      if (!this.call('candidate_list_begin', this.session, mem)) return out;
+      if (!this.call('candidate_list_begin', this.session.id, mem)) return out;
       while (out.length < limit && this.call('candidate_list_next', mem)) {
         const it = koffi.decode(mem, RimeIterator) as { index: number; candidate: { text: string | null } };
         out.push({ index: it.index, text: it.candidate.text ?? '' });
@@ -220,7 +228,7 @@ export class Rime {
   }
 
   select(index: number): boolean {
-    return this.call('select_candidate', this.session, index) !== 0;
+    return this.call('select_candidate', this.session.id, index) !== 0;
   }
 
   // 导入用户词库(词\t编码\t次数)，返回条数，失败为 -1；之后是新会话

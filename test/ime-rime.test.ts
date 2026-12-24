@@ -1,5 +1,5 @@
-// 输入法的工作线程和真的 librime(vendor/rime/rime.dll)：用临时文件夹里只有几个词的内置日文方案，不读写程序的 rime 用户目录。
-// 没有下载 rime.dll 时跳过。
+// 输入法的工作线程和真的 librime(vendor/rime/rime.dll)：用临时文件夹里的两个小方案，和只有几个词的内置日文方案，
+// 不读写程序的 rime 用户目录。没有下载 rime.dll 时跳过。
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +11,7 @@ import { workerLink } from '../components/_shared/worker-link.ts';
 import type { KoffiSetup } from '../components/_shared/worker-koffi.ts';
 import { ImeClient } from '../components/ime/src/client.ts';
 import { hasEmoji } from '../components/ime/src/emoji.ts';
+import type { ImeResult } from '../components/ime/src/protocol.ts';
 import { RIME_FILES } from '../components/ime/src/rime-files.ts';
 import type { RimePaths } from '../components/ime/src/rime.ts';
 
@@ -19,16 +20,26 @@ const DATA = fileURLToPath(new URL('../vendor/rime/data/', import.meta.url));
 const WORKER = fileURLToPath(new URL('../components/ime/src/worker.ts', import.meta.url));
 const skip = fs.existsSync(DLL) ? false : '没有 vendor/rime/rime.dll';
 
-// 日文词典的每张表里的词
-const JA_TABLES: Readonly<Record<string, readonly string[]>> = {
-  user: [], kana_kigou: ['ね\tne\t100'], kanjidic2: ['又\tma ta\t10'],
-  mozc: ['また\tma ta\t900', 'またね\tma ta ne\t50', 'マッチョ\tma xtu tyo\t50', 'ウーマン\tu - ma nn\t50'],
-  jmdict: ['マッチョ♀ウーマン\tma xtu tyo u - ma nn\t40000'],
-  mozcemoji: ['👋\tma ta ne\t90000'],
-};
+// 从码位 from 起的 count 个字
+const chars = (from: number, count: number): string[] => Array.from({ length: count }, (_, i) => String.fromCodePoint(from + i));
+const FIRST = chars(0x4e00, 3);
+const SECOND = chars(0x5000, 3);
 
-// 已初始化的工作线程和它用的文件夹：内置的日文方案，和组件写进用户目录的文件；选着日文方案
-async function start(t: TestContext): Promise<{ ime: ImeClient; paths: RimePaths }> {
+// 一个方案和它的词库：words 的编码均为 a，按给出的次序出候选；开关 ascii_mode 打开时字母不进输入串
+function writeSchema(dir: string, id: string, words: readonly string[]): void {
+  fs.writeFileSync(path.join(dir, `${id}.schema.yaml`), [
+    'schema:', `  schema_id: ${id}`, `  name: ${id}`, '  version: "1"',
+    'switches:', '  - name: ascii_mode', '    reset: 0',
+    'engine:', '  processors: [ascii_composer, speller, selector, express_editor]', '  segmentors: [abc_segmentor, fallback_segmentor]', '  translators: [script_translator]',
+    'ascii_composer:', '  switch_key: { Caps_Lock: noop }', 'speller:', '  alphabet: abcdefghijklmnopqrstuvwxyz', 'translator:', `  dictionary: ${id}`, '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(dir, `${id}.dict.yaml`), [
+    '---', `name: ${id}`, 'version: "1"', 'sort: by_weight', '...', '', ...words.map((w, i) => `${w}\ta\t${words.length - i}`), '',
+  ].join('\n'));
+}
+
+// 已初始化的工作线程和它用的文件夹；fill 写入共享数据目录和用户目录
+async function startWith(t: TestContext, fill: (shared: string, user: string) => void): Promise<{ ime: ImeClient; paths: RimePaths }> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-rime-'));   // 名字只用 ASCII：系统代码页无法表示的字符会使 librime 崩溃
   const dir = (name: string): string => {
     const p = path.join(root, name);
@@ -36,20 +47,38 @@ async function start(t: TestContext): Promise<{ ime: ImeClient; paths: RimePaths
     return p;
   };
   const paths = { dll: DLL, shared: dir('shared'), user: dir('user'), prebuilt: dir('prebuilt'), staging: dir('build') };
-  for (const f of ['default.yaml', 'key_bindings.yaml', 'punctuation.yaml', 'jaroomaji.schema.yaml', 'jaroomaji.dict.yaml']) fs.copyFileSync(path.join(DATA, f), path.join(paths.shared, f));
-  for (const [name, words] of Object.entries(JA_TABLES)) {
-    fs.writeFileSync(path.join(paths.shared, `jaroomaji.${name}.dict.yaml`), ['---', `name: jaroomaji.${name}`, 'version: "1"', 'sort: by_weight', '...', '', ...words, ''].join('\n'));
-  }
-  fs.writeFileSync(path.join(paths.user, 'default.custom.yaml'), 'patch:\n  schema_list:\n    - schema: jaroomaji\n');
-  for (const [f, text] of Object.entries(RIME_FILES)) fs.writeFileSync(path.join(paths.user, f), text);
+  fill(paths.shared, paths.user);
   const ime = new ImeClient(workerLink(WORKER, { koffi: import.meta.resolve('koffi') } satisfies KoffiSetup), text => t.diagnostic(text));
   t.after(async () => {
     await ime.stop();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  await ime.request({ kind: 'init', paths, schema: 'jaroomaji', switches: {} });
+  await ime.request({ kind: 'init', paths });
   return { ime, paths };
 }
+
+// 有 first、second 两个方案
+const start = async (t: TestContext): Promise<ImeClient> => (await startWith(t, (shared, user) => {
+  fs.writeFileSync(path.join(shared, 'default.yaml'), 'config_version: "1"\nschema_list:\n  - schema: first\n  - schema: second\n');
+  writeSchema(user, 'first', FIRST);
+  writeSchema(user, 'second', SECOND);
+})).ime;
+
+// 内置的日文方案，和组件写进用户目录的文件；词典的每张表只有几个词
+const JA_TABLES: Readonly<Record<string, readonly string[]>> = {
+  user: [], kana_kigou: ['ね\tne\t100'], kanjidic2: ['又\tma ta\t10'],
+  mozc: ['また\tma ta\t900', 'またね\tma ta ne\t50', 'マッチョ\tma xtu tyo\t50', 'ウーマン\tu - ma nn\t50'],
+  jmdict: ['マッチョ♀ウーマン\tma xtu tyo u - ma nn\t40000'],
+  mozcemoji: ['👋\tma ta ne\t90000'],
+};
+const startJapanese = (t: TestContext): ReturnType<typeof startWith> => startWith(t, (shared, user) => {
+  for (const f of ['default.yaml', 'key_bindings.yaml', 'punctuation.yaml', 'jaroomaji.schema.yaml', 'jaroomaji.dict.yaml']) fs.copyFileSync(path.join(DATA, f), path.join(shared, f));
+  for (const [name, words] of Object.entries(JA_TABLES)) {
+    fs.writeFileSync(path.join(shared, `jaroomaji.${name}.dict.yaml`), ['---', `name: jaroomaji.${name}`, 'version: "1"', 'sort: by_weight', '...', '', ...words, ''].join('\n'));
+  }
+  fs.writeFileSync(path.join(user, 'default.custom.yaml'), 'patch:\n  schema_list:\n    - schema: jaroomaji\n');
+  for (const [f, text] of Object.entries(RIME_FILES)) fs.writeFileSync(path.join(user, f), text);
+});
 
 // 打一串键后的候选
 async function type(ime: ImeClient, keys: string): Promise<string[]> {
@@ -58,8 +87,41 @@ async function type(ime: ImeClient, keys: string): Promise<string[]> {
   return texts;
 }
 
+test('rime：选择方案和开关；重新部署、导入词库之后(出错时同样)开关恢复为初始值，再次选择后生效；同一方案再次选择不打断输入', { skip }, async t => {
+  const ime = await start(t);
+  const use = (id: string, ascii: boolean): Promise<ImeResult> => ime.request({ kind: 'schema', id, switches: { ascii_mode: ascii } });
+  // 打出 a 后的候选；随后清除输入
+  const typed = async (): Promise<string[]> => {
+    const { candidates } = await ime.request({ kind: 'key', name: 'a' });
+    await ime.request({ kind: 'clear' });
+    return candidates.map(c => c.text);
+  };
+  await use('first', false);
+  assert.deepEqual(await typed(), FIRST);
+  await use('second', false);
+  assert.deepEqual(await typed(), SECOND);
+
+  // 参数类型不符的导入：调用 librime 之前由 koffi 抛出
+  const broken = (): Promise<unknown> => assert.rejects(ime.request({ kind: 'importDict', dict: true as unknown as string, file: '' }), /Boolean/);
+  for (const reopen of [() => ime.request({ kind: 'deploy' }), broken]) {
+    await use('second', true);
+    assert.deepEqual(await typed(), []);
+    await reopen();
+    assert.notDeepEqual(await typed(), []);
+    await use('second', true);
+    assert.deepEqual(await typed(), []);
+    await use('second', false);
+    assert.deepEqual(await typed(), SECOND);
+  }
+
+  await ime.request({ kind: 'key', name: 'a' });
+  assert.equal((await use('second', false)).composition, 'a');
+  assert.equal((await ime.request({ kind: 'select', index: 1 })).commit, SECOND[1]);
+});
+
 test('日文方案：候选里没有含 emoji 的词，空格和句号上屏的是第一个候选', { skip }, async t => {
-  const { ime } = await start(t);
+  const { ime } = await startJapanese(t);
+  await ime.request({ kind: 'schema', id: 'jaroomaji', switches: {} });
   for (const [keys, first] of [['matane', 'またね'], ['maxtutyou-mann', 'マッチョウーマン']] as const) {
     const texts = await type(ime, keys);
     assert.equal(texts[0], first);
@@ -71,7 +133,8 @@ test('日文方案：候选里没有含 emoji 的词，空格和句号上屏的�
 });
 
 test('日文方案：「_」键依次给出的标点里没有 emoji', { skip }, async t => {
-  const { ime } = await start(t);
+  const { ime } = await startJapanese(t);
+  await ime.request({ kind: 'schema', id: 'jaroomaji', switches: {} });
   const seen: (string | null)[] = [];
   for (let presses = 1; presses <= 6; presses++) {
     for (let i = 0; i < presses; i++) await ime.request({ kind: 'char', char: '_' });
@@ -80,20 +143,23 @@ test('日文方案：「_」键依次给出的标点里没有 emoji', { skip }, 
   assert.deepEqual(seen, ['_', '－', '～', '——', '_', '－']);
 });
 
-test('用户词库：删除含 emoji 的词，其余的词和选着的方案保留；无法读写的词库列出来，不影响其余的；临时文件不留下', { skip }, async t => {
-  const { ime, paths } = await start(t);
+test('用户词库：删除含 emoji 的词，其余的词保留；无法读写的词库列出来，不影响其余的；临时文件不留下', { skip }, async t => {
+  const { ime, paths } = await startJapanese(t);
   const words = path.join(paths.staging, 'words.txt');
   fs.writeFileSync(words, '👋\tma ta ne\t9\n1️⃣\tma ta ne\t5\n俣ね\tma ta ne\t3\nマッチョ♀ウーマン\tma xtu tyo u - ma nn\t2\n');
-  assert.equal(await ime.importDict('jaroomaji', words), 4);
+  assert.equal(await ime.request({ kind: 'importDict', dict: 'jaroomaji', file: words }), 4);
   fs.rmSync(words);
+  const use = (): Promise<ImeResult> => ime.request({ kind: 'schema', id: 'jaroomaji', switches: {} });
+  await use();
   assert.equal((await type(ime, 'matane'))[0], '👋');
 
   // 名字排在前面的一个词库无法打开：它的位置上是一个文件
   fs.writeFileSync(path.join(paths.user, 'broken.userdb'), '');
-  assert.deepEqual(await ime.dropEmoji(), { count: 3, failed: ['broken'] });
+  assert.deepEqual(await ime.request({ kind: 'dropEmoji' }), { count: 3, failed: ['broken'] });
   fs.rmSync(path.join(paths.user, 'broken.userdb'));
-  assert.deepEqual(await ime.dropEmoji(), { count: 0, failed: [] });
+  assert.deepEqual(await ime.request({ kind: 'dropEmoji' }), { count: 0, failed: [] });
   assert.deepEqual(fs.readdirSync(paths.staging).filter(f => f.endsWith('.txt')), []);
+  await use();
   const texts = await type(ime, 'matane');
   assert.equal(texts[0], '俣ね');
   assert.deepEqual(texts.filter(hasEmoji), []);

@@ -429,7 +429,7 @@ export class KeyboardService {
       const src = findSogouUserDict();
       if (!src) return { ok: false, error: '未找到搜狗用户词库' };
       try {
-        // 导入时 rime 会重建会话，其中未完成的输入串随之丢失：导入前予以丢弃
+        // 导入时线程关闭会话，其中未完成的输入串随之丢失：导入前予以丢弃
         if (this.active === this.rime) await this.rime.discard();
         const count = await importSogouDict(src, this.deps.rimePaths.staging, file => this.rime.importDict(PINYIN_SCHEMA, file));
         if (count < 0) return { ok: false, error: 'rime 导入失败' };
@@ -440,6 +440,8 @@ export class KeyboardService {
         this.deps.log(`sogou import failed: ${errorText(e)}`, 'warn');
         return { ok: false, error: errorText(e) };
       } finally {
+        // 导入之后(出错时同样)线程里是新会话：重新选择当前语言的方案
+        await this.active.use();
         this.emit();
       }
     });

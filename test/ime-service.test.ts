@@ -8,8 +8,7 @@ import type { ImePort } from '../components/ime/src/client.ts';
 import { parseIme } from '../components/ime/src/imepack.ts';
 import type { EngineCall } from '../components/ime/src/engine-external.ts';
 import { KeyboardService } from '../components/ime/src/keyboard.ts';
-import type { ImeResult, StateRequest } from '../components/ime/src/protocol.ts';
-import type { DroppedWords } from '../components/ime/src/rime.ts';
+import type { ImeReply, ImeRequest, ImeResult } from '../components/ime/src/protocol.ts';
 import { normalizeKeyboard } from '../components/ime/src/settings.ts';
 
 // 假的 rime：字母进输入串；候选是 [输入串]、[输入串]2、一个 emoji；空格上屏第一个候选；
@@ -20,7 +19,8 @@ class FakeIme implements ImePort {
   switches: Record<string, boolean> = {};
   delayMs = 0;                 // 每个请求的响应延迟(毫秒)
   failing = new Set<string>(); // 这些 kind 的请求报错
-  dropped: DroppedWords = { count: 0, failed: [] };   // 从用户词库删除词的结果
+  emojiWords = 0;                 // 用户词库里含 emoji 的词数
+  brokenDicts: string[] = [];     // 无法读写的用户词库
   readonly kinds: string[] = [];
   stopped = false;
   private notifyDown = (): void => assert.fail('没有订阅 onDown');
@@ -46,19 +46,27 @@ class FakeIme implements ImePort {
     return this.state(text);
   }
 
-  private handle(req: StateRequest): ImeResult {
+  // 新会话：没有输入串，尚未选择方案和开关
+  private open(): void {
+    this.input = '';
+    this.schema = null;
+    this.switches = {};
+  }
+
+  private handle(req: ImeRequest): ImeReply {
+    if (req.kind === 'init' || req.kind === 'deploy' || req.kind === 'importDict' || req.kind === 'dropEmoji') this.open();
     if (this.failing.has(req.kind)) throw new Error(`${req.kind} failed`);
     switch (req.kind) {
       case 'init':
-        this.schema = req.schema;
-        this.switches = req.switches;
-        return this.state();
+      case 'deploy':
+        return undefined;
+      case 'importDict': return 3;
+      case 'dropEmoji': return { count: this.emojiWords, failed: this.brokenDicts };
       case 'schema':
         if (req.id !== this.schema) this.input = '';
         this.schema = req.id;
         this.switches = req.switches;
         return this.state();
-      case 'deploy':
       case 'clear':
         this.input = '';
         return this.state();
@@ -77,20 +85,11 @@ class FakeIme implements ImePort {
     }
   }
 
-  async request(req: StateRequest): Promise<ImeResult> {
+  async request<R extends ImeRequest>(req: R): Promise<ImeReply<R>> {
     this.kinds.push(req.kind);
     if (this.delayMs) await new Promise(resolve => setTimeout(resolve, this.delayMs));
     await this.held.get(req.kind);
-    return this.handle(req);
-  }
-
-  importDict(): Promise<number> {
-    return Promise.resolve(-1);
-  }
-
-  dropEmoji(): Promise<DroppedWords> {
-    this.kinds.push('dropEmoji');
-    return this.failing.has('dropEmoji') ? Promise.reject(new Error('dropEmoji failed')) : Promise.resolve(this.dropped);
+    return this.handle(req) as ImeReply<R>;
   }
 
   onDown(fn: () => void): void {
@@ -99,7 +98,7 @@ class FakeIme implements ImePort {
 
   // 线程意外终止：之后的请求均失败
   crash(): void {
-    for (const kind of ['init', 'schema', 'deploy', 'clear', 'key', 'char', 'select', 'raw'] as const) this.failing.add(kind);
+    for (const kind of ['init', 'schema', 'deploy', 'importDict', 'dropEmoji', 'clear', 'key', 'char', 'select', 'raw'] as const) this.failing.add(kind);
     this.notifyDown();
   }
 
@@ -394,7 +393,8 @@ test('启动：当前语言不用 rime 时不选方案', async () => {
 
 test('启动：从用户词库删除了含 emoji 的词时记一行日志；词库无法读写或出错时记下原因，rime 仍可使用', async () => {
   const dropped = new Rig('zh');
-  dropped.ime.dropped = { count: 2, failed: ['clover', 'easy_en'] };
+  dropped.ime.emojiWords = 2;
+  dropped.ime.brokenDicts = ['clover', 'easy_en'];
   await dropped.kb.start();
   assert.deepEqual(dropped.logs, ['ime removed 2 user words with emoji', 'ime user words: cannot open clover, easy_en', 'ime ready']);
   await dropped.kb.stop();
@@ -727,6 +727,7 @@ test('重新部署：丢弃未完成的输入，部署期间不就绪，部署�
   await r.kb.redeploy();
   assert.equal(r.last.status, 'ready');
   assert.ok(r.logs.some(l => l.startsWith('ime redeploy failed')));
+  assert.equal(r.ime.schema, 'clover');
   await r.type('a');
   assert.equal(r.last.composition, 'a');
   await r.kb.stop();
@@ -905,6 +906,33 @@ test('开关发送目标：仅启停已安装的发送目标(含已停用的)，
 test('搜狗导入：rime 没就绪时不导入', async () => {
   const r = new Rig('zh');
   assert.deepEqual(await r.kb.importSogou(), { ok: false, error: '输入法尚未就绪' });
+  await r.kb.stop();
+});
+
+test('搜狗导入：导入前丢弃未完成的输入；导入之后(出错时同样)重新选择当前语言的方案和开关', async t => {
+  // 用户文件夹里一份没有词条的搜狗用户词库
+  const home = path.join(tmp, 'home');
+  const users = path.join(home, 'AppData', 'LocalLow', 'SogouPY.users', 'a');
+  fs.mkdirSync(users, { recursive: true });
+  const dict = Buffer.alloc(0x50);
+  dict.write('SGPU', 'latin1');
+  fs.writeFileSync(path.join(users, 'sgim_gd_usr.bin'), dict);
+  t.mock.method(os, 'homedir', () => home);
+
+  const r = await ready('zh', { zh: 'trad' });
+  await r.type('ni');
+  assert.deepEqual(await r.kb.importSogou(), { ok: true, count: 3 });
+  assert.deepEqual([r.last.composition, r.ime.schema, r.ime.switches], ['', 'clover', { s2t: true }]);
+  r.ime.failing.add('importDict');
+  assert.deepEqual(await r.kb.importSogou(), { ok: false, error: 'importDict failed' });
+  assert.deepEqual([r.ime.schema, r.ime.switches], ['clover', { s2t: true }]);
+  // 当前语言不用 rime：不选择方案，换回后才选择
+  r.ime.failing.clear();
+  await r.kb.act({ kind: 'lang', lang: 'ko' });
+  assert.deepEqual(await r.kb.importSogou(), { ok: true, count: 3 });
+  assert.equal(r.ime.schema, null);
+  await r.kb.act({ kind: 'lang', lang: 'zh' });
+  assert.equal(r.ime.schema, 'clover');
   await r.kb.stop();
 });
 

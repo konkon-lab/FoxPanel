@@ -5,7 +5,7 @@ import { errorText } from '../../_shared/util.ts';
 import type { ImePort } from './client.ts';
 import { candidateIndex, COMMIT_SPACES, NO_MORE, type EngineHost, type InputEngine } from './engine.ts';
 import type { KeyMeaning } from './keys.ts';
-import type { ImeResult, SessionRequest } from './protocol.ts';
+import type { ImeReply, ImeResult, SessionRequest } from './protocol.ts';
 import type { RimePaths } from './rime.ts';
 
 // 输入串里的编辑键 → rime 键名
@@ -55,16 +55,16 @@ export class RimeEngine implements InputEngine {
     return this.kana && this.host.mode.output === 'katakana';
   }
 
-  // 初始化 rime 并部署词库(首次较慢)，按当前语言选方案，清理用户词库
+  // 初始化 rime 并部署词库(首次较慢)，清理用户词库；之后由 use 选择方案，重新部署、导入词库之后相同
   async init(paths: RimePaths): Promise<void> {
-    await this.ime.request({ kind: 'init', paths, schema: this.schema, switches: this.switches });
+    await this.ime.request({ kind: 'init', paths });
     await this.dropEmoji();
   }
 
   // 从用户词库里删除含 emoji 的词：rime 把用过的词排在前面，空格上屏的会是候选列表没有列出的词。出错时 rime 仍可使用
   private async dropEmoji(): Promise<void> {
     try {
-      const { count, failed } = await this.ime.dropEmoji();
+      const { count, failed } = await this.ime.request({ kind: 'dropEmoji' });
       if (count) this.host.log(`ime removed ${count} user words with emoji`);
       if (failed.length) this.host.log(`ime user words: cannot open ${failed.join(', ')}`, 'warn');
     } catch (e) {
@@ -73,13 +73,13 @@ export class RimeEngine implements InputEngine {
   }
 
   // 重新部署(装上 / 卸载语言包后)
-  deploy(): Promise<ImeResult> {
+  deploy(): Promise<void> {
     return this.ime.request({ kind: 'deploy' });
   }
 
   // 把词库文件导入一个方案的用户词库，返回条数(失败为 -1)
   importDict(dict: string, file: string): Promise<number> {
-    return this.ime.importDict(dict, file);
+    return this.ime.request({ kind: 'importDict', dict, file });
   }
 
   // 结束 rime 和它的工作线程，线程退出后返回
@@ -95,7 +95,7 @@ export class RimeEngine implements InputEngine {
   }
 
   // 发请求并应用结果，返回结果；rime 不能用或出错返回 null
-  private async ask(req: SessionRequest): Promise<ImeResult | null> {
+  private async ask<R extends SessionRequest>(req: R): Promise<ImeReply<R> | null> {
     if (this.state !== 'ready') return null;
     try {
       const r = await this.ime.request(req);
