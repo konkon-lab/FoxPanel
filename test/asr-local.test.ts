@@ -8,7 +8,7 @@ import { readPreinstalled } from '../src/main/components/settings.ts';
 import { HOST_LIBS } from '../src/shared/libs.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import { NOT_LISTENING, type Hearing } from '../components/_shared/recognition.ts';
-import { connect, type Link } from '../components/asr-local/src/client.ts';
+import { CLOSE_MS, connect, type Link } from '../components/asr-local/src/client.ts';
 import type { Engine } from '../components/asr-local/src/engine.ts';
 import { startFlow } from '../components/asr-local/src/flow.ts';
 import { History } from '../components/asr-local/src/history.ts';
@@ -253,7 +253,7 @@ function fakeHearing() {
   return { h, hearing };
 }
 
-test('调用端：停止时请求线程关闭并等待其退出，模型仍在加载或无法加载时同样不终止线程；线程此前已退出或超过时限时终止', async () => {
+test('调用端：停止时请求线程关闭并等待其退出，模型仍在加载或无法加载时同样不终止线程；线程此前已退出或超过时限时终止', async t => {
   const l = fakeLink();
   const port = connect(l.link, () => undefined);
   let done = false;
@@ -283,11 +283,14 @@ test('调用端：停止时请求线程关闭并等待其退出，模型仍在�
   await quit.stop();
   assert.deepEqual([gone.sent, gone.closed], [[], 1]);
 
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const stuck = fakeLink();
   const logs: string[] = [];
-  await connect(stuck.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }, () => undefined, 20).stop();
+  const late = connect(stuck.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }).stop();
+  t.mock.timers.tick(CLOSE_MS);
+  await late;
   assert.equal(stuck.closed, 1);
-  assert.deepEqual(logs, ['warn the recognition thread did not exit in 20 ms, terminating it']);
+  assert.deepEqual(logs, [`warn the recognition thread did not exit in ${CLOSE_MS} ms, terminating it`]);
 });
 
 test('调用端：每次识别分配一个编号，音频、结束、取消附带该编号发往线程；线程返回的结果交付对应的识别，结束后到达的结果同样交付', () => {

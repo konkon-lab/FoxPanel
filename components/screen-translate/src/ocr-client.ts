@@ -35,14 +35,14 @@ interface Waiting {
   reject(reason: unknown): void;
 }
 
-// changed：线程自行变为不可用(broken、gone)；closeMs：停掉时等线程自己退出最多多少毫秒
-export function connect(link: Link, log: MainContext['log'], changed: () => void, closeMs = CLOSE_MS): OcrPort {
+// changed 在线程自行变为不可用(broken、gone)时调用
+export function connect(link: Link, log: MainContext['log'], changed: () => void): OcrPort {
   const jobs = new Map<number, Waiting>();   // 进行中的识别：编号 → 等待结果的一方
   const unloads: (() => void)[] = [];        // 等待线程释放模型的回调
   let next = 0;                              // 最近用掉的编号
   let state: ThreadState = { kind: 'loading' };
   const life = workerStop(link, {
-    close: { kind: 'close' }, ms: closeMs, name: 'recognition', log,
+    close: { kind: 'close' }, ms: CLOSE_MS, name: 'recognition', log,
     down: error => fail(state.kind === 'loading' ? 'broken' : 'gone', `recognition thread stopped: ${error ?? 'it exited'}`),
   });
 

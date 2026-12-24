@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bitmap } from '../components/_shared/bitmap.ts';
-import { connect, type Link } from '../components/screen-translate/src/ocr-client.ts';
+import { CLOSE_MS, connect, type Link } from '../components/screen-translate/src/ocr-client.ts';
 import type { Nets } from '../components/screen-translate/src/ocr-engine.ts';
 import { readText } from '../components/screen-translate/src/ocr-flow.ts';
 import { REC_BATCH, REC_HEIGHT } from '../components/screen-translate/src/ocr-image.ts';
@@ -466,11 +466,11 @@ function fakeLink() {
   };
   return { link, posted, transfers, events, say: (m: FromWorker) => message(m), down: (error: string | null) => down(error), closed: () => events.filter(e => e === 'terminate').length };
 }
-function client(closeMs?: number) {
+function client() {
   const l = fakeLink();
   const logs: string[] = [];
   let changes = 0;
-  const port = connect(l.link, (text, level = 'info') => { logs.push(`${level}: ${text}`); }, () => { changes++; }, closeMs);
+  const port = connect(l.link, (text, level = 'info') => { logs.push(`${level}: ${text}`); }, () => { changes++; });
   return { ...l, port, logs, changes: () => changes };
 }
 const never = new AbortController().signal;
@@ -627,11 +627,14 @@ test('调用端：线程此前已出错时 stop 不发送 close，立即终止�
   assert.deepEqual(c.events, ['post close']);
 });
 
-test('调用端：发了 close 之后线程到时限还没退出，记一句警告并终止它', async () => {
-  const c = client(20);
-  await c.port.stop();
+test('调用端：发送 close 之后线程超过时限仍未退出，记录一条警告并终止它', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const c = client();
+  const stopping = c.port.stop();
+  t.mock.timers.tick(CLOSE_MS);
+  await stopping;
   assert.deepEqual(c.events, ['post close', 'terminate']);
-  assert.deepEqual(c.logs, ['warn: the recognition thread did not exit in 20 ms, terminating it']);
+  assert.deepEqual(c.logs, [`warn: the recognition thread did not exit in ${CLOSE_MS} ms, terminating it`]);
   assert.equal(c.changes(), 0);
 });
 

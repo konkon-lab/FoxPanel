@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ImeClient, type Link } from '../components/ime/src/client.ts';
+import { CLOSE_MS, ImeClient, type Link } from '../components/ime/src/client.ts';
 import type { ImeMessage, ImeResult, ToWorker } from '../components/ime/src/protocol.ts';
 import { workerLink } from '../components/_shared/worker-link.ts';
 
@@ -42,7 +42,7 @@ interface Rig {
 }
 
 // 连接是假的调用端：线程的回复、出错和退出由测试触发
-function rig(closeMs?: number): Rig {
+function rig(): Rig {
   const sent: ToWorker[] = [];
   const logs: string[] = [];
   let closed = 0;
@@ -57,7 +57,7 @@ function rig(closeMs?: number): Rig {
       return Promise.resolve();
     },
   };
-  const ime = new ImeClient(link, (text, level = 'info') => void logs.push(`${level} ${text}`), closeMs);
+  const ime = new ImeClient(link, (text, level = 'info') => void logs.push(`${level} ${text}`));
   return { ime, sent, logs, closed: () => closed, reply: m => reply(m), down: error => down(error) };
 }
 
@@ -152,8 +152,11 @@ test('调用端：线程意外终止时通知一次并记一条错误，通知�
   assert.deepEqual([told, stopped.logs], [2, []]);
 });
 
-test('调用端：线程超过时限未退出时记警告并终止', async () => {
-  const r = rig(20);
-  await r.ime.stop();
-  assert.deepEqual([r.sent, r.closed(), r.logs], [[{ kind: 'close' }], 1, ['warn the ime thread did not exit in 20 ms, terminating it']]);
+test('调用端：线程超过时限未退出时记警告并终止', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig();
+  const stopping = r.ime.stop();
+  t.mock.timers.tick(CLOSE_MS);
+  await stopping;
+  assert.deepEqual([r.sent, r.closed(), r.logs], [[{ kind: 'close' }], 1, [`warn the ime thread did not exit in ${CLOSE_MS} ms, terminating it`]]);
 });

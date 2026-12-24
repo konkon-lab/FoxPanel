@@ -21,13 +21,13 @@ export interface EnginePort {
 }
 
 // changed 在线程变为不可用时调用
-export function connect(link: Link, log: MainContext['log'], changed: () => void = () => undefined, closeMs = CLOSE_MS): EnginePort {
+export function connect(link: Link, log: MainContext['log'], changed: () => void = () => undefined): EnginePort {
   const hearings = new Map<number, Hearing>();   // 还可能出结果的各次：编号 → hearing
   let next = 0;                                 // 最近用掉的编号
   let fault: string | null = null;               // 线程不可用的原因
   // 停止时线程处理完当前的加载或解码后自行退出
   const life = workerStop(link, {
-    close: { kind: 'close' }, ms: closeMs, name: 'recognition', log,
+    close: { kind: 'close' }, ms: CLOSE_MS, name: 'recognition', log,
     down: error => fail(`recognition thread stopped: ${error ?? 'it exited'}`),
   });
 

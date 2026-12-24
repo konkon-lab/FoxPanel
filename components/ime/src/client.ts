@@ -29,7 +29,7 @@ export class ImeClient implements ImePort {
   private dead: Error | null = null;   // 不再接受请求的原因(已停止、线程出错或退出)；有值时请求直接失败
   private notifyDown = (): void => undefined;
 
-  constructor(link: Link, log: MainContext['log'], closeMs = CLOSE_MS) {
+  constructor(link: Link, log: MainContext['log']) {
     this.link = link;
     link.onMessage(m => {
       const p = this.pending.get(m.id);
@@ -39,7 +39,7 @@ export class ImeClient implements ImePort {
       else p.resolve(m.reply);
     });
     this.life = workerStop(link, {
-      close: { kind: 'close' }, ms: closeMs, name: 'ime', log,
+      close: { kind: 'close' }, ms: CLOSE_MS, name: 'ime', log,
       // 出错即未捕获的异常(加载 koffi 失败、原生调用出错)，线程随之终止，出错之后还会再报一次退出；停止期间的出错由 workerStop 记日志
       down: error => {
         const unexpected = this.dead === null;
