@@ -107,7 +107,7 @@ export default defineMessages({
     'mk.state.updatable': '更新あり',
     'mk.open': '開く',
     'mk.updateShort': '更新',
-    'mk.refresh': '更新',
+    'mk.refresh': '再読み込み',
     'mk.search': 'コンポーネントを検索',
     'mk.sort': '並べ替え',
     'mk.sortDownloads': 'ダウンロード数順',

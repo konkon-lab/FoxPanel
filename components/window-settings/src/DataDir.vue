@@ -8,7 +8,7 @@ import SettingLine from './SettingLine.vue';
 
 <template>
   <div>
-    <setting-line :label="t('settings.dataDirLabel')" :desc="t('settings.dataDirDesc')">
+    <setting-line :label="t('dir.root')" :desc="t('settings.dataDirDesc')">
       <span class="acts">
         <span class="path" :title="store.dataDir">{{ store.dataDir }}</span>
         <n-button @click="fox.openDataDir()">{{ t('settings.openFolder') }}</n-button>

@@ -76,7 +76,7 @@
                     "zh-Hant": "跟隨介面語言",
                     "ja": "表示言語に合わせる",
                     "en": "Follow interface language",
-                    "ko": "인터페이스 언어에 맞춤"
+                    "ko": "표시 언어에 맞춤"
                   }
                 }
               },
@@ -224,7 +224,7 @@
                 "zh-Hant": "辨識出的文字翻譯為此語言；「跟隨介面語言」使用程式目前的介面語言",
                 "ja": "認識した文字をこの言語に翻訳します。「表示言語に合わせる」はアプリの現在の表示言語を使用します",
                 "en": "Recognized text is translated into this language. \"Follow interface language\" uses the current interface language of the app",
-                "ko": "인식한 글자를 이 언어로 번역합니다. 「인터페이스 언어에 맞춤」은 프로그램의 현재 인터페이스 언어를 사용합니다"
+                "ko": "인식한 글자를 이 언어로 번역합니다. 「표시 언어에 맞춤」은 프로그램의 현재 표시 언어를 사용합니다"
               },
               "default": "auto"
             }
