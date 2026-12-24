@@ -78,7 +78,7 @@ function rig(): Rig {
       links.push(link);
       return link;
     },
-    start: () => ({ appKey: 'app.key', appDir: 'D:/app', dataDir: 'D:/data', exe: 'D:/app/a.exe', args: '', dll: 'D:/app/openvr_api.dll', sim: null }),
+    start: () => ({ appKey: 'app.key', dataDir: 'D:/data', exe: 'D:/app/a.exe', args: '', dll: 'D:/app/openvr_api.dll', sim: null }),
     created: () => state.created,
     wanted: pages => void wanted.push(pages),
     release: (id, seq) => void released.push(`${id} ${seq}`),
@@ -138,7 +138,7 @@ test('第一个组件取用时起线程：先发 start(带动作声明的名单)
   r.xr.message({ t: 'xrAcquire', component: 'a.x', lease: 1, options: { spaces: ['raw'] } }, host);
   const { port } = r.last();
   assert.deepEqual(port.sent, [
-    { t: 'start', start: { appKey: 'app.key', appDir: 'D:/app', dataDir: 'D:/data', exe: 'D:/app/a.exe', args: '', dll: 'D:/app/openvr_api.dll', sim: null, fragments: [{ component: 'a.x', dir: 'D:/c/a.x' }] } },
+    { t: 'start', start: { appKey: 'app.key', dataDir: 'D:/data', exe: 'D:/app/a.exe', args: '', dll: 'D:/app/openvr_api.dll', sim: null, fragments: [{ component: 'a.x', dir: 'D:/c/a.x' }] } },
     { t: 'acquire', component: 'a.x', lease: 1, pid: 41, created: '133000000000000000', options: { spaces: ['raw'] } },
   ]);
   port.sent.splice(0);

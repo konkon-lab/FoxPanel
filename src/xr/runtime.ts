@@ -112,15 +112,22 @@ function fragmentsOf(v: unknown): XrFragment[] | null {
   return list.length === v.length ? list : null;
 }
 
+// 收窄运行时开始时要的各项
+function startOf(raw: unknown): XrStart | null {
+  if (!isObject(raw)) return null;
+  const { appKey, dataDir, exe, args, dll, sim } = raw;
+  const fragments = fragmentsOf(raw['fragments']);
+  return isText(appKey) && isText(dataDir) && isText(exe) && isText(args) && isText(dll) && (sim === null || isText(sim)) && fragments
+    ? { appKey, dataDir, exe, args, dll, sim, fragments } : null;
+}
+
 // 主线程发来的消息收窄；不认识时为 null
 export function toRuntimeOf(raw: unknown): ToRuntime | null {
   if (!isObject(raw)) return null;
   switch (raw['t']) {
     case 'start': {
-      const s = raw['start'];
-      if (!isObject(s) || !['appKey', 'appDir', 'dataDir', 'exe', 'args', 'dll'].every(k => isText(s[k])) || !(s['sim'] === null || isText(s['sim']))) return null;
-      const fragments = fragmentsOf(s['fragments']);
-      return fragments ? { t: 'start', start: { ...(s as unknown as XrStart), fragments } } : null;
+      const start = startOf(raw['start']);
+      return start && { t: 'start', start };
     }
     case 'acquire':
       return isText(raw['component']) && isCount(raw['lease']) && isCount(raw['pid']) && isText(raw['created'])

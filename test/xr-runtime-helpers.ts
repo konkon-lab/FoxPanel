@@ -278,7 +278,7 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
   const posts: FromRuntime[] = [];
   const clock = { t: 1000 };
   const runtime = new Runtime({
-    appKey: APP_KEY, appDir: dir, dataDir: path.join(dir, 'data'), exe: 'C:/app/app.exe', args: '', dll: '', sim: null, fragments: fragments(dir), ...start,
+    appKey: APP_KEY, dataDir: path.join(dir, 'data'), exe: 'C:/app/app.exe', args: '', dll: '', sim: null, fragments: fragments(dir), ...start,
   }, { backend, ipc, post: m => posts.push(m), now: () => clock.t, timeOrigin: 1_700_000_000_000, pid: 4242, eyeLimits: { ...EYE_LIMITS, ...eyeLimits } });
   const leases = new Map<string, { lease: number; pid: number }>();   // 组件 → 它最近一次取用
   return {

@@ -296,7 +296,7 @@ export class Bench {
   constructor(clock: { now: number }) {
     this.clock = clock;
     this.runtime = new Runtime({
-      appKey: APP, appDir: STEAMVR_DIR, dataDir: DATA_DIR,
+      appKey: APP, dataDir: DATA_DIR,
       exe: 'C:/app/app.exe', args: '', dll: '', sim: null, fragments: [{ component: COMPONENT, dir: STEAMVR_DIR }],
     }, { backend: this.backend, ipc: this.ipc, post: m => this.posts.push(m), now: () => this.clock.now, timeOrigin: 0, pid: 4242, eyeLimits: EYE_LIMITS });
   }

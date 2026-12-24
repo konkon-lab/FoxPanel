@@ -101,7 +101,7 @@ test('模拟的眼睛图像：运行时读回两只眼，内容是同一帧的�
   const ipc = new FakeIpc();
   ipc.processes.set(9, 1n);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-sim-eyes-'));
-  const runtime = new Runtime({ appKey: 'k', appDir: dir, dataDir: dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [] },
+  const runtime = new Runtime({ appKey: 'k', dataDir: dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [] },
     { backend, ipc, post: m => posts.push(m), now: () => performance.now(), timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
   runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: { eyes: true } });
   const linked = posts.find(p => p.t === 'linked');
@@ -148,7 +148,7 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
   const posts: FromRuntime[] = [];
   const ipc = new FakeIpc();
   ipc.processes.set(9, 1n);
-  const runtime = new Runtime({ appKey: 'k', appDir: r.dir, dataDir: r.dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [{ component: 'a.one', dir: `${r.dir}/a.one` }] },
+  const runtime = new Runtime({ appKey: 'k', dataDir: r.dir, exe: 'x', args: '', dll: '', sim: 'script.json', fragments: [{ component: 'a.one', dir: `${r.dir}/a.one` }] },
     { backend, ipc, post: m => posts.push(m), now, timeOrigin: 0, pid: 1, eyeLimits: EYE_LIMITS });
   runtime.receive({ t: 'acquire', component: 'a.one', lease: 1, pid: 9, created: '1', options: {} });
   const linked = posts.find(p => p.t === 'linked');
@@ -188,7 +188,7 @@ test('线程入口：收到 start 后建运行时；不认识的消息记一行�
   const closed = new Promise<void>(resolve => port1.on('close', resolve));
   const exited = new Promise<number>(resolve => worker.on('exit', resolve));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-worker-'));
-  port1.postMessage({ t: 'start', start: { appKey: 'k', appDir: dir, dataDir: dir, exe: 'x', args: '', dll: 'none.dll', sim: null, fragments: [] } });
+  port1.postMessage({ t: 'start', start: { appKey: 'k', dataDir: dir, exe: 'x', args: '', dll: 'none.dll', sim: null, fragments: [] } });
   port1.postMessage({ t: 'what' });
   port1.postMessage({ t: 'stop' });
   await closed;
@@ -204,7 +204,7 @@ test('线程入口：没接住的错误记一行 error，收尾后以 1 退出',
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xr-worker-'));
   const exited = new Promise<number>(resolve => worker.on('exit', resolve));
   // 模拟模式的脚本不存在：建运行时时抛出
-  port1.postMessage({ t: 'start', start: { appKey: 'k', appDir: dir, dataDir: dir, exe: 'x', args: '', dll: 'none.dll', sim: path.join(dir, 'missing.json'), fragments: [] } });
+  port1.postMessage({ t: 'start', start: { appKey: 'k', dataDir: dir, exe: 'x', args: '', dll: 'none.dll', sim: path.join(dir, 'missing.json'), fragments: [] } });
   const code = await exited;
   await new Promise(resolve => setImmediate(resolve));
   port1.close();

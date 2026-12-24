@@ -179,7 +179,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
   const xr = new XrThread({
     spawn: platform.spawnXr,
     start: () => ({
-      appKey: APP_KEY, appDir: paths.app, dataDir: paths.data, exe: paths.exe, args: packaged ? '' : paths.app,
+      appKey: APP_KEY, dataDir: paths.data, exe: paths.exe, args: packaged ? '' : paths.app,
       dll: path.join(paths.app, 'vendor', 'openvr', 'openvr_api.dll'), sim: platform.env['FOXPANEL_VR_SIM'] || null,
     }),
     created: pid => {

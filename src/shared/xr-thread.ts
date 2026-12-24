@@ -34,7 +34,6 @@ export interface XrFragment {
 // 运行时开始时要的
 export interface XrStart {
   appKey: string;        // 应用键
-  appDir: string;        // 程序目录
   dataDir: string;       // 数据文件夹：合成的动作清单、应用清单写在它的 xr/ 下
   exe: string;           // 程序的可执行文件(登记应用清单用)
   args: string;          // 启动参数(源码运行时是程序目录)；没有时为空串

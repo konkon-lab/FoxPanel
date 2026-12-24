@@ -625,7 +625,7 @@ test('主线程的消息收窄：缺字段、类型不对的为 null', () => {
   assert.deepEqual(toRuntimeOf({ t: 'stop' }), { t: 'stop' });
   assert.equal(toRuntimeOf({ t: 'what' }), null);
   assert.equal(toRuntimeOf('stop'), null);
-  const start = { appKey: 'k', appDir: 'a', dataDir: 'd', exe: 'e', args: '', dll: 'x', sim: null, fragments: [{ component: 'c', dir: 'd' }] };
-  assert.deepEqual(toRuntimeOf({ t: 'start', start }), { t: 'start', start });
-  assert.equal(toRuntimeOf({ t: 'start', start: { ...start, sim: 3 } }), null);
+  const start = { appKey: 'k', dataDir: 'd', exe: 'e', args: '', dll: 'x', sim: null, fragments: [{ component: 'c', dir: 'd' }] };
+  assert.deepEqual(toRuntimeOf({ t: 'start', start: { ...start, other: 1 } }), { t: 'start', start }, '只取认识的字段');
+  for (const key of Object.keys(start)) assert.equal(toRuntimeOf({ t: 'start', start: { ...start, [key]: 3 } }), null, key);
 });
