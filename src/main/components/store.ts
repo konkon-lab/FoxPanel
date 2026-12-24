@@ -17,6 +17,7 @@ import { reasonLog } from './sdk-range.ts';
 import { readPreinstalled } from './settings.ts';
 
 export interface ComponentStoreDeps {
+  version: string;       // 程序版本；清单的 sdk 不含它的包不能使用
   dir: string;           // 组件目录
   preinstalled: string;  // 预装组件(构建产物，每个一个 <id>/ 文件夹)，含 preinstalled.json 列出的顺序和分组
   packs?: string;        // 预装的组合包(构建产物，每个一个文件夹)
@@ -96,6 +97,7 @@ export class ComponentStore {
   // 扫描各来源，按优先级从低到高读取：组件目录里的文件夹、npm 包、预装的构建产物(从源码运行时)、开发文件夹、
   // 只在这次运行加载的。同一 id 取后读取的一份；不能使用的包里的组件一个都不加载，也不取代先读取的
   scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
+    const { version } = this.deps;
     const byId = new Map<string, Installed>();
     const bad: UnusableFolder[] = [];
     const held = new Map<string, Installed[]>();
@@ -126,22 +128,22 @@ export class ComponentStore {
     for (const name of fs.readdirSync(this.deps.dir)) {
       const dir = path.join(this.deps.dir, name);
       if (name.startsWith('.') || name === NODE_MODULES || !fs.statSync(dir).isDirectory()) continue;
-      put(dir, { kind: 'zip' }, loadNamed(dir, name));
+      put(dir, { kind: 'zip' }, loadNamed(dir, name, version));
     }
     for (const name of Object.keys(npm)) {
       const dir = path.join(this.deps.dir, NODE_MODULES, ...name.split('/'));
-      put(dir, { kind: 'npm', name }, loadPackage(dir));
+      put(dir, { kind: 'npm', name }, loadPackage(dir, version));
     }
     if (this.deps.workspace) {
-      const packed = new Set(packDirs(this.deps.packs).flatMap(dir => put(dir, { kind: 'built' }, loadPackage(dir))).map(c => c.manifest.id));
+      const packed = new Set(packDirs(this.deps.packs).flatMap(dir => put(dir, { kind: 'built' }, loadPackage(dir, version))).map(c => c.manifest.id));
       for (const id of this.preinstalledIds()) {
         if (packed.has(id)) continue;
         const dir = path.join(this.deps.preinstalled, id);
-        put(dir, { kind: 'built' }, loadNamed(dir, id));
+        put(dir, { kind: 'built' }, loadNamed(dir, id, version));
       }
     }
-    for (const dir of devDirs) put(dir, { kind: 'dev', root: dir }, loadPackage(dir));
-    for (const dir of this.deps.extra ?? []) put(dir, { kind: 'session' }, loadPackage(dir));
+    for (const dir of devDirs) put(dir, { kind: 'dev', root: dir }, loadPackage(dir, version));
+    for (const dir of this.deps.extra ?? []) put(dir, { kind: 'session' }, loadPackage(dir, version));
     // 各组合包里未被其他来源覆盖的组件；同一标识读取到多份时信息以后读取的一份为准，组件合并
     const infos = new Map<string, PackInfo>();
     for (const { name, pack, items } of packs) {

@@ -16,6 +16,7 @@ import type { Log } from '../src/main/logs.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
+import { APP, SDK } from './sdk-fixture.ts';
 import { EMPTY, errorsOf, rowsOf } from './store-views.ts';
 import { projectAt } from './yarn-project.ts';
 
@@ -35,17 +36,23 @@ function rig(t: TestContext): { root: string; dir: string; pre: string; packs: s
 
 const moduleDir = (dir: string, name: string): string => path.join(dir, 'node_modules', ...name.split('/'));
 
-// 写一个单个组件的文件夹 at：清单、入口；pkg 有值时带 package.json
-function single(at: string, id: string, version = '1.0.0', pkg?: string): string {
+// 写组合包里一个组件的文件夹 at：清单、入口；extra 是清单里另加的字段
+function member(at: string, id: string, version = '1.0.0', extra: Record<string, unknown> = {}): string {
   fs.mkdirSync(at, { recursive: true });
-  fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify({ id, name: id, version, author: 'test', license: 'MIT', provides: [id.split('.')[1]], page: 'page.js' }));
+  fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify({ id, name: id, version, author: 'test', license: 'MIT', provides: [id.split('.')[1]], page: 'page.js', ...extra }));
   fs.writeFileSync(path.join(at, 'page.js'), `// ${id} ${version}`);
+  return at;
+}
+
+// 写一个单个组件的包文件夹 at；pkg 有值时带 package.json
+function single(at: string, id: string, version = '1.0.0', pkg?: string): string {
+  member(at, id, version, { sdk: SDK });
   if (pkg !== undefined) fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name: pkg, version }));
   return at;
 }
 
 const store = (r: { dir: string; pre: string; packs: string; logs: string[] }, workspace = false): ComponentStore =>
-  new ComponentStore({ dir: r.dir, preinstalled: r.pre, packs: r.packs, workspace, log: text => { r.logs.push(text); } });
+  new ComponentStore({ version: APP, dir: r.dir, preinstalled: r.pre, packs: r.packs, workspace, log: text => { r.logs.push(text); } });
 
 test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，各在自己的子文件夹里，带包名和组合包的标识', t => {
   const r = rig(t);
@@ -72,11 +79,12 @@ test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，�
 test('扫描：组合包内任一组件不合格时，整包记为一项不能使用，包内组件均不加载', async t => {
   const cases: [string, (at: string) => void, RegExp][] = [
     ['清单不合格', at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({ id: 'test.tts' })), /^tts：/],
-    ['版本和包的不一样', at => single(path.join(at, 'tts'), 'test.tts', '1.0.1'), /tts：version 1\.0\.1 与包版本 1\.0\.0 不一致/],
-    ['id 重复', at => single(path.join(at, 'tts'), 'test.main'), /id test\.main 和 main 重复/],
+    ['版本和包的不一样', at => member(path.join(at, 'tts'), 'test.tts', '1.0.1'), /^tts：version 1\.0\.1 与包版本 1\.0\.0 不一致$/],
+    ['id 重复', at => member(path.join(at, 'tts'), 'test.main'), /^tts：id test\.main 和 main 重复$/],
+    ['组件写了 sdk', at => member(path.join(at, 'tts'), 'test.tts', '1.0.0', { sdk: SDK }), /^tts：sdk 应写在 pack\.json 中$/],
     ['缺少清单', at => fs.rmSync(path.join(at, 'asr', 'component.json')), /asr：缺少 component\.json/],
     ['嵌套', at => fs.writeFileSync(path.join(at, 'asr', 'pack.json'), '{}'), /asr：组合包里不能再有组合包/],
-    ['pack.json 不合格', at => fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ name: 'P', version: '1.0.0', components: ['main'], extra: 1 })), /pack\.json：未知字段 extra/],
+    ['pack.json 不合格', at => fs.writeFileSync(path.join(at, 'pack.json'), JSON.stringify({ name: 'P', version: '1.0.0', sdk: SDK, components: ['main'], extra: 1 })), /pack\.json：未知字段 extra/],
     ['pack.json 无法读取',at => fs.writeFileSync(path.join(at, 'pack.json'), '{'), /无法读取 pack\.json/],
     ['数据文件无法读取',at => fs.writeFileSync(path.join(at, 'tts', 'component.json'), JSON.stringify({
       id: 'test.tts', name: 'T', version: '1.0.0', author: 'test', license: 'MIT', slot: 'sidepage', data: 'data.json', renderer: 'main', requires: { main: {} },
@@ -178,7 +186,7 @@ test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 z
   writePack(path.join(r.dir, 'test.folder'), { members: IDS, pkg: null });
   const s = store(r);
   s.scan([]);
-  const zips = new ZipComponents(r.dir, s, text => { r.logs.push(text); });
+  const zips = new ZipComponents(r.dir, s, APP, text => { r.logs.push(text); });
   const reason = { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] };
   assert.deepEqual([s.all.length, s.unusable.map(u => [path.basename(u.folder), u.reason])], [0, [['test.folder', reason]]]);
   for (const nested of [false, true]) {
@@ -228,7 +236,7 @@ test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除�
   const staging = path.join(r.dir, '.staging');
   const s = store(r);
   s.scan([]);
-  const zips = new ZipComponents(r.dir, s, text => { r.logs.push(text); });
+  const zips = new ZipComponents(r.dir, s, APP, text => { r.logs.push(text); });
   // 选定时组合包尚未安装
   assert.equal(zips.stage(zip('test.tts')).ok, true);
   writePack(moduleDir(r.dir, PACK), { members: IDS, pkg: PACK });
@@ -309,7 +317,7 @@ test('卸载若干组件后的设置：一并删除其设置、顺序、开关�
 // 预装：执行一次安装，返回新安装的 id
 const preinstall = (r: { dir: string; pre: string; packs: string; logs: string[] }, ids: string[]): string[] => {
   const log: Log = (text, level = 'info', source = '') => { r.logs.push(`${level} ${source} ${text}`); };
-  return installPreinstalled({ bundled: r.pre, packs: r.packs, ids, dir: r.dir, project: projectAt(r.dir, log), log });
+  return installPreinstalled({ version: APP, bundled: r.pre, packs: r.packs, ids, dir: r.dir, project: projectAt(r.dir, log), log });
 };
 const json = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 const deps = (dir: string): unknown => json(path.join(dir, 'package.json'))['dependencies'];

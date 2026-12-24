@@ -10,9 +10,13 @@ import { ManualClock } from './manual-clock.ts';
 import { ComponentManager, RELOAD_MS } from '../src/main/components/manager.ts';
 import { panelPlans } from '../src/main/components/plans.ts';
 import { readComponents } from '../src/main/components/settings.ts';
+import { installPreinstalled } from '../src/main/components/preinstalled.ts';
+import { reasonLog } from '../src/main/components/sdk-range.ts';
 import { systemProgram } from '../src/main/paths.ts';
-import type { ComponentList, ComponentPatch, ComponentSettings, InstallResult } from '../src/shared/public/components.ts';
+import type { ComponentList, ComponentPatch, ComponentSettings, InstallResult, UnusablePackage, UnusableReason } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
+import { APP } from './sdk-fixture.ts';
+import { projectAt } from './yarn-project.ts';
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
 const config = (share?: string, expose = false): object => ({
@@ -66,8 +70,8 @@ interface Rig {
 }
 
 // 基于临时数据文件夹的组件管理；prepare 在启动前向组件目录(dir)和预装组件目录(pre)写入文件；
-// extra 是只在这次运行加载的组件文件夹；workspace = 从源码运行(预装组件直接读 pre)
-function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () => undefined, extra: string[] = [], workspace = false): Rig {
+// extra 是只在这次运行加载的组件文件夹；workspace = 从源码运行(预装组件直接读 pre)；version 是程序版本
+function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () => undefined, extra: string[] = [], workspace = false, version = APP): Rig {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-manager-'));
   const pre = path.join(root, 'pre');
   const dir = path.join(root, 'data', 'components');
@@ -84,7 +88,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   const clock = new ManualClock(Date.now());
   const manager = new ComponentManager({
     ...system,
-    userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', version: '0.1.0',
+    userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', version,
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => {
       settings = s;
@@ -243,6 +247,46 @@ test('列表里不能使用的包：带清单里的名称、版本、组件 id �
     { folder: path.join(r.dir, 'node_modules', PACKAGE), name: { 'zh-Hans': '甲', en: 'A' }, version: '1.2.0', ids: ['test.npm'], dev: false, npm: PACKAGE, kind: 'invalid' },
     { folder: work, name: 'test.dev', version: 'x', ids: ['test.dev'], dev: true, kind: 'invalid' },
   ]);
+});
+
+test('不适用于当前程序的包：启动扫描、开发文件夹、zip、npm、随附的预装组件给出相同的原因，只报版本，不报不认识的字段', async t => {
+  const cases: [name: string, sdk: unknown, reason: UnusableReason][] = [
+    ['没有写', undefined, { kind: 'missing' }],
+    ['留空', ' ', { kind: 'missing' }],
+    ['不是文字', 5, { kind: 'invalid', errors: ['sdk 的 5 不是版本范围'] }],
+    ['不是范围', 'newest', { kind: 'invalid', errors: ['sdk 的 "newest" 不是版本范围'] }],
+    ['含不认识该清单的程序', '>=0.4.0', { kind: 'invalid', errors: [`sdk 的范围 >=0.4.0 含 ${APP} 之前的程序版本，那些版本不认识这份清单`] }],
+    ['程序太旧', '^0.6.0', { kind: 'appOld', needs: '0.6.0' }],
+    ['程序太新', '0.5.0-beta.1', { kind: 'appNew', range: '0.5.0-beta.1' }],
+  ];
+  for (const [name, sdk, reason] of cases) {
+    await t.test(name, async t => {
+      const manifest = { sdk, future: 1 };
+      const r = rig(t, dir => { writeComponent(dir, 'test.scan', manifest); }, [], false, '0.5.3');
+      const reasonOf = (result: unknown): UnusableReason | undefined => (result as { unusable?: UnusablePackage }).unusable?.reason;
+      r.manager.start();
+      assert.deepEqual((await r.list()).unusable.map(u => u.reason), [reason]);
+
+      const src = writeComponent(path.join(r.root, 'work'), 'test.dev', manifest);
+      electron.picked = { canceled: false, filePaths: [src] };
+      assert.deepEqual(reasonOf(await invoke(IPC.compDevAdd)), reason);
+      const zip = path.join(r.root, 'a.zip');
+      execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
+      electron.picked = { canceled: false, filePaths: [zip] };
+      assert.deepEqual(reasonOf(await invoke(IPC.compPick)), reason);
+      electron.fork = fakeYarn('test.npm', manifest);
+      t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
+      assert.deepEqual(reasonOf(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' })), reason);
+
+      const bundled = path.join(r.root, 'bundled');
+      const logs: string[] = [];
+      const log = (text: string): void => { logs.push(text); };
+      writeComponent(bundled, 'test.pre', manifest);
+      const dir = path.join(r.root, 'fresh');
+      assert.deepEqual(installPreinstalled({ version: '0.5.3', bundled, ids: ['test.pre'], dir, project: projectAt(dir, log), log }), []);
+      assert.deepEqual(logs, [`bundled package cannot be used: ${reasonLog(reason)}`]);
+    });
+  }
 });
 
 test('移除不能使用的组件按来源处理：npm 包从组件项目中卸载，开发文件夹只取消登记；均不影响同 id 的已装组件', async t => {

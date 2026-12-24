@@ -9,6 +9,7 @@ import { componentSources, pack, packCode, packFiles, packPackageOf, readPack } 
 import { systemProgram } from '../src/main/paths.ts';
 import { KEYWORD, parsePackSummary, SDK_PACKAGE } from '../src/shared/market.ts';
 import { writePack } from './pack-helpers.ts';
+import { APP, SDK } from './sdk-fixture.ts';
 
 const temp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-packpkg-'));
 
@@ -35,7 +36,7 @@ function source(dir: string, pkg: string | null = '@test/foxpanel-pack-vendor'):
 test('组合包的 package.json：包名、版本和说明取 pack.json，关键词和 SDK 范围同组件包，foxpanel 字段是组合包的摘要', () => {
   const root = temp();
   const dir = source(path.join(root, 'Vendor'));
-  const read = readPack(dir);
+  const read = readPack(dir, APP);
   const files = packFiles(dir, read.pack);
   assert.deepEqual(files, ['LICENSE', 'main', 'pack.json', 'tts']);
   const code = packCode(dir, read.members);
@@ -62,8 +63,8 @@ test('组合包的 package.json：包名、版本和说明取 pack.json，关键
 test('组合包打成 npm 包：带 pack.json、根目录的文件和各组件的文件，不带源码、共用的源码和各组件自己的 package.json；不能打成 zip', () => {
   const root = temp();
   const dir = source(path.join(root, 'vendor'));
-  assert.throws(() => pack(dir, false, root), /zip/);
-  const file = pack(dir, true, root);
+  assert.throws(() => pack(dir, false, APP, root), /zip/);
+  const file = pack(dir, true, APP, root);
   assert.equal(path.basename(file), 'test-foxpanel-pack-vendor-1.2.0.tgz');
   assert.deepEqual(entries(file).filter(e => !['package', 'package/main', 'package/tts'].includes(e)).sort(), [
     'package/LICENSE', 'package/main/component.json', 'package/pack.json', 'package/package.json', 'package/tts/component.json', 'package/tts/page.js',
@@ -77,10 +78,10 @@ test('组合包打包前的检查：组件的版本和包的不一样、子文�
   const manifest = path.join(dir, 'tts', 'component.json');
   const good = fs.readFileSync(manifest, 'utf8');
   fs.writeFileSync(manifest, good.replace('1.2.0', '1.2.1'));
-  assert.throws(() => pack(dir, true, root), /tts：version 1\.2\.1/);
+  assert.throws(() => pack(dir, true, APP, root), /tts：version 1\.2\.1/);
   fs.writeFileSync(manifest, good);
   fs.writeFileSync(path.join(dir, 'tts', 'pack.json'), '{}');
-  assert.throws(() => pack(dir, true, root), /tts：组合包里不能再有组合包/);
+  assert.throws(() => pack(dir, true, APP, root), /tts：组合包里不能再有组合包/);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -88,16 +89,17 @@ test('按文件夹找各组件的源文件夹和清单：带清单的文件夹�
   const root = temp();
   const vendor = source(path.join(root, 'vendor'));
   fs.mkdirSync(path.join(root, 'solo'));
-  fs.writeFileSync(path.join(root, 'solo', 'component.json'), JSON.stringify({ id: 'test.solo', name: 'Solo', version: '1.0.0', author: 'test', license: 'MIT', skin: 'skin.css' }));
+  fs.writeFileSync(path.join(root, 'solo', 'component.json'), JSON.stringify({ id: 'test.solo', name: 'Solo', version: '1.0.0', author: 'test', license: 'MIT', sdk: SDK, skin: 'skin.css' }));
   fs.mkdirSync(path.join(root, '_shared'));
   fs.writeFileSync(path.join(root, 'list.json'), '[]');
-  const found = [...componentSources(root)].map(([id, s]) => [id, s.manifest.id, s.dir, s.pack]).sort(([a], [b]) => String(a).localeCompare(String(b)));
+  const found = [...componentSources(root, APP)].map(([id, s]) => [id, s.manifest.id, s.dir, s.pack]).sort(([a], [b]) => String(a).localeCompare(String(b)));
   assert.deepEqual(found, [
     ['test.main', 'test.main', path.join(vendor, 'main'), vendor],
     ['test.solo', 'test.solo', path.join(root, 'solo'), undefined],
     ['test.tts', 'test.tts', path.join(vendor, 'tts'), vendor],
   ]);
+  assert.throws(() => componentSources(root, '0.6.0'), /不适用于当前的程序 0\.6\.0\(适用范围：\^0\.5\.0-beta\.1\)/);
   fs.writeFileSync(path.join(root, 'solo', 'component.json'), '{}');
-  assert.throws(() => componentSources(root), /solo/);
+  assert.throws(() => componentSources(root, APP), /solo：清单没有写适用的程序版本 sdk/);
   fs.rmSync(root, { recursive: true, force: true });
 });

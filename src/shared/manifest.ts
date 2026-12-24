@@ -41,9 +41,9 @@ export function singleKey(m: Pick<Manifest, 'skin' | 'slot'>, single: ReadonlySe
 export const PANEL_PIECES_MAX = 8;          // 一块面板的切分块数上限
 export const PIECE_REACH = 1;               // 一块与所跟随设备的最大距离(米，按每个坐标计)
 
-// 清单最外层认的字段
+// 清单最外层认的字段；sdk(适用的程序版本范围)在读包时校验(src/main/components/package.ts 的 loadPackage)
 const FIELDS: ReadonlySet<string> = new Set([
-  'id', 'name', 'version', 'author', 'license', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
+  'id', 'name', 'version', 'author', 'license', 'sdk', 'description', 'repository', 'bugs', 'icon', 'enabled', 'accepts',
   'page', 'media', 'panel', 'window', 'main', 'process', 'slot', 'data', 'renderer', 'skin', 'contributes', 'config', 'provides', 'requires',
 ]);
 

@@ -21,7 +21,7 @@ import { HOST_LIBS, LIB_DIR, PANEL_LIBS, WINDOW_LIBS, type LibName } from '../sr
 import { WINDOW_API_GLOBAL, WINDOW_API_NAMES } from '../src/shared/window-api.ts';
 import { buildIcons } from './icons.ts';
 import { bundledPackageDirs, licensesText, readPackage, unrecorded, type BundleMeta } from './licenses.ts';
-import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, reasonText, SKIP } from './pack-component.ts';
+import { APP_VERSION, componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, reasonText, SKIP } from './pack-component.ts';
 import { entryProblems, hostImports } from './component-entries.ts';
 import { ENTRY_NAMES, type EntryName } from '../src/shared/entries.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
@@ -39,8 +39,6 @@ const WINDOW_SHARED = Object.keys(WINDOW_LIBS);
 const HOST_SHARED: string[] = [...HOST_LIBS];   // 组件进程里用宿主那份的模块(地址由 src/main/main.ts 给)，不打进组件的 main.js 和 worker.js
 const COMPONENT_JOBS = 4;                   // 同时打包的预装组件数
 const LICENSES_FILE = 'THIRD_PARTY_LICENSES.txt';   // 打进产物的 npm 包的许可证全文，在 dist/ 下
-// 程序版本：预装组件的包要的宿主版本按它写
-const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
 
 fs.rmSync(dist, { recursive: true, force: true });
 
@@ -161,15 +159,15 @@ async function buildComponent(dir: string, manifest: Manifest, dest: string): Pr
 }
 
 // 一个预装的组合包：pack.json 列的每个组件打到 dest 下同名的子文件夹，根目录的文件原样复制，再写包的 package.json。
-// pack.json 或任一个组件不合格(含组件的版本和包的不一样)时抛出异常
+// 包不能用于当前程序(含任一个组件不合格、组件的版本和包的不一样)时抛出异常
 async function buildPack(dir: string, dest: string): Promise<BundleMeta[]> {
-  const { pack, members } = readPack(dir);
+  const { pack, members } = readPack(dir, APP_VERSION);
   const metas: BundleMeta[] = [];
   for (const { folder, manifest } of members) metas.push(...await buildComponent(path.join(dir, folder), manifest, path.join(dest, folder)));
   for (const file of packFiles(dir, pack)) {
     if (!pack.components.includes(file)) fs.copyFileSync(path.join(dir, file), path.join(dest, file));
   }
-  const built = readPack(dest);
+  const built = readPack(dest, APP_VERSION);
   const pkg = packPackageOf(ownPackage(dir), path.basename(dir), built, packFiles(dest, built.pack), packCode(dest, built.members), APP_VERSION);
   fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
   return metas;
@@ -177,8 +175,8 @@ async function buildPack(dir: string, dest: string): Promise<BundleMeta[]> {
 
 // 预装组件的构建产物里放 npm 包的 package.json：包名取自组件文件夹中 package.json 的名称，其余按清单生成
 function writePackage(dir: string, dest: string): void {
-  const built = loadSingle(dest);
-  if (!built.ok) throw new Error(`${dir}：${reasonText(built.reason)}`);
+  const built = loadSingle(dest, APP_VERSION);
+  if (!built.ok) throw new Error(`${dir}：${reasonText(built.reason, APP_VERSION)}`);
   const [{ manifest }] = built.items;
   const files = fs.readdirSync(dest).filter(f => !SKIP.has(f)).sort();
   const pkg = packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dest, files), APP_VERSION);
@@ -190,7 +188,7 @@ async function buildComponents(): Promise<BundleMeta[]> {
   const src = path.join(root, 'components');
   const out = path.join(dist, 'components');
   const { ids } = readPreinstalled(src);
-  const sources = componentSources(src);
+  const sources = componentSources(src, APP_VERSION);
   const packs = new Set<string>();
   const jobs: (() => Promise<BundleMeta[]>)[] = [];
   for (const id of ids) {
@@ -218,7 +216,7 @@ async function buildComponents(): Promise<BundleMeta[]> {
 
 // 开发用的组件：dev/ 下每个带清单的文件夹都打包；不进安装包，打包记录不用
 async function buildDevComponents(): Promise<void> {
-  const sources = [...componentSources(path.join(root, 'dev')).values()];
+  const sources = [...componentSources(path.join(root, 'dev'), APP_VERSION).values()];
   await Promise.all(sources.map(({ dir, manifest }) => buildComponent(dir, manifest, path.join(dist, 'dev', path.basename(dir)))));
 }
 

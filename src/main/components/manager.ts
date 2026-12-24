@@ -55,7 +55,7 @@ export interface ManagerDeps {
   yarn: string;                           // 自带的 yarn.cjs
   fork: YarnFork;                         // 起子进程运行 yarn.cjs
   cipher: Cipher;                         // secret 的加密和解密(系统凭据)
-  version: string;                       // 程序版本(组件包要的宿主版本按它比)
+  version: string;                       // 程序版本；包能否使用按它判断
   get(): ComponentSettings;
   save(s: ComponentSettings): void;       // 保存设置
   changed(): void;                        // 组件或设置变了：面板页面、媒体页面、远程服务、应用信息、组件进程需随之更新
@@ -129,11 +129,11 @@ export class ComponentManager {
   constructor(deps: ManagerDeps) {
     this.deps = deps;
     this.store = new ComponentStore({
-      dir: path.join(deps.userData, 'components'), preinstalled: deps.preinstalled, log: deps.log,
+      version: deps.version, dir: path.join(deps.userData, 'components'), preinstalled: deps.preinstalled, log: deps.log,
       ...(deps.packs === undefined ? {} : { packs: deps.packs }),
       ...(deps.workspace ? { workspace: true } : {}), ...(deps.extra ? { extra: deps.extra } : {}),
     });
-    this.zip = new ZipComponents(path.join(deps.userData, 'components'), this.store, deps.log);
+    this.zip = new ZipComponents(path.join(deps.userData, 'components'), this.store, deps.version, deps.log);
     this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'), deps.log);
     this.yarn = new Yarn({
       dir: path.join(deps.userData, 'components'), yarn: deps.yarn, log: deps.log, fork: deps.fork,
@@ -150,7 +150,7 @@ export class ComponentManager {
     const ids = this.store.preinstalledIds();
     // 这次新装上的预装组件；从源码运行时不装
     const installed = this.deps.workspace ? [] : installPreinstalled({
-      bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
+      version: this.deps.version, bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
       ids, dir: path.join(this.deps.userData, 'components'), project: this.yarn, log: this.deps.log,
     });
     this.yarn.prepare();
@@ -407,7 +407,7 @@ export class ComponentManager {
     // 校验通过之前只读磁盘：设置在校验通过之后才按装上的组件规整
     this.read();
     // 安装校验读包本身；运行中的同 id 组件可能来自构建产物或开发文件夹
-    const loaded = loadPackage(this.yarn.folder(name));
+    const loaded = loadPackage(this.yarn.folder(name), this.deps.version);
     const got = loaded.ok ? loaded.items.map(c => c.manifest.id) : [];
     const again = !loaded.ok ? [] : loaded.pack ? this.store.taken(got, name) : this.store.packed(got, name);
     const problem = !loaded.ok ? ''
@@ -528,7 +528,7 @@ export class ComponentManager {
     const picked = await this.deps.pickPaths({ title: '从文件夹加载组件', properties: ['openDirectory'] });
     const dir = picked.filePaths[0];
     if (picked.canceled || !dir) return;
-    const r = loadPackage(dir);
+    const r = loadPackage(dir, this.deps.version);
     if (!r.ok) throw new UnusableError(unusableOf(r, path.basename(dir)));
     const ids = r.items.map(c => c.manifest.id);
     const s = this.deps.get();

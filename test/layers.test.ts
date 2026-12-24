@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { componentSources } from '../scripts/pack-component.ts';
+import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { wantsOf } from '../src/shared/manifest.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
@@ -10,7 +10,7 @@ import { FEATURES, placedIds, PLATFORM_EDGES, placeOf, verdict, type Edge } from
 
 const PRE = path.resolve(import.meta.dirname, '..', 'components');
 
-const manifests: Manifest[] = [...componentSources(PRE).values()].map(source => source.manifest);
+const manifests: Manifest[] = [...componentSources(PRE, APP_VERSION).values()].map(source => source.manifest);
 
 // 清单里用到的服务名：必需的、会用的、提供数据的，和选用组件的设置项要的
 const namesOf = (m: Manifest): string[] => [...new Set([

@@ -13,6 +13,7 @@ import type { ComponentGroup, ComponentList, ComponentSettings, InstallResult } 
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 import { ManualClock } from './manual-clock.ts';
 import { packSummary, writePack, type PackFixture } from './pack-helpers.ts';
+import { APP } from './sdk-fixture.ts';
 
 const PACK = 'foxpanel-pack-x';
 const IDS = ['test.main', 'test.tts', 'test.asr'];
@@ -46,7 +47,7 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
   const bus: [string, unknown][] = [];
   const manager = new ComponentManager({
     ...system,
-    userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, yarn: 'yarn.cjs', version: '0.1.0',
+    userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, yarn: 'yarn.cjs', version: APP,
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => { settings = s; },
     host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }),
@@ -122,10 +123,10 @@ test('安装组合包：包内有不合格的组件、与 package.json 不一致
   );
   const cases: [string, PackFixture, (cwd: string) => void, InstallResult][] = [
     ['组件不合格', { members: IDS }, cwd => {
-      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.tts', { slot: undefined, provides: ['tts'], extra: 1 }, 'tts');
+      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.tts', { sdk: undefined, slot: undefined, provides: ['tts'], extra: 1 }, 'tts');
     }, invalid('tts：未知字段 extra')],
     ['版本不一样', { members: IDS }, cwd => {
-      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.asr', { version: '1.0.1', slot: undefined, provides: ['asr'] }, 'asr');
+      writeComponent(path.join(cwd, 'node_modules', PACK), 'test.asr', { sdk: undefined, version: '1.0.1', slot: undefined, provides: ['asr'] }, 'asr');
     }, invalid('asr：version 1.0.1 与包版本 1.0.0 不一致')],
     ['嵌套', { members: IDS }, cwd => fs.writeFileSync(path.join(cwd, 'node_modules', PACK, 'asr', 'pack.json'), '{}'), invalid('asr：组合包里不能再有组合包')],
     ['多了一个组件', { members: [...IDS, 'test.extra'] }, () => undefined, {
@@ -321,7 +322,7 @@ test('移除不能使用的组合包：按包里 pack.json 和各清单写的 id
   assert.deepEqual(await invoke(IPC.compSecret, 'test.tts', 'apiKey', 'sk-1'), { ok: true });
   // 包不合格：一个组件的版本号与包的版本号不一致
   const at = path.join(r.dir, 'node_modules', PACK);
-  writeComponent(at, 'test.main', { version: '9.0.0', slot: undefined, provides: ['main'] }, 'main');
+  writeComponent(at, 'test.main', { sdk: undefined, version: '9.0.0', slot: undefined, provides: ['main'] }, 'main');
   r.manager.start();
   const list = await r.list();
   assert.deepEqual([list.rows, list.packs, list.unusable.map(u => [u.folder, u.npm, u.ids])], [[], [], [[at, PACK, IDS]]]);

@@ -269,6 +269,8 @@ npm 包的许可证全文：
 
 同样的源码和 `package-lock.json` 构建出的预装组件是一样的；升级了打进组件的依赖，或换了 esbuild、Vite 的版本后，产物会变，这些组件同样要升版本号。
 
+程序升次版本号时，仓库里全部组件和组合包的清单都要修改 `sdk`(见 [组件格式](components.md#适用的程序版本))，预装组件随之升版本号。漏改的由 `test/package-sdk.test.ts` 检出，构建也会失败。
+
 ## 组件打包
 
 ```bash
@@ -278,7 +280,7 @@ npm run pack:component -- --npm <文件夹>…  # npm 包
 
 `scripts/pack-component.ts` 对每个文件夹：
 
-1. 读 `component.json` 并校验清单(`src/shared/manifest.ts`)，不合格就报错。
+1. 读 `component.json`，检查 `sdk` 是否含仓库的程序版本，校验清单(与程序加载组件用同一个函数，`src/main/components/package.ts`)，不合格就报错。
 2. 取文件夹最外层除 `src`、`node_modules`、`package.json` 以外的全部文件和文件夹。
 3. 打包到 `release/components/`(同名的旧文件先删)：
 
@@ -364,11 +366,13 @@ SDK 的版本就是宿主接口的版本：npm 组件包在 `peerDependencies` �
 | 正式版 | `0.2.0`，tag `v0.2.0` | 正式版，标成最新 | 所有人 |
 | 测试版 | `0.2.0-beta.1`、`0.2.0-beta.2`…，tag `v0.2.0-beta.1` | 预发布 | 设置里「接收测试版」开着的人(默认开着；`allowPrerelease`) |
 
+一个次版本号的第一个测试版(如 `0.5.0-beta.1`)发布后，同一个次版本号内不做不兼容的接口改动，包括清单格式、SDK、`@konkon-lab/foxpanel-window` 和 SDK 里定义的服务。确实要改时升次版本号(如 `0.6.0-beta.1`)：组件写的 `^0.5.0-beta.1` 也含 `0.5.0-beta.2`，版本号仍为 `0.5` 时，程序无法辨别按旧接口编写的组件。
+
 打 tag 和推送由人工完成；推送 `v<版本>` 的 tag 后，发版工作流 `.github/workflows/release.yml` 打包、建 release、上传。
 
 1. 工作区干净。正式版在 `master` 上；测试版可以在任何分支上。
 2. 确定版本号：`npm version <版本> --no-git-tag-version`。写更新日志：正式版必须有 `changelog/<版本>.md`；测试版可以写 `changelog/<版本>.md`，不写时用正式版本号的那份(见下面第 7 步)。
-3. 内容变了的预装组件升各自 `component.json` 的 `version`。`node scripts/publish-components.ts --dry-run`(先构建)列出哪些版本还没在 npm 上、哪些内容变了而版本号没升(见「预装组件发到 npm」)。
+3. 内容变了的预装组件升各自 `component.json` 的 `version`；程序升了次版本号时，全部组件修改 `sdk`(见「预装组件的版本号」)。`node scripts/publish-components.ts --dry-run`(先构建)列出哪些版本还没在 npm 上、哪些内容变了而版本号没升(见「预装组件发到 npm」)。
 4. 在本地依次运行：`npm run vendor:rime`、`npm run vendor:tts`、`npm run vendor:ocr`、`npm run vendor:vbcable`、`npm run check`、`npm run smoke -- --boundary`、`npm run pack`，再 `node scripts/smoke.ts --exe release/win-unpacked/FoxPanel.exe`；看 `release/win-unpacked/resources/app-update.yml` 里的 `owner`、`repo` 是 `konkon-lab`、`FoxPanel`。
 5. 把版本号、更新日志、预装组件的版本号的改动一起提交。
 6. 打 tag `v<版本>`(和 `package.json` 的 `version` 一致)，推送提交和 tag。

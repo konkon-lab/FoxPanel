@@ -70,6 +70,7 @@ test('包里的组件：任一不合格整包不合格', () => {
   assert.deepEqual(memberErrors(PACK, reader({ ...FILES, tts: 'x' })), ['tts：component.json 不是对象']);
   assert.deepEqual(memberErrors(PACK, reader({ ...FILES, mt: manifest('a.mt', { version: '1.2.1' }) })), ['mt：version 1.2.1 与包版本 1.2.0 不一致']);
   assert.deepEqual(memberErrors(PACK, reader({ ...FILES, mt: manifest('a.core') })), ['mt：id a.core 和 core 重复']);
+  assert.deepEqual(memberErrors(PACK, reader({ ...FILES, tts: manifest('a.tts', { sdk: '^0.5.0' }) })), ['tts：sdk 应写在 pack.json 中']);
   assert.deepEqual(memberErrors(PACK, reader(FILES, ['tts'])), ['tts：组合包里不能再有组合包']);
   assert.deepEqual(memberErrors(PACK, reader({ core: manifest('a.core', { version: '2.0.0' }) }, ['mt'])),
     ['core：version 2.0.0 与包版本 1.2.0 不一致', 'tts：缺少 component.json', 'mt：组合包里不能再有组合包', 'mt：缺少 component.json']);

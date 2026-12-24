@@ -13,6 +13,7 @@ import { PACK_FILE, packMembers, parsePack, type PackManifest } from '../../shar
 import { isText } from '../../shared/schema.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import { insideDir } from '../paths.ts';
+import { checkSdk } from './sdk-range.ts';
 
 // 从一个文件夹读取的组件
 export interface ComponentContent {
@@ -22,12 +23,14 @@ export interface ComponentContent {
   data?: unknown;        // 读好的数据文件(清单的 data；格式由画它的服务校验)
 }
 
-// 从一个包文件夹读取的内容：一个组件，或组合包里的全部组件(按 pack.json 的顺序)
+// 从一个包文件夹读取的内容：一个组件，或组合包里的全部组件(按 pack.json 的顺序)；sdk 是适用的程序版本范围
 export interface SingleContent {
+  sdk: string;
   items: [ComponentContent];
   pack: null;
 }
 export interface PackContent {
+  sdk: string;
   items: ComponentContent[];
   pack: { manifest: PackManifest; main: string | null };   // pack.json 的内容和主组件的 id
 }
@@ -201,19 +204,17 @@ function refused(dir: string, reason: UnusableReason): Refused {
 // 不能使用的包交给界面的写法；清单里没有名称时用 fallback
 export const unusableOf = ({ reason, name, version, ids }: Refused, fallback: string): UnusablePackage => ({ name: name ?? fallback, version, ids, reason });
 
-// 读一个单个组件的包文件夹
-function readSingle(dir: string): ({ ok: true } & SingleContent) | Failed {
-  const r = readManifest(dir);
+// 单个组件的包文件夹的内容；raw 是 component.json 的内容
+function singleContent(dir: string, raw: unknown): ({ ok: true } & Omit<SingleContent, 'sdk'>) | Failed {
+  const r = parseManifest(raw);
   if (!r.ok) return r;
   const content = contentOf(dir, r.manifest);
   return content.ok ? { ok: true, items: [content.item], pack: null } : content;
 }
 
-// 读一个组合包文件夹：pack.json 或任一个组件不合格(见 packMembers)时整包不合格
-function readPack(dir: string): ({ ok: true } & PackContent) | Failed {
-  const root = readFile(dir, PACK_FILE);
-  if (!root.ok) return root;
-  const parsed = parsePack(root.raw);
+// 组合包文件夹的内容；raw 是 pack.json 的内容。pack.json 或任一个组件不合格(见 packMembers)时整包不合格
+function packContent(dir: string, raw: unknown): ({ ok: true } & Omit<PackContent, 'sdk'>) | Failed {
+  const parsed = parsePack(raw);
   if (!parsed.ok) return { ok: false, errors: parsed.errors.map(e => `${PACK_FILE}：${e}`) };
   const members = packMembers(parsed.pack, folder => ({
     manifest: readJson(path.join(dir, folder, MANIFEST)), nested: isPack(path.join(dir, folder)),
@@ -229,23 +230,33 @@ function readPack(dir: string): ({ ok: true } & PackContent) | Failed {
   return errors.length ? { ok: false, errors } : { ok: true, items, pack: { manifest: parsed.pack, main: members.main } };
 }
 
-// 用 read 读包文件夹 dir 的内容；不合格时为不能使用
-function load<T>(dir: string, read: (dir: string) => ({ ok: true } & T) | Failed): ({ ok: true } & T) | Refused {
-  const r = read(dir);
-  return r.ok ? r : refused(dir, { kind: 'invalid', errors: r.errors });
+// 读包文件夹 dir 的根清单 file，按其中的 sdk 判断能否用于程序版本 app，适用时用 parse 校验其余内容。
+// 版本不适用的包只报版本：为别的程序版本写的清单里，不认识的字段不是错误
+function load<T>(
+  dir: string, app: string, file: string, parse: (dir: string, raw: unknown) => ({ ok: true } & T) | Failed,
+): ({ ok: true; sdk: string } & T) | Refused {
+  const root = readFile(dir, file);
+  if (!root.ok) return refused(dir, { kind: 'invalid', errors: root.errors });
+  if (!isObject(root.raw)) return refused(dir, { kind: 'invalid', errors: [`${file} 不是对象`] });
+  const range = checkSdk(root.raw['sdk'], app);
+  if (!range.ok) return refused(dir, range.reason);
+  const r = parse(dir, root.raw);
+  return r.ok ? { ...r, sdk: range.sdk } : refused(dir, { kind: 'invalid', errors: r.errors });
 }
 
-// 读一个包文件夹，各处读包均经此处：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件
-export const loadPackage = (dir: string): LoadedPackage => (isPack(dir) ? load(dir, readPack) : load(dir, readSingle));
+// 读一个包文件夹，判断能否用于程序版本 app，各处读包均经此处：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件
+export const loadPackage = (dir: string, app: string): LoadedPackage => (
+  isPack(dir) ? load(dir, app, PACK_FILE, packContent) : load(dir, app, MANIFEST, singleContent)
+);
 
 // 读一个只能放单个组件的包文件夹(以 zip 安装的)；是组合包时不能使用
-export const loadSingle = (dir: string): LoadedSingle => (
-  isPack(dir) ? refused(dir, { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] }) : load(dir, readSingle)
+export const loadSingle = (dir: string, app: string): LoadedSingle => (
+  isPack(dir) ? refused(dir, { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] }) : load(dir, app, MANIFEST, singleContent)
 );
 
 // 读一个以组件 id 命名的文件夹：里面的组件须为该 id
-export function loadNamed(dir: string, id: string): LoadedSingle {
-  const r = loadSingle(dir);
+export function loadNamed(dir: string, id: string, app: string): LoadedSingle {
+  const r = loadSingle(dir, app);
   const own = r.ok ? r.items[0].manifest.id : id;
   return own === id ? r : refused(dir, { kind: 'invalid', errors: [`文件夹名和 id ${own} 不一致`] });
 }

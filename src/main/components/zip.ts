@@ -26,11 +26,13 @@ export class ZipComponents {
   private readonly dir: string;   // 组件目录
   private readonly catalog: Pick<ComponentStore, 'packOf' | 'unusable'>;
   private readonly staging: Staging;   // 待确认的 zip 解压在组件目录下的暂存文件夹里
+  private readonly version: string;    // 程序版本
   private staged: { root: string; manifest: Manifest } | null = null;
 
-  constructor(dir: string, catalog: Pick<ComponentStore, 'packOf' | 'unusable'>, log: Log) {
+  constructor(dir: string, catalog: Pick<ComponentStore, 'packOf' | 'unusable'>, version: string, log: Log) {
     this.dir = dir;
     this.catalog = catalog;
+    this.version = version;
     this.staging = new Staging(dir, log);
   }
 
@@ -52,7 +54,7 @@ export class ZipComponents {
       execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', tmp], { windowsHide: true });
       const root = rootOf(tmp);
       if (root === null) throw new Error(`包里没有 ${MANIFEST}`);
-      const r = loadSingle(root);
+      const r = loadSingle(root, this.version);
       if (!r.ok) {
         this.discard();
         return { ok: false, unusable: unusableOf(r, path.basename(zip)) };

@@ -22,6 +22,7 @@ const RECORD = 'preinstalled-versions.json';        // 组件项目里记「上�
 const NODE_MODULES = 'node_modules';   // 组件项目里放包的文件夹
 
 export interface PreinstalledDeps {
+  version: string;                 // 程序版本
   bundled: string;                 // 程序附带的预装组件所在目录(每个预装组件一个文件夹，文件夹名是组件 id)
   packs?: string;                  // 程序带的组合包所在的目录(每个包一个文件夹)
   ids: readonly string[];          // 预装组件的 id，按默认顺序
@@ -59,11 +60,11 @@ function rebuildRecord(dir: string, units: readonly Unit[], wanted: Record<strin
 
 // 装着的一份：依赖清单里的包(listed)；不在清单里时是用户以 zip 安装的同 id 文件夹，组合包里的组件只随整个包安装，不看文件夹。
 // 没有装着的为 null
-function installedCopy(dir: string, unit: Unit, listed: boolean): LoadedPackage | null {
-  if (listed) return loadPackage(path.join(dir, NODE_MODULES, unit.name));
+function installedCopy({ dir, version }: PreinstalledDeps, unit: Unit, listed: boolean): LoadedPackage | null {
+  if (listed) return loadPackage(path.join(dir, NODE_MODULES, unit.name), version);
   const [id] = unit.ids;
   if (unit.pack || id === undefined || !fs.existsSync(path.join(dir, id))) return null;
-  return loadNamed(path.join(dir, id), id);
+  return loadNamed(path.join(dir, id), id, version);
 }
 
 // 程序带的包：组合包(按文件夹名)在前，再是不在组合包里的预装组件(按默认顺序)；不能使用的跳过并记错误日志。
@@ -77,7 +78,7 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   };
   for (const src of packDirs(deps.packs)) {
     const label = path.basename(src);
-    const content = loadPackage(src);
+    const content = loadPackage(src, deps.version);
     const pkg = readPackage(src);
     if (!content.ok || !content.pack || !pkg || !isPackName(pkg.name) || pkg.version !== content.pack.manifest.version) {
       skip(content, label);
@@ -90,7 +91,7 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   for (const id of deps.ids) {
     if (packed.has(id)) continue;
     const src = path.join(deps.bundled, id);
-    const content = loadNamed(src, id);
+    const content = loadNamed(src, id, deps.version);
     const pkg = readPackage(src);
     if (!content.ok || !pkg || isPackName(pkg.name) || pkg.version !== content.items[0].manifest.version) {
       skip(content, id);
@@ -118,7 +119,7 @@ export function installPreinstalled(deps: PreinstalledDeps): string[] {
     const recorded = record[unit.name];
     const fresh = recorded === undefined;
     const listed = Object.hasOwn(wanted, unit.name);
-    const copy = installedCopy(deps.dir, unit, listed);
+    const copy = installedCopy(deps, unit, listed);
     const unusable = copy && !copy.ok ? copy.reason : null;
     if (!fresh && !unusable && compareVersions(unit.version, recorded) <= 0) continue;
     const cur = listed ? readPackage(dest) : null;

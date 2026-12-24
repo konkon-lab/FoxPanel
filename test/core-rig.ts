@@ -14,6 +14,7 @@ import { FakeProcess, writeComponent } from './comp-helpers.ts';
 import { FakeContents } from './fake-contents.ts';
 import { FakeWindow } from './fake-page-window.ts';
 import { ManualClock } from './manual-clock.ts';
+import { APP } from './sdk-fixture.ts';
 import { noBackend } from './virtual-mic-helpers.ts';
 
 export const WINDOW = 1;   // 主窗口的 webContents 的 id
@@ -77,7 +78,7 @@ export function coreRig(t: TestContext, config: Record<string, unknown> = {}, ov
 
   const platform: Platform = {
     paths: { app, dist, data, resources: path.join(root, 'resources'), exe: 'FoxPanel.exe' },
-    version: '1.2.3', packaged: false, pid: 99, env: {},
+    version: APP, packaged: false, pid: 99, env: {},
     systemLocale: () => 'ja-JP',
     uptime: () => 1234.5,
     usage: () => ({ cpu: 3, mem: 40 }),

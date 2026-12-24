@@ -21,7 +21,8 @@ export interface PackManifest {
 
 export type PackResult = { ok: true; pack: PackManifest } | { ok: false; errors: string[] };
 
-const FIELDS: ReadonlySet<string> = new Set(['name', 'description', 'version', 'author', 'license', 'components', 'main']);
+// sdk(适用的程序版本范围)在读包时校验(src/main/components/package.ts 的 loadPackage)
+const FIELDS: ReadonlySet<string> = new Set(['name', 'description', 'version', 'author', 'license', 'sdk', 'components', 'main']);
 // 子文件夹名：一段，不含分隔符，不以 . 开头
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const isPackFolder = (v: unknown): v is string => typeof v === 'string' && FOLDER.test(v);
@@ -88,7 +89,8 @@ export type MembersResult =
   | { ok: true; members: PackMember[]; main: string | null }    // main 是主组件的 id
   | { ok: false; errors: string[] };
 
-// 检查包里的每个组件：清单合格、版本号和包的一样、id 互不重复、子文件夹里没有 pack.json；任一不满足整包不合格
+// 检查包里的每个组件：清单合格、版本号和包的一样、id 互不重复、子文件夹里没有 pack.json、没有 sdk(整个包只在 pack.json 里写一份)；
+// 任一不满足整包不合格
 export function packMembers(pack: PackManifest, read: (folder: string) => MemberSource): MembersResult {
   const errors: string[] = [];
   const members: PackMember[] = [];
@@ -100,6 +102,7 @@ export function packMembers(pack: PackManifest, read: (folder: string) => Member
       errors.push(`${folder}：缺少 component.json`);
       continue;
     }
+    if (isObject(source.manifest) && source.manifest['sdk'] !== undefined) errors.push(`${folder}：sdk 应写在 ${PACK_FILE} 中`);
     const r = parseManifest(source.manifest);
     if (!r.ok) {
       errors.push(...r.errors.map(e => `${folder}：${e}`));

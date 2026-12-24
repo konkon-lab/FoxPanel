@@ -13,6 +13,7 @@ import { applyPatch, checkValue, dependencyOwner, openDependencies, readComponen
 import type { ComponentPatch, ComponentRow, ComponentSettings } from '../src/shared/public/components.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
+import { APP, SDK } from './sdk-fixture.ts';
 import {
   active, appComponents, canvasPlan, EMPTY, errorsOf, kept, mainComponents, mediaPlan, panelInfos, panelPlans, providers, rowsOf, servingId, singleOf, sole, viewOf,
   windowComponents, withoutEvery, xrFragments,
@@ -53,7 +54,7 @@ function component(root: string, id: string, extra: Record<string, unknown> = {}
   const dir = path.join(root, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'component.json'), JSON.stringify({
-    id, ...slot, name: id, version: '1.0.0', author: 'test', license: 'MIT', page: 'page.js', ...extra,
+    id, ...slot, name: id, version: '1.0.0', author: 'test', license: 'MIT', sdk: SDK, page: 'page.js', ...extra,
   }));
   fs.writeFileSync(path.join(dir, 'page.js'), `// ${id}`);
 }
@@ -63,8 +64,8 @@ function setup(extra: string[] = []): { root: string; pre: string; store: Compon
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-comp-'));
   const pre = path.join(root, 'pre');
   const logs: string[] = [];
-  const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t), extra: extra.map(x => path.join(root, x)) });
-  return { root, pre, store, zips: new ZipComponents(path.join(root, 'installed'), store, t => logs.push(t)), logs };
+  const store = new ComponentStore({ version: APP, dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t), extra: extra.map(x => path.join(root, x)) });
+  return { root, pre, store, zips: new ZipComponents(path.join(root, 'installed'), store, APP, t => logs.push(t)), logs };
 }
 
 test('预装组件列表：顶层的 id 和分组里的 id 都算，按写的顺序；分组树的顶层照写的顺序，id 不合格的分组不要', () => {
@@ -326,7 +327,7 @@ test('数据组件：data 的 JSON 读进来、连同 renderer 给有 layout 插
   const dir = path.join(root, 'installed');
   const data = (id: string, extra: Record<string, unknown>, files: Record<string, string> = {}): void => {
     fs.mkdirSync(path.join(dir, id), { recursive: true });
-    fs.writeFileSync(path.join(dir, id, 'component.json'), JSON.stringify({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', ...extra }));
+    fs.writeFileSync(path.join(dir, id, 'component.json'), JSON.stringify({ id, name: id, version: '1.0.0', author: 'a', license: 'MIT', sdk: SDK, ...extra }));
     for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, id, f), text);
   };
   const keys = { slot: 'layout', provides: ['full-keys'], requires: { keys: {} }, data: 'layout.json', renderer: 'keys' };
@@ -1058,7 +1059,7 @@ function panelComponent(root: string, id: string, panel: Record<string, unknown>
   const dir = path.join(root, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'component.json'), JSON.stringify({
-    id, name: id, version: '1.0.0', author: 'test', license: 'MIT', panel: { page: 'panel.js', width: 480, height: 200, ...panel }, ...extra,
+    id, name: id, version: '1.0.0', author: 'test', license: 'MIT', sdk: SDK, panel: { page: 'panel.js', width: 480, height: 200, ...panel }, ...extra,
   }));
   for (const file of ['panel.js', 'page.js', 'main.js', 'window.js']) fs.writeFileSync(path.join(dir, file), `// ${id}`);
 }
@@ -1409,7 +1410,7 @@ test('只在这次运行加载的组件：一直开着、排在全部组件前�
   const logs: string[] = [];
   component(dev, 'dev.display', { page: undefined, main: 'page.js', provides: ['panels'] });
   const store = new ComponentStore({
-    dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t),
+    version: APP, dir: path.join(root, 'installed'), preinstalled: pre, log: t => logs.push(t),
     extra: [path.join(dev, 'dev.display'), path.join(dev, 'missing')],
   });
   const dir = path.join(root, 'installed');

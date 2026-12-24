@@ -89,6 +89,7 @@ npm start
 - 组件的代码取远程服务的把手时直接写 `ctx.relay.use('名字')`(`every`、`serve` 相同)，不把 `ctx.relay` 另存到变量，名字写进清单；`test/remote-names.test.ts` 按入口核对。
 - 组件只依赖下面的层，和同一层里允许的范围(五层和四条规则见 [总体结构](../docs/architecture.md#五层))，`test/layers.test.ts` 按清单检查；新增预装组件时在 `test/layers.ts` 登记它所在的层。要翻译、合成、识别的功能直接用 SDK 里的 `translator`、`synthesizer`、`recognizer`，不经过别的功能组件；清单里放一个 `role: "provider"` 的设置项来显示和更改选用的那一家。
 - 预装组件各是一个 npm 包，改了内容要升它的版本号：已装的只在程序带的版本更新时才换，npm 上同一个版本号也不能发第二次。改了 `components/_shared/` 里的代码，内联了它的预装组件都要升。
+- 每个组件的 `component.json`、每个组合包的 `pack.json` 用 `sdk` 写适用的程序版本，须含 `package.json` 当前的版本，`test/package-sdk.test.ts` 检查；组合包里各组件的清单不写。
 - 几个组件一起发布的组合包是 `components/<包文件夹>/`：根目录有 `pack.json`(格式见 [组件格式](../docs/components.md#组合包的-packjson))和写包名的 `package.json`(`@konkon-lab/foxpanel-pack-<名字>`)，每个组件一个子文件夹，包内共用的源码放 `shared/`。包里各 `component.json` 的 `version` 和 `pack.json` 的一样，任一个组件或 `shared/` 变了就一起升；`components/preinstalled.json` 里仍逐个写各组件的 id，同一包的组件位于同一组且相邻排列，主组件在前。
 - 组合包的子组件在清单里只写它在包里是什么(如「语音合成」)；主窗口里显示组件名字时用 `components/_shared/window/packs.ts` 的函数(选用处 `chosenName`，平铺列出处 `listedName`)，不自行拼接。
 - API key 等密钥只用 safeStorage 加密保存，不写明文、不提交。

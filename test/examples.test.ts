@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { nextTick, reactive, ref } from 'vue';
-import { pack } from '../scripts/pack-component.ts';
+import { APP_VERSION, pack } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { systemProgram } from '../src/main/paths.ts';
@@ -55,10 +55,10 @@ test('示例组件：都能打成 zip 和 npm 包；时钟面板的包里有清�
   t.after(() => fs.rmSync(out, { recursive: true, force: true }));
   for (const dir of folders) {
     const m = manifestIn(dir);
-    const zip = pack(dir, false, out);
+    const zip = pack(dir, false, APP_VERSION, out);
     assert.equal(path.basename(zip), `${m.id}.zip`);
     assert.ok(entries(zip).includes('component.json'), m.id);
-    const tgz = pack(dir, true, out);
+    const tgz = pack(dir, true, APP_VERSION, out);
     assert.equal(path.basename(tgz), `foxpanel-component-${m.id.replace('.', '-')}-${m.version}.tgz`);
     assert.ok(entries(tgz).includes('package/component.json'), m.id);
   }
@@ -72,7 +72,7 @@ test('示例组件：都能打成 zip 和 npm 包；时钟面板的包里有清�
   const summary = parseSummary(pkg['foxpanel']);
   assert.deepEqual([summary?.id, summary?.form, summary?.of, summary?.code], [CLOCK_ID, 'panel', undefined, true]);
   // 俄文布局的包摘要：部件，带着它挂进的插槽名
-  const ru: unknown = JSON.parse(execFileSync(TAR, ['-xOf', pack(path.join(path.dirname(CLOCK), 'layout-ru'), true, out), 'package/package.json'], { encoding: 'utf8' }));
+  const ru: unknown = JSON.parse(execFileSync(TAR, ['-xOf', pack(path.join(path.dirname(CLOCK), 'layout-ru'), true, APP_VERSION, out), 'package/package.json'], { encoding: 'utf8' }));
   const layout = parseSummary(isObject(ru) ? ru['foxpanel'] : undefined);
   assert.deepEqual([layout?.id, layout?.form, layout?.of], ['yanuo.layout-ru', 'part', 'layout']);
 });
@@ -95,9 +95,9 @@ test('时钟面板的清单：形式是面板，只写了入口、页面宽高�
 test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是预装的)，计划的根是 panel.js、带设置的值，没有部件和服务，不可访问任何远程服务', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-examples-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const zip = pack(CLOCK, false, root);
-  const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const zips = new ZipComponents(path.join(root, 'installed'), store, () => undefined);
+  const zip = pack(CLOCK, false, APP_VERSION, root);
+  const store = new ComponentStore({ version: APP_VERSION, dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const zips = new ZipComponents(path.join(root, 'installed'), store, APP_VERSION, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, CLOCK_ID, true]);
   zips.install();
@@ -326,9 +326,9 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-examples-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const files = ['LICENSE', 'README.md', 'component.json', 'icon.svg', 'panel.js'];
-  const zip = pack(WRIST, false, root);
+  const zip = pack(WRIST, false, APP_VERSION, root);
   assert.deepEqual(entries(zip).sort(), files);
-  const tgz = pack(WRIST, true, root);
+  const tgz = pack(WRIST, true, APP_VERSION, root);
   assert.equal(path.basename(tgz), 'foxpanel-component-yanuo-panel-wrist-1.0.0.tgz');
   assert.deepEqual(entries(tgz).filter(e => e !== 'package').sort(), [...files, 'package.json'].map(f => `package/${f}`).sort());
   const pkg: unknown = JSON.parse(execFileSync(TAR, ['-xOf', tgz, 'package/package.json'], { encoding: 'utf8' }));
@@ -336,8 +336,8 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   const summary = parseSummary(pkg['foxpanel']);
   assert.deepEqual([summary?.id, summary?.form, summary?.code], [WRIST_ID, 'panel', true]);
 
-  const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
-  const zips = new ZipComponents(path.join(root, 'installed'), store, () => undefined);
+  const store = new ComponentStore({ version: APP_VERSION, dir: path.join(root, 'installed'), preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const zips = new ZipComponents(path.join(root, 'installed'), store, APP_VERSION, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, WRIST_ID, true]);
   zips.install();

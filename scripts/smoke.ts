@@ -48,6 +48,7 @@ import type { LogEntry } from '../src/shared/public/base.ts';
 import { BUS_COMPONENT_REMOVED, type PageApi } from '../src/shared/types.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 import { simEyeColor, type SimEyes } from '../src/xr/sim.ts';
+import { APP_VERSION } from './pack-component.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 // 一块面板的页面的源(每块面板一个)和地址
@@ -623,7 +624,7 @@ const FILL_PAGE = (id: string): string => `export default {
 
 // 检查用的侧栏页的清单：要 keyboard 服务，有一项开关设置 send
 const NOTE_MANIFEST = {
-  id: NOTE_ID, slot: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT',
+  id: NOTE_ID, slot: 'sidepage', name: 'Smoke note', version: '1.0.0', author: 'smoke', license: 'MIT', sdk: APP_VERSION,
   requires: { keyboard: {} }, page: 'page.js', icon: 'icon.svg',
   config: { type: 'object', dict: { send: { type: 'boolean', meta: { description: 'Send', default: false } } } },
 };
@@ -655,7 +656,7 @@ export const displayConfig = (): Record<string, unknown> => ({ limit: PANELS_LIM
 // 仅供本检查使用的三块面板：一块在清单里写了 requires panels(其页面可访问远程服务 panels)，另两块填充用面板不依赖任何服务
 export function seedPanels(): SeedPanel[] {
   const manifest = (id: string, name: string, requires: Record<string, object>): Record<string, unknown> => ({
-    id, name, version: '1.0.0', author: 'smoke', license: 'MIT', requires,
+    id, name, version: '1.0.0', author: 'smoke', license: 'MIT', sdk: APP_VERSION, requires,
     panel: { page: 'panel.js', width: 320, height: 240 },
   });
   return [

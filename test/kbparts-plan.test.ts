@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { componentSources } from '../scripts/pack-component.ts';
+import { APP_VERSION, componentSources } from '../scripts/pack-component.ts';
 import { ComponentStore } from '../src/main/components/store.ts';
 import { openDependencies, readPreinstalled } from '../src/main/components/settings.ts';
 import { needsOf, parseManifest, wantsOf } from '../src/shared/manifest.ts';
@@ -41,7 +41,7 @@ function manifestIn(dir: string): Manifest {
 }
 
 // 预装组件：id → 源码文件夹
-const SOURCES = componentSources(PRE);
+const SOURCES = componentSources(PRE, APP_VERSION);
 const preinstalled = new Map(readPreinstalled(PRE).ids.map(id => [id, SOURCES.get(id)?.dir ?? assert.fail(`components/ 下没有 ${id}`)] as const));
 // 安装后默认停用的预装组件(清单写了 enabled: false)
 const offAtInstall = [...preinstalled].flatMap(([id, dir]) => {
@@ -49,18 +49,19 @@ const offAtInstall = [...preinstalled].flatMap(([id, dir]) => {
   return isObject(raw) && raw['enabled'] === false ? [id] : [];
 });
 
-// 把预装组件的清单(和清单 data 写的数据文件)放进一个临时的组件目录，扫描出来
+// 把预装组件的清单(和清单 data 写的数据文件)各放进临时组件目录的一个文件夹，扫描出来；组合包里的组件也单独放，清单补上 sdk
 function install(t: { after(fn: () => void): void }): ComponentStore {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-parts-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const [id, src] of preinstalled) {
     const dest = path.join(root, 'installed', id);
     fs.mkdirSync(dest, { recursive: true });
-    fs.copyFileSync(path.join(src, 'component.json'), path.join(dest, 'component.json'));
+    const raw = JSON.parse(fs.readFileSync(path.join(src, 'component.json'), 'utf8')) as object;
+    fs.writeFileSync(path.join(dest, 'component.json'), JSON.stringify({ sdk: APP_VERSION, ...raw }));
     const data = manifestIn(src).data;
     if (data) fs.copyFileSync(path.join(src, data), path.join(dest, data));
   }
-  const store = new ComponentStore({ dir: path.join(root, 'installed'), preinstalled: PRE, log: () => undefined });
+  const store = new ComponentStore({ version: APP_VERSION, dir: path.join(root, 'installed'), preinstalled: PRE, log: () => undefined });
   store.scan([]);
   assert.deepEqual(store.unusable, []);
   return store;

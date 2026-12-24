@@ -41,23 +41,23 @@ export interface PackSource {
   members: PackMember[];
 }
 
-// 程序版本
-const appVersion = (): string => (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
+// 仓库的程序版本
+export const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
 
-// 包不能用于当前程序的原因，打包和构建时显示
-export function reasonText(reason: UnusableReason): string {
+// 包不能用于程序版本 app 的原因，打包和构建时显示
+export function reasonText(reason: UnusableReason, app: string): string {
   switch (reason.kind) {
     case 'missing': return '清单没有写适用的程序版本 sdk';
-    case 'appOld': return `至少需要程序 ${reason.needs}，当前为 ${appVersion()}`;
-    case 'appNew': return `不适用于当前的程序 ${appVersion()}(适用范围：${reason.range})`;
+    case 'appOld': return `至少需要程序 ${reason.needs}，当前为 ${app}`;
+    case 'appNew': return `不适用于当前的程序 ${app}(适用范围：${reason.range})`;
     case 'invalid': return reason.errors.join('；');
   }
 }
 
-// 读一个组合包文件夹；不能使用时抛出异常
-export function readPack(dir: string): PackSource {
-  const r = loadPackage(dir);
-  if (!r.ok) throw new Error(reasonText(r.reason));
+// 读一个组合包文件夹；不能用于程序版本 app 时抛出异常
+export function readPack(dir: string, app: string): PackSource {
+  const r = loadPackage(dir, app);
+  if (!r.ok) throw new Error(reasonText(r.reason, app));
   if (!r.pack) throw new Error(`${dir} 里没有 ${PACK_FILE}`);
   return { pack: r.pack.manifest, members: r.items.map(item => ({ folder: path.basename(item.dir), manifest: item.manifest })) };
 }
@@ -86,14 +86,14 @@ export interface ComponentSource {
 }
 
 // 扫描 dir 下的各文件夹，返回组件 id → 源文件夹：带 component.json 的是一个组件，带 pack.json 的是组合包(它列的每个子文件夹是一个组件)；
-// 有不能使用的抛出异常
-export function componentSources(dir: string): Map<string, ComponentSource> {
+// 有不能用于程序版本 app 的抛出异常
+export function componentSources(dir: string, app: string): Map<string, ComponentSource> {
   const sources = new Map<string, ComponentSource>();
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const at = path.join(dir, e.name);
     if (!e.isDirectory() || !(isPack(at) || fs.existsSync(path.join(at, MANIFEST)))) continue;
-    const r = loadPackage(at);
-    if (!r.ok) throw new Error(`${at}：${reasonText(r.reason)}`);
+    const r = loadPackage(at, app);
+    if (!r.ok) throw new Error(`${at}：${reasonText(r.reason, app)}`);
     for (const item of r.items) sources.set(item.manifest.id, { dir: item.dir, manifest: item.manifest, ...(r.pack ? { pack: at } : {}) });
   }
   return sources;
@@ -163,29 +163,29 @@ function packNpm(dir: string, files: readonly string[], pkg: Package, version: s
 }
 
 // 把一个组合包文件夹打成 npm 包放进 dest：各组件的子文件夹里不带 src/、node_modules/ 和 package.json
-function packPack(dir: string, dest: string): string {
-  const source = readPack(dir);
+function packPack(dir: string, app: string, dest: string): string {
+  const source = readPack(dir, app);
   const missing = source.members.flatMap(m => missingFiles(m.manifest, path.join(dir, m.folder)).map(text => `${m.folder}：${text}`));
   if (missing.length) throw new Error(missing.join('；'));
-  const pkg = packPackageOf(ownPackage(dir), path.basename(dir), source, packFiles(dir, source.pack), packCode(dir, source.members), appVersion());
+  const pkg = packPackageOf(ownPackage(dir), path.basename(dir), source, packFiles(dir, source.pack), packCode(dir, source.members), app);
   const loose = packFiles(dir, source.pack).filter(f => !source.pack.components.includes(f));
   const inMembers = source.pack.components.flatMap(folder => fs.readdirSync(path.join(dir, folder)).filter(f => !SKIP.has(f)).map(f => path.join(folder, f)));
   return packNpm(dir, [...loose, ...inMembers], pkg, source.pack.version, dest);
 }
 
-// 打包一个组件文件夹或组合包文件夹(npm = 打成 npm 包)放进 dest，返回生成的文件；包不能使用、组合包不加 npm 时抛出异常
-export function pack(dir: string, npm: boolean, dest = out): string {
+// 打包一个组件文件夹或组合包文件夹(npm = 打成 npm 包)放进 dest，返回生成的文件；包不能用于程序版本 app、组合包不加 npm 时抛出异常
+export function pack(dir: string, npm: boolean, app: string, dest: string): string {
   if (isPack(dir)) {
     if (!npm) throw new Error('组合包不能打成 zip，加 --npm 打成 npm 包');
-    return packPack(dir, dest);
+    return packPack(dir, app, dest);
   }
-  const r = loadSingle(dir);
-  if (!r.ok) throw new Error(reasonText(r.reason));
+  const r = loadSingle(dir, app);
+  if (!r.ok) throw new Error(reasonText(r.reason, app));
   const [{ manifest }] = r.items;
   const missing = missingFiles(manifest, dir);
   if (missing.length) throw new Error(missing.join('；'));
   const files = fs.readdirSync(dir).filter(f => !SKIP.has(f));
-  if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dir, files), appVersion()), manifest.version, dest);
+  if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dir, files), app), manifest.version, dest);
   const file = path.join(dest, `${manifest.id}.zip`);
   fs.rmSync(file, { force: true });
   execFileSync(systemProgram('tar.exe'), ['-a', '-c', '-f', file, '-C', dir, ...files]);
@@ -201,7 +201,7 @@ function main(args: readonly string[]): number {
   let failed = false;
   for (const dir of dirs) {
     try {
-      const file = pack(dir, npm);
+      const file = pack(dir, npm, APP_VERSION, out);
       console.log(`${file} (${(fs.statSync(file).size / 1024).toFixed(1)} KB)`);
     } catch (e) {
       console.error(`${dir}：${errorText(e)}`);

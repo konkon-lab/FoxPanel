@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { ManagerDeps } from '../src/main/components/manager.ts';
 import { createIpc, type IpcEvent, type IpcHandler } from '../src/main/ipc.ts';
 import { Senders } from '../src/main/senders.ts';
+import { SDK } from './sdk-fixture.ts';
 
 // 假的子进程：记下发给它的消息；退出由测试用 emit('exit', code) 触发
 export class FakeProcess extends EventEmitter {
@@ -107,11 +108,12 @@ export const system: Pick<ManagerDeps, 'fork' | 'cipher' | 'pickPaths' | 'openPa
   verifyUser: () => Promise.resolve(null),
 };
 
-// 写一个组件文件夹 root/<folder>：清单(默认是带 page 入口、挂进 sidepage 插槽的侧栏页；extra 写了 slot、provides 或 page 是 undefined 时不带默认的 slot)和入口文件
+// 写一个组件文件夹 root/<folder>：清单(默认是带 page 入口、挂进 sidepage 插槽的侧栏页；extra 写了 slot、provides 或 page 是 undefined 时不带默认的 slot；
+// 用作组合包里的组件时 extra 写 sdk: undefined)和入口文件
 export function writeComponent(root: string, id: string, extra: Record<string, unknown> = {}, folder = id): string {
   const dir = path.join(root, folder);
   const slot = 'slot' in extra || 'provides' in extra || ('page' in extra && extra['page'] === undefined) ? {} : { slot: 'sidepage' };
-  const manifest: Record<string, unknown> = { id, ...slot, name: id, version: '1.0.0', author: 'test', license: 'MIT', page: 'page.js', ...extra };
+  const manifest: Record<string, unknown> = { id, ...slot, name: id, version: '1.0.0', author: 'test', license: 'MIT', sdk: SDK, page: 'page.js', ...extra };
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'component.json'), JSON.stringify(manifest));
   for (const k of ['page', 'main', 'window']) {

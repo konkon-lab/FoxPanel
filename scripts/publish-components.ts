@@ -19,7 +19,7 @@ import { systemProgram } from '../src/main/paths.ts';
 import { SDK_PACKAGE } from '../src/shared/market.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 import { fitOf } from '../src/shared/version.ts';
-import { pack } from './pack-component.ts';
+import { APP_VERSION, pack } from './pack-component.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(root, 'dist', 'components');        // 构建好的预装组件
@@ -206,7 +206,7 @@ function publish(list: readonly Bundled[]): Bundled[] {
   fs.mkdirSync(OUT, { recursive: true });
   const done: Bundled[] = [];
   for (const b of list) {
-    const file = pack(b.dir, true, OUT);
+    const file = pack(b.dir, true, APP_VERSION, OUT);
     // npm 在 Windows 上是 npm.cmd，须经 shell 才能执行；经 shell 时整条命令写成一个字符串
     const r = spawnSync(`npm publish ${JSON.stringify(file)} --access public`, { stdio: 'inherit', shell: true });
     if (r.status === 0) done.push(b);

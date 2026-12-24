@@ -27,6 +27,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "version": "1.0.0",
   "author": "yanuo",
   "license": "MIT",
+  "sdk": "^0.5.0-beta.1",
   "provides": ["full-keys"],
   "requires": { "keys": {} },
   "data": "layout.json",
@@ -42,6 +43,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `name` | 是 | 名字：一个字符串，或按界面语言 `{ "zh-Hans", "zh-Hant", "ja", "en", "ko" }`(缺的依次用简体中文、英文、第一个) |
 | `version` | 是 | `x.y.z` |
 | `author` `license` | 是 | |
+| `sdk` | 是 | 适用的程序版本，见「适用的程序版本」。组合包里的组件不写，写在包的 `pack.json` 里 |
 | `description` | | 说明，写法同 `name` |
 | `icon` | | 图标 svg(侧栏页的页签、组件页里显示)，用 `currentColor` 画线条 |
 | `page` | | 面板页面里的代码的入口(ES 模块，见「代码」)：部件和服务组件的页面部分，要和 `slot` 一起写(部件)，或清单有 `provides`(在面板页面里提供服务)。`slot` 和 `provides` 都写时是部件：页面代码只在插槽里加载，别的组件 `requires` 它提供的名字不会把它带进那个组件所在的面板页面。面板的根组件入口写在 `panel.page`，主窗口里的代码写在 `window` |
@@ -65,6 +67,21 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 文件路径都是组件包里的相对路径，不能有 `..`。最外层只认上表里的字段，写了别的字段报错「未知字段 <名字>」。`panel`、`slot`、`skin`、`contributes`、`page`、`media`、`window`、`main`、`provides`、`config` 一样都没写时报「清单无有效内容：panel、slot、skin、contributes、page、media、window、main、provides、config 至少须声明一项」。
 
 所有组件均可停用，停用后造成的功能缺失由用户自行负责。
+
+### 适用的程序版本
+
+`sdk` 是版本范围，按 npm 的写法，写在包根目录的清单里：单个组件写在 `component.json`，组合包写在 `pack.json`，整包只写一次。常用的写法见 [写一个组件](develop.md#适用的程序版本)。
+
+安装、加载和打包组件时先看 `sdk`，再检查清单的其余内容，因此版本不适用时只报版本，不报不认识的字段。不适用的包不能安装，装着的不加载(见 [组件管理](component-manager.md#不能使用的包))：
+
+| 情况 | 结果 |
+|---|---|
+| 范围含当前的程序版本 | 适用。测试版(如 `0.5.0-beta.2`)按版本次序比较 |
+| 范围不含当前的程序版本 | 当前版本低于范围里最低的版本时，程序太旧；其余为程序太新，只适用于更早程序的范围(如 `^0.4.0`)也是 |
+| 没写或留空 | 没有写明适用的程序版本，不能使用 |
+| 不是版本范围，或范围不含任何版本 | 清单错误 |
+| 范围含当前的程序版本，又含 0.5.0-beta.1 之前的，例如 `>=0.4.0`、`*`、`<0.6.0` | 清单错误：那些程序不认识带 `sdk` 的清单 |
+| 组合包里的组件写了 `sdk` | 清单错误，整个包不能使用 |
 
 ### 形式
 
@@ -343,6 +360,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "version": "1.0.0",
   "author": "yanuo",
   "license": "LGPL-3.0-only",
+  "sdk": "^0.5.0-beta.1",
   "requires": { "full-keys": {}, "keyboard": {} },
   "contributes": {
     "keyboard": {
@@ -410,6 +428,7 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
   "version": "1.0.0",
   "author": "me",
   "license": "MIT",
+  "sdk": "^0.5.0-beta.1",
   "components": ["account", "tts", "mt"],
   "main": "account"
 }
@@ -421,12 +440,13 @@ FoxPanel 的面板、面板里的部件(候选栏、输入框、键盘布局、�
 | `description` | | 包的简介，写法同 `name` |
 | `version` | 是 | `x.y.z`；包里每个组件的 `component.json` 要写同一个 `version` |
 | `author` `license` | | 非空字符串 |
+| `sdk` | 是 | 整个包适用的程序版本，写法见「适用的程序版本」；包里各组件的 `component.json` 不写 |
 | `components` | 是 | 各组件所在的子文件夹名，不能为空，顺序是界面上显示的顺序。每项是一段文件夹名(字母或数字开头，后面可以有字母、数字、`.`、`_`、`-`)，不分大小写地不重复 |
 | `main` | | 主组件所在的子文件夹名，要是 `components` 里的一项 |
 
 最外层不认识的字段报错。包里的规则(`src/shared/pack.ts`)：
 
-- 每个子文件夹是一个普通的组件，`component.json` 的写法和单独发布时一样；各组件的 id 互不重复。
+- 每个子文件夹是一个普通的组件，`component.json` 的写法和单独发布时一样，只是不写 `sdk`；各组件的 id 互不重复。
 - 组合包不能嵌套：子文件夹里不能再有 `pack.json`。
 - `pack.json` 或任何一个组件不合格时整个包不合格，一个组件都不加载。
 

@@ -10,6 +10,7 @@ import type { ComponentList } from '../src/shared/public/components.ts';
 import { IPC, PAGE_IPC } from '../src/shared/types.ts';
 import { writeComponent, type FakeProcess } from './comp-helpers.ts';
 import { BOARD, coreRig, DISPLAY, MEDIA, settled, SVC, VOICE, WINDOW, type CoreRig } from './core-rig.ts';
+import { APP } from './sdk-fixture.ts';
 
 const PANEL = 10;   // 第一个面板页面的 webContents 的 id
 
@@ -52,7 +53,7 @@ test('组件进程启动时依次收到应用信息、面板目录、虚拟麦�
   const { sent } = processOf(r);
   assert.deepEqual((sent as ToProcess[]).map(m => m.t), ['info', 'pnList', 'vmState', 'logs', 'load']);
   const [{ info } = assert.fail()] = posted(r, 'info');
-  assert.deepEqual([info.version, info.packaged, info.locale, info.runtime], ['1.2.3', false, 'ja', { startupMs: 1235, gpuVendor: null }]);
+  assert.deepEqual([info.version, info.packaged, info.locale, info.runtime], [APP, false, 'ja', { startupMs: 1235, gpuVendor: null }]);
   assert.deepEqual(info.components.map(c => [c.id, c.serves]), [[BOARD, []], [DISPLAY, ['panels']], [VOICE, []], [SVC, ['svc']]]);
   assert.deepEqual(posted(r, 'pnList')[0]?.panels.map(p => p.id), [BOARD]);
   assert.deepEqual(posted(r, 'load')[0]?.components.map(c => c.id), [DISPLAY, SVC]);

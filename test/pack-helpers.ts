@@ -2,6 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { SDK } from './sdk-fixture.ts';
 
 export interface PackFixture {
   version?: string;                       // 包和各组件的版本，默认 1.0.0
@@ -31,7 +32,7 @@ export function writePack(dir: string, f: PackFixture): string {
   }
   const main = members.find(m => m.id === f.main)?.folder;
   fs.writeFileSync(path.join(dir, 'pack.json'), JSON.stringify({
-    name: 'Pack', version, components: members.map(m => m.folder), ...(main === undefined ? {} : { main }), ...f.pack,
+    name: 'Pack', version, sdk: SDK, components: members.map(m => m.folder), ...(main === undefined ? {} : { main }), ...f.pack,
   }));
   if (f.pkg !== null) fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: f.pkg ?? 'foxpanel-pack-x', version }));
   return dir;

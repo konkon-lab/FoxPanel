@@ -18,6 +18,7 @@
   "version": "1.1.4",
   "author": "yanuo",
   "license": "MIT",
+  "sdk": "^0.5.0-beta.1",
   "requires": { "keyboard": {} },
   "page": "page.js",
   "icon": "icon.svg",

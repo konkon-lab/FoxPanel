@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
+import { APP_VERSION, componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { groupsIn, isGroup } from '../src/shared/groups.ts';
 import { needsOf, wantsOf } from '../src/shared/manifest.ts';
@@ -16,7 +16,7 @@ const PRE = path.resolve(import.meta.dirname, '..', 'components');
 const IME = 'yanuo.ime';
 
 // components/ 下的组件(带清单的文件夹，和组合包里的各组件)：id → 源文件夹和清单
-const sources = componentSources(PRE);
+const sources = componentSources(PRE, APP_VERSION);
 // components/ 下的组件：id → 清单
 const folders = new Map([...sources].map(([id, source]) => [id, source.manifest] as const));
 // components/ 下的组合包：包文件夹 → 包里各组件的 id(按 pack.json 的顺序)
@@ -52,7 +52,7 @@ test('预装的组合包：百炼和 DeepSeek 各四个组件，包名是组合�
     deepseek: ['yanuo.deepseek', 'yanuo.tts-deepseek', 'yanuo.asr-deepseek', 'yanuo.mt-deepseek'],
   });
   for (const [name, { dir, ids }] of named) {
-    const source = readPack(dir);
+    const source = readPack(dir, APP_VERSION);
     const pkg = ownPackage(dir);
     assert.equal(pkg['name'], `@konkon-lab/foxpanel-pack-${name}`);
     assert.ok(isPackName(pkg['name']), name);

@@ -5,6 +5,7 @@
   "version": "1.0.3",
   "author": "yanuo",
   "license": "MIT",
+  "sdk": "^0.5.0-beta.1",
   "requires": { "t9-keys": {}, "keyboard": {} },
   "contributes": {
     "keyboard": {
