@@ -11,6 +11,7 @@ import { createPlanRunner } from './plan.ts';
 import { addTo, beginLoad, endLoad, newTable, type Entry } from './table.ts';
 import type { LogLevel, Text } from '../shared/public/base.ts';
 import type { CodeComponent } from '../shared/public/fox.ts';
+import type { WindowSettingRow } from '../shared/public/window.ts';
 import { createBus, importPlugin, storageOver, watchWaiting } from '../shared/component-services.ts';
 import { stateRefs } from '../shared/state-refs.ts';
 import { errorText, isObject } from '../shared/util.ts';
@@ -32,11 +33,13 @@ export interface RegisteredSlot extends Entry {
   component: Component;
 }
 
-// 设置页一节里一个组件的内容：自定义内容 + 本组件配置里的这些键(没写 = 全部)；order 是节的顺序，一节里按组件顺序排
+// 设置页一节里一个组件的内容：自定义内容 + 本组件配置里的这些键(没写 = 全部) + 组件自行读写的设置项；
+// order 是节的顺序，一节里按组件顺序排
 export interface RegisteredSettings extends Entry {
   id: string;             // 节 id，同 id 合成一节
   title: Text;
   keys: string[] | null;
+  rows: WindowSettingRow[];
   component: Component | null;
 }
 
@@ -67,6 +70,7 @@ const NOOP = (): void => {};
 const isSlotType = (v: unknown): v is SlotType => (SLOT_TYPES as readonly unknown[]).includes(v);
 const isText = (v: unknown): v is Text => typeof v === 'string' || isObject(v);
 const isComponent = (v: unknown): v is Component => !!v;
+const isRow = (v: unknown): v is WindowSettingRow => isObject(v) && isObject(v['def']) && typeof v['get'] === 'function' && typeof v['set'] === 'function';
 const orderOf = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const areaOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -111,7 +115,8 @@ async function load(c: CodeComponent, index: number): Promise<void> {
       const { id, title, component } = o;
       if (typeof id !== 'string' || !isText(title)) return log('invalid settings registration', 'warn'), NOOP;
       const keys = Array.isArray(o['keys']) ? o['keys'].filter((k): k is string => typeof k === 'string') : null;
-      return settings.add({ id, title, order: orderOf(o['order']), owner: c.id, index, keys, component: isComponent(component) ? markRaw(component) : null });
+      const rows = Array.isArray(o['rows']) ? o['rows'].filter(isRow) : [];
+      return settings.add({ id, title, order: orderOf(o['order']), owner: c.id, index, keys, rows, component: isComponent(component) ? markRaw(component) : null });
     },
   };
   const storage = storageOver(op => fox.storageCall(c.id, op));   // 组件自己的数据，和它在别的运行环境里读写的是同一份

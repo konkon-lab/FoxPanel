@@ -36,7 +36,8 @@ export type {
 } from '../src/shared/public/xr.ts';
 // 主窗口里的组件
 export type {
-  WindowContext, WindowEntry, WindowI18nService, WindowPage, WindowService, WindowServices, WindowSettings, WindowSlot, WindowTable, WindowTableEntry,
+  WindowContext, WindowEntry, WindowI18nService, WindowPage, WindowService, WindowServices, WindowSettingRow, WindowSettings, WindowSlot, WindowTable,
+  WindowTableEntry,
 } from '../src/shared/public/window.ts';
 
 // ---------- 平台的能力约定，任何功能均可使用 ----------

@@ -21,7 +21,8 @@ const B = mod(`export default { name: 'b', async apply(ctx) {
   ctx.window.page({ id: 'home', title: 'B', icon: {}, component: {} });
   ctx.window.page({ id: 'b2', title: 'B2', icon: {}, component: {} });
   w.undoB3 = ctx.window.page({ id: 'b3', title: 'B3', icon: {}, component: {} });
-  ctx.window.settings({ id: 's', title: 'S' });
+  const row = { def: { type: 'toggle', key: 'dark', label: 'Dark', default: false }, get: () => true, set: async () => {} };
+  ctx.window.settings({ id: 's', title: 'S', rows: [row, { ...row, set: null }, { ...row, def: 'dark' }, null] });
 } }`);
 // x.c：有 settings 服务时往设置页登记一节，服务没了随之撤销
 const C = mod(`export default { name: 'c', apply(ctx, config) {
@@ -110,6 +111,10 @@ test('主窗口登记表：两个组件同时加载并争用同一页面 id，�
   assert.deepEqual(slots(), ['layout@x.a']);
   assert.deepEqual(settings(), ['s@x.b', 'general@x.c']);
   assert.deepEqual(logs, ['x.b [warn] page id home is already taken']);
+});
+
+test('主窗口登记表：设置页的登记只接受格式完整的设置项(rows)，未填写时为空', () => {
+  assert.deepEqual(windows.settings.map(s => s.rows.map(r => [r.def.key, r.get()])), [[['dark', true]], []]);
 });
 
 test('主窗口组件的 ctx.storage：读写交给宿主，组件 id 固定为自己的', async () => {

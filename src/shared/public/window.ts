@@ -2,6 +2,7 @@
 
 import type { Context } from 'cordis';
 import type { Locale, LogLevel, Text } from './base.ts';
+import type { SettingDef } from './manifest.ts';
 import type { BusService, ReadStateService, StorageService } from './services.ts';
 
 // 一个主窗口页面：侧栏入口 + 铺满内容区的 Vue 组件
@@ -27,7 +28,15 @@ export interface WindowSettings {
   title: Text;                // 节标题(同 id 取第一个)
   order?: number;             // 节的顺序，小的在上
   keys?: string[];            // 本组件配置里放进这一节的键，不写 = 全部
+  rows?: WindowSettingRow[];  // 值不在组件配置里的设置项，排在配置项之后
   component?: unknown;        // 放在配置项前面的 Vue 组件
+}
+
+// 值不在组件配置里、由登记它的组件读写的一项设置。名字、说明、类型和选项按 def 显示，与清单里的设置项相同
+export interface WindowSettingRow {
+  def: SettingDef;
+  get(): unknown;                      // 当前的值，取自响应式的数据
+  set(value: unknown): Promise<void>;  // 保存界面上改的值；拒绝时，原因显示在说明的位置
 }
 
 // 登记表：一个主窗口组件用 @konkon-lab/foxpanel-window 的 createTable 建，经自己提供的服务交出；别的组件用 ctx.window.add 往里放内容

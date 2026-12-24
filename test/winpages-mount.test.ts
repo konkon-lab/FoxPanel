@@ -65,10 +65,9 @@ export const NModal = defineComponent({
     return () => (props.show ? h('modal', { onClose: () => { emit('update:show', false); } }, slots['default']?.()) : null);
   },
 });
-// 配置项一行用的文字框和控件：各画成一个节点；保存不做任何事
+// 配置项一行用的文字框和控件：各画成一个节点
 export const NInput = defineComponent({ props: { value: String }, render: () => h('input') });
 export const SettingControl = defineComponent({ props: ['owner', 'def', 'value', 'config', 'width'], render: () => h('control') });
-export const setConfig = (): void => undefined;
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -592,9 +591,9 @@ test('设置页的配置项一行：可显示的类型(isDrawable，组件页据
   comps.value = { openComponent: (id: string) => void opened.push(id) } as unknown as WindowComponentsService;
   undo.push(() => { comps.value = null; });
   const SettingRow = await load('../components/window-settings/src/SettingRow.vue');
-  const row = { id: 'a.comp', config: {} } as unknown as ComponentRow;
+  const rowOf = (def: SettingDef): Record<string, unknown> => ({ owner: 'a.comp', def, value: undefined, config: {}, set: () => undefined });
   const shownOf = (def: SettingDef): string[] => {
-    const root = mount(SettingRow, () => ({ row, def }));
+    const root = mount(SettingRow, () => rowOf(def));
     return ['control', 'input', 'button'].filter(tag => byTag(root, tag).length > 0);
   };
   for (const [type, def] of Object.entries(DEFS)) {
@@ -602,7 +601,7 @@ test('设置页的配置项一行：可显示的类型(isDrawable，组件页据
     assert.deepEqual(shownOf(def), [expected], type);
   }
   assert.deepEqual(Object.values(DEFS).filter(isDrawable).map(d => d.type), ['toggle', 'select', 'number', 'text']);
-  const [button] = byTag(mount(SettingRow, () => ({ row, def: DEFS.provider })), 'button');
+  const [button] = byTag(mount(SettingRow, () => rowOf(DEFS.provider)), 'button');
   assert.ok(button);
   fire(button, 'onClick');
   assert.deepEqual(opened, ['a.comp']);

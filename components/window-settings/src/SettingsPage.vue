@@ -1,10 +1,10 @@
-<!-- 设置页：顶部搜索；各组件登记的节(同 id 合成一张卡片，按节顺序)，节里按组件顺序放自定义内容和配置项 -->
+<!-- 设置页：顶部搜索；各组件登记的节(同 id 合成一张卡片，按节顺序)，节里按组件顺序放自定义内容、配置项和组件自行读写的设置项 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { NInput } from 'naive-ui';
 import { Search } from '@lucide/vue';
-import { isVisible, locale, store, textOf, windows } from '@konkon-lab/foxpanel-window';
-import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+import { isVisible, locale, setConfig, store, textOf, windows } from '@konkon-lab/foxpanel-window';
+import type { ComponentRow, SettingDef, WindowSettingRow } from '@konkon-lab/foxpanel-sdk';
 import SettingRow from './SettingRow.vue';
 import { t } from './i18n.ts';
 
@@ -13,6 +13,7 @@ interface Part {
   row: ComponentRow;
   custom: unknown;
   defs: SettingDef[];
+  rows: WindowSettingRow[];
 }
 interface Section {
   id: string;
@@ -34,11 +35,11 @@ const sections = computed<Section[]>(() => {
     let sec = out.find(x => x.id === s.id);
     if (!sec) out.push(sec = { id: s.id, title: tx(s.title), parts: [] });
     const titleHit = hit(sec.title);
-    const defs = row.settings
-      .filter(d => (s.keys === null || s.keys.includes(d.key)) && isVisible(d, row.config))
-      .filter(d => titleHit || hit(tx(d.label), tx(d.description)));
+    const found = (d: SettingDef): boolean => titleHit || hit(tx(d.label), tx(d.description));
+    const defs = row.settings.filter(d => (s.keys === null || s.keys.includes(d.key)) && isVisible(d, row.config) && found(d));
+    const rows = s.rows.filter(r => found(r.def));
     const custom = s.component && titleHit ? s.component : null;
-    if (custom || defs.length) sec.parts.push({ key: `${s.owner}:${sec.parts.length}`, row, custom, defs });
+    if (custom || defs.length || rows.length) sec.parts.push({ key: `${s.owner}:${sec.parts.length}`, row, custom, defs, rows });
   }
   return out.filter(x => x.parts.length);
 });
@@ -55,7 +56,11 @@ const sections = computed<Section[]>(() => {
       <header><h2>{{ s.title }}</h2></header>
       <template v-for="p in s.parts" :key="p.key">
         <component :is="p.custom" v-if="p.custom" />
-        <setting-row v-for="d in p.defs" :key="`${p.row.id}.${d.key}`" :row="p.row" :def="d" />
+        <setting-row
+          v-for="d in p.defs" :key="`${p.row.id}.${d.key}`" :owner="p.row.id" :def="d" :value="p.row.config[d.key]" :config="p.row.config"
+          :set="(v: unknown) => setConfig(p.row.id, d.key, v)"
+        />
+        <setting-row v-for="r in p.rows" :key="`${p.row.id}:${r.def.key}`" :owner="p.row.id" :def="r.def" :value="r.get()" :config="{}" :set="(v: unknown) => r.set(v)" />
       </template>
     </section>
   </main>

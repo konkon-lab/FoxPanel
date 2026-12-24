@@ -158,7 +158,7 @@ declare module '@konkon-lab/foxpanel-sdk' {
 
 主窗口里的代码(清单的 `window` 入口，哪种组件都能写)获得 `WindowContext`：`id`、`config`(不含 secret)、`storage`(本组件的数据，见「ctx.storage」)、`log`、`bus`、`state`(本组件主进程部分的状态，见「ctx.state」)、`window`、`i18n`。主窗口的宿主、各个插槽和预装的页面见 [主窗口](main-window.md)。
 
-`ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`app` 整个窗口上的内容、`layout` 铺满窗口的外壳)；`ctx.window.settings({ id, title, order?, keys?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
+`ctx.window.page` / `ctx.window.slot` 注册页面和插槽(`app` 整个窗口上的内容、`layout` 铺满窗口的外壳)；`ctx.window.settings({ id, title, order?, keys?, rows?, component? })` 把自己的配置登记到设置页的一节(同 id 合成一节；`keys` 不写是全部配置项，登记了的开关、选择、数字、文字项只在设置页改，组件页不显示；`rows` 是值不在组件配置里、由组件用 `get`、`set` 读写的设置项)；`ctx.i18n.define(语言, { 键: 文字 })` 加界面文案，页面里用 `@konkon-lab/foxpanel-window` 的 `t(键, 参数)` 取。
 
 自己的页面里要让别的组件放内容时，建一张登记表经服务交出：
 

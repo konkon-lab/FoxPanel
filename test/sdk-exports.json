@@ -154,6 +154,7 @@
     "WindowPage",
     "WindowService",
     "WindowServices",
+    "WindowSettingRow",
     "WindowSettings",
     "WindowSettingsService",
     "WindowSlot",
