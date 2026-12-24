@@ -9,8 +9,8 @@
 | SteamVR 组件 | `components/steamvr/` | 清单 `provides: ["panels"]`，`process: own`(独占一个组件进程，见 [组件进程](component-process.md))。面板表、交互、指针、手柄输入、布局、状态栏都在这里；不调 OpenVR 和 D3D，不碰面板的帧 |
 | VR 运行时 | `src/xr/`(主进程的一个工作线程) | 和 SteamVR 的连接、每帧调度、设备姿态、悬浮层的合成和贴图、手柄动作、应用登记；组件经 `ctx.xr` 用它(见 [SDK](sdk.md#vr-运行时ctxxr)、[组件进程](component-process.md#vr-运行时)) |
 | 面板页面 | `src/main/panels.ts` | 核心在 Electron 主进程里离屏渲染面板页面；组件把一块面板当作悬浮层的来源时，核心把它的帧直接交给运行时(接口见 [SDK](sdk.md#显示方ctxpanels-和远程服务-panels)) |
-| 面板布局 | `components/_shared/panels/layout.ts`、`calls.ts` | 各显示方共用：布局的状态机(每块面板打开没有、常显、锁、宽度、附着在哪、抬手才显示、位置，总开关收起的那一组，同时显示的上限，出错停用)，显示方设置的收窄，合成远程服务 `panels` 的状态；`calls.ts` 把远程调用的参数收窄成命令再作用到布局上。全是纯函数 |
-| 动作和默认绑定 | `components/steamvr/vr/` | 动作清单和三种手柄的默认绑定(OpenVR 的格式)，运行时读取后和别的组件的合在一起(见「动作和绑定」) |
+| 面板布局 | `components/_shared/panels/layout.ts`、`calls.ts` | 各显示方共用：布局的状态机(每块面板打开没有、常显、锁、宽度、附着在哪、抬手才显示、位置，总开关收起的那一组，同时显示的上限，出错停用)，显示方设置的收窄，合成远程服务 `panels` 的状态；`calls.ts` 把远程调用的参数收窄成命令，布局命令(`LayoutCommand`)作用到布局上，打开绑定界面(`bindings`)由各显示方处理。全是纯函数 |
+| 动作和默认绑定 | `components/steamvr/vr/` | 动作清单和四种手柄(Index、Touch、PICO、Vive)的默认绑定(OpenVR 的格式)，运行时读取后和别的组件的合在一起(见「动作和绑定」) |
 | 指针圆点的图像 | `components/steamvr/pointer.png` | 组件读它、解码后上传给运行时 |
 
 组件的源码：

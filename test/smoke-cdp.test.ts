@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
-import { applyCommand, type PanelsCommand } from '../components/_shared/panels/calls.ts';
+import { applyCommand, type LayoutCommand } from '../components/_shared/panels/calls.ts';
 import { emptyLayout, readSettings, shownSet, withCatalog } from '../components/_shared/panels/layout.ts';
 import { anchorDefault, anchorPose, arrange, glanceShown, ray, rayQuad } from '../components/steamvr/src/geometry.ts';
 import { axis, mul, position, type Mat34 } from '../components/_shared/mat.ts';
@@ -363,7 +363,7 @@ test('窗口方式中收起按钮和总开关各步骤的预期结果：显示�
   }));
   let layout = withCatalog(emptyLayout(false), list);
   // 做一次调用，给出显示着的面板、有没有面板被总开关收起着、各块打开没有
-  const after = (command: PanelsCommand): [string[], boolean, boolean[]] => {
+  const after = (command: LayoutCommand): [string[], boolean, boolean[]] => {
     layout = applyCommand(layout, list, settings, command);
     return [shownSet(layout, settings), layout.stash.length > 0, ids.map(id => layout.panels[id]?.open === true)];
   };

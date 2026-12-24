@@ -5,10 +5,10 @@
 // 远程服务 panels 的登记未生效时(其他显示方生效)不打开任何窗口，状态中视为未连接；生效时按布局打开，转为待命时全部关闭。
 // 只在带环境变量 FOXPANEL_PANELS=1 启动时由宿主加载，不出现在组件列表里。
 
-import type { MainContext, PanelFeed, PanelInfo, Text } from '@konkon-lab/foxpanel-sdk';
+import type { MainContext, PanelFeed, Text } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, serveCalls, type PanelsCommand } from '../../../components/_shared/panels/calls.ts';
 import {
-  dropPanel, emptyLayout, failPanel, PAGE_LINGER_MS, readSettings, retryAll, setOpen, shownSet, viewOf, withCatalog, type Layout,
+  dropPanel, emptyLayout, failPanel, PAGE_LINGER_MS, plainPanels, readSettings, retryAll, setOpen, shownSet, viewOf, withCatalog, type Layout,
 } from '../../../components/_shared/panels/layout.ts';
 
 // 显示方的名字(远程服务 panels 的状态里的 display)
@@ -34,9 +34,7 @@ export interface DisplayContext {
 
 export function mount(ctx: DisplayContext): void {
   const settings = readSettings(ctx.config);
-  // 面板目录中由本显示方显示的面板：不含手柄输入面板，后者仅在 SteamVR 的手柄输入期间显示
-  const panelList = (): PanelInfo[] => ctx.panels.list.filter(p => p.pieces.length === 0);
-  let layout = withCatalog(emptyLayout(false), panelList());
+  let layout = withCatalog(emptyLayout(false), plainPanels(ctx.panels.list));
   const pages = new Map<string, Shown>();       // 面板 id → 它开着的页面
 
   // 关闭一块面板的页面
@@ -49,7 +47,7 @@ export function mount(ctx: DisplayContext): void {
   // 按布局核对后发布状态：该显示的面板开页面或显示窗口；不该显示的隐藏窗口，清单没写 keep 的隐藏满 PAGE_LINGER_MS 关掉页面；
   // 不在目录中的面板关闭页面。登记未生效时关闭全部页面，不打开任何面板
   const sync = (): void => {
-    const list = panelList();
+    const list = plainPanels(ctx.panels.list);
     const active = serving.active;
     const shown = new Set(active ? shownSet(layout, settings) : []);
     for (const [id, page] of [...pages]) {
@@ -98,8 +96,11 @@ export function mount(ctx: DisplayContext): void {
     });
   };
 
-  // 远程服务 panels 的一次调用：作用到布局上
-  const run = (command: PanelsCommand): void => change(applyCommand(layout, panelList(), settings, command));
+  // 远程服务 panels 的一次调用：布局命令作用到布局上；打开绑定界面不支持，记一行日志
+  const run = (command: PanelsCommand): void => {
+    if (command.kind === 'bindings') ctx.log('bindings ignored: the desktop display has no binding page');
+    else change(applyCommand(layout, plainPanels(ctx.panels.list), settings, command));
+  };
 
   const serving = ctx.relay.serve('panels', serveCalls(run));
   // 登记生效：重试出错停用的面板，按布局打开窗口；转为待命：关闭全部窗口
@@ -108,7 +109,7 @@ export function mount(ctx: DisplayContext): void {
     sync();
   });
   ctx.panels.watch(() => {
-    layout = withCatalog(layout, panelList());
+    layout = withCatalog(layout, plainPanels(ctx.panels.list));
     sync();
   });
   ctx.bus.on(REMOVED, id => { if (typeof id === 'string') change(dropPanel(layout, id)); });

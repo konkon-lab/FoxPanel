@@ -212,6 +212,9 @@ export const grabDelayOf = (layout: Layout, options: DisplayOptions, id: string)
 
 // ---------- 目录变化 ----------
 
+// 面板目录中平常显示的面板：不含手柄输入面板(清单声明了 panel.pieces 的)，后者仅在手柄输入期间显示，不进入布局
+export const plainPanels = (list: readonly PanelInfo[]): PanelInfo[] => list.filter(p => p.pieces.length === 0);
+
 // 面板目录变了。新进入目录的面板(上一版目录中不存在)：首次出现的新增记录并视为打开，附着在哪、抬手才显示取清单的值，
 // 清单写附着在手上的锁着；有记录的照记录；
 // 总开关收起着时，打开着的非常显面板放进收起的那一组。
@@ -375,10 +378,11 @@ function forget(layout: Layout, ids: readonly string[]): Layout {
   return { ...layout, panels };
 }
 
-// 到面前：指定 id 时打开该面板(已达显示上限无法打开时不变)并清除其位置；未指定时清除所有显示中面板的位置。
-// 附着在头显或手上的面板位置不动(给了 id 时照样打开)
-export function summon(layout: Layout, settings: DisplaySettings, id?: string): Layout {
-  if (id === undefined) return forget(layout, shownSet(layout, settings));
+// 全部到面前：清除所有显示中面板的位置，附着在头显或手上的除外
+export const summonAll = (layout: Layout, settings: DisplaySettings): Layout => forget(layout, shownSet(layout, settings));
+
+// 一块面板到面前：打开该面板(已达显示上限无法打开时不变)并清除其位置；附着在头显或手上的仍打开，位置保持不变
+export function summon(layout: Layout, settings: DisplaySettings, id: string): Layout {
   const opened = setOpen(layout, settings, id, true);
   return standing(opened, id) ? forget(opened, [id]) : layout;
 }

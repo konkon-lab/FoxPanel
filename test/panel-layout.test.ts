@@ -4,7 +4,7 @@ import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import {
   anchorOf, ANCHORS, DEFAULT_OPTIONS, DEFAULT_SETTINGS, DISPLAY_LIMIT, dropPanel, emptyLayout, errorOf, failPanel, glances, grabDelayOf, HAND_GRAB_DELAY, HAND_METERS,
   isAnchor, isHand, isOpen, lockAll, metersOf, movable, place, quickKey, readLayout, readSettings, reset, retryAll, setOpen, setPanel, shownSet, storedOf, stowAll, summon,
-  toggleAll, viewOf, withCatalog, type DisplaySettings, type DisplayStatus, type Layout, type PanelRecord, type Pose,
+  summonAll, toggleAll, viewOf, withCatalog, type DisplaySettings, type DisplayStatus, type Layout, type PanelRecord, type Pose,
 } from '../components/_shared/panels/layout.ts';
 
 // 面板目录的一项
@@ -502,10 +502,10 @@ test('记录位置、移至面前、重置：移至面前时清除位置(已关�
   const alone = summon(stowed, SET, 'a.clock');
   assert.deepEqual([alone.stash, shown(alone), alone.panels['a.clock']?.pose], [['a.kb', 'a.notes'], ['a.clock'], null]);
   // 全部移至面前：正在显示的均清除位置，未显示的不变
-  const all = summon(setOpen(placed, SET, 'a.clock', false), SET);
+  const all = summonAll(setOpen(placed, SET, 'a.clock', false), SET);
   assert.deepEqual(ALL.map(id => all.panels[id]?.pose), [null, OTHER, null]);
-  assert.equal(summon(all, SET), all);
-  assert.equal(summon(stowed, SET), stowed);
+  assert.equal(summonAll(all, SET), all);
+  assert.equal(summonAll(stowed, SET), stowed);
   // 重置：清除位置和宽度，常显和开关状态不变
   const sized = setPanel(placed, LIST, 'a.kb', { meters: 1.2, pinned: true });
   const back = reset(sized, LIST, 'a.kb');
@@ -773,10 +773,10 @@ test('移至面前不影响附着面板：留在空间中的面板清除位置�
   let layout = mixed();
   for (const id of MIXED_IDS) layout = place(layout, id, id === 'a.clock' ? OTHER : POSE);
   // 全部到面前
-  const all = summon(layout, SET);
+  const all = summonAll(layout, SET);
   assert.deepEqual(MIXED_IDS.map(id => all.panels[id]?.pose), [null, null, POSE, POSE, POSE]);
   // 没有需要调整的空间面板：返回原布局
-  assert.equal(summon(all, SET), all);
+  assert.equal(summonAll(all, SET), all);
   // 指定附着面板：正在显示的不变
   for (const id of ['a.wrist', 'a.hud', 'a.palm']) assert.equal(summon(layout, SET, id), layout, id);
   // 关着的附着面板：打开，位置留着
@@ -788,7 +788,7 @@ test('移至面前不影响附着面板：留在空间中的面板清除位置�
   // 留在空间中的面板附着到头显后同样不变；移回空间后，移至面前恢复正常
   const hung = place(setPanel(layout, MIXED, 'a.kb', { anchor: 'head' }), 'a.kb', OTHER);
   assert.equal(summon(hung, SET, 'a.kb'), hung);
-  assert.deepEqual(summon(hung, SET).panels['a.kb']?.pose, OTHER);
+  assert.deepEqual(summonAll(hung, SET).panels['a.kb']?.pose, OTHER);
   const home = place(setPanel(hung, MIXED, 'a.kb', { anchor: 'world' }), 'a.kb', POSE);
   assert.equal(summon(home, SET, 'a.kb').panels['a.kb']?.pose, null);
 });

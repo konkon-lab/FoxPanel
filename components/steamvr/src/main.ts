@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MainContext, PanelFeed, PanelInfo, Text } from '@konkon-lab/foxpanel-sdk';
 import type { Bitmap } from '../../_shared/bitmap.ts';
-import { readLayout, readSettings, type Layout } from '../../_shared/panels/layout.ts';
+import { plainPanels, readLayout, readSettings, type Layout } from '../../_shared/panels/layout.ts';
 import { errorText, isObject } from '../../_shared/util.ts';
 import { Control, LAYOUT_KEY } from './control.ts';
 import { filterPose } from './geometry.ts';
@@ -52,9 +52,6 @@ export const readPadPanel = (raw: unknown): string => (isObject(raw) && typeof r
 
 // 面板目录中 id 对应的手柄输入面板(清单须声明 panel.pieces)；不存在时为 null
 export const padPanelOf = (list: readonly PanelInfo[], id: string): PanelInfo | null => list.find(p => p.id === id && p.pieces.length > 0) ?? null;
-
-// 面板目录中平常显示的面板：不含手柄输入面板，后者仅在手柄输入期间显示
-export const plainPanels = (list: readonly PanelInfo[]): PanelInfo[] => list.filter(p => p.pieces.length === 0);
 
 // 指针圆点的图像：读 PNG 文件 file 并解码。读取或解码失败时记录一条错误日志并返回 null
 export function readPointer(file: string, read: (file: string) => Uint8Array, log: MainContext['log']): Bitmap | null {

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Caller, PanelInfo } from '@konkon-lab/foxpanel-sdk';
-import { applyCommand, parseCall, readPatch, serveCalls, type PanelsCommand } from '../components/_shared/panels/calls.ts';
+import { applyCommand, parseCall, readPatch, serveCalls, type LayoutCommand, type PanelsCommand } from '../components/_shared/panels/calls.ts';
 import {
-  DEFAULT_SETTINGS, emptyLayout, lockAll, place, reset, setOpen, setPanel, shownSet, summon, toggleAll, withCatalog, type Layout, type Pose,
+  DEFAULT_SETTINGS, emptyLayout, lockAll, place, reset, setOpen, setPanel, shownSet, summon, summonAll, toggleAll, withCatalog, type Layout, type Pose,
 } from '../components/_shared/panels/layout.ts';
 
 const panel = (id: string, patch: Partial<PanelInfo> = {}): PanelInfo => ({
@@ -60,7 +60,7 @@ test('一块面板的可修改项：仅识别常显、锁定、宽度、附着�
 
 test('命令作用于布局：与直接调用状态机各操作的结果一致；无变化时返回原对象', () => {
   const layout = place(withCatalog(emptyLayout(false), LIST), 'a.kb', POSE);
-  const run = (from: Layout, command: PanelsCommand): Layout => applyCommand(from, LIST, SET, command);
+  const run = (from: Layout, command: LayoutCommand): Layout => applyCommand(from, LIST, SET, command);
   assert.deepEqual(run(layout, { kind: 'open', id: 'a.clock', on: false }), setOpen(layout, SET, 'a.clock', false));
   const closed = setOpen(layout, SET, 'a.clock', false);
   assert.deepEqual(run(closed, { kind: 'open', id: 'a.clock', on: true }), setOpen(closed, SET, 'a.clock', true));
@@ -70,7 +70,7 @@ test('命令作用于布局：与直接调用状态机各操作的结果一致�
   // 已关闭的面板随总开关打开，正在显示的保持不变；设置中有快捷位指向它时同样如此
   assert.deepEqual(run(closed, { kind: 'toggleAll' }), layout);
   assert.deepEqual(applyCommand(closed, LIST, { ...SET, quick: [null, 'a.clock'] }, { kind: 'toggleAll' }), layout);
-  assert.deepEqual(run(layout, { kind: 'summon', id: null }), summon(layout, SET));
+  assert.deepEqual(run(layout, { kind: 'summon', id: null }), summonAll(layout, SET));
   assert.equal(run(layout, { kind: 'summon', id: null }).panels['a.kb']?.pose, null);
   assert.deepEqual(run(closed, { kind: 'summon', id: 'a.clock' }), summon(closed, SET, 'a.clock'));
   assert.deepEqual(shownSet(run(closed, { kind: 'summon', id: 'a.clock' }), SET), ['a.kb', 'a.clock']);
@@ -93,12 +93,12 @@ test('命令作用于布局：与直接调用状态机各操作的结果一致�
   for (const command of [
     { kind: 'open', id: 'a.kb', on: true }, { kind: 'open', id: 'a.none', on: false }, { kind: 'summon', id: 'a.none' }, { kind: 'reset', id: 'a.clock' },
     { kind: 'set', id: 'a.none', patch: { pinned: true } }, { kind: 'lockAll', on: false },
-  ] satisfies PanelsCommand[]) assert.equal(run(layout, command), layout, JSON.stringify(command));
+  ] satisfies LayoutCommand[]) assert.equal(run(layout, command), layout, JSON.stringify(command));
 });
 
-test('远程服务 panels 的实现：约定中的方法齐全；各调用收窄为命令后连同调用者一并传递，收窄失败的不传递', () => {
-  const got: [PanelsCommand, string][] = [];
-  const served = serveCalls((command, caller) => { got.push([command, caller.component]); });
+test('远程服务 panels 的实现：约定中的方法齐全；页面和主进程组件的调用均收窄为命令后传递，收窄失败的不传递', () => {
+  const got: PanelsCommand[] = [];
+  const served = serveCalls(command => { got.push(command); });
   assert.deepEqual(Object.keys(served).sort(), ['bindings', 'lockAll', 'open', 'reset', 'set', 'summon', 'toggleAll']);
   served.open(WHO, 'a.kb', false);
   served.open(WHO, 'a.kb');
@@ -114,28 +114,25 @@ test('远程服务 panels 的实现：约定中的方法齐全；各调用收窄
   served.set(WHO, 'a.kb', { anchor: 'right' });
   served.set(WHO, 'a.kb', { anchor: 'elbow' });
   served.set(WHO, 'a.kb', { quick: 1 });
-  served.lockAll({ component: 'a.wrist', where: 'panel' }, true);
+  served.lockAll({ component: 'a.wrist', where: 'process' }, true);
   served.lockAll(WHO, 1);
   served.bindings(WHO);
   assert.deepEqual(got, [
-    [{ kind: 'open', id: 'a.kb', on: false }, 'a.list'],
-    [{ kind: 'toggleAll' }, 'a.list'],
-    [{ kind: 'summon', id: null }, 'a.list'],
-    [{ kind: 'summon', id: 'a.kb' }, 'a.list'],
-    [{ kind: 'reset', id: 'a.kb' }, 'a.list'],
-    [{ kind: 'set', id: 'a.kb', patch: { locked: true } }, 'a.list'],
-    [{ kind: 'set', id: 'a.kb', patch: { glance: true } }, 'a.list'],
-    [{ kind: 'set', id: 'a.kb', patch: { anchor: 'right' } }, 'a.list'],
-    [{ kind: 'lockAll', on: true }, 'a.wrist'],
-    [{ kind: 'bindings' }, 'a.list'],
+    { kind: 'open', id: 'a.kb', on: false },
+    { kind: 'toggleAll' },
+    { kind: 'summon', id: null },
+    { kind: 'summon', id: 'a.kb' },
+    { kind: 'reset', id: 'a.kb' },
+    { kind: 'set', id: 'a.kb', patch: { locked: true } },
+    { kind: 'set', id: 'a.kb', patch: { glance: true } },
+    { kind: 'set', id: 'a.kb', patch: { anchor: 'right' } },
+    { kind: 'lockAll', on: true },
+    { kind: 'bindings' },
   ]);
-  // 打开绑定界面不影响布局
-  const before = withCatalog(emptyLayout(true), LIST);
-  assert.equal(applyCommand(before, LIST, SET, { kind: 'bindings' }), before);
 
   // 作用于布局：一系列调用之后的布局
   let layout = withCatalog(emptyLayout(true), LIST);
-  const live = serveCalls(command => { layout = applyCommand(layout, LIST, SET, command); });
+  const live = serveCalls(command => { if (command.kind !== 'bindings') layout = applyCommand(layout, LIST, SET, command); });
   live.toggleAll(WHO);
   live.set(WHO, 'a.clock', { meters: 3, pinned: true });
   live.open(WHO, 'a.kb', false);

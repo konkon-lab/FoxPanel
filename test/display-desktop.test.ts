@@ -280,6 +280,14 @@ test('开发用的显示方：移至面前：指定 id 时打开该面板，未�
   assert.deepEqual([r.states.length, r.steps.length], [count, 1]);
 });
 
+test('开发用的显示方：打开绑定界面的调用记一行日志，不影响窗口和状态；手柄输入面板不显示', t => {
+  const r = rig(t, [KB, panel('a.pad', { pieces: [{ rect: [0, 0, 100, 100], anchor: 'left', at: [0, 0, 0], meters: 0.1 }] })]);
+  assert.deepEqual([r.steps, r.last().panels.map(p => p.id)], [['a.kb open window'], ['a.kb']]);
+  const count = r.states.length;
+  r.calls.bindings(CALLER);
+  assert.deepEqual([r.states.length, r.steps.length, r.logs], [count, 1, ['info bindings ignored: the desktop display has no binding page']]);
+});
+
 test('开发用的显示方：同时显示的上限和快捷位来自组件的设置；达到上限时再次打开无效，关闭一块后方可打开', t => {
   const ids = ['a.one', 'a.two', 'a.three', 'a.four', 'a.five'];
   const r = rig(t, ids.map(id => panel(id)), { limit: 4, quick1: 'a.two', quick2: 'a.three' });

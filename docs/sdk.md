@@ -725,7 +725,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | `reset(id)` | 回到清单的默认值：附着在哪、抬手才显示、宽度按清单，位置回到默认(留在空间里的按清单的 `spawn` 放到面前，附着的回到那个设备上的默认位置)，锁定按清单的附着对象(在手上的锁着，别的不锁)。常显保持不变 |
 | `set(id, patch)` | 改一块面板，只改给了的项(`PanelPatch`)：`pinned`、`locked`、`meters`(限制在 `minMeters` 和 `maxMeters` 之间)、`anchor`、`glance`。设为常显的面板被总开关收起着时显示出来。`anchor` 变了时位置回到新附着对象的默认位置(`world` 是放到面前)；变成 `left` / `right` 时同时启用抬手显示、锁上，宽度超过 0.3 米的缩到 0.3 米(不小于 `minMeters`)——同一次调用里给了的 `glance`、`locked`、`meters` 按给定值 |
 | `lockAll(on)` | 全局锁 |
-| `bindings()` | 在桌面上打开显示方的手柄按键绑定界面；未连接或显示方没有该界面(开发用的显示方)时不做任何事 |
+| `bindings()` | 在桌面上打开显示方的手柄按键绑定界面；未连接时不执行；显示方没有该界面(开发用的显示方)时只记一行日志 |
 
 - 提供方按 `unknown` 收参数、自行收窄：参数不对、目录里没有这块面板的调用不做任何事。
 - 预装的 SteamVR 组件和开发用的显示方用的是同一个布局状态机(`components/_shared/panels/layout.ts`)和同一份调用的收窄(`calls.ts`)，都是纯函数；SteamVR 组件在连着时把一帧里的调用合成一次，下一帧见效(见 [SteamVR 悬浮面板](steamvr.md))。附着和抬手才显示仅 SteamVR 组件实际生效；开发用的显示方仍记录到布局、出现在状态里、`set` 能改，窗口不随之变化。

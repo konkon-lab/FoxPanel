@@ -3,7 +3,7 @@
 // 远程服务登记是否生效(在同名提供者中排序靠后时处于待命)由此处读取。
 
 import type { ControllerKind, LogLevel, PanelInfo, PanelsCalls, PanelsState, Served, Serving, StorageService, Text } from '@konkon-lab/foxpanel-sdk';
-import { applyCommand, serveCalls, type PanelsCommand } from '../../_shared/panels/calls.ts';
+import { applyCommand, serveCalls, type LayoutCommand } from '../../_shared/panels/calls.ts';
 import {
   dropPanel, failPanel, quickKey, retryAll, storedOf, stowAll, viewOf, withCatalog, type DisplaySettings, type Layout, type StoredLayout,
 } from '../../_shared/panels/layout.ts';
@@ -12,8 +12,8 @@ import { errorText } from '../../_shared/util.ts';
 export const LAYOUT_KEY = 'layout';   // 布局在组件数据里的键
 const SAVE_DELAY_MS = 500;            // 布局变了以后隔这么久(毫秒)存盘；这期间又变了就重新等
 
-// 作用到布局上的命令：远程服务 panels 的调用，加手柄上的快捷位键
-export type BoardCommand = PanelsCommand | { kind: 'quick'; slot: 1 | 2 };
+// 作用到布局上的命令：远程服务 panels 的布局命令，加手柄上的快捷位键
+export type BoardCommand = LayoutCommand | { kind: 'quick'; slot: 1 | 2 };
 
 // 布局、显示方的设置、面板目录：每帧循环读它们，经这里改布局
 export interface Board {
@@ -65,7 +65,7 @@ export class Control implements Board {
     this.settings = deps.settings;
     this.layout = withCatalog(layout, deps.list());
     this.stored = storedOf(this.layout);
-    this.serving = deps.serve(serveCalls(command => this.run(command)));
+    this.serving = deps.serve(serveCalls(command => (command.kind === 'bindings' ? deps.bindings() : this.run(command))));
   }
 
   get list(): readonly PanelInfo[] {
@@ -91,7 +91,6 @@ export class Control implements Board {
 
   // 命令作用到布局上
   run(command: BoardCommand): void {
-    if (command.kind === 'bindings') return this.deps.bindings();
     const { settings } = this;
     this.change(layout => (command.kind === 'quick' ? quickKey(layout, settings, command.slot) : applyCommand(layout, this.list, settings, command)));
     this.settle();
