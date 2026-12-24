@@ -15,8 +15,9 @@ export interface Hearing {
 // 一次识别中，语音输入组件传入的内容
 export interface Listening {
   audio(pcm: Uint8Array<ArrayBuffer>): void;
-  end(): void;      // 语音结束；结果可在此之后产生
-  cancel(): void;   // 取消本次识别
+  // 语音结束；结果可在此之后产生。返回的 promise 在本次识别的工作全部结束时完成，完成之前仍会告知取消；没有返回时不再告知
+  end(): void | Promise<void>;
+  cancel(): void;   // 取消本次识别：尚未进行的工作不必再做
 }
 
 // 什么都不做的 Listening：listen 里调了 failed() 之后返回它
@@ -25,7 +26,7 @@ export const NOT_LISTENING: Listening = { audio: () => undefined, end: () => und
 // 一次识别
 interface Run {
   session: number;              // begin 给的编号
-  listening: Listening | null;  // 接收音频期间由实现提供；listen 返回前、语音结束或作废后为 null
+  listening: Listening | null;  // 接收音频和等待结果期间由实现提供；listen 返回前、全部工作结束或作废后为 null
   over: boolean;                // 作废：结果不发布(已取消或实现自行停止)
 }
 
@@ -33,10 +34,11 @@ interface Run {
 const sessionOf = (raw: unknown): number | null => (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : null);
 
 // 登记成要音频的识别服务(状态的 audio 为真)：每次识别调一次 listen，实现通过 hearing 提交结果，返回的 Listening 接收本次识别的音频、结束和取消。
-// 页面发的调用、编号非安全正整数的调用予以忽略；登记转为待命、组件卸载时取消正在接收音频的识别
+// 页面发的调用、编号非安全正整数的调用予以忽略；登记转为待命时取消正在接收音频的识别，组件卸载时连同等待结果的各次一并取消
 export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => Listening): Serving<RecognizerState> {
   let state: RecognizerState = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
   let recording: Run | null = null;   // 正在接收音频的识别(已 begin、尚未 end)，同时最多一个
+  const waiting = new Set<Run>();     // 等待结果的各次(已 end、实现的工作尚未结束)
   let latest = 0;                     // 最近一次 begin 的编号
   let dropped = 0;                    // 已取消编号的上限：编号不大于它的结果不发布
 
@@ -45,12 +47,21 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
     serving.publish(next);
   };
 
-  // 作废本次识别；正在接收音频时通知实现取消
+  // 仍可取消的各次：等待结果的和正在接收音频的
+  const current = (): Run[] => (recording ? [...waiting, recording] : [...waiting]);
+
+  // 实现与本次识别不再有往来：不再交给它音频，也不再告知结束和取消
+  const release = (run: Run): void => {
+    run.listening = null;
+    if (recording === run) recording = null;
+    waiting.delete(run);
+  };
+
+  // 作废本次识别，并通知实现取消
   const discard = (run: Run): void => {
     run.over = true;
     const listening = run.listening;
-    run.listening = null;
-    if (recording === run) recording = null;
+    release(run);
     listening?.cancel();
   };
 
@@ -58,9 +69,22 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
   const fail = (run: Run): void => {
     if (run.over) return;
     run.over = true;
-    run.listening = null;
-    if (recording === run) recording = null;
+    release(run);
     if (run.session > dropped) publish({ ...state, failed: run.session });
+  };
+
+  // 等待实现完成本次识别余下的工作，期间仍可取消；工作出错按识别失败处理，已作废的一次出错时忽略
+  const wait = async (run: Run, work: Promise<void>): Promise<void> => {
+    waiting.add(run);
+    try {
+      await work;
+    } catch (e) {
+      if (!run.over) {
+        ctx.log(`cannot finish recognizing: ${errorText(e)}`, 'error');
+        fail(run);
+      }
+    }
+    release(run);
   };
 
   const hearingOf = (run: Run): Hearing => ({
@@ -101,21 +125,21 @@ export function serveRecognizer(ctx: MainContext, listen: (hearing: Hearing) => 
     end(raw) {
       const run = recording;
       if (!run || run.session !== sessionOf(raw)) return;
-      const listening = run.listening;
       recording = null;
-      run.listening = null;
-      listening?.end();
+      const work = run.listening?.end();
+      if (work) void wait(run, work);
+      else release(run);
     },
     cancel(raw) {
       const session = sessionOf(raw);
       if (session === null) return;
       dropped = Math.max(dropped, Math.min(session, latest));
-      if (recording && recording.session <= dropped) discard(recording);
+      for (const run of current()) if (run.session <= dropped) discard(run);
     },
   }, 'ignore'));
   // 登记转为待命：选用的是别的识别服务，使用方的取消送不到本组件，自行取消正在接收音频的识别
   serving.watch(active => { if (!active && recording) discard(recording); });
   serving.publish(state);
-  ctx.effect(() => () => { if (recording) discard(recording); });
+  ctx.effect(() => () => current().forEach(discard));
   return serving;
 }

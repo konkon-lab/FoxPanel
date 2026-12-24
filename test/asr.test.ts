@@ -633,7 +633,7 @@ test('语音输入：麦克风无法打开——记录错误，语音输入期�
   assert.deepEqual([asr.bus, asr.calls, asr.tells], [[[MIC, false]], [['b.asr', 'end', FIRST]], [['dictationEnded']]]);
 });
 
-test('语音输入：键盘状态消失(输入法组件停用或停止运行)——关闭麦克风、取消本次识别，其结果此后不采用；非语音输入期间不发送取消', t => {
+test('语音输入：键盘状态消失(输入法组件停用或停止运行)——关闭麦克风、取消本次识别，其结果此后不采用；说完后等待结果的一次同样取消，没有未放弃的识别时不发送取消', t => {
   const asr = ready(t);
   asr.start();
   asr.keyboard({ dictating: true });
@@ -645,12 +645,13 @@ test('语音输入：键盘状态消失(输入法组件停用或停止运行)—
   asr.publish(st(1, FIRST, '取消的那一次', true));
   assert.deepEqual([asr.calls.length, asr.tells, asr.open.length], [1, [], 1]);
 
-  // 已停止且结果尚未产生：键盘状态消失后，该次识别的结果同样不采用
+  // 已停止且结果尚未产生：键盘状态消失后，该次识别同样取消，结果不采用；键盘状态再次为空时没有可取消的
   asr.start();
   asr.stop();
   asr.clear();
   asr.keyboard(null);
-  assert.deepEqual([asr.bus, asr.calls], [[[MIC, false]], []]);
+  asr.keyboard(null);
+  assert.deepEqual([asr.bus, asr.calls], [[[MIC, false], [MIC, false]], [['b.asr', 'cancel', FIRST + 1]]]);
   asr.publish(st(2, FIRST + 1, '键盘没了之后才出的', true));
   assert.deepEqual(asr.tells, []);
   // 键盘恢复后，下一次识别正常进行

@@ -381,7 +381,7 @@ test('DeepSeek 识别服务：end 后立即 begin 时不影响上一段结果：
   assert.equal(asr.usage.length, 3);
 });
 
-test('DeepSeek 识别服务：取消时丢弃已缓存的录音；已经送去识别的那一段照常记用量，结果不发布；组件卸载时同样丢弃缓存的录音', async t => {
+test('DeepSeek 识别服务：录音期间取消、说完后尚未上传时取消、组件卸载，录音均不上传', async t => {
   const sent = fakeFetch(t, () => ({ status: 200, body: '{"text":"你好","duration_ms":1000}' }));
   const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
   asr.begin(1);
@@ -390,21 +390,57 @@ test('DeepSeek 识别服务：取消时丢弃已缓存的录音；已经送去�
   asr.audio(1);
   asr.end(1);
   await settle();
-  assert.deepEqual([sent.length, asr.states], [0, [NO_RESULT]]);
 
-  // 结束说话后取消：请求已进入队列
   asr.begin(2);
   for (let i = 0; i < 10; i++) asr.audio(2);
   asr.end(2);
   asr.cancel(2);
   await settle();
-  assert.deepEqual([sent.length, asr.states, asr.usage.length], [1, [NO_RESULT], 1]);
 
   asr.begin(3);
   for (let i = 0; i < 10; i++) asr.audio(3);
   asr.dispose();
   await settle();
-  assert.equal(sent.length, 1);
+  assert.deepEqual([sent.length, asr.states, asr.usage, asr.logs], [0, [NO_RESULT], [], []]);
+});
+
+test('DeepSeek 识别服务：取消、组件卸载后排队中的录音不上传；已上传的一段不发布结果、仍记用量、出错不记日志，之后的识别不等待它', async t => {
+  const waiting: ((status: number, body: string) => void)[] = [];
+  const sizes: number[] = [];
+  t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit = {}) => new Promise<Response>(resolve => {
+    sizes.push(recorded({ url: '', method: '', headers: {}, body: init.body }) / FRAME_BYTES);
+    waiting.push((status, body) => resolve(new Response(body, { status })));
+  }));
+  const answer = async (status: number, text: string): Promise<void> => {
+    waiting.shift()?.(status, JSON.stringify({ text, duration_ms: 1000 }));
+    await settle();
+  };
+  const asr = mountRecognizer(asrPlugin, {}, EXPOSED);
+  const speak = async (session: number, frames: number): Promise<void> => {
+    asr.begin(session);
+    for (let i = 0; i < frames; i++) asr.audio(session);
+    asr.end(session);
+    await settle();
+  };
+  // 第 1 次正在上传，第 2 次排队；一并取消后第 3 次立即上传
+  await speak(1, 10);
+  await speak(2, 20);
+  asr.cancel(2);
+  await speak(3, 30);
+  assert.deepEqual(sizes, [10, 30]);
+  await answer(200, '第一段');
+  assert.deepEqual([asr.usage.length, asr.states], [1, [NO_RESULT]]);
+  await answer(200, '第三段');
+  assert.deepEqual([asr.usage.length, asr.results()], [2, [[1, 3, '第三段', true]]]);
+
+  // 第 4 次正在上传，第 5 次排队时卸载
+  await speak(4, 40);
+  await speak(5, 50);
+  asr.logs.length = 0;
+  asr.dispose();
+  await settle();
+  await answer(500, '出错');
+  assert.deepEqual([sizes, asr.results().length, asr.logs], [[10, 30, 40], 1, []]);
 });
 
 test('DeepSeek 识别服务：没填密钥(交出来是空串)时照常登记，不录、不发请求，记错误并发布 failed', async t => {

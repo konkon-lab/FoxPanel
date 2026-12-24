@@ -305,7 +305,7 @@ test('调用端：每次识别分配一个编号，音频、结束、取消附�
   const first = port.listen(a.hearing);
   const pcm = new Uint8Array(4);
   first.audio(pcm);
-  first.end();
+  void first.end();
   const b = fakeHearing();
   const second = port.listen(b.hearing);
   assert.deepEqual(l.sent, [{ kind: 'begin', run: 1 }, { kind: 'audio', run: 1, pcm }, { kind: 'end', run: 1 }, { kind: 'begin', run: 2 }]);
@@ -330,7 +330,7 @@ test('调用端：模型无法加载或线程出错时，尚未输出完结果�
     const port = connect(l.link, (text, level = 'info') => { logs.push(`${level} ${text}`); });
     const a = fakeHearing();
     const first = port.listen(a.hearing);
-    first.end();
+    void first.end();
     const b = fakeHearing();
     const second = port.listen(b.hearing);
     breakIt(l);
@@ -342,7 +342,7 @@ test('调用端：模型无法加载或线程出错时，尚未输出完结果�
     assert.equal(logs.length, 1);
     const sent = l.sent.length;
     second.audio(new Uint8Array(2));
-    second.end();
+    void second.end();
     const c = fakeHearing();
     assert.equal(port.listen(c.hearing), NOT_LISTENING);
     assert.equal(c.h.failed, 1);
@@ -370,7 +370,7 @@ test('调用端：线程不可用时给出原因并通知一次；停用线程�
   const l = fakeLink();
   const port = connect(l.link, () => undefined, () => assert.fail('主动停用不通知'));
   const a = fakeHearing();
-  port.listen(a.hearing).end();
+  void port.listen(a.hearing).end();
   port.drop();
   const stopping = port.stop();
   l.reply({ kind: 'text', run: 1, text: '你好', final: true });

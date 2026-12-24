@@ -56,10 +56,10 @@ export default {
       recognizer.tell('end', session);
     };
 
-    // 放弃识别：关闭麦克风，取消进行中的识别，此前各次识别的结果均不采用
+    // 放弃识别：关闭麦克风，取消此前各次识别(包括说话已结束、仍在等待结果的)，其结果均不采用；此前没有未放弃的识别时不发送取消
     const drop = (): void => {
       mic(false);
-      if (on) recognizer.tell('cancel', session);
+      if (session >= floor) recognizer.tell('cancel', session);
       on = false;
       floor = session + 1;
     };

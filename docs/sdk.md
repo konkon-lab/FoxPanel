@@ -476,7 +476,7 @@ ctx.relay.serve('translator', {
 | `begin(session)` | 开始一次识别。上一次还在收音频(没 `end` 过)时，上一次算取消 |
 | `audio(session, pcm)` | 这一次的一帧音频(`Uint8Array`)。编号不是最近 `begin` 的那一次、那一次已 `end` 的予以丢弃。状态的 `audio` 为假时不调 |
 | `end(session)` | 说完了，音频到此为止。停下之后才出结果的实现此时输出全部结果 |
-| `cancel(session)` | 本次及之前的识别均作废：它们的结果从此不发布 |
+| `cancel(session)` | 本次及之前的识别均作废，已经 `end` 的也算：它们的结果从此不发布，排队中的录音不必再识别 |
 
 状态 `RecognizerState`(登记后首先发布状态后方视为可用：还没出过结果时 `audio` 之外的各项是 `0`、空串、`false`)：
 

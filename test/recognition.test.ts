@@ -342,6 +342,83 @@ test('识别服务：登记转为待命时取消正在接收音频的识别，�
   assert.deepEqual(r.logs, []);
 });
 
+// 每次的 end 均返回 promise 的实现：finish、fail 使第 nth 次的 promise 完成、失败
+function asyncRig() {
+  const works: { resolve: () => void; reject: (e: Error) => void }[] = [];
+  const got: string[][] = [];
+  const r = rig((_hearing, nth) => {
+    const calls: string[] = [];
+    got.push(calls);
+    const work = new Promise<void>((resolve, reject) => { works.push({ resolve, reject }); });
+    return {
+      audio: () => undefined,
+      end: () => { calls.push('end'); return work; },
+      cancel: () => { calls.push(`cancel ${nth}`); },
+    };
+  });
+  const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+  return Object.assign(r, {
+    got,
+    finish: (nth: number): Promise<void> => { works[nth - 1]!.resolve(); return settle(); },
+    fail: (nth: number, message: string): Promise<void> => { works[nth - 1]!.reject(new Error(message)); return settle(); },
+  });
+}
+
+test('识别服务：end 返回的 promise 完成之前，取消和组件卸载仍告知该次；完成之后不再告知', async () => {
+  const r = asyncRig();
+  for (const session of [1, 2, 3]) {
+    r.begin(session);
+    r.end(session);
+  }
+  // 之后的 begin、登记转为待命不影响等待结果的各次
+  r.begin(4);
+  r.active(false);
+  assert.deepEqual(r.got, [['end'], ['end'], ['end'], ['cancel 4']]);
+
+  await r.finish(1);
+  r.cancel(2);
+  r.cancel(2);
+  assert.deepEqual(r.got, [['end'], ['end', 'cancel 2'], ['end'], ['cancel 4']]);
+  r.take(2).hearing.text('取消的一次', true);
+  r.take(3).hearing.text('第三次', true);
+  assert.deepEqual(r.results(), [[1, 3, '第三次', true]]);
+
+  r.dispose();
+  assert.deepEqual(r.got[2], ['end', 'cancel 3']);
+  r.take(3).hearing.text('卸载之后的', true);
+  assert.equal(r.results().length, 1);
+});
+
+test('识别服务：end 返回的 promise 失败时记错误并发布 failed；已取消的一次不记', async () => {
+  const r = asyncRig();
+  r.begin(1);
+  r.end(1);
+  await r.fail(1, 'connection lost');
+  assert.deepEqual([r.failed(), r.logs], [1, ['error cannot finish recognizing: connection lost']]);
+  r.begin(2);
+  r.end(2);
+  r.cancel(2);
+  await r.fail(2, 'aborted');
+  assert.deepEqual([r.failed(), r.logs.length], [1, 1]);
+});
+
+test('识别服务：实现在 end 中自行停止、返回的 promise 随后失败时，仅发布 failed，不另记错误，之后的取消不告知', async () => {
+  const got: string[] = [];
+  const r = rig(hearing => ({
+    audio: () => undefined,
+    end: () => {
+      hearing.failed();
+      return Promise.reject(new Error('stopped'));
+    },
+    cancel: () => { got.push('cancel'); },
+  }));
+  r.begin(1);
+  r.end(1);
+  r.cancel(1);
+  await new Promise(resolve => setImmediate(resolve));   // 未处理的失败会使测试进程报错
+  assert.deepEqual([r.failed(), r.logs, got], [1, [], []]);
+});
+
 test('识别服务：组件卸载时取消正在接收音频的识别；已 end 或未在接收音频的不受影响', () => {
   const r = rig();
   r.begin(1);
