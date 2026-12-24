@@ -2,7 +2,7 @@
 
 import type { Context } from 'cordis';
 import type { Locale, LogLevel, Text } from './base.ts';
-import type { BusService, ReadStateService, RelayService, StorageService } from './services.ts';
+import type { BusService, PageRelayService, ReadStateService, StorageService } from './services.ts';
 
 // 组件自己的元素：面板的根组件拿到整个页面的根元素，部件拿到所在插槽里属于自己的子元素。
 // 插槽是根组件页面里带 data-slot 的元素，名字写在清单的 panel.slots 里；清单 slot 写了这个名字的部件组件
@@ -90,7 +90,7 @@ export interface PageServices {
   bus: BusService;
   config: Record<string, unknown>;   // 设置(已补默认值，不含 secret)
   log(text: string, level?: LogLevel): void;   // 写进运行日志；级别默认 info
-  relay: RelayService;       // 只有 use；名字要在本组件清单的 requires 里
+  relay: PageRelayService;   // 名字要在本组件清单的 requires 里
   state: ReadStateService;   // 本组件主进程部分发布的状态
 }
 

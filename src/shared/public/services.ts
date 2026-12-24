@@ -98,14 +98,19 @@ export interface RemoteOptions {
   waitMs?: number;
 }
 
-export interface RelayService {
-  // 使用生效的提供方，用于只用一个的服务；全部提供者都用的服务取到的状态和 provider 一直是 null，调用失败。
-  // options 仅在主进程组件中起作用，页面中的组件传入也会被忽略(页面发的调用都等 15 秒)。
+// 面板页面、画布页面、媒体页面里的组件的 ctx.relay：只能用，不能提供。名字要在这一页某个组件清单的 requires 里，等结果的调用等 15 秒
+export interface PageRelayService {
+  // 使用生效的提供方，用于只用一个的服务；全部提供者都用的服务取到的状态和 provider 一直是 null，调用失败
+  use<N extends keyof RemoteMap>(name: N): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
+}
+
+// 主进程组件的 ctx.relay
+export interface RelayService extends PageRelayService {
   // 同一个组件对同一个名字再取一次时，后一次给的 waitMs 对这个名字起作用，没给时沿用之前给的
   use<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): Remote<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调(页面里调会抛出异常)：这个名字的全部提供方，名字在清单 requires 里写 { "every": true }。options 同 use，和 use 的把手各记各的
+  // 这个名字的全部提供方，名字在清单 requires 里写 { "every": true }。options 同 use，和 use 的把手各记各的
   every<N extends keyof RemoteMap>(name: N, options?: RemoteOptions): RemoteEvery<RemoteMap[N]['state'], RemoteMap[N]['calls']>;
-  // 只有主进程组件能调，清单的 provides 里要有 name。全部提供者都用的服务，登记均生效。
+  // 登记成提供方，清单的 provides 里要有 name。全部提供者都用的服务，登记均生效。
   // 只用一个的服务，同名的提供者有几个在用时，所选用的提供者生效，其余处于待命状态：
   // 用户选用了别的才换；所选用的提供者停用或未登记(加载出错、尚未加载完成)时，其他提供者不替代生效，没有选用记录而在用的不止一个时都不生效。
   // 是否生效通过返回的把手查询(active、watch)

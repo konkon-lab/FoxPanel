@@ -3,7 +3,7 @@
 
 import type { Context, Fiber, Plugin } from 'cordis';
 import type { RelayProvider } from './host-protocol.ts';
-import type { BusService, RelayService, RemoteOptions, Serving, StorageOp, StorageService } from './public/services.ts';
+import type { BusService, RelayService, Remote, RemoteOptions, Serving, StorageOp, StorageService } from './public/services.ts';
 
 // 组件自己的数据：每次读写交给 call(组件进程发消息给宿主，页面走 IPC)
 export function storageOver(call: (op: StorageOp) => Promise<unknown>): StorageService {
@@ -103,8 +103,18 @@ export interface EveryCore {
   tell(component: string, method: string, args: unknown[]): void;              // 不等结果
 }
 
-// 组件的 ctx.relay：use 取这个名字的内核，every 取这个名字全部提供方的内核，serve 登记提供方；
-// 取把手时的选项原样交给 use、every，是否使用由各运行环境决定
+// 用一个远程服务的把手(Remote)，读状态和发调用都经它的内核
+export function remoteOver<S, M>(core: RemoteCore): Remote<S, M> {
+  return {
+    get state() { return core.state() as Readonly<S> | null; },
+    get provider() { return core.provider(); },
+    watch: fn => core.watch(fn as (state: unknown) => void),
+    call: (method, ...args) => core.call(String(method), args as unknown[]) as Promise<never>,
+    tell: (method, ...args) => core.tell(String(method), args as unknown[]),
+  };
+}
+
+// 主进程组件的 ctx.relay：use 取这个名字的内核，every 取这个名字全部提供方的内核，serve 登记提供方；取把手时的选项原样交给 use、every
 export function relayOver(
   use: (name: string, options?: RemoteOptions) => RemoteCore,
   serve: (name: string, impl: Readonly<Record<string, unknown>>) => Serving<unknown>,
@@ -120,16 +130,7 @@ export function relayOver(
         tell: (component, method, ...args) => core.tell(String(component), String(method), args as unknown[]),
       };
     },
-    use(name, options) {
-      const core = use(name, options);
-      return {
-        get state() { return core.state() as never; },
-        get provider() { return core.provider(); },
-        watch: fn => core.watch(fn as (state: unknown) => void),
-        call: (method, ...args) => core.call(String(method), args as unknown[]) as Promise<never>,
-        tell: (method, ...args) => core.tell(String(method), args as unknown[]),
-      };
-    },
+    use: (name, options) => remoteOver(use(name, options)),
     serve: (name, impl) => serve(name, impl as Readonly<Record<string, unknown>>),
   };
 }

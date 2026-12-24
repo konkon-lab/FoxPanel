@@ -27,7 +27,7 @@
 | `src/shared/fault-window.ts` | `FaultWindow`：时间窗内的出错次数，组件进程、VR 运行时的工作线程、VR 通道的段共用 |
 | `src/shared/xr-thread.ts` | VR 运行时的低频控制消息：组件进程和核心之间的(`XrRequest`、`XrToProcess`，并进 `host-protocol.ts` 的两个联合)、主线程和运行时工作线程之间的 |
 | `src/shared/xr-channel.ts`、`xr-codec.ts`、`xr-memory.ts` | VR 通道：一段共享内存的布局和读写、四种消息的编解码、映射和等待的原生部分(含图像段的交接和只读读出) |
-| `src/shared/component-services.ts` | 各运行环境共用的总线、组件数据接口和 `ctx.relay` 的外形(`relayOver`) |
+| `src/shared/component-services.ts` | 各运行环境共用的总线、组件数据接口、使用远程服务的把手(`remoteOver`)和等待服务的日志(`watchWaiting`)，主进程组件的 `ctx.relay` 的外形(`relayOver`) |
 | `src/main/relay.ts` | `ServiceRelay`：远程服务的通道 |
 | `src/main/app.ts` | `AppBridge`：应用信息和主进程组件的通用请求 |
 | `src/main/panels.ts` | `PanelPages`：面板页面和画布页面(按页面 id 持有页面、交帧、保留期) |
@@ -274,7 +274,7 @@
 - 方法名只收字母、数字、下划线、`$` 组成、不以数字开头、最长 64 个字符的。参数只收普通数据：普通对象、数组、基本类型、BigInt、二进制缓冲和它的视图；里面有 Map、Set、Error 之类的对象或循环引用时不转。参数存成 JSON 不超过 64 KB(`ARGS_MAX`，二进制按字节数算)。不合格的调用记一行警告，同一个调用方同一个原因 10 秒一行。
 - 结果不查：核心不看内容、不设大小上限，按结构化克隆原样交回发起方。合成服务把整段音频当结果交回，即经由此方式返回。
 
-页面一侧(IPC `relay:use`、`relay:call`，状态和生效的提供方经 `relay:event` 送到页面)：只有面板页面和媒体页面能调，服务名要在这一页的组件清单 `requires` 里(见 [总体结构](architecture.md#安全边界))；页面只能用生效的那个提供方，不能提供，也不能订阅全部提供方(`ctx.relay.every`、`ctx.relay.serve` 在页面里抛出异常)。订阅时核心马上把当前状态发给它；页面重新加载或关闭时订阅清除。页面能访问一个名字只说明调用送得到提供方：是否接受由提供方根据调用者决定，发送目标、语音输入、翻译和合成服务、识别服务、翻译服务的提供方只收主进程组件发的。
+页面一侧(IPC `relay:use`、`relay:call`，状态和生效的提供方经 `relay:event` 送到页面)：只有面板页面、画布页面和媒体页面能调，服务名要在这一页的组件清单 `requires` 里(见 [总体结构](architecture.md#安全边界))；页面只能用生效的那个提供方，不能提供，也不能订阅全部提供方(页面的 `ctx.relay` 只有 `use`)。订阅时核心马上把当前状态发给它；页面重新加载或关闭时订阅清除。页面能访问一个名字只说明调用送得到提供方：是否接受由提供方根据调用者决定，发送目标、语音输入、翻译和合成服务、识别服务、翻译服务的提供方只收主进程组件发的。
 
 ## 总线、组件数据、日志、状态栏、组件的状态
 

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isReactive, watchEffect } from 'vue';
-import type { Caller, KeyboardState, RelayService } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, CanvasContext, KeyboardState, PageContext, PageRelayService, RelayService } from '@konkon-lab/foxpanel-sdk';
 import { EMPTY_KEYBOARD } from '../components/ime/src/empty.ts';
 import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 
 // 模拟 window.fox：记录订阅和调用；push 模拟宿主推送状态(每次均为新对象)和生效提供方的组件 id
 interface Rig {
-  relay: RelayService;
+  relay: PageRelayService;
   used: [string, boolean][];
   called: unknown[][];                              // 交给宿主的调用，连同传进来的全部参数
   failures: string[];                               // 传给 failed 的内容(「操作: 错误」)
@@ -23,7 +23,7 @@ function rig(): Rig {
   const refuse = new Set<string>();
   const listeners: Parameters<RelayApi['onRelay']>[0][] = [];
   const r: Rig = {
-    relay: undefined as unknown as RelayService, used, called, failures, refuse,
+    relay: undefined as unknown as PageRelayService, used, called, failures, refuse,
     answer: method => `done ${method}`,
     push: (name, state, provider = state === null || state === undefined ? null : 'a.ime') => {
       for (const fn of listeners) fn(name, structuredClone(state), provider as string | null);
@@ -159,16 +159,8 @@ test('页面的远程服务：call 等待宿主返回结果，tell 不等待、�
   assert.equal(refused.state, null);
 });
 
-test('页面的远程服务：页面里的组件不能提供，也不能订阅全部提供方', () => {
-  const r = rig();
-  const impl = {
-    candidateSlice: (_c: Caller) => undefined, act: (_c: Caller) => undefined, insert: (_c: Caller) => undefined,
-    dictated: (_c: Caller) => undefined, dictationEnded: (_c: Caller) => undefined,
-  };
-  assert.throws(() => r.relay.serve('keyboard', impl), /页面里的组件不能提供远程服务/);
-  assert.throws(() => r.relay.every('output'), /页面中的组件仅能使用生效的提供方/);
-  assert.throws(() => r.relay.every('output', { waitMs: 30_000 }), /页面中的组件仅能使用生效的提供方/);
-  assert.deepEqual([r.used, r.called], [[], []]);
+test('页面的远程服务：只有 use，不能提供，也不能订阅全部提供方', () => {
+  assert.deepEqual(Object.keys(rig().relay), ['use']);
 });
 
 test('页面的远程服务：生效的提供方为响应式，宿主推送时随之更新；状态回调执行时读取到的已是新值；非字符串值视为无提供方', async () => {
@@ -201,14 +193,24 @@ test('页面的远程服务：生效的提供方为响应式，宿主推送时�
   assert.deepEqual([remote.provider, r.relay.use('keyboard').provider], ['b.ime', 'b.ime']);
 });
 
-test('页面的远程服务：忽略取得把手时传入的选项，交给宿主的调用不含等待时间', async () => {
+test('页面的远程服务：交给宿主的调用不含等待时间', async () => {
   const r = rig();
-  const remote = r.relay.use('keyboard', { waitMs: 45_000 });
+  const remote = r.relay.use('keyboard');
   assert.equal(await remote.call('insert', 'y'), 'done insert');
   remote.tell('insert', 'x');
   assert.deepEqual(r.called, [['keyboard', 'insert', ['y'], true], ['keyboard', 'insert', ['x'], false]]);
   assert.deepEqual(r.used, [['keyboard', true]]);
 });
+
+// 类型：页面里的 ctx.relay 只有 use(名字)，不收选项
+export function typedPage(page: PageContext, canvas: CanvasContext): void {
+  for (const relay of [page.relay, canvas.relay]) {
+    relay.use('keyboard').tell('insert', 'x');
+    // @ts-expect-error 页面里的 use 没有选项
+    relay.use('keyboard', { waitMs: 30_000 });
+  }
+}
+export const pageMember = (name: keyof PageContext['relay'] | keyof CanvasContext['relay']): 'use' => name;
 
 // 类型：约定好的服务按 RemoteMap 检查方法名和参数
 export function typed(relay: RelayService): void {

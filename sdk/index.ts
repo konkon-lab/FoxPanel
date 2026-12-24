@@ -17,7 +17,7 @@ export type {
 export type { CloseAction, ThemeMode } from '../src/shared/public/fox.ts';
 // 组件数据、总线、组件的状态、远程服务
 export type {
-  BusService, Provided, ReadStateService, RelayService, Remote, RemoteEvery, RemoteMap, RemoteOptions, Served, Serving, StorageService,
+  BusService, PageRelayService, Provided, ReadStateService, RelayService, Remote, RemoteEvery, RemoteMap, RemoteOptions, Served, Serving, StorageService,
 } from '../src/shared/public/services.ts';
 // 面板页面、媒体页面、画布页面里的组件
 export type {

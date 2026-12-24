@@ -1,10 +1,10 @@
-// 面板页面和媒体页面里的远程服务(ctx.relay)：仅能使用生效的提供方，不能提供服务、不能订阅全部提供方，忽略获取把手时的选项。
+// 面板页面、画布页面和媒体页面里的远程服务(ctx.relay)：仅能使用生效的提供方。
 // 每个名字向宿主订阅一次，这一页的组件共用；状态和生效的提供方是 Vue 响应式的，宿主发送新状态时仅对内容变化的字段赋值，
 // 内容没变的字段不触发依赖它的计算和渲染。
 
 import { reactive, shallowRef, toRaw } from 'vue';
-import { relayOver, type RemoteCore } from '../shared/component-services.ts';
-import type { RelayService } from '../shared/public/services.ts';
+import { remoteOver, type RemoteCore } from '../shared/component-services.ts';
+import type { PageRelayService } from '../shared/public/services.ts';
 import type { PageApi } from '../shared/types.ts';
 import { isObject } from '../shared/util.ts';
 
@@ -36,11 +36,12 @@ function patch(target: Record<string, unknown>, next: Record<string, unknown>): 
 }
 
 // failed：订阅或不等结果的调用被宿主拒绝、状态回调抛出异常时调，what 是当时在做的事
-export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) => void): RelayService {
+export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) => void): PageRelayService {
   const remotes = new Map<string, { core: RemoteCore; apply(state: unknown, provider: unknown): void }>();   // 服务名 → 这一页订阅了的远程服务
   fox.onRelay((name, state, provider) => remotes.get(name)?.apply(state, provider));
 
-  const use = (name: string): RemoteCore => {
+  // 一个名字的内核；第一次取时向宿主订阅
+  const coreOf = (name: string): RemoteCore => {
     const had = remotes.get(name);
     if (had) return had.core;
     const box = shallowRef<unknown>(null);   // 状态；是对象时放的是 reactive 对象
@@ -75,9 +76,5 @@ export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) =>
     return core;
   };
 
-  return relayOver(use, () => {
-    throw new Error('页面里的组件不能提供远程服务');
-  }, () => {
-    throw new Error('页面中的组件仅能使用生效的提供方');
-  });
+  return { use: name => remoteOver(coreOf(name)) };
 }
