@@ -513,7 +513,7 @@ test('开发用的显示方：组件停用时取消等着关页面的计时', t 
   assert.deepEqual(r.steps, []);
 });
 
-test('开发用的显示方只给开发用：清单是提供 panels 的服务组件、只有 main，设置是两个快捷位和同时显示的上限；不在预装列表里，安装包不带；带环境变量启动才加载', () => {
+test('开发用的显示方只给开发用：清单是提供 panels 的服务组件、只有 main，设置是两个快捷位和同时显示的上限；不在预装列表里，安装包不带', () => {
   const dir = path.join(ROOT, 'dev', 'display-desktop');
   const m = manifestOf(dir);
   assert.deepEqual([m.id, shapeOf(m).form, m.provides, m.main, m.page, m.window, m.panel, m.process], ['yanuo.display-desktop', 'service', { panels: {} }, 'main.js', undefined, undefined, undefined, undefined]);
@@ -523,10 +523,4 @@ test('开发用的显示方只给开发用：清单是提供 panels 的服务组
   assert.ok(!fs.existsSync(path.join(ROOT, 'components', 'display-desktop')));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { build: { files: string[] } };
   assert.ok(pkg.build.files.includes('!dist/dev/**'));
-  // 构建脚本将 dev/ 下的组件输出到 dist/dev/，不进 dist/components/
-  const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build.ts'), 'utf8');
-  assert.match(build, /buildComponent\(dir, manifest, path\.join\(dist, 'dev', path\.basename\(dir\)\)\)/);
-  // 核心从该文件夹加载，加不加载由环境变量和是否打包决定(src/main/dev.ts，行为见 core.test.ts)
-  const core = fs.readFileSync(path.join(ROOT, 'src', 'main', 'core.ts'), 'utf8');
-  assert.match(core, /devComponents\(platform\.env, packaged, path\.join\(paths\.dist, 'dev', 'display-desktop'\)\)/);
 });

@@ -15,6 +15,8 @@ import {
   ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK, PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT,
   TEXTURE_DIRECTX, TRACKING_OK, matrixOf, type RawPose,
 } from '../src/xr/native/structs.ts';
+import * as structs from '../src/xr/native/structs.ts';
+import { closeOpenVr, openTables, runtimeRunning, useOpenVrDll } from '../src/xr/native/entry.ts';
 import { ENTRY_PROTOS, INTERFACES, PROTOS, type Tables } from '../src/xr/native/protos.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import {
@@ -29,9 +31,6 @@ import { near } from './poses.ts';
 const read = (file: string): string => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // 不含注释的头文件
 const code = withoutComments(read('../vendor/openvr/openvr_capi.h'));
-const structSource = read('../src/xr/native/structs.ts');   // 结构体和常量
-const protoSource = read('../src/xr/native/protos.ts');     // 函数原型
-const entrySource = read('../src/xr/native/entry.ts');      // DLL 入口
 
 const POINTER_BYTES = 8;   // 64 位进程里指针的字节数
 
@@ -233,11 +232,8 @@ function mismatch(h: CType, k: TypeObject): string | null {
   return show(h) === show(kt) ? null : wrong;
 }
 
-// 一条 koffi 声明和头文件里的签名对不上的地方
-function protoProblems(decl: string, want: Signature, convention: string): string[] {
-  const problems: string[] = [];
-  const used = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/.exec(decl)?.[0] ?? '(没写)';
-  if (used !== convention) problems.push(`调用约定应该是 ${convention}，这里是 ${used}`);
+// 一条 koffi 声明的各参数和返回值的类型
+function typesOf(decl: string): { args: TypeObject[]; result: TypeObject } {
   const info = proto(decl).proto;
   assert.ok(info);
   const list: unknown = info.arguments;
@@ -247,6 +243,15 @@ function protoProblems(decl: string, want: Signature, convention: string): strin
     assert.ok(isType(t));
     return t;
   });
+  return { args, result: info.result };
+}
+
+// 一条 koffi 声明和头文件里的签名对不上的地方
+function protoProblems(decl: string, want: Signature, convention: string): string[] {
+  const problems: string[] = [];
+  const used = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/.exec(decl)?.[0] ?? '(没写)';
+  if (used !== convention) problems.push(`调用约定应该是 ${convention}，这里是 ${used}`);
+  const { args, result } = typesOf(decl);
   if (args.length !== want.params.length) problems.push(`参数个数：头文件 ${want.params.length} 个，这里 ${args.length} 个`);
   else {
     want.params.forEach((h, i) => {
@@ -255,7 +260,7 @@ function protoProblems(decl: string, want: Signature, convention: string): strin
       if (why) problems.push(`第 ${i + 1} 个参数：${why}`);
     });
   }
-  const why = mismatch(want.ret, info.result);
+  const why = mismatch(want.ret, result);
   if (why) problems.push(`返回值：${why}`);
   return problems;
 }
@@ -332,17 +337,68 @@ test('函数表：能取的接口各自的版本、方法顺序、原型与 fnta
   }
 });
 
-test('常量：连接时以悬浮窗口应用的类型初始化，探测时以后台应用的类型初始化', () => {
-  assert.match(entrySource, /export function openTables<[\s\S]{0,200}?\binit\(err, APP_OVERLAY, null\);/);
-  assert.match(entrySource, /export function runtimeRunning\(\): boolean \{[\s\S]{0,160}?\binit\(err, APP_BACKGROUND, null\);/);
-  assert.equal(entrySource.match(/\binit\(err, /g)?.length, 2);
+test('入口：探测时以后台应用的类型初始化，连接时以悬浮窗口应用的类型初始化并按接口版本取函数表；初始化成功后才结束，取函数表失败时结束已经做完的初始化', t => {
+  const calls: unknown[][] = [];
+  const env = { installed: true, initError: 0, table: 'table' as unknown };
+  const natives: Readonly<Record<string, (...args: never[]) => unknown>> = {
+    [ENTRY_PROTOS.VR_IsRuntimeInstalled]: () => env.installed,
+    [ENTRY_PROTOS.VR_InitInternal2]: (err: number[], type: number, info: unknown) => {
+      calls.push(['init', type, info]);
+      err[0] = env.initError;
+    },
+    [ENTRY_PROTOS.VR_ShutdownInternal]: () => { calls.push(['shutdown']); },
+    [ENTRY_PROTOS.VR_GetGenericInterface]: (name: string, err: number[]) => {
+      calls.push(['get', name]);
+      err[0] = env.table ? 0 : 105;
+      return env.table;
+    },
+  };
+  const load = t.mock.method(koffi, 'load', () => ({ func: (decl: string) => natives[decl] ?? assert.fail(`未预期的入口函数 ${decl}`) }));
+  const during = (run: () => unknown): [unknown, unknown[][]] => {
+    const result = run();
+    return [result, calls.splice(0)];
+  };
+  const background = ['init', enumValues.get('EVRApplicationType_VRApplication_Background'), null];
+  const overlay = ['init', enumValues.get('EVRApplicationType_VRApplication_Overlay'), null];
+
+  useOpenVrDll('openvr_api.dll');
+  assert.deepEqual(during(runtimeRunning), [true, [background, ['shutdown']]]);
+  env.initError = 121;
+  assert.deepEqual(during(runtimeRunning), [false, [background]]);
+  env.installed = false;
+  assert.deepEqual(during(runtimeRunning), [false, []]);
+
+  assert.throws(() => openTables(['system']), /SteamVR 初始化失败 121/);
+  assert.deepEqual(calls.splice(0), [overlay]);
+  env.initError = 0;
+  const [tables, steps] = during(() => Object.keys(openTables(['system', 'chaperone'])));
+  assert.deepEqual([tables, steps], [['system', 'chaperone'], [overlay, ['get', `FnTable:${IVRSystem_VERSION}`], ['get', `FnTable:${IVRChaperoneSetup_VERSION}`]]]);
+  env.table = null;
+  assert.throws(() => openTables(['system']), new RegExp(`无法获取 ${IVRSystem_VERSION}\\(105\\)`));
+  assert.deepEqual(calls.splice(0), [overlay, ['get', `FnTable:${IVRSystem_VERSION}`], ['shutdown']]);
+  assert.deepEqual(during(closeOpenVr), [undefined, [['shutdown']]]);
+  assert.deepEqual(load.mock.calls.map(c => c.arguments), [['openvr_api.dll']]);
 });
 
-// structs.ts 里用 struct('名字', …) 定义的全部结构体
-const STRUCTS = [...new Set([...structSource.matchAll(/\bstruct\('(\w+)'/g)].map(m => m[1] ?? ''))];
+// 运行时用到的全部结构体：structs.ts 导出的、各原型引用的，和它们成员里的
+const STRUCTS = (() => {
+  const found = new Set<string>();
+  const visit = (type: TypeObject): void => {
+    if (type.ref) visit(type.ref);
+    if (!type.members || found.has(type.name)) return;
+    found.add(type.name);
+    for (const m of Object.values(type.members)) visit(m.type);
+  };
+  for (const value of Object.values(structs)) if (isType(value)) visit(value);
+  for (const decl of [...Object.values(PROTOS).flatMap(group => Object.values<string>(group)), ...Object.values(ENTRY_PROTOS)]) {
+    const { args, result } = typesOf(decl);
+    for (const type of [...args, result]) visit(type);
+  }
+  return [...found];
+})();
 
-test('结构体：structs.ts 里定义的都找得到', () => {
-  assert.ok(STRUCTS.length >= 12, `只找到 ${STRUCTS.length} 个`);
+test('结构体：用到的都找得到', () => {
+  assert.equal(STRUCTS.length, 15);
   for (const name of STRUCTS) assert.ok(bodies.has(name), `头文件里没有 ${name}`);
 });
 
@@ -366,9 +422,8 @@ for (const name of STRUCTS) {
 test('原型：带调用约定的声明都在 protos.ts 的 PROTOS 和 ENTRY_PROTOS 里，结构体、入口、函数表、眼睛图像的文件里没有', () => {
   const convention = /\b__(?:stdcall|cdecl|fastcall|thiscall)\b/g;
   const listed = Object.values(PROTOS).flatMap(group => Object.values<string>(group)).length + Object.keys(ENTRY_PROTOS).length;
-  assert.equal(protoSource.match(convention)?.length, listed);
-  const others = [structSource, entrySource, read('../src/xr/native/table.ts'), read('../src/xr/native/eye.ts')];
-  for (const text of others) assert.equal(text.match(convention), null);
+  assert.equal(read('../src/xr/native/protos.ts').match(convention)?.length, listed);
+  for (const file of ['structs.ts', 'entry.ts', 'table.ts', 'eye.ts']) assert.equal(read(`../src/xr/native/${file}`).match(convention), null, file);
 });
 
 for (const [iface, group] of Object.entries(PROTOS)) {

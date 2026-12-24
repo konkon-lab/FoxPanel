@@ -1,5 +1,5 @@
 // 核心的装配(src/main/core.ts)：以假的系统能力创建，检查启动和停止的次序、各部分之间的连接。组件由临时文件夹里的预装组件扫描得出。
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -173,11 +173,25 @@ test('停止：主窗口、媒体页面和组件进程先停，组件进程退�
   assert.equal(r.processes.length, 1);
 });
 
-test('从源码启动且环境变量要求时加载开发用的显示方，由它打开面板页面', async t => {
-  const r = coreRig(t, {}, { env: { [PANELS_ENV]: '1' } });
+// 带环境变量启动，dist/dev/ 里有开发用的显示方 a.dev，各预装组件带 npm 包的 package.json(打包后的程序按它安装)；返回发给组件进程的组件
+async function startWithDevDisplay(t: TestContext, packaged: boolean): Promise<[CoreRig, string[] | undefined]> {
+  const r = coreRig(t, {}, { env: { [PANELS_ENV]: '1' }, packaged });
   writeComponent(path.join(r.dist, 'dev'), 'a.dev', { page: undefined, main: 'main.js', provides: { panels: {} } }, 'display-desktop');
+  for (const id of [BOARD, DISPLAY, VOICE, SVC]) {
+    fs.writeFileSync(path.join(r.dist, 'components', id, 'package.json'), JSON.stringify({ name: `foxpanel-component-${id.replace('.', '-')}`, version: '1.0.0' }));
+  }
   await r.start();
-  assert.deepEqual(posted(r, 'load')[0]?.components.map(c => c.id).sort(), ['a.dev', DISPLAY, SVC].sort());
+  return [r, posted(r, 'load')[0]?.components.map(c => c.id).sort()];
+}
+
+test('打包后的程序不加载开发用的显示方', async t => {
+  const [, loaded] = await startWithDevDisplay(t, true);
+  assert.deepEqual(loaded, [DISPLAY, SVC].sort());
+});
+
+test('从源码启动且环境变量要求时加载开发用的显示方，由它打开面板页面', async t => {
+  const [r, loaded] = await startWithDevDisplay(t, false);
+  assert.deepEqual(loaded, ['a.dev', DISPLAY, SVC].sort());
   openBoard(r);
   assert.equal(r.panels.length, 0);
   say(r, { t: 'pnOpen', component: 'a.dev', id: BOARD, mode: 'window' });

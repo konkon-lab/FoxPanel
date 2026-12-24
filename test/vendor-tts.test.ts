@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import koffi from 'koffi';
+import { qwen } from '../components/tts-local/src/qwen.ts';
 import { dependentsOf, leaksOf, LICENSES, OPTIONS, PATCHES, SOURCES, stampOf, swap, TOOLS } from '../scripts/vendor-tts.ts';
 
 const SHA = /^[0-9a-f]{64}$/;
@@ -25,11 +27,19 @@ test('来源：源码按完整的提交号取，工具和许可证都记着 sha2
   for (const option of ['-DGGML_VULKAN=ON', '-DGGML_NATIVE=OFF', '-DBUILD_SHARED_LIBS=OFF', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded']) assert.ok(OPTIONS.includes(option), option);
 });
 
-test('补丁：引擎版本号中的标记与组件识别的标记一致；换行是 LF', () => {
+test('补丁：换行是 LF', () => {
   const texts = Object.values(PATCHES).map(file => fs.readFileSync(file, 'utf8'));
   for (const text of texts) assert.ok(text.startsWith('diff --git ') && !text.includes('\r'));
-  const wanted = /^const PATCH = '( patch \d+)';/m.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'tts-local', 'src', 'qwen.ts'), 'utf8'))?.[1];
-  assert.ok(wanted && fs.readFileSync(PATCHES.engine, 'utf8').includes(`(\${GIT_DATE})${wanted}\\"`), String(wanted));
+});
+
+test('补丁：组件认出版本号带补丁标记的引擎，不认没有标记的', async t => {
+  const mark = /^\+set\(CONTENT .*\(\$\{GIT_DATE\}\)([^\\]+)\\"/m.exec(fs.readFileSync(PATCHES.engine, 'utf8'))?.[1];
+  assert.ok(mark);
+  const versions: Readonly<Record<string, string>> = { 'patched.dll': `0123abc (2026-12-01)${mark}`, 'plain.dll': '0123abc (2026-12-01)' };
+  t.mock.method(koffi, 'load', (file: string) => ({ func: (name: string) => () => (name === 'qt_version' ? versions[file] : 1) }));
+  // 认出之后核对接口版本，这个引擎没有给出
+  await assert.rejects(qwen('patched.dll')('talker.gguf', 'codec.gguf'), /interface version undefined/);
+  await assert.rejects(qwen('plain.dll')('talker.gguf', 'codec.gguf'), /not the engine this component needs/);
 });
 
 test('用什么构建的：补丁的内容变了就不一样，内容相同时一样', () => {
