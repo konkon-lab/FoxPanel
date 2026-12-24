@@ -15,7 +15,7 @@ import type { HeadAction } from './head-action.ts';
 import { mismatchNotices } from './mismatch.ts';
 import { isOn, lastError, patch, removePack, run, switchPatch } from './ops.ts';
 import { sections as addedSections } from './sections.ts';
-import { openComponent, PAGE, select, selection } from './selection.ts';
+import { openComponent, select, selection } from './selection.ts';
 import { inSettings } from './settings.ts';
 import { writeSecret } from './values.ts';
 import { errorText } from '../../_shared/util.ts';
@@ -89,8 +89,7 @@ function finishLeave(leave: boolean): void {
 async function saveAndLeave(): Promise<void> {
   finishLeave(await save());
 }
-onBeforeUnmount(beforeNavigate((next, proceed) => {
-  if (next.page === PAGE && next.at === props.row.id) return proceed();
+onBeforeUnmount(beforeNavigate((_next, proceed) => {
   if (pendingLeave.value) return;
   if (!unsaved.value && !saving.value) return proceed();
   pendingLeave.value = proceed;
