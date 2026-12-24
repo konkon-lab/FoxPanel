@@ -24,8 +24,8 @@ import { bundledPackageDirs, licensesText, readPackage, unrecorded, type BundleM
 import { componentSources, ownPackage, packageOf, packCode, packFiles, packPackageOf, readPack, SKIP } from './pack-component.ts';
 import { entryProblems, hostImports } from './component-entries.ts';
 import { ENTRY_NAMES, type EntryName } from '../src/shared/entries.ts';
-import { parseManifest } from '../src/shared/manifest.ts';
-import { hasCode, readManifest } from '../src/main/components/package.ts';
+import type { Manifest } from '../src/shared/public/manifest.ts';
+import { hasCode, loadSingle } from '../src/main/components/package.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -135,11 +135,10 @@ async function buildWorker(entry: string, outfile: string): Promise<BundleMeta> 
   return meta;
 }
 
-// 一个组件：src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)，SKIP 里的不进产物；
+// 一个组件：源文件夹 dir 的 src/ 里的各入口各打一个文件，其余文件原样复制(布局、皮肤、语言这些数据组件没有 src/)，SKIP 里的不进产物；
 // 入口和清单不符时抛出异常(entryProblems)
-async function buildComponent(dir: string, dest: string): Promise<BundleMeta[]> {
-  const r = readManifest(dir);
-  const problems = r.ok ? entryProblems(r.manifest, dir) : r.errors;
+async function buildComponent(dir: string, manifest: Manifest, dest: string): Promise<BundleMeta[]> {
+  const problems = entryProblems(manifest, dir);
   if (problems.length) throw new Error(`${dir}：${problems.join('；')}`);
   const entry = (name: EntryName): string => path.join(dir, 'src', `${name}.ts`);
   const has = (name: EntryName): boolean => fs.existsSync(entry(name));
@@ -164,9 +163,9 @@ async function buildComponent(dir: string, dest: string): Promise<BundleMeta[]> 
 // 一个预装的组合包：pack.json 列的每个组件打到 dest 下同名的子文件夹，根目录的文件原样复制，再写包的 package.json。
 // pack.json 或任一个组件不合格(含组件的版本和包的不一样)时抛出异常
 async function buildPack(dir: string, dest: string): Promise<BundleMeta[]> {
-  const { pack } = readPack(dir);
+  const { pack, members } = readPack(dir);
   const metas: BundleMeta[] = [];
-  for (const folder of pack.components) metas.push(...await buildComponent(path.join(dir, folder), path.join(dest, folder)));
+  for (const { folder, manifest } of members) metas.push(...await buildComponent(path.join(dir, folder), manifest, path.join(dest, folder)));
   for (const file of packFiles(dir, pack)) {
     if (!pack.components.includes(file)) fs.copyFileSync(path.join(dir, file), path.join(dest, file));
   }
@@ -178,10 +177,11 @@ async function buildPack(dir: string, dest: string): Promise<BundleMeta[]> {
 
 // 预装组件的构建产物里放 npm 包的 package.json：包名取自组件文件夹中 package.json 的名称，其余按清单生成
 function writePackage(dir: string, dest: string): void {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dest, 'component.json'), 'utf8')));
-  if (!r.ok) throw new Error(`${dir}：${r.errors.join('；')}`);
+  const built = loadSingle(dest);
+  if (!built.ok) throw new Error(`${dir}：${built.errors.join('；')}`);
+  const [{ manifest }] = built.items;
   const files = fs.readdirSync(dest).filter(f => !SKIP.has(f)).sort();
-  const pkg = packageOf(ownPackage(dir), r.manifest, files, hasCode(r.manifest, dest, files), APP_VERSION);
+  const pkg = packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dest, files), APP_VERSION);
   fs.writeFileSync(path.join(dest, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 }
 
@@ -196,10 +196,10 @@ async function buildComponents(): Promise<BundleMeta[]> {
   for (const id of ids) {
     const source = sources.get(id);
     if (!source) throw new Error(`预装列表里的 ${id} 在 components/ 下没有`);
-    const { dir, pack } = source;
+    const { dir, manifest, pack } = source;
     if (pack === undefined) {
       jobs.push(async () => {
-        const metas = await buildComponent(dir, path.join(out, id));
+        const metas = await buildComponent(dir, manifest, path.join(out, id));
         writePackage(dir, path.join(out, id));
         return metas;
       });
@@ -218,9 +218,8 @@ async function buildComponents(): Promise<BundleMeta[]> {
 
 // 开发用的组件：dev/ 下每个带清单的文件夹都打包；不进安装包，打包记录不用
 async function buildDevComponents(): Promise<void> {
-  const src = path.join(root, 'dev');
-  const names = fs.readdirSync(src).filter(name => fs.existsSync(path.join(src, name, 'component.json')));
-  await Promise.all(names.map(name => buildComponent(path.join(src, name), path.join(dist, 'dev', name))));
+  const sources = [...componentSources(path.join(root, 'dev')).values()];
+  await Promise.all(sources.map(({ dir, manifest }) => buildComponent(dir, manifest, path.join(dist, 'dev', path.basename(dir)))));
 }
 
 // 共享库文件：Vue 运行时(浏览器 ESM)原样复制；Cordis、Naive UI、Lucide 图标各自连同依赖打成一个文件；

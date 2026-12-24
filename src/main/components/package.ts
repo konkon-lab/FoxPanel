@@ -20,9 +20,13 @@ export interface ComponentContent {
 }
 
 // 从一个包文件夹读取的内容：一个组件，或组合包里的全部组件(按 pack.json 的顺序)
-export interface PackageContent {
+export interface SingleContent {
+  items: [ComponentContent];
+  pack: null;
+}
+export interface PackContent {
   items: ComponentContent[];
-  pack: { manifest: PackManifest; main: string | null } | null;   // 组合包的 pack.json 和主组件的 id；不是组合包时为 null
+  pack: { manifest: PackManifest; main: string | null };   // pack.json 的内容和主组件的 id
 }
 
 // 包文件夹的来源(各来源的优先级见 ComponentStore.scan)
@@ -44,7 +48,8 @@ interface Failed {
   errors: string[];
 }
 
-export type LoadedPackage = ({ ok: true } & PackageContent) | Failed;
+export type LoadedSingle = ({ ok: true } & SingleContent) | Failed;
+export type LoadedPackage = LoadedSingle | ({ ok: true } & PackContent);
 
 // 是否为只在这次运行加载的组件：不能停用、不能选用，不出现在组件列表里
 export const isSession = (c: Installed): boolean => c.source.kind === 'session';
@@ -53,7 +58,6 @@ export const isSession = (c: Installed): boolean => c.source.kind === 'session';
 export const withoutSession = (list: readonly Installed[]): Installed[] => list.filter(c => !isSession(c));
 
 export const MANIFEST = 'component.json';
-export const NO_PACK_HERE = '暂不支持以 zip 安装组合包';
 
 // 一个 JSON 文件的内容；无法读取时为 undefined
 function readJson(file: string): unknown {
@@ -142,54 +146,51 @@ export function fileRefs(m: Manifest): [field: string, file: string][] {
 export const missingFiles = (m: Manifest, dir: string): string[] =>
   fileRefs(m).flatMap(([field, file]) => (fs.existsSync(path.join(dir, file)) ? [] : [`${field} 指向的 ${file} 不在包里`]));
 
-// 读一个组件文件夹的清单；不合格时返回错误
-export function readManifest(dir: string): { ok: true; manifest: Manifest } | Failed {
-  let raw: unknown;
+// dir 里的一个 JSON 文件；无法读取时返回错误
+function readFile(dir: string, name: string): { ok: true; raw: unknown } | Failed {
   try {
-    raw = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8'));
+    return { ok: true, raw: JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) };
   } catch (e) {
-    return { ok: false, errors: [`无法读取 ${MANIFEST}：${errorText(e)}`] };
+    return { ok: false, errors: [`无法读取 ${name}：${errorText(e)}`] };
   }
-  return parseManifest(raw);
 }
 
-// 读一个组件：清单 + 清单 data 指向的数据文件(须为 JSON)；不合格或文件夹无法读取时返回错误
-export function loadComponent(dir: string): { ok: true; item: ComponentContent } | Failed {
-  const r = readManifest(dir);
-  if (!r.ok) return r;
+// 读一个组件文件夹的清单；不合格时返回错误
+export function readManifest(dir: string): { ok: true; manifest: Manifest } | Failed {
+  const r = readFile(dir, MANIFEST);
+  return r.ok ? parseManifest(r.raw) : r;
+}
+
+// 清单为 manifest 的组件在文件夹 dir 里的内容：是否带代码，清单 data 指向的数据文件(须为 JSON)；文件夹或数据文件无法读取时返回错误
+function contentOf(dir: string, manifest: Manifest): { ok: true; item: ComponentContent } | Failed {
   let code: boolean;
   try {
-    code = hasCode(r.manifest, dir);
+    code = hasCode(manifest, dir);
   } catch (e) {
     return { ok: false, errors: [`无法读取组件文件夹：${errorText(e)}`] };
   }
-  const item: ComponentContent = { dir, manifest: r.manifest, code };
-  if (r.manifest.data) {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(fs.readFileSync(path.join(dir, r.manifest.data), 'utf8'));
-    } catch (e) {
-      return { ok: false, errors: [`无法读取 ${r.manifest.data}：${errorText(e)}`] };
-    }
-    item.data = raw;
+  const item: ComponentContent = { dir, manifest, code };
+  if (manifest.data) {
+    const data = readFile(dir, manifest.data);
+    if (!data.ok) return data;
+    item.data = data.raw;
   }
   return { ok: true, item };
 }
 
-// 读一个包文件夹：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件。
-// 组合包的 pack.json 或任一个组件不合格(见 packMembers)时整包不合格
-export function loadPackage(dir: string): LoadedPackage {
-  if (!isPack(dir)) {
-    const r = loadComponent(dir);
-    return r.ok ? { ok: true, items: [r.item], pack: null } : r;
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(fs.readFileSync(path.join(dir, PACK_FILE), 'utf8'));
-  } catch (e) {
-    return { ok: false, errors: [`无法读取 ${PACK_FILE}：${errorText(e)}`] };
-  }
-  const parsed = parsePack(raw);
+// 读一个单个组件的包文件夹
+function loadComponent(dir: string): LoadedSingle {
+  const r = readManifest(dir);
+  if (!r.ok) return r;
+  const content = contentOf(dir, r.manifest);
+  return content.ok ? { ok: true, items: [content.item], pack: null } : content;
+}
+
+// 读一个组合包文件夹：pack.json 或任一个组件不合格(见 packMembers)时整包不合格
+function loadPack(dir: string): LoadedPackage {
+  const root = readFile(dir, PACK_FILE);
+  if (!root.ok) return root;
+  const parsed = parsePack(root.raw);
   if (!parsed.ok) return { ok: false, errors: parsed.errors.map(e => `${PACK_FILE}：${e}`) };
   const members = packMembers(parsed.pack, folder => ({
     manifest: readJson(path.join(dir, folder, MANIFEST)), nested: isPack(path.join(dir, folder)),
@@ -197,10 +198,16 @@ export function loadPackage(dir: string): LoadedPackage {
   if (!members.ok) return members;
   const items: ComponentContent[] = [];
   const errors: string[] = [];
-  for (const { folder } of members.members) {
-    const r = loadComponent(path.join(dir, folder));
+  for (const { folder, manifest } of members.members) {
+    const r = contentOf(path.join(dir, folder), manifest);
     if (r.ok) items.push(r.item);
     else errors.push(...r.errors.map(e => `${folder}：${e}`));
   }
   return errors.length ? { ok: false, errors } : { ok: true, items, pack: { manifest: parsed.pack, main: members.main } };
 }
+
+// 读一个包文件夹，各处读包均经此处：根目录有 pack.json 的是组合包，给出包里的全部组件；否则是一个组件
+export const loadPackage = (dir: string): LoadedPackage => (isPack(dir) ? loadPack(dir) : loadComponent(dir));
+
+// 读一个只能放单个组件的包文件夹(以 zip 安装的)；是组合包时返回错误
+export const loadSingle = (dir: string): LoadedSingle => (isPack(dir) ? { ok: false, errors: ['暂不支持以 zip 安装组合包'] } : loadComponent(dir));

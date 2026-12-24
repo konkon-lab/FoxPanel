@@ -10,8 +10,8 @@ import type { PackInfo } from '../../shared/public/components.ts';
 import type { Log } from '../logs.ts';
 import { insideDir } from '../paths.ts';
 import {
-  isPack, loadComponent, loadPackage, NO_PACK_HERE, packDirs, packName, withoutSession,
-  type Installed, type InstallSource, type LoadedPackage, type PackageContent,
+  loadPackage, loadSingle, packDirs, packName, withoutSession,
+  type Installed, type InstallSource, type LoadedPackage, type PackContent,
 } from './package.ts';
 import { readPreinstalled } from './settings.ts';
 
@@ -35,12 +35,11 @@ export interface BrokenPackage {
 
 const NODE_MODULES = 'node_modules';   // 组件目录下 npm 包所在的文件夹
 
-// 读一个只能放单个组件的文件夹；id 有值时组件的 id 须与它一致
-function loadSingle(dir: string, id?: string): LoadedPackage {
-  const r = loadComponent(dir);
-  if (!r.ok) return r;
-  const own = r.item.manifest.id;
-  return id === undefined || own === id ? { ok: true, items: [r.item], pack: null } : { ok: false, errors: [`文件夹名和 id ${own} 不一致`] };
+// 读一个以组件 id 命名的文件夹：里面的组件须为该 id
+function loadNamed(dir: string, id: string): LoadedPackage {
+  const r = loadSingle(dir);
+  const own = r.ok ? r.items[0].manifest.id : id;
+  return own === id ? r : { ok: false, errors: [`文件夹名和 id ${own} 不一致`] };
 }
 
 export class ComponentStore {
@@ -108,7 +107,7 @@ export class ComponentStore {
     const byId = new Map<string, Installed>();
     const bad: BrokenPackage[] = [];
     const held = new Map<string, Installed[]>();
-    const packs: { name: string; pack: NonNullable<PackageContent['pack']>; items: Installed[] }[] = [];
+    const packs: { name: string; pack: PackContent['pack']; items: Installed[] }[] = [];
     // 登记从文件夹 dir 读取的包，返回其中的组件；不合格时记录错误，返回空列表
     const put = (dir: string, source: InstallSource, r: LoadedPackage): Installed[] => {
       if (!r.ok) {
@@ -134,7 +133,7 @@ export class ComponentStore {
     for (const name of fs.readdirSync(this.deps.dir)) {
       const dir = path.join(this.deps.dir, name);
       if (name.startsWith('.') || name === NODE_MODULES || !fs.statSync(dir).isDirectory()) continue;
-      put(dir, { kind: 'zip' }, isPack(dir) ? { ok: false, errors: [NO_PACK_HERE] } : loadSingle(dir, name));
+      put(dir, { kind: 'zip' }, loadNamed(dir, name));
     }
     for (const name of Object.keys(npm)) {
       const dir = path.join(this.deps.dir, NODE_MODULES, ...name.split('/'));
@@ -145,11 +144,11 @@ export class ComponentStore {
       for (const id of this.preinstalledIds()) {
         if (packed.has(id)) continue;
         const dir = path.join(this.deps.preinstalled, id);
-        put(dir, { kind: 'built' }, loadSingle(dir, id));
+        put(dir, { kind: 'built' }, loadNamed(dir, id));
       }
     }
     for (const dir of devDirs) put(dir, { kind: 'dev', root: dir }, loadPackage(dir));
-    for (const dir of this.deps.extra ?? []) put(dir, { kind: 'session' }, loadSingle(dir));
+    for (const dir of this.deps.extra ?? []) put(dir, { kind: 'session' }, loadPackage(dir));
     // 各组合包里未被其他来源覆盖的组件；同一标识读取到多份时信息以后读取的一份为准，组件合并
     const infos = new Map<string, PackInfo>();
     for (const { name, pack, items } of packs) {

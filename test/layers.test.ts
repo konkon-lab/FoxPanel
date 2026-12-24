@@ -1,20 +1,16 @@
 // 五层的依赖方向：预装组件清单里用到的服务，其提供者在下面的层，或在同一层里允许的范围内(归属表和规则在 test/layers.ts)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { componentSources } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
-import { parseManifest, wantsOf } from '../src/shared/manifest.ts';
+import { wantsOf } from '../src/shared/manifest.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 import { FEATURES, placedIds, PLATFORM_EDGES, placeOf, verdict, type Edge } from './layers.ts';
 
 const PRE = path.resolve(import.meta.dirname, '..', 'components');
 
-const manifests: Manifest[] = [...componentSources(PRE).values()].map(({ dir }) => {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-  return r.ok ? r.manifest : assert.fail(`${dir}：${r.errors.join('；')}`);
-});
+const manifests: Manifest[] = [...componentSources(PRE).values()].map(source => source.manifest);
 
 // 清单里用到的服务名：必需的、会用的、提供数据的，和选用组件的设置项要的
 const namesOf = (m: Manifest): string[] => [...new Set([

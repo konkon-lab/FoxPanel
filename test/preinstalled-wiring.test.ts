@@ -5,7 +5,7 @@ import path from 'node:path';
 import { componentSources, ownPackage, readPack } from '../scripts/pack-component.ts';
 import { readPreinstalled } from '../src/main/components/settings.ts';
 import { groupsIn, isGroup } from '../src/shared/groups.ts';
-import { needsOf, parseManifest, wantsOf } from '../src/shared/manifest.ts';
+import { needsOf, wantsOf } from '../src/shared/manifest.ts';
 import { isPackName } from '../src/shared/market.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
 
@@ -15,16 +15,10 @@ import type { Manifest } from '../src/shared/public/manifest.ts';
 const PRE = path.resolve(import.meta.dirname, '..', 'components');
 const IME = 'yanuo.ime';
 
-function manifestIn(dir: string): Manifest {
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, 'component.json'), 'utf8')));
-  if (!r.ok) assert.fail(`${dir}：${r.errors.join('；')}`);
-  return r.manifest;
-}
-
-// components/ 下的组件(带清单的文件夹，和组合包里的各组件)：id → 源文件夹
+// components/ 下的组件(带清单的文件夹，和组合包里的各组件)：id → 源文件夹和清单
 const sources = componentSources(PRE);
 // components/ 下的组件：id → 清单
-const folders = new Map([...sources].map(([id, source]) => [id, manifestIn(source.dir)] as const));
+const folders = new Map([...sources].map(([id, source]) => [id, source.manifest] as const));
 // components/ 下的组合包：包文件夹 → 包里各组件的 id(按 pack.json 的顺序)
 const packs = new Map<string, string[]>();
 for (const [id, source] of sources) {

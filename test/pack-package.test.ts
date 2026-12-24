@@ -84,17 +84,18 @@ test('组合包打包前的检查：组件的版本和包的不一样、子文�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('按文件夹找各组件的源文件夹：带清单的文件夹是一个组件，组合包里列的各子文件夹各是一个组件；别的文件夹不算', () => {
+test('按文件夹找各组件的源文件夹和清单：带清单的文件夹是一个组件，组合包里列的各子文件夹各是一个组件；别的文件夹不算', () => {
   const root = temp();
   const vendor = source(path.join(root, 'vendor'));
   fs.mkdirSync(path.join(root, 'solo'));
   fs.writeFileSync(path.join(root, 'solo', 'component.json'), JSON.stringify({ id: 'test.solo', name: 'Solo', version: '1.0.0', author: 'test', license: 'MIT', skin: 'skin.css' }));
   fs.mkdirSync(path.join(root, '_shared'));
   fs.writeFileSync(path.join(root, 'list.json'), '[]');
-  assert.deepEqual([...componentSources(root)].sort(([a], [b]) => a.localeCompare(b)), [
-    ['test.main', { dir: path.join(vendor, 'main'), pack: vendor }],
-    ['test.solo', { dir: path.join(root, 'solo') }],
-    ['test.tts', { dir: path.join(vendor, 'tts'), pack: vendor }],
+  const found = [...componentSources(root)].map(([id, s]) => [id, s.manifest.id, s.dir, s.pack]).sort(([a], [b]) => String(a).localeCompare(String(b)));
+  assert.deepEqual(found, [
+    ['test.main', 'test.main', path.join(vendor, 'main'), vendor],
+    ['test.solo', 'test.solo', path.join(root, 'solo'), undefined],
+    ['test.tts', 'test.tts', path.join(vendor, 'tts'), vendor],
   ]);
   fs.writeFileSync(path.join(root, 'solo', 'component.json'), '{}');
   assert.throws(() => componentSources(root), /solo/);

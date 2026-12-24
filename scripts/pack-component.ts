@@ -9,11 +9,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseManifest, textOf } from '../src/shared/manifest.ts';
+import { textOf } from '../src/shared/manifest.ts';
 import { KEYWORD, PACK_NAME, PACKAGE_NAME, packSummaryOf, SDK_PACKAGE, summaryOf } from '../src/shared/market.ts';
 import { PACK_FILE, type PackManifest, type PackMember } from '../src/shared/pack.ts';
 import type { Manifest } from '../src/shared/public/manifest.ts';
-import { hasCode, isPack, loadPackage, missingFiles, readManifest } from '../src/main/components/package.ts';
+import { hasCode, isPack, loadPackage, loadSingle, missingFiles } from '../src/main/components/package.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import { errorText, isObject } from '../src/shared/util.ts';
 
@@ -64,31 +64,23 @@ export function packCode(dir: string, members: readonly PackMember[]): Set<strin
   return code;
 }
 
-// components/ 这样的文件夹里每个组件的源文件夹：组件 id → 文件夹，属于组合包的组件附带所在包的文件夹
+// components/ 这样的文件夹里每个组件的源文件夹和清单，属于组合包的组件附带所在包的文件夹
 export interface ComponentSource {
   dir: string;
+  manifest: Manifest;
   pack?: string;
 }
 
-// 扫描 dir 下的各文件夹：带 component.json 的是一个组件，带 pack.json 的是组合包(它列的每个子文件夹是一个组件)；有不合格的抛出异常
+// 扫描 dir 下的各文件夹，返回组件 id → 源文件夹：带 component.json 的是一个组件，带 pack.json 的是组合包(它列的每个子文件夹是一个组件)；
+// 有不合格的抛出异常
 export function componentSources(dir: string): Map<string, ComponentSource> {
   const sources = new Map<string, ComponentSource>();
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!e.isDirectory()) continue;
     const at = path.join(dir, e.name);
-    if (isPack(at)) {
-      let source: PackSource;
-      try {
-        source = readPack(at);
-      } catch (err) {
-        throw new Error(`${at}：${errorText(err)}`, { cause: err });
-      }
-      for (const m of source.members) sources.set(m.manifest.id, { dir: path.join(at, m.folder), pack: at });
-    } else if (fs.existsSync(path.join(at, MANIFEST))) {
-      const r = readManifest(at);
-      if (!r.ok) throw new Error(`${at}：${r.errors.join('；')}`);
-      sources.set(r.manifest.id, { dir: at });
-    }
+    if (!e.isDirectory() || !(isPack(at) || fs.existsSync(path.join(at, MANIFEST)))) continue;
+    const r = loadPackage(at);
+    if (!r.ok) throw new Error(`${at}：${r.errors.join('；')}`);
+    for (const item of r.items) sources.set(item.manifest.id, { dir: item.dir, manifest: item.manifest, ...(r.pack ? { pack: at } : {}) });
   }
   return sources;
 }
@@ -176,13 +168,14 @@ export function pack(dir: string, npm: boolean, dest = out): string {
     if (!npm) throw new Error('组合包不能打成 zip，加 --npm 打成 npm 包');
     return packPack(dir, dest);
   }
-  const r = parseManifest(JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')));
+  const r = loadSingle(dir);
   if (!r.ok) throw new Error(r.errors.join('；'));
-  const missing = missingFiles(r.manifest, dir);
+  const [{ manifest }] = r.items;
+  const missing = missingFiles(manifest, dir);
   if (missing.length) throw new Error(missing.join('；'));
   const files = fs.readdirSync(dir).filter(f => !SKIP.has(f));
-  if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), r.manifest, files, hasCode(r.manifest, dir, files), appVersion()), r.manifest.version, dest);
-  const file = path.join(dest, `${r.manifest.id}.zip`);
+  if (npm) return packNpm(dir, files, packageOf(ownPackage(dir), manifest, files, hasCode(manifest, dir, files), appVersion()), manifest.version, dest);
+  const file = path.join(dest, `${manifest.id}.zip`);
   fs.rmSync(file, { force: true });
   execFileSync(systemProgram('tar.exe'), ['-a', '-c', '-f', file, '-C', dir, ...files]);
   return file;

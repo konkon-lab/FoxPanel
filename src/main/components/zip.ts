@@ -10,9 +10,17 @@ import type { Manifest } from '../../shared/public/manifest.ts';
 import { errorText } from '../../shared/util.ts';
 import type { Log } from '../logs.ts';
 import { systemProgram } from '../paths.ts';
-import { isPack, loadComponent, MANIFEST, missingFiles, NO_PACK_HERE, readManifest } from './package.ts';
+import { isPack, loadSingle, MANIFEST, missingFiles, readManifest } from './package.ts';
 import { Staging } from './staging.ts';
 import type { ComponentStore } from './store.ts';
+
+// 解压出的内容里的包文件夹(带 component.json 或 pack.json)：最外层，或唯一的子文件夹；没有时为 null
+function rootOf(dir: string): string | null {
+  const holds = (at: string): boolean => fs.existsSync(path.join(at, MANIFEST)) || isPack(at);
+  if (holds(dir)) return dir;
+  const [sub, ...more] = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(dir, e.name));
+  return sub !== undefined && !more.length && holds(sub) ? sub : null;
+}
 
 export class ZipComponents {
   private readonly dir: string;   // 组件目录
@@ -42,23 +50,17 @@ export class ZipComponents {
       fs.mkdirSync(tmp, { recursive: true });
       // bsdtar 可解压 zip，不会解压出 .. 和绝对路径
       execFileSync(systemProgram('tar.exe'), ['-xf', zip, '-C', tmp], { windowsHide: true });
-      let root = tmp;
-      if (isPack(root)) throw new Error(NO_PACK_HERE);
-      if (!fs.existsSync(path.join(root, MANIFEST))) {
-        const [sub, ...more] = fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory());
-        if (sub && !more.length && isPack(path.join(root, sub.name))) throw new Error(NO_PACK_HERE);
-        if (!sub || more.length || !fs.existsSync(path.join(root, sub.name, MANIFEST))) throw new Error(`包里没有 ${MANIFEST}`);
-        root = path.join(root, sub.name);
-      }
-      const r = loadComponent(root);
+      const root = rootOf(tmp);
+      if (root === null) throw new Error(`包里没有 ${MANIFEST}`);
+      const r = loadSingle(root);
       if (!r.ok) throw new Error(r.errors.join('；'));
-      const m = r.item.manifest;
+      const [{ manifest: m, code }] = r.items;
       this.refusePacked(m.id);
       const [missing] = missingFiles(m, root);
       if (missing !== undefined) throw new Error(missing);
       const old = readManifest(path.join(this.dir, m.id));
       this.staged = { root, manifest: m };
-      return { ok: true, manifest: m, code: r.item.code, replaces: old.ok ? old.manifest.version : null };
+      return { ok: true, manifest: m, code, replaces: old.ok ? old.manifest.version : null };
     } catch (e) {
       this.discard();
       return { ok: false, error: errorText(e) };

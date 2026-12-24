@@ -12,7 +12,7 @@ import { isPackName } from '../../shared/market.ts';
 import type { Log } from '../logs.ts';
 import { errorText, stringMap } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
-import { loadPackage, packageIds, packDirs, readManifest, readPackage } from './package.ts';
+import { loadPackage, loadSingle, packageIds, packDirs, readPackage } from './package.ts';
 import { Staging } from './staging.ts';
 import type { Yarn } from './yarn.ts';
 
@@ -76,9 +76,10 @@ function bundledUnits(deps: PreinstalledDeps): Unit[] {
   for (const id of deps.ids) {
     if (packed.has(id)) continue;
     const src = path.join(deps.bundled, id);
-    const manifest = readManifest(src);
+    const content = loadSingle(src);
     const pkg = readPackage(src);
-    if (!manifest.ok || manifest.manifest.id !== id || !pkg || isPackName(pkg.name) || pkg.version !== manifest.manifest.version) {
+    const manifest = content.ok ? content.items[0].manifest : null;
+    if (manifest?.id !== id || !pkg || isPackName(pkg.name) || pkg.version !== manifest.version) {
       deps.log('bundled package is invalid', 'error', id);
       continue;
     }

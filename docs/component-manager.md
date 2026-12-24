@@ -59,14 +59,14 @@
 
 扫描按表里的次序读取各来源，优先级从低到高：同一个 id 在几个来源里都有时，取最后读取的一份。不合格的一份不参与，例如构建产物缺失或清单无效时使用已安装的 npm 包。前四种来源的组件走同一套开关、顺序、设置。
 
-每个组件只有一个来源，由扫描写进 `Installed.source`(`package.ts` 的 `InstallSource`)；读取一个包文件夹(`loadPackage`、`loadComponent`)不涉及来源。卸载、移除、列表里的包名和「开发中」均以该字段为准。
+每个组件只有一个来源，由扫描写进 `Installed.source`(`package.ts` 的 `InstallSource`)；读取一个包文件夹(`loadPackage`)不涉及来源。卸载、移除、列表里的包名和「开发中」均以该字段为准。
 
 npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹是一个组件(根目录有 `component.json`)，或一个组合包(根目录有 `pack.json`，见下面「组合包」)；组件目录里的文件夹只能是一个组件。
 
 扫描(`ComponentStore.scan`)：
 
 - `components/` 下名字以 `.` 开头的、`node_modules`、不是文件夹的都跳过；其余每个文件夹读 `component.json`，文件夹名要和清单的 id 一致。带 `pack.json` 的文件夹不加载，记成「暂不支持以 zip 安装组合包」。
-- 包文件夹用 `package.ts` 的 `loadPackage` 读：组合包的 `pack.json` 或任何一个组件不合格时整个包不合格，里面的组件一个都不加载。
+- 包文件夹用 `package.ts` 的 `loadPackage` 读(只能放单个组件的文件夹用 `loadSingle`)：组合包的 `pack.json` 或任何一个组件不合格时整个包不合格，里面的组件一个都不加载。安装 zip、添加开发文件夹、安装预装组件、市场安装之后的复核、构建和打包脚本也用这两个函数读包，合格的标准和错误文字相同。
 - 清单里写了 `data` 的，把数据文件按 JSON 读进来(内容由清单 `renderer` 指定的服务校验，布局 JSON 是按键渲染组件)。
 - 开发文件夹只在开发者模式开着时读。
 - 不合格的写一行错误日志；来源是文件夹、npm 包、开发文件夹的另记进「无法加载」列表(`ComponentStore.broken`：文件夹、名字、错误、来源；推给主窗口的是 `BrokenComponent`，来源只写明是否为开发文件夹)。
