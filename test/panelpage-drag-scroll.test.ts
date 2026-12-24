@@ -1,6 +1,5 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {
   DRAG_START_PX, findScrollBox, moveDrag, scrollAxes, startDrag, watchDrag, type DragEventType, type PressEvent, type ScrollAxes, type ScrollBox,
 } from '../src/panel/drag-scroll.ts';
@@ -185,9 +184,4 @@ test('拖动滚动绑定到页面：非左键按下不计入；移动时左键�
   assert.equal(fire('mousemove', list, 50, 40).prevented, false);
   assert.equal(list.scrollTop, 90);
   assert.equal(fire('click', list, 50, 40).stopped, false);
-});
-
-test('拖动滚动：面板页面入口已启用拖动滚动', () => {
-  const source = fs.readFileSync(new URL('../src/panel/main.ts', import.meta.url), 'utf8');
-  assert.match(source, /^\s*installDragScroll\(\);$/m);
 });

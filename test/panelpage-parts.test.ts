@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { nextTick, ref, watchEffect } from 'vue';
 import { FAILED_CLASS, markFailed, mountParts, noSlotText, partClass, partSize, placeParts, type MarkElement, type PartMount } from '../src/panel/parts.ts';
 import { WAIT_LOG_MS } from '../src/shared/component-services.ts';
@@ -52,9 +50,6 @@ function rig() {
 test('部件的元素的类名：fox-part 加 fox-<插槽名>，面板自己起的插槽名也一样', () => {
   assert.equal(partClass('sidepage'), 'fox-part fox-sidepage');
   assert.equal(partClass('widgets'), 'fox-part fox-widgets');
-  // 宿主建部件的元素时用它
-  const host = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'panel', 'main.ts'), 'utf8');
-  assert.match(host, /el\.className = partClass\(slot\);/);
 });
 
 test('挂载部件：插槽元素初始即存在时全部挂入并各加载一次，停止监视根组件', () => {

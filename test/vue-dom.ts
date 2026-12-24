@@ -1,10 +1,14 @@
-// 在 node 里挂载 .vue 组件：一套模拟的 DOM(只有 Vue 的运行时和键盘部件用到的部分)，和把 .vue 编译成模块的加载钩子(不处理样式)。
-// Vue 在加载时读取 document：测试文件把这个文件放在第一条导入，组件用 import() 加载。
+// 在 node 里挂载 .vue 组件、运行面板页面和画布页面的宿主：一套模拟的 DOM(只有 Vue 的运行时、键盘部件和页面宿主用到的部分)，
+// 和把 .vue 编译成模块的加载钩子(不处理样式，.css 按空模块加载)。
+// Vue 在加载时读取 document：测试文件把这个文件放在第一条导入，组件和宿主用 import() 加载。
 
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { compileScript, parse } from 'vue/compiler-sfc';
+
+// 正在监视的 MutationObserver
+const observers = new Set<FakeMutationObserver>();
 
 export class FakeNode {
   parentNode: FakeNode | null = null;
@@ -33,11 +37,49 @@ export class FakeNode {
     node.parentNode?.removeChild(node);
     this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, node);
     node.parentNode = this;
+    for (const observer of observers) observer.changed(this);
   }
 
   removeChild(node: FakeNode): void {
     this.childNodes = this.childNodes.filter(n => n !== node);
     node.parentNode = null;
+    for (const observer of observers) observer.changed(this);
+  }
+
+  remove(): void {
+    this.parentNode?.removeChild(this);
+  }
+}
+
+// 监视一个元素之下的节点增减：同一轮里的各次变化在微任务里通知一次
+class FakeMutationObserver {
+  private readonly notify: () => void;
+  private target: FakeNode | null = null;
+  private queued = false;
+
+  constructor(notify: () => void) {
+    this.notify = notify;
+  }
+
+  observe(target: FakeNode): void {
+    this.target = target;
+    observers.add(this);
+  }
+
+  disconnect(): void {
+    observers.delete(this);
+  }
+
+  // at 的子节点有增减
+  changed(at: FakeNode): void {
+    let node: FakeNode | null = at;
+    while (node && node !== this.target) node = node.parentNode;
+    if (!node || this.queued) return;
+    this.queued = true;
+    queueMicrotask(() => {
+      this.queued = false;
+      if (observers.has(this)) this.notify();
+    });
   }
 }
 
@@ -60,8 +102,9 @@ class Target extends FakeNode {
     return this.listeners.get(type)?.size ?? 0;
   }
 
-  fire(type: string): void {
-    for (const fn of [...this.listeners.get(type) ?? []]) fn({ type, target: this, currentTarget: this });
+  // more 是事件的其他成员，可另写 target(事件从里面的元素冒泡而来)
+  fire(type: string, more: object = {}): void {
+    for (const fn of [...this.listeners.get(type) ?? []]) fn({ type, target: this, currentTarget: this, ...more });
   }
 }
 
@@ -80,7 +123,24 @@ export class FakeElement extends Target {
   offsetTop = 0;
   offsetWidth = 0;
   offsetHeight = 0;
-  rect = { left: 0, top: 0 };   // getBoundingClientRect 的结果
+  scrollLeft = 0;
+  scrollTop = 0;
+  scrollWidth = 0;
+  scrollHeight = 0;
+  rect: { left: number; top: number; width?: number; height?: number } = { left: 0, top: 0 };   // getBoundingClientRect 的结果
+  readonly classList = {
+    toggle: (name: string, on: boolean): void => {
+      this.className = [...this.classes.filter(c => c !== name), ...(on ? [name] : [])].join(' ');
+    },
+  };
+  // data- 开头的属性，名字是一个小写单词
+  readonly dataset = new Proxy<Record<string, string | undefined>>({}, {
+    get: (_, name) => this.attrs.get(`data-${String(name)}`),
+    set: (_, name, value) => {
+      this.setAttribute(`data-${String(name)}`, value);
+      return true;
+    },
+  });
 
   constructor(tag: string) {
     super();
@@ -103,7 +163,39 @@ export class FakeElement extends Target {
     if (name === 'style') for (const prop of Object.keys(this.style)) Reflect.deleteProperty(this.style, prop);
   }
 
-  getBoundingClientRect(): { left: number; top: number } {
+  get id(): string {
+    return this.attrs.get('id') ?? '';
+  }
+
+  set id(value: string) {
+    this.setAttribute('id', value);
+  }
+
+  get lang(): string {
+    return this.attrs.get('lang') ?? '';
+  }
+
+  set lang(value: string) {
+    this.setAttribute('lang', value);
+  }
+
+  append(...nodes: FakeNode[]): void {
+    for (const node of nodes) this.insertBefore(node, null);
+  }
+
+  replaceChildren(...nodes: FakeNode[]): void {
+    for (const node of this.childNodes) this.removeChild(node);
+    this.append(...nodes);
+  }
+
+  // 只认「[属性="值"]」这一种选择器
+  querySelector(selector: string): FakeElement | null {
+    const [, name, value] = /^\[([\w-]+)="([^"]*)"\]$/.exec(selector) ?? [];
+    if (name === undefined) throw new Error(`不支持的选择器：${selector}`);
+    return this.all().find(e => e.attrs.get(name) === value) ?? null;
+  }
+
+  getBoundingClientRect(): FakeElement['rect'] {
     return this.rect;
   }
 
@@ -129,7 +221,20 @@ export class FakeElement extends Target {
 class FakeSvg extends FakeElement {}
 
 class FakeDocument extends Target {
+  title = '';
   readonly fonts = new Target();
+  readonly documentElement = new FakeElement('html');
+  readonly head = new FakeElement('head');
+  readonly body = new FakeElement('body');
+
+  constructor() {
+    super();
+    this.documentElement.append(this.head, this.body);
+  }
+
+  getElementById(id: string): FakeElement | null {
+    return this.documentElement.querySelector(`[id="${id}"]`);
+  }
 
   createElement(tag: string): FakeElement {
     return new FakeElement(tag);
@@ -157,7 +262,8 @@ Object.assign(globalThis, {
   Element: FakeElement,
   HTMLElement: FakeElement,
   SVGElement: FakeSvg,
-  getComputedStyle: () => ({ rowGap: '0', paddingLeft: '0', paddingRight: '0', paddingTop: '0', paddingBottom: '0' }),
+  getComputedStyle: (el: FakeElement) => ({ rowGap: '0', paddingLeft: '0', paddingRight: '0', paddingTop: '0', paddingBottom: '0', overflowX: 'visible', overflowY: 'visible', ...el.style }),
+  MutationObserver: FakeMutationObserver,
   ResizeObserver: class {
     observe(): void { /* 大小不变 */ }
     disconnect(): void { /* 没有要停的 */ }
@@ -166,6 +272,7 @@ Object.assign(globalThis, {
 
 registerHooks({
   load(url, context, nextLoad) {
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
     if (!url.endsWith('.vue')) return nextLoad(url, context);
     const file = fileURLToPath(url);
     const { descriptor, errors } = parse(fs.readFileSync(file, 'utf8'), { filename: file });

@@ -101,14 +101,10 @@ test('键盘的约定：@konkon-lab/foxpanel-sdk 再导出 sdk/keyboard.ts 的�
   assert.deepEqual(exported, [...names].sort());
 });
 
-test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，不出现 keys、kb，没有部署提示和缺件提示的文字；没有页面代码的部件交给清单 renderer 写的服务画；没有 src/keyboard 这个目录', () => {
+test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态，不出现 keys、kb，没有部署提示和缺件提示的文字；没有 src/keyboard 这个目录', () => {
   const dir = path.join(ROOT, 'src', 'panel');
-  const files = fs.readdirSync(dir);
-  assert.deepEqual([...files].sort(), [
-    'canvas.html', 'canvas.ts', 'click.ts', 'drag-scroll.ts', 'look.ts', 'main.ts', 'media.html', 'media.ts', 'panel.html', 'parts.ts', 'relay.ts', 'services.ts', 'slot.ts', 'style.css',
-  ]);
   assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'keyboard')));
-  for (const name of files) {
+  for (const name of fs.readdirSync(dir)) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
     assert.doesNotMatch(text, /'keyboard'|\.ready\b|darkMode|deploying|uiLang|\.kb\b|kb-theme|sidebutton/, name);
     // 宿主里没有按键渲染和键盘这两个服务的名字
@@ -116,20 +112,6 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
     // 宿主没有按界面语言分的文案表
     assert.doesNotMatch(text, /'zh-Hant'\s*:|\bja\s*:\s*[{'"]/, name);
   }
-  const host = fs.readFileSync(path.join(dir, 'main.ts'), 'utf8');
-  // 页面是哪块面板、加载什么都来自宿主给的计划；深色和界面语言来自宿主给的外观
-  assert.match(host, /const plan = await fox\.plan\(\);/);
-  assert.match(host, /Object\.assign\(look, await fox\.look\(\)\);/);
-  assert.match(host, /\nfollowLook\(document\.documentElement, \[rootEl, overlayEl\]\);\n/);
-  // 没有页面代码的部件：只等计划里 renderer 写的那一个服务，把数据交给它的 mount；服务没有 mount 时抛出
-  assert.match(host, /'data' in c \? dataPlugin\(c\.id, c\.renderer, c\.data\) : importPlugin\(c\.url\)/);
-  const plugin = /function dataPlugin\([\s\S]*?\n\}\n/.exec(host)?.[0] ?? assert.fail('main.ts 里没有 dataPlugin');
-  assert.match(plugin, /inject: \[renderer\],/);
-  assert.match(plugin, /if \(typeof mount !== 'function'\) throw new Error\(`service "\$\{renderer\}" cannot render data`\);/);
-  assert.match(plugin, /ctx\.effect\(\(\) => mount\.call\(service, ctx, data\)\);/);
-  // 根元素和弹层的类名
-  const html = fs.readFileSync(path.join(dir, 'panel.html'), 'utf8');
-  assert.match(html, /<div id="root" class="fox-panel fox-theme"><\/div>\s*<div id="overlay" class="fox-theme"><\/div>/);
 });
 
 // 主窗口宿主导出给页面组件的名字。增减导出时在这里同时改动，并在更新日志里写明
@@ -148,21 +130,6 @@ test('主窗口宿主：导出的名字与名单完全相同；源码里没有�
     assert.doesNotMatch(text, /(['"`])(?:home|components|market|packages|deps|logs|dashboard|component-details)\1/, file);
     assert.doesNotMatch(text, /金额|费用|用量|仪表盘|组件页|dash-card/, file);
   }
-});
-
-test('画布页面宿主：只认 kind 是 canvas 的计划，根上下文只提供 i18n，只加载计划里的那一个入口(它的元素是整页的根元素)；外观来自宿主', () => {
-  const dir = path.join(ROOT, 'src', 'panel');
-  const host = fs.readFileSync(path.join(dir, 'canvas.ts'), 'utf8');
-  assert.match(host, /const plan = await fox\.plan\(\);\nif \(plan\.kind !== 'canvas'\) throw new Error/);
-  assert.match(host, /Object\.assign\(look, await fox\.look\(\)\);/);
-  assert.deepEqual([...host.matchAll(/root\.provide\('([^']+)'/g)].map(m => m[1]), ['i18n']);
-  assert.deepEqual([...host.matchAll(/\bloadPlugin\(([^;]+);/g)].map(m => m[1]), ['root, component, () => importPlugin(component.url), { slot: slotService(rootEl) }).catch(() => undefined)']);
-  assert.doesNotMatch(host, /overlay|installClick|installDragScroll|mountParts|fox\.(?:resize|hide|setDark)\b/);
-  const html = fs.readFileSync(path.join(dir, 'canvas.html'), 'utf8');
-  assert.match(html, /<body>\s*<div id="root" class="fox-canvas fox-theme"><\/div>\s*<script type="module" src="\.\/canvas\.ts"><\/script>\s*<\/body>/);
-  // 根元素铺满整页
-  const css = fs.readFileSync(path.join(dir, 'style.css'), 'utf8');
-  assert.match(css, /\.fox-canvas \{\s*position: fixed;\s*inset: 0;\s*\}/);
 });
 
 test('面板宿主页、媒体页面和画布宿主页的内容安全策略：只放行自己和 fox://，没有外站；不能嵌框架、不能开 worker、不能嵌插件', () => {

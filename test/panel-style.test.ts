@@ -18,6 +18,10 @@ test('展开的候选(弹层)：按钮的内边距、边框、字号和按下时
   assert.equal(styleOf(rules, [...LAYER, ...inPart('div.more.card div.grid button.cand:active')], 'background'), 'var(--key)');
 });
 
+test('画布页面的根元素：铺满整页', () => {
+  assert.deepEqual(['position', 'inset'].map(prop => styleOf(HOST, CANVAS, prop)), ['fixed', '0']);
+});
+
 test('按钮的默认外观：根组件和弹层里无边框、内边距和底色，写一个类即可覆盖；画布页面不带', () => {
   const rules = [...HOST, ...rulesOf('.mine { padding: 3px; background: red }')];
   for (const [name, root] of [['根组件', PART], ['弹层', LAYER]] as const) {
