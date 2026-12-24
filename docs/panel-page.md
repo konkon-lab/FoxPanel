@@ -117,7 +117,7 @@ VR 里手柄只有左键，没有滚轮。宿主给每个面板页面都装了�
 
 根组件在自己画的内容里用 `data-slot` 属性标出插槽，插槽名写在清单的 `panel.slots` 里。核心仅将其视为插槽名：在用的、清单 `slot` 写了这个名字的组件装进这个插槽。`panel.slots` 是 `{ "<插槽名>": {} }`，只放一个部件的插槽写 `"single": true`：这种插槽里只有选用的那一个部件(见 [组件管理](component-manager.md#开着的组件))；`"name"` 是给插槽起的名字(一个字符串，或按界面语言写)，界面上当挂进它的部件的类别。
 
-- 每个部件在插槽里有自己的元素 `<div class="fox-part fox-<插槽名>" data-component="<id>">`，填满插槽(侧栏按钮按内容大小)，就是它的 `ctx.slot.el`。
+- 每个部件在插槽里有自己的元素 `<div class="fox-part fox-<插槽名>" data-component="<id>">`，填满插槽，就是它的 `ctx.slot.el`。需要别的尺寸时由根组件在自己的样式里设置，例如经典外壳的侧栏按钮按内容大小：`.buttons > :deep(.fox-part) { width: auto; height: auto; }`(部件元素由宿主创建，`scoped` 样式要用 `:deep` 选中)。
 - `ctx.panel.parts(插槽名)` 给出这个插槽里的部件(`id`、`slot`、`name`、`icon`、`el`)，按组件顺序；列表是固定的，仅 `name` 随界面语言变化。根组件用它画页签、判断缺件，可以改部件元素的 `hidden`(比如只显示选中的那一页)。
 - 清单的 `panel.slots` 里没写的插槽名，写这个名字的部件不进这块面板；写了而根组件里没有对应元素的，部件不加载并记一行日志。
 - `ctx.slot.mount(render)` 返回的卸载函数先调 `render` 返回的清理函数，再清空元素。

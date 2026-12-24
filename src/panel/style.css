@@ -114,7 +114,7 @@ html.fox-preview {
   background: var(--key);
 }
 
-/* 宿主给每个部件的元素：填满插槽；侧栏按钮按内容大小 */
+/* 宿主给每个部件的元素：填满插槽；别的尺寸由根组件在自己的样式里设置 */
 .fox-part {
   position: relative;
   width: 100%;
@@ -129,10 +129,6 @@ html.fox-preview {
 }
 .fox-part[hidden] {
   display: none;
-}
-.fox-part.fox-sidebutton {
-  width: auto;
-  height: auto;
 }
 
 /* 弹层容器：跟根元素同一套变量 */

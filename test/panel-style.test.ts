@@ -40,6 +40,17 @@ test('皮肤的 .fox-theme .key：在根组件和弹层里均改变按键的圆�
   }
 });
 
+test('部件元素的尺寸：公共样式中各插槽的部件均填满插槽；经典外壳的侧栏按钮按内容大小，其余插槽不受影响', () => {
+  const size = (rules: Parameters<typeof styleOf>[0], chain: Element[]): string[] => ['width', 'height'].map(p => styleOf(rules, chain, p));
+  const shell = [...HOST, ...partRules('components/shell-classic/src/Shell.vue')];
+  const side = [...PANEL, ...inPart('div.shell div.bottom div.side')];
+  const button = [...side, ...inPart('div.rail div.buttons'), ...elements('div.fox-part.fox-sidebutton')];
+  const page = [...side, ...inPart('div.page'), ...elements('div.fox-part.fox-sidepage')];
+  assert.deepEqual(size(HOST, button), ['100%', '100%']);
+  assert.deepEqual(size(shell, button), ['auto', 'auto']);
+  assert.deepEqual(size(shell, page), ['100%', '100%']);
+});
+
 test('预装部件的按钮和键区：组件自己的样式优先于公共样式', () => {
   const BAR = 'components/candidates/src/Bar.vue';
   const QUICK = 'components/side-quick/src/Quick.vue';

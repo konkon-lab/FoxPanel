@@ -175,4 +175,9 @@ watchEffect(() => {
   align-items: center;
   gap: 4px;
 }
+/* 侧栏按钮的部件元素(由宿主创建)按内容大小 */
+.buttons > :deep(.fox-part) {
+  width: auto;
+  height: auto;
+}
 </style>

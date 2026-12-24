@@ -115,7 +115,7 @@ test('面板页面宿主：不读远程服务 keyboard、不认键盘的状态�
   assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'keyboard')));
   for (const name of files) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
-    assert.doesNotMatch(text, /'keyboard'|\.ready\b|darkMode|deploying|uiLang|\.kb\b|kb-theme|sidebuttons/, name);
+    assert.doesNotMatch(text, /'keyboard'|\.ready\b|darkMode|deploying|uiLang|\.kb\b|kb-theme|sidebutton/, name);
     // 宿主里没有按键渲染和键盘这两个服务的名字
     assert.doesNotMatch(text, /['"`](?:keys|kb)['"`]|\bctx\.keys\b|\bkb\b/, name);
     // 宿主没有按界面语言分的文案表
