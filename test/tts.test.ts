@@ -17,9 +17,10 @@ type Impl = Record<string, (caller: Caller, ...args: unknown[]) => unknown>;
 
 // 语音合成组件的主进程部分接在假的上下文上：provider 是设置里选用的合成服务；生效的合成服务和它的状态通过 set 更新(按宿主的方式调用回调)，
 // 对它的调用记在 calls 里(当时生效的合成服务、方法名、文字)、结果由 synth 给；组件对 output 的登记记在 open(登记着的实现)、served(每次登记发布的状态)、closed(撤销登记的次数)里，
-// 发送用 send 发给登记着的实现(没登记时返回 false)；ctx.effect 传入的函数仅调用一次，不保留卸载时的清理函数
+// 发送用 send 发给登记着的实现(没登记时返回 false)；dispose 做组件卸载时的清理
 function mount(provider: string) {
   const { remote, set } = fakeRemote();
+  const disposers: (() => void)[] = [];
   const m = {
     set,
     options: undefined as unknown,         // 取把手时给的选项
@@ -35,6 +36,7 @@ function mount(provider: string) {
       return m.open.length > 0;
     },
     played: (): unknown[] => m.bus.flatMap(([c, d]) => (c === PLAY ? [d] : [])),
+    dispose: (): void => { for (const d of disposers.splice(0)) d(); },
   };
   const ctx = {
     id: 'yanuo.tts',
@@ -69,7 +71,7 @@ function mount(provider: string) {
       },
     },
     log: (text: string) => { m.logs.push(text); },
-    effect: (make: () => unknown) => { make(); },
+    effect: (make: () => () => void) => { disposers.push(make()); },
   };
   ttsPlugin.apply(ctx as unknown as MainContext);
   return m;
@@ -135,6 +137,7 @@ test('语音合成：加载时选用的合成服务已生效并已发布状态�
       serve: () => ({ publish: (state: unknown) => { served.push(state); }, close: () => undefined }),
     },
     log: () => undefined,
+    effect: () => undefined,
   } as unknown as MainContext);
   assert.deepEqual([served, watchers.length], [[NOT_SENDING], 1]);
 });
@@ -224,6 +227,31 @@ test('语音合成：撤销登记后重新登记，排队语句按发送顺序�
   await settle();
   assert.deepEqual(tts.calls.map(c => c[2]), ['one', 'two', 'three!', 'back']);
   assert.deepEqual(timeless(tts.logs), ['b.tts stopped', 'synthesize failed: b.tts is not running', 'using b.tts', 'b.tts synthesized 4 chars in Ns']);
+});
+
+test('语音合成：组件卸载后，排队的语句不合成，正在合成的语句无论成败均不播放，不记日志', async () => {
+  for (const outcome of ['done', 'failed'] as const) {
+    const tts = mount('b.tts');
+    tts.set('b.tts', {});
+    let finish = (): void => undefined;
+    tts.synth = text => new Promise((resolve, reject) => {
+      finish = () => {
+        if (outcome === 'done') resolve({ audio: new Uint8Array([text.length]), mime: 'audio/wav' });
+        else reject(new Error('参数无效'));
+      };
+    });
+    tts.send('one');
+    tts.send('two');
+    tts.send('three');
+    await settle();
+    tts.logs.length = 0;
+
+    // 卸载后使用方的把手仍保留卸载前的提供方和状态
+    tts.dispose();
+    finish();
+    await settle();
+    assert.deepEqual([tts.calls.map(c => c[2]), tts.played(), tts.logs], [['one'], [], []], outcome);
+  }
 });
 
 test('语音合成：合成出错、调用超时或返回值不是音频时记录日志，后续语句正常合成', async () => {

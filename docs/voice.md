@@ -67,7 +67,7 @@
 
 1. 主进程部分用 `ctx.relay.use('synthesizer', { waitMs: 45000 })` 使用生效的合成服务。所选服务可用时登记为发送目标(远程服务 `output`，状态里 `live` 为假)，不可用时撤销登记，见上文「服务可用状态」。
 2. 仅接收发送操作，不接收自动送出和 PIN 的实时内容。收到发送时取 `spoken`(译文，没翻译时等于原文)，去掉首尾空白，空的跳过。
-3. 合成排队，一次一句：调用所选服务的 `synthesize(text)`，最多等 45 秒(`SYNTHESIZE_WAIT_MS`)。轮到该句时所选服务已不可用，记 `synthesize failed: <组件 id> is not running`；交回来的不是 `{ audio: Uint8Array, mime: 字符串 }`，记 `synthesize failed: <组件 id> returned something other than audio`；合成服务报的错、超时未响应同样记为 `synthesize failed: …`。失败的那一句不读，后面的句子照常合成。
+3. 合成排队，一次一句：调用所选服务的 `synthesize(text)`，最多等 45 秒(`SYNTHESIZE_WAIT_MS`)。轮到该句时所选服务已不可用，记 `synthesize failed: <组件 id> is not running`；交回来的不是 `{ audio: Uint8Array, mime: 字符串 }`，记 `synthesize failed: <组件 id> returned something other than audio`；合成服务报的错、超时未响应同样记为 `synthesize failed: …`。失败的那一句不读，后面的句子照常合成。组件卸载(停用、改了设置)时队列作废：排队中的句子不合成，正在合成的一句不播放，均不记日志。
 4. 合成成功记一行 `<组件 id> synthesized <字数> chars in <秒数>s`，把 `{ audio, mime }` 经总线频道 `yanuo.tts/play` 发给媒体页部分。
 5. 媒体页部分排队播放，一次一句：用 `Audio` 播放到 `outputDevice`(`setSinkId`，空 = 系统默认)；`monitor` 开着且 `monitorDevice` 和 `outputDevice` 不同时，同一段同时在监听设备上播放，两边都播完才播下一句。两个设备相同时只播一份。收到的不是 `{ audio: Uint8Array, mime: 字符串 }` 的不播，记 `play skipped: not audio`；播放失败写进组件日志(`play failed: …`)。
 

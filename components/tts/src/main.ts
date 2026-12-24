@@ -21,8 +21,10 @@ export default {
     const provider = String(ctx.config['provider'] ?? '');
     const toMic = outputOf(ctx.config) === 'virtualMic';
     const synthesizer = ctx.relay.use('synthesizer', { waitMs: SYNTHESIZE_WAIT_MS });
-    let queue = Promise.resolve();   // 合成队列，逐句处理；注销后重新登记时队列延续
+    let queue = Promise.resolve();   // 合成队列，逐句处理；注销后重新登记时队列延续，组件卸载时作废
+    let closed = false;              // 组件已卸载：排队中的句子不合成，正在合成的一句不播放，均不记日志
     let seq = 0;                     // 送入虚拟麦克风的句子编号，从 1 起
+    ctx.effect(() => () => { closed = true; });
     const feed = toMic ? micFeed(ctx.virtualMic, (text, level) => ctx.log(text, level)) : null;
     if (feed) {
       ctx.bus.on(PCM, data => feed.receive(data));
@@ -31,9 +33,11 @@ export default {
 
     // 合成一句并交给媒体页部分；合成服务交回来的结果收窄后才用
     async function speak(text: string): Promise<void> {
+      if (closed) return;
       if (!chosen.running()) throw new Error(`${provider} is not running`);
       const started = Date.now();
       const result: unknown = await synthesizer.call('synthesize', text);
+      if (closed) return;
       if (!isObject(result) || !(result['audio'] instanceof Uint8Array) || typeof result['mime'] !== 'string') {
         throw new Error(`${provider} returned something other than audio`);
       }
@@ -48,7 +52,7 @@ export default {
       send({ spoken }) {
         const text = spoken.trim();
         if (!text) return;
-        queue = queue.then(() => speak(text)).catch((e: unknown) => ctx.log(`synthesize failed: ${errorText(e)}`, 'error'));
+        queue = queue.then(() => speak(text)).catch((e: unknown) => { if (!closed) ctx.log(`synthesize failed: ${errorText(e)}`, 'error'); });
       },
     });
 
