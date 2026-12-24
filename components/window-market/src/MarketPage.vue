@@ -11,6 +11,7 @@ import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
 import { blockText } from './block-text.ts';
 import { cardOf, categoryCounts, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
+import { query } from './place.ts';
 import { comps } from '../../_shared/window/components-service.ts';
 import { formText } from '../../_shared/window/i18n.ts';
 import { failureText } from '../../_shared/window/unusable.ts';
@@ -27,7 +28,6 @@ const DAY_MS = 86_400_000;   // 一天的毫秒数
 const items = ref<MarketItem[]>([]);
 const loading = ref(false);     // 正在读列表
 const failed = ref('');         // 读列表的错误
-const query = ref('');
 const form = ref<Category | ''>('');
 const state = ref<State | ''>('');
 const dataOnly = ref(false);
