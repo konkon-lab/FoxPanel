@@ -3,7 +3,7 @@
 
 import type { DisplayOptions, PanelAnchor, PanelSpawn } from '@konkon-lab/foxpanel-sdk';
 import {
-  add, applyPoint, axis,cross, distance, dot, invert, length, mul, position, scale, sub, unit, UNIT_EPSILON, type Mat34, type Vec3,
+  add, applyPoint, axis, compose, cross, distance, dot, invert, length, mul, position, scale, sub, unit, UNIT_EPSILON, type Mat34, type Vec3,
 } from '../../_shared/mat.ts';
 
 type Quat = [number, number, number, number];   // x y z w
@@ -22,8 +22,6 @@ const GLANCE_LEAVE = 50 * DEG;            // 抬手才显示：夹角大于这�
 
 // 设备的前方是 -Z
 const forward = (m: Mat34): Vec3 => scale(axis(m, 2), -1);
-
-const compose = (x: Vec3, y: Vec3, z: Vec3, p: Vec3): Mat34 => [x[0], y[0], z[0], p[0], x[1], y[1], z[1], p[1], x[2], y[2], z[2], p[2]];
 
 const VERTICAL_Y = 0.999;   // 朝向的 Y 分量超过这么多算竖直朝上或朝下，「上」取 -Z
 

@@ -2,7 +2,7 @@
 // 坐标都在站立空间里：Y 朝上，单位米；眼睛坐标系 X 朝右、Y 朝上、朝 -Z 看。眼睛图像的像素从左上角起，x 朝右、y 朝下。
 
 import type { XrBox as Box, XrEyeImage, XrMat } from '@konkon-lab/foxpanel-sdk';
-import { add, applyDir, applyPoint, axis, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/mat.ts';
+import { add, applyDir, applyPoint, axis, compose, cross, distance, dot, invert, length, position, scale, sub, UNIT_EPSILON, type Mat34, type Vec3 } from '../../_shared/mat.ts';
 import { median } from './median.ts';
 
 export const MIN_SIDE = 0.04;         // 取景矩形每边的最小长度(米)
@@ -168,9 +168,6 @@ export function sheetPoint(r: Rect, u: number, v: number): { x: number; y: numbe
   return { x: (span.width / 2 + (u - 0.5) * r.width) * span.pixelsPerMeter, y: (span.height / 2 + (v - 0.5) * r.height) * span.pixelsPerMeter };
 }
 
-// 三个轴和位置拼成姿态
-const poseOf = (x: Vec3, y: Vec3, z: Vec3, p: Vec3): Mat34 => [x[0], y[0], z[0], p[0], x[1], y[1], z[1], p[1], x[2], y[2], z[2], p[2]];
-
 // 译文悬浮窗口的位置：pose 为其在站立空间中的姿态，meters 为其宽度(米)
 export interface Placement {
   pose: Mat34;
@@ -192,7 +189,7 @@ export function resultQuad(r: Rect, eye: Vec3): Placement | null {
 }
 
 // 译文页覆盖矩形 r 时悬浮窗口的位置
-export const quadOf = (r: Rect): Placement => ({ pose: poseOf(r.right, r.up, r.normal, r.center), meters: sheetSpan(r).width });
+export const quadOf = (r: Rect): Placement => ({ pose: compose(r.right, r.up, r.normal, r.center), meters: sheetSpan(r).width });
 
 // 平面 plane·(p − eye) = 1 上容纳各行文字的矩形，四周留有余量供译文延伸。rays 为眼睛的位置 eye 到各行四个角的视线，
 // meters 为文字的距离；矩形的水平方向为 across 沿视线在平面上的投影，法线朝向眼睛。
@@ -235,7 +232,7 @@ export function cornerPoses(r: Rect): [Mat34, Mat34, Mat34, Mat34] {
   const half = MARK_METERS / 2;
   // 角标的 X、Y 轴；角标中心自矩形角点向内偏移半个边长
   const corner = (u: number, v: number, x: Vec3, y: Vec3): Mat34 => (
-    poseOf(x, y, r.normal, add(rectPoint(r, u, v), add(scale(x, half), scale(y, -half))))
+    compose(x, y, r.normal, add(rectPoint(r, u, v), add(scale(x, half), scale(y, -half))))
   );
   return [corner(0, 0, r.right, r.up), corner(1, 0, back(r.up), r.right), corner(1, 1, back(r.right), back(r.up)), corner(0, 1, r.up, back(r.right))];
 }

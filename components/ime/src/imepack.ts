@@ -74,8 +74,8 @@ export const schemasOf = (p: ImeDef): string[] => (p.engine === 'rime' ? [...new
 
 const MODE_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const SCHEMA_ID = /^[A-Za-z0-9_.-]{1,64}$/;
-// 界面语言(SDK 仅提供类型，名单在此单独定义)
-const UI_LANGS: readonly UiLang[] = ['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'];
+// 界面语言：SDK 仅提供类型，表中缺少某种语言时类型检查报错
+const UI_LANGS = Object.keys({ 'zh-Hans': true, 'zh-Hant': true, ja: true, en: true, ko: true } satisfies Record<UiLang, true>) as UiLang[];
 
 // 可以不写的字符串字段
 function opt(o: Record<string, unknown>, key: string, at: string): string | undefined {

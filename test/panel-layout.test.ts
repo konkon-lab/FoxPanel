@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import type { PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import {
   anchorOf, ANCHORS, dropPanel, emptyLayout, errorOf, failPanel, glances, grabDelayOf, HAND_GRAB_DELAY, HAND_METERS,
-  isAnchor, isHand, isOpen, lockAll, metersOf, movable, place, quickKey, readLayout, reset, retryAll, setOpen, setPanel, sharedSettings, shownSet, storedOf, stowAll, summon,
+  isAnchor, isHand, isOpen, isPanelId, lockAll, metersOf, movable, place, quickKey, readLayout, reset, retryAll, setOpen, setPanel, sharedSettings, shownSet, storedOf, stowAll, summon,
   summonAll, toggleAll, viewOf, withCatalog, type DisplaySettings, type DisplayStatus, type Layout, type PanelRecord, type Pose,
 } from '../components/_shared/panels/layout.ts';
+import { isComponentId } from '../src/shared/manifest.ts';
 import { displaySettings } from './display-settings.ts';
 
 // 面板目录的一项
@@ -33,6 +34,13 @@ const LINKED: DisplayStatus = { display: 'x', connected: true, hidden: [], contr
 const shown = (layout: Layout): string[] => shownSet(layout, SET);
 // 目录为 LIST、总开关未处于收起状态的布局
 const start = (): Layout => withCatalog(emptyLayout(false), LIST);
+
+test('面板 id 的格式：与核心的组件 id 判断一致', () => {
+  const good = ['a.kb', 'yanuo.shell-classic', '0-a.b-9', '-.-'];
+  const bad = ['', 'a', 'a.', '.b', 'a.b.c', 'A.kb', 'a_b.c', 'a .b', 'a.b\n', '作者.面板', null, undefined, 5, ['a.b']];
+  for (const v of [...good, ...bad]) assert.equal(isPanelId(v), isComponentId(v), String(v));
+  assert.deepEqual([good.every(isPanelId), bad.some(isPanelId)], [true, false]);
+});
 
 test('面板进入目录：首次出现的视为打开；有记录的按记录；目录未变时返回原布局', () => {
   const layout = start();

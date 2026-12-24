@@ -20,8 +20,8 @@ import VirtualMicRows from './VirtualMicRows.vue';
 import CloseDialog from './CloseDialog.vue';
 import UpdateDialog from './UpdateDialog.vue';
 
-// 本组件几项配置能取的值(和清单 config 里的一致)
-const LANGUAGES: readonly LanguageSetting[] = ['system', 'zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'];
+// 本组件几项配置能取的值(和清单 config 里的一致)；LANGUAGES 缺少某种界面语言时类型检查报错
+const LANGUAGES = Object.keys({ system: true, 'zh-Hans': true, 'zh-Hant': true, ja: true, en: true, ko: true } satisfies Record<LanguageSetting, true>) as LanguageSetting[];
 const ACTIONS: readonly CloseAction[] = ['ask', 'tray', 'quit'];
 const THEMES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 

@@ -72,5 +72,8 @@ export function isRigid(m: readonly number[]): m is Mat34 {
   return dot(cross(x, y), z) > 0;
 }
 
+// 三个轴和位置拼成变换
+export const compose = (x: Vec3, y: Vec3, z: Vec3, p: Vec3): Mat34 => [x[0], y[0], z[0], p[0], x[1], y[1], z[1], p[1], x[2], y[2], z[2], p[2]];
+
 export const position = (m: Mat34): Vec3 => [m[3], m[7], m[11]];
 export const axis = (m: Mat34, c: 0 | 1 | 2): Vec3 => [el(m, c), el(m, 4 + c), el(m, 8 + c)];

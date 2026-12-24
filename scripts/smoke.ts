@@ -44,9 +44,9 @@ import { decodePng } from '../components/steamvr/src/png.ts';
 import { ACTIONS } from '../components/steamvr/src/session.ts';
 import { panelKey } from '../components/steamvr/src/surface.ts';
 import { axis, invert, mul, position, type Mat34, type Vec3 } from '../components/_shared/mat.ts';
-import type { LogEntry } from '../src/shared/public/base.ts';
+import { LOCALES, type LogEntry } from '../src/shared/public/base.ts';
 import { BUS_COMPONENT_REMOVED, type PageApi } from '../src/shared/types.ts';
-import { errorText, isObject } from '../src/shared/util.ts';
+import { errorText, isLocale, isObject } from '../src/shared/util.ts';
 import { simEyeColor, type SimEyes } from '../src/xr/sim.ts';
 import { APP_VERSION } from './pack-component.ts';
 
@@ -110,7 +110,6 @@ const DRAG_STEPS = 6;                         // 拖动分成这么多次移动
 const CLOCK_METERS = 0.45;                    // 查改宽度时给时钟面板设的宽度(米)
 const TITLE_MAX = 256;                        // 读窗口标题时最多读这么多个字
 const UNDECLARED_REMOTE = 'smoke-none';       // 查远程服务时用的名字：没有组件在清单里写它
-const LOCALES = ['zh-Hans', 'zh-Hant', 'ja', 'en', 'ko'];   // 界面语言
 const THEME_ID = 'yanuo.button-theme';        // 日夜切换按钮
 const LANG_ID = 'yanuo.lang-ja';              // 查语言列表时关掉再打开的语言组件
 const TTS_ID = 'yanuo.tts';                   // 语音合成：一个发送目标，带媒体页面的入口，合成服务是它的 provider 设置项；预装时关着
@@ -1523,7 +1522,7 @@ async function veilFollows(app: Running, pages: Pages): Promise<string> {
     { look: await kb.run(pageLook, THEME_ID), view: await kb.run(keyboardView, REQUIRED_SLOTS) }
   );
   const setting = await win.run(languageSetting);
-  const first = (await until(app, '键盘面板的界面语言', STEP_MS, read, v => LOCALES.includes(v.look.lang))).look.lang;
+  const first = (await until(app, '键盘面板的界面语言', STEP_MS, read, v => isLocale(v.look.lang))).look.lang;
   const langs = [first, ...LOCALES.filter(lang => lang !== first).slice(0, 2)];
   const veils: string[] = [];
   let redeploys = 0;
@@ -1587,7 +1586,7 @@ async function languageFollows(app: Running, pages: Pages): Promise<string> {
   const shows = (lang: string) => (v: Awaited<ReturnType<typeof read>>): boolean => v.look.lang === lang && v.look.rootLang === lang && v.uiLang === lang;
   const setting = await win.run(languageSetting);
   const first = (await kb.run(pageLook, THEME_ID)).lang;
-  if (!LOCALES.includes(first)) throw new Error(`键盘面板的 lang 是「${first}」，不是界面语言`);
+  if (!isLocale(first)) throw new Error(`键盘面板的 lang 是「${first}」，不是界面语言`);
   const before = await until(app, `键盘面板和键盘状态的界面语言都是 ${first}`, STEP_MS, read, shows(first));
   await kb.run(markPage);
   const others = LOCALES.filter(lang => lang !== first).slice(0, 2);
@@ -1906,7 +1905,7 @@ async function clockOpens(app: Running, pages: Pages): Promise<string> {
   pages.clock = clock;
   const view = await until(app, '时钟面板画出时间和日期', STEP_MS, () => clock.run(clockView), clockDrawn);
   if (view.origin !== panelOrigin(CLOCK_ID)) throw new Error(`时钟面板的源是 ${view.origin}`);
-  if (!view.title || !LOCALES.includes(view.lang)) throw new Error(`时钟面板的标题是「${view.title}」，lang 是「${view.lang}」`);
+  if (!view.title || !isLocale(view.lang)) throw new Error(`时钟面板的标题是「${view.title}」，lang 是「${view.lang}」`);
   const fits = view.planned.length === 2 && view.planned.every((side, i) => {
     const over = (view.inner[i] ?? 0) - side;
     return over >= 0 && over <= WINDOW_SLACK;

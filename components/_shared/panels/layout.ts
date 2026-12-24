@@ -21,7 +21,7 @@ export const isAnchor = (v: unknown): v is PanelAnchor => (ANCHORS as readonly u
 // 附着在手上
 export const isHand = (anchor: PanelAnchor): anchor is 'left' | 'right' => anchor === 'left' || anchor === 'right';
 
-// 面板 id 的格式(和组件 id 一样)
+// 面板 id 的格式，和核心的组件 id(src/shared/manifest.ts 的 isComponentId)相同
 const PANEL_ID = /^[a-z0-9-]+\.[a-z0-9-]+$/;
 export const isPanelId = (v: unknown): v is string => typeof v === 'string' && PANEL_ID.test(v);
 
