@@ -64,12 +64,17 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   const translator = chosenTranslator(ctx, provider, CACHE_SIZE);
 
   const title = ownName(ctx);   // 状态栏项的名字
+  // 识别引擎不能使用的原因；可使用时为 null
+  const engineFault = (): string | null => {
+    if (port && 'reason' in port.state) return port.state.reason;
+    return fs.existsSync(runtime) ? null : `${runtime} is missing`;
+  };
   const state = (): Shared => ({
     connected: session.connected,
     shot: shot.state,
     reader: settings.reader,
     library: library.state(),
-    engineFault: port?.fault ?? (fs.existsSync(runtime) ? null : `${runtime} is missing`),
+    engineFault: engineFault(),
     prompt,
     promptIsDefault: prompt === DEFAULT_PROMPT,
     translator: {
@@ -104,12 +109,12 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
   };
 
   // 使用设置中选定的模型组识别位图中的文字，识别前按设置处理位图；运行库缺失或该组模型未下载完整时返回失败，不改用其他模型组。
-  // 出错或已退出的工作线程改用新线程；识别超时的线程同样替换(可能已无响应)
+  // 加载完成之后出错或退出的工作线程改用新线程，加载时失败的不替换；识别超时的线程同样替换(可能已无响应)
   const read = (bitmap: Bitmap, signal: AbortSignal): Promise<Seen> => {
     const pack = settings.reader;
     if (!fs.existsSync(runtime)) return Promise.reject(new Error(`${runtime} is missing`));
     if (!library.ready(pack)) return Promise.reject(new Error(`the ${pack} models are not downloaded`));
-    if (port?.crashed) retire(port, port.fault ?? 'it stopped');
+    if (port?.state.kind === 'gone') retire(port, port.state.reason);
     if (!port) {
       // 本线程同样加载运行库并保持至进程结束：工作线程被终止时，其会话和线程池未释放，
       // 若运行库随该线程卸载，仍在运行的线程将失去代码

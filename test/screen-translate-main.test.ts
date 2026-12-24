@@ -778,6 +778,7 @@ test('识别工作线程出错后：下一次截图改用新线程；识别超�
   const r = rig(t);
   await settle();
   await r.toReading();
+  r.answer({ kind: 'ready', version: '1.24.4' });
   r.down('out of memory');
   await settle();
   assert.deepEqual([r.state().shot.fault, r.state().engineFault, r.setups.length], ['ocr', 'recognition thread stopped: out of memory', 1]);
@@ -795,6 +796,30 @@ test('识别工作线程出错后：下一次截图改用新线程；识别超�
   await r.toTranslating([]);
   assert.deepEqual([r.setups.length, r.state().shot.phase], [3, 'done']);
   await r.finish();
+});
+
+test('识别工作线程无法加载：运行库无法加载、加载完成之前线程出错，之后的截图均以同一原因失败，不再启动线程', async t => {
+  for (const [fail, reason] of [
+    [r => r.answer({ kind: 'broken', error: 'bad dll' }), 'cannot load onnxruntime: bad dll'],
+    [r => r.down('cannot find koffi'), 'recognition thread stopped: cannot find koffi'],
+  ] as [(r: ReturnType<typeof rig>) => void, string][]) {
+    const r = rig(t);
+    await settle();
+    await r.toReading();
+    fail(r);
+    r.down(null);
+    await settle();
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual([r.state().shot.phase, r.state().shot.fault, r.state().engineFault], ['failed', 'ocr', reason]);
+      assert.equal(r.logs.findLast(l => l.includes('capture failed')), `error: capture failed (ocr): ${reason}`);
+      await r.capture();
+      await settle();
+    }
+    assert.deepEqual([r.setups.length, r.posts.map(m => m.kind), r.logs.filter(l => l.includes('is replaced'))], [1, ['read'], []]);
+    await r.finish();
+    t.mock.reset();
+    t.mock.timers.reset();
+  }
 });
 
 test('停用时正在识别：不因断开另行记录失败日志', async t => {
