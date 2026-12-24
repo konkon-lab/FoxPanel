@@ -238,7 +238,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 `driver-setup.ts`、`scripts/installer.nsh`。程序带 `--virtual-mic-driver=install` 或 `=uninstall` 启动时不开窗口、不取单实例锁，只装或卸驱动，做完以结果作退出码退出(`EXIT`：0 做完了，1 确认窗口里没选「是」，2 出错，3 不用做)。装和卸走后端的 `install('install')`、`uninstall()`，安装和主窗口里点「安装」是同一套(默认设备的保持也在里面)，确认窗口没有所有者。没有驱动可用、或程序没带驱动包(`driver.included` 为假)时以 3 退出。
 
 - **安装包**(`customInstall`)：每个用户只做一次，全新安装和程序里的更新都算——没带这一步的旧版本更新上来时补做一次，之后的更新不再做。做没做过记在当前用户的注册表里(`HKCU\Software\konkon-lab\FoxPanel` 的 `VirtualMicDriverOffered`)，做的时候不论结果都记。程序的文件放好之后以 `--virtual-mic-driver=install` 启动程序，等它退出。系统里已经有这个驱动、或安装包没带驱动包时不装。确认窗口里选了否、或驱动没装上，程序照样装好，之后还能在设置页点「安装」。安装的明细里写一行驱动的来源(VB-Audio、捐赠软件、www.vb-cable.com)。
-- **卸载程序**(`customUnInstall`)：用户自己卸载时，删程序的文件之前以 `--virtual-mic-driver=uninstall` 启动程序。系统里装着这个驱动就卸掉，不分是谁装的；没装着时不做。安装包运行旧的卸载程序时(命令行带 `/KEEP_APP_DATA` 或 `--updated`)不动驱动，注册表里的记录也留着。确认窗口里选了否或卸不掉，程序照样卸掉；用户自己卸载时注册表里的记录一并删掉，重新安装时再做一次。
+- **卸载程序**(`customUnInstall`)：用户自己卸载时，删程序的文件之前以 `--virtual-mic-driver=uninstall` 启动程序。系统里装着这个驱动就卸掉，不分是谁装的；没装着、或程序没带驱动包时不做。安装包运行旧的卸载程序时(命令行带 `/KEEP_APP_DATA` 或 `--updated`)不动驱动，注册表里的记录也留着。确认窗口里选了否或卸不掉，程序照样卸掉；用户自己卸载时注册表里的记录一并删掉，重新安装时再做一次。
 
 ## 状态
 
@@ -323,6 +323,9 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `virtual microphone: driver install ignored: the driver install is still running` | warn | 上一次安装还没结束 |
 | `virtual microphone: driver install ignored: no driver package is included` | warn | 程序没带安装包 |
 | `virtual microphone: driver installed` | info | 装好了；要重启时后面带 `, a restart is needed` |
+| `default audio devices restored after the driver install: <几项>` | info | 安装后恢复了默认播放设备、默认录音设备，见「默认设备」 |
+| `cannot read the default audio devices: …` | warn | 安装之前无法读取默认设备；安装之后不恢复 |
+| `cannot restore the default audio devices: …` | warn | 安装之后无法读取或无法恢复默认设备 |
 | `virtual microphone: driver install cancelled` | warn | 见「安装」的结果表 |
 | `virtual microphone: driver install failed at <step>: <原因>` | error | 有错误码时后面带 `(code 0x…)` |
 
@@ -361,7 +364,9 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `test/virtual-mic-soft-line.test.ts` | 软件线：头部合布局、取采样、补静音、取空的计数、绕回、丢掉没取走的 |
 | `test/virtual-mic-cable.test.ts` | VB-CABLE 后端和 `LineRender`：线在系统里的情况怎么归类，流什么时候开始、补多少、线空了多久停下，流出错时抛出、断开后再打开 |
 | `test/virtual-mic-cable-install.test.ts` | 安装和卸载：启动脚本的内容、脚本结果的收窄、各种结果对到的结果、等端点出现 |
+| `test/virtual-mic-defaults.test.ts` | 默认播放设备和默认录音设备：要恢复的各项、安装前后的保持 |
 | `test/virtual-mic-driver-setup.test.ts` | 不开窗口地装、卸：命令行开关、各种结果对到的退出码 |
+| `test/installer-driver.test.ts` | 安装脚本 `scripts/installer.nsh`：安装、卸载驱动的条件，注册表里的记录 |
 | `test/virtual-mic-endpoints.test.ts` | 音频端点：状态的对应、设备接口名字前的序号、属性的读法；COM 接口的方法顺序、ID 和常量和 Windows SDK 头文件比对(装着 SDK 时)；音量的读和设 |
 | `test/virtual-mic-audio-client.test.ts` | 往播放端点写声音的流：`WAVEFORMATEX` 的写入；接口和常量和 Windows SDK 头文件比对(装着 SDK 时)；开流、写采样、开始和停止对着假的 COM 对象 |
 | `test/tts-virtual-mic.test.ts` | 语音合成的主进程部分：登记随编号 0 的麦克风能不能送声音而定，句子的编号、各块按序送、没收下和作废的句子 |

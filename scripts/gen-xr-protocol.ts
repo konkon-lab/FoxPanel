@@ -1,6 +1,6 @@
 // 从 src/shared/xr-protocol.fbs 生成 src/shared/xr-protocol.ts：VR 运行时通道里四种消息的 FlatBuffers 读写代码。
 // flatc 按版本取官方的 Windows 发布包并核对 sha256，版本和程序依赖的运行库 flatbuffers 相同；flatc 为每个类型各生成一个文件，
-// 这里合成一个文件、去掉文件之间的导入。文件头记着 schema 的 sha256，test/xr-protocol.test.ts 据此核对生成的代码没过时。
+// 这里合成一个文件、去掉文件之间的导入。文件头记着 schema 的 sha256，test/xr-channel.test.ts 据此核对生成的代码没过时。
 // 用法：node scripts/gen-xr-protocol.ts
 
 import { execFileSync } from 'node:child_process';
