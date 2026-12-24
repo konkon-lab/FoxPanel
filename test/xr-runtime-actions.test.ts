@@ -40,13 +40,14 @@ test('动作清单：动作集和别的组件的重名、动作不在自己的�
     { component: 'f.long', actions: { action_sets: [{ name: `/actions/${'f'.repeat(60)}` }], actions: [] }, bindings: {} },
   ], APP_KEY);
   assert.deepEqual([...merged.actions.keys()], ['a.one']);
-  assert.equal(merged.warnings.length, 6);
-  assert.match(merged.warnings[0] ?? '', /a\.one: bindings_knuckles\.json binds \/actions\/two/);
-  assert.match(merged.warnings[1] ?? '', /b\.copy: action set \/actions\/one is taken by a\.one/);
-  assert.match(merged.warnings[2] ?? '', /c\.wrong: 动作 \/actions\/one\/in\/X 不在本组件的动作集里/);
-  assert.match(merged.warnings[3] ?? '', /d\.type: .*种类和 in \/ out 不符/);
-  assert.match(merged.warnings[4] ?? '', /e\.bad: actions\.json 应为对象/);
-  assert.match(merged.warnings[5] ?? '', /f\.long: 动作集 .* 写法不对/);
+  assert.deepEqual(merged.warnings.map(w => w.component), ['a.one', 'b.copy', 'c.wrong', 'd.type', 'e.bad', 'f.long']);
+  const texts = merged.warnings.map(w => w.text);
+  assert.match(texts[0] ?? '', /^bindings_knuckles\.json binds \/actions\/two/);
+  assert.match(texts[1] ?? '', /^action set \/actions\/one is taken by a\.one/);
+  assert.match(texts[2] ?? '', /^动作 \/actions\/one\/in\/X 不在本组件的动作集里/);
+  assert.match(texts[3] ?? '', /种类和 in \/ out 不符/);
+  assert.match(texts[4] ?? '', /^actions\.json 应为对象/);
+  assert.match(texts[5] ?? '', /^动作集 .* 写法不对/);
 });
 
 test('动作清单的文件：读组件包的 vr/ 文件夹；写到数据文件夹的 xr/，内容没变时不算变，多出的旧绑定文件删掉', () => {

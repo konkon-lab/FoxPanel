@@ -32,7 +32,7 @@ export interface Merged {
   bindings: Record<string, Record<string, unknown>>;         // 手柄种类 → 绑定文件
   sets: Map<string, string>;                                 // 动作集 → 组件
   actions: Map<string, ActionDecl[]>;                        // 组件 → 它的动作
-  warnings: string[];
+  warnings: { component: string; text: string }[];           // 没收的部分：是哪个组件的、原因
 }
 
 const isType = (v: unknown): v is ActionType => (TYPES as readonly unknown[]).includes(v);
@@ -74,16 +74,17 @@ export function mergeActions(fragments: readonly Fragment[], appKey: string): Me
   const actions: unknown[] = [];
   const languages = new Map<string, Record<string, unknown>>();
   for (const f of fragments) {
+    const warn = (text: string): void => void merged.warnings.push({ component: f.component, text });
     let parsed: ReturnType<typeof parse>;
     try {
       parsed = parse(f.actions);
     } catch (e) {
-      merged.warnings.push(`${f.component}: ${e instanceof Error ? e.message : String(e)}, actions ignored`);
+      warn(`${e instanceof Error ? e.message : String(e)}, actions ignored`);
       continue;
     }
     const clash = parsed.names.find(n => merged.sets.has(n));
     if (clash) {
-      merged.warnings.push(`${f.component}: action set ${clash} is taken by ${merged.sets.get(clash) ?? ''}, actions ignored`);
+      warn(`action set ${clash} is taken by ${merged.sets.get(clash) ?? ''}, actions ignored`);
       continue;
     }
     for (const n of parsed.names) merged.sets.set(n, f.component);
@@ -101,7 +102,7 @@ export function mergeActions(fragments: readonly Fragment[], appKey: string): Me
     for (const [type, raw] of Object.entries(f.bindings)) {
       const groups = isObject(raw) ? raw['bindings'] : null;
       if (!isObject(groups)) {
-        merged.warnings.push(`${f.component}: bindings_${type}.json has no bindings`);
+        warn(`bindings_${type}.json has no bindings`);
         continue;
       }
       const out = merged.bindings[type] ??= {
@@ -110,7 +111,7 @@ export function mergeActions(fragments: readonly Fragment[], appKey: string): Me
       const target = out['bindings'] as Record<string, unknown>;
       for (const [set, content] of Object.entries(groups)) {
         if (parsed.names.includes(lower(set))) target[set] = content;
-        else merged.warnings.push(`${f.component}: bindings_${type}.json binds ${set}, which is not its own action set`);
+        else warn(`bindings_${type}.json binds ${set}, which is not its own action set`);
       }
     }
   }

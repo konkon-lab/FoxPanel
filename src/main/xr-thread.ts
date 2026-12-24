@@ -110,8 +110,7 @@ export function readFromRuntime(raw: unknown): FromRuntime | null {
       return { t: 'wanted', pages: pages.flatMap((p: unknown) => (isObject(p) && isText(p['component']) && isText(p['id']) ? [{ component: p['component'], id: p['id'] }] : [])) };
     case 'release': return isText(id) && isSeq(seq) ? { t: 'release', id, seq } : null;
     case 'log':
-      if (!isText(text) || (level !== 'info' && level !== 'warn' && level !== 'error')) return null;
-      return isText(component) ? { t: 'log', text, level, component } : { t: 'log', text, level };
+      return isText(component) && isText(text) && (level === 'info' || level === 'warn' || level === 'error') ? { t: 'log', component, text, level } : null;
     case 'state': return typeof connected === 'boolean' && isText(headset) ? { t: 'state', connected, headset } : null;
     case 'stopped': return { t: 'stopped' };
     default: return null;
@@ -315,7 +314,7 @@ export class XrThread {
       case 'released': return this.released(`${m.component} ${m.lease}`);
       case 'wanted': return this.deps.wanted(m.pages);
       case 'release': return this.deps.release(m.id, m.seq);
-      case 'log': return this.deps.log(`${LOG_PREFIX}${m.text}`, m.level, m.component ?? '');
+      case 'log': return this.deps.log(`${LOG_PREFIX}${m.text}`, m.level, m.component);
       case 'state':
         this.connected = m.connected;
         this.headset = m.headset;

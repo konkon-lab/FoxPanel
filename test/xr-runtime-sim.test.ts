@@ -196,7 +196,7 @@ test('线程入口：收到 start 后建运行时；不认识的消息记一行�
   const code = await new Promise<number>(resolve => worker.on('exit', resolve));
   port1.close();
   assert.equal(code, 0);
-  assert.deepEqual(got, [{ t: 'log', text: 'unknown message from the main thread', level: 'warn' }, { t: 'stopped' }]);
+  assert.deepEqual(got, [{ t: 'log', component: '', text: 'unknown message from the main thread', level: 'warn' }, { t: 'stopped' }]);
 });
 
 test('线程入口：没接住的错误记一行 error，收尾后以 1 退出', async () => {

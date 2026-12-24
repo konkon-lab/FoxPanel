@@ -326,7 +326,7 @@ test('指令：组件预览着游玩空间时断开，断开前还原；revert �
   assert.equal(a.frame()?.session, 'off');
 });
 
-test('指令：振动和绑定界面只认组件自己声明的动作和动作集', () => {
+test('指令：振动和绑定界面只认组件自己声明的动作和动作集；同样的警告每个组件各记一次', () => {
   const r = rig(root => [writeActions(root, 'a.one', simpleActions('one'))]);
   const a = r.acquire('a.one');
   a.send({ kind: 'pulse', hand: 'left', action: '/actions/one/out/Buzz', seconds: 0.1, strength: 0.5 });
@@ -343,8 +343,14 @@ test('指令：振动和绑定界面只认组件自己声明的动作和动作�
   const opened = vr.args('openBindings');
   assert.equal(opened.length, 1);
   assert.equal(opened[0]?.[0], APP_KEY);
-  assert.ok(r.logs('warn').some(t => t.includes('/actions/main, which it did not declare')));
-  assert.ok(r.logs('warn').some(t => t.includes('not its vibration action')));
+  const b = r.acquire('b.two');
+  for (const side of [a, b]) side.send({ kind: 'bindings', set: '/actions/main' });
+  r.frame();
+  assert.deepEqual(r.logs('warn').filter(t => t.includes('/actions/')), [
+    'a.one: pulses /actions/one/in/Click, which is not its vibration action',
+    'a.one: uses action set /actions/main, which it did not declare',
+    'b.two: uses action set /actions/main, which it did not declare',
+  ]);
 });
 
 test('指令：同一帧里写的动作集先激活，再执行振动', () => {
@@ -432,7 +438,7 @@ test('组件死了：主线程转告的进程退出了、进程句柄有信号�
   }
   assert.deepEqual(r.runtime.users, ['d.four']);
   assert.deepEqual(vr.overlays.filter(o => !o.destroyed).map(o => o.key), [`${APP_KEY}:d.four:p`]);
-  assert.ok(r.logs('warn').some(t => t.startsWith('c.three dropped, no heartbeat')));
+  assert.ok(r.logs('warn').some(t => t.startsWith('c.three: dropped, no heartbeat')));
   // 没连着时也判
   r.release('d.four');
   const e = r.acquire('e.five', {}, 505);
@@ -455,7 +461,7 @@ test('事件队列满了：补一条「事件溢出」，记一行', () => {
     if (i % 2000 === 1999) r.frame();
   }
   r.frame();
-  assert.ok(r.logs('warn').includes('a.one event queue is full'));
+  assert.ok(r.logs('warn').includes('a.one: event queue is full'));
   const got = a.drain();
   assert.ok(got.length > 0);
   r.frame();

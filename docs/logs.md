@@ -22,6 +22,7 @@
 |---|---|---|
 | 宿主各部分 | `src/main/core.ts` 的 `log(text, level?, source?)` | 空 |
 | 主进程组件的 `ctx.log` | 组件进程发给宿主的 `log` 消息 | 组件 id |
+| VR 运行时(核心的一个工作线程) | 线程发给主线程的 `log` 消息，主线程在内容前加 `vr: `(`src/main/xr-thread.ts`) | 属于某个组件的是组件 id，其余为空 |
 | 主进程组件加载出错 | 宿主记一行 `load failed: …`(error) | 组件 id |
 | 组件进程的标准输出和标准错误 | 宿主记成 `component host: …`，标准错误是 warn | 空 |
 | 面板页面、媒体页面、主窗口里组件的 `ctx.log` | 页面调 `fox.logWrite(组件 id, 内容, 级别)` | 组件 id |

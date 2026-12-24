@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import type { Gpu, Handle, Vr } from './backend.ts';
 import type { Image } from './clients.ts';
-import type { LogLevel } from '../shared/public/base.ts';
+import type { Log } from './log.ts';
 import type { XrDevice, XrLayer, XrLayerState } from '../shared/public/xr.ts';
 import type { Mat34 } from '../shared/xr-mat.ts';
 import type { Spaces } from './spaces.ts';
@@ -185,7 +185,7 @@ export interface LayerFrame {
   devices: Readonly<Record<XrDevice, number>>;   // 设备序号；没有这个设备时为 -1
   feeds: ReadonlyMap<string, PageFeed>;
   images: ReadonlyMap<string, Image>;
-  log(text: string, level?: LogLevel): void;
+  log: Log;
 }
 
 // 一个悬浮窗口在 SteamVR 里的样子(告诉过 SteamVR 的)。刚建或找回时宽度、上下次序、显示范围、透明度旗标都没告诉过
@@ -256,7 +256,7 @@ export class LayerSet {
       return o;
     } catch (e) {
       this.broken.add(layer.key);
-      f.log(`${this.component} layer ${layer.key}: ${e instanceof Error ? e.message : String(e)}`, 'warn');
+      f.log(this.component, `layer ${layer.key}: ${e instanceof Error ? e.message : String(e)}`, 'warn');
       return null;
     }
   }
@@ -305,8 +305,8 @@ export class LayerSet {
 
   // 贴图的错误码；不是 0 时记一行(同样的只记一次)
   private paint(o: Overlay, code: number, f: LayerFrame): void {
-    const text = code === 0 ? '' : `${this.component} layer texture failed: ${code}`;
-    if (text && text !== o.failed) f.log(text, 'warn');
+    const text = code === 0 ? '' : `layer texture failed: ${code}`;
+    if (text && text !== o.failed) f.log(this.component, text, 'warn');
     o.failed = text;
   }
 

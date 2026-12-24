@@ -266,10 +266,11 @@ test('眼睛图像探针的结果：模拟脚本带两只眼的大尺寸镜像�
   const [r, g, b, a] = simEyeColor(0, 9, 299, 6);
   assert.match(eyeProblems({ ...good, eyes: [{ ...report(0, 9), last: [b, g, r, a] }, report(1, 9)] }, eyes).join(), /左眼读回的是/);
   assert.deepEqual(eyeCopyTimes([
-    'vr: a.b eye 0 image 5200x5200, 108492800 bytes: queued 0.0 ms, setup 0.3 ms, gpu 12.0 ms, map 0.1 ms, copy 51.0 ms in 7 frames (longest 8.5 ms), publish 0.2 ms',
-    'vr: a.b eye 1 image 5200x5200, 108492800 bytes: queued 0.0 ms, setup 0.3 ms, gpu 12.0 ms, map 0.1 ms, copy 49.0 ms in 7 frames (longest 7.25 ms), publish 0.2 ms',
-    'vr: c.d eye 1 image 64x64, 16384 bytes: queued 0.0 ms, setup 0.3 ms, gpu 1.0 ms, map 0.1 ms, copy 1.0 ms in 1 frames (longest 99.0 ms), publish 0.2 ms',
-    'vr: eye image 5200x5200, format 27 (rgba); each eye has its own texture; a second request returns the same texture',
+    { source: 'a.b', text: 'vr: eye 0 image 5200x5200, 108492800 bytes: queued 0.0 ms, setup 0.3 ms, gpu 12.0 ms, map 0.1 ms, copy 51.0 ms in 7 frames (longest 8.5 ms), publish 0.2 ms' },
+    { source: 'a.b', text: 'vr: eye 1 image 5200x5200, 108492800 bytes: queued 0.0 ms, setup 0.3 ms, gpu 12.0 ms, map 0.1 ms, copy 49.0 ms in 7 frames (longest 7.25 ms), publish 0.2 ms' },
+    { source: 'a.b', text: 'vr: eye image: copying 8388608 bytes took 8.5 ms in one frame' },
+    { source: 'c.d', text: 'vr: eye 1 image 64x64, 16384 bytes: queued 0.0 ms, setup 0.3 ms, gpu 1.0 ms, map 0.1 ms, copy 1.0 ms in 1 frames (longest 99.0 ms), publish 0.2 ms' },
+    { source: '', text: 'vr: eye image 5200x5200, format 27 (rgba); each eye has its own texture; a second request returns the same texture' },
   ], 'a.b'), [8.5, 7.25]);
 });
 

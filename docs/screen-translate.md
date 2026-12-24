@@ -386,7 +386,7 @@
 | `cannot clear the download record: <错误>` | warn | 组件数据里「正在下载的模型组」记录无法清除 |
 | `download failed: …`、`download: …`、`cannot delete the models: …`、`cannot read the prompt: …`、`cannot save the prompt: …` | error | 下载、删除模型、读取和保存提示词出错 |
 
-翻译服务自己的日志里另有每次请求的一行。取用失败、通道出错由 `ctx.xr` 以 `vr:` 开头记在本组件名下；取不到眼睛图像、读回超时、悬浮层贴图失败、悬浮层建不出来由 VR 运行时记(`vr: eye image is not available: <码>`、`vr: yanuo.screen-translate layer texture failed: <码>` 等)。
+翻译服务自己的日志里另有每次请求的一行。取用失败、通道出错由 `ctx.xr` 以 `vr:` 开头记在本组件名下；读回超时、悬浮层贴图失败、悬浮层建不出来由 VR 运行时记，同样在本组件名下(`vr: eye image not read back in 2000 ms`、`vr: layer texture failed: <码>` 等)；取不到镜像纹理的来源是宿主(`vr: eye image is not available: <码>`)。
 
 ## 测试
 

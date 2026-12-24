@@ -4,6 +4,7 @@
 // 没接住的错误：收尾(拆悬浮窗口、放掉显卡设备、结束连接)后以非 0 退出，由主线程重起。
 
 import { MessagePort, receiveMessageOnPort, workerData } from 'node:worker_threads';
+import type { LogLevel } from '../shared/public/base.ts';
 import type { FromRuntime, XrStart } from '../shared/xr-thread.ts';
 import { errorText, isObject } from '../shared/util.ts';
 import { EYE_LIMITS } from './eyes.ts';
@@ -19,25 +20,20 @@ if (!(raw instanceof MessagePort)) throw new Error('vr: the runtime thread got n
 const port = raw;
 
 const post = (m: FromRuntime): void => port.postMessage(m);
+const log = (text: string, level: LogLevel = 'info'): void => post({ t: 'log', component: '', text, level });   // 线程自己的一行日志
 let runtime: Runtime | null = null;
 let looping = false;
 
 function create(start: XrStart): Runtime {
-  const log = (text: string, level: 'info' | 'warn' | 'error' = 'info'): void => post({ t: 'log', text, level });
   const now = (): number => performance.now();
-  const backend = start.sim === null ? nativeBackend(start.dll) : loadSim(start.sim, {
-    gpu: luid => new NativeGpu(luid),
-    sleep,
-    now,
-    log: (text, level) => log(text, level),
-  });
+  const backend = start.sim === null ? nativeBackend(start.dll) : loadSim(start.sim, { gpu: luid => new NativeGpu(luid), sleep, now, log });
   return new Runtime(start, { backend, ipc: nativeIpc(), post, now, timeOrigin: performance.timeOrigin, pid: process.pid, eyeLimits: EYE_LIMITS });
 }
 
 function handle(message: unknown): void {
   const m = toRuntimeOf(message);
   if (!m) {
-    post({ t: 'log', text: 'unknown message from the main thread', level: 'warn' });
+    log('unknown message from the main thread', 'warn');
     return;
   }
   if (!runtime) {
@@ -78,7 +74,7 @@ function guard(fn: () => void): void {
   try {
     fn();
   } catch (e) {
-    post({ t: 'log', text: `runtime failed: ${e instanceof Error ? e.stack ?? e.message : errorText(e)}`, level: 'error' });
+    log(`runtime failed: ${e instanceof Error ? e.stack ?? e.message : errorText(e)}`, 'error');
     try {
       runtime?.abort();
     } catch { /* 收尾时又出错 */ }

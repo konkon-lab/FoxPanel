@@ -121,8 +121,9 @@ test('线程消息的收窄：各种消息逐字段检查，wanted 里格式不�
   assert.deepEqual(readFromRuntime({ t: 'wanted', pages: [{ component: 'a.x', id: 'a.clock' }, { id: 3 }] }), { t: 'wanted', pages: [{ component: 'a.x', id: 'a.clock' }] });
   assert.deepEqual(readFromRuntime({ t: 'release', id: 'a.clock', seq: 3 }), { t: 'release', id: 'a.clock', seq: 3 });
   assert.equal(readFromRuntime({ t: 'release', id: 'a.clock', seq: -1 }), null);
-  assert.deepEqual(readFromRuntime({ t: 'log', text: 'x', level: 'warn' }), { t: 'log', text: 'x', level: 'warn' });
-  assert.equal(readFromRuntime({ t: 'log', text: 'x', level: 'debug' }), null);
+  assert.deepEqual(readFromRuntime({ t: 'log', component: '', text: 'x', level: 'warn' }), { t: 'log', component: '', text: 'x', level: 'warn' });
+  assert.equal(readFromRuntime({ t: 'log', component: '', text: 'x', level: 'debug' }), null);
+  assert.equal(readFromRuntime({ t: 'log', text: 'x', level: 'warn' }), null);
   assert.equal(readFromRuntime({ t: 'nope' }), null);
 });
 
@@ -210,8 +211,8 @@ test('线程的回话：段复制好了转给取用它的进程，失败的取�
   ]);
   port.reply({ t: 'wanted', pages: [{ component: 'a.x', id: 'a.clock' }] });
   port.reply({ t: 'release', id: 'a.clock', seq: 7 });
-  port.reply({ t: 'log', text: 'connected', level: 'info' });
-  port.reply({ t: 'log', text: 'bad layer', level: 'warn', component: 'a.x' });
+  port.reply({ t: 'log', component: '', text: 'connected', level: 'info' });
+  port.reply({ t: 'log', component: 'a.x', text: 'bad layer', level: 'warn' });
   port.reply({ t: 'state', connected: true, headset: 'Index' });
   port.reply({ t: 'what' });
   assert.deepEqual(r.wanted, [[{ component: 'a.x', id: 'a.clock' }]]);

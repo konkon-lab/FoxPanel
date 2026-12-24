@@ -264,6 +264,7 @@ export interface Rig {
   release(component: string): void;
   // 推进时间(毫秒)并跑一帧
   frame(ms?: number): void;
+  // 写过的日志：组件名下的写成「组件: 内容」，运行时自己的只有内容
   logs(level?: string): string[];
 }
 
@@ -301,7 +302,7 @@ export function rig(fragments: (root: string) => XrFragment[] = () => [], start:
       runtime.tick();
     },
     logs(level) {
-      return posts.flatMap(p => (p.t === 'log' && (level === undefined || p.level === level) ? [p.text] : []));
+      return posts.flatMap(p => (p.t === 'log' && (level === undefined || p.level === level) ? [p.component ? `${p.component}: ${p.text}` : p.text] : []));
     },
   };
 }

@@ -388,10 +388,10 @@ export function eyeProblems(state: unknown, eyes: SimEyes): string[] {
   return problems;
 }
 
-// 运行时为组件 component 记的各次大图读回里，一帧里拷像素最久各用了多久(毫秒)；lines 是运行日志的各行
-export function eyeCopyTimes(lines: readonly string[], component: string): number[] {
-  return lines.flatMap(line => {
-    const found = line.startsWith(`vr: ${component} eye `) ? /\(longest ([\d.]+) ms\)/.exec(line) : null;
+// 运行时记在组件 component 名下的各次大图读回里，一帧里拷像素最久各用了多久(毫秒)；entries 是运行日志的各行
+export function eyeCopyTimes(entries: readonly Pick<LogEntry, 'source' | 'text'>[], component: string): number[] {
+  return entries.flatMap(({ source, text }) => {
+    const found = source === component && text.startsWith('vr: eye ') ? /\(longest ([\d.]+) ms\)/.exec(text) : null;
     return found ? [Number(found[1])] : [];
   });
 }
@@ -2833,15 +2833,15 @@ async function framesRun(step: RunStep, failed: () => boolean, options: Options)
         }, s => isObject(s) && s['phase'] !== 'reading');
         const problems = eyeProblems(state, SIM_EYES);
         if (problems.length) throw new Error(problems.join('；'));
-        const lines = (await win.run(() => window.fox.logList())).map(l => l.text);
-        const mirror = lines.find(l => l.startsWith(`vr: eye image ${SIM_EYES.width}x${SIM_EYES.height}, format ${SIM_EYES.formats[0]} (rgba)`));
+        const lines = await win.run(() => window.fox.logList());
+        const mirror = lines.find(l => l.text.startsWith(`vr: eye image ${SIM_EYES.width}x${SIM_EYES.height}, format ${SIM_EYES.formats[0]} (rgba)`));
         if (!mirror) throw new Error('运行日志里没有镜像纹理的那一行');
         const times = eyeCopyTimes(lines, EYE_PROBE_ID);
         if (times.length < 2) throw new Error(`运行日志里只有 ${times.length} 行大图读回的用时，该有两只眼各一行`);
         const longest = Math.max(...times);
         if (longest > EYE_COPY_MS_MAX) throw new Error(`运行时一帧里拷眼睛图像最久用了 ${longest} 毫秒，超过 ${EYE_COPY_MS_MAX} 毫秒`);
         const ms = isObject(state) ? state['ms'] : null;
-        return [mirror, `两只眼各 ${SIM_EYES.width * SIM_EYES.height * 4} 字节，从请求到都读到 ${String(ms)} 毫秒；运行时一帧里拷像素最久 ${longest} 毫秒`];
+        return [mirror.text, `两只眼各 ${SIM_EYES.width * SIM_EYES.height * 4} 字节，从请求到都读到 ${String(ms)} 毫秒；运行时一帧里拷像素最久 ${longest} 毫秒`];
       }, notes => ({ detail: '', notes }));
       await live('离屏方式：各页面没有报错，运行日志里没有 error，也没有面板页面的警告', async () => {
         const errors = pageErrors(all);

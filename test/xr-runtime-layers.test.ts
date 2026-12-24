@@ -230,7 +230,7 @@ test('建不出来的悬浮窗口记一行，期望状态变了再试', () => {
   r.frame();
   r.frame();
   assert.equal(vr.args('overlay').length, 1);
-  assert.deepEqual(r.logs('warn'), ['a.one layer main: no room']);
+  assert.deepEqual(r.logs('warn'), ['a.one: layer main: no room']);
   vr.fail('overlay', null);
   a.desire({ layers: [panel({ meters: 0.625 })] });
   r.frame();

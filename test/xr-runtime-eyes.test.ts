@@ -107,7 +107,7 @@ test('读回：GPU 一直没做完的到时按没有回；取不到镜像纹理�
   assert.deepEqual(a.drain(), [{ kind: 'eye', request: 7, eye: null }]);
   assert.deepEqual(kinds(gpu), []);
   clean(r, vr);
-  assert.deepEqual(r.logs('warn'), [`a.one eye image not read back in ${EYE_WAIT_MS} ms`]);
+  assert.deepEqual(r.logs('warn'), [`a.one: eye image not read back in ${EYE_WAIT_MS} ms`]);
   gpu.busy = false;
   vr.mirrorCode = 106;
   ask(a, 8, 0, SMALL);
@@ -144,7 +144,7 @@ test('读回：BGRA 的镜像纹理原样交出并标明次序，无类型的 RG
   r.frame();
   assert.deepEqual(replies(a.drain()), [[3, false], [4, false], [5, false]]);
   assert.deepEqual(r.logs('warn'), [
-    'a.one eye image: format 10 cannot be read back', 'a.one eye image: the image has 4 samples per pixel', 'a.one eye image: box 60,0-65,2 is outside the 64x48 image',
+    'a.one: eye image: format 10 cannot be read back', 'a.one: eye image: the image has 4 samples per pixel', 'a.one: eye image: box 60,0-65,2 is outside the 64x48 image',
   ]);
   clean(r, vr);
 });
@@ -265,7 +265,7 @@ test('在途的量：放不下排在最前的那一次时后面的都等着，�
   ask(a, 4, 0, { left: 0, top: 0, right: 9, bottom: 8 });
   r.frame();
   assert.deepEqual([a.drain(), b.drain()], [[{ kind: 'eye', request: 4, eye: null }], []]);
-  assert.deepEqual(r.logs('warn'), ['a.one eye image: 9x8 pixels are over the limit of 256 bytes']);
+  assert.deepEqual(r.logs('warn'), ['a.one: eye image: 9x8 pixels are over the limit of 256 bytes']);
   assert.equal(gpu.args('createStaging').length, 1, '只开始了第一次');
   gpu.busy = false;
   r.frame();
@@ -298,7 +298,7 @@ test('归属：结果写不进事件队列时立刻关掉交过去的句柄', ()
   r.frame();
   assert.equal(r.ipc.closedIn.length, 1);
   assert.deepEqual(r.ipc.openOf('section', a.pid), []);
-  assert.ok(r.logs('warn').includes('a.one eye image dropped, its event queue is full'));
+  assert.ok(r.logs('warn').includes('a.one: eye image dropped, its event queue is full'));
   clean(r, vr);
 });
 
@@ -321,7 +321,7 @@ test('归属：句柄交不过去时源句柄已经没了，不再关一次，�
   ask(a, 1, 0, SMALL);
   r.frame();
   assert.deepEqual(a.drain(), [{ kind: 'eye', request: 1, eye: null }]);
-  assert.deepEqual(r.logs('warn'), ['a.one eye image cannot be handed to its process']);
+  assert.deepEqual(r.logs('warn'), ['a.one: eye image cannot be handed to its process']);
   assert.deepEqual([r.ipc.openOf('section', a.pid), r.ipc.closedIn], [[], []]);
   assert.ok(r.runtime.live);
   clean(r, vr);
@@ -396,7 +396,7 @@ test('放弃：GPU 做完后一直映射不了的到时按没有回', () => {
   assert.deepEqual(a.drain(), []);
   r.frame(20);
   assert.deepEqual(a.drain(), [{ kind: 'eye', request: 1, eye: null }]);
-  assert.deepEqual(r.logs('warn'), [`a.one eye image not copied in ${EYE_COPY_MS} ms`]);
+  assert.deepEqual(r.logs('warn'), [`a.one: eye image not copied in ${EYE_COPY_MS} ms`]);
   assert.deepEqual(kinds(gpu), []);
   clean(r, vr);
 });
@@ -415,7 +415,7 @@ test('放弃：行距放不下一行像素、段建不出来的按没有回', ()
   ask(a, 2, 0, SMALL);
   r.frame();
   assert.deepEqual(a.drain(), [{ kind: 'eye', request: 1, eye: null }, { kind: 'eye', request: 2, eye: null }]);
-  assert.deepEqual(r.logs('warn'), ['a.one eye image: row pitch 4 does not hold 2 pixels', 'a.one eye image: no memory']);
+  assert.deepEqual(r.logs('warn'), ['a.one: eye image: row pitch 4 does not hold 2 pixels', 'a.one: eye image: no memory']);
   assert.deepEqual(kinds(gpu), []);
   assert.equal(r.backend.heap.mapped, 0);
   assert.equal(vr.eyeViews.size, 0);
@@ -433,7 +433,7 @@ test('出错：映射读回用纹理出错(不是设备丢失)时只有这一次
   ask(a, 2, 1, BLOCK);
   r.frame();
   assert.deepEqual(replies(a.drain()), [[1, false], [2, true]]);
-  assert.deepEqual(r.logs('warn'), ['a.one eye image: Map 失败 0x80070057']);
+  assert.deepEqual(r.logs('warn'), ['a.one: eye image: Map 失败 0x80070057']);
   assert.ok(r.runtime.live);
   assert.deepEqual(kinds(gpu), []);
   clean(r, vr);
@@ -490,6 +490,6 @@ test('大图：不小于 1 MB 的读回拷完的下一帧才交出，交出的�
   assert.deepEqual(replies(a.drain()), [[1, true]], '交出大图的这一帧不做后面的读回');
   r.frame();
   assert.deepEqual(replies(a.drain()), [[2, true]]);
-  assert.deepEqual(r.logs('warn'), ['a.one eye image: copying 1048576 bytes took 9.0 ms in one frame', 'a.one eye image: copying 16 bytes took 9.0 ms in one frame'], '一次读回最多记一行');
-  assert.ok(r.logs('info').includes('a.one eye 1 image 640x512, 1310720 bytes: queued 0.0 ms, setup 0.0 ms, gpu 0.0 ms, map 0.0 ms, copy 18.0 ms in 2 frames (longest 9.0 ms), publish 0.0 ms'));
+  assert.deepEqual(r.logs('warn'), ['a.one: eye image: copying 1048576 bytes took 9.0 ms in one frame', 'a.one: eye image: copying 16 bytes took 9.0 ms in one frame'], '一次读回最多记一行');
+  assert.ok(r.logs('info').includes('a.one: eye 1 image 640x512, 1310720 bytes: queued 0.0 ms, setup 0.0 ms, gpu 0.0 ms, map 0.0 ms, copy 18.0 ms in 2 frames (longest 9.0 ms), publish 0.0 ms'));
 });

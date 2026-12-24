@@ -3,7 +3,7 @@
 // 共享内存、事件、进程句柄经 Ipc 接口(原生实现在 native.ts 的 nativeIpc，测试用 BufferMemory)。
 
 import type { Ipc, Peer, Segment } from './backend.ts';
-import type { LogLevel } from '../shared/public/base.ts';
+import type { Log } from './log.ts';
 import type { XrFrame, XrOptions, XrSpace } from '../shared/public/xr.ts';
 import { COMMANDS_BYTES, DESIRED_MAX, EVENTS_BYTES, heartbeatOf, layout, Ring, Slot, SNAPSHOT_MAX, writeHeader, type Layout } from '../shared/xr-channel.ts';
 import { BadMessage, decodeCommand, decodeDesired, encodeFrame, encodeIncoming, IMAGES_MAX, type XrCommand, type XrDesired, type XrIncoming } from '../shared/xr-codec.ts';
@@ -131,7 +131,7 @@ export class Client {
   }
 
   // 读组件新写的期望状态；有新的一份并且合格时换上，返回 true。不合格的一份不用，原因(和上次不同时)交给 log
-  readDesired(log: (text: string, level: LogLevel) => void): boolean {
+  readDesired(log: Log): boolean {
     if (this.wish.current === this.wishSeq) return false;
     const got = this.wish.take(this.buf);
     if (!got || got.seq === this.wishSeq) return false;
@@ -142,29 +142,29 @@ export class Client {
       return true;
     } catch (e) {
       if (!(e instanceof BadMessage)) throw e;
-      if (e.message !== this.badWish) log(`${this.component} desired state dropped: ${e.message}`, 'warn');
+      if (e.message !== this.badWish) log(this.component, `desired state dropped: ${e.message}`, 'warn');
       this.badWish = e.message;
       return false;
     }
   }
 
   // 读出组件写来的全部指令，逐条交给 fn；不合格的一条不用并交给 log
-  drainCommands(fn: (c: XrCommand) => void, log: (text: string, level: LogLevel) => void): void {
+  drainCommands(fn: (c: XrCommand) => void, log: Log): void {
     const list: XrCommand[] = [];
     const n = this.commands.drain(this.buf, bytes => {
       try {
         list.push(decodeCommand(bytes));
       } catch (e) {
         if (!(e instanceof BadMessage)) throw e;
-        log(`${this.component} command dropped: ${e.message}`, 'warn');
+        log(this.component, `command dropped: ${e.message}`, 'warn');
       }
     });
-    if (n < 0) log(`${this.component} command queue is corrupt, the rest is dropped`, 'warn');
+    if (n < 0) log(this.component, 'command queue is corrupt, the rest is dropped', 'warn');
     for (const c of list) fn(c);
   }
 
   // 往事件队列写一条；满了时记下，下一次有空位时先补一条「事件溢出」。返回写进去没有
-  push(e: XrIncoming, log: (text: string, level: LogLevel) => void): boolean {
+  push(e: XrIncoming, log: Log): boolean {
     if (this.overflowed) {
       if (!this.events.push(encodeIncoming({ kind: 'overflow' }))) return false;
       this.overflowed = false;
@@ -174,16 +174,16 @@ export class Client {
       this.pushed = true;
       return true;
     }
-    if (!this.overflowed) log(`${this.component} event queue is full`, 'warn');
+    if (!this.overflowed) log(this.component, 'event queue is full', 'warn');
     this.overflowed = true;
     return false;
   }
 
   // 写一帧快照；放不下时交给 log
-  writeFrame(frame: XrFrame, log: (text: string, level: LogLevel) => void): void {
+  writeFrame(frame: XrFrame, log: Log): void {
     const bytes = encodeFrame(frame);
     if (bytes.length > SNAPSHOT_MAX) {
-      log(`${this.component} snapshot is ${bytes.length} bytes, too large`, 'warn');
+      log(this.component, `snapshot is ${bytes.length} bytes, too large`, 'warn');
       return;
     }
     this.snapshot.put(bytes);

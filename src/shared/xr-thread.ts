@@ -70,6 +70,7 @@ export type FromRuntime =
   | { t: 'released'; component: string; lease: number }            // 放掉(release)处理完了：这次取用的事件队列之后不再写
   | { t: 'wanted'; pages: XrWanted[] }                             // 现在要哪些页面的帧(整份)
   | { t: 'release'; id: string; seq: number }                      // 这一帧用完了
-  | { t: 'log'; text: string; level: LogLevel; component?: string }   // text 不带「vr: 」，主线程记日志时加上
+  // 一行日志：component 是它所属的组件，运行时自己的为空串；text 不带「vr: 」，主线程记日志时加上
+  | { t: 'log'; component: string; text: string; level: LogLevel }
   | { t: 'state'; connected: boolean; headset: string }            // 连接状态变了
   | { t: 'stopped' };

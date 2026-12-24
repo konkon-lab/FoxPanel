@@ -11,7 +11,6 @@
 // 哪一步出错都接着做下一步。
 // 显卡设备丢失照常抛给帧循环，由它断开，断开时 dispose 放弃全部读回；别的错误只让出错的那一次(或那一批)读回按没有回。
 
-import type { LogLevel } from '../shared/public/base.ts';
 import type { XrBox, XrEye, XrPose, XrSpace } from '../shared/public/xr.ts';
 import { EYE_BYTES_MAX, type EyeSection } from '../shared/xr-codec.ts';
 import type { PixelOrder } from '../shared/xr-codes.ts';
@@ -19,6 +18,7 @@ import { errorText } from '../shared/util.ts';
 import type { Mat34 } from '../shared/xr-mat.ts';
 import type { Frustum, Gpu, Ipc, Mapped, Section, TextureInfo, Vr } from './backend.ts';
 import type { Client } from './clients.ts';
+import type { Log, WarnOnce } from './log.ts';
 import type { FramePoses } from './spaces.ts';
 
 export const EYE_WAIT_MS = 2000;      // 一次读回从指令到 GPU 做完(排队也算)最多这么久(毫秒)，到时按没有回
@@ -53,8 +53,8 @@ export interface EyeDeps {
   now(): number;                                   // 单调时钟(毫秒)，量各段的用时
   lost(e: unknown): boolean;                       // e 表示显卡设备丢了
   mirrorError(e: unknown): number | null;          // e 表示取不到镜像纹理时的错误码
-  log(text: string, level?: LogLevel): void;
-  warnOnce(text: string): void;
+  log: Log;
+  warnOnce: WarnOnce;
 }
 
 // 取到的一只眼的镜像纹理：视图还给 SteamVR，纹理是它背后的那一张(另持一份引用)
@@ -147,12 +147,12 @@ export class EyeReads {
     const height = req.box.bottom - req.box.top;
     const read: Read = { ...req, client, width, height, bytes: width * height * PIXEL_BYTES, asked: now, shot: null };
     if (read.bytes > this.deps.limits.image) {
-      this.deps.log(`${client.component} eye image: ${width}x${height} pixels are over the limit of ${this.deps.limits.image} bytes`, 'warn');
+      this.deps.log(client.component, `eye image: ${width}x${height} pixels are over the limit of ${this.deps.limits.image} bytes`, 'warn');
       this.answer(read, null);
       return;
     }
     if (this.shared) {
-      this.deps.warnOnce(SHARED);
+      this.deps.warnOnce('', SHARED);
       this.answer(read, null);
       return;
     }
@@ -178,10 +178,11 @@ export class EyeReads {
     for (const b of [...this.batches]) this.closeBatch(b);
   }
 
-  // 一次读回或一批读回出错(不是设备丢失)：记一行，由调用方把它们按没有回；设备丢了的抛给帧循环
-  private failed(e: unknown, who: string): void {
+  // 一次读回或一批读回出错(不是设备丢失)：记一行(一次的记在它的组件名下，一批的记在运行时名下，component 为空串)，
+  // 由调用方把它们按没有回；设备丢了的抛给帧循环
+  private failed(e: unknown, component: string): void {
     if (this.deps.lost(e)) throw e;
-    this.deps.log(`${who}eye image: ${errorText(e)}`, 'warn');
+    this.deps.log(component, `eye image: ${errorText(e)}`, 'warn');
   }
 
   // 回一次读回的结果(null = 没有)；返回写进组件的事件队列没有
@@ -238,7 +239,7 @@ export class EyeReads {
     for (const r of [...this.reads]) {
       const ready = r.shot && !r.shot.batch ? r.shot.ready : null;
       if (ready === null ? now - r.asked < EYE_WAIT_MS : now - ready < EYE_COPY_MS) continue;
-      this.deps.log(`${r.client.component} eye image not ${ready === null ? `read back in ${EYE_WAIT_MS}` : `copied in ${EYE_COPY_MS}`} ms`, 'warn');
+      this.deps.log(r.client.component, `eye image not ${ready === null ? `read back in ${EYE_WAIT_MS}` : `copied in ${EYE_COPY_MS}`} ms`, 'warn');
       this.end(r, true);
     }
   }
@@ -266,7 +267,7 @@ export class EyeReads {
       });
       this.inspect(batch);
       if (this.shared) {
-        this.deps.warnOnce(SHARED);
+        this.deps.warnOnce('', SHARED);
         for (const { r } of begun) this.end(r, true);
       } else {
         for (const { r, shot, mirror } of begun) gpu.copyBox(shot.snapshot, mirror.texture, r.box);
@@ -302,7 +303,7 @@ export class EyeReads {
         : right > info.width || bottom > info.height ? `box ${left},${top}-${right},${bottom} is outside the ${info.width}x${info.height} image`
           : null;
     if (!target || why) {
-      this.deps.log(`${r.client.component} eye image: ${why}`, 'warn');
+      this.deps.log(r.client.component, `eye image: ${why}`, 'warn');
       this.end(r, true);
       return null;
     }
@@ -331,7 +332,7 @@ export class EyeReads {
       const code = this.deps.mirrorError(e);
       if (code === null) throw e;
       batch.missing.add(eye);
-      this.deps.warnOnce(`eye image is not available: ${code}`);
+      this.deps.warnOnce('', `eye image is not available: ${code}`);
       return null;
     }
   }
@@ -373,7 +374,7 @@ export class EyeReads {
       const samples = info.samples === 1 ? '' : `, ${info.samples} samples`;
       const pair = this.shared === null ? 'the other eye is not available' : this.shared ? 'both eyes share one texture' : 'each eye has its own texture';
       const stable = !repeat ? 'a second request failed' : gpu.same(first.texture, repeat.texture) ? 'a second request returns the same texture' : 'a second request returns another texture';
-      this.deps.log(`eye image ${info.width}x${info.height}, format ${info.format} (${order})${samples}; ${pair}; ${stable}`);
+      this.deps.log('', `eye image ${info.width}x${info.height}, format ${info.format} (${order})${samples}; ${pair}; ${stable}`);
     } finally {
       this.returnMirrors(extra);
     }
@@ -420,7 +421,7 @@ export class EyeReads {
         turn = this.advance(r, shot, budget);
       } catch (e) {
         if (this.reads.includes(r)) this.end(r, true);
-        this.failed(e, `${r.client.component} `);
+        this.failed(e, r.client.component);
         continue;
       }
       budget -= turn.copied;
@@ -458,7 +459,7 @@ export class EyeReads {
       copy.longest = Math.max(copy.longest, took);
       if (took > SLOW_COPY_MS && !copy.slow) {
         copy.slow = true;
-        this.deps.log(`${r.client.component} eye image: copying ${copied} bytes took ${ms(took)} ms in one frame`, 'warn');
+        this.deps.log(r.client.component, `eye image: copying ${copied} bytes took ${ms(took)} ms in one frame`, 'warn');
       }
       // 没拷完的下一帧接着拷；大图拷完的这一帧不交出
       if (copy.done < copy.total || large) return { copied, last: true };
@@ -480,7 +481,7 @@ export class EyeReads {
     const bytes = copy.mapped.pitch * r.height;
     const theirs = r.client.handOver(section.detach());
     if (theirs === null) {
-      this.deps.log(`${r.client.component} eye image cannot be handed to its process`, 'warn');
+      this.deps.log(r.client.component, 'eye image cannot be handed to its process', 'warn');
       this.answer(r, null);
       return;
     }
@@ -490,11 +491,11 @@ export class EyeReads {
     });
     if (!pushed) {
       r.client.takeBack(theirs);
-      this.deps.log(`${r.client.component} eye image dropped, its event queue is full`, 'warn');
+      this.deps.log(r.client.component, 'eye image dropped, its event queue is full', 'warn');
       return;
     }
     if (r.bytes < LARGE_BYTES) return;
-    this.deps.log(`${r.client.component} eye ${r.eye} image ${r.width}x${r.height}, ${bytes} bytes: queued ${ms(shot.started - r.asked)} ms, setup ${ms(shot.setupMs)} ms, gpu ${ms(shot.ready - shot.started)} ms, `
+    this.deps.log(r.client.component, `eye ${r.eye} image ${r.width}x${r.height}, ${bytes} bytes: queued ${ms(shot.started - r.asked)} ms, setup ${ms(shot.setupMs)} ms, gpu ${ms(shot.ready - shot.started)} ms, `
       + `map ${ms(copy.mapMs)} ms, copy ${ms(copy.copyMs)} ms in ${copy.frames} frames (longest ${ms(copy.longest)} ms), publish ${ms(this.deps.now() - at)} ms`);
   }
 }

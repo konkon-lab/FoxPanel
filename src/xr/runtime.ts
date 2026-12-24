@@ -4,7 +4,6 @@
 // 帧循环里出错(SteamVR 的调用失败、显卡设备丢失)时断开，按探测间隔重连。
 
 import path from 'node:path';
-import type { LogLevel } from '../shared/public/base.ts';
 import type { XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, XrOptions, XrPose, XrRoom, XrSpace } from '../shared/public/xr.ts';
 import { HANDS } from '../shared/xr-codes.ts';
 import type { XrCommand, XrResult } from '../shared/xr-codec.ts';
@@ -16,6 +15,7 @@ import type { Backend, Gpu, Handle, Ipc, Quad, Vr } from './backend.ts';
 import { Client, HEARTBEAT_MS, wantsOf } from './clients.ts';
 import { EyeReads, type EyeLimits } from './eyes.ts';
 import { LayerSet, pageId, PageFeed } from './layers.ts';
+import type { Log, WarnOnce } from './log.ts';
 import { add, applyPoint, invert, isRigid, mul, scale, unit, type Mat34, type Vec3 } from '../shared/xr-mat.ts';
 import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, MAX_DEVICES, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from './native/structs.ts';
 import { forgetSpace, Spaces } from './spaces.ts';
@@ -158,7 +158,7 @@ export class Runtime {
   private readonly owed = new Map<string, { c: Client; cmd: Ask }>();   // 这一帧取出、还没回的等结果的指令(「组件 种类 请求号」→)
   private failure = '';                  // 最近一次连接失败的原因，同样的只记一次
   private lastCheck = -Infinity;
-  private readonly warned = new Set<string>();
+  private readonly warned = new Set<string>();   // 只写一次的警告里写过的(「组件 内容」)
   private finished = false;
 
   constructor(start: XrStart, deps: RuntimeDeps) {
@@ -182,18 +182,14 @@ export class Runtime {
     return [...this.clients.keys()];
   }
 
-  private log(text: string, level: LogLevel = 'info'): void {
-    this.deps.post({ t: 'log', text, level });
-  }
+  private readonly log: Log = (component, text, level = 'info') => this.deps.post({ t: 'log', component, text, level });
 
-  // 同样的警告只记一次
-  private warnOnce(text: string): void {
-    if (this.warned.has(text)) return;
-    this.warned.add(text);
-    this.log(text, 'warn');
-  }
-
-  private readonly logFn = (text: string, level: LogLevel = 'info'): void => this.log(text, level);
+  private readonly warnOnce: WarnOnce = (component, text) => {
+    const key = `${component} ${text}`;
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    this.log(component, text, 'warn');
+  };
 
   // ---------- 主线程的消息 ----------
 
@@ -227,14 +223,14 @@ export class Runtime {
       client = Client.open(this.deps.ipc, component, lease, pid, created, options, this.deps.now());
     } catch (e) {
       this.deps.post({ t: 'failed', component, lease, reason: errorText(e) });
-      this.log(`${component} cannot use the runtime: ${errorText(e)}`, 'warn');
+      this.log(component, `cannot use the runtime: ${errorText(e)}`, 'warn');
       return;
     }
     this.clients.set(component, client);
     this.lingerUntil = null;
     this.deps.post({ t: 'linked', component, lease, ...client.linked });
-    if (this.link) client.push({ kind: 'connected' }, this.logFn);
-    else client.writeFrame(this.offFrame(), this.logFn);
+    if (this.link) client.push({ kind: 'connected' }, this.log);
+    else client.writeFrame(this.offFrame(), this.log);
     client.wake(true);
     if (!this.link) this.idle();
   }
@@ -256,7 +252,7 @@ export class Runtime {
     c.previewing = false;
     c.close();
     this.clients.delete(component);
-    if (reason) this.log(`${component} dropped, ${reason}`, 'warn');
+    if (reason) this.log(component, `dropped, ${reason}`, 'warn');
     this.syncFeeds();
     if (this.clients.size === 0 && this.link) this.lingerUntil = this.deps.now() + LINGER_MS;
   }
@@ -275,16 +271,16 @@ export class Runtime {
         const got = readFragment(f.component, f.dir);
         if (got) fragments.push(got);
       } catch (e) {
-        this.log(`${f.component} action declarations cannot be read: ${errorText(e)}`, 'warn');
+        this.log(f.component, `action declarations cannot be read: ${errorText(e)}`, 'warn');
       }
     }
     const merged = mergeActions(fragments, this.start.appKey);
-    for (const w of merged.warnings) this.warnOnce(`${w}`);
+    for (const w of merged.warnings) this.warnOnce(w.component, w.text);
     let changed = false;
     try {
       changed = writeMerged(this.actionsDir, merged).changed;
     } catch (e) {
-      this.log(`cannot write the action manifest: ${errorText(e)}`, 'error');
+      this.log('', `cannot write the action manifest: ${errorText(e)}`, 'error');
     }
     return { merged, changed };
   }
@@ -294,7 +290,7 @@ export class Runtime {
     const { merged, changed } = this.mergeFragments(list);
     this.merged = merged;
     if (changed && this.link) {
-      this.log('action manifest changed, reconnecting');
+      this.log('', 'action manifest changed, reconnecting');
       this.disconnect();
       this.nextProbe = 0;
     }
@@ -351,7 +347,7 @@ export class Runtime {
     this.linger(now);
     if (this.link) return;
     for (const c of this.clients.values()) {
-      c.drainCommands(cmd => this.offline(c, cmd), this.logFn);
+      c.drainCommands(cmd => this.offline(c, cmd), this.log);
       c.wake(false);
     }
     if (this.clients.size > 0 && now >= this.nextProbe) this.probe(now);
@@ -360,11 +356,11 @@ export class Runtime {
   // 没连着时的指令：图像照存，要结果的按没有回
   private offline(c: Client, cmd: XrCommand): void {
     if (cmd.kind === 'image') return this.image(c, cmd.name, cmd.width, cmd.height, cmd.pixels);
-    if (isAsk(cmd)) c.push(noAnswer(cmd), this.logFn);
+    if (isAsk(cmd)) c.push(noAnswer(cmd), this.log);
   }
 
   private image(c: Client, name: string, width: number, height: number, pixels: Uint8Array): void {
-    if (!c.putImage(name, width, height, pixels)) this.warnOnce(`${c.component} uploaded too many images, ${name} ignored`);
+    if (!c.putImage(name, width, height, pixels)) this.warnOnce(c.component, `uploaded too many images, ${name} ignored`);
   }
 
   private probe(now: number): void {
@@ -379,7 +375,7 @@ export class Runtime {
       this.failure = '';
     } catch (e) {
       const text = errorText(e);
-      if (text !== this.failure) this.log(`${text}`, 'error');
+      if (text !== this.failure) this.log('', text, 'error');
       this.failure = text;
     }
   }
@@ -392,16 +388,16 @@ export class Runtime {
       gpu = backend.gpu(vr.outputLuid());
       const spec: AppSpec = { appKey: this.start.appKey, exe: this.start.exe, args: this.start.args, actions: path.join(this.actionsDir, 'actions.json') };
       const manifest = writeAppManifest(this.actionsDir, spec);
-      register(vr, manifest, spec, this.deps.pid, text => this.log(text, 'warn'));
+      register(vr, manifest, spec, this.deps.pid, text => this.log('', text, 'warn'));
       const hand = (): HandInfo => ({ device: -1, tipAt: -Infinity, tip: null, model: '', noted: '' });
       this.link = {
-        vr, gpu, spaces: new Spaces(text => this.log(text)), hz: vr.refreshRate(), headset: vr.headset(), sync: true, syncFails: 0, syncRetry: 0,
+        vr, gpu, spaces: new Spaces(text => this.log('', text)), hz: vr.refreshRate(), headset: vr.headset(), sync: true, syncFails: 0, syncRetry: 0,
         hands: { left: vr.handle('hand', '/user/hand/left'), right: vr.handle('hand', '/user/hand/right') },
         controllers: { left: hand(), right: hand() },
         handles: new Map(), layers: new Map(), seq: 0,
         eyes: new EyeReads({
           vr, gpu, ipc: this.deps.ipc, limits: this.deps.eyeLimits, now: this.deps.now, lost: e => backend.lost(e), mirrorError: e => backend.mirrorError(e),
-          log: this.logFn, warnOnce: text => this.warnOnce(text),
+          log: this.log, warnOnce: this.warnOnce,
         }),
       };
     } catch (e) {
@@ -410,10 +406,10 @@ export class Runtime {
       throw e;
     }
     for (const feed of this.feeds.values()) feed.attach(gpu);
-    this.log(`steamvr connected${this.link.headset ? `, ${this.link.headset}` : ''}`);
+    this.log('', `steamvr connected${this.link.headset ? `, ${this.link.headset}` : ''}`);
     this.deps.post({ t: 'state', connected: true, headset: this.link.headset });
     for (const c of this.clients.values()) {
-      c.push({ kind: 'connected' }, this.logFn);
+      c.push({ kind: 'connected' }, this.log);
       c.wake(false);
     }
   }
@@ -435,13 +431,13 @@ export class Runtime {
     for (const feed of this.feeds.values()) feed.detach(giveBack);
     try { gpu.dispose(); } catch { /* 设备已丢失 */ }
     try { vr.shutdown(); } catch { /* SteamVR 已退出 */ }
-    this.log('steamvr disconnected');
+    this.log('', 'steamvr disconnected');
     this.deps.post({ t: 'state', connected: false, headset: '' });
     const off = this.offFrame();
     for (const c of this.clients.values()) {
       c.previewing = false;
-      c.push({ kind: 'disconnected' }, this.logFn);
-      c.writeFrame(off, this.logFn);
+      c.push({ kind: 'disconnected' }, this.log);
+      c.writeFrame(off, this.log);
       c.wake(true);
     }
   }
@@ -474,18 +470,18 @@ export class Runtime {
       try {
         code = link.vr.waitSync(link.sync ? SYNC_MS : Math.ceil(period));
       } catch (e) {
-        this.log(`${errorText(e)}`, 'error');
+        this.log('', errorText(e), 'error');
         return this.disconnect();
       }
       if (code === 0) {
-        if (!link.sync) this.log('WaitFrameSync works again, pacing by the compositor');
+        if (!link.sync) this.log('', 'WaitFrameSync works again, pacing by the compositor');
         link.sync = true;
         link.syncFails = 0;
         return;
       }
       if (link.sync && ++link.syncFails >= SYNC_FAILS) {
         link.sync = false;
-        this.log(`WaitFrameSync failed ${SYNC_FAILS} times in a row (last ${code}), pacing by timer`, 'warn');
+        this.log('', `WaitFrameSync failed ${SYNC_FAILS} times in a row (last ${code}), pacing by timer`, 'warn');
       }
       if (!link.sync) link.syncRetry = start + SYNC_RETRY_MS;
     }
@@ -501,10 +497,9 @@ export class Runtime {
     try {
       this.step(link, now);
     } catch (e) {
-      if (this.deps.backend.lost(e)) this.log(`display adapter lost: ${errorText(e)}`, 'error');
-      else this.log(`${errorText(e)}`, 'error');
+      this.log('', this.deps.backend.lost(e) ? `display adapter lost: ${errorText(e)}` : errorText(e), 'error');
       this.disconnect();
-      for (const { c, cmd } of this.owed.values()) c.push(noAnswer(cmd), this.logFn);
+      for (const { c, cmd } of this.owed.values()) c.push(noAnswer(cmd), this.log);
       this.owed.clear();
     }
     this.housekeep(now);
@@ -514,7 +509,7 @@ export class Runtime {
   // 回一条等结果的指令，从欠着的名单里删掉
   private answer(c: Client, result: XrResult): void {
     this.owed.delete(`${c.component} ${result.kind} ${result.request}`);
-    c.push(result, this.logFn);
+    c.push(result, this.log);
   }
 
   private step(link: Link, now: number): void {
@@ -537,7 +532,7 @@ export class Runtime {
 
     let changed = false;
     for (const c of this.clients.values()) {
-      if (!c.readDesired(this.logFn)) continue;
+      if (!c.readDesired(this.log)) continue;
       changed = true;
       link.layers.get(c.component)?.retry();
     }
@@ -552,7 +547,7 @@ export class Runtime {
 
     // 先取出全部指令、记下等结果的，再逐条执行
     const drained: [Client, XrCommand][] = [];
-    for (const c of this.clients.values()) c.drainCommands(cmd => void drained.push([c, cmd]), this.logFn);
+    for (const c of this.clients.values()) c.drainCommands(cmd => void drained.push([c, cmd]), this.log);
     for (const [c, cmd] of drained) if (isAsk(cmd)) this.owed.set(`${c.component} ${cmd.kind} ${cmd.request}`, { c, cmd });
     const later: (() => void)[] = [];
     for (const [c, cmd] of drained) this.command(link, c, cmd, later, now);
@@ -563,7 +558,7 @@ export class Runtime {
     for (const c of this.clients.values()) {
       let set = link.layers.get(c.component);
       if (!set) link.layers.set(c.component, set = new LayerSet(this.start.appKey, c.component));
-      states.set(c.component, set.apply(c.desired.layers, { vr, spaces: link.spaces, devices, feeds: this.feeds, images: c.images, log: this.logFn }));
+      states.set(c.component, set.apply(c.desired.layers, { vr, spaces: link.spaces, devices, feeds: this.feeds, images: c.images, log: this.log }));
     }
     for (const fn of later) fn();
     link.eyes.step(now, poses);
@@ -586,8 +581,8 @@ export class Runtime {
         actions: this.actionValues(link, c),
         layers: states.get(c.component) ?? {},
       };
-      c.writeFrame(frame, this.logFn);
-      for (const e of general) c.push(e, this.logFn);
+      c.writeFrame(frame, this.log);
+      for (const e of general) c.push(e, this.log);
       c.wake(c.wants.frames);
     }
   }
@@ -610,7 +605,7 @@ export class Runtime {
       info.tip = tip.mat;
       if (tip.model) info.model = tip.model;
       const text = tip.mat ? `${hand} controller model ${tip.model}` : `${hand} controller ${tip.model || 'without a render model name'} has no tip`;
-      if (text !== info.noted) this.log(text, tip.mat ? 'info' : 'warn');
+      if (text !== info.noted) this.log('', text, tip.mat ? 'info' : 'warn');
       info.noted = text;
     }
   }
@@ -623,7 +618,7 @@ export class Runtime {
     try {
       h = link.vr.handle(kind, name);
     } catch (e) {
-      this.warnOnce(`${errorText(e)}`);
+      this.warnOnce('', errorText(e));
     }
     link.handles.set(key, h);
     return h;
@@ -632,7 +627,7 @@ export class Runtime {
   // 动作集是不是组件 c 自己声明的；不是时记一次
   private owns(c: Client, set: string): boolean {
     if (this.merged.sets.get(lower(set)) === c.component) return true;
-    this.warnOnce(`${c.component} uses action set ${set}, which it did not declare`);
+    this.warnOnce(c.component, `uses action set ${set}, which it did not declare`);
     return false;
   }
 
@@ -678,7 +673,7 @@ export class Runtime {
       case 'image': return this.image(c, cmd.name, cmd.width, cmd.height, cmd.pixels);
       case 'pulse': {
         const decl = (this.merged.actions.get(c.component) ?? []).find(d => lower(d.name) === lower(cmd.action));
-        if (decl?.type !== 'vibration') return this.warnOnce(`${c.component} pulses ${cmd.action}, which is not its vibration action`);
+        if (decl?.type !== 'vibration') return this.warnOnce(c.component, `pulses ${cmd.action}, which is not its vibration action`);
         const action = this.handleOf(link, 'action', decl.name);
         if (action !== null) vr.pulse(action, link.hands[cmd.hand], cmd.seconds, cmd.strength);
         return;
@@ -696,7 +691,7 @@ export class Runtime {
         if (!this.owns(c, cmd.set)) return;
         const set = this.handleOf(link, 'set', cmd.set);
         const code = set === null ? -1 : vr.openBindings(this.start.appKey, set);
-        if (code !== 0) this.log(`binding ui failed: ${code}`, 'warn');
+        if (code !== 0) this.log(c.component, `binding ui failed: ${code}`, 'warn');
         return;
       }
       // SteamVR 的安全边界相对站立空间的原点，给组件的换到原始空间
@@ -709,7 +704,7 @@ export class Runtime {
       // 原点不是刚体变换时不做
       case 'preview': {
         const next = [...cmd.room.standing];
-        if (!isRigid(next)) return this.warnOnce(`${c.component} previews a standing origin that is not a rigid transform`);
+        if (!isRigid(next)) return this.warnOnce(c.component, 'previews a standing origin that is not a rigid transform');
         const toNext = invert(next);
         const old = cmd.room.bounds.length > 0 ? null : vr.standing();
         const quads = cmd.room.bounds.length > 0 ? moveQuads(quadsOf(cmd.room), toNext) : old && moveQuads(vr.bounds(), mul(toNext, old));
