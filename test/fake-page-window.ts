@@ -39,7 +39,6 @@ export class FakeWindow implements PageWindow {
   sendInputEvent(e: PageInputEvent): void { this.inputs.push(e); }
   startPainting(): void { this.calls.push('startPainting'); }
   stopPainting(): void { this.calls.push('stopPainting'); }
-  invalidate(): void { this.calls.push('invalidate'); }
   setFrameRate(fps: number): void { this.calls.push(`setFrameRate ${fps}`); }
   setBackgroundThrottling(on: boolean): void { this.calls.push(`throttle ${on}`); }
   send(channel: string, ...args: unknown[]): void { this.sent.push([channel, ...args]); }

@@ -29,7 +29,6 @@ class FakeContents extends EventEmitter {
   sendInputEvent(e: { type: string }): void { this.calls.push(`input ${e.type}`); }
   startPainting(): void { this.calls.push('startPainting'); }
   stopPainting(): void { this.calls.push('stopPainting'); }
-  invalidate(): void { this.calls.push('invalidate'); }
   setFrameRate(fps: number): void { this.calls.push(`setFrameRate ${fps}`); }
   setBackgroundThrottling(on: boolean): void { this.calls.push(`throttle ${on}`); }
   send(channel: string, ...args: unknown[]): void { this.calls.push(`send ${channel} ${JSON.stringify(args)}`); }
@@ -325,7 +324,7 @@ test('窗口的事件：出帧、加载完成、加载失败(被新的加载打�
   ]);
 });
 
-test('窗口的方法：原样转交窗口和页面内容，加载失败不向外抛出异常；窗口销毁后不执行任何操作', async () => {
+test('窗口的方法：原样转交窗口和页面内容，开始绘制前先停止(由停止转为开始时才交出一帧)，加载失败不向外抛出异常；窗口销毁后不执行任何操作', async () => {
   built.length = 0;
   const win = createPanelWindow(specOf(), 'p.cjs', '', recorder().events);
   const [made] = built;
@@ -335,7 +334,6 @@ test('窗口的方法：原样转交窗口和页面内容，加载失败不向�
   win.loadURL('fox://a.kb.panel/panel.html');
   win.setBackgroundThrottling(false);
   win.startPainting();
-  win.invalidate();
   win.sendInputEvent({ type: 'mouseLeave', x: 0, y: 0 });
   win.send('page:look-event', { dark: true });
   win.stopPainting();
@@ -344,7 +342,7 @@ test('窗口的方法：原样转交窗口和页面内容，加载失败不向�
   win.hide();
   await new Promise(resolve => setImmediate(resolve));   // 加载失败的 promise 已被处理
   assert.deepEqual(made.webContents.calls, [
-    'setFrameRate 60', 'loadURL fox://a.kb.panel/panel.html', 'throttle false', 'startPainting', 'invalidate',
+    'setFrameRate 60', 'loadURL fox://a.kb.panel/panel.html', 'throttle false', 'stopPainting', 'startPainting',
     'input mouseLeave', 'send page:look-event [{"dark":true}]', 'stopPainting', 'reload',
   ]);
   assert.deepEqual(made.calls, ['setContentSize 1400x490', 'showInactive', 'hide']);

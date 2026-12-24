@@ -252,7 +252,7 @@ test('打开离屏页面：按清单的尺寸、倍数和是否发声创建窗�
   assert.deepEqual(r.trail, [`adopt ${win.id}: `]);   // 登记时窗口尚未执行任何操作
   assert.deepEqual(win.take(), [
     'setContentSize 1400x490', 'setFrameRate 60', 'loadURL fox://a.kb.panel/panel.html',
-    'throttle false', 'startPainting', 'invalidate',
+    'throttle false', 'startPainting',
   ]);
   assert.deepEqual(host.take(), [
     { t: 'pnSize', component: DISPLAY, id: 'a.kb', width: 2100, height: 735 },
@@ -277,7 +277,7 @@ test('同一块面板只打开一页：同一进程再次打开时不创建新�
   host.take();
   assert.equal(r.open(host, 'a.clock'), win);
   assert.equal(r.windows.length, 1);
-  assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(win.take(), ['throttle false', 'startPainting']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'ready' }]);
   // 已释放此前交付的帧
   assert.equal(frame.released, 1);
@@ -487,7 +487,7 @@ test('停止绘制和恢复：停止绘制后页面不出帧并启用后台节�
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.clock', on: false });
   assert.deepEqual(win.take(), []);
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.clock', on: true });
-  assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(win.take(), ['throttle false', 'startPainting']);
   assert.deepEqual(win.sent.slice(1), [[PAGE_IPC.visibleEvent, true]]);
   r.say(host, { t: 'pnPaint', component: DISPLAY, id: 'a.clock', on: true });
   assert.deepEqual(win.take(), []);
@@ -554,7 +554,7 @@ test('保留期：收帧进程退出后页面停止绘制并保留 LINGER_MS，�
   assert.equal(r.open(again, 'a.clock'), win);
   assert.equal(r.windows.length, 1);
   assert.deepEqual(r.timers.map(t => t.cancelled), [true]);
-  assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(win.take(), ['throttle false', 'startPainting']);
   assert.deepEqual([r.adopted.length, r.dropped, r.restarted, win.destroyed], [1, [], [], false]);
   assert.deepEqual(r.pages.planOf(win.id), { ...planOf('a.clock'), size: { width: 480, height: 200 }, preview: false, visible: true });
   assert.deepEqual(again.take(), [{ t: 'pnSize', component: DISPLAY, id: 'a.clock', width: 480, height: 200 }, { t: 'pnState', component: DISPLAY, id: 'a.clock', state: 'ready' }]);
@@ -1286,7 +1286,7 @@ test('打开画布页面：按给定的宽高、倍数创建离屏窗口(不发�
   assert.deepEqual(r.trail, [`adopt ${win.id}: `]);   // 登记时窗口还什么都没做
   assert.deepEqual(win.take(), [
     'setContentSize 640x360', 'setFrameRate 24', 'loadURL fox://a.snap.canvas/canvas.html',
-    'throttle false', 'startPainting', 'invalidate',
+    'throttle false', 'startPainting',
   ]);
   assert.deepEqual(host.take(), [
     { t: 'pnSize', component: OWNER, id: SHEET, width: 960, height: 540 },
@@ -1434,17 +1434,17 @@ test('同一入口仅一页：再次打开时不创建新窗口，复用原页�
   host.take();
   // 以相同参数再次打开
   assert.equal(openCanvas(r, host), win);
-  assert.deepEqual([r.windows.length, held.released, win.take()], [1, 1, ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']]);
+  assert.deepEqual([r.windows.length, held.released, win.take()], [1, 1, ['setFrameRate 30', 'throttle false', 'startPainting']]);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 640, height: 360 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
   // 已用 pnFps 降低帧率：以相同参数再次打开，帧率恢复为本次请求的值
   r.say(host, { t: 'pnFps', component: OWNER, id: SHEET, fps: 5 });
   assert.deepEqual(win.take(), ['setFrameRate 5']);
   assert.equal(openCanvas(r, host), win);
-  assert.deepEqual(win.take(), ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(win.take(), ['setFrameRate 30', 'throttle false', 'startPainting']);
   host.take();
   // 宽高、帧率不同：改窗口，不重载；大小只发一次
   assert.equal(openCanvas(r, host, { width: 800, height: 450, fps: 10 }), win);
-  assert.deepEqual(win.take(), ['setContentSize 800x450', 'setFrameRate 10', 'throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(win.take(), ['setContentSize 800x450', 'setFrameRate 10', 'throttle false', 'startPainting']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 800, height: 450 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
   // 帧率上限采用本次请求的值
   r.say(host, { t: 'pnFps', component: OWNER, id: SHEET, fps: 30 });
@@ -1452,7 +1452,7 @@ test('同一入口仅一页：再次打开时不创建新窗口，复用原页�
   // 计划变了(入口文件变了)：再开时重新登记并重载；状态只发一次
   r.canvases.set(SHEET, canvasPlanOf(OWNER, ENTRY, 2));
   assert.equal(openCanvas(r, host, { width: 800, height: 450, fps: 10 }), win);
-  assert.deepEqual([win.take(), r.canvased.length, r.canvased[1]?.[1].component.url], [['setFrameRate 10', 'reload', 'throttle false', 'startPainting', 'invalidate'], 2, 'fox://component/a.snap/canvas.js?t=2']);
+  assert.deepEqual([win.take(), r.canvased.length, r.canvased[1]?.[1].component.url], [['setFrameRate 10', 'reload', 'throttle false', 'startPainting'], 2, 'fox://component/a.snap/canvas.js?t=2']);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 800, height: 450 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'loading' }]);
   // 倍数不同：销毁重建，同一个收帧方不得到 gone
   const sharp = openCanvas(r, host, { scale: 2 });
@@ -1495,7 +1495,7 @@ test('修改画布页面的宽高(pnResize)：窗口调整大小并通知收帧�
   assert.deepEqual(r.logs, [`warn ${OWNER}: canvas page canvas.js not resized: the size is out of range`]);
   // 再开一次时窗口按新的宽高
   assert.equal(openCanvas(r, host, { width: 800, height: 400 }), win);
-  assert.deepEqual(win.take(), ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(win.take(), ['setFrameRate 30', 'throttle false', 'startPainting']);
   // 面板页面不接受 pnResize
   const display = displayHost();
   const clock = r.open(display, 'a.clock');
@@ -1524,7 +1524,7 @@ test('画布页面的保留期：组件停用(pnClose 带 linger)或进程退出
   assert.deepEqual(win.take(), []);
   // 保留期内再次打开：仍为原窗口，未重新加载
   assert.equal(openCanvas(r, host), win);
-  assert.deepEqual([r.timers.map(t => t.cancelled), win.take(), r.canvased.length, r.restarted], [[true], ['setFrameRate 30', 'throttle false', 'startPainting', 'invalidate'], 2, []]);
+  assert.deepEqual([r.timers.map(t => t.cancelled), win.take(), r.canvased.length, r.restarted], [[true], ['setFrameRate 30', 'throttle false', 'startPainting'], 2, []]);
   assert.deepEqual(host.take(), [{ t: 'pnSize', component: OWNER, id: SHEET, width: 640, height: 360 }, { t: 'pnState', component: OWNER, id: SHEET, state: 'ready' }]);
   // 进程退出：两页均进入保留期；重启后的进程恢复使用原页面
   r.native.calls.length = 0;
@@ -1709,7 +1709,7 @@ test('VR 运行时要的面板页面：要它的是开这一页的显示方时�
   assert.deepEqual([framesOf(host), r.runtime], [[1], []]);
   // 开这一页的显示方要它：在画的页面重画一帧，之后的帧交给运行时
   r.pages.want([{ component: DISPLAY, id: 'a.clock' }]);
-  assert.deepEqual(win.take(), ['invalidate']);
+  assert.deepEqual(win.take(), ['startPainting']);
   const frame = frameOf(0x1234n, 'frame', 960, 400);
   win.events.paint(frame);
   assert.deepEqual(r.runtime, [{ t: 'frame', id: 'a.clock', seq: 1, handle: String(0x1234), width: 960, height: 400, repaint: 0 }]);
@@ -1722,11 +1722,11 @@ test('VR 运行时要的面板页面：要它的是开这一页的显示方时�
   assert.equal(frame.released, 1);
   // 显示方再次打开这一页：只重画一帧，帧仍交给运行时
   r.open(host, 'a.clock');
-  assert.deepEqual(win.take(), ['throttle false', 'startPainting', 'invalidate']);
+  assert.deepEqual(win.take(), ['throttle false', 'startPainting']);
   host.take();
   // 名单里没有了：重画一帧，帧回到进程
   r.pages.want([]);
-  assert.deepEqual(win.take(), ['invalidate']);
+  assert.deepEqual(win.take(), ['startPainting']);
   win.events.paint(frameOf(5n));
   assert.deepEqual(framesOf(host), [2]);
   assert.equal(r.runtime.length, 1);
@@ -1768,7 +1768,7 @@ test('画布页面的重画请求(pnRepaint)：页面重画一帧，此后交给
   win.take();
   assert.equal(painted(win), 0);
   ask(3);
-  assert.deepEqual([win.take(), painted(win), painted(win)], [['invalidate'], 3, 3]);
+  assert.deepEqual([win.take(), painted(win), painted(win)], [['startPainting'], 3, 3]);
   for (const bad of [0, -1, 1.5, '4', null, undefined]) ask(bad);
   r.say(host, { t: 'pnRepaint', component: 'a.other', id: SHEET, request: 4 });
   assert.deepEqual([win.take(), painted(win)], [[], 3]);
@@ -1778,7 +1778,7 @@ test('画布页面的重画请求(pnRepaint)：页面重画一帧，此后交给
   ask(5);
   assert.deepEqual([win.take(), painted(win)], [[], undefined]);
   r.say(host, { t: 'pnPaint', component: OWNER, id: SHEET, on: true });
-  assert.deepEqual([win.take(), painted(win)], [['throttle false', 'startPainting', 'invalidate'], 5]);
+  assert.deepEqual([win.take(), painted(win)], [['throttle false', 'startPainting'], 5]);
   // 再次打开：之前的请求不再计入
   assert.equal(openCanvas(r, host), win);
   assert.equal(painted(win), 0);

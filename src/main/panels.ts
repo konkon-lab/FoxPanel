@@ -80,9 +80,8 @@ export interface PageWindow {
   setContentSize(width: number, height: number): void;
   getContentSize(): number[];
   sendInputEvent(e: PageInputEvent): void;
-  startPainting(): void;
+  startPainting(): void;                         // 离屏页面开始绘制并交出一帧；已在绘制时同样交出一帧
   stopPainting(): void;
-  invalidate(): void;                            // 让离屏页面重画一帧
   setFrameRate(fps: number): void;
   setBackgroundThrottling(on: boolean): void;
   send(channel: string, ...args: unknown[]): void;   // 发给页面的 IPC
@@ -446,7 +445,7 @@ export class PanelPages {
   private repaint(page: Page, request: unknown): void {
     if (!page.canvas || typeof request !== 'number' || !Number.isSafeInteger(request) || request <= 0) return;
     page.repaint = request;
-    if (page.painting) page.win.invalidate();
+    if (page.painting) page.win.startPainting();
   }
 
   // 页面计划变化时按新计划重新加载；未变化时不处理
@@ -600,7 +599,6 @@ export class PanelPages {
     } else if (on) {
       win.setBackgroundThrottling(false);
       win.startPainting();
-      win.invalidate();
     } else {
       win.stopPainting();
       win.setBackgroundThrottling(true);
@@ -679,7 +677,7 @@ export class PanelPages {
     this.wanted = new Map();
     for (const { component, id } of pages) this.wanted.set(id, (this.wanted.get(id) ?? new Set()).add(component));
     for (const [page, was] of before) {
-      if (was !== this.routed(page) && page.painting && page.mode === 'frames') page.win.invalidate();
+      if (was !== this.routed(page) && page.painting && page.mode === 'frames') page.win.startPainting();
     }
   }
 

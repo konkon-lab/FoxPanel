@@ -121,9 +121,13 @@ export function createPanelWindow(spec: PanelWindowSpec, preload: string, title:
     setContentSize: (width, height) => alive(() => win.setContentSize(width, height)),
     getContentSize: () => (win.isDestroyed() ? [] : win.getContentSize()),
     sendInputEvent: e => alive(() => wc.sendInputEvent(e)),
-    startPainting: () => alive(() => wc.startPainting()),
+    // 页面内容没有变化时，仅由停止转为开始绘制才会交出一帧，因此先停止；
+    // 画面为共享纹理时 webContents.invalidate 触发的 paint 事件不带纹理，不能用于重画
+    startPainting: () => alive(() => {
+      wc.stopPainting();
+      wc.startPainting();
+    }),
     stopPainting: () => alive(() => wc.stopPainting()),
-    invalidate: () => alive(() => wc.invalidate()),
     setFrameRate: fps => alive(() => wc.setFrameRate(fps)),
     setBackgroundThrottling: on => alive(() => wc.setBackgroundThrottling(on)),
     send: (channel, ...args) => alive(() => wc.send(channel, ...args)),
