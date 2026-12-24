@@ -53,7 +53,7 @@ export interface CoreIpcDeps {
     busToPages(channel: string, data: unknown, from: number): void;   // 总线消息发给页面 from 以外的页面
     mediaPlan(): MediaPlan;
     look(): PageLook;
-    pushLook(): void;   // 外观或界面语言已变化：发给面板页面和媒体页面
+    pushLook(): void;   // 外观或界面语言已变化：发给面板页面、画布页面和媒体页面
   };
   log: Log;
   version: string;   // 程序版本
@@ -64,7 +64,7 @@ export interface CoreIpcDeps {
 
 export function registerCoreIpc(ipc: Ipc, deps: CoreIpcDeps): void {
   const { config, senders, panels, window, pages, dataDir } = deps;
-  // 页面组件发的总线消息：转给组件进程和别的页面(媒体页面、面板页面只能发自己组件的频道)；核心频道和超出大小上限的消息不转发
+  // 页面组件发的总线消息：转给组件进程和别的页面(主窗口以外的页面只能发自己组件的频道)；核心频道和超出大小上限的消息不转发
   ipc.on(IPC.busSend, POLICY.busSend, (e, channel, data) => {
     if (!deps.pageBus.accepts(channel, data)) return;
     deps.hosts.broadcast({ t: 'bus', channel, data });

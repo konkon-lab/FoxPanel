@@ -119,7 +119,7 @@ export const IPC = {
   stateEvent: 'state:event',
 } as const;
 
-// 面板页面和媒体页面的 preload 用的通道；和 IPC 同名的键是同一个通道
+// 面板页面、媒体页面、画布页面的 preload 用的通道；和 IPC 同名的键是同一个通道
 export const PAGE_IPC = {
   plan: 'page:plan',
   look: 'page:look',

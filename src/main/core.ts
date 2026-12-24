@@ -78,7 +78,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
   });
   const media = platform.createMedia(wc => coordinator.opened(wc, 'media'));
 
-  // 总线在页面一侧的投递：媒体页面、面板页面仅接收自身登记的频道
+  // 总线在页面一侧的投递：面板页面、画布页面和媒体页面仅接收自身登记的频道
   const pageBus = new PageBus({ senders, log, now: clock.now, send: (page, channel, data) => platform.sendTo(page, IPC.busEvent, channel, data) });
 
   // 组件自己的状态：发给主窗口和加载了该组件的面板页面
@@ -175,7 +175,7 @@ function connect(platform: Platform, base: Base, diagnostics: Diagnostics): Part
     viewChanged: view => window.send(IPC.virtualMicEvent, view),
   });
 
-  // VR 运行时的工作线程：第一个组件取用时起；它要的页面的帧由面板页面直接交给它，线程没了时面板页面停止交帧
+  // VR 运行时的工作线程：第一个组件取用时起；它要的面板页面、画布页面的帧直接交给它，线程不存在时这些页面停止交帧
   const xr = new XrThread({
     spawn: platform.spawnXr,
     start: () => ({

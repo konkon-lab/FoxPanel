@@ -343,7 +343,7 @@ npm publish release\components\foxpanel-component-me-hello-1.0.0.tgz
 
 `--npm` 打成 npm 包：包名默认是 `foxpanel-component-<作者>-<名字>`，如需使用其他名称(比如 `@me/foxpanel-component-hello`)则在组件文件夹里放一个 `package.json` 写 `name`，主进程代码要用的 npm 依赖也写在它的 `dependencies` 里。打包时自动生成其余字段：版本(和清单一样)、关键词 `foxpanel-component`(市场据此检索)、`peerDependencies` 里的 `@konkon-lab/foxpanel-sdk`(照抄清单的 `sdk`，作者不用写)、`foxpanel` 字段(市场显示用的 id、形式、名字、简介、是否带代码)。
 
-- 包里的文件要是构建好的：页面代码(面板页面、媒体页面)只能 `import` 宿主共享的 `vue`、`cordis`；主窗口代码另外能用 `naive-ui`、`@lucide/vue`、`@konkon-lab/foxpanel-window`。别的依赖打进文件；主进程代码可以 `import` 包的 `dependencies`。
+- 包里的文件要是构建好的：页面代码(面板页面、画布页面、媒体页面)只能 `import` 宿主共享的 `vue`、`cordis`；主窗口代码另外能用 `naive-ui`、`@lucide/vue`、`@konkon-lab/foxpanel-window`。别的依赖打进文件；主进程代码可以 `import` 包的 `dependencies`。
 - 用户那边默认不执行安装脚本(`postinstall` 等)，要编译原生模块的依赖装不上；用自带预编译文件的库(比如 koffi)。
 - 发布后几分钟内出现在主窗口的「市场」里，但发布满一天的版本方可安装(确认框里写着什么时候之后能装，见 [组件市场](market.md))；装上、更新、卸载在市场页和依赖管理页。
 

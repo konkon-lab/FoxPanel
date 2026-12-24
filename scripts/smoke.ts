@@ -168,7 +168,7 @@ const EYE_COPY_MS_MAX = 100;                   // 运行时一帧里拷眼睛图
 const FRAME_SLACK = 1;                        // 离屏页面的纹理比清单写的每边最多差这么多像素
 const AIM_SLACK = 3;                          // 指点事件的落点离面板正中最多差这么多像素
 
-// 面板页面和媒体页面的 window.fox 上该有的接口(PageApi)，一个不多一个不少
+// 窄 preload(面板页面、媒体页面、画布页面用)在 window.fox 上该有的接口(PageApi)，一个不多一个不少；检查时看面板页面和媒体页面
 const PAGE_API = ['busListen', 'busSend', 'hide', 'logWrite', 'look', 'onBus', 'onLook', 'onRelay', 'onSignal', 'onState', 'onVisible', 'plan', 'relayCall', 'relayUse', 'resize', 'setDark', 'stateList', 'storageCall'];
 // 只有主窗口有的接口里挑出来点名查的：组件管理、应用设置、更新、目录、市场、窗口控制
 const WINDOW_ONLY = [

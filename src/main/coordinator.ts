@@ -68,7 +68,7 @@ export class Coordinator {
     this.deps.media.webContents?.send(PAGE_IPC.lookEvent, look);
   }
 
-  // 总线消息发给页面：媒体页面、面板页面里登记了这个频道的，以及主窗口(接收全部)；from = 发出它的页面(webContents 的 id)，不回发给发送方
+  // 总线消息发给页面：面板页面、画布页面和媒体页面里登记了这个频道的，以及主窗口(接收全部)；from = 发出它的页面(webContents 的 id)，不回发给发送方
   busToPages(channel: string, data: unknown, from?: number): void {
     this.deps.pageBus.deliver(channel, data, from);
     if (this.deps.window.webContents?.id !== from) this.deps.window.send(IPC.busEvent, channel, data);
@@ -121,7 +121,7 @@ export class Coordinator {
     attach(wc, this);
   }
 
-  // 组件变了：媒体页面、面板页面(均仅重载计划有变化的页面)、远程服务的提供方、VR 运行时的动作声明、
+  // 组件变了：媒体页面、面板页面、画布页面(均仅重载计划有变化的页面)、远程服务的提供方、VR 运行时的动作声明、
   // 应用信息、组件进程按新组件更新
   componentsChanged(): void {
     this.loadMedia();

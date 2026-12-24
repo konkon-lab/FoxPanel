@@ -26,8 +26,8 @@ import { closeHandle, duplicateInto, openProcess, PROCESS_DUP_HANDLE } from '../
 const DIST = import.meta.dirname;                  // 打包产物的目录(dist/)
 const APP_DIR = path.join(DIST, '..');             // 程序目录(vendor 等随程序带的文件在这里)
 const PRELOAD = path.join(DIST, 'preload.cjs');
-const PAGE_PRELOAD = path.join(DIST, 'preload-page.cjs');   // 面板页面和媒体页面的窄 preload(只有 PageApi)
-const HOST_DIR = path.join(DIST, 'host');          // 页面宿主(面板宿主页、媒体页面、主窗口)的目录
+const PAGE_PRELOAD = path.join(DIST, 'preload-page.cjs');   // 面板页面、画布页面和媒体页面的窄 preload(只有 PageApi)
+const HOST_DIR = path.join(DIST, 'host');          // 页面宿主(面板宿主页、画布宿主页、媒体页面、主窗口)的目录
 const MEDIA_PAGE = 'fox://host/media.html';
 const WINDOW_PAGE = 'fox://host/window/index.html';
 

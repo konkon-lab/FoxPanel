@@ -35,8 +35,8 @@
 | `dist/component-host.js` | `src/component-host/main.ts` | 同上 |
 | `dist/yarn-host.cjs` | `src/yarn-host/main.ts` | esbuild，CJS(要 `require` `yarn.cjs`) |
 | `dist/preload.cjs` | `src/preload/preload.ts` | esbuild，CJS(沙箱里的 preload 只支持 CJS)；主窗口用 |
-| `dist/preload-page.cjs` | `src/preload/page.ts` | 同上；面板页面和媒体页面用，只有 `PageApi` |
-| `dist/host/panel.html`、`media.html` | `src/panel/` | Vite |
+| `dist/preload-page.cjs` | `src/preload/page.ts` | 同上；面板页面、画布页面和媒体页面用，只有 `PageApi` |
+| `dist/host/panel.html`、`canvas.html`、`media.html` | `src/panel/` | Vite |
 | `dist/host/window/` | `src/renderer/` | Vite(`vite.config.ts`) |
 | `dist/host/lib/` | 共享库 | 见下 |
 | `dist/components/<id>/` | `components/<名字>/` | 见下 |
@@ -45,7 +45,7 @@
 | `dist/icons/` | `resources/icon.png` | `scripts/icons.ts`(icon-gen) |
 | `dist/THIRD_PARTY_LICENSES.txt` | 打进 `dist/` 的 npm 包各自文件夹里的许可证文件 | `scripts/licenses.ts`，见「随程序分发的第三方文件」 |
 
-`dist/host/` 是 `fox://host/` 和每块面板的 `fox://<面板 id>.panel/` 的根目录，面板页面、媒体页面、主窗口都从它加载。
+`dist/host/` 是 `fox://host/`、每块面板的 `fox://<面板 id>.panel/`、每个组件的画布页面的 `fox://<组件 id>.canvas/` 的根目录，面板页面、画布页面、媒体页面、主窗口都从它加载。
 
 ### 共享库
 
@@ -53,13 +53,13 @@
 
 | 模块 | 文件 | 怎么来 | 哪些页面能用 |
 |---|---|---|---|
-| `vue` | `vue.js` | Vue 的浏览器 ESM 运行时，原样复制 | 面板页面、媒体页面、主窗口 |
-| `cordis` | `cordis.js` | 连同依赖打成一个文件 | 面板页面、媒体页面、主窗口 |
+| `vue` | `vue.js` | Vue 的浏览器 ESM 运行时，原样复制 | 面板页面、画布页面、媒体页面、主窗口 |
+| `cordis` | `cordis.js` | 连同依赖打成一个文件 | 面板页面、画布页面、媒体页面、主窗口 |
 | `naive-ui` | `naive-ui.js` | 连同依赖打成一个文件，`vue` 交由 import map 解析 | 主窗口 |
 | `@lucide/vue` | `lucide-vue.js` | 同上 | 主窗口 |
 | `@konkon-lab/foxpanel-window` | `window.js` | 转接模块：把宿主挂在 `globalThis` 上的对象转成模块导出(`src/shared/window-api.ts`) | 主窗口 |
 
-三个页面(`panel.html`、`media.html`、`window/index.html`)的 import map 在各自打完后由脚本写进 HTML。import map 是内联脚本，它的 sha256 同时加进页面 CSP 的 `script-src`。
+四个页面(`panel.html`、`canvas.html`、`media.html`、`window/index.html`)的 import map 在各自打完后由脚本写进 HTML。import map 是内联脚本，它的 sha256 同时加进页面 CSP 的 `script-src`。
 
 ### 预装组件
 

@@ -15,7 +15,7 @@ export const WINDOW_LIBS = {
 
 export type LibName = keyof typeof WINDOW_LIBS;
 
-// 面板页面和媒体页面能用的共享库
+// 面板页面、媒体页面、画布页面能用的共享库
 export const PANEL_LIBS = { vue: WINDOW_LIBS.vue, cordis: WINDOW_LIBS.cordis } as const;
 
 // 宿主交给组件进程的模块：组件的主进程代码和工作线程 import 它们时不打包进组件产物，使用程序自带的版本

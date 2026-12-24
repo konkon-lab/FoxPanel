@@ -10,7 +10,7 @@ export default {
       return spoken && spoken !== text ? `${text}（${spoken}）` : text;
     };
     // 登记成发送目标：方法的第一个参数是调用者，后面是调用方给的参数(别的组件发来的，自己检查)。
-    // 只收主进程组件发的(输入法组件在主进程里发)，面板页面、媒体页面发的丢掉
+    // 只收主进程组件发的(输入法组件在主进程里发)，页面发的丢弃
     const serving = ctx.relay.serve('output', {
       async send(caller, p) {
         if (caller.where !== 'process') return;

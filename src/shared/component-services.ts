@@ -1,5 +1,5 @@
 // 组件服务里和运行环境无关的部分：总线的监听表、组件数据的读写接口、远程服务的接口、组件在等哪些服务。
-// 组件进程、面板页面、媒体页面、主窗口共用。
+// 组件进程、面板页面、媒体页面、画布页面、主窗口共用。
 
 import type { Context, Fiber, Plugin } from 'cordis';
 import type { RelayProvider } from './host-protocol.ts';

@@ -16,7 +16,7 @@ export interface StorageService {
   delete(key: string): Promise<void>;
 }
 
-// 页面和主进程组件之间的消息；频道名用「组件id/名字」。面板页面和媒体页面里只能发、只能收这一页加载的组件的频道，
+// 页面和主进程组件之间的消息；频道名用「组件id/名字」。面板页面、媒体页面、画布页面里只能发、只能收这一页加载的组件的频道，
 // 一条消息存成 JSON 不超过 256 KB。core/ 开头的频道是核心发的通知(页面也能收)：core/component-removed = 一个组件卸载完了，数据是它的 id
 export interface BusService {
   send(channel: string, data?: unknown): void;

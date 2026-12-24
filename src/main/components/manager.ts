@@ -1,5 +1,5 @@
 // 组件管理：组件目录 + 预装组件(preinstalled.ts) + secret + 开发文件夹监视 + 从 npm 装组件(yarn.ts、market.ts)，处理主窗口的组件 IPC。
-// 改动保存后发布：新列表推给主窗口，随后通知宿主(面板页面、媒体页面、远程服务、应用信息、组件进程随之更新)。
+// 改动保存后发布：新列表推给主窗口，随后通知宿主(面板页面、画布页面、媒体页面、远程服务、VR 运行时的动作声明、应用信息、组件进程随之更新)。
 // 只有磁盘上要读的组件会变的操作(安装、卸载、npm、开发文件夹的增减和改动、开发者模式开关)重新扫描组件目录。
 
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ export interface ManagerDeps {
   version: string;                       // 程序版本；包能否使用按它判断
   get(): ComponentSettings;
   save(s: ComponentSettings): void;       // 保存设置
-  changed(): void;                        // 组件或设置变了：面板页面、媒体页面、远程服务、应用信息、组件进程需随之更新
+  changed(): void;                        // 组件或设置变了：各页面、远程服务、VR 运行时的动作声明、应用信息、组件进程需随之更新
   bus(channel: string, data: unknown): void;   // 核心的通知发到组件总线(组件进程、各页面)
   // 组件进程：状态、加载出错的组件
   host(): { status: HostStatus; errors: ReadonlyMap<string, string>; restart(): void };

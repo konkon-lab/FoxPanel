@@ -25,7 +25,7 @@
 | VR 运行时(核心的一个工作线程) | 线程发给主线程的 `log` 消息，主线程在内容前加 `vr: `(`src/main/xr-thread.ts`) | 属于某个组件的是组件 id，其余为空 |
 | 主进程组件加载出错 | 宿主记一行 `load failed: …`(error) | 组件 id |
 | 组件进程的标准输出和标准错误 | 宿主记成 `component host: …`，标准错误是 warn | 空 |
-| 面板页面、媒体页面、主窗口里组件的 `ctx.log` | 页面调 `fox.logWrite(组件 id, 内容, 级别)` | 组件 id |
+| 面板页面、画布页面、媒体页面、主窗口里组件的 `ctx.log` | 页面调 `fox.logWrite(组件 id, 内容, 级别)` | 组件 id |
 | 页面里的组件加载出错 | 页面记一行 `page load failed: …`(error) | 组件 id |
 | 组件加载 5 秒后还在等服务；面板的根组件里始终不存在部件所需的插槽元素 | `waiting for service: <服务名>`、`not loaded: the panel has no element for slot <插槽名>`(warn) | 组件 id |
 | 面板页面加载失败、页面的进程退出；面板页面建不出来 | `panel page failed: …`、`panel page not opened: …`(error) | 面板 id |
@@ -35,7 +35,7 @@
 | 数据文件夹里的文件存在而无法读取 | `cannot read <文件> (<原因>); a copy is kept as <文件>.bad`(warn，`src/shared/data-file.ts`) | 组件数据、用量账本是组件 id，其余为空 |
 | 进程异常 | 子进程退出(warn)、页面进程退出(error)、主进程未捕获的异常(error) | 空 |
 
-页面写来的行由主进程收窄：来源必须是合格的组件 id，内容必须是字符串，一行最多留 2000 个字符，无法识别的级别按 `info` 处理。面板页面和媒体页面写的行，来源还必须是这一页加载的组件 id，其余的予以丢弃；主窗口不限。
+页面写来的行由主进程收窄：来源必须是合格的组件 id，内容必须是字符串，一行最多留 2000 个字符，无法识别的级别按 `info` 处理。面板页面、画布页面和媒体页面写的行，来源还必须是这一页加载的组件 id，其余的予以丢弃；主窗口不限。
 
 `ctx.log` 和 `ctx.logs` 的用法见 [SDK](sdk.md)。
 
