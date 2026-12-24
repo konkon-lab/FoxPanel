@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, settled, system, until, writeComponent } from './comp-helpers.ts';
+import { electron, FakeProcess, invoke, invokeFrom, ipc, refused, resetElectron, senders, system, writeComponent } from './comp-helpers.ts';
 import { POLICY } from '../src/main/ipc.ts';
 import { ManualClock } from './manual-clock.ts';
 import { ComponentManager, RELOAD_MS } from '../src/main/components/manager.ts';
@@ -17,6 +17,7 @@ import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentList, ComponentPatch, ComponentSettings, InstallResult, UnusablePackage, UnusableReason } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, DEFAULT_MARKET, IPC } from '../src/shared/types.ts';
 import { APP, peers } from './sdk-fixture.ts';
+import { until, untilUnchanged } from './wait.ts';
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
 const config = (share?: string, expose = false): object => ({
@@ -115,14 +116,6 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
 const listEvents = (r: Rig): number => r.sent.filter(([channel]) => channel === IPC.compListEvent).length;
 // 推给主窗口的各次页面组件计划
 const windowPlans = (r: Rig): unknown[] => r.sent.filter(([channel]) => channel === IPC.windowPlanEvent).map(([, plan]) => plan);
-
-test('until：条件为真时返回；超时错误附带已等待时长及当时状态', async () => {
-  let n = 0;
-  await until(() => ++n >= 3);
-  assert.equal(n, 3);
-  await assert.rejects(until(() => false, () => 'version 1.0.0', 60), /^Error: timed out after \d+ ms: version 1\.0\.0$/);
-  await assert.rejects(until(() => false, undefined, 60), /^Error: timed out after \d+ ms$/);
-});
 
 test('启动时扫描一次；secret 解密完成后仅向主窗口推送列表', async t => {
   const r = rig(t, dir => writeComponent(dir, 'test.a', { config: config() }));
@@ -426,7 +419,7 @@ test('开发文件夹里面板的入口文件保存后：触发监视、通知�
   assert.match(before.kb, /fox:\/\/component\/test\.kb\/panel\.js\?t=\d+/);
   assert.match(before.clock, /fox:\/\/component\/test\.clock\/panel\.js\?t=1700000"/);
   // 等待加载文件夹产生的文件事件结束，执行它们排定的重载
-  await settled(() => r.clock.pending);
+  await untilUnchanged(() => r.clock.pending);
   r.clock.advance(RELOAD_MS);
   const notified = r.changed.length;
   fs.writeFileSync(entry, '// clock, saved');

@@ -122,36 +122,3 @@ export function writeComponent(root: string, id: string, extra: Record<string, u
   }
   return dir;
 }
-
-// 等 read() 的值连续 quietMs 毫秒不变(连续的文件事件都过去了)；超过 limit 毫秒还在变时抛出异常
-export async function settled(read: () => number, quietMs = 800, limit = 10_000): Promise<void> {
-  const end = Date.now() + limit;
-  let last = read();
-  let since = Date.now();
-  for (;;) {
-    await new Promise(r => setTimeout(r, 50));
-    const now = read();
-    if (now !== last) {
-      last = now;
-      since = Date.now();
-    } else if (Date.now() - since >= quietMs) {
-      return;
-    }
-    if (Date.now() > end) throw new Error('never settled');
-  }
-}
-
-const UNTIL_MS = 15_000;   // until 默认最长等待时间(毫秒)：等待真实文件事件时，系统负载较高可能需数秒
-
-// 等待 done() 为真；超过 limit 毫秒时抛出异常，附带已等待时长及 state() 提供的当时状态
-export async function until(done: () => boolean, state: () => string = () => '', limit = UNTIL_MS): Promise<void> {
-  const start = Date.now();
-  while (!done()) {
-    const waited = Date.now() - start;
-    if (waited > limit) {
-      const now = state();
-      throw new Error(`timed out after ${waited} ms${now ? `: ${now}` : ''}`);
-    }
-    await new Promise(r => setTimeout(r, 20));
-  }
-}
