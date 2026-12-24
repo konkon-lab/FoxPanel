@@ -112,6 +112,7 @@
 | `gen-d3d.ts` | Windows SDK 头文件(参数可以指定 SDK 的 Include 版本目录，不写用装着的最新版) | `src/native/vtables.ts`：用到的 COM 接口方法在虚表里的顺序。`test/d3d-abi.test.ts` 核对它(装着 Windows SDK 时依据头文件逐项比对)，并核对显卡目录 `src/main/graphics-native.ts` 的接口 ID、常量和结构体，本地合成服务 `components/tts-local/src/gpu.ts` 里的 DXGI 虚表是它开头的一段 |
 | `gen-tsf.ts` | Windows SDK 头文件(参数同上) | `components/windows-ime/src/tsf-slots.ts`：`IUnknown` 和 Windows 输入法组件用到的 TSF 接口的方法在虚表里的序号。`test/tsf-abi.test.ts` 核对它(装着 Windows SDK 时依据头文件比对) |
 | `gen-ort.ts` | `vendor/onnxruntime/onnxruntime_c_api.h` | `components/screen-translate/src/ort-api.ts`：ONNX Runtime 的接口版本号和 `OrtApi` 函数表里的函数名顺序。换头文件(换运行库的版本)后重新生成，`test/ort-abi.test.ts` 依据头文件核对它和 `ort.ts` 里手写的函数原型，并核对 `scripts/vendor-ocr.ts` 下载的运行库的次版本号就是头文件的接口版本 |
+| `gen-rime.ts` | `vendor/librime/` 的 `rime_api.h`、`rime_levers_api.h` | `components/ime/src/rime-api.ts`：librime 的 `RimeApi`、`RimeLeversApi` 函数表里的函数名顺序，`RimeModule` 的成员顺序。换 librime 的版本后重新生成，`test/rime-abi.test.ts` 依据头文件核对它和 `rime.ts` 用到的函数 |
 | `gen-pointer.ts` | | `components/steamvr/pointer.png`：VR 指针圆点，128 像素 |
 | `gen-logo.ts` | `resources/icon.png` | `components/window-shell/src/logo.png`：主窗口侧栏的标志，192 像素 |
 
@@ -170,6 +171,7 @@ npm 包的许可证全文：
 - 压缩包用 Windows 自带的 `tar.exe` 解(能解 7z 和 zip)。
 - 全部内容在临时目录中准备完毕，均成功后才整体替换 `vendor/rime/`；中途失败时 `vendor/rime/` 保持原样。
 - librime 的两个 C 头文件和许可证按同一个版本标签取，放在 `vendor/librime/`(提交在仓库里)，核对脚本里记着的 sha256，已有且一致的不下载；`test/vendor-rime.test.ts` 核对仓库里的文件。
+- 换 librime 的版本：改脚本里的 `LIBRIME`、`LIBRIME_BUILD`、插件的提交和各项 sha256，运行 `npm run vendor:rime` 和 `node scripts/gen-rime.ts`，再跑 `node --test test/rime-abi.test.ts test/vendor-rime.test.ts`。
 
 这些文件怎么用见 [输入法](input-method.md)。
 

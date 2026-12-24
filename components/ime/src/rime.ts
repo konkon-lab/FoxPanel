@@ -3,6 +3,7 @@
 
 import type { CandidateItem } from '@konkon-lab/foxpanel-sdk';
 import koffi from '../../_shared/worker-koffi.ts';
+import { RIME_API_METHODS, RIME_LEVERS_API_METHODS, RIME_MODULE_FIELDS } from './rime-api.ts';
 
 const Bool = 'int';
 const RimeTraits = koffi.struct('RimeTraits', {
@@ -20,16 +21,36 @@ const RimeContext = koffi.struct('RimeContext', { data_size: 'int', composition:
 const RimeCommit = koffi.struct('RimeCommit', { data_size: 'int', text: 'char *' });
 const RimeIterator = koffi.struct('RimeCandidateListIterator', { ptr: 'void *', index: 'int', candidate: RimeCandidate });
 
-// RimeApi 函数表(rime_api.h 里的顺序)：第 i 个函数在偏移 8 + 8i
-const API = {
-  setup: 0, initialize: 2, startMaintenance: 4, joinMaintenance: 6, createSession: 13, cleanupAllSessions: 17, processKey: 18,
-  clearComposition: 20, getCommit: 21, freeCommit: 22, getContext: 23, freeContext: 24,
-  setOption: 27, selectSchema: 34, simulateKeySequence: 47, findModule: 49, getInput: 69, selectCandidate: 71,
-  listBegin: 75, listNext: 76, listEnd: 77,
-} as const;
-// RimeLeversApi 里 import_user_dict 的序号；RimeModule 里 get_api 的偏移
-const LEVERS_IMPORT = 30;
-const MODULE_GET_API = 32;
+// 用到的 RimeApi 函数的原型；函数名是 rime_api.h 里的，在函数表里的序号取自生成的 RIME_API_METHODS
+const PROTOS = {
+  setup: 'void __cdecl rimeSetup(RimeTraits *t)',
+  initialize: 'void __cdecl rimeInitialize(RimeTraits *t)',
+  start_maintenance: 'int __cdecl rimeStartMaintenance(int full)',
+  join_maintenance_thread: 'void __cdecl rimeJoinMaintenance()',
+  create_session: 'uintptr_t __cdecl rimeCreateSession()',
+  cleanup_all_sessions: 'void __cdecl rimeCleanupAll()',
+  process_key: 'int __cdecl rimeProcessKey(uintptr_t s, int keycode, int mask)',
+  clear_composition: 'void __cdecl rimeClear(uintptr_t s)',
+  get_commit: 'int __cdecl rimeGetCommit(uintptr_t s, void *c)',
+  free_commit: 'int __cdecl rimeFreeCommit(void *c)',
+  get_context: 'int __cdecl rimeGetContext(uintptr_t s, void *c)',
+  free_context: 'int __cdecl rimeFreeContext(void *c)',
+  set_option: 'void __cdecl rimeSetOption(uintptr_t s, const char *name, int on)',
+  select_schema: 'int __cdecl rimeSelectSchema(uintptr_t s, const char *id)',
+  simulate_key_sequence: 'int __cdecl rimeSimulate(uintptr_t s, const char *seq)',
+  find_module: 'void * __cdecl rimeFindModule(const char *name)',
+  get_input: 'const char * __cdecl rimeGetInput(uintptr_t s)',
+  select_candidate: 'int __cdecl rimeSelect(uintptr_t s, size_t i)',
+  candidate_list_begin: 'int __cdecl rimeListBegin(uintptr_t s, void *it)',
+  candidate_list_next: 'int __cdecl rimeListNext(void *it)',
+  candidate_list_end: 'void __cdecl rimeListEnd(void *it)',
+} as const satisfies Partial<Record<(typeof RIME_API_METHODS)[number], string>>;
+
+const PTR_SIZE = 8;   // 指针的字节数(仅 64 位)
+// 函数表里第 index 个函数的偏移：表头的 data_size 按指针对齐，占一个指针的位置
+const tableOffset = (index: number): number => PTR_SIZE + PTR_SIZE * index;
+const LEVERS_IMPORT = tableOffset(RIME_LEVERS_API_METHODS.indexOf('import_user_dict'));   // RimeLeversApi 里 import_user_dict 的偏移
+const MODULE_GET_API = PTR_SIZE * RIME_MODULE_FIELDS.indexOf('get_api');                  // RimeModule 里 get_api 的偏移
 
 export interface RimePaths {
   dll: string;
@@ -65,19 +86,19 @@ export class Rime {
       distribution_name: str('FoxPanel'), distribution_code_name: str('foxpanel'), distribution_version: str('1'), app_name: str('rime.foxpanel'),
       modules: null, min_log_level: 2, log_dir: str(paths.log), prebuilt_data_dir: str(paths.prebuilt), staging_dir: str(paths.staging),
     };
-    this.call(API.setup, 'void __cdecl rimeSetup(RimeTraits *t)', traits);
-    this.call(API.initialize, 'void __cdecl rimeInitialize(RimeTraits *t)', traits);
+    this.call('setup', traits);
+    this.call('initialize', traits);
     this.maintain();
     this.session = this.createSession();
   }
 
   private maintain(): void {
-    if (this.call(API.startMaintenance, 'int __cdecl rimeStartMaintenance(int full)', 1)) this.call(API.joinMaintenance, 'void __cdecl rimeJoinMaintenance()');
+    if (this.call('start_maintenance', 1)) this.call('join_maintenance_thread');
   }
 
-  // 重新部署：关掉会话，检查全部方案，开一个新会话(调用方需重新选方案和开关)
+  // 重新部署：关闭会话，检查全部方案，创建新会话(调用方需重新选方案和开关)
   redeploy(): void {
-    this.call(API.cleanupAllSessions, 'void __cdecl rimeCleanupAll()');
+    this.call('cleanup_all_sessions');
     try {
       this.maintain();
     } finally {
@@ -94,35 +115,36 @@ export class Rime {
     return p;
   }
 
-  private call(index: number, decl: string, ...args: unknown[]): unknown {
-    const fn = koffi.decode(this.api, 8 + 8 * index, 'void *') as unknown;
-    return koffi.call(fn, this.proto(decl), ...args) as unknown;
+  // 调 RimeApi 里的一个函数
+  private call(name: keyof typeof PROTOS, ...args: unknown[]): unknown {
+    const fn = koffi.decode(this.api, tableOffset(RIME_API_METHODS.indexOf(name)), 'void *') as unknown;
+    return koffi.call(fn, this.proto(PROTOS[name]), ...args) as unknown;
   }
 
   private createSession(): bigint | number {
-    return this.call(API.createSession, 'uintptr_t __cdecl rimeCreateSession()') as bigint | number;
+    return this.call('create_session') as bigint | number;
   }
 
   selectSchema(id: string): void {
-    this.call(API.selectSchema, 'int __cdecl rimeSelectSchema(uintptr_t s, const char *id)', this.session, id);
+    this.call('select_schema', this.session, id);
   }
 
   setOption(name: string, on: boolean): void {
-    this.call(API.setOption, 'void __cdecl rimeSetOption(uintptr_t s, const char *name, int on)', this.session, name, on ? 1 : 0);
+    this.call('set_option', this.session, name, on ? 1 : 0);
   }
 
   // 一个键，name 为 keysym 名(a、space、BackSpace、Return…)
   key(name: string): void {
-    this.call(API.simulateKeySequence, 'int __cdecl rimeSimulate(uintptr_t s, const char *seq)', this.session, `{${name}}`);
+    this.call('simulate_key_sequence', this.session, `{${name}}`);
   }
 
-  // 一个可打印的 ASCII 字符(keysym 和字符码相同)；返回 rime 有没有处理这个键
+  // 一个可打印的 ASCII 字符(keysym 和字符码相同)；返回 rime 是否处理了这个键
   char(c: string): boolean {
-    return !!this.call(API.processKey, 'int __cdecl rimeProcessKey(uintptr_t s, int keycode, int mask)', this.session, c.charCodeAt(0), 0);
+    return !!this.call('process_key', this.session, c.charCodeAt(0), 0);
   }
 
   clear(): void {
-    this.call(API.clearComposition, 'void __cdecl rimeClear(uintptr_t s)', this.session);
+    this.call('clear_composition', this.session);
   }
 
   // 取出上屏文字；没有时返回 null
@@ -130,9 +152,9 @@ export class Rime {
     const mem = koffi.alloc(RimeCommit, 1) as unknown;
     koffi.encode(mem, RimeCommit, { data_size: dataSize(RimeCommit), text: null });
     try {
-      if (!this.call(API.getCommit, 'int __cdecl rimeGetCommit(uintptr_t s, void *c)', this.session, mem)) return null;
+      if (!this.call('get_commit', this.session, mem)) return null;
       const c = koffi.decode(mem, RimeCommit) as { text: string | null };
-      this.call(API.freeCommit, 'int __cdecl rimeFreeCommit(void *c)', mem);
+      this.call('free_commit', mem);
       return c.text ?? '';
     } finally {
       koffi.free(mem);
@@ -144,9 +166,9 @@ export class Rime {
     const mem = koffi.alloc(RimeContext, 1) as unknown;
     koffi.encode(mem, RimeContext, { data_size: dataSize(RimeContext) });
     try {
-      if (!this.call(API.getContext, 'int __cdecl rimeGetContext(uintptr_t s, void *c)', this.session, mem)) return { text: '', caret: 0 };
+      if (!this.call('get_context', this.session, mem)) return { text: '', caret: 0 };
       const ctx = koffi.decode(mem, RimeContext) as { composition: { preedit: string | null; cursor_pos: number } };
-      this.call(API.freeContext, 'int __cdecl rimeFreeContext(void *c)', mem);
+      this.call('free_context', mem);
       const text = ctx.composition.preedit ?? '';
       // cursor_pos 是 UTF-8 字节位置
       const caret = Buffer.from(text, 'utf8').subarray(0, Math.max(0, ctx.composition.cursor_pos)).toString('utf8').length;
@@ -158,7 +180,7 @@ export class Rime {
 
   // 原始输入(按下的字母)
   input(): string {
-    return (this.call(API.getInput, 'const char * __cdecl rimeGetInput(uintptr_t s)', this.session) as string | null) ?? '';
+    return (this.call('get_input', this.session) as string | null) ?? '';
   }
 
   // 前 limit 个候选(不分页，index 是在全部候选里的序号)；rime 按需生成，仅获取部分候选可显著提高速度。begin 到 end 共用同一块迭代器内存
@@ -166,12 +188,12 @@ export class Rime {
     const mem = koffi.alloc(RimeIterator, 1) as unknown;
     const out: CandidateItem[] = [];
     try {
-      if (!this.call(API.listBegin, 'int __cdecl rimeListBegin(uintptr_t s, void *it)', this.session, mem)) return out;
-      while (out.length < limit && this.call(API.listNext, 'int __cdecl rimeListNext(void *it)', mem)) {
+      if (!this.call('candidate_list_begin', this.session, mem)) return out;
+      while (out.length < limit && this.call('candidate_list_next', mem)) {
         const it = koffi.decode(mem, RimeIterator) as { index: number; candidate: { text: string | null } };
         out.push({ index: it.index, text: it.candidate.text ?? '' });
       }
-      this.call(API.listEnd, 'void __cdecl rimeListEnd(void *it)', mem);
+      this.call('candidate_list_end', mem);
       return out;
     } finally {
       koffi.free(mem);
@@ -179,19 +201,19 @@ export class Rime {
   }
 
   select(index: number): boolean {
-    return this.call(API.selectCandidate, 'int __cdecl rimeSelect(uintptr_t s, size_t i)', this.session, index) !== 0;
+    return this.call('select_candidate', this.session, index) !== 0;
   }
 
   // 导入用户词库(词\t编码\t次数)，返回条数，失败为 -1。
   // 会话打开着词库时无法写入：导入前关闭全部会话，导入后重建(调用方需重新选方案和选项)
   importUserDict(dict: string, file: string): number {
-    this.call(API.cleanupAllSessions, 'void __cdecl rimeCleanupAll()');
+    this.call('cleanup_all_sessions');
     try {
-      const mod = this.call(API.findModule, 'void * __cdecl rimeFindModule(const char *name)', 'levers') as unknown;
+      const mod = this.call('find_module', 'levers') as unknown;
       if (!mod) throw new Error('rime.dll 中没有 levers 模块');
       const getApi = koffi.decode(mod, MODULE_GET_API, 'void *') as unknown;
       const levers = koffi.call(getApi, this.proto('void * __cdecl leversGetApi()')) as unknown;
-      const fn = koffi.decode(levers, 8 + 8 * LEVERS_IMPORT, 'void *') as unknown;
+      const fn = koffi.decode(levers, LEVERS_IMPORT, 'void *') as unknown;
       return koffi.call(fn, this.proto('int __cdecl leversImport(const char *dict, const char *file)'), dict, file) as number;
     } finally {
       this.session = this.createSession();

@@ -36,7 +36,7 @@
 | `settings.ts` | 键盘设置的默认值和校验 |
 | `imepack.ts` | 清单 `contributes.keyboard` 的校验，当前语言和模式 |
 | `langs.ts` | 语言组件的 rime 文件同步进用户目录 |
-| `client.ts`、`worker.ts`、`protocol.ts`、`rime.ts` | rime 工作线程：调用端、线程入口、消息、librime 绑定(线程里的 koffi 由 `components/_shared/worker-koffi.ts` 加载) |
+| `client.ts`、`worker.ts`、`protocol.ts`、`rime.ts`、`rime-api.ts` | rime 工作线程：调用端、线程入口、消息、librime 绑定(线程里的 koffi 由 `components/_shared/worker-koffi.ts` 加载)、librime 函数表里的函数名顺序(`scripts/gen-rime.ts` 从头文件生成) |
 | `hangul.ts`、`korean.ts`、`hanja.ts` | 韩文两套式拼字、韩文输入、韩文汉字词库 |
 | `sogou.ts` | 搜狗用户词库的解析 |
 | `window.ts`、`LangSection.vue`、`state.ts`、`channels.ts`、`locales.ts`、`i18n.ts` | 主窗口部分和它用的总线频道、文案 |
@@ -162,7 +162,7 @@
 
 rime 跑在组件进程里的一个工作线程(`worker.ts`)，独占 librime 和一个会话；部署会阻塞数秒，置于线程中以免阻塞组件进程。
 
-- 绑定(`rime.ts`)：用 koffi 调 librime 1.17 的 C 接口；用户词库的导入经 `levers` 模块。koffi 使用程序自带的版本，主线程把模块地址传给工作线程。
+- 绑定(`rime.ts`)：用 koffi 调 librime 1.17 的 C 接口，按函数名取原型和在函数表里的序号，序号来自生成的 `rime-api.ts`(`test/rime-abi.test.ts` 依据头文件核对)；用户词库的导入经 `levers` 模块。koffi 使用程序自带的版本，主线程把模块地址传给工作线程。
 - 调用端(`client.ts`)把请求排成一队，前一个完成或失败后才发下一个。线程出错或退出后，等待中及后续的请求都以失败结束。
 - 每个请求的回复是这次上屏的文字、输入串和其中的光标、候选。候选一次最多取前 200 个(单个字母有几千个候选)，每个候选带它在全部候选里的序号。
 
