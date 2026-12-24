@@ -41,7 +41,7 @@ export default {
 - 宿主共享 `vue`(页面)和 `cordis`(两边)：可直接 `import { ref } from 'vue'`、`import { Context } from 'cordis'`。其他依赖自行打包进入口。
 - 主窗口和页面里交给宿主的值(总线消息、组件数据、远程服务的参数、设置)由宿主先逐层转成普通数据再发出，`reactive`、`ref` 里的对象和数组可以直接传；二进制缓冲和它的视图原样发出。Map、Set 不转，照样不收。
 - `config` 和 `ctx.config` 是组件自己的设置(已补默认值)；页面无法获取 secret，主进程可获取解密后的 secret。别的组件交出的设置在主进程组件的 `ctx.exposed` 里(见「读别的组件交出的设置」)。
-- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可选依赖使用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`exposed`(只有主进程组件有)、`dataDir`、`appDir`、`storage`、`bus`、`relay`、`app`、`panels`、`virtualMic`(只有主进程组件有)、`status`、`logs`、`log` 是给每个组件单独的，可直接使用。
+- 面板页面宿主的 `overlay`、`i18n` 和组件提供的服务(如 `kb`、`keys`、`osc`、`usage`)是全局服务，要写进 `inject`(可选依赖使用 `ctx.get(名字)` 或 `ctx.inject`)；`id`、`slot`、`panel`、`config`、`storage`、`bus`、`state`、`relay`、`log`，以及只有主进程组件有的 `exposed`、`dataDir`、`appDir`、`app`、`panels`、`canvas`、`xr`、`virtualMic`、`status`、`logs`、`diagnostics` 是给每个组件单独的，可直接使用。
 - 插件 `inject` 里的服务始终不可用时，组件不启动；加载 5 秒后仍在等待的，运行日志里每个服务记一行 `waiting for service: <服务名>`(来源是这个组件)。等待服务的组件不阻塞后续组件。
 
 ## 提供和使用服务
@@ -360,7 +360,7 @@ ctx.effect(() => ctx.relay.use('keyboard').watch(state => { if (!state) { /* 结
 
 | 成员 | 说明 |
 |---|---|
-| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest` 校验后的清单(没写的 `provides`、`requires`、`contributes` 是空对象)、`on` 开关开着、`active` 在用、`serves` 清单 `provides` 里它正在提供的服务名(只用一个的服务，它是生效的提供者；全部提供者都用的服务，它在用)；组件的形式取决于清单中的字段) |
+| `info` | 最新的应用信息(`AppInfo`)：`version` 程序版本；`packaged` 是安装包里的程序(从源码启动时为假)；`locale` 界面语言；`components` 装着的全部组件(按组件顺序：`id`、`name`、`dir`、`manifest` 校验后的清单(没写的 `provides`、`requires`、`contributes` 是空对象)、`on` 开关开着、`active` 在用、`serves` 清单 `provides` 里它正在提供的服务名(只用一个的服务，它是生效的提供者；全部提供者都用的服务，它在用)；组件的形式取决于清单中的字段)；`runtime?` 本次启动的情况：启动至宿主服务就绪的耗时 `startupMs`(毫秒)、首选显卡的厂商编号 `gpuVendor`(读不到时为 `null`) |
 | `watch(fn)` | 应用信息变了回调(登记时不调)，返回取消函数 |
 | `setOn(id, on)` | 开关一个装着的组件：只能开关清单 `provides` 里有本组件清单 `requires` 里写的服务名的组件，其他组件不在此开关范围内，传了不处理。只动这一个组件的开关：打开时它必需的服务、它在设置里选用的组件处于停用状态时保持停用(主窗口的组件页打开一个组件时才一并启用这些)。把这个能力转给页面的组件要自行收窄 `id`(输入法组件仅接受装着的发送目标) |
 | `clipboard.read()` / `clipboard.write(text)` | 系统剪贴板的文字；读不了时得到空串 |
@@ -619,7 +619,7 @@ ctx.get('usage')?.add({ item: model, amount: { chars: characters }, cost: charac
 ### ctx.osc(预装的 OSC 组件提供，要 inject)
 
 - `on(address, fn)`：接收 VRChat 发来的 OSC，返回取消函数。有订阅时 OSC 组件才开接收(OSCQuery：随机端口 + mDNS，VRChat 自动找到，不占 9001；也可以在它的设置里改成固定端口)。回调里抛出的异常记进运行日志，不影响别的订阅；接收无法启动(比如固定端口被占)时每 10 秒重试。
-- `send(address, args)`：发往 VRChat(OSC 组件设置里的发送端口)。数字默认整数编成 int、其余编成 float，要固定类型时写 `{ type: 'float' | 'int', value }`(1.3.0 起)。
+- `send(address, args)`：发往 VRChat(OSC 组件设置里的发送端口)。数字默认整数编成 int、其余编成 float，要固定类型时写 `{ type: 'float' | 'int', value }`。
 
 ```js
 ctx.effect(() => ctx.osc.on('/avatar/parameters/MuteSelf', muted => { … }));
@@ -633,10 +633,6 @@ ctx.osc.send('/chatbox/input', ['你好', true, false]);
 ```js
 ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': '接收中', en: 'Receiving' }, rows: [{ label: '发送', value: '127.0.0.1:9000' }] });
 ```
-
-### 运行环境
-
-`ctx.app.info.runtime` 可提供启动至宿主服务就绪的时间 `startupMs` 和首选适配器的厂商编号 `gpuVendor`。显示方通过 `PanelsState.headset` 提供头显型号，未连接时可以省略。
 
 ### ctx.diagnostics
 
@@ -660,7 +656,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 | 成员 | 说明 |
 |---|---|
-| `list` | 面板目录：在用的组件声明的面板(`PanelInfo`)，按组件顺序。每项有 `id`、`name`、`icon`、清单里的页面宽高 `width` / `height`(页面自己改了宽高的，这一刻的纹理像素看它的 `PanelFeed`)、`scale`、`fps`、`meters` / `minMeters` / `maxMeters`、`anchor`、`spawn`、`glance`、`keep`，都来自清单 |
+| `list` | 面板目录：在用的组件声明的面板(`PanelInfo`)，按组件顺序。每项有 `id`、`name`、`icon`、清单里的页面宽高 `width` / `height`(页面自己改了宽高的，这一刻的纹理像素看它的 `PanelFeed`)、`scale`、`fps`、`meters` / `minMeters` / `maxMeters`、`anchor`、`spawn`、`glance`、`keep`、`pieces`(页面切成的各块，整页显示的面板为空数组)，都来自清单 |
 | `watch(fn)` | 目录变了回调(登记时不调)，返回取消函数 |
 | `open(id, mode?)` | 开一块面板的页面，返回页面的把手(`PanelFeed`)。`mode` 是 `'frames'`(默认：离屏渲染，一帧一帧交来)或 `'window'`(普通窗口)。不是生效的显示方、没有这块面板、页面已经有 12 个时，把手的状态变成 `failed`(显示方待命时不应打开) |
 
@@ -691,6 +687,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 | 字段 | 说明 |
 |---|---|
 | `display` | 显示方的名字 |
+| `headset?` | 显示方连接的头显型号；没连接头显、显示方不提供型号时没有这一项 |
 | `connected` | 显示方连上了(SteamVR 组件：连着 SteamVR)；没连上时面板都不在显示，布局照常能改 |
 | `stowed` | 有面板被总开关收起着：`toggleAll` 会恢复它们 |
 | `locked` | 全局锁：所有面板都不能抓、不能缩放 |
@@ -746,7 +743,7 @@ ctx.status.set({ led: 'ok', label: 'OSC', value: '↑ 3/H', state: { 'zh-Hans': 
 
 纹理像素(宽 × 高 × scale²)不超过 4 194 304。
 
-`CanvasFeed` 的成员同面板页面的把手(`PanelFeed`，见下一节：`onFrame`、`onDrop`、`onSize`、`onState`、`release`、`input`、`setPainting`、`setFrameRate`、`close`)，`id` 是「组件 id/入口路径」，另有：
+`CanvasFeed` 的成员同面板页面的把手(`PanelFeed`，见上一节：`onFrame`、`onDrop`、`onSize`、`onState`、`release`、`input`、`setPainting`、`setFrameRate`、`close`)，`id` 是「组件 id/入口路径」，另有：
 
 | 成员 | 说明 |
 |---|---|
@@ -803,8 +800,8 @@ VR 运行时在核心里(主进程的一个工作线程)：连 SteamVR、跑每�
 |---|---|
 | `session` | `off` 没连 SteamVR / `tracking` 连着(取自最近的一帧；还没有、收到 `disconnected` 之后到下一帧之前、运行时停着、取用结束了时是 `off`) |
 | `frame` | 最近的一帧(`XrFrame`)，还没有时为 `null` |
-| `onFrame(fn)`、`onEvent(fn)` | 每帧、每个事件回调，返回取消函数。帧里有帧序号、时间(运行时取姿态时的墙上时间，毫秒，`performance.timeOrigin + performance.now()`，各进程之间可比)、刷新率、头显型号、系统菜单开着没有、各空间里头显和两只手的姿态、两只手柄的设备序号和指尖变换、本组件动作在两只手上的读数、本组件各悬浮层的纹理大小(页面的帧复制进纹理之后才有，之前为 0)、显示着没有、纹理里的画面属于哪次重画请求(`repaint`，见 [画布页面](#画布页面ctxcanvas)；没有请求过时为 0)。事件：`connected`、`disconnected`、`universe`(头显的追踪空间编号换成了另一个；连上后第一次报出编号时不发)、`standingReset`(重新居中)、`roomSetup`(房间设置写进了配置)、`overflow`(事件丢了一些，组件按需重新同步) |
-| `setLayers(layers)` | 本组件的全部悬浮层(整份覆盖)。每层：`key`(本组件里的键，不重复)、`source`(`{ panel }` 面板页面、`{ canvas }` 本组件的画布页面、`{ image }` 本组件上传的图像)、`bounds`(只显示纹理里的一块，0–1)、`place`(所选空间里的绝对位置，或相对 `head` / `left` / `right` 由运行时每帧贴在设备上；`null` = 还没放)、`meters`(宽度，0–100 米)、`fullWidth`、`sort`、`shown`、`standby`、`everyFrame`。最多 64 层 |
+| `onFrame(fn)`、`onEvent(fn)` | 每帧、每个事件回调，返回取消函数。帧里有帧序号、时间(运行时取姿态时的墙上时间，毫秒，`performance.timeOrigin + performance.now()`，各进程之间可比)、刷新率、头显型号、系统菜单开着没有、各空间里头显和两只手的姿态、两只手柄的设备序号和指尖变换、本组件动作在两只手上的读数、本组件各悬浮层(`XrLayerState`)的纹理大小 `width` / `height`(页面的帧复制进纹理之后才有，之前为 0)、实际宽度 `span`(米)、显示着没有 `shown`、纹理里的画面属于哪次重画请求(`repaint`，见 [画布页面](#画布页面ctxcanvas)；没有请求过时为 0)。事件：`connected`、`disconnected`、`universe`(头显的追踪空间编号换成了另一个；连上后第一次报出编号时不发)、`standingReset`(重新居中)、`roomSetup`(房间设置写进了配置)、`overflow`(事件丢了一些，组件按需重新同步) |
+| `setLayers(layers)` | 本组件的全部悬浮层(整份覆盖)。每层：`key`(本组件里的键，不重复)、`name`(给人看的名字，可不写)、`source`(`{ panel }` 面板页面、`{ canvas }` 本组件的画布页面、`{ image }` 本组件上传的图像)、`bounds`(只显示纹理里的一块，0–1)、`place`(所选空间里的绝对位置，或相对 `head` / `left` / `right` 由运行时每帧贴在设备上；`null` = 还没放)、`meters`(宽度，0–100 米)、`fullWidth`、`sort`、`shown`、`standby`、`everyFrame`。最多 64 层 |
 | `setActionSets(sets)` | 激活的动作集(整份覆盖)：`name` 是完整路径，`block` = 挡住游戏。最多 16 个 |
 | `image(name, width, height, rgba)` | 上传或更换一张图像(宽高 1–256，不预乘透明度)，悬浮层用 `{ image: name }` 引用。按名字覆盖，一个组件最多 64 个名字，超了抛出 `TypeError` |
 | `pulse(hand, action, seconds, strength)` | 用振动动作让一只手的手柄振动(时长最多 10 秒，强度 0–1) |
