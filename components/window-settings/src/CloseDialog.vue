@@ -4,16 +4,18 @@ import { ref } from 'vue';
 import { NButton, NCheckbox } from 'naive-ui';
 import { fox } from '@konkon-lab/foxpanel-window';
 import type { CloseAction } from '@konkon-lab/foxpanel-sdk';
-import { asking } from './ask.ts';
+import { asking, keepChoice } from './ask.ts';
 import { t } from './i18n.ts';
 import DialogBox from '../../_shared/window/DialogBox.vue';
 
 const remember = ref(false);
 
-function answer(action: CloseAction | null): void {
+// 选择保存之后才回答宿主：选择「退出」时，保存失败的日志在程序退出之前写入
+async function answer(action: CloseAction | null): Promise<void> {
+  const kept = remember.value;
   asking.value = false;
-  if (action && remember.value) void fox.setApp({ closeAction: action });
   remember.value = false;
+  if (action && kept) await keepChoice(action);
   fox.closeAnswer(action);
 }
 </script>

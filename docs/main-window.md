@@ -505,7 +505,7 @@
 
 ### 关闭询问
 
-设置组件用插槽 `app` 放关闭询问对话框(`components/window-settings/src/CloseDialog.vue`)，并处理宿主的关闭询问。`closeAction` 是 `ask` 时点关闭弹出：最小化到托盘、退出、取消，可以勾「记住我的选择」(把选择保存为应用设置的 `closeAction`，在回答宿主之前保存)。设置组件没开时没有组件处理询问，点关闭直接退出。
+设置组件用插槽 `app` 放关闭询问对话框(`components/window-settings/src/CloseDialog.vue`)，并处理宿主的关闭询问。`closeAction` 是 `ask` 时点关闭弹出：最小化到托盘、退出、取消，可以勾「记住我的选择」(把选择保存为应用设置的 `closeAction`，保存完成后才回答宿主；保存失败时记一行警告，仍按选择关闭)。设置组件没开时没有组件处理询问，点关闭直接退出。
 
 ## 文案
 

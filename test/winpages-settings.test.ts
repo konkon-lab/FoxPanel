@@ -32,9 +32,11 @@ const saved: unknown[][] = [];
 export const setConfig = (id: string, key: string, value: unknown): void => { saved.push([id, key, value]); };
 // 交给宿主的调用：[接口, 参数]；应用设置和界面语言保存后推回 store
 const calls: unknown[][] = [];
+let diskFull = false;   // 为真时应用设置保存失败
 export const fox = {
   setApp(patch: Partial<AppSettings>): Promise<void> {
     calls.push(['setApp', patch]);
+    if (diskFull) return Promise.reject(new Error('disk full'));
     store.settings.app = { ...store.settings.app, ...patch };
     return Promise.resolve();
   },
@@ -44,6 +46,7 @@ export const fox = {
     return Promise.resolve();
   },
   closeAnswer(action: string | null): void { calls.push(['closeAnswer', action]); },
+  logWrite(...args: unknown[]): void { calls.push(['logWrite', ...args]); },
   onCloseAsk(): void { /* 测试直接修改 asking */ },
   onVirtualMic(): void { /* 不推送 */ },
   virtualMic: (): Promise<never> => new Promise(() => { /* 不应答 */ }),
@@ -86,6 +89,7 @@ const component = (id: string, more: Partial<ComponentRow> = {}): ComponentRow =
 
 beforeEach(() => {
   own.dark = false;
+  diskFull = false;
   saved.length = 0;
   calls.length = 0;
   store.settings = { language: 'system', app: { ...DEFAULT_APP } };
@@ -196,7 +200,7 @@ test('设置组件：按名字和说明能搜索到应用设置的各行', async
   assert.deepEqual(await search(root, '测试版'), ['prerelease']);
 });
 
-test('关闭询问：勾选「记住」时在回答之前把选择保存到应用设置，未勾选或取消时不保存', async () => {
+test('关闭询问：勾选「记住」时在回答之前把选择保存到应用设置，保存失败时记一行警告后仍回答；未勾选或取消时不保存', async () => {
   const { asking } = await import('../components/window-settings/src/ask.ts');
   const root = mount(await load('../components/window-settings/src/CloseDialog.vue'));
   // 打开对话框，按需勾选「记住」，点击文案为 key 的按钮
@@ -213,4 +217,8 @@ test('关闭询问：勾选「记住」时在回答之前把选择保存到应�
   assert.deepEqual(await answer('tray.quit', true), [['setApp', { closeAction: 'quit' }], ['closeAnswer', 'quit']]);
   assert.deepEqual(await answer('tray.minimizeToTray', false), [['closeAnswer', 'tray']]);
   assert.deepEqual(await answer('tray.cancel', true), [['closeAnswer', null]]);
+  diskFull = true;
+  assert.deepEqual(await answer('tray.quit', true), [
+    ['setApp', { closeAction: 'quit' }], ['logWrite', 'yanuo.window-settings', 'close action save failed: disk full', 'warn'], ['closeAnswer', 'quit'],
+  ]);
 });

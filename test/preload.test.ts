@@ -1,4 +1,4 @@
-// 页面和主进程之间的通道的两端：在假的 electron 里运行两个 preload，与启动后的核心注册的通道、策略表对照。
+// 页面和主进程之间的通道的两端：在假的 electron 里运行两个 preload，与启动后的核心注册的通道、策略表对照；主进程一侧出错时页面得到的错误文字。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -10,15 +10,17 @@ import { BOARD, coreRig, MEDIA, SVC, WINDOW } from './core-rig.ts';
 
 type Api = Record<string, (...args: unknown[]) => unknown>;
 
-// 当前 preload 交给页面的接口、调用过的通道和方式(「invoke / send 通道」)、监听的通道
-const seen = { exposed: [] as [string, Api][], calls: [] as string[], heard: [] as string[] };
+// 当前 preload 交给页面的接口、调用过的通道和方式(「invoke / send 通道」)、监听的通道；
+// thrown 是主进程一侧抛出的错误，为 null 时等待结果的调用成功，结果是通道名和参数
+const seen = { exposed: [] as [string, Api][], calls: [] as string[], heard: [] as string[], thrown: null as unknown };
 const KEY = 'foxpanel.test.preload';
 Object.assign(globalThis, { [Symbol.for(KEY)]: {
   contextBridge: { exposeInMainWorld: (name: string, api: Api) => { seen.exposed.push([name, api]); } },
   ipcRenderer: {
-    invoke: (channel: string) => {
+    // 失败时的文字与 Electron 给出的格式相同
+    invoke: (channel: string, ...args: unknown[]) => {
       seen.calls.push(`invoke ${channel}`);
-      return Promise.resolve();
+      return seen.thrown === null ? Promise.resolve([channel, ...args]) : Promise.reject(new Error(`Error invoking remote method '${channel}': ${String(seen.thrown)}`));
     },
     send: (channel: string) => { seen.calls.push(`send ${channel}`); },
     on: (channel: string) => { seen.heard.push(channel); },
@@ -30,13 +32,13 @@ registerHooks({
 });
 
 // 运行一个 preload，把 window.fox 的各接口调用一次(on 开头的登记一个回调)
-async function run(load: () => Promise<unknown>): Promise<{ keys: string[]; calls: string[]; heard: string[] }> {
+async function run(load: () => Promise<unknown>): Promise<{ api: Api; keys: string[]; calls: string[]; heard: string[] }> {
   Object.assign(seen, { exposed: [], calls: [], heard: [] });
   await load();
   const [[name, api] = assert.fail('没有交给页面的接口'), ...more] = seen.exposed;
   assert.deepEqual([name, more], ['fox', []]);
   for (const [key, fn] of Object.entries(api)) fn(...(key.startsWith('on') ? [() => undefined] : []));
-  return { keys: Object.keys(api).sort(), calls: seen.calls, heard: seen.heard };
+  return { api, keys: Object.keys(api).sort(), calls: seen.calls, heard: seen.heard };
 }
 const page = await run(() => import('../src/preload/page.ts'));
 const main = await run(() => import('../src/preload/preload.ts'));
@@ -101,4 +103,38 @@ test('核心注册的通道：与两个 preload 调用的通道和方式一致�
   const lines = handlers.get(IPC.logList)?.({ sender: { id: WINDOW, mainFrame: frame }, senderFrame: frame }) as LogEntry[];
   assert.ok(expected.length > registered.length * 5);
   assert.deepEqual(lines.map(l => l.text).filter(text => text.startsWith('ipc ')), expected);
+});
+
+for (const [name, { api }, saves] of [['主窗口', main, ['setApp', 'setLanguage', 'compSet']], ['面板页面', page, ['storageCall', 'relayCall']]] as const) {
+  test(`${name}的 preload：等待结果的接口失败时，错误文字没有 Electron 加的前缀`, async t => {
+    t.after(() => { seen.thrown = null; });
+    seen.thrown = new Error('disk full');
+    const failed: string[] = [];
+    for (const [key, fn] of Object.entries(api)) {
+      const result = fn();
+      if (!(result instanceof Promise)) continue;
+      await assert.rejects(result, { message: 'disk full' }, key);
+      failed.push(key);
+    }
+    assert.deepEqual(saves.filter(key => !failed.includes(key)), []);
+  });
+}
+
+test('preload：错误的名称和错误码不带给页面，没有文字的错误给出名称；成功时结果和参数原样', async t => {
+  t.after(() => { seen.thrown = null; });
+  const setApp = (patch: unknown): unknown => main.api['setApp']?.(patch);
+  const cases: [unknown, string][] = [
+    [new TypeError('bad patch'), 'bad patch'],
+    ['TypeError [ERR_INVALID_ARG_TYPE]: bad path', 'bad path'],
+    [new Error('EPERM: rename\nconfig.json'), 'EPERM: rename\nconfig.json'],
+    [new Error('无法保存：Error: disk full'), '无法保存：Error: disk full'],
+    [new Error(''), 'Error'],
+    ['refused', 'refused'],
+  ];
+  for (const [error, message] of cases) {
+    seen.thrown = error;
+    await assert.rejects(setApp({}) as Promise<unknown>, { message });
+  }
+  seen.thrown = null;
+  assert.deepEqual(await setApp({ zoom: 1 }), ['app:set', { zoom: 1 }]);
 });
