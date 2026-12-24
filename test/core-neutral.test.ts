@@ -183,6 +183,19 @@ test('面板宿主页、媒体页面和画布宿主页的内容安全策略：�
   }
 });
 
+test('主窗口的内容安全策略：只放行自己和 fox://，没有外站；脚本不能内联', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)?.[1] ?? assert.fail('没有内容安全策略');
+  const rules = new Map(csp.split(';').map(r => r.trim().split(/\s+/)).map(([k = '', ...v]) => [k, v]));
+  assert.deepEqual(rules.get('default-src'), ["'self'", 'fox:']);
+  assert.deepEqual(rules.get('script-src'), ["'self'", 'fox:']);
+  for (const [name, sources] of rules) {
+    for (const s of sources) assert.ok(["'self'", 'fox:', 'data:', "'unsafe-inline'"].includes(s), `${name} ${s}`);
+  }
+  // 联网的指令没有另写，落到 default-src
+  assert.equal(rules.has('connect-src'), false);
+});
+
 test('公共样式：弹层里自己写了 lang 的元素按输入语言选字体(四种语言都有)；根元素里的只有日文、韩文另选', () => {
   const css = fs.readFileSync(path.join(ROOT, 'src', 'panel', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const fontOf = (selector: string): string => {
