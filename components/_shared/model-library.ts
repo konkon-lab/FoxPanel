@@ -74,7 +74,6 @@ export class Library<P extends string> {
   private stop: AbortController | null = null;
   private running: Promise<unknown> = Promise.resolve();   // 当前进行中的下载；无下载时为已完成的 Promise
   private closed = false;
-  private done = 0;                 // 正在下的那组已经有的字节数
   downloading: P | null = null;
   error: Error | null = null;       // 最近一次下载失败的原因，重新下载或删除时清除
 
@@ -92,11 +91,11 @@ export class Library<P extends string> {
     return this.missing(pack).length === 0;
   }
 
+  // 一组的进度，按磁盘上的文件计算，下载期间同样如此
   progress(pack: P): PackProgress {
     const total = bytesOf(this.deps.packs[pack]);
     const missing = this.missing(pack);
-    const have = this.downloading === pack ? this.done : total - bytesOf(missing) + this.half(missing);
-    return { total, have, ready: missing.length === 0, removable: this.downloading !== pack && this.own(pack).some(f => this.onDisk(f)) };
+    return { total, have: total - bytesOf(missing) + this.half(missing), ready: missing.length === 0, removable: this.downloading !== pack && this.own(pack).some(f => this.onDisk(f)) };
   }
 
   // 一组里只有它自己用的文件：其他组已完成或正在下载时，与其共用的文件(按文件名)不计入
@@ -132,7 +131,6 @@ export class Library<P extends string> {
     const { dir } = deps;
     const stop = this.stop = new AbortController();
     this.error = null;
-    this.done = this.progress(pack).have;
     this.downloading = pack;
     deps.changed();
     try {
@@ -142,21 +140,17 @@ export class Library<P extends string> {
       const need = bytesOf(missing) - this.half(missing) + SPACE;
       const free = await deps.space(dir);
       if (free < need) throw new LowSpace('disk', free, need, `not enough disk space: ${free} bytes free, ${need} needed`);
-      let before = bytesOf(deps.packs[pack]) - bytesOf(missing);
       let reported = 0;
-      for (const [i, file] of missing.entries()) {
-        const later = this.half(missing.slice(i + 1));   // 后续文件中已部分下载的字节数
+      for (const file of missing) {
         const from = await download(fileAt(dir, file), file.urls, file, {
           fetch: deps.fetch,
           signal: stop.signal,
-          onBytes: n => {
-            this.done = before + n + later;
+          onBytes() {
             if (Date.now() - reported < REPORT_MS) return;
             reported = Date.now();
             deps.changed();
           },
         });
-        before += file.bytes;
         deps.log(`downloaded ${file.name} from ${new URL(from).host}`);
       }
       return true;
