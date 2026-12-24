@@ -48,7 +48,6 @@ export const HMD_DEVICE = 0;                 // k_unTrackedDeviceIndex_Hmd：头
 export const ROLE_LEFT = 1;                  // ETrackedControllerRole：左手
 export const ROLE_RIGHT = 2;                 // ETrackedControllerRole：右手
 export const EVENT_QUIT = 700;               // EVREventType：SteamVR 正在退出
-export const EVENT_UNIVERSE_CHANGED = 801;   // EVREventType：安全边界的数据换成了另一个追踪空间的
 export const EVENT_ROOM_SETUP = 807;         // EVREventType：房间设置已写入配置
 export const EVENT_STANDING_RESET = 808;     // EVREventType：站立空间的原点已重置(重新居中)
 export const TRACKING_OK = 200;              // ETrackingResult：追踪正常

@@ -11,7 +11,7 @@ import { NativeVr } from '../src/xr/native.ts';
 import type { Quad } from '../src/xr/backend.ts';
 import { EyeSource, MirrorError } from '../src/xr/native/eye.ts';
 import {
-  APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, CONFIG_LIVE, EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EVENT_UNIVERSE_CHANGED, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES,
+  APP_BACKGROUND, APP_OVERLAY, COMPOSITOR_OK, CONFIG_LIVE, EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_STANDING_RESET, EYE_LEFT, EYE_RIGHT, HMD_DEVICE, MAX_DEVICES,
   ORIGIN_RAW, ORIGIN_STANDING, OVERLAY_KEY_IN_USE, PRIORITY_BLOCK, PROP_DISPLAY_FREQUENCY, PROP_MODEL_NUMBER, PROP_RENDER_MODEL, PROP_UNIVERSE_ID, ROLE_LEFT, ROLE_RIGHT,
   TEXTURE_DIRECTX, TRACKING_OK, matrixOf, type RawPose,
 } from '../src/xr/native/structs.ts';
@@ -449,7 +449,6 @@ for (const [name, decl] of Object.entries<string>(ENTRY_PROTOS)) {
 // ---------- 常量(运行时的事件、空间配置) ----------
 
 test('常量：空间配置变化的事件、追踪正常、生效的配置和头文件一样', () => {
-  assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneUniverseHasChanged'), EVENT_UNIVERSE_CHANGED);
   assert.equal(enumValues.get('EVREventType_VREvent_ChaperoneRoomSetupCommitted'), EVENT_ROOM_SETUP);
   assert.equal(enumValues.get('EVREventType_VREvent_StandingZeroPoseReset'), EVENT_STANDING_RESET);
   assert.equal(enumValues.get('ETrackingResult_TrackingResult_Running_OK'), TRACKING_OK);

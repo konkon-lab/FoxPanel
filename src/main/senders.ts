@@ -101,7 +101,7 @@ function allowsMedia(info: SenderInfo | undefined, type: unknown, action: 'reque
 }
 
 // 页面申请采集：mediaTypes 里的每一种都要获准；没有媒体类型时拒绝
-export function mayRequest(info: SenderInfo | undefined, permission: string, details?: unknown): boolean {
+export function mayRequest(info: SenderInfo | undefined, permission: string, details: unknown): boolean {
   if (permission !== 'media' || !isObject(details)) return false;
   const types: unknown = details['mediaTypes'];
   if (!Array.isArray(types) || types.length === 0) return false;
@@ -110,7 +110,7 @@ export function mayRequest(info: SenderInfo | undefined, permission: string, det
 }
 
 // 页面查询权限：按 mediaType 区分麦克风和摄像头；主窗口只查设备信息，不能采集
-export function mayCheck(info: SenderInfo | undefined, permission: string, details?: unknown): boolean {
+export function mayCheck(info: SenderInfo | undefined, permission: string, details: unknown): boolean {
   return permission === 'media' && isObject(details) && allowsMedia(info, details['mediaType'], 'check');
 }
 

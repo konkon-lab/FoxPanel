@@ -1,6 +1,6 @@
-<!-- 侧栏「依赖图」图标：上面两个、下面一个节点，三条连线；线条风格同 lucide -->
+<!-- 侧栏「依赖图」图标：上面两个、下面一个节点，三条连线；线条风格同 lucide，size 是侧栏给的宽高(px) -->
 <script setup lang="ts">
-withDefaults(defineProps<{ size?: number | string }>(), { size: 24 });
+defineProps<{ size: number }>();
 </script>
 
 <template>

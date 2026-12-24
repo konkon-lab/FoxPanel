@@ -312,7 +312,7 @@ export class PanelPages {
   }
 
   // 写一行警告；同样的内容 WARN_MS 内只写一次
-  private warn(text: string, source = ''): void {
+  private warn(text: string, source: string): void {
     if (this.fresh(`${source} ${text}`)) this.deps.log(text, 'warn', source);
   }
 

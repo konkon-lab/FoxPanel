@@ -19,7 +19,7 @@ function mountSlot(ctx: PageContext, comp: Component): void {
 }
 
 // 页面组件的入口：只把一个 Vue 组件挂进自己的插槽；inject 是它用到的全局服务
-export function slotPlugin(name: string, comp: Component, inject: (keyof PageServices)[] = []): { name: string; inject: string[]; apply(ctx: PageContext): void } {
+export function slotPlugin(name: string, comp: Component, inject: (keyof PageServices)[]): { name: string; inject: string[]; apply(ctx: PageContext): void } {
   return { name, inject, apply: ctx => mountSlot(ctx, comp) };
 }
 

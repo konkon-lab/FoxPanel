@@ -118,8 +118,8 @@ const CSS = `
 }
 `;
 
-// 建一个元素：类名和文字可以不给
-function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
+// 建一个元素：className 为空串时不设类名，不给 text 时没有文字
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (className) e.className = className;
   if (text !== undefined) e.textContent = text;

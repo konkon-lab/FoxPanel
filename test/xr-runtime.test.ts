@@ -5,10 +5,11 @@ import path from 'node:path';
 import { encodeDesired } from '../src/shared/xr-codec.ts';
 import { HEARTBEAT_MS } from '../src/xr/clients.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
-import { EVENT_QUIT, EVENT_ROOM_SETUP, EVENT_UNIVERSE_CHANGED, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
+import { EVENT_QUIT, EVENT_ROOM_SETUP, PRIORITY_BLOCK, ROLE_LEFT, ROLE_RIGHT } from '../src/xr/native/structs.ts';
 import { CHECK_MS, LINGER_MS, PROBE_MS, SYNC_FAILS, SYNC_RETRY_MS, toRuntimeOf } from '../src/xr/runtime.ts';
 import { APP_KEY, rig, simpleActions, WANTS, writeActions } from './xr-runtime-helpers.ts';
 
+const EVENT_UNIVERSE_CHANGED = 801;   // EVREventType：安全边界的数据属于另一个追踪空间；运行时不处理它
 const HEAD: Mat34 = [1, 0, 0, 0, 0, 1, 0, 1.6, 0, 0, 1, 0];
 const LEFT: Mat34 = [1, 0, 0, -0.2, 0, 1, 0, 1, 0, 0, 1, -0.3];
 
