@@ -7,7 +7,7 @@ import { MessageChannel, Worker } from 'node:worker_threads';
 import { PNG } from 'pngjs';
 import type { FromRuntime } from '../src/shared/xr-thread.ts';
 import { EYE_LIMITS } from '../src/xr/eyes.ts';
-import { FakeGpu } from '../src/xr/fake.ts';
+import { FakeGpu, FakeHeap } from '../src/xr/fake.ts';
 import type { Mat34 } from '../src/shared/xr-mat.ts';
 import { Runtime } from '../src/xr/runtime.ts';
 import { aimPose, createSim, encodePng, fillSimEye, parseScript, simEyeColor, squareHit, type SimGpu, type SimResult } from '../src/xr/sim.ts';
@@ -138,7 +138,7 @@ test('模拟模式：运行时用它代替 SteamVR，按脚本推进姿态和按
       { at: 0, hand: 'right', press: '/actions/one/in/Click', down: true },
     ],
   }, 'C:/out'), {
-    gpu: () => simGpu(new FakeGpu()),
+    gpu: () => simGpu(new FakeGpu([], new FakeHeap())),
     save: (file, data) => saved.set(file, data),
     sleep: () => {},
     now,

@@ -252,7 +252,7 @@ function fakeHearing() {
 
 test('调用端：停止时请求线程关闭并等待其退出，模型仍在加载或无法加载时同样不终止线程；线程此前已退出或超过时限时终止', async t => {
   const l = fakeLink();
-  const port = connect(l.link, () => undefined);
+  const port = connect(l.link, () => undefined, () => undefined);
   let done = false;
   const ending = port.stop().then(() => { done = true; });
   assert.equal(port.stop(), port.stop());
@@ -266,7 +266,7 @@ test('调用端：停止时请求线程关闭并等待其退出，模型仍在�
 
   // 模型无法加载：线程随后自行退出
   const broken = fakeLink();
-  const dead = connect(broken.link, () => undefined);
+  const dead = connect(broken.link, () => undefined, () => undefined);
   broken.reply({ kind: 'broken', error: 'no file' });
   const leaving = dead.stop();
   broken.down(null);
@@ -274,7 +274,7 @@ test('调用端：停止时请求线程关闭并等待其退出，模型仍在�
   assert.deepEqual([broken.sent, broken.closed], [[{ kind: 'close' }], 0]);
 
   const gone = fakeLink();
-  const quit = connect(gone.link, () => undefined);
+  const quit = connect(gone.link, () => undefined, () => undefined);
   gone.reply({ kind: 'broken', error: 'no file' });
   gone.down(null);
   await quit.stop();
@@ -283,7 +283,7 @@ test('调用端：停止时请求线程关闭并等待其退出，模型仍在�
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const stuck = fakeLink();
   const logs: string[] = [];
-  const late = connect(stuck.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }).stop();
+  const late = connect(stuck.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }, () => undefined).stop();
   t.mock.timers.tick(CLOSE_MS);
   await late;
   assert.equal(stuck.closed, 1);
@@ -293,7 +293,7 @@ test('调用端：停止时请求线程关闭并等待其退出，模型仍在�
 test('调用端：每次识别分配一个编号，音频、结束、取消附带该编号发往线程；线程返回的结果交付对应的识别，结束后到达的结果同样交付', () => {
   const l = fakeLink();
   const logs: string[] = [];
-  const port = connect(l.link, (text, level = 'info') => { logs.push(`${level} ${text}`); });
+  const port = connect(l.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }, () => undefined);
   l.reply({ kind: 'ready', ms: 1200 });
   assert.deepEqual(logs, ['info models loaded in 1200 ms']);
   const a = fakeHearing();
@@ -322,7 +322,7 @@ test('调用端：模型无法加载或线程出错时，尚未输出完结果�
   for (const breakIt of [(l: ReturnType<typeof fakeLink>) => l.reply({ kind: 'broken', error: 'no file' }), (l: ReturnType<typeof fakeLink>) => l.down('boom')]) {
     const l = fakeLink();
     const logs: string[] = [];
-    const port = connect(l.link, (text, level = 'info') => { logs.push(`${level} ${text}`); });
+    const port = connect(l.link, (text, level = 'info') => { logs.push(`${level} ${text}`); }, () => undefined);
     const a = fakeHearing();
     const first = port.listen(a.hearing);
     void first.end();
@@ -345,7 +345,7 @@ test('调用端：模型无法加载或线程出错时，尚未输出完结果�
   }
   const l = fakeLink();
   const logs: string[] = [];
-  const port = connect(l.link, text => { logs.push(text); });
+  const port = connect(l.link, text => { logs.push(text); }, () => undefined);
   const a = fakeHearing();
   port.listen(a.hearing);
   void port.stop();

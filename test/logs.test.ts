@@ -16,7 +16,7 @@ test('日志：每一行都记进内存(不分等级)，新行合并后推一次
   const pushed: LogEntry[][] = [];
   const clock = new ManualClock();
   const book = new LogBook(lines => pushed.push(lines), clock);
-  book.add('', 'started');
+  book.add('', 'started', 'info');
   book.add('yanuo.tts', 'synthesize failed', 'warn');
   assert.deepEqual(book.list.map(l => [l.source, l.level, l.text]), [['', 'info', 'started'], ['yanuo.tts', 'warn', 'synthesize failed']]);
   clock.advance(299);

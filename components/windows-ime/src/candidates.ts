@@ -2,7 +2,6 @@
 // 向后读取后均翻回起始页，使输入法中按空格选中的仍为第一个候选。读取和翻页均通过输入法的翻页键完成，每次按键后核对组字和候选是否一致。
 
 import type { CandidateItem, CandidateSlice } from '@konkon-lab/foxpanel-sdk';
-import { MAX_SLICE } from '../../_shared/keyboard-engine.ts';
 import type { InputMethod } from './methods.ts';
 import type { InputSnapshot, TsfInput } from './tsf.ts';
 
@@ -136,7 +135,7 @@ export class CandidatePages {
 
   // 从 after 这个候选往后续取最多 limit 个，不足时继续读取输入法的后续页；已提供的候选标识保持不变。
   // 输入法状态已不属于本批时重新读取，新状态交给 changed，返回空片段
-  more(input: Input, after: number, changed: (state: PagedSnapshot) => void, limit = MAX_SLICE): CandidateSlice {
+  more(input: Input, after: number, changed: (state: PagedSnapshot) => void, limit: number): CandidateSlice {
     const cursor = new Cursor(input, this.method);
     if (!this.matches(cursor.state)) {
       changed(this.collect(cursor));

@@ -70,13 +70,13 @@ test('按键：数字页插入按键牌上的数字，排列与手机九宫格�
 
 test('按键：按下的行高亮，松开后恢复；数字页的按键牌显示数字', () => {
   const held = run(IDLE, [key('left', 'trigger'), key('right', 'low')]).flow;
-  const rows = platesOf(held);
+  const rows = platesOf(held, null);
   assert.deepEqual(rows.map(side => side.map(r => `${name(r.key)} ${r.text}${r.down ? ' *' : ''}`)), [
     ['trigger GHI *', 'Y ABC', 'X DEF', 'grip JKL'],
     ['trigger MNO', 'B TUV', 'A WXYZ *', 'grip PQRS'],
   ]);
-  assert.deepEqual(platesOf(run(IDLE, [key('left', 'trigger'), key('left', 'trigger', false)]).flow)[0][0]?.down, false);
-  assert.deepEqual(platesOf({ ...FLOW, digits: true }).map(side => side.map(r => r.text)), [['4', '2', '3', '5'], ['6', '8', '9', '7']]);
+  assert.deepEqual(platesOf(run(IDLE, [key('left', 'trigger'), key('left', 'trigger', false)]).flow, null)[0][0]?.down, false);
+  assert.deepEqual(platesOf({ ...FLOW, digits: true }, null).map(side => side.map(r => r.text)), [['4', '2', '3', '5'], ['6', '8', '9', '7']]);
 });
 
 test('按键：Index 手柄双手的面键均为 B、A；对照表与按键牌使用同一份数据', () => {
@@ -96,7 +96,7 @@ test('右摇杆：推向一格时仅选中(输入栏预览)，回中时确认；
   const kb = typing(WORDS);
   const pushed = run(kb, [tilt(1)]);
   assert.deepEqual([pushed.flow.hit, pushed.acts], [1, []]);
-  const scene = sceneOf(pushed.flow, kb, true, true);
+  const scene = sceneOf(pushed.flow, kb, true, true, null);
   assert.deepEqual([scene.hit, scene.preview, scene.middle, scene.text], [1, '今', 'jin', '大家好，']);
   assert.deepEqual(run(kb, [tilt(1), tilt(2), tilt(null)]).acts, [{ kind: 'select', index: 2 }]);
   const empty = typing(['今天', '今']);
@@ -123,13 +123,13 @@ test('未拼字时：标点直接插入，空格插入空格，发送；123 切�
   assert.deepEqual(run(IDLE, [tilt(1), tilt(null), tilt(2), tilt(null)], digits).acts, [{ kind: 'text', text: '0' }, { kind: 'text', text: '.' }]);
   assert.equal(run(IDLE, [tilt(7), tilt(null)], digits).flow.digits, false);
   // 选中标点时输入栏不显示预览
-  assert.equal(sceneOf(run(IDLE, [tilt(0)]).flow, IDLE, true, true).preview, '');
+  assert.equal(sceneOf(run(IDLE, [tilt(0)]).flow, IDLE, true, true, null).preview, '');
 });
 
 test('画面：没有启用九宫格语言或输入法未就绪时输入栏显示提示；关闭按键提示时不显示按键牌', () => {
-  const noticeOf = (status: KbView['status'], t9: boolean): string | null => sceneOf(FLOW, { ...IDLE, status }, true, t9).notice;
+  const noticeOf = (status: KbView['status'], t9: boolean): string | null => sceneOf(FLOW, { ...IDLE, status }, true, t9, null).notice;
   assert.deepEqual([noticeOf('failed', false), noticeOf('deploying', true), noticeOf('failed', true), noticeOf('ready', true)], ['noT9', 'notReady', 'failed', null]);
-  assert.equal(sceneOf(FLOW, IDLE, false, true).hints, false);
+  assert.equal(sceneOf(FLOW, IDLE, false, true, null).hints, false);
 });
 
 // 一种语言：所用的布局名、rime 方案

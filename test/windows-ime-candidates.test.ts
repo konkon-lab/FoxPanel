@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CandidateSlice } from '@konkon-lab/foxpanel-sdk';
-import { candidateRange } from '../components/_shared/keyboard-engine.ts';
+import { candidateRange, MAX_SLICE } from '../components/_shared/keyboard-engine.ts';
 import { CandidatePages } from '../components/windows-ime/src/candidates.ts';
 import { GENERIC, langOf, resolveMethods, VERIFIED, type SystemInput } from '../components/windows-ime/src/methods.ts';
 import type { InputSnapshot } from '../components/windows-ime/src/tsf.ts';
@@ -69,7 +69,7 @@ test('候选不满一批：读到末页就是全部，后面没有可续取的',
   assert.deepEqual(all.candidates.map(c => c.text), input.words.flat());
   assert.equal(all.next, null);
   assert.equal(input.page, 0);
-  assert.deepEqual(pages.more(input, all.candidates.at(-1)!.index, () => assert.fail('组字未变')), { items: [], next: null });
+  assert.deepEqual(pages.more(input, all.candidates.at(-1)!.index, () => assert.fail('组字未变'), MAX_SLICE), { items: [], next: null });
 });
 
 test('输入法的候选重排时不选错词，换了组字或清空之后旧标识选不中', () => {
@@ -107,7 +107,7 @@ test('续取：一段段往后取，跨过 200 个仍是原来的顺序，标识
   let after = first.next;
   let reads = 0;
   while (after !== null) {
-    const part: CandidateSlice = pages.more(input, after, () => assert.fail('组字未变'));
+    const part: CandidateSlice = pages.more(input, after, () => assert.fail('组字未变'), MAX_SLICE);
     reads++;
     all.push(...part.items);
     after = part.next;
@@ -117,10 +117,10 @@ test('续取：一段段往后取，跨过 200 个仍是原来的顺序，标识
   assert.equal(new Set(all.map(c => c.index)).size, 225);
   assert.equal(input.page, 0);
   assert.deepEqual(pages.read(input).candidates, first.candidates);
-  const resumed = pages.more(input, all[84]!.index, () => assert.fail());
+  const resumed = pages.more(input, all[84]!.index, () => assert.fail(), MAX_SLICE);
   assert.equal(resumed.items[0]?.index, all[85]?.index);
   // 不认识的位置：空的一段
-  assert.deepEqual(pages.more(input, 5, () => assert.fail()), { items: [], next: null });
+  assert.deepEqual(pages.more(input, 5, () => assert.fail(), MAX_SLICE), { items: [], next: null });
   assert.equal(pages.select(input, all[175]!.index).commit, '175');
 });
 
@@ -130,7 +130,7 @@ test('续取时输入法上屏了：这一批作废，回空的一段，上屏�
   const last = pages.read(input).candidates.at(-1)!;
   input.onMove = () => { input.composition = ''; input.commit = '完成'; };
   const commits: string[] = [];
-  assert.deepEqual(pages.more(input, last.index, state => commits.push(state.commit)), { items: [], next: null });
+  assert.deepEqual(pages.more(input, last.index, state => commits.push(state.commit), MAX_SLICE), { items: [], next: null });
   assert.deepEqual(commits, ['完成']);
   assert.equal(pages.read(input).commit, '');
 });

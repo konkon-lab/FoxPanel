@@ -190,7 +190,7 @@ test('停止进程：等待组件卸载期间处理其组件数据和日志，�
   say(own, { t: 'storage', component: 'a.own', req: 1, call: { op: 'set', key: 'k', value: 2 } });
   say(own, { t: 'storage', component: 'a.gone', req: 2, call: { op: 'set', key: 'k', value: 2 } });
   assert.deepEqual(own?.sent.slice(-2), [{ t: 'reply', req: 1, value: null }, { t: 'reply', req: 2, value: null, error: '组件已卸载' }]);
-  say(own, { t: 'log', component: 'a.own', text: 'saved' });
+  say(own, { t: 'log', component: 'a.own', text: 'saved', level: 'info' });
   say(own, { t: 'bus', channel: 'a.own/x', data: 1 });
   say(own, { t: 'status', component: 'a.own', item: LATE });
   assert.deepEqual([r.logged, r.bus, [...r.status.items]], [['info a.own saved'], [], []]);

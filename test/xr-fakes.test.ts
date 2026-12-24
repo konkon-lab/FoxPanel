@@ -7,7 +7,7 @@ test('假的原生内存：拷贝的两头都要映射着、在范围里，只�
   const heap = new FakeHeap();
   const from = heap.map(Uint8Array.from([1, 2, 3, 4]), true);
   const data = new Uint8Array(4);
-  const into = heap.map(data);
+  const into = heap.map(data, false);
   heap.copy(into, 1, from, 2, 2);
   assert.deepEqual([...data], [0, 3, 4, 0]);
   assert.throws(() => heap.copy(into, 3, from, 0, 2), /超出/);

@@ -129,7 +129,7 @@ function pick(flow: Flow, kb: KbView, slot: number, wheel: readonly WheelSlot[])
 }
 
 // 左右两块按键牌；controller 为已连接手柄的种类(决定面键的名称)
-export function platesOf(flow: Flow, controller: ControllerKind | null = null): [PlateRow[], PlateRow[]] {
+export function platesOf(flow: Flow, controller: ControllerKind | null): [PlateRow[], PlateRow[]] {
   const plate = (hand: Hand): PlateRow[] => keyRows(hand, controller).map(({ key, label, text, digit }) => (
     { key: label, text: flow.digits ? digit : text, down: flow.down.includes(`${hand} ${key}`) }
   ));
@@ -147,7 +147,7 @@ export function t9Of(packs: readonly ImePack[], lang: string): ImePack | null {
 const NOTICES: Readonly<Record<KeyboardStatus, Scene['notice']>> = { deploying: 'notReady', ready: null, failed: 'failed' };
 
 // 当前的画面；controller 为已连接手柄的种类
-export function sceneOf(flow: Flow, kb: KbView, hints: boolean, t9: boolean, controller: ControllerKind | null = null): Scene {
+export function sceneOf(flow: Flow, kb: KbView, hints: boolean, t9: boolean, controller: ControllerKind | null): Scene {
   const wheel = wheelOf(flow, kb);
   const shown = flow.hit === null ? null : wheel[flow.hit] ?? null;
   const preview = shown && 'text' in shown && !flow.digits && composing(kb) ? shown.text : '';

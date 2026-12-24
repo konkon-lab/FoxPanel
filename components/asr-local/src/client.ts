@@ -21,7 +21,7 @@ export interface EnginePort {
 }
 
 // changed 在线程变为不可用时调用
-export function connect(link: Link, log: MainContext['log'], changed: () => void = () => undefined): EnginePort {
+export function connect(link: Link, log: MainContext['log'], changed: () => void): EnginePort {
   const hearings = new Map<number, Hearing>();   // 还可能出结果的各次：编号 → hearing
   let next = 0;                                 // 最近用掉的编号
   let fault: string | null = null;               // 线程不可用的原因

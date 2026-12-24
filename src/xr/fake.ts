@@ -48,7 +48,7 @@ export class FakeHeap {
   private readonly blocks = new Map<bigint, { data: Uint8Array; readOnly: boolean }>();
 
   // 登记一块映射着的内存，返回它的范围；readOnly 为真的不能写
-  map(data: Uint8Array, readOnly = false): Block {
+  map(data: Uint8Array, readOnly: boolean): Block {
     const address = this.next;
     this.next += BigInt(data.length) + 0x10000n;
     this.blocks.set(address, { data, readOnly });
@@ -448,7 +448,7 @@ export class FakeGpu extends Recorder implements Gpu {
   private readonly heap: FakeHeap;
 
   // heap：读回用纹理映射时登记在哪
-  constructor(calls: Call[] = [], heap = new FakeHeap()) {
+  constructor(calls: Call[], heap: FakeHeap) {
     super('gpu', calls);
     this.heap = heap;
   }

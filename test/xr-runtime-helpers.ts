@@ -138,7 +138,7 @@ export class FakeIpc implements Ipc {
   section(bytes: number): Section {
     const data = new Uint8Array(bytes);
     const handle = this.add(SELF, { kind: 'section', data });
-    const block = this.heap.map(data);
+    const block = this.heap.map(data, false);
     let mapped = true;
     const unmap = (): void => {
       this.heap.unmap(block);

@@ -10,7 +10,7 @@ test('运行日志：内存里只留最近 2000 行，行号持续递增；停�
   const write = console.log;
   console.log = () => undefined;
   try {
-    for (let i = 1; i <= 2005; i++) book.add('a.b', `line ${i}`);
+    for (let i = 1; i <= 2005; i++) book.add('a.b', `line ${i}`, 'info');
   } finally {
     console.log = write;
   }

@@ -27,7 +27,7 @@ export class LogBook {
   }
 
   // 写一行；source 为空 = 宿主，否则是组件 id
-  add(source: string, text: string, level: LogLevel = 'info'): void {
+  add(source: string, text: string, level: LogLevel): void {
     const e: LogEntry = { id: this.next++, time: this.clock.now(), level, source, text };
     this.entries.push(e);
     if (this.entries.length > LOG_KEEP) this.entries.splice(0, this.entries.length - LOG_KEEP);

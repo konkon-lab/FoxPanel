@@ -122,7 +122,7 @@ export type FromProcess =
   | { t: 'stopped' }                                          // 收到 stop 后，全部组件已卸载
   | { t: 'storage'; component: string; req: number; call: StorageOp }
   | { t: 'bus'; channel: string; data: unknown }
-  | { t: 'log'; component: string; text: string; level?: LogLevel }
+  | { t: 'log'; component: string; text: string; level: LogLevel }
   | { t: 'status'; component: string; item: unknown }         // 组件上报的状态栏一项，null = 去掉
   | { t: 'state'; component: string; value: unknown }         // 组件发布的自己的状态(整份)，null = 清空(组件卸载完时发)
   | PanelRequest
