@@ -399,7 +399,7 @@
 | 安装 zip 包 | 总是有 | 选一个 zip，检查通过后在右栏上方浮出确认条：名字和版本、形式的名字 · 作者 · 许可证、要替换的已装版本、带代码时的提醒，点击「安装」后执行安装 |
 | 从文件夹加载 | 开发者模式开着 | 选一个文件夹按开发中的组件加载 |
 
-操作出错时错误浮在右栏上方，点一下收起。
+操作出错时错误浮在右栏上方，悬停显示全文，点一下收起。依赖管理页的确认条和错误内容相同，固定在表头下方。
 
 ### 开发者模式和保护名单
 
@@ -518,6 +518,6 @@
 | `PageHead.vue`、`ActionHead.vue`、`IconAction.vue` | 页面的标题行和标题行里的图标按钮 |
 | `DetailSection.vue`、`DetailRow.vue`、`Notice.vue` | 详情页的一节、一行、提示条 |
 | `ModelFiles.vue`、`model-files.ts` | 详情页里的「模型文件」一节：一组模型一行，下载、进度、取消、删除(问一次)和失败的原因；文案在 `model-files.ts`，用它的组件另外注册。本地的合成服务、翻译服务用 |
-| `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示 |
+| `DirPicker.vue`、`AskDialog.vue`、`InstallFloat.vue` | 选目录对话框、确认或输入一行的小对话框、安装确认条和出错提示(位置和宽度由使用它的页面给出) |
 | `components-service.ts` | 保存组件管理的 `components` 服务给页面用，组件管理没有启用时为 null |
 | `protect.ts` | 保护名单 |

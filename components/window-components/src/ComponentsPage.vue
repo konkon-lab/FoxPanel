@@ -22,7 +22,9 @@ const row = computed(() => store.comps.rows.find(r => r.id === selection.compone
   <div class="comps">
     <comp-tree />
     <div class="right">
-      <install-float :pending="pending" :error="lastError" @confirm="(ok: boolean) => void confirmInstall(ok)" @dismiss="lastError = ''" />
+      <div class="float">
+        <install-float :pending="pending" :error="lastError" @confirm="(ok: boolean) => void confirmInstall(ok)" @dismiss="lastError = ''" />
+      </div>
       <!-- 一个组件的详情一个实例，未保存的草稿归该实例所有 -->
       <comp-view v-if="row" :key="row.id" :row="row" />
       <pack-view v-else-if="selection.group && findPack(selection.group)" :pack-key="selection.group" />
@@ -49,6 +51,15 @@ const row = computed(() => store.comps.rows.find(r => r.id === selection.compone
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+/* 右栏标题行(56px)下方居中 */
+.float {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  z-index: 5;
+  width: min(560px, calc(100% - 48px));
+  transform: translateX(-50%);
 }
 .view {
   flex: 1;

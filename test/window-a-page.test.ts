@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { defineComponent, h } from 'vue';
-import type { ComponentRow, SettingDef } from '@konkon-lab/foxpanel-sdk';
+import { defineComponent, h, reactive } from 'vue';
+import type { ComponentRow, Manifest, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
 import { nav, patches, removed, store } from './window-a-stub.ts';
 
@@ -17,6 +17,7 @@ export const NButton = control('n-button');
 export const NDropdown = control('n-dropdown');
 export const NInput = control('n-input');
 export const NModal = control('n-modal');
+export const NSelect = control('n-select');
 export const NSwitch = control('n-switch');
 
 registerHooks({
@@ -129,6 +130,35 @@ test('「加载失败」页：逐条列出文件夹的名字和原因，按钮�
   const added = last.groups.at(-1);
   assert.ok(typeof added === 'object');
   assert.deepEqual([added.name, nav.at], ['cp.newGroupName', `u:${added.id}`]);
+});
+
+test('安装确认框：组件页和依赖管理页的内容相同(名字、形式 · 作者 · 许可证、替换的版本、提醒)，出错提示悬停可看全文；按钮和提示各自发出操作', async () => {
+  const waiting: PendingInstall = {
+    manifest: { id: 'x.new', name: 'new', version: '2.0.0', author: 'someone', license: 'MIT', main: 'main.js' } as Manifest,
+    code: true, replaces: '1.0.0',
+  };
+  const { pending } = await import('../components/window-components/src/install.ts');
+  const { lastError } = await import('../components/window-components/src/ops.ts');
+  const { comps } = await import('../components/_shared/window/components-service.ts');
+  const answers: boolean[] = [];
+  const service = reactive({ pending: waiting, error: 'bad zip', installMenu: [], confirm: (ok: boolean) => { answers.push(ok); return Promise.resolve(); } });
+  undo.push(() => { [pending.value, lastError.value, comps.value] = [null, '', null]; });
+  const own = await open([], '');
+  [pending.value, lastError.value, comps.value] = [waiting, 'bad zip', service as unknown as WindowComponentsService];
+  const packages = mount(await load('../components/window-packages/src/PackagesPage.vue'));
+  await flush();
+
+  const content = (root: FakeNode): unknown[] => [
+    byTag(byClass(root, 'install')[0]!, 'b').map(textOf), byClass(byClass(root, 'install')[0]!, 'meta').map(textOf), byClass(root, 'warn').map(textOf),
+    byClass(root, 'error').map(n => [textOf(n), n.props['title']]),
+  ];
+  const expected = [['comp.installTitle'], ['comp.form.service · someone · MIT', 'comp.replaces'], ['comp.codeWarn'], [['bad zip', 'bad zip']]];
+  assert.deepEqual(content(own), expected);
+  assert.deepEqual(content(packages), expected);
+
+  for (const n of byTag(byClass(packages, 'install')[0]!, 'n-button')) fire(n, 'onClick');
+  fire(byClass(packages, 'error')[0]!, 'onClick');
+  assert.deepEqual([answers, service.error], [[false, true], '']);
 });
 
 test('分组页的成员列表：同类只用一个的组件在用时开关不可点击，未在用时点了发选用；保护名单里的组件不可点击', async () => {

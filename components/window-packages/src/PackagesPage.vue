@@ -115,7 +115,9 @@ async function refresh(): Promise<void> {
     </action-head>
 
     <main class="page">
-      <install-float sticky :pending="pending" :error="lastError" @confirm="confirmInstall" @dismiss="lastError = ''" />
+      <div class="float">
+        <install-float :pending="pending" :error="lastError" @confirm="confirmInstall" @dismiss="lastError = ''" />
+      </div>
 
       <table class="pkgs">
         <colgroup><col><col style="width: 18%"><col style="width: 24%"><col style="width: 14%"></colgroup>
@@ -163,6 +165,15 @@ async function refresh(): Promise<void> {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+/* 滚动时固定于表头(44px)下方居中；高度为 0，不推开表格 */
+.float {
+  position: sticky;
+  top: 52px;
+  z-index: 2;
+  width: min(560px, calc(100% - 48px));
+  height: 0;
+  margin: 0 auto;
 }
 .pkgs {
   width: 100%;
