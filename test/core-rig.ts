@@ -92,7 +92,6 @@ export function coreRig(t: TestContext, config: Record<string, unknown> = {}, ov
         get webContents() { return open ? contents.window : null; },
         send: (...message) => {
           if (open) toWindow.push(message);
-          return open;
         },
         open: () => {
           trail.push(`window.open(${handlers.size > 0 ? 'ipc' : 'no ipc'})`);

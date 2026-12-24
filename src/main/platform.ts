@@ -17,14 +17,14 @@ import type { Locale } from '../shared/public/base.ts';
 import type { AppSettings } from '../shared/public/fox.ts';
 import type { Log } from './logs.ts';
 
-// 主窗口
-export interface PlatformWindow extends Omit<CoordinatorDeps['window'], 'send'>, WindowControls {
-  send(channel: string, ...args: unknown[]): boolean;   // 发给主窗口；窗口不在时不发，返回 false
+// 主窗口：WindowMessages 是向它发消息用到的，WindowControls 是窗口按钮、外观、关闭询问用到的
+export interface PlatformWindow extends WindowMessages, WindowControls {
   followTheme(): void;   // 按应用设置确定主题，此后随系统配色变化更新底色
   open(): void;          // 打开窗口并加载页面
   show(): void;          // 显示到前面
   stop(): void;          // 退出时的清理
 }
+type WindowMessages = CoordinatorDeps['window'];
 type WindowControls = CoreIpcDeps['window'];
 
 // 媒体页面

@@ -50,7 +50,7 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => { settings = s; },
     host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }),
-    send: () => true, clock: new ManualClock(Date.now()), log: () => undefined,
+    send: () => undefined, clock: new ManualClock(Date.now()), log: () => undefined,
   });
   resetElectron();
   manager.registerIpc(ipc);

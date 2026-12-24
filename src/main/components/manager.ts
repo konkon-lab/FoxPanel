@@ -60,7 +60,7 @@ export interface ManagerDeps {
   bus(channel: string, data: unknown): void;   // 核心的通知发到组件总线(组件进程、各页面)
   // 组件进程：状态、加载出错的组件
   host(): { status: HostStatus; errors: ReadonlyMap<string, string>; restart(): void };
-  send(channel: string, data: unknown): boolean;        // 发给主窗口；主窗口不在时不发，返回 false
+  send(channel: string, data: unknown): void;           // 发给主窗口；主窗口不在时不发
   pickPaths(options: PickOptions): Promise<Picked>;     // 系统的打开对话框(以主窗口为父窗口)
   openPath(folder: string): Promise<unknown>;           // 在资源管理器里打开一个文件夹
   verifyUser(reason: string): Promise<VerifyError | null>;   // 系统的安全验证：通过为 null，否则为原因
@@ -300,7 +300,10 @@ export class ComponentManager {
     this.pushList();
     const plan = this.windowComponents();
     const sig = JSON.stringify(plan);
-    if (sig !== this.windowSignature && this.deps.send(IPC.windowPlanEvent, plan)) this.windowSignature = sig;
+    if (sig !== this.windowSignature) {
+      this.windowSignature = sig;
+      this.deps.send(IPC.windowPlanEvent, plan);
+    }
     this.deps.changed();
   }
 

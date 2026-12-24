@@ -91,7 +91,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
       saves++;
     },
     host: () => ({ status: 'idle', errors: hostErrors, restart: () => undefined }),
-    send: (channel, data) => sent.push([channel, data]) > 0, pageErrors: () => pageErrors, clock, log: () => undefined,
+    send: (channel, data) => { sent.push([channel, data]); }, pageErrors: () => pageErrors, clock, log: () => undefined,
   });
   let scans = 0;
   const scan = manager.store.scan.bind(manager.store);
@@ -492,6 +492,10 @@ test('主窗口的页面组件计划：发生变化时才推送至主窗口', as
   assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.win', on: false }), { ok: true });
   assert.deepEqual(windowPlans(r), [[{ ...page, config: { n: 2 } }], []]);
   assert.equal(r.changed.length, 3);
+  // 主窗口重新加载时取得当前的计划；此后没有变化时不推送
+  assert.deepEqual(await invoke(IPC.windowPlan), []);
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.a', on: true }), { ok: true });
+  assert.equal(windowPlans(r).length, 2);
 });
 
 // 随程序附带的两个预装组件：test.on，以及清单声明默认停用的 test.held；各附带一份 npm 包的 package.json。more 补充两份清单

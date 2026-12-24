@@ -177,6 +177,14 @@ test('主窗口：建好后在加载页面之前交给 opened；用的是给它�
   assert.deepEqual(win.options['webPreferences'], { preload: 'preload.cjs' });
 });
 
+test('主窗口：消息发给窗口的页面，窗口关闭后不发', () => {
+  const { main, win } = mainWindow();
+  main.send(IPC.busEvent, 'a.voice/x', 1);
+  win.destroy();
+  main.send(IPC.busEvent, 'a.voice/x', 2);
+  assert.deepEqual(win.webContents.sent, [[IPC.busEvent, 'a.voice/x', 1]]);
+});
+
 test('主窗口：隐藏到托盘后仍接收 Windows 的会话结束事件', () => {
   const r = mainWindow();
   r.app.closeAction = 'tray';

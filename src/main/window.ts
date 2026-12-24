@@ -47,11 +47,9 @@ export class MainWindow {
     return this.window?.getNativeWindowHandle().readBigUInt64LE(0) ?? 0n;
   }
 
-  // 发给窗口的页面；窗口未打开或已关闭时不发，返回 false
-  send(channel: string, ...args: unknown[]): boolean {
-    const wc = this.webContents;
-    wc?.send(channel, ...args);
-    return wc !== null;
+  // 发给窗口的页面；窗口未打开或已关闭时不发
+  send(channel: string, ...args: unknown[]): void {
+    this.webContents?.send(channel, ...args);
   }
 
   // 按设置确定主题(此后打开的窗口均按其配色)；主题或系统配色变化时主窗口同步更新底色
