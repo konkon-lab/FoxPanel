@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { watch } from 'vue';
 import type { StorageService } from '@konkon-lab/foxpanel-sdk';
 import type { CodeComponent } from '../src/shared/public/fox.ts';
+import { until } from './wait.ts';
 
 // 组件入口：data: 地址的模块，经 globalThis.__win 和测试互通
 const mod = (body: string): string => `data:text/javascript,${encodeURIComponent(body)}`;
@@ -83,15 +84,6 @@ const shared = {
   pages,
 };
 Object.assign(globalThis, { __win: shared });
-
-// 等到 cond 成立；轮数用完算失败
-async function until(cond: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 1000; i++) {
-    if (cond()) return;
-    await new Promise<void>(r => setTimeout(r, 5));
-  }
-  assert.fail(`等不到：${what}`);
-}
 
 // 推一份只有设置变了的计划，等到 id 这一页的标题变成 title(这个组件重新加载完)
 async function reload(id: string, title: string): Promise<void> {

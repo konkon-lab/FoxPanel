@@ -15,6 +15,7 @@ import { configOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { ServedRelay } from './served-relay.ts';
 import { placeholder, sayUntilStopped, tempDir } from './tts-local-helpers.ts';
+import { until } from './wait.ts';
 
 const PRESETS = path.join(import.meta.dirname, '..', 'components', 'tts-local', 'voices');
 const APP_DIR = path.join(os.tmpdir(), 'foxpanel-test-app');
@@ -25,14 +26,6 @@ const SOUND = Float32Array.from({ length: RATE / 10 }, (_, i) => Math.sin(i / 5)
 const SILENCE = new Float32Array(RATE / 10);
 const timbreOf = (text: string): Timbre => ({ speaker: Float32Array.of(1, 2), codes: Int32Array.of(3, 4), frames: 2, codebooks: 1, text });
 
-// 等待 ready 为真；超过两秒则失败
-async function until(ready: () => boolean): Promise<void> {
-  const start = Date.now();
-  while (!ready()) {
-    if (Date.now() - start > 2000) assert.fail(`没等到 ${ready.toString()}`);
-    await new Promise(resolve => setTimeout(resolve, 1));
-  }
-}
 const pause = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20));
 
 interface Options {

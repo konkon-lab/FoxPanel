@@ -8,17 +8,9 @@ import { OscLink } from '../components/osc/src/link.ts';
 import oscComponent from '../components/osc/src/main.ts';
 import { configOf, optionsOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
+import { until } from './wait.ts';
 
 const LOCAL = '127.0.0.1';
-
-// 等条件成立，超时抛出
-async function until(ok: () => boolean, ms = 3000): Promise<void> {
-  const end = performance.now() + ms;
-  while (!ok()) {
-    if (performance.now() > end) throw new Error('等待超时');
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-}
 
 // 占住一个本机 UDP 端口
 async function occupy(port = 0): Promise<dgram.Socket> {

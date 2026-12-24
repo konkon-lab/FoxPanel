@@ -10,6 +10,7 @@ import { MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../comp
 import ime from '../components/ime/src/main.ts';
 import { parseManifest, providesOf } from '../src/shared/manifest.ts';
 import { loadMain, type LoadedComponent } from './component-context.ts';
+import { until } from './wait.ts';
 
 // 一个已安装的语言组件
 interface Lang {
@@ -23,8 +24,6 @@ const PAGE: Caller = { component: 'yanuo.shell-classic', where: 'panel' };
 
 // 等待队列中的操作全部完成：此处的操作仅依赖 promise 链，不等待文件和定时器
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
-
-const INIT_MS = 10_000;   // 等待工作线程启动失败的最长时间(毫秒)
 
 // 清单按最少的字段校验出来
 function manifestOf(raw: Record<string, unknown>): Manifest {
@@ -187,11 +186,7 @@ class Host {
       },
     });
     // 源码旁没有构建出的 worker.js，工作线程无法启动：等待初始化以失败结束
-    const deadline = performance.now() + INIT_MS;
-    while (!this.logs.some(line => line.startsWith('ime init failed'))) {
-      assert.ok(performance.now() < deadline, '初始化一直没有结束');
-      await settle();
-    }
+    await until(() => this.logs.some(line => line.startsWith('ime init failed')), '初始化结束');
     await settle();
   }
 

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createRenderer, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component, type Ref } from 'vue';
 import type { WindowTable } from '@konkon-lab/foxpanel-sdk';
 import type { CodeComponent } from '../src/shared/public/fox.ts';
+import { until } from './wait.ts';
 
 const mod = (body: string): string => `data:text/javascript,${encodeURIComponent(body)}`;
 
@@ -85,13 +86,6 @@ const { render } = createRenderer<object, object>({
   insert: () => undefined, remove: () => undefined, parentNode: () => ({}), nextSibling: () => null, patchProp: () => undefined,
 });
 
-async function until(cond: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 1000; i++) {
-    if (cond()) return;
-    await new Promise<void>(r => setTimeout(r, 5));
-  }
-  assert.fail(`等不到：${what}`);
-}
 // 推一份只有一个组件的设置变了的计划，等它重新加载完、页面重绘完
 async function reload(id: 'host' | 'draft'): Promise<void> {
   n[id]++;

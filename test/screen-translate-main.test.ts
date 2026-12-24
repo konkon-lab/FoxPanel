@@ -26,24 +26,13 @@ import { configOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { APP, FakeFeed, fakeClock, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
+import { until } from './wait.ts';
 
 const DIR = path.resolve(import.meta.dirname, '..', 'components', 'screen-translate');
 const RAW: unknown = JSON.parse(fs.readFileSync(path.join(DIR, 'component.json'), 'utf8'));
 const OTHER = 'x.mt';   // 测试里选用的翻译服务，加载时已生效
 const OWN = { id: APP, name: { 'zh-Hans': '组件名', en: 'Component' } };   // 应用信息里的本组件
 const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记作这个频道名，和总线消息排在一起
-
-const realTimeout = setTimeout;   // 系统的定时器；测试中的 setTimeout 由手动推进
-
-// 等待磁盘操作完成，直至 ok 为真：每次间隔至少 5 毫秒，最多查 600 次，仍不成立则失败。what 为等待的内容。
-// 测试中的时钟和定时器由手动推进，不能用于计时
-async function until(what: string, ok: () => boolean): Promise<void> {
-  for (let i = 0; i < 600; i++) {
-    if (ok()) return;
-    await new Promise(resolve => { realTimeout(resolve, 5); });
-  }
-  assert.fail(`等待超时：${what}`);
-}
 
 // ---------- 清单 ----------
 
@@ -728,7 +717,7 @@ test('模型文件：删除一组时待工作线程释放模型后方可删除�
   const file = path.join(r.modelDir, READERS.standard.rec.name);
   assert.deepEqual([r.posts.map(m => m.kind), fs.existsSync(file)], [['read', 'unload', 'unload'], true]);
   r.answer({ kind: 'unloaded' });
-  await until('删掉模型文件', () => !fs.existsSync(file) && !r.state().library.packs.some(p => p.ready));
+  await until(() => !fs.existsSync(file) && !r.state().library.packs.some(p => p.ready), '模型文件已删除');
   assert.deepEqual([fs.existsSync(file), r.state().library.packs.find(p => p.pack === 'standard')?.ready], [false, false]);
   for (const bad of [null, { action: 'remove', pack: 'latin' }, { action: 'burn' }]) r.emit(MODELS, bad);
   const closing = r.unload();
@@ -748,7 +737,7 @@ test('模型文件：删除期间的截图待删除完成后再识别，不重�
   await settle();
   assert.deepEqual([r.state().shot.phase, r.posts.map(m => m.kind)], ['reading', ['read', 'unload']]);
   r.answer({ kind: 'unloaded' });
-  await until('识别失败', () => faultOf(r.state().shot) === 'ocr');
+  await until(() => faultOf(r.state().shot) === 'ocr', '识别失败');
   assert.deepEqual([r.posts.length, fs.existsSync(path.join(r.modelDir, READERS.standard.rec.name))], [2, false]);
   assert.ok(r.logs.includes('error: capture failed (ocr): the standard models are not downloaded'));
   await r.finish();
@@ -814,7 +803,7 @@ test('模型文件：下载时状态栏显示组件的名字和百分比；失�
   const r = await rig(t, { models: false });
   await settle();
   r.emit(MODELS, { action: 'download', pack: 'korean' });
-  await until('下载失败', () => r.state().library.downloadFault !== null && r.state().library.downloading === null);
+  await until(() => r.state().library.downloadFault !== null && r.state().library.downloading === null, '下载失败');
   assert.deepEqual([r.state().library.downloadFault?.kind, r.state().library.downloading], ['other', null]);
   assert.deepEqual([r.statuses.find(s => s !== null), r.statuses.at(-1)], [{ led: 'wait', label: OWN.name, value: '0%' }, null]);
   await r.finish();

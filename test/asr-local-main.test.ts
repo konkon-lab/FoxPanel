@@ -15,6 +15,7 @@ import type { FromWorker, Setup, ToWorker } from '../components/asr-local/src/pr
 import { readState, type LocalState } from '../components/asr-local/src/state.ts';
 import { configOf } from './component-config.ts';
 import { mountRecognizer } from './recognizer-helpers.ts';
+import { until } from './wait.ts';
 
 const RUNTIME = 'file:///app/sherpa.js';
 const NAME = { 'zh-Hans': '组件名', en: 'Component' };   // 应用信息里本组件的名字
@@ -28,14 +29,6 @@ const WHOLE = fileOf('whole/model');
 const LARGE = fileOf('large/model');
 const VAD = fileOf('vad/model');
 const PACKS: Record<Tier, ModelFile[]> = { instant: [STREAM], accurate: [STREAM, WHOLE, VAD], best: [STREAM, LARGE, VAD] };
-
-async function until(what: string, ok: () => boolean): Promise<void> {
-  for (let i = 0; i < 400; i++) {
-    if (ok()) return;
-    await new Promise(resolve => { setTimeout(resolve, 5); });
-  }
-  assert.fail(`等待超时：${what}`);
-}
 
 // 假的工作线程：收到关闭请求即退出，hold 为真时等到 exit() 才退出
 function fakeWorker(setup: Setup, hold: boolean) {
@@ -157,7 +150,7 @@ test('未下载所选档位时不启动线程、不自动下载，每次识别�
   c.act({ action: 'download', pack: 'instant' });
   assert.equal(c.shown.at(-1)?.library.downloading, 'instant');
   assert.deepEqual(c.status(), { led: 'wait', label: NAME, value: '0%' });
-  await until('线程启动', () => c.workers.length === 1);
+  await until(() => c.workers.length === 1, '线程启动');
   assert.deepEqual([c.ready(), c.shown.at(-1)?.library.downloading, c.status()], [['instant'], null, null]);
   c.m.begin(4);
   assert.deepEqual(c.workers[0]?.sent, [{ kind: 'begin', run: 1 }]);
@@ -167,16 +160,16 @@ test('未下载所选档位时不启动线程、不自动下载，每次识别�
 test('下载别的档位：不含所选档位的全部文件时不启动线程，包含时启动；共用的文件不重复下载', async t => {
   const c = await mount(t, { config: { tier: 'best' } });
   c.act({ action: 'download', pack: 'accurate' });
-  await until('高精度下载完成', () => c.ready().includes('accurate'));
+  await until(() => c.ready().includes('accurate'), '高精度下载完成');
   assert.deepEqual([c.ready(), c.workers.length], [['instant', 'accurate'], 0]);
   c.act({ action: 'download', pack: 'best' });
-  await until('线程启动', () => c.workers.length === 1);
+  await until(() => c.workers.length === 1, '线程启动');
   assert.deepEqual(c.asked.map(url => new URL(url).pathname), ['/streaming/model', '/whole/model', '/vad/model', '/large/model']);
   await c.m.unload();
 
   const d = await mount(t, { config: { tier: 'instant' } });
   d.act({ action: 'download', pack: 'best' });
-  await until('线程启动', () => d.workers.length === 1);
+  await until(() => d.workers.length === 1, '线程启动');
   assert.equal(d.workers[0]?.setup.tier, 'instant');
   await d.m.unload();
 });
@@ -188,16 +181,16 @@ test('删除所选档位：进行中的识别按失败返回，线程退出后�
   c.m.begin(5);
   c.act({ action: 'remove', pack: 'best' });
   c.act({ action: 'remove', pack: 'best' });   // 重复的请求排在后面
-  await until('请求线程关闭', () => w.sent.at(-1)?.kind === 'close');
+  await until(() => w.sent.at(-1)?.kind === 'close', '请求线程关闭');
   assert.deepEqual([c.m.failed(), c.has(LARGE)], [5, true]);
   c.m.begin(6);
   assert.equal(c.m.failed(), 6);
   w.exit();
-  await until('文件已删除', () => !c.has(LARGE));
-  await until('状态已更新', () => !c.ready().includes('best'));
+  await until(() => !c.has(LARGE), '文件已删除');
+  await until(() => !c.ready().includes('best'), '状态已更新');
   assert.deepEqual([c.has(STREAM), c.has(WHOLE), c.has(VAD), c.workers.length], [true, true, true, 1]);
   c.act({ action: 'download', pack: 'best' });
-  await until('线程重新启动', () => c.workers.length === 2);
+  await until(() => c.workers.length === 2, '线程重新启动');
   const leaving = c.m.unload();
   c.workers[1]?.exit();
   await leaving;
@@ -206,7 +199,7 @@ test('删除所选档位：进行中的识别按失败返回，线程退出后�
 test('删除未选用的档位：线程保持运行，所选档位的文件保留', async t => {
   const c = await mount(t, { config: { tier: 'accurate' }, dataDir: dataWith([STREAM, WHOLE, LARGE, VAD]) });
   c.act({ action: 'remove', pack: 'best' });
-  await until('文件已删除', () => !c.has(LARGE));
+  await until(() => !c.has(LARGE), '文件已删除');
   assert.deepEqual([PACKS.accurate.every(c.has), c.workers.length, c.workers[0]?.exited], [true, 1, false]);
   await c.m.unload();
 });
@@ -220,19 +213,19 @@ test('下载途中卸载：保留下载记录，重新加载后继续下载该�
   })));
   const first = await mount(t, { dataDir, stored, fetch: stuck });
   first.act({ action: 'download', pack: 'instant' });
-  await until('开始请求', () => first.asked.length > 0);
+  await until(() => first.asked.length > 0, '开始请求');
   await first.m.unload();
   assert.equal(stored.size, 1);
   const again = await mount(t, { dataDir, stored });
-  await until('线程启动', () => again.workers.length === 1);
+  await until(() => again.workers.length === 1, '线程启动');
   assert.equal(stored.size, 0);
   await again.m.unload();
 
   const c = await mount(t, { fetch: stuck });
   c.act({ action: 'download', pack: 'instant' });
-  await until('开始请求', () => c.asked.length > 0);
+  await until(() => c.asked.length > 0, '开始请求');
   c.act({ action: 'cancel' });
-  await until('下载停止', () => c.shown.at(-1)?.library.downloading === null);
+  await until(() => c.shown.at(-1)?.library.downloading === null, '下载停止');
   assert.deepEqual([c.stored.size, c.shown.at(-1)?.library.downloadFault, c.workers.length], [0, null, 0]);
   await c.m.unload();
 });

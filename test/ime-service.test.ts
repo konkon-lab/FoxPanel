@@ -10,6 +10,7 @@ import type { EngineRemote } from '../components/ime/src/engine-external.ts';
 import { KeyboardService } from '../components/ime/src/keyboard.ts';
 import type { ImeReply, ImeRequest, ImeResult } from '../components/ime/src/protocol.ts';
 import { normalizeKeyboard } from '../components/ime/src/settings.ts';
+import { until } from './wait.ts';
 
 // 假的 rime：字母进输入串；候选是 [输入串]、[输入串]2、一个 emoji；空格上屏第一个候选；
 // 逗号和输入中的符号由它处理(上屏全角逗号)，别的符号不处理
@@ -373,16 +374,6 @@ async function ready(lang: string, modes: Record<string, string> = {}): Promise<
   const r = new Rig(lang, modes);
   await r.kb.deploy();
   return r;
-}
-
-const UNTIL_ROUNDS = 1000;   // until 最多让出事件循环这么多轮
-
-// 等到条件成立(让出事件循环)；让出 UNTIL_ROUNDS 轮还不成立算失败
-async function until(cond: () => boolean): Promise<void> {
-  for (let round = 0; !cond(); round++) {
-    assert.ok(round < UNTIL_ROUNDS, '条件一直不成立');
-    await new Promise(resolve => setImmediate(resolve));
-  }
 }
 
 test('启动：按设置选方案和开关，就绪后推状态', async () => {
