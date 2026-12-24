@@ -411,7 +411,7 @@
 | `test/ocr-worker.test.ts` | 识别的流程、线程中的消息接收端、模型的持有、调用端(模型、运行库、线程都用假的) |
 | `test/ocr-desk.test.ts` | 识别的调度：线程的启动和替换、识别的时限、闲置后释放模型、模型文件的操作、停用(线程用假的) |
 | `test/ocr-models.test.ts` | 模型表、下载地址的形式、设置的收窄、清单里 `reader` 的选项 |
-| `test/ort-abi.test.ts`、`test/ort-run.test.ts` | 依据 `vendor/onnxruntime/onnxruntime_c_api.h` 核对 `ort-api.ts` 和 `ort.ts` 的声明；`loadRuntime` 建出来的每个对象成功和出错时均恰好释放一次(假的 koffi) |
+| `test/ort-abi.test.ts`、`test/ort-run.test.ts` | 依据 `vendor/onnxruntime/onnxruntime_c_api.h` 核对 `ort-api.ts` 和 `ort.ts` 的声明；`loadRuntime` 建出来的每个对象成功和出错时均恰好释放一次，每个 DLL 只加载一次、库句柄始终保留(假的 koffi) |
 | `test/vendor-ocr.test.ts` | 下载脚本里不联网的部分 |
 
 共用的假对象(假的 `ctx.xr`：把手、头显和手柄的姿态和按键、眼睛图像)在 `test/screen-translate-helpers.ts`。译文页真实的排版(字体、换行、量字号)没有单元测试。冒烟检查(`npm run smoke`)里没有这个组件的一轮。

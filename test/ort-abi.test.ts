@@ -198,13 +198,6 @@ test('vendor 脚本获取的运行库次版本号等于接口版本', () => {
   assert.equal(Number(RUNTIME_VERSION.split('.')[1]), ORT_API_VERSION);
 });
 
-test('库句柄始终保留：被回收会导致 DLL 卸载，此后释放会话将崩溃', () => {
-  const source = read('../components/screen-translate/src/ort.ts');
-  assert.match(source, /\nconst libs = new Map<string, LibraryHandle>\(\);\nfunction loadLib\(koffi: Koffi, file: string\): LibraryHandle \{\n  let lib = libs\.get\(file\);\n  if \(!lib\) libs\.set\(file, lib = koffi\.load\(file\)\);\n  return lib;\n\}/);
-  assert.equal(source.match(/koffi\.load\(/g)?.length, 1);
-  assert.match(source, /const base = loadLib\(koffi, dll\)\.func\(ENTRY_PROTO\)\(\) as Pointer;/);
-});
-
 test('各项的乘积', () => {
   assert.deepEqual([ORT.sizeOf([]), ORT.sizeOf([2, 3, 4]), ORT.sizeOf([1, 0, 5])], [1, 24, 0]);
 });

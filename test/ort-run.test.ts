@@ -3,6 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { ORT_API_METHODS, ORT_API_VERSION } from '../components/screen-translate/src/ort-api.ts';
 import { BASE_METHODS, CRT_DLL, directmlDll, ENTRY_PROTO, MEMCPY_PROTO, loadRuntime, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_ENABLE_ALL, ORT_LOGGING_LEVEL_ERROR, ORT_SEQUENTIAL, PROTOS } from '../components/screen-translate/src/ort.ts';
 
@@ -27,12 +30,15 @@ interface Faults {
 let worlds = 0;
 let latest: { calls: string[]; live: Set<Handle> } | null = null;   // 最近打开的实例
 
-// 模拟运行库：calls 为对函数表的调用(函数名)，live 为已创建未释放的对象，twice 为重复释放或未创建即释放的对象
+// 模拟运行库：calls 为对函数表的调用(函数名)，live 为已创建未释放的对象，twice 为重复释放或未创建即释放的对象，
+// loads 为每次加载的 DLL 的文件名和库句柄的弱引用
 function world(faults: Faults = {}) {
   const dll = path.join(`fake-${++worlds}`, 'onnxruntime.dll');   // 已加载的库按路径缓存，各实例使用不同路径
   const calls: string[] = [];
   const live = new Set<Handle>();
   const twice: string[] = [];
+  const loads: { name: string; lib: WeakRef<object> }[] = [];
+  const types = new Set<string>();   // 已定义的函数原型的名字
   const seen: { api?: unknown; level?: unknown; threads?: unknown[]; path?: unknown; shape?: unknown; bytes?: unknown } = {};
   const make = (kind: string, more: Partial<Handle> = {}): Handle => {
     const handle = { kind, ...more };
@@ -148,13 +154,15 @@ function world(faults: Faults = {}) {
           },
         };
       }
-      return {
+      const lib = {
         func: (decl: string) => {
           assert.equal(decl, ENTRY_PROTO);
           assert.equal(file, dll);
           return () => base;
         },
       };
+      loads.push({ name: path.basename(file), lib: new WeakRef(lib) });
+      return lib;
     },
     decode(pointer: unknown, ...rest: unknown[]): unknown {
       if (pointer === base || pointer === api) {
@@ -170,8 +178,13 @@ function world(faults: Faults = {}) {
       assert.ok(live.has(handle as Handle));
       return handle.text;
     },
-    type: (name: string): never => { throw new Error(`no type ${name}`); },
-    proto: (decl: string) => ({ decl }),
+    // 同名的原型不能重复定义
+    proto(decl: string): { decl: string } {
+      const name = /(\w+)\s*\(/.exec(decl)?.[1] ?? assert.fail(`bad prototype: ${decl}`);
+      if (types.has(name)) throw new Error(`Duplicate type name '${name}'`);
+      types.add(name);
+      return { decl };
+    },
     call(entry: Entry, type: { decl: string }, ...args: unknown[]): unknown {
       // 调用时传入的原型与该函数的原型一致
       if (entry.table === 'api') assert.equal(type.decl, PROTOS[entry.name as keyof typeof PROTOS]);
@@ -185,7 +198,7 @@ function world(faults: Faults = {}) {
     return loadRuntime(koffi as unknown as Parameters<typeof loadRuntime>[0], dll);
   };
   const setOutput = (next: { dims: number[]; data: number[] }): void => { output = next; };
-  return { open, calls, seen, twice, setOutput, kinds: (): string[] => [...live].map(h => h.kind).sort(), count: (name: string): number => calls.filter(c => c === name).length };
+  return { open, calls, seen, twice, loads, setOutput, kinds: (): string[] => [...live].map(h => h.kind).sort(), count: (name: string): number => calls.filter(c => c === name).length };
 }
 
 const INPUT = { data: new Float32Array([1, 2, 3, 4, 5, 6]), dims: [1, 3, 1, 2] };
@@ -266,6 +279,18 @@ test('用显卡的会话：创建会话前将算子设为顺序执行、关闭�
   net.close();
   runtime.close();
   assert.deepEqual([w.kinds(), w.twice], [[], []]);
+});
+
+test('每个 DLL 只加载一次，库句柄始终保留：句柄被回收会卸载 DLL', async () => {
+  const w = world();
+  const runtime = w.open();
+  for (const file of ['det.onnx', 'rec.onnx']) runtime.open(file, 4, true).close();
+  runtime.close();
+  // 弱引用的对象在当前任务结束之后才能回收
+  await delay(0);
+  setFlagsFromString('--expose-gc');
+  (runInNewContext('gc') as () => void)();
+  assert.deepEqual(w.loads.map(({ name, lib }) => [name, lib.deref() !== undefined]), [['onnxruntime.dll', true], ['DirectML.dll', true]]);
 });
 
 test('DirectML 无法加载：抛出加载失败的原因，不添加执行提供程序、不创建会话，释放会话选项', () => {

@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 import type koffiType from 'koffi';
-import type { LibraryHandle, TypeObject } from 'koffi';
+import type { LibraryHandle } from 'koffi';
 import { ORT_API_METHODS, ORT_API_VERSION } from './ort-api.ts';
 
 type Koffi = typeof koffiType;
@@ -37,7 +37,7 @@ export const BASE_PROTOS = {
   GetApi: 'void *__stdcall Ort_GetApi(uint32_t version)',
   GetVersionString: 'const char *__stdcall Ort_GetVersionString()',
 } as const satisfies Record<(typeof BASE_METHODS)[number], string>;
-// OrtApi 里用到的函数 → 声明。返回 void * 的是 OrtStatus *：空指针是成功。括号前的名字是整个进程共用的命名类型，各条不重名
+// OrtApi 里用到的函数 → 声明。返回 void * 的是 OrtStatus *：空指针是成功。括号前的名字是 koffi 的命名类型，每个线程各一份，在一个线程里不能重复定义，因此各条不重名
 export const PROTOS = {
   GetErrorCode: 'int __stdcall Ort_GetErrorCode(void *status)',
   GetErrorMessage: 'const char *__stdcall Ort_GetErrorMessage(void *status)',
@@ -98,17 +98,6 @@ export interface Runtime {
 type Pointer = unknown;   // koffi 给的原生指针；空指针是 null
 type Call = (...args: unknown[]) => unknown;
 
-// 按声明字符串定义的函数原型；同名的在进程里已经有时取已有的
-function proto(koffi: Koffi, decl: string): TypeObject {
-  const name = /(\w+)\s*\(/.exec(decl)?.[1];
-  if (name === undefined) throw new Error(`bad prototype: ${decl}`);
-  try {
-    return koffi.type(name);
-  } catch {
-    return koffi.proto(decl);
-  }
-}
-
 // 库句柄被回收时 koffi 会卸载 DLL，因此按路径常驻保留
 const libs = new Map<string, LibraryHandle>();
 function loadLib(koffi: Koffi, file: string): LibraryHandle {
@@ -120,10 +109,11 @@ function loadLib(koffi: Koffi, file: string): LibraryHandle {
 // 各项的乘积
 export const sizeOf = (dims: readonly number[]): number => dims.reduce((n, d) => n * d, 1);
 
+// 加载运行库。一个线程只能调用一次：函数的原型在线程里不能重复定义
 export function loadRuntime(koffi: Koffi, dll: string): Runtime {
   const at = (table: Pointer, index: number, decl: string): Call => {
     const pointer = koffi.decode(table, index * PTR_SIZE, 'void *') as Pointer;
-    const type = proto(koffi, decl);
+    const type = koffi.proto(decl);
     return (...args) => koffi.call(pointer, type, ...args) as unknown;
   };
   const memcpy = loadLib(koffi, CRT_DLL).func(MEMCPY_PROTO) as (dst: Float32Array, src: Pointer, size: number) => Pointer;
