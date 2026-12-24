@@ -8,7 +8,7 @@ import { GROUP_DEPTH, groupKey, isGroupKey, sameTree } from '../../../src/shared
 import { addGroup, dissolved, fits, move, renamed, type Block, type Spot } from './group-tree.ts';
 import { t } from './i18n.ts';
 import { patch } from './ops.ts';
-import { dropLine, filterItems, flatRows, groupsOf, indexPacks, isFollower, itemKey, itemsOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
+import { dropLine, filterItems, groupsOf, indexPacks, isFollower, itemKey, itemsOf, unitOf, type Folds, type PackNode, type TreeGroup, type TreeRows } from './pack-tree.ts';
 import { ownName, packKey } from '../../_shared/window/packs.ts';
 
 // 树里各段的 key(selection.group 用它)：分组是 groupKey(id)，组合包所在层级是 packKey(包标识)，「不能使用」是 BROKEN_KEY(_shared/window/unusable.ts)
@@ -38,8 +38,7 @@ const packIndex = computed(() => indexPacks(store.comps.packs, store.comps.rows)
 export const root = computed<TreeRows>(() => {
   const { groups, folded } = store.settings.components;
   const folds: Folds = { shown: foldedInTree.value, saved: new Set(folded) };
-  const items = itemsOf(groups, new Map(store.comps.rows.map(r => [r.id, r])), packIndex.value, folds);
-  return { key: ROOT_KEY, items, rows: flatRows(items) };
+  return { key: ROOT_KEY, items: itemsOf(groups, new Map(store.comps.rows.map(r => [r.id, r])), packIndex.value, folds) };
 });
 
 // 各级的全部分组(不过滤)，按树里从上到下的顺序
@@ -50,8 +49,7 @@ export const visibleRoot = computed<TreeRows>(() => {
   const q = query.value.trim().toLowerCase();
   if (!q) return root.value;
   const has = (text: string): boolean => text.toLowerCase().includes(q);
-  const items = filterItems(root.value.items, { match: r => has(nameOf(r)) || r.id.includes(q), titled: p => has(packName(p.info)), named: g => has(g.title) });
-  return { key: ROOT_KEY, items, rows: flatRows(items) };
+  return { key: ROOT_KEY, items: filterItems(root.value.items, { match: r => has(nameOf(r)) || r.id.includes(q), titled: p => has(packName(p.info)), named: g => has(g.title) }) };
 });
 
 export const findGroup = (key: string): TreeGroup | undefined => tree.value.find(g => g.key === key);

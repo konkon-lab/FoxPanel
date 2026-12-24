@@ -17,7 +17,6 @@ export interface PackNode {
 export interface TreeRows {
   key: string;
   items: TreeItem[];      // 这一段的各项：单个组件、组合包或分组
-  rows: ComponentRow[];   // 直接在这一段里的组件(含组合包的成员)，不含分组里的
 }
 
 // 树里的一个分组
@@ -26,6 +25,7 @@ export interface TreeGroup extends TreeRows {
   group: ComponentGroup;    // 设置里的这个分组
   depth: number;            // 第几层，顶层的分组是 1
   parent: string | null;    // 上级分组的 key；顶层的分组为 null
+  rows: ComponentRow[];     // 直接在这个分组里的组件(含组合包的成员)，不含下级分组里的
   all: ComponentRow[];      // 连同各级分组里的全部组件
   folded: boolean;          // 组件树里是否收起着
   defaultFolded: boolean;   // 打开组件页时是否收起(分组设置里的「默认折叠」)

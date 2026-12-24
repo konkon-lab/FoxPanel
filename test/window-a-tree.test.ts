@@ -8,7 +8,7 @@ import type { ComponentForm, ComponentRow, GroupItem, Manifest, PackInfo } from 
 import type { PackNode, TreeGroup, TreeItem } from '../components/window-components/src/pack-tree.ts';
 
 const tree = await import('../components/window-components/src/comp-tree.ts');
-const { dropLine, filterItems, groupsOf, itemKey } = await import('../components/window-components/src/pack-tree.ts');
+const { dropLine, filterItems, flatRows, groupsOf, itemKey } = await import('../components/window-components/src/pack-tree.ts');
 const { isOn, lastError, patch, removePack, run, switchPatch } = await import('../components/window-components/src/ops.ts');
 const { BROKEN_KEY } = await import('../components/_shared/window/unusable.ts');
 
@@ -53,7 +53,7 @@ test('组件树：各级按设置里分组树的次序，没装的成员跳过',
   ]);
   assert.equal(tree.root.value.key, tree.ROOT_KEY);
   assert.deepEqual(tree.root.value.items.map(itemKey), ['u:g1', 'u:g2', 'e', 'f', 'g', 'h']);
-  assert.deepEqual(ids(tree.root.value.rows), ['e', 'f', 'g', 'h']);
+  assert.deepEqual(ids(flatRows(tree.root.value.items)), ['e', 'f', 'g', 'h']);
   assert.equal(tree.findGroup('u:g2')?.group.id, 'g2');
   assert.equal(tree.findGroup(BROKEN_KEY), undefined);
   assert.equal(tree.nameOf(ROWS[0]!), 'A');
@@ -83,13 +83,13 @@ test('搜索：按名字和 id 过滤并展开，分组名匹配的分组留着'
   reset();
   tree.query.value = ' D ';
   assert.deepEqual(shownGroups().map(g => [g.key, ids(g.rows), g.folded]), [['u:g2', ['d'], false]]);
-  assert.deepEqual(ids(tree.visibleRoot.value.rows), []);
+  assert.deepEqual(ids(flatRows(tree.visibleRoot.value.items)), []);
   tree.query.value = '甲';
   assert.deepEqual(shownGroups().map(g => [g.key, ids(g.rows)]), [['u:g1', []]]);
   tree.query.value = '改名';
   assert.deepEqual(shownGroups().map(g => [g.key, ids(g.rows)]), [['u:g1', ['b']]]);
   tree.query.value = 'e';
-  assert.deepEqual(ids(tree.visibleRoot.value.rows), ['e']);
+  assert.deepEqual(ids(flatRows(tree.visibleRoot.value.items)), ['e']);
 });
 
 test('搜索嵌套的分组：里面有留下的项时上级分组留着并展开', () => {
@@ -344,7 +344,7 @@ test('组合包在所在的分组里自成一层：标题行是主组件，子�
   assert.deepEqual(shape(g1.items), ['a', ['m', ['x', 'y']], 'b']);
   assert.deepEqual(ids(g1.rows), ['a', 'm', 'x', 'y', 'b']);
   assert.deepEqual(shape(tree.root.value.items), ['c', 'e', 'f', 'g', 'h', [null, ['p', 'q']]]);
-  assert.deepEqual(ids(tree.root.value.rows), ['c', 'e', 'f', 'g', 'h', 'p', 'q']);
+  assert.deepEqual(ids(flatRows(tree.root.value.items)), ['c', 'e', 'f', 'g', 'h', 'p', 'q']);
   const [a] = packsIn(g1.items);
   const [b] = packsIn(tree.root.value.items);
   assert.ok(a && b);
@@ -359,7 +359,7 @@ test('组合包的位置以领头的组件为准：子组件写在别的分组�
   resetPacks();
   store.settings.components.groups = [group('g1', '甲', ['y', 'a', 'b']), group('g2', '乙', ['d', 'm', 'x']), ...OUTSIDE];
   assert.deepEqual(tree.tree.value.map(g => shape(g.items)), [['a', 'b'], ['d', ['m', ['x', 'y']]]]);
-  assert.deepEqual(ids(tree.root.value.rows), OUTSIDE);
+  assert.deepEqual(ids(flatRows(tree.root.value.items)), OUTSIDE);
 });
 
 test('领头的组件没装着的组合包不成层；被别的来源盖住、不在包里的组件单独一行', () => {
