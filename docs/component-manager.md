@@ -339,7 +339,7 @@ npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着时，删
 |---|---|
 | 键 | `<组件 id>/<设置键>`；写了 `share` 的是 `share:<名字>/value`，几个清单各自声明的 secret 写了同一个名字时存的是同一份。`share` 仅决定存储位置，声明了同名 `share` 的组件各自读到这一份；没声明它的组件能否读取由设置项的 `expose` 决定 |
 | 值 | 明文经 Electron `safeStorage`(Windows 上是 DPAPI)加密后的 base64 |
-| 保存 | `components:secret`，值为空字符串时清除。系统加密不可用时不保存并报错 |
+| 保存 | `components:secret`，值为空字符串时清除。加密后写入文件，写入成功才生效：系统加密不可用、写入失败、加密期间组件已被卸载时不保存并报错，已有的值和预览不变 |
 | 预览 | 前 4 位 + `••••••` + 后 2 位，6 位及以下的全部遮住。预览只在内存里：启动时解密并生成预览，完成后将列表重新推送给主窗口 |
 | 明文 | 只在主进程解密，填进声明它的主进程组件的 `ctx.config`；写了 `expose` 的另外填进清单 `requires` 了它所在组件提供的服务的主进程组件的 `ctx.exposed`(见「开着的组件」)。页面拿到的 `config` 里没有 secret |
 | 显示明文 | `components:secret-reveal`：通过 Windows 安全验证(Windows Hello 的 PIN、指纹、面部)后才返回；没通过时返回原因代码(`VerifyError`) |

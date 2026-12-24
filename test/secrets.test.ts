@@ -13,17 +13,20 @@ const cipher: Cipher = {
 
 const open = (file: string): SecretStore => new SecretStore(file, cipher, text => assert.fail(text));
 
+// 加密并保存一个值
+const put = async (store: SecretStore, id: string, key: string, value: string): Promise<void> => store.set(id, key, await store.seal(value));
+
 test('secret：只存加密后的值，能解回来；清除、卸载组件时删掉，重新读文件后还在', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));
   const file = path.join(dir, 'secrets.json');
   const store = open(file);
-  await store.set('a.tts', 'apiKey', 'sk-123');
-  await store.set('a.tts', 'other', 'x');
-  await store.set('b.asr', 'apiKey', 'sk-456');
+  await put(store, 'a.tts', 'apiKey', 'sk-123');
+  await put(store, 'a.tts', 'other', 'x');
+  await put(store, 'b.asr', 'apiKey', 'sk-456');
   assert.ok(!fs.readFileSync(file, 'utf8').includes('sk-123'));
   assert.equal(await store.get('a.tts', 'apiKey'), 'sk-123');
   assert.ok(open(file).has('b.asr', 'apiKey'));
-  await store.set('a.tts', 'other', '');
+  await put(store, 'a.tts', 'other', '');
   assert.ok(!store.has('a.tts', 'other'));
   store.removeAll('a.tts');
   assert.ok(!store.has('a.tts', 'apiKey'));
@@ -38,14 +41,33 @@ test('secret 预览：显示前 4 位和后 2 位，过短时全部遮盖；仅�
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));
   const file = path.join(dir, 'secrets.json');
   const store = open(file);
-  await store.set('a.tts', 'apiKey', 'sk-abcdefgh12');
+  await put(store, 'a.tts', 'apiKey', 'sk-abcdefgh12');
   assert.equal(store.hint('a.tts', 'apiKey'), 'sk-a••••••12');
   assert.ok(!fs.readFileSync(file, 'utf8').includes('sk-a'));
   const again = open(file);
   assert.equal(again.hint('a.tts', 'apiKey'), '');
   await again.warm();
   assert.equal(again.hint('a.tts', 'apiKey'), 'sk-a••••••12');
-  await again.set('a.tts', 'apiKey', '');
+  await put(again, 'a.tts', 'apiKey', '');
   assert.equal(again.hint('a.tts', 'apiKey'), '');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('secret 写入文件失败：保存、清除、卸载均抛出异常，已有的值和预览不变', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-secret-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'secrets.json');
+  const store = open(file);
+  await put(store, 'a.tts', 'apiKey', 'sk-abcdefgh12');
+  const saved = fs.readFileSync(file, 'utf8');
+
+  const write = t.mock.method(fs, 'writeFileSync', () => { throw new Error('ENOSPC'); });
+  await assert.rejects(put(store, 'a.tts', 'apiKey', 'sk-new-value-99'), /ENOSPC/);
+  await assert.rejects(put(store, 'a.tts', 'other', 'sk-new-value-99'), /ENOSPC/);
+  await assert.rejects(put(store, 'a.tts', 'apiKey', ''), /ENOSPC/);
+  assert.throws(() => store.removeAll('a.tts'), /ENOSPC/);
+  assert.equal(await store.get('a.tts', 'apiKey'), 'sk-abcdefgh12');
+  assert.deepEqual([store.hint('a.tts', 'apiKey'), store.has('a.tts', 'other'), store.hint('a.tts', 'other')], ['sk-a••••••12', false, '']);
+  write.mock.restore();
+  assert.equal(fs.readFileSync(file, 'utf8'), saved);
 });

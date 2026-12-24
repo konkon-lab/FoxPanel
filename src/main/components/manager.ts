@@ -488,11 +488,12 @@ export class ComponentManager {
     return d?.type === 'secret' ? d : undefined;
   }
 
-  // 保存一个 secret；空字符串 = 清除
+  // 保存一个 secret；空字符串 = 清除。设置项在加密之后查：加密期间组件可能已被卸载
   private async setSecret(id: string, key: string, value: string): Promise<void> {
+    const sealed = await this.secrets.seal(value);
     const def = this.secretDef(id, key);
     if (!def) throw new Error('设置项不存在');
-    await this.secrets.set(...secretKey(id, def), value);
+    this.secrets.set(...secretKey(id, def), sealed);
     // 日志里写成分开的词：apiKey → api key
     const words = key.replace(/([A-Z])/g, ' $1').toLowerCase();
     this.deps.log(`${words} ${value ? 'updated' : 'cleared'}`, 'info', id);

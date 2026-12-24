@@ -17,6 +17,12 @@ export function maskSecret(v: string): string {
 // secrets.json 里的键
 const keyOf = (id: string, key: string): string => `${id}/${key}`;
 
+// 加密好、待保存的值：加密后的 base64 和预览
+export interface Sealed {
+  stored: string;
+  hint: string;
+}
+
 export class SecretStore {
   private readonly file: string;
   private readonly cipher: Cipher;
@@ -47,17 +53,19 @@ export class SecretStore {
     return keyOf(id, key) in this.data;
   }
 
-  // 空字符串 = 清除
-  async set(id: string, key: string, value: string): Promise<void> {
+  // 加密一个值，交给 set 保存；空字符串为 null
+  async seal(value: string): Promise<Sealed | null> {
+    return value ? { stored: await this.cipher.encrypt(value), hint: maskSecret(value) } : null;
+  }
+
+  // 保存加密好的值；null = 清除
+  set(id: string, key: string, sealed: Sealed | null): void {
     const k = keyOf(id, key);
-    if (value) {
-      this.data[k] = await this.cipher.encrypt(value);
-      this.hints.set(k, maskSecret(value));
-    } else {
-      delete this.data[k];
-      this.hints.delete(k);
-    }
-    this.save();
+    const next = { ...this.data };
+    if (sealed) next[k] = sealed.stored;
+    else delete next[k];
+    this.commit(next);
+    if (sealed) this.hints.set(k, sealed.hint);
   }
 
   // 解密；没有或解密失败(换了系统用户、文件复制到别的电脑)返回空字符串
@@ -78,16 +86,15 @@ export class SecretStore {
 
   // 卸载组件时删掉它的全部 secret
   removeAll(id: string): void {
-    const before = Object.keys(this.data).length;
-    for (const k of Object.keys(this.data)) {
-      if (!k.startsWith(keyOf(id, ''))) continue;
-      delete this.data[k];
-      this.hints.delete(k);
-    }
-    if (Object.keys(this.data).length !== before) this.save();
+    const all = Object.entries(this.data);
+    const kept = all.filter(([k]) => !k.startsWith(keyOf(id, '')));
+    if (kept.length !== all.length) this.commit(Object.fromEntries(kept));
   }
 
-  private save(): void {
-    replaceFile(this.file, JSON.stringify(this.data, null, 2));
+  // 替换为新的一份：文件写好后才生效；写入失败时抛出异常，已有的密钥和预览不变
+  private commit(next: Record<string, string>): void {
+    replaceFile(this.file, JSON.stringify(next, null, 2));
+    this.data = next;
+    for (const k of this.hints.keys()) if (!(k in next)) this.hints.delete(k);
   }
 }

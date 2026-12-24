@@ -81,7 +81,7 @@ test('密钥文件无法读取：按没有密钥处理，之后保存新密钥�
   const store = new SecretStore(file, cipher, (_text, level) => logged.push(level));
   assert.deepEqual(logged, ['warn']);
   assert.equal(store.has('yanuo.a', 'apiKey'), false);
-  await store.set('yanuo.b', 'apiKey', 'x');
+  store.set('yanuo.b', 'apiKey', await store.seal('x'));
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { 'yanuo.b/apiKey': 'x' });
   assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), CUT);
 });

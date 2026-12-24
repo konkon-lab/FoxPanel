@@ -166,6 +166,19 @@ test('修改设置、保存 secret 不触发重新扫描，仍正常发布；格
   assert.equal(r.scans(), 1);
 });
 
+test('加密 secret 期间卸载该组件：保存失败，密钥不写入文件', async t => {
+  const r = rig(t, dir => { writeComponent(dir, 'test.a', { config: config() }); });
+  r.manager.start();
+  let encrypted: (stored: string) => void = () => undefined;
+  t.mock.method(system.cipher, 'encrypt', () => new Promise<string>(resolve => { encrypted = resolve; }));
+  const saving = invoke(IPC.compSecret, 'test.a', 'apiKey', 'sk-abcdefgh');
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.a'), { ok: true });
+  encrypted('sealed');
+  assert.deepEqual(await saving, { ok: false, error: '设置项不存在' });
+  assert.equal(r.manager.secrets.has('test.a', 'apiKey'), false);
+  assert.ok(!fs.existsSync(path.join(r.root, 'data', 'secrets.json')));
+});
+
 test('开发者模式、开发文件夹的增减和改动都重新扫描；移除开发中的组件不删文件夹', async t => {
   const r = rig(t);
   const work = writeComponent(path.join(r.root, 'work'), 'test.dev');
