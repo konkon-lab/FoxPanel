@@ -33,7 +33,9 @@ defineProps<{ tone: 'ok' | 'info' | 'error' | 'warn' }>();
 .warn {
   --bar: var(--mark-warn);
 }
+/* 行尾的按钮不随说明文字换行 */
 .notice :deep(.link) {
+  flex: none;
   padding: 0;
   border: 0;
   background: none;

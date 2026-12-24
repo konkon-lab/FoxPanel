@@ -68,8 +68,4 @@ function ask(u: UnusableInstalled): void {
 .text {
   flex: 1;
 }
-/* 提示行尾的按钮不随说明文字换行 */
-.notice > .link {
-  flex: none;
-}
 </style>

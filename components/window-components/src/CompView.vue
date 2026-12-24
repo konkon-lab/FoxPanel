@@ -359,10 +359,6 @@ const hasNotices = computed(() => {
   flex-direction: column;
   gap: 4px;
 }
-/* 提示行尾的按钮不随说明文字换行 */
-.notice > .link {
-  flex: none;
-}
 .sub {
   margin: 16px 0 8px;
   font-size: 15px;
