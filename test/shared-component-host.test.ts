@@ -717,7 +717,8 @@ test('远程服务(提供侧)：登记、发布、撤销均附带组件 id；宿
   assert.match(results[9]?.error ?? '', /could not be cloned/);
 
   // 不带 req 的调用：不回结果；出错只记日志(来源是提供方)，同一个组件的同一个服务 10 秒内只记一行
-  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const clock = { now: performance.now() };
+  t.mock.method(performance, 'now', () => clock.now);
   const errors = (from: number): string[] => posted.slice(from).flatMap(m => (m.t === 'log' && m.level === 'error' ? [`${m.component} ${m.text}`] : []));
   at = posted.length;
   send(invoke('t.rv-a', 'echo', ['t']));
@@ -733,10 +734,10 @@ test('远程服务(提供侧)：登记、发布、撤销均附带组件 id；宿
   assert.deepEqual(errors(at), ['t.rv-b keyboard.missing: keyboard 不存在方法 missing']);
   // 差 1 毫秒到 10 秒：不记；到了：再记一行
   at = posted.length;
-  t.mock.timers.tick(9_999);
+  clock.now += 9_999;
   send(invoke('t.rv-a', 'missing', []));
   assert.deepEqual(errors(at), []);
-  t.mock.timers.tick(1);
+  clock.now += 1;
   send(invoke('t.rv-a', 'missing', []));
   send(invoke('t.rv-a', 'refuse', []));
   await tick();

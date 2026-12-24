@@ -6,7 +6,7 @@
 import { POLICY, type Ipc } from './ipc.ts';
 import { plainSize } from './payload.ts';
 import { usesRemote, type SenderInfo, type Senders } from './senders.ts';
-import { throttle, WARN_MS } from './throttle.ts';
+import { throttle, WARN_MS } from '../shared/throttle.ts';
 import type { PartHost } from './components/part.ts';
 import type { KindOf, Received, RelayProvider } from '../shared/host-protocol.ts';
 import type { Caller } from '../shared/public/base.ts';

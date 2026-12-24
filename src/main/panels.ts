@@ -12,7 +12,7 @@
 import { canvasId, isCanvasEntry, SIGNAL_MAX, type CanvasShape, type KindOf, type Received } from '../shared/host-protocol.ts';
 import type { PartHost } from './components/part.ts';
 import { plainSize } from './payload.ts';
-import { throttle, WARN_MS } from './throttle.ts';
+import { throttle, WARN_MS } from '../shared/throttle.ts';
 import { isInnerPath, PANEL_FPS_MAX, PANEL_SIDE_MAX, PANEL_SIDE_MIN, PANEL_TEXELS_MAX } from '../shared/manifest.ts';
 import type { Text } from '../shared/public/base.ts';
 import { PANEL_MODES, type PanelInfo, type PanelInput, type PanelMode, type PanelPageState } from '../shared/public/main.ts';

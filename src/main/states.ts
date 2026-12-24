@@ -4,7 +4,7 @@
 import type { LeaveReason, PartHost } from './components/part.ts';
 import { BUS_MAX } from './page-bus.ts';
 import { plainSize } from './payload.ts';
-import { throttle, WARN_MS } from './throttle.ts';
+import { throttle, WARN_MS } from '../shared/throttle.ts';
 import type { Received } from '../shared/host-protocol.ts';
 import type { Log } from './logs.ts';
 

@@ -5,6 +5,7 @@
 import type { LogLevel } from '../../shared/public/base.ts';
 import type { VirtualMicAct, VirtualMicRow, VirtualMicSetup, VirtualMicSetupAction, VirtualMicSetupResult, VirtualMicView } from '../../shared/public/fox.ts';
 import type { VirtualMicState } from '../../shared/public/main.ts';
+import { throttle, WARN_MS } from '../../shared/throttle.ts';
 import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 import type { BackendMic, InstallOutcome, MicBackend } from './backend.ts';
@@ -17,7 +18,6 @@ import { Router } from './router.ts';
 const SCAN_MS = 3000;         // 查询各支麦克风的间隔(毫秒)
 const IDLE_MS = 500;          // 无声音排队时续写的间隔(毫秒)：仅检查是否有程序在录
 const PUMP_MS = 20;           // 有声音排队时续写的间隔(毫秒)，远小于领先量 250 毫秒
-const LATE_LOG_MS = 10_000;   // 续写未赶上的警告的最小记录间隔(毫秒)
 
 export interface VirtualMicDeps {
   backend: MicBackend;
@@ -64,7 +64,7 @@ export class VirtualMic implements VirtualMicPort {
   private readonly reported = new Set<string>();   // 只记录一次的日志
   private mics: BackendMic[] = [];                 // 上一次查询到的各支；此后声音输送出错的一支，其情况为 reconnecting
   private setup: VirtualMicSetup = { running: null, last: null };   // 安装驱动：正在执行的操作、上一次的结果
-  private lateLogged = -Infinity;
+  private readonly fresh: (key: string) => boolean;   // 一种警告这一次是否写(限频)
   private running = false;
   private cancelPump: (() => void) | null = null;   // 取消已排定的一次续写
   private cancelScan: (() => void) | null = null;   // 取消已排定的一次查询
@@ -74,6 +74,7 @@ export class VirtualMic implements VirtualMicPort {
   constructor(deps: VirtualMicDeps) {
     this.deps = deps;
     this.backend = deps.backend;
+    this.fresh = throttle(WARN_MS, deps.now);
     this.router = new Router({
       feeds: this.feeds,
       now: () => deps.now(),
@@ -294,10 +295,7 @@ export class VirtualMic implements VirtualMicPort {
     const now = this.deps.now();
     let busy = false;
     for (const [index, feed] of this.feeds.entries()) {
-      if (feed.pump(now).late && now - this.lateLogged >= LATE_LOG_MS) {
-        this.lateLogged = now;
-        this.deps.log(`virtual microphone ${index} ran dry while audio was waiting: writing fell behind`, 'warn');
-      }
+      if (feed.pump(now).late && this.fresh('late')) this.deps.log(`virtual microphone ${index} ran dry while audio was waiting: writing fell behind`, 'warn');
       this.service(index, feed, now);
       busy ||= feed.busy;
     }

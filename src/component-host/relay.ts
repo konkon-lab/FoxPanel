@@ -7,12 +7,11 @@ import type { Caller } from '../shared/public/base.ts';
 import type { AppInfo } from '../shared/public/main.ts';
 import type { Need } from '../shared/public/manifest.ts';
 import type { RelayService, RemoteOptions, Serving } from '../shared/public/services.ts';
+import { throttle, WARN_MS } from '../shared/throttle.ts';
 import { errorText } from '../shared/util.ts';
 import type { Link } from './link.ts';
 import type { Owned } from './owned.ts';
 import { ServedTable } from './served.ts';
-
-const TELL_LOG_MS = 10_000;   // 不等结果的调用出错，同一个组件的同一个服务最少隔这么久记一行日志(毫秒)
 
 // 使用侧：本进程订阅了的一个名字。state 是宿主发来的最新状态，provider 是宿主发来的生效提供方的组件 id(没有时 null)，
 // watchers 为收到上述两项时调用的回调(id 是登记它的组件)，users 是在用它的组件数
@@ -56,12 +55,12 @@ export interface RelayPart {
   invoke(m: Extract<ToProcess, { t: 'rvInvoke' }>): void;            // 宿主转来的一次调用
 }
 
-// info 给出当前的应用信息(各组件的清单由此读取)；now 是当前时间(毫秒)，不等结果的调用出错时日志的限频用
+// info 给出当前的应用信息(各组件的清单由此读取)；now 是单调时钟(毫秒)，不等结果的调用出错时日志的限频用
 export function relayPart({ post, ask, guard, logError }: Link, info: () => AppInfo, now: () => number): RelayPart {
   const remotes = new Map<string, RemoteEntry>();
   const everies = new Map<string, EveryEntry>();
   const served = new ServedTable(info, guard);        // 提供侧：本进程里组件的登记
-  const tellLogged = new Map<string, number>();       // 服务名加组件 id → 上次为不等结果的调用出错记日志的时间
+  const fresh = throttle(WARN_MS, now);               // 一个组件的一个服务，不等结果的调用出错这一次是否记日志(限频)
 
   // 全部提供者都用的服务名
   const isEvery = (name: string): boolean => everyServices(info().components.map(c => c.manifest)).has(name);
@@ -178,17 +177,12 @@ export function relayPart({ post, ask, guard, logError }: Link, info: () => AppI
   }
 
   // 宿主转来的一次远程调用：交给登记了的实现(调用者是第一个参数)；带 req 的把结果或错误回给宿主，
-  // 不带的出错只记日志，TELL_LOG_MS 内同一个组件的同一个服务只记一行
+  // 不带的出错只记日志，WARN_MS 内同一个组件的同一个服务只记一行
   function invoke(m: Extract<ToProcess, { t: 'rvInvoke' }>): void {
     const { req } = m;
     const failed = (e: unknown): void => {
       if (req !== undefined) return post({ t: 'rvResult', req, error: errorText(e) });
-      const key = `${m.name}\n${m.component}`;
-      const time = now();
-      const last = tellLogged.get(key);
-      if (last !== undefined && Math.abs(time - last) < TELL_LOG_MS) return;
-      tellLogged.set(key, time);
-      logError(m.component, `${m.name}.${m.method}`, e);
+      if (fresh(`${m.name}\n${m.component}`)) logError(m.component, `${m.name}.${m.method}`, e);
     };
     const impl = served.impl(m.name, m.component);
     const fn = impl && Object.hasOwn(impl, m.method) ? impl[m.method] : undefined;

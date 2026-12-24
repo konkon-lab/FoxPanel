@@ -3,14 +3,14 @@
 // 组件的每一次加载在 Feed 中是一个使用方，键为「组件 id#序号」：forget 之后序号加一，已取消的段在旧键下淡出完毕，
 // 重新加载的实例的编号重新开始。同一次加载中，该编号的段仍在 Feed 中(排队、播放中、已取消并在淡出)时 begin 返回 false。
 // 开始时对应麦克风不可用的一段整段不接受，其后续调用被忽略；已取消的段此后到达的采样同样忽略。
-// 日志的来源为组件 id；同一组件、同一原因在 LOG_MS 内只记一行，重新加载后重新计。
+// 日志的来源为组件 id；同一组件、同一原因在 WARN_MS 内只记一行，重新加载后重新计。
 
+import { throttle, WARN_MS } from '../../shared/throttle.ts';
 import type { Log } from '../logs.ts';
 import type { AudioResult, Feed } from './feed.ts';
 import { isMicIndex } from './mics.ts';
 
 export const CHUNK_MAX_BYTES = 48000;   // 一块采样的最大字节数(0.5 秒)
-const LOG_MS = 10_000;                  // 同一组件、同一原因的日志的最小间隔(毫秒)
 const NO_SAMPLES = new Int16Array(0);
 
 export interface RouterDeps {
@@ -23,14 +23,10 @@ export interface RouterDeps {
 // 组件的一次加载
 interface Instance {
   readonly component: string;
-  readonly serial: number;                // 序号：从 1 起，forget 一次加一
-  readonly owner: string;                 // 交给 Feed 的使用方键：组件 id#序号
-  readonly logged: Map<string, number>;   // 原因 → 上次记日志的时刻
+  readonly serial: number;                      // 序号：从 1 起，forget 一次加一
+  readonly owner: string;                       // 交给 Feed 的使用方键：组件 id#序号
+  readonly fresh: (reason: string) => boolean;  // 该原因的警告是否可以记录(限频)
 }
-
-const instanceOf = (component: string, serial: number): Instance => ({
-  component, serial, owner: `${component}#${serial}`, logged: new Map<string, number>(),
-});
 
 // 片段编号：仅安全正整数有效，其余为 null
 const clipOf = (raw: unknown): number | null => (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : null);
@@ -102,7 +98,7 @@ export class Router {
     const inst = this.instances.get(component);
     if (!inst) return;
     for (const feed of this.deps.feeds) feed.forget(inst.owner);
-    this.instances.set(component, instanceOf(component, inst.serial + 1));
+    this.open(component, inst.serial + 1);
     this.deps.started();
   }
 
@@ -117,9 +113,12 @@ export class Router {
 
   // 组件当前的一次加载；尚无时新建，序号为 1
   private instance(component: string): Instance {
-    const found = this.instances.get(component);
-    if (found) return found;
-    const inst = instanceOf(component, 1);
+    return this.instances.get(component) ?? this.open(component, 1);
+  }
+
+  // 新建组件的第 serial 次加载，作为其当前的一次
+  private open(component: string, serial: number): Instance {
+    const inst: Instance = { component, serial, owner: `${component}#${serial}`, fresh: throttle(WARN_MS, this.deps.now) };
     this.instances.set(component, inst);
     return inst;
   }
@@ -133,12 +132,7 @@ export class Router {
 
   // 记一行警告，来源为组件 id(同一次加载中同一原因限频)，返回 false
   private refuse(inst: Instance, reason: string, text: string): false {
-    const now = this.deps.now();
-    const last = inst.logged.get(reason);
-    if (last === undefined || now - last >= LOG_MS) {
-      inst.logged.set(reason, now);
-      this.deps.log(`virtual microphone: ${text}`, 'warn', inst.component);
-    }
+    if (inst.fresh(reason)) this.deps.log(`virtual microphone: ${text}`, 'warn', inst.component);
     return false;
   }
 }

@@ -39,7 +39,7 @@ const bus = createBus(
 );
 
 const app = appPart(link);
-const relay = relayPart(link, () => app.info, () => Date.now());
+const relay = relayPart(link, () => app.info, () => performance.now());
 const pages = pagesPart(link, closeHandle);
 const mic = micPart(link);
 const diagnostics = diagnosticsPart(link);

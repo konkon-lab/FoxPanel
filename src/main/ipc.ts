@@ -4,7 +4,7 @@
 // 都不处理，并写一行警告日志。
 
 import { hearsChannel, ownsChannel, ownsComponent, usesRemote, type SenderInfo, type SenderKind, type Senders } from './senders.ts';
-import { throttle, WARN_MS } from './throttle.ts';
+import { throttle, WARN_MS } from '../shared/throttle.ts';
 import type { IPC, PAGE_IPC } from '../shared/types.ts';
 import type { Log } from './logs.ts';
 
