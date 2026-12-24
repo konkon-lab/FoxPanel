@@ -214,7 +214,7 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
     const drawn = readDrawn(v);
     if (drawn) layer.drawn(drawn);
   });
-  ctx.bus.on(SHEET_READY, () => layer.resend());
+  ctx.bus.on(SHEET_READY, () => layer.send());
   ctx.bus.on(MODELS, v => {
     const op = readModelsOp(v, isPack);
     if (!op) return;

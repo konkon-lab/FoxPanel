@@ -7,7 +7,7 @@ import type { XrEye, XrLayer, XrLayerState } from '@konkon-lab/foxpanel-sdk';
 import type { Block, Sheet } from '../components/screen-translate/src/blocks.ts';
 import { cornerPoses, cropBox, frameRect, MARK_METERS, pairBox, type Rect } from '../components/screen-translate/src/frame.ts';
 import { grab, GRAB_RETRY_MS, GRAB_TRIES, PAIR_TRIES, PROBE, STRIPS, stripsOf, type GrabResult } from '../components/screen-translate/src/grab.ts';
-import { ACK_MS, FRAME_MS, Layer, LINGER_MS, RESULT_SORT, SHEET_FPS, SHOW_MS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
+import { ACK_MS, FRAME_MS, Layer, RESULT_SORT, SHEET_FPS, SIZE_SLACK } from '../components/screen-translate/src/layer.ts';
 import { BUSY_COLOR, cornerBitmap, MARK_IMAGES, MARK_SORT, markBitmap } from '../components/screen-translate/src/marks.ts';
 import { ACTION_FRAME, ACTION_SET, ACTION_SHOOT, ACTION_SQUEEZE, ACTION_STICK, MOVE_SET, STICK_MIN } from '../components/screen-translate/src/session.ts';
 import { readSettings } from '../components/screen-translate/src/settings.ts';
@@ -746,7 +746,7 @@ const BLOCKS: Block[] = [{ x: 10, y: 20, width: 300, height: 40, line: 30, text:
 const QUAD = { pose: at(0, 1.6, -1.5), meters: 1.2, head: HEAD };
 const PAGE = { width: 1280, height: 720 };
 
-// 一个译文的悬浮层；时钟手动走，运行时报的纹理宽高由测试给
+// 一个译文的悬浮层；时钟手动走，运行时报出的重画请求由测试给
 function layerRig() {
   const r = {
     now: 0,
@@ -755,7 +755,7 @@ function layerRig() {
     opened: [] as { width: number; height: number }[],
     sent: [] as Sheet[],
     writes: [] as XrLayer[][],
-    texture: null as XrLayerState | null,
+    state: null as XrLayerState | null,
     display: readSettings({}, 'zh-Hans').display,
     layer: null as unknown as Layer,
     get feed(): FakeFeed {
@@ -771,9 +771,10 @@ function layerRig() {
     get rev(): number {
       return r.sent.at(-1)?.rev ?? assert.fail('没发过内容');
     },
-    // 运行时那里的纹理换成 width × height
-    paint(width = PAGE.width, height = PAGE.height): void {
-      r.texture = { width, height, span: 1, shown: false, repaint: 0 };
+    // 运行时报出纹理里是第 request 次重画请求的画面(默认为最近一次)，之后一帧
+    arrive(request = r.feed.requests.at(-1) ?? assert.fail('未请求重画')): void {
+      r.state = { width: 640, height: 360, span: 1, shown: false, repaint: request };
+      r.layer.tick();
     },
     // 译文页回执最近一版
     ack(size = PAGE): void {
@@ -784,13 +785,12 @@ function layerRig() {
       r.now += ms;
       r.layer.tick();
     },
-    // 开页、画一版、回执、纹理换成这一版：译文显示出来
+    // 开页、画一版、回执、重画的一帧进入纹理：译文显示出来
     present(): void {
       r.layer.open(QUAD, PAGE);
       r.layer.draw(BLOCKS);
       r.ack();
-      r.paint();
-      r.after(SHOW_MS);
+      r.arrive();
     },
   };
   r.layer = new Layer({
@@ -807,7 +807,7 @@ function layerRig() {
     send: sheet => { r.sent.push(sheet); },
     display: () => r.display,
     set: layers => { r.writes.push(structuredClone(layers)); },
-    state: () => r.texture,
+    state: () => r.state,
   });
   return r;
 }
@@ -841,7 +841,7 @@ test('译文：底色不透明度随每一版内容发送给译文页，重新�
   r.display = { ...r.display, backdrop: 0.3 };
   r.layer.open(QUAD, PAGE);
   r.layer.draw(BLOCKS);
-  r.layer.resend();
+  r.layer.send();
   assert.deepEqual(r.sent.map(s => s.backdrop), [0.3, 0.3]);
 });
 
@@ -866,82 +866,81 @@ test('译文：live 表示悬浮层正在显示且译文页已打开；取景、
   assert.deepEqual([r.layer.live, r.writes.at(-1)], [false, []]);
 });
 
-test('译文：内容发送给译文页并保持绘制；回执之前不显示，回执之后 SHOW_MS、纹理的宽高比相符时显示', () => {
+test('译文：内容发送给译文页并保持绘制，收到回执时请求重画一帧；运行时报出这次请求的画面后才显示，页面随即停画', () => {
   const r = layerRig();
   r.layer.open(QUAD, PAGE);
   r.layer.draw(BLOCKS);
-  assert.deepEqual([r.sent, r.feed.painting], [[{ rev: 1, ...PAGE, backdrop: 1, blocks: BLOCKS }], [true]]);
-  r.paint();
+  assert.deepEqual([r.sent, r.feed.painting, r.feed.requests], [[{ rev: 1, ...PAGE, backdrop: 1, blocks: BLOCKS }], [], []]);
   r.after(1000);
   assert.equal(r.visible, false);
   r.ack();
-  // 收到回执时暂停后恢复绘制，使页面重绘一帧
-  assert.deepEqual(r.feed.painting, [true, false, true]);
-  r.after(SHOW_MS - 1);
-  assert.equal(r.visible, false);
-  r.after(1);
-  assert.deepEqual([SHOW_MS, r.visible, r.logs], [200, true, []]);
+  const [request = 0] = r.feed.requests;
+  assert.equal(r.feed.requests.length, 1);
+  // 纹理里仍是请求之前的画面：页面的大小相同、经过多久都不显示
+  r.arrive(request - 1);
+  r.after(FRAME_MS - 1);
+  assert.deepEqual([r.visible, r.feed.painting], [false, []]);
+  r.arrive(request);
+  assert.deepEqual([r.visible, r.feed.painting, r.logs], [true, [false], []]);
 });
 
-test('译文：显示后页面继续绘制 500 毫秒后停止；下次发送内容时恢复，期间保持显示原有画面', () => {
+test('译文：显示后发送新内容时恢复绘制，期间保持显示原有画面；新的一版进入纹理后再次停画', () => {
   const r = layerRig();
   r.present();
-  assert.deepEqual([LINGER_MS, r.visible, r.feed.painting], [500, true, [true, false, true]]);
-  r.after(LINGER_MS - 1);
-  assert.equal(r.feed.painting.length, 3);
-  r.after(1);
-  assert.deepEqual(r.feed.painting.slice(3), [false]);
+  assert.deepEqual([r.visible, r.feed.painting], [true, [false]]);
   r.layer.draw([...BLOCKS, ...BLOCKS]);
-  assert.deepEqual([r.feed.painting.slice(4), r.rev, r.visible], [[true], 2, true]);
-  // 新的一版的回执到了之后重新计时
+  assert.deepEqual([r.feed.painting, r.rev, r.visible], [[false, true], 2, true]);
+  // 纹理里仍是上一版的画面
+  r.after(10);
   r.ack();
-  r.after(SHOW_MS);
-  r.after(LINGER_MS - 1);
-  assert.deepEqual(r.feed.painting.slice(5), [false, true]);
-  r.after(1);
-  assert.deepEqual(r.feed.painting.slice(7), [false]);
+  r.after(10);
+  assert.deepEqual([r.feed.requests.length, r.feed.painting, r.visible], [2, [false, true], true]);
+  r.arrive();
+  assert.deepEqual([r.feed.painting, r.visible], [[false, true, false], true]);
 });
 
-test('译文：同一版本的回执再次到达时不再请求重绘', () => {
+test('译文：同一版本的回执再次到达时不再请求重画', () => {
   const r = layerRig();
   r.layer.open(QUAD, PAGE);
   r.layer.draw(BLOCKS);
   r.ack();
   r.ack();
-  assert.deepEqual(r.feed.painting, [true, false, true]);
+  r.arrive();
+  r.ack();
+  assert.deepEqual([r.feed.requests.length, r.feed.painting], [1, [false]]);
 });
 
-test('译文：回执到了 2 秒运行时还没有宽高比相符的纹理，记一行错误并停画；之后不再自己显示', () => {
+test('译文：回执到达 2 秒后运行时仍未报出重画的画面，记一行错误并停画；迟到的画面仍显示', () => {
   const r = layerRig();
   r.layer.open(QUAD, PAGE);
   r.layer.draw(BLOCKS);
-  r.paint(640, 1280);
   r.now = 100;
   r.ack();
   r.after(FRAME_MS - 1);
   assert.deepEqual([FRAME_MS, r.logs, r.visible], [2000, [], false]);
   r.after(1);
-  assert.deepEqual([r.logs, r.feed.painting, r.visible], [['error: the translation page drew revision 1 but no frame of it reached the layer in 2000 ms'], [true, false, true, false], false]);
-  r.paint();
-  r.after(10);
-  assert.deepEqual([r.logs.length, r.visible], [1, false]);
+  const line = 'error: the translation page drew revision 1 but no frame of it reached the layer in 2000 ms';
+  assert.deepEqual([r.logs, r.feed.painting, r.visible], [[line], [false], false]);
+  r.after(FRAME_MS);
+  assert.deepEqual(r.logs, [line]);
+  r.arrive();
+  assert.deepEqual([r.logs.length, r.feed.painting, r.visible], [1, [false], true]);
 });
 
-test('译文：回执中的页面宽高与预期各相差 4 像素以内视为一致，超出则不一致；纹理倍数不是 1 时宽高比一样也算', () => {
+test('译文：回执中的页面宽高与预期各相差 4 像素以内视为一致，超出则不一致', () => {
   const r = layerRig();
   r.layer.open(QUAD, PAGE);
   r.layer.draw(BLOCKS);
   r.ack({ width: PAGE.width - SIZE_SLACK - 1, height: PAGE.height });
   r.ack({ width: PAGE.width, height: PAGE.height + SIZE_SLACK + 1 });
-  assert.deepEqual([SIZE_SLACK, r.feed.painting], [4, [true]]);
+  assert.deepEqual([SIZE_SLACK, r.feed.requests], [4, []]);
   r.ack({ width: PAGE.width - 1, height: PAGE.height + SIZE_SLACK });
-  assert.deepEqual(r.feed.painting, [true, false, true]);
-  r.paint(PAGE.width * 2, PAGE.height * 2);
-  r.after(SHOW_MS);
+  assert.equal(r.feed.requests.length, 1);
+  r.arrive();
   assert.equal(r.visible, true);
 });
 
-test('译文：页面宽高未变化时，下一次截图无需等待宿主报告尺寸，依据回执显示', () => {
+test('译文：页面宽高未变化时，下一次截图无需等待宿主报告尺寸，依据回执显示；上一次的画面不算', () => {
   const r = layerRig();
   r.present();
   r.layer.clear();
@@ -950,7 +949,10 @@ test('译文：页面宽高未变化时，下一次截图无需等待宿主报�
   assert.deepEqual([r.opened.length, r.feed.sizes], [1, [[PAGE.width, PAGE.height]]]);
   r.layer.draw(BLOCKS);
   r.ack();
-  r.after(SHOW_MS);
+  // 纹理大小相同，仍是上一次截图的画面
+  r.after(1000);
+  assert.equal(r.visible, false);
+  r.arrive();
   assert.equal(r.visible, true);
 });
 
@@ -959,14 +961,25 @@ test('译文：清空后的版本绘制完成也不显示；下一次截图的�
   r.present();
   r.layer.clear();
   r.ack();
-  r.after(SHOW_MS);
+  r.arrive();
   assert.equal(r.visible, false);
   r.layer.open(QUAD, PAGE);
   r.layer.draw(BLOCKS);
-  r.after(SHOW_MS);
+  r.after(1000);
   assert.equal(r.visible, false);
   r.ack();
-  r.after(SHOW_MS);
+  r.arrive();
+  assert.equal(r.visible, true);
+  // 清空后的版本在下一次截图的译文页就位之后才绘制完成
+  r.layer.clear();
+  r.layer.open(QUAD, PAGE);
+  r.ack();
+  r.arrive();
+  r.layer.draw(BLOCKS);
+  r.after(10);
+  assert.equal(r.visible, false);
+  r.ack();
+  r.arrive();
   assert.equal(r.visible, true);
 });
 
@@ -974,14 +987,13 @@ test('译文：不是最近一版的回执、宽高不对的回执不算', () =>
   const r = layerRig();
   r.layer.open(QUAD, PAGE);
   r.layer.draw(BLOCKS);
-  r.paint();
   r.layer.drawn({ rev: r.rev - 1, ...PAGE });
   r.layer.drawn({ rev: r.rev, width: 640, height: 1280 });
-  r.after(SHOW_MS);
-  assert.deepEqual([r.visible, r.feed.painting], [false, [true]]);
+  r.after(1000);
+  assert.deepEqual([r.visible, r.feed.requests], [false, []]);
 });
 
-test('译文：3 秒没有对得上的回执记一行错误并停画；页面还在加载时不算时间', () => {
+test('译文：3 秒没有匹配的回执记一行错误并停画，页面加载期间不计时；迟到的回执仍接受', () => {
   const r = layerRig();
   r.layer.open(QUAD, PAGE);
   r.feed.state = 'loading';
@@ -991,11 +1003,26 @@ test('译文：3 秒没有对得上的回执记一行错误并停画；页面还
   r.feed.state = 'ready';
   r.layer.drawn({ rev: r.rev, width: 1000, height: 700 });
   r.after(ACK_MS - 1);
-  assert.deepEqual([r.logs, r.feed.painting], [[], [true]]);
+  assert.deepEqual([r.logs, r.feed.painting], [[], []]);
   r.after(1);
-  assert.deepEqual([ACK_MS, r.logs, r.feed.painting], [3000, ['error: the translation page did not draw revision 1 at 1280x720 in 3000 ms, it drew at 1000x700'], [true, false]]);
+  assert.deepEqual([ACK_MS, r.logs, r.feed.painting], [3000, ['error: the translation page did not draw revision 1 at 1280x720 in 3000 ms, it drew at 1000x700'], [false]]);
   r.after(0);
   assert.equal(r.logs.length, 1);
+  // 迟到的回执：恢复绘制并请求重画
+  r.ack();
+  assert.deepEqual([r.feed.painting, r.feed.requests.length], [[false, true], 1]);
+  r.arrive();
+  assert.deepEqual([r.visible, r.logs.length], [true, 1]);
+});
+
+test('译文：页面重新加载后等待超时，日志不带重新加载之前的宽高', () => {
+  const r = layerRig();
+  r.layer.open(QUAD, PAGE);
+  r.layer.draw(BLOCKS);
+  r.layer.drawn({ rev: r.rev, width: 1000, height: 700 });
+  r.layer.send();
+  r.after(ACK_MS);
+  assert.deepEqual(r.logs, ['error: the translation page did not draw revision 1 at 1280x720 in 3000 ms']);
 });
 
 test('译文：页面无法打开或被宿主回收时记录一行日志、释放把手，下一次截图时打开新页面', () => {
@@ -1035,13 +1062,12 @@ test('译文：取景时禁止显示，取消取景时恢复显示；清空后�
 test('译文：页面重新加载好时把最近一版再发一次，等它的回执', () => {
   const r = layerRig();
   r.present();
-  r.after(LINGER_MS);
-  r.layer.resend();
-  assert.deepEqual([r.sent.length, r.sent.at(-1), r.feed.painting.slice(3)], [2, { rev: 1, ...PAGE, backdrop: 1, blocks: BLOCKS }, [false, true]]);
+  r.layer.send();
+  assert.deepEqual([r.sent.length, r.sent.at(-1), r.feed.painting], [2, { rev: 1, ...PAGE, backdrop: 1, blocks: BLOCKS }, [false, true]]);
   r.ack();
-  r.after(SHOW_MS);
-  r.after(LINGER_MS);
-  assert.deepEqual([r.visible, r.feed.painting.slice(5)], [true, [false, true, false]]);
+  assert.equal(r.feed.requests.length, 2);
+  r.arrive();
+  assert.deepEqual([r.visible, r.feed.painting], [true, [false, true, false]]);
 });
 
 test('译文：断开时关闭译文页、撤销悬浮层，之后绘制、清空和页面的回执均不生效；下一次截图时重新打开页面', () => {
@@ -1053,7 +1079,7 @@ test('译文：断开时关闭译文页、撤销悬浮层，之后绘制、清�
   const [writes, sent] = [r.writes.length, r.sent.length];
   r.after(10);
   r.layer.draw(BLOCKS);
-  r.layer.resend();
+  r.layer.send();
   r.ack();
   r.layer.clear();
   r.layer.detach();

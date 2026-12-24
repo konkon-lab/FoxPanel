@@ -220,7 +220,7 @@ export class FakeVr implements XrService {
   readonly eyes = new FakeEyes();
   tracking = true;                                    // 连着 SteamVR
   readonly poses: Record<XrDevice, Mat34 | null> = { head: HEAD, left: LEFT, right: RIGHT };
-  readonly textures = new Map<string, { width: number; height: number }>();   // 悬浮层的键 → 运行时那里纹理的像素
+  readonly repaints = new Map<string, number>();   // 悬浮层的键 → 运行时报出的重画请求的编号
   private readonly buttons = new Map<string, boolean>();         // 「动作 手」→ 按下
   private readonly before = new Map<string, boolean>();          // 上一帧的按下
   private readonly analog = new Map<string, number>();           // 「动作 手」→ 一维模拟动作的值；没有的表示没绑定
@@ -298,8 +298,7 @@ export class FakeVr implements XrService {
     const layers: Record<string, XrLayerState> = {};
     for (const l of handle.layers) {
       const image = 'image' in l.source ? handle.images.get(l.source.image) : undefined;
-      const size = this.textures.get(l.key) ?? (image ? { width: image.width, height: image.height } : { width: 0, height: 0 });
-      layers[l.key] = { ...size, span: l.meters, shown: l.shown && l.place !== null, repaint: 0 };
+      layers[l.key] = { width: image?.width ?? 0, height: image?.height ?? 0, span: l.meters, shown: l.shown && l.place !== null, repaint: this.repaints.get(l.key) ?? 0 };
     }
     this.eyes.head = this.poses.head;
     handle.emit({
@@ -419,12 +418,14 @@ export const VIEW: EyeView = { head: HEAD, pose: HEAD, frustum: { left: -1, righ
 
 // 假的译文页：记录各次调用，页面的状态由测试改
 export class FakeFeed implements CanvasFeed {
+  private static asked = 0;                      // 最近一次重画请求的编号，各页共用
   readonly id = `${APP}/canvas.js`;
   readonly width = 0;
   readonly height = 0;
   state: PanelPageState = 'ready';
   readonly painting: boolean[] = [];             // 各次 setPainting 给的值
   readonly sizes: [number, number][] = [];       // 各次 resize 给的宽高
+  readonly requests: number[] = [];              // 各次重画请求的编号
   framed = false;                                // 登记过帧回调
   closed = false;
   private told: (state: PanelPageState, detail?: string) => void = () => {};
@@ -439,7 +440,11 @@ export class FakeFeed implements CanvasFeed {
   setFrameRate(): void {}
   close(): void { this.closed = true; }
   resize(width: number, height: number): void { this.sizes.push([width, height]); }
-  repaint(): number { return 0; }
+  repaint(): number {
+    const request = ++FakeFeed.asked;
+    this.requests.push(request);
+    return request;
+  }
 
   // 页面的状态变了
   tell(state: PanelPageState, detail?: string): void {

@@ -1,6 +1,6 @@
 // 译文的悬浮层：覆盖原文，固定在空间中或附着于头显，画面来自译文页(本组件的画布页面，由 VR 运行时直接贴到悬浮层上)。
 // 将待绘制的内容发送给译文页；译文页回执「该版本已按此宽高绘制完成」。页面仅在画面变化时出帧，包含该版本内容的帧可能早于回执到达，
-// 因此收到回执时令页面重绘一帧；回执之后 SHOW_MS、运行时报的纹理宽高比和页面相符时悬浮层才显示，显示后页面继续绘制 LINGER_MS 再停止，
+// 因此收到回执时请求页面重画一帧(CanvasFeed.repaint)；运行时报出纹理里已是这次请求的画面时悬浮层才显示，页面随即停止绘制，
 // 下次发送内容时恢复。页面宽高以回执为准，不等待宿主上报尺寸。
 // 打开着译文页时悬浮层待命(不显示时运行时也照常复制页面的帧)。译文页在每次连接 SteamVR 后首次截图时打开，断开时关闭(销毁页面)、
 // 撤掉悬浮层；页面无法打开或被宿主回收时释放把手(悬浮层留着最后的画面)，下次截图时重新打开。
@@ -14,12 +14,9 @@ import type { Display } from './settings.ts';
 
 export const RESULT_SORT = 5;     // 译文的排序：画在面板上面、角标下面
 export const SHEET_FPS = 10;      // 译文页的帧率上限
-export const SHOW_MS = 200;       // 回执之后过这么久(毫秒)才显示：回执后页面重绘的一帧经宿主交给运行时、复制到纹理所需的时间
-export const LINGER_MS = 500;     // 译文显示后页面继续绘制的时长(毫秒)：回执前后传输中的帧可能仍是上一版画面
 export const ACK_MS = 3000;       // 内容发送后超过此时长(毫秒)仍未收到匹配的回执时，记录一行错误并停止绘制
-export const FRAME_MS = 2000;     // 回执到达后超过此时长(毫秒)运行时仍没有宽高比相符的纹理时，记录一行错误并停止绘制
+export const FRAME_MS = 2000;     // 请求重画后超过此时长(毫秒)运行时仍未报出这次请求的画面时，记录一行错误并停止绘制
 export const SIZE_SLACK = 4;      // 回执中页面宽、高与请求值之差均不超过此像素数时视为匹配(屏幕缩放非整数倍时宿主会将离屏窗口调整几个像素)
-const SHAPE_SLACK = 0.02;         // 纹理宽高比与页面宽高比之差不超过此值时，才视为当前版本页面的画面
 
 export interface Size {
   width: number;
@@ -38,6 +35,14 @@ export interface LayerDeps {
   state(): XrLayerState | null;        // 最新一帧这个悬浮层的情况
 }
 
+// 最近一版内容的进度。by 为该阶段的截止时间(毫秒)；超时后为 null，迟到的回执和画面仍接受
+type Phase =
+  | { at: 'idle' }                                                 // 没有等待中的内容：尚未发送，或画面已在纹理里
+  | { at: 'drawing'; by: number | null; stray: Drawn | null }      // 等待译文页回执；stray 为最近一个版本相符、宽高不符的回执(写进日志用)
+  | { at: 'copying'; by: number | null; request: number };         // 等待重画的一帧进入纹理；request 为重画请求的编号
+
+const IDLE: Phase = { at: 'idle' };
+
 export class Layer {
   private readonly deps: LayerDeps;
   private feed: CanvasFeed | null = null;
@@ -46,16 +51,11 @@ export class Layer {
   private meters = 0;                        // 悬浮层的宽度(米)
   private rev = 0;                           // 发给译文页的最近一版
   private blocks: Block[] = [];              // 该版本的内容
-  private acked = false;                     // 最近一版的回执到了
-  private ackBy: number | null = null;       // 最近一版回执的截止时间(毫秒)；已到达或已超时后为 null
-  private showAt: number | null = null;      // 回执之后最早显示的时间(毫秒)；未在等待时为 null
-  private frameBy: number | null = null;     // 回执后纹理就绪的截止时间(毫秒)；未在等待时为 null
-  private stray: Drawn | null = null;        // 最近一个版本对、宽高不对的回执(写进日志用)
-  private ready = false;                     // 纹理上是这次截图的画面
+  private phase: Phase = IDLE;               // 该版本的进度
+  private ready = false;                     // 纹理上是这次截图的画面；后续版本等待期间保持，继续显示原有画面
   private allowed = true;                    // 允许显示(取景期间不允许)
   private shown = false;                     // 期望状态里显示着
   private painting = false;                  // 译文页正在绘制
-  private lingerUntil: number | null = null; // 停止绘制的时间(毫秒)；无需停止时为 null
   private written = '';                      // 写过的期望状态(比较用)
 
   constructor(deps: LayerDeps) {
@@ -76,11 +76,7 @@ export class Layer {
     this.feed?.close();
     this.feed = null;
     this.painting = false;
-    this.acked = false;
-    this.ackBy = null;
-    this.showAt = null;
-    this.frameBy = null;
-    this.lingerUntil = null;
+    this.phase = IDLE;
     this.publish();
   }
 
@@ -120,96 +116,63 @@ export class Layer {
     this.publish();
   }
 
-  // 译文页的回执：仅接受最近一版且宽高匹配的回执；首个有效回执到达时令页面重绘一帧，SHOW_MS 之后显示
-  drawn(ack: Drawn): void {
-    const { size, feed } = this;
-    if (!feed || !size || ack.rev !== this.rev || this.acked) return;
-    if (Math.abs(ack.width - size.width) > SIZE_SLACK || Math.abs(ack.height - size.height) > SIZE_SLACK) {
-      this.stray = ack;
-      return;
-    }
-    const now = this.deps.now();
-    this.acked = true;
-    this.ackBy = null;
-    this.showAt = now + SHOW_MS;
-    this.frameBy = now + FRAME_MS;
-    // 由停画到画时宿主让页面重画一帧
-    feed.setPainting(false);
-    feed.setPainting(true);
-    this.painting = true;
-  }
-
-  // 译文页(重新)加载完成：重新发送最近一版内容
-  resend(): void {
+  // 把最近一版内容发给译文页，令其绘制，等待这一版的回执；译文页没有打开时不做。译文页(重新)加载完成时也调用
+  send(): void {
     if (!this.feed || !this.size) return;
-    this.acked = false;
-    this.ackBy = this.deps.now() + ACK_MS;
-    this.showAt = null;
-    this.frameBy = null;
-    this.lingerUntil = null;
+    this.phase = { at: 'drawing', by: this.deps.now() + ACK_MS, stray: null };
     this.paint(true);
     this.deps.send({ rev: this.rev, ...this.size, backdrop: this.deps.display().backdrop, blocks: this.blocks });
   }
 
-  // 每帧调用一次：回执之后到了时间、纹理的宽高比和页面相符时显示；各项计时到期时记日志、停止绘制
-  tick(): void {
-    const now = this.deps.now();
-    if (this.acked && this.showAt !== null && now >= this.showAt && this.fits()) {
-      this.ready = true;
-      this.showAt = null;
-      this.frameBy = null;
-      this.lingerUntil ??= now + LINGER_MS;
+  // 译文页的回执：仅在等待时接受最近一版且宽高匹配的回执，收到后请求页面重画一帧
+  drawn(ack: Drawn): void {
+    const { size, feed, phase } = this;
+    if (!feed || !size || phase.at !== 'drawing' || ack.rev !== this.rev) return;
+    if (Math.abs(ack.width - size.width) > SIZE_SLACK || Math.abs(ack.height - size.height) > SIZE_SLACK) {
+      phase.stray = ack;
+      return;
     }
-    this.publish();
-    // 页面加载期间不计时
-    if (this.ackBy !== null && this.feed?.state === 'loading') this.ackBy = now + ACK_MS;
-    if (this.ackBy !== null && now >= this.ackBy) {
-      this.ackBy = null;
-      const { size, stray } = this;
-      const got = stray && stray.rev === this.rev ? `, it drew at ${stray.width}x${stray.height}` : '';
-      this.deps.log(`the translation page did not draw revision ${this.rev} at ${size?.width}x${size?.height} in ${ACK_MS} ms${got}`, 'error');
-      this.paint(false);
-    }
-    if (this.frameBy !== null && now >= this.frameBy) {
-      this.frameBy = null;
-      this.showAt = null;
-      this.deps.log(`the translation page drew revision ${this.rev} but no frame of it reached the layer in ${FRAME_MS} ms`, 'error');
-      this.paint(false);
-    }
-    if (this.lingerUntil !== null && now >= this.lingerUntil) {
-      this.lingerUntil = null;
-      this.paint(false);
-    }
+    this.paint(true);
+    this.phase = { at: 'copying', by: this.deps.now() + FRAME_MS, request: feed.repaint() };
   }
 
-  // 运行时报的纹理宽高比和页面的相符
-  private fits(): boolean {
-    const state = this.deps.state();
+  // 每帧调用一次：纹理里已是重画请求的画面时显示并停止绘制；等待超时时记录一行错误并停止绘制
+  tick(): void {
+    const now = this.deps.now();
+    if (this.phase.at === 'copying' && (this.deps.state()?.repaint ?? 0) >= this.phase.request) {
+      this.ready = true;
+      this.phase = IDLE;
+      this.paint(false);
+    }
+    this.publish();
+    const { phase } = this;
+    if (phase.at === 'idle' || phase.by === null) return;
+    // 页面加载期间不计时
+    if (phase.at === 'drawing' && this.feed?.state === 'loading') phase.by = now + ACK_MS;
+    if (now < phase.by) return;
+    phase.by = null;
+    this.deps.log(this.overdue(phase), 'error');
+    this.paint(false);
+  }
+
+  // 等待超时的说明
+  private overdue(phase: Exclude<Phase, { at: 'idle' }>): string {
+    if (phase.at === 'copying') return `the translation page drew revision ${this.rev} but no frame of it reached the layer in ${FRAME_MS} ms`;
     const { size } = this;
-    return state !== null && size !== null && state.width > 0 && state.height > 0
-      && Math.abs(state.width / state.height - size.width / size.height) <= SHAPE_SLACK;
+    const got = phase.stray ? `, it drew at ${phase.stray.width}x${phase.stray.height}` : '';
+    return `the translation page did not draw revision ${this.rev} at ${size?.width}x${size?.height} in ${ACK_MS} ms${got}`;
   }
 
   // 发一版新的内容
   private put(blocks: Block[]): void {
-    const { size } = this;
-    if (!size) return;
     // 页面为空时纹理上无需保留的画面：待本版绘制完成后再显示
     if (!this.blocks.length) this.ready = false;
     this.rev++;
     this.blocks = blocks;
-    this.acked = false;
-    this.stray = null;
-    this.ackBy = this.deps.now() + ACK_MS;
-    this.showAt = null;
-    this.frameBy = null;
-    this.lingerUntil = null;
-    this.paint(true);
-    this.deps.send({ rev: this.rev, ...size, backdrop: this.deps.display().backdrop, blocks });
+    this.send();
   }
 
-  // 关联译文页；页面无法打开(failed)或被宿主回收(gone)时记录一行日志并释放句柄，下次截图时重新打开。
-  // 复用的页面绘制状态未知，视为已停止绘制，发送内容时再启动绘制
+  // 关联译文页(打开后即在绘制)；页面无法打开(failed)或被宿主回收(gone)时记录一行日志并释放句柄，下次截图时重新打开
   private join(feed: CanvasFeed): CanvasFeed {
     feed.onState((state, detail) => {
       if (this.feed !== feed || (state !== 'failed' && state !== 'gone')) return;
@@ -217,7 +180,7 @@ export class Layer {
       else this.deps.log(`the translation page is gone: ${detail ?? 'unknown'}`, 'warn');
       this.close();
     });
-    this.painting = false;
+    this.painting = true;
     return feed;
   }
 

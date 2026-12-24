@@ -8,7 +8,6 @@ import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } fro
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
 import { DRAWN, MODELS, OP, PROMPT, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
 import { hexOf } from '../components/screen-translate/src/color.ts';
-import { SHOW_MS } from '../components/screen-translate/src/layer.ts';
 import { mount, SHEET_ENTRY, SHEET_KEY } from '../components/screen-translate/src/main.ts';
 import { MARK_IMAGES } from '../components/screen-translate/src/marks.ts';
 import type { Link } from '../components/screen-translate/src/ocr-client.ts';
@@ -233,11 +232,11 @@ function rig(t: TestContext, setup: RigSetup = {}) {
       const read = r.posts.slice(before).findLast(m => m.kind === 'read');
       return read ?? assert.fail(`没开始识别：${r.logs.join(' | ')}`);
     },
-    // 译文页回执最近一版、运行时那里有了这一版的纹理，过 SHOW_MS 显示
+    // 译文页回执最近一版，运行时报出随后请求重画的一帧已在纹理里
     present(): void {
       r.emit(DRAWN, { rev: r.sheets().at(-1)?.rev, width: 1280, height: 853 });
-      xr.textures.set(SHEET_KEY, { width: 1280, height: 853 });
-      r.wait(SHOW_MS);
+      xr.repaints.set(SHEET_KEY, r.feed.requests.at(-1) ?? assert.fail('未请求重画'));
+      r.step();
     },
     // 截图并识别出这几行，推进至首段交给翻译服务
     async toTranslating(lines: Line[]): Promise<void> {
@@ -385,7 +384,7 @@ test('从取景到译文：截图、识别、逐段翻译，目标语言跟着�
   assert.deepEqual([s.shot.phase, translationsOf(s.shot)], ['done', ['こんにちは', null, '世界']]);
   const sheet = r.sheets().at(-1);
   assert.deepEqual([sheet?.width, sheet?.height, sheet?.blocks.map(b => b.text)], [1280, 853, ['こんにちは', '世界']]);
-  // 回执到了、运行时那里有了这一版的纹理，译文显示在取景矩形后面 1.5 米处；来源是包里的 canvas.js
+  // 回执到达、重画的一帧进入纹理后，译文显示在取景矩形后面 1.5 米处；来源是包里的 canvas.js
   assert.equal(r.visible, false);
   r.present();
   const place = r.xr.layer(SHEET_KEY).place;
