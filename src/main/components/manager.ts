@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Active, kept, singleOf, withoutEvery } from './active.ts';
-import { isPack, loadPackage, packageIds, readManifest } from './package.ts';
+import { loadPackage, packageIds } from './package.ts';
 import * as plans from './plans.ts';
 import { brokenRow, componentRows } from './rows.ts';
 import { ComponentStore } from './store.ts';
@@ -15,6 +15,7 @@ import type { HostsComponent } from './hosts.ts';
 import { Yarn, type YarnFork } from './yarn.ts';
 import { ZipComponents } from './zip.ts';
 import { Market } from './market.ts';
+import { isComponentId } from '../../shared/manifest.ts';
 import { isPackageName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
@@ -345,9 +346,14 @@ export class ComponentManager {
     for (const id of gone) this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }
 
-  // 卸载组件(已重新读过磁盘)后的清理(见 settle)
+  // 磁盘上删除了提供组件 ids 的包或文件夹之后：重新读磁盘，保存并发布一次。已没有来源的按卸载清理(见 settle)，
+  // 仍有别的来源提供的保留设置和数据
   private forget(before: ReadonlyMap<string, string>, ids: readonly string[]): void {
-    this.settle(before, [], () => false, ids);
+    this.read();
+    const gone = ids.filter(id => !this.store.get(id));
+    if (gone.length) return this.settle(before, [], () => false, gone);
+    this.save(before, this.deps.get());
+    this.publish();
   }
 
   // 取消登记一个开发文件夹(不删文件夹)
@@ -363,17 +369,12 @@ export class ComponentManager {
     await (op.op === 'add' ? this.npmAdd(op.name, op.version) : this.npmRemove(op.name));
   }
 
-  // 组件项目里一个 npm 包的文件夹
-  private packageDir(name: string): string {
-    return path.join(this.deps.userData, 'components', 'node_modules', ...name.split('/'));
-  }
-
   // 列表里来自 npm 包 name 的组件的 id
   private idsOfPackage(name: string): string[] {
     return this.store.all.filter(({ source }) => source.kind === 'npm' && source.name === name).map(c => c.manifest.id);
   }
 
-  // 装之前按仓库里的包信息检查；安装后按包内清单再次校验，不合格时卸载整个包，设置和装之前一样。
+  // 装之前按仓库里的包信息检查；安装后按包内清单再次校验，不合格时撤回整个包，设置和装之前一样。
   // 组合包里的组件已由其他 npm 包或组件目录中的文件夹提供时不予安装，组件包的组件已经由 npm 组合包提供着时也不装；
   // 换版本后包里没有了的组件按卸载清理
   private async npmAdd(name: string, version: string): Promise<void> {
@@ -392,7 +393,7 @@ export class ComponentManager {
     // 校验通过之前只读磁盘：设置在校验通过之后才按装上的组件规整
     this.read();
     // 安装校验读包本身；运行中的同 id 组件可能来自构建产物或开发文件夹
-    const loaded = loadPackage(this.packageDir(name));
+    const loaded = loadPackage(this.yarn.folder(name));
     const got = loaded.ok ? loaded.items.map(c => c.manifest.id) : [];
     const again = !loaded.ok ? [] : loaded.pack ? this.store.taken(got, name) : this.store.packed(got, name);
     const problem = !loaded.ok ? `包里的${info.pack ? '内容' : ' component.json '}不合格：${loaded.errors.join('；')}`
@@ -400,11 +401,12 @@ export class ComponentManager {
         : got.length !== wants.length || got.some(id => !wants.includes(id)) ? `包里组件的 id ${got.join('、')} 和 package.json 写的 ${wants.join('、')} 不一致`
           : again.length ? duplicate(again) : '';
     if (!loaded.ok || problem) {
-      await this.yarn.drop(name).catch(() => undefined);
+      const left = await this.yarn.withdraw(name).then(() => null, errorText);
+      if (left !== null) this.deps.log(`cannot withdraw ${name}: ${left}`, 'error', 'market');
       this.read();
       this.save(before, this.deps.get());
       this.publish();
-      throw new Error(problem);
+      throw new Error(left === null ? problem : `${problem}；${left}`);
     }
     this.deps.log(`installed ${name}@${info.version}`, 'info', info.component?.id);
     this.settle(before, loaded.items.map(c => c.manifest), id => !known.has(id), had.filter(id => !this.store.get(id)));
@@ -413,17 +415,12 @@ export class ComponentManager {
   // 卸载包(不运行 yarn、不联网)，包内组件一并卸载；同 id 的文件夹组件还装着(此前被该包覆盖)时，设置和数据留给它
   private async npmRemove(name: string): Promise<void> {
     const ids = new Set(this.idsOfPackage(name));
-    // 组合包不合格、扫不出组件时，按包里 pack.json 和各清单写的 id 清理
-    const dir = this.packageDir(name);
-    if (isPack(dir)) for (const id of packageIds(dir)) ids.add(id);
+    // 包不合格、扫不出组件时，按包里各清单写的 id 清理
+    for (const id of packageIds(this.yarn.folder(name))) ids.add(id);
     const before = this.active.sole();
     await this.onDisk(() => this.yarn.drop(name));
     this.deps.log(`uninstalled ${name}`, 'info', [...ids][0]);
-    this.read();
-    const gone = [...ids].filter(id => !this.store.get(id));
-    if (gone.length) return this.forget(before, gone);
-    this.save(before, this.deps.get());
-    this.publish();
+    this.forget(before, [...ids]);
   }
 
   // 选择组件 zip，解压并检查，确认后安装
@@ -464,22 +461,24 @@ export class ComponentManager {
         const before = this.active.sole();
         await this.onDisk(() => this.zip.remove(id));
         this.deps.log('uninstalled', 'info', id);
-        this.read();
         this.forget(before, [id]);
       }
     }
   }
 
-  // 按来源移除一个不能加载的包文件夹：卸载 npm 包，取消登记开发文件夹，删除组件目录里的文件夹。
+  // 按来源移除一个不能加载的包文件夹：卸载 npm 包，取消登记开发文件夹，删除组件目录里的文件夹并按文件夹名(即组件 id)清理。
   // 同一文件夹经几个来源读取时，取优先级最高的来源
   private async removeBroken(folder: string): Promise<void> {
     const source = this.store.broken.findLast(b => b.folder === folder)?.source;
     switch (source?.kind) {
       case 'npm': return this.npm({ op: 'remove', name: source.name });
       case 'dev': return this.dropDev(source.root);
-      default:
+      default: {
+        const id = path.basename(folder);
+        const before = this.active.sole();
         await this.onDisk(() => this.zip.removeBroken(folder));
-        this.refresh();
+        this.forget(before, isComponentId(id) ? [id] : []);
+      }
     }
   }
 
@@ -510,21 +509,14 @@ export class ComponentManager {
     return { ok: true, value: await this.secrets.get(...secretKey(id, def)) };
   }
 
-  // 选一个文件夹按开发中的组件加载：登记到 dev 并追加到顺序末尾；文件夹为组合包时其中组件全部加入顺序
+  // 选一个文件夹按开发中的组件加载：能加载的才登记到 dev，其中的组件(组合包时为全部组件)追加到顺序末尾
   private async addDevFolder(): Promise<void> {
-    const r = await this.deps.pickPaths({ title: '从文件夹加载组件', properties: ['openDirectory'] });
-    const dir = r.filePaths[0];
-    if (r.canceled || !dir) return;
-    let ids: string[];
-    if (isPack(dir)) {
-      const pack = loadPackage(dir);
-      if (!pack.ok) throw new Error(pack.errors.join('；'));
-      ids = pack.items.map(c => c.manifest.id);
-    } else {
-      const read = readManifest(dir);
-      if (!read.ok) throw new Error(read.errors.join('；'));
-      ids = [read.manifest.id];
-    }
+    const picked = await this.deps.pickPaths({ title: '从文件夹加载组件', properties: ['openDirectory'] });
+    const dir = picked.filePaths[0];
+    if (picked.canceled || !dir) return;
+    const r = loadPackage(dir);
+    if (!r.ok) throw new Error(r.errors.join('；'));
+    const ids = r.items.map(c => c.manifest.id);
     const s = this.deps.get();
     this.save(this.active.sole(), { ...s, dev: s.dev.includes(dir) ? s.dev : [...s.dev, dir], order: [...s.order, ...ids.filter(id => !s.order.includes(id))] });
     this.refresh();

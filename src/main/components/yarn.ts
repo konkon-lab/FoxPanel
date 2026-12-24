@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Log } from '../logs.ts';
 import { readDataFile, replaceFile } from '../../shared/data-file.ts';
-import { stringMap } from '../../shared/util.ts';
+import { errorText, stringMap } from '../../shared/util.ts';
 import { installedPackages } from './package.ts';
 
 const TIMEOUT_MS = 10 * 60_000;   // 单个 yarn 任务的最长运行时间(毫秒)
@@ -116,25 +116,53 @@ export class Yarn {
     if (!fs.existsSync(path.join(this.deps.dir, LOCK))) this.put(LOCK, '');
   }
 
-  // 卸载一个包，不运行 yarn(不联网)：删除 node_modules 里它的文件夹，并从 dependencies 中移除(文件夹无法删除时依赖清单不动)；
-  // 与其他任务共用同一队列。yarn.lock 中的对应条目在下次运行 yarn 时清除
+  // 一个包在 node_modules 里的文件夹
+  folder(name: string): string {
+    return path.join(this.deps.dir, 'node_modules', ...name.split('/'));
+  }
+
+  // 用户卸载一个包，不运行 yarn(不联网)：删除 node_modules 里它的文件夹，再从 dependencies 中移除。
+  // 文件夹无法删除时抛出异常，依赖清单不动，包仍算装着。yarn.lock 中的对应条目在下次运行 yarn 时清除
   drop(name: string): Promise<void> {
-    const next = this.queue.then(() => {
-      fs.rmSync(path.join(this.deps.dir, 'node_modules', ...name.split('/')), { recursive: true, force: true });
-      const dependencies = this.dependencies();
-      delete dependencies[name];
-      this.setDependencies(dependencies);
+    return this.enqueue(() => {
+      fs.rmSync(this.folder(name), { recursive: true, force: true });
+      this.unlist(name);
       this.deps.log(`removed ${name}`, 'info', SOURCE);
     });
-    this.queue = next.catch(() => undefined);
-    return next;
+  }
+
+  // 撤回一次未通过校验的安装，不运行 yarn：从 dependencies 中移除该包，再删除它的文件夹。
+  // 文件夹无法删除时抛出写明其位置的异常；清单里已没有这个包，残留的文件夹不会被加载，下次运行 yarn 时清除
+  withdraw(name: string): Promise<void> {
+    return this.enqueue(() => {
+      this.unlist(name);
+      const folder = this.folder(name);
+      try {
+        fs.rmSync(folder, { recursive: true, force: true });
+      } catch (e) {
+        throw new Error(`残留的文件夹 ${folder} 无法删除：${errorText(e)}`, { cause: e });
+      }
+      this.deps.log(`withdrew ${name}`, 'info', SOURCE);
+    });
   }
 
   // 排队执行一条 yarn 命令；失败时抛出带最后几行输出的错误
   run(args: readonly string[]): Promise<void> {
-    const next = this.queue.then(() => this.exec(args));
+    return this.enqueue(() => this.exec(args));
+  }
+
+  // 等待此前的任务结束后执行 job，此前的任务失败时仍执行
+  private enqueue(job: () => void | Promise<void>): Promise<void> {
+    const next = this.queue.then(job);
     this.queue = next.catch(() => undefined);
     return next;
+  }
+
+  // 从 dependencies 中移除一个包
+  private unlist(name: string): void {
+    const dependencies = this.dependencies();
+    delete dependencies[name];
+    this.setDependencies(dependencies);
   }
 
   private async exec(args: readonly string[]): Promise<void> {

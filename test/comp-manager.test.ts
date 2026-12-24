@@ -466,6 +466,71 @@ test('npm 安装完成后发现包内组件 id 与 package.json 不一致：卸�
   assert.deepEqual([r.manager.store.all.length, r.manager.yarn.dependencies(), r.settings().order], [0, {}, []]);
 });
 
+test('npm 安装未通过校验而包文件夹无法删除：错误写明原因和残留的位置，该包不在依赖清单里，也不加载', async t => {
+  const r = rig(t);
+  r.manager.start();
+  electron.fork = fakeYarn('test.other', {});
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
+  const left = path.join(r.dir, 'node_modules', PACKAGE);
+  const rm = fs.rmSync.bind(fs);
+  const busy = t.mock.method(fs, 'rmSync', (target: string, options: fs.RmOptions) => {
+    if (target === left) throw new Error('EBUSY: resource busy or locked');
+    rm(target, options);
+  });
+  const result = await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' }) as { ok: boolean; error?: string };
+  busy.mock.restore();
+  assert.match(result.error ?? '', /不一致；残留的文件夹 .+ 无法删除：EBUSY/);
+  assert.ok(result.error?.includes(left));
+  assert.equal(fs.existsSync(path.join(left, 'component.json')), true);
+  const list = await r.list();
+  assert.deepEqual([list.rows, list.broken, r.manager.yarn.dependencies(), r.settings().order], [[], [], {}, []]);
+});
+
+test('移除不能加载的组件：清除其设置、secret、数据并经总线通知；同 id 的组件另有来源时保留', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.zip', { config: config() });
+    writeComponent(dir, 'test.both', { config: config() });
+    writeComponent(path.join(dir, 'node_modules'), 'test.npm', { config: config() }, PACKAGE);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { [PACKAGE]: '1.0.0' } }));
+  });
+  const ids = ['test.zip', 'test.both', 'test.npm'];
+  r.manager.start();
+  for (const id of ids) {
+    assert.deepEqual(await invoke(IPC.compSet, { kind: 'configs', id, values: { n: 7 } }), { ok: true });
+    assert.deepEqual(await invoke(IPC.compSecret, id, 'apiKey', 'sk-1'), { ok: true });
+    await invoke(IPC.storageCall, id, { op: 'set', key: 'k', value: 1 });
+  }
+  // 清单不合格；test.both 另有同 id 的开发文件夹
+  const npm = path.join(r.dir, 'node_modules', PACKAGE);
+  writeComponent(path.join(r.dir, 'node_modules'), 'test.npm', { version: 1 }, PACKAGE);
+  for (const id of ['test.zip', 'test.both']) writeComponent(r.dir, id, { version: 1 });
+  electron.picked = { canceled: false, filePaths: [writeComponent(path.join(r.root, 'work'), 'test.both', { config: config() })] };
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'devMode', on: true }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
+  assert.deepEqual((await r.list()).broken.map(b => b.folder).sort(), [npm, path.join(r.dir, 'test.both'), path.join(r.dir, 'test.zip')].sort());
+
+  for (const { folder } of (await r.list()).broken) assert.deepEqual(await invoke(IPC.compRemoveBroken, folder), { ok: true });
+  assert.deepEqual((await r.list()).broken, []);
+  assert.deepEqual(r.settings().config, { 'test.both': { n: 7 } });
+  assert.deepEqual(ids.map(id => r.manager.secrets.has(id, 'apiKey')), [false, true, false]);
+  assert.deepEqual(ids.map(id => r.manager.storage.call(id, { op: 'get', key: 'k' })), [null, 1, null]);
+  assert.deepEqual(r.bus.map(([channel, id]) => [channel, id]).sort(), [[BUS_COMPONENT_REMOVED, 'test.npm'], [BUS_COMPONENT_REMOVED, 'test.zip']]);
+});
+
+test('开发文件夹的数据文件无法读取：报出原因，不登记', async t => {
+  const r = rig(t);
+  r.manager.start();
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'devMode', on: true }), { ok: true });
+  const dir = writeComponent(path.join(r.root, 'work'), 'test.data', { page: undefined, slot: 'keyboard', data: 'layout.json', renderer: 'keys', requires: { keys: {} } });
+  electron.picked = { canceled: false, filePaths: [dir] };
+  const refusedAdd = await invoke(IPC.compDevAdd) as { ok: boolean; error?: string };
+  assert.match(refusedAdd.error ?? '', /无法读取 layout\.json/);
+  assert.deepEqual([r.settings().dev, r.settings().order], [[], []]);
+  fs.writeFileSync(path.join(dir, 'layout.json'), '{}');
+  assert.deepEqual(await invoke(IPC.compDevAdd), { ok: true });
+  assert.deepEqual([r.settings().dev, r.settings().order], [[dir], ['test.data']]);
+});
+
 test('卸载覆盖同 id 文件夹组件的 npm 包：设置、secret、数据保留给文件夹组件', async t => {
   const r = rig(t, dir => {
     writeComponent(dir, 'test.x', { config: config() });
