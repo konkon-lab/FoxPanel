@@ -407,7 +407,7 @@ export function place(layout: Layout, id: string, pose: Pose): Layout {
 export interface DisplayStatus {
   display: Text;
   connected: boolean;
-  hidden?: readonly string[];   // 这些面板 id 这一刻没在显示：附着的设备不在，或抬手才显示的没朝向眼睛
+  hidden?: readonly string[];   // 这些面板 id 这一刻没在显示：附着的设备不在，抬手才显示的没朝向眼睛，或等待头显姿态有效后摆放
   controller?: ControllerKind | null;   // 已连接手柄的种类；未指定时为 null
   pad: string | null;           // 正处于手柄输入的手柄输入面板的 id；未进入手柄输入时为 null
 }

@@ -26,7 +26,7 @@ export interface Board {
   // 一块面板出错停用：视为关闭，状态中附带原因，不写入存储；重新打开、总开关显示面板(或无面板可显示、可收起时按总开关)、
   // 重新连接时清除原因并重试
   fail(id: string, reason: string): void;
-  // 应当显示但当前未显示的面板(附着的设备不在、抬手才显示的没朝向眼睛)：状态里它们的 visible 为假
+  // 应当显示但当前未显示的面板(附着的设备不在、抬手才显示的没朝向眼睛、等待头显姿态有效后摆放)：状态里它们的 visible 为假
   conceal(ids: readonly string[]): void;
   // 有改动时发布一次状态
   flush(): void;

@@ -138,10 +138,11 @@ export function withinReach(panel: Mat34, head: Mat34): boolean {
 }
 
 // 面板由不显示变成显示时(总开关恢复、快捷位键、打开、重连后重建都算)是否需要将该面板重新放到面前：尚未放置过的(pose 为 null)需要；
-// rule 为 always 时每次均需要，为 away 时仅在不位于面前(离眼睛过近或过远、偏离视线过多、背对用户)时需要，为 never 时不需要
-export function needsArrange(rule: DisplayOptions['recenter'], pose: Mat34 | null, head: Mat34): boolean {
+// rule 为 always 时每次均需要，为 away 时仅在不位于面前(离眼睛过近或过远、偏离视线过多、背对用户)时需要，为 never 时不需要。
+// head 为 null 表示头显姿态无效：为 away 时无法判断是否位于面前，返回真。返回真而 head 为 null 时须等姿态有效后再判断并摆放
+export function needsArrange(rule: DisplayOptions['recenter'], pose: Mat34 | null, head: Mat34 | null): boolean {
   if (!pose || rule === 'always') return true;
-  return rule === 'away' && !withinReach(pose, head);
+  return rule === 'away' && !(head && withinReach(pose, head));
 }
 
 // ---------- 松手吸正 ----------

@@ -303,7 +303,7 @@ test('放到面前：出现位置 0.2 米内已有别的面板时沿水平圆弧
 });
 
 test('恢复时的摆放：不调整、仅移回不在前方的面板、每次重新排列；尚未放置的面板均需放置', () => {
-  const rules = (panel: Mat34 | null, head: Mat34 = HEAD): boolean[] => [needsArrange('never', panel, head), needsArrange('away', panel, head), needsArrange('always', panel, head)];
+  const rules = (panel: Mat34 | null, head: Mat34 | null = HEAD): boolean[] => [needsArrange('never', panel, head), needsArrange('away', panel, head), needsArrange('always', panel, head)];
   assert.deepEqual(rules(null), [true, true, true]);
   // 面板在眼睛正前方 0.6 米、正面朝着人
   assert.deepEqual(rules(pose(NONE, [0, 1.6, -0.6])), [false, false, true]);
@@ -334,6 +334,8 @@ test('恢复时的摆放：不调整、仅移回不在前方的面板、每次�
   assert.deepEqual(rules(pose(ry(-90), [0.6, 1.6, 0]), east), [false, false, true]);
   // 低头 60° 看脚边的面板：在面前
   assert.deepEqual(rules(low, pose(rx(-60), [0, 1.6, 0])), [false, false, true]);
+  // 头显姿态无效：无法判断是否在面前，仅「不调整」且已有位置的不需要
+  assert.deepEqual([rules(pose(NONE, [0, 1.6, -0.6]), null), rules(null, null)], [[false, true, true], [true, true, true]]);
 });
 
 test('附着：相对附着对象的变换和面板空间里的姿态互相换算；留在空间里的面板附着对象是原点', () => {

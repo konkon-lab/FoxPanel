@@ -4,6 +4,8 @@
 // 附着在头显或手上的面板：布局里记的是相对那个设备的变换(没摆过的用那个设备的默认位置，不记进布局)，
 // 每帧结合设备姿态计算面板空间中的姿态(供求交、圆点使用)；被抓取移动期间以上一帧给定的面板空间姿态为准，设备移动时不随之移动；
 // 设备不在、抬手才显示的面板未朝向眼睛时，悬浮层隐藏并待命(页面照常绘制)，该面板不计入本帧显示中的面板。
+// 固定于空间的面板由不显示变成显示时按头显位置摆放(见 geometry.ts 的 needsArrange)；头显姿态无效时须摆放的面板同样隐藏并待命，
+// 姿态有效后摆放并显示，布局记录的位置可直接使用的面板立即显示。
 
 import type { LogLevel, PanelAnchor, PanelFeed, PanelInfo } from '@konkon-lab/foxpanel-sdk';
 import {
@@ -62,9 +64,9 @@ interface Slot {
   anchor: PanelAnchor;             // 布局里已经用到悬浮窗口上的附着对象
   relative: Mat34 | null;          // 附着面板当前相对设备的变换(被抓取移动时与布局记录不同)；固定于空间的或尚未计算时为 null
   carried: Mat34 | null;           // 附着的面板被抓着挪：上一帧给它的面板空间里的姿态；没被抓着时为 null
-  standby: boolean;                // 附着的面板该显示着：悬浮层待命，设备不在、没抬手时隐藏，页面照常画
+  standby: boolean;                // 悬浮层待命，隐藏时页面照常画：应显示的附着的面板，等待头显姿态有效的固定于空间的面板
   raised: boolean;                 // 抬手才显示最近一次算出的结果(设备不在、头显姿态无效的那几帧不动它)；不用抬手的面板为真
-  away: boolean;                   // 该显示而这一刻没在显示(设备不在、没抬手)
+  away: boolean;                   // 该显示而这一刻没在显示(设备不在、没抬手，或须按头显位置摆放而头显姿态无效)
   faults: Faults;                  // 出错的次数和出错后的暂停
 }
 
@@ -171,9 +173,9 @@ export class Stage {
     }
   }
 
-  // 每帧按布局核对，返回本帧显示中的面板。head 为本帧获取的头显矩阵：尚未放置或显示时需移回面前的面板据此放置；
-  // mounts 是能附着的设备这一帧的情况(抬手才显示按里面头显的姿态判断)
-  reconcile(head: Mat34, mounts: Mounts): StageShape[] {
+  // 每帧按布局核对，返回本帧显示中的面板。mounts 是头显和两只手柄这一帧的情况：附着的面板据此定位，
+  // 固定于空间的面板按其中头显的姿态摆放，抬手才显示按头显的姿态判断
+  reconcile(mounts: Mounts): StageShape[] {
     const { vr } = this;
     if (!vr) return [];
     this.mounts = mounts;
@@ -227,7 +229,7 @@ export class Stage {
           slot.raised = false;
         }
         const riding = anchor === 'world' ? null : this.ride(slot, anchor);
-        slot.away = anchor !== 'world' && !riding;
+        slot.away = anchor === 'world' ? !slot.visible && !mounts.head && this.unplaced(slot) : !riding;
         if (slot.faults.resting(now)) continue;
         if (!slot.feed) this.open(slot);
         if (!slot.surface) {
@@ -239,7 +241,7 @@ export class Stage {
             everyFrame: this.deps.everyFrame,
           }, slot.feed);
         }
-        const shape = anchor === 'world' ? this.show(slot, slot.surface, info, head, list, shown) : this.showOn(slot, slot.surface, info, anchor, riding);
+        const shape = anchor === 'world' ? this.show(slot, slot.surface, info, list, shown) : this.showOn(slot, slot.surface, info, anchor, riding);
         if (shape) shapes.push(shape);
       } catch (e) {
         if (!slot) throw e;
@@ -316,26 +318,46 @@ export class Stage {
     return this.shape(surface, info, anchor);
   }
 
-  // 应显示的固定于空间的面板：宽度和位置与布局同步，未显示时予以显示并使页面开始绘制。返回其本帧的形状
-  private show(slot: Slot, surface: Surface, info: PanelInfo, head: Mat34, list: readonly PanelInfo[], shown: ReadonlySet<string>): StageShape | null {
+  // 固定于空间的面板是否须按头显位置重新摆放：显示着的仅在布局没有位置时(到面前、重置、更换附着对象)，未显示的按设置 recenter
+  private unplaced(slot: Slot): boolean {
+    const { layout, settings } = this.deps.board;
+    const pose = recordOf(layout, slot.id)?.pose ?? null;
+    return slot.visible ? pose === null : needsArrange(settings.options.recenter, pose, this.mounts.head?.pose ?? null);
+  }
+
+  // 固定于空间的面板放到面前，避开其他显示着的，位置记入布局；返回该位置。头显姿态无效时不摆放，返回 null
+  private bringFront(info: PanelInfo, list: readonly PanelInfo[], shown: ReadonlySet<string>): Mat34 | null {
     const { board } = this.deps;
-    surface.setStandby(false);
-    slot.standby = false;
+    const head = this.mounts.head?.pose;
+    if (!head) return null;
+    const others: Vec3[] = [];
+    for (const p of list) {
+      const other = p.id !== info.id && shown.has(p.id) && anchorOf(board.layout, p.id) === 'world' ? recordOf(board.layout, p.id)?.pose : null;
+      if (other) others.push(position(other));
+    }
+    const arranged = arrange(head, info.spawn, others);
+    board.change(layout => place(layout, info.id, arranged));
+    return recordOf(board.layout, info.id)?.pose ?? arranged;
+  }
+
+  // 应显示的固定于空间的面板：宽度和位置与布局同步，未显示时予以显示并使页面开始绘制。返回其本帧的形状；
+  // 等待头显姿态有效的面板(slot.away)隐藏着待命，页面画着，返回 null
+  private show(slot: Slot, surface: Surface, info: PanelInfo, list: readonly PanelInfo[], shown: ReadonlySet<string>): StageShape | null {
+    const { board } = this.deps;
+    surface.setStandby(slot.away);
+    slot.standby = slot.away;
     this.size(slot, surface, info);
-    let pose = recordOf(board.layout, info.id)?.pose ?? null;
-    if (pose !== slot.placed || !slot.visible) {
-      if (slot.visible ? pose === null : needsArrange(board.settings.options.recenter, pose, head)) {
-        const others: Vec3[] = [];
-        for (const p of list) {
-          const other = p.id !== info.id && shown.has(p.id) && anchorOf(board.layout, p.id) === 'world' ? recordOf(board.layout, p.id)?.pose : null;
-          if (other) others.push(position(other));
-        }
-        const arranged = arrange(head, info.spawn, others);
-        board.change(layout => place(layout, info.id, arranged));
-        pose = recordOf(board.layout, info.id)?.pose ?? arranged;
-      }
-      if (pose) surface.setPose(pose);
-      slot.placed = pose;
+    if (slot.away) {
+      this.paint(slot, true);
+      return null;
+    }
+    const recorded = recordOf(board.layout, info.id)?.pose ?? null;
+    if (recorded !== slot.placed || !slot.visible) {
+      const pose = this.unplaced(slot) ? this.bringFront(info, list, shown) : recorded;
+      // 显示着的面板须重新摆放而头显姿态无效：停留于当前位置，姿态有效后再摆放
+      const target = pose ?? surface.pose;
+      if (target) surface.setPose(target);
+      if (pose) slot.placed = pose;
     }
     if (!slot.visible) {
       surface.setShown(true);

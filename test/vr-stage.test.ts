@@ -131,6 +131,76 @@ test('显示时的摆放：只拉回不在面前的(默认)、每次重排、不
   }
 });
 
+test('显示时头显姿态无效：须摆放的面板隐藏着待命(页面画着，状态里 visible 为假，不记位置)，姿态有效后按头显位置摆放并显示；无须摆放的立即显示', t => {
+  const kept = at(0.3, 1.2, -0.7);
+  for (const [recenter, pose, waits] of [['never', kept, false], ['never', null, true], ['away', kept, true], ['always', kept, true]] as const) {
+    const rig = new Rig(t, { list: [CLOCK], follow: false, settings: settingsWith({ recenter }), layout: pinned({ 'a.clock': { pose } }) });
+    rig.prepare = vr => { vr.losePose(0); };         // 头显尚未追踪
+    const label = `${recenter} ${pose ? '有位置' : '没有位置'}`;
+    rig.session.start();
+    rig.frame(4);
+    assert.deepEqual([rig.panel('a.clock').visible, rig.page('a.clock').painting, rig.views()], [!waits, true, [`a.clock true ${!waits}`]], label);
+    assert.deepEqual([rig.control.layout.panels['a.clock']?.pose, rig.status.at(-1)], [pose, waits ? 'ok 0' : 'ok 1'], label);
+    rig.setHead(at(0, 1.5, 0.2));
+    rig.frame(3);
+    assert.deepEqual([rig.panel('a.clock').visible, rig.views()], [true, ['a.clock true true']], label);
+    // 记录的位置仍在面前时(away)位置不变，其余按头显位置重新放置
+    near(rig.panel('a.clock').pose, pose && recenter !== 'always' ? pose : arrange(at(0, 1.5, 0.2), 'front', []), EPS);
+    rig.session.stop();
+    t.mock.restoreAll();
+    t.mock.timers.reset();
+  }
+});
+
+test('等待头显姿态有效的面板被收起：页面停画，姿态有效后不显示；恢复后显示', t => {
+  const rig = connected(t, { list: [KB] });
+  rig.vr.losePose(0);
+  rig.tap('toggle');
+  rig.frame(2);
+  assert.deepEqual([rig.panel().visible, rig.page().painting, rig.views()], [false, true, ['a.kb true false']]);
+  void rig.remote.toggleAll(WHO);
+  rig.frame(2);
+  rig.setHead(HEAD);
+  rig.frame(2);
+  assert.deepEqual([rig.panel().visible, rig.page().painting, rig.panels.stowed], [false, false, true]);
+  void rig.remote.toggleAll(WHO);
+  rig.frame(3);
+  assert.equal(rig.panel().visible, true);
+  near(rig.panel().pose, arrange(HEAD, 'low', []), EPS);
+  rig.session.stop();
+});
+
+test('显示着的面板在头显姿态无效期间到面前、从左手换到空间：停留于当前位置，姿态有效后再放到面前', t => {
+  const rig = shown(t, { list: [CLOCK] });
+  const where = rig.panel('a.clock').pose;
+  const moved = turned(0, 1.6, 0);
+  rig.setHead(moved);
+  rig.vr.losePose(0);
+  void rig.remote.summon(WHO);
+  rig.frame(3);
+  assert.deepEqual([rig.panel('a.clock').visible, rig.views()], [true, ['a.clock true true']]);
+  near(rig.panel('a.clock').pose, where, EPS);
+  rig.setHead(moved);
+  rig.frame(3);
+  near(rig.panel('a.clock').pose, arrange(moved, 'front', []), EPS);
+
+  rig.hand('left', LEFT_UP);
+  void rig.remote.set(WHO, 'a.clock', { anchor: 'left', glance: false });
+  rig.frame(3);
+  const held = rig.where('a.clock');
+  rig.vr.losePose(0);
+  void rig.remote.set(WHO, 'a.clock', { anchor: 'world' });
+  rig.frame(3);
+  rig.hand('left', shifted(LEFT_UP, 0.3, 0, 0));    // 固定于空间，不随左手移动
+  rig.frame(3);
+  assert.equal(rig.panel('a.clock').visible, true);
+  near(rig.where('a.clock'), held, EPS);
+  rig.setHead(HEAD);
+  rig.frame(3);
+  near(rig.panel('a.clock').pose, arrange(HEAD, 'front', []), EPS);
+  rig.session.stop();
+});
+
 test('布局中的宽度和位置变化后，悬浮层随之更新：改宽度、重置、到面前', t => {
   const rig = shown(t);
   void rig.remote.set(WHO, 'a.clock', { meters: 0.5 });

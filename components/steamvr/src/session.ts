@@ -242,7 +242,7 @@ export class Session {
       const head = vr.pose('head');
       const hands = [this.locate(vr, left, dt), this.locate(vr, right, dt)] as const;
       const mounts: Mounts = { head: head.valid ? { pose: head.mat } : null, left: hands[0].mount, right: hands[1].mount };
-      const shapes = stage.reconcile(head.mat, mounts);
+      const shapes = stage.reconcile(mounts);
       const { options } = board.settings;
       const panel = this.deps.padPanel();
       if (panel) this.padSeen = true;

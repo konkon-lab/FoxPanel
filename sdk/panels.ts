@@ -14,7 +14,7 @@ export interface PanelView {
   // 打开着；被总开关收起着的也算。面板用自己的收起按钮(ctx.panel.hide)收起后是 false，通过总开关显示面板时(toggleAll)一并恢复
   open: boolean;
   // 这一刻在显示：打开着、没被总开关收起、显示方连着、没超过同时显示的上限；附着在头显或手上的还要那个设备在，
-  // 抬手才显示的还要正面朝向眼睛
+  // 抬手才显示的还要正面朝向眼睛；留在空间里的面板显示时须放到面前的(见 DisplayOptions.recenter)，还要头显的位置可用
   visible: boolean;
   pinned: boolean;                 // 常显：总开关不收起它
   locked: boolean;                 // 锁定：不能抓、不能缩放，点击照常
