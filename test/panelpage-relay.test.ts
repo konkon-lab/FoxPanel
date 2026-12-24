@@ -8,7 +8,7 @@ import { createRelay, type RelayApi } from '../src/panel/relay.ts';
 // 模拟 window.fox：记录订阅和调用；push 模拟宿主推送状态(每次均为新对象)和生效提供方的组件 id
 interface Rig {
   relay: PageRelayService;
-  used: [string, boolean][];
+  used: string[];
   called: unknown[][];                              // 交给宿主的调用，连同传进来的全部参数
   failures: string[];                               // 传给 failed 的内容(「操作: 错误」)
   refuse: Set<string>;                              // 宿主拒绝的服务名
@@ -30,8 +30,8 @@ function rig(): Rig {
     },
   };
   const fox: RelayApi = {
-    relayUse: (name, on) => {
-      used.push([name, on]);
+    relayUse: name => {
+      used.push(name);
       return refuse.has(name) ? Promise.reject(new Error(`不允许调用 relay:use`)) : Promise.resolve();
     },
     relayCall: (...all) => {
@@ -53,7 +53,7 @@ test('页面的远程服务：同一个名字只向宿主订阅一次，这一�
   const r = rig();
   const a = r.relay.use('keyboard');
   const b = r.relay.use('keyboard');
-  assert.deepEqual(r.used, [['keyboard', true]]);
+  assert.deepEqual(r.used, ['keyboard']);
   assert.deepEqual([a.state, b.state], [null, null]);
   r.push('keyboard', keyboard({ text: 'x' }));
   assert.equal(a.state?.text, 'x');
@@ -199,7 +199,7 @@ test('页面的远程服务：交给宿主的调用不含等待时间', async ()
   assert.equal(await remote.call('insert', 'y'), 'done insert');
   remote.tell('insert', 'x');
   assert.deepEqual(r.called, [['keyboard', 'insert', ['y'], true], ['keyboard', 'insert', ['x'], false]]);
-  assert.deepEqual(r.used, [['keyboard', true]]);
+  assert.deepEqual(r.used, ['keyboard']);
 });
 
 // 类型：页面里的 ctx.relay 只有 use(名字)，不收选项

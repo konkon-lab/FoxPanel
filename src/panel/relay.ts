@@ -72,7 +72,7 @@ export function createRelay(fox: RelayApi, failed: (what: string, e: unknown) =>
       tell: (method, args) => { fox.relayCall(name, method, args, false).catch((e: unknown) => failed(`relay ${name}.${method}`, e)); },
     };
     remotes.set(name, { core, apply });
-    fox.relayUse(name, true).catch((e: unknown) => failed(`relay ${name}`, e));
+    fox.relayUse(name).catch((e: unknown) => failed(`relay ${name}`, e));
     return core;
   };
 

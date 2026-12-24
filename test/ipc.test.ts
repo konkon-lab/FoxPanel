@@ -272,7 +272,7 @@ test('远程服务：媒体页面、面板页面仅能订阅、调用自身组�
   // 订阅和调用各试一次；两个通道的结果要一样
   const both = (sender: number, name: unknown): boolean => {
     got.length = 0;
-    const tried = [[IPC.relayUse, [name, true]], [IPC.relayCall, [name, 'act', [{ kind: 'send' }], false]]] as const;
+    const tried = [[IPC.relayUse, [name]], [IPC.relayCall, [name, 'act', [{ kind: 'send' }], false]]] as const;
     const passed = tried.map(([channel, args]) => {
       try {
         r.fire(channel, sender, [...args]);
@@ -283,7 +283,7 @@ test('远程服务：媒体页面、面板页面仅能订阅、调用自身组�
       }
     });
     assert.equal(passed[0], passed[1]);
-    assert.deepEqual(got, passed[0] ? [[sender, name, true], [sender, name, 'act', [{ kind: 'send' }], false]] : []);
+    assert.deepEqual(got, passed[0] ? [[sender, name], [sender, name, 'act', [{ kind: 'send' }], false]] : []);
     return passed[0] === true;
   };
   assert.deepEqual([both(SHELL, SHELL_REMOTE), both(SHELL, REMOTE.media), both(SHELL, 'panels')], [true, false, false]);
@@ -307,7 +307,7 @@ test('远程服务：媒体页面、面板页面仅能订阅、调用自身组�
   r.senders.addPanel(SHELL, SHELL_ID, [SHELL_ID], [REMOTE.media]);
   assert.deepEqual([both(SHELL, SHELL_REMOTE), both(SHELL, REMOTE.media)], [false, true]);
   // 不是主框架发的不处理
-  assert.throws(() => r.fire(IPC.relayUse, SHELL, [REMOTE.media, true], true), /不允许调用/);
+  assert.throws(() => r.fire(IPC.relayUse, SHELL, [REMOTE.media], true), /不允许调用/);
   // 不核对的通道：第一个参数不视为服务名
   r.ipc.handle('other', only('panel'), (_e, name) => got.push([name]));
   got.length = 0;
@@ -359,7 +359,7 @@ test('画布页面：能取计划和外观、用自己组件的数据、日志�
   const channelOf = (name: Name): string => ({ ...IPC, ...PAGE_IPC } as Record<string, string>)[name] ?? '';
   for (const name of names) r.ipc.handle(channelOf(name), POLICY[name], (_e, ...args) => got.push([name, ...args]));
   const args: Partial<Record<Name, unknown[]>> = {
-    relayUse: [REMOTE.canvas, true], relayCall: [REMOTE.canvas, 'act', [], false], busListen: [`${OWN.canvas}/sheet`, true],
+    relayUse: [REMOTE.canvas], relayCall: [REMOTE.canvas, 'act', [], false], busListen: [`${OWN.canvas}/sheet`, true],
     storageCall: [OWN.canvas, { op: 'get', key: 'k' }], busSend: [`${OWN.canvas}/drawn`, 1], logWrite: [OWN.canvas, 'hi'],
   };
   const passes = (name: Name, list: unknown[] = args[name] ?? []): boolean => {
@@ -383,7 +383,7 @@ test('画布页面：能取计划和外观、用自己组件的数据、日志�
   assert.deepEqual([
     passes('storageCall', [OWN.panel, { op: 'get', key: 'k' }]), passes('logWrite', [OWN.media, 'x']),
     passes('busSend', [`${OWN.panel}/x`, 1]), passes('busListen', [`${OWN.media}/pcm`, true]), passes('busListen', ['core/component-removed', true]),
-    passes('relayUse', [REMOTE.panel, true]), passes('relayCall', [SHELL_REMOTE, 'act', [], false]),
+    passes('relayUse', [REMOTE.panel]), passes('relayCall', [SHELL_REMOTE, 'act', [], false]),
   ], [false, false, false, false, true, false, false]);
   assert.deepEqual(r.warnings, [
     `warn: ipc ${IPC.storageCall} refused: component id is not loaded on the canvas page`,

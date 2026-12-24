@@ -271,7 +271,7 @@ test('登记：同名提供者中生效的以 serving 为准；serving 给出的
   assert.equal(user.posted.length, before);
 });
 
-test('状态：仅发给订阅该服务名的进程和页面；后订阅者在订阅时收到当前状态；退订后不再收到', () => {
+test('状态：仅发给订阅该服务名的进程和页面；后订阅者在订阅时收到当前状态；进程退订后收不到', () => {
   const r = rig();
   const ime = fakeHost('a.ime', 'a.clock');
   const early = fakeHost('a.user');
@@ -279,13 +279,13 @@ test('状态：仅发给订阅该服务名的进程和页面；后订阅者在�
   const never = fakeHost('a.user');
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, early);
   r.relay.message({ t: 'rvUse', name: 'clock', on: true }, never);
-  assert.equal(r.fire(IPC.relayUse, SHELL, 'keyboard', true), undefined);
+  assert.equal(r.fire(IPC.relayUse, SHELL, 'keyboard'), undefined);
   assert.deepEqual([early.states('keyboard'), r.pageStates], [[null], [[SHELL, 'keyboard', null]]]);
   serve(r, ime, 'a.ime', 'keyboard', { text: 'a' });
   r.relay.message({ t: 'rvState', component: 'a.ime', name: 'keyboard', state: { text: 'ab' } }, ime);
   // 晚来的进程和页面：订阅时各补一份当前的
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, late);
-  r.fire(IPC.relayUse, MEDIA, 'keyboard', true);
+  r.fire(IPC.relayUse, MEDIA, 'keyboard');
   r.relay.message({ t: 'rvState', component: 'a.ime', name: 'keyboard', state: { text: 'abc' } }, ime);
   // 早来的：登记上时收到一份(提供方有了，状态还是 null)，之后每次发布一份
   assert.deepEqual(early.states('keyboard'), [null, null, { text: 'a' }, { text: 'ab' }, { text: 'abc' }]);
@@ -297,14 +297,11 @@ test('状态：仅发给订阅该服务名的进程和页面；后订阅者在�
   serve(r, ime, 'a.clock', 'clock', '12:00');
   assert.deepEqual([never.states('clock'), early.states('clock'), late.states('clock')], [[null, null, '12:00'], [], []]);
   assert.equal(r.pageStates.filter(([, name]) => name === 'clock').length, 0);
-  // 退订：进程和页面都收不到
+  // 退订的进程收不到
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: false }, early);
-  r.fire(IPC.relayUse, SHELL, 'keyboard', false);
-  const pages = r.pageStates.length;
   r.relay.message({ t: 'rvState', component: 'a.ime', name: 'keyboard', state: { text: '' } }, ime);
   assert.equal(early.states('keyboard').length, 5);
   assert.deepEqual(late.states('keyboard').at(-1), { text: '' });
-  assert.deepEqual(r.pageStates.slice(pages), [[MEDIA, 'keyboard', { text: '' }]]);
 });
 
 test('页面：该页面的组件无法访问清单中未声明的远程服务；主窗口和没登记的窗口都用不了；页面关了、换了加载列表后不给它发', async () => {
@@ -313,12 +310,12 @@ test('页面：该页面的组件无法访问清单中未声明的远程服务�
   serve(r, host, 'a.ime', 'keyboard', { text: 'k' });
   serve(r, host, 'a.clock', 'clock', '12:00');
   // 面板页面的组件只写了 keyboard：订阅和调用 clock 都被拒，clock 的提供方收不到调用
-  assert.throws(() => r.fire(IPC.relayUse, SHELL, 'clock', true), /不允许调用/);
+  assert.throws(() => r.fire(IPC.relayUse, SHELL, 'clock'), /不允许调用/);
   assert.throws(() => r.fire(IPC.relayCall, SHELL, 'clock', 'set', ['13:00'], true), /不允许调用/);
   assert.throws(() => r.fire(IPC.relayCall, SHELL, 'clock', 'set', ['13:00'], false), /不允许调用/);
   // 名字不是字符串、主窗口、没登记的窗口
-  assert.throws(() => r.fire(IPC.relayUse, SHELL, ['keyboard'], true), /不允许调用/);
-  assert.throws(() => r.fire(IPC.relayUse, WINDOW, 'keyboard', true), /不允许调用/);
+  assert.throws(() => r.fire(IPC.relayUse, SHELL, ['keyboard']), /不允许调用/);
+  assert.throws(() => r.fire(IPC.relayUse, WINDOW, 'keyboard'), /不允许调用/);
   assert.throws(() => r.fire(IPC.relayCall, WINDOW, 'keyboard', 'act', [], false), /不允许调用/);
   assert.throws(() => r.fire(IPC.relayCall, 9, 'keyboard', 'act', [], false), /不允许调用/);
   assert.deepEqual([host.invokes(), r.pageStates], [[], []]);
@@ -330,8 +327,8 @@ test('页面：该页面的组件无法访问清单中未声明的远程服务�
     `warn : ipc ${IPC.relayCall} refused: sender unknown is not allowed`,
   ]);
   // 媒体页面的组件写了 clock：能订阅、能调
-  r.fire(IPC.relayUse, MEDIA, 'clock', true);
-  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
+  r.fire(IPC.relayUse, MEDIA, 'clock');
+  r.fire(IPC.relayUse, SHELL, 'keyboard');
   assert.deepEqual(r.pageStates, [[MEDIA, 'clock', '12:00'], [SHELL, 'keyboard', { text: 'k' }]]);
   const asked = r.fire(IPC.relayCall, MEDIA, 'clock', 'set', ['13:00'], true);
   const sent = host.invokes().at(-1);
@@ -524,7 +521,7 @@ test('提供方进程退出：状态变 null 并通知订阅方，等它回结�
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, user);
   r.relay.message({ t: 'rvUse', name: 'clock', on: true }, user);
   r.relay.message({ t: 'rvUse', name: 'clock', on: true }, ime);
-  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
+  r.fire(IPC.relayUse, SHELL, 'keyboard');
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 1, name: 'keyboard', method: 'slow', args: [] }, user);
   r.relay.message({ t: 'rvCall', component: 'a.user', req: 2, name: 'clock', method: 'slow', args: [] }, user);
   const fromPage = r.fire(IPC.relayCall, SHELL, 'keyboard', 'slow', [], true) as Promise<unknown>;
@@ -590,7 +587,7 @@ test('面板页面发的调用：调用者附带面板 id 和 panel；无权访�
   const ime = fakeHost('a.ime');
   serve(r, ime, 'a.ime', 'keyboard', { text: '' });
   // 订阅：当前状态发给这一页
-  await r.fire(IPC.relayUse, PANEL, 'keyboard', true);
+  await r.fire(IPC.relayUse, PANEL, 'keyboard');
   assert.deepEqual(r.pageStates, [[PANEL, 'keyboard', { text: '' }]]);
   // 不等结果和等结果的调用
   assert.equal(r.fire(IPC.relayCall, PANEL, 'keyboard', 'act', [{ kind: 'send' }], false), undefined);
@@ -602,7 +599,7 @@ test('面板页面发的调用：调用者附带面板 id 和 panel；无权访�
   assert.equal(await waited, 2);
   // 这一页的组件没写的名字
   assert.throws(() => r.fire(IPC.relayCall, PANEL, 'clock', 'now', [], false), /不允许调用/);
-  assert.throws(() => r.fire(IPC.relayUse, PANEL, 'clock', true), /不允许调用/);
+  assert.throws(() => r.fire(IPC.relayUse, PANEL, 'clock'), /不允许调用/);
   // 面板计划变更、无权访问后：此后的状态不再发给它
   r.senders.addPanel(PANEL, 'a.kb', ['a.kb'], []);
   r.relay.message({ t: 'rvState', component: 'a.ime', name: 'keyboard', state: { text: 'x' } }, ime);
@@ -615,7 +612,7 @@ test('画布页面发的调用：调用者附带打开它的组件 id 和 canvas
   r.senders.addCanvas(SHEET, 'a.snap', ['clock']);
   const clock = fakeHost('a.clock');
   serve(r, clock, 'a.clock', 'clock', { now: 1 });
-  await r.fire(IPC.relayUse, SHEET, 'clock', true);
+  await r.fire(IPC.relayUse, SHEET, 'clock');
   assert.deepEqual(r.pageStates, [[SHEET, 'clock', { now: 1 }]]);
   assert.equal(r.fire(IPC.relayCall, SHEET, 'clock', 'tick', [1], false), undefined);
   const waited = r.fire(IPC.relayCall, SHEET, 'clock', 'now', [], true) as Promise<unknown>;
@@ -626,7 +623,7 @@ test('画布页面发的调用：调用者附带打开它的组件 id 和 canvas
   assert.equal(await waited, 9);
   // 这个组件没写的名字
   assert.throws(() => r.fire(IPC.relayCall, SHEET, 'keyboard', 'act', [], false), /不允许调用/);
-  assert.throws(() => r.fire(IPC.relayUse, SHEET, 'keyboard', true), /不允许调用/);
+  assert.throws(() => r.fire(IPC.relayUse, SHEET, 'keyboard'), /不允许调用/);
 });
 
 test('核心代页面发出的调用(tell)：不等结果，附带给定的调用者；无提供方时丢弃，方法名和参数仍予检查', () => {
@@ -703,7 +700,7 @@ test('连着发布：提供方每发布一次，订阅全部提供方的进程�
   serve(r, b, 'b.ime', 'keyboard', { n: 0 });
   r.relay.message({ t: 'rvEvery', name: 'keyboard', on: true }, all);
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, single);
-  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
+  r.fire(IPC.relayUse, SHELL, 'keyboard');
   const at = { lists: lists(all, 'keyboard').length, states: single.states('keyboard').length, pages: r.pageStates.length };
   // 生效的提供者连续发布八次，第三次内容与第二次相同
   const seqs = [1, 2, 2, 3, 4, 5, 6, 7];
@@ -771,10 +768,9 @@ test('全部提供者都用的名字：登记均生效，停用的转为待命�
   assert.deepEqual(user.replies, [[1, null, 'keyboard 的提供方全部都用，调用须指定提供方']]);
   await assert.rejects(async () => r.fire(IPC.relayCall, SHELL, 'keyboard', 'act', [], true), /^Error: keyboard 的提供方全部都用，调用须指定提供方$/);
   assert.deepEqual([a.invokes().length, b.invokes().length], [1, 1]);
-  // 页面订阅：状态一直是 null，写警告；退订不写
-  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
-  r.fire(IPC.relayUse, MEDIA, 'keyboard', true);
-  r.fire(IPC.relayUse, SHELL, 'keyboard', false);
+  // 页面订阅：状态一直是 null，写警告
+  r.fire(IPC.relayUse, SHELL, 'keyboard');
+  r.fire(IPC.relayUse, MEDIA, 'keyboard');
   assert.deepEqual([r.pageStates, r.pageWho], [[[SHELL, 'keyboard', null], [MEDIA, 'keyboard', null]], [null, null]]);
   assert.deepEqual(r.logs, [
     'warn a.user: call to keyboard refused: all its providers are used, the call must name one',
@@ -1048,7 +1044,7 @@ test('生效的提供方是谁：和状态一起发给订阅的进程和页面�
   const b = fakeHost('b.ime');
   const user = fakeHost('a.user');
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, user);
-  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
+  r.fire(IPC.relayUse, SHELL, 'keyboard');
   assert.deepEqual(user.seen('keyboard'), [[null, null]]);
   // 排在后面的登记了、排最前的没登记：没有生效的提供方，不发
   r.relay.message({ t: 'rvServe', component: 'b.ime', name: 'keyboard' }, b);
@@ -1074,7 +1070,7 @@ test('生效的提供方是谁：和状态一起发给订阅的进程和页面�
   assert.deepEqual(r.pageWho, [null, 'a.ime', 'a.ime', 'a.ime', 'b.ime', null, 'a.ime']);
   const late = fakeHost('a.user');
   r.relay.message({ t: 'rvUse', name: 'keyboard', on: true }, late);
-  r.fire(IPC.relayUse, MEDIA, 'keyboard', true);
+  r.fire(IPC.relayUse, MEDIA, 'keyboard');
   assert.deepEqual([late.seen('keyboard'), r.pageStates.at(-1), r.pageWho.at(-1)], [[[{}, 'a.ime']], [MEDIA, 'keyboard', {}], 'a.ime']);
 });
 
@@ -1084,9 +1080,9 @@ test('页面：重新加载时清除它的订阅，别的页面的订阅保留�
   serve(r, host, 'a.clock', 'clock', 1);
   serve(r, host, 'a.ime', 'keyboard', 'k1');
   const publish = (component: string, name: string, state: unknown): void => r.relay.message({ t: 'rvState', component, name, state }, host);
-  r.fire(IPC.relayUse, MEDIA, 'clock', true);
-  r.fire(IPC.relayUse, MEDIA, 'keyboard', true);
-  r.fire(IPC.relayUse, SHELL, 'keyboard', true);
+  r.fire(IPC.relayUse, MEDIA, 'clock');
+  r.fire(IPC.relayUse, MEDIA, 'keyboard');
+  r.fire(IPC.relayUse, SHELL, 'keyboard');
   r.pageStates.length = 0;
   // 以不含 clock 的计划重新登记，重载尚未开始：clock 不发给它
   r.senders.addMedia(MEDIA, ['a.asr'], ['keyboard']);
@@ -1100,7 +1096,7 @@ test('页面：重新加载时清除它的订阅，别的页面的订阅保留�
   r.relay.sync();
   assert.deepEqual(r.pageStates, [[SHELL, 'keyboard', 'k2']]);
   // 加载后的页面只订阅 clock：收到当前状态和之后的发布，未订阅的 keyboard 不发
-  r.fire(IPC.relayUse, MEDIA, 'clock', true);
+  r.fire(IPC.relayUse, MEDIA, 'clock');
   publish('a.clock', 'clock', 4);
   publish('a.ime', 'keyboard', 'k3');
   assert.deepEqual(r.pageStates.slice(1), [[MEDIA, 'clock', 3], [MEDIA, 'clock', 4], [SHELL, 'keyboard', 'k3']]);

@@ -390,24 +390,20 @@ export class ServiceRelay {
     }
   }
 
-  // 页面订阅 / 退订 name 的状态；订阅时把当前的状态和生效的提供方发给它。
+  // 页面订阅 name 的状态，随即把当前的状态和生效的提供方发给它；订阅在 forgetPage 里清除。
   // 全部提供者都用的名字对页面一直是 null，订阅时写警告
-  private pageUse(id: number, name: string, on: boolean): void {
-    if (on) {
-      if (this.deps.isEvery(name)) this.warn(`a page uses ${name}, but all its providers are used: its state stays null there`, ownerOf(this.deps.senders.get(id)));
-      const users = this.pageUsers.get(name) ?? new Set();
-      this.pageUsers.set(name, users.add(id));
-      this.deps.toPage(id, name, this.state(name), this.provider(name));
-    } else {
-      this.pageUsers.get(name)?.delete(id);
-    }
+  private pageUse(id: number, name: string): void {
+    if (this.deps.isEvery(name)) this.warn(`a page uses ${name}, but all its providers are used: its state stays null there`, ownerOf(this.deps.senders.get(id)));
+    const users = this.pageUsers.get(name) ?? new Set();
+    this.pageUsers.set(name, users.add(id));
+    this.deps.toPage(id, name, this.state(name), this.provider(name));
   }
 
   // 页面一侧的通道经 ipc 注册(谁能调见 POLICY)；服务名不在这一页够得着的远程服务里的调用，到这里之前已经被拒。
   // 页面发的调用只交给生效的提供方，等结果的按 CALL_MS 等
   registerIpc(ipc: Ipc): void {
-    ipc.handle(IPC.relayUse, POLICY.relayUse, (e, name, on) => {
-      if (typeof name === 'string') this.pageUse(e.sender.id, name, on === true);
+    ipc.handle(IPC.relayUse, POLICY.relayUse, (e, name) => {
+      if (typeof name === 'string') this.pageUse(e.sender.id, name);
     });
     ipc.handle(IPC.relayCall, POLICY.relayCall, (e, name, method, args, wait) => {
       const info = this.deps.senders.get(e.sender.id);

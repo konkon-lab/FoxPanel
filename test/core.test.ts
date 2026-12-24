@@ -90,7 +90,7 @@ test('远程服务：状态和生效的提供方按页面的登记发给订阅�
   await r.start();
   say(r, { t: 'rvServe', component: SVC, name: 'svc' });
   say(r, { t: 'rvState', component: SVC, name: 'svc', state: { on: true } });
-  await r.invoke(MEDIA, IPC.relayUse, 'svc', true);
+  await r.invoke(MEDIA, IPC.relayUse, 'svc');
   assert.deepEqual(r.toPages, [[MEDIA, IPC.relayEvent, 'svc', { on: true }, SVC]]);
 });
 

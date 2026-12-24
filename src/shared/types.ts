@@ -163,7 +163,7 @@ export interface PageApi {
   busListen(channel: string, on: boolean): void;        // 登记 / 取消登记一个频道(这一页某个组件的频道，或核心的 core/ 频道)；登记了的才送到这一页
   onBus(fn: (channel: string, data: unknown) => void): void;
   logWrite(source: string, text: string, level?: LogLevel): void;   // source 要是这一页加载的组件
-  relayUse(name: string, on: boolean): Promise<void>;   // 订阅 / 退订一个远程服务的状态；当前状态和之后的变化都经 onRelay 送来
+  relayUse(name: string): Promise<void>;   // 订阅一个远程服务的状态；当前状态和之后的变化都经 onRelay 送来
   // state 是生效的提供方的状态(没有提供方、它还没发布过时 null)，provider 是它的组件 id(没有生效的提供方时 null)
   onRelay(fn: (name: string, state: unknown, provider: string | null) => void): void;
   // 调用远程服务的一个方法。wait 为 true 时等待结果；为 false 时提交至核心后立即返回

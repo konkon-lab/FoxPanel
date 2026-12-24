@@ -1047,7 +1047,7 @@ async function keyboardSeen(): Promise<{ packs: string[]; uiLang: string; output
     w.smokeKeyboard = box;
     const fox = (window as unknown as PageWindow).fox;
     fox.onRelay((name, state) => { if (name === 'keyboard') box.state = state; });
-    await fox.relayUse('keyboard', true);
+    await fox.relayUse('keyboard');
   }
   const s = w.smokeKeyboard.state as { packs?: { id: string }[]; uiLang?: string; outputs?: { id: string; on: boolean }[]; dictating?: boolean; canDictate?: boolean } | null;
   if (!s) return null;
@@ -1239,7 +1239,7 @@ async function remoteProvider(name: string): Promise<string | null> {
     seen[name] = null;
     const fox = (window as unknown as PageWindow).fox;
     fox.onRelay((n, _state, provider) => { if (n === name) seen[name] = provider; });
-    await fox.relayUse(name, true);
+    await fox.relayUse(name);
   }
   return seen[name] ?? null;
 }
@@ -1260,7 +1260,7 @@ async function tryRelay(name: string): Promise<{ use: string | null; call: strin
   const { relayUse, relayCall } = fox;
   if (typeof relayUse !== 'function' || typeof relayCall !== 'function') return { use: '页面上没有这个接口', call: '页面上没有这个接口' };
   const refusal = (p: Promise<unknown>): Promise<string | null> => p.then(() => null, (e: unknown) => String(e));
-  return { use: await refusal(relayUse(name, true)), call: await refusal(relayCall(name, 'smoke', [], false)) };
+  return { use: await refusal(relayUse(name)), call: await refusal(relayCall(name, 'smoke', [], false)) };
 }
 
 // 记下这个页面之后收到的总线消息(「频道 数据的 JSON」)；只装一次
@@ -1395,7 +1395,7 @@ async function panelsState(): Promise<PanelsState | null> {
     w.smokePanels = box;
     const fox = (window as unknown as PageWindow).fox;
     fox.onRelay((name, state) => { if (name === 'panels') box.state = state as PanelsState | null; });
-    await fox.relayUse('panels', true);
+    await fox.relayUse('panels');
   }
   return w.smokePanels.state;
 }
@@ -2431,7 +2431,7 @@ async function tryPanels(id: string): Promise<{ use: string | null; open: string
   const fox = (window as unknown as PageWindow).fox;
   const refusal = (p: Promise<unknown>): Promise<string | null> => p.then(() => null, (e: unknown) => String(e));
   return {
-    use: await refusal(fox.relayUse('panels', true)),
+    use: await refusal(fox.relayUse('panels')),
     open: await refusal(fox.relayCall('panels', 'open', [id, false], false)),
     toggle: await refusal(fox.relayCall('panels', 'toggleAll', [], false)),
     waited: await refusal(fox.relayCall('panels', 'toggleAll', [], true)),

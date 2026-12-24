@@ -14,7 +14,7 @@ import { withGlobals } from './page-globals.ts';
 interface Rig {
   relay: PageContext['relay'];
   panel: { visible: boolean; pieced: boolean };   // 面板的状态(响应式)
-  used: [string, boolean][];
+  used: string[];
   called: [string, string, unknown[], boolean][];
   events: unknown[][];                     // 页面部分发的事件(名字和参数)
   failures: string[];
@@ -36,8 +36,8 @@ function rig(t: TestContext, answer?: unknown): Rig {
   const listeners: Parameters<RelayApi['onRelay']>[0][] = [];
   let loaded: LoadedComponent | null = null;
   const fox: RelayApi = {
-    relayUse: (name, on) => {
-      used.push([name, on]);
+    relayUse: name => {
+      used.push(name);
       return Promise.resolve();
     },
     relayCall: (name, method, args, wait) => {
@@ -81,7 +81,7 @@ const EN = { ...EMPTY_KEYBOARD.pack, id: 'test.en', short: 'EN', lang: 'en', mod
 test('输入法的页面部分：订阅远程服务 keyboard 并提供 kb；状态到之前是空状态', async t => {
   const r = rig(t);
   const kb = await r.load();
-  assert.deepEqual(r.used, [['keyboard', true]]);
+  assert.deepEqual(r.used, ['keyboard']);
   assert.ok(isReactive(kb.state));
   assert.deepEqual(JSON.parse(JSON.stringify(kb.state)), JSON.parse(JSON.stringify(EMPTY_KEYBOARD)));
   assert.equal(kb.state.status, 'deploying');
@@ -167,7 +167,7 @@ test('输入法的页面部分：页面已有键盘状态时，加载后直接�
   assert.equal(remote.state?.text, 'x');
   const kb = await r.load();
   assert.deepEqual([kb.state.status, kb.state.text], ['ready', 'x']);
-  assert.deepEqual(r.used, [['keyboard', true]]);
+  assert.deepEqual(r.used, ['keyboard']);
 });
 
 test('输入法的页面部分：每次收到状态时发出 kb/change(附带 kb 的状态)，翻页时发出 kb/page', async t => {
