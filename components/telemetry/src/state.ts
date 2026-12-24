@@ -2,7 +2,7 @@
 
 import { isObject } from '../../_shared/util.ts';
 
-export const DEFAULT_HEARTBEAT_MINUTES = 10;   // 默认的心跳间隔(分钟)
+export const DEFAULT_HEARTBEAT_MINUTES = 10;   // 心跳的初始间隔(分钟)，接收端给出间隔之前使用
 
 // 心跳间隔(分钟)的收窄：1 至 15 的整数，其他值为 null
 export function heartbeatMinutes(value: unknown): number | null {

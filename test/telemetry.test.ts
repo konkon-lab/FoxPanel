@@ -89,7 +89,7 @@ test('发送一条心跳：通过 SDK 发送一个事件；接收端未接受时
   });
   const beat: Beat = { device: 'd', session: 's', app: '1.2.3' };
   const send = () => postBeat(URL, beat, 'heartbeat', { measured: false }, new AbortController().signal);
-  assert.equal(await send(), 10);
+  assert.equal(await send(), null);
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.url, URL);
   assert.equal(calls[0]?.init.method, 'POST');
@@ -107,7 +107,7 @@ test('发送一条心跳：通过 SDK 发送一个事件；接收端未接受时
   }
   for (const invalid of [0, -1, 16, 2.5, null, '1', true, {}]) {
     receipt['heartbeatMinutes'] = invalid;
-    assert.equal(await send(), 10);
+    assert.equal(await send(), null);
   }
   receipt = { deviceId: 'other', sessionId: 'native' };
   await assert.rejects(send(), /event not accepted/);
@@ -279,6 +279,26 @@ test('启动和心跳回执调整下次间隔，环境回执和卸载后到达�
   t.mock.timers.tick(20 * 60_000);
   assert.equal(beats, 2);
   assert.equal(r.states.at(-1)?.heartbeatMinutes, 12);
+});
+
+test('心跳的回执没有给出有效间隔、或发送失败时，沿用当前间隔', async t => {
+  fakeTimers(t);
+  const receipts: (number | null | Error)[] = [null, new Error('offline'), 5];
+  let beats = 0;
+  const r = await rig({ post: (_url, _beat, name) => {
+    if (name !== 'heartbeat') return Promise.resolve(name === 'app_start' ? 3 : null);
+    const next = receipts[beats++] ?? null;
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+  } });
+  for (const expected of [3, 3, 5]) {
+    t.mock.timers.tick(3 * 60_000);
+    await r.settle();
+    assert.equal(r.states.at(-1)?.heartbeatMinutes, expected);
+  }
+  assert.equal(beats, 3);
+  // 间隔没有变化时不重新发布状态：初始、3 分钟、5 分钟各一份
+  assert.deepEqual(r.states.map(s => s.heartbeatMinutes), [10, 3, 5]);
+  await r.dispose();
 });
 
 test('遥测组件：发送失败时仅记录一行日志，心跳不补发', async t => {

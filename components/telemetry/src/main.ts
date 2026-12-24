@@ -53,29 +53,35 @@ export function telemetry(deps: TelemetryDeps): { name: string; apply(ctx: MainC
       const begin = (measured: boolean): void => {
         const { runtime, components } = ctx.app.info;
         const beat = { device, session, app: ctx.app.info.version };
-        const pulse = (): void => { void send('heartbeat', { measured }); };
-        let cancel = startBeats(pulse, heartbeatMinutes);
 
-        // 只有启动和心跳的回执能调整定时器。断网时沿用现有间隔。
-        async function send(name: 'app_start' | 'heartbeat' | 'environment', details: Record<string, unknown>): Promise<void> {
+        // 发送一个事件，返回回执给出的心跳间隔；发送失败时为 null
+        const send = async (name: 'app_start' | 'heartbeat' | 'environment', details: Record<string, unknown>): Promise<number | null> => {
           try {
-            const minutes = await deps.post(deps.endpoint, beat, name, details, closing.signal);
-            if (closing.signal.aborted || name === 'environment' || minutes === heartbeatMinutes) return;
-            cancel();
-            heartbeatMinutes = minutes;
-            cancel = startBeats(pulse, minutes);
-            ctx.state.set(state());
+            return await deps.post(deps.endpoint, beat, name, details, closing.signal);
           } catch (e) {
-            if (failed || closing.signal.aborted) return;
-            failed = true;
-            ctx.log(`event not sent: ${errorText(e)}`, 'warn');
+            if (!failed && !closing.signal.aborted) {
+              failed = true;
+              ctx.log(`event not sent: ${errorText(e)}`, 'warn');
+            }
+            return null;
           }
+        };
+
+        const pulse = (): void => { void send('heartbeat', { measured }).then(adopt); };
+        let cancel = startBeats(pulse, heartbeatMinutes);
+        // 采用接收端给出的心跳间隔，重新计时；为 null 时沿用当前间隔。按约定只用于启动和心跳的回执
+        function adopt(minutes: number | null): void {
+          if (closing.signal.aborted || minutes === null || minutes === heartbeatMinutes) return;
+          cancel();
+          heartbeatMinutes = minutes;
+          cancel = startBeats(pulse, minutes);
+          ctx.state.set(state());
         }
 
         void send('app_start', {
           startupMs: runtime?.startupMs, measured,
           ...(measured ? { loads: components.filter(c => c.active && c.manifest.main).length } : {}),
-        });
+        }).then(adopt);
         const panels = ctx.relay.use('panels');
         let headset = headsetModel(panels.state);
         const describe = (): void => { void send('environment', environment(runtime?.gpuVendor, headset)); };
