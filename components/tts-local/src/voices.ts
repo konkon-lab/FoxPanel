@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { replaceFile } from '../../_shared/data-file.ts';
-import { isObject, isText } from '../../_shared/util.ts';
+import { isCount, isObject, isText } from '../../_shared/util.ts';
 import type { Timbre } from './engine.ts';
 import type { Voice } from './state.ts';
 import { fromWav, toWav } from './wav.ts';
@@ -103,7 +103,7 @@ export class Voices {
       const raw: unknown = JSON.parse(fs.readFileSync(this.timbreFile(sample, model), 'utf8'));
       if (!isObject(raw) || typeof raw['speaker'] !== 'string' || typeof raw['codes'] !== 'string') return null;
       const { frames, codebooks } = raw;
-      if (!isCount(frames) || !isCount(codebooks)) return null;
+      if (!isPositive(frames) || !isPositive(codebooks)) return null;
       const speaker = new Float32Array(unpack(raw['speaker']));
       const codes = new Int32Array(unpack(raw['codes']));
       if (!speaker.length || codes.length !== frames * codebooks) return null;
@@ -122,7 +122,7 @@ export class Voices {
   takes(): Takes | null {
     try {
       const raw: unknown = JSON.parse(fs.readFileSync(path.join(this.pending, TAKES_INFO), 'utf8'));
-      if (!isObject(raw) || typeof raw['description'] !== 'string' || typeof raw['text'] !== 'string' || !isCount(raw['count'])) return null;
+      if (!isObject(raw) || typeof raw['description'] !== 'string' || typeof raw['text'] !== 'string' || !isPositive(raw['count'])) return null;
       const samples = Array.from({ length: raw['count'] }, (_, i) => fromWav(fs.readFileSync(this.takeFile(i))));
       return { description: raw['description'], text: raw['text'], samples };
     } catch {
@@ -178,7 +178,8 @@ function infoIn(dir: string): { name: Text; description: Text; text: string } | 
   }
 }
 
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+// 正整数：帧数、码本数、候选数
+const isPositive = (v: unknown): v is number => isCount(v) && v > 0;
 
 // 参考音频在 timbres/ 文件名中的标识部分：内容 sha256 的前缀
 const audioKey = (wav: Uint8Array): string => crypto.createHash('sha256').update(wav).digest('hex').slice(0, 16);

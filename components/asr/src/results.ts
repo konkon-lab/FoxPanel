@@ -2,7 +2,7 @@
 // 仅计算待执行的操作，不访问总线和通道。
 
 import type { RecognizerState } from '@konkon-lab/foxpanel-sdk';
-import { isObject } from '../../_shared/util.ts';
+import { isCount, isObject } from '../../_shared/util.ts';
 
 // 读取状态时语音输入组件的当前情况
 export interface Now {
@@ -20,13 +20,11 @@ export type Step =
   | { kind: 'failed' }                                   // 识别服务已自行停止当前识别或无法开始
   | { kind: 'warn'; text: string };                      // 记一行警告
 
-const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-
 // 别的组件发布的状态收窄；不合约定的为 null
 export function readState(raw: unknown): RecognizerState | null {
   if (!isObject(raw)) return null;
   const { audio, seq, session, text, final, failed } = raw;
-  if (typeof audio !== 'boolean' || !count(seq) || !count(session) || !count(failed) || typeof text !== 'string' || typeof final !== 'boolean') return null;
+  if (typeof audio !== 'boolean' || !isCount(seq) || !isCount(session) || !isCount(failed) || typeof text !== 'string' || typeof final !== 'boolean') return null;
   return { audio, seq, session, text, final, failed };
 }
 

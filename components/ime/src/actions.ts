@@ -2,7 +2,7 @@
 
 import type { KeyboardAction } from '@konkon-lab/foxpanel-sdk';
 import { isKeyCode } from '../../_shared/keyboard.ts';
-import { isObject } from '../../_shared/util.ts';
+import { isCount, isObject } from '../../_shared/util.ts';
 import { parseSettings } from './settings.ts';
 
 // 文字里的位置：有限的数(落在字素中间、超出范围的由输入框对齐)
@@ -17,7 +17,7 @@ export function parseAction(raw: unknown): KeyboardAction | null {
       if (!isKeyCode(code) || typeof shift !== 'boolean') return null;
       return raw['repeat'] === true ? { kind, code, shift, repeat: true } : { kind, code, shift };
     case 'text': return typeof text === 'string' ? { kind, text } : null;
-    case 'select': return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? { kind, index } : null;
+    case 'select': return isCount(index) ? { kind, index } : null;
     case 'caret': return isPosition(position) ? { kind, position } : null;
     case 'range': return isPosition(start) && isPosition(end) ? { kind, start, end } : null;
     case 'paste': case 'copy': case 'clear': case 'hidden': case 'send': case 'dictate': case 'clearOutputs': return { kind };

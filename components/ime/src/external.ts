@@ -2,7 +2,7 @@
 
 import type { CandidateItem, CandidateSlice, KeyboardEngineInput, KeyboardEngineResult, KeyboardEngineState, KeyboardEngineUpdate } from '@konkon-lab/foxpanel-sdk';
 import { isInputId, MAX_SLICE } from '../../_shared/keyboard-engine.ts';
-import { isObject } from '../../_shared/util.ts';
+import { isCount, isObject } from '../../_shared/util.ts';
 
 const NAME_MAX = 80;       // 语言名字最多几个字符
 const SHORT_MAX = 8;       // 语言键上的字最多几个字符
@@ -17,15 +17,12 @@ export const externalId = (provider: string, input: string): string => `${provid
 // 语言列表里的 id 在提供方一侧的语言 id；不是该提供方的语言时为 null
 export const inputOf = (provider: string, id: string): string | null => (id.startsWith(externalId(provider, '')) ? id.slice(provider.length + 1) : null);
 
-// 候选的标识、续取的位置：非负整数
-const isIndex = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-
 // 候选列表里格式对的那些
 function readItems(list: readonly unknown[]): CandidateItem[] {
   return list.flatMap((raw: unknown): CandidateItem[] => {
     if (!isObject(raw)) return [];
     const { index, text } = raw;
-    return isIndex(index) && typeof text === 'string' && text && text.length <= WORD_MAX ? [{ index, text }] : [];
+    return isCount(index) && typeof text === 'string' && text && text.length <= WORD_MAX ? [{ index, text }] : [];
   });
 }
 
@@ -42,9 +39,9 @@ function readInput(raw: unknown): KeyboardEngineInput | null {
 export function readEngineResult(raw: unknown): KeyboardEngineResult | null {
   if (!isObject(raw)) return null;
   const { revision, handled, composition, compositionCaret, candidates, next, commit } = raw;
-  if (!isIndex(revision) || typeof handled !== 'boolean' || typeof composition !== 'string' || composition.length > TEXT_MAX) return null;
-  if (!isIndex(compositionCaret) || compositionCaret > composition.length || typeof commit !== 'string' || commit.length > TEXT_MAX) return null;
-  if (!Array.isArray(candidates) || candidates.length > MAX_SLICE || (next !== null && !isIndex(next))) return null;
+  if (!isCount(revision) || typeof handled !== 'boolean' || typeof composition !== 'string' || composition.length > TEXT_MAX) return null;
+  if (!isCount(compositionCaret) || compositionCaret > composition.length || typeof commit !== 'string' || commit.length > TEXT_MAX) return null;
+  if (!Array.isArray(candidates) || candidates.length > MAX_SLICE || (next !== null && !isCount(next))) return null;
   return { revision, handled, composition, compositionCaret, candidates: readItems(candidates), next, commit };
 }
 
@@ -70,6 +67,6 @@ export function readEngineState(raw: unknown): KeyboardEngineState | null {
 export function readSlice(raw: unknown, after: number): CandidateSlice | null {
   if (!isObject(raw)) return null;
   const { items, next } = raw;
-  if (!Array.isArray(items) || items.length > MAX_SLICE || (next !== null && !isIndex(next))) return null;
+  if (!Array.isArray(items) || items.length > MAX_SLICE || (next !== null && !isCount(next))) return null;
   return { items: readItems(items), next: next === after ? null : next };
 }

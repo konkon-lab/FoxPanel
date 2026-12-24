@@ -8,7 +8,7 @@ import type { XrActionValue, XrDevice, XrEvent, XrFrame, XrHand, XrLayerState, X
 import { HANDS } from '../shared/xr-codes.ts';
 import { NO_POSE, NO_VALUE, offFrame, type XrCommand, type XrResult } from '../shared/xr-codec.ts';
 import { readWants, type FromRuntime, type ToRuntime, type XrFragment, type XrStart, type XrWanted, type XrWants } from '../shared/xr-thread.ts';
-import { errorText, isObject } from '../shared/util.ts';
+import { errorText, isCount, isObject } from '../shared/util.ts';
 import { mergeActions, readFragment, writeMerged, type Fragment, type Merged } from './actions.ts';
 import { register, writeAppManifest, type AppSpec } from './app.ts';
 import { HAND_PATHS, type Backend, type Gpu, type Handle, type Ipc, type Quad, type Vr } from './backend.ts';
@@ -100,7 +100,6 @@ function noAnswer(cmd: Ask): XrResult {
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string';
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 // 收窄一条 XrFragment
 function fragmentsOf(v: unknown): XrFragment[] | null {

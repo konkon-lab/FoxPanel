@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { isComponentId } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import { isProxy, reactive } from 'vue';
-import { errorText as componentErrorText } from '../components/_shared/util.ts';
-import { errorText, isLocale, isObject, matchLocale, plainApi, plainData, stringMap } from '../src/shared/util.ts';
+import { errorText as componentErrorText, isCount as componentIsCount } from '../components/_shared/util.ts';
+import { errorText, isCount, isLocale, isObject, matchLocale, plainApi, plainData, stringMap } from '../src/shared/util.ts';
 
 test('收窄：对象不含数组和 null；界面语言只认名单里的，组件 id 要是「作者.名字」', () => {
   assert.ok(isObject({}));
@@ -17,6 +17,13 @@ test('收窄：对象不含数组和 null；界面语言只认名单里的，组
   assert.ok(!isComponentId('yanuo'));
   assert.ok(!isComponentId('Yanuo.x'));
   assert.ok(!isComponentId(null));
+});
+
+test('非负整数：0 和安全整数合格，负数、小数、超出安全整数的数、文字均不合格，核心和组件的两份一致', () => {
+  for (const check of [isCount, componentIsCount]) {
+    for (const v of [0, 1, Number.MAX_SAFE_INTEGER]) assert.ok(check(v), String(v));
+    for (const v of [-1, 1.5, 2 ** 53, Number.NaN, Number.POSITIVE_INFINITY, '1', null]) assert.ok(!check(v), String(v));
+  }
 });
 
 test('文字表：值不是字符串的项忽略，不是对象时为空', () => {

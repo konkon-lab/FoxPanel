@@ -9,7 +9,7 @@ import type { PartHost } from './components/part.ts';
 import type { KindOf, Received } from '../shared/host-protocol.ts';
 import type { Log } from './logs.ts';
 import { FaultWindow } from '../shared/fault-window.ts';
-import { errorText, isObject } from '../shared/util.ts';
+import { errorText, isCount, isObject } from '../shared/util.ts';
 import { readWants, type FromRuntime, type ToRuntime, type XrFragment, type XrStart, type XrWanted, type XrWants } from '../shared/xr-thread.ts';
 
 export const APP_KEY = 'yanuo.foxpanel';   // SteamVR 里的应用键
@@ -76,7 +76,6 @@ export function spawnWorker(file: string): XrLink {
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string';
-const isSeq = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 // 工作线程发来的消息收窄；格式不对时为 null
 export function readFromRuntime(raw: unknown): FromRuntime | null {
@@ -84,14 +83,14 @@ export function readFromRuntime(raw: unknown): FromRuntime | null {
   const { component, lease, pid, reason, mapping, event, size, pages, id, seq, text, level } = raw;
   switch (raw['t']) {
     case 'linked':
-      return isText(component) && isSeq(lease) && isSeq(pid) && isText(mapping) && isText(event) && isSeq(size)
+      return isText(component) && isCount(lease) && isCount(pid) && isText(mapping) && isText(event) && isCount(size)
         ? { t: 'linked', component, lease, pid, mapping, event, size } : null;
-    case 'failed': return isText(component) && isSeq(lease) && isSeq(pid) && isText(reason) ? { t: 'failed', component, lease, pid, reason } : null;
-    case 'released': return isText(component) && isSeq(lease) && isSeq(pid) ? { t: 'released', component, lease, pid } : null;
+    case 'failed': return isText(component) && isCount(lease) && isCount(pid) && isText(reason) ? { t: 'failed', component, lease, pid, reason } : null;
+    case 'released': return isText(component) && isCount(lease) && isCount(pid) ? { t: 'released', component, lease, pid } : null;
     case 'wanted':
       if (!Array.isArray(pages)) return null;
       return { t: 'wanted', pages: pages.flatMap((p: unknown) => (isObject(p) && isText(p['component']) && isText(p['id']) ? [{ component: p['component'], id: p['id'] }] : [])) };
-    case 'release': return isText(id) && isSeq(seq) ? { t: 'release', id, seq } : null;
+    case 'release': return isText(id) && isCount(seq) ? { t: 'release', id, seq } : null;
     case 'log':
       return isText(component) && isText(text) && (level === 'info' || level === 'warn' || level === 'error') ? { t: 'log', component, text, level } : null;
     default: return null;
@@ -120,7 +119,7 @@ export class XrThread {
   // 取用的选项不合格、进程打不开时回 xrFailed，这次取用不记；运行时停下了时照常记下，手动重启时为它取用
   message(m: Received<KindOf<'xr'>>, host: XrHost): void {
     const { component, lease } = m;
-    if (!isSeq(lease)) return;
+    if (!isCount(lease)) return;
     if (m.t === 'xrRelease') return this.release(component, lease, host);
     m satisfies Received<'xrAcquire'>;
     if (!host.runs(component)) return;

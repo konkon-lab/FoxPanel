@@ -4,7 +4,7 @@
 import type { CandidateSlice, KeyboardEngineResult, KeyboardEngineState, KeyCode, MainContext, Serving } from '@konkon-lab/foxpanel-sdk';
 import { processOnly } from './caller.ts';
 import { isKeyCode } from './keyboard.ts';
-import { errorText } from './util.ts';
+import { errorText, isCount } from './util.ts';
 
 // 单次续取候选的数量上限
 export const MAX_SLICE = 200;
@@ -12,15 +12,12 @@ export const MAX_SLICE = 200;
 // 参数格式无效时返回的错误
 const BAD_ARGUMENT = '参数无效';
 
-// v 是候选的标识或续取的位置：非负整数
-const isIndex = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-
 // v 是引擎里的语言 id
 export const isInputId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(v);
 
 // 续取候选的参数：after 须为非负整数；limit 须为正整数，省略时为 MAX_SLICE，超出时取 MAX_SLICE；不合法时为 null
 export function candidateRange(after: unknown, limit: unknown = MAX_SLICE): { after: number; limit: number } | null {
-  if (!isIndex(after) || !isIndex(limit) || limit < 1) return null;
+  if (!isCount(after) || !isCount(limit) || limit < 1) return null;
   return { after, limit: Math.min(limit, MAX_SLICE) };
 }
 
@@ -42,7 +39,7 @@ export function serveKeyboardEngine(ctx: MainContext, engine: KeyboardEngine): S
       return engine.key(input, code);
     },
     select(input, index) {
-      if (!isInputId(input) || !isIndex(index)) throw new Error(BAD_ARGUMENT);
+      if (!isInputId(input) || !isCount(index)) throw new Error(BAD_ARGUMENT);
       return engine.select(input, index);
     },
     candidateSlice(input, after, limit) {

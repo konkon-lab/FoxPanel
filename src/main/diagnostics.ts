@@ -5,7 +5,7 @@ import { readDataFile, replaceFile } from '../shared/data-file.ts';
 import type { Received } from '../shared/host-protocol.ts';
 import { isComponentId } from '../shared/manifest.ts';
 import type { Diagnostic } from '../shared/public/main.ts';
-import { isObject } from '../shared/util.ts';
+import { isCount, isObject } from '../shared/util.ts';
 
 const KEEP = 128;
 const ERROR_BURST = 20;   // 每个 BURST_MS 内最多记录的回调和页面异常数
@@ -71,11 +71,9 @@ function readRecord(v: unknown): Diagnostic | null {
   return { id, run, time, version, ...issue };
 }
 
-const isSeq = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-
 function readEntry(v: unknown): Entry | null {
   const event = readRecord(v);
-  return event && isObject(v) && isSeq(v['seq']) ? { seq: v['seq'], event } : null;
+  return event && isObject(v) && isCount(v['seq']) ? { seq: v['seq'], event } : null;
 }
 
 // 每个订阅者只交付一条未确认记录。取消监听保留进度，停用组件删除进度。
@@ -102,10 +100,10 @@ export class Diagnostics {
     this.now = now;
     const { running: previous, seq, events, cursors } = readDataFile(file, log).data;
     if (Array.isArray(events)) this.entries = events.slice(-KEEP).map(readEntry).filter((e): e is Entry => e !== null);
-    this.seq = Math.max(isSeq(seq) ? seq : 0, ...this.entries.map(e => e.seq));
+    this.seq = Math.max(isCount(seq) ? seq : 0, ...this.entries.map(e => e.seq));
     if (isObject(cursors)) {
       for (const [id, last] of Object.entries(cursors)) {
-        if (isComponentId(id) && isSeq(last) && last <= this.seq) this.cursors.set(id, last);
+        if (isComponentId(id) && isCount(last) && last <= this.seq) this.cursors.set(id, last);
       }
     }
     this.prune();
