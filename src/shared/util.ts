@@ -11,6 +11,11 @@ export const isCount = (v: unknown): v is number => typeof v === 'number' && Num
 export const stringMap = (v: unknown): Record<string, string> =>
   (isObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : {});
 
+// 表里键 key 的值，只看表自己的键；没有这个键时为 undefined。
+// 键由组件命名(服务名、插槽名)时用它读取：constructor 这类名字直接取会得到对象的内置属性
+export const ownValue = <T>(table: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
+  (table && Object.hasOwn(table, key) ? table[key] : undefined);
+
 export const isLocale = (v: unknown): v is Locale => (LOCALES as readonly unknown[]).includes(v);
 
 // 抛出的值 → 错误文字，始终非空：没有 message 的错误用它的名字，有错误码时附上，如 AggregateError (ECONNREFUSED)

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Active, inOrder, kept, singleOf, withoutEvery } from '../src/main/components/active.ts';
 import type { Installed } from '../src/main/components/package.ts';
+import { componentRows } from '../src/main/components/rows.ts';
+import { openDependencies } from '../src/main/components/settings.ts';
 import type { ComponentSettings } from '../src/shared/public/components.ts';
 import { EMPTY, installed } from './store-views.ts';
 
@@ -203,6 +205,25 @@ test('唯一的候选与选用项的登记：候选由一个变为多个时登�
   assert.deepEqual(kept(loaded, before, { ...s, off: ['b.skin', 'b.kb'] }).chosen, { synth: 'a.synth' });
   const same = [s, { ...s, off: [], chosen: { synth: 'b.synth', 'skin:': 'b.skin', 'panel:sidepage': 'b.kb' } }, { ...s, off: ['a.synth', 'a.skin', 'a.kb'] }];
   for (const x of same) assert.equal(kept(loaded, before, x), x);
+});
+
+test('服务名、插槽名与对象的内置属性同名(constructor)：没有选用记录时按没有记录处理，未起名的插槽和数据没有名字', () => {
+  const name = 'constructor';
+  const loaded = [
+    installed('a.main', service([name])), installed('b.main', service([name])), installed('a.use', service(['use'], { ...picking(name), requires: { [name]: {} } })),
+    installed('a.kb', panel({ [name]: {} })), installed('a.side', part(name)),
+    installed('a.data', { contributes: { [name]: {} }, requires: { [name]: {} } }),
+  ];
+  const s: ComponentSettings = { ...EMPTY, off: ['b.main'] };
+  const a = new Active(loaded, s);
+  const m = a.get('a.use')?.manifest ?? assert.fail();
+  assert.deepEqual([a.servingId(name), a.selected(name, 'a.use'), a.configFor(m)], ['a.main', 'a.main', { provider: 'a.main' }]);
+  assert.equal(a.sole().get(name), 'a.main');
+  assert.deepEqual(kept(loaded, a.sole(), { ...s, off: [] }).chosen, { [name]: 'a.main' });
+  assert.deepEqual(openDependencies({ ...s, off: ['a.main', 'b.main'], chosen: { [name]: 'a.main' } }, 'a.use', loaded).off, ['b.main']);
+  const rows = componentRows(a, () => false);
+  assert.deepEqual(rows.filter(r => r.of !== undefined).map(r => [r.id, r.form, r.of, r.label]), [['a.data', 'data', name, undefined], ['a.side', 'part', name, undefined]]);
+  assert.deepEqual(rows.find(r => r.id === 'a.use')?.requires, [{ name, id: 'a.main', on: true }]);
 });
 
 test('全部提供者都用的服务名：没有选用记录，候选由一个变为多个时不登记；已有的记录移除，没有这样的记录时返回原设置', () => {

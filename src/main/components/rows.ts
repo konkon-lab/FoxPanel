@@ -5,6 +5,7 @@ import { isProviderOf, needsOf, ownerKey, providesOf, shapeOf, singleKey, single
 import type { Text } from '../../shared/public/base.ts';
 import type { ComponentRow, UnusableInstalled } from '../../shared/public/components.ts';
 import type { ComponentShape, Manifest } from '../../shared/public/manifest.ts';
+import { ownValue } from '../../shared/util.ts';
 import { inOrder, type Active } from './active.ts';
 import type { Installed } from './package.ts';
 import { componentUrl, secretsOf } from './plans.ts';
@@ -17,7 +18,7 @@ function labelOf(shape: ComponentShape, a: Active): Text | undefined {
   const { form, of } = shape;
   if (of === undefined) return undefined;
   for (const { manifest: m } of sortByOrder(a.all, a.settings.order)) {
-    const text = form === 'part' ? m.panel?.names[of] : form === 'data' ? m.accepts?.[of] : undefined;
+    const text = form === 'part' ? ownValue(m.panel?.names, of) : form === 'data' ? ownValue(m.accepts, of) : undefined;
     if (text !== undefined) return text;
   }
   return undefined;
@@ -29,7 +30,7 @@ function provider(name: string, a: Active): Installed | null {
   if (first) return first;
   const s = a.settings;
   const all = inOrder(a.loaded.filter(c => isProviderOf(c.manifest, name)), s.order);
-  return all.find(c => c.manifest.id === s.chosen[name]) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
+  return all.find(c => c.manifest.id === ownValue(s.chosen, name)) ?? all.find(c => !s.off.includes(c.manifest.id)) ?? all[0] ?? null;
 }
 
 // 一个组件必需的服务：服务名、提供它的组件 id、它是否生效着

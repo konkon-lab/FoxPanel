@@ -8,7 +8,7 @@ import type { ComponentPatch, ComponentSettings, GroupItem, MarketSettings, Pack
 import type { Manifest, SettingDef } from '../../shared/public/manifest.ts';
 import { GROUP_DEPTH, isGroup, rewrite, sameTree } from '../../shared/groups.ts';
 import { DEFAULT_MARKET } from '../../shared/types.ts';
-import { isObject } from '../../shared/util.ts';
+import { isObject, ownValue } from '../../shared/util.ts';
 import { isSession, type Installed } from './package.ts';
 
 const NAME_MAX = 40;                      // 分组名、显示名的最大长度(字符)
@@ -137,15 +137,15 @@ function withAll(order: readonly string[], all: readonly Installed[]): string[] 
 // 组件的设置：默认值上叠保存的值(只认清单里有的非 secret 项)；provider 设置项的值不存在这里，
 // 由 pick 按服务名给出选用的组件 id，没有选用时为空串(见 Active.configFor、Active.listedConfig)
 export function configOf(m: Manifest, s: ComponentSettings, pick: (service: string) => string): Record<string, unknown> {
-  const saved = s.config[m.id] ?? {};
+  const saved = s.config[m.id];
   const out = defaultConfig(m.settings);
   for (const d of m.settings) {
     if (d.type === 'provider') {
       out[d.key] = pick(d.service);
       continue;
     }
-    if (d.type === 'secret' || !(d.key in saved)) continue;
-    const v = checkValue(d, saved[d.key]);
+    if (d.type === 'secret') continue;
+    const v = checkValue(d, ownValue(saved, d.key));
     if (v !== undefined) out[d.key] = v;
   }
   return out;
@@ -203,13 +203,13 @@ export function openDependencies(s: ComponentSettings, id: string, all: readonly
     if (!isSession(c)) closed.delete(c.manifest.id);
     for (const name of needsOf(c.manifest)) {
       const providers = all.filter(x => isProviderOf(x.manifest, name));
-      const chosen = providers.find(x => x.manifest.id === s.chosen[name]);
+      const chosen = providers.find(x => x.manifest.id === ownValue(s.chosen, name));
       const p = chosen ?? (providers.some(isOpen) ? providers.find(isOpen) : providers.length === 1 ? providers[0] : undefined);
       if (p) visit(p);
     }
     for (const d of c.manifest.settings) {
       if (d.type !== 'provider') continue;
-      const p = all.find(x => x.manifest.id === s.chosen[d.service] && isPick(x, d.service, c.manifest.id));
+      const p = all.find(x => x.manifest.id === ownValue(s.chosen, d.service) && isPick(x, d.service, c.manifest.id));
       if (p) visit(p);
     }
   };

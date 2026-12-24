@@ -4,7 +4,7 @@ import { isComponentId } from '../src/shared/manifest.ts';
 import { LOCALES } from '../src/shared/public/base.ts';
 import { isProxy, reactive } from 'vue';
 import { errorText as componentErrorText, isCount as componentIsCount } from '../components/_shared/util.ts';
-import { errorText, isCount, isLocale, isObject, matchLocale, plainApi, plainData, stringMap } from '../src/shared/util.ts';
+import { errorText, isCount, isLocale, isObject, matchLocale, ownValue, plainApi, plainData, stringMap } from '../src/shared/util.ts';
 
 test('收窄：对象不含数组和 null；界面语言只认名单里的，组件 id 要是「作者.名字」', () => {
   assert.ok(isObject({}));
@@ -29,6 +29,13 @@ test('非负整数：0 和安全整数合格，负数、小数、超出安全整
 test('文字表：值不是字符串的项忽略，不是对象时为空', () => {
   assert.deepEqual(stringMap({ a: '1', b: 2, c: null, d: '' }), { a: '1', d: '' });
   for (const v of [null, undefined, 'x', ['a']]) assert.deepEqual(stringMap(v), {});
+});
+
+test('表里的值：只看表自己的键，与内置属性同名的键没有写时为 undefined；没有表时为 undefined', () => {
+  assert.equal(ownValue({ a: '1' }, 'a'), '1');
+  for (const key of ['b', 'constructor', 'toString']) assert.equal(ownValue<unknown>({ a: '1' }, key), undefined);
+  assert.equal(ownValue({ constructor: '2' }, 'constructor'), '2');
+  assert.equal(ownValue(undefined, 'a'), undefined);
 });
 
 test('错误转文字：Error 取 message，没有时用名字和错误码，别的转字符串；结果始终非空，核心和组件的两份一致', () => {

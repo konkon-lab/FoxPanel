@@ -4,6 +4,7 @@
 import { everyServices, isProviderOf, needsOf, ownerKey, providesOf, singleKey, singleSlots, wantsOf } from '../../shared/manifest.ts';
 import type { ComponentSettings, MismatchReason, ServiceMismatch } from '../../shared/public/components.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
+import { ownValue } from '../../shared/util.ts';
 import { fitOf, lowestOf } from '../../shared/version.ts';
 import { isSession, withoutSession, type Installed } from './package.ts';
 import { configOf, isPick, sortByOrder } from './settings.ts';
@@ -48,7 +49,7 @@ function singles(loaded: readonly Installed[], list: readonly Installed[]): Map<
 function picked(s: ComponentSettings, key: string, candidates: readonly Installed[]): Installed | null {
   const session = candidates.find(isSession);
   if (session) return session;
-  const id = s.chosen[key];
+  const id = ownValue(s.chosen, key);
   if (id !== undefined) return candidates.find(c => c.manifest.id === id) ?? null;
   return candidates.length === 1 ? candidates[0] ?? null : null;
 }
@@ -91,7 +92,7 @@ function activeOf(loaded: readonly Installed[], s: ComponentSettings, every: Rea
   for (;;) {
     const groups = [...singles(loaded, list)];
     const out = groups.flatMap(([key, group]) => {
-      if (s.chosen[key] === undefined && !group.some(isSession)) return [];
+      if (ownValue(s.chosen, key) === undefined && !group.some(isSession)) return [];
       const one = picked(s, key, group);
       return group.filter(c => c !== one);
     });
@@ -204,7 +205,7 @@ export class Active {
 
   // 组件 owner 为服务 service 选用的组件 id：选用记录中的组件(装着、能选的，见 isPick)；没有记录时是生效的提供者；都没有时是空串
   selected(service: string, owner: string): string {
-    const p = this.byId.get(this.settings.chosen[service] ?? '') ?? this.serving(service);
+    const p = this.byId.get(ownValue(this.settings.chosen, service) ?? '') ?? this.serving(service);
     return p && isPick(p, service, owner) ? p.manifest.id : '';
   }
 
@@ -248,7 +249,7 @@ export class Active {
   sole(): Map<string, string> {
     const out = new Map<string, string>();
     for (const [key, group] of this.candidates()) {
-      if (this.settings.chosen[key] === undefined && group.length === 1 && group[0]) out.set(key, group[0].manifest.id);
+      if (ownValue(this.settings.chosen, key) === undefined && group.length === 1 && group[0]) out.set(key, group[0].manifest.id);
     }
     return out;
   }
@@ -259,7 +260,7 @@ export function kept(loaded: readonly Installed[], before: ReadonlyMap<string, s
   const now = new Active(loaded, s).candidates();
   const added: Record<string, string> = {};
   for (const [key, id] of before) {
-    if (s.chosen[key] !== undefined) continue;
+    if (ownValue(s.chosen, key) !== undefined) continue;
     const group = now.get(key) ?? [];
     if (group.length > 1 && group.some(c => c.manifest.id === id)) added[key] = id;
   }
