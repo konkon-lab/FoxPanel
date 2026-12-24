@@ -17,6 +17,7 @@ import { nameOf, Voices } from '../components/tts-local/src/voices.ts';
 import { audible, fromWav, level, loudness, TARGET, toWav } from '../components/tts-local/src/wav.ts';
 import { manifestOf, optionsOf } from './component-config.ts';
 import { sayUntilStopped, tempDir } from './tts-local-helpers.ts';
+import { until } from './wait.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'components', 'tts-local');
@@ -248,7 +249,6 @@ test('设计音色：清掉旧候选、存候选时磁盘出错，设计照样�
 const SOUND = Float32Array.from({ length: 2400 }, (_, i) => Math.sin(i / 5) / 4);
 const LINE = { text: '你好', language: 'zh', voice: '描述', frames: 40, seed: 1 } as const;
 const NEVER = new AbortController().signal;
-const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 // 模拟的引擎和显卡。events 依次记录加载、释放、合成和是否降低优先级；say、timbre 为合成一句、提取音色时的行为(未提供 say 时直接输出音频)
 function gpuWith(over: { memory?: () => Memory | null; say?: (line: Line) => Promise<Float32Array>; timbre?: () => Promise<Timbre> } = {}) {
@@ -286,7 +286,7 @@ test('加载模型：加载和预热期间不降低显卡优先级，之后降�
   const closing = new AbortController();
   const stopped = gpuWith({ say: sayUntilStopped });
   const loading = stopped.load({}, closing.signal);
-  while (!stopped.events.includes('say 热身')) await tick();
+  await until(() => stopped.events.includes('say 热身'));
   closing.abort(new Error('closing'));
   await assert.rejects(loading, /closing/);
   assert.deepEqual(stopped.events.slice(-2), ['close', 'yield']);

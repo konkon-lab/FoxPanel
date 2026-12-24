@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ModelRunner, type RunnerState } from '../components/_shared/model-runner.ts';
+import { until } from './wait.ts';
 
 type Pack = 'a' | 'b';
 interface Fake {
@@ -113,7 +114,7 @@ test('文件未下载完整：立即失败，不等待正在执行的任务；�
   await assert.rejects(runner.run('b', nothing), { message: 'model b not downloaded' });
   const removed = runner.vacate('a', async () => { missing.add('a'); });
   const queued = runner.run('a', nothing);
-  while (!events.includes('load a')) await tick();
+  await until(() => events.includes('load a'));
   await tick();
   finish();
   await Promise.all([running, removed]);
@@ -175,7 +176,7 @@ test('任务中止时立即失败：执行中的由 signal 停止，排队中的
     });
   }), late.signal);
   const queued = runner.run('b', nothing, expired.signal);
-  while (!events.length) await tick();
+  await until(() => events.length > 0);
   await tick();
   expired.abort(new Error('too late'));
   await assert.rejects(queued, /too late/);
@@ -194,7 +195,7 @@ test('停用：执行中和排队中的任务立即失败，模型释放完毕�
     signal.addEventListener('abort', () => reject(new Error('stopped')));
   }));
   const queued = runner.run('b', nothing);
-  while (!events.length) await tick();
+  await until(() => events.length > 0);
   await tick();
   const closing = runner.close();
   await assert.rejects(running, /closing/);

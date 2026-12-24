@@ -9,6 +9,7 @@ import type { FromProcess, HostComponent, ToProcess } from '../src/shared/host-p
 import type { AppInfo, PanelInfo, VirtualMicState } from '../src/shared/public/main.ts';
 import type { Need } from '../src/shared/public/manifest.ts';
 import { useFakeKoffi } from './fake-koffi.ts';
+import { until } from './wait.ts';
 
 // 模拟的 parentPort：记录组件进程发出的消息(与实际一样按结构化克隆传递，无法传递的抛出异常)，每发出一条即通知所有等待中的监听
 const posted: FromProcess[] = [];
@@ -1110,11 +1111,6 @@ const waitComp: HostComponent = { id: 't.wait', file: path.join(dir, 'wait.mjs')
 const provideComp = (name: string): HostComponent => ({ id: `t.${name}`, file: path.join(dir, 'provide.mjs'), mtime: 1, requires: {}, config: { name }, exposed: {} });
 const WAIT_MS = 5000;   // 组件加载之后过这么久还在等服务才记日志(毫秒)
 
-// 等待排队的 promise 依次完成：最多等待 turns 轮事件循环，done() 为真时停止
-async function turnsUntil(done: () => boolean, turns = 50): Promise<void> {
-  for (let i = 0; i < turns && !done(); i++) await new Promise(resolve => setImmediate(resolve));
-}
-
 test('等服务的组件：不阻塞后续组件；5 秒后为每个仍在等待的服务记录一行日志；服务均可用后自动启动', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const r = await start([waitComp, comp('a')]);
@@ -1138,8 +1134,7 @@ test('等服务的组件：不阻塞后续组件；5 秒后为每个仍在等待
   at = posted.length;
   const both = await apply([waitComp, comp('a'), provideComp('clock-svc'), provideComp('other-svc')]);
   assert.deepEqual(both.loaded, ['t.other-svc']);
-  await turnsUntil(() => lines(posted.slice(at)).includes('t.wait applied'));
-  assert.ok(lines(posted.slice(at)).includes('t.wait applied'));
+  await until(() => lines(posted.slice(at)).includes('t.wait applied'));
 });
 
 test('等服务的组件：5 秒内服务有了、或者组件卸载了，都不记日志', async t => {
@@ -1148,7 +1143,7 @@ test('等服务的组件：5 秒内服务有了、或者组件卸载了，都不
   t.mock.timers.tick(WAIT_MS - 1);
   let at = posted.length;
   await apply([waitComp, provideComp('clock-svc'), provideComp('other-svc')]);
-  await turnsUntil(() => lines(posted.slice(at)).includes('t.wait applied'));
+  await until(() => lines(posted.slice(at)).includes('t.wait applied'));
   at = posted.length;
   t.mock.timers.tick(WAIT_MS);
   assert.deepEqual(posted.slice(at), []);

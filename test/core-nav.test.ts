@@ -2,6 +2,7 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CodeComponent } from '../src/shared/public/fox.ts';
+import { until } from './wait.ts';
 
 const mod = (body: string): string => `data:text/javascript,${encodeURIComponent(body)}`;
 // 注册一个页面 id 为 config.page 的组件；加载次数记在 globalThis.__loads
@@ -57,9 +58,9 @@ function hold(): { asked: [string, string | null][]; last(): void } {
 async function reload(plan: CodeComponent[], count: number): Promise<void> {
   const want = loads() + count;
   pushPlan(plan);
-  for (let i = 0; i < 1000 && loads() < want; i++) await new Promise<void>(r => setTimeout(r, 5));
-  assert.equal(loads(), want);
+  await until(() => loads() >= want, () => `加载 ${want} 次，已加载 ${loads()} 次`);
   await new Promise<void>(r => setTimeout(r, 20));
+  assert.equal(loads(), want);
 }
 
 test('跳转：没有登记页面时页面为空；起始页是登记表的第一个页面', async () => {
