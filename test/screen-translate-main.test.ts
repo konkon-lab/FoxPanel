@@ -31,13 +31,16 @@ const OTHER = 'x.mt';   // 测试里选用的翻译服务，加载时已生效
 const OWN = { id: APP, name: { 'zh-Hans': '组件名', en: 'Component' } };   // 应用信息里的本组件
 const STATE = '(ctx.state)';   // 经 ctx.state 发布的状态在 sent 里记作这个频道名，和总线消息排在一起
 
-// 等待 ok 为真，超过 10 秒则失败：定时器由手动推进，此处逐轮让出执行权，等待磁盘操作完成
+const realTimeout = setTimeout;   // 系统的定时器；测试中的 setTimeout 由手动推进
+
+// 等待磁盘操作完成，直至 ok 为真：每次间隔至少 5 毫秒，最多查 600 次，仍不成立则失败。what 为等待的内容。
+// 测试中的时钟和定时器由手动推进，不能用于计时
 async function until(what: string, ok: () => boolean): Promise<void> {
-  const end = performance.now() + 10_000;
-  while (!ok()) {
-    if (performance.now() > end) assert.fail(`等待超时：${what}`);
-    await settle();
+  for (let i = 0; i < 600; i++) {
+    if (ok()) return;
+    await new Promise(resolve => { realTimeout(resolve, 5); });
   }
+  assert.fail(`等待超时：${what}`);
 }
 
 // ---------- 清单 ----------
