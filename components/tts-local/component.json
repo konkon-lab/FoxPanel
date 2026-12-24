@@ -14,7 +14,7 @@
     "en": "Synthesis that runs on this computer's graphics card, with voices designed from a written description and no key needed; used when chosen in a feature that uses a synthesis provider",
     "ko": "이 컴퓨터의 그래픽 카드에서 실행되는 합성 서비스. 음색을 글로 설명해 만들 수 있고 키가 필요 없으며 합성 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.0.4",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",

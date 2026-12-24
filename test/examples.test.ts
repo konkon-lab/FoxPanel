@@ -62,11 +62,12 @@ test('示例组件：都能打成 zip 和 npm 包；时钟面板的包里有清�
   }
   const files = ['LICENSE', 'README.md', 'component.json', 'icon.svg', 'panel.js'];
   assert.deepEqual(entries(path.join(out, `${CLOCK_ID}.zip`)).sort(), files);
-  const tgz = path.join(out, 'foxpanel-component-yanuo-panel-clock-1.0.0.tgz');
+  const { version } = manifestOf(CLOCK);
+  const tgz = path.join(out, `foxpanel-component-yanuo-panel-clock-${version}.tgz`);
   assert.deepEqual(entries(tgz).filter(e => e !== 'package').sort(), [...files, 'package.json'].map(f => `package/${f}`).sort());
   const pkg: unknown = JSON.parse(execFileSync(TAR, ['-xOf', tgz, 'package/package.json'], { encoding: 'utf8' }));
   assert.ok(isObject(pkg));
-  assert.deepEqual([pkg['name'], pkg['version'], pkg['type']], ['foxpanel-component-yanuo-panel-clock', '1.0.0', 'module']);
+  assert.deepEqual([pkg['name'], pkg['version'], pkg['type']], ['foxpanel-component-yanuo-panel-clock', version, 'module']);
   const summary = parseSummary(pkg['foxpanel']);
   assert.deepEqual([summary?.id, summary?.form, summary?.of, summary?.code], [CLOCK_ID, 'panel', undefined, true]);
   // 俄文布局的包摘要：部件，带着它挂进的插槽名
@@ -301,7 +302,7 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   const zip = pack(WRIST, false, APP_VERSION, root);
   assert.deepEqual(entries(zip).sort(), files);
   const tgz = pack(WRIST, true, APP_VERSION, root);
-  assert.equal(path.basename(tgz), 'foxpanel-component-yanuo-panel-wrist-1.0.0.tgz');
+  assert.equal(path.basename(tgz), `foxpanel-component-yanuo-panel-wrist-${manifestOf(WRIST).version}.tgz`);
   assert.deepEqual(entries(tgz).filter(e => e !== 'package').sort(), [...files, 'package.json'].map(f => `package/${f}`).sort());
   const pkg: unknown = JSON.parse(execFileSync(TAR, ['-xOf', tgz, 'package/package.json'], { encoding: 'utf8' }));
   assert.ok(isObject(pkg));

@@ -2,7 +2,7 @@
   "id": "yanuo.skin-warm",
   "name": { "zh-Hans": "暖色", "zh-Hant": "暖色", "ja": "ウォーム", "en": "Warm", "ko": "따뜻한 색" },
   "description": { "zh-Hans": "米色与陶土色，按键圆角加大", "en": "Beige and terracotta, rounder keys" },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",

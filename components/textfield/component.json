@@ -2,7 +2,7 @@
   "id": "yanuo.textfield",
   "slot": "textfield",
   "name": { "zh-Hans": "输入框", "zh-Hant": "輸入框", "ja": "入力欄", "en": "Text field", "ko": "입력란" },
-  "version": "1.1.12",
+  "version": "1.2.0",
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",

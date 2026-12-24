@@ -14,7 +14,7 @@
     "en": "DeepSeek recognition, transcribes the whole recording after you stop with automatic language detection; used when chosen in a feature that uses a recognition provider",
     "ko": "DeepSeek 인식 서비스. 중지한 뒤 녹음 전체를 인식하며 언어는 자동으로 판별합니다. 인식 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.4.2",
+  "version": "1.5.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

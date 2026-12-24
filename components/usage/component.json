@@ -14,7 +14,7 @@
     "en": "Totals the usage and cost of pay-as-you-go components",
     "ko": "종량제 컴포넌트의 사용량과 요금을 집계하는 서비스"
   },
-  "version": "1.0.6",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",

@@ -14,7 +14,7 @@
     "en": "DeepSeek synthesis, used when chosen in a feature that uses a synthesis provider",
     "ko": "DeepSeek 합성 서비스. 합성 서비스를 사용하는 기능에서 선택해 사용합니다"
   },
-  "version": "1.4.2",
+  "version": "1.5.0",
   "author": "yanuo",
   "license": "MIT",
   "enabled": false,

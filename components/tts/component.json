@@ -14,7 +14,7 @@
     "en": "Reads aloud what the keyboard sends (the translation if there is one) and plays it on the selected device or sends it into the virtual microphone; synthesis is done by the chosen provider",
     "ko": "키보드가 보낸 내용(번역된 경우 번역문)을 읽어 주고 선택한 장치로 재생하거나 가상 마이크로 보냅니다. 합성은 선택한 합성 서비스가 수행합니다"
   },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",

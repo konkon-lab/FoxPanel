@@ -2,7 +2,7 @@
   "id": "yanuo.side-symbols",
   "slot": "sidepage",
   "name": { "zh-Hans": "特殊符号", "zh-Hant": "特殊符號", "ja": "特殊記号", "en": "Symbols", "ko": "특수 기호" },
-  "version": "1.0.5",
+  "version": "1.1.0",
   "author": "yanuo",
   "license": "MIT",
   "sdk": "^0.5.0-beta.1",

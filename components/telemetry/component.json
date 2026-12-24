@@ -14,7 +14,7 @@
     "en": "Tracks online devices, activity and retention",
     "ko": "온라인 기기 수, 활동 및 유지율을 집계합니다"
   },
-  "version": "2.0.7",
+  "version": "2.1.0",
   "requires": {
     "panels": { "optional": true },
     "components": { "optional": true }
