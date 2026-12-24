@@ -31,7 +31,7 @@ export async function confirmInstall(ok: boolean): Promise<void> {
 export const installMenu = computed(() => [
   ...(market.value ? [{ key: 'market', label: t('cp.installMarket') }] : []),
   { key: 'zip', label: t('cp.installZip') },
-  ...(store.comps.devMode ? [{ key: 'dev', label: t('comp.devAdd') }] : []),
+  ...(store.settings.components.devMode ? [{ key: 'dev', label: t('comp.devAdd') }] : []),
 ]);
 
 export function onInstallMenu(key: string): void {

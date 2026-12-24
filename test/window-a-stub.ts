@@ -24,8 +24,10 @@ export const t = (key: string, params: Readonly<Record<string, string | number>>
 
 export const store = reactive({
   version: '0.5.0',
-  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], unusable: [] as UnusableInstalled[], devMode: false, host: 'idle' },
-  settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string>, market: { ...DEFAULT_MARKET } } },
+  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], unusable: [] as UnusableInstalled[], host: 'idle' },
+  settings: { components: {
+    devMode: false, groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string>, market: { ...DEFAULT_MARKET },
+  } },
 });
 // 主窗口的页面登记表：没有页面
 export const windows = reactive({ pages: [] as { id: string; owner: string }[] });

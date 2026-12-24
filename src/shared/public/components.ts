@@ -194,7 +194,6 @@ export interface ComponentList {
   rows: ComponentRow[];
   packs: PackInfo[];
   unusable: UnusableInstalled[];
-  devMode: boolean;
   host: HostStatus;
 }
 

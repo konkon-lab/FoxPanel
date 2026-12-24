@@ -1,12 +1,12 @@
 // 主窗口页面「组件管理」：注册侧栏入口和页面，提供 components 服务(组件树、显示名、打开详情、组件详情各节的登记表、安装流程、最近的错误)；
-// 有设置组件时把开发者模式登记到设置页「常规」；加载时把开发者模式交给宿主。
+// 开发者模式在有设置组件时登记到设置页「常规」，否则显示在本组件的详情里。
 
 import { Puzzle } from '@lucide/vue';
-import { fox, store } from '@konkon-lab/foxpanel-window';
 import type { WindowComponentsService, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { defineAll, textFrom } from '../../_shared/window/i18n.ts';
 import { messages } from './i18n.ts';
 import { nameOf, tree } from './comp-tree.ts';
+import { devModeRow } from './dev-mode.ts';
 import { confirmInstall, installMenu, market, onInstallMenu, pending } from './install.ts';
 import own from './locales.ts';
 import { lastError } from './ops.ts';
@@ -14,6 +14,7 @@ import { sections } from './sections.ts';
 import { openComponent, openGroup, PAGE } from './selection.ts';
 import { settingsService } from './settings.ts';
 import ComponentsPage from './ComponentsPage.vue';
+import DevModeSection from './DevModeSection.vue';
 
 const service: WindowComponentsService = {
   get tree() { return tree.value; },
@@ -35,10 +36,11 @@ export default {
     defineAll(ctx, ...messages);
     ctx.provide('components', service);
     ctx.window.page({ id: PAGE, title: textFrom(own, 'comp.title'), icon: Puzzle, component: ComponentsPage, order: 1 });
+    ctx.window.add(sections, { component: DevModeSection, order: 0 });
     ctx.inject(['settings'], inner => {
       const sub = inner as WindowContext;
       const general = sub.settings.sections.general;
-      sub.effect(() => sub.window.settings({ ...general, order: general.order + 3, keys: ['devMode'] }));
+      sub.effect(() => sub.window.settings({ ...general, order: general.order + 3, rows: [devModeRow] }));
       settingsService.value = sub.settings;
       sub.effect(() => () => { settingsService.value = null; });
     });
@@ -47,7 +49,5 @@ export default {
       market.value = sub.market;
       sub.effect(() => () => { market.value = null; });
     });
-    const devMode = ctx.config['devMode'] === true;
-    if (devMode !== store.comps.devMode) void fox.compSet({ kind: 'devMode', on: devMode });
   },
 };

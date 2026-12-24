@@ -14,7 +14,7 @@ Object.assign(globalThis, {
     fox: {
       init: () => Promise.resolve({ settings: settings('ja'), version: '1.0.0', dataDir: 'D:/data' } as InitPayload),
       logList: () => new Promise<LogEntry[]>(resolve => { logsReady = resolve; }),
-      compList: () => Promise.resolve({ rows: [], packs: [], broken: [], devMode: false, host: 'idle' }),
+      compList: () => Promise.resolve({ rows: [], packs: [], unusable: [], host: 'idle' }),
       updateState: () => Promise.resolve({ state: 'idle' }),
       onStats: () => undefined, onLog: () => undefined, onCompList: () => undefined, onUpdate: () => undefined,
       onSettings: (fn: (s: Settings) => void) => { pushSettings = fn; },

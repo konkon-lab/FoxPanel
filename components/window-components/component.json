@@ -20,30 +20,5 @@
   "sdk": "^0.5.0-beta.1",
   "provides": { "components": {} },
   "requires": { "settings": { "optional": true }, "market": { "optional": true } },
-  "window": "window.js",
-  "config": {
-    "type": "object",
-    "dict": {
-      "devMode": {
-        "type": "boolean",
-        "meta": {
-          "description": {
-            "zh-Hans": "开发者模式",
-            "zh-Hant": "開發者模式",
-            "ja": "開発者モード",
-            "en": "Developer mode",
-            "ko": "개발자 모드"
-          },
-          "hint": {
-            "zh-Hans": "启用组件热更新功能",
-            "zh-Hant": "啟用元件熱更新功能",
-            "ja": "コンポーネントのホットリロードを有効にします",
-            "en": "Enables hot reloading of components",
-            "ko": "컴포넌트 핫 리로드를 켭니다"
-          },
-          "default": false
-        }
-      }
-    }
-  }
+  "window": "window.js"
 }

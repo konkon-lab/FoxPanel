@@ -106,7 +106,7 @@
 
 | 导出 | 说明 |
 |---|---|
-| `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、不能使用的包 `unusable`、`devMode`、组件进程状态 `host`)、`update`(更新状态，按 `state` 区分带哪些字段，见 [自动更新](release.md#自动更新))、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
+| `store` | 响应式数据：`settings`(全部设置)、`comps`(组件列表 `rows`、装着的组合包 `packs`、不能使用的包 `unusable`、组件进程状态 `host`)、`update`(更新状态，按 `state` 区分带哪些字段，见 [自动更新](release.md#自动更新))、`version`、`dataDir`、`stats`(状态栏)、`logs`(运行日志) |
 | `fox` | 主进程接口(`FoxApi`) |
 | `t`、`locale` | 取文案、当前界面语言 |
 | `nav`、`openPage`、`beforeNavigate` | 跳转与离开检查 |
@@ -367,6 +367,7 @@
 | 本地的合成服务 | 音色 | -10 |
 | 截图翻译 | 提示词 | -10 |
 | 市场组件 | 基础设置：组件来源、安装脚本(见 [组件市场](market.md#设置)) | 0 |
+| 组件管理 | 基础设置：开发者模式，设置组件没有启用时才有 | 0 |
 | 用量组件 | 用量 | 0 |
 | 在线统计组件 | 在线记录 | 10 |
 | 手柄输入组件 | 按键 | 10 |
@@ -392,7 +393,7 @@
 
 「⋯」菜单：编辑 JSON(把这一项的值当 JSON 文字改，读不出来时提示格式非法)、撤销更改、恢复默认值；密钥不能编辑 JSON，「恢复默认值」的位置是「清除」。
 
-由宿主保存的设置(市场组件的两项)以 `components/_shared/window/HostSettings.vue` 显示在组件详情里，外观相同，各项是 `WindowSettingRow`(见「设置页」)。改动立即保存，没有草稿；保存失败的原因显示在说明的位置；「⋯」菜单只有恢复默认值。
+由宿主保存的设置(市场组件的两项、开发者模式)以 `components/_shared/window/HostSettings.vue` 显示在组件详情里，外观相同，各项是 `WindowSettingRow`(见「设置页」)。改动立即保存，没有草稿；保存失败的原因显示在说明的位置；「⋯」菜单只有恢复默认值。
 
 ### 安装菜单
 
@@ -408,7 +409,7 @@
 
 ### 开发者模式和保护名单
 
-- 开发者模式是组件管理自己的配置 `devMode`(默认关)。组件加载时把值交给宿主(`fox.compSet({ kind: 'devMode' })`)；设置组件开着时这一项登记在设置页「常规」里，否则在组件管理自己的详情里改。
+- 开发者模式由宿主保存一份(`settings.components.devMode`，默认关)，改动立即经 `fox.compSet({ kind: 'devMode' })` 保存(`components/window-components/src/dev-mode.ts`)。设置组件开着时这一项登记在设置页「常规」里，否则在组件管理自己的详情里改。0.4 的这一项保存在组件管理的配置里，读取配置文件时移到上述位置(`src/main/settings-v04.ts`)。
 - 保护名单(`components/_shared/window/protect.ts`)：`yanuo.window-components` 和 `yanuo.window-shell`。名单里的组件在界面上不能停用、不能卸载，依赖管理页里没有「移除」；包含它们的分组(含它们在里面某一级分组里的)不能停用、不能移除。名单仅限制界面操作，宿主不知道它，手动修改配置文件不受限制。
 
 ## 依赖管理

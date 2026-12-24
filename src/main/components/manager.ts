@@ -212,7 +212,7 @@ export class ComponentManager {
       const features = featuresOf(r, panels);
       if (features.length) r.features = features;
     }
-    return { rows, packs: [...this.store.packs], unusable: this.store.unusable.map(unusableRow), devMode: active.settings.devMode, host: host.status };
+    return { rows, packs: [...this.store.packs], unusable: this.store.unusable.map(unusableRow), host: host.status };
   }
 
   // 重新扫描，规整设置，重新监视

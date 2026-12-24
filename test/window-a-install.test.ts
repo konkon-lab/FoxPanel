@@ -9,10 +9,10 @@ const keys = (): string[] => installMenu.value.map(item => item.key);
 
 test('安装菜单：市场启用时有「从市场安装」，开发者模式打开时有「从文件夹加载」，选择 zip 总是有', () => {
   assert.deepEqual(keys(), ['zip']);
-  store.comps.devMode = true;
+  store.settings.components.devMode = true;
   market.value = { open: () => {} };
   assert.deepEqual(keys(), ['market', 'zip', 'dev']);
-  store.comps.devMode = false;
+  store.settings.components.devMode = false;
   assert.deepEqual(keys(), ['market', 'zip']);
   market.value = null;
   assert.deepEqual(keys(), ['zip']);

@@ -4,8 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
-import type { ComponentResult, ComponentRow, Manifest, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowPage } from '@konkon-lab/foxpanel-sdk';
+import type {
+  ComponentResult, ComponentRow, Manifest, MarketItem, PendingInstall, SettingDef, WindowComponentsService, WindowContext, WindowEntry, WindowPage, WindowSettings,
+  WindowSettingsService, WindowTable,
+} from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
+import { addTo } from '../src/renderer/table.ts';
 import { market, nav, npmOps, openPage, patches, removedFolders, reply, store, verified } from './window-a-stub.ts';
 import { windowRig } from './window-context.ts';
 
@@ -42,6 +46,42 @@ async function open(rows: ComponentRow[], at: string): Promise<FakeNode> {
 const shown = (root: FakeNode): Record<string, unknown> => Object.fromEntries<unknown>(byTag(root, 'setting-control').map(n => [String(n.props['field']), n.props['value']]));
 const field = (root: FakeNode, key: string): FakeNode => byTag(root, 'setting-control').find(n => n.props['field'] === key) ?? assert.fail(`没有设置项 ${key}`);
 const button = (root: FakeNode, title: string): FakeNode => byTag(root, 'button').find(n => n.props['title'] === title) ?? assert.fail(`没有按钮 ${title}`);
+
+test('组件管理：开发者模式由宿主保存，没有设置组件时显示在自己的详情里，有设置组件时登记到设置页「常规」', async () => {
+  const SELF = 'yanuo.window-components';
+  const { default: plugin } = await import('../components/window-components/src/window.ts');
+  // 设置组件给出的服务；登记到设置页的各节
+  const section = (id: string): WindowSettingsService['sections']['general'] => ({ id, title: '', order: 0 });
+  const settings: WindowSettingsService = { sections: { general: section('general'), look: section('look'), about: section('about') }, edits: () => false };
+  const registered: WindowSettings[] = [];
+  let withSettings: (() => void) | null = null;
+  const window = {
+    page() { /* 不使用 */ }, settings: (s: WindowSettings) => registered.push(s),
+    add: (table: WindowTable, e: WindowEntry) => addTo(table, { owner: SELF, component: e.component, order: e.order ?? 0, index: 0, area: '' }),
+  };
+  const ctx = {
+    id: SELF, config: {}, window, settings, provide() { /* 不使用 */ }, i18n: { define() { /* 文案由 t 原样返回键 */ } }, effect: (run: () => unknown) => run(),
+    inject: (names: string[], fn: (inner: unknown) => void) => { if (names.includes('settings')) withSettings = () => fn(ctx); },
+  };
+  store.settings.components.devMode = true;
+  plugin.apply(ctx as unknown as WindowContext);
+
+  const root = await open([row(SELF), row('x.demo')], SELF);
+  assert.deepEqual(patches, []);
+  assert.deepEqual(shown(root), { devMode: true });
+  fire(field(root, 'devMode'), 'onUpdate', false);
+  await flush();
+  assert.deepEqual(patches, [{ kind: 'devMode', on: false }]);
+  nav.at = 'x.demo';
+  await flush();
+  assert.deepEqual(shown(root), {});
+
+  nav.at = SELF;
+  (withSettings as (() => void) | null)?.();
+  await flush();
+  assert.deepEqual(shown(root), {});
+  assert.deepEqual(registered.map(s => [s.id, s.order, s.rows?.map(r => [r.def.key, r.get()])]), [['general', 3, [['devMode', true]]]]);
+});
 
 test('组件详情：设置在别处改了时，未编辑的项显示新值，已编辑的项保留；保存只提交编辑过的项', async () => {
   const settings = [toggle('sound'), toggle('dark')];
@@ -228,7 +268,8 @@ test('组件页：侧栏的标题与页内标题在每种语言下相同', async
   const pages: WindowPage[] = [];
   const rig = windowRig();
   plugin.apply(Object.assign(rig.ctx, {
-    config: {}, i18n: { define: () => undefined }, window: { page: (page: WindowPage) => { pages.push(page); } }, provide: () => undefined, inject: () => undefined,
+    config: {}, i18n: { define: () => undefined }, window: { page: (page: WindowPage) => { pages.push(page); }, add: () => undefined },
+    provide: () => undefined, inject: () => undefined,
   }));
   undo.push(rig.dispose);
   assert.deepEqual(pages.map(p => p.title), [Object.fromEntries(Object.entries(texts).map(([lang, own]) => [lang, own['comp.title']]))]);

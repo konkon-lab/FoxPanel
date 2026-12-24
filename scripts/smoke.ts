@@ -66,7 +66,6 @@ const WRIST_ID = 'yanuo.panel-wrist';            // 手腕时钟示例：附着�
 const WRIST_URL = panelUrl(WRIST_ID);
 const PROBE_ID = 'smoke.probe';               // 只给这里检查用的面板：清单 requires panels，页面里有一块能滚动的区域和一个按钮
 const NOTE_ID = 'smoke.side-note';            // 只给这里检查用的侧栏页：键盘面板里的一个部件，带一项设置 send，放在开发文件夹里
-const MANAGER_ID = 'yanuo.window-components';    // 组件页：开发者模式是它的一项设置，它加载时把这一项交给宿主
 // 启动后要等到的两个页面；媒体页面要有带 media 入口的组件开着才有，预装的都关着
 const STARTUP_URLS = [WINDOW_URL, KEYBOARD_URL];
 // 各页面打印时用的名字；未列出的页面用地址
@@ -706,7 +705,7 @@ try { new WebSocket('ws://127.0.0.1:' + port + '/frame-socket'); } catch { paren
   fs.writeFileSync(path.join(devFolder, 'page.js'), NOTE_PAGE);
   const components = {
     devMode: true, dev: [devFolder], off: [CLOCK_ID, PROBE_ID, ...FILL_IDS],
-    config: { [MANAGER_ID]: { devMode: true }, [DEV_DISPLAY]: displayConfig() },
+    config: { [DEV_DISPLAY]: displayConfig() },
   };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ settings: { components } }));
   return devFolder;
