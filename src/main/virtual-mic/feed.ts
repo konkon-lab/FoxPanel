@@ -22,12 +22,11 @@ export const OWNER_MAX_SAMPLES = SAMPLE_RATE * 120;     // 一个使用方排队
 export const OWNER_MAX_CLIPS = 256;                     // 一个使用方同时存在的段数的上限(含已写完尚未播放完的)
 export const DRY_LIMIT_MS = 30_000;                     // 未送完的一段排队的采样写完后超过该时长无新采样，按已送完处理(毫秒)
 
-// audio 的结果：已接受 / 无此段(未开始过或已不存在) / 该段已送完 / 该使用方排队的采样将超过上限
-export type AudioResult = 'ok' | 'unknown' | 'ended' | 'full';
+// audio 的结果：已接受 / 无此段(未开始过或已不存在) / 该段已取消、尚在淡出 / 该段已送完 / 该使用方排队的采样将超过上限
+export type AudioResult = 'ok' | 'unknown' | 'cancelled' | 'ended' | 'full';
 
 // 一次续写的结果
 export interface PumpResult {
-  capturing: boolean;   // 有程序在录这支麦克风
   wrote: number;        // 本次从各段取出写入共享内存的采样数(各使用方分别计)
   dropped: number;      // 本次因无程序在录、或未连接共享内存而丢弃的排队采样数
   late: boolean;        // 有使用方上次写时仍有应写的采样写不下(已达领先量)，其后驱动取空过：续写未赶上
@@ -184,14 +183,14 @@ export class Feed {
   private floor = 0;           // 用过的最靠后的 safe：可修改的范围的开头不回退(驱动一包变小时也一样)，位置 0 之前不是本 Feed 写的
   private dry = -1;            // 上次写时读到的驱动取空次数；尚未读过时为 -1
   private missed = false;      // 取消时发现续写未赶上，留待下次续写报告
-  private capturing = false;   // 上次续写时读到的「有程序在录」
+  private recorded = false;    // 上次续写时读到的「有程序在录」
 
   // 连接或断开共享内存，写出过的均作废。连接时从头部的 writeCount 接着写，写入方的其余字段写入进程号、保留字节清零
   attach(mem: Memory | null, pid: number): void {
     this.mem = mem;
     this.dry = -1;
     this.missed = false;
-    this.capturing = false;
+    this.recorded = false;
     this.unplace();
     if (!mem) return;
     this.rebase(mem.u64(OFFSET.writeCount));
@@ -199,8 +198,14 @@ export class Feed {
     mem.setU32(OFFSET.writerPid, pid >>> 0);
   }
 
+  // 已连接共享内存
   get attached(): boolean {
     return this.mem !== null;
+  }
+
+  // 有程序在录这支麦克风(截至上次续写)；未连接时为 false
+  get capturing(): boolean {
+    return this.recorded;
   }
 
   // 仍有使用方存在段(含已写完尚未播放完的、已取消正在淡出的)
@@ -226,11 +231,12 @@ export class Feed {
     return true;
   }
 
-  // 该段的下一块采样
+  // 该段的下一块采样；空的一块仅返回该段的情况
   audio(owner: string, id: number, pcm: Int16Array, _now: number): AudioResult {
     const lane = this.lanes.get(owner);
     const clip = lane?.clips.find(c => c.id === id);
     if (!lane || !clip) return 'unknown';
+    if (clip.cancelled) return 'cancelled';
     if (clip.ended) return 'ended';
     if (pcm.length === 0) return 'ok';
     if (queuedOf(lane) + pcm.length > OWNER_MAX_SAMPLES) return 'full';
@@ -277,15 +283,15 @@ export class Feed {
   pump(now: number): PumpResult {
     this.expire(now);
     const mem = this.mem;
-    if (!mem) return { capturing: false, wrote: 0, dropped: this.dropAll(now), late: false };
+    if (!mem) return { wrote: 0, dropped: this.dropAll(now), late: false };
     const state = readDriverState(mem);
-    if (!state) return { capturing: this.capturing, wrote: 0, dropped: 0, late: false };
+    if (!state) return { wrote: 0, dropped: 0, late: false };
     const late = this.behind(state);
-    this.capturing = state.capturing;
-    if (!state.capturing) return { capturing: false, wrote: 0, dropped: this.dropAll(now), late: false };
+    this.recorded = state.capturing;
+    if (!state.capturing) return { wrote: 0, dropped: this.dropAll(now), late: false };
     const wrote = this.write(mem, state, null);
     this.markDry(now);
-    return { capturing: true, wrote, dropped: 0, late };
+    return { wrote, dropped: 0, late };
   }
 
   // 按驱动此刻的状态写一次：已取消的段移除，播放完的段移除；排队的采样写到 target 为止，only 不为 null 时只写该使用方

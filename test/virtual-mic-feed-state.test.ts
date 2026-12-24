@@ -63,12 +63,14 @@ test('没有程序在录时丢掉排着的声音、报出个数，写出过的�
     driver.stop();
     feed.begin('a', 1, 0);
     feed.audio('a', 1, filled(2000, 1000), 0);
-    assert.deepEqual(feed.pump(0), { capturing: false, wrote: 0, dropped: 2000, late: false });
+    assert.deepEqual(feed.pump(0), { wrote: 0, dropped: 2000, late: false });
+    assert.equal(feed.capturing, false);
     assert.ok(feed.has('a', 1));
     assert.ok(feed.end('a', 1));
     assert.equal(feed.busy, false);
     driver.start();
-    assert.deepEqual(feed.pump(20), { capturing: true, wrote: 0, dropped: 0, late: false });
+    assert.deepEqual(feed.pump(20), { wrote: 0, dropped: 0, late: false });
+    assert.equal(feed.capturing, true);
     assert.deepEqual(faults, []);
   }
   {
@@ -79,7 +81,8 @@ test('没有程序在录时丢掉排着的声音、报出个数，写出过的�
     assert.equal(feed.pump(0).wrote, 4000 + A - S);
     driver.take(3000);
     driver.stop();
-    assert.deepEqual(feed.pump(20), { capturing: false, wrote: 0, dropped: 20_000 - (A - S), late: false });
+    assert.deepEqual(feed.pump(20), { wrote: 0, dropped: 20_000 - (A - S), late: false });
+    assert.equal(feed.capturing, false);
     assert.equal(feed.has('done', 1), false, '写完了的段作废');
     assert.ok(feed.has('a', 1));
     driver.start();
@@ -100,7 +103,7 @@ test('没接上共享内存时丢掉排着的声音；取消没写出过的一�
   feed.begin('a', 1, 0);
   feed.audio('a', 1, filled(300, 1), 0);
   feed.end('a', 1);
-  assert.deepEqual(feed.pump(0), { capturing: false, wrote: 0, dropped: 300, late: false });
+  assert.deepEqual(feed.pump(0), { wrote: 0, dropped: 300, late: false });
   assert.equal(feed.busy, false);
   assert.ok(feed.begin('b', 1, 0));
   feed.audio('b', 1, filled(300, 1), 0);

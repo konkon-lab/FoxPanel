@@ -51,8 +51,8 @@
 
 - **组件进程**(`src/component-host/virtual-mic.ts` 的 `micPart`)：调用原样转成消息，参数不在这里收窄；`audio` 的采样复制成 `Uint8Array` 再发，不是二进制数据的不发。`begin` 等宿主回话，回的不是 `true`、回话在组件卸载之后才到的都算没收下。调过 `begin` 的组件卸载时发 `vmForget`；卸载之后这几个调用不再发出，`begin` 得到 `false`。状态是宿主推来的最新一份 `vmState`，第一条到之前 `state` 为 `null`。
 - **宿主端**(`port.ts` 的 `micHostPart`)：仅接受发来的进程加载的组件的调用，其他的 `vmBegin` 返回 `false`、其余不处理；组件不再由该进程运行或将重新加载时调用 `forget`，见 [组件进程](component-process.md#虚拟麦克风)。
-- **`Router`**：编号、麦克风、采样在这里收窄(见下)，收下的一段记在「组件的这一次加载」名下。`begin` 收下、`audio` 收下、`cancel`、`forget` 之后让续写立刻跑一次。
-- **`Feed`**：各段排着的采样由 `VirtualMic.pump()` 定时写进声音缓冲。
+- **`Router`**：编号、麦克风、采样在这里收窄(见下)，按编号在各支的 `Feed` 里查找对应的段，自身不保存段的记录。`begin` 收下、`audio` 收下、`cancel`、`forget` 之后让续写立刻跑一次。
+- **`Feed`**：存在哪些段、每一段是否已送完或取消、是否已连接声音缓冲、是否有程序在录，均只记录在这里。各段排着的采样由 `VirtualMic.pump()` 定时写进声音缓冲。
 - **后端**：每次续写之后核心对已连接的各支各调用一次 `service(index, now)`，自行从缓冲中取采样的后端在此处取。
 
 ### 收窄
@@ -63,7 +63,7 @@
 | `mic` | 0–3 的整数，并且那一支接上了声音缓冲 | `begin` 回 `false` |
 | `pcm` | `ArrayBuffer` 或它的视图，字节数是偶数且不超过 48000(`CHUNK_MAX_BYTES`)；复制后才用 | 这一块丢掉 |
 
-- 同一次加载里，编号的段还在 `Feed` 里(排着、在放、取消了在淡出)时 `begin` 回 `false`。
+- 同一次加载里，编号的段还在任何一支的 `Feed` 里(排着、在放、取消了在淡出)时 `begin` 回 `false`。
 - 开始时那支麦克风不能用的一段整段不收，后面针对这个编号的调用不理会；取消过的段之后才到的采样也不理会。
 - 组件的每一次加载在 `Feed` 里是一个使用方，键是「组件 id#序号」：`forget` 之后序号加一，取消了的段在旧的键下淡出完，重新加载的那一份从空的编号起，和之前那一份的编号不冲突。
 
@@ -338,7 +338,6 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `virtual microphone: audio for clip <编号> dropped: not 16-bit PCM of at most 48000 bytes` | 这一块不合格 |
 | `virtual microphone: audio for clip <编号> dropped: the clip has already ended` | `end` 之后又送 |
 | `virtual microphone: audio for clip <编号> dropped: too much audio is queued for this component` | 排着的会超过 2 分钟 |
-| `virtual microphone: audio for clip <编号> dropped: the clip is not queued` | `Feed` 里没有这一段 |
 
 语音合成组件自己的几行(`virtual microphone is not ready`、`sentence <编号> dropped: …`、`sentence <编号> ended early: …`、`<句数> sentence(s) dropped: the virtual microphone stopped`)见 [语音合成、语音输入、翻译](voice.md#输出到虚拟麦克风)。
 

@@ -15,7 +15,7 @@ test('接上时写进程号、清零写入方留给以后的字节，从头部�
     driver.mem.bytes.fill(0xaa, OFFSET.writerPid + 4, 256);
     const feed = new Feed();
     feed.attach(driver.mem, 4321);
-    assert.equal(feed.attached, true);
+    assert.deepEqual([feed.attached, feed.capturing], [true, false], '续写一次之后才知道有没有程序在录');
     assert.equal(driver.mem.u32(OFFSET.writerPid), 4321);
     assert.ok(driver.mem.bytes.subarray(OFFSET.writerPid + 4, 256).every(b => b === 0));
     assert.equal(driver.mem.u64(OFFSET.writeCount), 5000n);
@@ -27,8 +27,9 @@ test('接上时写进程号、清零写入方留给以后的字节，从头部�
     assert.ok(all(tape, 0, S, 0));
     assert.equal(tape[S], fadeIn(1000, 0));
     assert.equal(tape[S + 1000], 1000);
+    assert.equal(feed.capturing, true);
     feed.attach(null, 4321);
-    assert.equal(feed.attached, false);
+    assert.deepEqual([feed.attached, feed.capturing], [false, false]);
   }
   {
     const driver = new FakeDriver(5000n);

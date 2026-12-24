@@ -10,7 +10,7 @@ import { errorText, isObject } from '../../shared/util.ts';
 import type { BackendMic, InstallOutcome, MicBackend } from './backend.ts';
 import { Feed } from './feed.ts';
 import { headerProblem, type Memory } from './layout.ts';
-import { MAX_MICS, MIC_INDEXES } from './mics.ts';
+import { isMicIndex, MAX_MICS } from './mics.ts';
 import type { VirtualMicPort } from './port.ts';
 import { Router } from './router.ts';
 
@@ -35,7 +35,7 @@ function readAct(v: unknown): VirtualMicAct | null {
   const { action, mic } = v;
   if (action === 'install' || action === 'reinstall') return Object.keys(v).length === 1 ? { action } : null;
   if (action !== 'gain') return null;
-  return typeof mic === 'number' && Number.isInteger(mic) && mic >= 0 && mic < MAX_MICS ? { action, mic } : null;
+  return isMicIndex(mic) ? { action, mic } : null;
 }
 
 // 安装驱动的结果写入日志时的用词
@@ -59,9 +59,7 @@ const hex = (code: number): string => `0x${(code >>> 0).toString(16).toUpperCase
 export class VirtualMic implements VirtualMicPort {
   private readonly deps: VirtualMicDeps;
   private readonly backend: MicBackend;
-  private readonly feeds = MIC_INDEXES.map(() => new Feed());
-  private readonly lines: (Memory | null)[] = MIC_INDEXES.map(() => null);   // 各支已连接的声音缓冲
-  private readonly capturing = MIC_INDEXES.map(() => false);
+  private readonly feeds: readonly Feed[] = Array.from({ length: MAX_MICS }, () => new Feed());   // 各支麦克风，下标为编号
   private readonly router: Router;
   private readonly reported = new Set<string>();   // 只记录一次的日志
   private mics: BackendMic[] = [];                 // 上一次查询到的各支；此后声音输送出错的一支，其情况为 reconnecting
@@ -77,7 +75,7 @@ export class VirtualMic implements VirtualMicPort {
     this.deps = deps;
     this.backend = deps.backend;
     this.router = new Router({
-      feed: mic => (this.lines[mic] ? (this.feeds[mic] ?? null) : null),
+      feeds: this.feeds,
       now: () => deps.now(),
       started: () => this.schedule(0),
       log: (text, level, source) => deps.log(text, level, source),
@@ -109,7 +107,7 @@ export class VirtualMic implements VirtualMicPort {
     this.cancelPump?.();
     this.cancelScan?.();
     this.cancelPump = this.cancelScan = null;
-    for (const index of MIC_INDEXES) this.disconnect(index);
+    for (const [index, feed] of this.feeds.entries()) this.disconnect(index, feed);
   }
 
   // ---------- 组件经宿主转来的调用(VirtualMicPort) ----------
@@ -131,7 +129,7 @@ export class VirtualMic implements VirtualMicPort {
   }
 
   forget(component: string): void {
-    this.router.forget(component, this.feeds);
+    this.router.forget(component);
   }
 
   // ---------- 状态 ----------
@@ -192,15 +190,15 @@ export class VirtualMic implements VirtualMicPort {
 
   // 各支麦克风，按编号排列：编号 0 的一支始终列出(系统中不存在时为 absent)，其余仅在系统中存在时列出
   private rows(): VirtualMicRow[] {
-    return MIC_INDEXES.flatMap(index => {
+    return this.feeds.flatMap((feed, index) => {
       const found = this.mics.find(m => m.index === index);
       if (!found && index !== 0) return [];
       return [{
         index,
         name: found?.name ?? this.backend.name(index),
         device: found?.device ?? { kind: 'absent' },
-        ready: this.lines[index] != null,
-        capturing: this.backend.readsCapture ? this.capturing[index] === true : null,
+        ready: feed.attached,
+        capturing: this.backend.readsCapture ? feed.capturing : null,
         endpoint: found?.endpoint ?? null,
       }];
     });
@@ -237,14 +235,14 @@ export class VirtualMic implements VirtualMicPort {
       this.once('scan', `virtual microphone: cannot read the devices: ${errorText(e)}`, 'error');
     }
     const running = new Set(this.mics.filter(m => m.device.kind === 'running').map(m => m.index));
-    for (const index of MIC_INDEXES) {
-      if (running.has(index)) this.connect(index);
-      else this.disconnect(index);
+    for (const [index, feed] of this.feeds.entries()) {
+      if (running.has(index)) this.connect(index, feed);
+      else this.disconnect(index, feed);
     }
   }
 
-  private connect(index: number): void {
-    if (this.lines[index]) return;
+  private connect(index: number, feed: Feed): void {
+    if (feed.attached) return;
     let line: Memory | null;
     try {
       line = this.backend.open(index);
@@ -256,25 +254,22 @@ export class VirtualMic implements VirtualMicPort {
     try {
       const problem = headerProblem(line);
       if (problem) throw new Error(`unexpected header: ${problem}`);
-      this.feeds[index]?.attach(line, this.deps.pid);
+      feed.attach(line, this.deps.pid);
     } catch (e) {
-      this.feeds[index]?.attach(null, this.deps.pid);
+      feed.attach(null, this.deps.pid);
       this.close(index);
       this.once(`open:${index}`, `virtual microphone: cannot use the buffer of microphone ${index}: ${errorText(e)}`, 'error');
       return;
     }
-    this.lines[index] = line;
     this.reported.delete(`open:${index}`);
     const driver = this.mics.find(m => m.index === index)?.driver;
     this.deps.log(`virtual microphone ${index} connected${driver ? ` (driver ${driver})` : ''}`);
   }
 
-  private disconnect(index: number): void {
-    if (!this.lines[index]) return;
-    this.feeds[index]?.attach(null, this.deps.pid);
+  private disconnect(index: number, feed: Feed): void {
+    if (!feed.attached) return;
+    feed.attach(null, this.deps.pid);
     this.close(index);
-    this.lines[index] = null;
-    this.capturing[index] = false;
     this.deps.log(`virtual microphone ${index} disconnected`);
   }
 
@@ -298,31 +293,26 @@ export class VirtualMic implements VirtualMicPort {
     this.cancelPump = null;
     const now = this.deps.now();
     let busy = false;
-    for (const index of MIC_INDEXES) {
-      const feed = this.feeds[index];
-      if (!feed) continue;
-      const r = feed.pump(now);
-      this.capturing[index] = r.capturing;
-      if (r.late && now - this.lateLogged >= LATE_LOG_MS) {
+    for (const [index, feed] of this.feeds.entries()) {
+      if (feed.pump(now).late && now - this.lateLogged >= LATE_LOG_MS) {
         this.lateLogged = now;
         this.deps.log(`virtual microphone ${index} ran dry while audio was waiting: writing fell behind`, 'warn');
       }
-      this.service(index, now);
+      this.service(index, feed, now);
       busy ||= feed.busy;
     }
-    this.router.sweep();
     this.publish();
     this.schedule(busy ? PUMP_MS : IDLE_MS);
   }
 
   // 续写之后由后端处理已连接的一支的声音。出错时立即断开，其情况记为 reconnecting，至下一次查询再连接
-  private service(index: number, now: number): void {
-    if (!this.lines[index]) return;
+  private service(index: number, feed: Feed, now: number): void {
+    if (!feed.attached) return;
     try {
       this.backend.service(index, now);
     } catch (e) {
       this.deps.log(`virtual microphone ${index} failed: ${errorText(e)}`, 'error');
-      this.disconnect(index);
+      this.disconnect(index, feed);
       this.mics = this.mics.map(m => (m.index === index ? { ...m, device: { kind: 'reconnecting' } } : m));
     }
   }

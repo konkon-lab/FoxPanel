@@ -84,7 +84,8 @@ test('begin、audio、end、cancel、forget 的结果；has 在一段放完之�
   driver.take(read);
   assert.ok(feed.cancel('a', 1));
   assert.equal(feed.cancel('a', 1), false);
-  assert.equal(feed.audio('a', 1, filled(10, 1), 0), 'ended');
+  assert.equal(feed.audio('a', 1, filled(10, 1), 0), 'cancelled');
+  assert.equal(feed.audio('a', 1, new Int16Array(0), 0), 'cancelled');
   assert.ok(feed.has('a', 1), '还在淡出');
   assert.equal(feed.begin('a', 1, 0), false);
   const fadeEnd = read + G + F;
