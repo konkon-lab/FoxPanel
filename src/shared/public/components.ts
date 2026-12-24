@@ -126,6 +126,14 @@ export interface ComponentRow {
   features?: ComponentForm[];
 }
 
+// 一个包不能使用的原因：没有写明适用的程序版本(missing)；当前程序太旧(appOld)，needs 是最低需要的程序版本；
+// 当前程序太新(appNew)，range 是适用的范围；内容有误(invalid)，errors 每项一句
+export type UnusableReason =
+  | { kind: 'missing' }
+  | { kind: 'appOld'; needs: string }
+  | { kind: 'appNew'; range: string }
+  | { kind: 'invalid'; errors: string[] };
+
 // 清单有误、不能加载的组件文件夹
 export interface BrokenComponent {
   folder: string;

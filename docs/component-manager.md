@@ -7,6 +7,7 @@
 | 文件 | 内容 |
 |---|---|
 | `src/main/components/package.ts` | 包文件夹的读取与校验：一个组件或一个组合包，清单、数据文件、带不带代码；组件来源的类型 `InstallSource` |
+| `src/main/components/sdk-range.ts` | 适用的程序版本：按版本范围判断包能否用于当前程序，不能用时给出原因 `UnusableReason` |
 | `src/main/components/active.ts` | 在用与生效的判定 `Active`：按装着的组件和组件设置给出开着的组件、各服务生效的提供者、插槽所属的面板、provider 设置项的值；不读磁盘。组件管理的 `active` 每次取用时按现在的组件和设置新建一份 |
 | `src/main/components/plans.ts` | 各运行环境的计划：按 `Active` 给出组件进程、面板页面、媒体页面、画布页面、主窗口要加载的内容，应用信息里的组件一栏，面板目录，动作声明的名单 |
 | `src/main/components/rows.ts` | 推给主窗口的组件列表：装着的每个组件一行 `ComponentRow`，不能加载的包文件夹每个一项 `BrokenComponent` |
