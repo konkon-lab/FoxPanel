@@ -91,13 +91,13 @@ onBeforeUnmount(() => {
   border-radius: 3px;
   flex: none;
 }
-.ok {
+.led.ok {
   background: var(--dot-ok);
 }
-.wait {
+.led.wait {
   background: var(--dot-wait);
 }
-.idle {
+.led.idle {
   background: var(--dot-idle);
 }
 .item {
@@ -193,14 +193,13 @@ onBeforeUnmount(() => {
 }
 .state {
   margin-left: auto;
-  background: none;
   color: var(--text-secondary);
 }
-.state.wait {
-  color: #a86b10;
-}
 .state.ok {
-  color: #3f8f5a;
+  color: var(--success);
+}
+.state.wait {
+  color: var(--warning);
 }
 dl {
   display: grid;

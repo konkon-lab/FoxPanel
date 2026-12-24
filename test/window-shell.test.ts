@@ -1,9 +1,10 @@
-// 主窗口外壳：侧栏的收起状态存在组件数据里，读取和保存失败时不影响显示。
+// 主窗口外壳：侧栏的收起状态存在组件数据里，读取和保存失败时不影响显示；状态栏里灯和状态文字的颜色。
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { nextTick } from 'vue';
 import type { StorageService, WindowContext } from '@konkon-lab/foxpanel-sdk';
 import { collapsed, keepCollapsed } from '../components/window-shell/src/collapsed.ts';
+import { inPart, partRules, styleOf } from './style-cascade.ts';
 
 interface Rig {
   ctx: WindowContext;
@@ -40,6 +41,17 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => { collapsed.value = true; });
+
+test('状态栏：灯按状态填底色；悬停卡片的状态文字按状态取语义色，没有底色', () => {
+  const rules = partRules('components/window-shell/src/StatusBar.vue');
+  const head = 'footer.status-bar span.item span.card span.head';
+  const expected = { ok: ['var(--dot-ok)', 'var(--success)'], wait: ['var(--dot-wait)', 'var(--warning)'], idle: ['var(--dot-idle)', 'var(--text-secondary)'] };
+  for (const [led, [fill, color]] of Object.entries(expected)) {
+    assert.equal(styleOf(rules, inPart(`${head} i.led.${led}`), 'background'), fill);
+    const state = inPart(`${head} span.state.${led}`);
+    assert.deepEqual([styleOf(rules, state, 'color'), styleOf(rules, state, 'background')], [color, '']);
+  }
+});
 
 test('侧栏收起：没有保存过、保存的不是开关时收起，保存过时沿用', async () => {
   for (const [saved, shown] of [[undefined, true], ['no', true], [true, true], [false, false]] as const) {
