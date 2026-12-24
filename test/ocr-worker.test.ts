@@ -607,16 +607,18 @@ test('调用端：stop 发送 close，在途识别失败，线程自行退出后
   assert.deepEqual([c.closed(), c.port.fault, c.changes(), c.logs], [0, null, 0, []]);
 });
 
-test('调用端：线程已不可用时 stop 不发送 close，立即终止线程', async () => {
-  const c = client();
-  c.say({ kind: 'broken', error: 'onnxruntime.dll is missing' });
-  await c.port.stop();
-  await c.port.stop();
-  assert.deepEqual(c.events, ['terminate']);
+test('调用端：线程此前已出错时 stop 不发送 close，立即终止线程；运行库无法加载而线程尚未退出时等待其自行退出', async () => {
   const gone = client();
   gone.down('out of memory');
   await gone.port.stop();
+  await gone.port.stop();
   assert.deepEqual(gone.events, ['terminate']);
+  const c = client();
+  c.say({ kind: 'broken', error: 'onnxruntime.dll is missing' });
+  const stopping = c.port.stop();
+  c.down(null);
+  await stopping;
+  assert.deepEqual(c.events, ['post close']);
 });
 
 test('调用端：发了 close 之后线程到时限还没退出，记一句警告并终止它', async () => {

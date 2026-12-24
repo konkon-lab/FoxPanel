@@ -71,6 +71,6 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
       };
     },
     drop,
-    stop: () => life.stop(fault === null),
+    stop: () => life.stop(),
   };
 }

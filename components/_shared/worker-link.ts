@@ -38,9 +38,9 @@ export interface StopOptions<Out> {
 // 一个工作线程的停止过程
 export interface WorkerStop {
   readonly stopped: boolean;              // 已由本端主动停止
-  // 停止线程，线程退出后完成；重复调用返回同一个 promise。usable 为真时发送关闭请求并等待线程自行退出，
-  // 超过时限仍未退出时终止；为假(线程已不可用)时直接终止
-  stop(usable: boolean): Promise<void>;
+  // 停止线程，线程退出后完成；重复调用返回同一个 promise。发送关闭请求并等待线程自行退出，超过时限仍未退出时终止；
+  // 此前已出错或退出的线程不处理关闭请求，直接终止
+  stop(): Promise<void>;
 }
 
 // 等线程退出等到了时限
@@ -50,11 +50,13 @@ const LATE = Symbol('late');
 export function workerStop<Out, In>(link: WorkerLink<Out, In>, options: StopOptions<Out>): WorkerStop {
   const { close, ms, name, log, down } = options;
   let stopping: Promise<void> | null = null;
-  let gone = (_error: string | null): void => {};
+  let gone = false;   // 线程已出错或退出
+  let ended = (_error: string | null): void => {};
   // 线程出错或退出时完成，值是出错的原因(正常退出为 null)
-  const exited = new Promise<string | null>(resolve => { gone = resolve; });
+  const exited = new Promise<string | null>(resolve => { ended = resolve; });
   link.onDown(error => {
-    gone(error);
+    gone = true;
+    ended(error);
     down(error);
   });
 
@@ -71,11 +73,12 @@ export function workerStop<Out, In>(link: WorkerLink<Out, In>, options: StopOpti
 
   const life = {
     stopped: false,
-    stop(usable: boolean): Promise<void> {
+    stop(): Promise<void> {
       if (stopping) return stopping;
       life.stopped = true;
-      if (usable) link.post(close);
-      return stopping = usable ? leave() : link.close();
+      if (gone) return stopping = link.close();
+      link.post(close);
+      return stopping = leave();
     },
   };
   return life;

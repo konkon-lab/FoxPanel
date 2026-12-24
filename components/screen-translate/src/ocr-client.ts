@@ -1,7 +1,7 @@
 // 识别文字的工作线程的调用端：每次识别分配一个编号，将位图发送给线程，线程返回的各行交给对应的调用。
 // 运行库无法加载、线程出错或退出后，进行中及之后的各次识别均返回失败。
 // 停止时发送 close，线程自行释放模型和运行库后退出(若直接终止线程，这些原生内存将残留在进程中)；
-// 线程已不可用或超过 CLOSE_MS 仍未退出时方终止。被终止线程中的会话和线程池不会释放，因此启动线程的一方
+// 线程此前已出错或超过 CLOSE_MS 仍未退出时方终止。被终止线程中的会话和线程池不会释放，因此启动线程的一方
 // 自身也须保持加载运行库(main.ts)：运行库不随被终止的线程卸载。
 
 import type { MainContext } from '@konkon-lab/foxpanel-sdk';
@@ -113,7 +113,7 @@ export function connect(link: Link, log: MainContext['log'], changed: () => void
     },
     stop() {
       if (!life.stopped) drop('recognition thread stopped');
-      return life.stop(fault === null);
+      return life.stop();
     },
   };
 }

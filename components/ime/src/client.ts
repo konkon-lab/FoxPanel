@@ -88,8 +88,7 @@ export class ImeClient implements ImePort {
 
   // 正在执行的请求仍取得结果；排队中和之后的请求以失败结束，不发给线程
   stop(): Promise<void> {
-    const usable = this.dead === null;
     this.dead ??= new Error(EXITED);
-    return this.life.stop(usable);
+    return this.life.stop();
   }
 }

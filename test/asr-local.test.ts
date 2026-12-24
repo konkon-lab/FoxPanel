@@ -262,7 +262,7 @@ function fakeHearing() {
   return { h, hearing };
 }
 
-test('调用端：停止时请求线程关闭并等待其退出，模型仍在加载时同样不终止线程；线程已不可用或超过时限时终止', async () => {
+test('调用端：停止时请求线程关闭并等待其退出，模型仍在加载或无法加载时同样不终止线程；线程此前已退出或超过时限时终止', async () => {
   const l = fakeLink();
   const port = connect(l.link, () => undefined);
   let done = false;
@@ -276,11 +276,21 @@ test('调用端：停止时请求线程关闭并等待其退出，模型仍在�
   await ending;
   assert.deepEqual([l.closed, done], [0, true]);
 
+  // 模型无法加载：线程随后自行退出
   const broken = fakeLink();
   const dead = connect(broken.link, () => undefined);
   broken.reply({ kind: 'broken', error: 'no file' });
-  await dead.stop();
-  assert.deepEqual([broken.sent, broken.closed], [[], 1]);
+  const leaving = dead.stop();
+  broken.down(null);
+  await leaving;
+  assert.deepEqual([broken.sent, broken.closed], [[{ kind: 'close' }], 0]);
+
+  const gone = fakeLink();
+  const quit = connect(gone.link, () => undefined);
+  gone.reply({ kind: 'broken', error: 'no file' });
+  gone.down(null);
+  await quit.stop();
+  assert.deepEqual([gone.sent, gone.closed], [[], 1]);
 
   const stuck = fakeLink();
   const logs: string[] = [];
