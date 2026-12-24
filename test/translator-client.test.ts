@@ -1,9 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Caller } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, TranslatorCalls, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import { serveTranslator } from '../components/_shared/translation.ts';
 import { ANSWER_MS, chosenTranslator, translatorClient, translatorState, type ChosenTranslator } from '../components/_shared/translator-client.ts';
 import { loadMain } from './component-context.ts';
+import { fakeRemote } from './remote-helpers.ts';
 import { loadServing } from './served-relay.ts';
 
 const CALLER: Caller = { component: 'x.user', where: 'process' };
@@ -196,37 +197,19 @@ test('翻译服务状态的收窄：prompt 为布尔值时符合约定，其余�
 });
 
 // 加载一个使用 chosenTranslator 的组件，设置里选用的是 chosen(默认 a.mt)：now 切换生效的提供方及其状态，并按宿主的方式调用回调，
-// 发出的调用记录于 calls(方法名、原文、目标语言、提示词)，结果由 answer 提供，获取把手时的参数记录于 used
+// 发出的调用记录于 calls(当时生效的提供方、方法名、原文、目标语言、提示词)，结果由 answer 提供，获取把手时的参数记录于 used
 async function using(t: TestContext, chosen = 'a.mt', size = 10) {
-  const watchers = new Set<(state: unknown) => void>();
+  const { remote, calls, set } = fakeRemote<TranslatorState, TranslatorCalls>({ call: (_method, ...args): unknown => a.answer(...args) });
   const a = {
-    provider: null as string | null,
-    state: null as unknown,
+    calls,
+    now: set,
     used: [] as unknown[][],
-    calls: [] as unknown[][],
-    answer: (text: string, target: string, prompt: string): unknown => `${a.provider}:${text}>${target}${prompt && `|${prompt}`}`,
-    now: (provider: string | null, state: unknown): void => {
-      a.provider = provider;
-      a.state = state;
-      for (const fn of [...watchers]) fn(state);
-    },
+    answer: (text: string, target: string, prompt: string): unknown => `${remote.provider}:${text}>${target}${prompt && `|${prompt}`}`,
   };
   const relay = {
     use: (...args: unknown[]) => {
       a.used.push(args);
-      return {
-        get state() { return a.state; },
-        get provider() { return a.provider; },
-        watch: (fn: (state: unknown) => void) => {
-          watchers.add(fn);
-          return () => { watchers.delete(fn); };
-        },
-        call: (method: string, text: string, target: string, prompt: string) => {
-          a.calls.push([method, text, target, prompt]);
-          return Promise.resolve().then(() => a.answer(text, target, prompt));
-        },
-        tell: () => assert.fail('翻译要等结果'),
-      };
+      return remote;
     },
   };
   let translator: ChosenTranslator | undefined;
@@ -265,7 +248,7 @@ test('所选的翻译服务：原文连同目标语言和提示词传给它，�
   assert.deepEqual([translator.fault, translator.state], [null, { prompt: true }]);
   assert.equal(await translator.translate(' 你好 ', 'ja', ' be brief '), 'a.mt:你好>ja|be brief');
   assert.equal(await translator.translate('你好', 'ja', 'be brief'), 'a.mt:你好>ja|be brief');
-  assert.deepEqual(a.calls, [['translate', '你好', 'ja', 'be brief']]);
+  assert.deepEqual(a.calls, [['a.mt', 'translate', '你好', 'ja', 'be brief']]);
   assert.equal(translator.translate('  ', 'ja', ''), '');
 
   a.answer = () => 5;

@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Caller } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, SynthesizerCalls, SynthesizerState } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
@@ -19,15 +19,15 @@ const NOT_SENDING = { live: false, typing: false, clear: false };   // 发送目
 // 对它的调用记在 calls 里(当时生效的合成服务、方法名、文字)、结果由 synth 给；组件对 output 的登记记在 relay 里，
 // 发送用 send 发给登记着的实现(没登记时返回 false)
 async function mount(t: TestContext, provider: string) {
-  const { remote, set } = fakeRemote();
+  const { remote, calls, set } = fakeRemote<SynthesizerState, SynthesizerCalls>({ call: (_method, text): unknown => m.synth(text) });
   const relay = new ServedRelay('yanuo.tts');
   const m = {
     set,
     relay,
+    calls,
     options: undefined as unknown,         // 取把手时给的选项
     bus: [] as [string, unknown][],
     logs: [] as string[],
-    calls: [] as [string | null, string, unknown][],
     synth: (text: string): unknown => ({ audio: new Uint8Array([text.length]), mime: 'audio/mpeg' }),
     send: (spoken: string): boolean => {
       if (!relay.open.includes('output')) return false;
@@ -44,13 +44,7 @@ async function mount(t: TestContext, provider: string) {
       use: (name, options) => {
         assert.equal(name, 'synthesizer');
         m.options = options;
-        return Object.assign(remote, {
-          call: (method: string, text: string) => {
-            m.calls.push([remote.provider, method, text]);
-            return Promise.resolve().then(() => m.synth(text));
-          },
-          tell: () => assert.fail('合成要等结果'),
-        });
+        return remote;
       },
       serve: relay.serve,
     },
@@ -110,17 +104,18 @@ test('语音合成：使用生效的合成服务，等结果最多 45 秒；选�
 });
 
 test('语音合成：加载时选用的合成服务已生效并已发布状态则立即登记', async t => {
-  const watchers: unknown[] = [];
+  const { remote, set } = fakeRemote();
+  set('a.tts', {});
   const relay = new ServedRelay('yanuo.tts');
   await loadMain(t, ttsPlugin, {
     config: { provider: 'a.tts' },
-    relay: {
-      use: () => ({ provider: 'a.tts', state: {}, watch: fn => { watchers.push(fn); return () => undefined; } }),
-      serve: relay.serve,
-    },
+    relay: { use: () => remote, serve: relay.serve },
     log: () => undefined,
   }, { owned: relay.owned });
-  assert.deepEqual([relay.published, watchers.length], [[['output', NOT_SENDING]], 1]);
+  assert.deepEqual(relay.published, [['output', NOT_SENDING]]);
+  // 之后状态的变化仍会收到
+  set(null);
+  assert.deepEqual(relay.open, []);
 });
 
 test('语音合成：没选合成服务时不登记，只记一行；选用的合成服务已登记但未发布状态时不登记，也不改用其他服务；加载后超时仍不可用时记录一行日志', async t => {

@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Caller } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, TranslatorCalls, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import mtPlugin from '../components/mt/src/main.ts';
 import { parseManifest, shapeOf } from '../src/shared/manifest.ts';
@@ -20,14 +20,14 @@ const STATE = { prompt: false };   // 翻译服务发布的状态
 // 对它的调用记在 calls 里(当时生效的翻译服务、方法名、原文、目标语言、提示词)、结果由 answer 给；组件对 translation 的登记记在 relay 里，
 // translate 像宿主那样把一次调用交给登记着的实现
 async function mount(t: TestContext, provider: string, target = 'ja') {
-  const { remote, set } = fakeRemote();
+  const { remote, calls, set } = fakeRemote<TranslatorState, TranslatorCalls>({ call: (_method, text, lang): unknown => m.answer(remote.provider, text, lang) });
   const relay = new ServedRelay('yanuo.mt');
   const m = {
     set,
     relay,
+    calls,
     options: undefined as unknown,         // 取把手时给的选项
     logs: [] as string[],
-    calls: [] as unknown[][],
     answer: (to: string | null, text: string, lang: string): unknown => `${to}:${text}>${lang}`,
     translate: (text: string): Promise<unknown> => relay.call('translation', CALLER, 'translate', text),
   };
@@ -38,14 +38,7 @@ async function mount(t: TestContext, provider: string, target = 'ja') {
       use: (name, options) => {
         assert.equal(name, 'translator');
         m.options = options;
-        return Object.assign(remote, {
-          call: (method: string, text: string, lang: string, prompt: string) => {
-            const to = remote.provider;
-            m.calls.push([to, method, text, lang, prompt]);
-            return Promise.resolve().then(() => m.answer(to, text, lang));
-          },
-          tell: () => assert.fail('翻译要等结果'),
-        });
+        return remote;
       },
       serve: relay.serve,
     },

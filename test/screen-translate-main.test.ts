@@ -4,7 +4,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } from '@konkon-lab/foxpanel-sdk';
+import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorCalls, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
 import { DRAWN, MODELS, OP, PROMPT, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
 import { hexOf } from '../components/screen-translate/src/color.ts';
@@ -25,6 +25,7 @@ import { LOCALES } from '../src/shared/public/base.ts';
 import { configOf } from './component-config.ts';
 import { loadMain } from './component-context.ts';
 import { fakeClock } from './fake-clock.ts';
+import { fakeRemote } from './remote-helpers.ts';
 import { APP, FakeFeed, FakeVr, faultOf, settle, TICK, translationsOf } from './screen-translate-helpers.ts';
 import { placeholder, tempDir } from './tts-local-helpers.ts';
 import { until } from './wait.ts';
@@ -162,6 +163,10 @@ async function rig(t: TestContext, setup: RigSetup = {}) {
   const listeners = new Map<string, ((data: unknown) => void)[]>();
   const storage = new Map<string, unknown>(setup.saved === undefined ? [] : [[PROMPT_KEY, setup.saved]]);
   const info: AppInfo = { version: '0.3.0', packaged: false, locale: setup.locale ?? 'ja', components: [OWN] as unknown as AppInfo['components'] };
+  const translator = fakeRemote<TranslatorState, TranslatorCalls>({
+    call: (_method, ...args): unknown => new Promise<string>((resolve, reject) => { r.calls.push({ args, resolve, reject }); }),
+  });
+  translator.set(OTHER, { prompt: true });
   const r = {
     xr,
     appDir,
@@ -176,13 +181,11 @@ async function rig(t: TestContext, setup: RigSetup = {}) {
     pinned: [] as string[],                       // 各次在主线程加载运行库时给的路径
     posts: [] as ToWorker[],                      // 发给工作线程的
     calls: [] as Call[],                          // 交给翻译服务的
-    provider: OTHER as string | null,
-    translatorState: { prompt: true } as TranslatorState | null,
+    setTranslator: translator.set,                // 生效的翻译服务及其发布的状态
     info,
     unload: (): Promise<void> => Promise.resolve(),
     answer: (_m: FromWorker): void => assert.fail('工作线程未启动'),
     down: (_error: string | null): void => {},
-    watchers: [] as ((state: unknown) => void)[], // 翻译服务的状态的订阅
     appWatchers: [] as ((info: AppInfo) => void)[],
     get feed() { return r.feeds.at(-1) ?? assert.fail('译文页没开'); },
     // 译文的悬浮层显示着
@@ -240,12 +243,6 @@ async function rig(t: TestContext, setup: RigSetup = {}) {
       const read = await r.toReading();
       r.answer({ kind: 'lines', job: read.job, lines, bitmap: read.bitmap, detMs: 1, recMs: 2 });
       await settle();
-    },
-    // 生效的翻译服务换了、或它发布了状态
-    setTranslator(provider: string | null, state: TranslatorState | null): void {
-      r.provider = provider;
-      r.translatorState = state;
-      for (const fn of [...r.watchers]) fn(state);
     },
     // 停用：工作线程收到关掉之后退出
     async finish(): Promise<void> {
@@ -313,15 +310,7 @@ async function rig(t: TestContext, setup: RigSetup = {}) {
     relay: {
       use: name => {
         assert.equal(name, 'translator');
-        return {
-          get provider() { return r.provider; },
-          get state() { return r.translatorState; },
-          watch: (fn: (state: unknown) => void) => { r.watchers.push(fn); return () => undefined; },
-          call: (method: string, text: string, target: string, prompt: string) => {
-            assert.equal(method, 'translate');
-            return new Promise<string>((resolve, reject) => { r.calls.push({ args: [text, target, prompt], resolve, reject }); });
-          },
-        };
+        return translator.remote;
       },
     },
     canvas: {

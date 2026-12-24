@@ -17,14 +17,14 @@ interface Faked {
       readonly state?: unknown;
       readonly provider?: string | null;
       watch?(fn: (state: unknown) => void): () => void;
-      call?(method: string, ...args: never[]): Promise<unknown>;
-      tell?(method: string, ...args: never[]): void;
+      call?(method: string, ...args: never): Promise<unknown>;
+      tell?(method: string, ...args: never): void;
     };
     every?(name: string, options?: RemoteOptions): {
       readonly list?: readonly { component: string; state: unknown }[];
       watch?(fn: (list: readonly { component: string; state: unknown }[]) => void): () => void;
-      call?(component: string, method: string, ...args: never[]): Promise<unknown>;
-      tell?(component: string, method: string, ...args: never[]): void;
+      call?(component: string, method: string, ...args: never): Promise<unknown>;
+      tell?(component: string, method: string, ...args: never): void;
     };
     serve?(name: string, impl: Impl): Partial<Serving<unknown>>;
   };

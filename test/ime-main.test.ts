@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
-  AppInfo, Caller, DictationState, KeyboardCalls, KeyboardState, Manifest, OutputPayload, OutputState, Provided, Served,
+  AppInfo, Caller, DictationCalls, DictationState, KeyboardCalls, KeyboardEngineCalls, KeyboardEngineState, KeyboardState, Manifest, OutputCalls, OutputState,
+  Served, TranslationCalls, TranslationState,
 } from '@konkon-lab/foxpanel-sdk';
 import { MODE, parseLangsInfo, SOGOU, SOGOU_DONE, type LangsInfo } from '../components/ime/src/channels.ts';
 import ime from '../components/ime/src/main.ts';
 import { parseManifest, providesOf } from '../src/shared/manifest.ts';
 import { loadMain, type LoadedComponent } from './component-context.ts';
+import { fakeEvery, fakeRemote } from './remote-helpers.ts';
 import { until } from './wait.ts';
 
 // 一个已安装的语言组件
@@ -66,29 +68,30 @@ class Host {
   readonly done: string[] = [];               // 组件经远程服务 output、dictation、translation 和 ctx.app 做的事
   appInfo: AppInfo = { version: '1.0.0', packaged: false, locale: 'zh-Hans', components: [] };   // 组件读到的应用信息
   clipboard: () => Promise<string> = () => Promise.resolve('');
-  // 远程服务 translation 的提供方(返回值不一定是文字)；null = 无提供方
-  translation: ((text: string) => Promise<unknown>) | null = text => {
+  // 远程服务 translation 的提供方对一次调用的处理(返回值不一定是文字)
+  translate: (text: string) => unknown = text => {
     this.done.push(`translate ${text}`);
-    return Promise.resolve(`<${text}>`);
+    return `<${text}>`;
   };
-  dictationState: DictationState | null = null;     // 远程服务 dictation 的状态；null = 没有提供方、或它还没发布
-  dictationProvider: string | null = null;          // 远程服务 dictation 生效的提供方；null = 没有
-  engineState: unknown = null;                      // 远程服务 keyboard-engine 的状态(别的组件发布的，不一定合约定)
-  engineProvider: string | null = null;             // 远程服务 keyboard-engine 生效的提供方；null = 没有
-  engineReply: unknown = null;                      // 外接输入引擎提供方的返回值
-  readonly engineCalls: unknown[][] = [];           // 交给它的调用：方法名和参数
-  private readonly engineWatchers = new Set<(state: unknown) => void>();
-  private outputList: Provided<OutputState>[] = []; // 远程服务 output 登记了的提供方
+  engineReply: unknown = null;                // 外接输入引擎提供方的返回值
+  // 组件取得的各个远程服务的把手；translation 在构造时即有提供方
+  private readonly outputRemote = fakeEvery<OutputState, OutputCalls>({
+    tell: (component, method, p?) => {
+      this.done.push(typeof p === 'object' ? `send ${component} ${p.text}|${p.spoken}|${p.notify}` : `${method} ${component}${p === undefined ? '' : ` ${p}`}`);
+    },
+  });
+  private readonly dictationRemote = fakeRemote<DictationState, DictationCalls>({ tell: method => { this.done.push(`dictation ${method}`); } });
+  private readonly translationRemote = fakeRemote<TranslationState, TranslationCalls>({ call: (_method, text) => this.translate(text) });
+  private readonly engineRemote = fakeRemote<KeyboardEngineState, KeyboardEngineCalls>({ call: () => this.engineReply });
   private calls: Served<KeyboardCalls> | null = null;
   private readonly watchers = new Set<(info: AppInfo) => void>();
-  private readonly outputWatchers = new Set<(list: readonly Provided<OutputState>[]) => void>();
-  private readonly dictationWatchers = new Set<(state: unknown) => void>();
   private readonly handlers = new Map<string, ((data: unknown) => void)[]>();
   private readonly t: TestContext;
   private component: LoadedComponent | null = null;
 
   constructor(t: TestContext) {
     this.t = t;
+    this.translationRemote.set('a.mt', {});
     const shared = path.join(this.root, 'app', 'vendor', 'rime', 'data');
     fs.mkdirSync(shared, { recursive: true });
     for (const s of ['clover', 'easy_en', 'jaroomaji']) fs.writeFileSync(path.join(shared, `${s}.schema.yaml`), '');
@@ -101,46 +104,6 @@ class Host {
   // 启动组件
   async start(): Promise<void> {
     const current = (): AppInfo => this.appInfo;
-    const outputs = {
-      watch: (fn: (list: readonly Provided<OutputState>[]) => void) => {
-        this.outputWatchers.add(fn);
-        return () => { this.outputWatchers.delete(fn); };
-      },
-      call: () => assert.fail('发送目标仅接受无需结果的调用'),
-      tell: (component: string, method: string, p?: OutputPayload | boolean) => {
-        this.done.push(typeof p === 'object' ? `send ${component} ${p.text}|${p.spoken}|${p.notify}` : `${method} ${component}${p === undefined ? '' : ` ${p}`}`);
-      },
-    };
-    Object.defineProperty(outputs, 'list', { get: () => this.outputList });
-    const dictation = {
-      watch: (fn: (state: unknown) => void) => {
-        this.dictationWatchers.add(fn);
-        return () => { this.dictationWatchers.delete(fn); };
-      },
-      call: () => assert.fail('语音输入仅接受无需结果的调用'),
-      tell: (method: string) => { this.done.push(`dictation ${method}`); },
-    };
-    Object.defineProperty(dictation, 'state', { get: () => this.dictationState });
-    Object.defineProperty(dictation, 'provider', { get: () => this.dictationProvider });
-    const translation = {
-      watch: () => () => undefined,
-      call: (_method: string, text: string) => (this.translation ?? assert.fail('无翻译提供方时不应调用'))(text),
-      tell: () => assert.fail('翻译仅接受需要结果的调用'),
-    };
-    Object.defineProperty(translation, 'state', { get: () => (this.translation ? {} : null) });
-    const engine = {
-      watch: (fn: (state: unknown) => void) => {
-        this.engineWatchers.add(fn);
-        return () => { this.engineWatchers.delete(fn); };
-      },
-      call: (method: string, ...args: unknown[]) => {
-        this.engineCalls.push([method, ...args]);
-        return Promise.resolve(this.engineReply);
-      },
-      tell: () => assert.fail('外接输入引擎仅接受需要结果的调用'),
-    };
-    Object.defineProperty(engine, 'state', { get: () => this.engineState });
-    Object.defineProperty(engine, 'provider', { get: () => this.engineProvider });
     this.component = await loadMain(this.t, ime, {
       appDir: path.join(this.root, 'app'),
       dataDir: path.join(this.root, 'data'),
@@ -171,9 +134,15 @@ class Host {
           this.calls = impl as Served<KeyboardCalls>;
           return { publish: s => { this.states.push(s as KeyboardState); } };
         },
-        every: name => (name === 'output' ? outputs : assert.fail(`every ${name}`)),
-        use: name => (name === 'dictation' ? dictation : name === 'translation' ? translation : name === 'keyboard-engine' ? engine
-          : assert.fail(`use ${name}`)),
+        every: name => (name === 'output' ? this.outputRemote.remote : assert.fail(`every ${name}`)),
+        use: name => {
+          switch (name) {
+            case 'dictation': return this.dictationRemote.remote;
+            case 'translation': return this.translationRemote.remote;
+            case 'keyboard-engine': return this.engineRemote.remote;
+            default: return assert.fail(`use ${name}`);
+          }
+        },
       },
       app: {
         get info() { return current(); },
@@ -224,25 +193,31 @@ class Host {
 
   // 同上，状态按原样放入名单：其他组件发布的状态不一定符合约定
   async rawOutputs(list: [string, unknown][]): Promise<void> {
-    this.outputList = list.map(([component, state]) => ({ component, state: state as OutputState | null }));
-    for (const fn of [...this.outputWatchers]) fn(this.outputList);
+    this.outputRemote.set(list.map(([component, state]) => ({ component, state })));
     await settle();
   }
 
   // 宿主发来远程服务 dictation 的状态和生效的提供方：provider = 它的组件 id(null = 没有)，published = 它发布过状态
   async dictation(provider: string | null, published = true): Promise<void> {
-    this.dictationProvider = provider;
-    this.dictationState = provider !== null && published ? {} : null;
-    for (const fn of [...this.dictationWatchers]) fn(this.dictationState);
+    this.dictationRemote.set(provider, provider !== null && published ? {} : null);
     await settle();
   }
 
-  // 宿主发来远程服务 keyboard-engine 的状态和生效的提供方(null = 没有)
-  async engine(provider: string | null, state: unknown = null): Promise<void> {
-    this.engineProvider = provider;
-    this.engineState = state;
-    for (const fn of [...this.engineWatchers]) fn(state);
+  // 远程服务 translation 没有生效的提供方
+  async noTranslation(): Promise<void> {
+    this.translationRemote.set(null);
     await settle();
+  }
+
+  // 宿主发来远程服务 keyboard-engine 的状态(别的组件发布的，不一定合约定)和生效的提供方(null = 没有)
+  async engine(provider: string | null, state: unknown = null): Promise<void> {
+    this.engineRemote.set(provider, state);
+    await settle();
+  }
+
+  // 交给外接输入引擎的调用：提供方、方法名和参数
+  get engineCalls(): readonly unknown[][] {
+    return this.engineRemote.calls;
   }
 
   // 卸载组件；未启动时不作处理
@@ -335,8 +310,7 @@ test('输入法组件：启动时即按当前应用信息和远程服务状态�
   const h = new Host(t);
   const l = langs(h);
   h.appInfo = h.make([l.zh, l.en], ['test.en'], { locale: 'ko', components: [other('a.out', 'output', false)] });
-  h.dictationState = {};
-  h.dictationProvider = 'a.asr';
+  await h.dictation('a.asr');
   await h.start();
   await settle();
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.en']);
@@ -524,11 +498,11 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   await h.act({ kind: 'lang', lang: 'a.engine:pinyin' });
   h.engineReply = { revision: 1, handled: true, composition: 'n', compositionCaret: 1, candidates: [{ index: 4, text: '你' }], next: 4, commit: '' };
   await h.act({ kind: 'key', code: 'KeyN', shift: false });
-  assert.deepEqual(h.engineCalls.at(-1), ['key', 'pinyin', 'KeyN']);
+  assert.deepEqual(h.engineCalls.at(-1), ['a.engine', 'key', 'pinyin', 'KeyN']);
   assert.deepEqual([h.last.status, h.last.composition, h.last.candidates, h.last.candidatesNext], ['ready', 'n', [{ index: 4, text: '你' }], 4]);
   h.engineReply = { items: [{ index: 5, text: '泥' }], next: null };
   assert.deepEqual(await h.remote().candidateSlice(PAGE, 4, 30), { items: [{ index: 5, text: '泥' }], next: null });
-  assert.deepEqual(h.engineCalls.at(-1), ['candidateSlice', 'pinyin', 4, 30]);
+  assert.deepEqual(h.engineCalls.at(-1), ['a.engine', 'candidateSlice', 'pinyin', 4, 30]);
   assert.throws(() => h.remote().candidateSlice(PAGE, -1, 30), /参数无效/);
   // 其自身产生的变化：仅采用当前语言的，忽略其他语言或格式错误的变化
   const update = { revision: 2, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '你' };
@@ -540,10 +514,10 @@ test('输入法组件：外接输入引擎生效的提供方给的语言排在�
   // 面板收起、换语言：让它结束会话
   h.engineReply = { ...update, revision: 9, commit: '' };
   await h.act({ kind: 'hidden' });
-  assert.deepEqual(h.engineCalls.at(-1), ['reset']);
+  assert.deepEqual(h.engineCalls.at(-1), ['a.engine', 'reset']);
   const calls = h.engineCalls.length;
   await h.act({ kind: 'lang', lang: 'test.zh' });
-  assert.deepEqual(h.engineCalls.slice(calls), [['reset']]);
+  assert.deepEqual(h.engineCalls.slice(calls), [['a.engine', 'reset']]);
   assert.deepEqual([h.last.lang, h.last.text], ['test.zh', '你']);
 });
 
@@ -553,8 +527,7 @@ test('输入法组件：外接输入引擎的组件清单 requires 里没有在�
   const inputs = [{ id: 'pinyin', name: '外接拼音', short: '外', lang: 'zh-Hans' }, { id: 'kana', name: '外接假名', short: 'あ', lang: 'ja' }];
   const skipped = (): string[] => h.logs.filter(line => line.includes('no keyboard layout'));
   h.appInfo = h.make([l.zh], undefined, { components: [engineOf('a.engine', ['t9-keys']), KEYS] });
-  h.engineProvider = 'a.engine';
-  h.engineState = { inputs, update: null };
+  await h.engine('a.engine', { inputs, update: null });
   await h.start();
   await settle();
   assert.deepEqual(h.last.packs.map(p => p.id), ['test.zh']);
@@ -632,8 +605,7 @@ test('输入法组件：启动时已有外接输入引擎的提供方：状态�
   const update = (revision: number, commit: string): object => (
     { input: 'pinyin', revision, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit });
   h.appInfo = h.make([], undefined, { components: [engineOf('a.engine', ['full-keys']), KEYS] });
-  h.engineProvider = 'a.engine';
-  h.engineState = { inputs, update: update(3, '旧') };
+  await h.engine('a.engine', { inputs, update: update(3, '旧') });
   await h.start();
   assert.deepEqual([h.last.lang, h.last.text], ['a.engine:pinyin', '']);
   await h.engine('a.engine', { inputs, update: update(4, '新') });
@@ -659,7 +631,7 @@ test('输入法组件：外接输入引擎的语言因布局停用而移除时�
   h.engineReply = { revision: 2, handled: true, composition: '', compositionCaret: 0, candidates: [], next: null, commit: '' };
   const calls = h.engineCalls.length;
   await h.info([l.zh, nine], undefined, using(false));
-  assert.deepEqual(h.engineCalls.slice(calls), [['reset']]);
+  assert.deepEqual(h.engineCalls.slice(calls), [['a.engine', 'reset']]);
   assert.deepEqual([h.last.packs.map(p => p.id), h.last.lang, h.last.composition], [['test.nine'], 'test.nine', '']);
 });
 
@@ -771,7 +743,7 @@ test('输入法组件：发送、「正在输入」、清除发给远程服务 o
 
   // 无翻译提供方时：译文与原文相同
   h.done.length = 0;
-  h.translation = null;
+  await h.noTranslation();
   await h.act({ kind: 'key', code: 'KeyI', shift: false });
   await h.act({ kind: 'send' });
   await settle();
@@ -1017,13 +989,13 @@ test('输入法组件：翻译提供方返回非文字或调用失败时用原�
     await settle();
   };
 
-  h.translation = () => Promise.resolve(undefined);
+  h.translate = () => undefined;
   await send('KeyA');
-  h.translation = () => Promise.resolve({ translation: 'A' });
+  h.translate = () => ({ translation: 'A' });
   await send('KeyB');
-  h.translation = () => Promise.resolve(5);
+  h.translate = () => 5;
   await send('KeyC');
-  h.translation = () => Promise.reject(new Error('调用 translation.translate 超时'));
+  h.translate = () => Promise.reject(new Error('调用 translation.translate 超时'));
   await send('KeyD');
   assert.deepEqual(sends(), ['send a.out a|a|true', 'send a.out b|b|true', 'send a.out c|c|true', 'send a.out d|d|true']);
   assert.deepEqual(failures(), [

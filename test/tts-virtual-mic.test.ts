@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Caller } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, SynthesizerCalls, SynthesizerState } from '@konkon-lab/foxpanel-sdk';
 import { PCM, PLAY } from '../components/tts/src/channels.ts';
 import ttsPlugin from '../components/tts/src/main.ts';
 import { LEAD_MS, micFeed } from '../components/tts/src/mic-feed.ts';
@@ -25,7 +25,9 @@ const mic = (ready: boolean, index = 0): Mic => ({ index, name: 'CABLE Output', 
 // 虚拟麦克风的状态用 mics 给(按宿主的方式调用回调)；对虚拟麦克风的调用记在 mic 里(一块采样只记字节数)，begin 的结果由 accept 给；
 // 媒体页部分发来的消息用 pcm 送；组件对 output 的登记数是 open，发送用 send
 async function mount(t: TestContext, mics?: Mic[]) {
-  const { remote, set } = fakeRemote();
+  const { remote, set } = fakeRemote<SynthesizerState, SynthesizerCalls>({
+    call: (_method, text) => ({ audio: new Uint8Array([text.length]), mime: 'audio/wav' }),
+  });
   const relay = new ServedRelay('yanuo.tts');
   const micWatchers = new Set<(state: { mics: Mic[] }) => void>();
   const pcmListeners: ((data: unknown) => void)[] = [];
@@ -62,12 +64,7 @@ async function mount(t: TestContext, mics?: Mic[]) {
         return () => undefined;
       },
     },
-    relay: {
-      use: () => Object.assign(remote, {
-        call: (_method: string, text: string) => Promise.resolve({ audio: new Uint8Array([text.length]), mime: 'audio/wav' }),
-      }),
-      serve: relay.serve,
-    },
+    relay: { use: () => remote, serve: relay.serve },
     virtualMic: {
       get state() { return state; },
       watch: fn => {

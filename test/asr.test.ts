@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Caller, OscArg } from '@konkon-lab/foxpanel-sdk';
+import type { Caller, KeyboardCalls, KeyboardState, OscArg, RecognizerCalls, RecognizerState } from '@konkon-lab/foxpanel-sdk';
 import { SETTLE_MS } from '../components/_shared/chosen.ts';
 import { MIC, MIC_ERROR, PCM, READY } from '../components/asr/src/channels.ts';
 import asrPlugin from '../components/asr/src/main.ts';
@@ -212,24 +212,20 @@ const timed = new WeakSet<TestContext>();
 async function mount(t: TestContext, config: Record<string, unknown> = {}, first?: unknown) {
   if (!timed.has(t)) t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: LOADED_AT });
   timed.add(t);
-  const { remote, set } = fakeRemote();
+  const { remote, calls, set } = fakeRemote<RecognizerState, RecognizerCalls>({ tell: () => undefined });
   if (first !== undefined) set('b.asr', first);
+  const kb = fakeRemote<KeyboardState, KeyboardCalls>({ tell: (...call): void => { m.tells.push(call); } });
+  kb.set('yanuo.ime');
   const relay = new ServedRelay('yanuo.asr');
-  const keyboardWatchers: ((state: unknown) => void)[] = [];
   const listeners: [string, (data: unknown) => void][] = [];
   const oscListeners: [string, (value: OscArg) => void][] = [];
   const m = {
-    set, relay,
-    kbState: null as { dictating: boolean } | null,
+    set, relay, calls,
     bus: [] as [string, unknown][],
     logs: [] as string[],
-    calls: [] as unknown[][],
     tells: [] as unknown[][],
     publish: (state: unknown): void => set('b.asr', state),
-    keyboard: (state: { dictating: boolean } | null): void => {
-      m.kbState = state;
-      for (const fn of keyboardWatchers) fn(state);
-    },
+    keyboard: (state: { dictating: boolean } | null): void => kb.set('yanuo.ime', state),
     activate: (on: boolean): void => relay.activate('dictation', on),
     call: (caller: Caller, method: string): Promise<unknown> => relay.call('dictation', caller, method),
     start: (): void => { void m.call(CALLER, 'start'); },
@@ -251,20 +247,7 @@ async function mount(t: TestContext, config: Record<string, unknown> = {}, first
     relay: {
       use: (name, options) => {
         assert.equal(options, undefined);
-        if (name === 'recognizer') {
-          return Object.assign(remote, {
-            tell: (...call: unknown[]) => { m.calls.push([remote.provider, ...call]); },
-            call: () => assert.fail('语音输入组件不等识别服务的结果'),
-          });
-        }
-        assert.equal(name, 'keyboard');
-        return {
-          get state() { return m.kbState; },
-          provider: 'yanuo.ime',
-          watch: fn => { keyboardWatchers.push(fn); return () => undefined; },
-          tell: (...call: unknown[]) => { m.tells.push(call); },
-          call: () => assert.fail('语音输入组件不等键盘的结果'),
-        };
+        return name === 'recognizer' ? remote : name === 'keyboard' ? kb.remote : assert.fail(`use ${name}`);
       },
       serve: relay.serve,
     },
@@ -658,7 +641,7 @@ test('语音输入：跟随 VRChat 静音键——取消静音时若未处于语
   asr.osc(MUTE, false);
   assert.deepEqual(asr.tells, []);
 
-  asr.kbState = { dictating: false };
+  asr.keyboard({ dictating: false });
   asr.activate(false);
   asr.osc(MUTE, false);
   assert.deepEqual(asr.tells, []);
@@ -669,7 +652,7 @@ test('语音输入：跟随 VRChat 静音键——取消静音时若未处于语
   asr.osc(MUTE, false);
   assert.deepEqual(asr.tells, [toggle]);
 
-  asr.kbState = { dictating: true };
+  asr.keyboard({ dictating: true });
   asr.osc(MUTE, 0);
   assert.deepEqual(asr.tells, [toggle]);
   asr.osc(MUTE, 1);
@@ -692,7 +675,7 @@ test('语音输入：跟随 VRChat 静音键——取消静音时若未处于语
 
   // 从未可用的不作处理；未启用跟随静音键时不订阅 OSC
   const waiting = await mount(t, { followMute: true });
-  waiting.kbState = { dictating: false };
+  waiting.keyboard({ dictating: false });
   assert.equal(waiting.oscCount(), 1);
   waiting.osc(MUTE, false);
   assert.deepEqual(waiting.tells, []);
