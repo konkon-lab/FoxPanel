@@ -33,7 +33,7 @@ export interface GraphicsState {
 // 一支麦克风的设备在系统中的情况：absent 未安装；nodriver 设备存在但驱动未安装；disabled 设备已停用，或其录音端点不在用
 // (已停用、已拔出、不存在)；restart 需重启计算机；problem 其他问题；reconnecting 输送声音的通路出错，核心正在重新连接；
 // playbackoff 录音端点在用，而写入声音所经的播放端点不在用；running 驱动正在运行。
-// nodriver、restart、problem 仅由读取设备节点状态的后端给出，reconnecting、playbackoff 仅由经播放端点写入声音的后端给出
+// nodriver、restart、problem 仅由读取设备节点状态的后端给出，playbackoff 仅由经播放端点写入声音的后端给出；absent、reconnecting 由核心填写
 export const VIRTUAL_MIC_DEVICES = ['absent', 'nodriver', 'disabled', 'restart', 'problem', 'reconnecting', 'playbackoff', 'running'] as const;
 export type VirtualMicDeviceKind = typeof VIRTUAL_MIC_DEVICES[number];
 export type VirtualMicDevice =

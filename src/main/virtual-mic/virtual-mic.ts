@@ -64,7 +64,7 @@ export class VirtualMic implements VirtualMicPort {
   private readonly capturing = MIC_INDEXES.map(() => false);
   private readonly router: Router;
   private readonly reported = new Set<string>();   // 只记录一次的日志
-  private mics: BackendMic[] = [];                 // 上一次查询到的各支
+  private mics: BackendMic[] = [];                 // 上一次查询到的各支；此后声音输送出错的一支，其情况为 reconnecting
   private setup: VirtualMicSetup = { running: null, last: null };   // 安装驱动：正在执行的操作、上一次的结果
   private lateLogged = -Infinity;
   private running = false;
@@ -307,16 +307,23 @@ export class VirtualMic implements VirtualMicPort {
         this.lateLogged = now;
         this.deps.log(`virtual microphone ${index} ran dry while audio was waiting: writing fell behind`, 'warn');
       }
+      this.service(index, now);
       busy ||= feed.busy;
-    }
-    try {
-      this.backend.service(now);
-      this.reported.delete('service');
-    } catch (e) {
-      this.once('service', `virtual microphone: the driver side failed: ${errorText(e)}`, 'error');
     }
     this.router.sweep();
     this.publish();
     this.schedule(busy ? PUMP_MS : IDLE_MS);
+  }
+
+  // 续写之后由后端处理已连接的一支的声音。出错时立即断开，其情况记为 reconnecting，至下一次查询再连接
+  private service(index: number, now: number): void {
+    if (!this.lines[index]) return;
+    try {
+      this.backend.service(index, now);
+    } catch (e) {
+      this.deps.log(`virtual microphone ${index} failed: ${errorText(e)}`, 'error');
+      this.disconnect(index);
+      this.mics = this.mics.map(m => (m.index === index ? { ...m, device: { kind: 'reconnecting' } } : m));
+    }
   }
 }

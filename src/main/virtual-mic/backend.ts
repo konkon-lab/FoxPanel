@@ -2,8 +2,9 @@
 // 恢复录音音量、安装和卸载驱动。核心(virtual-mic.ts)仅经此接口使用驱动，续写(feed.ts)仅读写已连接的缓冲。
 // 后端分两类：
 // 一类的驱动与核心共用声音缓冲，后端读取设备节点的状态：可给出 nodriver、restart、problem，capturing 为布尔值，可有多支麦克风，可提供重新安装；
-// 另一类经播放端点写入声音，缓冲由后端自建：可给出 reconnecting、playbackoff，capturing 为 null。
-// disabled、running 两类均可给出，absent 由核心在系统中不存在编号 0 的一支时填写。cable.ts 属于后一类。
+// 另一类经播放端点写入声音，缓冲由后端自建：可给出 playbackoff，capturing 为 null。
+// disabled、running 两类均可给出。absent、reconnecting 由核心填写：前者用于系统中不存在编号 0 的一支时，后者用于 service 出错后、
+// 下一次查询之前。cable.ts 属于后一类。
 
 import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpoint, VirtualMicSetupAction, VirtualMicSetupStep } from '../../shared/public/fox.ts';
 import type { Memory } from './layout.ts';
@@ -39,8 +40,9 @@ export interface MicBackend {
   open(index: number): Memory | null;
   // 断开第 index 支：此后核心不再读写 open 返回的内存
   close(index: number): void;
-  // 核心每次续写之后调用一次(now 是单调时钟，毫秒)：后端自行从已连接的缓冲中取采样时在此处取。出错时抛出
-  service(now: number): void;
+  // 第 index 支已连接期间，核心每次续写之后调用一次(now 是单调时钟，毫秒)：后端自行从缓冲中取采样时在此处取。
+  // 出错时抛出：核心随即断开该支，下一次查询时 scan 仍给出 running 则重新 open
+  service(index: number, now: number): void;
   // 第 index 支的录音音量恢复为 0 dB 并取消静音；无在用的录音端点时为 false，出错时抛出
   resetGain(index: number): boolean;
   // 以管理员身份安装或重新安装驱动，等待其结束。不提供该操作时给出 step 为 unsupported 的失败

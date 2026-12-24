@@ -1,7 +1,7 @@
 // 以 VB-CABLE 为后端的虚拟麦克风：一条虚拟线，写入其播放端点「CABLE Input」的声音，可由其他程序从录音端点「CABLE Output」录得。
 // 仅有一支麦克风(编号 0)。核心续写至一条软件线(soft-line.ts)，本文件按节拍将线中的采样送入播放端点的流(render.ts)。
 // 线无法得知是否有程序在录音，其他程序也可向同一播放端点播放。端点按驱动写入的设备接口名字识别，不受用户重命名端点影响。
-// 设备的情况仅有 running、disabled、playbackoff、reconnecting 四种，系统中不存在该线时不列出；capturing 为 null；不提供重新安装。
+// 设备的情况仅有 running、disabled、playbackoff 三种，系统中不存在该线时不列出；capturing 为 null；不提供重新安装。
 
 import type { VirtualMicDevice, VirtualMicDriver, VirtualMicEndpointState as EndpointState, VirtualMicSetupAction } from '../../shared/public/fox.ts';
 import { errorText } from '../../shared/util.ts';
@@ -64,10 +64,9 @@ export function cableMic(render: readonly AudioEndpoint[], capture: readonly Aud
   };
 }
 
-// VB-CABLE 的后端。输送声音的流出错时(端点被停用、格式变更)，下一次 scan 将该支报为 reconnecting，核心据此断开；再下一次 scan 正常上报，核心重新连接
+// VB-CABLE 的后端。输送声音的流出错(端点被停用、格式变更)时 service 抛出，由核心断开后重新连接
 export function cableBackend(deps: CableDeps): MicBackend {
   let render: LineRender | null = null;   // 已连接时的线和流
-  let broken = false;                     // 流已出错，尚未经 scan 告知核心
 
   return {
     driver: { ...CABLE_DRIVER, included: deps.included },
@@ -75,10 +74,7 @@ export function cableBackend(deps: CableDeps): MicBackend {
     name: () => CABLE_NAME,
     scan() {
       const mic = cableMic(deps.list('render'), deps.list('capture'));
-      const failed = broken;
-      broken = false;
-      if (!mic) return [];
-      return [failed ? { ...mic, device: { kind: 'reconnecting' } } : mic];
+      return mic ? [mic] : [];
     },
     open(index) {
       if (index !== MIC) return null;
@@ -93,12 +89,11 @@ export function cableBackend(deps: CableDeps): MicBackend {
       render?.close();
       render = null;
     },
-    service(now) {
-      if (!render || broken) return;
+    service(index, now) {
+      if (index !== MIC) return;
       try {
-        render.tick(now);
+        render?.tick(now);
       } catch (e) {
-        broken = true;
         throw new Error(`cannot write to the playback endpoint: ${errorText(e)}`);
       }
     },

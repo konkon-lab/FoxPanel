@@ -49,10 +49,10 @@ function rig(setup: { mics?: BackendMic[]; driver?: VirtualMicDriver | null; rea
   const gains: number[] = [];
   const installs: PendingInstall[] = [];
   // scans：查了几次；scanError 不为 null 时 scan 抛出它；opens、closes：编号 0 那一支接上、断开了几次
-  // services：续写之后后端被叫了几次；serviceError 不为 null 时 service 抛出它
+  // services：续写之后后端各次处理的是哪一支；serviceError 不为 null 时 service 抛出它
   const world = {
     mics: setup.mics ?? [], gainThrows: false, scans: 0, scanError: setup.scanError ?? null, opens: 0, closes: 0,
-    services: 0, serviceError: null as Error | null,
+    services: [] as number[], serviceError: null as Error | null,
   };
   const vm = new VirtualMic({
     backend: {
@@ -78,8 +78,8 @@ function rig(setup: { mics?: BackendMic[]; driver?: VirtualMicDriver | null; rea
         world.closes++;
         driver.mem.close();
       },
-      service: () => {
-        world.services++;
+      service: index => {
+        world.services.push(index);
         if (world.serviceError) throw world.serviceError;
       },
       resetGain: index => {
@@ -538,19 +538,62 @@ test('续写没赶上(有声音排着时驱动取空了)：记一行 warn，来�
   r.mic.stop();
 });
 
-test('每次续写之后叫后端一次；后端抛出时记一行，同一个错误只记一次，续写照常', () => {
-  const r = rig({ mics: [mic(0, 'running')] });
+test('每次续写之后，后端对已连接的各支各处理一次；未连接的不处理', () => {
+  const r = rig({ mics: [mic(0, 'running'), mic(1, 'running')] });
   r.tick(0);
-  const before = r.world.services;
+  r.world.services.length = 0;
   r.tick(500);
-  assert.equal(r.world.services, before + 1);
-  r.world.serviceError = new Error('IAudioClient.GetCurrentPadding 失败 0x88890004');
-  r.tick(1500);
-  assert.equal(r.logs.filter(l => l.level === 'error' && l.text.includes('the driver side failed') && l.text.includes('0x88890004')).length, 1);
+  assert.deepEqual(r.world.services, [0]);
+  r.world.mics = [];
+  r.tick(2500);
+  r.world.services.length = 0;
+  r.tick(500);
+  assert.deepEqual(r.world.services, []);
+  r.mic.stop();
+});
+
+test('后端处理声音时出错：该支立即断开，状态为 reconnecting、不可用，两份状态立即告知；下一次查询时重新连接', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
+  r.tick(600);
   assert.equal(r.mic.begin('comp', 1, 0), true);
-  r.mic.audio('comp', 1, pcm(4800, 1000));
+  r.mic.audio('comp', 1, pcm(24000, 1000));
+  r.world.serviceError = new Error('IAudioClient.GetCurrentPadding 失败 0x88890004');
+  r.logs.length = 0;
+  const { scans } = r.world;
   r.tick(0);
-  assert.ok(r.driver.written > 0n);
+  assert.equal(r.driver.mem.closed, true);
+  assert.deepEqual(r.states.at(-1), { mics: [{ index: 0, name: 'Test Mic', ready: false, capturing: false }] });
+  assert.deepEqual([r.views.at(-1)?.mics[0]?.device, r.views.at(-1)?.mics[0]?.ready], [{ kind: 'reconnecting' }, false]);
+  assert.equal(r.mic.begin('comp', 2, 0), false);
+  assert.deepEqual(r.logs.map(l => [l.level, l.source, l.text]), [
+    ['error', '', 'virtual microphone 0 failed: IAudioClient.GetCurrentPadding 失败 0x88890004'],
+    ['info', '', 'virtual microphone 0 disconnected'],
+    ['warn', 'comp', 'virtual microphone: microphone 0 is not ready'],
+  ]);
+  // 下一次查询之前不重新连接，后端也不再处理
+  r.world.services.length = 0;
+  r.tick(2000);
+  assert.deepEqual([r.world.scans, r.world.opens, r.world.services], [scans, 1, []]);
+
+  r.world.serviceError = null;
+  r.tick(400);
+  assert.deepEqual([r.world.scans, r.world.opens, r.world.closes], [scans + 1, 2, 1]);
+  assert.deepEqual([r.mic.view().mics[0]?.device, r.mic.view().mics[0]?.ready], [{ kind: 'running' }, true]);
+  assert.equal(r.mic.begin('comp', 2, 0), true);
+  r.mic.stop();
+});
+
+test('后端处理声音时出错之后无法查询：保持 reconnecting、不连接，查询恢复后重新连接', () => {
+  const r = rig({ mics: [mic(0, 'running')] });
+  r.world.serviceError = new Error('端点已失效');
+  r.tick(0);
+  r.world.scanError = new Error('CoCreateInstance 失败 0x800706ba');
+  r.world.serviceError = null;
+  r.tick(6000);
+  assert.deepEqual([r.mic.view().mics[0]?.device, r.world.opens], [{ kind: 'reconnecting' }, 1]);
+  r.world.scanError = null;
+  r.tick(3000);
+  assert.deepEqual([r.mic.view().mics[0]?.ready, r.world.opens], [true, 2]);
   r.mic.stop();
 });
 

@@ -25,7 +25,7 @@
 | `render.ts` | `LineRender`：把软件线里的采样送进播放端点的流，按设备取走采样的速度从线里取 |
 | `audio-client.ts` | 往一个播放端点写声音的流(WASAPI 共享模式，koffi 调 COM)：48 kHz 单声道 16 位，由系统转换成端点自己的格式 |
 | `endpoints.ts` | Windows 的音频端点(MMDevice API)：列出播放或录音的端点(状态、设备接口的名字、显示的名字、外形、音量和静音)，把一个在用的端点的音量设成 0 dB 并取消静音 |
-| `cable.ts` | VB-CABLE 的后端：端点的辨认、线在系统里的情况、接上和断开、出错后的重新连接 |
+| `cable.ts` | VB-CABLE 的后端：端点的辨认、线在系统里的情况、接上和断开、把线里的声音送进播放端点 |
 | `cable-install.ts` | 静默安装、卸载 VB-CABLE：启动脚本、结果的收窄、安装程序退出后等端点出现 |
 | `driver-setup.ts` | 程序不开窗口地经后端装、卸驱动(安装包和卸载程序这样启动它)：命令行开关、退出码 |
 | `defaults.ts` | 系统的默认播放设备和默认录音设备：读出、设置，安装前后保持不变 |
@@ -53,7 +53,7 @@
 - **宿主端**(`port.ts` 的 `micHostPart`)：仅接受发来的进程加载的组件的调用，其他的 `vmBegin` 返回 `false`、其余不处理；组件不再由该进程运行或将重新加载时调用 `forget`，见 [组件进程](component-process.md#虚拟麦克风)。
 - **`Router`**：编号、麦克风、采样在这里收窄(见下)，收下的一段记在「组件的这一次加载」名下。`begin` 收下、`audio` 收下、`cancel`、`forget` 之后让续写立刻跑一次。
 - **`Feed`**：各段排着的采样由 `VirtualMic.pump()` 定时写进声音缓冲。
-- **后端**：每次续写之后核心调一次 `service(now)`，自己从缓冲里取采样的后端在这里取。
+- **后端**：每次续写之后核心对已连接的各支各调用一次 `service(index, now)`，自行从缓冲中取采样的后端在此处取。
 
 ### 收窄
 
@@ -129,7 +129,7 @@
 | `scan()` | 系统里有设备的各支，每个编号至多一项。设备查不了时抛出；只是录音端点读不了时照常给出，`endpoint` 为 `null` |
 | `open(index)` | 接上第 index 支的声音缓冲；驱动还没准备好时为 `null`，别的原因接不上时抛出。给出的内存按上面的布局带着头部，驱动的那一半由后端或驱动维护 |
 | `close(index)` | 断开：之后核心不再读写 `open` 给出的那块内存。每次给出内存之后核心都调一次(核心不接它时也调)；之后可以再 `open`，给出同一块或另一块 |
-| `service(now)` | 核心每次续写之后调一次：后端自己从缓冲里取采样时在这里取。出错时抛出 |
+| `service(index, now)` | 第 index 支已连接期间，核心每次续写之后调用一次：后端自行从缓冲中取采样时在此处取。出错时抛出：核心立即断开该支(调用 `close`)，下一次查看时 `scan` 仍给出 `running` 则重新 `open` |
 | `resetGain(index)` | 录音音量恢复为 0 dB 并取消静音；没有在用的录音端点时为 `false`，出错时抛出 |
 | `install(action)` | 以管理员身份安装或重新安装驱动，等它结束，给出 `InstallOutcome`；不提供这个操作时按 `unsupported` 失败 |
 | `uninstall()` | 以管理员身份卸载驱动，等它结束，给出 `InstallOutcome`，不分驱动是谁装的；不提供时按 `unsupported` 失败。只有程序带卸载驱动的开关启动时用，核心和主窗口不卸载驱动 |
@@ -142,12 +142,12 @@
 |---|---|---|
 | 声音缓冲 | 驱动的，驱动自己取采样 | 后端自己建的，在 `service` 里取采样、送进播放端点 |
 | 情况的来源 | 设备节点的状态和录音端点 | 播放端点和录音端点 |
-| `device.kind` | `running`、`disabled`、`nodriver`、`restart`、`problem` | `running`、`disabled`、`playbackoff`、`reconnecting` |
+| `device.kind` | `running`、`disabled`、`nodriver`、`restart`、`problem` | `running`、`disabled`、`playbackoff` |
 | `capturing` | 真或假 | `null` |
 | 编号 | 0 到 3 里的几支 | VB-CABLE 只有 0 |
 | 重新安装(`reinstall`) | 可以提供 | VB-CABLE 不提供，按 `unsupported` 失败 |
 
-程序里现有的是后一类的 VB-CABLE(`cable.ts`)，前一类没有实现；类型、主窗口的显示和文案两类都覆盖。系统里没有编号 0 那一支时，`absent` 由核心填。
+程序里现有的是后一类的 VB-CABLE(`cable.ts`)，前一类没有实现；类型、主窗口的显示和文案两类都覆盖。系统里没有编号 0 那一支时的 `absent`、`service` 出错之后到下一次查看之前的 `reconnecting` 由核心填。
 
 ## VB-CABLE 后端
 
@@ -169,7 +169,6 @@
 | 播放端点和录音端点都在用 | `running` | 接上 |
 | 录音端点不在用(被停用、拔掉、没有) | `disabled` | 断开 |
 | 录音端点在用，写声音的播放端点不在用(被停用、拔掉、没有；只有 16 声道的那个播放端点时也算没有) | `playbackoff`，`playback` 是「CABLE Input」 | 断开 |
-| 送声音的流出过错之后的那一次 `scan` | `reconnecting` | 断开；下一次 `scan` 照常给出，重新接上 |
 
 驱动的版本一直是空串。`endpoint` 是录音端点的状态、音量和静音，音量和静音只在端点在用时读。
 
@@ -194,7 +193,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 
 ### 写不进去时
 
-`tick` 里流的调用失败(端点被停用、拔掉、改了格式)时，`service` 抛出 `cannot write to the playback endpoint: …`，核心记一行 error。后端记下出过错、之后不再碰这条流；下一次 `scan` 把这支报成 `reconnecting`，核心断开(`close` 放掉流)；再下一次 `scan` 照常报，核心重新 `open`。从出错到重新接上隔一到两次查看(3–6 秒)，其间这支的 `ready` 为假，主窗口显示「正在重新连接」。
+`tick` 里流的调用失败(端点被停用、拔掉、改了格式)时，`service` 抛出 `cannot write to the playback endpoint: …`，核心记一行 error，立即断开(`close` 释放流)，将该支的 `device` 记为 `reconnecting`、`ready` 变为假，并告知组件和主窗口(显示「正在重新连接」)。下一次查看时线仍可用则重新 `open`：从出错到重新连接最多间隔一次查看(3 秒)，端点持续不可用时，重新打开的间隔也不短于一次查看；线不可用时按上一节的表给出。
 
 ### 恢复录音音量
 
@@ -314,7 +313,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `virtual microphone: cannot open the buffer of microphone <n>: …` | error | `open` 抛出；接上之前只记一次 |
 | `virtual microphone: cannot use the buffer of microphone <n>: …` | error | 头部对不上(`unexpected header: …`)或接不上；接上之前只记一次 |
 | `virtual microphone: cannot close the buffer of microphone <n>: …` | warn | `close` 抛出 |
-| `virtual microphone: the driver side failed: …` | error | `service` 抛出；VB-CABLE 后端下是 `cannot write to the playback endpoint: …` |
+| `virtual microphone <n> failed: …` | error | `service` 抛出，后面接一行 `disconnected`；VB-CABLE 后端下是 `cannot write to the playback endpoint: …` |
 | `virtual microphone <n> ran dry while audio was waiting: writing fell behind` | warn | 续写没赶上，至少隔 10 秒 |
 | `virtual microphone <n> set to 0 dB and unmuted` | info | 恢复了录音音量 |
 | `virtual microphone <n> has no active recording endpoint` | warn | 要恢复录音音量，没有在用的录音端点 |
@@ -349,7 +348,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 
 | 文件 | 内容 |
 |---|---|
-| `test/virtual-mic-core.test.ts` | `VirtualMic`：查各支、接上和断开、两份状态、组件转来的声音(取消、重新加载、几个组件一起送)、续写没赶上的警告、恢复录音音量、安装、停下 |
+| `test/virtual-mic-core.test.ts` | `VirtualMic`：查各支、接上和断开、两份状态、组件转来的声音(取消、重新加载、几个组件一起送)、续写没赶上的警告、后端出错时的断开和重新接上、恢复录音音量、安装、停下 |
 | `test/virtual-mic-router.test.ts` | `Router`：编号和麦克风的检查、采样的复制、警告的限频、组件卸载时的取消 |
 | `test/virtual-mic-layout.test.ts` | 头部固定字段的核对，读驱动发布的状态 |
 | `test/virtual-mic-feed.test.ts` | 续写：接上时的头部和起始位置、领先量、淡入淡出、混音和各段的先后 |
@@ -360,7 +359,7 @@ VB-CABLE 没有和核心共用的缓冲，后端自己充当驱动：`open(0)` �
 | `test/virtual-mic-feed-state.test.ts` | 续写的写位置和状态：绕回、没有程序在录和没接上时丢弃、没赶上的判断 |
 | `test/virtual-mic-feed-random.test.ts` | 续写在固定种子的随机调用下的不变量 |
 | `test/virtual-mic-soft-line.test.ts` | 软件线：头部合布局、取采样、补静音、取空的计数、绕回、丢掉没取走的 |
-| `test/virtual-mic-cable.test.ts` | VB-CABLE 后端和 `LineRender`：线在系统里的情况怎么归类，流什么时候开始、补多少、线空了多久停下，流出错后经 `scan` 断开再接上 |
+| `test/virtual-mic-cable.test.ts` | VB-CABLE 后端和 `LineRender`：线在系统里的情况怎么归类，流什么时候开始、补多少、线空了多久停下，流出错时抛出、断开后再打开 |
 | `test/virtual-mic-cable-install.test.ts` | 安装和卸载：启动脚本的内容、脚本结果的收窄、各种结果对到的结果、等端点出现 |
 | `test/virtual-mic-driver-setup.test.ts` | 不开窗口地装、卸：命令行开关、各种结果对到的退出码 |
 | `test/virtual-mic-endpoints.test.ts` | 音频端点：状态的对应、设备接口名字前的序号、属性的读法；COM 接口的方法顺序、ID 和常量和 Windows SDK 头文件比对(装着 SDK 时)；音量的读和设 |
