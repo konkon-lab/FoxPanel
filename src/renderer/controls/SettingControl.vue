@@ -33,7 +33,7 @@ const shown = computed(() => shownValue(props.def, props.value, options.value));
     @update="(v: string) => emit('update', v)"
   />
   <slider-control
-    v-else-if="!dropOnly && def.type === 'number' && def.slider" :value="typeof value === 'number' ? value : def.default" :min="def.min ?? 0" :max="def.max ?? 1" :step="def.step" :label="label"
+    v-else-if="!dropOnly && def.type === 'number' && def.slider" :value="typeof value === 'number' ? value : def.default" :min="def.min" :max="def.max" :step="def.step" :label="label"
     @update="(v: number) => emit('update', v)"
   />
   <num-step

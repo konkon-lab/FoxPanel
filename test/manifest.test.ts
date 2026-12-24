@@ -282,14 +282,18 @@ test('config：分段按钮(union role radio)和滑块(number role slider，要�
   const dict = {
     theme: { type: 'union', list: options('light', 'dark'), meta: { description: '主题', default: 'light', role: 'radio' } },
     zoom: { type: 'number', meta: { description: '缩放', default: 1, min: 0.5, max: 1.5, step: 0.05, role: 'slider' } },
+    port: { type: 'number', meta: { description: '端口', default: 9000, max: 65535 } },
   };
   const r = parseManifest({ ...base, config: section(dict) });
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors));
-  const [theme, zoom] = r.manifest.settings;
+  const [theme, zoom, port] = r.manifest.settings;
   assert.ok(theme?.type === 'select' && theme.radio === true);
-  assert.ok(zoom?.type === 'number' && zoom.slider === true);
+  assert.deepEqual(zoom, { key: 'zoom', label: '缩放', type: 'number', default: 1, min: 0.5, max: 1.5, step: 0.05, slider: true });
+  assert.deepEqual(port, { key: 'port', label: '端口', type: 'number', default: 9000, max: 65535 });
   const bad = (field: object): void => assert.ok(!parseManifest({ ...base, config: section({ f: field }) }).ok, JSON.stringify(field));
   bad({ type: 'number', meta: { description: 'z', default: 1, role: 'slider' } });
+  bad({ type: 'number', meta: { description: 'z', default: 1, min: 0, role: 'slider' } });
+  bad({ type: 'number', meta: { description: 'z', default: 1, min: 0, max: 2, step: 'x', role: 'slider' } });
   bad({ type: 'number', meta: { description: 'z', default: 1, role: 'knob' } });
   bad({ ...dict.theme, meta: { ...dict.theme.meta, role: 'tabs' } });
 });

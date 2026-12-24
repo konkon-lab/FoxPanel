@@ -35,7 +35,8 @@ export type SettingDef =
     radio?: boolean;              // role: radio，画成分段按钮
     optionsFrom?: OptionsFrom;
   }
-  | SettingBase & { type: 'number'; default: number; min?: number; max?: number; step?: number; slider?: boolean }   // slider：role: slider，画成滑块
+  | SettingBase & { type: 'number'; default: number; min?: number; max?: number; step?: number; slider?: false }   // 数字框
+  | SettingBase & { type: 'number'; default: number; min: number; max: number; step?: number; slider: true }       // role: slider，画成滑块
   | SettingBase & { type: 'text'; default: string }
   | SettingBase & { type: 'list'; default: Record<string, string>[]; fields: { key: string; label: Text }[] }   // 多行表格，每行几个文字字段
   | SettingBase & { type: 'tags'; item: 'number' | 'string'; default: (number | string)[]; min?: number; max?: number }   // 数字或文字的列表

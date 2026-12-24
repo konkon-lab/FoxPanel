@@ -57,17 +57,18 @@ function readBoolean(base: SettingBase, meta: Node, at: string, errors: string[]
   return { ...base, type: 'toggle', default: def };
 }
 
-// number：数字框；role: slider 是滑块
+// number：数字框；role: slider 是滑块，须写明 min 和 max
 function readNumber(base: SettingBase, meta: Node, at: string, errors: string[]): SettingDef | null {
-  const def = meta['default'];
+  const { default: def, role, min, max } = meta;
   if (!isFiniteNumber(def)) return fail(errors, `${at}.meta.default 应为数字`);
-  const out: SettingDef = { ...base, type: 'number', default: def };
-  const role = meta['role'];
-  if (role === 'slider') {
-    if (!isFiniteNumber(meta['min']) || !isFiniteNumber(meta['max'])) return fail(errors, `${at} 的 role: slider 须包含 min 和 max`);
-    out.slider = true;
-  } else if (role !== undefined) return fail(errors, `${at}.meta.role 应为 slider`);
-  return readLimits(out, meta, ['min', 'max', 'step'], at, errors) ? out : null;
+  if (role === undefined) {
+    const box: SettingDef = { ...base, type: 'number', default: def };
+    return readLimits(box, meta, ['min', 'max', 'step'], at, errors) ? box : null;
+  }
+  if (role !== 'slider') return fail(errors, `${at}.meta.role 应为 slider`);
+  if (!isFiniteNumber(min) || !isFiniteNumber(max)) return fail(errors, `${at} 的 role: slider 须包含 min 和 max`);
+  const slider: SettingDef = { ...base, type: 'number', default: def, min, max, slider: true };
+  return readLimits(slider, meta, ['step'], at, errors) ? slider : null;
 }
 
 // string：文字框；role 为 secret / audioOutput / audioInput / directory / provider 时是密钥、音频设备、文件夹、选用的组件
