@@ -32,6 +32,7 @@ test('日志文件：删除过期文件；按天写入；低于记录等级的�
   fs.writeFileSync(path.join(dir, '2000-01-01.log'), 'old');
   fs.writeFileSync(path.join(dir, '2000-01-01-2.log'), 'old');
   const files = new LogFiles(opts(dir, { level: 'warn', maxSize: 80 }));
+  files.flush();
   assert.deepEqual(fs.readdirSync(dir), []);
   files.write(line('hidden info'));
   files.flush();

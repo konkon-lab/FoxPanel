@@ -14,11 +14,13 @@ const NOON = new Date().setHours(12, 0, 0, 0);   // 当天中午：各行同一�
 const entry = (id: number, text: string, level: LogLevel = 'warn', time = NOON + id): LogEntry => ({ id, time, level, source: 'yanuo.demo', text });
 const tick = (): Promise<void> => new Promise(r => setImmediate(r));
 
-// 日志组件主进程部分所需的上下文：replay 为建立监听时补发的行，push 模拟宿主推来一批，stop 模拟组件停用
-function start(dataDir: string, replay: LogEntry[] = []): { push(lines: LogEntry[]): void; stop(): void } {
+// 日志组件主进程部分所需的上下文：replay 为建立监听时补发的行，push 模拟宿主推来一批，stop 模拟组件停用；own 是组件自己写的日志
+function start(dataDir: string, replay: LogEntry[] = []): { own: string[]; push(lines: LogEntry[]): void; stop(): void } {
   let listener: ((l: LogEntry) => void) | null = null;
   const disposers: (() => void)[] = [];
+  const own: string[] = [];
   const ctx = {
+    log: (text: string, level = 'info') => { own.push(`${level} ${text}`); },
     config: { level: 'warn' },
     dataDir,
     logs: {
@@ -32,6 +34,7 @@ function start(dataDir: string, replay: LogEntry[] = []): { push(lines: LogEntry
   };
   logs.apply(ctx as unknown as MainContext);
   return {
+    own,
     push: lines => { for (const l of lines) listener?.(l); },
     stop: () => { for (const d of disposers) d(); },
   };
@@ -53,7 +56,7 @@ test('日志等级：设置值收窄，按严重程度比较', () => {
   assert.ok(!atLeast('info', 'warn'));
 });
 
-test('日志标记：按时间和行号比先后；读不出或格式不对当作没有', () => {
+test('日志标记：按时间和行号比先后；读不出或格式不对当作没有；无法保存时抛出', () => {
   const m = { time: 1000, id: 5 };
   assert.ok(isAfter(entry(1, 'x', 'info', 1001), m));
   assert.ok(isAfter(entry(6, 'x', 'info', 1000), m));
@@ -70,7 +73,7 @@ test('日志标记：按时间和行号比先后；读不出或格式不对当�
   }
   writeMark(file, m);
   assert.deepEqual(readMark(file), m);
-  writeMark(path.join(dir, 'missing', 'written.json'), m);
+  assert.throws(() => { writeMark(path.join(dir, 'missing', 'written.json'), m); }, /ENOENT/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -110,7 +113,97 @@ test('日志组件：一批日志接收完毕后写入一次；重启后补发�
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('日志文件：缓存的行一次写入，分别写入各自的文件(写满换下一个、换了一天换文件)', () => {
+test('日志组件：加载后没有新行时也建立目录、清理过期文件', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
+  fs.mkdirSync(path.join(dataDir, 'logs'));
+  fs.writeFileSync(path.join(dataDir, 'logs', '2000-01-01.log'), 'old');
+  const a = start(dataDir);
+  await tick();
+  assert.deepEqual([fs.readdirSync(path.join(dataDir, 'logs')), a.own], [[], []]);
+  a.stop();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('日志组件：无法写入时记一行错误、标记保持不变，同一原因不重复记；恢复后未写入的行按次序补写', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
+  const dir = path.join(dataDir, 'logs');
+  fs.writeFileSync(dir, 'not a directory');   // 同名的文件使日志目录无法建立
+  const a = start(dataDir);
+  a.push([entry(1, 'first')]);
+  await tick();
+  assert.equal(a.own.length, 1);
+  assert.match(a.own[0] ?? '', /^error cannot write log files: EEXIST/);
+  // 组件自己的这行错误日志也会送回来，同一原因不再记
+  a.push([entry(2, 'cannot write log files', 'error')]);
+  await tick();
+  assert.equal(a.own.length, 1);
+
+  fs.rmSync(dir);
+  a.push([entry(3, 'third')]);
+  await tick();
+  assert.deepEqual(written(dataDir), ['[W] yanuo.demo first', '[E] yanuo.demo cannot write log files', '[W] yanuo.demo third']);
+  assert.deepEqual([markOf(dataDir), a.own.length], [{ time: NOON + 3, id: 3 }, 1]);
+
+  // 恢复之后又因同样的原因无法写入：再记一行；标记停在最后写入的一行，重新加载后宿主补发的行照写
+  fs.renameSync(dir, `${dir}.bak`);
+  fs.writeFileSync(dir, 'not a directory');
+  a.push([entry(4, 'fourth')]);
+  await tick();
+  assert.equal(a.own.length, 2);
+  a.stop();
+  fs.rmSync(dir);
+  fs.renameSync(`${dir}.bak`, dir);
+  const b = start(dataDir, [entry(3, 'third'), entry(4, 'fourth')]);
+  await tick();
+  assert.deepEqual(written(dataDir).slice(2), ['[W] yanuo.demo third', '[W] yanuo.demo fourth']);
+  assert.deepEqual([markOf(dataDir), b.own], [{ time: NOON + 4, id: 4 }, []]);
+  b.stop();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('日志组件：无法写入之后没有新的行时，停用组件会再次写入', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
+  const dir = path.join(dataDir, 'logs');
+  fs.writeFileSync(dir, 'not a directory');
+  const a = start(dataDir);
+  a.push([entry(1, 'first')]);
+  await tick();
+  fs.rmSync(dir);
+  a.stop();
+  assert.deepEqual([written(dataDir), markOf(dataDir), a.own.length], [['[W] yanuo.demo first'], { time: NOON + 1, id: 1 }, 1]);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('日志组件：日志文件已写入而标记无法保存时记一行错误，之后的行仍写入文件', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logs-'));
+  fs.mkdirSync(path.join(dataDir, 'logs', 'written.json'), { recursive: true });
+  const a = start(dataDir);
+  a.push([entry(1, 'first')]);
+  await tick();
+  a.push([entry(2, 'second')]);
+  await tick();
+  assert.deepEqual(written(dataDir), ['[W] yanuo.demo first', '[W] yanuo.demo second']);
+  assert.equal(a.own.length, 1);
+  assert.match(a.own[0] ?? '', /^error cannot write log files: .*written\.json/);
+  a.stop();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('日志文件：无法写入时保留最近 2000 行，下次写入', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logfiles-'));
+  const dir = path.join(root, 'logs');
+  fs.writeFileSync(dir, '');
+  const files = new LogFiles({ level: 'info', dir, maxAge: 14, maxSize: 1024 * 1024 });
+  for (let i = 1; i <= 2005; i++) files.write(entry(i, `line ${i}`, 'info', NOON));
+  assert.throws(() => { files.flush(); }, /EEXIST/);
+  fs.rmSync(dir);
+  files.flush();
+  const lines = written(root);
+  assert.deepEqual([lines.length, lines[0], lines.at(-1)], [2000, '[I] yanuo.demo line 6', '[I] yanuo.demo line 2005']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('日志文件：缓存的行分别写入各自的文件(写满换下一个、换了一天换文件)，同一个文件的行一次写入', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxpanel-logfiles-'));
   const keep = { level: 'info', dir, maxAge: 100000, maxSize: 60 } as const;   // 每行 27 字节，一个文件放两行；日期为固定值，maxAge 足够大以免文件过期
   const at = (day: number): number => new Date(2026, 10, day, 12).getTime();
@@ -119,8 +212,10 @@ test('日志文件：缓存的行一次写入，分别写入各自的文件(写�
 
   const files = new LogFiles(keep);
   for (const l of [hostLine(1, 'line one', 20), hostLine(2, 'line two', 20), hostLine(3, 'line 333', 20), hostLine(4, 'line 444', 21)]) files.write(l);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['2026-11-20-2.log', '2026-11-20.log']);   // 切换文件时此前缓存的行已写入，最后一个文件的行仍在缓存中
+  assert.deepEqual(fs.readdirSync(dir), []);
+  const appends = t.mock.method(fs, 'appendFileSync');
   files.flush();
+  assert.equal(appends.mock.callCount(), 3);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['2026-11-20-2.log', '2026-11-20.log', '2026-11-21.log']);
   assert.equal(read('2026-11-20.log'), '12:00:00 [I] host line one\n12:00:00 [I] host line two\n');
   assert.equal(read('2026-11-20-2.log'), '12:00:00 [I] host line 333\n');

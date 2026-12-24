@@ -1,4 +1,4 @@
-// 写入进度标记(日志目录中的 written.json)：最后处理行的时间和行号。
+// 写入进度标记(日志目录中的 written.json)：写入文件的最后一行的时间和行号(低于记录等级、不写文件的行同样计入)。
 // 组件进程重启时宿主会补发内存里的行，不在标记之后的行跳过。
 
 import fs from 'node:fs';
@@ -25,9 +25,7 @@ export function readMark(file: string): Mark | null {
   }
 }
 
-// 保存标记；目录不可用时忽略
+// 保存标记；无法写入时抛出
 export function writeMark(file: string, mark: Mark): void {
-  try {
-    fs.writeFileSync(file, JSON.stringify(mark));
-  } catch { /* 忽略 */ }
+  fs.writeFileSync(file, JSON.stringify(mark));
 }
