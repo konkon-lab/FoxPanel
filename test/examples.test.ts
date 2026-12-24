@@ -9,7 +9,6 @@ import { nextTick, reactive, ref } from 'vue';
 import type { PageContext } from '@konkon-lab/foxpanel-sdk';
 import { APP_VERSION, pack } from '../scripts/pack-component.ts';
 import { ComponentProject } from '../src/main/components/project.ts';
-import { ComponentStore } from '../src/main/components/store.ts';
 import { ZipComponents } from '../src/main/components/zip.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import { slotService } from '../src/panel/slot.ts';
@@ -20,7 +19,7 @@ import { isObject } from '../src/shared/util.ts';
 import { manifestOf } from './component-config.ts';
 import { loadPage } from './component-context.ts';
 import { withGlobals } from './page-globals.ts';
-import { EMPTY, panelInfos, panelPlans } from './store-views.ts';
+import { EMPTY, panelInfos, panelPlans, storeOf } from './store-views.ts';
 
 // 示例组件(examples/)：清单都合格、写到的文件都在、都能打成 zip 和 npm 包；时钟面板的清单、页面代码的行为、装上之后的面板计划；
 // 手腕时钟(附着在左手上的小面板)的清单、打包、装上之后在面板目录里的样子、页面代码的行为。
@@ -96,12 +95,12 @@ test('时钟面板打包的 zip 可正常安装：面板目录里有它(不是�
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const zip = pack(CLOCK, false, APP_VERSION, root);
   const project = new ComponentProject(path.join(root, 'installed'), () => undefined);
-  const store = new ComponentStore({ version: APP_VERSION, project, preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const store = storeOf({ version: APP_VERSION, project, preinstalled: path.join(root, 'pre') });
   const zips = new ZipComponents(project.dir, store, APP_VERSION, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, CLOCK_ID, true]);
   zips.install();
-  store.scan([]);
+  store.scan([], {});
   assert.deepEqual(store.unusable, []);
   const info = panelInfos(store, EMPTY)[0];
   assert.deepEqual(
@@ -310,12 +309,12 @@ test('手腕时钟打成的 zip 和 npm 包里有清单、入口、图标、说�
   assert.deepEqual([summary?.id, summary?.form, summary?.code], [WRIST_ID, 'panel', true]);
 
   const project = new ComponentProject(path.join(root, 'installed'), () => undefined);
-  const store = new ComponentStore({ version: APP_VERSION, project, preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const store = storeOf({ version: APP_VERSION, project, preinstalled: path.join(root, 'pre') });
   const zips = new ZipComponents(project.dir, store, APP_VERSION, () => undefined);
   const preview = zips.stage(zip);
   assert.deepEqual([preview.ok, preview.ok && preview.manifest.id, preview.ok && preview.code], [true, WRIST_ID, true]);
   zips.install();
-  store.scan([]);
+  store.scan([], {});
   assert.deepEqual(store.unusable, []);
   const info = panelInfos(store, EMPTY)[0];
   assert.deepEqual(

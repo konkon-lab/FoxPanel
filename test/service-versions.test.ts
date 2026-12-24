@@ -176,7 +176,7 @@ test('服务名与对象的内置属性同名时按清单里写的判断', () =>
 });
 
 test('组件管理的列表：版本不符的组件在 mismatches 里写明原因，开关仍为开、不在用；其他组件的为空', () => {
-  const rows = componentRows(new Active([comp('a.old', { lyrics: '1.0.0' }), comp('a.right', { lyrics: '1.3.0' }), user('^1.2.0')], settings({ chosen: { lyrics: 'a.old' } })), () => false);
+  const rows = componentRows(new Active([comp('a.old', { lyrics: '1.0.0' }), comp('a.right', { lyrics: '1.3.0' }), user('^1.2.0')], settings({ chosen: { lyrics: 'a.old' } })), () => false, () => '');
   const row = rows.find(r => r.id === 'b.karaoke') ?? assert.fail('b.karaoke');
   assert.deepEqual([row.on, row.active, row.requires], [true, false, [{ name: 'lyrics', id: 'a.old', on: true }]]);
   assert.deepEqual(row.mismatches, [{

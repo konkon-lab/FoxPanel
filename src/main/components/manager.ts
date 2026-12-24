@@ -58,9 +58,9 @@ export interface Picked {
 export interface ManagerDeps {
   userData: string;
   preinstalled: string;                   // 预装组件(构建产物)
-  packs?: string;                         // 预装的组合包(构建产物)
-  workspace?: boolean;                    // 从源码运行：预装组件不装进组件项目，直接读构建产物
-  extra?: readonly string[];              // 只在这次运行加载的组件文件夹(开发用的显示方)
+  packs: string;                          // 预装的组合包(构建产物)
+  workspace: boolean;                     // 从源码运行：预装组件不装进组件项目，直接读构建产物
+  extra: readonly string[];               // 只在这次运行加载的组件文件夹(开发用的显示方)
   yarn: string;                           // 自带的 yarn.cjs
   fork: YarnFork;                         // 起子进程运行 yarn.cjs
   cipher: Cipher;                         // secret 的加密和解密(系统凭据)
@@ -75,7 +75,7 @@ export interface ManagerDeps {
   pickPaths(options: PickOptions): Promise<Picked>;     // 系统的打开对话框(以主窗口为父窗口)
   openPath(folder: string): Promise<unknown>;           // 在资源管理器里打开一个文件夹
   verifyUser(reason: string): Promise<VerifyError | null>;   // 系统的安全验证：通过为 null，否则为原因
-  pageErrors?(): ReadonlyMap<string, string>;   // 面板页面出错的组件：组件 id → 原因(列表里显示在这个组件上)
+  pageErrors(): ReadonlyMap<string, string>;    // 面板页面出错的组件：组件 id → 原因(列表里显示在这个组件上)
   clock: Clock;                                 // 重载的延迟、列表推送的合并、yarn 的运行时限、市场的缓存和发布时间
   log: Log;
 }
@@ -155,9 +155,7 @@ export class ComponentManager {
     this.deps = deps;
     this.project = new ComponentProject(path.join(deps.userData, 'components'), deps.log);
     this.store = new ComponentStore({
-      version: deps.version, project: this.project, preinstalled: deps.preinstalled, log: deps.log,
-      ...(deps.packs === undefined ? {} : { packs: deps.packs }),
-      ...(deps.workspace ? { workspace: true } : {}), ...(deps.extra ? { extra: deps.extra } : {}),
+      version: deps.version, project: this.project, preinstalled: deps.preinstalled, packs: deps.packs, workspace: deps.workspace, extra: deps.extra, log: deps.log,
     });
     this.zip = new ZipComponents(this.project.dir, this.store, deps.version, deps.log);
     this.storage = new ComponentStorage(path.join(deps.userData, 'component-data'), deps.log);
@@ -180,8 +178,7 @@ export class ComponentManager {
     this.zip.discard();
     // 这次新装上的预装组件，包括卸载过的；从源码运行时不装
     const installed = this.deps.workspace ? [] : installPreinstalled({
-      version: this.deps.version, bundled: this.deps.preinstalled, ...(this.deps.packs === undefined ? {} : { packs: this.deps.packs }),
-      ids, project: this.project, log: this.deps.log,
+      version: this.deps.version, bundled: this.deps.preinstalled, packs: this.deps.packs, ids, project: this.project, log: this.deps.log,
     });
     this.yarn.prepare();
     this.read();
@@ -222,10 +219,10 @@ export class ComponentManager {
     const host = this.deps.host();
     // 组件进程一侧各项每读一次都从各进程汇总一遍，这里各读一次
     const errors = host.errors;
-    const pageErrors = this.deps.pageErrors?.();
+    const pageErrors = this.deps.pageErrors();
     const rows = componentRows(this.active, (id, key) => this.secrets.has(id, key), (id, key) => this.secrets.hint(id, key));
     for (const r of rows) {
-      const error = errors.get(r.id) ?? pageErrors?.get(r.id);
+      const error = errors.get(r.id) ?? pageErrors.get(r.id);
       if (error !== undefined) r.error = error;
     }
     return { rows, packs: [...this.store.packs], unusable: this.store.unusable.map(unusableRow), host: host.status };

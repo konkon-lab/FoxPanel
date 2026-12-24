@@ -20,7 +20,7 @@ export interface YarnDeps {
   yarn: string;                   // yarn.cjs 的路径
   fork: YarnFork;                 // 启动 Node 子进程运行脚本
   registry(): string;             // 下载组件的仓库地址
-  trusted?(): string[];           // 不受 yarn 的「发布不满一天的版本不装」限制的包名(预装组件)
+  trusted(): string[];            // 不受 yarn 的「发布不满一天的版本不装」限制的包名(预装组件)
   scripts(): boolean;             // 是否执行包里的安装脚本
   setTimer(fn: () => void, ms: number): () => void;   // 过 ms 毫秒调 fn；返回取消函数
   log: Log;
@@ -103,7 +103,7 @@ export class Yarn {
       '  - code: YN0086',
       '    level: discard',
       // 预装组件刚发布的版本也能取到：新版本程序附带当天发布的组件，yarn 须能解析这些组件才能安装其他包
-      ...preapproved(this.deps.trusted?.() ?? []),
+      ...preapproved(this.deps.trusted()),
       `npmRegistryServer: ${JSON.stringify(this.deps.registry())}`,
       ...httpHost(this.deps.registry()),
       '',

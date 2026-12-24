@@ -23,10 +23,10 @@ export interface ComponentStoreDeps {
   version: string;       // 程序版本；清单的 sdk 不含它的包不能使用
   project: ComponentProject;   // 组件项目，它的文件夹即组件目录
   preinstalled: string;  // 预装组件(构建产物，每个一个 <id>/ 文件夹)，含 preinstalled.json 列出的顺序和分组
-  packs?: string;        // 预装的组合包(构建产物，每个一个文件夹)
-  workspace?: boolean;   // 从源码运行：预装组件不装进组件项目，直接读 preinstalled、packs 下的文件夹，构建后的改动下次启动就生效
+  packs: string;         // 预装的组合包(构建产物，每个一个文件夹)
+  workspace: boolean;    // 从源码运行：预装组件不装进组件项目，直接读 preinstalled、packs 下的文件夹，构建后的改动下次启动就生效
   // 只在这次运行加载的组件文件夹(开发用的显示方)：不放入组件目录，始终启用、排在全部组件之前，不出现在组件列表和应用信息里
-  extra?: readonly string[];
+  extra: readonly string[];
   log: Log;
 }
 
@@ -108,9 +108,9 @@ export class ComponentStore {
     return rewrite(readPreinstalled(this.deps.preinstalled).groups, list => list.filter(it => isGroup(it) || this.byId.has(it)));
   }
 
-  // 扫描各来源，按优先级从低到高读取：组件目录里的文件夹、npm 包、预装的构建产物(从源码运行时)、开发文件夹、
-  // 只在这次运行加载的。同一 id 取后读取的一份；不能使用的包里的组件一个都不加载，也不取代先读取的
-  scan(devDirs: readonly string[], npm: Readonly<Record<string, string>> = {}): void {
+  // 扫描各来源，按优先级从低到高读取：组件目录里的文件夹、npm 包(npm 是依赖清单：包名 → 版本范围)、预装的构建产物(从源码运行时)、
+  // 开发文件夹、只在这次运行加载的。同一 id 取后读取的一份；不能使用的包里的组件一个都不加载，也不取代先读取的
+  scan(devDirs: readonly string[], npm: Readonly<Record<string, string>>): void {
     const { version, project } = this.deps;
     const byId = new Map<string, Installed>();
     const bad: UnusableFolder[] = [];
@@ -157,7 +157,7 @@ export class ComponentStore {
       }
     }
     for (const dir of devDirs) put(dir, { kind: 'dev', root: dir }, loadPackage(dir, version));
-    for (const dir of this.deps.extra ?? []) put(dir, { kind: 'session' }, loadPackage(dir, version));
+    for (const dir of this.deps.extra) put(dir, { kind: 'session' }, loadPackage(dir, version));
     // 各组合包里未被其他来源覆盖的组件；同一标识读取到多份时信息以后读取的一份为准，组件合并
     const infos = new Map<string, PackInfo>();
     for (const { name, pack, items } of packs) {

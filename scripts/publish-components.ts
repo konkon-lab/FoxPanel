@@ -60,7 +60,7 @@ export interface Mirror {
 
 // 构建产物里预装的包(按预装列表的顺序，组合包排在它第一个组件的位置)：dir 下每个预装组件一个文件夹，packs 下每个组合包一个文件夹；
 // 任一项无法读取包名和版本时抛出异常
-export function bundled(dir: string, packs?: string): Bundled[] {
+export function bundled(dir: string, packs: string): Bundled[] {
   const packed = new Map<string, Bundled>();
   for (const at of packDirs(packs)) {
     const pkg = readPackage(at);

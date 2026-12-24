@@ -53,7 +53,7 @@ const picksOf = (m: Manifest, a: Active): ComponentRow['picks'] => m.settings.fl
 });
 
 // 按组件顺序的各行(不含只在这次运行加载的组件)；secretSet、secretHint 给出一个密钥是否已设置和它的预览
-export function componentRows(a: Active, secretSet: (id: string, key: string) => boolean, secretHint: (id: string, key: string) => string = () => ''): ComponentRow[] {
+export function componentRows(a: Active, secretSet: (id: string, key: string) => boolean, secretHint: (id: string, key: string) => string): ComponentRow[] {
   const s = a.settings;
   const singles = singleSlots(a.loaded.map(c => c.manifest));
   const owners = a.owners();

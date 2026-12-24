@@ -23,7 +23,7 @@ const RECORD = 'preinstalled-versions.json';        // 组件项目里记「上�
 export interface PreinstalledDeps {
   version: string;                 // 程序版本
   bundled: string;                 // 程序附带的预装组件所在目录(每个预装组件一个文件夹，文件夹名是组件 id)
-  packs?: string;                  // 程序带的组合包所在的目录(每个包一个文件夹)
+  packs: string;                   // 程序带的组合包所在的目录(每个包一个文件夹)
   ids: readonly string[];          // 预装组件的 id，按默认顺序
   project: ComponentProject;
   log: Log;

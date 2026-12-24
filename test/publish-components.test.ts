@@ -7,6 +7,7 @@ import path from 'node:path';
 import { bundled, contentHash, review, syncMirror, type Bundled, type Mirror, type Published, type Registry } from '../scripts/publish-components.ts';
 import { writePack } from './pack-helpers.ts';
 import { APP, peers } from './sdk-fixture.ts';
+import { NO_PACKS } from './store-views.ts';
 
 const pkgName = (id: string): string => `@test/foxpanel-component-${id.split('.')[1] ?? id}`;
 
@@ -28,13 +29,13 @@ test('读出构建产物里每个预装组件的包名和版本(按预装列表�
   bundle(dir, 'yanuo.b', '1.2.0');
   bundle(dir, 'yanuo.c', '2.0.0');
   fs.writeFileSync(path.join(dir, 'preinstalled.json'), JSON.stringify([{ group: 'basic', ids: ['yanuo.b', 'yanuo.a'] }, 'yanuo.c']));
-  assert.deepEqual(bundled(dir).map(b => [b.ids, b.pack, b.dir, b.name, b.version]), [
+  assert.deepEqual(bundled(dir, NO_PACKS).map(b => [b.ids, b.pack, b.dir, b.name, b.version]), [
     [['yanuo.b'], false, path.join(dir, 'yanuo.b'), pkgName('yanuo.b'), '1.2.0'],
     [['yanuo.a'], false, path.join(dir, 'yanuo.a'), pkgName('yanuo.a'), '1.0.0'],
     [['yanuo.c'], false, path.join(dir, 'yanuo.c'), pkgName('yanuo.c'), '2.0.0'],
   ]);
   fs.rmSync(path.join(dir, 'yanuo.c', 'package.json'));
-  assert.throws(() => bundled(dir), /yanuo\.c/);
+  assert.throws(() => bundled(dir, NO_PACKS), /yanuo\.c/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -97,7 +98,7 @@ test('和仓库比：没有这个包、没有这个版本的算还没发布；�
     [pkgName('yanuo.newer')]: { '1.0.0': 'old' },
   };
   const unpacked: string[] = [];
-  const r = await review(bundled(built), {
+  const r = await review(bundled(built, NO_PACKS), {
     versions: name => Promise.resolve(versions[name] ?? {}),
     unpack: url => {
       unpacked.push(url);
@@ -123,7 +124,7 @@ test('和仓库比：内容一样、但仓库里的版本不能用于当前程�
   }
   fs.writeFileSync(path.join(built, 'preinstalled.json'), JSON.stringify(Object.keys(remotes)));
   const registry: Registry = { versions: name => Promise.resolve({ '1.0.0': published[name] ?? '' }), unpack: url => Promise.resolve(url) };
-  const r = await review(bundled(built), registry, '0.5.3');
+  const r = await review(bundled(built, NO_PACKS), registry, '0.5.3');
   assert.deepEqual([r.missing, r.changed.flatMap(b => b.ids)], [[], ['yanuo.old', 'yanuo.none', 'yanuo.loose']]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -135,7 +136,7 @@ test('和仓库比：构建产物没有写适用范围，或不能用于当前�
     bundle(dir, 'yanuo.a', '1.0.0');
     bundle(dir, 'yanuo.bad', '1.0.0', undefined, more);
     fs.writeFileSync(path.join(dir, 'preinstalled.json'), JSON.stringify(['yanuo.a', 'yanuo.bad']));
-    await assert.rejects(review(bundled(dir), registry, '0.5.3'), error);
+    await assert.rejects(review(bundled(dir, NO_PACKS), registry, '0.5.3'), error);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -91,7 +91,7 @@ function rig(t: TestContext, prepare: (dir: string, pre: string) => void = () =>
   const clock = new ManualClock(Date.now());
   const manager = new ComponentManager({
     ...system,
-    userData: path.join(root, 'data'), preinstalled: pre, workspace, extra, yarn: 'yarn.cjs', version,
+    userData: path.join(root, 'data'), preinstalled: pre, packs: path.join(root, 'packs'), workspace, extra, yarn: 'yarn.cjs', version,
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => {
       settings = s;
@@ -283,7 +283,8 @@ test('不适用于当前程序的包：启动扫描、开发文件夹、zip、np
       const log = (text: string): void => { logs.push(text); };
       writeComponent(bundled, 'test.pre', manifest);
       const dir = path.join(r.root, 'fresh');
-      assert.deepEqual(installPreinstalled({ version: '0.5.3', bundled, ids: ['test.pre'], project: new ComponentProject(dir, log), log }), []);
+      const project = new ComponentProject(dir, log);
+      assert.deepEqual(installPreinstalled({ version: '0.5.3', bundled, packs: path.join(r.root, 'packs'), ids: ['test.pre'], project, log }), []);
       assert.deepEqual(logs, [`bundled package cannot be used: ${reasonLog(reason)}`]);
     });
   }

@@ -77,7 +77,7 @@ function yarnAt(dir: string, extra: Partial<YarnDeps> = {}): { project: Componen
   const log = extra.log ?? ((): void => undefined);
   const project = new ComponentProject(dir, log);
   const yarn = new Yarn({
-    project, yarn: 'yarn.cjs', fork: () => assert.fail('不应运行 yarn'), registry: () => 'https://example.com', scripts: () => false,
+    project, yarn: 'yarn.cjs', fork: () => assert.fail('不应运行 yarn'), registry: () => 'https://example.com', trusted: () => [], scripts: () => false,
     setTimer: new ManualClock().setTimer, log, ...extra,
   });
   return { project, yarn };
@@ -382,7 +382,7 @@ test('市场：按关键词搜索，只列包名合规则、最新版带 foxpane
     urls.push(url);
     return new Response(JSON.stringify(answers[url.pathname] ?? {}));
   });
-  const items = await market().search();
+  const items = await market().search(false);
   assert.equal(urls[0]?.pathname, '/-/v1/search');
   assert.equal(urls[0]?.searchParams.get('text'), `keywords:${KEYWORD}`);
   assert.ok(urls[0]?.search.includes('keywords%3Afoxpanel-component'));
@@ -403,7 +403,7 @@ test('市场列表：最新版不适用于当前程序时列出较早的适用�
     [`/${earlier}`]: doc,
     [`/${none}`]: docOf(none, '2.0.0', { '1.0.0': { pkg: peers('^0.4.0') }, '2.0.0': { pkg: needs } }),
   });
-  const items = await market().search();
+  const items = await market().search(false);
   assert.deepEqual(items.map(i => [i.name, i.version, nameIn(i.content), i.reason]), [
     [earlier, '1.1.0', 'A 1.1.0', null], [none, '2.0.0', 'latest', { kind: 'appOld', needs: '0.6.0' }],
     [offline, '2.0.0', 'latest', { kind: 'missing' }], [fits, '2.0.0', 'latest', null],

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { Active, kept as keptOf, singleOf as singleKeyOf, withoutEvery as dropEvery } from '../src/main/components/active.ts';
 import type { Installed } from '../src/main/components/package.ts';
 import * as plans from '../src/main/components/plans.ts';
 import { componentRows } from '../src/main/components/rows.ts';
-import type { ComponentStore } from '../src/main/components/store.ts';
+import { ComponentStore, type ComponentStoreDeps } from '../src/main/components/store.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
 import type { ComponentRow, ComponentSettings } from '../src/shared/public/components.ts';
 import type { CodeComponent } from '../src/shared/public/fox.ts';
@@ -12,7 +13,14 @@ import type { Manifest } from '../src/shared/public/manifest.ts';
 import type { CanvasPlan, MediaPlan, PanelPlan } from '../src/shared/types.ts';
 import type { XrFragment } from '../src/shared/xr-thread.ts';
 
-// 测试用：按一个组件目录的扫描结果和一份设置，取在用与生效的各项判定、组件管理的列表和各运行环境的计划；内存里的组件。
+// 测试用：建立组件目录；按它的扫描结果和一份设置，取在用与生效的各项判定、组件管理的列表和各运行环境的计划；内存里的组件。
+
+// 不存在的文件夹：程序没有附带组合包
+export const NO_PACKS = path.join(import.meta.dirname, 'no-packs');
+
+// 一个组件目录；未给出的几项按安装版、没有附带组合包、没有只在这次运行加载的组件，日志不记录
+export const storeOf = (deps: Pick<ComponentStoreDeps, 'version' | 'project' | 'preinstalled'> & Partial<ComponentStoreDeps>): ComponentStore =>
+  new ComponentStore({ packs: NO_PACKS, workspace: false, extra: [], log: () => undefined, ...deps });
 
 // 没有任何内容的组件设置
 export const EMPTY: ComponentSettings = { off: [], config: {}, chosen: {}, dev: [], devMode: false, groups: [], folded: [], names: {}, market: { registry: 'https://registry.npmmirror.com', scripts: false } };
@@ -38,7 +46,7 @@ export const singleOf = (store: ComponentStore, m: Manifest): string | null => s
 export const errorsOf = (store: ComponentStore): string =>
   store.unusable.flatMap(({ reason }) => (reason.kind === 'invalid' ? reason.errors : [])).join('；');
 
-export const rowsOf = (store: ComponentStore, s: ComponentSettings, secretSet: (id: string, key: string) => boolean): ComponentRow[] => componentRows(viewOf(store, s), secretSet);
+export const rowsOf = (store: ComponentStore, s: ComponentSettings, secretSet: (id: string, key: string) => boolean): ComponentRow[] => componentRows(viewOf(store, s), secretSet, () => '');
 export const appComponents = (store: ComponentStore, s: ComponentSettings): AppInfo['components'] => plans.appComponents(viewOf(store, s));
 export const mainComponents = (store: ComponentStore, s: ComponentSettings): plans.MainComponent[] => plans.mainComponents(viewOf(store, s));
 export const panelInfos = (store: ComponentStore, s: ComponentSettings): PanelInfo[] => plans.panelInfos(viewOf(store, s));

@@ -55,7 +55,7 @@ function single(at: string, id: string, version = '1.0.0', pkg?: string): string
 }
 
 const store = (r: { dir: string; pre: string; packs: string; logs: string[] }, workspace = false): ComponentStore =>
-  new ComponentStore({ version: APP, project: projectAt(r.dir), preinstalled: r.pre, packs: r.packs, workspace, log: text => { r.logs.push(text); } });
+  new ComponentStore({ version: APP, project: projectAt(r.dir), preinstalled: r.pre, packs: r.packs, workspace, extra: [], log: text => { r.logs.push(text); } });
 
 test('扫描：npm 包根目录有 pack.json 时包里的组件都读出来，各在自己的子文件夹里，带包名和组合包的标识', t => {
   const r = rig(t);
@@ -188,7 +188,7 @@ test('组件目录里的文件夹和 zip 里有 pack.json：报暂不支持以 z
   const r = rig(t);
   writePack(path.join(r.dir, 'test.folder'), { members: IDS, pkg: null });
   const s = store(r);
-  s.scan([]);
+  s.scan([], {});
   const zips = new ZipComponents(r.dir, s, APP, text => { r.logs.push(text); });
   const reason = { kind: 'invalid', errors: ['暂不支持以 zip 安装组合包'] };
   assert.deepEqual([s.all.length, s.unusable.map(u => [path.basename(u.folder), u.reason])], [0, [['test.folder', reason]]]);
@@ -250,7 +250,7 @@ test('装 zip：组件 id 属于已安装的 npm 组合包时不安装，删除�
   const refused = `test.tts 属于已安装的组合包 ${PACK}，不能以 zip 安装；需先卸载该组合包`;
   const staging = path.join(r.dir, '.staging');
   const s = store(r);
-  s.scan([]);
+  s.scan([], {});
   const zips = new ZipComponents(r.dir, s, APP, text => { r.logs.push(text); });
   // 选定时组合包尚未安装
   assert.equal(zips.stage(zip('test.tts')).ok, true);
@@ -467,7 +467,7 @@ test('市场：组合包也列出来，内容是包的名字、主组件和各�
     '/foxpanel-component-packed/1.0.0': { ...peers(), foxpanel: packSummary(['d.x']) },
     '/foxpanel-component-c/1.0.0': { ...peers(), foxpanel: { id: 'c.c', form: 'skin', name: 'C' } },
   });
-  const items = await new Market(() => 'https://example.com', APP, systemClock.now).search();
+  const items = await new Market(() => 'https://example.com', APP, systemClock.now).search(false);
   assert.deepEqual(items.map(i => [i.name, contentIds(i.content)]), [
     ['foxpanel-pack-a', ['Pack', 'a.main', ['a.x', 'a.main']]],
     ['@test/foxpanel-pack-b', ['Pack', null, ['b.x', 'b.y']]],

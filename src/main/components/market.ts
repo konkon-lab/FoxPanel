@@ -77,7 +77,7 @@ export class Market {
   }
 
   // 市场里的全部组件(按下载量排)；refresh = 不用缓存
-  async search(refresh = false): Promise<MarketItem[]> {
+  async search(refresh: boolean): Promise<MarketItem[]> {
     if (!refresh && this.list && this.now() - this.list.at < CACHE_MS) return this.list.items;
     const raw = await getJson(`${SEARCH}?text=${encodeURIComponent(`keywords:${KEYWORD}`)}&size=${SEARCH_SIZE}`);
     const objects = isObject(raw) && Array.isArray(raw['objects']) ? raw['objects'] : [];

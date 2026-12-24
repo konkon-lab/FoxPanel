@@ -222,7 +222,7 @@ test('服务名、插槽名与对象的内置属性同名(constructor)：没有�
   assert.equal(a.sole().get(name), 'a.main');
   assert.deepEqual(kept(loaded, a.sole(), { ...s, off: [] }).chosen, { [name]: 'a.main' });
   assert.deepEqual(openDependencies({ ...s, off: ['a.main', 'b.main'], chosen: { [name]: 'a.main' } }, 'a.use', loaded).off, ['b.main']);
-  const rows = componentRows(a, () => false);
+  const rows = componentRows(a, () => false, () => '');
   assert.deepEqual(rows.filter(r => r.of !== undefined).map(r => [r.id, r.form, r.of, r.label]), [['a.data', 'data', name, undefined], ['a.side', 'part', name, undefined]]);
   assert.deepEqual(rows.find(r => r.id === 'a.use')?.requires, [{ name, id: 'a.main', on: true }]);
 });

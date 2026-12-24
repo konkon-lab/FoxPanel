@@ -88,9 +88,8 @@ function readJson(file: string): unknown {
 // 文件夹是组合包(根目录有 pack.json)
 export const isPack = (dir: string): boolean => fs.existsSync(path.join(dir, PACK_FILE));
 
-// root 下带 pack.json 的文件夹(组合包)，按文件夹名排；未提供 root 或无法读取时为空
-export function packDirs(root: string | undefined): string[] {
-  if (root === undefined) return [];
+// root 下带 pack.json 的文件夹(组合包)，按文件夹名排；root 无法读取时为空
+export function packDirs(root: string): string[] {
   try {
     return fs.readdirSync(root).sort().map(name => path.join(root, name)).filter(isPack);
   } catch {

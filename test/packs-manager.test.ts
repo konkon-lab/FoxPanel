@@ -50,11 +50,11 @@ function rig(t: TestContext, prepare: (dir: string) => void = () => undefined, s
   const logs: Rig['logs'] = [];
   const manager = new ComponentManager({
     ...system,
-    userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, yarn: 'yarn.cjs', version: APP,
+    userData: path.join(root, 'data'), preinstalled: pre, packs, workspace, extra: [], yarn: 'yarn.cjs', version: APP,
     get: () => settings, changed: () => { changed.push(changed.length); }, bus: (channel, data) => bus.push([channel, data]),
     save: s => { settings = s; },
     host: () => ({ status: 'idle', errors: new Map(), restart: () => undefined }),
-    send: () => undefined, clock: new ManualClock(Date.now()), log: (text, _level, source) => { logs.push([text, source]); },
+    send: () => undefined, pageErrors: () => new Map(), clock: new ManualClock(Date.now()), log: (text, _level, source) => { logs.push([text, source]); },
   });
   resetElectron();
   manager.registerIpc(ipc);

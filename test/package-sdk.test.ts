@@ -8,13 +8,12 @@ import path from 'node:path';
 import { APP_VERSION } from '../scripts/pack-component.ts';
 import { loadPackage, MANIFEST } from '../src/main/components/package.ts';
 import { ComponentProject } from '../src/main/components/project.ts';
-import { ComponentStore } from '../src/main/components/store.ts';
 import { PACK_FILE } from '../src/shared/pack.ts';
 import type { ComponentSettings } from '../src/shared/public/components.ts';
 import { writeComponent } from './comp-helpers.ts';
 import { writePack } from './pack-helpers.ts';
 import { APP, SDK } from './sdk-fixture.ts';
-import { EMPTY, windowComponents } from './store-views.ts';
+import { EMPTY, storeOf, windowComponents } from './store-views.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -79,14 +78,14 @@ test('扫描：开发文件夹里的主窗口外壳不适用于当前程序时�
   writeComponent(path.join(dir, 'node_modules'), 'test.shell', shell('1.0.0', SDK), pkg);
   const work = writeComponent(path.join(root, 'work'), 'test.shell', shell('2.0.0', '^0.6.0-beta.1'));
   const project = new ComponentProject(dir, () => undefined);
-  const store = new ComponentStore({ version: '0.5.3', project, preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const store = storeOf({ version: '0.5.3', project, preinstalled: path.join(root, 'pre') });
   store.scan([work], { [pkg]: '1.0.0' });
   assert.deepEqual(store.unusable.map(u => [u.folder, u.version, u.ids, u.reason]), [[work, '2.0.0', ['test.shell'], { kind: 'appOld', needs: '0.6.0-beta.1' }]]);
   assert.deepEqual([store.get('test.shell')?.manifest.version, store.get('test.shell')?.source], ['1.0.0', { kind: 'npm', name: pkg }]);
   const settings: ComponentSettings = { ...EMPTY, groups: ['test.shell'] };
   assert.deepEqual(windowComponents(store, settings).map(c => c.id), ['test.shell']);
   // 适用的程序版本运行同样的文件夹：加载开发文件夹里的一份
-  const next = new ComponentStore({ version: '0.6.0', project, preinstalled: path.join(root, 'pre'), log: () => undefined });
+  const next = storeOf({ version: '0.6.0', project, preinstalled: path.join(root, 'pre') });
   next.scan([work], { [pkg]: '1.0.0' });
   assert.deepEqual([next.get('test.shell')?.manifest.version, next.unusable.map(u => u.reason)], ['2.0.0', [{ kind: 'appNew', range: SDK }]]);
 });
