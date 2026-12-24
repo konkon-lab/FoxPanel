@@ -1,7 +1,7 @@
 <!-- 市场页：标题行(刷新)；左栏按类别(各种形式和组合包)、状态(未安装 / 已安装 / 可更新)、纯数据筛选，带数量；右边搜索、排序和卡片
      (名字和已安装 / 可更新标记、作者、版本、更新时间、简介、类别、纯数据、月下载量；按钮是安装、更新或打开)。
      组合包一张卡片：包名、包简介、成员表(组件名和形式，标注主组件)、「组合包 · N 个组件」。
-     安装前显示确认框(许可证、发布者、被替换的版本、组合包的各组件、含程序的提示、宿主版本不兼容，以及包内组件与已安装组件重复时无法安装) -->
+     安装前显示确认框(许可证、发布者、被替换的版本、组合包的各组件、含程序的提示、不能用于当前程序的原因，以及包内组件与已安装组件重复时无法安装) -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NButton, NModal, NSelect } from 'naive-ui';
@@ -13,7 +13,7 @@ import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion,
 import { comps } from '../../_shared/window/components-service.ts';
 import { formText } from '../../_shared/window/i18n.ts';
 import { listedName } from '../../_shared/window/packs.ts';
-import { failureText } from '../../_shared/window/unusable.ts';
+import { failureText, reasonText } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
 
@@ -99,7 +99,7 @@ const count = (n: number): string => n.toLocaleString(locale.value);
 // 发布未满一天的版本可安装的时间
 const readyText = (iso: string): string => (iso ? new Date(iso).toLocaleString(locale.value, { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-// 安装确认：读取包详情(许可证、宿主版本范围)；对话框关闭动画结束后清除内容
+// 安装确认：读取包详情(许可证、能否用于当前程序)；对话框关闭动画结束后清除内容
 const confirming = ref<{ item: MarketItem; pkg: MarketPackage } | null>(null);
 const show = ref(false);
 async function ask(i: MarketItem): Promise<void> {
@@ -133,14 +133,11 @@ const conflicts = computed(() => {
   if (c.pkg.pack) return conflictsOf(c.item.name, members.value.map(m => m.id), store.comps.rows, true);
   return c.pkg.component ? conflictsOf(c.item.name, [c.pkg.component.id], store.comps.rows, false) : [];
 });
-// 这个版本的内容不合格：单组件包没有合格的摘要；组合包的包名下没有合格的组合包摘要
-const invalid = computed(() => {
-  const c = confirming.value;
-  return !!c && (!c.pkg.component || (c.item.pack !== undefined && !c.pkg.pack));
-});
+// 这个版本适用于当前程序而内容不合格：没有合格的组件摘要或组合包摘要
+const invalid = computed(() => confirming.value?.pkg.component === null && confirming.value.pkg.reason?.kind === 'invalid');
 const blocked = computed(() => {
   const c = confirming.value;
-  return !c || invalid.value || !c.pkg.compatible || c.pkg.readyAt !== undefined || conflicts.value.length > 0;
+  return !c || c.pkg.reason !== null || c.pkg.readyAt !== undefined || conflicts.value.length > 0;
 });
 
 // 打开已安装的组件或组合包的详情；组件管理没有启用时页面上没有对应的按钮
@@ -250,7 +247,7 @@ async function install(): Promise<void> {
         </template>
         <p v-if="invalid" class="warn">{{ t(confirming.item.pack ? 'mk.packBroken' : 'mk.notComponent') }}</p>
         <p v-else-if="conflicts.length" class="warn">{{ t(confirming.pkg.pack ? 'mk.packConflict' : 'mk.inPack', { list: conflicts.map(r => `${listedName(r)} [${r.id}]`).join(t('mk.comma')) }) }}</p>
-        <p v-else-if="!confirming.pkg.compatible" class="warn">{{ t('mk.incompatible', { range: confirming.pkg.sdk ?? '' }) }}</p>
+        <p v-else-if="confirming.pkg.reason" class="warn">{{ reasonText(confirming.pkg.reason) }}</p>
         <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>
         <p v-else-if="!members.length && confirming.pkg.component?.code" class="warn">{{ t('mk.codeWarn') }}</p>

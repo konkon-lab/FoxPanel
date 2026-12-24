@@ -16,7 +16,7 @@ import type { Log } from '../src/main/logs.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentGroup, ComponentSettings, GroupItem, PackInfo } from '../src/shared/public/components.ts';
 import { packSummary, writePack } from './pack-helpers.ts';
-import { APP, SDK } from './sdk-fixture.ts';
+import { APP, peers, SDK } from './sdk-fixture.ts';
 import { EMPTY, errorsOf, rowsOf } from './store-views.ts';
 import { projectAt } from './yarn-project.ts';
 
@@ -448,14 +448,14 @@ test('市场：组合包的包名也列出来，带包里各组件的摘要；co
       { package: { name: 'foxpanel-component-packed', version: '1.0.0' } },
       { package: { name: 'foxpanel-component-c', version: '1.0.0' }, downloads: { monthly: 1 } },
     ] },
-    '/foxpanel-pack-a/1.0.0': { foxpanel: packSummary(['a.x', 'a.main'], 'a.main') },
-    '/@test/foxpanel-pack-b/1.0.0': { foxpanel: packSummary(['b.x', 'b.y']) },
-    '/foxpanel-pack-single/1.0.0': { foxpanel: { id: 's.x', form: 'skin', name: 'S' } },
-    '/foxpanel-pack-bad/1.0.0': { foxpanel: packSummary(['c.x', 'c.x']) },
-    '/foxpanel-component-packed/1.0.0': { foxpanel: packSummary(['d.x']) },
-    '/foxpanel-component-c/1.0.0': { foxpanel: { id: 'c.c', form: 'skin', name: 'C' } },
+    '/foxpanel-pack-a/1.0.0': { ...peers(), foxpanel: packSummary(['a.x', 'a.main'], 'a.main') },
+    '/@test/foxpanel-pack-b/1.0.0': { ...peers(), foxpanel: packSummary(['b.x', 'b.y']) },
+    '/foxpanel-pack-single/1.0.0': { ...peers(), foxpanel: { id: 's.x', form: 'skin', name: 'S' } },
+    '/foxpanel-pack-bad/1.0.0': { ...peers(), foxpanel: packSummary(['c.x', 'c.x']) },
+    '/foxpanel-component-packed/1.0.0': { ...peers(), foxpanel: packSummary(['d.x']) },
+    '/foxpanel-component-c/1.0.0': { ...peers(), foxpanel: { id: 'c.c', form: 'skin', name: 'C' } },
   });
-  const items = await new Market(() => 'https://example.com', '0.1.5', systemClock.now).search();
+  const items = await new Market(() => 'https://example.com', APP, systemClock.now).search();
   assert.deepEqual(items.map(i => [i.name, i.component.id, i.pack?.main, i.pack?.components.map(c => c.id)]), [
     ['foxpanel-pack-a', 'a.main', 'a.main', ['a.x', 'a.main']],
     ['@test/foxpanel-pack-b', 'b.x', null, ['b.x', 'b.y']],
@@ -466,15 +466,15 @@ test('市场：组合包的包名也列出来，带包里各组件的摘要；co
 
 test('市场：组合包的详情带包的内容；摘要里有一个组件不合格时不能装', async t => {
   const time = { '1.0.0': new Date(Date.now() - 3 * 86_400_000).toISOString() };
-  const doc = (name: string, foxpanel: unknown): object => ({ name, 'dist-tags': { latest: '1.0.0' }, time, versions: { '1.0.0': { version: '1.0.0', license: 'MIT', foxpanel } } });
+  const doc = (name: string, foxpanel: unknown): object => ({ name, 'dist-tags': { latest: '1.0.0' }, time, versions: { '1.0.0': { version: '1.0.0', license: 'MIT', ...peers(), foxpanel } } });
   answer(t, {
     '/foxpanel-pack-a': doc('foxpanel-pack-a', packSummary(['a.x', 'a.main'], 'a.main')),
     '/foxpanel-pack-bad': doc('foxpanel-pack-bad', { pack: { name: 'P' }, components: [{ id: 'c.x', form: 'service', name: 'X' }, { id: 'bad id' }] }),
   });
-  const market = new Market(() => 'https://example.com', '0.1.5', systemClock.now);
+  const market = new Market(() => 'https://example.com', APP, systemClock.now);
   const a = await market.info('foxpanel-pack-a');
-  assert.deepEqual([a.component?.id, a.compatible, a.pack?.main, a.pack?.components.map(c => c.id)], ['a.main', true, 'a.main', ['a.x', 'a.main']]);
+  assert.deepEqual([a.component?.id, a.reason, a.pack?.main, a.pack?.components.map(c => c.id)], ['a.main', null, 'a.main', ['a.x', 'a.main']]);
   const bad = await market.info('foxpanel-pack-bad');
-  assert.deepEqual([bad.component, bad.compatible, bad.pack], [null, false, undefined]);
+  assert.deepEqual([bad.component, bad.reason, bad.pack], [null, { kind: 'invalid', errors: ['package.json 没有合格的 foxpanel 字段'] }, undefined]);
   await assert.rejects(market.info('left-pad'), /不是组件包/);
 });

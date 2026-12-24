@@ -15,7 +15,7 @@ import { reasonLog } from '../src/main/components/sdk-range.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentList, ComponentPatch, ComponentSettings, InstallResult, UnusablePackage, UnusableReason } from '../src/shared/public/components.ts';
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
-import { APP } from './sdk-fixture.ts';
+import { APP, peers } from './sdk-fixture.ts';
 import { projectAt } from './yarn-project.ts';
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
@@ -47,10 +47,10 @@ function fakeYarn(id: string, manifest: Record<string, unknown>): typeof electro
   };
 }
 
-// 仓库里 PACKAGE 的包信息(发布满一天)
-const registryDoc = (id: string): object => ({
+// 仓库里 PACKAGE 的包信息(发布满一天)；host 是 package.json 里写适用范围的字段
+const registryDoc = (id: string, host: object = peers()): object => ({
   name: PACKAGE, 'dist-tags': { latest: '1.0.0' }, time: { '1.0.0': new Date(Date.now() - 3 * 86_400_000).toISOString() },
-  versions: { '1.0.0': { version: '1.0.0', license: 'MIT', foxpanel: { id, form: 'part', of: 'sidepage', name: 'X' } } },
+  versions: { '1.0.0': { version: '1.0.0', license: 'MIT', ...host, foxpanel: { id, form: 'part', of: 'sidepage', name: 'X' } } },
 });
 
 interface Rig {
@@ -249,7 +249,7 @@ test('列表里不能使用的包：带清单里的名称、版本、组件 id �
   ]);
 });
 
-test('不适用于当前程序的包：启动扫描、开发文件夹、zip、npm、随附的预装组件给出相同的原因，只报版本，不报不认识的字段', async t => {
+test('不适用于当前程序的包：启动扫描、开发文件夹、zip、npm(下载之前和装完的复核)、随附的预装组件给出相同的原因，只报版本，不报不认识的字段', async t => {
   const cases: [name: string, sdk: unknown, reason: UnusableReason][] = [
     ['没有写', undefined, { kind: 'missing' }],
     ['留空', ' ', { kind: 'missing' }],
@@ -274,8 +274,13 @@ test('不适用于当前程序的包：启动扫描、开发文件夹、zip、np
       execFileSync(systemProgram('tar.exe'), ['-a', '-cf', zip, '-C', src, '.'], { windowsHide: true });
       electron.picked = { canceled: false, filePaths: [zip] };
       assert.deepEqual(reasonOf(await invoke(IPC.compPick)), reason);
+      let doc = registryDoc('test.npm', sdk === undefined ? {} : peers(sdk));
+      t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(doc))));
+      electron.fork = () => assert.fail('下载之前即拒绝');
+      const refused = await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' });
+      assert.deepEqual(refused, { ok: false, unusable: { name: 'X', version: '1.0.0', ids: ['test.npm'], reason } });
+      doc = registryDoc('test.npm');
       electron.fork = fakeYarn('test.npm', manifest);
-      t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify(registryDoc('test.npm')))));
       assert.deepEqual(reasonOf(await invoke(IPC.compNpm, { op: 'add', name: PACKAGE, version: '1.0.0' })), reason);
 
       const bundled = path.join(r.root, 'bundled');

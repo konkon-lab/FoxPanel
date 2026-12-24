@@ -1,7 +1,7 @@
 // 依赖管理页的各行和每行「目标版本」下拉能选的值：一个组件一行，一个组合包的全部组件合成一行；
-// 从 npm 安装的可选择仓库中的各版本(新版本在前)，其余仅有当前版本；末项为「移除」，含保护名单内组件的行不提供该项。
+// 从 npm 安装的列出仓库中的各版本(新版本在前)，不能用于当前程序的附原因；其余仅有当前版本；末项为「移除」，含保护名单内组件的行不提供该项。
 import { compareVersions } from '@konkon-lab/foxpanel-window';
-import type { ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow, MarketVersion, PackInfo, UnusableReason } from '@konkon-lab/foxpanel-sdk';
 import { packKey, packOf } from '../../_shared/window/packs.ts';
 import { isProtected } from '../../_shared/window/protect.ts';
 
@@ -38,14 +38,30 @@ export function entriesOf(rows: readonly ComponentRow[], packs: readonly PackInf
   });
 }
 
-// 可更新到的版本：仓库中最新的版本，比已装的新时才有
-export function updateOf(e: Pick<Entry, 'npm' | 'version'>, versions: Readonly<Record<string, string[]>>): string | null {
-  const latest = e.npm ? versions[e.npm]?.[0] : undefined;
+// 包名 → 仓库中的各版本，新的在前；尚未读取的包不在里面
+export type Versions = Readonly<Record<string, readonly MarketVersion[]>>;
+
+// 可更新到的版本：仓库中能用于当前程序的最新版本，比已装的新时才有
+export function updateOf(e: Pick<Entry, 'npm' | 'version'>, versions: Versions): string | null {
+  const latest = e.npm ? versions[e.npm]?.find(v => v.reason === null)?.version : undefined;
   return latest !== undefined && compareVersions(latest, e.version) > 0 ? latest : null;
 }
 
-// versions：包名 → 仓库中的版本；尚未读取时仅提供当前版本
-export function targetValues(e: Pick<Entry, 'ids' | 'npm' | 'version'>, versions: Readonly<Record<string, string[]>>): string[] {
-  const list = e.npm ? versions[e.npm] ?? [e.version] : [e.version];
-  return e.ids.some(isProtected) ? list : [...list, REMOVE];
+// 已装的是仓库中最新的版本；仓库中有更新的版本而不能用于当前程序、或版本尚未读取时为假
+export function isLatest(e: Pick<Entry, 'npm' | 'version'>, versions: Versions): boolean {
+  const newest = e.npm ? versions[e.npm]?.[0]?.version : undefined;
+  return newest !== undefined && compareVersions(newest, e.version) <= 0;
+}
+
+// 「目标版本」的一项：版本号或 REMOVE，和不能选用的原因(能选用时为 null)
+export interface TargetValue {
+  value: string;
+  reason: UnusableReason | null;
+}
+
+// 「目标版本」的各项；版本尚未读取时仅提供当前版本。当前版本始终能选(即不更改)
+export function targetValues(e: Pick<Entry, 'ids' | 'npm' | 'version'>, versions: Versions): TargetValue[] {
+  const list = (e.npm ? versions[e.npm] : undefined) ?? [{ version: e.version, reason: null }];
+  const values = list.map(v => ({ value: v.version, reason: v.version === e.version ? null : v.reason }));
+  return e.ids.some(isProtected) ? values : [...values, { value: REMOVE, reason: null }];
 }

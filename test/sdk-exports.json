@@ -61,6 +61,7 @@
     "MarketPackage",
     "MarketSettings",
     "MarketSummary",
+    "MarketVersion",
     "Messages",
     "Need",
     "NpmOp",

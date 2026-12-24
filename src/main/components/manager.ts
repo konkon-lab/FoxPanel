@@ -386,8 +386,7 @@ export class ComponentManager {
   private async npmAdd(name: string, version: string): Promise<void> {
     const info = await this.market.info(name, version);
     const wants = (info.pack ? info.pack.components : info.component ? [info.component] : []).map(c => c.id);
-    if (!wants.length) throw new Error(`${name}@${info.version} 不是 FoxPanel 组件：package.json 没有合格的 foxpanel 字段`);
-    if (!info.compatible) throw new Error(`${name}@${info.version} 要求的宿主版本为 ${info.sdk ?? ''}，当前程序版本为 ${this.deps.version}`);
+    if (info.reason) throw new UnusableError({ name: info.pack?.name ?? info.component?.name ?? name, version: info.version, ids: wants, reason: info.reason });
     if (info.readyAt !== undefined) throw new Error(`${name}@${info.version} 发布未满一天，${info.readyAt ? new Date(info.readyAt).toLocaleString() : '一天'} 之后方可安装`);
     const wantsPack = info.pack !== undefined;
     this.refuseDuplicates(name, info.version, wants, wantsPack);

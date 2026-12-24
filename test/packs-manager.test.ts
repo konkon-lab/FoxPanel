@@ -13,7 +13,7 @@ import type { ComponentGroup, ComponentList, ComponentSettings, InstallResult } 
 import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
 import { ManualClock } from './manual-clock.ts';
 import { packSummary, writePack, type PackFixture } from './pack-helpers.ts';
-import { APP } from './sdk-fixture.ts';
+import { APP, peers } from './sdk-fixture.ts';
 
 const PACK = 'foxpanel-pack-x';
 const IDS = ['test.main', 'test.tts', 'test.asr'];
@@ -92,7 +92,7 @@ function infoOf(name: string, versions: Record<string, object>): object {
   const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
   return {
     name, 'dist-tags': { latest: Object.keys(versions).at(-1) }, time: Object.fromEntries(Object.keys(versions).map(v => [v, old])),
-    versions: Object.fromEntries(Object.entries(versions).map(([v, foxpanel]) => [v, { version: v, license: 'MIT', foxpanel }])),
+    versions: Object.fromEntries(Object.entries(versions).map(([v, foxpanel]) => [v, { version: v, license: 'MIT', ...peers(), foxpanel }])),
   };
 }
 

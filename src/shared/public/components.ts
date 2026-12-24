@@ -47,9 +47,10 @@ export interface MarketPack {
 // 市场列表里的一个组件包或组合包
 export interface MarketItem {
   name: string;               // npm 包名
-  version: string;            // 最新版本
+  version: string;            // 要安装的版本：最新版；它不适用于当前程序时是较早的适用版本，没有适用的版本时仍是最新版
+  reason: UnusableReason | null;   // version 不能用于当前程序的原因，能用时为 null
   description: string;
-  date: string;               // 最新版本的发布时间
+  date: string;               // version 的发布时间
   publisher: string;
   downloads: number;          // 最近一个月的下载量
   repository: string;
@@ -57,18 +58,23 @@ export interface MarketItem {
   pack?: MarketPack;          // 组合包
 }
 
+// 仓库里的一个版本，reason 是不能用于当前程序的原因，能用时为 null
+export interface MarketVersion {
+  version: string;
+  reason: UnusableReason | null;
+}
+
 // 一个组件包或组合包的详情
 export interface MarketPackage {
   name: string;
-  version: string;            // 当前查看的版本
-  versions: string[];         // 全部版本，新的在前
+  version: string;            // 当前查看的版本；没有指定时优先取适用于当前程序的
+  reason: UnusableReason | null;   // version 不能用于当前程序的原因，能用时为 null
+  versions: MarketVersion[];  // 发布满一天、没有弃用的各版本，新的在前
   // 这个版本的 foxpanel 字段；没有或不合格时为 null。组合包时是主组件的摘要，没有主组件时是包里第一个组件的
   component: MarketSummary | null;
   pack?: MarketPack;          // 组合包
   license: string;
   readme: string;
-  sdk?: string;               // 要的宿主版本范围
-  compatible: boolean;        // 能装：摘要合格、宿主版本在范围里
   readyAt?: string;           // 这个版本发布不满一天时：能装的时间(ISO)；没有发布时间时为空字符串
 }
 

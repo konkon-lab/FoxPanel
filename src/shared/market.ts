@@ -18,6 +18,9 @@ export const isPackName = (v: unknown): v is string => typeof v === 'string' && 
 // 是组件包或组合包的包名
 export const isPackageName = (v: unknown): v is string => typeof v === 'string' && (PACKAGE_NAME.test(v) || PACK_NAME.test(v));
 
+// npm 包的 package.json 里写的适用程序版本(SDK 的版本即程序版本)，没写时为 undefined；是否合格由 checkSdk 判断
+export const sdkOf = (pkg: Readonly<Record<string, unknown>>): unknown => (isObject(pkg['peerDependencies']) ? pkg['peerDependencies'][SDK_PACKAGE] : undefined);
+
 const strings = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every(x => typeof x === 'string') ? v as string[] : undefined);
 const isForm = (v: unknown): v is ComponentForm => (COMPONENT_FORMS as readonly unknown[]).includes(v);
 

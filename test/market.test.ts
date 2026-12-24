@@ -14,7 +14,7 @@ import { readMarket } from '../src/main/components/settings.ts';
 import { Market } from '../src/main/components/market.ts';
 import { systemClock } from '../src/main/clock.ts';
 import { ManualClock } from './manual-clock.ts';
-import { APP, SDK } from './sdk-fixture.ts';
+import { APP, peers, SDK } from './sdk-fixture.ts';
 import { projectAt } from './yarn-project.ts';
 
 test('组件包名：foxpanel-component- 开头，可以带作用域', () => {
@@ -251,31 +251,73 @@ test('yarn：运行满 10 分钟被终止时报超时，package.json 恢复到�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('市场：发布不满一天的版本不列，默认取能装的最新版；指定新版本时给出能装的时间', async t => {
-  const now = Date.now();
-  const doc = {
-    name: 'foxpanel-component-a', 'dist-tags': { latest: '1.1.0' },
-    time: { '1.0.0': new Date(now - 3 * 86_400_000).toISOString(), '1.1.0': new Date(now - 3_600_000).toISOString() },
-    versions: Object.fromEntries(['1.0.0', '1.1.0'].map(v => [v, { version: v, license: 'MIT', foxpanel: { id: 'a.b', form: 'skin', name: 'A' }, peerDependencies: { '@konkon-lab/foxpanel-sdk': '^0.1.0' } }])),
+const DAY = 86_400_000;
+const REGISTRY = 'https://example.com';
+const market = (app = APP): Market => new Market(() => REGISTRY, app, systemClock.now);
+
+// 仓库里一个包的信息：版本 → package.json 的字段(默认是皮肤 a.b，适用于 APP)和发布至今的天数(默认 3 天)；latest 是该标签指向的版本
+function docOf(name: string, latest: string, versions: Record<string, { days?: number; pkg?: object }>): object {
+  return {
+    name, 'dist-tags': { latest },
+    time: Object.fromEntries(Object.entries(versions).map(([v, { days = 3 }]) => [v, new Date(Date.now() - days * DAY).toISOString()])),
+    versions: Object.fromEntries(Object.entries(versions).map(([v, { pkg }]) => [v, { version: v, license: 'MIT', ...peers(), foxpanel: { id: 'a.b', form: 'skin', name: `A ${v}` }, ...pkg }])),
   };
-  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
-  const market = new Market(() => 'https://example.com', '0.1.5', systemClock.now);
-  const a = await market.info('foxpanel-component-a');
-  assert.deepEqual([a.version, a.versions, a.readyAt, a.compatible], ['1.0.0', ['1.0.0'], undefined, true]);
-  const b = await market.info('foxpanel-component-a', '1.1.0');
-  assert.equal(b.readyAt, new Date(Date.parse(doc.time['1.1.0']) + 86_400_000).toISOString());
-  assert.equal((await new Market(() => 'https://example.com', '0.2.0', systemClock.now).info('foxpanel-component-a')).compatible, false);
+}
+// 假的仓库：路径 → JSON；返回请求过的路径
+function serve(t: TestContext, answers: Record<string, unknown>): string[] {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string) => {
+    const { pathname } = new URL(input);
+    asked.push(pathname);
+    return Promise.resolve(answers[pathname] === undefined ? new Response('', { status: 404 }) : new Response(JSON.stringify(answers[pathname])));
+  });
+  return asked;
+}
+const A = 'foxpanel-component-a';
+
+test('市场：发布不满一天的版本不列，默认取能装的最新版；指定新版本时给出能装的时间', async t => {
+  const doc = docOf(A, '1.1.0', { '1.0.0': {}, '1.1.0': { days: 1 / 24 } });
+  serve(t, { [`/${A}`]: doc });
+  const a = await market().info(A);
+  assert.deepEqual([a.version, a.versions, a.readyAt, a.reason], ['1.0.0', [{ version: '1.0.0', reason: null }], undefined, null]);
+  const b = await market().info(A, '1.1.0');
+  assert.equal(b.readyAt, new Date(Date.parse((doc as { time: Record<string, string> }).time['1.1.0'] ?? '') + DAY).toISOString());
 });
+
+test('市场：各版本给出不能用于当前程序的原因；默认取 latest 标签的版本，它不适用时取最新的适用版本，都不适用时仍取它', async t => {
+  serve(t, {
+    [`/${A}`]: docOf(A, '2.0.0', {
+      '0.9.0': { pkg: { peerDependencies: { vue: '^3.5.0' } } }, '1.0.0': { pkg: peers('^0.4.0-beta.1') }, '1.1.0': {}, '1.2.0': {}, '1.3.0': { pkg: { foxpanel: 5 } },
+      '1.4.0': { pkg: { deprecated: 'x' } }, '2.0.0': { pkg: peers('^0.6.0') }, '3.0.0-beta.1': { pkg: peers('>=0.4.0') },
+    }),
+  });
+  const a = await market().info(A);
+  assert.deepEqual([a.version, a.reason, a.component?.name], ['1.2.0', null, 'A 1.2.0']);
+  assert.deepEqual(a.versions, [
+    { version: '3.0.0-beta.1', reason: { kind: 'invalid', errors: [`sdk 的范围 >=0.4.0 含 ${APP} 之前的程序版本，那些版本不认识这份清单`] } },
+    { version: '2.0.0', reason: { kind: 'appOld', needs: '0.6.0' } },
+    { version: '1.3.0', reason: { kind: 'invalid', errors: ['package.json 没有合格的 foxpanel 字段'] } },
+    { version: '1.2.0', reason: null }, { version: '1.1.0', reason: null },
+    { version: '1.0.0', reason: { kind: 'appNew', range: '^0.4.0-beta.1' } },
+    { version: '0.9.0', reason: { kind: 'missing' } },
+  ]);
+  // 指定的版本照给，带原因
+  const picked = await market().info(A, '2.0.0');
+  assert.deepEqual([picked.version, picked.reason, picked.component?.name], ['2.0.0', { kind: 'appOld', needs: '0.6.0' }, 'A 2.0.0']);
+  assert.equal((await market('0.6.0').info(A)).version, '2.0.0');
+  const none = await market('0.7.0').info(A);
+  assert.deepEqual([none.version, none.reason], ['2.0.0', { kind: 'appNew', range: '^0.6.0' }]);
+  await assert.rejects(market().info(A, '9.9.9'), /不存在版本 9\.9\.9/);
+});
+
+// 搜索结果里的一个包
+const hit = (name: string, version: string, monthly = 0): object => ({ package: { name, version, description: 'A', date: 'now', publisher: { username: 'yanuo' } }, downloads: { monthly } });
 
 test('市场：按关键词搜索，只列包名合规则、最新版带 foxpanel 字段的包', async t => {
   const answers: Record<string, unknown> = {
-    '/-/v1/search': { objects: [
-      { package: { name: 'foxpanel-component-a', version: '1.0.0', description: 'A', publisher: { username: 'yanuo' } }, downloads: { monthly: 5 } },
-      { package: { name: 'foxpanel-component-b', version: '1.0.0' } },
-      { package: { name: 'other-package', version: '1.0.0' } },
-    ] },
-    '/foxpanel-component-a/1.0.0': { foxpanel: { id: 'a.b', form: 'skin', name: 'A' } },
-    '/foxpanel-component-b/1.0.0': { component: { id: 'a.c', form: 'skin', name: 'B' } },
+    '/-/v1/search': { objects: [hit(A, '1.0.0', 5), hit('foxpanel-component-b', '1.0.0'), hit('other-package', '1.0.0')] },
+    [`/${A}/1.0.0`]: { ...peers(), foxpanel: { id: 'a.b', form: 'skin', name: 'A' } },
+    '/foxpanel-component-b/1.0.0': { ...peers(), component: { id: 'a.c', form: 'skin', name: 'B' } },
   };
   const urls: URL[] = [];
   t.mock.method(globalThis, 'fetch', async (input: string) => {
@@ -283,13 +325,35 @@ test('市场：按关键词搜索，只列包名合规则、最新版带 foxpane
     urls.push(url);
     return new Response(JSON.stringify(answers[url.pathname] ?? {}));
   });
-  const items = await new Market(() => 'https://example.com', '0.1.5', systemClock.now).search();
+  const items = await market().search();
   assert.equal(urls[0]?.pathname, '/-/v1/search');
   assert.equal(urls[0]?.searchParams.get('text'), `keywords:${KEYWORD}`);
   assert.ok(urls[0]?.search.includes('keywords%3Afoxpanel-component'));
-  assert.deepEqual(urls.slice(1).map(u => u.pathname).sort(), ['/foxpanel-component-a/1.0.0', '/foxpanel-component-b/1.0.0']);
-  assert.deepEqual(items.map(i => [i.name, i.publisher, i.downloads, i.component]),
-    [['foxpanel-component-a', 'yanuo', 5, { id: 'a.b', form: 'skin', name: 'A', code: false }]]);
+  assert.deepEqual(urls.slice(1, 3).map(u => u.pathname).sort(), [`/${A}/1.0.0`, '/foxpanel-component-b/1.0.0']);
+  assert.deepEqual(items.map(i => [i.name, i.version, i.reason, i.publisher, i.downloads, i.component]),
+    [[A, '1.0.0', null, 'yanuo', 5, { id: 'a.b', form: 'skin', name: 'A', code: false }]]);
+});
+
+test('市场列表：最新版不适用于当前程序时列出较早的适用版本；没有适用的版本、读不到各版本时列出最新版和原因', async t => {
+  const names = ['foxpanel-component-earlier', 'foxpanel-component-none', 'foxpanel-component-offline', 'foxpanel-component-fits'];
+  const [earlier = '', none = '', offline = '', fits = ''] = names;
+  const latest = (name: string, host: object): object => ({ [`/${name}/2.0.0`]: { ...host, foxpanel: { id: 'a.b', form: 'skin', name: 'latest' } } });
+  const needs = peers('^0.6.0');
+  const doc = docOf(earlier, '2.0.0', { '1.0.0': {}, '1.1.0': {}, '1.2.0': { days: 0 }, '2.0.0': { pkg: needs } });
+  const asked = serve(t, {
+    '/-/v1/search': { objects: names.map((name, i) => hit(name, '2.0.0', 9 - i)) },
+    ...latest(earlier, needs), ...latest(none, needs), ...latest(offline, {}), ...latest(fits, peers()),
+    [`/${earlier}`]: doc,
+    [`/${none}`]: docOf(none, '2.0.0', { '1.0.0': { pkg: peers('^0.4.0') }, '2.0.0': { pkg: needs } }),
+  });
+  const items = await market().search();
+  assert.deepEqual(items.map(i => [i.name, i.version, i.component.name, i.reason]), [
+    [earlier, '1.1.0', 'A 1.1.0', null], [none, '2.0.0', 'latest', { kind: 'appOld', needs: '0.6.0' }],
+    [offline, '2.0.0', 'latest', { kind: 'missing' }], [fits, '2.0.0', 'latest', null],
+  ]);
+  assert.deepEqual([items[0]?.date, items[1]?.date], [(doc as { time: Record<string, string> }).time['1.1.0'], 'now']);
+  // 最新版适用时不读各版本
+  assert.equal(asked.includes(`/${fits}`), false);
 });
 
 test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxpanel 字段，市场能够正确读取', async t => {
@@ -317,6 +381,6 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   // 以生成的 package.json 作为仓库的响应，市场将其识别为可安装的组件
   const doc = { name: pkg.name, 'dist-tags': { latest: '1.2.0' }, time: { '1.2.0': new Date(Date.now() - 3 * 86_400_000).toISOString() }, versions: { '1.2.0': pkg } };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
-  const info = await new Market(() => 'https://example.com', APP, systemClock.now).info(pkg.name);
-  assert.deepEqual([info.version, info.component?.id, info.sdk, info.compatible], ['1.2.0', 'yanuo.skin-warm', SDK, true]);
+  const info = await market().info(pkg.name);
+  assert.deepEqual([info.version, info.component?.id, info.reason], ['1.2.0', 'yanuo.skin-warm', null]);
 });

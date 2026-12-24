@@ -1,33 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './window-a-stub.ts';
-import type { ComponentRow, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow, MarketVersion, PackInfo } from '@konkon-lab/foxpanel-sdk';
 
-const { entriesOf, REMOVE, targetValues, updateOf } = await import('../components/window-packages/src/targets.ts');
+const { entriesOf, isLatest, REMOVE, targetValues, updateOf } = await import('../components/window-packages/src/targets.ts');
+
+// 仓库里的各版本，均能用于当前程序
+const fits = (...list: string[]): MarketVersion[] => list.map(version => ({ version, reason: null }));
+const values = (...args: Parameters<typeof targetValues>): string[] => targetValues(...args).map(v => v.value);
 
 test('依赖管理：目标版本是当前版本或仓库里的各版本，最后能选移除', () => {
-  const versions = { 'foxpanel-component-demo': ['1.2.0', '1.1.0', '1.0.0'] };
-  assert.deepEqual(targetValues({ ids: ['someone.demo'], npm: 'foxpanel-component-demo', version: '1.1.0' }, versions), ['1.2.0', '1.1.0', '1.0.0', REMOVE]);
-  assert.deepEqual(targetValues({ ids: ['someone.other'], npm: 'foxpanel-component-other', version: '0.3.0' }, versions), ['0.3.0', REMOVE]);
-  assert.deepEqual(targetValues({ ids: ['yanuo.osc'], version: '1.0.0' }, versions), ['1.0.0', REMOVE]);
+  const versions = { 'foxpanel-component-demo': fits('1.2.0', '1.1.0', '1.0.0') };
+  assert.deepEqual(values({ ids: ['someone.demo'], npm: 'foxpanel-component-demo', version: '1.1.0' }, versions), ['1.2.0', '1.1.0', '1.0.0', REMOVE]);
+  assert.deepEqual(values({ ids: ['someone.other'], npm: 'foxpanel-component-other', version: '0.3.0' }, versions), ['0.3.0', REMOVE]);
+  assert.deepEqual(values({ ids: ['yanuo.osc'], version: '1.0.0' }, versions), ['1.0.0', REMOVE]);
 });
 
 test('依赖管理：仓库里的最新版本比装着的新才算可更新，装着的更新或相同时不提供更新', () => {
-  const versions = { pkg: ['1.2.0', '1.1.0'] };
+  const versions = { pkg: fits('1.2.0', '1.1.0') };
   assert.equal(updateOf({ npm: 'pkg', version: '1.1.0' }, versions), '1.2.0');
   assert.equal(updateOf({ npm: 'pkg', version: '1.2.0-beta.1' }, versions), '1.2.0');
   assert.equal(updateOf({ npm: 'pkg', version: '1.2.0' }, versions), null);
   assert.equal(updateOf({ npm: 'pkg', version: '1.3.0' }, versions), null);
   assert.equal(updateOf({ npm: 'other', version: '1.0.0' }, versions), null);
   assert.equal(updateOf({ version: '1.0.0' }, versions), null);
+  assert.deepEqual(['1.1.0', '1.2.0', '1.3.0'].map(version => isLatest({ npm: 'pkg', version }, versions)), [false, true, true]);
+  assert.equal(isLatest({ npm: 'other', version: '1.0.0' }, versions), false);
+});
+
+test('依赖管理：不能用于当前程序的版本列出而不能选，更新到最新的适用版本；没有适用的更新版本时不提供更新，也不标为最新', () => {
+  const reason = { kind: 'appOld', needs: '0.6.0' } as const;
+  const versions = { pkg: [{ version: '2.0.0', reason }, ...fits('1.2.0', '1.1.0')] };
+  assert.equal(updateOf({ npm: 'pkg', version: '1.1.0' }, versions), '1.2.0');
+  assert.deepEqual([updateOf({ npm: 'pkg', version: '1.2.0' }, versions), isLatest({ npm: 'pkg', version: '1.2.0' }, versions)], [null, false]);
+  assert.deepEqual(targetValues({ ids: ['a.b'], npm: 'pkg', version: '1.1.0' }, versions), [
+    { value: '2.0.0', reason }, { value: '1.2.0', reason: null }, { value: '1.1.0', reason: null }, { value: REMOVE, reason: null },
+  ]);
+  // 装着的版本始终能选
+  assert.deepEqual(targetValues({ ids: ['a.b'], npm: 'pkg', version: '2.0.0' }, versions)[0], { value: '2.0.0', reason: null });
 });
 
 test('依赖管理：保护名单里的组件(外壳、组件管理)没有移除', () => {
   for (const id of ['yanuo.window-shell', 'yanuo.window-components']) {
-    assert.deepEqual(targetValues({ ids: [id], version: '1.0.0' }, {}), ['1.0.0']);
-    assert.deepEqual(targetValues({ ids: [id], npm: 'pkg', version: '1.0.0' }, { pkg: ['2.0.0', '1.0.0'] }), ['2.0.0', '1.0.0']);
+    assert.deepEqual(values({ ids: [id], version: '1.0.0' }, {}), ['1.0.0']);
+    assert.deepEqual(values({ ids: [id], npm: 'pkg', version: '1.0.0' }, { pkg: fits('2.0.0', '1.0.0') }), ['2.0.0', '1.0.0']);
     // 组合包里有一个受保护的组件时整个包没有移除
-    assert.deepEqual(targetValues({ ids: ['someone.a', id], npm: 'pkg', version: '1.0.0' }, {}), ['1.0.0']);
+    assert.deepEqual(values({ ids: ['someone.a', id], npm: 'pkg', version: '1.0.0' }, {}), ['1.0.0']);
   }
 });
 
@@ -52,5 +70,5 @@ test('依赖管理：一个组合包的全部组件合成一行，排在它第�
   const packed = entries[1];
   assert.ok(packed);
   assert.deepEqual(packed.rows.map(r => r.id), packed.ids);
-  assert.deepEqual(targetValues(packed, { [pack.name]: ['2.2.0', '2.1.0'] }), ['2.2.0', '2.1.0', REMOVE]);
+  assert.deepEqual(values(packed, { [pack.name]: fits('2.2.0', '2.1.0') }), ['2.2.0', '2.1.0', REMOVE]);
 });

@@ -7,7 +7,7 @@ const { cardOf, categoriesOf, categoryCounts, conflictsOf, found, listedMembers,
 
 const summary = (id: string, form: ComponentForm, code: boolean, name = id): MarketSummary => ({ id, form, name, code });
 const item = (name: string, component: MarketSummary, more: Partial<MarketItem> = {}): MarketItem => ({
-  name, version: '1.2.0', description: 'npm 上的简介', date: '2026-12-01', publisher: 'someone', downloads: 10, repository: '', component, ...more,
+  name, version: '1.2.0', reason: null, description: 'npm 上的简介', date: '2026-12-01', publisher: 'someone', downloads: 10, repository: '', component, ...more,
 });
 const row = (id: string, more: Partial<ComponentRow> = {}): ComponentRow => ({ id, name: id, version: '1.2.0', dev: false, form: 'service', ...more }) as ComponentRow;
 

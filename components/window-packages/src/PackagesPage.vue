@@ -1,6 +1,6 @@
 <!-- 依赖管理：标题行(全部更新、应用更改、手动添加、刷新)；通栏表格 组件 / 本地版本 / 目标版本 / 操作。
      每个组合包占一行(包名和组件数)，更换版本和移除均以整个组合包为单位执行。
-     从 npm 安装的组件可选择仓库中的版本(新版本在前)，「全部更新」将各组件更新至最新版本；
+     从 npm 安装的组件可选择仓库中能用于当前程序的版本(新版本在前)，「全部更新」将各组件更新至其中最新的版本；
      修改目标版本或选择「移除」后该行标记为已更改，点击「修改」或「应用更改」后生效；开发文件夹中的组件不可在此修改，保护名单内的组件不提供「移除」 -->
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
@@ -8,10 +8,10 @@ import { NButton, NDropdown, NSelect } from 'naive-ui';
 import { Check, Plus, RefreshCcw, Rocket } from '@lucide/vue';
 import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
-import type { ComponentRow } from '@konkon-lab/foxpanel-sdk';
+import type { ComponentRow, MarketVersion } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
 import { failureText } from '../../_shared/window/unusable.ts';
-import { entriesOf, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
+import { entriesOf, isLatest, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
@@ -42,8 +42,8 @@ function open(e: Entry): void {
 
 const rows = computed(() => entriesOf(store.comps.rows, store.comps.packs).sort((a, b) => titleOf(a).localeCompare(titleOf(b), locale.value)));
 
-// npm 装的包在仓库里的版本(新的在前)：包名 → 版本
-const versions = reactive<Record<string, string[]>>({});
+// npm 装的包在仓库里的版本(见 Versions)
+const versions = reactive<Record<string, MarketVersion[]>>({});
 async function loadVersions(): Promise<void> {
   await Promise.all([...new Set(store.comps.rows.flatMap(r => (r.npm ? [r.npm] : [])))].map(async name => {
     const res = await fox.marketInfo(name);
@@ -51,15 +51,14 @@ async function loadVersions(): Promise<void> {
   }));
 }
 onMounted(() => void loadVersions());
-const listed = (e: Entry): boolean => e.npm !== undefined && versions[e.npm]?.[0] !== undefined;   // 已读到仓库中的版本
 const update = (e: Entry): string | null => updateOf(e, versions);
 
 // 每行的目标：当前版本、仓库里的别的版本，或移除
 const target = reactive<Record<string, string>>({});
 const targetOf = (e: Entry): string => target[e.key] ?? e.version;
 const changed = (e: Entry): boolean => targetOf(e) !== e.version;
-const options = (e: Entry): { value: string; label: string }[] => targetValues(e, versions)
-  .map(v => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : v }));
+const options = (e: Entry): { value: string; label: string; disabled: boolean }[] => targetValues(e, versions)
+  .map(({ value: v, reason }) => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : v, disabled: reason !== null }));
 const changes = computed(() => rows.value.filter(changed));
 const updatable = computed(() => rows.value.filter(e => update(e) !== null));
 
@@ -92,7 +91,7 @@ async function confirmApply(): Promise<void> {
   confirming.value = [];
   await run(list);
 }
-// 全部更新：将从 npm 安装的组件更新至最新版本
+// 全部更新：将从 npm 安装的组件更新至能用于当前程序的最新版本
 function updateAll(): void {
   for (const e of updatable.value) target[e.key] = update(e) ?? e.version;
   void run(updatable.value);
@@ -133,7 +132,7 @@ async function refresh(): Promise<void> {
             <td class="mono">
               {{ e.version }}<template v-if="e.dev"> ({{ t('pk.devFolder') }})</template>
               <span v-else-if="update(e)" class="new"> ({{ t('pk.outdated') }})</span>
-              <span v-else-if="listed(e)" class="dim"> ({{ t('pk.latest') }})</span>
+              <span v-else-if="isLatest(e, versions)" class="dim"> ({{ t('pk.latest') }})</span>
             </td>
             <td>
               <span v-if="e.dev" class="dim">—</span>
