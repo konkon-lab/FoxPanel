@@ -5,6 +5,7 @@ import path from 'node:path';
 import { AsrStream } from '../components/bailian/shared/asr.ts';
 import asrPlugin from '../components/bailian/asr/src/main.ts';
 import { parseManifest } from '../src/shared/manifest.ts';
+import { bailianExposed, deepseekExposed, DOMAIN } from './cloud-service.ts';
 import { FRAME_BYTES, mountRecognizer } from './recognizer-helpers.ts';
 
 const RECONNECT_MS = 1000;
@@ -234,10 +235,9 @@ test('识别连接：task-started 之后收到 task-failed 时报出原因，断
 
 // 组件自己的设置
 const CONFIG = { model: 'fun-asr-realtime', language: 'zh' };
-// 清单 requires 的 aliyun 服务交出的设置：密钥和接入域名
-const DOMAIN = 'dashscope.aliyuncs.com';
-const EXPOSED = { aliyun: { apiKey: 'sk-test', domain: DOMAIN } };
 const EMPTY = { audio: true, seq: 0, session: 0, text: '', final: false, failed: 0 };
+
+const mount = (t: TestContext, config: Record<string, unknown>, exposed = bailianExposed()) => mountRecognizer(t, asrPlugin, config, exposed);
 
 test('百炼识别服务的清单：提供 recognizer，由语音输入选用；设置只有模型和识别语言，识别语言的三项各有五种语言的说明；没有媒体页部分，装上时关着', () => {
   const raw: unknown = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'components', 'bailian', 'asr', 'component.json'), 'utf8'));
@@ -261,7 +261,7 @@ test('百炼识别服务的清单：提供 recognizer，由语音输入选用；
 
 test('百炼识别服务：登记为 recognizer；每次识别建立一条连接，半句和整句按到达顺序以本次编号发布', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,CONFIG, EXPOSED);
+  const asr = await mount(t, CONFIG);
   assert.deepEqual([asr.states, FakeSocket.all.length], [[EMPTY], 0]);
   asr.begin(1);
   const first = last();
@@ -293,7 +293,7 @@ test('百炼识别服务：登记为 recognizer；每次识别建立一条连接
 
 test('百炼识别服务：密钥和接入域名依据 aliyun 服务提供的设置、模型和识别语言依据自身设置传给连接；价格表中未列出的模型仅记录时长', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,{ model: 'my-asr', language: 'ja' }, { aliyun: { apiKey: 'sk-other', domain: 'dashscope-intl.aliyuncs.com' } });
+  const asr = await mount(t, { model: 'my-asr', language: 'ja' }, bailianExposed('sk-other', 'dashscope-intl.aliyuncs.com'));
   asr.begin(1);
   const ws = last();
   assert.deepEqual([ws.url, ws.init], ['wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference', { headers: { Authorization: 'Bearer sk-other' } }]);
@@ -307,7 +307,7 @@ test('百炼识别服务：密钥和接入域名依据 aliyun 服务提供的设
 
 test('百炼识别服务：模型在服务端不可用时，本次识别发布 failed，日志里是服务端给的原因，不重连', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,{ model: 'paraformer-realtime-v2', language: 'zh' }, EXPOSED);
+  const asr = await mount(t, { model: 'paraformer-realtime-v2', language: 'zh' });
   asr.begin(1);
   const ws = last();
   ws.readyState = FakeSocket.OPEN;
@@ -320,7 +320,7 @@ test('百炼识别服务：模型在服务端不可用时，本次识别发布 f
 
 test('百炼识别服务：断线后等待重连期间说话结束，本次到期不再重连；下一次仅使用其自身的连接', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,CONFIG, EXPOSED);
+  const asr = await mount(t, CONFIG);
   asr.begin(1);
   const first = last();
   first.begin();
@@ -340,7 +340,7 @@ test('百炼识别服务：断线后等待重连期间说话结束，本次到�
 
 test('百炼识别服务的用量：发送音频后断线、重连失败直至放弃——放弃时将已发送的时长记入用量并发布 failed', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,CONFIG, EXPOSED);
+  const asr = await mount(t, CONFIG);
   asr.begin(1);
   last().begin();
   for (let i = 0; i < 20; i++) asr.audio(1);
@@ -358,7 +358,7 @@ test('百炼识别服务的用量：发送音频后断线、重连失败直至�
 
 test('百炼识别服务的用量：仅按发往百炼的音频记录；连接失败时不记录任何时长，发布 failed', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,CONFIG, EXPOSED);
+  const asr = await mount(t, CONFIG);
   asr.begin(1);
   for (let i = 0; i < 20; i++) asr.audio(1);
   assert.equal(failEveryConnection(t), 5);
@@ -379,7 +379,7 @@ test('百炼识别服务的用量：仅按发往百炼的音频记录；连接�
 
 test('百炼识别服务的用量：说话结束时记录一次，累计满 10 秒时也记录一次，各次识别累计；缓存中补发的帧计入；取消、卸载时同样记录剩余时长', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,CONFIG, EXPOSED);
+  const asr = await mount(t, CONFIG);
   asr.begin(1);
   // 1 秒的音频在 task-started 之前到，随后补发
   for (let i = 0; i < 10; i++) asr.audio(1);
@@ -415,7 +415,7 @@ test('百炼识别服务的用量：说话结束时记录一次，累计满 10 �
 
 test('百炼识别服务：未发送 end 即开始下一次，前一次的连接断开、时长记入用量，其延迟到达的结果不发布', async t => {
   useFakes(t);
-  const asr = await mountRecognizer(t, asrPlugin,CONFIG, EXPOSED);
+  const asr = await mount(t, CONFIG);
   asr.begin(1);
   const first = last();
   first.begin();
@@ -432,7 +432,7 @@ test('百炼识别服务：未发送 end 即开始下一次，前一次的连接
 
 test('百炼识别服务：未填写密钥(提供的值为空串)时照常登记，不建立连接，记录错误并发布 failed', async t => {
   useFakes(t);
-  const noKey = await mountRecognizer(t, asrPlugin,CONFIG, { aliyun: { apiKey: '', domain: DOMAIN } });
+  const noKey = await mount(t, CONFIG, bailianExposed(''));
   assert.deepEqual(noKey.states, [EMPTY]);
   noKey.begin(1);
   noKey.audio(1);
@@ -444,14 +444,14 @@ test('百炼识别服务：未填写密钥(提供的值为空串)时照常登记
 });
 
 test('百炼识别服务：aliyun 服务没交出设置时加载失败', async t => {
-  await assert.rejects(mountRecognizer(t, asrPlugin,CONFIG), { message: 'service "aliyun" exposes no settings' });
+  await assert.rejects(mount(t, CONFIG, {}), { message: 'service "aliyun" exposes no settings' });
   // 别的服务交出的、组件自己设置里的同名项都不算
-  await assert.rejects(mountRecognizer(t, asrPlugin,{ ...CONFIG, apiKey: 'sk-test', domain: '' }, { deepseek: { apiKey: 'sk-test' } }), { message: 'service "aliyun" exposes no settings' });
+  await assert.rejects(mount(t, { ...CONFIG, apiKey: 'sk-test', domain: '' }, deepseekExposed()), { message: 'service "aliyun" exposes no settings' });
 });
 
 test('百炼识别服务：aliyun 服务交出的设置里没有 domain、没有 apiKey、不是文字、接入域名为空时加载失败', async t => {
-  await assert.rejects(mountRecognizer(t, asrPlugin,CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
-  await assert.rejects(mountRecognizer(t, asrPlugin,CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
-  await assert.rejects(mountRecognizer(t, asrPlugin,CONFIG, { aliyun: { apiKey: ['sk-test'], domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
-  await assert.rejects(mountRecognizer(t, asrPlugin,CONFIG, { aliyun: { apiKey: 'sk-test', domain: '' } }), { message: 'bailian endpoint domain not set' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: 'sk-test' } }), { message: 'service "aliyun" does not expose "domain"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  await assert.rejects(mount(t, CONFIG, { aliyun: { apiKey: ['sk-test'], domain: DOMAIN } }), { message: 'service "aliyun" does not expose "apiKey"' });
+  await assert.rejects(mount(t, CONFIG, bailianExposed('sk-test', '')), { message: 'bailian endpoint domain not set' });
 });

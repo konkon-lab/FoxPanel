@@ -7,6 +7,7 @@ import { serveSynthesizer } from '../components/_shared/speech.ts';
 import { loadServing } from './served-relay.ts';
 
 const CALLER: Caller = { component: 'yanuo.ime', where: 'process' };
+const TTS: Caller = { component: 'yanuo.tts', where: 'process' };   // 调用合成服务的是语音合成组件
 // 不是主进程组件的调用者：键盘面板的页面、媒体页面
 const PAGES: Caller[] = [{ component: 'yanuo.shell-classic', where: 'panel' }, { component: '', where: 'media' }];
 
@@ -84,9 +85,9 @@ test('合成服务：登记成 synthesizer 并发布状态；文字交给合成�
   const audio = { audio: new Uint8Array([1, 2]), mime: 'audio/mpeg' };
   const r = await loadServing(t, ctx => serveSynthesizer(ctx, text => (text === 'boom' ? Promise.reject(new Error('no key')) : Promise.resolve(audio))));
   assert.deepEqual([r.open, r.published], [['synthesizer'], [['synthesizer', {}]]]);
-  assert.equal(await r.call('synthesizer', CALLER, 'synthesize', 'hi'), audio);
-  await assert.rejects(r.call('synthesizer', CALLER, 'synthesize', 'boom'), /no key/);
-  await assert.rejects(r.call('synthesizer', CALLER, 'synthesize', 5), /参数无效/);
+  assert.equal(await r.call('synthesizer', TTS, 'synthesize', 'hi'), audio);
+  await assert.rejects(r.call('synthesizer', TTS, 'synthesize', 'boom'), /no key/);
+  await assert.rejects(r.call('synthesizer', TTS, 'synthesize', 5), /参数无效/);
 });
 
 test('仅接受主进程组件调用的实现：每个方法均加上判断，主进程组件的调用去掉调用者后转交；面板、画布、媒体页面的调用按给定方式忽略或抛出异常', () => {
@@ -134,6 +135,6 @@ test('四个接口的提供侧仅接受主进程组件的调用：页面发出�
   await r.call('output', CALLER, 'send', { text: 'a', spoken: 'a', notify: true });
   await r.call('dictation', CALLER, 'start');
   await r.call('translation', CALLER, 'translate', 'hi');
-  await r.call('synthesizer', CALLER, 'synthesize', 'hi');
+  await r.call('synthesizer', TTS, 'synthesize', 'hi');
   assert.deepEqual(got, ['send', 'start', 'translate', 'synthesize']);
 });
