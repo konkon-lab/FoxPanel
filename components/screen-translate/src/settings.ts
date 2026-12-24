@@ -18,8 +18,12 @@ export const PINS: readonly Pin[] = ['world', 'head'];
 export type Align = 'auto' | 'left' | 'center' | 'right';
 export const ALIGNS: readonly Align[] = ['auto', 'left', 'center', 'right'];
 
-// 写成 '#rrggbb' 的三项颜色设置的默认值
-export const COLORS = { textColorValue: '#000000', backColorValue: '#ffffff', markColor: '#ffffff' } as const;
+// 三项颜色设置的默认值(键是清单里的键)
+export const COLORS = {
+  textColorValue: [0, 0, 0],
+  backColorValue: [255, 255, 255],
+  markColor: [255, 255, 255],
+} as const satisfies Record<string, Rgb>;
 
 // 一项数字设置的范围和默认值
 export interface Range {
@@ -91,7 +95,7 @@ function numberOf(config: Config, key: keyof typeof RANGES): number {
 
 // 一项格式为 '#rrggbb' 的颜色设置：格式无效时使用默认值
 function colorOf(config: Config, key: keyof typeof COLORS): Rgb {
-  return rgbOf(config[key]) ?? rgbOf(COLORS[key]) ?? [0, 0, 0];
+  return rgbOf(config[key]) ?? COLORS[key];
 }
 
 // 设置 merge 对应的条件：预设的三档、自定的一档(四项来自设置)，none 是 null；不认识的值按 standard

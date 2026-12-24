@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { AppInfo, CanvasOptions, Locale, MainContext, TranslatorState } from '@konkon-lab/foxpanel-sdk';
 import type { Sheet } from '../components/screen-translate/src/blocks.ts';
 import { DRAWN, MODELS, OP, PROMPT, SHEET, SHEET_READY } from '../components/screen-translate/src/channels.ts';
+import { hexOf } from '../components/screen-translate/src/color.ts';
 import { SHOW_MS } from '../components/screen-translate/src/layer.ts';
 import { mount, SHEET_ENTRY, SHEET_KEY } from '../components/screen-translate/src/main.ts';
 import { MARK_IMAGES } from '../components/screen-translate/src/marks.ts';
@@ -17,7 +18,7 @@ import type { FromWorker, Line, Setup, ToWorker } from '../components/screen-tra
 import { MERGES } from '../components/screen-translate/src/paragraphs.ts';
 import { DEFAULT_PROMPT, PROMPT_KEY } from '../components/screen-translate/src/prompt.ts';
 import { ACTION_FRAME, ACTION_SHOOT, ACTION_STICK } from '../components/screen-translate/src/session.ts';
-import { ALIGNS, COLORS,PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
+import { ALIGNS, COLORS, PINS, RANGES, readSettings, TARGETS } from '../components/screen-translate/src/settings.ts';
 import { SETTLE_TICKS } from '../components/screen-translate/src/shot.ts';
 import { readState, type Shared } from '../components/screen-translate/src/state.ts';
 import { defaultConfig, parseManifest, textOf } from '../src/shared/manifest.ts';
@@ -119,7 +120,7 @@ test('清单：数字的范围和默认值、颜色的默认值，和源码里�
   assert.deepEqual(Object.fromEntries(numbers), RANGES);
   assert.deepEqual(settings.flatMap(d => (d.type === 'number' && d.slider ? [d.key] : [])), ['backdrop', 'markOpacity', 'gripForce']);
   const colors = settings.flatMap(d => (d.type === 'text' ? [[d.key, d.default]] : []));
-  assert.deepEqual(Object.fromEntries(colors), COLORS);
+  assert.deepEqual(Object.fromEntries(colors), Object.fromEntries(Object.entries(COLORS).map(([key, rgb]) => [key, hexOf(rgb)])));
   assert.deepEqual(Object.fromEntries(settings.flatMap(d => (d.visible ? [[d.key, d.visible]] : []))), {
     hideOnMove: { pin: ['world'] },
     textColorValue: { textColor: ['custom'] },

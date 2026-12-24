@@ -296,7 +296,7 @@
 
 ## 设置
 
-清单 `config` 分四节，收窄在 `settings.ts` 的 `readSettings`：不合格的值按默认值，数字限制在范围内(范围和默认值在 `RANGES`、`COLORS`，和清单里写的一样)。颜色是写成 `#rrggbb` 的文字(不区分大小写)，写得不对的用默认的颜色。`textColorValue`、`backColorValue` 只在对应的一项选了 `custom` 时显示在设置里，`mergeLineGap` 等四项只在 `merge` 选了 `custom` 时显示(清单里的 `visible`)。
+清单 `config` 分四节，收窄在 `settings.ts` 的 `readSettings`：不合格的值按默认值，数字限制在范围内(范围和默认值在 `RANGES`、`COLORS`，和清单里写的一样)；线程数须为 1–8 的整数，否则取默认值(`ocr-models.ts` 的 `threadsOf`)。颜色是写成 `#rrggbb` 的文字(不区分大小写)，写得不对的用默认的颜色。`textColorValue`、`backColorValue` 只在对应的一项选了 `custom` 时显示在设置里，`mergeLineGap` 等四项只在 `merge` 选了 `custom` 时显示(清单里的 `visible`)。
 
 基础设置：
 
