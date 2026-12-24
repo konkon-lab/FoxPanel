@@ -403,19 +403,20 @@ export function place(layout: Layout, id: string, pose: Pose): Layout {
 
 // ---------- 发布的状态 ----------
 
-// 显示方的状态：名称、是否已连接、应显示但当前未显示的面板
+// 显示方的状态：布局、面板目录、设置之外的部分
 export interface DisplayStatus {
-  display: Text;
+  display: Text;                        // 名称
   connected: boolean;
-  hidden?: readonly string[];   // 这些面板 id 这一刻没在显示：附着的设备不在，抬手才显示的没朝向眼睛，或等待头显姿态有效后摆放
-  controller?: ControllerKind | null;   // 已连接手柄的种类；未指定时为 null
-  pad: string | null;           // 正处于手柄输入的手柄输入面板的 id；未进入手柄输入时为 null
+  hidden: readonly string[];            // 应显示而这一刻没在显示的面板 id：附着的设备不在，抬手才显示的没朝向眼睛，或等待头显姿态有效后摆放
+  controller: ControllerKind | null;    // 已连接手柄的种类；没有手柄时为 null
+  pad: string | null;                   // 正处于手柄输入的手柄输入面板的 id；未进入手柄输入时为 null
+  headset: string;                      // 头显型号；未连接或未知时为空串，状态里省略该项
 }
 
 // 布局加面板目录加设置 → 远程服务 panels 的状态，按目录的顺序一块一项。
 // open = 打开着(被总开关收起着的也算，出错停用的不算)，visible = 当前正在显示(显示方未连接时均不显示，status.hidden 里的不在显示)
 export function viewOf(layout: Layout, list: readonly PanelInfo[], settings: DisplaySettings, status: DisplayStatus): PanelsState {
-  const shown = new Set(status.connected ? shownSet(layout, settings).filter(id => status.hidden?.includes(id) !== true) : []);
+  const shown = new Set(status.connected ? shownSet(layout, settings).filter(id => !status.hidden.includes(id)) : []);
   const panels = list.map((p): PanelView => {
     const record = recordOf(layout, p.id);
     const error = errorOf(layout, p.id);
@@ -430,7 +431,8 @@ export function viewOf(layout: Layout, list: readonly PanelInfo[], settings: Dis
     };
   });
   return {
+    ...(status.headset ? { headset: status.headset } : {}),
     display: status.display, connected: status.connected, stowed: layout.stash.length > 0,
-    locked: layout.locked, limit: settings.limit, options: settings.options, panels, controller: status.controller ?? null, pad: status.pad,
+    locked: layout.locked, limit: settings.limit, options: settings.options, panels, controller: status.controller, pad: status.pad,
   };
 }

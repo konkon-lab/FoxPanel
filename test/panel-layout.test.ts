@@ -27,7 +27,7 @@ const POSE: Pose = [1, 0, 0, 0.1, 0, 1, 0, 1.3, 0, 0, 1, -0.6];
 const OTHER: Pose = [0, 0, 1, -0.4, 0, 1, 0, 1.5, -1, 0, 0, -0.5];
 
 // 已连接的显示方，未进入手柄输入
-const LINKED: DisplayStatus = { display: 'x', connected: true, pad: null };
+const LINKED: DisplayStatus = { display: 'x', connected: true, hidden: [], controller: null, pad: null, headset: '' };
 
 const shown = (layout: Layout): string[] => shownSet(layout, SET);
 // 目录为 LIST、总开关未处于收起状态的布局
@@ -626,9 +626,9 @@ test('发布的状态：按目录顺序每块面板一项，含实际宽度、�
     ],
     controller: null, pad: null,
   });
-  // 已连接手柄的种类、正处于手柄输入的面板原样发布
-  const typing = viewOf(layout, list, settings, { ...LINKED, controller: 'index', pad: 'a.pad' });
-  assert.deepEqual([typing.controller, typing.pad], ['index', 'a.pad']);
+  // 已连接手柄的种类、正处于手柄输入的面板、头显型号原样发布；型号未知时省略(见上方的状态)
+  const typing = viewOf(layout, list, settings, { ...LINKED, controller: 'index', pad: 'a.pad', headset: 'Index' });
+  assert.deepEqual([typing.controller, typing.pad, typing.headset], ['index', 'a.pad', 'Index']);
   // 恢复后不视为收起，出错的面板重试
   const restored = viewOf(toggleAll(layout), list, settings, LINKED);
   assert.deepEqual([restored.stowed, restored.panels.map(p => p.visible), restored.panels.map(p => p.error)], [false, [true, true, true, true], [undefined, undefined, undefined, undefined]]);

@@ -68,7 +68,7 @@ export function mount(ctx: DisplayContext): void {
       }
     }
     for (const id of shown) if (!pages.has(id)) open(id);
-    serving.publish(viewOf(layout, list, settings, { display: NAME, connected: active, pad: null }));
+    serving.publish(viewOf(layout, list, settings, { display: NAME, connected: active, hidden: [], controller: null, pad: null, headset: '' }));
   };
 
   // 应用新布局；与当前布局相同时不处理

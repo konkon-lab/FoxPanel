@@ -57,18 +57,22 @@ interface Slot {
   feed: PanelFeed | null;          // 开着的页面
   painting: boolean;               // 页面在画
   surface: Surface | null;         // 悬浮层；未连接或尚未轮到创建时为 null
-  visible: boolean;                // 悬浮层显示着
   hiddenAt: number;                // 从什么时候起不显示(ms)
   placed: Pose | null | undefined; // 已应用到悬浮窗口的布局位置；undefined = 该悬浮窗口尚未放置
   sized: number;                   // 布局里已经用到悬浮窗口上的宽度(米)
   anchor: PanelAnchor;             // 布局里已经用到悬浮窗口上的附着对象
   relative: Mat34 | null;          // 附着面板当前相对设备的变换(被抓取移动时与布局记录不同)；固定于空间的或尚未计算时为 null
   carried: Mat34 | null;           // 附着的面板被抓着挪：上一帧给它的面板空间里的姿态；没被抓着时为 null
-  standby: boolean;                // 悬浮层待命，隐藏时页面照常画：应显示的附着的面板，等待头显姿态有效的固定于空间的面板
   raised: boolean;                 // 抬手才显示最近一次算出的结果(设备不在、头显姿态无效的那几帧不动它)；不用抬手的面板为真
   away: boolean;                   // 该显示而这一刻没在显示(设备不在、没抬手，或须按头显位置摆放而头显姿态无效)
   faults: Faults;                  // 出错的次数和出错后的暂停
 }
+
+// 面板的悬浮层显示着
+const visible = (slot: Slot): boolean => slot.surface?.visible ?? false;
+
+// 面板的悬浮层显示着或待命，页面画着。待命的是应显示的附着的面板，和等待头显姿态有效的固定于空间的面板
+const active = (slot: Slot): boolean => visible(slot) || (slot.surface?.standby ?? false);
 
 export class Stage {
   private readonly deps: StageDeps;
@@ -85,20 +89,15 @@ export class Stage {
     this.vr = vr;
   }
 
-  // 已断开：拿掉悬浮层，页面保留并停止绘制；清除抬手才显示的判断结果
+  // 已断开：拿掉悬浮层，页面保留并停止绘制
   detach(): void {
     const now = performance.now();
     for (const slot of this.slots.values()) {
+      this.hide(slot, now);
       slot.surface?.dispose();
       slot.surface = null;
       slot.placed = undefined;
       slot.relative = null;
-      if (slot.visible || slot.standby) slot.hiddenAt = now;
-      slot.visible = false;
-      slot.standby = false;
-      slot.raised = false;
-      slot.away = false;
-      this.paint(slot, false);
     }
     this.vr = null;
     this.mounts = NO_MOUNTS;
@@ -107,6 +106,16 @@ export class Stage {
   // 全部清理：拿掉悬浮层并关闭页面(本显示方不再生效，页面由生效的显示方打开)
   clear(): void {
     for (const slot of [...this.slots.values()]) this.retire(slot);
+  }
+
+  // 面板停止显示：悬浮层隐藏并退出待命，页面停止绘制，抬手才显示从未抬手开始判断；显示着或待命的自 now 起计算保留页面的时长
+  private hide(slot: Slot, now: number): void {
+    if (active(slot)) slot.hiddenAt = now;
+    slot.surface?.setStandby(false);
+    slot.surface?.setShown(false);
+    slot.raised = false;
+    slot.away = false;
+    this.paint(slot, false);
   }
 
   // 设置页面是否绘制；状态未变时不通知
@@ -119,8 +128,8 @@ export class Stage {
   // 加一条：还没有页面和悬浮层
   private add(id: string, now: number): Slot {
     const slot: Slot = {
-      id, feed: null, painting: false, surface: null, visible: false, hiddenAt: now, placed: undefined, sized: 0,
-      anchor: 'world', relative: null, carried: null, standby: false, raised: false, away: false, faults: new Faults(),
+      id, feed: null, painting: false, surface: null, hiddenAt: now, placed: undefined, sized: 0,
+      anchor: 'world', relative: null, carried: null, raised: false, away: false, faults: new Faults(),
     };
     this.slots.set(id, slot);
     return slot;
@@ -164,12 +173,12 @@ export class Stage {
     });
   }
 
-  // 未连接时：移除页面已失效的面板，以及不显示达到 PAGE_LINGER_MS 且清单未声明 keep 的面板
+  // 未连接时(均没有悬浮层)：移除页面已失效的面板，以及不显示达到 PAGE_LINGER_MS 且清单未声明 keep 的面板
   expire(): void {
     const now = performance.now();
     for (const slot of [...this.slots.values()]) {
       const keep = this.deps.board.list.find(p => p.id === slot.id)?.keep === true;
-      if (!slot.visible && (!slot.feed || (!keep && now - slot.hiddenAt >= PAGE_LINGER_MS))) this.retire(slot);
+      if (!slot.feed || (!keep && now - slot.hiddenAt >= PAGE_LINGER_MS)) this.retire(slot);
     }
   }
 
@@ -205,17 +214,8 @@ export class Stage {
             if (!warm) continue;
             slot = this.add(info.id, now);
           }
-          if (slot.visible || slot.standby) {
-            slot.surface?.setStandby(false);
-            slot.surface?.setShown(false);
-            if (slot.surface?.visible) continue;
-            slot.visible = false;
-            slot.standby = false;
-            slot.raised = false;
-            slot.away = false;
-            slot.hiddenAt = now;
-            this.paint(slot, false);
-          } else if (warm) {
+          if (active(slot)) this.hide(slot, now);
+          else if (warm) {
             if (!slot.feed && !slot.faults.resting(now)) this.open(slot);
           } else if ((!slot.feed || (!info.keep && now - slot.hiddenAt >= PAGE_LINGER_MS)) && spend(slot)) this.retire(slot);
           continue;
@@ -229,7 +229,7 @@ export class Stage {
           slot.raised = false;
         }
         const riding = anchor === 'world' ? null : this.ride(slot, anchor);
-        slot.away = anchor === 'world' ? !slot.visible && !mounts.head && this.unplaced(slot) : !riding;
+        slot.away = anchor === 'world' ? !visible(slot) && !mounts.head && this.unplaced(slot) : !riding;
         if (slot.faults.resting(now)) continue;
         if (!slot.feed) this.open(slot);
         if (!slot.surface) {
@@ -259,7 +259,7 @@ export class Stage {
   private ride(slot: Slot, anchor: Mount): Mat34 | null {
     const { board } = this.deps;
     const recorded = recordOf(board.layout, slot.id)?.pose ?? null;
-    if (!slot.relative || !slot.visible || recorded !== slot.placed) {
+    if (!slot.relative || !visible(slot) || recorded !== slot.placed) {
       slot.placed = recorded;
       slot.relative = recorded ?? anchorDefault(anchor);
       slot.carried = null;
@@ -290,7 +290,7 @@ export class Stage {
   private size(slot: Slot, surface: Surface, info: PanelInfo): void {
     surface.setFullWidth(fullWidthOf(info));
     const meters = metersOf(this.deps.board.layout, info);
-    if (meters === slot.sized && slot.visible) return;
+    if (meters === slot.sized && surface.visible) return;
     surface.setMeters(meters);
     slot.sized = meters;
   }
@@ -301,20 +301,14 @@ export class Stage {
   private showOn(slot: Slot, surface: Surface, info: PanelInfo, anchor: Mount, world: Mat34 | null): StageShape | null {
     this.size(slot, surface, info);
     surface.setStandby(true);
-    slot.standby = true;
     this.paint(slot, true);
     const mount = this.mounts[anchor];
     if (!world || !mount || !slot.relative) {
-      if (!slot.visible) return null;
       surface.setShown(false);
-      slot.visible = false;
       return null;
     }
     surface.setRiding(anchor, slot.relative, world, this.deps.native);
-    if (!slot.visible) {
-      surface.setShown(true);
-      slot.visible = true;
-    }
+    surface.setShown(true);
     return this.shape(surface, info, anchor);
   }
 
@@ -322,7 +316,7 @@ export class Stage {
   private unplaced(slot: Slot): boolean {
     const { layout, settings } = this.deps.board;
     const pose = recordOf(layout, slot.id)?.pose ?? null;
-    return slot.visible ? pose === null : needsArrange(settings.options.recenter, pose, this.mounts.head?.pose ?? null);
+    return visible(slot) ? pose === null : needsArrange(settings.options.recenter, pose, this.mounts.head?.pose ?? null);
   }
 
   // 固定于空间的面板放到面前，避开其他显示着的，位置记入布局；返回该位置。头显姿态无效时不摆放，返回 null
@@ -345,24 +339,20 @@ export class Stage {
   private show(slot: Slot, surface: Surface, info: PanelInfo, list: readonly PanelInfo[], shown: ReadonlySet<string>): StageShape | null {
     const { board } = this.deps;
     surface.setStandby(slot.away);
-    slot.standby = slot.away;
     this.size(slot, surface, info);
     if (slot.away) {
       this.paint(slot, true);
       return null;
     }
     const recorded = recordOf(board.layout, info.id)?.pose ?? null;
-    if (recorded !== slot.placed || !slot.visible) {
+    if (recorded !== slot.placed || !surface.visible) {
       const pose = this.unplaced(slot) ? this.bringFront(info, list, shown) : recorded;
       // 显示着的面板须重新摆放而头显姿态无效：停留于当前位置，姿态有效后再摆放
       const target = pose ?? surface.pose;
       if (target) surface.setPose(target);
       if (pose) slot.placed = pose;
     }
-    if (!slot.visible) {
-      surface.setShown(true);
-      slot.visible = true;
-    }
+    surface.setShown(true);
     this.paint(slot, true);
     return this.shape(surface, info, 'world');
   }

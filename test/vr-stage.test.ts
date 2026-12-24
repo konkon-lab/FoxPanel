@@ -266,8 +266,10 @@ test('重连：常显的面板不用按总开关键，连上就重新建出来',
   rig.session.stop();
 });
 
-test('断开着满 60 秒：清单没写 keep 的面板的页面关掉；再连上显示时重新开', t => {
+test('断开满 60 秒(自断开时起计，此前显示的时长不计入)：清单没写 keep 的面板的页面关闭；再连上显示时重新开', t => {
   const rig = shown(t);
+  rig.wait(90_000);
+  rig.frame();
   rig.backend.up = false;
   rig.vr.emit(EVENT_QUIT);
   rig.frame();

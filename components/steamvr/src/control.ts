@@ -5,7 +5,7 @@
 import type { ControllerKind, LogLevel, PanelInfo, PanelsCalls, PanelsState, Served, Serving, StorageService, Text } from '@konkon-lab/foxpanel-sdk';
 import { applyCommand, serveCalls, type PanelsCommand } from '../../_shared/panels/calls.ts';
 import {
-  dropPanel, failPanel, quickKey, retryAll, shownSet, storedOf, stowAll, viewOf, withCatalog, type DisplaySettings, type Layout, type StoredLayout,
+  dropPanel, failPanel, quickKey, retryAll, storedOf, stowAll, viewOf, withCatalog, type DisplaySettings, type Layout, type StoredLayout,
 } from '../../_shared/panels/layout.ts';
 import { errorText } from '../../_shared/util.ts';
 
@@ -33,7 +33,6 @@ export interface Board {
 }
 
 export interface ControlDeps {
-  headset?(): string;                                // 已连接头显的型号，空 = 未知
   serve(calls: Served<PanelsCalls>): Serving<PanelsState>;   // 登记成远程服务 panels 的提供方
   storage: Pick<StorageService, 'set'>;
   log(text: string, level?: LogLevel): void;
@@ -41,6 +40,7 @@ export interface ControlDeps {
   settings: DisplaySettings;
   list(): readonly PanelInfo[];                      // 面板目录
   connected(): boolean;                              // 是否已连接 SteamVR
+  headset(): string;                                 // 已连接头显的型号；未连接或未知时为空串
   controller(): ControllerKind | null;               // 已连接手柄的种类
   pad(): string | null;                              // 正处于手柄输入的手柄输入面板的 id；未进入手柄输入时为 null
   bindings(): void;                                  // 打开 SteamVR 的手柄按键绑定界面
@@ -140,12 +140,11 @@ export class Control implements Board {
     this.dirty = false;
     this.controller = controller;
     this.pad = pad;
-    const connected = this.deps.connected();
-    const { hidden } = this;
-    const state = viewOf(this.layout, this.list, this.settings, { display: this.deps.display, connected, hidden, controller, pad });
-    const headset = connected && this.deps.headset?.();
-    this.serving.publish(headset ? { ...state, headset } : state);
-    this.deps.report(connected, connected ? shownSet(this.layout, this.settings).filter(id => !hidden.includes(id)).length : 0);
+    const state = viewOf(this.layout, this.list, this.settings, {
+      display: this.deps.display, connected: this.deps.connected(), hidden: this.hidden, controller, pad, headset: this.deps.headset(),
+    });
+    this.serving.publish(state);
+    this.deps.report(state.connected, state.panels.filter(p => p.visible).length);
     if (this.layout.locked === this.stored.locked && this.layout.panels === this.stored.panels) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.save(), SAVE_DELAY_MS);
