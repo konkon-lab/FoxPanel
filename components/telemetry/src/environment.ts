@@ -36,11 +36,15 @@ export function headsetModel(state: Readonly<PanelsState> | null): string {
   return MODELS.find(m => name.includes(compact(m))) ?? 'Other';
 }
 
+// 系统给出的架构名称(os.machine())对应的 CPU 架构；不认识的为 Other
+export function cpuOf(machine: string): string {
+  if (machine === 'x86_64') return 'x64';
+  return machine === 'arm64' || machine === 'aarch64' ? 'arm64' : 'Other';
+}
+
 export function environment(vendor: number | undefined | null, headset: string) {
-  const machine = os.machine().toLowerCase();
-  const cpu = machine === 'x86_64' || machine === 'amd64' ? 'x64' : machine === 'aarch64' ? 'arm64' : os.arch();
   return {
-    windows: windowsVersion(os.release()), cpu, ram: memoryBand(os.totalmem()),
+    windows: windowsVersion(os.release()), cpu: cpuOf(os.machine()), ram: memoryBand(os.totalmem()),
     gpu: vendor ? VENDORS.get(vendor) ?? 'Other' : 'Unknown', headset,
   };
 }
