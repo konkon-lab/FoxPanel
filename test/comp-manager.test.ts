@@ -15,7 +15,7 @@ import { ComponentProject } from '../src/main/components/project.ts';
 import { reasonLog } from '../src/main/components/sdk-range.ts';
 import { systemProgram } from '../src/main/paths.ts';
 import type { ComponentList, ComponentPatch, ComponentSettings, InstallResult, UnusablePackage, UnusableReason } from '../src/shared/public/components.ts';
-import { BUS_COMPONENT_REMOVED, IPC } from '../src/shared/types.ts';
+import { BUS_COMPONENT_REMOVED, DEFAULT_MARKET, IPC } from '../src/shared/types.ts';
 import { APP, peers } from './sdk-fixture.ts';
 
 // 设置的 Schema：一个数字、一个 secret(share 有值时是共用的；expose 为 true 时两项都写 expose)
@@ -1198,6 +1198,21 @@ test('卸载一个组件(文件夹中的、npm 包)：删除选用该组件的�
   assert.deepEqual([r.settings().chosen, r.settings().config], [{}, { 'test.tts': { n: 5 } }]);
   assert.deepEqual(await picked(), { 'test.other': ['', null], 'test.tts': ['', null] });
   assert.deepEqual(r.bus, [[BUS_COMPONENT_REMOVED, 'test.synth'], [BUS_COMPONENT_REMOVED, 'test.npm']]);
+});
+
+test('卸载市场组件：组件来源和安装脚本恢复默认；停用市场、卸载别的组件时保持不变', async t => {
+  const r = rig(t, dir => {
+    writeComponent(dir, 'test.market', serviceOf('market'));
+    writeComponent(dir, 'test.other');
+  });
+  r.manager.start();
+  const market = { registry: 'https://example.com', scripts: true };
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'market', market }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compSet, { kind: 'on', id: 'test.market', on: false }), { ok: true });
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.other'), { ok: true });
+  assert.deepEqual(r.settings().market, market);
+  assert.deepEqual(await invoke(IPC.compRemove, 'test.market'), { ok: true });
+  assert.deepEqual(r.settings().market, DEFAULT_MARKET);
 });
 
 test('仅本次运行加载的组件：不在列表中，不可卸载，组件进程正常加载', async t => {

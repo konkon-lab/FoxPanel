@@ -34,11 +34,13 @@ export function readComponents(raw: unknown, preinstalledDir: string): Component
   };
 }
 
-// 组件市场的设置：仓库只认 http(s) 地址
+// 仓库只认 http(s) 地址
+const isRegistry = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\/\S+$/.test(v);
+
+// 配置文件里组件市场的设置，不合格的项用默认值
 export function readMarket(v: unknown): MarketSettings {
   const o = isObject(v) ? v : {};
-  const registry = typeof o['registry'] === 'string' && /^https?:\/\/\S+$/.test(o['registry']) ? o['registry'] : DEFAULT_MARKET.registry;
-  return { registry, scripts: o['scripts'] === true };
+  return { registry: isRegistry(o['registry']) ? o['registry'] : DEFAULT_MARKET.registry, scripts: o['scripts'] === true };
 }
 
 // 预装列表 preinstalled.json：每一层的各项是组件 id 或 { group, ids } 分组，分组的 ids 里同样可以再写分组；
@@ -252,7 +254,7 @@ const fitsKey = (m: Manifest, key: string, single: ReadonlySet<string>): boolean
   isProviderOf(m, key) || singleKey(m, single) === key || m.panel?.slots.some(slot => ownerKey(slot) === key) === true;
 
 // 页面发来的改动(IPC 参数)：按 kind 检查各字段的类型，舍弃多余字段；kind 无法识别或字段类型错误时抛出异常。
-// groups、market 里面的内容由 readGroups / readMarket 收窄
+// groups 里面的内容由 readGroups 收窄
 export function parsePatch(raw: unknown): ComponentPatch {
   const o = isObject(raw) ? raw : {};
   const bad = (): Error => new Error('改动的格式无效');
@@ -280,9 +282,11 @@ export function parsePatch(raw: unknown): ComponentPatch {
     }
     case 'choose': return { kind: 'choose', key: str('key'), id: str('id') };
     case 'devMode': return { kind: 'devMode', on: bool('on') };
-    case 'market':
-      if (!isObject(o['market'])) throw bad();
-      return { kind: 'market', market: readMarket(o['market']) };
+    case 'market': {
+      const { registry, scripts } = isObject(o['market']) ? o['market'] : {};
+      if (!isRegistry(registry) || typeof scripts !== 'boolean') throw bad();
+      return { kind: 'market', market: { registry, scripts } };
+    }
     case 'groups':
       if (!Array.isArray(o['groups'])) throw bad();
       return { kind: 'groups', groups: readGroups(o['groups']) };

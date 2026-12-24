@@ -1,4 +1,4 @@
-// 本组件的界面文案(市场页)；类别名在共用文案里。
+// 本组件的界面文案(市场页、组件来源和安装脚本两项设置)；类别名在共用文案里。
 import { defineMessages } from '@konkon-lab/foxpanel-window';
 
 export default defineMessages({
@@ -39,6 +39,13 @@ export default defineMessages({
   'mk.packConflict': '以下组件已由其他来源安装，无法安装此组合包：{list}。请先卸载这些组件。',
   'mk.inPack': '以下组件属于已安装的组合包，无法单独安装：{list}。请先卸载该组合包。',
   'mk.packBroken': '此版本不是合格的 FoxPanel 组合包。',
+  'mk.registry': '组件来源',
+  'mk.registryHint': '下载组件所用的 npm 仓库',
+  'mk.registryMirror': 'npmmirror(国内镜像)',
+  'mk.registryNpm': 'npm 官方',
+  'mk.registryInvalid': '仓库地址须以 http:// 或 https:// 开头，且不含空格',
+  'mk.scripts': '允许安装脚本',
+  'mk.scriptsHint': '安装组件时执行包内的 postinstall 等脚本；关闭后，需要编译原生模块的组件无法安装',
 }, {
   'zh-Hant': {
     'mk.title': '市集',
@@ -78,6 +85,13 @@ export default defineMessages({
     'mk.packConflict': '以下元件已由其他來源安裝，無法安裝此組合包：{list}。請先解除安裝這些元件。',
     'mk.inPack': '以下元件屬於已安裝的組合包，無法單獨安裝：{list}。請先解除安裝該組合包。',
     'mk.packBroken': '此版本不是合格的 FoxPanel 組合包。',
+    'mk.registry': '元件來源',
+    'mk.registryHint': '下載元件所用的 npm 套件庫',
+    'mk.registryMirror': 'npmmirror(中國大陸鏡像)',
+    'mk.registryNpm': 'npm 官方',
+    'mk.registryInvalid': '套件庫位址須以 http:// 或 https:// 開頭，且不含空格',
+    'mk.scripts': '允許安裝指令碼',
+    'mk.scriptsHint': '安裝元件時執行套件內的 postinstall 等指令碼；關閉後，需要編譯原生模組的元件無法安裝',
   },
   ja: {
     'mk.title': 'マーケット',
@@ -117,6 +131,13 @@ export default defineMessages({
     'mk.packConflict': '次のコンポーネントは別の提供元からインストール済みのため、このパックをインストールできません：{list}。先にこれらのコンポーネントをアンインストールしてください。',
     'mk.inPack': '次のコンポーネントはインストール済みのパックに含まれているため、単独ではインストールできません：{list}。先にそのパックをアンインストールしてください。',
     'mk.packBroken': 'このバージョンは有効な FoxPanel パックではありません。',
+    'mk.registry': 'コンポーネントの取得元',
+    'mk.registryHint': 'コンポーネントをダウンロードする npm レジストリ',
+    'mk.registryMirror': 'npmmirror(中国ミラー)',
+    'mk.registryNpm': 'npm 公式',
+    'mk.registryInvalid': 'レジストリのアドレスは http:// または https:// で始まり、空白を含まない必要があります',
+    'mk.scripts': 'インストールスクリプトを許可',
+    'mk.scriptsHint': 'インストール時にパッケージの postinstall などのスクリプトを実行します。オフにすると、ネイティブモジュールのビルドが必要なコンポーネントはインストールできません',
   },
   en: {
     'mk.title': 'Market',
@@ -156,6 +177,13 @@ export default defineMessages({
     'mk.packConflict': 'The following components are already installed from another source, so this pack cannot be installed: {list}. Uninstall these components first.',
     'mk.inPack': 'The following components belong to an installed pack and cannot be installed separately: {list}. Uninstall that pack first.',
     'mk.packBroken': 'This version is not a valid FoxPanel pack.',
+    'mk.registry': 'Component source',
+    'mk.registryHint': 'npm registry to download components from',
+    'mk.registryMirror': 'npmmirror (China mirror)',
+    'mk.registryNpm': 'npm official',
+    'mk.registryInvalid': 'The registry address must start with http:// or https:// and contain no spaces',
+    'mk.scripts': 'Allow install scripts',
+    'mk.scriptsHint': 'Runs postinstall and other package scripts when installing. When off, components that compile native modules cannot be installed',
   },
   ko: {
     'mk.title': '마켓',
@@ -195,5 +223,12 @@ export default defineMessages({
     'mk.packConflict': '다음 컴포넌트가 이미 다른 출처에서 설치되어 있어 이 팩을 설치할 수 없습니다: {list}. 먼저 해당 컴포넌트를 제거하십시오.',
     'mk.inPack': '다음 컴포넌트는 설치된 팩에 포함되어 있어 따로 설치할 수 없습니다: {list}. 먼저 해당 팩을 제거하십시오.',
     'mk.packBroken': '이 버전은 올바른 FoxPanel 팩이 아닙니다.',
+    'mk.registry': '컴포넌트 출처',
+    'mk.registryHint': '컴포넌트를 내려받을 npm 저장소',
+    'mk.registryMirror': 'npmmirror(중국 미러)',
+    'mk.registryNpm': 'npm 공식',
+    'mk.registryInvalid': '저장소 주소는 http:// 또는 https://로 시작하고 공백이 없어야 합니다',
+    'mk.scripts': '설치 스크립트 허용',
+    'mk.scriptsHint': '설치할 때 패키지의 postinstall 등 스크립트를 실행합니다. 끄면 네이티브 모듈을 빌드해야 하는 컴포넌트는 설치되지 않습니다',
   },
 });

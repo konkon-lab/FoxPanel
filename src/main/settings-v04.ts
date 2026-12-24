@@ -1,5 +1,5 @@
-// 0.4 的配置文件：界面语言和应用设置保存在设置组件的配置里，组件加载时再交给核心，因此退出前最后改的值可能只在组件的配置里。
-// 读取时把这些值移到核心保存它们的位置，以组件配置里的为准。
+// 0.4 的配置文件：界面语言和应用设置保存在设置组件的配置里，组件来源和安装脚本保存在市场组件的配置里，组件加载时再交给核心，
+// 因此退出前最后改的值可能只在组件的配置里。读取时把这些值移到核心保存它们的位置，以组件配置里的为准。
 
 import { isObject } from '../shared/util.ts';
 
@@ -7,6 +7,9 @@ import { isObject } from '../shared/util.ts';
 type Moved = readonly [id: string, keys: readonly string[]];
 const LANGUAGE: Moved = ['yanuo.window-settings', ['language']];
 const APP: Moved = ['yanuo.window-settings', ['closeAction', 'admin', 'theme', 'zoom', 'autoCheck', 'autoDownload', 'prerelease']];
+const MARKET: Moved = ['yanuo.window-market', ['registry', 'scripts']];
+
+const objectOf = (v: unknown): Record<string, unknown> => (isObject(v) ? v : {});
 
 // 配置文件里 settings 的内容 → 这些值移到核心的位置之后的内容，各项的格式由读取方检查；组件配置里没有这些项时内容不变
 export function fromV04(raw: unknown): unknown {
@@ -25,7 +28,7 @@ export function fromV04(raw: unknown): unknown {
   };
   return {
     ...raw, ...take(LANGUAGE),
-    app: { ...(isObject(raw['app']) ? raw['app'] : {}), ...take(APP) },
-    components: { ...components, config },
+    app: { ...objectOf(raw['app']), ...take(APP) },
+    components: { ...components, market: { ...objectOf(components['market']), ...take(MARKET) }, config },
   };
 }

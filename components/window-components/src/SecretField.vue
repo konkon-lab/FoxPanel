@@ -6,7 +6,7 @@ import { NInput } from 'naive-ui';
 import { Eye, EyeOff } from '@lucide/vue';
 import { fox } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
-import RowButton from './RowButton.vue';
+import RowButton from '../../_shared/window/RowButton.vue';
 
 const REVEAL_MS = 30_000;   // 验证后明文显示多久(ms)
 

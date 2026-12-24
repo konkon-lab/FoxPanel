@@ -280,14 +280,14 @@ npm 装的组件在组件列表里带着包名(`ComponentRow.npm`)，组合包�
 
 ## 设置
 
-两项设置是市场组件(`yanuo.window-market`)自己的配置，在组件页改：
+两项设置由宿主保存一份，存在 `config.json` 的 `settings.components.market`，在市场组件(`yanuo.window-market`)的详情里改(`components/window-market/src/source-rows.ts`)，改动立即保存：
 
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `registry` | `https://registry.npmmirror.com` | 组件来源：npmmirror、npm 官方(`https://registry.npmjs.org`)，或自己填的地址 |
 | `scripts` | `false` | 允许安装脚本。关着时要编译原生模块的组件装不上，自带预编译文件的库(如 koffi)不受影响 |
 
-市场组件加载时把这两项交给宿主(`components:set` 的 `market` 改动)，存在 `config.json` 的 `settings.components.market`。宿主仅接受 `http://`、`https://` 开头的仓库地址，别的用默认值。
+改动经 `components:set` 的 `market` 交给宿主。仓库地址须以 `http://`、`https://` 开头，别的地址不保存，原因显示在这一行说明的位置；配置文件里的地址不合格时用默认值。停用市场组件不影响这两项；卸载市场组件(装着的组件里不再有提供服务 `market` 的)时两项恢复默认。0.4 的这两项保存在市场组件的配置里，读取配置文件时移到上述位置(`src/main/settings-v04.ts`)。
 
 ## 安全
 

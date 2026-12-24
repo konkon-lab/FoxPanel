@@ -5,7 +5,7 @@ import { Trash2 } from '@lucide/vue';
 import { locale, textOf } from '@konkon-lab/foxpanel-window';
 import type { Text } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import RowButton from './RowButton.vue';
+import RowButton from '../../_shared/window/RowButton.vue';
 
 type Row = Record<string, string>;
 

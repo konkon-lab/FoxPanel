@@ -114,7 +114,7 @@ test('配置文件：不是 JSON 或内容不是对象时用默认设置，写�
   }
 });
 
-test('配置文件：0.4 保存在设置组件配置里的界面语言和应用设置移到核心的位置，以组件配置里的为准，其余各项不变', t => {
+test('配置文件：0.4 保存在组件配置里的界面语言、应用设置、组件来源和安装脚本移到核心的位置，以组件配置里的为准，其余各项不变', t => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'config.json');
@@ -123,11 +123,18 @@ test('配置文件：0.4 保存在设置组件配置里的界面语言和应用�
   // 退出前最后一次选择的关闭方式只在组件的配置里
   fs.writeFileSync(file, JSON.stringify({ settings: {
     language: 'ja', app: { ...DEFAULT_APP, theme: 'dark', zoom: 1.2, gpu },
-    components: { order: ['a.b'], groups: [], config: { ...others, 'yanuo.window-settings': { language: 'ko', theme: 'dark', closeAction: 'quit', zoom: 9, autoCheck: 'x' } } },
+    components: {
+      order: ['a.b'], groups: [], market: { registry: 'https://registry.npmjs.org', scripts: true },
+      config: {
+        ...others, 'yanuo.window-market': { registry: 'https://example.com' },
+        'yanuo.window-settings': { language: 'ko', theme: 'dark', closeAction: 'quit', zoom: 9, autoCheck: 'x' },
+      },
+    },
   } }));
   const s = loadSettings(file, dir, () => undefined);
   assert.equal(s.language, 'ko');
   assert.deepEqual(s.app, { ...DEFAULT_APP, theme: 'dark', closeAction: 'quit', zoom: 1.5, gpu });
+  assert.deepEqual(s.components.market, { registry: 'https://example.com', scripts: true });
   assert.deepEqual(s.components.config, others);
   assert.deepEqual(s.components.order, ['a.b']);
   // 保存一次之后，核心的值不再受组件配置影响

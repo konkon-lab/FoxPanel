@@ -11,11 +11,11 @@ import { t } from './i18n.ts';
 import { clone } from './values.ts';
 import JsonDialog from './JsonDialog.vue';
 import ListTable from './ListTable.vue';
-import RowButton from './RowButton.vue';
 import SecretField from './SecretField.vue';
 import TagsField from './TagsField.vue';
 import DetailRow from '../../_shared/window/DetailRow.vue';
 import DirPicker from '../../_shared/window/DirPicker.vue';
+import RowButton from '../../_shared/window/RowButton.vue';
 
 // secret = 这一项 secret 的草稿(没改过是 undefined，空字符串 = 清除)
 const props = defineProps<{ row: ComponentRow; def: SettingDef; draft: Record<string, unknown>; dirty: boolean; secret?: string | undefined }>();

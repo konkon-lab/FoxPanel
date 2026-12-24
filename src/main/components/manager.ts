@@ -27,11 +27,19 @@ import type { CodeComponent, SecretReveal, VerifyError } from '../../shared/publ
 import type { ComponentForm, Manifest } from '../../shared/public/manifest.ts';
 import type { Clock } from '../clock.ts';
 import { POLICY, type Ipc } from '../ipc.ts';
-import { BUS_COMPONENT_REMOVED, IPC } from '../../shared/types.ts';
+import { isProviderOf } from '../../shared/manifest.ts';
+import { BUS_COMPONENT_REMOVED, DEFAULT_MARKET, IPC } from '../../shared/types.ts';
 import type { Log } from '../logs.ts';
 import { errorText, isObject } from '../../shared/util.ts';
 
 export const RELOAD_MS = 300;   // 开发文件夹改动后等这么久再重载(毫秒；合并连续的保存)
+const MARKET = 'market';        // 市场组件提供的服务名；组件来源和安装脚本两项设置只在市场组件的详情里能改
+
+// 安装或卸载读磁盘之前的情况：候选恰为一个的选用记录(Active.sole)，是否装着市场组件
+interface Before {
+  sole: ReadonlyMap<string, string>;
+  market: boolean;
+}
 
 // 打开对话框的选项：标题、选文件还是选文件夹、文件类型
 export interface PickOptions {
@@ -344,10 +352,20 @@ export class ComponentManager {
     }
   }
 
-  // 安装或卸载组件(已重新读过磁盘)之后，保存一次、发布一次。before 是读磁盘之前 sole 给的，按最终的设置登记选用项；
+  // 装着市场组件
+  private hasMarket(): boolean {
+    return this.store.all.some(c => isProviderOf(c.manifest, MARKET));
+  }
+
+  private sample(): Before {
+    return { sole: this.active.sole(), market: this.hasMarket() };
+  }
+
+  // 安装或卸载组件(已重新读过磁盘)之后，保存一次、发布一次。before 是读磁盘之前 sample 给的，按最终的设置登记选用项；
   // added 为已安装的组件：追加到末尾，其中新安装的(fresh)只能开一个的类别或清单写了不开的默认停用；
-  // gone 为已卸载的组件：删除其设置、secret、数据和顺序，别的组件里选中它们的 provider 设置项清空，经总线通知各组件
-  private settle(before: ReadonlyMap<string, string>, added: readonly Manifest[], fresh: (id: string) => boolean, gone: readonly string[] = []): void {
+  // gone 为已卸载的组件：删除其设置、secret、数据和顺序，别的组件里选中它们的 provider 设置项清空，经总线通知各组件；
+  // 市场组件已卸载时，组件来源和安装脚本恢复默认
+  private settle(before: Before, added: readonly Manifest[], fresh: (id: string) => boolean, gone: readonly string[] = []): void {
     for (const id of gone) {
       this.secrets.removeAll(id);
       this.storage.removeAll(id);
@@ -360,13 +378,13 @@ export class ComponentManager {
       const hold = fresh(m.id) && (!m.enabled || singleOf(this.store.loaded, m) !== null);
       if (hold && !off.includes(m.id)) off.push(m.id);
     }
-    this.save(before, { ...s, order, off });
+    this.save(before.sole, { ...s, order, off, market: before.market && !this.hasMarket() ? DEFAULT_MARKET : s.market });
     this.publish();
     for (const id of gone) this.deps.bus(BUS_COMPONENT_REMOVED, id);
   }
 
   // 卸载组件 ids(已重新读过磁盘)后的清理(见 settle)；同 id 的另一份还装着时，不论能否使用，设置和数据留给它
-  private forget(before: ReadonlyMap<string, string>, ids: readonly string[]): void {
+  private forget(before: Before, ids: readonly string[]): void {
     this.settle(before, [], () => false, ids.filter(id => !this.store.has(id)));
   }
 
@@ -395,7 +413,7 @@ export class ComponentManager {
     this.refuseDuplicates(name, info.version, wants, wantsPack);
     const fresh = new Set(wants.filter(id => !this.store.has(id)));
     const had = this.store.packageIds(name);
-    const before = this.active.sole();
+    const before = this.sample();
     const manifests = await this.onDisk(() => this.yarn.add(name, info.version, () => this.installed(name, info.version, wants, wantsPack)));
     this.deps.log(`installed ${name}@${info.version}`, 'info', info.component?.id);
     this.settle(before, manifests, id => fresh.has(id), had.filter(id => !this.store.has(id)));
@@ -425,7 +443,7 @@ export class ComponentManager {
   // 卸载包(不运行 yarn、不联网)，包内组件一并卸载，不能使用的包也相同
   private async npmRemove(name: string): Promise<void> {
     const ids = this.store.packageIds(name);
-    const before = this.active.sole();
+    const before = this.sample();
     await this.onDisk(() => this.yarn.drop(name));
     this.deps.log(`uninstalled ${name}`, 'info', ids[0]);
     this.forget(before, ids);
@@ -447,7 +465,7 @@ export class ComponentManager {
     if (!confirm) return this.zip.discard();
     const id = this.zip.stagedId;
     const fresh = id === null || !this.store.has(id);
-    const before = this.active.sole();
+    const before = this.sample();
     const m = await this.onDisk(() => this.zip.install());
     this.deps.log(`installed ${m.version}`, 'info', m.id);
     this.settle(before, [m], () => fresh);
@@ -465,7 +483,7 @@ export class ComponentManager {
         this.deps.log(`removed dev folder ${source.root}`, 'info', id);
         return;
       default: {
-        const before = this.active.sole();
+        const before = this.sample();
         await this.onDisk(() => this.zip.remove(id));
         this.deps.log('uninstalled', 'info', id);
         this.forget(before, [id]);
@@ -483,7 +501,7 @@ export class ComponentManager {
       case 'npm': return this.npm({ op: 'remove', name: source.name });
       case 'dev': return this.dropDev(source.root);
       default: {
-        const before = this.active.sole();
+        const before = this.sample();
         await this.onDisk(() => this.zip.removeUnusable(folder));
         this.deps.log('uninstalled', 'info', ids[0] ?? path.basename(folder));
         this.forget(before, ids);

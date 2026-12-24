@@ -248,12 +248,12 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | `configs` | `id`、`values` | 保存一项或几项设置；选用组件的设置项(`provider`)的值记进那个服务的选用记录(空字符串是去掉记录)，不存进 `config`；`values` 里有这种设置项、这个组件又开着时，连带打开它依赖的组件 |
 | `choose` | `key`、`id` | 选用一个组件：`key` 是选用记录的键，记进选用记录并打开它，连带打开它依赖的组件，组件顺序不变；`id` 是空字符串时只移除这个键的记录。能选用的是装着的组件(只在这次运行加载的不算)：服务名下是清单 `provides` 里有这个服务的；`skin:` 是皮肤；`slot:<插槽名>` 是挂进这个单选插槽的部件；`panel:<插槽名>` 是清单 `panel.slots` 里写了这个插槽的面板，它的部件装进选用的面板。别的组件报「该组件不能作为 … 的选用项」。全部提供者都用的服务报「该服务的提供者全部都用，不需选用」，改动 `configs` 里选用它的设置项同样 |
 | `devMode` | `on` | 开关开发者模式 |
-| `market` | `market` | 组件市场的仓库地址和安装脚本开关 |
+| `market` | `market` | 组件市场的仓库地址(`http://`、`https://` 开头的)和安装脚本开关，两项都要有 |
 | `groups` | `groups` | 整体替换分组树(按上面的规则收窄)；组合包中的组件规整至领头组件之后(见「组合包」) |
 | `fold` | `key`、`folded` | 折叠或展开一个分组 |
 | `name` | `id`、`name` | 显示名；空字符串 = 用清单的名字 |
 
-`parsePatch` 按 `kind` 检查各字段的类型、收窄 `groups` 和 `market` 的内容，多余的字段丢弃；`applyPatch` 归并进设置；`ComponentManager.save` 在保存时规整选用记录和分组里组合包的位置。`kind` 不认识、字段类型不对、组件不存在、设置项不存在或值不合格时整个改动不生效，返回 `{ ok: false, error }`。
+`parsePatch` 按 `kind` 检查各字段的类型、收窄 `groups` 的内容，多余的字段丢弃；`applyPatch` 归并进设置；`ComponentManager.save` 在保存时规整选用记录和分组里组合包的位置。`kind` 不认识、字段类型不对、组件不存在、设置项不存在或值不合格时整个改动不生效，返回 `{ ok: false, error }`。
 
 **连带打开依赖**(`settings.ts` 的 `dependencyOwner`、`openDependencies`)。只有主窗口经 `components:set` 发来的这三种改动连带，并且只在该组件自己开着时：`on` 打开、`choose` 选用之后它是开着的；`configs` 保存 `provider` 设置项时若该组件停用，仅写入选用记录，之后在主窗口打开它时再连带。改动归并之后，在同一次保存里把依赖里关着的组件打开：
 
@@ -349,7 +349,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 | 开发文件夹 | 只取消登记，不删文件夹，设置保留。组合包里的组件：取消登记包的根目录 |
 | 文件夹 | 删掉 `components/<id>/` |
 
-npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着(不能使用的一份也算装着)时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。删除选用该组件的记录(`withoutComponents`)，别的组件的 `provider` 设置项的值随之更新。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里视为未选择)；主窗口里对应设置项的下拉按未选择显示(宿主 `src/renderer/controls/fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时恢复选用。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据保留给该组件。
+npm 包或文件夹卸掉之后，这个 id 没有别的来源还装着(不能使用的一份也算装着)时，删掉它的设置和数据：`config` 里的设置、`secrets.json` 里它自己的 secret(共用的不删)、`component-data/<id>.json`、`order` 和 `off` 里的 id。`names` 里的显示名、`groups` 里的成员 id 不动。删除选用该组件的记录(`withoutComponents`)，别的组件的 `provider` 设置项的值随之更新。开发文件夹取消登记时什么都不删，选用它的记录也留着(`picks` 里视为未选择)；主窗口里对应设置项的下拉按未选择显示(宿主 `src/renderer/controls/fields.ts` 的 `shownValue`：选用的组件不在选项里——没装着、不提供这个服务——时显示成未选择)，记录不动，同一个 id 再登记上时恢复选用。做完后往总线发 `core/component-removed`(数据是组件 id)，替别的组件存了数据的组件据此清理。卸掉 npm 包后同 id 的文件夹组件还在时，设置、secret、数据保留给该组件。卸载的是市场组件(清单 `provides` 里有 `market`)、装着的组件里没有别的市场时，`market` 的两项恢复默认。
 
 不能使用的包用 `components:remove-unusable` 移除：npm 包卸载，开发文件夹取消登记，组件目录里的文件夹删除。设置和数据按该项的组件 id 做相同的清理，组合包是全部成员；开发文件夹什么都不删。
 

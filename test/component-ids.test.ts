@@ -19,7 +19,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   'components/_shared/window/protect.ts': ['yanuo.window-components', 'yanuo.window-shell'],   // 停用后回不到界面的组件
   'components/steamvr/component.json': ['yanuo.pad-input', 'yanuo.shell-classic'],              // 手柄输入面板、1 号快捷位的默认值
   'dev/display-desktop/component.json': ['yanuo.shell-classic'],                                // 1 号快捷位的默认值
-  'src/main/settings-v04.ts': ['yanuo.window-settings'],                                        // 0.4 的配置文件里应用设置所在的组件
+  'src/main/settings-v04.ts': ['yanuo.window-market', 'yanuo.window-settings'],                 // 0.4 的配置文件里保存核心设置的组件
   'src/main/xr-thread.ts': ['yanuo.foxpanel'],                                                  // SteamVR 里的应用键，不是组件 id
 };
 

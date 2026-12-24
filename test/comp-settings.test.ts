@@ -50,7 +50,7 @@ test('改动收窄：合格的原样通过，多余字段予以舍弃；groups�
   ];
   for (const p of ok) assert.deepEqual(parsePatch(p), p);
   assert.deepEqual(parsePatch({ kind: 'on', id: 'a.b', on: true, extra: 1 }), { kind: 'on', id: 'a.b', on: true });
-  assert.deepEqual(parsePatch({ kind: 'market', market: { registry: 'ftp://x' } }), { kind: 'market', market: { registry: 'https://registry.npmmirror.com', scripts: false } });
+  assert.deepEqual(parsePatch({ kind: 'market', market: { registry: 'http://x', scripts: false, y: 1 } }), { kind: 'market', market: { registry: 'http://x', scripts: false } });
   assert.deepEqual(parsePatch({ kind: 'groups', groups: [{ id: 'BAD', name: 'x', items: [] }, 5] }), { kind: 'groups', groups: [] });
 });
 
@@ -61,8 +61,9 @@ test('改动收窄：不是对象、kind 不认识、字段类型不对的都拒
     { kind: 'choose', id: 'a.b' }, { kind: 'choose', key: 'skin:' }, { kind: 'order', ids: 'a.b' }, { kind: 'order', ids: ['a.b', 1] },
     { kind: 'configs', id: 'a.b' }, { kind: 'configs', id: 'a.b', values: [1] },
     { kind: 'devMode', on: 1 }, { kind: 'devMode' },
-    { kind: 'market' }, { kind: 'market', market: 'https://example.com' }, { kind: 'groups', groups: {} },
-    { kind: 'fold', key: {}, folded: true }, { kind: 'fold', key: 'u:g', folded: 'yes' },
+    { kind: 'market' }, { kind: 'market', market: 'https://example.com' }, { kind: 'market', market: { registry: 'https://example.com' } },
+    { kind: 'market', market: { registry: 'ftp://x', scripts: false } }, { kind: 'market', market: { registry: 'https://', scripts: false } },
+    { kind: 'groups', groups: {} }, { kind: 'fold', key: {}, folded: true }, { kind: 'fold', key: 'u:g', folded: 'yes' },
     { kind: 'name', id: 'a.b' }, { kind: 'none', of: 'skin' }, { kind: 'none', key: 5 }, { kind: 'none' },
   ];
   for (const p of bad) assert.throws(() => parsePatch(p), /格式无效/, JSON.stringify(p));

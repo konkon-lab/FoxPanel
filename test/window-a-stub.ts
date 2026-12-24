@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive, ref } from 'vue';
 import { isVisible, shapeOf, textOf } from '../src/shared/manifest.ts';
 import { defineMessages } from '../src/shared/messages.ts';
+import { DEFAULT_MARKET } from '../src/shared/types.ts';
 import { compareVersions } from '../src/shared/version.ts';
 import type { Locale, Messages } from '../src/shared/public/base.ts';
 import type { SecretReveal } from '../src/shared/public/fox.ts';
@@ -24,7 +25,7 @@ export const t = (key: string, params: Readonly<Record<string, string | number>>
 export const store = reactive({
   version: '0.5.0',
   comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], unusable: [] as UnusableInstalled[], devMode: false, host: 'idle' },
-  settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string>, market: { registry: 'https://registry.example' } } },
+  settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string>, market: { ...DEFAULT_MARKET } } },
 });
 // 主窗口的页面登记表：没有页面
 export const windows = reactive({ pages: [] as { id: string; owner: string }[] });
