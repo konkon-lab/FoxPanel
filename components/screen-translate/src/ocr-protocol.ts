@@ -6,7 +6,9 @@ import type { Enhance } from './settings.ts';
 
 // 工作线程启动时获得的参数
 export interface Setup extends KoffiSetup {
-  dll: string;      // onnxruntime.dll 的路径
+  dll: string;       // onnxruntime.dll 的路径
+  reader: Reader;    // 所用的模型组
+  enhance: Enhance;  // 识别前对位图执行的处理项
   threads: number;   // 一个模型里用的线程数
   gpu: boolean;      // 模型在显卡上运行
 }
@@ -45,7 +47,7 @@ export const transferOf = ({ rgba }: Bitmap): ArrayBuffer[] => rgba.buffer insta
 
 // read 的位图像素随消息转移给线程，识别完成时随 lines 转移回来
 export type ToWorker =
-  | { kind: 'read'; job: number; bitmap: Bitmap; reader: Reader; enhance: Enhance }   // enhance：识别前对位图执行的处理项
+  | { kind: 'read'; job: number; bitmap: Bitmap }
   | { kind: 'cancel'; job: number }
   | { kind: 'unload' }                                                            // 释放已加载的模型
   | { kind: 'close' };                                                            // 释放模型和运行库，线程退出；排队中的识别不再执行

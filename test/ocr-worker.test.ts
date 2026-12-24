@@ -19,7 +19,6 @@ const DICT = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const CLASSES = DICT.length + 2;
 const STEPS = 3;
 const READER: Reader = { det: 'det.onnx', rec: 'rec.onnx', dict: 'dict.txt', rtl: false };
-const OTHER: Reader = { det: 'det.onnx', rec: 'other.onnx', dict: 'other.txt', rtl: false };
 const PLAIN: Enhance = { contrast: false, sharpen: false, denoise: false };   // 识别之前不处理位图
 const FAINT = 7;      // 这个编号的行，假的识别模型给的概率不到要的置信度
 const SAMPLE_X = 40;  // 假的识别模型看每行输入里这个位置的蓝色值，认出是第几行
@@ -191,18 +190,18 @@ test('流程：检测模型的输出不是 [1, 1, 高, 宽] 时抛出', async ()
   await assert.rejects(readText(f.nets, sheet(1), READER, PLAIN, yes), /the detection model returned \[1, 480, 320\], \[1, 1, 480, 320\] is needed/);
 });
 
-// 工作线程中的消息接收端，记录其返回的消息
-function runs(f = fakeNets()) {
+// 工作线程中的消息接收端，记录其返回的消息；enhance 是识别前的处理项
+function runs(f = fakeNets(), enhance = PLAIN) {
   const posted: FromWorker[] = [];
   const transfers: (readonly unknown[])[] = [];
-  const handle = runsOf(f.nets, (m, transfer = []) => { posted.push(m); transfers.push(transfer); }, () => { f.calls.push('exit'); });
+  const handle = runsOf(f.nets, READER, enhance, (m, transfer = []) => { posted.push(m); transfers.push(transfer); }, () => { f.calls.push('exit'); });
   return { ...f, posted, transfers, handle, kinds: (): string[] => posted.map(m => ('job' in m ? `${m.kind} ${m.job}` : m.kind)) };
 }
-const read = (job: number, rows: number, reader = READER, enhance = PLAIN): Extract<ToWorker, { kind: 'read' }> => ({ kind: 'read', job, bitmap: sheet(rows), reader, enhance });
+const read = (job: number, rows: number): Extract<ToWorker, { kind: 'read' }> => ({ kind: 'read', job, bitmap: sheet(rows) });
 
 test('线程：识别返回 lines，包含各行、交回的位图(像素随消息转移)和两个阶段的耗时(毫秒)；多次识别按顺序依次执行', async () => {
-  const r = runs();
-  const task = read(1, 2, READER, { ...PLAIN, contrast: true });
+  const r = runs(fakeNets(), { ...PLAIN, contrast: true });
+  const task = read(1, 2);
   const pixels = task.bitmap.rgba.slice();
   r.handle(task);
   r.handle(read(2, 1));
@@ -219,12 +218,12 @@ test('线程：识别返回 lines，包含各行、交回的位图(像素随消�
   assert.deepEqual(r.calls.filter(c => c.startsWith('run')), ['run det.onnx', 'run rec.onnx', 'run det.onnx', 'run rec.onnx', 'run det.onnx']);
 });
 
-test('线程：位图处理后取消的识别不执行检测、不返回 lines；消息中指定的处理交给识别流程', async () => {
-  const r = runs();
-  r.handle(read(1, 2, READER, { ...PLAIN, denoise: true }));   // 位图在这一句里处理完，之后让出线程
+test('线程：位图处理后取消的识别不执行检测、不返回 lines；启动时指定的处理交给识别流程', async () => {
+  const r = runs(fakeNets(), { ...PLAIN, denoise: true });
+  r.handle(read(1, 2));                    // 位图的第一段在这一句里处理完，之后让出线程
   assert.equal(r.runs('det.onnx'), 0);
   r.handle({ kind: 'cancel', job: 1 });
-  r.handle(read(2, 2, READER, { ...PLAIN, denoise: true }));
+  r.handle(read(2, 2));
   await settle();
   assert.deepEqual([r.kinds(), r.runs('det.onnx')], [['lines 2'], 1]);
 });
@@ -258,7 +257,7 @@ test('线程：识别了几批之后取消的也不回 lines', async () => {
   assert.deepEqual([r.kinds(), r.runs('rec.onnx')], [[], 1]);
 });
 
-test('线程：unload 排在进行中的识别之后，释放模型后返回 unloaded；切换模型组时先释放前一组', async () => {
+test('线程：unload 排在进行中的识别之后，释放模型后返回 unloaded；相邻两次识别之间不释放模型', async () => {
   const r = runs();
   r.handle(read(1, 1));
   r.handle({ kind: 'unload' });
@@ -267,11 +266,10 @@ test('线程：unload 排在进行中的识别之后，释放模型后返回 unl
   assert.deepEqual(r.kinds(), ['lines 1', 'unloaded', 'lines 2']);
   assert.deepEqual(r.calls.filter(c => c === 'unload' || c === 'run det.onnx'), ['run det.onnx', 'unload', 'run det.onnx']);
   r.calls.length = 0;
-  r.handle(read(3, 1));                    // 和上一次同一组：不放
-  r.handle(read(4, 1, OTHER));             // 切换模型组：先释放前一组
+  r.handle(read(3, 1));
+  r.handle(read(4, 1));
   await settle();
-  assert.deepEqual(r.calls.filter(c => c === 'unload' || c.startsWith('run det')), ['run det.onnx', 'unload', 'run det.onnx']);
-  assert.ok(r.calls.includes('run other.onnx') && r.calls.includes('dict other.txt'));
+  assert.deepEqual(r.calls.filter(c => c === 'unload' || c.startsWith('run det')), ['run det.onnx', 'run det.onnx']);
 });
 
 test('线程：模型加载失败或识别出错时返回 failed、释放已加载的模型，后续识别正常执行', async () => {
@@ -319,7 +317,7 @@ test('线程和模型的持有：显卡上的会话运行出错时各释放一�
   const g = gpuRuntime({}, file => f.nets.net(file));
   g.failing.add('rec.onnx');
   const posted: string[] = [];
-  const handle = runsOf({ ...g.nets, dict: () => DICT }, m => { posted.push(m.kind); }, () => {});
+  const handle = runsOf({ ...g.nets, dict: () => DICT }, READER, PLAIN, m => { posted.push(m.kind); }, () => {});
   handle(read(1, 1));
   await settle();
   g.failing.clear();
@@ -484,23 +482,23 @@ const outcome = (p: Promise<unknown>): Promise<string> => p.then(
   (e: unknown) => `failed ${e instanceof Error ? e.message : String(e)}`,
 );
 
-test('调用端：每次识别分配一个编号，将位图(像素随消息转移)和所用模型组发给线程；lines 连同交回的位图返回给对应的识别，failed 使对应的识别失败', async () => {
+test('调用端：每次识别分配一个编号，将位图(像素随消息转移)发给线程；lines 连同交回的位图返回给对应的识别，failed 使对应的识别失败', async () => {
   const c = client();
   const bitmap = sheet(1);
   const other = sheet(1);
-  const first = c.port.read(bitmap, READER, PLAIN, never);
-  const second = outcome(c.port.read(other, OTHER, PLAIN, never));
-  assert.deepEqual(c.posted, [{ kind: 'read', job: 1, bitmap, reader: READER, enhance: PLAIN }, { kind: 'read', job: 2, bitmap: other, reader: OTHER, enhance: PLAIN }]);
+  const first = c.port.read(bitmap, never);
+  const second = outcome(c.port.read(other, never));
+  assert.deepEqual(c.posted, [{ kind: 'read', job: 1, bitmap }, { kind: 'read', job: 2, bitmap: other }]);
   assert.deepEqual(c.transfers, [[bitmap.rgba.buffer], [other.rgba.buffer]]);
   c.say({ kind: 'ready', version: '1.24.4' });
-  c.say({ kind: 'failed', job: 2, error: 'cannot open other.onnx' });
+  c.say({ kind: 'failed', job: 2, error: 'cannot open rec.onnx' });
   const back = sheet(1);
   c.say({ kind: 'lines', job: 1, lines: [{ ...LINE }], bitmap: back, detMs: 12, recMs: 34 });
   c.say({ kind: 'lines', job: 1, lines: [], bitmap: sheet(0), detMs: 0, recMs: 0 });
   const seen = await first;
   assert.deepEqual(seen.lines, [LINE]);
   assert.equal(seen.bitmap, back);
-  assert.equal(await second, 'failed cannot open other.onnx');
+  assert.equal(await second, 'failed cannot open rec.onnx');
   assert.deepEqual(c.logs, ['info: onnxruntime 1.24.4 loaded', 'info: read 1 lines: detection 12 ms, recognition 34 ms']);
   assert.deepEqual([c.port.fault, c.changes()], [null, 0]);
 });
@@ -508,17 +506,17 @@ test('调用端：每次识别分配一个编号，将位图(像素随消息转�
 test('调用端：中止时发送 cancel，该次识别以中止原因失败，此后到达的结果忽略；调用前已中止的不发送', async () => {
   const c = client();
   const stop = new AbortController();
-  const running = outcome(c.port.read(sheet(1), READER, PLAIN, stop.signal));
+  const running = outcome(c.port.read(sheet(1), stop.signal));
   stop.abort(new Error('a newer shot'));
   assert.equal(await running, 'failed a newer shot');
   assert.deepEqual(c.posted.map(m => m.kind), ['read', 'cancel']);
   assert.deepEqual(c.posted[1], { kind: 'cancel', job: 1 });
   c.say({ kind: 'lines', job: 1, lines: [], bitmap: sheet(0), detMs: 0, recMs: 0 });
-  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, stop.signal)), 'failed a newer shot');
+  assert.equal(await outcome(c.port.read(sheet(1), stop.signal)), 'failed a newer shot');
   assert.equal(c.posted.length, 2);
   // 出了结果之后才中止的不发 cancel
   const later = new AbortController();
-  const done = outcome(c.port.read(sheet(1), READER, PLAIN, later.signal));
+  const done = outcome(c.port.read(sheet(1), later.signal));
   c.say({ kind: 'lines', job: 2, lines: [], bitmap: sheet(0), detMs: 0, recMs: 0 });
   await done;
   later.abort();
@@ -527,13 +525,13 @@ test('调用端：中止时发送 cancel，该次识别以中止原因失败，�
 
 test('调用端：运行库加载不了时，在途的和之后的识别都失败，原因记在 fault 里、只记一次错', async () => {
   const c = client();
-  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  const running = outcome(c.port.read(sheet(1), never));
   const unloading = c.port.unload();
   c.say({ kind: 'broken', error: 'onnxruntime.dll is missing' });
   assert.equal(await running, 'failed cannot load onnxruntime: onnxruntime.dll is missing');
   await unloading;
   c.down(null);
-  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, never)), 'failed cannot load onnxruntime: onnxruntime.dll is missing');
+  assert.equal(await outcome(c.port.read(sheet(1), never)), 'failed cannot load onnxruntime: onnxruntime.dll is missing');
   await c.port.unload();
   assert.deepEqual([c.port.fault, c.port.crashed, c.changes()], ['cannot load onnxruntime: onnxruntime.dll is missing', false, 1]);
   assert.deepEqual(c.logs, ['error: cannot load onnxruntime: onnxruntime.dll is missing']);
@@ -542,7 +540,7 @@ test('调用端：运行库加载不了时，在途的和之后的识别都失�
 
 test('调用端：线程报告显卡不可用时记录一条警告，识别正常进行', async () => {
   const c = client();
-  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  const running = outcome(c.port.read(sheet(1), never));
   c.say({ kind: 'noGpu', error: 'no device' });
   c.say({ kind: 'lines', job: 1, lines: [], bitmap: sheet(0), detMs: 1, recMs: 2 });
   assert.equal(await running, 'ok []');
@@ -553,10 +551,10 @@ test('调用端：线程报告显卡不可用时记录一条警告，识别正�
 
 test('调用端：线程出错或退出后，在途的和之后的识别都失败', async () => {
   const c = client();
-  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  const running = outcome(c.port.read(sheet(1), never));
   c.down('out of memory');
   assert.equal(await running, 'failed recognition thread stopped: out of memory');
-  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, never)), 'failed recognition thread stopped: out of memory');
+  assert.equal(await outcome(c.port.read(sheet(1), never)), 'failed recognition thread stopped: out of memory');
   assert.deepEqual([c.port.fault, c.changes(), c.logs], ['recognition thread stopped: out of memory', 1, ['error: recognition thread stopped: out of memory']]);
   // 出错后线程随即退出：仍视为出错(新建线程后可继续使用)
   c.down(null);
@@ -564,7 +562,7 @@ test('调用端：线程出错或退出后，在途的和之后的识别都失�
   const quit = client();
   assert.equal(quit.port.crashed, false);
   quit.down(null);
-  assert.equal(await outcome(quit.port.read(sheet(1), READER, PLAIN, never)), 'failed recognition thread stopped: it exited');
+  assert.equal(await outcome(quit.port.read(sheet(1), never)), 'failed recognition thread stopped: it exited');
   assert.deepEqual([quit.port.fault, quit.port.crashed], ['recognition thread stopped: it exited', true]);
   // 主动停止的线程退出不视为出错
   const stopped = client();
@@ -591,7 +589,7 @@ test('调用端：unload 等待线程返回 unloaded，多次调用分别等待'
 
 test('调用端：stop 发送 close，在途识别失败，线程自行退出后才返回，不强制终止；此后的识别立即失败', async () => {
   const c = client();
-  const running = outcome(c.port.read(sheet(1), READER, PLAIN, never));
+  const running = outcome(c.port.read(sheet(1), never));
   const unloading = c.port.unload();
   let stopped = false;
   const stopping = c.port.stop().then(() => { stopped = true; });
@@ -603,7 +601,7 @@ test('调用端：stop 发送 close，在途识别失败，线程自行退出后
   assert.deepEqual(c.events, ['post read', 'post unload', 'post close']);
   c.down(null);
   await stopping;
-  assert.equal(await outcome(c.port.read(sheet(1), READER, PLAIN, never)), 'failed recognition thread stopped');
+  assert.equal(await outcome(c.port.read(sheet(1), never)), 'failed recognition thread stopped');
   await c.port.unload();
   await c.port.stop();
   assert.deepEqual(c.events, ['post read', 'post unload', 'post close']);
@@ -651,7 +649,7 @@ test('调用端与线程联合测试：识别、取消、释放模型、停止',
   const f = fakeNets();
   let toClient: (m: FromWorker) => void = () => {};
   let down: (error: string | null) => void = () => {};
-  const handle = runsOf(f.nets, m => toClient(m), () => { setImmediate(() => down(null)); });
+  const handle = runsOf(f.nets, READER, PLAIN, m => toClient(m), () => { setImmediate(() => down(null)); });
   // 消息延迟一个事件循环送达，与真实线程相同，不在发送的同一调用中处理
   const link: Link = {
     post: m => { setImmediate(() => handle(m)); },
@@ -661,8 +659,8 @@ test('调用端与线程联合测试：识别、取消、释放模型、停止',
   };
   const port = connect(link, () => {}, () => {});
   const stop = new AbortController();
-  const dropped = outcome(port.read(sheet(8), READER, PLAIN, stop.signal));
-  const kept = port.read(sheet(2), READER, PLAIN, never);
+  const dropped = outcome(port.read(sheet(8), stop.signal));
+  const kept = port.read(sheet(2), never);
   await tick();
   stop.abort(new Error('dropped'));
   assert.equal(await dropped, 'failed dropped');
@@ -670,7 +668,7 @@ test('调用端与线程联合测试：识别、取消、释放模型、停止',
   await port.unload();
   assert.equal(f.calls.at(-1), 'unload');
   assert.ok(f.runs('rec.onnx') < Math.ceil(8 / REC_BATCH) + 1);
-  const last = outcome(port.read(sheet(2), READER, PLAIN, never));
+  const last = outcome(port.read(sheet(2), never));
   await port.stop();
   assert.equal(await last, 'failed recognition thread stopped');
   assert.equal(f.calls.at(-1), 'close');

@@ -22,7 +22,7 @@ import { grab } from './grab.ts';
 import { Layer, SHEET_FPS } from './layer.ts';
 import { connect, type Link, type OcrPort } from './ocr-client.ts';
 import { DICTS, MODELS_FOLDER, packsOf, READERS, RTL_PACKS, RUNTIME, type Pack } from './ocr-models.ts';
-import type { Reader, Seen, Setup } from './ocr-protocol.ts';
+import type { Seen, Setup } from './ocr-protocol.ts';
 import { cleanPrompt, DEFAULT_PROMPT, PROMPT_KEY, readPrompt } from './prompt.ts';
 import { sampleName, SAMPLES_FOLDER, saveSample, type Sample } from './sample.ts';
 import { Session } from './session.ts';
@@ -118,20 +118,24 @@ export function mount(ctx: MainContext, options: MountOptions = {}): void {
       } catch (e) {
         log(`cannot keep onnxruntime loaded: ${errorText(e)}`, 'warn');
       }
-      const setup: Setup = { koffi: (options.koffi ?? (() => import.meta.resolve('koffi')))(), dll: runtime, threads: settings.threads, gpu: settings.gpu };
+      const files = READERS[pack];
+      const setup: Setup = {
+        koffi: (options.koffi ?? (() => import.meta.resolve('koffi')))(),
+        dll: runtime,
+        reader: { det: fileAt(modelDir, files.det), rec: fileAt(modelDir, files.rec), dict: path.join(ctx.appDir, ...DICTS, files.dict), rtl: RTL_PACKS.includes(pack) },
+        enhance: settings.enhance,
+        threads: settings.threads,
+        gpu: settings.gpu,
+      };
       port = connect((options.worker ?? (s => workerLink(path.join(dir, 'worker.js'), s)))(setup), log, changed);
     }
     const used = port;
-    const files = READERS[pack];
-    const reader: Reader = {
-      det: fileAt(modelDir, files.det), rec: fileAt(modelDir, files.rec), dict: path.join(ctx.appDir, ...DICTS, files.dict), rtl: RTL_PACKS.includes(pack),
-    };
     clearTimeout(idle);
     const rest = (): void => {
       clearTimeout(idle);
       if (!closed) idle = setTimeout(() => tell('cannot unload the models', () => port?.unload() ?? Promise.resolve()), IDLE_MS);
     };
-    const work = used.read(bitmap, reader, settings.enhance, signal);
+    const work = used.read(bitmap, signal);
     work.then(rest, (e: unknown) => {
       if (e instanceof ReadTimeout) retire(used, e.message);
       rest();

@@ -17,7 +17,7 @@ const setup = workerData as Setup;
 try {
   const noGpu = (error: string): void => post({ kind: 'noGpu', error });
   const runtime = loadRuntime(koffi, setup.dll);
-  const handle = runsOf(netsOf(runtime, setup.threads, setup.gpu, noGpu), post, () => port.close());
+  const handle = runsOf(netsOf(runtime, setup.threads, setup.gpu, noGpu), setup.reader, setup.enhance, post, () => port.close());
   post({ kind: 'ready', version: runtime.version });
   port.on('message', (m: ToWorker) => handle(m));
 } catch (e) {

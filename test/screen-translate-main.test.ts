@@ -358,13 +358,16 @@ test('从取景到译文：截图、识别、逐段翻译，目标语言跟着�
   const r = rig(t);
   await settle();
   await r.toTranslating([line('Hello', 0), line('2024', 1), line('World', 2)]);
-  // 工作线程：程序自带的 koffi、运行库、线程数，用 standard 那组模型和它的字典
-  assert.deepEqual(r.setups, [{ koffi: 'file:///app/node_modules/koffi/index.js', dll: path.join(r.appDir, 'vendor', 'ocr', 'onnxruntime.dll'), threads: 4, gpu: false }]);
+  // 工作线程：程序自带的 koffi、运行库、standard 那组模型和它的字典、处理项(均未启用)、线程数
+  assert.deepEqual(r.setups, [{
+    koffi: 'file:///app/node_modules/koffi/index.js', dll: path.join(r.appDir, 'vendor', 'ocr', 'onnxruntime.dll'),
+    reader: {
+      det: path.join(r.modelDir, READERS.standard.det.name), rec: path.join(r.modelDir, READERS.standard.rec.name),
+      dict: path.join(r.appDir, 'vendor', 'ocr', 'dict', READERS.standard.dict), rtl: false,
+    },
+    enhance: { contrast: false, sharpen: false, denoise: false }, threads: 4, gpu: false,
+  }]);
   const read = r.posts.find(m => m.kind === 'read');
-  assert.deepEqual(read?.reader, {
-    det: path.join(r.modelDir, READERS.standard.det.name), rec: path.join(r.modelDir, READERS.standard.rec.name),
-    dict: path.join(r.appDir, 'vendor', 'ocr', 'dict', READERS.standard.dict), rtl: false,
-  });
   assert.deepEqual(r.pinned, [path.join(r.appDir, 'vendor', 'ocr', 'onnxruntime.dll')]);
   assert.ok((read?.bitmap.width ?? 0) > 32 && read?.bitmap.rgba.length === (read?.bitmap.width ?? 0) * (read?.bitmap.height ?? 0) * 4);
   // 译文页只开一次：包里的 canvas.js，纹理倍数 1、帧率上限 10
@@ -392,17 +395,11 @@ test('从取景到译文：截图、识别、逐段翻译，目标语言跟着�
   await r.finish();
 });
 
-test('识别前的处理：已启用的处理项随位图交给工作线程，均未启用时不做任何处理', async t => {
-  const plain = rig(t);
-  await settle();
-  assert.deepEqual((await plain.toReading()).enhance, { contrast: false, sharpen: false, denoise: false });
-  await plain.finish();
-});
-
-test('识别前的处理：开了提高对比度和降噪的，工作线程收到的写着这两样', async t => {
+test('识别前的处理：启动工作线程时交给它已启用的处理项', async t => {
   const r = rig(t, { config: { merge: 'none', contrast: true, denoise: true } });
   await settle();
-  assert.deepEqual((await r.toReading()).enhance, { contrast: true, sharpen: false, denoise: true });
+  await r.toReading();
+  assert.deepEqual(r.setups.map(s => s.enhance), [{ contrast: true, sharpen: false, denoise: true }]);
   await r.finish();
 });
 
@@ -609,11 +606,11 @@ test('识别从右往左书写文字的模型组：交给工作线程的模型�
   assert.deepEqual([...RTL_PACKS], ['arabic']);
   const r = rig(t, { pack: 'arabic', config: { merge: 'none', reader: 'arabic' } });
   await settle();
-  const read = await r.toReading();
-  assert.deepEqual(read.reader, {
+  await r.toReading();
+  assert.deepEqual(r.setups.map(s => s.reader), [{
     det: path.join(r.modelDir, READERS.arabic.det.name), rec: path.join(r.modelDir, READERS.arabic.rec.name),
     dict: path.join(r.appDir, 'vendor', 'ocr', 'dict', READERS.arabic.dict), rtl: true,
-  });
+  }]);
   await r.finish();
 });
 
