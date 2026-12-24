@@ -12,9 +12,8 @@ import { dropLine, filterItems, flatRows, groupKey, groupsOf, indexPacks, isFoll
 import { moveNear } from './values.ts';
 import { chosenName, ownName, packKey } from '../../_shared/window/packs.ts';
 
-// 树里各段的 key(selection.group 用它)：分组是 groupKey(id)，其余两段不属于分组；组合包所在层级的 key 为 packKey(包标识)
+// 树里各段的 key(selection.group 用它)：分组是 groupKey(id)，组合包所在层级是 packKey(包标识)，「加载失败」是 BROKEN_KEY(_shared/window/unusable.ts)
 export { groupKey };
-export const BROKEN_KEY = 'd:broken';   // 「加载失败」
 export const ROOT_KEY = 'd:root';       // 树的顶层
 
 // 分组标题上的落点：排在它前面、移进它里面、排在它后面

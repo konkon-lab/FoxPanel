@@ -9,7 +9,7 @@ import { Download, Package, Puzzle, RefreshCcw, Search } from '@lucide/vue';
 import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
-import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type Category, type State, type Target } from './cards.ts';
+import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
 import { comps } from '../../_shared/window/components-service.ts';
 import { formText } from '../../_shared/window/i18n.ts';
 import { listedName } from '../../_shared/window/packs.ts';
@@ -50,10 +50,8 @@ const sorts = computed(() => [
 ]);
 
 // 全部卡片
-const cards = computed<Card[]>(() => {
-  const src = { rows: store.comps.rows, packs: store.comps.packs, locale: locale.value };
-  return items.value.map(item => cardOf(item, src));
-});
+const src = computed<CardSource>(() => ({ rows: store.comps.rows, packs: store.comps.packs, unusable: store.comps.unusable, locale: locale.value }));
+const cards = computed<Card[]>(() => items.value.map(item => cardOf(item, src.value)));
 
 // 搜索：显示名、包名、发布者、简介、组合包里组件的名字里有这段字(不分大小写)
 const searched = computed(() => {
@@ -112,7 +110,7 @@ async function ask(i: MarketItem): Promise<void> {
     show.value = true;
   } else error.value = r.error;
 }
-const replaces = computed(() => (confirming.value ? replacedVersion(confirming.value.item, store.comps.rows) : null));
+const replaces = computed(() => (confirming.value ? replacedVersion(confirming.value.item, src.value) : null));
 // 确认框的标题：组合包用包名
 const confirmName = computed(() => {
   const c = confirming.value;
@@ -123,7 +121,7 @@ const confirmName = computed(() => {
 // 确认框里组合包的各组件(按要装的这个版本)；单组件包为空
 const members = computed(() => {
   const pack = confirming.value?.pkg.pack;
-  return pack ? membersOf(pack, { rows: store.comps.rows, packs: store.comps.packs, locale: locale.value }) : [];
+  return pack ? membersOf(pack, src.value) : [];
 });
 const codeMembers = computed(() => members.value.filter(m => m.code).length);
 // 包内与已安装组件重复的组件(组合包的成员；单组件包为属于其他组合包的同 id 组件)：存在时无法安装
@@ -140,7 +138,7 @@ const blocked = computed(() => {
   return !c || c.pkg.reason !== null || c.pkg.readyAt !== undefined || conflicts.value.length > 0;
 });
 
-// 打开已安装的组件或组合包的详情；组件管理没有启用时页面上没有对应的按钮
+// 打开已安装的组件或组合包的详情，不能使用的包打开「加载失败」；组件管理没有启用时页面上没有对应的按钮
 function go(to: Target | null): void {
   if (!to) return;
   if ('component' in to) comps.value?.openComponent(to.component);
@@ -203,7 +201,7 @@ async function install(): Promise<void> {
                   <template v-else>{{ name }}</template>
                   <span v-if="st !== 'notInstalled'" class="mark" :class="st">{{ stateName(st) }}</span>
                 </h2>
-                <p class="sub">{{ item.publisher }} · {{ st === 'updatable' ? `${installed?.version} → ${item.version}` : item.version }} · {{ ago(item.date) }}</p>
+                <p class="sub">{{ item.publisher }} · {{ st === 'updatable' && installed !== null ? `${installed} → ${item.version}` : item.version }} · {{ ago(item.date) }}</p>
               </div>
             </div>
             <p class="desc">{{ desc }}</p>

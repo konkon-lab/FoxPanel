@@ -1,5 +1,5 @@
 <!-- 依赖管理：标题行(全部更新、应用更改、手动添加、刷新)；通栏表格 组件 / 本地版本 / 目标版本 / 操作。
-     每个组合包占一行(包名和组件数)，更换版本和移除均以整个组合包为单位执行。
+     每个组合包占一行(包名和组件数)，更换版本和移除均以整个组合包为单位执行；不能使用的包各占一行，点名字打开组件页的「加载失败」。
      从 npm 安装的组件可选择仓库中能用于当前程序的版本(新版本在前)，「全部更新」将各组件更新至其中最新的版本；
      修改目标版本或选择「移除」后该行标记为已更改，点击「修改」或「应用更改」后生效；开发文件夹中的组件不可在此修改，保护名单内的组件不提供「移除」 -->
 <script setup lang="ts">
@@ -10,8 +10,8 @@ import { fox, locale, store, textOf } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
 import type { ComponentRow, MarketVersion } from '@konkon-lab/foxpanel-sdk';
 import { comps } from '../../_shared/window/components-service.ts';
-import { failureText } from '../../_shared/window/unusable.ts';
-import { entriesOf, isLatest, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
+import { BROKEN_KEY, failureText } from '../../_shared/window/unusable.ts';
+import { applyTarget, entriesOf, isLatest, REMOVE, targetValues, updateOf, type Entry } from './targets.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import AskDialog from '../../_shared/window/AskDialog.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
@@ -28,24 +28,28 @@ const lastError = computed({
   set: (v: string) => { if (comps.value) comps.value.error = v; },
 });
 
-// 一行显示的名字：组合包是包名
+// 一行显示的名字：组合包是包名，不能使用的包是清单里的名称
 function titleOf(e: Entry): string {
+  if (e.broken) return textOf(e.broken.name, locale.value);
   const only = e.rows[0];
   return e.pack ? textOf(e.pack.title, locale.value) : only ? nameOf(only) : e.key;
 }
-// 点名字：打开组件的详情；组合包打开主组件，没有主组件时打开组合包页
+// 名字后面的标识：组件 id；组合包和从 npm 装的不能使用的包是包名，其余不能使用的包是能读出的组件 id
+const idOf = (e: Entry): string => (e.broken ? e.npm ?? e.ids.join(' ') : e.pack ? e.pack.name : e.key);
+// 点名字：打开组件的详情；组合包打开主组件，没有主组件时打开组合包页；不能使用的包打开「加载失败」
 function open(e: Entry): void {
   const id = e.pack ? e.pack.main : e.key;
-  if (id === null) comps.value?.openGroup(e.key);
+  if (e.broken) comps.value?.openGroup(BROKEN_KEY);
+  else if (id === null) comps.value?.openGroup(e.key);
   else comps.value?.openComponent(id);
 }
 
-const rows = computed(() => entriesOf(store.comps.rows, store.comps.packs).sort((a, b) => titleOf(a).localeCompare(titleOf(b), locale.value)));
+const rows = computed(() => entriesOf(store.comps.rows, store.comps.packs, store.comps.unusable).sort((a, b) => titleOf(a).localeCompare(titleOf(b), locale.value)));
 
 // npm 装的包在仓库里的版本(见 Versions)
 const versions = reactive<Record<string, MarketVersion[]>>({});
 async function loadVersions(): Promise<void> {
-  await Promise.all([...new Set(store.comps.rows.flatMap(r => (r.npm ? [r.npm] : [])))].map(async name => {
+  await Promise.all([...new Set(rows.value.flatMap(e => (e.npm ? [e.npm] : [])))].map(async name => {
     const res = await fox.marketInfo(name);
     if (res.ok) versions[name] = res.pkg.versions;
   }));
@@ -53,20 +57,23 @@ async function loadVersions(): Promise<void> {
 onMounted(() => void loadVersions());
 const update = (e: Entry): string | null => updateOf(e, versions);
 
-// 每行的目标：当前版本、仓库里的别的版本，或移除
+// 每行的目标：当前版本(无法读取时为 null)、仓库里的别的版本，或移除
 const target = reactive<Record<string, string>>({});
-const targetOf = (e: Entry): string => target[e.key] ?? e.version;
+const targetOf = (e: Entry): string | null => target[e.key] ?? e.version;
 const changed = (e: Entry): boolean => targetOf(e) !== e.version;
 const options = (e: Entry): { value: string; label: string; disabled: boolean }[] => targetValues(e, versions)
   .map(({ value: v, reason }) => ({ value: v, label: v === REMOVE ? t('pk.remove') : v === e.version ? t('pk.current', { v }) : v, disabled: reason !== null }));
 const changes = computed(() => rows.value.filter(changed));
 const updatable = computed(() => rows.value.filter(e => update(e) !== null));
 
-// 已更改的行：更换版本时直接安装；含移除操作时先确认(组合包列出其包含的全部组件)
+// 已更改的行：更换版本时直接安装；含移除操作时先确认(组合包列出其包含的全部组件，不能使用的组合包列出组件 id)
 const confirming = ref<Entry[]>([]);
 const showConfirm = computed({ get: () => confirming.value.length > 0, set: v => { if (!v) confirming.value = []; } });
 const removing = computed(() => confirming.value.filter(e => targetOf(e) === REMOVE));
-const removedName = (e: Entry): string => (e.pack ? t('pk.packList', { name: titleOf(e), list: e.rows.map(nameOf).join(t('pk.comma')) }) : titleOf(e));
+function removedName(e: Entry): string {
+  const members = e.broken ? e.ids : e.rows.map(nameOf);
+  return e.pack || members.length > 1 ? t('pk.packList', { name: titleOf(e), list: members.join(t('pk.comma')) }) : titleOf(e);
+}
 const confirmBody = computed(() => t('pk.removeConfirm', { list: removing.value.map(removedName).join(t('pk.comma')) }));
 const busy = ref(false);
 function apply(list: Entry[]): void {
@@ -74,13 +81,12 @@ function apply(list: Entry[]): void {
   if (list.some(e => targetOf(e) === REMOVE)) confirming.value = list;
   else void run(list);
 }
-// 每行仅发送一次请求：组合包的卸载请求针对其中一个组件发送，整个组合包随之卸载
 async function run(list: readonly Entry[]): Promise<void> {
   busy.value = true;
   for (const e of list) {
-    const to = targetOf(e);
-    const id = e.ids[0];
-    const res = to === REMOVE && id !== undefined ? await fox.compRemove(id) : e.npm && to !== REMOVE ? await fox.compNpm({ op: 'add', name: e.npm, version: to }) : { ok: true as const };
+    const to = target[e.key];
+    if (to === undefined) continue;
+    const res = await applyTarget(e, to);
     if (!res.ok) lastError.value = failureText(res);
     delete target[e.key];
   }
@@ -93,7 +99,10 @@ async function confirmApply(): Promise<void> {
 }
 // 全部更新：将从 npm 安装的组件更新至能用于当前程序的最新版本
 function updateAll(): void {
-  for (const e of updatable.value) target[e.key] = update(e) ?? e.version;
+  for (const e of updatable.value) {
+    const to = update(e);
+    if (to !== null) target[e.key] = to;
+  }
   void run(updatable.value);
 }
 
@@ -127,10 +136,10 @@ async function refresh(): Promise<void> {
             <td>
               <button type="button" class="name" @click="open(e)">{{ titleOf(e) }}</button>
               <span v-if="e.pack" class="count">{{ t('pk.packCount', { n: e.rows.length }) }}</span>
-              <span class="id">{{ e.pack ? e.pack.name : e.key }}</span>
+              <span class="id">{{ idOf(e) }}</span>
             </td>
             <td class="mono">
-              {{ e.version }}<template v-if="e.dev"> ({{ t('pk.devFolder') }})</template>
+              {{ e.version ?? '—' }}<template v-if="e.dev"> ({{ t('pk.devFolder') }})</template>
               <span v-else-if="update(e)" class="new"> ({{ t('pk.outdated') }})</span>
               <span v-else-if="isLatest(e, versions)" class="dim"> ({{ t('pk.latest') }})</span>
             </td>

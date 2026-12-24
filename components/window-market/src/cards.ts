@@ -1,12 +1,13 @@
 // 市场页卡片的数据(纯函数)：每个包生成一张卡片(显示名、简介、类别、成员表、状态、「打开」的目标)，
 // 左栏类别的计数和筛选，安装确认框里的成员表、带程序的个数、和已装组件重复的组件。
 
-import { compareVersions, textOf } from '@konkon-lab/foxpanel-window';
-import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo } from '@konkon-lab/foxpanel-sdk';
+import { textOf } from '@konkon-lab/foxpanel-window';
+import type { ComponentForm, ComponentRow, Locale, MarketItem, MarketPack, MarketSummary, PackInfo, UnusableInstalled } from '@konkon-lab/foxpanel-sdk';
 import { formNameIn } from '../../_shared/window/i18n.ts';
 import { packKey } from '../../_shared/window/packs.ts';
+import { BROKEN_KEY, canUpdate } from '../../_shared/window/unusable.ts';
 
-// 状态：未从 npm 安装过该包视为未安装(本地安装的同 id 组件将被 npm 安装的替换)
+// 状态：未从 npm 安装过该包视为未安装(本地安装的同 id 组件将被 npm 安装的替换)；装着而不能使用的包也算已安装
 export type State = 'notInstalled' | 'installed' | 'updatable';
 export const STATES: readonly State[] = ['notInstalled', 'installed', 'updatable'];
 
@@ -24,7 +25,7 @@ export interface Member {
   main: boolean;      // 主组件
 }
 
-// 「打开」的目标：组件详情或组合包页(group 为其 key)
+// 「打开」的目标：组件详情，或组件页里的一段(group 为其 key：组合包页，不能使用的包所在的「加载失败」)
 export type Target = { component: string } | { group: string };
 
 // 一张卡片：市场里的包和按它算好的显示内容
@@ -39,15 +40,16 @@ export interface Card {
   listed: Member[];                      // 卡片上列出的成员
   more: number;                          // 没列出的成员个数
   dataOnly: boolean;                     // 纯数据：包里的组件都不带程序
-  installed: ComponentRow | undefined;   // 已安装的同 id 组件；组合包取主组件，主组件未安装时取第一个已安装的成员
+  installed: string | null;              // 从 npm 装的这个包的版本；未安装、版本无法读取时为 null
   open: Target | null;                   // 未安装时为 null
   state: State;
 }
 
-// 生成卡片所需的数据：组件列表、已安装的组合包和界面语言
+// 生成卡片所需的数据：组件列表、已安装的组合包、不能使用的包和界面语言
 export interface CardSource {
   rows: readonly ComponentRow[];
   packs: readonly PackInfo[];
+  unusable: readonly UnusableInstalled[];
   locale: Locale;
 }
 
@@ -64,41 +66,43 @@ export function listedMembers(members: readonly Member[]): { listed: Member[]; m
   return { listed, more: members.length - listed.length };
 }
 
-// 仓库里的版本比已装的新才算可更新
-const stateOf = (installed: string | undefined, latest: string): State =>
-  (installed === undefined ? 'notInstalled' : compareVersions(latest, installed) > 0 ? 'updatable' : 'installed');
+// 从 npm 装的包 item 的状态、已装的版本和「打开」的目标：不能使用的包打开「加载失败」，其余(含未安装的)打开 local。
+// 列出的版本适用于当前程序，且能从已装的版本更新到它时才算可更新(见 canUpdate)
+function installedOf(item: MarketItem, src: CardSource, local: Target | null): Pick<Card, 'installed' | 'open' | 'state'> {
+  const broken = src.unusable.find(u => u.npm === item.name);
+  const from = broken ?? src.rows.find(r => r.npm === item.name);
+  if (!from) return { installed: null, open: local, state: 'notInstalled' };
+  const updatable = item.reason === null && canUpdate(from.version, broken !== undefined, item.version);
+  return { installed: from.version, open: broken ? { group: BROKEN_KEY } : local, state: updatable ? 'updatable' : 'installed' };
+}
 const distinct = <T>(list: readonly T[]): T[] => [...new Set(list)];
 
 function packCard(item: MarketItem, pack: MarketPack, src: CardSource): Card {
   const members = membersOf(pack, src);
   const ids = members.map(m => m.id);
   const rows = src.rows.filter(r => ids.includes(r.id));
-  const installed = rows.find(r => r.id === pack.main) ?? rows[0];
   const info = src.packs.find(p => p.name === item.name);
-  const lead = info ? info.main ?? null : installed?.id ?? null;
+  const lead = info ? info.main : (rows.find(r => r.id === pack.main) ?? rows[0])?.id ?? null;
   return {
-    item, pack: true, members, ...listedMembers(members), installed,
+    item, pack: true, members, ...listedMembers(members),
+    ...installedOf(item, src, lead !== null ? { component: lead } : info ? { group: packKey(info.name) } : null),
     name: textOf(pack.name, src.locale),
     desc: pack.description ? textOf(pack.description, src.locale) : item.description,
     category: '',
     forms: distinct(pack.components.map(c => c.form)),
     dataOnly: pack.components.every(c => !c.code),
-    open: lead !== null ? { component: lead } : info ? { group: packKey(info.name) } : null,
-    state: stateOf(src.rows.find(r => r.npm === item.name)?.version, item.version),
   };
 }
 
 function singleCard(item: MarketItem, c: MarketSummary, src: CardSource): Card {
-  const installed = src.rows.find(r => r.id === c.id);
   return {
-    item, pack: false, members: [], listed: [], more: 0, installed,
+    item, pack: false, members: [], listed: [], more: 0,
+    ...installedOf(item, src, src.rows.some(r => r.id === c.id) ? { component: c.id } : null),
     name: textOf(c.name, src.locale),
     desc: c.description ? textOf(c.description, src.locale) : item.description,
     category: formNameIn(c, src.rows),
     forms: [c.form],
     dataOnly: !c.code,
-    open: installed ? { component: c.id } : null,
-    state: stateOf(installed?.npm === item.name ? installed.version : undefined, item.version),
   };
 }
 
@@ -142,8 +146,12 @@ export function conflictsOf(name: string, ids: readonly string[], rows: readonly
   });
 }
 
-// 这个包已装的版本(确认框里「将替换已安装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件；没有时为 null
-export function replacedVersion(item: MarketItem, rows: readonly ComponentRow[]): string | null {
-  const row = item.pack ? rows.find(r => r.npm === item.name) : rows.find(r => r.id === item.component.id);
-  return row?.version ?? null;
+// 这个包已装的版本(确认框里「将替换已安装的」)：组合包看从 npm 装的这个包，单组件包看同 id 的组件，不能使用的也算；
+// 没有、版本无法读取时为 null
+export function replacedVersion(item: MarketItem, { rows, unusable }: Pick<CardSource, 'rows' | 'unusable'>): string | null {
+  const id = item.component.id;
+  const from = item.pack
+    ? rows.find(r => r.npm === item.name) ?? unusable.find(u => u.npm === item.name)
+    : rows.find(r => r.id === id) ?? unusable.find(u => u.npm === item.name || u.ids.includes(id));
+  return from?.version ?? null;
 }

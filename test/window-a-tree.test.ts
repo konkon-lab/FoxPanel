@@ -7,6 +7,7 @@ import type { PackNode, TreeGroup, TreeItem } from '../components/window-compone
 const tree = await import('../components/window-components/src/comp-tree.ts');
 const { dropLine, filterItems, groupsOf, itemKey } = await import('../components/window-components/src/pack-tree.ts');
 const { isOn, lastError, patch, removePack, run, switchPatch } = await import('../components/window-components/src/ops.ts');
+const { BROKEN_KEY } = await import('../components/_shared/window/unusable.ts');
 
 const row = (id: string, form: ComponentForm, of?: string): ComponentRow => ({ id, form, ...(of === undefined ? {} : { of }), name: id.toUpperCase(), on: true, active: true }) as ComponentRow;
 // a、b、d 是服务，c 是皮肤；e、f 是挂进 side 的部件，g 是挂进 top 的部件，h 是给 side 数据的
@@ -50,7 +51,7 @@ test('组件树：分组按设置的顺序，没装的成员跳过，哪里都�
   assert.deepEqual(ids(tree.root.value.rows), ['e', 'f', 'g', 'h']);
   assert.equal(tree.groupKey('g1'), 'u:g1');
   assert.equal(tree.findGroup('u:g2')?.group.id, 'g2');
-  assert.equal(tree.findGroup(tree.BROKEN_KEY), undefined);
+  assert.equal(tree.findGroup(BROKEN_KEY), undefined);
   assert.equal(tree.nameOf(ROWS[0]!), 'A');
   assert.equal(tree.nameOf(ROWS[1]!), '改名');
 });

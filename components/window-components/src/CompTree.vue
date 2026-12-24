@@ -4,11 +4,12 @@
 import { Search } from '@lucide/vue';
 import { store } from '@konkon-lab/foxpanel-window';
 import { t } from './i18n.ts';
-import { BROKEN_KEY, moveTo, query, resetFolded, root, ROOT_KEY, visibleRoot } from './comp-tree.ts';
+import { moveTo, query, resetFolded, root, ROOT_KEY, visibleRoot } from './comp-tree.ts';
 import { itemKey } from './pack-tree.ts';
 import { openGroup, selection } from './selection.ts';
 import { dragging, endDrag } from './tree-drag.ts';
 import TreeItems from './TreeItems.vue';
+import { BROKEN_KEY } from '../../_shared/window/unusable.ts';
 
 resetFolded();
 

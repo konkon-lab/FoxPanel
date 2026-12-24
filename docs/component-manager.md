@@ -88,7 +88,7 @@ npm 包、构建产物、开发文件夹这三种来源里，一个包文件夹�
 
 - 装着的列在 `ComponentList.unusable`(`UnusableInstalled`)，另带文件夹、npm 包名、是否为开发文件夹。
 - 安装时选择的 zip、开发文件夹和市场的包不能使用时，操作的结果是 `{ ok: false, unusable }`(`InstallResult`、`ComponentPreview`)；其他失败是 `{ ok: false, error }`。
-- 不能使用的组件仍算已安装(`ComponentStore.has`)：设置、密钥、数据、顺序和开关均保留。换成能用的版本后开关与此前一致，不按新装的处理；移除时才清理(见「卸载」)。
+- 不能使用的组件仍算已安装(`ComponentStore.has`)：设置、密钥、数据、顺序和开关均保留。换成能用的版本后开关与此前一致，不按新装的处理；移除时才清理(见「卸载」)。从 npm 装的可以在市场页和依赖管理页直接更换为适用的版本。
 
 ## 组合包
 

@@ -6,7 +6,7 @@ import { registerHooks } from 'node:module';
 import { defineComponent, h, reactive } from 'vue';
 import type { ComponentRow, Manifest, PendingInstall, SettingDef, WindowComponentsService } from '@konkon-lab/foxpanel-sdk';
 import { byClass, byTag, fire, flush, load, mount, textOf, type, undo, type FakeNode } from './fake-nodes.ts';
-import { nav, patches, removed, store } from './window-a-stub.ts';
+import { nav, patches, removedFolders, store } from './window-a-stub.ts';
 
 // 组件库的控件：画成同名的节点，属性和处理函数原样记在节点上；对话框打开时才画内容
 const control = (tag: string) => defineComponent({
@@ -119,9 +119,9 @@ test('「加载失败」页：逐条列出不能使用的包的名称、版本�
   assert.deepEqual(byTag(view, 'button').map(n => n.props['title'] ?? textOf(n)), ['cp.newGroup', 'comp.install', 'comp.uninstall', 'comp.removeDev']);
   assert.match(textOf(view), /bad 1\.0\.0 · comp\.unusable\.invalid.*mine · comp\.unusable\.missing/);
 
-  removed.length = 0;
+  removedFolders.length = 0;
   for (const n of byClass(view, 'link')) fire(n, 'onClick');
-  assert.deepEqual(removed, ['C:/c/bad', 'D:/dev/mine']);
+  assert.deepEqual(removedFolders, ['C:/c/bad', 'D:/dev/mine']);
 
   fire(button(view, 'cp.newGroup'), 'onClick');
   await flush();

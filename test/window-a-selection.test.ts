@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { nav, openPage } from './window-a-stub.ts';
 
 const { openComponent, openGroup, PAGE, select, selection } = await import('../components/window-components/src/selection.ts');
-const { BROKEN_KEY, groupKey } = await import('../components/window-components/src/comp-tree.ts');
+const { groupKey } = await import('../components/window-components/src/comp-tree.ts');
 const { packKey } = await import('../components/_shared/window/packs.ts');
+const { BROKEN_KEY } = await import('../components/_shared/window/unusable.ts');
 
 const picked = (): [string | null, string | null] => [selection.component, selection.group];
 beforeEach(() => openPage('other'));

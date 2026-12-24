@@ -131,6 +131,7 @@
     "TranslatorCalls",
     "TranslatorState",
     "UiLang",
+    "UnusableInstalled",
     "UnusablePackage",
     "UnusableReason",
     "UsageBook",

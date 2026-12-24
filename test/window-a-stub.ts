@@ -6,7 +6,7 @@ import { defineMessages } from '../src/shared/messages.ts';
 import { compareVersions } from '../src/shared/version.ts';
 import type { Locale, Messages } from '../src/shared/public/base.ts';
 import type { SettingDef } from '../src/shared/public/manifest.ts';
-import type { ComponentList, ComponentPatch, ComponentResult, ComponentRow, GroupItem, PackInfo } from '../src/shared/public/components.ts';
+import type { ComponentPatch, ComponentResult, ComponentRow, GroupItem, InstallResult, NpmOp, PackInfo, UnusableInstalled } from '../src/shared/public/components.ts';
 
 export { createTable } from '../src/renderer/table.ts';
 export { compareVersions, defineMessages, isVisible, shapeOf, textOf };
@@ -20,7 +20,7 @@ export const t = (key: string, params: Readonly<Record<string, string | number>>
 
 export const store = reactive({
   version: '0.5.0',
-  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], unusable: [] as ComponentList['unusable'], devMode: false, host: 'idle' },
+  comps: { rows: [] as ComponentRow[], packs: [] as PackInfo[], unusable: [] as UnusableInstalled[], devMode: false, host: 'idle' },
   settings: { components: { groups: [] as GroupItem[], folded: [] as string[], names: {} as Record<string, string> } },
 });
 // 主窗口的页面登记表：没有页面
@@ -33,21 +33,27 @@ export function openPage(page: string, at: string | null = null): void {
 }
 export const beforeNavigate = () => (): void => undefined;
 
-// fox.compSet 收到的改动，fox.compRemove 收到的组件 id 和 fox.compRemoveUnusable 收到的文件夹，以及它们下一次的答复
+// fox.compSet 收到的改动、fox.compRemove 收到的组件 id、fox.compRemoveUnusable 收到的文件夹、fox.compNpm 收到的操作，和它们下一次的答复
 export const patches: ComponentPatch[] = [];
 export const removed: string[] = [];
+export const removedFolders: string[] = [];
+export const npmOps: NpmOp[] = [];
 export const reply: { next: ComponentResult } = { next: { ok: true } };
 export const fox = {
   compSet(patch: ComponentPatch): Promise<ComponentResult> {
     patches.push(patch);
     return Promise.resolve(reply.next);
   },
-  compRemoveUnusable(folder: string): Promise<ComponentResult> {
-    removed.push(folder);
-    return Promise.resolve(reply.next);
-  },
   compRemove(id: string): Promise<ComponentResult> {
     removed.push(id);
+    return Promise.resolve(reply.next);
+  },
+  compRemoveUnusable(folder: string): Promise<ComponentResult> {
+    removedFolders.push(folder);
+    return Promise.resolve(reply.next);
+  },
+  compNpm(op: NpmOp): Promise<InstallResult> {
+    npmOps.push(op);
     return Promise.resolve(reply.next);
   },
 };

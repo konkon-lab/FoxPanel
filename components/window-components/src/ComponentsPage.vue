@@ -12,8 +12,9 @@ import CompView from './CompView.vue';
 import GroupView from './GroupView.vue';
 import HeadBar from './HeadBar.vue';
 import PackView from './PackView.vue';
-import { BROKEN_KEY, findPack } from './comp-tree.ts';
+import { findPack } from './comp-tree.ts';
 import InstallFloat from '../../_shared/window/InstallFloat.vue';
+import { BROKEN_KEY } from '../../_shared/window/unusable.ts';
 
 const row = computed(() => store.comps.rows.find(r => r.id === selection.component) ?? null);
 </script>

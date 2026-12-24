@@ -301,7 +301,7 @@ test('市场：各版本给出不能用于当前程序的原因；默认取 late
     { version: '1.0.0', reason: { kind: 'appNew', range: '^0.4.0-beta.1' } },
     { version: '0.9.0', reason: { kind: 'missing' } },
   ]);
-  // 指定的版本照给，带原因
+  // 指定的版本不适用时仍返回该版本，并带原因
   const picked = await market().info(A, '2.0.0');
   assert.deepEqual([picked.version, picked.reason, picked.component?.name], ['2.0.0', { kind: 'appOld', needs: '0.6.0' }, 'A 2.0.0']);
   assert.equal((await market('0.6.0').info(A)).version, '2.0.0');
