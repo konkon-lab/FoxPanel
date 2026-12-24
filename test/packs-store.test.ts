@@ -472,8 +472,8 @@ test('市场：组合包的详情带包的内容；摘要里有一个组件不�
   });
   const market = new Market(() => 'https://example.com', APP, systemClock.now);
   const a = await market.info('foxpanel-pack-a');
-  assert.deepEqual([a.reason, contentIds(a.content)], [null, ['Pack', 'a.main', ['a.x', 'a.main']]]);
+  assert.deepEqual([a.blocked, contentIds(a.content)], [null, ['Pack', 'a.main', ['a.x', 'a.main']]]);
   const bad = await market.info('foxpanel-pack-bad');
-  assert.deepEqual([bad.reason, bad.content], [{ kind: 'invalid', errors: ['package.json 没有合格的 foxpanel 字段'] }, null]);
+  assert.deepEqual([bad.blocked, bad.content], [{ kind: 'unusable', reason: { kind: 'invalid', errors: ['package.json 没有合格的 foxpanel 字段'] } }, null]);
   await assert.rejects(market.info('left-pad'), /不是组件包/);
 });

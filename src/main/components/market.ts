@@ -1,7 +1,7 @@
 // 组件市场的数据：列表用 npm 官方的搜索接口(镜像大多不支持搜索)，包信息和版本从设置里的仓库读。结果短时缓存。
 
 import { isPackageName, isPackName, KEYWORD, parsePackSummary, parseSummary, sdkOf } from '../../shared/market.ts';
-import type { MarketContent, MarketItem, MarketPackage, MarketSummary, MarketVersion, UnusableReason } from '../../shared/public/components.ts';
+import type { MarketBlock, MarketContent, MarketItem, MarketPackage, MarketSummary, MarketVersion, UnusableReason } from '../../shared/public/components.ts';
 import { isObject } from '../../shared/util.ts';
 import { compareVersions } from '../../shared/version.ts';
 import { checkSdk } from './sdk-range.ts';
@@ -60,7 +60,7 @@ interface Doc {
   versions: MarketVersion[];                     // 发布满一天、没有弃用的版本，新的在前
   best: string | null;                           // 默认的版本：latest 标签的，它不适用时是最新的适用版本，都不适用时仍是 latest 的；没有版本时为 null
   date(version: string): string;                 // 一个版本的发布时间；没有时为空字符串
-  readyAt(version: string): string | undefined;  // 发布不满一天的版本能装的时间(ISO，没有发布时间时为空字符串)；满一天时为 undefined
+  fresh(version: string): MarketBlock | null;    // 一个版本发布不满一天、不能安装；满一天时为 null
   readme: string;
 }
 
@@ -120,29 +120,30 @@ export class Market {
     const times = isObject(doc['time']) ? doc['time'] : {};
     const date = (v: string): string => str(times[v]);
     // 发布不满一天的版本 yarn 不装(npmMinimalAgeGate 默认值)；没有发布时间的也算
-    const fresh = (v: string): boolean => !(this.now() - Date.parse(date(v)) >= AGE_MS);
+    const fresh = (v: string): MarketBlock | null => {
+      const at = Date.parse(date(v));
+      if (Number.isNaN(at)) return { kind: 'fresh', until: null };
+      return this.now() - at >= AGE_MS ? null : { kind: 'fresh', until: new Date(at + AGE_MS).toISOString() };
+    };
     const release = (v: string): Release | null => releaseOf(name, all[v], this.app);
     const versions = Object.entries(all).filter(([v, pkg]) => isObject(pkg) && !pkg['deprecated'] && !fresh(v))
       .map(([version]): MarketVersion => ({ version, reason: release(version)?.reason ?? null })).sort((a, b) => compareVersions(b.version, a.version));
     const latest = isObject(tags) ? tags['latest'] : undefined;
     const first = versions.find(v => v.version === latest) ?? versions[0];
     const best = first?.reason ? versions.find(v => !v.reason) ?? first : first;
-    const readyAt = (v: string): string | undefined => {
-      if (!fresh(v)) return undefined;
-      const at = Date.parse(date(v));
-      return Number.isFinite(at) ? new Date(at + AGE_MS).toISOString() : '';
-    };
-    return { release, versions, best: best?.version ?? null, date, readyAt, readme: str(doc['readme']) };
+    return { release, versions, best: best?.version ?? null, date, fresh, readme: str(doc['readme']) };
   }
 
-  // 一个包的信息：能装的各版本，和指定版本(没有指定时是默认的版本，见 Doc.best)的摘要、许可证、README、能否用于当前程序
+  // 一个包的信息：能装的各版本，和指定版本(没有指定时是默认的版本，见 Doc.best)的内容、许可证、README、不能安装的原因
   async info(name: string, version?: string): Promise<MarketPackage> {
     if (!isPackageName(name)) throw new Error(`不是组件包：${name}`);
     const doc = await this.read(this.registry(), name);
     const pick = version ?? doc.best;
     const release = pick === null ? null : doc.release(pick);
     if (pick === null || !release) throw new Error(version ? `${name} 不存在版本 ${version}` : `${name} 没有可用的版本`);
-    const readyAt = doc.readyAt(pick);
-    return { name, version: pick, versions: doc.versions, readme: doc.readme, ...release, ...(readyAt === undefined ? {} : { readyAt }) };
+    const { reason, content, license } = release;
+    const base = { name, version: pick, versions: doc.versions, license, readme: doc.readme };
+    if (reason) return { ...base, content, blocked: { kind: 'unusable', reason } };
+    return { ...base, content, blocked: doc.fresh(pick) };
   }
 }

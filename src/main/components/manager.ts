@@ -22,7 +22,7 @@ import { isPackageName, isPackName } from '../../shared/market.ts';
 import { SecretStore, type Cipher } from './secrets.ts';
 import { ComponentStorage } from './storage.ts';
 import type {
-  ComponentList, ComponentPatch, ComponentPreview, ComponentSettings, HostStatus, InstallResult, MarketPackage, NpmOp, UnusablePackage, UnusableReason,
+  ComponentList, ComponentPatch, ComponentPreview, ComponentSettings, HostStatus, InstallResult, MarketBlock, MarketPackage, NpmOp, UnusablePackage, UnusableReason,
 } from '../../shared/public/components.ts';
 import type { CodeComponent, SecretReveal, VerifyError } from '../../shared/public/fox.ts';
 import type { Manifest } from '../../shared/public/manifest.ts';
@@ -106,6 +106,18 @@ async function attempt(run: () => void | Promise<void>): Promise<InstallResult> 
 function unusableNpm({ name, version, content }: MarketPackage, reason: UnusableReason): UnusablePackage {
   if (!content) return { name, version, ids: [], reason };
   return { name: content.kind === 'pack' ? content.pack.name : content.component.name, version, ids: componentsOf(content).map(c => c.id), reason };
+}
+
+// 不能安装仓库里的一个版本 pkg 时抛出的异常
+function refusal(pkg: MarketPackage & { blocked: MarketBlock }): Error {
+  const { blocked } = pkg;
+  const at = `${pkg.name}@${pkg.version}`;
+  switch (blocked.kind) {
+    case 'unusable': return new UnusableError(unusableNpm(pkg, blocked.reason));
+    case 'fresh': return new Error(blocked.until === null
+      ? `仓库没有给出 ${at} 的发布时间，无法确认已发布满一天，不能安装`
+      : `${at} 发布未满一天，${new Date(blocked.until).toLocaleString()} 之后方可安装`);
+  }
 }
 
 // 安装失败的原因在日志里的写法
@@ -399,9 +411,8 @@ export class ComponentManager {
   // 换版本后包里没有了的组件按卸载清理
   private async npmAdd(name: string, version: string): Promise<void> {
     const info = await this.market.info(name, version);
-    if (info.reason) throw new UnusableError(unusableNpm(info, info.reason));
+    if (info.blocked) throw refusal(info);
     const { content } = info;
-    if (info.readyAt !== undefined) throw new Error(`${name}@${info.version} 发布未满一天，${info.readyAt ? new Date(info.readyAt).toLocaleString() : '一天'} 之后方可安装`);
     const wants = componentsOf(content).map(c => c.id);
     this.refuseDuplicates(name, info.version, wants);
     const fresh = new Set(wants.filter(id => !this.store.has(id)));

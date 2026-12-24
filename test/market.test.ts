@@ -325,13 +325,21 @@ function serve(t: TestContext, answers: Record<string, unknown>): string[] {
 }
 const A = 'foxpanel-component-a';
 
-test('市场：发布不满一天的版本不列，默认取能装的最新版；指定新版本时给出能装的时间', async t => {
-  const doc = docOf(A, '1.1.0', { '1.0.0': {}, '1.1.0': { days: 1 / 24 } });
+test('市场：发布不满一天的版本不列，默认取能装的最新版；指定新版本时给出能装的时间，也不适用于当前程序时以不适用为原因', async t => {
+  const doc = docOf(A, '1.1.0', { '1.0.0': {}, '1.1.0': { days: 1 / 24 }, '2.0.0': { days: 1 / 24, pkg: peers('^0.6.0') } });
   serve(t, { [`/${A}`]: doc });
   const a = await market().info(A);
-  assert.deepEqual([a.version, a.versions, a.readyAt, a.reason], ['1.0.0', [{ version: '1.0.0', reason: null }], undefined, null]);
-  const b = await market().info(A, '1.1.0');
-  assert.equal(b.readyAt, new Date(Date.parse((doc as { time: Record<string, string> }).time['1.1.0'] ?? '') + DAY).toISOString());
+  assert.deepEqual([a.version, a.versions, a.blocked], ['1.0.0', [{ version: '1.0.0', reason: null }], null]);
+  const until = new Date(Date.parse((doc as { time: Record<string, string> }).time['1.1.0'] ?? '') + DAY).toISOString();
+  assert.deepEqual((await market().info(A, '1.1.0')).blocked, { kind: 'fresh', until });
+  assert.deepEqual((await market().info(A, '2.0.0')).blocked, { kind: 'unusable', reason: { kind: 'appOld', needs: '0.6.0' } });
+});
+
+test('市场：仓库没有给出发布时间的版本不列，指定它时不能安装，可以安装的时间为 null', async t => {
+  serve(t, { [`/${A}`]: { ...docOf(A, '1.0.0', { '1.0.0': {} }), time: undefined } });
+  const a = await market().info(A, '1.0.0');
+  assert.deepEqual([a.versions, a.blocked, nameIn(a.content)], [[], { kind: 'fresh', until: null }, 'A 1.0.0']);
+  await assert.rejects(market().info(A), /没有可用的版本/);
 });
 
 test('市场：各版本给出不能用于当前程序的原因；默认取 latest 标签的版本，它不适用时取最新的适用版本，都不适用时仍取它', async t => {
@@ -342,7 +350,7 @@ test('市场：各版本给出不能用于当前程序的原因；默认取 late
     }),
   });
   const a = await market().info(A);
-  assert.deepEqual([a.version, a.reason, nameIn(a.content)], ['1.2.0', null, 'A 1.2.0']);
+  assert.deepEqual([a.version, a.blocked, nameIn(a.content)], ['1.2.0', null, 'A 1.2.0']);
   assert.deepEqual(a.versions, [
     { version: '3.0.0-beta.1', reason: { kind: 'invalid', errors: [`sdk 的范围 >=0.4.0 含 ${APP} 之前的程序版本，那些版本不认识这份清单`] } },
     { version: '2.0.0', reason: { kind: 'appOld', needs: '0.6.0' } },
@@ -353,10 +361,10 @@ test('市场：各版本给出不能用于当前程序的原因；默认取 late
   ]);
   // 指定的版本不适用时仍返回该版本，并带原因
   const picked = await market().info(A, '2.0.0');
-  assert.deepEqual([picked.version, picked.reason, nameIn(picked.content)], ['2.0.0', { kind: 'appOld', needs: '0.6.0' }, 'A 2.0.0']);
+  assert.deepEqual([picked.version, picked.blocked, nameIn(picked.content)], ['2.0.0', { kind: 'unusable', reason: { kind: 'appOld', needs: '0.6.0' } }, 'A 2.0.0']);
   assert.equal((await market('0.6.0').info(A)).version, '2.0.0');
   const none = await market('0.7.0').info(A);
-  assert.deepEqual([none.version, none.reason], ['2.0.0', { kind: 'appNew', range: '^0.6.0' }]);
+  assert.deepEqual([none.version, none.blocked], ['2.0.0', { kind: 'unusable', reason: { kind: 'appNew', range: '^0.6.0' } }]);
   await assert.rejects(market().info(A, '9.9.9'), /不存在版本 9\.9\.9/);
 });
 
@@ -432,5 +440,5 @@ test('打包：生成的 package.json 带包名、关键词、SDK 范围和 foxp
   const doc = { name: pkg.name, 'dist-tags': { latest: '1.2.0' }, time: { '1.2.0': new Date(Date.now() - 3 * 86_400_000).toISOString() }, versions: { '1.2.0': pkg } };
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(doc)));
   const info = await market().info(pkg.name);
-  assert.deepEqual([info.version, info.reason, info.content], ['1.2.0', null, { kind: 'component', component: parseSummary(pkg['foxpanel']) }]);
+  assert.deepEqual([info.version, info.blocked, info.content], ['1.2.0', null, { kind: 'component', component: parseSummary(pkg['foxpanel']) }]);
 });

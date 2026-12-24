@@ -9,11 +9,12 @@ import { Download, Package, Puzzle, RefreshCcw, Search } from '@lucide/vue';
 import { fox, locale, store } from '@konkon-lab/foxpanel-window';
 import type { MarketItem, MarketPackage } from '@konkon-lab/foxpanel-sdk';
 import { t } from './i18n.ts';
+import { blockText } from './block-text.ts';
 import { cardOf, categoryCounts, conflictsOf, found, membersOf, replacedVersion, shownBy, STATES, type Card, type CardSource, type Category, type State, type Target } from './cards.ts';
 import { comps } from '../../_shared/window/components-service.ts';
 import { formText, listText } from '../../_shared/window/i18n.ts';
 import { listedName } from '../../_shared/window/packs.ts';
-import { failureText, reasonText } from '../../_shared/window/unusable.ts';
+import { failureText } from '../../_shared/window/unusable.ts';
 import ActionHead from '../../_shared/window/ActionHead.vue';
 import DialogBox from '../../_shared/window/DialogBox.vue';
 import IconAction from '../../_shared/window/IconAction.vue';
@@ -96,10 +97,8 @@ function ago(date: string): string {
   return rtf.value.format(Math.round(days / 365), 'year');
 }
 const count = (n: number): string => n.toLocaleString(locale.value);
-// 发布未满一天的版本可安装的时间
-const readyText = (iso: string): string => (iso ? new Date(iso).toLocaleString(locale.value, { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-// 安装确认：读取包详情(许可证、能否用于当前程序)；对话框关闭动画结束后清除内容
+// 安装确认：读取包详情(许可证、不能安装的原因)；对话框关闭动画结束后清除内容
 const confirming = ref<{ item: MarketItem; pkg: MarketPackage } | null>(null);
 const show = ref(false);
 async function ask(i: MarketItem): Promise<void> {
@@ -122,12 +121,7 @@ const members = computed(() => (content.value?.kind === 'pack' ? membersOf(conte
 const codeMembers = computed(() => members.value.filter(m => m.code).length);
 // 包内与已安装组件重复的组件(组合包的成员；单组件包为属于其他组合包的同 id 组件)：存在时无法安装
 const conflicts = computed(() => (confirming.value && content.value ? conflictsOf(confirming.value.item.name, content.value, store.comps.rows) : []));
-// 这个版本适用于当前程序而内容不合格：没有合格的 foxpanel 字段
-const invalid = computed(() => content.value === null && confirming.value?.pkg.reason?.kind === 'invalid');
-const blocked = computed(() => {
-  const c = confirming.value;
-  return !c || c.pkg.reason !== null || c.pkg.readyAt !== undefined || conflicts.value.length > 0;
-});
+const blocked = computed(() => !confirming.value || confirming.value.pkg.blocked !== null || conflicts.value.length > 0);
 
 // 打开已安装的组件或组合包的详情，不能使用的包打开「加载失败」；组件管理没有启用时页面上没有对应的按钮
 function go(to: Target | null): void {
@@ -236,10 +230,8 @@ async function install(): Promise<void> {
             </li>
           </ul>
         </template>
-        <p v-if="invalid" class="warn">{{ t(confirming.item.content.kind === 'pack' ? 'mk.packBroken' : 'mk.notComponent') }}</p>
-        <p v-else-if="conflicts.length" class="warn">{{ t(content?.kind === 'pack' ? 'mk.packConflict' : 'mk.inPack', { list: listText(conflicts.map(r => `${listedName(r)} [${r.id}]`)) }) }}</p>
-        <p v-else-if="confirming.pkg.reason" class="warn">{{ reasonText(confirming.pkg.reason) }}</p>
-        <p v-else-if="confirming.pkg.readyAt !== undefined" class="warn">{{ t('mk.notYet', { time: readyText(confirming.pkg.readyAt) }) }}</p>
+        <p v-if="conflicts.length" class="warn">{{ t(content?.kind === 'pack' ? 'mk.packConflict' : 'mk.inPack', { list: listText(conflicts.map(r => `${listedName(r)} [${r.id}]`)) }) }}</p>
+        <p v-else-if="confirming.pkg.blocked" class="warn">{{ blockText(confirming.item, confirming.pkg) }}</p>
         <p v-else-if="codeMembers" class="warn">{{ t('mk.packCode', { n: codeMembers }) }}</p>
         <p v-else-if="content?.kind === 'component' && content.component.code" class="warn">{{ t('comp.codeWarn') }}</p>
       </div>

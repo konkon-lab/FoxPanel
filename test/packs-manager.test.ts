@@ -164,6 +164,20 @@ test('安装组合包：包内有不合格的组件、与 package.json 不一致
   }
 });
 
+test('发布不满一天的版本不安装，不运行 yarn：报出可以安装的时间，仓库没有给出发布时间时报出无法确认', async t => {
+  const r = rig(t);
+  r.manager.start();
+  electron.fork = noYarn;
+  const at = new Date(Date.now() - 3_600_000);
+  let time = { '1.0.0': at.toISOString() };
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(JSON.stringify({ ...infoOf(PACK, { '1.0.0': packSummary(IDS) }), time }))));
+  const until = new Date(at.getTime() + 86_400_000);
+  assert.deepEqual(await add(), { ok: false, error: `${PACK}@1.0.0 发布未满一天，${until.toLocaleString()} 之后方可安装` });
+  time = { '1.0.0': '' };
+  assert.deepEqual(await add(), { ok: false, error: `仓库没有给出 ${PACK}@1.0.0 的发布时间，无法确认已发布满一天，不能安装` });
+  assert.deepEqual([r.manager.project.dependencies(), r.changed], [{}, []]);
+});
+
 test('装组合包：里面的组件已经由组件目录里的文件夹或别的 npm 包提供时不安装，不运行 yarn；安装后发现重复时卸载整个包', async t => {
   const other = 'foxpanel-component-other';
   const r = rig(t, dir => {

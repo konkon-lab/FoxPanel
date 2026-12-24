@@ -68,6 +68,12 @@ export interface MarketVersion {
   reason: UnusableReason | null;
 }
 
+// 不能安装一个版本的原因：不能用于当前程序(unusable)；发布不满一天(fresh)，until 是可以安装的时间(ISO)，
+// 仓库没有给出发布时间时为 null
+export type MarketBlock =
+  | { kind: 'unusable'; reason: UnusableReason }
+  | { kind: 'fresh'; until: string | null };
+
 // 一个组件包或组合包的详情
 export type MarketPackage = {
   name: string;
@@ -75,11 +81,10 @@ export type MarketPackage = {
   versions: MarketVersion[];  // 发布满一天、没有弃用的各版本，新的在前
   license: string;
   readme: string;
-  readyAt?: string;           // 这个版本发布不满一天时：能装的时间(ISO)；没有发布时间时为空字符串
 } & (
-  // version 不能用于当前程序的原因，能用时为 null；version 的内容，没有合格的 foxpanel 字段时为 null
-  | { reason: null; content: MarketContent }
-  | { reason: UnusableReason; content: MarketContent | null }
+  // 不能安装 version 的原因，能安装时为 null；version 的内容，没有合格的 foxpanel 字段时为 null
+  | { blocked: null; content: MarketContent }
+  | { blocked: MarketBlock; content: MarketContent | null }
 );
 
 // 组件项目中 npm 包的变更：安装(或更换版本)、卸载
